@@ -229,6 +229,9 @@ def main():
     for k, v in os.environ.items():  # the GPU driver's own settings
         if k.startswith(('NVIDIA_', 'CUDA_')):
             env[k] = v
+    smi = shutil.which('nvidia-smi')  # tools look for it to pick the GPU (it is not in /usr/bin on Kaggle)
+    if smi:
+        env['PATH'] = os.path.dirname(smi) + os.pathsep + env['PATH']
     print('GPU:', gpu or 'none (CPU only)', flush=True)
 
     app = os.path.join(JOB, 'app')
