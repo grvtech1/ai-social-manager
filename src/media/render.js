@@ -9,7 +9,7 @@ import { transition } from '../content/states.js';
 import { renderFingerprintInput } from '../content/package-schema.js';
 import { coverFaceSvg, coverSplitSvg, coverSvg, FACE_FULL_AT, faceFrame, facePlacement, floatingCardSvg, hookBoxSvg, layoutFrame, sceneSvg, splitFrame, svgToPng, VIDEO_CANVAS } from './slides.js';
 import { buildAss, chunkNarration, expandWords, lineFitter, sentenceCues, spokenSentenceCues, timeChunks, toSrt, toVtt, wordTimedCues } from './captions.js';
-import { composeFace, displaySize, encodePresenter, encodeStockClip, labelTagPng, presenterStill, stackSplit } from './split.js';
+import { composeFace, displaySize, encodePresenter, encodeStockClip, labelTagPng, presenterStill, stackSplit, studioLift } from './split.js';
 import { studioClip, studioStats, STUDIO_PIPELINE_VERSION } from './matte.js';
 import { darkLevel } from './haze.js';
 import { applyScriptWords, hearRecording, markersFromPauses, timeFromHeard } from './timing.js';
@@ -584,13 +584,21 @@ export async function renderContent({ db, secrets, settings, contentId, jobId = 
     // Your camera clip in the designed studio: you cut out (locally), the room replaced; video and voice as recorded.
     let studioUsed = false;
     let studioFile = null;
+    // Face-first with your face high in the clip: you are moved down inside the studio, so the
+    // room still fills the top of the picture (moving the whole picture left a dark band there).
+    let lifted = null;
     // A camera clip, or an avatar clip made from one (your lip-synced twin), can stand in the studio.
     if (CLIP_VOICE.has(mode) && pkg.presenter?.background === 'studio') {
-      const studio = await studioClip({ dir, video: audio.presenterFile ?? presenterAsset.path, settings, grade: pkg.presenter.studioGrade ?? 'neutral', log });
+      const video = audio.presenterFile ?? presenterAsset.path;
+      const faceY = pkg.presenter.focusY ?? settings.presenter.focusY;
+      const size = face ? await displaySize(video) : null;
+      const lift = size ? studioLift(facePlacement({ ...size, faceY }), size.ih, faceY) : { lift: 0, faceY };
+      const studio = await studioClip({ dir, video, settings, grade: pkg.presenter.studioGrade ?? 'neutral', lift: lift.lift, log });
       if (studio) {
         audio = { ...audio, presenterFile: studio };
         studioUsed = true;
         studioFile = studio;
+        if (lift.lift) lifted = lift;
       }
     }
     // What the recording itself was like (QC turns it into advice for the next take): the sound
@@ -723,9 +731,12 @@ export async function renderContent({ db, secrets, settings, contentId, jobId = 
       // Your clip full frame (face a little below centre), then the cards and hook line on top.
       const sourceFile = audio.presenterFile ?? presenterAsset.path;
       facePlace = facePlacement({ ...(await displaySize(sourceFile)), faceY: pkg.presenter.focusY ?? settings.presenter.focusY });
-      const presenterFile = await encodePresenter({ dir, settings, pkg, asset: presenterAsset, sourceFile, total, narrationWav: path.join(dir, 'narration.wav'), frame: { presH: 1920 }, sceneStarts: timings.map((x) => x.start), faceAt: FACE_FULL_AT, shift: facePlace.shift });
+      // Already moved down in the studio: the frame only follows your face to where it now is.
+      const place = lifted ? { shift: 0, faceY: lifted.faceY } : { shift: facePlace.shift };
+      const presenterFile = await encodePresenter({ dir, settings, pkg, asset: presenterAsset, sourceFile, total, narrationWav: path.join(dir, 'narration.wav'), frame: { presH: 1920 }, sceneStarts: timings.map((x) => x.start), faceAt: FACE_FULL_AT, ...place });
       await composeFace({ dir, presenterFile, overlays: faceOverlays, total });
-      if (facePlace.shift) log(`your face sits high in the frame: picture pushed down ${facePlace.shift}px so the cards stay above your eyes`);
+      if (lifted) log(`your face sits high in the frame: you were placed ${lifted.lift}px lower in the studio so the cards stay above your eyes`);
+      else if (facePlace.shift) log(`your face sits high in the frame: picture pushed down ${facePlace.shift}px so the cards stay above your eyes`);
       log(`face-first video encoded: ${mode} clip full frame + ${faceOverlays.length} card/hook overlays (${total.toFixed(1)}s of video in ${Math.round((Date.now() - tScenes) / 1000)}s)`);
     } else if (split) {
       // The presenter strip encodes alongside the clip half; two clip encodes at a time keep

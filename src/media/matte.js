@@ -23,7 +23,8 @@ const MATTE = { width: 256, height: 448, fps: 15 };
 const FPS = 30;
 // Raise this whenever the worker, the edge finish or the composition changes what a cached clip
 // looks like in a way the cache key's other parts do not already capture.
-export const STUDIO_PIPELINE_VERSION = 'studio-sdr-709-v3';
+// v4: a face-first video moves you down inside the studio (the room fills the top of the picture).
+export const STUDIO_PIPELINE_VERSION = 'studio-sdr-709-v4';
 export const STUDIO_GRADES = Object.freeze({
   neutral: 'null',
   crisp: 'eq=contrast=1.035:saturation=1.025,unsharp=5:5:0.25',
@@ -72,21 +73,24 @@ export function edgeFor({ youLuma = null, roomLuma = null } = {}) {
 /**
  * Everything that shapes a cached studio clip: the recording, the colour profile and its
  * filter, the backdrop, the matte settings, the edge finishes and the rule that picks one, the
- * model and the pipeline version. A change to any of them gives a new key, so a clip cut out
- * under an older look is never reused for a new one.
+ * model, the pipeline version and how far you were moved down (`lift`). A change to any of them
+ * gives a new key, so a clip cut out under an older look is never reused for a new one.
  */
-export function studioCacheInput(videoHash, settings, grade = 'neutral', engine = 'modnet') {
+export function studioCacheInput(videoHash, settings, grade = 'neutral', engine = 'modnet', lift = 0) {
   if (!Object.hasOwn(STUDIO_GRADES, grade)) throw new IntegrationError('Unknown studio colour profile');
   const filter = grade === 'clear' ? { after: STUDIO_GRADES.clear, haze: HAZE, match: STUDIO_MATCH } : STUDIO_GRADES[grade];
   const edges = { ...edgesFor(engine), brightRoom: BRIGHT_ROOM, glaringRoom: GLARING_ROOM };
   // The MODNet entry is exactly what it was before the full-resolution cut-out existed, so
   // clips already in the cache keep their keys.
   return engine === 'rvm'
-    ? { videoHash, grade, filter, backdrop: studioBackdropSvg(settings), matte: RVM, edges, model: RVM_MODEL, engine, pipeline: STUDIO_PIPELINE_VERSION }
-    : { videoHash, grade, filter, backdrop: studioBackdropSvg(settings), matte: MATTE, edges, model: MATTE_MODEL, pipeline: STUDIO_PIPELINE_VERSION };
+    ? { videoHash, grade, filter, backdrop: studioBackdropSvg(settings), matte: RVM, edges, model: RVM_MODEL, engine, pipeline: STUDIO_PIPELINE_VERSION, ...(lift ? { lift } : {}) }
+    : { videoHash, grade, filter, backdrop: studioBackdropSvg(settings), matte: MATTE, edges, model: MATTE_MODEL, pipeline: STUDIO_PIPELINE_VERSION, ...(lift ? { lift } : {}) };
 }
 
-export const studioCacheKey = (videoHash, settings, grade = 'neutral', engine = 'modnet') => sha256(canonicalJson(studioCacheInput(videoHash, settings, grade, engine))).slice(0, 32);
+export const studioCacheKey = (videoHash, settings, grade = 'neutral', engine = 'modnet', lift = 0) => sha256(canonicalJson(studioCacheInput(videoHash, settings, grade, engine, lift))).slice(0, 32);
+
+/** Moves a layer `lift` pixels down inside W×H (the rows that come in on top are empty). */
+const lower = (W, H, lift) => (lift ? `,pad=${W}:${H + lift}:0:${lift},crop=${W}:${H}:0:0` : '');
 
 const CACHE_MAX_BYTES = 1.5 * 1024 ** 3; // about fifteen clips; each is ~90 MB
 
@@ -207,11 +211,11 @@ export function studioBackdropSvg(settings) {
 }
 
 /** The filter graph that lays you over the studio as graded by `look` (inputs: clip, matte, backdrop). */
-function plainGraph({ W, H, edge, look }) {
+function plainGraph({ W, H, edge, look, lift = 0 }) {
   const { erode, cut, gain, blur } = edge;
   return [
-    `[1:v]${'erosion,'.repeat(erode)}scale=${W}:${H}:flags=bicubic,framerate=fps=${FPS},lut=y='clip((val-${cut})*${gain},0,255)',gblur=sigma=${blur},format=gray[m]`,
-    `[0:v]scale=${W}:${H}:out_color_matrix=bt709:out_range=tv,format=yuv444p,setsar=1,fps=${FPS},settb=1/${FPS},setpts=N,${look},scale=in_color_matrix=bt709:in_range=tv:out_range=pc,format=rgb24[p0]`,
+    `[1:v]${'erosion,'.repeat(erode)}scale=${W}:${H}:flags=bicubic,framerate=fps=${FPS},lut=y='clip((val-${cut})*${gain},0,255)',gblur=sigma=${blur},format=gray${lower(W, H, lift)}[m]`,
+    `[0:v]scale=${W}:${H}:out_color_matrix=bt709:out_range=tv,format=yuv444p,setsar=1,fps=${FPS},settb=1/${FPS},setpts=N,${look},scale=in_color_matrix=bt709:in_range=tv:out_range=pc,format=rgb24${lower(W, H, lift)}[p0]`,
     '[p0][m]alphamerge[p]',
     `[2:v]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},setsar=1,format=rgb24[bg]`,
     '[bg][p]overlay=0:0:shortest=1:format=rgb,scale=in_range=pc:out_range=tv:out_color_matrix=bt709,format=yuv420p[v]',
@@ -223,12 +227,13 @@ function plainGraph({ W, H, edge, look }) {
  * lamp-side light laid over you, the blurred room wrapped over your outline, and a fine grain
  * over the whole picture. Extra inputs: 3 = the light layer, 4 = the backdrop blurred.
  */
-function matchedGraph({ W, H, edge, look, match }) {
+function matchedGraph({ W, H, edge, look, match, lift = 0 }) {
+  // You and your matte move down together; the light and the room stay where they are.
   const { erode, cut, gain, blur } = edge;
   const cover = `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},setsar=1,format=gbrp`;
   return [
-    `[1:v]${'erosion,'.repeat(erode)}scale=${W}:${H}:flags=bicubic,framerate=fps=${FPS},lut=y='clip((val-${cut})*${gain},0,255)',gblur=sigma=${blur},format=gray,split=2[m][m2]`,
-    `[0:v]scale=${W}:${H}:out_color_matrix=bt709:out_range=tv,format=yuv444p,setsar=1,fps=${FPS},settb=1/${FPS},setpts=N,${look},${match.yuv},scale=in_color_matrix=bt709:in_range=tv:out_range=pc,format=gbrp,${match.rgb}[p0]`,
+    `[1:v]${'erosion,'.repeat(erode)}scale=${W}:${H}:flags=bicubic,framerate=fps=${FPS},lut=y='clip((val-${cut})*${gain},0,255)',gblur=sigma=${blur},format=gray${lower(W, H, lift)},split=2[m][m2]`,
+    `[0:v]scale=${W}:${H}:out_color_matrix=bt709:out_range=tv,format=yuv444p,setsar=1,fps=${FPS},settb=1/${FPS},setpts=N,${look},${match.yuv},scale=in_color_matrix=bt709:in_range=tv:out_range=pc,format=gbrp,${match.rgb}${lower(W, H, lift)}[p0]`,
     `[3:v]${cover}[lt]`,
     `[p0][lt]blend=all_mode=softlight:all_opacity=${match.light}:shortest=1[p1]`,
     // Light wrap, inside your outline only: your own pixels take on the blurred room, fully (`wrap`)
@@ -275,16 +280,17 @@ async function shownSize(video) {
 /**
  * You (colour-graded) over the backdrop, through the matte: scaled up, blended to 30 fps,
  * edges tightened a little (no halo from a bright wall) and softened. With `match`, you are
- * also graded and lit to sit in the studio. Audio is kept as is.
+ * also graded and lit to sit in the studio. `lift` moves you (not the room) that many pixels
+ * down. Audio is kept as is.
  */
-export async function composeStudio({ dir, video, matte, backdrop, out, grade = 'neutral', colour = null, edge = 'normal', match = null, engine = 'modnet' }) {
+export async function composeStudio({ dir, video, matte, backdrop, out, grade = 'neutral', colour = null, edge = 'normal', match = null, engine = 'modnet', lift = 0 }) {
   if (!Object.hasOwn(STUDIO_GRADES, grade)) throw new IntegrationError('Unknown studio colour profile');
   // `colour`: the filter already worked out for this clip (the "clear" plan); else the grade's own.
   const look = colour ?? (grade === 'clear' ? (await clearPlan(video)).filter : STUDIO_GRADES[grade]);
   const { info, v, W, H } = await shownSize(video);
   if (['smpte2084', 'arib-std-b67'].includes(v.color_transfer)) throw new IntegrationError('The studio compositor needs an SDR recording', { hint: 'Export an SDR version of this HDR clip before adding the studio background.' });
   const edges = edgesFor(engine);
-  const frame = { W, H, edge: edges[edge] ?? edges.normal, look };
+  const frame = { W, H, edge: edges[edge] ?? edges.normal, look, lift: Math.max(0, Math.min(Math.round(lift / 2) * 2, H - 2)) };
   // The stills loop for ever, so every still and the output are cut at the clip's length. A clip
   // with no sound (one that went through the jump cuts) gives `-shortest` nothing to stop at, and
   // the matched graph then ran on until the disk filled. Without a known length there is no match.
@@ -318,11 +324,11 @@ export function studioStats(file) {
  * model is missing and may not be downloaded here (tests, offline): the video then keeps the
  * room as recorded.
  */
-export async function studioClip({ dir, video, settings, grade = 'neutral', log = () => {} }) {
+export async function studioClip({ dir, video, settings, grade = 'neutral', lift = 0, log = () => {} }) {
   const cacheDir = path.join(paths.data, 'cache', 'studio');
   fs.mkdirSync(cacheDir, { recursive: true });
   const hash = await sha256File(video);
-  const cachedFor = (engine) => path.join(cacheDir, `${studioCacheKey(hash, settings, grade, engine)}.mp4`);
+  const cachedFor = (engine) => path.join(cacheDir, `${studioCacheKey(hash, settings, grade, engine, lift)}.mp4`);
   const wanted = matteEngine();
   const ready = cachedFor(wanted);
   if (fs.existsSync(ready)) {
@@ -377,7 +383,7 @@ export async function studioClip({ dir, video, settings, grade = 'neutral', log 
     // "Clear" also matches you to the studio's light, from your measured shadows, mid-tones and highlights.
     const match = grade === 'clear' ? matchPlan(r.youTones) : null;
     if (match) log(`studio background: matched to the studio light${r.youTones ? ` (your shadows ${r.youTones.shadows}, mid-tones ${r.youTones.mids}, highlights ${r.youTones.highlights} of 255)` : ''}`);
-    await composeStudio({ dir, video, matte, backdrop, out: tmp, grade, colour: plan?.filter ?? null, edge, match, engine });
+    await composeStudio({ dir, video, matte, backdrop, out: tmp, grade, colour: plan?.filter ?? null, edge, match, engine, lift });
     fs.renameSync(tmp, cached);
     // What was measured while cutting out, kept beside the cached clip (QC's recording advice reads it).
     fs.writeFileSync(`${cached}.json`, JSON.stringify({ youLuma: r.youLuma ?? null, roomLuma: r.roomLuma ?? null, youTones: r.youTones ?? null, edge, matched: Boolean(match), cutout: engine }));

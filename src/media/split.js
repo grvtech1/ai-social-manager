@@ -34,10 +34,21 @@ export const FACE_AT = 0.56;
 /** Fill W×H and place the face centre (faceY of the source height) at `at` of the frame. */
 const faceCrop = (w, h, faceY, at = FACE_AT) => `scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h}:(iw-${w})/2:'max(0\\,min(ih-${h}\\,ih*${faceY.toFixed(3)}-${Math.round(h * at)}))'`;
 
-export async function encodePresenter({ dir, settings, pkg, asset, sourceFile = null, total, narrationWav, frame, sceneStarts = [], faceAt = FACE_AT, shift = 0 }) {
+/**
+ * The push-down of a face that sits high (`place` from facePlacement), done inside the studio
+ * instead: how far to move you down in the clip's own pixels (`ih` tall), and where your face
+ * centre then is (0–1 of the clip height).
+ */
+export function studioLift(place, ih, faceY) {
+  const lift = Math.round(place.shift / place.scale / 2) * 2;
+  return { lift, faceY: lift ? faceY + lift / ih : faceY };
+}
+
+export async function encodePresenter({ dir, settings, pkg, asset, sourceFile = null, total, narrationWav, frame, sceneStarts = [], faceAt = FACE_AT, shift = 0, faceY: faceAtY = null }) {
   const out = path.join(dir, 'presenter.mp4');
   const mode = pkg.presenter.mode;
-  const faceY = pkg.presenter.focusY ?? settings.presenter.focusY;
+  // `faceY`: where the face is in `sourceFile` when that differs from the package (moved in the studio).
+  const faceY = faceAtY ?? pkg.presenter.focusY ?? settings.presenter.focusY;
   const w = 1080;
   const h = frame.presH;
   const frames = Math.max(1, Math.round(total * FPS));
