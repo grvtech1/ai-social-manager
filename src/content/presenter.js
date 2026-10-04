@@ -4,13 +4,19 @@
 import { disclosureLines } from '../scripting/platform.js';
 
 const ALL_DISCLOSURE_LINES = (d) => disclosureLines({ ...d, notes: [] });
+// Every fixed sentence the app can write. A flag switched off by a script edit leaves its old
+// sentence in the text; it is still recognised here, so it never outlives the fact it stated.
+const FIXED_LINES = [
+  ...ALL_DISCLOSURE_LINES({ syntheticVoice: true, syntheticPresenter: true, virtualBackground: true, syntheticVideo: true, aiGeneratedVisuals: true, illustrativeVisuals: true }),
+  ...ALL_DISCLOSURE_LINES({ aiTwin: true, virtualBackground: true }),
+];
 
 /**
  * Remove every known disclosure sentence from a text block, then append the current ones.
  * Over the platform limit, the body is shortened — the disclosure is always kept whole.
  */
 function rewriteDisclosureBlock(text, before, after, max) {
-  const known = new Set([...ALL_DISCLOSURE_LINES(before), ...ALL_DISCLOSURE_LINES(after)]);
+  const known = new Set([...FIXED_LINES, ...ALL_DISCLOSURE_LINES(before), ...ALL_DISCLOSURE_LINES(after)]);
   const kept = String(text).split('\n').filter((l) => !known.has(l.trim()));
   while (kept.length && !kept.at(-1).trim()) kept.pop();
   const block = ALL_DISCLOSURE_LINES(after).join('\n');

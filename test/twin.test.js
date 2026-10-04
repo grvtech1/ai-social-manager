@@ -42,3 +42,14 @@ test('an avatar clip with your own recorded voice is not called a synthetic voic
   const photo = applyPresenter(pkg, { mode: 'photo', assetId: 'ast_photo001' });
   assert.equal(photo.presenter.background, undefined, 'a photo presenter has no studio cut-out');
 });
+
+test('a disclosure sentence left behind by a script edit is removed on the next presenter change', () => {
+  // The script was edited by hand: the AI-clips flag is off, but its sentence is still in the text.
+  const stale = '\n\nSome video clips are AI-generated (Google Veo) and labelled on screen.';
+  const edited = { ...pkg, platforms: { youtube: { ...pkg.platforms.youtube, description: `Body.${stale}` }, instagram: { ...pkg.platforms.instagram, caption: `Body.${stale}` } } };
+  const twin = applyPresenter(edited, { mode: 'avatar', assetId: 'ast_twin0001', focusY: 0.38, clonedVoice: true });
+  for (const text of [twin.platforms.youtube.description, twin.platforms.instagram.caption]) {
+    assert.doesNotMatch(text, /Google Veo/);
+    assert.match(text, /^Body\.\n\nThe presenter is my AI twin/);
+  }
+});
