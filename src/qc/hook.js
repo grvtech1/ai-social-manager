@@ -3,7 +3,8 @@
 // says what they gain or lose, never opens on a company or a person's name, and opens a loop
 // that the end of the video pays off ("end mein 3 checks bataunga"). Advice, never a blocker.
 
-const ADDRESS = /\b(you|your|you'?re|you'?ll|you'?ve|aap|aapka|aapke|aapki|aapko|aapne|tum|tumhe|tumhara|tumhari|tumhare|tumko|tumne|tu|tera|teri|tere|tujhe|bhai|dosto|yaar)\b|(आप|तुम|तू|तेरा|तेरी|भाई|दोस्तों)/i;
+// Hinglish often leaves "tum" out and says it in the verb: "intro dete ho?", "kya karti ho?".
+const ADDRESS = /\b(you|your|you'?re|you'?ll|you'?ve|aap|aapka|aapke|aapki|aapko|aapne|tum|tumhe|tumhara|tumhari|tumhare|tumko|tumne|tu|tera|teri|tere|tujhe|bhai|dosto|yaar|[a-z]+(?:te|ti) ho)\b|(आप|तुम|तू|तेरा|तेरी|भाई|दोस्तों)/i;
 // Names that make a hook feel like a news bulletin when they come first.
 const NAME_FIRST = /^(openai|google|meta|apple|microsoft|amazon|nvidia|anthropic|chatgpt|gemini|claude|grok|deepseek|perplexity|mistral|samsung|tesla|jio|reliance|elon|musk|sam altman|altman|zuckerberg|mark zuckerberg|sundar|pichai|satya|nadella|jensen|breaking|news|update|aaj ki news)\b/i;
 // An open loop: a promise the video keeps later on, or a curiosity gap ("dekho kya hua").
@@ -22,7 +23,9 @@ export function hookCheck(pkg) {
   const line = hookLineOf(pkg) ?? '';
   const misses = [];
   if (!ADDRESS.test(`${opening} ${line}`)) misses.push('the opening does not talk to the viewer (use "you"/"aap" and what they gain or lose)');
-  if (NAME_FIRST.test(opening.trim()) || NAME_FIRST.test(line.trim())) misses.push('it opens with a company or person\'s name, which reads like news; start with what it means for the viewer');
+  // A name first reads like news, unless that first sentence is a question to the viewer about it.
+  const newsy = (t) => NAME_FIRST.test(t.trim()) && !ADDRESS.test(t.trim().split(/(?<=[?.!।])\s/)[0]);
+  if (newsy(opening) || newsy(line)) misses.push('it opens with a company or person\'s name, which reads like news; start with what it means for the viewer');
   if (!LOOP.test(early)) misses.push('no open loop in the first two points (e.g. "end mein 3 checks bataunga"), so nothing keeps them watching');
   if (wordCount(line) > HOOK_MAX_WORDS) misses.push(`the on-screen hook line has ${wordCount(line)} words (keep it to ${HOOK_MAX_WORDS} or fewer)`);
   return misses.length

@@ -4,6 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyPresenter } from '../src/content/presenter.js';
+import { ownRecordedVoice } from '../src/qc/run.js';
 
 const pkg = {
   presenter: { mode: 'camera', assetId: 'ast_camera01', focusY: 0.38, background: 'studio', studioGrade: 'clear' },
@@ -52,4 +53,13 @@ test('a disclosure sentence left behind by a script edit is removed on the next 
     assert.doesNotMatch(text, /Google Veo/);
     assert.match(text, /^Body\.\n\nThe presenter is my AI twin/);
   }
+});
+
+test('QC: an AI twin speaks a cloned voice, so "synthetic voice" in its descriptions is right', () => {
+  const twin = applyPresenter(pkg, { mode: 'avatar', assetId: 'ast_twin0001', focusY: 0.38, clonedVoice: true });
+  assert.equal(ownRecordedVoice({ tts_provider: 'avatar' }, twin), false);
+  const ownVoiceAvatar = applyPresenter(pkg, { mode: 'avatar', assetId: 'ast_avatar01' });
+  assert.equal(ownRecordedVoice({ tts_provider: 'avatar' }, ownVoiceAvatar), true, 'an avatar that speaks your recording');
+  assert.equal(ownRecordedVoice({ tts_provider: 'camera' }, pkg), true);
+  assert.equal(ownRecordedVoice({ tts_provider: 'kokoro' }, pkg), false);
 });

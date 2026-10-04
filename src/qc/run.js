@@ -10,6 +10,12 @@ import { aiTells } from './human-writing.js';
 import { hookCheck } from './hook.js';
 
 /**
+ * True when the narration is your own recorded voice: an upload, your camera clip, or an avatar
+ * clip speaking your recording. Your AI twin speaks a clone of your voice, which is synthetic.
+ */
+export const ownRecordedVoice = (render, pkg) => ['upload', 'camera', 'avatar'].includes(render.tts_provider) && !pkg.disclosures.aiTwin;
+
+/**
  * Human-first checks: your own voice and face when Human-only is on (AI B-roll is allowed, as
  * long as it is labelled: the disclosure checks enforce that), writing that does not read like
  * generic AI output, a hook that talks to the viewer, and sourced numbers actually said.
@@ -61,7 +67,7 @@ export async function runQc({ db, settings, contentId, log = () => {}, recheck =
     const over = render.duration_s > promise + 1;
     checks.push({ id: 'series.length', group: 'Craft', label: 'Length keeps the series promise', status: over ? 'fail' : 'pass', detail: `${render.duration_s.toFixed(1)}s for "${seriesName}" (≤ ${promise}s).`, fix: over ? 'Tighten the script, speed up the voice, or rename the series.' : null });
   }
-  const recorded = ['upload', 'camera', 'avatar'].includes(render.tts_provider);
+  const recorded = ownRecordedVoice(render, pkg);
   if (recorded === pkg.disclosures.syntheticVoice) {
     checks.push({ id: 'disclosure.voice_match', group: 'Platform', label: 'Voice disclosure matches the narration', status: 'warn', detail: recorded ? 'Narration is your own recording, but the descriptions say the voice is synthetic.' : 'Narration is synthetic, but the package does not disclose it.', fix: 'Edit the script (disclosures) so descriptions match the actual narration.' });
   }

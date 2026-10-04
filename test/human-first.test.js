@@ -146,6 +146,7 @@ test('hook formula: talks to the viewer, no name first, an open loop, a short on
   assert.match(news.detail, /does not talk to the viewer/);
   assert.match(hookCheck(withHook('Kya aap AI ko card doge? End mein bataunga.', 'Kya aap apna credit card ek AI agent ko de doge aaj?')).detail, /on-screen hook line has 12 words/);
   assert.equal(hookCheck(withHook('क्या आप AI को कार्ड दोगे? End mein bataunga.')).status, 'pass', 'Devanagari "आप" counts as talking to the viewer');
+  assert.equal(hookCheck(withHook('ChatGPT ko har baar apna intro dete ho? End mein trick bataunga.', 'Har baar intro? Band karo')).status, 'pass', 'a tool named inside a question to the viewer ("…dete ho?") is not news');
   assert.equal(humanChecks({ db, settings, pkg: withHook('Kya aap AI ko card doge?'), render: {}, recorded: true }).find((c) => c.id === 'hook.formula').status, 'warn', 'part of the QC report');
 
   // The built-in ideas: every hook opens the video, promises a payoff, and talks to you.
