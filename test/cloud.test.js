@@ -513,3 +513,25 @@ test('two videos of one batch that share a file: packed once, rendered both', { 
   const results = JSON.parse(fs.readFileSync(path.join(outDir, 'results.json'), 'utf8')).results;
   assert.deepEqual(results.map((x) => [x.ok, x.error ?? null]), [[true, null], [true, null]], 'no "UNIQUE constraint failed: assets.id"');
 });
+
+test('cloud batch: when both Kaggle GPUs are busy it waits for one, without counting errors', { skip: !(hasTar && ffmpegVersion()) && 'needs tar and FFmpeg' }, async () => {
+  const db = freshDb();
+  const settings = settingsFor(db, { cloud: { enabled: true } });
+  const c = contentWithNarration(db, settings);
+  db.run("UPDATE content_items SET state = 'scripted' WHERE id = ?", c.contentId);
+  const batchId = queueCloudRender(db, settings, c.contentId);
+  // Kaggle runs two GPU notebooks at a time; a third is refused (seen live, 4 Oct 2026).
+  const fail = { saveKernel: new Error('Kaggle SaveKernel: Maximum batch GPU session count of 2 reached.') };
+  const kaggle = fakeKaggle({ fail });
+  await dispatchBatch({ db, secrets: secretsStub, settings, batchId, client: kaggle });
+  for (let i = 0; i < 12; i += 1) {
+    const r = await pollBatch({ db, secrets: secretsStub, settings, batchId, client: kaggle });
+    assert.match(r.waiting ?? '', /free Kaggle GPU/, JSON.stringify(r));
+  }
+  assert.deepEqual([getBatch(db, batchId).status, getBatch(db, batchId).poll_errors], ['processing', 0], 'still waiting, no errors counted');
+  assert.equal(jobsOf(db, 'content.render').length, 0, 'not sent to the laptop');
+  fail.saveKernel = null; // a GPU is free again
+  const started = await pollBatch({ db, secrets: secretsStub, settings, batchId, client: kaggle });
+  assert.equal(started.started, true);
+  assert.equal(getBatch(db, batchId).status, 'running');
+});

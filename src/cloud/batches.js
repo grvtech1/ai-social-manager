@@ -20,6 +20,8 @@ const MAX_PER_BATCH = 12; // ~10 min each keeps a batch well inside Kaggle's 12-
 const ACTIVE = ['uploading', 'processing', 'running', 'importing'];
 const LOCKED = new Set(['approved', 'scheduled', 'uploading', 'published']);
 const MAX_POLL_ERRORS = 10;
+// Kaggle's answer when its GPU notebooks are all in use ("Maximum batch GPU session count of 2 reached.").
+const GPU_BUSY = /GPU session count/i;
 const SECOND = 1000;
 
 export const cloudConfigured = (settings, secrets) => Boolean(settings.cloud?.enabled && secrets?.has('kaggle_api_token'));
@@ -277,7 +279,18 @@ export async function pollBatch({ db, secrets, settings, batchId, log = () => {}
       const name = kernelName(db);
       // A fresh notebook every batch (only this install's own): its status can then only be this batch's run.
       if (!settings.cloud.keepOnKaggle) await kaggle.deleteKernel({ owner: batch.owner, slug: name.slug }).catch(() => {});
-      const r = await kaggle.saveKernel({ owner: batch.owner, slug: name.slug, title: name.title, code, datasets: [batch.dataset_ref], machineShape: accelerator, timeoutSeconds: settings.cloud.maxWaitMinutes * 60 });
+      let r;
+      try {
+        r = await kaggle.saveKernel({ owner: batch.owner, slug: name.slug, title: name.title, code, datasets: [batch.dataset_ref], machineShape: accelerator, timeoutSeconds: settings.cloud.maxWaitMinutes * 60 });
+      } catch (err) {
+        // Kaggle runs two GPU notebooks at a time; when both are busy (another batch, or a notebook
+        // you started yourself) this waits for one, up to the usual time limit, instead of counting errors.
+        if (!GPU_BUSY.test(err.message)) throw err;
+        update(db, batchId, { poll_errors: 0 });
+        log('both Kaggle GPUs are busy; trying again in 2 minutes');
+        schedulePoll(db, batchId, 120 * SECOND);
+        return { waiting: 'a free Kaggle GPU' };
+      }
       // Kaggle says where the notebook ended up; that is the one checked, read and deleted later.
       const [refOwner, refSlug] = String(r.ref ?? '').split('/').filter(Boolean).slice(-2); // "owner/slug" or "/code/owner/slug"
       const kernelRef = refOwner === batch.owner && KAGGLE_SLUG.test(refSlug ?? '') ? `${refOwner}/${refSlug}` : `${batch.owner}/${name.slug}`;
