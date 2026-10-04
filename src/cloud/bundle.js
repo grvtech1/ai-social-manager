@@ -94,8 +94,9 @@ export async function buildCloudBundle({ db, settings, contentIds, dir, batchId 
     const assets = renderAssets(db, settings, contentId, JSON.parse(version.package_json)).map((a) => {
       if (!a.path || !fs.existsSync(a.path)) throw new MissingRequirementError(`The file for "${a.original_name ?? a.id}" is missing on this PC`, 'Upload it again in Studio, then render.');
       const ext = path.extname(a.path).toLowerCase();
-      const name = `jobs/${contentId}/files/${a.id}${ext}`;
-      entries.push({ name, file: a.path });
+      // One copy per file, even when several videos of the batch use it.
+      const name = `files/${a.id}${ext}`;
+      if (!entries.some((e) => e.name === name)) entries.push({ name, file: a.path });
       // Your original file names stay here; the import puts them back into the render's records.
       return { ...a, path: name, original_name: `${a.id}${ext}` };
     });

@@ -5,10 +5,58 @@
 
 const SIZES = [3.2, 3.8, 4.5, 5.3, 6.2]; // vw
 const sentences = (text) => (String(text).match(/[^.!?।]+[.!?।]*["”']?/g) ?? [String(text)]).map((s) => s.trim()).filter(Boolean);
+const PAUSES = { '/': 'short', '//': 'long' };
+const ENERGY = { intense: '🔥 INTENSE', high: '⚡ HIGH ENERGY', normal: '🙂 NORMAL', calm: '😌 CALM' };
 
-/** Every sentence of the script, with the point it belongs to (a new point = a short pause). */
+// Same comparison as cueWords in src/content/package-schema.js (the server checks it on save).
+const words = (text) => String(text).replace(/(^|\s)\/\/?(?=\s|$)/g, ' ').replace(/\*/g, '').toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(Boolean).join(' ');
+
+/**
+ * A delivery cue as teleprompter lines: each line a list of { word, stress } and
+ * { pause: 'short' | 'long' }, split where a sentence ends (a pause after it stays on its line).
+ */
+export function cueLines(cue) {
+  const lines = [[]];
+  let stress = false;
+  let ended = false; // the line's last word ended a sentence: the next word starts a new line
+  for (const raw of String(cue).trim().split(/\s+/).filter(Boolean)) {
+    if (PAUSES[raw]) {
+      lines.at(-1).push({ pause: PAUSES[raw] });
+      continue;
+    }
+    if (raw.startsWith('*')) stress = true;
+    const closes = /[^*]\*/.test(raw); // a star after a letter ends the stressed words
+    const word = raw.replace(/\*/g, '');
+    if (word) {
+      if (ended) lines.push([]);
+      lines.at(-1).push({ word, stress });
+      ended = /[.!?।]["”']?$/.test(word);
+    }
+    if (closes) stress = false;
+  }
+  return lines.filter((l) => l.length);
+}
+
+/**
+ * Every sentence of the script, with the point it belongs to (a new point = a short pause).
+ * A point with a delivery cue that says the narration also carries its marked words and its
+ * energy, pace and tone; otherwise the plain sentences are shown.
+ */
 export function prompterLines(pkg) {
-  return pkg.scenes.flatMap((scene, point) => sentences(scene.narration).map((text, k) => ({ text, point, startsPoint: k === 0 && point > 0 })));
+  return pkg.scenes.flatMap((scene, point) => {
+    const d = scene.delivery;
+    const style = d ? { energy: d.energy ?? null, pace: d.pace ?? null, tone: d.tone ?? null } : null;
+    if (d?.cue && words(d.cue) === words(scene.narration)) {
+      return cueLines(d.cue).map((tokens, k) => ({ text: tokens.filter((t) => t.word).map((t) => t.word).join(' '), tokens, style, point, startsPoint: k === 0 && point > 0 }));
+    }
+    return sentences(scene.narration).map((text, k) => ({ text, style, point, startsPoint: k === 0 && point > 0 }));
+  });
+}
+
+/** "🔥 INTENSE · fast · surprised" for a line's energy, pace and tone ('' when none). */
+export function styleLabel(style) {
+  if (!style) return '';
+  return [ENERGY[style.energy], style.pace && style.pace !== 'normal' ? style.pace : null, style.tone].filter(Boolean).join(' · ');
 }
 
 const recall = () => {
@@ -35,18 +83,43 @@ export function openTeleprompter(pkg) {
   root.className = 'prompter';
   root.setAttribute('role', 'dialog');
   root.setAttribute('aria-label', 'Teleprompter');
-  root.innerHTML = '<div class="prompter-band"><p class="prompter-line" data-line></p><p class="prompter-next" data-next></p></div>'
-    + '<div class="prompter-foot"><span data-where></span><span>Space / → next · ← back · + / − size · Esc close</span></div>';
+  root.innerHTML = '<div class="prompter-band"><p class="prompter-cue" data-cue></p><p class="prompter-line" data-line></p><p class="prompter-next" data-next></p></div>'
+    + '<div class="prompter-foot"><span data-where></span><span>Yellow = stress · ⏸ = pause · Space / → next · ← back · + / − size · Esc close</span></div>';
   document.body.appendChild(root);
+  const cueEl = root.querySelector('[data-cue]');
   const lineEl = root.querySelector('[data-line]');
   const nextEl = root.querySelector('[data-next]');
   const whereEl = root.querySelector('[data-where]');
+
+  // Built from text nodes only: the script never becomes HTML.
+  const fill = (cur) => {
+    lineEl.replaceChildren();
+    if (!cur?.tokens) {
+      lineEl.textContent = cur?.text ?? '';
+      return;
+    }
+    cur.tokens.forEach((t, i) => {
+      if (i) lineEl.append(' ');
+      const span = document.createElement('span');
+      if (t.pause) {
+        span.className = `pz ${t.pause}`;
+        span.textContent = t.pause === 'long' ? '⏸⏸' : '⏸';
+      } else {
+        if (t.stress) span.className = 'st';
+        span.textContent = t.word;
+      }
+      lineEl.append(span);
+    });
+  };
 
   const draw = () => {
     const cur = lines[at];
     lineEl.style.fontSize = `${SIZES[size]}vw`;
     nextEl.style.fontSize = `${SIZES[size] * 0.55}vw`;
-    lineEl.textContent = cur?.text ?? '';
+    cueEl.style.fontSize = `${SIZES[size] * 0.38}vw`;
+    cueEl.textContent = styleLabel(cur?.style);
+    cueEl.dataset.energy = cur?.style?.energy ?? '';
+    fill(cur);
     const next = lines[at + 1];
     nextEl.textContent = !next ? '— end —' : next.startsPoint ? `(pause) ${next.text}` : next.text;
     whereEl.textContent = `Point ${(cur?.point ?? 0) + 1} of ${points} · line ${at + 1} of ${lines.length}`;

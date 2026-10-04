@@ -203,6 +203,10 @@ def main():
     # Exact versions from package-lock.json, integrity-checked by npm; no install scripts run.
     sh([os.path.join(node_bin, 'npm'), 'ci', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund'], cwd=app, env=env)
     step('packages installed')
+    if gpu:
+        # The full-resolution cut-out (src/media/matte-rvm.py) runs on this machine's PyTorch and GPU.
+        env['ASM_MATTE_ENGINE'] = 'rvm'
+        env['ASM_PYTHON'] = sys.executable
     if gpu and install_gpu_runtime(app):
         env['ASM_MATTE_DEVICE'] = 'cuda'
         env['LD_LIBRARY_PATH'] = os.pathsep.join(cuda_library_dirs() + [os.environ.get('LD_LIBRARY_PATH', '')])

@@ -1,5 +1,6 @@
 // Studio background for your own camera clips. A portrait-matting model (MODNet, Apache-2.0,
-// ~25 MB, runs on this PC) separates you from the room; you are colour-graded and placed on a
+// ~25 MB, runs on this PC; in the cloud render a full-resolution video model, matte-rvm.py)
+// separates you from the room; you are colour-graded and placed on a
 // designed, out-of-focus studio backdrop in the brand colours. Your face, voice and lip-sync are
 // exactly as recorded; only the room behind you changes (and the descriptions say so).
 import { spawn } from 'node:child_process';
@@ -44,6 +45,23 @@ export const MATTE_EDGES = Object.freeze({
 const BRIGHT_ROOM = 35; // the room is this much brighter than you (0-255)
 const GLARING_ROOM = 80;
 
+// The full-resolution cut-out (matte-rvm.py, on a GPU) is sharp at the picture's own size: a
+// lighter finish, and the pull-in for a bright room counted in picture pixels (about 4 and 8).
+export const MATTE_EDGES_FULL = Object.freeze({
+  normal: { erode: 0, cut: 20, gain: 1.08, blur: 1.2 },
+  tight: { erode: 4, cut: 60, gain: 1.3, blur: 1.8 },
+  tightest: { erode: 8, cut: 70, gain: 1.35, blur: 2.2 },
+});
+export const RVM_MODEL = 'PeterL1n/RobustVideoMatting:resnet50';
+const RVM = { full: true, fps: FPS };
+
+/**
+ * Which cut-out this machine uses: 'rvm' where the cloud render set ASM_MATTE_ENGINE=rvm and a
+ * Python to run it (ASM_PYTHON), else 'modnet' (this PC).
+ */
+export const matteEngine = () => (process.env.ASM_MATTE_ENGINE === 'rvm' && process.env.ASM_PYTHON ? 'rvm' : 'modnet');
+const edgesFor = (engine) => (engine === 'rvm' ? MATTE_EDGES_FULL : MATTE_EDGES);
+
 /** The edge finish for a clip, from the brightness of you and of the room behind you. */
 export function edgeFor({ youLuma = null, roomLuma = null } = {}) {
   if (!Number.isFinite(youLuma) || !Number.isFinite(roomLuma)) return 'normal';
@@ -57,14 +75,18 @@ export function edgeFor({ youLuma = null, roomLuma = null } = {}) {
  * model and the pipeline version. A change to any of them gives a new key, so a clip cut out
  * under an older look is never reused for a new one.
  */
-export function studioCacheInput(videoHash, settings, grade = 'neutral') {
+export function studioCacheInput(videoHash, settings, grade = 'neutral', engine = 'modnet') {
   if (!Object.hasOwn(STUDIO_GRADES, grade)) throw new IntegrationError('Unknown studio colour profile');
   const filter = grade === 'clear' ? { after: STUDIO_GRADES.clear, haze: HAZE, match: STUDIO_MATCH } : STUDIO_GRADES[grade];
-  const edges = { ...MATTE_EDGES, brightRoom: BRIGHT_ROOM, glaringRoom: GLARING_ROOM };
-  return { videoHash, grade, filter, backdrop: studioBackdropSvg(settings), matte: MATTE, edges, model: MATTE_MODEL, pipeline: STUDIO_PIPELINE_VERSION };
+  const edges = { ...edgesFor(engine), brightRoom: BRIGHT_ROOM, glaringRoom: GLARING_ROOM };
+  // The MODNet entry is exactly what it was before the full-resolution cut-out existed, so
+  // clips already in the cache keep their keys.
+  return engine === 'rvm'
+    ? { videoHash, grade, filter, backdrop: studioBackdropSvg(settings), matte: RVM, edges, model: RVM_MODEL, engine, pipeline: STUDIO_PIPELINE_VERSION }
+    : { videoHash, grade, filter, backdrop: studioBackdropSvg(settings), matte: MATTE, edges, model: MATTE_MODEL, pipeline: STUDIO_PIPELINE_VERSION };
 }
 
-export const studioCacheKey = (videoHash, settings, grade = 'neutral') => sha256(canonicalJson(studioCacheInput(videoHash, settings, grade))).slice(0, 32);
+export const studioCacheKey = (videoHash, settings, grade = 'neutral', engine = 'modnet') => sha256(canonicalJson(studioCacheInput(videoHash, settings, grade, engine))).slice(0, 32);
 
 const CACHE_MAX_BYTES = 1.5 * 1024 ** 3; // about fifteen clips; each is ~90 MB
 
@@ -107,9 +129,17 @@ export async function clearPlan(video, log = () => {}) {
 
 export const matteModelReady = () => fs.existsSync(path.join(paths.models, ...MATTE_MODEL.split('/'), 'onnx', 'model.onnx'));
 
-function runWorker(input, { timeoutMs, log }) {
+/** The program that makes the matte: the CPU worker (Node), or the full-resolution one (Python). */
+function workerCommand(engine) {
+  if (engine !== 'rvm') return [process.execPath, [path.join(here, 'matte-worker.mjs')]];
+  // A test (or another machine) may supply its own worker script that speaks the same protocol.
+  return [process.env.ASM_PYTHON, [process.env.ASM_MATTE_RVM_SCRIPT || path.join(here, 'matte-rvm.py')]];
+}
+
+function runWorker(input, { timeoutMs, log, engine = 'modnet' }) {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [path.join(here, 'matte-worker.mjs')], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    const [command, args] = workerCommand(engine);
+    const child = spawn(command, args, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
     let buf = '';
     let stderr = '';
     let done = null;
@@ -231,22 +261,30 @@ async function matchLayers({ dir, backdrop, W, H, shade = 1 }) {
   return [light, soft];
 }
 
+/** The clip's picture size as it is shown (rotation applied), rounded to even numbers. */
+async function shownSize(video) {
+  const info = await probe(video);
+  const v = info.streams.find((s) => s.codec_type === 'video');
+  if (!v) throw new IntegrationError('The clip has no picture');
+  const rot = Number(v.side_data_list?.find((d) => d.rotation !== undefined)?.rotation ?? 0);
+  const [w, h] = Math.abs(rot) % 180 === 90 ? [v.height, v.width] : [v.width, v.height];
+  const even = (n) => Math.round(n / 2) * 2;
+  return { info, v, W: even(w), H: even(h) };
+}
+
 /**
  * You (colour-graded) over the backdrop, through the matte: scaled up, blended to 30 fps,
  * edges tightened a little (no halo from a bright wall) and softened. With `match`, you are
  * also graded and lit to sit in the studio. Audio is kept as is.
  */
-export async function composeStudio({ dir, video, matte, backdrop, out, grade = 'neutral', colour = null, edge = 'normal', match = null }) {
+export async function composeStudio({ dir, video, matte, backdrop, out, grade = 'neutral', colour = null, edge = 'normal', match = null, engine = 'modnet' }) {
   if (!Object.hasOwn(STUDIO_GRADES, grade)) throw new IntegrationError('Unknown studio colour profile');
   // `colour`: the filter already worked out for this clip (the "clear" plan); else the grade's own.
   const look = colour ?? (grade === 'clear' ? (await clearPlan(video)).filter : STUDIO_GRADES[grade]);
-  const info = await probe(video);
-  const v = info.streams.find((s) => s.codec_type === 'video');
+  const { info, v, W, H } = await shownSize(video);
   if (['smpte2084', 'arib-std-b67'].includes(v.color_transfer)) throw new IntegrationError('The studio compositor needs an SDR recording', { hint: 'Export an SDR version of this HDR clip before adding the studio background.' });
-  const rot = Number(v.side_data_list?.find((d) => d.rotation !== undefined)?.rotation ?? 0);
-  const [w, h] = Math.abs(rot) % 180 === 90 ? [v.height, v.width] : [v.width, v.height];
-  const even = (n) => Math.round(n / 2) * 2;
-  const frame = { W: even(w), H: even(h), edge: MATTE_EDGES[edge] ?? MATTE_EDGES.normal, look };
+  const edges = edgesFor(engine);
+  const frame = { W, H, edge: edges[edge] ?? edges.normal, look };
   // The stills loop for ever, so every still and the output are cut at the clip's length. A clip
   // with no sound (one that went through the jump cuts) gives `-shortest` nothing to stop at, and
   // the matched graph then ran on until the disk filled. Without a known length there is no match.
@@ -283,19 +321,22 @@ export function studioStats(file) {
 export async function studioClip({ dir, video, settings, grade = 'neutral', log = () => {} }) {
   const cacheDir = path.join(paths.data, 'cache', 'studio');
   fs.mkdirSync(cacheDir, { recursive: true });
-  const key = studioCacheKey(await sha256File(video), settings, grade);
-  const cached = path.join(cacheDir, `${key}.mp4`);
-  if (fs.existsSync(cached)) {
+  const hash = await sha256File(video);
+  const cachedFor = (engine) => path.join(cacheDir, `${studioCacheKey(hash, settings, grade, engine)}.mp4`);
+  const wanted = matteEngine();
+  const ready = cachedFor(wanted);
+  if (fs.existsSync(ready)) {
     log('studio background: reusing the cut-out made earlier for this clip');
     // "Last used" drives which clips the cache gives up first.
     try {
-      fs.utimesSync(cached, new Date(), new Date());
+      fs.utimesSync(ready, new Date(), new Date());
     } catch (err) {
       log(`studio cache: could not mark the clip as used (${String(err.message).slice(0, 120)})`, null, 'warn');
     }
-    return cached;
+    return ready;
   }
-  if (process.env.ASM_NO_MODEL_DOWNLOADS === '1' && !matteModelReady()) {
+  const modnetMissing = process.env.ASM_NO_MODEL_DOWNLOADS === '1' && !matteModelReady();
+  if (wanted === 'modnet' && modnetMissing) {
     log('studio background skipped: the cut-out model is not downloaded');
     return null;
   }
@@ -306,18 +347,40 @@ export async function studioClip({ dir, video, settings, grade = 'neutral', log 
   // A hazy clip is cleared before the cut-out too: the model finds hair and shoulders more
   // surely in a picture with real blacks.
   const plan = grade === 'clear' ? await clearPlan(video, log) : null;
-  const r = await runWorker({ cacheDir: paths.models, model: MATTE_MODEL, ffmpeg: locateFfmpeg().ffmpeg, video, out: matte, prefilter: plan?.haze ?? null, ...MATTE }, { timeoutMs: 60 * 60_000, log });
-  const tmp = path.join(dir, `${key}.part.mp4`);
+  const common = { ffmpeg: locateFfmpeg().ffmpeg, video, out: matte, prefilter: plan?.haze ?? null };
+  let engine = wanted;
+  let r = null;
+  if (engine === 'rvm') {
+    // Full resolution and steady from frame to frame (a GPU in the cloud render); if it cannot
+    // run, the standard cut-out below still gives the video its studio.
+    try {
+      const { W, H } = await shownSize(video);
+      r = await runWorker({ ...common, width: W, height: H, fps: FPS }, { timeoutMs: 60 * 60_000, log, engine });
+      log(`studio background: full-resolution cut-out (${r.engine ?? 'rvm'})`);
+    } catch (err) {
+      log(`studio background: the full-resolution cut-out failed, using the standard one (${String(err.message).slice(0, 200)})`, null, 'warn');
+      fs.rmSync(matte, { force: true });
+      engine = 'modnet';
+      if (modnetMissing) {
+        log('studio background skipped: the cut-out model is not downloaded');
+        return null;
+      }
+    }
+  }
+  if (engine === 'modnet') r = await runWorker({ ...common, cacheDir: paths.models, model: MATTE_MODEL, ...MATTE }, { timeoutMs: 60 * 60_000, log });
+  // Cached under the cut-out that actually made it, so a standard clip is never taken for a full-resolution one.
+  const cached = cachedFor(engine);
+  const tmp = `${cached.slice(0, -'.mp4'.length)}.part.mp4`;
   try {
     const edge = edgeFor(r);
     if (edge !== 'normal') log(`studio background: the room behind you is bright (${r.roomLuma} against ${r.youLuma}), edge trimmed further in`);
     // "Clear" also matches you to the studio's light, from your measured shadows, mid-tones and highlights.
     const match = grade === 'clear' ? matchPlan(r.youTones) : null;
     if (match) log(`studio background: matched to the studio light${r.youTones ? ` (your shadows ${r.youTones.shadows}, mid-tones ${r.youTones.mids}, highlights ${r.youTones.highlights} of 255)` : ''}`);
-    await composeStudio({ dir, video, matte, backdrop, out: tmp, grade, colour: plan?.filter ?? null, edge, match });
+    await composeStudio({ dir, video, matte, backdrop, out: tmp, grade, colour: plan?.filter ?? null, edge, match, engine });
     fs.renameSync(tmp, cached);
     // What was measured while cutting out, kept beside the cached clip (QC's recording advice reads it).
-    fs.writeFileSync(`${cached}.json`, JSON.stringify({ youLuma: r.youLuma ?? null, roomLuma: r.roomLuma ?? null, youTones: r.youTones ?? null, edge, matched: Boolean(match) }));
+    fs.writeFileSync(`${cached}.json`, JSON.stringify({ youLuma: r.youLuma ?? null, roomLuma: r.roomLuma ?? null, youTones: r.youTones ?? null, edge, matched: Boolean(match), cutout: engine }));
   } finally {
     fs.rmSync(tmp, { force: true });
     fs.rmSync(matte, { force: true });

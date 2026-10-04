@@ -58,7 +58,24 @@ export const sceneSchema = z.object({
   shot: z.enum(['face', 'cutaway']).optional(),
   // A ready-to-paste prompt for an AI clip of this point (written with the script).
   aiPrompt: z.string().max(900).optional(),
+  // How to say it (shown in the teleprompter, never on screen): `cue` is the narration marked
+  // with / (short pause), // (long pause) and *stressed words*; energy, pace and tone set the line.
+  delivery: z.object({
+    cue: z.string().trim().max(700).optional(),
+    energy: z.enum(['intense', 'high', 'normal', 'calm']).optional(),
+    pace: z.enum(['fast', 'normal', 'slow']).optional(),
+    tone: z.string().trim().max(40).optional(),
+  }).optional(),
+}).superRefine((scene, ctx) => {
+  if (scene.delivery?.cue && cueWords(scene.delivery.cue) !== cueWords(scene.narration)) {
+    ctx.addIssue({ code: 'custom', path: ['delivery', 'cue'], message: 'The delivery cue must say exactly the narration (only / // and *stress* marks added)' });
+  }
 });
+
+/** The words of a narration or a delivery cue, without marks or punctuation (for comparing them). */
+export function cueWords(text) {
+  return String(text).replace(/(^|\s)\/\/?(?=\s|$)/g, ' ').replace(/\*/g, '').toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(Boolean).join(' ');
+}
 
 // Presenter in the top half: none (full-screen visuals), your photo (+ your recorded voice),
 // your camera recording, or an AI avatar clip made from your photo (always labelled as AI).

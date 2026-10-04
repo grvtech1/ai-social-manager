@@ -225,6 +225,14 @@ details summary { cursor: pointer; color: var(--text-2); }
 .prompter-band { width: min(70vw, 1100px); margin: 0 auto; padding-top: 1.2vh; text-align: center; }
 .prompter-line { margin: 0; font-weight: 700; line-height: 1.18; }
 .prompter-next { margin: 1.4vh 0 0; color: #8b8f98; line-height: 1.2; }
+/* Delivery: stressed words, pauses and the line's energy (teleprompter only, never on screen). */
+.prompter-cue { margin: 0 0 0.8vh; font-weight: 700; letter-spacing: 0.08em; color: #9aa0aa; min-height: 1em; }
+.prompter-cue[data-energy="intense"] { color: #ff6b5e; }
+.prompter-cue[data-energy="high"] { color: #ffb347; }
+.prompter-cue[data-energy="calm"] { color: #6fd3c6; }
+.prompter-line .st { color: #ffd84d; text-decoration: underline; text-decoration-thickness: 0.06em; text-underline-offset: 0.12em; }
+.prompter-line .pz { color: #5fb8ff; font-weight: 400; font-size: 0.6em; vertical-align: middle; }
+.prompter-line .pz.long { letter-spacing: -0.1em; }
 .prompter-foot { display: flex; justify-content: space-between; gap: 16px; padding: 10px 16px; font-size: 0.8rem; color: #6b7080; }
 
 /* The hidden attribute always wins over component display rules (e.g. .btn). */

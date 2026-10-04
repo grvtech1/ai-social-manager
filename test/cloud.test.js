@@ -141,12 +141,12 @@ test('the job file holds the video, its files, safe settings and the app code â€
   assert.deepEqual(b.jobs, [{ contentId: c.contentId, versionId: c.versionId }]);
   const names = spawnSync(TAR, ['-tf', b.file], { encoding: 'utf8', maxBuffer: 1e8 }).stdout.split(/\r?\n/).filter(Boolean);
   assert.ok(names.includes('job.json') && names.includes('app/src/cloud/runner.mjs') && names.includes('app/package-lock.json'));
-  assert.ok(names.includes(`jobs/${c.contentId}/files/${c.assetId}.wav`));
+  assert.ok(names.includes(`files/${c.assetId}.wav`));
   assert.ok(names.some((n) => n.startsWith('app/assets/fonts/')));
   assert.ok(!names.some((n) => /^(app\/)?(data|test|public|node_modules|\.git)\//.test(n)), 'no data, tests, dashboard or modules');
   const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'job.json'), 'utf8'));
   assert.equal(manifest.batchId, 'cb_test1234');
-  assert.equal(manifest.jobs[0].assets[0].path, `jobs/${c.contentId}/files/${c.assetId}.wav`, 'no PC paths in the job');
+  assert.equal(manifest.jobs[0].assets[0].path, `files/${c.assetId}.wav`, 'no PC paths in the job');
   const text = JSON.stringify(manifest);
   assert.ok(!text.includes('12345') && !text.includes('OneDrive') && !text.includes(paths.data), 'no phone pairing, folders or data path');
   assert.equal(cloudSettings(settings).production.voice.provider, settings.production.voice.provider);
@@ -474,4 +474,42 @@ test('cloud batch: Kaggle\'s 403 about a job file it is still creating means "wa
   const r = await pollBatch({ db, secrets: secretsStub, settings, batchId, client: kaggle });
   assert.equal(r.failed, true);
   assert.equal(jobsOf(db, 'content.render').length, 1);
+});
+
+test('two videos of one batch that share a file: packed once, rendered both', { skip: !(hasTar && ffmpegVersion()) && 'needs tar and FFmpeg', timeout: 600_000 }, async () => {
+  const db = freshDb();
+  const settings = settingsFor(db, {
+    production: { motion: 'none', voice: { provider: 'upload' }, tighten: { enabled: false }, cleanup: { enabled: false }, sfx: { enabled: false } },
+    hardware: { x264Preset: 'ultrafast' },
+    presenter: { defaultMode: 'none' },
+  });
+  const work = tmp('shared');
+  const wav = path.join(work, 'voice.wav');
+  assert.equal(spawnSync(locateFfmpeg().ffmpeg, ['-hide_banner', '-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=200:duration=12', '-ar', '48000', '-ac', '1', wav]).status, 0);
+  const a = contentWithNarration(db, settings, fs.readFileSync(wav));
+  const b = contentWithNarration(db, settings, fs.readFileSync(wav));
+  // One screenshot shown in both videos (as in a test copy of a video): one asset row, two scripts.
+  const shot = newId('ast');
+  const png = path.join(paths.uploads, `${shot}.png`);
+  assert.equal(spawnSync(locateFfmpeg().ffmpeg, ['-hide_banner', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=0x334455:s=1080x1920', '-frames:v', '1', png]).status, 0);
+  db.run("INSERT INTO assets (id, kind, path, original_name, sha256, origin, usage_rights, privacy_checked, content_id, created_at) VALUES (?, 'screenshot', ?, 'shot.png', 'x', 'user_upload', 'owned', 1, ?, ?)", shot, png, a.contentId, nowIso());
+  for (const c of [a, b]) {
+    const v = db.get('SELECT package_json FROM content_versions WHERE id = ?', c.versionId);
+    const pkg = JSON.parse(v.package_json);
+    pkg.scenes[1] = { ...pkg.scenes[1], visual: { type: 'media', assetId: shot, label: 'Real screenshot' } };
+    db.run('UPDATE content_versions SET package_json = ? WHERE id = ?', JSON.stringify(pkg), c.versionId);
+  }
+  const bundle = await buildCloudBundle({ db, settings, contentIds: [a.contentId, b.contentId], dir: path.join(work, 'bundle'), batchId: 'cb_shared01' });
+  const names = spawnSync(TAR, ['-tf', bundle.file], { encoding: 'utf8', maxBuffer: 1e8 }).stdout.split(/\r?\n/).filter((n) => n.startsWith('files/'));
+  assert.equal(names.filter((n) => n.includes(shot)).length, 1, 'the shared screenshot is packed once');
+  assert.equal(names.length, 3, 'two narrations and one screenshot');
+  const jobDir = path.join(work, 'job');
+  fs.mkdirSync(jobDir);
+  assert.equal(spawnSync(TAR, ['-xf', bundle.file, '-C', jobDir]).status, 0);
+  fs.symlinkSync(path.join(paths.root, 'node_modules'), path.join(jobDir, 'app', 'node_modules'), 'junction');
+  const outDir = path.join(work, 'out');
+  const r = spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', path.join(jobDir, 'app', 'src', 'cloud', 'runner.mjs'), jobDir, outDir], { env: { ...process.env, ASM_DATA_DIR: path.join(work, 'cloud-data'), ASM_DISABLE_WHISPER: '1', ASM_NO_MODEL_DOWNLOADS: '1' }, encoding: 'utf8', windowsHide: true });
+  assert.equal(r.status, 0, r.stderr.slice(-1500));
+  const results = JSON.parse(fs.readFileSync(path.join(outDir, 'results.json'), 'utf8')).results;
+  assert.deepEqual(results.map((x) => [x.ok, x.error ?? null]), [[true, null], [true, null]], 'no "UNIQUE constraint failed: assets.id"');
 });

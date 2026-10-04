@@ -30,9 +30,11 @@ const db = openDatabase(path.join(paths.data, 'cloud.db'));
 // The rows come from the laptop's database; topics and calendar slots they point to are not sent.
 db.exec('PRAGMA foreign_keys = OFF;');
 
-function insertRow(table, row) {
+// Two videos of one batch may share a file (a copy of a video, or one screenshot in both): it is
+// one asset row, and the first job's copy of the file serves both.
+function insertRow(table, row, { ignoreExisting = false } = {}) {
   const cols = Object.keys(row);
-  db.run(`INSERT INTO ${table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`, ...cols.map((c) => row[c]));
+  db.run(`INSERT ${ignoreExisting ? 'OR IGNORE ' : ''}INTO ${table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`, ...cols.map((c) => row[c]));
 }
 
 // Files a render leaves in its folder that the laptop imports (everything else is working files).
@@ -51,7 +53,7 @@ for (const job of manifest.jobs) {
   try {
     insertRow('content_items', job.item);
     insertRow('content_versions', job.version);
-    for (const a of job.assets) insertRow('assets', { ...a, path: path.join(jobDir, ...a.path.split('/')) });
+    for (const a of job.assets) insertRow('assets', { ...a, path: path.join(jobDir, ...a.path.split('/')) }, { ignoreExisting: true });
     const r = await renderContent({ db, secrets: null, settings: manifest.settings, contentId: job.contentId, log: say, force: true });
     const row = db.get('SELECT * FROM renders WHERE id = ?', r.renderId);
     const dest = path.join(outDir, job.contentId);
