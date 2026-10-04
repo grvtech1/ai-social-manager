@@ -224,6 +224,17 @@ export const settingsSchema = z.object({
   // Stock clips for the clip half (Pexels: free licence, needs a free API key).
   stock: z.object({ provider: z.enum(['pexels']), orientation: z.enum(['portrait', 'landscape', 'square']), maxClipMB: z.number().int().min(5).max(200) }),
   onboarding: z.object({ completed: z.boolean(), assumptions: z.array(z.string()).max(30) }),
+  // Render on a free Kaggle GPU instead of this PC (needs a Kaggle API token in Secrets).
+  cloud: z.object({
+    enabled: z.boolean(),
+    provider: z.enum(['kaggle']),
+    accelerator: z.enum(['NvidiaTeslaT4', 'NvidiaTeslaP100', 'none']),
+    // Wait this long after a render request so the next recordings join the same batch.
+    batchDelayMinutes: z.number().int().min(0).max(120),
+    maxWaitMinutes: z.number().int().min(30).max(720),
+    fallbackToLaptop: z.boolean(),
+    keepOnKaggle: z.boolean(),
+  }),
 });
 
 const DEFAULT_OPS = Object.freeze({

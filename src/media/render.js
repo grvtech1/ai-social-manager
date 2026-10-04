@@ -486,6 +486,19 @@ function reuseRender(db, { contentId, versionId, fingerprint }) {
   return id;
 }
 
+/**
+ * True when the current version would reuse an earlier render (same video, audio and captions
+ * inputs), so a render request can be answered at once on this PC instead of in the cloud.
+ */
+export function canReuseRender(db, settings, contentId) {
+  const version = currentVersion(db, contentId);
+  if (!version) return false;
+  const narrationAsset = db.get("SELECT * FROM assets WHERE content_id = ? AND kind = 'audio_narration' ORDER BY created_at DESC LIMIT 1", contentId);
+  const fingerprint = sha256(canonicalJson(renderFingerprintInput(version.package, renderSettings(settings, narrationAsset, version.package))));
+  const prior = db.get("SELECT video_path FROM renders WHERE content_id = ? AND fingerprint = ? AND status = 'succeeded' ORDER BY created_at DESC LIMIT 1", contentId, fingerprint);
+  return Boolean(prior?.video_path && fs.existsSync(prior.video_path));
+}
+
 const PRESENTER_KINDS = { photo: 'presenter_photo', camera: 'presenter_video', avatar: 'avatar_video' };
 
 /** The presenter's file for a split video (a photo falls back to the default photo in Setup). */

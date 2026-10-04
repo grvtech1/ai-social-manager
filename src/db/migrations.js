@@ -541,4 +541,35 @@ CREATE TABLE competitor_videos (
 ALTER TABLE assets ADD COLUMN meta_json TEXT;
 `,
   },
+  {
+    version: 4,
+    name: 'cloud render batches',
+    sql: `
+-- Videos rendered together on a cloud machine (Kaggle): collecting → uploading → processing →
+-- running → importing → done | failed. sent_json = the [{contentId, versionId}] packed.
+CREATE TABLE cloud_batches (
+  id TEXT PRIMARY KEY,
+  provider TEXT NOT NULL,
+  status TEXT NOT NULL,
+  content_ids_json TEXT NOT NULL DEFAULT '[]',
+  sent_json TEXT NOT NULL DEFAULT '[]',
+  owner TEXT,
+  dataset_ref TEXT,
+  kernel_ref TEXT,
+  kernel_url TEXT,
+  code_hash TEXT,
+  kernel_version INTEGER,
+  bytes INTEGER,
+  polls INTEGER NOT NULL DEFAULT 0,
+  poll_errors INTEGER NOT NULL DEFAULT 0,
+  error TEXT,
+  result_json TEXT,
+  created_at TEXT NOT NULL,
+  submitted_at TEXT,
+  finished_at TEXT,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX cloud_batches_status ON cloud_batches(status);
+`,
+  },
 ];

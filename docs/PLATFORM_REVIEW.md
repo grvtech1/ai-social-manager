@@ -187,3 +187,9 @@ No critical problem, and no real secret is stored yet. (checked)
   the folder is capped at 1.5 GB (a point raised by the separate audit, `PLATFORM-AUDIT-2026-10-04.md`).
 - Two guarantees from that audit that had no test now have one: HDR clips are refused, and
   rescheduling keeps the calendar on the India date.
+- Cloud rendering on a free Kaggle GPU (Setup → Cloud rendering, guide in `docs/CLOUD.md`).
+  Recordings made in one sitting go up as one private batch, render with the app's own code, come
+  back through local checks (checksum, length, voice, rights from this PC's records) and wait for
+  your review. If Kaggle fails, they render on this PC. Reviewed for correctness and security;
+  the fixes from both reviews are in. Not yet run on Kaggle itself: that needs the phone
+  verification and the API token.

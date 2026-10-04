@@ -46,10 +46,12 @@ Tests: `npm test` (~60 tests, ~7 minutes, includes real FFmpeg renders of both l
 | Idea inbox, Hinglish versions, AI scene rewrites | An AI provider (Claude) |
 | AI images (optional) | OpenAI key + a per-image price in `config/pricing.json` |
 | Stock clips for the clip half | A free Pexels API key |
+| Rendering on a free Kaggle GPU (laptop stays free; falls back to this PC) | A phone-verified Kaggle account + its API token ([guide](docs/CLOUD.md)) |
 
 See `docs/` — [SETUP](docs/SETUP.md) · [CREDENTIALS](docs/CREDENTIALS.md) · [PUBLISHING](docs/PUBLISHING.md) ·
 [OPERATIONS](docs/OPERATIONS.md) · [ARCHITECTURE](docs/ARCHITECTURE.md) · [STRATEGY](docs/STRATEGY.md) ·
-[**AUTOMATION** — the weekly routine](docs/AUTOMATION.md) · [**PRESENTER** — you on screen](docs/PRESENTER.md).
+[**AUTOMATION** — the weekly routine](docs/AUTOMATION.md) · [**PRESENTER** — you on screen](docs/PRESENTER.md) ·
+[**CLOUD** — render on a free Kaggle GPU](docs/CLOUD.md).
 
 ## Folders
 

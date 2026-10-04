@@ -129,6 +129,8 @@ function runWorker(input, { timeoutMs, log }) {
           const ev = JSON.parse(line);
           if (ev.event === 'done') done = ev;
           if (ev.event === 'error') error = ev.message;
+          if (ev.event === 'loaded' && ev.device === 'cuda') log('studio background: the cut-out runs on the GPU');
+          if (ev.event === 'gpu_unavailable') log(`studio background: GPU unavailable, using the CPU (${ev.message})`);
           if (ev.event === 'progress' && ev.frames % 150 === 0) log(`studio background: ${ev.frames} frames cut out`);
         } catch {
           // ignore non-JSON library output

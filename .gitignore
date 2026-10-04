@@ -19,3 +19,5 @@ session.key
 .keyfile
 *.jsonl
 *.tar.gz
+__pycache__/
+*.pyc

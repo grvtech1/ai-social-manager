@@ -1,0 +1,324 @@
+// Cloud rendering on Kaggle. Videos that need a render are collected for a few minutes (so a
+// recording session becomes one batch), packed into one job file, uploaded as a private Kaggle
+// dataset, rendered by a private Kaggle notebook on a free GPU, and filed back like laptop renders.
+// Every step is a short job: the laptop's single worker is never held while Kaggle works.
+// If anything fails, the videos are rendered on this PC instead (Setup → Cloud rendering).
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { paths } from '../config.js';
+import { enqueue } from '../jobs/queue.js';
+import { newId, nowIso, parseJson } from '../core/util.js';
+import { IntegrationError } from '../core/errors.js';
+import { buildCloudBundle, BUNDLE_FILE } from './bundle.js';
+import { createKaggleClient, KAGGLE_SLUG } from './kaggle.js';
+import { importCloudResults, RESULT_FILE } from './import.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const MAX_PER_BATCH = 12; // ~10 min each keeps a batch well inside Kaggle's 12-hour session
+const ACTIVE = ['uploading', 'processing', 'running', 'importing'];
+const LOCKED = new Set(['approved', 'scheduled', 'uploading', 'published']);
+const MAX_POLL_ERRORS = 10;
+const SECOND = 1000;
+
+export const cloudConfigured = (settings, secrets) => Boolean(settings.cloud?.enabled && secrets?.has('kaggle_api_token'));
+
+const decode = (row) => (row ? { ...row, contentIds: parseJson(row.content_ids_json, []), sent: parseJson(row.sent_json, []), result: parseJson(row.result_json, null) } : null);
+export const getBatch = (db, id) => decode(db.get('SELECT * FROM cloud_batches WHERE id = ?', id));
+export const listBatches = (db, limit = 20) => db.all('SELECT * FROM cloud_batches ORDER BY created_at DESC LIMIT ?', limit).map(decode);
+
+function update(db, id, fields) {
+  const cols = Object.keys(fields);
+  db.run(`UPDATE cloud_batches SET ${cols.map((c) => `${c} = ?`).join(', ')}, updated_at = ? WHERE id = ?`, ...cols.map((c) => fields[c]), nowIso(), id);
+}
+
+const later = (ms) => new Date(Date.now() + ms).toISOString();
+const datasetSlug = (batchId) => `asm-job-${batchId.replace(/_/g, '-')}`.toLowerCase();
+
+/**
+ * This install's own notebook on Kaggle ("asm render <id>" → slug asm-render-<id>; Kaggle derives
+ * the slug from the title). The id is made once and kept in the database, so the app only ever
+ * replaces or deletes a notebook it made — never one of yours, nor another install's.
+ */
+export function kernelName(db) {
+  const row = db.get("SELECT value_json FROM settings WHERE key = 'cloud_install'");
+  let id = parseJson(row?.value_json, null)?.id;
+  if (!/^[0-9a-f]{8}$/.test(id ?? '')) {
+    id = crypto.randomBytes(4).toString('hex');
+    db.run("INSERT INTO settings (key, value_json, updated_at) VALUES ('cloud_install', ?, ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at", JSON.stringify({ id }), nowIso());
+  }
+  return { slug: `asm-render-${id}`, title: `asm render ${id}` };
+}
+const kernelSlugOf = (batch) => batch.kernel_ref?.split('/')[1] ?? null;
+
+/** What a run reports about its machine, kept to known, short fields (it is shown in Setup). */
+function machineInfo(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const text = (v, n) => (typeof v === 'string' ? v.slice(0, n) : null);
+  const steps = Object.fromEntries(Object.entries(raw.steps ?? {}).filter(([k, v]) => /^[\w ]{1,40}$/.test(k) && Number.isFinite(v)).slice(0, 12));
+  return { gpu: text(raw.gpu, 100), gpuUsed: raw.gpuUsed === true, node: text(raw.versions?.node, 100), ffmpeg: text(raw.versions?.ffmpeg, 200), steps };
+}
+
+/** Add a video to the batch being collected; its upload starts after the batch delay. Returns the batch id. */
+export function queueCloudRender(db, settings, contentId) {
+  return db.tx(() => {
+    let row = db.get("SELECT * FROM cloud_batches WHERE status = 'collecting' ORDER BY created_at LIMIT 1");
+    if (row && parseJson(row.content_ids_json, []).length >= MAX_PER_BATCH && !parseJson(row.content_ids_json, []).includes(contentId)) {
+      db.run("UPDATE cloud_batches SET status = 'collecting_full', updated_at = ? WHERE id = ?", nowIso(), row.id);
+      enqueue(db, { type: 'cloud.dispatch', payload: { batchId: row.id }, idempotencyKey: `cloud.dispatch:${row.id}:full` });
+      row = null;
+    }
+    if (!row) {
+      const id = newId('cb');
+      db.run("INSERT INTO cloud_batches (id, provider, status, content_ids_json, created_at, updated_at) VALUES (?, 'kaggle', 'collecting', '[]', ?, ?)", id, nowIso(), nowIso());
+      row = db.get('SELECT * FROM cloud_batches WHERE id = ?', id);
+    }
+    const ids = parseJson(row.content_ids_json, []);
+    if (!ids.includes(contentId)) db.run('UPDATE cloud_batches SET content_ids_json = ?, updated_at = ? WHERE id = ?', JSON.stringify([...ids, contentId]), nowIso(), row.id);
+    enqueue(db, { type: 'cloud.dispatch', payload: { batchId: row.id }, runAfter: later(settings.cloud.batchDelayMinutes * 60 * SECOND), idempotencyKey: `cloud.dispatch:${row.id}` });
+    return row.id;
+  });
+}
+
+function schedulePoll(db, batchId, ms) {
+  db.tx(() => {
+    const n = db.get('SELECT polls FROM cloud_batches WHERE id = ?', batchId)?.polls ?? 0;
+    db.run('UPDATE cloud_batches SET polls = ?, updated_at = ? WHERE id = ?', n + 1, nowIso(), batchId);
+    enqueue(db, { type: 'cloud.poll', payload: { batchId }, runAfter: later(ms), idempotencyKey: `cloud.poll:${batchId}:${n + 1}`, maxAttempts: 1 });
+  });
+}
+
+async function clientFor(secrets, injected) {
+  return injected ?? createKaggleClient({ token: await secrets.get('kaggle_api_token') });
+}
+
+/** Render on this PC instead: each video of the batch whose script is unchanged and still unrendered. */
+function fallBackToLaptop(db, settings, batch, contentIds, log) {
+  if (!settings.cloud.fallbackToLaptop) return [];
+  const sent = new Map(batch.sent.map((s) => [s.contentId, s.versionId]));
+  const queued = [];
+  for (const contentId of contentIds) {
+    const item = db.get('SELECT state, current_version_id FROM content_items WHERE id = ?', contentId);
+    if (!item?.current_version_id || LOCKED.has(item.state)) continue;
+    const versionId = item.current_version_id;
+    if (sent.has(contentId) && sent.get(contentId) !== versionId) continue; // a newer version has its own render request
+    if (db.get("SELECT id FROM renders WHERE version_id = ? AND status = 'succeeded'", versionId)) continue;
+    enqueue(db, { type: 'content.render', payload: { contentId, chain: true, local: true }, idempotencyKey: `render-local:${versionId}:${batch.id}`, maxAttempts: 2 });
+    queued.push(contentId);
+  }
+  if (queued.length) log(`rendering ${queued.length} video(s) on this PC instead`);
+  return queued;
+}
+
+const runLogFile = (batchId) => path.join(paths.data, 'cloud', batchId, 'run.log');
+
+/** Keep the notebook's log on this PC (data/cloud/<batch>/run.log): the notebook itself is deleted afterwards. */
+async function saveRunLog(kaggle, batch, runLog = null) {
+  if (runLog === null && !kernelSlugOf(batch)) return;
+  const text = runLog ?? (await kaggle.kernelOutput({ owner: batch.owner, slug: kernelSlugOf(batch) }).catch(() => ({ log: '' }))).log;
+  if (!text) return;
+  fs.mkdirSync(path.dirname(runLogFile(batch.id)), { recursive: true });
+  fs.writeFileSync(runLogFile(batch.id), String(text).slice(-1_000_000));
+}
+
+/**
+ * After a batch, the job file (it holds your recordings) and the notebook (it holds the rendered
+ * videos) are deleted from Kaggle, unless Setup says to keep them.
+ */
+async function cleanUp(kaggle, batch, settings) {
+  if (settings.cloud.keepOnKaggle || !batch.owner) return [];
+  const notes = [];
+  if (batch.dataset_ref) {
+    await kaggle.deleteDataset({ owner: batch.owner, slug: batch.dataset_ref.split('/')[1] }).catch((e) => notes.push(`job file not deleted on Kaggle: ${e.message}`));
+  }
+  if (kernelSlugOf(batch)) await kaggle.deleteKernel({ owner: batch.owner, slug: kernelSlugOf(batch) }).catch((e) => notes.push(`notebook not deleted on Kaggle: ${e.message}`));
+  return notes;
+}
+
+/** The local job file (your recordings again) is not needed once the batch is over; the run log stays. */
+function removeLocalJob(batchId) {
+  const dir = path.join(paths.data, 'cloud', batchId);
+  for (const f of [BUNDLE_FILE, 'job.json', 'out']) fs.rmSync(path.join(dir, f), { recursive: true, force: true });
+}
+
+async function failBatch({ db, settings, batchId, reason, kaggle, log }) {
+  const batch = getBatch(db, batchId);
+  log(`cloud render failed: ${reason}`);
+  if (kaggle && batch.kernel_ref) await saveRunLog(kaggle, batch).catch(() => {});
+  const notes = kaggle ? await cleanUp(kaggle, batch, settings) : [];
+  removeLocalJob(batchId);
+  // The fallback renders and the batch's end are written together.
+  const local = db.tx(() => {
+    const queued = fallBackToLaptop(db, settings, batch, batch.sent.length ? batch.sent.map((s) => s.contentId) : batch.contentIds, log);
+    update(db, batchId, { status: 'failed', error: String(reason).slice(0, 2000), finished_at: nowIso(), result_json: JSON.stringify({ fallback: queued, notes }) });
+    return queued;
+  });
+  return { failed: true, reason, fallback: local };
+}
+
+/** cloud.dispatch: pack the batch, upload it to Kaggle as a private dataset, then wait for it to be ready. */
+export async function dispatchBatch({ db, secrets, settings, batchId, log = () => {}, client = null }) {
+  const batch = getBatch(db, batchId);
+  // 'uploading' here means an earlier attempt was cut off (PC asleep or restarted): it starts again.
+  if (!batch || !['collecting', 'collecting_full', 'uploading'].includes(batch.status)) return { skipped: batch?.status ?? 'missing' };
+  let kaggle = null;
+  try {
+    kaggle = await clientFor(secrets, client);
+    // One batch on Kaggle at a time (one notebook). A batch that stopped reporting long ago is given up.
+    const busy = db.get(`SELECT id, updated_at FROM cloud_batches WHERE status IN (${ACTIVE.map(() => '?').join(', ')}) AND id != ?`, ...ACTIVE, batchId);
+    if (busy) {
+      const stale = Date.now() - Date.parse(busy.updated_at) > (settings.cloud.maxWaitMinutes + 30) * 60 * SECOND;
+      if (!stale) {
+        enqueue(db, { type: 'cloud.dispatch', payload: { batchId }, runAfter: later(5 * 60 * SECOND), idempotencyKey: `cloud.dispatch:${batchId}:after:${busy.id}` });
+        log(`waiting for cloud batch ${busy.id} to finish`);
+        return { waiting: busy.id };
+      }
+      await failBatch({ db, settings, batchId: busy.id, reason: 'stopped reporting progress', kaggle, log });
+    }
+    const resumed = batch.status === 'uploading';
+    update(db, batchId, { status: 'uploading' });
+    const owner = await kaggle.whoami();
+    // A cut-off attempt may have left this batch's job file half made on Kaggle.
+    if (resumed) await kaggle.deleteDataset({ owner, slug: datasetSlug(batchId) }).catch(() => {});
+    update(db, batchId, { owner });
+    const ids = batch.contentIds.filter((id) => {
+      const item = db.get('SELECT state, current_version_id FROM content_items WHERE id = ?', id);
+      return item?.current_version_id && !LOCKED.has(item.state);
+    });
+    if (!ids.length) {
+      update(db, batchId, { status: 'done', finished_at: nowIso(), result_json: JSON.stringify({ outcomes: [] }) });
+      return { empty: true };
+    }
+    const dir = path.join(paths.data, 'cloud', batchId);
+    const bundle = await buildCloudBundle({ db, settings, contentIds: ids, dir, batchId });
+    update(db, batchId, { sent_json: JSON.stringify(bundle.jobs), bytes: bundle.bytes, code_hash: bundle.codeHash });
+    log(`job file ready: ${ids.length} video(s), ${(bundle.bytes / 1024 ** 2).toFixed(0)} MB — uploading to Kaggle as ${owner}`);
+    const t0 = Date.now();
+    const token = await kaggle.uploadFile(bundle.file, BUNDLE_FILE);
+    log(`uploaded in ${Math.round((Date.now() - t0) / SECOND)} s`);
+    const slug = datasetSlug(batchId);
+    // Recorded before it is made, so a failure half-way still deletes it from Kaggle.
+    update(db, batchId, { dataset_ref: `${owner}/${slug}` });
+    await kaggle.createDataset({ owner, slug, title: `asm job ${batchId}`.slice(0, 50), fileTokens: [token] });
+    fs.rmSync(bundle.file, { force: true });
+    update(db, batchId, { status: 'processing', submitted_at: nowIso() });
+    schedulePoll(db, batchId, 20 * SECOND);
+    return { batchId, videos: ids.length, bytes: bundle.bytes };
+  } catch (err) {
+    const r = await failBatch({ db, settings, batchId, reason: err.message, kaggle, log });
+    throw new IntegrationError(`Cloud render could not start: ${err.message}${r.fallback.length ? ' — rendering on this PC instead' : ''}`, { hint: err.hint ?? null });
+  }
+}
+
+/** Download the run's results (only the files a result may contain), then file them. */
+async function collect({ db, settings, batch, kaggle, log }) {
+  const out = path.join(paths.data, 'cloud', batch.id, 'out');
+  fs.rmSync(out, { recursive: true, force: true });
+  fs.mkdirSync(out, { recursive: true });
+  const { files, log: runLog } = await kaggle.kernelOutput({ owner: batch.owner, slug: kernelSlugOf(batch) });
+  await saveRunLog(kaggle, batch, runLog || '');
+  const sentIds = new Set(batch.sent.map((s) => s.contentId));
+  for (const f of files) {
+    const rel = String(f.fileName ?? '').replace(/^\.?\//, '').replace(/^out\//, '');
+    const parts = rel.split('/');
+    const json = parts.length === 1 && ['results.json', 'machine.json'].includes(parts[0]);
+    const wanted = json || (parts.length === 2 && sentIds.has(parts[0]) && RESULT_FILE.test(parts[1]));
+    if (!wanted || !f.url) continue;
+    fs.mkdirSync(path.join(out, ...parts.slice(0, -1)), { recursive: true });
+    await kaggle.download(f.url, path.join(out, ...parts), json ? 20 * 1024 ** 2 : parts[1] === 'final.mp4' ? 2 * 1024 ** 3 : 50 * 1024 ** 2);
+  }
+  if (!fs.existsSync(path.join(out, 'results.json'))) return { invalid: 'the Kaggle run finished without results (see run.log)' };
+  const results = parseJson(fs.readFileSync(path.join(out, 'results.json'), 'utf8'), {});
+  if (results.batchId !== batch.id) return { notYet: true }; // not (yet) this batch's output
+  // Results made by different code than this PC sent are not filed.
+  if (results.codeHash !== batch.code_hash) return { invalid: 'the results were not made by the code this PC sent' };
+  const outcomes = await importCloudResults({ db, settings, outDir: out, sent: batch.sent, batchId: batch.id, log });
+  const machine = machineInfo(fs.existsSync(path.join(out, 'machine.json')) ? parseJson(fs.readFileSync(path.join(out, 'machine.json'), 'utf8'), null) : null);
+  fs.rmSync(out, { recursive: true, force: true }); // the videos now live in data/media
+  return { outcomes, machine };
+}
+
+/** cloud.poll: move the batch along (dataset ready → start the notebook → wait → import). */
+export async function pollBatch({ db, secrets, settings, batchId, log = () => {}, client = null }) {
+  const batch = getBatch(db, batchId);
+  // 'importing' here means an import was cut off: the results are fetched and filed again (filing is idempotent).
+  if (!batch || !['processing', 'running', 'importing'].includes(batch.status)) return { skipped: batch?.status ?? 'missing' };
+  let kaggle = null;
+  try {
+    kaggle = await clientFor(secrets, client);
+    const waited = Date.now() - Date.parse(batch.submitted_at ?? batch.created_at);
+    if (waited > settings.cloud.maxWaitMinutes * 60 * SECOND) return await failBatch({ db, settings, batchId, reason: `Kaggle took longer than ${settings.cloud.maxWaitMinutes} minutes`, kaggle, log });
+
+    if (batch.status === 'processing') {
+      const status = await kaggle.datasetStatus({ owner: batch.owner, slug: batch.dataset_ref.split('/')[1] });
+      if (status === 'FAILED' || status === 'DELETED') return await failBatch({ db, settings, batchId, reason: `Kaggle could not process the job file (${status})`, kaggle, log });
+      if (status !== 'READY') {
+        schedulePoll(db, batchId, 20 * SECOND);
+        return { waiting: status };
+      }
+      const code = fs.readFileSync(path.join(here, 'kaggle-kernel.py'), 'utf8');
+      const accelerator = settings.cloud.accelerator === 'none' ? null : settings.cloud.accelerator;
+      const name = kernelName(db);
+      // A fresh notebook every batch (only this install's own): its status can then only be this batch's run.
+      if (!settings.cloud.keepOnKaggle) await kaggle.deleteKernel({ owner: batch.owner, slug: name.slug }).catch(() => {});
+      const r = await kaggle.saveKernel({ owner: batch.owner, slug: name.slug, title: name.title, code, datasets: [batch.dataset_ref], machineShape: accelerator, timeoutSeconds: settings.cloud.maxWaitMinutes * 60 });
+      // Kaggle says where the notebook ended up; that is the one checked, read and deleted later.
+      const [refOwner, refSlug] = String(r.ref ?? '').split('/');
+      const kernelRef = refOwner === batch.owner && KAGGLE_SLUG.test(refSlug ?? '') ? `${refOwner}/${refSlug}` : `${batch.owner}/${name.slug}`;
+      update(db, batchId, { status: 'running', kernel_ref: kernelRef, kernel_url: `https://www.kaggle.com/code/${kernelRef}`, kernel_version: r.versionNumber ?? null, poll_errors: 0 });
+      log(`Kaggle is rendering ${batch.sent.length} video(s) on ${accelerator ?? 'CPU'}: ${r.url ?? ''}`);
+      schedulePoll(db, batchId, 90 * SECOND);
+      return { started: true, url: r.url ?? null };
+    }
+
+    const { status, failureMessage } = await kaggle.kernelStatus({ owner: batch.owner, slug: kernelSlugOf(batch) });
+    if (status === 'COMPLETE') {
+      update(db, batchId, { status: 'importing' });
+      const got = await collect({ db, settings, batch, kaggle, log });
+      if (got.invalid) return await failBatch({ db, settings, batchId, reason: got.invalid, kaggle, log });
+      if (got.notYet) {
+        update(db, batchId, { status: 'running' });
+        schedulePoll(db, batchId, 60 * SECOND);
+        return { waiting: 'previous run' };
+      }
+      const bad = got.outcomes.filter((o) => ['failed', 'missing'].includes(o.status));
+      const notes = await cleanUp(kaggle, getBatch(db, batchId), settings);
+      removeLocalJob(batchId);
+      const fallback = db.tx(() => {
+        const queued = fallBackToLaptop(db, settings, batch, bad.map((o) => o.contentId), log);
+        update(db, batchId, { status: 'done', finished_at: nowIso(), error: bad.length ? bad.map((o) => `${o.contentId}: ${o.error}`).join('; ').slice(0, 2000) : null, result_json: JSON.stringify({ outcomes: got.outcomes, machine: got.machine, fallback: queued, notes }) });
+        return queued;
+      });
+      log(`cloud batch done: ${got.outcomes.filter((o) => o.status === 'imported').length} imported${bad.length ? `, ${bad.length} failed` : ''}`);
+      return { done: true, outcomes: got.outcomes };
+    }
+    if (['ERROR', 'CANCEL_REQUESTED', 'CANCEL_ACKNOWLEDGED'].includes(status)) {
+      return await failBatch({ db, settings, batchId, reason: `the Kaggle run stopped (${status}${failureMessage ? `: ${failureMessage}` : ''})`, kaggle, log });
+    }
+    update(db, batchId, { poll_errors: 0 });
+    schedulePoll(db, batchId, 60 * SECOND);
+    return { waiting: status };
+  } catch (err) {
+    // A token problem will not fix itself; a network blip usually does.
+    const errors = (db.get('SELECT poll_errors FROM cloud_batches WHERE id = ?', batchId)?.poll_errors ?? 0) + 1;
+    if (err.code === 'kaggle_auth' || err.code === 'kaggle_token_missing' || errors >= MAX_POLL_ERRORS) {
+      return failBatch({ db, settings, batchId, reason: err.message, kaggle, log });
+    }
+    try {
+      update(db, batchId, { poll_errors: errors, status: batch.status === 'importing' ? 'running' : batch.status });
+      log(`checking Kaggle failed (${errors}/${MAX_POLL_ERRORS}), trying again in 2 minutes: ${err.message}`, null, 'warn');
+      schedulePoll(db, batchId, 120 * SECOND);
+    } catch (scheduleErr) {
+      // Without a next check the batch would wait forever: end it now (and render here).
+      return failBatch({ db, settings, batchId, reason: `${err.message}; the next check could not be scheduled (${scheduleErr.message})`, kaggle, log });
+    }
+    return { retrying: errors };
+  }
+}
+
+/** Setup → "Check Kaggle": the account the token belongs to. */
+export async function checkKaggle({ secrets, client = null }) {
+  const kaggle = await clientFor(secrets, client);
+  return { username: await kaggle.whoami() };
+}

@@ -1,0 +1,450 @@
+// Cloud rendering (Kaggle): the job file, the Kaggle API calls, the batch flow against a fake
+// Kaggle, and one real round trip (pack → render with the packed code → import) on this PC.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync, spawn } from 'node:child_process';
+import { freshDb, settingsFor } from './helpers.js';
+import { paths } from '../src/config.js';
+import { newId, nowIso, sha256File } from '../src/core/util.js';
+import { addVersion, createContentItem, getItem } from '../src/content/store.js';
+import { packageFromIdea } from '../src/scripting/template.js';
+import { getIdea } from '../src/research/ideas.js';
+import { writeTar, tarHeader } from '../src/cloud/tar.js';
+import { buildCloudBundle, cloudSettings } from '../src/cloud/bundle.js';
+import { createKaggleClient } from '../src/cloud/kaggle.js';
+import { importCloudResults } from '../src/cloud/import.js';
+import { dispatchBatch, getBatch, kernelName, pollBatch, queueCloudRender } from '../src/cloud/batches.js';
+import { canReuseRender, renderContent } from '../src/media/render.js';
+import { ffmpegVersion, locateFfmpeg } from '../src/media/ffmpeg.js';
+
+const TAR = process.platform === 'win32' ? path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
+const hasTar = spawnSync(TAR, ['--version'], { windowsHide: true }).status === 0;
+const tmp = (name) => {
+  const d = path.join(paths.data, `${name}-${Math.random().toString(36).slice(2, 8)}`);
+  fs.mkdirSync(d, { recursive: true });
+  return d;
+};
+
+test('the job file is a tar any tar program reads, long names included', { skip: !hasTar && 'no tar program' }, async () => {
+  const dir = tmp('tar');
+  const a = path.join(dir, 'a.bin');
+  fs.writeFileSync(a, Buffer.from(Array.from({ length: 1300 }, (_, i) => i % 251)));
+  const b = path.join(dir, 'b.txt');
+  fs.writeFileSync(b, '');
+  const long = `app/${'deep/'.repeat(25)}file.js`;
+  assert.ok(long.length > 100);
+  await writeTar(path.join(dir, 'x.asmjob'), [{ name: 'job.json', file: a }, { name: long, file: a }, { name: 'empty.txt', file: b }]);
+  const listed = spawnSync(TAR, ['-tf', path.join(dir, 'x.asmjob')], { encoding: 'utf8' }).stdout.split(/\r?\n/).filter(Boolean);
+  assert.deepEqual(listed, ['job.json', long, 'empty.txt']);
+  const out = path.join(dir, 'out');
+  fs.mkdirSync(out);
+  assert.equal(spawnSync(TAR, ['-xf', path.join(dir, 'x.asmjob'), '-C', out]).status, 0);
+  assert.deepEqual(fs.readFileSync(path.join(out, ...long.split('/'))), fs.readFileSync(a));
+  assert.equal(fs.readFileSync(path.join(out, 'empty.txt')).length, 0);
+});
+
+test('the job file refuses names that could escape its folder', () => {
+  for (const bad of ['../x', '/etc/x', 'a/../../b', 'a b.txt', 'C:\\x']) assert.throws(() => tarHeader(bad, 1, 0), /Unsafe name/);
+  const h = tarHeader('ok/name.txt', 5, 0);
+  let sum = 0;
+  for (let i = 0; i < 512; i += 1) sum += i >= 148 && i < 156 ? 0x20 : h[i];
+  assert.equal(Number.parseInt(h.subarray(148, 154).toString('ascii'), 8), sum, 'header checksum');
+});
+
+function fakeFetch(routes) {
+  const calls = [];
+  const impl = async (url, init = {}) => {
+    const body = init.body && typeof init.body === 'string' ? JSON.parse(init.body) : init.body ?? null;
+    calls.push({ url, method: init.method ?? 'GET', headers: init.headers ?? {}, body });
+    const route = routes.find((r) => url.endsWith(r.path) || url === r.path);
+    if (!route) return new Response(JSON.stringify({ code: 404, message: 'no route' }), { status: 404, headers: { 'content-type': 'application/json' } });
+    const r = typeof route.reply === 'function' ? await route.reply(body, init) : route.reply;
+    if (r instanceof Response) return r;
+    return new Response(JSON.stringify(r), { status: route.status ?? 200, headers: { 'content-type': 'application/json' } });
+  };
+  return { impl, calls };
+}
+
+test('Kaggle client: RPC calls, Bearer token, notebook settings and readable errors without the token', async () => {
+  const token = 'KGAT_secret_value_123';
+  const { impl, calls } = fakeFetch([
+    { path: '/security.OAuthService/IntrospectToken', reply: { active: true, username: 'grvpal1' } },
+    { path: '/kernels.KernelsApiService/SaveKernel', reply: { ref: 'grvpal1/asm-render', url: 'https://www.kaggle.com/code/grvpal1/asm-render', versionNumber: 3, error: '' } },
+    { path: '/datasets.DatasetApiService/GetDatasetStatus', reply: { status: 'READY' } },
+    { path: '/datasets.DatasetApiService/DeleteDataset', reply: { error: 'Dataset not found' } },
+  ]);
+  const k = createKaggleClient({ token, fetchImpl: impl });
+  assert.equal(await k.whoami(), 'grvpal1');
+  assert.equal(calls[0].url, 'https://api.kaggle.com/v1/security.OAuthService/IntrospectToken');
+  assert.equal(calls[0].method, 'POST');
+  assert.equal(calls[0].headers.authorization, `Bearer ${token}`);
+  await k.saveKernel({ owner: 'grvpal1', slug: 'asm-render', title: 'asm render', code: 'print(1)', datasets: ['grvpal1/asm-job-x'], machineShape: 'NvidiaTeslaT4', timeoutSeconds: 3600 });
+  const save = calls.at(-1).body;
+  assert.equal(save.slug, 'grvpal1/asm-render');
+  assert.deepEqual([save.language, save.kernelType, save.isPrivate, save.enableInternet, save.enableGpu, save.machineShape], ['python', 'script', true, true, true, 'NvidiaTeslaT4']);
+  assert.deepEqual(save.datasetDataSources, ['grvpal1/asm-job-x']);
+  assert.equal(await k.datasetStatus({ owner: 'grvpal1', slug: 'asm-job-x' }), 'READY');
+  await assert.rejects(k.deleteDataset({ owner: 'grvpal1', slug: 'asm-job-x' }), /Dataset not found/);
+
+  const denied = createKaggleClient({ token, fetchImpl: async () => new Response('{"code":401,"message":"Unauthenticated"}', { status: 401 }) });
+  const err = await denied.whoami().catch((e) => e);
+  assert.equal(err.code, 'kaggle_auth');
+  assert.match(err.hint, /API Tokens/);
+  assert.ok(!JSON.stringify({ m: err.message, h: err.hint }).includes(token), 'the token never appears in an error');
+  assert.throws(() => createKaggleClient({ token: '' }), /No Kaggle API token/);
+  await assert.rejects(k.saveKernel({ owner: 'o', slug: '../evil', title: 't', code: '', datasets: [] }), /Bad notebook name/);
+});
+
+test('Kaggle client: a file goes to the signed upload address without the Kaggle token', async () => {
+  const dir = tmp('upload');
+  const file = path.join(dir, 'bundle.asmjob');
+  fs.writeFileSync(file, Buffer.alloc(70_000, 7));
+  let put = null;
+  const { impl, calls } = fakeFetch([
+    { path: '/blobs.BlobApiService/StartBlobUpload', reply: { token: 'blob-1', createUrl: 'https://storage.googleapis.com/upload/abc?sig=1' } },
+    {
+      path: 'https://storage.googleapis.com/upload/abc?sig=1',
+      reply: async (body, init) => {
+        put = { headers: init.headers, bytes: Buffer.from(await new Response(init.body).arrayBuffer()) };
+        return new Response('', { status: 200 });
+      },
+    },
+  ]);
+  const k = createKaggleClient({ token: 'KGAT_x', fetchImpl: impl });
+  assert.equal(await k.uploadFile(file, 'bundle.asmjob'), 'blob-1');
+  assert.deepEqual([calls[0].body.type, calls[0].body.name, calls[0].body.contentLength], ['DATASET', 'bundle.asmjob', 70_000]);
+  assert.equal(put.bytes.length, 70_000);
+  assert.ok(!Object.keys(put.headers).some((h) => h.toLowerCase() === 'authorization'));
+});
+
+// A content item with an uploaded narration (no real audio needed to pack it).
+function contentWithNarration(db, settings, bytes = Buffer.from('RIFF fake wav')) {
+  const idea = getIdea('counter-arguments');
+  const item = createContentItem(db, { title: idea.title, series: idea.series, pillar: idea.pillar });
+  const { versionId } = addVersion(db, item.id, packageFromIdea(idea, settings), { createdBy: 'template' });
+  const id = newId('ast');
+  const file = path.join(paths.uploads, `${id}.wav`);
+  fs.mkdirSync(paths.uploads, { recursive: true });
+  fs.writeFileSync(file, bytes);
+  db.run(`INSERT INTO assets (id, kind, path, original_name, sha256, origin, usage_rights, voice_consent, content_id, created_at) VALUES (?, 'audio_narration', ?, 'narration.wav', 'x', 'user_upload', 'owned', 1, ?, ?)`, id, file, item.id, nowIso());
+  return { contentId: item.id, versionId: versionId ?? getItem(db, item.id).current_version_id, assetId: id };
+}
+
+test('the job file holds the video, its files, safe settings and the app code — nothing else', { skip: !hasTar && 'no tar program' }, async () => {
+  const db = freshDb();
+  const settings = settingsFor(db, { notifications: { telegram: { chatId: '12345' } }, backup: { copyToDir: 'C:\\Users\\me\\OneDrive' } });
+  const c = contentWithNarration(db, settings);
+  const dir = tmp('bundle');
+  const b = await buildCloudBundle({ db, settings, contentIds: [c.contentId], dir, batchId: 'cb_test1234' });
+  assert.deepEqual(b.jobs, [{ contentId: c.contentId, versionId: c.versionId }]);
+  const names = spawnSync(TAR, ['-tf', b.file], { encoding: 'utf8', maxBuffer: 1e8 }).stdout.split(/\r?\n/).filter(Boolean);
+  assert.ok(names.includes('job.json') && names.includes('app/src/cloud/runner.mjs') && names.includes('app/package-lock.json'));
+  assert.ok(names.includes(`jobs/${c.contentId}/files/${c.assetId}.wav`));
+  assert.ok(names.some((n) => n.startsWith('app/assets/fonts/')));
+  assert.ok(!names.some((n) => /^(app\/)?(data|test|public|node_modules|\.git)\//.test(n)), 'no data, tests, dashboard or modules');
+  const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'job.json'), 'utf8'));
+  assert.equal(manifest.batchId, 'cb_test1234');
+  assert.equal(manifest.jobs[0].assets[0].path, `jobs/${c.contentId}/files/${c.assetId}.wav`, 'no PC paths in the job');
+  const text = JSON.stringify(manifest);
+  assert.ok(!text.includes('12345') && !text.includes('OneDrive') && !text.includes(paths.data), 'no phone pairing, folders or data path');
+  assert.equal(cloudSettings(settings).production.voice.provider, settings.production.voice.provider);
+});
+
+/** A fake Kaggle: records what the app asked for and serves a finished run's output. */
+function fakeKaggle({ status = ['RUNNING', 'COMPLETE'], output = () => ({ files: [], log: '' }), fail = {} } = {}) {
+  const seen = { uploads: [], datasets: [], kernels: [], deleted: [], downloads: [] };
+  const statuses = [...status];
+  return {
+    seen,
+    whoami: async () => 'tester',
+    uploadFile: async (file, name) => {
+      seen.uploads.push({ name, bytes: fs.statSync(file).size });
+      return 'blob-token';
+    },
+    createDataset: async (d) => {
+      seen.datasets.push(d);
+      return { ref: `${d.owner}/${d.slug}` };
+    },
+    datasetStatus: async () => 'READY',
+    saveKernel: async (k) => {
+      if (fail.saveKernel) throw fail.saveKernel;
+      seen.kernels.push(k);
+      return { url: 'https://www.kaggle.com/code/tester/asm-render', versionNumber: 1 };
+    },
+    kernelStatus: async () => ({ status: statuses.length > 1 ? statuses.shift() : statuses[0], failureMessage: null }),
+    kernelOutput: async () => output(),
+    download: async (url, dest) => {
+      seen.downloads.push(url);
+      fs.copyFileSync(url, dest);
+    },
+    deleteDataset: async (d) => seen.deleted.push(`dataset:${d.slug}`),
+    deleteKernel: async (k) => seen.deleted.push(`kernel:${k.slug}`),
+  };
+}
+
+const secretsStub = { has: (n) => n === 'kaggle_api_token', get: async () => 'KGAT_test' };
+const jobsOf = (db, type) => db.all('SELECT * FROM jobs WHERE type = ? ORDER BY created_at', type);
+
+/** The files a finished Kaggle run would offer for download (served from a local folder). */
+function finishedRun(dir, batchId, contentId, versionId, { tamper = false, codeHash = () => 'abc' } = {}) {
+  fs.mkdirSync(path.join(dir, contentId), { recursive: true });
+  // A real 2-second video: the import measures it on this PC.
+  const made = spawnSync(locateFfmpeg().ffmpeg, ['-hide_banner', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=black:s=108x192:d=2', '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo', '-t', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', path.join(dir, contentId, 'final.mp4')]);
+  assert.equal(made.status, 0, String(made.stderr));
+  fs.writeFileSync(path.join(dir, contentId, 'cover.png'), 'png');
+  fs.writeFileSync(path.join(dir, 'evil.txt'), 'should never be downloaded');
+  const sha = tamper ? 'f'.repeat(64) : null;
+  return async () => {
+    const real = await sha256File(path.join(dir, contentId, 'final.mp4'));
+    const results = { format: 1, batchId, codeHash: codeHash(), results: [{ contentId, versionId, ok: true, seconds: 42, files: ['final.mp4', 'cover.png'], render: { id: 'rnd_cloudtest01', fingerprint: 'a'.repeat(64), video: 'final.mp4', videoSha256: sha ?? real, durationS: 2, probeJson: '{"claims":"anything"}', timingsJson: '{"scenes":[],"timingMethod":"estimated_from_word_count"}', ttsProvider: 'upload', assetsJson: '[{"kind":"font","name":"Inter","license":"OFL"},{"kind":"tts_voice","name":"x","origin":"upload","usage_rights":"owned"}]', costUsd: 0 } }] };
+    fs.writeFileSync(path.join(dir, 'results.json'), JSON.stringify(results));
+    return {
+      log: 'run log line',
+      files: [
+        { fileName: 'out/results.json', url: path.join(dir, 'results.json') },
+        { fileName: `out/${contentId}/final.mp4`, url: path.join(dir, contentId, 'final.mp4') },
+        { fileName: `out/${contentId}/cover.png`, url: path.join(dir, contentId, 'cover.png') },
+        { fileName: 'out/../../evil.txt', url: path.join(dir, 'evil.txt') },
+        { fileName: `out/${contentId}/../../evil.txt`, url: path.join(dir, 'evil.txt') },
+        { fileName: 'out/cnt_someoneelse/final.mp4', url: path.join(dir, 'evil.txt') },
+      ],
+    };
+  };
+}
+
+test('cloud batch: collect → upload → notebook → import → QC, then Kaggle is cleaned up', { skip: !(hasTar && ffmpegVersion()) && 'needs tar and FFmpeg' }, async () => {
+  const db = freshDb();
+  const settings = settingsFor(db, { cloud: { enabled: true, batchDelayMinutes: 5 } });
+  const c = contentWithNarration(db, settings);
+  db.run("UPDATE content_items SET state = 'scripted' WHERE id = ?", c.contentId);
+  const batchId = queueCloudRender(db, settings, c.contentId);
+  assert.equal(queueCloudRender(db, settings, c.contentId), batchId, 'a second request joins the same batch');
+  const dispatch = jobsOf(db, 'cloud.dispatch');
+  assert.equal(dispatch.length, 1);
+  assert.ok(Date.parse(dispatch[0].run_after) > Date.now() + 4 * 60_000, 'the upload waits for more recordings');
+
+  const runDir = tmp('run');
+  const kaggle = fakeKaggle({ status: ['RUNNING', 'COMPLETE'] });
+  kaggle.kernelOutput = finishedRun(runDir, batchId, c.contentId, c.versionId, { codeHash: () => getBatch(db, batchId).code_hash });
+  await dispatchBatch({ db, secrets: secretsStub, settings, batchId, client: kaggle });
+  let b = getBatch(db, batchId);
+  assert.equal(b.status, 'processing');
+  assert.equal(kaggle.seen.uploads[0].name, 'bundle.asmjob');
+  assert.equal(kaggle.seen.datasets[0].slug, `asm-job-${batchId.replace('_', '-')}`);
+  assert.ok(!fs.existsSync(path.join(paths.data, 'cloud', batchId, 'bundle.asmjob')), 'the local job file is removed after upload');
+
+  await pollBatch({ db, secrets: secretsStub, settings, batchId, client: kaggle }); // dataset ready → notebook starts
+  b = getBatch(db, batchId);
+  assert.equal(b.status, 'running');
+  assert.match(kaggle.seen.kernels[0].slug, /^asm-render-[0-9a-f]{8}$/, 'a notebook name of this install only');
+  assert.equal(kaggle.seen.kernels[0].slug, kernelName(db).slug, 'the same name every batch');
+  assert.equal(b.kernel_ref, `tester/${kernelName(db).slug}`);
+  assert.deepEqual(kaggle.seen.kernels[0].datasets, [b.dataset_ref]);
+  assert.match(kaggle.seen.kernels[0].code, /runner\.mjs/);
+  await pollBatch({ db, secrets: secretsStub, settings, batchId, client: kaggle }); // RUNNING
+  assert.equal(getBatch(db, batchId).status, 'running');
+  const r = await pollBatch({ db, secrets: secretsStub, settings, batchId, client: kaggle }); // COMPLETE
+  assert.equal(r.done, true, JSON.stringify(r));
+  b = getBatch(db, batchId);
+  assert.equal(b.status, 'done');
+  assert.equal(b.result.outcomes[0].status, 'imported');
+  const render = db.get('SELECT * FROM renders WHERE id = ?', 'rnd_cloudtest01');
+  assert.equal(render.video_path, path.join(paths.media, c.contentId, 'rnd_cloudtest01', 'final.mp4'));
+  assert.ok(fs.existsSync(render.video_path) && fs.existsSync(render.cover_path));
+  assert.equal(JSON.parse(render.timings_json).cloud.batchId, batchId);
+  assert.ok(JSON.parse(render.probe_json).format, 'the probe is measured on this PC, not the cloud report');
+  assert.equal(render.tts_provider, 'upload');
+  const used = JSON.parse(render.assets_json);
+  assert.deepEqual(used.map((a) => a.kind), ['font', 'tts_voice']);
+  assert.equal(used[1].usage_rights, 'owned');
+  assert.ok(!fs.existsSync(path.join(paths.data, 'cloud', batchId, 'job.json')), 'the local job file is removed when the batch is over');
+  assert.equal(getItem(db, c.contentId).state, 'rendered');
+  assert.equal(jobsOf(db, 'content.qc').length, 1, 'quality checks start as for a laptop render');
+  assert.equal(kaggle.seen.downloads.filter((u) => u.endsWith('evil.txt')).length, 0, 'nothing outside the expected files is downloaded');
+  assert.ok(kaggle.seen.deleted.includes(`dataset:${b.dataset_ref.split('/')[1]}`) && kaggle.seen.deleted.includes(`kernel:${kernelName(db).slug}`), 'recordings and videos are deleted from Kaggle');
+  assert.ok(fs.existsSync(path.join(paths.data, 'cloud', batchId, 'run.log')));
+
+  // Importing the same results again changes nothing.
+  const again = await importCloudResults({ db, settings, outDir: runDir, sent: b.sent, batchId });
+  assert.equal(again[0].status, 'already');
+});
+
+test('cloud batch: a failed Kaggle run renders on this PC instead; a tampered video is refused', { skip: !(hasTar && ffmpegVersion()) && 'needs tar and FFmpeg' }, async () => {
+  const db = freshDb();
+  const settings = settingsFor(db, { cloud: { enabled: true } });
+  const c = contentWithNarration(db, settings);
+  db.run("UPDATE content_items SET state = 'scripted' WHERE id = ?", c.contentId);
+  const batchId = queueCloudRender(db, settings, c.contentId);
+  const kaggle = fakeKaggle({ status: ['ERROR'], output: () => ({ files: [], log: 'Traceback: npm ci failed' }) });
+  await dispatchBatch({ db, secrets: secretsStub, settings, batchId, client: kaggle });
+  await pollBatch({ db, secrets: secretsStub, settings, batchId, client: kaggle });
+  const r = await pollBatch({ db, secrets: secretsStub, settings, batchId, client: kaggle });
+  assert.equal(r.failed, true);
+  const b = getBatch(db, batchId);
+  assert.equal(b.status, 'failed');
+  assert.match(b.error, /ERROR/);
+  assert.match(fs.readFileSync(path.join(paths.data, 'cloud', batchId, 'run.log'), 'utf8'), /npm ci failed/, 'the run log is kept on this PC');
+  const local = jobsOf(db, 'content.render');
+  assert.equal(local.length, 1);
+  assert.deepEqual(JSON.parse(local[0].payload_json), { contentId: c.contentId, chain: true, local: true });
+  assert.ok(kaggle.seen.deleted.some((d) => d.startsWith('dataset:')), 'the recordings are deleted from Kaggle after a failure too');
+
+  // Tampered download: checksum mismatch → not imported.
+  const db2 = freshDb();
+  const s2 = settingsFor(db2, { cloud: { enabled: true } });
+  const c2 = contentWithNarration(db2, s2);
+  db2.run("UPDATE content_items SET state = 'scripted' WHERE id = ?", c2.contentId);
+  const runDir = tmp('tamper');
+  const serve = finishedRun(runDir, 'cb_tamper', c2.contentId, c2.versionId, { tamper: true });
+  await serve();
+  const out = await importCloudResults({ db: db2, settings: s2, outDir: runDir, sent: [{ contentId: c2.contentId, versionId: c2.versionId }], batchId: 'cb_tamper' });
+  assert.equal(out[0].status, 'failed');
+  assert.match(out[0].error, /checksum/);
+  assert.equal(db2.get('SELECT COUNT(*) AS n FROM renders').n, 0);
+});
+
+test('cloud batch: no token or a refused token fails clearly and renders here', async () => {
+  const db = freshDb();
+  const settings = settingsFor(db, { cloud: { enabled: true } });
+  const c = contentWithNarration(db, settings);
+  db.run("UPDATE content_items SET state = 'scripted' WHERE id = ?", c.contentId);
+  const batchId = queueCloudRender(db, settings, c.contentId);
+  const noToken = { has: () => false, get: async () => null };
+  const err = await dispatchBatch({ db, secrets: noToken, settings, batchId }).catch((e) => e);
+  assert.match(err.message, /No Kaggle API token[\s\S]*rendering on this PC instead/);
+  assert.equal(getBatch(db, batchId).status, 'failed');
+  assert.equal(jobsOf(db, 'content.render').length, 1);
+});
+
+const realRender = ffmpegVersion() && hasTar;
+test('round trip: the packed code renders the video and the laptop files it like its own render', { skip: !realRender && 'needs FFmpeg and tar', timeout: 600_000 }, async () => {
+  const db = freshDb();
+  const settings = settingsFor(db, {
+    production: { motion: 'none', voice: { provider: 'upload' }, tighten: { enabled: false }, cleanup: { enabled: false }, sfx: { enabled: false } },
+    hardware: { x264Preset: 'ultrafast' },
+    presenter: { defaultMode: 'none' },
+  });
+  const work = tmp('roundtrip');
+  const wav = path.join(work, 'voice.wav');
+  const { ffmpeg } = locateFfmpeg();
+  assert.equal(spawnSync(ffmpeg, ['-hide_banner', '-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=220:duration=14', '-ar', '48000', '-ac', '1', wav]).status, 0);
+  const c = contentWithNarration(db, settings, fs.readFileSync(wav));
+  db.run('UPDATE assets SET sha256 = ? WHERE id = ?', await sha256File(path.join(paths.uploads, `${c.assetId}.wav`)), c.assetId);
+
+  const b = await buildCloudBundle({ db, settings, contentIds: [c.contentId], dir: path.join(work, 'bundle'), batchId: 'cb_roundtrip' });
+  const jobDir = path.join(work, 'job');
+  fs.mkdirSync(jobDir);
+  assert.equal(spawnSync(TAR, ['-xf', b.file, '-C', jobDir]).status, 0);
+  // Kaggle runs `npm ci`; here the packed code borrows this checkout's modules.
+  fs.symlinkSync(path.join(paths.root, 'node_modules'), path.join(jobDir, 'app', 'node_modules'), 'junction');
+  const outDir = path.join(work, 'out');
+  const cloudData = path.join(work, 'cloud-data');
+  const code = await new Promise((resolve) => {
+    const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', path.join(jobDir, 'app', 'src', 'cloud', 'runner.mjs'), jobDir, outDir], {
+      env: { ...process.env, ASM_DATA_DIR: cloudData, ASM_DISABLE_WHISPER: '1', ASM_NO_MODEL_DOWNLOADS: '1' },
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
+    });
+    let errText = '';
+    child.stderr.on('data', (d) => { errText += d; });
+    child.on('close', (n) => resolve(n === 0 ? 0 : `${n}: ${errText.slice(-2000)}`));
+  });
+  assert.equal(code, 0);
+  const results = JSON.parse(fs.readFileSync(path.join(outDir, 'results.json'), 'utf8'));
+  assert.equal(results.batchId, 'cb_roundtrip');
+  assert.equal(results.results[0].ok, true, results.results[0].error);
+
+  const outcomes = await importCloudResults({ db, settings, outDir, sent: b.jobs, batchId: 'cb_roundtrip' });
+  assert.equal(outcomes[0].status, 'imported', JSON.stringify(outcomes));
+  const render = db.get('SELECT * FROM renders WHERE id = ?', outcomes[0].renderId);
+  assert.ok(render.video_path.startsWith(paths.media) && fs.existsSync(render.video_path));
+  assert.equal(await sha256File(render.video_path), render.video_sha256);
+  assert.equal(getItem(db, c.contentId).state, 'rendered');
+  // The cloud computed the same fingerprint this PC would: a later render request reuses it.
+  assert.equal(canReuseRender(db, settings, c.contentId), true);
+  const again = await renderContent({ db, secrets: null, settings, contentId: c.contentId });
+  assert.equal(again.reused, true);
+});
+
+test('render requests go to the cloud only when it is on and a token is saved', async () => {
+  const { createHandlers } = await import('../src/jobs/handlers.js');
+  const db = freshDb();
+  const settings = settingsFor(db, { cloud: { enabled: true } });
+  const c = contentWithNarration(db, settings);
+  db.run("UPDATE content_items SET state = 'scripted' WHERE id = ?", c.contentId);
+  const ctx = { job: { id: 'job_test' }, log: () => {} };
+  const on = createHandlers({ db, secrets: secretsStub, getSettings: () => settings });
+  const r = await on['content.render']({ contentId: c.contentId }, ctx);
+  assert.equal(r.cloud, true);
+  assert.equal(getBatch(db, r.batchId).contentIds[0], c.contentId);
+  // Without a token (or with cloud off) the request renders here as before.
+  const noToken = createHandlers({ db, secrets: { has: () => false, get: async () => null }, getSettings: () => settings });
+  await assert.rejects(noToken['content.render']({ contentId: c.contentId, chain: false }, ctx), (e) => e.code !== undefined && !/cloud/i.test(e.message));
+  assert.equal(db.get('SELECT COUNT(*) AS n FROM cloud_batches').n, 1, 'no second batch');
+});
+
+test('import refuses a cloud result that misreports the voice, the length or a file', { skip: !ffmpegVersion() && 'needs FFmpeg' }, async () => {
+  const db = freshDb();
+  const settings = settingsFor(db, {});
+  const c = contentWithNarration(db, settings);
+  const run = async (patch) => {
+    const dir = tmp('claims');
+    const serve = finishedRun(dir, 'cb_claims', c.contentId, c.versionId);
+    await serve();
+    const file = path.join(dir, 'results.json');
+    const r = JSON.parse(fs.readFileSync(file, 'utf8'));
+    r.results[0].render = { ...r.results[0].render, ...patch };
+    fs.writeFileSync(file, JSON.stringify(r));
+    return (await importCloudResults({ db, settings, outDir: dir, sent: [{ contentId: c.contentId, versionId: c.versionId }], batchId: 'cb_claims' }))[0];
+  };
+  assert.match((await run({ ttsProvider: 'kokoro' })).error, /voice/);
+  assert.match((await run({ durationS: 30 })).error, /long/);
+  assert.match((await run({ assetsJson: '[{"kind":"screenshot","assetId":"ast_notonthispc1"}]' })).error, /does not know/);
+  assert.equal(db.get('SELECT COUNT(*) AS n FROM renders').n, 0);
+  // A narration asset is rebuilt from this PC: the cloud cannot tick privacy or change rights.
+  const ok = await run({ assetsJson: JSON.stringify([{ kind: 'audio_narration', assetId: c.assetId, usage_rights: 'licensed', privacy_checked: true, name: 'forged' }]) });
+  assert.equal(ok.status, 'imported');
+  const [a] = JSON.parse(db.get('SELECT assets_json FROM renders WHERE id = ?', ok.renderId).assets_json);
+  assert.deepEqual([a.usage_rights, a.privacy_checked, a.name], ['owned', false, 'narration.wav']);
+});
+
+test('Kaggle client: only public https addresses, the token cut out of echoed errors, downloads capped', async () => {
+  const { checkedUrl } = await import('../src/cloud/kaggle.js');
+  for (const bad of ['http://storage.googleapis.com/x', 'https://127.0.0.1/x', 'https://localhost:8787/api', 'https://[::1]/x', 'https://intranet/x', 'file:///C:/x', 'nonsense']) {
+    assert.throws(() => checkedUrl(bad), /will not use|not a URL/, bad);
+  }
+  assert.equal(checkedUrl('https://storage.googleapis.com/kaggle/x?sig=1'), 'https://storage.googleapis.com/kaggle/x?sig=1');
+
+  const token = 'KGAT_echoed_back_9999';
+  const echo = createKaggleClient({ token, fetchImpl: async () => new Response(JSON.stringify({ code: 400, message: `bad token ${token}` }), { status: 400, headers: { 'content-type': 'application/json' } }) });
+  const err = await echo.datasetStatus({ owner: 'o', slug: 'asm-job-x' }).catch((e) => e);
+  assert.match(err.message, /\[REDACTED\]/);
+  assert.ok(!err.message.includes(token));
+
+  const dest = path.join(tmp('cap'), 'big.bin');
+  const big = createKaggleClient({ token: 'KGAT_x', fetchImpl: async () => new Response(new Uint8Array(5000)) });
+  await assert.rejects(big.download('https://storage.googleapis.com/out/big.bin', dest, 1000), /larger than/);
+  assert.ok(!fs.existsSync(dest), 'a refused download leaves no file');
+  await assert.rejects(big.download('http://10.0.0.1/x', dest), /will not use/);
+});
+
+test('cloud batch: results made by other code are refused, and only this install\'s notebook is ever touched', { skip: !(hasTar && ffmpegVersion()) && 'needs tar and FFmpeg' }, async () => {
+  const db = freshDb();
+  const settings = settingsFor(db, { cloud: { enabled: true } });
+  const c = contentWithNarration(db, settings);
+  db.run("UPDATE content_items SET state = 'scripted' WHERE id = ?", c.contentId);
+  const batchId = queueCloudRender(db, settings, c.contentId);
+  const kaggle = fakeKaggle({ status: ['COMPLETE'] });
+  kaggle.kernelOutput = finishedRun(tmp('other'), batchId, c.contentId, c.versionId, { codeHash: () => 'f'.repeat(64) });
+  await dispatchBatch({ db, secrets: secretsStub, settings, batchId, client: kaggle });
+  await pollBatch({ db, secrets: secretsStub, settings, batchId, client: kaggle });
+  const r = await pollBatch({ db, secrets: secretsStub, settings, batchId, client: kaggle });
+  assert.equal(r.failed, true);
+  assert.match(getBatch(db, batchId).error, /not made by the code this PC sent/);
+  assert.equal(db.get('SELECT COUNT(*) AS n FROM renders').n, 0);
+  const mine = kernelName(db).slug;
+  assert.ok(kaggle.seen.deleted.filter((d) => d.startsWith('kernel:')).every((d) => d === `kernel:${mine}`), 'never another notebook');
+  assert.equal(kernelName(db).slug, mine, 'the notebook name is stable for this install');
+});

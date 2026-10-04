@@ -307,5 +307,14 @@
     "provider": "pexels",
     "orientation": "portrait",
     "maxClipMB": 60
+  },
+  "cloud": {
+    "enabled": false,
+    "provider": "kaggle",
+    "accelerator": "NvidiaTeslaT4",
+    "batchDelayMinutes": 5,
+    "maxWaitMinutes": 180,
+    "fallbackToLaptop": true,
+    "keepOnKaggle": false
   }
 }

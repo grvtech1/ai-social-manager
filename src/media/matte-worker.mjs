@@ -31,8 +31,19 @@ try {
   env.cacheDir = input.cacheDir;
   env.allowRemoteModels = process.env.ASM_NO_MODEL_DOWNLOADS !== '1';
   const t0 = Date.now();
-  const model = await AutoModel.from_pretrained(input.model, { dtype: 'fp32', device: 'cpu' });
-  say({ event: 'loaded', ms: Date.now() - t0 });
+  // A cloud machine with a GPU sets ASM_MATTE_DEVICE=cuda; if the GPU cannot start, the CPU still does the job.
+  const wantGpu = process.env.ASM_MATTE_DEVICE === 'cuda';
+  let device = wantGpu ? 'cuda' : 'cpu';
+  let model;
+  try {
+    model = await AutoModel.from_pretrained(input.model, { dtype: 'fp32', device });
+  } catch (err) {
+    if (!wantGpu) throw err;
+    say({ event: 'gpu_unavailable', message: String(err?.message ?? err).slice(0, 300) });
+    device = 'cpu';
+    model = await AutoModel.from_pretrained(input.model, { dtype: 'fp32', device });
+  }
+  say({ event: 'loaded', ms: Date.now() - t0, device });
 
   const { width: w, height: h, fps } = input;
   const frameBytes = w * h * 3;

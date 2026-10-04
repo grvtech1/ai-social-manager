@@ -14,6 +14,7 @@ import { describeProvider } from '../ai/llm.js';
 import { invalid } from '../core/errors.js';
 import { localDate, parseJson } from '../core/util.js';
 import { redact } from '../core/logger.js';
+import { checkKaggle, cloudConfigured, listBatches } from '../cloud/batches.js';
 
 export function registerCore(router, ctx) {
   const { db, secrets, getSettings } = ctx;
@@ -36,6 +37,10 @@ export function registerCore(router, ctx) {
     db.audit('owner', 'secret.remove', name);
     ok(res, { removed: name });
   });
+
+  // Cloud rendering: which Kaggle account the saved token belongs to, and recent batches.
+  router.post('/api/cloud/check', async (req, res) => ok(res, await checkKaggle({ secrets })));
+  router.get('/api/cloud/batches', (req, res) => ok(res, { active: cloudConfigured(getSettings(), secrets), batches: listBatches(db, 20) }));
 
   router.get('/api/voices', async (req, res) => ok(res, await listSapiVoices().catch(() => [])));
   router.get('/api/voices/kokoro', (req, res) => ok(res, { voices: KOKORO_VOICES, modelReady: kokoroModelReady() }));
@@ -148,7 +153,8 @@ export function registerCore(router, ctx) {
       { name: 'Speech timing model (one-time download)', direction: 'download', hosts: ['huggingface.co'], sends: 'Plain download of the open Whisper model (~80 MB) into data/models. Your recordings are transcribed on this PC and never uploaded.', cost: 'Free', active: s.production.timing?.method !== 'estimate' },
       { name: 'Stock clips (Pexels)', direction: 'download', hosts: ['api.pexels.com', 'videos.pexels.com', 'images.pexels.com'], sends: 'Search words for a scene, with your Pexels API key. Clips are downloaded once into data/uploads/stock.', cost: 'Free (200 requests/hour)', active: secrets.has('pexels_api_key') },
       { name: 'Phone review (Telegram bot)', direction: 'upload', hosts: ['api.telegram.org'], sends: 'Videos waiting for review, their title, hook and QC summary, alerts, and your button presses. Telegram stores chat history on its servers.', cost: 'Free', active: Boolean(s.notifications.telegram.chatId) },
-      { name: 'Rendering (FFmpeg, resvg)', direction: 'local', hosts: [], sends: 'Nothing leaves this PC.', cost: 'Free', active: true },
+      { name: 'Rendering (FFmpeg, resvg)', direction: 'local', hosts: [], sends: 'Nothing leaves this PC.', cost: 'Free', active: !cloudConfigured(s, secrets) || s.cloud.fallbackToLaptop },
+      { name: 'Cloud rendering (Kaggle)', direction: 'upload', hosts: ['api.kaggle.com', 'storage.googleapis.com'], sends: 'For each video to render: your recordings and the files it uses, its script version, your render settings (not your phone pairing, folders or secrets) and the code of this app, as a private Kaggle dataset; a private notebook renders them on a free GPU and the finished videos are downloaded. Both are deleted from Kaggle when the batch is over (unless Setup says keep). The Kaggle terms apply to what is uploaded.', cost: 'Free (30 GPU hours a week)', active: cloudConfigured(s, secrets) },
       { name: 'YouTube public data (search demand, competitor watch)', direction: 'upload', hosts: ['www.googleapis.com'], sends: 'Topic keywords and the competitor channel handles you list, with your API key. No account access.', cost: 'Free (the app caps itself at 60 of the 100 daily search calls and 3,000 of the 10,000 other daily units)', active: secrets.has('youtube_api_key') },
       { name: 'AI image generation (optional)', direction: 'upload', hosts: ['api.openai.com'], sends: 'Only the image prompt you type.', cost: 'Paid per image; blocked until a price is set and within your budget', active: secrets.has('openai_images_api_key') },
       { name: 'YouTube (Data + Analytics API)', direction: 'upload', hosts: ['oauth2.googleapis.com', 'www.googleapis.com', 'youtubeanalytics.googleapis.com'], sends: 'Approved video, title, description, tags; reads your channel analytics and comments.', cost: 'Free (API quota)', active: getAccount(db, 'youtube').status === 'connected' },

@@ -22,6 +22,7 @@ export const SECRET_DEFS = Object.freeze({
   pexels_api_key: { label: 'Pexels API key (free stock video for the clip half)', group: 'Stock clips' },
   youtube_api_key: { label: 'YouTube Data API key (public search & competitor watch)', group: 'Research' },
   openai_images_api_key: { label: 'OpenAI API key for image generation (optional, paid)', group: 'Images' },
+  kaggle_api_token: { label: 'Kaggle API token (Kaggle → Settings → API Tokens → Generate New Token)', group: 'Cloud rendering' },
 });
 
 const ENTROPY = 'ai-social-manager/v1';

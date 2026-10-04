@@ -1,0 +1,116 @@
+// A cloud render job: the videos to render (their content, script version and every file they
+// use), the settings that shape the render, and the app's own code — packed as one tar file.
+// The cloud machine renders with exactly this code, so a cloud render matches a laptop render.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { paths } from '../config.js';
+import { defaultSettings } from '../core/settings.js';
+import { conflict, MissingRequirementError, notFound } from '../core/errors.js';
+import { nowIso } from '../core/util.js';
+import { writeTar } from './tar.js';
+import { presenterMode } from '../content/presenter.js';
+
+export const BUNDLE_FORMAT = 1;
+export const BUNDLE_FILE = 'bundle.asmjob'; // not a known archive extension, so Kaggle keeps it as one file
+// What the render needs from the app; nothing else (no data folder, tests or dashboard) is sent.
+const CODE = ['src', 'config', path.join('assets', 'fonts'), 'package.json', 'package-lock.json'];
+// Only code, config and font files are packed; anything else that lands in those folders (a stray
+// key file, a .env, a secret) stays on this PC.
+const CODE_FILE = /\.(js|mjs|cjs|json|py|ttf|otf|txt)$/i;
+const NEVER = /(^|[\\/])(\.env[^\\/]*|.*\.secret\.json|\.keyfile|session\.key|.*\.(pem|key|p12|pfx))$/i;
+
+function walkFiles(root, rel) {
+  const full = path.join(root, rel);
+  if (!fs.existsSync(full)) return [];
+  if (fs.statSync(full).isFile()) return CODE_FILE.test(rel) && !NEVER.test(rel) ? [rel] : [];
+  return fs.readdirSync(full, { withFileTypes: true }).flatMap((e) => (e.isDirectory() || e.isFile() ? walkFiles(root, path.join(rel, e.name)) : []));
+}
+
+const posix = (p) => p.split(path.sep).join('/');
+
+/** Every asset id named anywhere in a script package (scene media, stock and screen clips, presenter). */
+function packageAssetIds(value, out = new Set()) {
+  if (Array.isArray(value)) value.forEach((v) => packageAssetIds(v, out));
+  else if (value && typeof value === 'object') {
+    for (const [k, v] of Object.entries(value)) {
+      if (k === 'assetId' && typeof v === 'string' && v) out.add(v);
+      else packageAssetIds(v, out);
+    }
+  }
+  return out;
+}
+
+/** The asset rows a render of this version reads: the same lookups render.js makes. */
+export function renderAssets(db, settings, contentId, pkg) {
+  const ids = packageAssetIds(pkg);
+  // Your default photo is only used by a photo video that names no photo of its own.
+  if (settings.presenter.photoAssetId && presenterMode(pkg) === 'photo' && !pkg.presenter?.assetId) ids.add(settings.presenter.photoAssetId);
+  if (settings.production.music.enabled && settings.production.music.assetId) ids.add(settings.production.music.assetId);
+  const rows = [...ids].map((id) => db.get('SELECT * FROM assets WHERE id = ?', id)).filter(Boolean);
+  const narration = db.get("SELECT * FROM assets WHERE content_id = ? AND kind = 'audio_narration' ORDER BY created_at DESC LIMIT 1", contentId);
+  if (narration && !rows.some((r) => r.id === narration.id)) rows.push(narration);
+  return rows;
+}
+
+// Settings sections the render never reads: sent as the shipped defaults, not as yours.
+const NOT_FOR_RENDER = ['ai', 'budget', 'research', 'publishing', 'community', 'analytics', 'backup', 'notifications', 'onboarding'];
+
+/** Your settings as the render needs them: unrelated sections reset to defaults, local program paths removed. */
+export function cloudSettings(settings) {
+  const s = structuredClone(settings);
+  const defaults = defaultSettings();
+  for (const key of NOT_FOR_RENDER) s[key] = defaults[key];
+  s.production.voice = { ...s.production.voice, piperExe: '', piperModel: '' };
+  return s;
+}
+
+/** sha256 over the code files (path and bytes), so a result can be matched to the code that made it. */
+function codeHash(root, files) {
+  const h = crypto.createHash('sha256');
+  for (const rel of files) {
+    h.update(posix(rel));
+    h.update('\0');
+    h.update(fs.readFileSync(path.join(root, rel)));
+    h.update('\0');
+  }
+  return h.digest('hex');
+}
+
+/**
+ * Pack the current version of each content item into `dir/bundle.asmjob`.
+ * Returns { file, bytes, jobs: [{ contentId, versionId }], codeHash }.
+ */
+export async function buildCloudBundle({ db, settings, contentIds, dir, batchId = null, root = paths.root }) {
+  if (!contentIds.length) throw conflict('There is nothing to render in the cloud');
+  fs.mkdirSync(dir, { recursive: true });
+  const entries = [];
+  const jobs = [];
+  for (const contentId of contentIds) {
+    const item = db.get('SELECT * FROM content_items WHERE id = ?', contentId);
+    if (!item) throw notFound(`Content ${contentId}`);
+    const version = item.current_version_id ? db.get('SELECT * FROM content_versions WHERE id = ?', item.current_version_id) : null;
+    if (!version) throw conflict(`"${item.title}" has no script to render yet`);
+    const assets = renderAssets(db, settings, contentId, JSON.parse(version.package_json)).map((a) => {
+      if (!a.path || !fs.existsSync(a.path)) throw new MissingRequirementError(`The file for "${a.original_name ?? a.id}" is missing on this PC`, 'Upload it again in Studio, then render.');
+      const ext = path.extname(a.path).toLowerCase();
+      const name = `jobs/${contentId}/files/${a.id}${ext}`;
+      entries.push({ name, file: a.path });
+      // Your original file names stay here; the import puts them back into the render's records.
+      return { ...a, path: name, original_name: `${a.id}${ext}` };
+    });
+    jobs.push({ contentId, versionId: version.id, item, version, assets });
+  }
+
+  const code = CODE.flatMap((rel) => walkFiles(root, rel)).sort();
+  for (const rel of code) entries.push({ name: `app/${posix(rel)}`, file: path.join(root, rel) });
+  const hash = codeHash(root, code);
+  const manifest = { format: BUNDLE_FORMAT, batchId, createdAt: nowIso(), codeHash: hash, node: process.version, settings: cloudSettings(settings), jobs };
+  const manifestFile = path.join(dir, 'job.json');
+  fs.writeFileSync(manifestFile, JSON.stringify(manifest));
+  entries.unshift({ name: 'job.json', file: manifestFile });
+
+  const file = path.join(dir, BUNDLE_FILE);
+  const bytes = await writeTar(file, entries);
+  return { file, bytes, codeHash: hash, jobs: jobs.map(({ contentId, versionId }) => ({ contentId, versionId })) };
+}

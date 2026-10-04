@@ -90,7 +90,29 @@ const SECTIONS = {
     ['export.weeklyBundle', 'Build a weekly bundle of approved videos for native scheduling', 'checkbox'], ['export.weeklyBundleDay', 'Weekly bundle day', 'select', '', ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']], ['export.weeklyBundleTime', 'Weekly bundle time', 'time'],
     ['export.carousel', 'Add an Instagram carousel (4:5 slides) to every export', 'checkbox'],
   ],
+  cloud: [
+    ['cloud.enabled', 'Render on a free Kaggle GPU instead of this PC (needs the Kaggle API token in Secrets)', 'checkbox', 'Your recordings, the script and your render settings go to your own private Kaggle space; the finished video comes back here for QC and your approval as usual.'],
+    ['cloud.accelerator', 'Kaggle machine', 'select', 'NvidiaTeslaT4 = "GPU T4 x2" (recommended) · NvidiaTeslaP100 = one P100 · none = CPU only (uses no GPU hours)', ['NvidiaTeslaT4', 'NvidiaTeslaP100', 'none']],
+    ['cloud.batchDelayMinutes', 'Wait this many minutes after a render request, so the next recordings join the same batch', 'number'],
+    ['cloud.maxWaitMinutes', 'Give up on Kaggle after (minutes)', 'number'],
+    ['cloud.fallbackToLaptop', 'If Kaggle fails, render on this PC instead (keeps the daily video on time)', 'checkbox'],
+    ['cloud.keepOnKaggle', 'Keep the job file and notebook on Kaggle after a batch (off = deleted from Kaggle, recommended)', 'checkbox'],
+  ],
 };
+
+const BATCH_TONE = { done: 'succeeded', failed: 'failed' };
+
+async function cloudCard() {
+  const { active, batches } = await api('GET', '/api/cloud/batches');
+  return html`<div class="card"><h3>Kaggle account</h3>
+    <p class="small">1. On kaggle.com: Settings → Phone verification (needed for GPUs). 2. Settings → API Tokens → Generate New Token. 3. Paste it here in Setup → Secrets → Kaggle API token (never in chat). 4. Tick the box above and Save. Free quota: 30 GPU hours a week; one video takes about 10 minutes.</p>
+    <button class="btn" data-kaggle type="button">Check Kaggle connection</button> <span class="small" id="kaggle-who">${active ? 'Cloud rendering is on.' : 'Cloud rendering is off.'}</span>
+    <h3>Recent cloud batches</h3>
+    ${batches.length ? html`<table><thead><tr><th>Started</th><th>Status</th><th>Videos</th><th>Size</th><th>Notes</th></tr></thead><tbody>
+      ${batches.map((b) => html`<tr><td>${fmtDate(b.created_at)}</td><td>${badge(BATCH_TONE[b.status] ?? 'running', b.status)}</td><td>${(b.sent.length || b.contentIds.length)}</td><td>${b.bytes ? `${Math.round(b.bytes / 1024 ** 2)} MB` : '—'}</td>
+        <td class="small">${b.error ?? (b.result?.outcomes ? `${b.result.outcomes.filter((o) => o.status === 'imported').length} imported${b.result.machine?.gpu ? ` · ${b.result.machine.gpu}${b.result.machine.gpuUsed ? '' : ' (cut-out on CPU)'}` : ''}` : '')}${b.result?.fallback?.length ? ` · ${b.result.fallback.length} rendered on this PC instead` : ''}</td></tr>`)}
+    </tbody></table>` : html`<p class="muted small">None yet.</p>`}</div>`;
+}
 
 function controlFor(settings, [path, label, type = 'text', help = '', options = null]) {
   const v = get(settings, path);
@@ -148,6 +170,9 @@ export async function render(el) {
     if (key === 'automation') {
       extra = await telegramCard();
     }
+    if (key === 'cloud') {
+      extra = await cloudCard();
+    }
     if (key === 'strategy') {
       extra = html`<div class="card"><h3>Series</h3><p class="small">Edit series in the JSON below (id, name, pillar tutorial|news|experiment, format, durationSeconds, needsDemo).</p><textarea id="series-json" rows="12" spellcheck="false">${JSON.stringify(fresh.series, null, 2)}</textarea><button class="btn" data-series type="button">Save series</button></div>`;
     }
@@ -159,6 +184,10 @@ export async function render(el) {
         window.dispatchEvent(new Event('app:settings-changed'));
       }, 'Settings saved');
     };
+    body.querySelector('[data-kaggle]')?.addEventListener('click', (e) => act(e.target, async () => {
+      const r = await api('POST', '/api/cloud/check', {});
+      body.querySelector('#kaggle-who').textContent = `Connected to Kaggle as ${r.username}.`;
+    }, 'Kaggle connection works'));
     body.querySelector('[data-series]')?.addEventListener('click', (e) => act(e.target, async () => {
       await api('PUT', '/api/settings', { series: JSON.parse(body.querySelector('#series-json').value) });
     }, 'Series saved'));
@@ -255,7 +284,7 @@ export async function render(el) {
     };
   }
 
-  tabs(el.querySelector('#s-tabs'), [['brand', 'Brand & audience'], ['production', 'Production & voice'], ['strategy', 'Strategy & research'], ['publishing', 'Publishing'], ['ai', 'AI & budget'], ['presenter', 'Presenter'], ['automation', 'Review, phone & export'], ['community', 'Community, analytics, backups'], ['secrets', 'Secrets'], ['memory', 'Brand memory']], (k) => {
+  tabs(el.querySelector('#s-tabs'), [['brand', 'Brand & audience'], ['production', 'Production & voice'], ['strategy', 'Strategy & research'], ['publishing', 'Publishing'], ['ai', 'AI & budget'], ['presenter', 'Presenter'], ['automation', 'Review, phone & export'], ['community', 'Community, analytics, backups'], ['cloud', 'Cloud rendering'], ['secrets', 'Secrets'], ['memory', 'Brand memory']], (k) => {
     const run = k === 'secrets' ? secretsView : k === 'memory' ? memoryView : () => sectionView(k);
     run().catch((e) => mount(body, html`<div class="alert danger">${e.message}</div>`));
   });

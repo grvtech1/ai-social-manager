@@ -2,9 +2,10 @@
 import { enqueue } from './queue.js';
 import { runResearch } from '../research/collector.js';
 import { scriptContent } from '../scripting/generate.js';
-import { renderContent } from '../media/render.js';
+import { canReuseRender, renderContent } from '../media/render.js';
+import { cloudConfigured, dispatchBatch, pollBatch, queueCloudRender } from '../cloud/batches.js';
 import { runQc } from '../qc/run.js';
-import { approve, currentVersion, getItem, latestQc } from '../content/store.js';
+import { approve, currentVersion, getItem, latestQc, latestRender } from '../content/store.js';
 import { publishPost, reconcilePost, schedulePublishing, verifyScheduledPost } from '../publishing/publisher.js';
 import { collectSnapshot } from '../analytics/collect.js';
 import { analyzeExperiment, weeklyReport } from '../analytics/learning.js';
@@ -14,7 +15,7 @@ import { instagramRefresh } from '../publishing/instagram.js';
 import { youtubeAccessToken } from '../publishing/youtube.js';
 import { getAccount } from '../publishing/oauth.js';
 import { produceFromSlot } from '../content/produce.js';
-import { addDaysToDateStr, localDate, zonedTimeToUtc } from '../core/util.js';
+import { addDaysToDateStr, localDate, parseJson, zonedTimeToUtc } from '../core/util.js';
 import { evidenceByIds } from '../research/evidence.js';
 import { buildWeeklyBundle } from '../publishing/bundle.js';
 import { pruneRenders } from '../ops/prune.js';
@@ -36,6 +37,8 @@ async function maybeAutoApprove({ db, settings, contentId, log }) {
   const qc = latestQc(db, version.id);
   const reasons = [];
   if (item.sample) reasons.push('sample content is never auto-published');
+  // A cloud render's own report (timing, captions, slide fit) cannot be re-checked here: a person looks first.
+  if (parseJson(latestRender(db, version.id)?.timings_json, {})?.cloud) reasons.push('videos rendered in the cloud always get a human review');
   const series = settings.series.find((s) => s.name === version.package.topic.series)?.id ?? item.series;
   if (!auto.allowedSeries.includes(series)) reasons.push(`series "${series}" is not in the auto-publish list`);
   if (!qc || qc.result === 'fail') reasons.push('QC has failures');
@@ -93,11 +96,22 @@ export function createHandlers({ db, secrets, getSettings }) {
       return r;
     },
 
-    'content.render': async ({ contentId, force = false, chain = true }, ctx) => {
-      const r = await renderContent({ db, secrets, settings: getSettings(), contentId, jobId: ctx.job.id, log: ctx.log, force });
+    'content.render': async ({ contentId, force = false, chain = true, local = false }, ctx) => {
+      const settings = getSettings();
+      // Cloud rendering (Setup): the render joins the next Kaggle batch; QC starts when it comes back.
+      // A metadata-only edit still reuses the last render here at once.
+      if (!local && cloudConfigured(settings, secrets) && (force || !canReuseRender(db, settings, contentId))) {
+        const batchId = queueCloudRender(db, settings, contentId);
+        ctx.log(`sent to cloud rendering (batch ${batchId}); the upload starts in ${settings.cloud.batchDelayMinutes} min so more videos can join`);
+        return { cloud: true, batchId };
+      }
+      const r = await renderContent({ db, secrets, settings, contentId, jobId: ctx.job.id, log: ctx.log, force });
       if (chain) enqueue(db, { type: 'content.qc', payload: { contentId }, idempotencyKey: `qc:${r.renderId}`, maxAttempts: 2 });
       return r;
     },
+
+    'cloud.dispatch': ({ batchId }, ctx) => dispatchBatch({ db, secrets, settings: getSettings(), batchId, log: ctx.log }),
+    'cloud.poll': ({ batchId }, ctx) => pollBatch({ db, secrets, settings: getSettings(), batchId, log: ctx.log }),
 
     'content.qc': async ({ contentId }, ctx) => {
       const settings = getSettings();
