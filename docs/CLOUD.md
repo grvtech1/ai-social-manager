@@ -26,6 +26,20 @@ Measured on 4 October 2026, with the 28-second studio quiz reel on a Tesla T4:
 | Difference between the two videos | — | SSIM 0.978, PSNR 43 dB: the same to the eye, same cut-out edge |
 | Loudness | −13.1 LUFS | −13.1 LUFS |
 
+## Better than the laptop: what the GPU adds
+
+These run only in cloud renders. A render that falls back to this PC uses the standard tools.
+Each was compared with the current tool on the quiz clip before it was switched on.
+
+| Upgrade | What it does | Measured on the quiz clip |
+|---|---|---|
+| Full-resolution cut-out (RobustVideoMatting, `src/media/matte-rvm.py`) | Cuts you out at the clip's own size and 30 fps, steady from frame to frame | The standard cut-out kept the bedsheet and a pale halo; at full resolution both were gone, with crisp hair. 28 frames/s on a T4. |
+| AI voice clean-up (ClearVoice MossFormer2, `src/cloud/voice-ai.py`) | Removes room noise from your own recordings before the usual clean-up. It does not regenerate or change your voice. | Noise in the pauses: −50 dB (classic chain) → −84 dB. Chosen by ear (Setup → Cloud rendering → AI voice clean-up). |
+
+The voice step runs in its own Python environment (ClearVoice needs older NumPy than the cut-out),
+re-aligns the cleaned voice to the original to the sample so lip sync holds, and keeps the
+original if the speech comes out much quieter. Each render records whether it was applied.
+
 ## One-time setup (about 10 minutes)
 
 1. kaggle.com → Settings → **Phone verification**. Kaggle gives GPUs and internet access to

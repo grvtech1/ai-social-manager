@@ -20,6 +20,13 @@ export const HUMAN_STYLE_RULES = [
   '- Open a loop in the first two points and pay it off at the end ("end mein 3 checks bataunga"; "the third one is the one nobody does"). Never promise what the video does not deliver.',
   `- The hook scene's on-screen headline is ${HOOK_MAX_WORDS} words or fewer: it is shown in a white box over the creator's face.`,
   '- No drama, gossip or rage bait: the stake must be real and sourced.',
+  '',
+  'STORYTELLING AND DELIVERY (performed on camera in Hinglish; the teleprompter shows the delivery)',
+  '- Shape: a jolt (a warning, a surprise or a question about the viewer) → an open loop the end pays off → the steps, told as a story the creator will really do on camera → the reveal (the moment it clicks) → the payoff, said firmly → a warm question.',
+  '- One breath per sentence: 4–10 words. A long line is two lines.',
+  '- Spoken Hinglish, the way friends talk: dekho, ruko, socho, bas, seedha, asli, yahi, pakka, "hai na?". Tool and tech words stay English (prompt, install, error). No textbook Hindi (kripya, prayog karein, uprokt, atah, vartaman) and no whole English sentences. One form of address per video ("tum").',
+  '- For every scene write delivery: cue = the narration word for word, adding " / " for a short pause, " // " for a long pause (before a reveal, after a question) and *one stressed word* per sentence (the contrast, the warning or the number: *mat*, *sirf*, *pehle*, *isi*); energy = intense (hook, the rule), high (setup, reveal), normal (steps), calm (a reassuring line); pace = fast (hook), slow (steps, the rule), else normal; tone in 1–3 words (warning, curious, step by step, reveal, relief, firm, smile).',
+  '- The energy curve: start intense, a calm clear middle for the steps, rise at the reveal, land the rule slowly, end warm. Pause before the payoff word, not after it ("aur error // *gayab*").',
 ].join('\n');
 
 export const bannedPhraseCount = () => AI_TELLS.length;

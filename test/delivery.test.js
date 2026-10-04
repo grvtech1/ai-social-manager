@@ -42,3 +42,42 @@ test('lines carry the energy label; a cue that drifted from the narration is not
   assert.equal(styleLabel(last.style), '😌 CALM');
   assert.equal(styleLabel(null), '');
 });
+
+test('a script without directions gets a first version: pauses, one stressed word a sentence, an energy curve', async () => {
+  const { autoCue, withDelivery, ROLE_DELIVERY } = await import('../src/content/delivery.js');
+  assert.equal(autoCue('Module not found aaya? Ruko. Seedha pip install mat karna.'), 'Module not found aaya? // *Ruko*. // Seedha pip install *mat* karna.', 'the negation, not "seedha"; "not" inside an error name is not stressed');
+  assert.equal(autoCue('Galat answer pe sirf ek check.'), '*Galat* answer pe sirf ek check.', 'a warning before a limit or a count');
+  assert.equal(autoCue('Isi Python se install kiya, script dobara chalayi, aur error gayab.'), '*Isi* Python se install kiya, / script dobara chalayi, / aur error gayab.');
+  assert.equal(autoCue('Bas 3 checks.'), '*Bas* 3 checks.', 'one stress per sentence');
+  for (const n of ['Ye notes ab tumhara test lenge.', 'A… B… ya C? Comment karo.', 'Phir chat mein likho: "Sirf mere notes use karo."']) {
+    assert.equal(cueWords(autoCue(n)), cueWords(n), `the cue says the narration: ${n}`);
+  }
+  const pkg = { scenes: [scene('Ruko. Pehle ye dekho.'), { ...scene('Rule simple hai.'), id: 's2', role: 'takeaway', delivery: { cue: 'Rule *simple* hai.', tone: 'firm, slow' } }, { ...scene('Comment karo.', { cue: 'Old line that no longer fits.' }), id: 's3', role: 'cta' }] };
+  const out = withDelivery(pkg);
+  assert.deepEqual(out.scenes[0].delivery, { cue: '*Ruko*. // *Pehle* ye dekho.', ...ROLE_DELIVERY.hook });
+  assert.equal(out.scenes[1].delivery.cue, 'Rule *simple* hai.', 'your own cue is kept');
+  assert.equal(out.scenes[1].delivery.tone, 'firm, slow');
+  assert.equal(out.scenes[1].delivery.energy, 'intense', 'missing parts come from the role');
+  assert.equal(out.scenes[2].delivery.cue, 'Comment karo.', 'a stale cue is written again from the new line');
+  assert.equal(pkg.scenes[0].delivery, undefined, 'the input is not changed');
+});
+
+test('every saved version carries directions that match its lines (an edited line never breaks the save)', async () => {
+  const { freshDb, settingsFor } = await import('./helpers.js');
+  const { addVersion, createContentItem, currentVersion } = await import('../src/content/store.js');
+  const { packageFromIdea } = await import('../src/scripting/template.js');
+  const { getIdea } = await import('../src/research/ideas.js');
+  const db = freshDb();
+  const settings = settingsFor(db);
+  const idea = getIdea('counter-arguments');
+  const item = createContentItem(db, { title: idea.title, series: idea.series, pillar: idea.pillar });
+  addVersion(db, item.id, packageFromIdea(idea, settings), { createdBy: 'template' });
+  const v1 = currentVersion(db, item.id).package;
+  assert.ok(v1.scenes.every((s) => s.delivery?.cue && cueWords(s.delivery.cue) === cueWords(s.narration)));
+  assert.equal(v1.scenes[0].delivery.energy, 'intense');
+  // You change a line and keep its old cue: the save works and the cue follows the new line.
+  const edited = { ...v1, scenes: v1.scenes.map((s, i) => (i === 1 ? { ...s, narration: `${s.narration} Bilkul simple.` } : s)) };
+  addVersion(db, item.id, edited, { createdBy: 'user' });
+  const v2 = currentVersion(db, item.id).package;
+  assert.equal(cueWords(v2.scenes[1].delivery.cue), cueWords(v2.scenes[1].narration));
+});

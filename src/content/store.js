@@ -1,4 +1,5 @@
 // Content items, immutable versions and version-bound approvals.
+import { withDelivery } from './delivery.js';
 import fs from 'node:fs';
 import { canonicalJson, newId, nowIso, parseJson, sha256, sha256File } from '../core/util.js';
 import { conflict, invalid, notFound } from '../core/errors.js';
@@ -44,7 +45,8 @@ export function currentVersion(db, contentId) {
  * and reviewed again — material edits after approval always need a new review.
  */
 export function addVersion(db, contentId, pkg, { createdBy, note = null, actor = 'system' }) {
-  const check = validatePackage(pkg);
+  // Every version carries how to say each line (teleprompter): yours where it still fits, else a first version.
+  const check = validatePackage(Array.isArray(pkg?.scenes) ? withDelivery(pkg) : pkg);
   if (!check.ok) throw invalid('The content package is invalid', check.issues);
   const value = check.value;
   return db.tx(() => {

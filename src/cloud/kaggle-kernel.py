@@ -183,10 +183,12 @@ def enhance_voices(job, app, env):
     # ClearVoice pins older NumPy/OpenCV than the cut-out uses: it gets its own environment, which
     # still sees this machine's PyTorch and GPU.
     venv = os.path.join(BASE, 'voice-env')
-    sh([sys.executable, '-m', 'venv', '--system-site-packages', venv])
+    # Kaggle's Python has no ensurepip, so the environment is made without pip and this machine's
+    # pip installs into it (pip --python).
+    sh([sys.executable, '-m', 'venv', '--without-pip', '--system-site-packages', venv])
     py = os.path.join(venv, 'bin', 'python')
     venv_env = dict(env, PATH=os.path.join(venv, 'bin') + os.pathsep + env['PATH'], VIRTUAL_ENV=venv)
-    sh([py, '-m', 'pip', 'install', '-q', '--no-input', '--disable-pip-version-check', 'clearvoice'], env=venv_env)
+    sh([sys.executable, '-m', 'pip', '--python', py, 'install', '-q', '--no-input', '--disable-pip-version-check', 'clearvoice'], env=venv_env)
     work = os.path.join(BASE, 'voice-work')  # its model files download here, never into the outputs
     os.makedirs(work, exist_ok=True)
     request = os.path.join(work, 'request.json')

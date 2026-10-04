@@ -32,6 +32,7 @@ const aiScriptSchema = z.object({
         narration: z.string().min(1).max(400),
         visual: z.discriminatedUnion('type', aiVisual),
         claimIds: z.array(z.string().max(12)).max(5),
+        delivery: z.object({ cue: z.string().max(700), energy: z.enum(['intense', 'high', 'normal', 'calm']), pace: z.enum(['fast', 'normal', 'slow']), tone: z.string().max(40) }).optional(),
       })
     )
     .min(4)
