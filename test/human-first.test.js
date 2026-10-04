@@ -11,6 +11,7 @@ import { missingSpokenFacts } from '../src/media/facts.js';
 import { aiTells } from '../src/qc/human-writing.js';
 import { humanChecks } from '../src/qc/run.js';
 import { hookCheck } from '../src/qc/hook.js';
+import { applyPresenter } from '../src/content/presenter.js';
 import { contentChecks } from '../src/qc/checks.js';
 import { packageFromIdea } from '../src/scripting/template.js';
 import { getIdea, loadIdeas } from '../src/research/ideas.js';
@@ -147,6 +148,13 @@ test('hook formula: talks to the viewer, no name first, an open loop, a short on
   assert.match(hookCheck(withHook('Kya aap AI ko card doge? End mein bataunga.', 'Kya aap apna credit card ek AI agent ko de doge aaj?')).detail, /on-screen hook line has 12 words/);
   assert.equal(hookCheck(withHook('क्या आप AI को कार्ड दोगे? End mein bataunga.')).status, 'pass', 'Devanagari "आप" counts as talking to the viewer');
   assert.equal(hookCheck(withHook('ChatGPT ko har baar apna intro dete ho? End mein trick bataunga.', 'Har baar intro? Band karo')).status, 'pass', 'a tool named inside a question to the viewer ("…dete ho?") is not news');
+  assert.match(hookCheck(withHook('Jab bhi ek job create ho jata hai, iske baad kya hota hai? End mein bataunga.', 'Job ke baad kya?')).detail, /does not talk to the viewer/, '"create ho jata hai" is a passive, not "you"');
+  // Human-only names an AI twin once, with advice that fits it (you did record your voice and face).
+  const twin = applyPresenter(base, { mode: 'avatar', assetId: 'ast_twin0001', clonedVoice: true });
+  const strict = humanChecks({ db, settings: { ...settings, review: { ...settings.review, humanOnly: true } }, pkg: twin, render: {}, recorded: false }).find((c) => c.id === 'human.only');
+  assert.equal(strict.status, 'fail');
+  assert.match(strict.detail, /your AI twin/);
+  assert.doesNotMatch(strict.detail, /Record voice|use your photo/);
   assert.equal(humanChecks({ db, settings, pkg: withHook('Kya aap AI ko card doge?'), render: {}, recorded: true }).find((c) => c.id === 'hook.formula').status, 'warn', 'part of the QC report');
 
   // The built-in ideas: every hook opens the video, promises a payoff, and talks to you.

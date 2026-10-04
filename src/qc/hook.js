@@ -3,8 +3,9 @@
 // says what they gain or lose, never opens on a company or a person's name, and opens a loop
 // that the end of the video pays off ("end mein 3 checks bataunga"). Advice, never a blocker.
 
-// Hinglish often leaves "tum" out and says it in the verb: "intro dete ho?", "kya karti ho?".
-const ADDRESS = /\b(you|your|you'?re|you'?ll|you'?ve|aap|aapka|aapke|aapki|aapko|aapne|tum|tumhe|tumhara|tumhari|tumhare|tumko|tumne|tu|tera|teri|tere|tujhe|bhai|dosto|yaar|[a-z]+(?:te|ti) ho)\b|(आप|तुम|तू|तेरा|तेरी|भाई|दोस्तों)/i;
+// Hinglish often leaves "tum" out and says it in the verb at the end of the clause: "intro dete
+// ho?", "kya karti ho?" (not a passive that goes on: "job create ho jata hai").
+const ADDRESS = /\b(you|your|you'?re|you'?ll|you'?ve|aap|aapka|aapke|aapki|aapko|aapne|tum|tumhe|tumhara|tumhari|tumhare|tumko|tumne|tu|tera|teri|tere|tujhe|bhai|dosto|yaar|[a-z]+(?:te|ti) ho(?=\s*(?:[?.!,।]|$)))\b|(आप|तुम|तू|तेरा|तेरी|भाई|दोस्तों)/i;
 // Names that make a hook feel like a news bulletin when they come first.
 const NAME_FIRST = /^(openai|google|meta|apple|microsoft|amazon|nvidia|anthropic|chatgpt|gemini|claude|grok|deepseek|perplexity|mistral|samsung|tesla|jio|reliance|elon|musk|sam altman|altman|zuckerberg|mark zuckerberg|sundar|pichai|satya|nadella|jensen|breaking|news|update|aaj ki news)\b/i;
 // An open loop: a promise the video keeps later on, or a curiosity gap ("dekho kya hua").

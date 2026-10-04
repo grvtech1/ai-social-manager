@@ -24,8 +24,13 @@ export function humanChecks({ db, settings, pkg, render, recorded }) {
   const out = [];
   if (settings.review?.humanOnly) {
     const ai = [];
-    if (!recorded) ai.push('a synthetic voice (record your own: Studio → Record voice)');
-    if (pkg.presenter?.mode === 'avatar') ai.push('an AI avatar presenter (use your photo or camera clip)');
+    if (pkg.disclosures.aiTwin) {
+      // You did record your face and voice; the twin is the AI part, so that is what is named.
+      ai.push('your AI twin (cloned voice and AI lip movements; use the camera clip itself)');
+    } else {
+      if (!recorded) ai.push('a synthetic voice (record your own: Studio → Record voice)');
+      if (pkg.presenter?.mode === 'avatar') ai.push('an AI avatar presenter (use your photo or camera clip)');
+    }
     const broll = [pkg.disclosures.syntheticVideo ? 'AI clips' : null, pkg.disclosures.aiGeneratedVisuals ? 'AI images' : null].filter(Boolean);
     const label = 'Human-only: your own voice and face (AI B-roll only when labelled)';
     out.push(ai.length
