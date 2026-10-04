@@ -52,7 +52,7 @@ function renderSettings(settings, narrationAsset, pkg = null) {
     ...(recorded && settings.cloud?.enabled && settings.cloud?.voiceEnhance ? { voiceAi: 'mossformer2-se-48k' } : {}),
     ...(mode !== 'none' ? { split: { presenterHeight: settings.presenter.presenterHeight, speakingIndicator: settings.presenter.speakingIndicator, jumpZoom: settings.presenter.jumpZoom } } : {}),
     ...(CLIP_VOICE.has(mode) ? { cameraLayout: settings.presenter.cameraLayout, sfx: p.sfx } : {}),
-    ...(mode === 'camera' && pkg.presenter?.background === 'studio' ? { studioPipeline: STUDIO_PIPELINE_VERSION } : {}),
+    ...(CLIP_VOICE.has(mode) && pkg.presenter?.background === 'studio' ? { studioPipeline: STUDIO_PIPELINE_VERSION } : {}),
     captions: p.captions,
     safeArea: p.safeArea,
     motion: p.motion,
@@ -583,7 +583,8 @@ export async function renderContent({ db, secrets, settings, contentId, jobId = 
     // Your camera clip in the designed studio: you cut out (locally), the room replaced; video and voice as recorded.
     let studioUsed = false;
     let studioFile = null;
-    if (mode === 'camera' && pkg.presenter?.background === 'studio') {
+    // A camera clip, or an avatar clip made from one (your lip-synced twin), can stand in the studio.
+    if (CLIP_VOICE.has(mode) && pkg.presenter?.background === 'studio') {
       const studio = await studioClip({ dir, video: audio.presenterFile ?? presenterAsset.path, settings, grade: pkg.presenter.studioGrade ?? 'neutral', log });
       if (studio) {
         audio = { ...audio, presenterFile: studio };
