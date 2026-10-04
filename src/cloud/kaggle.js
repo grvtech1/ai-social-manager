@@ -101,9 +101,10 @@ export function createKaggleClient({ token, fetchImpl = fetch, base = KAGGLE_API
       return start.token;
     },
 
+    // Licence 'other': the API refuses 'copyright-authors' (checked against Kaggle on 4 Oct 2026).
     async createDataset({ owner, slug, title, fileTokens }) {
       if (!KAGGLE_SLUG.test(slug)) throw new AppError('invalid', `Bad dataset name ${slug}`);
-      return call('datasets.DatasetApiService', 'CreateDataset', { ownerSlug: owner, slug, title, licenseName: 'copyright-authors', isPrivate: true, files: fileTokens.map((t) => ({ token: t })), categoryIds: [], directories: [] });
+      return call('datasets.DatasetApiService', 'CreateDataset', { ownerSlug: owner, slug, title, licenseName: 'other', description: 'Private render job of the AI Social Manager app: your recordings for one batch. Deleted when the batch is over.', isPrivate: true, files: fileTokens.map((t) => ({ token: t })), categoryIds: [], directories: [] });
     },
 
     async datasetStatus({ owner, slug }) {

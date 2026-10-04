@@ -130,7 +130,8 @@ async function cleanUp(kaggle, batch, settings) {
   if (settings.cloud.keepOnKaggle || !batch.owner) return [];
   const notes = [];
   if (batch.dataset_ref) {
-    await kaggle.deleteDataset({ owner: batch.owner, slug: batch.dataset_ref.split('/')[1] }).catch((e) => notes.push(`job file not deleted on Kaggle: ${e.message}`));
+    // Before Kaggle confirmed the job file (submitted_at), it may never have been made: then a refusal is expected.
+    await kaggle.deleteDataset({ owner: batch.owner, slug: batch.dataset_ref.split('/')[1] }).catch((e) => batch.submitted_at && notes.push(`job file not deleted on Kaggle: ${e.message}`));
   }
   if (kernelSlugOf(batch)) await kaggle.deleteKernel({ owner: batch.owner, slug: kernelSlugOf(batch) }).catch((e) => notes.push(`notebook not deleted on Kaggle: ${e.message}`));
   return notes;
@@ -264,7 +265,7 @@ export async function pollBatch({ db, secrets, settings, batchId, log = () => {}
       if (!settings.cloud.keepOnKaggle) await kaggle.deleteKernel({ owner: batch.owner, slug: name.slug }).catch(() => {});
       const r = await kaggle.saveKernel({ owner: batch.owner, slug: name.slug, title: name.title, code, datasets: [batch.dataset_ref], machineShape: accelerator, timeoutSeconds: settings.cloud.maxWaitMinutes * 60 });
       // Kaggle says where the notebook ended up; that is the one checked, read and deleted later.
-      const [refOwner, refSlug] = String(r.ref ?? '').split('/');
+      const [refOwner, refSlug] = String(r.ref ?? '').split('/').filter(Boolean).slice(-2); // "owner/slug" or "/code/owner/slug"
       const kernelRef = refOwner === batch.owner && KAGGLE_SLUG.test(refSlug ?? '') ? `${refOwner}/${refSlug}` : `${batch.owner}/${name.slug}`;
       update(db, batchId, { status: 'running', kernel_ref: kernelRef, kernel_url: `https://www.kaggle.com/code/${kernelRef}`, kernel_version: r.versionNumber ?? null, poll_errors: 0 });
       log(`Kaggle is rendering ${batch.sent.length} video(s) on ${accelerator ?? 'CPU'}: ${r.url ?? ''}`);
