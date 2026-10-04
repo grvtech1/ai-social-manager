@@ -251,8 +251,22 @@ export async function pollBatch({ db, secrets, settings, batchId, log = () => {}
     const waited = Date.now() - Date.parse(batch.submitted_at ?? batch.created_at);
     if (waited > settings.cloud.maxWaitMinutes * 60 * SECOND) return await failBatch({ db, settings, batchId, reason: `Kaggle took longer than ${settings.cloud.maxWaitMinutes} minutes`, kaggle, log });
 
+    // Kaggle answers 403 about a job file or notebook it has not finished creating (seen live,
+    // 4 Oct 2026): for the first minutes that means "not yet", not a refused token.
+    const young = waited < 10 * 60 * SECOND; // since the job file was submitted; a refused token still fails after that
+    const notYet = (err) => {
+      if (err.code !== 'kaggle_auth' || !young) throw err;
+      schedulePoll(db, batchId, 30 * SECOND);
+      return { waiting: 'Kaggle is still creating it' };
+    };
+
     if (batch.status === 'processing') {
-      const status = await kaggle.datasetStatus({ owner: batch.owner, slug: batch.dataset_ref.split('/')[1] });
+      let status;
+      try {
+        status = await kaggle.datasetStatus({ owner: batch.owner, slug: batch.dataset_ref.split('/')[1] });
+      } catch (err) {
+        return notYet(err);
+      }
       if (status === 'FAILED' || status === 'DELETED') return await failBatch({ db, settings, batchId, reason: `Kaggle could not process the job file (${status})`, kaggle, log });
       if (status !== 'READY') {
         schedulePoll(db, batchId, 20 * SECOND);
@@ -273,7 +287,13 @@ export async function pollBatch({ db, secrets, settings, batchId, log = () => {}
       return { started: true, url: r.url ?? null };
     }
 
-    const { status, failureMessage } = await kaggle.kernelStatus({ owner: batch.owner, slug: kernelSlugOf(batch) });
+    let status;
+    let failureMessage;
+    try {
+      ({ status, failureMessage } = await kaggle.kernelStatus({ owner: batch.owner, slug: kernelSlugOf(batch) }));
+    } catch (err) {
+      return notYet(err);
+    }
     if (status === 'COMPLETE') {
       update(db, batchId, { status: 'importing' });
       const got = await collect({ db, settings, batch, kaggle, log });

@@ -448,3 +448,30 @@ test('cloud batch: results made by other code are refused, and only this install
   assert.ok(kaggle.seen.deleted.filter((d) => d.startsWith('kernel:')).every((d) => d === `kernel:${mine}`), 'never another notebook');
   assert.equal(kernelName(db).slug, mine, 'the notebook name is stable for this install');
 });
+
+test('cloud batch: Kaggle\'s 403 about a job file it is still creating means "wait", not "token refused"', { skip: !hasTar && 'needs tar' }, async () => {
+  const db = freshDb();
+  const settings = settingsFor(db, { cloud: { enabled: true } });
+  const c = contentWithNarration(db, settings);
+  db.run("UPDATE content_items SET state = 'scripted' WHERE id = ?", c.contentId);
+  const batchId = queueCloudRender(db, settings, c.contentId);
+  const kaggle = fakeKaggle({ status: ['RUNNING'] });
+  let calls = 0;
+  const refused = () => Object.assign(new Error('Kaggle refused the request (GetDatasetStatus: 403)'), { code: 'kaggle_auth' });
+  kaggle.datasetStatus = async () => {
+    calls += 1;
+    if (calls < 3) throw refused();
+    return 'READY';
+  };
+  await dispatchBatch({ db, secrets: secretsStub, settings, batchId, client: kaggle });
+  assert.equal((await pollBatch({ db, secrets: secretsStub, settings, batchId, client: kaggle })).waiting, 'Kaggle is still creating it');
+  await pollBatch({ db, secrets: secretsStub, settings, batchId, client: kaggle });
+  assert.equal(getBatch(db, batchId).status, 'processing', 'still waiting, not failed');
+  assert.equal((await pollBatch({ db, secrets: secretsStub, settings, batchId, client: kaggle })).started, true);
+  // Long after submission, a 403 is a real refusal: the batch fails and renders here.
+  db.run('UPDATE cloud_batches SET submitted_at = ? WHERE id = ?', new Date(Date.now() - 30 * 60_000).toISOString(), batchId);
+  kaggle.kernelStatus = async () => { throw refused(); };
+  const r = await pollBatch({ db, secrets: secretsStub, settings, batchId, client: kaggle });
+  assert.equal(r.failed, true);
+  assert.equal(jobsOf(db, 'content.render').length, 1);
+});
