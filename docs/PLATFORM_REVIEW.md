@@ -191,5 +191,6 @@ No critical problem, and no real secret is stored yet. (checked)
   Recordings made in one sitting go up as one private batch, render with the app's own code, come
   back through local checks (checksum, length, voice, rights from this PC's records) and wait for
   your review. If Kaggle fails, they render on this PC. Reviewed for correctness and security;
-  the fixes from both reviews are in. Not yet run on Kaggle itself: that needs the phone
-  verification and the API token.
+  the fixes from both reviews are in. First live run the same day: the quiz reel rendered on a
+  Tesla T4 in 5.5 minutes (10 on this PC), indistinguishable from the laptop render. The first
+  attempt hit a licence name Kaggle's API refuses, fell back to this PC as designed, and was fixed.

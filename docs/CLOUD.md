@@ -13,9 +13,18 @@ always; only the render runs on Kaggle, and the finished video comes back for QC
   rendering → "If Kaggle fails, render on this PC instead", on by default).
 
 The render code is the same: the app packs its own code with each batch, so a cloud render matches
-a laptop render. Only the cut-out of you from the room uses the GPU. The rest (FFmpeg compositing
-and encoding) runs on Kaggle's 4 processor cores, so a cloud render is not much faster than this
-PC. The gain is that the laptop is free.
+a laptop render. Only the cut-out of you from the room uses the GPU; the rest runs on Kaggle's
+processor.
+
+Measured on 4 October 2026, with the 28-second studio quiz reel on a Tesla T4:
+
+| | This PC | Kaggle |
+|---|---|---|
+| Render | about 10 min | 5.5 min |
+| Kaggle setup (Node, FFmpeg, packages, GPU) | — | 35 s |
+| Request to finished video, including the 5-minute batch delay | — | 14 min |
+| Difference between the two videos | — | SSIM 0.978, PSNR 43 dB: the same to the eye, same cut-out edge |
+| Loudness | −13.1 LUFS | −13.1 LUFS |
 
 ## One-time setup (about 10 minutes)
 
