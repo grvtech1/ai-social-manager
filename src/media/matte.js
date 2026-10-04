@@ -20,7 +20,9 @@ export const MATTE_MODEL = 'Xenova/modnet';
 // ~0.3 s a frame on a laptop CPU; the in-between frames are blended.
 const MATTE = { width: 256, height: 448, fps: 15 };
 const FPS = 30;
-export const STUDIO_PIPELINE_VERSION = 'studio-sdr-709-v2';
+// Raise this whenever the worker, the edge finish or the composition changes what a cached clip
+// looks like in a way the cache key's other parts do not already capture.
+export const STUDIO_PIPELINE_VERSION = 'studio-sdr-709-v3';
 export const STUDIO_GRADES = Object.freeze({
   neutral: 'null',
   crisp: 'eq=contrast=1.035:saturation=1.025,unsharp=5:5:0.25',
@@ -49,10 +51,44 @@ export function edgeFor({ youLuma = null, roomLuma = null } = {}) {
   return brighter >= GLARING_ROOM ? 'tightest' : brighter >= BRIGHT_ROOM ? 'tight' : 'normal';
 }
 
-export function studioCacheKey(videoHash, settings, grade = 'neutral') {
+/**
+ * Everything that shapes a cached studio clip: the recording, the colour profile and its
+ * filter, the backdrop, the matte settings, the edge finishes and the rule that picks one, the
+ * model and the pipeline version. A change to any of them gives a new key, so a clip cut out
+ * under an older look is never reused for a new one.
+ */
+export function studioCacheInput(videoHash, settings, grade = 'neutral') {
   if (!Object.hasOwn(STUDIO_GRADES, grade)) throw new IntegrationError('Unknown studio colour profile');
   const filter = grade === 'clear' ? { after: STUDIO_GRADES.clear, haze: HAZE, match: STUDIO_MATCH } : STUDIO_GRADES[grade];
-  return sha256(canonicalJson({ videoHash, grade, filter, backdrop: studioBackdropSvg(settings), matte: MATTE, model: MATTE_MODEL, pipeline: STUDIO_PIPELINE_VERSION })).slice(0, 32);
+  const edges = { ...MATTE_EDGES, brightRoom: BRIGHT_ROOM, glaringRoom: GLARING_ROOM };
+  return { videoHash, grade, filter, backdrop: studioBackdropSvg(settings), matte: MATTE, edges, model: MATTE_MODEL, pipeline: STUDIO_PIPELINE_VERSION };
+}
+
+export const studioCacheKey = (videoHash, settings, grade = 'neutral') => sha256(canonicalJson(studioCacheInput(videoHash, settings, grade))).slice(0, 32);
+
+const CACHE_MAX_BYTES = 1.5 * 1024 ** 3; // about fifteen clips; each is ~90 MB
+
+/**
+ * Keep the studio cache under `maxBytes`: the least recently used clips are removed first,
+ * each with its notes file; the most recent clip always stays. Notes whose clip is gone are
+ * removed too. Clips still being written (`.part.mp4`) are left alone.
+ * @returns {{ removed: number, freedBytes: number }}
+ */
+export function pruneStudioCache(cacheDir, { maxBytes = CACHE_MAX_BYTES } = {}) {
+  if (!fs.existsSync(cacheDir)) return { removed: 0, freedBytes: 0 };
+  const names = fs.readdirSync(cacheDir);
+  for (const note of names.filter((n) => n.endsWith('.mp4.json') && !names.includes(n.slice(0, -'.json'.length)))) fs.rmSync(path.join(cacheDir, note), { force: true });
+  const clips = names
+    .filter((n) => n.endsWith('.mp4') && !n.endsWith('.part.mp4'))
+    .map((n) => ({ file: path.join(cacheDir, n), ...fs.statSync(path.join(cacheDir, n)) }))
+    .sort((a, b) => b.mtimeMs - a.mtimeMs);
+  // Newest first: a clip stays while the running total fits (the newest stays regardless).
+  const { drop } = clips.reduce((acc, clip, i) => (i === 0 || acc.kept + clip.size <= maxBytes ? { ...acc, kept: acc.kept + clip.size } : { ...acc, drop: [...acc.drop, clip] }), { kept: 0, drop: [] });
+  for (const clip of drop) {
+    fs.rmSync(clip.file, { force: true });
+    fs.rmSync(`${clip.file}.json`, { force: true });
+  }
+  return { removed: drop.length, freedBytes: drop.reduce((a, c) => a + c.size, 0) };
 }
 
 /**
@@ -238,21 +274,28 @@ export function studioStats(file) {
 
 /**
  * Your clip with the studio background, cached by the clip's content (a re-render with the same
- * cuts reuses it). Returns the new clip's path, or null when the model is missing and may not be
- * downloaded here (tests, offline): the video then keeps the room as recorded.
+ * cuts reuses it; a cached clip needs no model). Returns the clip's path, or null when the
+ * model is missing and may not be downloaded here (tests, offline): the video then keeps the
+ * room as recorded.
  */
 export async function studioClip({ dir, video, settings, grade = 'neutral', log = () => {} }) {
-  if (process.env.ASM_NO_MODEL_DOWNLOADS === '1' && !matteModelReady()) {
-    log('studio background skipped: the cut-out model is not downloaded');
-    return null;
-  }
   const cacheDir = path.join(paths.data, 'cache', 'studio');
   fs.mkdirSync(cacheDir, { recursive: true });
   const key = studioCacheKey(await sha256File(video), settings, grade);
   const cached = path.join(cacheDir, `${key}.mp4`);
   if (fs.existsSync(cached)) {
     log('studio background: reusing the cut-out made earlier for this clip');
+    // "Last used" drives which clips the cache gives up first.
+    try {
+      fs.utimesSync(cached, new Date(), new Date());
+    } catch (err) {
+      log(`studio cache: could not mark the clip as used (${String(err.message).slice(0, 120)})`, null, 'warn');
+    }
     return cached;
+  }
+  if (process.env.ASM_NO_MODEL_DOWNLOADS === '1' && !matteModelReady()) {
+    log('studio background skipped: the cut-out model is not downloaded');
+    return null;
   }
   const backdrop = path.join(dir, 'studio_backdrop.png');
   fs.writeFileSync(backdrop, svgToPng(studioBackdropSvg(settings)));
@@ -278,5 +321,12 @@ export async function studioClip({ dir, video, settings, grade = 'neutral', log 
     fs.rmSync(matte, { force: true });
   }
   log(`studio background: ${r.frames} frames cut out and placed in the studio in ${Math.round((Date.now() - t) / 1000)}s`);
+  // Housekeeping only: a failure here must not cost the render it follows.
+  try {
+    const pruned = pruneStudioCache(cacheDir);
+    if (pruned.removed) log(`studio cache: removed ${pruned.removed} older clip(s), ${Math.round(pruned.freedBytes / 1e6)} MB freed`);
+  } catch (err) {
+    log(`studio cache: clean-up skipped (${String(err.message).slice(0, 120)})`, null, 'warn');
+  }
   return cached;
 }
