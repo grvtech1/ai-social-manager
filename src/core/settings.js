@@ -234,6 +234,8 @@ export const settingsSchema = z.object({
     maxWaitMinutes: z.number().int().min(30).max(720),
     fallbackToLaptop: z.boolean(),
     keepOnKaggle: z.boolean(),
+    // AI noise removal on your own recordings (ClearVoice MossFormer2) before the usual clean-up.
+    voiceEnhance: z.boolean(),
   }),
 });
 

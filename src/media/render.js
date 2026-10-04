@@ -49,6 +49,7 @@ function renderSettings(settings, narrationAsset, pkg = null) {
     voice,
     // Only present when they matter, so existing renders keep their fingerprints.
     ...(recorded ? { timing: p.timing, tighten: p.tighten, cleanup: p.cleanup } : {}),
+    ...(recorded && settings.cloud?.enabled && settings.cloud?.voiceEnhance ? { voiceAi: 'mossformer2-se-48k' } : {}),
     ...(mode !== 'none' ? { split: { presenterHeight: settings.presenter.presenterHeight, speakingIndicator: settings.presenter.speakingIndicator, jumpZoom: settings.presenter.jumpZoom } } : {}),
     ...(CLIP_VOICE.has(mode) ? { cameraLayout: settings.presenter.cameraLayout, sfx: p.sfx } : {}),
     ...(mode === 'camera' && pkg.presenter?.background === 'studio' ? { studioPipeline: STUDIO_PIPELINE_VERSION } : {}),

@@ -95,6 +95,7 @@ const SECTIONS = {
     ['cloud.accelerator', 'Kaggle machine', 'select', 'NvidiaTeslaT4 = "GPU T4 x2" (recommended) · NvidiaTeslaP100 = one P100 · none = CPU only (uses no GPU hours)', ['NvidiaTeslaT4', 'NvidiaTeslaP100', 'none']],
     ['cloud.batchDelayMinutes', 'Wait this many minutes after a render request, so the next recordings join the same batch', 'number'],
     ['cloud.maxWaitMinutes', 'Give up on Kaggle after (minutes)', 'number'],
+    ['cloud.voiceEnhance', 'AI voice clean-up in cloud renders: removes room noise from your own recordings (ClearVoice MossFormer2; your voice is not regenerated or changed)', 'checkbox'],
     ['cloud.fallbackToLaptop', 'If Kaggle fails, render on this PC instead (keeps the daily video on time)', 'checkbox'],
     ['cloud.keepOnKaggle', 'Keep the job file and notebook on Kaggle after a batch (off = deleted from Kaggle, recommended)', 'checkbox'],
   ],

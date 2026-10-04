@@ -164,6 +164,36 @@ def cuda_library_dirs():
     return sorted(set(dirs))
 
 
+VOICE_KINDS = {'presenter_video', 'audio_narration'}  # your own recordings (never an AI voice)
+
+
+def enhance_voices(job, app, env):
+    # Your recordings in this batch, each once (videos of one batch may share a clip).
+    files, video = [], {}
+    for j in job['jobs']:
+        for a in j['assets']:
+            if a['kind'] in VOICE_KINDS:
+                p = os.path.join(JOB, *a['path'].split('/'))
+                if p not in files:
+                    files.append(p)
+                if a['kind'] == 'presenter_video':
+                    video[p] = True
+    if not files:
+        return
+    # ClearVoice pins older NumPy/OpenCV than the cut-out uses: it gets its own environment, which
+    # still sees this machine's PyTorch and GPU.
+    venv = os.path.join(BASE, 'voice-env')
+    sh([sys.executable, '-m', 'venv', '--system-site-packages', venv])
+    py = os.path.join(venv, 'bin', 'python')
+    venv_env = dict(env, PATH=os.path.join(venv, 'bin') + os.pathsep + env['PATH'], VIRTUAL_ENV=venv)
+    sh([py, '-m', 'pip', 'install', '-q', '--no-input', '--disable-pip-version-check', 'clearvoice'], env=venv_env)
+    work = os.path.join(BASE, 'voice-work')  # its model files download here, never into the outputs
+    os.makedirs(work, exist_ok=True)
+    request = os.path.join(work, 'request.json')
+    json.dump({'ffmpeg': env['ASM_FFMPEG'], 'files': files, 'video': video, 'report': os.path.join(JOB, 'voice-ai.json')}, open(request, 'w'))
+    sh([py, os.path.join(app, 'src', 'cloud', 'voice-ai.py'), request], cwd=work, env=venv_env)
+
+
 def main():
     os.makedirs(BASE, exist_ok=True)
     os.makedirs(OUT, exist_ok=True)
@@ -211,6 +241,13 @@ def main():
         env['ASM_MATTE_DEVICE'] = 'cuda'
         env['LD_LIBRARY_PATH'] = os.pathsep.join(cuda_library_dirs() + [os.environ.get('LD_LIBRARY_PATH', '')])
         step('gpu runtime installed')
+
+    if (job['settings'].get('cloud') or {}).get('voiceEnhance'):
+        try:
+            enhance_voices(job, app, env)
+        except Exception as e:  # the render goes on with the recordings as they are
+            print('AI voice clean-up skipped:', e, flush=True)
+        step('voice cleaned')
 
     code = subprocess.run([os.path.join(node_bin, 'node'), '--disable-warning=ExperimentalWarning', os.path.join(app, 'src', 'cloud', 'runner.mjs'), JOB, OUT], cwd=app, env=env).returncode
     step('render finished')

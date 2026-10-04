@@ -315,6 +315,7 @@
     "batchDelayMinutes": 5,
     "maxWaitMinutes": 180,
     "fallbackToLaptop": true,
-    "keepOnKaggle": false
+    "keepOnKaggle": false,
+    "voiceEnhance": false
   }
 }

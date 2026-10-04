@@ -73,6 +73,7 @@ const resultSchema = z.object({
   error: z.string().max(2000).optional(),
   hint: z.string().max(500).nullable().optional(),
   log: z.array(z.string().max(4000)).max(400).optional(),
+  voiceAi: z.object({ model: z.string().max(60), applied: z.boolean(), seconds: z.number().optional(), lagMs: z.number().min(-60).max(60).optional(), speechDb: z.array(z.number()).max(2).optional(), noiseDb: z.array(z.number()).max(2).optional(), reason: z.string().max(300).optional() }).nullable().optional(),
   render: z.object({
     id: z.string().regex(ID),
     fingerprint: z.string().regex(/^[0-9a-f]{64}$/).nullable(),
@@ -154,7 +155,7 @@ export async function importCloudResults({ db, settings, outDir, sent, batchId, 
     fs.mkdirSync(dir, { recursive: true });
     for (const f of files) if (RESULT_FILE.test(f) && fs.existsSync(path.join(src, f))) fs.copyFileSync(path.join(src, f), path.join(dir, f));
     const at = nowIso();
-    const timings = { ...JSON.parse(r.render.timingsJson), cloud: { provider: 'kaggle', batchId, renderSeconds: r.seconds ?? null } };
+    const timings = { ...JSON.parse(r.render.timingsJson), cloud: { provider: 'kaggle', batchId, renderSeconds: r.seconds ?? null, ...(r.voiceAi ? { voiceAi: r.voiceAi } : {}) } };
     const has = (f) => files.includes(f);
     let outcome;
     try {

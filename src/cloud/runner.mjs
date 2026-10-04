@@ -40,6 +40,12 @@ function insertRow(table, row, { ignoreExisting = false } = {}) {
 // Files a render leaves in its folder that the laptop imports (everything else is working files).
 const KEEP = /^(final\.mp4|cover\.png|captions\.(ass|srt|vtt)|scene_\d+\.png)$/;
 const results = [];
+// What the AI voice clean-up did (kaggle-kernel.py writes it before rendering), by file name.
+const voiceReport = fs.existsSync(path.join(jobDir, 'voice-ai.json')) ? JSON.parse(fs.readFileSync(path.join(jobDir, 'voice-ai.json'), 'utf8')) : null;
+const voiceFor = (job) => {
+  const own = job.assets.map((a) => voiceReport?.files?.[path.basename(a.path)]).find(Boolean);
+  return own ? { model: voiceReport.model, ...own } : null;
+};
 const save = () => fs.writeFileSync(path.join(outDir, 'results.json'), JSON.stringify({ format: 1, batchId: manifest.batchId ?? null, codeHash: manifest.codeHash, ffmpeg: ffmpegVersion(), results }, null, 1));
 
 for (const job of manifest.jobs) {
@@ -65,6 +71,7 @@ for (const job of manifest.jobs) {
       versionId: job.versionId,
       ok: true,
       seconds: Math.round((Date.now() - started) / 1000),
+      voiceAi: voiceFor(job),
       files,
       render: {
         id: row.id,
