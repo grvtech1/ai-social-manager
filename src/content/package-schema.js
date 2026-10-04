@@ -148,6 +148,9 @@ export const packageSchema = z.object({
     illustrativeVisuals: z.boolean(),
     // The on-screen presenter is an AI-animated avatar (lip-synced from a photo).
     syntheticPresenter: z.boolean().default(false),
+    // The presenter is the creator's AI twin: real footage of him with AI lip movements,
+    // speaking an AI clone of his own voice (made with his consent).
+    aiTwin: z.boolean().default(false),
     // Realistic AI-generated video clips (e.g. Google Veo) are used as B-roll.
     syntheticVideo: z.boolean().default(false),
     // The room behind a real presenter was replaced by a designed studio background.

@@ -56,18 +56,23 @@ export function withDisclosures(pkg, patch) {
 export function applyPresenter(pkg, presenter, { ownVoice = false } = {}) {
   const mode = presenter.mode;
   const voiceFromClip = mode === 'camera' || mode === 'avatar';
-  // Per-video choices carry over unless set here; a studio background is for your real camera clip only.
+  // Per-video choices carry over unless set here. A studio background is for a clip of a real
+  // room: your camera clip, or an avatar clip made from one (your AI twin).
   const prev = pkg.presenter ?? {};
   const layout = presenter.layout ?? prev.layout;
-  const background = mode === 'camera' ? presenter.background ?? prev.background : undefined;
-  const studioGrade = mode === 'camera' ? presenter.studioGrade ?? prev.studioGrade ?? 'neutral' : undefined;
+  // An AI avatar from a photo never inherits a studio cut-out; your AI twin (a real recording) may.
+  const twin = mode === 'avatar' && presenter.clonedVoice === true;
+  const background = mode === 'camera' || twin ? presenter.background ?? prev.background : mode === 'avatar' ? presenter.background : undefined;
+  const studioGrade = voiceFromClip && background ? presenter.studioGrade ?? prev.studioGrade ?? 'neutral' : undefined;
   const next = {
     ...pkg,
     presenter: { mode, assetId: mode === 'none' ? null : presenter.assetId ?? null, focusY: presenter.focusY ?? 0.4, ...(layout ? { layout } : {}), ...(background ? { background } : {}), ...(studioGrade ? { studioGrade } : {}) },
   };
   return withDisclosures(next, {
     syntheticPresenter: mode === 'avatar',
-    syntheticVoice: !(voiceFromClip || ownVoice),
+    aiTwin: twin,
+    // An avatar clip that speaks with a cloned voice (`clonedVoice`) is a synthetic voice, even though it comes from the clip.
+    syntheticVoice: presenter.clonedVoice === true || !(voiceFromClip || ownVoice),
     virtualBackground: background === 'studio',
   });
 }

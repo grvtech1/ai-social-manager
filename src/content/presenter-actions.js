@@ -7,6 +7,7 @@ import { PRESENTER_MODES, BROLL_KINDS, STUDIO_GRADE_NAMES } from './package-sche
 import { enqueue } from '../jobs/queue.js';
 import { stockCredit } from '../media/stock.js';
 import { conflict, invalid, notFound } from '../core/errors.js';
+import { parseJson } from '../core/util.js';
 
 const CLIP_MODES = new Set(['camera', 'avatar']);
 export const PRESENTER_KIND = { photo: 'presenter_photo', camera: 'presenter_video', avatar: 'avatar_video' };
@@ -62,8 +63,11 @@ export function setPresenter(db, settings, contentId, { mode, assetId = null, fo
   const pkg = current(db, contentId);
   const face = focusY === null || focusY === undefined ? pkg.presenter?.focusY ?? settings.presenter.focusY : Math.min(1, Math.max(0, Number(focusY)));
   // Camera clips: this video's background choice, else the one it had, else the Setup default.
-  const bg = mode === 'camera' ? background ?? pkg.presenter?.background ?? settings.presenter.background : undefined;
-  const next = applyPresenter(pkg, { mode, assetId, focusY: face, background: bg, studioGrade }, { ownVoice: hasOwnNarration(db, contentId) });
+  // Avatar clips: this video's choice or the one it had (a photo avatar keeps its own background).
+  const bg = mode === 'camera' ? background ?? pkg.presenter?.background ?? settings.presenter.background : mode === 'avatar' ? background ?? pkg.presenter?.background : undefined;
+  // An avatar clip made with your cloned voice is disclosed as a synthetic voice.
+  const clonedVoice = mode === 'avatar' && assetId ? parseJson(db.get('SELECT meta_json FROM assets WHERE id = ?', assetId)?.meta_json, {})?.voice === 'clone' : false;
+  const next = applyPresenter(pkg, { mode, assetId, focusY: face, background: bg, studioGrade, clonedVoice }, { ownVoice: hasOwnNarration(db, contentId) });
   return saveAndRender(db, settings, contentId, next, `Presenter: ${mode}`);
 }
 
@@ -101,7 +105,7 @@ export function onAssetUploaded(db, settings, asset, { focusY = null, background
   const item = getItem(db, asset.content_id);
   if (LOCKED.has(item.state) || !item.current_version_id) return null;
   if (asset.kind === 'presenter_video') return setPresenter(db, settings, asset.content_id, { mode: 'camera', assetId: asset.id, focusY, background, studioGrade });
-  if (asset.kind === 'avatar_video') return setPresenter(db, settings, asset.content_id, { mode: 'avatar', assetId: asset.id, focusY });
+  if (asset.kind === 'avatar_video') return setPresenter(db, settings, asset.content_id, { mode: 'avatar', assetId: asset.id, focusY, background, studioGrade });
   if (asset.kind === 'audio_narration' && !CLIP_MODES.has(presenterMode(currentVersion(db, asset.content_id).package))) {
     const next = withDisclosures(currentVersion(db, asset.content_id).package, { syntheticVoice: false });
     return saveAndRender(db, settings, asset.content_id, next, 'Your narration added');

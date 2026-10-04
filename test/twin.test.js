@@ -1,0 +1,44 @@
+// The AI twin: an avatar clip made from a real recording of you, speaking with your cloned voice.
+// It may stand in the studio like a camera clip, and it is always disclosed as AI (presenter
+// and voice), on screen and on both platforms.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { applyPresenter } from '../src/content/presenter.js';
+
+const pkg = {
+  presenter: { mode: 'camera', assetId: 'ast_camera01', focusY: 0.38, background: 'studio', studioGrade: 'clear' },
+  disclosures: { syntheticVoice: false, aiGeneratedVisuals: false, illustrativeVisuals: false, syntheticPresenter: false, syntheticVideo: false, virtualBackground: true, stockFootage: null, sponsorship: null, notes: [] },
+  scenes: [],
+  platforms: { youtube: { title: 't', description: 'Body.', tags: [], containsSyntheticMedia: false }, instagram: { caption: 'Body.', hashtags: [] } },
+};
+
+test('an AI twin keeps the studio, and its cloned voice and presenter are disclosed', () => {
+  const twin = applyPresenter(pkg, { mode: 'avatar', assetId: 'ast_twin0001', focusY: 0.38, clonedVoice: true });
+  assert.deepEqual([twin.presenter.background, twin.presenter.studioGrade], ['studio', 'clear'], 'carried over from the camera version');
+  assert.equal(twin.disclosures.syntheticPresenter, true);
+  assert.equal(twin.disclosures.syntheticVoice, true, 'a cloned voice is a synthetic voice even though it comes from the clip');
+  assert.equal(twin.disclosures.virtualBackground, true);
+  assert.equal(twin.disclosures.aiTwin, true);
+  const yt = twin.platforms.youtube;
+  assert.match(yt.description, /my AI twin: my real face from an earlier recording, with lip movements made by AI, speaking an AI clone of my own voice/);
+  assert.match(yt.description, /The studio background is added digitally.$/m);
+  assert.doesNotMatch(yt.description, /video and voice are real|made from my own photo|text-to-speech/, 'no sentence that would be untrue for a twin');
+  assert.equal(yt.containsSyntheticMedia, true);
+  assert.equal(twin.platforms.instagram.isAiGenerated, true);
+  // Back to a real camera clip: the twin sentence goes, the real-video sentence returns.
+  const real = applyPresenter(twin, { mode: 'camera', assetId: 'ast_camera01' });
+  assert.equal(real.disclosures.aiTwin, false);
+  assert.doesNotMatch(real.platforms.youtube.description, /AI twin/);
+  assert.match(real.platforms.youtube.description, /the video and voice are real/);
+});
+
+test('an avatar clip with your own recorded voice is not called a synthetic voice; a camera clip never is', () => {
+  const ownVoiceAvatar = applyPresenter(pkg, { mode: 'avatar', assetId: 'ast_avatar01' });
+  assert.equal(ownVoiceAvatar.disclosures.syntheticPresenter, true);
+  assert.equal(ownVoiceAvatar.disclosures.syntheticVoice, false);
+  const camera = applyPresenter(pkg, { mode: 'camera', assetId: 'ast_camera01' });
+  assert.equal(camera.disclosures.syntheticVoice, false);
+  assert.equal(camera.disclosures.syntheticPresenter, false);
+  const photo = applyPresenter(pkg, { mode: 'photo', assetId: 'ast_photo001' });
+  assert.equal(photo.presenter.background, undefined, 'a photo presenter has no studio cut-out');
+});

@@ -5,9 +5,14 @@ const clean = (s) => String(s ?? '').replace(/[<>]/g, '').trim();
 
 export function disclosureLines(disclosures) {
   const lines = [];
-  if (disclosures.syntheticVoice) lines.push('Narration uses a synthetic (text-to-speech) voice.');
-  if (disclosures.syntheticPresenter) lines.push('The presenter is an AI-animated avatar made from my own photo, speaking my recorded voice.');
-  if (disclosures.virtualBackground) lines.push('The studio background is added digitally; the video and voice are real.');
+  if (disclosures.aiTwin) {
+    // Says exactly what is AI (face movement and voice) and what is real (the face, the words).
+    lines.push('The presenter is my AI twin: my real face from an earlier recording, with lip movements made by AI, speaking an AI clone of my own voice, made with my consent.');
+  } else {
+    if (disclosures.syntheticVoice) lines.push('Narration uses a synthetic (text-to-speech) voice.');
+    if (disclosures.syntheticPresenter) lines.push('The presenter is an AI-animated avatar made from my own photo, speaking my recorded voice.');
+  }
+  if (disclosures.virtualBackground) lines.push(disclosures.aiTwin ? 'The studio background is added digitally.' : 'The studio background is added digitally; the video and voice are real.');
   if (disclosures.syntheticVideo) lines.push('Some video clips are AI-generated (Google Veo) and labelled on screen.');
   if (disclosures.aiGeneratedVisuals) lines.push('Some images are AI-generated and labelled on screen.');
   if (disclosures.illustrativeVisuals) lines.push('Diagrams are illustrations, not real product screens, unless labelled "Real screen recording".');

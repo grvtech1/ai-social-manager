@@ -222,8 +222,9 @@ export function registerContent(router, ctx) {
     // Where your face centre is in a clip recorded with the on-screen guide (0 = top, 1 = bottom).
     const focusY = ['presenter_video', 'avatar_video'].includes(q.kind) && q.focus_y !== undefined && q.focus_y !== '' ? Number(q.focus_y) : null;
     // Camera clips: the room as recorded or the studio background (this video's choice).
-    const background = q.kind === 'presenter_video' && q.background ? String(q.background) : null;
-    const studioGrade = q.kind === 'presenter_video' && q.studio_grade ? String(q.studio_grade) : null;
+    const clipKind = ['presenter_video', 'avatar_video'].includes(q.kind);
+    const background = clipKind && q.background ? String(q.background) : null;
+    const studioGrade = clipKind && q.studio_grade ? String(q.studio_grade) : null;
     if (studioGrade !== null && !STUDIO_GRADE_NAMES.includes(studioGrade)) throw invalid(`studio_grade must be one of: ${STUDIO_GRADE_NAMES.join(', ')}`);
     if (background !== null && !['original', 'studio'].includes(background)) throw invalid('background must be original or studio');
     if (focusY !== null && !(focusY >= 0 && focusY <= 1)) throw invalid('focus_y must be a number from 0 to 1');
@@ -260,6 +261,8 @@ export function registerContent(router, ctx) {
     );
     if (markers) db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ markers }), id);
     if (q.kind === 'ai_video') db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ generator: String(q.generator ?? 'Google Veo 3.1').replace(/[^\w .()+-]/g, '').slice(0, 60) }), id);
+    // An avatar clip that speaks with your cloned voice (your AI twin): disclosed as a synthetic voice.
+    if (q.kind === 'avatar_video' && q.voice === 'clone') db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ ...(markers ? { markers } : {}), voice: 'clone' }), id);
     const saved = db.get('SELECT * FROM assets WHERE id = ?', id);
     // A recording uploaded for a video is used straight away (new version + render).
     const applied = onAssetUploaded(db, getSettings(), saved, { focusY, background, studioGrade });
