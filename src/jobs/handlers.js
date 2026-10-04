@@ -1,0 +1,164 @@
+// Job type → module function. Pipeline stages chain: script → render → QC (→ auto rules).
+import { enqueue } from './queue.js';
+import { runResearch } from '../research/collector.js';
+import { scriptContent } from '../scripting/generate.js';
+import { renderContent } from '../media/render.js';
+import { runQc } from '../qc/run.js';
+import { approve, currentVersion, getItem, latestQc } from '../content/store.js';
+import { publishPost, reconcilePost, schedulePublishing, verifyScheduledPost } from '../publishing/publisher.js';
+import { collectSnapshot } from '../analytics/collect.js';
+import { analyzeExperiment, weeklyReport } from '../analytics/learning.js';
+import { fetchComments, sendReply } from '../community/comments.js';
+import { createBackup } from '../ops/backup.js';
+import { instagramRefresh } from '../publishing/instagram.js';
+import { youtubeAccessToken } from '../publishing/youtube.js';
+import { getAccount } from '../publishing/oauth.js';
+import { produceFromSlot } from '../content/produce.js';
+import { addDaysToDateStr, localDate, zonedTimeToUtc } from '../core/util.js';
+import { evidenceByIds } from '../research/evidence.js';
+import { buildWeeklyBundle } from '../publishing/bundle.js';
+import { pruneRenders } from '../ops/prune.js';
+import { youtubeDaily } from '../research/youtube-daily.js';
+import { refillIdeas } from '../research/idea-refill.js';
+import { updateLearning } from '../analytics/learning-loop.js';
+import { findRevisits } from '../research/revisit.js';
+import { regenerateScene } from '../scripting/variants.js';
+import { createMonthlyRecap } from '../research/recap.js';
+import { applyStockPicks, holdIfWaiting } from '../content/presenter-actions.js';
+import { autoPickStock } from '../media/stock.js';
+
+/** Auto mode: approve and schedule only when every rule passes; otherwise leave for a human. */
+async function maybeAutoApprove({ db, settings, contentId, log }) {
+  const auto = settings.publishing.auto;
+  if (settings.publishing.mode !== 'auto' || !auto.enabled) return null;
+  const item = getItem(db, contentId);
+  const version = currentVersion(db, contentId);
+  const qc = latestQc(db, version.id);
+  const reasons = [];
+  if (item.sample) reasons.push('sample content is never auto-published');
+  const series = settings.series.find((s) => s.name === version.package.topic.series)?.id ?? item.series;
+  if (!auto.allowedSeries.includes(series)) reasons.push(`series "${series}" is not in the auto-publish list`);
+  if (!qc || qc.result === 'fail') reasons.push('QC has failures');
+  const blocking = (qc?.checks ?? []).filter((c) => c.status === 'warn' || (c.status === 'manual' && !auto.preAcknowledged.includes(c.id)));
+  if (blocking.length) reasons.push(`needs a human for: ${blocking.map((c) => c.id).join(', ')}`);
+  const topic = item.topic_id ? db.get('SELECT score, origin, evidence_ids_json FROM topics WHERE id = ?', item.topic_id) : null;
+  if ((topic?.score ?? 0) < auto.minEvidenceScore) reasons.push(`topic score ${topic?.score ?? 0} is below ${auto.minEvidenceScore}`);
+  // Only content whose topic text a human or a primary source controls can skip human review.
+  if (topic?.origin === 'research') {
+    const ev = evidenceByIds(db, JSON.parse(topic.evidence_ids_json ?? '[]'));
+    if (!ev.length || ev.some((e) => e.trust_tier !== 'primary' || !e.linkTrusted)) reasons.push('research topics are auto-published only when every source is a primary source on its own site');
+  } else if (!['idea_bank', 'manual'].includes(topic?.origin)) {
+    reasons.push(`topics from "${topic?.origin ?? 'unknown'}" always need a human review`);
+  }
+  if (reasons.length) {
+    log(`auto-publish skipped: ${reasons.join('; ')} — left for review`);
+    return { autoApproved: false, reasons };
+  }
+  await approve(db, contentId, { versionId: version.id, acknowledged: qc.checks.filter((c) => c.status === 'manual').map((c) => c.id), reviewer: 'auto-rules', note: 'Approved by auto-publish rules' });
+  const slot = item.slot_id ? db.get('SELECT date FROM calendar_slots WHERE id = ?', item.slot_id) : null;
+  const date = slot?.date ?? localDate(new Date(), settings.publishing.timezone);
+  const at = zonedTimeToUtc(date, settings.publishing.postTimes.youtube, settings.publishing.timezone);
+  const when = at.getTime() > Date.now() ? at.toISOString() : null;
+  const platforms = settings.publishing.platforms.filter((p) => getAccount(db, p).status === 'connected');
+  if (platforms.length) schedulePublishing(db, settings, contentId, { platforms, at: when, mode: 'auto', actor: 'auto-rules' });
+  log(`auto-approved; scheduled on ${platforms.join(', ') || 'no connected platform'}`);
+  return { autoApproved: true };
+}
+
+export function createHandlers({ db, secrets, getSettings }) {
+  return {
+    noop: (p) => p,
+    'research.run': (p, ctx) => runResearch({ db, secrets, settings: getSettings(), log: ctx.log }),
+    'research.youtube': (p, ctx) => youtubeDaily({ db, secrets, settings: getSettings(), log: ctx.log }),
+    'ideas.refill': ({ force = false } = {}, ctx) => refillIdeas({ db, secrets, settings: getSettings(), log: ctx.log, force, jobId: ctx.job.id }),
+    'learning.update': () => updateLearning(db, getSettings()),
+    'content.stock_autopick': async ({ contentId }, ctx) => {
+      const settings = getSettings();
+      const picks = await autoPickStock({ db, settings, apiKey: await secrets.get('pexels_api_key'), pkg: currentVersion(db, contentId).package, contentId, fetchImpl: (...a) => fetch(...a), log: ctx.log });
+      return applyStockPicks(db, settings, contentId, picks);
+    },
+    'content.scene': ({ contentId, sceneId, instructions }, ctx) => regenerateScene({ db, secrets, settings: getSettings(), contentId, sceneId, instructions, jobId: ctx.job.id }),
+    'research.revisit': () => findRevisits(db, getSettings()),
+    'research.recap': ({ force = false } = {}) => createMonthlyRecap(db, getSettings(), { force }),
+
+    'content.script': async ({ contentId, instructions = null, chain = true }, ctx) => {
+      const r = await scriptContent({ db, secrets, settings: getSettings(), contentId, jobId: ctx.job.id, log: ctx.log, instructions });
+      // A video waiting for your recording (voice, camera or avatar clip) is held, not failed.
+      const wait = holdIfWaiting(db, getSettings(), contentId);
+      if (wait) {
+        ctx.log(`script ready — waiting for ${wait} before rendering`);
+        return { ...r, waitingFor: wait };
+      }
+      if (chain) enqueue(db, { type: 'content.render', payload: { contentId, chain: true }, idempotencyKey: `render:${r.versionId}`, maxAttempts: 2 });
+      return r;
+    },
+
+    'content.render': async ({ contentId, force = false, chain = true }, ctx) => {
+      const r = await renderContent({ db, secrets, settings: getSettings(), contentId, jobId: ctx.job.id, log: ctx.log, force });
+      if (chain) enqueue(db, { type: 'content.qc', payload: { contentId }, idempotencyKey: `qc:${r.renderId}`, maxAttempts: 2 });
+      return r;
+    },
+
+    'content.qc': async ({ contentId }, ctx) => {
+      const settings = getSettings();
+      const r = await runQc({ db, settings, contentId, log: ctx.log });
+      const auto = await maybeAutoApprove({ db, settings, contentId, log: ctx.log });
+      return { ...r, auto };
+    },
+
+    'publish.post': ({ postId }, ctx) => publishPost({ db, secrets, settings: getSettings(), postId, job: ctx.job, log: ctx.log, heartbeat: ctx.heartbeat }),
+    'publish.reconcile': ({ postId }, ctx) => reconcilePost({ db, secrets, settings: getSettings(), postId, log: ctx.log }),
+    'publish.verify': ({ postId }, ctx) => verifyScheduledPost({ db, secrets, settings: getSettings(), postId, log: ctx.log }),
+    'analytics.collect': ({ postId, label }, ctx) => collectSnapshot({ db, secrets, settings: getSettings(), postId, label, log: ctx.log }),
+
+    'experiments.analyze': () => {
+      const ids = db.all("SELECT id FROM experiments WHERE status IN ('planned', 'running')").map((e) => e.id);
+      return { analyzed: ids.map((id) => analyzeExperiment(db, id)).length };
+    },
+
+    'report.weekly': () => {
+      updateLearning(db, getSettings()); // the report and next week's plan use fresh weights
+      const r = weeklyReport(db, getSettings());
+      return { reportId: r.id, period: `${r.start}..${r.end}` };
+    },
+
+    'community.fetch': (p, ctx) => fetchComments({ db, secrets, settings: getSettings(), log: ctx.log }),
+    'community.send_reply': ({ commentId }) => sendReply({ db, secrets, settings: getSettings(), commentId }),
+    'ops.backup': () => createBackup(db, { keep: getSettings().backup.keep, copyToDir: getSettings().backup.copyToDir }),
+    'ops.prune': () => pruneRenders(db, { olderThanDays: getSettings().backup.pruneRendersAfterDays }),
+    'export.weekly_bundle': () => buildWeeklyBundle({ db, settings: getSettings() }),
+
+    'accounts.refresh': async (p, ctx) => {
+      const out = {};
+      if (getAccount(db, 'instagram').status === 'connected') out.instagram = await instagramRefresh({ db, secrets });
+      if (getAccount(db, 'youtube').status === 'connected') {
+        try {
+          await youtubeAccessToken({ db, secrets });
+          out.youtube = 'token ok';
+        } catch (err) {
+          out.youtube = err.message;
+          ctx.log(`YouTube token check: ${err.message}`, null, 'warn');
+        }
+      }
+      return out;
+    },
+
+    /** Keep a buffer of drafted videos: produce the slot(s) N days ahead if not started. */
+    'planning.autodraft': (p, ctx) => {
+      const settings = getSettings();
+      const today = localDate(new Date(), settings.publishing.timezone);
+      const until = addDaysToDateStr(today, settings.production.autoDraftDaysAhead);
+      const slots = db.all("SELECT id, title FROM calendar_slots WHERE date BETWEEN ? AND ? AND content_id IS NULL AND topic_id IS NOT NULL AND status = 'planned'", today, until);
+      const started = [];
+      for (const s of slots) {
+        try {
+          produceFromSlot(db, settings, s.id);
+          started.push(s.title);
+        } catch (err) {
+          ctx.log(`could not start "${s.title}": ${err.message}`, null, 'warn');
+        }
+      }
+      return { started };
+    },
+  };
+}

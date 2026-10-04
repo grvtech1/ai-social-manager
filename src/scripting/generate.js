@@ -1,0 +1,215 @@
+// Script stage: choose AI or template drafting, apply the planned experiment, store a version.
+import { z } from 'zod';
+import { aiConfigured, describeProvider, structuredCall, untrusted, UNTRUSTED_RULE } from '../ai/llm.js';
+import { visualSchema, CLAIM_TYPES } from '../content/package-schema.js';
+import { addVersion, getItem, getVersion } from '../content/store.js';
+import { applyPresenter } from '../content/presenter.js';
+import { getIdea } from '../research/ideas.js';
+import { deepenEvidence, evidenceByIds } from '../research/evidence.js';
+import { packageFromIdea, packageFromNews, packageFromRecap, skeletonPackage } from './template.js';
+import { computeDisclosures, instagramMeta, youtubeMeta } from './platform.js';
+import { getBrandMemory } from '../core/settings.js';
+import { MissingRequirementError } from '../core/errors.js';
+import { nowIso, parseJson, truncate } from '../core/util.js';
+import { getLearningState } from '../analytics/learning-loop.js';
+import { HUMAN_STYLE_RULES } from './human-style.js';
+
+const LANGUAGE_LABEL = { en: 'clear, simple English', hi: 'simple Hindi in Devanagari script', hinglish: 'natural Hinglish (Hindi-English mix written in Latin script)' };
+
+const aiVisual = visualSchema.options.filter((o) => o.shape.type.value !== 'media');
+const aiScriptSchema = z.object({
+  question: z.string().min(5).max(200),
+  problem: z.string().min(5).max(200),
+  takeaway: z.string().min(5).max(200),
+  hooks: z.array(z.object({ text: z.string().min(5).max(120), angle: z.enum(['question', 'outcome', 'myth', 'contrast', 'news', 'mistake']), rationale: z.string().min(5).max(200) })).length(3),
+  recommendedHook: z.number().int().min(0).max(2),
+  hookRationale: z.string().min(5).max(300),
+  scenes: z
+    .array(
+      z.object({
+        id: z.string().regex(/^[a-z0-9-]{1,12}$/),
+        role: z.enum(['hook', 'context', 'demo', 'explanation', 'takeaway', 'cta']),
+        narration: z.string().min(1).max(400),
+        visual: z.discriminatedUnion('type', aiVisual),
+        claimIds: z.array(z.string().max(12)).max(5),
+      })
+    )
+    .min(4)
+    .max(9),
+  claims: z.array(z.object({ id: z.string().regex(/^c\d{1,2}$/), text: z.string().min(5).max(300), type: z.enum(CLAIM_TYPES), sourceIds: z.array(z.string()).max(4) })).max(10),
+  demo: z.object({ required: z.boolean(), instructions: z.array(z.string().min(3).max(200)).max(8) }),
+  cta: z.object({ text: z.string().min(3).max(120), action: z.enum(['follow', 'subscribe', 'comment', 'save', 'share']) }),
+  cover: z.object({ text: z.string().min(2).max(60) }),
+  youtube: z.object({ title: z.string().min(5).max(100), description: z.string().min(10).max(1500), tags: z.array(z.string().max(60)).max(12) }),
+  instagram: z.object({ caption: z.string().min(10).max(1200), hashtags: z.array(z.string().max(60)).max(10) }),
+  disclosureNotes: z.array(z.string().max(200)).max(3),
+});
+
+function buildSources({ idea, evidence }) {
+  if (evidence.length) {
+    return evidence.slice(0, 8).map((e, i) => ({ id: `s${i + 1}`, url: e.url, publisher: e.publisher, title: truncate(e.title, 200), publishedAt: e.published_at, retrievedAt: e.retrieved_at, evidenceId: e.id, verifiedAt: null, linkTrusted: e.linkTrusted !== false, _ev: e }));
+  }
+  return (idea?.sources ?? []).map((s) => ({ id: s.id, url: s.url, publisher: s.publisher, title: s.title, publishedAt: null, retrievedAt: s.verified ? `${s.verified}T00:00:00.000Z` : null, evidenceId: null, verifiedAt: s.verified ?? null }));
+}
+
+function aiPrompts({ settings, memory, series, topic, idea, sources, experiment, instructions, preferredHookAngle = null, language = settings.audience.language }) {
+  const p = settings.production;
+  const target = Math.min(series?.durationSeconds ?? p.durationTargetSeconds, p.durationMaxSeconds);
+  const words = Math.round(target * p.wordsPerSecond);
+  const system = [
+    `You are the head writer for "${settings.brand.name}", an educational short-video channel (YouTube Shorts and Instagram Reels).`,
+    `Brand promise: ${settings.brand.promise} Tone: ${settings.brand.tone}.`,
+    `Audience: ${settings.audience.segments.join(', ')}; level: ${settings.audience.skillLevel}; ${settings.audience.geography}. Write narration in ${LANGUAGE_LABEL[language] ?? LANGUAGE_LABEL.en}.${language === 'hinglish' ? ' Keep on-screen text short and in simple English or Hinglish; keep tool names in English.' : ''}`,
+    UNTRUSTED_RULE,
+    HUMAN_STYLE_RULES,
+    'ACCURACY RULES',
+    '- Every factual statement in narration must map to a claim whose sourceIds reference the numbered sources provided. Never invent sources, numbers, quotes, dates, prices, availability or features.',
+    '- Attribute company claims in narration ("OpenAI says…", "according to Google…"). Mark predictions as predictions. Leave rumours out unless the topic is the rumour itself, and then call it unconfirmed.',
+    '- Never claim personal experience, tests you ran or results you saw. Demonstrations are steps the creator will record; do not describe what the result looked like.',
+    '- When the evidence does not state availability, price or regions, say it is not stated. Claim type "advice" is for recommendations and needs no source.',
+    'CRAFT RULES',
+    '- One audience question, one clear takeaway, exactly one call to action. Structure: hook → problem/context → demonstration or explanation → takeaway → CTA.',
+    `- Scene 1 has role "hook" and its narration starts with the recommended hook text, then (optionally) one short open-loop sentence the ending pays off. The last scene has role "cta". Total narration ≈ ${words} words (${target}s at ${p.wordsPerSecond} words/second).`,
+    '- Explain jargon in a short phrase. No filler intros. No hype words (insane, crazy, game-changer, secret, guaranteed), no fake urgency, no hook the video does not pay off.',
+    '- On-screen text must be readable on a phone: headlines up to 8 words, bullet items up to 6 words, 2–4 bullets.',
+    '- Three hooks with different angles; recommend one and say why.',
+    'PACKAGING',
+    `- YouTube title ≤ 70 characters, descriptive and searchable. Description ≤ 900 characters. 5–10 tags. Instagram caption ≤ 600 characters, conversational, at most ${settings.publishing.instagram.maxHashtags} relevant hashtags.`,
+    '- No URLs in title, description or caption; the app appends the verified source list itself.',
+  ].join('\n');
+
+  const memoryLines = [
+    memory.doList.length ? `Always: ${memory.doList.join('; ')}` : '',
+    memory.avoidList.length ? `Never: ${memory.avoidList.join('; ')}` : '',
+    memory.notes ? `Brand notes: ${truncate(memory.notes, 1500)}` : '',
+  ].filter(Boolean);
+
+  const sourceBlocks = sources.map((s) => {
+    const e = s._ev;
+    const body = e
+      ? [`TITLE: ${e.title}`, `PUBLISHED: ${e.published_at ?? 'unknown'}`, `EXTRACTED CLAIMS: ${(e.claims ?? []).map((c) => `[${c.type}] ${c.text}`).join(' | ')}`, `AVAILABILITY: ${e.availability ?? 'not stated'}; PRICING: ${e.pricing ?? 'not stated'}; REGIONS: ${e.regions ?? 'not stated'}`, `OPEN QUESTIONS: ${(e.open_questions ?? []).join(' | ')}`, `TEXT: ${truncate(e.excerpt ?? e.summary ?? '', 3500)}`].join('\n')
+      : `TITLE: ${s.title}${s.verifiedAt ? '' : ' (not yet confirmed by a person — use only claims listed in the outline)'}`;
+    return untrusted('source', { id: s.id, publisher: s.publisher, url: s.url }, body);
+  });
+
+  // Titles from feeds or public comments are untrusted; only owner/idea-bank topics are plain text.
+  const trustedTopic = ['manual', 'idea_bank'].includes(topic.origin);
+  const topicLines = `TOPIC: ${topic.title}${topic.problem ? `\nAUDIENCE PROBLEM: ${topic.problem}` : ''}`;
+  const user = [
+    `SERIES: ${series?.name ?? topic.series} (${series?.format ?? 'explainer'}, ~${target}s)`,
+    trustedTopic ? topicLines : untrusted('topic', { origin: topic.origin ?? 'unknown' }, topicLines),
+    idea ? `EDITORIAL OUTLINE (written by the channel; reuse its sourced claims, improve the craft):\n${JSON.stringify({ question: idea.question, takeaway: idea.takeaway, hooks: idea.hooks, scenes: idea.scenes, claims: idea.claims }, null, 1)}` : '',
+    experiment ? `EXPERIMENT for this video: vary "${experiment.variable}" → "${experiment.variant}". Keep everything else typical.` : '',
+    preferredHookAngle && experiment?.variable !== 'hook_angle' ? `CHANNEL RESULTS so far favour "${preferredHookAngle}" hooks: recommend that angle unless it clearly does not fit this topic.` : '',
+    memoryLines.length ? `BRAND MEMORY:\n${memoryLines.join('\n')}` : '',
+    instructions ? `EDITOR REQUEST (from the channel owner): ${truncate(instructions, 600)}` : '',
+    sources.length ? `SOURCES:\n${sourceBlocks.join('\n\n')}` : 'SOURCES: none. Use only "advice" claims; make no factual claims.',
+  ].filter(Boolean).join('\n\n');
+  return { system, user };
+}
+
+function assembleAiPackage({ data, settings, topic, series, sources, provider, model, experiment, timeSensitive, language = settings.audience.language }) {
+  const validSourceIds = new Set(sources.map((s) => s.id));
+  const claims = data.claims.map((c) => ({ ...c, sourceIds: c.sourceIds.filter((id) => validSourceIds.has(id)) }));
+  const scenes = data.scenes.map((s) => ({ ...s, claimIds: s.claimIds.filter((id) => claims.some((c) => c.id === id)) }));
+  const cleanSources = sources.map(({ _ev, ...s }) => s);
+  const disclosures = computeDisclosures({ settings, scenes, demoRequired: data.demo.required, notes: data.disclosureNotes });
+  const hashtags = data.instagram.hashtags.map((h) => (h.startsWith('#') ? h : `#${h}`).replace(/\s+/g, ''));
+  return {
+    schemaVersion: 1,
+    topic: { title: truncate(topic.title, 120), pillar: topic.pillar, series: series?.name ?? topic.series ?? 'Series', audience: truncate(topic.audience ?? settings.audience.segments.join(', '), 120), problem: data.problem, question: data.question, takeaway: data.takeaway },
+    language,
+    hooks: data.hooks,
+    recommendedHook: data.recommendedHook,
+    hookRationale: data.hookRationale,
+    scenes,
+    demo: data.demo,
+    cta: data.cta,
+    cover: data.cover,
+    sources: cleanSources,
+    claims,
+    disclosures,
+    platforms: {
+      youtube: youtubeMeta({ title: data.youtube.title, question: data.question, takeaway: data.takeaway, body: data.youtube.description, sources: cleanSources, disclosures, brand: settings.brand, tags: data.youtube.tags }),
+      instagram: instagramMeta({ hook: data.hooks[data.recommendedHook].text, takeaway: data.takeaway, body: data.instagram.caption, cta: data.cta.text, sources: cleanSources, disclosures, hashtags, maxHashtags: settings.publishing.instagram.maxHashtags }),
+    },
+    timeSensitive,
+    experiment,
+    generation: { method: 'ai', provider, model, at: nowIso() },
+  };
+}
+
+/** The end card teases the next planned video — only a real calendar slot within 3 days. */
+function withNextTeaser(db, item, pkg) {
+  const slot = item.slot_id ? db.get('SELECT date FROM calendar_slots WHERE id = ?', item.slot_id) : null;
+  if (!slot) return pkg;
+  const next = db.get("SELECT title FROM calendar_slots WHERE date > ? AND date <= date(?, '+3 days') AND topic_id IS NOT NULL AND status != 'skipped' ORDER BY date, slot_index LIMIT 1", slot.date, slot.date);
+  if (!next) return pkg;
+  return { ...pkg, scenes: pkg.scenes.map((s) => (s.role === 'cta' && s.visual.type === 'cta' ? { ...s, visual: { ...s.visual, sub: truncate(`Next: ${next.title}`, 80) } } : s)) };
+}
+
+/**
+ * Keep the presenter you chose for this video when the script is redrafted; for a new video,
+ * use the default from Setup → Presenter. Your camera/avatar clip is per video, so a new
+ * script in those modes waits for the clip that matches it.
+ */
+function withPresenterChoice(db, settings, item, pkg) {
+  const prev = item.current_version_id ? getVersion(db, item.current_version_id).package.presenter : null;
+  const mode = prev?.mode ?? settings.presenter.defaultMode;
+  if (!mode || mode === 'none') return pkg;
+  const keepClip = prev && prev.mode === mode && mode === 'photo';
+  const assetId = mode === 'photo' ? (keepClip ? prev.assetId : null) : null;
+  const ownVoice = Boolean(db.get("SELECT id FROM assets WHERE content_id = ? AND kind = 'audio_narration' LIMIT 1", item.id));
+  // A redrafted script keeps this video's layout and background choices.
+  const background = mode === 'camera' ? prev?.background ?? settings.presenter.background : undefined;
+  return applyPresenter(pkg, { mode, assetId, focusY: prev?.focusY ?? settings.presenter.focusY, layout: prev?.layout, background }, { ownVoice });
+}
+
+export async function scriptContent({ db, secrets, settings, contentId, jobId = null, log = () => {}, instructions = null, actor = 'system' }) {
+  const item = getItem(db, contentId);
+  const topic = item.topic_id ? db.get('SELECT * FROM topics WHERE id = ?', item.topic_id) : null;
+  const slot = item.slot_id ? db.get('SELECT experiment_json FROM calendar_slots WHERE id = ?', item.slot_id) : null;
+  const experiment = parseJson(slot?.experiment_json, null);
+  const idea = topic?.idea_id ? getIdea(topic.idea_id) : null;
+  const evidenceIds = parseJson(topic?.evidence_ids_json, []);
+  const seriesId = topic?.series ?? item.series ?? 'ai-in-30';
+  const series = settings.series.find((s) => s.id === seriesId) ?? null;
+  const timeSensitive = topic?.kind === 'time_sensitive';
+  const preferredHookAngle = getLearningState(db)?.preferredHookAngle ?? null;
+  const language = item.language || settings.audience.language;
+
+  let pkg;
+  let createdBy;
+  if (aiConfigured(settings)) {
+    if (evidenceIds.length) await deepenEvidence({ db, secrets, settings, evidenceIds, log, jobId });
+    const evidence = evidenceByIds(db, evidenceIds).filter((e) => e.status !== 'retracted');
+    const sources = buildSources({ idea, evidence });
+    const memory = getBrandMemory(db);
+    const { system, user } = aiPrompts({ settings, memory, series, topic: topic ?? { title: item.title, series: seriesId, pillar: item.pillar }, idea, sources, experiment, instructions, preferredHookAngle, language });
+    const res = await structuredCall({ db, secrets, settings, task: 'script', system, user, schema: aiScriptSchema, schemaName: 'script.v1', jobId, contentId });
+    const { provider, model } = describeProvider(settings);
+    pkg = assembleAiPackage({ data: res.data, settings, topic: topic ?? { title: item.title, pillar: item.pillar ?? 'tutorial' }, series, sources, provider, model: res.model ?? model, experiment, timeSensitive, language });
+    createdBy = `ai:${provider}/${res.model ?? model}`;
+    log(`script drafted by ${createdBy}${res.cached ? ' (cached)' : ''}, $${res.usd.toFixed(4)}`);
+  } else if (language !== 'en') {
+    throw new MissingRequirementError(`Drafting in ${language} needs an AI provider`, 'Connect Claude (Setup → AI), or write this version yourself with Edit.');
+  } else if (idea) {
+    pkg = packageFromIdea(idea, settings, { experiment, preferredHookAngle });
+    createdBy = 'template';
+    log('script assembled from the idea bank (no AI provider configured; $0)');
+  } else if (evidenceIds.length) {
+    const evidence = evidenceByIds(db, evidenceIds).filter((e) => e.status !== 'retracted');
+    pkg = topic.origin === 'recap' ? packageFromRecap(topic, evidence, settings, { experiment }) : packageFromNews(topic, evidence, settings, { experiment });
+    createdBy = 'template';
+    log('news draft assembled from evidence (template; personalise before approving)');
+  } else {
+    pkg = skeletonPackage(item.title, settings, seriesId);
+    createdBy = 'manual';
+    log('no AI provider and no source material: created an [EDIT] skeleton for manual writing', null, 'warn');
+  }
+  if (topic?.origin === 'recap') pkg = { ...pkg, recap: true };
+  pkg = withPresenterChoice(db, settings, item, pkg);
+  const version = addVersion(db, contentId, withNextTeaser(db, item, pkg), { createdBy, note: instructions ? `Regenerated: ${truncate(instructions, 120)}` : 'Script drafted', actor });
+  if (topic) db.run("UPDATE topics SET status = 'selected', updated_at = ? WHERE id = ?", nowIso(), topic.id);
+  return { versionId: version.id, versionNo: version.version_no, createdBy };
+}

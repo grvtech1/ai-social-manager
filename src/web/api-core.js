@@ -1,0 +1,159 @@
+// Settings, secrets, jobs, operations controls, costs, logs, backups, overview, data flows.
+import fs from 'node:fs';
+import path from 'node:path';
+import { paths } from '../config.js';
+import { readJson, ok, mediaUrl } from './http.js';
+import { getBrandMemory, getOps, saveBrandMemory, updateOps, updateSettings, defaultSettings } from '../core/settings.js';
+import { cancelJob, jobEvents, getJob, listJobs, retryJob, enqueue, resumePaused } from '../jobs/queue.js';
+import { loadPricing, spendSummary } from '../core/costs.js';
+import { createBackup, listBackups, stageRestore } from '../ops/backup.js';
+import { KOKORO_VOICES, kokoroModelReady, listSapiVoices, previewKokoro } from '../media/tts.js';
+import { ffmpegVersion } from '../media/ffmpeg.js';
+import { getAccount } from '../publishing/oauth.js';
+import { describeProvider } from '../ai/llm.js';
+import { invalid } from '../core/errors.js';
+import { localDate, parseJson } from '../core/util.js';
+import { redact } from '../core/logger.js';
+
+export function registerCore(router, ctx) {
+  const { db, secrets, getSettings } = ctx;
+
+  router.get('/api/health', (req, res) => ok(res, { status: 'ok', time: new Date().toISOString(), worker: ctx.worker.status(), ffmpeg: ffmpegVersion() }));
+
+  router.get('/api/settings', (req, res) => ok(res, { settings: getSettings(), defaults: defaultSettings(), ops: getOps(db), brandMemory: getBrandMemory(db), pricing: loadPricing() }));
+  router.put('/api/settings', async (req, res) => ok(res, updateSettings(db, await readJson(req))));
+  router.put('/api/brand-memory', async (req, res) => ok(res, saveBrandMemory(db, await readJson(req))));
+
+  router.get('/api/secrets', (req, res) => ok(res, secrets.list()));
+  router.put('/api/secrets/:name', async (req, res, { name }) => {
+    const body = await readJson(req, 50_000);
+    await secrets.set(name, body.value);
+    db.audit('owner', 'secret.set', name);
+    ok(res, secrets.list().find((s) => s.name === name));
+  });
+  router.del('/api/secrets/:name', (req, res, { name }) => {
+    secrets.remove(name);
+    db.audit('owner', 'secret.remove', name);
+    ok(res, { removed: name });
+  });
+
+  router.get('/api/voices', async (req, res) => ok(res, await listSapiVoices().catch(() => [])));
+  router.get('/api/voices/kokoro', (req, res) => ok(res, { voices: KOKORO_VOICES, modelReady: kokoroModelReady() }));
+  router.post('/api/voices/kokoro/preview', async (req, res) => {
+    const b = await readJson(req);
+    const file = await previewKokoro({ voice: String(b.voice ?? ''), speed: b.speed });
+    ok(res, { url: mediaUrl(paths.data, file) });
+  });
+
+  router.get('/api/jobs', (req, res, p, url) => ok(res, listJobs(db, { status: url.searchParams.get('status') || null, limit: 200 })));
+  router.get('/api/jobs/:id', (req, res, { id }) => ok(res, { job: getJob(db, id), events: jobEvents(db, id) }));
+  router.post('/api/jobs/:id/retry', (req, res, { id }) => ok(res, retryJob(db, id)));
+  router.post('/api/jobs/:id/cancel', (req, res, { id }) => ok(res, cancelJob(db, id)));
+  router.post('/api/jobs/run/:type', (req, res, { type }) => {
+    const allowed = ['research.run', 'report.weekly', 'ops.backup', 'ops.prune', 'accounts.refresh', 'community.fetch', 'experiments.analyze', 'planning.autodraft', 'export.weekly_bundle', 'research.youtube', 'research.revisit', 'research.recap', 'learning.update'];
+    if (!allowed.includes(type)) throw invalid('This job cannot be started manually');
+    ok(res, enqueue(db, { type, idempotencyKey: `manual:${type}:${Date.now()}` }));
+  });
+
+  router.get('/api/ops', (req, res) => {
+    const hb = db.get('SELECT last_tick_at FROM heartbeats WHERE id = 1');
+    ok(res, { ops: getOps(db), worker: ctx.worker.status(), lastSchedulerTick: hb?.last_tick_at ?? null, backups: listBackups(), sleepGaps: db.all("SELECT at, details_json FROM audit_log WHERE action = 'sleep_gap' ORDER BY id DESC LIMIT 10").map((r) => ({ at: r.at, ...parseJson(r.details_json, {}) })) });
+  });
+  router.post('/api/ops/emergency-stop', async (req, res) => {
+    const { on } = await readJson(req);
+    const ops = updateOps(db, { emergencyStop: Boolean(on) });
+    ctx.log.warn(`emergency stop ${on ? 'ON' : 'off'}`);
+    if (!on) resumePaused(db, ['publish.post']);
+    ok(res, ops);
+  });
+  router.post('/api/ops/pause', async (req, res) => {
+    const { component, paused } = await readJson(req);
+    if (!['worker', 'scheduler', 'paidGeneration', 'publishing'].includes(component)) throw invalid('Unknown component');
+    ok(res, updateOps(db, { paused: { [component]: Boolean(paused) } }));
+  });
+  router.post('/api/ops/backup', async (req, res) => ok(res, await createBackup(db, { keep: getSettings().backup.keep, copyToDir: getSettings().backup.copyToDir })));
+  router.post('/api/ops/restore', async (req, res) => ok(res, await stageRestore((await readJson(req)).name)));
+  router.post('/api/ops/shutdown', (req, res) => {
+    ok(res, { stopping: true });
+    setTimeout(() => ctx.shutdown('api'), 100);
+  });
+
+  router.get('/api/logs', (req, res, p, url) => {
+    const date = url.searchParams.get('date') ?? new Date().toISOString().slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw invalid('Bad date');
+    const file = path.join(paths.logs, `app-${date}.jsonl`);
+    const lines = fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n').slice(-300).reverse() : [];
+    ok(res, lines.map((l) => parseJson(l, { msg: l })).map((e) => redact(e)));
+  });
+
+  router.get('/api/costs', (req, res) => {
+    const s = getSettings();
+    const spend = spendSummary(db, s.publishing.timezone);
+    ok(res, { ...spend, limits: s.budget, recent: db.all('SELECT at, provider, operation, model, estimated_usd, actual_usd, cached, content_id FROM cost_ledger ORDER BY id DESC LIMIT 50'), pricing: loadPricing() });
+  });
+
+  router.get('/api/overview', (req, res) => {
+    const s = getSettings();
+    const ops = getOps(db);
+    const counts = Object.fromEntries(db.all("SELECT state, COUNT(*) AS n FROM content_items WHERE state != 'cancelled' GROUP BY state").map((r) => [r.state, r.n]));
+    const today = localDate(new Date(), s.publishing.timezone);
+    const alerts = [];
+    if (ops.emergencyStop) alerts.push({ level: 'danger', text: 'Emergency stop is ON — nothing will be published.', action: 'operations' });
+    for (const [k, v] of Object.entries(ops.paused)) if (v) alerts.push({ level: 'warn', text: `${k} is paused.`, action: 'operations' });
+    if (!ffmpegVersion()) alerts.push({ level: 'danger', text: 'FFmpeg not found — rendering will fail. Run scripts\\setup.ps1.', action: 'operations' });
+    for (const p of ['youtube', 'instagram']) {
+      const a = getAccount(db, p);
+      if (a.status === 'expired' || a.status === 'error') alerts.push({ level: 'danger', text: `${p} connection ${a.status}: ${a.last_error ?? ''}`, action: 'publishing' });
+    }
+    const stuck = db.all("SELECT state, COUNT(*) AS n FROM posts WHERE state IN ('needs_reconciliation', 'missed', 'held_for_review', 'failed', 'uploaded_private', 'uploaded_unlisted', 'processing_remote') GROUP BY state");
+    for (const r of stuck) alerts.push({ level: r.state === 'failed' ? 'danger' : 'warn', text: `${r.n} post(s) ${r.state.replace(/_/g, ' ')}.`, action: 'publishing' });
+    const pausedJobs = db.get("SELECT COUNT(*) AS n FROM jobs WHERE status = 'paused'").n;
+    if (pausedJobs) alerts.push({ level: 'warn', text: `${pausedJobs} job(s) paused (budget limit, pause or emergency stop).`, action: 'operations' });
+    const failed = db.get("SELECT COUNT(*) AS n FROM jobs WHERE status = 'failed' AND updated_at >= ?", new Date(Date.now() - 86400_000).toISOString()).n;
+    if (failed) alerts.push({ level: 'warn', text: `${failed} job(s) failed in the last 24 h.`, action: 'operations' });
+    const spend = spendSummary(db, s.publishing.timezone);
+    if (spend.today > s.budget.dailyUsd * 0.8) alerts.push({ level: 'warn', text: `Daily AI spend at $${spend.today.toFixed(2)} of $${s.budget.dailyUsd}.`, action: 'operations' });
+    ok(res, {
+      brand: s.brand.name,
+      mode: s.publishing.mode,
+      ai: describeProvider(s),
+      voice: s.production.voice.provider,
+      onboardingCompleted: s.onboarding.completed,
+      assumptions: s.onboarding.assumptions,
+      counts,
+      reviewQueue: db.all("SELECT id, title, state, state_reason, updated_at, sample FROM content_items WHERE state IN ('review_required', 'rendered') ORDER BY updated_at DESC LIMIT 10"),
+      inProgress: db.all("SELECT id, title, state, updated_at FROM content_items WHERE state IN ('idea', 'researched', 'scripted', 'uploading') ORDER BY updated_at DESC LIMIT 10"),
+      todaySlots: db.all('SELECT * FROM calendar_slots WHERE date = ? ORDER BY slot_index', today),
+      upcomingPosts: db.all("SELECT p.id, p.platform, p.state, p.scheduled_at, c.title FROM posts p JOIN content_items c ON c.id = p.content_id WHERE p.state IN ('scheduled', 'pending', 'uploading', 'scheduled_remote', 'processing_remote') ORDER BY p.scheduled_at LIMIT 10"),
+      recentPosts: db.all("SELECT p.id, p.platform, p.state, p.remote_url, p.published_at, p.mode, c.title FROM posts p JOIN content_items c ON c.id = p.content_id WHERE p.state = 'published' ORDER BY p.published_at DESC LIMIT 6"),
+      lastResearch: db.get('SELECT * FROM research_runs ORDER BY started_at DESC LIMIT 1'),
+      spend,
+      budget: s.budget,
+      alerts,
+      worker: ctx.worker.status(),
+      today,
+    });
+  });
+
+  router.get('/api/dataflows', (req, res) => {
+    const s = getSettings();
+    const ai = describeProvider(s);
+    const enabledSources = db.all('SELECT DISTINCT url FROM sources WHERE enabled = 1').map((r) => new URL(r.url).hostname);
+    const flows = [
+      { name: 'Research feeds', direction: 'download', hosts: [...new Set(enabledSources)], sends: 'Plain GET requests only (no personal data).', cost: 'Free', active: enabledSources.length > 0 },
+      { name: 'Hacker News demand signal', direction: 'download', hosts: ['hn.algolia.com'], sends: 'Topic keywords.', cost: 'Free', active: s.research.demandProviders.includes('hn_algolia') },
+      { name: `AI drafting (${ai.provider})`, direction: 'upload', hosts: ai.provider === 'anthropic' ? ['api.anthropic.com'] : ai.provider === 'openai_compatible' ? [new URL(s.ai.openaiCompatible.baseUrl).host] : [], sends: 'Brand settings, topic, source excerpts, and your editor notes. Never secrets or account tokens.', cost: ai.provider === 'template' ? 'Free (local templates)' : `Pay per token; capped at $${s.budget.dailyUsd}/day`, active: ai.provider !== 'template' },
+      { name: `Narration (${s.production.voice.provider})`, direction: s.production.voice.provider === 'openai' || s.production.voice.provider === 'elevenlabs' ? 'upload' : 'local', hosts: s.production.voice.provider === 'openai' ? ['api.openai.com'] : s.production.voice.provider === 'elevenlabs' ? ['api.elevenlabs.io'] : [], sends: 'Narration text only.', cost: ['sapi', 'piper', 'upload', 'kokoro'].includes(s.production.voice.provider) ? 'Free (runs on this PC)' : 'Pay per character', active: true },
+      { name: 'Kokoro voice model (one-time download)', direction: 'download', hosts: ['huggingface.co'], sends: 'Plain download of the open model files (~325 MB) into data/models.', cost: 'Free', active: s.production.voice.provider === 'kokoro' },
+      { name: 'Speech timing model (one-time download)', direction: 'download', hosts: ['huggingface.co'], sends: 'Plain download of the open Whisper model (~80 MB) into data/models. Your recordings are transcribed on this PC and never uploaded.', cost: 'Free', active: s.production.timing?.method !== 'estimate' },
+      { name: 'Stock clips (Pexels)', direction: 'download', hosts: ['api.pexels.com', 'videos.pexels.com', 'images.pexels.com'], sends: 'Search words for a scene, with your Pexels API key. Clips are downloaded once into data/uploads/stock.', cost: 'Free (200 requests/hour)', active: secrets.has('pexels_api_key') },
+      { name: 'Phone review (Telegram bot)', direction: 'upload', hosts: ['api.telegram.org'], sends: 'Videos waiting for review, their title, hook and QC summary, alerts, and your button presses. Telegram stores chat history on its servers.', cost: 'Free', active: Boolean(s.notifications.telegram.chatId) },
+      { name: 'Rendering (FFmpeg, resvg)', direction: 'local', hosts: [], sends: 'Nothing leaves this PC.', cost: 'Free', active: true },
+      { name: 'YouTube public data (search demand, competitor watch)', direction: 'upload', hosts: ['www.googleapis.com'], sends: 'Topic keywords and the competitor channel handles you list, with your API key. No account access.', cost: 'Free (the app caps itself at 60 of the 100 daily search calls and 3,000 of the 10,000 other daily units)', active: secrets.has('youtube_api_key') },
+      { name: 'AI image generation (optional)', direction: 'upload', hosts: ['api.openai.com'], sends: 'Only the image prompt you type.', cost: 'Paid per image; blocked until a price is set and within your budget', active: secrets.has('openai_images_api_key') },
+      { name: 'YouTube (Data + Analytics API)', direction: 'upload', hosts: ['oauth2.googleapis.com', 'www.googleapis.com', 'youtubeanalytics.googleapis.com'], sends: 'Approved video, title, description, tags; reads your channel analytics and comments.', cost: 'Free (API quota)', active: getAccount(db, 'youtube').status === 'connected' },
+      { name: 'Instagram (Graph API)', direction: 'upload', hosts: ['graph.instagram.com', 'rupload.facebook.com'], sends: 'Approved video and caption; reads insights and comments.', cost: 'Free (100 API posts / 24 h)', active: getAccount(db, 'instagram').status === 'connected' },
+    ];
+    ok(res, { flows, note: 'The app, database, renders and secrets stay on this PC. AI inference is NOT local unless you point the OpenAI-compatible provider at a local server (e.g. Ollama) — this laptop has no GPU, so large local models are not practical.' });
+  });
+}

@@ -1,0 +1,220 @@
+// Experiments, dashboard summary and the weekly report. Comparisons are always within one
+// platform, at the same post age, with explicit sample sizes and uncertainty.
+import { calculated, CALCULATED_LABELS } from './metrics.js';
+import { snapshotAt, unavailableFor } from './collect.js';
+import { spendSummary } from '../core/costs.js';
+import { addDaysToDateStr, localDate, localTime, localWeekday, newId, nowIso, parseJson } from '../core/util.js';
+import { notFound, invalid } from '../core/errors.js';
+
+const median = (xs) => {
+  if (!xs.length) return null;
+  const s = [...xs].sort((a, b) => a - b);
+  const m = Math.floor(s.length / 2);
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+};
+
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** 90% bootstrap interval for median(B) − median(A). Deterministic (seeded). */
+export function bootstrapMedianDiff(a, b, iterations = 2000, seed = 42) {
+  const rnd = mulberry32(seed);
+  const pick = (xs) => Array.from({ length: xs.length }, () => xs[Math.floor(rnd() * xs.length)]);
+  const diffs = [];
+  for (let i = 0; i < iterations; i += 1) diffs.push(median(pick(b)) - median(pick(a)));
+  diffs.sort((x, y) => x - y);
+  return { low: diffs[Math.floor(iterations * 0.05)], high: diffs[Math.floor(iterations * 0.95)], point: median(b) - median(a) };
+}
+
+/** Published posts with their package facts and a snapshot at `ageHours`. */
+export function publishedPosts(db, ageHours = 72) {
+  return db
+    .all(
+      `SELECT p.*, c.series, c.pillar, c.title, c.sample, r.duration_s, v.package_json
+       FROM posts p JOIN content_items c ON c.id = p.content_id JOIN content_versions v ON v.id = p.version_id
+       LEFT JOIN approvals a ON a.id = p.approval_id LEFT JOIN renders r ON r.id = a.render_id
+       WHERE p.state = 'published' ORDER BY p.published_at DESC`
+    )
+    .map((p) => {
+      const pkg = parseJson(p.package_json, {});
+      const snap = snapshotAt(db, p.id, ageHours);
+      return {
+        id: p.id, contentId: p.content_id, platform: p.platform, title: p.title, series: pkg.topic?.series ?? p.series, pillar: p.pillar,
+        durationSeconds: p.duration_s, durationBucket: p.duration_s ? (p.duration_s < 30 ? '<30s' : p.duration_s < 45 ? '30–45s' : '45s+') : 'unknown',
+        hookAngle: pkg.hooks?.[pkg.recommendedHook]?.angle ?? null, experiment: pkg.experiment ?? null, mode: p.mode, url: p.remote_url,
+        publishedAt: p.published_at, raw: snap.values, rawMeta: snap.meta, calc: calculated(p.platform, snap.values, p.duration_s), sample: Boolean(p.sample),
+        unavailable: unavailableFor(db, p.id),
+      };
+    });
+}
+
+function primaryValue(post, metric) {
+  return post.calc[metric] ?? post.raw[metric];
+}
+
+export function analyzeExperiment(db, experimentId) {
+  const exp = db.get('SELECT * FROM experiments WHERE id = ?', experimentId);
+  if (!exp) throw notFound('Experiment');
+  const variants = parseJson(exp.variants_json, []);
+  const posts = publishedPosts(db, exp.compare_at_hours).filter((p) => p.experiment?.id === experimentId);
+  const byPlatform = {};
+  for (const platform of ['youtube', 'instagram']) {
+    const arms = variants.map((v) => {
+      const values = posts.filter((p) => p.platform === platform && p.experiment.variant === v).map((p) => primaryValue(p, exp.primary_metric)).filter((x) => Number.isFinite(x));
+      return { variant: v, n: values.length, median: median(values), values };
+    });
+    if (!arms.some((a) => a.n)) continue;
+    const enough = arms.every((a) => a.n >= exp.min_posts_per_arm);
+    let verdict;
+    let interval = null;
+    if (!enough || arms.length < 2) {
+      verdict = { label: 'insufficient', text: `Not enough posts yet (need ${exp.min_posts_per_arm} per variant with ${exp.primary_metric} at ~${exp.compare_at_hours}h; have ${arms.map((a) => `${a.variant}: ${a.n}`).join(', ')}).` };
+    } else {
+      interval = bootstrapMedianDiff(arms[0].values, arms[1].values);
+      const clear = interval.low > 0 || interval.high < 0;
+      const leader = interval.point > 0 ? arms[1].variant : arms[0].variant;
+      verdict = clear
+        ? { label: 'directional', text: `"${leader}" is ahead on ${exp.primary_metric} (median difference ${interval.point.toFixed(2)}, 90% interval ${interval.low.toFixed(2)} to ${interval.high.toFixed(2)}). Treat as a lead to re-test, not a rule.` }
+        : { label: 'no_clear_difference', text: `No clear difference (90% interval ${interval.low.toFixed(2)} to ${interval.high.toFixed(2)} includes zero).` };
+    }
+    const seriesMix = arms.map((a) => `${a.variant}: ${[...new Set(posts.filter((p) => p.platform === platform && p.experiment.variant === a.variant).map((p) => p.series))].join('/') || '—'}`);
+    byPlatform[platform] = { arms: arms.map(({ values, ...rest }) => rest), interval, verdict, confounders: [`Series per variant — ${seriesMix.join('; ')}`, 'Posting day/time and the news cycle differ between posts.', 'Platform distribution changes over time; small samples swing easily.'] };
+  }
+  const result = { analyzedAt: nowIso(), metric: exp.primary_metric, atHours: exp.compare_at_hours, platforms: byPlatform, postsConsidered: posts.length };
+  db.run("UPDATE experiments SET result_json = ?, status = CASE WHEN status = 'planned' AND ? > 0 THEN 'running' ELSE status END, updated_at = ? WHERE id = ?", JSON.stringify(result), posts.length, nowIso(), experimentId);
+  return result;
+}
+
+export function createExperiment(db, input) {
+  const { name, hypothesis, variable, variants, primary_metric: metric, compare_at_hours: at = 72, min_posts_per_arm: min = 4 } = input ?? {};
+  if (!name || !hypothesis || !variable || !Array.isArray(variants) || variants.length < 2) throw invalid('An experiment needs a name, a hypothesis written in advance, one variable and at least two variants');
+  if (!Object.keys(CALCULATED_LABELS).includes(metric) && !['views', 'reach', 'shares', 'saved', 'follows', 'subscribersGained', 'averageViewPercentage'].includes(metric)) throw invalid('Unknown primary metric');
+  const id = newId('exp');
+  db.run('INSERT INTO experiments (id, name, hypothesis, variable, variants_json, primary_metric, compare_at_hours, min_posts_per_arm, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', id, String(name).slice(0, 120), String(hypothesis).slice(0, 600), String(variable).slice(0, 60), JSON.stringify(variants.slice(0, 4).map((v) => String(v).slice(0, 40))), metric, Number(at), Number(min), 'planned', nowIso(), nowIso());
+  return db.get('SELECT * FROM experiments WHERE id = ?', id);
+}
+
+function groupMedians(posts, key, metric) {
+  const groups = {};
+  for (const p of posts) {
+    const v = primaryValue(p, metric);
+    if (!Number.isFinite(v)) continue;
+    const k = `${p.platform} · ${p[key] ?? '—'}`;
+    (groups[k] ??= []).push(v);
+  }
+  return Object.entries(groups).map(([group, xs]) => ({ group, n: xs.length, median: median(xs) })).sort((a, b) => b.median - a.median);
+}
+
+export function dashboardSummary(db, settings) {
+  const posts = publishedPosts(db, 72);
+  const withData = posts.filter((p) => Object.keys(p.raw).length);
+  const metric = 'avg_view_pct';
+  const rankable = (platform) => withData.filter((p) => p.platform === platform && Number.isFinite(p.calc[metric])).sort((a, b) => b.calc[metric] - a.calc[metric]);
+  const ranks = Object.fromEntries(['youtube', 'instagram'].map((pl) => {
+    const r = rankable(pl);
+    return [pl, r.length >= 4 ? { top: r.slice(0, 3), bottom: r.slice(-3).reverse() } : { top: [], bottom: [], note: `Need at least 4 ${pl} posts with 72h data to rank (have ${r.length}).` }];
+  }));
+  const attempts = db.get("SELECT COUNT(*) AS total, SUM(CASE WHEN outcome IN ('published', 'uploaded_private', 'scheduled_remote') THEN 1 ELSE 0 END) AS ok, SUM(CASE WHEN outcome = 'failed' THEN 1 ELSE 0 END) AS failed FROM publish_attempts WHERE started_at >= ?", new Date(Date.now() - 30 * 86400_000).toISOString());
+  return {
+    generatedAt: nowIso(),
+    note: 'Metrics are compared only within a platform at ~72 h after publishing. YouTube and Instagram define "views" differently and are never summed.',
+    posts: posts.map(({ unavailable, ...p }) => ({ ...p, unavailableCount: unavailable.length, unavailable: unavailable.slice(0, 20) })),
+    byPlatform: groupMedians(withData, 'platform', metric),
+    bySeries: groupMedians(withData, 'series', metric),
+    byPillar: groupMedians(withData, 'pillar', metric),
+    byDuration: groupMedians(withData, 'durationBucket', metric),
+    byHook: groupMedians(withData, 'hookAngle', metric),
+    ranks,
+    experiments: db.all('SELECT * FROM experiments ORDER BY created_at DESC LIMIT 20').map((e) => ({ ...e, variants: parseJson(e.variants_json, []), result: parseJson(e.result_json, null) })),
+    audienceQuestions: db.all("SELECT id, platform, author, text, published_at FROM comments WHERE category = 'question' AND status IN ('new', 'drafted') ORDER BY fetched_at DESC LIMIT 15"),
+    nextTopics: db.all("SELECT id, title, pillar, score, label FROM topics WHERE status = 'candidate' ORDER BY score DESC LIMIT 8"),
+    costs: spendSummary(db, settings.publishing.timezone),
+    reliability: { attempts30d: attempts.total ?? 0, succeeded: attempts.ok ?? 0, failed: attempts.failed ?? 0, failedJobs7d: db.get("SELECT COUNT(*) AS n FROM jobs WHERE status = 'failed' AND updated_at >= ?", new Date(Date.now() - 7 * 86400_000).toISOString()).n },
+    calculatedLabels: CALCULATED_LABELS,
+  };
+}
+
+export function weeklyReport(db, settings, now = new Date()) {
+  const tz = settings.publishing.timezone;
+  const end = localDate(now, tz);
+  const start = addDaysToDateStr(end, -6);
+  const summary = dashboardSummary(db, settings);
+  const weekPosts = summary.posts.filter((p) => localDate(new Date(p.publishedAt), tz) >= start);
+  const withData = weekPosts.filter((p) => Object.keys(p.raw).length);
+  const planned = db.get('SELECT COUNT(*) AS n FROM calendar_slots WHERE date BETWEEN ? AND ?', start, end).n;
+  const failedJobs = db.all("SELECT type, last_error FROM jobs WHERE status = 'failed' AND updated_at >= ? ORDER BY updated_at DESC LIMIT 10", new Date(now.getTime() - 7 * 86400_000).toISOString());
+  const accounts = db.all('SELECT platform, status, last_error FROM accounts');
+  const nextWeek = db.all("SELECT date, title, series, pillar, experiment_json FROM calendar_slots WHERE date BETWEEN ? AND ? ORDER BY date", addDaysToDateStr(end, 1), addDaysToDateStr(end, 7));
+  const bigSeries = summary.bySeries.filter((g) => g.n >= 3);
+
+  const working = [];
+  const improve = [];
+  const actions = [];
+  let strength = 'insufficient';
+  if (!withData.length) {
+    working.push('No published posts with metrics this week, so there is no performance evidence yet — this report only covers production and operations.');
+  } else if (bigSeries.length >= 2) {
+    strength = 'weak';
+    working.push(`Highest median avg % viewed (72 h): ${bigSeries[0].group} at ${bigSeries[0].median.toFixed(1)}% across ${bigSeries[0].n} posts.`);
+    improve.push(`Lowest: ${bigSeries.at(-1).group} at ${bigSeries.at(-1).median.toFixed(1)}% across ${bigSeries.at(-1).n} posts.`);
+    actions.push(`Make one more ${bigSeries[0].group.split(' · ')[1]} video next week and re-check — a lead from ${bigSeries[0].n} posts is not a rule.`);
+  } else {
+    working.push(`${withData.length} post(s) have early metrics; too few per series to compare fairly (need ≥ 3 each).`);
+  }
+  for (const e of summary.experiments.filter((x) => x.result)) {
+    for (const [pl, r] of Object.entries(e.result.platforms ?? {})) working.push(`Experiment "${e.name}" (${pl}): ${r.verdict.text}`);
+  }
+  if (planned && weekPosts.length < planned) improve.push(`Published ${weekPosts.length} of ${planned} planned slots.`);
+  const demoNeeded = db.get("SELECT COUNT(*) AS n FROM calendar_slots WHERE date BETWEEN ? AND ? AND assets_needed LIKE 'Real screen recording%'", addDaysToDateStr(end, 1), addDaysToDateStr(end, 7)).n;
+  if (demoNeeded) actions.push(`Record ${demoNeeded} screen demonstration(s) needed next week before their dates (see Calendar).`);
+  if (accounts.some((a) => a.status !== 'connected') || !accounts.length) actions.push('Connect YouTube and Instagram (or import metrics by CSV) so next week\'s report has real performance data.');
+  if (summary.audienceQuestions.length) actions.push(`Answer the top audience question in a video: "${summary.audienceQuestions[0].text.slice(0, 90)}".`);
+  if (actions.length < 3) actions.push('Keep one variable per week: run this week\'s planned experiment as scheduled and avoid changing other things.');
+  if (actions.length < 3) actions.push('Review the two lowest-scoring calendar slots and swap them for higher-scoring research topics.');
+
+  const spend = summary.costs;
+  const lines = [
+    `# Weekly report — ${start} to ${end}`,
+    '',
+    `Evidence strength: **${strength}**. ${strength === 'insufficient' ? 'Do not change strategy based on this week alone.' : 'Leads only — re-test before adopting.'}`,
+    '',
+    '## What appears to be working', ...working.map((w) => `- ${w}`),
+    '', '## What needs improvement', ...(improve.length ? improve.map((w) => `- ${w}`) : ['- Nothing stands out with the current evidence.']),
+    '', '## Three recommended actions', ...actions.slice(0, 3).map((a, i) => `${i + 1}. ${a}`),
+    '', '## Next week\'s plan', ...(nextWeek.length ? nextWeek.map((s) => `- ${s.date} · ${s.series ?? s.pillar} · ${s.title}${s.experiment_json ? ` (experiment: ${parseJson(s.experiment_json).variable} = ${parseJson(s.experiment_json).variant})` : ''}`) : ['- Calendar is empty — generate it in Calendar.']),
+    '', '## Costs, errors and integrations',
+    `- Spend: $${spend.today.toFixed(3)} today, $${spend.thisMonth.toFixed(2)} this month (limits $${settings.budget.dailyUsd}/day, $${settings.budget.monthlyUsd}/month).`,
+    `- Failed jobs (7 days): ${failedJobs.length}${failedJobs.length ? ` — e.g. ${failedJobs[0].type}: ${String(failedJobs[0].last_error).slice(0, 120)}` : ''}.`,
+    ...(accounts.length ? accounts.map((a) => `- ${a.platform}: ${a.status}${a.last_error ? ` (${a.last_error})` : ''}`) : ['- No platform accounts connected (export-only operation).']),
+  ];
+  const id = newId('rep');
+  db.run('INSERT INTO reports (id, kind, period_start, period_end, body_md, data_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', id, 'weekly', start, end, lines.join('\n'), JSON.stringify({ strength, posts: weekPosts.length, withData: withData.length }), nowIso());
+  for (const a of actions.slice(0, 3)) {
+    db.run('INSERT INTO recommendations (id, kind, title, body, evidence_json, strength, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', newId('rec'), 'weekly', a.slice(0, 120), a, JSON.stringify({ reportId: id }), strength, nowIso());
+  }
+  return { id, start, end, body: lines.join('\n') };
+}
+
+export function upsertLearning(db, { id = null, title, pattern, evidence = [], status = 'hypothesis' }) {
+  if (!title || !pattern) throw invalid('A learning needs a title and the pattern');
+  if (!['hypothesis', 'supported', 'refuted', 'retired'].includes(status)) throw invalid('Unknown status');
+  if (status === 'supported' && evidence.length < 2) throw invalid('Mark a pattern "supported" only with at least two pieces of evidence (posts or experiments)');
+  const now = nowIso();
+  if (id) {
+    db.run('UPDATE learning_log SET title = ?, pattern = ?, evidence_json = ?, status = ?, updated_at = ? WHERE id = ?', title, pattern, JSON.stringify(evidence), status, now, id);
+    return db.get('SELECT * FROM learning_log WHERE id = ?', id);
+  }
+  const newIdValue = newId('learn');
+  db.run('INSERT INTO learning_log (id, title, pattern, evidence_json, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)', newIdValue, String(title).slice(0, 120), String(pattern).slice(0, 1000), JSON.stringify(evidence.slice(0, 20)), status, now, now);
+  return db.get('SELECT * FROM learning_log WHERE id = ?', newIdValue);
+}
+
+export const postingSlotLabel = (iso, tz) => `${localWeekday(new Date(iso), tz)} ${localTime(new Date(iso), tz)}`;

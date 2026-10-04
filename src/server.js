@@ -1,0 +1,186 @@
+// Entry point: one local process = dashboard (127.0.0.1) + durable worker + scheduler.
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { HOST, PORT, SHARE_PORT, assertLoopbackHost, ensureDataDirs, paths } from './config.js';
+import { createLogger } from './core/logger.js';
+import { openDatabase } from './db/database.js';
+import { getSettings } from './core/settings.js';
+import { createSecretStore } from './core/secrets.js';
+import { createWorker } from './jobs/worker.js';
+import { createHandlers } from './jobs/handlers.js';
+import { createScheduler } from './jobs/scheduler.js';
+import { enqueue, recoverExpiredLeases } from './jobs/queue.js';
+import { seedSources } from './research/sources.js';
+import { seedIdeaTopics } from './research/ideas.js';
+import { seedMetricDefinitions } from './analytics/metrics.js';
+import { applyPendingRestore } from './ops/backup.js';
+import { resolveShare } from './publishing/shares.js';
+import { createGuard, createRouter, fail, send, serveFile, SECURITY_HEADERS } from './web/http.js';
+import { loadSessionKey, safeEqual, sessionCookie } from './web/session.js';
+import { registerCore } from './web/api-core.js';
+import { registerContent } from './web/api-content.js';
+import { registerGrowth } from './web/api-growth.js';
+import { registerAutomation } from './web/api-automation.js';
+import { registerIdeas } from './web/api-ideas.js';
+import { registerPresenter } from './web/api-presenter.js';
+import { createTelegramService } from './notify/telegram.js';
+import { randomToken, nowIso } from './core/util.js';
+
+const SERVABLE_DATA_DIRS = new Set(['media', 'exports', 'uploads']);
+
+function pidAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function main() {
+  assertLoopbackHost();
+  ensureDataDirs();
+  const log = createLogger({ dir: paths.logs, level: process.env.ASM_LOG_LEVEL ?? 'info' });
+
+  if (fs.existsSync(paths.pidFile)) {
+    const pid = Number(fs.readFileSync(paths.pidFile, 'utf8'));
+    if (pid && pid !== process.pid && pidAlive(pid)) {
+      log.error(`Another instance is already running (pid ${pid}). Open http://${HOST}:${PORT} or run scripts\\stop.ps1 first.`);
+      process.exit(2);
+    }
+  }
+  applyPendingRestore(log);
+  const db = openDatabase(paths.db);
+  const settingsNow = () => getSettings(db);
+  const secrets = createSecretStore({ dir: paths.secrets, log });
+
+  seedSources(db, (m) => log.warn(m));
+  seedIdeaTopics(db, settingsNow());
+  seedMetricDefinitions(db);
+
+  // Recover anything interrupted by a crash, shutdown or sleep before taking new work.
+  const recovered = recoverExpiredLeases(db, new Date(Date.now() + 10 * 60_000));
+  for (const job of recovered.needsReconciliation) {
+    if (job.type === 'publish.post') {
+      db.run("UPDATE posts SET state = 'needs_reconciliation', last_error = 'Interrupted mid-publish (app stopped)', updated_at = ? WHERE id = ? AND state = 'uploading'", nowIso(), job.payload.postId);
+      enqueue(db, { type: 'publish.reconcile', payload: { postId: job.payload.postId }, idempotencyKey: `reconcile:${job.id}` });
+    }
+  }
+  if (recovered.requeued || recovered.needsReconciliation.length) log.warn('recovered interrupted jobs at start-up', { requeued: recovered.requeued, reconciling: recovered.needsReconciliation.length });
+
+  const handlers = createHandlers({ db, secrets, getSettings: settingsNow });
+  const worker = createWorker({ db, handlers, log: log.child('worker') });
+  const scheduler = createScheduler({ db, getSettings: settingsNow, log: log.child('scheduler') });
+  const telegram = createTelegramService({ db, secrets, getSettings: settingsNow, log: log.child('telegram') });
+
+  const csrfToken = randomToken(32);
+  const indexHtml = fs.readFileSync(path.join(paths.public, 'index.html'), 'utf8').replace('__CSRF_TOKEN__', csrfToken);
+  const router = createRouter();
+  let server;
+  let shuttingDown = false;
+  const ctx = {
+    db, secrets, getSettings: settingsNow, log, worker, scheduler, telegram, port: PORT,
+    shutdown: async (why) => {
+      if (shuttingDown) return;
+      shuttingDown = true;
+      log.info(`shutting down (${why})`);
+      scheduler.stop();
+      telegram.stop();
+      await worker.stop(25_000);
+      server?.close();
+      db.close();
+      try {
+        fs.rmSync(paths.pidFile, { force: true });
+      } catch {
+        // already gone
+      }
+      process.exit(0);
+    },
+  };
+  registerCore(router, ctx);
+  registerContent(router, ctx);
+  registerGrowth(router, ctx);
+  registerAutomation(router, ctx);
+  registerIdeas(router, ctx);
+  registerPresenter(router, ctx);
+  const sessionKey = loadSessionKey(paths.data);
+  const guard = createGuard({ port: PORT, csrfToken, sessionKey });
+  const page = (title, body) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title><link rel="stylesheet" href="/css/app.css"></head><body class="callback"><main class="card"><h1>${title}</h1><p>${body}</p></main></body></html>`;
+
+  server = http.createServer(async (req, res) => {
+    let url;
+    try {
+      url = new URL(req.url, `http://${HOST}:${PORT}`);
+      if (url.pathname === '/launch' && req.method === 'GET') {
+        guard(req, url.pathname);
+        if (!safeEqual(url.searchParams.get('k'), sessionKey)) return send(res, 403, page('Invalid launch link', 'Start the app with scripts\\start.ps1 to open the dashboard.'), { 'Content-Type': 'text/html; charset=utf-8' });
+        res.writeHead(302, { ...SECURITY_HEADERS, 'Set-Cookie': sessionCookie(sessionKey), Location: '/', 'Cache-Control': 'no-store' });
+        return res.end();
+      }
+      try {
+        guard(req, url.pathname);
+      } catch (err) {
+        if (err.code === 'unauthenticated' && req.method === 'GET' && !url.pathname.startsWith('/api/')) {
+          return send(res, 401, page('Sign-in needed', 'This dashboard only opens from <code>scripts\\start.ps1</code> on this Windows account (it uses a private launch key in the data folder). Run it again to open the app.'), { 'Content-Type': 'text/html; charset=utf-8' });
+        }
+        throw err;
+      }
+      if (url.pathname.startsWith('/files/') && (req.method === 'GET' || req.method === 'HEAD')) {
+        const rel = decodeURIComponent(url.pathname.slice('/files/'.length));
+        const top = rel.split('/')[0];
+        if (!SERVABLE_DATA_DIRS.has(top) || rel.includes('..')) return send(res, 404, { ok: false, error: { code: 'not_found', message: 'Not found' } });
+        return serveFile(req, res, path.join(paths.data, rel), path.join(paths.data, top));
+      }
+      const route = router.match(req.method, url.pathname);
+      if (route) return await route.handler(req, res, route.params, url);
+      if (req.method === 'GET' && !url.pathname.startsWith('/api/')) {
+        if (url.pathname === '/' || url.pathname === '/index.html') return send(res, 200, indexHtml, { 'Content-Type': 'text/html; charset=utf-8' });
+        return serveFile(req, res, path.join(paths.public, url.pathname), paths.public);
+      }
+      send(res, 404, { ok: false, data: null, error: { code: 'not_found', message: 'Unknown endpoint' } });
+    } catch (err) {
+      if (!(err?.status) || err.status >= 500) log.error('request failed', { path: url?.pathname, error: err?.message, stack: String(err?.stack ?? '').slice(0, 800) });
+      if (!res.headersSent) fail(res, err);
+      else res.end();
+    }
+  });
+
+  server.on('error', (err) => {
+    log.error(err.code === 'EADDRINUSE' ? `Port ${PORT} is already in use. Stop the other program or set ASM_PORT.` : `server error: ${err.message}`);
+    process.exit(1);
+  });
+
+  // Separate listener for temporary Instagram media links (public_url mode). Point a tunnel
+  // ONLY at this port: it answers GET/HEAD /share/<token> and nothing else, so the dashboard
+  // and API are never exposed through the tunnel.
+  const shareServer = http.createServer((req, res) => {
+    const m = String(req.url ?? '').match(/^\/share\/([A-Za-z0-9_-]{40,})$/);
+    const file = m && (req.method === 'GET' || req.method === 'HEAD') ? resolveShare(db, m[1]) : null;
+    if (!file) {
+      res.writeHead(404, { 'Content-Type': 'text/plain', 'X-Content-Type-Options': 'nosniff' });
+      res.end('Not found');
+      return;
+    }
+    serveFile(req, res, file, paths.media);
+  });
+  shareServer.on('error', (err) => log.warn(`share listener unavailable on port ${SHARE_PORT}: ${err.message} (only needed for Instagram public_url mode)`));
+  shareServer.listen(SHARE_PORT, HOST);
+  server.listen(PORT, HOST, () => {
+    fs.writeFileSync(paths.pidFile, String(process.pid));
+    log.info(`AI Social Manager running at http://${HOST}:${PORT} (data: ${paths.data})`);
+    worker.start();
+    scheduler.start();
+    telegram.start();
+  });
+
+  for (const sig of ['SIGINT', 'SIGTERM', 'SIGBREAK']) process.on(sig, () => ctx.shutdown(sig));
+  process.on('unhandledRejection', (err) => log.error('unhandled rejection', { error: String(err?.message ?? err) }));
+}
+
+main().catch((err) => {
+  process.stderr.write(`Fatal start-up error: ${err.stack ?? err}\n`);
+  process.exit(1);
+});
+
+export { SECURITY_HEADERS };

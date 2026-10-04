@@ -1,0 +1,37 @@
+// Offline operations used by the PowerShell scripts: backup | restore <name> | attention
+import { ensureDataDirs, paths } from '../src/config.js';
+import { openDatabase } from '../src/db/database.js';
+import { createLogger } from '../src/core/logger.js';
+import { applyPendingRestore, createBackup, stageRestore } from '../src/ops/backup.js';
+import { getSettings } from '../src/core/settings.js';
+
+const [cmd, arg] = process.argv.slice(2);
+ensureDataDirs();
+const log = createLogger({ dir: paths.logs });
+
+if (cmd === 'backup') {
+  const db = openDatabase(paths.db);
+  const r = await createBackup(db, { keep: getSettings(db).backup.keep });
+  db.close();
+  console.log(`Backup written: ${r.file} (${(r.size / 1e6).toFixed(1)} MB)`);
+} else if (cmd === 'restore') {
+  if (!arg) throw new Error('Usage: ops.mjs restore <backup-file-name>');
+  const r = await stageRestore(arg);
+  applyPendingRestore(log);
+  console.log(`Restored ${r.staged}. The previous database was kept as app.db.pre-restore-*.`);
+} else if (cmd === 'attention') {
+  const db = openDatabase(paths.db);
+  const posts = db.all("SELECT p.platform, p.state, p.last_error, p.recovery_hint, c.title FROM posts p JOIN content_items c ON c.id = p.content_id WHERE p.state IN ('needs_reconciliation', 'missed', 'failed', 'held_for_review', 'uploaded_private')");
+  const jobs = db.all("SELECT type, status, last_error FROM jobs WHERE status IN ('failed', 'paused') AND updated_at >= ?", new Date(Date.now() - 3 * 86400_000).toISOString());
+  const review = db.get("SELECT COUNT(*) AS n FROM content_items WHERE state = 'review_required'").n;
+  db.close();
+  console.log(`Items waiting for review: ${review}`);
+  console.log(posts.length ? 'Posts needing attention:' : 'No posts need attention.');
+  for (const p of posts) console.log(`  [${p.platform}] ${p.title} — ${p.state}: ${p.last_error ?? ''} ${p.recovery_hint ? `(${p.recovery_hint})` : ''}`);
+  console.log(jobs.length ? 'Failed or paused jobs (last 3 days):' : 'No failed or paused jobs.');
+  for (const j of jobs) console.log(`  ${j.type} ${j.status}: ${String(j.last_error ?? '').slice(0, 160)}`);
+  console.log('Open the dashboard → Operations → Jobs / Publishing for actions.');
+} else {
+  console.log('Usage: node scripts/ops.mjs backup | restore <name> | attention');
+  process.exit(1);
+}

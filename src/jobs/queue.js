@@ -1,0 +1,187 @@
+// Durable job queue on SQLite. Jobs survive restarts; a crashed job's lease expires and it is
+// either re-queued (idempotent work) or handed to reconciliation (publishing).
+import { newId, nowIso, parseJson } from '../core/util.js';
+import { notFound, conflict } from '../core/errors.js';
+
+/** Job types whose side effects are external and must never be blindly retried after a crash. */
+export const NON_IDEMPOTENT = new Set(['publish.post', 'community.send_reply']);
+
+const BACKOFF_BASE_MS = 30_000;
+const BACKOFF_CAP_MS = 60 * 60_000;
+
+export function backoffMs(attempt, random = Math.random) {
+  const exp = Math.min(BACKOFF_CAP_MS, BACKOFF_BASE_MS * 2 ** Math.max(0, attempt - 1));
+  return Math.round(exp * (0.8 + random() * 0.4));
+}
+
+/**
+ * Add a job. With an idempotency key, an existing job with the same key is returned instead of
+ * creating a duplicate — including finished ones, so "once per day" keys stay once per day.
+ * Pass allowRepeat for work that may legitimately run again after it finished.
+ */
+export function enqueue(db, { type, payload = {}, runAfter = null, maxAttempts = 3, priority = 0, idempotencyKey = null, allowRepeat = false }) {
+  return db.tx(() => {
+    if (idempotencyKey) {
+      const existing = db.get('SELECT * FROM jobs WHERE idempotency_key = ?', idempotencyKey);
+      if (existing && (['queued', 'running', 'paused'].includes(existing.status) || !allowRepeat)) return decode(existing);
+      if (existing) db.run('UPDATE jobs SET idempotency_key = NULL WHERE id = ?', existing.id);
+    }
+    const now = nowIso();
+    const id = newId('job');
+    db.run(
+      `INSERT INTO jobs (id, type, payload_json, status, priority, attempts, max_attempts, run_after, idempotency_key, created_at, updated_at)
+       VALUES (?, ?, ?, 'queued', ?, 0, ?, ?, ?, ?, ?)`,
+      id, type, JSON.stringify(payload), priority, maxAttempts, runAfter ?? now, idempotencyKey, now, now
+    );
+    addEvent(db, id, 'info', `queued ${type}`);
+    return getJob(db, id);
+  });
+}
+
+export function claimNext(db, workerId, leaseMs, now = new Date()) {
+  return db.tx(() => {
+    const row = db.get(
+      `SELECT * FROM jobs WHERE status = 'queued' AND run_after <= ? ORDER BY priority DESC, run_after ASC LIMIT 1`,
+      now.toISOString()
+    );
+    if (!row) return null;
+    const lease = new Date(now.getTime() + leaseMs).toISOString();
+    db.run(
+      `UPDATE jobs SET status = 'running', attempts = attempts + 1, lease_owner = ?, lease_expires_at = ?, started_at = ?, updated_at = ? WHERE id = ? AND status = 'queued'`,
+      workerId, lease, now.toISOString(), now.toISOString(), row.id
+    );
+    addEvent(db, row.id, 'info', `started (attempt ${row.attempts + 1}/${row.max_attempts})`);
+    return getJob(db, row.id);
+  });
+}
+
+export function heartbeat(db, jobId, leaseMs) {
+  db.run("UPDATE jobs SET lease_expires_at = ?, updated_at = ? WHERE id = ? AND status = 'running'", new Date(Date.now() + leaseMs).toISOString(), nowIso(), jobId);
+}
+
+export function complete(db, jobId, result = null) {
+  const now = nowIso();
+  db.run(
+    "UPDATE jobs SET status = 'succeeded', result_json = ?, lease_owner = NULL, lease_expires_at = NULL, finished_at = ?, updated_at = ?, last_error = NULL WHERE id = ?",
+    result ? JSON.stringify(result) : null, now, now, jobId
+  );
+  addEvent(db, jobId, 'info', 'succeeded');
+}
+
+/**
+ * Record a failure. Retryable errors go back to the queue with exponential backoff until
+ * max_attempts; everything else stops in 'failed' with the error shown in the UI.
+ */
+export function fail(db, jobId, error, { retryable = false, paused = false } = {}) {
+  return db.tx(() => {
+    const job = db.get('SELECT * FROM jobs WHERE id = ?', jobId);
+    if (!job) return null;
+    const message = String(error?.message ?? error).slice(0, 2000);
+    const hint = error?.hint ? ` — ${error.hint}` : '';
+    const now = new Date();
+    if (paused) {
+      db.run("UPDATE jobs SET status = 'paused', last_error = ?, lease_owner = NULL, lease_expires_at = NULL, updated_at = ? WHERE id = ?", message + hint, now.toISOString(), jobId);
+      addEvent(db, jobId, 'warn', `paused: ${message}${hint}`);
+      return getJob(db, jobId);
+    }
+    if (retryable && job.attempts < job.max_attempts) {
+      const runAfter = new Date(now.getTime() + backoffMs(job.attempts)).toISOString();
+      db.run(
+        "UPDATE jobs SET status = 'queued', run_after = ?, last_error = ?, lease_owner = NULL, lease_expires_at = NULL, updated_at = ? WHERE id = ?",
+        runAfter, message + hint, now.toISOString(), jobId
+      );
+      addEvent(db, jobId, 'warn', `retry scheduled at ${runAfter}: ${message}`);
+    } else {
+      db.run(
+        "UPDATE jobs SET status = 'failed', last_error = ?, lease_owner = NULL, lease_expires_at = NULL, finished_at = ?, updated_at = ? WHERE id = ?",
+        message + hint, now.toISOString(), now.toISOString(), jobId
+      );
+      addEvent(db, jobId, 'error', `failed: ${message}${hint}`);
+    }
+    return getJob(db, jobId);
+  });
+}
+
+/**
+ * Called at start-up and periodically. A 'running' job whose lease expired was interrupted
+ * (crash, sleep, kill). Idempotent jobs are re-queued; non-idempotent ones are failed and
+ * returned so the caller can start remote-state reconciliation instead of a blind retry.
+ */
+export function recoverExpiredLeases(db, now = new Date()) {
+  const stale = db.all("SELECT * FROM jobs WHERE status = 'running' AND lease_expires_at < ?", now.toISOString());
+  const needsReconciliation = [];
+  for (const job of stale) {
+    if (NON_IDEMPOTENT.has(job.type)) {
+      db.run(
+        "UPDATE jobs SET status = 'failed', last_error = 'Interrupted mid-run; remote state must be reconciled before any retry', lease_owner = NULL, lease_expires_at = NULL, finished_at = ?, updated_at = ? WHERE id = ?",
+        now.toISOString(), now.toISOString(), job.id
+      );
+      addEvent(db, job.id, 'warn', 'interrupted (lease expired) — sent to reconciliation, not retried');
+      needsReconciliation.push(decode(job));
+    } else {
+      db.run("UPDATE jobs SET status = 'queued', run_after = ?, lease_owner = NULL, lease_expires_at = NULL, updated_at = ? WHERE id = ?", now.toISOString(), now.toISOString(), job.id);
+      addEvent(db, job.id, 'warn', 'interrupted (lease expired) — re-queued');
+    }
+  }
+  return { requeued: stale.length - needsReconciliation.length, needsReconciliation };
+}
+
+export function cancelJob(db, jobId) {
+  const job = db.get('SELECT * FROM jobs WHERE id = ?', jobId);
+  if (!job) throw notFound('Job');
+  if (!['queued', 'paused', 'failed'].includes(job.status)) throw conflict(`A ${job.status} job cannot be cancelled`);
+  db.run("UPDATE jobs SET status = 'cancelled', finished_at = ?, updated_at = ? WHERE id = ?", nowIso(), nowIso(), jobId);
+  addEvent(db, jobId, 'info', 'cancelled by user');
+  return getJob(db, jobId);
+}
+
+export function retryJob(db, jobId) {
+  const job = db.get('SELECT * FROM jobs WHERE id = ?', jobId);
+  if (!job) throw notFound('Job');
+  if (!['failed', 'paused', 'cancelled'].includes(job.status)) throw conflict(`A ${job.status} job cannot be retried`);
+  if (NON_IDEMPOTENT.has(job.type)) {
+    throw conflict('Publishing jobs are retried from the post (Publishing → Retry) so remote state is checked first');
+  }
+  db.run(
+    "UPDATE jobs SET status = 'queued', run_after = ?, max_attempts = MAX(max_attempts, attempts + 1), finished_at = NULL, updated_at = ? WHERE id = ?",
+    nowIso(), nowIso(), jobId
+  );
+  addEvent(db, jobId, 'info', 'manual retry');
+  return getJob(db, jobId);
+}
+
+/** Resume jobs paused by a budget/pause gate (e.g. after the user raises a limit). */
+export function resumePaused(db, types = null) {
+  const rows = db.all("SELECT id, type FROM jobs WHERE status = 'paused'");
+  let n = 0;
+  for (const r of rows) {
+    if (types && !types.includes(r.type)) continue;
+    db.run("UPDATE jobs SET status = 'queued', run_after = ?, updated_at = ? WHERE id = ?", nowIso(), nowIso(), r.id);
+    addEvent(db, r.id, 'info', 'resumed');
+    n += 1;
+  }
+  return n;
+}
+
+export function addEvent(db, jobId, level, message, data = null) {
+  db.run('INSERT INTO job_events (job_id, at, level, message, data_json) VALUES (?, ?, ?, ?, ?)', jobId, nowIso(), level, String(message).slice(0, 2000), data ? JSON.stringify(data) : null);
+}
+
+function decode(row) {
+  return row ? { ...row, payload: parseJson(row.payload_json, {}), result: parseJson(row.result_json, null) } : null;
+}
+
+export function getJob(db, id) {
+  return decode(db.get('SELECT * FROM jobs WHERE id = ?', id));
+}
+
+export function listJobs(db, { status = null, limit = 100 } = {}) {
+  const rows = status
+    ? db.all('SELECT * FROM jobs WHERE status = ? ORDER BY created_at DESC LIMIT ?', status, limit)
+    : db.all('SELECT * FROM jobs ORDER BY created_at DESC LIMIT ?', limit);
+  return rows.map(decode);
+}
+
+export function jobEvents(db, jobId) {
+  return db.all('SELECT at, level, message, data_json FROM job_events WHERE job_id = ? ORDER BY id', jobId).map((e) => ({ ...e, data: parseJson(e.data_json) }));
+}

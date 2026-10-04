@@ -1,0 +1,239 @@
+// Instagram API with Instagram Login (graph.instagram.com). Verified against Meta docs on
+// 2026-10-01: Business/Creator account (no Facebook Page), Graph v26.0, REELS containers with
+// upload_type=resumable via rupload.facebook.com (no public URL needed), is_ai_generated,
+// 100 API posts / 24h, containers expire after 24h, no native scheduling for Reels.
+import fs from 'node:fs';
+import { request, form, retryableStatus } from './http.js';
+import { saveAccount } from './oauth.js';
+import { AppError, IntegrationError, MissingRequirementError } from '../core/errors.js';
+import { sleep } from '../core/util.js';
+
+// Base URLs are overridable only so contract tests can point at a local mock server.
+const AUTHORIZE = process.env.ASM_TEST_IG_AUTHORIZE ?? 'https://www.instagram.com/oauth/authorize';
+const SHORT_TOKEN = process.env.ASM_TEST_IG_TOKEN ?? 'https://api.instagram.com/oauth/access_token';
+const GRAPH = process.env.ASM_TEST_IG_GRAPH ?? 'https://graph.instagram.com';
+const RUPLOAD = process.env.ASM_TEST_IG_RUPLOAD ?? 'https://rupload.facebook.com/ig-api-upload';
+const POLL_MS = Number(process.env.ASM_TEST_IG_POLL_MS ?? 20_000);
+
+export const INSTAGRAM_SCOPES = ['instagram_business_basic', 'instagram_business_content_publish', 'instagram_business_manage_insights', 'instagram_business_manage_comments'];
+export const IG_METRICS = ['views', 'reach', 'saved', 'shares', 'likes', 'comments', 'total_interactions', 'ig_reels_avg_watch_time', 'ig_reels_video_view_total_time', 'follows', 'profile_visits', 'reels_skip_rate'];
+
+function graphError(r, what) {
+  const e = r.json?.error ?? {};
+  const code = e.code;
+  if (code === 190) return new MissingRequirementError('Instagram access token is invalid or expired', 'Reconnect Instagram in Publishing → Accounts.');
+  if ([4, 17, 32, 613].includes(code) || e.is_transient) return new IntegrationError(`Instagram rate limit during ${what}`, { retryable: true, status: 429 });
+  const message = `${e.error_user_title ? `${e.error_user_title}: ` : ''}${e.error_user_msg ?? e.message ?? `HTTP ${r.status}`}`;
+  return new IntegrationError(`Instagram ${what} failed: ${message}`.slice(0, 400), { retryable: retryableStatus(r.status), status: r.status });
+}
+
+async function appCreds(secrets) {
+  const id = await secrets.get('meta_app_id');
+  const secret = await secrets.get('meta_app_secret');
+  if (!id || !secret) throw new MissingRequirementError('Instagram app ID/secret are not set', 'Create a Meta app with "Instagram API with Instagram Login" (docs/PUBLISHING.md), then paste both in Setup → Secrets.');
+  return { id, secret };
+}
+
+export async function instagramAuthUrl({ secrets, redirectUri, state }) {
+  const { id } = await appCreds(secrets);
+  const q = new URLSearchParams({ client_id: id, redirect_uri: redirectUri, response_type: 'code', scope: INSTAGRAM_SCOPES.join(','), state, enable_fb_login: '0', force_authentication: '1' });
+  return `${AUTHORIZE}?${q}`;
+}
+
+async function finishConnect({ db, secrets, settings, token, expiresIn, source }) {
+  const v = settings.publishing.instagram.graphVersion;
+  const me = await request(`${GRAPH}/${v}/me?fields=user_id,username,account_type&access_token=${encodeURIComponent(token)}`);
+  if (!me.ok || !me.json?.user_id) throw graphError(me, 'account check');
+  if (!['BUSINESS', 'MEDIA_CREATOR', 'CREATOR'].includes(String(me.json.account_type ?? '').toUpperCase())) {
+    throw new MissingRequirementError(`This Instagram account is "${me.json.account_type}"`, 'Switch it to a Professional (Business or Creator) account in the Instagram app, then reconnect.');
+  }
+  const expiresAt = Date.now() + (expiresIn ?? 60 * 86400) * 1000;
+  await secrets.setJson('instagram_tokens', { access_token: token, user_id: me.json.user_id, expires_at: expiresAt, obtained_at: Date.now(), source });
+  return saveAccount(db, 'instagram', { status: 'connected', account_id: String(me.json.user_id), account_name: me.json.username, scopes: INSTAGRAM_SCOPES, token_expires_at: new Date(expiresAt).toISOString(), connected_at: new Date().toISOString(), last_error: null, details: { accountType: me.json.account_type, source } });
+}
+
+export async function instagramExchangeCode({ db, secrets, settings, code, redirectUri }) {
+  const { id, secret } = await appCreds(secrets);
+  const short = await request(SHORT_TOKEN, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: form({ client_id: id, client_secret: secret, grant_type: 'authorization_code', redirect_uri: redirectUri, code: String(code).replace(/#_$/, '') }) });
+  const shortToken = short.json?.access_token ?? short.json?.data?.[0]?.access_token;
+  if (!short.ok || !shortToken) throw graphError(short, 'code exchange');
+  const long = await request(`${GRAPH}/access_token?grant_type=ig_exchange_token&client_secret=${encodeURIComponent(secret)}&access_token=${encodeURIComponent(shortToken)}`);
+  if (!long.ok || !long.json?.access_token) throw graphError(long, 'long-lived token exchange');
+  return finishConnect({ db, secrets, settings, token: long.json.access_token, expiresIn: long.json.expires_in, source: 'oauth' });
+}
+
+/** For tokens generated in the Meta App Dashboard (pasted into the local form, never chat). */
+export async function instagramConnectWithToken({ db, secrets, settings, token }) {
+  if (!/^[A-Za-z0-9_-]{40,}$/.test(String(token ?? '').trim())) throw new MissingRequirementError('That does not look like an Instagram access token', 'Copy the long-lived token from the Meta App Dashboard → Instagram → API setup.');
+  return finishConnect({ db, secrets, settings, token: token.trim(), expiresIn: 60 * 86400, source: 'dashboard_token' });
+}
+
+export async function instagramToken({ db, secrets }) {
+  const t = await secrets.getJson('instagram_tokens');
+  if (!t?.access_token) throw new MissingRequirementError('Instagram is not connected', 'Connect Instagram in Publishing → Accounts.');
+  if (t.expires_at < Date.now()) {
+    saveAccount(db, 'instagram', { status: 'expired', last_error: 'Long-lived token expired' });
+    throw new MissingRequirementError('Instagram access expired', 'Reconnect Instagram. Tokens last 60 days and are refreshed automatically while the app runs.');
+  }
+  return t;
+}
+
+/** Refresh a long-lived token (allowed once it is ≥ 24 h old). Run daily by the scheduler. */
+export async function instagramRefresh({ db, secrets }) {
+  const t = await secrets.getJson('instagram_tokens');
+  if (!t?.access_token) return { skipped: 'not connected' };
+  if (Date.now() - (t.obtained_at ?? 0) < 24 * 3600_000) return { skipped: 'token younger than 24h' };
+  if (t.expires_at - Date.now() > 20 * 86400_000) return { skipped: 'more than 20 days left' };
+  const r = await request(`${GRAPH}/refresh_access_token?grant_type=ig_refresh_token&access_token=${encodeURIComponent(t.access_token)}`);
+  if (!r.ok || !r.json?.access_token) throw graphError(r, 'token refresh');
+  const next = { ...t, access_token: r.json.access_token, expires_at: Date.now() + (r.json.expires_in ?? 60 * 86400) * 1000, obtained_at: Date.now() };
+  await secrets.setJson('instagram_tokens', next);
+  saveAccount(db, 'instagram', { status: 'connected', token_expires_at: new Date(next.expires_at).toISOString(), last_error: null });
+  return { refreshed: true };
+}
+
+export async function instagramDisconnect({ db, secrets }) {
+  secrets.remove('instagram_tokens');
+  saveAccount(db, 'instagram', { status: 'disconnected', account_id: null, account_name: null, scopes: [], token_expires_at: null, last_error: 'Local token deleted. To revoke app access fully: Instagram → Settings → Website permissions → Apps and websites.' });
+  return { revoked: false };
+}
+
+export async function instagramContainerStatus({ token, version, containerId }) {
+  const r = await request(`${GRAPH}/${version}/${containerId}?fields=status_code,status&access_token=${encodeURIComponent(token)}`);
+  if (!r.ok) throw graphError(r, 'container status');
+  return { code: r.json?.status_code, detail: r.json?.status };
+}
+
+export async function instagramPublishingQuota({ token, version, userId }) {
+  const r = await request(`${GRAPH}/${version}/${userId}/content_publishing_limit?fields=quota_usage,config&access_token=${encodeURIComponent(token)}`);
+  if (!r.ok) return null;
+  const d = r.json?.data?.[0];
+  return d ? { used: d.quota_usage, total: d.config?.quota_total } : null;
+}
+
+export async function instagramMedia({ token, version, mediaId }) {
+  const r = await request(`${GRAPH}/${version}/${mediaId}?fields=id,permalink,shortcode,timestamp,caption&access_token=${encodeURIComponent(token)}`);
+  if (!r.ok) throw graphError(r, 'media lookup');
+  return r.json;
+}
+
+/** Map a post's shortcode (from its URL) to the media ID the insights API needs. */
+export async function instagramResolveShortcode({ token, version, userId, shortcode, maxPages = 4 }) {
+  let after = null;
+  for (let page = 0; page < maxPages; page += 1) {
+    const r = await request(`${GRAPH}/${version}/${userId}/media?fields=id,shortcode,permalink&limit=50${after ? `&after=${encodeURIComponent(after)}` : ''}&access_token=${encodeURIComponent(token)}`);
+    if (!r.ok) throw graphError(r, 'media list');
+    const hit = (r.json?.data ?? []).find((m) => m.shortcode === shortcode || String(m.permalink ?? '').includes(`/${shortcode}/`));
+    if (hit) return hit.id;
+    after = r.json?.paging?.cursors?.after;
+    if (!after || !r.json?.paging?.next) break;
+  }
+  return null;
+}
+
+export async function instagramFindRecent({ token, version, userId, caption }) {
+  const r = await request(`${GRAPH}/${version}/${userId}/media?fields=id,caption,permalink,timestamp&limit=15&access_token=${encodeURIComponent(token)}`);
+  if (!r.ok) throw graphError(r, 'recent media lookup');
+  const norm = (s) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
+  return (r.json?.data ?? []).find((m) => norm(m.caption) === norm(caption)) ?? null;
+}
+
+/**
+ * Publish a Reel step by step. `state` is persisted by the caller after each step so a crash
+ * resumes (never a second container or a second publish).
+ */
+export async function instagramPublish({ token, userId, version, filePath, meta, settings, state = {}, onState, shouldAbort, publicUrl = null }) {
+  const qs = (p) => form({ ...p, access_token: token });
+  let s = { ...state };
+  if (!s.containerId) {
+    const params = {
+      media_type: 'REELS',
+      caption: meta.caption,
+      share_to_feed: settings.publishing.instagram.shareToFeed,
+      thumb_offset: settings.publishing.instagram.thumbOffsetMs,
+      is_ai_generated: meta.isAiGenerated ? 'true' : undefined,
+      ...(publicUrl ? { video_url: publicUrl } : { upload_type: 'resumable' }),
+    };
+    const r = await request(`${GRAPH}/${version}/${userId}/media`, { method: 'POST', body: qs(params) });
+    if (!r.ok || !r.json?.id) throw graphError(r, 'container creation');
+    s = { ...s, containerId: r.json.id, uploadUri: r.json.uri ?? `${RUPLOAD}/${version}/${r.json.id}`, createdAt: new Date().toISOString(), uploaded: Boolean(publicUrl) };
+    await onState(s);
+  }
+  if (!publicUrl && !s.uploaded) {
+    if (shouldAbort?.()) throw new AppError('publishing_stopped', 'Publishing was stopped before the upload');
+    const size = fs.statSync(filePath).size;
+    const r = await request(s.uploadUri, {
+      method: 'POST',
+      headers: { Authorization: `OAuth ${token}`, offset: '0', file_size: String(size), 'Content-Type': 'application/octet-stream', 'Content-Length': String(size) },
+      body: fs.createReadStream(filePath),
+      timeoutMs: 15 * 60_000,
+    });
+    if (!r.ok || r.json?.success === false) throw graphError(r, 'video upload');
+    s = { ...s, uploaded: true };
+    await onState(s);
+  }
+  if (!s.mediaId) {
+    const deadline = Date.now() + 10 * 60_000;
+    for (;;) {
+      const st = await instagramContainerStatus({ token, version, containerId: s.containerId });
+      if (st.code === 'FINISHED') break;
+      if (st.code === 'PUBLISHED') {
+        const found = await instagramFindRecent({ token, version, userId, caption: meta.caption });
+        if (found) {
+          s = { ...s, mediaId: found.id };
+          await onState(s);
+        }
+        break;
+      }
+      if (st.code === 'ERROR') throw new IntegrationError(`Instagram could not process the video: ${st.detail ?? 'unknown error'}`, { details: { containerFailed: true } });
+      if (st.code === 'EXPIRED') throw new IntegrationError('The Instagram container expired (24 h) before publishing', { details: { containerFailed: true } });
+      if (Date.now() > deadline) throw new IntegrationError('Instagram is still processing the video after 10 minutes', { retryable: true, details: { stillProcessing: true } });
+      if (shouldAbort?.()) throw new AppError('publishing_stopped', 'Publishing was stopped while Instagram processed the video; it can resume later');
+      await sleep(POLL_MS);
+    }
+  }
+  if (!s.mediaId) {
+    const quota = await instagramPublishingQuota({ token, version, userId });
+    if (quota && quota.total && quota.used >= quota.total) throw new IntegrationError(`Instagram publishing limit reached (${quota.used}/${quota.total} in 24 h)`, { retryable: true });
+    if (shouldAbort?.()) throw new AppError('publishing_stopped', 'Publishing was stopped just before the final publish step');
+    const r = await request(`${GRAPH}/${version}/${userId}/media_publish`, { method: 'POST', body: qs({ creation_id: s.containerId }) });
+    if (!r.ok || !r.json?.id) throw graphError(r, 'publish');
+    s = { ...s, mediaId: r.json.id };
+    await onState(s);
+  }
+  const media = await instagramMedia({ token, version, mediaId: s.mediaId });
+  return { mediaId: s.mediaId, permalink: media.permalink, timestamp: media.timestamp, state: s };
+}
+
+export async function instagramInsights({ token, version, mediaId }) {
+  const values = {};
+  const unavailable = {};
+  // Ask for all metrics; if the API rejects some, fall back to one-by-one so one bad metric
+  // does not hide the rest.
+  const one = async (metrics) => request(`${GRAPH}/${version}/${mediaId}/insights?metric=${metrics.join(',')}&access_token=${encodeURIComponent(token)}`);
+  let r = await one(IG_METRICS);
+  if (r.ok) {
+    for (const d of r.json?.data ?? []) values[d.name] = Number(d.values?.[0]?.value ?? d.total_value?.value ?? 0);
+  } else {
+    if (r.json?.error?.code === 190) throw graphError(r, 'insights');
+    for (const m of IG_METRICS) {
+      r = await one([m]);
+      if (r.ok) values[m] = Number(r.json?.data?.[0]?.values?.[0]?.value ?? r.json?.data?.[0]?.total_value?.value ?? 0);
+      else unavailable[m] = r.json?.error?.message?.slice(0, 160) ?? `HTTP ${r.status}`;
+    }
+  }
+  for (const m of IG_METRICS) if (!(m in values) && !(m in unavailable)) unavailable[m] = 'Not returned by the API for this media';
+  return { values, unavailable };
+}
+
+export async function instagramComments({ token, version, mediaId }) {
+  const r = await request(`${GRAPH}/${version}/${mediaId}/comments?fields=id,text,timestamp,username&limit=50&access_token=${encodeURIComponent(token)}`);
+  if (!r.ok) throw graphError(r, 'comment fetch');
+  return (r.json?.data ?? []).map((c) => ({ remoteId: c.id, author: c.username, text: c.text ?? '', publishedAt: c.timestamp }));
+}
+
+export async function instagramReply({ token, version, commentId, text }) {
+  const r = await request(`${GRAPH}/${version}/${commentId}/replies`, { method: 'POST', body: form({ message: text, access_token: token }) });
+  if (!r.ok) throw graphError(r, 'reply');
+  return r.json?.id;
+}

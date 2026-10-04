@@ -1,0 +1,85 @@
+// SQLite access via Node's built-in node:sqlite (no native build step on Windows).
+import { DatabaseSync } from 'node:sqlite';
+import { migrations } from './migrations.js';
+import { nowIso } from '../core/util.js';
+
+export function openDatabase(file) {
+  const db = new DatabaseSync(file);
+  db.exec('PRAGMA journal_mode = WAL;');
+  db.exec('PRAGMA synchronous = NORMAL;');
+  db.exec('PRAGMA foreign_keys = ON;');
+  db.exec('PRAGMA busy_timeout = 5000;');
+  migrate(db);
+  return wrap(db);
+}
+
+function migrate(db) {
+  db.exec('CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, name TEXT, applied_at TEXT)');
+  const applied = new Set(db.prepare('SELECT version FROM schema_migrations').all().map((r) => r.version));
+  for (const m of migrations) {
+    if (applied.has(m.version)) continue;
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      db.exec(m.sql);
+      db.prepare('INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)').run(m.version, m.name, nowIso());
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw new Error(`Migration ${m.version} (${m.name}) failed: ${err.message}`);
+    }
+  }
+}
+
+// node:sqlite rejects `undefined`; normalise params so callers can pass optional fields.
+function norm(params) {
+  return params.map((p) => {
+    if (p === undefined) return null;
+    if (typeof p === 'boolean') return p ? 1 : 0;
+    return p;
+  });
+}
+
+function wrap(raw) {
+  const cache = new Map();
+  const stmt = (sql) => {
+    let s = cache.get(sql);
+    if (!s) {
+      s = raw.prepare(sql);
+      cache.set(sql, s);
+    }
+    return s;
+  };
+  let depth = 0;
+
+  const api = {
+    raw,
+    get: (sql, ...p) => stmt(sql).get(...norm(p)) ?? null,
+    all: (sql, ...p) => stmt(sql).all(...norm(p)),
+    run: (sql, ...p) => stmt(sql).run(...norm(p)),
+    exec: (sql) => raw.exec(sql),
+    /** Run fn inside one IMMEDIATE transaction (nested calls join the outer one). */
+    tx(fn) {
+      if (depth > 0) return fn(api);
+      raw.exec('BEGIN IMMEDIATE');
+      depth += 1;
+      try {
+        const out = fn(api);
+        raw.exec('COMMIT');
+        return out;
+      } catch (err) {
+        raw.exec('ROLLBACK');
+        throw err;
+      } finally {
+        depth -= 1;
+      }
+    },
+    audit(actor, action, target, details) {
+      api.run('INSERT INTO audit_log (at, actor, action, target, details_json) VALUES (?, ?, ?, ?, ?)', nowIso(), actor, action, target ?? null, details ? JSON.stringify(details) : null);
+    },
+    close() {
+      cache.clear();
+      raw.close();
+    },
+  };
+  return api;
+}

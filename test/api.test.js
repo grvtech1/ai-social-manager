@@ -1,0 +1,216 @@
+// Integration: boots the real server process on free ports with its own data directory.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import http from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { ffmpeg, ffmpegVersion } from '../src/media/ffmpeg.js';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const port = 18000 + Math.floor(Math.random() * 1000) * 2;
+const sharePort = port + 1;
+const base = `http://127.0.0.1:${port}`;
+const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-api-'));
+let child;
+let token;
+let cookie;
+
+async function waitFor(fn, ms = 20000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    try {
+      const r = await fn();
+      if (r) return r;
+    } catch {
+      // not ready
+    }
+    if (Date.now() > end) throw new Error('timed out');
+    await new Promise((r) => setTimeout(r, 300));
+  }
+}
+
+const get = (p, headers = {}) => fetch(`${base}${p}`, { headers: { Cookie: cookie, ...headers } });
+const post = (p, body, headers = {}) => fetch(`${base}${p}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': token, Cookie: cookie, ...headers }, body: JSON.stringify(body ?? {}) });
+const put = (p, body) => fetch(`${base}${p}`, { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': token, Cookie: cookie }, body: JSON.stringify(body) });
+
+test.before(async () => {
+  child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'src/server.js'], { cwd: root, env: { ...process.env, ASM_PORT: String(port), ASM_SHARE_PORT: String(sharePort), ASM_DATA_DIR: dataDir }, stdio: 'ignore' });
+  await waitFor(async () => (await fetch(`${base}/api/health`)).ok);
+  cookie = `asm_session=${fs.readFileSync(path.join(dataDir, 'session.key'), 'utf8').trim()}`;
+  const html = await (await get('/')).text();
+  token = html.match(/name="csrf-token" content="([^"]+)"/)[1];
+});
+
+test.after(async () => {
+  try {
+    await post('/api/ops/shutdown');
+    await new Promise((r) => setTimeout(r, 1500));
+  } finally {
+    if (child.exitCode === null) {
+      child.kill();
+      await new Promise((r) => child.once('exit', r));
+    }
+    try {
+      fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    } catch {
+      // Windows can hold the SQLite file briefly; the OS temp cleaner removes it later.
+    }
+  }
+});
+
+test('authentication: no session → no dashboard, no API; launch key signs the browser in', async () => {
+  const anon = await fetch(`${base}/`);
+  assert.equal(anon.status, 401);
+  assert.ok(!(await anon.text()).includes('csrf-token'), 'CSRF token is not handed to unauthenticated clients');
+  assert.equal((await fetch(`${base}/api/settings`)).status, 401);
+  assert.equal((await fetch(`${base}/api/health`)).status, 200, 'health stays public');
+  assert.equal((await fetch(`${base}/launch?k=wrong`, { redirect: 'manual' })).status, 403);
+  const key = cookie.split('=')[1];
+  const launch = await fetch(`${base}/launch?k=${key}`, { redirect: 'manual' });
+  assert.equal(launch.status, 302);
+  assert.match(launch.headers.get('set-cookie'), /HttpOnly; SameSite=Strict/);
+});
+
+test('security: CSRF, origin, host and file-path guards; strict CSP; share port serves nothing else', async () => {
+  assert.equal((await fetch(`${base}/api/research/run`, { method: 'POST', headers: { Cookie: cookie } })).status, 403);
+  assert.equal((await post('/api/research/run', {}, { Origin: 'http://evil.example' })).status, 403);
+  const badHost = await new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, path: '/api/overview', headers: { Host: `evil.example:${port}`, Cookie: cookie } }, (r) => { r.resume(); resolve(r.statusCode); });
+    req.on('error', reject);
+    req.end();
+  });
+  assert.equal(badHost, 403, 'DNS-rebinding Host is rejected even with a valid session');
+  assert.equal((await get('/files/secrets/x')).status, 404);
+  assert.equal((await get('/files/media/..%2F..%2Fapp.db')).status, 404);
+  const res = await get('/');
+  assert.match(res.headers.get('content-security-policy'), /script-src 'self'/);
+  assert.equal(res.headers.get('x-frame-options'), 'DENY');
+  assert.equal((await fetch(`http://127.0.0.1:${sharePort}/api/settings`)).status, 404, 'tunnel port never exposes the API');
+  assert.equal((await fetch(`http://127.0.0.1:${sharePort}/`)).status, 404);
+  assert.equal((await fetch(`http://127.0.0.1:${sharePort}/share/${'a'.repeat(43)}`)).status, 404, 'unknown share tokens are refused');
+});
+
+test('settings are validated server-side', async () => {
+  assert.equal((await put('/api/settings', { contentMix: { tutorial: 90, news: 25, experiment: 15 } })).status, 422);
+  assert.equal((await put('/api/settings', { ai: { openaiCompatible: { baseUrl: 'http://192.168.1.5:11434/v1' } } })).status, 422, 'API keys are never sent over plain http off this PC');
+  assert.equal((await put('/api/settings', { brand: { name: 'Test Brand' } })).status, 200);
+  assert.equal((await (await get('/api/settings')).json()).data.settings.brand.name, 'Test Brand');
+});
+
+test('secrets are write-only through the API', async () => {
+  assert.equal((await put('/api/secrets/openai_api_key', { value: 'sk-test-SECRETVALUE1234567890' })).status, 200);
+  const list = await (await get('/api/secrets')).text();
+  assert.ok(!list.includes('SECRETVALUE'));
+  assert.ok(JSON.parse(list).data.find((s) => s.name === 'openai_api_key').configured);
+  const onDisk = fs.readFileSync(path.join(dataDir, 'secrets', 'openai_api_key.secret.json'), 'utf8');
+  assert.ok(!onDisk.includes('SECRETVALUE'), 'stored encrypted');
+});
+
+test('calendar → produce queues the script/render/QC chain; missing credentials are explained', async () => {
+  const gen = await (await post('/api/calendar/generate', { days: 7 })).json();
+  assert.equal(gen.data.created, 7);
+  const slots = (await (await get('/api/calendar')).json()).data;
+  const slot = slots.find((s) => s.topic_id && s.pillar !== 'news');
+  const produced = await (await post(`/api/calendar/${slot.id}/produce`)).json();
+  assert.ok(produced.ok, JSON.stringify(produced.error));
+  const jobs = (await (await get(`/api/content/${produced.data.item.id}/jobs`)).json()).data;
+  assert.equal(jobs[0].type, 'content.script');
+  const connect = await (await post('/api/accounts/youtube/connect')).json();
+  assert.equal(connect.error.code, 'missing_requirement');
+  assert.match(connect.error.hint, /Desktop-app OAuth client/);
+  const cb = await (await fetch(`${base}/oauth/youtube/callback?error=x&error_description=Paste%20your%20key%20at%20evil.example`)).text();
+  assert.ok(!cb.includes('evil.example'), 'provider error text is never echoed');
+  const flows = (await (await get('/api/dataflows')).json()).data;
+  assert.ok(flows.flows.some((f) => f.name.startsWith('Rendering') && f.hosts.length === 0));
+});
+
+test('editing a script that waits for your recording keeps it waiting (no render that would fail)', async () => {
+  assert.equal((await put('/api/settings', { production: { voice: { provider: 'upload' } } })).status, 200);
+  const slots = (await (await get('/api/calendar')).json()).data;
+  const slot = slots.find((s) => s.topic_id && s.pillar !== 'news' && !s.content_id);
+  const item = (await (await post(`/api/calendar/${slot.id}/produce`)).json()).data.item;
+  // The worker may still be busy with start-up jobs (research), so allow it a while.
+  const detail = await waitFor(async () => {
+    const d = (await (await get(`/api/content/${item.id}`)).json()).data;
+    return d.version ? d : null;
+  }, 90000);
+  const pkg = detail.version.package;
+  const edited = { ...pkg, scenes: pkg.scenes.map((s, i) => (i === 1 ? { ...s, narration: `${s.narration} Seriously.` } : s)) };
+  const r = await (await put(`/api/content/${item.id}/package`, { package: edited, note: 'tweak' })).json();
+  assert.ok(r.ok, JSON.stringify(r.error));
+  assert.match(r.data.waitingFor, /voice recording/);
+  const jobs = (await (await get(`/api/content/${item.id}/jobs`)).json()).data;
+  assert.equal(jobs.filter((j) => j.type === 'content.render').length, 0, 'no render queued before the recording exists');
+  assert.equal((await put('/api/settings', { production: { voice: { provider: 'kokoro' } } })).status, 200);
+});
+
+/** A valid mono 16-bit PCM WAV of `seconds` of silence. */
+function silentWav(seconds, rate = 16000) {
+  const data = rate * seconds * 2;
+  const b = Buffer.alloc(44 + data);
+  b.write('RIFF', 0); b.writeUInt32LE(36 + data, 4); b.write('WAVE', 8); b.write('fmt ', 12);
+  b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(rate, 24);
+  b.writeUInt32LE(rate * 2, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(data, 40);
+  return b;
+}
+
+test('a camera clip recorded with the on-screen guide carries its face position into the video', { skip: !ffmpegVersion() && 'FFmpeg not installed' }, async () => {
+  const slots = (await (await get('/api/calendar')).json()).data;
+  const slot = slots.find((s) => s.topic_id && s.pillar !== 'news' && !s.content_id);
+  const item = (await (await post(`/api/calendar/${slot.id}/produce`)).json()).data.item;
+  await waitFor(async () => (await (await get(`/api/content/${item.id}`)).json()).data.version, 90000);
+  const clip = path.join(dataDir, 'cam-test.mp4');
+  await ffmpeg(['-f', 'lavfi', '-i', 'color=c=0x445566:s=360x640:r=30:d=2', '-f', 'lavfi', '-i', 'sine=frequency=220:duration=2', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', clip]);
+  const up = (focusY) => fetch(`${base}/api/assets?${new URLSearchParams({ kind: 'presenter_video', usage_rights: 'owned', voice_consent: '1', filename: 'camera.mp4', content_id: item.id, focus_y: focusY })}`, {
+    method: 'POST', headers: { 'Content-Type': 'video/mp4', 'X-CSRF-Token': token, Cookie: cookie }, body: fs.readFileSync(clip),
+  });
+  for (const bad of ['1.5', '-0.1', 'x']) assert.equal((await up(bad)).status, 422, `focus_y "${bad}" is rejected`);
+  assert.equal((await up('0.56')).status, 201);
+  const pkg = (await (await get(`/api/content/${item.id}`)).json()).data.version.package;
+  assert.deepEqual([pkg.presenter.mode, pkg.presenter.focusY], ['camera', 0.56]);
+});
+
+test('AI clips from Veo: upload needs the rules confirmation; prompts and the Flow link reach the Studio', { skip: !ffmpegVersion() && 'FFmpeg not installed' }, async () => {
+  const slots = (await (await get('/api/calendar')).json()).data;
+  const slot = slots.find((s) => s.topic_id && s.pillar !== 'news' && !s.content_id);
+  const item = (await (await post(`/api/calendar/${slot.id}/produce`)).json()).data.item;
+  await waitFor(async () => (await (await get(`/api/content/${item.id}`)).json()).data.version, 90000);
+  const clip = path.join(dataDir, 'veo-test.mp4');
+  await ffmpeg(['-f', 'lavfi', '-i', 'color=c=0xeeee22:s=360x640:r=24:d=1', '-pix_fmt', 'yuv420p', clip]);
+  const up = (extra) => fetch(`${base}/api/assets?${new URLSearchParams({ kind: 'ai_video', usage_rights: 'owned', filename: 'veo.mp4', content_id: item.id, ...extra })}`, {
+    method: 'POST', headers: { 'Content-Type': 'video/mp4', 'X-CSRF-Token': token, Cookie: cookie }, body: fs.readFileSync(clip),
+  });
+  const refused = await up({});
+  assert.equal(refused.status, 422);
+  assert.match((await refused.json()).error.message, /no real or famous people/);
+  const saved = await up({ rules_ok: '1', generator: 'Google Veo 3.1 <script>' });
+  assert.equal(saved.status, 201);
+  const asset = (await saved.json()).data;
+  assert.deepEqual([asset.origin, asset.illustrative], ['generated', 1]);
+  assert.deepEqual(JSON.parse(asset.meta_json), { generator: 'Google Veo 3.1 script' }, 'the generator name is cleaned');
+  const studio = (await (await get(`/api/content/${item.id}/presenter`)).json()).data;
+  assert.match(studio.scenes[1].veoPrompt, /Vertical 9:16/);
+  assert.match(studio.veo.flowUrl, /^https:\/\/labs\.google\//);
+  assert.ok(studio.files.ai.some((a) => a.id === asset.id));
+});
+
+test('talking-point markers on a recording are validated at the server', async () => {
+  const wav = silentWav(2);
+  const up = (markers) => fetch(`${base}/api/assets?${new URLSearchParams({ kind: 'audio_narration', usage_rights: 'owned', voice_consent: '1', filename: 'narration.wav', markers })}`, {
+    method: 'POST', headers: { 'Content-Type': 'audio/wav', 'X-CSRF-Token': token, Cookie: cookie }, body: wav,
+  });
+  const tooMany = Array.from({ length: 21 }, (_, i) => (i + 1) / 20).join(',');
+  for (const bad of ['1.5,0.5', 'x', '0', '-1', '4000', '1,,2', tooMany]) {
+    const r = await up(bad);
+    assert.equal(r.status, 422, `markers "${bad.slice(0, 20)}" are rejected`);
+  }
+  const outside = await (await up('0.5,2.5')).json();
+  assert.match(outside.error.message, /inside the recording/);
+  const ok = await up('0.5,1.25');
+  assert.equal(ok.status, 201);
+  const saved = (await ok.json()).data;
+  assert.deepEqual(JSON.parse(saved.meta_json), { markers: [0.5, 1.25] });
+});

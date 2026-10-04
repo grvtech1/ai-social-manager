@@ -1,0 +1,45 @@
+// Start production from a calendar slot or a topic: create the content item and queue the
+// script → render → QC chain.
+import { createContentItem, getItem } from './store.js';
+import { enqueue } from '../jobs/queue.js';
+import { invalid, notFound } from '../core/errors.js';
+import { nowIso, parseJson, zonedTimeToUtc } from '../core/util.js';
+
+function startChain(db, contentId, instructions = null) {
+  return enqueue(db, { type: 'content.script', payload: { contentId, instructions, chain: true }, idempotencyKey: `script:${contentId}:${Date.now()}`, maxAttempts: 2 });
+}
+
+export function produceFromTopic(db, settings, topicId, { slotId = null } = {}) {
+  const topic = db.get('SELECT * FROM topics WHERE id = ?', topicId);
+  if (!topic) throw notFound('Topic');
+  if (topic.status === 'expired') throw invalid('This news topic has expired; pick a fresher one or reframe it as an explainer');
+  const hasEvidence = parseJson(topic.evidence_ids_json, []).length > 0;
+  const item = createContentItem(db, {
+    topicId, slotId, title: topic.title, series: topic.series ?? 'ai-in-30', pillar: topic.pillar, language: settings.audience.language,
+    platforms: settings.publishing.platforms, state: hasEvidence ? 'researched' : 'idea',
+  });
+  db.run("UPDATE topics SET status = 'selected', updated_at = ? WHERE id = ?", nowIso(), topicId);
+  const job = startChain(db, item.id);
+  return { item: getItem(db, item.id), jobId: job.id };
+}
+
+export function produceFromSlot(db, settings, slotId) {
+  const slot = db.get('SELECT * FROM calendar_slots WHERE id = ?', slotId);
+  if (!slot) throw notFound('Calendar slot');
+  if (slot.content_id) return { item: getItem(db, slot.content_id), existing: true };
+  if (!slot.topic_id) throw invalid('This slot has no topic yet', ['Pick a topic for it in the Calendar (or in Research → Topics → "Use in calendar").']);
+  const res = produceFromTopic(db, settings, slot.topic_id, { slotId });
+  const target = zonedTimeToUtc(slot.date, settings.publishing.postTimes.youtube, settings.publishing.timezone).toISOString();
+  db.run('UPDATE content_items SET scheduled_at = ? WHERE id = ?', target, res.item.id);
+  db.run("UPDATE calendar_slots SET content_id = ?, status = 'in_production', updated_at = ? WHERE id = ?", res.item.id, nowIso(), slotId);
+  return res;
+}
+
+export function regenerate(db, contentId, stage, { instructions = null } = {}) {
+  getItem(db, contentId);
+  const key = `${stage}:${contentId}:${Date.now()}`;
+  if (stage === 'script') return enqueue(db, { type: 'content.script', payload: { contentId, instructions, chain: true }, idempotencyKey: key, maxAttempts: 2 });
+  if (stage === 'render') return enqueue(db, { type: 'content.render', payload: { contentId, force: true, chain: true }, idempotencyKey: key, maxAttempts: 2 });
+  if (stage === 'qc') return enqueue(db, { type: 'content.qc', payload: { contentId }, idempotencyKey: key, maxAttempts: 2 });
+  throw invalid('Stage must be script, render or qc');
+}

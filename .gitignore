@@ -1,0 +1,21 @@
+node_modules/
+data/
+!data/.keep
+*.log
+.env
+.env.*
+samples/
+
+# Audit and agent scratch folders: fixture databases, a fixed test session key, logs with the PC name
+.unlazy/
+
+# Never commit these, wherever they turn up
+*.db
+*.db-wal
+*.db-shm
+*.pid
+session.key
+*.secret.json
+.keyfile
+*.jsonl
+*.tar.gz

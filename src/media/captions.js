@@ -1,0 +1,222 @@
+// Captions: short burned-in chunks (ASS, positioned in the caption safe zone) plus
+// sentence-level SRT/VTT files for platform upload and accessibility.
+import { measure, wrapText, hasDevanagari } from './fonts.js';
+import { W, H } from './slides.js';
+
+const words = (t) => String(t).split(/\s+/).filter(Boolean);
+
+const SENTENCE_END = /[.!?…]["'’)]*$/;
+
+/**
+ * Split narration into display chunks of ≤ maxWords words. With `fitsLine`, a chunk is closed
+ * before it would wrap, so burned-in captions stay on one line whenever a word allows it.
+ * Chunks follow the sentences: a sentence end always closes the chunk, and the word that ends
+ * a sentence may join a full chunk (one extra word, if it fits) rather than open the next
+ * caption on its own in front of another sentence.
+ */
+export function chunkNarration(narration, { maxWords, maxCharsPerLine, maxLines, fitsLine = null }) {
+  const out = [];
+  let current = [];
+  const flush = () => {
+    if (current.length) out.push(current.join(' '));
+    current = [];
+  };
+  for (const w of words(narration)) {
+    const candidate = [...current, w].join(' ');
+    const tooWide = fitsLine ? !fitsLine(candidate) : candidate.length > maxCharsPerLine * maxLines;
+    const closes = SENTENCE_END.test(w);
+    if (current.length && (current.length >= maxWords + (closes ? 1 : 0) || tooWide)) flush();
+    current.push(w);
+    if (closes || (/[:;,]$/.test(w) && current.length >= 2)) flush();
+  }
+  flush();
+  return out;
+}
+
+export function lineFitter(settings, frame) {
+  const size = settings.production.captions.fontSize;
+  const max = Math.min(frame.w, settings.production.captions.maxCharsPerLine * size * 0.62);
+  return (text) => measure(text, size, 700) <= max;
+}
+
+/** Distribute a scene's speech time over chunks by character weight (plus a per-word beat). */
+export function timeChunks(chunks, start, speechDuration) {
+  const weights = chunks.map((c) => c.replace(/\s/g, '').length + words(c).length * 2);
+  const total = weights.reduce((a, b) => a + b, 0) || 1;
+  let t = start;
+  return chunks.map((text, i) => {
+    const d = (speechDuration * weights[i]) / total;
+    const cue = { start: t, end: t + d, text };
+    t += d;
+    return cue;
+  });
+}
+
+/**
+ * Caption chunks timed by real word timestamps (one entry per script word of the scene).
+ * Each cue carries its words' times so the highlight follows the voice exactly.
+ */
+export function wordTimedCues(chunks, sceneWords, sceneEnd) {
+  const cues = [];
+  let k = 0;
+  for (const text of chunks) {
+    const n = words(text).length;
+    const ws = sceneWords.slice(k, k + n);
+    k += n;
+    if (!ws.length) continue;
+    cues.push({ start: ws[0].start, end: ws.at(-1).end, text, wordTimes: ws.map((w) => ({ start: w.start, end: w.end })) });
+  }
+  // Each cue stays up until the next one starts (no flicker in short pauses).
+  for (let i = 0; i < cues.length; i += 1) cues[i].end = Math.max(cues[i].end, i + 1 < cues.length ? cues[i + 1].start : Math.min(sceneEnd, cues[i].end + 0.6));
+  return cues;
+}
+
+/** One entry per whitespace-separated token (a heard "word" can occasionally hold two). */
+export function expandWords(ws) {
+  return ws.flatMap((w) => {
+    const parts = words(w.text);
+    if (parts.length <= 1) return parts.length ? [{ text: parts[0], start: w.start, end: w.end }] : [];
+    const step = (w.end - w.start) / parts.length;
+    return parts.map((text, i) => ({ text, start: w.start + i * step, end: w.start + (i + 1) * step }));
+  });
+}
+
+const LINE_CHARS = 42;
+const joinText = (ws) => ws.map((x) => x.text).join(' ');
+
+/** Wrap words into lines of ≤ 42 characters (a single longer word gets its own line). */
+const wrapLines = (ws) => ws.reduce((lines, w) => {
+  const last = lines.at(-1);
+  return last && joinText([...last, w]).length <= LINE_CHARS ? [...lines.slice(0, -1), [...last, w]] : [...lines, [w]];
+}, []);
+
+/**
+ * SRT/VTT cues from what was actually said, the way a subtitler breaks them: at most two lines
+ * of 42 characters, a new cue at each sentence end, and at a comma once a cue is half full —
+ * so no cue overflows into a one-word orphan. Every word is kept.
+ */
+export function spokenSentenceCues(spokenScenes) {
+  const toCue = (group) => ({ start: group[0].start, end: group.at(-1).end, text: wrapLines(group).map(joinText).join('\n') });
+  return spokenScenes.flatMap((ws) => {
+    const groups = ws.reduce((acc, w) => {
+      const open = acc.at(-1);
+      // Start a new cue when the open one is closed, or when this word would need a third line.
+      const group = open && !open.closed && wrapLines([...open.words, w]).length <= 2 ? { words: [...open.words, w] } : null;
+      const next = group ?? { words: [w] };
+      const closed = /[.!?…]["'’)]*$/.test(w.text) || (/[,;:]$/.test(w.text) && joinText(next.words).length >= 35);
+      return [...(group ? acc.slice(0, -1) : acc), { ...next, closed }];
+    }, []);
+    return groups.map((g) => toCue(g.words));
+  });
+}
+
+function srtTime(s) {
+  const ms = Math.max(0, Math.round(s * 1000));
+  const h = String(Math.floor(ms / 3_600_000)).padStart(2, '0');
+  const m = String(Math.floor((ms % 3_600_000) / 60_000)).padStart(2, '0');
+  const sec = String(Math.floor((ms % 60_000) / 1000)).padStart(2, '0');
+  return `${h}:${m}:${sec},${String(ms % 1000).padStart(3, '0')}`;
+}
+
+export function toSrt(cues) {
+  return cues.map((c, i) => `${i + 1}\n${srtTime(c.start)} --> ${srtTime(c.end)}\n${c.text}\n`).join('\n');
+}
+
+export function toVtt(cues) {
+  return `WEBVTT\n\n${cues.map((c) => `${srtTime(c.start).replace(',', '.')} --> ${srtTime(c.end).replace(',', '.')}\n${c.text}\n`).join('\n')}`;
+}
+
+/** Sentence-level cues (≤ 2 lines of 42 chars) for SRT/VTT export. */
+export function sentenceCues(sceneTimings) {
+  const cues = [];
+  for (const sc of sceneTimings) {
+    const sentences = (sc.narration.match(/[^.!?]+[.!?]*/g) ?? [sc.narration]).map((s) => s.trim()).filter(Boolean);
+    const pieces = sentences.flatMap((s) => (s.length <= 84 ? [s] : chunkNarration(s, { maxWords: 14, maxCharsPerLine: 42, maxLines: 2 })));
+    for (const cue of timeChunks(pieces, sc.start, sc.speech)) {
+      const lines = [];
+      let line = '';
+      for (const w of words(cue.text)) {
+        if ((line + ' ' + w).trim().length > 42 && line) {
+          lines.push(line);
+          line = w;
+        } else line = `${line} ${w}`.trim();
+      }
+      lines.push(line);
+      cues.push({ ...cue, text: lines.slice(0, 2).join('\n') });
+    }
+  }
+  return cues;
+}
+
+const assTime = (s) => {
+  const cs = Math.max(0, Math.round(s * 100));
+  return `${Math.floor(cs / 360000)}:${String(Math.floor((cs % 360000) / 6000)).padStart(2, '0')}:${String(Math.floor((cs % 6000) / 100)).padStart(2, '0')}.${String(cs % 100).padStart(2, '0')}`;
+};
+
+const assColour = (hex, alpha = '00') => `&H${alpha}${hex.slice(5, 7)}${hex.slice(3, 5)}${hex.slice(1, 3)}`.toUpperCase();
+const assEscape = (t) => String(t).replace(/\\/g, '＼').replace(/[{}]/g, '');
+
+/**
+ * Build the ASS file. Each chunk is pre-wrapped with our own measurement so the layout is
+ * exactly what QC checked. Returns {ass, issues} where issues lists chunks that do not fit.
+ */
+export function buildAss(cues, { settings, frame }) {
+  const cap = settings.production.captions;
+  const colors = settings.brand.colors;
+  const maxWidth = frame.w;
+  const issues = [];
+  const anyDeva = cues.some((c) => hasDevanagari(c.text));
+  const fontName = anyDeva ? 'Noto Sans Devanagari' : 'Inter';
+  const active = assColour(colors.accent);
+  const normal = assColour(colors.text);
+  const events = cues.flatMap((c, i) => {
+    const wrapped = wrapText(c.text, { size: cap.fontSize, weight: 700, maxWidth, maxLines: cap.maxLines });
+    if (wrapped.overflow) issues.push({ index: i, text: c.text, reason: 'does not fit the caption area' });
+    // Measured speech (your recordings) is allowed to run a little faster than estimated chunks.
+    const tooFast = c.text.replace(/\s/g, '').length / Math.max(0.01, c.end - c.start) > (c.wordTimes ? 28 : 22);
+    if (tooFast) issues.push({ index: i, text: c.text, reason: 'on screen too briefly to read comfortably', severity: 'warn' });
+    const widest = Math.max(...wrapped.lines.map((l) => measure(l, cap.fontSize, 700)));
+    if (widest > maxWidth) issues.push({ index: i, text: c.text, reason: 'wider than the safe area' });
+    const lineWords = wrapped.lines.map((l) => words(l));
+    const all = lineWords.flat();
+    if (!cap.highlightWord || all.length < 2) {
+      return [`Dialogue: 0,${assTime(c.start)},${assTime(c.end)},Caption,,0,0,0,,${wrapped.lines.map(assEscape).join('\\N')}`];
+    }
+    // One event per spoken word: the same text, with the current word in the accent colour.
+    // Real word times when the voice was measured (your recordings); otherwise estimated.
+    const word = c.wordTimes?.length === all.length
+      ? c.wordTimes.map((w, wi) => ({ start: w.start, end: wi + 1 < all.length ? c.wordTimes[wi + 1].start : c.end }))
+      : timeChunks(all, c.start, c.end - c.start);
+    return word.map((w, wi) => {
+      let n = -1;
+      const textOut = lineWords
+        .map((lw) => lw.map((t) => {
+          n += 1;
+          return n === wi ? `{\\c${active}}${assEscape(t)}{\\c${normal}}` : assEscape(t);
+        }).join(' '))
+        .join('\\N');
+      return `Dialogue: 0,${assTime(w.start)},${assTime(w.end)},Caption,,0,0,0,,${textOut}`;
+    });
+  });
+  const marginV = H - frame.captionBottom; // split screens: the caption sits on the seam
+  const marginL = settings.production.safeArea.left;
+  const marginR = settings.production.safeArea.right;
+  const ass = [
+    '[Script Info]',
+    'ScriptType: v4.00+',
+    `PlayResX: ${W}`,
+    `PlayResY: ${H}`,
+    'WrapStyle: 2',
+    'ScaledBorderAndShadow: yes',
+    '',
+    '[V4+ Styles]',
+    'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
+    `Style: Caption,${fontName},${cap.fontSize},${assColour(colors.text)},${assColour(colors.accent)},&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,6,2,2,${marginL},${marginR},${marginV},1`,
+    '',
+    '[Events]',
+    'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
+    ...events,
+    '',
+  ].join('\n');
+  return { ass, issues };
+}

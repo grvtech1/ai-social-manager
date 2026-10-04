@@ -1,0 +1,179 @@
+// Community: fetch comments (authorised APIs only), triage, draft replies for approval,
+// turn questions into topics, and prepare corrections when published facts go stale.
+import { z } from 'zod';
+import { youtubeAccessToken, youtubeComments, youtubeReply } from '../publishing/youtube.js';
+import { instagramComments, instagramReply, instagramToken } from '../publishing/instagram.js';
+import { getAccount } from '../publishing/oauth.js';
+import { aiConfigured, structuredCall, untrusted, UNTRUSTED_RULE } from '../ai/llm.js';
+import { conflict, invalid, notFound } from '../core/errors.js';
+import { getOps } from '../core/settings.js';
+import { newId, nowIso, parseJson, stripControl, truncate } from '../core/util.js';
+
+// English, Hinglish (Hindi in Roman letters) and Hindi: the audience writes in all three, and a
+// correction or a question must be seen whichever one it is in.
+const SPAM = /(https?:\/\/|www\.|\bdm me\b|\bcheck my (page|channel|profile)\b|\bfollow back\b|\bcrypto\b|\bforex\b|\binvest(ment)? (plan|opportunity)\b|\bwhats ?app (me|karo|kare)\b|\bearn \$?\d+|\b(paise|paisa) kama(o|ye|iye)\b|\bghar baithe\b)/i;
+const SENSITIVE = /\b(kill|suicide|self[- ]harm|rape|terror|nude|address is|phone number is|hate you|idiot|stupid|pagal|bewakoof|bevkoof|gadha|kutt[ae]|kamin[ae]|haram[iz]ad[ae]?|harami|chutiy[ae]|g[a]+ndu|madarchod|bh?enchod|mar ja)\b/i;
+const CORRECTION = /\b(wrong|incorrect|not true|false|outdated|mistake|actually|misleading|that'?s not|no longer|inaccurate|error|galat|gal[a]?t|sahi nahi[n]?|aisa nahi[n]?|puran[aie]|jhooth|jhoot)\b|(गलत|ग़लत|सही नहीं|झूठ)/i;
+// "kya baat hai" is praise, not a question.
+const HINGLISH_PRAISE = /\b(kya baat|shukriya|dhanyava+d|dhanyawa+d|bahut (acch?a|achh?a|badhiya|badiya|sahi)|badhiya|mast|zabardast|jabardast|kama+l|maza aa gaya|kaam aa gaya)\b|(धन्यवाद|शुक्रिया|बढ़िया)/i;
+const QUESTION = /\?|^(how|what|why|can|could|does|do|is|are|which|where|when|should|will)\b|\b(kya|kaise|kaisa|kyun|kyu|kyon|kab|kaha+n?|kaun|kitn[aei]|bata (do|de|dijiye)|batao|bataiye)\b|(क्या|कैसे|क्यों|कब|कहाँ|कहां|कौन|कितना|बताओ)/i;
+const PRAISE = /\b(thanks|thank you|great|love|helpful|awesome|nice|useful|amazing|good one)\b/i;
+
+export function classifyComment(text) {
+  const t = String(text ?? '');
+  if (SENSITIVE.test(t)) return 'sensitive';
+  if (SPAM.test(t)) return 'spam';
+  if (CORRECTION.test(t)) return 'correction';
+  if (/\bkya baat\b/i.test(t)) return 'praise';
+  if (QUESTION.test(t.trim())) return 'question';
+  if (PRAISE.test(t) || HINGLISH_PRAISE.test(t)) return 'praise';
+  return 'other';
+}
+
+function insertComment(db, c) {
+  const exists = c.remoteId ? db.get('SELECT id FROM comments WHERE platform = ? AND remote_comment_id = ?', c.platform, c.remoteId) : null;
+  if (exists) return false;
+  const category = classifyComment(c.text);
+  db.run(
+    `INSERT INTO comments (id, platform, post_id, remote_comment_id, author, text, published_at, fetched_at, category, status, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    newId('cmt'), c.platform, c.postId ?? null, c.remoteId ?? null, truncate(stripControl(c.author ?? ''), 80), truncate(stripControl(c.text), 2000), c.publishedAt ?? null, nowIso(), category,
+    ['spam', 'sensitive'].includes(category) ? 'flagged' : 'new', c.source
+  );
+  return true;
+}
+
+export async function fetchComments({ db, secrets, settings, log = () => {} }) {
+  if (!settings.community.fetchComments) return { skipped: 'comment fetching is off (Setup → Community)' };
+  const posts = db.all("SELECT * FROM posts WHERE state = 'published' AND remote_id IS NOT NULL AND published_at >= ?", new Date(Date.now() - 30 * 86400_000).toISOString());
+  let added = 0;
+  for (const post of posts) {
+    if (getAccount(db, post.platform).status !== 'connected') continue;
+    try {
+      let items;
+      if (post.platform === 'youtube') items = await youtubeComments({ accessToken: await youtubeAccessToken({ db, secrets }), videoId: post.remote_id });
+      else if (/^\d+$/.test(post.remote_id)) {
+        const t = await instagramToken({ db, secrets });
+        items = await instagramComments({ token: t.access_token, version: settings.publishing.instagram.graphVersion, mediaId: post.remote_id });
+      } else continue;
+      for (const c of items) if (insertComment(db, { ...c, platform: post.platform, postId: post.id, source: 'api' })) added += 1;
+    } catch (err) {
+      log(`comments for ${post.platform} ${post.remote_id}: ${err.message}`, null, 'warn');
+    }
+  }
+  return { added };
+}
+
+/** Paste comments when the API is not connected: one per line, optional "author: text". */
+export function importComments(db, { platform, postId = null, text }) {
+  if (!['youtube', 'instagram'].includes(platform)) throw invalid('Choose a platform');
+  const lines = String(text ?? '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(0, 500);
+  let added = 0;
+  for (const line of lines) {
+    const m = line.match(/^([^:]{1,40}):\s+(.+)$/);
+    if (insertComment(db, { platform, postId, author: m ? m[1] : null, text: m ? m[2] : line, source: 'manual_import', remoteId: `manual:${newId('m')}` })) added += 1;
+  }
+  return { added };
+}
+
+const TEMPLATES = {
+  question: 'Good question! Short answer: [your answer]. I may turn this into a full video — thanks for asking.',
+  correction: 'Thanks for flagging this — I\'m checking the source now and will post a correction if it\'s wrong.',
+  praise: 'Thank you! Glad it was useful.',
+  other: 'Thanks for watching!',
+};
+
+const replySchema = z.object({ reply: z.string().min(2).max(500), needsHumanFacts: z.boolean() });
+
+export async function draftReply({ db, secrets, settings, commentId, jobId = null }) {
+  const c = db.get('SELECT * FROM comments WHERE id = ?', commentId);
+  if (!c) throw notFound('Comment');
+  if (['spam', 'sensitive'].includes(c.category)) throw conflict('Flagged comments are not auto-drafted', 'Review it yourself; hide or ignore spam in the platform app.');
+  let reply = TEMPLATES[c.category] ?? TEMPLATES.other;
+  let method = 'template';
+  if (aiConfigured(settings) && !getOps(db).paused.paidGeneration) {
+    const post = c.post_id ? db.get('SELECT v.package_json FROM posts p JOIN content_versions v ON v.id = p.version_id WHERE p.id = ?', c.post_id) : null;
+    const pkg = parseJson(post?.package_json, null);
+    const res = await structuredCall({
+      db, secrets, settings, task: 'comments', schemaName: 'reply.v1', schema: replySchema, effort: 'low', jobId,
+      system: [`You draft short, kind, accurate replies for "${settings.brand.name}". Tone: ${settings.brand.tone}.`, UNTRUSTED_RULE, 'Only state facts present in the video summary. If the answer needs facts you do not have, write a placeholder like [check] and set needsHumanFacts. Never argue, never promise, no links, no hashtags.'].join('\n'),
+      user: [pkg ? untrusted('video', { kind: 'published video summary' }, `TITLE: ${pkg.topic.title}\nTAKEAWAY: ${pkg.topic.takeaway}\nCLAIMS: ${pkg.claims.map((x) => x.text).join(' | ')}`) : 'VIDEO: unknown', untrusted('comment', { category: c.category }, c.text)].join('\n\n'),
+    });
+    reply = res.data.reply;
+    method = `ai:${res.provider}`;
+  }
+  db.run("UPDATE comments SET draft_reply = ?, status = 'drafted' WHERE id = ?", reply, commentId);
+  return { reply, method };
+}
+
+export function updateComment(db, id, { status, draft_reply: draft }) {
+  const c = db.get('SELECT * FROM comments WHERE id = ?', id);
+  if (!c) throw notFound('Comment');
+  if (status && !['new', 'drafted', 'approved', 'ignored', 'flagged'].includes(status)) throw invalid('Unknown status');
+  if (status === 'approved' && !(draft ?? c.draft_reply)) throw invalid('Write a reply before approving it');
+  db.run('UPDATE comments SET status = COALESCE(?, status), draft_reply = COALESCE(?, draft_reply) WHERE id = ?', status ?? null, draft === undefined ? null : truncate(String(draft), 500), id);
+  return db.get('SELECT * FROM comments WHERE id = ?', id);
+}
+
+/** Send an approved reply (job handler, non-idempotent: guarded by status). */
+export async function sendReply({ db, secrets, settings, commentId }) {
+  const c = db.get('SELECT * FROM comments WHERE id = ?', commentId);
+  if (!c) throw notFound('Comment');
+  if (c.status !== 'approved') throw conflict('Only approved replies are sent');
+  if (c.source !== 'api' || !c.remote_comment_id) throw conflict('This comment was imported manually; reply in the platform app');
+  const claimed = Number(db.run("UPDATE comments SET status = 'sending' WHERE id = ? AND status = 'approved'", commentId).changes ?? 0);
+  if (!claimed) return { skipped: true };
+  try {
+    let remote;
+    if (c.platform === 'youtube') remote = await youtubeReply({ accessToken: await youtubeAccessToken({ db, secrets }), parentId: c.remote_comment_id, text: c.draft_reply });
+    else {
+      const t = await instagramToken({ db, secrets });
+      remote = await instagramReply({ token: t.access_token, version: settings.publishing.instagram.graphVersion, commentId: c.remote_comment_id, text: c.draft_reply });
+    }
+    db.run("UPDATE comments SET status = 'sent', reply_remote_id = ? WHERE id = ?", remote ?? null, commentId);
+    return { sent: true };
+  } catch (err) {
+    db.run("UPDATE comments SET status = 'approved' WHERE id = ?", commentId);
+    throw err;
+  }
+}
+
+export function topicFromComment(db, settings, commentId) {
+  const c = db.get('SELECT * FROM comments WHERE id = ?', commentId);
+  if (!c) throw notFound('Comment');
+  const id = newId('top');
+  db.run(
+    `INSERT INTO topics (id, title, pillar, series, audience, problem, kind, status, label, origin, demand_json, created_at, updated_at)
+     VALUES (?, ?, 'tutorial', 'ai-in-30', ?, ?, 'evergreen', 'candidate', 'audience_requested', 'audience_question', ?, ?, ?)`,
+    id, truncate(c.text.replace(/\s+/g, ' '), 120), settings.audience.segments.join(', '), truncate(c.text, 200), JSON.stringify({ audienceQuestions: 1, commentId }), nowIso(), nowIso()
+  );
+  db.run("UPDATE comments SET status = CASE WHEN status = 'new' THEN 'drafted' ELSE status END WHERE id = ?", commentId);
+  return db.get('SELECT * FROM topics WHERE id = ?', id);
+}
+
+/** A published fact turned out wrong: find affected posts and draft platform-appropriate fixes. */
+export function createCorrection(db, { evidenceId = null, claimText = null, reason }) {
+  if (!reason || (!evidenceId && !claimText)) throw invalid('Give the evidence or claim and why it is wrong');
+  const versions = db.all('SELECT v.id, v.content_id, v.package_json FROM content_versions v');
+  const affected = [];
+  for (const v of versions) {
+    const pkg = parseJson(v.package_json, null);
+    if (!pkg) continue;
+    const hit = pkg.claims.filter((cl) => (evidenceId && pkg.sources.some((s) => s.evidenceId === evidenceId && cl.sourceIds.includes(s.id))) || (claimText && cl.text.toLowerCase().includes(String(claimText).toLowerCase())));
+    if (!hit.length) continue;
+    const posts = db.all("SELECT id, platform, remote_url, state FROM posts WHERE version_id = ? AND state IN ('published', 'uploaded_private')", v.id);
+    affected.push({ contentId: v.content_id, versionId: v.id, title: pkg.topic.title, claims: hit.map((h) => h.text), posts });
+  }
+  const live = affected.filter((a) => a.posts.length);
+  const subject = claimText ?? (evidenceId ? db.get('SELECT title FROM evidence WHERE id = ?', evidenceId)?.title : '');
+  const draft = {
+    pinnedComment: `Correction: ${truncate(subject, 120)} — ${truncate(reason, 200)}. Thanks to everyone who flagged it.`,
+    youtubeDescriptionNote: `CORRECTION (${new Date().toISOString().slice(0, 10)}): ${truncate(reason, 300)}`,
+    instagramCaptionNote: `Correction: ${truncate(reason, 300)} (edit the caption in the Instagram app — the API cannot edit captions)`,
+    followUpTopic: `Correction: ${truncate(subject, 80)}`,
+    unpublishAdvice: live.length ? 'If the error could mislead viewers, consider making the video private until corrected.' : null,
+  };
+  const id = newId('corr');
+  db.run('INSERT INTO corrections (id, evidence_id, claim_text, reason, affected_json, draft_json, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', id, evidenceId, truncate(subject ?? '', 300), truncate(reason, 600), JSON.stringify(affected), JSON.stringify(draft), 'review_required', nowIso());
+  if (evidenceId) db.run("UPDATE evidence SET status = 'disputed', check_note = ? WHERE id = ?", `Correction opened: ${truncate(reason, 160)}`, evidenceId);
+  return { id, affected, draft };
+}

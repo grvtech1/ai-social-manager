@@ -1,0 +1,189 @@
+// Content items, immutable versions and version-bound approvals.
+import fs from 'node:fs';
+import { canonicalJson, newId, nowIso, parseJson, sha256, sha256File } from '../core/util.js';
+import { conflict, invalid, notFound } from '../core/errors.js';
+import { transition } from './states.js';
+import { validatePackage } from './package-schema.js';
+
+export function packageHash(pkg) {
+  return sha256(canonicalJson(pkg));
+}
+
+export function createContentItem(db, { topicId = null, slotId = null, title, series, pillar, language = 'en', platforms = ['youtube', 'instagram'], sample = false, sampleLabel = null, state = 'idea' }) {
+  const id = newId('cnt');
+  const now = nowIso();
+  db.run(
+    `INSERT INTO content_items (id, topic_id, slot_id, title, series, pillar, language, state, target_platforms_json, sample, sample_label, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    id, topicId, slotId, title, series, pillar, language, state, JSON.stringify(platforms), sample ? 1 : 0, sampleLabel, now, now
+  );
+  db.run('INSERT INTO state_transitions (content_id, from_state, to_state, reason, actor, at) VALUES (?, NULL, ?, ?, ?, ?)', id, state, 'created', 'system', now);
+  return getItem(db, id);
+}
+
+export function getItem(db, id) {
+  const row = db.get('SELECT * FROM content_items WHERE id = ?', id);
+  if (!row) throw notFound('Content item');
+  return { ...row, targetPlatforms: parseJson(row.target_platforms_json, []) };
+}
+
+export function getVersion(db, versionId) {
+  const row = db.get('SELECT * FROM content_versions WHERE id = ?', versionId);
+  if (!row) throw notFound('Content version');
+  return { ...row, package: JSON.parse(row.package_json) };
+}
+
+export function currentVersion(db, contentId) {
+  const item = getItem(db, contentId);
+  return item.current_version_id ? getVersion(db, item.current_version_id) : null;
+}
+
+/**
+ * Store a new immutable version. Any active approval is revoked, scheduled posts for older
+ * versions are cancelled and the item returns to 'scripted' so it must be rendered, checked
+ * and reviewed again — material edits after approval always need a new review.
+ */
+export function addVersion(db, contentId, pkg, { createdBy, note = null, actor = 'system' }) {
+  const check = validatePackage(pkg);
+  if (!check.ok) throw invalid('The content package is invalid', check.issues);
+  const value = check.value;
+  return db.tx(() => {
+    const item = getItem(db, contentId);
+    const inFlight = db.get("SELECT platform, state FROM posts WHERE content_id = ? AND state IN ('uploading', 'needs_reconciliation', 'scheduled_remote', 'processing_remote')", contentId);
+    if (inFlight) {
+      throw conflict(
+        `Cannot edit while a ${inFlight.platform} post is ${inFlight.state.replace(/_/g, ' ')}`,
+        inFlight.state === 'scheduled_remote' ? 'The old version is already scheduled on YouTube: unschedule it in YouTube Studio, then use Check platform on the Publishing page.' : 'Wait for publishing or reconciliation to finish (Publishing page).'
+      );
+    }
+    const last = db.get('SELECT MAX(version_no) AS n FROM content_versions WHERE content_id = ?', contentId);
+    const versionNo = (last?.n ?? 0) + 1;
+    const id = newId('ver');
+    const hash = packageHash(value);
+    const now = nowIso();
+    db.run(
+      'INSERT INTO content_versions (id, content_id, version_no, package_json, content_hash, created_by, change_note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      id, contentId, versionNo, JSON.stringify(value), hash, createdBy, note, now
+    );
+    db.run('UPDATE content_items SET current_version_id = ?, title = ?, updated_at = ? WHERE id = ?', id, value.topic.title, now, contentId);
+
+    const hadApproval = Boolean(item.approved_version_id);
+    if (hadApproval) {
+      db.run("UPDATE approvals SET revoked_at = ?, revoked_reason = ? WHERE content_id = ? AND decision = 'approved' AND revoked_at IS NULL", now, `superseded by v${versionNo}`, contentId);
+      db.run('UPDATE content_items SET approved_version_id = NULL WHERE id = ?', contentId);
+      db.run("UPDATE posts SET state = 'cancelled', last_error = ?, updated_at = ? WHERE content_id = ? AND state IN ('pending', 'scheduled', 'missed')", `Cancelled: content edited (v${versionNo}) after approval`, now, contentId);
+    }
+    if (['idea', 'researched', 'scripted', 'rendered', 'review_required', 'approved', 'scheduled', 'failed', 'rejected', 'expired'].includes(item.state)) {
+      const reason = hadApproval ? `Edited after approval (v${versionNo}) — new review required` : note ?? `Version ${versionNo} created`;
+      transition(db, contentId, 'scripted', { reason, actor });
+    }
+    db.audit(actor, 'content.version', contentId, { versionNo, createdBy, hash });
+    return getVersion(db, id);
+  });
+}
+
+export function listContent(db, { state = null, limit = 200 } = {}) {
+  const rows = state
+    ? db.all('SELECT * FROM content_items WHERE state = ? ORDER BY updated_at DESC LIMIT ?', state, limit)
+    : db.all("SELECT * FROM content_items WHERE state != 'cancelled' ORDER BY updated_at DESC LIMIT ?", limit);
+  return rows.map((r) => ({ ...r, targetPlatforms: parseJson(r.target_platforms_json, []) }));
+}
+
+export function latestRender(db, versionId, status = 'succeeded') {
+  return db.get('SELECT * FROM renders WHERE version_id = ? AND status = ? ORDER BY created_at DESC, rowid DESC LIMIT 1', versionId, status);
+}
+
+export function latestQc(db, versionId) {
+  const row = db.get('SELECT * FROM qc_reports WHERE version_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1', versionId);
+  return row ? { ...row, checks: JSON.parse(row.checks_json) } : null;
+}
+
+export function activeApproval(db, contentId) {
+  return db.get("SELECT * FROM approvals WHERE content_id = ? AND decision = 'approved' AND revoked_at IS NULL ORDER BY created_at DESC, rowid DESC LIMIT 1", contentId);
+}
+
+export function contentDetail(db, id) {
+  const item = getItem(db, id);
+  const versions = db.all('SELECT id, version_no, content_hash, created_by, change_note, created_at FROM content_versions WHERE content_id = ? ORDER BY version_no DESC', id);
+  const version = item.current_version_id ? getVersion(db, item.current_version_id) : null;
+  const render = version ? latestRender(db, version.id) ?? db.get('SELECT * FROM renders WHERE version_id = ? ORDER BY created_at DESC LIMIT 1', version.id) : null;
+  return {
+    item,
+    version,
+    versions,
+    render: render ? { ...render, timings: parseJson(render.timings_json), probe: parseJson(render.probe_json), assets: parseJson(render.assets_json, []) } : null,
+    qc: version ? latestQc(db, version.id) : null,
+    approvals: db.all('SELECT * FROM approvals WHERE content_id = ? ORDER BY created_at DESC', id).map((a) => ({ ...a, acknowledged: parseJson(a.acknowledged_json, []) })),
+    // upload_session_json holds resumable-upload URLs that accept bytes without auth: never expose.
+    posts: db.all('SELECT * FROM posts WHERE content_id = ? ORDER BY created_at DESC', id).map(({ upload_session_json: _s, ...p }) => p),
+    exports: db.all('SELECT id, version_id, dir_path, created_at FROM exports WHERE content_id = ? ORDER BY created_at DESC', id),
+    transitions: db.all('SELECT from_state, to_state, reason, actor, at FROM state_transitions WHERE content_id = ? ORDER BY id DESC LIMIT 50', id),
+    costs: db.get('SELECT ROUND(COALESCE(SUM(COALESCE(actual_usd, estimated_usd)), 0), 4) AS usd FROM cost_ledger WHERE content_id = ?', id).usd,
+  };
+}
+
+/** Verify the stored version and rendered file are byte-for-byte what was reviewed. */
+export async function verifyIntegrity(db, versionId, render) {
+  const version = getVersion(db, versionId);
+  if (packageHash(version.package) !== version.content_hash) {
+    throw conflict('Stored content does not match its recorded hash', 'Create a new version and review it again.');
+  }
+  if (render) {
+    if (!render.video_path || !fs.existsSync(render.video_path)) throw conflict('The rendered video file is missing', 'Render again.');
+    const actual = await sha256File(render.video_path);
+    if (actual !== render.video_sha256) throw conflict('The rendered video changed on disk after rendering', 'Render again and re-review.');
+  }
+  return version;
+}
+
+export async function approve(db, contentId, { versionId, acknowledged = [], reviewer = 'owner', note = null, minutesSpent = null }) {
+  const item = getItem(db, contentId);
+  if (item.state !== 'review_required') throw conflict(`Only items in review can be approved (this one is "${item.state}")`);
+  if (item.current_version_id !== versionId) throw conflict('A newer version exists. Review the current version.');
+  const render = latestRender(db, versionId);
+  if (!render) throw conflict('This version has no successful render');
+  await verifyIntegrity(db, versionId, render);
+  const qc = latestQc(db, versionId);
+  if (!qc || qc.render_id !== render.id) throw conflict('Quality checks have not run on the latest render', 'Run QC first.');
+  if (qc.result === 'fail') throw conflict('Quality checks have blocking failures', 'Fix the failed checks, then re-run QC.');
+  const ack = new Set(acknowledged);
+  const missing = qc.checks.filter((c) => (c.status === 'warn' || c.status === 'manual') && !ack.has(c.id)).map((c) => c.id);
+  if (missing.length) throw invalid('Every warning and manual check must be acknowledged before approval', missing);
+  const version = getVersion(db, versionId);
+  return db.tx(() => {
+    const current = getItem(db, contentId);
+    if (current.state !== 'review_required' || current.current_version_id !== versionId || latestRender(db, versionId)?.id !== render.id) {
+      throw conflict('The content or render changed while approval was being checked', 'Review the current version and render again.');
+    }
+    const id = newId('apr');
+    db.run(
+      `INSERT INTO approvals (id, content_id, version_id, render_id, content_hash, video_sha256, decision, reviewer, note, acknowledged_json, minutes_spent, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'approved', ?, ?, ?, ?, ?)`,
+      id, contentId, versionId, render.id, version.content_hash, render.video_sha256, reviewer, note, JSON.stringify([...ack]),
+      Number.isFinite(Number(minutesSpent)) && Number(minutesSpent) > 0 ? Math.min(600, Math.round(Number(minutesSpent))) : null, nowIso()
+    );
+    db.run('UPDATE content_items SET approved_version_id = ?, updated_at = ? WHERE id = ?', versionId, nowIso(), contentId);
+    transition(db, contentId, 'approved', { reason: `Approved v${version.version_no}`, actor: reviewer });
+    db.audit(reviewer, 'content.approve', contentId, { versionId, hash: version.content_hash, video: render.video_sha256 });
+    return db.get('SELECT * FROM approvals WHERE id = ?', id);
+  });
+}
+
+export function reject(db, contentId, { reason, reviewer = 'owner' }) {
+  if (!reason || !String(reason).trim()) throw invalid('Give a reason so the next draft can improve');
+  const item = getItem(db, contentId);
+  return db.tx(() => {
+    if (item.current_version_id) {
+      const version = getVersion(db, item.current_version_id);
+      db.run(
+        `INSERT INTO approvals (id, content_id, version_id, content_hash, decision, reviewer, note, created_at) VALUES (?, ?, ?, ?, 'rejected', ?, ?, ?)`,
+        newId('apr'), contentId, version.id, version.content_hash, reviewer, String(reason).slice(0, 500), nowIso()
+      );
+    }
+    db.run("UPDATE approvals SET revoked_at = ?, revoked_reason = 'rejected' WHERE content_id = ? AND decision = 'approved' AND revoked_at IS NULL", nowIso(), contentId);
+    db.run('UPDATE content_items SET approved_version_id = NULL WHERE id = ?', contentId);
+    db.run("UPDATE posts SET state = 'cancelled', last_error = 'Content rejected', updated_at = ? WHERE content_id = ? AND state IN ('pending', 'scheduled', 'missed')", nowIso(), contentId);
+    transition(db, contentId, 'rejected', { reason: String(reason).slice(0, 300), actor: reviewer });
+    return getItem(db, contentId);
+  });
+}

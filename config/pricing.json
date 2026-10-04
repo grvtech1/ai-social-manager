@@ -1,0 +1,40 @@
+{
+  "_note": "USD. Anthropic rates are first-party API prices from the claude-api reference cached 2026-09-25 — verify at https://claude.com/pricing before relying on them. Rates set to null are unknown: paid calls that need them are blocked until you enter a rate in Setup → Budget.",
+  "anthropic": {
+    "claude-opus-5-5": {
+      "inputPerMTok": 4,
+      "outputPerMTok": 20
+    },
+    "claude-sonnet-5-5": {
+      "inputPerMTok": 2,
+      "outputPerMTok": 10
+    },
+    "claude-haiku-4-5": {
+      "inputPerMTok": 1,
+      "outputPerMTok": 5
+    },
+    "claude-fable-5-1": {
+      "inputPerMTok": 10,
+      "outputPerMTok": 50
+    }
+  },
+  "openai_tts": {
+    "perMillionChars": null
+  },
+  "elevenlabs": {
+    "perThousandChars": null
+  },
+  "image_generation": {
+    "perImage": 0.041,
+    "model": "gpt-image-2",
+    "size": "1024x1536",
+    "quality": "medium",
+    "_note": "GPT Image 2, 1024x1536 portrait, medium quality = $0.041 per image (low $0.005, high $0.165), from https://developers.openai.com/api/docs/guides/image-generation fetched 2026-10-02. Re-check before relying on it."
+  },
+  "local": {
+    "sapi": 0,
+    "piper": 0,
+    "template": 0,
+    "upload": 0
+  }
+}

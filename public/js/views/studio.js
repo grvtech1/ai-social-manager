@@ -1,0 +1,339 @@
+import { api, act, html, raw, mount, badge, fmtDate, ago, money, modal, toast, state, field, esc } from '../lib.js';
+import { openEditor, openAssetUpload } from './studio-editor.js';
+import { openPresenter, openRecorder } from './presenter.js';
+import { openTeleprompter } from './teleprompter.js';
+
+const ACTIVE = new Set(['idea', 'researched', 'scripted', 'rendered', 'uploading']);
+const LOCKED_UI = new Set(['approved', 'scheduled', 'uploading', 'published']);
+
+export async function render(el, [selectedId]) {
+  let filter = '';
+  let timer = null;
+
+  async function drawList() {
+    const items = await api('GET', `/api/content${filter ? `?state=${filter}` : ''}`);
+    const listEl = el.querySelector('#content-list');
+    mount(listEl, items.length ? html`${items.map((c) => html`<button class="list-item ${c.id === selectedId ? 'active' : ''}" data-id="${c.id}" type="button"><div class="spread"><strong>${c.title}</strong></div><div class="row small">${badge(c.state)}${c.sample ? html`<span class="badge info">sample</span>` : ''}<span class="muted">${ago(c.updated_at)}</span></div></button>`)}` : html`<div class="empty">No content yet. Start from the <a href="#/calendar">Calendar</a> or <a href="#/research">Research</a>.</div>`);
+    listEl.querySelectorAll('[data-id]').forEach((b) => {
+      b.onclick = () => {
+        location.hash = `#/studio/${b.dataset.id}`;
+      };
+    });
+  }
+
+  async function drawDetail() {
+    const box = el.querySelector('#detail');
+    if (!selectedId) {
+      mount(box, html`<div class="empty">Select an item to review it.</div>`);
+      return;
+    }
+    const [d, jobs] = await Promise.all([api('GET', `/api/content/${selectedId}`), api('GET', `/api/content/${selectedId}/jobs`)]);
+    const { item, version, render: r, qc, urls } = d;
+    const pkg = version?.package;
+    // A video waiting for your recording is not "working" — it needs you.
+    const waiting = /^Waiting for /.test(item.state_reason ?? '');
+    const busy = (ACTIVE.has(item.state) && !waiting) || jobs.some((j) => ['queued', 'running'].includes(j.status));
+    const canApprove = item.state === 'review_required' && qc && qc.result !== 'fail' && qc.render_id === r?.id;
+    const approved = ['approved', 'scheduled', 'published', 'failed'].includes(item.state) && item.approved_version_id;
+    const mode = state.settings?.publishing.mode;
+    mount(box, html`
+      <div class="card">
+        <div class="spread">
+          <div>
+            <h1>${item.title}</h1>
+            <div class="row small">${badge(item.state)} ${version ? html`<span class="badge">v${version.version_no} · ${version.created_by}</span>` : ''} ${item.sample ? html`<span class="badge info">${item.sample_label ?? 'Sample content'}</span>` : ''} <span class="muted">cost so far ${money(d.costs)}</span></div>
+            ${item.state_reason ? html`<p class="muted small">${item.state_reason}</p>` : ''}
+            ${item.scheduled_at ? html`<p class="small">Planned: ${fmtDate(item.scheduled_at)} (${state.tz})</p>` : ''}
+          </div>
+          <div class="row">
+            ${canApprove ? html`<button class="btn primary" data-act="approve">Approve v${version.version_no}</button>` : ''}
+            ${pkg && !['uploading', 'published'].includes(item.state) ? html`<button class="btn" data-act="edit">Edit</button>` : ''}
+            ${pkg ? html`<button class="btn" data-act="regen">Regenerate…</button>` : ''}
+            ${['review_required', 'rendered', 'scripted', 'approved', 'scheduled'].includes(item.state) ? html`<button class="btn" data-act="reject">Reject</button>` : ''}
+            <button class="btn" data-act="reschedule">Reschedule</button>
+            ${approved ? html`<button class="btn" data-act="export">Export package</button>` : ''}
+            ${approved && mode !== 'export_only' ? html`<button class="btn primary" data-act="publish">Publish…</button>` : ''}
+            ${approved ? html`<button class="btn" data-act="manual">Record manual post</button>` : ''}
+            ${pkg && !LOCKED_UI.has(item.state) ? html`<button class="btn" data-act="presenter">Presenter &amp; clips</button><button class="btn" data-act="record">Record voice / camera</button><button class="btn" data-act="prompter" title="One line at a time at the top of the screen, right under your camera">Teleprompter</button>` : ''}
+            <button class="btn" data-act="upload">Add narration / media</button>
+            <button class="btn" data-act="image">AI image…</button>
+            ${pkg && (item.language ?? 'en') === 'en' ? html`<button class="btn" data-act="variant">Hinglish version</button>` : ''}
+            ${!['published', 'uploading', 'cancelled'].includes(item.state) ? html`<button class="btn ghost" data-act="cancel">Cancel item</button>` : ''}
+          </div>
+        </div>
+        ${busy ? html`<div class="alert info"><span>Working: ${jobs.filter((j) => ['queued', 'running'].includes(j.status)).map((j) => `${j.type} (${j.status}${j.last_event ? `: ${j.last_event}` : ''})`).join(' · ') || item.state}</span><span class="muted small">auto-refreshing</span></div>` : ''}
+        ${jobs.filter((j) => j.status === 'failed' || j.status === 'paused').slice(0, 2).map((j) => html`<div class="alert ${j.status === 'paused' ? 'warn' : 'danger'}"><span>${j.type} ${j.status}: ${j.last_error}</span><a class="btn sm" href="#/operations">Jobs</a></div>`)}
+      </div>
+      ${pkg ? html`
+      <div class="review">
+        <div>
+          <div class="card">
+            ${urls?.video ? html`<div class="phone"><video controls preload="metadata" src="${urls.video}" ${urls.cover ? raw(`poster="${esc(urls.cover)}"`) : ''}>${urls.vtt ? html`<track kind="captions" src="${urls.vtt}" srclang="en" label="Captions">` : ''}</video></div>
+              <p class="small muted">${r.duration_s?.toFixed(1)}s · ${r.tts_provider} · rendered ${fmtDate(r.finished_at)}${r.reused_from ? ' (reused)' : ''}</p>
+              <div class="row small"><a href="${urls.video}" download>MP4</a> · <a href="${urls.srt}" download>SRT</a> · <a href="${urls.vtt}" download>VTT</a> · <a href="${urls.cover}" download>Cover</a></div>`
+              : html`<div class="empty">${r?.status === 'failed' ? `Render failed: ${r.error}` : 'Not rendered yet.'}</div>`}
+            ${urls?.scenes?.length ? html`<h3>Scenes</h3><div class="scene-strip">${urls.scenes.map((u, i) => html`<a href="${u}" target="_blank" rel="noopener"><img src="${u}" alt="Scene ${i + 1}" loading="lazy"></a>`)}</div>` : ''}
+          </div>
+        </div>
+        <div class="card">
+          <div class="tabs" id="detail-tabs"></div>
+          <div id="detail-body"></div>
+        </div>
+      </div>` : html`<div class="empty">The script is being drafted…</div>`}
+    `);
+
+    const actions = {
+      approve: () => openApprove(d),
+      edit: () => openEditor(d, refresh),
+      regen: () => openRegen(item, refresh),
+      reject: () => openReject(item, refresh),
+      reschedule: () => openReschedule(item, refresh),
+      export: (b) => act(b, async () => {
+        const x = await api('POST', `/api/content/${item.id}/export`);
+        modal('Export ready', html`<p>Everything you need for a manual upload is in:</p><pre>${x.dir}</pre><p class="small">Contents: video.mp4, cover.png, captions.srt/.vtt, youtube/, instagram/, script.md, sources.md, checklist.md and manifest.json (status: <strong>EXPORTED — NOT PUBLISHED</strong>).</p><p class="small">After you upload, use “Record manual post” so analytics can follow it.</p>`.toString());
+      }),
+      publish: () => openPublish(item, refresh),
+      manual: () => openManual(item, refresh),
+      upload: () => openAssetUpload(item, refresh),
+      presenter: () => openPresenter(item, refresh),
+      record: () => openRecorder(item, pkg, refresh),
+      prompter: () => openTeleprompter(pkg),
+      image: () => openImageGen(item, refresh),
+      variant: (b) => {
+        if (confirm('Create a Hinglish version of this video? The AI drafts it from the same sources; you then record the narration (the built-in voices speak English only).')) {
+          act(b, async () => {
+            const r = await api('POST', `/api/content/${item.id}/variant`, { language: 'hinglish' });
+            location.hash = `#/studio/${r.contentId}`;
+          }, 'Hinglish draft queued');
+        }
+      },
+      cancel: (b) => {
+        if (confirm('Cancel this item? It will leave the pipeline.')) act(b, () => api('POST', `/api/content/${item.id}/cancel`).then(refresh), 'Cancelled');
+      },
+    };
+    box.querySelectorAll('[data-act]').forEach((b) => {
+      b.onclick = () => actions[b.dataset.act](b);
+    });
+    if (pkg) drawTabs(box, d, refresh);
+    clearTimeout(timer);
+    if (busy) timer = setTimeout(() => refresh().catch(() => {}), 5000);
+  }
+
+  function openApprove(d) {
+    const needs = d.qc.checks.filter((c) => c.status === 'warn' || c.status === 'manual');
+    // Decisions that are the same for every video can be remembered so QC stops asking.
+    const rememberable = { 'assets.voice': 'Accept this voice for future videos', 'disclosure.ai': 'Always accept the standard AI-voice disclosure' };
+    const close = modal(`Approve v${d.version.version_no}`, html`
+      <p>Approval is tied to this exact version (hash <code>${d.version.content_hash.slice(0, 12)}…</code>) and video file. Any later edit needs a new review.</p>
+      ${needs.length ? html`<p><strong>Acknowledge each item:</strong></p>${needs.map((c) => html`<label class="check field"><input type="checkbox" data-ack="${c.id}"><span><strong>${c.label}</strong> ${badge(c.status)}<div class="small">${c.detail}</div>${c.fix ? html`<div class="help">${c.fix}</div>` : ''}</span></label>${rememberable[c.id] ? html`<label class="check field small indent"><input type="checkbox" data-remember="${c.id}"><span>${rememberable[c.id]} <span class="muted">(change later in Setup → Review)</span></span></label>` : ''}`)}` : html`<div class="alert good">All checks passed.</div>`}
+      ${field({ label: 'Note (optional)', name: 'note', type: 'textarea' })}
+      ${field({ label: 'Minutes you spent on this video (optional)', name: 'minutes', type: 'number', help: 'Recording, reviewing, fixing. Used for the time-per-video and cost-per-result numbers in Analytics.' })}
+      <button class="btn primary" data-go type="button">Approve</button>`.toString(), {
+      onMount: (body) => {
+        const go = body.querySelector('[data-go]');
+        const boxes = [...body.querySelectorAll('[data-ack]')];
+        const sync = () => { go.disabled = boxes.some((b) => !b.checked); };
+        boxes.forEach((b) => b.addEventListener('change', sync));
+        sync();
+        go.onclick = () => act(go, async () => {
+          const remember = [...body.querySelectorAll('[data-remember]:checked')].map((b) => b.dataset.remember);
+          const minutes = Number(body.querySelector('[name=minutes]').value);
+          await api('POST', `/api/content/${d.item.id}/approve`, { versionId: d.version.id, acknowledged: boxes.map((b) => b.dataset.ack), note: body.querySelector('[name=note]').value || null, remember, ...(minutes > 0 ? { minutesSpent: minutes } : {}) });
+          if (remember.length) window.dispatchEvent(new Event('app:settings-changed'));
+          close();
+          await refresh();
+        }, 'Approved');
+      },
+    });
+  }
+
+  async function refresh() {
+    await Promise.all([drawList(), drawDetail()]);
+  }
+
+  mount(el, html`
+    <div class="view-head"><div><h1>Studio &amp; review</h1><p class="muted">Script → render → QC → your approval → export or publish. Every approval is bound to one exact version.</p></div>
+      <select id="state-filter" aria-label="Filter by state"><option value="">All active</option>${['review_required', 'approved', 'scheduled', 'published', 'failed', 'rejected', 'cancelled'].map((s) => html`<option value="${s}">${s.replace(/_/g, ' ')}</option>`)}</select></div>
+    <div class="studio"><div class="list" id="content-list"></div><div id="detail"></div></div>`);
+  el.querySelector('#state-filter').onchange = (e) => {
+    filter = e.target.value;
+    drawList();
+  };
+  await refresh();
+  return { destroy: () => clearTimeout(timer) };
+}
+
+function drawTabs(box, d, refresh) {
+  const body = box.querySelector('#detail-body');
+  const pkg = d.version.package;
+  const timings = d.render?.timings?.scenes ?? [];
+  const views = {
+    qc: () => d.qc ? html`
+      <div class="spread"><div>QC ${badge(d.qc.result)} <span class="muted small">${fmtDate(d.qc.created_at)}</span></div><span class="small muted">fail blocks approval · warn/manual need acknowledgement</span></div>
+      ${['fail', 'warn', 'manual', 'pass'].flatMap((s) => d.qc.checks.filter((c) => c.status === s)).map((c) => html`<div class="qc-item"><span class="dot ${c.status}" title="${c.status}"></span><div><strong>${c.label}</strong> <span class="muted small">${c.group}</span><div class="small">${c.detail}</div>${c.fix && c.status !== 'pass' ? html`<div class="help">Fix: ${c.fix}</div>` : ''}</div></div>`)}`
+      : html`<div class="empty">QC has not run on this version yet.</div>`,
+    script: () => html`
+      <p><strong>Question:</strong> ${pkg.topic.question}<br><strong>Takeaway:</strong> ${pkg.topic.takeaway}<br><span class="muted small">Audience: ${pkg.topic.audience} · Series: ${pkg.topic.series} · ${pkg.generation.method}${pkg.generation.model ? ` (${pkg.generation.model})` : ''}</span></p>
+      <h3>Hook options</h3>
+      <ol>${pkg.hooks.map((h, i) => html`<li>${i === pkg.recommendedHook ? html`<strong>${h.text}</strong> <span class="badge good">recommended</span>` : h.text} <span class="badge">${h.angle}</span><div class="help">${h.rationale}</div></li>`)}</ol>
+      <p class="small">Why: ${pkg.hookRationale}</p>
+      <h3>Storyboard</h3>
+      <div class="table-wrap"><table><thead><tr><th>#</th><th>Time</th><th>Role</th><th>Narration</th><th>On screen</th></tr></thead><tbody>
+      ${pkg.scenes.map((s, i) => html`<tr><td>${i + 1}</td><td class="nowrap small">${timings[i] ? `${timings[i].start.toFixed(1)}–${timings[i].end.toFixed(1)}s` : `~${Math.round(s.narration.split(/\s+/).length / (state.settings?.production.wordsPerSecond ?? 2.5))}s est.`}</td><td>${s.role}</td><td>${s.narration}${s.claimIds.length ? html`<div class="help">claims: ${s.claimIds.join(', ')}</div>` : ''}${!['hook', 'cta'].includes(s.role) && s.visual.type !== 'media' && !['uploading', 'published'].includes(d.item.state) ? html`<div><button class="btn sm ghost" data-rewrite="${s.id}" type="button">Rewrite with AI…</button></div>` : ''}</td><td class="small"><span class="badge">${s.visual.type}</span> ${s.visual.headline ?? s.visual.heading ?? s.visual.value ?? s.visual.label ?? ''}</td></tr>`)}
+      </tbody></table></div>
+      ${pkg.demo.instructions.length ? html`<h3>Demonstration to record${pkg.demo.required ? ' (required)' : ''}</h3><ul>${pkg.demo.instructions.map((x) => html`<li>${x}</li>`)}</ul>` : ''}
+      <p><strong>Cover:</strong> ${pkg.cover.text} · <strong>CTA:</strong> ${pkg.cta.text}</p>`,
+    metadata: () => html`
+      <h3>YouTube Shorts</h3>
+      <p><strong>${pkg.platforms.youtube.title}</strong> <span class="muted small">${pkg.platforms.youtube.title.length}/100</span></p>
+      <pre>${pkg.platforms.youtube.description}</pre>
+      <p class="small">Tags: ${pkg.platforms.youtube.tags.join(', ')} · Altered/synthetic content: <strong>${pkg.platforms.youtube.containsSyntheticMedia ? 'Yes' : 'No'}</strong></p>
+      <h3>Instagram Reels</h3>
+      <pre>${pkg.platforms.instagram.caption}</pre>
+      <p class="small">Hashtags (${pkg.platforms.instagram.hashtags.length}): ${pkg.platforms.instagram.hashtags.join(' ')} · AI label: <strong>${pkg.platforms.instagram.isAiGenerated ? 'On' : 'Off'}</strong></p>
+      <h3>Disclosures</h3>
+      <p class="small">Synthetic voice: ${pkg.disclosures.syntheticVoice ? 'yes' : 'no'} · AI images: ${pkg.disclosures.aiGeneratedVisuals ? 'yes' : 'no'} · Illustrative visuals: ${pkg.disclosures.illustrativeVisuals ? 'yes' : 'no'} · Sponsorship: ${pkg.disclosures.sponsorship ?? 'none'}</p>`,
+    sources: () => html`
+      <h3>Claims</h3>
+      ${pkg.claims.length ? html`<table><thead><tr><th>ID</th><th>Claim</th><th>Type</th><th>Sources</th></tr></thead><tbody>${pkg.claims.map((c) => html`<tr><td>${c.id}</td><td>${c.text}</td><td>${badge(c.type === 'rumor' ? 'fail' : c.type === 'advice' ? '' : c.type === 'confirmed_fact' ? 'pass' : 'warn', c.type.replace(/_/g, ' '))}</td><td>${c.sourceIds.join(', ') || '—'}</td></tr>`)}</tbody></table>` : html`<p class="muted">No factual claims (advice only).</p>`}
+      <h3>Sources</h3>
+      ${pkg.sources.length ? html`<ul>${pkg.sources.map((s) => html`<li><strong>${s.id}</strong> ${s.publisher} — <a href="${s.url}" target="_blank" rel="noopener noreferrer">${s.title}</a><div class="help">published ${s.publishedAt ? fmtDate(s.publishedAt, false) : 'not stated'} · retrieved ${s.retrievedAt ? fmtDate(s.retrievedAt) : '—'} · ${s.verifiedAt ? `confirmed ${fmtDate(s.verifiedAt, false)}` : 'needs a manual check'}${s.evidenceId ? ' · tracked evidence' : ''}</div></li>`)}</ul>` : html`<p class="muted">None.</p>`}`,
+    history: () => html`
+      <h3>Versions</h3><table><tbody>${d.versions.map((v) => html`<tr><td>v${v.version_no}</td><td>${v.created_by}</td><td class="small">${v.change_note ?? ''}</td><td class="small nowrap">${fmtDate(v.created_at)}</td><td><code class="small">${v.content_hash.slice(0, 10)}</code></td></tr>`)}</tbody></table>
+      <h3>Approvals</h3>${d.approvals.length ? html`<table><tbody>${d.approvals.map((a) => html`<tr><td>${badge(a.decision === 'approved' ? (a.revoked_at ? 'cancelled' : 'approved') : 'rejected', a.revoked_at ? `revoked (${a.revoked_reason})` : a.decision)}</td><td>${a.reviewer}</td><td class="small">${a.note ?? ''}</td><td class="small nowrap">${fmtDate(a.created_at)}</td></tr>`)}</tbody></table>` : html`<p class="muted small">None yet.</p>`}
+      <h3>Posts</h3>${d.posts.length ? html`<table><tbody>${d.posts.map((p) => html`<tr><td>${p.platform}</td><td>${badge(p.state)}</td><td class="small">${p.remote_url ? html`<a href="${p.remote_url}" target="_blank" rel="noopener noreferrer">${p.remote_url}</a>` : p.last_error ?? ''}${p.recovery_hint ? html`<div class="help">${p.recovery_hint}</div>` : ''}</td></tr>`)}</tbody></table>` : html`<p class="muted small">Not published.</p>`}
+      <h3>Exports</h3>${d.exports.length ? html`<ul>${d.exports.map((x) => html`<li class="small"><code>${x.dir_path}</code> · ${fmtDate(x.created_at)}</li>`)}</ul>` : html`<p class="muted small">None.</p>`}
+      <h3>State history</h3><table><tbody>${d.transitions.map((t) => html`<tr><td class="small nowrap">${fmtDate(t.at)}</td><td>${t.from_state ?? '—'} → <strong>${t.to_state}</strong></td><td class="small">${t.reason ?? ''}</td><td class="small muted">${t.actor}</td></tr>`)}</tbody></table>`,
+  };
+  const tabsEl = box.querySelector('#detail-tabs');
+  const names = [['qc', 'Quality checks'], ['script', 'Script & storyboard'], ['metadata', 'Platform metadata'], ['sources', 'Sources & claims'], ['history', 'History']];
+  tabsEl.innerHTML = names.map(([k, l], i) => `<button type="button" data-tab="${k}" class="${i === 0 ? 'active' : ''}">${l}</button>`).join('');
+  const show = (k) => {
+    tabsEl.querySelectorAll('button').forEach((b) => b.classList.toggle('active', b.dataset.tab === k));
+    mount(body, views[k]());
+  };
+  tabsEl.querySelectorAll('button').forEach((b) => {
+    b.onclick = () => show(b.dataset.tab);
+  });
+  body.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-rewrite]');
+    if (b) openRewrite(d, b.dataset.rewrite, refresh);
+  });
+  show('qc');
+}
+
+function openRewrite(d, sceneId, refresh) {
+  const n = d.version.package.scenes.findIndex((s) => s.id === sceneId) + 1;
+  const close = modal(`Rewrite scene ${n} with AI`, html`<p class="small">Only this scene changes (narration and on-screen visual); its sourced claims stay the same. A new version is created and re-rendered, then QC runs again. Needs an AI provider.</p>
+    ${field({ label: 'What should change?', name: 'instructions', type: 'textarea', help: 'e.g. "Use an example from a college assignment" or "Make the bullets shorter".' })}
+    <button class="btn primary" data-go type="button">Rewrite</button>`.toString(), {
+    onMount: (m) => {
+      m.querySelector('[data-go]').onclick = (e) => act(e.target, async () => {
+        await api('POST', `/api/content/${d.item.id}/scenes/${sceneId}/regenerate`, { instructions: m.querySelector('[name=instructions]').value });
+        close();
+        await refresh();
+      }, 'Rewriting in the background');
+    },
+  });
+}
+
+async function openImageGen(item, refresh) {
+  const c = await api('GET', '/api/images/config');
+  const ready = c.priced && c.keyConfigured;
+  const close = modal('Generate an AI image (optional, paid)', html`
+    <p class="small">For illustrations only — never real people, real product screens or real events. The image is saved as an asset, labelled <strong>“AI-generated illustration”</strong> on screen, and the video is disclosed as containing AI images (Instagram AI label on). Model: <code>${c.model}</code>, ${c.size}, ${c.quality}.</p>
+    ${ready ? html`<p class="small">Price per image: ${c.perImage} (counted against your budget).</p>` : html`<div class="alert info"><span>${!c.keyConfigured ? 'Add an OpenAI key in Setup → Secrets. ' : ''}${!c.priced ? 'Set image_generation.perImage in config/pricing.json so spending can be capped.' : ''}</span></div>`}
+    ${field({ label: 'Describe the image', name: 'prompt', type: 'textarea', help: 'Subject, style and composition, e.g. "flat illustration of a student sorting puzzle pieces labelled with words, purple and teal".' })}
+    <button class="btn primary" data-go type="button" ${ready ? '' : 'disabled'}>Generate</button>`.toString(), {
+    onMount: (m) => {
+      m.querySelector('[data-go]').onclick = (e) => act(e.target, async () => {
+        e.target.textContent = 'Generating (up to a minute)…';
+        await api('POST', '/api/images/generate', { prompt: m.querySelector('[name=prompt]').value, contentId: item.id });
+        close();
+        await refresh();
+      }, 'Image added — insert it with Edit → "Insert a real media scene" (label: AI-generated illustration)');
+    },
+  });
+}
+
+function openRegen(item, refresh) {
+  const close = modal('Regenerate a stage', html`
+    ${field({ label: 'Stage', name: 'stage', type: 'select', value: 'script', options: [{ value: 'script', label: 'Script (new draft → render → QC)' }, { value: 'render', label: 'Render again (same script)' }, { value: 'qc', label: 'Re-run quality checks (re-checks sources)' }] })}
+    ${field({ label: 'Instructions for the AI (script stage only)', name: 'instructions', type: 'textarea', help: 'e.g. "Make the hook a question" or "Use a student example". Ignored for template drafts.' })}
+    <button class="btn primary" data-go type="button">Start</button>`.toString(), {
+    onMount: (body) => {
+      body.querySelector('[data-go]').onclick = (e) => act(e.target, async () => {
+        await api('POST', `/api/content/${item.id}/regenerate`, { stage: body.querySelector('[name=stage]').value, instructions: body.querySelector('[name=instructions]').value || null });
+        close();
+        await refresh();
+      }, 'Queued');
+    },
+  });
+}
+
+function openReject(item, refresh) {
+  const close = modal('Reject', html`${field({ label: 'Why? (kept for learning)', name: 'reason', type: 'textarea' })}<button class="btn danger" data-go type="button">Reject</button>`.toString(), {
+    onMount: (body) => {
+      body.querySelector('[data-go]').onclick = (e) => act(e.target, async () => {
+        await api('POST', `/api/content/${item.id}/reject`, { reason: body.querySelector('[name=reason]').value });
+        close();
+        await refresh();
+      }, 'Rejected');
+    },
+  });
+}
+
+function splitLocal(iso) {
+  if (!iso) return { date: '', time: state.settings?.publishing.postTimes.youtube ?? '18:30' };
+  const d = new Date(iso);
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: state.tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(d).map((p) => [p.type, p.value]));
+  return { date: `${parts.year}-${parts.month}-${parts.day}`, time: `${parts.hour}:${parts.minute}` };
+}
+
+function openReschedule(item, refresh) {
+  const cur = splitLocal(item.scheduled_at);
+  const close = modal('Reschedule', html`<p class="small">Time zone: ${state.tz}. Moves any scheduled posts too.</p><div class="grid g2">${field({ label: 'Date', name: 'date', type: 'date', value: cur.date })}${field({ label: 'Time', name: 'time', type: 'time', value: cur.time })}</div><button class="btn primary" data-go type="button">Save</button>`.toString(), {
+    onMount: (body) => {
+      body.querySelector('[data-go]').onclick = (e) => act(e.target, async () => {
+        await api('POST', `/api/content/${item.id}/reschedule`, { date: body.querySelector('[name=date]').value, time: body.querySelector('[name=time]').value });
+        close();
+        await refresh();
+      }, 'Rescheduled');
+    },
+  });
+}
+
+function openPublish(item, refresh) {
+  const cur = splitLocal(item.scheduled_at);
+  const platforms = state.settings.publishing.platforms;
+  const close = modal('Publish approved version', html`
+    <p class="small">Uses the official APIs with the connected accounts. Every safety gate (approval hash, emergency stop, freshness re-check) runs again at publish time. The computer must be on at the scheduled time.</p>
+    ${platforms.map((p) => html`<label class="check field"><input type="checkbox" name="pf" value="${p}" checked><span>${p === 'youtube' ? 'YouTube Shorts' : 'Instagram Reels'}</span></label>`)}
+    <label class="check field"><input type="checkbox" name="now"><span>Publish now (otherwise at the date/time below)</span></label>
+    <div class="grid g2">${field({ label: 'Date', name: 'date', type: 'date', value: cur.date })}${field({ label: `Time (${state.tz})`, name: 'time', type: 'time', value: cur.time })}</div>
+    <button class="btn primary" data-go type="button">Schedule</button>`.toString(), {
+    onMount: (body) => {
+      body.querySelector('[data-go]').onclick = (e) => act(e.target, async () => {
+        const pf = [...body.querySelectorAll('[name=pf]:checked')].map((x) => x.value);
+        const now = body.querySelector('[name=now]').checked;
+        await api('POST', `/api/content/${item.id}/publish`, { platforms: pf, ...(now ? {} : { date: body.querySelector('[name=date]').value, time: body.querySelector('[name=time]').value }) });
+        close();
+        await refresh();
+      }, 'Publishing scheduled');
+    },
+  });
+}
+
+function openManual(item, refresh) {
+  const close = modal('Record a manual post', html`<p class="small">For videos you uploaded yourself from the export. Recorded as “reported by you”, not verified by the app.</p>${field({ label: 'Platform', name: 'platform', type: 'select', options: [{ value: 'youtube', label: 'YouTube' }, { value: 'instagram', label: 'Instagram' }] })}${field({ label: 'Post URL', name: 'url', type: 'url' })}<button class="btn primary" data-go type="button">Save</button>`.toString(), {
+    onMount: (body) => {
+      body.querySelector('[data-go]').onclick = (e) => act(e.target, async () => {
+        await api('POST', `/api/content/${item.id}/manual-post`, { platform: body.querySelector('[name=platform]').value, url: body.querySelector('[name=url]').value });
+        close();
+        await refresh();
+      }, 'Recorded');
+    },
+  });
+}
+
+export { toast };

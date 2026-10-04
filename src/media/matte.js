@@ -1,0 +1,282 @@
+// Studio background for your own camera clips. A portrait-matting model (MODNet, Apache-2.0,
+// ~25 MB, runs on this PC) separates you from the room; you are colour-graded and placed on a
+// designed, out-of-focus studio backdrop in the brand colours. Your face, voice and lip-sync are
+// exactly as recorded; only the room behind you changes (and the descriptions say so).
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { paths } from '../config.js';
+import { ffmpeg, locateFfmpeg, probe } from './ffmpeg.js';
+import { HAZE, darkLevel, hazeFilter } from './haze.js';
+import { STUDIO_MATCH, matchPlan, studioLightSvg } from './studio-match.js';
+import { svgToPng } from './slides.js';
+import { IntegrationError } from '../core/errors.js';
+import { canonicalJson, sha256, sha256File } from '../core/util.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+export const MATTE_MODEL = 'Xenova/modnet';
+// Matte size and rate: 256×448 at 15 fps keeps hair edges clean (scaled up and softened) at
+// ~0.3 s a frame on a laptop CPU; the in-between frames are blended.
+const MATTE = { width: 256, height: 448, fps: 15 };
+const FPS = 30;
+export const STUDIO_PIPELINE_VERSION = 'studio-sdr-709-v2';
+export const STUDIO_GRADES = Object.freeze({
+  neutral: 'null',
+  crisp: 'eq=contrast=1.035:saturation=1.025,unsharp=5:5:0.25',
+  warm: 'eq=brightness=0.03:contrast=1.05:saturation=1.08:gamma=1.04,colorbalance=rs=0.03:gs=0.01:bs=-0.03',
+  // After the haze measured in the clip is taken out (haze.js): local contrast, then fine detail.
+  clear: 'unsharp=13:13:0.5:13:13:0,unsharp=5:5:0.35',
+});
+
+// How the cut-out edge is finished: matte values under `cut` become background, `gain` brings
+// the solid part back to full, and a small blur softens the edge. A bright room behind a
+// darker person glows into their outline, so that edge is first pulled in by one matte pixel
+// (`erode`, about 4 px of the picture) and cut harder; a wall far brighter than you (a window,
+// white tiles in daylight) glows twice as deep, and is pulled in by two.
+export const MATTE_EDGES = Object.freeze({
+  normal: { erode: 0, cut: 32, gain: 1.16, blur: 1.4 },
+  tight: { erode: 1, cut: 90, gain: 1.55, blur: 2 },
+  tightest: { erode: 2, cut: 90, gain: 1.55, blur: 2.2 },
+});
+const BRIGHT_ROOM = 35; // the room is this much brighter than you (0-255)
+const GLARING_ROOM = 80;
+
+/** The edge finish for a clip, from the brightness of you and of the room behind you. */
+export function edgeFor({ youLuma = null, roomLuma = null } = {}) {
+  if (!Number.isFinite(youLuma) || !Number.isFinite(roomLuma)) return 'normal';
+  const brighter = roomLuma - youLuma;
+  return brighter >= GLARING_ROOM ? 'tightest' : brighter >= BRIGHT_ROOM ? 'tight' : 'normal';
+}
+
+export function studioCacheKey(videoHash, settings, grade = 'neutral') {
+  if (!Object.hasOwn(STUDIO_GRADES, grade)) throw new IntegrationError('Unknown studio colour profile');
+  const filter = grade === 'clear' ? { after: STUDIO_GRADES.clear, haze: HAZE, match: STUDIO_MATCH } : STUDIO_GRADES[grade];
+  return sha256(canonicalJson({ videoHash, grade, filter, backdrop: studioBackdropSvg(settings), matte: MATTE, model: MATTE_MODEL, pipeline: STUDIO_PIPELINE_VERSION })).slice(0, 32);
+}
+
+/**
+ * What "clear" does for this clip: the haze filter measured in it (null for a normal clip,
+ * which then only gets the gentle "crisp" look). A failed measurement counts as no haze.
+ */
+export async function clearPlan(video, log = () => {}) {
+  const dark = await darkLevel(video).catch((err) => {
+    log(`haze measurement skipped (${String(err.message).slice(0, 160)})`, null, 'warn');
+    return Number.NaN;
+  });
+  const haze = hazeFilter(dark);
+  log(haze ? `clear haze: the clip's blacks sit at ${dark} (16 = black), corrected` : `clear haze: blacks are normal (${dark}), nothing to remove`);
+  return { haze, filter: haze ? `${haze},${STUDIO_GRADES.clear}` : STUDIO_GRADES.crisp };
+}
+
+export const matteModelReady = () => fs.existsSync(path.join(paths.models, ...MATTE_MODEL.split('/'), 'onnx', 'model.onnx'));
+
+function runWorker(input, { timeoutMs, log }) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [path.join(here, 'matte-worker.mjs')], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    let buf = '';
+    let stderr = '';
+    let done = null;
+    let error = null;
+    const timer = setTimeout(() => {
+      child.kill();
+      reject(new IntegrationError('Studio background (cut-out) timed out', { retryable: true }));
+    }, timeoutMs);
+    child.stdout.on('data', (d) => {
+      buf += d;
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i).trim();
+        buf = buf.slice(i + 1);
+        if (!line.startsWith('{')) continue;
+        try {
+          const ev = JSON.parse(line);
+          if (ev.event === 'done') done = ev;
+          if (ev.event === 'error') error = ev.message;
+          if (ev.event === 'progress' && ev.frames % 150 === 0) log(`studio background: ${ev.frames} frames cut out`);
+        } catch {
+          // ignore non-JSON library output
+        }
+      }
+    });
+    child.stderr.on('data', (d) => { stderr = (stderr + d).slice(-3000); });
+    child.on('error', (e) => {
+      clearTimeout(timer);
+      reject(new IntegrationError(`The cut-out could not start: ${e.message}`));
+    });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      if (code !== 0 || error || !done) reject(new IntegrationError(`Studio background failed: ${(error ?? stderr).slice(0, 300)}`, { hint: 'The cut-out model (~25 MB) downloads on first use — check the internet connection.' }));
+      else resolve(done);
+    });
+    child.stdin.end(JSON.stringify(input));
+  });
+}
+
+/**
+ * The designed studio backdrop (1080×1920, blurred like a shallow depth of field): charcoal
+ * wall with acoustic panels, a warm lamp on the left, a shelf with a brand-accent light strip.
+ */
+export function studioBackdropSvg(settings) {
+  const accent = settings.brand.colors.accent;
+  const panels = [0, 1, 2, 3].flatMap((c) => [0, 1, 2].map((r) => `<rect x="${110 + c * 225}" y="${150 + r * 250}" width="200" height="225" rx="10" fill="#2e333d" stroke="#1d2027" stroke-width="10"/>`)).join('');
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920"><defs>
+<linearGradient id="wall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#262a33"/><stop offset="1" stop-color="#14161c"/></linearGradient>
+<radialGradient id="lamp" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="#ffcf8a" stop-opacity="0.95"/><stop offset="0.35" stop-color="#ffb066" stop-opacity="0.45"/><stop offset="1" stop-color="#ffb066" stop-opacity="0"/></radialGradient>
+<radialGradient id="strip" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="${accent}" stop-opacity="0.55"/><stop offset="1" stop-color="${accent}" stop-opacity="0"/></radialGradient>
+<radialGradient id="vig" cx="0.5" cy="0.45" r="0.75"><stop offset="0.55" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="0.55"/></radialGradient>
+<filter id="dof" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="16"/></filter></defs>
+<rect width="1080" height="1920" fill="url(#wall)"/>
+<g filter="url(#dof)">${panels}
+<rect x="0" y="1180" width="1080" height="740" fill="#181a20"/>
+<ellipse cx="200" cy="820" rx="300" ry="300" fill="url(#lamp)"/>
+<path d="M150 760 L250 760 L280 860 L120 860 Z" fill="#f2c98f"/><rect x="190" y="860" width="20" height="110" fill="#8a6a45"/>
+<rect x="90" y="968" width="260" height="14" rx="4" fill="#3a3f4a"/><rect x="700" y="1000" width="330" height="16" rx="4" fill="#3a3f4a"/>
+<ellipse cx="865" cy="1022" rx="230" ry="60" fill="url(#strip)"/>
+<rect x="720" y="905" width="70" height="95" rx="8" fill="#e8e8e8" opacity="0.8"/><rect x="830" y="880" width="90" height="120" rx="6" fill="#3d4f7a"/>
+<circle cx="965" cy="930" r="48" fill="#2f5a3a"/><circle cx="1000" cy="905" r="38" fill="#386b45"/><rect x="950" y="950" width="50" height="50" rx="6" fill="#ddd"/></g>
+<rect width="1080" height="1920" fill="url(#vig)"/></svg>`;
+}
+
+/** The filter graph that lays you over the studio as graded by `look` (inputs: clip, matte, backdrop). */
+function plainGraph({ W, H, edge, look }) {
+  const { erode, cut, gain, blur } = edge;
+  return [
+    `[1:v]${'erosion,'.repeat(erode)}scale=${W}:${H}:flags=bicubic,framerate=fps=${FPS},lut=y='clip((val-${cut})*${gain},0,255)',gblur=sigma=${blur},format=gray[m]`,
+    `[0:v]scale=${W}:${H}:out_color_matrix=bt709:out_range=tv,format=yuv444p,setsar=1,fps=${FPS},settb=1/${FPS},setpts=N,${look},scale=in_color_matrix=bt709:in_range=tv:out_range=pc,format=rgb24[p0]`,
+    '[p0][m]alphamerge[p]',
+    `[2:v]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},setsar=1,format=rgb24[bg]`,
+    '[bg][p]overlay=0:0:shortest=1:format=rgb,scale=in_range=pc:out_range=tv:out_color_matrix=bt709,format=yuv420p[v]',
+  ].join(';');
+}
+
+/**
+ * The same, matched to the studio's light (studio-match.js): your tones and colour graded, the
+ * lamp-side light laid over you, the blurred room wrapped over your outline, and a fine grain
+ * over the whole picture. Extra inputs: 3 = the light layer, 4 = the backdrop blurred.
+ */
+function matchedGraph({ W, H, edge, look, match }) {
+  const { erode, cut, gain, blur } = edge;
+  const cover = `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},setsar=1,format=gbrp`;
+  return [
+    `[1:v]${'erosion,'.repeat(erode)}scale=${W}:${H}:flags=bicubic,framerate=fps=${FPS},lut=y='clip((val-${cut})*${gain},0,255)',gblur=sigma=${blur},format=gray,split=2[m][m2]`,
+    `[0:v]scale=${W}:${H}:out_color_matrix=bt709:out_range=tv,format=yuv444p,setsar=1,fps=${FPS},settb=1/${FPS},setpts=N,${look},${match.yuv},scale=in_color_matrix=bt709:in_range=tv:out_range=pc,format=gbrp,${match.rgb}[p0]`,
+    `[3:v]${cover}[lt]`,
+    `[p0][lt]blend=all_mode=softlight:all_opacity=${match.light}:shortest=1[p1]`,
+    // Light wrap, inside your outline only: your own pixels take on the blurred room, fully (`wrap`)
+    // on the outline and fading over the blur's width. A bright wall glows into your outline, and once
+    // you are graded darker that glow shows as a pale rim: this is what takes it away. Laying the blurred
+    // room over the finished picture instead drew a ring where it met the sharp room.
+    `[4:v]${cover}[soft]`,
+    `[m2]scale=iw/4:ih/4,gblur=sigma=${match.wrapBlur},negate,scale=${W}:${H}:flags=bilinear,format=gray,lut=y='min(val*${match.wrapGain},255)*${match.wrap}',format=gbrp[band]`,
+    '[p1][soft][band]maskedmerge[p2]',
+    '[p2][m]alphamerge[p]',
+    `[2:v]${cover}[bg]`,
+    `[bg][p]overlay=0:0:shortest=1:format=gbrp,scale=in_range=pc:out_range=tv:out_color_matrix=bt709,format=yuv420p${match.grain > 0 ? `,noise=c0s=${match.grain}:c0f=t+u` : ''}[v]`,
+  ].join(';');
+}
+
+/** The two still layers the match needs, written next to the backdrop: [light, blurred backdrop]. */
+async function matchLayers({ dir, backdrop, W, H, shade = 1 }) {
+  const light = path.join(dir, 'studio_light.png');
+  const soft = path.join(dir, 'studio_backdrop_soft.png');
+  fs.writeFileSync(light, svgToPng(studioLightSvg(W, H)));
+  try {
+    // Blurred, and shaded: next to the lamp the unshaded room laid a bright haze over your cheek.
+    await ffmpeg(['-i', backdrop, '-vf', `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},gblur=sigma=45,format=rgb24,lutrgb=r='val*${shade}':g='val*${shade}':b='val*${shade}'`, '-frames:v', '1', soft], { cwd: dir });
+  } catch (err) {
+    // The caller only cleans up the layers it was handed: remove what was already written.
+    fs.rmSync(light, { force: true });
+    fs.rmSync(soft, { force: true });
+    throw err;
+  }
+  return [light, soft];
+}
+
+/**
+ * You (colour-graded) over the backdrop, through the matte: scaled up, blended to 30 fps,
+ * edges tightened a little (no halo from a bright wall) and softened. With `match`, you are
+ * also graded and lit to sit in the studio. Audio is kept as is.
+ */
+export async function composeStudio({ dir, video, matte, backdrop, out, grade = 'neutral', colour = null, edge = 'normal', match = null }) {
+  if (!Object.hasOwn(STUDIO_GRADES, grade)) throw new IntegrationError('Unknown studio colour profile');
+  // `colour`: the filter already worked out for this clip (the "clear" plan); else the grade's own.
+  const look = colour ?? (grade === 'clear' ? (await clearPlan(video)).filter : STUDIO_GRADES[grade]);
+  const info = await probe(video);
+  const v = info.streams.find((s) => s.codec_type === 'video');
+  if (['smpte2084', 'arib-std-b67'].includes(v.color_transfer)) throw new IntegrationError('The studio compositor needs an SDR recording', { hint: 'Export an SDR version of this HDR clip before adding the studio background.' });
+  const rot = Number(v.side_data_list?.find((d) => d.rotation !== undefined)?.rotation ?? 0);
+  const [w, h] = Math.abs(rot) % 180 === 90 ? [v.height, v.width] : [v.width, v.height];
+  const even = (n) => Math.round(n / 2) * 2;
+  const frame = { W: even(w), H: even(h), edge: MATTE_EDGES[edge] ?? MATTE_EDGES.normal, look };
+  // The stills loop for ever, so every still and the output are cut at the clip's length. A clip
+  // with no sound (one that went through the jump cuts) gives `-shortest` nothing to stop at, and
+  // the matched graph then ran on until the disk filled. Without a known length there is no match.
+  const seconds = Number(info.format?.duration);
+  const timed = Number.isFinite(seconds) && seconds > 0;
+  const matching = match && timed ? match : null;
+  const layers = matching ? await matchLayers({ dir, backdrop, W: frame.W, H: frame.H, shade: matching.wrapShade ?? 1 }) : [];
+  const still = (file) => ['-loop', '1', '-framerate', String(FPS), ...(timed ? ['-t', (seconds + 0.2).toFixed(3)] : []), '-i', file];
+  try {
+    await ffmpeg(['-i', video, '-i', matte, ...still(backdrop), ...layers.flatMap(still), '-filter_complex', matching ? matchedGraph({ ...frame, match: matching }) : plainGraph(frame), '-map', '[v]', '-map', '0:a?',
+      '-c:v', 'libx264', '-preset', 'superfast', '-crf', '16', '-pix_fmt', 'yuv420p', '-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-c:a', 'copy', '-shortest', ...(timed ? ['-t', seconds.toFixed(3)] : []), out], { cwd: dir, timeoutMs: 30 * 60_000 });
+  } finally {
+    for (const file of layers) fs.rmSync(file, { force: true });
+  }
+  return out;
+}
+
+/** Brightness of you and of the room measured for a studio clip: { youLuma, roomLuma }, or {} when not recorded. */
+export function studioStats(file) {
+  try {
+    const { youLuma = null, roomLuma = null } = JSON.parse(fs.readFileSync(`${file}.json`, 'utf8'));
+    return { youLuma, roomLuma };
+  } catch {
+    return {}; // a clip cached before these were kept: no advice from it, nothing to fail
+  }
+}
+
+/**
+ * Your clip with the studio background, cached by the clip's content (a re-render with the same
+ * cuts reuses it). Returns the new clip's path, or null when the model is missing and may not be
+ * downloaded here (tests, offline): the video then keeps the room as recorded.
+ */
+export async function studioClip({ dir, video, settings, grade = 'neutral', log = () => {} }) {
+  if (process.env.ASM_NO_MODEL_DOWNLOADS === '1' && !matteModelReady()) {
+    log('studio background skipped: the cut-out model is not downloaded');
+    return null;
+  }
+  const cacheDir = path.join(paths.data, 'cache', 'studio');
+  fs.mkdirSync(cacheDir, { recursive: true });
+  const key = studioCacheKey(await sha256File(video), settings, grade);
+  const cached = path.join(cacheDir, `${key}.mp4`);
+  if (fs.existsSync(cached)) {
+    log('studio background: reusing the cut-out made earlier for this clip');
+    return cached;
+  }
+  const backdrop = path.join(dir, 'studio_backdrop.png');
+  fs.writeFileSync(backdrop, svgToPng(studioBackdropSvg(settings)));
+  const matte = path.join(dir, 'studio_matte.mkv');
+  const t = Date.now();
+  // A hazy clip is cleared before the cut-out too: the model finds hair and shoulders more
+  // surely in a picture with real blacks.
+  const plan = grade === 'clear' ? await clearPlan(video, log) : null;
+  const r = await runWorker({ cacheDir: paths.models, model: MATTE_MODEL, ffmpeg: locateFfmpeg().ffmpeg, video, out: matte, prefilter: plan?.haze ?? null, ...MATTE }, { timeoutMs: 60 * 60_000, log });
+  const tmp = path.join(dir, `${key}.part.mp4`);
+  try {
+    const edge = edgeFor(r);
+    if (edge !== 'normal') log(`studio background: the room behind you is bright (${r.roomLuma} against ${r.youLuma}), edge trimmed further in`);
+    // "Clear" also matches you to the studio's light, from your measured shadows, mid-tones and highlights.
+    const match = grade === 'clear' ? matchPlan(r.youTones) : null;
+    if (match) log(`studio background: matched to the studio light${r.youTones ? ` (your shadows ${r.youTones.shadows}, mid-tones ${r.youTones.mids}, highlights ${r.youTones.highlights} of 255)` : ''}`);
+    await composeStudio({ dir, video, matte, backdrop, out: tmp, grade, colour: plan?.filter ?? null, edge, match });
+    fs.renameSync(tmp, cached);
+    // What was measured while cutting out, kept beside the cached clip (QC's recording advice reads it).
+    fs.writeFileSync(`${cached}.json`, JSON.stringify({ youLuma: r.youLuma ?? null, roomLuma: r.roomLuma ?? null, youTones: r.youTones ?? null, edge, matched: Boolean(match) }));
+  } finally {
+    fs.rmSync(tmp, { force: true });
+    fs.rmSync(matte, { force: true });
+  }
+  log(`studio background: ${r.frames} frames cut out and placed in the studio in ${Math.round((Date.now() - t) / 1000)}s`);
+  return cached;
+}

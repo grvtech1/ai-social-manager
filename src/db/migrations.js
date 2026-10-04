@@ -1,0 +1,544 @@
+// Ordered schema migrations. Never edit a shipped migration; append a new one.
+export const migrations = [
+  {
+    version: 1,
+    name: 'initial schema',
+    sql: `
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY,
+  value_json TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE sources (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  url TEXT NOT NULL UNIQUE,
+  publisher TEXT NOT NULL,
+  trust_tier TEXT NOT NULL,
+  is_vendor INTEGER NOT NULL DEFAULT 0,
+  topics_json TEXT NOT NULL DEFAULT '[]',
+  enabled INTEGER NOT NULL DEFAULT 1,
+  last_fetched_at TEXT,
+  last_status TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE research_runs (
+  id TEXT PRIMARY KEY,
+  started_at TEXT NOT NULL,
+  finished_at TEXT,
+  status TEXT NOT NULL,
+  stats_json TEXT,
+  error TEXT
+);
+
+CREATE TABLE evidence (
+  id TEXT PRIMARY KEY,
+  source_id TEXT,
+  url TEXT NOT NULL UNIQUE,
+  publisher TEXT NOT NULL,
+  title TEXT NOT NULL,
+  summary TEXT,
+  excerpt TEXT,
+  published_at TEXT,
+  event_date TEXT,
+  retrieved_at TEXT NOT NULL,
+  content_hash TEXT,
+  claims_json TEXT NOT NULL DEFAULT '[]',
+  what_changed TEXT,
+  why_it_matters TEXT,
+  availability TEXT,
+  pricing TEXT,
+  regions TEXT,
+  limitations TEXT,
+  confidence TEXT NOT NULL DEFAULT 'low',
+  open_questions_json TEXT NOT NULL DEFAULT '[]',
+  extraction_method TEXT NOT NULL DEFAULT 'heuristic',
+  trust_tier TEXT NOT NULL DEFAULT 'community',
+  is_vendor INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'active',
+  last_checked_at TEXT,
+  check_note TEXT
+);
+CREATE INDEX idx_evidence_published ON evidence(published_at);
+
+CREATE TABLE topics (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  pillar TEXT NOT NULL,
+  series TEXT,
+  audience TEXT,
+  problem TEXT,
+  angle TEXT,
+  kind TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'candidate',
+  score REAL NOT NULL DEFAULT 0,
+  score_breakdown_json TEXT NOT NULL DEFAULT '{}',
+  demand_json TEXT NOT NULL DEFAULT '{}',
+  label TEXT NOT NULL DEFAULT 'editorial_recommendation',
+  evidence_ids_json TEXT NOT NULL DEFAULT '[]',
+  idea_id TEXT,
+  cluster_key TEXT,
+  origin TEXT NOT NULL,
+  expires_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX idx_topics_cluster ON topics(cluster_key) WHERE cluster_key IS NOT NULL;
+
+CREATE TABLE topic_history (
+  id TEXT PRIMARY KEY,
+  topic_id TEXT,
+  content_id TEXT,
+  title TEXT NOT NULL,
+  keywords_json TEXT NOT NULL,
+  angle TEXT,
+  covered_at TEXT NOT NULL
+);
+
+CREATE TABLE calendar_slots (
+  id TEXT PRIMARY KEY,
+  date TEXT NOT NULL,
+  slot_index INTEGER NOT NULL DEFAULT 0,
+  pillar TEXT NOT NULL,
+  series TEXT,
+  topic_id TEXT,
+  idea_id TEXT,
+  title TEXT NOT NULL,
+  audience TEXT,
+  problem TEXT,
+  hook TEXT,
+  format TEXT,
+  duration_s INTEGER,
+  sources_json TEXT NOT NULL DEFAULT '[]',
+  assets_needed TEXT,
+  viewer_action TEXT,
+  kind TEXT NOT NULL,
+  experiment_json TEXT,
+  content_id TEXT,
+  status TEXT NOT NULL DEFAULT 'planned',
+  notes TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(date, slot_index)
+);
+
+CREATE TABLE content_items (
+  id TEXT PRIMARY KEY,
+  topic_id TEXT,
+  slot_id TEXT,
+  title TEXT NOT NULL,
+  series TEXT,
+  pillar TEXT,
+  language TEXT NOT NULL DEFAULT 'en',
+  state TEXT NOT NULL,
+  state_reason TEXT,
+  current_version_id TEXT,
+  approved_version_id TEXT,
+  scheduled_at TEXT,
+  target_platforms_json TEXT NOT NULL DEFAULT '["youtube","instagram"]',
+  sample INTEGER NOT NULL DEFAULT 0,
+  sample_label TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE content_versions (
+  id TEXT PRIMARY KEY,
+  content_id TEXT NOT NULL REFERENCES content_items(id),
+  version_no INTEGER NOT NULL,
+  package_json TEXT NOT NULL,
+  content_hash TEXT NOT NULL,
+  created_by TEXT NOT NULL,
+  change_note TEXT,
+  created_at TEXT NOT NULL,
+  UNIQUE(content_id, version_no)
+);
+
+CREATE TABLE renders (
+  id TEXT PRIMARY KEY,
+  content_id TEXT NOT NULL,
+  version_id TEXT NOT NULL,
+  status TEXT NOT NULL,
+  fingerprint TEXT,
+  reused_from TEXT,
+  dir TEXT,
+  video_path TEXT,
+  video_sha256 TEXT,
+  cover_path TEXT,
+  srt_path TEXT,
+  vtt_path TEXT,
+  ass_path TEXT,
+  duration_s REAL,
+  probe_json TEXT,
+  timings_json TEXT,
+  tts_provider TEXT,
+  assets_json TEXT NOT NULL DEFAULT '[]',
+  cost_usd REAL NOT NULL DEFAULT 0,
+  error TEXT,
+  created_at TEXT NOT NULL,
+  finished_at TEXT
+);
+
+CREATE TABLE qc_reports (
+  id TEXT PRIMARY KEY,
+  content_id TEXT NOT NULL,
+  version_id TEXT NOT NULL,
+  render_id TEXT,
+  result TEXT NOT NULL,
+  checks_json TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE approvals (
+  id TEXT PRIMARY KEY,
+  content_id TEXT NOT NULL,
+  version_id TEXT NOT NULL,
+  render_id TEXT,
+  content_hash TEXT NOT NULL,
+  video_sha256 TEXT,
+  decision TEXT NOT NULL,
+  reviewer TEXT NOT NULL,
+  note TEXT,
+  acknowledged_json TEXT NOT NULL DEFAULT '[]',
+  created_at TEXT NOT NULL,
+  revoked_at TEXT,
+  revoked_reason TEXT
+);
+
+CREATE TABLE state_transitions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  content_id TEXT NOT NULL,
+  from_state TEXT,
+  to_state TEXT NOT NULL,
+  reason TEXT,
+  actor TEXT NOT NULL,
+  at TEXT NOT NULL
+);
+
+CREATE TABLE assets (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  path TEXT NOT NULL,
+  original_name TEXT,
+  sha256 TEXT,
+  origin TEXT NOT NULL,
+  license TEXT,
+  attribution TEXT,
+  usage_rights TEXT NOT NULL,
+  rights_note TEXT,
+  platforms_allowed_json TEXT NOT NULL DEFAULT '["youtube","instagram"]',
+  voice_consent INTEGER NOT NULL DEFAULT 0,
+  illustrative INTEGER NOT NULL DEFAULT 0,
+  privacy_checked INTEGER NOT NULL DEFAULT 0,
+  content_id TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE accounts (
+  platform TEXT PRIMARY KEY,
+  status TEXT NOT NULL,
+  account_id TEXT,
+  account_name TEXT,
+  scopes_json TEXT NOT NULL DEFAULT '[]',
+  token_expires_at TEXT,
+  connected_at TEXT,
+  last_checked_at TEXT,
+  last_error TEXT,
+  details_json TEXT NOT NULL DEFAULT '{}'
+);
+
+CREATE TABLE posts (
+  id TEXT PRIMARY KEY,
+  content_id TEXT NOT NULL,
+  platform TEXT NOT NULL,
+  version_id TEXT NOT NULL,
+  approval_id TEXT NOT NULL,
+  state TEXT NOT NULL,
+  mode TEXT NOT NULL,
+  scheduled_at TEXT,
+  upload_session_json TEXT,
+  remote_id TEXT,
+  remote_container_id TEXT,
+  remote_url TEXT,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  last_error TEXT,
+  recovery_hint TEXT,
+  published_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(content_id, platform, version_id)
+);
+
+CREATE TABLE publish_attempts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  post_id TEXT NOT NULL,
+  attempt_no INTEGER NOT NULL,
+  started_at TEXT NOT NULL,
+  finished_at TEXT,
+  outcome TEXT,
+  error TEXT,
+  details_json TEXT
+);
+
+CREATE TABLE exports (
+  id TEXT PRIMARY KEY,
+  content_id TEXT NOT NULL,
+  version_id TEXT NOT NULL,
+  dir_path TEXT NOT NULL,
+  manifest_json TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE media_shares (
+  token TEXT PRIMARY KEY,
+  path TEXT NOT NULL,
+  post_id TEXT,
+  expires_at TEXT NOT NULL,
+  used_count INTEGER NOT NULL DEFAULT 0,
+  revoked INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE oauth_states (
+  state TEXT PRIMARY KEY,
+  platform TEXT NOT NULL,
+  verifier TEXT,
+  redirect_uri TEXT NOT NULL,
+  expires_at TEXT NOT NULL
+);
+
+CREATE TABLE jobs (
+  id TEXT PRIMARY KEY,
+  type TEXT NOT NULL,
+  payload_json TEXT NOT NULL DEFAULT '{}',
+  status TEXT NOT NULL,
+  priority INTEGER NOT NULL DEFAULT 0,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  max_attempts INTEGER NOT NULL DEFAULT 3,
+  run_after TEXT NOT NULL,
+  lease_owner TEXT,
+  lease_expires_at TEXT,
+  idempotency_key TEXT,
+  last_error TEXT,
+  result_json TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  started_at TEXT,
+  finished_at TEXT
+);
+CREATE UNIQUE INDEX idx_jobs_idem ON jobs(idempotency_key) WHERE idempotency_key IS NOT NULL;
+CREATE INDEX idx_jobs_status ON jobs(status, run_after);
+
+CREATE TABLE job_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  job_id TEXT NOT NULL,
+  at TEXT NOT NULL,
+  level TEXT NOT NULL,
+  message TEXT NOT NULL,
+  data_json TEXT
+);
+CREATE INDEX idx_job_events_job ON job_events(job_id);
+
+CREATE TABLE cost_ledger (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at TEXT NOT NULL,
+  day TEXT NOT NULL,
+  month TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  operation TEXT NOT NULL,
+  model TEXT,
+  units_json TEXT,
+  estimated_usd REAL NOT NULL DEFAULT 0,
+  actual_usd REAL,
+  job_id TEXT,
+  content_id TEXT,
+  cached INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE ai_cache (
+  key TEXT PRIMARY KEY,
+  provider TEXT NOT NULL,
+  model TEXT,
+  response_json TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE metric_definitions (
+  platform TEXT NOT NULL,
+  metric TEXT NOT NULL,
+  label TEXT NOT NULL,
+  definition TEXT NOT NULL,
+  unit TEXT NOT NULL,
+  source_url TEXT,
+  PRIMARY KEY(platform, metric)
+);
+
+CREATE TABLE metric_observations (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  post_id TEXT NOT NULL,
+  platform TEXT NOT NULL,
+  metric TEXT NOT NULL,
+  value REAL NOT NULL,
+  collected_at TEXT NOT NULL,
+  post_age_hours REAL,
+  snapshot_label TEXT,
+  source TEXT NOT NULL,
+  import_id TEXT,
+  raw_json TEXT
+);
+CREATE INDEX idx_obs_post ON metric_observations(post_id, metric);
+
+CREATE TABLE metric_unavailable (
+  post_id TEXT NOT NULL,
+  platform TEXT NOT NULL,
+  metric TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  checked_at TEXT NOT NULL,
+  PRIMARY KEY(post_id, platform, metric)
+);
+
+CREATE TABLE experiments (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  hypothesis TEXT NOT NULL,
+  variable TEXT NOT NULL,
+  variants_json TEXT NOT NULL,
+  primary_metric TEXT NOT NULL,
+  compare_at_hours INTEGER NOT NULL DEFAULT 72,
+  min_posts_per_arm INTEGER NOT NULL DEFAULT 4,
+  status TEXT NOT NULL DEFAULT 'planned',
+  result_json TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE recommendations (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,
+  evidence_json TEXT NOT NULL DEFAULT '[]',
+  strength TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'open',
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE reports (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  period_start TEXT NOT NULL,
+  period_end TEXT NOT NULL,
+  body_md TEXT NOT NULL,
+  data_json TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE learning_log (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  pattern TEXT NOT NULL,
+  evidence_json TEXT NOT NULL DEFAULT '[]',
+  status TEXT NOT NULL DEFAULT 'hypothesis',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE comments (
+  id TEXT PRIMARY KEY,
+  platform TEXT NOT NULL,
+  post_id TEXT,
+  remote_comment_id TEXT,
+  author TEXT,
+  text TEXT NOT NULL,
+  published_at TEXT,
+  fetched_at TEXT NOT NULL,
+  category TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'new',
+  draft_reply TEXT,
+  reply_remote_id TEXT,
+  source TEXT NOT NULL,
+  UNIQUE(platform, remote_comment_id)
+);
+
+CREATE TABLE corrections (
+  id TEXT PRIMARY KEY,
+  evidence_id TEXT,
+  claim_text TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  affected_json TEXT NOT NULL,
+  draft_json TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'review_required',
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE heartbeats (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  last_tick_at TEXT NOT NULL
+);
+
+CREATE TABLE audit_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at TEXT NOT NULL,
+  actor TEXT NOT NULL,
+  action TEXT NOT NULL,
+  target TEXT,
+  details_json TEXT
+);
+`,
+  },
+  {
+    version: 2,
+    name: 'phone review, idea inbox, competitor watch, production time',
+    sql: `
+ALTER TABLE approvals ADD COLUMN minutes_spent INTEGER;
+
+CREATE TABLE telegram_actions (
+  token TEXT PRIMARY KEY,
+  action TEXT NOT NULL,
+  content_id TEXT NOT NULL,
+  version_id TEXT NOT NULL,
+  qc_id TEXT,
+  created_at TEXT NOT NULL,
+  used_at TEXT
+);
+
+CREATE TABLE ideas_custom (
+  id TEXT PRIMARY KEY,
+  idea_json TEXT NOT NULL,
+  origin TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE idea_drafts (
+  id TEXT PRIMARY KEY,
+  idea_json TEXT NOT NULL,
+  verification_json TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  origin TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  decided_at TEXT
+);
+
+CREATE TABLE competitor_videos (
+  id TEXT PRIMARY KEY,
+  channel TEXT NOT NULL,
+  video_id TEXT NOT NULL UNIQUE,
+  title TEXT NOT NULL,
+  published_at TEXT,
+  views INTEGER,
+  fetched_at TEXT NOT NULL
+);
+`,
+  },
+  {
+    version: 3,
+    name: 'recording metadata (scene markers)',
+    sql: `
+-- Per-asset metadata, e.g. the scene markers you set while recording ({"markers":[2.4, 7.9]}).
+ALTER TABLE assets ADD COLUMN meta_json TEXT;
+`,
+  },
+];

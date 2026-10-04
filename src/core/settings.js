@@ -1,0 +1,324 @@
+// User settings: defaults (labelled assumptions) deep-merged with stored values, validated by zod.
+import { z } from 'zod';
+import { readJsonConfig } from '../config.js';
+import { nowIso } from './util.js';
+import { invalid } from './errors.js';
+
+const hex = z.string().regex(/^#[0-9A-Fa-f]{6}$/, 'Use a #RRGGBB colour');
+const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:MM (24h)');
+const platform = z.enum(['youtube', 'instagram']);
+
+const seriesSchema = z.object({
+  id: z.string().regex(/^[a-z0-9-]{2,40}$/),
+  name: z.string().min(2).max(60),
+  pillar: z.enum(['tutorial', 'news', 'experiment']),
+  format: z.string().max(40),
+  durationSeconds: z.number().int().min(10).max(180),
+  needsDemo: z.boolean(),
+});
+
+export const settingsSchema = z.object({
+  brand: z.object({
+    name: z.string().min(1).max(60),
+    positioning: z.string().max(400),
+    promise: z.string().max(200),
+    tone: z.string().max(200),
+    colors: z.object({
+      background: hex, surface: hex, primary: hex, accent: hex, text: hex, muted: hex, warning: hex, success: hex, danger: hex,
+    }),
+    typography: z.object({ latinFont: z.string().max(60), devanagariFont: z.string().max(60) }),
+    handles: z.object({ instagram: z.string().max(40), youtube: z.string().max(60) }),
+  }),
+  audience: z.object({
+    segments: z.array(z.string().max(60)).max(10),
+    skillLevel: z.string().max(60),
+    geography: z.string().max(120),
+    language: z.enum(['en', 'hi', 'hinglish']),
+  }),
+  production: z.object({
+    style: z.enum(['faceless', 'creator_led']),
+    ideasPerDay: z.number().int().min(1).max(3),
+    durationTargetSeconds: z.number().int().min(10).max(180),
+    durationMinSeconds: z.number().int().min(3).max(180),
+    durationMaxSeconds: z.number().int().min(10).max(180),
+    wordsPerSecond: z.number().min(1.5).max(4),
+    voice: z.object({
+      provider: z.enum(['kokoro', 'sapi', 'piper', 'openai', 'elevenlabs', 'upload']),
+      kokoroVoice: z.string().regex(/^[a-z]{2}_[a-z]{2,20}$/),
+      kokoroSpeed: z.number().min(0.7).max(1.4),
+      sapiVoice: z.string().max(80),
+      rate: z.number().int().min(-5).max(5),
+      piperExe: z.string().max(260),
+      piperModel: z.string().max(260),
+      openaiModel: z.string().max(60),
+      openaiVoice: z.string().max(40),
+      elevenlabsVoiceId: z.string().max(60),
+      elevenlabsModel: z.string().max(60),
+    }),
+    captions: z.object({
+      fontSize: z.number().int().min(40).max(110),
+      maxCharsPerLine: z.number().int().min(12).max(40),
+      maxLines: z.number().int().min(1).max(3),
+      maxWordsPerChunk: z.number().int().min(1).max(8),
+      position: z.enum(['lower', 'middle']),
+      highlightWord: z.boolean(),
+      // Your recordings: show what you actually said (spoken) or the script text (script).
+      source: z.enum(['spoken', 'script']),
+    }),
+    safeArea: z.object({
+      top: z.number().int().min(0).max(600),
+      bottom: z.number().int().min(0).max(800),
+      left: z.number().int().min(0).max(300),
+      right: z.number().int().min(0).max(300),
+    }),
+    // none = static slides; subtle = fade per scene; dynamic = progressive reveals, slow zoom, hook slam-in
+    motion: z.enum(['none', 'subtle', 'dynamic']),
+    progressBar: z.boolean(),
+    // Timing for your own recordings: whisper = on-device word timestamps; estimate = word count.
+    // Jump cuts: trim pauses longer than maxPause seconds from your recordings.
+    tighten: z.object({ enabled: z.boolean(), maxPause: z.number().min(0.2).max(2) }),
+    cleanup: z.object({ enabled: z.boolean() }),
+    // A soft whoosh as each card or cutaway comes in (generated here, so no licence is needed).
+    sfx: z.object({ enabled: z.boolean() }),
+    timing: z.object({ method: z.enum(['whisper', 'estimate']), whisperModel: z.string().max(120).regex(/^[\w.-]+\/[\w.-]+$/, 'owner/model on Hugging Face') }),
+    autoDraftDaysAhead: z.number().int().min(0).max(7),
+    scenePadSeconds: z.number().min(0).max(1.5),
+    music: z.object({ enabled: z.boolean(), assetId: z.string().max(60), volumeDb: z.number().min(-40).max(-6) }),
+  }),
+  contentMix: z.object({
+    tutorial: z.number().int().min(0).max(100),
+    news: z.number().int().min(0).max(100),
+    experiment: z.number().int().min(0).max(100),
+  }),
+  series: z.array(seriesSchema).min(1).max(20),
+  publishing: z.object({
+    mode: z.enum(['export_only', 'publish_approved', 'auto']),
+    platforms: z.array(platform).min(1),
+    timezone: z.string().refine((tz) => {
+      try {
+        new Intl.DateTimeFormat('en-US', { timeZone: tz });
+        return true;
+      } catch {
+        return false;
+      }
+    }, 'Unknown IANA time zone'),
+    postTimes: z.object({ youtube: hhmm, instagram: hhmm }),
+    missedPolicy: z.enum(['hold_for_review', 'publish_if_within_window', 'skip']),
+    missedGraceMinutes: z.number().int().min(0).max(720),
+    lateWindowHours: z.number().min(0).max(48),
+    freshnessRecheckHours: z.number().min(1).max(168),
+    auto: z.object({
+      enabled: z.boolean(),
+      allowedSeries: z.array(z.string()).max(20),
+      maxPerDay: z.number().int().min(0).max(5),
+      minEvidenceScore: z.number().min(0).max(1),
+      requireQcPass: z.literal(true),
+      // Manual QC checks the owner explicitly pre-approves for auto mode (e.g. "disclosure.ai").
+      // sources.verified is deliberately excluded: confirming a source is always a human step.
+      preAcknowledged: z.array(z.enum(['disclosure.ai', 'assets.voice', 'content.original_value'])).max(3),
+    }),
+    youtube: z.object({
+      privacyStatus: z.enum(['public', 'unlisted', 'private']),
+      categoryId: z.string().regex(/^\d{1,3}$/),
+      selfDeclaredMadeForKids: z.boolean(),
+      notifySubscribers: z.boolean(),
+      uploadEarlyWithPublishAt: z.boolean(),
+    }),
+    instagram: z.object({
+      graphVersion: z.string().regex(/^v\d{2}\.0$/),
+      shareToFeed: z.boolean(),
+      thumbOffsetMs: z.number().int().min(0).max(60000),
+      maxHashtags: z.number().int().min(0).max(30),
+      uploadMethod: z.enum(['resumable', 'public_url']),
+      publicBaseUrl: z.string().max(200).refine((v) => v === '' || /^https:\/\/[^\s/]+/.test(v), 'Must be an https:// URL or empty'),
+    }),
+  }),
+  research: z.object({
+    dailyTime: hhmm,
+    maxItemsPerSource: z.number().int().min(1).max(50),
+    newsMaxAgeDays: z.number().int().min(1).max(60),
+    demandProviders: z.array(z.enum(['hn_algolia', 'youtube_search'])),
+    trendingMinHnPoints: z.number().int().min(1).max(5000),
+    excludeTopics: z.array(z.string().max(80)).max(100),
+    competitors: z.array(z.string().max(120)).max(50),
+    prioritySourceIds: z.array(z.string()).max(50),
+  }),
+  ai: z.object({
+    provider: z.enum(['template', 'anthropic', 'openai_compatible']),
+    anthropic: z.object({
+      model: z.string().min(3).max(60),
+      effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']),
+      extractionEffort: z.enum(['low', 'medium', 'high']),
+      fallbacks: z.boolean(),
+      maxTokens: z.number().int().min(1024).max(64000),
+    }),
+    openaiCompatible: z.object({
+      label: z.string().max(40),
+      // The API key is sent to this URL: https only, except a local server on this PC.
+      baseUrl: z.string().max(200).refine((v) => /^https:\/\//.test(v) || /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/.test(v), 'Use https://, or http:// only for 127.0.0.1 / localhost'),
+      model: z.string().max(80),
+      inputPerMTok: z.number().min(0).max(1000),
+      outputPerMTok: z.number().min(0).max(1000),
+    }),
+    cacheResponses: z.boolean(),
+  }),
+  budget: z.object({
+    dailyUsd: z.number().min(0).max(1000),
+    monthlyUsd: z.number().min(0).max(10000),
+    perJobMaxUsd: z.number().min(0).max(100),
+  }),
+  hardware: z.object({
+    workerConcurrency: z.literal(1),
+    x264Preset: z.enum(['ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium']),
+    localInference: z.boolean(),
+  }),
+  community: z.object({ fetchComments: z.boolean(), draftReplies: z.boolean() }),
+  analytics: z.object({
+    snapshotAgesHours: z.array(z.number().int().min(1).max(2160)).min(1).max(6),
+    weeklyReportDay: z.enum(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']),
+    weeklyReportTime: hhmm,
+    minPostsForComparison: z.number().int().min(2).max(50),
+  }),
+  backup: z.object({
+    keep: z.number().int().min(1).max(60),
+    dailyTime: hhmm,
+    // Optional second copy (e.g. a OneDrive folder) so a disk failure does not lose everything.
+    copyToDir: z.string().max(260),
+    pruneRendersAfterDays: z.number().int().min(3).max(365),
+  }),
+  // Standing review decisions: accepted once instead of ticking them on every video.
+  review: z.object({
+    acceptedVoices: z.array(z.string().max(80)).max(20),
+    acceptStandardAiDisclosure: z.boolean(),
+    // Human-only: QC blocks synthetic voices, AI avatars and AI images in published videos.
+    humanOnly: z.boolean(),
+  }),
+  notifications: z.object({
+    telegram: z.object({ enabled: z.boolean(), chatId: z.string().max(40) }),
+    notifyOnReview: z.boolean(),
+    notifyOnFailure: z.boolean(),
+    notifyOnPublish: z.boolean(),
+  }),
+  export: z.object({
+    carousel: z.boolean(),
+    weeklyBundle: z.boolean(),
+    weeklyBundleDay: z.enum(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']),
+    weeklyBundleTime: hhmm,
+  }),
+  // Presenter (split screen): your photo or camera clip on top, the clip half below.
+  presenter: z.object({
+    defaultMode: z.enum(['none', 'photo', 'camera', 'avatar']),
+    photoAssetId: z.string().max(60),
+    focusY: z.number().min(0).max(1),
+    // Share of the 1920-px height used by the presenter (the clip half gets the rest).
+    presenterHeight: z.number().int().min(640).max(1100),
+    speakingIndicator: z.boolean(),
+    // Camera/avatar clips: alternate a subtle punch-in at each new point (classic jump-cut edit).
+    jumpZoom: z.boolean(),
+    // Camera/avatar clips: "face" = face full frame + floating visual cards + white-box hook;
+    // "split" = presenter on top, visuals below. Photos always use the split layout.
+    cameraLayout: z.enum(['face', 'split']),
+    // Camera clips: the room as recorded, or you cut out and placed in a designed studio.
+    background: z.enum(['original', 'studio']),
+  }),
+  // Stock clips for the clip half (Pexels: free licence, needs a free API key).
+  stock: z.object({ provider: z.enum(['pexels']), orientation: z.enum(['portrait', 'landscape', 'square']), maxClipMB: z.number().int().min(5).max(200) }),
+  onboarding: z.object({ completed: z.boolean(), assumptions: z.array(z.string()).max(30) }),
+});
+
+const DEFAULT_OPS = Object.freeze({
+  emergencyStop: false,
+  paused: { worker: false, scheduler: false, paidGeneration: false, publishing: false },
+});
+
+let defaultsCache = null;
+export function defaultSettings() {
+  if (!defaultsCache) defaultsCache = readJsonConfig('default-settings.json');
+  return structuredClone(defaultsCache);
+}
+
+function isPlainObject(v) {
+  return v !== null && typeof v === 'object' && !Array.isArray(v);
+}
+
+/** Deep merge returning a new object; arrays and scalars from `patch` replace `base`. */
+export function deepMerge(base, patch) {
+  if (!isPlainObject(base) || !isPlainObject(patch)) return patch === undefined ? base : structuredClone(patch);
+  const out = { ...base };
+  for (const [k, v] of Object.entries(patch)) {
+    out[k] = isPlainObject(v) && isPlainObject(base[k]) ? deepMerge(base[k], v) : structuredClone(v);
+  }
+  return out;
+}
+
+export function validateSettings(candidate) {
+  const parsed = settingsSchema.safeParse(candidate);
+  if (!parsed.success) {
+    throw invalid('Settings are invalid', parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })));
+  }
+  const s = parsed.data;
+  if (s.production.durationMinSeconds >= s.production.durationMaxSeconds) {
+    throw invalid('Minimum duration must be lower than maximum duration');
+  }
+  const mixTotal = s.contentMix.tutorial + s.contentMix.news + s.contentMix.experiment;
+  if (mixTotal !== 100) throw invalid(`Content mix must add up to 100 (currently ${mixTotal})`);
+  return s;
+}
+
+export function getSettings(db) {
+  const row = db.get("SELECT value_json FROM settings WHERE key = 'app'");
+  const stored = row ? JSON.parse(row.value_json) : {};
+  const merged = deepMerge(defaultSettings(), stored);
+  const parsed = settingsSchema.safeParse(merged);
+  // A stored value that no longer validates (e.g. after an upgrade) falls back to defaults for safety.
+  return parsed.success ? parsed.data : defaultSettings();
+}
+
+export function updateSettings(db, patch, actor = 'user') {
+  const next = validateSettings(deepMerge(getSettings(db), patch));
+  db.run(
+    "INSERT INTO settings (key, value_json, updated_at) VALUES ('app', ?, ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at",
+    JSON.stringify(next),
+    nowIso()
+  );
+  db.audit(actor, 'settings.update', 'app', { keys: Object.keys(patch ?? {}) });
+  return next;
+}
+
+export function getOps(db) {
+  const row = db.get("SELECT value_json FROM settings WHERE key = 'ops'");
+  return deepMerge(structuredClone(DEFAULT_OPS), row ? JSON.parse(row.value_json) : {});
+}
+
+export function updateOps(db, patch, actor = 'user') {
+  const next = deepMerge(getOps(db), patch);
+  db.run(
+    "INSERT INTO settings (key, value_json, updated_at) VALUES ('ops', ?, ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at",
+    JSON.stringify(next),
+    nowIso()
+  );
+  db.audit(actor, 'ops.update', 'ops', patch);
+  return next;
+}
+
+export function getBrandMemory(db) {
+  const row = db.get("SELECT value_json FROM settings WHERE key = 'brand_memory'");
+  return row ? JSON.parse(row.value_json) : { notes: '', doList: [], avoidList: [], vocabulary: [] };
+}
+
+export function saveBrandMemory(db, memory) {
+  const schema = z.object({
+    notes: z.string().max(5000),
+    doList: z.array(z.string().max(200)).max(50),
+    avoidList: z.array(z.string().max(200)).max(50),
+    vocabulary: z.array(z.string().max(100)).max(100),
+  });
+  const parsed = schema.safeParse(memory);
+  if (!parsed.success) throw invalid('Brand memory is invalid', parsed.error.issues);
+  db.run(
+    "INSERT INTO settings (key, value_json, updated_at) VALUES ('brand_memory', ?, ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at",
+    JSON.stringify(parsed.data),
+    nowIso()
+  );
+  return parsed.data;
+}

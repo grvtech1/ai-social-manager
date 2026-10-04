@@ -1,0 +1,67 @@
+// Platform metric definitions (from official docs, 2026-10-01) and calculated metrics.
+// Raw observations are stored as-is; everything below is computed on read.
+export const METRIC_DEFINITIONS = [
+  ['youtube', 'views', 'Views', 'Since 31 Mar 2025, a Shorts view counts every time it starts to play or replay (no minimum watch time).', 'count', 'https://developers.google.com/youtube/analytics/metrics'],
+  ['youtube', 'engagedViews', 'Engaged views', 'Shorts views where the viewer chose to keep watching (the pre-2025 view definition; used for revenue).', 'count', 'https://developers.google.com/youtube/analytics/metrics'],
+  ['youtube', 'estimatedMinutesWatched', 'Minutes watched', 'Estimated minutes watched.', 'minutes', 'https://developers.google.com/youtube/analytics/metrics'],
+  ['youtube', 'averageViewDuration', 'Avg view duration', 'Average length of playback, in seconds.', 'seconds', 'https://developers.google.com/youtube/analytics/metrics'],
+  ['youtube', 'averageViewPercentage', 'Avg % viewed', 'Average percentage of the video watched per view.', 'percent', 'https://developers.google.com/youtube/analytics/metrics'],
+  ['youtube', 'likes', 'Likes', 'Likes.', 'count', 'https://developers.google.com/youtube/analytics/metrics'],
+  ['youtube', 'comments', 'Comments', 'Comments.', 'count', 'https://developers.google.com/youtube/analytics/metrics'],
+  ['youtube', 'shares', 'Shares', 'Times shared through the Share button.', 'count', 'https://developers.google.com/youtube/analytics/metrics'],
+  ['youtube', 'subscribersGained', 'Subscribers gained', 'Subscribers gained on this video\'s watch page.', 'count', 'https://developers.google.com/youtube/analytics/metrics'],
+  ['youtube', 'subscribersLost', 'Subscribers lost', 'Subscribers lost on this video\'s watch page.', 'count', 'https://developers.google.com/youtube/analytics/metrics'],
+  ['instagram', 'views', 'Views', 'Times the reel started to play or replay (replaced plays/impressions from 21 Apr 2025).', 'count', 'https://developers.facebook.com/docs/instagram-platform/insights/'],
+  ['instagram', 'reach', 'Reach', 'Unique accounts that saw the reel.', 'count', 'https://developers.facebook.com/docs/instagram-platform/insights/'],
+  ['instagram', 'saved', 'Saves', 'Times the reel was saved.', 'count', 'https://developers.facebook.com/docs/instagram-platform/insights/'],
+  ['instagram', 'shares', 'Shares', 'Times the reel was shared.', 'count', 'https://developers.facebook.com/docs/instagram-platform/insights/'],
+  ['instagram', 'likes', 'Likes', 'Likes.', 'count', 'https://developers.facebook.com/docs/instagram-platform/insights/'],
+  ['instagram', 'comments', 'Comments', 'Comments.', 'count', 'https://developers.facebook.com/docs/instagram-platform/insights/'],
+  ['instagram', 'total_interactions', 'Interactions', 'Likes + comments + saves + shares.', 'count', 'https://developers.facebook.com/docs/instagram-platform/insights/'],
+  ['instagram', 'ig_reels_avg_watch_time', 'Avg watch time', 'Average milliseconds played per session, including replays.', 'ms', 'https://developers.facebook.com/docs/instagram-platform/insights/'],
+  ['instagram', 'ig_reels_video_view_total_time', 'Total watch time', 'Total milliseconds played across sessions, including replays.', 'ms', 'https://developers.facebook.com/docs/instagram-platform/insights/'],
+  ['instagram', 'follows', 'Follows', 'Follows attributed to the reel (added to the API in 2026; may be unavailable on older media).', 'count', 'https://developers.facebook.com/docs/instagram-platform/insights/'],
+  ['instagram', 'profile_visits', 'Profile visits', 'Profile visits attributed to the reel.', 'count', 'https://developers.facebook.com/docs/instagram-platform/insights/'],
+  ['instagram', 'reels_skip_rate', 'Skip rate', 'Share of views skipped within the first 3 seconds (viewed-vs-skipped signal).', 'percent', 'https://developers.facebook.com/docs/instagram-platform/insights/'],
+];
+
+export function seedMetricDefinitions(db) {
+  for (const [platform, metric, label, definition, unit, url] of METRIC_DEFINITIONS) {
+    db.run('INSERT OR REPLACE INTO metric_definitions (platform, metric, label, definition, unit, source_url) VALUES (?, ?, ?, ?, ?, ?)', platform, metric, label, definition, unit, url);
+  }
+}
+
+const per1k = (num, den) => (num !== undefined && den ? (num / den) * 1000 : undefined);
+
+/** Derived metrics from one snapshot's raw values. Undefined when inputs are missing. */
+export function calculated(platform, raw, durationSeconds) {
+  if (platform === 'youtube') {
+    return {
+      avg_view_pct: raw.averageViewPercentage,
+      engaged_view_rate: raw.views ? (raw.engagedViews ?? NaN) / raw.views : undefined,
+      shares_per_1k_views: per1k(raw.shares, raw.views),
+      subs_per_1k_engaged: per1k(raw.subscribersGained, raw.engagedViews),
+      net_subscribers: raw.subscribersGained !== undefined ? raw.subscribersGained - (raw.subscribersLost ?? 0) : undefined,
+    };
+  }
+  const avgWatchS = raw.ig_reels_avg_watch_time !== undefined ? raw.ig_reels_avg_watch_time / 1000 : undefined;
+  return {
+    avg_view_pct: avgWatchS !== undefined && durationSeconds ? Math.min(100, (avgWatchS / durationSeconds) * 100) : undefined,
+    shares_per_1k_reach: per1k(raw.shares, raw.reach),
+    saved_per_1k_reach: per1k(raw.saved, raw.reach),
+    follows_per_1k_reach: per1k(raw.follows, raw.reach),
+    skip_rate: raw.reels_skip_rate,
+  };
+}
+
+export const CALCULATED_LABELS = {
+  avg_view_pct: 'Avg % viewed (YouTube: reported; Instagram: avg watch time ÷ duration)',
+  engaged_view_rate: 'Engaged views ÷ views',
+  shares_per_1k_views: 'Shares per 1k views',
+  subs_per_1k_engaged: 'Subscribers per 1k engaged views',
+  net_subscribers: 'Net subscribers',
+  shares_per_1k_reach: 'Shares per 1k reach',
+  saved_per_1k_reach: 'Saves per 1k reach',
+  follows_per_1k_reach: 'Follows per 1k reach',
+  skip_rate: 'Skip rate (first 3 s)',
+};

@@ -1,0 +1,79 @@
+# Publishing and platform adapters
+
+Requirements below were checked against the official documentation on **2026-10-01**. Platform rules change; items marked
+*unverified* could not be confirmed from official pages and are handled conservatively.
+
+## Modes (Setup → Publishing)
+
+| Mode | Behaviour |
+|---|---|
+| **Export only** (default) | Approved videos are exported as a complete upload package. Nothing is sent to any platform. |
+| **Publish approved** | You click Publish/Schedule on an approved version; the app uploads via the official APIs. |
+| **Auto (rules)** | After QC, an item is auto-approved and scheduled only if: its series is allow-listed, QC has no fail and no warn, every manual check is pre-acknowledged by you in settings, the topic score ≥ the minimum, the daily cap isn't reached. Freshness re-checks, emergency stop and spending limits still apply. Samples are never auto-published. |
+
+Every publish re-checks at execution time: emergency stop/pause, mode, the approval still matching the exact package hash
+and video SHA-256, a fresh source re-check for time-sensitive content (changed/removed sources → *held for review* and
+approval revoked), the missed-slot policy, and the account connection.
+
+## Duplicate prevention and recovery
+
+- One post row per (content, platform, version); a post is claimed atomically (`scheduled → uploading`) so two workers
+  or a double click cannot publish twice. A second post to a platform where the content is already live is refused.
+- YouTube: the resumable session URI is saved before any bytes are sent; after a crash the app queries the session and
+  **resumes**, or finds the finished video, instead of creating a new one.
+- Instagram: container ID, upload flag and media ID are saved after each step; a resumed run continues from the last
+  completed step and never calls `media_publish` twice.
+- Any ambiguous result (network drop mid-request, process killed) sets the post to **needs reconciliation**. The
+  reconciler checks the platform (session status, recent uploads by exact title / recent media by exact caption) and
+  either records the existing post, resumes, or marks it *failed — safe to retry* only when nothing exists remotely.
+
+## YouTube Shorts (YouTube Data API v3 + YouTube Analytics API v2)
+
+| Topic | Fact (source) |
+|---|---|
+| OAuth | Desktop/installed-app flow, loopback redirect `http://127.0.0.1:<port>`, PKCE S256; token `https://oauth2.googleapis.com/token`, revoke `https://oauth2.googleapis.com/revoke` ([native app OAuth](https://developers.google.com/identity/protocols/oauth2/native-app)) |
+| Testing-mode tokens | Refresh tokens expire after 7 days while the consent screen is in *Testing* |
+| Unaudited projects | Uploads from API projects created after 28 Jul 2020 are locked **private** until the compliance audit passes ([videos.insert](https://developers.google.com/youtube/v3/docs/videos/insert), [audits](https://developers.google.com/youtube/v3/guides/quota_and_compliance_audits)). The app records these as `uploaded_private`. |
+| Upload | Resumable protocol: initiate with `X-Upload-Content-Length/Type`, chunks in multiples of 256 KiB, `308 Resume Incomplete`, status query with `Content-Range: bytes */size` ([guide](https://developers.google.com/youtube/v3/guides/using_resumable_upload_protocol)). Session lifetime is not published (*unverified*; a 404 means start again after reconciliation). |
+| Quota | Inspect the current allocation and usage in your Google Cloud project; connecting a channel does not establish its granted limits ([quota documentation](https://developers.google.com/youtube/v3/determine_quota_cost)). |
+| Shorts | No API flag: vertical/square video ≤ 3 minutes is classified as a Short. Title ≤ 100 chars, description ≤ 5,000 bytes, tags ≤ 500 chars, no `<`/`>`. |
+| Scheduling | `status.privacyStatus=private` + `status.publishAt` (optional setting *Upload early with publishAt* — works with the PC off, but only for audited projects). Default: the app uploads at the scheduled time. |
+| AI disclosure | `status.containsSyntheticMedia` (added 30 Oct 2024) — for realistic altered/synthetic depictions of real people, places or events. Default **off** for diagram explainers; editable per video. |
+| Processing | `processing_remote` means YouTube has not confirmed completion. A durable check runs again without another upload; after 12 processing checks it requests reconciliation. Failed/rejected processing is surfaced with the reason. |
+| Analytics | `views` (since 31 Mar 2025 every Shorts play/replay), `engagedViews`, `estimatedMinutesWatched`, `averageViewDuration`, `averageViewPercentage`, likes, comments, shares, subscribersGained/Lost; retention via `elapsedVideoTimeRatio` × `audienceWatchRatio` ([metrics](https://developers.google.com/youtube/analytics/metrics)). |
+
+## Instagram Reels (Instagram API with Instagram Login, Graph v26.0)
+
+| Topic | Fact (source) |
+|---|---|
+| Account | Professional (Business/Creator); **no Facebook Page** needed with Instagram Login ([overview](https://developers.facebook.com/docs/instagram-platform/instagram-api-with-instagram-login/)) |
+| Access | Development mode works for accounts with a role on the app; App Review/Advanced Access only for accounts you don't manage |
+| Tokens | Short-lived 1 h → long-lived 60 days (`ig_exchange_token`); refresh with `ig_refresh_token` once ≥ 24 h old. Redirect URIs must exactly match the app settings; whether `http://localhost` is accepted is *unverified* → pasted-token option provided. |
+| Upload | `POST /{ig-user-id}/media` with `media_type=REELS`, `upload_type=resumable` → upload the file to `rupload.facebook.com/ig-api-upload/{version}/{container}` with `Authorization: OAuth …`, `offset`, `file_size` — **no public URL needed** ([content publishing](https://developers.facebook.com/docs/instagram-platform/content-publishing/)) |
+| Fallback | `video_url` mode with a *controlled temporary link*: set upload method `public_url` and an HTTPS base URL for your own tunnel (e.g. cloudflared). **Point the tunnel only at the share port `8788`** (`ASM_SHARE_PORT`, never the dashboard port 8787). That listener answers nothing but `GET /share/<256-bit token>`: one file, expiring in 2 h and revoked as soon as the publish step finishes. |
+| Status/publish | Poll container `status_code` (IN_PROGRESS/FINISHED/ERROR/EXPIRED/PUBLISHED); containers expire after 24 h; `POST /{ig-user-id}/media_publish`; permalink via `GET /{media-id}?fields=permalink` |
+| Limits | 100 API-published posts per 24 h (`/content_publishing_limit`); caption ≤ 2,200 chars, ≤ 30 hashtags (the app defaults to 5) |
+| Video | MP4/MOV, H.264/HEVC, AAC ≤ 48 kHz, 23–60 fps, ≤ 300 MB, 3 s–15 min, 9:16 recommended — the app's masters (1080×1920, 30 fps, H.264 High, AAC 48 kHz, fast-start) meet these |
+| Scheduling | Not available for Reels through the API → the app publishes at the scheduled time (**PC must be on**) |
+| AI label | `is_ai_generated=true` on the container sets Instagram's "AI info" label. Default **on** when narration is synthetic or images are AI-generated; editable per video. |
+| Insights | `views`, `reach`, `saved`, `shares`, `likes`, `comments`, `total_interactions`, `ig_reels_avg_watch_time`, `ig_reels_video_view_total_time`, `follows`, `profile_visits`, `reels_skip_rate`; `plays`/`impressions` deprecated 21 Apr 2025. No retention curve via the API. Metrics the API rejects are stored as *unavailable* with the reason. |
+
+## When an integration is unavailable
+
+Export is always available: `data\exports\<date>_<slug>_v<N>\` contains `video.mp4`, `cover.png`, `captions.srt/.vtt`,
+`youtube\title.txt / description.txt / tags.txt / upload-settings.json`, `instagram\caption.txt / settings.json`,
+`script.md`, `sources.md`, `checklist.md` (manual upload steps incl. AI-label settings) and `manifest.json` with
+`"status": "EXPORTED — NOT PUBLISHED"` and the approved hashes. After uploading by hand, use **Record manual post** so
+analytics can follow it (recorded as *reported by you*).
+
+## Failure messages you may see
+
+| Message | Meaning / action |
+|---|---|
+| *Publishing mode is "Export only"* | Change mode in Setup, or export. |
+| *YouTube access expired* | Reconnect; in Testing mode tokens last 7 days. |
+| *uploaded private* | Unaudited Google project; publish manually in YouTube Studio or apply for the audit. |
+| *Missed its slot by N min* | PC was asleep/off; policy *hold_for_review* kept it unpublished. Reschedule or publish now. |
+| *Held: sources changed* | A time-sensitive source changed or disappeared; re-read, edit, re-approve. |
+| *Instagram publishing limit reached* | 100 posts/24 h; the job retries later. |
+| *needs reconciliation* | Checking the platform before any retry; wait or press *Check platform*. |

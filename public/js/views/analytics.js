@@ -1,0 +1,126 @@
+import { api, act, html, mount, badge, fmtDate, num, money, tabs, modal, field, readForm } from '../lib.js';
+import { barChart, lineChart } from '../charts.js';
+
+const pct = (v) => (Number.isFinite(v) ? `${v.toFixed(1)}%` : '—');
+
+export async function render(el) {
+  mount(el, html`<div class="view-head"><div><h1>Analytics</h1><p class="muted">Raw observations are stored separately from calculated metrics. YouTube and Instagram define "views" differently, so they are never added together or compared directly. Missing metrics are shown as unavailable — never estimated.</p></div></div><div class="tabs" id="a-tabs"></div><div id="a-body"></div>`);
+  const body = el.querySelector('#a-body');
+  let summary = null;
+  const views = {
+    async overview() {
+      const [sum, eff] = await Promise.all([api('GET', '/api/analytics/summary'), api('GET', '/api/analytics/efficiency').catch(() => null)]);
+      summary = sum;
+      const s = summary;
+      const withData = s.posts.filter((p) => Object.keys(p.raw).length);
+      mount(body, html`
+        <div class="grid g4">
+          ${[['Published posts', s.posts.length], ['With metrics at ~72 h', withData.length], ['Running experiments', s.experiments.filter((e) => e.status === 'running').length], ['Publish success (30 d)', s.reliability.attempts30d ? `${s.reliability.succeeded}/${s.reliability.attempts30d}` : '—']].map(([l, v]) => html`<div class="card stat"><div class="label">${l}</div><div class="value">${v}</div></div>`)}
+        </div>
+        <p class="small muted">${s.note}</p>
+        ${eff ? html`<div class="card"><h2>Time and money (last ${eff.days} days)</h2><div class="grid g4">${[['Approved videos', eff.approvedVideos], ['Avg minutes / video', eff.avgMinutesPerVideo ?? '—'], ['Spend', `${eff.costUsd.toFixed(2)}`], ['Cost / video', eff.costPerVideo === null ? '—' : `${eff.costPerVideo.toFixed(2)}`]].map(([l, v]) => html`<div class="stat"><div class="label">${l}</div><div class="value">${v}</div></div>`)}</div><p class="small">Minutes per 1k views — YouTube: ${eff.minutesPer1kViews.youtube ?? '—'} · Instagram: ${eff.minutesPer1kViews.instagram ?? '—'} <span class="muted">(${eff.timedVideos} of ${eff.approvedVideos} approvals had minutes entered; each platform's own view definition)</span></p></div>` : ''}
+        ${withData.length ? '' : html`<div class="alert info"><span>No performance data yet. Publish (or record manual posts), connect accounts so snapshots are collected at 24 h / 72 h / 7 d, or import metrics by CSV.</span></div>`}
+        <div class="grid g2">
+          ${['youtube', 'instagram'].map((pl) => html`<div class="card"><h2>${pl === 'youtube' ? 'YouTube' : 'Instagram'}: median avg % viewed by series (72 h)</h2><div id="chart-${pl}"></div>
+            ${s.ranks[pl].note ? html`<p class="small muted">${s.ranks[pl].note}</p>` : html`<h3>Top</h3><ol class="small">${s.ranks[pl].top.map((p) => html`<li>${p.title} — ${pct(p.calc.avg_view_pct)}</li>`)}</ol><h3>Needs work</h3><ol class="small">${s.ranks[pl].bottom.map((p) => html`<li>${p.title} — ${pct(p.calc.avg_view_pct)}</li>`)}</ol>`}</div>`)}
+        </div>
+        <div class="card"><h2>Posts at ~72 h</h2>
+          ${s.posts.length ? html`<div class="table-wrap"><table><thead><tr><th>Post</th><th>Platform</th><th>Series</th><th class="num">Duration</th><th class="num">Views*</th><th class="num">Avg % viewed</th><th class="num">Shares / 1k</th><th class="num">Saves / 1k reach</th><th class="num">Follows / subs</th><th>Unavailable</th><th></th></tr></thead><tbody>
+            ${s.posts.map((p) => html`<tr><td>${p.title}${p.sample ? html` <span class="badge info">sample</span>` : ''}<div class="help">${fmtDate(p.publishedAt)} · ${p.mode}</div></td><td>${p.platform}</td><td class="small">${p.series}</td><td class="num">${num(p.durationSeconds, 0)}s</td>
+              <td class="num">${num(p.raw.views)}</td><td class="num">${pct(p.calc.avg_view_pct)}</td><td class="num">${num(p.calc.shares_per_1k_views ?? p.calc.shares_per_1k_reach, 1)}</td><td class="num">${num(p.calc.saved_per_1k_reach, 1)}</td>
+              <td class="num">${num(p.platform === 'youtube' ? p.calc.net_subscribers : p.raw.follows)}</td><td class="small">${p.unavailableCount ? html`<span class="badge warn">${p.unavailableCount}</span>` : '—'}</td><td><button class="btn sm ghost" data-post="${p.id}">Details</button></td></tr>`)}
+          </tbody></table></div><p class="help">*Views use each platform's own definition (see Metric definitions).</p>` : html`<div class="empty">No published posts yet.</div>`}
+        </div>
+        <div class="grid g2">
+          <div class="card"><h2>By hook angle</h2>${table(s.byHook)}</div>
+          <div class="card"><h2>By duration</h2>${table(s.byDuration)}</div>
+        </div>
+        <div class="grid g2">
+          <div class="card"><h2>Audience questions worth answering</h2>${s.audienceQuestions.length ? html`<ul>${s.audienceQuestions.map((q) => html`<li>${q.text} <span class="muted small">— ${q.author ?? 'viewer'} (${q.platform})</span></li>`)}</ul>` : html`<p class="muted small">None yet. Comments are fetched when enabled (Setup → Community) or imported in Community.</p>`}</div>
+          <div class="card"><h2>Recommended next topics</h2><ul>${s.nextTopics.map((t) => html`<li>${t.title} <span class="badge">${t.pillar}</span> <span class="muted small">score ${t.score.toFixed(2)} · ${t.label.replace(/_/g, ' ')}</span></li>`)}</ul></div>
+        </div>
+        <div class="card"><h2>Costs and reliability</h2><p>AI/voice spend: ${money(s.costs.today)} today · ${money(s.costs.thisMonth)} this month. Publishing attempts (30 d): ${s.reliability.succeeded} ok, ${s.reliability.failed} failed. Failed jobs (7 d): ${s.reliability.failedJobs7d}.</p>
+          ${s.costs.byProvider.length ? html`<table><thead><tr><th>Provider</th><th>Operation</th><th class="num">Calls</th><th class="num">USD</th></tr></thead><tbody>${s.costs.byProvider.map((c) => html`<tr><td>${c.provider}</td><td>${c.operation}</td><td class="num">${c.calls}</td><td class="num">${money(c.usd)}</td></tr>`)}</tbody></table>` : ''}</div>`);
+      for (const pl of ['youtube', 'instagram']) {
+        const rows = s.bySeries.filter((g) => g.group.startsWith(`${pl} ·`)).map((g) => ({ label: g.group.split(' · ')[1], value: g.median, note: `${g.n} post${g.n === 1 ? '' : 's'}` }));
+        const box = body.querySelector(`#chart-${pl}`);
+        if (rows.length) barChart(box, rows, { format: (v) => `${v.toFixed(0)}%`, max: 100 });
+        else box.innerHTML = '<p class="muted small">No data yet.</p>';
+      }
+      body.querySelectorAll('[data-post]').forEach((b) => {
+        b.onclick = () => postDetail(b.dataset.post, s.posts.find((p) => p.id === b.dataset.post));
+      });
+    },
+    async experiments() {
+      const list = await api('GET', '/api/experiments');
+      mount(body, html`
+        <p class="small muted">One variable at a time, hypothesis written before the posts go out, compared within one platform at the same post age. A "directional" result is a lead to re-test, never a permanent rule.</p>
+        ${list.map((e) => html`<div class="card"><div class="spread"><div><strong>${e.name}</strong> ${badge(e.status)}<div class="small">${e.hypothesis}</div><div class="help">Variable: ${e.variable} · variants: ${e.variants.join(' vs ')} · metric: ${e.primary_metric} at ${e.compare_at_hours} h · min ${e.min_posts_per_arm} posts per variant</div></div><button class="btn sm" data-analyze="${e.id}">Analyse</button></div>
+          ${e.result ? Object.entries(e.result.platforms).map(([pl, r]) => html`<div class="alert ${r.verdict.label === 'directional' ? 'good' : 'info'}"><span><strong>${pl}:</strong> ${r.verdict.text}<br><span class="small">${r.arms.map((a) => `${a.variant}: n=${a.n}, median ${a.median === null ? '—' : a.median.toFixed(2)}`).join(' · ')}</span><br><span class="help">Confounders: ${r.confounders.join(' ')}</span></span></div>`) : ''}
+          ${e.result && !Object.keys(e.result.platforms).length ? html`<p class="small muted">No published posts in this experiment yet (analysed ${fmtDate(e.result.analyzedAt)}).</p>` : ''}</div>`)}
+        <div class="card"><h2>New experiment</h2><form id="exp-form" class="grid g2">
+          ${field({ label: 'Name', name: 'name' })}${field({ label: 'Variable (one only)', name: 'variable', type: 'select', options: ['hook_angle', 'duration', 'cta_type', 'posting_time', 'caption_density', 'opening_visual', 'demo_vs_explanation', 'narration_pace', 'title_style', 'series'] })}
+          ${field({ label: 'Hypothesis (write it before posting)', name: 'hypothesis', type: 'textarea' })}${field({ label: 'Variants (comma separated)', name: 'variants', attrs: 'data-type="csv"' })}
+          ${field({ label: 'Primary metric', name: 'primary_metric', type: 'select', options: ['avg_view_pct', 'shares_per_1k_views', 'shares_per_1k_reach', 'saved_per_1k_reach', 'follows_per_1k_reach', 'subs_per_1k_engaged', 'skip_rate'] })}
+          ${field({ label: 'Compare at (hours after posting)', name: 'compare_at_hours', type: 'number', value: 72 })}${field({ label: 'Minimum posts per variant', name: 'min_posts_per_arm', type: 'number', value: 4 })}
+          <div><button class="btn primary" type="submit">Create</button></div></form></div>`);
+      body.querySelectorAll('[data-analyze]').forEach((b) => {
+        b.onclick = () => act(b, async () => {
+          await api('POST', `/api/experiments/${b.dataset.analyze}/analyze`);
+          await views.experiments();
+        });
+      });
+      body.querySelector('#exp-form').onsubmit = (e) => {
+        e.preventDefault();
+        act(e.submitter, async () => {
+          await api('POST', '/api/experiments', readForm(e.target));
+          await views.experiments();
+        }, 'Experiment created');
+      };
+    },
+    async import() {
+      const defs = await api('GET', '/api/analytics/definitions');
+      mount(body, html`<div class="card"><h2>Import a YouTube Studio or Meta export (recommended)</h2>
+        <p class="small">Upload the platform's own CSV, unchanged. <strong>YouTube:</strong> Studio → Analytics → Advanced mode → Content → Export current view → CSV. <strong>Instagram:</strong> Meta Business Suite → Insights → Content → Export data → CSV. Columns are matched automatically; videos the app did not make are skipped.</p>
+        <form id="native-form" class="grid g3"><label class="field"><span>CSV file</span><input type="file" name="file" accept=".csv,text/csv" required></label>${field({ label: 'Platform', name: 'platform', type: 'select', value: '', options: [{ value: '', label: 'Detect automatically' }, { value: 'youtube', label: 'YouTube Studio' }, { value: 'instagram', label: 'Meta / Instagram' }] })}${field({ label: 'Numbers are as of', name: 'asOf', type: 'datetime-local', help: 'Empty = now. Use the end of the export’s date range.' })}<button class="btn primary" type="submit">Import export</button></form><div id="native-result"></div></div>
+        <div class="card"><h2>Import metrics (simple CSV)</h2>
+        <p class="small">For metrics the API cannot provide or accounts that are not connected. Columns: <code>platform,post,metric,value,as_of</code> — <em>post</em> is the post URL or ID recorded in the app; <em>metric</em> must be one of the definitions below. Every row is validated; rejects are listed.</p>
+        <form id="imp-form">${field({ label: 'CSV', name: 'csv', type: 'textarea', attrs: 'rows="8" placeholder="platform,post,metric,value,as_of&#10;youtube,https://www.youtube.com/shorts/abc123,views,1520,2026-10-05T18:00:00+05:30"' })}<button class="btn primary" type="submit">Import</button></form><div id="imp-result"></div></div>
+        <div class="card"><h2>Metric definitions (from official docs)</h2><table><thead><tr><th>Platform</th><th>Metric</th><th>Definition</th><th>Unit</th></tr></thead><tbody>${defs.map((d) => html`<tr><td>${d.platform}</td><td><code>${d.metric}</code></td><td class="small">${d.definition} ${d.source_url ? html`<a href="${d.source_url}" target="_blank" rel="noopener noreferrer">docs</a>` : ''}</td><td>${d.unit}</td></tr>`)}</tbody></table></div>`);
+      body.querySelector('#native-form').onsubmit = (e) => {
+        e.preventDefault();
+        act(e.submitter, async () => {
+          const f = e.target.file.files[0];
+          const asOf = e.target.asOf.value ? new Date(e.target.asOf.value).toISOString() : null;
+          const r = await api('POST', '/api/analytics/import-native', { csv: await f.text(), platform: e.target.platform.value || null, asOf });
+          mount(body.querySelector('#native-result'), html`<div class="alert ${r.matchedPosts ? 'good' : 'warn'}"><span>${r.platform}: matched ${r.matchedPosts} post(s), stored ${r.observations} value(s); skipped ${r.skippedRows} row(s) (totals, or videos not made here).</span></div><p class="help">Used columns: ${r.recognisedColumns.join(', ')}${r.ignoredColumns.length ? ` · ignored: ${r.ignoredColumns.join(', ')}` : ''}</p>`);
+        });
+      };
+      body.querySelector('#imp-form').onsubmit = (e) => {
+        e.preventDefault();
+        act(e.submitter, async () => {
+          const r = await api('POST', '/api/analytics/import', { csv: e.target.csv.value });
+          mount(body.querySelector('#imp-result'), html`<div class="alert ${r.rejected ? 'warn' : 'good'}"><span>Imported ${r.imported} row(s); rejected ${r.rejected}.</span></div>${r.errors.map((x) => html`<div class="small">Line ${x.line}: ${x.error}</div>`)}`);
+        });
+      };
+    },
+  };
+  tabs(el.querySelector('#a-tabs'), [['overview', 'Dashboard'], ['experiments', 'Experiments'], ['import', 'Import & definitions']], (k) => views[k]().catch((e) => mount(body, html`<div class="alert danger">${e.message}</div>`)));
+}
+
+function table(groups) {
+  return groups.length ? html`<table><thead><tr><th>Group</th><th class="num">Posts</th><th class="num">Median avg % viewed</th></tr></thead><tbody>${groups.map((g) => html`<tr><td>${g.group}</td><td class="num">${g.n}</td><td class="num">${pct(g.median)}</td></tr>`)}</tbody></table>` : html`<p class="muted small">No data yet.</p>`;
+}
+
+async function postDetail(id, post) {
+  const [obs, ret] = await Promise.all([api('GET', `/api/analytics/observations/${id}`), api('GET', `/api/analytics/posts/${id}/retention`)]);
+  modal(`Metrics: ${post?.title ?? id}`, html`
+    ${ret?.points?.length ? html`<h3>Audience retention (YouTube)</h3><div id="ret-chart"></div><p class="help">audienceWatchRatio by elapsed share of the video, collected ${fmtDate(ret.collectedAt)}.</p>` : html`<p class="small muted">Retention curve unavailable for this post.</p>`}
+    <h3>Unavailable metrics</h3>${obs.unavailable.length ? html`<ul class="small">${obs.unavailable.map((u) => html`<li><code>${u.metric}</code>: ${u.reason}</li>`)}</ul>` : html`<p class="small muted">None recorded.</p>`}
+    <h3>Raw observations</h3>${obs.raw.length ? html`<table><thead><tr><th>Metric</th><th class="num">Value</th><th class="num">Post age</th><th>Snapshot</th><th>Source</th><th>Collected</th></tr></thead><tbody>${obs.raw.map((o) => html`<tr><td><code>${o.metric}</code></td><td class="num">${num(o.value, 2)}</td><td class="num">${num(o.post_age_hours, 0)} h</td><td>${o.snapshot_label ?? ''}</td><td>${o.source}</td><td class="small">${fmtDate(o.collected_at)}</td></tr>`)}</tbody></table>` : html`<p class="small muted">No observations yet.</p>`}`.toString(), {
+    onMount: (root) => {
+      const box = root.querySelector('#ret-chart');
+      if (box) lineChart(box, ret.points.map((p) => ({ x: p.ratio, y: p.audienceWatchRatio })), { yFormat: (y) => `${Math.round(y * 100)}%` });
+    },
+  });
+}

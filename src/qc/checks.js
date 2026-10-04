@@ -1,0 +1,323 @@
+// Quality control. Each check returns {id, group, label, status: pass|warn|fail|manual, detail, fix}.
+// fail blocks approval; warn and manual must be explicitly acknowledged by the reviewer.
+import fs from 'node:fs';
+import { validatePackage } from '../content/package-schema.js';
+import { hoursBetween, parseJson } from '../core/util.js';
+import { recordingCheck } from './recording.js';
+import { isFastStart, audioStats, silences } from '../media/ffmpeg.js';
+
+const check = (id, group, label, status, detail, fix = null) => ({ id, group, label, status, detail, fix });
+
+const HARD_HYPE = /\b(guaranteed|100% accurate|get rich|never fails|will replace (all|every))\b/i;
+const SOFT_HYPE = /\b(insane|crazy|game[- ]?changer|mind[- ]?blowing|you won'?t believe|secret (trick|hack)|nobody is talking about|breaking)\b/i;
+const FAKE_EXPERIENCE = /\b(I tested|I tried|we tested|in my test|my results|I found that|watch me|as you can see here)\b/i;
+const ATTRIBUTION = /\b(says|said|according to|claims?|announced|reports?|describes?|argues?|calls? it|puts it|recommends?|defines?|draws)\b/i;
+const HEDGE = /\b(may|might|could|expected|plans?|aims?|says it will|predict)/i;
+const NUMBER = /\b\d+([.,]\d+)?\s?(%|percent|x|times|million|billion|characters|tokens|hours|minutes|seconds|days|years|USD|\$|₹)?\b/i;
+const CTA_PHRASES = /\b(follow|subscribe|save this|share this|comment below|link in bio)\b/i;
+const SECRET_PATTERNS = [
+  [/sk-(ant-)?[A-Za-z0-9_-]{16,}/, 'API key'],
+  [/\bAKIA[0-9A-Z]{16}\b/, 'AWS key'],
+  [/\bgh[pousr]_[A-Za-z0-9]{20,}/, 'GitHub token'],
+  [/\b(ya29\.|EAA|IGQV|IGAA)[A-Za-z0-9._-]{20,}/, 'access token'],
+  [/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/, 'email address'],
+  [/(\+91[\s-]?)?\b[6-9]\d{9}\b/, 'phone number'],
+  [/\b\d{4}\s?\d{4}\s?\d{4}\b/, 'Aadhaar-like number'],
+];
+
+function allText(pkg) {
+  return [
+    ...pkg.scenes.flatMap((s) => [s.narration, JSON.stringify(s.visual)]),
+    ...pkg.hooks.map((h) => h.text),
+    pkg.cover.text,
+    pkg.platforms.youtube.title,
+    pkg.platforms.youtube.description,
+    pkg.platforms.instagram.caption,
+  ].join('\n');
+}
+
+export function contentChecks(pkg, { settings, evidence = [], now = new Date() }) {
+  const out = [];
+  const v = validatePackage(pkg);
+  out.push(v.ok ? check('package.valid', 'Content', 'Package structure', 'pass', 'All required fields are present.') : check('package.valid', 'Content', 'Package structure', 'fail', v.issues.slice(0, 5).map((i) => `${i.path}: ${i.message}`).join('; '), 'Edit the script to fix these fields.'));
+
+  const text = allText(pkg);
+  out.push(/\[EDIT/i.test(text) ? check('content.placeholders', 'Content', 'No placeholders', 'fail', 'The script still contains [EDIT] placeholders.', 'Write the missing parts in the editor.') : check('content.placeholders', 'Content', 'No placeholders', 'pass', 'No placeholders left.'));
+
+  const factual = pkg.claims.filter((c) => c.type !== 'advice');
+  const unsourced = factual.filter((c) => !c.sourceIds.length);
+  out.push(unsourced.length ? check('claims.sourced', 'Accuracy', 'Every factual claim has a source', 'fail', `Unsourced: ${unsourced.map((c) => `${c.id} "${c.text.slice(0, 60)}"`).join('; ')}`, 'Link a source, re-label as advice, or remove the claim.') : check('claims.sourced', 'Accuracy', 'Every factual claim has a source', 'pass', `${factual.length} factual claim(s), all sourced.`));
+
+  const sceneById = Object.fromEntries(pkg.scenes.map((s) => [s.id, s]));
+  const claimScenes = (cid) => pkg.scenes.filter((s) => s.claimIds.includes(cid));
+  const rumorUsed = pkg.claims.filter((c) => c.type === 'rumor' && claimScenes(c.id).some((s) => !/unconfirmed|not confirmed|rumou?r/i.test(s.narration)));
+  out.push(rumorUsed.length ? check('claims.rumor', 'Accuracy', 'Rumours are not presented as fact', 'fail', `Rumour claim(s) ${rumorUsed.map((c) => c.id).join(', ')} appear without saying they are unconfirmed.`, 'Say clearly that it is unconfirmed, or remove it.') : check('claims.rumor', 'Accuracy', 'Rumours are not presented as fact', 'pass', 'No unlabelled rumours.'));
+
+  const unattributed = pkg.claims.filter((c) => c.type === 'vendor_claim' && claimScenes(c.id).some((s) => !ATTRIBUTION.test(s.narration) && !pkg.sources.some((src) => c.sourceIds.includes(src.id) && s.narration.includes(src.publisher))));
+  out.push(unattributed.length ? check('claims.attribution', 'Accuracy', 'Company claims are attributed', 'warn', `Narration presents ${unattributed.map((c) => c.id).join(', ')} without naming who says it.`, 'Add "…says" / "according to …".') : check('claims.attribution', 'Accuracy', 'Company claims are attributed', 'pass', 'Vendor claims are attributed in narration.'));
+
+  const unhedged = pkg.claims.filter((c) => c.type === 'prediction' && claimScenes(c.id).some((s) => !HEDGE.test(s.narration)));
+  out.push(unhedged.length ? check('claims.prediction', 'Accuracy', 'Predictions are labelled', 'warn', `Prediction(s) ${unhedged.map((c) => c.id).join(', ')} sound certain.`, 'Use "expected to", "plans to" or name who predicts it.') : check('claims.prediction', 'Accuracy', 'Predictions are labelled', 'pass', 'No unlabelled predictions.'));
+
+  const numberNoClaim = pkg.scenes.filter((s) => s.role !== 'hook' && s.role !== 'cta' && NUMBER.test(s.narration.replace(/\b(one|two|three)\b/gi, '')) && !s.claimIds.length && /\d/.test(s.narration));
+  out.push(numberNoClaim.length ? check('claims.numbers', 'Accuracy', 'Numbers are backed by a claim', 'warn', `Scene(s) ${numberNoClaim.map((s) => s.id).join(', ')} state a number with no linked claim.`, 'Link the claim that supports the number, or confirm it is only an example.') : check('claims.numbers', 'Accuracy', 'Numbers are backed by a claim', 'pass', 'Numeric statements are linked to claims.'));
+
+  const evById = Object.fromEntries(evidence.map((e) => [e.id, e]));
+  const linked = pkg.sources.filter((s) => s.evidenceId && evById[s.evidenceId]);
+  const bad = linked.filter((s) => ['retracted', 'changed', 'disputed'].includes(evById[s.evidenceId].status));
+  const missingEvidence = pkg.sources.filter((s) => s.evidenceId && !evById[s.evidenceId]);
+  const unverifiable = linked.filter((s) => evById[s.evidenceId].check_note);
+  if (missingEvidence.length) {
+    out.push(check('sources.fresh', 'Accuracy', 'Referenced evidence exists', 'fail', `Missing evidence: ${missingEvidence.map((s) => s.id).join(', ')}.`, 'Capture the sources again and update this version.'));
+  } else if (pkg.timeSensitive && (!pkg.sources.length || pkg.sources.some((s) => !s.evidenceId) || unverifiable.length)) {
+    out.push(check('sources.fresh', 'Accuracy', 'Time-sensitive sources can be checked', 'fail', 'Some sources are uncaptured or their latest check failed. Freshness has not been verified.', 'Capture accessible primary sources and run QC again.'));
+  } else if (pkg.timeSensitive) {
+    const maxAge = (pkg.recap ? 35 : settings.research.newsMaxAgeDays) * 24;
+    const stale = linked.filter((s) => s.publishedAt && hoursBetween(s.publishedAt, now) > maxAge);
+    const unchecked = linked.filter((s) => !evById[s.evidenceId].last_checked_at || hoursBetween(evById[s.evidenceId].last_checked_at, now) > settings.publishing.freshnessRecheckHours);
+    if (bad.length) out.push(check('sources.fresh', 'Accuracy', 'Time-sensitive sources still hold', 'fail', `Source(s) ${bad.map((s) => `${s.id} (${evById[s.evidenceId].status})`).join(', ')} changed or were removed.`, 'Re-read the source and update the script, or reject.'));
+    else if (stale.length) out.push(check('sources.fresh', 'Accuracy', 'Time-sensitive sources still hold', 'fail', `Source(s) ${stale.map((s) => s.id).join(', ')} are older than ${pkg.recap ? 35 : settings.research.newsMaxAgeDays} days.`, 'This news has expired; reframe as an explainer or reject.'));
+    else if (unchecked.length) out.push(check('sources.fresh', 'Accuracy', 'Time-sensitive sources still hold', 'warn', `Source(s) ${unchecked.map((s) => s.id).join(', ')} not re-checked in the last ${settings.publishing.freshnessRecheckHours}h.`, 'Run QC again shortly before publishing.'));
+    else out.push(check('sources.fresh', 'Accuracy', 'Time-sensitive sources still hold', 'pass', 'All sources re-checked recently and unchanged.'));
+  } else if (bad.length) {
+    out.push(check('sources.fresh', 'Accuracy', 'Sources still hold', 'fail', `Source(s) ${bad.map((s) => s.id).join(', ')} changed or were removed.`, 'Review and update.'));
+  } else {
+    out.push(check('sources.fresh', 'Accuracy', 'Sources still hold', 'pass', 'Evergreen topic; no source flagged.'));
+  }
+
+  const unverified = pkg.sources.filter((s) => !s.verifiedAt && pkg.claims.some((c) => c.type !== 'advice' && c.sourceIds.includes(s.id)));
+  out.push(unverified.length ? check('sources.verified', 'Accuracy', 'Sources confirmed by a person', 'manual', `Open and confirm these support the claims: ${unverified.map((s) => `${s.id} ${s.url}`).join(' ; ')}`, 'Tick after you have read them.') : check('sources.verified', 'Accuracy', 'Sources confirmed', 'pass', pkg.sources.length ? 'A person confirmed the cited wording on the live page (dates under Sources).' : 'No sources needed (advice only).'));
+
+  const hook = pkg.hooks[pkg.recommendedHook].text;
+  const first = pkg.scenes[0];
+  // Scene 1 opens with the hook; it may go on with the open loop ("at the end, the fix…").
+  if (first.role !== 'hook' || !first.narration.trim().startsWith(hook.trim())) {
+    out.push(check('hook.matches', 'Craft', 'Hook opens the video', 'fail', 'Scene 1 narration does not start with the recommended hook.', 'Make scene 1 the chosen hook.'));
+  } else {
+    const n = hook.match(/\b(two|three|four|five|six|2|3|4|5|6)\b/i)?.[1]?.toLowerCase();
+    const want = n ? { two: 2, three: 3, four: 4, five: 5, six: 6 }[n] ?? Number(n) : null;
+    const counts = pkg.scenes.flatMap((s) => [s.visual.items?.length, s.visual.steps?.length]).filter(Boolean);
+    const narrationCount = new RegExp(`\\b${n}\\b`, 'i');
+    if (want && !counts.includes(want) && !pkg.scenes.slice(1).some((s) => narrationCount.test(s.narration))) {
+      out.push(check('hook.matches', 'Craft', 'Hook promise is delivered', 'warn', `The hook promises "${n}" but no list or step sequence of ${want} appears.`, 'Match the number in the hook to the content.'));
+    } else {
+      out.push(check('hook.matches', 'Craft', 'Hook promise is delivered', 'pass', 'Scene 1 is the hook and its promise appears in the body.'));
+    }
+  }
+
+  const takeaway = pkg.scenes.find((s) => s.role === 'takeaway');
+  out.push(takeaway && pkg.topic.takeaway ? check('content.takeaway', 'Craft', 'One clear takeaway', 'pass', pkg.topic.takeaway) : check('content.takeaway', 'Craft', 'One clear takeaway', 'fail', 'No takeaway scene.', 'Add a takeaway scene before the CTA.'));
+
+  const ctaScenes = pkg.scenes.filter((s) => s.role === 'cta');
+  const extraCtas = pkg.scenes.filter((s) => s.role !== 'cta' && CTA_PHRASES.test(s.narration));
+  if (ctaScenes.length !== 1) out.push(check('content.cta', 'Craft', 'Exactly one CTA', 'fail', `${ctaScenes.length} CTA scenes.`, 'Keep one CTA at the end.'));
+  else if (extraCtas.length) out.push(check('content.cta', 'Craft', 'Exactly one CTA', 'warn', `Extra calls to action in ${extraCtas.map((s) => s.id).join(', ')}.`, 'Keep a single CTA at the end.'));
+  else out.push(check('content.cta', 'Craft', 'Exactly one CTA', 'pass', `"${pkg.cta.text}"`));
+
+  const hard = text.match(HARD_HYPE);
+  const soft = text.match(SOFT_HYPE);
+  if (hard) out.push(check('language.hype', 'Craft', 'No exaggerated claims', 'fail', `Contains "${hard[0]}".`, 'Remove absolute or exaggerated promises.'));
+  else if (soft) out.push(check('language.hype', 'Craft', 'No exaggerated claims', 'warn', `Contains "${soft[0]}".`, 'Prefer plain, specific wording.'));
+  else out.push(check('language.hype', 'Craft', 'No exaggerated claims', 'pass', 'No hype phrases found.'));
+
+  const fake = pkg.scenes.map((s) => s.narration).join(' ').match(FAKE_EXPERIENCE);
+  out.push(fake ? check('content.no_fake_experience', 'Accuracy', 'No invented experience or results', 'fail', `Narration says "${fake[0]}".`, 'Only describe tests you really ran and recorded; otherwise rephrase as steps.') : check('content.no_fake_experience', 'Accuracy', 'No invented experience or results', 'pass', 'No first-person test claims.'));
+
+  if (settings.audience.language !== pkg.language) {
+    out.push(check('content.language', 'Craft', 'Channel language', 'warn', `Script is "${pkg.language}" but the channel language is "${settings.audience.language}".`, 'Use an AI provider or edit the script in the channel language.'));
+  }
+
+  const mediaScenes = pkg.scenes.filter((s) => s.visual.type === 'media' && /^Real/.test(s.visual.label));
+  if (pkg.demo.required && !mediaScenes.length) {
+    out.push(check('demo.present', 'Craft', 'Real demonstration included', pkg.demo.essential ? 'fail' : 'warn', pkg.demo.essential ? 'The narration describes a real test, so the video cannot be approved without the recording of it.' : 'This idea calls for a real screen recording, but the video only has illustrations.', `Record it (${pkg.demo.instructions[0] ?? 'see demo instructions'}), upload it as a "Real screen recording", and add a media scene.`));
+  } else {
+    out.push(check('demo.present', 'Craft', 'Demonstration', 'pass', mediaScenes.length ? `${mediaScenes.length} real recording/screenshot scene(s).` : 'No demo required for this format.'));
+  }
+
+  if (pkg.generation.method === 'template' && pkg.topic.pillar === 'news') {
+    out.push(check('content.original_value', 'Craft', 'Adds original educational value', 'warn', 'Template news draft: it restates the announcement with honest unknowns but little explanation.', 'Add your own explanation or example, or configure an AI provider and regenerate.'));
+  } else if (pkg.generation.method === 'ai') {
+    out.push(check('content.original_value', 'Craft', 'Adds original educational value', 'manual', 'AI-drafted script: read it once as a viewer. Is there one specific, useful example?', 'Edit until the answer is yes.'));
+  } else {
+    out.push(check('content.original_value', 'Craft', 'Adds original educational value', 'pass', 'Authored lesson with a specific example and takeaway.'));
+  }
+
+  const yt = pkg.platforms.youtube;
+  const ig = pkg.platforms.instagram;
+  const metaIssues = [];
+  if (yt.title.length > 100 || /[<>]/.test(yt.title)) metaIssues.push('YouTube title too long or contains < >');
+  if (Buffer.byteLength(yt.description, 'utf8') > 5000 || /[<>]/.test(yt.description)) metaIssues.push('YouTube description over 5000 bytes or contains < >');
+  if (yt.tags.join(',').length > 500) metaIssues.push('YouTube tags over 500 characters');
+  if (ig.caption.length > 2200) metaIssues.push('Instagram caption over 2200 characters');
+  if (ig.hashtags.length > Math.min(30, settings.publishing.instagram.maxHashtags)) metaIssues.push(`More than ${settings.publishing.instagram.maxHashtags} hashtags`);
+  out.push(metaIssues.length ? check('metadata.limits', 'Platform', 'Titles and captions within limits', 'fail', metaIssues.join('; '), 'Shorten the field.') : check('metadata.limits', 'Platform', 'Titles and captions within limits', 'pass', `YouTube title ${yt.title.length}/100, caption ${ig.caption.length}/2200, ${ig.hashtags.length} hashtags.`));
+
+  const leaks = SECRET_PATTERNS.filter(([re]) => re.test(text)).map(([, name]) => name);
+  out.push(leaks.length ? check('privacy.text', 'Privacy', 'No credentials or personal data in text', 'fail', `Looks like: ${leaks.join(', ')}.`, 'Remove it from script and metadata.') : check('privacy.text', 'Privacy', 'No credentials or personal data in text', 'pass', 'No keys, tokens, emails or phone numbers found.'));
+
+  const hostOf = (u) => {
+    try {
+      return new URL(u).hostname.replace(/^www\./, '').toLowerCase();
+    } catch {
+      return null;
+    }
+  };
+  const allowedHosts = new Set(pkg.sources.filter((s) => s.linkTrusted !== false).map((s) => hostOf(s.url)).filter(Boolean));
+  const foreign = [...text.matchAll(/https?:\/\/[^\s)>\]"']+/gi)].map((m) => m[0]).filter((u) => !allowedHosts.has(hostOf(u)));
+  const ownHandles = [settings.brand.handles.instagram, settings.brand.handles.youtube].filter(Boolean).map((h) => h.replace(/^@/, '').toLowerCase());
+  const strangers = [...new Set([...text.matchAll(/(^|[\s(])@([A-Za-z0-9_.]{2,30})/g)].map((m) => m[2].toLowerCase()))].filter((h) => !ownHandles.includes(h));
+  out.push(foreign.length || strangers.length
+    ? check('content.links', 'Privacy', 'No unexpected links or @mentions', 'warn', `${foreign.length ? `Links not from a trusted source: ${foreign.slice(0, 3).join(', ')}. ` : ''}${strangers.length ? `Mentions: @${strangers.slice(0, 3).join(', @')}.` : ''}`, 'Remove anything you did not add on purpose.')
+    : check('content.links', 'Privacy', 'No unexpected links or @mentions', 'pass', 'Only source links and your own handles.'));
+
+  const d = pkg.disclosures;
+  const needs = [];
+  if (d.syntheticVoice) needs.push('synthetic narration (noted in descriptions)');
+  if (d.aiGeneratedVisuals) needs.push('AI-generated images (labelled on screen)');
+  if (d.syntheticPresenter) needs.push('AI avatar presenter (tagged on screen; both platform AI labels on)');
+  if (d.syntheticVideo) needs.push('AI-generated video clips (tagged on screen; both platform AI labels on)');
+  if (d.sponsorship) needs.push(`sponsorship: turn on the platform's paid-partnership label (${d.sponsorship})`);
+  const disclosureDetail = `${needs.length ? `Needs: ${needs.join('; ')}.` : 'Nothing special to disclose.'} Instagram AI label: ${ig.isAiGenerated ? 'ON' : 'off'}. YouTube "altered or synthetic content": ${yt.containsSyntheticMedia ? 'ON' : 'off'} (only for realistic depictions of real people, places or events).`;
+  // A standing decision covers only the standard case: no AI images and no sponsorship.
+  const standard = !d.aiGeneratedVisuals && !d.sponsorship && !d.syntheticPresenter && !d.syntheticVideo && ig.isAiGenerated === Boolean(d.syntheticVoice) && !yt.containsSyntheticMedia;
+  const nothing = !needs.length && !ig.isAiGenerated && !yt.containsSyntheticMedia;
+  const stockUsed = pkg.scenes.some((s) => s.broll?.kind === 'stock');
+  const aiClips = pkg.scenes.some((s) => s.broll?.kind === 'ai' && s.broll.assetId);
+  // Real people on screen (you, or strangers in stock footage) always get a human look before
+  // publishing — this check cannot be pre-acknowledged for auto-publishing.
+  const presenter = pkg.presenter?.mode ?? 'none';
+  if (presenter !== 'none' || stockUsed || aiClips) {
+    const what = [presenter !== 'none' ? `the ${presenter === 'avatar' ? 'AI avatar' : presenter} presenter` : null, stockUsed ? 'the stock clips' : null, aiClips ? 'the AI clips' : null].filter(Boolean).join(' and ');
+    out.push(check('presenter.review', 'Privacy', 'People on screen look right', 'manual', `Watch ${what}: no bystanders, private screens or documents in view, nobody shown in a bad light, stock never posing as a real demo, and AI clips with no real or famous people, logos or app screens.`, 'Watch the whole video once, then acknowledge.'));
+  }
+  if (stockUsed && !d.stockFootage) out.push(check('disclosure.stock', 'Rights', 'Stock footage credited', 'warn', 'Stock clips are used but the descriptions do not credit Pexels.', 'Re-pick the clip in Studio → Presenter & clips (credits are added automatically).'));
+  if (d.syntheticPresenter && !(ig.isAiGenerated && yt.containsSyntheticMedia)) {
+    out.push(check('disclosure.ai', 'Platform', 'AI avatar disclosed', 'fail', 'The presenter is an AI avatar, but the Instagram AI label or YouTube "altered or synthetic content" is off.', 'Set the presenter again in Studio → Presenter & clips, or turn both labels on in the metadata editor.'));
+  } else if ((aiClips || d.syntheticVideo) && !(d.syntheticVideo && ig.isAiGenerated && yt.containsSyntheticMedia)) {
+    out.push(check('disclosure.ai', 'Platform', 'AI clips disclosed', 'fail', 'AI-generated clips are used, but the disclosure, the Instagram AI label or YouTube "altered or synthetic content" is off.', 'Attach the clip again in Studio → Presenter & clips (labels are set automatically), or turn both labels on in the metadata editor.'));
+  } else if (nothing) {
+    out.push(check('disclosure.ai', 'Platform', 'AI and sponsorship disclosures', 'pass', 'Your own voice, no AI imagery, no sponsorship: nothing to disclose, both AI labels off.'));
+  } else out.push(settings.review?.acceptStandardAiDisclosure && standard
+    ? check('disclosure.ai', 'Platform', 'AI and sponsorship disclosures', 'pass', `${disclosureDetail} Accepted by your standing decision (Setup → Review).`)
+    : check('disclosure.ai', 'Platform', 'AI and sponsorship disclosures', 'manual', disclosureDetail, 'Confirm both settings are right for this video (edit them in the metadata editor).'));
+  return out;
+}
+
+function sceneLabel(timings, sceneId) {
+  const i = timings.scenes.findIndex((s) => s.sceneId === sceneId);
+  return i >= 0 ? `scene ${i + 1}` : sceneId;
+}
+
+const CAPTION_MATCH = ['captions.match', 'Captions'];
+
+/** Your recording timed by "next point" markers: was every point spoken, and whose words do the captions show? */
+function markerCaptionCheck(timings) {
+  // Script captions timed from your pauses (Hinglish): a point counts as silent when the sound
+  // itself holds no speech there. The recogniser's word list is no guide for a language it
+  // cannot write in the script's alphabet (it reported whole spoken points as "not heard").
+  const byPauses = timings.sentenceTiming === 'pauses' && timings.captionSource !== 'spoken';
+  const silent = (byPauses ? timings.unspokenScenes ?? [] : timings.unheardScenes ?? []).map((i) => i + 1);
+  if (silent.length) return check(...CAPTION_MATCH, 'Every point was spoken', 'warn', `No speech was heard in point(s) ${silent.join(', ')} of your recording.`, 'Re-record, or remove those scenes.');
+  if (timings.captionSource === 'spoken') return check(...CAPTION_MATCH, 'Narration and captions agree', 'pass', 'Scenes follow your "next point" markers; captions show what you actually said.');
+  // Script captions over a freely spoken recording (e.g. Hinglish): a person checks the words.
+  const how = byPauses ? 'captions show your script lines, each sentence timed from your pauses' : 'captions show your script lines';
+  return check(...CAPTION_MATCH, 'Narration and captions agree', 'manual', `Scenes follow your "next point" markers; ${how}.`, 'Play it once: if you changed a line a lot while speaking, edit that scene\'s text to match what you said.');
+}
+
+/** Do the captions agree with what was said? Decided from how the recording was timed. */
+export function captionMatchCheck(timings) {
+  if (timings.timingMethod === 'estimated_from_word_count') {
+    return check(...CAPTION_MATCH, 'Narration and captions agree', 'manual', `Your recording: captions come from the script, timing is estimated${timings.timingNote ? ` (${timings.timingNote})` : ''}.`, 'Play it once — does the recording match the script word for word, in time?');
+  }
+  if (timings.timingMethod === 'scene_markers') return markerCaptionCheck(timings);
+  if (timings.timingMethod === 'measured_word_timestamps') {
+    const pct = Math.round((timings.timingCoverage ?? 0) * 100);
+    const unheard = (timings.unheardScenes ?? []).map((i) => i + 1);
+    const spokenCaps = timings.captionSource === 'spoken';
+    if (unheard.length) return check(...CAPTION_MATCH, 'Your recording covers the whole script', 'warn', `Scene(s) ${unheard.join(', ')} were barely heard in your recording (${pct}% of the script matched overall).`, 'Re-record including those lines, or use talking-points mode (it marks each scene).');
+    if (pct < 85 && !spokenCaps) return check(...CAPTION_MATCH, 'Narration and captions agree', 'warn', `${pct}% of the script words were heard as written — captions show the script, so they may differ from what you said.`, 'Switch captions to "what I said" (Setup → Production), or edit the script to match.');
+    return check(...CAPTION_MATCH, 'Narration and captions agree', 'pass', `${spokenCaps ? `Captions show what you actually said, timed word by word (${pct}% of the script matched).` : `Timed to your voice: ${pct}% of the script words matched word by word.`}${timings.timingNote ? ` Note: ${timings.timingNote}.` : ''}`);
+  }
+  return check(...CAPTION_MATCH, 'Narration and captions agree', 'pass', 'Captions are generated from the exact narration text and timed against each scene\'s measured audio.');
+}
+
+export async function renderChecks(render, { settings }) {
+  const out = [];
+  if (!render || !render.video_path || !fs.existsSync(render.video_path)) {
+    return [check('video.present', 'Video', 'Rendered video exists', 'fail', 'No rendered video file.', 'Render the video.')];
+  }
+  const probe = parseJson(render.probe_json, {});
+  const timings = parseJson(render.timings_json, { scenes: [], slideIssues: [], captionIssues: [] });
+  const v = probe.streams?.find((s) => s.codec_type === 'video') ?? {};
+  const a = probe.streams?.find((s) => s.codec_type === 'audio') ?? {};
+  const fmtIssues = [];
+  if (v.codec_name !== 'h264') fmtIssues.push(`video codec ${v.codec_name}`);
+  if (v.width !== 1080 || v.height !== 1920) fmtIssues.push(`${v.width}×${v.height}`);
+  if (v.pix_fmt !== 'yuv420p') fmtIssues.push(v.pix_fmt);
+  if (v.r_frame_rate !== '30/1') fmtIssues.push(`${v.r_frame_rate} fps`);
+  if (a.codec_name !== 'aac' || Number(a.sample_rate) !== 48000) fmtIssues.push(`audio ${a.codec_name} ${a.sample_rate} Hz`);
+  out.push(fmtIssues.length ? check('video.format', 'Video', 'Encoding (H.264 1080×1920 30fps, AAC 48kHz)', 'fail', fmtIssues.join(', '), 'Re-render.') : check('video.format', 'Video', 'Encoding (H.264 1080×1920 30fps, AAC 48kHz)', 'pass', `H.264 ${v.profile}, ${v.width}×${v.height}, yuv420p, 30 fps; AAC 48 kHz ${a.channels} ch.`));
+  out.push(isFastStart(render.video_path) ? check('video.faststart', 'Video', 'Web-optimised MP4 (fast start)', 'pass', 'moov atom precedes media data.') : check('video.faststart', 'Video', 'Web-optimised MP4 (fast start)', 'fail', 'moov atom is at the end.', 'Re-render.'));
+
+  const size = fs.statSync(render.video_path).size;
+  out.push(size > 300 * 1024 * 1024 ? check('video.size', 'Video', 'File size', 'fail', `${(size / 1e6).toFixed(1)} MB exceeds Instagram's 300 MB API limit.`, 'Shorten the video.') : check('video.size', 'Video', 'File size', 'pass', `${(size / 1e6).toFixed(1)} MB.`));
+
+  const dur = Number(probe.format?.duration ?? render.duration_s);
+  const p = settings.production;
+  if (dur < 3 || dur > 180) out.push(check('video.duration', 'Video', 'Duration', 'fail', `${dur.toFixed(1)}s is outside 3–180s (Instagram API minimum 3s; YouTube Shorts up to 3 minutes).`, 'Adjust the script length.'));
+  else if (dur < p.durationMinSeconds || dur > p.durationMaxSeconds) out.push(check('video.duration', 'Video', 'Duration', 'warn', `${dur.toFixed(1)}s is outside your ${p.durationMinSeconds}–${p.durationMaxSeconds}s target.`, 'Fine if intentional; otherwise trim or expand.'));
+  else out.push(check('video.duration', 'Video', 'Duration', 'pass', `${dur.toFixed(1)}s (target ${p.durationMinSeconds}–${p.durationMaxSeconds}s).`));
+
+  const stats = await audioStats(render.video_path);
+  if (stats.maxVolumeDb !== null && stats.maxVolumeDb >= 0) out.push(check('audio.clipping', 'Audio', 'No clipping', 'fail', `Peak ${stats.maxVolumeDb} dB.`, 'Re-render; check uploaded narration levels.'));
+  else out.push(check('audio.clipping', 'Audio', 'No clipping', Number.isFinite(stats.truePeakDbfs) && stats.truePeakDbfs > -1 ? 'warn' : 'pass', `Sample peak ${stats.maxVolumeDb} dB, true peak ${stats.truePeakDbfs} dBFS.`));
+  const lufs = stats.integratedLufs;
+  out.push(Number.isFinite(lufs) && lufs >= -16.5 && lufs <= -11.5 ? check('audio.loudness', 'Audio', 'Loudness for mobile (~−14 LUFS)', 'pass', `${lufs} LUFS integrated.`) : check('audio.loudness', 'Audio', 'Loudness for mobile (~−14 LUFS)', 'warn', `${lufs} LUFS integrated (target −14).`, 'Re-render; check narration source.'));
+  out.push(stats.meanVolumeDb !== null && stats.meanVolumeDb < -35 ? check('audio.intelligible', 'Audio', 'Narration is audible', 'fail', `Mean volume ${stats.meanVolumeDb} dB.`, 'Re-record or re-render narration.') : check('audio.intelligible', 'Audio', 'Narration is audible', 'pass', `Mean volume ${stats.meanVolumeDb} dB.`));
+  const gaps = (await silences(render.video_path, { minSeconds: 1.6 })).filter((g) => g >= 1.6);
+  out.push(gaps.length ? check('audio.silence', 'Audio', 'No dead air', 'warn', `${gaps.length} silence(s) longer than 1.6s (max ${Math.max(...gaps).toFixed(1)}s).`, 'Tighten scene padding or the narration.') : check('audio.silence', 'Audio', 'No dead air', 'pass', 'No long silences.'));
+
+  const capFail = (timings.captionIssues ?? []).filter((i) => i.severity !== 'warn');
+  const capWarn = (timings.captionIssues ?? []).filter((i) => i.severity === 'warn');
+  if (capFail.length) out.push(check('captions.fit', 'Captions', 'Captions readable and not clipped', 'fail', capFail.slice(0, 3).map((i) => `"${i.text}" ${i.reason}`).join('; '), 'Shorten the narration phrase or lower caption size.'));
+  else if (capWarn.length) out.push(check('captions.fit', 'Captions', 'Captions readable and not clipped', 'warn', `${capWarn.length} caption(s) shown very briefly, e.g. "${capWarn[0].text}".`, 'Slow the voice rate or shorten sentences.'));
+  else out.push(check('captions.fit', 'Captions', 'Captions readable and not clipped', 'pass', `${timings.captionCues} caption chunks, all inside the safe area.`));
+
+  out.push(captionMatchCheck(timings));
+  const recording = recordingCheck(timings.recording);
+  if (recording) out.push(recording);
+
+  const slide = timings.slideIssues ?? [];
+  out.push(slide.length ? check('slides.fit', 'Video', 'On-screen text fits the safe area', 'fail', slide.slice(0, 4).map((s) => `${sceneLabel(timings, s.sceneId)}: ${s.issue}`).join('; '), 'Shorten the on-screen text.') : check('slides.fit', 'Video', 'On-screen text fits the safe area', 'pass', `Safe area: top ${p.safeArea.top}px, bottom ${p.safeArea.bottom}px, sides ${p.safeArea.left}/${p.safeArea.right}px.`));
+
+  const assets = parseJson(render.assets_json, []);
+  const unknownRights = assets.filter((x) => !x.usage_rights || x.usage_rights === 'unknown');
+  const music = assets.find((x) => x.kind === 'music');
+  const musicBad = music && settings.publishing.platforms.some((pl) => !(music.platforms ?? []).includes(pl));
+  if (unknownRights.length) out.push(check('assets.rights', 'Rights', 'Every asset has recorded usage rights', 'fail', unknownRights.map((x) => x.name).join(', '), 'Record rights in Assets or remove the asset.'));
+  else if (musicBad) out.push(check('assets.rights', 'Rights', 'Music licensed for every destination', 'fail', `"${music.name}" is not licensed for all target platforms.`, 'Use music licensed for each platform you publish to.'));
+  else out.push(check('assets.rights', 'Rights', 'Every asset has recorded usage rights', 'pass', assets.map((x) => `${x.name} (${x.usage_rights})`).join('; ')));
+
+  const unchecked = assets.filter((x) => ['screenshot', 'screen_recording'].includes(x.kind) && !x.privacy_checked);
+  out.push(unchecked.length ? check('privacy.media', 'Privacy', 'Screens show no private information', 'fail', `Not yet privacy-checked: ${unchecked.map((x) => x.name).join(', ')}.`, 'Watch the recording for names, emails, tokens, tabs and notifications; then mark it checked in Assets.') : check('privacy.media', 'Privacy', 'Screens show no private information', 'pass', assets.some((x) => ['screenshot', 'screen_recording'].includes(x.kind)) ? 'All screen media marked as privacy-checked.' : 'No screen captures used.'));
+
+  const voice = assets.find((x) => x.kind === 'tts_voice');
+  const recNotes = timings.recordingNotes ?? [];
+  const cutNotes = recNotes.filter((n) => /cut/.test(n.note));
+  out.push(cutNotes.length
+    ? check('demo.recording_fit', 'Video', 'Screen recordings fit their scenes', 'warn', cutNotes.map((n) => `${sceneLabel(timings, n.sceneId)}: ${n.note}`).join('; '), 'In the editor set the scene to "extend", or set a start time, or upload a shorter recording.')
+    : check('demo.recording_fit', 'Video', 'Screen recordings fit their scenes', 'pass', recNotes.length ? recNotes.map((n) => `${sceneLabel(timings, n.sceneId)}: ${n.note}`).join('; ') : 'No screen recordings, or they fit.'));
+
+  if (voice && settings.review?.acceptedVoices?.includes(voice.name)) out.push(check('assets.voice', 'Rights', 'Voice licence', 'pass', `${voice.name}: accepted by your standing decision (Setup → Review).`));
+  else if (voice && voice.origin === 'kokoro') out.push(check('assets.voice', 'Rights', 'Voice licence', 'pass', `${voice.name} — Kokoro-82M is Apache-2.0 licensed (commercial use allowed); synthetic voice, not a real person.`));
+  else if (voice && voice.origin === 'sapi') out.push(check('assets.voice', 'Rights', 'Voice licence', 'manual', 'Narration uses a built-in Windows voice. Review Microsoft\'s terms for commercial publishing, or upload your own narration.', 'Acknowledge to accept for this video.'));
+  else if (voice && ['openai', 'elevenlabs', 'piper'].includes(voice.origin)) out.push(check('assets.voice', 'Rights', 'Voice licence and consent', 'manual', `${voice.name}: confirm the provider/model licence allows this use and, for any cloned voice, that consent is on file.`, 'Acknowledge after checking.'));
+  else out.push(check('assets.voice', 'Rights', 'Voice', 'pass', voice ? voice.name : 'No narration voice recorded.'));
+  return out;
+}
+
+export function summarise(checks) {
+  if (checks.some((c) => c.status === 'fail')) return 'fail';
+  if (checks.some((c) => c.status === 'warn' || c.status === 'manual')) return 'warn';
+  return 'pass';
+}

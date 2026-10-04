@@ -1,0 +1,149 @@
+// Snapshot collection and manual import. Never invents numbers: anything the API does not
+// return is recorded as unavailable with the reason.
+import { z } from 'zod';
+import { youtubeAccessToken, youtubeRetention, youtubeVideoMetrics } from '../publishing/youtube.js';
+import { instagramInsights, instagramResolveShortcode, instagramToken } from '../publishing/instagram.js';
+import { getAccount } from '../publishing/oauth.js';
+import { invalid, notFound } from '../core/errors.js';
+import { hoursBetween, newId, nowIso, parseJson } from '../core/util.js';
+
+function recordUnavailable(db, postId, platform, metric, reason) {
+  db.run('INSERT OR REPLACE INTO metric_unavailable (post_id, platform, metric, reason, checked_at) VALUES (?, ?, ?, ?, ?)', postId, platform, metric, String(reason).slice(0, 300), nowIso());
+}
+
+function insertObservation(db, { postId, platform, metric, value, ageHours, label, source, importId = null, raw = null }) {
+  db.run(
+    'INSERT INTO metric_observations (post_id, platform, metric, value, collected_at, post_age_hours, snapshot_label, source, import_id, raw_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    postId, platform, metric, value, nowIso(), ageHours, label, source, importId, raw ? JSON.stringify(raw) : null
+  );
+  db.run('DELETE FROM metric_unavailable WHERE post_id = ? AND metric = ?', postId, metric);
+}
+
+export async function collectSnapshot({ db, secrets, settings, postId, label = 'manual', log = () => {} }) {
+  const post = db.get('SELECT * FROM posts WHERE id = ?', postId);
+  if (!post) throw notFound('Post');
+  if (!post.published_at) return { skipped: 'not published' };
+  const age = hoursBetween(post.published_at, new Date());
+  const account = getAccount(db, post.platform);
+  if (account.status !== 'connected') {
+    recordUnavailable(db, postId, post.platform, '*', `${post.platform} not connected — import metrics manually (Analytics → Import CSV)`);
+    log(`${post.platform} not connected; marked metrics unavailable`, null, 'warn');
+    return { unavailable: true };
+  }
+  if (post.platform === 'youtube') {
+    const accessToken = await youtubeAccessToken({ db, secrets });
+    const startDate = post.published_at.slice(0, 10);
+    const endDate = new Date().toISOString().slice(0, 10);
+    const values = await youtubeVideoMetrics({ accessToken, videoId: post.remote_id, startDate, endDate });
+    if (!Object.keys(values).length) {
+      recordUnavailable(db, postId, 'youtube', '*', 'YouTube Analytics returned no rows yet (data usually lags by a day or more)');
+      return { empty: true };
+    }
+    for (const [metric, value] of Object.entries(values)) insertObservation(db, { postId, platform: 'youtube', metric, value, ageHours: age, label, source: 'api' });
+    try {
+      const curve = await youtubeRetention({ accessToken, videoId: post.remote_id, startDate, endDate });
+      if (curve.length) insertObservation(db, { postId, platform: 'youtube', metric: 'retention_curve', value: curve.length, ageHours: age, label, source: 'api', raw: curve });
+      else recordUnavailable(db, postId, 'youtube', 'retention_curve', 'No retention data returned yet');
+    } catch (err) {
+      recordUnavailable(db, postId, 'youtube', 'retention_curve', err.message);
+    }
+    log(`YouTube ${label}: ${Object.keys(values).length} metrics at ${age.toFixed(0)}h`);
+    return { metrics: Object.keys(values).length };
+  }
+  const t = await instagramToken({ db, secrets });
+  if (!/^\d+$/.test(String(post.remote_id ?? ''))) {
+    // Recorded by URL (manual or weekly-bundle post): look the shortcode up in your media list.
+    const mediaId = await instagramResolveShortcode({ token: t.access_token, version: settings.publishing.instagram.graphVersion, userId: t.user_id, shortcode: post.remote_id }).catch(() => null);
+    if (!mediaId) {
+      recordUnavailable(db, postId, 'instagram', '*', "Could not find this Reel in the connected account's recent media (same account?) — import the Meta CSV instead");
+      return { unavailable: true };
+    }
+    db.run('UPDATE posts SET remote_id = ?, updated_at = ? WHERE id = ?', mediaId, nowIso(), postId);
+    log(`Instagram: matched the post URL to media ${mediaId}`);
+  }
+  const mediaId = db.get('SELECT remote_id FROM posts WHERE id = ?', postId).remote_id;
+  const { values, unavailable } = await instagramInsights({ token: t.access_token, version: settings.publishing.instagram.graphVersion, mediaId });
+  for (const [metric, value] of Object.entries(values)) insertObservation(db, { postId, platform: 'instagram', metric, value, ageHours: age, label, source: 'api' });
+  for (const [metric, reason] of Object.entries(unavailable)) recordUnavailable(db, postId, 'instagram', metric, reason);
+  db.run('INSERT OR REPLACE INTO metric_unavailable (post_id, platform, metric, reason, checked_at) VALUES (?, ?, ?, ?, ?)', postId, 'instagram', 'retention_curve', 'Instagram does not provide retention curves through the API', nowIso());
+  log(`Instagram ${label}: ${Object.keys(values).length} metrics, ${Object.keys(unavailable).length} unavailable`);
+  return { metrics: Object.keys(values).length };
+}
+
+const importRow = z.object({
+  platform: z.enum(['youtube', 'instagram']),
+  post: z.string().trim().min(3).max(300),
+  metric: z.string().trim().min(2).max(60),
+  value: z.coerce.number().finite().min(0),
+  as_of: z.string().trim().refine((v) => !Number.isNaN(Date.parse(v)), 'as_of must be a date/time'),
+});
+
+/** CSV columns: platform,post,metric,value,as_of  (post = post URL or remote ID). */
+export function importMetricsCsv(db, csvText) {
+  const lines = String(csvText ?? '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (lines.length < 2) throw invalid('CSV needs a header row and at least one data row');
+  const header = lines[0].split(',').map((h) => h.trim().toLowerCase());
+  const required = ['platform', 'post', 'metric', 'value', 'as_of'];
+  if (!required.every((h) => header.includes(h))) throw invalid(`Header must contain: ${required.join(', ')}`);
+  if (lines.length > 5001) throw invalid('Import at most 5000 rows at a time');
+  const importId = newId('imp');
+  const errors = [];
+  let imported = 0;
+  db.tx(() => {
+    lines.slice(1).forEach((line, i) => {
+      const cells = line.split(',').map((c) => c.trim().replace(/^"|"$/g, ''));
+      const row = Object.fromEntries(header.map((h, j) => [h, cells[j]]));
+      const parsed = importRow.safeParse(row);
+      if (!parsed.success) {
+        errors.push({ line: i + 2, error: parsed.error.issues[0].message });
+        return;
+      }
+      const r = parsed.data;
+      if (!db.get('SELECT metric FROM metric_definitions WHERE platform = ? AND metric = ?', r.platform, r.metric)) {
+        errors.push({ line: i + 2, error: `Unknown ${r.platform} metric "${r.metric}" (see Analytics → Metric definitions)` });
+        return;
+      }
+      const post = db.get('SELECT * FROM posts WHERE platform = ? AND (remote_id = ? OR remote_url = ? OR id = ?)', r.platform, r.post, r.post, r.post);
+      if (!post || !post.published_at) {
+        errors.push({ line: i + 2, error: `No published ${r.platform} post matches "${r.post}" (record the post URL in the Studio first)` });
+        return;
+      }
+      const age = hoursBetween(post.published_at, r.as_of);
+      if (age < 0) {
+        errors.push({ line: i + 2, error: 'as_of is before the post was published' });
+        return;
+      }
+      db.run(
+        'INSERT INTO metric_observations (post_id, platform, metric, value, collected_at, post_age_hours, snapshot_label, source, import_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        post.id, r.platform, r.metric, r.value, new Date(r.as_of).toISOString(), age, 'manual', 'manual_import', importId
+      );
+      imported += 1;
+    });
+  });
+  return { importId, imported, errors: errors.slice(0, 50), rejected: errors.length };
+}
+
+/** Value of each metric closest to (and not before) the target age, within ±35%. */
+export function snapshotAt(db, postId, targetHours) {
+  const rows = db.all('SELECT metric, value, post_age_hours, source FROM metric_observations WHERE post_id = ? AND metric != ? ORDER BY post_age_hours', postId, 'retention_curve');
+  const out = {};
+  const meta = {};
+  for (const r of rows) {
+    if (r.post_age_hours < targetHours * 0.65 || r.post_age_hours > targetHours * 1.35) continue;
+    const prev = meta[r.metric];
+    if (!prev || Math.abs(r.post_age_hours - targetHours) < Math.abs(prev.age - targetHours)) {
+      out[r.metric] = r.value;
+      meta[r.metric] = { age: r.post_age_hours, source: r.source };
+    }
+  }
+  return { values: out, meta };
+}
+
+export function unavailableFor(db, postId) {
+  return db.all('SELECT metric, reason, checked_at FROM metric_unavailable WHERE post_id = ?', postId);
+}
+
+export function retentionCurve(db, postId) {
+  const row = db.get("SELECT raw_json, collected_at FROM metric_observations WHERE post_id = ? AND metric = 'retention_curve' ORDER BY collected_at DESC LIMIT 1", postId);
+  return row ? { points: parseJson(row.raw_json, []), collectedAt: row.collected_at } : null;
+}

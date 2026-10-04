@@ -1,0 +1,59 @@
+// Instagram carousel (1080×1350, 4:5) repurposed from the same approved script: a second post
+// from one piece of work. Carousels are read, not heard, so each slide keeps a short line of
+// the narration under its visual.
+import fs from 'node:fs';
+import path from 'node:path';
+import { carouselSlideSvg, svgToPng } from './slides.js';
+
+const MAX_SLIDES = 10; // Instagram allows 20; shorter carousels are finished more often
+const BODY_CHARS = 170;
+
+/** First sentence(s) up to ~BODY_CHARS, cut at a sentence end where possible. */
+function shortBody(narration) {
+  const text = String(narration).replace(/\s+/g, ' ').trim();
+  if (text.length <= BODY_CHARS) return text;
+  const sentences = text.match(/[^.!?]+[.!?]+/g) ?? [text];
+  let out = '';
+  for (const s of sentences) {
+    if ((out + s).length > BODY_CHARS) break;
+    out += s;
+  }
+  return (out || `${text.slice(0, BODY_CHARS - 1)}…`).trim();
+}
+
+export function carouselSlides(pkg, { assetKind = () => null } = {}) {
+  const slides = [{ visual: { type: 'title', kicker: pkg.topic.series, headline: pkg.cover.text }, body: null }];
+  for (const s of pkg.scenes) {
+    if (s.role === 'hook' || s.role === 'cta') continue;
+    // A screen recording cannot play in a carousel; its screenshot sibling can.
+    if (s.visual.type === 'media' && assetKind(s.visual.assetId) !== 'screenshot' && assetKind(s.visual.assetId) !== 'image') continue;
+    slides.push({ visual: s.visual, body: shortBody(s.narration) });
+  }
+  slides.push({ visual: { type: 'title', kicker: 'Save this', headline: pkg.topic.takeaway }, body: pkg.cta.text });
+  return slides.length <= MAX_SLIDES ? slides : [...slides.slice(0, MAX_SLIDES - 1), slides.at(-1)];
+}
+
+/** Write carousel/01.png… plus caption.txt; returns the files and any text that did not fit. */
+export function writeCarousel({ pkg, settings, dir, assetRow = () => null }) {
+  const out = path.join(dir, 'carousel');
+  fs.mkdirSync(out, { recursive: true });
+  const slides = carouselSlides(pkg, { assetKind: (id) => assetRow(id)?.kind ?? null });
+  const issues = [];
+  const files = slides.map((slide, i) => {
+    const asset = slide.visual.type === 'media' ? assetRow(slide.visual.assetId) : null;
+    const { svg, overflow } = carouselSlideSvg({ visual: slide.visual, body: slide.body, settings, index: i, total: slides.length, asset });
+    for (const o of overflow) issues.push(`slide ${i + 1}: ${o}`);
+    const file = path.join(out, `${String(i + 1).padStart(2, '0')}.png`);
+    fs.writeFileSync(file, svgToPng(svg));
+    return file;
+  });
+  const ig = pkg.platforms.instagram;
+  fs.writeFileSync(path.join(out, 'caption.txt'), `${ig.caption}\n\n(Swipe → ${slides.length} slides)`, 'utf8');
+  fs.writeFileSync(path.join(out, 'README.txt'), [
+    'Instagram carousel made from the same approved script.',
+    'Post it as a separate feed post 2-4 days after the Reel (app → + → Post → select all slides in order).',
+    `AI label: ${pkg.disclosures.aiGeneratedVisuals ? 'On — the slides contain AI-generated images.' : 'not needed — designed text graphics, no synthetic voice.'}`,
+    issues.length ? `Check these slides (text was shortened to fit): ${issues.join('; ')}` : 'All slide text fits.',
+  ].join('\n'), 'utf8');
+  return { files, issues };
+}

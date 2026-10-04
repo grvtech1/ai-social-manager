@@ -1,0 +1,135 @@
+// Export a complete, ready-to-upload package for an approved version. An export is never
+// reported as a publication.
+import fs from 'node:fs';
+import path from 'node:path';
+import { paths } from '../config.js';
+import { activeApproval, getItem, getVersion, verifyIntegrity } from '../content/store.js';
+import { conflict } from '../core/errors.js';
+import { formatLocal, localDate, newId, nowIso, parseJson, slugify } from '../core/util.js';
+import { writeCarousel } from '../media/carousel.js';
+
+function scriptMarkdown(pkg, timings) {
+  const lines = [`# ${pkg.topic.title}`, '', `Series: ${pkg.topic.series} · Pillar: ${pkg.topic.pillar} · Audience: ${pkg.topic.audience}`, '', `**Audience question:** ${pkg.topic.question}`, `**Takeaway:** ${pkg.topic.takeaway}`, '', '## Hook options'];
+  pkg.hooks.forEach((h, i) => lines.push(`${i === pkg.recommendedHook ? '**→**' : '-'} (${h.angle}) ${h.text} — _${h.rationale}_`));
+  lines.push('', `Recommended: #${pkg.recommendedHook + 1} — ${pkg.hookRationale}`, '', '## Storyboard and narration', '', '| # | Time | Role | Narration | On screen |', '|---|---|---|---|---|');
+  pkg.scenes.forEach((s, i) => {
+    const t = timings?.scenes?.[i];
+    const time = t ? `${t.start.toFixed(1)}–${t.end.toFixed(1)}s` : '—';
+    const onScreen = s.visual.headline ?? s.visual.heading ?? s.visual.value ?? s.visual.label ?? '';
+    lines.push(`| ${i + 1} | ${time} | ${s.role} | ${s.narration.replace(/\|/g, '/')} | ${s.visual.type}: ${String(onScreen).replace(/\|/g, '/')} |`);
+  });
+  if (pkg.demo.required || pkg.demo.instructions.length) {
+    lines.push('', '## Demonstration to record', ...pkg.demo.instructions.map((d) => `- ${d}`));
+  }
+  lines.push('', `## Cover`, `Text: "${pkg.cover.text}" — suggested opening frame: scene 1 (title card).`, '', `## Call to action`, pkg.cta.text);
+  return lines.join('\n');
+}
+
+function sourcesMarkdown(pkg, evidence) {
+  const lines = ['# Sources and claims', '', '| Claim | Type | Sources |', '|---|---|---|'];
+  for (const c of pkg.claims) lines.push(`| ${c.text.replace(/\|/g, '/')} | ${c.type} | ${c.sourceIds.join(', ') || '—'} |`);
+  lines.push('', '## Sources');
+  for (const s of pkg.sources) {
+    const ev = evidence.find((e) => e.id === s.evidenceId);
+    lines.push(`- **${s.id}** ${s.publisher} — ${s.title}`, `  - ${s.url}`, `  - published: ${s.publishedAt ?? 'not stated'} · retrieved: ${s.retrievedAt ?? '—'} · confirmed on page: ${s.verifiedAt ?? 'needs manual check'}${ev ? ` · last re-check: ${ev.last_checked_at ?? 'never'} (${ev.status})` : ''}`);
+  }
+  if (!pkg.sources.length) lines.push('No sources: this video makes recommendations only.');
+  return lines.join('\n');
+}
+
+function checklistMarkdown(pkg, approval, settings, scheduledAt) {
+  const yt = pkg.platforms.youtube;
+  const ig = pkg.platforms.instagram;
+  const tz = settings.publishing.timezone;
+  return [
+    '# Manual upload checklist',
+    '',
+    `Approved version hash: \`${approval.content_hash.slice(0, 16)}…\` · video sha256: \`${approval.video_sha256.slice(0, 16)}…\``,
+    scheduledAt ? `Planned time: ${formatLocal(scheduledAt, tz)} (${tz})` : `Suggested times (${tz}): YouTube ${settings.publishing.postTimes.youtube}, Instagram ${settings.publishing.postTimes.instagram}`,
+    '',
+    '## YouTube Shorts (YouTube Studio → Create → Upload)',
+    '- [ ] Upload `video.mp4` (vertical, under 3 minutes → classified as a Short).',
+    '- [ ] Title: `youtube/title.txt`; description: `youtube/description.txt`; tags: `youtube/tags.txt`.',
+    `- [ ] Audience: ${settings.publishing.youtube.selfDeclaredMadeForKids ? 'Made for kids' : 'Not made for kids'}.`,
+    `- [ ] Altered or synthetic content: **${yt.containsSyntheticMedia ? 'Yes' : 'No'}** (Yes only for realistic depictions of real people, places or events).`,
+    '- [ ] Subtitles: upload `captions.srt` (optional; captions are already burned in).',
+    '',
+    '## Instagram Reels (app → + → Reel)',
+    '- [ ] Upload `video.mp4`; choose the first frame or `cover.png` as the cover.',
+    '- [ ] Caption: paste `instagram/caption.txt`.',
+    `- [ ] Advanced settings → AI label: **${ig.isAiGenerated ? 'On' : 'Off'}**.`,
+    `- [ ] Share to feed: ${settings.publishing.instagram.shareToFeed ? 'On' : 'Off'}.`,
+    pkg.disclosures.sponsorship ? `- [ ] Paid partnership label ON (${pkg.disclosures.sponsorship}).` : '',
+    '',
+    '## After posting',
+    '- [ ] In the app: Studio → this item → "Record manual post" and paste each post URL, so analytics can track it.',
+    settings.export.carousel ? '- [ ] Optional second post: the `carousel/` slides as an Instagram feed post 2-4 days after the Reel.' : '',
+  ].filter((l) => l !== '').join('\n');
+}
+
+export async function exportPackage({ db, settings, contentId, actor = 'owner', dir: dirOverride = null }) {
+  const item = getItem(db, contentId);
+  if (!['approved', 'scheduled', 'published', 'uploading', 'failed'].includes(item.state) || !item.approved_version_id) {
+    throw conflict('Only approved content can be exported', 'Approve the current version first.');
+  }
+  const approval = activeApproval(db, contentId);
+  if (!approval) throw conflict('No active approval found');
+  const render = db.get('SELECT * FROM renders WHERE id = ?', approval.render_id);
+  const version = await verifyIntegrity(db, approval.version_id, render);
+  if (version.content_hash !== approval.content_hash || render.video_sha256 !== approval.video_sha256) {
+    throw conflict('The approved content no longer matches what was reviewed', 'Review the current version again.');
+  }
+  const pkg = version.package;
+  const evidence = pkg.sources.map((s) => s.evidenceId).filter(Boolean).map((id) => db.get('SELECT id, status, last_checked_at FROM evidence WHERE id = ?', id)).filter(Boolean);
+  const day = localDate(new Date(), settings.publishing.timezone);
+  const dir = dirOverride ?? path.join(paths.exports, `${day}_${slugify(pkg.topic.title, 40)}_v${version.version_no}`);
+  fs.mkdirSync(path.join(dir, 'youtube'), { recursive: true });
+  fs.mkdirSync(path.join(dir, 'instagram'), { recursive: true });
+
+  fs.copyFileSync(render.video_path, path.join(dir, 'video.mp4'));
+  if (render.cover_path && fs.existsSync(render.cover_path)) fs.copyFileSync(render.cover_path, path.join(dir, 'cover.png'));
+  for (const [src, name] of [[render.srt_path, 'captions.srt'], [render.vtt_path, 'captions.vtt']]) if (src && fs.existsSync(src)) fs.copyFileSync(src, path.join(dir, name));
+
+  const yt = pkg.platforms.youtube;
+  const ig = pkg.platforms.instagram;
+  fs.writeFileSync(path.join(dir, 'youtube', 'title.txt'), yt.title, 'utf8');
+  fs.writeFileSync(path.join(dir, 'youtube', 'description.txt'), yt.description, 'utf8');
+  fs.writeFileSync(path.join(dir, 'youtube', 'tags.txt'), yt.tags.join(', '), 'utf8');
+  fs.writeFileSync(path.join(dir, 'youtube', 'upload-settings.json'), JSON.stringify({ privacyStatus: settings.publishing.youtube.privacyStatus, categoryId: settings.publishing.youtube.categoryId, selfDeclaredMadeForKids: settings.publishing.youtube.selfDeclaredMadeForKids, containsSyntheticMedia: yt.containsSyntheticMedia }, null, 2));
+  fs.writeFileSync(path.join(dir, 'instagram', 'caption.txt'), ig.caption, 'utf8');
+  fs.writeFileSync(path.join(dir, 'instagram', 'settings.json'), JSON.stringify({ media_type: 'REELS', share_to_feed: settings.publishing.instagram.shareToFeed, is_ai_generated: ig.isAiGenerated, thumb_offset_ms: settings.publishing.instagram.thumbOffsetMs }, null, 2));
+  fs.writeFileSync(path.join(dir, 'script.md'), scriptMarkdown(pkg, parseJson(render.timings_json)), 'utf8');
+  fs.writeFileSync(path.join(dir, 'sources.md'), sourcesMarkdown(pkg, evidence), 'utf8');
+  fs.writeFileSync(path.join(dir, 'checklist.md'), checklistMarkdown(pkg, approval, settings, item.scheduled_at), 'utf8');
+  let carousel = null;
+  if (settings.export.carousel) {
+    try {
+      carousel = writeCarousel({ pkg, settings, dir, assetRow: (id) => (id ? db.get('SELECT kind, path FROM assets WHERE id = ?', id) : null) });
+    } catch (err) {
+      carousel = { files: [], issues: [`carousel could not be built: ${err.message}`] };
+    }
+  }
+  const manifest = {
+    status: 'EXPORTED — NOT PUBLISHED',
+    sample: Boolean(item.sample),
+    sampleLabel: item.sample_label,
+    contentId,
+    versionId: version.id,
+    versionNo: version.version_no,
+    packageHash: version.content_hash,
+    videoSha256: render.video_sha256,
+    approvalId: approval.id,
+    approvedAt: approval.created_at,
+    renderId: render.id,
+    durationSeconds: render.duration_s,
+    generation: pkg.generation,
+    exportedAt: nowIso(),
+    carouselIssues: carousel?.issues ?? [],
+    files: fs.readdirSync(dir, { recursive: true }).map(String),
+  };
+  fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(manifest, null, 2));
+  const id = newId('exp');
+  db.run('INSERT INTO exports (id, content_id, version_id, dir_path, manifest_json, created_at) VALUES (?, ?, ?, ?, ?, ?)', id, contentId, version.id, dir, JSON.stringify(manifest), nowIso());
+  db.audit(actor, 'content.export', contentId, { dir });
+  return { exportId: id, dir, manifest };
+}

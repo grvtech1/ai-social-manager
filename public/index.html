@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="__CSRF_TOKEN__">
+  <title>AI Social Manager</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%237C5CFF'/%3E%3Cpath d='M12 9l11 7-11 7z' fill='white'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar" aria-label="Main navigation">
+      <div class="brand"><span class="logo" aria-hidden="true">▶</span><span id="brand-name">AI Social Manager</span></div>
+      <nav>
+        <a href="#/overview" data-view="overview">Overview</a>
+        <a href="#/studio" data-view="studio">Studio &amp; review <span class="pill" id="nav-review" hidden></span></a>
+        <a href="#/calendar" data-view="calendar">Calendar</a>
+        <a href="#/research" data-view="research">Research</a>
+        <a href="#/publishing" data-view="publishing">Publishing</a>
+        <a href="#/analytics" data-view="analytics">Analytics</a>
+        <a href="#/community" data-view="community">Community</a>
+        <a href="#/learning" data-view="learning">Reports &amp; learning</a>
+        <a href="#/operations" data-view="operations">Operations</a>
+        <a href="#/setup" data-view="setup">Setup</a>
+      </nav>
+      <div class="sidebar-foot">
+        <div id="mode-badge" class="muted small"></div>
+        <button id="estop" class="btn danger block" type="button" title="Stops all publishing immediately">Emergency stop</button>
+      </div>
+    </aside>
+    <main id="view" class="view" tabindex="-1" aria-live="polite"></main>
+  </div>
+  <div id="toasts" class="toasts" role="status" aria-live="polite"></div>
+  <div id="modal-root"></div>
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>

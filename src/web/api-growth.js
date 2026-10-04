@@ -1,0 +1,143 @@
+// Accounts (OAuth), publishing, analytics, experiments, reports, learning, community.
+import { readJson, ok, send } from './http.js';
+import { consumeOAuthState, createOAuthState, getAccount, pkcePair } from '../publishing/oauth.js';
+import { youtubeAuthUrl, youtubeDisconnect, youtubeExchangeCode, requestedScopes } from '../publishing/youtube.js';
+import { instagramAuthUrl, instagramConnectWithToken, instagramDisconnect, instagramExchangeCode, INSTAGRAM_SCOPES } from '../publishing/instagram.js';
+import { cancelPost, recordManualPost, retryPost, schedulePublishing } from '../publishing/publisher.js';
+import { enqueue } from '../jobs/queue.js';
+import { analyzeExperiment, createExperiment, dashboardSummary, upsertLearning, weeklyReport } from '../analytics/learning.js';
+import { importMetricsCsv, retentionCurve } from '../analytics/collect.js';
+import { createCorrection, draftReply, importComments, topicFromComment, updateComment } from '../community/comments.js';
+import { invalid, notFound } from '../core/errors.js';
+import { parseJson, zonedTimeToUtc } from '../core/util.js';
+
+function callbackPage(title, message, okFlag, port) {
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${esc(title)}</title><link rel="stylesheet" href="/css/app.css"></head><body class="callback"><main class="card"><h1>${okFlag ? '✓' : '✗'} ${esc(title)}</h1><p>${esc(message)}</p><p><a class="btn" href="http://127.0.0.1:${port}/#/publishing">Back to the app</a></p></main></body></html>`;
+}
+
+export function registerGrowth(router, ctx) {
+  const { db, secrets, getSettings, port } = ctx;
+  const redirect = (platform) => `http://${platform === 'instagram' ? 'localhost' : '127.0.0.1'}:${port}/oauth/${platform}/callback`;
+
+  // ---- accounts ----
+  router.get('/api/accounts', (req, res) => {
+    const s = getSettings();
+    ok(res, {
+      youtube: { ...getAccount(db, 'youtube'), redirectUri: redirect('youtube'), requestedScopes: requestedScopes(s), clientConfigured: secrets.has('google_client_id') && secrets.has('google_client_secret') },
+      instagram: { ...getAccount(db, 'instagram'), redirectUri: redirect('instagram'), requestedScopes: INSTAGRAM_SCOPES, appConfigured: secrets.has('meta_app_id') && secrets.has('meta_app_secret') },
+      mode: s.publishing.mode,
+    });
+  });
+  router.post('/api/accounts/:platform/connect', async (req, res, { platform }) => {
+    const s = getSettings();
+    if (platform === 'youtube') {
+      const { verifier, challenge } = pkcePair();
+      const state = createOAuthState(db, { platform, redirectUri: redirect(platform), verifier });
+      ok(res, { authUrl: await youtubeAuthUrl({ secrets, settings: s, redirectUri: redirect(platform), state, challenge }) });
+    } else if (platform === 'instagram') {
+      const state = createOAuthState(db, { platform, redirectUri: redirect(platform) });
+      ok(res, { authUrl: await instagramAuthUrl({ secrets, redirectUri: redirect(platform), state }) });
+    } else throw invalid('Unknown platform');
+  });
+  router.post('/api/accounts/instagram/token', async (req, res) => ok(res, await instagramConnectWithToken({ db, secrets, settings: getSettings(), token: (await readJson(req, 10_000)).token })));
+  router.post('/api/accounts/:platform/disconnect', async (req, res, { platform }) => {
+    if (platform === 'youtube') ok(res, await youtubeDisconnect({ db, secrets }));
+    else if (platform === 'instagram') ok(res, await instagramDisconnect({ db, secrets }));
+    else throw invalid('Unknown platform');
+  });
+  // Only fixed text is shown: query parameters are attacker-controllable and never echoed.
+  const OAUTH_ERRORS = { access_denied: 'You cancelled or denied access.', invalid_request: 'The provider rejected the request.', invalid_scope: 'A requested permission is not enabled for this app.', server_error: 'The provider had an error. Try again.', temporarily_unavailable: 'The provider is temporarily unavailable. Try again.' };
+  router.get('/oauth/:platform/callback', async (req, res, { platform }, url) => {
+    try {
+      if (!['youtube', 'instagram'].includes(platform)) throw new Error('Unknown platform');
+      const error = url.searchParams.get('error');
+      if (error) throw new Error(OAUTH_ERRORS[error] ?? 'The provider returned an error.');
+      const row = consumeOAuthState(db, url.searchParams.get('state'), platform);
+      const code = url.searchParams.get('code');
+      if (!code) throw new Error('No authorisation code returned');
+      const account = platform === 'youtube'
+        ? await youtubeExchangeCode({ db, secrets, code, verifier: row.verifier, redirectUri: row.redirect_uri })
+        : await instagramExchangeCode({ db, secrets, settings: getSettings(), code, redirectUri: row.redirect_uri });
+      db.audit('owner', 'account.connect', platform, { account: account.account_name });
+      send(res, 200, callbackPage(`${platform === 'youtube' ? 'YouTube' : 'Instagram'} connected`, `Connected as ${account.account_name}. You can close this tab.`, true, port), { 'Content-Type': 'text/html; charset=utf-8' });
+    } catch (err) {
+      ctx.log.warn('oauth callback failed', { platform, error: err.message });
+      send(res, 400, callbackPage('Connection failed', `${err.message}${err.hint ? ` — ${err.hint}` : ''}`, false, port), { 'Content-Type': 'text/html; charset=utf-8' });
+    }
+  });
+
+  // ---- publishing ----
+  router.get('/api/posts', (req, res) => ok(res, db.all('SELECT p.*, c.title FROM posts p JOIN content_items c ON c.id = p.content_id ORDER BY p.updated_at DESC LIMIT 200').map(({ upload_session_json: _s, ...p }) => ({ ...p, attemptsLog: db.all('SELECT attempt_no, started_at, finished_at, outcome, error FROM publish_attempts WHERE post_id = ? ORDER BY attempt_no', p.id) }))));
+  router.post('/api/content/:id/publish', async (req, res, { id }) => {
+    const b = await readJson(req);
+    const s = getSettings();
+    let at = null;
+    if (b.date && b.time) at = zonedTimeToUtc(b.date, b.time, s.publishing.timezone).toISOString();
+    ok(res, { postIds: schedulePublishing(db, s, id, { platforms: b.platforms ?? s.publishing.platforms, at, mode: 'publish', actor: 'owner' }) }, 201);
+  });
+  router.post('/api/content/:id/manual-post', async (req, res, { id }) => ok(res, recordManualPost(db, id, await readJson(req)), 201));
+  router.post('/api/posts/:id/retry', (req, res, { id }) => ok(res, retryPost(db, id)));
+  router.post('/api/posts/:id/cancel', (req, res, { id }) => ok(res, cancelPost(db, id)));
+  router.post('/api/posts/:id/reconcile', (req, res, { id }) => {
+    if (!db.get('SELECT id FROM posts WHERE id = ?', id)) throw notFound('Post');
+    ok(res, enqueue(db, { type: 'publish.reconcile', payload: { postId: id }, idempotencyKey: `reconcile:manual:${id}:${Date.now()}` }));
+  });
+  router.post('/api/posts/:id/collect', (req, res, { id }) => ok(res, enqueue(db, { type: 'analytics.collect', payload: { postId: id, label: 'manual' }, idempotencyKey: `snap:manual:${id}:${Date.now()}` })));
+
+  // ---- analytics ----
+  router.get('/api/analytics/summary', (req, res) => ok(res, dashboardSummary(db, getSettings())));
+  router.get('/api/analytics/posts/:id/retention', (req, res, { id }) => ok(res, retentionCurve(db, id)));
+  router.get('/api/analytics/definitions', (req, res) => ok(res, db.all('SELECT * FROM metric_definitions ORDER BY platform, metric')));
+  router.post('/api/analytics/import', async (req, res) => ok(res, importMetricsCsv(db, (await readJson(req, 3_000_000)).csv)));
+  router.get('/api/analytics/observations/:postId', (req, res, { postId }) => ok(res, { raw: db.all("SELECT metric, value, collected_at, post_age_hours, snapshot_label, source FROM metric_observations WHERE post_id = ? AND metric != 'retention_curve' ORDER BY collected_at DESC LIMIT 500", postId), unavailable: db.all('SELECT * FROM metric_unavailable WHERE post_id = ?', postId) }));
+
+  router.get('/api/experiments', (req, res) => ok(res, db.all('SELECT * FROM experiments ORDER BY created_at DESC').map((e) => ({ ...e, variants: parseJson(e.variants_json, []), result: parseJson(e.result_json, null) }))));
+  router.post('/api/experiments', async (req, res) => ok(res, createExperiment(db, await readJson(req)), 201));
+  router.post('/api/experiments/:id/analyze', (req, res, { id }) => ok(res, analyzeExperiment(db, id)));
+  router.post('/api/experiments/:id/status', async (req, res, { id }) => {
+    const { status } = await readJson(req);
+    if (!['planned', 'running', 'analyzed', 'stopped'].includes(status)) throw invalid('Unknown status');
+    db.run('UPDATE experiments SET status = ? WHERE id = ?', status, id);
+    ok(res, db.get('SELECT * FROM experiments WHERE id = ?', id));
+  });
+
+  router.get('/api/reports', (req, res) => ok(res, db.all('SELECT id, kind, period_start, period_end, created_at, data_json FROM reports ORDER BY created_at DESC LIMIT 30')));
+  router.get('/api/reports/:id', (req, res, { id }) => {
+    const r = db.get('SELECT * FROM reports WHERE id = ?', id);
+    if (!r) throw notFound('Report');
+    ok(res, r);
+  });
+  router.post('/api/reports/weekly', (req, res) => ok(res, weeklyReport(db, getSettings()), 201));
+  router.get('/api/recommendations', (req, res) => ok(res, db.all('SELECT * FROM recommendations ORDER BY created_at DESC LIMIT 30')));
+
+  router.get('/api/learning', (req, res) => ok(res, db.all('SELECT * FROM learning_log ORDER BY updated_at DESC').map((l) => ({ ...l, evidence: parseJson(l.evidence_json, []) }))));
+  router.post('/api/learning', async (req, res) => ok(res, upsertLearning(db, await readJson(req)), 201));
+
+  // ---- community ----
+  router.get('/api/comments', (req, res, p, url) => {
+    const status = url.searchParams.get('status');
+    const rows = status ? db.all('SELECT * FROM comments WHERE status = ? ORDER BY fetched_at DESC LIMIT 200', status) : db.all("SELECT * FROM comments WHERE status != 'ignored' ORDER BY fetched_at DESC LIMIT 200");
+    ok(res, rows);
+  });
+  router.post('/api/comments/import', async (req, res) => ok(res, importComments(db, await readJson(req, 500_000)), 201));
+  router.post('/api/comments/fetch', (req, res) => ok(res, enqueue(db, { type: 'community.fetch', idempotencyKey: `manual:comments:${Date.now()}` })));
+  router.post('/api/comments/:id/draft', async (req, res, { id }) => ok(res, await draftReply({ db, secrets, settings: getSettings(), commentId: id })));
+  router.put('/api/comments/:id', async (req, res, { id }) => ok(res, updateComment(db, id, await readJson(req))));
+  router.post('/api/comments/:id/send', (req, res, { id }) => {
+    const c = db.get('SELECT status FROM comments WHERE id = ?', id);
+    if (!c) throw notFound('Comment');
+    if (c.status !== 'approved') throw invalid('Approve the reply first');
+    ok(res, enqueue(db, { type: 'community.send_reply', payload: { commentId: id }, idempotencyKey: `reply:${id}`, maxAttempts: 1 }));
+  });
+  router.post('/api/comments/:id/topic', (req, res, { id }) => ok(res, topicFromComment(db, getSettings(), id), 201));
+
+  router.get('/api/corrections', (req, res) => ok(res, db.all('SELECT * FROM corrections ORDER BY created_at DESC').map((c) => ({ ...c, affected: parseJson(c.affected_json, []), draft: parseJson(c.draft_json, {}) }))));
+  router.post('/api/corrections', async (req, res) => ok(res, createCorrection(db, await readJson(req)), 201));
+  router.post('/api/corrections/:id/status', async (req, res, { id }) => {
+    const { status } = await readJson(req);
+    if (!['review_required', 'applied', 'dismissed'].includes(status)) throw invalid('Unknown status');
+    db.run('UPDATE corrections SET status = ? WHERE id = ?', status, id);
+    ok(res, db.get('SELECT * FROM corrections WHERE id = ?', id));
+  });
+}

@@ -1,0 +1,91 @@
+// Presenter and clip choices are part of the versioned package (they change pixels, audio and
+// disclosures), so every change here produces a new version that needs a fresh review.
+// Disclosures and the platform AI flags are recomputed from the facts, never left stale.
+import { disclosureLines } from '../scripting/platform.js';
+
+const ALL_DISCLOSURE_LINES = (d) => disclosureLines({ ...d, notes: [] });
+
+/**
+ * Remove every known disclosure sentence from a text block, then append the current ones.
+ * Over the platform limit, the body is shortened — the disclosure is always kept whole.
+ */
+function rewriteDisclosureBlock(text, before, after, max) {
+  const known = new Set([...ALL_DISCLOSURE_LINES(before), ...ALL_DISCLOSURE_LINES(after)]);
+  const kept = String(text).split('\n').filter((l) => !known.has(l.trim()));
+  while (kept.length && !kept.at(-1).trim()) kept.pop();
+  const block = ALL_DISCLOSURE_LINES(after).join('\n');
+  const tail = block ? `\n\n${block}` : '';
+  const body = kept.join('\n');
+  const room = max - tail.length;
+  return `${body.length > room ? `${body.slice(0, Math.max(0, room - 1)).trimEnd()}…` : body}${tail}`;
+}
+
+/**
+ * Return a copy of the package with new disclosure facts, the description/caption disclosure
+ * lines rewritten, and the YouTube "altered or synthetic" and Instagram "AI info" flags set.
+ */
+export function withDisclosures(pkg, patch) {
+  const before = pkg.disclosures;
+  const after = { ...before, ...patch };
+  const yt = pkg.platforms.youtube;
+  const ig = pkg.platforms.instagram;
+  return {
+    ...pkg,
+    disclosures: after,
+    platforms: {
+      youtube: {
+        ...yt,
+        description: rewriteDisclosureBlock(yt.description, before, after, 4900),
+        // An AI-animated, realistic person or realistic AI video clips are disclosed (YouTube
+        // does not clearly exempt them); a flag set by hand stays unless we set it ourselves.
+        containsSyntheticMedia: Boolean(after.syntheticPresenter || after.syntheticVideo) || (yt.containsSyntheticMedia && !before.syntheticPresenter && !before.syntheticVideo),
+      },
+      instagram: {
+        ...ig,
+        caption: rewriteDisclosureBlock(ig.caption, before, after, 2200),
+        isAiGenerated: Boolean(after.syntheticVoice || after.aiGeneratedVisuals || after.syntheticPresenter || after.syntheticVideo),
+      },
+    },
+  };
+}
+
+/**
+ * Set the presenter. Camera and avatar clips carry your own voice; a photo uses your uploaded
+ * narration when there is one (`ownVoice`), otherwise the synthetic voice stays disclosed.
+ */
+export function applyPresenter(pkg, presenter, { ownVoice = false } = {}) {
+  const mode = presenter.mode;
+  const voiceFromClip = mode === 'camera' || mode === 'avatar';
+  // Per-video choices carry over unless set here; a studio background is for your real camera clip only.
+  const prev = pkg.presenter ?? {};
+  const layout = presenter.layout ?? prev.layout;
+  const background = mode === 'camera' ? presenter.background ?? prev.background : undefined;
+  const studioGrade = mode === 'camera' ? presenter.studioGrade ?? prev.studioGrade ?? 'neutral' : undefined;
+  const next = {
+    ...pkg,
+    presenter: { mode, assetId: mode === 'none' ? null : presenter.assetId ?? null, focusY: presenter.focusY ?? 0.4, ...(layout ? { layout } : {}), ...(background ? { background } : {}), ...(studioGrade ? { studioGrade } : {}) },
+  };
+  return withDisclosures(next, {
+    syntheticPresenter: mode === 'avatar',
+    syntheticVoice: !(voiceFromClip || ownVoice),
+    virtualBackground: background === 'studio',
+  });
+}
+
+/** Choose what plays in the clip half for one scene. */
+export function setBroll(pkg, sceneId, broll, { stockCredit = undefined } = {}) {
+  if (!pkg.scenes.some((s) => s.id === sceneId)) throw new Error(`Unknown scene ${sceneId}`);
+  const scenes = pkg.scenes.map((s) => {
+    if (s.id !== sceneId) return s;
+    if (!broll || broll.kind === 'visual') {
+      const { broll: _old, ...rest } = s;
+      return rest;
+    }
+    return { ...s, broll: { kind: broll.kind, ...(broll.assetId ? { assetId: broll.assetId } : {}), ...(broll.prompt ? { prompt: String(broll.prompt).slice(0, 900) } : {}) } };
+  });
+  const next = { ...pkg, scenes };
+  return stockCredit === undefined ? next : withDisclosures(next, { stockFootage: stockCredit });
+}
+
+export const presenterMode = (pkg) => pkg.presenter?.mode ?? 'none';
+export const isSplit = (pkg) => presenterMode(pkg) !== 'none';

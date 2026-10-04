@@ -1,0 +1,283 @@
+// Research, topics, calendar, studio (content), review actions, assets and export.
+import fs from 'node:fs';
+import path from 'node:path';
+import { paths } from '../config.js';
+import { readJson, ok, streamToFile, mediaUrl } from './http.js';
+import { createSource, deleteSource, listSources, updateSource } from '../research/sources.js';
+import { addEvidenceFromUrl, getEvidence, listEvidence, setEvidenceStatus } from '../research/evidence.js';
+import { rescoreTopic } from '../research/collector.js';
+import { getIdea } from '../research/ideas.js';
+import { generateCalendar, listCalendar, updateSlot } from '../planning/calendar.js';
+import { produceFromSlot, produceFromTopic, regenerate } from '../content/produce.js';
+import { addVersion, approve, contentDetail, getItem, listContent, reject } from '../content/store.js';
+import { holdIfWaiting, onAssetUploaded } from '../content/presenter-actions.js';
+import { STUDIO_GRADE_NAMES } from '../content/package-schema.js';
+import { transition } from '../content/states.js';
+import { exportPackage } from '../publishing/export.js';
+import { reschedule } from '../publishing/publisher.js';
+import { enqueue } from '../jobs/queue.js';
+import { probe } from '../media/ffmpeg.js';
+import { invalid, notFound } from '../core/errors.js';
+import { updateSettings } from '../core/settings.js';
+import { addDaysToDateStr, localDate, newId, nowIso, parseJson, safeFilename, sha256File, zonedTimeToUtc } from '../core/util.js';
+
+const ASSET_KINDS = {
+  screenshot: { exts: ['.png', '.jpg', '.jpeg'], max: 15e6 },
+  screen_recording: { exts: ['.mp4', '.mov'], max: 250e6 },
+  // .webm/.ogg: recorded in the browser (Studio → Record voice).
+  audio_narration: { exts: ['.wav', '.mp3', '.m4a', '.webm', '.ogg'], max: 60e6 },
+  music: { exts: ['.wav', '.mp3', '.m4a'], max: 60e6 },
+  image: { exts: ['.png', '.jpg', '.jpeg'], max: 15e6 },
+  generated_image: { exts: ['.png', '.jpg', '.jpeg'], max: 15e6 },
+  // Presenter: your photo, your camera clip, or an AI avatar clip made from your photo.
+  presenter_photo: { exts: ['.png', '.jpg', '.jpeg'], max: 25e6 },
+  presenter_video: { exts: ['.mp4', '.mov', '.webm'], max: 600e6 },
+  avatar_video: { exts: ['.mp4', '.mov', '.webm'], max: 600e6 },
+  // A clip you generated (e.g. Google Veo in Flow): used as labelled B-roll, never as a demo.
+  ai_video: { exts: ['.mp4', '.mov', '.webm'], max: 300e6 },
+};
+const GENERATED = new Set(['generated_image', 'ai_video']);
+const LIKENESS = new Set(['presenter_photo', 'presenter_video', 'avatar_video']);
+
+function sniff(file) {
+  const fd = fs.openSync(file, 'r');
+  const b = Buffer.alloc(16);
+  fs.readSync(fd, b, 0, 16, 0);
+  fs.closeSync(fd);
+  if (b[0] === 0x89 && b.toString('latin1', 1, 4) === 'PNG') return 'png';
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'jpeg';
+  if (['ftyp', 'moov', 'wide', 'mdat', 'free'].includes(b.toString('latin1', 4, 8))) return 'mp4';
+  if (b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return 'webm';
+  if (b.toString('latin1', 0, 4) === 'OggS') return 'ogg';
+  if (b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WAVE') return 'wav';
+  if (b.toString('latin1', 0, 3) === 'ID3' || (b[0] === 0xff && (b[1] & 0xe0) === 0xe0)) return 'mp3';
+  return null;
+}
+
+const decodeTopic = (t) => ({ ...t, breakdown: parseJson(t.score_breakdown_json, {}), demand: parseJson(t.demand_json, {}), evidenceIds: parseJson(t.evidence_ids_json, []) });
+
+function withUrls(detail) {
+  const r = detail.render;
+  const dataDir = paths.data;
+  return {
+    ...detail,
+    urls: r ? {
+      video: mediaUrl(dataDir, r.video_path), cover: mediaUrl(dataDir, r.cover_path), srt: mediaUrl(dataDir, r.srt_path), vtt: mediaUrl(dataDir, r.vtt_path),
+      scenes: r.dir && fs.existsSync(r.dir) ? fs.readdirSync(r.dir).filter((f) => /^scene_\d+\.png$/.test(f)).sort((a, b) => Number(a.match(/\d+/)[0]) - Number(b.match(/\d+/)[0])).map((f) => mediaUrl(dataDir, path.join(r.dir, f))) : [],
+    } : null,
+  };
+}
+
+export function registerContent(router, ctx) {
+  const { db, getSettings } = ctx;
+
+  // ---- sources & research ----
+  router.get('/api/sources', (req, res) => ok(res, listSources(db)));
+  router.post('/api/sources', async (req, res) => ok(res, createSource(db, await readJson(req)), 201));
+  router.put('/api/sources/:id', async (req, res, { id }) => ok(res, updateSource(db, id, await readJson(req))));
+  router.del('/api/sources/:id', (req, res, { id }) => ok(res, deleteSource(db, id)));
+  router.post('/api/research/run', (req, res) => ok(res, enqueue(db, { type: 'research.run', idempotencyKey: `manual:research:${Date.now()}` })));
+  router.get('/api/research/runs', (req, res) => ok(res, db.all('SELECT * FROM research_runs ORDER BY started_at DESC LIMIT 20').map((r) => ({ ...r, stats: parseJson(r.stats_json, {}) }))));
+  router.get('/api/evidence', (req, res, p, url) => ok(res, listEvidence(db, { status: url.searchParams.get('status') || null, limit: 150 })));
+  router.get('/api/evidence/:id', (req, res, { id }) => ok(res, getEvidence(db, id)));
+  router.post('/api/evidence', async (req, res) => {
+    const ev = await addEvidenceFromUrl(db, await readJson(req));
+    const topic = db.get('SELECT id FROM topics WHERE cluster_key = ?', `ev:${ev.id}`);
+    if (!topic) {
+      const s = getSettings();
+      const id = newId('top');
+      db.run(
+        `INSERT INTO topics (id, title, pillar, series, audience, problem, kind, status, evidence_ids_json, cluster_key, origin, expires_at, created_at, updated_at)
+         VALUES (?, ?, 'news', 'ai-news', ?, 'What changed, and does it matter to me?', 'time_sensitive', 'candidate', ?, ?, 'manual', ?, ?, ?)`,
+        id, ev.title, s.audience.segments.join(', '), JSON.stringify([ev.id]), `ev:${ev.id}`, new Date(Date.now() + s.research.newsMaxAgeDays * 86400_000).toISOString(), nowIso(), nowIso()
+      );
+      rescoreTopic(db, id, s);
+    }
+    ok(res, ev, 201);
+  });
+  router.post('/api/evidence/:id/status', async (req, res, { id }) => {
+    const { status, note } = await readJson(req);
+    ok(res, setEvidenceStatus(db, id, status, note));
+  });
+
+  // ---- topics ----
+  router.get('/api/topics', (req, res, p, url) => {
+    const status = url.searchParams.get('status') || 'candidate';
+    const rows = db.all('SELECT * FROM topics WHERE status = ? ORDER BY score DESC LIMIT 200', status).map(decodeTopic);
+    ok(res, rows.map((t) => ({ ...t, idea: t.idea_id ? getIdea(t.idea_id) : null, evidence: t.evidenceIds.slice(0, 6).map((id) => db.get('SELECT id, publisher, title, url, published_at, trust_tier, is_vendor, confidence, status, claims_json FROM evidence WHERE id = ?', id)).filter(Boolean).map((e) => ({ ...e, claims: parseJson(e.claims_json, []) })) })));
+  });
+  router.post('/api/topics', async (req, res) => {
+    const b = await readJson(req);
+    const title = String(b.title ?? '').trim();
+    if (title.length < 5 || title.length > 120) throw invalid('Topic title must be 5–120 characters');
+    const s = getSettings();
+    const series = s.series.find((x) => x.id === b.series) ?? s.series[0];
+    const id = newId('top');
+    db.run(
+      `INSERT INTO topics (id, title, pillar, series, audience, problem, kind, status, label, origin, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'candidate', 'editorial_recommendation', 'manual', ?, ?)`,
+      id, title, series.pillar, series.id, String(b.audience ?? s.audience.segments.join(', ')).slice(0, 120), String(b.problem ?? '').slice(0, 200), b.kind === 'time_sensitive' ? 'time_sensitive' : 'evergreen', nowIso(), nowIso()
+    );
+    rescoreTopic(db, id, s);
+    ok(res, decodeTopic(db.get('SELECT * FROM topics WHERE id = ?', id)), 201);
+  });
+  router.post('/api/topics/:id/dismiss', (req, res, { id }) => {
+    db.run("UPDATE topics SET status = 'dismissed', updated_at = ? WHERE id = ?", nowIso(), id);
+    ok(res, { dismissed: id });
+  });
+  router.post('/api/topics/:id/produce', (req, res, { id }) => ok(res, produceFromTopic(db, getSettings(), id), 201));
+
+  // ---- calendar ----
+  router.get('/api/calendar', (req, res, p, url) => {
+    const s = getSettings();
+    const from = url.searchParams.get('from') ?? localDate(new Date(), s.publishing.timezone);
+    const to = url.searchParams.get('to') ?? addDaysToDateStr(from, 34);
+    ok(res, listCalendar(db, { from, to }));
+  });
+  router.post('/api/calendar/generate', async (req, res) => {
+    const b = await readJson(req);
+    ok(res, generateCalendar(db, getSettings(), { startDate: b.startDate ?? null, days: Number(b.days ?? 30), overwrite: Boolean(b.overwrite) }));
+  });
+  router.put('/api/calendar/:id', async (req, res, { id }) => ok(res, updateSlot(db, id, await readJson(req))));
+  router.post('/api/calendar/:id/produce', (req, res, { id }) => ok(res, produceFromSlot(db, getSettings(), id), 201));
+
+  // ---- content / studio ----
+  router.get('/api/content', (req, res, p, url) => ok(res, listContent(db, { state: url.searchParams.get('state') || null })));
+  router.get('/api/content/:id', (req, res, { id }) => ok(res, withUrls(contentDetail(db, id))));
+  router.get('/api/content/:id/jobs', (req, res, { id }) => ok(res, db.all(
+    `SELECT j.id, j.type, j.status, j.attempts, j.max_attempts, j.last_error, j.created_at, j.updated_at,
+       (SELECT message FROM job_events e WHERE e.job_id = j.id ORDER BY e.id DESC LIMIT 1) AS last_event
+     FROM jobs j WHERE json_extract(j.payload_json, '$.contentId') = ? ORDER BY j.created_at DESC LIMIT 12`, id)));
+  router.get('/api/content/:id/versions/:vid',(req, res, { id, vid }) => {
+    const v = db.get('SELECT * FROM content_versions WHERE id = ? AND content_id = ?', vid, id);
+    if (!v) throw notFound('Version');
+    ok(res, { ...v, package: JSON.parse(v.package_json) });
+  });
+  router.put('/api/content/:id/package', async (req, res, { id }) => {
+    const b = await readJson(req, 1_000_000);
+    const v = addVersion(db, id, b.package, { createdBy: 'user', note: String(b.note ?? 'Edited in the studio').slice(0, 200), actor: 'owner' });
+    // Still waiting for your recording: keep the new script, render when the recording arrives.
+    const wait = holdIfWaiting(db, getSettings(), id);
+    if (!wait) enqueue(db, { type: 'content.render', payload: { contentId: id, chain: true }, idempotencyKey: `render:${v.id}`, maxAttempts: 2 });
+    ok(res, { versionId: v.id, versionNo: v.version_no, waitingFor: wait });
+  });
+  router.post('/api/content/:id/regenerate', async (req, res, { id }) => {
+    const b = await readJson(req);
+    ok(res, regenerate(db, id, b.stage, { instructions: b.instructions ? String(b.instructions).slice(0, 600) : null }));
+  });
+  router.post('/api/content/:id/approve', async (req, res, { id }) => {
+    const b = await readJson(req);
+    const approval = await approve(db, id, { versionId: b.versionId, acknowledged: Array.isArray(b.acknowledged) ? b.acknowledged : [], reviewer: 'owner', note: b.note ? String(b.note).slice(0, 500) : null, minutesSpent: b.minutesSpent });
+    // Standing decisions: the owner chose not to be asked again for this voice / standard AI label.
+    const remember = Array.isArray(b.remember) ? b.remember : [];
+    if (remember.length) {
+      const s = getSettings();
+      const render = db.get('SELECT assets_json FROM renders WHERE id = ?', approval.render_id);
+      const voice = parseJson(render?.assets_json, []).find((a) => a.kind === 'tts_voice')?.name;
+      const review = {
+        acceptedVoices: remember.includes('assets.voice') && voice ? [...new Set([...s.review.acceptedVoices, voice])].slice(-20) : s.review.acceptedVoices,
+        acceptStandardAiDisclosure: s.review.acceptStandardAiDisclosure || remember.includes('disclosure.ai'),
+      };
+      updateSettings(db, { review }, 'owner');
+    }
+    ok(res, approval);
+  });
+  router.post('/api/content/:id/reject', async (req, res, { id }) => ok(res, reject(db, id, { reason: (await readJson(req)).reason })));
+  router.post('/api/content/:id/cancel', (req, res, { id }) => {
+    transition(db, id, 'cancelled', { reason: 'Cancelled by owner', actor: 'owner' });
+    db.run("UPDATE calendar_slots SET content_id = NULL, status = 'planned' WHERE content_id = ?", id);
+    ok(res, getItem(db, id));
+  });
+  router.post('/api/content/:id/reschedule', async (req, res, { id }) => {
+    const b = await readJson(req);
+    const s = getSettings();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(b.date ?? '') || !/^\d{2}:\d{2}$/.test(b.time ?? '')) throw invalid('Give a date (YYYY-MM-DD) and time (HH:MM)');
+    const at = zonedTimeToUtc(b.date, b.time, s.publishing.timezone).toISOString();
+    ok(res, reschedule(db, s, id, at));
+  });
+  router.post('/api/content/:id/export', async (req, res, { id }) => {
+    const r = await exportPackage({ db, settings: getSettings(), contentId: id });
+    ok(res, { ...r, videoUrl: mediaUrl(paths.data, path.join(r.dir, 'video.mp4')) });
+  });
+
+  // ---- assets ----
+  router.get('/api/assets', (req, res, p, url) => {
+    const contentId = url.searchParams.get('content_id');
+    const rows = contentId ? db.all('SELECT * FROM assets WHERE content_id = ? OR content_id IS NULL ORDER BY created_at DESC', contentId) : db.all('SELECT * FROM assets ORDER BY created_at DESC LIMIT 200');
+    ok(res, rows.map((a) => ({ ...a, url: mediaUrl(paths.data, a.path), platforms: parseJson(a.platforms_allowed_json, []) })));
+  });
+  router.post('/api/assets', async (req, res, p, url) => {
+    const q = Object.fromEntries(url.searchParams);
+    const kind = ASSET_KINDS[q.kind];
+    if (!kind) throw invalid('Unknown asset kind');
+    if (!['owned', 'licensed', 'cc', 'ofl'].includes(q.usage_rights)) throw invalid('Record the usage rights: owned, licensed, cc or ofl');
+    const name = safeFilename(q.filename ?? 'upload');
+    const ext = path.extname(name).toLowerCase();
+    if (!kind.exts.includes(ext)) throw invalid(`Allowed file types: ${kind.exts.join(', ')}`);
+    if (q.kind === 'audio_narration' && q.voice_consent !== '1') throw invalid('Confirm that the narration is your own voice or that you have the speaker\'s consent');
+    if (LIKENESS.has(q.kind) && q.voice_consent !== '1') throw invalid('Confirm that this is you (or that the person shown has given written consent)');
+    if (q.kind === 'ai_video' && q.rules_ok !== '1') throw invalid('Confirm the AI clip shows no real or famous people, no logos or brands, and no real app screens');
+    // Scene markers you set while recording (seconds from the start), for your own recordings.
+    const markers = ['audio_narration', 'presenter_video'].includes(q.kind) && q.markers ? String(q.markers).split(',').map(Number) : null;
+    if (markers && (markers.length > 20 || markers.some((m, i) => !Number.isFinite(m) || m <= 0 || m > 3600 || (i && m <= markers[i - 1])))) throw invalid('Scene markers must be increasing seconds');
+    // Where your face centre is in a clip recorded with the on-screen guide (0 = top, 1 = bottom).
+    const focusY = ['presenter_video', 'avatar_video'].includes(q.kind) && q.focus_y !== undefined && q.focus_y !== '' ? Number(q.focus_y) : null;
+    // Camera clips: the room as recorded or the studio background (this video's choice).
+    const background = q.kind === 'presenter_video' && q.background ? String(q.background) : null;
+    const studioGrade = q.kind === 'presenter_video' && q.studio_grade ? String(q.studio_grade) : null;
+    if (studioGrade !== null && !STUDIO_GRADE_NAMES.includes(studioGrade)) throw invalid(`studio_grade must be one of: ${STUDIO_GRADE_NAMES.join(', ')}`);
+    if (background !== null && !['original', 'studio'].includes(background)) throw invalid('background must be original or studio');
+    if (focusY !== null && !(focusY >= 0 && focusY <= 1)) throw invalid('focus_y must be a number from 0 to 1');
+    const id = newId('ast');
+    const file = path.join(paths.uploads, `${id}${ext}`);
+    await streamToFile(req, file, kind.max);
+    const type = sniff(file);
+    const okType = { '.png': 'png', '.jpg': 'jpeg', '.jpeg': 'jpeg', '.mp4': 'mp4', '.mov': 'mp4', '.wav': 'wav', '.mp3': 'mp3', '.m4a': 'mp4', '.webm': 'webm', '.ogg': 'ogg' }[ext];
+    if (type !== okType) {
+      fs.rmSync(file, { force: true });
+      throw invalid('The file content does not match its extension');
+    }
+    if (['screen_recording', 'audio_narration', 'music', 'presenter_video', 'avatar_video', 'ai_video'].includes(q.kind)) {
+      let info;
+      try {
+        info = await probe(file);
+      } catch {
+        fs.rmSync(file, { force: true });
+        throw invalid('FFmpeg could not read this media file');
+      }
+      // Browser recordings (webm) often carry no duration; the render re-checks markers then.
+      const seconds = Number(info?.format?.duration);
+      if (markers && Number.isFinite(seconds) && markers.at(-1) >= seconds) {
+        fs.rmSync(file, { force: true });
+        throw invalid('Scene markers must fall inside the recording');
+      }
+    }
+    const platforms = q.kind === 'music' ? String(q.platforms ?? '').split(',').filter((x) => ['youtube', 'instagram'].includes(x)) : ['youtube', 'instagram'];
+    db.run(
+      `INSERT INTO assets (id, kind, path, original_name, sha256, origin, license, attribution, usage_rights, rights_note, platforms_allowed_json, voice_consent, illustrative, privacy_checked, content_id, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+      id, q.kind, file, name, await sha256File(file), GENERATED.has(q.kind) ? 'generated' : 'user_upload', String(q.license ?? '').slice(0, 200), String(q.attribution ?? '').slice(0, 200), q.usage_rights,
+      String(q.rights_note ?? '').slice(0, 300), JSON.stringify(platforms), q.voice_consent === '1' ? 1 : 0, GENERATED.has(q.kind) || q.illustrative === '1' ? 1 : 0, q.content_id || null, nowIso()
+    );
+    if (markers) db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ markers }), id);
+    if (q.kind === 'ai_video') db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ generator: String(q.generator ?? 'Google Veo 3.1').replace(/[^\w .()+-]/g, '').slice(0, 60) }), id);
+    const saved = db.get('SELECT * FROM assets WHERE id = ?', id);
+    // A recording uploaded for a video is used straight away (new version + render).
+    const applied = onAssetUploaded(db, getSettings(), saved, { focusY, background, studioGrade });
+    ok(res, { ...saved, applied }, 201);
+  }, { raw: true });
+  router.post('/api/assets/:id/privacy-checked', (req, res, { id }) => {
+    if (!db.get('SELECT id FROM assets WHERE id = ?', id)) throw notFound('Asset');
+    db.run('UPDATE assets SET privacy_checked = 1 WHERE id = ?', id);
+    db.audit('owner', 'asset.privacy_checked', id);
+    ok(res, db.get('SELECT * FROM assets WHERE id = ?', id));
+  });
+  router.del('/api/assets/:id', (req, res, { id }) => {
+    const a = db.get('SELECT * FROM assets WHERE id = ?', id);
+    if (!a) throw notFound('Asset');
+    const used = db.all('SELECT package_json FROM content_versions').some((v) => v.package_json.includes(id));
+    if (used) throw invalid('This asset is used in a content version and is kept for the audit trail');
+    fs.rmSync(a.path, { force: true });
+    db.run('DELETE FROM assets WHERE id = ?', id);
+    ok(res, { deleted: id });
+  });
+}

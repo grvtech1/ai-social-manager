@@ -1,0 +1,42 @@
+// First: a throw-away data folder even when a test file is run directly (`node --test test/x.test.js`),
+// so tests never write into the live data folder. (npm test also preloads it; it runs once.)
+import './env.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import { ensureDataDirs, paths } from '../src/config.js';
+import { openDatabase } from '../src/db/database.js';
+import { defaultSettings, updateSettings, getSettings } from '../src/core/settings.js';
+import { newId, nowIso, sha256File } from '../src/core/util.js';
+
+export function freshDb(name = 'app') {
+  if (!process.env.ASM_DATA_DIR || path.resolve(paths.data) !== path.resolve(process.env.ASM_DATA_DIR)) {
+    throw new Error('Tests must use a throw-away data folder: run them with npm test, or import ./helpers.js before any src module');
+  }
+  ensureDataDirs();
+  const file = path.join(paths.data, `${name}-${Date.now()}-${Math.random().toString(36).slice(2)}.db`);
+  return openDatabase(file);
+}
+
+export function settingsFor(db, patch = {}) {
+  if (Object.keys(patch).length) updateSettings(db, patch, 'test');
+  return getSettings(db);
+}
+
+export { defaultSettings };
+
+/** Insert a fake successful render + QC report so approval logic can be tested without FFmpeg. */
+export async function fakeRenderAndQc(db, contentId, versionId, { qcResult = 'warn', checks = null } = {}) {
+  const dir = path.join(paths.media, contentId, 'fake');
+  fs.mkdirSync(dir, { recursive: true });
+  const video = path.join(dir, 'final.mp4');
+  fs.writeFileSync(video, Buffer.from(`fake video ${Math.random()}`));
+  const renderId = newId('rnd');
+  db.run("INSERT INTO renders (id, content_id, version_id, status, dir, video_path, video_sha256, duration_s, created_at, finished_at) VALUES (?, ?, ?, 'succeeded', ?, ?, ?, 30, ?, ?)", renderId, contentId, versionId, dir, video, await sha256File(video), nowIso(), nowIso());
+  const qcChecks = checks ?? [
+    { id: 'claims.sourced', status: 'pass', label: 'x', group: 'g', detail: '' },
+    { id: 'disclosure.ai', status: 'manual', label: 'x', group: 'g', detail: '' },
+  ];
+  db.run('INSERT INTO qc_reports (id, content_id, version_id, render_id, result, checks_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', newId('qc'), contentId, versionId, renderId, qcResult, JSON.stringify(qcChecks), nowIso());
+  db.run("UPDATE content_items SET state = 'review_required' WHERE id = ?", contentId);
+  return { renderId, video };
+}

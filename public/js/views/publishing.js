@@ -1,0 +1,117 @@
+import { api, act, html, mount, badge, fmtDate, modal, field, state } from '../lib.js';
+
+export async function render(el) {
+  async function load() {
+    const [acc, posts, bundles] = await Promise.all([api('GET', '/api/accounts'), api('GET', '/api/posts'), api('GET', '/api/bundles').catch(() => [])]);
+    const last = bundles[0]?.data;
+    const yt = acc.youtube;
+    const ig = acc.instagram;
+    mount(el, html`
+      <div class="view-head"><div><h1>Publishing</h1><p class="muted">Official APIs only. Mode: <strong>${acc.mode.replace(/_/g, ' ')}</strong> (change in Setup → Publishing). Exports are never reported as publications.</p></div></div>
+      ${acc.mode === 'export_only' ? html`<div class="alert info"><span>Export-only mode: approved videos are packaged for manual upload. Connect accounts below and switch the mode when you are ready to publish from the app.</span><a class="btn sm" href="#/setup">Change mode</a></div>` : ''}
+      <div class="card">
+        <div class="spread"><h2>Weekly bundle — schedule the week natively</h2><span class="badge info">free · works with the PC off</span></div>
+        <p class="small">Every ${state.settings?.export.weeklyBundleDay ?? 'Sun'} at ${state.settings?.export.weeklyBundleTime ?? '19:00'} the app exports all approved, unposted videos into one folder with a dated <code>WEEK_PLAN.md</code>. Schedule each one in YouTube Studio and the Instagram app (both schedule for free), then import the links so analytics can follow them.</p>
+        ${last ? html`<p class="small">Latest: <strong>${last.videos}</strong> video(s) for ${last.start} → ${last.end}${last.spare ? ` (${last.spare} spare)` : ''} · <code>${last.dir}</code>${last.problems?.length ? html`<span class="help">Not exported: ${last.problems.join('; ')}</span>` : ''}</p>` : html`<p class="small muted">No bundle yet.</p>`}
+        <div class="row"><button class="btn primary" data-bundle type="button">Build this week's bundle now</button><button class="btn" data-urls type="button">Import posted links…</button></div>
+      </div>
+      <div class="grid g2">
+        <div class="card">
+          <div class="spread"><h2>YouTube Shorts</h2>${badge(yt.status)}</div>
+          ${yt.account_name ? html`<p>Channel: <strong>${yt.account_name}</strong> · token until ${fmtDate(yt.token_expires_at)}</p>` : ''}
+          ${yt.last_error ? html`<div class="alert warn"><span>${yt.last_error}</span></div>` : ''}
+          <h3>Requirements</h3>
+          <ul class="small">
+            <li>${yt.clientConfigured ? '✓' : '✗'} Google Cloud OAuth client (type <em>Desktop app</em>) with YouTube Data API v3 + YouTube Analytics API enabled — paste ID & secret in Setup → Secrets.</li>
+            <li>Loopback redirect used: <code>${yt.redirectUri}</code> (Desktop clients accept loopback addresses).</li>
+            <li>Scopes requested: ${yt.requestedScopes.map((s) => s.split('/').pop()).join(', ')}.</li>
+            <li><strong>Unaudited API projects upload as PRIVATE only</strong> (projects created after 28 Jul 2020) until YouTube's API compliance audit passes; the app reports these as "uploaded private", not published.</li>
+            <li>OAuth consent screen in "Testing": refresh tokens expire after 7 days — reconnect weekly or publish the consent screen.</li>
+            <li>Check your project's current upload quota in Google Cloud; the app cannot infer your granted limits from a connected account.</li>
+          </ul>
+          <div class="row">${yt.status === 'connected' ? html`<button class="btn" data-disc="youtube">Disconnect & revoke</button>` : html`<button class="btn primary" data-conn="youtube" ${yt.clientConfigured ? '' : 'disabled'}>Connect YouTube</button>`}</div>
+        </div>
+        <div class="card">
+          <div class="spread"><h2>Instagram Reels</h2>${badge(ig.status)}</div>
+          ${ig.account_name ? html`<p>Account: <strong>@${ig.account_name}</strong> (${ig.details?.accountType ?? ''}) · token until ${fmtDate(ig.token_expires_at)}</p>` : ''}
+          ${ig.last_error ? html`<div class="alert warn"><span>${ig.last_error}</span></div>` : ''}
+          <h3>Requirements</h3>
+          <ul class="small">
+            <li>Instagram <strong>Professional</strong> account (Business or Creator). No Facebook Page needed with Instagram Login.</li>
+            <li>${ig.appConfigured ? '✓' : '✗'} Meta app with "Instagram API with Instagram Login"; your Instagram account added as a tester/role on the app (Development mode works for your own account without App Review).</li>
+            <li>Option A — OAuth: add <code>${ig.redirectUri}</code> as a valid OAuth redirect URI (Meta may require HTTPS; if it refuses, use option B).</li>
+            <li>Option B — paste a long-lived token generated in the App Dashboard (stored encrypted, never shown again).</li>
+            <li>Upload uses Meta's resumable upload (no public URL needed). Limit: 100 API posts per 24 h. Reels cannot be scheduled through the API, so this app publishes at the scheduled time — the PC must be on.</li>
+          </ul>
+          <div class="row">${ig.status === 'connected' ? html`<button class="btn" data-disc="instagram">Disconnect</button>` : html`<button class="btn primary" data-conn="instagram" ${ig.appConfigured ? '' : 'disabled'}>Connect with Instagram login</button><button class="btn" data-igtoken>Paste a token</button>`}</div>
+        </div>
+      </div>
+      <div class="card"><h2>Posts</h2>
+        ${posts.length ? html`<div class="table-wrap"><table><thead><tr><th>Content</th><th>Platform</th><th>State</th><th>When</th><th>Result</th><th></th></tr></thead><tbody>
+          ${posts.map((p) => html`<tr><td><a href="#/studio/${p.content_id}">${p.title}</a><div class="help">${p.mode}${p.mode === 'manual' ? ' — reported by you' : ''}</div></td><td>${p.platform}</td><td>${badge(p.state)}</td>
+            <td class="small nowrap">${p.published_at ? `published ${fmtDate(p.published_at)}` : `planned ${fmtDate(p.scheduled_at)}`}</td>
+            <td class="small">${p.remote_url ? html`<a href="${p.remote_url}" target="_blank" rel="noopener noreferrer">${p.remote_url}</a>` : ''}${p.last_error ? html`<div>${p.last_error}</div>` : ''}${p.recovery_hint ? html`<div class="help">${p.recovery_hint}</div>` : ''}
+              ${p.attemptsLog.length ? html`<details><summary>${p.attemptsLog.length} attempt(s)</summary>${p.attemptsLog.map((a) => html`<div class="help">#${a.attempt_no} ${fmtDate(a.started_at)} → ${a.outcome ?? 'running'} ${a.error ?? ''}</div>`)}</details>` : ''}</td>
+            <td class="nowrap">${['failed', 'missed'].includes(p.state) ? html`<button class="btn sm" data-retry="${p.id}">Retry</button>` : ''}${['scheduled', 'missed', 'failed', 'held_for_review'].includes(p.state) ? html`<button class="btn sm ghost" data-cancel="${p.id}">Cancel</button>` : ''}${(['needs_reconciliation', 'failed'].includes(p.state) || p.platform === 'youtube' && ['scheduled_remote', 'processing_remote', 'uploaded_private', 'uploaded_unlisted'].includes(p.state)) && p.mode !== 'manual' ? html`<button class="btn sm ghost" data-recon="${p.id}">Check platform</button>` : ''}${p.state === 'published' ? html`<button class="btn sm ghost" data-collect="${p.id}">Collect metrics</button>` : ''}</td></tr>`)}
+        </tbody></table></div>` : html`<div class="empty">No posts yet.</div>`}
+      </div>`);
+
+    el.querySelectorAll('[data-conn]').forEach((b) => {
+      b.onclick = () => act(b, async () => {
+        const { authUrl } = await api('POST', `/api/accounts/${b.dataset.conn}/connect`);
+        window.open(authUrl, '_blank', 'noopener');
+      }, 'Finish signing in in the new tab, then come back and refresh.');
+    });
+    el.querySelectorAll('[data-disc]').forEach((b) => {
+      b.onclick = () => confirm(`Disconnect ${b.dataset.disc}? Tokens are deleted from this PC.`) && act(b, async () => {
+        await api('POST', `/api/accounts/${b.dataset.disc}/disconnect`);
+        await load();
+      }, 'Disconnected');
+    });
+    el.querySelector('[data-igtoken]')?.addEventListener('click', () => {
+      const close = modal('Paste an Instagram access token', html`<p class="small">Meta App Dashboard → your app → Instagram → API setup with Instagram login → Generate access token for your account. The token is encrypted with Windows DPAPI on this PC; it is never displayed again or written to logs.</p>${field({ label: 'Long-lived access token', name: 'token', type: 'password', attrs: 'autocomplete="off"' })}<button class="btn primary" data-go type="button">Connect</button>`.toString(), {
+        onMount: (m) => {
+          m.querySelector('[data-go]').onclick = (e) => act(e.target, async () => {
+            await api('POST', '/api/accounts/instagram/token', { token: m.querySelector('[name=token]').value });
+            close();
+            await load();
+          }, 'Instagram connected');
+        },
+      });
+    });
+    el.querySelector('[data-bundle]').onclick = (e) => act(e.target, async () => {
+      await api('POST', '/api/bundles/weekly');
+    }, 'Building the bundle in the background — refresh in a minute (Operations shows progress).');
+    el.querySelector('[data-urls]').onclick = () => {
+      const close = modal('Import posted links', html`<p class="small">Fill <code>posted_urls.csv</code> from the bundle folder (one row per platform: the YouTube Shorts link and the Instagram Reel link), then choose it here. Each link is recorded as a manual post ("reported by you") and analytics starts tracking it.</p>
+        <label class="field"><span>posted_urls.csv</span><input type="file" name="file" accept=".csv,text/csv"></label>
+        ${field({ label: 'Or paste the CSV', name: 'csv', type: 'textarea', attrs: 'rows="5" placeholder="content_id,title,platform,url"' })}
+        <button class="btn primary" data-go type="button">Import</button><div id="urls-result"></div>`.toString(), {
+        onMount: (m) => {
+          m.querySelector('[data-go]').onclick = (e) => act(e.target, async () => {
+            const f = m.querySelector('[name=file]').files[0];
+            const csv = f ? await f.text() : m.querySelector('[name=csv]').value;
+            const r = await api('POST', '/api/bundles/posted-urls', { csv });
+            mount(m.querySelector('#urls-result'), html`<div class="alert ${r.errors.length ? 'warn' : 'good'}"><span>Recorded ${r.recorded} link(s); ${r.skipped} blank row(s) skipped.</span></div>${r.errors.map((x) => html`<div class="small">Line ${x.line}: ${x.error}</div>`)}`);
+            if (r.recorded) {
+              close();
+              await load();
+            }
+          });
+        },
+      });
+    };
+    const post = (sel, path, msg) => el.querySelectorAll(`[${sel}]`).forEach((b) => {
+      b.onclick = () => act(b, async () => {
+        await api('POST', path(b.getAttribute(sel)));
+        await load();
+      }, msg);
+    });
+    post('data-retry', (id) => `/api/posts/${id}/retry`, 'Retry queued');
+    post('data-cancel', (id) => `/api/posts/${id}/cancel`, 'Cancelled');
+    post('data-recon', (id) => `/api/posts/${id}/reconcile`, 'Checking the platform…');
+    post('data-collect', (id) => `/api/posts/${id}/collect`, 'Collecting metrics…');
+  }
+  await load();
+  return { destroy() {}, state };
+}

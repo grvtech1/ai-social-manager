@@ -1,0 +1,57 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { freshDb } from './helpers.js';
+import { enqueue, claimNext, fail, complete, recoverExpiredLeases, retryJob, backoffMs, getJob, resumePaused } from '../src/jobs/queue.js';
+
+test('idempotency keys prevent duplicate jobs, including after completion', () => {
+  const db = freshDb();
+  const a = enqueue(db, { type: 'research.run', idempotencyKey: 'research:2026-10-02' });
+  const b = enqueue(db, { type: 'research.run', idempotencyKey: 'research:2026-10-02' });
+  assert.equal(a.id, b.id);
+  const job = claimNext(db, 'w', 60_000);
+  complete(db, job.id, { ok: true });
+  const c = enqueue(db, { type: 'research.run', idempotencyKey: 'research:2026-10-02' });
+  assert.equal(c.id, a.id, 'a finished daily job is not re-created the same day');
+  const d = enqueue(db, { type: 'research.run', idempotencyKey: 'research:2026-10-02', allowRepeat: true });
+  assert.notEqual(d.id, a.id);
+});
+
+test('retryable failures back off exponentially; others stop', () => {
+  const db = freshDb();
+  enqueue(db, { type: 'x', maxAttempts: 3 });
+  const j = claimNext(db, 'w', 60_000);
+  const after = fail(db, j.id, Object.assign(new Error('timeout'), {}), { retryable: true });
+  assert.equal(after.status, 'queued');
+  assert.ok(new Date(after.run_after) > new Date());
+  assert.equal(claimNext(db, 'w', 60_000), null, 'not runnable before backoff');
+  enqueue(db, { type: 'y' });
+  const k = claimNext(db, 'w', 60_000);
+  assert.equal(fail(db, k.id, new Error('bad input')).status, 'failed');
+  assert.ok(backoffMs(1, () => 0.5) < backoffMs(3, () => 0.5));
+  assert.ok(backoffMs(20, () => 0.5) <= 60 * 60_000 * 1.2);
+});
+
+test('crash recovery re-queues idempotent work but sends publishing to reconciliation', () => {
+  const db = freshDb();
+  enqueue(db, { type: 'content.render', payload: { contentId: 'c1' } });
+  enqueue(db, { type: 'publish.post', payload: { postId: 'p1' } });
+  claimNext(db, 'old-process', 1000);
+  claimNext(db, 'old-process', 1000);
+  const r = recoverExpiredLeases(db, new Date(Date.now() + 5000));
+  assert.equal(r.requeued, 1);
+  assert.equal(r.needsReconciliation.length, 1);
+  assert.equal(r.needsReconciliation[0].payload.postId, 'p1');
+  const pub = db.get("SELECT status FROM jobs WHERE type = 'publish.post'");
+  assert.equal(pub.status, 'failed', 'an interrupted publish is never blindly retried');
+  assert.throws(() => retryJob(db, r.needsReconciliation[0].id), /retried from the post/);
+});
+
+test('paused jobs resume on demand', () => {
+  const db = freshDb();
+  enqueue(db, { type: 'content.script' });
+  const j = claimNext(db, 'w', 60_000);
+  fail(db, j.id, new Error('budget'), { paused: true });
+  assert.equal(getJob(db, j.id).status, 'paused');
+  assert.equal(resumePaused(db, ['content.script']), 1);
+  assert.equal(getJob(db, j.id).status, 'queued');
+});

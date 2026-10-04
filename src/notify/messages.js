@@ -1,0 +1,68 @@
+// Text for phone notifications (Telegram HTML). Pure functions over database rows.
+import { tgEscape as e, CAPTION_MAX, TEXT_MAX } from './telegram-api.js';
+import { formatLocal } from '../core/util.js';
+
+const clip = (s, n) => (s.length <= n ? s : `${s.slice(0, n - 1)}…`);
+
+// Checks you can only judge with links or files in front of you are never acknowledged by phone.
+const NEEDS_PC = new Set(['sources.verified', 'sources.fresh', 'assets.privacy', 'content.links']);
+const MAX_PHONE_ITEMS = 4;
+
+/**
+ * Caption for a review message. `phoneApprovable` is true only when every warning/manual item
+ * is listed in full (label and detail) in this caption — approving acknowledges exactly those.
+ */
+export function reviewCaption(d) {
+  const { item, version, render, qc } = d;
+  const pkg = version.package;
+  const hook = pkg.hooks[pkg.recommendedHook]?.text ?? '';
+  const count = (s) => qc.checks.filter((c) => c.status === s).length;
+  const needs = qc.checks.filter((c) => c.status === 'warn' || c.status === 'manual');
+  const head = [
+    '<b>Ready for review</b>',
+    `<b>${e(item.title)}</b>`,
+    `${e(pkg.topic.series)} · ${render.duration_s.toFixed(0)} s · v${version.version_no}${item.sample ? ' · SAMPLE' : ''}`,
+    `Hook: “${e(clip(hook, 140))}”`,
+    `QC: ${qc.result} — ${count('fail')} fail · ${count('warn')} warn · ${count('manual')} manual`,
+  ];
+  const tail = ['', `YouTube title: ${e(clip(pkg.platforms.youtube.title, 100))}`];
+  const pcNote = ['', `⚠️ ${needs.length} item(s) need the dashboard (links, files or details) — approve on the PC.`];
+  const listed = needs.length ? ['', 'Approving acknowledges:', ...needs.map((c) => `• <b>${e(c.label)}</b> — ${e(c.detail ?? '')}`)] : [];
+  const phoneOk = needs.length <= MAX_PHONE_ITEMS && !needs.some((c) => NEEDS_PC.has(c.id));
+  const full = [...head, ...listed, ...tail].join('\n');
+  if (phoneOk && full.length <= CAPTION_MAX) return { caption: full, phoneApprovable: true };
+  return { caption: clip([...head, ...pcNote, ...tail].join('\n'), CAPTION_MAX), phoneApprovable: false };
+}
+
+export function statusText({ ops, counts, next, failed24h, spend, tz }) {
+  const lines = [
+    '<b>AI Social Manager</b>',
+    `Emergency stop: ${ops.emergencyStop ? '<b>ON</b>' : 'off'} · publishing ${ops.paused.publishing ? 'paused' : 'on'}`,
+    `In review: ${counts.review} · approved, not scheduled: ${counts.approved} · scheduled: ${counts.scheduled}`,
+    next ? `Next post: ${e(next.title)} (${next.platform}) at ${formatLocal(next.scheduled_at, tz)}` : 'Next post: none scheduled',
+    `Failed or paused jobs (24 h): ${failed24h}`,
+    `Spend today: $${Number(spend?.today ?? 0).toFixed(2)}`,
+  ];
+  return lines.join('\n');
+}
+
+/** One batched alert message per tick (keeps the chat quiet and under rate limits). */
+export function alertText(events) {
+  const lines = [];
+  for (const ev of events) {
+    if (ev.kind === 'job') lines.push(`⚠️ <b>${e(ev.type)}</b> ${ev.status}: ${e(clip(ev.error ?? '', 220))}`);
+    if (ev.kind === 'qc_fail') lines.push(`⛔ QC blocked <b>${e(ev.title)}</b>: ${e(clip(ev.reasons, 220))}`);
+    if (ev.kind === 'post') lines.push(`⚠️ ${ev.platform} post for <b>${e(ev.title)}</b> is ${ev.state.replace(/_/g, ' ')}: ${e(clip(ev.error ?? '', 200))}`);
+    if (ev.kind === 'bundle') lines.push(`📦 Weekly bundle ready: <b>${ev.videos}</b> video(s) for ${ev.start} → ${ev.end}${ev.problems?.length ? ` (${ev.problems.length} could not be exported)` : ''}.\nOpen WEEK_PLAN.md in ${e(ev.dir)} and schedule them natively (~15 min).`);
+    if (ev.kind === 'published')lines.push(`✅ Published on ${ev.platform}: <b>${e(ev.title)}</b>${ev.url ? `\n${e(ev.url)}` : ''}`);
+  }
+  return clip(lines.join('\n\n'), TEXT_MAX);
+}
+
+export const HELP_TEXT = [
+  '<b>Commands</b>',
+  '/status — what is waiting, scheduled and failing',
+  '/queue — videos waiting for review (re-sends them)',
+  '/stop — emergency stop: blocks all publishing immediately',
+  '/resume — lift the emergency stop (asks to confirm)',
+].join('\n');

@@ -1,0 +1,36 @@
+// QC advice on the recording itself: what limits the picture and sound before any editing,
+// and what to do differently on the next take.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import './helpers.js';
+import { recordingAdvice, recordingCheck } from '../src/qc/recording.js';
+
+// Measured on the first two real recordings.
+const HAZY_QUIET = { dark: 77, rawLufs: -40.3, speechDb: -35.9, floorDb: -51.6, youLuma: 119, roomLuma: 232 };
+const NORMAL = { dark: 30, rawLufs: -27, speechDb: -24, floorDb: -52, youLuma: 110, roomLuma: 70 };
+
+test('a hazy, quiet, backlit, noisy recording gets four pieces of advice', () => {
+  const advice = recordingAdvice(HAZY_QUIET);
+  assert.deepEqual(advice.map((a) => a.id), ['haze', 'backlight', 'quiet', 'noise']);
+  for (const a of advice) assert.ok(a.issue.length > 10 && a.fix.length > 10);
+  const check = recordingCheck(HAZY_QUIET);
+  assert.equal(check.id, 'recording.quality');
+  assert.equal(check.status, 'warn');
+  assert.match(check.detail, /washed out/);
+  assert.match(check.fix, /lens/i);
+});
+
+test('a normal recording passes with its numbers', () => {
+  assert.deepEqual(recordingAdvice(NORMAL), []);
+  const check = recordingCheck(NORMAL);
+  assert.equal(check.status, 'pass');
+  assert.match(check.detail, /-27/);
+});
+
+test('missing measurements are skipped, and no measurements means no check', () => {
+  assert.deepEqual(recordingAdvice({ rawLufs: -41 }).map((a) => a.id), ['quiet']);
+  assert.deepEqual(recordingAdvice({ dark: Number.NaN, youLuma: null, roomLuma: 200 }), []);
+  assert.equal(recordingCheck(null), null);
+  assert.equal(recordingCheck({}), null);
+  assert.equal(recordingCheck({ dark: null, rawLufs: null }), null);
+});

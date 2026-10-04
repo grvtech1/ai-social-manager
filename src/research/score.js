@@ -1,0 +1,114 @@
+// Explainable topic score. Each factor is 0..1 with a stated reason; the total is a weighted sum.
+import { clamp, hoursBetween, jaccard, keywords } from '../core/util.js';
+
+export const WEIGHTS = Object.freeze({
+  audienceRelevance: 0.18,
+  evidenceStrength: 0.18,
+  practicalUsefulness: 0.14,
+  freshness: 0.12,
+  demand: 0.12,
+  visualPotential: 0.08,
+  originalAngle: 0.08,
+  productionEffort: 0.05,
+  shelfLife: 0.05,
+});
+
+const LEARNER_TERMS = /\b(free|app|feature|available|learn|education|study|productivity|chatgpt|gemini|claude|copilot|assistant|voice|image|video|search|translate|writing|notebook|agent|mobile|phone|android|iphone|whatsapp|india|small business)\b/i;
+const HOW_TO = /\b(for beginners|how to|how-to|tutorial|guide|tips?|step[- ]by[- ]step|you can now|now available|available today|rolling out|workflows?)\b/i;
+const LOW_RELEVANCE = /\b(earnings|revenue|funding|raises|valuation|acquir\w*|lawsuit|sues|ipo|stock|board|ceo|executive|data ?cent(er|re)s?|chips?|gpu cluster|kernel|cuda|benchmark leaderboard|quarter|fellowships?|awards?|grants?|hiring|partnership|partners with|customer story|case study|reimagin\w*|summit|conference|keynote|politic\w*|election|congress|senator|tariffs?)\b/i;
+const USEFUL = /\b(how to|now available|available today|rolling out|free|new feature|you can now|update|launch(es|ed)?|tool|template|guide)\b/i;
+const VISUAL = /\b(app|feature|image|video|voice|interface|demo|canvas|editor|screen|chat|search|notebook|agent)\b/i;
+const RESEARCH_HEAVY = /\b(paper|arxiv|theorem|preprint|architecture|training run|parameters|tokens per second)\b/i;
+const TRUST = { primary: 1, reputable: 0.7, community: 0.4 };
+
+/**
+ * @param topic {title, kind}
+ * @param evidence array of evidence rows (with trust_tier, is_vendor, publisher, published_at, status, confidence)
+ * @param ctx {now, demand, history (array of keyword arrays), excludeTopics, needsDemo}
+ */
+export function scoreTopic(topic, evidence, ctx) {
+  const now = ctx.now ?? new Date();
+  const text = `${topic.title} ${evidence.map((e) => e.summary ?? '').join(' ')}`.slice(0, 4000);
+  const f = {};
+  const r = {};
+
+  const excluded = (ctx.excludeTopics ?? []).find((t) => t && text.toLowerCase().includes(t.toLowerCase()));
+  if (excluded) {
+    f.audienceRelevance = 0;
+    r.audienceRelevance = `Matches excluded topic "${excluded}"`;
+  } else {
+    const learner = LEARNER_TERMS.test(text) ? 0.3 : 0;
+    const howTo = HOW_TO.test(topic.title) ? 0.25 : 0;
+    const low = LOW_RELEVANCE.test(topic.title) ? -0.4 : 0;
+    const research = RESEARCH_HEAVY.test(topic.title) ? -0.15 : 0;
+    f.audienceRelevance = clamp(0.4 + learner + howTo + low + research, 0, 1);
+    r.audienceRelevance = [learner && 'mentions tools learners use', howTo && 'practical how-to', low && 'industry/corporate/political news (less useful to learners)', research && 'research-heavy'].filter(Boolean).join('; ') || 'general AI topic';
+  }
+
+  const active = evidence.filter((e) => e.status === 'active' || e.status === 'changed');
+  const bestTrust = Math.max(0, ...active.map((e) => TRUST[e.trust_tier] ?? 0.3));
+  const publishers = new Set(active.map((e) => e.publisher));
+  const hasPrimary = active.some((e) => e.trust_tier === 'primary');
+  const hasIndependent = active.some((e) => !e.is_vendor);
+  const corroboration = publishers.size >= 2 && hasPrimary && hasIndependent ? 0.2 : publishers.size >= 2 ? 0.1 : 0;
+  const rumor = active.some((e) => (e.claims ?? []).some((c) => c.type === 'rumor')) ? -0.4 : 0;
+  f.evidenceStrength = clamp(bestTrust * 0.8 + corroboration + rumor, 0, 1);
+  r.evidenceStrength = `${publishers.size} publisher(s); ${hasPrimary ? 'primary source present' : 'no primary source'}${hasIndependent ? ', independent coverage' : ''}${rumor ? '; contains rumour' : ''}`;
+
+  if (topic.kind === 'evergreen') {
+    f.freshness = 0.6;
+    r.freshness = 'evergreen topic';
+  } else {
+    const newest = active.map((e) => e.published_at).filter(Boolean).sort().pop();
+    const ageH = newest ? hoursBetween(newest, now) : 999;
+    f.freshness = clamp(0.5 ** (ageH / 72), 0, 1);
+    r.freshness = newest ? `newest source ${Math.round(ageH)}h old (3-day half-life)` : 'no publication date';
+  }
+
+  if (ctx.demand?.available && ctx.demand.provider === 'youtube_search') {
+    f.demand = clamp(Math.log10(1 + (ctx.demand.medianViews ?? 0)) / 6, 0, 1);
+    r.demand = `YouTube: median ${(ctx.demand.medianViews ?? 0).toLocaleString('en-IN')} views across ${ctx.demand.matches} recent matching shorts (${ctx.demand.windowDays} days)`;
+  } else if (ctx.demand?.available) {
+    const pts = ctx.demand.points ?? 0;
+    const comments = ctx.demand.comments ?? 0;
+    f.demand = clamp(Math.log10(1 + pts + comments * 2) / 3, 0, 1);
+    r.demand = `Hacker News: ${pts} points, ${comments} comments in matching stories (developer-skewed signal)`;
+  } else if (ctx.demand?.audienceQuestions) {
+    f.demand = clamp(ctx.demand.audienceQuestions / 5, 0, 1);
+    r.demand = `${ctx.demand.audienceQuestions} audience question(s) on this topic`;
+  } else {
+    f.demand = 0;
+    r.demand = 'no demand signal available — editorial recommendation only';
+  }
+
+  const actionable = HOW_TO.test(topic.title) ? 1 : USEFUL.test(text) && !LOW_RELEVANCE.test(topic.title) ? 0.75 : 0.35;
+  f.practicalUsefulness = actionable;
+  r.practicalUsefulness = actionable === 1 ? 'a how-to viewers can follow' : actionable > 0.5 ? 'something viewers can act on' : 'informational';
+
+  f.visualPotential = VISUAL.test(text) ? 0.8 : 0.4;
+  r.visualPotential = VISUAL.test(text) ? 'can be shown on screen' : 'mostly abstract; needs diagrams';
+
+  const kw = keywords(topic.title);
+  const maxSim = Math.max(0, ...(ctx.history ?? []).map((h) => jaccard(kw, h)));
+  f.originalAngle = clamp(1 - maxSim * 1.5, 0, 1);
+  r.originalAngle = maxSim > 0.3 ? `similar to an earlier video (${Math.round(maxSim * 100)}% keyword overlap)` : 'not covered recently';
+
+  f.productionEffort = ctx.needsDemo ? 0.4 : 0.8;
+  r.productionEffort = ctx.needsDemo ? 'needs a real screen recording' : 'diagrams and narration are enough';
+
+  f.shelfLife = topic.kind === 'evergreen' ? 1 : 0.3;
+  r.shelfLife = topic.kind === 'evergreen' ? 'evergreen' : 'time-sensitive';
+
+  const total = Object.entries(WEIGHTS).reduce((sum, [k, w]) => sum + w * (f[k] ?? 0), 0);
+  return {
+    score: Math.round(total * 1000) / 1000,
+    breakdown: Object.fromEntries(Object.keys(WEIGHTS).map((k) => [k, { value: Math.round((f[k] ?? 0) * 100) / 100, weight: WEIGHTS[k], reason: r[k] }])),
+  };
+}
+
+export function demandLabel(demand, settings) {
+  if (demand?.available && demand.provider === 'youtube_search') return demand.medianViews >= 100_000 ? 'trending' : 'editorial_recommendation';
+  if (demand?.available && (demand.points ?? 0) >= settings.research.trendingMinHnPoints) return 'trending';
+  if (demand?.audienceQuestions >= 3) return 'audience_requested';
+  return 'editorial_recommendation';
+}

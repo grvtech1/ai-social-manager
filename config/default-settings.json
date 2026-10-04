@@ -1,0 +1,311 @@
+{
+  "brand": {
+    "name": "AI, Made Practical",
+    "positioning": "Short, verified, practical AI lessons for people who want to use AI well at study, work and business.",
+    "promise": "One useful AI idea in under a minute — verified, demonstrated, no hype.",
+    "tone": "clear, calm, practical, honest about limits, no hype",
+    "colors": {
+      "background": "#0B1020",
+      "surface": "#161E3A",
+      "primary": "#7C5CFF",
+      "accent": "#22D3EE",
+      "text": "#F5F7FF",
+      "muted": "#A9B1D6",
+      "warning": "#FBBF24",
+      "success": "#34D399",
+      "danger": "#F87171"
+    },
+    "typography": {
+      "latinFont": "Inter",
+      "devanagariFont": "Noto Sans Devanagari"
+    },
+    "handles": {
+      "instagram": "",
+      "youtube": ""
+    }
+  },
+  "audience": {
+    "segments": [
+      "students",
+      "working professionals",
+      "creators",
+      "small-business owners"
+    ],
+    "skillLevel": "beginner-intermediate",
+    "geography": "India and other English-speaking audiences",
+    "language": "en"
+  },
+  "production": {
+    "style": "faceless",
+    "ideasPerDay": 1,
+    "durationTargetSeconds": 40,
+    "durationMinSeconds": 20,
+    "durationMaxSeconds": 60,
+    "wordsPerSecond": 2.5,
+    "voice": {
+      "provider": "kokoro",
+      "kokoroVoice": "af_heart",
+      "kokoroSpeed": 1.1,
+      "sapiVoice": "Microsoft Zira Desktop",
+      "rate": 1,
+      "piperExe": "",
+      "piperModel": "",
+      "openaiModel": "gpt-4o-mini-tts",
+      "openaiVoice": "alloy",
+      "elevenlabsVoiceId": "",
+      "elevenlabsModel": "eleven_multilingual_v2"
+    },
+    "captions": {
+      "fontSize": 68,
+      "maxCharsPerLine": 24,
+      "maxLines": 2,
+      "maxWordsPerChunk": 4,
+      "position": "lower",
+      "highlightWord": true,
+      "source": "spoken"
+    },
+    "safeArea": {
+      "top": 220,
+      "bottom": 470,
+      "left": 72,
+      "right": 150
+    },
+    "motion": "dynamic",
+    "progressBar": true,
+    "autoDraftDaysAhead": 1,
+    "scenePadSeconds": 0.25,
+    "music": {
+      "enabled": false,
+      "assetId": "",
+      "volumeDb": -22
+    },
+    "timing": {
+      "method": "whisper",
+      "whisperModel": "onnx-community/whisper-base_timestamped"
+    },
+    "tighten": {
+      "enabled": true,
+      "maxPause": 0.35
+    },
+    "cleanup": {
+      "enabled": true
+    },
+    "sfx": {
+      "enabled": true
+    }
+  },
+  "contentMix": {
+    "tutorial": 60,
+    "news": 25,
+    "experiment": 15
+  },
+  "series": [
+    {
+      "id": "ai-in-30",
+      "name": "AI in Under a Minute",
+      "pillar": "tutorial",
+      "format": "explainer",
+      "durationSeconds": 40,
+      "needsDemo": false
+    },
+    {
+      "id": "one-tool-one-task",
+      "name": "One Tool, One Useful Task",
+      "pillar": "tutorial",
+      "format": "screen demo",
+      "durationSeconds": 45,
+      "needsDemo": true
+    },
+    {
+      "id": "ai-news",
+      "name": "AI News: What Actually Changed?",
+      "pillar": "news",
+      "format": "news explainer",
+      "durationSeconds": 40,
+      "needsDemo": false
+    },
+    {
+      "id": "prompt-before-after",
+      "name": "Prompt Before vs. After",
+      "pillar": "tutorial",
+      "format": "comparison",
+      "durationSeconds": 40,
+      "needsDemo": false
+    },
+    {
+      "id": "free-vs-paid",
+      "name": "Free vs. Paid",
+      "pillar": "experiment",
+      "format": "comparison",
+      "durationSeconds": 45,
+      "needsDemo": true
+    },
+    {
+      "id": "myth-vs-reality",
+      "name": "AI Myth vs. Reality",
+      "pillar": "experiment",
+      "format": "myth buster",
+      "durationSeconds": 35,
+      "needsDemo": false
+    },
+    {
+      "id": "build-this",
+      "name": "Build This With AI",
+      "pillar": "tutorial",
+      "format": "screen demo",
+      "durationSeconds": 55,
+      "needsDemo": true
+    }
+  ],
+  "publishing": {
+    "mode": "export_only",
+    "platforms": [
+      "youtube",
+      "instagram"
+    ],
+    "timezone": "Asia/Kolkata",
+    "postTimes": {
+      "youtube": "18:30",
+      "instagram": "19:00"
+    },
+    "missedPolicy": "hold_for_review",
+    "missedGraceMinutes": 30,
+    "lateWindowHours": 6,
+    "freshnessRecheckHours": 24,
+    "auto": {
+      "enabled": false,
+      "allowedSeries": [],
+      "maxPerDay": 1,
+      "minEvidenceScore": 0.7,
+      "requireQcPass": true,
+      "preAcknowledged": []
+    },
+    "youtube": {
+      "privacyStatus": "public",
+      "categoryId": "27",
+      "selfDeclaredMadeForKids": false,
+      "notifySubscribers": true,
+      "uploadEarlyWithPublishAt": false
+    },
+    "instagram": {
+      "graphVersion": "v26.0",
+      "shareToFeed": true,
+      "thumbOffsetMs": 1200,
+      "maxHashtags": 5,
+      "uploadMethod": "resumable",
+      "publicBaseUrl": ""
+    }
+  },
+  "research": {
+    "dailyTime": "07:30",
+    "maxItemsPerSource": 12,
+    "newsMaxAgeDays": 7,
+    "demandProviders": [
+      "hn_algolia",
+      "youtube_search"
+    ],
+    "trendingMinHnPoints": 150,
+    "excludeTopics": [
+      "crypto trading",
+      "get rich quick",
+      "deepfake how-to"
+    ],
+    "competitors": [],
+    "prioritySourceIds": []
+  },
+  "ai": {
+    "provider": "template",
+    "anthropic": {
+      "model": "claude-opus-5-5",
+      "effort": "medium",
+      "extractionEffort": "low",
+      "fallbacks": true,
+      "maxTokens": 16000
+    },
+    "openaiCompatible": {
+      "label": "OpenAI-compatible",
+      "baseUrl": "https://api.openai.com/v1",
+      "model": "",
+      "inputPerMTok": 0,
+      "outputPerMTok": 0
+    },
+    "cacheResponses": true
+  },
+  "budget": {
+    "dailyUsd": 1,
+    "monthlyUsd": 15,
+    "perJobMaxUsd": 0.5
+  },
+  "hardware": {
+    "workerConcurrency": 1,
+    "x264Preset": "veryfast",
+    "localInference": false
+  },
+  "community": {
+    "fetchComments": false,
+    "draftReplies": true
+  },
+  "analytics": {
+    "snapshotAgesHours": [
+      24,
+      72,
+      168
+    ],
+    "weeklyReportDay": "Mon",
+    "weeklyReportTime": "09:00",
+    "minPostsForComparison": 4
+  },
+  "backup": {
+    "keep": 10,
+    "dailyTime": "02:30",
+    "copyToDir": "",
+    "pruneRendersAfterDays": 14
+  },
+  "onboarding": {
+    "completed": false,
+    "assumptions": [
+      "Audience: beginner and intermediate AI learners — students, professionals, creators and small-business owners.",
+      "Language: clear English (switch to Hindi or Hinglish in Setup).",
+      "Style: faceless videos with narration, captions, original diagrams and real screen demonstrations you record.",
+      "Cadence: one original idea per day, adapted for YouTube Shorts and Instagram Reels.",
+      "Publishing: human approval before anything public; default mode is Export only.",
+      "Cost: the free Kokoro voice (runs on this PC), template drafts and rendering cost $0; paid AI is capped at $1/day and $15/month until you change it.",
+      "Brand name, colours and promise are placeholders until you edit them."
+    ]
+  },
+  "review": {
+    "acceptedVoices": [],
+    "acceptStandardAiDisclosure": false,
+    "humanOnly": true
+  },
+  "notifications": {
+    "telegram": {
+      "enabled": false,
+      "chatId": ""
+    },
+    "notifyOnReview": true,
+    "notifyOnFailure": true,
+    "notifyOnPublish": true
+  },
+  "export": {
+    "carousel": true,
+    "weeklyBundle": true,
+    "weeklyBundleDay": "Sun",
+    "weeklyBundleTime": "19:00"
+  },
+  "presenter": {
+    "defaultMode": "none",
+    "photoAssetId": "",
+    "focusY": 0.4,
+    "presenterHeight": 820,
+    "speakingIndicator": true,
+    "jumpZoom": true,
+    "cameraLayout": "face",
+    "background": "original"
+  },
+  "stock": {
+    "provider": "pexels",
+    "orientation": "portrait",
+    "maxClipMB": 60
+  }
+}

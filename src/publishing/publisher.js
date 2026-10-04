@@ -1,0 +1,460 @@
+// Publishing orchestration: scheduling, safety gates, duplicate prevention, crash reconciliation.
+import { activeApproval, getItem, getVersion, latestQc, verifyIntegrity } from '../content/store.js';
+import { transition, canTransition } from '../content/states.js';
+import { enqueue } from '../jobs/queue.js';
+import { getOps } from '../core/settings.js';
+import { AppError, MissingRequirementError, conflict, invalid, notFound } from '../core/errors.js';
+import { keywords, localDate, newId, nowIso, parseJson } from '../core/util.js';
+import { recheckEvidence } from '../research/evidence.js';
+import { getAccount } from './oauth.js';
+import { youtubeAccessToken, youtubeFindRecentUpload, youtubeResource, youtubeUpload, youtubeVideoStatus } from './youtube.js';
+import { instagramContainerStatus, instagramFindRecent, instagramMedia, instagramPublish, instagramToken } from './instagram.js';
+import { createShare, revokeShares } from './shares.js';
+import { youtubeOutcome } from './youtube-outcome.js';
+
+export class PausedError extends AppError {
+  constructor(message, hint) {
+    super('paused', message, { status: 423, hint });
+    this.paused = true;
+  }
+}
+
+const OPEN_POST_STATES = ['pending', 'scheduled', 'uploading', 'needs_reconciliation', 'processing_remote'];
+
+function setPost(db, postId, fields) {
+  const cols = Object.keys(fields);
+  db.run(`UPDATE posts SET ${cols.map((c) => `${c} = ?`).join(', ')}, updated_at = ? WHERE id = ?`, ...cols.map((c) => fields[c]), nowIso(), postId);
+}
+
+function moveContent(db, contentId, to, reason) {
+  const item = getItem(db, contentId);
+  if (item.state !== to && canTransition(item.state, to)) transition(db, contentId, to, { reason, actor: 'publisher' });
+}
+
+export function schedulePublishing(db, settings, contentId, { platforms, at = null, mode = 'publish', actor = 'owner' }) {
+  if (settings.publishing.mode === 'export_only') {
+    throw new MissingRequirementError('Publishing mode is "Export only"', 'Switch to "Publish approved posts" in Setup → Publishing, or use Export for a manual upload.');
+  }
+  const item = getItem(db, contentId);
+  const approval = activeApproval(db, contentId);
+  if (!approval || !item.approved_version_id) throw conflict('Only approved content can be published', 'Approve the current version first.');
+  const when = at ? new Date(at) : new Date();
+  if (Number.isNaN(when.getTime())) throw invalid('Invalid publish time');
+  if (when.getTime() < Date.now() - 5 * 60_000) throw invalid('That time is in the past');
+  if (!platforms?.length) throw invalid('Choose at least one platform');
+  if (new Set(platforms).size !== platforms.length) throw invalid('Choose each platform only once');
+  // One request is atomic: a later account or duplicate failure must roll back earlier jobs.
+  return db.tx(() => {
+  const created = [];
+  for (const platform of platforms) {
+    if (!settings.publishing.platforms.includes(platform)) throw invalid(`${platform} is not enabled in Setup → Publishing`);
+    const account = getAccount(db, platform);
+    if (account.status !== 'connected') throw new MissingRequirementError(`${platform === 'youtube' ? 'YouTube' : 'Instagram'} is not connected (${account.status})`, 'Connect it in Publishing → Accounts, or use Export for a manual upload.');
+    const live = db.get("SELECT remote_url FROM posts WHERE content_id = ? AND platform = ? AND state IN ('published', 'uploaded_private', 'uploaded_unlisted', 'scheduled_remote', 'processing_remote', 'needs_reconciliation', 'uploading')", contentId, platform);
+    if (live) throw conflict(`Already posted on ${platform}: ${live.remote_url}`, 'Duplicate publication is blocked. Create a new content item for a genuinely new video.');
+    const existing = db.get('SELECT * FROM posts WHERE content_id = ? AND platform = ? AND version_id = ?', contentId, platform, approval.version_id);
+    let postId;
+    if (existing) {
+      if (OPEN_POST_STATES.includes(existing.state)) throw conflict(`This version is already ${existing.state} on ${platform}`);
+      postId = existing.id;
+      setPost(db, postId, { state: 'scheduled', scheduled_at: when.toISOString(), approval_id: approval.id, mode, last_error: null, recovery_hint: null });
+    } else {
+      postId = newId('post');
+      db.run(
+        `INSERT INTO posts (id, content_id, platform, version_id, approval_id, state, mode, scheduled_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'scheduled', ?, ?, ?, ?)`,
+        postId, contentId, platform, approval.version_id, approval.id, mode, when.toISOString(), nowIso(), nowIso()
+      );
+    }
+    const early = platform === 'youtube' && settings.publishing.youtube.uploadEarlyWithPublishAt && when.getTime() > Date.now() + 15 * 60_000;
+    const attempt = db.get('SELECT COUNT(*) AS n FROM publish_attempts WHERE post_id = ?', postId).n;
+    enqueue(db, { type: 'publish.post', payload: { postId }, runAfter: early ? nowIso() : when.toISOString(), maxAttempts: 4, priority: 10, idempotencyKey: `publish:${postId}:${attempt}` });
+    created.push(postId);
+  }
+  db.run('UPDATE content_items SET scheduled_at = ?, updated_at = ? WHERE id = ?', when.toISOString(), nowIso(), contentId);
+  if (when.getTime() > Date.now() + 60_000) moveContent(db, contentId, 'scheduled', `Scheduled for ${when.toISOString()}`);
+  db.audit(actor, 'publish.schedule', contentId, { platforms, at: when.toISOString(), mode });
+  return created;
+  });
+}
+
+export function reschedule(db, settings, contentId, at) {
+  const when = new Date(at);
+  if (Number.isNaN(when.getTime()) || when.getTime() < Date.now() - 60_000) throw invalid('Choose a future time');
+  const posts = db.all("SELECT id, approval_id FROM posts WHERE content_id = ? AND state IN ('scheduled', 'missed')", contentId);
+  const approval = activeApproval(db, contentId);
+  if (posts.some((p) => !approval || p.approval_id !== approval.id)) {
+    throw conflict('The approval behind these posts was revoked or replaced', 'Approve the current version, then publish it again.');
+  }
+  return db.tx(() => {
+  for (const p of posts) {
+    db.run("UPDATE jobs SET status = 'cancelled', updated_at = ? WHERE type = 'publish.post' AND status IN ('queued', 'paused') AND json_extract(payload_json, '$.postId') = ?", nowIso(), p.id);
+    setPost(db, p.id, { state: 'scheduled', scheduled_at: when.toISOString(), last_error: null });
+    const attempt = db.get('SELECT COUNT(*) AS n FROM publish_attempts WHERE post_id = ?', p.id).n;
+    enqueue(db, { type: 'publish.post', payload: { postId: p.id }, runAfter: when.toISOString(), maxAttempts: 4, priority: 10, idempotencyKey: `publish:${p.id}:${attempt}:r${Date.now()}` });
+  }
+  db.run('UPDATE content_items SET scheduled_at = ?, updated_at = ? WHERE id = ?', when.toISOString(), nowIso(), contentId);
+  const item = getItem(db, contentId);
+  if (posts.length && item.state === 'approved') moveContent(db, contentId, 'scheduled', `Rescheduled to ${when.toISOString()}`);
+  db.run('UPDATE calendar_slots SET date = ?, updated_at = ? WHERE content_id = ?', localDate(when, settings.publishing.timezone), nowIso(), contentId);
+  return { moved: posts.length, at: when.toISOString() };
+  });
+}
+
+export function cancelPost(db, postId) {
+  const post = db.get('SELECT * FROM posts WHERE id = ?', postId);
+  if (!post) throw notFound('Post');
+  if (!['scheduled', 'pending', 'missed', 'failed', 'held_for_review'].includes(post.state)) throw conflict(`A ${post.state} post cannot be cancelled here`);
+  db.run("UPDATE jobs SET status = 'cancelled', updated_at = ? WHERE type = 'publish.post' AND status IN ('queued', 'paused') AND json_extract(payload_json, '$.postId') = ?", nowIso(), postId);
+  setPost(db, postId, { state: 'cancelled', last_error: 'Cancelled by user' });
+  const open = db.get("SELECT COUNT(*) AS n FROM posts WHERE content_id = ? AND state IN ('scheduled', 'pending')", post.content_id).n;
+  if (!open) moveContent(db, post.content_id, 'approved', 'Scheduled post cancelled');
+  return db.get('SELECT * FROM posts WHERE id = ?', postId);
+}
+
+export function retryPost(db, postId) {
+  const post = db.get('SELECT * FROM posts WHERE id = ?', postId);
+  if (!post) throw notFound('Post');
+  if (post.state === 'needs_reconciliation') throw conflict('This post is being reconciled with the platform first', 'Wait for reconciliation, or run it from the post.');
+  if (!['failed', 'missed'].includes(post.state)) throw conflict(`A ${post.state} post cannot be retried`);
+  const approval = activeApproval(db, post.content_id);
+  if (!approval || approval.id !== post.approval_id) throw conflict('The approval for this post was revoked or replaced', 'Approve the current version and publish it.');
+  setPost(db, postId, { state: 'scheduled', scheduled_at: nowIso(), last_error: null, recovery_hint: null });
+  const attempt = db.get('SELECT COUNT(*) AS n FROM publish_attempts WHERE post_id = ?', postId).n;
+  enqueue(db, { type: 'publish.post', payload: { postId }, maxAttempts: 4, priority: 10, idempotencyKey: `publish:${postId}:${attempt}:retry` });
+  return db.get('SELECT * FROM posts WHERE id = ?', postId);
+}
+
+function abortCheck(db) {
+  return () => {
+    const ops = getOps(db);
+    return ops.emergencyStop || ops.paused.publishing;
+  };
+}
+
+async function publishYoutube({ db, secrets, settings, post, pkg, render, saveSession, log, heartbeat }) {
+  const accessToken = await youtubeAccessToken({ db, secrets });
+  let session = parseJson(post.upload_session_json, {});
+  if (!session.videoId) {
+    const publishAt = settings.publishing.youtube.uploadEarlyWithPublishAt && new Date(post.scheduled_at).getTime() > Date.now() + 15 * 60_000 ? post.scheduled_at : null;
+    let lastPct = -1;
+    const video = await youtubeUpload({
+      accessToken, filePath: render.video_path, resource: youtubeResource(pkg, settings, { publishAt }), session, notifySubscribers: settings.publishing.youtube.notifySubscribers,
+      onSession: async (s) => { session = { ...session, ...s, publishAt }; saveSession(session); },
+      onProgress: (done, total) => {
+        heartbeat();
+        const pct = Math.floor((done / total) * 4) * 25;
+        if (pct !== lastPct) { lastPct = pct; log(`YouTube upload ${pct}%`); }
+      },
+      shouldAbort: abortCheck(db),
+    });
+    session = { ...session, videoId: video.id };
+    saveSession(session);
+  }
+  // Processing can outlive this job. A durable verify job handles it without a second upload.
+  const status = await youtubeVideoStatus({ accessToken, videoId: session.videoId });
+  const url = `https://www.youtube.com/shorts/${session.videoId}`;
+  return {
+    remoteId: session.videoId,
+    url,
+    ...youtubeOutcome(status, { requestedPublishAt: session.publishAt }),
+  };
+}
+
+async function publishInstagram({ db, secrets, settings, post, pkg, render, saveSession, log, heartbeat }) {
+  const t = await instagramToken({ db, secrets });
+  const version = settings.publishing.instagram.graphVersion;
+  let publicUrl = null;
+  if (settings.publishing.instagram.uploadMethod === 'public_url') {
+    if (!settings.publishing.instagram.publicBaseUrl) throw new MissingRequirementError('Public URL upload needs a public base URL', 'Set Instagram "public base URL" (an HTTPS tunnel to this app) or switch upload method to "resumable".');
+    publicUrl = `${settings.publishing.instagram.publicBaseUrl.replace(/\/$/, '')}/share/${createShare(db, { filePath: render.video_path, postId: post.id })}`;
+  }
+  try {
+    const result = await instagramPublish({
+      token: t.access_token, userId: t.user_id, version, filePath: render.video_path, settings, publicUrl,
+      meta: { caption: pkg.platforms.instagram.caption, isAiGenerated: pkg.platforms.instagram.isAiGenerated },
+      state: parseJson(post.upload_session_json, {}),
+      onState: async (s) => { heartbeat(); saveSession(s); log(`Instagram: ${s.mediaId ? 'published' : s.uploaded ? 'uploaded, processing' : 'container created'}`); },
+      shouldAbort: abortCheck(db),
+    });
+    return { remoteId: result.mediaId, containerId: result.state.containerId, url: result.permalink, state: 'published', note: null };
+  } finally {
+    if (publicUrl) revokeShares(db, post.id);
+  }
+}
+
+function scheduleSnapshots(db, settings, postId, publishedAt) {
+  for (const h of settings.analytics.snapshotAgesHours) {
+    enqueue(db, { type: 'analytics.collect', payload: { postId, label: `${h}h`, ageHours: h }, runAfter: new Date(new Date(publishedAt).getTime() + h * 3600_000).toISOString(), maxAttempts: 3, idempotencyKey: `snap:${postId}:${h}` });
+  }
+}
+
+/**
+ * Record what actually happened on the platform. Only a public post counts as published:
+ * a YouTube upload held for publishAt is "scheduled_remote" (verified later) and an upload
+ * kept private by YouTube is "uploaded_private".
+ */
+function applyOutcome(db, settings, post, pkg, state, { note = null, publishAt = null, url = null } = {}) {
+  const now = nowIso();
+  if (state === 'published') {
+    const at = post.published_at ?? now;
+    setPost(db, post.id, { state, published_at: at, recovery_hint: note, ...(url ? { remote_url: url } : {}) });
+    moveContent(db, post.content_id, 'published', `Published on ${post.platform}`);
+    if (!db.get('SELECT id FROM topic_history WHERE content_id = ?', post.content_id)) {
+      db.run('INSERT INTO topic_history (id, topic_id, content_id, title, keywords_json, angle, covered_at) VALUES (?, ?, ?, ?, ?, ?, ?)', newId('th'), getItem(db, post.content_id).topic_id, post.content_id, pkg.topic.title, JSON.stringify(keywords(`${pkg.topic.title} ${pkg.topic.question}`)), pkg.hooks[pkg.recommendedHook].angle, at);
+    }
+    scheduleSnapshots(db, settings, post.id, at);
+  } else if (state === 'scheduled_remote' || state === 'processing_remote') {
+    setPost(db, post.id, { state, published_at: null, recovery_hint: note, ...(url ? { remote_url: url } : {}) });
+    moveContent(db, post.content_id, 'scheduled', note);
+    enqueue(db, { type: 'publish.verify', payload: { postId: post.id }, runAfter: new Date(new Date(publishAt ?? now).getTime() + (publishAt ? 10 : 2) * 60_000).toISOString(), idempotencyKey: `verify:${post.id}:${publishAt ?? now}` });
+  } else {
+    setPost(db, post.id, { state, published_at: null, recovery_hint: note, ...(url ? { remote_url: url } : {}) });
+    moveContent(db, post.content_id, state === 'failed' ? 'failed' : 'approved', note);
+  }
+}
+
+/** After a YouTube publishAt time: confirm the video really went public before calling it published. */
+export async function verifyScheduledPost({ db, secrets, settings, postId, log = () => {} }) {
+  const post = db.get('SELECT * FROM posts WHERE id = ?', postId);
+  if (!post || !['scheduled_remote', 'processing_remote', 'uploaded_private', 'uploaded_unlisted', 'needs_reconciliation'].includes(post.state) || post.platform !== 'youtube') return { skipped: post?.state ?? 'missing' };
+  const session = parseJson(post.upload_session_json, {});
+  const pkg = getVersion(db, post.version_id).package;
+  const st = await youtubeVideoStatus({ accessToken: await youtubeAccessToken({ db, secrets }), videoId: post.remote_id });
+  const result = youtubeOutcome(st, { requestedPublishAt: session.publishAt });
+  const checks = (session.processingChecks ?? 0) + 1;
+  if (result.state === 'processing_remote' && checks >= 12) {
+    result.state = 'needs_reconciliation';
+    result.note = 'YouTube processing is still unconfirmed after repeated checks. Use Check platform later; do not upload another copy.';
+  }
+  db.run('UPDATE posts SET upload_session_json = ? WHERE id = ?', JSON.stringify({ ...session, processingChecks: result.state === 'processing_remote' ? checks : 0 }), postId);
+  applyOutcome(db, settings, { ...post, published_at: result.state === 'published' ? st.publishedAt ?? nowIso() : null }, pkg, result.state, result);
+  log(`YouTube confirmed ${result.state}: ${post.remote_url}`);
+  return { state: result.state };
+}
+
+/** Main publish step (job handler). Every gate is re-checked here, at execution time. */
+export async function publishPost({ db, secrets, settings, postId, job, log = () => {}, heartbeat = () => {} }) {
+  const ops = getOps(db);
+  if (ops.emergencyStop) throw new PausedError('Emergency stop is ON — nothing will be published', 'Turn it off in Operations; paused posts resume automatically.');
+  if (ops.paused.publishing) throw new PausedError('Publishing is paused', 'Resume publishing in Operations.');
+  if (settings.publishing.mode === 'export_only') throw new MissingRequirementError('Publishing mode is "Export only"', 'Change the mode in Setup → Publishing.');
+  const post = db.get('SELECT * FROM posts WHERE id = ?', postId);
+  if (!post) throw notFound('Post');
+  const claimed = Number(db.run("UPDATE posts SET state = 'uploading', attempts = attempts + 1, updated_at = ? WHERE id = ? AND state IN ('scheduled', 'pending')", nowIso(), postId).changes ?? 0);
+  if (!claimed) return { skipped: `post is already ${db.get('SELECT state FROM posts WHERE id = ?', postId).state}` };
+  const attemptNo = post.attempts + 1;
+  db.run('INSERT INTO publish_attempts (post_id, attempt_no, started_at) VALUES (?, ?, ?)', postId, attemptNo, nowIso());
+  const finishAttempt = (outcome, error = null, details = null) =>
+    db.run('UPDATE publish_attempts SET finished_at = ?, outcome = ?, error = ?, details_json = ? WHERE post_id = ? AND attempt_no = ?', nowIso(), outcome, error, details ? JSON.stringify(details) : null, postId, attemptNo);
+
+  try {
+    const lateMinutes = (Date.now() - new Date(post.scheduled_at).getTime()) / 60_000;
+    if (lateMinutes > settings.publishing.missedGraceMinutes) {
+      const policy = settings.publishing.missedPolicy;
+      const withinWindow = lateMinutes <= settings.publishing.lateWindowHours * 60;
+      if (policy !== 'publish_if_within_window' || !withinWindow) {
+        const msg = `Missed its slot by ${Math.round(lateMinutes)} min (computer asleep, off or offline). Policy "${policy}": not published automatically.`;
+        setPost(db, postId, { state: 'missed', last_error: msg, recovery_hint: 'Reschedule it or publish now from the Studio.' });
+        finishAttempt('missed', msg);
+        moveContent(db, post.content_id, 'approved', msg);
+        log(msg, null, 'warn');
+        return { missed: true };
+      }
+      log(`late by ${Math.round(lateMinutes)} min — publishing under "publish_if_within_window"`, null, 'warn');
+    }
+
+    const approval = db.get('SELECT * FROM approvals WHERE id = ?', post.approval_id);
+    if (!approval || approval.revoked_at || approval.version_id !== post.version_id) throw new AppError('approval_invalid', 'The approval for this post was revoked or replaced', { hint: 'Review and approve the current version, then publish it.' });
+    const render = db.get('SELECT * FROM renders WHERE id = ?', approval.render_id);
+    if (!render) throw conflict('The approved render is missing', 'Render and review this version again.');
+    const version = await verifyIntegrity(db, approval.version_id, render);
+    if (version.content_hash !== approval.content_hash || render.video_sha256 !== approval.video_sha256) throw new AppError('approval_mismatch', 'Content differs from what was approved', { hint: 'Review again.' });
+    const pkg = version.package;
+    const current = getItem(db, post.content_id);
+    if (activeApproval(db, post.content_id)?.id !== approval.id || current.current_version_id !== post.version_id) throw conflict('The approval changed during verification', 'Review the current version again.');
+    const qc = latestQc(db, post.version_id);
+    const acknowledged = new Set(parseJson(approval.acknowledged_json, []));
+    if (!qc || qc.render_id !== render.id || qc.result === 'fail' || qc.checks.some((c) => ['warn', 'manual'].includes(c.status) && !acknowledged.has(c.id))) {
+      const msg = 'Held: the latest quality checks are missing, failed or need a new acknowledgement.';
+      db.tx(() => {
+        db.run("UPDATE approvals SET revoked_at = ?, revoked_reason = 'quality checks changed before publishing' WHERE id = ?", nowIso(), approval.id);
+        db.run('UPDATE content_items SET approved_version_id = NULL WHERE id = ?', post.content_id);
+        setPost(db, postId, { state: 'held_for_review', last_error: msg, recovery_hint: 'Run QC, review the current render and approve it again.' });
+        finishAttempt('held', msg);
+        moveContent(db, post.content_id, 'review_required', msg);
+      });
+      return { held: true };
+    }
+
+    if (pkg.timeSensitive) {
+      const ids = pkg.sources.map((s) => s.evidenceId).filter(Boolean);
+      const r = await recheckEvidence(db, ids);
+      if (r.removed.length || r.changed.length || r.unverifiable.length || !ids.length || pkg.sources.some((s) => !s.evidenceId)) {
+        const msg = `Held: ${r.removed.length} source(s) removed, ${r.changed.length} changed and ${r.unverifiable.length} unverifiable. Time-sensitive posts require captured sources that can be rechecked.`;
+        db.run("UPDATE approvals SET revoked_at = ?, revoked_reason = 'sources changed before publishing' WHERE id = ?", nowIso(), approval.id);
+        db.run('UPDATE content_items SET approved_version_id = NULL WHERE id = ?', post.content_id);
+        setPost(db, postId, { state: 'held_for_review', last_error: msg, recovery_hint: 'Re-read the sources, update the script if needed, re-render and approve again.' });
+        finishAttempt('held', msg, r);
+        moveContent(db, post.content_id, 'review_required', msg);
+        return { held: true };
+      }
+    }
+
+    if (post.mode === 'auto') {
+      const auto = settings.publishing.auto;
+      if (!auto.enabled || settings.publishing.mode !== 'auto') throw new AppError('auto_disabled', 'Automatic publishing is no longer enabled', { hint: 'Publish manually from the Studio.' });
+      // Accepted private/unlisted/scheduled uploads also consume the automation limit.
+      // Their public timestamp is deliberately null; count the persisted upload attempts.
+      const today = db.get(`SELECT COUNT(DISTINCT a.post_id) AS n FROM publish_attempts a JOIN posts p ON p.id = a.post_id
+        WHERE p.mode = 'auto' AND a.outcome IN ('published', 'uploaded_private', 'uploaded_unlisted', 'scheduled_remote', 'processing_remote')
+        AND a.finished_at >= ?`, new Date(Date.now() - 24 * 3600_000).toISOString()).n;
+      if (today >= auto.maxPerDay) throw new PausedError(`Auto-publish limit reached (${auto.maxPerDay} in 24 h)`, 'It will resume tomorrow, or publish it manually.');
+    }
+
+    moveContent(db, post.content_id, 'uploading', `Publishing to ${post.platform}`);
+    const saveSession = (s) => db.run('UPDATE posts SET upload_session_json = ?, updated_at = ? WHERE id = ?', JSON.stringify(s), nowIso(), postId);
+    const fresh = db.get('SELECT * FROM posts WHERE id = ?', postId);
+    const args = { db, secrets, settings, post: fresh, pkg, render, saveSession, log, heartbeat };
+    const result = post.platform === 'youtube' ? await publishYoutube(args) : await publishInstagram(args);
+
+    setPost(db, postId, { remote_id: result.remoteId, remote_container_id: result.containerId ?? null, remote_url: result.url, last_error: null });
+    finishAttempt(result.state, null, { url: result.url });
+    applyOutcome(db, settings, { ...post, remote_id: result.remoteId }, pkg, result.state, { note: result.note, publishAt: result.publishAt });
+    log(`${post.platform}: ${result.state} → ${result.url}`);
+    return { state: result.state, url: result.url };
+  } catch (err) {
+    const willRetry = err.retryable && job && job.attempts < job.max_attempts && !err.details?.uncertain;
+    if (err.paused || err.code === 'publishing_stopped') {
+      setPost(db, postId, { state: 'scheduled', last_error: err.message });
+      finishAttempt('paused', err.message);
+      if (!err.paused) throw new PausedError(err.message, 'Resume publishing in Operations; the upload continues where it stopped.');
+      throw err;
+    }
+    if (err.details?.uncertain) {
+      setPost(db, postId, { state: 'needs_reconciliation', last_error: err.message, recovery_hint: 'Checking the platform for this upload before any retry.' });
+      finishAttempt('uncertain', err.message);
+      enqueue(db, { type: 'publish.reconcile', payload: { postId }, runAfter: new Date(Date.now() + 60_000).toISOString(), idempotencyKey: `reconcile:${postId}:${attemptNo}` });
+      return { reconciling: true };
+    }
+    if (willRetry) {
+      setPost(db, postId, { state: 'scheduled', last_error: `${err.message} (retrying)` });
+      finishAttempt('retry', err.message);
+    } else {
+      setPost(db, postId, { state: 'failed', last_error: err.message, recovery_hint: err.hint ?? 'See the job history; fix the cause and press Retry.' });
+      finishAttempt('failed', err.message);
+      const live = db.get("SELECT COUNT(*) AS n FROM posts WHERE content_id = ? AND state = 'published'", post.content_id).n;
+      moveContent(db, post.content_id, live ? 'published' : 'failed', `Publishing to ${post.platform} failed: ${err.message.slice(0, 120)}`);
+    }
+    throw err;
+  }
+}
+
+/** After a crash or ambiguous response: find out what actually happened on the platform. */
+export async function reconcilePost({ db, secrets, settings, postId, log = () => {} }) {
+  const post = db.get('SELECT * FROM posts WHERE id = ?', postId);
+  if (!post) throw notFound('Post');
+  if (['published', 'cancelled'].includes(post.state)) return { state: post.state };
+  if (post.platform === 'youtube' && post.remote_id && ['uploaded_private', 'uploaded_unlisted', 'scheduled_remote', 'processing_remote', 'needs_reconciliation'].includes(post.state)) return verifyScheduledPost({ db, secrets, settings, postId, log });
+  const session = parseJson(post.upload_session_json, {});
+  const pkg = getVersion(db, post.version_id).package;
+  const markPublished = (remoteId, url, outcome = { state: 'published' }) => {
+    const { state } = outcome;
+    setPost(db, postId, { remote_id: remoteId, remote_url: url, last_error: null });
+    const note = outcome.note ?? 'Recovered by reconciliation — no duplicate was created.';
+    applyOutcome(db, settings, { ...post, remote_id: remoteId }, pkg, state, { ...outcome, note, url });
+    log(`reconciled: ${post.platform} post exists (${url}) → ${state}`);
+    return { state, url };
+  };
+  const youtubeState = (st) => youtubeOutcome(st, { requestedPublishAt: session.publishAt });
+  const resume = (why) => {
+    setPost(db, postId, { state: 'scheduled', scheduled_at: nowIso(), last_error: null, recovery_hint: why });
+    enqueue(db, { type: 'publish.post', payload: { postId }, maxAttempts: 4, priority: 10, idempotencyKey: `publish:${postId}:resume:${Date.now()}` });
+    log(why);
+    return { resumed: true };
+  };
+  const safeToRetry = (why) => {
+    setPost(db, postId, { state: 'failed', upload_session_json: null, last_error: why, recovery_hint: 'Nothing was found on the platform, so retrying will not create a duplicate. Press Retry.' });
+    log(why, null, 'warn');
+    return { state: 'failed', safeToRetry: true };
+  };
+
+  if (post.platform === 'youtube') {
+    const accessToken = await youtubeAccessToken({ db, secrets });
+    if (session.videoId) {
+      const st = await youtubeVideoStatus({ accessToken, videoId: session.videoId });
+      return markPublished(session.videoId, `https://www.youtube.com/shorts/${session.videoId}`, youtubeState(st));
+    }
+    if (session.uri) {
+      try {
+        const res = await fetch(session.uri, { method: 'PUT', headers: { 'Content-Range': `bytes */${session.size}`, 'Content-Length': '0' } });
+        if (res.status === 200 || res.status === 201) {
+          const v = await res.json();
+          const st = await youtubeVideoStatus({ accessToken, videoId: v.id });
+          return markPublished(v.id, `https://www.youtube.com/shorts/${v.id}`, youtubeState(st));
+        }
+        if (res.status === 308) return resume('Upload session still open — resuming the upload where it stopped.');
+      } catch {
+        // fall through to channel search
+      }
+    }
+    const found = await youtubeFindRecentUpload({ db, accessToken, title: pkg.platforms.youtube.title, sinceIso: new Date(new Date(post.updated_at).getTime() - 6 * 3600_000).toISOString() });
+    if (found) {
+      const st = await youtubeVideoStatus({ accessToken, videoId: found.videoId });
+      return markPublished(found.videoId, `https://www.youtube.com/shorts/${found.videoId}`, youtubeState(st));
+    }
+    return safeToRetry('Reconciliation: no matching upload exists on the channel.');
+  }
+
+  const t = await instagramToken({ db, secrets });
+  const version = settings.publishing.instagram.graphVersion;
+  if (session.mediaId) {
+    const m = await instagramMedia({ token: t.access_token, version, mediaId: session.mediaId });
+    return markPublished(session.mediaId, m.permalink);
+  }
+  if (session.containerId) {
+    const st = await instagramContainerStatus({ token: t.access_token, version, containerId: session.containerId });
+    if (st.code === 'PUBLISHED') {
+      const found = await instagramFindRecent({ token: t.access_token, version, userId: t.user_id, caption: pkg.platforms.instagram.caption });
+      if (found) return markPublished(found.id, found.permalink);
+    }
+    if (st.code === 'FINISHED' || (st.code === 'IN_PROGRESS' && session.uploaded)) return resume('Container ready on Instagram — continuing to the publish step.');
+    if (st.code === 'IN_PROGRESS' && !session.uploaded) return resume('Container exists but the video was not uploaded — re-sending the video to the same container.');
+  }
+  const found = await instagramFindRecent({ token: t.access_token, version, userId: t.user_id, caption: pkg.platforms.instagram.caption });
+  if (found) return markPublished(found.id, found.permalink);
+  return safeToRetry('Reconciliation: no matching Reel exists on the account.');
+}
+
+/** The user uploaded by hand (export mode) and reports the post URL so analytics can follow it. */
+export function recordManualPost(db, contentId, { platform, url }) {
+  const approval = activeApproval(db, contentId);
+  if (!approval) throw conflict('Only approved content can be recorded as posted');
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw invalid('Enter the full post URL');
+  }
+  if (parsed.protocol !== 'https:') throw invalid('Use the https:// link of the post');
+  let remoteId = null;
+  if (platform === 'youtube') {
+    if (!/(^|\.)youtube\.com$|^youtu\.be$/.test(parsed.hostname)) throw invalid('That is not a YouTube URL');
+    remoteId = parsed.hostname === 'youtu.be' ? parsed.pathname.slice(1) : parsed.pathname.match(/\/shorts\/([\w-]{6,})/)?.[1] ?? parsed.searchParams.get('v');
+  } else if (platform === 'instagram') {
+    if (!/(^|\.)instagram\.com$/.test(parsed.hostname)) throw invalid('That is not an Instagram URL');
+    remoteId = parsed.pathname.match(/\/(reel|p)\/([\w-]+)/)?.[2] ?? null;
+  } else throw invalid('Unknown platform');
+  if (!remoteId) throw invalid('Could not find the post ID in that URL');
+  const live = db.get("SELECT id FROM posts WHERE content_id = ? AND platform = ? AND state IN ('published', 'uploaded_private', 'uploaded_unlisted', 'scheduled_remote', 'processing_remote', 'needs_reconciliation', 'uploading')", contentId, platform);
+  if (live) throw conflict(`A ${platform} post is already recorded for this item`);
+  const id = newId('post');
+  const now = nowIso();
+  db.run(
+    `INSERT INTO posts (id, content_id, platform, version_id, approval_id, state, mode, remote_id, remote_url, published_at, recovery_hint, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, 'published', 'manual', ?, ?, ?, 'Uploaded manually and reported by you; not verified by the app.', ?, ?)
+     ON CONFLICT(content_id, platform, version_id) DO UPDATE SET state = 'published', mode = 'manual', remote_id = excluded.remote_id, remote_url = excluded.remote_url, published_at = excluded.published_at, recovery_hint = excluded.recovery_hint, updated_at = excluded.updated_at`,
+    id, contentId, platform, approval.version_id, approval.id, remoteId, parsed.toString(), now, now, now
+  );
+  moveContent(db, contentId, 'published', `Manual ${platform} post recorded`);
+  return db.get('SELECT * FROM posts WHERE content_id = ? AND platform = ? AND version_id = ?', contentId, platform, approval.version_id);
+}

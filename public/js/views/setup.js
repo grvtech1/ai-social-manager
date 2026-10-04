@@ -1,0 +1,262 @@
+import { api, act, html, mount, field, tabs, readForm, badge, fmtDate, toast } from '../lib.js';
+
+const get = (obj, path) => path.split('.').reduce((o, k) => o?.[k], obj);
+
+// [path, label, type, help, options]
+const SECTIONS = {
+  brand: [
+    ['brand.name', 'Brand name'], ['brand.positioning', 'Positioning', 'textarea'], ['brand.promise', 'Brand promise (shown in descriptions)'], ['brand.tone', 'Tone of voice'],
+    ['brand.handles.instagram', 'Instagram handle (shown on end cards)'], ['brand.handles.youtube', 'YouTube handle'],
+    ['brand.colors.background', 'Background colour', 'color'], ['brand.colors.surface', 'Card colour', 'color'], ['brand.colors.primary', 'Primary colour', 'color'], ['brand.colors.accent', 'Accent colour', 'color'], ['brand.colors.text', 'Text colour', 'color'], ['brand.colors.muted', 'Muted text colour', 'color'],
+    ['audience.segments', 'Audience segments (one per line)', 'lines'], ['audience.skillLevel', 'Skill level'], ['audience.geography', 'Geography'],
+    ['audience.language', 'Content language', 'select', 'Template drafts are English; Hindi/Hinglish needs an AI provider or manual writing.', ['en', 'hi', 'hinglish']],
+  ],
+  production: [
+    ['production.style', 'Style', 'select', '', ['faceless', 'creator_led']],
+    ['production.ideasPerDay', 'Ideas per day', 'number'], ['production.durationTargetSeconds', 'Target duration (s)', 'number'], ['production.durationMinSeconds', 'Minimum duration (s)', 'number'], ['production.durationMaxSeconds', 'Maximum duration (s)', 'number'],
+    ['production.wordsPerSecond', 'Narration pace (words / second, for estimates)', 'number'],
+    ['production.voice.provider', 'Voice', 'select', 'kokoro = free local neural voice (recommended, Apache-2.0) · sapi = Windows voice · piper = local neural (install separately) · openai / elevenlabs = paid · upload = your recordings', ['kokoro', 'sapi', 'piper', 'openai', 'elevenlabs', 'upload']],
+    ['production.voice.kokoroVoice', 'Kokoro voice', 'select', 'af_ / am_ = American female / male · bf_ / bm_ = British. Use “Preview” below.', ['af_heart', 'af_bella', 'af_nicole', 'af_sarah', 'am_michael', 'am_fenrir', 'am_puck', 'bf_emma', 'bm_george', 'bm_fable']],
+    ['production.voice.kokoroSpeed', 'Kokoro speed (0.7–1.4; 1.1 suits Shorts)', 'number'],
+    ['production.voice.sapiVoice', 'Windows voice name', 'text', 'See the list below.'], ['production.voice.rate', 'Windows voice rate (−5…5)', 'number'],
+    ['production.voice.piperExe', 'Piper: path to piper.exe'], ['production.voice.piperModel', 'Piper: voice model (.onnx) — check its licence'],
+    ['production.voice.openaiModel', 'OpenAI TTS model'], ['production.voice.openaiVoice', 'OpenAI voice'], ['production.voice.elevenlabsVoiceId', 'ElevenLabs voice ID (consent needed for cloned voices)'], ['production.voice.elevenlabsModel', 'ElevenLabs model'],
+    ['production.captions.source', 'Captions show', 'select', 'spoken = exactly what you said in your recording (natural, recommended) · script = the written script', ['spoken', 'script']],
+    ['production.sfx.enabled', 'Sound design: a soft whoosh as each card or cutaway comes in (made here, no licence needed)', 'checkbox'],
+    ['production.cleanup.enabled', 'Clean up my recordings: background noise, rumble, harsh "s" sounds, even levels (classic audio processing, not AI)', 'checkbox'],
+    ['production.tighten.enabled', 'Jump cuts: remove long pauses and ums from your recordings', 'checkbox'], ['production.tighten.maxPause', 'Longest pause kept (s)', 'number'],
+    ['production.captions.highlightWord', 'Highlight each word as it is spoken', 'checkbox'], ['production.captions.fontSize', 'Caption size (px at 1080 wide)', 'number'], ['production.captions.maxWordsPerChunk', 'Max words per caption', 'number'], ['production.captions.maxLines', 'Max caption lines', 'number'], ['production.captions.maxCharsPerLine', 'Max characters per caption line', 'number'],
+    ['production.safeArea.top', 'Safe area top (px)', 'number'], ['production.safeArea.bottom', 'Safe area bottom (px)', 'number', 'Keeps text above Instagram/YouTube buttons and captions.'], ['production.safeArea.left', 'Safe area left (px)', 'number'], ['production.safeArea.right', 'Safe area right (px)', 'number'],
+    ['production.motion', 'Motion', 'select', 'dynamic = points appear as they are spoken + slow zoom + hook punch-in (best retention, slower render) · subtle = fades only · none = static', ['dynamic', 'subtle', 'none']], ['production.progressBar', 'Progress bar along the top', 'checkbox'], ['production.scenePadSeconds', 'Pause between scenes (s)', 'number'], ['production.autoDraftDaysAhead', 'Auto-draft calendar slots this many days ahead (0 = off)', 'number'],
+    ['hardware.x264Preset', 'Encoder speed (slower = smaller file)', 'select', '', ['ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium']],
+  ],
+  strategy: [
+    ['contentMix.tutorial', 'Tutorials & workflows (%)', 'number'], ['contentMix.news', 'Verified news (%)', 'number'], ['contentMix.experiment', 'Experiments / comparisons (%)', 'number'],
+    ['research.dailyTime', 'Daily research time', 'time'], ['research.maxItemsPerSource', 'Items per source per run', 'number'], ['research.newsMaxAgeDays', 'News freshness window (days)', 'number'],
+    ['research.trendingMinHnPoints', 'Hacker News points needed to call a topic "trending"', 'number'],
+    ['research.excludeTopics', 'Topics to exclude (one per line)', 'lines'], ['research.competitors', 'Competitor references (one per line, for your notes)', 'lines'],
+  ],
+  publishing: [
+    ['publishing.mode', 'Mode', 'select', 'Export only = files for manual upload · Publish approved = you click publish/schedule · Auto = rules below (still gated by QC, freshness and budget).', ['export_only', 'publish_approved', 'auto']],
+    ['publishing.platforms', 'Platforms (one per line: youtube, instagram)', 'lines'], ['publishing.timezone', 'Time zone (IANA)'],
+    ['publishing.postTimes.youtube', 'Default YouTube time', 'time'], ['publishing.postTimes.instagram', 'Default Instagram time', 'time'],
+    ['publishing.missedPolicy', 'If a slot is missed (PC asleep/off)', 'select', 'hold_for_review = never publish late automatically.', ['hold_for_review', 'publish_if_within_window', 'skip']],
+    ['publishing.missedGraceMinutes', 'Grace period (minutes)', 'number'], ['publishing.lateWindowHours', 'Late window for "publish if within window" (hours)', 'number'], ['publishing.freshnessRecheckHours', 'Re-check time-sensitive sources within (hours)', 'number'],
+    ['publishing.youtube.privacyStatus', 'YouTube privacy', 'select', '', ['public', 'unlisted', 'private']], ['publishing.youtube.categoryId', 'YouTube category ID (27 = Education)'],
+    ['publishing.youtube.selfDeclaredMadeForKids', 'Made for kids', 'checkbox'], ['publishing.youtube.notifySubscribers', 'Notify subscribers', 'checkbox'],
+    ['publishing.youtube.uploadEarlyWithPublishAt', 'Upload early as private with YouTube publishAt (works with the PC off; needs an audited API project)', 'checkbox'],
+    ['publishing.instagram.graphVersion', 'Instagram Graph API version'], ['publishing.instagram.shareToFeed', 'Also share Reels to feed', 'checkbox'], ['publishing.instagram.maxHashtags', 'Max hashtags', 'number'],
+    ['publishing.instagram.uploadMethod', 'Instagram upload method', 'select', 'resumable = direct from this PC (recommended) · public_url = temporary tokenised link through your own HTTPS tunnel', ['resumable', 'public_url']],
+    ['publishing.instagram.publicBaseUrl', 'Public HTTPS base URL (only for public_url)'],
+    ['publishing.auto.enabled', 'Enable automatic publishing rules', 'checkbox'], ['publishing.auto.allowedSeries', 'Series allowed for auto (series IDs, one per line)', 'lines'],
+    ['publishing.auto.maxPerDay', 'Auto posts per day (max)', 'number'], ['publishing.auto.minEvidenceScore', 'Minimum topic score', 'number'],
+    ['publishing.auto.preAcknowledged', 'Manual checks you pre-approve for auto (one per line: disclosure.ai, assets.voice, content.original_value). Source confirmation always needs a person.', 'lines'],
+  ],
+  ai: [
+    ['ai.provider', 'AI provider', 'select', 'template = free, uses the authored idea bank · anthropic = Claude via the official SDK · openai_compatible = OpenAI, OpenRouter or a local Ollama/LM Studio server', ['template', 'anthropic', 'openai_compatible']],
+    ['ai.anthropic.model', 'Claude model', 'select', 'Opus 5.5 $4/$20 per MTok · Sonnet 5.5 $2/$10 · Haiku 4.5 $1/$5 (verify at claude.com/pricing)', ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-4-5', 'claude-fable-5-1']],
+    ['ai.anthropic.effort', 'Script effort', 'select', 'Higher effort = more thinking tokens = more cost.', ['low', 'medium', 'high', 'xhigh', 'max']], ['ai.anthropic.extractionEffort', 'Research extraction effort', 'select', '', ['low', 'medium', 'high']],
+    ['ai.anthropic.fallbacks', 'Server-side refusal fallback', 'checkbox'], ['ai.anthropic.maxTokens', 'Max output tokens', 'number'],
+    ['ai.openaiCompatible.label', 'OpenAI-compatible: label'], ['ai.openaiCompatible.baseUrl', 'Base URL (e.g. https://api.openai.com/v1 or http://127.0.0.1:11434/v1)'], ['ai.openaiCompatible.model', 'Model name'],
+    ['ai.openaiCompatible.inputPerMTok', 'Input $ / million tokens', 'number'], ['ai.openaiCompatible.outputPerMTok', 'Output $ / million tokens', 'number'],
+    ['ai.cacheResponses', 'Cache identical AI requests', 'checkbox'],
+    ['budget.dailyUsd', 'Daily spending limit (USD)', 'number'], ['budget.monthlyUsd', 'Monthly spending limit (USD)', 'number'], ['budget.perJobMaxUsd', 'Per-job cap (USD)', 'number'],
+  ],
+  community: [
+    ['community.fetchComments', 'Fetch comments twice a day (YouTube needs the force-ssl scope: reconnect after enabling)', 'checkbox'], ['community.draftReplies', 'Draft replies (always need your approval)', 'checkbox'],
+    ['analytics.snapshotAgesHours', 'Snapshot ages in hours (one per line)', 'lines'], ['analytics.weeklyReportDay', 'Weekly report day', 'select', '', ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']], ['analytics.weeklyReportTime', 'Weekly report time', 'time'],
+    ['analytics.minPostsForComparison', 'Minimum posts before comparing groups', 'number'],
+    ['backup.keep', 'Backups to keep', 'number'], ['backup.dailyTime', 'Daily backup time', 'time'],
+    ['backup.copyToDir', 'Also copy each backup to this folder (e.g. your OneDrive folder; a subfolder ai-social-manager-backups is used; empty = off)'],
+    ['backup.pruneRendersAfterDays', 'Delete working files of old renders after (days; approved/published videos and exports are kept)', 'number'],
+  ],
+  presenter: [
+    ['presenter.defaultMode', 'Presenter for new videos', 'select', 'none = full-screen visuals · photo = your photo + your recorded voice · camera = you record each video on your phone · avatar = an AI clip made from your photo (labelled as AI)', ['none', 'photo', 'camera', 'avatar']],
+    ['presenter.focusY', 'Where your face centre is in the photo (0 = top, 1 = bottom)', 'number'],
+    ['presenter.presenterHeight', 'Presenter height in px (of 1920; the clip half gets the rest)', 'number'],
+    ['presenter.speakingIndicator', 'Show a live voice waveform under your photo', 'checkbox'],
+    ['presenter.jumpZoom', 'Camera clips: punch in slightly on every other point (editor-style)', 'checkbox'],
+    ['presenter.cameraLayout', 'Camera clips: layout', 'select', 'face = your face full frame, visuals as floating cards on top, white-box hook line (the format behind the biggest creator reels) · split = you on top, visuals below', ['face', 'split']],
+    ['presenter.background', 'Camera clips: background (default for new videos)', 'select', 'original = the room as recorded · studio = you are cut out (a small local model, nothing uploaded) and placed in a designed studio with a light colour grade; your video and voice stay real, and the descriptions say the background was added', ['original', 'studio']],
+    ['production.timing.method', 'Timing for your recordings', 'select', 'whisper = on-device speech recognition times scenes and captions to your words (~80 MB model, downloads once) · estimate = by word count', ['whisper', 'estimate']],
+    ['stock.orientation', 'Stock clip shape to search for', 'select', '', ['portrait', 'square', 'landscape']],
+    ['stock.maxClipMB', 'Largest stock clip to download (MB)', 'number'],
+  ],
+  automation: [
+    ['review.humanOnly', 'Human-only: block AI voices and AI avatars in published videos (your voice, your face, your words); AI B-roll such as Veo clips is allowed only when labelled', 'checkbox'],
+    ['review.acceptStandardAiDisclosure', 'Standing decision: accept the standard AI-voice disclosure (no AI images, no sponsorship) without asking each time', 'checkbox'],
+    ['review.acceptedVoices', 'Standing decision: voices you have accepted (one per line, exactly as shown in QC)', 'lines'],
+    ['notifications.notifyOnReview', 'Phone: send each video that is ready for review', 'checkbox'], ['notifications.notifyOnFailure', 'Phone: alert on failed jobs and publishing problems', 'checkbox'], ['notifications.notifyOnPublish', 'Phone: confirm each publish', 'checkbox'],
+    ['export.weeklyBundle', 'Build a weekly bundle of approved videos for native scheduling', 'checkbox'], ['export.weeklyBundleDay', 'Weekly bundle day', 'select', '', ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']], ['export.weeklyBundleTime', 'Weekly bundle time', 'time'],
+    ['export.carousel', 'Add an Instagram carousel (4:5 slides) to every export', 'checkbox'],
+  ],
+};
+
+function controlFor(settings, [path, label, type = 'text', help = '', options = null]) {
+  const v = get(settings, path);
+  if (type === 'lines') return field({ label, name: path, type: 'textarea', value: (v ?? []).join('\n'), help, attrs: `data-type="${path === 'analytics.snapshotAgesHours' ? 'lines-num' : 'lines'}" rows="3"` });
+  if (type === 'number') return field({ label, name: path, type: 'number', value: v, help, attrs: 'step="any" data-type="number"' });
+  if (type === 'checkbox') return field({ label, name: path, type: 'checkbox', value: v, help });
+  if (type === 'select') return field({ label, name: path, type: 'select', value: v, help, options });
+  return field({ label, name: path, type: type === 'textarea' ? 'textarea' : type, value: v ?? '', help });
+}
+
+function collect(form) {
+  const data = readForm(form);
+  form.querySelectorAll('[data-type="lines-num"]').forEach((el) => {
+    const parts = el.name.split('.');
+    let cur = data;
+    parts.slice(0, -1).forEach((p) => { cur = cur[p]; });
+    cur[parts.at(-1)] = el.value.split('\n').map((x) => Number(x.trim())).filter((x) => Number.isFinite(x) && x > 0);
+  });
+  return data;
+}
+
+export async function render(el) {
+  const s = await api('GET', '/api/settings');
+  mount(el, html`<div class="view-head"><div><h1>Setup</h1><p class="muted">Every default is an editable assumption. Credentials are entered only here (encrypted with Windows DPAPI) — never paste them into chat.</p></div>
+    ${!s.settings.onboarding.completed ? html`<button class="btn primary" data-done>Mark onboarding complete</button>` : html`<span class="badge good">Onboarding complete</span>`}</div>
+    <div class="tabs" id="s-tabs"></div><div id="s-body"></div>`);
+  const body = el.querySelector('#s-body');
+  el.querySelector('[data-done]')?.addEventListener('click', (e) => act(e.target, async () => {
+    await api('PUT', '/api/settings', { onboarding: { completed: true } });
+    window.dispatchEvent(new Event('app:settings-changed'));
+    toast('Onboarding marked complete');
+  }));
+
+  async function sectionView(key) {
+    const fresh = (await api('GET', '/api/settings')).settings;
+    let extra = '';
+    if (key === 'production') {
+      const [voices, kokoro] = await Promise.all([api('GET', '/api/voices').catch(() => []), api('GET', '/api/voices/kokoro').catch(() => ({ voices: [], modelReady: false }))]);
+      extra = html`<div class="card"><h3>Kokoro voices (free, runs on this PC)</h3>
+        <p class="small">${kokoro.modelReady ? 'Model installed.' : 'Model not downloaded yet (~325 MB): run scripts\\setup.ps1, or the first preview/render downloads it.'} Licence: Apache-2.0 — commercial use allowed. Disclose it as a synthetic voice (the scripts already do).</p>
+        <div class="row">${field({ label: 'Voice', name: 'kv', type: 'select', value: fresh.production.voice.kokoroVoice, options: kokoro.voices.map((v) => ({ value: v.id, label: v.label })) })}${field({ label: 'Speed', name: 'ks', type: 'number', value: fresh.production.voice.kokoroSpeed, attrs: 'step="0.05" min="0.7" max="1.4"' })}<button class="btn" data-preview type="button">Preview</button></div>
+        <audio id="kokoro-audio" controls hidden></audio></div>
+        <div class="card"><h3>Windows voices on this PC</h3>${voices.length ? html`<ul>${voices.map((v) => html`<li><code>${v.name}</code> (${v.culture})</li>`)}</ul>` : html`<p class="muted small">None found.</p>`}<p class="help">Add more under Windows Settings → Time &amp; language → Speech. For Hindi narration install a Hindi voice or upload your own recording.</p></div>`;
+    }
+    if (key === 'presenter') {
+      const photos = (await api('GET', '/api/assets')).filter((a) => a.kind === 'presenter_photo');
+      const current = photos.find((p) => p.id === fresh.presenter.photoAssetId);
+      extra = html`<div class="card"><h3>Your presenter photo</h3>
+        <p class="small">Front-facing, even light, plain background, head and shoulders, at least 1080 px wide. Used for "My photo" videos and as the cover face. It stays on this PC, but it appears in your videos and covers — which also go to Telegram if phone review is on — and in backups (including the off-site copy, if you set one).</p>
+        ${current ? html`<div class="face-pick"><img src="${current.url}" alt="Your presenter photo"></div>` : html`<p class="muted small">No photo yet.</p>`}
+        <label class="field"><span>Upload a photo (.jpg/.png)</span><input type="file" name="presenterPhoto" accept=".png,.jpg,.jpeg"></label>
+        <label class="check field small"><input type="checkbox" name="presenterConsent"><span>This is me.</span></label>
+        <button class="btn primary" data-photo type="button">Save photo</button></div>`;
+    }
+    if (key === 'automation') {
+      extra = await telegramCard();
+    }
+    if (key === 'strategy') {
+      extra = html`<div class="card"><h3>Series</h3><p class="small">Edit series in the JSON below (id, name, pillar tutorial|news|experiment, format, durationSeconds, needsDemo).</p><textarea id="series-json" rows="12" spellcheck="false">${JSON.stringify(fresh.series, null, 2)}</textarea><button class="btn" data-series type="button">Save series</button></div>`;
+    }
+    mount(body, html`<form id="settings-form" class="card"><div class="grid g2">${SECTIONS[key].map((f) => controlFor(fresh, f))}</div><button class="btn primary" type="submit">Save</button></form>${extra}`);
+    body.querySelector('#settings-form').onsubmit = (e) => {
+      e.preventDefault();
+      act(e.submitter, async () => {
+        await api('PUT', '/api/settings', collect(e.target));
+        window.dispatchEvent(new Event('app:settings-changed'));
+      }, 'Settings saved');
+    };
+    body.querySelector('[data-series]')?.addEventListener('click', (e) => act(e.target, async () => {
+      await api('PUT', '/api/settings', { series: JSON.parse(body.querySelector('#series-json').value) });
+    }, 'Series saved'));
+    body.querySelector('[data-preview]')?.addEventListener('click', (e) => act(e.target, async () => {
+      e.target.textContent = 'Generating…';
+      try {
+        const r = await api('POST', '/api/voices/kokoro/preview', { voice: body.querySelector('[name=kv]').value, speed: Number(body.querySelector('[name=ks]').value) });
+        const audio = body.querySelector('#kokoro-audio');
+        audio.hidden = false;
+        audio.src = r.url;
+        await audio.play().catch(() => {});
+      } finally {
+        e.target.textContent = 'Preview';
+      }
+    }));
+    wireTelegram(body, () => sectionView('automation'));
+    body.querySelector('[data-photo]')?.addEventListener('click', (e) => act(e.target, async () => {
+      const f = body.querySelector('[name=presenterPhoto]').files[0];
+      if (!f) throw new Error('Choose a photo');
+      if (!body.querySelector('[name=presenterConsent]').checked) throw new Error('Confirm that this is you');
+      const q = new URLSearchParams({ kind: 'presenter_photo', usage_rights: 'owned', voice_consent: '1', filename: f.name });
+      const a = await api('POST', `/api/assets?${q}`, f, { raw: true, headers: { 'Content-Type': f.type || 'image/jpeg' } });
+      await api('PUT', '/api/settings', { presenter: { photoAssetId: a.id } });
+      window.dispatchEvent(new Event('app:settings-changed'));
+      await sectionView('presenter');
+    }, 'Photo saved'));
+  }
+
+  async function telegramCard() {
+    const t = await api('GET', '/api/telegram').catch((e) => ({ error: e.message }));
+    if (t.error) return html`<div class="card"><h3>Phone review (Telegram)</h3><div class="alert danger">${t.error}</div></div>`;
+    return html`<div class="card"><h3>Phone review (Telegram)</h3>
+      <p class="small">Get each finished video on your phone with Approve / Reject buttons, plus alerts. Free. Messages go through Telegram's servers (video, title, QC summary) — see Operations → Data flows.</p>
+      <ol class="small">
+        <li>In Telegram, open <strong>@BotFather</strong> → <code>/newbot</code> → copy the token it gives you.</li>
+        <li>Paste the token in Setup → Secrets → <em>Telegram bot token</em> (encrypted on this PC). ${t.tokenConfigured ? badge('pass', 'done') : badge('', 'not set')}</li>
+        <li>Click <strong>Pair my phone</strong> below and send the code to your bot. Only that one chat is ever accepted.</li>
+      </ol>
+      ${t.paired ? html`<div class="alert good"><span>Paired with chat ${t.chatHint}${t.botUsername ? ` via @${t.botUsername}` : ''}. ${t.polling ? 'Listening for buttons.' : ''}</span></div>` : ''}
+      ${t.pairing ? html`<div class="alert info"><span>Send <strong><code>${t.pairing.code}</code></strong> to ${t.botUsername ? html`<a href="https://t.me/${t.botUsername}" target="_blank" rel="noopener noreferrer">@${t.botUsername}</a>` : 'your bot'} within 10 minutes, then press Refresh.</span></div>` : ''}
+      ${t.lastError ? html`<div class="alert warn"><span>${t.lastError}</span></div>` : ''}
+      <div class="row">
+        <button class="btn primary" data-tg="pair" type="button" ${t.tokenConfigured ? '' : 'disabled'}>${t.paired ? 'Pair again' : 'Pair my phone'}</button>
+        ${t.paired ? html`<button class="btn" data-tg="test" type="button">Send test message</button><button class="btn ghost" data-tg="unpair" type="button">Unpair</button>` : ''}
+        <button class="btn ghost" data-tg="refresh" type="button">Refresh</button>
+      </div>
+      <p class="help">Bot commands: /status · /queue · /stop (emergency stop) · /resume. Approving from the phone acknowledges the same warnings you would tick on the PC, so only use it after watching the video.</p></div>`;
+  }
+
+  function wireTelegram(root, redraw) {
+    root.querySelectorAll('[data-tg]').forEach((b) => {
+      b.onclick = () => act(b, async () => {
+        if (b.dataset.tg !== 'refresh') await api('POST', `/api/telegram/${b.dataset.tg}`);
+        await redraw();
+      }, { pair: 'Pairing code created', test: 'Test message sent', unpair: 'Unpaired' }[b.dataset.tg] ?? null);
+    });
+  }
+
+  async function secretsView() {
+    const list = await api('GET', '/api/secrets');
+    mount(body, html`<div class="card"><p class="small">Values are encrypted with Windows DPAPI for your Windows account, stored in data/secrets, never shown again, never logged and never exported. Account tokens (YouTube/Instagram) are created by the Connect buttons in Publishing.</p>
+      <table><thead><tr><th>Secret</th><th>Status</th><th>Set / replace</th><th></th></tr></thead><tbody>
+      ${list.filter((x) => !x.internal).map((x) => html`<tr><td><strong>${x.label}</strong><div class="help">${x.group} · <code>${x.name}</code></div></td><td>${x.configured ? html`${badge('pass', 'stored')}<div class="help">${fmtDate(x.updatedAt)} · ${x.scheme}</div>` : badge('', 'not set')}</td>
+        <td><input type="password" autocomplete="off" data-secret="${x.name}" placeholder="Paste value"></td><td class="nowrap"><button class="btn sm primary" data-save="${x.name}">Save</button>${x.configured ? html`<button class="btn sm ghost" data-remove="${x.name}">Remove</button>` : ''}</td></tr>`)}
+      </tbody></table>
+      <h3>Connected-account tokens</h3><ul class="small">${list.filter((x) => x.internal).map((x) => html`<li>${x.label}: ${x.configured ? 'stored' : 'none'}</li>`)}</ul></div>`);
+    body.querySelectorAll('[data-save]').forEach((b) => {
+      b.onclick = () => act(b, async () => {
+        const input = body.querySelector(`[data-secret="${b.dataset.save}"]`);
+        await api('PUT', `/api/secrets/${b.dataset.save}`, { value: input.value });
+        input.value = '';
+        await secretsView();
+      }, 'Stored (encrypted)');
+    });
+    body.querySelectorAll('[data-remove]').forEach((b) => {
+      b.onclick = () => confirm('Remove this secret from this PC?') && act(b, async () => {
+        await api('DELETE', `/api/secrets/${b.dataset.remove}`);
+        await secretsView();
+      }, 'Removed');
+    });
+  }
+
+  async function memoryView() {
+    const m = (await api('GET', '/api/settings')).brandMemory;
+    mount(body, html`<form id="mem" class="card"><p class="small">Editable brand memory used by AI drafting: what to always do, what to avoid, and notes (e.g. learnings you have confirmed).</p>
+      ${field({ label: 'Always (one per line)', name: 'doList', type: 'textarea', value: m.doList.join('\n'), attrs: 'data-type="lines"' })}
+      ${field({ label: 'Avoid (one per line)', name: 'avoidList', type: 'textarea', value: m.avoidList.join('\n'), attrs: 'data-type="lines"' })}
+      ${field({ label: 'Vocabulary / names to spell exactly (one per line)', name: 'vocabulary', type: 'textarea', value: m.vocabulary.join('\n'), attrs: 'data-type="lines"' })}
+      ${field({ label: 'Notes', name: 'notes', type: 'textarea', value: m.notes, attrs: 'rows="6"' })}
+      <button class="btn primary" type="submit">Save brand memory</button></form>`);
+    body.querySelector('#mem').onsubmit = (e) => {
+      e.preventDefault();
+      act(e.submitter, () => api('PUT', '/api/brand-memory', readForm(e.target)), 'Saved');
+    };
+  }
+
+  tabs(el.querySelector('#s-tabs'), [['brand', 'Brand & audience'], ['production', 'Production & voice'], ['strategy', 'Strategy & research'], ['publishing', 'Publishing'], ['ai', 'AI & budget'], ['presenter', 'Presenter'], ['automation', 'Review, phone & export'], ['community', 'Community, analytics, backups'], ['secrets', 'Secrets'], ['memory', 'Brand memory']], (k) => {
+    const run = k === 'secrets' ? secretsView : k === 'memory' ? memoryView : () => sectionView(k);
+    run().catch((e) => mount(body, html`<div class="alert danger">${e.message}</div>`));
+  });
+}

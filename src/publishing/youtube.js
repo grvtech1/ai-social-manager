@@ -1,0 +1,266 @@
+// YouTube Data API v3 + YouTube Analytics API v2 (official). Verified against Google docs
+// on 2026-10-01: resumable upload protocol, unverified-project private lock, Testing-mode
+// 7-day refresh tokens, status.containsSyntheticMedia, Shorts ≤ 3 min vertical.
+import fs from 'node:fs';
+import { request, form, retryableStatus } from './http.js';
+import { getAccount, saveAccount } from './oauth.js';
+import { IntegrationError, MissingRequirementError, AppError } from '../core/errors.js';
+import { sleep } from '../core/util.js';
+
+// Base URLs are overridable only so contract tests can point at a local mock server.
+const ENV = process.env;
+const AUTH_URL = ENV.ASM_TEST_GOOGLE_AUTH ?? 'https://accounts.google.com/o/oauth2/v2/auth';
+const TOKEN_URL = ENV.ASM_TEST_GOOGLE_TOKEN ?? 'https://oauth2.googleapis.com/token';
+const REVOKE_URL = ENV.ASM_TEST_GOOGLE_REVOKE ?? 'https://oauth2.googleapis.com/revoke';
+const API = ENV.ASM_TEST_YT_API ?? 'https://www.googleapis.com/youtube/v3';
+const UPLOAD = ENV.ASM_TEST_YT_UPLOAD ?? 'https://www.googleapis.com/upload/youtube/v3/videos';
+const ANALYTICS = ENV.ASM_TEST_YT_ANALYTICS ?? 'https://youtubeanalytics.googleapis.com/v2/reports';
+const CHUNK = Number(ENV.ASM_TEST_YT_CHUNK ?? 8 * 1024 * 1024); // multiple of 256 KiB, as the protocol requires
+
+export const YOUTUBE_SCOPES = {
+  upload: 'https://www.googleapis.com/auth/youtube.upload',
+  readonly: 'https://www.googleapis.com/auth/youtube.readonly',
+  analytics: 'https://www.googleapis.com/auth/yt-analytics.readonly',
+  comments: 'https://www.googleapis.com/auth/youtube.force-ssl',
+};
+
+export function requestedScopes(settings) {
+  const s = [YOUTUBE_SCOPES.upload, YOUTUBE_SCOPES.readonly, YOUTUBE_SCOPES.analytics];
+  if (settings.community.fetchComments) s.push(YOUTUBE_SCOPES.comments);
+  return s;
+}
+
+async function clientCreds(secrets) {
+  const id = await secrets.get('google_client_id');
+  const secret = await secrets.get('google_client_secret');
+  if (!id || !secret) throw new MissingRequirementError('Google OAuth client ID/secret are not set', 'Create a Desktop-app OAuth client in Google Cloud Console (docs/PUBLISHING.md), then paste both in Setup → Secrets.');
+  return { id, secret };
+}
+
+export async function youtubeAuthUrl({ secrets, settings, redirectUri, state, challenge }) {
+  const { id } = await clientCreds(secrets);
+  const q = new URLSearchParams({ client_id: id, redirect_uri: redirectUri, response_type: 'code', scope: requestedScopes(settings).join(' '), access_type: 'offline', prompt: 'consent', include_granted_scopes: 'true', code_challenge: challenge, code_challenge_method: 'S256', state });
+  return `${AUTH_URL}?${q}`;
+}
+
+export async function youtubeExchangeCode({ db, secrets, code, verifier, redirectUri }) {
+  const { id, secret } = await clientCreds(secrets);
+  const r = await request(TOKEN_URL, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: form({ client_id: id, client_secret: secret, code, code_verifier: verifier, grant_type: 'authorization_code', redirect_uri: redirectUri }) });
+  if (!r.ok || !r.json?.access_token) throw new IntegrationError(`Google token exchange failed (${r.json?.error ?? r.status})`, { hint: 'Check the client ID/secret and that the redirect URI is a loopback address.' });
+  const tokens = { access_token: r.json.access_token, refresh_token: r.json.refresh_token, expires_at: Date.now() + (r.json.expires_in ?? 3600) * 1000, scope: r.json.scope, obtained_at: Date.now() };
+  if (!tokens.refresh_token) throw new IntegrationError('Google did not return a refresh token', { hint: 'Remove the app at myaccount.google.com/permissions and connect again.' });
+  await secrets.setJson('youtube_tokens', tokens);
+  const channel = await channelInfo(tokens.access_token);
+  return saveAccount(db, 'youtube', { status: 'connected', account_id: channel.id, account_name: channel.title, scopes: String(tokens.scope ?? '').split(' '), token_expires_at: new Date(tokens.expires_at).toISOString(), connected_at: new Date().toISOString(), last_error: null, details: { uploadsPlaylist: channel.uploads } });
+}
+
+async function channelInfo(accessToken) {
+  const r = await request(`${API}/channels?part=snippet,contentDetails&mine=true`, { headers: { Authorization: `Bearer ${accessToken}` } });
+  const ch = r.json?.items?.[0];
+  if (!r.ok || !ch) throw new IntegrationError('Could not read the YouTube channel for this Google account', { hint: 'Make sure the account has a YouTube channel.' });
+  return { id: ch.id, title: ch.snippet?.title, uploads: ch.contentDetails?.relatedPlaylists?.uploads };
+}
+
+/** Valid access token, refreshed when it expires within 2 minutes. */
+export async function youtubeAccessToken({ db, secrets }) {
+  const tokens = await secrets.getJson('youtube_tokens');
+  if (!tokens?.refresh_token) throw new MissingRequirementError('YouTube is not connected', 'Connect YouTube in Publishing → Accounts.');
+  if (tokens.expires_at - Date.now() > 120_000) return tokens.access_token;
+  const { id, secret } = await clientCreds(secrets);
+  const r = await request(TOKEN_URL, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: form({ client_id: id, client_secret: secret, refresh_token: tokens.refresh_token, grant_type: 'refresh_token' }) });
+  if (r.json?.error === 'invalid_grant') {
+    saveAccount(db, 'youtube', { status: 'expired', last_error: 'Refresh token expired or revoked' });
+    throw new MissingRequirementError('YouTube access expired', 'Reconnect YouTube. If your Google OAuth app is in "Testing", Google expires refresh tokens after 7 days — publish the app (Production) to avoid this.');
+  }
+  if (!r.ok || !r.json?.access_token) throw new IntegrationError(`Google token refresh failed (HTTP ${r.status})`, { retryable: retryableStatus(r.status) });
+  const next = { ...tokens, access_token: r.json.access_token, expires_at: Date.now() + (r.json.expires_in ?? 3600) * 1000 };
+  await secrets.setJson('youtube_tokens', next);
+  saveAccount(db, 'youtube', { status: 'connected', token_expires_at: new Date(next.expires_at).toISOString(), last_error: null });
+  return next.access_token;
+}
+
+export async function youtubeDisconnect({ db, secrets }) {
+  const tokens = await secrets.getJson('youtube_tokens');
+  let revoked = false;
+  if (tokens?.refresh_token) {
+    const r = await request(REVOKE_URL, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: form({ token: tokens.refresh_token }) });
+    revoked = r.ok;
+  }
+  secrets.remove('youtube_tokens');
+  saveAccount(db, 'youtube', { status: 'disconnected', account_id: null, account_name: null, scopes: [], token_expires_at: null, last_error: revoked ? null : 'Local tokens deleted; revoke at myaccount.google.com/permissions if Google did not confirm' });
+  return { revoked };
+}
+
+function apiError(r, what) {
+  const reason = r.json?.error?.errors?.[0]?.reason ?? r.json?.error?.status ?? `HTTP ${r.status}`;
+  const message = r.json?.error?.message ?? r.text?.slice(0, 200);
+  const hints = {
+    quotaExceeded: 'Daily API quota used up. Uploads resume tomorrow (Pacific time reset).',
+    uploadLimitExceeded: 'The channel hit its daily upload limit.',
+    forbidden: 'The account lacks permission for this action.',
+    insufficientPermissions: 'Reconnect YouTube and grant the requested permissions.',
+  };
+  return new IntegrationError(`YouTube ${what} failed: ${reason}${message ? ` — ${message}` : ''}`.slice(0, 400), { retryable: retryableStatus(r.status), status: r.status, hint: hints[reason] ?? null });
+}
+
+export function youtubeResource(pkg, settings, { publishAt = null } = {}) {
+  const yt = pkg.platforms.youtube;
+  const lang = pkg.language === 'hi' ? 'hi' : 'en';
+  return {
+    snippet: { title: yt.title, description: yt.description, tags: yt.tags, categoryId: settings.publishing.youtube.categoryId, defaultLanguage: lang, defaultAudioLanguage: lang },
+    status: {
+      privacyStatus: publishAt ? 'private' : settings.publishing.youtube.privacyStatus,
+      ...(publishAt ? { publishAt } : {}),
+      selfDeclaredMadeForKids: settings.publishing.youtube.selfDeclaredMadeForKids,
+      containsSyntheticMedia: Boolean(yt.containsSyntheticMedia),
+      embeddable: true,
+    },
+  };
+}
+
+async function queryOffset(uri, size) {
+  const r = await request(uri, { method: 'PUT', headers: { 'Content-Range': `bytes */${size}`, 'Content-Length': '0' } });
+  if (r.status === 200 || r.status === 201) return { done: true, video: r.json };
+  if (r.status === 308) {
+    const range = r.headers.get('range');
+    return { done: false, offset: range ? Number(range.split('-')[1]) + 1 : 0 };
+  }
+  if (r.status === 404 || r.status === 410) return { expired: true };
+  throw apiError(r, 'upload status check');
+}
+
+/**
+ * Resumable upload. `session` (persisted by the caller after every step) lets a crashed or
+ * interrupted upload continue instead of creating a duplicate video.
+ */
+export async function youtubeUpload({ accessToken, filePath, resource, session = {}, notifySubscribers = true, onSession, onProgress, shouldAbort }) {
+  const size = fs.statSync(filePath).size;
+  let uri = session.uri;
+  if (!uri) {
+    const q = new URLSearchParams({ uploadType: 'resumable', part: 'snippet,status', notifySubscribers: String(notifySubscribers) });
+    const r = await request(`${UPLOAD}?${q}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': 'video/mp4', 'X-Upload-Content-Length': String(size) },
+      body: JSON.stringify(resource),
+    });
+    if (!r.ok || !r.headers.get('location')) throw apiError(r, 'upload initiation');
+    uri = r.headers.get('location');
+    await onSession({ uri, size, startedAt: new Date().toISOString() });
+  }
+  let offset = 0;
+  const status = await queryOffset(uri, size);
+  if (status.done) return status.video;
+  // An expired session may or may not have finished: never start a second upload blindly —
+  // mark it uncertain so reconciliation searches the channel first.
+  if (status.expired) throw new IntegrationError('The upload session expired', { details: { sessionExpired: true, uncertain: true } });
+  offset = status.offset;
+
+  const fd = fs.openSync(filePath, 'r');
+  try {
+    let failures = 0;
+    while (offset < size) {
+      if (shouldAbort?.()) throw new AppError('publishing_stopped', 'Publishing was stopped (emergency stop or pause); the upload can resume later', { retryable: false });
+      const len = Math.min(CHUNK, size - offset);
+      const buf = Buffer.alloc(len);
+      fs.readSync(fd, buf, 0, len, offset);
+      let r;
+      try {
+        r = await request(uri, { method: 'PUT', headers: { 'Content-Length': String(len), 'Content-Range': `bytes ${offset}-${offset + len - 1}/${size}`, 'Content-Type': 'video/mp4' }, body: buf, timeoutMs: 10 * 60_000 });
+      } catch (err) {
+        if (++failures > 5) throw err;
+        await sleep(Math.min(60_000, 2000 * 2 ** failures));
+        const s = await queryOffset(uri, size);
+        if (s.done) return s.video;
+        if (s.expired) throw new IntegrationError('The upload session expired', { details: { sessionExpired: true, uncertain: true } });
+        offset = s.offset;
+        continue;
+      }
+      if (r.status === 200 || r.status === 201) {
+        onProgress?.(size, size);
+        return r.json;
+      }
+      if (r.status === 308) {
+        const range = r.headers.get('range');
+        offset = range ? Number(range.split('-')[1]) + 1 : offset;
+        failures = 0;
+        onProgress?.(offset, size);
+        continue;
+      }
+      if (retryableStatus(r.status) && ++failures <= 5) {
+        await sleep(Math.min(60_000, 2000 * 2 ** failures));
+        const s = await queryOffset(uri, size);
+        if (s.done) return s.video;
+        offset = s.offset ?? offset;
+        continue;
+      }
+      throw apiError(r, 'upload');
+    }
+    const final = await queryOffset(uri, size);
+    if (final.done) return final.video;
+    throw new IntegrationError('Upload finished sending but YouTube did not confirm the video', { retryable: true, details: { uncertain: true } });
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+export async function youtubeVideoStatus({ accessToken, videoId }) {
+  const r = await request(`${API}/videos?part=status,processingDetails,snippet&id=${encodeURIComponent(videoId)}`, { headers: { Authorization: `Bearer ${accessToken}` } });
+  if (!r.ok) throw apiError(r, 'status check');
+  const v = r.json?.items?.[0];
+  if (!v) return { exists: false };
+  return {
+    exists: true,
+    uploadStatus: v.status?.uploadStatus,
+    privacyStatus: v.status?.privacyStatus,
+    publishAt: v.status?.publishAt ?? null,
+    failureReason: v.status?.failureReason ?? null,
+    rejectionReason: v.status?.rejectionReason ?? null,
+    processingStatus: v.processingDetails?.processingStatus ?? null,
+    title: v.snippet?.title,
+    publishedAt: v.snippet?.publishedAt,
+  };
+}
+
+/** Look for a recent upload with this exact title (used to reconcile after a crash). */
+export async function youtubeFindRecentUpload({ db, accessToken, title, sinceIso }) {
+  const account = getAccount(db, 'youtube');
+  const playlist = account.details?.uploadsPlaylist;
+  if (!playlist) return null;
+  const r = await request(`${API}/playlistItems?part=snippet,contentDetails&maxResults=25&playlistId=${encodeURIComponent(playlist)}`, { headers: { Authorization: `Bearer ${accessToken}` } });
+  if (!r.ok) throw apiError(r, 'upload lookup');
+  const hit = (r.json?.items ?? []).find((i) => i.snippet?.title === title && (!sinceIso || (i.snippet?.publishedAt ?? '') >= sinceIso.slice(0, 19)));
+  return hit ? { videoId: hit.contentDetails?.videoId, publishedAt: hit.snippet?.publishedAt } : null;
+}
+
+export const YT_METRICS = ['views', 'engagedViews', 'estimatedMinutesWatched', 'averageViewDuration', 'averageViewPercentage', 'likes', 'comments', 'shares', 'subscribersGained', 'subscribersLost'];
+
+export async function youtubeVideoMetrics({ accessToken, videoId, startDate, endDate }) {
+  const q = new URLSearchParams({ ids: 'channel==MINE', startDate, endDate, metrics: YT_METRICS.join(','), filters: `video==${videoId}` });
+  const r = await request(`${ANALYTICS}?${q}`, { headers: { Authorization: `Bearer ${accessToken}` } });
+  if (!r.ok) throw apiError(r, 'analytics');
+  const headers = (r.json?.columnHeaders ?? []).map((h) => h.name);
+  const row = r.json?.rows?.[0];
+  return row ? Object.fromEntries(headers.map((h, i) => [h, Number(row[i])])) : {};
+}
+
+export async function youtubeRetention({ accessToken, videoId, startDate, endDate }) {
+  const q = new URLSearchParams({ ids: 'channel==MINE', startDate, endDate, dimensions: 'elapsedVideoTimeRatio', metrics: 'audienceWatchRatio,relativeRetentionPerformance', filters: `video==${videoId}` });
+  const r = await request(`${ANALYTICS}?${q}`, { headers: { Authorization: `Bearer ${accessToken}` } });
+  if (!r.ok) throw apiError(r, 'retention report');
+  return (r.json?.rows ?? []).map(([ratio, watch, relative]) => ({ ratio: Number(ratio), audienceWatchRatio: Number(watch), relativeRetentionPerformance: Number(relative) }));
+}
+
+export async function youtubeComments({ accessToken, videoId }) {
+  const r = await request(`${API}/commentThreads?part=snippet&maxResults=50&order=time&textFormat=plainText&videoId=${encodeURIComponent(videoId)}`, { headers: { Authorization: `Bearer ${accessToken}` } });
+  if (!r.ok) throw apiError(r, 'comment fetch');
+  return (r.json?.items ?? []).map((t) => {
+    const s = t.snippet?.topLevelComment?.snippet ?? {};
+    return { remoteId: t.snippet?.topLevelComment?.id ?? t.id, author: s.authorDisplayName, text: s.textDisplay ?? s.textOriginal ?? '', publishedAt: s.publishedAt };
+  });
+}
+
+export async function youtubeReply({ accessToken, parentId, text }) {
+  const r = await request(`${API}/comments?part=snippet`, { method: 'POST', headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ snippet: { parentId, textOriginal: text } }) });
+  if (!r.ok) throw apiError(r, 'reply');
+  return r.json?.id;
+}

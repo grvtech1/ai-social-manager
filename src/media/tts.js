@@ -1,0 +1,205 @@
+// Narration: local Windows SAPI voice (free, offline), Piper (local neural, optional),
+// OpenAI or ElevenLabs (paid, budget-gated), or the creator's uploaded recording.
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { paths } from '../config.js';
+import { runPowerShell, psQuote } from '../core/powershell.js';
+import { ffmpeg, runBinary } from './ffmpeg.js';
+import { loadPricing, assertBudget, recordCost } from '../core/costs.js';
+import { getOps } from '../core/settings.js';
+import { IntegrationError, MissingRequirementError } from '../core/errors.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+
+export function speechText(narration) {
+  return String(narration)
+    .replace(/≈\s*/g, 'about ')
+    .replace(/[“”]/g, '"')
+    .replace(/[‘’]/g, "'")
+    .replace(/\s*[—–]\s*/g, ', ')
+    .replace(/\[([^\]]+)\]/g, '$1')
+    .replace(/\bAI\b/g, 'A.I.')
+    .replace(/[\u{1F300}-\u{1FAFF}]/gu, '')
+    .trim();
+}
+
+/** Convert any audio file to 48 kHz mono PCM so every scene concatenates cleanly. */
+export async function normaliseWav(input, output) {
+  await ffmpeg(['-i', input, '-ac', '1', '-ar', '48000', '-c:a', 'pcm_s16le', output], { timeoutMs: 120_000 });
+}
+
+export async function listSapiVoices() {
+  if (process.platform !== 'win32') return [];
+  const out = await runPowerShell(
+    'Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; ($s.GetInstalledVoices() | Where-Object { $_.Enabled } | ForEach-Object { $_.VoiceInfo.Name + "|" + $_.VoiceInfo.Culture }) -join "`n"',
+    { timeoutMs: 20000 }
+  );
+  return out.split(/\r?\n/).filter(Boolean).map((l) => {
+    const [name, culture] = l.split('|');
+    return { name, culture };
+  });
+}
+
+async function sapi(jobs, voice) {
+  if (process.platform !== 'win32') throw new MissingRequirementError('The Windows voice is only available on Windows', 'Choose Piper, a paid voice, or upload narration.');
+  const payload = Buffer.from(JSON.stringify(jobs.map((j) => ({ text: j.text, out: j.raw }))), 'utf8').toString('base64');
+  const script = [
+    'Add-Type -AssemblyName System.Speech',
+    '$s = New-Object System.Speech.Synthesis.SpeechSynthesizer',
+    `try { $s.SelectVoice(${psQuote(voice.sapiVoice)}) } catch { }`,
+    `$s.Rate = ${Number(voice.rate) | 0}`,
+    `$jobs = ConvertFrom-Json ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${payload}')))`,
+    'foreach ($j in $jobs) { $s.SetOutputToWaveFile($j.out); $s.Speak($j.text) }',
+    '$s.SetOutputToNull(); $s.Dispose(); [Console]::Out.Write("ok")',
+  ].join('\n');
+  await runPowerShell(script, { timeoutMs: 5 * 60_000 });
+}
+
+export const KOKORO_VOICES = Object.freeze([
+  { id: 'af_heart', label: 'Heart — US English, female (highest-rated)' },
+  { id: 'af_bella', label: 'Bella — US English, female' },
+  { id: 'af_nicole', label: 'Nicole — US English, female, soft' },
+  { id: 'af_sarah', label: 'Sarah — US English, female' },
+  { id: 'am_michael', label: 'Michael — US English, male' },
+  { id: 'am_fenrir', label: 'Fenrir — US English, male' },
+  { id: 'am_puck', label: 'Puck — US English, male, lively' },
+  { id: 'bf_emma', label: 'Emma — UK English, female' },
+  { id: 'bm_george', label: 'George — UK English, male' },
+  { id: 'bm_fable', label: 'Fable — UK English, male' },
+]);
+
+/** Kokoro-82M runs in a child process (model memory is released after each render). */
+export function runKokoro({ jobs, voice, speed, listVoices = false, timeoutMs = 20 * 60_000 }) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [path.join(here, 'kokoro-worker.mjs')], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    const events = [];
+    let buf = '';
+    let stderr = '';
+    const timer = setTimeout(() => {
+      child.kill();
+      reject(new IntegrationError('Kokoro voice timed out', { retryable: true }));
+    }, timeoutMs);
+    child.stdout.on('data', (d) => {
+      buf += d;
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i).trim();
+        buf = buf.slice(i + 1);
+        if (line.startsWith('{')) {
+          try {
+            events.push(JSON.parse(line));
+          } catch {
+            // ignore partial/non-JSON output from libraries
+          }
+        }
+      }
+    });
+    child.stderr.on('data', (d) => {
+      stderr = (stderr + d).slice(-4000);
+    });
+    child.on('error', (e) => {
+      clearTimeout(timer);
+      reject(new IntegrationError(`Kokoro could not start: ${e.message}`));
+    });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      const err = events.find((e) => e.event === 'error');
+      if (code !== 0 || err) {
+        const hint = /fetch|network|ENOTFOUND|getaddrinfo/i.test(err?.message ?? stderr) ? 'The voice model (~325 MB) downloads on first use — check the internet connection, or run scripts\\setup.ps1.' : 'Choose another voice in Setup → Production & voice.';
+        reject(new IntegrationError(`Kokoro voice failed: ${(err?.message ?? stderr).slice(0, 300)}`, { hint }));
+      } else resolve(events);
+    });
+    child.stdin.end(JSON.stringify({ cacheDir: paths.models, dtype: 'fp32', voice, speed, listVoices, jobs: jobs ?? [] }));
+  });
+}
+
+export const KOKORO_MODEL_FILE = path.join(paths.models, 'onnx-community', 'Kokoro-82M-v1.0-ONNX', 'onnx', 'model.onnx');
+export const kokoroModelReady = () => fs.existsSync(KOKORO_MODEL_FILE);
+
+const PREVIEW_TEXT ='Stop scrolling. Here is one A.I. trick that saves you an hour every week, and it takes thirty seconds to set up.';
+
+/** Short sample of a Kokoro voice for Setup; cached per voice and speed. */
+export async function previewKokoro({ voice, speed }) {
+  if (!KOKORO_VOICES.some((v) => v.id === voice)) throw new MissingRequirementError(`Unknown Kokoro voice "${voice}"`);
+  const s = Math.min(1.4, Math.max(0.7, Number(speed) || 1));
+  const dir = path.join(paths.media, 'previews');
+  fs.mkdirSync(dir, { recursive: true });
+  const out = path.join(dir, `kokoro_${voice}_${Math.round(s * 100)}.wav`);
+  if (!fs.existsSync(out)) await runKokoro({ jobs: [{ text: PREVIEW_TEXT, out }], voice, speed: s, timeoutMs: 5 * 60_000 });
+  return out;
+}
+
+async function kokoro(jobs, voice) {
+  if (!KOKORO_VOICES.some((v) => v.id === voice.kokoroVoice)) throw new MissingRequirementError(`Unknown Kokoro voice "${voice.kokoroVoice}"`, 'Pick a voice in Setup → Production & voice.');
+  // Tests (and offline set-ups) never pull the ~325 MB model in the middle of a render.
+  if (process.env.ASM_NO_MODEL_DOWNLOADS === '1' && !kokoroModelReady()) throw new MissingRequirementError('The Kokoro voice model is not downloaded', 'Setup → Production & voice → preview a Kokoro voice once (downloads the model), or record your own voice.');
+  await runKokoro({ jobs: jobs.map((j) => ({ text: j.text, out: j.raw })), voice: voice.kokoroVoice, speed: voice.kokoroSpeed });
+}
+
+async function piper(jobs, voice) {
+  if (!voice.piperExe || !fs.existsSync(voice.piperExe) || !voice.piperModel || !fs.existsSync(voice.piperModel)) {
+    throw new MissingRequirementError('Piper is not set up', 'Set the piper.exe path and a voice model (.onnx) in Setup → Voice. Check the voice model licence before publishing.');
+  }
+  for (const j of jobs) {
+    await runBinary(voice.piperExe, ['--model', voice.piperModel, '--output_file', j.raw], { input: j.text, timeoutMs: 120_000 });
+  }
+}
+
+async function paidTts({ provider, jobs, voice, db, secrets, settings, jobId, contentId }) {
+  const pricing = loadPricing();
+  const chars = jobs.reduce((n, j) => n + j.text.length, 0);
+  const rate = provider === 'openai' ? pricing.openai_tts.perMillionChars : pricing.elevenlabs.perThousandChars;
+  if (rate === null || rate === undefined) {
+    throw new MissingRequirementError(`No price is set for ${provider} voice`, 'Enter the per-character price in config/pricing.json so the spending limit can be enforced.');
+  }
+  const estimate = provider === 'openai' ? (chars / 1e6) * rate : (chars / 1000) * rate;
+  assertBudget(db, settings, getOps(db), estimate, `${provider} narration`);
+  const key = await secrets.get(provider === 'openai' ? 'openai_api_key' : 'elevenlabs_api_key');
+  if (!key) throw new MissingRequirementError(`The ${provider} API key is not set`, 'Add it in Setup → Secrets.');
+  for (const j of jobs) {
+    let res;
+    if (provider === 'openai') {
+      res = await fetch('https://api.openai.com/v1/audio/speech', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model: voice.openaiModel, voice: voice.openaiVoice, input: j.text, response_format: 'wav' }),
+      });
+    } else {
+      if (!voice.elevenlabsVoiceId) throw new MissingRequirementError('No ElevenLabs voice ID is set', 'Set it in Setup → Voice.');
+      res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voice.elevenlabsVoiceId)}`, {
+        method: 'POST',
+        headers: { 'xi-api-key': key, 'Content-Type': 'application/json', Accept: 'audio/mpeg' },
+        body: JSON.stringify({ text: j.text, model_id: voice.elevenlabsModel }),
+      });
+    }
+    if (res.status === 401 || res.status === 403) throw new MissingRequirementError(`${provider} rejected the API key`, 'Update it in Setup → Secrets.');
+    if (!res.ok) throw new IntegrationError(`${provider} voice returned HTTP ${res.status}`, { retryable: res.status === 429 || res.status >= 500 });
+    fs.writeFileSync(j.raw, Buffer.from(await res.arrayBuffer()));
+  }
+  recordCost(db, settings, { provider, operation: 'narration', model: provider === 'openai' ? voice.openaiModel : voice.elevenlabsModel, units: { chars }, estimatedUsd: estimate, actualUsd: estimate, jobId, contentId });
+  return estimate;
+}
+
+/**
+ * Synthesise one WAV per scene. Returns [{sceneId, file}] (48 kHz mono) and the provider used.
+ * For uploaded narration the caller splits one file by text proportion instead.
+ */
+export async function synthesiseScenes({ scenes, dir, settings, db, secrets, jobId, contentId }) {
+  const voice = settings.production.voice;
+  const jobs = scenes.map((s, i) => ({ sceneId: s.id, text: speechText(s.narration), raw: path.join(dir, `raw_${i}.${voice.provider === 'elevenlabs' ? 'mp3' : 'wav'}`), file: path.join(dir, `voice_${i}.wav`) }));
+  let costUsd = 0;
+  if (voice.provider === 'kokoro') await kokoro(jobs, voice);
+  else if (voice.provider === 'sapi') await sapi(jobs, voice);
+  else if (voice.provider === 'piper') await piper(jobs, voice);
+  else if (voice.provider === 'openai' || voice.provider === 'elevenlabs') costUsd = await paidTts({ provider: voice.provider, jobs, voice, db, secrets, settings, jobId, contentId });
+  else throw new MissingRequirementError('Uploaded narration is handled separately', null);
+  for (const j of jobs) {
+    if (!fs.existsSync(j.raw) || fs.statSync(j.raw).size < 1000) throw new IntegrationError(`The voice engine produced no audio for scene ${j.sceneId}`);
+    await normaliseWav(j.raw, j.file);
+    fs.rmSync(j.raw, { force: true });
+  }
+  const voiceLabel = voice.provider === 'kokoro' ? `Kokoro: ${voice.kokoroVoice}` : voice.provider === 'sapi' ? `Windows voice: ${voice.sapiVoice}` : voice.provider === 'piper' ? `Piper: ${path.basename(voice.piperModel)}` : voice.provider === 'openai' ? `OpenAI: ${voice.openaiVoice}` : `ElevenLabs: ${voice.elevenlabsVoiceId}`;
+  return { files: jobs.map((j) => ({ sceneId: j.sceneId, file: j.file })), provider: voice.provider, voiceLabel, costUsd };
+}

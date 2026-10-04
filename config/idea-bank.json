@@ -1,0 +1,3517 @@
+{
+  "_note": "Evergreen idea bank drafted by Claude Code on 2026-10-01. Each idea is a complete, sourced draft the template engine can turn into a script without any AI provider. 'verified' = the cited wording was found on the live page on that date; null = the page blocks automated checks, so QC asks you to open it and confirm before approving. Advice claims are recommendations, not facts, and need no source. Edit freely — this file is yours.",
+  "ideas": [
+    {
+      "id": "token-basics",
+      "title": "What is a token?",
+      "series": "ai-in-30",
+      "pillar": "tutorial",
+      "kind": "evergreen",
+      "audience": "students and professionals new to AI chat tools",
+      "problem": "People hit 'message too long' limits and don't understand why",
+      "question": "Why do AI tools count tokens instead of words?",
+      "takeaway": "AI reads text as tokens, so long pastes use up limits fast — trim or split them.",
+      "durationSeconds": 35,
+      "viewerAction": "save",
+      "demoRequired": false,
+      "cover": "AI doesn't read words",
+      "hooks": [
+        {
+          "text": "Why does your AI chat say your message is too long, when it doesn't look that long?",
+          "angle": "question",
+          "rationale": "Starts from a frustration beginners actually hit."
+        },
+        {
+          "text": "AI doesn't read words. It reads tokens.",
+          "angle": "contrast",
+          "rationale": "Short, surprising reframe; strong opening frame."
+        },
+        {
+          "text": "One idea that makes AI message limits finally make sense.",
+          "angle": "outcome",
+          "rationale": "Promises a clear payoff without hype."
+        }
+      ],
+      "recommendedHook": 1,
+      "loop": "And at the end, the fix when your paste gets rejected.",
+      "scenes": [
+        {
+          "role": "context",
+          "narration": "Language models split text into small pieces called tokens. A token can be a whole word, part of a word, or even a single character.",
+          "visual": {
+            "type": "flow",
+            "heading": "How AI reads your text",
+            "steps": [
+              "Your text",
+              "Split into tokens",
+              "Model reads the tokens"
+            ]
+          },
+          "claims": [
+            "c1"
+          ]
+        },
+        {
+          "role": "explanation",
+          "narration": "Anthropic's documentation says that for Claude, one token is roughly three and a half English characters, and the number varies by language.",
+          "visual": {
+            "type": "stat",
+            "value": "≈ 3.5",
+            "label": "English characters per token for Claude, per Anthropic's docs"
+          },
+          "claims": [
+            "c2"
+          ]
+        },
+        {
+          "role": "explanation",
+          "narration": "That's why message limits, API prices and how much the AI can keep in view are all counted in tokens, not words.",
+          "visual": {
+            "type": "bullets",
+            "heading": "Counted in tokens",
+            "items": [
+              "Message limits",
+              "API pricing",
+              "How much the AI can keep in view"
+            ]
+          },
+          "claims": [
+            "c3"
+          ]
+        },
+        {
+          "role": "takeaway",
+          "narration": "So when a long paste fails, trim it or split it into parts. You're over the token budget, not the word count.",
+          "visual": {
+            "type": "title",
+            "kicker": "Takeaway",
+            "headline": "Trim or split long pastes"
+          }
+        }
+      ],
+      "claims": [
+        {
+          "id": "c1",
+          "text": "Language models process text as tokens, which can be words, parts of words, characters or bytes.",
+          "type": "confirmed_fact",
+          "sourceIds": [
+            "s1"
+          ]
+        },
+        {
+          "id": "c2",
+          "text": "For Claude, a token approximately represents 3.5 English characters, and the number varies by language.",
+          "type": "confirmed_fact",
+          "sourceIds": [
+            "s1"
+          ]
+        },
+        {
+          "id": "c3",
+          "text": "Context windows are measured in tokens.",
+          "type": "confirmed_fact",
+          "sourceIds": [
+            "s1",
+            "s2"
+          ]
+        }
+      ],
+      "sources": [
+        {
+          "id": "s1",
+          "url": "https://platform.claude.com/docs/en/about-claude/glossary",
+          "publisher": "Anthropic",
+          "title": "Glossary — Claude Platform Docs",
+          "verified": "2026-10-01"
+        },
+        {
+          "id": "s2",
+          "url": "https://platform.claude.com/docs/en/build-with-claude/context-windows",
+          "publisher": "Anthropic",
+          "title": "Context windows — Claude Platform Docs",
+          "verified": "2026-10-01"
+        }
+      ],
+      "cta": {
+        "text": "Follow for one useful AI idea every day.",
+        "action": "follow"
+      },
+      "demoInstructions": [],
+      "tags": [
+        "AI tokens",
+        "how AI works",
+        "ChatGPT limits",
+        "learn AI"
+      ],
+      "hashtags": [
+        "#AI",
+        "#LearnAI",
+        "#AItips"
+      ]
+    },
+    {
+      "id": "context-window",
+      "title": "Why long AI chats 'forget'",
+      "series": "ai-in-30",
+      "pillar": "tutorial",
+      "kind": "evergreen",
+      "audience": "anyone using AI chat for long projects",
+      "problem": "Long chats give worse answers and seem to forget early details",
+      "question": "Why does a long AI chat lose track of what I said earlier?",
+      "takeaway": "Keep chats focused; summarise and restart when a chat gets long.",
+      "durationSeconds": 40,
+      "viewerAction": "save",
+      "demoRequired": false,
+      "cover": "Why long chats go wrong",
+      "hooks": [
+        {
+          "text": "Why does a long AI chat seem to forget what you said at the start?",
+          "angle": "question",
+          "rationale": "Names a common, specific annoyance."
+        },
+        {
+          "text": "Long chats can quietly make AI answers worse. Here's why.",
+          "angle": "mistake",
+          "rationale": "Flags a mistake viewers are probably making."
+        },
+        {
+          "text": "Your AI has a working memory, and it fills up.",
+          "angle": "contrast",
+          "rationale": "Simple mental model in one line."
+        }
+      ],
+      "recommendedHook": 0,
+      "loop": "Stay for the one habit that keeps your answers sharp.",
+      "scenes": [
+        {
+          "role": "context",
+          "narration": "Every model has a context window: all the text it can consider at once. That includes your messages, any pasted files, and its own replies.",
+          "visual": {
+            "type": "bullets",
+            "heading": "The context window holds",
+            "items": [
+              "Your messages",
+              "Pasted files",
+              "The AI's own replies"
+            ]
+          },
+          "claims": [
+            "c1"
+          ]
+        },
+        {
+          "role": "explanation",
+          "narration": "Anthropic's docs call it the model's working memory, and say more context isn't automatically better: as it grows, accuracy and recall can drop.",
+          "visual": {
+            "type": "compare",
+            "heading": "Same AI, different chat length",
+            "leftLabel": "Focused chat",
+            "leftText": "Key details stay easy to use",
+            "rightLabel": "Very long chat",
+            "rightText": "Early details get harder to use"
+          },
+          "claims": [
+            "c2"
+          ]
+        },
+        {
+          "role": "demo",
+          "narration": "When a chat gets long, ask for a short summary of the decisions so far. Then start a fresh chat and paste that summary in.",
+          "visual": {
+            "type": "flow",
+            "heading": "The reset trick",
+            "steps": [
+              "Ask for a summary",
+              "Start a new chat",
+              "Paste the summary",
+              "Continue"
+            ]
+          },
+          "claims": [
+            "c3"
+          ]
+        },
+        {
+          "role": "takeaway",
+          "narration": "Short, focused chats usually beat one giant chat.",
+          "visual": {
+            "type": "title",
+            "kicker": "Takeaway",
+            "headline": "Summarise, then restart"
+          }
+        }
+      ],
+      "claims": [
+        {
+          "id": "c1",
+          "text": "The context window is all the text a model can reference when generating a response, including the response itself.",
+          "type": "confirmed_fact",
+          "sourceIds": [
+            "s1"
+          ]
+        },
+        {
+          "id": "c2",
+          "text": "Anthropic's documentation describes the context window as working memory and says accuracy and recall degrade as token count grows.",
+          "type": "vendor_claim",
+          "sourceIds": [
+            "s1"
+          ]
+        },
+        {
+          "id": "c3",
+          "text": "Summarising and restarting a long chat keeps the important details in view.",
+          "type": "advice",
+          "sourceIds": []
+        }
+      ],
+      "sources": [
+        {
+          "id": "s1",
+          "url": "https://platform.claude.com/docs/en/build-with-claude/context-windows",
+          "publisher": "Anthropic",
+          "title": "Context windows — Claude Platform Docs",
+          "verified": "2026-10-01"
+        }
+      ],
+      "cta": {
+        "text": "Save this for your next long project.",
+        "action": "save"
+      },
+      "demoInstructions": [],
+      "tags": [
+        "context window",
+        "AI memory",
+        "AI tips"
+      ],
+      "hashtags": [
+        "#AI",
+        "#LearnAI",
+        "#AItips"
+      ]
+    },
+    {
+      "id": "hallucination-myth",
+      "title": "Confident AI isn't always right",
+      "series": "myth-vs-reality",
+      "pillar": "experiment",
+      "kind": "evergreen",
+      "audience": "students and professionals who use AI for facts",
+      "problem": "People trust confident AI answers that turn out to be wrong",
+      "question": "Why would an AI make up an answer instead of saying it doesn't know?",
+      "takeaway": "For facts that matter, ask for sources, open them, and allow 'I'm not sure'.",
+      "durationSeconds": 45,
+      "viewerAction": "save",
+      "demoRequired": false,
+      "cover": "Confident ≠ correct",
+      "hooks": [
+        {
+          "text": "Myth: if an AI sounds confident, it's probably right.",
+          "angle": "myth",
+          "rationale": "Directly challenges a belief most beginners hold."
+        },
+        {
+          "text": "Why would an AI make up an answer instead of saying 'I don't know'?",
+          "angle": "question",
+          "rationale": "Curiosity gap with a real, sourced answer."
+        },
+        {
+          "text": "One habit helps you catch made-up AI facts.",
+          "angle": "outcome",
+          "rationale": "Practical promise; delivered in the takeaway."
+        }
+      ],
+      "recommendedHook": 0,
+      "loop": "At the end: three checks for any AI fact you rely on.",
+      "scenes": [
+        {
+          "role": "context",
+          "narration": "Reality: language models can state wrong information in a fluent, confident way. This is often called a hallucination.",
+          "visual": {
+            "type": "compare",
+            "heading": "Myth vs reality",
+            "leftLabel": "Myth",
+            "leftText": "A confident answer is a correct answer",
+            "rightLabel": "Reality",
+            "rightText": "AI can state wrong facts fluently"
+          },
+          "claims": [
+            "c1"
+          ]
+        },
+        {
+          "role": "explanation",
+          "narration": "In September 2025, OpenAI published research arguing that standard training and evaluation reward guessing over admitting uncertainty.",
+          "visual": {
+            "type": "prompt",
+            "label": "OpenAI, Sept 2025",
+            "text": "“…standard training and evaluation procedures reward guessing over acknowledging uncertainty.”",
+            "note": "openai.com — Why language models hallucinate"
+          },
+          "claims": [
+            "c2"
+          ]
+        },
+        {
+          "role": "explanation",
+          "narration": "OpenAI explains it with a test: saying 'I don't know' always scores zero, but a guess is sometimes right by luck. Over many questions, guessing looks better.",
+          "visual": {
+            "type": "compare",
+            "heading": "Why guessing gets rewarded",
+            "leftLabel": "Says 'I don't know'",
+            "leftText": "Always 0 points",
+            "rightLabel": "Guesses",
+            "rightText": "Sometimes right by luck"
+          },
+          "claims": [
+            "c3"
+          ]
+        },
+        {
+          "role": "takeaway",
+          "narration": "So for facts that matter, ask for sources, open them yourself, and tell the AI it's okay to say it isn't sure.",
+          "visual": {
+            "type": "bullets",
+            "heading": "Before you trust a fact",
+            "items": [
+              "Ask for sources",
+              "Open and check them",
+              "Allow 'I'm not sure'"
+            ]
+          },
+          "claims": [
+            "c4"
+          ]
+        }
+      ],
+      "claims": [
+        {
+          "id": "c1",
+          "text": "Language models can produce plausible but false statements (hallucinations).",
+          "type": "confirmed_fact",
+          "sourceIds": [
+            "s1"
+          ]
+        },
+        {
+          "id": "c2",
+          "text": "OpenAI's research argues that standard training and evaluation procedures reward guessing over acknowledging uncertainty.",
+          "type": "vendor_claim",
+          "sourceIds": [
+            "s1"
+          ]
+        },
+        {
+          "id": "c3",
+          "text": "OpenAI illustrates this with scoring where abstaining earns zero while a guess can occasionally be right.",
+          "type": "vendor_claim",
+          "sourceIds": [
+            "s1"
+          ]
+        },
+        {
+          "id": "c4",
+          "text": "Checking sources yourself and allowing the AI to express uncertainty helps catch errors.",
+          "type": "advice",
+          "sourceIds": []
+        }
+      ],
+      "sources": [
+        {
+          "id": "s1",
+          "url": "https://openai.com/index/why-language-models-hallucinate/",
+          "publisher": "OpenAI",
+          "title": "Why language models hallucinate (Sept 5, 2025)",
+          "verified": "2026-10-01"
+        }
+      ],
+      "cta": {
+        "text": "Follow for honest AI explainers, no hype.",
+        "action": "follow"
+      },
+      "demoInstructions": [],
+      "tags": [
+        "AI hallucinations",
+        "fact check AI",
+        "AI myths"
+      ],
+      "hashtags": [
+        "#AI",
+        "#AImyths",
+        "#LearnAI"
+      ]
+    },
+    {
+      "id": "prompt-clear-format",
+      "title": "The 3-part prompt fix",
+      "series": "prompt-before-after",
+      "pillar": "tutorial",
+      "kind": "evergreen",
+      "audience": "students and professionals writing with AI",
+      "problem": "Vague prompts produce generic answers",
+      "question": "What should a good prompt include?",
+      "takeaway": "Before you hit enter, add who it's for, the exact format, and the facts to use.",
+      "durationSeconds": 40,
+      "viewerAction": "save",
+      "demoRequired": false,
+      "cover": "Fix your prompt in 3 parts",
+      "hooks": [
+        {
+          "text": "Vague prompt in, vague answer out. Here's the fix.",
+          "angle": "mistake",
+          "rationale": "Names the cause and promises the fix."
+        },
+        {
+          "text": "Before vs after: the three things a good prompt includes.",
+          "angle": "contrast",
+          "rationale": "Sets up the visual comparison."
+        },
+        {
+          "text": "Stop asking AI to 'make it better'.",
+          "angle": "mistake",
+          "rationale": "Recognisable bad habit."
+        }
+      ],
+      "recommendedHook": 0,
+      "loop": "At the end, the three things to add before you hit enter.",
+      "scenes": [
+        {
+          "role": "context",
+          "narration": "Here's a typical prompt: write a LinkedIn post about my project. The AI has to guess the reader, the tone, the length and the facts.",
+          "visual": {
+            "type": "prompt",
+            "label": "Before",
+            "text": "Write a LinkedIn post about my project."
+          }
+        },
+        {
+          "role": "demo",
+          "narration": "Now add who it's for, the exact format you want, and the facts it must use, in square brackets you fill in.",
+          "visual": {
+            "type": "prompt",
+            "label": "After",
+            "text": "Write a 120-word LinkedIn post for recruiters about my project [what it does]. Friendly and specific. Use only these facts: [facts]. End with one question."
+          }
+        },
+        {
+          "role": "explanation",
+          "narration": "Anthropic's prompting guide puts it simply: be clear and direct. Being specific about the output you want helps.",
+          "visual": {
+            "type": "bullets",
+            "heading": "Add these three",
+            "items": [
+              "Who it's for",
+              "Exact format and length",
+              "The facts to use"
+            ]
+          },
+          "claims": [
+            "c1"
+          ]
+        },
+        {
+          "role": "takeaway",
+          "narration": "Next time, before you hit enter, add the audience, the format, and the facts.",
+          "visual": {
+            "type": "title",
+            "kicker": "Takeaway",
+            "headline": "Audience. Format. Facts."
+          }
+        }
+      ],
+      "claims": [
+        {
+          "id": "c1",
+          "text": "Anthropic's prompting guidance recommends clear, explicit instructions and says being specific about the desired output can help.",
+          "type": "vendor_claim",
+          "sourceIds": [
+            "s1",
+            "s2"
+          ]
+        }
+      ],
+      "sources": [
+        {
+          "id": "s1",
+          "url": "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices",
+          "publisher": "Anthropic",
+          "title": "Prompting best practices — Claude Platform Docs",
+          "verified": "2026-10-01"
+        },
+        {
+          "id": "s2",
+          "url": "https://developers.openai.com/api/docs/guides/prompt-engineering",
+          "publisher": "OpenAI",
+          "title": "Prompt engineering — OpenAI API docs",
+          "verified": null
+        }
+      ],
+      "cta": {
+        "text": "Save this and try it on your next prompt.",
+        "action": "save"
+      },
+      "demoInstructions": [],
+      "tags": [
+        "prompt engineering",
+        "better prompts",
+        "ChatGPT tips"
+      ],
+      "hashtags": [
+        "#AI",
+        "#PromptEngineering",
+        "#AItips"
+      ]
+    },
+    {
+      "id": "few-shot-examples",
+      "title": "Show the format, don't describe it",
+      "series": "prompt-before-after",
+      "pillar": "tutorial",
+      "kind": "evergreen",
+      "audience": "people who need AI output in a specific format",
+      "problem": "AI ignores formatting instructions written as adjectives",
+      "question": "How do I get AI to match an exact format?",
+      "takeaway": "Give one or two examples of the output you want — examples beat adjectives.",
+      "durationSeconds": 40,
+      "viewerAction": "save",
+      "demoRequired": false,
+      "cover": "Examples beat adjectives",
+      "hooks": [
+        {
+          "text": "Want AI to match your exact format? Show it, don't describe it.",
+          "angle": "outcome",
+          "rationale": "Clear promise plus the method."
+        },
+        {
+          "text": "Why does AI keep ignoring your formatting instructions?",
+          "angle": "question",
+          "rationale": "Common frustration."
+        },
+        {
+          "text": "'Short and structured' means something different to an AI.",
+          "angle": "contrast",
+          "rationale": "Explains the root cause."
+        }
+      ],
+      "recommendedHook": 0,
+      "loop": "At the end, the rule that makes AI match your format.",
+      "scenes": [
+        {
+          "role": "context",
+          "narration": "Describing a format in words often goes wrong. 'Short and structured' can mean ten different things.",
+          "visual": {
+            "type": "title",
+            "kicker": "The problem",
+            "headline": "Adjectives are vague",
+            "sub": "“short”, “clean”, “structured”…"
+          }
+        },
+        {
+          "role": "explanation",
+          "narration": "Google's Gemini prompting guide says you can include examples in the prompt that show the model what getting it right looks like.",
+          "visual": {
+            "type": "prompt",
+            "label": "Example inside the prompt",
+            "text": "Q: What is RAM?\nA: Your computer's short-term memory. Fast, but cleared on restart.\n\nQ: What is a GPU?\nA:"
+          },
+          "claims": [
+            "c1"
+          ]
+        },
+        {
+          "role": "demo",
+          "narration": "Write one or two examples in exactly the style you want, then add your real question. The model tends to follow the pattern.",
+          "visual": {
+            "type": "flow",
+            "heading": "Few-shot prompting",
+            "steps": [
+              "Write 1–2 examples",
+              "Add your real question",
+              "Get the same format"
+            ]
+          },
+          "claims": [
+            "c2"
+          ]
+        },
+        {
+          "role": "takeaway",
+          "narration": "Examples beat adjectives.",
+          "visual": {
+            "type": "title",
+            "kicker": "Takeaway",
+            "headline": "Examples beat adjectives"
+          }
+        }
+      ],
+      "claims": [
+        {
+          "id": "c1",
+          "text": "Google's Gemini prompting guide recommends including examples in the prompt that show the model what a good response looks like.",
+          "type": "vendor_claim",
+          "sourceIds": [
+            "s1"
+          ]
+        },
+        {
+          "id": "c2",
+          "text": "Including examples helps the model follow the demonstrated pattern.",
+          "type": "vendor_claim",
+          "sourceIds": [
+            "s1",
+            "s2"
+          ]
+        }
+      ],
+      "sources": [
+        {
+          "id": "s1",
+          "url": "https://ai.google.dev/gemini-api/docs/prompting-strategies",
+          "publisher": "Google",
+          "title": "Prompt design strategies — Gemini API",
+          "verified": "2026-10-01"
+        },
+        {
+          "id": "s2",
+          "url": "https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices",
+          "publisher": "Anthropic",
+          "title": "Prompting best practices — Claude Platform Docs",
+          "verified": "2026-10-01"
+        }
+      ],
+      "cta": {
+        "text": "Follow for a new prompt technique every week.",
+        "action": "follow"
+      },
+      "demoInstructions": [],
+      "tags": [
+        "few-shot prompting",
+        "prompt tips",
+        "AI formatting"
+      ],
+      "hashtags": [
+        "#AI",
+        "#PromptEngineering",
+        "#LearnAI"
+      ]
+    },
+    {
+      "id": "retrieval-practice",
+      "title": "Make AI quiz you",
+      "series": "ai-in-30",
+      "pillar": "tutorial",
+      "kind": "evergreen",
+      "audience": "students preparing for exams",
+      "problem": "Students use AI to re-explain notes, which feels productive but doesn't build recall",
+      "question": "How should students use AI to actually remember material?",
+      "takeaway": "Ask AI to test you one question at a time, and answer from memory first.",
+      "durationSeconds": 40,
+      "viewerAction": "save",
+      "demoRequired": false,
+      "cover": "Let AI test you",
+      "hooks": [
+        {
+          "text": "Stop asking AI to explain your notes. Ask it to test you.",
+          "angle": "contrast",
+          "rationale": "Reverses a habit with a concrete alternative."
+        },
+        {
+          "text": "Use AI like a quiz partner, not a summary machine.",
+          "angle": "contrast",
+          "rationale": "Memorable framing."
+        },
+        {
+          "text": "Re-reading feels productive. Research suggests testing yourself works better.",
+          "angle": "myth",
+          "rationale": "Evidence-led hook; sourced in the script."
+        }
+      ],
+      "recommendedHook": 0,
+      "loop": "At the end, the exact way to ask it.",
+      "scenes": [
+        {
+          "role": "context",
+          "narration": "Re-reading feels productive. But a well-known 2006 study found that practising recall led to better retention days later than restudying the same material.",
+          "visual": {
+            "type": "compare",
+            "heading": "Study habits",
+            "leftLabel": "Re-reading",
+            "leftText": "Feels easy, fades faster",
+            "rightLabel": "Testing yourself",
+            "rightText": "Feels harder, sticks longer"
+          },
+          "claims": [
+            "c1"
+          ]
+        },
+        {
+          "role": "demo",
+          "narration": "So paste your notes and ask the AI to quiz you, one question at a time, and to tell you what you missed after each answer.",
+          "visual": {
+            "type": "prompt",
+            "label": "Prompt",
+            "text": "Here are my notes on [topic]. Ask me 5 questions, one at a time. Wait for my answer, then tell me what I missed."
+          }
+        },
+        {
+          "role": "explanation",
+          "narration": "Answer from memory before you look anything up. The effort of recalling is the point.",
+          "visual": {
+            "type": "title",
+            "kicker": "The rule",
+            "headline": "Recall first, check second"
+          },
+          "claims": [
+            "c2"
+          ]
+        },
+        {
+          "role": "takeaway",
+          "narration": "Let AI ask the questions. You do the remembering.",
+          "visual": {
+            "type": "title",
+            "kicker": "Takeaway",
+            "headline": "AI asks. You remember."
+          }
+        }
+      ],
+      "claims": [
+        {
+          "id": "c1",
+          "text": "Roediger and Karpicke (2006) found that taking tests on studied material produced better long-term retention than restudying it.",
+          "type": "confirmed_fact",
+          "sourceIds": [
+            "s1"
+          ]
+        },
+        {
+          "id": "c2",
+          "text": "Answer from memory before checking.",
+          "type": "advice",
+          "sourceIds": []
+        }
+      ],
+      "sources": [
+        {
+          "id": "s1",
+          "url": "https://doi.org/10.1111/j.1467-9280.2006.01693.x",
+          "publisher": "Psychological Science",
+          "title": "Test-Enhanced Learning (Roediger & Karpicke, 2006)",
+          "verified": null
+        }
+      ],
+      "cta": {
+        "text": "Save this for exam week.",
+        "action": "save"
+      },
+      "demoInstructions": [
+        "Optional: record your screen running the quiz prompt on your own (non-private) notes."
+      ],
+      "tags": [
+        "study with AI",
+        "exam tips",
+        "active recall"
+      ],
+      "hashtags": [
+        "#StudyTips",
+        "#AIforStudents",
+        "#LearnAI"
+      ]
+    },
+    {
+      "id": "meeting-notes-actions",
+      "title": "Meeting notes → action list",
+      "series": "one-tool-one-task",
+      "pillar": "tutorial",
+      "kind": "evergreen",
+      "audience": "working professionals and small-team leads",
+      "problem": "Tasks get lost inside messy meeting notes",
+      "question": "How can AI turn messy notes into clear action items?",
+      "takeaway": "Ask for a fixed format, and tell the AI to write 'unclear' instead of guessing.",
+      "durationSeconds": 45,
+      "viewerAction": "save",
+      "demoRequired": true,
+      "cover": "Notes → action list",
+      "hooks": [
+        {
+          "text": "Turn messy meeting notes into a clean action list with one prompt.",
+          "angle": "outcome",
+          "rationale": "Concrete, useful result."
+        },
+        {
+          "text": "Your meeting notes are hiding tasks you'll forget.",
+          "angle": "mistake",
+          "rationale": "Relatable risk."
+        },
+        {
+          "text": "One prompt to run after every meeting.",
+          "angle": "outcome",
+          "rationale": "Habit-forming framing."
+        }
+      ],
+      "recommendedHook": 0,
+      "loop": "And the last line stops it from guessing for you.",
+      "scenes": [
+        {
+          "role": "context",
+          "narration": "Raw notes mix decisions, ideas and tasks. The tasks are the part that gets lost.",
+          "visual": {
+            "type": "title",
+            "kicker": "The problem",
+            "headline": "Tasks hide in notes"
+          }
+        },
+        {
+          "role": "demo",
+          "narration": "Paste your notes and ask for every action item as owner, task and due date.",
+          "visual": {
+            "type": "prompt",
+            "label": "Prompt",
+            "text": "From these notes, list every action item as: owner — task — due date. If an owner or date is missing, write 'unclear' instead of guessing."
+          }
+        },
+        {
+          "role": "explanation",
+          "narration": "That last line matters. Telling the AI to write 'unclear' discourages it from inventing owners or deadlines.",
+          "visual": {
+            "type": "compare",
+            "heading": "Why 'unclear' matters",
+            "leftLabel": "Without it",
+            "leftText": "AI may fill gaps with guesses",
+            "rightLabel": "With it",
+            "rightText": "Gaps stay visible for you to fix"
+          },
+          "claims": [
+            "c1"
+          ]
+        },
+        {
+          "role": "takeaway",
+          "narration": "Fixed format in, clean list out. And never let it guess who owns a task.",
+          "visual": {
+            "type": "title",
+            "kicker": "Takeaway",
+            "headline": "Format + 'unclear' rule"
+          }
+        }
+      ],
+      "claims": [
+        {
+          "id": "c1",
+          "text": "Instructing the model to mark missing information as 'unclear' reduces invented details.",
+          "type": "advice",
+          "sourceIds": []
+        }
+      ],
+      "sources": [],
+      "cta": {
+        "text": "Follow for one practical AI workflow every week.",
+        "action": "follow"
+      },
+      "demoInstructions": [
+        "Record your screen pasting SAMPLE notes (no real names, clients or numbers) into your chatbot and showing the result.",
+        "Show the result exactly as produced — do not edit it to look better.",
+        "Upload the recording as a 'Real screen recording' asset and replace the demo scene's visual."
+      ],
+      "tags": [
+        "meeting notes",
+        "productivity",
+        "AI workflow"
+      ],
+      "hashtags": [
+        "#Productivity",
+        "#AItools",
+        "#WorkSmarter"
+      ]
+    },
+    {
+      "id": "private-data-check",
+      "title": "Check this before pasting work data",
+      "series": "myth-vs-reality",
+      "pillar": "experiment",
+      "kind": "evergreen",
+      "audience": "professionals and small-business owners",
+      "problem": "People paste client or personal data into chatbots without checking data settings",
+      "question": "Is it safe to paste work files into an AI chatbot?",
+      "takeaway": "Check the tool's data settings and your organisation's policy before pasting anything sensitive.",
+      "durationSeconds": 40,
+      "viewerAction": "share",
+      "demoRequired": true,
+      "cover": "Check before you paste",
+      "hooks": [
+        {
+          "text": "Before you paste a client file into a chatbot, check one setting.",
+          "angle": "mistake",
+          "rationale": "Specific, protective, practical."
+        },
+        {
+          "text": "Myth: what you type into a chatbot always stays private.",
+          "angle": "myth",
+          "rationale": "Challenges a risky assumption."
+        },
+        {
+          "text": "Your chats might be used to improve the model. Here's where to check.",
+          "angle": "outcome",
+          "rationale": "Clear payoff."
+        }
+      ],
+      "recommendedHook": 0,
+      "loop": "At the end, the three-part rule before you paste anything.",
+      "scenes": [
+        {
+          "role": "context",
+          "narration": "Many chatbots have settings that control whether your conversations can be used to improve their models. The defaults differ between tools and plans.",
+          "visual": {
+            "type": "title",
+            "kicker": "Know your settings",
+            "headline": "Defaults differ by tool and plan"
+          },
+          "claims": [
+            "c1"
+          ]
+        },
+        {
+          "role": "demo",
+          "narration": "Open the data or privacy settings in the tool you use and read what's switched on. OpenAI and Google both publish help pages on this.",
+          "visual": {
+            "type": "flow",
+            "heading": "Two-minute check",
+            "steps": [
+              "Open Settings",
+              "Find Data / Privacy",
+              "Read what's on",
+              "Change if needed"
+            ]
+          },
+          "claims": [
+            "c2"
+          ]
+        },
+        {
+          "role": "explanation",
+          "narration": "At work, your company's policy matters more than any setting. If it says no client data in public AI tools, follow it.",
+          "visual": {
+            "type": "bullets",
+            "heading": "Never paste without checking",
+            "items": [
+              "Client or customer data",
+              "Passwords and API keys",
+              "Private personal details"
+            ]
+          },
+          "claims": [
+            "c3"
+          ]
+        },
+        {
+          "role": "takeaway",
+          "narration": "Settings first, policy always, sensitive data never by default.",
+          "visual": {
+            "type": "title",
+            "kicker": "Takeaway",
+            "headline": "Check settings. Follow policy."
+          }
+        }
+      ],
+      "claims": [
+        {
+          "id": "c1",
+          "text": "Chatbot providers offer data controls that determine whether conversations may be used to improve models; defaults vary by product and plan.",
+          "type": "confirmed_fact",
+          "sourceIds": [
+            "s1",
+            "s2"
+          ]
+        },
+        {
+          "id": "c2",
+          "text": "OpenAI and Google publish help pages describing these data controls.",
+          "type": "confirmed_fact",
+          "sourceIds": [
+            "s1",
+            "s2"
+          ]
+        },
+        {
+          "id": "c3",
+          "text": "Follow your organisation's AI policy for client data.",
+          "type": "advice",
+          "sourceIds": []
+        }
+      ],
+      "sources": [
+        {
+          "id": "s1",
+          "url": "https://help.openai.com/en/articles/7730893-data-controls-in-chatgpt",
+          "publisher": "OpenAI",
+          "title": "Data controls in ChatGPT — OpenAI Help Center",
+          "verified": null
+        },
+        {
+          "id": "s2",
+          "url": "https://support.google.com/gemini/answer/13594961",
+          "publisher": "Google",
+          "title": "Gemini Apps Privacy Hub",
+          "verified": "2026-10-01"
+        }
+      ],
+      "cta": {
+        "text": "Share this with a colleague who uses AI at work.",
+        "action": "share"
+      },
+      "demoInstructions": [
+        "Screen-record the data/privacy settings page of the tool you actually use, on the day you publish.",
+        "Check the recording shows no email address, workspace name or chat titles; crop or blur if it does."
+      ],
+      "tags": [
+        "AI privacy",
+        "AI at work",
+        "data safety"
+      ],
+      "hashtags": [
+        "#AIprivacy",
+        "#AIatWork",
+        "#LearnAI"
+      ]
+    },
+    {
+      "id": "rag-explained",
+      "title": "RAG in 30 seconds",
+      "series": "ai-in-30",
+      "pillar": "tutorial",
+      "kind": "evergreen",
+      "audience": "professionals evaluating 'chat with your documents' tools",
+      "problem": "People assume document chatbots read every file in full",
+      "question": "How do AI tools answer questions about my documents?",
+      "takeaway": "Document chatbots search first, then answer — ask them to show where each fact came from.",
+      "durationSeconds": 40,
+      "viewerAction": "save",
+      "demoRequired": false,
+      "cover": "How 'chat with docs' works",
+      "hooks": [
+        {
+          "text": "How do AI tools answer questions about your own documents?",
+          "angle": "question",
+          "rationale": "Directly useful for workplace tools."
+        },
+        {
+          "text": "AI isn't reading your whole folder. It's searching it first.",
+          "angle": "contrast",
+          "rationale": "Corrects a common misconception."
+        },
+        {
+          "text": "RAG, explained in 30 seconds.",
+          "angle": "outcome",
+          "rationale": "Names the jargon and promises a quick payoff."
+        }
+      ],
+      "recommendedHook": 1,
+      "loop": "At the end, the one request that catches wrong answers.",
+      "scenes": [
+        {
+          "role": "context",
+          "narration": "Many 'chat with your documents' tools use a technique called retrieval-augmented generation, or RAG.",
+          "visual": {
+            "type": "title",
+            "kicker": "The jargon",
+            "headline": "RAG = search, then answer"
+          }
+        },
+        {
+          "role": "explanation",
+          "narration": "First, a search step finds the passages most related to your question. Then the model writes an answer using those passages.",
+          "visual": {
+            "type": "flow",
+            "heading": "How RAG works",
+            "steps": [
+              "Your question",
+              "Search your documents",
+              "Pick relevant passages",
+              "AI writes the answer"
+            ]
+          },
+          "claims": [
+            "c1"
+          ]
+        },
+        {
+          "role": "explanation",
+          "narration": "The approach was described in a 2020 research paper by Lewis and colleagues.",
+          "visual": {
+            "type": "stat",
+            "value": "2020",
+            "label": "RAG paper by Lewis et al. (arXiv 2005.11401)"
+          },
+          "claims": [
+            "c2"
+          ]
+        },
+        {
+          "role": "takeaway",
+          "narration": "If the search step misses the right page, the answer can still be wrong. So ask the tool to quote where each fact came from.",
+          "visual": {
+            "type": "title",
+            "kicker": "Takeaway",
+            "headline": "Ask: where did that come from?"
+          },
+          "claims": [
+            "c3"
+          ]
+        }
+      ],
+      "claims": [
+        {
+          "id": "c1",
+          "text": "Retrieval-augmented generation combines a retrieval step that finds relevant passages with a generator that produces the answer.",
+          "type": "confirmed_fact",
+          "sourceIds": [
+            "s1"
+          ]
+        },
+        {
+          "id": "c2",
+          "text": "RAG was introduced in a 2020 paper by Lewis et al.",
+          "type": "confirmed_fact",
+          "sourceIds": [
+            "s1"
+          ]
+        },
+        {
+          "id": "c3",
+          "text": "Ask document chatbots to cite where each fact came from.",
+          "type": "advice",
+          "sourceIds": []
+        }
+      ],
+      "sources": [
+        {
+          "id": "s1",
+          "url": "https://arxiv.org/abs/2005.11401",
+          "publisher": "arXiv",
+          "title": "Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks (Lewis et al., 2020)",
+          "verified": "2026-10-01"
+        }
+      ],
+      "cta": {
+        "text": "Follow for AI jargon explained simply.",
+        "action": "follow"
+      },
+      "demoInstructions": [],
+      "tags": [
+        "RAG",
+        "AI explained",
+        "chat with documents"
+      ],
+      "hashtags": [
+        "#AI",
+        "#LearnAI",
+        "#AIexplained"
+      ]
+    },
+    {
+      "id": "ai-detector-myth",
+      "title": "AI detectors aren't proof",
+      "series": "myth-vs-reality",
+      "pillar": "experiment",
+      "kind": "evergreen",
+      "audience": "students and teachers",
+      "problem": "Students fear, and teachers rely on, AI-detector scores as proof",
+      "question": "Can an AI detector prove someone used AI?",
+      "takeaway": "Treat detector scores as a weak signal, not proof — process evidence matters more.",
+      "durationSeconds": 40,
+      "viewerAction": "share",
+      "demoRequired": false,
+      "cover": "Detector ≠ proof",
+      "hooks": [
+        {
+          "text": "Myth: an AI detector can prove a student used ChatGPT.",
+          "angle": "myth",
+          "rationale": "High-stakes, relevant to students."
+        },
+        {
+          "text": "Even OpenAI pulled its own AI-text detector. Here's why that matters.",
+          "angle": "news",
+          "rationale": "Surprising, sourced fact."
+        },
+        {
+          "text": "An AI-detector score is not proof. Here's what to keep instead.",
+          "angle": "outcome",
+          "rationale": "Gives students a practical defence."
+        }
+      ],
+      "recommendedHook": 0,
+      "loop": "At the end, what protects you better than any score.",
+      "scenes": [
+        {
+          "role": "context",
+          "narration": "Reality: OpenAI launched an AI-text classifier in 2023, then withdrew it that July, citing its low rate of accuracy.",
+          "visual": {
+            "type": "compare",
+            "heading": "Myth vs reality",
+            "leftLabel": "Myth",
+            "leftText": "Detectors prove AI use",
+            "rightLabel": "Reality",
+            "rightText": "OpenAI withdrew its own detector over low accuracy"
+          },
+          "claims": [
+            "c1"
+          ]
+        },
+        {
+          "role": "explanation",
+          "narration": "A detector gives a guess, not a fact. Human writing can be flagged, and edited AI text can pass.",
+          "visual": {
+            "type": "title",
+            "kicker": "Remember",
+            "headline": "A score is a guess, not proof"
+          },
+          "claims": [
+            "c2"
+          ]
+        },
+        {
+          "role": "demo",
+          "narration": "If you're a student, keep your process: drafts, notes and version history show how your work developed.",
+          "visual": {
+            "type": "bullets",
+            "heading": "Keep your process",
+            "items": [
+              "Early drafts",
+              "Notes and sources",
+              "Document version history"
+            ]
+          },
+          "claims": [
+            "c3"
+          ]
+        },
+        {
+          "role": "takeaway",
+          "narration": "Detector scores are a weak signal. Evidence of your process is much stronger.",
+          "visual": {
+            "type": "title",
+            "kicker": "Takeaway",
+            "headline": "Keep drafts. Keep history."
+          }
+        }
+      ],
+      "claims": [
+        {
+          "id": "c1",
+          "text": "OpenAI made its AI text classifier unavailable in July 2023 due to its low rate of accuracy.",
+          "type": "confirmed_fact",
+          "sourceIds": [
+            "s1"
+          ]
+        },
+        {
+          "id": "c2",
+          "text": "AI-text detectors can produce false positives and false negatives.",
+          "type": "confirmed_fact",
+          "sourceIds": [
+            "s1"
+          ]
+        },
+        {
+          "id": "c3",
+          "text": "Keep drafts and version history as evidence of your writing process.",
+          "type": "advice",
+          "sourceIds": []
+        }
+      ],
+      "sources": [
+        {
+          "id": "s1",
+          "url": "https://openai.com/index/new-ai-classifier-for-indicating-ai-written-text/",
+          "publisher": "OpenAI",
+          "title": "New AI classifier for indicating AI-written text (with July 2023 update)",
+          "verified": null
+        }
+      ],
+      "cta": {
+        "text": "Share this with a student who needs it.",
+        "action": "share"
+      },
+      "demoInstructions": [],
+      "tags": [
+        "AI detector",
+        "students",
+        "academic integrity"
+      ],
+      "hashtags": [
+        "#AIforStudents",
+        "#AImyths",
+        "#StudyTips"
+      ]
+    },
+    {
+      "id": "agents-explained",
+      "title": "Workflow vs agent",
+      "series": "ai-in-30",
+      "pillar": "tutorial",
+      "kind": "evergreen",
+      "audience": "professionals hearing 'AI agents' at work",
+      "problem": "'Agent' is used for any automation, causing confusion",
+      "question": "What actually makes something an AI agent?",
+      "takeaway": "Agents decide their own next steps — useful, but keep human approval for important actions.",
+      "durationSeconds": 40,
+      "viewerAction": "follow",
+      "demoRequired": false,
+      "cover": "What makes an AI agent?",
+      "hooks": [
+        {
+          "text": "Everyone says 'AI agents'. What actually makes something an agent?",
+          "angle": "question",
+          "rationale": "Timely jargon, clear answer."
+        },
+        {
+          "text": "Not every AI automation is an agent.",
+          "angle": "myth",
+          "rationale": "Corrects loose usage."
+        },
+        {
+          "text": "Workflow versus agent, in 30 seconds.",
+          "angle": "contrast",
+          "rationale": "Sets up the comparison."
+        }
+      ],
+      "recommendedHook": 0,
+      "loop": "At the end, the one safety step you should never skip.",
+      "scenes": [
+        {
+          "role": "explanation",
+          "narration": "Anthropic draws a useful line. In a workflow, the steps are fixed in code. In an agent, the model decides its next step and which tools to use.",
+          "visual": {
+            "type": "compare",
+            "heading": "Anthropic's distinction",
+            "leftLabel": "Workflow",
+            "leftText": "Steps fixed in code: do A, then B, then C",
+            "rightLabel": "Agent",
+            "rightText": "The model chooses its next step and its tools"
+          },
+          "claims": [
+            "c1"
+          ]
+        },
+        {
+          "role": "explanation",
+          "narration": "Example: a workflow always summarises an email, then files it. An agent might decide to check your calendar first.",
+          "visual": {
+            "type": "flow",
+            "heading": "Agent example",
+            "steps": [
+              "Read email",
+              "Decide: check calendar?",
+              "Draft a reply",
+              "Ask you to approve"
+            ]
+          }
+        },
+        {
+          "role": "takeaway",
+          "narration": "Agents are more flexible but less predictable. For anything important, keep a human approval step.",
+          "visual": {
+            "type": "title",
+            "kicker": "Takeaway",
+            "headline": "Flexible, so keep a human check"
+          },
+          "claims": [
+            "c2"
+          ]
+        }
+      ],
+      "claims": [
+        {
+          "id": "c1",
+          "text": "Anthropic defines workflows as LLMs and tools orchestrated through predefined code paths, and agents as systems where LLMs dynamically direct their own processes and tool usage.",
+          "type": "confirmed_fact",
+          "sourceIds": [
+            "s1"
+          ]
+        },
+        {
+          "id": "c2",
+          "text": "Keep human approval for important agent actions.",
+          "type": "advice",
+          "sourceIds": []
+        }
+      ],
+      "sources": [
+        {
+          "id": "s1",
+          "url": "https://www.anthropic.com/engineering/building-effective-agents",
+          "publisher": "Anthropic",
+          "title": "Building effective agents",
+          "verified": "2026-10-01"
+        }
+      ],
+      "cta": {
+        "text": "Follow so AI jargon never confuses you again.",
+        "action": "follow"
+      },
+      "demoInstructions": [],
+      "tags": [
+        "AI agents",
+        "AI explained",
+        "automation"
+      ],
+      "hashtags": [
+        "#AIagents",
+        "#LearnAI",
+        "#AI"
+      ]
+    },
+    {
+      "id": "temperature-explained",
+      "title": "Temperature, explained",
+      "series": "ai-in-30",
+      "pillar": "tutorial",
+      "kind": "evergreen",
+      "audience": "intermediate users trying AI playgrounds and APIs",
+      "problem": "People see a 'temperature' slider and don't know what it does",
+      "question": "What does the temperature setting do?",
+      "takeaway": "Lower temperature for consistent answers, higher for creative variety.",
+      "durationSeconds": 35,
+      "viewerAction": "save",
+      "demoRequired": false,
+      "cover": "The temperature slider",
+      "hooks": [
+        {
+          "text": "What does the 'temperature' slider in AI tools actually do?",
+          "angle": "question",
+          "rationale": "Answers a concrete UI question."
+        },
+        {
+          "text": "One setting controls how creative or predictable AI is.",
+          "angle": "outcome",
+          "rationale": "Clear payoff."
+        },
+        {
+          "text": "Same prompt, different answers every time? This is why.",
+          "angle": "question",
+          "rationale": "Relatable observation."
+        }
+      ],
+      "recommendedHook": 0,
+      "loop": "At the end, which setting you should use for what.",
+      "scenes": [
+        {
+          "role": "explanation",
+          "narration": "Temperature controls how random the model's word choices are while it writes.",
+          "visual": {
+            "type": "title",
+            "kicker": "In one line",
+            "headline": "Temperature = randomness"
+          },
+          "claims": [
+            "c1"
+          ]
+        },
+        {
+          "role": "explanation",
+          "narration": "Anthropic's glossary says higher temperatures lead to more creative and diverse outputs, and lower ones to more consistent outputs.",
+          "visual": {
+            "type": "compare",
+            "heading": "Temperature",
+            "leftLabel": "Low",
+            "leftText": "Consistent, focused answers",
+            "rightLabel": "High",
+            "rightText": "More varied, creative answers"
+          },
+          "claims": [
+            "c2"
+          ]
+        },
+        {
+          "role": "takeaway",
+          "narration": "Use low for facts, code and data extraction. Try higher for brainstorming names or ideas.",
+          "visual": {
+            "type": "bullets",
+            "heading": "When to use what",
+            "items": [
+              "Low: facts, code, extraction",
+              "High: brainstorming, names, ideas"
+            ]
+          },
+          "claims": [
+            "c3"
+          ]
+        }
+      ],
+      "claims": [
+        {
+          "id": "c1",
+          "text": "Temperature is a parameter that controls the randomness of a model's predictions during text generation.",
+          "type": "confirmed_fact",
+          "sourceIds": [
+            "s1"
+          ]
+        },
+        {
+          "id": "c2",
+          "text": "Higher temperatures produce more creative and diverse outputs; lower temperatures produce more consistent outputs.",
+          "type": "vendor_claim",
+          "sourceIds": [
+            "s1"
+          ]
+        },
+        {
+          "id": "c3",
+          "text": "Use low temperature for factual work and higher for brainstorming.",
+          "type": "advice",
+          "sourceIds": []
+        }
+      ],
+      "sources": [
+        {
+          "id": "s1",
+          "url": "https://platform.claude.com/docs/en/about-claude/glossary",
+          "publisher": "Anthropic",
+          "title": "Glossary — Claude Platform Docs",
+          "verified": "2026-10-01"
+        }
+      ],
+      "cta": {
+        "text": "Save this for when you try an AI playground.",
+        "action": "save"
+      },
+      "demoInstructions": [],
+      "tags": [
+        "temperature",
+        "AI settings",
+        "AI explained"
+      ],
+      "hashtags": [
+        "#AI",
+        "#LearnAI",
+        "#AItips"
+      ]
+    },
+    {
+      "id": "next-token",
+      "title": "What an LLM really does",
+      "series": "ai-in-30",
+      "pillar": "tutorial",
+      "kind": "evergreen",
+      "audience": "complete beginners",
+      "problem": "Beginners imagine chatbots look answers up like a search engine",
+      "question": "How does a large language model produce an answer?",
+      "takeaway": "LLMs generate text one token at a time, so verify facts instead of assuming they were looked up.",
+      "durationSeconds": 35,
+      "viewerAction": "follow",
+      "demoRequired": false,
+      "cover": "AI writes one token at a time",
+      "hooks": [
+        {
+          "text": "A chatbot doesn't look up your answer. It writes it, one piece at a time.",
+          "angle": "contrast",
+          "rationale": "Core mental model for beginners."
+        },
+        {
+          "text": "What is a large language model actually doing when it answers you?",
+          "angle": "question",
+          "rationale": "Direct beginner question."
+        },
+        {
+          "text": "The one-sentence explanation of how ChatGPT-style AI works.",
+          "angle": "outcome",
+          "rationale": "Promises simplicity."
+        }
+      ],
+      "recommendedHook": 0,
+      "loop": "And at the end, why that matters for you.",
+      "scenes": [
+        {
+          "role": "explanation",
+          "narration": "Models like GPT-3 were described by their creators as autoregressive language models. In plain words: they predict the next piece of text, again and again.",
+          "visual": {
+            "type": "flow",
+            "heading": "Autoregressive = one step at a time",
+            "steps": [
+              "Read the text so far",
+              "Predict the next token",
+              "Add it",
+              "Repeat"
+            ]
+          },
+          "claims": [
+            "c1"
+          ]
+        },
+        {
+          "role": "explanation",
+          "narration": "Unless a tool adds a search step, the model isn't looking anything up. It's generating likely text from what it learned.",
+          "visual": {
+            "type": "compare",
+            "heading": "Not a search engine",
+            "leftLabel": "Search engine",
+            "leftText": "Finds existing pages",
+            "rightLabel": "Language model",
+            "rightText": "Generates new text, token by token"
+          },
+          "claims": [
+            "c2"
+          ]
+        },
+        {
+          "role": "takeaway",
+          "narration": "That's why it can sound right and still be wrong. For facts, check a source.",
+          "visual": {
+            "type": "title",
+            "kicker": "Takeaway",
+            "headline": "Sounds right ≠ is right"
+          },
+          "claims": [
+            "c3"
+          ]
+        }
+      ],
+      "claims": [
+        {
+          "id": "c1",
+          "text": "The GPT-3 paper describes GPT-3 as an autoregressive language model.",
+          "type": "confirmed_fact",
+          "sourceIds": [
+            "s1"
+          ]
+        },
+        {
+          "id": "c2",
+          "text": "Without a retrieval or search step, a language model generates text from its trained parameters rather than looking up documents.",
+          "type": "confirmed_fact",
+          "sourceIds": [
+            "s1",
+            "s2"
+          ]
+        },
+        {
+          "id": "c3",
+          "text": "Verify factual answers against a source.",
+          "type": "advice",
+          "sourceIds": []
+        }
+      ],
+      "sources": [
+        {
+          "id": "s1",
+          "url": "https://arxiv.org/abs/2005.14165",
+          "publisher": "arXiv",
+          "title": "Language Models are Few-Shot Learners (Brown et al., 2020)",
+          "verified": "2026-10-01"
+        },
+        {
+          "id": "s2",
+          "url": "https://arxiv.org/abs/2005.11401",
+          "publisher": "arXiv",
+          "title": "Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks (Lewis et al., 2020)",
+          "verified": "2026-10-01"
+        }
+      ],
+      "cta": {
+        "text": "Follow for AI basics that actually make sense.",
+        "action": "follow"
+      },
+      "demoInstructions": [],
+      "tags": [
+        "how ChatGPT works",
+        "LLM explained",
+        "AI basics"
+      ],
+      "hashtags": [
+        "#AI",
+        "#LearnAI",
+        "#AIexplained"
+      ]
+    },
+    {
+      "id": "study-plan-syllabus",
+      "title": "Exam plan from your syllabus",
+      "series": "one-tool-one-task",
+      "pillar": "tutorial",
+      "kind": "evergreen",
+      "audience": "students with an upcoming exam",
+      "problem": "Students don't know how to split a syllabus into a realistic plan",
+      "question": "Can AI make a realistic study plan from my syllabus?",
+      "takeaway": "Give AI your real constraints — exam date, hours per day, weak topics — and it plans around them.",
+      "durationSeconds": 45,
+      "viewerAction": "save",
+      "demoRequired": true,
+      "cover": "Syllabus → study plan",
+      "hooks": [
+        {
+          "text": "Turn your syllabus into a day-by-day exam plan with one prompt.",
+          "angle": "outcome",
+          "rationale": "Concrete student outcome."
+        },
+        {
+          "text": "Most AI study plans fail because they skip one detail: your real schedule.",
+          "angle": "mistake",
+          "rationale": "Explains why generic plans fail."
+        },
+        {
+          "text": "Exam in three weeks? Build your plan like this.",
+          "angle": "outcome",
+          "rationale": "Time-pressured, relatable."
+        }
+      ],
+      "recommendedHook": 1,
+      "loop": "At the end, the detail that makes the plan fit your life.",
+      "scenes": [
+        {
+          "role": "context",
+          "narration": "Ask for 'a study plan' and you get something generic. The AI doesn't know your exam date or how much time you have.",
+          "visual": {
+            "type": "prompt",
+            "label": "Before",
+            "text": "Make me a study plan for physics."
+          }
+        },
+        {
+          "role": "demo",
+          "narration": "Give it your syllabus, your exam date, your hours per day, and your weakest topics. Ask for review days too.",
+          "visual": {
+            "type": "prompt",
+            "label": "After",
+            "text": "Here's my syllabus. Exam: [date]. I can study [2] hours on weekdays, [4] on weekends. Weak topics: [list]. Make a day-by-day plan with review days. Hardest topics first."
+          }
+        },
+        {
+          "role": "explanation",
+          "narration": "Then check it: does it fit your real week? If not, tell it what changed and ask it to adjust.",
+          "visual": {
+            "type": "flow",
+            "heading": "Keep it realistic",
+            "steps": [
+              "Get the plan",
+              "Check against your week",
+              "Ask it to adjust"
+            ]
+          }
+        },
+        {
+          "role": "takeaway",
+          "narration": "A plan is only useful if it fits your life. Give the AI your real limits.",
+          "visual": {
+            "type": "title",
+            "kicker": "Takeaway",
+            "headline": "Real limits in, real plan out"
+          }
+        }
+      ],
+      "claims": [],
+      "sources": [],
+      "cta": {
+        "text": "Save this and use it tonight.",
+        "action": "save"
+      },
+      "demoInstructions": [
+        "Screen-record the prompt with a real but non-private syllabus (e.g. a public course outline).",
+        "Show the plan the AI actually produced, unedited."
+      ],
+      "tags": [
+        "study plan",
+        "AI for students",
+        "exam prep"
+      ],
+      "hashtags": [
+        "#StudyTips",
+        "#AIforStudents",
+        "#ExamPrep"
+      ]
+    },
+    {
+      "id": "email-three-tones",
+      "title": "One email, three tones",
+      "series": "prompt-before-after",
+      "pillar": "tutorial",
+      "kind": "evergreen",
+      "audience": "working professionals",
+      "problem": "AI rewrites change facts or sound robotic",
+      "question": "How do I use AI to rewrite an email without it changing what I said?",
+      "takeaway": "Ask for three tones and add 'keep all facts unchanged'.",
+      "durationSeconds": 35,
+      "viewerAction": "save",
+      "demoRequired": false,
+      "cover": "Rewrite without new facts",
+      "hooks": [
+        {
+          "text": "Using AI to rewrite emails? Add these four words.",
+          "angle": "outcome",
+          "rationale": "Tiny change, clear benefit."
+        },
+        {
+          "text": "AI email rewrites sometimes add things you never said.",
+          "angle": "mistake",
+          "rationale": "Real risk, simple fix."
+        },
+        {
+          "text": "Get three versions of your email and pick the best one.",
+          "angle": "outcome",
+          "rationale": "Practical technique."
+        }
+      ],
+      "recommendedHook": 1,
+      "loop": "At the end, the four words that stop it inventing things.",
+      "scenes": [
+        {
+          "role": "context",
+          "narration": "When you ask AI to 'improve' an email, it can quietly add promises, dates or details you never wrote.",
+          "visual": {
+            "type": "prompt",
+            "label": "Before",
+            "text": "Make this email better."
+          }
+        },
+        {
+          "role": "demo",
+          "narration": "Instead, ask for three versions, formal, friendly and very short, and say: keep all facts unchanged.",
+          "visual": {
+            "type": "prompt",
+            "label": "After",
+            "text": "Rewrite this email in 3 versions: formal, friendly and very short. Keep all facts unchanged. Don't add new commitments."
+          }
+        },
+        {
+          "role": "explanation",
+          "narration": "Then you choose. Reading three options side by side makes it easier to see the tone you actually want.",
+          "visual": {
+            "type": "bullets",
+            "heading": "You get to choose",
+            "items": [
+              "Formal",
+              "Friendly",
+              "Very short"
+            ]
+          }
+        },
+        {
+          "role": "takeaway",
+          "narration": "Ask for options, and lock the facts.",
+          "visual": {
+            "type": "title",
+            "kicker": "Takeaway",
+            "headline": "Options in. Facts locked."
+          }
+        }
+      ],
+      "claims": [],
+      "sources": [],
+      "cta": {
+        "text": "Follow for one AI writing tip a week.",
+        "action": "follow"
+      },
+      "demoInstructions": [],
+      "tags": [
+        "email writing",
+        "AI at work",
+        "prompt tips"
+      ],
+      "hashtags": [
+        "#AIatWork",
+        "#Productivity",
+        "#AItips"
+      ]
+    },
+    {
+      "id": "plan-checklist",
+      "title": "Before you pay for an AI plan",
+      "series": "free-vs-paid",
+      "pillar": "experiment",
+      "kind": "evergreen",
+      "audience": "students, creators and small-business owners on a budget",
+      "problem": "People pay for AI subscriptions without checking what they'll actually use",
+      "question": "Should I pay for an AI subscription?",
+      "takeaway": "Compare limits, models, data terms and the features you'd really use — on the official pricing page, on the day you decide.",
+      "durationSeconds": 45,
+      "viewerAction": "save",
+      "demoRequired": true,
+      "cover": "Free vs paid: 4 checks",
+      "hooks": [
+        {
+          "text": "Before you pay for an AI subscription, check these four things.",
+          "angle": "outcome",
+          "rationale": "Practical buying checklist."
+        },
+        {
+          "text": "Free versus paid AI: what usually changes, and what doesn't.",
+          "angle": "contrast",
+          "rationale": "Comparison framing for the series."
+        },
+        {
+          "text": "Don't upgrade your AI plan for a feature you won't use.",
+          "angle": "mistake",
+          "rationale": "Saves money."
+        }
+      ],
+      "recommendedHook": 0,
+      "loop": "Stay for the one question that decides it for you.",
+      "scenes": [
+        {
+          "role": "context",
+          "narration": "Plans change often, so don't trust old videos, including this one. Check the official pricing page on the day you decide.",
+          "visual": {
+            "type": "title",
+            "kicker": "First rule",
+            "headline": "Check today's pricing page"
+          }
+        },
+        {
+          "role": "explanation",
+          "narration": "Look at four things: usage limits, which models you get, how your data is handled, and the specific features included.",
+          "visual": {
+            "type": "bullets",
+            "heading": "Compare these four",
+            "items": [
+              "Usage limits",
+              "Which models",
+              "Data and privacy terms",
+              "Features you'd actually use"
+            ]
+          },
+          "claims": [
+            "c1"
+          ]
+        },
+        {
+          "role": "demo",
+          "narration": "Then test the free plan with your real tasks for a week. Upgrade only if you keep hitting a limit that matters.",
+          "visual": {
+            "type": "flow",
+            "heading": "Decide with evidence",
+            "steps": [
+              "Use the free plan for a week",
+              "Note the limits you hit",
+              "Upgrade only if it matters"
+            ]
+          },
+          "claims": [
+            "c2"
+          ]
+        },
+        {
+          "role": "takeaway",
+          "narration": "Pay for the limit you keep hitting, not for the hype.",
+          "visual": {
+            "type": "title",
+            "kicker": "Takeaway",
+            "headline": "Pay for the limit you hit"
+          }
+        }
+      ],
+      "claims": [
+        {
+          "id": "c1",
+          "text": "Consumer AI plans differ in usage limits, model access, data terms and features; compare them on official pricing pages.",
+          "type": "advice",
+          "sourceIds": [
+            "s1",
+            "s2"
+          ]
+        },
+        {
+          "id": "c2",
+          "text": "Trial the free tier with your real tasks before upgrading.",
+          "type": "advice",
+          "sourceIds": []
+        }
+      ],
+      "sources": [
+        {
+          "id": "s1",
+          "url": "https://claude.com/pricing",
+          "publisher": "Anthropic",
+          "title": "Plans & Pricing — Claude",
+          "verified": "2026-10-01"
+        },
+        {
+          "id": "s2",
+          "url": "https://gemini.google/subscriptions/",
+          "publisher": "Google",
+          "title": "Google AI subscriptions",
+          "verified": "2026-10-01"
+        }
+      ],
+      "cta": {
+        "text": "Save this before your next subscription decision.",
+        "action": "save"
+      },
+      "demoInstructions": [
+        "Screen-record the official pricing pages on the day you publish and show the date on screen.",
+        "Do not state any specific price or limit in narration unless it is visible in the recording."
+      ],
+      "tags": [
+        "AI subscription",
+        "free vs paid",
+        "AI tools"
+      ],
+      "hashtags": [
+        "#AItools",
+        "#FreeVsPaid",
+        "#LearnAI"
+      ]
+    },
+    {
+      "id": "image-prompt-structure",
+      "title": "Better AI image prompts",
+      "series": "prompt-before-after",
+      "pillar": "tutorial",
+      "kind": "evergreen",
+      "audience": "creators and small-business owners making visuals",
+      "problem": "Image prompts like 'a nice poster' give random results",
+      "question": "How do I write a better AI image prompt?",
+      "takeaway": "Describe subject, setting, style, lighting and framing — one line each.",
+      "durationSeconds": 40,
+      "viewerAction": "save",
+      "demoRequired": false,
+      "cover": "5-part image prompt",
+      "hooks": [
+        {
+          "text": "'A nice poster' is why your AI images look random.",
+          "angle": "mistake",
+          "rationale": "Names the cause."
+        },
+        {
+          "text": "Four details that make AI image prompts work better.",
+          "angle": "outcome",
+          "rationale": "Clear, countable payoff."
+        },
+        {
+          "text": "Before vs after: the same image idea, described properly.",
+          "angle": "contrast",
+          "rationale": "Visual comparison."
+        }
+      ],
+      "recommendedHook": 1,
+      "loop": "At the end, the one rule you must follow when you post.",
+      "scenes": [
+        {
+          "role": "context",
+          "narration": "Short image prompts leave most decisions to the model, so results feel random.",
+          "visual": {
+            "type": "prompt",
+            "label": "Before",
+            "text": "A nice poster for my cafe."
+          }
+        },
+        {
+          "role": "explanation",
+          "narration": "Describe four things: the subject and setting, the style, the lighting, and the framing.",
+          "visual": {
+            "type": "bullets",
+            "heading": "Describe four things",
+            "items": [
+              "Subject and setting",
+              "Style",
+              "Lighting",
+              "Framing"
+            ]
+          }
+        },
+        {
+          "role": "demo",
+          "narration": "For example: a steaming cup of masala chai on a wooden counter, flat illustration style, warm morning light, close-up, space at the top for text.",
+          "visual": {
+            "type": "prompt",
+            "label": "After",
+            "text": "A steaming cup of masala chai on a wooden counter. Flat illustration style. Warm morning light. Close-up, with empty space at the top for text."
+          }
+        },
+        {
+          "role": "takeaway",
+          "narration": "And if you post AI-generated images, label them as AI-generated.",
+          "visual": {
+            "type": "title",
+            "kicker": "Takeaway",
+            "headline": "Describe it. Then label it."
+          },
+          "claims": [
+            "c1"
+          ]
+        }
+      ],
+      "claims": [
+        {
+          "id": "c1",
+          "text": "Label AI-generated images when you publish them.",
+          "type": "advice",
+          "sourceIds": []
+        }
+      ],
+      "sources": [],
+      "cta": {
+        "text": "Save this for your next design.",
+        "action": "save"
+      },
+      "demoInstructions": [],
+      "tags": [
+        "AI images",
+        "image prompts",
+        "small business marketing"
+      ],
+      "hashtags": [
+        "#AIart",
+        "#AItools",
+        "#SmallBusiness"
+      ]
+    },
+    {
+      "id": "faq-reply-prompt",
+      "title": "A reusable customer-reply prompt",
+      "series": "build-this",
+      "pillar": "tutorial",
+      "kind": "evergreen",
+      "audience": "small-business owners answering customer messages",
+      "problem": "Owners retype the same answers, and AI replies can invent policies",
+      "question": "How can a small business use AI for customer replies safely?",
+      "takeaway": "Give the AI only your real facts, and tell it what to say when the answer isn't there.",
+      "durationSeconds": 50,
+      "viewerAction": "save",
+      "demoRequired": true,
+      "cover": "Build: customer-reply prompt",
+      "hooks": [
+        {
+          "text": "Small business? Build this reusable AI customer-reply prompt.",
+          "angle": "outcome",
+          "rationale": "Direct, useful build."
+        },
+        {
+          "text": "The risk with AI customer replies: it can invent your policies.",
+          "angle": "mistake",
+          "rationale": "Names the risk the build solves."
+        },
+        {
+          "text": "Answer repeat customer questions faster, without made-up answers.",
+          "angle": "outcome",
+          "rationale": "Benefit plus safety."
+        }
+      ],
+      "recommendedHook": 1,
+      "loop": "And at the end, the step you can never skip.",
+      "scenes": [
+        {
+          "role": "context",
+          "narration": "If you just ask AI to reply to a customer, it may guess your opening hours, prices or refund policy.",
+          "visual": {
+            "type": "title",
+            "kicker": "The risk",
+            "headline": "AI may guess your policies"
+          }
+        },
+        {
+          "role": "demo",
+          "narration": "So write one prompt with your real facts, and a rule for anything that isn't in them.",
+          "visual": {
+            "type": "prompt",
+            "label": "Reusable prompt",
+            "text": "You reply to customer messages for [business]. Use ONLY these facts: [hours, prices, delivery, refunds]. If the answer isn't in the facts, say you'll check and reply soon. Friendly, under 60 words."
+          }
+        },
+        {
+          "role": "explanation",
+          "narration": "Save it as a note or a custom instruction. Update the facts whenever something changes.",
+          "visual": {
+            "type": "flow",
+            "heading": "Set it up once",
+            "steps": [
+              "Write your facts",
+              "Save the prompt",
+              "Paste each message",
+              "Review before sending"
+            ]
+          }
+        },
+        {
+          "role": "takeaway",
+          "narration": "And always read the reply before you send it. You're still the one answering.",
+          "visual": {
+            "type": "title",
+            "kicker": "Takeaway",
+            "headline": "Your facts only. You send it."
+          }
+        }
+      ],
+      "claims": [],
+      "sources": [],
+      "cta": {
+        "text": "Save this and set it up today.",
+        "action": "save"
+      },
+      "demoInstructions": [
+        "Record your screen with a fictional business's facts (not a real customer's message).",
+        "Show one answer that is in the facts and one that isn't, so viewers see the 'I'll check' rule work — only if it actually works in your test."
+      ],
+      "tags": [
+        "small business AI",
+        "customer service",
+        "AI prompt template"
+      ],
+      "hashtags": [
+        "#SmallBusiness",
+        "#AItools",
+        "#AIforBusiness"
+      ]
+    },
+    {
+      "id": "explain-like-12",
+      "title": "Build a patient AI tutor",
+      "series": "build-this",
+      "pillar": "tutorial",
+      "kind": "evergreen",
+      "audience": "students and self-learners",
+      "problem": "AI explanations are too advanced or too long",
+      "question": "How do I make AI explain things at my level?",
+      "takeaway": "Ask for a simple explanation plus one check question, and a different explanation if you're wrong.",
+      "durationSeconds": 40,
+      "viewerAction": "save",
+      "demoRequired": false,
+      "cover": "Build your AI tutor",
+      "hooks": [
+        {
+          "text": "Build a patient AI tutor with one reusable prompt.",
+          "angle": "outcome",
+          "rationale": "Clear build."
+        },
+        {
+          "text": "AI explanations too complicated? Add this one line.",
+          "angle": "mistake",
+          "rationale": "Quick fix."
+        },
+        {
+          "text": "Make AI check that you understood, not just explain.",
+          "angle": "contrast",
+          "rationale": "Learning-science angle."
+        }
+      ],
+      "recommendedHook": 0,
+      "loop": "The last line is what makes it actually stick for you.",
+      "scenes": [
+        {
+          "role": "demo",
+          "narration": "Paste this before any topic you're stuck on.",
+          "visual": {
+            "type": "prompt",
+            "label": "Tutor prompt",
+            "text": "Explain [topic] like I'm 12, in under 100 words. Then ask me one question to check I understood. If I get it wrong, explain it a different way."
+          }
+        },
+        {
+          "role": "explanation",
+          "narration": "Three things make it work: a simple level, a short length, and a check question so you can't just nod along.",
+          "visual": {
+            "type": "bullets",
+            "heading": "Why it works",
+            "items": [
+              "A simple level",
+              "A short length",
+              "A check question"
+            ]
+          }
+        },
+        {
+          "role": "takeaway",
+          "narration": "Understanding is proven by answering, not by reading.",
+          "visual": {
+            "type": "title",
+            "kicker": "Takeaway",
+            "headline": "Explain, then check"
+          }
+        }
+      ],
+      "claims": [],
+      "sources": [],
+      "cta": {
+        "text": "Follow for more prompts you can reuse.",
+        "action": "follow"
+      },
+      "demoInstructions": [],
+      "tags": [
+        "AI tutor",
+        "learn with AI",
+        "study tips"
+      ],
+      "hashtags": [
+        "#AIforStudents",
+        "#LearnAI",
+        "#StudyTips"
+      ]
+    },
+    {
+      "id": "pdf-structure-first",
+      "title": "Summarise long PDFs properly",
+      "series": "one-tool-one-task",
+      "pillar": "tutorial",
+      "kind": "evergreen",
+      "audience": "students and professionals with long reports",
+      "problem": "One-shot summaries of long PDFs miss what matters to the reader",
+      "question": "How do I get a useful summary of a long PDF?",
+      "takeaway": "Ask for the structure first, choose the sections you need, then ask for detail with page numbers.",
+      "durationSeconds": 45,
+      "viewerAction": "save",
+      "demoRequired": true,
+      "cover": "Long PDF? Structure first",
+      "hooks": [
+        {
+          "text": "Don't ask AI to summarise a long PDF. Ask for its structure first.",
+          "angle": "contrast",
+          "rationale": "Counter-intuitive, better method."
+        },
+        {
+          "text": "Why AI summaries of long reports miss the part you needed.",
+          "angle": "mistake",
+          "rationale": "Names the failure."
+        },
+        {
+          "text": "A three-step way to read long PDFs with AI.",
+          "angle": "outcome",
+          "rationale": "Clear method."
+        }
+      ],
+      "recommendedHook": 0,
+      "loop": "At the end, how you get page numbers for every answer.",
+      "scenes": [
+        {
+          "role": "context",
+          "narration": "A one-shot summary decides for you what's important. That's often not what you needed.",
+          "visual": {
+            "type": "prompt",
+            "label": "Before",
+            "text": "Summarise this PDF."
+          }
+        },
+        {
+          "role": "demo",
+          "narration": "Step one: ask for the sections, one line each. Step two: pick the ones you need. Step three: ask for detail on those, with page numbers.",
+          "visual": {
+            "type": "flow",
+            "heading": "Structure first",
+            "steps": [
+              "List sections, one line each",
+              "Pick what you need",
+              "Detail with page numbers"
+            ]
+          }
+        },
+        {
+          "role": "explanation",
+          "narration": "Page numbers let you check the original. If a page doesn't say what the summary claims, trust the page.",
+          "visual": {
+            "type": "title",
+            "kicker": "Check it",
+            "headline": "Page numbers let you verify"
+          }
+        },
+        {
+          "role": "takeaway",
+          "narration": "You choose what matters. The AI just helps you get there faster.",
+          "visual": {
+            "type": "title",
+            "kicker": "Takeaway",
+            "headline": "Structure, choose, detail"
+          }
+        }
+      ],
+      "claims": [],
+      "sources": [],
+      "cta": {
+        "text": "Save this for your next long report.",
+        "action": "save"
+      },
+      "demoInstructions": [
+        "Use a public PDF (e.g. a government report). Record all three steps in a tool that supports PDF upload.",
+        "Show yourself opening one cited page to check it."
+      ],
+      "tags": [
+        "PDF summary",
+        "AI productivity",
+        "research with AI"
+      ],
+      "hashtags": [
+        "#Productivity",
+        "#AItools",
+        "#StudyTips"
+      ]
+    },
+    {
+      "id": "interview-practice",
+      "title": "Practise interviews with AI",
+      "series": "build-this",
+      "pillar": "tutorial",
+      "kind": "evergreen",
+      "audience": "students and job seekers",
+      "problem": "Interview practice partners are hard to find",
+      "question": "Can I practise job interviews with AI?",
+      "takeaway": "Make the AI ask one question at a time and give one strength and one improvement per answer.",
+      "durationSeconds": 45,
+      "viewerAction": "save",
+      "demoRequired": false,
+      "cover": "AI mock interview",
+      "hooks": [
+        {
+          "text": "Practise your next job interview with this AI prompt.",
+          "angle": "outcome",
+          "rationale": "High-value for job seekers."
+        },
+        {
+          "text": "The mistake people make when practising interviews with AI.",
+          "angle": "mistake",
+          "rationale": "Curiosity about the mistake."
+        },
+        {
+          "text": "Turn any chatbot into a mock interviewer.",
+          "angle": "outcome",
+          "rationale": "Simple transformation."
+        }
+      ],
+      "recommendedHook": 1,
+      "loop": "At the end, the feedback format that helps you most.",
+      "scenes": [
+        {
+          "role": "context",
+          "narration": "The mistake: asking for 'common interview questions' and reading the list. You never practise answering out loud.",
+          "visual": {
+            "type": "prompt",
+            "label": "Before",
+            "text": "Give me common interview questions for a data analyst job."
+          }
+        },
+        {
+          "role": "demo",
+          "narration": "Instead, make it run a real mock interview, one question at a time.",
+          "visual": {
+            "type": "prompt",
+            "label": "After",
+            "text": "Act as an interviewer for a [role] job. Ask one question at a time and wait for my answer. After each answer, give one strength and one improvement."
+          }
+        },
+        {
+          "role": "explanation",
+          "narration": "Answer as if it's real, even type it quickly without editing. The feedback is only as honest as your answer.",
+          "visual": {
+            "type": "bullets",
+            "heading": "Make it count",
+            "items": [
+              "One question at a time",
+              "Answer without editing",
+              "One strength, one fix"
+            ]
+          }
+        },
+        {
+          "role": "takeaway",
+          "narration": "Practise answering, not reading questions.",
+          "visual": {
+            "type": "title",
+            "kicker": "Takeaway",
+            "headline": "Answer, get feedback, repeat"
+          }
+        }
+      ],
+      "claims": [],
+      "sources": [],
+      "cta": {
+        "text": "Save this before your next interview.",
+        "action": "save"
+      },
+      "demoInstructions": [],
+      "tags": [
+        "interview practice",
+        "job search",
+        "AI career tips"
+      ],
+      "hashtags": [
+        "#JobSearch",
+        "#CareerTips",
+        "#AItips"
+      ]
+    },
+    {
+      "id": "counter-arguments",
+      "title": "Ask AI to argue against you",
+      "series": "ai-in-30",
+      "pillar": "tutorial",
+      "kind": "evergreen",
+      "audience": "professionals, founders and students making decisions",
+      "problem": "AI tends to agree with whatever plan you describe",
+      "question": "How do I get honest feedback on a plan from AI?",
+      "takeaway": "Ask for the strongest reasons your plan could fail, and what to do about each.",
+      "durationSeconds": 35,
+      "viewerAction": "save",
+      "demoRequired": false,
+      "cover": "Make AI disagree",
+      "hooks": [
+        {
+          "text": "Want honest feedback from AI? Ask it to argue against you.",
+          "angle": "contrast",
+          "rationale": "Counter-intuitive and useful."
+        },
+        {
+          "text": "Asking 'is my plan good?' gets you a polite yes.",
+          "angle": "mistake",
+          "rationale": "Familiar experience."
+        },
+        {
+          "text": "One prompt to stress-test any plan.",
+          "angle": "outcome",
+          "rationale": "Clear tool."
+        }
+      ],
+      "recommendedHook": 1,
+      "loop": "At the end, how you decide which criticism is real.",
+      "scenes": [
+        {
+          "role": "context",
+          "narration": "'Is my plan good?' tends to get a polite, positive answer. That's not useful feedback.",
+          "visual": {
+            "type": "prompt",
+            "label": "Before",
+            "text": "Is my plan to start a weekend baking business good?"
+          }
+        },
+        {
+          "role": "demo",
+          "narration": "Ask for the strongest reasons it could fail, and what you could do about each one.",
+          "visual": {
+            "type": "prompt",
+            "label": "After",
+            "text": "Here's my plan: [plan]. Give me the 3 strongest reasons it could fail, and one thing I could do about each."
+          }
+        },
+        {
+          "role": "takeaway",
+          "narration": "Then decide for yourself. The AI finds weak spots. You judge which ones are real.",
+          "visual": {
+            "type": "title",
+            "kicker": "Takeaway",
+            "headline": "Ask for the weak spots"
+          }
+        }
+      ],
+      "claims": [],
+      "sources": [],
+      "cta": {
+        "text": "Follow for one decision-making prompt a week.",
+        "action": "follow"
+      },
+      "demoInstructions": [],
+      "tags": [
+        "critical thinking",
+        "AI feedback",
+        "decision making"
+      ],
+      "hashtags": [
+        "#AItips",
+        "#CriticalThinking",
+        "#LearnAI"
+      ]
+    },
+    {
+      "id": "brand-voice-card",
+      "title": "A brand-voice card for AI",
+      "series": "build-this",
+      "pillar": "tutorial",
+      "kind": "evergreen",
+      "audience": "creators and small businesses posting regularly",
+      "problem": "AI-written posts sound generic and inconsistent",
+      "question": "How do I make AI write in my brand's voice?",
+      "takeaway": "Write a short voice card once — tone, always, never — and paste it into every writing prompt.",
+      "durationSeconds": 45,
+      "viewerAction": "save",
+      "demoRequired": false,
+      "cover": "Your brand-voice card",
+      "hooks": [
+        {
+          "text": "AI posts sound generic? Build a brand-voice card once.",
+          "angle": "outcome",
+          "rationale": "Fix for a common creator problem."
+        },
+        {
+          "text": "The reason every AI-written caption sounds the same.",
+          "angle": "question",
+          "rationale": "Curiosity about cause."
+        },
+        {
+          "text": "Three lines that make AI sound like your brand.",
+          "angle": "outcome",
+          "rationale": "Simple, countable."
+        }
+      ],
+      "recommendedHook": 0,
+      "loop": "At the end, you will have a card you can reuse forever.",
+      "scenes": [
+        {
+          "role": "context",
+          "narration": "Without guidance, AI writes in an average voice. Your brand isn't average.",
+          "visual": {
+            "type": "title",
+            "kicker": "The problem",
+            "headline": "Default AI voice = average voice"
+          }
+        },
+        {
+          "role": "demo",
+          "narration": "Write a short voice card: your tone, what you always do, and what you never do.",
+          "visual": {
+            "type": "prompt",
+            "label": "Voice card",
+            "text": "Tone: warm, short sentences, no jargon. Always: mention we're in [city]. Never: promise discounts or use more than 2 emojis."
+          }
+        },
+        {
+          "role": "explanation",
+          "narration": "Paste it at the top of every writing prompt. Update it when you notice something off.",
+          "visual": {
+            "type": "flow",
+            "heading": "Use it every time",
+            "steps": [
+              "Paste voice card",
+              "Add the task",
+              "Edit the draft"
+            ]
+          }
+        },
+        {
+          "role": "takeaway",
+          "narration": "Write your voice once. Reuse it forever.",
+          "visual": {
+            "type": "title",
+            "kicker": "Takeaway",
+            "headline": "Tone. Always. Never."
+          }
+        }
+      ],
+      "claims": [],
+      "sources": [],
+      "cta": {
+        "text": "Save this and write your card today.",
+        "action": "save"
+      },
+      "demoInstructions": [],
+      "tags": [
+        "brand voice",
+        "content creation",
+        "AI for creators"
+      ],
+      "hashtags": [
+        "#ContentCreator",
+        "#SmallBusiness",
+        "#AItools"
+      ]
+    },
+    {
+      "id": "translate-meaning",
+      "title": "Translate for meaning",
+      "series": "prompt-before-after",
+      "pillar": "tutorial",
+      "kind": "evergreen",
+      "audience": "bilingual professionals, students and small businesses in India",
+      "problem": "Word-for-word AI translations sound unnatural",
+      "question": "How do I get natural translations from AI?",
+      "takeaway": "Name the reader, ask for meaning over exact words, and ask it to flag tricky phrases.",
+      "durationSeconds": 40,
+      "viewerAction": "save",
+      "demoRequired": false,
+      "cover": "Natural AI translation",
+      "hooks": [
+        {
+          "text": "AI translations sound robotic? Change how you ask.",
+          "angle": "mistake",
+          "rationale": "Common problem for bilingual audiences."
+        },
+        {
+          "text": "Translate the meaning, not the words. Here's the prompt.",
+          "angle": "outcome",
+          "rationale": "Clear method."
+        },
+        {
+          "text": "Before vs after: an English message translated naturally into Hindi.",
+          "angle": "contrast",
+          "rationale": "Relevant to Indian audience."
+        }
+      ],
+      "recommendedHook": 0,
+      "loop": "At the end, the check that saves you from awkward lines.",
+      "scenes": [
+        {
+          "role": "context",
+          "narration": "'Translate this' often gives you a literal translation that no one would actually say.",
+          "visual": {
+            "type": "prompt",
+            "label": "Before",
+            "text": "Translate this into Hindi."
+          }
+        },
+        {
+          "role": "demo",
+          "narration": "Tell it who will read it, ask for natural meaning over exact words, and ask it to flag phrases that don't translate well.",
+          "visual": {
+            "type": "prompt",
+            "label": "After",
+            "text": "Translate this into natural Hindi for a 20-year-old reader. Keep the meaning, not the exact words. List any phrase that doesn't translate well."
+          }
+        },
+        {
+          "role": "explanation",
+          "narration": "The flagged phrases are where you should check with a fluent speaker, especially for anything legal or medical.",
+          "visual": {
+            "type": "bullets",
+            "heading": "Get a human check for",
+            "items": [
+              "Flagged phrases",
+              "Legal text",
+              "Medical text"
+            ]
+          }
+        },
+        {
+          "role": "takeaway",
+          "narration": "Name the reader, translate the meaning, and check the tricky parts.",
+          "visual": {
+            "type": "title",
+            "kicker": "Takeaway",
+            "headline": "Reader. Meaning. Check."
+          }
+        }
+      ],
+      "claims": [],
+      "sources": [],
+      "cta": {
+        "text": "Follow for more practical AI prompts.",
+        "action": "follow"
+      },
+      "demoInstructions": [],
+      "tags": [
+        "AI translation",
+        "Hindi translation",
+        "prompt tips"
+      ],
+      "hashtags": [
+        "#AItips",
+        "#Hindi",
+        "#LearnAI"
+      ]
+    },
+    {
+      "id": "photo-hint-not-answer",
+      "title": "Ask for a hint, not the answer",
+      "series": "one-tool-one-task",
+      "pillar": "tutorial",
+      "kind": "evergreen",
+      "audience": "school and college students",
+      "problem": "Students copy AI answers to homework and don't learn the method",
+      "question": "How should students use AI on homework they're stuck on?",
+      "takeaway": "Ask for the first hint only, try again, and ask for the next hint only if you need it.",
+      "durationSeconds": 40,
+      "viewerAction": "share",
+      "demoRequired": true,
+      "cover": "Hint, not answer",
+      "hooks": [
+        {
+          "text": "Stuck on homework? Ask AI for a hint, not the answer.",
+          "angle": "contrast",
+          "rationale": "Positive, integrity-friendly use."
+        },
+        {
+          "text": "Copying AI answers feels fast until the exam.",
+          "angle": "mistake",
+          "rationale": "Real consequence."
+        },
+        {
+          "text": "Use AI like a tutor who won't just give you the answer.",
+          "angle": "outcome",
+          "rationale": "Clear benefit."
+        }
+      ],
+      "recommendedHook": 0,
+      "loop": "At the end, one thing you must check first.",
+      "scenes": [
+        {
+          "role": "context",
+          "narration": "If AI gives you the full answer, you skip the part that builds the skill: working it out.",
+          "visual": {
+            "type": "title",
+            "kicker": "The problem",
+            "headline": "Answers skip the learning"
+          }
+        },
+        {
+          "role": "demo",
+          "narration": "Take a photo of the problem, or paste it, and ask for the first hint only.",
+          "visual": {
+            "type": "prompt",
+            "label": "Prompt",
+            "text": "Here's the problem I'm stuck on. Don't give the final answer. Give me only the first hint. I'll ask if I need another."
+          }
+        },
+        {
+          "role": "explanation",
+          "narration": "Try again after each hint. Ask for the next one only if you're still stuck.",
+          "visual": {
+            "type": "flow",
+            "heading": "Hint loop",
+            "steps": [
+              "Ask for one hint",
+              "Try again",
+              "Next hint only if stuck"
+            ]
+          }
+        },
+        {
+          "role": "takeaway",
+          "narration": "And check your school's rules on AI use first.",
+          "visual": {
+            "type": "title",
+            "kicker": "Takeaway",
+            "headline": "One hint at a time"
+          }
+        }
+      ],
+      "claims": [],
+      "sources": [],
+      "cta": {
+        "text": "Share this with a friend who's studying.",
+        "action": "share"
+      },
+      "demoInstructions": [
+        "Record with a textbook-style practice problem (not a live assignment).",
+        "Show the actual first hint the AI gives, unedited."
+      ],
+      "tags": [
+        "homework help",
+        "AI for students",
+        "study tips"
+      ],
+      "hashtags": [
+        "#AIforStudents",
+        "#StudyTips",
+        "#LearnAI"
+      ]
+    },
+    {
+      "id": "content-credentials",
+      "title": "Is this image AI-made?",
+      "series": "ai-in-30",
+      "pillar": "tutorial",
+      "kind": "evergreen",
+      "audience": "anyone who shares images online",
+      "problem": "People can't tell if an image is AI-generated or edited",
+      "question": "How can I check where an image came from?",
+      "takeaway": "Look for Content Credentials — but a missing label doesn't prove an image is real or fake.",
+      "durationSeconds": 40,
+      "viewerAction": "share",
+      "demoRequired": false,
+      "cover": "Check an image's origin",
+      "hooks": [
+        {
+          "text": "Some images carry a hidden record of where they came from. Here's how to check.",
+          "angle": "outcome",
+          "rationale": "Practical verification skill."
+        },
+        {
+          "text": "Is that viral image AI-made? There's a standard for that.",
+          "angle": "question",
+          "rationale": "Timely curiosity."
+        },
+        {
+          "text": "Myth: you can always spot an AI image by looking closely.",
+          "angle": "myth",
+          "rationale": "Challenges overconfidence."
+        }
+      ],
+      "recommendedHook": 1,
+      "loop": "At the end, the catch you need to know about.",
+      "scenes": [
+        {
+          "role": "explanation",
+          "narration": "An open standard called C2PA lets cameras and apps attach Content Credentials: a record of where a piece of media came from and how it was changed.",
+          "visual": {
+            "type": "flow",
+            "heading": "Content Credentials",
+            "steps": [
+              "Created or edited",
+              "Credentials attached",
+              "Anyone can inspect them"
+            ]
+          },
+          "claims": [
+            "c1"
+          ]
+        },
+        {
+          "role": "demo",
+          "narration": "You can upload an image to a Content Credentials inspection tool to see if it carries this information.",
+          "visual": {
+            "type": "title",
+            "kicker": "Try it",
+            "headline": "Inspect at contentcredentials.org"
+          },
+          "claims": [
+            "c2"
+          ]
+        },
+        {
+          "role": "takeaway",
+          "narration": "But a missing credential doesn't prove anything. Many real photos have none, and credentials can be stripped. Use it as one clue among several.",
+          "visual": {
+            "type": "compare",
+            "heading": "How to read the result",
+            "leftLabel": "Has credentials",
+            "leftText": "Useful history to read",
+            "rightLabel": "No credentials",
+            "rightText": "Proves nothing either way"
+          },
+          "claims": [
+            "c3"
+          ]
+        }
+      ],
+      "claims": [
+        {
+          "id": "c1",
+          "text": "C2PA is an open technical standard for attaching provenance information (Content Credentials) to media.",
+          "type": "confirmed_fact",
+          "sourceIds": [
+            "s1",
+            "s2"
+          ]
+        },
+        {
+          "id": "c2",
+          "text": "The Content Credentials website offers a way to inspect media for credentials.",
+          "type": "confirmed_fact",
+          "sourceIds": [
+            "s2"
+          ]
+        },
+        {
+          "id": "c3",
+          "text": "Absence of Content Credentials is not evidence that an image is authentic or synthetic.",
+          "type": "advice",
+          "sourceIds": []
+        }
+      ],
+      "sources": [
+        {
+          "id": "s1",
+          "url": "https://c2pa.org/",
+          "publisher": "C2PA",
+          "title": "C2PA — Verifying Media Content Sources",
+          "verified": "2026-10-01"
+        },
+        {
+          "id": "s2",
+          "url": "https://contentcredentials.org/",
+          "publisher": "Content Credentials",
+          "title": "Content Credentials — Verify Media Authenticity",
+          "verified": null
+        }
+      ],
+      "cta": {
+        "text": "Share this before the next viral fake.",
+        "action": "share"
+      },
+      "demoInstructions": [
+        "Optional: record yourself inspecting one of your own photos on the Content Credentials site."
+      ],
+      "tags": [
+        "AI images",
+        "fact checking",
+        "content credentials"
+      ],
+      "hashtags": [
+        "#FactCheck",
+        "#AIimages",
+        "#LearnAI"
+      ]
+    },
+    {
+      "id": "resume-job-match",
+      "title": "Match your resume to one job",
+      "series": "prompt-before-after",
+      "pillar": "tutorial",
+      "kind": "evergreen",
+      "audience": "students and job seekers",
+      "problem": "A generic resume gets skipped for a specific job",
+      "question": "How can AI help me match my resume to a job post without making things up?",
+      "takeaway": "Ask AI to match your real lines to each requirement and mark the rest 'missing' — never let it add skills.",
+      "durationSeconds": 40,
+      "viewerAction": "save",
+      "demoRequired": false,
+      "cover": "Resume ↔ job post",
+      "hooks": [
+        {
+          "text": "Asking AI to 'improve my resume' can add skills you don't have.",
+          "angle": "mistake",
+          "rationale": "Real risk most people never notice."
+        },
+        {
+          "text": "Match your resume to one job post with this prompt.",
+          "angle": "outcome",
+          "rationale": "Concrete, useful result."
+        },
+        {
+          "text": "Is your resume written for the job you are applying to?",
+          "angle": "question",
+          "rationale": "Makes the viewer check their own resume."
+        }
+      ],
+      "recommendedHook": 0,
+      "loop": "At the end, the one rule that keeps your resume honest.",
+      "scenes": [
+        {
+          "role": "context",
+          "narration": "Asking AI to just 'improve' a resume often makes it vaguer, and it can even add skills you never had.",
+          "visual": {
+            "type": "prompt",
+            "label": "Before",
+            "text": "Improve my resume."
+          }
+        },
+        {
+          "role": "demo",
+          "narration": "Instead, paste the job post and your resume, and ask which of your real lines match each requirement.",
+          "visual": {
+            "type": "prompt",
+            "label": "After",
+            "text": "Here is a job post and my resume. For each requirement, quote the line from MY resume that matches it, or write 'missing'. Do not add skills I don't have."
+          }
+        },
+        {
+          "role": "explanation",
+          "narration": "Move the matched lines to the top. The 'missing' list tells you what to learn, or what to explain in the interview, not what to fake.",
+          "visual": {
+            "type": "compare",
+            "heading": "Two lists",
+            "leftLabel": "Matched",
+            "leftText": "Move these lines to the top",
+            "rightLabel": "Missing",
+            "rightText": "Learn it, or prepare to explain it"
+          },
+          "claims": [
+            "c1"
+          ]
+        },
+        {
+          "role": "takeaway",
+          "narration": "Match what is real. Never let AI invent experience.",
+          "visual": {
+            "type": "title",
+            "kicker": "Takeaway",
+            "headline": "Match real lines. Never invent."
+          }
+        }
+      ],
+      "claims": [
+        {
+          "id": "c1",
+          "text": "Asking the AI to quote your own resume lines and mark gaps as 'missing' keeps it from inventing skills.",
+          "type": "advice",
+          "sourceIds": []
+        }
+      ],
+      "sources": [],
+      "cta": {
+        "text": "Save this for your next application.",
+        "action": "save"
+      },
+      "demoInstructions": [],
+      "tags": [
+        "resume",
+        "job search",
+        "prompt tips"
+      ],
+      "hashtags": [
+        "#Resume",
+        "#JobSearch",
+        "#AItips"
+      ]
+    },
+    {
+      "id": "hinglish-test",
+      "title": "Ask AI in English, Hindi or Hinglish?",
+      "series": "myth-vs-reality",
+      "pillar": "experiment",
+      "kind": "evergreen",
+      "audience": "Indian students and professionals who mix Hindi and English",
+      "problem": "People are unsure which language gets the best AI answer",
+      "question": "Should I ask AI in English, Hindi or Hinglish?",
+      "takeaway": "Ask the same question in each language, compare the answers, and use whichever is clearest and correct for you.",
+      "durationSeconds": 45,
+      "viewerAction": "comment",
+      "demoRequired": true,
+      "demoEssential": true,
+      "cover": "English vs Hindi vs Hinglish",
+      "hooks": [
+        {
+          "text": "Should you ask AI in English, Hindi, or Hinglish?",
+          "angle": "question",
+          "rationale": "A choice this audience makes every day."
+        },
+        {
+          "text": "Same question. Three languages. Watch the answers.",
+          "angle": "contrast",
+          "rationale": "Promises a visible side-by-side test."
+        },
+        {
+          "text": "Does AI really understand Hinglish? Here is a fair test.",
+          "angle": "question",
+          "rationale": "Curiosity without claiming a result."
+        }
+      ],
+      "recommendedHook": 1,
+      "loop": "At the end, how you find your own best language.",
+      "scenes": [
+        {
+          "role": "context",
+          "narration": "Many of us think in Hinglish. So here is a fair test: one everyday question, asked three ways.",
+          "visual": {
+            "type": "flow",
+            "heading": "The test",
+            "steps": [
+              "Same question",
+              "English · Hindi · Hinglish",
+              "Compare the answers"
+            ]
+          }
+        },
+        {
+          "role": "demo",
+          "narration": "On screen: the same question in English, in Hindi, and in Hinglish, in the same chatbot, each in a new chat.",
+          "visual": {
+            "type": "title",
+            "kicker": "Recorded test",
+            "headline": "Same question, three ways"
+          }
+        },
+        {
+          "role": "explanation",
+          "narration": "Compare three things: is it correct, is it complete, and does it sound natural to you.",
+          "visual": {
+            "type": "bullets",
+            "heading": "Compare",
+            "items": [
+              "Correct?",
+              "Complete?",
+              "Natural to you?"
+            ]
+          },
+          "claims": [
+            "c1"
+          ]
+        },
+        {
+          "role": "takeaway",
+          "narration": "Your best language is the one that gives you clear, correct answers. Test it with your own questions.",
+          "visual": {
+            "type": "title",
+            "kicker": "Takeaway",
+            "headline": "Test with your own questions"
+          }
+        }
+      ],
+      "claims": [
+        {
+          "id": "c1",
+          "text": "Compare answers across languages on correctness, completeness and how natural they sound to you.",
+          "type": "advice",
+          "sourceIds": []
+        }
+      ],
+      "sources": [],
+      "cta": {
+        "text": "Comment which language works best for you.",
+        "action": "comment"
+      },
+      "demoInstructions": [
+        "Pick one everyday question (for example: how to write a leave application). Ask it in English, then Hindi, then Hinglish — same chatbot, a new chat each time.",
+        "Record the screen showing all three answers exactly as produced. Do not re-run to get a better result or edit the answers.",
+        "Show which chatbot and date you used. Upload as a 'Real screen recording' and replace the demo scene. The video cannot be approved without it."
+      ],
+      "tags": [
+        "Hinglish",
+        "AI in Hindi",
+        "AI test"
+      ],
+      "hashtags": [
+        "#Hinglish",
+        "#AIinIndia",
+        "#AItips"
+      ]
+    },
+    {
+      "id": "voice-clone-scam",
+      "title": "The voice-clone call check",
+      "series": "ai-in-30",
+      "pillar": "tutorial",
+      "kind": "evergreen",
+      "audience": "families, students and anyone who gets calls from relatives",
+      "problem": "A panicked call can sound exactly like a family member",
+      "question": "How do I check that a panicked call from a relative is real?",
+      "takeaway": "Don't trust the voice: hang up and call them back on a number you know is theirs.",
+      "durationSeconds": 40,
+      "viewerAction": "share",
+      "demoRequired": false,
+      "cover": "Is it really them?",
+      "hooks": [
+        {
+          "text": "That panicked call might not be your family member.",
+          "angle": "contrast",
+          "rationale": "Surprising, personal and true to the source."
+        },
+        {
+          "text": "How would you know a family emergency call is fake?",
+          "angle": "question",
+          "rationale": "Asks the exact question the video answers."
+        },
+        {
+          "text": "One habit that beats AI voice-clone scams.",
+          "angle": "outcome",
+          "rationale": "Clear, practical payoff."
+        }
+      ],
+      "recommendedHook": 0,
+      "loop": "At the end, the one habit that beats this scam.",
+      "scenes": [
+        {
+          "role": "context",
+          "narration": "The US Federal Trade Commission warns that a scammer can clone a loved one's voice using a short audio clip, like one posted online.",
+          "visual": {
+            "type": "title",
+            "kicker": "US FTC warning",
+            "headline": "A short clip can be enough"
+          },
+          "claims": [
+            "c1"
+          ]
+        },
+        {
+          "role": "explanation",
+          "narration": "So a familiar voice is not proof. The FTC's advice: don't trust the voice. Call the person back on a phone number you know is theirs.",
+          "visual": {
+            "type": "flow",
+            "heading": "If a call feels urgent",
+            "steps": [
+              "Hang up",
+              "Call back on a known number",
+              "Or check with family"
+            ]
+          },
+          "claims": [
+            "c2"
+          ]
+        },
+        {
+          "role": "explanation",
+          "narration": "You can also agree on a private family code word to ask for in an emergency.",
+          "visual": {
+            "type": "title",
+            "kicker": "Extra step",
+            "headline": "Agree on a family code word"
+          },
+          "claims": [
+            "c3"
+          ]
+        },
+        {
+          "role": "takeaway",
+          "narration": "Don't trust the voice. Verify the person.",
+          "visual": {
+            "type": "title",
+            "kicker": "Takeaway",
+            "headline": "Verify the person, not the voice"
+          }
+        }
+      ],
+      "claims": [
+        {
+          "id": "c1",
+          "text": "According to the US FTC, a scammer could clone a loved one's voice using a short audio clip and a voice-cloning program.",
+          "type": "confirmed_fact",
+          "sourceIds": [
+            "s1"
+          ]
+        },
+        {
+          "id": "c2",
+          "text": "The FTC advises not to trust the voice and to call the person back on a phone number you know is theirs.",
+          "type": "confirmed_fact",
+          "sourceIds": [
+            "s1"
+          ]
+        },
+        {
+          "id": "c3",
+          "text": "Agreeing on a private family code word gives you another way to verify a caller.",
+          "type": "advice",
+          "sourceIds": []
+        }
+      ],
+      "sources": [
+        {
+          "id": "s1",
+          "url": "https://consumer.ftc.gov/consumer-alerts/2023/03/scammers-use-ai-enhance-their-family-emergency-schemes",
+          "publisher": "US Federal Trade Commission",
+          "title": "Scammers use AI to enhance their family emergency schemes",
+          "verified": "2026-10-02"
+        }
+      ],
+      "cta": {
+        "text": "Share this with your family group.",
+        "action": "share"
+      },
+      "demoInstructions": [],
+      "tags": [
+        "scam",
+        "voice cloning",
+        "online safety"
+      ],
+      "hashtags": [
+        "#ScamAlert",
+        "#CyberSafety",
+        "#AIsafety"
+      ]
+    },
+    {
+      "id": "custom-instructions",
+      "title": "Stop repeating yourself to AI",
+      "series": "ai-in-30",
+      "pillar": "tutorial",
+      "kind": "evergreen",
+      "audience": "students and professionals who use ChatGPT or Claude every day",
+      "problem": "People retype the same preferences in every new chat",
+      "question": "How do I make ChatGPT or Claude remember how I want answers?",
+      "takeaway": "Put your standing preferences in custom instructions once; they apply to your new chats.",
+      "durationSeconds": 40,
+      "viewerAction": "save",
+      "demoRequired": false,
+      "cover": "Set it once",
+      "hooks": [
+        {
+          "text": "Still typing 'explain it simply' in every AI chat?",
+          "angle": "mistake",
+          "rationale": "A habit almost every daily user has."
+        },
+        {
+          "text": "Tell your AI how you like answers once, not every time.",
+          "angle": "outcome",
+          "rationale": "Clear time-saving payoff."
+        },
+        {
+          "text": "Can ChatGPT remember how you want answers?",
+          "angle": "question",
+          "rationale": "Direct question the video answers."
+        }
+      ],
+      "recommendedHook": 0,
+      "loop": "At the end, exactly where you set it.",
+      "scenes": [
+        {
+          "role": "context",
+          "narration": "In ChatGPT, custom instructions hold preferences you want it to follow across chats. You find them in Settings, then Personalization.",
+          "visual": {
+            "type": "flow",
+            "heading": "ChatGPT",
+            "steps": [
+              "Settings",
+              "Personalization",
+              "Custom instructions"
+            ]
+          },
+          "claims": [
+            "c1"
+          ]
+        },
+        {
+          "role": "explanation",
+          "narration": "In Claude, open Settings and fill in 'Instructions for Claude'. Anthropic describes them as account-wide settings Claude considers in its responses.",
+          "visual": {
+            "type": "flow",
+            "heading": "Claude",
+            "steps": [
+              "Settings",
+              "Instructions for Claude"
+            ]
+          },
+          "claims": [
+            "c2"
+          ]
+        },
+        {
+          "role": "demo",
+          "narration": "Write who you are and how you want answers: your level, the length you like, and your examples.",
+          "visual": {
+            "type": "prompt",
+            "label": "Example",
+            "text": "I'm a final-year commerce student in India. Explain simply, use Indian examples, and keep answers under 150 words unless I ask for more."
+          },
+          "claims": [
+            "c3"
+          ]
+        },
+        {
+          "role": "takeaway",
+          "narration": "Set it once, and every new chat starts the way you like.",
+          "visual": {
+            "type": "title",
+            "kicker": "Takeaway",
+            "headline": "Set it once"
+          }
+        }
+      ],
+      "claims": [
+        {
+          "id": "c1",
+          "text": "ChatGPT's custom instructions, under Settings → Personalization, hold preferences you want ChatGPT to follow across chats.",
+          "type": "confirmed_fact",
+          "sourceIds": [
+            "s1"
+          ]
+        },
+        {
+          "id": "c2",
+          "text": "In Claude, 'Instructions for Claude' in Settings are account-wide instructions that Claude considers in its responses.",
+          "type": "confirmed_fact",
+          "sourceIds": [
+            "s2"
+          ]
+        },
+        {
+          "id": "c3",
+          "text": "Include your level, preferred answer length and the kind of examples you want.",
+          "type": "advice",
+          "sourceIds": []
+        }
+      ],
+      "sources": [
+        {
+          "id": "s1",
+          "url": "https://learn.chatgpt.com/docs/personalize",
+          "publisher": "OpenAI",
+          "title": "Personalize ChatGPT",
+          "verified": "2026-10-02"
+        },
+        {
+          "id": "s2",
+          "url": "https://support.claude.com/en/articles/10185728-understanding-claude-s-personalization-features",
+          "publisher": "Anthropic",
+          "title": "Understanding Claude's personalization features",
+          "verified": "2026-10-02"
+        }
+      ],
+      "cta": {
+        "text": "Save this and set it up tonight.",
+        "action": "save"
+      },
+      "demoInstructions": [],
+      "tags": [
+        "ChatGPT",
+        "Claude",
+        "productivity"
+      ],
+      "hashtags": [
+        "#ChatGPT",
+        "#ClaudeAI",
+        "#AItips"
+      ]
+    }
+  ]
+}
