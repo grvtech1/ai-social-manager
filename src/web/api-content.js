@@ -216,8 +216,8 @@ export function registerContent(router, ctx) {
     if (q.kind === 'audio_narration' && q.voice_consent !== '1') throw invalid('Confirm that the narration is your own voice or that you have the speaker\'s consent');
     if (LIKENESS.has(q.kind) && q.voice_consent !== '1') throw invalid('Confirm that this is you (or that the person shown has given written consent)');
     if (q.kind === 'ai_video' && q.rules_ok !== '1') throw invalid('Confirm the AI clip shows no real or famous people, no logos or brands, and no real app screens');
-    // Scene markers you set while recording (seconds from the start), for your own recordings.
-    const markers = ['audio_narration', 'presenter_video'].includes(q.kind) && q.markers ? String(q.markers).split(',').map(Number) : null;
+    // Scene markers (seconds from the start): set while recording, or where each point starts in an avatar clip.
+    const markers = ['audio_narration', 'presenter_video', 'avatar_video'].includes(q.kind) && q.markers ? String(q.markers).split(',').map(Number) : null;
     if (markers && (markers.length > 20 || markers.some((m, i) => !Number.isFinite(m) || m <= 0 || m > 3600 || (i && m <= markers[i - 1])))) throw invalid('Scene markers must be increasing seconds');
     // Where your face centre is in a clip recorded with the on-screen guide (0 = top, 1 = bottom).
     const focusY = ['presenter_video', 'avatar_video'].includes(q.kind) && q.focus_y !== undefined && q.focus_y !== '' ? Number(q.focus_y) : null;

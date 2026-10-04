@@ -314,9 +314,10 @@ async function buildAudio({ db, secrets, settings, pkg, dir, contentId, jobId, n
     let wav = srcWav;
     let presenterFile = clipVoice ? source.path : null;
     let tightened = null;
-    // Jump cuts: remove long pauses like a human editor (picture and sound cut together).
+    // Jump cuts: remove long pauses like a human editor (picture and sound cut together). An
+    // avatar clip's pauses were placed on purpose (the script's delivery), so it keeps them.
     const tg = settings.production.tighten;
-    if (tg?.enabled && pauses.length) {
+    if (tg?.enabled && pauses.length && mode !== 'avatar') {
       // "um"/"uh" are only removed when the transcript can be trusted word by word (English
       // in Latin letters); otherwise only measured silences are cut, so speech is never lost.
       const trusted = heard && pkg.language === 'en' && latinShare(heard.text) >= 0.8;
