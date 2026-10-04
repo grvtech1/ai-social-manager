@@ -1,0 +1,8 @@
+# Text stays LF in the working tree on every machine (the files are written with LF, and
+# line-ending conversion on checkout would change every file's hash).
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.ttf binary
+*.mp4 binary
+*.wav binary
