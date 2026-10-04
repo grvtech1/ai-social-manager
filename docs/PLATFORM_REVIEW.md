@@ -26,8 +26,8 @@ What holds the channel back today is not editing. It is, in this order:
 
 | # | What | Why | Size |
 |---|------|-----|------|
-| 1 | Push the code to a private GitHub repository and copy `data\backups` somewhere off this laptop | A dead disk today loses the app, every recording and every script | 1 hour |
-| 2 | Set the channel language to Hinglish in Setup → Brand | It is set to Hindi, which adds a warning to every video | 1 minute, yours |
+| 1 | Copy `data\backups` somewhere off this laptop (the code is on GitHub since 4 October: private repository `grvtech1/ai-social-manager`) | A dead disk today still loses every recording, script and setting | 10 minutes, yours: choose where |
+| 2 | Done 4 October: the channel language is Hinglish | It was Hindi, which added a warning to every video | — |
 | 3 | Record the Python reel, after wiping the lens and facing the light | It is the only step left for the second reel, and the cheapest quality gain there is | 10 minutes, yours |
 | 4 | A quick "posted" form: paste the link, type views and average watch time at 24 h and 72 h | Without numbers, hook and topic choices stay guesses | half a day |
 | 5 | A recording check before each take: lens haze, voice level, room noise, light on your face | Catches the 507 problems before you record, not after the render | 1 day |
@@ -166,7 +166,7 @@ No critical problem, and no real secret is stored yet. (checked)
   that would explain why. (checked)
 - **`render.js` is over 800 lines** and is edited by more than one AI agent. Split it by stage
   (audio, scene plan, compose, captions, final mix), after a git baseline exists. About two days.
-- **Tests:** 155 pass, including real renders, but there is no fast subset, no browser test,
+- **Tests:** 160 pass, including real renders, but there is no fast subset, no browser test,
   and backup/restore and the auto-approve rule have no test. (checked)
 - **Sound as it is:** the job queue, the publish and reconciliation path, database migrations,
   error messages with hints, and running the models in separate processes.
@@ -182,3 +182,8 @@ No critical problem, and no real secret is stored yet. (checked)
   "no speech heard" warning for Hinglish.
 - Hinglish comment sorting.
 - Secret store no longer exposes values to the PowerShell event log.
+- First git commit and a private GitHub repository; text files stay LF.
+- Studio cache: the key now covers the edge finish, a cached clip works without the model, and
+  the folder is capped at 1.5 GB (a point raised by the separate audit, `PLATFORM-AUDIT-2026-10-04.md`).
+- Two guarantees from that audit that had no test now have one: HDR clips are refused, and
+  rescheduling keeps the calendar on the India date.
