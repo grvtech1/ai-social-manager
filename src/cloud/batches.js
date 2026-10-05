@@ -4,6 +4,7 @@
 // Every step is a short job: the laptop's single worker is never held while Kaggle works.
 // If anything fails, the videos are rendered on this PC instead (Setup → Cloud rendering).
 import crypto from 'node:crypto';
+import { insideDir } from '../core/safe-paths.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -141,7 +142,10 @@ async function cleanUp(kaggle, batch, settings) {
 
 /** The local job file (your recordings again) is not needed once the batch is over; the run log stays. */
 function removeLocalJob(batchId) {
-  const dir = path.join(paths.data, 'cloud', batchId);
+  const root = path.join(paths.data, 'cloud');
+  const dir = path.join(root, String(batchId));
+  // A batch id comes from the database (a restored backup included): never delete outside data/cloud.
+  if (!/^[\w-]+$/.test(String(batchId)) || !insideDir(root, dir)) return;
   for (const f of [BUNDLE_FILE, 'job.json', 'out']) fs.rmSync(path.join(dir, f), { recursive: true, force: true });
 }
 

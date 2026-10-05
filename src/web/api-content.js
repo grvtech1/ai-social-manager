@@ -12,6 +12,7 @@ import { produceFromSlot, produceFromTopic, regenerate } from '../content/produc
 import { addVersion, approve, contentDetail, getItem, listContent, reject } from '../content/store.js';
 import { measuredPace, scriptEstimate } from '../content/pace.js';
 import { nextStep, productionWorkflow } from '../content/next-step.js';
+import { insideDir } from '../core/safe-paths.js';
 import { getAccount } from '../publishing/oauth.js';
 import { qcAfterPrivacyTick } from '../qc/run.js';
 import { numbersDue } from '../analytics/manual-numbers.js';
@@ -290,7 +291,8 @@ export function registerContent(router, ctx) {
     if (!a) throw notFound('Asset');
     const used = db.all('SELECT package_json FROM content_versions').some((v) => v.package_json.includes(id));
     if (used) throw invalid('This asset is used in a content version and is kept for the audit trail');
-    fs.rmSync(a.path, { force: true });
+    // Only a file inside the app's uploads is removed (a stored path is not trusted on its own).
+    if (insideDir(paths.uploads, a.path)) fs.rmSync(a.path, { force: true });
     db.run('DELETE FROM assets WHERE id = ?', id);
     ok(res, { deleted: id });
   });

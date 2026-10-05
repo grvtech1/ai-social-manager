@@ -31,7 +31,9 @@ function assetMap(dir, snapshot) {
     const rel = saved ? saved.relative : relativeUpload(a.path, manifest.uploadsRoot ?? paths.uploads);
     return { id: a.id, relative: validRelative(rel) ? rel : null,
       // Only the app's downloadable stock cache is optional; owned recordings never are.
-      cache: a.origin === 'pexels' && (saved?.cache === true || rel?.startsWith('stock/')),
+      // A stock clip is optional only when its path really is in the stock cache (a manifest's
+      // word alone could keep an outside path, which a later Delete would remove).
+      cache: a.origin === 'pexels' && validRelative(rel) && rel.startsWith('stock/'),
       sha256: a.sha256 || saved?.sha256 || null };
   });
 }
@@ -163,6 +165,26 @@ export async function stageRestore(name) {
   }
   fs.writeFileSync(paths.restoreMarker, JSON.stringify({ backup: safe, stagedAt: nowIso(), staging }));
   return { staged: safe, ...(found.problem ? { warning: found.problem } : {}), note: 'Restart the app (scripts\\stop.ps1 then scripts\\start.ps1) to apply the restore.' };
+}
+
+/**
+ * At start-up: apply a staged restore, or set it aside when it cannot be applied (the marker is
+ * renamed restore-failed-<time>.json and the error logged), so one bad restore never stops the
+ * app from starting on its current data.
+ */
+export async function applyRestoreAtBoot(log) {
+  try {
+    return await applyPendingRestore(log);
+  } catch (err) {
+    if (fs.existsSync(paths.restoreMarker)) {
+      const aside = path.join(paths.data, `restore-failed-${nowIso().replace(/[:.]/g, '-')}.json`);
+      fs.renameSync(paths.restoreMarker, aside);
+      log?.error('restore was not applied; the app starts on its current data', { error: String(err?.message ?? err), marker: aside, note: 'Any app.db.pre-restore-* or uploads.pre-restore-* left from a partial attempt is your previous data.' });
+    } else {
+      log?.error('restore was not applied', { error: String(err?.message ?? err) });
+    }
+    return null;
+  }
 }
 
 /** Called at boot. Keeps the current database as app.db.pre-restore-<time>. */

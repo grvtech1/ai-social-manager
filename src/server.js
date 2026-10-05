@@ -14,7 +14,7 @@ import { enqueue, recoverExpiredLeases } from './jobs/queue.js';
 import { seedSources } from './research/sources.js';
 import { seedIdeaTopics } from './research/ideas.js';
 import { seedMetricDefinitions } from './analytics/metrics.js';
-import { applyPendingRestore } from './ops/backup.js';
+import { applyRestoreAtBoot } from './ops/backup.js';
 import { resolveShare } from './publishing/shares.js';
 import { createGuard, createRouter, fail, send, serveFile, SECURITY_HEADERS } from './web/http.js';
 import { newSessionKey, safeEqual, sessionCookie } from './web/session.js';
@@ -51,7 +51,7 @@ async function main() {
       process.exit(2);
     }
   }
-  await applyPendingRestore(log);
+  await applyRestoreAtBoot(log);
   const db = openDatabase(paths.db);
   const settingsNow = () => getSettings(db);
   const secrets = createSecretStore({ dir: paths.secrets, log });

@@ -88,7 +88,8 @@ export function pruneLogsAndExports({ db = null, now = new Date(), dryRun = fals
   return {
     logs: removeOlder(paths.logs, { olderThanDays: LOG_KEEP_DAYS, match: (n) => DAILY_LOG.test(n), now, dryRun }).length,
     exports: exports.length,
-    tmp: removeOlder(paths.tmp, { olderThanDays: TMP_KEEP_DAYS, now, dryRun }).length,
+    // A staged restore waits in tmp until the next start, however long that takes.
+    tmp: removeOlder(paths.tmp, { olderThanDays: TMP_KEEP_DAYS, match: (n) => n !== 'restore-staging', now, dryRun }).length,
   };
 }
 
