@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { paths } from '../config.js';
+import { assertDiskSpace } from '../ops/prune.js';
 import { canonicalJson, newId, nowIso, parseJson, sha256, sha256File } from '../core/util.js';
 import { conflict, MissingRequirementError } from '../core/errors.js';
 import { currentVersion, getItem } from '../content/store.js';
@@ -572,6 +573,7 @@ export async function renderContent({ db, secrets, settings, contentId, jobId = 
     }
   }
 
+  assertDiskSpace(paths.data);
   const renderId = newId('rnd');
   const dir = path.join(paths.media, contentId, renderId);
   fs.mkdirSync(dir, { recursive: true });

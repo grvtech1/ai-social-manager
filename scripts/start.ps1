@@ -12,6 +12,12 @@ if (Test-AppRunning) {
   $node = Get-NodeExe
   $logDir = Join-Path $DataDir 'logs'
   New-Item -ItemType Directory -Force $logDir | Out-Null
+  # Keep the previous runs' output (the log of a crash must survive the restart after it): newest 5.
+  foreach ($name in 'stdout', 'stderr') {
+    $log = Join-Path $logDir "$name.log"
+    if (Test-Path $log) { Move-Item $log (Join-Path $logDir ("$name-" + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log')) -Force }
+    Get-ChildItem $logDir -Filter "$name-*.log" | Sort-Object Name -Descending | Select-Object -Skip 5 | Remove-Item -Force
+  }
   $p = Start-Process -FilePath $node -ArgumentList '--disable-warning=ExperimentalWarning', 'src/server.js' -WorkingDirectory $Root -WindowStyle Hidden `
        -RedirectStandardOutput (Join-Path $logDir 'stdout.log') -RedirectStandardError (Join-Path $logDir 'stderr.log') -PassThru
   $deadline = (Get-Date).AddSeconds(30)

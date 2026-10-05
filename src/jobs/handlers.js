@@ -18,7 +18,7 @@ import { produceFromSlot } from '../content/produce.js';
 import { addDaysToDateStr, localDate, parseJson, zonedTimeToUtc } from '../core/util.js';
 import { evidenceByIds } from '../research/evidence.js';
 import { buildWeeklyBundle } from '../publishing/bundle.js';
-import { pruneRenders } from '../ops/prune.js';
+import { pruneLogsAndExports, pruneRenders } from '../ops/prune.js';
 import { youtubeDaily } from '../research/youtube-daily.js';
 import { refillIdeas } from '../research/idea-refill.js';
 import { updateLearning } from '../analytics/learning-loop.js';
@@ -139,7 +139,7 @@ export function createHandlers({ db, secrets, getSettings }) {
     'community.fetch': (p, ctx) => fetchComments({ db, secrets, settings: getSettings(), log: ctx.log }),
     'community.send_reply': ({ commentId }) => sendReply({ db, secrets, settings: getSettings(), commentId }),
     'ops.backup': () => createBackup(db, { keep: getSettings().backup.keep, copyToDir: getSettings().backup.copyToDir }),
-    'ops.prune': () => pruneRenders(db, { olderThanDays: getSettings().backup.pruneRendersAfterDays }),
+    'ops.prune': () => ({ ...pruneRenders(db, { olderThanDays: getSettings().backup.pruneRendersAfterDays }), ...pruneLogsAndExports() }),
     'export.weekly_bundle': () => buildWeeklyBundle({ db, settings: getSettings() }),
 
     'accounts.refresh': async (p, ctx) => {

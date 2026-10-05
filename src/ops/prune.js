@@ -1,11 +1,12 @@
 // Disk housekeeping. Renders take ~20-60 MB each and every edit makes a new one, so old,
 // unusable render folders are deleted after N days. A folder is KEPT when any render that uses
 // it (reused renders share their source's folder) belongs to a current version, an active
-// approval, or a post. Exports and backups are separate copies and are never touched here.
+// approval, or a post. Backups are never touched here; old exports and daily logs expire (below).
 import fs from 'node:fs';
 import path from 'node:path';
 import { paths } from '../config.js';
 import { nowIso } from '../core/util.js';
+import { MissingRequirementError } from '../core/errors.js';
 
 function dirSize(dir) {
   let total = 0;
@@ -53,4 +54,49 @@ export function pruneRenders(db, { olderThanDays, now = new Date(), dryRun = fal
     }
   }
   return { removedRenders: removed.length, freedMB: Math.round(freedBytes / 1e6), dryRun };
+}
+
+// The app's own daily logs and the export folders (copies made for upload; an approved video
+// can be exported again) are kept this long.
+const LOG_KEEP_DAYS = 30;
+const EXPORT_KEEP_DAYS = 60;
+const DAILY_LOG = /^app-\d{4}-\d{2}-\d{2}\.jsonl$/;
+
+/** Removes the entries of `dir` that `match` and were last changed before the cutoff; returns how many. */
+function removeOlder(dir, { olderThanDays, match = () => true, now, dryRun }) {
+  if (!fs.existsSync(dir)) return 0;
+  const cutoff = now.getTime() - olderThanDays * 86_400_000;
+  let n = 0;
+  for (const name of fs.readdirSync(dir)) {
+    const entry = path.join(dir, name);
+    if (!match(name) || fs.statSync(entry).mtimeMs >= cutoff) continue;
+    if (!dryRun) fs.rmSync(entry, { recursive: true, force: true });
+    n += 1;
+  }
+  return n;
+}
+
+/** Daily logs older than 30 days and export folders older than 60 days: { logs, exports } removed. */
+export function pruneLogsAndExports({ now = new Date(), dryRun = false } = {}) {
+  return {
+    logs: removeOlder(paths.logs, { olderThanDays: LOG_KEEP_DAYS, match: (n) => DAILY_LOG.test(n), now, dryRun }),
+    exports: removeOlder(paths.exports, { olderThanDays: EXPORT_KEEP_DAYS, now, dryRun }),
+  };
+}
+
+// A render writes several hundred MB of working files (a studio cut-out alone ~230 MB).
+const MIN_FREE_BYTES = 2e9;
+
+/** Refuse to start a render on a nearly full disk (it would fail half-way and could stop SQLite writing). */
+export function assertDiskSpace(dir, { statfs = fs.statfsSync, minBytes = MIN_FREE_BYTES } = {}) {
+  let free;
+  try {
+    const s = statfs(dir);
+    free = Number(s.bavail) * Number(s.bsize);
+  } catch {
+    return; // this system cannot say: carry on
+  }
+  if (Number.isFinite(free) && free < minBytes) {
+    throw new MissingRequirementError(`The disk is nearly full (${(free / 1e9).toFixed(1)} GB free)`, 'Free some space: Operations → clean up old renders, or empty Downloads and the recycle bin. A render needs about 2 GB.');
+  }
 }
