@@ -7,6 +7,7 @@ import { cancelPost, recordManualPost, retryPost, schedulePublishing } from '../
 import { enqueue } from '../jobs/queue.js';
 import { analyzeExperiment, createExperiment, dashboardSummary, upsertLearning, weeklyReport } from '../analytics/learning.js';
 import { importMetricsCsv, retentionCurve } from '../analytics/collect.js';
+import { numbersDue, recordNumbers, verifyYoutubePost } from '../analytics/manual-numbers.js';
 import { createCorrection, draftReply, importComments, topicFromComment, updateComment } from '../community/comments.js';
 import { invalid, notFound } from '../core/errors.js';
 import { parseJson, zonedTimeToUtc } from '../core/util.js';
@@ -76,7 +77,17 @@ export function registerGrowth(router, ctx) {
     if (b.date && b.time) at = zonedTimeToUtc(b.date, b.time, s.publishing.timezone).toISOString();
     ok(res, { postIds: schedulePublishing(db, s, id, { platforms: b.platforms ?? s.publishing.platforms, at, mode: 'publish', actor: 'owner' }) }, 201);
   });
-  router.post('/api/content/:id/manual-post', async (req, res, { id }) => ok(res, recordManualPost(db, id, await readJson(req)), 201));
+  router.post('/api/content/:id/manual-post', async (req, res, { id }) => {
+    const post = recordManualPost(db, id, await readJson(req), getSettings());
+    // A YouTube link is checked against YouTube itself (public oEmbed, no key): live, private or missing.
+    const verification = post.platform === 'youtube' ? await verifyYoutubePost(post.remote_url) : { status: 'unknown' };
+    const hint = { public: `Checked: public on YouTube${verification.title ? ` ("${verification.title}")` : ''}.`, not_public: 'YouTube says this video is private or not embeddable: check its visibility.', not_found: 'YouTube cannot find this video: check the link.' }[verification.status];
+    if (hint) db.run('UPDATE posts SET recovery_hint = ? WHERE id = ?', hint, post.id);
+    ok(res, { ...post, ...(hint ? { recovery_hint: hint } : {}), verification }, 201);
+  });
+  // Check-ins (24 h, 72 h, 7 days) still waiting for numbers, and the numbers you type in.
+  router.get('/api/analytics/due', (req, res) => ok(res, numbersDue(db, getSettings())));
+  router.post('/api/posts/:id/numbers', async (req, res, { id }) => ok(res, recordNumbers(db, id, await readJson(req)), 201));
   router.post('/api/posts/:id/retry', (req, res, { id }) => ok(res, retryPost(db, id)));
   router.post('/api/posts/:id/cancel', (req, res, { id }) => ok(res, cancelPost(db, id)));
   router.post('/api/posts/:id/reconcile', (req, res, { id }) => {

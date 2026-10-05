@@ -6,6 +6,7 @@ import { instagramInsights, instagramResolveShortcode, instagramToken } from '..
 import { getAccount } from '../publishing/oauth.js';
 import { invalid, notFound } from '../core/errors.js';
 import { hoursBetween, newId, nowIso, parseJson } from '../core/util.js';
+import { createYoutubePublic } from '../research/youtube-public.js';
 
 function recordUnavailable(db, postId, platform, metric, reason) {
   db.run('INSERT OR REPLACE INTO metric_unavailable (post_id, platform, metric, reason, checked_at) VALUES (?, ?, ?, ?, ?)', postId, platform, metric, String(reason).slice(0, 300), nowIso());
@@ -19,14 +20,34 @@ function insertObservation(db, { postId, platform, metric, value, ageHours, labe
   db.run('DELETE FROM metric_unavailable WHERE post_id = ? AND metric = ?', postId, metric);
 }
 
-export async function collectSnapshot({ db, secrets, settings, postId, label = 'manual', log = () => {} }) {
+/** Public counts of your own YouTube videos with the Data API key (no channel connection needed), or null without a key. */
+async function keyedPublicStats({ db, secrets, settings }) {
+  if (!secrets?.has('youtube_api_key')) return null;
+  const yt = createYoutubePublic({ db, apiKey: await secrets.get('youtube_api_key'), timeZone: settings.publishing.timezone });
+  return (ids) => yt.videoStats(ids);
+}
+
+/**
+ * One snapshot of a post's numbers. Without a connected account, a YouTube post still gets its
+ * public counts when a Data API key is set (`publicStats` replaces that lookup in tests); the
+ * rest is asked for in Analytics → Numbers due.
+ */
+export async function collectSnapshot({ db, secrets, settings, postId, label = 'manual', log = () => {}, publicStats = null }) {
   const post = db.get('SELECT * FROM posts WHERE id = ?', postId);
   if (!post) throw notFound('Post');
   if (!post.published_at) return { skipped: 'not published' };
   const age = hoursBetween(post.published_at, new Date());
   const account = getAccount(db, post.platform);
   if (account.status !== 'connected') {
-    recordUnavailable(db, postId, post.platform, '*', `${post.platform} not connected — import metrics manually (Analytics → Import CSV)`);
+    const lookup = post.platform === 'youtube' ? publicStats ?? (await keyedPublicStats({ db, secrets, settings })) : null;
+    const counts = lookup ? (await lookup([post.remote_id]))[0] : null;
+    if (counts) {
+      const got = ['views', 'likes', 'comments'].filter((m) => Number.isFinite(counts[m]));
+      for (const m of got) insertObservation(db, { postId, platform: 'youtube', metric: m, value: counts[m], ageHours: age, label, source: 'public_api' });
+      log(`YouTube ${label}: public counts (${got.join(', ')}) at ${age.toFixed(0)}h; watch time is entered in Analytics → Numbers due`);
+      return { metrics: got.length, public: true };
+    }
+    recordUnavailable(db, postId, post.platform, '*', `${post.platform} not connected — enter the numbers in Analytics → Numbers due (or import a CSV)`);
     log(`${post.platform} not connected; marked metrics unavailable`, null, 'warn');
     return { unavailable: true };
   }

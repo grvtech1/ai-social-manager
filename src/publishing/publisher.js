@@ -425,8 +425,11 @@ export async function reconcilePost({ db, secrets, settings, postId, log = () =>
   return safeToRetry('Reconciliation: no matching Reel exists on the account.');
 }
 
-/** The user uploaded by hand (export mode) and reports the post URL so analytics can follow it. */
-export function recordManualPost(db, contentId, { platform, url }) {
+/**
+ * The user uploaded by hand (export mode) and reports the post URL so analytics can follow it.
+ * With `settings`, the post gets its check-ins (24 h, 72 h, 7 days) like an API post.
+ */
+export function recordManualPost(db, contentId, { platform, url }, settings = null) {
   const approval = activeApproval(db, contentId);
   if (!approval) throw conflict('Only approved content can be recorded as posted');
   let parsed;
@@ -456,5 +459,7 @@ export function recordManualPost(db, contentId, { platform, url }) {
     id, contentId, platform, approval.version_id, approval.id, remoteId, parsed.toString(), now, now, now
   );
   moveContent(db, contentId, 'published', `Manual ${platform} post recorded`);
-  return db.get('SELECT * FROM posts WHERE content_id = ? AND platform = ? AND version_id = ?', contentId, platform, approval.version_id);
+  const post = db.get('SELECT * FROM posts WHERE content_id = ? AND platform = ? AND version_id = ?', contentId, platform, approval.version_id);
+  if (settings) scheduleSnapshots(db, settings, post.id, post.published_at);
+  return post;
 }

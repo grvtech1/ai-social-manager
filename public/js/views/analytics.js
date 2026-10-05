@@ -1,4 +1,4 @@
-import { api, act, html, mount, badge, fmtDate, num, money, tabs, modal, field, readForm } from '../lib.js';
+import { api, act, html, mount, badge, fmtDate, num, money, tabs, modal, field, readForm, toast } from '../lib.js';
 import { barChart, lineChart } from '../charts.js';
 
 const pct = (v) => (Number.isFinite(v) ? `${v.toFixed(1)}%` : '—');
@@ -8,6 +8,30 @@ export async function render(el) {
   const body = el.querySelector('#a-body');
   let summary = null;
   const views = {
+    // Check-ins after a manual post: type what YouTube Studio / Instagram Insights show.
+    async due() {
+      const due = await api('GET', '/api/analytics/due');
+      if (!due.length) {
+        mount(body, html`<div class="alert info"><span>No numbers due. After you post, record the link in the Studio ("Record manual post"); the app then asks here for the numbers at 24 h, 72 h and 7 days.</span></div>`);
+        return;
+      }
+      const label = (d, m) => d.fields.find((f) => (f.metric ?? f.key) === m)?.label ?? m;
+      mount(body, html`<p class="small muted">Open each post's analytics (YouTube Studio → Analytics, or Instagram → Insights) and type what it shows. Leave a box empty when the platform does not show it; nothing is estimated.</p>
+        ${due.map((d, i) => html`<form class="card" data-due="${i}"><div class="spread"><strong>${d.title}</strong><span class="badge">${d.platform} · ${d.label} check-in · posted ${d.ageHours} h ago</span></div>
+          <p class="small"><a href="${d.url}" target="_blank" rel="noopener">Open the post</a> · still needed: ${d.missing.map((m) => label(d, m)).join(', ')}</p>
+          <div class="grid g4">${d.fields.map((f) => field({ label: f.label, name: f.key, type: 'number', attrs: 'min="0" step="any"' }))}</div>
+          <button class="btn primary" type="submit">Save ${d.label} numbers</button></form>`)}`);
+      body.querySelectorAll('[data-due]').forEach((form) => form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const d = due[Number(form.dataset.due)];
+        act(form.querySelector('button[type=submit]'), async () => {
+          const values = Object.fromEntries(d.fields.map((f) => [f.key, form.querySelector(`[name="${f.key}"]`).value]));
+          const r = await api('POST', `/api/posts/${d.postId}/numbers`, { label: d.label, values });
+          toast(`Saved ${r.saved} number${r.saved === 1 ? '' : 's'} for the ${d.label} check-in`);
+          await views.due();
+        });
+      }));
+    },
     async overview() {
       const [sum, eff] = await Promise.all([api('GET', '/api/analytics/summary'), api('GET', '/api/analytics/efficiency').catch(() => null)]);
       summary = sum;
@@ -105,7 +129,9 @@ export async function render(el) {
       };
     },
   };
-  tabs(el.querySelector('#a-tabs'), [['overview', 'Dashboard'], ['experiments', 'Experiments'], ['import', 'Import & definitions']], (k) => views[k]().catch((e) => mount(body, html`<div class="alert danger">${e.message}</div>`)));
+  // Open on the check-ins when some are waiting: those numbers are what the learning runs on.
+  const waiting = await api('GET', '/api/analytics/due').then((d) => d.length).catch(() => 0);
+  tabs(el.querySelector('#a-tabs'), [['due', waiting ? `Numbers due (${waiting})` : 'Numbers due'], ['overview', 'Dashboard'], ['experiments', 'Experiments'], ['import', 'Import & definitions']], (k) => views[k]().catch((e) => mount(body, html`<div class="alert danger">${e.message}</div>`)), waiting ? 'due' : 'overview');
 }
 
 function table(groups) {

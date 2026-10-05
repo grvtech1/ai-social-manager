@@ -325,13 +325,15 @@ function openPublish(item, refresh) {
 }
 
 function openManual(item, refresh) {
-  const close = modal('Record a manual post', html`<p class="small">For videos you uploaded yourself from the export. Recorded as “reported by you”, not verified by the app.</p>${field({ label: 'Platform', name: 'platform', type: 'select', options: [{ value: 'youtube', label: 'YouTube' }, { value: 'instagram', label: 'Instagram' }] })}${field({ label: 'Post URL', name: 'url', type: 'url' })}<button class="btn primary" data-go type="button">Save</button>`.toString(), {
+  const close = modal('Record a manual post', html`<p class="small">For videos you uploaded yourself from the export. A YouTube link is checked with YouTube (live, private or missing); an Instagram link is recorded as you give it.</p>${field({ label: 'Platform', name: 'platform', type: 'select', options: [{ value: 'youtube', label: 'YouTube' }, { value: 'instagram', label: 'Instagram' }] })}${field({ label: 'Post URL', name: 'url', type: 'url' })}<button class="btn primary" data-go type="button">Save</button>`.toString(), {
     onMount: (body) => {
       body.querySelector('[data-go]').onclick = (e) => act(e.target, async () => {
-        await api('POST', `/api/content/${item.id}/manual-post`, { platform: body.querySelector('[name=platform]').value, url: body.querySelector('[name=url]').value });
+        const post = await api('POST', `/api/content/${item.id}/manual-post`, { platform: body.querySelector('[name=platform]').value, url: body.querySelector('[name=url]').value });
         close();
+        const v = post.verification?.status;
+        toast(v === 'public' ? `Recorded: live on YouTube${post.verification.title ? ` ("${post.verification.title}")` : ''}. The app asks for its numbers at 24 h and 72 h.` : v === 'not_public' || v === 'not_found' ? `Recorded, but ${post.recovery_hint}` : 'Recorded. The app asks for its numbers at 24 h and 72 h (Analytics → Numbers due).', v === 'not_public' || v === 'not_found' ? 'bad' : '');
         await refresh();
-      }, 'Recorded');
+      });
     },
   });
 }

@@ -55,11 +55,17 @@ export function createYoutubePublic({ db, apiKey, timeZone = 'Asia/Kolkata', fet
       channel: v.snippet?.channelTitle ?? '',
       publishedAt: v.snippet?.publishedAt ?? null,
       views: Number(v.statistics?.viewCount ?? 0),
+      // Hidden counts (a channel can hide likes) stay null rather than 0.
+      likes: v.statistics?.likeCount === undefined ? null : Number(v.statistics.likeCount),
+      comments: v.statistics?.commentCount === undefined ? null : Number(v.statistics.commentCount),
       durationSeconds: isoDuration(v.contentDetails?.duration),
     }));
   }
 
   return {
+    /** Public counts (views, likes, comments) of up to 50 videos, e.g. your own posts. */
+    videoStats: stats,
+
     /** Demand: how much recent short-form attention this topic gets (median views of the top 10). */
     async searchDemand(title, { days = 14, regionCode = 'IN' } = {}) {
       const kw = keywords(title).slice(0, 5);
