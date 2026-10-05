@@ -11,7 +11,7 @@ import { PRESENTER_KIND, setPresenter, setSceneClip, waitingFor, hasOwnNarration
 import { downloadStock, searchStock, sceneQuery } from '../media/stock.js';
 import { VEO_SETTINGS, veoPrompt } from '../content/veo-prompt.js';
 import { enqueue } from '../jobs/queue.js';
-import { conflict, invalid } from '../core/errors.js';
+import { AppError, conflict, invalid } from '../core/errors.js';
 
 const withUrl = (a) => (a ? { ...a, url: mediaUrl(paths.data, a.path) } : null);
 // Where you make the clips (your Google AI Pro plan: Veo 3.1 Quality in Flow, Fast in Gemini).
@@ -19,27 +19,41 @@ const FLOW_URL = 'https://labs.google/fx/tools/flow';
 
 // Each search spends Pexels quota (200/hour): cap the dashboard at 60 searches an hour.
 const SEARCHES_PER_HOUR = 60;
-// A test take may be a full one-minute recording.
-const TAKE_MAX_BYTES = 600e6;
+// A test take is a few seconds; up to two minutes of 1080p is accepted.
+const TAKE_MAX_BYTES = 250e6;
 
 export function registerPresenter(router, ctx) {
-  const { db, secrets, getSettings } = ctx;
+  const { db, secrets, getSettings, log } = ctx;
   const searches = [];
+  // One test take is checked at a time (each runs several FFmpeg processes).
+  let checking = false;
 
   // A test take, checked before the real one: nothing is saved and no render starts.
   router.post('/api/recording/check', async (req, res, p, url) => {
     const name = safeFilename(url.searchParams.get('filename') ?? 'take.mp4');
     const ext = path.extname(name).toLowerCase();
     if (!['.mp4', '.mov', '.webm'].includes(ext)) throw invalid('Upload the test take as an MP4, MOV or WebM video');
+    if (checking) throw new AppError('busy', 'A test take is already being checked: wait a few seconds', { status: 429 });
+    checking = true;
     fs.mkdirSync(paths.tmp, { recursive: true });
     const file = path.join(paths.tmp, `${newId('take')}${ext}`);
     try {
       await streamToFile(req, file, TAKE_MAX_BYTES);
       if (!['mp4', 'webm'].includes(sniffMedia(file))) throw invalid('The file content does not match its extension');
+      let measured;
+      try {
+        measured = await measureTake(file);
+      } catch (err) {
+        if (err.code === 'validation_failed') throw err;
+        // FFmpeg's own words name local paths: they go to the log, the dashboard gets a plain message.
+        log.warn('test take could not be measured', { error: err.message });
+        throw invalid('This video could not be read: record a short clip with the phone camera and try again');
+      }
       // From the dashboard recorder (it sets the camera itself): no phone set-up advice.
-      ok(res, takeVerdict(await measureTake(file), { setup: url.searchParams.get('source') !== 'recorder' }));
+      ok(res, takeVerdict(measured, { setup: url.searchParams.get('source') !== 'recorder' }));
     } finally {
-      fs.rmSync(file, { force: true });
+      checking = false;
+      fs.rmSync(file, { force: true, maxRetries: 5, retryDelay: 200 });
     }
   }, { raw: true });
 

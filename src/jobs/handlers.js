@@ -139,7 +139,7 @@ export function createHandlers({ db, secrets, getSettings }) {
     'community.fetch': (p, ctx) => fetchComments({ db, secrets, settings: getSettings(), log: ctx.log }),
     'community.send_reply': ({ commentId }) => sendReply({ db, secrets, settings: getSettings(), commentId }),
     'ops.backup': () => createBackup(db, { keep: getSettings().backup.keep, copyToDir: getSettings().backup.copyToDir }),
-    'ops.prune': () => ({ ...pruneRenders(db, { olderThanDays: getSettings().backup.pruneRendersAfterDays }), ...pruneLogsAndExports() }),
+    'ops.prune': () => ({ ...pruneRenders(db, { olderThanDays: getSettings().backup.pruneRendersAfterDays }), ...pruneLogsAndExports({ db }) }),
     'export.weekly_bundle': () => buildWeeklyBundle({ db, settings: getSettings() }),
 
     'accounts.refresh': async (p, ctx) => {

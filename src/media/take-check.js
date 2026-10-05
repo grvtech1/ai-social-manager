@@ -12,7 +12,10 @@ import { levelSpread, levelWindows } from './silence.js';
 import { displaySize } from './split.js';
 import { recordingAdvice } from '../qc/recording.js';
 
-export const TAKE = Object.freeze({ maxLongSide: 1920, minLongSide: 1280, minFps: 24, maxFps: 60, minSeconds: 3 });
+export const TAKE = Object.freeze({ maxLongSide: 1920, minLongSide: 1280, minFps: 24, maxFps: 60, minSeconds: 3, maxSeconds: 120 });
+// Every decode stops here even when a file claims to be shorter (a small file can hold hours of sound).
+const DECODE_LIMIT = ['-t', String(TAKE.maxSeconds)];
+const CLEANUP = { recursive: true, force: true, maxRetries: 5, retryDelay: 200 };
 
 // The light check looks at a small upright picture: you in the middle, the room above and beside you.
 const GRID = { w: 36, h: 64 };
@@ -40,7 +43,7 @@ export function clipFps(video) {
 /** Mean brightness of you and of the room, over a few frames of the clip as it is shown (upright, 9:16 middle). */
 async function lightOnYou(file, work) {
   const raw = path.join(work, 'frames.gray');
-  await ffmpeg(['-v', 'error', '-i', file, '-an', '-vf', `fps=1/2,scale=${GRID.w}:${GRID.h}:force_original_aspect_ratio=increase:flags=area,crop=${GRID.w}:${GRID.h},format=gray`, '-frames:v', String(FRAMES), '-f', 'rawvideo', raw], { timeoutMs: 2 * 60_000 });
+  await ffmpeg(['-v', 'error', ...DECODE_LIMIT, '-i', file, '-an', '-vf', `fps=1/2,scale=${GRID.w}:${GRID.h}:force_original_aspect_ratio=increase:flags=area,crop=${GRID.w}:${GRID.h},format=gray`, '-frames:v', String(FRAMES), '-f', 'rawvideo', raw], { timeoutMs: 2 * 60_000 });
   const data = fs.readFileSync(raw);
   const size = GRID.w * GRID.h;
   const mean = (frame, boxes) => {
@@ -64,7 +67,7 @@ async function lightOnYou(file, work) {
 /** Your voice: loudness of the take, and the speaking and quiet levels of its 50 ms windows. */
 async function voiceLevels(file, work) {
   const wav = path.join(work, 'voice.wav');
-  await ffmpeg(['-v', 'error', '-i', file, '-vn', '-ac', '1', '-ar', '48000', wav], { timeoutMs: 2 * 60_000 });
+  await ffmpeg(['-v', 'error', ...DECODE_LIMIT, '-i', file, '-vn', '-ac', '1', '-ar', '48000', wav], { timeoutMs: 2 * 60_000 });
   const [stats, levels] = await Promise.all([audioStats(wav), levelWindows(wav)]);
   const spread = levelSpread(levels);
   return { rawLufs: Number.isFinite(stats.integratedLufs) ? stats.integratedLufs : null, speechDb: spread?.speechDb ?? null, floorDb: spread?.floorDb ?? null };
@@ -76,19 +79,32 @@ export async function measureTake(file) {
   const video = info.streams.find((s) => s.codec_type === 'video');
   if (!video) throw invalid('This file has no picture: record a short video clip');
   const hasAudio = info.streams.some((s) => s.codec_type === 'audio');
+  if (Number(info.format?.duration) > TAKE.maxSeconds) throw invalid('A test take is at most 2 minutes long: record about 5 seconds');
   const { iw: width, ih: height } = await displaySize(file);
   fs.mkdirSync(paths.tmp, { recursive: true });
   const work = fs.mkdtempSync(path.join(paths.tmp, 'take-'));
   try {
-    const [dark, light, voice] = await Promise.all([darkLevel(file), lightOnYou(file, work), hasAudio ? voiceLevels(file, work) : null]);
+    // Every measurement finishes (and lets go of its files) before the working folder is removed.
+    const settled = await Promise.allSettled([darkLevel(file), lightOnYou(file, work), hasAudio ? voiceLevels(file, work) : null]);
+    const failed = settled.find((s) => s.status === 'rejected');
+    if (failed) throw failed.reason;
+    const [dark, light, voice] = settled.map((s) => s.value);
     return {
       width, height, fps: clipFps(video), seconds: Number(info.format?.duration), codec: video.codec_name ?? null,
       sizeMb: Math.round(fs.statSync(file).size / 1e5) / 10, hasAudio, dark: Number.isFinite(dark) ? dark : null, ...light,
       ...(voice ?? { rawLufs: null, speechDb: null, floorDb: null }),
     };
   } finally {
-    fs.rmSync(work, { recursive: true, force: true });
+    fs.rmSync(work, CLEANUP);
   }
+}
+
+/** Leftovers of checks cut short (the app stopped mid-check): removed when the app starts. */
+export function clearTakeLeftovers() {
+  if (!fs.existsSync(paths.tmp)) return 0;
+  const left = fs.readdirSync(paths.tmp).filter((n) => n.startsWith('take'));
+  for (const n of left) fs.rmSync(path.join(paths.tmp, n), CLEANUP);
+  return left.length;
 }
 
 const ORDER = ['upright', 'no_sound', 'haze', 'backlight', 'quiet', 'noise', 'size', 'fps', 'low_res', 'short'];

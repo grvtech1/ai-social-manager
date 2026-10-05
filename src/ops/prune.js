@@ -60,27 +60,35 @@ export function pruneRenders(db, { olderThanDays, now = new Date(), dryRun = fal
 // can be exported again) are kept this long.
 const LOG_KEEP_DAYS = 30;
 const EXPORT_KEEP_DAYS = 60;
+// Working files of jobs that were cut short (a check, a download); a running job is never this old.
+const TMP_KEEP_DAYS = 1;
 const DAILY_LOG = /^app-\d{4}-\d{2}-\d{2}\.jsonl$/;
 
-/** Removes the entries of `dir` that `match` and were last changed before the cutoff; returns how many. */
+/** Removes the entries of `dir` that `match` and were last changed before the cutoff; returns their paths. */
 function removeOlder(dir, { olderThanDays, match = () => true, now, dryRun }) {
-  if (!fs.existsSync(dir)) return 0;
+  if (!fs.existsSync(dir)) return [];
   const cutoff = now.getTime() - olderThanDays * 86_400_000;
-  let n = 0;
+  const removed = [];
   for (const name of fs.readdirSync(dir)) {
     const entry = path.join(dir, name);
     if (!match(name) || fs.statSync(entry).mtimeMs >= cutoff) continue;
-    if (!dryRun) fs.rmSync(entry, { recursive: true, force: true });
-    n += 1;
+    if (!dryRun) fs.rmSync(entry, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+    removed.push(entry);
   }
-  return n;
+  return removed;
 }
 
-/** Daily logs older than 30 days and export folders older than 60 days: { logs, exports } removed. */
-export function pruneLogsAndExports({ now = new Date(), dryRun = false } = {}) {
+/**
+ * Daily logs older than 30 days, export folders older than 60 days (with their rows, so the
+ * Studio does not list a removed export) and leftover working files: how many of each.
+ */
+export function pruneLogsAndExports({ db = null, now = new Date(), dryRun = false } = {}) {
+  const exports = removeOlder(paths.exports, { olderThanDays: EXPORT_KEEP_DAYS, now, dryRun });
+  if (db && !dryRun) for (const dir of exports) db.run('DELETE FROM exports WHERE dir_path = ?', dir);
   return {
-    logs: removeOlder(paths.logs, { olderThanDays: LOG_KEEP_DAYS, match: (n) => DAILY_LOG.test(n), now, dryRun }),
-    exports: removeOlder(paths.exports, { olderThanDays: EXPORT_KEEP_DAYS, now, dryRun }),
+    logs: removeOlder(paths.logs, { olderThanDays: LOG_KEEP_DAYS, match: (n) => DAILY_LOG.test(n), now, dryRun }).length,
+    exports: exports.length,
+    tmp: removeOlder(paths.tmp, { olderThanDays: TMP_KEEP_DAYS, now, dryRun }).length,
   };
 }
 

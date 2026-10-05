@@ -94,7 +94,7 @@ export function sniffMedia(file) {
   fs.closeSync(fd);
   if (b[0] === 0x89 && b.toString('latin1', 1, 4) === 'PNG') return 'png';
   if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'jpeg';
-  if (['ftyp', 'moov', 'wide', 'mdat', 'free'].includes(b.toString('latin1', 4, 8))) return 'mp4';
+  if (['ftyp', 'moov', 'wide', 'mdat', 'free', 'skip'].includes(b.toString('latin1', 4, 8))) return 'mp4';
   if (b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return 'webm';
   if (b.toString('latin1', 0, 4) === 'OggS') return 'ogg';
   if (b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WAVE') return 'wav';

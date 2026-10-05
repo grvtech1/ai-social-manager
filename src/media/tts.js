@@ -141,7 +141,7 @@ async function kokoro(jobs, voice) {
 
 async function piper(jobs, voice) {
   // The program and model are named on this PC (data/local-tools.json), never over HTTP.
-  const { piperExe, piperModel } = localTools(voice);
+  const { piperExe, piperModel } = localTools();
   if (!piperExe || !fs.existsSync(piperExe) || !piperModel || !fs.existsSync(piperModel)) {
     throw new MissingRequirementError('Piper is not set up', 'Name piper.exe and a voice model (.onnx) in data\\local-tools.json on this PC, e.g. {"piperExe": "C:\\\\piper\\\\piper.exe", "piperModel": "C:\\\\piper\\\\voice.onnx"}. Check the voice model licence before publishing.');
   }
@@ -203,6 +203,6 @@ export async function synthesiseScenes({ scenes, dir, settings, db, secrets, job
     await normaliseWav(j.raw, j.file);
     fs.rmSync(j.raw, { force: true });
   }
-  const voiceLabel = voice.provider === 'kokoro' ? `Kokoro: ${voice.kokoroVoice}` : voice.provider === 'sapi' ? `Windows voice: ${voice.sapiVoice}` : voice.provider === 'piper' ? `Piper: ${path.basename(voice.piperModel)}` : voice.provider === 'openai' ? `OpenAI: ${voice.openaiVoice}` : `ElevenLabs: ${voice.elevenlabsVoiceId}`;
+  const voiceLabel = voice.provider === 'kokoro' ? `Kokoro: ${voice.kokoroVoice}` : voice.provider === 'sapi' ? `Windows voice: ${voice.sapiVoice}` : voice.provider === 'piper' ? `Piper: ${path.basename(localTools().piperModel)}` : voice.provider === 'openai' ? `OpenAI: ${voice.openaiVoice}` : `ElevenLabs: ${voice.elevenlabsVoiceId}`;
   return { files: jobs.map((j) => ({ sceneId: j.sceneId, file: j.file })), provider: voice.provider, voiceLabel, costUsd };
 }

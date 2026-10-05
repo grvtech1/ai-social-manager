@@ -1,6 +1,7 @@
-// Dashboard authentication: a launch key made fresh on every start (data/session.key, readable
-// only by this Windows user) exchanged once for an HttpOnly, SameSite=Strict cookie. A key or
-// cookie copied earlier stops working when the app restarts. Loopback binding alone
+// Dashboard authentication: a launch key made fresh on every start (data/session.key) exchanged
+// once for an HttpOnly, SameSite=Strict cookie. A key or cookie copied earlier stops working when
+// the app restarts. The key file is as private as the data folder's Windows permissions (an
+// account that may change the data folder or the app's code can read it). Loopback binding alone
 // does not stop other local users, WSL or containers from reaching 127.0.0.1.
 import crypto from 'node:crypto';
 import fs from 'node:fs';

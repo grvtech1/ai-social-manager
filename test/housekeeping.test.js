@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { paths } from '../src/config.js';
+import { freshDb } from './helpers.js';
 import { assertDiskSpace, pruneLogsAndExports } from '../src/ops/prune.js';
 
 const DAY = 86_400_000;
@@ -43,4 +44,24 @@ test('a render does not start on a nearly full disk', () => {
   assert.doesNotThrow(() => assertDiskSpace(paths.data, { statfs: statfs(10e9) }));
   assert.throws(() => assertDiskSpace(paths.data, { statfs: statfs(1e9) }), (err) => /1\.0 GB free/.test(err.message) && /Operations/.test(err.hint ?? ''));
   assert.doesNotThrow(() => assertDiskSpace(paths.data, { statfs: () => { throw new Error('not supported'); } }), 'a disk that cannot be measured is not a reason to stop');
+});
+
+test('a removed export folder takes its row with it; old leftovers in tmp go too', () => {
+  const db = freshDb();
+  fs.mkdirSync(paths.exports, { recursive: true });
+  fs.mkdirSync(paths.tmp, { recursive: true });
+  const dir = path.join(paths.exports, 'cnt_gone');
+  fs.mkdirSync(dir, { recursive: true });
+  aged(dir, 90);
+  db.run("INSERT INTO exports (id, content_id, version_id, dir_path, manifest_json, created_at) VALUES ('exp_gone', 'cnt_x', 'ver_x', ?, '{}', '2026-07-01T00:00:00Z')", dir);
+  const left = path.join(paths.tmp, 'take_leftover.mp4');
+  const fresh = path.join(paths.tmp, 'take_running.mp4');
+  fs.writeFileSync(left, 'x');
+  fs.writeFileSync(fresh, 'x');
+  aged(left, 3);
+  const r = pruneLogsAndExports({ db });
+  assert.equal(db.get("SELECT COUNT(*) AS n FROM exports WHERE id = 'exp_gone'").n, 0);
+  assert.ok(r.tmp >= 1);
+  assert.deepEqual([fs.existsSync(left), fs.existsSync(fresh)], [false, true], 'a working file of today stays');
+  fs.rmSync(fresh, { force: true });
 });

@@ -67,3 +67,16 @@ test('a browser recording: no camera-setup advice (the recorder sets the camera)
   assert.match(takeVerdict({ ...clean, width: 2560, height: 1440 }).advice.find((a) => a.id === 'size').issue, /2560×1440/);
   assert.doesNotMatch(takeVerdict({ ...clean, width: 1440, height: 2560 }).advice.find((a) => a.id === 'size').issue, /4K/, 'only 4K is called 4K');
 });
+
+test('a take longer than two minutes is refused before anything is decoded', { skip: !ffmpegVersion() && 'FFmpeg not installed' }, async () => {
+  fs.mkdirSync(paths.tmp, { recursive: true });
+  const dir = fs.mkdtempSync(path.join(paths.tmp, 'take-long-'));
+  try {
+    const long = path.join(dir, 'long.mp4');
+    await ffmpeg(['-f', 'lavfi', '-i', 'color=c=gray:s=64x114:r=2:d=130', '-f', 'lavfi', '-i', 'anullsrc=r=8000:cl=mono', '-t', '130', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', long]);
+    await assert.rejects(measureTake(long), /2 minutes/);
+    assert.deepEqual(fs.readdirSync(paths.tmp).filter((f) => f.startsWith('take-') && !f.startsWith('take-long-') && !f.startsWith('take-test-')), [], 'no working folder left');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

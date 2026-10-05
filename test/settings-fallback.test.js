@@ -39,3 +39,13 @@ test('a stored key the app no longer knows is dropped, not fatal', () => {
   assert.equal(typeof settings.review.humanOnly, 'boolean');
   assert.ok(problems.some((p) => p.path === 'review.humanOnly'));
 });
+
+test('a bad extra item in a list is dropped, not left as a hole (which reset everything)', () => {
+  const db = freshDb();
+  // The defaults have three check-ins; a fourth, invalid one has no default to fall back to.
+  store(db, { brand: { name: 'AI PopUp' }, analytics: { snapshotAgesHours: [24, 72, 168, 99999] } });
+  const { settings, problems } = loadSettings(db);
+  assert.equal(settings.brand.name, 'AI PopUp', 'not a full reset');
+  assert.deepEqual(settings.analytics.snapshotAgesHours, [24, 72, 168]);
+  assert.deepEqual(problems.map((p) => p.path), ['analytics.snapshotAgesHours.3'], 'reported once');
+});

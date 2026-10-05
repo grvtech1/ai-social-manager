@@ -7,17 +7,16 @@ import path from 'node:path';
 import { paths } from '../src/config.js';
 import { localTools, LOCAL_ONLY_SETTINGS } from '../src/core/local-tools.js';
 
-test('the Piper paths come from data/local-tools.json, else from the stored settings', () => {
+test('the Piper paths come only from data/local-tools.json', () => {
   const file = path.join(paths.data, 'local-tools.json');
   fs.mkdirSync(paths.data, { recursive: true });
-  const voice = { piperExe: 'C:\\old\\piper.exe', piperModel: 'C:\\old\\voice.onnx' };
   try {
     fs.rmSync(file, { force: true });
-    assert.deepEqual(localTools(voice), voice, 'no file: the stored values (set before this change)');
+    assert.deepEqual(localTools(), { piperExe: '', piperModel: '' }, 'no file: not set up (a value stored in the settings earlier is not used)');
     fs.writeFileSync(file, JSON.stringify({ piperExe: 'D:\\tools\\piper.exe', piperModel: 'D:\\tools\\hi.onnx' }));
-    assert.deepEqual(localTools(voice), { piperExe: 'D:\\tools\\piper.exe', piperModel: 'D:\\tools\\hi.onnx' });
+    assert.deepEqual(localTools(), { piperExe: 'D:\\tools\\piper.exe', piperModel: 'D:\\tools\\hi.onnx' });
     fs.writeFileSync(file, '{ not json');
-    assert.deepEqual(localTools(voice), voice, 'an unreadable file is ignored');
+    assert.deepEqual(localTools(), { piperExe: '', piperModel: '' }, 'an unreadable file is ignored');
   } finally {
     fs.rmSync(file, { force: true });
   }

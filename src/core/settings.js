@@ -285,10 +285,21 @@ function withValueAt(obj, keys, value) {
   const [k, ...rest] = keys;
   const copy = Array.isArray(obj) ? [...obj] : { ...(obj ?? {}) };
   if (rest.length) copy[k] = withValueAt(copy[k], rest, value);
+  // A list item is taken out (a deleted index would leave a hole that never validates).
+  else if (value === undefined && Array.isArray(copy)) copy.splice(Number(k), 1);
   else if (value === undefined) delete copy[k];
   else copy[k] = structuredClone(value);
   return copy;
 }
+
+// Later list items first, so taking one out does not move the others a repair still points at.
+const laterFirst = (a, b) => {
+  for (let i = 0; i < Math.min(a.length, b.length); i += 1) {
+    if (a[i] === b[i]) continue;
+    return typeof a[i] === 'number' && typeof b[i] === 'number' ? b[i] - a[i] : String(a[i]).localeCompare(String(b[i]));
+  }
+  return b.length - a.length;
+};
 
 // Each pass repairs every value Zod reports; a value inside a repaired one may surface next pass.
 const MAX_REPAIR_PASSES = 5;
@@ -307,9 +318,10 @@ export function loadSettings(db) {
   for (let pass = 0; pass < MAX_REPAIR_PASSES; pass += 1) {
     const parsed = settingsSchema.safeParse(candidate);
     if (parsed.success) return { settings: parsed.data, problems };
-    for (const issue of parsed.error.issues) {
+    for (const issue of [...parsed.error.issues].sort((a, b) => laterFirst(a.path, b.path))) {
       if (!issue.path.length) return { settings: defaults, problems: [...problems, { path: '', message: issue.message, stored }] };
-      problems.push({ path: issue.path.join('.'), message: issue.message, stored: valueAt(stored, issue.path) ?? null });
+      const where = issue.path.join('.');
+      if (!problems.some((p) => p.path === where)) problems.push({ path: where, message: issue.message, stored: valueAt(stored, issue.path) ?? null });
       candidate = withValueAt(candidate, issue.path, valueAt(defaults, issue.path));
     }
   }

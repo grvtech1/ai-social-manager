@@ -18,6 +18,7 @@ import { applyPendingRestore } from './ops/backup.js';
 import { resolveShare } from './publishing/shares.js';
 import { createGuard, createRouter, fail, send, serveFile, SECURITY_HEADERS } from './web/http.js';
 import { newSessionKey, safeEqual, sessionCookie } from './web/session.js';
+import { clearTakeLeftovers } from './media/take-check.js';
 import { registerCore } from './web/api-core.js';
 import { registerContent } from './web/api-content.js';
 import { registerGrowth } from './web/api-growth.js';
@@ -105,6 +106,12 @@ async function main() {
   registerIdeas(router, ctx);
   registerPresenter(router, ctx);
   const sessionKey = newSessionKey(paths.data);
+  // A test-take check cut short by a stop leaves its files in data/tmp.
+  try {
+    clearTakeLeftovers();
+  } catch (err) {
+    log.warn('could not clear old test-take files', { error: err.message });
+  }
   const guard = createGuard({ port: PORT, csrfToken, sessionKey });
   const page = (title, body) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title><link rel="stylesheet" href="/css/app.css"></head><body class="callback"><main class="card"><h1>${title}</h1><p>${body}</p></main></body></html>`;
 

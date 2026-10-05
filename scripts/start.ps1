@@ -15,7 +15,7 @@ if (Test-AppRunning) {
   # Keep the previous runs' output (the log of a crash must survive the restart after it): newest 5.
   foreach ($name in 'stdout', 'stderr') {
     $log = Join-Path $logDir "$name.log"
-    if (Test-Path $log) { Move-Item $log (Join-Path $logDir ("$name-" + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log')) -Force }
+    if (Test-Path $log) { Move-Item $log (Join-Path $logDir ("$name-" + (Get-Date -Format 'yyyyMMdd-HHmmss-fff') + '.log')) -Force }
     Get-ChildItem $logDir -Filter "$name-*.log" | Sort-Object Name -Descending | Select-Object -Skip 5 | Remove-Item -Force
   }
   $p = Start-Process -FilePath $node -ArgumentList '--disable-warning=ExperimentalWarning', 'src/server.js' -WorkingDirectory $Root -WindowStyle Hidden `

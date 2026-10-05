@@ -252,4 +252,10 @@ test('a test take is checked before the real one: advice back, nothing saved, no
   assert.deepEqual(fs.readdirSync(path.join(dataDir, 'tmp')).filter((f) => f.startsWith('take')), [], 'and its file is gone');
   assert.equal((await check('take.txt', 'hello')).status, 422);
   assert.equal((await check('take.mp4', 'not a video at all')).status, 422);
+  // Looks like an MP4 but is not one: a plain message, no local paths from FFmpeg.
+  const broken = await check('take.mp4', Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypisom'), Buffer.alloc(4000, 7)]));
+  assert.equal(broken.status, 422);
+  const msg = (await broken.json()).error.message;
+  assert.match(msg, /could not be read/);
+  assert.doesNotMatch(msg, /tmp|\\|\//, 'no file paths');
 });

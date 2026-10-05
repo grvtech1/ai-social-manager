@@ -55,9 +55,15 @@ export function runBinary(bin, args, { cwd, timeoutMs = 10 * 60_000, input = nul
     const child = spawn(bin, args, { cwd, windowsHide: true });
     let stdout = '';
     let stderr = '';
+    // On a timeout the promise settles once the process has exited, so its files can be removed
+    // (Windows refuses while it still holds them); a process that ignores the kill is given up on.
+    let timedOut = false;
+    let giveUp = null;
+    const timeoutError = () => new AppError('media_timeout', `${path.basename(bin)} timed out after ${Math.round(timeoutMs / 1000)}s`, { retryable: true });
     const timer = setTimeout(() => {
+      timedOut = true;
       child.kill('SIGKILL');
-      reject(new AppError('media_timeout', `${path.basename(bin)} timed out after ${Math.round(timeoutMs / 1000)}s`, { retryable: true }));
+      giveUp = setTimeout(() => reject(timeoutError()), 10_000);
     }, timeoutMs);
     child.stdout.on('data', (d) => {
       if (stdout.length < 5_000_000) stdout += d;
@@ -71,7 +77,9 @@ export function runBinary(bin, args, { cwd, timeoutMs = 10 * 60_000, input = nul
     });
     child.on('close', (code) => {
       clearTimeout(timer);
-      if (code === 0) resolve({ stdout, stderr });
+      clearTimeout(giveUp);
+      if (timedOut) reject(timeoutError());
+      else if (code === 0) resolve({ stdout, stderr });
       else reject(new AppError('media_failed', `${path.basename(bin)} exited with code ${code}: ${stderr.split('\n').filter(Boolean).slice(-4).join(' | ').slice(0, 600)}`));
     });
     if (input !== null) child.stdin.end(input);
