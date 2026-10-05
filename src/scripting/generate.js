@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import { aiConfigured, describeProvider, structuredCall, untrusted, UNTRUSTED_RULE } from '../ai/llm.js';
 import { visualSchema, CLAIM_TYPES } from '../content/package-schema.js';
+import { measuredPace } from '../content/pace.js';
 import { addVersion, getItem, getVersion } from '../content/store.js';
 import { applyPresenter } from '../content/presenter.js';
 import { getIdea } from '../research/ideas.js';
@@ -53,10 +54,11 @@ function buildSources({ idea, evidence }) {
   return (idea?.sources ?? []).map((s) => ({ id: s.id, url: s.url, publisher: s.publisher, title: s.title, publishedAt: null, retrievedAt: s.verified ? `${s.verified}T00:00:00.000Z` : null, evidenceId: null, verifiedAt: s.verified ?? null }));
 }
 
-function aiPrompts({ settings, memory, series, topic, idea, sources, experiment, instructions, preferredHookAngle = null, language = settings.audience.language }) {
+function aiPrompts({ settings, memory, series, topic, idea, sources, experiment, instructions, preferredHookAngle = null, language = settings.audience.language, wordsPerSecond = null }) {
   const p = settings.production;
   const target = Math.min(series?.durationSeconds ?? p.durationTargetSeconds, p.durationMaxSeconds);
-  const words = Math.round(target * p.wordsPerSecond);
+  // Sized at the pace you really speak (measured from your videos), else the Setup pace.
+  const words = Math.round(target * (wordsPerSecond ?? p.wordsPerSecond));
   const system = [
     `You are the head writer for "${settings.brand.name}", an educational short-video channel (YouTube Shorts and Instagram Reels).`,
     `Brand promise: ${settings.brand.promise} Tone: ${settings.brand.tone}.`,
@@ -73,6 +75,7 @@ function aiPrompts({ settings, memory, series, topic, idea, sources, experiment,
     `- Scene 1 has role "hook" and its narration starts with the recommended hook text, then (optionally) one short open-loop sentence the ending pays off. The last scene has role "cta". Total narration ≈ ${words} words (${target}s at ${p.wordsPerSecond} words/second).`,
     '- Explain jargon in a short phrase. No filler intros. No hype words (insane, crazy, game-changer, secret, guaranteed), no fake urgency, no hook the video does not pay off.',
     '- On-screen text must be readable on a phone: headlines up to 8 words, bullet items up to 6 words, 2–4 bullets.',
+    '- Terminal commands, error messages or code go in a "code" visual (one line each, up to 8; command lines start with "$ ", comments with "# "), never in bullets or a headline.',
     '- Three hooks with different angles; recommend one and say why.',
     'PACKAGING',
     `- YouTube title ≤ 70 characters, descriptive and searchable. Description ≤ 900 characters. 5–10 tags. Instagram caption ≤ 600 characters, conversational, at most ${settings.publishing.instagram.maxHashtags} relevant hashtags.`,
@@ -186,7 +189,7 @@ export async function scriptContent({ db, secrets, settings, contentId, jobId = 
     const evidence = evidenceByIds(db, evidenceIds).filter((e) => e.status !== 'retracted');
     const sources = buildSources({ idea, evidence });
     const memory = getBrandMemory(db);
-    const { system, user } = aiPrompts({ settings, memory, series, topic: topic ?? { title: item.title, series: seriesId, pillar: item.pillar }, idea, sources, experiment, instructions, preferredHookAngle, language });
+    const { system, user } = aiPrompts({ settings, memory, series, topic: topic ?? { title: item.title, series: seriesId, pillar: item.pillar }, idea, sources, experiment, instructions, preferredHookAngle, language, wordsPerSecond: measuredPace(db)?.wordsPerSecond ?? null });
     const res = await structuredCall({ db, secrets, settings, task: 'script', system, user, schema: aiScriptSchema, schemaName: 'script.v1', jobId, contentId });
     const { provider, model } = describeProvider(settings);
     pkg = assembleAiPackage({ data: res.data, settings, topic: topic ?? { title: item.title, pillar: item.pillar ?? 'tutorial' }, series, sources, provider, model: res.model ?? model, experiment, timeSensitive, language });

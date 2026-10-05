@@ -38,7 +38,8 @@ export async function openEditor(d, refresh) {
       <details open><summary><strong>Scenes</strong></summary>
         ${pkg.scenes.map((s, si) => html`<div class="card"><div class="spread"><strong>Scene ${si + 1} · ${s.role} · ${s.visual.type}</strong>${si > 0 && s.role !== 'cta' ? html`<label class="check small"><input type="checkbox" name="scene.${si}.remove"> remove</label>` : ''}</div>
           ${si === 0 ? html`<p class="small muted">Narration = the recommended hook.</p>` : field({ label: 'Narration', name: `scene.${si}.narration`, type: 'textarea', value: s.narration, attrs: 'rows="2"' })}
-          ${visualFields(s.visual, si)}</div>`)}
+          ${visualFields(s.visual, si)}
+          ${!['media', 'code', 'cta'].includes(s.visual.type) && s.role !== 'hook' ? html`<label class="check small"><input type="checkbox" name="scene.${si}.toCode"> Show as a terminal/code card (monospace; start command lines with "$ ", comments with "# "; edit the lines after saving)</label>` : ''}</div>`)}
         ${assets.length ? html`<div class="card"><strong>Insert a real media scene before the takeaway</strong>
           ${field({ label: 'Asset', name: 'insert.assetId', type: 'select', value: '', options: [{ value: '', label: '— none —' }, ...assets.map((a) => ({ value: a.id, label: `${a.kind}: ${a.original_name}${a.privacy_checked ? '' : ' (privacy not checked yet)'}` }))] })}
           ${field({ label: 'Label shown on screen', name: 'insert.label', type: 'select', value: 'Real screen recording', options: MEDIA_LABELS })}
@@ -88,6 +89,14 @@ export async function openEditor(d, refresh) {
   });
 }
 
+/** A scene's visual as a terminal card: its text, items or steps become the lines (at most 8, 80 characters each). */
+function toCodeCard(visual) {
+  const from = [...(visual.items ?? []), ...(visual.steps ?? [])];
+  const text = [visual.text, visual.headline, visual.heading, visual.label].find((t) => typeof t === 'string' && t.trim()) ?? '';
+  const lines = (from.length ? from : text.split(/\n|(?<=[.;])\s+/)).map((l) => String(l).trim().slice(0, 80)).filter(Boolean).slice(0, 8);
+  return { type: 'code', label: 'Terminal', lines: lines.length ? lines : ['$ '] };
+}
+
 function val(form, name) {
   const el = form.querySelector(`[name="${CSS.escape(name)}"]`);
   if (!el) return undefined;
@@ -115,7 +124,8 @@ function buildPackage(form, original, rawOriginal) {
     for (const k of visualKeys(s.visual)) visual[k] = val(form, `scene.${si}.visual.${k}`);
     for (const k of Object.keys(visual)) if (visual[k] === '' && !['headline', 'heading', 'text', 'value', 'label'].includes(k)) delete visual[k];
     if (visual.type === 'media' && !(visual.clipStart > 0)) delete visual.clipStart;
-    return { ...s, narration: si === 0 ? p.hooks[p.recommendedHook].text : val(form, `scene.${si}.narration`).trim(), visual, remove: val(form, `scene.${si}.remove`) };
+    const shown = val(form, `scene.${si}.toCode`) ? toCodeCard(visual) : visual;
+    return { ...s, narration: si === 0 ? p.hooks[p.recommendedHook].text : val(form, `scene.${si}.narration`).trim(), visual: shown, remove: val(form, `scene.${si}.remove`) };
   }).filter((s) => !s.remove).map(({ remove, ...s }) => s);
   const assetId = val(form, 'insert.assetId');
   if (assetId) {

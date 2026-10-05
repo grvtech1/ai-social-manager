@@ -241,7 +241,7 @@ function talkingPoints(pkg) {
   return pkg.scenes.map((s, i) => {
     const v = s.visual;
     const point = [v.headline, v.heading, v.value && v.label ? `${v.value} ${v.label}` : v.label, v.text].filter(Boolean)[0] ?? '';
-    const bullets = [...(v.items ?? []), ...(v.steps ?? [])];
+    const bullets = [...(v.items ?? []), ...(v.steps ?? []), ...(v.lines ?? [])];
     const facts = s.claimIds.map((id) => claims[id]).filter((c) => c && c.type !== 'advice' && c.sourceIds.length).map((c) => c.text);
     const said = cued.filter((l) => l.point === i);
     return { role: s.role, point, bullets, facts, line: s.narration, said, style: styleLabel(said[0]?.style ?? null) };

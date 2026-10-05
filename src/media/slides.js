@@ -12,6 +12,11 @@ export const H = 1920;
 export const VIDEO_CANVAS = Object.freeze({ w: W, h: H });
 export const CAROUSEL_CANVAS = Object.freeze({ w: 1080, h: 1350 });
 const FAMILY = "Inter, 'Noto Sans Devanagari'";
+// Code cards: a monospace font, where every character is 0.6 em wide (so the fitting size is exact).
+const MONO = "'Roboto Mono'";
+const MONO_ADVANCE = 0.6;
+const CODE_MIN_SIZE = 24;
+const TERMINAL = { bg: '#0d1117', command: '#e6edf3', output: '#9da7b3', comment: '#8b949e', dots: ['#ff5f56', '#ffbd2e', '#27c93f'] };
 const MAX_PROMPT_STEPS = 6;
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -250,6 +255,8 @@ export function revealSteps(visual, settings) {
       const lines = promptLines(visual, { w: layoutFrame(settings).w }, 1).lines.length;
       return Math.max(1, Math.min(MAX_PROMPT_STEPS, lines));
     }
+    case 'code':
+      return visual.lines.length;
     default:
       return 1;
   }
@@ -420,6 +427,41 @@ const RENDERERS = {
     const note = v.note ?? (bt.isQuote ? null : 'Example prompt — fill in the [brackets]');
     if (note) {
       const nt = text({ lines: [truncate(note, 70)], size: 30, weight: 400, color: c.muted, x: z.x, y: y + 22 });
+      parts.push(nt.svg);
+      y += 22 + nt.height;
+    }
+    return { svg: parts.join(''), height: y, overflow };
+  },
+
+  code(v, c, z, s, { r, steps }) {
+    const parts = [];
+    const overflow = [];
+    const p = pill({ label: truncate(v.label ?? 'Terminal', 30), x: z.x, y: 0, size: 32, bg: c.primary, fg: c.text });
+    parts.push(p.svg);
+    let y = p.height + 28;
+    const pad = 40;
+    const bar = 48;
+    const longest = Math.max(1, ...v.lines.map((l) => l.length));
+    const fits = Math.floor((z.w - 2 * pad) / (longest * MONO_ADVANCE));
+    if (fits < CODE_MIN_SIZE) overflow.push('code line too long');
+    const size = Math.max(CODE_MIN_SIZE, Math.min(Math.round(44 * s), fits));
+    const lh = Math.round(size * 1.5);
+    const boxH = bar + 18 + v.lines.length * lh + 22;
+    parts.push(`<rect x="${z.x}" y="${y}" width="${z.w}" height="${boxH}" rx="24" fill="${TERMINAL.bg}" stroke="${c.primary}" stroke-width="2"/>`);
+    TERMINAL.dots.forEach((col, i) => parts.push(`<circle cx="${z.x + 32 + i * 28}" cy="${y + bar / 2}" r="8" fill="${col}"/>`));
+    // One more line per step; commands bold, output and comments quieter.
+    const visible = r >= steps ? v.lines.length : Math.max(1, Math.ceil((v.lines.length * r) / steps));
+    v.lines.slice(0, visible).forEach((line, i) => {
+      const baseline = Math.round(y + bar + 18 + i * lh + size * 0.95);
+      const cmd = /^(\$|>)\s?(.*)$/.exec(line);
+      const body = cmd
+        ? `<tspan fill="${c.accent}">${esc(cmd[1])} </tspan><tspan fill="${TERMINAL.command}" font-weight="700">${esc(cmd[2])}</tspan>`
+        : `<tspan fill="${line.startsWith('#') ? TERMINAL.comment : TERMINAL.output}">${esc(line)}</tspan>`;
+      parts.push(`<text font-family="${MONO}" font-size="${size}" font-weight="400" xml:space="preserve" x="${z.x + pad}" y="${baseline}">${body}</text>`);
+    });
+    y += boxH;
+    if (v.note) {
+      const nt = text({ lines: [truncate(v.note, 70)], size: 30, weight: 400, color: c.muted, x: z.x, y: y + 22 });
       parts.push(nt.svg);
       y += 22 + nt.height;
     }

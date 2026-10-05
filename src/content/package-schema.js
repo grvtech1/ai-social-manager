@@ -33,6 +33,8 @@ export const visualSchema = z.discriminatedUnion('type', [
     clipStart: z.number().min(0).max(3600).optional(),
   }),
   z.object({ type: z.literal('cta'), headline: text(80), sub: opt(80) }),
+  // Terminal commands and their output in a monospace font ("$ " lines are commands, "# " comments).
+  z.object({ type: z.literal('code'), label: opt(30), lines: z.array(z.string().trim().min(1).max(80)).min(1).max(8), note: opt(90) }),
 ]);
 
 // What plays for one scene besides the presenter. Default: the scene's own animated visual.

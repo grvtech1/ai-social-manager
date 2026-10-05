@@ -1,4 +1,5 @@
-// Bundled OFL fonts (Inter, Noto Sans Devanagari) and text measurement for layout.
+// Bundled fonts (Inter and Noto Sans Devanagari: OFL; Roboto Mono for code: Apache 2.0) and text
+// measurement for layout.
 // Widths are summed from glyph advances (no shaping), which slightly over-estimates
 // Devanagari conjuncts — the safe direction for avoiding clipped text.
 import fs from 'node:fs';
@@ -13,11 +14,14 @@ export const FONT_FILES = Object.freeze({
   'latin-800': 'Inter_800ExtraBold.ttf',
   'deva-400': 'NotoSansDevanagari_400Regular.ttf',
   'deva-700': 'NotoSansDevanagari_700Bold.ttf',
+  'mono-400': 'RobotoMono_400Regular.ttf',
+  'mono-700': 'RobotoMono_700Bold.ttf',
 });
 
 export const FONT_ASSETS = Object.freeze([
   { name: 'Inter', license: 'SIL Open Font License 1.1', file: 'OFL-Inter.txt', attribution: 'Inter by Rasmus Andersson (via @expo-google-fonts/inter)' },
   { name: 'Noto Sans Devanagari', license: 'SIL Open Font License 1.1', file: 'OFL-NotoSansDevanagari.txt', attribution: 'Noto Sans Devanagari by Google (via @expo-google-fonts/noto-sans-devanagari)' },
+  { name: 'Roboto Mono', license: 'Apache License 2.0', file: 'LICENSE-RobotoMono-Apache-2.0.txt', attribution: 'Roboto Mono, Copyright 2015 The Roboto Mono Project Authors (github.com/googlefonts/robotomono)' },
 ]);
 
 export function fontPaths() {

@@ -67,7 +67,7 @@ export function computeDisclosures({ settings, scenes, demoRequired, sponsorship
   return {
     syntheticVoice: settings.production.voice.provider !== 'upload',
     aiGeneratedVisuals: mediaScenes.some((s) => s.visual.label === 'AI-generated illustration'),
-    illustrativeVisuals: scenes.some((s) => ['flow', 'compare', 'stat', 'prompt', 'bullets'].includes(s.visual.type)) || (demoRequired && !mediaScenes.length),
+    illustrativeVisuals: scenes.some((s) => ['flow', 'compare', 'stat', 'prompt', 'bullets', 'code'].includes(s.visual.type)) || (demoRequired && !mediaScenes.length),
     sponsorship,
     notes: notes.slice(0, 6),
   };

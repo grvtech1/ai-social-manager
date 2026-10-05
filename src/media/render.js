@@ -124,6 +124,8 @@ function elementTexts(visual) {
       return [`${visual.leftLabel} ${visual.leftText}`, `${visual.rightLabel} ${visual.rightText}`];
     case 'stat':
       return [visual.value, visual.label];
+    case 'code':
+      return visual.lines;
     default:
       return [];
   }
