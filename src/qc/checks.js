@@ -8,9 +8,10 @@ import { isFastStart, audioStats, silences } from '../media/ffmpeg.js';
 
 const check = (id, group, label, status, detail, fix = null) => ({ id, group, label, status, detail, fix });
 
-const HARD_HYPE = /\b(guaranteed|100% accurate|get rich|never fails|will replace (all|every))\b/i;
-const SOFT_HYPE = /\b(insane|crazy|game[- ]?changer|mind[- ]?blowing|you won'?t believe|secret (trick|hack)|nobody is talking about|breaking)\b/i;
-const FAKE_EXPERIENCE = /\b(I tested|I tried|we tested|in my test|my results|I found that|watch me|as you can see here)\b/i;
+// English, Roman Hinglish and Hindi (Devanagari has no \b word edges, so it is matched on its own).
+const HARD_HYPE = /\b(guaranteed|100% accurate|get rich|never fails|will replace (all|every)|100\s?%\s?(kaam|pakka|sahi|guarantee|garanti)|guarantee (hai|deta|milegi|milega)|pakk[ae] (paisa|paise|kamai|result)|kabhi fail nahi|raaton[- ]?raat (ameer|lakhpati|crorepati)|ghar baithe lakhon|sab(ki|ke) (naukri|naukriyan|jobs?) (khatam|chali jayegi|kha jayega))\b|(100\s?%\s?(काम|पक्का|सही)|गारंटी|रातों-?रात (अमीर|लखपति|करोड़पति)|घर बैठे लाखों)/i;
+const SOFT_HYPE = /\b(insane|crazy|game[- ]?changer|mind[- ]?blowing|you won'?t believe|secret (trick|hack)|nobody is talking about|breaking|bawaal|dhamaka|hila (dega|degi|ke rakh)|koi nahi (batata|batayega|bataega)|secret (jugaad|tareeka)|pagal kar (dega|degi)|dimaag hila)\b|(धमाका|बवाल|कोई नहीं बताएगा|दिमाग हिला)/i;
+const FAKE_EXPERIENCE = /\b(I tested|I tried|we tested|in my test|my results|I found that|watch me|as you can see here|main?ne (khud )?(test|try|check) (kiya|kar ke dekha|karke dekha)|humne (khud )?(test|try|check) (kiya|kar ke dekha|karke dekha)|mere test mein|mere results?)\b|(मैंने (खुद )?(टेस्ट|ट्राई|चेक) (किया|करके देखा)|हमने (खुद )?(टेस्ट|ट्राई) किया)/i;
 const ATTRIBUTION = /\b(says|said|according to|claims?|announced|reports?|describes?|argues?|calls? it|puts it|recommends?|defines?|draws)\b/i;
 const HEDGE = /\b(may|might|could|expected|plans?|aims?|says it will|predict)/i;
 const NUMBER = /\b\d+([.,]\d+)?\s?(%|percent|x|times|million|billion|characters|tokens|hours|minutes|seconds|days|years|USD|\$|₹)?\b/i;
@@ -121,7 +122,12 @@ export function contentChecks(pkg, { settings, evidence = [], now = new Date() }
   else out.push(check('language.hype', 'Craft', 'No exaggerated claims', 'pass', 'No hype phrases found.'));
 
   const fake = pkg.scenes.map((s) => s.narration).join(' ').match(FAKE_EXPERIENCE);
-  out.push(fake ? check('content.no_fake_experience', 'Accuracy', 'No invented experience or results', 'fail', `Narration says "${fake[0]}".`, 'Only describe tests you really ran and recorded; otherwise rephrase as steps.') : check('content.no_fake_experience', 'Accuracy', 'No invented experience or results', 'pass', 'No first-person test claims.'));
+  // A test you really ran shows in the video: with a real screen recording, a person confirms the claim.
+  const recordedTest = pkg.scenes.some((s) => s.broll?.kind === 'recording' || (s.visual.type === 'media' && s.visual.label === 'Real screen recording'));
+  const fakeLabel = 'No invented experience or results';
+  if (!fake) out.push(check('content.no_fake_experience', 'Accuracy', fakeLabel, 'pass', 'No first-person test claims.'));
+  else if (recordedTest) out.push(check('content.no_fake_experience', 'Accuracy', fakeLabel, 'manual', `Narration says "${fake[0]}"; the video has a real screen recording.`, 'Confirm the recording shows that test and its result.'));
+  else out.push(check('content.no_fake_experience', 'Accuracy', fakeLabel, 'fail', `Narration says "${fake[0]}".`, 'Only describe tests you really ran and recorded; otherwise rephrase as steps.'));
 
   if (settings.audience.language !== pkg.language) {
     out.push(check('content.language', 'Craft', 'Channel language', 'warn', `Script is "${pkg.language}" but the channel language is "${settings.audience.language}".`, 'Use an AI provider or edit the script in the channel language.'));
