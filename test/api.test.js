@@ -98,6 +98,26 @@ test('settings are validated server-side', async () => {
   assert.equal((await put('/api/settings', { ai: { openaiCompatible: { baseUrl: 'http://192.168.1.5:11434/v1' } } })).status, 422, 'API keys are never sent over plain http off this PC');
   assert.equal((await put('/api/settings', { brand: { name: 'Test Brand' } })).status, 200);
   assert.equal((await (await get('/api/settings')).json()).data.settings.brand.name, 'Test Brand');
+  // A program the app runs is never chosen over HTTP (a stolen session could name any program).
+  const evil = await put('/api/settings', { production: { voice: { piperExe: 'C:\\Windows\\System32\\cmd.exe' } } });
+  assert.equal(evil.status, 403);
+  assert.match((await evil.json()).error.message, /local-tools\.json/);
+  const current = (await (await get('/api/settings')).json()).data.settings.production.voice;
+  assert.equal((await put('/api/settings', { production: { voice: { ...current } } })).status, 200, 'saving the voice section unchanged still works');
+});
+
+test('the dashboard key is new on every start, so a key copied earlier stops working', async () => {
+  const { newSessionKey } = await import('../src/web/session.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-key-'));
+  try {
+    const a = newSessionKey(dir);
+    const b = newSessionKey(dir);
+    assert.notEqual(a, b);
+    assert.equal(fs.readFileSync(path.join(dir, 'session.key'), 'utf8'), b, 'the file holds the current key');
+    assert.ok(a.length >= 40);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('secrets are write-only through the API', async () => {
@@ -213,4 +233,23 @@ test('talking-point markers on a recording are validated at the server', async (
   assert.equal(ok.status, 201);
   const saved = (await ok.json()).data;
   assert.deepEqual(JSON.parse(saved.meta_json), { markers: [0.5, 1.25] });
+});
+
+test('a test take is checked before the real one: advice back, nothing saved, no render', { skip: !ffmpegVersion() && 'FFmpeg not installed' }, async () => {
+  const clip = path.join(dataDir, 'take-test.mp4');
+  // Sideways and bright behind a dim "you".
+  await ffmpeg(['-f', 'lavfi', '-i', 'color=c=0xd8d8d8:s=1280x720:r=30:d=4', '-f', 'lavfi', '-i', 'sine=frequency=220:duration=4', '-vf', 'drawbox=x=500:y=200:w=280:h=520:color=0x606060:t=fill', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', clip]);
+  const assetsBefore = (await (await get('/api/assets')).json()).data.length;
+  const check = (name, body) => fetch(`${base}/api/recording/check?${new URLSearchParams({ filename: name })}`, { method: 'POST', headers: { 'Content-Type': 'video/mp4', 'X-CSRF-Token': token, Cookie: cookie }, body });
+  const r = await check('take.mp4', fs.readFileSync(clip));
+  assert.equal(r.status, 200);
+  const v = (await r.json()).data;
+  assert.equal(v.ok, false);
+  assert.equal(v.advice[0].id, 'upright');
+  assert.ok(v.advice.some((a) => a.id === 'backlight'));
+  assert.deepEqual([v.measured.width, v.measured.height], [1280, 720]);
+  assert.equal((await (await get('/api/assets')).json()).data.length, assetsBefore, 'the test take is not stored');
+  assert.deepEqual(fs.readdirSync(path.join(dataDir, 'tmp')).filter((f) => f.startsWith('take')), [], 'and its file is gone');
+  assert.equal((await check('take.txt', 'hello')).status, 422);
+  assert.equal((await check('take.mp4', 'not a video at all')).status, 422);
 });

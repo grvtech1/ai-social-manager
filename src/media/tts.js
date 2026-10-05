@@ -1,6 +1,7 @@
 // Narration: local Windows SAPI voice (free, offline), Piper (local neural, optional),
 // OpenAI or ElevenLabs (paid, budget-gated), or the creator's uploaded recording.
 import { spawn } from 'node:child_process';
+import { localTools } from '../core/local-tools.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -139,11 +140,13 @@ async function kokoro(jobs, voice) {
 }
 
 async function piper(jobs, voice) {
-  if (!voice.piperExe || !fs.existsSync(voice.piperExe) || !voice.piperModel || !fs.existsSync(voice.piperModel)) {
-    throw new MissingRequirementError('Piper is not set up', 'Set the piper.exe path and a voice model (.onnx) in Setup → Voice. Check the voice model licence before publishing.');
+  // The program and model are named on this PC (data/local-tools.json), never over HTTP.
+  const { piperExe, piperModel } = localTools(voice);
+  if (!piperExe || !fs.existsSync(piperExe) || !piperModel || !fs.existsSync(piperModel)) {
+    throw new MissingRequirementError('Piper is not set up', 'Name piper.exe and a voice model (.onnx) in data\\local-tools.json on this PC, e.g. {"piperExe": "C:\\\\piper\\\\piper.exe", "piperModel": "C:\\\\piper\\\\voice.onnx"}. Check the voice model licence before publishing.');
   }
   for (const j of jobs) {
-    await runBinary(voice.piperExe, ['--model', voice.piperModel, '--output_file', j.raw], { input: j.text, timeoutMs: 120_000 });
+    await runBinary(piperExe, ['--model', piperModel, '--output_file', j.raw], { input: j.text, timeoutMs: 120_000 });
   }
 }
 

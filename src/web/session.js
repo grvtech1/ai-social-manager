@@ -1,5 +1,6 @@
-// Dashboard authentication: a per-install launch key (data/session.key, readable only by this
-// Windows user) exchanged once for an HttpOnly, SameSite=Strict cookie. Loopback binding alone
+// Dashboard authentication: a launch key made fresh on every start (data/session.key, readable
+// only by this Windows user) exchanged once for an HttpOnly, SameSite=Strict cookie. A key or
+// cookie copied earlier stops working when the app restarts. Loopback binding alone
 // does not stop other local users, WSL or containers from reaching 127.0.0.1.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -7,10 +8,14 @@ import path from 'node:path';
 
 export const SESSION_COOKIE = 'asm_session';
 
-export function loadSessionKey(dataDir) {
+/** A new launch key for this run, written whole (scripts\\start.ps1 reads it once the app answers). */
+export function newSessionKey(dataDir) {
   const file = path.join(dataDir, 'session.key');
-  if (!fs.existsSync(file)) fs.writeFileSync(file, crypto.randomBytes(32).toString('base64url'), { mode: 0o600 });
-  return fs.readFileSync(file, 'utf8').trim();
+  const key = crypto.randomBytes(32).toString('base64url');
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, key, { mode: 0o600 });
+  fs.renameSync(tmp, file);
+  return key;
 }
 
 export function readCookie(req, name) {
@@ -28,7 +33,7 @@ export function safeEqual(a, b) {
 }
 
 export function sessionCookie(key) {
-  return `${SESSION_COOKIE}=${key}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000`;
+  return `${SESSION_COOKIE}=${key}; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800`;
 }
 
 // Paths reachable without the session: health probe, the launch exchange, OAuth callbacks

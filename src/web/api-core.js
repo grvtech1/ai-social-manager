@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { paths } from '../config.js';
 import { readJson, ok, mediaUrl } from './http.js';
-import { getBrandMemory, getOps, saveBrandMemory, updateOps, updateSettings, defaultSettings } from '../core/settings.js';
+import { getBrandMemory, getOps, loadSettings, saveBrandMemory, updateOps, updateSettings, defaultSettings } from '../core/settings.js';
+import { LOCAL_ONLY_SETTINGS } from '../core/local-tools.js';
 import { cancelJob, jobEvents, getJob, listJobs, retryJob, enqueue, resumePaused } from '../jobs/queue.js';
 import { loadPricing, spendSummary } from '../core/costs.js';
 import { createBackup, listBackups, stageRestore } from '../ops/backup.js';
@@ -11,7 +12,7 @@ import { KOKORO_VOICES, kokoroModelReady, listSapiVoices, previewKokoro } from '
 import { ffmpegVersion } from '../media/ffmpeg.js';
 import { getAccount } from '../publishing/oauth.js';
 import { describeProvider } from '../ai/llm.js';
-import { invalid } from '../core/errors.js';
+import { AppError, invalid } from '../core/errors.js';
 import { localDate, parseJson } from '../core/util.js';
 import { redact } from '../core/logger.js';
 import { checkKaggle, cloudConfigured, listBatches } from '../cloud/batches.js';
@@ -21,8 +22,22 @@ export function registerCore(router, ctx) {
 
   router.get('/api/health', (req, res) => ok(res, { status: 'ok', time: new Date().toISOString(), worker: ctx.worker.status(), ffmpeg: ffmpegVersion() }));
 
-  router.get('/api/settings', (req, res) => ok(res, { settings: getSettings(), defaults: defaultSettings(), ops: getOps(db), brandMemory: getBrandMemory(db), pricing: loadPricing() }));
-  router.put('/api/settings', async (req, res) => ok(res, updateSettings(db, await readJson(req))));
+  // `problems`: stored values that no longer validated and were replaced by their defaults (shown in Setup).
+  router.get('/api/settings', (req, res) => {
+    const { settings, problems } = loadSettings(db);
+    ok(res, { settings, problems, defaults: defaultSettings(), ops: getOps(db), brandMemory: getBrandMemory(db), pricing: loadPricing() });
+  });
+  router.put('/api/settings', async (req, res) => {
+    const patch = await readJson(req);
+    // Programs the app runs are named on this PC only: a new value here is refused.
+    const now = getSettings();
+    const at = (obj, keys) => keys.reduce((o, k) => (o === null || o === undefined ? undefined : o[k]), obj);
+    for (const keys of LOCAL_ONLY_SETTINGS) {
+      const wanted = at(patch, keys);
+      if (wanted !== undefined && wanted !== at(now, keys)) throw new AppError('local_only', `${keys.at(-1)} can only be set on this PC, in data\\local-tools.json`, { status: 403 });
+    }
+    ok(res, updateSettings(db, patch));
+  });
   router.put('/api/brand-memory', async (req, res) => ok(res, saveBrandMemory(db, await readJson(req))));
 
   router.get('/api/secrets', (req, res) => ok(res, secrets.list()));
