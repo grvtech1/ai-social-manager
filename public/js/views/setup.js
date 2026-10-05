@@ -19,7 +19,7 @@ const SECTIONS = {
     ['production.voice.kokoroVoice', 'Kokoro voice', 'select', 'af_ / am_ = American female / male · bf_ / bm_ = British. Use “Preview” below.', ['af_heart', 'af_bella', 'af_nicole', 'af_sarah', 'am_michael', 'am_fenrir', 'am_puck', 'bf_emma', 'bm_george', 'bm_fable']],
     ['production.voice.kokoroSpeed', 'Kokoro speed (0.7–1.4; 1.1 suits Shorts)', 'number'],
     ['production.voice.sapiVoice', 'Windows voice name', 'text', 'See the list below.'], ['production.voice.rate', 'Windows voice rate (−5…5)', 'number'],
-    ['production.voice.piperExe', 'Piper: path to piper.exe'], ['production.voice.piperModel', 'Piper: voice model (.onnx) — check its licence'],
+    
     ['production.voice.openaiModel', 'OpenAI TTS model'], ['production.voice.openaiVoice', 'OpenAI voice'], ['production.voice.elevenlabsVoiceId', 'ElevenLabs voice ID (consent needed for cloned voices)'], ['production.voice.elevenlabsModel', 'ElevenLabs model'],
     ['production.captions.source', 'Captions show', 'select', 'spoken = exactly what you said in your recording (natural, recommended) · script = the written script', ['spoken', 'script']],
     ['production.sfx.enabled', 'Sound design: a soft whoosh as each card or cutaway comes in (made here, no licence needed)', 'checkbox'],
@@ -139,6 +139,7 @@ export async function render(el) {
   const s = await api('GET', '/api/settings');
   mount(el, html`<div class="view-head"><div><h1>Setup</h1><p class="muted">Every default is an editable assumption. Credentials are entered only here (encrypted with Windows DPAPI) — never paste them into chat.</p></div>
     ${!s.settings.onboarding.completed ? html`<button class="btn primary" data-done>Mark onboarding complete</button>` : html`<span class="badge good">Onboarding complete</span>`}</div>
+    ${s.problems?.length ? html`<div class="alert warn"><div><strong>Some saved settings were no longer valid and use their defaults:</strong><ul class="small">${s.problems.map((p) => html`<li><code>${p.path || 'all settings'}</code> — ${p.message}${p.stored !== null && typeof p.stored !== 'object' ? ` (was: ${String(p.stored)})` : ''}</li>`)}</ul><p class="small">Check those values below; the next Save keeps everything else as it was.</p></div></div>` : ''}
     <div class="tabs" id="s-tabs"></div><div id="s-body"></div>`);
   const body = el.querySelector('#s-body');
   el.querySelector('[data-done]')?.addEventListener('click', (e) => act(e.target, async () => {

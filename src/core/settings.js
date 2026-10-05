@@ -278,23 +278,56 @@ export function validateSettings(candidate) {
   return s;
 }
 
-export function getSettings(db) {
-  const row = db.get("SELECT value_json FROM settings WHERE key = 'app'");
-  const stored = row ? JSON.parse(row.value_json) : {};
-  const merged = deepMerge(defaultSettings(), stored);
-  const parsed = settingsSchema.safeParse(merged);
-  // A stored value that no longer validates (e.g. after an upgrade) falls back to defaults for safety.
-  return parsed.success ? parsed.data : defaultSettings();
+const valueAt = (obj, keys) => keys.reduce((o, k) => (o === null || o === undefined ? undefined : o[k]), obj);
+
+/** A copy of `obj` with the value at `keys` replaced (or removed, for `undefined`). */
+function withValueAt(obj, keys, value) {
+  const [k, ...rest] = keys;
+  const copy = Array.isArray(obj) ? [...obj] : { ...(obj ?? {}) };
+  if (rest.length) copy[k] = withValueAt(copy[k], rest, value);
+  else if (value === undefined) delete copy[k];
+  else copy[k] = structuredClone(value);
+  return copy;
 }
 
+// Each pass repairs every value Zod reports; a value inside a repaired one may surface next pass.
+const MAX_REPAIR_PASSES = 5;
+
+/**
+ * Stored settings over the defaults, and what had to be repaired. A stored value that no longer
+ * validates (e.g. after an upgrade) falls back to its own default only: every other stored value
+ * is kept, and each repair is reported as { path, message, stored } instead of happening silently.
+ */
+export function loadSettings(db) {
+  const row = db.get("SELECT value_json FROM settings WHERE key = 'app'");
+  const stored = row ? JSON.parse(row.value_json) : {};
+  const defaults = defaultSettings();
+  let candidate = deepMerge(defaults, stored);
+  const problems = [];
+  for (let pass = 0; pass < MAX_REPAIR_PASSES; pass += 1) {
+    const parsed = settingsSchema.safeParse(candidate);
+    if (parsed.success) return { settings: parsed.data, problems };
+    for (const issue of parsed.error.issues) {
+      if (!issue.path.length) return { settings: defaults, problems: [...problems, { path: '', message: issue.message, stored }] };
+      problems.push({ path: issue.path.join('.'), message: issue.message, stored: valueAt(stored, issue.path) ?? null });
+      candidate = withValueAt(candidate, issue.path, valueAt(defaults, issue.path));
+    }
+  }
+  return { settings: defaults, problems: [...problems, { path: '', message: 'Stored settings could not be repaired', stored }] };
+}
+
+export const getSettings = (db) => loadSettings(db).settings;
+
 export function updateSettings(db, patch, actor = 'user') {
-  const next = validateSettings(deepMerge(getSettings(db), patch));
+  const { settings, problems } = loadSettings(db);
+  const next = validateSettings(deepMerge(settings, patch));
   db.run(
     "INSERT INTO settings (key, value_json, updated_at) VALUES ('app', ?, ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at",
     JSON.stringify(next),
     nowIso()
   );
-  db.audit(actor, 'settings.update', 'app', { keys: Object.keys(patch ?? {}) });
+  // A repaired value is overwritten by this save: what was stored stays in the audit log.
+  db.audit(actor, 'settings.update', 'app', { keys: Object.keys(patch ?? {}), ...(problems.length ? { replaced: problems } : {}) });
   return next;
 }
 
