@@ -25,11 +25,14 @@ export function withCurrentPrivacy(db, render) {
 /** After a privacy tick: run QC again for each video in review whose latest render shows that file. */
 export function qcAfterPrivacyTick(db, assetId) {
   const renders = db.all(
-    `SELECT c.id, r.assets_json FROM content_items c JOIN renders r ON r.version_id = c.current_version_id
+    `SELECT c.id, r.id AS render_id, r.assets_json FROM content_items c JOIN renders r ON r.version_id = c.current_version_id
      WHERE c.state = 'review_required' AND r.status = 'succeeded'`
   );
-  const items = [...new Set(renders.filter((r) => parseJson(r.assets_json, []).some((a) => a.assetId === assetId)).map((r) => r.id))];
-  for (const id of items) enqueue(db, { type: 'content.qc', payload: { contentId: id }, idempotencyKey: `qc:privacy:${assetId}:${id}:${Date.now()}`, maxAttempts: 2 });
+  const using = renders.filter((r) => parseJson(r.assets_json, []).some((a) => a.assetId === assetId));
+  const renderOf = new Map(using.map((r) => [r.id, r.render_id]));
+  const items = [...renderOf.keys()];
+  // One check per file and render: a double click does not queue it twice.
+  for (const id of items) enqueue(db, { type: 'content.qc', payload: { contentId: id }, idempotencyKey: `qc:privacy:${assetId}:${renderOf.get(id)}`, maxAttempts: 2 });
   return items.length;
 }
 

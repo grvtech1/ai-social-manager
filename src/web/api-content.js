@@ -138,8 +138,7 @@ export function registerContent(router, ctx) {
     const estimate = detail.version ? scriptEstimate(detail.version.package, settings, measuredPace(db)) : null;
     // The one thing to do next, in plain words.
     const jobs = db.all("SELECT type, status FROM jobs WHERE json_extract(payload_json, '$.contentId') = ? AND status IN ('queued', 'running')", id);
-    const postIds = new Set(detail.posts.map((p) => p.id));
-    const due = numbersDue(db, settings).filter((d) => postIds.has(d.postId));
+    const due = detail.posts.length ? numbersDue(db, settings, new Date(), { postIds: detail.posts.map((p) => p.id) }) : [];
     const next = nextStep({ item: detail.item, render: detail.render, qc: detail.qc, jobs, posts: detail.posts.filter((p) => p.state === 'published'), due, estimate, mode: settings.publishing.mode });
     // Screens of the latest render still waiting for your privacy tick (ticked here, on the video).
     const privacyPending = (detail.render?.assets ?? []).filter((a) => ['screenshot', 'screen_recording'].includes(a.kind) && a.assetId)

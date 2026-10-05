@@ -33,11 +33,13 @@ const KEY_METRICS = Object.freeze({ youtube: ['views', 'averageViewPercentage'],
 // A check-in is asked for until the post is three times that age (24 h → until 72 h).
 const STOP_ASKING_AFTER = 3;
 const OEMBED = 'https://www.youtube.com/oembed';
+// No post of this channel gets near this; a larger number is a typing slip.
+const MAX_VALUE = 1e10;
 
 /** Whether YouTube shows this video publicly: { status: public | not_public | not_found | unknown, title?, channel? }. */
 export async function verifyYoutubePost(url, { fetchImpl = (...a) => fetch(...a) } = {}) {
   try {
-    const res = await fetchImpl(`${OEMBED}?${new URLSearchParams({ url, format: 'json' })}`, { signal: AbortSignal.timeout(10_000), redirect: 'error', headers: { Accept: 'application/json' } });
+    const res = await fetchImpl(`${OEMBED}?${new URLSearchParams({ url, format: 'json' })}`, { signal: AbortSignal.timeout(10_000), headers: { Accept: 'application/json' } });
     if (res.status === 200) {
       const body = await res.json();
       return { status: 'public', title: String(body?.title ?? '').slice(0, 200), channel: String(body?.author_name ?? '').slice(0, 100) };
@@ -64,6 +66,7 @@ export function recordNumbers(db, postId, { label = 'manual', values = {} } = {}
     if (raw === '' || raw === null || raw === undefined) continue;
     const n = Number(raw);
     if (!Number.isFinite(n) || n < 0) throw invalid(`${f.label} must be a number, 0 or more`);
+    if (n > MAX_VALUE) throw invalid(`${f.label} is too large: check the number`);
     rows.push({ metric: f.metric ?? key, value: Math.round(n * (f.scale ?? 1) * 100) / 100 });
   }
   const age = hoursBetween(post.published_at, new Date());
@@ -82,9 +85,13 @@ function knownFor(db, postId, hours) {
   return new Set([...labelled, ...Object.keys(snapshotAt(db, postId, hours).values)]);
 }
 
-/** Published posts with an open check-in: [{ postId, title, platform, url, label, ageHours, missing, fields }]. */
-export function numbersDue(db, settings, now = new Date()) {
-  const posts = db.all("SELECT p.id, p.platform, p.remote_url, p.published_at, c.title FROM posts p JOIN content_items c ON c.id = p.content_id WHERE p.state = 'published' AND p.published_at IS NOT NULL ORDER BY p.published_at");
+/**
+ * Published posts with an open check-in: [{ postId, title, platform, url, label, ageHours, missing, fields }].
+ * `postIds` limits it to those posts (one video's page needs only its own).
+ */
+export function numbersDue(db, settings, now = new Date(), { postIds = null } = {}) {
+  const all = db.all("SELECT p.id, p.platform, p.remote_url, p.published_at, c.title FROM posts p JOIN content_items c ON c.id = p.content_id WHERE p.state = 'published' AND p.published_at IS NOT NULL ORDER BY p.published_at");
+  const posts = postIds ? all.filter((p) => postIds.includes(p.id)) : all;
   const ages = [...settings.analytics.snapshotAgesHours].sort((a, b) => a - b);
   const due = [];
   for (const p of posts) {

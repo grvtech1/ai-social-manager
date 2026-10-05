@@ -34,3 +34,7 @@ test('Hinglish first-person test claims need the real recording', () => {
   assert.equal(c.status, 'manual');
   assert.match(c.detail, /recording/);
 });
+
+test('"हमने करके देखा" is a test claim too', () => {
+  assert.equal(status(saying('हमने खुद टेस्ट करके देखा।'), 'content.no_fake_experience').status, 'fail');
+});

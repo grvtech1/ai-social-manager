@@ -48,3 +48,10 @@ test('state names read as plain words', () => {
   assert.equal(stateLabel('scripted'), 'script ready');
   assert.equal(stateLabel('something_new'), 'something new');
 });
+
+test('rendered: the checks are running, not the render', () => {
+  const s = nextStep({ item: item('rendered'), jobs: [{ type: 'content.qc', status: 'running' }] });
+  assert.equal(s.who, 'app');
+  assert.match(s.text, /quality checks/);
+  assert.doesNotMatch(s.text, /Rendering/);
+});

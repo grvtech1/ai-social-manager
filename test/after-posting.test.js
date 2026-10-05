@@ -78,3 +78,12 @@ test('with a YouTube Data API key, an unconnected channel still gets its public 
   assert.deepEqual(rows.map((x) => [x.metric, x.value, x.source]), [['comments', 9, 'public_api'], ['likes', 88, 'public_api'], ['views', 2100, 'public_api']]);
   assert.deepEqual(numbersDue(db, settings).map((d) => [d.label, d.missing.includes('averageViewPercentage')]), [['24h', true]], 'watch time is still asked for: the public API does not give it');
 });
+
+test('a typed number has to be a plausible count', async () => {
+  const db = freshDb();
+  const settings = settingsFor(db);
+  const item = await approvedItem(db, settings);
+  const post = recordManualPost(db, item.id, { platform: 'youtube', url: 'https://www.youtube.com/shorts/abcDEF12345' }, settings);
+  assert.throws(() => recordNumbers(db, post.id, { label: '24h', values: { views: '1e300' } }), /too large/);
+  assert.equal(numbersDue(db, settings, new Date(Date.now() + 26 * 3_600_000), { postIds: ['post_other'] }).length, 0, 'filtered to the posts asked about');
+});

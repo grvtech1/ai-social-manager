@@ -26,7 +26,7 @@ export function nextStep({ item, render = null, qc = null, jobs = [], posts = []
   }
   const working = jobs.find((j) => ['queued', 'running'].includes(j.status));
   if (working || item.state === 'rendered') {
-    const what = working?.type === 'content.render' || item.state === 'rendered' ? 'Rendering the video and running its checks' : 'Working on it';
+    const what = working?.type === 'content.render' ? 'Rendering the video' : item.state === 'rendered' || working?.type === 'content.qc' ? 'Running the quality checks on the new render' : 'Working on it';
     return { who: 'app', text: `${what}. Nothing to do until it is ready for review.` };
   }
   switch (item.state) {
