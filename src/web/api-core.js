@@ -5,6 +5,7 @@ import { paths } from '../config.js';
 import { readJson, ok, mediaUrl } from './http.js';
 import { getBrandMemory, getOps, loadSettings, saveBrandMemory, updateOps, updateSettings, defaultSettings } from '../core/settings.js';
 import { LOCAL_ONLY_SETTINGS } from '../core/local-tools.js';
+import { workerHealth } from '../jobs/worker.js';
 import { cancelJob, jobEvents, getJob, listJobs, retryJob, enqueue, resumePaused } from '../jobs/queue.js';
 import { loadPricing, spendSummary } from '../core/costs.js';
 import { createBackup, listBackups, stageRestore } from '../ops/backup.js';
@@ -77,7 +78,8 @@ export function registerCore(router, ctx) {
 
   router.get('/api/ops', (req, res) => {
     const hb = db.get('SELECT last_tick_at FROM heartbeats WHERE id = 1');
-    ok(res, { ops: getOps(db), worker: ctx.worker.status(), lastSchedulerTick: hb?.last_tick_at ?? null, backups: listBackups(), sleepGaps: db.all("SELECT at, details_json FROM audit_log WHERE action = 'sleep_gap' ORDER BY id DESC LIMIT 10").map((r) => ({ at: r.at, ...parseJson(r.details_json, {}) })) });
+    const worker = ctx.worker.status();
+    ok(res, { ops: getOps(db), worker: { ...worker, health: workerHealth({ ...worker, running: worker.running && !getOps(db).paused.worker }) }, lastSchedulerTick: hb?.last_tick_at ?? null, backups: listBackups(), sleepGaps: db.all("SELECT at, details_json FROM audit_log WHERE action = 'sleep_gap' ORDER BY id DESC LIMIT 10").map((r) => ({ at: r.at, ...parseJson(r.details_json, {}) })) });
   });
   router.post('/api/ops/emergency-stop', async (req, res) => {
     const { on } = await readJson(req);

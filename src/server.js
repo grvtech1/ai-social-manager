@@ -183,6 +183,11 @@ async function main() {
 
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGBREAK']) process.on(sig, () => ctx.shutdown(sig));
   process.on('unhandledRejection', (err) => log.error('unhandled rejection', { error: String(err?.message ?? err) }));
+  // A crash is written to the app's own log first (data/logs/app-*.jsonl), then the process ends.
+  process.on('uncaughtException', (err) => {
+    log.error('crashed: uncaught exception', { error: String(err?.message ?? err), stack: String(err?.stack ?? '').slice(0, 2000) });
+    process.exit(1);
+  });
 }
 
 main().catch((err) => {

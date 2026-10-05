@@ -16,6 +16,7 @@ export async function render(el) {
         </div>
         <div class="grid g2">
           <div class="card"><h2>Worker & scheduler</h2><p>Worker: ${o.worker.running ? badge('running') : badge('paused')} ${o.worker.current ? html`<span class="small">on ${o.worker.current.type}</span>` : html`<span class="small muted">idle</span>`}</p>
+            ${o.worker.health && !o.worker.health.ok ? html`<div class="alert danger"><span>${o.worker.health.problem}</span></div>` : ''}
             <p>Last scheduler tick: ${o.lastSchedulerTick ? `${fmtDate(o.lastSchedulerTick)} (${ago(o.lastSchedulerTick)})` : 'never'}</p>
             <h3>Missed-time gaps (sleep, shutdown, app stopped)</h3>${o.sleepGaps.length ? html`<ul class="small">${o.sleepGaps.map((g) => html`<li>${fmtDate(g.from)} → ${fmtDate(g.to)} (${g.minutes} min)</li>`)}</ul>` : html`<p class="small muted">None recorded.</p>`}
             <p class="small">Policy for missed publish slots: <strong>${state.settings?.publishing.missedPolicy.replace(/_/g, ' ')}</strong> (grace ${state.settings?.publishing.missedGraceMinutes} min). Daily jobs missed while asleep run once on wake.</p></div>
