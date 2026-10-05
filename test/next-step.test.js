@@ -36,11 +36,11 @@ test('in review: a blocking check comes first, named with its fix', () => {
 test('approved in export mode: export, upload, then record the link; published: the numbers', () => {
   const s = nextStep({ item: item('approved'), mode: 'export_only' });
   assert.match(s.text, /Export the package, upload it to YouTube and Instagram, then "Record manual post"/);
-  const posted = nextStep({ item: item('published'), posts: [{ platform: 'youtube' }], due: [{ label: '24h', platform: 'youtube' }] });
+  const posted = nextStep({ item: item('published'), posts: [{ platform: 'youtube', state: 'published' }, { platform: 'instagram', state: 'published' }], due: [{ label: '24h', platform: 'youtube' }] });
   assert.match(posted.text, /24h numbers/);
   assert.equal(posted.action, 'numbers');
-  assert.equal(nextStep({ item: item('published'), posts: [{ platform: 'youtube' }, { platform: 'instagram' }], due: [] }).who, 'done');
-  assert.match(nextStep({ item: item('published'), posts: [{ platform: 'youtube' }], due: [] }).text, /Instagram/, 'one platform still to post');
+  assert.equal(nextStep({ item: item('published'), posts: [{ platform: 'youtube', state: 'published' }, { platform: 'instagram', state: 'published' }], due: [] }).who, 'done');
+  assert.match(nextStep({ item: item('published'), posts: [{ platform: 'youtube', state: 'published' }], due: [] }).text, /Instagram/, 'one platform still to post');
 });
 
 test('state names read as plain words', () => {

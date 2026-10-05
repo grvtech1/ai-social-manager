@@ -1,18 +1,22 @@
 // Small HTTP helper for platform APIs: timeouts, JSON parsing, and error classification.
 import { IntegrationError } from '../core/errors.js';
+import { assertJobActive, jobSignal } from '../core/job-context.js';
 
 export async function request(url, { method = 'GET', headers = {}, body = undefined, timeoutMs = 60_000, expectJson = true } = {}) {
+  assertJobActive();
   const controller = new AbortController();
+  const owner = jobSignal();
+  const signal = owner ? AbortSignal.any([owner, controller.signal]) : controller.signal;
   const timer = setTimeout(() => controller.abort(), timeoutMs);
-  let res;
+  let res, text;
   try {
-    res = await fetch(url, { method, headers, body, signal: controller.signal, redirect: 'follow', duplex: body && typeof body.pipe === 'function' ? 'half' : undefined });
+    res = await fetch(url, { method, headers, body, signal, redirect: 'follow', duplex: body && typeof body.pipe === 'function' ? 'half' : undefined });
+    text = await res.text();
   } catch (err) {
     throw new IntegrationError(`Network error calling ${new URL(url).host}: ${err?.name === 'AbortError' ? 'timeout' : err?.cause?.code ?? err?.message}`, { retryable: true, details: { uncertain: method !== 'GET' } });
   } finally {
     clearTimeout(timer);
   }
-  const text = await res.text();
   let json = null;
   if (expectJson && text) {
     try {

@@ -3,7 +3,6 @@ import { openEditor, openAssetUpload } from './studio-editor.js';
 import { openPresenter, openRecorder } from './presenter.js';
 import { openTeleprompter } from './teleprompter.js';
 
-const ACTIVE = new Set(['idea', 'researched', 'scripted', 'rendered', 'uploading']);
 const LOCKED_UI = new Set(['approved', 'scheduled', 'uploading', 'published']);
 
 export async function render(el, [selectedId]) {
@@ -31,36 +30,39 @@ export async function render(el, [selectedId]) {
     const { item, version, render: r, qc, urls } = d;
     const pkg = version?.package;
     // A video waiting for your recording is not "working" — it needs you.
-    const waiting = /^Waiting for /.test(item.state_reason ?? '');
-    const busy = (ACTIVE.has(item.state) && !waiting) || jobs.some((j) => ['queued', 'running'].includes(j.status));
+    const busy = jobs.some((j) => ['queued', 'running'].includes(j.status));
     const canApprove = item.state === 'review_required' && qc && qc.result !== 'fail' && qc.render_id === r?.id;
-    const approved = ['approved', 'scheduled', 'published', 'failed'].includes(item.state) && item.approved_version_id;
+    const approved = ['approved', 'scheduled', 'published', 'failed'].includes(item.state) && item.approved_version_id && !d.reviewRequired;
     const mode = state.settings?.publishing.mode;
     mount(box, html`
       <div class="card">
         <div class="spread">
           <div>
             <h1>${item.title}</h1>
+            ${d.workflow ? html`<ol class="production-steps" aria-label="Video production progress">${d.workflow.map(s => html`<li data-status="${s.status}" ${s.status === 'current' ? raw('aria-current="step"') : ''}><span>${s.label}</span><small>${s.status === 'complete' ? 'Done' : s.status === 'current' ? 'Current' : 'Next'}</small></li>`)}</ol>` : ''}
             <div class="row small">${badge(item.state)} ${version ? html`<span class="badge">v${version.version_no} · ${version.created_by}</span>` : ''} ${item.sample ? html`<span class="badge info">${item.sample_label ?? 'Sample content'}</span>` : ''} <span class="muted">cost so far ${money(d.costs)}</span></div>
             ${d.next ? html`<div class="alert ${d.next.who === 'you' ? 'warn' : d.next.who === 'app' ? 'info' : 'good'}"><span><strong>${d.next.who === 'you' ? 'Your next step' : d.next.who === 'app' ? 'The app is on it' : 'Done'}:</strong> ${d.next.text}</span></div>` : item.state_reason ? html`<p class="muted small">${item.state_reason}</p>` : ''}
             ${d.privacyPending?.length ? html`<div class="row small">Privacy check: ${d.privacyPending.map((a) => html`<a href="${a.url}" target="_blank" rel="noopener">${a.name}</a> <button class="btn sm" data-priv="${a.id}" type="button">I checked it</button>`)}</div>` : ''}
             ${item.scheduled_at ? html`<p class="small">Planned: ${fmtDate(item.scheduled_at)} (${state.tz})</p>` : ''}
           </div>
           <div class="row">
-            ${canApprove ? html`<button class="btn primary" data-act="approve">Approve v${version.version_no}</button>` : ''}
-            ${pkg && !['uploading', 'published'].includes(item.state) ? html`<button class="btn" data-act="edit">Edit</button>` : ''}
+            ${d.next?.action ? html`<button class="btn primary" data-next="${d.next.action}">${({ record: 'Record / upload your take', approve: 'Review and approve', fix: 'View required fixes', export: 'Export approved package', publish: 'Publish approved version', manual: 'Record a published link', numbers: 'Enter performance numbers', regen: 'Inspect and retry', qc: 'Run quality checks', render: 'Create preview', script: 'Prepare script', connections: 'Connect publishing accounts', posts: 'Check publication', operations: 'Resume / check worker', setup: 'Review publishing settings', edit: 'Update and re-review' })[d.next.action] ?? 'Continue'}</button>` : ''}
+            ${pkg && !['uploading', 'published'].includes(item.state) && d.next?.action !== 'edit' ? html`<button class="btn" data-act="edit">Edit script</button>` : ''}
+            ${pkg && !LOCKED_UI.has(item.state) ? html`<button class="btn" data-act="presenter">Layout &amp; media</button>` : ''}
+            ${approved && d.next?.action !== 'export' ? html`<button class="btn" data-act="export">Export package</button>` : ''}
+            ${approved && mode !== 'export_only' && d.next?.action !== 'publish' ? html`<button class="btn" data-act="publish">Publish…</button>` : ''}
+            ${approved && d.next?.action !== 'manual' ? html`<button class="btn" data-act="manual">Record manual post</button>` : ''}
+          </div>
+          <details class="production-tools"><summary>More tools</summary><div class="row">
             ${pkg ? html`<button class="btn" data-act="regen">Regenerate…</button>` : ''}
             ${['review_required', 'rendered', 'scripted', 'approved', 'scheduled'].includes(item.state) ? html`<button class="btn" data-act="reject">Reject</button>` : ''}
             <button class="btn" data-act="reschedule">Reschedule</button>
-            ${approved ? html`<button class="btn" data-act="export">Export package</button>` : ''}
-            ${approved && mode !== 'export_only' ? html`<button class="btn primary" data-act="publish">Publish…</button>` : ''}
-            ${approved ? html`<button class="btn" data-act="manual">Record manual post</button>` : ''}
-            ${pkg && !LOCKED_UI.has(item.state) ? html`<button class="btn" data-act="presenter">Presenter &amp; clips</button><button class="btn" data-act="record">Record voice / camera</button><button class="btn" data-act="prompter" title="One line at a time at the top of the screen, right under your camera">Teleprompter</button>` : ''}
+            ${pkg && !LOCKED_UI.has(item.state) ? html`<button class="btn" data-act="record">Record voice / camera</button><button class="btn" data-act="prompter" title="One line at a time at the top of the screen, right under your camera">Teleprompter</button>` : ''}
             <button class="btn" data-act="upload">Add narration / media</button>
             <button class="btn" data-act="image">AI image…</button>
             ${pkg && (item.language ?? 'en') === 'en' ? html`<button class="btn" data-act="variant">Hinglish version</button>` : ''}
             ${!['published', 'uploading', 'cancelled'].includes(item.state) ? html`<button class="btn ghost" data-act="cancel">Cancel item</button>` : ''}
-          </div>
+          </div></details>
         </div>
         ${busy ? html`<div class="alert info"><span>Working: ${jobs.filter((j) => ['queued', 'running'].includes(j.status)).map((j) => `${j.type} (${j.status}${j.last_event ? `: ${j.last_event}` : ''})`).join(' · ') || item.state}</span><span class="muted small">auto-refreshing</span></div>` : ''}
         ${jobs.filter((j) => j.status === 'failed' || j.status === 'paused').slice(0, 2).map((j) => html`<div class="alert ${j.status === 'paused' ? 'warn' : 'danger'}"><span>${j.type} ${j.status}: ${j.last_error}</span><a class="btn sm" href="#/operations">Jobs</a></div>`)}
@@ -71,7 +73,7 @@ export async function render(el, [selectedId]) {
           <div class="card">
             ${urls?.video ? html`<div class="phone"><video controls preload="metadata" src="${urls.video}" ${urls.cover ? raw(`poster="${esc(urls.cover)}"`) : ''}>${urls.vtt ? html`<track kind="captions" src="${urls.vtt}" srclang="en" label="Captions">` : ''}</video></div>
               <p class="small muted">${r.duration_s?.toFixed(1)}s · ${r.tts_provider} · rendered ${fmtDate(r.finished_at)}${r.reused_from ? ' (reused)' : ''}</p>
-              <div class="row small"><a href="${urls.video}" download>MP4</a> · <a href="${urls.srt}" download>SRT</a> · <a href="${urls.vtt}" download>VTT</a> · <a href="${urls.cover}" download>Cover</a></div>`
+              <div class="row small">${[[urls.video, 'MP4'], [urls.srt, 'SRT'], [urls.vtt, 'VTT'], [urls.cover, 'Cover']].filter(([url]) => url).map(([url, label], i) => html`${i ? ' · ' : ''}<a href="${url}" download>${label}</a>`)}</div>`
               : html`<div class="empty">${r?.status === 'failed' ? `Render failed: ${r.error}` : 'Not rendered yet.'}</div>`}
             ${urls?.scenes?.length ? html`<h3>Scenes</h3><div class="scene-strip">${urls.scenes.map((u, i) => html`<a href="${u}" target="_blank" rel="noopener"><img src="${u}" alt="Scene ${i + 1}" loading="lazy"></a>`)}</div>` : ''}
           </div>
@@ -80,7 +82,7 @@ export async function render(el, [selectedId]) {
           <div class="tabs" id="detail-tabs"></div>
           <div id="detail-body"></div>
         </div>
-      </div>` : html`<div class="empty">The script is being drafted…</div>`}
+      </div>` : html`<div class="empty">${busy ? 'The script is being drafted…' : 'No script yet. Use Prepare script to continue.'}</div>`}
     `);
 
     const actions = {
@@ -115,6 +117,20 @@ export async function render(el, [selectedId]) {
     box.querySelectorAll('[data-act]').forEach((b) => {
       b.onclick = () => actions[b.dataset.act](b);
     });
+    box.querySelector('[data-next]')?.addEventListener('click', e => {
+      const b = e.currentTarget;
+      const action = b.dataset.next;
+      if (action === 'numbers') { location.hash = '#/analytics'; return; }
+      if (action === 'operations') { location.hash = '#/operations'; return; }
+      if (action === 'setup') { location.hash = '#/setup'; return; }
+      if (['connections', 'posts'].includes(action)) { location.hash = '#/publishing'; return; }
+      if (['script', 'render', 'qc'].includes(action)) {
+        return act(b, async () => { await api('POST', `/api/content/${item.id}/regenerate`, { stage: action }); await refresh(); }, 'Stage queued');
+      }
+      if (action === 'fix') { box.querySelector('#detail-tabs [data-tab="qc"]')?.click(); box.querySelector('#detail-body')?.scrollIntoView({ behavior: 'smooth' }); return; }
+      if (action === 'approve' && !canApprove) { toast('Run the latest quality checks first.', 'bad'); return; }
+      actions[action]?.(b);
+    });
     // Privacy tick on the video itself; the checks then run again by themselves.
     box.querySelectorAll('[data-priv]').forEach((b) => {
       b.onclick = () => confirm('Confirm you looked at it and it shows no names, emails, tokens, browser tabs, notifications or other private information.') && act(b, async () => {
@@ -132,7 +148,8 @@ export async function render(el, [selectedId]) {
     // Decisions that are the same for every video can be remembered so QC stops asking.
     const rememberable = { 'assets.voice': 'Accept this voice for future videos', 'disclosure.ai': 'Always accept the standard AI-voice disclosure' };
     const close = modal(`Approve v${d.version.version_no}`, html`
-      <p>Approval is tied to this exact version (hash <code>${d.version.content_hash.slice(0, 12)}…</code>) and video file. Any later edit needs a new review.</p>
+      <p>Watch the complete final video with sound before approving. Your ticks record your review; automatic checks do not grade natural expressions or engagement. Approval is tied to this exact version (hash <code>${d.version.content_hash.slice(0, 12)}…</code>) and video file. Any later edit needs a new review.</p>
+      ${d.urls?.video ? html`<div class="phone approval-preview"><video controls preload="metadata" src="${d.urls.video}"></video></div>` : ''}
       ${needs.length ? html`<p><strong>Acknowledge each item:</strong></p>${needs.map((c) => html`<label class="check field"><input type="checkbox" data-ack="${c.id}"><span><strong>${c.label}</strong> ${badge(c.status)}<div class="small">${c.detail}</div>${c.fix ? html`<div class="help">${c.fix}</div>` : ''}</span></label>${rememberable[c.id] ? html`<label class="check field small indent"><input type="checkbox" data-remember="${c.id}"><span>${rememberable[c.id]} <span class="muted">(change later in Setup → Review)</span></span></label>` : ''}`)}` : html`<div class="alert good">All checks passed.</div>`}
       ${field({ label: 'Note (optional)', name: 'note', type: 'textarea' })}
       ${field({ label: 'Minutes you spent on this video (optional)', name: 'minutes', type: 'number', help: 'Recording, reviewing, fixing. Used for the time-per-video and cost-per-result numbers in Analytics.' })}
@@ -186,7 +203,7 @@ function drawTabs(box, d, refresh) {
       <ol>${pkg.hooks.map((h, i) => html`<li>${i === pkg.recommendedHook ? html`<strong>${h.text}</strong> <span class="badge good">recommended</span>` : h.text} <span class="badge">${h.angle}</span><div class="help">${h.rationale}</div></li>`)}</ol>
       <p class="small">Why: ${pkg.hookRationale}</p>
       <h3>Storyboard</h3>
-      ${d.estimate ? html`<p class="small"><span class="badge ${d.estimate.fits ? 'good' : 'warn'}">${d.estimate.words} words ≈ ${d.estimate.seconds} s</span> at ${d.estimate.source === 'your recordings' ? `your pace (${d.estimate.wordsPerSecond} words/s, measured from your videos)` : `${d.estimate.wordsPerSecond} words/s (Setup; record a video to measure your own pace)`} · target ${d.estimate.min}–${d.estimate.max} s${d.estimate.advice ? html` · <strong>${d.estimate.advice}</strong>` : ''}</p>` : ''}
+      ${d.estimate ? html`<p class="small"><span class="badge ${d.estimate.fits ? 'good' : 'warn'}">${d.estimate.words} words ≈ ${d.estimate.seconds} s</span> · ${d.estimate.wordsPerSecond} words/s (${d.estimate.basis ?? 'approximate drafting pace'}) · target ${d.estimate.min}–${d.estimate.max} s. This is an estimate; check it while rehearsing.${d.estimate.advice ? html` <strong>${d.estimate.advice}</strong>` : ''}</p>` : ''}
       <div class="table-wrap"><table><thead><tr><th>#</th><th>Time</th><th>Role</th><th>Narration</th><th>On screen</th></tr></thead><tbody>
       ${pkg.scenes.map((s, i) => html`<tr><td>${i + 1}</td><td class="nowrap small">${timings[i] ? `${timings[i].start.toFixed(1)}–${timings[i].end.toFixed(1)}s` : `~${Math.round(s.narration.split(/\s+/).length / (d.estimate?.wordsPerSecond ?? state.settings?.production.wordsPerSecond ?? 2.5))}s est.`}</td><td>${s.role}</td><td>${s.narration}${s.claimIds.length ? html`<div class="help">claims: ${s.claimIds.join(', ')}</div>` : ''}${!['hook', 'cta'].includes(s.role) && s.visual.type !== 'media' && !['uploading', 'published'].includes(d.item.state) ? html`<div><button class="btn sm ghost" data-rewrite="${s.id}" type="button">Rewrite with AI…</button></div>` : ''}</td><td class="small"><span class="badge">${s.visual.type}</span> ${s.visual.headline ?? s.visual.heading ?? s.visual.value ?? s.visual.label ?? ''}</td></tr>`)}
       </tbody></table></div>
@@ -314,7 +331,7 @@ function openReschedule(item, refresh) {
 
 function openPublish(item, refresh) {
   const cur = splitLocal(item.scheduled_at);
-  const platforms = state.settings.publishing.platforms;
+  const platforms = item.targetPlatforms?.length ? item.targetPlatforms : state.settings.publishing.platforms;
   const close = modal('Publish approved version', html`
     <p class="small">Uses the official APIs with the connected accounts. Every safety gate (approval hash, emergency stop, freshness re-check) runs again at publish time. The computer must be on at the scheduled time.</p>
     ${platforms.map((p) => html`<label class="check field"><input type="checkbox" name="pf" value="${p}" checked><span>${p === 'youtube' ? 'YouTube Shorts' : 'Instagram Reels'}</span></label>`)}
@@ -334,13 +351,14 @@ function openPublish(item, refresh) {
 }
 
 function openManual(item, refresh) {
-  const close = modal('Record a manual post', html`<p class="small">For videos you uploaded yourself from the export. A YouTube link is checked with YouTube (live, private or missing); an Instagram link is recorded as you give it.</p>${field({ label: 'Platform', name: 'platform', type: 'select', options: [{ value: 'youtube', label: 'YouTube' }, { value: 'instagram', label: 'Instagram' }] })}${field({ label: 'Post URL', name: 'url', type: 'url' })}<button class="btn primary" data-go type="button">Save</button>`.toString(), {
+  const targets = item.targetPlatforms?.length ? item.targetPlatforms : ['youtube', 'instagram'];
+  const close = modal('Record a manual post', html`<p class="small">For the exact approved video you uploaded from the export. YouTube visibility is verified only when the Data API confirms it; an embed alone does not establish public status. Instagram links are recorded from your attestation.</p>${field({ label: 'Platform', name: 'platform', type: 'select', options: targets.map(value => ({ value, label: value === 'youtube' ? 'YouTube' : 'Instagram' })) })}${field({ label: 'Post URL', name: 'url', type: 'url' })}<button class="btn primary" data-go type="button">Save</button>`.toString(), {
     onMount: (body) => {
       body.querySelector('[data-go]').onclick = (e) => act(e.target, async () => {
         const post = await api('POST', `/api/content/${item.id}/manual-post`, { platform: body.querySelector('[name=platform]').value, url: body.querySelector('[name=url]').value });
         close();
         const v = post.verification?.status;
-        toast(v === 'public' ? `Recorded: live on YouTube${post.verification.title ? ` ("${post.verification.title}")` : ''}. The app asks for its numbers at 24 h and 72 h.` : v === 'not_public' || v === 'not_found' ? `Recorded, but ${post.recovery_hint}` : 'Recorded. The app asks for its numbers at 24 h and 72 h (Analytics → Numbers due).', v === 'not_public' || v === 'not_found' ? 'bad' : '');
+        toast(v === 'public' ? `Recorded: public on YouTube${post.verification.title ? ` ("${post.verification.title}")` : ''}. Confirm it is your intended upload; check-ins are in Analytics.` : `Recorded. ${post.recovery_hint ?? 'Check-ins are in Analytics → Numbers due.'}`, ['not_public', 'unavailable'].includes(v) ? 'bad' : '');
         await refresh();
       });
     },

@@ -31,7 +31,9 @@ export async function fakeRenderAndQc(db, contentId, versionId, { qcResult = 'wa
   const video = path.join(dir, 'final.mp4');
   fs.writeFileSync(video, Buffer.from(`fake video ${Math.random()}`));
   const renderId = newId('rnd');
-  db.run("INSERT INTO renders (id, content_id, version_id, status, dir, video_path, video_sha256, duration_s, created_at, finished_at) VALUES (?, ?, ?, 'succeeded', ?, ?, ?, 30, ?, ?)", renderId, contentId, versionId, dir, video, await sha256File(video), nowIso(), nowIso());
+  // State-machine fixtures represent owned uploaded narration. An unknown provider must
+  // be blocked by current Human-only policy, so tests that need it set it explicitly.
+  db.run("INSERT INTO renders (id, content_id, version_id, status, dir, video_path, video_sha256, duration_s, tts_provider, created_at, finished_at) VALUES (?, ?, ?, 'succeeded', ?, ?, ?, 30, 'upload', ?, ?)", renderId, contentId, versionId, dir, video, await sha256File(video), nowIso(), nowIso());
   const qcChecks = checks ?? [
     { id: 'claims.sourced', status: 'pass', label: 'x', group: 'g', detail: '' },
     { id: 'disclosure.ai', status: 'manual', label: 'x', group: 'g', detail: '' },

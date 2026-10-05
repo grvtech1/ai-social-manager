@@ -3,10 +3,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { paths } from '../config.js';
-import { activeApproval, getItem, getVersion, verifyIntegrity } from '../content/store.js';
+import { activeApproval, getItem, getVersion, latestQc, verifyIntegrity } from '../content/store.js';
 import { conflict } from '../core/errors.js';
 import { formatLocal, localDate, newId, nowIso, parseJson, slugify } from '../core/util.js';
 import { writeCarousel } from '../media/carousel.js';
+import { targetPlatforms } from '../content/next-step.js';
 
 function scriptMarkdown(pkg, timings) {
   const lines = [`# ${pkg.topic.title}`, '', `Series: ${pkg.topic.series} · Pillar: ${pkg.topic.pillar} · Audience: ${pkg.topic.audience}`, '', `**Audience question:** ${pkg.topic.question}`, `**Takeaway:** ${pkg.topic.takeaway}`, '', '## Hook options'];
@@ -37,33 +38,40 @@ function sourcesMarkdown(pkg, evidence) {
   return lines.join('\n');
 }
 
-function checklistMarkdown(pkg, approval, settings, scheduledAt) {
+function checklistMarkdown(pkg, approval, settings, scheduledAt, targets) {
   const yt = pkg.platforms.youtube;
   const ig = pkg.platforms.instagram;
   const tz = settings.publishing.timezone;
+  const youtube = targets.includes('youtube');
+  const instagram = targets.includes('instagram');
   return [
     '# Manual upload checklist',
     '',
     `Approved version hash: \`${approval.content_hash.slice(0, 16)}…\` · video sha256: \`${approval.video_sha256.slice(0, 16)}…\``,
-    scheduledAt ? `Planned time: ${formatLocal(scheduledAt, tz)} (${tz})` : `Suggested times (${tz}): YouTube ${settings.publishing.postTimes.youtube}, Instagram ${settings.publishing.postTimes.instagram}`,
+    `Selected destinations: ${targets.join(', ')}. Use the matching platform instructions below.`,
+    scheduledAt ? `Planned time: ${formatLocal(scheduledAt, tz)} (${tz})` : `Suggested times (${tz}): ${targets.map(p => `${p} ${settings.publishing.postTimes[p]}`).join(', ')}`,
     '',
+    ...(youtube ? [
     '## YouTube Shorts (YouTube Studio → Create → Upload)',
     '- [ ] Upload `video.mp4` (vertical, under 3 minutes → classified as a Short).',
     '- [ ] Title: `youtube/title.txt`; description: `youtube/description.txt`; tags: `youtube/tags.txt`.',
     `- [ ] Audience: ${settings.publishing.youtube.selfDeclaredMadeForKids ? 'Made for kids' : 'Not made for kids'}.`,
     `- [ ] Altered or synthetic content: **${yt.containsSyntheticMedia ? 'Yes' : 'No'}** (Yes only for realistic depictions of real people, places or events).`,
     '- [ ] Subtitles: upload `captions.srt` (optional; captions are already burned in).',
+    ] : []),
     '',
+    ...(instagram ? [
     '## Instagram Reels (app → + → Reel)',
     '- [ ] Upload `video.mp4`; choose the first frame or `cover.png` as the cover.',
     '- [ ] Caption: paste `instagram/caption.txt`.',
     `- [ ] Advanced settings → AI label: **${ig.isAiGenerated ? 'On' : 'Off'}**.`,
     `- [ ] Share to feed: ${settings.publishing.instagram.shareToFeed ? 'On' : 'Off'}.`,
     pkg.disclosures.sponsorship ? `- [ ] Paid partnership label ON (${pkg.disclosures.sponsorship}).` : '',
+    ] : []),
     '',
     '## After posting',
     '- [ ] In the app: Studio → this item → "Record manual post" and paste each post URL, so analytics can track it.',
-    settings.export.carousel ? '- [ ] Optional second post: the `carousel/` slides as an Instagram feed post 2-4 days after the Reel.' : '',
+    instagram && settings.export.carousel ? '- [ ] Optional second post: the `carousel/` slides as an Instagram feed post 2-4 days after the Reel.' : '',
   ].filter((l) => l !== '').join('\n');
 }
 
@@ -78,6 +86,11 @@ export async function exportPackage({ db, settings, contentId, actor = 'owner', 
   const version = await verifyIntegrity(db, approval.version_id, render);
   if (version.content_hash !== approval.content_hash || render.video_sha256 !== approval.video_sha256) {
     throw conflict('The approved content no longer matches what was reviewed', 'Review the current version again.');
+  }
+  const qc = latestQc(db, approval.version_id);
+  const acknowledged = new Set(parseJson(approval.acknowledged_json, []));
+  if (!qc || qc.render_id !== render.id || qc.result === 'fail' || qc.checks.some(c => ['warn', 'manual'].includes(c.status) && !acknowledged.has(c.id))) {
+    throw conflict('Current quality requirements need a new review before export', 'Edit/save a new version, preview it and acknowledge its current quality checks.');
   }
   const pkg = version.package;
   const evidence = pkg.sources.map((s) => s.evidenceId).filter(Boolean).map((id) => db.get('SELECT id, status, last_checked_at FROM evidence WHERE id = ?', id)).filter(Boolean);
@@ -100,9 +113,10 @@ export async function exportPackage({ db, settings, contentId, actor = 'owner', 
   fs.writeFileSync(path.join(dir, 'instagram', 'settings.json'), JSON.stringify({ media_type: 'REELS', share_to_feed: settings.publishing.instagram.shareToFeed, is_ai_generated: ig.isAiGenerated, thumb_offset_ms: settings.publishing.instagram.thumbOffsetMs }, null, 2));
   fs.writeFileSync(path.join(dir, 'script.md'), scriptMarkdown(pkg, parseJson(render.timings_json)), 'utf8');
   fs.writeFileSync(path.join(dir, 'sources.md'), sourcesMarkdown(pkg, evidence), 'utf8');
-  fs.writeFileSync(path.join(dir, 'checklist.md'), checklistMarkdown(pkg, approval, settings, item.scheduled_at), 'utf8');
+  const targets = targetPlatforms(item);
+  fs.writeFileSync(path.join(dir, 'checklist.md'), checklistMarkdown(pkg, approval, settings, item.scheduled_at, targets), 'utf8');
   let carousel = null;
-  if (settings.export.carousel) {
+  if (targets.includes('instagram') && settings.export.carousel) {
     try {
       carousel = writeCarousel({ pkg, settings, dir, assetRow: (id) => (id ? db.get('SELECT kind, path FROM assets WHERE id = ?', id) : null) });
     } catch (err) {
@@ -114,6 +128,7 @@ export async function exportPackage({ db, settings, contentId, actor = 'owner', 
     sample: Boolean(item.sample),
     sampleLabel: item.sample_label,
     contentId,
+    targetPlatforms: targets,
     versionId: version.id,
     versionNo: version.version_no,
     packageHash: version.content_hash,

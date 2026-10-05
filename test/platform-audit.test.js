@@ -231,11 +231,20 @@ test('real studio encoding converts full-range Rec.601, keeps neutral colour and
   assert.equal(Number(video.nb_frames), 30);
   const pixels = async (file, name) => {
     const raw = path.join(dir, name);
-    await ffmpeg(['-i', file, '-vf', 'scale=1:1:out_range=pc,format=rgb24', '-frames:v', '1', '-f', 'rawvideo', raw]);
+    // Decode to display RGB before downsampling. Resizing YUV directly to 1x1 changes
+    // the chroma/range conversion on FFmpeg 6.1.1 and gives a false colour-drift alarm.
+    await ffmpeg(['-i', file, '-vf', 'format=rgb24,scale=1:1', '-frames:v', '1', '-f', 'rawvideo', raw]);
     return [...fs.readFileSync(raw)];
   };
   const before = await pixels(src, 'before.rgb'), after = await pixels(out, 'after.rgb');
+  assert.ok(before.every((v, i) => Math.abs(v - [208, 128, 96][i]) <= 3), `Known source colour: ${before}`);
   assert.ok(before.every((v, i) => Math.abs(v - after[i]) <= 6), `Neutral RGB drift: ${before} -> ${after}`);
+  // Negative control: deliberately mislabel limited-range samples as full-range.
+  // The same display-RGB oracle must reject that actual colour error.
+  const wrong = path.join(dir, 'wrong-range.mp4');
+  await ffmpeg(['-i', out, '-c', 'copy', '-bsf:v', 'h264_metadata=video_full_range_flag=1', '-color_range', 'pc', wrong]);
+  const mislabelled = await pixels(wrong, 'wrong.rgb');
+  assert.ok(before.some((v, i) => Math.abs(v - mislabelled[i]) > 6), `Wrong-range negative control not detected: ${mislabelled}`);
   for (const [file, name] of [[src, 'before.aac'], [out, 'after.aac']]) await ffmpeg(['-i', file, '-map', '0:a:0', '-c:a', 'copy', '-f', 'adts', path.join(dir, name)]);
   assert.deepEqual(fs.readFileSync(path.join(dir, 'before.aac')), fs.readFileSync(path.join(dir, 'after.aac')));
   await ffmpeg(['-v', 'error', '-i', out, '-f', 'null', '-']);

@@ -2,6 +2,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { migrations } from './migrations.js';
 import { nowIso } from '../core/util.js';
+import { assertJobActive } from '../core/job-context.js';
 
 export function openDatabase(file) {
   const db = new DatabaseSync(file);
@@ -55,10 +56,11 @@ function wrap(raw) {
     raw,
     get: (sql, ...p) => stmt(sql).get(...norm(p)) ?? null,
     all: (sql, ...p) => stmt(sql).all(...norm(p)),
-    run: (sql, ...p) => stmt(sql).run(...norm(p)),
-    exec: (sql) => raw.exec(sql),
+    run: (sql, ...p) => { assertJobActive(); return stmt(sql).run(...norm(p)); },
+    exec: (sql) => { assertJobActive(); return raw.exec(sql); },
     /** Run fn inside one IMMEDIATE transaction (nested calls join the outer one). */
     tx(fn) {
+      assertJobActive();
       if (depth > 0) return fn(api);
       raw.exec('BEGIN IMMEDIATE');
       depth += 1;

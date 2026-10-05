@@ -9,6 +9,7 @@ import { getIdea } from '../src/research/ideas.js';
 import { recordManualPost } from '../src/publishing/publisher.js';
 import { collectSnapshot } from '../src/analytics/collect.js';
 import { numbersDue, recordNumbers, verifyYoutubePost } from '../src/analytics/manual-numbers.js';
+import { createYoutubePublic } from '../src/research/youtube-public.js';
 
 async function approvedItem(db, settings) {
   const idea = getIdea('token-basics');
@@ -20,12 +21,38 @@ async function approvedItem(db, settings) {
 }
 const hoursAgo = (h) => new Date(Date.now() - h * 3_600_000).toISOString();
 
-test('a YouTube link is checked: public, private, missing, or no answer', async () => {
+test('an embed response proves reachability only; failures cannot prove private or missing', async () => {
   const reply = (status, body = {}) => async () => ({ ok: status === 200, status, json: async () => body });
-  assert.deepEqual(await verifyYoutubePost('https://www.youtube.com/shorts/abcDEF12345', { fetchImpl: reply(200, { title: 'Custom Instructions', author_name: 'AI PopUp' }) }), { status: 'public', title: 'Custom Instructions', channel: 'AI PopUp' });
-  assert.equal((await verifyYoutubePost('https://youtu.be/abcDEF12345', { fetchImpl: reply(401) })).status, 'not_public');
-  assert.equal((await verifyYoutubePost('https://youtu.be/abcDEF12345', { fetchImpl: reply(404) })).status, 'not_found');
+  assert.deepEqual(await verifyYoutubePost('https://www.youtube.com/shorts/abcDEF12345', { fetchImpl: reply(200, { title: 'Custom Instructions', author_name: 'AI PopUp' }) }), { status: 'reachable', title: 'Custom Instructions', channel: 'AI PopUp' });
+  assert.equal((await verifyYoutubePost('https://youtu.be/abcDEF12345', { fetchImpl: reply(401) })).status, 'unavailable');
+  assert.equal((await verifyYoutubePost('https://youtu.be/abcDEF12345', { fetchImpl: reply(404) })).status, 'unavailable');
   assert.equal((await verifyYoutubePost('https://youtu.be/abcDEF12345', { fetchImpl: async () => { throw new Error('offline'); } })).status, 'unknown');
+});
+
+test('Data API status verifies public only after processing; unlisted and private remain not public', async () => {
+  const url = 'https://youtu.be/abcDEF12345';
+  const noEmbed = async () => { throw new Error('oEmbed must not override authoritative status'); };
+  for (const [privacyStatus, uploadStatus, expected] of [['public', 'processed', 'public'], ['public', 'uploaded', 'processing'], ['unlisted', 'processed', 'not_public'], ['private', 'processed', 'not_public'], ['public', 'failed', 'unknown']]) {
+    const v = await verifyYoutubePost(url, { fetchImpl: noEmbed, statusLookup: async id => {
+      assert.equal(id, 'abcDEF12345'); return { privacyStatus, uploadStatus, title: 'Real title', channel: 'AI PopUp' };
+    } });
+    assert.equal(v.status, expected);
+    assert.equal(v.privacyStatus, privacyStatus);
+  }
+  const failedLookup = await verifyYoutubePost(url, { statusLookup: async () => { throw new Error('quota'); }, fetchImpl: async () => ({ status: 200, json: async () => ({ title: 'Visible embed' }) }) });
+  assert.equal(failedLookup.status, 'reachable', 'an API failure does not turn embed access into public visibility');
+});
+
+test('the keyed status lookup requests status and snippet and preserves YouTube visibility', async () => {
+  const db = freshDb();
+  const yt = createYoutubePublic({ db, apiKey: 'TEST-NOT-A-KEY', fetchImpl: async url => {
+    const u = new URL(url);
+    assert.equal(u.pathname, '/youtube/v3/videos');
+    assert.equal(u.searchParams.get('part'), 'status,snippet');
+    assert.equal(u.searchParams.get('id'), 'abcDEF12345');
+    return { ok: true, json: async () => ({ items: [{ id: 'abcDEF12345', status: { privacyStatus: 'unlisted', uploadStatus: 'processed' }, snippet: { title: 'T', channelTitle: 'AI PopUp' } }] }) };
+  } });
+  assert.deepEqual(await yt.videoStatus('abcDEF12345'), { privacyStatus: 'unlisted', uploadStatus: 'processed', title: 'T', channel: 'AI PopUp' });
 });
 
 test('a manual post gets its 24 h and 72 h check-ins, and typed numbers are kept', async () => {

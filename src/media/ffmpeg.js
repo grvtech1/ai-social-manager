@@ -3,6 +3,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { AppError, MissingRequirementError } from '../core/errors.js';
+import { assertJobActive, jobSignal } from '../core/job-context.js';
 
 let located = null;
 
@@ -50,20 +51,23 @@ export function ffmpegVersion() {
   }
 }
 
-export function runBinary(bin, args, { cwd, timeoutMs = 10 * 60_000, input = null } = {}) {
+export function runBinary(bin, args, { cwd, timeoutMs = 10 * 60_000, input = null, signal = jobSignal() } = {}) {
+  assertJobActive();
+  signal?.throwIfAborted();
   return new Promise((resolve, reject) => {
     const child = spawn(bin, args, { cwd, windowsHide: true });
     let stdout = '';
     let stderr = '';
     // On a timeout the promise settles once the process has exited, so its files can be removed
-    // (Windows refuses while it still holds them); a process that ignores the kill is given up on.
+    // (Windows refuses while it still holds them). Never release the worker while it is alive.
     let timedOut = false;
-    let giveUp = null;
+    let aborted = false;
+    const abort = () => { aborted = true; child.kill('SIGKILL'); };
+    signal?.addEventListener('abort', abort, { once: true });
     const timeoutError = () => new AppError('media_timeout', `${path.basename(bin)} timed out after ${Math.round(timeoutMs / 1000)}s`, { retryable: true });
     const timer = setTimeout(() => {
       timedOut = true;
       child.kill('SIGKILL');
-      giveUp = setTimeout(() => reject(timeoutError()), 10_000);
     }, timeoutMs);
     child.stdout.on('data', (d) => {
       if (stdout.length < 5_000_000) stdout += d;
@@ -72,13 +76,17 @@ export function runBinary(bin, args, { cwd, timeoutMs = 10 * 60_000, input = nul
       stderr = (stderr + d).slice(-20000);
     });
     child.on('error', (e) => {
+      // A kill error is not proof of exit. Keep the slot until close if a child was started.
+      if (child.pid) { stderr = `${stderr}\n${e.message}`.slice(-20000); return; }
       clearTimeout(timer);
+      signal?.removeEventListener('abort', abort);
       reject(new AppError('media_spawn_failed', `Could not start ${path.basename(bin)}: ${e.message}`));
     });
     child.on('close', (code) => {
       clearTimeout(timer);
-      clearTimeout(giveUp);
-      if (timedOut) reject(timeoutError());
+      signal?.removeEventListener('abort', abort);
+      if (aborted) reject(signal.reason);
+      else if (timedOut) reject(timeoutError());
       else if (code === 0) resolve({ stdout, stderr });
       else reject(new AppError('media_failed', `${path.basename(bin)} exited with code ${code}: ${stderr.split('\n').filter(Boolean).slice(-4).join(' | ').slice(0, 600)}`));
     });

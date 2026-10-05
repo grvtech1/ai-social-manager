@@ -7,9 +7,34 @@ import path from 'node:path';
 import { paths } from '../config.js';
 import { runBinary } from '../media/ffmpeg.js';
 import { invalid, notFound } from '../core/errors.js';
-import { nowIso, safeFilename } from '../core/util.js';
+import { nowIso, safeFilename, sha256File } from '../core/util.js';
 
 const TAR = process.platform === 'win32' ? path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
+
+// Store portable paths per asset. A path outside uploads is unresolved, never silently ignored.
+function relativeUpload(file, root = paths.uploads) {
+  const impl = /^[a-z]:[/\\]/i.test(root) ? path.win32 : path.posix;
+  const rel = impl.relative(root, String(file ?? '')).replace(/\\/g, '/');
+  return !rel || impl.isAbsolute(rel) || rel.split('/').some(p => p === '..' || p === '.') ? null : rel;
+}
+function validRelative(rel) {
+  return typeof rel === 'string' && rel.length > 0 && !/[:\\]/.test(rel) && !rel.startsWith('/') && !rel.split('/').some(p => !p || p === '.' || p === '..');
+}
+function readManifest(dir) {
+  const file = path.join(dir, 'backup.json');
+  return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
+}
+function assetMap(dir, snapshot) {
+  const manifest = readManifest(dir);
+  return snapshot.prepare('SELECT id, path, origin, sha256 FROM assets').all().map(a => {
+    const saved = manifest.version === 2 ? manifest.assets?.[a.id] : null;
+    const rel = saved ? saved.relative : relativeUpload(a.path, manifest.uploadsRoot ?? paths.uploads);
+    return { id: a.id, relative: validRelative(rel) ? rel : null,
+      // Only the app's downloadable stock cache is optional; owned recordings never are.
+      cache: a.origin === 'pexels' && (saved?.cache === true || rel?.startsWith('stock/')),
+      sha256: a.sha256 || saved?.sha256 || null };
+  });
+}
 
 export async function createBackup(db, { keep = 10, copyToDir = '' } = {}) {
   const stamp = nowIso().replace(/[:.]/g, '-');
@@ -17,11 +42,21 @@ export async function createBackup(db, { keep = 10, copyToDir = '' } = {}) {
   fs.mkdirSync(staging, { recursive: true });
   const snapshot = path.join(staging, 'app.db');
   db.exec(`VACUUM INTO '${snapshot.replace(/'/g, "''")}'`);
-  fs.writeFileSync(path.join(staging, 'backup.json'), JSON.stringify({ createdAt: nowIso(), contains: ['app.db', 'uploads/'], excludes: ['media/ (re-render)', 'exports/ (re-export)', 'secrets/ (reconnect)'], app: 'ai-social-manager' }, null, 2));
   // Stock clips are re-downloadable, so they are left out (keeps backups and off-site copies small).
-  if (fs.existsSync(paths.uploads)) fs.cpSync(paths.uploads, path.join(staging, 'uploads'), { recursive: true, filter: (src) => !src.startsWith(path.join(paths.uploads, 'stock')) });
+  if (fs.existsSync(paths.uploads)) fs.cpSync(paths.uploads, path.join(staging, 'uploads'), { recursive: true, filter: (src) => relativeUpload(src)?.split('/')[0] !== 'stock' });
   const file = path.join(paths.backups, `backup-${stamp}.tar.gz`);
   try {
+    const savedDb = new DatabaseSync(snapshot, { readOnly: true });
+    let rows;
+    try { rows = savedDb.prepare('SELECT id, path, origin, sha256 FROM assets').all(); } finally { savedDb.close(); }
+    const assets = {};
+    for (const a of rows) {
+      const relative = relativeUpload(a.path);
+      const copy = relative ? path.join(staging, 'uploads', relative) : null;
+      assets[a.id] = { relative, cache: a.origin === 'pexels' && relative?.startsWith('stock/'),
+        sha256: a.sha256 || (copy && fs.existsSync(copy) && fs.statSync(copy).isFile() ? await sha256File(copy) : null) };
+    }
+    fs.writeFileSync(path.join(staging, 'backup.json'), JSON.stringify({ version: 2, uploadsRoot: paths.uploads, assets, createdAt: nowIso(), contains: ['app.db', 'uploads/'], excludes: ['media/ (re-render)', 'exports/ (re-export)', 'secrets/ (reconnect)'], app: 'ai-social-manager' }, null, 2));
     await runBinary(TAR, ['-czf', file, '-C', staging, '.'], { timeoutMs: 10 * 60_000 });
   } finally {
     fs.rmSync(staging, { recursive: true, force: true });
@@ -73,7 +108,7 @@ function backupFile(name) {
  * database, row counts, and the uploads its database names that are missing from it (stock
  * clips are left out of backups on purpose and are not counted).
  */
-function inspectUnpacked(dir) {
+async function inspectUnpacked(dir) {
   const dbFile = path.join(dir, 'app.db');
   if (!fs.existsSync(dbFile)) return { ok: false, damaged: true, problem: 'This backup has no database' };
   let snapshot;
@@ -83,14 +118,16 @@ function inspectUnpacked(dir) {
     const count = (table) => snapshot.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n;
     const holds = { contentItems: count('content_items'), versions: count('content_versions'), assets: count('assets'), posts: count('posts') };
     const uploadsDir = path.join(dir, 'uploads');
-    const missingUploads = snapshot.prepare('SELECT path FROM assets').all().filter(({ path: p }) => {
-      const rel = path.relative(paths.uploads, String(p ?? ''));
-      if (!rel || rel.startsWith('..') || path.isAbsolute(rel) || rel.split(path.sep)[0] === 'stock') return false;
-      return !fs.existsSync(path.join(uploadsDir, rel));
-    }).length;
+    let missingUploads = 0, changedUploads = 0;
+    for (const a of assetMap(dir, snapshot)) {
+      if (a.cache) continue;
+      const file = a.relative ? path.join(uploadsDir, a.relative) : null;
+      if (!file || !fs.existsSync(file) || !fs.statSync(file).isFile()) { missingUploads++; continue; }
+      if (a.sha256 && await sha256File(file) !== a.sha256) changedUploads++;
+    }
     const damaged = integrity !== 'ok';
-    const problem = damaged ? `The database is damaged (${integrity.slice(0, 200)})` : missingUploads ? `${missingUploads} upload${missingUploads === 1 ? ' is' : 's are'} missing from it` : null;
-    return { ok: !problem, damaged, integrity, ...holds, missingUploads, ...(problem ? { problem } : {}) };
+    const problem = damaged ? `The database is damaged (${integrity.slice(0, 200)})` : missingUploads ? `${missingUploads} upload${missingUploads === 1 ? ' is' : 's are'} missing or unresolved` : changedUploads ? `${changedUploads} upload(s) failed their file hash check` : null;
+    return { ok: !problem, damaged, integrity, ...holds, missingUploads, changedUploads, ...(problem ? { problem } : {}) };
   } catch (err) {
     return { ok: false, damaged: true, problem: `The database is damaged or not a database (${String(err.message).slice(0, 120)})` };
   } finally {
@@ -105,7 +142,7 @@ export async function verifyBackup(name) {
   const dir = fs.mkdtempSync(path.join(paths.tmp, 'verify-'));
   try {
     await runBinary(TAR, ['-xzf', file, '-C', dir], { timeoutMs: 10 * 60_000 });
-    return { backup: safe, checkedAt: nowIso(), ...inspectUnpacked(dir) };
+    return { backup: safe, checkedAt: nowIso(), ...await inspectUnpacked(dir) };
   } finally {
     fs.rmSync(dir, CLEANUP);
   }
@@ -118,9 +155,9 @@ export async function stageRestore(name) {
   fs.rmSync(staging, CLEANUP);
   fs.mkdirSync(staging, { recursive: true });
   await runBinary(TAR, ['-xzf', file, '-C', staging], { timeoutMs: 10 * 60_000 });
-  const found = inspectUnpacked(staging);
+  const found = await inspectUnpacked(staging);
   // A missing upload loses one recording; a damaged database would replace everything with nothing.
-  if (found.damaged) {
+  if (!found.ok) {
     fs.rmSync(staging, CLEANUP);
     throw invalid(found.problem);
   }
@@ -129,16 +166,47 @@ export async function stageRestore(name) {
 }
 
 /** Called at boot. Keeps the current database as app.db.pre-restore-<time>. */
-export function applyPendingRestore(log) {
+export async function applyPendingRestore(log) {
   if (!fs.existsSync(paths.restoreMarker)) return null;
   const marker = JSON.parse(fs.readFileSync(paths.restoreMarker, 'utf8'));
+  if (path.resolve(marker.staging) !== path.resolve(paths.tmp, 'restore-staging')) throw invalid('Invalid restore staging path');
+  const checked = await inspectUnpacked(marker.staging);
+  if (!checked.ok) throw invalid(checked.problem);
+  const restored = new DatabaseSync(path.join(marker.staging, 'app.db'));
+  try {
+    const entries = assetMap(marker.staging, restored);
+    restored.exec('BEGIN IMMEDIATE');
+    for (const a of entries) if (a.relative) restored.prepare('UPDATE assets SET path = ? WHERE id = ?').run(path.join(paths.uploads, a.relative), a.id);
+    restored.exec('COMMIT');
+  } finally { restored.close(); }
   const stamp = nowIso().replace(/[:.]/g, '-');
-  for (const suffix of ['', '-wal', '-shm']) {
-    const f = `${paths.db}${suffix}`;
-    if (fs.existsSync(f)) fs.renameSync(f, `${paths.db}.pre-restore-${stamp}${suffix}`);
+  const previousUploads = path.join(paths.data, `uploads.pre-restore-${stamp}`);
+  const readyDb = path.join(paths.tmp, `restore-db-${stamp}`);
+  const readyUploads = path.join(paths.tmp, `restore-uploads-${stamp}`);
+  const movedDb = [];
+  let movedUploads = false, installedUploads = false, installedDb = false;
+  try {
+    // Prepare all bytes before moving the current installation. A copy failure changes nothing.
+    fs.copyFileSync(path.join(marker.staging, 'app.db'), readyDb);
+    fs.mkdirSync(readyUploads);
+    if (fs.existsSync(path.join(marker.staging, 'uploads'))) fs.cpSync(path.join(marker.staging, 'uploads'), readyUploads, { recursive: true });
+    for (const suffix of ['', '-wal', '-shm']) {
+      const f = `${paths.db}${suffix}`;
+      if (fs.existsSync(f)) { fs.renameSync(f, `${paths.db}.pre-restore-${stamp}${suffix}`); movedDb.push(suffix); }
+    }
+    if (fs.existsSync(paths.uploads)) { fs.renameSync(paths.uploads, previousUploads); movedUploads = true; }
+    fs.renameSync(readyUploads, paths.uploads); installedUploads = true;
+    fs.renameSync(readyDb, paths.db); installedDb = true;
+  } catch (err) {
+    if (installedDb) fs.rmSync(paths.db);
+    if (installedUploads) fs.renameSync(paths.uploads, readyUploads);
+    if (movedUploads) fs.renameSync(previousUploads, paths.uploads);
+    for (const suffix of movedDb) fs.renameSync(`${paths.db}.pre-restore-${stamp}${suffix}`, `${paths.db}${suffix}`);
+    throw err;
+  } finally {
+    fs.rmSync(readyDb, { force: true });
+    fs.rmSync(readyUploads, CLEANUP);
   }
-  fs.copyFileSync(path.join(marker.staging, 'app.db'), paths.db);
-  if (fs.existsSync(path.join(marker.staging, 'uploads'))) fs.cpSync(path.join(marker.staging, 'uploads'), paths.uploads, { recursive: true, force: false, errorOnExist: false });
   fs.rmSync(marker.staging, { recursive: true, force: true });
   fs.rmSync(paths.restoreMarker, { force: true });
   log?.warn('restore applied', { backup: marker.backup, previousDatabase: `app.db.pre-restore-${stamp}` });

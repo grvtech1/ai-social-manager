@@ -48,6 +48,7 @@ export function schedulePublishing(db, settings, contentId, { platforms, at = nu
   const created = [];
   for (const platform of platforms) {
     if (!settings.publishing.platforms.includes(platform)) throw invalid(`${platform} is not enabled in Setup → Publishing`);
+    if (!item.targetPlatforms.includes(platform)) throw invalid(`${platform} is not selected for this video`);
     const account = getAccount(db, platform);
     if (account.status !== 'connected') throw new MissingRequirementError(`${platform === 'youtube' ? 'YouTube' : 'Instagram'} is not connected (${account.status})`, 'Connect it in Publishing → Accounts, or use Export for a manual upload.');
     const live = db.get("SELECT remote_url FROM posts WHERE content_id = ? AND platform = ? AND state IN ('published', 'uploaded_private', 'uploaded_unlisted', 'scheduled_remote', 'processing_remote', 'needs_reconciliation', 'uploading')", contentId, platform);
@@ -430,6 +431,7 @@ export async function reconcilePost({ db, secrets, settings, postId, log = () =>
  * With `settings`, the post gets its check-ins (24 h, 72 h, 7 days) like an API post.
  */
 export function recordManualPost(db, contentId, { platform, url }, settings = null) {
+  if (!getItem(db, contentId).targetPlatforms.includes(platform)) throw invalid(`${platform} is not selected for this video`);
   const approval = activeApproval(db, contentId);
   if (!approval) throw conflict('Only approved content can be recorded as posted');
   let parsed;

@@ -9,6 +9,8 @@ import { enqueue } from '../jobs/queue.js';
 import { getBrandMemory } from '../core/settings.js';
 import { aiTells } from './human-writing.js';
 import { hookCheck } from './hook.js';
+import { creatorReviewChecks } from './creator-review.js';
+import { humanOnlyCheck, ownRecordedVoice } from './human-policy.js';
 
 /**
  * The render's file list with today's privacy ticks: the list was saved when the video was
@@ -40,7 +42,7 @@ export function qcAfterPrivacyTick(db, assetId) {
  * True when the narration is your own recorded voice: an upload, your camera clip, or an avatar
  * clip speaking your recording. Your AI twin speaks a clone of your voice, which is synthetic.
  */
-export const ownRecordedVoice = (render, pkg) => ['upload', 'camera', 'avatar'].includes(render.tts_provider) && !pkg.disclosures.aiTwin;
+export { ownRecordedVoice };
 
 /**
  * Human-first checks: your own voice and face when Human-only is on (AI B-roll is allowed, as
@@ -48,28 +50,15 @@ export const ownRecordedVoice = (render, pkg) => ['upload', 'camera', 'avatar'].
  * generic AI output, a hook that talks to the viewer, and sourced numbers actually said.
  */
 export function humanChecks({ db, settings, pkg, render, recorded }) {
-  const out = [];
-  if (settings.review?.humanOnly) {
-    const ai = [];
-    if (pkg.disclosures.aiTwin) {
-      // You did record your face and voice; the twin is the AI part, so that is what is named.
-      ai.push('your AI twin (cloned voice and AI lip movements; use the camera clip itself)');
-    } else {
-      if (!recorded) ai.push('a synthetic voice (record your own: Studio → Record voice)');
-      if (pkg.presenter?.mode === 'avatar') ai.push('an AI avatar presenter (use your photo or camera clip)');
-    }
-    const broll = [pkg.disclosures.syntheticVideo ? 'AI clips' : null, pkg.disclosures.aiGeneratedVisuals ? 'AI images' : null].filter(Boolean);
-    const label = 'Human-only: your own voice and face (AI B-roll only when labelled)';
-    out.push(ai.length
-      ? { id: 'human.only', group: 'Human', label, status: 'fail', detail: `This video uses ${ai.join('; ')}.`, fix: 'Replace them, or switch off Human-only in Setup → Review, phone & export (AI parts are then labelled on both platforms).' }
-      : { id: 'human.only', group: 'Human', label, status: 'pass', detail: broll.length ? `Your own voice and face; ${broll.join(' and ')} as labelled B-roll.` : 'Your own voice; no AI avatar, AI images or AI clips.', fix: null });
-  }
+  const out = creatorReviewChecks(pkg, render);
+  const policy = humanOnlyCheck(settings, pkg, render, recorded);
+  if (policy) out.push(policy);
   const avoid = getBrandMemory(db).avoidList ?? [];
   const texts = [...pkg.scenes.map((s) => ['narration', s.narration]), ...pkg.hooks.map((h) => ['hook', h.text]), ['YouTube description', pkg.platforms.youtube.description], ['Instagram caption', pkg.platforms.instagram.caption], ['cover', pkg.cover.text]];
   const tells = aiTells(texts, avoid);
   out.push(tells.length
-    ? { id: 'writing.human', group: 'Human', label: 'Sounds like a person, not like AI', status: 'warn', detail: tells.slice(0, 5).map((t) => `"${t.phrase}" (${t.where}) → ${t.instead}`).join('; '), fix: 'Say it the way you would to a friend (Edit), or speak it in your own words and let the captions follow you.' }
-    : { id: 'writing.human', group: 'Human', label: 'Sounds like a person, not like AI', status: 'pass', detail: 'No stock AI phrasing found in the script, captions or descriptions.', fix: null });
+    ? { id: 'writing.human', group: 'Human', label: 'Script phrasing check', status: 'warn', detail: tells.slice(0, 5).map((t) => `"${t.phrase}" (${t.where}) → ${t.instead}`).join('; '), fix: 'Say it the way you would to a friend (Edit), or speak it in your own words and let the captions follow you.' }
+    : { id: 'writing.human', group: 'Human', label: 'Script phrasing check', status: 'pass', detail: 'No configured generic phrases found. Listen to the final delivery to judge whether it sounds natural.', fix: null });
   out.push(hookCheck(pkg));
   const timings = JSON.parse(render.timings_json ?? '{}');
   if (timings.missingFacts?.length) {

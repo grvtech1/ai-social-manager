@@ -19,23 +19,37 @@ const sentence = (s) => `${s.charAt(0).toUpperCase()}${s.slice(1)}`;
 export function verdictHtml(v) {
   const m = v.measured ?? {};
   const facts = [m.width && m.height ? `${m.width}×${m.height}` : null, m.fps ? `${m.fps} fps` : null, Number.isFinite(m.voiceLufs) ? `voice ${m.voiceLufs} LUFS` : null].filter(Boolean).join(', ');
-  if (v.ok) return html`<div class="alert good"><span><strong>Good to record.</strong> Lens, light and sound look right${facts ? ` (${facts})` : ''}.</span></div>`;
+  if (v.ok) return html`<div class="alert good"><span><strong>No setup warnings detected${facts ? ` (${facts})` : ''}.</strong> Play back the test to check focus and sound before the full take; this check cannot certify sharpness or natural delivery.</span></div>`;
   return html`<div class="alert warn"><div><strong>Fix these before the real take${facts ? ` (${facts})` : ''}:</strong><ol class="small">${v.advice.map((a) => html`<li><strong>${sentence(a.issue)}.</strong> ${a.fix}</li>`)}</ol></div></div>`;
 }
 
 /** Record a few seconds of the live camera and microphone as a test take. */
-export function recordSample(stream, seconds = SAMPLE_SECONDS) {
+export function recordSample(stream, seconds = SAMPLE_SECONDS, { signal } = {}) {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(new DOMException('Test cancelled', 'AbortError'));
     const type = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'].find((t) => MediaRecorder.isTypeSupported(t));
     const rec = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
     const parts = [];
     rec.ondataavailable = (e) => {
       if (e.data.size) parts.push(e.data);
     };
-    rec.onerror = (e) => reject(e.error ?? new Error('The test recording failed'));
-    rec.onstop = () => resolve(new Blob(parts, { type: 'video/webm' }));
-    rec.start();
-    setTimeout(() => {
+    let timer;
+    const cleanup = () => { clearTimeout(timer); signal?.removeEventListener('abort', abort); };
+    const abort = () => {
+      cleanup();
+      reject(new DOMException('Test cancelled', 'AbortError'));
+      if (rec.state === 'recording') rec.stop();
+    };
+    rec.onerror = (e) => { cleanup(); reject(e.error ?? new Error('The test recording failed')); };
+    rec.onstop = () => {
+      cleanup();
+      if (stream.getTracks().some(t => t.readyState === 'ended')) return reject(new Error('The input disconnected during the test. Reconnect it and record another test.'));
+      if (!parts.length) return reject(new Error('The test recording is empty. Record another test.'));
+      resolve(new Blob(parts, { type: 'video/webm' }));
+    };
+    signal?.addEventListener('abort', abort, { once: true });
+    try { rec.start(); } catch (err) { cleanup(); reject(err); return; }
+    timer = setTimeout(() => {
       if (rec.state === 'recording') rec.stop();
     }, seconds * 1000);
   });

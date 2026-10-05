@@ -51,7 +51,7 @@ async function main() {
       process.exit(2);
     }
   }
-  applyPendingRestore(log);
+  await applyPendingRestore(log);
   const db = openDatabase(paths.db);
   const settingsNow = () => getSettings(db);
   const secrets = createSecretStore({ dir: paths.secrets, log });

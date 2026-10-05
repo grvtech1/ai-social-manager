@@ -13,6 +13,7 @@ import { addVersion, createContentItem } from '../src/content/store.js';
 import { packageFromIdea } from '../src/scripting/template.js';
 import { getIdea } from '../src/research/ideas.js';
 import { nowIso } from '../src/core/util.js';
+import { runBinary } from '../src/media/ffmpeg.js';
 
 test('a good backup passes the drill and says what it holds', async () => {
   const db = freshDb();
@@ -42,6 +43,7 @@ test('a backup missing an upload or holding a damaged database fails the drill, 
   assert.equal(missing.ok, false);
   assert.equal(missing.missingUploads, 1);
   assert.match(missing.problem, /1 upload/);
+  await assert.rejects(stageRestore(path.basename(file)), /missing|unresolved/);
 
   // A "backup" whose database is junk.
   const dir = fs.mkdtempSync(path.join(paths.tmp, 'junk-'));
@@ -55,4 +57,73 @@ test('a backup missing an upload or holding a damaged database fails the drill, 
   assert.equal(bad.ok, false);
   await assert.rejects(stageRestore(path.basename(junk)), /damaged|not a database/i);
   assert.ok(!fs.existsSync(paths.restoreMarker), 'nothing staged');
+});
+
+test('an unresolved old-installation recording cannot pass verification or be staged', async () => {
+  const db = freshDb();
+  db.run("INSERT INTO assets (id, kind, path, origin, usage_rights, created_at) VALUES ('ast_oldpath', 'presenter_video', ?, 'user_upload', 'owned', ?)", 'C:/Old-AI-PopUp-Installation/data/uploads/ast_missing00001.mp4', nowIso());
+  const { file } = await createBackup(db);
+  const verdict = await verifyBackup(path.basename(file));
+  assert.equal(verdict.ok, false);
+  assert.equal(verdict.missingUploads, 1);
+  await assert.rejects(stageRestore(path.basename(file)), /missing|unresolved/);
+});
+
+test('asset bytes must match the recorded hash', async () => {
+  const db = freshDb();
+  const upload = path.join(paths.uploads, 'ast_changed.mp4');
+  fs.writeFileSync(upload, 'corrupted bytes');
+  db.run("INSERT INTO assets (id, kind, path, sha256, origin, usage_rights, created_at) VALUES ('ast_changed', 'presenter_video', ?, ?, 'user_upload', 'owned', ?)", upload, '0'.repeat(64), nowIso());
+  const { file } = await createBackup(db);
+  const verdict = await verifyBackup(path.basename(file));
+  assert.equal(verdict.ok, false);
+  assert.equal(verdict.changedUploads, 1);
+  await assert.rejects(stageRestore(path.basename(file)), /hash/);
+});
+
+test('restore into a different installation remaps paths and replaces collisions while preserving old bytes', async () => {
+  const db = freshDb();
+  const upload = path.join(paths.uploads, 'ast_portable.mp4');
+  fs.writeFileSync(upload, 'original recording bytes');
+  db.run("INSERT INTO assets (id, kind, path, origin, usage_rights, created_at) VALUES ('ast_portable', 'presenter_video', ?, 'user_upload', 'owned', ?)", upload, nowIso());
+  const { file } = await createBackup(db);
+  const destination = fs.mkdtempSync(path.join(paths.tmp, 'different-install-'));
+  const config = new URL('../src/config.js', import.meta.url).href;
+  const backup = new URL('../src/ops/backup.js', import.meta.url).href;
+  const script = `
+    import fs from 'node:fs'; import path from 'node:path'; import assert from 'node:assert/strict';
+    import { DatabaseSync } from 'node:sqlite';
+    const { paths, ensureDataDirs } = await import(${JSON.stringify(config)});
+    const { stageRestore, applyPendingRestore, verifyBackup } = await import(${JSON.stringify(backup)});
+    ensureDataDirs();
+    const name = path.basename(${JSON.stringify(file)});
+    fs.copyFileSync(${JSON.stringify(file)}, path.join(paths.backups,name));
+    fs.writeFileSync(path.join(paths.uploads,'ast_portable.mp4'),'previous different bytes');
+    fs.writeFileSync(paths.db,'previous database');
+    assert.equal((await verifyBackup(name)).ok,true);
+    await stageRestore(name);
+    const rename = fs.renameSync;
+    fs.renameSync = (from,to) => { if (String(from).includes('restore-db-') && to===paths.db) throw new Error('simulated install failure'); return rename(from,to); };
+    try { await assert.rejects(applyPendingRestore(), /simulated install failure/); } finally { fs.renameSync=rename; }
+    assert.equal(fs.readFileSync(paths.db,'utf8'),'previous database','failed restore rolls back database');
+    assert.equal(fs.readFileSync(path.join(paths.uploads,'ast_portable.mp4'),'utf8'),'previous different bytes','failed restore rolls back uploads');
+    await applyPendingRestore();
+    const restored = new DatabaseSync(paths.db);
+    const asset = restored.prepare("SELECT path FROM assets WHERE id='ast_portable'").get();
+    assert.equal(asset.path,path.join(paths.uploads,'ast_portable.mp4'));
+    assert.equal(fs.readFileSync(asset.path,'utf8'),'original recording bytes');
+    assert.equal(fs.existsSync(paths.restoreMarker),false);
+    const oldUploads = fs.readdirSync(paths.data).find(x=>x.startsWith('uploads.pre-restore-'));
+    assert.equal(fs.readFileSync(path.join(paths.data,oldUploads,'ast_portable.mp4'),'utf8'),'previous different bytes');
+    const oldDb = fs.readdirSync(paths.data).find(x=>x.startsWith('app.db.pre-restore-'));
+    assert.equal(fs.readFileSync(path.join(paths.data,oldDb),'utf8'),'previous database');
+    restored.close(); console.log('RESTORE_OK');
+  `;
+  // The child gets its own install root. The production app is never opened or restored.
+  const { spawn } = await import('node:child_process');
+  const child = spawn(process.execPath, ['--input-type=module', '-e', script], { windowsHide: true, env: { ...process.env, ASM_DATA_DIR: destination }, stdio: ['ignore', 'pipe', 'pipe'] });
+  let output = ''; child.stdout.on('data', d => output += d); child.stderr.on('data', d => output += d);
+  const code = await new Promise((resolve, reject) => { child.on('error', reject); child.on('close', resolve); });
+  assert.equal(code, 0, output);
+  assert.match(output, /RESTORE_OK/);
 });

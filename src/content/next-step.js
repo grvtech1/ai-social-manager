@@ -1,61 +1,77 @@
-// The one thing to do next for a video, in plain words: who acts (you, the app, or nobody) and
-// what exactly, so the Studio never leaves you reading state names and check lists to find out.
-
-const STATE_LABELS = Object.freeze({
-  idea: 'idea', researched: 'idea researched', scripted: 'script ready', rendered: 'rendered',
-  review_required: 'ready for your review', approved: 'approved', scheduled: 'scheduled', uploading: 'uploading',
-  published: 'published', rejected: 'rejected', failed: 'failed', cancelled: 'cancelled', expired: 'expired',
-});
-
-/** A state as plain words ("review_required" → "ready for your review"). */
-export const stateLabel = (state) => STATE_LABELS[state] ?? String(state ?? '').replace(/_/g, ' ');
-
+// One concrete action, based on current inputs, jobs and target-platform results.
+const STATE_LABELS = Object.freeze({ idea: 'idea', researched: 'idea researched', scripted: 'script ready', rendered: 'rendered', review_required: 'ready for your review', approved: 'approved', scheduled: 'scheduled', uploading: 'uploading', published: 'published', rejected: 'rejected', failed: 'failed', cancelled: 'cancelled', expired: 'expired' });
+export const stateLabel = state => STATE_LABELS[state] ?? String(state ?? '').replace(/_/g, ' ');
 const PLATFORMS = { youtube: 'YouTube', instagram: 'Instagram' };
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+export function targetPlatforms(item) {
+  const configured = item.targetPlatforms ?? (item.target_platforms_json ? JSON.parse(item.target_platforms_json) : null);
+  return [...new Set((configured ?? Object.keys(PLATFORMS)).filter(p => PLATFORMS[p]))];
+}
+export function currentPosts(item, posts) {
+  return posts.filter(p => targetPlatforms(item).includes(p.platform) && (!item.current_version_id || !p.version_id || p.version_id === item.current_version_id));
+}
+const confirmed = p => p.state === 'published';
 
-/**
- * { who: 'you' | 'app' | 'done', text, action? } for one video. `action` names the Studio button
- * that does it (record, approve, export, manual, numbers, regen).
- */
-export function nextStep({ item, render = null, qc = null, jobs = [], posts = [], due = [], estimate = null, mode = 'export_only' }) {
-  const waiting = /^Waiting for (.+)$/.exec(item.state_reason ?? '');
-  if (waiting) {
-    const what = waiting[1].replace(/^your /, '');
-    const length = estimate ? ` The script runs about ${estimate.seconds} s at your pace.` : '';
+export function nextStep({ item, render = null, qc = null, jobs = [], posts = [], due = [], estimate = null, mode = 'export_only', recordingNeeded, accounts = null, ops = null, worker = null, enabledPlatforms = null, reviewRequired = false }) {
+  const working = jobs.find(j => ['queued', 'running'].includes(j.status));
+  const waiting = recordingNeeded === undefined ? /^Waiting for (.+)$/.exec(item.state_reason ?? '')?.[1] : recordingNeeded;
+  if (waiting && !['approved', 'scheduled', 'uploading', 'published', 'cancelled', 'rejected'].includes(item.state) && working?.type !== 'content.script') {
+    const what = waiting.replace(/^your /, '');
+    const length = estimate ? ` The script is estimated at about ${estimate.seconds} s; allow time for natural pauses.` : '';
     return { who: 'you', text: `Record your ${what}: "Record voice / camera" (or upload it under "Presenter & clips").${length}`, action: 'record' };
   }
-  const working = jobs.find((j) => ['queued', 'running'].includes(j.status));
-  if (working || item.state === 'rendered') {
-    const what = working?.type === 'content.render' ? 'Rendering the video' : item.state === 'rendered' || working?.type === 'content.qc' ? 'Running the quality checks on the new render' : 'Working on it';
-    return { who: 'app', text: `${what}. Nothing to do until it is ready for review.` };
+  if (working) {
+    if (ops?.paused?.worker || worker?.running === false) return { who: 'you', text: 'Work is queued, but the worker is paused or stopped. Open Operations to resume it.', action: 'operations' };
+    if (worker?.current?.cancelling) return { who: 'you', text: 'A timed-out job is still cleaning up. Open Operations; the next job is held until cleanup finishes.', action: 'operations' };
+    const what = working.type === 'content.render' ? 'Rendering the video' : working.type === 'content.qc' ? 'Running the quality checks on the new render' : working.type === 'content.script' ? 'Preparing the script' : 'Working on this video';
+    return { who: 'app', text: `${what}${working.status === 'queued' ? ' (queued)' : ''}. The app will update this page.` };
   }
-  switch (item.state) {
-    case 'review_required': {
-      if (!qc || (render && qc.render_id !== render.id)) return { who: 'app', text: 'Running the quality checks on the new render.' };
-      const fail = qc.checks.find((c) => c.status === 'fail');
-      if (fail) return { who: 'you', text: `Fix first: ${fail.label}. ${fail.detail} ${fail.fix ?? ''}`.trim(), action: 'fix' };
-      const open = qc.checks.filter((c) => c.status === 'warn' || c.status === 'manual').length;
-      return { who: 'you', text: open ? `Watch the video, tick the ${plural(open, 'check')} and approve.` : 'Watch the video and approve.', action: 'approve' };
-    }
-    case 'approved':
-      return mode === 'export_only'
-        ? { who: 'you', text: 'Export the package, upload it to YouTube and Instagram, then "Record manual post" with each link.', action: 'export' }
-        : { who: 'you', text: 'Publish it, or export the package and upload it yourself.', action: 'publish' };
-    case 'scheduled':
-      return { who: 'app', text: 'Scheduled: it is published at the planned time.' };
-    case 'published': {
-      const open = due.find((d) => d.label);
-      if (open) return { who: 'you', text: `Type the ${open.label} numbers of the ${PLATFORMS[open.platform] ?? open.platform} post (Analytics → Numbers due).`, action: 'numbers' };
-      const missing = Object.keys(PLATFORMS).filter((p) => !posts.some((x) => x.platform === p));
-      if (missing.length) return { who: 'you', text: `Posted. Not yet recorded on ${missing.map((p) => PLATFORMS[p]).join(' and ')}: upload it there too, then "Record manual post".`, action: 'manual' };
-      return { who: 'done', text: 'Posted on both platforms. The app asks for the next numbers when they are due.' };
-    }
-    case 'failed':
-      return { who: 'you', text: `Something failed${item.state_reason ? `: ${item.state_reason}` : ''}. Try "Regenerate…" → render, or see Operations.`, action: 'regen' };
-    case 'scripted':
-    case 'researched':
-      return { who: 'app', text: 'The script is ready; the render starts shortly.' };
-    default:
-      return { who: 'done', text: `This video is ${stateLabel(item.state)}.` };
+  const selected = currentPosts(item, posts);
+  const pending = selected.find(p => ['needs_reconciliation', 'processing_remote', 'uploading', 'scheduled_remote', 'pending', 'scheduled', 'missed', 'held_for_review', 'failed'].includes(p.state));
+  if (pending && ['approved', 'scheduled', 'uploading', 'published', 'failed'].includes(item.state)) {
+    const platform = PLATFORMS[pending.platform];
+    if (['needs_reconciliation', 'processing_remote', 'uploading'].includes(pending.state)) return { who: 'you', text: `${platform}: ${stateLabel(pending.state)}. Open Publishing and check the platform before retrying; publication is not confirmed yet.`, action: 'posts' };
+    if (['pending', 'scheduled', 'scheduled_remote'].includes(pending.state)) return { who: 'app', text: `${platform} is scheduled; it is not yet confirmed published. Check Publishing for the planned time.`, action: 'posts' };
+    return { who: 'you', text: `${platform} needs attention: ${stateLabel(pending.state)}. ${pending.recovery_hint ?? 'Open Publishing to inspect this post before retrying.'}`, action: 'posts' };
   }
+  if (item.state === 'review_required') {
+    if (!qc || (render && qc.render_id !== render.id)) return { who: 'you', text: 'Quality checks have not finished on this render. Run them before approval.', action: 'qc' };
+    const fail = qc.checks.find(c => c.status === 'fail');
+    if (fail) return { who: 'you', text: `Fix first: ${fail.label}. ${fail.detail} ${fail.fix ?? ''}`.trim(), action: 'fix' };
+    if (qc.result === 'fail') return { who: 'you', text: 'This quality report has a blocking result. Inspect Quality checks and rerun them to obtain the specific findings before approval.', action: 'qc' };
+    const open = qc.checks.filter(c => c.status === 'warn' || c.status === 'manual').length;
+    return { who: 'you', text: open ? `Watch the video, tick the ${plural(open, 'check')} and approve.` : 'Watch the video and approve.', action: 'approve' };
+  }
+  if (item.state === 'published') {
+    const missing = targetPlatforms(item).filter(p => !selected.some(x => x.platform === p && confirmed(x)));
+    if (missing.length) return { who: 'you', text: `Publication is not recorded for ${missing.map(p => PLATFORMS[p]).join(' and ')}. Upload the approved package there, then "Record manual post", or inspect Publishing.`, action: 'manual' };
+    const open = due.find(d => targetPlatforms(item).includes(d.platform) && d.label);
+    if (open) return { who: 'you', text: `Type the ${open.label} numbers of the ${PLATFORMS[open.platform]} post (Analytics → Numbers due).`, action: 'numbers' };
+    return { who: 'done', text: 'Publication is recorded on all selected platforms. Performance check-ins appear when due; missing metrics are not assumed to be zero.' };
+  }
+  if (item.state === 'approved') {
+    if (reviewRequired) return { who: 'you', text: 'Current quality requirements need a new review. Edit/save a new version, then preview and approve its current checks before export or publishing.', action: 'edit' };
+    if (mode === 'export_only') return { who: 'you', text: `Export the package, upload it to ${targetPlatforms(item).map(p => PLATFORMS[p]).join(' and ')}, then "Record manual post" with each link.`, action: 'export' };
+    const disabled = enabledPlatforms && targetPlatforms(item).filter(p => !enabledPlatforms.includes(p));
+    if (disabled?.length) return { who: 'you', text: `Enable ${disabled.map(p => PLATFORMS[p]).join(' and ')} in Setup for automatic publishing, or export and upload manually.`, action: 'setup' };
+    const missing = accounts && targetPlatforms(item).filter(p => accounts[p]?.status !== 'connected');
+    if (missing?.length) return { who: 'you', text: `Connect ${missing.map(p => PLATFORMS[p]).join(' and ')} in Publishing for automatic posting. You can export and upload manually now.`, action: 'connections' };
+    return { who: 'you', text: 'Publish the approved version, or export the package and upload it yourself.', action: 'publish' };
+  }
+  if (item.state === 'scheduled' || item.state === 'uploading') return { who: 'you', text: 'Open Publishing to check the scheduled/uploading post. Publication is not confirmed yet.', action: 'posts' };
+  if (item.state === 'rendered') return { who: 'you', text: 'The render is ready; run quality checks before reviewing it.', action: 'qc' };
+  if (item.state === 'failed') return { who: 'you', text: `Something failed${item.state_reason ? `: ${item.state_reason}` : ''}. Inspect the job error, then retry the required stage.`, action: 'regen' };
+  if (item.state === 'scripted') return { who: 'you', text: 'Your script and inputs are ready. Create the preview render.', action: 'render' };
+  if (['idea', 'researched'].includes(item.state)) return { who: 'you', text: 'No script job is active. Prepare the script to continue.', action: 'script' };
+  return { who: 'done', text: `This video is ${stateLabel(item.state)}.` };
+}
+
+export function productionWorkflow({ item, version = null, render = null, posts = [], recordingNeeded = null, reviewRequired = false }) {
+  const locked = !reviewRequired && ['approved', 'scheduled', 'uploading', 'published'].includes(item.state) && item.approved_version_id === item.current_version_id;
+  const selected = currentPosts(item, posts);
+  const published = targetPlatforms(item).length > 0 && targetPlatforms(item).every(p => selected.some(x => x.platform === p && confirmed(x)));
+  const done = [true, Boolean(version), Boolean(version && !recordingNeeded), render?.status === 'succeeded', Boolean(locked), published, false];
+  const labels = ['Topic', 'Script', 'Record', 'Preview', 'Approve', 'Publish', 'Learn'];
+  const current = done.findIndex(v => !v);
+  return labels.map((label, i) => ({ id: label.toLowerCase(), label, status: done[i] ? 'complete' : i === current ? 'current' : 'pending' }));
 }

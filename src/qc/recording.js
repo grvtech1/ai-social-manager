@@ -33,7 +33,8 @@ export function recordingCheck(recording) {
   const base = { id: 'recording.quality', group: 'Recording', label: 'The recording itself: light, lens and sound' };
   if (!advice.length) {
     const facts = [Number.isFinite(m.rawLufs) ? `voice recorded at ${Math.round(m.rawLufs)} LUFS` : null, Number.isFinite(m.dark) ? 'blacks are black' : null].filter(Boolean);
-    return { ...base, status: 'pass', detail: `Nothing holds this recording back${facts.length ? ` (${facts.join(', ')})` : ''}.`, fix: null };
+    const complete = [m.dark, m.rawLufs, m.speechDb, m.floorDb, m.youLuma, m.roomLuma].every(Number.isFinite);
+    return { ...base, status: complete ? 'pass' : 'warn', detail: `${complete ? 'No measured light or noise issue detected' : 'Some recording measurements are unavailable'}${facts.length ? ` (${facts.join(', ')})` : ''}. Focus, natural delivery and readable demos still need playback review.`, fix: complete ? null : 'Watch and listen to the final render; missing measurements cannot establish recording quality.' };
   }
   const issues = advice.map((a) => a.issue).join('; ');
   return { ...base, status: 'warn', detail: `${issues[0].toUpperCase()}${issues.slice(1)}. The edit corrected what it could; a cleaner take will look and sound better.`, fix: `For the next take: ${advice.map((a) => a.fix).join(' ')}` };

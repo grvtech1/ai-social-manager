@@ -66,6 +66,14 @@ export function createYoutubePublic({ db, apiKey, timeZone = 'Asia/Kolkata', fet
     /** Public counts (views, likes, comments) of up to 50 videos, e.g. your own posts. */
     videoStats: stats,
 
+    /** Privacy and upload state of a video returned by YouTube; absent/private videos may not be returned. */
+    async videoStatus(id) {
+      const body = await get('videos', { part: 'status,snippet', id, maxResults: '1' });
+      const v = (body.items ?? []).find(item => item.id === id);
+      return v ? { privacyStatus: v.status?.privacyStatus ?? null, uploadStatus: v.status?.uploadStatus ?? null,
+        title: v.snippet?.title ?? '', channel: v.snippet?.channelTitle ?? '' } : null;
+    },
+
     /** Demand: how much recent short-form attention this topic gets (median views of the top 10). */
     async searchDemand(title, { days = 14, regionCode = 'IN' } = {}) {
       const kw = keywords(title).slice(0, 5);

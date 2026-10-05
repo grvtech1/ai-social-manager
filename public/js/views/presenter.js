@@ -301,7 +301,9 @@ export function openRecorder(item, pkg, refresh) {
   let previewUrl = null;
   let onKey = null;
   let countdown = null;
+  let takeController = null;
   const stopMic = () => {
+    takeController?.abort();
     clearInterval(countdown);
     countdown = null;
     if (rec?.state === 'recording') rec.stop();
@@ -371,6 +373,7 @@ export function openRecorder(item, pkg, refresh) {
       const takeBtn = root.querySelector('[data-takecheck]');
       const takeResult = root.querySelector('[data-takeresult]');
       let timer = null;
+      let previewAttempt = 0;
       // Guide positions are set here (the page's CSP blocks inline style attributes).
       Object.assign(root.querySelector('[data-guide-cards]').style, { top: `${GUIDE.cardTop}%`, height: `${GUIDE.cardHeight}%`, left: `${GUIDE.cardSide}%`, right: `${GUIDE.cardSide}%` });
       root.querySelector('[data-guide-eyes]').style.top = `${GUIDE.eyes}%`;
@@ -398,6 +401,8 @@ export function openRecorder(item, pkg, refresh) {
           + (Math.max(s.width, s.height) < 1280 ? ' Low resolution: choose your phone camera (or a higher quality setting) for a sharp video.' : '');
       };
       const startPreview = async () => {
+        const attempt = ++previewAttempt;
+        mount(takeResult, '');
         stream?.getTracks().forEach((t) => t.stop());
         stream = null;
         // The camera you picked is used exactly; a remembered one is only preferred (it may be unplugged).
@@ -408,7 +413,7 @@ export function openRecorder(item, pkg, refresh) {
             audio: { ...device(micSelect, 'asm.rec.mic'), echoCancellation: true, noiseSuppression: true },
           });
           // Closed (or switched to voice) while the browser was still asking: release at once.
-          if (closed || source !== 'camera') {
+          if (closed || source !== 'camera' || attempt !== previewAttempt) {
             fresh.getTracks().forEach((t) => t.stop());
             return;
           }
@@ -417,11 +422,13 @@ export function openRecorder(item, pkg, refresh) {
           await fillDevices();
           describeCamera();
         } catch (err) {
+          if (closed || source !== 'camera' || attempt !== previewAttempt) return;
           camStatus.hidden = false;
           camStatus.textContent = `Camera not available: ${err.message}. Check that the phone is linked (Windows Settings → Bluetooth & devices → Mobile devices) and no other app is using the camera.`;
         }
       };
       const showSource = () => {
+        mount(takeResult, '');
         const cam = source === 'camera';
         camBox.hidden = !cam;
         devices.hidden = !cam;
@@ -438,7 +445,7 @@ export function openRecorder(item, pkg, refresh) {
       root.querySelectorAll('[name=source]').forEach((r) => {
         r.checked = r.value === source;
         r.addEventListener('change', () => {
-          if (rec?.state === 'recording') return;
+          if (rec?.state === 'recording' || takeController) return;
           source = root.querySelector('[name=source]:checked').value;
           remember('asm.rec.source', source);
           showSource();
@@ -446,6 +453,7 @@ export function openRecorder(item, pkg, refresh) {
       });
       for (const [sel, key] of [[camSelect, 'asm.rec.camera'], [micSelect, 'asm.rec.mic']]) {
         sel.addEventListener('change', () => {
+          if (takeController) return;
           remember(key, sel.value);
           startPreview();
         });
@@ -508,20 +516,29 @@ export function openRecorder(item, pkg, refresh) {
       // A short test take from the live camera, checked on the server before the real take.
       takeBtn.onclick = () => act(takeBtn, async () => {
         takeBtn.blur();
-        if (rec?.state === 'recording' || countdown) return;
-        if (!stream) await startPreview();
-        if (!stream) throw new Error('The camera is not available');
+        if (closed || rec?.state === 'recording' || countdown || takeController) return;
+        takeController = new AbortController();
+        const controller = takeController;
+        setInputsDisabled(true);
         btn.disabled = true;
-        mount(takeResult, html`<p class="small muted">Recording a ${SAMPLE_SECONDS}-second test: say a line now, the way you will in the video…</p>`);
         try {
-          const sample = await recordSample(stream, SAMPLE_SECONDS);
+          if (!stream) await startPreview();
+          if (closed || controller.signal.aborted) return;
+          if (!stream) throw new Error('The camera is not available');
+          const checkedStream = stream;
+          mount(takeResult, html`<p class="small muted">Recording a ${SAMPLE_SECONDS}-second test: say a line now, the way you will in the video…</p>`);
+          const sample = await recordSample(checkedStream, SAMPLE_SECONDS, { signal: controller.signal });
+          if (closed || controller.signal.aborted || stream !== checkedStream) return;
           mount(takeResult, html`<p class="small muted">Checking…</p>`);
-          mount(takeResult, verdictHtml(await checkTake(sample, { name: 'take.webm', fromRecorder: true })));
+          const verdict = await checkTake(sample, { name: 'take.webm', fromRecorder: true });
+          if (!closed && !controller.signal.aborted && stream === checkedStream) mount(takeResult, verdictHtml(verdict));
         } catch (err) {
+          if (closed || controller.signal.aborted) return;
           mount(takeResult, '');
           throw err;
         } finally {
-          btn.disabled = false;
+          takeController = null;
+          if (!closed) { setInputsDisabled(false); btn.disabled = false; }
         }
       });
       // Blur after a click, so a later Space press cannot also "click" a focused button.
@@ -567,7 +584,7 @@ export function openRecorder(item, pkg, refresh) {
       };
       btn.onclick = async () => {
         btn.blur();
-        if (countdown) return;
+        if (countdown || takeController) return;
         if (rec?.state === 'recording') {
           rec.stop();
           return;

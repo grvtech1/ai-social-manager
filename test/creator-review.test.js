@@ -1,0 +1,66 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { freshDb, settingsFor, fakeRenderAndQc } from './helpers.js';
+import { createContentItem, addVersion, approve, latestQc } from '../src/content/store.js';
+import { applyPresenter } from '../src/content/presenter.js';
+import { creatorReviewChecks, withCreatorReview } from '../src/qc/creator-review.js';
+import { packageFromIdea } from '../src/scripting/template.js';
+import { getIdea } from '../src/research/ideas.js';
+import { updateSettings } from '../src/core/settings.js';
+import { exportPackage } from '../src/publishing/export.js';
+import { schedulePublishing, publishPost } from '../src/publishing/publisher.js';
+import { saveAccount } from '../src/publishing/oauth.js';
+
+test('camera review is explicit, render-bound and does not certify expressions from numbers', () => {
+  const pkg = { presenter: { mode: 'camera' } };
+  const checks = creatorReviewChecks(pkg, { id: 'r1', tts_provider: 'camera' });
+  assert.equal(checks.length, 3);
+  assert.ok(checks.every(c => c.status === 'manual'));
+  assert.match(checks[0].detail, /complete final video with sound/);
+  assert.match(checks[1].detail, /hair and skin colour/);
+  const qc = { render_id: 'r1', result: 'pass', checks: [] };
+  assert.equal(withCreatorReview(qc, pkg, { id: 'r2', tts_provider: 'camera' }), qc);
+  assert.equal(withCreatorReview(qc, pkg, { id: 'r1', tts_provider: 'camera' }).result, 'warn');
+  assert.equal(withCreatorReview({ ...qc, result: 'fail' }, pkg, { id: 'r1', tts_provider: 'camera' }).result, 'fail', 'an unexplained blocking result stays blocked');
+  assert.deepEqual(creatorReviewChecks({ presenter: { mode: 'none' } }, { tts_provider: 'upload' }), []);
+});
+test('legacy or forged passing camera QC cannot bypass the current creator review', async () => {
+  const db = freshDb();
+  const settings = settingsFor(db);
+  const item = createContentItem(db, { title: 'Tokens', series: 'ai-in-30', pillar: 'tutorial' });
+  const pkg = applyPresenter(packageFromIdea(getIdea('token-basics'), settings), { mode: 'camera', assetId: 'ast_test' });
+  const v = addVersion(db, item.id, pkg, { createdBy: 'test' });
+  await fakeRenderAndQc(db, item.id, v.id, { qcResult: 'pass', checks: [{ id: 'creator.delivery', status: 'pass' }] });
+  const report = latestQc(db, v.id);
+  const required = report.checks.filter(c => c.status === 'manual').map(c => c.id);
+  assert.equal(required.length, 3);
+  await assert.rejects(approve(db, item.id, { versionId: v.id, acknowledged: [] }), /acknowledged/);
+  await assert.rejects(approve(db, item.id, { versionId: v.id, acknowledged: required.slice(1) }), /acknowledged/);
+  const approval = await approve(db, item.id, { versionId: v.id, acknowledged: required });
+  assert.ok(approval.video_sha256);
+  db.close();
+});
+
+test('current Human-only preference blocks legacy synthetic approval, export and publication', async () => {
+  const db = freshDb();
+  const settings = settingsFor(db, { publishing: { mode: 'publish_approved' }, review: { humanOnly: false } });
+  const item = createContentItem(db, { title: 'Tokens', series: 'ai-in-30', pillar: 'tutorial' });
+  const v = addVersion(db, item.id, packageFromIdea(getIdea('token-basics'), settings), { createdBy: 'test' });
+  const { renderId } = await fakeRenderAndQc(db, item.id, v.id, { qcResult: 'pass', checks: [] });
+  db.run("UPDATE renders SET tts_provider = 'kokoro' WHERE id = ?", renderId);
+  assert.equal(latestQc(db, v.id).result, 'pass', 'control: synthetic narration allowed with the preference off');
+  await approve(db, item.id, { versionId: v.id });
+  updateSettings(db, { review: { humanOnly: true } }, 'test');
+  assert.equal(latestQc(db, v.id).checks.find(c => c.id === 'human.only').status, 'fail');
+  await assert.rejects(exportPackage({ db, settings, contentId: item.id }), /Current quality requirements/);
+  assert.equal(db.get('SELECT COUNT(*) AS n FROM exports').n, 0);
+  saveAccount(db, 'youtube', { status: 'connected' });
+  const [postId] = schedulePublishing(db, settings, item.id, { platforms: ['youtube'] });
+  const result = await publishPost({ db, settings, secrets: null, postId });
+  assert.equal(result.held, true, 'held before any platform/token call');
+  assert.equal(db.get('SELECT state FROM posts WHERE id = ?', postId).state, 'held_for_review');
+  await assert.rejects(approve(db, item.id, { versionId: v.id }), /blocking failures/);
+  updateSettings(db, { review: { humanOnly: false } }, 'test');
+  assert.equal(latestQc(db, v.id).result, 'pass', 'control: changing the preference back removes only that current-policy block');
+  db.close();
+});

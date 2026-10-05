@@ -9,7 +9,7 @@ import { paths } from '../src/config.js';
 import { ffmpeg, ffmpegVersion } from '../src/media/ffmpeg.js';
 import { clipFps, measureTake, takeVerdict } from '../src/media/take-check.js';
 
-const clean = { width: 1080, height: 1920, fps: 30, seconds: 5, hasAudio: true, dark: 18, youLuma: 120, roomLuma: 90, rawLufs: -20, speechDb: -18, floorDb: -60 };
+const clean = { width: 1080, height: 1920, fps: 30, seconds: 5, hasAudio: true, dark: 18, youLuma: 120, roomLuma: 90, rawLufs: -20, truePeakDbfs: -8, speechDb: -18, floorDb: -60 };
 const ids = (m) => takeVerdict(m).advice.map((a) => a.id);
 
 test('a clean take is good to record; each problem is named with what to change', () => {
@@ -79,4 +79,27 @@ test('a take longer than two minutes is refused before anything is decoded', { s
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('missing quality measurements never give a clean setup verdict', () => {
+  const v = takeVerdict({ ...clean, dark: null, youLuma: null, roomLuma: null, rawLufs: null, truePeakDbfs: null, speechDb: null, floorDb: null });
+  assert.equal(v.ok, false);
+  assert.ok(v.advice.some(a => a.id === 'unmeasured'));
+  assert.equal(v.measured.truePeakDbfs, null, 'no invented peak');
+});
+
+test('a hard-clipped real audio fixture is warned about; its clean lower-level control passes', { skip: !ffmpegVersion() && 'FFmpeg not installed' }, async () => {
+  fs.mkdirSync(paths.tmp, { recursive: true });
+  const dir = fs.mkdtempSync(path.join(paths.tmp, 'overload-test-'));
+  try {
+    const clipped = path.join(dir, 'clipped.mp4'), good = path.join(dir, 'good.mp4');
+    await ffmpeg(['-f', 'lavfi', '-i', 'color=c=black:s=720x1280:r=30:d=4', '-f', 'lavfi', '-i', 'aevalsrc=min(1\\,max(-1\\,5*sin(2*PI*220*t)))*gt(mod(t\\,1)\\,0.5):s=48000:d=4',
+      '-vf', 'drawbox=x=200:y=320:w=320:h=780:color=0xb0b0b0:t=fill', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', clipped]);
+    const measured = await measureTake(clipped);
+    assert.ok(measured.truePeakDbfs >= -0.1, `measured peak: ${measured.truePeakDbfs}`);
+    assert.equal(takeVerdict(measured).ok, false);
+    assert.ok(takeVerdict(measured).advice.some(a => a.id === 'overload'));
+    await take(good, { room: 'black', you: '0xb0b0b0', amplitude: 0.3 });
+    assert.equal(takeVerdict(await measureTake(good)).ok, true);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

@@ -36,16 +36,31 @@ const OEMBED = 'https://www.youtube.com/oembed';
 // No post of this channel gets near this; a larger number is a typing slip.
 const MAX_VALUE = 1e10;
 
-/** Whether YouTube shows this video publicly: { status: public | not_public | not_found | unknown, title?, channel? }. */
-export async function verifyYoutubePost(url, { fetchImpl = (...a) => fetch(...a) } = {}) {
+/** Visibility from the Data API when available. oEmbed alone proves reachability, not public visibility. */
+export async function verifyYoutubePost(url, { fetchImpl = (...a) => fetch(...a), statusLookup = null } = {}) {
+  if (statusLookup) {
+    try {
+      const u = new URL(url);
+      const id = u.hostname === 'youtu.be' ? u.pathname.slice(1) : u.searchParams.get('v') ?? u.pathname.split('/')[2];
+      if (!/^[\w-]{11}$/.test(id ?? '')) return { status: 'unknown' };
+      const video = await statusLookup(id);
+      if (video && ['public', 'unlisted', 'private'].includes(video.privacyStatus)) {
+        const status = video.privacyStatus !== 'public' ? 'not_public'
+          : video.uploadStatus === 'processed' ? 'public'
+          : video.uploadStatus === 'uploaded' ? 'processing' : 'unknown';
+        return { status, privacyStatus: video.privacyStatus, title: String(video.title ?? '').slice(0, 200), channel: String(video.channel ?? '').slice(0, 100) };
+      }
+    } catch {
+      // A quota/network/permission problem must not undo the user's recorded post or claim it is public.
+    }
+  }
   try {
     const res = await fetchImpl(`${OEMBED}?${new URLSearchParams({ url, format: 'json' })}`, { signal: AbortSignal.timeout(10_000), headers: { Accept: 'application/json' } });
     if (res.status === 200) {
       const body = await res.json();
-      return { status: 'public', title: String(body?.title ?? '').slice(0, 200), channel: String(body?.author_name ?? '').slice(0, 100) };
+      return { status: 'reachable', title: String(body?.title ?? '').slice(0, 200), channel: String(body?.author_name ?? '').slice(0, 100) };
     }
-    if (res.status === 401 || res.status === 403) return { status: 'not_public' };
-    if (res.status === 400 || res.status === 404) return { status: 'not_found' };
+    if ([400, 401, 403, 404].includes(res.status)) return { status: 'unavailable' };
     return { status: 'unknown' };
   } catch {
     return { status: 'unknown' }; // offline or YouTube did not answer: the link stays "not verified"

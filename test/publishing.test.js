@@ -13,6 +13,8 @@ import { getIdea } from '../src/research/ideas.js';
 import { schedulePublishing, publishPost, recordManualPost } from '../src/publishing/publisher.js';
 import { saveAccount } from '../src/publishing/oauth.js';
 import { updateOps } from '../src/core/settings.js';
+import { createWorker } from '../src/jobs/worker.js';
+import { exportPackage } from '../src/publishing/export.js';
 
 async function approvedItem(db, settings) {
   const item = createContentItem(db, { title: 'Agents', series: 'ai-in-30', pillar: 'tutorial' });
@@ -21,6 +23,60 @@ async function approvedItem(db, settings) {
   await approve(db, item.id, { versionId: v.id, acknowledged: ['disclosure.ai'] });
   return item;
 }
+
+test('a connected platform outside the approved item targets cannot be scheduled or recorded', async () => {
+  const db = freshDb();
+  const settings = settingsFor(db, { publishing: { mode: 'publish_approved' } });
+  const item = await approvedItem(db, settings);
+  db.run('UPDATE content_items SET target_platforms_json = ? WHERE id = ?', JSON.stringify(['youtube']), item.id);
+  for (const platform of ['youtube', 'instagram']) saveAccount(db, platform, { status: 'connected' });
+  assert.throws(() => schedulePublishing(db, settings, item.id, { platforms: ['youtube', 'instagram'] }), /not selected/);
+  assert.equal(db.get('SELECT COUNT(*) AS n FROM posts WHERE content_id = ?', item.id).n, 0, 'atomic rollback keeps the earlier target unscheduled');
+  assert.throws(() => recordManualPost(db, item.id, { platform: 'instagram', url: 'https://www.instagram.com/reel/test123/' }, settings), /not selected/);
+  assert.equal(schedulePublishing(db, settings, item.id, { platforms: ['youtube'] }).length, 1);
+  db.close();
+});
+
+test('the manual export checklist and manifest include only the chosen upload destinations', async () => {
+  const db = freshDb();
+  const settings = settingsFor(db, { export: { carousel: true } });
+  const item = await approvedItem(db, settings);
+  const exportDir = path.join(paths.tmp, 'target-only-export');
+  db.run('UPDATE content_items SET target_platforms_json = ? WHERE id = ?', JSON.stringify(['youtube']), item.id);
+  const exported = await exportPackage({ db, settings, contentId: item.id, dir: exportDir });
+  assert.deepEqual(exported.manifest.targetPlatforms, ['youtube']);
+  const checklist = fs.readFileSync(path.join(exportDir, 'checklist.md'), 'utf8');
+  assert.match(checklist, /## YouTube Shorts/);
+  assert.doesNotMatch(checklist, /## Instagram Reels|Optional second post|Instagram /);
+  assert.equal(fs.existsSync(path.join(exportDir, 'carousel')), false);
+  assert.equal(exported.manifest.status.includes('NOT PUBLISHED'), true);
+  db.close();
+});
+
+test('a publishing timeout reconciles remote state before any retry (simulated handler)', async () => {
+  const db = freshDb();
+  const settings = settingsFor(db, { publishing: { mode: 'publish_approved' } });
+  saveAccount(db, 'youtube', { status: 'connected' });
+  const item = await approvedItem(db, settings);
+  const [postId] = schedulePublishing(db, settings, item.id, { platforms: ['youtube'] });
+  let reconciled = false;
+  const worker = createWorker({ db, log: { info() {}, warn() {}, error() {} }, maxRunMs: () => 100, handlers: {
+    'publish.post': async (_, ctx) => {
+      db.run("UPDATE posts SET state = 'uploading' WHERE id = ?", postId);
+      await new Promise((resolve, reject) => ctx.signal.addEventListener('abort', () => reject(ctx.signal.reason), { once: true }));
+    },
+    'publish.reconcile': async p => { assert.equal(p.postId, postId); reconciled = true; },
+  } });
+  worker.start();
+  try {
+    const deadline = Date.now() + 8000;
+    while (!reconciled && Date.now() < deadline) await new Promise(r => setTimeout(r, 25));
+    assert.equal(reconciled, true);
+    assert.equal(db.get('SELECT state FROM posts WHERE id = ?', postId).state, 'needs_reconciliation');
+    assert.equal(db.get("SELECT COUNT(*) AS n FROM jobs WHERE type = 'publish.post'").n, 1);
+    assert.equal(db.get("SELECT status FROM jobs WHERE type = 'publish.post'").status, 'failed');
+  } finally { await worker.stop(3000); }
+});
 
 test('publishing is blocked in export-only mode and without a connected account', async () => {
   const db = freshDb();

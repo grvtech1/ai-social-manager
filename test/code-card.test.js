@@ -9,9 +9,19 @@ import { visualSchema } from '../src/content/package-schema.js';
 import { revealSteps, sceneSvg } from '../src/media/slides.js';
 import { FONT_ASSETS, fontPaths } from '../src/media/fonts.js';
 import { paths } from '../src/config.js';
+import { toCodeCard } from '../public/js/code-card.js';
 
 const settings = settingsFor(freshDb());
 const card = { type: 'code', label: 'Terminal', lines: ['$ pip install requests', 'Successfully installed requests-2.32.3', '$ python app.py'], note: 'Same Python as the one that runs your script' };
+
+test('conversion preserves code exactly, including indentation and semicolons, or refuses', () => {
+  const lines = ['if True:', '    print("keep ; this")'];
+  assert.deepEqual(toCodeCard({ text: lines.join('\n') }).lines, lines);
+  assert.deepEqual(visualSchema.parse({ type: 'code', lines }).lines, lines);
+  assert.throws(() => toCodeCard({ text: '$ ' + 'x'.repeat(79) }), /no text was saved or cut/);
+  assert.throws(() => toCodeCard({ steps: Array(9).fill('$ ls') }), /8 lines/);
+  assert.throws(() => toCodeCard({ text: '   ' }), /Add a command/);
+});
 
 test('the code card is a valid visual and its font ships with its licence', () => {
   assert.equal(visualSchema.safeParse(card).success, true);

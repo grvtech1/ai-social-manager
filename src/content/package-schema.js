@@ -34,7 +34,7 @@ export const visualSchema = z.discriminatedUnion('type', [
   }),
   z.object({ type: z.literal('cta'), headline: text(80), sub: opt(80) }),
   // Terminal commands and their output in a monospace font ("$ " lines are commands, "# " comments).
-  z.object({ type: z.literal('code'), label: opt(30), lines: z.array(z.string().trim().min(1).max(80)).min(1).max(8), note: opt(90) }),
+  z.object({ type: z.literal('code'), label: opt(30), lines: z.array(z.string().min(1).max(80).refine(line => line.trim().length > 0, 'Code line cannot be blank')).min(1).max(8), note: opt(90) }),
 ]);
 
 // What plays for one scene besides the presenter. Default: the scene's own animated visual.

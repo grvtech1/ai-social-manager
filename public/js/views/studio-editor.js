@@ -89,19 +89,13 @@ export async function openEditor(d, refresh) {
   });
 }
 
-/** A scene's visual as a terminal card: its text, items or steps become the lines (at most 8, 80 characters each). */
-function toCodeCard(visual) {
-  const from = [...(visual.items ?? []), ...(visual.steps ?? [])];
-  const text = [visual.text, visual.headline, visual.heading, visual.label].find((t) => typeof t === 'string' && t.trim()) ?? '';
-  const lines = (from.length ? from : text.split(/\n|(?<=[.;])\s+/)).map((l) => String(l).trim().slice(0, 80)).filter(Boolean).slice(0, 8);
-  return { type: 'code', label: 'Terminal', lines: lines.length ? lines : ['$ '] };
-}
+import { toCodeCard } from '../code-card.js';
 
 function val(form, name) {
   const el = form.querySelector(`[name="${CSS.escape(name)}"]`);
   if (!el) return undefined;
   if (el.type === 'checkbox') return el.checked;
-  if (el.dataset.type === 'lines') return el.value.split('\n').map((x) => x.trim()).filter(Boolean);
+  if (el.dataset.type === 'lines') return el.value.split('\n').map((x) => name.endsWith('.visual.lines') ? x.trimEnd() : x.trim()).filter(x => x.trim());
   if (el.dataset.type === 'csv') return el.value.split(',').map((x) => x.trim()).filter(Boolean);
   if (el.dataset.type === 'number') return Number(el.value);
   return el.value;

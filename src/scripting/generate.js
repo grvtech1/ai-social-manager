@@ -58,7 +58,8 @@ function aiPrompts({ settings, memory, series, topic, idea, sources, experiment,
   const p = settings.production;
   const target = Math.min(series?.durationSeconds ?? p.durationTargetSeconds, p.durationMaxSeconds);
   // Sized at the pace you really speak (measured from your videos), else the Setup pace.
-  const words = Math.round(target * (wordsPerSecond ?? p.wordsPerSecond));
+  const effectivePace = Number.isFinite(wordsPerSecond) && wordsPerSecond > 0 ? wordsPerSecond : p.wordsPerSecond;
+  const words = Math.round(target * effectivePace);
   const system = [
     `You are the head writer for "${settings.brand.name}", an educational short-video channel (YouTube Shorts and Instagram Reels).`,
     `Brand promise: ${settings.brand.promise} Tone: ${settings.brand.tone}.`,
@@ -72,7 +73,7 @@ function aiPrompts({ settings, memory, series, topic, idea, sources, experiment,
     '- When the evidence does not state availability, price or regions, say it is not stated. Claim type "advice" is for recommendations and needs no source.',
     'CRAFT RULES',
     '- One audience question, one clear takeaway, exactly one call to action. Structure: hook → problem/context → demonstration or explanation → takeaway → CTA.',
-    `- Scene 1 has role "hook" and its narration starts with the recommended hook text, then (optionally) one short open-loop sentence the ending pays off. The last scene has role "cta". Total narration ≈ ${words} words (${target}s at ${p.wordsPerSecond} words/second).`,
+    `- Scene 1 has role "hook" and its narration starts with the recommended hook text, then (optionally) one short open-loop sentence the ending pays off. The last scene has role "cta". Total narration ≈ ${words} words (${target}s at ${effectivePace} words/second).`,
     '- Explain jargon in a short phrase. No filler intros. No hype words (insane, crazy, game-changer, secret, guaranteed), no fake urgency, no hook the video does not pay off.',
     '- On-screen text must be readable on a phone: headlines up to 8 words, bullet items up to 6 words, 2–4 bullets.',
     '- Terminal commands, error messages or code go in a "code" visual (one line each, up to 8; command lines start with "$ ", comments with "# "), never in bullets or a headline.',

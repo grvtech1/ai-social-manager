@@ -11,10 +11,11 @@ import { generateCalendar, listCalendar, updateSlot } from '../planning/calendar
 import { produceFromSlot, produceFromTopic, regenerate } from '../content/produce.js';
 import { addVersion, approve, contentDetail, getItem, listContent, reject } from '../content/store.js';
 import { measuredPace, scriptEstimate } from '../content/pace.js';
-import { nextStep } from '../content/next-step.js';
+import { nextStep, productionWorkflow } from '../content/next-step.js';
+import { getAccount } from '../publishing/oauth.js';
 import { qcAfterPrivacyTick } from '../qc/run.js';
 import { numbersDue } from '../analytics/manual-numbers.js';
-import { holdIfWaiting, onAssetUploaded } from '../content/presenter-actions.js';
+import { holdIfWaiting, onAssetUploaded, waitingFor } from '../content/presenter-actions.js';
 import { STUDIO_GRADE_NAMES } from '../content/package-schema.js';
 import { transition } from '../content/states.js';
 import { exportPackage } from '../publishing/export.js';
@@ -22,7 +23,7 @@ import { reschedule } from '../publishing/publisher.js';
 import { enqueue } from '../jobs/queue.js';
 import { probe } from '../media/ffmpeg.js';
 import { invalid, notFound } from '../core/errors.js';
-import { updateSettings } from '../core/settings.js';
+import { updateSettings, getOps } from '../core/settings.js';
 import { addDaysToDateStr, localDate, newId, nowIso, parseJson, safeFilename, sha256File, zonedTimeToUtc } from '../core/util.js';
 
 const ASSET_KINDS = {
@@ -139,12 +140,18 @@ export function registerContent(router, ctx) {
     // The one thing to do next, in plain words.
     const jobs = db.all("SELECT type, status FROM jobs WHERE json_extract(payload_json, '$.contentId') = ? AND status IN ('queued', 'running')", id);
     const due = detail.posts.length ? numbersDue(db, settings, new Date(), { postIds: detail.posts.map((p) => p.id) }) : [];
-    const next = nextStep({ item: detail.item, render: detail.render, qc: detail.qc, jobs, posts: detail.posts.filter((p) => p.state === 'published'), due, estimate, mode: settings.publishing.mode });
+    const recordingNeeded = detail.version ? waitingFor(db, settings, id, detail.version.package) : null;
+    const approval = detail.approvals.find(a => a.decision === 'approved' && !a.revoked_at && a.version_id === detail.item.current_version_id && a.render_id === detail.render?.id);
+    const acknowledged = new Set(approval?.acknowledged ?? []);
+    const reviewRequired = Boolean(detail.item.approved_version_id && (!detail.qc || !approval || detail.qc.render_id !== detail.render?.id || detail.qc.result === 'fail' || detail.qc.checks.some(c => ['warn', 'manual'].includes(c.status) && !acknowledged.has(c.id))));
+    const context = { item: detail.item, version: detail.version, render: detail.render, qc: detail.qc, jobs, posts: detail.posts, due, estimate, mode: settings.publishing.mode, recordingNeeded, accounts: Object.fromEntries(detail.item.targetPlatforms.map(p => [p, getAccount(db, p)])), ops: getOps(db), worker: ctx.worker?.status(), enabledPlatforms: settings.publishing.platforms, reviewRequired };
+    const next = nextStep(context);
+    const workflow = productionWorkflow(context);
     // Screens of the latest render still waiting for your privacy tick (ticked here, on the video).
     const privacyPending = (detail.render?.assets ?? []).filter((a) => ['screenshot', 'screen_recording'].includes(a.kind) && a.assetId)
       .map((a) => db.get('SELECT id, original_name, path, privacy_checked FROM assets WHERE id = ?', a.assetId)).filter((a) => a && !a.privacy_checked)
       .map((a) => ({ id: a.id, name: a.original_name, url: mediaUrl(paths.data, a.path) }));
-    ok(res, { ...detail, estimate, next, privacyPending });
+    ok(res, { ...detail, estimate, next, workflow, recordingNeeded, reviewRequired, privacyPending });
   });
   router.get('/api/content/:id/jobs', (req, res, { id }) => ok(res, db.all(
     `SELECT j.id, j.type, j.status, j.attempts, j.max_attempts, j.last_error, j.created_at, j.updated_at,

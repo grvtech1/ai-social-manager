@@ -304,6 +304,18 @@ const laterFirst = (a, b) => {
 // Each pass repairs every value Zod reports; a value inside a repaired one may surface next pass.
 const MAX_REPAIR_PASSES = 5;
 
+// A custom list item has no counterpart at that index in the defaults. If a field inside
+// it is invalid, remove that item rather than repeatedly deleting a required field and
+// eventually resetting every preference. All problems are still reported and audited.
+function repairPath(candidate, defaults, keys) {
+  for (let i = 0; i < keys.length; i += 1) {
+    const parent = keys.slice(0, i);
+    if (typeof keys[i] === 'number' && Array.isArray(valueAt(candidate, parent))
+      && valueAt(defaults, keys.slice(0, i + 1)) === undefined) return keys.slice(0, i + 1);
+  }
+  return keys;
+}
+
 /**
  * Stored settings over the defaults, and what had to be repaired. A stored value that no longer
  * validates (e.g. after an upgrade) falls back to its own default only: every other stored value
@@ -318,11 +330,18 @@ export function loadSettings(db) {
   for (let pass = 0; pass < MAX_REPAIR_PASSES; pass += 1) {
     const parsed = settingsSchema.safeParse(candidate);
     if (parsed.success) return { settings: parsed.data, problems };
-    for (const issue of [...parsed.error.issues].sort((a, b) => laterFirst(a.path, b.path))) {
+    const repairs = new Map();
+    for (const issue of parsed.error.issues) {
       if (!issue.path.length) return { settings: defaults, problems: [...problems, { path: '', message: issue.message, stored }] };
       const where = issue.path.join('.');
       if (!problems.some((p) => p.path === where)) problems.push({ path: where, message: issue.message, stored: valueAt(stored, issue.path) ?? null });
-      candidate = withValueAt(candidate, issue.path, valueAt(defaults, issue.path));
+      const target = repairPath(candidate, defaults, issue.path);
+      repairs.set(JSON.stringify(target), target);
+    }
+    const targets = [...repairs.values()].filter((keys, _, all) => !all.some((other) =>
+      other.length < keys.length && other.every((key, i) => key === keys[i])));
+    for (const target of targets.sort(laterFirst)) {
+      candidate = withValueAt(candidate, target, valueAt(defaults, target));
     }
   }
   return { settings: defaults, problems: [...problems, { path: '', message: 'Stored settings could not be repaired', stored }] };

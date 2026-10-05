@@ -1,14 +1,17 @@
 // Single background worker (one job at a time — sized for an 8 GB laptop).
 import os from 'node:os';
-import { claimNext, complete, fail, heartbeat, addEvent } from './queue.js';
+import { claimNext, complete, fail, heartbeat, addEvent, enqueue } from './queue.js';
 import { getOps } from '../core/settings.js';
 import { AppError, BudgetExceededError } from '../core/errors.js';
 import { sleep } from '../core/util.js';
+import { withJobContext } from '../core/job-context.js';
+import { nowIso } from '../core/util.js';
+import { canTransition, transition } from '../content/states.js';
 
 const LEASE_MS = 5 * 60_000;
 const IDLE_POLL_MS = 2000;
 const MIN = 60_000;
-// The longest a job may run before it is stopped (its lease is renewed every minute, so without
+// The longest a job may run before cancellation is requested (its lease is renewed, so without
 // a limit a job that hangs would hold the worker for ever). A laptop render of a long studio
 // video takes ~30 min; the limits leave room for a slow PC.
 const MAX_RUN_MS = Object.freeze({ 'content.render': 150 * MIN, 'cloud.dispatch': 45 * MIN, 'cloud.poll': 20 * MIN, 'backup.create': 60 * MIN });
@@ -19,6 +22,7 @@ const LOOP_STALL_MS = 3 * MIN;
 
 /** { ok, problem? } for the dashboard: a worker loop that stopped moving, or a job far past its limit. */
 export function workerHealth(status, now = Date.now(), limitFor = maxRunFor) {
+  if (status?.current?.cancelling) return { ok: false, problem: `${status.current.type} exceeded its time limit. Cancellation is pending; the next job is held until cleanup finishes. If this persists, restart the app.` };
   if (!status?.running) return { ok: true };
   if (status.current?.since && now - status.current.since > limitFor(status.current.type)) {
     return { ok: false, problem: `${status.current.type} has been running for ${Math.round((now - status.current.since) / MIN)} min, past its limit: restart the app (scripts\\stop.ps1, then start.ps1)` };
@@ -32,9 +36,11 @@ export function workerHealth(status, now = Date.now(), limitFor = maxRunFor) {
 export function createWorker({ db, handlers, log, maxRunMs = maxRunFor }) {
   const workerId = `${os.hostname()}:${process.pid}`;
   let running = false;
+  let loopActive = false;
   let current = null;
   let currentSince = null;
   let lastLoopAt = null;
+  let cancellation = null;
   let stopped = Promise.resolve();
 
   async function runJob(job) {
@@ -43,23 +49,57 @@ export function createWorker({ db, handlers, log, maxRunMs = maxRunFor }) {
       fail(db, job.id, new AppError('unknown_job', `No handler for job type ${job.type}`));
       return;
     }
-    const beat = setInterval(() => heartbeat(db, job.id, LEASE_MS), 60_000);
+    const controller = new AbortController();
+    const ownsLease = () => {
+      const row = db.get('SELECT status, lease_owner, attempts FROM jobs WHERE id = ?', job.id);
+      return row?.status === 'running' && row.lease_owner === workerId && row.attempts === job.attempts;
+    };
+    const scope = { signal: controller.signal, active: true, ownsLease };
+    const beat = setInterval(() => {
+      if (ownsLease()) heartbeat(db, job.id, LEASE_MS);
+      else controller.abort(new AppError('job_obsolete', 'The job lease changed; this execution was cancelled'));
+    }, 60_000);
     const ctx = {
       job,
+      signal: controller.signal,
       log: (message, data, level = 'info') => addEvent(db, job.id, level, message, data),
       heartbeat: () => heartbeat(db, job.id, LEASE_MS),
     };
-    // A job past its limit is failed and the worker moves on (the job's own work is abandoned).
-    let limit = null;
-    const overdue = new Promise((_, reject) => {
-      const ms = maxRunMs(job.type);
-      limit = setTimeout(() => reject(new AppError('job_timeout', `${job.type} ran longer than ${Math.round(ms / 60_000) || '<1'} min and was stopped`, { retryable: false })), ms);
-    });
+    // Never race away from live work. Abort shared I/O and fence database writes immediately,
+    // then retain the lease and worker slot until even an uncooperative handler settles.
+    const ms = maxRunMs(job.type);
+    const limit = setTimeout(() => {
+      cancellation = new AppError('job_timeout', `${job.type} ran longer than ${Math.round(ms / 60_000) || '<1'} min; cancellation requested`, { retryable: false });
+      if (ownsLease()) {
+        db.run('UPDATE jobs SET last_error = ? WHERE id = ?', 'Time limit exceeded; cancellation requested, waiting for cleanup', job.id);
+        addEvent(db, job.id, 'warn', 'Time limit exceeded; next job is held until cleanup finishes');
+      }
+      controller.abort(cancellation);
+    }, ms);
     try {
-      const result = await Promise.race([handler(job.payload, ctx), overdue]);
+      const result = await withJobContext(scope, () => handler(job.payload, ctx));
+      if (controller.signal.aborted) throw controller.signal.reason;
+      if (!ownsLease()) throw new AppError('job_obsolete', 'The job lease changed; result ignored');
       complete(db, job.id, result ?? null);
       log.info(`job ${job.type} succeeded`, { id: job.id });
     } catch (err) {
+      if (!ownsLease()) {
+        log.warn('obsolete job result ignored', { id: job.id });
+        return;
+      }
+      if (controller.signal.aborted) err = controller.signal.reason;
+      if (err.code === 'job_timeout' && job.type === 'content.render' && job.payload?.contentId) {
+        // The cancelled handler's catch block is fenced too. Finalize only this attempt's
+        // still-running renders here, after all of its work has settled.
+        const changed = db.run("UPDATE renders SET status = 'failed', error = ?, finished_at = ? WHERE content_id = ? AND status = 'running' AND created_at >= ?", err.message, nowIso(), job.payload.contentId, job.started_at);
+        const item = db.get('SELECT state FROM content_items WHERE id = ?', job.payload.contentId);
+        if (changed.changes && canTransition(item?.state, 'failed')) transition(db, job.payload.contentId, 'failed', { reason: 'Render exceeded its time limit; cleanup completed. Retry from the job after checking the recording.' });
+      }
+      if (err.code === 'job_timeout' && job.type === 'publish.post' && job.payload?.postId) {
+        db.run("UPDATE posts SET state = 'needs_reconciliation', last_error = ?, updated_at = ? WHERE id = ? AND state IN ('scheduled', 'uploading', 'processing_remote')", 'Publishing timed out; checking remote state before retry', nowIso(), job.payload.postId);
+        db.run("UPDATE publish_attempts SET finished_at = ?, outcome = 'uncertain', error = ? WHERE post_id = ? AND finished_at IS NULL", nowIso(), 'Job time limit exceeded; remote state must be checked', job.payload.postId);
+        enqueue(db, { type: 'publish.reconcile', payload: { postId: job.payload.postId }, idempotencyKey: `timeout-reconcile:${job.id}:${job.attempts}` });
+      }
       // Budget limits, emergency stop and pauses park the job (resumable) instead of failing it.
       const budget = err instanceof BudgetExceededError || Boolean(err?.paused);
       const retryable = Boolean(err?.retryable);
@@ -67,8 +107,10 @@ export function createWorker({ db, handlers, log, maxRunMs = maxRunFor }) {
       log.warn(`job ${job.type} ${budget ? 'paused' : 'failed'}`, { id: job.id, error: err?.message, code: err?.code });
       if (!(err instanceof AppError)) log.error('unexpected job error', { id: job.id, stack: String(err?.stack ?? '').slice(0, 1500) });
     } finally {
+      scope.active = false;
       clearInterval(beat);
       clearTimeout(limit);
+      cancellation = null;
     }
   }
 
@@ -101,17 +143,20 @@ export function createWorker({ db, handlers, log, maxRunMs = maxRunFor }) {
   return {
     workerId,
     start() {
-      if (running) return;
+      if (running || loopActive) return;
       running = true;
-      stopped = loop();
+      loopActive = true;
+      stopped = loop().finally(() => { loopActive = false; });
       log.info('worker started', { workerId });
     },
     async stop(timeoutMs = 30_000) {
       running = false;
-      const t = sleep(timeoutMs).then(() => 'timeout');
+      let timer;
+      const t = new Promise(resolve => { timer = setTimeout(() => resolve('timeout'), timeoutMs); });
       const r = await Promise.race([stopped.then(() => 'stopped'), t]);
-      if (r === 'timeout' && current) log.warn('worker stopped while a job was still running; its lease will expire and it will be recovered', { id: current.id });
+      clearTimeout(timer);
+      if (r === 'timeout' && current) log.warn('worker shutdown is waiting for a live handler; its lease is retained until it exits', { id: current.id });
     },
-    status: () => ({ running, current: current ? { id: current.id, type: current.type, since: currentSince } : null, workerId, lastLoopAt }),
+    status: () => ({ running, current: current ? { id: current.id, type: current.type, since: currentSince, cancelling: Boolean(cancellation) } : null, workerId, lastLoopAt }),
   };
 }

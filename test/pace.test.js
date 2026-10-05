@@ -46,3 +46,17 @@ test('the estimate uses your pace when known and says whether it fits the target
   assert.equal(slow.fits, false);
   assert.match(slow.advice, /cut about \d+ words/);
 });
+
+test('truncated clips are excluded and recognised speech replaces an off-script word count', () => {
+  const db = freshDb();
+  const settings = settingsFor(db);
+  renderOf(db, settings, 'token-basics', { seconds: 6, provider: 'camera' });
+  assert.equal(measuredPace(db), null, 'an entire lesson script over a six-second clip is not a usable pace');
+  renderOf(db, settings, 'context-window', { seconds: 20, provider: 'upload' });
+  const row = db.get("SELECT id FROM renders WHERE tts_provider = 'upload'");
+  const transcript = Array.from({ length: 40 }, () => 'word').join(' ');
+  db.run('UPDATE renders SET timings_json = ? WHERE id = ?', JSON.stringify({ captionSource: 'spoken', transcript }), row.id);
+  assert.equal(measuredPace(db).wordsPerSecond, 2);
+  assert.equal(measuredPace(db).basis, 'spoken-word estimate');
+  db.close();
+});

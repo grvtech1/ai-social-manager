@@ -70,7 +70,9 @@ async function voiceLevels(file, work) {
   await ffmpeg(['-v', 'error', ...DECODE_LIMIT, '-i', file, '-vn', '-ac', '1', '-ar', '48000', wav], { timeoutMs: 2 * 60_000 });
   const [stats, levels] = await Promise.all([audioStats(wav), levelWindows(wav)]);
   const spread = levelSpread(levels);
-  return { rawLufs: Number.isFinite(stats.integratedLufs) ? stats.integratedLufs : null, speechDb: spread?.speechDb ?? null, floorDb: spread?.floorDb ?? null };
+  return { rawLufs: Number.isFinite(stats.integratedLufs) ? stats.integratedLufs : null,
+    truePeakDbfs: Number.isFinite(stats.truePeakDbfs) ? stats.truePeakDbfs : null,
+    speechDb: spread?.speechDb ?? null, floorDb: spread?.floorDb ?? null };
 }
 
 /** Everything the verdict needs, measured from a short clip. Working files are removed. */
@@ -107,7 +109,7 @@ export function clearTakeLeftovers() {
   return left.length;
 }
 
-const ORDER = ['upright', 'no_sound', 'haze', 'backlight', 'quiet', 'noise', 'size', 'fps', 'low_res', 'short'];
+const ORDER = ['upright', 'no_sound', 'overload', 'unmeasured', 'haze', 'backlight', 'quiet', 'noise', 'size', 'fps', 'low_res', 'short'];
 
 /**
  * Good to record, or what to change first: { ok, advice: [{ id, issue, fix }], measured }.
@@ -118,6 +120,14 @@ export function takeVerdict(m, { setup = true } = {}) {
   const out = [];
   const long = Math.max(m.width, m.height);
   if (!m.hasAudio) out.push({ id: 'no_sound', issue: 'the take has no sound', fix: 'Check that the camera app may use the microphone, then record again.' });
+  if (m.hasAudio && Number.isFinite(m.truePeakDbfs) && m.truePeakDbfs >= -0.1) {
+    out.push({ id: 'overload', issue: 'the sound reaches full scale and may distort', fix: 'Lower the microphone input level or move slightly farther away, then record and listen to another test. Turning down distorted audio afterwards cannot restore it.' });
+  }
+  const missing = [
+    ![m.dark, m.youLuma, m.roomLuma].every(Number.isFinite) ? 'light' : null,
+    m.hasAudio && ![m.rawLufs, m.truePeakDbfs, m.speechDb, m.floorDb].every(Number.isFinite) ? 'sound' : null,
+  ].filter(Boolean);
+  if (missing.length) out.push({ id: 'unmeasured', issue: `${missing.join(' and ')} could not be fully checked`, fix: 'Record about 5 seconds, say a line out loud, then pause briefly. Play it back to check focus and sound before recording the full video.' });
   if (setup) {
     if (m.width > m.height) out.push({ id: 'upright', issue: 'the phone was held sideways', fix: 'Hold the phone upright: the video is vertical.' });
     if (long > TAKE.maxLongSide) out.push({ id: 'size', issue: `it was recorded at ${m.width}×${m.height}${long >= 3840 ? ' (4K)' : ''}`, fix: 'Set the camera to 1080p at 30 fps: bigger files are slow to upload, and a one-minute 4K take passes the 600 MB upload limit.' });
@@ -131,6 +141,6 @@ export function takeVerdict(m, { setup = true } = {}) {
   return {
     ok: advice.length === 0,
     advice,
-    measured: { width: m.width, height: m.height, fps: round(m.fps), seconds: Number.isFinite(m.seconds) ? Math.round(m.seconds * 10) / 10 : null, sizeMb: m.sizeMb ?? null, dark: round(m.dark), youLuma: round(m.youLuma), roomLuma: round(m.roomLuma), voiceLufs: round(m.rawLufs), voiceOverRoomDb: Number.isFinite(m.speechDb) && Number.isFinite(m.floorDb) ? round(m.speechDb - m.floorDb) : null },
+    measured: { width: m.width, height: m.height, fps: round(m.fps), seconds: Number.isFinite(m.seconds) ? Math.round(m.seconds * 10) / 10 : null, sizeMb: m.sizeMb ?? null, dark: round(m.dark), youLuma: round(m.youLuma), roomLuma: round(m.roomLuma), voiceLufs: round(m.rawLufs), truePeakDbfs: Number.isFinite(m.truePeakDbfs) ? Math.round(m.truePeakDbfs * 10) / 10 : null, voiceOverRoomDb: Number.isFinite(m.speechDb) && Number.isFinite(m.floorDb) ? round(m.speechDb - m.floorDb) : null },
   };
 }

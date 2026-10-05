@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { freshDb } from './helpers.js';
-import { getSettings, loadSettings, updateSettings } from '../src/core/settings.js';
+import { defaultSettings, getSettings, loadSettings, updateSettings } from '../src/core/settings.js';
 
 const store = (db, value) => db.run("INSERT INTO settings (key, value_json, updated_at) VALUES ('app', ?, '2026-10-05T00:00:00Z') ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json", JSON.stringify(value));
 
@@ -48,4 +48,27 @@ test('a bad extra item in a list is dropped, not left as a hole (which reset eve
   assert.equal(settings.brand.name, 'AI PopUp', 'not a full reset');
   assert.deepEqual(settings.analytics.snapshotAgesHours, [24, 72, 168]);
   assert.deepEqual(problems.map((p) => p.path), ['analytics.snapshotAgesHours.3'], 'reported once');
+});
+
+test('invalid fields in an extra custom series only remove that series; good preferences and its valid neighbour survive saving', () => {
+  const db = freshDb();
+  const defaults = defaultSettings();
+  const custom = { id: 'custom-devops', name: 'DevOps', pillar: 'tutorial', format: 'demo', durationSeconds: 'bad', needsDemo: 'bad' };
+  const good = { ...custom, id: 'custom-tech', name: 'Tech', durationSeconds: 40, needsDemo: true };
+  store(db, { brand: { name: 'AI PopUp' }, audience: { language: 'hinglish' },
+    production: { voice: { provider: 'upload' } }, review: { humanOnly: true }, series: [...defaults.series, custom, good] });
+  const { settings, problems } = loadSettings(db);
+  assert.equal(settings.brand.name, 'AI PopUp');
+  assert.equal(settings.audience.language, 'hinglish');
+  assert.equal(settings.production.voice.provider, 'upload');
+  assert.equal(settings.review.humanOnly, true);
+  assert.deepEqual(settings.series, [...defaults.series, good]);
+  assert.deepEqual(problems.map(p => p.path).sort(), [`series.${defaults.series.length}.durationSeconds`, `series.${defaults.series.length}.needsDemo`]);
+  updateSettings(db, { production: { ideasPerDay: 2 } });
+  const saved = loadSettings(db);
+  assert.equal(saved.settings.brand.name, 'AI PopUp');
+  assert.equal(saved.settings.production.voice.provider, 'upload');
+  assert.deepEqual(saved.settings.series, [...defaults.series, good]);
+  assert.deepEqual(saved.problems, []);
+  assert.match(JSON.stringify(db.all("SELECT details_json FROM audit_log WHERE action = 'settings.update'")), /durationSeconds/);
 });

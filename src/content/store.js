@@ -5,6 +5,9 @@ import { canonicalJson, newId, nowIso, parseJson, sha256, sha256File } from '../
 import { conflict, invalid, notFound } from '../core/errors.js';
 import { transition } from './states.js';
 import { validatePackage } from './package-schema.js';
+import { withCreatorReview } from '../qc/creator-review.js';
+import { withCurrentHumanPolicy } from '../qc/human-policy.js';
+import { getSettings } from '../core/settings.js';
 
 export function packageHash(pkg) {
   return sha256(canonicalJson(pkg));
@@ -97,7 +100,11 @@ export function latestRender(db, versionId, status = 'succeeded') {
 
 export function latestQc(db, versionId) {
   const row = db.get('SELECT * FROM qc_reports WHERE version_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1', versionId);
-  return row ? { ...row, checks: JSON.parse(row.checks_json) } : null;
+  if (!row) return null;
+  const render = db.get('SELECT * FROM renders WHERE id = ?', row.render_id);
+  const pkg = getVersion(db, versionId).package;
+  const qc = withCurrentHumanPolicy({ ...row, checks: JSON.parse(row.checks_json) }, getSettings(db), pkg, render);
+  return withCreatorReview(qc, pkg, render);
 }
 
 export function activeApproval(db, contentId) {

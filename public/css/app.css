@@ -238,6 +238,16 @@ details summary { cursor: pointer; color: var(--text-2); }
 /* The hidden attribute always wins over component display rules (e.g. .btn). */
 [hidden] { display: none !important; }
 
+.production-steps { display: flex; gap: 6px; flex-wrap: wrap; list-style: none; padding: 0; margin: 12px 0; }
+.production-steps li { padding: 7px 10px; border: 1px solid var(--grid); border-radius: 8px; min-width: 65px; }
+.production-steps li small { display: block; color: var(--muted, #6b7080); font-size: 0.7rem; }
+.production-steps li[data-status="complete"] { border-color: #86bfa5; }
+.production-steps li[data-status="current"] { border-color: #6951ee; background: #f0edff; font-weight: 700; }
+.production-tools { width: 100%; margin-top: 8px; }
+.production-tools summary { cursor: pointer; font-size: 0.85rem; color: var(--muted, #6b7080); margin-bottom: 8px; }
+.approval-preview { max-height: 320px; max-width: 180px; margin: 0 auto 12px; }
+.approval-preview video { max-height: 320px; }
+
 /* The recorder's script: the same delivery marks as the teleprompter, on a light card. */
 .teleprompter .st { color: #b45309; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
 .teleprompter .pz { color: #2563eb; font-weight: 400; font-size: 0.7em; vertical-align: middle; }
