@@ -42,7 +42,8 @@ export async function render(el, [selectedId]) {
           <div>
             <h1>${item.title}</h1>
             <div class="row small">${badge(item.state)} ${version ? html`<span class="badge">v${version.version_no} · ${version.created_by}</span>` : ''} ${item.sample ? html`<span class="badge info">${item.sample_label ?? 'Sample content'}</span>` : ''} <span class="muted">cost so far ${money(d.costs)}</span></div>
-            ${item.state_reason ? html`<p class="muted small">${item.state_reason}</p>` : ''}
+            ${d.next ? html`<div class="alert ${d.next.who === 'you' ? 'warn' : d.next.who === 'app' ? 'info' : 'good'}"><span><strong>${d.next.who === 'you' ? 'Your next step' : d.next.who === 'app' ? 'The app is on it' : 'Done'}:</strong> ${d.next.text}</span></div>` : item.state_reason ? html`<p class="muted small">${item.state_reason}</p>` : ''}
+            ${d.privacyPending?.length ? html`<div class="row small">Privacy check: ${d.privacyPending.map((a) => html`<a href="${a.url}" target="_blank" rel="noopener">${a.name}</a> <button class="btn sm" data-priv="${a.id}" type="button">I checked it</button>`)}</div>` : ''}
             ${item.scheduled_at ? html`<p class="small">Planned: ${fmtDate(item.scheduled_at)} (${state.tz})</p>` : ''}
           </div>
           <div class="row">
@@ -114,6 +115,13 @@ export async function render(el, [selectedId]) {
     box.querySelectorAll('[data-act]').forEach((b) => {
       b.onclick = () => actions[b.dataset.act](b);
     });
+    // Privacy tick on the video itself; the checks then run again by themselves.
+    box.querySelectorAll('[data-priv]').forEach((b) => {
+      b.onclick = () => confirm('Confirm you looked at it and it shows no names, emails, tokens, browser tabs, notifications or other private information.') && act(b, async () => {
+        await api('POST', `/api/assets/${b.dataset.priv}/privacy-checked`);
+        await refresh();
+      }, 'Marked as checked: the quality checks run again now');
+    });
     if (pkg) drawTabs(box, d, refresh);
     clearTimeout(timer);
     if (busy) timer = setTimeout(() => refresh().catch(() => {}), 5000);
@@ -178,8 +186,9 @@ function drawTabs(box, d, refresh) {
       <ol>${pkg.hooks.map((h, i) => html`<li>${i === pkg.recommendedHook ? html`<strong>${h.text}</strong> <span class="badge good">recommended</span>` : h.text} <span class="badge">${h.angle}</span><div class="help">${h.rationale}</div></li>`)}</ol>
       <p class="small">Why: ${pkg.hookRationale}</p>
       <h3>Storyboard</h3>
+      ${d.estimate ? html`<p class="small"><span class="badge ${d.estimate.fits ? 'good' : 'warn'}">${d.estimate.words} words ≈ ${d.estimate.seconds} s</span> at ${d.estimate.source === 'your recordings' ? `your pace (${d.estimate.wordsPerSecond} words/s, measured from your videos)` : `${d.estimate.wordsPerSecond} words/s (Setup; record a video to measure your own pace)`} · target ${d.estimate.min}–${d.estimate.max} s${d.estimate.advice ? html` · <strong>${d.estimate.advice}</strong>` : ''}</p>` : ''}
       <div class="table-wrap"><table><thead><tr><th>#</th><th>Time</th><th>Role</th><th>Narration</th><th>On screen</th></tr></thead><tbody>
-      ${pkg.scenes.map((s, i) => html`<tr><td>${i + 1}</td><td class="nowrap small">${timings[i] ? `${timings[i].start.toFixed(1)}–${timings[i].end.toFixed(1)}s` : `~${Math.round(s.narration.split(/\s+/).length / (state.settings?.production.wordsPerSecond ?? 2.5))}s est.`}</td><td>${s.role}</td><td>${s.narration}${s.claimIds.length ? html`<div class="help">claims: ${s.claimIds.join(', ')}</div>` : ''}${!['hook', 'cta'].includes(s.role) && s.visual.type !== 'media' && !['uploading', 'published'].includes(d.item.state) ? html`<div><button class="btn sm ghost" data-rewrite="${s.id}" type="button">Rewrite with AI…</button></div>` : ''}</td><td class="small"><span class="badge">${s.visual.type}</span> ${s.visual.headline ?? s.visual.heading ?? s.visual.value ?? s.visual.label ?? ''}</td></tr>`)}
+      ${pkg.scenes.map((s, i) => html`<tr><td>${i + 1}</td><td class="nowrap small">${timings[i] ? `${timings[i].start.toFixed(1)}–${timings[i].end.toFixed(1)}s` : `~${Math.round(s.narration.split(/\s+/).length / (d.estimate?.wordsPerSecond ?? state.settings?.production.wordsPerSecond ?? 2.5))}s est.`}</td><td>${s.role}</td><td>${s.narration}${s.claimIds.length ? html`<div class="help">claims: ${s.claimIds.join(', ')}</div>` : ''}${!['hook', 'cta'].includes(s.role) && s.visual.type !== 'media' && !['uploading', 'published'].includes(d.item.state) ? html`<div><button class="btn sm ghost" data-rewrite="${s.id}" type="button">Rewrite with AI…</button></div>` : ''}</td><td class="small"><span class="badge">${s.visual.type}</span> ${s.visual.headline ?? s.visual.heading ?? s.visual.value ?? s.visual.label ?? ''}</td></tr>`)}
       </tbody></table></div>
       ${pkg.demo.instructions.length ? html`<h3>Demonstration to record${pkg.demo.required ? ' (required)' : ''}</h3><ul>${pkg.demo.instructions.map((x) => html`<li>${x}</li>`)}</ul>` : ''}
       <p><strong>Cover:</strong> ${pkg.cover.text} · <strong>CTA:</strong> ${pkg.cta.text}</p>`,

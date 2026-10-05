@@ -143,7 +143,9 @@ const STATE_TONE = {
   paused: 'warn', connected: 'good', disconnected: '', expired_token: 'bad', missed: 'warn', held_for_review: 'warn', needs_reconciliation: 'warn', uploaded_private: 'warn', uploaded_unlisted: 'info', processing_remote: 'warn', scheduled_remote: 'info', exported: 'info',
   trending: 'good', editorial_recommendation: '', audience_requested: 'info', active: 'good', changed: 'warn', retracted: 'bad', disputed: 'warn',
 };
-export const badge = (s, label = null) => html`<span class="badge ${STATE_TONE[s] ?? ''}">${label ?? String(s ?? '—').replace(/_/g, ' ')}</span>`;
+// Plain names for the states a person reads (the rest show their name without underscores).
+const STATE_LABEL = { researched: 'idea researched', scripted: 'script ready', review_required: 'ready for your review' };
+export const badge = (s, label = null) => html`<span class="badge ${STATE_TONE[s] ?? ''}">${label ?? STATE_LABEL[s] ?? String(s ?? '—').replace(/_/g, ' ')}</span>`;
 
 export function field({ label, name, value = '', type = 'text', help = '', options = null, attrs = '' }) {
   let control;

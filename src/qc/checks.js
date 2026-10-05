@@ -305,7 +305,7 @@ export async function renderChecks(render, { settings }) {
   else out.push(check('assets.rights', 'Rights', 'Every asset has recorded usage rights', 'pass', assets.map((x) => `${x.name} (${x.usage_rights})`).join('; ')));
 
   const unchecked = assets.filter((x) => ['screenshot', 'screen_recording'].includes(x.kind) && !x.privacy_checked);
-  out.push(unchecked.length ? check('privacy.media', 'Privacy', 'Screens show no private information', 'fail', `Not yet privacy-checked: ${unchecked.map((x) => x.name).join(', ')}.`, 'Watch the recording for names, emails, tokens, tabs and notifications; then mark it checked in Assets.') : check('privacy.media', 'Privacy', 'Screens show no private information', 'pass', assets.some((x) => ['screenshot', 'screen_recording'].includes(x.kind)) ? 'All screen media marked as privacy-checked.' : 'No screen captures used.'));
+  out.push(unchecked.length ? check('privacy.media', 'Privacy', 'Screens show no private information', 'fail', `Not yet privacy-checked: ${unchecked.map((x) => x.name).join(', ')}.`, 'Open each one and look for names, emails, tokens, tabs and notifications; then press "I checked it" next to it, just below.') : check('privacy.media', 'Privacy', 'Screens show no private information', 'pass', assets.some((x) => ['screenshot', 'screen_recording'].includes(x.kind)) ? 'All screen media marked as privacy-checked.' : 'No screen captures used.'));
 
   const voice = assets.find((x) => x.kind === 'tts_voice');
   const recNotes = timings.recordingNotes ?? [];

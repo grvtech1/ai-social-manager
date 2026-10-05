@@ -10,6 +10,10 @@ import { getIdea } from '../research/ideas.js';
 import { generateCalendar, listCalendar, updateSlot } from '../planning/calendar.js';
 import { produceFromSlot, produceFromTopic, regenerate } from '../content/produce.js';
 import { addVersion, approve, contentDetail, getItem, listContent, reject } from '../content/store.js';
+import { measuredPace, scriptEstimate } from '../content/pace.js';
+import { nextStep } from '../content/next-step.js';
+import { qcAfterPrivacyTick } from '../qc/run.js';
+import { numbersDue } from '../analytics/manual-numbers.js';
 import { holdIfWaiting, onAssetUploaded } from '../content/presenter-actions.js';
 import { STUDIO_GRADE_NAMES } from '../content/package-schema.js';
 import { transition } from '../content/states.js';
@@ -127,7 +131,22 @@ export function registerContent(router, ctx) {
 
   // ---- content / studio ----
   router.get('/api/content', (req, res, p, url) => ok(res, listContent(db, { state: url.searchParams.get('state') || null })));
-  router.get('/api/content/:id', (req, res, { id }) => ok(res, withUrls(contentDetail(db, id))));
+  router.get('/api/content/:id', (req, res, { id }) => {
+    const detail = withUrls(contentDetail(db, id));
+    const settings = getSettings();
+    // How long the script runs at your measured pace (before recording: is it the right length?).
+    const estimate = detail.version ? scriptEstimate(detail.version.package, settings, measuredPace(db)) : null;
+    // The one thing to do next, in plain words.
+    const jobs = db.all("SELECT type, status FROM jobs WHERE json_extract(payload_json, '$.contentId') = ? AND status IN ('queued', 'running')", id);
+    const postIds = new Set(detail.posts.map((p) => p.id));
+    const due = numbersDue(db, settings).filter((d) => postIds.has(d.postId));
+    const next = nextStep({ item: detail.item, render: detail.render, qc: detail.qc, jobs, posts: detail.posts.filter((p) => p.state === 'published'), due, estimate, mode: settings.publishing.mode });
+    // Screens of the latest render still waiting for your privacy tick (ticked here, on the video).
+    const privacyPending = (detail.render?.assets ?? []).filter((a) => ['screenshot', 'screen_recording'].includes(a.kind) && a.assetId)
+      .map((a) => db.get('SELECT id, original_name, path, privacy_checked FROM assets WHERE id = ?', a.assetId)).filter((a) => a && !a.privacy_checked)
+      .map((a) => ({ id: a.id, name: a.original_name, url: mediaUrl(paths.data, a.path) }));
+    ok(res, { ...detail, estimate, next, privacyPending });
+  });
   router.get('/api/content/:id/jobs', (req, res, { id }) => ok(res, db.all(
     `SELECT j.id, j.type, j.status, j.attempts, j.max_attempts, j.last_error, j.created_at, j.updated_at,
        (SELECT message FROM job_events e WHERE e.job_id = j.id ORDER BY e.id DESC LIMIT 1) AS last_event
@@ -257,7 +276,8 @@ export function registerContent(router, ctx) {
     if (!db.get('SELECT id FROM assets WHERE id = ?', id)) throw notFound('Asset');
     db.run('UPDATE assets SET privacy_checked = 1 WHERE id = ?', id);
     db.audit('owner', 'asset.privacy_checked', id);
-    ok(res, db.get('SELECT * FROM assets WHERE id = ?', id));
+    // The videos in review that show this file are checked again (the block clears without a new render).
+    ok(res, { ...db.get('SELECT * FROM assets WHERE id = ?', id), rechecking: qcAfterPrivacyTick(db, id) });
   });
   router.del('/api/assets/:id', (req, res, { id }) => {
     const a = db.get('SELECT * FROM assets WHERE id = ?', id);

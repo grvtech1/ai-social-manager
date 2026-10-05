@@ -4,10 +4,34 @@ import { currentVersion, getItem, latestRender } from '../content/store.js';
 import { transition } from '../content/states.js';
 import { evidenceByIds, recheckEvidence } from '../research/evidence.js';
 import { conflict } from '../core/errors.js';
-import { newId, nowIso } from '../core/util.js';
+import { newId, nowIso, parseJson } from '../core/util.js';
+import { enqueue } from '../jobs/queue.js';
 import { getBrandMemory } from '../core/settings.js';
 import { aiTells } from './human-writing.js';
 import { hookCheck } from './hook.js';
+
+/**
+ * The render's file list with today's privacy ticks: the list was saved when the video was
+ * rendered, usually before you ticked its screenshots.
+ */
+export function withCurrentPrivacy(db, render) {
+  const assets = parseJson(render.assets_json, []).map((a) => {
+    const row = a.assetId ? db.get('SELECT privacy_checked FROM assets WHERE id = ?', a.assetId) : null;
+    return row ? { ...a, privacy_checked: Boolean(row.privacy_checked) } : a;
+  });
+  return { ...render, assets_json: JSON.stringify(assets) };
+}
+
+/** After a privacy tick: run QC again for each video in review whose latest render shows that file. */
+export function qcAfterPrivacyTick(db, assetId) {
+  const renders = db.all(
+    `SELECT c.id, r.assets_json FROM content_items c JOIN renders r ON r.version_id = c.current_version_id
+     WHERE c.state = 'review_required' AND r.status = 'succeeded'`
+  );
+  const items = [...new Set(renders.filter((r) => parseJson(r.assets_json, []).some((a) => a.assetId === assetId)).map((r) => r.id))];
+  for (const id of items) enqueue(db, { type: 'content.qc', payload: { contentId: id }, idempotencyKey: `qc:privacy:${assetId}:${id}:${Date.now()}`, maxAttempts: 2 });
+  return items.length;
+}
 
 /**
  * True when the narration is your own recorded voice: an upload, your camera clip, or an avatar
@@ -64,7 +88,7 @@ export async function runQc({ db, settings, contentId, log = () => {}, recheck =
     log(`source re-check: ${r.ok.length} ok, ${r.changed.length} changed, ${r.removed.length} removed, ${r.unverifiable.length} unverifiable`);
   }
   const evidence = evidenceByIds(db, evidenceIds);
-  const checks = [...contentChecks(pkg, { settings, evidence }), ...(await renderChecks(render, { settings }))];
+  const checks = [...contentChecks(pkg, { settings, evidence }), ...(await renderChecks(withCurrentPrivacy(db, render), { settings }))];
   // A series name that promises a length ("30 Seconds", "Under a Minute") must be kept.
   const seriesName = pkg.topic.series;
   const promise = Number(seriesName.match(/(\d+)\s*sec/i)?.[1] ?? (/minute/i.test(seriesName) ? 60 : 0));
