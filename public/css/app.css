@@ -237,3 +237,8 @@ details summary { cursor: pointer; color: var(--text-2); }
 
 /* The hidden attribute always wins over component display rules (e.g. .btn). */
 [hidden] { display: none !important; }
+
+/* The recorder's script: the same delivery marks as the teleprompter, on a light card. */
+.teleprompter .st { color: #b45309; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+.teleprompter .pz { color: #2563eb; font-weight: 400; font-size: 0.7em; vertical-align: middle; }
+.tp-style { margin: 0; font-size: 0.85rem; font-weight: 700; letter-spacing: 0.06em; color: #6b7080; }

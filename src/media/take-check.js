@@ -1,0 +1,120 @@
+// A test take, checked before the real one. Records of a few seconds are measured straight from
+// the file (no cut-out model, no render): lens haze, the light on you against the room behind
+// you, how loud your voice is and how quiet the room is, and how the phone was set up. The
+// thresholds and the advice are the ones QC uses after a render (src/qc/recording.js).
+import fs from 'node:fs';
+import path from 'node:path';
+import { paths } from '../config.js';
+import { invalid } from '../core/errors.js';
+import { audioStats, ffmpeg, probe } from './ffmpeg.js';
+import { darkLevel } from './haze.js';
+import { levelSpread, levelWindows } from './silence.js';
+import { displaySize } from './split.js';
+import { recordingAdvice } from '../qc/recording.js';
+
+export const TAKE = Object.freeze({ maxLongSide: 1920, minLongSide: 1280, minFps: 24, maxFps: 60, minSeconds: 3 });
+
+// The light check looks at a small upright picture: you in the middle, the room above and beside you.
+const GRID = { w: 36, h: 64 };
+const YOU = { x0: 0.3, x1: 0.7, y0: 0.35, y1: 0.8 };
+const ROOM = [{ x0: 0, x1: 1, y0: 0, y1: 0.15 }, { x0: 0, x1: 0.12, y0: 0.15, y1: 0.45 }, { x0: 0.88, x1: 1, y0: 0.15, y1: 0.45 }];
+const FRAMES = 8;
+
+const median = (xs) => {
+  const s = xs.filter(Number.isFinite).sort((a, b) => a - b);
+  return s.length ? s[Math.floor((s.length - 1) / 2)] : null;
+};
+const rate = (r) => {
+  const [n, d] = String(r ?? '').split('/').map(Number);
+  return n > 0 && d > 0 ? n / d : null;
+};
+// No camera records faster than this; a higher "rate" is a container's time base (WebM: 1000/1).
+const MAX_REAL_FPS = 240;
+
+/** The clip's frame rate, or null when the file does not really say (a browser WebM recording). */
+export function clipFps(video) {
+  const fps = rate(video.avg_frame_rate) ?? rate(video.r_frame_rate);
+  return fps && fps <= MAX_REAL_FPS ? fps : null;
+}
+
+/** Mean brightness of you and of the room, over a few frames of the clip as it is shown (upright, 9:16 middle). */
+async function lightOnYou(file, work) {
+  const raw = path.join(work, 'frames.gray');
+  await ffmpeg(['-v', 'error', '-i', file, '-an', '-vf', `fps=1/2,scale=${GRID.w}:${GRID.h}:force_original_aspect_ratio=increase:flags=area,crop=${GRID.w}:${GRID.h},format=gray`, '-frames:v', String(FRAMES), '-f', 'rawvideo', raw], { timeoutMs: 2 * 60_000 });
+  const data = fs.readFileSync(raw);
+  const size = GRID.w * GRID.h;
+  const mean = (frame, boxes) => {
+    let sum = 0;
+    let n = 0;
+    for (const b of boxes) {
+      for (let y = Math.floor(b.y0 * GRID.h); y < Math.ceil(b.y1 * GRID.h); y += 1) {
+        for (let x = Math.floor(b.x0 * GRID.w); x < Math.ceil(b.x1 * GRID.w); x += 1) {
+          sum += data[frame * size + y * GRID.w + x];
+          n += 1;
+        }
+      }
+    }
+    return sum / n;
+  };
+  const frames = Math.floor(data.length / size);
+  const per = Array.from({ length: frames }, (_, f) => ({ you: mean(f, [YOU]), room: mean(f, ROOM) }));
+  return { youLuma: median(per.map((p) => p.you)), roomLuma: median(per.map((p) => p.room)) };
+}
+
+/** Your voice: loudness of the take, and the speaking and quiet levels of its 50 ms windows. */
+async function voiceLevels(file, work) {
+  const wav = path.join(work, 'voice.wav');
+  await ffmpeg(['-v', 'error', '-i', file, '-vn', '-ac', '1', '-ar', '48000', wav], { timeoutMs: 2 * 60_000 });
+  const [stats, levels] = await Promise.all([audioStats(wav), levelWindows(wav)]);
+  const spread = levelSpread(levels);
+  return { rawLufs: Number.isFinite(stats.integratedLufs) ? stats.integratedLufs : null, speechDb: spread?.speechDb ?? null, floorDb: spread?.floorDb ?? null };
+}
+
+/** Everything the verdict needs, measured from a short clip. Working files are removed. */
+export async function measureTake(file) {
+  const info = await probe(file);
+  const video = info.streams.find((s) => s.codec_type === 'video');
+  if (!video) throw invalid('This file has no picture: record a short video clip');
+  const hasAudio = info.streams.some((s) => s.codec_type === 'audio');
+  const { iw: width, ih: height } = await displaySize(file);
+  fs.mkdirSync(paths.tmp, { recursive: true });
+  const work = fs.mkdtempSync(path.join(paths.tmp, 'take-'));
+  try {
+    const [dark, light, voice] = await Promise.all([darkLevel(file), lightOnYou(file, work), hasAudio ? voiceLevels(file, work) : null]);
+    return {
+      width, height, fps: clipFps(video), seconds: Number(info.format?.duration), codec: video.codec_name ?? null,
+      sizeMb: Math.round(fs.statSync(file).size / 1e5) / 10, hasAudio, dark: Number.isFinite(dark) ? dark : null, ...light,
+      ...(voice ?? { rawLufs: null, speechDb: null, floorDb: null }),
+    };
+  } finally {
+    fs.rmSync(work, { recursive: true, force: true });
+  }
+}
+
+const ORDER = ['upright', 'no_sound', 'haze', 'backlight', 'quiet', 'noise', 'size', 'fps', 'low_res', 'short'];
+
+/**
+ * Good to record, or what to change first: { ok, advice: [{ id, issue, fix }], measured }.
+ * `setup: false` (a take from the dashboard recorder, which sets the camera itself and crops the
+ * middle) leaves out the phone set-up advice; lens, light and sound are checked either way.
+ */
+export function takeVerdict(m, { setup = true } = {}) {
+  const out = [];
+  const long = Math.max(m.width, m.height);
+  if (!m.hasAudio) out.push({ id: 'no_sound', issue: 'the take has no sound', fix: 'Check that the camera app may use the microphone, then record again.' });
+  if (setup) {
+    if (m.width > m.height) out.push({ id: 'upright', issue: 'the phone was held sideways', fix: 'Hold the phone upright: the video is vertical.' });
+    if (long > TAKE.maxLongSide) out.push({ id: 'size', issue: `it was recorded at ${m.width}×${m.height}${long >= 3840 ? ' (4K)' : ''}`, fix: 'Set the camera to 1080p at 30 fps: bigger files are slow to upload, and a one-minute 4K take passes the 600 MB upload limit.' });
+    if (long < TAKE.minLongSide) out.push({ id: 'low_res', issue: `the picture is small (${m.width}×${m.height})`, fix: 'Use the phone\'s main camera at 1080p for a sharp face.' });
+    if (Number.isFinite(m.fps) && (m.fps < TAKE.minFps || m.fps > TAKE.maxFps)) out.push({ id: 'fps', issue: `it was recorded at ${Math.round(m.fps)} frames a second`, fix: 'Set the camera to 30 fps.' });
+    if (m.seconds < TAKE.minSeconds) out.push({ id: 'short', issue: 'the test take is shorter than 3 seconds', fix: 'Record about 5 seconds and say a line out loud, the way you will in the video.' });
+  }
+  out.push(...recordingAdvice(m));
+  const advice = out.sort((a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id));
+  const round = (v) => (Number.isFinite(v) ? Math.round(v) : null);
+  return {
+    ok: advice.length === 0,
+    advice,
+    measured: { width: m.width, height: m.height, fps: round(m.fps), seconds: Number.isFinite(m.seconds) ? Math.round(m.seconds * 10) / 10 : null, sizeMb: m.sizeMb ?? null, dark: round(m.dark), youLuma: round(m.youLuma), roomLuma: round(m.roomLuma), voiceLufs: round(m.rawLufs), voiceOverRoomDb: Number.isFinite(m.speechDb) && Number.isFinite(m.floorDb) ? round(m.speechDb - m.floorDb) : null },
+  };
+}

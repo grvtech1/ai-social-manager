@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { paths } from '../config.js';
-import { readJson, ok, streamToFile, mediaUrl } from './http.js';
+import { readJson, ok, streamToFile, mediaUrl, sniffMedia as sniff } from './http.js';
 import { createSource, deleteSource, listSources, updateSource } from '../research/sources.js';
 import { addEvidenceFromUrl, getEvidence, listEvidence, setEvidenceStatus } from '../research/evidence.js';
 import { rescoreTopic } from '../research/collector.js';
@@ -38,21 +38,6 @@ const ASSET_KINDS = {
 };
 const GENERATED = new Set(['generated_image', 'ai_video']);
 const LIKENESS = new Set(['presenter_photo', 'presenter_video', 'avatar_video']);
-
-function sniff(file) {
-  const fd = fs.openSync(file, 'r');
-  const b = Buffer.alloc(16);
-  fs.readSync(fd, b, 0, 16, 0);
-  fs.closeSync(fd);
-  if (b[0] === 0x89 && b.toString('latin1', 1, 4) === 'PNG') return 'png';
-  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'jpeg';
-  if (['ftyp', 'moov', 'wide', 'mdat', 'free'].includes(b.toString('latin1', 4, 8))) return 'mp4';
-  if (b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return 'webm';
-  if (b.toString('latin1', 0, 4) === 'OggS') return 'ogg';
-  if (b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WAVE') return 'wav';
-  if (b.toString('latin1', 0, 3) === 'ID3' || (b[0] === 0xff && (b[1] & 0xe0) === 0xe0)) return 'mp3';
-  return null;
-}
 
 const decodeTopic = (t) => ({ ...t, breakdown: parseJson(t.score_breakdown_json, {}), demand: parseJson(t.demand_json, {}), evidenceIds: parseJson(t.evidence_ids_json, []) });
 

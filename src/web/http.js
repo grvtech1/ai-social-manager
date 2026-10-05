@@ -86,6 +86,22 @@ export async function readJson(req, limit = 2_000_000) {
   }
 }
 
+/** What a file really is, from its first bytes (png, jpeg, mp4, webm, ogg, wav, mp3), or null. */
+export function sniffMedia(file) {
+  const fd = fs.openSync(file, 'r');
+  const b = Buffer.alloc(16);
+  fs.readSync(fd, b, 0, 16, 0);
+  fs.closeSync(fd);
+  if (b[0] === 0x89 && b.toString('latin1', 1, 4) === 'PNG') return 'png';
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'jpeg';
+  if (['ftyp', 'moov', 'wide', 'mdat', 'free'].includes(b.toString('latin1', 4, 8))) return 'mp4';
+  if (b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return 'webm';
+  if (b.toString('latin1', 0, 4) === 'OggS') return 'ogg';
+  if (b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WAVE') return 'wav';
+  if (b.toString('latin1', 0, 3) === 'ID3' || (b[0] === 0xff && (b[1] & 0xe0) === 0xe0)) return 'mp3';
+  return null;
+}
+
 /** Stream a request body straight to disk (uploads), enforcing a size limit. */
 export function streamToFile(req, file, limit) {
   return new Promise((resolve, reject) => {

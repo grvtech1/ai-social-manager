@@ -1,6 +1,10 @@
 // Presenter & clips: choose who is on screen (none / your photo / your camera clip / AI avatar
 // clip), what fills each scene's clip half, and search/pick free stock clips (Pexels).
-import { readJson, ok, mediaUrl } from './http.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import { readJson, ok, mediaUrl, sniffMedia, streamToFile } from './http.js';
+import { measureTake, takeVerdict } from '../media/take-check.js';
+import { newId, safeFilename } from '../core/util.js';
 import { paths } from '../config.js';
 import { currentVersion } from '../content/store.js';
 import { PRESENTER_KIND, setPresenter, setSceneClip, waitingFor, hasOwnNarration } from '../content/presenter-actions.js';
@@ -15,10 +19,29 @@ const FLOW_URL = 'https://labs.google/fx/tools/flow';
 
 // Each search spends Pexels quota (200/hour): cap the dashboard at 60 searches an hour.
 const SEARCHES_PER_HOUR = 60;
+// A test take may be a full one-minute recording.
+const TAKE_MAX_BYTES = 600e6;
 
 export function registerPresenter(router, ctx) {
   const { db, secrets, getSettings } = ctx;
   const searches = [];
+
+  // A test take, checked before the real one: nothing is saved and no render starts.
+  router.post('/api/recording/check', async (req, res, p, url) => {
+    const name = safeFilename(url.searchParams.get('filename') ?? 'take.mp4');
+    const ext = path.extname(name).toLowerCase();
+    if (!['.mp4', '.mov', '.webm'].includes(ext)) throw invalid('Upload the test take as an MP4, MOV or WebM video');
+    fs.mkdirSync(paths.tmp, { recursive: true });
+    const file = path.join(paths.tmp, `${newId('take')}${ext}`);
+    try {
+      await streamToFile(req, file, TAKE_MAX_BYTES);
+      if (!['mp4', 'webm'].includes(sniffMedia(file))) throw invalid('The file content does not match its extension');
+      // From the dashboard recorder (it sets the camera itself): no phone set-up advice.
+      ok(res, takeVerdict(await measureTake(file), { setup: url.searchParams.get('source') !== 'recorder' }));
+    } finally {
+      fs.rmSync(file, { force: true });
+    }
+  }, { raw: true });
 
   router.get('/api/content/:id/presenter', (req, res, { id }) => {
     const settings = getSettings();

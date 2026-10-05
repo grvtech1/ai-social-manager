@@ -1,6 +1,8 @@
 // Studio → Presenter & clips, and Record voice (in the browser, with the script on screen).
 import { api, act, html, modal, mount, field, toast, badge } from '../lib.js';
 import { openVeoClip } from './veo.js';
+import { checkTake, recordSample, verdictHtml, SAMPLE_SECONDS } from './take-check.js';
+import { prompterLines, styleLabel } from './teleprompter.js';
 
 const MODES = [
   ['none', 'Full-screen visuals', 'No presenter — the animated slides fill the screen.'],
@@ -94,6 +96,8 @@ export async function openPresenter(item, refresh) {
     <div class="card" data-for="camera avatar">
       <p class="small"><strong>Camera:</strong> phone upright, eye level, face lit from the front, read the script (Record voice shows it large). Leave space above your head: in the face-first layout the top third holds the cards, so your eyes should sit a little below the middle of the screen (set "Where is your face centre?" to match). <strong>AI avatar test:</strong> 1) Record voice here. 2) In an avatar service's free trial (e.g. HeyGen, D-ID, Hedra), make a talking photo from your photo + that audio file. 3) Download the MP4 and upload it below.</p>
       ${clipList.length ? html`<p class="small">Your clips: ${clipList.map((c) => html`<a href="${c.url}" target="_blank" rel="noopener">${c.original_name}</a> `)}</p>` : ''}
+      <div class="row"><label class="btn sm">Check a test take… <input type="file" data-take-file accept=".mp4,.mov,.webm" hidden></label><span class="small muted">Recording on the phone? First record about 5 seconds where you will sit, saying a line. Lens, light and sound are checked in seconds; nothing is saved.</span></div>
+      <div data-take-result></div>
       <label class="field"><span>Upload the clip (.mp4/.mov/.webm)</span><input type="file" name="clipFile" accept=".mp4,.mov,.webm"></label>
       <div class="face-pick" data-clip-pick hidden><canvas data-clip-frame></canvas><span class="face-line" data-clip-line></span></div>
       <p class="small muted" data-clip-note></p>
@@ -120,6 +124,21 @@ export async function openPresenter(item, refresh) {
       };
       root.querySelectorAll('[name=mode]').forEach((r) => r.addEventListener('change', show));
       show();
+      const takeFile = root.querySelector('[data-take-file]');
+      takeFile.addEventListener('change', () => act(null, async () => {
+        const f = takeFile.files[0];
+        if (!f) return;
+        const out = root.querySelector('[data-take-result]');
+        mount(out, html`<p class="small muted">Checking ${f.name}…</p>`);
+        try {
+          mount(out, verdictHtml(await checkTake(f)));
+        } catch (err) {
+          mount(out, '');
+          throw err;
+        } finally {
+          takeFile.value = '';
+        }
+      }));
       faceMarker(root);
       const clipFocus = clipFacePicker(root, clipList[0]?.url ?? null);
       root.querySelector('[data-save-presenter]').onclick = (e) => act(e.target, async () => {
@@ -217,14 +236,22 @@ function openStockPicker(item, sceneId, query, done) {
 /** What to say per scene when speaking in your own words: the point, and any sourced fact. */
 function talkingPoints(pkg) {
   const claims = Object.fromEntries(pkg.claims.map((c) => [c.id, c]));
-  return pkg.scenes.map((s) => {
+  // How each line is said (stress and pauses from its delivery cue), as in the teleprompter.
+  const cued = prompterLines(pkg);
+  return pkg.scenes.map((s, i) => {
     const v = s.visual;
     const point = [v.headline, v.heading, v.value && v.label ? `${v.value} ${v.label}` : v.label, v.text].filter(Boolean)[0] ?? '';
     const bullets = [...(v.items ?? []), ...(v.steps ?? [])];
     const facts = s.claimIds.map((id) => claims[id]).filter((c) => c && c.type !== 'advice' && c.sourceIds.length).map((c) => c.text);
-    return { role: s.role, point, bullets, facts, line: s.narration };
+    const said = cued.filter((l) => l.point === i);
+    return { role: s.role, point, bullets, facts, line: s.narration, said, style: styleLabel(said[0]?.style ?? null) };
   });
 }
+
+// A line as it should be said: stressed words marked, ⏸ for a short pause and ⏸⏸ for a long one.
+const saidHtml = (p) => (p.said.some((l) => l.tokens)
+  ? html`${p.said.map((l) => (l.tokens ? html`${l.tokens.map((t) => (t.pause ? html`<span class="pz ${t.pause}">${t.pause === 'long' ? '⏸⏸' : '⏸'}</span> ` : t.stress ? html`<span class="st">${t.word}</span> ` : html`${t.word} `))}` : html`${l.text} `))}`
+  : p.line);
 
 // Camera framing guide, as shares of the 9:16 frame. Keep in step with faceFrame() and
 // FACE_FULL_AT in src/media/slides.js: the cards sit in the band, your face centre at 56 %
@@ -309,6 +336,8 @@ export function openRecorder(item, pkg, refresh) {
       <div class="teleprompter" data-prompt></div>
     </div>
     <p class="small muted" data-camstatus hidden></p>
+    <div class="row" data-takecheck-row hidden><button class="btn sm" data-takecheck type="button">Check light &amp; sound (5 s)</button><span class="small muted">Before the real take: sit where you will record and say a line.</span></div>
+    <div data-takeresult></div>
     <div class="row"><button class="btn primary" data-rec type="button">● Start recording</button><button class="btn" data-next type="button" hidden>Next point ▶ (Space)</button><span class="small muted" data-status></span></div>
     <audio data-preview controls hidden></audio>
     <video class="cam-playback" data-playback controls playsinline hidden></video>
@@ -338,6 +367,9 @@ export function openRecorder(item, pkg, refresh) {
       const camSelect = root.querySelector('[name=camera]');
       const micSelect = root.querySelector('[name=mic]');
       const consentText = root.querySelector('[data-consent-text]');
+      const takeRow = root.querySelector('[data-takecheck-row]');
+      const takeBtn = root.querySelector('[data-takecheck]');
+      const takeResult = root.querySelector('[data-takeresult]');
       let timer = null;
       // Guide positions are set here (the page's CSP blocks inline style attributes).
       Object.assign(root.querySelector('[data-guide-cards]').style, { top: `${GUIDE.cardTop}%`, height: `${GUIDE.cardHeight}%`, left: `${GUIDE.cardSide}%`, right: `${GUIDE.cardSide}%` });
@@ -394,6 +426,7 @@ export function openRecorder(item, pkg, refresh) {
         camBox.hidden = !cam;
         devices.hidden = !cam;
         camStatus.hidden = !cam;
+        takeRow.hidden = !cam;
         consentText.textContent = cam ? 'This is me: my own face and voice.' : 'This is my own voice.';
         if (cam) startPreview();
         else {
@@ -422,7 +455,7 @@ export function openRecorder(item, pkg, refresh) {
           tip.textContent = english
             ? 'Quiet room, mic 10–15 cm away, natural pace. Small slips are fine — captions follow what you actually say.'
             : 'Quiet room, mic 10–15 cm away, natural pace. Captions show these lines, so keep your words close to them.';
-          mount(prompt, html`${points.map((p, i) => html`<p><span class="badge">${i + 1}</span> ${p.line}</p>`)}`);
+          mount(prompt, html`${points.map((p, i) => html`<p><span class="badge">${i + 1}</span> ${saidHtml(p)}</p>`)}`);
           return;
         }
         const p = points[current];
@@ -431,7 +464,8 @@ export function openRecorder(item, pkg, refresh) {
           // letters), so the line itself is the prompt — said naturally, one line at a time.
           tip.textContent = 'Say this line to the camera/mic in your natural voice, then press Space (or Next point) for the next one. Small changes are fine; captions show these lines.';
           mount(prompt, html`<p class="small muted">Point ${current + 1} of ${points.length} · ${p.role}${p.point ? ` · on screen: ${p.point}` : ''}</p>
-            <p class="tp-point">${p.line}</p>
+            ${p.style ? html`<p class="tp-style">${p.style}</p>` : ''}
+            <p class="tp-point">${saidHtml(p)}</p>
             ${p.facts.map((f) => html`<p class="small"><span class="badge warn">say exactly</span> ${f}</p>`)}`);
           return;
         }
@@ -440,7 +474,7 @@ export function openRecorder(item, pkg, refresh) {
           <p class="tp-point">${p.point || p.line}</p>
           ${p.bullets.length ? html`<ul>${p.bullets.map((b) => html`<li>${b}</li>`)}</ul>` : ''}
           ${p.facts.map((f) => html`<p class="small"><span class="badge warn">say exactly</span> ${f}</p>`)}
-          <details><summary class="small">Script line (for reference)</summary><p class="small">${p.line}</p></details>`);
+          <details><summary class="small">Script line (for reference)</summary><p class="small">${saidHtml(p)}</p></details>`);
       };
       const draw = () => {
         drawPrompt();
@@ -471,6 +505,25 @@ export function openRecorder(item, pkg, refresh) {
         draw();
       }));
       showSource();
+      // A short test take from the live camera, checked on the server before the real take.
+      takeBtn.onclick = () => act(takeBtn, async () => {
+        takeBtn.blur();
+        if (rec?.state === 'recording' || countdown) return;
+        if (!stream) await startPreview();
+        if (!stream) throw new Error('The camera is not available');
+        btn.disabled = true;
+        mount(takeResult, html`<p class="small muted">Recording a ${SAMPLE_SECONDS}-second test: say a line now, the way you will in the video…</p>`);
+        try {
+          const sample = await recordSample(stream, SAMPLE_SECONDS);
+          mount(takeResult, html`<p class="small muted">Checking…</p>`);
+          mount(takeResult, verdictHtml(await checkTake(sample, { name: 'take.webm', fromRecorder: true })));
+        } catch (err) {
+          mount(takeResult, '');
+          throw err;
+        } finally {
+          btn.disabled = false;
+        }
+      });
       // Blur after a click, so a later Space press cannot also "click" a focused button.
       next.onclick = () => {
         advance();
