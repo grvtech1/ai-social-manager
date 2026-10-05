@@ -22,7 +22,7 @@ export async function render(el) {
             <p class="small">Policy for missed publish slots: <strong>${state.settings?.publishing.missedPolicy.replace(/_/g, ' ')}</strong> (grace ${state.settings?.publishing.missedGraceMinutes} min). Daily jobs missed while asleep run once on wake.</p></div>
           <div class="card"><h2>Backups</h2><p class="small">Database snapshot + your uploads. Renders/exports can be regenerated; secrets are not included (reconnect accounts after restoring on another PC).</p>
             <button class="btn primary" data-backup>Back up now</button>
-            <table><tbody>${o.backups.map((b) => html`<tr><td class="small">${b.name}</td><td class="num small">${(b.size / 1e6).toFixed(1)} MB</td><td><button class="btn sm ghost" data-restore="${b.name}">Restore…</button></td></tr>`)}</tbody></table></div>
+            <table><tbody>${o.backups.map((b) => html`<tr><td class="small">${b.name}</td><td class="num small">${(b.size / 1e6).toFixed(1)} MB</td><td><button class="btn sm ghost" data-verify="${b.name}">Test restore</button> <button class="btn sm ghost" data-restore="${b.name}">Restore…</button></td></tr>`)}</tbody></table><p class="help">Test restore unpacks a backup to one side and checks its database and recordings; your live data is not touched.</p></div>
         </div>`);
       body.querySelector('[data-estop]').onclick = (e) => act(e.target, async () => {
         await api('POST', '/api/ops/emergency-stop', { on: !o.ops.emergencyStop });
@@ -37,6 +37,12 @@ export async function render(el) {
         await views.controls();
         return r;
       }, (r) => `Backup written (${(r.size / 1e6).toFixed(1)} MB)`);
+      body.querySelectorAll('[data-verify]').forEach((b) => {
+        b.onclick = () => act(b, async () => {
+          const r = await api('POST', '/api/ops/backup/verify', { name: b.dataset.verify });
+          toast(r.ok ? `Restore test passed: ${r.contentItems} videos, ${r.assets} files, database intact` : `Restore test FAILED: ${r.problem}`, r.ok ? '' : 'bad');
+        });
+      });
       body.querySelectorAll('[data-restore]').forEach((b) => {
         b.onclick = () => confirm(`Stage restore of ${b.dataset.restore}? It is applied on the next restart; the current database is kept as a .pre-restore copy.`) && act(b, async () => {
           const r = await api('POST', '/api/ops/restore', { name: b.dataset.restore });

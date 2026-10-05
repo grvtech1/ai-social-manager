@@ -1,4 +1,5 @@
 // Job type → module function. Pipeline stages chain: script → render → QC (→ auto rules).
+import path from 'node:path';
 import { enqueue } from './queue.js';
 import { runResearch } from '../research/collector.js';
 import { scriptContent } from '../scripting/generate.js';
@@ -10,7 +11,7 @@ import { publishPost, reconcilePost, schedulePublishing, verifyScheduledPost } f
 import { collectSnapshot } from '../analytics/collect.js';
 import { analyzeExperiment, weeklyReport } from '../analytics/learning.js';
 import { fetchComments, sendReply } from '../community/comments.js';
-import { createBackup } from '../ops/backup.js';
+import { createBackup, verifyBackup } from '../ops/backup.js';
 import { instagramRefresh } from '../publishing/instagram.js';
 import { youtubeAccessToken } from '../publishing/youtube.js';
 import { getAccount } from '../publishing/oauth.js';
@@ -138,7 +139,14 @@ export function createHandlers({ db, secrets, getSettings }) {
 
     'community.fetch': (p, ctx) => fetchComments({ db, secrets, settings: getSettings(), log: ctx.log }),
     'community.send_reply': ({ commentId }) => sendReply({ db, secrets, settings: getSettings(), commentId }),
-    'ops.backup': () => createBackup(db, { keep: getSettings().backup.keep, copyToDir: getSettings().backup.copyToDir }),
+    // Every scheduled backup is drilled straight away (unpacked aside and checked); a bad one is an error to see.
+    'ops.backup': async (p, ctx) => {
+      const made = await createBackup(db, { keep: getSettings().backup.keep, copyToDir: getSettings().backup.copyToDir });
+      const drill = await verifyBackup(path.basename(made.file));
+      db.audit('system', 'backup.verified', drill.backup, drill);
+      if (!drill.ok) ctx.log(`backup drill failed: ${drill.problem}`, null, 'error');
+      return { ...made, drill };
+    },
     'ops.prune': () => ({ ...pruneRenders(db, { olderThanDays: getSettings().backup.pruneRendersAfterDays }), ...pruneLogsAndExports({ db }) }),
     'export.weekly_bundle': () => buildWeeklyBundle({ db, settings: getSettings() }),
 

@@ -2,6 +2,7 @@
 // assets. Renders and exports are regenerable and excluded; secrets are excluded (DPAPI keys
 // are tied to this Windows account — reconnect accounts after restoring elsewhere).
 import fs from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
 import { paths } from '../config.js';
 import { runBinary } from '../media/ffmpeg.js';
@@ -58,18 +59,73 @@ export function listBackups() {
     .sort((a, b) => b.name.localeCompare(a.name));
 }
 
-/** Stage a restore; it is applied on the next start, before the database is opened. */
-export async function stageRestore(name) {
+const CLEANUP = { recursive: true, force: true, maxRetries: 5, retryDelay: 200 };
+
+function backupFile(name) {
   const safe = safeFilename(name);
   const file = path.join(paths.backups, safe);
   if (!/^backup-.*\.tar\.gz$/.test(safe) || !fs.existsSync(file)) throw notFound('Backup');
+  return { safe, file };
+}
+
+/**
+ * What an unpacked backup holds and whether it can be used: SQLite's integrity check on its
+ * database, row counts, and the uploads its database names that are missing from it (stock
+ * clips are left out of backups on purpose and are not counted).
+ */
+function inspectUnpacked(dir) {
+  const dbFile = path.join(dir, 'app.db');
+  if (!fs.existsSync(dbFile)) return { ok: false, damaged: true, problem: 'This backup has no database' };
+  let snapshot;
+  try {
+    snapshot = new DatabaseSync(dbFile, { readOnly: true });
+    const integrity = snapshot.prepare('PRAGMA integrity_check').all().map((r) => Object.values(r)[0]).join('; ');
+    const count = (table) => snapshot.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n;
+    const holds = { contentItems: count('content_items'), versions: count('content_versions'), assets: count('assets'), posts: count('posts') };
+    const uploadsDir = path.join(dir, 'uploads');
+    const missingUploads = snapshot.prepare('SELECT path FROM assets').all().filter(({ path: p }) => {
+      const rel = path.relative(paths.uploads, String(p ?? ''));
+      if (!rel || rel.startsWith('..') || path.isAbsolute(rel) || rel.split(path.sep)[0] === 'stock') return false;
+      return !fs.existsSync(path.join(uploadsDir, rel));
+    }).length;
+    const damaged = integrity !== 'ok';
+    const problem = damaged ? `The database is damaged (${integrity.slice(0, 200)})` : missingUploads ? `${missingUploads} upload${missingUploads === 1 ? ' is' : 's are'} missing from it` : null;
+    return { ok: !problem, damaged, integrity, ...holds, missingUploads, ...(problem ? { problem } : {}) };
+  } catch (err) {
+    return { ok: false, damaged: true, problem: `The database is damaged or not a database (${String(err.message).slice(0, 120)})` };
+  } finally {
+    snapshot?.close();
+  }
+}
+
+/** A restore drill that never touches the live data: unpack aside, inspect, remove the copy. */
+export async function verifyBackup(name) {
+  const { safe, file } = backupFile(name);
+  fs.mkdirSync(paths.tmp, { recursive: true });
+  const dir = fs.mkdtempSync(path.join(paths.tmp, 'verify-'));
+  try {
+    await runBinary(TAR, ['-xzf', file, '-C', dir], { timeoutMs: 10 * 60_000 });
+    return { backup: safe, checkedAt: nowIso(), ...inspectUnpacked(dir) };
+  } finally {
+    fs.rmSync(dir, CLEANUP);
+  }
+}
+
+/** Stage a restore; it is applied on the next start, before the database is opened. A damaged backup is refused. */
+export async function stageRestore(name) {
+  const { safe, file } = backupFile(name);
   const staging = path.join(paths.tmp, 'restore-staging');
-  fs.rmSync(staging, { recursive: true, force: true });
+  fs.rmSync(staging, CLEANUP);
   fs.mkdirSync(staging, { recursive: true });
   await runBinary(TAR, ['-xzf', file, '-C', staging], { timeoutMs: 10 * 60_000 });
-  if (!fs.existsSync(path.join(staging, 'app.db'))) throw invalid('This backup has no database');
+  const found = inspectUnpacked(staging);
+  // A missing upload loses one recording; a damaged database would replace everything with nothing.
+  if (found.damaged) {
+    fs.rmSync(staging, CLEANUP);
+    throw invalid(found.problem);
+  }
   fs.writeFileSync(paths.restoreMarker, JSON.stringify({ backup: safe, stagedAt: nowIso(), staging }));
-  return { staged: safe, note: 'Restart the app (scripts\\stop.ps1 then scripts\\start.ps1) to apply the restore.' };
+  return { staged: safe, ...(found.problem ? { warning: found.problem } : {}), note: 'Restart the app (scripts\\stop.ps1 then scripts\\start.ps1) to apply the restore.' };
 }
 
 /** Called at boot. Keeps the current database as app.db.pre-restore-<time>. */

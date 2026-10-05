@@ -8,7 +8,7 @@ import { LOCAL_ONLY_SETTINGS } from '../core/local-tools.js';
 import { workerHealth } from '../jobs/worker.js';
 import { cancelJob, jobEvents, getJob, listJobs, retryJob, enqueue, resumePaused } from '../jobs/queue.js';
 import { loadPricing, spendSummary } from '../core/costs.js';
-import { createBackup, listBackups, stageRestore } from '../ops/backup.js';
+import { createBackup, listBackups, stageRestore, verifyBackup } from '../ops/backup.js';
 import { KOKORO_VOICES, kokoroModelReady, listSapiVoices, previewKokoro } from '../media/tts.js';
 import { ffmpegVersion } from '../media/ffmpeg.js';
 import { getAccount } from '../publishing/oauth.js';
@@ -95,6 +95,12 @@ export function registerCore(router, ctx) {
   });
   router.post('/api/ops/backup', async (req, res) => ok(res, await createBackup(db, { keep: getSettings().backup.keep, copyToDir: getSettings().backup.copyToDir })));
   router.post('/api/ops/restore', async (req, res) => ok(res, await stageRestore((await readJson(req)).name)));
+  // A restore drill on one backup (unpacked aside and checked; the live data is not touched).
+  router.post('/api/ops/backup/verify', async (req, res) => {
+    const drill = await verifyBackup((await readJson(req)).name);
+    db.audit('owner', 'backup.verified', drill.backup, drill);
+    ok(res, drill);
+  });
   router.post('/api/ops/shutdown', (req, res) => {
     ok(res, { stopping: true });
     setTimeout(() => ctx.shutdown('api'), 100);
