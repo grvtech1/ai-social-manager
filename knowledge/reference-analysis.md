@@ -61,6 +61,32 @@ Observed [A]:
 - Frames: an animated bar chart where ChatGPT is highlighted in green and zoomed; the face in a small circle. (V)
 - [B] Remotion has its own licence terms for companies. Check them before any business use. Not needed here.
 
+## 5. "Master AI Video Editing in 20 Minutes" (the creator's own pick)
+- Channel: Last Moment Tuitions. 22 min, about 103k views.
+- URL: https://youtu.be/hffQ4UleKUU
+- Access: the full Hindi auto-transcript, read in full. V: one frame every 20 s across the whole video, plus 22 close frames of the demo edits. No audio was heard. This is not a full watch.
+
+Observed [A]:
+- The visual shows what is said instead of repeating it. Examples:
+  - a salary edit with big number chips ("CTC = ₹12 LAKH ≠ Har mahine ₹1,00,000?")
+  - an animated cave-puzzle diagram, day by day
+  - a 3D ISS scene
+- Text sits around the face, never on it:
+  - "₹10,000 per video" and a ticking "Step by step" checklist in the empty space beside him
+  - "CONTENT CREATOR" set behind his head
+- Graphics appear on the spoken word, in 1–3 big words.
+- B-roll cutaways come from his own clip library, plus screen recordings and screenshots as proof.
+- Music sits under the voice, with a whoosh or pop on graphics.
+- His process:
+  - "watch first, tell me what can be better"
+  - decode a top creator's style (Ankur Warikoo, Nitish Rajput) and apply it to his own raw clip
+  - version 5 was the good one, after 3–4 days
+  - the 3D needed an RTX graphics card
+
+[B]:
+- It is a promo for editing with Claude, and the finished edits are shown only briefly in a small window.
+- The pace looks like a visual change every 2–4 s, from the sampled frames; motion between them was not seen.
+
 ## What this project takes from them
 [D], implemented 2026-10-06 in `src/media/beats.js`, `render.js`, `split.js` and `autozoom.js`:
 1. **Show, don't repeat.** A card only appears for a prompt, code, a comparison or a screenshot; everything else is a word-timed pop-up (keyword, a number that counts up, a ✓ checklist). Sources: references 1, 3, 4.
@@ -68,6 +94,12 @@ Observed [A]:
 3. **Real demo over drawings.** Demo points use your screen recording (split: you on top), with an auto-zoom on each tap. QC check `demo.real`. Sources: references 1 and 2.
 4. **Punch-in on jump cuts** to hide the cuts. This is standard editor practice [B]; it is not shown explicitly in the references.
 5. **Feedback becomes rules.** Confirmed preferences go into `CLAUDE.md`, not one-off requests. Source: reference 1 (10:34).
+6. **Text behind the head and number count-ups / ✓ checklists.** Source: reference 5.
+
+Not built yet, from reference 5:
+- **Pacing guard.** There is no check that something changes every 2–4 s; the first preview had about 30 s of unchanged face. Cheap to add.
+- **Own B-roll library and reference-style decode.** Deferred under the "first video first" rule.
+- **Animated diagrams and 3D.** No GPU on the laptop; out of scope at ₹0.
 
 Not taken, because of the ₹0 rule:
 - Paid transcription (Fish Audio) and paid music or SFX libraries.
