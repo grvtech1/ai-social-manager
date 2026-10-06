@@ -188,9 +188,18 @@ test('a camera clip recorded with the on-screen guide carries its face position 
     method: 'POST', headers: { 'Content-Type': 'video/mp4', 'X-CSRF-Token': token, Cookie: cookie }, body: fs.readFileSync(clip),
   });
   for (const bad of ['1.5', '-0.1', 'x']) assert.equal((await up(bad)).status, 422, `focus_y "${bad}" is rejected`);
-  assert.equal((await up('0.56')).status, 201);
+  const saved = await up('0.56');
+  assert.equal(saved.status, 201);
+  const camId = (await saved.json()).data.id;
   const pkg = (await (await get(`/api/content/${item.id}`)).json()).data.version.package;
   assert.deepEqual([pkg.presenter.mode, pkg.presenter.focusY], ['camera', 0.56]);
+  // A transcript saved with the clip (checked against its 2 s) times the captions; the video renders again.
+  const words = [{ text: 'Namaste', start: 0.1, end: 0.6 }, { text: 'dosto', start: 0.7, end: 1.2 }];
+  const said = await post(`/api/assets/${camId}/transcript`, { source: 'Whisper large-v3 (Kaggle), romanised', words });
+  assert.equal(said.status, 200);
+  assert.deepEqual((await said.json()).data, { assetId: camId, words: 2, rendering: true });
+  assert.equal((await post(`/api/assets/${camId}/transcript`, { source: 'x', words: [{ text: 'late', start: 1, end: 9 }] })).status, 422, 'a word past the end of the clip is refused');
+  assert.equal((await post('/api/assets/ast_missing/transcript', { source: 'x', words })).status, 404);
 });
 
 test('AI clips from Veo: upload needs the rules confirmation; prompts and the Flow link reach the Studio', { skip: !ffmpegVersion() && 'FFmpeg not installed' }, async () => {

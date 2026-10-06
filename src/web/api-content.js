@@ -26,7 +26,8 @@ import { enqueue } from '../jobs/queue.js';
 import { probe } from '../media/ffmpeg.js';
 import { invalid, notFound } from '../core/errors.js';
 import { updateSettings, getOps } from '../core/settings.js';
-import { addDaysToDateStr, localDate, newId, nowIso, parseJson, safeFilename, sha256File, zonedTimeToUtc } from '../core/util.js';
+import { addDaysToDateStr, localDate, newId, nowIso, parseJson, safeFilename, sha256, sha256File, zonedTimeToUtc } from '../core/util.js';
+import { parseTranscript } from '../media/transcript.js';
 
 const ASSET_KINDS = {
   screenshot: { exts: ['.png', '.jpg', '.jpeg'], max: 15e6 },
@@ -288,6 +289,24 @@ export function registerContent(router, ctx) {
     db.audit('owner', 'asset.privacy_checked', id);
     // The videos in review that show this file are checked again (the block clears without a new render).
     ok(res, { ...db.get('SELECT * FROM assets WHERE id = ?', id), rechecking: qcAfterPrivacyTick(db, id) });
+  });
+  // A transcript of a recording (word times on its own clock, e.g. from a larger Whisper model,
+  // romanised): the render times scenes and captions from it. The video using it renders again.
+  router.post('/api/assets/:id/transcript', async (req, res, { id }) => {
+    const a = db.get('SELECT * FROM assets WHERE id = ?', id);
+    if (!a) throw notFound('Asset');
+    if (!['presenter_video', 'avatar_video', 'audio_narration'].includes(a.kind)) throw invalid('A transcript belongs to a camera clip, an avatar clip or a voice recording');
+    const duration = Number((await probe(a.path)).format?.duration);
+    const transcript = parseTranscript(await readJson(req, 512 * 1024), { duration: Number.isFinite(duration) ? duration : Infinity });
+    db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ ...parseJson(a.meta_json, {}), transcript }), id);
+    db.audit('owner', 'asset.transcript', id, { words: transcript.words.length, source: transcript.source });
+    const item = a.content_id ? getItem(db, a.content_id) : null;
+    const version = item?.current_version_id ? db.get('SELECT id, package_json FROM content_versions WHERE id = ?', item.current_version_id) : null;
+    const uses = version && parseJson(version.package_json, {})?.presenter?.assetId === id;
+    const job = uses
+      ? enqueue(db, { type: 'content.render', payload: { contentId: a.content_id, chain: true }, idempotencyKey: `render:${version.id}:transcript:${sha256(JSON.stringify(transcript.words)).slice(0, 16)}`, maxAttempts: 2 })
+      : null;
+    ok(res, { assetId: id, words: transcript.words.length, rendering: Boolean(job) });
   });
   router.del('/api/assets/:id', (req, res, { id }) => {
     const a = db.get('SELECT * FROM assets WHERE id = ?', id);

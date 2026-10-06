@@ -15,9 +15,10 @@ import { studioClip, studioMatteOf, studioPlacement, studioStats, STUDIO_PIPELIN
 import { activeArea, cropToArea } from './active-area.js';
 import { BEAT_FPS, beatFrames, depthTitle, placeBeats, sceneBeats } from './beats.js';
 import { silhouette } from './silhouette.js';
-import { changeBoxes, zoomFilter, zoomPlan } from './autozoom.js';
+import { changeBoxes, KEYBOARD_TOP, zoomFilter, zoomPlan } from './autozoom.js';
 import { darkLevel } from './haze.js';
 import { applyScriptWords, hearRecording, markersFromPauses, timeFromHeard } from './timing.js';
+import { savedTranscript } from './transcript.js';
 import { alignScenes, mergePauses } from './sentence-timing.js';
 import { applyCuts, isFiller, keptSeconds, planCuts, remapTime } from './tighten.js';
 import { detectPauses, fitWordsToPauses, recordingLevels } from './silence.js';
@@ -43,7 +44,14 @@ export function latinShare(text) {
   return letters.length ? letters.filter((c) => /\p{Script=Latin}/u.test(c)).length / letters.length : 0;
 }
 
-function renderSettings(settings, narrationAsset, pkg = null) {
+/** A saved transcript changes the captions and timing: part of the fingerprint when present. */
+function transcriptKey(db, pkg) {
+  if (!CLIP_VOICE.has(presenterMode(pkg)) || !pkg.presenter?.assetId) return null;
+  const heard = savedTranscript(db.get('SELECT meta_json FROM assets WHERE id = ?', pkg.presenter.assetId));
+  return heard ? sha256(canonicalJson(heard.words)) : null;
+}
+
+function renderSettings(settings, narrationAsset, pkg = null, transcript = null) {
   const p = settings.production;
   const mode = pkg ? presenterMode(pkg) : 'none';
   const voice = CLIP_VOICE.has(mode)
@@ -61,6 +69,7 @@ function renderSettings(settings, narrationAsset, pkg = null) {
     captions: p.captions,
     // Only present when off, so existing renders keep their fingerprints.
     ...(p.autoZoom === false ? { autoZoom: false } : {}),
+    ...(transcript ? { transcript } : {}),
     safeArea: p.safeArea,
     motion: p.motion,
     progressBar: p.progressBar,
@@ -218,7 +227,8 @@ async function encodeScene({ dir, index, steps, duration, settings, asset, video
     // The recording fitted in its area on a blurred, darker copy of itself (no empty bars), and,
     // when it has moments of action, zoomed in on each (auto-zoom), on a 2× canvas for detail.
     const views = recording?.zoom ?? [];
-    const zoom = views.length > 1 && recording?.vw && recording?.vh;
+    // A tall phone recording is zoomed from the first frame (width-filled), even with no moves.
+    const zoom = (views.length > 1 || views[0]?.z > 1) && recording?.vw && recording?.vh;
     const pw = zoom ? ew * 2 : ew;
     const ph = zoom ? eh * 2 : eh;
     const scale = Math.min(pw / (recording?.vw || pw), ph / (recording?.vh || ph));
@@ -268,7 +278,9 @@ async function planRecording(asset, visual, sceneDuration) {
 async function zoomForRecording(asset, plan, rect) {
   try {
     const { iw: vw, ih: vh } = await displaySize(asset.path);
-    const boxes = await changeBoxes(asset.path, { start: plan.clipStart, seconds: plan.duration * plan.factor });
+    // A phone recording: while typing, the keys flicker; the text appearing above them is the action.
+    const phone = vh > vw * 1.3;
+    const boxes = await changeBoxes(asset.path, { start: plan.clipStart, seconds: plan.duration * plan.factor, preferAbove: phone ? KEYBOARD_TOP : null });
     const scale = Math.min(rect.w / vw, rect.h / vh);
     const views = zoomPlan(boxes, { duration: plan.duration, speed: plan.factor, fit: { x: (vw * scale) / rect.w, y: (vh * scale) / rect.h } });
     return { vw, vh, zoom: views };
@@ -337,7 +349,11 @@ async function buildAudio({ db, secrets, settings, pkg, dir, contentId, jobId, n
         log(`voice clean-up skipped (${err.message.slice(0, 200)})`, null, 'warn');
       }
     }
-    const hearing = await hearRecording({ wav: srcWav, language: pkg.language, settings, log });
+    // A transcript saved with the recording (a larger model's, romanised) beats the PC's model,
+    // which cannot follow Hinglish.
+    const saved = savedTranscript(source);
+    if (saved) log(`timing from the transcript saved with your recording (${saved.words.length} words)`);
+    const hearing = saved ? { heard: saved, note: null } : await hearRecording({ wav: srcWav, language: pkg.language, settings, log });
     let heard = hearing.heard;
     if (heard && pauses.length) heard = { ...heard, words: fitWordsToPauses(heard.words, pauses) };
     // Spoke freely without "next point" markers? Split scenes at your pauses between points.
@@ -556,7 +572,7 @@ export function canReuseRender(db, settings, contentId) {
   const version = currentVersion(db, contentId);
   if (!version) return false;
   const narrationAsset = db.get("SELECT * FROM assets WHERE content_id = ? AND kind = 'audio_narration' ORDER BY created_at DESC LIMIT 1", contentId);
-  const fingerprint = sha256(canonicalJson(renderFingerprintInput(version.package, renderSettings(settings, narrationAsset, version.package))));
+  const fingerprint = sha256(canonicalJson(renderFingerprintInput(version.package, renderSettings(settings, narrationAsset, version.package, transcriptKey(db, version.package)))));
   const prior = db.get("SELECT video_path FROM renders WHERE content_id = ? AND fingerprint = ? AND status = 'succeeded' ORDER BY created_at DESC LIMIT 1", contentId, fingerprint);
   return Boolean(prior?.video_path && fs.existsSync(prior.video_path));
 }
@@ -643,7 +659,7 @@ export async function renderContent({ db, secrets, settings, contentId, jobId = 
   const split = layout === 'split';
   const perScene = face ? sceneLayouts(db, settings, pkg) : [];
   if (mixed) log(`face-first with split points for demos: point${perScene.filter((l) => l === 'split').length > 1 ? 's' : ''} ${perScene.map((l, i) => (l === 'split' ? i + 1 : null)).filter(Boolean).join(', ')} show you on top and the demo below`);
-  const fingerprint = sha256(canonicalJson(renderFingerprintInput(pkg, renderSettings(settings, narrationAsset, pkg))));
+  const fingerprint = sha256(canonicalJson(renderFingerprintInput(pkg, renderSettings(settings, narrationAsset, pkg, transcriptKey(db, pkg)))));
 
   if (!force) {
     const reused = reuseRender(db, { contentId, versionId: version.id, fingerprint });
@@ -845,7 +861,7 @@ export async function renderContent({ db, secrets, settings, contentId, jobId = 
         // A screen recording zooms in on each moment of action (a tap, a menu, typing).
         const zoomed = asset?.kind === 'screen_recording' && full.videoRect && recordingPlans[i] && settings.production.autoZoom !== false
           ? { ...recordingPlans[i], ...(await zoomForRecording(asset, recordingPlans[i], full.videoRect)) } : recordingPlans[i];
-        if (zoomed?.zoom?.length > 1) log(`point ${i + 1}: your screen recording zooms in on ${zoomed.zoom.filter((v) => v.z > 1).length} moment(s) of action`);
+        if (zoomed?.zoom?.length > 1 || zoomed?.zoom?.[0]?.z > 1) log(`point ${i + 1}: your screen recording zooms in on ${zoomed.zoom.filter((v) => v.z > 1).length} moment(s) of action`);
         encodes.push({ dir, index: i, steps, duration, settings, asset, videoRect: full.videoRect, recording: zoomed, canvas: splitHere ? splitF.canvas : canvas, prefix: sceneSplit ? 'clip' : 'seg' });
       }
       timings.push({ sceneId: scene.id, role: scene.role, start: t, end: t + duration, speech: audio.speech[i], narration: scene.narration, reveals: times.map((x) => Math.round(x * 100) / 100), clip: src.kind, ...(cutaway ? { shot: 'cutaway' } : {}), ...(face ? { layout: perScene[i] } : {}), ...(sceneBeatCount ? { popups: sceneBeatCount } : {}) });

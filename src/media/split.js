@@ -182,8 +182,11 @@ export async function stackSplit({ dir, presenterFile, clipFiles, settings, fram
   fs.writeFileSync(path.join(dir, 'clips.txt'), clipFiles.map((f) => `file '${path.basename(f)}'`).join('\n'), 'utf8');
   await ffmpeg(['-f', 'concat', '-safe', '0', '-i', 'clips.txt', '-c', 'copy', 'clips.mp4'], { cwd: dir });
   // A faint seam line: the track of the progress bar, which finalMux draws in the accent.
+  // The segments carry different colour tags (an untagged blank, a Veo clip tagged smpte170m, a
+  // recording tagged bt709). A tag change would rebuild the filter graph mid-track, restarting
+  // STARTPTS at 0: frames were dropped and later clips played early. The graph is never rebuilt.
   await ffmpeg(
-    ['-i', path.basename(presenterFile), '-i', 'clips.mp4',
+    ['-i', path.basename(presenterFile), '-reinit_filter', '0', '-i', 'clips.mp4',
       '-filter_complex', `[0:v]setpts=PTS-STARTPTS[a];[1:v]setpts=PTS-STARTPTS[b];[a][b]vstack=inputs=2,drawbox=x=0:y=${frame.presH - 3}:w=iw:h=6:color=white@0.22:t=fill,format=yuv420p[v]`,
       '-map', '[v]', ...SEG, '-t', total.toFixed(3), out],
     { cwd: dir, timeoutMs: 20 * 60_000 }
