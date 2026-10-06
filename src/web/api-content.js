@@ -11,6 +11,7 @@ import { generateCalendar, listCalendar, updateSlot } from '../planning/calendar
 import { produceFromSlot, produceFromTopic, regenerate } from '../content/produce.js';
 import { addVersion, approve, contentDetail, getItem, listContent, reject } from '../content/store.js';
 import { measuredPace, scriptEstimate } from '../content/pace.js';
+import { unfinishedLines } from '../qc/spoken.js';
 import { nextStep, productionWorkflow } from '../content/next-step.js';
 import { insideDir } from '../core/safe-paths.js';
 import { getAccount } from '../publishing/oauth.js';
@@ -138,6 +139,8 @@ export function registerContent(router, ctx) {
     const settings = getSettings();
     // How long the script runs at your measured pace (before recording: is it the right length?).
     const estimate = detail.version ? scriptEstimate(detail.version.package, settings, measuredPace(db)) : null;
+    // Hinglish lines that would sound unfinished when you read them (shown before recording).
+    const unfinished = detail.version?.package.language === 'hinglish' ? unfinishedLines(detail.version.package) : [];
     // The one thing to do next, in plain words.
     const jobs = db.all("SELECT type, status FROM jobs WHERE json_extract(payload_json, '$.contentId') = ? AND status IN ('queued', 'running')", id);
     const due = detail.posts.length ? numbersDue(db, settings, new Date(), { postIds: detail.posts.map((p) => p.id) }) : [];
@@ -152,7 +155,7 @@ export function registerContent(router, ctx) {
     const privacyPending = (detail.render?.assets ?? []).filter((a) => ['screenshot', 'screen_recording'].includes(a.kind) && a.assetId)
       .map((a) => db.get('SELECT id, original_name, path, privacy_checked FROM assets WHERE id = ?', a.assetId)).filter((a) => a && !a.privacy_checked)
       .map((a) => ({ id: a.id, name: a.original_name, url: mediaUrl(paths.data, a.path) }));
-    ok(res, { ...detail, estimate, next, workflow, recordingNeeded, reviewRequired, privacyPending });
+    ok(res, { ...detail, estimate, unfinished, next, workflow, recordingNeeded, reviewRequired, privacyPending });
   });
   router.get('/api/content/:id/jobs', (req, res, { id }) => ok(res, db.all(
     `SELECT j.id, j.type, j.status, j.attempts, j.max_attempts, j.last_error, j.created_at, j.updated_at,

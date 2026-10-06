@@ -9,6 +9,7 @@ import { enqueue } from '../jobs/queue.js';
 import { getBrandMemory } from '../core/settings.js';
 import { aiTells } from './human-writing.js';
 import { hookCheck } from './hook.js';
+import { spokenCheck } from './spoken.js';
 import { creatorReviewChecks } from './creator-review.js';
 import { humanOnlyCheck, ownRecordedVoice } from './human-policy.js';
 
@@ -60,6 +61,8 @@ export function humanChecks({ db, settings, pkg, render, recorded }) {
     ? { id: 'writing.human', group: 'Human', label: 'Script phrasing check', status: 'warn', detail: tells.slice(0, 5).map((t) => `"${t.phrase}" (${t.where}) → ${t.instead}`).join('; '), fix: 'Say it the way you would to a friend (Edit), or speak it in your own words and let the captions follow you.' }
     : { id: 'writing.human', group: 'Human', label: 'Script phrasing check', status: 'pass', detail: 'No configured generic phrases found. Listen to the final delivery to judge whether it sounds natural.', fix: null });
   out.push(hookCheck(pkg));
+  const spoken = spokenCheck(pkg);
+  if (spoken) out.push(spoken);
   const timings = JSON.parse(render.timings_json ?? '{}');
   if (timings.missingFacts?.length) {
     out.push({ id: 'facts.spoken', group: 'Accuracy', label: 'Sourced numbers said correctly', status: 'warn', detail: timings.missingFacts.map((m) => `scene ${m.scene + 1}: ${m.numbers.join(', ')} not heard`).join('; '), fix: 'Re-record that point saying the number exactly as the source gives it.' });
