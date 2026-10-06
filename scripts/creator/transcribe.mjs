@@ -82,7 +82,13 @@ try {
     let status = null;
     for (let i = 0; i < 180; i += 1) {
       await sleep(10_000);
-      ({ status } = await kaggle.kernelStatus({ owner, slug: kSlug }));
+      // A dropped connection while waiting is not a failed run: ask again next round.
+      try {
+        ({ status } = await kaggle.kernelStatus({ owner, slug: kSlug }));
+      } catch (err) {
+        if (!err.retryable) throw err;
+        console.warn(`Kaggle not reachable for a moment (${err.message.slice(0, 80)}); still waiting`);
+      }
       if (/complete|error|cancel/i.test(String(status))) break;
     }
     const { files, log } = await kaggle.kernelOutput({ owner, slug: kSlug });
