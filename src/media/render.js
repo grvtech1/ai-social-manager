@@ -305,7 +305,7 @@ async function buildAudio({ db, secrets, settings, pkg, dir, contentId, jobId, n
     if (!source) {
       throw new MissingRequirementError(
         clipVoice ? `Waiting for your ${mode === 'avatar' ? 'AI avatar' : 'camera'} clip` : 'Waiting for your voice recording',
-        clipVoice ? 'Studio → Presenter & clips → upload the clip of you speaking this script.' : 'Studio → Record voice, or choose a voice in Setup → Production & voice.'
+        clipVoice ? 'Studio → Layout & media → upload the clip of you speaking this script.' : 'Studio → Record voice, or choose a voice in Setup → Production & voice.'
       );
     }
     const rawWav = path.join(dir, 'narration_src.wav');
@@ -571,10 +571,10 @@ function presenterAssetFor(db, settings, pkg) {
   if (!asset) {
     throw new MissingRequirementError(
       mode === 'photo' ? 'No presenter photo yet' : `Waiting for your ${mode === 'avatar' ? 'AI avatar' : 'camera'} clip`,
-      mode === 'photo' ? 'Setup → Presenter → upload your photo, or pick another presenter in Studio → Presenter & clips.' : 'Studio → Presenter & clips → upload the clip of you speaking this script.'
+      mode === 'photo' ? 'Setup → Presenter → upload your photo, or pick another presenter in Studio → Layout & media.' : 'Studio → Layout & media → upload the clip of you speaking this script.'
     );
   }
-  if (asset.kind !== PRESENTER_KINDS[mode]) throw conflict(`The presenter file is a ${asset.kind}, not a ${PRESENTER_KINDS[mode]}`, 'Choose the right file in Studio → Presenter & clips.');
+  if (asset.kind !== PRESENTER_KINDS[mode]) throw conflict(`The presenter file is a ${asset.kind}, not a ${PRESENTER_KINDS[mode]}`, 'Choose the right file in Studio → Layout & media.');
   return asset;
 }
 
@@ -762,7 +762,7 @@ export async function renderContent({ db, secrets, settings, contentId, jobId = 
       // Your face full frame in a face-first video with split points: the clip track gets a blank.
       if (mixed && !splitHere) encodes.push({ gap: true, index: i, duration });
       if (sceneSplit && src.kind === 'stock') {
-        if (!src.asset || !fs.existsSync(src.asset.path)) throw conflict(`The stock clip for scene ${i + 1} is missing`, 'Pick another clip in Studio → Presenter & clips.');
+        if (!src.asset || !fs.existsSync(src.asset.path)) throw conflict(`The stock clip for scene ${i + 1} is missing`, 'Pick another clip in Studio → Layout & media.');
         encodes.push({ stock: true, index: i, asset: src.asset, duration });
         timings.push({ sceneId: scene.id, role: scene.role, start: t, end: t + duration, speech: audio.speech[i], narration: scene.narration, reveals: [0], clip: 'stock', ...(face ? { layout: perScene[i] } : {}) });
         t += duration;
@@ -772,7 +772,7 @@ export async function renderContent({ db, secrets, settings, contentId, jobId = 
       // point asks for your face layout, or with no presenter), with its "AI-generated" tag.
       // Your face still opens a face-first video.
       if (src.kind === 'ai') {
-        if (!src.asset || !fs.existsSync(src.asset.path)) throw conflict(`The AI clip for scene ${i + 1} is missing`, 'Upload it again in Studio → Presenter & clips.');
+        if (!src.asset || !fs.existsSync(src.asset.path)) throw conflict(`The AI clip for scene ${i + 1} is missing`, 'Upload it again in Studio → Layout & media.');
         if (face && i === 0 && scene.role === 'hook') {
           slideIssues.push({ sceneId: scene.id, issue: 'AI clip on the opening point is not shown: your face opens a face-first video' });
         } else {

@@ -1,4 +1,4 @@
-// Studio → Presenter & clips, and Record voice (in the browser, with the script on screen).
+// Studio → Layout & media, and Record voice (in the browser, with the script on screen).
 import { api, act, html, modal, mount, field, toast, badge } from '../lib.js';
 import { openVeoClip } from './veo.js';
 import { checkTake, recordSample, verdictHtml, SAMPLE_SECONDS } from './take-check.js';
@@ -81,7 +81,7 @@ export async function openPresenter(item, refresh) {
   const mode = d.presenter.mode;
   const photo = d.files.photo.find((f) => f.id === (d.presenter.assetId ?? d.defaults.photoAssetId)) ?? d.files.photo[0] ?? null;
   const clipList = mode === 'avatar' ? d.files.avatar : d.files.camera;
-  const close = modal('Presenter & clips', html`
+  const close = modal('Layout & media', html`
     <p class="small">Split screen: presenter on top, clip below, captions on the line between them. Every change makes a new version that is re-rendered and reviewed again.</p>
     ${d.waitingFor ? html`<div class="alert warn"><span>Waiting for ${d.waitingFor} — upload it below and the video renders automatically.</span></div>` : ''}
     <h3>Presenter</h3>

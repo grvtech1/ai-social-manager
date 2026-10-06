@@ -18,7 +18,7 @@ export function nextStep({ item, render = null, qc = null, jobs = [], posts = []
   if (waiting && !['approved', 'scheduled', 'uploading', 'published', 'cancelled', 'rejected'].includes(item.state) && working?.type !== 'content.script') {
     const what = waiting.replace(/^your /, '');
     const length = estimate ? ` The script is estimated at about ${estimate.seconds} s; allow time for natural pauses.` : '';
-    return { who: 'you', text: `Record your ${what}: "Record voice / camera" (or upload it under "Presenter & clips").${length}`, action: 'record' };
+    return { who: 'you', text: `Record your ${what}: "Record voice / camera" (or upload it under "Layout & media").${length}`, action: 'record' };
   }
   if (working) {
     if (ops?.paused?.worker || worker?.running === false) return { who: 'you', text: 'Work is queued, but the worker is paused or stopped. Open Operations to resume it.', action: 'operations' };

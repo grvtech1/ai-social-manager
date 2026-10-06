@@ -1,4 +1,4 @@
-// Presenter & clips: choose who is on screen (none / your photo / your camera clip / AI avatar
+// Layout & media: choose who is on screen (none / your photo / your camera clip / AI avatar
 // clip), what fills each scene's clip half, and search/pick free stock clips (Pexels).
 import fs from 'node:fs';
 import path from 'node:path';

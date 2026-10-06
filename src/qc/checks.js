@@ -196,11 +196,11 @@ export function contentChecks(pkg, { settings, evidence = [], now = new Date() }
     const what = [presenter !== 'none' ? `the ${presenter === 'avatar' ? 'AI avatar' : presenter} presenter` : null, stockUsed ? 'the stock clips' : null, aiClips ? 'the AI clips' : null].filter(Boolean).join(' and ');
     out.push(check('presenter.review', 'Privacy', 'People on screen look right', 'manual', `Watch ${what}: no bystanders, private screens or documents in view, nobody shown in a bad light, stock never posing as a real demo, and AI clips with no real or famous people, logos or app screens.`, 'Watch the whole video once, then acknowledge.'));
   }
-  if (stockUsed && !d.stockFootage) out.push(check('disclosure.stock', 'Rights', 'Stock footage credited', 'warn', 'Stock clips are used but the descriptions do not credit Pexels.', 'Re-pick the clip in Studio → Presenter & clips (credits are added automatically).'));
+  if (stockUsed && !d.stockFootage) out.push(check('disclosure.stock', 'Rights', 'Stock footage credited', 'warn', 'Stock clips are used but the descriptions do not credit Pexels.', 'Re-pick the clip in Studio → Layout & media (credits are added automatically).'));
   if (d.syntheticPresenter && !(ig.isAiGenerated && yt.containsSyntheticMedia)) {
-    out.push(check('disclosure.ai', 'Platform', 'AI avatar disclosed', 'fail', 'The presenter is an AI avatar, but the Instagram AI label or YouTube "altered or synthetic content" is off.', 'Set the presenter again in Studio → Presenter & clips, or turn both labels on in the metadata editor.'));
+    out.push(check('disclosure.ai', 'Platform', 'AI avatar disclosed', 'fail', 'The presenter is an AI avatar, but the Instagram AI label or YouTube "altered or synthetic content" is off.', 'Set the presenter again in Studio → Layout & media, or turn both labels on in the metadata editor.'));
   } else if ((aiClips || d.syntheticVideo) && !(d.syntheticVideo && ig.isAiGenerated && yt.containsSyntheticMedia)) {
-    out.push(check('disclosure.ai', 'Platform', 'AI clips disclosed', 'fail', 'AI-generated clips are used, but the disclosure, the Instagram AI label or YouTube "altered or synthetic content" is off.', 'Attach the clip again in Studio → Presenter & clips (labels are set automatically), or turn both labels on in the metadata editor.'));
+    out.push(check('disclosure.ai', 'Platform', 'AI clips disclosed', 'fail', 'AI-generated clips are used, but the disclosure, the Instagram AI label or YouTube "altered or synthetic content" is off.', 'Attach the clip again in Studio → Layout & media (labels are set automatically), or turn both labels on in the metadata editor.'));
   } else if (nothing) {
     out.push(check('disclosure.ai', 'Platform', 'AI and sponsorship disclosures', 'pass', 'Your own voice, no AI imagery, no sponsorship: nothing to disclose, both AI labels off.'));
   } else out.push(settings.review?.acceptStandardAiDisclosure && standard

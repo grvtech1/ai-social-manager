@@ -196,7 +196,7 @@ details summary { cursor: pointer; color: var(--text-2); }
 .chart .label-text { fill: var(--text-2); font-size: 12px; }
 .chart .value-text { fill: var(--text); font-size: 12px; font-weight: 600; }
 
-/* Presenter & clips */
+/* Layout & media */
 .face-pick { position: relative; display: inline-block; max-width: 100%; margin-bottom: 8px; }
 .face-pick img { display: block; max-height: 280px; max-width: 100%; border-radius: 10px; }
 .face-pick canvas { display: block; max-height: 300px; max-width: 100%; height: auto; border-radius: 10px; }
