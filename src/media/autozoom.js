@@ -17,10 +17,11 @@ const MIN_HOLD = 1.3; // seconds a view stays before the next move
 const EASE = 0.35; // seconds a move takes
 
 // A tall phone recording shown in a wide frame: the view fills the frame's width (text near its
-// real size) and moves up and down with the action, zooming a little further on small changes.
+// real size) and moves up and down with the action.
 const PORTRAIT_FIT = 0.75; // a recording filling less of the frame's width than this is "tall"
 const MAX_WIDTH_FILL = 5;
-const PORTRAIT_EXTRA_ZOOM = 1.5;
+// Never past the width: zooming further cut words off at the sides (seen on a settings screen).
+const PORTRAIT_EXTRA_ZOOM = 1;
 // While typing, a phone's keyboard and the word suggestions on top of it (together the bottom
 // ~45-50 % of the screen) change with every key: the action is the text appearing above them.
 export const KEYBOARD_TOP = 0.5;
