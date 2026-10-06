@@ -17,7 +17,7 @@ import { downloadStock, searchStock, stockCredit } from '../src/media/stock.js';
 import { buildAss, wordTimedCues } from '../src/media/captions.js';
 import { FACE_FULL_AT, faceFrame, facePlacement, floatingCardSvg, hookBoxSvg, sceneSvg, splitFrame, svgToPng } from '../src/media/slides.js';
 import { validatePackage } from '../src/content/package-schema.js';
-import { chooseLayout, renderContent } from '../src/media/render.js';
+import { chooseLayout, renderContent, sceneLayouts } from '../src/media/render.js';
 import { humanChecks, runQc } from '../src/qc/run.js';
 import { contentChecks } from '../src/qc/checks.js';
 import { veoPrompt } from '../src/content/veo-prompt.js';
@@ -194,7 +194,7 @@ test('face-first geometry: a high face pushes the picture down (capped), a low f
   assert.ok(svgToPng(card.svg).length > 1000);
 });
 
-test('layout: face-first keeps still screenshots as cards; moving footage needs the split layout', async () => {
+test('layout: face-first keeps still screenshots as cards; moving footage makes that point split', async () => {
   const db = freshDb();
   const settings = settingsFor(db);
   const base = applyPresenter(packageFromIdea(getIdea('token-basics'), settings), { mode: 'camera', assetId: 'ast_cam' });
@@ -208,7 +208,12 @@ test('layout: face-first keeps still screenshots as cards; moving footage needs 
   const withMedia = (assetId, label) => ({ ...base, scenes: base.scenes.map((sc, i) => (i === 1 ? { ...sc, visual: { type: 'media', assetId, label } } : sc)) });
   assert.equal(chooseLayout(db, settings, base), 'face');
   assert.equal(chooseLayout(db, settings, withMedia(shotId, 'Real screenshot')), 'face', 'a still screenshot fits a floating card');
-  assert.equal(chooseLayout(db, settings, withMedia(recId, 'Real screen recording')), 'split', 'a screen recording needs the clip half');
+  // A screen recording needs the clip half: that point is split, the others keep your face full frame.
+  assert.equal(chooseLayout(db, settings, withMedia(recId, 'Real screen recording')), 'mixed');
+  assert.deepEqual(sceneLayouts(db, settings, withMedia(recId, 'Real screen recording')).slice(0, 3), ['face', 'split', 'face']);
+  // A point may ask for either layout; your face always opens the video.
+  const asked = { ...base, scenes: base.scenes.map((sc, i) => (i === 0 || i === 2 ? { ...sc, layout: 'split' } : sc)) };
+  assert.deepEqual(sceneLayouts(db, settings, asked).slice(0, 3), ['face', 'face', 'split']);
   assert.equal(chooseLayout(db, settings, { ...base, presenter: { ...base.presenter, layout: 'split' } }), 'split', 'your choice per video wins');
   assert.equal(chooseLayout(db, settings, applyPresenter(base, { mode: 'photo', assetId: 'ast_photo' })), 'split', 'a photo presenter stays split');
   assert.equal(chooseLayout(db, settings, applyPresenter(base, { mode: 'none' })), 'full');
@@ -276,7 +281,9 @@ test('renders split-screen videos for real: photo + stock clip, and a camera cli
   // The third point is a cutaway: its visual full screen while the voice goes on.
   // The fourth is an AI clip (full screen, tagged), the fourth point of a face-first video.
   const tokens = packageFromIdea(getIdea('token-basics'), settings);
-  addVersion(db, item2.id, withAi({ ...tokens, scenes: tokens.scenes.map((s, i) => (i === 2 ? { ...s, shot: 'cutaway' } : s)) }, 3), { createdBy: 'template' });
+  // The second point shows a prompt to copy: something the narration does not say, so it stays a card.
+  const promptCard = { type: 'prompt', label: 'Try this', text: 'Count the tokens in: Hello world' };
+  addVersion(db, item2.id, withAi({ ...tokens, scenes: tokens.scenes.map((s, i) => (i === 2 ? { ...s, shot: 'cutaway' } : i === 1 ? { ...s, visual: promptCard } : s)) }, 3), { createdBy: 'template' });
   const camId = await assetRow(db, 'presenter_video', cam, { contentId: item2.id });
   onAssetUploaded(db, settings, db.get('SELECT * FROM assets WHERE id = ?', camId));
   await renderContent({ db, secrets: null, settings, contentId: item2.id });

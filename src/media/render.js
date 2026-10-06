@@ -10,8 +10,12 @@ import { transition } from '../content/states.js';
 import { renderFingerprintInput } from '../content/package-schema.js';
 import { coverFaceSvg, coverSplitSvg, coverSvg, FACE_FULL_AT, faceFrame, facePlacement, floatingCardSvg, hookBoxSvg, layoutFrame, sceneSvg, splitFrame, svgToPng, VIDEO_CANVAS } from './slides.js';
 import { buildAss, chunkNarration, expandWords, lineFitter, sentenceCues, spokenSentenceCues, timeChunks, toSrt, toVtt, wordTimedCues } from './captions.js';
-import { composeFace, displaySize, encodePresenter, encodeStockClip, labelTagPng, presenterStill, stackSplit, studioLift } from './split.js';
-import { studioClip, studioStats, STUDIO_PIPELINE_VERSION } from './matte.js';
+import { composeFace, displaySize, encodeGapClip, encodePresenter, encodeStockClip, labelTagPng, presenterStill, stackSplit, studioLift } from './split.js';
+import { studioClip, studioMatteOf, studioPlacement, studioStats, STUDIO_PIPELINE_VERSION } from './matte.js';
+import { activeArea, cropToArea } from './active-area.js';
+import { BEAT_FPS, beatFrames, depthTitle, placeBeats, sceneBeats } from './beats.js';
+import { silhouette } from './silhouette.js';
+import { changeBoxes, zoomFilter, zoomPlan } from './autozoom.js';
 import { darkLevel } from './haze.js';
 import { applyScriptWords, hearRecording, markersFromPauses, timeFromHeard } from './timing.js';
 import { alignScenes, mergePauses } from './sentence-timing.js';
@@ -52,9 +56,11 @@ function renderSettings(settings, narrationAsset, pkg = null) {
     ...(recorded ? { timing: p.timing, tighten: p.tighten, cleanup: p.cleanup } : {}),
     ...(recorded && settings.cloud?.enabled && settings.cloud?.voiceEnhance ? { voiceAi: 'mossformer2-se-48k' } : {}),
     ...(mode !== 'none' ? { split: { presenterHeight: settings.presenter.presenterHeight, speakingIndicator: settings.presenter.speakingIndicator, jumpZoom: settings.presenter.jumpZoom } } : {}),
-    ...(CLIP_VOICE.has(mode) ? { cameraLayout: settings.presenter.cameraLayout, sfx: p.sfx } : {}),
+    ...(CLIP_VOICE.has(mode) ? { cameraLayout: settings.presenter.cameraLayout, sfx: p.sfx, editing: EDITING } : {}),
     ...(CLIP_VOICE.has(mode) && pkg.presenter?.background === 'studio' ? { studioPipeline: STUDIO_PIPELINE_VERSION } : {}),
     captions: p.captions,
+    // Only present when off, so existing renders keep their fingerprints.
+    ...(p.autoZoom === false ? { autoZoom: false } : {}),
     safeArea: p.safeArea,
     motion: p.motion,
     progressBar: p.progressBar,
@@ -209,11 +215,26 @@ async function encodeScene({ dir, index, steps, duration, settings, asset, video
     const eh = h - (h % 2);
     const start = recording?.clipStart ?? 0;
     const speed = recording?.factor ?? 1;
+    // The recording fitted in its area on a blurred, darker copy of itself (no empty bars), and,
+    // when it has moments of action, zoomed in on each (auto-zoom), on a 2× canvas for detail.
+    const views = recording?.zoom ?? [];
+    const zoom = views.length > 1 && recording?.vw && recording?.vh;
+    const pw = zoom ? ew * 2 : ew;
+    const ph = zoom ? eh * 2 : eh;
+    const scale = Math.min(pw / (recording?.vw || pw), ph / (recording?.vh || ph));
+    const fw = recording?.vw ? Math.round((recording.vw * scale) / 2) * 2 : pw;
+    const fh = recording?.vh ? Math.round((recording.vh * scale) / 2) * 2 : ph;
+    const ox = Math.round((pw - fw) / 2);
+    const oy = Math.round((ph - fh) / 2);
+    const canvasGraph = recording?.vw
+      ? `split=2[rf][rb];[rb]scale=${pw}:${ph}:force_original_aspect_ratio=increase,crop=${pw}:${ph},boxblur=24:2,eq=brightness=-0.18:saturation=0.8[rbg];[rf]scale=${fw}:${fh}[rfg];[rbg][rfg]overlay=${ox}:${oy}`
+      : `scale=${ew}:${eh}:force_original_aspect_ratio=decrease,pad=${ew}:${eh}:(ow-iw)/2:(oh-ih)/2:color=black`;
+    const zoomGraph = zoom ? `,${zoomFilter(views, { pw, ph, ox, oy, fw, fh, ow: ew, oh: eh, fps: FPS })}` : '';
     await ffmpeg(
       ['-loop', '1', '-framerate', String(FPS), '-t', duration.toFixed(3), '-i', steps[0].file, '-i', asset.path,
-        '-filter_complex', `[1:v]trim=start=${start.toFixed(3)},setpts=(PTS-STARTPTS)/${speed.toFixed(4)},scale=${ew}:${eh}:force_original_aspect_ratio=decrease,pad=${ew}:${eh}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,fps=${FPS},tpad=stop_mode=clone:stop_duration=${duration.toFixed(3)}[r];[0:v][r]overlay=${x}:${y}:shortest=1,format=yuv420p[v]`,
+        '-filter_complex', `[1:v]trim=start=${start.toFixed(3)},setpts=(PTS-STARTPTS)/${speed.toFixed(4)},fps=${FPS},setsar=1,${canvasGraph}${zoomGraph},setsar=1,tpad=stop_mode=clone:stop_duration=${duration.toFixed(3)}[r];[0:v][r]overlay=${x}:${y}:shortest=1,format=yuv420p[v]`,
         '-map', '[v]', ...common],
-      { cwd: dir }
+      { cwd: dir, timeoutMs: 20 * 60_000 }
     );
     return out;
   }
@@ -237,6 +258,23 @@ async function planRecording(asset, visual, sceneDuration) {
   if (fit === 'trim' || available <= sceneDuration) return { clipStart, factor: 1, duration: sceneDuration, cut: available > sceneDuration };
   const factor = Math.min(MAX_SPEEDUP, available / sceneDuration);
   return { clipStart, factor, duration: sceneDuration, cut: available / factor > sceneDuration + 0.05, speedUp: factor };
+}
+
+/**
+ * Auto-zoom for a fitted recording: its size, and the views that zoom in on each moment of action
+ * (for a recording shown in an area of `rect` size). An improvement only: on any failure the
+ * recording is shown whole.
+ */
+async function zoomForRecording(asset, plan, rect) {
+  try {
+    const { iw: vw, ih: vh } = await displaySize(asset.path);
+    const boxes = await changeBoxes(asset.path, { start: plan.clipStart, seconds: plan.duration * plan.factor });
+    const scale = Math.min(rect.w / vw, rect.h / vh);
+    const views = zoomPlan(boxes, { duration: plan.duration, speed: plan.factor, fit: { x: (vw * scale) / rect.w, y: (vh * scale) / rect.h } });
+    return { vw, vh, zoom: views };
+  } catch {
+    return {};
+  }
 }
 
 /** Hindi/Hinglish scripts need a voice that can speak them (Kokoro and English Windows voices cannot). */
@@ -314,6 +352,7 @@ async function buildAudio({ db, secrets, settings, pkg, dir, contentId, jobId, n
     const origMarkers = markers;
     const origPauses = mergePauses(rawPauses, pauses);
     let cutSegs = null;
+    let cutTimes = [];
     let wav = srcWav;
     let presenterFile = clipVoice ? source.path : null;
     let tightened = null;
@@ -338,6 +377,8 @@ async function buildAudio({ db, secrets, settings, pkg, dir, contentId, jobId, n
           markers = markers ? markers.map((m) => remapTime(m, segs)) : null;
           tightened = { removedSeconds: Math.round(removed * 10) / 10, cuts: segs.length - 1 };
           cutSegs = segs;
+          // Where each cut falls in the tightened video (the punch-in zoom changes there).
+          cutTimes = segs.slice(0, -1).reduce((acc, [s, e]) => [...acc, (acc.at(-1) ?? 0) + (e - s)], []);
           total = await durationOf(wav);
           log(`jump cuts: removed ${tightened.removedSeconds}s of pauses in ${tightened.cuts} cut(s)`);
         } catch (err) {
@@ -378,7 +419,7 @@ async function buildAudio({ db, secrets, settings, pkg, dir, contentId, jobId, n
     const provider = clipVoice ? mode : 'upload';
     const voiceLabel = clipVoice ? `Your voice (${mode === 'avatar' ? 'AI avatar clip' : 'camera recording'}: ${source.original_name})` : `Your recorded narration: ${source.original_name}`;
     log(`using ${clipVoice ? `the ${mode} clip's audio` : 'your narration'} (${total.toFixed(1)}s), timing: ${timing.method}${sentenceTiming ? ', sentence timing: pauses' : ''}`);
-    return { mode: 'upload', speech: timing.durations, durations: timing.durations, words: timing.words, timing: { ...timing, scriptWords, sentenceTiming }, tightened, cleanup, recording, files: null, singleFile: wav, presenterFile, provider, voiceLabel, costUsd: 0 };
+    return { mode: 'upload', speech: timing.durations, durations: timing.durations, words: timing.words, timing: { ...timing, scriptWords, sentenceTiming }, tightened, cutTimes, cleanup, recording, files: null, singleFile: wav, presenterFile, provider, voiceLabel, costUsd: 0 };
   }
   const tts = await synthesiseScenes({ scenes: pkg.scenes, dir, settings, db, secrets, jobId, contentId });
   const speech = [];
@@ -432,7 +473,14 @@ async function makeWhoosh(dir) {
   return file;
 }
 
-async function finalMux({ dir, settings, total, musicAsset, frame = null, sfxTimes = [] }) {
+/** A soft "pop" (a short falling tone, ~0.12 s) for a word popping up, made here like the whoosh. */
+async function makePop(dir) {
+  const file = path.join(dir, 'pop.wav');
+  await ffmpeg(['-f', 'lavfi', '-i', "aevalsrc='0.6*sin(2*PI*(900-2600*t)*t)*exp(-28*t)':s=48000:d=0.12", '-af', 'highpass=f=250,afade=t=in:d=0.004,volume=-15dB', '-ac', '1', '-c:a', 'pcm_s16le', file], { cwd: dir });
+  return file;
+}
+
+async function finalMux({ dir, settings, total, musicAsset, frame = null, sfxTimes = [], popTimes = [] }) {
   const out = path.join(dir, 'final.mp4');
   const fontsDir = fontsDirFor(dir);
   const loud = `volume=${await loudnessGain(path.join(dir, 'narration.wav'))}dB`;
@@ -454,14 +502,23 @@ async function finalMux({ dir, settings, total, musicAsset, frame = null, sfxTim
     const vol = settings.production.music.volumeDb;
     audioGraph = `[1:a]aresample=48000,asplit=2[vo][sc];[2:a]aresample=48000,volume=${vol}dB[m];[m][sc]sidechaincompress=threshold=0.02:ratio=8:attack=20:release=400[duck];[vo][duck]amix=inputs=2:duration=first:normalize=0,${loud}[pre]`;
   }
-  if (sfxTimes.length) {
-    const sfxInput = inputs.filter((x) => x === '-i').length;
-    inputs.push('-i', path.basename(await makeWhoosh(dir)));
-    // Each whoosh starts a little before its card lands, so it peaks as the card appears.
-    const delays = sfxTimes.map((s) => Math.max(0, Math.round((s - 0.12) * 1000)));
-    audioGraph += `;[${sfxInput}:a]aresample=48000,asplit=${delays.length}${delays.map((_, k) => `[w${k}]`).join('')}`;
-    audioGraph += delays.map((ms, k) => `;[w${k}]adelay=delays=${ms}:all=1[d${k}]`).join('');
-    audioGraph += `;[pre]${delays.map((_, k) => `[d${k}]`).join('')}amix=inputs=${delays.length + 1}:duration=first:normalize=0,${LIMITER}[a]`;
+  // Each whoosh starts a little before its card lands, so it peaks as the card appears; a pop
+  // lands with its word.
+  const sounds = [
+    ...(sfxTimes.length ? [{ file: await makeWhoosh(dir), lead: 0.12, times: sfxTimes, tag: 'w' }] : []),
+    ...(popTimes.length ? [{ file: await makePop(dir), lead: 0.02, times: popTimes, tag: 'p' }] : []),
+  ];
+  if (sounds.length) {
+    const mixIn = [];
+    for (const snd of sounds) {
+      const input = inputs.filter((x) => x === '-i').length;
+      inputs.push('-i', path.basename(snd.file));
+      const delays = snd.times.map((s) => Math.max(0, Math.round((s - snd.lead) * 1000)));
+      audioGraph += `;[${input}:a]aresample=48000,asplit=${delays.length}${delays.map((_, k) => `[${snd.tag}${k}]`).join('')}`;
+      audioGraph += delays.map((ms, k) => `;[${snd.tag}${k}]adelay=delays=${ms}:all=1[${snd.tag}d${k}]`).join('');
+      mixIn.push(...delays.map((_, k) => `[${snd.tag}d${k}]`));
+    }
+    audioGraph += `;[pre]${mixIn.join('')}amix=inputs=${mixIn.length + 1}:duration=first:normalize=0,${LIMITER}[a]`;
   } else {
     audioGraph += `;[pre]${LIMITER}[a]`;
   }
@@ -532,20 +589,39 @@ function clipSourceFor(db, scene) {
 }
 
 /**
- * 'face' (your camera/avatar clip full frame, floating cards), 'split' (presenter on top, clip
- * half below) or 'full' (no presenter). Moving footage (screen recordings, stock clips) needs
- * the clip half; a still screenshot fits a floating card, so it keeps the face-first layout.
+ * Each point's layout in a video with a presenter: 'face' (your camera/avatar clip full frame,
+ * pop-ups and floating cards) or 'split' (you on top, its clip half below). In a face-first video
+ * a point with moving footage (a screen recording, a stock clip) is split, so the demo is seen
+ * while you stay on screen; a point may also ask for either (`scene.layout`). Your face always
+ * opens a face-first video. Photo presenters and split videos are split throughout.
  */
-export function chooseLayout(db, settings, pkg) {
+export function sceneLayouts(db, settings, pkg) {
   const mode = presenterMode(pkg);
-  if (mode === 'none') return 'full';
   const wantsFace = CLIP_VOICE.has(mode) && (pkg.presenter?.layout ?? settings.presenter.cameraLayout) === 'face';
   const moving = (s) => {
     const src = clipSourceFor(db, s);
     return src.kind === 'stock' || src.kind === 'recording' || src.asset?.kind === 'screen_recording';
   };
-  return wantsFace && !pkg.scenes.some(moving) ? 'face' : 'split';
+  return pkg.scenes.map((s, i) => (!wantsFace ? 'split' : i === 0 ? 'face' : s.layout ?? (moving(s) ? 'split' : 'face')));
 }
+
+/**
+ * 'face' (every point full face), 'split' (every point split), 'mixed' (face-first with split
+ * points for demos) or 'full' (no presenter).
+ */
+export function chooseLayout(db, settings, pkg) {
+  if (presenterMode(pkg) === 'none') return 'full';
+  const per = sceneLayouts(db, settings, pkg);
+  return per.every((l) => l === 'split') ? 'split' : per.every((l) => l === 'face') ? 'face' : 'mixed';
+}
+
+// Visuals that carry something the narration does not say (a prompt to copy, code, a comparison,
+// a real screenshot) stay as cards over your face; the rest become word-timed pop-ups.
+const CARD_VISUALS = new Set(['prompt', 'code', 'compare', 'media']);
+// Change this when the face-first edit (pop-ups, depth, split points, punch-ins) changes, so
+// renders made the old way are not reused for the new look.
+const EDITING = 'popups-depth-mixed-v1';
+const HOOK_TITLE_SECONDS = 5; // the opening title behind your head stays this long at most
 
 const assetUse = (a) => ({ kind: a.kind, name: a.original_name, origin: a.origin, license: a.license, attribution: a.attribution, usage_rights: a.usage_rights, assetId: a.id, privacy_checked: Boolean(a.privacy_checked) });
 const relWords = (ws, start) => (ws ?? []).map((w) => ({ ...w, startRel: w.start - start }));
@@ -561,9 +637,12 @@ export async function renderContent({ db, secrets, settings, contentId, jobId = 
   const mode = presenterMode(pkg);
   const withPresenter = mode !== 'none';
   const layout = chooseLayout(db, settings, pkg);
-  const face = layout === 'face';
-  if (layout === 'split' && CLIP_VOICE.has(mode) && (pkg.presenter?.layout ?? settings.presenter.cameraLayout) === 'face') log('face-first layout skipped: screen recordings and stock clips need the split layout');
+  // Face-first, alone or with split points for demos; `split`: split throughout.
+  const mixed = layout === 'mixed';
+  const face = layout === 'face' || mixed;
   const split = layout === 'split';
+  const perScene = face ? sceneLayouts(db, settings, pkg) : [];
+  if (mixed) log(`face-first with split points for demos: point${perScene.filter((l) => l === 'split').length > 1 ? 's' : ''} ${perScene.map((l, i) => (l === 'split' ? i + 1 : null)).filter(Boolean).join(', ')} show you on top and the demo below`);
   const fingerprint = sha256(canonicalJson(renderFingerprintInput(pkg, renderSettings(settings, narrationAsset, pkg))));
 
   if (!force) {
@@ -583,7 +662,17 @@ export async function renderContent({ db, secrets, settings, contentId, jobId = 
   const started = Date.now();
   try {
     assertVoiceSpeaksLanguage(settings, pkg, narrationAsset);
-    const presenterAsset = withPresenter ? presenterAssetFor(db, settings, pkg) : null;
+    let presenterAsset = withPresenter ? presenterAssetFor(db, settings, pkg) : null;
+    // Black bars around your picture (a phone used as a webcam): cropped first, so your face is
+    // placed and scaled from what is really there.
+    let bars = null;
+    if (presenterAsset && CLIP_VOICE.has(mode)) {
+      bars = await activeArea(presenterAsset.path).catch(() => null);
+      if (bars) {
+        presenterAsset = { ...presenterAsset, path: await cropToArea({ dir, file: presenterAsset.path, area: bars }) };
+        log(`black bars removed: your picture is ${bars.w}×${bars.h} inside a ${bars.iw}×${bars.ih} frame (a phone used as a webcam adds them; the phone's camera app records the full picture)`);
+      }
+    }
     let audio = await buildAudio({ db, secrets, settings, pkg, dir, contentId, jobId, narrationAsset, presenterAsset, log });
     // Your camera clip in the designed studio: you cut out (locally), the room replaced; video and voice as recorded.
     let studioUsed = false;
@@ -591,18 +680,27 @@ export async function renderContent({ db, secrets, settings, contentId, jobId = 
     // Face-first with your face high in the clip: you are moved down inside the studio, so the
     // room still fills the top of the picture (moving the whole picture left a dark band there).
     let lifted = null;
+    // Where your face is in the clip as used, measured from your outline (studio), else the set height.
+    let measuredFaceY = null;
+    // Your cut-out, frame for frame with the studio clip: text can then be set behind you.
+    let matteSrc = null;
     // A camera clip, or an avatar clip made from one (your lip-synced twin), can stand in the studio.
     if (CLIP_VOICE.has(mode) && pkg.presenter?.background === 'studio') {
       const video = audio.presenterFile ?? presenterAsset.path;
-      const faceY = pkg.presenter.focusY ?? settings.presenter.focusY;
       const size = face ? await displaySize(video) : null;
-      const lift = size ? studioLift(facePlacement({ ...size, faceY }), size.ih, faceY) : { lift: 0, faceY };
-      const studio = await studioClip({ dir, video, settings, grade: pkg.presenter.studioGrade ?? 'neutral', lift: lift.lift, log });
+      // Face-first: your face height is measured from your outline, then you are moved down as needed.
+      const autoLift = size ? (faceY) => studioLift(facePlacement({ ...size, faceY }), size.ih, faceY).lift : null;
+      const studio = await studioClip({ dir, video, settings, grade: pkg.presenter.studioGrade ?? 'neutral', autoLift, log });
       if (studio) {
         audio = { ...audio, presenterFile: studio };
         studioUsed = true;
         studioFile = studio;
-        if (lift.lift) lifted = lift;
+        matteSrc = studioMatteOf(studio);
+        const placed = studioPlacement(studio);
+        if (size && Number.isFinite(placed.faceY)) {
+          measuredFaceY = placed.faceY + (placed.lift ?? 0) / size.ih;
+          if (placed.lift) lifted = { lift: placed.lift, faceY: measuredFaceY };
+        }
       }
     }
     // What the recording itself was like (QC turns it into advice for the next take): the sound
@@ -612,6 +710,12 @@ export async function renderContent({ db, secrets, settings, contentId, jobId = 
     log(`narration ready after ${Math.round((Date.now() - started) / 1000)}s`);
     const frame = face ? faceFrame(settings) : split ? splitFrame(settings) : layoutFrame(settings);
     const canvas = split || face ? frame.canvas : VIDEO_CANVAS;
+    // Face-first with split points: those points use the split geometry (you on top, demo below).
+    const splitF = mixed ? splitFrame(settings) : null;
+    const splitWindows = [];
+    // Word-timed pop-ups and the opening title, planned per point and drawn once your head is placed.
+    const beatPlans = [];
+    let hookPlan = null;
     // The white-box hook line (face-first): the hook scene's headline, else the cover text.
     const hookLine = hookLineOf(pkg);
     // A transcript in the script's own alphabet (English recognised in Latin letters) can time
@@ -650,10 +754,17 @@ export async function renderContent({ db, secrets, settings, contentId, jobId = 
       const src = clipSourceFor(db, scene);
       if (src.asset) usedAssets.push(assetUse(src.asset));
       const duration = audio.durations[i];
-      if (split && src.kind === 'stock') {
+      // A split point of a face-first video: its clip half is encoded like a split video's, and
+      // the split picture plays over your full-frame clip for its time.
+      const splitHere = mixed && perScene[i] === 'split';
+      const sceneSplit = split || splitHere;
+      if (splitHere) splitWindows.push([t, t + duration]);
+      // Your face full frame in a face-first video with split points: the clip track gets a blank.
+      if (mixed && !splitHere) encodes.push({ gap: true, index: i, duration });
+      if (sceneSplit && src.kind === 'stock') {
         if (!src.asset || !fs.existsSync(src.asset.path)) throw conflict(`The stock clip for scene ${i + 1} is missing`, 'Pick another clip in Studio → Presenter & clips.');
         encodes.push({ stock: true, index: i, asset: src.asset, duration });
-        timings.push({ sceneId: scene.id, role: scene.role, start: t, end: t + duration, speech: audio.speech[i], narration: scene.narration, reveals: [0], clip: 'stock' });
+        timings.push({ sceneId: scene.id, role: scene.role, start: t, end: t + duration, speech: audio.speech[i], narration: scene.narration, reveals: [0], clip: 'stock', ...(face ? { layout: perScene[i] } : {}) });
         t += duration;
         continue;
       }
@@ -664,7 +775,7 @@ export async function renderContent({ db, secrets, settings, contentId, jobId = 
         if (face && i === 0 && scene.role === 'hook') {
           slideIssues.push({ sceneId: scene.id, issue: 'AI clip on the opening point is not shown: your face opens a face-first video' });
         } else {
-          if (face) {
+          if (face && !splitHere) {
             const tag = aiTag();
             faceOverlays.push({ file: src.asset.path, video: true, x: 0, y: 0, start: t, end: t + duration, fadeIn: true });
             faceOverlays.push({ file: tag.file, x: sa.left, y: sa.top + 24, start: t, end: t + duration, fadeIn: false });
@@ -680,8 +791,8 @@ export async function renderContent({ db, secrets, settings, contentId, jobId = 
       const asset = src.kind === 'visual' ? null : src.asset;
       const sourceLine = sourceLineFor(scene, pkg);
       // A cutaway (never the opening hook) shows the visual full screen; your voice goes on.
-      const cutaway = face && scene.shot === 'cutaway' && !(i === 0 && scene.role === 'hook');
-      const sceneFrame = cutaway ? null : split || face ? frame : null;
+      const cutaway = face && !splitHere && scene.shot === 'cutaway' && !(i === 0 && scene.role === 'hook');
+      const sceneFrame = cutaway ? null : splitHere ? splitF : split || face ? frame : null;
       const full = sceneSvg({ visual, settings, sourceLine, asset, frame: sceneFrame });
       for (const o of full.overflow) slideIssues.push({ sceneId: scene.id, issue: o });
       fs.writeFileSync(path.join(dir, `scene_${i}.png`), svgToPng(full.svg));
@@ -692,13 +803,13 @@ export async function renderContent({ db, secrets, settings, contentId, jobId = 
       const wordTimes = sceneScriptWords && !transcriptFits ? relWords(sceneScriptWords, t) : audio.words ? relWords(audio.words[i], t) : null;
       const times = revealTimes(visual, scene.narration, audio.speech[i], full.steps, wordTimes);
       const stepSvg = (k) => (k === times.length - 1 ? full.svg : sceneSvg({ visual, settings, sourceLine, asset, reveal: k + 1, frame: sceneFrame }).svg);
-      if (face && i === 0 && scene.role === 'hook') {
-        // The opening point: your face plus the white-box hook line (no card).
-        const hook = hookBoxSvg(hookLine);
-        if (hook.overflow) slideIssues.push({ sceneId: scene.id, issue: 'hook line longer than two lines' });
-        const file = path.join(dir, 'hook.png');
-        fs.writeFileSync(file, svgToPng(hook.svg));
-        faceOverlays.push({ file, x: (1080 - hook.w) / 2, y: frame.hookY, start: 0, end: duration, fadeIn: false });
+      // The words of this point with their times in the video (for pop-ups landing on a word).
+      const sceneWords = (sceneScriptWords && !transcriptFits ? sceneScriptWords : audio.words?.[i]) ?? null;
+      let sceneBeatCount = 0;
+      if (face && !splitHere && i === 0 && scene.role === 'hook') {
+        // The opening point: your face plus the hook line: set big behind your head when your
+        // cut-out allows it (drawn once your head is placed), else in the white box.
+        hookPlan = { sceneId: scene.id, end: duration };
       } else if (cutaway) {
         times.forEach((start, k) => {
           const file = path.join(dir, `cut_${i}_s${k}.png`);
@@ -706,42 +817,127 @@ export async function renderContent({ db, secrets, settings, contentId, jobId = 
           const end = k + 1 < times.length ? times[k + 1] : duration;
           faceOverlays.push({ file, x: 0, y: 0, start: t + start, end: t + end, fadeIn: k === 0 });
         });
-      } else if (face) {
-        // Each reveal step becomes a floating card over the upper part of the frame.
-        times.forEach((start, k) => {
-          const card = floatingCardSvg(stepSvg(k), frame.card);
-          const file = path.join(dir, `card_${i}_s${k}.png`);
-          fs.writeFileSync(file, svgToPng(card.svg));
-          const end = k + 1 < times.length ? times[k + 1] : duration;
-          faceOverlays.push({ file, x: frame.card.x - card.pad, y: frame.card.y - card.pad, start: t + start, end: t + end, fadeIn: k === 0 });
-        });
+      } else if (face && !splitHere) {
+        // A card only when the visual adds something the narration does not say (a prompt to
+        // copy, code, a comparison, a screenshot): each reveal step floats over the upper part.
+        const busy = [];
+        if (CARD_VISUALS.has(visual.type)) {
+          times.forEach((start, k) => {
+            const card = floatingCardSvg(stepSvg(k), frame.card);
+            const file = path.join(dir, `card_${i}_s${k}.png`);
+            fs.writeFileSync(file, svgToPng(card.svg));
+            const end = k + 1 < times.length ? times[k + 1] : duration;
+            faceOverlays.push({ file, x: frame.card.x - card.pad, y: frame.card.y - card.pad, start: t + start, end: t + end, fadeIn: k === 0 });
+          });
+          busy.push([t + times[0], t + duration]);
+        }
+        // Otherwise the key words, numbers and steps pop up as they are said, above your head.
+        const placed = placeBeats(sceneBeats(scene), { narration: scene.narration, start: t, end: t + duration, words: sceneWords, busy });
+        beatPlans.push(...placed.map((p) => ({ ...p, scene: i })));
+        sceneBeatCount = placed.length;
       } else {
         const steps = times.map((start, k) => {
           const file = path.join(dir, `scene_${i}_s${k}.png`);
           fs.writeFileSync(file, svgToPng(stepSvg(k)));
           return { file, start };
         });
-        encodes.push({ dir, index: i, steps, duration, settings, asset, videoRect: full.videoRect, recording: recordingPlans[i], canvas, prefix: split ? 'clip' : 'seg' });
+        // A screen recording zooms in on each moment of action (a tap, a menu, typing).
+        const zoomed = asset?.kind === 'screen_recording' && full.videoRect && recordingPlans[i] && settings.production.autoZoom !== false
+          ? { ...recordingPlans[i], ...(await zoomForRecording(asset, recordingPlans[i], full.videoRect)) } : recordingPlans[i];
+        if (zoomed?.zoom?.length > 1) log(`point ${i + 1}: your screen recording zooms in on ${zoomed.zoom.filter((v) => v.z > 1).length} moment(s) of action`);
+        encodes.push({ dir, index: i, steps, duration, settings, asset, videoRect: full.videoRect, recording: zoomed, canvas: splitHere ? splitF.canvas : canvas, prefix: sceneSplit ? 'clip' : 'seg' });
       }
-      timings.push({ sceneId: scene.id, role: scene.role, start: t, end: t + duration, speech: audio.speech[i], narration: scene.narration, reveals: times.map((x) => Math.round(x * 100) / 100), clip: src.kind, ...(cutaway ? { shot: 'cutaway' } : {}) });
+      timings.push({ sceneId: scene.id, role: scene.role, start: t, end: t + duration, speech: audio.speech[i], narration: scene.narration, reveals: times.map((x) => Math.round(x * 100) / 100), clip: src.kind, ...(cutaway ? { shot: 'cutaway' } : {}), ...(face ? { layout: perScene[i] } : {}), ...(sceneBeatCount ? { popups: sceneBeatCount } : {}) });
       t += duration;
     }
     let facePlace = null;
     // Clips fill the clip half of a split video, or the whole frame of a full-screen one.
-    const clipFrame = split ? frame : { clipH: 1920, top: 0 };
-    const clipTag = () => ({ ...aiTag(), x: sa.left, y: split ? frame.top + 16 : sa.top + 24 });
-    const encodeOne = (e) => (e.stock ? encodeStockClip({ dir, index: e.index, asset: e.asset, duration: e.duration, frame: clipFrame, tag: e.ai ? clipTag() : null }) : encodeScene(e));
+    // Clips fill the clip half of a split video (or of a split point), or the whole frame of a full-screen one.
+    const clipFrame = split ? frame : mixed ? splitF : { clipH: 1920, top: 0 };
+    const clipTag = () => ({ ...aiTag(), x: sa.left, y: split || mixed ? clipFrame.top + 16 : sa.top + 24 });
+    const encodeOne = (e) => (e.gap ? encodeGapClip({ dir, index: e.index, duration: e.duration, frame: clipFrame })
+      : e.stock ? encodeStockClip({ dir, index: e.index, asset: e.asset, duration: e.duration, frame: clipFrame, tag: e.ai ? clipTag() : null }) : encodeScene(e));
+    const popTimes = [];
+    let shape = null;
+    let depthUsed = false;
     if (face) {
-      // Your clip full frame (face a little below centre), then the cards and hook line on top.
+      // Your clip full frame (face a little below centre), then the cards, pop-ups and hook line.
       const sourceFile = audio.presenterFile ?? presenterAsset.path;
-      facePlace = facePlacement({ ...(await displaySize(sourceFile)), faceY: pkg.presenter.focusY ?? settings.presenter.focusY });
-      // Already moved down in the studio: the frame only follows your face to where it now is.
-      const place = lifted ? { shift: 0, faceY: lifted.faceY } : { shift: facePlace.shift };
-      const presenterFile = await encodePresenter({ dir, settings, pkg, asset: presenterAsset, sourceFile, total, narrationWav: path.join(dir, 'narration.wav'), frame: { presH: 1920 }, sceneStarts: timings.map((x) => x.start), faceAt: FACE_FULL_AT, ...place });
-      await composeFace({ dir, presenterFile, overlays: faceOverlays, total });
+      facePlace = facePlacement({ ...(await displaySize(sourceFile)), faceY: measuredFaceY ?? pkg.presenter.focusY ?? settings.presenter.focusY });
+      // Already moved down in the studio: the frame only follows your face to where it now is. A
+      // face measured from your outline is framed from there.
+      const place = lifted ? { shift: 0, faceY: lifted.faceY } : measuredFaceY !== null ? { shift: 0, faceY: measuredFaceY } : { shift: facePlace.shift };
+      const shot = { dir, settings, pkg, asset: presenterAsset, total, narrationWav: path.join(dir, 'narration.wav'), frame: { presH: 1920 }, sceneStarts: timings.map((x) => x.start), cutTimes: audio.cutTimes ?? [], faceAt: FACE_FULL_AT, ...place };
+      // Your matte goes through exactly the same crop and zooms, so text can sit behind you.
+      const [presenterFile, matteFinal] = await Promise.all([
+        encodePresenter({ ...shot, sourceFile }),
+        matteSrc ? encodePresenter({ ...shot, sourceFile: matteSrc, alpha: true, out: 'presenter_matte.mp4' }).catch((err) => {
+          log(`text behind you skipped (${String(err.message).slice(0, 160)})`, null, 'warn');
+          return null;
+        }) : null,
+      ]);
+      // Where your head is in the finished frame: pop-ups stay above it, the title tucks behind it.
+      shape = matteFinal ? await silhouette(matteFinal, { dir, seconds: Math.min(30, total) }).catch(() => null) : null;
+      const headTopY = shape ? Math.round(shape.headTop * 1920) : Math.round(FACE_FULL_AT * 1920 - 330);
+      const neckY = shape ? Math.round(shape.neck * 1920) : headTopY + 560;
+      const colors = settings.brand.colors;
+      const writeFrames = (name, frames) => frames.forEach((svg, k) => fs.writeFileSync(path.join(dir, `${name}_${String(k).padStart(2, '0')}.png`), svgToPng(svg)));
+      if (hookPlan) {
+        // Big behind your head, its last line tucked a little under your hair; else the white box.
+        // Only the bottom of the last line goes under your hair: the punch-in zoom lifts your head
+        // by about 7 % of its distance from the centre, and the words must stay readable then too.
+        const zoomLift = settings.presenter.jumpZoom ? Math.round(0.07 * Math.max(0, 960 - headTopY)) : 0;
+        const overlap = Math.max(10, 44 - zoomLift);
+        const title = matteFinal && shape ? depthTitle(hookLine, { w: 1080, colors, maxHeight: headTopY + overlap - (sa.top + 10) }) : null;
+        const y = title ? headTopY + overlap - title.h : null;
+        if (title && y >= sa.top + 10) {
+          writeFrames('hook_title', title.frames);
+          fs.writeFileSync(path.join(dir, 'hook_title.png'), svgToPng(title.hold));
+          // The title opens the video, then leaves your face alone (a few seconds, never the whole hook).
+          const titleEnd = Math.min(hookPlan.end, HOOK_TITLE_SECONDS);
+          const popEnd = Math.min(titleEnd, title.frames.length / BEAT_FPS);
+          faceOverlays.push({ sequence: { pattern: 'hook_title_%02d.png' }, x: 0, y, start: 0, end: popEnd, fadeIn: false, layer: 'behind' });
+          faceOverlays.push({ file: path.join(dir, 'hook_title.png'), x: 0, y, start: popEnd, end: titleEnd, fadeIn: false, layer: 'behind' });
+          depthUsed = true;
+        } else {
+          const hook = hookBoxSvg(hookLine);
+          if (hook.overflow) slideIssues.push({ sceneId: hookPlan.sceneId, issue: 'hook line longer than two lines' });
+          const file = path.join(dir, 'hook.png');
+          fs.writeFileSync(file, svgToPng(hook.svg));
+          faceOverlays.push({ file, x: (1080 - hook.w) / 2, y: frame.hookY, start: 0, end: hookPlan.end, fadeIn: false });
+        }
+      }
+      // The pop-ups: in the space between the top of the frame and your head.
+      const zoneTop = sa.top + 40;
+      const zone = { x: 72, y: zoneTop, w: 1080 - 144, h: Math.max(200, headTopY - 30 - zoneTop) };
+      const stacks = new Map();
+      beatPlans.forEach((p, n) => {
+        const stack = p.beat.kind === 'check' ? stacks.get(p.scene) ?? [] : [];
+        const next = beatPlans[n + 1];
+        // A checklist stays up between its items (no blink as the next one comes in).
+        const end = p.beat.kind === 'check' && next?.scene === p.scene && next.beat.kind === 'check' ? next.start : p.end;
+        const { frames, hold } = beatFrames(p.beat, { w: zone.w, h: zone.h, colors, stack });
+        writeFrames(`beat_${n}`, frames);
+        fs.writeFileSync(path.join(dir, `beat_${n}.png`), svgToPng(hold));
+        const popEnd = Math.min(end, p.start + frames.length / BEAT_FPS);
+        faceOverlays.push({ sequence: { pattern: `beat_${n}_%02d.png` }, x: zone.x, y: zone.y, start: p.start, end: popEnd, fadeIn: false });
+        if (end > popEnd) faceOverlays.push({ file: path.join(dir, `beat_${n}.png`), x: zone.x, y: zone.y, start: popEnd, end, fadeIn: false });
+        if (p.beat.kind === 'check') stacks.set(p.scene, [...stack, p.beat.text]);
+        popTimes.push(p.start);
+      });
+      // Split points: you on top and the demo below, played over your full-frame clip for their time.
+      let splitFile = null;
+      if (mixed) {
+        const [strip, clips] = await Promise.all([
+          encodePresenter({ ...shot, sourceFile, frame: splitF, faceAt: undefined, shift: 0, out: 'presenter_split.mp4' }),
+          mapLimit(encodes, 2, encodeOne),
+        ]);
+        splitFile = await stackSplit({ dir, presenterFile: strip, clipFiles: clips, settings, frame: splitF, total, out: 'split.mp4' });
+      }
+      await composeFace({ dir, presenterFile, overlays: faceOverlays, total, matteFile: depthUsed ? matteFinal : null, splitFile, splitWindows });
       if (lifted) log(`your face sits high in the frame: you were placed ${lifted.lift}px lower in the studio so the cards stay above your eyes`);
-      else if (facePlace.shift) log(`your face sits high in the frame: picture pushed down ${facePlace.shift}px so the cards stay above your eyes`);
-      log(`face-first video encoded: ${mode} clip full frame + ${faceOverlays.length} card/hook overlays (${total.toFixed(1)}s of video in ${Math.round((Date.now() - tScenes) / 1000)}s)`);
+      else if (facePlace.shift && measuredFaceY === null) log(`your face sits high in the frame: picture pushed down ${facePlace.shift}px so the cards stay above your eyes`);
+      log(`face-first video encoded: ${mode} clip full frame, ${beatPlans.length} pop-up(s)${depthUsed ? ', opening title behind your head' : ''}${mixed ? `, ${splitWindows.length} split point(s)` : ''} (${total.toFixed(1)}s of video in ${Math.round((Date.now() - tScenes) / 1000)}s)`);
     } else if (split) {
       // The presenter strip encodes alongside the clip half; two clip encodes at a time keep
       // memory in check on an 8 GB laptop.
@@ -773,18 +969,24 @@ export async function renderContent({ db, secrets, settings, contentId, jobId = 
     const wantSpoken = settings.production.captions.source === 'spoken' && audio.timing?.spoken;
     if (wantSpoken && !transcriptFits) log(`captions: your script text (${pkg.language === 'en' ? 'transcript not in Latin letters' : `${pkg.language} speech is not transcribed in Roman letters`})`);
     const spoken = wantSpoken && transcriptFits ? audio.timing.spoken.map(expandWords) : null;
+    // Split points of a face-first video: one line on the seam, like a split video.
+    const seamSettings = mixed ? { ...settings, production: { ...settings.production, captions: { ...settings.production.captions, maxLines: splitF.captionMaxLines } } } : null;
+    const fitsSeam = mixed ? lineFitter(seamSettings, splitF) : null;
     const cues = timings.flatMap((sc, i) => {
+      const onSeam = mixed && perScene[i] === 'split';
+      const fit = onSeam ? { maxLines: splitF.captionMaxLines, fitsLine: fitsSeam } : { maxLines: c.maxLines, fitsLine };
+      const at = (list) => (onSeam ? list.map((q) => ({ ...q, marginV: 1920 - splitF.captionBottom })) : list);
       if (spoken) {
         const said = spoken[i];
         if (!said.length) return [];
-        const chunks = chunkNarration(said.map((w) => w.text).join(' '), { maxWords: c.maxWordsPerChunk, maxCharsPerLine: c.maxCharsPerLine, maxLines: c.maxLines, fitsLine });
-        return wordTimedCues(chunks, said, sc.end);
+        const chunks = chunkNarration(said.map((w) => w.text).join(' '), { maxWords: c.maxWordsPerChunk, maxCharsPerLine: c.maxCharsPerLine, ...fit });
+        return at(wordTimedCues(chunks, said, sc.end));
       }
-      const chunks = chunkNarration(sc.narration, { maxWords: c.maxWordsPerChunk, maxCharsPerLine: c.maxCharsPerLine, maxLines: c.maxLines, fitsLine });
+      const chunks = chunkNarration(sc.narration, { maxWords: c.maxWordsPerChunk, maxCharsPerLine: c.maxCharsPerLine, ...fit });
       // Use pause-anchored word times (own recording, not whisper-aligned) when available.
       const sw = audio.timing?.scriptWords?.[i];
-      if (sw) return wordTimedCues(chunks, sw, sc.end);
-      return audio.words && audio.timing?.method === 'whisper_aligned' ? wordTimedCues(chunks, audio.words[i], sc.end) : timeChunks(chunks, sc.start, sc.speech);
+      if (sw) return at(wordTimedCues(chunks, sw, sc.end));
+      return at(audio.words && audio.timing?.method === 'whisper_aligned' ? wordTimedCues(chunks, audio.words[i], sc.end) : timeChunks(chunks, sc.start, sc.speech));
     });
     // Speaking freely is fine — but numbers from a source must be said as the source says them.
     const missingFacts = spoken ? missingSpokenFacts(pkg, spoken) : [];
@@ -798,19 +1000,23 @@ export async function renderContent({ db, secrets, settings, contentId, jobId = 
     const musicAsset = settings.production.music.enabled ? assetRow(db, settings.production.music.assetId) : null;
     if (musicAsset) usedAssets.push({ kind: 'music', name: musicAsset.original_name, origin: musicAsset.origin, license: musicAsset.license, usage_rights: musicAsset.usage_rights, assetId: musicAsset.id, platforms: parseJson(musicAsset.platforms_allowed_json, []) });
     const tMux = Date.now();
-    // Sound design (face-first): a whoosh as each card or cutaway comes in, never at the very start.
-    const sfxTimes = face && settings.production.sfx?.enabled ? faceOverlays.filter((o) => o.fadeIn && o.start > 0.3).map((o) => o.start) : [];
-    const finalPath = await finalMux({ dir, settings, total, musicAsset, frame: capFrame, sfxTimes });
+    // Sound design (face-first): a whoosh as each card, cutaway or split point comes in (never at
+    // the very start), a soft pop with each word that pops up.
+    const sfxOn = face && settings.production.sfx?.enabled;
+    const sfxTimes = sfxOn ? [...faceOverlays.filter((o) => o.fadeIn && o.start > 0.3).map((o) => o.start), ...splitWindows.map(([a]) => a).filter((a) => a > 0.3)].sort((a, b) => a - b) : [];
+    const finalPath = await finalMux({ dir, settings, total, musicAsset, frame: capFrame, sfxTimes, popTimes: sfxOn ? popTimes : [] });
     log(`captions, progress bar and loudness pass: ${Math.round((Date.now() - tMux) / 1000)}s`);
 
     const coverPath = path.join(dir, 'cover.png');
     const still = withPresenter ? await presenterStill({ dir, pkg, asset: presenterAsset, sourceFile: audio.presenterFile ?? null }) : null;
-    const cover = face ? coverFaceSvg(pkg, settings, still, pkg.cover.text) : split ? coverSplitSvg(pkg, settings, still) : coverSvg(pkg, settings);
+    // The cover frames your face where it was measured, like the video.
+    const coverPkg = measuredFaceY !== null ? { ...pkg, presenter: { ...pkg.presenter, focusY: measuredFaceY } } : pkg;
+    const cover = face ? coverFaceSvg(coverPkg, settings, still, pkg.cover.text) : split ? coverSplitSvg(pkg, settings, still) : coverSvg(pkg, settings);
     for (const o of cover.overflow ?? []) slideIssues.push({ sceneId: 'cover', issue: o });
     fs.writeFileSync(coverPath, svgToPng(cover.svg));
 
     for (const f of fs.readdirSync(dir)) {
-      if (/^(seg_\d+\.mp4|clip_\d+\.mp4|clips\.(mp4|txt)|presenter\.mp4|video\.mp4|voice_\d+\.wav|narration(_src)?\.wav|segments\.txt|fonts|scene_\d+_s\d+\.png|card_\d+_s\d+\.png|cut_\d+_s\d+\.png|whoosh\.wav|hook\.png|face_filter\.txt|face_mask\.png|studio_backdrop\.png|studio_matte\.mkv|steps_\d+\.txt|tag_avatar\.png|tag_ai\.png|cover_src\.png|narration_tight\.wav|narration_clean\.wav|presenter_tight\.mp4)$/.test(f)) fs.rmSync(path.join(dir, f), { force: true, recursive: true });
+      if (/^(seg_\d+\.mp4|clip_\d+\.mp4|clips\.(mp4|txt)|presenter(_tight|_active|_matte|_split)?\.mp4|split\.mp4|video\.mp4|voice_\d+\.wav|narration(_src)?\.wav|segments\.txt|fonts|scene_\d+_s\d+\.png|card_\d+_s\d+\.png|cut_\d+_s\d+\.png|beat_\d+(_\d+)?\.png|hook_title(_\d+)?\.png|whoosh\.wav|pop\.wav|hook\.png|face_filter\.txt|face_mask\.png|studio_backdrop\.png|studio_matte\.mkv|steps_\d+\.txt|tag_avatar\.png|tag_ai\.png|cover_src\.png|narration_tight\.wav|narration_clean\.wav|silhouette_.*\.gray)$/.test(f)) fs.rmSync(path.join(dir, f), { force: true, recursive: true });
     }
 
     const probeJson = await probe(finalPath);
@@ -829,9 +1035,10 @@ export async function renderContent({ db, secrets, settings, contentId, jobId = 
         timingCoverage: audio.timing?.coverage ?? null, timingNote: audio.timing?.note ?? null, unheardScenes: audio.timing?.unheardScenes ?? [],
         // Sentence timing from pauses: the points whose part of the recording holds no speech at all.
         unspokenScenes: audio.timing?.sentenceTiming === 'pauses' ? audio.timing.scriptWords.map((w, i) => (w ? -1 : i)).filter((i) => i >= 0) : [],
-        captionSource: spoken ? 'spoken' : 'script', tightened: audio.tightened ?? null, cleanup: audio.cleanup ?? null, recording, missingFacts, sfx: sfxTimes.length,
+        captionSource: spoken ? 'spoken' : 'script', tightened: audio.tightened ?? null, cleanup: audio.cleanup ?? null, recording: recording && bars ? { ...recording, bars: { w: bars.w, h: bars.h, iw: bars.iw, ih: bars.ih } } : recording, missingFacts, sfx: sfxTimes.length,
         transcript: audio.timing?.heardText ?? null,
-        layout: face ? 'face' : split ? 'split' : 'full', presenter: withPresenter ? { mode, assetId: presenterAsset.id, ...(facePlace ? { pushedDownPx: facePlace.shift } : {}), ...(mode === 'camera' ? { background: studioUsed ? 'studio' : 'original' } : {}) } : null,
+        layout: mixed ? 'mixed' : face ? 'face' : split ? 'split' : 'full', popups: popTimes.length, depthTitle: depthUsed,
+        presenter: withPresenter ? { mode, assetId: presenterAsset.id, ...(facePlace ? { pushedDownPx: measuredFaceY !== null || lifted ? 0 : facePlace.shift } : {}), ...(measuredFaceY !== null ? { faceY: Math.round(measuredFaceY * 1000) / 1000 } : {}), ...(shape ? { headTopY: Math.round(shape.headTop * 1920) } : {}), ...(mode === 'camera' ? { background: studioUsed ? 'studio' : 'original' } : {}) } : null,
         renderSeconds: Math.round((Date.now() - started) / 1000),
       }),
       audio.provider, JSON.stringify(assets), audio.costUsd, nowIso(), renderId

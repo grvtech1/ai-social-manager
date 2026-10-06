@@ -32,7 +32,8 @@ const HINDI_CUE = /\b(hai|hain|ka|ki|ke|ko|mein|se|aur|toh|ye|yeh|woh|nahi|kya|b
 const REACTION_END = /^(bas|nahi|nahin|hi|haan|bilkul|pakka|sach|yaar|accha|achha|theek)$/;
 
 const words = (t) => String(t).toLowerCase().replace(/[^a-z0-9'\s-]/g, ' ').split(/\s+/).filter(Boolean);
-const isVerb = (w) => VERB_WORDS.has(w) || STEM_VERB.test(w) || FORM_VERB.test(w);
+/** True for a Hinglish verb or helper (karo, milta, hai, bataunga): a spoken line ends on one. */
+export const isVerb = (w) => VERB_WORDS.has(w) || STEM_VERB.test(w) || FORM_VERB.test(w);
 const hasVerb = (t) => words(t).some(isVerb);
 
 /** Split narration into sentences, keeping each one's end mark. */

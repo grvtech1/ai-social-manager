@@ -103,3 +103,10 @@ test('a hard-clipped real audio fixture is warned about; its clean lower-level c
     assert.equal(takeVerdict(await measureTake(good)).ok, true);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('black bars: a phone picture inside a webcam frame is found; a lit person in a dark room is not', async () => {
+  const { barsFrom } = await import('../src/media/active-area.js');
+  assert.deepEqual(barsFrom({ w: 508, h: 720, x: 386, y: 0, iw: 1280, ih: 720 }), { x: 386, y: 0, w: 508, h: 720, iw: 1280, ih: 720 });
+  assert.equal(barsFrom({ w: 320, h: 1280, x: 200, y: 0, iw: 720, ih: 1280 }), null, 'too narrow for a camera picture');
+  assert.equal(barsFrom({ w: 1240, h: 720, x: 20, y: 0, iw: 1280, ih: 720 }), null, 'a dark room edge, not bars');
+});

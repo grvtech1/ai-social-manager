@@ -179,8 +179,10 @@ export function buildAss(cues, { settings, frame }) {
     if (widest > maxWidth) issues.push({ index: i, text: c.text, reason: 'wider than the safe area' });
     const lineWords = wrapped.lines.map((l) => words(l));
     const all = lineWords.flat();
+    // A caption may sit at its own height (a split point in a face-first video: on the seam); 0 = the style's.
+    const mv = Number.isFinite(c.marginV) ? Math.round(c.marginV) : 0;
     if (!cap.highlightWord || all.length < 2) {
-      return [`Dialogue: 0,${assTime(c.start)},${assTime(c.end)},Caption,,0,0,0,,${wrapped.lines.map(assEscape).join('\\N')}`];
+      return [`Dialogue: 0,${assTime(c.start)},${assTime(c.end)},Caption,,0,0,${mv},,${wrapped.lines.map(assEscape).join('\\N')}`];
     }
     // One event per spoken word: the same text, with the current word in the accent colour.
     // Real word times when the voice was measured (your recordings); otherwise estimated.
@@ -195,7 +197,7 @@ export function buildAss(cues, { settings, frame }) {
           return n === wi ? `{\\c${active}}${assEscape(t)}{\\c${normal}}` : assEscape(t);
         }).join(' '))
         .join('\\N');
-      return `Dialogue: 0,${assTime(w.start)},${assTime(w.end)},Caption,,0,0,0,,${textOut}`;
+      return `Dialogue: 0,${assTime(w.start)},${assTime(w.end)},Caption,,0,0,${mv},,${textOut}`;
     });
   });
   const marginV = H - frame.captionBottom; // split screens: the caption sits on the seam

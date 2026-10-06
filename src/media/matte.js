@@ -12,6 +12,7 @@ import { ffmpeg, locateFfmpeg, probe } from './ffmpeg.js';
 import { HAZE, darkLevel, hazeFilter } from './haze.js';
 import { STUDIO_MATCH, matchPlan, studioLightSvg } from './studio-match.js';
 import { svgToPng } from './slides.js';
+import { silhouette } from './silhouette.js';
 import { IntegrationError } from '../core/errors.js';
 import { canonicalJson, sha256, sha256File } from '../core/util.js';
 
@@ -24,7 +25,8 @@ const FPS = 30;
 // Raise this whenever the worker, the edge finish or the composition changes what a cached clip
 // looks like in a way the cache key's other parts do not already capture.
 // v4: a face-first video moves you down inside the studio (the room fills the top of the picture).
-export const STUDIO_PIPELINE_VERSION = 'studio-sdr-709-v4';
+// v5: the finished matte is kept beside the clip (text can then sit behind you).
+export const STUDIO_PIPELINE_VERSION = 'studio-sdr-709-v5';
 export const STUDIO_GRADES = Object.freeze({
   neutral: 'null',
   crisp: 'eq=contrast=1.035:saturation=1.025,unsharp=5:5:0.25',
@@ -93,26 +95,33 @@ export const studioCacheKey = (videoHash, settings, grade = 'neutral', engine = 
 const lower = (W, H, lift) => (lift ? `,pad=${W}:${H + lift}:0:${lift},crop=${W}:${H}:0:0` : '');
 
 const CACHE_MAX_BYTES = 1.5 * 1024 ** 3; // about fifteen clips; each is ~90 MB
+/** The matte kept beside a cached studio clip: `<clip>.mp4` + this. */
+export const MATTE_SUFFIX = '.matte.mkv';
+/** The kept matte of a studio clip, or null when it was made before mattes were kept. */
+export const studioMatteOf = (clip) => (clip && fs.existsSync(clip + MATTE_SUFFIX) ? clip + MATTE_SUFFIX : null);
 
 /**
  * Keep the studio cache under `maxBytes`: the least recently used clips are removed first,
- * each with its notes file; the most recent clip always stays. Notes whose clip is gone are
- * removed too. Clips still being written (`.part.mp4`) are left alone.
+ * each with its notes and matte files; the most recent clip always stays. Notes and mattes
+ * whose clip is gone are removed too. Clips still being written (`.part.mp4`) are left alone.
  * @returns {{ removed: number, freedBytes: number }}
  */
 export function pruneStudioCache(cacheDir, { maxBytes = CACHE_MAX_BYTES } = {}) {
   if (!fs.existsSync(cacheDir)) return { removed: 0, freedBytes: 0 };
   const names = fs.readdirSync(cacheDir);
   for (const note of names.filter((n) => n.endsWith('.mp4.json') && !names.includes(n.slice(0, -'.json'.length)))) fs.rmSync(path.join(cacheDir, note), { force: true });
+  for (const m of names.filter((n) => n.endsWith(MATTE_SUFFIX) && !names.includes(n.slice(0, -MATTE_SUFFIX.length)))) fs.rmSync(path.join(cacheDir, m), { force: true });
   const clips = names
     .filter((n) => n.endsWith('.mp4') && !n.endsWith('.part.mp4'))
     .map((n) => ({ file: path.join(cacheDir, n), ...fs.statSync(path.join(cacheDir, n)) }))
+    .map((c) => ({ ...c, size: c.size + (fs.existsSync(c.file + MATTE_SUFFIX) ? fs.statSync(c.file + MATTE_SUFFIX).size : 0) }))
     .sort((a, b) => b.mtimeMs - a.mtimeMs);
   // Newest first: a clip stays while the running total fits (the newest stays regardless).
   const { drop } = clips.reduce((acc, clip, i) => (i === 0 || acc.kept + clip.size <= maxBytes ? { ...acc, kept: acc.kept + clip.size } : { ...acc, drop: [...acc.drop, clip] }), { kept: 0, drop: [] });
   for (const clip of drop) {
     fs.rmSync(clip.file, { force: true });
     fs.rmSync(`${clip.file}.json`, { force: true });
+    fs.rmSync(clip.file + MATTE_SUFFIX, { force: true });
   }
   return { removed: drop.length, freedBytes: drop.reduce((a, c) => a + c.size, 0) };
 }
@@ -211,10 +220,10 @@ export function studioBackdropSvg(settings) {
 }
 
 /** The filter graph that lays you over the studio as graded by `look` (inputs: clip, matte, backdrop). */
-function plainGraph({ W, H, edge, look, lift = 0 }) {
+function plainGraph({ W, H, edge, look, lift = 0, keepMatte = false }) {
   const { erode, cut, gain, blur } = edge;
   return [
-    `[1:v]${'erosion,'.repeat(erode)}scale=${W}:${H}:flags=bicubic,framerate=fps=${FPS},lut=y='clip((val-${cut})*${gain},0,255)',gblur=sigma=${blur},format=gray${lower(W, H, lift)}[m]`,
+    `[1:v]${'erosion,'.repeat(erode)}scale=${W}:${H}:flags=bicubic,framerate=fps=${FPS},lut=y='clip((val-${cut})*${gain},0,255)',gblur=sigma=${blur},format=gray${lower(W, H, lift)}${keepMatte ? ',split=2[m][mo]' : '[m]'}`,
     `[0:v]scale=${W}:${H}:out_color_matrix=bt709:out_range=tv,format=yuv444p,setsar=1,fps=${FPS},settb=1/${FPS},setpts=N,${look},scale=in_color_matrix=bt709:in_range=tv:out_range=pc,format=rgb24${lower(W, H, lift)}[p0]`,
     '[p0][m]alphamerge[p]',
     `[2:v]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},setsar=1,format=rgb24[bg]`,
@@ -227,12 +236,12 @@ function plainGraph({ W, H, edge, look, lift = 0 }) {
  * lamp-side light laid over you, the blurred room wrapped over your outline, and a fine grain
  * over the whole picture. Extra inputs: 3 = the light layer, 4 = the backdrop blurred.
  */
-function matchedGraph({ W, H, edge, look, match, lift = 0 }) {
+function matchedGraph({ W, H, edge, look, match, lift = 0, keepMatte = false }) {
   // You and your matte move down together; the light and the room stay where they are.
   const { erode, cut, gain, blur } = edge;
   const cover = `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},setsar=1,format=gbrp`;
   return [
-    `[1:v]${'erosion,'.repeat(erode)}scale=${W}:${H}:flags=bicubic,framerate=fps=${FPS},lut=y='clip((val-${cut})*${gain},0,255)',gblur=sigma=${blur},format=gray${lower(W, H, lift)},split=2[m][m2]`,
+    `[1:v]${'erosion,'.repeat(erode)}scale=${W}:${H}:flags=bicubic,framerate=fps=${FPS},lut=y='clip((val-${cut})*${gain},0,255)',gblur=sigma=${blur},format=gray${lower(W, H, lift)},split=${keepMatte ? '3[m][m2][mo]' : '2[m][m2]'}`,
     `[0:v]scale=${W}:${H}:out_color_matrix=bt709:out_range=tv,format=yuv444p,setsar=1,fps=${FPS},settb=1/${FPS},setpts=N,${look},${match.yuv},scale=in_color_matrix=bt709:in_range=tv:out_range=pc,format=gbrp,${match.rgb}${lower(W, H, lift)}[p0]`,
     `[3:v]${cover}[lt]`,
     `[p0][lt]blend=all_mode=softlight:all_opacity=${match.light}:shortest=1[p1]`,
@@ -283,14 +292,14 @@ async function shownSize(video) {
  * also graded and lit to sit in the studio. `lift` moves you (not the room) that many pixels
  * down. Audio is kept as is.
  */
-export async function composeStudio({ dir, video, matte, backdrop, out, grade = 'neutral', colour = null, edge = 'normal', match = null, engine = 'modnet', lift = 0 }) {
+export async function composeStudio({ dir, video, matte, backdrop, out, grade = 'neutral', colour = null, edge = 'normal', match = null, engine = 'modnet', lift = 0, matteOut = null }) {
   if (!Object.hasOwn(STUDIO_GRADES, grade)) throw new IntegrationError('Unknown studio colour profile');
   // `colour`: the filter already worked out for this clip (the "clear" plan); else the grade's own.
   const look = colour ?? (grade === 'clear' ? (await clearPlan(video)).filter : STUDIO_GRADES[grade]);
   const { info, v, W, H } = await shownSize(video);
   if (['smpte2084', 'arib-std-b67'].includes(v.color_transfer)) throw new IntegrationError('The studio compositor needs an SDR recording', { hint: 'Export an SDR version of this HDR clip before adding the studio background.' });
   const edges = edgesFor(engine);
-  const frame = { W, H, edge: edges[edge] ?? edges.normal, look, lift: Math.max(0, Math.min(Math.round(lift / 2) * 2, H - 2)) };
+  const frame = { W, H, edge: edges[edge] ?? edges.normal, look, lift: Math.max(0, Math.min(Math.round(lift / 2) * 2, H - 2)), keepMatte: Boolean(matteOut) };
   // The stills loop for ever, so every still and the output are cut at the clip's length. A clip
   // with no sound (one that went through the jump cuts) gives `-shortest` nothing to stop at, and
   // the matched graph then ran on until the disk filled. Without a known length there is no match.
@@ -301,11 +310,27 @@ export async function composeStudio({ dir, video, matte, backdrop, out, grade = 
   const still = (file) => ['-loop', '1', '-framerate', String(FPS), ...(timed ? ['-t', (seconds + 0.2).toFixed(3)] : []), '-i', file];
   try {
     await ffmpeg(['-i', video, '-i', matte, ...still(backdrop), ...layers.flatMap(still), '-filter_complex', matching ? matchedGraph({ ...frame, match: matching }) : plainGraph(frame), '-map', '[v]', '-map', '0:a?',
-      '-c:v', 'libx264', '-preset', 'superfast', '-crf', '16', '-pix_fmt', 'yuv420p', '-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-c:a', 'copy', '-shortest', ...(timed ? ['-t', seconds.toFixed(3)] : []), out], { cwd: dir, timeoutMs: 30 * 60_000 });
+      '-c:v', 'libx264', '-preset', 'superfast', '-crf', '16', '-pix_fmt', 'yuv420p', '-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-c:a', 'copy', '-shortest', ...(timed ? ['-t', seconds.toFixed(3)] : []), out,
+      // The finished matte, frame for frame with the clip (full-range grey keeps 0–255 exact).
+      ...(matteOut ? ['-map', '[mo]', '-an', '-c:v', 'libx264', '-preset', 'superfast', '-crf', '10', '-pix_fmt', 'gray', ...(timed ? ['-t', seconds.toFixed(3)] : []), matteOut] : [])], { cwd: dir, timeoutMs: 30 * 60_000 });
   } finally {
     for (const file of layers) fs.rmSync(file, { force: true });
   }
   return out;
+}
+
+/**
+ * Where you were found in a studio clip and how far you were moved down: { faceY (0–1 of the
+ * recording, as measured from your outline), lift (pixels of the recording) }, or {} for a clip
+ * placed from a set face height.
+ */
+export function studioPlacement(file) {
+  try {
+    const { faceY = null, lift = null } = JSON.parse(fs.readFileSync(`${file}.json`, 'utf8'));
+    return Number.isFinite(faceY) ? { faceY, lift: Number.isFinite(lift) ? lift : 0 } : {};
+  } catch {
+    return {};
+  }
 }
 
 /** Brightness of you and of the room measured for a studio clip: { youLuma, roomLuma }, or {} when not recorded. */
@@ -322,13 +347,15 @@ export function studioStats(file) {
  * Your clip with the studio background, cached by the clip's content (a re-render with the same
  * cuts reuses it; a cached clip needs no model). Returns the clip's path, or null when the
  * model is missing and may not be downloaded here (tests, offline): the video then keeps the
- * room as recorded.
+ * room as recorded. `autoLift(faceY)`: your face height is measured from your outline once the
+ * cut-out is made, and this gives how far to move you down for it (instead of a fixed `lift`);
+ * the measurement is kept with the clip (studioPlacement).
  */
-export async function studioClip({ dir, video, settings, grade = 'neutral', lift = 0, log = () => {} }) {
+export async function studioClip({ dir, video, settings, grade = 'neutral', lift = 0, autoLift = null, log = () => {} }) {
   const cacheDir = path.join(paths.data, 'cache', 'studio');
   fs.mkdirSync(cacheDir, { recursive: true });
   const hash = await sha256File(video);
-  const cachedFor = (engine) => path.join(cacheDir, `${studioCacheKey(hash, settings, grade, engine, lift)}.mp4`);
+  const cachedFor = (engine) => path.join(cacheDir, `${studioCacheKey(hash, settings, grade, engine, autoLift ? 'auto' : lift)}.mp4`);
   const wanted = matteEngine();
   const ready = cachedFor(wanted);
   if (fs.existsSync(ready)) {
@@ -377,18 +404,29 @@ export async function studioClip({ dir, video, settings, grade = 'neutral', lift
   // Cached under the cut-out that actually made it, so a standard clip is never taken for a full-resolution one.
   const cached = cachedFor(engine);
   const tmp = `${cached.slice(0, -'.mp4'.length)}.part.mp4`;
+  const tmpMatte = `${tmp}${MATTE_SUFFIX}`;
   try {
     const edge = edgeFor(r);
     if (edge !== 'normal') log(`studio background: the room behind you is bright (${r.roomLuma} against ${r.youLuma}), edge trimmed further in`);
     // "Clear" also matches you to the studio's light, from your measured shadows, mid-tones and highlights.
     const match = grade === 'clear' ? matchPlan(r.youTones) : null;
     if (match) log(`studio background: matched to the studio light${r.youTones ? ` (your shadows ${r.youTones.shadows}, mid-tones ${r.youTones.mids}, highlights ${r.youTones.highlights} of 255)` : ''}`);
-    await composeStudio({ dir, video, matte, backdrop, out: tmp, grade, colour: plan?.filter ?? null, edge, match, engine, lift });
+    // Your face height from your outline (not a guessed one), then how far down to move you for it.
+    const shape = autoLift ? await silhouette(matte, { dir }).catch((err) => {
+      log(`studio background: could not measure where your face is (${String(err.message).slice(0, 160)})`, null, 'warn');
+      return null;
+    }) : null;
+    const placed = autoLift ? { faceY: shape?.faceY ?? null, lift: shape ? autoLift(shape.faceY) : 0 } : { faceY: null, lift };
+    if (shape) log(`studio background: your face centre is at ${Math.round(shape.faceY * 100)}% of the picture (head top ${Math.round(shape.headTop * 100)}%)${placed.lift ? `, moved down ${placed.lift}px` : ''}`);
+    await composeStudio({ dir, video, matte, backdrop, out: tmp, grade, colour: plan?.filter ?? null, edge, match, engine, lift: placed.lift, matteOut: tmpMatte });
+    // The matte first: a clip in the cache always has its matte beside it.
+    fs.renameSync(tmpMatte, cached + MATTE_SUFFIX);
     fs.renameSync(tmp, cached);
     // What was measured while cutting out, kept beside the cached clip (QC's recording advice reads it).
-    fs.writeFileSync(`${cached}.json`, JSON.stringify({ youLuma: r.youLuma ?? null, roomLuma: r.roomLuma ?? null, youTones: r.youTones ?? null, edge, matched: Boolean(match), cutout: engine }));
+    fs.writeFileSync(`${cached}.json`, JSON.stringify({ youLuma: r.youLuma ?? null, roomLuma: r.roomLuma ?? null, youTones: r.youTones ?? null, edge, matched: Boolean(match), cutout: engine, ...(placed.faceY !== null ? { faceY: placed.faceY, lift: placed.lift } : {}) }));
   } finally {
     fs.rmSync(tmp, { force: true });
+    fs.rmSync(tmpMatte, { force: true });
     fs.rmSync(matte, { force: true });
   }
   log(`studio background: ${r.frames} frames cut out and placed in the studio in ${Math.round((Date.now() - t) / 1000)}s`);

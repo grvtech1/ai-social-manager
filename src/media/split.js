@@ -44,8 +44,14 @@ export function studioLift(place, ih, faceY) {
   return { lift, faceY: lift ? faceY + lift / ih : faceY };
 }
 
-export async function encodePresenter({ dir, settings, pkg, asset, sourceFile = null, total, narrationWav, frame, sceneStarts = [], faceAt = FACE_AT, shift = 0, faceY: faceAtY = null }) {
-  const out = path.join(dir, 'presenter.mp4');
+/**
+ * Your presenter track: the photo with gentle motion, or the camera / avatar clip cropped to your
+ * face. `cutTimes`: where the jump cuts fall (the punch-in alternates on them too). `alpha`: the
+ * file is your matte, and goes through exactly the same crop and zooms (kept as exact grey), so it
+ * lines up with the picture frame for frame.
+ */
+export async function encodePresenter({ dir, settings, pkg, asset, sourceFile = null, total, narrationWav, frame, sceneStarts = [], cutTimes = [], faceAt = FACE_AT, shift = 0, faceY: faceAtY = null, out: outName = 'presenter.mp4', alpha = false }) {
+  const out = path.join(dir, outName);
   const mode = pkg.presenter.mode;
   // `faceY`: where the face is in `sourceFile` when that differs from the package (moved in the studio).
   const faceY = faceAtY ?? pkg.presenter.focusY ?? settings.presenter.focusY;
@@ -69,9 +75,10 @@ export async function encodePresenter({ dir, settings, pkg, asset, sourceFile = 
   // hold the last frame if it is a little short, and punch in 7 % on every other point — the
   // classic talking-head edit that hides cuts and keeps the eye moving.
   const src = sourceFile ?? asset.path;
-  const punch = settings.presenter.jumpZoom ? jumpZoom(w, h, sceneStarts, total) : '';
-  // Phone clips are often full-range: convert to standard range before the cards go on top.
-  const hold = `scale=out_range=tv,setsar=1,fps=${FPS},setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=${dur}`;
+  const punch = settings.presenter.jumpZoom ? jumpZoom(w, h, punchBoundaries(sceneStarts, cutTimes), total) : '';
+  // Phone clips are often full-range: convert to standard range before the cards go on top (a
+  // matte keeps its exact 0–255).
+  const hold = `${alpha ? 'format=gray,' : 'scale=out_range=tv,'}setsar=1,fps=${FPS},setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=${dur}`;
   const inputs = ['-i', src];
   let graph;
   if (shift) {
@@ -86,16 +93,17 @@ export async function encodePresenter({ dir, settings, pkg, asset, sourceFile = 
       + `[f]crop=${w}:${h - shift}:0:0,format=rgba[fc];[fc][m]alphamerge[fg];`
       + `[bg][fg]overlay=0:${shift}:shortest=1${punch},format=yuv420p`;
   } else {
-    graph = `[0:v]${faceCrop(w, h, faceY, faceAt)},${hold}${punch},format=yuv420p`;
+    graph = `[0:v]${faceCrop(w, h, faceY, faceAt)},${hold}${punch},format=${alpha ? 'gray' : 'yuv420p'}`;
   }
-  if (mode === 'avatar') {
+  if (mode === 'avatar' && !alpha) {
     const tag = avatarTagPng(dir, settings);
     const y = Math.min(h - 80, settings.production.safeArea.top + 24);
     const tagInput = shift ? 2 : 1; // after the clip (0) and, when pushed down, the mask (1)
     inputs.push('-i', tag);
     graph += `[c];[c][${tagInput}:v]overlay=${settings.production.safeArea.left}:${y},format=yuv420p`;
   }
-  await ffmpeg([...inputs, '-filter_complex', `${graph}[v]`, '-map', '[v]', ...SEG, '-t', dur, out], { cwd: dir, timeoutMs: 20 * 60_000 });
+  const seg = alpha ? [...SEG.filter((x) => x !== 'yuv420p' && x !== '-pix_fmt'), '-pix_fmt', 'gray'] : SEG;
+  await ffmpeg([...inputs, '-filter_complex', `${graph}[v]`, '-map', '[v]', ...seg, '-t', dur, out], { cwd: dir, timeoutMs: 20 * 60_000 });
   return out;
 }
 
@@ -112,7 +120,18 @@ function featherMaskSvg(w, h) {
     + `<rect width="${w}" height="${h}" fill="#fff"/><rect width="${w}" height="${FACE_FEATHER}" fill="url(#g)"/></svg>`;
 }
 
-/** Scale up 7 % during every other scene (time-based), then crop back to W×H, centred. */
+const MIN_SHOT = 1.4; // seconds: a punch-in never lasts (or waits) less than this
+
+/**
+ * Where the picture alternates between normal and punched in: every new point and every jump cut
+ * (the zoom hides the cut, the way an editor would), never two changes within MIN_SHOT.
+ */
+export function punchBoundaries(sceneStarts, cutTimes = []) {
+  const all = [...new Set([...sceneStarts, ...cutTimes].map((t) => Math.round(t * 1000) / 1000))].sort((a, b) => a - b);
+  return all.reduce((kept, t) => (!kept.length || t - kept.at(-1) >= MIN_SHOT ? [...kept, t] : kept), []);
+}
+
+/** Scale up 7 % during every other shot (time-based), then crop back to W×H, centred. */
 function jumpZoom(w, h, sceneStarts, total) {
   const ranges = [];
   for (let i = 1; i < sceneStarts.length; i += 2) ranges.push([sceneStarts[i], sceneStarts[i + 1] ?? total]);
@@ -137,48 +156,87 @@ export async function encodeStockClip({ dir, index, asset, duration, frame, tag 
   return out;
 }
 
+/**
+ * The clip half of a point that shows your face full frame in a face-first video with split
+ * points: never seen (the split picture only plays during split points), it keeps the clip
+ * track continuous.
+ */
+export async function encodeGapClip({ dir, index, duration, frame }) {
+  const out = path.join(dir, `clip_${index}.mp4`);
+  await ffmpeg(['-f', 'lavfi', '-i', `color=c=black:s=1080x${frame.clipH}:r=${FPS}:d=${duration.toFixed(3)}`, ...SEG, '-t', duration.toFixed(3), out], { cwd: dir, timeoutMs: 5 * 60_000 });
+  return out;
+}
+
 /** Concatenate clip-half segments, stack under the presenter, draw the seam line. */
-export async function stackSplit({ dir, presenterFile, clipFiles, settings, frame, total }) {
+export async function stackSplit({ dir, presenterFile, clipFiles, settings, frame, total, out = 'video.mp4' }) {
   fs.writeFileSync(path.join(dir, 'clips.txt'), clipFiles.map((f) => `file '${path.basename(f)}'`).join('\n'), 'utf8');
   await ffmpeg(['-f', 'concat', '-safe', '0', '-i', 'clips.txt', '-c', 'copy', 'clips.mp4'], { cwd: dir });
   // A faint seam line: the track of the progress bar, which finalMux draws in the accent.
   await ffmpeg(
     ['-i', path.basename(presenterFile), '-i', 'clips.mp4',
       '-filter_complex', `[0:v]setpts=PTS-STARTPTS[a];[1:v]setpts=PTS-STARTPTS[b];[a][b]vstack=inputs=2,drawbox=x=0:y=${frame.presH - 3}:w=iw:h=6:color=white@0.22:t=fill,format=yuv420p[v]`,
-      '-map', '[v]', ...SEG, '-t', total.toFixed(3), 'video.mp4'],
+      '-map', '[v]', ...SEG, '-t', total.toFixed(3), out],
     { cwd: dir, timeoutMs: 20 * 60_000 }
   );
-  return path.join(dir, 'video.mp4');
+  return path.join(dir, out);
 }
 
 /**
- * Face-first layout: your full-frame clip with timed overlays on top: floating visual cards
- * (one per reveal step) and the white-box hook line. Each overlay fades in quickly, so the
- * picture changes every few seconds while your face stays on screen.
- * @param overlays [{ file, x, y, start, end, fadeIn }]
+ * Face-first layout: your full-frame clip with timed overlays on top: floating visual cards (one
+ * per reveal step), word-timed pop-ups and the hook line. Layers, bottom to top:
+ *   the clip → `behind` overlays (text set behind you) → you again, cut out with `matteFile` →
+ *   the other overlays → `splitFile` during `splitWindows` (a point shown split: you on top, its
+ *   demo below).
+ * Without a matte, `behind` overlays are simply drawn on top.
+ * @param overlays [{ file, x, y, start, end, fadeIn, layer?, video?, sequence?: { pattern } }]
  */
-export async function composeFace({ dir, presenterFile, overlays, total }) {
+export async function composeFace({ dir, presenterFile, overlays, total, matteFile = null, splitFile = null, splitWindows = [] }) {
   const inputs = ['-i', path.basename(presenterFile)];
+  const depth = Boolean(matteFile) && overlays.some((o) => o.layer === 'behind');
+  if (depth) inputs.push('-i', path.basename(matteFile));
+  const first = inputs.filter((x) => x === '-i').length;
   // Each card PNG is decoded once and repeated in memory for its own window only (timestamps
   // shifted to its start); outside the window the overlay passes your clip through untouched.
   // (Looping the PNG inputs for the whole video decoded every card 30× a second: ~12× slower.)
   // Video overlays (AI clips shown as full-screen cutaways) are read only for their own window,
-  // looped if shorter than the point they illustrate.
+  // looped if shorter than the point they illustrate. A pop-up's entrance is a short numbered
+  // image sequence, played once from its start.
   for (const o of overlays) {
     if (o.video) inputs.push('-stream_loop', '-1', '-t', (o.end - o.start + 0.5).toFixed(3), '-i', o.file);
+    else if (o.sequence) inputs.push('-framerate', String(FPS), '-start_number', '0', '-i', o.sequence.pattern);
     else inputs.push('-framerate', String(FPS), '-i', path.basename(o.file));
   }
-  const parts = ['[0:v]setpts=PTS-STARTPTS[b0]'];
-  overlays.forEach((o, i) => {
+  const splitInput = splitFile ? first + overlays.length : -1;
+  if (splitFile) inputs.push('-i', path.basename(splitFile));
+  const behind = depth ? overlays.filter((o) => o.layer === 'behind') : [];
+  const ordered = depth ? [...behind, ...overlays.filter((o) => o.layer !== 'behind')] : overlays;
+  const parts = [depth ? '[0:v]setpts=PTS-STARTPTS,split=2[b0][you0]' : '[0:v]setpts=PTS-STARTPTS[b0]'];
+  if (depth) parts.push('[1:v]setpts=PTS-STARTPTS,format=gray[mat]', '[you0][mat]alphamerge[you]');
+  let label = 'b0';
+  ordered.forEach((o, k) => {
+    const i = overlays.indexOf(o);
     const n = Math.max(1, Math.round((o.end - o.start) * FPS));
     const fade = o.fadeIn ? `,fade=in:st=${o.start.toFixed(3)}:d=0.18:alpha=1` : '';
     const source = o.video
-      ? `[${i + 1}:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=${FPS},scale=out_range=tv,format=yuva420p,trim=duration=${(o.end - o.start).toFixed(3)},setpts=PTS-STARTPTS+${o.start.toFixed(3)}/TB`
-      : `[${i + 1}:v]format=rgba,loop=loop=${n - 1}:size=1:start=0,setpts=N/${FPS}/TB+${o.start.toFixed(3)}/TB`;
+      ? `[${first + i}:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=${FPS},scale=out_range=tv,format=yuva420p,trim=duration=${(o.end - o.start).toFixed(3)},setpts=PTS-STARTPTS+${o.start.toFixed(3)}/TB`
+      : o.sequence
+        ? `[${first + i}:v]format=rgba,setpts=N/${FPS}/TB+${o.start.toFixed(3)}/TB`
+        : `[${first + i}:v]format=rgba,loop=loop=${n - 1}:size=1:start=0,setpts=N/${FPS}/TB+${o.start.toFixed(3)}/TB`;
     parts.push(`${source}${fade}[o${i}]`);
-    parts.push(`[b${i}][o${i}]overlay=${Math.round(o.x)}:${Math.round(o.y)}:eof_action=pass:repeatlast=0[b${i + 1}]`);
+    parts.push(`[${label}][o${i}]overlay=${Math.round(o.x)}:${Math.round(o.y)}:eof_action=pass:repeatlast=0[b${k + 1}]`);
+    label = `b${k + 1}`;
+    // Once the text behind you is laid, you go back on top of it (through your matte).
+    if (depth && k + 1 === behind.length) {
+      parts.push(`[${label}][you]overlay=0:0:shortest=1[bp]`);
+      label = 'bp';
+    }
   });
-  parts.push(`[b${overlays.length}]format=yuv420p[v]`);
+  if (splitFile && splitWindows.length) {
+    const on = splitWindows.map(([a, b]) => `between(t\\,${a.toFixed(3)}\\,${(b - 0.001).toFixed(3)})`).join('+');
+    parts.push(`[${splitInput}:v]setpts=PTS-STARTPTS[sp]`, `[${label}][sp]overlay=0:0:eof_action=pass:enable='${on}'[bs]`);
+    label = 'bs';
+  }
+  parts.push(`[${label}]format=yuv420p[v]`);
   // A long overlay chain goes in a script file (Windows caps the command line at 32k characters).
   const script = path.join(dir, 'face_filter.txt');
   fs.writeFileSync(script, parts.join(';'), 'utf8');

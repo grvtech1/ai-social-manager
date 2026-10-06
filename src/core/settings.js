@@ -80,6 +80,8 @@ export const settingsSchema = z.object({
     cleanup: z.object({ enabled: z.boolean() }),
     // A soft whoosh as each card or cutaway comes in (generated here, so no licence is needed).
     sfx: z.object({ enabled: z.boolean() }),
+    // Screen recordings zoom in on each moment of action (a tap, a menu, typing).
+    autoZoom: z.boolean().default(true),
     timing: z.object({ method: z.enum(['whisper', 'estimate']), whisperModel: z.string().max(120).regex(/^[\w.-]+\/[\w.-]+$/, 'owner/model on Hugging Face') }),
     autoDraftDaysAhead: z.number().int().min(0).max(7),
     scenePadSeconds: z.number().min(0).max(1.5),

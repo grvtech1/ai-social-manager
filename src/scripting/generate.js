@@ -1,7 +1,7 @@
 // Script stage: choose AI or template drafting, apply the planned experiment, store a version.
 import { z } from 'zod';
 import { aiConfigured, describeProvider, structuredCall, untrusted, UNTRUSTED_RULE } from '../ai/llm.js';
-import { visualSchema, CLAIM_TYPES } from '../content/package-schema.js';
+import { visualSchema, BEAT_KINDS, CLAIM_TYPES, cueWords } from '../content/package-schema.js';
 import { measuredPace } from '../content/pace.js';
 import { addVersion, getItem, getVersion } from '../content/store.js';
 import { applyPresenter } from '../content/presenter.js';
@@ -34,6 +34,8 @@ const aiScriptSchema = z.object({
         visual: z.discriminatedUnion('type', aiVisual),
         claimIds: z.array(z.string().max(12)).max(5),
         delivery: z.object({ cue: z.string().max(700), energy: z.enum(['intense', 'high', 'normal', 'calm']), pace: z.enum(['fast', 'normal', 'slow']), tone: z.string().max(40) }).optional(),
+        beats: z.array(z.object({ word: z.string().min(1).max(40), text: z.string().min(1).max(28), kind: z.enum(BEAT_KINDS), label: z.string().max(36).optional() })).max(3).optional(),
+        layout: z.enum(['face', 'split']).optional(),
       })
     )
     .min(4)
@@ -116,7 +118,14 @@ function aiPrompts({ settings, memory, series, topic, idea, sources, experiment,
 function assembleAiPackage({ data, settings, topic, series, sources, provider, model, experiment, timeSensitive, language = settings.audience.language }) {
   const validSourceIds = new Set(sources.map((s) => s.id));
   const claims = data.claims.map((c) => ({ ...c, sourceIds: c.sourceIds.filter((id) => validSourceIds.has(id)) }));
-  const scenes = data.scenes.map((s) => ({ ...s, claimIds: s.claimIds.filter((id) => claims.some((c) => c.id === id)) }));
+  // A pop-up lands on a word the narration says; one that names another word is dropped, not the script.
+  const said = (s) => new Set(cueWords(s.narration).split(' '));
+  const scenes = data.scenes.map((s) => {
+    const words = said(s);
+    const beats = (s.beats ?? []).filter((b) => cueWords(b.word).split(' ').every((w) => words.has(w)));
+    const { beats: _given, ...rest } = s;
+    return { ...rest, claimIds: s.claimIds.filter((id) => claims.some((c) => c.id === id)), ...(beats.length ? { beats } : {}) };
+  });
   const cleanSources = sources.map(({ _ev, ...s }) => s);
   const disclosures = computeDisclosures({ settings, scenes, demoRequired: data.demo.required, notes: data.disclosureNotes });
   const hashtags = data.instagram.hashtags.map((h) => (h.startsWith('#') ? h : `#${h}`).replace(/\s+/g, ''));

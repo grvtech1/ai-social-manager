@@ -48,6 +48,17 @@ export const brollSchema = z.object({
   prompt: z.string().max(900).optional(),
 });
 
+// A word-timed pop-up ("beat"): `text` appears on screen the moment the narration says `word`.
+// keyword = 1–3 big words; number = a figure that counts up (with an optional label);
+// check = a ticked item (a scene's checks build a checklist); warn = a caution pill.
+export const BEAT_KINDS = ['keyword', 'number', 'check', 'warn'];
+export const beatSchema = z.object({
+  word: z.string().trim().min(1).max(40),
+  text: z.string().trim().min(1).max(28),
+  kind: z.enum(BEAT_KINDS).default('keyword'),
+  label: z.string().trim().max(36).optional(),
+});
+
 export const sceneSchema = z.object({
   id: z.string().regex(/^[a-z0-9-]{1,12}$/),
   role: z.enum(['hook', 'context', 'demo', 'explanation', 'takeaway', 'cta']),
@@ -58,6 +69,11 @@ export const sceneSchema = z.object({
   // Face-first videos: "cutaway" shows this point's visual full screen while your voice goes on
   // (screen steps, long reads); omitted = your face with the visual as a floating card.
   shot: z.enum(['face', 'cutaway']).optional(),
+  // Face-first videos: pop-ups for this point; omitted = taken from its visual, numbers and stressed words.
+  beats: z.array(beatSchema).max(4).optional(),
+  // Face-first videos: "split" shows you on top and this point's clip below (a demo); omitted =
+  // split for screen recordings and stock clips, your face full frame otherwise.
+  layout: z.enum(['face', 'split']).optional(),
   // A ready-to-paste prompt for an AI clip of this point (written with the script).
   aiPrompt: z.string().max(900).optional(),
   // How to say it (shown in the teleprompter, never on screen): `cue` is the narration marked
@@ -72,6 +88,12 @@ export const sceneSchema = z.object({
   if (scene.delivery?.cue && cueWords(scene.delivery.cue) !== cueWords(scene.narration)) {
     ctx.addIssue({ code: 'custom', path: ['delivery', 'cue'], message: 'The delivery cue must say exactly the narration (only / // and *stress* marks added)' });
   }
+  const said = new Set(cueWords(scene.narration).split(' '));
+  (scene.beats ?? []).forEach((b, i) => {
+    if (!cueWords(b.word).split(' ').every((w) => said.has(w))) {
+      ctx.addIssue({ code: 'custom', path: ['beats', i, 'word'], message: `"${b.word}" is not in this point's narration: a pop-up appears on a word you say` });
+    }
+  });
 });
 
 /** The words of a narration or a delivery cue, without marks or punctuation (for comparing them). */
@@ -218,7 +240,8 @@ export function renderFingerprintInput(pkg, renderSettings) {
     language: pkg.language,
     // Presenter and clip choices only enter the fingerprint when used, so existing full-screen
     // renders stay reusable.
-    scenes: pkg.scenes.map((s) => ({ id: s.id, narration: s.narration, visual: s.visual, ...(s.broll ? { broll: s.broll } : {}) })),
+    // Pop-ups come from `beats`, else from the stressed words of the delivery cue; layout per point.
+    scenes: pkg.scenes.map((s) => ({ id: s.id, narration: s.narration, visual: s.visual, ...(s.broll ? { broll: s.broll } : {}), ...(s.beats ? { beats: s.beats } : {}), ...(s.layout ? { layout: s.layout } : {}), ...(s.delivery?.cue ? { cue: s.delivery.cue } : {}) })),
     ...(pkg.presenter && pkg.presenter.mode !== 'none' ? { presenter: pkg.presenter } : {}),
     cover: pkg.cover,
     disclosures: { illustrativeVisuals: pkg.disclosures.illustrativeVisuals, aiGeneratedVisuals: pkg.disclosures.aiGeneratedVisuals },

@@ -10,6 +10,7 @@ import { audioStats, ffmpeg, probe } from './ffmpeg.js';
 import { darkLevel } from './haze.js';
 import { levelSpread, levelWindows } from './silence.js';
 import { displaySize } from './split.js';
+import { activeArea } from './active-area.js';
 import { recordingAdvice } from '../qc/recording.js';
 
 export const TAKE = Object.freeze({ maxLongSide: 1920, minLongSide: 1280, minFps: 24, maxFps: 60, minSeconds: 3, maxSeconds: 120 });
@@ -91,8 +92,10 @@ export async function measureTake(file) {
     const failed = settled.find((s) => s.status === 'rejected');
     if (failed) throw failed.reason;
     const [dark, light, voice] = settled.map((s) => s.value);
+    // Black bars (a phone used as a webcam): only the picture inside them counts. Advice only.
+    const bars = await activeArea(file).catch(() => null);
     return {
-      width, height, fps: clipFps(video), seconds: Number(info.format?.duration), codec: video.codec_name ?? null,
+      width, height, ...(bars ? { bars: { w: bars.w, h: bars.h } } : {}), fps: clipFps(video), seconds: Number(info.format?.duration), codec: video.codec_name ?? null,
       sizeMb: Math.round(fs.statSync(file).size / 1e5) / 10, hasAudio, dark: Number.isFinite(dark) ? dark : null, ...light,
       ...(voice ?? { rawLufs: null, speechDb: null, floorDb: null }),
     };
@@ -109,7 +112,7 @@ export function clearTakeLeftovers() {
   return left.length;
 }
 
-const ORDER = ['upright', 'no_sound', 'overload', 'unmeasured', 'haze', 'backlight', 'quiet', 'noise', 'size', 'fps', 'low_res', 'short'];
+const ORDER = ['bars', 'upright', 'no_sound', 'overload', 'unmeasured', 'haze', 'backlight', 'quiet', 'noise', 'size', 'fps', 'low_res', 'short'];
 
 /**
  * Good to record, or what to change first: { ok, advice: [{ id, issue, fix }], measured }.
@@ -128,10 +131,15 @@ export function takeVerdict(m, { setup = true } = {}) {
     m.hasAudio && ![m.rawLufs, m.truePeakDbfs, m.speechDb, m.floorDb].every(Number.isFinite) ? 'sound' : null,
   ].filter(Boolean);
   if (missing.length) out.push({ id: 'unmeasured', issue: `${missing.join(' and ')} could not be fully checked`, fix: 'Record about 5 seconds, say a line out loud, then pause briefly. Play it back to check focus and sound before recording the full video.' });
+  // The picture inside black bars is what you recorded: an upright picture there was held upright.
+  const shown = m.bars ? { w: m.bars.w, h: m.bars.h } : { w: m.width, h: m.height };
+  if (m.bars) {
+    out.push({ id: 'bars', issue: `the video has black bars: your picture is only ${shown.w}×${shown.h} inside ${m.width}×${m.height} (a phone used as a webcam does this)`, fix: 'It still works (the render crops the bars), but it is soft. Record in the phone\'s own camera app at 1080p and upload that file for a sharp video.' });
+  }
   if (setup) {
-    if (m.width > m.height) out.push({ id: 'upright', issue: 'the phone was held sideways', fix: 'Hold the phone upright: the video is vertical.' });
+    if (shown.w > shown.h) out.push({ id: 'upright', issue: 'the phone was held sideways', fix: 'Hold the phone upright: the video is vertical.' });
     if (long > TAKE.maxLongSide) out.push({ id: 'size', issue: `it was recorded at ${m.width}×${m.height}${long >= 3840 ? ' (4K)' : ''}`, fix: 'Set the camera to 1080p at 30 fps: bigger files are slow to upload, and a one-minute 4K take passes the 600 MB upload limit.' });
-    if (long < TAKE.minLongSide) out.push({ id: 'low_res', issue: `the picture is small (${m.width}×${m.height})`, fix: 'Use the phone\'s main camera at 1080p for a sharp face.' });
+    if (!m.bars && long < TAKE.minLongSide) out.push({ id: 'low_res', issue: `the picture is small (${m.width}×${m.height})`, fix: 'Use the phone\'s main camera at 1080p for a sharp face.' });
     if (Number.isFinite(m.fps) && (m.fps < TAKE.minFps || m.fps > TAKE.maxFps)) out.push({ id: 'fps', issue: `it was recorded at ${Math.round(m.fps)} frames a second`, fix: 'Set the camera to 30 fps.' });
     if (m.seconds < TAKE.minSeconds) out.push({ id: 'short', issue: 'the test take is shorter than 3 seconds', fix: 'Record about 5 seconds and say a line out loud, the way you will in the video.' });
   }

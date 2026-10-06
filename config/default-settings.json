@@ -92,7 +92,8 @@
     },
     "sfx": {
       "enabled": true
-    }
+    },
+    "autoZoom": true
   },
   "contentMix": {
     "tutorial": 60,

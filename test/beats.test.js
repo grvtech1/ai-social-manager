@@ -1,0 +1,83 @@
+// Word-timed pop-ups: what pops (own beats, else the visual, numbers and stressed words), when
+// (on the spoken word, never crowded, never under a card) and how it is drawn.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import './helpers.js';
+import { autoBeats, beatFrames, parseFigure, placeBeats, sceneBeats, stressedWords } from '../src/media/beats.js';
+import { sceneSchema } from '../src/content/package-schema.js';
+
+const scene = (narration, visual, cue = null, role = 'explanation') => ({ id: 's1', role, narration, visual, claimIds: [], ...(cue ? { delivery: { cue } } : {}) });
+const colors = { accent: '#22d3ee', success: '#34D399', warning: '#FBBF24' };
+
+test('stressed words come from the cue, each with the word after it', () => {
+  assert.deepEqual(stressedWords('Seedha pip install *mat* karna. / *Ruko*, // ye *80* se'), [
+    { word: 'mat', next: 'karna' }, { word: 'Ruko', next: null }, { word: '80', next: 'se' },
+  ]);
+  assert.deepEqual(stressedWords(null), []);
+});
+
+test('a stat counts up on the number said, steps tick off, a short title pops', () => {
+  const stat = autoBeats(scene('Format chuno, 80 se zyada languages milti hain.', { type: 'stat', value: '80+', label: 'languages' }));
+  assert.deepEqual(stat[0], { word: '80', text: '80+', kind: 'number', label: 'languages' });
+  const flow = autoBeats(scene('Settings kholo, phir Personalization pe jao.', { type: 'flow', steps: ['Settings', 'Personalization'] }));
+  assert.deepEqual(flow.map((b) => [b.kind, b.text]), [['check', 'Settings'], ['check', 'Personalization']]);
+  const title = autoBeats(scene('Iska naam hai Custom Instructions.', { type: 'title', headline: 'Custom Instructions' }));
+  assert.equal(title[0].text, 'Custom Instructions');
+});
+
+test('stressed words pop, but never verbs, reactions, question words or the hook', () => {
+  const s = scene('Rule simple hai, test pass karo. Bas.', { type: 'cta', headline: 'x' }, 'Rule *simple* hai, / test pass *karo*. // *Bas*.');
+  assert.deepEqual(autoBeats(s).map((b) => b.text), ['simple']);
+  assert.deepEqual(autoBeats(scene('Ye kya hai?', { type: 'title', headline: 'Kya?' }, 'Ye *kya* hai?')), []);
+  assert.deepEqual(autoBeats(scene('Tumhe time nahi?', { type: 'title', headline: 'Time' }, 'Tumhe *time* nahi?', 'hook')), []);
+  // A stressed word that means little alone takes the next word with it.
+  assert.equal(autoBeats(scene('Seedha install mat karna.', { type: 'cta', headline: 'x' }, 'Seedha install *mat* karna.'))[0].text, 'mat karna');
+});
+
+test("a scene's own beats win over derived ones", () => {
+  const own = [{ word: 'ctc', text: '₹12 LAKH', kind: 'number' }];
+  assert.equal(sceneBeats({ ...scene('Tumhara CTC hai.', { type: 'title', headline: 'CTC' }), beats: own }), own);
+});
+
+test('beats land on their spoken word, keep apart, and skip a busy card window', () => {
+  const words = ['Settings', 'kholo,', 'phir', 'Personalization', 'pe', 'jao,', 'aur', 'Customization', 'on', 'karo.'].map((text, i) => ({ text, start: 10 + i * 0.5, end: 10.4 + i * 0.5 }));
+  const beats = [{ word: 'settings', text: 'Settings', kind: 'check' }, { word: 'personalization', text: 'P', kind: 'check' }, { word: 'customization', text: 'C', kind: 'check' }];
+  const placed = placeBeats(beats, { narration: words.map((w) => w.text).join(' '), start: 10, end: 15.5, words });
+  assert.deepEqual(placed.map((p) => p.beat.text), ['Settings', 'P', 'C']);
+  assert.ok(Math.abs(placed[1].start - (11.5 - 0.08)) < 1e-9, 'a hair before "Personalization"');
+  assert.ok(placed[0].end < placed[1].start, 'each holds until just before the next');
+  // Personalization (1.5 s after Settings) is kept, Customization 2 s later too; a beat 0.5 s after the last is dropped.
+  const crowded = placeBeats([beats[0], { word: 'kholo', text: 'K', kind: 'keyword' }], { narration: 'Settings kholo', start: 10, end: 12, words: words.slice(0, 2) });
+  assert.deepEqual(crowded.map((p) => p.beat.text), ['Settings']);
+  const busy = placeBeats(beats, { narration: words.map((w) => w.text).join(' '), start: 10, end: 15.5, words, busy: [[11, 13]] });
+  assert.deepEqual(busy.map((p) => p.beat.text), ['Settings', 'C']);
+});
+
+test('without word times a beat is placed by its position in the narration', () => {
+  const placed = placeBeats([{ word: 'podcast', text: 'podcast', kind: 'keyword' }], { narration: 'Notes ko podcast bana do aur suno', start: 0, end: 4 });
+  assert.equal(placed.length, 1);
+  assert.ok(placed[0].start > 0.5 && placed[0].start < 2);
+});
+
+test('numbers count up to their own value, keeping prefix and suffix', () => {
+  assert.deepEqual(parseFigure('₹12.5L'), { prefix: '₹', value: 12.5, decimals: 1, grouped: false, suffix: 'L' });
+  assert.equal(parseFigure('CHECK'), null);
+  const { frames, hold } = beatFrames({ word: '80', text: '80+', kind: 'number' }, { w: 900, h: 400, colors });
+  assert.ok(frames.length >= 10);
+  assert.match(frames[0], />\d+\+</);
+  assert.match(frames.at(-1), />80\+</);
+  assert.match(hold, />80\+</);
+  // A checklist keeps earlier items and slides the newest one in.
+  const check = beatFrames({ word: 'b', text: 'Memory', kind: 'check' }, { w: 900, h: 400, colors, stack: ['Settings'] });
+  assert.match(check.hold, />Settings</);
+  assert.match(check.hold, />Memory</);
+  assert.match(check.frames[0], /opacity="0\.15"/);
+});
+
+test('a written beat must sit on a word of the narration', () => {
+  const base = { id: 's1', role: 'explanation', narration: 'Tumhara CTC 12 lakh hai.', visual: { type: 'title', headline: 'CTC' }, claimIds: [] };
+  assert.equal(sceneSchema.safeParse({ ...base, beats: [{ word: 'CTC', text: '₹12 LAKH', kind: 'number' }] }).success, true);
+  const bad = sceneSchema.safeParse({ ...base, beats: [{ word: 'salary', text: 'X' }] });
+  assert.equal(bad.success, false);
+  assert.match(bad.error.issues[0].message, /not in this point's narration/);
+});

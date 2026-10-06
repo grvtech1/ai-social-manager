@@ -31,6 +31,12 @@ export const HUMAN_STYLE_RULES = [
   '- Spoken Hinglish, the way friends talk: dekho, ruko, socho, bas, seedha, asli, yahi, pakka, "hai na?". Tool and tech words stay English (prompt, install, error). No textbook Hindi (kripya, prayog karein, uprokt, atah, vartaman) and no whole English sentences. One form of address per video ("tum").',
   '- For every scene write delivery: cue = the narration word for word, adding " / " for a short pause, " // " for a long pause (before a reveal, after a question) and *one stressed word* per sentence (the contrast, the warning or the number: *mat*, *sirf*, *pehle*, *isi*); energy = intense (hook, the rule), high (setup, reveal), normal (steps), calm (a reassuring line); pace = fast (hook), slow (steps, the rule), else normal; tone in 1–3 words (warning, curious, step by step, reveal, relief, firm, smile).',
   '- The energy curve: start intense, a calm clear middle for the steps, rise at the reveal, land the rule slowly, end warm. Pause before the payoff word, not after it ("aur error // *gayab*").',
+  '',
+  'ON SCREEN (the edit: your face full frame, the key words popping up above your head as you say them)',
+  '- For each point (not the hook) write 1–2 beats: what pops up the instant it is said. kind "number" = the key figure (text "₹12 LAKH", "80+", label 1–4 words: what it counts); "keyword" = the key term, tool or idea in 1–3 words ("Custom Instructions", "free plan"); "check" = a step being done, one per step ("Settings", "Personalization"); "warn" = a caution in 1–3 words ("pip install mat"). `word` is the exact narration word it lands on. Never a sentence, never a copy of the caption line.',
+  '- The hook headline is shown big behind your head: 2–6 strong words.',
+  '- Use a visual card only for what the viewer must read and you do not say aloud: a prompt to copy (prompt), a command or code (code), a side-by-side (compare). Everything else is said by you and shown as beats.',
+  '- Steps someone follows on a screen are a demo: role "demo", layout "split" (you on top, your screen recording below), and demo.instructions says exactly what to record (what to open, tap, type). Show the real screen, never a picture of it.',
 ].join('\n');
 
 export const bannedPhraseCount = () => AI_TELLS.length;
