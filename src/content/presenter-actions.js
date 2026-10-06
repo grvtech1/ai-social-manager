@@ -54,11 +54,12 @@ function assetOfKind(db, id, kinds) {
   return a;
 }
 
-export function setPresenter(db, settings, contentId, { mode, assetId = null, focusY = null, background = null, studioGrade = null }) {
+export function setPresenter(db, settings, contentId, { mode, assetId = null, focusY = null, background = null, studioGrade = null, backdropAssetId = null }) {
   if (!PRESENTER_MODES.includes(mode)) throw invalid('Choose none, photo, camera or avatar');
   if (background !== null && background !== undefined && !['original', 'studio'].includes(background)) throw invalid('Background must be original or studio');
   if (studioGrade !== null && !STUDIO_GRADE_NAMES.includes(studioGrade)) throw invalid('Choose a valid studio colour profile');
   if (assetId) assetOfKind(db, assetId, [PRESENTER_KIND[mode]]);
+  if (backdropAssetId) assetOfKind(db, backdropAssetId, ['studio_backdrop']);
   if (mode === 'photo' && !assetId && !settings.presenter.photoAssetId) throw invalid('Upload your photo first (Setup → Presenter, or here)');
   const pkg = current(db, contentId);
   const face = focusY === null || focusY === undefined ? pkg.presenter?.focusY ?? settings.presenter.focusY : Math.min(1, Math.max(0, Number(focusY)));
@@ -67,7 +68,7 @@ export function setPresenter(db, settings, contentId, { mode, assetId = null, fo
   const bg = mode === 'camera' ? background ?? pkg.presenter?.background ?? settings.presenter.background : mode === 'avatar' ? background ?? pkg.presenter?.background : undefined;
   // An avatar clip made with your cloned voice is disclosed as a synthetic voice.
   const clonedVoice = mode === 'avatar' && assetId ? parseJson(db.get('SELECT meta_json FROM assets WHERE id = ?', assetId)?.meta_json, {})?.voice === 'clone' : false;
-  const next = applyPresenter(pkg, { mode, assetId, focusY: face, background: bg, studioGrade, clonedVoice }, { ownVoice: hasOwnNarration(db, contentId) });
+  const next = applyPresenter(pkg, { mode, assetId, focusY: face, background: bg, studioGrade, clonedVoice, ...(backdropAssetId ? { backdrop: { assetId: backdropAssetId } } : {}) }, { ownVoice: hasOwnNarration(db, contentId) });
   return saveAndRender(db, settings, contentId, next, `Presenter: ${mode}`);
 }
 

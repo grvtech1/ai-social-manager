@@ -70,9 +70,11 @@ export function applyPresenter(pkg, presenter, { ownVoice = false } = {}) {
   const twin = mode === 'avatar' && presenter.clonedVoice === true;
   const background = mode === 'camera' || twin ? presenter.background ?? prev.background : mode === 'avatar' ? presenter.background : undefined;
   const studioGrade = voiceFromClip && background ? presenter.studioGrade ?? prev.studioGrade ?? 'neutral' : undefined;
+  // Your own studio photo stays with the video while it is in the studio.
+  const backdrop = background === 'studio' ? presenter.backdrop ?? prev.backdrop : undefined;
   const next = {
     ...pkg,
-    presenter: { mode, assetId: mode === 'none' ? null : presenter.assetId ?? null, focusY: presenter.focusY ?? 0.4, ...(layout ? { layout } : {}), ...(background ? { background } : {}), ...(studioGrade ? { studioGrade } : {}) },
+    presenter: { mode, assetId: mode === 'none' ? null : presenter.assetId ?? null, focusY: presenter.focusY ?? 0.4, ...(layout ? { layout } : {}), ...(background ? { background } : {}), ...(studioGrade ? { studioGrade } : {}), ...(backdrop ? { backdrop } : {}) },
   };
   return withDisclosures(next, {
     syntheticPresenter: mode === 'avatar',

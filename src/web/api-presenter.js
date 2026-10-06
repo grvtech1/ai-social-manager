@@ -87,7 +87,7 @@ export function registerPresenter(router, ctx) {
 
   router.post('/api/content/:id/presenter', async (req, res, { id }) => {
     const b = await readJson(req);
-    ok(res, setPresenter(db, getSettings(), id, { mode: String(b.mode ?? ''), assetId: b.assetId || null, focusY: b.focusY ?? null, background: b.background ? String(b.background) : null, studioGrade: b.studioGrade ?? null }));
+    ok(res, setPresenter(db, getSettings(), id, { mode: String(b.mode ?? ''), assetId: b.assetId || null, focusY: b.focusY ?? null, background: b.background ? String(b.background) : null, studioGrade: b.studioGrade ?? null, backdropAssetId: b.backdropAssetId ? String(b.backdropAssetId) : null }));
   });
 
   router.post('/api/content/:id/clips', async (req, res, { id }) => {

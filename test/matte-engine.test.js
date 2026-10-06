@@ -39,6 +39,15 @@ test('its clips are cached apart from the standard cut-out, whose keys stay as t
   assert.notEqual(studioCacheKey('abc', s, 'clear', 'rvm'), studioCacheKey('abc', s, 'clear'));
 });
 
+test('a studio photo of your own is part of the cache key; without one the keys stay as they were', () => {
+  const s = defaultSettings();
+  assert.deepEqual(studioCacheInput('abc', s, 'neutral', 'rvm', 0, null), studioCacheInput('abc', s, 'neutral', 'rvm'));
+  const photo = studioCacheInput('abc', s, 'neutral', 'rvm', 0, 'f00d');
+  assert.equal(photo.backdrop, 'photo:f00d');
+  assert.notEqual(studioCacheKey('abc', s, 'neutral', 'rvm', 0, 'f00d'), studioCacheKey('abc', s, 'neutral', 'rvm'));
+  assert.notEqual(studioCacheKey('abc', s, 'neutral', 'rvm', 0, 'f00d'), studioCacheKey('abc', s, 'neutral', 'rvm', 0, 'beef'));
+});
+
 async function clipIn(dir, colour) {
   const clip = path.join(dir, 'me.mp4');
   await ffmpeg(['-f', 'lavfi', '-i', `color=c=${colour}:s=360x640:r=30:d=1.5`, '-f', 'lavfi', '-i', 'sine=frequency=220:duration=1.5', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', clip]);

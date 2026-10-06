@@ -77,19 +77,39 @@ export function edgeFor({ youLuma = null, roomLuma = null } = {}) {
  * filter, the backdrop, the matte settings, the edge finishes and the rule that picks one, the
  * model, the pipeline version and how far you were moved down (`lift`). A change to any of them
  * gives a new key, so a clip cut out under an older look is never reused for a new one.
+ * `photoHash`: the sha256 of your own studio photo, when the video uses one.
  */
-export function studioCacheInput(videoHash, settings, grade = 'neutral', engine = 'modnet', lift = 0) {
+export function studioCacheInput(videoHash, settings, grade = 'neutral', engine = 'modnet', lift = 0, photoHash = null) {
   if (!Object.hasOwn(STUDIO_GRADES, grade)) throw new IntegrationError('Unknown studio colour profile');
   const filter = grade === 'clear' ? { after: STUDIO_GRADES.clear, haze: HAZE, match: STUDIO_MATCH } : STUDIO_GRADES[grade];
   const edges = { ...edgesFor(engine), brightRoom: BRIGHT_ROOM, glaringRoom: GLARING_ROOM };
+  const backdrop = photoHash ? `photo:${photoHash}` : studioBackdropSvg(settings);
   // The MODNet entry is exactly what it was before the full-resolution cut-out existed, so
   // clips already in the cache keep their keys.
   return engine === 'rvm'
-    ? { videoHash, grade, filter, backdrop: studioBackdropSvg(settings), matte: RVM, edges, model: RVM_MODEL, engine, pipeline: STUDIO_PIPELINE_VERSION, ...(lift ? { lift } : {}) }
-    : { videoHash, grade, filter, backdrop: studioBackdropSvg(settings), matte: MATTE, edges, model: MATTE_MODEL, pipeline: STUDIO_PIPELINE_VERSION, ...(lift ? { lift } : {}) };
+    ? { videoHash, grade, filter, backdrop, matte: RVM, edges, model: RVM_MODEL, engine, pipeline: STUDIO_PIPELINE_VERSION, ...(lift ? { lift } : {}) }
+    : { videoHash, grade, filter, backdrop, matte: MATTE, edges, model: MATTE_MODEL, pipeline: STUDIO_PIPELINE_VERSION, ...(lift ? { lift } : {}) };
 }
 
-export const studioCacheKey = (videoHash, settings, grade = 'neutral', engine = 'modnet', lift = 0) => sha256(canonicalJson(studioCacheInput(videoHash, settings, grade, engine, lift))).slice(0, 32);
+export const studioCacheKey = (videoHash, settings, grade = 'neutral', engine = 'modnet', lift = 0, photoHash = null) => sha256(canonicalJson(studioCacheInput(videoHash, settings, grade, engine, lift, photoHash))).slice(0, 32);
+
+// A photo of a real studio is a sharp picture of a room: behind a person filmed with a phone it
+// is softened a little, like the shallow depth of field of a camera focused on the face.
+const PHOTO_DEPTH_BLUR = 4;
+
+/**
+ * The studio behind you, as a 1080×1920 PNG in `dir`: your own studio photo (filled to the
+ * frame, softly out of focus) when given, else the designed studio.
+ */
+export async function backdropImage({ dir, settings, file = null }) {
+  const out = path.join(dir, 'studio_backdrop.png');
+  if (!file) {
+    fs.writeFileSync(out, svgToPng(studioBackdropSvg(settings)));
+    return out;
+  }
+  await ffmpeg(['-y', '-i', file, '-frames:v', '1', '-vf', `scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,gblur=sigma=${PHOTO_DEPTH_BLUR},format=rgb24`, out], { cwd: dir });
+  return out;
+}
 
 /** Moves a layer `lift` pixels down inside W×H (the rows that come in on top are empty). */
 const lower = (W, H, lift) => (lift ? `,pad=${W}:${H + lift}:0:${lift},crop=${W}:${H}:0:0` : '');
@@ -351,11 +371,12 @@ export function studioStats(file) {
  * cut-out is made, and this gives how far to move you down for it (instead of a fixed `lift`);
  * the measurement is kept with the clip (studioPlacement).
  */
-export async function studioClip({ dir, video, settings, grade = 'neutral', lift = 0, autoLift = null, log = () => {} }) {
+export async function studioClip({ dir, video, settings, grade = 'neutral', lift = 0, autoLift = null, backdropFile = null, log = () => {} }) {
   const cacheDir = path.join(paths.data, 'cache', 'studio');
   fs.mkdirSync(cacheDir, { recursive: true });
   const hash = await sha256File(video);
-  const cachedFor = (engine) => path.join(cacheDir, `${studioCacheKey(hash, settings, grade, engine, autoLift ? 'auto' : lift)}.mp4`);
+  const photoHash = backdropFile ? await sha256File(backdropFile) : null;
+  const cachedFor = (engine) => path.join(cacheDir, `${studioCacheKey(hash, settings, grade, engine, autoLift ? 'auto' : lift, photoHash)}.mp4`);
   const wanted = matteEngine();
   const ready = cachedFor(wanted);
   if (fs.existsSync(ready)) {
@@ -373,8 +394,8 @@ export async function studioClip({ dir, video, settings, grade = 'neutral', lift
     log('studio background skipped: the cut-out model is not downloaded');
     return null;
   }
-  const backdrop = path.join(dir, 'studio_backdrop.png');
-  fs.writeFileSync(backdrop, svgToPng(studioBackdropSvg(settings)));
+  const backdrop = await backdropImage({ dir, settings, file: backdropFile });
+  if (backdropFile) log('studio background: your own studio photo, softly out of focus');
   const matte = path.join(dir, 'studio_matte.mkv');
   const t = Date.now();
   // A hazy clip is cleared before the cut-out too: the model finds hair and shoulders more

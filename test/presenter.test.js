@@ -21,7 +21,7 @@ import { chooseLayout, renderContent, sceneLayouts } from '../src/media/render.j
 import { humanChecks, runQc } from '../src/qc/run.js';
 import { contentChecks } from '../src/qc/checks.js';
 import { veoPrompt } from '../src/content/veo-prompt.js';
-import { composeStudio, studioBackdropSvg, studioClip } from '../src/media/matte.js';
+import { backdropImage, composeStudio, studioBackdropSvg, studioClip } from '../src/media/matte.js';
 import { ffmpeg, ffmpegVersion, probe } from '../src/media/ffmpeg.js';
 import { newId, nowIso, sha256File } from '../src/core/util.js';
 
@@ -365,12 +365,27 @@ test('studio background: you over the designed studio through the matte; a per-v
   const you = await lumaAt(out, 1, 352, 632);
   const room = await lumaAt(out, 1, 20, 300);
   assert.ok(you > 70 && room < 55, `inside the matte: you (${you.toFixed(0)}); outside: the studio (${room.toFixed(0)})`);
+  // A real studio photo of your own (any shape): filled to the frame, softly out of focus behind you.
+  const photo = path.join(dir, 'my-studio.png');
+  await ffmpeg(['-f', 'lavfi', '-i', 'color=c=0xe8d8a0:s=720x1280', '-frames:v', '1', photo]);
+  const plate = await backdropImage({ dir, settings, file: photo });
+  const ps = (await probe(plate)).streams.find((x) => x.codec_type === 'video');
+  assert.deepEqual([ps.width, ps.height], [1080, 1920]);
+  const inPhoto = await composeStudio({ dir, video: clip, matte, backdrop: plate, out: path.join(dir, 'studio-photo.mp4') });
+  assert.ok(await lumaAt(inPhoto, 1, 20, 300) > 170, 'the room is your photo');
+  assert.ok(Math.abs(await lumaAt(inPhoto, 1, 352, 632) - you) < 12, 'you stay as you were');
+  const designed = await backdropImage({ dir, settings });
+  assert.ok(await lumaAt(designed, 0, 20, 300) < 55, 'no photo: the designed studio');
   // The choice lives in the video's package and is disclosed; an AI avatar never gets it.
   const pkg = applyPresenter(packageFromIdea(getIdea('token-basics'), settings), { mode: 'camera', assetId: 'ast_c', background: 'studio', layout: 'face' });
   assert.deepEqual([pkg.presenter.background, pkg.presenter.layout, pkg.disclosures.virtualBackground], ['studio', 'face', true]);
   assert.match(pkg.platforms.youtube.description, /studio background is added digitally; the video and voice are real/);
   const again = applyPresenter(pkg, { mode: 'camera', assetId: 'ast_c2' });
   assert.deepEqual([again.presenter.background, again.presenter.layout], ['studio', 'face'], 'a new clip keeps the choices made for this video');
+  // Your own studio photo stays with the video while it is in the studio, and goes with the room as recorded.
+  const inPhotoStudio = applyPresenter(pkg, { mode: 'camera', assetId: 'ast_c', backdrop: { assetId: 'ast_photo' } });
+  assert.deepEqual(applyPresenter(inPhotoStudio, { mode: 'camera', assetId: 'ast_c3' }).presenter.backdrop, { assetId: 'ast_photo' });
+  assert.equal(applyPresenter(inPhotoStudio, { mode: 'camera', assetId: 'ast_c3', background: 'original' }).presenter.backdrop, undefined);
   const avatar = applyPresenter(pkg, { mode: 'avatar', assetId: 'ast_a' });
   assert.equal(avatar.presenter.background, undefined);
   assert.equal(avatar.disclosures.virtualBackground, false);

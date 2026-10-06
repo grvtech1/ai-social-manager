@@ -43,6 +43,8 @@ const ASSET_KINDS = {
   avatar_video: { exts: ['.mp4', '.mov', '.webm'], max: 600e6 },
   // A clip you generated (e.g. Google Veo in Flow): used as labelled B-roll, never as a demo.
   ai_video: { exts: ['.mp4', '.mov', '.webm'], max: 300e6 },
+  // A photo of a real-looking studio, set behind you when the video's background is "studio".
+  studio_backdrop: { exts: ['.png', '.jpg', '.jpeg'], max: 25e6 },
 };
 const GENERATED = new Set(['generated_image', 'ai_video']);
 const LIKENESS = new Set(['presenter_photo', 'presenter_video', 'avatar_video']);

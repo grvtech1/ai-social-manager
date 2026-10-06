@@ -120,6 +120,8 @@ export const presenterSchema = z.object({
   // Camera clips: the room as recorded, or you cut out and placed in a designed studio.
   background: z.enum(['original', 'studio']).optional(),
   studioGrade: z.enum(STUDIO_GRADE_NAMES).optional(),
+  // The studio: a photo of a real-looking studio (a 'studio_backdrop' asset); omitted = the designed one.
+  backdrop: z.object({ assetId: z.string().max(60) }).optional(),
 });
 export const PRESENTER_LAYOUTS = ['face', 'split'];
 

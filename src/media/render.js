@@ -706,7 +706,9 @@ export async function renderContent({ db, secrets, settings, contentId, jobId = 
       const size = face ? await displaySize(video) : null;
       // Face-first: your face height is measured from your outline, then you are moved down as needed.
       const autoLift = size ? (faceY) => studioLift(facePlacement({ ...size, faceY }), size.ih, faceY).lift : null;
-      const studio = await studioClip({ dir, video, settings, grade: pkg.presenter.studioGrade ?? 'neutral', autoLift, log });
+      const photo = pkg.presenter.backdrop?.assetId ? assetRow(db, pkg.presenter.backdrop.assetId) : null;
+      if (pkg.presenter.backdrop?.assetId && !(photo && fs.existsSync(photo.path))) throw conflict('The studio photo for this video is missing', 'Upload it again in Studio → Layout & media.');
+      const studio = await studioClip({ dir, video, settings, grade: pkg.presenter.studioGrade ?? 'neutral', autoLift, backdropFile: photo?.path ?? null, log });
       if (studio) {
         audio = { ...audio, presenterFile: studio };
         studioUsed = true;
