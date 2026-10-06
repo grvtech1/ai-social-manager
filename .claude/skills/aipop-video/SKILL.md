@@ -14,7 +14,7 @@ The creator is a beginner with a ₹0 budget. He judges by eye on his phone. Fin
 | 1 | Topic + facts with sources | the app's research and topics | Picks one of 3 |
 | 2 | Spoken Hinglish script | `hinglish-script` | Reads it aloud once and flags lines that feel unnatural |
 | 3 | Recording brief | below | Records |
-| 4 | Take clean-up: transcript, cuts, captions | `take-cleanup` | — |
+| 4 | Take clean-up: first look (Nemotron), transcript (Whisper), cuts, captions | `take-cleanup` | — |
 | 5 | Screen recording prep | `screen-demo-prep` | Records the screen |
 | 6 | B-roll, only where literal | `broll-shots` | Makes clips in Flow (optional) |
 | 7 | Render, then review before he sees anything | `video-review` | — |

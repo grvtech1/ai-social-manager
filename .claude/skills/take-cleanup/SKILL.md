@@ -7,6 +7,14 @@ description: Turn the creator's raw camera takes into a clean take with exact ca
 
 The PC's Whisper (base) cannot follow Hinglish: it heard "aftn mlega", and the captions drifted by 30 s. Always use the large model on Kaggle (free T4, about 30 GPU h a week).
 
+## 0. Machine first look (Nemotron on Kaggle, private, about 12 min, start it at once)
+```
+node scripts/creator/inspect.mjs --out <work>/inspect --take take1.mp4 --take take2.mp4 --screen screen.mp4
+```
+- Prints, per take, the seconds where **someone else is in frame** and where **the camera is not on him**. Per screen recording, it prints **what each stretch shows**, with private stretches marked (home screen, chat list, profile, notifications) and the private text it saw.
+- It is reliable for those things only. It cannot judge eye contact, hands or glare: look yourself.
+- It runs in parallel with `transcribe.mjs`. Kaggle allows 2 GPU sessions at once.
+
 ## 1. Look before you listen (1 min)
 - Run `ffprobe` on every file (duration, rotation) and make a 1-frame-every-2 s contact sheet.
 - Flag:
