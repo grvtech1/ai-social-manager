@@ -141,14 +141,24 @@ function jumpZoom(w, h, sceneStarts, total) {
   return `,scale=w='trunc(${w}*${z}/2)*2':h='trunc(${h}*${z}/2)*2':eval=frame,crop=${w}:${h}`;
 }
 
-/** A stock clip filling the clip half (looped if shorter than the scene). */
-export async function encodeStockClip({ dir, index, asset, duration, frame, tag = null }) {
+/**
+ * The whole picture fitted inside w×h over a darker, soft fill of itself: nothing is cut, so a
+ * generator's corner watermark (Veo marks clips made on the Pro plan) stays on screen.
+ */
+const fitOverFill = (w, h) => `split=2[ff][fb];[fb]${coverCrop(w, h, 0.5)},boxblur=24:2,eq=brightness=-0.18:saturation=0.8[fbg];`
+  + `[ff]scale=${w}:${h}:force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2[ffg];[fbg][ffg]overlay=(W-w)/2:(H-h)/2`;
+
+/**
+ * A stock clip filling the clip half (looped if shorter than the scene). `fit` shows it whole
+ * instead (AI clips: their watermark is never cropped away).
+ */
+export async function encodeStockClip({ dir, index, asset, duration, frame, tag = null, fit = false }) {
   const out = path.join(dir, `clip_${index}.mp4`);
   const w = 1080;
   const h = frame.clipH;
   // A soft dark band under the seam keeps the caption readable over busy footage.
   const band = frame.top > 0 ? `,drawbox=x=0:y=0:w=iw:h=${Math.round(frame.top * 1.4)}:color=black@0.35:t=fill` : '';
-  const base = `[0:v]${coverCrop(w, h, 0.5)},setsar=1,fps=${FPS},scale=out_range=tv${band},format=yuv420p`;
+  const base = `[0:v]${fit ? fitOverFill(w, h) : coverCrop(w, h, 0.5)},setsar=1,fps=${FPS},scale=out_range=tv${band},format=yuv420p`;
   // An AI clip carries its "AI-generated" tag for as long as it is on screen.
   const graph = tag ? `${base}[c];[1:v]format=rgba[t];[c][t]overlay=${tag.x}:${tag.y},format=yuv420p[v]` : `${base}[v]`;
   const inputs = ['-stream_loop', '-1', '-t', (duration + 0.5).toFixed(3), '-i', asset.path, ...(tag ? ['-i', tag.file] : [])];

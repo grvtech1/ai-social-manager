@@ -25,6 +25,8 @@ These are from the creator's own words; add only confirmed ones.
 - **Layout.** Both layouts are used: face full frame for talking, split (face on top, demo below) for screen demos.
 - **AI B-roll (2026-10-06).** He wants a realistic AI clip in the lower half, matching what he is saying on that point, with his face on top.
   - Clips are made in Veo with a 16:9 prompt (`src/content/veo-prompt.js`) and always tagged "AI-generated".
+  - Clips are shown whole, never cropped, because the Pro plan's visible "Veo" watermark must stay. Never remove or crop a generator's watermark.
+  - He has Google AI Pro on 2 accounts (about 1,000 Flow credits each per month; a Veo 3.1 Fast clip costs 20).
   - Never used on a demo point; demos show the real screen.
 - **Face.** Must never be covered by graphics.
 - **Look.** Must be his real face. AI-generated looks did not resemble him.

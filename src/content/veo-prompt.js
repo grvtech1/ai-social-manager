@@ -8,8 +8,9 @@ import { presenterMode } from './presenter.js';
 export const VEO_SETTINGS = 'Veo 3.1 (Fast for everyday shots, Quality for the opening), the aspect the prompt names (16:9 for the half under your face, 9:16 for full screen), 8 seconds, 1080p';
 
 // Where the clip plays decides its shape. The clip half under your face is wider than tall, so a
-// landscape clip loses only its sides there (a vertical one would lose half its height).
-const FRAME_HALF = 'Landscape 16:9 frame, about 8 seconds, one continuous shot; keep the main subject in the centre third, the sides get cropped.';
+// landscape clip fills most of it. AI clips are shown whole there (never cropped, so the Veo
+// watermark of the Pro plan stays), which makes a large, centred subject read best.
+const FRAME_HALF = 'Landscape 16:9 frame, about 8 seconds, one continuous shot; main subject centred and large in the frame, it plays in a smaller window.';
 const FRAME_FULL = 'Vertical 9:16 frame, about 8 seconds, one continuous shot.';
 
 export const VEO_RULES = [

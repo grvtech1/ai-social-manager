@@ -857,7 +857,7 @@ export async function renderContent({ db, secrets, settings, contentId, jobId = 
     const clipFrame = split ? frame : mixed ? splitF : { clipH: 1920, top: 0 };
     const clipTag = () => ({ ...aiTag(), x: sa.left, y: split || mixed ? clipFrame.top + 16 : sa.top + 24 });
     const encodeOne = (e) => (e.gap ? encodeGapClip({ dir, index: e.index, duration: e.duration, frame: clipFrame })
-      : e.stock ? encodeStockClip({ dir, index: e.index, asset: e.asset, duration: e.duration, frame: clipFrame, tag: e.ai ? clipTag() : null }) : encodeScene(e));
+      : e.stock ? encodeStockClip({ dir, index: e.index, asset: e.asset, duration: e.duration, frame: clipFrame, tag: e.ai ? clipTag() : null, fit: Boolean(e.ai) }) : encodeScene(e));
     const popTimes = [];
     let shape = null;
     let depthUsed = false;

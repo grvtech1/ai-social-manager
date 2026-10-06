@@ -268,11 +268,16 @@ test('renders split-screen videos for real: photo + stock clip, and a camera cli
   assert.deepEqual([v.width, v.height], [1080, 1920]);
   const t1 = JSON.parse(r.timings_json);
   assert.equal(t1.layout, 'split');
-  // Split: the AI clip fills the clip half while its point is on.
+  // Split: the AI clip plays in the clip half while its point is on, shown whole (never cropped,
+  // so a generator's corner watermark stays) over a darker soft fill of itself.
   const aiScene = t1.scenes[3];
   assert.equal(aiScene.clip, 'ai');
   const half = splitFrame(settings).presH + 500;
-  assert.ok(await lumaAt(r.video_path, (aiScene.start + aiScene.end) / 2, 540, half) > 170, 'the AI clip plays in the clip half');
+  const aiMid = (aiScene.start + aiScene.end) / 2;
+  const clipCentre = await lumaAt(r.video_path, aiMid, 540, half);
+  assert.ok(clipCentre > 170, 'the AI clip plays in the clip half');
+  const clipSide = await lumaAt(r.video_path, aiMid, 20, half);
+  assert.ok(clipCentre - clipSide > 25, `the upright clip is fitted whole, its sides are the darker fill (centre ${clipCentre.toFixed(0)} vs side ${clipSide.toFixed(0)})`);
   assert.ok(fs.existsSync(r.cover_path));
   const qc = await runQc({ db, settings, contentId: item.id, recheck: false });
   assert.notEqual(qc.result, 'fail', JSON.stringify(qc));
@@ -388,7 +393,7 @@ test('AI clips (Veo): prompts, the demo rule, labels on both platforms, and QC',
   // The clip's shape follows where it plays: landscape for the half under your face, vertical full frame.
   assert.match(veoPrompt(pkg0.scenes[1], pkg0), /^Hands slide a credit card.*Vertical 9:16.*No text, letters, numbers.*No real or famous people/, 'no presenter: full frame');
   const withFace = applyPresenter(pkg0, { mode: 'camera', assetId: 'ast_cam' });
-  assert.match(veoPrompt(withFace.scenes[1], withFace), /Landscape 16:9.*centre third/, 'the clip half under your face');
+  assert.match(veoPrompt(withFace.scenes[1], withFace), /Landscape 16:9.*subject centred and large/, 'the clip half under your face');
   assert.match(veoPrompt({ ...withFace.scenes[1], layout: 'face' }, withFace), /Vertical 9:16/, 'a point set to full frame');
   assert.match(veoPrompt(pkg0.scenes[3], pkg0), new RegExp(`about "${pkg0.topic.title}"`));
   const file = path.join(paths.uploads, `veo-${Date.now()}.mp4`);
