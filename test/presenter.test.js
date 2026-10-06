@@ -391,11 +391,21 @@ test('AI clips (Veo): prompts, the demo rule, labels on both platforms, and QC',
   addVersion(db, item.id, pkg0, { createdBy: 'template' });
   // Prompts: Veo-ready rules, the scene's own prompt when written, else a template on the topic.
   // The clip's shape follows where it plays: landscape for the half under your face, vertical full frame.
-  assert.match(veoPrompt(pkg0.scenes[1], pkg0), /^Hands slide a credit card.*Vertical 9:16.*No text, letters, numbers.*No real or famous people/, 'no presenter: full frame');
+  assert.match(veoPrompt(pkg0.scenes[1], pkg0), /^SHOT: Hands slide a credit card.*Vertical 9:16.*Text, letters, numbers.*No real or famous people/s, 'no presenter: full frame');
   const withFace = applyPresenter(pkg0, { mode: 'camera', assetId: 'ast_cam' });
-  assert.match(veoPrompt(withFace.scenes[1], withFace), /Landscape 16:9.*subject centred and large/, 'the clip half under your face');
+  assert.match(veoPrompt(withFace.scenes[1], withFace), /Landscape 16:9.*subject centred and large/s, 'the clip half under your face');
   assert.match(veoPrompt({ ...withFace.scenes[1], layout: 'face' }, withFace), /Vertical 9:16/, 'a point set to full frame');
   assert.match(veoPrompt(pkg0.scenes[3], pkg0), new RegExp(`about "${pkg0.topic.title}"`));
+  // A full shot brief: the action lands inside the time the point is on screen, then the shot holds;
+  // continuity rules against the usual faults (extra hands, objects that duplicate or morph).
+  const brief = veoPrompt(withFace.scenes[1], withFace);
+  for (const part of ['SHOT:', 'TIMING:', 'CAMERA:', 'LIGHT:', 'CONTINUITY:', 'KEEP OUT:', 'SOUND:']) assert.ok(brief.includes(part), `the brief has ${part}`);
+  const said = withFace.scenes[1].narration.split(/\s+/).length;
+  const secs = Number(brief.match(/first (\d+) seconds/)?.[1]);
+  assert.equal(secs, Math.min(8, Math.max(3, Math.round(said / 2.3))), `the action fits the point, within the 8-second clip (${secs} s for ${said} words)`);
+  assert.match(brief, /no extra hands or people/);
+  assert.match(brief, /never duplicate or morph/);
+  assert.ok(brief.length <= 2000, 'the brief fits the stored prompt limit');
   const file = path.join(paths.uploads, `veo-${Date.now()}.mp4`);
   fs.mkdirSync(paths.uploads, { recursive: true });
   fs.writeFileSync(file, 'not decoded here');

@@ -41,11 +41,13 @@ export const visualSchema = z.discriminatedUnion('type', [
 // Stock clips are illustrative; recordings are real demos; "ai" is a clip you generated (e.g.
 // Google Veo in Flow), always labelled as AI on screen and on both platforms.
 export const BROLL_KINDS = ['visual', 'stock', 'recording', 'ai'];
+// A full Veo shot brief (shot, timing, camera, light, continuity, keep-out, sound) runs ~1,300 characters.
+export const AI_PROMPT_MAX = 2000;
 export const brollSchema = z.object({
   kind: z.enum(BROLL_KINDS),
   assetId: z.string().max(60).optional(),
   // AI clips: the prompt the clip was made from (provenance).
-  prompt: z.string().max(900).optional(),
+  prompt: z.string().max(AI_PROMPT_MAX).optional(),
 });
 
 // A word-timed pop-up ("beat"): `text` appears on screen the moment the narration says `word`.

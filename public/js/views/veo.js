@@ -32,7 +32,7 @@ export function openVeoClip(item, d, scene, done) {
       <li>Open Flow → ${d.veo.settings} → paste → generate. (Or the Gemini app: Veo 3.1 Fast, 3 a day.)</li>
       <li>Download the MP4 and add it below. It plays in the half under your face while you keep talking, tagged "AI-generated".</li>
     </ol>
-    <label class="field"><span>Prompt for Veo</span><textarea name="prompt" rows="8">${scene.veoPrompt}</textarea></label>
+    <label class="field"><span>Prompt for Veo</span><textarea name="prompt" rows="14">${scene.veoPrompt}</textarea></label>
     <div class="row"><button class="btn" data-copy type="button">Copy prompt</button><a class="btn" href="${d.veo.flowUrl}" target="_blank" rel="noopener noreferrer">Open Flow ↗</a></div>
     <label class="field"><span>The clip you downloaded (.mp4)</span><input type="file" name="aiFile" accept=".mp4,.mov,.webm"></label>
     ${earlier.length ? html`<label class="field"><span>…or use a clip you added before</span><select name="earlier"><option value="">—</option>${earlier.map((a) => html`<option value="${a.id}">${a.original_name}</option>`)}</select></label>` : ''}

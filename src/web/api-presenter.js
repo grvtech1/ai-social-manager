@@ -10,6 +10,7 @@ import { currentVersion } from '../content/store.js';
 import { PRESENTER_KIND, setPresenter, setSceneClip, waitingFor, hasOwnNarration } from '../content/presenter-actions.js';
 import { downloadStock, searchStock, sceneQuery } from '../media/stock.js';
 import { VEO_SETTINGS, veoPrompt } from '../content/veo-prompt.js';
+import { AI_PROMPT_MAX } from '../content/package-schema.js';
 import { enqueue } from '../jobs/queue.js';
 import { AppError, conflict, invalid } from '../core/errors.js';
 
@@ -91,7 +92,7 @@ export function registerPresenter(router, ctx) {
 
   router.post('/api/content/:id/clips', async (req, res, { id }) => {
     const b = await readJson(req);
-    ok(res, setSceneClip(db, getSettings(), id, { sceneId: String(b.sceneId ?? ''), kind: String(b.kind ?? ''), assetId: b.assetId || null, prompt: b.prompt ? String(b.prompt).slice(0, 900) : null }));
+    ok(res, setSceneClip(db, getSettings(), id, { sceneId: String(b.sceneId ?? ''), kind: String(b.kind ?? ''), assetId: b.assetId || null, prompt: b.prompt ? String(b.prompt).slice(0, AI_PROMPT_MAX) : null }));
   });
 
   router.post('/api/content/:id/clips/stock', async (req, res, { id }) => {
