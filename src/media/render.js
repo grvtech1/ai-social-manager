@@ -10,7 +10,7 @@ import { transition } from '../content/states.js';
 import { renderFingerprintInput } from '../content/package-schema.js';
 import { coverFaceSvg, coverSplitSvg, coverSvg, FACE_FULL_AT, faceFrame, facePlacement, floatingCardSvg, hookBoxSvg, layoutFrame, sceneSvg, splitFrame, svgToPng, VIDEO_CANVAS } from './slides.js';
 import { buildAss, chunkNarration, expandWords, lineFitter, sentenceCues, spokenSentenceCues, timeChunks, toSrt, toVtt, wordTimedCues } from './captions.js';
-import { composeFace, displaySize, encodeGapClip, encodePresenter, encodeStockClip, labelTagPng, presenterStill, stackSplit, studioLift } from './split.js';
+import { composeFace, displaySize, encodeGapClip, encodePresenter, encodeStockClip, JUMP_ZOOM, labelTagPng, presenterStill, stackSplit, studioLift } from './split.js';
 import { studioClip, studioMatteOf, studioPlacement, studioStats, STUDIO_PIPELINE_VERSION } from './matte.js';
 import { activeArea, cropToArea } from './active-area.js';
 import { BEAT_FPS, beatFrames, depthTitle, placeBeats, sceneBeats } from './beats.js';
@@ -902,8 +902,8 @@ export async function renderContent({ db, secrets, settings, contentId, jobId = 
       if (hookPlan) {
         // Big behind your head, its last line tucked a little under your hair; else the white box.
         // Only the bottom of the last line goes under your hair: the punch-in zoom lifts your head
-        // by about 7 % of its distance from the centre, and the words must stay readable then too.
-        const zoomLift = settings.presenter.jumpZoom ? Math.round(0.07 * Math.max(0, 960 - headTopY)) : 0;
+        // by JUMP_ZOOM of its distance from the centre, and the words must stay readable then too.
+        const zoomLift = settings.presenter.jumpZoom ? Math.round(JUMP_ZOOM * Math.max(0, 960 - headTopY)) : 0;
         const overlap = Math.max(10, 44 - zoomLift);
         const title = matteFinal && shape ? depthTitle(hookLine, { w: 1080, colors, maxHeight: headTopY + overlap - (sa.top + 10) }) : null;
         const y = title ? headTopY + overlap - title.h : null;

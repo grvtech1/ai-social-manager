@@ -19,11 +19,19 @@ test('a new sentence always starts a new caption', () => {
   assert.deepEqual(chunkNarration('Ruko. Ye mat karo.', opts), ['Ruko.', 'Ye mat karo.']);
 });
 
-test('the closing word is not squeezed in when the line would be too wide', () => {
+test('the closing word is not squeezed in when the line would be too wide; it takes the word before it along', () => {
   const fitsLine = (text) => text.length <= 18;
   const chunks = chunkNarration('baad kya ho sakta hai? Phir dekho.', { ...opts, fitsLine });
-  assert.deepEqual(chunks, ['baad kya ho sakta', 'hai?', 'Phir dekho.']);
+  assert.deepEqual(chunks, ['baad kya ho', 'sakta hai?', 'Phir dekho.']);
   for (const c of chunks) assert.ok(fitsLine(c), `"${c}" fits`);
+});
+
+test('a sentence never ends on a lone word flashing by ("milega." on its own)', () => {
+  const fitsLine = (text) => text.length <= 24;
+  assert.deepEqual(chunkNarration('Setting kholo, wahan Personalize option milega.', { ...opts, fitsLine }), ['Setting kholo,', 'wahan Personalize', 'option milega.']);
+  // A one-word sentence stays one word; a pair that would not fit stays apart.
+  assert.deepEqual(chunkNarration('Bas. Ab ye har chat.', { ...opts, fitsLine }), ['Bas.', 'Ab ye har chat.']);
+  assert.deepEqual(chunkNarration('wahan Personalizationoption milega.', { ...opts, fitsLine: (t) => t.length <= 22 }), ['wahan', 'Personalizationoption', 'milega.']);
 });
 
 test('no words are lost or reordered', () => {

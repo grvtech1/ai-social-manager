@@ -17,20 +17,30 @@ const SENTENCE_END = /[.!?…]["'’)]*$/;
 export function chunkNarration(narration, { maxWords, maxCharsPerLine, maxLines, fitsLine = null }) {
   const out = [];
   let current = [];
+  const fits = (text) => (fitsLine ? fitsLine(text) : text.length <= maxCharsPerLine * maxLines);
   const flush = () => {
     if (current.length) out.push(current.join(' '));
     current = [];
   };
   for (const w of words(narration)) {
     const candidate = [...current, w].join(' ');
-    const tooWide = fitsLine ? !fitsLine(candidate) : candidate.length > maxCharsPerLine * maxLines;
+    const tooWide = !fits(candidate);
     const closes = SENTENCE_END.test(w);
     if (current.length && (current.length >= maxWords + (closes ? 1 : 0) || tooWide)) flush();
     current.push(w);
     if (closes || (/[:;,]$/.test(w) && current.length >= 2)) flush();
   }
   flush();
-  return out;
+  // A sentence's last word alone on screen flashes by and reads as a fragment ("milega."): it
+  // takes the word before it along, when that word is in the same sentence and the pair fits.
+  return out.reduce((acc, chunk) => {
+    const prev = acc.at(-1);
+    const prevWords = prev ? prev.split(' ') : [];
+    const lone = !chunk.includes(' ') && SENTENCE_END.test(chunk);
+    if (!lone || prevWords.length < 2 || SENTENCE_END.test(prev) || /[:;,]$/.test(prev)) return [...acc, chunk];
+    const pair = `${prevWords.at(-1)} ${chunk}`;
+    return fits(pair) ? [...acc.slice(0, -1), prevWords.slice(0, -1).join(' '), pair] : [...acc, chunk];
+  }, []);
 }
 
 export function lineFitter(settings, frame) {

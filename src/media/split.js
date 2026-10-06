@@ -131,13 +131,17 @@ export function punchBoundaries(sceneStarts, cutTimes = []) {
   return all.reduce((kept, t) => (!kept.length || t - kept.at(-1) >= MIN_SHOT ? [...kept, t] : kept), []);
 }
 
-/** Scale up 7 % during every other shot (time-based), then crop back to W×H, centred. */
+// The punch-in on every other shot. 7 % read as a glitch ("the subject stutters", in two
+// reviews); 12 % reads as a deliberate reframe.
+export const JUMP_ZOOM = 0.12;
+
+/** Scale up JUMP_ZOOM during every other shot (time-based), then crop back to W×H, centred. */
 function jumpZoom(w, h, sceneStarts, total) {
   const ranges = [];
   for (let i = 1; i < sceneStarts.length; i += 2) ranges.push([sceneStarts[i], sceneStarts[i + 1] ?? total]);
   if (!ranges.length) return '';
   const on = ranges.map(([a, b]) => `between(t\\,${a.toFixed(3)}\\,${b.toFixed(3)})`).join('+');
-  const z = `(1+0.07*gt(${on}\\,0))`;
+  const z = `(1+${JUMP_ZOOM}*gt(${on}\\,0))`;
   return `,scale=w='trunc(${w}*${z}/2)*2':h='trunc(${h}*${z}/2)*2':eval=frame,crop=${w}:${h}`;
 }
 
