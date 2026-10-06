@@ -24,6 +24,8 @@ These are from the creator's own words; add only confirmed ones.
 - **Screen content.** Do not show text that just repeats the narration. Show the real thing: screen recordings, numbers, steps.
 - **Layout.** Both layouts are used: face full frame for talking, split (face on top, demo below) for screen demos.
 - **AI B-roll (2026-10-06).** He wants a realistic AI clip in the lower half, matching what he is saying on that point, with his face on top.
+  - It must be LITERAL. He rejected metaphor clips (a switch, a chai stall, dominoes) as "not related".
+  - No literal shot means no B-roll: his face with word pop-ups. See the `broll-shots` skill.
   - Clips are made in Veo with a 16:9 prompt (`src/content/veo-prompt.js`) and always tagged "AI-generated".
   - Clips are shown whole, never cropped, because the Pro plan's visible "Veo" watermark must stay. Never remove or crop a generator's watermark.
   - Prompts are full shot briefs: SHOT, TIMING, CAMERA, LIGHT, CONTINUITY, KEEP OUT, SOUND.
@@ -34,6 +36,23 @@ These are from the creator's own words; add only confirmed ones.
   - Never used on a demo point; demos show the real screen.
 - **Face.** Must never be covered by graphics.
 - **Look.** Must be his real face. AI-generated looks did not resemble him.
+- **Background (2026-10-06).** His real room (`original`). The studio cut-out made his face blurry, dark and haloed.
+
+## How to make a video (skills and tools)
+- Skills in `.claude/skills/`:
+  - `aipop-video`: the whole flow
+  - `hinglish-script`
+  - `take-cleanup`
+  - `screen-demo-prep`
+  - `broll-shots`
+  - `video-review`
+- Tools in `scripts/creator/`:
+  - `transcribe.mjs`: Whisper large-v3 on Kaggle
+  - `words.mjs`: romanised transcript on the cut clock
+  - `cut-take.mjs`
+  - `review.mjs`: face sharpness vs source, 1-fps sheet, captions
+  - `app-api.mjs`
+- Nothing reaches him before `video-review` passes.
 
 ## Editing defaults
 Implemented in `src/media/`.
