@@ -214,6 +214,11 @@ test('layout: face-first keeps still screenshots as cards; moving footage makes 
   // A point may ask for either layout; your face always opens the video.
   const asked = { ...base, scenes: base.scenes.map((sc, i) => (i === 0 || i === 2 ? { ...sc, layout: 'split' } : sc)) };
   assert.deepEqual(sceneLayouts(db, settings, asked).slice(0, 3), ['face', 'face', 'split']);
+  // A realistic AI clip plays in the clip half with you on top; a point may still ask for your face full frame.
+  const aiId = await assetRow(db, 'ai_video', rec, { origin: 'generated' });
+  const withAiClip = (layout) => ({ ...base, scenes: base.scenes.map((sc, i) => (i === 1 ? { ...sc, broll: { kind: 'ai', assetId: aiId }, ...(layout ? { layout } : {}) } : sc)) });
+  assert.deepEqual(sceneLayouts(db, settings, withAiClip()).slice(0, 3), ['face', 'split', 'face']);
+  assert.deepEqual(sceneLayouts(db, settings, withAiClip('face')).slice(0, 3), ['face', 'face', 'face']);
   assert.equal(chooseLayout(db, settings, { ...base, presenter: { ...base.presenter, layout: 'split' } }), 'split', 'your choice per video wins');
   assert.equal(chooseLayout(db, settings, applyPresenter(base, { mode: 'photo', assetId: 'ast_photo' })), 'split', 'a photo presenter stays split');
   assert.equal(chooseLayout(db, settings, applyPresenter(base, { mode: 'none' })), 'full');
@@ -279,11 +284,11 @@ test('renders split-screen videos for real: photo + stock clip, and a camera cli
   await ffmpeg(['-f', 'lavfi', '-i', 'color=c=0x445566:s=720x1280:r=30:d=6', '-f', 'lavfi', '-i', 'sine=frequency=220:duration=6', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', cam]);
   const item2 = createContentItem(db, { title: 'Tokens 2', series: 'ai-in-30', pillar: 'tutorial' });
   // The third point is a cutaway: its visual full screen while the voice goes on.
-  // The fourth is an AI clip (full screen, tagged), the fourth point of a face-first video.
+  // The fourth is an AI clip asked to play full screen (tagged), the fourth point of a face-first video.
   const tokens = packageFromIdea(getIdea('token-basics'), settings);
   // The second point shows a prompt to copy: something the narration does not say, so it stays a card.
   const promptCard = { type: 'prompt', label: 'Try this', text: 'Count the tokens in: Hello world' };
-  addVersion(db, item2.id, withAi({ ...tokens, scenes: tokens.scenes.map((s, i) => (i === 2 ? { ...s, shot: 'cutaway' } : i === 1 ? { ...s, visual: promptCard } : s)) }, 3), { createdBy: 'template' });
+  addVersion(db, item2.id, withAi({ ...tokens, scenes: tokens.scenes.map((s, i) => (i === 2 ? { ...s, shot: 'cutaway' } : i === 1 ? { ...s, visual: promptCard } : i === 3 ? { ...s, layout: 'face' } : s)) }, 3), { createdBy: 'template' });
   const camId = await assetRow(db, 'presenter_video', cam, { contentId: item2.id });
   onAssetUploaded(db, settings, db.get('SELECT * FROM assets WHERE id = ?', camId));
   await renderContent({ db, secrets: null, settings, contentId: item2.id });
@@ -380,7 +385,11 @@ test('AI clips (Veo): prompts, the demo rule, labels on both platforms, and QC',
   const pkg0 = { ...base, scenes: base.scenes.map((s, i) => (i === 2 ? { ...s, role: 'demo' } : i === 1 ? { ...s, aiPrompt: 'Hands slide a credit card towards a laptop at a café table.' } : s)) };
   addVersion(db, item.id, pkg0, { createdBy: 'template' });
   // Prompts: Veo-ready rules, the scene's own prompt when written, else a template on the topic.
-  assert.match(veoPrompt(pkg0.scenes[1], pkg0), /^Hands slide a credit card.*9:16.*No text, letters, numbers.*No real or famous people/);
+  // The clip's shape follows where it plays: landscape for the half under your face, vertical full frame.
+  assert.match(veoPrompt(pkg0.scenes[1], pkg0), /^Hands slide a credit card.*Vertical 9:16.*No text, letters, numbers.*No real or famous people/, 'no presenter: full frame');
+  const withFace = applyPresenter(pkg0, { mode: 'camera', assetId: 'ast_cam' });
+  assert.match(veoPrompt(withFace.scenes[1], withFace), /Landscape 16:9.*centre third/, 'the clip half under your face');
+  assert.match(veoPrompt({ ...withFace.scenes[1], layout: 'face' }, withFace), /Vertical 9:16/, 'a point set to full frame');
   assert.match(veoPrompt(pkg0.scenes[3], pkg0), new RegExp(`about "${pkg0.topic.title}"`));
   const file = path.join(paths.uploads, `veo-${Date.now()}.mp4`);
   fs.mkdirSync(paths.uploads, { recursive: true });
@@ -394,7 +403,7 @@ test('AI clips (Veo): prompts, the demo rule, labels on both platforms, and QC',
   assert.equal(withClip.platforms.youtube.containsSyntheticMedia, true, 'YouTube "altered or synthetic content" on');
   assert.equal(withClip.platforms.instagram.isAiGenerated, true, 'Instagram "AI info" on');
   assert.match(withClip.platforms.youtube.description, /AI-generated \(Google Veo\) and labelled on screen/);
-  assert.equal(chooseLayout(db, settings, applyPresenter(withClip, { mode: 'camera', assetId: 'ast_cam' })), 'face', 'an AI clip plays as a cutaway in face-first videos');
+  assert.equal(chooseLayout(db, settings, applyPresenter(withClip, { mode: 'camera', assetId: 'ast_cam' })), 'mixed', 'an AI clip plays in the clip half beside your face in face-first videos');
   // Labels removed by hand → QC fails; your own voice and face still pass Human-only.
   const tampered = { ...withClip, platforms: { ...withClip.platforms, instagram: { ...withClip.platforms.instagram, isAiGenerated: false } } };
   assert.equal(contentChecks(tampered, { settings, evidence: [] }).find((c) => c.id === 'disclosure.ai').status, 'fail');

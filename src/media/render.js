@@ -591,16 +591,16 @@ function clipSourceFor(db, scene) {
 /**
  * Each point's layout in a video with a presenter: 'face' (your camera/avatar clip full frame,
  * pop-ups and floating cards) or 'split' (you on top, its clip half below). In a face-first video
- * a point with moving footage (a screen recording, a stock clip) is split, so the demo is seen
- * while you stay on screen; a point may also ask for either (`scene.layout`). Your face always
- * opens a face-first video. Photo presenters and split videos are split throughout.
+ * a point with moving footage (a screen recording, a stock clip, an AI clip) is split, so the
+ * footage is seen while you stay on screen; a point may also ask for either (`scene.layout`).
+ * Your face always opens a face-first video. Photo presenters and split videos are split throughout.
  */
 export function sceneLayouts(db, settings, pkg) {
   const mode = presenterMode(pkg);
   const wantsFace = CLIP_VOICE.has(mode) && (pkg.presenter?.layout ?? settings.presenter.cameraLayout) === 'face';
   const moving = (s) => {
     const src = clipSourceFor(db, s);
-    return src.kind === 'stock' || src.kind === 'recording' || src.asset?.kind === 'screen_recording';
+    return src.kind === 'stock' || src.kind === 'recording' || src.kind === 'ai' || src.asset?.kind === 'screen_recording';
   };
   return pkg.scenes.map((s, i) => (!wantsFace ? 'split' : i === 0 ? 'face' : s.layout ?? (moving(s) ? 'split' : 'face')));
 }
@@ -768,8 +768,9 @@ export async function renderContent({ db, secrets, settings, contentId, jobId = 
         t += duration;
         continue;
       }
-      // An AI clip (e.g. Veo) you generated: full screen in face-first and full videos, the clip
-      // half in split ones, with its "AI-generated" tag. Your face still opens a face-first video.
+      // An AI clip (e.g. Veo) you generated: the clip half under your face (full screen when its
+      // point asks for your face layout, or with no presenter), with its "AI-generated" tag.
+      // Your face still opens a face-first video.
       if (src.kind === 'ai') {
         if (!src.asset || !fs.existsSync(src.asset.path)) throw conflict(`The AI clip for scene ${i + 1} is missing`, 'Upload it again in Studio → Presenter & clips.');
         if (face && i === 0 && scene.role === 'hook') {

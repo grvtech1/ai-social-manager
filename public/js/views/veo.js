@@ -1,7 +1,8 @@
 // AI clips from Google Veo 3.1, made in Flow or the Gemini app (your Google AI Pro plan) and
-// brought in here: copy the prompt, generate 9:16 there, download, upload here. The clip plays
-// as a full-screen cutaway while you keep talking, tagged "AI-generated", and the YouTube and
-// Instagram AI labels switch on automatically. A demo point always shows the real thing.
+// brought in here: copy the prompt, generate it in the aspect the prompt names, download, upload
+// here. The clip plays in the half under your face while you keep talking, tagged "AI-generated",
+// and the YouTube and Instagram AI labels switch on automatically. A demo point always shows the
+// real thing.
 import { api, act, html, modal, toast } from '../lib.js';
 
 async function uploadAiClip(file, contentId) {
@@ -29,7 +30,7 @@ export function openVeoClip(item, d, scene, done) {
     <ol class="small">
       <li>Copy the prompt. Make it one concrete shot if you like ("hands slide a credit card towards a laptop at a café table…").</li>
       <li>Open Flow → ${d.veo.settings} → paste → generate. (Or the Gemini app: Veo 3.1 Fast, 3 a day.)</li>
-      <li>Download the MP4 and add it below. It plays full screen while you keep talking, tagged "AI-generated".</li>
+      <li>Download the MP4 and add it below. It plays in the half under your face while you keep talking, tagged "AI-generated".</li>
     </ol>
     <label class="field"><span>Prompt for Veo</span><textarea name="prompt" rows="8">${scene.veoPrompt}</textarea></label>
     <div class="row"><button class="btn" data-copy type="button">Copy prompt</button><a class="btn" href="${d.veo.flowUrl}" target="_blank" rel="noopener noreferrer">Open Flow ↗</a></div>

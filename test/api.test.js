@@ -212,7 +212,7 @@ test('AI clips from Veo: upload needs the rules confirmation; prompts and the Fl
   assert.deepEqual([asset.origin, asset.illustrative], ['generated', 1]);
   assert.deepEqual(JSON.parse(asset.meta_json), { generator: 'Google Veo 3.1 script' }, 'the generator name is cleaned');
   const studio = (await (await get(`/api/content/${item.id}/presenter`)).json()).data;
-  assert.match(studio.scenes[1].veoPrompt, /Vertical 9:16/);
+  assert.match(studio.scenes[1].veoPrompt, /(Vertical 9:16|Landscape 16:9)/);
   assert.match(studio.veo.flowUrl, /^https:\/\/labs\.google\//);
   assert.ok(studio.files.ai.some((a) => a.id === asset.id));
 });

@@ -23,6 +23,9 @@ These are from the creator's own words; add only confirmed ones.
 - **Scripts.** Spoken Hinglish. Every line ends on the verb (…hai, …karo, …milega) and is 6–14 words. Cut a point, never the grammar. QC check: `writing.spoken`.
 - **Screen content.** Do not show text that just repeats the narration. Show the real thing: screen recordings, numbers, steps.
 - **Layout.** Both layouts are used: face full frame for talking, split (face on top, demo below) for screen demos.
+- **AI B-roll (2026-10-06).** He wants a realistic AI clip in the lower half, matching what he is saying on that point, with his face on top.
+  - Clips are made in Veo with a 16:9 prompt (`src/content/veo-prompt.js`) and always tagged "AI-generated".
+  - Never used on a demo point; demos show the real screen.
 - **Face.** Must never be covered by graphics.
 - **Look.** Must be his real face. AI-generated looks did not resemble him.
 

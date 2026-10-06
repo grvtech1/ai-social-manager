@@ -3,11 +3,16 @@
 // Structure: subject + action, setting, camera, light, style, then the hard rules. Text is
 // left out of the frame on purpose: the video's own cards and captions carry every word
 // (generated text comes out garbled), and no app screen is shown that could pass for real.
+import { presenterMode } from './presenter.js';
 
-export const VEO_SETTINGS = 'Veo 3.1 (Fast for everyday shots, Quality for the opening), aspect 9:16 portrait, 8 seconds, 1080p';
+export const VEO_SETTINGS = 'Veo 3.1 (Fast for everyday shots, Quality for the opening), the aspect the prompt names (16:9 for the half under your face, 9:16 for full screen), 8 seconds, 1080p';
+
+// Where the clip plays decides its shape. The clip half under your face is wider than tall, so a
+// landscape clip loses only its sides there (a vertical one would lose half its height).
+const FRAME_HALF = 'Landscape 16:9 frame, about 8 seconds, one continuous shot; keep the main subject in the centre third, the sides get cropped.';
+const FRAME_FULL = 'Vertical 9:16 frame, about 8 seconds, one continuous shot.';
 
 export const VEO_RULES = [
-  'Vertical 9:16 frame, about 8 seconds, one continuous shot.',
   'Photorealistic, natural light, shallow depth of field, gentle slow camera movement.',
   'Phone and laptop screens face away from the camera or are softly out of focus.',
   'No text, letters, numbers, subtitles, logos or brand names anywhere in the frame.',
@@ -16,6 +21,9 @@ export const VEO_RULES = [
 ].join(' ');
 
 const clean = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
+
+/** Full frame without a presenter or on a point set to your face layout; else the clip half. */
+const frameFor = (scene, pkg) => (presenterMode(pkg) === 'none' || scene.layout === 'face' ? FRAME_FULL : FRAME_HALF);
 
 /** What the scene is about, in a few words, from its on-screen visual or its narration. */
 function subjectOf(scene) {
@@ -30,7 +38,8 @@ function subjectOf(scene) {
  * laptop at a café table…") before pasting it into Flow.
  */
 export function veoPrompt(scene, pkg) {
-  if (scene.aiPrompt) return `${clean(scene.aiPrompt)} ${VEO_RULES}`;
+  const rules = `${frameFor(scene, pkg)} ${VEO_RULES}`;
+  if (scene.aiPrompt) return `${clean(scene.aiPrompt)} ${rules}`;
   const topic = clean(pkg.topic?.title);
-  return `B-roll for a short explainer about "${topic}". Show a concrete, everyday moment that illustrates: ${subjectOf(scene).replace(/[.?!]+$/, '')}. Describe one subject doing one action in one place. ${VEO_RULES}`;
+  return `B-roll for a short explainer about "${topic}". Show a concrete, everyday moment that illustrates: ${subjectOf(scene).replace(/[.?!]+$/, '')}. Describe one subject doing one action in one place. ${rules}`;
 }
