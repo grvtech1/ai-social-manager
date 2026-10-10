@@ -1,0 +1,214 @@
+// Phone access: the dashboard on his own phone through Tailscale (a private HTTPS name that
+// forwards to this app on 127.0.0.1). Pairing by a short one-time code shown on the laptop;
+// the phone then holds a device key (only its hash is stored); the laptop can remove it.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import http from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createPhoneAccess, phoneBlocked, isPhonePublicPath, normalizeCode, PHONE_COOKIE } from '../src/web/phone.js';
+
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'asm-phone-'));
+
+test('pairing: a short one-time code, single use, expires, stops after 5 wrong tries', () => {
+  let t = Date.parse('2026-10-10T10:00:00Z');
+  const dir = tmp();
+  try {
+    const phone = createPhoneAccess({ dataDir: dir, now: () => t });
+    const p = phone.newPairing();
+    assert.match(p.code, /^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/, 'no 0/O/1/I/L: easy to type on a phone');
+    assert.equal(normalizeCode(` ${p.code.toLowerCase().replace('-', ' ')} `), p.code.replace('-', ''), 'case, spaces and dash do not matter');
+    const ok = phone.redeem(p.code, { userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 7) Chrome/141.0 Mobile' });
+    assert.ok(ok.token && ok.token.length >= 40);
+    assert.match(ok.device.name, /Android/);
+    assert.equal(phone.redeem(p.code, {}).error, 'invalid', 'a code works once');
+
+    const late = phone.newPairing();
+    t += 10 * 60_000 + 1;
+    assert.equal(phone.redeem(late.code, {}).error, 'invalid', 'a code lasts 10 minutes');
+
+    const guessed = phone.newPairing();
+    for (let i = 0; i < 5; i += 1) assert.equal(phone.redeem('AAAA-AAAA', {}).error, 'invalid');
+    assert.equal(phone.redeem(guessed.code, {}).error, 'invalid', 'five wrong tries end the code, even the right one after it');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('device keys: only a hash is stored, a removed phone is out, the Tailscale user must match', () => {
+  const dir = tmp();
+  try {
+    const phone = createPhoneAccess({ dataDir: dir });
+    const a = phone.redeem(phone.newPairing().code, { tsUser: 'him@gmail.com' });
+    const file = fs.readFileSync(path.join(dir, 'phone-devices.json'), 'utf8');
+    assert.ok(!file.includes(a.token), 'the device key itself is never written');
+    assert.equal(phone.check(a.token, 'him@gmail.com')?.id, a.device.id);
+    assert.equal(phone.check(a.token, 'someone@else.com'), null, 'a key copied to another Tailscale user is refused');
+    assert.equal(phone.check('x'.repeat(43), 'him@gmail.com'), null);
+    const unbound = phone.redeem(phone.newPairing().code, {});
+    assert.equal(phone.check(unbound.token, 'anyone@x.com')?.id, unbound.device.id, 'paired without a Tailscale user: bound to its key alone (documented)');
+    assert.equal(phone.revoke(unbound.device.id), true);
+    assert.equal(phone.check(null), null);
+    const reread = createPhoneAccess({ dataDir: dir });
+    assert.equal(reread.check(a.token, 'him@gmail.com')?.id, a.device.id, 'pairing survives a restart');
+    assert.equal(reread.list().length, 1);
+    assert.ok(!('tokenHash' in reread.list()[0]), 'the list never shows the hash');
+    assert.equal(reread.revoke(a.device.id), true);
+    assert.equal(reread.check(a.token, 'him@gmail.com'), null);
+    assert.equal(reread.revoke(a.device.id), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('at most 5 phones; the 6th is refused until one is removed', () => {
+  const dir = tmp();
+  try {
+    const phone = createPhoneAccess({ dataDir: dir });
+    for (let i = 0; i < 5; i += 1) assert.ok(phone.redeem(phone.newPairing().code, {}).token);
+    assert.equal(phone.redeem(phone.newPairing().code, {}).error, 'too_many');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a phone cannot manage secrets, settings, Telegram, sources, backups, accounts, pairing, delete recordings or stop the app', () => {
+  for (const [m, p] of [['PUT', '/api/secrets/youtube_client'], ['DELETE', '/api/secrets/x'], ['PUT', '/api/settings'], ['POST', '/api/ops/restore'],
+    ['POST', '/api/ops/shutdown'], ['POST', '/api/accounts/youtube/connect'], ['POST', '/api/phone/pairing'], ['GET', '/api/phone'], ['GET', '/launch'], ['GET', '/oauth/youtube/callback'],
+    ['POST', '/api/telegram/pair'], ['GET', '/api/telegram'], ['POST', '/api/telegram/unpair'], ['POST', '/api/jobs/run/ops.backup'], ['POST', '/api/jobs/run/ops.prune'],
+    ['DELETE', '/api/assets/ast_1'], ['DELETE', '/api/sources/src_1'], ['POST', '/api/sources'], ['POST', '/api/ops/backup/verify']]) {
+    assert.ok(phoneBlocked(m, p), `${m} ${p}`);
+  }
+  for (const [m, p] of [['GET', '/api/overview'], ['POST', '/api/assets'], ['POST', '/api/ops/emergency-stop'], ['GET', '/api/secrets'], ['GET', '/api/settings'], ['POST', '/api/content/x/approve'],
+    ['POST', '/api/assets/ast_1/privacy-checked'], ['POST', '/api/jobs/run/research.run'], ['GET', '/api/sources']]) {
+    assert.ok(!phoneBlocked(m, p), `${m} ${p}`);
+  }
+  assert.ok(isPhonePublicPath('/pair') && isPhonePublicPath('/css/app.css'));
+  assert.ok(!isPhonePublicPath('/') && !isPhonePublicPath('/api/overview') && !isPhonePublicPath('/launch') && !isPhonePublicPath('/api/health'), 'health shows job details: paired phones only');
+});
+
+// ---- the real server, with a phone name set (as Tailscale would give it) ----
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const port = 19000 + Math.floor(Math.random() * 400) * 2;
+const PHONE_HOST = 'laptop.tail0test.ts.net';
+const dataDir = tmp();
+let child;
+let laptopCookie;
+let csrf;
+
+function call({ method = 'GET', path: p, host = `127.0.0.1:${port}`, headers = {}, body }) {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, method, path: p, headers: { Host: host, ...headers } }, (res) => {
+      let text = '';
+      res.setEncoding('utf8');
+      res.on('data', (c) => { text += c; });
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, text }));
+    });
+    req.on('error', reject);
+    if (body !== undefined) req.write(body);
+    req.end();
+  });
+}
+const laptop = (method, p, body) => call({ method, path: p, headers: { Cookie: laptopCookie, 'X-CSRF-Token': csrf, 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+
+test.before(async () => {
+  child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'src/server.js'], {
+    cwd: root,
+    env: { ...process.env, ASM_PORT: String(port), ASM_SHARE_PORT: String(port + 1), ASM_DATA_DIR: dataDir, ASM_PHONE_HOST: PHONE_HOST, ASM_TAILSCALE_EXE: path.join(dataDir, 'no-tailscale.exe') },
+    stdio: 'ignore',
+  });
+  const end = Date.now() + 20000;
+  for (;;) {
+    try {
+      if ((await call({ path: '/api/health' })).status === 200) break;
+    } catch {
+      // not up yet
+    }
+    if (Date.now() > end) throw new Error('server did not start');
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  laptopCookie = `asm_session=${fs.readFileSync(path.join(dataDir, 'session.key'), 'utf8').trim()}`;
+  csrf = (await call({ path: '/', headers: { Cookie: laptopCookie } })).text.match(/name="csrf-token" content="([^"]+)"/)[1];
+});
+
+test.after(async () => {
+  try {
+    await laptop('POST', '/api/ops/shutdown', {});
+    await new Promise((r) => setTimeout(r, 1500));
+  } finally {
+    if (child.exitCode === null) {
+      child.kill();
+      await new Promise((r) => child.once('exit', r));
+    }
+    try {
+      fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    } catch {
+      // Windows may hold the database briefly
+    }
+  }
+});
+
+test('server: an unpaired phone only sees the pairing page; a code from the laptop pairs it', async () => {
+  const home = await call({ path: '/', host: PHONE_HOST });
+  assert.equal(home.status, 302);
+  assert.equal(home.headers.location, '/pair');
+  const form = await call({ path: '/pair', host: PHONE_HOST });
+  assert.equal(form.status, 200);
+  assert.match(form.text, /<form method="post" action="\/pair"/);
+  assert.ok(!form.text.includes('csrf-token'), 'no CSRF token before pairing');
+  assert.equal((await call({ path: '/api/overview', host: PHONE_HOST })).status, 401);
+  assert.equal((await call({ path: '/api/health', host: PHONE_HOST })).status, 401, 'health is not public on the phone name');
+  assert.equal((await call({ path: '/api/overview', host: PHONE_HOST, headers: { Cookie: laptopCookie } })).status, 401, 'the laptop key does not open the phone name');
+
+  const status = JSON.parse((await laptop('GET', '/api/phone')).text).data;
+  assert.equal(status.host, PHONE_HOST);
+  assert.equal(status.url, `https://${PHONE_HOST}`);
+  const pairing = JSON.parse((await laptop('POST', '/api/phone/pairing', {})).text).data;
+  assert.match(pairing.code, /^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/);
+
+  const form2 = { 'Content-Type': 'application/x-www-form-urlencoded', Origin: `https://${PHONE_HOST}` };
+  assert.equal((await call({ method: 'POST', path: '/pair', host: PHONE_HOST, headers: { ...form2, Origin: 'https://evil.example' }, body: `code=${pairing.code}` })).status, 403, 'pairing from another site is refused');
+  const paired = await call({ method: 'POST', path: '/pair', host: PHONE_HOST, headers: form2, body: `code=${encodeURIComponent(pairing.code.toLowerCase())}` });
+  assert.equal(paired.status, 303);
+  const setCookie = String(paired.headers['set-cookie']);
+  assert.match(setCookie, new RegExp(`^${PHONE_COOKIE}=`));
+  assert.match(setCookie, /HttpOnly; Secure; SameSite=Strict/);
+  const phoneCookie = setCookie.split(';')[0];
+  assert.equal((await call({ method: 'POST', path: '/pair', host: PHONE_HOST, headers: form2, body: `code=${pairing.code}` })).status, 403, 'the code worked once');
+
+  const page = await call({ path: '/', host: PHONE_HOST, headers: { Cookie: phoneCookie } });
+  assert.equal(page.status, 200);
+  const phoneCsrf = page.text.match(/name="csrf-token" content="([^"]+)"/)[1];
+  assert.equal((await call({ path: '/api/overview', host: PHONE_HOST, headers: { Cookie: phoneCookie } })).status, 200);
+  const phoneWrite = (method, p, origin = `https://${PHONE_HOST}`) => call({ method, path: p, host: PHONE_HOST, headers: { Cookie: phoneCookie, 'X-CSRF-Token': phoneCsrf, Origin: origin, 'Content-Type': 'application/json' }, body: '{}' });
+  assert.equal((await phoneWrite('POST', '/api/phone/pairing')).status, 403, 'a phone cannot pair more phones');
+  assert.equal((await phoneWrite('PUT', '/api/secrets/youtube_client')).status, 403, 'a phone cannot change secrets');
+  assert.equal((await phoneWrite('POST', '/api/research/run', `http://127.0.0.1:${port}`)).status, 403, 'phone writes must come from the phone name');
+  assert.equal((await call({ method: 'POST', path: '/api/research/run', host: PHONE_HOST, headers: { Cookie: phoneCookie, 'X-CSRF-Token': phoneCsrf, 'Content-Type': 'application/json' }, body: '{}' })).status, 403, 'a phone write with no Origin is refused');
+  assert.equal((await phoneWrite('POST', '/api/telegram/pair')).status, 403, 'a phone cannot pair Telegram (a new chat would get every review video)');
+  assert.equal((await call({ path: '/api/overview', headers: { Cookie: phoneCookie } })).status, 401, 'the phone key does not open 127.0.0.1');
+
+  const devices = JSON.parse((await laptop('GET', '/api/phone')).text).data.devices;
+  assert.equal(devices.length, 1);
+  assert.equal((await laptop('DELETE', `/api/phone/devices/${devices[0].id}`)).status, 200);
+  assert.equal((await call({ path: '/api/overview', host: PHONE_HOST, headers: { Cookie: phoneCookie } })).status, 401, 'a removed phone is out at once');
+});
+
+test('server: any other name is refused, and pairing exists on the phone name only', async () => {
+  assert.equal((await call({ path: '/api/health', host: 'other.tail0test.ts.net' })).status, 403);
+  // Through the forwarding, a tailnet device could name 127.0.0.1 as Host: a forwarded request is never the laptop.
+  assert.equal((await call({ path: '/launch?k=x', headers: { 'X-Forwarded-For': '100.64.0.7' } })).status, 403);
+  assert.equal((await call({ path: '/api/overview', headers: { Cookie: laptopCookie, 'X-Forwarded-Host': PHONE_HOST } })).status, 403);
+  assert.equal((await call({ path: '/pair', host: `127.0.0.1:${port}`, headers: { Cookie: laptopCookie } })).status, 404, 'pairing exists on the phone name only');
+});
+
+test('server: spamming the pairing form has its own limit and never blocks the laptop', async () => {
+  const form = { 'Content-Type': 'application/x-www-form-urlencoded', Origin: `https://${PHONE_HOST}` };
+  const codes = [];
+  for (let i = 0; i < 11; i += 1) codes.push((await call({ method: 'POST', path: '/pair', host: PHONE_HOST, headers: form, body: 'code=AAAAAAAA' })).status);
+  assert.equal(codes.at(-1), 429, '10 tries a minute on the pairing form');
+  assert.equal((await laptop('POST', '/api/phone/pairing', {})).status, 200, 'the laptop is not rate-limited by it');
+});

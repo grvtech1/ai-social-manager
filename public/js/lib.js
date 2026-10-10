@@ -31,6 +31,33 @@ export async function api(method, path, body = undefined, { raw = false, headers
   return json.data;
 }
 
+/**
+ * A raw upload (a recording) with progress: fetch cannot report upload progress, XHR can. Same
+ * envelope and errors as api(). onProgress gets 0..1.
+ */
+export function apiUpload(path, body, { headers = {}, onProgress = null } = {}) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', path);
+    xhr.setRequestHeader('X-CSRF-Token', CSRF);
+    for (const [k, v] of Object.entries(headers)) xhr.setRequestHeader(k, v);
+    if (onProgress) xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
+    xhr.onerror = () => reject(new ApiError({ message: 'Upload failed: the connection dropped. Check Wi-Fi / Tailscale and try again.' }, 0));
+    xhr.onload = () => {
+      let json = null;
+      try {
+        json = JSON.parse(xhr.responseText);
+      } catch {
+        reject(new ApiError({ message: `Unexpected response (${xhr.status})` }, xhr.status));
+        return;
+      }
+      if (!json.ok) reject(new ApiError(json.error, xhr.status));
+      else resolve(json.data);
+    };
+    xhr.send(body);
+  });
+}
+
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ESC[c]);
 

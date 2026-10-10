@@ -16,7 +16,7 @@ import { seedIdeaTopics } from './research/ideas.js';
 import { seedMetricDefinitions } from './analytics/metrics.js';
 import { applyRestoreAtBoot } from './ops/backup.js';
 import { resolveShare } from './publishing/shares.js';
-import { createGuard, createRouter, fail, send, serveFile, SECURITY_HEADERS } from './web/http.js';
+import { createGuard, createRouter, fail, readBody, send, serveFile, SECURITY_HEADERS } from './web/http.js';
 import { newSessionKey, safeEqual, sessionCookie } from './web/session.js';
 import { clearTakeLeftovers } from './media/take-check.js';
 import { registerCore } from './web/api-core.js';
@@ -25,6 +25,8 @@ import { registerGrowth } from './web/api-growth.js';
 import { registerAutomation } from './web/api-automation.js';
 import { registerIdeas } from './web/api-ideas.js';
 import { registerPresenter } from './web/api-presenter.js';
+import { registerPhone } from './web/api-phone.js';
+import { createPhoneAccess, createPhoneHost, createServeControl, phoneCookie } from './web/phone.js';
 import { createTelegramService } from './notify/telegram.js';
 import { randomToken, nowIso } from './core/util.js';
 
@@ -78,10 +80,14 @@ async function main() {
   const csrfToken = randomToken(32);
   const indexHtml = fs.readFileSync(path.join(paths.public, 'index.html'), 'utf8').replace('__CSRF_TOKEN__', csrfToken);
   const router = createRouter();
+  // Phone access (src/web/phone.js): the phone's Tailscale HTTPS name, paired phones.
+  const phoneHost = createPhoneHost();
+  const phoneAccess = createPhoneAccess({ dataDir: paths.data });
+  const serveControl = createServeControl({ port: PORT, access: phoneAccess, log: log.child('phone') });
   let server;
   let shuttingDown = false;
   const ctx = {
-    db, secrets, getSettings: settingsNow, log, worker, scheduler, telegram, port: PORT,
+    db, secrets, getSettings: settingsNow, log, worker, scheduler, telegram, port: PORT, phoneHost, phoneAccess, serveControl,
     shutdown: async (why) => {
       if (shuttingDown) return;
       shuttingDown = true;
@@ -89,6 +95,7 @@ async function main() {
       scheduler.stop();
       telegram.stop();
       await worker.stop(25_000);
+      await serveControl.stop().catch(() => {});
       server?.close();
       db.close();
       try {
@@ -105,6 +112,7 @@ async function main() {
   registerAutomation(router, ctx);
   registerIdeas(router, ctx);
   registerPresenter(router, ctx);
+  registerPhone(router, ctx);
   const sessionKey = newSessionKey(paths.data);
   // A test-take check cut short by a stop leaves its files in data/tmp.
   try {
@@ -112,13 +120,39 @@ async function main() {
   } catch (err) {
     log.warn('could not clear old test-take files', { error: err.message });
   }
-  const guard = createGuard({ port: PORT, csrfToken, sessionKey });
+  const guard = createGuard({ port: PORT, csrfToken, sessionKey, phone: { host: phoneHost.host, check: phoneAccess.check } });
+  // Tailscale may start after the app (or be set up later): look for the phone name once the app
+  // listens and every few minutes; the forwarding is switched on only while the app runs.
+  const findPhoneHost = async () => {
+    try {
+      const { tailscale } = await phoneHost.refresh();
+      if (tailscale.installed && tailscale.running && (phoneHost.host() || !phoneAccess.isEnabled())) await serveControl.sync();
+    } catch (err) {
+      log.warn('phone access: could not ask Tailscale', { error: err.message });
+    }
+  };
+  const pairPage = (message = '') => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Pair this phone</title><link rel="stylesheet" href="/css/app.css"></head>`
+    + `<body class="callback"><main class="card pair"><h1>Pair this phone</h1><p>On the laptop open <strong>Setup → Phone</strong>, press <strong>Pair a phone</strong> and type the 8-letter code here. It works once, for 10 minutes.</p>`
+    + `${message ? `<p class="pair-error">${message}</p>` : ''}<form method="post" action="/pair"><input name="code" placeholder="ABCD-EFGH" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="12" required autofocus>`
+    + `<button class="btn primary" type="submit">Pair</button></form></main></body></html>`;
   const page = (title, body) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title><link rel="stylesheet" href="/css/app.css"></head><body class="callback"><main class="card"><h1>${title}</h1><p>${body}</p></main></body></html>`;
 
   server = http.createServer(async (req, res) => {
     let url;
     try {
       url = new URL(req.url, `http://${HOST}:${PORT}`);
+      // Phone pairing (its HTTPS name only): the form, then the one-time code -> device key cookie.
+      if (url.pathname === '/pair' && (req.method === 'GET' || req.method === 'POST')) {
+        if (!guard(req, url.pathname).viaPhone) return send(res, 404, { ok: false, data: null, error: { code: 'not_found', message: 'Unknown endpoint' } });
+        const html = { 'Content-Type': 'text/html; charset=utf-8' };
+        if (req.method === 'GET') return send(res, 200, pairPage(), html);
+        const code = new URLSearchParams((await readBody(req, 2000)).toString('utf8')).get('code');
+        const r = phoneAccess.redeem(code, { userAgent: req.headers['user-agent'], tsUser: req.headers['tailscale-user-login'] });
+        if (r.error) return send(res, 403, pairPage(r.error === 'too_many' ? 'Five phones are already paired. Remove one on the laptop (Setup → Phone), then make a new code.' : 'That code is wrong or has expired. Make a new code on the laptop (Setup → Phone).'), html);
+        log.info('a phone was paired', { device: r.device.name });
+        res.writeHead(303, { ...SECURITY_HEADERS, 'Set-Cookie': phoneCookie(r.token), Location: '/', 'Cache-Control': 'no-store' });
+        return res.end();
+      }
       if (url.pathname === '/launch' && req.method === 'GET') {
         guard(req, url.pathname);
         if (!safeEqual(url.searchParams.get('k'), sessionKey)) return send(res, 403, page('Invalid launch link', 'Start the app with scripts\\start.ps1 to open the dashboard.'), { 'Content-Type': 'text/html; charset=utf-8' });
@@ -128,6 +162,10 @@ async function main() {
       try {
         guard(req, url.pathname);
       } catch (err) {
+        if (err.code === 'phone_unpaired' && req.method === 'GET' && !url.pathname.startsWith('/api/')) {
+          res.writeHead(302, { ...SECURITY_HEADERS, Location: '/pair', 'Cache-Control': 'no-store' });
+          return res.end();
+        }
         if (err.code === 'unauthenticated' && req.method === 'GET' && !url.pathname.startsWith('/api/')) {
           return send(res, 401, page('Sign-in needed', 'This dashboard only opens from <code>scripts\\start.ps1</code> on this Windows account (it uses a private launch key in the data folder). Run it again to open the app.'), { 'Content-Type': 'text/html; charset=utf-8' });
         }
@@ -179,7 +217,11 @@ async function main() {
     worker.start();
     scheduler.start();
     telegram.start();
+    findPhoneHost();
+    setInterval(findPhoneHost, 3 * 60_000).unref();
   });
+  // A stopped or crashed app never leaves the phone address forwarded to a free port.
+  process.on('exit', () => serveControl.stopSync());
 
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGBREAK']) process.on(sig, () => ctx.shutdown(sig));
   process.on('unhandledRejection', (err) => log.error('unhandled rejection', { error: String(err?.message ?? err) }));

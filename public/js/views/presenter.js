@@ -1,5 +1,5 @@
 // Studio → Layout & media, and Record voice (in the browser, with the script on screen).
-import { api, act, html, modal, mount, field, toast, badge } from '../lib.js';
+import { api, apiUpload, act, html, modal, mount, field, toast, badge } from '../lib.js';
 import { openVeoClip } from './veo.js';
 import { checkTake, recordSample, verdictHtml, SAMPLE_SECONDS } from './take-check.js';
 import { prompterLines, styleLabel } from './teleprompter.js';
@@ -11,10 +11,13 @@ const MODES = [
   ['avatar', 'AI avatar clip', 'A lip-synced clip made from your photo by an avatar service. Labelled as AI on screen and on both platforms.'],
 ];
 
-async function upload(file, kind, contentId, consent, extra = {}) {
+async function upload(file, kind, contentId, consent, extra = {}, onProgress = null) {
   const ext = (file.name.split('.').pop() || '').toLowerCase();
   const q = new URLSearchParams({ kind, usage_rights: 'owned', voice_consent: consent ? '1' : '0', filename: file.name || `recording.${ext || 'webm'}`, ...(contentId ? { content_id: contentId } : {}), ...extra });
-  return api('POST', `/api/assets?${q}`, file, { raw: true, headers: { 'Content-Type': file.type || 'application/octet-stream' } });
+  const headers = { 'Content-Type': file.type || 'application/octet-stream' };
+  // A phone recording can be hundreds of MB over Wi-Fi: show how far the upload is.
+  if (onProgress) return apiUpload(`/api/assets?${q}`, file, { headers, onProgress });
+  return api('POST', `/api/assets?${q}`, file, { raw: true, headers });
 }
 
 function faceMarker(root) {
@@ -302,7 +305,24 @@ export function openRecorder(item, pkg, refresh) {
   let onKey = null;
   let countdown = null;
   let takeController = null;
+  // The screen stays on while recording (a phone would dim and lock mid-take).
+  let wakeLock = null;
+  const holdScreen = async () => {
+    try {
+      const lock = await navigator.wakeLock?.request('screen');
+      // Stopped (or closed) while the browser was still granting it: let it go at once.
+      if (closed || rec?.state !== 'recording') lock?.release().catch(() => {});
+      else wakeLock = lock ?? null;
+    } catch {
+      wakeLock = null; // not allowed here (battery saver): recording still works
+    }
+  };
+  const releaseScreen = () => {
+    wakeLock?.release().catch(() => {});
+    wakeLock = null;
+  };
   const stopMic = () => {
+    releaseScreen();
     takeController?.abort();
     clearInterval(countdown);
     countdown = null;
@@ -407,9 +427,11 @@ export function openRecorder(item, pkg, refresh) {
         stream = null;
         // The camera you picked is used exactly; a remembered one is only preferred (it may be unplugged).
         const device = (sel, key) => (sel.value ? { deviceId: { exact: sel.value } } : recall(key) ? { deviceId: { ideal: recall(key) } } : {});
+        // Nothing chosen yet: on a phone prefer the front (selfie) camera, so you see the script and yourself.
+        const facing = camSelect.value || recall('asm.rec.camera') ? {} : { facingMode: { ideal: 'user' } };
         try {
           const fresh = await navigator.mediaDevices.getUserMedia({
-            video: { ...device(camSelect, 'asm.rec.camera'), width: { ideal: 1920 }, height: { ideal: 1920 }, frameRate: { ideal: 30 } },
+            video: { ...device(camSelect, 'asm.rec.camera'), ...facing, width: { ideal: 1920 }, height: { ideal: 1920 }, frameRate: { ideal: 30 } },
             audio: { ...device(micSelect, 'asm.rec.mic'), echoCancellation: true, noiseSuppression: true },
           });
           // Closed (or switched to voice) while the browser was still asking: release at once.
@@ -547,6 +569,7 @@ export function openRecorder(item, pkg, refresh) {
         next.blur();
       };
       const finished = () => {
+        releaseScreen();
         clearInterval(timer);
         stream?.getTracks().forEach((t) => t.stop());
         stream = null;
@@ -574,6 +597,7 @@ export function openRecorder(item, pkg, refresh) {
         rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
         rec.onstop = finished;
         rec.start(1000);
+        holdScreen();
         started = performance.now();
         btn.disabled = false;
         btn.textContent = '■ Stop';
@@ -641,7 +665,8 @@ export function openRecorder(item, pkg, refresh) {
         // Markers only when every point was marked (otherwise the app matches your words instead).
         const extra = mode === 'points' && markers.length === points.length - 1 ? { markers: markers.join(',') } : {};
         const a = cam
-          ? await upload(new File([blob], `camera-${item.id}.webm`, { type: 'video/webm' }), 'presenter_video', item.id, true, { ...extra, focus_y: String(GUIDE.faceCentre) })
+          ? await upload(new File([blob], `camera-${item.id}.webm`, { type: 'video/webm' }), 'presenter_video', item.id, true, { ...extra, focus_y: String(GUIDE.faceCentre) },
+            (f) => { status.textContent = f < 1 ? `Uploading… ${Math.round(f * 100)} % — keep this page open` : 'Uploaded — saving…'; })
           : await upload(new File([blob], `narration-${item.id}.webm`, { type: 'audio/webm' }), 'audio_narration', item.id, true, extra);
         close();
         toast(a.applied?.waitingFor ? `Saved — waiting for ${a.applied.waitingFor}` : cam ? 'Your camera clip is in — rendering the face-first video now' : 'Your voice is in — rendering now (jump cuts + captions of what you said)');

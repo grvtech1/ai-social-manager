@@ -1,9 +1,11 @@
 // Near-lens teleprompter: one sentence at a time, large, at the very top of the screen, so with
 // the phone (or webcam) sitting right above the screen your eyes stay a few centimetres from
 // the lens and you look at the viewer, not at a script. Display only; it records nothing.
-// Space / → / click: next · ← back · + / − text size · Esc: close.
+// Space / → / click: next · ← back · + / − text size · Esc: close. On a phone (no keys) the same
+// controls are buttons at the bottom, and the text sizes are larger (a phone screen is narrow).
 
 const SIZES = [3.2, 3.8, 4.5, 5.3, 6.2]; // vw
+const PHONE_SIZES = [6.5, 8, 9.5, 11, 12.5]; // vw, for screens narrower than 700 px
 const sentences = (text) => (String(text).match(/[^.!?।]+[.!?।]*["”']?/g) ?? [String(text)]).map((s) => s.trim()).filter(Boolean);
 const PAUSES = { '/': 'short', '//': 'long' };
 const ENERGY = { intense: '🔥 INTENSE', high: '⚡ HIGH ENERGY', normal: '🙂 NORMAL', calm: '😌 CALM' };
@@ -78,13 +80,16 @@ export function openTeleprompter(pkg) {
   const lines = prompterLines(pkg);
   const points = pkg.scenes.length;
   let at = 0;
-  let size = Math.min(SIZES.length - 1, Math.max(0, recall()));
+  const sizes = window.innerWidth < 700 ? PHONE_SIZES : SIZES;
+  let size = Math.min(sizes.length - 1, Math.max(0, recall()));
   const root = document.createElement('div');
   root.className = 'prompter';
   root.setAttribute('role', 'dialog');
   root.setAttribute('aria-label', 'Teleprompter');
   root.innerHTML = '<div class="prompter-band"><p class="prompter-cue" data-cue></p><p class="prompter-line" data-line></p><p class="prompter-next" data-next></p></div>'
-    + '<div class="prompter-foot"><span data-where></span><span>Yellow = stress · ⏸ = pause · Space / → next · ← back · + / − size · Esc close</span></div>';
+    + '<div class="prompter-foot"><span data-where></span><span class="prompter-keys">Yellow = stress · ⏸ = pause · Space / → next · ← back · + / − size · Esc close</span>'
+    + '<span class="prompter-tools"><button type="button" data-act="back" aria-label="Previous line">◀</button><button type="button" data-act="smaller" aria-label="Smaller text">A−</button>'
+    + '<button type="button" data-act="bigger" aria-label="Bigger text">A+</button><button type="button" data-act="close" aria-label="Close">✕</button></span></div>';
   document.body.appendChild(root);
   const cueEl = root.querySelector('[data-cue]');
   const lineEl = root.querySelector('[data-line]');
@@ -114,9 +119,9 @@ export function openTeleprompter(pkg) {
 
   const draw = () => {
     const cur = lines[at];
-    lineEl.style.fontSize = `${SIZES[size]}vw`;
-    nextEl.style.fontSize = `${SIZES[size] * 0.55}vw`;
-    cueEl.style.fontSize = `${SIZES[size] * 0.38}vw`;
+    lineEl.style.fontSize = `${sizes[size]}vw`;
+    nextEl.style.fontSize = `${sizes[size] * 0.55}vw`;
+    cueEl.style.fontSize = `${sizes[size] * 0.38}vw`;
     cueEl.textContent = styleLabel(cur?.style);
     cueEl.dataset.energy = cur?.style?.energy ?? '';
     fill(cur);
@@ -136,7 +141,7 @@ export function openTeleprompter(pkg) {
   const onKey = (e) => {
     if (['Space', 'ArrowRight', 'PageDown'].includes(e.code)) step(1);
     else if (['ArrowLeft', 'PageUp'].includes(e.code)) step(-1);
-    else if (e.key === '+' || e.key === '=') size = Math.min(SIZES.length - 1, size + 1);
+    else if (e.key === '+' || e.key === '=') size = Math.min(sizes.length - 1, size + 1);
     else if (e.key === '-') size = Math.max(0, size - 1);
     else if (e.code === 'Escape') return close();
     else return undefined;
@@ -146,6 +151,19 @@ export function openTeleprompter(pkg) {
     return undefined;
   };
   document.addEventListener('keydown', onKey);
+  // Buttons for touch screens; a tap anywhere else is the next line.
+  root.querySelector('.prompter-tools').addEventListener('click', (e) => {
+    e.stopPropagation();
+    const actName = e.target.closest('[data-act]')?.dataset.act;
+    if (actName === 'close') return close();
+    if (actName === 'back') step(-1);
+    else if (actName === 'smaller') size = Math.max(0, size - 1);
+    else if (actName === 'bigger') size = Math.min(sizes.length - 1, size + 1);
+    else return undefined;
+    remember(size);
+    draw();
+    return undefined;
+  });
   root.addEventListener('click', () => step(1));
   // Full screen when the browser allows it (it needs the click that opened the prompter).
   root.requestFullscreen?.().catch(() => {});

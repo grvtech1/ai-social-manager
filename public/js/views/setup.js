@@ -1,4 +1,5 @@
 import { api, act, html, mount, field, tabs, readForm, badge, fmtDate, toast } from '../lib.js';
+import { renderPhone } from './phone-setup.js';
 
 const get = (obj, path) => path.split('.').reduce((o, k) => o?.[k], obj);
 
@@ -286,8 +287,8 @@ export async function render(el) {
     };
   }
 
-  tabs(el.querySelector('#s-tabs'), [['brand', 'Brand & audience'], ['production', 'Production & voice'], ['strategy', 'Strategy & research'], ['publishing', 'Publishing'], ['ai', 'AI & budget'], ['presenter', 'Presenter'], ['automation', 'Review, phone & export'], ['community', 'Community, analytics, backups'], ['cloud', 'Cloud rendering'], ['secrets', 'Secrets'], ['memory', 'Brand memory']], (k) => {
-    const run = k === 'secrets' ? secretsView : k === 'memory' ? memoryView : () => sectionView(k);
+  tabs(el.querySelector('#s-tabs'), [['brand', 'Brand & audience'], ['production', 'Production & voice'], ['strategy', 'Strategy & research'], ['publishing', 'Publishing'], ['ai', 'AI & budget'], ['presenter', 'Presenter'], ['automation', 'Review, phone & export'], ['phone', 'Phone (no cable)'], ['community', 'Community, analytics, backups'], ['cloud', 'Cloud rendering'], ['secrets', 'Secrets'], ['memory', 'Brand memory']], (k) => {
+    const run = k === 'secrets' ? secretsView : k === 'memory' ? memoryView : k === 'phone' ? () => renderPhone(body) : () => sectionView(k);
     run().catch((e) => mount(body, html`<div class="alert danger">${e.message}</div>`));
   });
 }

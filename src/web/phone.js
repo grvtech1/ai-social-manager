@@ -1,0 +1,289 @@
+// Phone access: the dashboard on his own phone, without a cable. Tailscale (a private network of
+// his own devices) gives this PC an HTTPS name such as https://laptop.tail1234.ts.net and
+// "tailscale serve" forwards it to this app on 127.0.0.1, so nothing listens on the Wi-Fi and the
+// loopback bind stays. The phone's browser treats that name as secure, so camera and microphone
+// work for recording with the script on screen.
+// A phone gets in only after pairing: the laptop shows a one-time code (8 letters, 10 minutes,
+// 5 tries); typed on the phone it becomes a long random device key in an HttpOnly, Secure,
+// SameSite=Strict cookie. Only a hash of each key is kept (data/phone-devices.json); the laptop
+// can remove a phone at any time. A phone cannot manage secrets, settings, accounts, Telegram,
+// research sources, backups or pairing, delete recordings, or stop the app (see phoneBlocked).
+// The forwarding lives only while the app runs: switched on after the app listens, off when it
+// stops or crashes, so another Windows account can never receive the phone's traffic on 8787.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFile, execFileSync } from 'node:child_process';
+
+export const PHONE_COOKIE = 'asm_phone';
+const PAIR_MS = 10 * 60_000;
+const PAIR_TRIES = 5;
+const MAX_DEVICES = 5;
+const DEVICE_DAYS = 90;
+const SEEN_EVERY_MS = 60_000;
+// No 0/O, 1/I/L: easy to read off a laptop and type on a phone.
+const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+
+const sha256 = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
+const sameHex = (a, b) => typeof a === 'string' && typeof b === 'string' && a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
+const iso = (ms) => new Date(ms).toISOString();
+
+/** "abcd efgh" / "ABCD-EFGH" -> "ABCDEFGH" */
+export const normalizeCode = (s) => String(s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+export function phoneCookie(token) {
+  return `${PHONE_COOKIE}=${token}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=${DEVICE_DAYS * 86400}`;
+}
+
+function deviceName(userAgent) {
+  const ua = String(userAgent ?? '');
+  const os = /Android/i.test(ua) ? 'Android' : /iPhone|iPad/i.test(ua) ? 'iPhone' : /Windows/i.test(ua) ? 'Windows' : 'Phone';
+  const model = ua.match(/Android [\d.]+; ([^;)]+)/)?.[1]?.trim();
+  const browser = ua.match(/(?:Chrome|CriOS)\/(\d+)/) ? `Chrome ${ua.match(/(?:Chrome|CriOS)\/(\d+)/)[1]}` : /Firefox\/\d+/.test(ua) ? 'Firefox' : /Safari/.test(ua) ? 'Safari' : 'browser';
+  return [os, model && model !== 'K' ? model : null, browser].filter(Boolean).join(' · ').slice(0, 80);
+}
+
+const publicView = ({ tokenHash, ...d }) => d;
+
+/** Pairing codes (memory only), paired devices (hashes) and the on/off choice (data/phone-devices.json). */
+export function createPhoneAccess({ dataDir, now = () => Date.now() }) {
+  const file = path.join(dataDir, 'phone-devices.json');
+  const load = () => {
+    try {
+      const j = JSON.parse(fs.readFileSync(file, 'utf8'));
+      const list = Array.isArray(j.devices) ? j.devices.filter((d) => d && typeof d.tokenHash === 'string' && typeof d.id === 'string') : [];
+      return { devices: list, enabled: j.enabled === true };
+    } catch {
+      return { devices: [], enabled: false };
+    }
+  };
+  const loaded = load();
+  let devices = loaded.devices;
+  let enabled = loaded.enabled;
+  let pairing = null; // { codeHash, expiresAt, triesLeft }
+  const save = () => {
+    const tmp = `${file}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify({ enabled, devices }, null, 1), { mode: 0o600 });
+    fs.renameSync(tmp, file);
+  };
+  const expired = (d) => Date.parse(d.lastSeenAt) < now() - DEVICE_DAYS * 86400_000;
+
+  return {
+    /** Phone access switched on in Setup; the forwarding follows it whenever the app runs. */
+    isEnabled: () => enabled,
+    setEnabled(on) {
+      enabled = Boolean(on);
+      save();
+    },
+    newPairing() {
+      const bytes = crypto.randomBytes(8);
+      const code = Array.from(bytes, (b) => ALPHABET[b % ALPHABET.length]).join('');
+      pairing = { codeHash: sha256(code), expiresAt: now() + PAIR_MS, triesLeft: PAIR_TRIES };
+      return { code: `${code.slice(0, 4)}-${code.slice(4)}`, expiresAt: iso(pairing.expiresAt) };
+    },
+    pairingInfo() {
+      return pairing && pairing.expiresAt > now() && pairing.triesLeft > 0 ? { expiresAt: iso(pairing.expiresAt) } : null;
+    },
+    /** A typed code -> { token, device } once; { error: 'invalid' | 'too_many' } otherwise. */
+    redeem(code, { userAgent, tsUser } = {}) {
+      if (!pairing || pairing.expiresAt <= now() || pairing.triesLeft <= 0) {
+        pairing = null;
+        return { error: 'invalid' };
+      }
+      if (!sameHex(sha256(normalizeCode(code)), pairing.codeHash)) {
+        pairing = { ...pairing, triesLeft: pairing.triesLeft - 1 };
+        return { error: 'invalid' };
+      }
+      pairing = null;
+      const live = devices.filter((d) => !expired(d));
+      if (live.length >= MAX_DEVICES) return { error: 'too_many' };
+      const token = crypto.randomBytes(32).toString('base64url');
+      const device = { id: `ph_${crypto.randomBytes(6).toString('hex')}`, name: deviceName(userAgent), tsUser: tsUser ? String(tsUser).slice(0, 200) : null,
+        tokenHash: sha256(token), createdAt: iso(now()), lastSeenAt: iso(now()) };
+      devices = [...live, device];
+      save();
+      return { token, device: publicView(device) };
+    },
+    /**
+     * The paired device for this key, else null. If Tailscale named the user at pairing
+     * (Tailscale-User-Login), the key works for that user only; a phone paired without that header
+     * (another proxy, a tagged device) is bound to its key alone.
+     */
+    check(token, tsUser) {
+      if (!token || typeof token !== 'string' || token.length > 200) return null;
+      const h = sha256(token);
+      const d = devices.find((x) => sameHex(x.tokenHash, h));
+      if (!d || expired(d)) return null;
+      if (d.tsUser && d.tsUser !== tsUser) return null;
+      if (Date.parse(d.lastSeenAt) < now() - SEEN_EVERY_MS) {
+        devices = devices.map((x) => (x.id === d.id ? { ...x, lastSeenAt: iso(now()) } : x));
+        try {
+          save();
+        } catch {
+          // last-seen is a convenience: a failed write never locks the phone out
+        }
+      }
+      return publicView(d);
+    },
+    list() {
+      return devices.filter((d) => !expired(d)).map(publicView);
+    },
+    revoke(id) {
+      const next = devices.filter((d) => d.id !== id);
+      if (next.length === devices.length) return false;
+      devices = next;
+      save();
+      return true;
+    },
+  };
+}
+
+// Paths an unpaired phone may open: the pairing page and static code (no data, no token).
+export function isPhonePublicPath(pathname) {
+  return pathname === '/pair' || /^\/(css|js)\/[\w./-]+$/.test(pathname);
+}
+
+// Laptop-only, whatever the phone's key: anything that outlives removing a lost phone or reaches
+// beyond the app. Account connections and secrets, Telegram (a new chat would receive every review
+// video), settings (they name endpoints and programs), research sources, backups and ops jobs,
+// deleting recordings, stopping the app, phone pairing, and the launch/OAuth flows.
+const PHONE_BLOCKED = [
+  [/^\/launch$/, 'any'],
+  [/^\/oauth\//, 'any'],
+  [/^\/api\/phone(\/|$)/, 'any'],
+  [/^\/api\/telegram(\/|$)/, 'any'],
+  [/^\/api\/secrets(\/|$)/, 'write'],
+  [/^\/api\/settings(\/|$)/, 'write'],
+  [/^\/api\/accounts(\/|$)/, 'write'],
+  [/^\/api\/sources(\/|$)/, 'write'],
+  [/^\/api\/ops\/(restore|shutdown|backup)(\/|$)/, 'write'],
+  [/^\/api\/jobs\/run\/ops\./, 'write'],
+  [/^\/api\/assets\/[^/]+$/, 'delete'],
+];
+export function phoneBlocked(method, pathname) {
+  const write = !['GET', 'HEAD'].includes(method);
+  return PHONE_BLOCKED.some(([re, kind]) => re.test(pathname) && (kind === 'any' || (kind === 'write' && write) || (kind === 'delete' && method === 'DELETE')));
+}
+
+// ---- Tailscale (the CLI that ships with it; never a shell) ----
+// The installed CLI first: a bare name could run a tailscale.exe planted in the working folder.
+const TS_EXE = () => (process.env.ASM_TAILSCALE_EXE ? [process.env.ASM_TAILSCALE_EXE] : ['C:\\Program Files\\Tailscale\\tailscale.exe', 'tailscale']);
+
+function runTailscale(args, timeoutMs = 8000) {
+  const candidates = TS_EXE();
+  return new Promise((resolve) => {
+    const attempt = (i) => {
+      if (i >= candidates.length) return resolve({ found: false });
+      execFile(candidates[i], args, { timeout: timeoutMs, windowsHide: true, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
+        if (err && (err.code === 'ENOENT' || err.code === 'EACCES')) return attempt(i + 1);
+        resolve({ found: true, ok: !err, stdout: String(stdout ?? ''), stderr: String(stderr ?? '').slice(0, 1000), error: err ? String(err.message).slice(0, 300) : null });
+      });
+    };
+    attempt(0);
+  });
+}
+
+/** { installed, running, host, httpsReady } from `tailscale status --json`. */
+export async function tailscaleStatus() {
+  const r = await runTailscale(['status', '--json']);
+  if (!r.found) return { installed: false, running: false, host: null, httpsReady: false };
+  let j = null;
+  try {
+    j = JSON.parse(r.stdout);
+  } catch {
+    return { installed: true, running: false, host: null, httpsReady: false, error: r.error ?? 'Tailscale did not answer' };
+  }
+  const host = String(j?.Self?.DNSName ?? '').replace(/\.$/, '').toLowerCase() || null;
+  const certs = Array.isArray(j?.CertDomains) ? j.CertDomains.map((d) => String(d).toLowerCase()) : [];
+  return { installed: true, running: j?.BackendState === 'Running', host, httpsReady: Boolean(host && certs.includes(host)) };
+}
+
+/** Is https://<name> forwarded to this app (tailscale serve)? */
+export async function serveStatus(port) {
+  const target = new RegExp(`(127\\.0\\.0\\.1|localhost):${port}\\b`);
+  const j = await runTailscale(['serve', 'status', '--json']);
+  if (!j.found) return { serving: false };
+  if (j.ok && target.test(j.stdout)) return { serving: true };
+  const t = await runTailscale(['serve', 'status']);
+  return { serving: Boolean(t.ok && target.test(t.stdout)) };
+}
+
+/** Forwarding off, synchronously (exit and crash handlers cannot wait for a promise). */
+export function serveOffSync() {
+  for (const exe of TS_EXE()) {
+    try {
+      execFileSync(exe, ['serve', '--https=443', 'off'], { timeout: 8000, windowsHide: true, stdio: 'ignore' });
+      return true;
+    } catch (err) {
+      if (err.code !== 'ENOENT') return false;
+    }
+  }
+  return false;
+}
+
+/** Turn the forwarding on or off (the app turns it off again whenever it stops). */
+export async function setServe(port, on) {
+  const r = on
+    ? await runTailscale(['serve', '--bg', '--https=443', `http://127.0.0.1:${port}`], 20000)
+    : await runTailscale(['serve', '--https=443', 'off'], 20000);
+  if (!r.found) return { ok: false, message: 'Tailscale is not installed on this PC' };
+  return { ok: r.ok, message: r.ok ? null : (r.stderr || r.error || 'tailscale serve failed').trim().slice(0, 400) };
+}
+
+/**
+ * The forwarding follows the app: on while it runs and phone access is enabled, off when it stops
+ * (stop() on a normal shutdown, stopSync() from exit/crash handlers). A forwarding left behind by a
+ * hard kill is switched off at the next start if phone access was turned off meanwhile.
+ */
+export function createServeControl({ port, access, log }) {
+  let applied = false;
+  let staleChecked = false;
+  return {
+    async sync() {
+      if (access.isEnabled()) {
+        if (applied) return;
+        const r = await setServe(port, true);
+        applied = r.ok;
+        if (r.ok) log.info('phone access: forwarding on');
+        else log.warn('phone access: could not turn the forwarding on', { error: r.message });
+      } else if (!staleChecked) {
+        staleChecked = true;
+        if ((await serveStatus(port)).serving) await setServe(port, false);
+      }
+    },
+    async set(on) {
+      access.setEnabled(on);
+      const r = await setServe(port, on);
+      applied = Boolean(on) && r.ok;
+      return r;
+    },
+    async stop() {
+      if (!applied) return;
+      applied = false;
+      await setServe(port, false);
+    },
+    stopSync() {
+      if (!applied) return;
+      applied = false;
+      serveOffSync();
+    },
+  };
+}
+
+/**
+ * The phone name the guard accepts: ASM_PHONE_HOST if set (tests, other proxies), else this PC's
+ * Tailscale name once Tailscale runs with HTTPS certificates. Refreshed on demand (dashboard).
+ */
+export function createPhoneHost({ fixed = process.env.ASM_PHONE_HOST, status = tailscaleStatus } = {}) {
+  let host = fixed ? String(fixed).toLowerCase() : null;
+  let last = null;
+  return {
+    host: () => host,
+    async refresh() {
+      last = await status();
+      if (!fixed) host = last.running && last.httpsReady ? last.host : null;
+      return { host, tailscale: last };
+    },
+    last: () => last,
+  };
+}

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { AppError, toErrorPayload } from '../core/errors.js';
 import { SESSION_COOKIE, isPublicPath, readCookie, safeEqual } from './session.js';
+import { PHONE_COOKIE, isPhonePublicPath, phoneBlocked } from './phone.js';
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8',
@@ -166,26 +167,53 @@ export function serveFile(req, res, file, root) {
 /**
  * Localhost hardening: Host allow-list (DNS rebinding), session cookie (other local users),
  * CSRF token + Origin for writes, rate limit.
+ * Phone access (src/web/phone.js): requests for the phone's HTTPS name (Tailscale, forwarded to
+ * 127.0.0.1) need a paired device key instead of the laptop session, and never reach the
+ * laptop-only paths. A forwarded request is never the laptop, whatever Host it names. Returns
+ * { viaPhone }.
  */
-export function createGuard({ port, csrfToken, sessionKey }) {
+const FORWARDED = ['x-forwarded-for', 'x-forwarded-host', 'tailscale-user-login', 'tailscale-funnel-request'];
+const PAIR_PER_MINUTE = 10;
+
+function overLimit(hits, max, now = Date.now()) {
+  while (hits.length && hits[0] < now - 60_000) hits.shift();
+  hits.push(now);
+  return hits.length > max;
+}
+
+export function createGuard({ port, csrfToken, sessionKey, phone = null }) {
   const hosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`]);
   const origins = new Set([`http://127.0.0.1:${port}`, `http://localhost:${port}`, `http://[::1]:${port}`]);
   const hits = [];
+  const pairHits = [];
   return function guard(req, pathname) {
-    if (!hosts.has(String(req.headers.host ?? '').toLowerCase())) {
+    const host = String(req.headers.host ?? '').toLowerCase();
+    const phoneHost = phone?.host() ?? null;
+    const viaPhone = Boolean(phoneHost) && (host === phoneHost || host === `${phoneHost}:443`);
+    if (!viaPhone && (!hosts.has(host) || FORWARDED.some((h) => req.headers[h] !== undefined))) {
       throw new AppError('bad_host', 'Requests must use http://127.0.0.1 or http://localhost', { status: 403 });
     }
-    if (!isPublicPath(pathname) && !safeEqual(readCookie(req, SESSION_COOKIE), sessionKey)) {
+    if (viaPhone) {
+      if (phoneBlocked(req.method, pathname)) throw new AppError('laptop_only', 'Do this on the laptop: a phone cannot change secrets, settings, accounts, Telegram, sources, backups or pairing', { status: 403 });
+      if (!isPhonePublicPath(pathname) && !phone.check(readCookie(req, PHONE_COOKIE), req.headers['tailscale-user-login'])) {
+        throw new AppError('phone_unpaired', 'Pair this phone first: on the laptop open Setup → Phone and type the code here', { status: 401 });
+      }
+    } else if (!isPublicPath(pathname) && !safeEqual(readCookie(req, SESSION_COOKIE), sessionKey)) {
       throw new AppError('unauthenticated', 'Open the dashboard with scripts\\start.ps1 (it signs this browser in)', { status: 401 });
     }
-    if (req.method === 'GET' || req.method === 'HEAD') return;
+    if (req.method === 'GET' || req.method === 'HEAD') return { viaPhone };
     const origin = req.headers.origin;
-    if (origin && !origins.has(origin)) throw new AppError('bad_origin', 'Cross-site request blocked', { status: 403 });
+    // Phone writes always name the phone address (browsers send Origin on every POST/PUT/DELETE).
+    if (viaPhone ? origin !== `https://${phoneHost}` : origin && !origins.has(origin)) throw new AppError('bad_origin', 'Cross-site request blocked', { status: 403 });
+    // The pairing form is the one write an unpaired phone sends: no token yet, and its own small
+    // limit, so spamming it can neither burn the shared limit nor block an emergency stop.
+    if (viaPhone && pathname === '/pair') {
+      if (overLimit(pairHits, PAIR_PER_MINUTE)) throw new AppError('rate_limited', 'Too many tries; wait a minute', { status: 429 });
+      return { viaPhone };
+    }
     if (req.headers['x-csrf-token'] !== csrfToken) throw new AppError('csrf', 'Missing or invalid CSRF token — reload the page', { status: 403 });
-    const now = Date.now();
-    while (hits.length && hits[0] < now - 60_000) hits.shift();
-    hits.push(now);
-    if (hits.length > 300) throw new AppError('rate_limited', 'Too many changes per minute; slow down', { status: 429 });
+    if (pathname !== '/api/ops/emergency-stop' && overLimit(hits, 300)) throw new AppError('rate_limited', 'Too many changes per minute; slow down', { status: 429 });
+    return { viaPhone };
   };
 }
 
