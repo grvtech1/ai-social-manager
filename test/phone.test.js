@@ -159,6 +159,10 @@ test('server: an unpaired phone only sees the pairing page; a code from the lapt
   assert.equal(form.status, 200);
   assert.match(form.text, /<form method="post" action="\/pair"/);
   assert.ok(!form.text.includes('csrf-token'), 'no CSRF token before pairing');
+  // A real browser sends the page's own origin on the form POST only if the page's referrer policy
+  // allows it; under no-referrer it sends "Origin: null" (which the guard refuses).
+  assert.equal(form.headers['referrer-policy'], 'same-origin');
+  assert.equal((await call({ method: 'POST', path: '/pair', host: PHONE_HOST, headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: 'null' }, body: 'code=AAAAAAAA' })).status, 403, 'Origin: null is refused');
   assert.equal((await call({ path: '/api/overview', host: PHONE_HOST })).status, 401);
   assert.equal((await call({ path: '/api/health', host: PHONE_HOST })).status, 401, 'health is not public on the phone name');
   assert.equal((await call({ path: '/api/overview', host: PHONE_HOST, headers: { Cookie: laptopCookie } })).status, 401, 'the laptop key does not open the phone name');

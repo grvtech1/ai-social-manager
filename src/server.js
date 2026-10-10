@@ -144,7 +144,9 @@ async function main() {
       // Phone pairing (its HTTPS name only): the form, then the one-time code -> device key cookie.
       if (url.pathname === '/pair' && (req.method === 'GET' || req.method === 'POST')) {
         if (!guard(req, url.pathname).viaPhone) return send(res, 404, { ok: false, data: null, error: { code: 'not_found', message: 'Unknown endpoint' } });
-        const html = { 'Content-Type': 'text/html; charset=utf-8' };
+        // same-origin, not the app's no-referrer: with no-referrer a browser sends "Origin: null" on a
+        // form POST (Fetch spec), and the guard needs the phone address there.
+        const html = { 'Content-Type': 'text/html; charset=utf-8', 'Referrer-Policy': 'same-origin' };
         if (req.method === 'GET') return send(res, 200, pairPage(), html);
         const code = new URLSearchParams((await readBody(req, 2000)).toString('utf8')).get('code');
         const r = phoneAccess.redeem(code, { userAgent: req.headers['user-agent'], tsUser: req.headers['tailscale-user-login'] });
