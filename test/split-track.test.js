@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ffmpeg, ffmpegVersion, probe } from '../src/media/ffmpeg.js';
-import { encodeGapClip, encodeStockClip, stackSplit } from '../src/media/split.js';
+import { encodeGapClip, encodeStockClip, jumpZoom, stackSplit } from '../src/media/split.js';
 
 async function lumaAt(file, t, x, y) {
   const raw = path.join(path.dirname(file), `px-${t}.raw`);
@@ -40,4 +40,34 @@ test('clips with different colour tags keep their place on the clip track', { sk
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// The punch-in on every other shot grows the picture around your face, so the face stays where
+// it was placed (the captions sit just under it). It once grew from the top-left corner: a
+// scale whose size changes mid-stream left crop's centre at its first-frame value, and the
+// face slid down and right under the captions.
+async function whiteCentre(file, t, w, h) {
+  const raw = path.join(path.dirname(file), `c-${t}.raw`);
+  await ffmpeg(['-ss', t.toFixed(2), '-i', file, '-frames:v', '1', '-vf', 'format=gray', '-f', 'rawvideo', raw]);
+  const b = fs.readFileSync(raw);
+  let sx = 0;
+  let sy = 0;
+  let n = 0;
+  for (let i = 0; i < w * h; i += 1) if (b[i] > 128) { sx += i % w; sy += Math.floor(i / w); n += 1; }
+  return { x: sx / n, y: sy / n, area: n };
+}
+
+test('the punch-in zooms around the face, which stays in place and only grows', { skip: !ffmpegVersion() && 'FFmpeg not installed' }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-punch-'));
+  const [w, h, faceY] = [540, 960, 538];
+  const src = path.join(dir, 'src.mp4');
+  await ffmpeg(['-f', 'lavfi', '-i', `color=black:s=${w}x${h}:d=3:r=25,drawbox=x=${w / 2 - 10}:y=${faceY - 10}:w=20:h=20:color=white:t=fill`, '-pix_fmt', 'yuv420p', src]);
+  const out = path.join(dir, 'out.mp4');
+  // Shots change at 1 s and 2 s: the second shot (1–2 s) is punched in.
+  await ffmpeg(['-i', src, '-filter_complex', `[0:v]null${jumpZoom(w, h, [0, 1, 2], 3, faceY)},format=yuv420p[v]`, '-map', '[v]', '-c:v', 'libx264', '-crf', '10', out]);
+  const before = await whiteCentre(out, 0.5, w, h);
+  const punched = await whiteCentre(out, 1.5, w, h);
+  assert.ok(Math.abs(before.x - w / 2) < 1.5 && Math.abs(before.y - faceY) < 1.5, `unzoomed face at ${before.x},${before.y}`);
+  assert.ok(Math.abs(punched.x - w / 2) < 2 && Math.abs(punched.y - faceY) < 2, `the punched-in face moved to ${punched.x},${punched.y}`);
+  assert.ok(punched.area > before.area * 1.15, 'and is bigger');
 });

@@ -535,3 +535,78 @@ test('cloud batch: when both Kaggle GPUs are busy it waits for one, without coun
   assert.equal(started.started, true);
   assert.equal(getBatch(db, batchId).status, 'running');
 });
+
+// 6–7 Oct 2026: batch cb_0muwu3vq67b2bb96afd stayed "collecting" for a day. Its first dispatch
+// waited behind a running batch, the second wait reused the first wait's job key (a no-op), and
+// later videos reused the batch's own finished key: no dispatch was ever queued again.
+const pendingDispatch = (db, batchId) => db.get("SELECT id FROM jobs WHERE type = 'cloud.dispatch' AND status = 'queued' AND payload_json = ?", JSON.stringify({ batchId }));
+const finishJobs = (db) => db.run("UPDATE jobs SET status = 'succeeded' WHERE type = 'cloud.dispatch' AND status = 'queued'");
+const noKaggle = new Proxy({}, { get: (_, name) => async () => { throw new Error(`Kaggle must not be called (${String(name)})`); } });
+
+test('cloud batch: waiting behind a running batch always schedules the next look', async () => {
+  const db = freshDb();
+  const settings = settingsFor(db, { cloud: { enabled: true } });
+  db.run("INSERT INTO cloud_batches (id, provider, status, content_ids_json, created_at, updated_at) VALUES ('cb_busy', 'kaggle', 'processing', '[]', ?, ?)", nowIso(), nowIso());
+  const c = contentWithNarration(db, settings);
+  db.run("UPDATE content_items SET state = 'scripted' WHERE id = ?", c.contentId);
+  const batchId = queueCloudRender(db, settings, c.contentId);
+  for (let wait = 1; wait <= 3; wait += 1) {
+    finishJobs(db); // the worker ran the pending dispatch
+    assert.deepEqual(await dispatchBatch({ db, secrets: secretsStub, settings, batchId, client: fakeKaggle() }), { waiting: 'cb_busy' });
+    assert.ok(pendingDispatch(db, batchId), `wait ${wait}: a next dispatch is queued`);
+  }
+  assert.equal(getBatch(db, batchId).status, 'collecting');
+});
+
+test('cloud batch: a video added after the first dispatch ran still gets the batch sent', async () => {
+  const db = freshDb();
+  const settings = settingsFor(db, { cloud: { enabled: true } });
+  const a = contentWithNarration(db, settings);
+  const b = contentWithNarration(db, settings);
+  const batchId = queueCloudRender(db, settings, a.contentId);
+  assert.equal(queueCloudRender(db, settings, a.contentId), batchId);
+  assert.equal(jobsOf(db, 'cloud.dispatch').length, 1, 'requests inside the delay share one dispatch');
+  finishJobs(db); // that dispatch ran but the batch is still collecting (it waited)
+  assert.equal(queueCloudRender(db, settings, b.contentId), batchId);
+  assert.ok(pendingDispatch(db, batchId), 'a new dispatch is queued for the waiting batch');
+});
+
+test('cloud batch: an orphaned batch is picked up again; one idle for 12 h is closed without any upload', async () => {
+  const { reviveOrphanBatches } = await import('../src/cloud/batches.js');
+  const db = freshDb();
+  const settings = settingsFor(db, { cloud: { enabled: true } });
+  const c = contentWithNarration(db, settings);
+  db.run("UPDATE content_items SET state = 'scripted' WHERE id = ?", c.contentId);
+  const batchId = queueCloudRender(db, settings, c.contentId);
+  finishJobs(db); // the chain broke: no dispatch pending
+  assert.equal(reviveOrphanBatches(db), 1);
+  assert.ok(pendingDispatch(db, batchId));
+  assert.equal(reviveOrphanBatches(db), 0, 'not twice while one is pending');
+  // Untouched for 13 hours: its requests are old. Closed here; the unrendered video renders on this PC.
+  db.run('UPDATE cloud_batches SET updated_at = ? WHERE id = ?', new Date(Date.now() - 13 * 3600_000).toISOString(), batchId);
+  const r = await dispatchBatch({ db, secrets: secretsStub, settings, batchId, client: noKaggle });
+  assert.equal(r.failed, true);
+  assert.match(getBatch(db, batchId).error, /never sent: no activity since/);
+  assert.deepEqual(r.fallback, [c.contentId]);
+  // A video already rendered for its current version is not rendered again.
+  const db2 = freshDb();
+  const s2 = settingsFor(db2, { cloud: { enabled: true } });
+  const d = contentWithNarration(db2, s2);
+  const id2 = queueCloudRender(db2, s2, d.contentId);
+  db2.run("INSERT INTO renders (id, content_id, version_id, status, created_at) VALUES ('rnd_done', ?, ?, 'succeeded', ?)", d.contentId, d.versionId, nowIso());
+  db2.run('UPDATE cloud_batches SET updated_at = ? WHERE id = ?', new Date(Date.now() - 13 * 3600_000).toISOString(), id2);
+  assert.deepEqual((await dispatchBatch({ db: db2, secrets: secretsStub, settings: s2, batchId: id2, client: noKaggle })).fallback, []);
+});
+
+test('cloud batch: with cloud rendering turned off, a waiting batch renders here instead of uploading', async () => {
+  const db = freshDb();
+  const settings = settingsFor(db, { cloud: { enabled: true } });
+  const c = contentWithNarration(db, settings);
+  db.run("UPDATE content_items SET state = 'scripted' WHERE id = ?", c.contentId);
+  const batchId = queueCloudRender(db, settings, c.contentId);
+  const off = settingsFor(db, { cloud: { enabled: false } });
+  const r = await dispatchBatch({ db, secrets: secretsStub, settings: off, batchId, client: noKaggle });
+  assert.equal(r.failed, true);
+  assert.equal(getBatch(db, batchId).error, 'cloud rendering is turned off');
+  assert.deepEqual(r.fallback, [c.contentId]);
+});

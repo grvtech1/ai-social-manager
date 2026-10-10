@@ -21,6 +21,9 @@ const MAX_PER_BATCH = 12; // ~10 min each keeps a batch well inside Kaggle's 12-
 const ACTIVE = ['uploading', 'processing', 'running', 'importing'];
 const LOCKED = new Set(['approved', 'scheduled', 'uploading', 'published']);
 const MAX_POLL_ERRORS = 10;
+// A batch still collecting with no activity for this long lost its dispatch (its requests are
+// old): it is closed without uploading, and anything still unrendered is rendered on this PC.
+const ORPHAN_HOURS = 12;
 // Kaggle's answer when its GPU notebooks are all in use ("Maximum batch GPU session count of 2 reached.").
 const GPU_BUSY = /GPU session count/i;
 const SECOND = 1000;
@@ -79,9 +82,27 @@ export function queueCloudRender(db, settings, contentId) {
     }
     const ids = parseJson(row.content_ids_json, []);
     if (!ids.includes(contentId)) db.run('UPDATE cloud_batches SET content_ids_json = ?, updated_at = ? WHERE id = ?', JSON.stringify([...ids, contentId]), nowIso(), row.id);
-    enqueue(db, { type: 'cloud.dispatch', payload: { batchId: row.id }, runAfter: later(settings.cloud.batchDelayMinutes * 60 * SECOND), idempotencyKey: `cloud.dispatch:${row.id}` });
+    // One pending dispatch per batch (requests within the delay share it). If the batch's earlier
+    // dispatch already ran and it is still collecting (it waited behind another batch), a new one
+    // is queued: before 7 Oct 2026 the same key blocked it and the batch never left "collecting".
+    enqueue(db, { type: 'cloud.dispatch', payload: { batchId: row.id }, runAfter: later(settings.cloud.batchDelayMinutes * 60 * SECOND), idempotencyKey: `cloud.dispatch:${row.id}`, allowRepeat: true });
     return row.id;
   });
+}
+
+/**
+ * Scheduler safety net: every batch still collecting gets a dispatch job if none is pending.
+ * dispatchBatch then sends it, or closes it when it has been orphaned for hours. Returns how many.
+ */
+export function reviveOrphanBatches(db) {
+  let revived = 0;
+  for (const { id } of db.all("SELECT id FROM cloud_batches WHERE status IN ('collecting', 'collecting_full')")) {
+    const live = db.get("SELECT id FROM jobs WHERE type = 'cloud.dispatch' AND status IN ('queued', 'running', 'paused') AND payload_json = ?", JSON.stringify({ batchId: id }));
+    if (live) continue;
+    enqueue(db, { type: 'cloud.dispatch', payload: { batchId: id }, idempotencyKey: `cloud.dispatch:${id}:revive`, allowRepeat: true });
+    revived += 1;
+  }
+  return revived;
 }
 
 function schedulePoll(db, batchId, ms) {
@@ -169,6 +190,12 @@ export async function dispatchBatch({ db, secrets, settings, batchId, log = () =
   const batch = getBatch(db, batchId);
   // 'uploading' here means an earlier attempt was cut off (PC asleep or restarted): it starts again.
   if (!batch || !['collecting', 'collecting_full', 'uploading'].includes(batch.status)) return { skipped: batch?.status ?? 'missing' };
+  // Nothing is uploaded for a batch that was orphaned for hours, or after cloud rendering was turned off.
+  if (batch.status !== 'uploading') {
+    const idleMs = Date.now() - Date.parse(batch.updated_at ?? batch.created_at);
+    if (idleMs > ORPHAN_HOURS * 3600 * SECOND) return failBatch({ db, settings, batchId, reason: `never sent: no activity since ${batch.updated_at ?? batch.created_at}`, kaggle: null, log });
+    if (!settings.cloud?.enabled) return failBatch({ db, settings, batchId, reason: 'cloud rendering is turned off', kaggle: null, log });
+  }
   let kaggle = null;
   try {
     kaggle = await clientFor(secrets, client);
@@ -177,7 +204,10 @@ export async function dispatchBatch({ db, secrets, settings, batchId, log = () =
     if (busy) {
       const stale = Date.now() - Date.parse(busy.updated_at) > (settings.cloud.maxWaitMinutes + 30) * 60 * SECOND;
       if (!stale) {
-        enqueue(db, { type: 'cloud.dispatch', payload: { batchId }, runAfter: later(5 * 60 * SECOND), idempotencyKey: `cloud.dispatch:${batchId}:after:${busy.id}` });
+        // Every wait schedules the next look (a repeated key once ended the chain), and marks this
+        // batch as alive so it is not mistaken for an orphan.
+        db.run('UPDATE cloud_batches SET updated_at = ? WHERE id = ?', nowIso(), batchId);
+        enqueue(db, { type: 'cloud.dispatch', payload: { batchId }, runAfter: later(5 * 60 * SECOND), idempotencyKey: `cloud.dispatch:${batchId}:after:${busy.id}`, allowRepeat: true });
         log(`waiting for cloud batch ${busy.id} to finish`);
         return { waiting: busy.id };
       }

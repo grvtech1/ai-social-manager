@@ -1,8 +1,10 @@
-// Review a render before anyone sees it: a 1-fps contact sheet, the face's sharpness against the
-// source recording (a soft, smoothed face is the first thing a viewer notices), a side-by-side
-// still, and the captions with their times.
+// Diagnostics for a render before the creator reviews it: a 1-fps contact sheet, a whole-face
+// edge-energy comparison with the source recording, a side-by-side still, and the captions.
 //   node scripts/creator/review.mjs --video final.mp4 --source take.mp4 --out review/
-// Prints a summary; FAIL when the face is clearly softer than in the recording.
+// The edge-energy number is a proxy only: it averages the whole face at five positions in each
+// clip (not the same moments), so sharp eyes or added grain/sharpening can hide a soft or
+// artificial mouth. It can raise an alarm (exit 1 when clearly lower) but never passes the
+// mouth/teeth identity, voice or delivery reviews; the 1-fps sheet also misses fast mouth defects.
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
@@ -19,7 +21,7 @@ const duration = async (f) => Number((await probe(f)).format.duration);
 
 // The face is found by its skin colour (YCbCr skin range, in the middle of the frame), then its
 // detail is measured at one fixed size, so a moved or zoomed face compares fairly.
-const SOFTER = 0.7; // the face keeps less than 70 % of the recording's detail: visibly soft
+const SOFTER = 0.7; // edge energy under 70 % of the recording's: an alarm worth looking at (not a % of identity)
 const SAMPLES = [0.12, 0.3, 0.5, 0.7, 0.88];
 const W = 540;
 const H = 960;
@@ -94,7 +96,13 @@ if (values.source) {
   }
   if (!vd.length || !sd.length) throw new Error('No face found to compare (is it a talking-head video?)');
   const ratio = median(vd) / median(sd);
-  summary.faceDetail = { render: Math.round(median(vd) * 10) / 10, recording: Math.round(median(sd) * 10) / 10, ratio: Math.round(ratio * 100) / 100, verdict: ratio < SOFTER ? 'FAIL: the face is softer than in the recording' : 'ok' };
+  summary.wholeFaceEdgeEnergy = {
+    render: Math.round(median(vd) * 10) / 10,
+    recording: Math.round(median(sd) * 10) / 10,
+    ratio: Math.round(ratio * 100) / 100,
+    alarm: ratio < SOFTER,
+    meaning: ratio < SOFTER ? 'ALARM: much less fine detail than the recording across the face; look at it' : 'no alarm from this proxy; it does not show the mouth is fine',
+  };
   const at = 0.3;
   await ffmpeg(['-y', '-ss', (at * sDur).toFixed(2), '-i', values.source, '-ss', (at * vDur).toFixed(2), '-i', values.video, '-frames:v', '1',
     '-filter_complex', '[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,scale=540:960[a];[1:v]scale=540:960[b];[a][b]hstack', out('recording-vs-render.png')]);
@@ -107,5 +115,6 @@ if (fs.existsSync(srt)) {
   fs.writeFileSync(out('captions.txt'), cues.join('\n'));
   summary.captions = { count: cues.length, file: out('captions.txt') };
 }
+summary.stillNeedsCreator = ['mouth, lips and teeth vs the real take (continuous playback, native crop, phone size)', 'voice and delivery with sound at normal speed', 'captions against the spoken words'];
 console.log(JSON.stringify(summary, null, 1));
-if (summary.faceDetail?.verdict.startsWith('FAIL')) process.exitCode = 1;
+if (summary.wholeFaceEdgeEnergy?.alarm) process.exitCode = 1;

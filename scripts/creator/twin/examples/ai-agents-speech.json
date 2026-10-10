@@ -1,0 +1,141 @@
+{
+ "contentId": "cnt_0mur7k4rdd2d8ed2b46",
+ "takes": 4,
+ "scenes": [
+  {
+   "energy": "intense",
+   "sentences": [
+    {
+     "speech": "AI अब तुम्हारे लिए shopping करेगा।",
+     "roman": "AI ab tumhare liye shopping karega.",
+     "pause": "long"
+    },
+    {
+     "speech": "पर क्या तुम उसे अपना credit card दोगे?",
+     "roman": "Par kya tum use apna credit card doge?",
+     "pause": "long"
+    },
+    {
+     "speech": "हाँ बोलने से पहले, end में तीन checks बताऊँगा।",
+     "roman": "Haan bolne se pehle, end mein teen checks bataunga.",
+     "pause": "scene"
+    }
+   ]
+  },
+  {
+   "energy": "high",
+   "sentences": [
+    {
+     "speech": "September में OpenAI ने Dots launch किया।",
+     "roman": "September mein OpenAI ne Dots launch kiya.",
+     "pause": "short"
+    },
+    {
+     "speech": "Meta ने भी म्यूज़ launch किया।",
+     "roman": "Meta ne bhi Muse launch kiya.",
+     "pause": "long"
+    },
+    {
+     "speech": "ये AI agents हैं, जो सिर्फ़ जवाब नहीं देते, काम करते हैं।",
+     "roman": "Ye AI agents hain, jo sirf jawab nahi dete, kaam karte hain.",
+     "pause": "scene"
+    }
+   ]
+  },
+  {
+   "energy": "normal",
+   "sentences": [
+    {
+     "speech": "म्यूज़ email भेज सकता है, और travel book कर सकता है।",
+     "roman": "Muse email bhej sakta hai, aur travel book kar sakta hai.",
+     "pause": "long"
+    },
+    {
+     "speech": "ये तुम्हारे लिए purchase भी कर सकता है।",
+     "roman": "Ye tumhare liye purchase bhi kar sakta hai.",
+     "pause": "scene"
+    }
+   ]
+  },
+  {
+   "energy": "high",
+   "sentences": [
+    {
+     "speech": "पर twist ये है, कि trust अभी कम है।",
+     "roman": "Par twist ye hai, ki trust abhi kam hai.",
+     "pause": "long"
+    },
+    {
+     "speech": "YouGov ने यूएस में survey किया।",
+     "roman": "YouGov ne US mein survey kiya.",
+     "pause": "short"
+    },
+    {
+     "speech": "जो AI shopping try करना चाहते हैं, उनमें भी सिर्फ़ चार percent, बिना check किए purchase करने देंगे।",
+     "roman": "Jo AI shopping try karna chahte hain, unmein bhi sirf chaar percent, bina check kiye purchase karne denge.",
+     "pause": "scene"
+    }
+   ]
+  },
+  {
+   "energy": "normal",
+   "sentences": [
+    {
+     "speech": "और India में क्या scene है?",
+     "roman": "Aur India mein kya scene hai?",
+     "pause": "long"
+    },
+    {
+     "speech": "म्यूज़ launch के time सिर्फ़ यूएस में था।",
+     "roman": "Muse launch ke time sirf US mein tha.",
+     "pause": "long"
+    },
+    {
+     "speech": "Dots भी पहले Pro और Business Premium users को मिल रहा है।",
+     "roman": "Dots bhi pehle Pro aur Business Premium users ko mil raha hai.",
+     "pause": "scene"
+    }
+   ]
+  },
+  {
+   "energy": "high",
+   "sentences": [
+    {
+     "speech": "तो ये रहे तीन checks।",
+     "roman": "To ye rahe teen checks.",
+     "pause": "long"
+    },
+    {
+     "speech": "Payment पे approval on रखो।",
+     "roman": "Payment pe approval on rakho.",
+     "pause": "short"
+    },
+    {
+     "speech": "सिर्फ़ ज़रूरी apps connect करो।",
+     "roman": "Sirf zaroori apps connect karo.",
+     "pause": "short"
+    },
+    {
+     "speech": "और हर action ख़ुद check करो।",
+     "roman": "Aur har action khud check karo.",
+     "pause": "scene"
+    }
+   ]
+  },
+  {
+   "energy": "normal",
+   "sentences": [
+    {
+     "speech": "तुम AI को अपनी shopping करने दोगे?",
+     "roman": "Tum AI ko apni shopping karne doge?",
+     "pause": "short"
+    },
+    {
+     "speech": "हाँ या ना, comment में बताओ।",
+     "roman": "Haan ya na, comment mein batao.",
+     "pause": "end"
+    }
+   ]
+  }
+ ]
+}

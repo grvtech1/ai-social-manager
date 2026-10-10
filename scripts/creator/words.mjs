@@ -49,9 +49,11 @@ for (const { a, b, text } of entries) {
   const [s, e] = [onCut(raw[a].s, k), onCut(raw[b].e, k)];
   const parts = text.split(/\s+/);
   const step = (e - s) / parts.length;
-  parts.forEach((t, n) => words.push({ text: t, start: Math.round((s + n * step) * 1000) / 1000, end: Math.round((s + (n + 1) * step) * 1000) / 1000 }));
+  // A value split into several words shares one Whisper time evenly: those times are estimated.
+  parts.forEach((t, n) => words.push({ text: t, start: Math.round((s + n * step) * 1000) / 1000, end: Math.round((s + (n + 1) * step) * 1000) / 1000, ...(parts.length > 1 ? { est: true } : {}) }));
 }
-const transcript = parseTranscript({ source: `Whisper large-v3 (Kaggle), romanised by hand${values.keep ? ', on the cut take' : ''}`, words }, { duration: keep.reduce((t, [a, b]) => t + (b - a), 0) });
+const method = words.some((w) => w.est) ? 'mixed' : 'asr';
+const transcript = parseTranscript({ source: `Whisper large-v3 (Kaggle), romanised by hand${values.keep ? ', on the cut take' : ''}`, method, words }, { duration: keep.reduce((t, [a, b]) => t + (b - a), 0) });
 fs.writeFileSync(values.out, JSON.stringify(transcript));
 console.log(`${values.out}: ${words.length} words, ${words[0].start}–${words.at(-1).end} s`);
 console.log(words.map((w) => w.text).join(' '));

@@ -187,7 +187,11 @@ function beatBody(beat, { w, h, colors, shown = null, stack = [], fresh = 1 }) {
   if (beat.kind === 'check') {
     // A checklist: earlier items of the scene stay, the newest is the one popping in.
     const items = [...stack, beat.text];
-    const size = Math.min(92, Math.floor((h - 20) / (items.length * 1.35)));
+    // As large as the rows allow in height, and small enough that the widest item and its tick
+    // fit across (text width grows in step with the size).
+    const widestAt100 = Math.max(...items.map((t) => measure(t, 100, 800)));
+    const byWidth = Math.floor((w - 40) / (widestAt100 / 100 + 1.25));
+    const size = Math.min(92, Math.floor((h - 20) / (items.length * 1.35)), byWidth);
     const rowH = size * 1.35;
     const widest = Math.max(...items.map((t) => measure(t, size, 800)));
     const x0 = Math.max(20, (w - (widest + size * 1.25)) / 2);

@@ -1,19 +1,22 @@
 ---
 name: video-review
-description: Review a rendered @aipop_up video before the creator sees it — face sharpness against the source, every point's visual and caption timing at 1 fps, readable screen recordings, privacy, labels — and fix what fails. Use after every render and before sending any preview.
+description: Review a rendered @aipop_up video before the creator judges it — diagnostics against the real source, every point's visual and caption timing, readable screen recordings, privacy, labels — fix what is clearly broken, and hand him a short needs-review preview packet. Use after every render and before sending any preview.
 ---
 
-# Review before he sees it
+# Review before he judges it
 
-Twice he got a video with obvious faults: a face blurred by the studio cut-out, and clips playing at 2x in the wrong place. Each time the timing alone looked "fine". Nothing goes to him until this passes.
+Policy (what numbers can and cannot decide, previews, approval) is in `CLAUDE.md` → "Current policy". Twice he got a video with obvious faults (a face blurred by a studio cut-out; clips at 2x in the wrong place), so fix what is clearly broken before he looks. What only he can judge goes to him as a marked needs-review preview, never as "ready".
 
-## 1. Automatic checks (2 min)
+## 1. Automatic diagnostics (2 min)
 ```
-node scripts/creator/review.mjs --video <render>/final.mp4 --source <cut take>.mp4 --out <work>/review
+node scripts/creator/review.mjs --video <render>/final.mp4 --source <real take or reference segment>.mp4 --out <work>/review
 ```
-- `faceDetail.verdict` must be `ok` (the face keeps ≥ 70 % of the recording's fine detail).
-  - On FAIL: check the background (use `original`), any zoom or upscaling, and haze or denoise.
-- `sheet.jpg`: 1 frame a second.
+- `wholeFaceEdgeEnergy.alarm` true (render under 70 % of the source's edge energy) = look for the cause: background composite, zoom/upscale, haze or denoise.
+  - No alarm proves nothing about the mouth: the proxy averages the whole face at different moments, and grain or sharpening raise it.
+  - `--source` must be the **real recording**, never another render or the pipeline's own input.
+- Avatar route: the mouth/teeth crops, playback and the preview packet in the `ai-twin-video` skill.
+- Keep a review record next to the export: hash, stage lineage, crops, what is unresolved.
+- `sheet.jpg`: 1 frame a second (it misses anything shorter, such as fast mouth defects).
 - `recording-vs-render.png`: side by side at full size. Look at it.
 - `captions.txt`: every cue with its time.
 
@@ -25,7 +28,24 @@ node scripts/creator/review.mjs --video <render>/final.mp4 --source <cut take>.m
   - no cue shorter than about 0.7 s
 - Demo points: open full-size frames. The UI text must be readable, and the view must sit on the action.
 - Nothing ever covers his eyes. Pop-ups sit above his head; the hook title is in the top box.
+- Nothing ever covers his lips (7 Oct 2026: captions sat on his mouth in punched-in shots).
+  - Measure the mouth y with MediaPipe in every face scene, punch-ins included.
+  - Pass: the mouth is at least 100 px above the caption line.
+  - If two takes are joined, their face position must match within ±5 px; align the later take before rendering.
+- Screen points: open a full-size split frame for each.
+  - Every line is whole, no word cut at the sides, the highlight is on the words he says.
+  - No ads, no sticky header, no flash of a header on the first frame.
+  - A clip made in any shape other than the card's (850×371) gets auto-zoomed and cut; make page bands with `page-bands.cjs`.
+- Pop-ups: every checklist line ends inside the frame (it once ran off as "Har action check k").
 - No private content: chat history, notifications, account or plan names, other people.
+
+## 2b. Before you trust a render
+- **After changing app code, restart the app** (`scripts\stop.ps1`, then `scripts\start.ps1`): the worker runs old code until then.
+  - Render with `{ force: true }` (plus `local: true` when Operations shows the cloud batch is not healthy), or an identical fingerprint reuses the old render.
+  - The render log tells which code ran (e.g. "zooms in" on a framed band means old code).
+- **A/V sync:** match final frames to the presenter clip's frames in a face scene, at the start and near the end.
+  - Frame matching resolves one frame (33 ms at 30 fps, 40 ms at 25 fps). Report the offset in frames, with that uncertainty.
+  - Correlation tools run on the composited final overstate lag.
 
 ## 3. Render in a sandbox when changing code or trying a look
 - A sandbox copy (`VACUUM INTO` of `app.db`) keeps the real data untouched. Render with `renderContent`, with the intermediate files kept.
@@ -57,6 +77,11 @@ Answer with timestamps and say how sure you are (high / medium / low):
 ## 5. What only he can check (say so every time)
 - Sound: clarity, loudness, clicks at the joins, words you were unsure of.
 - Whether it feels like him and whether he would watch it.
+- These are the app's manual checks (`creator.*`). Only he acknowledges them; never tick them for him.
 
-## Report to him (short Hinglish)
-What changed; what you checked (with the numbers); what he must check by ear; the preview path.
+## Preview packet to him (short Hinglish, marked needs-review)
+- the preview path
+- what changed
+- what was measured, as diagnostics
+- what only he can judge, with timestamps (the risky line, the mouth moments, words unsure of)
+- what is still unknown

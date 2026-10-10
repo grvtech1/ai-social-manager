@@ -9,12 +9,16 @@ A demo point always shows the real screen (QC `demo.real`). A phone recording pl
 - It is width-filled automatically (`autozoom.js`), and while typing it follows the text, not the keyboard.
 - It should only contain what the point says.
 
-## 0. Machine first look
+## 0. Machine first look (uploads frames, so it needs his go)
+- Look at the contact sheet locally first (step 1). Cut the clearly private parts before any upload.
+- Then, with his go (private Kaggle dataset; dataset and notebook deleted and checked; about 5 min + 2 s a frame):
 ```
 node scripts/creator/inspect.mjs --out <work>/inspect --screen screen.mp4
 ```
-- Nemotron on Kaggle (private, deleted after) names the screen at every second and marks the private stretches.
-- It also lists the private text it read. In its trial it found his name, his plan, and his work email in a notification.
+- Nemotron names the screen at every sampled second and marks the private stretches.
+  - Unanswered or unparsed seconds show as UNKNOWN, and the file stays NEEDS-REVIEW.
+  - It samples 1 frame a second, so a notification shorter than that can be missed: watch the clip once.
+- The private text it read stays in `inspect-<run>.json`, not printed. In its trial it found his name, his plan and his work email in a notification.
 - It misses chat titles inside a list, which is why a chat list is always cut whole.
 
 ## 1. Watch it at 1 fps (contact sheet) and write down the seconds of:

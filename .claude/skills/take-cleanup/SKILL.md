@@ -7,13 +7,19 @@ description: Turn the creator's raw camera takes into a clean take with exact ca
 
 The PC's Whisper (base) cannot follow Hinglish: it heard "aftn mlega", and the captions drifted by 30 s. Always use the large model on Kaggle (free T4, about 30 GPU h a week).
 
-## 0. Machine first look (Nemotron on Kaggle, private, about 12 min, start it at once)
+## 0. Local look first, then the cloud first look (needs his go)
+- First do step 1 locally (ffprobe, contact sheet). Trim anything that should never leave the laptop (children, private screens) before any upload.
+- Then, with his go for this upload (frames as a private Kaggle dataset; dataset and notebook deleted and checked afterwards; about 12 min of free GPU):
 ```
 node scripts/creator/inspect.mjs --out <work>/inspect --take take1.mp4 --take take2.mp4 --screen screen.mp4
 ```
-- Prints, per take, the seconds where **someone else is in frame** and where **the camera is not on him**. Per screen recording, it prints **what each stretch shows**, with private stretches marked (home screen, chat list, profile, notifications) and the private text it saw.
+- **Per file, one verdict:**
+  - FLAGGED: someone else in frame, the camera off him, or a private screen, with the seconds
+  - NEEDS-REVIEW: unanswered or unparsed seconds, missing frames, or a result from another run
+  - NO-FLAGS-IN-SAMPLED-FRAMES: never "safe". Only 1 frame a second was checked, so watch the take once at normal speed.
+- The private text it read is kept in `inspect-<run>.json`, not printed.
 - It is reliable for those things only. It cannot judge eye contact, hands or glare: look yourself.
-- It runs in parallel with `transcribe.mjs`. Kaggle allows 2 GPU sessions at once.
+- It can run in parallel with `transcribe.mjs` (Kaggle allows 2 GPU sessions).
 
 ## 1. Look before you listen (1 min)
 - Run `ffprobe` on every file (duration, rotation) and make a 1-frame-every-2 s contact sheet.
@@ -24,7 +30,8 @@ node scripts/creator/inspect.mjs --out <work>/inspect --take take1.mp4 --take ta
   - glare on his glasses
 - A voice-only file (e.g. a WhatsApp audio) cannot go under the face video, because the lips would not match. Use it only for an audio-only video.
 
-## 2. Transcribe (5–8 min, runs in the background)
+## 2. Transcribe (5–8 min, background; uploads the audio, so it needs his go)
+- The audio goes up as a private dataset. The dataset and the notebook (its output holds the transcript) are deleted and checked: `cleanup-<run>.json`. A pending cleanup is reported, never hidden.
 ```
 node scripts/creator/transcribe.mjs --out <work>/asr take1.mp4 take2.mp4
 node scripts/creator/words.mjs --whisper <work>/asr/take2.json --list
@@ -62,8 +69,10 @@ node scripts/creator/words.mjs --whisper <work>/asr/take2.json --roman roman.jso
 ```
 - Upload the cut take: Studio → Record / upload your take, or `POST /api/assets?kind=presenter_video&voice_consent=1&…`.
 - Then save the transcript with it: `POST /api/assets/<asset id>/transcript` (body = transcript.json). That starts a render.
+  - Add `"method"`: `"asr"` when every word time is Whisper's; `"mixed"` or `"estimated"` when some were spread by hand (mark those words `"est": true`); `"manual"` only after he checked them.
+  - Anything but asr/manual keeps the captions check manual.
 - Words you were not sure of (Whisper heard "par", you wrote "bhi"): list them for him to check by ear.
 
 ## Batch changes
 - Several changes each start a render.
-- Pause the worker first (`POST /api/ops/pause {component:'worker', paused:true}`), apply them all, then unpause: one Kaggle run, not five.
+- Read the worker state first (`GET /api/ops` → `ops.paused.worker`). Pause it only if it was running (`POST /api/ops/pause {component:'worker', paused:true}`), apply the changes, then restore the earlier state: one run, not five.

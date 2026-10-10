@@ -72,10 +72,11 @@ export async function encodePresenter({ dir, settings, pkg, asset, sourceFile = 
     return out;
   }
   // Camera or AI-avatar clip (already jump-cut when pauses were trimmed): crop to the face,
-  // hold the last frame if it is a little short, and punch in 7 % on every other point — the
-  // classic talking-head edit that hides cuts and keeps the eye moving.
+  // hold the last frame if it is a little short, and punch in on every other point — the
+  // classic talking-head edit that hides cuts and keeps the eye moving. The face is placed at
+  // faceAt of the height (pushed down or cropped), so the punch-in grows around that point.
   const src = sourceFile ?? asset.path;
-  const punch = settings.presenter.jumpZoom ? jumpZoom(w, h, punchBoundaries(sceneStarts, cutTimes), total) : '';
+  const punch = settings.presenter.jumpZoom ? jumpZoom(w, h, punchBoundaries(sceneStarts, cutTimes), total, Math.round(faceAt * h)) : '';
   // Phone clips are often full-range: convert to standard range before the cards go on top (a
   // matte keeps its exact 0–255).
   const hold = `${alpha ? 'format=gray,' : 'scale=out_range=tv,'}setsar=1,fps=${FPS},setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=${dur}`;
@@ -135,14 +136,23 @@ export function punchBoundaries(sceneStarts, cutTimes = []) {
 // reviews); 12 % reads as a deliberate reframe.
 export const JUMP_ZOOM = 0.12;
 
-/** Scale up JUMP_ZOOM during every other shot (time-based), then crop back to W×H, centred. */
-function jumpZoom(w, h, sceneStarts, total) {
+/**
+ * Punch in JUMP_ZOOM during every other shot (time-based), around the face: centred across and
+ * at `cy` (the face's height in the picture) down, so your face grows in place instead of sliding
+ * down under the captions. A fixed-size zoomed copy is cut in over the picture for those shots; a
+ * scale whose size changed mid-stream left crop's centre at its first-frame value, and the zoom
+ * grew from the top-left corner.
+ */
+export function jumpZoom(w, h, sceneStarts, total, cy = h / 2) {
   const ranges = [];
   for (let i = 1; i < sceneStarts.length; i += 2) ranges.push([sceneStarts[i], sceneStarts[i + 1] ?? total]);
   if (!ranges.length) return '';
-  const on = ranges.map(([a, b]) => `between(t\\,${a.toFixed(3)}\\,${b.toFixed(3)})`).join('+');
-  const z = `(1+${JUMP_ZOOM}*gt(${on}\\,0))`;
-  return `,scale=w='trunc(${w}*${z}/2)*2':h='trunc(${h}*${z}/2)*2':eval=frame,crop=${w}:${h}`;
+  const on = ranges.map(([a, b]) => `between(t,${a.toFixed(3)},${b.toFixed(3)})`).join('+');
+  const zw = Math.round((w * (1 + JUMP_ZOOM)) / 2) * 2;
+  const zh = Math.round((h * (1 + JUMP_ZOOM)) / 2) * 2;
+  const x = Math.round((zw - w) / 2);
+  const y = Math.min(zh - h, Math.max(0, Math.round((cy * zh) / h - cy)));
+  return `,split=2[jn][jz];[jz]scale=${zw}:${zh},crop=${w}:${h}:${x}:${y}[jzc];[jn][jzc]overlay=0:0:enable='${on}'`;
 }
 
 /**

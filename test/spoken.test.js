@@ -34,6 +34,7 @@ test('complete spoken lines pass', () => {
     'Woh tumhe sahi answer dega.',
     'Screen pe ek popup nikla.',
     'Phone haath se gira.',
+    'Sabse pehle call kaato.',
   ]) assert.equal(unfinished(line), null, line);
 });
 

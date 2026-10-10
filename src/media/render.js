@@ -15,7 +15,7 @@ import { studioClip, studioMatteOf, studioPlacement, studioStats, STUDIO_PIPELIN
 import { activeArea, cropToArea } from './active-area.js';
 import { BEAT_FPS, beatFrames, depthTitle, placeBeats, sceneBeats } from './beats.js';
 import { silhouette } from './silhouette.js';
-import { changeBoxes, KEYBOARD_TOP, zoomFilter, zoomPlan } from './autozoom.js';
+import { changeBoxes, isFramedFor, KEYBOARD_TOP, zoomFilter, zoomPlan } from './autozoom.js';
 import { darkLevel } from './haze.js';
 import { applyScriptWords, hearRecording, markersFromPauses, timeFromHeard } from './timing.js';
 import { savedTranscript } from './transcript.js';
@@ -278,6 +278,8 @@ async function planRecording(asset, visual, sceneDuration) {
 async function zoomForRecording(asset, plan, rect) {
   try {
     const { iw: vw, ih: vh } = await displaySize(asset.path);
+    // Made for this frame's shape: shown whole, as framed.
+    if (isFramedFor(vw, vh, rect)) return {};
     // A phone recording: while typing, the keys flicker; the text appearing above them is the action.
     const phone = vh > vw * 1.3;
     const boxes = await changeBoxes(asset.path, { start: plan.clipStart, seconds: plan.duration * plan.factor, preferAbove: phone ? KEYBOARD_TOP : null });
@@ -435,7 +437,7 @@ async function buildAudio({ db, secrets, settings, pkg, dir, contentId, jobId, n
     const provider = clipVoice ? mode : 'upload';
     const voiceLabel = clipVoice ? `Your voice (${mode === 'avatar' ? 'AI avatar clip' : 'camera recording'}: ${source.original_name})` : `Your recorded narration: ${source.original_name}`;
     log(`using ${clipVoice ? `the ${mode} clip's audio` : 'your narration'} (${total.toFixed(1)}s), timing: ${timing.method}${sentenceTiming ? ', sentence timing: pauses' : ''}`);
-    return { mode: 'upload', speech: timing.durations, durations: timing.durations, words: timing.words, timing: { ...timing, scriptWords, sentenceTiming }, tightened, cutTimes, cleanup, recording, files: null, singleFile: wav, presenterFile, provider, voiceLabel, costUsd: 0 };
+    return { mode: 'upload', speech: timing.durations, durations: timing.durations, words: timing.words, timing: { ...timing, scriptWords, sentenceTiming, transcriptProvenance: saved?.provenance ?? null }, tightened, cutTimes, cleanup, recording, files: null, singleFile: wav, presenterFile, provider, voiceLabel, costUsd: 0 };
   }
   const tts = await synthesiseScenes({ scenes: pkg.scenes, dir, settings, db, secrets, jobId, contentId });
   const speech = [];
@@ -1056,6 +1058,8 @@ export async function renderContent({ db, secrets, settings, contentId, jobId = 
         unspokenScenes: audio.timing?.sentenceTiming === 'pauses' ? audio.timing.scriptWords.map((w, i) => (w ? -1 : i)).filter((i) => i >= 0) : [],
         captionSource: spoken ? 'spoken' : 'script', tightened: audio.tightened ?? null, cleanup: audio.cleanup ?? null, recording: recording && bars ? { ...recording, bars: { w: bars.w, h: bars.h, iw: bars.iw, ih: bars.ih } } : recording, missingFacts, sfx: sfxTimes.length,
         transcript: audio.timing?.heardText ?? null,
+        // How the saved transcript's word times were made (asr/manual/estimated/mixed/unspecified).
+        transcriptProvenance: audio.timing?.transcriptProvenance ?? null,
         layout: mixed ? 'mixed' : face ? 'face' : split ? 'split' : 'full', popups: popTimes.length, depthTitle: depthUsed,
         presenter: withPresenter ? { mode, assetId: presenterAsset.id, ...(facePlace ? { pushedDownPx: measuredFaceY !== null || lifted ? 0 : facePlace.shift } : {}), ...(measuredFaceY !== null ? { faceY: Math.round(measuredFaceY * 1000) / 1000 } : {}), ...(shape ? { headTopY: Math.round(shape.headTop * 1920) } : {}), ...(mode === 'camera' ? { background: studioUsed ? 'studio' : 'original' } : {}) } : null,
         renderSeconds: Math.round((Date.now() - started) / 1000),

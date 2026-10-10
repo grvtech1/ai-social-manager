@@ -2,7 +2,11 @@
 // model, IQ4_XS GGUF) on llama.cpp's prebuilt CUDA build, on a free Kaggle T4 — private: the
 // frames go up as a private dataset that is deleted afterwards.
 //   node scripts/creator/inspect.mjs --out <dir> --take take1.mp4 --take take2.mp4 --screen screen.mp4
-// Writes <dir>/inspect.json (every frame's answers) and prints, per file:
+// Writes <dir>/inspect-<run>.json (every frame's answers, tagged with this run) and
+// cleanup-<run>.json (dataset AND notebook deleted and checked; --keep-notebook keeps the notebook),
+// then prints per file a verdict — FLAGGED, NEEDS-REVIEW (any unanswered/unparsed second, missing
+// frames, or a result from another run) or NO-FLAGS-IN-SAMPLED-FRAMES (never "safe": 1 frame per
+// second is sampled) — and:
 //   camera takes:      seconds where someone else is in frame (children's faces never go out),
 //                      and where the camera is not on him;
 //   screen recordings: what each stretch shows, which stretches are private (home screen, chat
@@ -20,8 +24,10 @@ import { createKaggleClient } from '../../src/cloud/kaggle.js';
 import { createSecretStore } from '../../src/core/secrets.js';
 import { paths } from '../../src/config.js';
 import { ffmpeg } from '../../src/media/ffmpeg.js';
+import { cleanupKaggle } from './kaggle-cleanup.mjs';
+import { checkResult, describe, summarizeScreen, summarizeTake } from './inspect-summary.mjs';
 
-const { values } = parseArgs({ options: { out: { type: 'string' }, take: { type: 'string', multiple: true }, screen: { type: 'string', multiple: true } } });
+const { values } = parseArgs({ options: { out: { type: 'string' }, take: { type: 'string', multiple: true }, screen: { type: 'string', multiple: true }, 'keep-notebook': { type: 'boolean' } } });
 const takes = values.take ?? [];
 const screens = values.screen ?? [];
 if (!values.out || (!takes.length && !screens.length)) {
@@ -31,7 +37,7 @@ if (!values.out || (!takes.length && !screens.length)) {
 const LLAMA_RELEASE = 'b11439'; // llama.cpp release with Nemotron Omni support (prebuilt CUDA 12.8)
 const MODEL_REPO = 'unsloth/NVIDIA-Nemotron-3-Nano-Omni-30B-A3B-Reasoning-GGUF';
 const MODEL_FILE = 'NVIDIA-Nemotron-3-Nano-Omni-30B-A3B-Reasoning-UD-IQ4_XS.gguf'; // 19.5 GB: fits 2×T4
-const PRIVATE_SCREENS = /home screen|chat list|conversation list|sidebar|profile|account|notification|other app|lock screen|settings menu of the phone/i;
+const stamp = Date.now().toString(36);
 
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-inspect-'));
 const files = [...takes.map((f) => ({ f, kind: 'take' })), ...screens.map((f) => ({ f, kind: 'screen' }))].map((x, i) => ({ ...x, id: `${x.kind}${i}` }));
@@ -40,6 +46,8 @@ for (const { f, kind, id } of files) {
   fs.mkdirSync(dir, { recursive: true });
   await ffmpeg(['-y', '-i', f, '-vf', `fps=1,scale=${kind === 'take' ? 512 : 720}:-2`, '-q:v', '3', path.join(dir, 'f%04d.jpg')], { timeoutMs: 10 * 60_000 });
 }
+// How many frames each file sent: the result must answer every one of them.
+const expected = Object.fromEntries(files.map(({ kind, id }) => [id, fs.readdirSync(path.join(work, 'frames', kind, id)).filter((x) => x.endsWith('.jpg')).length]));
 execFileSync('tar', ['-cf', 'frames.tar', 'frames'], { cwd: work });
 
 const CODE = String.raw`
@@ -90,11 +98,11 @@ def ask(img, kind):
     mo = re.search(r'\{.*\}', text, flags=re.S)
     try: return json.loads(mo.group(0)) if mo else {'raw': text[:400]}
     except Exception: return {'raw': text[:400]}
-res = {}
+res = {'run': '${stamp}', 'frames': {}}
 for kind in ['take', 'screen']:
     for d in sorted(glob.glob(f'{FR}/{kind}/*')):
         frames = sorted(glob.glob(d + '/*.jpg'))
-        res[os.path.basename(d)] = [{'t': k, **ask(f, kind)} for k, f in enumerate(frames)]
+        res['frames'][os.path.basename(d)] = [{'t': k, **ask(f, kind)} for k, f in enumerate(frames)]
         json.dump(res, open(OUT + '/inspect.json', 'w'), ensure_ascii=False)
         log(f'{os.path.basename(d)}: {len(frames)} frames')
 srv.terminate()
@@ -104,12 +112,15 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const secrets = createSecretStore({ dir: paths.secrets, log: { info() {}, warn: console.warn, error: console.error } });
 const kaggle = createKaggleClient({ token: await secrets.get('kaggle_api_token'), timeoutMs: 120_000 });
 const owner = await kaggle.whoami();
-const stamp = Date.now().toString(36);
 const ds = `asm-inspect-${stamp}`;
 const ks = `asm-inspect-run-${stamp}`;
 fs.mkdirSync(values.out, { recursive: true });
+const resultFile = path.join(values.out, `inspect-${stamp}.json`);
+const dataset = { slug: ds, created: false };
+const notebook = { slug: ks, created: false };
 try {
   await kaggle.createDataset({ owner, slug: ds, title: `asm inspect ${stamp}`, fileTokens: [await kaggle.uploadFile(path.join(work, 'frames.tar'), 'frames.tar')] });
+  dataset.created = true;
   console.log(`frames uploaded as private dataset ${owner}/${ds}`);
   try {
     let ready = false;
@@ -119,6 +130,7 @@ try {
     }
     if (!ready) throw new Error('The Kaggle dataset never became ready');
     await kaggle.saveKernel({ owner, slug: ks, title: `asm inspect run ${stamp}`, code: CODE, datasets: [`${owner}/${ds}`], machineShape: 'NvidiaTeslaT4', timeoutSeconds: 7200 });
+    notebook.created = true;
     console.log('looking at the footage on Kaggle (about 5 min setup + 2 s a frame)…');
     let status = null;
     for (let i = 0; i < 480; i += 1) {
@@ -136,43 +148,31 @@ try {
     fs.writeFileSync(path.join(values.out, 'kaggle-run.log'), String(log ?? ''));
     for (const f of outFiles ?? []) {
       const base = path.basename(String(f.fileName ?? ''));
-      if (base === 'inspect.json' && f.url) await kaggle.download(f.url, path.join(values.out, base), 50 * 1024 ** 2);
+      if (base === 'inspect.json' && f.url) await kaggle.download(f.url, resultFile, 50 * 1024 ** 2);
     }
     if (!/complete/i.test(String(status))) throw new Error(`Kaggle run ${status}: see ${path.join(values.out, 'kaggle-run.log')}`);
   } finally {
-    await kaggle.deleteDataset({ owner, slug: ds }).then(() => console.log('Kaggle dataset deleted')).catch((e) => console.warn(`dataset delete failed (${e.message}): delete ${owner}/${ds} by hand`));
+    const receipt = await cleanupKaggle({ kaggle, owner, dataset, notebook, keepNotebook: Boolean(values['keep-notebook']), dir: values.out, file: `cleanup-${stamp}.json` });
+    console.log(receipt.allVerified ? 'Kaggle dataset and notebook deleted (checked)' : `CLEANUP PENDING: ${receipt.pending.join(' | ')}`);
   }
 } finally {
   fs.rmSync(work, { recursive: true, force: true });
 }
 
-// Stretches of consecutive seconds where `test` holds: "2–11 s".
-const stretches = (frames, test) => {
-  const out = [];
-  for (const f of frames) {
-    const last = out.at(-1);
-    if (!test(f)) continue;
-    if (last && f.t === last[1] + 1) last[1] = f.t;
-    else out.push([f.t, f.t]);
-  }
-  return out.map(([a, b]) => `${a}–${b + 1} s`);
-};
-const result = JSON.parse(fs.readFileSync(path.join(values.out, 'inspect.json'), 'utf8'));
-for (const { f, kind, id } of files) {
-  const frames = result[id] ?? [];
-  console.log(`\n${path.basename(f)} (${kind}, ${frames.length} s)`);
-  if (kind === 'take') {
-    console.log(`  someone else in frame: ${stretches(frames, (x) => x.other_people === true).join(', ') || 'none'}`);
-    console.log(`  camera not on him:     ${stretches(frames, (x) => x.camera_not_on_speaker === true).join(', ') || 'none'}`);
-  } else {
-    const parts = [];
-    for (const x of frames) {
-      const name = String(x.screen ?? x.raw ?? '?').slice(0, 50);
-      if (parts.at(-1)?.name === name) parts.at(-1).to = x.t;
-      else parts.push({ name, from: x.t, to: x.t });
-    }
-    for (const p of parts) console.log(`  ${`${p.from}–${p.to + 1} s`.padEnd(10)} ${p.name}${PRIVATE_SCREENS.test(p.name) ? '   ← PRIVATE: cut' : ''}`);
-    const seen = [...new Set(frames.flatMap((x) => x.private_items ?? []))];
-    if (seen.length) console.log(`  private text seen: ${seen.slice(0, 20).join(' · ')}`);
-  }
+// This run's result only; anything missing, partial, foreign or unparsed stays NEEDS-REVIEW.
+let result = null;
+try {
+  result = JSON.parse(fs.readFileSync(resultFile, 'utf8'));
+} catch {
+  result = null;
 }
+const check = checkResult(result, { run: stamp, expected });
+if (!check.ok) console.log(`
+RESULT INCOMPLETE (${path.basename(resultFile)}): ${check.problems.join('; ')}`);
+for (const { f, kind, id } of files) {
+  const frames = result?.frames?.[id] ?? [];
+  const opts = { trusted: check.ok };
+  const summary = kind === 'take' ? summarizeTake(frames, expected[id], opts) : summarizeScreen(frames, expected[id], opts);
+  for (const line of describe({ name: path.basename(f), kind, count: expected[id], summary, problems: check.problems.filter((p) => p.startsWith(`${id}:`)) })) console.log(line);
+}
+if (!check.ok) process.exitCode = 1;

@@ -1,70 +1,130 @@
 # AI PopUp: project instructions
 
 This is a local YouTube Shorts / Instagram Reels app for the channel @aipop_up (AI + tech, Hinglish).
-- The creator is a beginner with a **₹0 budget**.
+- The creator is a beginner with a **₹0 budget** and little recording time.
 - The goal is finishing real videos, not building platform features.
 - Background on the editing references: `knowledge/reference-analysis.md`. Read it only when it matters; do not re-analyse the videos.
 
 ## Run and test
 - Start the app: `scripts\start.ps1`. Stop it: `scripts\stop.ps1`. The dashboard is at http://127.0.0.1:8787.
+  - After changing app code, stop and start it again: the worker keeps running old code until then.
 - Run the tests: `npm test` (about 6 min). For a quick check, run single files with `node --test test/<name>.test.js`.
-- Renders use the local laptop or a Kaggle T4 (free quota, see `docs/CLOUD.md`).
+- Renders use the local laptop or a Kaggle T4 (free quota, see `docs/CLOUD.md`). Check the worker/queue state in the app (Operations) instead of assuming an earlier outage.
 - To try a render without touching real data, render a copy of the database with `ASM_DATA_DIR` pointing at a scratch folder.
 
-## Hard rules
-- **₹0.** No paid APIs, subscriptions, trials or GPU rental. Verify free limits and terms before relying on a free service.
-- **Laptop limits.** 8 GB RAM, Intel i5, no NVIDIA GPU. Ask before Docker or large model downloads.
-- **Real only.** Real recordings and the real voice. Never call an AI presenter video "ready". AI-made media always carries labels.
-- **Privacy.** Never upload private footage to a new external service, or publish, without the creator's yes in chat.
-- **Commit format.** `<type>: <description>`.
+## Current policy (7 Oct 2026): the one source of truth
+Skills follow this section. Dated incidents and old settings are evidence in `knowledge/production-history.md`, not rules.
+
+### Two routes
+- **Camera route:** his real recording, real voice. Skills: `take-cleanup`, `screen-demo-prep`, `video-review`.
+- **Avatar route (authorised 7 Oct 2026):** a reusable synthetic presenter from his own reference recordings: real face motion from the reference kit, AI lip-sync, his cloned voice. Skill: `ai-twin-video`.
+  - His time is limited: a new full take per episode is **not** the default. Real recording is his choice for later, or the fallback when a measured limitation blocks a line and he chooses it.
+  - Reference-conditioned synthesis is not a "trained" avatar: say "trained" only if a model was actually fine-tuned.
+- Both routes use the same gates, labels and approval.
+
+### Spending, downloads and uploads
+- **No new spending:** no paid APIs, no new subscriptions or trials, no GPU rental. Never start a trial or plan implicitly.
+- **Entitlements he already has** may be used for their purpose:
+  - Google AI Pro: Flow/Veo credits on 2 accounts.
+  - The Adobe Creative Cloud trial he started on 6 Oct (Firefly backdrops). Cancelling before it bills is his decision; remind him.
+  - The free Kaggle GPU quota.
+- **Ask first, once per bounded operation:** new downloads, dependencies or models; cloud runs; any upload of his media. State the need, the source and licence, size and runtime, retention and cleanup, time and cost, then wait for his go.
+  - His consent to use his own face and voice is given: do not ask for it again.
+  - Laptop limits: 8 GB RAM, Intel i5, no NVIDIA GPU. Ask before Docker.
+- **No permission needed:** local inspection, relevant edits and mocked tests.
+- Never publish, and never upload his media to a new external service or a public dataset/notebook, without his yes in chat.
+
+### Sources and outputs
+- **Originals are never modified, overwritten or deleted:** `Downloads\Mobile Devices`, `Documents\AI-PopUp-review`, `Documents\AI-PopUp-twin-kit`.
+- Derivatives and candidates go to new files. Every cloud attempt gets its own run folder: `run-kaggle.mjs` refuses non-empty or protected folders and never deletes.
+- **Avatar sources** come only from the current reference manifest: `Documents\AI-PopUp-twin-kit\v2-2026-10-07\reference-manifest.json`.
+  - Check it with `node scripts/creator/twin/check-references.mjs <manifest>`.
+  - Times are source-local. A run records how the assembled base maps to them (`in/sources.json`).
+  - Glasses and no-glasses footage are never mixed in one continuous take.
+- Keep anything needed later outside the session's temporary folder: it was cleared once.
+
+### Look
+- His face, skin, hair, eyes, mouth and hands stay the original pixels: no regrade, denoise, upscale or face restoration.
+- The studio background and a T-shirt recolour are **candidate edits**.
+  - Each needs source-based edge checks (hair, ears, glasses, collar, fingers).
+  - When a composite fails, his original room is the fallback.
+  - Never on a first identity test.
+- A generator's visible watermark is never removed or cropped.
+
+### Honest labels
+- AI-made media always carries labels on screen and on both platforms.
+- A generated mouth or cloned narration is never described as a recording.
+
+### Review and approval
+- **Measurements are diagnostics; they never approve.** Unknown or skipped = needs-review. A finished cloud job is technical output, not quality.
+- **His judgments are the app's manual checks on the exact render:**
+  - camera route: `creator.delivery`, `creator.visuals`, `creator.payoff`
+  - avatar route: `creator.avatar_identity`, `creator.voice` (cloned voice), `creator.delivery`, `creator.visuals`, `creator.payoff`
+  - Only he acknowledges them; Claude never does. A new render or version needs them again. A privacy tick does not cover them.
+- **Human-only** (Setup → Review) is his setting: never change it. When it blocks the avatar route, say so plainly; do not work around it.
+- **Previews:**
+  - A clearly marked diagnostic or needs-review preview may go to him at any time, with a short preview packet: what changed, what was measured, what only he can judge, the file paths.
+  - A preview is not an approval and is never published. Production approval waits for every required judgment.
+- **Progress words:** intake, authorization pending, queued, running, technical output, failed, needs-review, creator approved. Time estimates are ranges, not promises.
+
+### Engineering scope
+- Real app code changes: tests (`npm test`).
+- Media changes: media evidence (crops, continuous playback, the real source side by side).
+- For a bounded clip experiment, add no new test frameworks, Playwright installs, skeleton projects or multi-agent rewrites.
+
+### Commit format
+`<type>: <description>`.
 
 ## Confirmed creator preferences
 These are from the creator's own words; add only confirmed ones.
 - **Scripts.** Spoken Hinglish. Every line ends on the verb (…hai, …karo, …milega) and is 6–14 words. Cut a point, never the grammar. QC check: `writing.spoken`.
 - **Screen content.** Do not show text that just repeats the narration. Show the real thing: screen recordings, numbers, steps.
-- **Layout.** Both layouts are used: face full frame for talking, split (face on top, demo below) for screen demos.
-- **AI B-roll (2026-10-06).** He wants a realistic AI clip in the lower half, matching what he is saying on that point, with his face on top.
-  - It must be LITERAL. He rejected metaphor clips (a switch, a chai stall, dominoes) as "not related".
-  - No literal shot means no B-roll: his face with word pop-ups. See the `broll-shots` skill.
-  - Clips are made in Veo with a 16:9 prompt (`src/content/veo-prompt.js`) and always tagged "AI-generated".
-  - Clips are shown whole, never cropped, because the Pro plan's visible "Veo" watermark must stay. Never remove or crop a generator's watermark.
-  - Prompts are full shot briefs: SHOT, TIMING, CAMERA, LIGHT, CONTINUITY, KEEP OUT, SOUND.
-    - Write the SHOT line as start → one action → end state, in a relatable Indian setting, and say who is in frame ("only hands").
-    - TIMING keeps the action inside the time the point is on screen.
-    - CONTINUITY targets the faults seen in the first clips: an extra hand, a duplicated glass, chaotic domino physics.
-  - He has Google AI Pro on 2 accounts (about 1,000 Flow credits each per month; a Veo 3.1 Fast clip costs 20).
+- **Layout.** Face full frame for talking. Split (face on top, real demo below) for tutorials, with a full-screen demo cutaway when text would be too small.
+- **AI B-roll (2026-10-06).** A realistic AI clip in the lower half, matching what he is saying on that point, with his face on top.
+  - It must be LITERAL. No literal shot means no B-roll: his face with word pop-ups. See the `broll-shots` skill.
+  - Clips are made in Veo with a 16:9 prompt (`src/content/veo-prompt.js`), always tagged "AI-generated", shown whole (the Veo watermark stays).
   - Never used on a demo point; demos show the real screen.
-- **Face.** Must never be covered by graphics.
-- **Look.** Must be his real face. AI-generated looks did not resemble him.
-- **Background (2026-10-06).** His real room (`original`). The studio cut-out made his face blurry, dark and haloed.
+- **Face and lips.** Never covered by graphics. Captions sit below the lower lip.
+- **Look.** His real face; AI-generated looks did not resemble him.
+- **Production direction (2026-10-07, his words; the target for every upcoming video):**
+  - Hand gestures only where they naturally support the explanation.
+  - A different T-shirt and posture in each video; expressions and body language that match the topic and his personality. (Posture and gestures cannot be invented from existing footage: they come from the chosen source segments.)
+  - A realistic, thoughtfully designed studio or modern workspace for AI and tech education: soft light, natural depth, uncluttered, subtle AI PopUp branding, small variations within one brand identity, perspective/shadows/colours matched. (A candidate edit, see "Look".)
+  - Never traded away: his real face, voice and natural expressions; facial detail, clothing, lighting, colour, audio clarity, readable demos, pacing and storytelling. Each video teaches something useful.
 
 ## How to make a video (skills and tools)
 - Skills in `.claude/skills/`:
-  - `aipop-video`: the whole flow
+  - `aipop-video`: the whole flow, both routes
   - `hinglish-script`
-  - `take-cleanup`
+  - `take-cleanup` (camera route)
   - `screen-demo-prep`
   - `broll-shots`
   - `video-review`
+  - `ai-twin-video` (avatar route)
 - Tools in `scripts/creator/`:
+  - `inspect.mjs`: first look at footage on Kaggle (people in frame, private screens); 1 frame a second, verdicts FLAGGED / NEEDS-REVIEW / NO-FLAGS-IN-SAMPLED-FRAMES
   - `transcribe.mjs`: Whisper large-v3 on Kaggle
   - `words.mjs`: romanised transcript on the cut clock
   - `cut-take.mjs`
-  - `review.mjs`: face sharpness vs source, 1-fps sheet, captions
+  - `review.mjs`: 1-fps sheet, whole-face edge-energy alarm vs the source, captions (diagnostics only)
   - `app-api.mjs`
-- Nothing reaches him before `video-review` passes.
+  - `page-bands.cjs`: real web pages as card-shaped clips, highlights on the spoken words
+  - `kaggle-cleanup.mjs`: deletes and checks a job's private dataset and notebook (cleanup receipts)
+  - `twin/`: the avatar pipeline: `run-kaggle.mjs` (+ `runner-lib.mjs`), `kernel.py`, `voice.py` (+ `voice_rules.py`), `lipsync_driver.py`, `lipfix.py`, `handfix.py`, `lipcheck.py`, `check-references.mjs`, `survey/`, `examples/`
 
 ## Editing defaults
 Implemented in `src/media/`.
 - **Pop-ups.** Word-timed (`beats.js`), placed above the head as measured from the matte (`silhouette.js`).
 - **Opening title.** Set behind the head for at most 5 s, so the last line must stay readable.
-- **Punch-in zooms.** On new points and jump cuts (`split.js` `punchBoundaries`), never more often than every 1.4 s.
-- **Screen recordings.** Auto-zoom on taps (`autozoom.js`), with a blurred fill instead of bars.
+- **Punch-in zooms.** On new points and jump cuts (`split.js` `punchBoundaries`), never more often than every 1.4 s. 12 %, centred on the face (`jumpZoom`).
+- **Screen recordings.** Auto-zoom on taps (`autozoom.js`), with a blurred fill instead of bars. A clip made in the card's own shape is shown whole (`isFramedFor`).
+- **Checklists.** Pop-up checklist lines shrink to fit the width (`beats.js`).
 - **Black bars.** A phone-as-webcam recording is auto-cropped (`active-area.js`); advise recording in the phone camera app instead.
 - **Sound.** A soft pop on each pop-up, a whoosh on cards and split points, music ducked when used.
 
 ## Recording advice for the creator
-- Use the phone's own camera app: portrait, 1080p, 30 fps.
+- Use the phone's own camera app: portrait, 1080p, 30 fps (a fixed frame rate if the app offers it).
 - Light from the front.
+- If a clip-on mic is worn, check it is actually plugged in: the 7 Oct takes' audio looks like the phone's own mics.
 - Send the file as a document, not as a WhatsApp video.
 - Demos: screen-record slowly and pause after each tap.

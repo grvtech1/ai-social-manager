@@ -18,7 +18,7 @@ const STEMS = [
   'seekh', 'sikh', 'sikha', 'bach', 'bhool', 'bhul', 'chun', 'dhoondh', 'dhundh', 'dikh', 'dikha', 'dikhla', 'bula', 'jaan', 'jan',
   'pahunch', 'baith', 'uth', 'badal', 'bhar', 'jod', 'tod', 'kha', 'pi', 'maan', 'man', 'pakad', 'sambhal', 'sakt', 'sak', 'pad', 'rah',
   'reh', 'keh', 'kah', 'aa', 'ja', 'jaa', 'de', 'le', 'ho', 'ga', 'gay', 'kiy', 'diy', 'nikal', 'nikla', 'gin', 'chhup', 'sudhar', 'jaanch',
-  'daba', 'dab', 'hata', 'utha', 'suna', 'chalay', 'gir', 'phans', 'utar', 'atak',
+  'daba', 'dab', 'hata', 'utha', 'suna', 'chalay', 'gir', 'phans', 'utar', 'atak', 'kaat', 'kat',
 ];
 const ENDINGS = 'o|iye|ie|na|ne|ni|ta|ti|te|a|i|e|ya|yi|ye|ke|kar|ga|gi|nge|ega|egi|enge|oge|ogi|unga|ungi';
 const STEM_VERB = new RegExp(`^(${STEMS.join('|')})(${ENDINGS})$`);
@@ -62,6 +62,36 @@ export function unfinishedLines(pkg) {
   return (pkg.scenes ?? []).flatMap((scene, i) => sentences(scene.narration ?? '')
     .map((sentence) => ({ scene: i + 1, sentence, reason: unfinished(sentence) }))
     .filter((x) => x.reason));
+}
+
+// Real speech mixes a two-word check-in ("Theek hai?") with a long explanation. On 8 Oct his
+// takes varied by a coefficient of 0.48–1.09; the 7 Oct scripts, every line 7–14 words, by
+// 0.11–0.19, and that sameness is what makes a script sound read out.
+const RHYTHM_MIN_SENTENCES = 8;
+const RHYTHM_MIN_CV = 0.3;
+
+/** Sentence-length spread of the narration: { n, mean, min, max, cv } (cv = sd / mean). */
+export function rhythm(pkg) {
+  const lengths = (pkg.scenes ?? []).flatMap((scene) => sentences(scene.narration ?? '')).map((s) => words(s).length).filter(Boolean);
+  if (!lengths.length) return { n: 0, mean: 0, min: 0, max: 0, cv: 0 };
+  const mean = lengths.reduce((a, b) => a + b, 0) / lengths.length;
+  const sd = Math.sqrt(lengths.reduce((a, b) => a + (b - mean) ** 2, 0) / lengths.length);
+  return { n: lengths.length, mean, min: Math.min(...lengths), max: Math.max(...lengths), cv: sd / mean };
+}
+
+/** QC check: Hinglish lines that are all the same length sound read, not said. */
+export function rhythmCheck(pkg) {
+  if (pkg.language !== 'hinglish') return null;
+  const r = rhythm(pkg);
+  if (r.n < RHYTHM_MIN_SENTENCES) return null;
+  const base = { id: 'writing.rhythm', group: 'Human', label: 'Lines vary like real speech' };
+  if (r.cv >= RHYTHM_MIN_CV) return { ...base, status: 'pass', detail: `Sentences run ${r.min}–${r.max} words (spread ${r.cv.toFixed(2)}).`, fix: null };
+  return {
+    ...base,
+    status: 'warn',
+    detail: `Every sentence is ${r.min}–${r.max} words (spread ${r.cv.toFixed(2)}, his own speech 0.48+): it will sound read out.`,
+    fix: 'Mix lengths the way he talks: a short check-in ("Theek hai?", "Bas."), a normal line, and one longer explanation with "matlab" or "jaise". Or give him talking points for that part and let him say it in his own words.',
+  };
 }
 
 /** QC check for Hinglish narration; null for other languages (the patterns are Hindi grammar). */

@@ -31,6 +31,41 @@ test('a recording with a saved transcript is heard from it; one without has none
   assert.equal(savedTranscript({ meta_json: JSON.stringify({ transcript: { source: 'x', words: [{ text: 'a', start: 2, end: 1 }] } }) }), null, 'a broken transcript is ignored, never trusted');
 });
 
+test('how a transcript was timed survives saving, and estimated words are never "heard"', () => {
+  const save = (t) => savedTranscript({ meta_json: JSON.stringify({ transcript: t }) });
+  const asr = save({ source: 'Whisper large-v3', method: 'asr', words });
+  assert.deepEqual(asr.provenance, { source: 'Whisper large-v3', method: 'asr', words: 10, estimatedWords: 0, heard: true });
+  const spread = words.map((w, i) => (i >= 6 ? { ...w, est: true } : w));
+  const mixed = save({ source: 'Script words timed on the cloned narration', method: 'mixed', words: spread });
+  assert.equal(mixed.provenance.estimatedWords, 4);
+  assert.equal(mixed.provenance.heard, false);
+  assert.equal(save({ source: 'older upload', words }).provenance.method, 'unspecified');
+  assert.equal(save({ source: 'older upload', words }).provenance.heard, false, 'no stated method is not proof of hearing');
+  assert.throws(() => parseTranscript({ source: 'x', method: 'asr', words: spread }, { duration: 4 }), /marked estimated/);
+});
+
+test('what the API stores (the parsed transcript) reads back: with or without a method', () => {
+  // The route saves parseTranscript's result in meta_json; reading must never drop it silently.
+  for (const given of [{ source: 'older upload', words }, { source: 'Whisper', method: 'asr', words }, { source: 'spread', method: 'mixed', words: words.map((w, i) => (i ? w : { ...w, est: true })) }]) {
+    const stored = parseTranscript(given, { duration: 4 });
+    const back = savedTranscript({ meta_json: JSON.stringify({ transcript: stored }) });
+    assert.ok(back, `${given.source} must read back`);
+    assert.equal(back.provenance.method, given.method ?? 'unspecified');
+    assert.equal(back.words.length, words.length);
+  }
+});
+
+test('QC: captions from estimated or unspecified transcripts stay manual even with perfect timestamps', async () => {
+  const { captionMatchCheck } = await import('../src/qc/checks.js');
+  const base = { timingMethod: 'measured_word_timestamps', timingCoverage: 1, unheardScenes: [], captionSource: 'spoken' };
+  assert.equal(captionMatchCheck(base).status, 'pass', 'control: legacy render without provenance is unchanged');
+  assert.equal(captionMatchCheck({ ...base, transcriptProvenance: { source: 'Whisper', method: 'asr', words: 10, estimatedWords: 0, heard: true } }).status, 'pass');
+  const est = captionMatchCheck({ ...base, transcriptProvenance: { source: 'spread', method: 'mixed', words: 10, estimatedWords: 4, heard: false } });
+  assert.equal(est.status, 'manual');
+  assert.match(est.detail, /4 of 10 word times are estimated/);
+  assert.equal(captionMatchCheck({ ...base, transcriptProvenance: { source: 'old', method: 'unspecified', words: 10, estimatedWords: 0, heard: false } }).status, 'manual');
+});
+
 test('scenes and caption words follow the saved transcript', () => {
   const scenes = [{ narration: 'Kya tum bhi thak gaye ho?' }, { narration: 'Iska hal simple hai.' }];
   const heard = savedTranscript({ meta_json: JSON.stringify({ transcript: { source: 'test', words } }) });

@@ -1,0 +1,206 @@
+[
+ {
+  "id": "dots-intro",
+  "url": "https://techcrunch.com/2026/09/29/openai-launches-dots-its-bubbly-agentic-avatar/",
+  "seconds": 7,
+  "keys": [
+   {
+    "at": 0,
+    "anchor": "OpenAI launches Dots",
+    "offset": 12
+   },
+   {
+    "at": 1.8,
+    "anchor": "OpenAI launches Dots",
+    "offset": 12
+   },
+   {
+    "at": 3.6,
+    "anchor": "mark:0",
+    "offset": 45
+   }
+  ],
+  "marks": [
+   {
+    "text": "DevDay event on Tuesday, the company announced the launch of",
+    "from": 4,
+    "to": 4.8
+   }
+  ]
+ },
+ {
+  "id": "muse-intro",
+  "url": "https://techcrunch.com/2026/09/08/meta-debuts-its-muse-ai-agent-will-consumers-trust-it/",
+  "seconds": 7,
+  "keys": [
+   {
+    "at": 0,
+    "anchor": "Meta debuts its Muse AI agent",
+    "offset": 12
+   },
+   {
+    "at": 1.8,
+    "anchor": "Meta debuts its Muse AI agent",
+    "offset": 12
+   },
+   {
+    "at": 3.8,
+    "anchor": "mark:0",
+    "offset": 45
+   }
+  ],
+  "marks": [
+   {
+    "text": "On Tuesday, the company introduced Muse, its new personal AI agent",
+    "from": 4.2,
+    "to": 5.4
+   }
+  ]
+ },
+ {
+  "id": "muse-can",
+  "url": "https://techcrunch.com/2026/09/08/meta-debuts-its-muse-ai-agent-will-consumers-trust-it/",
+  "seconds": 8,
+  "keys": [
+   {
+    "at": 0,
+    "anchor": "mark:0",
+    "offset": 120
+   },
+   {
+    "at": 1,
+    "anchor": "mark:0",
+    "offset": 120
+   },
+   {
+    "at": 2.6,
+    "anchor": "mark:0",
+    "offset": 40
+   },
+   {
+    "at": 3.8,
+    "anchor": "mark:0",
+    "offset": 40
+   },
+   {
+    "at": 4.5,
+    "anchor": "mark:1",
+    "offset": 75
+   }
+  ],
+  "marks": [
+   {
+    "text": "sending emails, booking travel",
+    "from": 2.8,
+    "to": 3.6
+   },
+   {
+    "text": "making purchases",
+    "from": 4.6,
+    "to": 5.2
+   }
+  ]
+ },
+ {
+  "id": "yougov-4",
+  "url": "https://yougov.com/en-us/articles/52608-ai-shopping-assistants-are-catching-on-but-shoppers-still-need-convincing",
+  "seconds": 9,
+  "keys": [
+   {
+    "at": 0,
+    "anchor": "AI shopping assistants are catching on",
+    "offset": 20
+   },
+   {
+    "at": 1.2,
+    "anchor": "AI shopping assistants are catching on",
+    "offset": 20
+   },
+   {
+    "at": 3,
+    "anchor": "mark:0",
+    "offset": 45
+   },
+   {
+    "at": 4.4,
+    "anchor": "mark:0",
+    "offset": 45
+   },
+   {
+    "at": 5.6,
+    "anchor": "mark:1",
+    "offset": 40
+   }
+  ],
+  "marks": [
+   {
+    "text": "would be interested in trying one",
+    "from": 3.2,
+    "to": 3.9
+   },
+   {
+    "text": "Only 4% would trust an AI to complete a purchase without their final review.",
+    "from": 5.8,
+    "to": 7
+   }
+  ]
+ },
+ {
+  "id": "muse-us",
+  "url": "https://techcrunch.com/2026/09/08/meta-debuts-its-muse-ai-agent-will-consumers-trust-it/",
+  "seconds": 6,
+  "keys": [
+   {
+    "at": 0,
+    "anchor": "mark:0",
+    "offset": 110
+   },
+   {
+    "at": 1,
+    "anchor": "mark:0",
+    "offset": 110
+   },
+   {
+    "at": 2.2,
+    "anchor": "mark:0",
+    "offset": 50
+   }
+  ],
+  "marks": [
+   {
+    "text": "for users in the U.S.",
+    "from": 2.4,
+    "to": 3.2
+   }
+  ]
+ },
+ {
+  "id": "dots-plans",
+  "url": "https://techcrunch.com/2026/09/29/openai-launches-dots-its-bubbly-agentic-avatar/",
+  "seconds": 7,
+  "keys": [
+   {
+    "at": 0,
+    "anchor": "mark:0",
+    "offset": 140
+   },
+   {
+    "at": 0.8,
+    "anchor": "mark:0",
+    "offset": 140
+   },
+   {
+    "at": 2.6,
+    "anchor": "mark:0",
+    "offset": 45
+   }
+  ],
+  "marks": [
+   {
+    "text": "Dots will be available starting Tuesday in ChatGPT, for Pro and Business Premium users",
+    "from": 3,
+    "to": 4.4
+   }
+  ]
+ }
+]

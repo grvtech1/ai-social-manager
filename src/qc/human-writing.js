@@ -24,14 +24,32 @@ export const AI_TELLS = [
   [/\bin the world of\b|\bwhen it comes to\b/i, 'with / for'],
 ];
 
-/** Find AI-sounding phrases. `avoid` = your own list from Brand memory ("Avoid"). */
-export function aiTells(texts, avoid = []) {
+// Set formulas in Hinglish narration. On 8 Oct he stumbled on or rephrased exactly these lines
+// of the script ("Ye bug nahi hai, ye … hai", "Par twist ye hai", "sirf jawab nahi dete"),
+// while the lines he added himself ("Actually…", "Because security concern to hai.") sounded
+// natural. Spoken lines only: a description or caption may use a colon.
+export const HINGLISH_TELLS = [
+  [/\bnahi?n?(?: hai)?,\s+[^.?!]*\bhai\b/i, 'say what it is, once ("Iski memory ki ek limit hoti hai")'],
+  [/\bna(?:hi)? sirf\b|\bsirf\b[^.?!,]{1,30}\bnahi\b/i, 'say the one thing it does ("Ye tumhare liye kaam bhi kar dete hain")'],
+  [/\b(?:twist|sabse badi baat|sabse important baat|kamaal ki baat|interesting baat)\s+(?:ye|yeh|yah)\s+hai\b/i, 'say the surprising fact itself, with "lekin" or "par"'],
+  [/(?:^|[.?!]\s+)[^:.?!\d]{2,30}:(?=\s*\/?\s*\S)/, 'speech has no colons: "Sabse pehle, call kaato" / "Fix simple hai, AI se … maango"'],
+  [/\bko\b[^.?!]{1,30}\bkehte hain\b/i, 'the way he says it: "Isko … bolte hain"'],
+  [/\bki pehchaan hai\b/i, 'a slogan; say it as advice ("Koi jaldi machaye aur darraye, toh samajh jao scam hai")'],
+  [/\bgame (?:badal|change)\w*\b|\bnext level\b|\bkrantikari\b|\bduniya badal\w*\b|\bnaya (?:daur|yug)\b/i, 'say the concrete result'],
+];
+
+/**
+ * Find AI-sounding phrases. `avoid` = your own list from Brand memory ("Avoid").
+ * `hinglish`: also check spoken lines (narration, hooks) for the Hinglish set formulas.
+ */
+export function aiTells(texts, avoid = [], { hinglish = false } = {}) {
   const found = new Map();
   for (const [where, text] of texts) {
     const t = String(text ?? '');
-    for (const [re, instead] of AI_TELLS) {
-      const m = t.match(re);
-      if (m && !found.has(m[0].toLowerCase())) found.set(m[0].toLowerCase(), { phrase: m[0], where, instead });
+    const spoken = where === 'narration' || where === 'hook';
+    for (const [re, instead] of hinglish && spoken ? [...AI_TELLS, ...HINGLISH_TELLS] : AI_TELLS) {
+      const phrase = t.match(re)?.[0].replace(/^[.?!]\s+/, '').trim();
+      if (phrase && !found.has(phrase.toLowerCase())) found.set(phrase.toLowerCase(), { phrase, where, instead });
     }
     for (const phrase of avoid) {
       const p = String(phrase).trim();

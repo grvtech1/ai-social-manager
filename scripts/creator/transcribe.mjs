@@ -1,8 +1,12 @@
 // What was actually said in recordings, word by word: Whisper large-v3 (faster-whisper, fp16) on
 // a free Kaggle T4, in Hindi and English mode. The PC's model cannot follow Hinglish.
-// Only the audio goes up, as a private dataset that is deleted afterwards.
-//   node scripts/creator/transcribe.mjs --out <dir> take1.mp4 take2.mp4 voice.m4a
+// Only the audio goes up, as a private dataset; the dataset AND the notebook (whose output holds
+// the transcripts) are deleted afterwards and checked: <out>/cleanup-<run>.json.
+//   node scripts/creator/transcribe.mjs --out <dir> [--prompt "<text>"] take1.mp4 take2.mp4 voice.m4a
 // Writes <dir>/<name>.json: { hindi: { text, words: [{ w, s, e, p }] }, english: { ... } }.
+// --prompt: an initial prompt for the Hindi pass (Whisper copies its style): e.g. mixed script with
+// the English words in Latin ("क्या तुम AI से shopping करवाओगे? ChatGPT, context window"), so
+// Hinglish comes back as Hindi in Devanagari + English in Latin, and words like "AI" are not dropped.
 // Free quota: about 30 GPU hours a week (Kaggle → Settings); a 1-minute take uses ~3 minutes.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -12,8 +16,9 @@ import { createKaggleClient } from '../../src/cloud/kaggle.js';
 import { createSecretStore } from '../../src/core/secrets.js';
 import { paths } from '../../src/config.js';
 import { ffmpeg } from '../../src/media/ffmpeg.js';
+import { cleanupKaggle } from './kaggle-cleanup.mjs';
 
-const { values, positionals } = parseArgs({ allowPositionals: true, options: { out: { type: 'string' } } });
+const { values, positionals } = parseArgs({ allowPositionals: true, options: { out: { type: 'string' }, prompt: { type: 'string', default: '' } } });
 if (!values.out || !positionals.length) {
   console.error('Usage: node scripts/creator/transcribe.mjs --out <dir> <media files...>');
   process.exit(2);
@@ -35,13 +40,15 @@ from faster_whisper import WhisperModel
 import soundfile as sf
 files = sorted(glob.glob('/kaggle/input/**/*.flac', recursive=True))
 model = WhisperModel('large-v3', device='cuda', compute_type='float16')
+PROMPT = json.loads(${JSON.stringify(JSON.stringify(values.prompt))}) or None
 os.makedirs('/kaggle/working/out', exist_ok=True)
 for f in files:
     name = os.path.splitext(os.path.basename(f))[0]
     audio, sr = sf.read(f, dtype='float32')
     res = {}
     for lang, key in [('hi', 'hindi'), ('en', 'english')]:
-        segs, info = model.transcribe(audio, language=lang, word_timestamps=True, vad_filter=False, condition_on_previous_text=False, beam_size=5)
+        segs, info = model.transcribe(audio, language=lang, word_timestamps=True, vad_filter=False, condition_on_previous_text=False, beam_size=5,
+                                      initial_prompt=PROMPT if lang == 'hi' else None)
         words, text = [], []
         for sg in segs:
             text.append(sg.text)
@@ -53,6 +60,9 @@ for f in files:
 `;
 
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-asr-'));
+const dataset = { slug: dsSlug, created: false };
+const notebook = { slug: kSlug, created: false };
+fs.mkdirSync(values.out, { recursive: true });
 try {
   const tokens = [];
   for (const file of positionals) {
@@ -62,6 +72,7 @@ try {
     tokens.push(await kaggle.uploadFile(flac, `${name}.flac`));
   }
   await kaggle.createDataset({ owner, slug: dsSlug, title: `asm asr ${stamp}`, fileTokens: tokens });
+  dataset.created = true;
   console.log(`audio uploaded as private dataset ${owner}/${dsSlug}`);
   try {
     // Kaggle answers 403 while a new dataset is still being created.
@@ -78,6 +89,7 @@ try {
     }
     if (!ready) throw new Error('The Kaggle dataset never became ready');
     await kaggle.saveKernel({ owner, slug: kSlug, title: `asm asr run ${stamp}`, code: CODE, datasets: [`${owner}/${dsSlug}`], machineShape: 'NvidiaTeslaT4', timeoutSeconds: 3600 });
+    notebook.created = true;
     console.log('transcribing on Kaggle (a few minutes)…');
     let status = null;
     for (let i = 0; i < 180; i += 1) {
@@ -92,7 +104,6 @@ try {
       if (/complete|error|cancel/i.test(String(status))) break;
     }
     const { files, log } = await kaggle.kernelOutput({ owner, slug: kSlug });
-    fs.mkdirSync(values.out, { recursive: true });
     fs.writeFileSync(path.join(values.out, 'kaggle-run.log'), String(log ?? ''));
     if (!/complete/i.test(String(status))) throw new Error(`Kaggle run ${status}: see ${path.join(values.out, 'kaggle-run.log')}`);
     for (const f of files ?? []) {
@@ -101,7 +112,8 @@ try {
     }
     console.log('written:', fs.readdirSync(values.out).filter((f) => f.endsWith('.json')).join(', '));
   } finally {
-    await kaggle.deleteDataset({ owner, slug: dsSlug }).then(() => console.log('Kaggle dataset deleted')).catch((e) => console.warn(`dataset delete failed (${e.message}): delete ${owner}/${dsSlug} by hand`));
+    const receipt = await cleanupKaggle({ kaggle, owner, dataset, notebook, dir: values.out, file: `cleanup-${stamp}.json` });
+    console.log(receipt.allVerified ? 'Kaggle dataset and notebook deleted (checked)' : `CLEANUP PENDING: ${receipt.pending.join(' | ')}`);
   }
 } finally {
   fs.rmSync(work, { recursive: true, force: true });

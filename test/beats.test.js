@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import './helpers.js';
 import { autoBeats, beatFrames, parseFigure, placeBeats, sceneBeats, stressedWords } from '../src/media/beats.js';
 import { sceneSchema } from '../src/content/package-schema.js';
+import { measure } from '../src/media/fonts.js';
 
 const scene = (narration, visual, cue = null, role = 'explanation') => ({ id: 's1', role, narration, visual, claimIds: [], ...(cue ? { delivery: { cue } } : {}) });
 const colors = { accent: '#22d3ee', success: '#34D399', warning: '#FBBF24' };
@@ -72,6 +73,13 @@ test('numbers count up to their own value, keeping prefix and suffix', () => {
   assert.match(check.hold, />Settings</);
   assert.match(check.hold, />Memory</);
   assert.match(check.frames[0], /opacity="0\.15"/);
+});
+
+test('a checklist with long items shrinks to fit the width, so no line runs off the right edge', () => {
+  const long = beatFrames({ word: 'action', text: 'Har action check karo', kind: 'check' }, { w: 936, h: 560, colors, stack: ['Payment approval', 'Sirf zaroori apps'] });
+  const lines = [...long.hold.matchAll(/<text x="([\d.]+)"[^>]*font-size="([\d.]+)"[^>]*>([^<]+)</g)];
+  assert.equal(lines.length, 3);
+  for (const [, x, size, text] of lines) assert.ok(Number(x) + measure(text, Number(size), 800) <= 936 - 20, `"${text}" ends past the zone`);
 });
 
 test('a written beat must sit on a word of the narration', () => {

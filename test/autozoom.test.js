@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import './helpers.js';
 import { paths } from '../src/config.js';
-import { changedBox, changeBoxes, viewExpr, zoomPlan } from '../src/media/autozoom.js';
+import { changedBox, changeBoxes, isFramedFor, viewExpr, zoomPlan } from '../src/media/autozoom.js';
 import { ffmpeg } from '../src/media/ffmpeg.js';
 
 test('the changed area of a difference frame, ignoring stray pixels', () => {
@@ -90,4 +90,12 @@ test('changes are found in a real recording', async () => {
   const boxes = await changeBoxes(file, { start: 0, seconds: 4 });
   assert.equal(boxes.length, 1);
   assert.ok(Math.abs(boxes[0].t - 2) < 0.3 && boxes[0].y2 < 0.15, JSON.stringify(boxes));
+});
+
+test('a clip already made to the shape of its frame is shown as it is; other recordings still zoom', () => {
+  const rect = { w: 850, h: 371 };
+  assert.equal(isFramedFor(1700, 742, rect), true, 'a page band made for this card');
+  assert.equal(isFramedFor(1080, 960, rect), false);
+  assert.equal(isFramedFor(1920, 1080, rect), false, 'a desktop recording');
+  assert.equal(isFramedFor(1080, 2400, rect), false, 'a phone recording');
 });

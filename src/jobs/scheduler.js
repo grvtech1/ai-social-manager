@@ -4,6 +4,7 @@
 import { enqueue, recoverExpiredLeases, resumePaused } from './queue.js';
 import { getOps } from '../core/settings.js';
 import { isRecapWindow } from '../research/recap.js';
+import { reviveOrphanBatches } from '../cloud/batches.js';
 import { addDaysToDateStr, localDate, localTime, localWeekday, nowIso } from '../core/util.js';
 
 const TICK_MS = 30_000;
@@ -42,6 +43,9 @@ export function createScheduler({ db, getSettings, log }) {
         }
       }
       if (requeued) log.info(`re-queued ${requeued} interrupted job(s)`);
+      // A cloud batch left collecting with no dispatch job (a broken chain) is picked up again.
+      const revived = reviveOrphanBatches(db);
+      if (revived) log.info(`cloud: ${revived} waiting batch(es) picked up again`);
 
       const ops = getOps(db);
       const opsKey = `${ops.emergencyStop}|${ops.paused.publishing}|${ops.paused.paidGeneration}`;

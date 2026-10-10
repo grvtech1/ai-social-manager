@@ -9,7 +9,7 @@ import { enqueue } from '../jobs/queue.js';
 import { getBrandMemory } from '../core/settings.js';
 import { aiTells } from './human-writing.js';
 import { hookCheck } from './hook.js';
-import { spokenCheck } from './spoken.js';
+import { rhythmCheck, spokenCheck } from './spoken.js';
 import { demoCheck } from './demo.js';
 import { creatorReviewChecks } from './creator-review.js';
 import { humanOnlyCheck, ownRecordedVoice } from './human-policy.js';
@@ -57,13 +57,15 @@ export function humanChecks({ db, settings, pkg, render, recorded }) {
   if (policy) out.push(policy);
   const avoid = getBrandMemory(db).avoidList ?? [];
   const texts = [...pkg.scenes.map((s) => ['narration', s.narration]), ...pkg.hooks.map((h) => ['hook', h.text]), ['YouTube description', pkg.platforms.youtube.description], ['Instagram caption', pkg.platforms.instagram.caption], ['cover', pkg.cover.text]];
-  const tells = aiTells(texts, avoid);
+  const tells = aiTells(texts, avoid, { hinglish: pkg.language === 'hinglish' });
   out.push(tells.length
     ? { id: 'writing.human', group: 'Human', label: 'Script phrasing check', status: 'warn', detail: tells.slice(0, 5).map((t) => `"${t.phrase}" (${t.where}) → ${t.instead}`).join('; '), fix: 'Say it the way you would to a friend (Edit), or speak it in your own words and let the captions follow you.' }
     : { id: 'writing.human', group: 'Human', label: 'Script phrasing check', status: 'pass', detail: 'No configured generic phrases found. Listen to the final delivery to judge whether it sounds natural.', fix: null });
   out.push(hookCheck(pkg));
   const spoken = spokenCheck(pkg);
   if (spoken) out.push(spoken);
+  const rhythmed = rhythmCheck(pkg);
+  if (rhythmed) out.push(rhythmed);
   const demo = demoCheck(pkg);
   if (demo) out.push(demo);
   const timings = JSON.parse(render.timings_json ?? '{}');

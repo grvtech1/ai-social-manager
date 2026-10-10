@@ -232,6 +232,14 @@ function markerCaptionCheck(timings) {
 
 /** Do the captions agree with what was said? Decided from how the recording was timed. */
 export function captionMatchCheck(timings) {
+  // A transcript saved with the clip: only a recogniser's or a person's word times count as heard.
+  // Script words spread over a sentence (or a transcript that does not say how it was made) have
+  // valid timestamps but nobody has confirmed them against the voice.
+  const tp = timings.transcriptProvenance;
+  if (tp && !tp.heard) {
+    const how = tp.method === 'unspecified' ? 'its timing method was not recorded' : tp.estimatedWords ? `${tp.estimatedWords} of ${tp.words} word times are estimated (script words spread over their sentence)` : `its words were timed by "${tp.method}"`;
+    return check(...CAPTION_MATCH, 'Captions match the spoken words', 'manual', `The transcript saved with the clip (${tp.source}): ${how}.`, 'Play it at normal speed with sound: every caption word must be the word spoken, as it is spoken. Fix the transcript, then render again.');
+  }
   if (timings.timingMethod === 'estimated_from_word_count') {
     return check(...CAPTION_MATCH, 'Narration and captions agree', 'manual', `Your recording: captions come from the script, timing is estimated${timings.timingNote ? ` (${timings.timingNote})` : ''}.`, 'Play it once — does the recording match the script word for word, in time?');
   }

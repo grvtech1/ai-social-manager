@@ -80,6 +80,19 @@ export async function changeBoxes(file, { start = 0, seconds, preferAbove = null
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
+// Within this share of the frame's own shape, a recording was made for the frame.
+const FRAMED_TOLERANCE = 0.03;
+
+/**
+ * A clip made to the exact shape of the frame it plays in (e.g. a band of a web page, framed and
+ * highlighted as it should be read) is shown as it is: zooming it in on its own changes (a
+ * scroll, a highlight) only cuts words off at the sides. Desktop and phone recordings never
+ * match a card's shape this closely, so they keep auto-zoom.
+ */
+export function isFramedFor(vw, vh, rect) {
+  return Math.abs(vw / vh / (rect.w / rect.h) - 1) <= FRAMED_TOLERANCE;
+}
+
 /**
  * The views to show: [{ t, z, cx, cy }] in output seconds (a view holds from its t until the
  * next one; moves take EASE). z = 1 is the whole canvas. `fit` = the share of the canvas the

@@ -41,6 +41,64 @@ test('legacy or forged passing camera QC cannot bypass the current creator revie
   db.close();
 });
 
+test('an AI twin render needs its own identity, voice and delivery judgments; camera stays at three', () => {
+  const twin = creatorReviewChecks({ presenter: { mode: 'avatar' }, disclosures: { syntheticVoice: true, aiTwin: true } }, { id: 'r1', tts_provider: 'avatar' });
+  assert.deepEqual(twin.map(c => c.id), ['creator.avatar_identity', 'creator.voice', 'creator.delivery', 'creator.visuals', 'creator.payoff']);
+  assert.ok(twin.every(c => c.status === 'manual'), 'only the creator can decide these');
+  assert.match(twin[0].detail, /teeth keep their real shade, shape and gaps/);
+  assert.match(twin[0].detail, /sharpness or detail ratio does not decide this/);
+  assert.match(twin[1].detail, /Speech recognition matching the script or a pitch number does not decide this/);
+  // An avatar clip speaking your own recording has no cloned voice to judge.
+  const ownVoice = creatorReviewChecks({ presenter: { mode: 'avatar' }, disclosures: { syntheticVoice: false } }, { id: 'r1', tts_provider: 'avatar' });
+  assert.ok(!ownVoice.some(c => c.id === 'creator.voice'));
+  assert.ok(ownVoice.some(c => c.id === 'creator.avatar_identity'));
+  assert.deepEqual(creatorReviewChecks({ presenter: { mode: 'camera' } }, { id: 'r1', tts_provider: 'camera' }).map(c => c.id), ['creator.delivery', 'creator.visuals', 'creator.payoff']);
+});
+
+test('an AI twin cannot be approved on a privacy tick alone, and a replaced render needs fresh judgments', async () => {
+  const db = freshDb();
+  const settings = settingsFor(db, { review: { humanOnly: false } });
+  const item = createContentItem(db, { title: 'Agents', series: 'ai-in-30', pillar: 'tutorial' });
+  const pkg = applyPresenter(packageFromIdea(getIdea('token-basics'), settings), { mode: 'avatar', assetId: 'ast_twin0001', focusY: 0.38, clonedVoice: true });
+  const v = addVersion(db, item.id, pkg, { createdBy: 'test' });
+  // A legacy report that claims everything passed, with only a generic presenter/privacy check.
+  const { renderId } = await fakeRenderAndQc(db, item.id, v.id, { qcResult: 'pass', checks: [{ id: 'presenter.review', status: 'manual', label: 'x', group: 'g', detail: '' }, { id: 'creator.avatar_identity', status: 'pass', label: 'x', group: 'g', detail: '' }] });
+  db.run("UPDATE renders SET tts_provider = 'avatar' WHERE id = ?", renderId);
+  const report = latestQc(db, v.id);
+  const manual = report.checks.filter(c => c.status === 'manual').map(c => c.id);
+  for (const id of ['creator.avatar_identity', 'creator.voice', 'creator.delivery', 'creator.visuals', 'creator.payoff']) assert.ok(manual.includes(id), `${id} required`);
+  assert.equal(report.checks.find(c => c.id === 'creator.avatar_identity').status, 'manual', 'a stored "pass" cannot stand in for the creator');
+  await assert.rejects(approve(db, item.id, { versionId: v.id, acknowledged: ['presenter.review'] }), /acknowledged/);
+  await assert.rejects(approve(db, item.id, { versionId: v.id, acknowledged: manual.filter(id => id !== 'creator.voice') }), /acknowledged/, 'voice not listened to = not approved');
+  const first = await approve(db, item.id, { versionId: v.id, acknowledged: manual });
+  assert.ok(first.video_sha256);
+  // The twin is re-rendered (new video): the earlier approval no longer covers it.
+  const again = await fakeRenderAndQc(db, item.id, v.id, { qcResult: 'pass', checks: [] });
+  db.run("UPDATE renders SET tts_provider = 'avatar' WHERE id = ?", again.renderId);
+  await assert.rejects(exportPackage({ db, settings, contentId: item.id }), /Only approved content can be exported/, 'a new render sends the item back to review');
+  // Even if the state were left at "approved", the approval is bound to the old render.
+  db.run("UPDATE content_items SET state = 'approved' WHERE id = ?", item.id);
+  await assert.rejects(exportPackage({ db, settings, contentId: item.id }), /changed on disk|no longer matches what was reviewed|Current quality requirements/);
+  db.run("UPDATE content_items SET state = 'review_required' WHERE id = ?", item.id);
+  await assert.rejects(approve(db, item.id, { versionId: v.id, acknowledged: [] }), /acknowledged/, 'the new render needs the judgments again');
+  assert.ok(await approve(db, item.id, { versionId: v.id, acknowledged: latestQc(db, v.id).checks.filter(c => c.status === 'manual').map(c => c.id) }));
+  db.close();
+});
+
+test('Human-only still blocks an AI twin even with every creator judgment acknowledged', async () => {
+  const db = freshDb();
+  const settings = settingsFor(db, { review: { humanOnly: true } });
+  const item = createContentItem(db, { title: 'Agents', series: 'ai-in-30', pillar: 'tutorial' });
+  const pkg = applyPresenter(packageFromIdea(getIdea('token-basics'), settings), { mode: 'avatar', assetId: 'ast_twin0001', focusY: 0.38, clonedVoice: true });
+  const v = addVersion(db, item.id, pkg, { createdBy: 'test' });
+  const { renderId } = await fakeRenderAndQc(db, item.id, v.id, { qcResult: 'pass', checks: [] });
+  db.run("UPDATE renders SET tts_provider = 'avatar' WHERE id = ?", renderId);
+  const report = latestQc(db, v.id);
+  assert.equal(report.checks.find(c => c.id === 'human.only')?.status, 'fail');
+  await assert.rejects(approve(db, item.id, { versionId: v.id, acknowledged: report.checks.filter(c => c.status === 'manual').map(c => c.id) }), /blocking failures/);
+  db.close();
+});
+
 test('current Human-only preference blocks legacy synthetic approval, export and publication', async () => {
   const db = freshDb();
   const settings = settingsFor(db, { publishing: { mode: 'publish_approved' }, review: { humanOnly: false } });
