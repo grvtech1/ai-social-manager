@@ -1,0 +1,351 @@
+<!doctype html>
+<!-- Motion band stage (11 Oct): the 1080x471 band under the presenter, drawn as a pure function of
+     time so render.cjs can capture any frame exactly. A timeline script (one per video) builds the
+     scene with the MB helpers below: real page stills in a browser card with a camera, highlighter
+     sweeps, redaction blur, pulses, typing, a cursor, check/cross stamps and a 3-step tracker.
+     Sounds (whoosh / pop / click) are only listed (window.MB_SOUNDS); the mixer adds them. -->
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; background: #0B0B14; }
+  #stage { position: relative; width: 1080px; height: 471px; overflow: hidden; font-family: Inter, system-ui, sans-serif; color: #fff; }
+  .bg, .grid { position: absolute; inset: 0; }
+  .grid { background-image: linear-gradient(rgba(255,255,255,0.035) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.035) 1px, transparent 1px); background-size: 40px 40px; }
+  .card { position: absolute; border-radius: 22px; overflow: hidden; background: #fff; box-shadow: 0 24px 60px rgba(0,0,0,0.55), 0 0 0 1px rgba(255,255,255,0.08); transform-origin: 0 0; display: none; }
+  .bar { height: 36px; background: #F1F3F4; display: flex; align-items: center; gap: 8px; padding: 0 14px; border-bottom: 1px solid #E2E4E7; }
+  .bar i { width: 12px; height: 12px; border-radius: 50%; display: block; }
+  .url { margin-left: 12px; height: 24px; flex: 1; max-width: 640px; background: #fff; border-radius: 12px; display: flex; align-items: center; gap: 8px; padding: 0 12px; color: #3C4043; font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; }
+  .view { position: relative; overflow: hidden; background: #fff; }
+  .layer { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+  .page { position: absolute; left: 0; top: 0; }
+  .mark { position: absolute; border-radius: 4px; mix-blend-mode: multiply; }
+  .mark.yellow { background: rgba(255, 214, 10, 0.62); }
+  .mark.cyan { background: rgba(34, 211, 238, 0.45); }
+  .blurbox { position: absolute; border-radius: 4px; backdrop-filter: blur(4px); background: rgba(230, 230, 230, 0.55); }
+  .pulse { position: absolute; border: 3px solid #7C5CFF; border-radius: 10px; box-shadow: 0 0 24px rgba(124,92,255,0.6); }
+  .typebox { position: absolute; background: #fff; overflow: hidden; white-space: nowrap; color: #363636; font-size: 19px; font-family: 'Open Sans', Inter, sans-serif; display: flex; align-items: center; }
+  .caret { display: inline-block; width: 2px; height: 22px; background: #222; margin-left: 1px; }
+  .stamp { position: absolute; display: flex; align-items: center; gap: 10px; transform-origin: 0 50%; }
+  .stamp .disc { width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; box-shadow: 0 6px 18px rgba(0,0,0,0.35); }
+  .stamp .lbl { font-weight: 800; font-size: 22px; padding: 7px 14px; border-radius: 12px; color: #fff; white-space: nowrap; box-shadow: 0 6px 18px rgba(0,0,0,0.3); }
+  .ok .disc, .ok .lbl { background: #16A34A; }
+  .no .disc, .no .lbl { background: #DC2626; }
+  .stepper { position: absolute; left: 0; top: 0; width: 1080px; height: 60px; transform-origin: 540px 30px; z-index: 40; }
+  .step { position: absolute; top: 8px; height: 44px; display: flex; align-items: center; gap: 10px; transform-origin: 22px 22px; }
+  .step .num { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: 20px; border: 2px solid rgba(255,255,255,0.35); color: rgba(255,255,255,0.6); box-sizing: border-box; }
+  .step .name { font-weight: 800; font-size: 22px; letter-spacing: 1.5px; color: rgba(255,255,255,0.45); }
+  .step.active .num { background: #7C5CFF; border-color: #7C5CFF; color: #fff; box-shadow: 0 0 22px rgba(124,92,255,0.8); }
+  .step.active .name { color: #fff; }
+  .step.done .num { background: #16A34A; border-color: #16A34A; color: #fff; }
+  .step.done .name { color: #fff; }
+  .link { position: absolute; height: 2px; background: rgba(255,255,255,0.18); }
+  .link .fill { height: 100%; width: 0; background: linear-gradient(90deg, #7C5CFF, #22D3EE); }
+  .title { position: absolute; left: 0; width: 1080px; text-align: center; font-weight: 800; font-size: 20px; letter-spacing: 6px; color: #22D3EE; }
+  .chip { position: absolute; display: flex; align-items: center; gap: 10px; padding: 8px 16px; border-radius: 999px; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14); font-weight: 700; font-size: 20px; white-space: nowrap; }
+  .chip b { color: #22D3EE; font-weight: 800; letter-spacing: 2px; font-size: 16px; }
+  .pill { position: absolute; display: flex; flex-direction: column; align-items: center; gap: 10px; transform-origin: 50% 50%; }
+  .pill .cap { font-weight: 800; font-size: 16px; letter-spacing: 4px; color: #22D3EE; }
+  .pill .box { display: flex; align-items: center; gap: 12px; padding: 16px 26px; border-radius: 18px; background: #12121F; border: 2px solid #22D3EE; box-shadow: 0 0 30px rgba(34,211,238,0.35); font-weight: 700; font-size: 30px; color: #fff; }
+  .cursor { position: absolute; left: 0; top: 0; width: 34px; height: 34px; transform-origin: 4px 3px; z-index: 60; }
+  .ripple { position: absolute; width: 60px; height: 60px; margin: -30px 0 0 -30px; border-radius: 50%; border: 3px solid #22D3EE; z-index: 59; }
+</style>
+</head>
+<body>
+<div id="stage"><div class="bg"></div><div class="grid"></div></div>
+<script>
+const MB = (() => {
+  const W = 1080, H = 471;
+  const stage = document.getElementById('stage');
+  const bg = stage.querySelector('.bg');
+  const items = [];
+  const sounds = [];
+  const ease = {
+    io: (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2),
+    out: (x) => 1 - Math.pow(1 - x, 3),
+    back: (x) => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); },
+  };
+  const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+  const prog = (t, t0, d) => clamp((t - t0) / d);
+  const lerp = (a, b, x) => a + (b - a) * x;
+  const el = (tag, cls, parent, html) => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (html != null) e.innerHTML = html;
+    (parent || stage).appendChild(e);
+    return e;
+  };
+  const sfx = (t, kind) => sounds.push({ t: Math.round(t * 1000) / 1000, kind });
+  // A short scale bump (1 -> 1.22 -> 1) starting at t0.
+  const bump = (t, t0, d = 0.35) => (t < t0 || t > t0 + d ? 1 : 1 + 0.22 * Math.sin(Math.PI * (t - t0) / d));
+  const CHECK = '<svg width="26" height="26" viewBox="0 0 26 26"><path d="M5 13.5l5.2 5L21 7.5" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" pathLength="1" stroke-dasharray="1" stroke-dashoffset="1"/></svg>';
+  const CROSS = '<svg width="26" height="26" viewBox="0 0 26 26"><path d="M7 7l12 12M19 7L7 19" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round" pathLength="1" stroke-dasharray="1" stroke-dashoffset="1"/></svg>';
+  const LOCK = '<svg width="13" height="15" viewBox="0 0 13 15"><rect x="1" y="6" width="11" height="8" rx="2" fill="#5F6368"/><path d="M3.5 6V4.2a3 3 0 016 0V6" stroke="#5F6368" stroke-width="1.6" fill="none"/></svg>';
+
+  // Background: deep ink, a slowly drifting brand-violet glow and a faint cyan one (never still).
+  items.push({ update(t) {
+    const x = 50 + 22 * Math.sin(t * 0.23), y = 25 + 12 * Math.cos(t * 0.19);
+    bg.style.background = `radial-gradient(620px 320px at ${x}% ${y}%, rgba(124,92,255,0.30), transparent 70%),`
+      + `radial-gradient(520px 260px at ${100 - x}% ${95 - y / 2}%, rgba(34,211,238,0.12), transparent 70%), #0B0B14`;
+  } });
+
+  // A browser card with a real page still and a camera (page CSS px; z = stage px per page px).
+  function card(o) {
+    const box = { x: 32, y: 14, w: 1016, h: 386, bar: 36 };
+    const vw = box.w, vh = box.h - box.bar;
+    const root = el('div', 'card');
+    root.style.cssText = `left:${box.x}px;top:${box.y}px;width:${box.w}px;height:${box.h}px`;
+    el('div', 'bar', root, `<i style="background:#FF5F57"></i><i style="background:#FEBC2E"></i><i style="background:#28C840"></i><div class="url">${LOCK}<span>${o.url}</span></div>`);
+    const view = el('div', 'view', root);
+    view.style.height = `${vh}px`;
+    const layer = el('div', 'layer', view);
+    const pages = {};
+    const addPage = (name) => {
+      const d = PAGES[name];
+      if (!d) throw new Error(`no page ${name}`);
+      const img = el('img', 'page', layer);
+      img.src = `${ASSETS}/${d.png}`;
+      img.style.width = `${d.w}px`;
+      img.style.height = `${d.h}px`;
+      pages[name] = { img, d };
+      return pages[name];
+    };
+    addPage(o.page);
+    const cams = [], swaps = [], marks = [], fx = [], stamps = [];
+    const boxes = (phrase, page) => {
+      const b = PAGES[page || o.page].phrases[phrase];
+      if (!b) throw new Error(`no box for "${phrase}" on ${page || o.page}`);
+      return b;
+    };
+    function camAt(t) {
+      if (!cams.length) return [450, 200, 1];
+      if (t <= cams[0][0]) return cams[0].slice(1);
+      for (let i = 0; i < cams.length - 1; i += 1) {
+        const [t0, ax, ay, az] = cams[i], [t1, bx, by, bz] = cams[i + 1];
+        if (t <= t1) {
+          const k = ease.io(clamp((t - t0) / Math.max(1e-6, t1 - t0)));
+          return [lerp(ax, bx, k), lerp(ay, by, k), Math.exp(lerp(Math.log(az), Math.log(bz), k))];
+        }
+      }
+      return cams[cams.length - 1].slice(1);
+    }
+    // Card-local position (inside the card, below the bar) of a page point at time t.
+    const local = (px, py, t) => { const [cx, cy, z] = camAt(t); return [vw / 2 + (px - cx) * z, box.bar + vh / 2 + (py - cy) * z]; };
+    const api = {
+      box,
+      cam(t, cx, cy, z) { cams.push([t, cx, cy, z]); cams.sort((a, b) => a[0] - b[0]); return api; },
+      // Stage position of a page point (only valid while the card is fully in).
+      toStage(px, py, t) { const [lx, ly] = local(px, py, t); return [box.x + lx, box.y + ly]; },
+      mark(phrase, t, dur = 0.8, color = 'yellow', page) {
+        const rects = boxes(phrase, page);
+        marks.push({ t, dur, lines: rects.map((r) => { const m = el('div', `mark ${color}`, layer); m.style.cssText = `left:${r[0] - 3}px;top:${r[1] - 2}px;height:${r[3] + 4}px;width:0`; return { m, r }; }) });
+        return api;
+      },
+      blur(phrase, page) {
+        for (const r of boxes(phrase, page)) { const b = el('div', 'blurbox', layer); b.style.cssText = `left:${r[0] - 2}px;top:${r[1] - 1}px;width:${r[2] + 4}px;height:${r[3] + 2}px`; }
+        return api;
+      },
+      pulse(phrase, t, page) {
+        const r = boxes(phrase, page)[0];
+        const p = el('div', 'pulse', layer);
+        p.style.cssText = `left:${r[0] - 8}px;top:${r[1] - 6}px;width:${r[2] + 16}px;height:${r[3] + 12}px;opacity:0`;
+        fx.push((tt) => { const k = prog(tt, t, 0.5); p.style.opacity = k > 0 ? Math.min(1, k * 2) : 0; p.style.transform = `scale(${lerp(1.25, 1, ease.out(k))})`; });
+        sfx(t, 'pop');
+        return api;
+      },
+      swap(t, name) { const p = addPage(name); p.img.style.opacity = 0; swaps.push({ t, p }); return api; },
+      type(rect, text, t0, t1, tFocus, tEnd) {
+        const [x, y, w, h] = rect;
+        const tb = el('div', 'typebox', layer);
+        tb.style.cssText = `left:${x + 2}px;top:${y + 2}px;width:${w - 4}px;height:${h - 4}px;padding-left:20px;box-sizing:border-box;display:none`;
+        const span = el('span', null, tb), caret = el('span', 'caret', tb);
+        fx.push((tt) => {
+          const on = tt >= tFocus && tt < tEnd;
+          tb.style.display = on ? 'flex' : 'none';
+          if (!on) return;
+          const n = Math.round(clamp((tt - t0) / (t1 - t0)) * text.length);
+          span.textContent = text.slice(0, n);
+          caret.style.opacity = tt < t0 || tt > t1 ? (Math.floor((tt - tFocus) * 2) % 2 === 0 ? 1 : 0) : 1;
+        });
+        return api;
+      },
+      // A check (kind 'ok') or cross ('no') with a label, pinned to a page point; it moves with the card.
+      // tEnd: it fades out then (e.g. a "found" stamp making room for the "if not found" case).
+      stamp(px, py, t, kind, label, dx = 14, dy = -23, tEnd = Infinity) {
+        const s = el('div', `stamp ${kind}`, root, `<div class="disc">${kind === 'ok' ? CHECK : CROSS}</div><div class="lbl">${label}</div>`);
+        s.style.opacity = 0;
+        const path = s.querySelector('path');
+        stamps.push((tt) => {
+          const k = prog(tt, t, 0.45);
+          s.style.opacity = k > 0 ? 1 - prog(tt, tEnd, 0.25) : 0;
+          const [lx, ly] = local(px, py, tt);
+          s.style.left = `${lx + dx}px`;
+          s.style.top = `${ly + dy}px`;
+          s.style.transform = `scale(${k > 0 ? lerp(0.4, 1, ease.back(k)) : 0.4})`;
+          path.setAttribute('stroke-dashoffset', String(1 - clamp((tt - t - 0.12) / 0.3)));
+        });
+        sfx(t, 'pop');
+        return api;
+      },
+    };
+    sfx(o.tIn, 'whoosh');
+    if (o.tOut != null) sfx(o.tOut, 'whoosh');
+    items.push({ update(t) {
+      const vis = t >= o.tIn && t <= (o.tOut ?? 1e9) + 0.6;
+      root.style.display = vis ? 'block' : 'none';
+      if (!vis) return;
+      let tr = '', op = 1;
+      const ei = prog(t, o.tIn, 0.55);
+      if (o.from) {  // grows out of a stage rect (a clicked link)
+        const [fx0, fy0, fw, fh] = o.from, k = ease.out(ei);
+        tr = `translate(${lerp(fx0 - box.x, 0, k)}px,${lerp(fy0 - box.y, 0, k)}px) scale(${lerp(fw / box.w, 1, k)},${lerp(fh / box.h, 1, k)})`;
+        op = clamp(ei * 4);
+      } else {
+        tr = `translateY(${(1 - ease.back(ei)) * 90}px) scale(${lerp(0.94, 1, ease.out(ei))})`;
+        op = clamp(ei * 2.5);
+      }
+      if (o.tOut != null && t > o.tOut) {
+        const k = ease.io(prog(t, o.tOut, 0.5));
+        tr += o.exit === 'down' ? ` translateY(${k * 480}px)` : ` translateX(${-k * 1150}px) rotate(${-k * 4}deg)`;
+        op *= 1 - clamp(prog(t, o.tOut, 0.5) * 1.2);
+      }
+      root.style.transform = tr;
+      root.style.opacity = op;
+      const [cx, cy, z] = camAt(t);
+      layer.style.transform = `translate(${vw / 2 - cx * z}px, ${vh / 2 - cy * z}px) scale(${z})`;
+      for (const s of swaps) { const k = prog(t, s.t, 0.3); s.p.img.style.opacity = k; }
+      for (const mk of marks) {
+        const total = mk.lines.reduce((a, l) => a + l.r[2], 0);
+        let left = ease.io(prog(t, mk.t, mk.dur)) * total;
+        for (const l of mk.lines) { const w = clamp(left, 0, l.r[2]); l.m.style.width = `${w > 0 ? w + 6 : 0}px`; left -= l.r[2]; }
+      }
+      fx.forEach((f) => f(t));
+      stamps.forEach((f) => f(t));
+    } });
+    return api;
+  }
+
+  // The 3-step tracker: big and centred ("hero") or docked in the strip under the card.
+  function stepper(o) {
+    const root = el('div', 'stepper');
+    const title = el('div', 'title', root, o.title || '');
+    title.style.top = '-46px';
+    const xs = [540 - 330, 540, 540 + 330];
+    const links = [0, 1].map((i) => { const l = el('div', 'link', root, '<div class="fill"></div>'); l.style.cssText = `left:${xs[i] + 95}px;top:30px;width:${xs[i + 1] - xs[i] - 190}px`; return l; });
+    const steps = o.labels.map((label, i) => {
+      const s = el('div', 'step', root, `<div class="num">${i + 1}</div><div class="name">${label}</div>`);
+      return s;
+    });
+    // Each step is centred on its x after its width is known (fonts are loaded before the first frame).
+    const centre = () => steps.forEach((s, i) => { s.style.left = `${xs[i] - s.offsetWidth / 2}px`; });
+    const at = (list, t, i) => list.filter(([tt, ii]) => ii === i && tt <= t).length > 0;
+    (o.active || []).forEach(([t]) => sfx(t, 'pop'));
+    (o.done || []).forEach(([t]) => sfx(t, 'pop'));
+    (o.recap || []).forEach(([t]) => sfx(t, 'pop'));
+    sfx(o.tIn, 'whoosh');
+    if (o.dock) sfx(o.dock[0], 'whoosh');
+    if (o.undock) sfx(o.undock[0], 'whoosh');
+    let centred = false;
+    items.push({ update(t) {
+      const vis = t >= o.tIn && t <= o.tOut + 0.4;
+      root.style.display = vis ? 'block' : 'none';
+      if (!vis) return;
+      if (!centred) { centre(); centred = true; }
+      // f: 0 = hero (centre, 1.5x), 1 = docked (strip at the bottom, 1x)
+      let f = 0;
+      if (o.dock) f = ease.io(prog(t, o.dock[0], o.dock[1] - o.dock[0]));
+      if (o.undock && t >= o.undock[0]) f = 1 - ease.io(prog(t, o.undock[0], o.undock[1] - o.undock[0]));
+      const yHero = 215, yDock = 436, sHero = 1.16;  // docked: in the strip under the card (card ends at y 400)
+      const y = lerp(yHero, yDock, f), s = lerp(sHero, 1, f);
+      const inK = ease.back(prog(t, o.tIn, 0.5)), outK = prog(t, o.tOut, 0.35);
+      const float = (1 - f) * 4 * Math.sin(t * 1.7);  // a gentle float while big and centred
+      root.style.transform = `translateY(${y - 30 + float}px) scale(${s * lerp(0.85, 1, inK)})`;
+      root.style.opacity = clamp(prog(t, o.tIn, 0.3)) * (1 - outK);
+      title.style.opacity = 1 - f;
+      steps.forEach((st, i) => {
+        const done = at(o.done || [], t, i), active = at(o.active || [], t, i);
+        st.className = `step${done ? ' done' : active ? ' active' : ''}`;
+        const num = st.querySelector('.num');
+        num.innerHTML = done ? '<svg width="22" height="22" viewBox="0 0 26 26"><path d="M5 13.5l5.2 5L21 7.5" fill="none" stroke="#fff" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/></svg>' : String(i + 1);
+        let b = 1;
+        // preview: a silent bump on each step in turn (the three checks introduced, not yet started)
+        for (const list of [o.active || [], o.done || [], o.recap || [], o.preview || []]) for (const [tt, ii] of list) if (ii === i) b = Math.max(b, bump(t, tt));
+        st.style.transform = `scale(${b})`;
+      });
+      links.forEach((l, i) => {
+        const tDone = (o.done || []).find(([, ii]) => ii === i);
+        l.querySelector('.fill').style.width = `${tDone ? 100 * ease.io(prog(t, tDone[0], 0.6)) : 0}%`;
+      });
+    } });
+  }
+
+  // A clicked-on link ("the source the AI gave").
+  function pill(o) {
+    const root = el('div', 'pill', stage, `<div class="cap">${o.cap}</div><div class="box"><svg width="26" height="26" viewBox="0 0 24 24"><path d="M10 14a5 5 0 007.07 0l3-3a5 5 0 00-7.07-7.07l-1.5 1.5M14 10a5 5 0 00-7.07 0l-3 3a5 5 0 007.07 7.07l1.5-1.5" fill="none" stroke="#22D3EE" stroke-width="2.2" stroke-linecap="round"/></svg>${o.text}</div>`);
+    sfx(o.tIn, 'pop');
+    let placed = false;
+    const api = { rect: null };
+    items.push({ update(t) {
+      const vis = t >= o.tIn && t <= o.tOut + 0.3;
+      root.style.display = vis ? 'flex' : 'none';
+      if (!vis) return;
+      if (!placed) { root.style.left = `${540 - root.offsetWidth / 2}px`; root.style.top = `${(o.y || 200) - root.offsetHeight / 2}px`; placed = true; }
+      const k = ease.back(prog(t, o.tIn, 0.45));
+      const press = o.click && t >= o.click && t < o.click + 0.14 ? 0.94 : 1;
+      root.style.transform = `scale(${lerp(0.6, 1, k) * press})`;
+      root.style.opacity = clamp(prog(t, o.tIn, 0.25)) * (1 - prog(t, o.tOut, 0.25));
+    } });
+    // The box's stage rect, for a card that grows out of it (measured once fonts are in).
+    api.measure = () => { root.style.display = 'flex'; root.style.left = `${540 - root.offsetWidth / 2}px`; root.style.top = `${(o.y || 200) - root.offsetHeight / 2}px`; placed = true; const b = root.querySelector('.box').getBoundingClientRect(); root.style.display = 'none'; return [b.x, b.y, b.width, b.height]; };
+    return api;
+  }
+
+  // A pointer moving between stage points ([t, x, y]); clicks ripple and click.
+  function cursor(keys, clicks, tOff) {
+    const c = el('div', 'cursor', stage, '<svg width="34" height="34" viewBox="0 0 34 34"><path d="M4 3l0 24 6.5-6 4.4 10 4.2-1.9-4.3-9.8 9-.4z" fill="#fff" stroke="#111" stroke-width="2" stroke-linejoin="round"/></svg>');
+    const ripples = clicks.map(() => el('div', 'ripple'));
+    clicks.forEach((t) => sfx(t, 'click'));
+    items.push({ update(t) {
+      const vis = t >= keys[0][0] && t <= tOff + 0.3;
+      c.style.display = vis ? 'block' : 'none';
+      let x = keys[0][1], y = keys[0][2];
+      for (let i = 0; i < keys.length - 1; i += 1) {
+        const [t0, ax, ay] = keys[i], [t1, bx, by] = keys[i + 1];
+        if (t >= t0) { const k = ease.io(clamp((t - t0) / (t1 - t0))); x = lerp(ax, bx, k); y = lerp(ay, by, k); }
+      }
+      const press = clicks.some((ct) => t >= ct && t < ct + 0.12) ? 0.85 : 1;
+      c.style.transform = `translate(${x - 4}px,${y - 3}px) scale(${press})`;
+      c.style.opacity = clamp(prog(t, keys[0][0], 0.25)) * (1 - prog(t, tOff, 0.3));
+      clicks.forEach((ct, i) => {
+        const k = prog(t, ct, 0.45), r = ripples[i];
+        r.style.display = t >= ct && k < 1 ? 'block' : 'none';
+        r.style.left = `${x}px`; r.style.top = `${y}px`;
+        r.style.transform = `scale(${lerp(0.2, 1.6, ease.out(k))})`;
+        r.style.opacity = String(0.9 * (1 - k));
+      });
+    } });
+  }
+
+  // A small label in the strip under the card (e.g. the source of the page on screen).
+  function chip(o) {
+    const c = el('div', 'chip', stage, `<b>${o.cap}</b>${o.text}`);
+    let placed = false;
+    items.push({ update(t) {
+      const vis = t >= o.tIn && t <= o.tOut + 0.3;
+      c.style.display = vis ? 'flex' : 'none';
+      if (!vis) return;
+      if (!placed) { c.style.left = `${540 - c.offsetWidth / 2}px`; c.style.top = '410px'; placed = true; }
+      const k = ease.out(prog(t, o.tIn, 0.4));
+      c.style.opacity = k * (1 - prog(t, o.tOut, 0.3));
+      c.style.transform = `translateY(${(1 - k) * 20}px)`;
+    } });
+  }
+
+  const api = { card, stepper, pill, cursor, chip, sfx };
+  window.renderAt = (t) => { for (const it of items) it.update(t); };
+  window.MB_SOUNDS = sounds;
+  return api;
+})();
+</script>
+</body>
+</html>
