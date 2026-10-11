@@ -29,6 +29,16 @@ export async function render(el, [selectedId]) {
     const [d, jobs] = await Promise.all([api('GET', `/api/content/${selectedId}`), api('GET', `/api/content/${selectedId}/jobs`)]);
     const { item, version, render: r, qc, urls } = d;
     const pkg = version?.package;
+    // Advisory quality report — fetched after detail so we know pkg exists; never blocks.
+    let qualityReport = null;
+    if (pkg) {
+      qualityReport = await api('GET', `/api/content/${selectedId}/script-quality`).catch(() => null);
+    }
+    const atScriptOrRecordStage = pkg && (
+      item.state === 'scripted' ||
+      ['record', 'render'].includes(d.next?.action)
+    );
+    const showQualityWarn = atScriptOrRecordStage && qualityReport?.warnings?.length > 0;
     // A video waiting for your recording is not "working" — it needs you.
     const busy = jobs.some((j) => ['queued', 'running'].includes(j.status));
     const canApprove = item.state === 'review_required' && qc && qc.result !== 'fail' && qc.render_id === r?.id;
@@ -42,18 +52,19 @@ export async function render(el, [selectedId]) {
             ${d.workflow ? html`<ol class="production-steps" aria-label="Video production progress">${d.workflow.map(s => html`<li data-status="${s.status}" ${s.status === 'current' ? raw('aria-current="step"') : ''}><span>${s.label}</span><small>${s.status === 'complete' ? 'Done' : s.status === 'current' ? 'Current' : 'Next'}</small></li>`)}</ol>` : ''}
             <div class="row small">${badge(item.state)} ${version ? html`<span class="badge">v${version.version_no} · ${version.created_by}</span>` : ''} ${item.sample ? html`<span class="badge info">${item.sample_label ?? 'Sample content'}</span>` : ''} <span class="muted">cost so far ${money(d.costs)}</span></div>
             ${d.next ? html`<div class="alert ${d.next.who === 'you' ? 'warn' : d.next.who === 'app' ? 'info' : 'good'}"><span><strong>${d.next.who === 'you' ? 'Your next step' : d.next.who === 'app' ? 'The app is on it' : 'Done'}:</strong> ${d.next.text}</span></div>` : item.state_reason ? html`<p class="muted small">${item.state_reason}</p>` : ''}
+            ${showQualityWarn ? html`<details class="quality-warn"><summary class="quality-warn-summary">AI jaisa lag raha hai — record karne se pehle theek karo (${qualityReport.warnings.length})</summary><ul class="quality-warn-list">${qualityReport.warnings.map((w) => html`<li><span class="quality-warn-line">${w.line}</span><span class="quality-warn-arrow"> → </span><span class="quality-warn-fix">${w.fix}</span></li>`)}</ul></details>` : ''}
             ${d.privacyPending?.length ? html`<div class="row small">Privacy check: ${d.privacyPending.map((a) => html`<a href="${a.url}" target="_blank" rel="noopener">${a.name}</a> <button class="btn sm" data-priv="${a.id}" type="button">I checked it</button>`)}</div>` : ''}
             ${item.scheduled_at ? html`<p class="small">Planned: ${fmtDate(item.scheduled_at)} (${state.tz})</p>` : ''}
           </div>
-          <div class="row">
-            ${d.next?.action ? html`<button class="btn primary" data-next="${d.next.action}">${({ record: 'Record / upload your take', approve: 'Review and approve', fix: 'View required fixes', export: 'Export approved package', publish: 'Publish approved version', manual: 'Record a published link', numbers: 'Enter performance numbers', regen: 'Inspect and retry', qc: 'Run quality checks', render: 'Create preview', script: 'Prepare script', connections: 'Connect publishing accounts', posts: 'Check publication', operations: 'Resume / check worker', setup: 'Review publishing settings', edit: 'Update and re-review' })[d.next.action] ?? 'Continue'}</button>` : ''}
+          <div class="step-action">
+            ${d.next?.action ? html`<button class="btn-cta" data-next="${d.next.action}">${({ record: 'Record / upload your take', approve: 'Review and approve', fix: 'View required fixes', export: 'Export approved package', publish: 'Publish approved version', manual: 'Record a published link', numbers: 'Enter performance numbers', regen: 'Inspect and retry', qc: 'Run quality checks', render: 'Create preview', script: 'Prepare script', connections: 'Connect publishing accounts', posts: 'Check publication', operations: 'Resume / check worker', setup: 'Review publishing settings', edit: 'Update and re-review' })[d.next.action] ?? 'Continue'}</button>` : ''}
+          </div>
+          <details class="production-tools"><summary>More tools</summary><div class="row">
             ${pkg && !['uploading', 'published'].includes(item.state) && d.next?.action !== 'edit' ? html`<button class="btn" data-act="edit">Edit script</button>` : ''}
             ${pkg && !LOCKED_UI.has(item.state) ? html`<button class="btn" data-act="presenter">Layout &amp; media</button>` : ''}
             ${approved && d.next?.action !== 'export' ? html`<button class="btn" data-act="export">Export package</button>` : ''}
             ${approved && mode !== 'export_only' && d.next?.action !== 'publish' ? html`<button class="btn" data-act="publish">Publish…</button>` : ''}
             ${approved && d.next?.action !== 'manual' ? html`<button class="btn" data-act="manual">Record manual post</button>` : ''}
-          </div>
-          <details class="production-tools"><summary>More tools</summary><div class="row">
             ${pkg ? html`<button class="btn" data-act="regen">Regenerate…</button>` : ''}
             ${['review_required', 'rendered', 'scripted', 'approved', 'scheduled'].includes(item.state) ? html`<button class="btn" data-act="reject">Reject</button>` : ''}
             <button class="btn" data-act="reschedule">Reschedule</button>

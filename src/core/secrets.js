@@ -11,6 +11,8 @@ import { runPowerShell } from './powershell.js';
 export const SECRET_DEFS = Object.freeze({
   anthropic_api_key: { label: 'Anthropic API key', group: 'AI' },
   openai_api_key: { label: 'OpenAI-compatible API key', group: 'AI' },
+  gemini_api_key: { label: 'Free Gemini key (Google AI Studio)', hint: 'Free Gemini key from aistudio.google.com — no card needed', group: 'AI' },
+  github_models_token: { label: 'GitHub token for GitHub Models (free)', hint: 'Fine-grained token with NO repository access; Account permissions → Models: Read-only (free)', group: 'AI' },
   elevenlabs_api_key: { label: 'ElevenLabs API key', group: 'Voice' },
   google_client_id: { label: 'Google OAuth client ID (Desktop app)', group: 'YouTube' },
   google_client_secret: { label: 'Google OAuth client secret', group: 'YouTube' },
@@ -150,7 +152,7 @@ export function createSecretStore({ dir, log, platform = process.platform, run =
           scheme = 'unreadable';
         }
       }
-      return { name, label: def.label, group: def.group, internal: Boolean(def.internal), configured: Boolean(updatedAt), updatedAt, scheme };
+      return { name, label: def.label, group: def.group, hint: def.hint ?? null, internal: Boolean(def.internal), configured: Boolean(updatedAt), updatedAt, scheme };
     });
   }
 

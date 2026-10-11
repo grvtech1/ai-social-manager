@@ -61,6 +61,7 @@ const SECTIONS = {
     ['ai.openaiCompatible.label', 'OpenAI-compatible: label'], ['ai.openaiCompatible.baseUrl', 'Base URL (e.g. https://api.openai.com/v1 or http://127.0.0.1:11434/v1)'], ['ai.openaiCompatible.model', 'Model name'],
     ['ai.openaiCompatible.inputPerMTok', 'Input $ / million tokens', 'number'], ['ai.openaiCompatible.outputPerMTok', 'Output $ / million tokens', 'number'],
     ['ai.cacheResponses', 'Cache identical AI requests', 'checkbox'],
+    ['ai.freeFallbacks', 'Free fallbacks: Gemini / GitHub Models', 'checkbox', 'Main AI ka credit khatam ho to free Gemini / GitHub Models use karo — key Secrets mein daalo'],
     ['budget.dailyUsd', 'Daily spending limit (USD)', 'number'], ['budget.monthlyUsd', 'Monthly spending limit (USD)', 'number'], ['budget.perJobMaxUsd', 'Per-job cap (USD)', 'number'],
   ],
   community: [
@@ -102,6 +103,15 @@ const SECTIONS = {
   ],
 };
 
+// Tab groups: each key maps to the SECTIONS keys it contains.
+const GROUPS = {
+  creator: ['brand', 'presenter'],
+  production: ['production'],
+  ai: ['ai'],
+  publishing: ['publishing', 'automation'],
+  advanced: ['strategy', 'community', 'cloud'],
+};
+
 const BATCH_TONE = { done: 'succeeded', failed: 'failed' };
 
 async function cloudCard() {
@@ -138,7 +148,19 @@ function collect(form) {
 
 export async function render(el) {
   const s = await api('GET', '/api/settings');
-  mount(el, html`<div class="view-head"><div><h1>Setup</h1><p class="muted">Every default is an editable assumption. Credentials are entered only here (encrypted with Windows DPAPI) — never paste them into chat.</p></div>
+  mount(el, html`
+    <!-- Settings sub-nav: quick links to related views + Emergency stop -->
+    <div class="setup-subnav">
+      <a class="btn" href="#/operations">Operations</a>
+      <a class="btn" href="#/publishing">Publishing</a>
+      <a class="btn" href="#/community">Community</a>
+      <a class="btn" href="#/calendar">Calendar</a>
+      <a class="btn" href="#/learning">Reports &amp; learning</a>
+      <a class="btn" href="#/setup/phone" id="settings-phone-link">Phone setup</a>
+      <span class="subnav-spacer"></span>
+      <button id="setup-estop" class="btn danger" type="button" title="Stops all publishing immediately">Emergency stop</button>
+    </div>
+    <div class="view-head"><div><h1>Settings</h1><p class="muted">Every default is an editable assumption. Credentials are entered only here (encrypted with Windows DPAPI) — never paste them into chat.</p></div>
     ${!s.settings.onboarding.completed ? html`<button class="btn primary" data-done>Mark onboarding complete</button>` : html`<span class="badge good">Onboarding complete</span>`}</div>
     ${s.problems?.length ? html`<div class="alert warn"><div><strong>Some saved settings were no longer valid and use their defaults:</strong><ul class="small">${s.problems.map((p) => html`<li><code>${p.path || 'all settings'}</code> — ${p.message}${p.stored !== null && typeof p.stored !== 'object' ? ` (was: ${String(p.stored)})` : ''}</li>`)}</ul><p class="small">Check those values below; the next Save keeps everything else as it was.</p></div></div>` : ''}
     <div class="tabs" id="s-tabs"></div><div id="s-body"></div>`);
@@ -149,7 +171,36 @@ export async function render(el) {
     toast('Onboarding marked complete');
   }));
 
-  async function sectionView(key) {
+  // Emergency stop button in the sub-nav
+  const setupEstop = el.querySelector('#setup-estop');
+  if (setupEstop) {
+    const opsData = await api('GET', '/api/ops').catch(() => null);
+    let estopOn = opsData?.ops?.emergencyStop ?? false;
+    function updateEstopBtn() {
+      setupEstop.textContent = estopOn ? 'Emergency stop is ON — release' : 'Emergency stop';
+      setupEstop.classList.toggle('on', estopOn);
+    }
+    updateEstopBtn();
+    setupEstop.onclick = () => act(setupEstop, async () => {
+      const next = !estopOn;
+      if (next || confirm('Release the emergency stop? Paused publishing will resume.')) {
+        const ops = await api('POST', '/api/ops/emergency-stop', { on: next });
+        estopOn = ops.emergencyStop;
+        updateEstopBtn();
+        window.dispatchEvent(new CustomEvent('app:estop-changed', { detail: ops }));   // top-bar banner follows
+        toast(estopOn ? 'Emergency stop ON: nothing will be published.' : 'Emergency stop released.');
+      }
+    });
+    // released from the top-bar banner while this page is open: follow it (and stop listening once the page is gone)
+    const onBanner = (e) => {
+      if (!document.contains(setupEstop)) return window.removeEventListener('app:estop-banner', onBanner);
+      estopOn = Boolean(e.detail?.emergencyStop);
+      updateEstopBtn();
+    };
+    window.addEventListener('app:estop-banner', onBanner);
+  }
+
+  async function sectionView(key, target = body) {
     const fresh = (await api('GET', '/api/settings')).settings;
     let extra = '';
     if (key === 'production') {
@@ -179,26 +230,34 @@ export async function render(el) {
     if (key === 'strategy') {
       extra = html`<div class="card"><h3>Series</h3><p class="small">Edit series in the JSON below (id, name, pillar tutorial|news|experiment, format, durationSeconds, needsDemo).</p><textarea id="series-json" rows="12" spellcheck="false">${JSON.stringify(fresh.series, null, 2)}</textarea><button class="btn" data-series type="button">Save series</button></div>`;
     }
-    mount(body, html`<form id="settings-form" class="card"><div class="grid g2">${SECTIONS[key].map((f) => controlFor(fresh, f))}</div><button class="btn primary" type="submit">Save</button></form>${extra}`);
-    body.querySelector('#settings-form').onsubmit = (e) => {
+    if (key === 'ai') {
+      const sList = await api('GET', '/api/secrets').catch(() => []);
+      const hasGemini = sList.find((s) => s.name === 'gemini_api_key')?.configured;
+      const hasGithub = sList.find((s) => s.name === 'github_models_token')?.configured;
+      if (fresh.ai.freeFallbacks && !hasGemini && !hasGithub) {
+        extra = html`<div class="card settings-warn"><p><strong>Free fallbacks is on but no key is stored.</strong> Secrets tab mein jao aur <strong>Gemini API key</strong> ya <strong>GitHub Models token</strong> daalo — tab hi free fallback kaam karega.</p></div>`;
+      }
+    }
+    mount(target, html`<form id="settings-form" class="card"><div class="grid g2">${SECTIONS[key].map((f) => controlFor(fresh, f))}</div><button class="btn primary" type="submit">Save</button></form>${extra}`);
+    target.querySelector('#settings-form').onsubmit = (e) => {
       e.preventDefault();
       act(e.submitter, async () => {
         await api('PUT', '/api/settings', collect(e.target));
         window.dispatchEvent(new Event('app:settings-changed'));
       }, 'Settings saved');
     };
-    body.querySelector('[data-kaggle]')?.addEventListener('click', (e) => act(e.target, async () => {
+    target.querySelector('[data-kaggle]')?.addEventListener('click', (e) => act(e.target, async () => {
       const r = await api('POST', '/api/cloud/check', {});
-      body.querySelector('#kaggle-who').textContent = `Connected to Kaggle as ${r.username}.`;
+      target.querySelector('#kaggle-who').textContent = `Connected to Kaggle as ${r.username}.`;
     }, 'Kaggle connection works'));
-    body.querySelector('[data-series]')?.addEventListener('click', (e) => act(e.target, async () => {
-      await api('PUT', '/api/settings', { series: JSON.parse(body.querySelector('#series-json').value) });
+    target.querySelector('[data-series]')?.addEventListener('click', (e) => act(e.target, async () => {
+      await api('PUT', '/api/settings', { series: JSON.parse(target.querySelector('#series-json').value) });
     }, 'Series saved'));
-    body.querySelector('[data-preview]')?.addEventListener('click', (e) => act(e.target, async () => {
+    target.querySelector('[data-preview]')?.addEventListener('click', (e) => act(e.target, async () => {
       e.target.textContent = 'Generating…';
       try {
-        const r = await api('POST', '/api/voices/kokoro/preview', { voice: body.querySelector('[name=kv]').value, speed: Number(body.querySelector('[name=ks]').value) });
-        const audio = body.querySelector('#kokoro-audio');
+        const r = await api('POST', '/api/voices/kokoro/preview', { voice: target.querySelector('[name=kv]').value, speed: Number(target.querySelector('[name=ks]').value) });
+        const audio = target.querySelector('#kokoro-audio');
         audio.hidden = false;
         audio.src = r.url;
         await audio.play().catch(() => {});
@@ -206,17 +265,27 @@ export async function render(el) {
         e.target.textContent = 'Preview';
       }
     }));
-    wireTelegram(body, () => sectionView('automation'));
-    body.querySelector('[data-photo]')?.addEventListener('click', (e) => act(e.target, async () => {
-      const f = body.querySelector('[name=presenterPhoto]').files[0];
+    wireTelegram(target, () => sectionView('automation', target));
+    target.querySelector('[data-photo]')?.addEventListener('click', (e) => act(e.target, async () => {
+      const f = target.querySelector('[name=presenterPhoto]').files[0];
       if (!f) throw new Error('Choose a photo');
-      if (!body.querySelector('[name=presenterConsent]').checked) throw new Error('Confirm that this is you');
+      if (!target.querySelector('[name=presenterConsent]').checked) throw new Error('Confirm that this is you');
       const q = new URLSearchParams({ kind: 'presenter_photo', usage_rights: 'owned', voice_consent: '1', filename: f.name });
       const a = await api('POST', `/api/assets?${q}`, f, { raw: true, headers: { 'Content-Type': f.type || 'image/jpeg' } });
       await api('PUT', '/api/settings', { presenter: { photoAssetId: a.id } });
       window.dispatchEvent(new Event('app:settings-changed'));
-      await sectionView('presenter');
+      await sectionView('presenter', target);
     }, 'Photo saved'));
+  }
+
+  async function renderGroup(keys) {
+    body.innerHTML = keys.map((k) => `<div id="grp-sec-${k}" class="settings-group-section"></div>`).join('');
+    // take the containers before the first await: a fast tab switch replaces body meanwhile
+    const targets = keys.map((k) => [k, body.querySelector(`#grp-sec-${k}`)]);
+    for (const [k, target] of targets) {
+      if (!target || !target.isConnected) return;
+      await sectionView(k, target);
+    }
   }
 
   async function telegramCard() {
@@ -253,7 +322,7 @@ export async function render(el) {
     const list = await api('GET', '/api/secrets');
     mount(body, html`<div class="card"><p class="small">Values are encrypted with Windows DPAPI for your Windows account, stored in data/secrets, never shown again, never logged and never exported. Account tokens (YouTube/Instagram) are created by the Connect buttons in Publishing.</p>
       <table><thead><tr><th>Secret</th><th>Status</th><th>Set / replace</th><th></th></tr></thead><tbody>
-      ${list.filter((x) => !x.internal).map((x) => html`<tr><td><strong>${x.label}</strong><div class="help">${x.group} · <code>${x.name}</code></div></td><td>${x.configured ? html`${badge('pass', 'stored')}<div class="help">${fmtDate(x.updatedAt)} · ${x.scheme}</div>` : badge('', 'not set')}</td>
+      ${list.filter((x) => !x.internal).map((x) => html`<tr><td><strong>${x.label}</strong><div class="help">${x.group} · <code>${x.name}</code>${x.hint ? ` — ${x.hint}` : ''}</div></td><td>${x.configured ? html`${badge('pass', 'stored')}<div class="help">${fmtDate(x.updatedAt)} · ${x.scheme}</div>` : badge('', 'not set')}</td>
         <td><input type="password" autocomplete="off" data-secret="${x.name}" placeholder="Paste value"></td><td class="nowrap"><button class="btn sm primary" data-save="${x.name}">Save</button>${x.configured ? html`<button class="btn sm ghost" data-remove="${x.name}">Remove</button>` : ''}</td></tr>`)}
       </tbody></table>
       <h3>Connected-account tokens</h3><ul class="small">${list.filter((x) => x.internal).map((x) => html`<li>${x.label}: ${x.configured ? 'stored' : 'none'}</li>`)}</ul></div>`);
@@ -287,8 +356,12 @@ export async function render(el) {
     };
   }
 
-  tabs(el.querySelector('#s-tabs'), [['brand', 'Brand & audience'], ['production', 'Production & voice'], ['strategy', 'Strategy & research'], ['publishing', 'Publishing'], ['ai', 'AI & budget'], ['presenter', 'Presenter'], ['automation', 'Review, phone & export'], ['phone', 'Phone (no cable)'], ['community', 'Community, analytics, backups'], ['cloud', 'Cloud rendering'], ['secrets', 'Secrets'], ['memory', 'Brand memory']], (k) => {
-    const run = k === 'secrets' ? secretsView : k === 'memory' ? memoryView : k === 'phone' ? () => renderPhone(body) : () => sectionView(k);
+  tabs(el.querySelector('#s-tabs'), [['creator', 'Creator'], ['production', 'Production'], ['ai', 'AI'], ['publishing', 'Publishing'], ['advanced', 'Advanced'], ['secrets', 'Secrets'], ['memory', 'Brand memory'], ['phone', 'Phone (no cable)']], (k) => {
+    let run;
+    if (k === 'secrets') run = secretsView;
+    else if (k === 'memory') run = memoryView;
+    else if (k === 'phone') run = () => renderPhone(body);
+    else { const keys = GROUPS[k] || [k]; run = keys.length === 1 ? () => sectionView(keys[0]) : () => renderGroup(keys); }
     run().catch((e) => mount(body, html`<div class="alert danger">${e.message}</div>`));
   });
 }

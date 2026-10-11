@@ -36,6 +36,10 @@ export async function render(el) {
       const [sum, eff] = await Promise.all([api('GET', '/api/analytics/summary'), api('GET', '/api/analytics/efficiency').catch(() => null)]);
       summary = sum;
       const s = summary;
+      if (!s.posts.length) {
+        mount(body, html`<div class="results-empty"><p class="results-empty-msg">Abhi tak koi video post nahi hua. Pehle post karo, phir yahin numbers type karna — 24 h, 72 h aur 7 din baad.</p><a class="btn primary results-empty-cta" href="#/studio">Videos page par jao →</a></div>`);
+        return;
+      }
       const withData = s.posts.filter((p) => Object.keys(p.raw).length);
       mount(body, html`
         <div class="grid g4">

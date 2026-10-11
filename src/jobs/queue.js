@@ -85,7 +85,9 @@ export function fail(db, jobId, error, { retryable = false, paused = false } = {
       return getJob(db, jobId);
     }
     if (retryable && job.attempts < job.max_attempts) {
-      const runAfter = new Date(now.getTime() + backoffMs(job.attempts)).toISOString();
+      // Never earlier than the provider asked (Retry-After on a rate limit).
+      const waitMs = Math.max(backoffMs(job.attempts), (Number(error?.details?.retryAfterSec) || 0) * 1000);
+      const runAfter = new Date(now.getTime() + waitMs).toISOString();
       db.run(
         "UPDATE jobs SET status = 'queued', run_after = ?, last_error = ?, lease_owner = NULL, lease_expires_at = NULL, updated_at = ? WHERE id = ?",
         runAfter, message + hint, now.toISOString(), jobId

@@ -1,0 +1,99 @@
+/* Design C phase 2: videos page (11 Oct). Owned by one work package; loaded from app.css via @import. */
+
+/* ── Production stepper: done steps compact with tick; current step prominent ── */
+
+/* Done steps: smaller, faded, tick prepended */
+.production-steps li[data-status="complete"] {
+  font-size: var(--text-xs);
+  opacity: 0.55;
+  padding: 4px 8px;
+  min-width: 0;
+}
+.production-steps li[data-status="complete"] > span::before {
+  content: '✓ ';
+  color: var(--good);
+  font-weight: 800;
+}
+.production-steps li[data-status="complete"] small {
+  display: none;
+}
+
+/* Current step: larger, bold, accent border + subtle shadow */
+.production-steps li[data-status="current"] {
+  font-size: var(--text-base);
+  font-weight: 800;
+  padding: 10px 16px;
+  border-color: var(--accent);
+  background: #f0edff;
+  box-shadow: 0 2px 10px rgba(91, 61, 245, 0.14);
+  letter-spacing: -0.01em;
+}
+
+/* ── Primary next-step action: one big CTA ── */
+
+.step-action {
+  width: 100%;
+  margin-top: var(--space-3);
+  margin-bottom: var(--space-2);
+}
+
+/* ── Quality warning block ── */
+
+.quality-warn {
+  margin: var(--space-3) 0;
+  border: 1px solid var(--warn);
+  border-radius: var(--radius);
+  background: var(--warn-bg);
+  overflow: hidden;
+}
+
+.quality-warn-summary {
+  cursor: pointer;
+  padding: var(--space-3) var(--space-4);
+  font-size: var(--text-sm);
+  font-weight: 700;
+  color: var(--warn);
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.quality-warn-summary::-webkit-details-marker { display: none; }
+.quality-warn-summary::before {
+  content: '▶';
+  font-size: 0.65em;
+  transition: transform 0.15s;
+  flex-shrink: 0;
+}
+.quality-warn[open] .quality-warn-summary::before {
+  transform: rotate(90deg);
+}
+
+.quality-warn-list {
+  margin: 0;
+  padding: var(--space-2) var(--space-4) var(--space-3);
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  border-top: 1px solid rgba(138, 90, 0, 0.18);
+}
+
+.quality-warn-list li {
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+
+.quality-warn-line {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.quality-warn-arrow {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.quality-warn-fix {
+  color: var(--text-2);
+}

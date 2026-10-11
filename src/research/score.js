@@ -16,6 +16,13 @@ export const WEIGHTS = Object.freeze({
 const LEARNER_TERMS = /\b(free|app|feature|available|learn|education|study|productivity|chatgpt|gemini|claude|copilot|assistant|voice|image|video|search|translate|writing|notebook|agent|mobile|phone|android|iphone|whatsapp|india|small business)\b/i;
 const HOW_TO = /\b(for beginners|how to|how-to|tutorial|guide|tips?|step[- ]by[- ]step|you can now|now available|available today|rolling out|workflows?)\b/i;
 const LOW_RELEVANCE = /\b(earnings|revenue|funding|raises|valuation|acquir\w*|lawsuit|sues|ipo|stock|board|ceo|executive|data ?cent(er|re)s?|chips?|gpu cluster|kernel|cuda|benchmark leaderboard|quarter|fellowships?|awards?|grants?|hiring|partnership|partners with|customer story|case study|reimagin\w*|summit|conference|keynote|politic\w*|election|congress|senator|tariffs?)\b/i;
+// US-only hardware / platform: relevant almost exclusively to US gamers or Apple users; not useful for
+// Indian learners on phones or budget PCs. Penalty is applied to the topic title only (evidence may
+// describe it; the title is what the creator sees first).
+const US_ONLY_HW = /\b(rtx\s*\d*|geforce|radeon\s*(rx\s*\d*)?|windows[ -]?(?:pc|\d{2})|mac\s*os|apple[ -]?silicon|m[1-4][ -]?(?:chip|max|pro|ultra|series)|macbook|imac)\b/i;
+// India-relevant signals: language, currency, locale, popular services. A topic that mentions any of
+// these is more likely to resonate with a Hinglish-speaking Indian audience.
+const INDIA_TERMS = /₹|\b(rupees?|india[n]?|hindi|bharat|upi|jio|paytm|aadhaar|aadhar|hinglish|desi)\b/i;
 const USEFUL = /\b(how to|now available|available today|rolling out|free|new feature|you can now|update|launch(es|ed)?|tool|template|guide)\b/i;
 const VISUAL = /\b(app|feature|image|video|voice|interface|demo|canvas|editor|screen|chat|search|notebook|agent)\b/i;
 const RESEARCH_HEAVY = /\b(paper|arxiv|theorem|preprint|architecture|training run|parameters|tokens per second)\b/i;
@@ -41,8 +48,17 @@ export function scoreTopic(topic, evidence, ctx) {
     const howTo = HOW_TO.test(topic.title) ? 0.25 : 0;
     const low = LOW_RELEVANCE.test(topic.title) ? -0.4 : 0;
     const research = RESEARCH_HEAVY.test(topic.title) ? -0.15 : 0;
-    f.audienceRelevance = clamp(0.4 + learner + howTo + low + research, 0, 1);
-    r.audienceRelevance = [learner && 'mentions tools learners use', howTo && 'practical how-to', low && 'industry/corporate/political news (less useful to learners)', research && 'research-heavy'].filter(Boolean).join('; ') || 'general AI topic';
+    const usHw = US_ONLY_HW.test(topic.title) ? -0.35 : 0;
+    const india = INDIA_TERMS.test(text) ? 0.25 : 0;
+    f.audienceRelevance = clamp(0.4 + learner + howTo + low + research + usHw + india, 0, 1);
+    r.audienceRelevance = [
+      learner && 'mentions tools learners use',
+      howTo && 'practical how-to',
+      low && 'industry/corporate/political news (less useful to learners)',
+      research && 'research-heavy',
+      usHw && 'US-only hardware/platform (less useful to Indian learners)',
+      india && 'India-relevant topic (+)',
+    ].filter(Boolean).join('; ') || 'general AI topic';
   }
 
   const active = evidence.filter((e) => e.status === 'active' || e.status === 'changed');

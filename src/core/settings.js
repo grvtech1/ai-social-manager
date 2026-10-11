@@ -163,6 +163,13 @@ export const settingsSchema = z.object({
       outputPerMTok: z.number().min(0).max(1000),
     }),
     cacheResponses: z.boolean(),
+    // When the primary provider has no credit / is rate-limited, try the free providers in order.
+    freeFallbacks: z.boolean(),
+    // Override the default model for each free fallback provider.
+    fallbackModels: z.object({
+      gemini: z.string().max(80),
+      github: z.string().max(80),
+    }),
   }),
   budget: z.object({
     dailyUsd: z.number().min(0).max(1000),

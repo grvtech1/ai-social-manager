@@ -1,0 +1,11 @@
+/* Design C phase 2: settings page (11 Oct). Owned by one work package; loaded from app.css via @import. */
+
+/* Space between sections when a group tab renders multiple sections stacked vertically */
+.settings-group-section + .settings-group-section {
+  margin-top: 1.5rem;
+}
+
+/* Warning card shown when freeFallbacks is on but no fallback key is stored */
+.settings-warn {
+  border-left: 3px solid var(--color-warn, #f59e0b);
+}

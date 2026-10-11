@@ -13,6 +13,7 @@ import { createScheduler } from './jobs/scheduler.js';
 import { enqueue, recoverExpiredLeases } from './jobs/queue.js';
 import { seedSources } from './research/sources.js';
 import { seedIdeaTopics } from './research/ideas.js';
+import { markStaleResearchRuns } from './research/collector.js';
 import { seedMetricDefinitions } from './analytics/metrics.js';
 import { applyRestoreAtBoot } from './ops/backup.js';
 import { resolveShare } from './publishing/shares.js';
@@ -61,6 +62,11 @@ async function main() {
   seedSources(db, (m) => log.warn(m));
   seedIdeaTopics(db, settingsNow());
   seedMetricDefinitions(db);
+
+  // Mark any research run that was left in 'running' state for more than 2 hours as failed.
+  // Covers crashes or forced stops that happened between the INSERT and the final UPDATE.
+  const staleRuns = markStaleResearchRuns(db);
+  if (staleRuns > 0) log.warn(`marked ${staleRuns} stale research run(s) as failed at startup`);
 
   // Recover anything interrupted by a crash, shutdown or sleep before taking new work.
   const recovered = recoverExpiredLeases(db, new Date(Date.now() + 10 * 60_000));

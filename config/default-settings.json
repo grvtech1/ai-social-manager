@@ -230,7 +230,12 @@
       "inputPerMTok": 0,
       "outputPerMTok": 0
     },
-    "cacheResponses": true
+    "cacheResponses": true,
+    "freeFallbacks": true,
+    "fallbackModels": {
+      "gemini": "gemini-2.5-flash",
+      "github": "openai/gpt-4.1-mini"
+    }
   },
   "budget": {
     "dailyUsd": 1,

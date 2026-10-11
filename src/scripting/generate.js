@@ -1,6 +1,6 @@
 // Script stage: choose AI or template drafting, apply the planned experiment, store a version.
 import { z } from 'zod';
-import { aiConfigured, describeProvider, structuredCall, untrusted, UNTRUSTED_RULE } from '../ai/llm.js';
+import { aiConfigured, structuredCall, untrusted, UNTRUSTED_RULE } from '../ai/llm.js';
 import { visualSchema, BEAT_KINDS, CLAIM_TYPES, cueWords } from '../content/package-schema.js';
 import { measuredPace } from '../content/pace.js';
 import { addVersion, getItem, getVersion } from '../content/store.js';
@@ -14,6 +14,8 @@ import { MissingRequirementError } from '../core/errors.js';
 import { nowIso, parseJson, truncate } from '../core/util.js';
 import { getLearningState } from '../analytics/learning-loop.js';
 import { HUMAN_STYLE_RULES } from './human-style.js';
+import { checkScriptQuality } from '../qc/script-quality.js';
+import { hookTemplateHint } from './hooks.js';
 
 const LANGUAGE_LABEL = { en: 'clear, simple English', hi: 'simple Hindi in Devanagari script', hinglish: 'natural Hinglish (Hindi-English mix written in Latin script)' };
 
@@ -80,6 +82,7 @@ function aiPrompts({ settings, memory, series, topic, idea, sources, experiment,
     '- On-screen text must be readable on a phone: headlines up to 8 words, bullet items up to 6 words, 2–4 bullets.',
     '- Terminal commands, error messages or code go in a "code" visual (one line each, up to 8; command lines start with "$ ", comments with "# "), never in bullets or a headline.',
     '- Three hooks with different angles; recommend one and say why.',
+    hookTemplateHint(),
     'PACKAGING',
     `- YouTube title ≤ 70 characters, descriptive and searchable. Description ≤ 900 characters. 5–10 tags. Instagram caption ≤ 600 characters, conversational, at most ${settings.publishing.instagram.maxHashtags} relevant hashtags.`,
     '- No URLs in title, description or caption; the app appends the verified source list itself.',
@@ -194,16 +197,15 @@ export async function scriptContent({ db, secrets, settings, contentId, jobId = 
 
   let pkg;
   let createdBy;
-  if (aiConfigured(settings)) {
+  if (aiConfigured(settings, secrets)) {
     if (evidenceIds.length) await deepenEvidence({ db, secrets, settings, evidenceIds, log, jobId });
     const evidence = evidenceByIds(db, evidenceIds).filter((e) => e.status !== 'retracted');
     const sources = buildSources({ idea, evidence });
     const memory = getBrandMemory(db);
     const { system, user } = aiPrompts({ settings, memory, series, topic: topic ?? { title: item.title, series: seriesId, pillar: item.pillar }, idea, sources, experiment, instructions, preferredHookAngle, language, wordsPerSecond: measuredPace(db)?.wordsPerSecond ?? null });
     const res = await structuredCall({ db, secrets, settings, task: 'script', system, user, schema: aiScriptSchema, schemaName: 'script.v1', jobId, contentId });
-    const { provider, model } = describeProvider(settings);
-    pkg = assembleAiPackage({ data: res.data, settings, topic: topic ?? { title: item.title, pillar: item.pillar ?? 'tutorial' }, series, sources, provider, model: res.model ?? model, experiment, timeSensitive, language });
-    createdBy = `ai:${provider}/${res.model ?? model}`;
+    pkg = assembleAiPackage({ data: res.data, settings, topic: topic ?? { title: item.title, pillar: item.pillar ?? 'tutorial' }, series, sources, provider: res.provider, model: res.model, experiment, timeSensitive, language });
+    createdBy = `ai:${res.provider}/${res.model}`;
     log(`script drafted by ${createdBy}${res.cached ? ' (cached)' : ''}, $${res.usd.toFixed(4)}`);
   } else if (language !== 'en') {
     throw new MissingRequirementError(`Drafting in ${language} needs an AI provider`, 'Connect Claude (Setup → AI), or write this version yourself with Edit.');
@@ -225,5 +227,17 @@ export async function scriptContent({ db, secrets, settings, contentId, jobId = 
   pkg = withPresenterChoice(db, settings, item, pkg);
   const version = addVersion(db, contentId, withNextTeaser(db, item, pkg), { createdBy, note: instructions ? `Regenerated: ${truncate(instructions, 120)}` : 'Script drafted', actor });
   if (topic) db.run("UPDATE topics SET status = 'selected', updated_at = ? WHERE id = ?", nowIso(), topic.id);
-  return { versionId: version.id, versionNo: version.version_no, createdBy };
+
+  // Advisory quality report: never throws or blocks — a QC error is silently defaulted.
+  let qualityReport;
+  try {
+    qualityReport = checkScriptQuality(version.package, { hinglish: language === 'hinglish' });
+  } catch (err) {
+    log(`script quality check error (advisory, ignored): ${err.message}`, null, 'warn');
+    qualityReport = { score: 1, warnings: [] };
+  }
+
+  // qualityReport is returned in the job result (persisted in jobs.result_json by the queue)
+  // and is available to the Videos page via the job API.
+  return { versionId: version.id, versionNo: version.version_no, createdBy, qualityReport };
 }

@@ -66,109 +66,135 @@ export function rescoreTopic(db, topicId, settings, { demand = null, now = new D
   return score;
 }
 
+/**
+ * Mark research runs that are still 'running' and started more than 2 hours ago as 'failed'.
+ * Safe to call on every startup: idempotent (already-failed rows have a non-'running' status).
+ * Returns the number of rows changed.
+ */
+export function markStaleResearchRuns(db, { now = new Date() } = {}) {
+  const cutoff = new Date(now.getTime() - 2 * 60 * 60 * 1000).toISOString();
+  const result = db.run(
+    "UPDATE research_runs SET status = 'failed', finished_at = ?, error = ? WHERE status = 'running' AND started_at < ?",
+    now.toISOString(),
+    'Marked failed at startup: run was still in running state after 2 hours',
+    cutoff
+  );
+  return Number(result.changes ?? 0);
+}
+
 export async function runResearch({ db, secrets = null, settings, log = () => {}, now = new Date() }) {
   const runId = newId('run');
   db.run("INSERT INTO research_runs (id, started_at, status) VALUES (?, ?, 'running')", runId, nowIso());
   const stats = { sources: 0, fetchedSources: 0, failedSources: [], items: 0, newEvidence: 0, skippedOld: 0, skippedUndated: 0, skippedIrrelevant: 0, known: 0, topicsCreated: 0, topicsUpdated: 0, demandChecks: 0, expired: 0 };
-  const cutoff = now.getTime() - settings.research.newsMaxAgeDays * 86_400_000;
-  const fresh = [];
-  const sources = listSources(db).filter((s) => s.enabled);
-  stats.sources = sources.length;
+  try {
+    const cutoff = now.getTime() - settings.research.newsMaxAgeDays * 86_400_000;
+    const fresh = [];
+    const sources = listSources(db).filter((s) => s.enabled);
+    stats.sources = sources.length;
 
-  for (const source of sources) {
-    let items;
-    try {
-      const res = await safeFetch(source.url, { accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml' });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      items = parseFeed(res.text);
-      db.run('UPDATE sources SET last_fetched_at = ?, last_status = ? WHERE id = ?', nowIso(), `ok (${items.length} items)`, source.id);
-      stats.fetchedSources += 1;
-    } catch (err) {
-      db.run('UPDATE sources SET last_fetched_at = ?, last_status = ? WHERE id = ?', nowIso(), `error: ${err.message}`.slice(0, 200), source.id);
-      stats.failedSources.push({ name: source.name, error: err.message });
-      log(`source failed: ${source.name}: ${err.message}`, null, 'warn');
-      continue;
-    }
-    const recent = items
-      .filter((i) => {
-        if (!i.publishedAt) {
-          stats.skippedUndated += 1;
-          return false;
-        }
-        if (Date.parse(i.publishedAt) < cutoff) {
-          stats.skippedOld += 1;
-          return false;
-        }
-        return true;
-      })
-      .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt))
-      .slice(0, settings.research.maxItemsPerSource);
-    for (const item of recent) {
-      stats.items += 1;
-      if (source.topics.includes('general') && !AI_TERMS.test(`${item.title} ${item.summary}`)) {
-        stats.skippedIrrelevant += 1;
+    for (const source of sources) {
+      let items;
+      try {
+        const res = await safeFetch(source.url, { accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml' });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        items = parseFeed(res.text);
+        db.run('UPDATE sources SET last_fetched_at = ?, last_status = ? WHERE id = ?', nowIso(), `ok (${items.length} items)`, source.id);
+        stats.fetchedSources += 1;
+      } catch (err) {
+        db.run('UPDATE sources SET last_fetched_at = ?, last_status = ? WHERE id = ?', nowIso(), `error: ${err.message}`.slice(0, 200), source.id);
+        stats.failedSources.push({ name: source.name, error: err.message });
+        log(`source failed: ${source.name}: ${err.message}`, null, 'warn');
         continue;
       }
-      if (db.get('SELECT id FROM evidence WHERE url = ?', item.link)) {
-        stats.known += 1;
-        continue;
-      }
-      const record = {
-        source_id: source.id,
-        url: item.link,
-        publisher: source.publisher,
-        title: item.title,
-        summary: item.summary,
-        published_at: item.publishedAt,
-        retrieved_at: nowIso(),
-        trust_tier: source.trust_tier,
-        is_vendor: source.is_vendor,
-      };
-      fresh.push(insertEvidence(db, record, heuristicExtract(record)));
-      stats.newEvidence += 1;
-    }
-  }
-
-  const { created, updated } = upsertTopicsFromEvidence(db, fresh, settings, now);
-  stats.topicsCreated = created;
-  stats.topicsUpdated = updated;
-
-  const expired = db.run("UPDATE topics SET status = 'expired', updated_at = ? WHERE kind = 'time_sensitive' AND status = 'candidate' AND expires_at < ?", nowIso(), now.toISOString());
-  stats.expired = Number(expired.changes ?? 0);
-
-  // Score everything once without demand, then spend the limited demand lookups on the best.
-  const open = db.all("SELECT id, title FROM topics WHERE kind = 'time_sensitive' AND status = 'candidate'");
-  for (const t of open) rescoreTopic(db, t.id, settings, { now });
-  // YouTube search (when a key is set) is the closest signal to this audience; it goes first and
-  // Hacker News fills in for the topics it did not cover.
-  const ytChecked = new Set();
-  if (settings.research.demandProviders.includes('youtube_search') && secrets?.has('youtube_api_key')) {
-    const yt = createYoutubePublic({ db, apiKey: await secrets.get('youtube_api_key'), timeZone: settings.publishing.timezone });
-    const top = db.all("SELECT id, title FROM topics WHERE kind = 'time_sensitive' AND status = 'candidate' ORDER BY score DESC LIMIT ?", YOUTUBE_LOOKUPS_PER_RUN);
-    for (const t of top) {
-      try {
-        rescoreTopic(db, t.id, settings, { demand: await yt.searchDemand(t.title, { days: 7 }), now });
-        ytChecked.add(t.id);
-        stats.demandChecks += 1;
-      } catch (err) {
-        log(`YouTube demand lookup failed for "${t.title}": ${err.message}`, null, 'warn');
-        if (/budget|quota/i.test(err.message)) break;
+      const recent = items
+        .filter((i) => {
+          if (!i.publishedAt) {
+            stats.skippedUndated += 1;
+            return false;
+          }
+          if (Date.parse(i.publishedAt) < cutoff) {
+            stats.skippedOld += 1;
+            return false;
+          }
+          return true;
+        })
+        .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt))
+        .slice(0, settings.research.maxItemsPerSource);
+      for (const item of recent) {
+        stats.items += 1;
+        if (source.topics.includes('general') && !AI_TERMS.test(`${item.title} ${item.summary}`)) {
+          stats.skippedIrrelevant += 1;
+          continue;
+        }
+        if (db.get('SELECT id FROM evidence WHERE url = ?', item.link)) {
+          stats.known += 1;
+          continue;
+        }
+        const record = {
+          source_id: source.id,
+          url: item.link,
+          publisher: source.publisher,
+          title: item.title,
+          summary: item.summary,
+          published_at: item.publishedAt,
+          retrieved_at: nowIso(),
+          trust_tier: source.trust_tier,
+          is_vendor: source.is_vendor,
+        };
+        fresh.push(insertEvidence(db, record, heuristicExtract(record)));
+        stats.newEvidence += 1;
       }
     }
-  }
-  if (settings.research.demandProviders.includes('hn_algolia')) {
-    const top = db.all("SELECT id, title FROM topics WHERE kind = 'time_sensitive' AND status = 'candidate' ORDER BY score DESC LIMIT ?", DEMAND_LOOKUPS_PER_RUN).filter((t) => !ytChecked.has(t.id));
-    for (const t of top) {
-      try {
-        const demand = await hnDemand(t.title, { now });
-        rescoreTopic(db, t.id, settings, { demand, now });
-        stats.demandChecks += 1;
-      } catch (err) {
-        log(`demand lookup failed for "${t.title}": ${err.message}`, null, 'warn');
+
+    const { created, updated } = upsertTopicsFromEvidence(db, fresh, settings, now);
+    stats.topicsCreated = created;
+    stats.topicsUpdated = updated;
+
+    const expired = db.run("UPDATE topics SET status = 'expired', updated_at = ? WHERE kind = 'time_sensitive' AND status = 'candidate' AND expires_at < ?", nowIso(), now.toISOString());
+    stats.expired = Number(expired.changes ?? 0);
+
+    // Score everything once without demand, then spend the limited demand lookups on the best.
+    const open = db.all("SELECT id, title FROM topics WHERE kind = 'time_sensitive' AND status = 'candidate'");
+    for (const t of open) rescoreTopic(db, t.id, settings, { now });
+    // YouTube search (when a key is set) is the closest signal to this audience; it goes first and
+    // Hacker News fills in for the topics it did not cover.
+    const ytChecked = new Set();
+    if (settings.research.demandProviders.includes('youtube_search') && secrets?.has('youtube_api_key')) {
+      const yt = createYoutubePublic({ db, apiKey: await secrets.get('youtube_api_key'), timeZone: settings.publishing.timezone });
+      const top = db.all("SELECT id, title FROM topics WHERE kind = 'time_sensitive' AND status = 'candidate' ORDER BY score DESC LIMIT ?", YOUTUBE_LOOKUPS_PER_RUN);
+      for (const t of top) {
+        try {
+          rescoreTopic(db, t.id, settings, { demand: await yt.searchDemand(t.title, { days: 7 }), now });
+          ytChecked.add(t.id);
+          stats.demandChecks += 1;
+        } catch (err) {
+          log(`YouTube demand lookup failed for "${t.title}": ${err.message}`, null, 'warn');
+          if (/budget|quota/i.test(err.message)) break;
+        }
       }
     }
-  }
+    if (settings.research.demandProviders.includes('hn_algolia')) {
+      const top = db.all("SELECT id, title FROM topics WHERE kind = 'time_sensitive' AND status = 'candidate' ORDER BY score DESC LIMIT ?", DEMAND_LOOKUPS_PER_RUN).filter((t) => !ytChecked.has(t.id));
+      for (const t of top) {
+        try {
+          const demand = await hnDemand(t.title, { now });
+          rescoreTopic(db, t.id, settings, { demand, now });
+          stats.demandChecks += 1;
+        } catch (err) {
+          log(`demand lookup failed for "${t.title}": ${err.message}`, null, 'warn');
+        }
+      }
+    }
 
-  db.run("UPDATE research_runs SET finished_at = ?, status = 'succeeded', stats_json = ? WHERE id = ?", nowIso(), JSON.stringify(stats), runId);
-  return { runId, ...stats };
+    db.run("UPDATE research_runs SET finished_at = ?, status = 'succeeded', stats_json = ? WHERE id = ?", nowIso(), JSON.stringify(stats), runId);
+    return { runId, ...stats };
+  } catch (err) {
+    db.run(
+      "UPDATE research_runs SET status = 'failed', finished_at = ?, error = ? WHERE id = ?",
+      nowIso(),
+      (err?.message ?? String(err)).slice(0, 500),
+      runId
+    );
+    throw err;
+  }
 }

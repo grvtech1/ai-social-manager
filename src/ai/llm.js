@@ -11,8 +11,51 @@ import { canonicalJson, nowIso, sha256 } from '../core/util.js';
 const EXPECTED_OUTPUT = { extract: 1500, script: 4500, comments: 1200, ideas: 6000, variant: 4500, scene: 1200, default: 2000 };
 const EFFORT_FACTOR = { low: 1.3, medium: 2, high: 3, xhigh: 4, max: 5 };
 
-export function aiConfigured(settings) {
-  return settings.ai.provider === 'anthropic' || settings.ai.provider === 'openai_compatible';
+// Free providers tried in order when the primary is unavailable. Each is used only if its secret
+// is present; a provider's key is never sent to another provider's URL.
+const FREE_FALLBACK_DEFS = Object.freeze([
+  {
+    provider: 'gemini',
+    secretName: 'gemini_api_key',
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/',
+    defaultModel: 'gemini-2.5-flash',
+    modelKey: 'gemini',
+  },
+  {
+    provider: 'github_models',
+    secretName: 'github_models_token',
+    baseUrl: 'https://models.github.ai/inference',
+    defaultModel: 'openai/gpt-4.1-mini',
+    modelKey: 'github',
+  },
+]);
+
+/** Which errors from the primary provider should trigger a free-fallback attempt. */
+function isFallbackTrigger(err) {
+  return (
+    err.code === 'ai_no_credit' ||
+    err.code === 'ai_rate_limited' ||
+    (err.code === 'missing_requirement' && /API key|rejected/.test(err.message)) ||
+    (err.code === 'integration_error' && Boolean(err.retryable))
+  );
+}
+
+/** Free fallbacks whose secrets are currently stored, in order. */
+function availableFallbacks(settings, secrets) {
+  if (!settings.ai.freeFallbacks) return [];
+  return FREE_FALLBACK_DEFS
+    .filter((fb) => secrets.has(fb.secretName))
+    .map((fb) => ({ ...fb, model: settings.ai.fallbackModels?.[fb.modelKey] ?? fb.defaultModel }));
+}
+
+/**
+ * True when an AI call can be made — either via the configured primary provider, or via a free
+ * fallback whose secret is stored (secrets is optional; omit when secrets are unavailable).
+ */
+export function aiConfigured(settings, secrets = null) {
+  if (settings.ai.provider === 'anthropic' || settings.ai.provider === 'openai_compatible') return true;
+  if (secrets && availableFallbacks(settings, secrets).length > 0) return true;
+  return false;
 }
 
 export function describeProvider(settings) {
@@ -30,12 +73,71 @@ export function estimateCallUsd(settings, { system, user, task, effort }) {
 }
 
 /**
+ * Try each available free fallback in order. Returns the first successful result, recording cost
+ * at rate 0. If all fallbacks fail (or none are configured), rethrows originalError unchanged so
+ * the primary provider's friendly message reaches the UI.
+ */
+async function tryFreeFallbacks({ db, secrets, settings, task, system, user, schema, schemaName, jobId, contentId, originalError }) {
+  const fallbacks = availableFallbacks(settings, secrets);
+  if (!fallbacks.length) {
+    if (originalError) throw originalError;
+    throw new MissingRequirementError(
+      'No AI provider is configured',
+      'Choose Anthropic or an OpenAI-compatible provider in Setup → AI, or paste a free Gemini API key (from aistudio.google.com) in Setup → Secrets.'
+    );
+  }
+
+  let lastErr = originalError;
+  for (const fb of fallbacks) {
+    // Each fallback has its own cache bucket (provider+model are part of the key).
+    const cacheKey = sha256(canonicalJson({ provider: fb.provider, model: fb.model, system, user, schemaName }));
+    if (settings.ai.cacheResponses) {
+      const hit = db.get('SELECT response_json FROM ai_cache WHERE key = ?', cacheKey);
+      if (hit) {
+        const parsed = schema.safeParse(JSON.parse(hit.response_json));
+        if (parsed.success) {
+          recordCost(db, settings, { provider: fb.provider, operation: `${task} (cached)`, model: fb.model, estimatedUsd: 0, actualUsd: 0, jobId, contentId, cached: true });
+          return { data: parsed.data, provider: fb.provider, model: fb.model, cached: true, usd: 0 };
+        }
+      }
+    }
+
+    try {
+      // Only this fallback's own key is sent to this fallback's URL.
+      const apiKey = await secrets.get(fb.secretName);
+      const result = await openaiCompatibleStructured({ baseUrl: fb.baseUrl, apiKey, model: fb.model, system, user, schema });
+      recordCost(db, settings, { provider: fb.provider, operation: task, model: result.model ?? fb.model, units: result.usage, estimatedUsd: 0, actualUsd: 0, jobId, contentId });
+      if (settings.ai.cacheResponses) {
+        db.run('INSERT OR REPLACE INTO ai_cache (key, provider, model, response_json, created_at) VALUES (?, ?, ?, ?, ?)', cacheKey, fb.provider, result.model ?? fb.model, JSON.stringify(result.data), nowIso());
+      }
+      return { data: result.data, provider: fb.provider, model: result.model ?? fb.model, cached: false, usd: 0 };
+    } catch (err) {
+      lastErr = err;
+      // Continue to the next fallback.
+    }
+  }
+
+  // All fallbacks exhausted: rethrow the original primary error (unchanged, for friendly UI messages).
+  throw originalError ?? lastErr;
+}
+
+/**
  * Run a structured AI call under the configured provider.
+ * If the primary provider has no credit, is rate-limited, or is unreachable, the call is retried
+ * automatically on each free fallback whose secret is stored (Gemini, GitHub Models).
  * @returns {{data, provider, model, cached, usd}}
  */
 export async function structuredCall({ db, secrets, settings, task, system, user, schema, schemaName, effort = null, jobId = null, contentId = null }) {
   const { provider, model } = describeProvider(settings);
-  if (provider === 'template') throw new MissingRequirementError('No AI provider is configured', 'Choose Anthropic or an OpenAI-compatible provider in Setup → AI, or use template drafts.');
+
+  // No primary provider: go straight to free fallbacks (if enabled).
+  if (provider === 'template') {
+    if (!settings.ai.freeFallbacks) {
+      throw new MissingRequirementError('No AI provider is configured', 'Choose Anthropic or an OpenAI-compatible provider in Setup → AI, or use template drafts.');
+    }
+    return tryFreeFallbacks({ db, secrets, settings, task, system, user, schema, schemaName, jobId, contentId, originalError: null });
+  }
+
   const useEffort = effort ?? settings.ai.anthropic.effort;
   const cacheKey = sha256(canonicalJson({ provider, model, effort: useEffort, system, user, schemaName }));
 
@@ -54,15 +156,23 @@ export async function structuredCall({ db, secrets, settings, task, system, user
   assertBudget(db, settings, getOps(db), estimate, `AI ${task}`);
 
   let result;
-  if (provider === 'anthropic') {
-    const apiKey = await secrets.get('anthropic_api_key');
-    if (!apiKey) throw new MissingRequirementError('The Anthropic API key is not set', 'Add it in Setup → Secrets (stored encrypted with Windows DPAPI).');
-    const a = settings.ai.anthropic;
-    result = await anthropicStructured({ apiKey, model: a.model, effort: useEffort, maxTokens: a.maxTokens, system, user, schema, fallbacks: a.fallbacks });
-  } else {
-    const o = settings.ai.openaiCompatible;
-    const apiKey = await secrets.get('openai_api_key');
-    result = await openaiCompatibleStructured({ baseUrl: o.baseUrl, apiKey, model: o.model, system, user, schema });
+  try {
+    if (provider === 'anthropic') {
+      const apiKey = await secrets.get('anthropic_api_key');
+      if (!apiKey) throw new MissingRequirementError('The Anthropic API key is not set', 'Add it in Setup → Secrets (stored encrypted with Windows DPAPI).');
+      const a = settings.ai.anthropic;
+      result = await anthropicStructured({ apiKey, model: a.model, effort: useEffort, maxTokens: a.maxTokens, system, user, schema, fallbacks: a.fallbacks });
+    } else {
+      const o = settings.ai.openaiCompatible;
+      const apiKey = await secrets.get('openai_api_key');
+      result = await openaiCompatibleStructured({ baseUrl: o.baseUrl, apiKey, model: o.model, system, user, schema });
+    }
+  } catch (err) {
+    // If the primary is unavailable and free fallbacks are on, try them before surfacing the error.
+    if (settings.ai.freeFallbacks && isFallbackTrigger(err)) {
+      return tryFreeFallbacks({ db, secrets, settings, task, system, user, schema, schemaName, jobId, contentId, originalError: err });
+    }
+    throw err;
   }
 
   const rate = llmRates(settings, provider, model);

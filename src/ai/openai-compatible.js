@@ -3,6 +3,37 @@
 import { z } from 'zod';
 import { AppError, IntegrationError, MissingRequirementError } from '../core/errors.js';
 
+const FREE_HINT = 'Go to Setup → Secrets → paste your free Gemini API key (from aistudio.google.com — no card needed); scripts will use it automatically as a fallback. Or add credit to the provider account.';
+
+/** What a refusing provider said (OpenAI-style { error: { type, code, message } }), never echoing the key. */
+async function refusal(res, apiKey) {
+  let error = {};
+  try { error = (await res.json())?.error ?? {}; } catch { /* not JSON */ }
+  const said = String(error.message ?? '').split(apiKey || '\u0000').join('[key]').slice(0, 300);
+  return { type: String(error.type ?? ''), code: String(error.code ?? ''), said };
+}
+
+/**
+ * HTTP 429 means two different things (11 Oct: every script job failed on a bare "HTTP 429" and was
+ * retried for nothing): no credit left on the account (retrying never helps) or a rate limit (wait).
+ */
+async function throwTooMany(res, baseUrl, apiKey) {
+  const host = new URL(baseUrl).host;
+  const { type, code, said } = await refusal(res, apiKey);
+  if (code === 'insufficient_quota' || type === 'insufficient_quota') {
+    throw new AppError('ai_no_credit', `The AI provider (${host}) has no credit left on this account (insufficient_quota)`, { status: 402, hint: FREE_HINT });
+  }
+  // a provider's (or proxy's) Retry-After is untrusted: Infinity used to break the queue's date maths
+  const ra = Number(res.headers.get('retry-after'));
+  const retryAfterSec = Number.isFinite(ra) && ra > 0 ? Math.min(ra, 3600) : null;
+  if (code === 'rate_limit_exceeded' || /rate limit/i.test(said)) {
+    throw new AppError('ai_rate_limited', `The AI provider (${host}) hit its rate limit${said ? `: ${said}` : ''}`, {
+      status: 429, retryable: true, details: { retryAfterSec }, hint: 'It is retried by itself. A free tier allows only a few requests a minute.',
+    });
+  }
+  throw new IntegrationError(`Provider returned HTTP 429${said ? `: ${said}` : ''}`, { retryable: true, status: 429, details: { retryAfterSec }, hint: FREE_HINT });
+}
+
 export async function openaiCompatibleStructured({ baseUrl, apiKey, model, system, user, schema, timeoutMs = 180_000 }) {
   if (!model) throw new MissingRequirementError('No model is set for the OpenAI-compatible provider', 'Set the model name in Setup → AI.');
   const jsonSchema = z.toJSONSchema(schema);
@@ -29,8 +60,12 @@ export async function openaiCompatibleStructured({ baseUrl, apiKey, model, syste
     clearTimeout(timer);
   }
   if (res.status === 401 || res.status === 403) throw new MissingRequirementError('The provider rejected the API key', 'Update it in Setup → Secrets.');
-  if (res.status === 429 || res.status >= 500) throw new IntegrationError(`Provider returned HTTP ${res.status}`, { retryable: true, status: res.status });
-  if (!res.ok) throw new IntegrationError(`Provider returned HTTP ${res.status}`, { status: res.status });
+  if (res.status === 429) await throwTooMany(res, baseUrl, apiKey);
+  if (res.status >= 500) throw new IntegrationError(`Provider returned HTTP ${res.status}`, { retryable: true, status: res.status });
+  if (!res.ok) {
+    const { said } = await refusal(res, apiKey);
+    throw new IntegrationError(`Provider returned HTTP ${res.status}${said ? `: ${said}` : ''}`, { status: res.status });
+  }
   const body = await res.json();
   const text = body?.choices?.[0]?.message?.content ?? '';
   let json;

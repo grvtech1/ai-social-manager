@@ -1,0 +1,22 @@
+/* Design C phase 2: results page (11 Oct). Owned by one work package; loaded from app.css via @import. */
+
+/* Empty state: shown in Results → Dashboard when no videos have been published yet */
+.results-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.25rem;
+  padding: 3rem 1rem;
+  text-align: center;
+}
+
+.results-empty-msg {
+  font-size: 1.125rem;
+  color: var(--color-muted, #6b7280);
+  max-width: 36ch;
+  line-height: 1.6;
+}
+
+.results-empty-cta {
+  font-size: 1rem;
+}

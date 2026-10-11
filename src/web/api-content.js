@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { paths } from '../config.js';
 import { readJson, ok, streamToFile, mediaUrl, sniffMedia as sniff } from './http.js';
+import { checkScriptQuality } from '../qc/script-quality.js';
 import { createSource, deleteSource, listSources, updateSource } from '../research/sources.js';
 import { addEvidenceFromUrl, getEvidence, listEvidence, setEvidenceStatus } from '../research/evidence.js';
 import { rescoreTopic } from '../research/collector.js';
@@ -214,6 +215,18 @@ export function registerContent(router, ctx) {
   router.post('/api/content/:id/export', async (req, res, { id }) => {
     const r = await exportPackage({ db, settings: getSettings(), contentId: id });
     ok(res, { ...r, videoUrl: mediaUrl(paths.data, path.join(r.dir, 'video.mp4')) });
+  });
+
+  // Script quality: read-only advisory report for the current version's package.
+  // Used by the Videos page to show "AI jaisa lag raha hai" warnings before recording.
+  router.get('/api/content/:id/script-quality', (req, res, { id }) => {
+    const item = getItem(db, id);
+    const ver = item.current_version_id
+      ? db.get('SELECT package_json FROM content_versions WHERE id = ? AND content_id = ?', item.current_version_id, id)
+      : null;
+    if (!ver) return ok(res, { score: 1, warnings: [] });
+    const pkg = JSON.parse(ver.package_json);
+    ok(res, checkScriptQuality(pkg, { hinglish: item.language === 'hinglish' }));
   });
 
   // ---- assets ----

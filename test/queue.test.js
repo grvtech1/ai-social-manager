@@ -31,6 +31,17 @@ test('retryable failures back off exponentially; others stop', () => {
   assert.ok(backoffMs(20, () => 0.5) <= 60 * 60_000 * 1.2);
 });
 
+test('a retry waits at least as long as the provider asked (Retry-After)', () => {
+  const db = freshDb();
+  enqueue(db, { type: 'content.script', maxAttempts: 3 });
+  const j = claimNext(db, 'w', 60_000);
+  const before = Date.now();
+  const err = Object.assign(new Error('rate limit'), { details: { retryAfterSec: 120 } });
+  const after = fail(db, j.id, err, { retryable: true });
+  assert.equal(after.status, 'queued');
+  assert.ok(new Date(after.run_after).getTime() >= before + 120_000, 'not before the provider allows it');
+});
+
 test('crash recovery re-queues idempotent work but sends publishing to reconciliation', () => {
   const db = freshDb();
   enqueue(db, { type: 'content.render', payload: { contentId: 'c1' } });
