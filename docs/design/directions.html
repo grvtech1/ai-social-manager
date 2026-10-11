@@ -1,0 +1,232 @@
+<!doctype html>
+<!-- AI PopUp app: three design directions for the Home screen (11 Oct 2026). v1 and v2 of the preview
+     did not land ("impressive nahi", "pasand nahi aaya"), so instead of a third guess he picks a look:
+     A Studio Dark, B Soft Light, C Bold Clean. Same content, his real video frames as thumbnails. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI PopUp — choose a look</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Inter+Tight:wght@500;600;700;800;900&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #E8E8EC; font-family: system-ui, sans-serif; }
+  a { color: inherit; text-decoration: none; }
+  button { font: inherit; cursor: pointer; }
+  .label { max-width: 1280px; margin: 0 auto; padding: 48px 8px 16px; display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; }
+  .label b { font: 800 34px/1 'Inter Tight', sans-serif; letter-spacing: -1px; color: #111; }
+  .label span { font: 500 16px/1.4 system-ui, sans-serif; color: #444; }
+  .frame { max-width: 1280px; margin: 0 auto; border-radius: 24px; overflow: hidden; box-shadow: 0 30px 80px rgba(0,0,0,.18); }
+  .intro { max-width: 1280px; margin: 0 auto; padding: 40px 8px 0; font: 600 18px/1.5 system-ui, sans-serif; color: #222; }
+  .intro small { display: block; font-weight: 500; color: #555; margin-top: 6px; }
+  img { display: block; }
+
+  /* ---------- A · Studio Dark ---------- */
+  .A { --bg: #08080B; --card: #121218; --line: #22222B; --t1: #F5F5F7; --t2: #A3A3AF; --t3: #6C6C78; --v: #8B6CFF; --c: #22D3EE;
+       background: radial-gradient(900px 500px at 15% -10%, rgba(139,108,255,.28), transparent 60%), radial-gradient(700px 400px at 95% 10%, rgba(34,211,238,.14), transparent 60%), var(--bg);
+       color: var(--t1); font-family: Sora, sans-serif; padding: 28px 40px 48px; }
+  .A .bar { display: flex; align-items: center; gap: 24px; }
+  .A .logo { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 17px; }
+  .A .logo i { width: 30px; height: 30px; border-radius: 9px; background: linear-gradient(135deg, var(--v), var(--c)); display: grid; place-items: center; }
+  .A .seg { margin: 0 auto; display: flex; gap: 4px; padding: 5px; border-radius: 999px; background: rgba(255,255,255,.05); border: 1px solid var(--line); backdrop-filter: blur(10px); }
+  .A .seg a { padding: 9px 18px; border-radius: 999px; font-size: 14px; font-weight: 500; color: var(--t2); }
+  .A .seg a.on { background: rgba(255,255,255,.1); color: var(--t1); }
+  .A .new { height: 42px; padding: 0 18px; border-radius: 12px; border: 0; color: #fff; font-weight: 600; font-size: 14px; background: linear-gradient(135deg, var(--v), #5B8CFF 60%, var(--c)); box-shadow: 0 8px 30px rgba(139,108,255,.35); }
+  .A h1 { margin: 44px 0 20px; font-size: 15px; font-weight: 500; color: var(--t2); letter-spacing: .2px; }
+  .A .hero { display: grid; grid-template-columns: 300px 1fr; gap: 40px; padding: 28px; border-radius: 28px; background: linear-gradient(var(--card), var(--card)) padding-box, linear-gradient(135deg, rgba(139,108,255,.7), rgba(34,211,238,.5) 50%, rgba(255,255,255,.06)) border-box; border: 1px solid transparent; }
+  .A .shot { position: relative; border-radius: 20px; overflow: hidden; aspect-ratio: 4 / 5; }
+  .A .shot img { width: 100%; height: 100%; object-fit: cover; }
+  .A .play { position: absolute; inset: 0; margin: auto; width: 60px; height: 60px; border-radius: 50%; background: rgba(255,255,255,.18); backdrop-filter: blur(10px); display: grid; place-items: center; border: 1px solid rgba(255,255,255,.3); }
+  .A .kicker { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--c); }
+  .A .kicker i { width: 8px; height: 8px; border-radius: 50%; background: var(--c); box-shadow: 0 0 12px var(--c); }
+  .A .hero h2 { margin: 16px 0 10px; font-size: 40px; font-weight: 600; letter-spacing: -1.4px; line-height: 1.1; }
+  .A .hero p { margin: 0; color: var(--t2); font-size: 16px; }
+  .A .steps { display: flex; gap: 8px; margin: 30px 0; }
+  .A .steps div { flex: 1; }
+  .A .steps i { display: block; height: 6px; border-radius: 6px; background: rgba(255,255,255,.08); }
+  .A .steps .d i { background: linear-gradient(90deg, var(--v), var(--c)); }
+  .A .steps .n i { background: rgba(255,255,255,.08); box-shadow: inset 0 0 0 1px var(--c); }
+  .A .steps span { display: block; margin-top: 8px; font-size: 12px; color: var(--t3); }
+  .A .steps .n span { color: var(--t1); }
+  .A .cta { display: flex; gap: 12px; align-items: center; }
+  .A .go { height: 52px; padding: 0 26px; border-radius: 14px; border: 0; color: #fff; font-weight: 600; font-size: 15px; background: linear-gradient(135deg, var(--v), var(--c)); box-shadow: 0 10px 34px rgba(139,108,255,.4); }
+  .A .ghost { height: 52px; padding: 0 20px; border-radius: 14px; border: 1px solid var(--line); background: rgba(255,255,255,.03); color: var(--t1); font-weight: 500; }
+  .A .row-h { display: flex; justify-content: space-between; align-items: baseline; margin: 44px 0 16px; }
+  .A .row-h h3 { margin: 0; font-size: 18px; font-weight: 600; }
+  .A .row-h a { font-size: 14px; color: var(--t2); }
+  .A .cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; }
+  .A .vc { border-radius: 20px; overflow: hidden; background: var(--card); border: 1px solid var(--line); }
+  .A .vc .im { position: relative; aspect-ratio: 4 / 5; }
+  .A .vc img { width: 100%; height: 100%; object-fit: cover; }
+  .A .chip { position: absolute; top: 10px; left: 10px; padding: 5px 10px; border-radius: 999px; font-size: 11px; font-weight: 600; background: rgba(8,8,11,.6); backdrop-filter: blur(8px); border: 1px solid rgba(255,255,255,.15); }
+  .A .chip.hot { color: #08080B; background: var(--c); border-color: var(--c); }
+  .A .pg { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255,255,255,.12); }
+  .A .pg i { display: block; height: 100%; background: linear-gradient(90deg, var(--v), var(--c)); }
+  .A .vc .t { padding: 14px 16px 16px; font-size: 14px; font-weight: 500; line-height: 1.35; }
+
+  /* ---------- B · Soft Light ---------- */
+  .B { --bg: #F5F3FF; --t1: #1B1530; --t2: #5C5675; --t3: #908AA6; --v: #6D4BFF; --c: #19C3E6; --line: #E9E5FA;
+       background: radial-gradient(600px 400px at 85% 0%, rgba(25,195,230,.14), transparent 60%), radial-gradient(700px 500px at 0% 100%, rgba(109,75,255,.12), transparent 60%), var(--bg);
+       color: var(--t1); font-family: 'Plus Jakarta Sans', sans-serif; display: grid; grid-template-columns: 236px 1fr; gap: 28px; padding: 24px; }
+  .B .side { background: #fff; border-radius: 26px; padding: 22px 14px; display: flex; flex-direction: column; gap: 6px; box-shadow: 0 10px 40px rgba(60,40,140,.06); }
+  .B .logo { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 17px; padding: 0 8px 18px; }
+  .B .logo i { width: 32px; height: 32px; border-radius: 10px; background: #1B1530; display: grid; place-items: center; }
+  .B .side a { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 14px; font-weight: 600; font-size: 15px; color: var(--t2); }
+  .B .side a.on { background: linear-gradient(135deg, rgba(109,75,255,.12), rgba(25,195,230,.10)); color: var(--v); }
+  .B .side .badge { margin-left: auto; background: var(--v); color: #fff; font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 999px; }
+  .B .side .tip { margin-top: auto; padding: 16px; border-radius: 18px; background: linear-gradient(135deg, #6D4BFF, #19C3E6); color: #fff; font-size: 13px; line-height: 1.45; font-weight: 600; }
+  .B .side .tip b { display: block; font-size: 15px; margin-bottom: 4px; }
+  .B main { padding: 8px 8px 24px; }
+  .B .hi { display: flex; justify-content: space-between; align-items: center; }
+  .B .hi h1 { margin: 0; font-size: 30px; font-weight: 800; letter-spacing: -.8px; }
+  .B .hi p { margin: 6px 0 0; color: var(--t2); font-weight: 600; }
+  .B .plus { height: 46px; padding: 0 20px; border-radius: 999px; border: 0; background: #1B1530; color: #fff; font-weight: 700; }
+  .B .next { margin-top: 26px; background: #fff; border-radius: 30px; padding: 22px; display: grid; grid-template-columns: 210px 1fr; gap: 30px; align-items: center; box-shadow: 0 18px 50px rgba(60,40,140,.08); }
+  .B .next .im { border-radius: 22px; overflow: hidden; aspect-ratio: 4 / 5; position: relative; }
+  .B .next img { width: 100%; height: 100%; object-fit: cover; }
+  .B .pill { display: inline-block; padding: 7px 12px; border-radius: 999px; background: rgba(25,195,230,.14); color: #0B8BA6; font-size: 12px; font-weight: 800; letter-spacing: .4px; }
+  .B .next h2 { margin: 14px 0 8px; font-size: 32px; font-weight: 800; letter-spacing: -1px; }
+  .B .next p { margin: 0; color: var(--t2); font-weight: 600; }
+  .B .dots { display: flex; gap: 10px; margin: 24px 0; align-items: center; }
+  .B .dots i { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: #F1EEFD; color: var(--t3); font-style: normal; font-weight: 800; font-size: 13px; }
+  .B .dots i.d { background: #E7FAF0; color: #12804A; }
+  .B .dots i.n { background: linear-gradient(135deg, var(--v), var(--c)); color: #fff; box-shadow: 0 8px 20px rgba(109,75,255,.35); }
+  .B .dots em { font-style: normal; color: var(--t3); font-weight: 700; font-size: 13px; margin-left: 4px; }
+  .B .go { height: 52px; padding: 0 28px; border-radius: 999px; border: 0; color: #fff; font-weight: 800; font-size: 15px; background: linear-gradient(135deg, var(--v), var(--c)); box-shadow: 0 12px 30px rgba(109,75,255,.35); }
+  .B .later { margin-left: 10px; height: 52px; padding: 0 22px; border-radius: 999px; border: 0; background: #F1EEFD; color: var(--t1); font-weight: 700; }
+  .B h3 { margin: 34px 0 14px; font-size: 18px; font-weight: 800; }
+  .B .grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+  .B .vc { background: #fff; border-radius: 24px; padding: 10px; box-shadow: 0 10px 30px rgba(60,40,140,.06); }
+  .B .vc .im { border-radius: 18px; overflow: hidden; aspect-ratio: 1 / 1; position: relative; }
+  .B .vc img { width: 100%; height: 100%; object-fit: cover; object-position: top; }
+  .B .tag { position: absolute; left: 8px; bottom: 8px; padding: 5px 10px; border-radius: 999px; background: #fff; font-size: 11px; font-weight: 800; color: var(--t1); }
+  .B .tag.hot { background: var(--v); color: #fff; }
+  .B .vc .t { padding: 12px 6px 6px; font-size: 14px; font-weight: 700; line-height: 1.35; }
+
+  /* ---------- C · Bold Clean ---------- */
+  .C { --v: #5B3DF5; background: #FFFFFF; color: #0A0A0A; font-family: 'Inter Tight', sans-serif; padding: 26px 48px 56px; }
+  .C .bar { display: flex; align-items: center; gap: 36px; padding-bottom: 22px; border-bottom: 2px solid #0A0A0A; }
+  .C .logo { font-weight: 900; font-size: 20px; letter-spacing: -.6px; }
+  .C .bar nav { display: flex; gap: 26px; font-weight: 700; font-size: 15px; }
+  .C .bar nav a { color: #7A7A7A; }
+  .C .bar nav a.on { color: #0A0A0A; }
+  .C .bar .r { margin-left: auto; font-weight: 800; font-size: 14px; display: flex; gap: 10px; align-items: center; }
+  .C .bar .r b { width: 34px; height: 34px; border-radius: 50%; background: #0A0A0A; color: #fff; display: grid; place-items: center; }
+  .C .hero { display: grid; grid-template-columns: 1fr 380px; gap: 48px; margin-top: 44px; align-items: end; }
+  .C .eyebrow { font-weight: 800; font-size: 13px; letter-spacing: 2px; text-transform: uppercase; color: var(--v); }
+  .C h1 { margin: 18px 0 0; font-size: 84px; line-height: .95; font-weight: 900; letter-spacing: -4px; }
+  .C h1 span { color: var(--v); }
+  .C .sub { margin: 22px 0 0; font-size: 20px; font-weight: 600; color: #4A4A4A; max-width: 560px; }
+  .C .cta { margin-top: 34px; display: flex; gap: 14px; align-items: center; }
+  .C .go { height: 58px; padding: 0 30px; border-radius: 999px; border: 0; background: #0A0A0A; color: #fff; font-weight: 800; font-size: 16px; }
+  .C .go b { color: #B9A8FF; }
+  .C .ghost { height: 58px; padding: 0 24px; border-radius: 999px; border: 2px solid #0A0A0A; background: #fff; font-weight: 800; }
+  .C .shot { position: relative; border-radius: 28px; overflow: hidden; aspect-ratio: 4 / 5; background: var(--v); }
+  .C .shot img { width: 100%; height: 100%; object-fit: cover; }
+  .C .shot .stamp { position: absolute; left: 16px; top: 16px; background: var(--v); color: #fff; padding: 8px 14px; border-radius: 999px; font-weight: 800; font-size: 13px; }
+  .C .track { margin-top: 56px; display: grid; grid-template-columns: repeat(5, 1fr); border-top: 2px solid #0A0A0A; }
+  .C .track div { padding: 16px 0 0; font-weight: 800; font-size: 15px; color: #B0B0B0; }
+  .C .track div small { display: block; font-size: 12px; font-weight: 700; letter-spacing: 1.5px; margin-bottom: 6px; }
+  .C .track .d { color: #0A0A0A; }
+  .C .track .n { color: var(--v); box-shadow: inset 0 4px 0 var(--v); }
+  .C h3 { margin: 60px 0 18px; font-size: 30px; font-weight: 900; letter-spacing: -1px; }
+  .C .list { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 22px; }
+  .C .vc .im { border-radius: 22px; overflow: hidden; aspect-ratio: 4 / 5; position: relative; }
+  .C .vc img { width: 100%; height: 100%; object-fit: cover; }
+  .C .vc .no { position: absolute; right: 12px; top: 12px; width: 34px; height: 34px; border-radius: 50%; background: #fff; display: grid; place-items: center; font-weight: 900; font-size: 14px; }
+  .C .vc .st { margin-top: 14px; font-weight: 800; font-size: 12px; letter-spacing: 1.6px; text-transform: uppercase; color: #8A8A8A; }
+  .C .vc .st.hot { color: var(--v); }
+  .C .vc .t { margin-top: 6px; font-weight: 800; font-size: 18px; letter-spacing: -.4px; line-height: 1.2; }
+</style>
+</head>
+<body>
+<div class="intro">Same Home screen, teen alag look. Jo sabse achha lage, uska letter bata do (A, B ya C), ya "A ka colour + C ka layout" jaisa mix bhi bol sakte ho.
+  <small>Thumbnails aapki asli videos se hain. Jo look chunoge, wahi poore app (Videos, Ideas, Results, phone) mein lagega.</small></div>
+
+<!-- A -->
+<div class="label"><b>A · Studio Dark</b><span>Premium dark, violet→cyan glow, bade video thumbnails. Pro creator-tool jaisa feel.</span></div>
+<div class="frame"><section class="A">
+  <div class="bar">
+    <div class="logo"><i><svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z" fill="#fff"/></svg></i>AI PopUp</div>
+    <nav class="seg" aria-label="Main"><a class="on" href="#">Home</a><a href="#">Videos</a><a href="#">Ideas</a><a href="#">Results</a></nav>
+    <button class="new">+ Naya video</button>
+  </div>
+  <h1>Aaj ka kaam · Sunday, 11 October</h1>
+  <div class="hero">
+    <div class="shot"><img src="img/v3.jpg" alt="Video 3 frame"><span class="play"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10-6.5z" fill="#fff"/></svg></span></div>
+    <div style="padding: 10px 4px">
+      <div class="kicker"><i></i>Agla kadam</div>
+      <h2>Video 3 post karo</h2>
+      <p>AI ne research paper ka naam diya, to sahi hai? · 1:22 · sab checks pass</p>
+      <div class="steps"><div class="d"><i></i><span>Script</span></div><div class="d"><i></i><span>Record</span></div><div class="d"><i></i><span>Edit</span></div><div class="d"><i></i><span>Review</span></div><div class="n"><i></i><span>Post</span></div></div>
+      <div class="cta"><button class="go">Post karo →</button><button class="ghost">Pehle dekh lo</button></div>
+    </div>
+  </div>
+  <div class="row-h"><h3>Chal rahe videos</h3><a href="#">Sab dekho →</a></div>
+  <div class="cards">
+    <div class="vc"><div class="im"><img src="img/gemini.jpg" alt=""><span class="chip hot">Review</span><span class="pg"><i style="width: 80%"></i></span></div><div class="t">Free Gemini mein 9 October se kya badlega?</div></div>
+    <div class="vc"><div class="im"><img src="img/card.jpg" alt=""><span class="chip hot">Review</span><span class="pg"><i style="width: 80%"></i></span></div><div class="t">AI ko credit card doge? AI agent war</div></div>
+    <div class="vc"><div class="im"><img src="img/chat.jpg" alt=""><span class="chip">Record</span><span class="pg"><i style="width: 35%"></i></span></div><div class="t">Lambi chat mein AI bhool kyun jaata hai?</div></div>
+    <div class="vc"><div class="im"><img src="img/prompts.jpg" alt=""><span class="chip">Script</span><span class="pg"><i style="width: 15%"></i></span></div><div class="t">Better AI image prompts</div></div>
+  </div>
+</section></div>
+
+<!-- B -->
+<div class="label"><b>B · Soft Light</b><span>Halka lavender, safed rounded cards, gradient buttons. Dostana, khushnuma, consumer-app jaisa feel.</span></div>
+<div class="frame"><section class="B">
+  <aside class="side">
+    <div class="logo"><i><svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.5v15l12-7.5z" fill="#fff"/></svg></i>AI PopUp</div>
+    <a class="on" href="#"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></svg>Home</a>
+    <a href="#"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/></svg>Videos<span class="badge">9</span></a>
+    <a href="#"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/></svg>Ideas</a>
+    <a href="#"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Results</a>
+    <a href="#"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>Settings</a>
+    <div class="tip"><b>Phone se record</b>Script kholo, teleprompter se bolo. Video yahin aa jaayega.</div>
+  </aside>
+  <main>
+    <div class="hi"><div><h1>Namaste, Gaurav</h1><p>Aaj ek video post karna hai. Baaki sab ready hai.</p></div><button class="plus">+ Naya video</button></div>
+    <section class="next">
+      <div class="im"><img src="img/v3.jpg" alt="Video 3 frame"></div>
+      <div>
+        <span class="pill">AGLA KADAM</span>
+        <h2>Video 3 post karo</h2>
+        <p>AI ne research paper ka naam diya, to sahi hai?</p>
+        <div class="dots"><i class="d">✓</i><i class="d">✓</i><i class="d">✓</i><i class="d">✓</i><i class="n">5</i><em>Post bacha hai</em></div>
+        <button class="go">Post karo</button><button class="later">Pehle dekh lo</button>
+      </div>
+    </section>
+    <h3>Chal rahe videos</h3>
+    <div class="grid">
+      <div class="vc"><div class="im"><img src="img/gemini.jpg" alt=""><span class="tag hot">Review</span></div><div class="t">Free Gemini mein 9 October se kya badlega?</div></div>
+      <div class="vc"><div class="im"><img src="img/card.jpg" alt=""><span class="tag hot">Review</span></div><div class="t">AI ko credit card doge?</div></div>
+      <div class="vc"><div class="im"><img src="img/chat.jpg" alt=""><span class="tag">Record</span></div><div class="t">Lambi chat mein AI bhool kyun jaata hai?</div></div>
+      <div class="vc"><div class="im"><img src="img/prompts.jpg" alt=""><span class="tag">Script</span></div><div class="t">Better AI image prompts</div></div>
+    </div>
+  </main>
+</section></div>
+
+<!-- C -->
+<div class="label"><b>C · Bold Clean</b><span>Safed + kaala, bade bold heading, ek tez violet. Editorial, confident, Apple/Nike jaisa feel.</span></div>
+<div class="frame" style="margin-bottom: 80px"><section class="C">
+  <div class="bar"><div class="logo">AI PopUp</div><nav aria-label="Main"><a class="on" href="#">Home</a><a href="#">Videos</a><a href="#">Ideas</a><a href="#">Results</a></nav><div class="r">+ Naya video <b>G</b></div></div>
+  <div class="hero">
+    <div>
+      <div class="eyebrow">Aaj ka kaam · 11 October</div>
+      <h1>Video 3 post <span>karo.</span></h1>
+      <p class="sub">AI ne research paper ka naam diya, to sahi hai? Sab checks pass, post text ready.</p>
+      <div class="cta"><button class="go">Post karo <b>→</b></button><button class="ghost">Pehle dekh lo</button></div>
+    </div>
+    <div class="shot"><img src="img/v3.jpg" alt="Video 3 frame"><span class="stamp">Ready</span></div>
+  </div>
+  <div class="track"><div class="d"><small>01</small>Script</div><div class="d"><small>02</small>Record</div><div class="d"><small>03</small>Edit</div><div class="d"><small>04</small>Review</div><div class="n"><small>05</small>Post</div></div>
+  <h3>Chal rahe videos</h3>
+  <div class="list">
+    <div class="vc"><div class="im"><img src="img/gemini.jpg" alt=""><span class="no">1</span></div><div class="st hot">Review</div><div class="t">Free Gemini mein 9 October se kya badlega?</div></div>
+    <div class="vc"><div class="im"><img src="img/card.jpg" alt=""><span class="no">2</span></div><div class="st hot">Review</div><div class="t">AI ko credit card doge?</div></div>
+    <div class="vc"><div class="im"><img src="img/chat.jpg" alt=""><span class="no">3</span></div><div class="st">Record</div><div class="t">Lambi chat mein AI bhool kyun jaata hai?</div></div>
+    <div class="vc"><div class="im"><img src="img/prompts.jpg" alt=""><span class="no">4</span></div><div class="st">Script</div><div class="t">Better AI image prompts</div></div>
+  </div>
+</section></div>
+</body>
+</html>
