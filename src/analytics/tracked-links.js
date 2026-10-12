@@ -49,6 +49,7 @@ function present(db, row) {
     latest: latestNumbers(db, row.id),
     unavailable: db.all('SELECT metric, reason, checked_at FROM metric_unavailable WHERE post_id = ?', row.id),
     fields: NUMBER_FIELDS[row.platform] ?? [],
+    videoFile: row.video_file ?? null,
   };
 }
 
@@ -132,6 +133,37 @@ export async function refreshTrackedLinksJob({ db, secrets, settings, log = () =
   const result = await refreshTrackedYoutube(db, (ids) => yt.videoStats(ids));
   log(`Tracked links: YouTube counts for ${result.updated} video(s)${result.missing.length ? `, ${result.missing.length} not returned` : ''}`);
   return result;
+}
+
+/** Which file in the "my videos" folder this post is (null = none); the folder check is in my-videos.js. */
+export function setTrackedVideoFile(db, id, file) {
+  getRow(db, id);
+  db.run('UPDATE tracked_links SET video_file = ?, updated_at = ? WHERE id = ?', file || null, nowIso(), id);
+  return present(db, getRow(db, id));
+}
+
+const PLATFORM_ORDER = { youtube: 0, instagram: 1 };
+
+function stayedOrSkip(latest, platform) {
+  if (platform === 'youtube' && latest.stayedToWatchPct) return `${latest.stayedToWatchPct.value}% stayed`;
+  if (platform === 'instagram' && latest.reels_skip_rate) return `${latest.reels_skip_rate.value}% skip`;
+  return null;
+}
+
+/**
+ * The posts behind each video file, for the Home cards: Map(file name → [post]), YouTube before
+ * Instagram. One video posted on both platforms = one file with two posts.
+ */
+export function postsByVideoFile(db) {
+  const rows = db.all('SELECT * FROM tracked_links WHERE video_file IS NOT NULL')
+    .sort((a, b) => (PLATFORM_ORDER[a.platform] ?? 9) - (PLATFORM_ORDER[b.platform] ?? 9));
+  const groups = new Map();
+  for (const row of rows) {
+    const latest = latestNumbers(db, row.id);
+    const post = { id: row.id, platform: row.platform, url: row.url, title: row.title, publishedAt: row.published_at, views: latest.views?.value ?? null, likes: latest.likes?.value ?? null, stayed: stayedOrSkip(latest, row.platform) };
+    groups.set(row.video_file, [...(groups.get(row.video_file) ?? []), post]);
+  }
+  return groups;
 }
 
 export function removeTrackedLink(db, id) {

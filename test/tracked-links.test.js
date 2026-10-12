@@ -1,10 +1,15 @@
 // Posts made outside the app: you paste the link, the app follows the numbers. Tracking never
 // touches content items, approvals or posts, and YouTube's public counts come from the API key.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { freshDb } from './helpers.js';
 import { parsePostUrl } from '../src/publishing/post-url.js';
 import { addTrackedLink, listTrackedLinks, recordTrackedNumbers, refreshTrackedYoutube, removeTrackedLink } from '../src/analytics/tracked-links.js';
+import { linkMyVideo, listMyVideos } from '../src/analytics/my-videos.js';
+import { ffmpeg, ffmpegVersion } from '../src/media/ffmpeg.js';
 
 const daysAgo = (d) => new Date(Date.now() - d * 86_400_000).toISOString();
 const count = (db, table) => db.get(`SELECT COUNT(*) AS n FROM ${table}`).n;
@@ -86,6 +91,114 @@ test('the daily YouTube refresh stores public counts, fills missing details and 
   assert.equal(rows[a.id].latest.likes, undefined, 'hidden likes stay unknown');
   assert.match(rows[gone.id].unavailable[0].reason, /did not return/);
   assert.deepEqual(rows[ig.id].latest, {});
+});
+
+test('my videos: every file in the folder is on Home; a video on YouTube and Instagram is one card with both posts', async () => {
+  const db = freshDb();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-myvideos-'));
+  const put = (name, mtime) => {
+    fs.writeFileSync(path.join(dir, name), 'x');
+    if (mtime) fs.utimesSync(path.join(dir, name), new Date(mtime), new Date(mtime));
+  };
+  put('lambi-chat.mp4');
+  put('lambi-chat.png'); // same name = its cover
+  put('credit_card.mp4');
+  put('sirf-recorded.mov', '2026-10-12T05:00:00Z'); // not posted: still on Home, newest by file date
+  put('notes.txt');
+  const frames = [];
+  const makeFrame = async (video, out) => {
+    frames.push(path.basename(video));
+    fs.writeFileSync(out, 'jpg');
+  };
+  const yt = addTrackedLink(db, { platform: 'youtube', url: 'https://youtu.be/jw7HvZxOH3Y', title: 'Lambi chat (YT)', publishedAt: '2026-10-10' });
+  const ig = addTrackedLink(db, { platform: 'instagram', url: 'https://www.instagram.com/reel/DeUJmQozKcv/', title: 'Lambi chat (IG)', publishedAt: '2026-10-09' });
+  const card = addTrackedLink(db, { platform: 'youtube', url: 'https://youtu.be/mN35ge1WiNQ', title: 'Credit card', publishedAt: '2026-10-11' });
+  linkMyVideo(db, ig.id, 'lambi-chat.mp4', { dir });
+  linkMyVideo(db, yt.id, 'lambi-chat.mp4', { dir });
+  linkMyVideo(db, card.id, 'credit_card.mp4', { dir });
+  recordTrackedNumbers(db, yt.id, { values: { views: '126', stayedPct: '52.5' } });
+  recordTrackedNumbers(db, ig.id, { values: { views: '137' } });
+
+  const toUrl = (f) => `/files/${path.relative(dir, f).split(path.sep).join('/')}`;
+  const videos = await listMyVideos(db, { dir, toUrl, makeFrame });
+  assert.deepEqual(videos.map((v) => v.name), ['sirf-recorded.mov', 'credit_card.mp4', 'lambi-chat.mp4'], 'newest first; a .txt is not a video');
+  const [recorded, credit, lambi] = videos;
+  assert.equal(recorded.title, 'sirf recorded', 'no post yet → the file name is the title');
+  assert.deepEqual(recorded.posts, []);
+  assert.equal(lambi.title, 'Lambi chat (YT)', 'the YouTube title names the video');
+  assert.equal(lambi.publishedAt, '2026-10-09T00:00:00.000Z', 'the first post date');
+  assert.equal(lambi.videoUrl, '/files/lambi-chat.mp4');
+  assert.equal(lambi.coverUrl, '/files/lambi-chat.png', 'an image with the same name is the cover');
+  assert.deepEqual(lambi.posts.map((p) => [p.platform, p.views]), [['youtube', 126], ['instagram', 137]]);
+  assert.equal(lambi.posts[0].stayed, '52.5% stayed');
+  assert.equal(credit.coverUrl, '/files/.frames/credit_card.mp4.jpg', 'no image → a frame from the video');
+  assert.deepEqual(frames.sort(), ['credit_card.mp4', 'sirf-recorded.mov']);
+  await listMyVideos(db, { dir, toUrl, makeFrame });
+  assert.equal(frames.length, 2, 'a frame is made once, not on every page load');
+
+  assert.throws(() => linkMyVideo(db, yt.id, '../app.db', { dir }), /pick a file/);
+  assert.throws(() => linkMyVideo(db, yt.id, 'missing.mp4', { dir }), /not in the my-videos folder/);
+  assert.throws(() => linkMyVideo(db, yt.id, 'notes.txt', { dir }), /pick a file/);
+  assert.throws(() => linkMyVideo(db, 'trk_missing', 'credit_card.mp4', { dir }), /not found/i);
+  fs.renameSync(path.join(dir, 'credit_card.mp4'), path.join(dir, 'Credit_Card.mp4'));
+  assert.equal((await listMyVideos(db, { dir, toUrl, makeFrame })).find((v) => v.name === 'Credit_Card.mp4').posts.length, 1, 'a rename that only changes case keeps the posts');
+  fs.renameSync(path.join(dir, 'Credit_Card.mp4'), path.join(dir, 'credit_card.mp4'));
+  assert.equal(linkMyVideo(db, card.id, '', { dir }).videoFile, null, 'an empty choice unlinks the post');
+  assert.equal((await listMyVideos(db, { dir, toUrl, makeFrame })).find((v) => v.name === 'credit_card.mp4').posts.length, 0);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('my videos: a missing folder is an empty list, and a video ffmpeg cannot read still shows (no cover)', async () => {
+  const db = freshDb();
+  assert.deepEqual(await listMyVideos(db, { dir: path.join(os.tmpdir(), 'asm-no-such-folder-xyz') }), []);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-myvideos-'));
+  fs.writeFileSync(path.join(dir, 'broken.mp4'), 'not a video');
+  let tries = 0;
+  const makeFrame = async () => {
+    tries += 1;
+    throw new Error('ffmpeg failed');
+  };
+  const [v] = await listMyVideos(db, { dir, makeFrame });
+  assert.equal(v.coverUrl, null);
+  await listMyVideos(db, { dir, makeFrame });
+  assert.equal(tries, 1, 'a failed frame is not retried on every page load');
+  assert.deepEqual(fs.readdirSync(path.join(dir, '.frames')), [], 'no half-written frame is left');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('my videos: a slow cover never holds up Home; it shows on the next load', async () => {
+  const db = freshDb();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-myvideos-'));
+  fs.writeFileSync(path.join(dir, 'slow.mp4'), 'x');
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const makeFrame = async (video, out) => {
+    await gate;
+    fs.writeFileSync(out, 'jpg');
+  };
+  const toUrl = (f) => `/files/${path.relative(dir, f).split(path.sep).join('/')}`;
+  const started = Date.now();
+  const [first] = await listMyVideos(db, { dir, toUrl, makeFrame, frameWaitMs: 50 });
+  assert.equal(first.coverUrl, null, 'no cover yet');
+  assert.ok(Date.now() - started < 2_000, 'the list came back without waiting for the frame');
+  release();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  const [second] = await listMyVideos(db, { dir, toUrl, makeFrame, frameWaitMs: 50 });
+  assert.equal(second.coverUrl, '/files/.frames/slow.mp4.jpg');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('my videos with real FFmpeg: a "%d" in the name still gets its frame; a text file named .mp4 is refused', { skip: !ffmpegVersion() && 'FFmpeg not installed' }, async () => {
+  const db = freshDb();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-myvideos-'));
+  await ffmpeg(['-f', 'lavfi', '-i', 'testsrc=d=2:s=180x320:r=10', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', path.join(dir, 'clip%d.mp4')], { timeoutMs: 60_000 });
+  fs.writeFileSync(path.join(dir, 'fake.mp4'), "ffconcat version 1.0\nfile 'C:/Windows/win.ini'\n");
+  const videos = await listMyVideos(db, { dir, toUrl: (f) => path.basename(f) });
+  const byName = Object.fromEntries(videos.map((v) => [v.name, v]));
+  assert.equal(byName['clip%d.mp4'].coverUrl, 'clip%d.mp4.jpg', 'the literal name, not a numbered pattern');
+  assert.equal(byName['fake.mp4'].coverUrl, null, 'only real video formats are opened');
+  assert.deepEqual(fs.readdirSync(path.join(dir, '.frames')), ['clip%d.mp4.jpg'], 'nothing else is written');
+  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 test('removing a tracked link removes only its own numbers', () => {

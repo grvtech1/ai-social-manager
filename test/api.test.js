@@ -137,6 +137,36 @@ test('published links: track a post made outside the app, type its numbers, stop
   assert.deepEqual((await (await get('/api/tracked-links')).json()).data, []);
 });
 
+test('meri videos: a file put in uploads/my-videos is listed with its cover, plays through /files/, and a post can name it', async () => {
+  const dir = path.join(dataDir, 'uploads', 'my-videos');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'lambi chat.mp4'), Buffer.from('0000ftypisomvideo-bytes'));
+  fs.writeFileSync(path.join(dir, 'lambi chat.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+  const { data } = await (await get('/api/my-videos')).json();
+  assert.equal(data.folder, dir);
+  const [v] = data.videos;
+  assert.equal(v.title, 'lambi chat');
+  assert.equal(v.videoUrl, '/files/uploads/my-videos/lambi%20chat.mp4');
+  assert.equal(v.coverUrl, '/files/uploads/my-videos/lambi%20chat.png');
+  const part = await get(v.videoUrl, { Range: 'bytes=0-3' });
+  assert.equal(part.status, 206, 'the player can seek');
+  assert.equal(part.headers.get('content-type'), 'video/mp4');
+  const added = (await (await post('/api/tracked-links', { platform: 'instagram', url: 'https://www.instagram.com/reel/DeUJmQozKcv/', title: 'Lambi chat' })).json()).data;
+  assert.equal((await put(`/api/tracked-links/${added.id}/video`, { file: '..\app.db' })).status, 422);
+  assert.equal((await put(`/api/tracked-links/${added.id}/video`, { file: 'lambi chat.mp4' })).status, 200);
+  const after = (await (await get('/api/my-videos')).json()).data.videos[0];
+  assert.deepEqual(after.posts.map((p) => p.platform), ['instagram']);
+  assert.equal(after.title, 'Lambi chat', 'the post title names the video');
+  await fetch(`${base}/api/tracked-links/${added.id}`, { method: 'DELETE', headers: { 'X-CSRF-Token': token, Cookie: cookie } });
+  // A junction inside the folder must not reach files outside the data folder.
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-outside-'));
+  fs.writeFileSync(path.join(outside, 'private.txt'), 'not for the dashboard');
+  fs.symlinkSync(outside, path.join(dir, 'outside'), 'junction');
+  assert.equal((await get('/files/uploads/my-videos/outside/private.txt')).status, 404);
+  fs.unlinkSync(path.join(dir, 'outside')); // removes the junction only, never its target
+  fs.rmSync(outside, { recursive: true, force: true });
+});
+
 test('secrets are write-only through the API', async () => {
   assert.equal((await put('/api/secrets/openai_api_key', { value: 'sk-test-SECRETVALUE1234567890' })).status, 200);
   const list = await (await get('/api/secrets')).text();

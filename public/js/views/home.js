@@ -1,10 +1,11 @@
 /**
  * Home view — Design C "Bold Clean"
- * "Aaj ka kaam": single next step, 5-step track, running video cards.
- * Uses /api/overview + /api/content/:id for cover URLs (cosmetic, no new endpoints).
+ * "Aaj ka kaam": single next step, 5-step track, Meri videos (data\uploads\my-videos), running video cards.
+ * Uses /api/overview + /api/content/:id for cover URLs, and /api/my-videos for Meri videos.
  * NOTE: all layout via CSS classes — CSP style-src 'self' blocks inline style="...".
  */
 import { api, act, html, raw, mount, badge, ago, state, toast } from '../lib.js';
+import { myVideosSection, wireMyVideos } from './home-my-videos.js';
 
 const STEPS = ['Script', 'Record', 'Edit', 'Review', 'Post'];
 
@@ -66,7 +67,8 @@ function trackBucket(s) {
 
 export async function render(el) {
   async function load() {
-    const o = await api('GET', '/api/overview');
+    // Meri videos is extra: if it fails, the rest of Home still shows.
+    const [o, mine] = await Promise.all([api('GET', '/api/overview'), api('GET', '/api/my-videos').catch(() => null)]);
     const ns = heroStep(o);
     const c = o.counts ?? {};
 
@@ -161,6 +163,9 @@ export async function render(el) {
           }).join(''))}
         </div>
 
+        <!-- Meri videos: posted or recorded, from the my-videos folder -->
+        ${myVideosSection(mine)}
+
         <!-- Running videos -->
         <div class="home-vids-header">
           <h3 class="home-section-title">Chal rahe videos</h3>
@@ -184,9 +189,16 @@ export async function render(el) {
         </div>
       </div>
     `);
+    wireMyVideos(el, mine);
   }
 
   await load();
-  const timer = setInterval(() => load().catch(() => {}), 30_000);
+  // One load at a time: a slow one (a new video's frame) must not be overwritten by the next tick.
+  let busy = false;
+  const timer = setInterval(() => {
+    if (busy) return;
+    busy = true;
+    load().catch(() => {}).finally(() => { busy = false; });
+  }, 30_000);
   return { destroy: () => clearInterval(timer) };
 }

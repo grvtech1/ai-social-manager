@@ -592,4 +592,13 @@ CREATE TABLE tracked_links (
 );
 `,
   },
+  {
+    version: 6,
+    name: 'my videos on Home (which file a tracked post is)',
+    sql: `
+-- The file name of the video in data/uploads/my-videos that this post is, so Home can show it with
+-- the post's numbers. One video on YouTube and Instagram = two links naming the same file.
+ALTER TABLE tracked_links ADD COLUMN video_file TEXT;
+`,
+  },
 ];

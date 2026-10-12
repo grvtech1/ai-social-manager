@@ -1,0 +1,26 @@
+/* Home → Meri videos: videos from data\uploads\my-videos, played in a pop-up. */
+.mv-hint { margin: calc(-1 * var(--space-2)) 0 var(--space-4); }
+.mv-hint code { overflow-wrap: anywhere; }
+.mv-open, .mv-title { all: unset; cursor: pointer; display: block; width: 100%; }
+.mv-open:focus-visible, .mv-title:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: var(--radius-lg); }
+.vid-card .vc-img.mv-img { aspect-ratio: 9 / 16; }
+/* Bottom-left corner: the cover's own headline stays readable. */
+.mv-play {
+  position: absolute; left: 10px; bottom: 10px;
+  width: 38px; height: 38px; border-radius: 50%;
+  display: grid; place-items: center; padding-left: 3px;
+  background: rgba(10, 10, 10, .6); color: #fff; font-size: 15px;
+  transition: transform .15s, background .15s;
+}
+.mv-open:hover .mv-play { background: var(--accent); transform: scale(1.1); }
+.mv-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.mv-chip {
+  display: inline-block; padding: 3px 9px; border-radius: var(--radius-pill);
+  font-size: var(--text-xs); font-weight: 800; text-decoration: none;
+  border: 1px solid var(--border); color: var(--text-2); background: var(--surface-2);
+}
+.mv-chip-youtube { color: var(--bad); background: var(--bad-bg); border-color: transparent; }
+.mv-chip-instagram { color: var(--accent); background: var(--info-bg); border-color: transparent; }
+.mv-chip-none { color: var(--muted); }
+.mv-title:hover { color: var(--accent); }
+.mv-player { display: block; width: 100%; max-height: 72vh; margin: 0 auto 12px; background: #000; border-radius: var(--radius-lg); }

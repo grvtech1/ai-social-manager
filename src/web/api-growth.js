@@ -1,5 +1,7 @@
 // Accounts (OAuth), publishing, analytics, experiments, reports, learning, community.
-import { readJson, ok, send } from './http.js';
+import path from 'node:path';
+import { readJson, ok, send, mediaUrl } from './http.js';
+import { paths } from '../config.js';
 import { consumeOAuthState, createOAuthState, getAccount, pkcePair } from '../publishing/oauth.js';
 import { youtubeAuthUrl, youtubeDisconnect, youtubeExchangeCode, requestedScopes } from '../publishing/youtube.js';
 import { instagramAuthUrl, instagramConnectWithToken, instagramDisconnect, instagramExchangeCode, INSTAGRAM_SCOPES } from '../publishing/instagram.js';
@@ -9,6 +11,7 @@ import { analyzeExperiment, createExperiment, dashboardSummary, upsertLearning, 
 import { importMetricsCsv, retentionCurve } from '../analytics/collect.js';
 import { numbersDue, recordNumbers, verifyYoutubePost } from '../analytics/manual-numbers.js';
 import { addTrackedLink, listTrackedLinks, recordTrackedNumbers, removeTrackedLink } from '../analytics/tracked-links.js';
+import { linkMyVideo, listMyVideos, MY_VIDEOS_FOLDER } from '../analytics/my-videos.js';
 import { createYoutubePublic } from '../research/youtube-public.js';
 import { getItem } from '../content/store.js';
 import { createCorrection, draftReply, importComments, topicFromComment, updateComment } from '../community/comments.js';
@@ -127,6 +130,10 @@ export function registerGrowth(router, ctx) {
   router.post('/api/tracked-links/refresh', (req, res) => ok(res, enqueue(db, { type: 'analytics.tracked_refresh', idempotencyKey: `tracked:manual:${new Date().toISOString().slice(0, 13)}`, maxAttempts: 1 })));
   router.post('/api/tracked-links/:id/numbers', async (req, res, { id }) => ok(res, recordTrackedNumbers(db, id, await readJson(req)), 201));
   router.del('/api/tracked-links/:id', (req, res, { id }) => ok(res, removeTrackedLink(db, id)));
+  // Meri videos (Home): whatever is in data/uploads/my-videos, with the numbers of the posts that name a file.
+  const myVideosDir = path.join(paths.uploads, MY_VIDEOS_FOLDER);
+  router.get('/api/my-videos', async (req, res) => ok(res, { folder: myVideosDir, videos: await listMyVideos(db, { dir: myVideosDir, toUrl: (f) => mediaUrl(paths.data, f) }) }));
+  router.put('/api/tracked-links/:id/video', async (req, res, { id }) => ok(res, linkMyVideo(db, id, (await readJson(req)).file, { dir: myVideosDir })));
   router.get('/api/analytics/observations/:postId', (req, res, { postId }) => ok(res, { raw: db.all("SELECT metric, value, collected_at, post_age_hours, snapshot_label, source FROM metric_observations WHERE post_id = ? AND metric != 'retention_curve' ORDER BY collected_at DESC LIMIT 500", postId), unavailable: db.all('SELECT * FROM metric_unavailable WHERE post_id = ?', postId) }));
 
   router.get('/api/experiments', (req, res) => ok(res, db.all('SELECT * FROM experiments ORDER BY created_at DESC').map((e) => ({ ...e, variants: parseJson(e.variants_json, []), result: parseJson(e.result_json, null) }))));

@@ -7,7 +7,7 @@ import { PHONE_COOKIE, isPhonePublicPath, phoneBlocked } from './phone.js';
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8',
-  '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.ico': 'image/x-icon', '.mp4': 'video/mp4', '.mov': 'video/quicktime',
+  '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.ico': 'image/x-icon', '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm', '.webp': 'image/webp',
   '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.srt': 'text/plain; charset=utf-8', '.vtt': 'text/vtt; charset=utf-8', '.md': 'text/markdown; charset=utf-8', '.txt': 'text/plain; charset=utf-8',
   '.ttf': 'font/ttf', '.woff2': 'font/woff2',
 };
@@ -140,7 +140,11 @@ export function streamToFile(req, file, limit) {
 export function serveFile(req, res, file, root) {
   const resolved = path.resolve(file);
   const base = path.resolve(root) + path.sep;
-  if (!resolved.startsWith(base) || !fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) {
+  // The real path too: a symlink or junction inside a served folder must not reach files outside it.
+  const real = (p) => { try { return fs.realpathSync.native(p); } catch { return null; } };
+  const realRoot = real(root);
+  const inside = Boolean(realRoot) && resolved.startsWith(base) && Boolean(real(resolved)?.startsWith(realRoot + path.sep));
+  if (!inside || !fs.statSync(resolved).isFile()) {
     send(res, 404, { ok: false, data: null, error: { code: 'not_found', message: 'File not found' } });
     return;
   }

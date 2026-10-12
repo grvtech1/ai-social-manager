@@ -81,7 +81,9 @@ export async function render(el) {
     },
     // Posts made outside the app: paste the link, the app follows the numbers.
     async links() {
-      const list = await api('GET', '/api/tracked-links');
+      // The my-videos folder list is only for the Video file choice: Results still opens if it fails.
+      const [list, mine] = await Promise.all([api('GET', '/api/tracked-links'), api('GET', '/api/my-videos').catch(() => null)]);
+      const files = (mine?.videos ?? []).map((v) => v.name);
       mount(body, html`
         <p class="small muted">Videos you made outside the app and posted yourself. YouTube views, likes and comments refresh every morning from your Data API key; type the rest (stayed to watch, average viewed, Instagram numbers) from YouTube Studio or Instagram Insights. These stay out of the learning, which needs the app's own scripts.</p>
         <div class="card"><h2>Track a published post</h2><form id="trk-add" class="grid g4">
@@ -92,7 +94,7 @@ export async function render(el) {
           <div><button class="btn primary" type="submit">Track</button></div></form></div>
         ${list.length ? html`<div class="card"><div class="spread"><h2>Tracked posts (${list.length})</h2><button class="btn sm" data-refresh type="button">Refresh YouTube counts</button></div>
           <div class="table-wrap"><table><thead><tr><th>Post</th><th>Platform</th><th class="num">Views</th><th class="num">Stayed / skip</th><th class="num">Avg watched</th><th class="num">Likes</th><th class="num">Shares</th><th class="num">Follows / subs</th><th>Updated</th><th></th></tr></thead><tbody>
-            ${list.map((l) => html`<tr><td><a href="${l.url}" target="_blank" rel="noopener noreferrer">${l.title ?? l.remoteId}</a><div class="help">${l.publishedAt ? fmtDate(l.publishedAt, false) : 'date unknown'}${l.durationSeconds ? ` · ${num(l.durationSeconds, 0)} s` : ''}${l.unavailable.length ? html` · <span class="badge warn" title="${l.unavailable.map((u) => u.reason).join(' · ')}">check link</span>` : ''}</div></td>
+            ${list.map((l) => html`<tr><td><a href="${l.url}" target="_blank" rel="noopener noreferrer">${l.title ?? l.remoteId}</a><div class="help">${l.publishedAt ? fmtDate(l.publishedAt, false) : 'date unknown'}${l.durationSeconds ? ` · ${num(l.durationSeconds, 0)} s` : ''}${l.unavailable.length ? html` · <span class="badge warn" title="${l.unavailable.map((u) => u.reason).join(' · ')}">check link</span>` : ''}${l.videoFile ? html` · 🎬 ${l.videoFile}${mine && !files.includes(l.videoFile) ? html` <span class="badge warn">file not in folder</span>` : ''}` : ''}</div></td>
               <td>${l.platform}</td><td class="num">${num(l.latest.views?.value)}</td><td class="num">${stayedOrSkip(l)}</td><td class="num">${avgWatched(l)}</td>
               <td class="num">${num(l.latest.likes?.value)}</td><td class="num">${num(l.latest.shares?.value)}</td><td class="num">${num((l.platform === 'youtube' ? l.latest.subscribersGained : l.latest.follows)?.value)}</td>
               <td class="small">${ago(l.updatedAt)}</td><td><button class="btn sm ghost" data-numbers="${l.id}" type="button">Numbers…</button></td></tr>`)}
@@ -108,7 +110,7 @@ export async function render(el) {
         await api('POST', '/api/tracked-links/refresh');
       }, 'Refresh queued: reload this tab in a minute'));
       body.querySelectorAll('[data-numbers]').forEach((b) => {
-        b.onclick = () => trackedNumbers(list.find((l) => l.id === b.dataset.numbers), () => views.links());
+        b.onclick = () => trackedNumbers(list.find((l) => l.id === b.dataset.numbers), () => views.links(), mine);
       });
     },
     async experiments() {
@@ -187,11 +189,26 @@ function avgWatched(l) {
 }
 
 /** Type the numbers YouTube Studio / Instagram Insights show for one tracked post, or stop tracking it. */
-function trackedNumbers(link, refresh) {
+function trackedNumbers(link, refresh, mine) {
+  const names = (mine?.videos ?? []).map((v) => v.name);
+  const options = [{ value: '', label: '— none —' }, ...names.map((n) => ({ value: n, label: n })), ...(link.videoFile && !names.includes(link.videoFile) ? [{ value: link.videoFile, label: `${link.videoFile} (not in folder)` }] : [])];
+  const videoForm = mine ? html`<form id="trk-video" class="card"><h3>Video file (Home → Meri videos)</h3><div class="grid g2">${field({ label: 'Which video is this post?', name: 'file', type: 'select', value: link.videoFile ?? '', options, help: html`Files in <code>${mine.folder}</code>. YouTube and Instagram posts of the same video: pick the same file on both.` })}<div><button class="btn" type="submit">Save video</button></div></div></form>` : '';
   modal(`Numbers: ${link.title ?? link.remoteId}`, html`<p class="small"><a href="${link.url}" target="_blank" rel="noopener noreferrer">Open the post</a>, then its analytics (YouTube Studio → Analytics, or Instagram → Insights). Fill only what it shows; an empty box stays unknown.${link.platform === 'youtube' ? ' Views, likes and comments arrive every morning from your Data API key: type them only when no key is set.' : ''}</p>
+    ${videoForm}
     <form id="trk-numbers"><div class="grid g4">${link.fields.map((f) => field({ label: f.label, name: f.key, type: 'number', attrs: `min="0" step="any"${f.max ? ` max="${f.max}"` : ''}` }))}</div>
     <div class="spread"><button class="btn primary" type="submit">Save numbers</button><button class="btn sm ghost" data-remove type="button">Stop tracking this post</button></div></form>`.toString(), {
     onMount: (root, close) => {
+      const vf = root.querySelector('#trk-video');
+      if (vf) {
+        vf.onsubmit = (e) => {
+          e.preventDefault();
+          act(e.submitter, async () => {
+            await api('PUT', `/api/tracked-links/${link.id}/video`, { file: vf.querySelector('[name="file"]').value });
+            close();
+            await refresh();
+          }, 'Saved: Home → Meri videos shows this post');
+        };
+      }
       root.querySelector('#trk-numbers').onsubmit = (e) => {
         e.preventDefault();
         act(e.submitter, async () => {
