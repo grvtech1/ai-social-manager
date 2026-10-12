@@ -126,6 +126,80 @@ test('no fallback secrets → original no-credit error rethrown unchanged', asyn
   );
 });
 
+// Google retires Gemini models for new keys with a 404 whose body is a JSON *array* (12 Oct:
+// gemini-2.5-flash "is no longer available to new users", so every script failed).
+const retired = (model) => json(404, [{ error: { code: 404, message: `This model models/${model} is no longer available to new users.`, status: 'NOT_FOUND' } }]);
+
+const busy = () => json(503, [{ error: { code: 503, message: 'This model is currently experiencing high demand.', status: 'UNAVAILABLE' } }]);
+
+test('a retired Gemini model (404) → the call steps down to the next Gemini model', async (t) => {
+  const db = freshDb();
+  const settings = settingsFor(db, { ai: { ...OPENAI_PRIMARY.ai, fallbackModels: { gemini: 'gemini-2.5-flash', github: 'openai/gpt-4.1-mini' } } });
+  const secrets = mockSecrets({ openai_api_key: 'sk-primary', gemini_api_key: 'gemini-key' });
+  const models = [];
+  t.mock.method(globalThis, 'fetch', async (url, opts) => {
+    if (url.includes('127.0.0.1:9977')) return noCredit();
+    const model = JSON.parse(opts.body).model;
+    models.push(model);
+    return model === 'gemini-2.5-flash' ? retired(model) : goodResp();
+  });
+  const res = await structuredCall(callArgs(db, settings, secrets));
+  assert.equal(res.provider, 'gemini');
+  assert.deepEqual(models, ['gemini-2.5-flash', 'gemini-3.7-flash']);
+});
+
+test('Gemini 3.8 Flash busy (503) → 3.7 Flash answers', async (t) => {
+  const db = freshDb();
+  const settings = settingsFor(db, OPENAI_PRIMARY);
+  const secrets = mockSecrets({ openai_api_key: 'sk-primary', gemini_api_key: 'gemini-key' });
+  const models = [];
+  t.mock.method(globalThis, 'fetch', async (url, opts) => {
+    if (url.includes('127.0.0.1:9977')) return noCredit();
+    const model = JSON.parse(opts.body).model;
+    models.push(model);
+    return model === 'gemini-3.8-flash' ? busy() : goodResp();
+  });
+  const res = await structuredCall(callArgs(db, settings, secrets));
+  assert.equal(res.provider, 'gemini');
+  assert.deepEqual(models, ['gemini-3.8-flash', 'gemini-3.7-flash']);
+});
+
+test("primary model missing or not allowed for the key (404) → Gemini answers", async (t) => {
+  const db = freshDb();
+  const settings = settingsFor(db, OPENAI_PRIMARY);
+  const secrets = mockSecrets({ openai_api_key: 'sk-primary', gemini_api_key: 'gemini-key' });
+  t.mock.method(globalThis, 'fetch', makeFetch([
+    ['127.0.0.1:9977', () => json(404, { error: { message: 'The model `gpt-6` does not exist or you do not have access to it.', code: 'model_not_found' } })],
+    ['generativelanguage.googleapis.com', goodResp],
+  ]));
+  const res = await structuredCall(callArgs(db, settings, secrets));
+  assert.equal(res.provider, 'gemini');
+});
+
+test('the default Gemini fallback model is gemini-3.8-flash', () => {
+  const db = freshDb();
+  assert.equal(settingsFor(db).ai.fallbackModels.gemini, 'gemini-3.8-flash');
+});
+
+test('every fallback fails → the error keeps the primary code but names why the fallback failed', async (t) => {
+  const db = freshDb();
+  const settings = settingsFor(db, OPENAI_PRIMARY);
+  const secrets = mockSecrets({ openai_api_key: 'sk-primary', gemini_api_key: 'gemini-key' });
+  t.mock.method(globalThis, 'fetch', async (url, opts) => (url.includes('127.0.0.1:9977') ? noCredit() : retired(JSON.parse(opts.body).model)));
+  await assert.rejects(
+    () => structuredCall(callArgs(db, settings, secrets)),
+    (err) => {
+      assert.equal(err.code, 'ai_no_credit', 'primary code preserved');
+      assert.match(err.message, /free fallback also failed/i);
+      assert.match(err.message, /gemini/i);
+      assert.match(err.message, /no longer available/i, "Google's own reason reaches the screen");
+      assert.doesNotMatch(err.hint ?? '', /paste your free Gemini API key/i, 'no advice to add a key that is already there');
+      assert.doesNotMatch(`${err.message} ${err.hint}`, /gemini-key/, 'the key never appears');
+      return true;
+    }
+  );
+});
+
 test('provider template + Gemini secret stored → Gemini used directly', async (t) => {
   const db = freshDb();
   // provider stays 'template' (the default)

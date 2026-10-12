@@ -8,7 +8,11 @@ const FREE_HINT = 'Go to Setup → Secrets → paste your free Gemini API key (f
 /** What a refusing provider said (OpenAI-style { error: { type, code, message } }), never echoing the key. */
 async function refusal(res, apiKey) {
   let error = {};
-  try { error = (await res.json())?.error ?? {}; } catch { /* not JSON */ }
+  try {
+    const body = await res.json();
+    // Google's OpenAI-compatible endpoint wraps errors in an array: [{ "error": { ... } }].
+    error = (Array.isArray(body) ? body[0] : body)?.error ?? {};
+  } catch { /* not JSON */ }
   const said = String(error.message ?? '').split(apiKey || '\u0000').join('[key]').slice(0, 300);
   return { type: String(error.type ?? ''), code: String(error.code ?? ''), said };
 }
@@ -61,7 +65,10 @@ export async function openaiCompatibleStructured({ baseUrl, apiKey, model, syste
   }
   if (res.status === 401 || res.status === 403) throw new MissingRequirementError('The provider rejected the API key', 'Update it in Setup → Secrets.');
   if (res.status === 429) await throwTooMany(res, baseUrl, apiKey);
-  if (res.status >= 500) throw new IntegrationError(`Provider returned HTTP ${res.status}`, { retryable: true, status: res.status });
+  if (res.status >= 500) {
+    const { said } = await refusal(res, apiKey);
+    throw new IntegrationError(`Provider returned HTTP ${res.status}${said ? `: ${said}` : ''}`, { retryable: true, status: res.status });
+  }
   if (!res.ok) {
     const { said } = await refusal(res, apiKey);
     throw new IntegrationError(`Provider returned HTTP ${res.status}${said ? `: ${said}` : ''}`, { status: res.status });

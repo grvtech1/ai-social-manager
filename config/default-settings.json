@@ -233,7 +233,7 @@
     "cacheResponses": true,
     "freeFallbacks": true,
     "fallbackModels": {
-      "gemini": "gemini-2.5-flash",
+      "gemini": "gemini-3.8-flash",
       "github": "openai/gpt-4.1-mini"
     }
   },

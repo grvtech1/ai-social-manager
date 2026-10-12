@@ -62,6 +62,7 @@ const SECTIONS = {
     ['ai.openaiCompatible.inputPerMTok', 'Input $ / million tokens', 'number'], ['ai.openaiCompatible.outputPerMTok', 'Output $ / million tokens', 'number'],
     ['ai.cacheResponses', 'Cache identical AI requests', 'checkbox'],
     ['ai.freeFallbacks', 'Free fallbacks: Gemini / GitHub Models', 'checkbox', 'Main AI ka credit khatam ho to free Gemini / GitHub Models use karo — key Secrets mein daalo'],
+    ['ai.fallbackModels.gemini', 'Free fallback: Gemini model', 'text', 'Default gemini-3.8-flash. Busy ho ya band ho jaaye to app khud gemini-3.7-flash, phir gemini-flash-latest try karta hai.'],
     ['budget.dailyUsd', 'Daily spending limit (USD)', 'number'], ['budget.monthlyUsd', 'Monthly spending limit (USD)', 'number'], ['budget.perJobMaxUsd', 'Per-job cap (USD)', 'number'],
   ],
   community: [

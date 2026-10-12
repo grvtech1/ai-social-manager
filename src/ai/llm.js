@@ -13,12 +13,15 @@ const EFFORT_FACTOR = { low: 1.3, medium: 2, high: 3, xhigh: 4, max: 5 };
 
 // Free providers tried in order when the primary is unavailable. Each is used only if its secret
 // is present; a provider's key is never sent to another provider's URL.
+// Gemini models step down when one is busy (503), rate-limited or retired (404): Google retired
+// gemini-2.5-flash for new keys (12 Oct), and the newest Flash is often "high demand" at first.
 const FREE_FALLBACK_DEFS = Object.freeze([
   {
     provider: 'gemini',
     secretName: 'gemini_api_key',
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/',
-    defaultModel: 'gemini-2.5-flash',
+    defaultModel: 'gemini-3.8-flash',
+    backupModels: ['gemini-3.7-flash', 'gemini-flash-latest'],
     modelKey: 'gemini',
   },
   {
@@ -36,7 +39,9 @@ function isFallbackTrigger(err) {
     err.code === 'ai_no_credit' ||
     err.code === 'ai_rate_limited' ||
     (err.code === 'missing_requirement' && /API key|rejected/.test(err.message)) ||
-    (err.code === 'integration_error' && Boolean(err.retryable))
+    (err.code === 'integration_error' && Boolean(err.retryable)) ||
+    // The chosen model does not exist or this key may not use it (12 Oct: "gpt-6 ... no access").
+    (err.code === 'integration_error' && err.status === 404)
   );
 }
 
@@ -88,36 +93,47 @@ async function tryFreeFallbacks({ db, secrets, settings, task, system, user, sch
   }
 
   let lastErr = originalError;
+  const failures = [];
   for (const fb of fallbacks) {
-    // Each fallback has its own cache bucket (provider+model are part of the key).
-    const cacheKey = sha256(canonicalJson({ provider: fb.provider, model: fb.model, system, user, schemaName }));
-    if (settings.ai.cacheResponses) {
-      const hit = db.get('SELECT response_json FROM ai_cache WHERE key = ?', cacheKey);
-      if (hit) {
-        const parsed = schema.safeParse(JSON.parse(hit.response_json));
-        if (parsed.success) {
-          recordCost(db, settings, { provider: fb.provider, operation: `${task} (cached)`, model: fb.model, estimatedUsd: 0, actualUsd: 0, jobId, contentId, cached: true });
-          return { data: parsed.data, provider: fb.provider, model: fb.model, cached: true, usd: 0 };
+    // The chosen model first, then this provider's backups (only for busy / limited / retired models).
+    for (const model of [...new Set([fb.model, ...(fb.backupModels ?? [])])]) {
+      // Each model has its own cache bucket (provider+model are part of the key).
+      const cacheKey = sha256(canonicalJson({ provider: fb.provider, model, system, user, schemaName }));
+      if (settings.ai.cacheResponses) {
+        const hit = db.get('SELECT response_json FROM ai_cache WHERE key = ?', cacheKey);
+        if (hit) {
+          const parsed = schema.safeParse(JSON.parse(hit.response_json));
+          if (parsed.success) {
+            recordCost(db, settings, { provider: fb.provider, operation: `${task} (cached)`, model, estimatedUsd: 0, actualUsd: 0, jobId, contentId, cached: true });
+            return { data: parsed.data, provider: fb.provider, model, cached: true, usd: 0 };
+          }
         }
       }
-    }
 
-    try {
-      // Only this fallback's own key is sent to this fallback's URL.
-      const apiKey = await secrets.get(fb.secretName);
-      const result = await openaiCompatibleStructured({ baseUrl: fb.baseUrl, apiKey, model: fb.model, system, user, schema });
-      recordCost(db, settings, { provider: fb.provider, operation: task, model: result.model ?? fb.model, units: result.usage, estimatedUsd: 0, actualUsd: 0, jobId, contentId });
-      if (settings.ai.cacheResponses) {
-        db.run('INSERT OR REPLACE INTO ai_cache (key, provider, model, response_json, created_at) VALUES (?, ?, ?, ?, ?)', cacheKey, fb.provider, result.model ?? fb.model, JSON.stringify(result.data), nowIso());
+      try {
+        // Only this fallback's own key is sent to this fallback's URL.
+        const apiKey = await secrets.get(fb.secretName);
+        const result = await openaiCompatibleStructured({ baseUrl: fb.baseUrl, apiKey, model, system, user, schema });
+        recordCost(db, settings, { provider: fb.provider, operation: task, model: result.model ?? model, units: result.usage, estimatedUsd: 0, actualUsd: 0, jobId, contentId });
+        if (settings.ai.cacheResponses) {
+          db.run('INSERT OR REPLACE INTO ai_cache (key, provider, model, response_json, created_at) VALUES (?, ?, ?, ?, ?)', cacheKey, fb.provider, result.model ?? model, JSON.stringify(result.data), nowIso());
+        }
+        return { data: result.data, provider: fb.provider, model: result.model ?? model, cached: false, usd: 0 };
+      } catch (err) {
+        lastErr = err;
+        failures.push(`${fb.provider} ${model}: ${String(err.message).slice(0, 160)}`);
+        // Another model of the same provider can help only when this one is busy, limited or retired.
+        if (!(err.status === 404 || err.retryable || err.code === 'ai_rate_limited')) break;
       }
-      return { data: result.data, provider: fb.provider, model: result.model ?? fb.model, cached: false, usd: 0 };
-    } catch (err) {
-      lastErr = err;
-      // Continue to the next fallback.
     }
   }
 
-  // All fallbacks exhausted: rethrow the original primary error (unchanged, for friendly UI messages).
+  // All fallbacks exhausted: keep the primary error's code (the UI and retries depend on it), but say
+  // why the free fallback failed too — "paste your Gemini key" is wrong advice when the key is there.
+  if (originalError && failures.length) {
+    originalError.message = `${originalError.message}. The free fallback also failed — ${failures.join('; ')}`;
+    originalError.hint = 'The free key is stored, but its model call failed (reason above). Check Setup → AI → free fallback model, or try again later if the model is busy.';
+  }
   throw originalError ?? lastErr;
 }
 
