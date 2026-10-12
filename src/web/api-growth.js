@@ -10,7 +10,7 @@ import { enqueue } from '../jobs/queue.js';
 import { analyzeExperiment, createExperiment, dashboardSummary, upsertLearning, weeklyReport } from '../analytics/learning.js';
 import { importMetricsCsv, retentionCurve } from '../analytics/collect.js';
 import { numbersDue, recordNumbers, verifyYoutubePost } from '../analytics/manual-numbers.js';
-import { addTrackedLink, listTrackedLinks, recordTrackedNumbers, removeTrackedLink } from '../analytics/tracked-links.js';
+import { addTrackedLink, listTrackedLinks, recordTrackedNumbers, removeTrackedLink, trackedRefreshSources } from '../analytics/tracked-links.js';
 import { linkMyVideo, listMyVideos, MY_VIDEOS_FOLDER } from '../analytics/my-videos.js';
 import { createYoutubePublic } from '../research/youtube-public.js';
 import { getItem } from '../content/store.js';
@@ -127,8 +127,9 @@ export function registerGrowth(router, ctx) {
   router.get('/api/tracked-links', (req, res) => ok(res, listTrackedLinks(db)));
   router.post('/api/tracked-links', async (req, res) => ok(res, addTrackedLink(db, await readJson(req)), 201));
   // At most one manual refresh per hour: extra clicks reuse it instead of spending more API quota.
+  router.get('/api/tracked-links/sources', (req, res) => ok(res, trackedRefreshSources(db, secrets)));
   router.post('/api/tracked-links/refresh', (req, res) => ok(res, enqueue(db, { type: 'analytics.tracked_refresh', idempotencyKey: `tracked:manual:${new Date().toISOString().slice(0, 13)}`, maxAttempts: 1 })));
-  router.post('/api/tracked-links/:id/numbers', async (req, res, { id }) => ok(res, recordTrackedNumbers(db, id, await readJson(req)), 201));
+  router.post('/api/tracked-links/:id/numbers', async (req, res, { id }) => ok(res, recordTrackedNumbers(db, id, { values: (await readJson(req)).values, ages: getSettings().analytics.snapshotAgesHours ?? [] }), 201));
   router.del('/api/tracked-links/:id', (req, res, { id }) => ok(res, removeTrackedLink(db, id)));
   // Meri videos (Home): whatever is in data/uploads/my-videos, with the numbers of the posts that name a file.
   const myVideosDir = path.join(paths.uploads, MY_VIDEOS_FOLDER);

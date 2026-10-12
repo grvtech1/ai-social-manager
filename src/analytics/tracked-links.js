@@ -7,8 +7,11 @@
 import { conflict, invalid, notFound } from '../core/errors.js';
 import { hoursBetween, newId, nowIso } from '../core/util.js';
 import { createYoutubePublic } from '../research/youtube-public.js';
+import { youtubeAccessToken, youtubeVideoMetrics } from '../publishing/youtube.js';
+import { instagramInsights, instagramRecentMedia, instagramToken } from '../publishing/instagram.js';
+import { getAccount } from '../publishing/oauth.js';
 import { parsePostUrl } from '../publishing/post-url.js';
-import { NUMBER_FIELDS, parseNumberValues } from './manual-numbers.js';
+import { NUMBER_FIELDS, openCheckIn, parseNumberValues } from './manual-numbers.js';
 
 const CANONICAL_URL = {
   youtube: (id) => `https://www.youtube.com/shorts/${id}`,
@@ -76,13 +79,15 @@ export function listTrackedLinks(db) {
 }
 
 /** The numbers you typed from YouTube Studio / Instagram Insights for one tracked link. */
-export function recordTrackedNumbers(db, id, { values = {} } = {}) {
+export function recordTrackedNumbers(db, id, { values = {}, ages = [] } = {}) {
   const link = getRow(db, id);
   const rows = parseNumberValues(link.platform, values);
   const age = link.published_at ? hoursBetween(link.published_at, new Date()) : null;
+  // Typed while a check-in is open (24 h, 72 h, 7 days): the numbers answer it, so it closes.
+  const label = (age !== null && openCheckIn(ages, age)) || 'manual';
   db.tx(() => {
     for (const r of rows) {
-      db.run('INSERT INTO metric_observations (post_id, platform, metric, value, collected_at, post_age_hours, snapshot_label, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', id, link.platform, r.metric, r.value, nowIso(), age, 'manual', 'manual_form');
+      db.run('INSERT INTO metric_observations (post_id, platform, metric, value, collected_at, post_age_hours, snapshot_label, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', id, link.platform, r.metric, r.value, nowIso(), age, label, 'manual_form');
     }
     db.run('UPDATE tracked_links SET updated_at = ? WHERE id = ?', nowIso(), id);
   });
@@ -125,13 +130,145 @@ export async function refreshTrackedYoutube(db, statsLookup) {
   return { updated, missing };
 }
 
-/** The daily job: needs the Data API key (Setup → Secrets) and at least one tracked YouTube link. */
+function storeApiNumbers(db, link, platform, values, label = 'daily') {
+  const age = link.published_at ? hoursBetween(link.published_at, new Date()) : null;
+  db.tx(() => {
+    for (const [metric, value] of Object.entries(values).filter(([, v]) => Number.isFinite(v))) {
+      db.run('INSERT INTO metric_observations (post_id, platform, metric, value, collected_at, post_age_hours, snapshot_label, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', link.id, platform, metric, value, nowIso(), age, label, 'api');
+    }
+    db.run('UPDATE tracked_links SET updated_at = ? WHERE id = ?', nowIso(), link.id);
+  });
+}
+
+const markUnavailable = (db, link, metric, reason) =>
+  db.run('INSERT OR REPLACE INTO metric_unavailable (post_id, platform, metric, reason, checked_at) VALUES (?, ?, ?, ?, ?)', link.id, link.platform, metric, String(reason).slice(0, 300), nowIso());
+
+/**
+ * Instagram insights of tracked Reels (needs Instagram connected in Publishing). `lookup.media()` =
+ * your recent media ({ id, shortcode, permalink }), asked once; `lookup.insights(mediaId)` =
+ * { values, unavailable } with Instagram's own metric names (watch time in ms, like typed numbers).
+ */
+export async function refreshTrackedInstagram(db, lookup) {
+  const links = db.all("SELECT * FROM tracked_links WHERE platform = 'instagram' ORDER BY created_at");
+  if (!links.length) return { updated: 0, missing: [] };
+  const media = await lookup.media();
+  const idFor = (code) => media.find((m) => m.shortcode === code || String(m.permalink ?? '').includes(`/${code}/`))?.id ?? null;
+  let updated = 0;
+  const missing = [];
+  for (const link of links) {
+    const mediaId = idFor(link.remote_id);
+    if (!mediaId) {
+      missing.push(link.id);
+      markUnavailable(db, link, '*', 'This Reel is not in the connected Instagram account\'s recent media (another account, or older than its last 200 posts): type its numbers instead');
+      continue;
+    }
+    const { values, unavailable } = await lookup.insights(mediaId);
+    storeApiNumbers(db, link, 'instagram', values);
+    db.run("DELETE FROM metric_unavailable WHERE post_id = ? AND metric = '*'", link.id);
+    for (const [metric, reason] of Object.entries(unavailable ?? {})) markUnavailable(db, link, metric, reason);
+    updated += 1;
+  }
+  return { updated, missing };
+}
+
+/**
+ * YouTube Analytics for tracked videos (needs the channel connected in Publishing): average % viewed,
+ * average duration, shares, subscribers. `metricsFor(videoId, startDate)` = YouTube Analytics values.
+ * "Stayed to watch" is not in the API: that one stays typed from Studio.
+ */
+export async function refreshTrackedYoutubeAnalytics(db, metricsFor) {
+  const links = db.all("SELECT * FROM tracked_links WHERE platform = 'youtube' ORDER BY created_at");
+  let updated = 0;
+  const missing = [];
+  for (const link of links) {
+    const startDate = (link.published_at ?? link.created_at).slice(0, 10);
+    try {
+      const values = await metricsFor(link.remote_id, startDate);
+      if (!Object.keys(values ?? {}).length) {
+        markUnavailable(db, link, 'analytics', 'YouTube Analytics has no rows for this video yet (it lags a day or two)');
+        continue;
+      }
+      storeApiNumbers(db, link, 'youtube', values);
+      db.run("DELETE FROM metric_unavailable WHERE post_id = ? AND metric = 'analytics'", link.id);
+      updated += 1;
+    } catch (err) {
+      if (err.code === 'missing_requirement') throw err; // the connection itself is broken: say so once
+      missing.push(link.id);
+      markUnavailable(db, link, 'analytics', `YouTube Analytics refused this video (${String(err.message).slice(0, 120)}): only videos of the connected channel have analytics`);
+    }
+  }
+  return { updated, missing };
+}
+
+/** What the daily refresh can use right now (for the Published links screen). */
+export function trackedRefreshSources(db, secrets) {
+  return {
+    youtubeKey: Boolean(secrets?.has?.('youtube_api_key')),
+    youtubeConnected: getAccount(db, 'youtube').status === 'connected',
+    instagramConnected: getAccount(db, 'instagram').status === 'connected',
+  };
+}
+
+/**
+ * The daily job (07:00, or Refresh numbers in Published links). Each source runs when it can and
+ * says why when it cannot: YouTube public counts (Data API key), YouTube Analytics (channel
+ * connected), Instagram insights (Instagram connected).
+ */
 export async function refreshTrackedLinksJob({ db, secrets, settings, log = () => {} }) {
-  if (!secrets?.has('youtube_api_key')) return { skipped: 'no YouTube Data API key' };
-  if (!db.get("SELECT id FROM tracked_links WHERE platform = 'youtube' LIMIT 1")) return { skipped: 'no tracked YouTube links' };
-  const yt = createYoutubePublic({ db, apiKey: await secrets.get('youtube_api_key'), timeZone: settings.publishing.timezone });
-  const result = await refreshTrackedYoutube(db, (ids) => yt.videoStats(ids));
-  log(`Tracked links: YouTube counts for ${result.updated} video(s)${result.missing.length ? `, ${result.missing.length} not returned` : ''}`);
+  const has = (platform) => Boolean(db.get('SELECT id FROM tracked_links WHERE platform = ? LIMIT 1', platform));
+  const src = trackedRefreshSources(db, secrets);
+  const sources = [];
+  if (has('youtube')) {
+    sources.push(['youtube', src.youtubeKey ? async () => {
+      const yt = createYoutubePublic({ db, apiKey: await secrets.get('youtube_api_key'), timeZone: settings.publishing.timezone });
+      const r = await refreshTrackedYoutube(db, (ids) => yt.videoStats(ids));
+      log(`Tracked links: YouTube counts for ${r.updated} video(s)${r.missing.length ? `, ${r.missing.length} not returned` : ''}`);
+      return r;
+    } : 'no YouTube Data API key (Setup → Secrets): views, likes and comments are not refreshed']);
+    sources.push(['youtubeAnalytics', src.youtubeConnected ? async () => {
+      const accessToken = await youtubeAccessToken({ db, secrets });
+      const endDate = new Date().toISOString().slice(0, 10);
+      // Views already come from the public counts when the key is set: stored once, not twice a day.
+      const r = await refreshTrackedYoutubeAnalytics(db, async (videoId, startDate) => {
+        const { views, ...rest } = await youtubeVideoMetrics({ accessToken, videoId, startDate, endDate });
+        return src.youtubeKey ? rest : { views, ...rest };
+      });
+      log(`Tracked links: YouTube Analytics for ${r.updated} video(s)`);
+      return r;
+    } : 'YouTube channel is not connected (Publishing → Accounts): averages and shares are typed from Studio']);
+  }
+  if (has('instagram')) {
+    sources.push(['instagram', src.instagramConnected ? async () => {
+      const t = await instagramToken({ db, secrets });
+      const version = settings.publishing.instagram.graphVersion;
+      const r = await refreshTrackedInstagram(db, {
+        media: () => instagramRecentMedia({ token: t.access_token, version, userId: t.user_id }),
+        insights: (mediaId) => instagramInsights({ token: t.access_token, version, mediaId }),
+      });
+      log(`Tracked links: Instagram insights for ${r.updated} Reel(s)${r.missing.length ? `, ${r.missing.length} not found` : ''}`);
+      return r;
+    } : 'Instagram is not connected (Publishing → Instagram): its numbers are typed from Insights']);
+  }
+  if (!sources.length) return { skipped: 'no tracked links yet' };
+  // Each source on its own: an expired YouTube login must not stop the Instagram numbers.
+  const result = {};
+  const failures = [];
+  for (const [name, run] of sources) {
+    if (typeof run === 'string') {
+      result[name] = { skipped: run };
+      continue;
+    }
+    try {
+      result[name] = await run();
+    } catch (err) {
+      result[name] = { error: String(err.message).slice(0, 300) };
+      failures.push(`${name}: ${err.message}`);
+      log(`Tracked links: ${name} failed: ${err.message}`, null, 'warn');
+    }
+  }
+  const ran = Object.values(result).filter((r) => !r.skipped);
+  // Every source that could run failed: fail the job so the failure alert (Telegram) says so.
+  if (ran.length && ran.every((r) => r.error)) throw new Error(`Refreshing tracked links failed: ${failures.join('; ')}`.slice(0, 600));
   return result;
 }
 

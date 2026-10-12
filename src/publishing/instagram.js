@@ -118,6 +118,20 @@ export async function instagramMedia({ token, version, mediaId }) {
 }
 
 /** Map a post's shortcode (from its URL) to the media ID the insights API needs. */
+/** Your recent media ({ id, shortcode, permalink }), newest first: up to maxPages × 50 posts. */
+export async function instagramRecentMedia({ token, version, userId, maxPages = 4 }) {
+  const media = [];
+  let after = null;
+  for (let page = 0; page < maxPages; page += 1) {
+    const r = await request(`${GRAPH}/${version}/${userId}/media?fields=id,shortcode,permalink&limit=50${after ? `&after=${encodeURIComponent(after)}` : ''}&access_token=${encodeURIComponent(token)}`);
+    if (!r.ok) throw graphError(r, 'media list');
+    media.push(...(r.json?.data ?? []));
+    after = r.json?.paging?.cursors?.after;
+    if (!after || !r.json?.paging?.next) break;
+  }
+  return media;
+}
+
 export async function instagramResolveShortcode({ token, version, userId, shortcode, maxPages = 4 }) {
   let after = null;
   for (let page = 0; page < maxPages; page += 1) {

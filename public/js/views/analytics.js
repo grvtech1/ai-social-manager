@@ -82,7 +82,7 @@ export async function render(el) {
     // Posts made outside the app: paste the link, the app follows the numbers.
     async links() {
       // The my-videos folder list is only for the Video file choice: Results still opens if it fails.
-      const [list, mine] = await Promise.all([api('GET', '/api/tracked-links'), api('GET', '/api/my-videos').catch(() => null)]);
+      const [list, mine, src] = await Promise.all([api('GET', '/api/tracked-links'), api('GET', '/api/my-videos').catch(() => null), api('GET', '/api/tracked-links/sources').catch(() => null)]);
       const files = (mine?.videos ?? []).map((v) => v.name);
       mount(body, html`
         <p class="small muted">Videos you made outside the app and posted yourself. YouTube views, likes and comments refresh every morning from your Data API key; type the rest (stayed to watch, average viewed, Instagram numbers) from YouTube Studio or Instagram Insights. These stay out of the learning, which needs the app's own scripts.</p>
@@ -92,7 +92,8 @@ export async function render(el) {
           ${field({ label: 'Title (optional)', name: 'title' })}
           ${field({ label: 'Posted on (optional)', name: 'publishedAt', type: 'date' })}
           <div><button class="btn primary" type="submit">Track</button></div></form></div>
-        ${list.length ? html`<div class="card"><div class="spread"><h2>Tracked posts (${list.length})</h2><button class="btn sm" data-refresh type="button">Refresh YouTube counts</button></div>
+        ${list.length ? html`<div class="card"><div class="spread"><h2>Tracked posts (${list.length})</h2><button class="btn sm" data-refresh type="button">Refresh numbers</button></div>
+          ${src ? html`<p class="small">Apne aap aate hain: ${src.youtubeKey ? '✓' : '✗'} YouTube views/likes (Data API key) · ${src.youtubeConnected ? '✓' : '✗'} YouTube avg % viewed, shares (channel connected) · ${src.instagramConnected ? '✓' : '✗'} Instagram views, reach, skip rate, saves (Instagram connected). ✗ wale Publishing → Accounts mein jodo, ya Numbers… mein type karo. "Stayed to watch" sirf Studio se type hota hai.</p>` : ''}
           <div class="table-wrap"><table><thead><tr><th>Post</th><th>Platform</th><th class="num">Views</th><th class="num">Stayed / skip</th><th class="num">Avg watched</th><th class="num">Likes</th><th class="num">Shares</th><th class="num">Follows / subs</th><th>Updated</th><th></th></tr></thead><tbody>
             ${list.map((l) => html`<tr><td><a href="${l.url}" target="_blank" rel="noopener noreferrer">${l.title ?? l.remoteId}</a><div class="help">${l.publishedAt ? fmtDate(l.publishedAt, false) : 'date unknown'}${l.durationSeconds ? ` · ${num(l.durationSeconds, 0)} s` : ''}${l.unavailable.length ? html` · <span class="badge warn" title="${l.unavailable.map((u) => u.reason).join(' · ')}">check link</span>` : ''}${l.videoFile ? html` · 🎬 ${l.videoFile}${mine && !files.includes(l.videoFile) ? html` <span class="badge warn">file not in folder</span>` : ''}` : ''}</div></td>
               <td>${l.platform}</td><td class="num">${num(l.latest.views?.value)}</td><td class="num">${stayedOrSkip(l)}</td><td class="num">${avgWatched(l)}</td>
@@ -108,7 +109,7 @@ export async function render(el) {
       };
       body.querySelector('[data-refresh]')?.addEventListener('click', (e) => act(e.currentTarget, async () => {
         await api('POST', '/api/tracked-links/refresh');
-      }, 'Refresh queued: reload this tab in a minute'));
+      }, 'Refresh queued: numbers update in about a minute (reload this tab)'));
       body.querySelectorAll('[data-numbers]').forEach((b) => {
         b.onclick = () => trackedNumbers(list.find((l) => l.id === b.dataset.numbers), () => views.links(), mine);
       });

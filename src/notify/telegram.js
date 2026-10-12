@@ -120,6 +120,9 @@ export function createTelegramService({ db, secrets, getSettings, log, client = 
         events.push({ kind: 'post', platform: p.platform, state: p.state, error: p.last_error, title: p.title });
       }
     }
+    for (const r of db.all("SELECT data_json FROM reports WHERE kind = 'numbers_due' AND created_at > ? AND created_at <= ?", since, until)) {
+      events.push({ kind: 'numbers_due', items: parseJson(r.data_json, {}).items ?? [] });
+    }
     for (const b of db.all("SELECT data_json FROM reports WHERE kind = 'weekly_bundle' AND created_at > ? AND created_at <= ?", since, until)) {
       events.push({ kind: 'bundle', ...parseJson(b.data_json, {}) });
     }

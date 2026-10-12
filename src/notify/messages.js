@@ -54,6 +54,11 @@ export function alertText(events) {
     if (ev.kind === 'qc_fail') lines.push(`⛔ QC blocked <b>${e(ev.title)}</b>: ${e(clip(ev.reasons, 220))}`);
     if (ev.kind === 'post') lines.push(`⚠️ ${ev.platform} post for <b>${e(ev.title)}</b> is ${ev.state.replace(/_/g, ' ')}: ${e(clip(ev.error ?? '', 200))}`);
     if (ev.kind === 'bundle') lines.push(`📦 Weekly bundle ready: <b>${ev.videos}</b> video(s) for ${ev.start} → ${ev.end}${ev.problems?.length ? ` (${ev.problems.length} could not be exported)` : ''}.\nOpen WEEK_PLAN.md in ${e(ev.dir)} and schedule them natively (~15 min).`);
+    if (ev.kind === 'numbers_due' && ev.items.length) {
+      const rows = ev.items.slice(0, 8).map((i) => `• <b>${e(clip(i.title, 70))}</b> (${e(i.platform)}, ${e(i.label)}): ${e(i.missing.join(', '))}`);
+      const more = ev.items.length > rows.length ? `\n…aur ${ev.items.length - rows.length}` : '';
+      lines.push(`📊 <b>Numbers bharne ka time</b> (${ev.items.length}):\n${rows.join('\n')}${more}\nApp → ${e(ev.items[0].where)} (Studio / Insights se dekh kar).`);
+    }
     if (ev.kind === 'published')lines.push(`✅ Published on ${ev.platform}: <b>${e(ev.title)}</b>${ev.url ? `\n${e(ev.url)}` : ''}`);
   }
   return clip(lines.join('\n\n'), TEXT_MAX);

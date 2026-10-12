@@ -10,6 +10,7 @@ import { approve, currentVersion, getItem, latestQc, latestRender } from '../con
 import { publishPost, reconcilePost, schedulePublishing, verifyScheduledPost } from '../publishing/publisher.js';
 import { collectSnapshot } from '../analytics/collect.js';
 import { refreshTrackedLinksJob } from '../analytics/tracked-links.js';
+import { numbersReminderJob } from '../analytics/numbers-reminder.js';
 import { analyzeExperiment, weeklyReport } from '../analytics/learning.js';
 import { fetchComments, sendReply } from '../community/comments.js';
 import { createBackup, verifyBackup } from '../ops/backup.js';
@@ -127,6 +128,7 @@ export function createHandlers({ db, secrets, getSettings }) {
     'publish.verify': ({ postId }, ctx) => verifyScheduledPost({ db, secrets, settings: getSettings(), postId, log: ctx.log }),
     'analytics.collect': ({ postId, label }, ctx) => collectSnapshot({ db, secrets, settings: getSettings(), postId, label, log: ctx.log }),
     'analytics.tracked_refresh': (_, ctx) => refreshTrackedLinksJob({ db, secrets, settings: getSettings(), log: ctx.log }),
+    'analytics.numbers_reminder': () => numbersReminderJob({ db, settings: getSettings(), secrets }),
 
     'experiments.analyze': () => {
       const ids = db.all("SELECT id FROM experiments WHERE status IN ('planned', 'running')").map((e) => e.id);

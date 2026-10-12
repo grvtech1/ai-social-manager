@@ -5,10 +5,11 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { freshDb } from './helpers.js';
+import { freshDb, settingsFor } from './helpers.js';
 import { parsePostUrl } from '../src/publishing/post-url.js';
-import { addTrackedLink, listTrackedLinks, recordTrackedNumbers, refreshTrackedYoutube, removeTrackedLink } from '../src/analytics/tracked-links.js';
+import { addTrackedLink, listTrackedLinks, recordTrackedNumbers, refreshTrackedInstagram, refreshTrackedLinksJob, refreshTrackedYoutube, refreshTrackedYoutubeAnalytics, removeTrackedLink, trackedRefreshSources } from '../src/analytics/tracked-links.js';
 import { linkMyVideo, listMyVideos } from '../src/analytics/my-videos.js';
+import { saveAccount } from '../src/publishing/oauth.js';
 import { ffmpeg, ffmpegVersion } from '../src/media/ffmpeg.js';
 
 const daysAgo = (d) => new Date(Date.now() - d * 86_400_000).toISOString();
@@ -91,6 +92,64 @@ test('the daily YouTube refresh stores public counts, fills missing details and 
   assert.equal(rows[a.id].latest.likes, undefined, 'hidden likes stay unknown');
   assert.match(rows[gone.id].unavailable[0].reason, /did not return/);
   assert.deepEqual(rows[ig.id].latest, {});
+});
+
+test('Instagram (account connected): each tracked Reel is found in your recent media and its insights are stored', async () => {
+  const db = freshDb();
+  const a = addTrackedLink(db, { platform: 'instagram', url: 'https://www.instagram.com/reel/DeUJmQozKcv/', publishedAt: daysAgo(2) });
+  const b = addTrackedLink(db, { platform: 'instagram', url: 'https://www.instagram.com/aipop_up/reel/DeTP5uzxPrg/' });
+  const other = addTrackedLink(db, { platform: 'instagram', url: 'https://www.instagram.com/reel/Dd_mozRh8jP/' });
+  addTrackedLink(db, { platform: 'youtube', url: 'https://youtu.be/jw7HvZxOH3Y' });
+  let mediaCalls = 0;
+  const lookup = {
+    media: async () => {
+      mediaCalls += 1;
+      return [{ id: '1801', shortcode: 'DeUJmQozKcv' }, { id: '1802', permalink: 'https://www.instagram.com/reel/DeTP5uzxPrg/' }];
+    },
+    insights: async (mediaId) => (mediaId === '1801'
+      ? { values: { views: 137, reach: 120, reels_skip_rate: 41, ig_reels_avg_watch_time: 6200, saved: 3 }, unavailable: { follows: 'Not returned by the API for this media' } }
+      : { values: { views: 119 }, unavailable: {} }),
+  };
+  const r = await refreshTrackedInstagram(db, lookup);
+  assert.deepEqual(r, { updated: 2, missing: [other.id] });
+  assert.equal(mediaCalls, 1, 'one media list for all Reels');
+  const rows = Object.fromEntries(listTrackedLinks(db).map((l) => [l.id, l]));
+  assert.equal(rows[a.id].latest.views.value, 137);
+  assert.equal(rows[a.id].latest.views.source, 'api');
+  assert.equal(rows[a.id].latest.reels_skip_rate.value, 41);
+  assert.equal(rows[a.id].latest.ig_reels_avg_watch_time.value, 6200, 'milliseconds, like the typed numbers');
+  assert.ok(rows[a.id].unavailable.some((u) => u.metric === 'follows'));
+  assert.equal(rows[b.id].latest.views.value, 119);
+  assert.match(rows[other.id].unavailable[0].reason, /not in the connected Instagram account/i);
+});
+
+test('YouTube Analytics (channel connected): averages and shares for tracked videos; a video of another channel is flagged', async () => {
+  const db = freshDb();
+  const mine = addTrackedLink(db, { platform: 'youtube', url: 'https://youtu.be/jw7HvZxOH3Y', publishedAt: '2026-10-10' });
+  const notMine = addTrackedLink(db, { platform: 'youtube', url: 'https://youtu.be/mN35ge1WiNQ' });
+  const asked = [];
+  const metricsFor = async (videoId, startDate) => {
+    asked.push([videoId, startDate]);
+    if (videoId === 'mN35ge1WiNQ') throw Object.assign(new Error('Forbidden'), { status: 403 });
+    return { views: 134, averageViewPercentage: 61.5, averageViewDuration: 33, shares: 2, subscribersGained: 1 };
+  };
+  const r = await refreshTrackedYoutubeAnalytics(db, metricsFor);
+  assert.deepEqual(r, { updated: 1, missing: [notMine.id] });
+  assert.deepEqual(asked[0], ['jw7HvZxOH3Y', '2026-10-10']);
+  const rows = Object.fromEntries(listTrackedLinks(db).map((l) => [l.id, l]));
+  assert.equal(rows[mine.id].latest.averageViewPercentage.value, 61.5);
+  assert.equal(rows[mine.id].latest.averageViewPercentage.source, 'api');
+  assert.match(rows[notMine.id].unavailable.find((u) => u.metric === 'analytics').reason, /connected channel/i);
+});
+
+test('the refresh job says what it could not do instead of nothing: no key, nothing connected', async () => {
+  const db = freshDb();
+  addTrackedLink(db, { platform: 'instagram', url: 'https://www.instagram.com/reel/DeUJmQozKcv/' });
+  const settings = settingsFor(db);
+  const secrets = { has: () => false, get: async () => null };
+  const r = await refreshTrackedLinksJob({ db, secrets, settings });
+  assert.match(r.instagram.skipped, /Instagram is not connected/);
+  assert.deepEqual(trackedRefreshSources(db, secrets), { youtubeKey: false, youtubeConnected: false, instagramConnected: false });
 });
 
 test('my videos: every file in the folder is on Home; a video on YouTube and Instagram is one card with both posts', async () => {
@@ -219,4 +278,14 @@ test('a Studio link is kept as the public link, and a date years off is refused'
   assert.equal(parsePostUrl('youtube', 'https://www.youtube.com/shorts/jw7HvZxOH3Y').url, 'https://www.youtube.com/shorts/jw7HvZxOH3Y');
   const db = freshDb();
   assert.throws(() => addTrackedLink(db, { platform: 'youtube', url: 'https://youtu.be/jw7HvZxOH3Y', publishedAt: '1970-01-01' }), /too far in the past/);
+});
+
+test('one source failing (expired YouTube login) does not stop the others; all failing fails the job', async (t) => {
+  const db = freshDb();
+  addTrackedLink(db, { platform: 'youtube', url: 'https://youtu.be/jw7HvZxOH3Y' });
+  addTrackedLink(db, { platform: 'instagram', url: 'https://www.instagram.com/reel/DeUJmQozKcv/' });
+  for (const platform of ['youtube', 'instagram']) saveAccount(db, platform, { status: 'connected' });
+  const settings = settingsFor(db);
+  const secrets = { has: () => false, get: async () => null }; // no tokens stored: both logins fail
+  await assert.rejects(refreshTrackedLinksJob({ db, secrets, settings }), /Refreshing tracked links failed: youtubeAnalytics: .*instagram: /s);
 });

@@ -109,6 +109,35 @@ function knownFor(db, postId, hours) {
   return new Set([...labelled, ...Object.keys(snapshotAt(db, postId, hours).values)]);
 }
 
+export const fieldLabel = (platform, metric) => (NUMBER_FIELDS[platform] ?? []).find((f) => (f.metric ?? f.key) === metric)?.label ?? metric;
+
+/**
+ * Posts made outside the app (Results → Published links) with an open check-in, same rules as app
+ * posts: [{ trackedId, title, platform, url, label, ageHours, missing, missingLabels }]. A link with
+ * no posted date has no check-ins (its age is unknown).
+ */
+export function trackedNumbersDue(db, settings, now = new Date(), { auto = {} } = {}) {
+  const links = db.all('SELECT id, platform, url, title, remote_id, published_at FROM tracked_links WHERE published_at IS NOT NULL ORDER BY published_at');
+  const due = [];
+  for (const l of links) {
+    const age = hoursBetween(l.published_at, now);
+    // Only the latest open check-in: numbers typed today are today's totals, so an older check-in
+    // cannot be filled honestly any more. Numbers that arrive by themselves (`auto`) are not asked.
+    const label = openCheckIn(settings.analytics.snapshotAgesHours, age);
+    if (!label) continue;
+    const known = knownFor(db, l.id, Number.parseInt(label, 10));
+    const missing = (KEY_METRICS[l.platform] ?? []).filter((m) => !known.has(m) && !(auto[l.platform] ?? []).includes(m));
+    if (missing.length) due.push({ trackedId: l.id, title: l.title ?? l.remote_id, platform: l.platform, url: l.url, label, ageHours: Math.round(age), missing, missingLabels: missing.map((m) => fieldLabel(l.platform, m)) });
+  }
+  return due;
+}
+
+/** The latest check-in still open at this post age ("24h" from 24 h until 72 h …), or null. */
+export function openCheckIn(ages, ageHours) {
+  const open = [...ages].sort((a, b) => b - a).find((h) => ageHours >= h && ageHours <= h * STOP_ASKING_AFTER);
+  return open ? `${open}h` : null;
+}
+
 /**
  * Published posts with an open check-in: [{ postId, title, platform, url, label, ageHours, missing, fields }].
  * `postIds` limits it to those posts (one video's page needs only its own).
