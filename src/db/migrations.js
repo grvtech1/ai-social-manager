@@ -572,4 +572,24 @@ CREATE TABLE cloud_batches (
 CREATE INDEX cloud_batches_status ON cloud_batches(status);
 `,
   },
+  {
+    version: 5,
+    name: 'tracked links (posts made outside the app)',
+    sql: `
+-- Posts you asked the app to follow (Results → Published links). Their numbers go to
+-- metric_observations with post_id = this id. Nothing here touches content, approvals or posts.
+CREATE TABLE tracked_links (
+  id TEXT PRIMARY KEY,
+  platform TEXT NOT NULL,
+  remote_id TEXT NOT NULL,
+  url TEXT NOT NULL,
+  title TEXT,
+  published_at TEXT,
+  duration_s REAL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(platform, remote_id)
+);
+`,
+  },
 ];

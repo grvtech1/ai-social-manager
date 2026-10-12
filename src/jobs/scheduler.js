@@ -73,6 +73,7 @@ export function createScheduler({ db, getSettings, log }) {
       if (time >= addMinutes(s.backup.dailyTime, 15)) daily('ops.prune', `prune:${date}`);
       if (s.export.weeklyBundle && day === s.export.weeklyBundleDay && time >= s.export.weeklyBundleTime) daily('export.weekly_bundle', `bundle:${date}`);
       if (time >= '08:00') daily('experiments.analyze', `experiments:${date}`);
+      if (time >= '07:00') daily('analytics.tracked_refresh', `tracked:${date}`);
       if (s.community.fetchComments) {
         if (time >= '09:00') daily('community.fetch', `comments:${date}:am`);
         if (time >= '18:00') daily('community.fetch', `comments:${date}:pm`);

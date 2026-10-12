@@ -120,6 +120,23 @@ test('the dashboard key is new on every start, so a key copied earlier stops wor
   }
 });
 
+test('published links: track a post made outside the app, type its numbers, stop tracking it', async () => {
+  const added = await post('/api/tracked-links', { platform: 'youtube', url: 'https://www.youtube.com/shorts/jw7HvZxOH3Y', title: 'Lambi chat', publishedAt: '2026-10-10' });
+  assert.equal(added.status, 201);
+  const { id } = (await added.json()).data;
+  assert.equal((await post('/api/tracked-links', { platform: 'youtube', url: 'https://youtu.be/jw7HvZxOH3Y' })).status, 409, 'tracked once');
+  assert.equal((await post('/api/tracked-links', { platform: 'youtube', url: 'https://example.com/x' })).status, 422);
+  assert.equal((await post(`/api/tracked-links/${id}/numbers`, { values: { views: '123', stayedPct: '52.5' } })).status, 201);
+  const [row] = (await (await get('/api/tracked-links')).json()).data;
+  assert.equal(row.latest.stayedToWatchPct.value, 52.5);
+  assert.ok(row.fields.some((f) => f.key === 'stayedPct'));
+  assert.equal((await post('/api/tracked-links/refresh')).status, 200);
+  const noCsrf = await fetch(`${base}/api/tracked-links/${id}`, { method: 'DELETE', headers: { Cookie: cookie } });
+  assert.equal(noCsrf.status, 403);
+  assert.equal((await fetch(`${base}/api/tracked-links/${id}`, { method: 'DELETE', headers: { 'X-CSRF-Token': token, Cookie: cookie } })).status, 200);
+  assert.deepEqual((await (await get('/api/tracked-links')).json()).data, []);
+});
+
 test('secrets are write-only through the API', async () => {
   assert.equal((await put('/api/secrets/openai_api_key', { value: 'sk-test-SECRETVALUE1234567890' })).status, 200);
   const list = await (await get('/api/secrets')).text();

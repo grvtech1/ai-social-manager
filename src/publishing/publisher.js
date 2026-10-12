@@ -11,6 +11,7 @@ import { youtubeAccessToken, youtubeFindRecentUpload, youtubeResource, youtubeUp
 import { instagramContainerStatus, instagramFindRecent, instagramMedia, instagramPublish, instagramToken } from './instagram.js';
 import { createShare, revokeShares } from './shares.js';
 import { youtubeOutcome } from './youtube-outcome.js';
+import { parsePostUrl } from './post-url.js';
 
 export class PausedError extends AppError {
   constructor(message, hint) {
@@ -434,22 +435,7 @@ export function recordManualPost(db, contentId, { platform, url }, settings = nu
   if (!getItem(db, contentId).targetPlatforms.includes(platform)) throw invalid(`${platform} is not selected for this video`);
   const approval = activeApproval(db, contentId);
   if (!approval) throw conflict('Only approved content can be recorded as posted');
-  let parsed;
-  try {
-    parsed = new URL(url);
-  } catch {
-    throw invalid('Enter the full post URL');
-  }
-  if (parsed.protocol !== 'https:') throw invalid('Use the https:// link of the post');
-  let remoteId = null;
-  if (platform === 'youtube') {
-    if (!/(^|\.)youtube\.com$|^youtu\.be$/.test(parsed.hostname)) throw invalid('That is not a YouTube URL');
-    remoteId = parsed.hostname === 'youtu.be' ? parsed.pathname.slice(1) : parsed.pathname.match(/\/shorts\/([\w-]{6,})/)?.[1] ?? parsed.searchParams.get('v');
-  } else if (platform === 'instagram') {
-    if (!/(^|\.)instagram\.com$/.test(parsed.hostname)) throw invalid('That is not an Instagram URL');
-    remoteId = parsed.pathname.match(/\/(reel|p)\/([\w-]+)/)?.[2] ?? null;
-  } else throw invalid('Unknown platform');
-  if (!remoteId) throw invalid('Could not find the post ID in that URL');
+  const { remoteId, url: postUrl } = parsePostUrl(platform, url);
   const live = db.get("SELECT id FROM posts WHERE content_id = ? AND platform = ? AND state IN ('published', 'uploaded_private', 'uploaded_unlisted', 'scheduled_remote', 'processing_remote', 'needs_reconciliation', 'uploading')", contentId, platform);
   if (live) throw conflict(`A ${platform} post is already recorded for this item`);
   const id = newId('post');
@@ -458,7 +444,7 @@ export function recordManualPost(db, contentId, { platform, url }, settings = nu
     `INSERT INTO posts (id, content_id, platform, version_id, approval_id, state, mode, remote_id, remote_url, published_at, recovery_hint, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, 'published', 'manual', ?, ?, ?, 'Uploaded manually and reported by you; not verified by the app.', ?, ?)
      ON CONFLICT(content_id, platform, version_id) DO UPDATE SET state = 'published', mode = 'manual', remote_id = excluded.remote_id, remote_url = excluded.remote_url, published_at = excluded.published_at, recovery_hint = excluded.recovery_hint, updated_at = excluded.updated_at`,
-    id, contentId, platform, approval.version_id, approval.id, remoteId, parsed.toString(), now, now, now
+    id, contentId, platform, approval.version_id, approval.id, remoteId, postUrl, now, now, now
   );
   moveContent(db, contentId, 'published', `Manual ${platform} post recorded`);
   const post = db.get('SELECT * FROM posts WHERE content_id = ? AND platform = ? AND version_id = ?', contentId, platform, approval.version_id);

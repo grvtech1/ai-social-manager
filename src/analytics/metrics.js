@@ -10,6 +10,7 @@ export const METRIC_DEFINITIONS = [
   ['youtube', 'comments', 'Comments', 'Comments.', 'count', 'https://developers.google.com/youtube/analytics/metrics'],
   ['youtube', 'shares', 'Shares', 'Times shared through the Share button.', 'count', 'https://developers.google.com/youtube/analytics/metrics'],
   ['youtube', 'subscribersGained', 'Subscribers gained', 'Subscribers gained on this video\'s watch page.', 'count', 'https://developers.google.com/youtube/analytics/metrics'],
+  ['youtube', 'stayedToWatchPct', 'Stayed to watch', 'Shorts: share of views where the viewer kept watching instead of swiping away (YouTube Studio → Analytics → Engagement → "How viewers engaged"). The Analytics API does not return it, so you type it in.', 'percent', null],
   ['youtube', 'subscribersLost', 'Subscribers lost', 'Subscribers lost on this video\'s watch page.', 'count', 'https://developers.google.com/youtube/analytics/metrics'],
   ['instagram', 'views', 'Views', 'Times the reel started to play or replay (replaced plays/impressions from 21 Apr 2025).', 'count', 'https://developers.facebook.com/docs/instagram-platform/insights/'],
   ['instagram', 'reach', 'Reach', 'Unique accounts that saw the reel.', 'count', 'https://developers.facebook.com/docs/instagram-platform/insights/'],

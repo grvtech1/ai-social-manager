@@ -1,4 +1,4 @@
-import { api, act, html, mount, badge, fmtDate, num, money, tabs, modal, field, readForm, toast } from '../lib.js';
+import { api, act, ago, html, mount, badge, fmtDate, num, money, tabs, modal, field, readForm, toast } from '../lib.js';
 import { barChart, lineChart } from '../charts.js';
 
 const pct = (v) => (Number.isFinite(v) ? `${v.toFixed(1)}%` : '—');
@@ -37,7 +37,7 @@ export async function render(el) {
       summary = sum;
       const s = summary;
       if (!s.posts.length) {
-        mount(body, html`<div class="results-empty"><p class="results-empty-msg">Abhi tak koi video post nahi hua. Pehle post karo, phir yahin numbers type karna — 24 h, 72 h aur 7 din baad.</p><a class="btn primary results-empty-cta" href="#/studio">Videos page par jao →</a></div>`);
+        mount(body, html`<div class="results-empty"><p class="results-empty-msg">Abhi tak app se koi video post nahi hua. Jo videos aapne seedha YouTube Studio ya Instagram par daali, unke numbers <strong>Published links</strong> tab mein hain.</p><a class="btn primary results-empty-cta" href="#/studio">Videos page par jao →</a></div>`);
         return;
       }
       const withData = s.posts.filter((p) => Object.keys(p.raw).length);
@@ -77,6 +77,38 @@ export async function render(el) {
       }
       body.querySelectorAll('[data-post]').forEach((b) => {
         b.onclick = () => postDetail(b.dataset.post, s.posts.find((p) => p.id === b.dataset.post));
+      });
+    },
+    // Posts made outside the app: paste the link, the app follows the numbers.
+    async links() {
+      const list = await api('GET', '/api/tracked-links');
+      mount(body, html`
+        <p class="small muted">Videos you made outside the app and posted yourself. YouTube views, likes and comments refresh every morning from your Data API key; type the rest (stayed to watch, average viewed, Instagram numbers) from YouTube Studio or Instagram Insights. These stay out of the learning, which needs the app's own scripts.</p>
+        <div class="card"><h2>Track a published post</h2><form id="trk-add" class="grid g4">
+          ${field({ label: 'Platform', name: 'platform', type: 'select', options: [{ value: 'youtube', label: 'YouTube' }, { value: 'instagram', label: 'Instagram' }] })}
+          ${field({ label: 'Post link', name: 'url', type: 'url', help: 'Shorts, Studio or Reel link' })}
+          ${field({ label: 'Title (optional)', name: 'title' })}
+          ${field({ label: 'Posted on (optional)', name: 'publishedAt', type: 'date' })}
+          <div><button class="btn primary" type="submit">Track</button></div></form></div>
+        ${list.length ? html`<div class="card"><div class="spread"><h2>Tracked posts (${list.length})</h2><button class="btn sm" data-refresh type="button">Refresh YouTube counts</button></div>
+          <div class="table-wrap"><table><thead><tr><th>Post</th><th>Platform</th><th class="num">Views</th><th class="num">Stayed / skip</th><th class="num">Avg watched</th><th class="num">Likes</th><th class="num">Shares</th><th class="num">Follows / subs</th><th>Updated</th><th></th></tr></thead><tbody>
+            ${list.map((l) => html`<tr><td><a href="${l.url}" target="_blank" rel="noopener noreferrer">${l.title ?? l.remoteId}</a><div class="help">${l.publishedAt ? fmtDate(l.publishedAt, false) : 'date unknown'}${l.durationSeconds ? ` · ${num(l.durationSeconds, 0)} s` : ''}${l.unavailable.length ? html` · <span class="badge warn" title="${l.unavailable.map((u) => u.reason).join(' · ')}">check link</span>` : ''}</div></td>
+              <td>${l.platform}</td><td class="num">${num(l.latest.views?.value)}</td><td class="num">${stayedOrSkip(l)}</td><td class="num">${avgWatched(l)}</td>
+              <td class="num">${num(l.latest.likes?.value)}</td><td class="num">${num(l.latest.shares?.value)}</td><td class="num">${num((l.platform === 'youtube' ? l.latest.subscribersGained : l.latest.follows)?.value)}</td>
+              <td class="small">${ago(l.updatedAt)}</td><td><button class="btn sm ghost" data-numbers="${l.id}" type="button">Numbers…</button></td></tr>`)}
+          </tbody></table></div><p class="help">Views use each platform's own definition, so YouTube and Instagram are never added together.</p></div>` : html`<div class="empty">No tracked posts yet. Paste a Shorts or Reel link above.</div>`}`);
+      body.querySelector('#trk-add').onsubmit = (e) => {
+        e.preventDefault();
+        act(e.submitter, async () => {
+          await api('POST', '/api/tracked-links', readForm(e.target));
+          await views.links();
+        }, 'Tracking it: YouTube counts arrive with the next refresh');
+      };
+      body.querySelector('[data-refresh]')?.addEventListener('click', (e) => act(e.currentTarget, async () => {
+        await api('POST', '/api/tracked-links/refresh');
+      }, 'Refresh queued: reload this tab in a minute'));
+      body.querySelectorAll('[data-numbers]').forEach((b) => {
+        b.onclick = () => trackedNumbers(list.find((l) => l.id === b.dataset.numbers), () => views.links());
       });
     },
     async experiments() {
@@ -135,7 +167,48 @@ export async function render(el) {
   };
   // Open on the check-ins when some are waiting: those numbers are what the learning runs on.
   const waiting = await api('GET', '/api/analytics/due').then((d) => d.length).catch(() => 0);
-  tabs(el.querySelector('#a-tabs'), [['due', waiting ? `Numbers due (${waiting})` : 'Numbers due'], ['overview', 'Dashboard'], ['experiments', 'Experiments'], ['import', 'Import & definitions']], (k) => views[k]().catch((e) => mount(body, html`<div class="alert danger">${e.message}</div>`)), waiting ? 'due' : 'overview');
+  tabs(el.querySelector('#a-tabs'), [['due', waiting ? `Numbers due (${waiting})` : 'Numbers due'], ['overview', 'Dashboard'], ['links', 'Published links'], ['experiments', 'Experiments'], ['import', 'Import & definitions']], (k) => views[k]().catch((e) => mount(body, html`<div class="alert danger">${e.message}</div>`)), waiting ? 'due' : 'overview');
+}
+
+// YouTube Shorts: "stayed to watch" (higher is better); Instagram: skip rate (lower is better).
+function stayedOrSkip(l) {
+  if (l.platform === 'youtube') return l.latest.stayedToWatchPct ? `${num(l.latest.stayedToWatchPct.value, 1)}% stayed` : '—';
+  return l.latest.reels_skip_rate ? `${num(l.latest.reels_skip_rate.value, 1)}% skip` : '—';
+}
+
+function avgWatched(l) {
+  if (l.platform === 'youtube') {
+    const pctViewed = l.latest.averageViewPercentage?.value;
+    const secs = l.latest.averageViewDuration?.value;
+    return pctViewed !== undefined ? pct(pctViewed) : secs !== undefined ? `${num(secs, 0)} s` : '—';
+  }
+  const ms = l.latest.ig_reels_avg_watch_time?.value;
+  return ms !== undefined ? `${num(ms / 1000, 1)} s` : '—';
+}
+
+/** Type the numbers YouTube Studio / Instagram Insights show for one tracked post, or stop tracking it. */
+function trackedNumbers(link, refresh) {
+  modal(`Numbers: ${link.title ?? link.remoteId}`, html`<p class="small"><a href="${link.url}" target="_blank" rel="noopener noreferrer">Open the post</a>, then its analytics (YouTube Studio → Analytics, or Instagram → Insights). Fill only what it shows; an empty box stays unknown.${link.platform === 'youtube' ? ' Views, likes and comments arrive every morning from your Data API key: type them only when no key is set.' : ''}</p>
+    <form id="trk-numbers"><div class="grid g4">${link.fields.map((f) => field({ label: f.label, name: f.key, type: 'number', attrs: `min="0" step="any"${f.max ? ` max="${f.max}"` : ''}` }))}</div>
+    <div class="spread"><button class="btn primary" type="submit">Save numbers</button><button class="btn sm ghost" data-remove type="button">Stop tracking this post</button></div></form>`.toString(), {
+    onMount: (root, close) => {
+      root.querySelector('#trk-numbers').onsubmit = (e) => {
+        e.preventDefault();
+        act(e.submitter, async () => {
+          const values = Object.fromEntries(link.fields.map((f) => [f.key, e.target.querySelector(`[name="${f.key}"]`).value]));
+          const r = await api('POST', `/api/tracked-links/${link.id}/numbers`, { values });
+          close();
+          await refresh();
+          return r;
+        }, (r) => `Saved ${r.saved} number${r.saved === 1 ? '' : 's'}`);
+      };
+      root.querySelector('[data-remove]').onclick = (e) => confirm('Stop tracking this post? Its numbers in the app are removed too (nothing changes on YouTube or Instagram).') && act(e.currentTarget, async () => {
+        await api('DELETE', `/api/tracked-links/${link.id}`);
+        close();
+        await refresh();
+      }, 'No longer tracked');
+    },
+  });
 }
 
 function table(groups) {

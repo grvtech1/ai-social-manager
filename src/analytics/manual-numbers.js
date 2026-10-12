@@ -9,6 +9,8 @@ import { snapshotAt } from './collect.js';
 export const NUMBER_FIELDS = Object.freeze({
   youtube: [
     { key: 'views', label: 'Views' },
+    // Shorts: Studio → Engagement → "How viewers engaged" (stayed vs swiped away). Not in the API.
+    { key: 'stayedPct', label: 'Stayed to watch %', metric: 'stayedToWatchPct', max: 100 },
     { key: 'averageViewPercentage', label: 'Average % viewed' },
     { key: 'averageViewDuration', label: 'Average view duration (seconds)' },
     { key: 'likes', label: 'Likes' },
@@ -19,7 +21,8 @@ export const NUMBER_FIELDS = Object.freeze({
   instagram: [
     { key: 'views', label: 'Views' },
     { key: 'avgWatchSeconds', label: 'Average watch time (seconds)', metric: 'ig_reels_avg_watch_time', scale: 1000 },
-    { key: 'reach', label: 'Accounts reached' },
+    { key: 'reach', label: 'Accounts reached (Viewers)' },
+    { key: 'skipRate', label: 'Skip rate %', metric: 'reels_skip_rate', max: 100 },
     { key: 'likes', label: 'Likes' },
     { key: 'comments', label: 'Comments' },
     { key: 'shares', label: 'Shares' },
@@ -67,23 +70,29 @@ export async function verifyYoutubePost(url, { fetchImpl = (...a) => fetch(...a)
   }
 }
 
+/** [{ metric, value }] from the boxes you filled in; an empty box is skipped, never stored as 0. */
+export function parseNumberValues(platform, values = {}) {
+  const fields = Object.fromEntries((NUMBER_FIELDS[platform] ?? []).map((f) => [f.key, f]));
+  const rows = [];
+  for (const [key, raw] of Object.entries(values ?? {})) {
+    const f = fields[key];
+    if (!f) throw invalid(`Unknown ${platform} number "${key}"`);
+    if (raw === '' || raw === null || raw === undefined) continue;
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n < 0) throw invalid(`${f.label} must be a number, 0 or more`);
+    if (n > (f.max ?? MAX_VALUE)) throw invalid(f.max ? `${f.label} is at most ${f.max}` : `${f.label} is too large: check the number`);
+    rows.push({ metric: f.metric ?? key, value: Math.round(n * (f.scale ?? 1) * 100) / 100 });
+  }
+  return rows;
+}
+
 /** Store the numbers you typed for one check-in (`label`: "24h", "72h", "168h" or "manual"). */
 export function recordNumbers(db, postId, { label = 'manual', values = {} } = {}) {
   const post = db.get('SELECT * FROM posts WHERE id = ?', postId);
   if (!post) throw notFound('Post');
   if (!post.published_at) throw invalid('This post is not published yet');
   if (!/^(\d{1,4}h|manual)$/.test(String(label))) throw invalid('Unknown check-in');
-  const fields = Object.fromEntries((NUMBER_FIELDS[post.platform] ?? []).map((f) => [f.key, f]));
-  const rows = [];
-  for (const [key, raw] of Object.entries(values ?? {})) {
-    const f = fields[key];
-    if (!f) throw invalid(`Unknown ${post.platform} number "${key}"`);
-    if (raw === '' || raw === null || raw === undefined) continue;
-    const n = Number(raw);
-    if (!Number.isFinite(n) || n < 0) throw invalid(`${f.label} must be a number, 0 or more`);
-    if (n > MAX_VALUE) throw invalid(`${f.label} is too large: check the number`);
-    rows.push({ metric: f.metric ?? key, value: Math.round(n * (f.scale ?? 1) * 100) / 100 });
-  }
+  const rows = parseNumberValues(post.platform, values);
   const age = hoursBetween(post.published_at, new Date());
   db.tx(() => {
     for (const r of rows) {

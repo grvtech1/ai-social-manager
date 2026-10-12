@@ -8,6 +8,7 @@ import { enqueue } from '../jobs/queue.js';
 import { analyzeExperiment, createExperiment, dashboardSummary, upsertLearning, weeklyReport } from '../analytics/learning.js';
 import { importMetricsCsv, retentionCurve } from '../analytics/collect.js';
 import { numbersDue, recordNumbers, verifyYoutubePost } from '../analytics/manual-numbers.js';
+import { addTrackedLink, listTrackedLinks, recordTrackedNumbers, removeTrackedLink } from '../analytics/tracked-links.js';
 import { createYoutubePublic } from '../research/youtube-public.js';
 import { getItem } from '../content/store.js';
 import { createCorrection, draftReply, importComments, topicFromComment, updateComment } from '../community/comments.js';
@@ -119,6 +120,13 @@ export function registerGrowth(router, ctx) {
   router.get('/api/analytics/posts/:id/retention', (req, res, { id }) => ok(res, retentionCurve(db, id)));
   router.get('/api/analytics/definitions', (req, res) => ok(res, db.all('SELECT * FROM metric_definitions ORDER BY platform, metric')));
   router.post('/api/analytics/import', async (req, res) => ok(res, importMetricsCsv(db, (await readJson(req, 3_000_000)).csv)));
+  // Posts made outside the app that you asked it to follow (Results → Published links).
+  router.get('/api/tracked-links', (req, res) => ok(res, listTrackedLinks(db)));
+  router.post('/api/tracked-links', async (req, res) => ok(res, addTrackedLink(db, await readJson(req)), 201));
+  // At most one manual refresh per hour: extra clicks reuse it instead of spending more API quota.
+  router.post('/api/tracked-links/refresh', (req, res) => ok(res, enqueue(db, { type: 'analytics.tracked_refresh', idempotencyKey: `tracked:manual:${new Date().toISOString().slice(0, 13)}`, maxAttempts: 1 })));
+  router.post('/api/tracked-links/:id/numbers', async (req, res, { id }) => ok(res, recordTrackedNumbers(db, id, await readJson(req)), 201));
+  router.del('/api/tracked-links/:id', (req, res, { id }) => ok(res, removeTrackedLink(db, id)));
   router.get('/api/analytics/observations/:postId', (req, res, { postId }) => ok(res, { raw: db.all("SELECT metric, value, collected_at, post_age_hours, snapshot_label, source FROM metric_observations WHERE post_id = ? AND metric != 'retention_curve' ORDER BY collected_at DESC LIMIT 500", postId), unavailable: db.all('SELECT * FROM metric_unavailable WHERE post_id = ?', postId) }));
 
   router.get('/api/experiments', (req, res) => ok(res, db.all('SELECT * FROM experiments ORDER BY created_at DESC').map((e) => ({ ...e, variants: parseJson(e.variants_json, []), result: parseJson(e.result_json, null) }))));
