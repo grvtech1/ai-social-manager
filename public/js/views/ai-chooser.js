@@ -84,7 +84,7 @@ export async function mountAiChooser(slot, settings, onSaved) {
       <div class="ai-sub">
         <h4>Free fallback: Gemini model</h4>
         ${fallbacks ? html`<div class="grid g2"><label class="field"><span>Model</span><select id="ai-fb-model">${[...(fallbacks.models.some((m) => m.id === fbCurrent) ? [] : [{ id: fbCurrent }]), ...fallbacks.models].map((m) => html`<option value="${m.id}" ${m.id === fbCurrent ? 'selected' : ''}>${prettyModel(m.id)} (${m.id})</option>`)}</select>
-          <div class="help">Busy ya band ho to app khud gemini-3.7-flash, phir gemini-flash-latest try karti hai.</div></label>
+          <div class="help">Busy ya band ho to app khud gemini-3.7-flash, phir gemini-flash-latest, phir gemini-3.5-flash try karti hai.</div></label>
           <div><button class="btn" type="button" data-fb-save>Save fallback</button></div></div>`
         : html`<p class="small">Gemini API key saved nahi: Settings → Secrets mein daalo (aistudio.google.com, free).</p>`}
       </div>

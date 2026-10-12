@@ -385,3 +385,19 @@ test('Gemini as the main AI with billing on: no call until its rates are set, th
   const res = await structuredCall({ ...callArgs(db, billed({ inputPerMTok: 2, outputPerMTok: 12 }), secrets), user: 'priced' });
   assert.ok(res.usd > 0, 'the cost is counted against the budget');
 });
+
+test('the newest Gemini models all busy (12 Oct evening) → Gemini 3.5 Flash answers', async (t) => {
+  const db = freshDb();
+  const settings = settingsFor(db, OPENAI_PRIMARY);
+  const secrets = mockSecrets({ openai_api_key: 'sk-primary', gemini_api_key: 'gemini-key' });
+  const models = [];
+  t.mock.method(globalThis, 'fetch', async (url, opts) => {
+    if (url.includes('127.0.0.1:9977')) return noCredit();
+    const model = JSON.parse(opts.body).model;
+    models.push(model);
+    return model === 'gemini-3.5-flash' ? goodResp() : busy();
+  });
+  const res = await structuredCall(callArgs(db, settings, secrets));
+  assert.equal(res.provider, 'gemini');
+  assert.deepEqual(models, ['gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-flash-latest', 'gemini-3.5-flash']);
+});

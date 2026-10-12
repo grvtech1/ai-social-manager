@@ -22,7 +22,8 @@ const FREE_FALLBACK_DEFS = Object.freeze([
     secretName: 'gemini_api_key',
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/',
     defaultModel: 'gemini-3.8-flash',
-    backupModels: ['gemini-3.7-flash', 'gemini-flash-latest'],
+    // Older models answer when the newest are overloaded (12 Oct: 3.8, 3.7 and flash-latest all 503, 3.5 fine).
+    backupModels: ['gemini-3.7-flash', 'gemini-flash-latest', 'gemini-3.5-flash'],
     modelKey: 'gemini',
   },
   {
