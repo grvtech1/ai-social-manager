@@ -127,3 +127,41 @@ test('restore into a different installation remaps paths and replaces collisions
   assert.equal(code, 0, output);
   assert.match(output, /RESTORE_OK/);
 });
+
+const TAR = process.platform === 'win32' ? path.join(process.env.SystemRoot ?? 'C:\Windows', 'System32', 'tar.exe') : 'tar';
+const backupNames = () => fs.readdirSync(paths.backups).filter((f) => f.startsWith('backup-')).sort();
+
+test('a backup that fails half-way (disk full) leaves no file behind and removes no good backup', async () => {
+  const db = freshDb();
+  const { file: good } = await createBackup(db, { keep: 50 });
+  const before = backupNames();
+  const failingPack = async (out) => {
+    fs.writeFileSync(out, 'half an archive'); // what tar leaves when the disk fills up
+    throw new Error('tar.exe exited with code 1: tar.exe: Write error');
+  };
+  await assert.rejects(createBackup(db, { keep: 1, pack: failingPack }), /Write error/);
+  assert.deepEqual(backupNames(), before, 'no partial archive, and keep=1 did not prune the good backup');
+  assert.ok(fs.existsSync(good));
+});
+
+test('a backup is refused up front, with a clear reason, when the disk cannot hold it', async () => {
+  const db = freshDb();
+  fs.mkdirSync(paths.backups, { recursive: true });
+  const before = backupNames();
+  await assert.rejects(createBackup(db, { statfs: () => ({ bavail: 1024, bsize: 1024 }) }), /not enough free disk/i);
+  assert.deepEqual(backupNames(), before);
+});
+
+test('Meri videos (your own copies, and their frames) and stock clips stay out of backups', async () => {
+  const db = freshDb();
+  const mine = path.join(paths.uploads, 'my-videos');
+  fs.mkdirSync(path.join(mine, '.frames'), { recursive: true });
+  fs.writeFileSync(path.join(mine, 'posted.mp4'), 'a big posted video');
+  fs.writeFileSync(path.join(mine, '.frames', 'posted.mp4.jpg'), 'frame');
+  fs.writeFileSync(path.join(paths.uploads, 'ast_keepme01.mp4'), 'a recording');
+  const { file } = await createBackup(db, { keep: 50 });
+  const { stdout } = await runBinary(TAR, ['-tzf', file]);
+  assert.ok(stdout.includes('ast_keepme01.mp4'), 'your recordings are in it');
+  assert.ok(!stdout.includes('my-videos'), stdout);
+  fs.rmSync(mine, { recursive: true, force: true });
+});

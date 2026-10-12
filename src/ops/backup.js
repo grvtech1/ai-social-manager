@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
 import { paths } from '../config.js';
 import { runBinary } from '../media/ffmpeg.js';
-import { invalid, notFound } from '../core/errors.js';
+import { invalid, MissingRequirementError, notFound } from '../core/errors.js';
 import { nowIso, safeFilename, sha256File } from '../core/util.js';
 
 const TAR = process.platform === 'win32' ? path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
@@ -38,15 +38,56 @@ function assetMap(dir, snapshot) {
   });
 }
 
-export async function createBackup(db, { keep = 10, copyToDir = '' } = {}) {
+// Left out of uploads: stock clips are re-downloadable; my-videos holds your own copies of videos
+// kept elsewhere (Home → Meri videos), and the frames made from them.
+const LEFT_OUT = new Set(['stock', 'my-videos']);
+const keptUpload = (src) => !LEFT_OUT.has(relativeUpload(src)?.split('/')[0]);
+const tarPack = (file, dir) => runBinary(TAR, ['-czf', file, '-C', dir, '.'], { timeoutMs: 10 * 60_000 });
+
+function bytesIn(dir, keep = () => true) {
+  let total = 0;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, entry.name);
+    if (!keep(p)) continue;
+    if (entry.isDirectory()) total += bytesIn(p, keep);
+    else if (entry.isFile()) total += fs.statSync(p).size;
+  }
+  return total;
+}
+
+// A backup needs room for its staging copy and the archive. Refusing up front beats a half-written
+// archive (11 Oct: tar.exe "Write error" on a full disk).
+function assertBackupSpace(statfs) {
+  let free, data;
+  try {
+    const s = statfs(paths.backups);
+    free = Number(s.bavail) * Number(s.bsize);
+    data = (fs.existsSync(paths.db) ? fs.statSync(paths.db).size : 0) + (fs.existsSync(paths.uploads) ? bytesIn(paths.uploads, keptUpload) : 0);
+  } catch {
+    return; // this check only advises: if the disk or a file cannot be measured, carry on
+  }
+  const need = 2 * data + 200e6;
+  if (Number.isFinite(free) && free < need) {
+    throw new MissingRequirementError(`Not enough free disk for a backup (${(free / 1e9).toFixed(1)} GB free, about ${(need / 1e9).toFixed(1)} GB needed)`,
+      `Free some space, or keep fewer backups in Setup (each one is about ${(data / 1e9).toFixed(1)} GB). Your earlier backups are untouched.`);
+  }
+}
+
+export async function createBackup(db, { keep = 10, copyToDir = '', pack = tarPack, statfs = fs.statfsSync } = {}) {
+  fs.mkdirSync(paths.backups, { recursive: true });
+  // A crash during an earlier backup can leave a .part archive: never a usable backup.
+  for (const f of fs.readdirSync(paths.backups).filter((n) => /^backup-.*\.tar\.gz\.part$/.test(n))) fs.rmSync(path.join(paths.backups, f), { force: true });
+  assertBackupSpace(statfs);
   const stamp = nowIso().replace(/[:.]/g, '-');
   const staging = path.join(paths.tmp, `backup-${stamp}`);
   fs.mkdirSync(staging, { recursive: true });
   const snapshot = path.join(staging, 'app.db');
   db.exec(`VACUUM INTO '${snapshot.replace(/'/g, "''")}'`);
-  // Stock clips are re-downloadable, so they are left out (keeps backups and off-site copies small).
-  if (fs.existsSync(paths.uploads)) fs.cpSync(paths.uploads, path.join(staging, 'uploads'), { recursive: true, filter: (src) => relativeUpload(src)?.split('/')[0] !== 'stock' });
+  if (fs.existsSync(paths.uploads)) fs.cpSync(paths.uploads, path.join(staging, 'uploads'), { recursive: true, filter: keptUpload });
   const file = path.join(paths.backups, `backup-${stamp}.tar.gz`);
+  // Written as .part and renamed when complete: a failed archive is never listed, restored, or
+  // counted by the pruning below (which would otherwise remove a good backup in its place).
+  const part = `${file}.part`;
   try {
     const savedDb = new DatabaseSync(snapshot, { readOnly: true });
     let rows;
@@ -58,8 +99,12 @@ export async function createBackup(db, { keep = 10, copyToDir = '' } = {}) {
       assets[a.id] = { relative, cache: a.origin === 'pexels' && relative?.startsWith('stock/'),
         sha256: a.sha256 || (copy && fs.existsSync(copy) && fs.statSync(copy).isFile() ? await sha256File(copy) : null) };
     }
-    fs.writeFileSync(path.join(staging, 'backup.json'), JSON.stringify({ version: 2, uploadsRoot: paths.uploads, assets, createdAt: nowIso(), contains: ['app.db', 'uploads/'], excludes: ['media/ (re-render)', 'exports/ (re-export)', 'secrets/ (reconnect)'], app: 'ai-social-manager' }, null, 2));
-    await runBinary(TAR, ['-czf', file, '-C', staging, '.'], { timeoutMs: 10 * 60_000 });
+    fs.writeFileSync(path.join(staging, 'backup.json'), JSON.stringify({ version: 2, uploadsRoot: paths.uploads, assets, createdAt: nowIso(), contains: ['app.db', 'uploads/'], excludes: ['media/ (re-render)', 'exports/ (re-export)', 'secrets/ (reconnect)', 'uploads/stock/ (re-download)', 'uploads/my-videos/ (your own copies)'], app: 'ai-social-manager' }, null, 2));
+    await pack(part, staging);
+    fs.renameSync(part, file);
+  } catch (err) {
+    fs.rmSync(part, { force: true });
+    throw err;
   } finally {
     fs.rmSync(staging, { recursive: true, force: true });
   }
