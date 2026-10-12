@@ -12,7 +12,8 @@ import { createBackup, listBackups, stageRestore, verifyBackup } from '../ops/ba
 import { KOKORO_VOICES, kokoroModelReady, listSapiVoices, previewKokoro } from '../media/tts.js';
 import { ffmpegVersion } from '../media/ffmpeg.js';
 import { getAccount } from '../publishing/oauth.js';
-import { describeProvider } from '../ai/llm.js';
+import { aiPrimaryPause, clearAiPrimaryPause, describeProvider } from '../ai/llm.js';
+import { clearModelCache, listModels } from '../ai/models.js';
 import { AppError, invalid } from '../core/errors.js';
 import { localDate, parseJson } from '../core/util.js';
 import { redact } from '../core/logger.js';
@@ -26,7 +27,7 @@ export function registerCore(router, ctx) {
   // `problems`: stored values that no longer validated and were replaced by their defaults (shown in Setup).
   router.get('/api/settings', (req, res) => {
     const { settings, problems } = loadSettings(db);
-    ok(res, { settings, problems, defaults: defaultSettings(), ops: getOps(db), brandMemory: getBrandMemory(db), pricing: loadPricing() });
+    ok(res, { settings, problems, defaults: defaultSettings(), ops: getOps(db), brandMemory: getBrandMemory(db), pricing: loadPricing(), aiPause: aiPrimaryPause(db) });
   });
   router.put('/api/settings', async (req, res) => {
     const patch = await readJson(req);
@@ -41,16 +42,24 @@ export function registerCore(router, ctx) {
   });
   router.put('/api/brand-memory', async (req, res) => ok(res, saveBrandMemory(db, await readJson(req))));
 
+  const AI_KEYS = new Set(['openai_api_key', 'anthropic_api_key', 'gemini_api_key']);
+  // Setup → AI: the models each provider offers your key (asked live; the key never leaves this PC except to that provider).
+  router.get('/api/ai/models', async (req, res, params, url) => ok(res, await listModels({ provider: url.searchParams.get('provider'), secrets, settings: getSettings(), refresh: url.searchParams.get('refresh') === '1' })));
   router.get('/api/secrets', (req, res) => ok(res, secrets.list()));
   router.put('/api/secrets/:name', async (req, res, { name }) => {
     const body = await readJson(req, 50_000);
     await secrets.set(name, body.value);
     db.audit('owner', 'secret.set', name);
+    if (AI_KEYS.has(name)) {
+      clearAiPrimaryPause(db); // a new key: ask the main AI again at once
+      clearModelCache(); // and list what the new key can use
+    }
     ok(res, secrets.list().find((s) => s.name === name));
   });
   router.del('/api/secrets/:name', (req, res, { name }) => {
     secrets.remove(name);
     db.audit('owner', 'secret.remove', name);
+    if (AI_KEYS.has(name)) clearModelCache(); // the pause stays: without a key the main AI cannot answer anyway
     ok(res, { removed: name });
   });
 
@@ -170,7 +179,7 @@ export function registerCore(router, ctx) {
     const flows = [
       { name: 'Research feeds', direction: 'download', hosts: [...new Set(enabledSources)], sends: 'Plain GET requests only (no personal data).', cost: 'Free', active: enabledSources.length > 0 },
       { name: 'Hacker News demand signal', direction: 'download', hosts: ['hn.algolia.com'], sends: 'Topic keywords.', cost: 'Free', active: s.research.demandProviders.includes('hn_algolia') },
-      { name: `AI drafting (${ai.provider})`, direction: 'upload', hosts: ai.provider === 'anthropic' ? ['api.anthropic.com'] : ai.provider === 'openai_compatible' ? [new URL(s.ai.openaiCompatible.baseUrl).host] : [], sends: 'Brand settings, topic, source excerpts, and your editor notes. Never secrets or account tokens.', cost: ai.provider === 'template' ? 'Free (local templates)' : `Pay per token; capped at $${s.budget.dailyUsd}/day`, active: ai.provider !== 'template' },
+      { name: `AI drafting (${ai.provider})`, direction: 'upload', hosts: ai.provider === 'anthropic' ? ['api.anthropic.com'] : ai.provider === 'openai_compatible' ? [new URL(s.ai.openaiCompatible.baseUrl).host] : ai.provider === 'gemini' ? ['generativelanguage.googleapis.com'] : [], sends: 'Brand settings, topic, source excerpts, and your editor notes. Never secrets or account tokens.', cost: ai.provider === 'template' ? 'Free (local templates)' : `Pay per token; capped at $${s.budget.dailyUsd}/day`, active: ai.provider !== 'template' },
       { name: `Narration (${s.production.voice.provider})`, direction: s.production.voice.provider === 'openai' || s.production.voice.provider === 'elevenlabs' ? 'upload' : 'local', hosts: s.production.voice.provider === 'openai' ? ['api.openai.com'] : s.production.voice.provider === 'elevenlabs' ? ['api.elevenlabs.io'] : [], sends: 'Narration text only.', cost: ['sapi', 'piper', 'upload', 'kokoro'].includes(s.production.voice.provider) ? 'Free (runs on this PC)' : 'Pay per character', active: true },
       { name: 'Kokoro voice model (one-time download)', direction: 'download', hosts: ['huggingface.co'], sends: 'Plain download of the open model files (~325 MB) into data/models.', cost: 'Free', active: s.production.voice.provider === 'kokoro' },
       { name: 'Speech timing model (one-time download)', direction: 'download', hosts: ['huggingface.co'], sends: 'Plain download of the open Whisper model (~80 MB) into data/models. Your recordings are transcribed on this PC and never uploaded.', cost: 'Free', active: s.production.timing?.method !== 'estimate' },

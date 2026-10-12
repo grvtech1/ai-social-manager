@@ -146,7 +146,7 @@ export const settingsSchema = z.object({
     prioritySourceIds: z.array(z.string()).max(50),
   }),
   ai: z.object({
-    provider: z.enum(['template', 'anthropic', 'openai_compatible']),
+    provider: z.enum(['template', 'anthropic', 'openai_compatible', 'gemini']),
     anthropic: z.object({
       model: z.string().min(3).max(60),
       effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']),
@@ -159,6 +159,15 @@ export const settingsSchema = z.object({
       // The API key is sent to this URL: https only, except a local server on this PC.
       baseUrl: z.string().max(200).refine((v) => /^https:\/\//.test(v) || /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/.test(v), 'Use https://, or http:// only for 127.0.0.1 / localhost'),
       model: z.string().max(80),
+      inputPerMTok: z.number().min(0).max(1000),
+      outputPerMTok: z.number().min(0).max(1000),
+    }),
+    // Gemini as the main AI (Google's OpenAI-compatible endpoint, your Gemini API key). A free-tier
+    // key costs $0; set the rates only if billing is on for that Google project.
+    gemini: z.object({
+      model: z.string().min(3).max(80),
+      // true = a free-tier key (no Google billing): $0. false = billing on: calls wait for rates.
+      freeTier: z.boolean(),
       inputPerMTok: z.number().min(0).max(1000),
       outputPerMTok: z.number().min(0).max(1000),
     }),

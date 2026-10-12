@@ -167,6 +167,20 @@ test('meri videos: a file put in uploads/my-videos is listed with its cover, pla
   fs.rmSync(outside, { recursive: true, force: true });
 });
 
+test('Setup → AI: model lists per provider (app list without a key), and Gemini can be the main AI', async () => {
+  const claude = (await (await get('/api/ai/models?provider=anthropic')).json()).data;
+  assert.equal(claude.source, 'built-in');
+  assert.equal(claude.keySet, false);
+  assert.ok(claude.models.some((m) => m.id === 'claude-sonnet-5-5'));
+  assert.equal((await get('/api/ai/models?provider=mistral')).status, 422);
+  assert.equal((await put('/api/settings', { ai: { provider: 'gemini', gemini: { model: 'gemini-3.8-flash' } } })).status, 200);
+  const { settings } = (await (await get('/api/settings')).json()).data;
+  assert.equal(settings.ai.provider, 'gemini');
+  assert.equal(settings.ai.gemini.model, 'gemini-3.8-flash');
+  assert.equal((await put('/api/settings', { ai: { provider: 'mistral' } })).status, 422);
+  await put('/api/settings', { ai: { provider: 'template' } });
+});
+
 test('secrets are write-only through the API', async () => {
   assert.equal((await put('/api/secrets/openai_api_key', { value: 'sk-test-SECRETVALUE1234567890' })).status, 200);
   const list = await (await get('/api/secrets')).text();

@@ -1,9 +1,10 @@
 // Provider-neutral entry point for structured AI calls: cache → budget gate → call → cost record.
 import { anthropicStructured } from './anthropic.js';
 import { openaiCompatibleStructured } from './openai-compatible.js';
+import { GEMINI_OPENAI_BASE } from './models.js';
 import { assertBudget, estimateTokens, llmCost, llmRates, recordCost } from '../core/costs.js';
 import { getOps } from '../core/settings.js';
-import { MissingRequirementError } from '../core/errors.js';
+import { AppError, MissingRequirementError } from '../core/errors.js';
 import { canonicalJson, nowIso, sha256 } from '../core/util.js';
 
 // Expected output size per task, used only for the pre-call estimate. Thinking tokens bill as
@@ -45,6 +46,44 @@ function isFallbackTrigger(err) {
   );
 }
 
+// ── Smart switch ────────────────────────────────────────────────────────────
+// A primary that cannot answer (no credit, model missing, key rejected) is paused for a while, so
+// every script goes straight to the free fallback instead of failing on the primary first. When the
+// pause ends the primary is asked again; its first answer ends the pause (credit added = back on it).
+// Saving a new key ends the pause at once (clearAiPrimaryPause, called by the secrets API).
+const PAUSE_KEY = 'ai_primary_pause';
+const MINUTE = 60_000;
+
+function pauseFor(err) {
+  if (err.code === 'ai_no_credit') return 6 * 60 * MINUTE;
+  if (err.code === 'integration_error' && err.status === 404) return 24 * 60 * MINUTE; // model missing / not allowed
+  if (err.code === 'missing_requirement') return 24 * 60 * MINUTE; // key missing or rejected
+  if (err.code === 'ai_rate_limited') return 10 * MINUTE;
+  return 5 * MINUTE; // busy or unreachable
+}
+
+/** The current pause of the primary provider ({ provider, model, until, reason, code }), or null. */
+export function aiPrimaryPause(db) {
+  const row = db.get('SELECT value_json FROM settings WHERE key = ?', PAUSE_KEY);
+  if (!row) return null;
+  try {
+    const pause = JSON.parse(row.value_json);
+    return Date.parse(pause.until) > Date.now() ? pause : null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearAiPrimaryPause(db) {
+  db.run('DELETE FROM settings WHERE key = ?', PAUSE_KEY);
+}
+
+function pausePrimary(db, { provider, model }, err) {
+  const pause = { provider, model, code: err.code, status: err.status ?? null, reason: String(err.message).slice(0, 300), until: new Date(Date.now() + pauseFor(err)).toISOString(), since: nowIso() };
+  db.run('INSERT INTO settings (key, value_json, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at',
+    PAUSE_KEY, JSON.stringify(pause), nowIso());
+}
+
 /** Free fallbacks whose secrets are currently stored, in order. */
 function availableFallbacks(settings, secrets) {
   if (!settings.ai.freeFallbacks) return [];
@@ -58,7 +97,7 @@ function availableFallbacks(settings, secrets) {
  * fallback whose secret is stored (secrets is optional; omit when secrets are unavailable).
  */
 export function aiConfigured(settings, secrets = null) {
-  if (settings.ai.provider === 'anthropic' || settings.ai.provider === 'openai_compatible') return true;
+  if (['anthropic', 'openai_compatible', 'gemini'].includes(settings.ai.provider)) return true;
   if (secrets && availableFallbacks(settings, secrets).length > 0) return true;
   return false;
 }
@@ -66,6 +105,7 @@ export function aiConfigured(settings, secrets = null) {
 export function describeProvider(settings) {
   if (settings.ai.provider === 'anthropic') return { provider: 'anthropic', model: settings.ai.anthropic.model };
   if (settings.ai.provider === 'openai_compatible') return { provider: 'openai_compatible', model: settings.ai.openaiCompatible.model };
+  if (settings.ai.provider === 'gemini') return { provider: 'gemini', model: settings.ai.gemini.model };
   return { provider: 'template', model: null };
 }
 
@@ -82,7 +122,7 @@ export function estimateCallUsd(settings, { system, user, task, effort }) {
  * at rate 0. If all fallbacks fail (or none are configured), rethrows originalError unchanged so
  * the primary provider's friendly message reaches the UI.
  */
-async function tryFreeFallbacks({ db, secrets, settings, task, system, user, schema, schemaName, jobId, contentId, originalError }) {
+async function tryFreeFallbacks({ db, secrets, settings, task, system, user, schema, schemaName, jobId, contentId, originalError, primaryPaused = false }) {
   const fallbacks = availableFallbacks(settings, secrets);
   if (!fallbacks.length) {
     if (originalError) throw originalError;
@@ -128,6 +168,12 @@ async function tryFreeFallbacks({ db, secrets, settings, task, system, user, sch
     }
   }
 
+  // The main AI was skipped (paused): what failed now is the fallback, so its code decides retries
+  // and what the UI says (a busy Gemini is not "add credit").
+  if (primaryPaused && failures.length) {
+    throw new AppError(lastErr?.code ?? 'ai_unavailable', `The free fallback failed — ${failures.join('; ')}. (Main AI skipped meanwhile: ${originalError.message})`,
+      { status: lastErr?.status ?? 503, retryable: Boolean(lastErr?.retryable), hint: 'Try again later if the model is busy, or pick another model in Setup → AI.' });
+  }
   // All fallbacks exhausted: keep the primary error's code (the UI and retries depend on it), but say
   // why the free fallback failed too — "paste your Gemini key" is wrong advice when the key is there.
   if (originalError && failures.length) {
@@ -168,6 +214,13 @@ export async function structuredCall({ db, secrets, settings, task, system, user
     }
   }
 
+  // Paused primary (same provider and model) and a free fallback to answer: skip the primary.
+  const pause = aiPrimaryPause(db);
+  if (pause && pause.provider === provider && pause.model === model && settings.ai.freeFallbacks && availableFallbacks(settings, secrets).length) {
+    const paused = new AppError(pause.code ?? 'ai_unavailable', `${pause.reason} (${model} is skipped until ${pause.until}; the free fallback writes meanwhile)`, { status: pause.status ?? 503 });
+    return tryFreeFallbacks({ db, secrets, settings, task, system, user, schema, schemaName, jobId, contentId, originalError: paused, primaryPaused: true });
+  }
+
   const estimate = estimateCallUsd(settings, { system, user, task, effort: useEffort });
   assertBudget(db, settings, getOps(db), estimate, `AI ${task}`);
 
@@ -178,6 +231,10 @@ export async function structuredCall({ db, secrets, settings, task, system, user
       if (!apiKey) throw new MissingRequirementError('The Anthropic API key is not set', 'Add it in Setup → Secrets (stored encrypted with Windows DPAPI).');
       const a = settings.ai.anthropic;
       result = await anthropicStructured({ apiKey, model: a.model, effort: useEffort, maxTokens: a.maxTokens, system, user, schema, fallbacks: a.fallbacks });
+    } else if (provider === 'gemini') {
+      const apiKey = await secrets.get('gemini_api_key');
+      if (!apiKey) throw new MissingRequirementError('The Gemini API key is not set', 'Add it in Setup → Secrets (from aistudio.google.com → Get API key).');
+      result = await openaiCompatibleStructured({ baseUrl: GEMINI_OPENAI_BASE, apiKey, model, system, user, schema });
     } else {
       const o = settings.ai.openaiCompatible;
       const apiKey = await secrets.get('openai_api_key');
@@ -186,10 +243,13 @@ export async function structuredCall({ db, secrets, settings, task, system, user
   } catch (err) {
     // If the primary is unavailable and free fallbacks are on, try them before surfacing the error.
     if (settings.ai.freeFallbacks && isFallbackTrigger(err)) {
+      // Pause only when something else can answer: with no fallback the primary is the only hope.
+      if (availableFallbacks(settings, secrets).length) pausePrimary(db, { provider, model }, err);
       return tryFreeFallbacks({ db, secrets, settings, task, system, user, schema, schemaName, jobId, contentId, originalError: err });
     }
     throw err;
   }
+  if (db.get('SELECT 1 FROM settings WHERE key = ?', PAUSE_KEY)) clearAiPrimaryPause(db); // the primary answers again
 
   const rate = llmRates(settings, provider, model);
   const actual = llmCost(rate, result.usage.inputTokens, result.usage.outputTokens);

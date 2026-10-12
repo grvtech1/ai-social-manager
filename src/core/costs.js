@@ -32,6 +32,17 @@ export function llmRates(settings, provider, model) {
     }
     return { inputPerMTok, outputPerMTok };
   }
+  if (provider === 'gemini') {
+    // A free-tier key costs nothing. With Google billing on, calls wait for real rates (like OpenAI
+    // above), so the spending limits can count them: no silent charges.
+    const { freeTier = true, inputPerMTok = 0, outputPerMTok = 0 } = settings.ai.gemini ?? {};
+    if (freeTier) return { inputPerMTok: 0, outputPerMTok: 0 };
+    if (!(inputPerMTok > 0 && outputPerMTok > 0)) {
+      throw new MissingRequirementError('Gemini token prices are not set',
+        'Billing is on for the Gemini key: enter input/output $ per million tokens in Setup → AI, or tick "free-tier key" if billing is off.');
+    }
+    return { inputPerMTok, outputPerMTok };
+  }
   return { inputPerMTok: 0, outputPerMTok: 0 };
 }
 

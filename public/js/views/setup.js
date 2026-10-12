@@ -1,5 +1,6 @@
 import { api, act, html, mount, field, tabs, readForm, badge, fmtDate, toast } from '../lib.js';
 import { renderPhone } from './phone-setup.js';
+import { mountAiChooser } from './ai-chooser.js';
 
 const get = (obj, path) => path.split('.').reduce((o, k) => o?.[k], obj);
 
@@ -54,15 +55,14 @@ const SECTIONS = {
     ['publishing.auto.preAcknowledged', 'Manual checks you pre-approve for auto (one per line: disclosure.ai, assets.voice, content.original_value). Source confirmation always needs a person.', 'lines'],
   ],
   ai: [
-    ['ai.provider', 'AI provider', 'select', 'template = free, uses the authored idea bank · anthropic = Claude via the official SDK · openai_compatible = OpenAI, OpenRouter or a local Ollama/LM Studio server', ['template', 'anthropic', 'openai_compatible']],
-    ['ai.anthropic.model', 'Claude model', 'select', 'Opus 5.5 $4/$20 per MTok · Sonnet 5.5 $2/$10 · Haiku 4.5 $1/$5 (verify at claude.com/pricing)', ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-4-5', 'claude-fable-5-1']],
-    ['ai.anthropic.effort', 'Script effort', 'select', 'Higher effort = more thinking tokens = more cost.', ['low', 'medium', 'high', 'xhigh', 'max']], ['ai.anthropic.extractionEffort', 'Research extraction effort', 'select', '', ['low', 'medium', 'high']],
+    ['ai.anthropic.effort', 'Claude: script effort', 'select', 'Higher effort = more thinking tokens = more cost.', ['low', 'medium', 'high', 'xhigh', 'max']], ['ai.anthropic.extractionEffort', 'Research extraction effort', 'select', '', ['low', 'medium', 'high']],
     ['ai.anthropic.fallbacks', 'Server-side refusal fallback', 'checkbox'], ['ai.anthropic.maxTokens', 'Max output tokens', 'number'],
-    ['ai.openaiCompatible.label', 'OpenAI-compatible: label'], ['ai.openaiCompatible.baseUrl', 'Base URL (e.g. https://api.openai.com/v1 or http://127.0.0.1:11434/v1)'], ['ai.openaiCompatible.model', 'Model name'],
-    ['ai.openaiCompatible.inputPerMTok', 'Input $ / million tokens', 'number'], ['ai.openaiCompatible.outputPerMTok', 'Output $ / million tokens', 'number'],
+    ['ai.openaiCompatible.label', 'OpenAI-compatible: label'], ['ai.openaiCompatible.baseUrl', 'OpenAI base URL (https://api.openai.com/v1, or OpenRouter / a local http://127.0.0.1:11434/v1)'],
+    ['ai.openaiCompatible.inputPerMTok', 'OpenAI: input $ / million tokens', 'number'], ['ai.openaiCompatible.outputPerMTok', 'OpenAI: output $ / million tokens', 'number'],
+    ['ai.gemini.freeTier', 'Gemini key free tier hai (Google billing off): $0 gina jayega', 'checkbox', 'Billing on kiya ho to tick hatao aur rates daalo: tab tak app Gemini (main AI) se call nahi karegi.'],
+    ['ai.gemini.inputPerMTok', 'Gemini (main AI, billing on): input $ / million tokens', 'number'], ['ai.gemini.outputPerMTok', 'Gemini (main AI, billing on): output $ / million tokens', 'number'],
     ['ai.cacheResponses', 'Cache identical AI requests', 'checkbox'],
     ['ai.freeFallbacks', 'Free fallbacks: Gemini / GitHub Models', 'checkbox', 'Main AI ka credit khatam ho to free Gemini / GitHub Models use karo — key Secrets mein daalo'],
-    ['ai.fallbackModels.gemini', 'Free fallback: Gemini model', 'text', 'Default gemini-3.8-flash. Busy ho ya band ho jaaye to app khud gemini-3.7-flash, phir gemini-flash-latest try karta hai.'],
     ['budget.dailyUsd', 'Daily spending limit (USD)', 'number'], ['budget.monthlyUsd', 'Monthly spending limit (USD)', 'number'], ['budget.perJobMaxUsd', 'Per-job cap (USD)', 'number'],
   ],
   community: [
@@ -164,6 +164,7 @@ export async function render(el) {
     <div class="view-head"><div><h1>Settings</h1><p class="muted">Every default is an editable assumption. Credentials are entered only here (encrypted with Windows DPAPI) — never paste them into chat.</p></div>
     ${!s.settings.onboarding.completed ? html`<button class="btn primary" data-done>Mark onboarding complete</button>` : html`<span class="badge good">Onboarding complete</span>`}</div>
     ${s.problems?.length ? html`<div class="alert warn"><div><strong>Some saved settings were no longer valid and use their defaults:</strong><ul class="small">${s.problems.map((p) => html`<li><code>${p.path || 'all settings'}</code> — ${p.message}${p.stored !== null && typeof p.stored !== 'object' ? ` (was: ${String(p.stored)})` : ''}</li>`)}</ul><p class="small">Check those values below; the next Save keeps everything else as it was.</p></div></div>` : ''}
+    ${s.aiPause ? html`<div class="alert info"><div><strong>Main AI (${s.aiPause.model}) abhi skip ho raha hai — scripts free fallback (Gemini) likh raha hai.</strong><p class="small">Wajah: ${s.aiPause.reason}. ${fmtDate(s.aiPause.until)} ke baad app khud dobara try karegi; Secrets mein nayi API key save karte hi turant.</p></div></div>` : ''}
     <div class="tabs" id="s-tabs"></div><div id="s-body"></div>`);
   const body = el.querySelector('#s-body');
   el.querySelector('[data-done]')?.addEventListener('click', (e) => act(e.target, async () => {
@@ -239,7 +240,8 @@ export async function render(el) {
         extra = html`<div class="card settings-warn"><p><strong>Free fallbacks is on but no key is stored.</strong> Secrets tab mein jao aur <strong>Gemini API key</strong> ya <strong>GitHub Models token</strong> daalo — tab hi free fallback kaam karega.</p></div>`;
       }
     }
-    mount(target, html`<form id="settings-form" class="card"><div class="grid g2">${SECTIONS[key].map((f) => controlFor(fresh, f))}</div><button class="btn primary" type="submit">Save</button></form>${extra}`);
+    mount(target, html`${key === 'ai' ? html`<div id="ai-chooser-slot"></div>` : ''}<form id="settings-form" class="card"><div class="grid g2">${SECTIONS[key].map((f) => controlFor(fresh, f))}</div><button class="btn primary" type="submit">Save</button></form>${extra}`);
+    if (key === 'ai') await mountAiChooser(target.querySelector('#ai-chooser-slot'), fresh, () => sectionView('ai', target));
     target.querySelector('#settings-form').onsubmit = (e) => {
       e.preventDefault();
       act(e.submitter, async () => {

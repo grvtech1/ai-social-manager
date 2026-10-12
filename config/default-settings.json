@@ -230,6 +230,12 @@
       "inputPerMTok": 0,
       "outputPerMTok": 0
     },
+    "gemini": {
+      "model": "gemini-3.8-flash",
+      "freeTier": true,
+      "inputPerMTok": 0,
+      "outputPerMTok": 0
+    },
     "cacheResponses": true,
     "freeFallbacks": true,
     "fallbackModels": {

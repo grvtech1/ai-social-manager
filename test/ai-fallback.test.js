@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
 import { freshDb, settingsFor } from './helpers.js';
-import { structuredCall, aiConfigured } from '../src/ai/llm.js';
+import { structuredCall, aiConfigured, aiPrimaryPause, clearAiPrimaryPause } from '../src/ai/llm.js';
 
 const schema = z.object({ title: z.string() });
 
@@ -255,4 +255,133 @@ test('aiConfigured: configured primary → true regardless of secrets', () => {
   const settings = settingsFor(db, { ai: { provider: 'anthropic' } });
   assert.equal(aiConfigured(settings), true);
   assert.equal(aiConfigured(settings, mockSecrets()), true);
+});
+
+// ── Smart switch: a primary that cannot answer is paused for a while ─────────
+
+const primaryCalls = (fetch) => fetch.captured.filter((c) => c.url.includes('127.0.0.1:9977')).length;
+
+test('smart switch: no credit on the primary → it is paused, so the next scripts go straight to Gemini', async (t) => {
+  const db = freshDb();
+  const settings = settingsFor(db, OPENAI_PRIMARY);
+  const secrets = mockSecrets({ openai_api_key: 'sk-primary', gemini_api_key: 'gemini-key' });
+  const fetch = makeFetch([['127.0.0.1:9977', noCredit], ['generativelanguage.googleapis.com', goodResp]]);
+  t.mock.method(globalThis, 'fetch', fetch);
+
+  await structuredCall(callArgs(db, settings, secrets));
+  const pause = aiPrimaryPause(db);
+  assert.equal(pause.model, 'test-model');
+  assert.match(pause.reason, /no credit/i);
+  const hours = (Date.parse(pause.until) - Date.now()) / 3_600_000;
+  assert.ok(hours > 5 && hours <= 6, `no credit pauses for about 6 h, got ${hours}`);
+
+  const second = await structuredCall({ ...callArgs(db, settings, secrets), user: 'another topic' });
+  assert.equal(second.provider, 'gemini');
+  assert.equal(primaryCalls(fetch), 1, 'the paused primary was not asked again');
+});
+
+test('smart switch: when the pause ends the primary is asked again, and its answer ends the pause', async (t) => {
+  const db = freshDb();
+  const settings = settingsFor(db, OPENAI_PRIMARY);
+  const secrets = mockSecrets({ openai_api_key: 'sk-primary', gemini_api_key: 'gemini-key' });
+  let primaryOk = false;
+  const primaryResp = () => (primaryOk ? json(200, { model: 'test-model', choices: [{ message: { content: '{"title":"from primary"}' } }], usage: { prompt_tokens: 5, completion_tokens: 3 } }) : noCredit());
+  const fetch = makeFetch([['127.0.0.1:9977', primaryResp], ['generativelanguage.googleapis.com', goodResp]]);
+  t.mock.method(globalThis, 'fetch', fetch);
+
+  await structuredCall(callArgs(db, settings, secrets));
+  assert.ok(aiPrimaryPause(db));
+  db.run("UPDATE settings SET value_json = json_set(value_json, '$.until', ?) WHERE key = 'ai_primary_pause'", new Date(Date.now() - 1000).toISOString());
+  assert.equal(aiPrimaryPause(db), null, 'an ended pause is no pause');
+  primaryOk = true; // credit added
+  const res = await structuredCall({ ...callArgs(db, settings, secrets), user: 'next topic' });
+  assert.equal(res.provider, 'openai_compatible');
+  assert.deepEqual(res.data, { title: 'from primary' });
+  assert.equal(db.get("SELECT COUNT(*) AS n FROM settings WHERE key = 'ai_primary_pause'").n, 0, 'the pause is gone');
+});
+
+test('smart switch: a new key (pause cleared) or another model is tried at once; a rate limit pauses only minutes', async (t) => {
+  const db = freshDb();
+  const secrets = mockSecrets({ openai_api_key: 'sk-primary', gemini_api_key: 'gemini-key' });
+  let resp = noCredit;
+  const fetch = makeFetch([['127.0.0.1:9977', () => resp()], ['generativelanguage.googleapis.com', goodResp]]);
+  t.mock.method(globalThis, 'fetch', fetch);
+
+  await structuredCall(callArgs(db, settingsFor(db, OPENAI_PRIMARY), secrets));
+  assert.equal(primaryCalls(fetch), 1);
+  const other = settingsFor(db, { ai: { ...OPENAI_PRIMARY.ai, openaiCompatible: { ...OPENAI_PRIMARY.ai.openaiCompatible, model: 'other-model' } } });
+  await structuredCall({ ...callArgs(db, other, secrets), user: 'b' });
+  assert.equal(primaryCalls(fetch), 2, 'a different model is not covered by the pause');
+
+  clearAiPrimaryPause(db); // what saving a new API key does
+  resp = rateLimited;
+  await structuredCall({ ...callArgs(db, settingsFor(db, OPENAI_PRIMARY), secrets), user: 'c' });
+  assert.equal(primaryCalls(fetch), 3, 'after a new key the primary is asked again');
+  const minutes = (Date.parse(aiPrimaryPause(db).until) - Date.now()) / 60_000;
+  assert.ok(minutes > 0 && minutes <= 10, `a rate limit pauses for minutes, got ${minutes}`);
+});
+
+test('smart switch: without a free fallback the primary is never skipped', async (t) => {
+  const db = freshDb();
+  const settings = settingsFor(db, OPENAI_PRIMARY);
+  const secrets = mockSecrets({ openai_api_key: 'sk-primary' });
+  const fetch = makeFetch([['127.0.0.1:9977', noCredit]]);
+  t.mock.method(globalThis, 'fetch', fetch);
+  await assert.rejects(structuredCall(callArgs(db, settings, secrets)), /no credit/i);
+  await assert.rejects(structuredCall({ ...callArgs(db, settings, secrets), user: 'again' }), /no credit/i);
+  assert.equal(primaryCalls(fetch), 2, 'nothing else could answer, so the primary is asked each time');
+});
+
+test('smart switch: main AI skipped and Gemini busy → the error is Gemini\'s (retry soon), not the old "no credit"', async (t) => {
+  const db = freshDb();
+  const settings = settingsFor(db, OPENAI_PRIMARY);
+  const secrets = mockSecrets({ openai_api_key: 'sk-primary', gemini_api_key: 'gemini-key' });
+  let geminiBusy = false;
+  const fetch = makeFetch([['127.0.0.1:9977', noCredit], ['generativelanguage.googleapis.com', () => (geminiBusy ? rateLimited() : goodResp())]]);
+  t.mock.method(globalThis, 'fetch', fetch);
+  await structuredCall(callArgs(db, settings, secrets)); // pauses the primary
+  geminiBusy = true;
+  await assert.rejects(structuredCall({ ...callArgs(db, settings, secrets), user: 'later' }), (err) => {
+    assert.equal(err.code, 'ai_rate_limited');
+    assert.match(err.message, /free fallback failed/i);
+    assert.match(err.message, /no credit/i, 'the reason the main AI is skipped is still named');
+    return true;
+  });
+});
+
+test('Gemini as the main AI (free-tier key): the chosen Gemini model answers with the Gemini key at $0', async (t) => {
+  const db = freshDb();
+  const settings = settingsFor(db, { ai: { provider: 'gemini', gemini: { model: 'gemini-3.1-pro-preview', inputPerMTok: 0, outputPerMTok: 0 }, cacheResponses: false, freeFallbacks: true } });
+  const secrets = mockSecrets({ gemini_api_key: 'gemini-key', openai_api_key: 'sk-primary' });
+  const bodies = [];
+  const fetch = async (url, opts) => {
+    bodies.push({ url: String(url), auth: opts?.headers?.Authorization, model: JSON.parse(opts?.body ?? '{}').model });
+    return goodResp();
+  };
+  t.mock.method(globalThis, 'fetch', fetch);
+  const res = await structuredCall(callArgs(db, settings, secrets));
+  assert.equal(res.provider, 'gemini');
+  assert.equal(bodies.length, 1);
+  assert.match(bodies[0].url, /generativelanguage\.googleapis\.com\/v1beta\/openai/);
+  assert.equal(bodies[0].model, 'gemini-3.1-pro-preview');
+  assert.match(bodies[0].auth, /gemini-key/);
+  assert.equal(res.usd, 0);
+  assert.equal(aiConfigured(settings), true);
+});
+
+test('Gemini as the main AI without its key → a clear "add the Gemini key" message', async () => {
+  const db = freshDb();
+  const settings = settingsFor(db, { ai: { provider: 'gemini', gemini: { model: 'gemini-3.8-flash', inputPerMTok: 0, outputPerMTok: 0 }, cacheResponses: false, freeFallbacks: false } });
+  await assert.rejects(structuredCall(callArgs(db, settings, mockSecrets({}))), /Gemini API key is not set/);
+});
+
+test('Gemini as the main AI with billing on: no call until its rates are set, then the cost is counted', async (t) => {
+  const db = freshDb();
+  const secrets = mockSecrets({ gemini_api_key: 'gemini-key' });
+  t.mock.method(globalThis, 'fetch', async () => goodResp());
+  const billed = (rates) => settingsFor(db, { ai: { provider: 'gemini', gemini: { model: 'gemini-3.1-pro-preview', freeTier: false, ...rates }, cacheResponses: false, freeFallbacks: false } });
+  await assert.rejects(structuredCall(callArgs(db, billed({ inputPerMTok: 0, outputPerMTok: 0 }), secrets)), /Gemini token prices are not set/);
+  assert.equal(globalThis.fetch.mock.callCount(), 0, 'no paid call without prices');
+  const res = await structuredCall({ ...callArgs(db, billed({ inputPerMTok: 2, outputPerMTok: 12 }), secrets), user: 'priced' });
+  assert.ok(res.usd > 0, 'the cost is counted against the budget');
 });
