@@ -125,6 +125,8 @@ npm run samples          # optional: render sample videos into the review queue
 
 Backups: `scripts\backup.ps1`, `scripts\restore.ps1 -Name <backup>`, `scripts\recover.ps1`.
 Start with Windows: `scripts\install-autostart.ps1` (remove with `scripts\uninstall-autostart.ps1`).
+Double-click instead of PowerShell: `scripts\install-shortcut.ps1` puts an **AI PopUp** shortcut on the Desktop and in
+Start (it starts the app if needed and opens the dashboard in its own window; remove with `scripts\uninstall-shortcut.ps1`).
 Phone access: see `docs/PHONE.md`. Port and data folder can be changed with `ASM_PORT` and `ASM_DATA_DIR`.
 
 ---

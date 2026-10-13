@@ -41,5 +41,6 @@ if ($LASTEXITCODE -ne 0) { throw 'Self-test failed - see the messages above.' }
 Write-Host ''
 Write-Host 'Setup complete.' -ForegroundColor Green
 Write-Host '  Start:          scripts\start.ps1'
+Write-Host '  Shortcut:       scripts\install-shortcut.ps1   (optional: double-click "AI PopUp" instead)'
 Write-Host '  Sample videos:  npm run samples   (renders 3 sample packages, ~2-4 minutes)'
 Write-Host "  Dashboard:      $BaseUrl"

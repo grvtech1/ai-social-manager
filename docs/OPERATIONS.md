@@ -16,7 +16,11 @@ scripts\start.ps1          # background process; logs in data\logs (stdout.log, 
 scripts\status.ps1         # health, worker, alerts
 scripts\stop.ps1           # graceful (finishes or parks the current job), then ends the process if needed
 scripts\install-autostart.ps1   # optional: start at Windows logon (Task Scheduler, your user only)
+scripts\install-shortcut.ps1    # optional: "AI PopUp" Desktop + Start shortcut = start.ps1 -AppWindow, run hidden
 ```
+
+The shortcut opens the dashboard in its own Edge window (app mode; the default browser if Edge is missing). It runs
+without a console, so a start-up failure is shown in a message box with the end of `data\logs\stderr.log`.
 
 Single instance: a second start is refused while the first is running.
 

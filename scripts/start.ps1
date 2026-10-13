@@ -1,10 +1,19 @@
 <#
 .SYNOPSIS  Start the app in the background (dashboard + worker + scheduler) and open the dashboard.
 .PARAMETER NoBrowser  Do not open the browser (used by the logon task).
+.PARAMETER AppWindow  Open the dashboard in its own window (Edge app mode: no tabs or address bar), like a desktop app.
 #>
-param([switch]$NoBrowser)
+param([switch]$NoBrowser, [switch]$AppWindow)
 . "$PSScriptRoot\common.ps1"
 Set-Location $Root
+# The "AI PopUp" shortcut runs this script hidden (no console): a failure shows a message box instead of nothing.
+trap {
+  if ($AppWindow) {
+    Add-Type -AssemblyName System.Windows.Forms
+    [void][System.Windows.Forms.MessageBox]::Show("AI PopUp could not start.`n`n$($_.Exception.Message)", 'AI PopUp', 'OK', 'Error')
+  }
+  break
+}
 
 if (Test-AppRunning) {
   Write-Host "Already running at $BaseUrl"
@@ -22,12 +31,16 @@ if (Test-AppRunning) {
        -RedirectStandardOutput (Join-Path $logDir 'stdout.log') -RedirectStandardError (Join-Path $logDir 'stderr.log') -PassThru
   $deadline = (Get-Date).AddSeconds(30)
   while (-not (Test-AppRunning)) {
-    if ($p.HasExited) { Write-Error "The app exited during start-up. See $logDir\stderr.log"; Get-Content (Join-Path $logDir 'stderr.log') -Tail 20; exit 1 }
-    if ((Get-Date) -gt $deadline) { Write-Error "No response after 30 s. See $logDir\stderr.log"; exit 1 }
+    if ($p.HasExited) { throw "The app exited during start-up. See $logDir\stderr.log`n$((Get-Content (Join-Path $logDir 'stderr.log') -Tail 20) -join "`n")" }
+    if ((Get-Date) -gt $deadline) { throw "No response after 30 s. See $logDir\stderr.log" }
     Start-Sleep -Milliseconds 500
   }
   Write-Host "Started (pid $($p.Id)) at $BaseUrl" -ForegroundColor Green
   Write-Host 'Scheduled work only runs while this process is running and the PC is awake.'
 }
 # The launch link signs this browser in (HttpOnly cookie); the key never leaves this PC.
-if (-not $NoBrowser) { Start-Process "$BaseUrl/launch?k=$(Get-SessionKey)" }
+if (-not $NoBrowser) {
+  $launch = "$BaseUrl/launch?k=$(Get-SessionKey)"
+  $edge = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+  if ($AppWindow -and $edge) { Start-Process -FilePath $edge -ArgumentList "--app=$launch" } else { Start-Process $launch }
+}
