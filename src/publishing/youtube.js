@@ -24,9 +24,16 @@ export const YOUTUBE_SCOPES = {
   comments: 'https://www.googleapis.com/auth/youtube.force-ssl',
 };
 
+/**
+ * OAuth scopes based on what the current settings actually need.
+ * Always: readonly + analytics (numbers refresh). Upload only when publishing is on.
+ * force-ssl only when replies are enabled (reading comments works with youtube.readonly).
+ */
 export function requestedScopes(settings) {
-  const s = [YOUTUBE_SCOPES.upload, YOUTUBE_SCOPES.readonly, YOUTUBE_SCOPES.analytics];
-  if (settings.community.fetchComments) s.push(YOUTUBE_SCOPES.comments);
+  const s = [YOUTUBE_SCOPES.readonly, YOUTUBE_SCOPES.analytics];
+  const mode = settings?.publishing?.mode ?? 'export_only';
+  if (mode === 'publish_approved' || mode === 'auto') s.push(YOUTUBE_SCOPES.upload);
+  if (settings?.community?.draftReplies) s.push(YOUTUBE_SCOPES.comments);
   return s;
 }
 
@@ -39,7 +46,7 @@ async function clientCreds(secrets) {
 
 export async function youtubeAuthUrl({ secrets, settings, redirectUri, state, challenge }) {
   const { id } = await clientCreds(secrets);
-  const q = new URLSearchParams({ client_id: id, redirect_uri: redirectUri, response_type: 'code', scope: requestedScopes(settings).join(' '), access_type: 'offline', prompt: 'consent', include_granted_scopes: 'true', code_challenge: challenge, code_challenge_method: 'S256', state });
+  const q = new URLSearchParams({ client_id: id, redirect_uri: redirectUri, response_type: 'code', scope: requestedScopes(settings).join(' '), access_type: 'offline', prompt: 'consent', code_challenge: challenge, code_challenge_method: 'S256', state });
   return `${AUTH_URL}?${q}`;
 }
 

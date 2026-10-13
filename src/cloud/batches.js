@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { paths } from '../config.js';
 import { enqueue } from '../jobs/queue.js';
 import { newId, nowIso, parseJson } from '../core/util.js';
-import { IntegrationError } from '../core/errors.js';
+import { AppError, IntegrationError } from '../core/errors.js';
 import { buildCloudBundle, BUNDLE_FILE } from './bundle.js';
 import { createKaggleClient, KAGGLE_SLUG } from './kaggle.js';
 import { importCloudResults, RESULT_FILE } from './import.js';
@@ -27,10 +27,11 @@ const ORPHAN_HOURS = 12;
 // Kaggle's answer when its GPU notebooks are all in use ("Maximum batch GPU session count of 2 reached.").
 const GPU_BUSY = /GPU session count/i;
 const SECOND = 1000;
+const CLEANUP_RETRY_MS = 24 * 3600 * SECOND;   // a clean-up still unconfirmed after a day stops retrying and says so once
 
 export const cloudConfigured = (settings, secrets) => Boolean(settings.cloud?.enabled && secrets?.has('kaggle_api_token'));
 
-const decode = (row) => (row ? { ...row, contentIds: parseJson(row.content_ids_json, []), sent: parseJson(row.sent_json, []), result: parseJson(row.result_json, null) } : null);
+const decode = (row) => (row ? { ...row, contentIds: parseJson(row.content_ids_json, []), sent: parseJson(row.sent_json, []), result: parseJson(row.result_json, null), cleanupPending: parseJson(row.cleanup_pending_json, null) } : null);
 export const getBatch = (db, id) => decode(db.get('SELECT * FROM cloud_batches WHERE id = ?', id));
 export const listBatches = (db, limit = 20) => db.all('SELECT * FROM cloud_batches ORDER BY created_at DESC LIMIT ?', limit).map(decode);
 
@@ -149,16 +150,109 @@ async function saveRunLog(kaggle, batch, runLog = null) {
 /**
  * After a batch, the job file (it holds your recordings) and the notebook (it holds the rendered
  * videos) are deleted from Kaggle, unless Setup says to keep them.
+ *
+ * Each resource is deleted then immediately looked up. Kaggle answers 403 (not 404) for items
+ * that no longer exist, so a non-retryable error on lookup means gone. If any resource cannot
+ * be confirmed gone, the pending list is stored durably on the batch row and a cloud.poll job
+ * is scheduled to retry (up to the usual max-wait limit).
  */
-async function cleanUp(kaggle, batch, settings) {
-  if (settings.cloud.keepOnKaggle || !batch.owner) return [];
-  const notes = [];
-  if (batch.dataset_ref) {
-    // Before Kaggle confirmed the job file (submitted_at), it may never have been made: then a refusal is expected.
-    await kaggle.deleteDataset({ owner: batch.owner, slug: batch.dataset_ref.split('/')[1] }).catch((e) => batch.submitted_at && notes.push(`job file not deleted on Kaggle: ${e.message}`));
+async function verifiedCleanUp(kaggle, db, batch, settings, log) {
+  if (settings.cloud.keepOnKaggle || !batch.owner) {
+    update(db, batch.id, { cleanup_verified_at: nowIso() });
+    return { notes: [], allVerified: true };
   }
-  if (kernelSlugOf(batch)) await kaggle.deleteKernel({ owner: batch.owner, slug: kernelSlugOf(batch) }).catch((e) => notes.push(`notebook not deleted on Kaggle: ${e.message}`));
-  return notes;
+  const pending = await confirmGone(kaggle, batch);
+  recordCleanup(db, batch, pending, log);
+  return { notes: pending, allVerified: pending.length === 0 };
+}
+
+/**
+ * Retry path (cloud.poll on a finished batch with pending cleanup): the same check as after the batch, so an item
+ * that is still there is deleted again, and one the first delete already removed is simply confirmed gone.
+ * Returns true when all are confirmed gone.
+ */
+async function retryCleanupVerify(kaggle, db, batch, log) {
+  const pending = await confirmGone(kaggle, batch);
+  recordCleanup(db, batch, pending, log);
+  return pending.length === 0;
+}
+
+/**
+ * The job file (his recordings) and the notebook, each confirmed gone: looked up first, deleted if still there,
+ * looked up again. Kaggle answers 401 and 403 alike (kaggle_auth) and also 403 for an item that no longer exists,
+ * so "gone" is only trusted after the token itself was accepted (whoami): an expired or revoked token must never
+ * read as "deleted" (review 13 Oct). Returns the list of what is still to do (empty = verified).
+ */
+async function confirmGone(kaggle, batch) {
+  let who;
+  try {
+    who = await kaggle.whoami();
+  } catch (err) {
+    return [`Kaggle did not accept the token, so the clean-up of ${batch.dataset_ref ?? batch.id} could not be checked (${String(err.message).slice(0, 160)}) — it is retried; or delete it in Kaggle → Your Work`];
+  }
+  // Another account's token sees the owner's private items as 403 = "gone" without deleting anything.
+  if (who !== batch.owner) {
+    return [`The Kaggle token now belongs to ${who}, but this batch's files are on ${batch.owner}: delete ${[batch.dataset_ref, batch.kernel_ref].filter(Boolean).join(' and ')} in that account's Kaggle → Your Work (or put its token back)`];
+  }
+  // A dataset Kaggle is still creating also answers 403 ("not visible yet"), which would read as deleted: within
+  // 10 minutes of the batch's last change the delete is tried but nothing is confirmed; the next poll checks again.
+  const young = Date.now() - Date.parse(batch.submitted_at ?? batch.updated_at ?? batch.created_at) < 10 * 60 * SECOND;
+  const items = [];
+  if (batch.dataset_ref) {
+    const [owner, slug] = batch.dataset_ref.split('/');
+    items.push({ what: 'dataset', ref: batch.dataset_ref, lookup: () => kaggle.datasetStatus({ owner, slug }), remove: () => kaggle.deleteDataset({ owner, slug }) });
+  }
+  const kSlug = kernelSlugOf(batch);
+  if (kSlug) {
+    items.push({ what: 'notebook', ref: batch.kernel_ref ?? `${batch.owner}/${kSlug}`, lookup: () => kaggle.kernelStatus({ owner: batch.owner, slug: kSlug }), remove: () => kaggle.deleteKernel({ owner: batch.owner, slug: kSlug }) });
+  }
+  const pending = [];
+  for (const item of items) {
+    try {
+      if (!(await ensureGone(item.lookup, item.remove, young))) pending.push(`Kaggle ${item.what} ${item.ref} is still listed — delete it in Kaggle → Your Work`);
+      else if (young) pending.push(`Kaggle ${item.what} ${item.ref} was only just created; it is checked again in a few minutes`);
+    } catch (err) {
+      pending.push(`Could not check Kaggle ${item.what} ${item.ref}: ${String(err.message).slice(0, 200)} — delete it in Kaggle → Your Work`);
+    }
+  }
+  return pending;
+}
+
+/**
+ * true when Kaggle no longer finds the item; a dropped connection throws. Normally looked up first and deleted only
+ * if still there (a second delete of a removed item would answer 403); `deleteFirst` (a just-created item that may
+ * not be visible yet) always tries the delete, ignoring "not found / refused".
+ */
+async function ensureGone(lookup, remove, deleteFirst = false) {
+  const missing = async () => {
+    try {
+      await lookup();
+      return false;
+    } catch (err) {
+      if (err?.retryable) throw err;
+      return true;
+    }
+  };
+  if (deleteFirst) {
+    try {
+      await remove();
+    } catch (err) {
+      if (err?.retryable) throw err;
+    }
+    return missing();
+  }
+  if (await missing()) return true;
+  await remove();
+  return missing();
+}
+
+function recordCleanup(db, batch, pending, log) {
+  if (pending.length === 0) {
+    update(db, batch.id, { cleanup_verified_at: nowIso(), cleanup_pending_json: null });
+    return;
+  }
+  update(db, batch.id, { cleanup_pending_json: JSON.stringify(pending) });
+  for (const p of pending) log(`WARNING: ${p}`, null, 'warn');
 }
 
 /** The local job file (your recordings again) is not needed once the batch is over; the run log stays. */
@@ -174,7 +268,15 @@ async function failBatch({ db, settings, batchId, reason, kaggle, log }) {
   const batch = getBatch(db, batchId);
   log(`cloud render failed: ${reason}`);
   if (kaggle && batch.kernel_ref) await saveRunLog(kaggle, batch).catch(() => {});
-  const notes = kaggle ? await cleanUp(kaggle, batch, settings) : [];
+  let cleanup;
+  if (kaggle) cleanup = await verifiedCleanUp(kaggle, db, batch, settings, log);
+  else if (!settings.cloud.keepOnKaggle && (batch.dataset_ref || batch.kernel_ref)) {
+    // No usable token (missing / refused): the files are still on Kaggle, so this is recorded and retried, never skipped.
+    const pending = [`No Kaggle token to clean up ${[batch.dataset_ref, batch.kernel_ref].filter(Boolean).join(' and ')} — it is retried; or delete them in Kaggle → Your Work`];
+    recordCleanup(db, batch, pending, log);
+    cleanup = { notes: pending, allVerified: false };
+  } else cleanup = { notes: [], allVerified: true };
+  const { notes, allVerified } = cleanup;
   removeLocalJob(batchId);
   // The fallback renders and the batch's end are written together.
   const local = db.tx(() => {
@@ -182,6 +284,7 @@ async function failBatch({ db, settings, batchId, reason, kaggle, log }) {
     update(db, batchId, { status: 'failed', error: String(reason).slice(0, 2000), finished_at: nowIso(), result_json: JSON.stringify({ fallback: queued, notes }) });
     return queued;
   });
+  if (!allVerified) schedulePoll(db, batchId, 5 * 60 * SECOND);
   return { failed: true, reason, fallback: local };
 }
 
@@ -279,6 +382,28 @@ async function collect({ db, settings, batch, kaggle, log }) {
 /** cloud.poll: move the batch along (dataset ready → start the notebook → wait → import). */
 export async function pollBatch({ db, secrets, settings, batchId, log = () => {}, client = null }) {
   const batch = getBatch(db, batchId);
+  // A finished batch with pending cleanup retries the verification lookup (no re-delete).
+  if (['done', 'failed'].includes(batch?.status) && batch.cleanupPending?.length) {
+    if (Date.now() - Date.parse(batch.finished_at ?? batch.updated_at ?? batch.created_at) > CLEANUP_RETRY_MS) {
+      // A failed job reaches his phone (failure alert) once; no further retries are scheduled.
+      throw new AppError('cloud_cleanup_pending', `Kaggle still holds files of cloud batch ${batch.id} after a day of retries: ${batch.cleanupPending.join(' · ')}`.slice(0, 900),
+        { retryable: false, hint: 'Delete the listed dataset/notebook in Kaggle → Your Work (they hold your recordings).' });
+    }
+    let kaggle = null;
+    try {
+      kaggle = await clientFor(secrets, client);
+      const allGone = await retryCleanupVerify(kaggle, db, batch, log);
+      if (!allGone) {
+        schedulePoll(db, batchId, 15 * 60 * SECOND);
+        return { cleanupPending: true };
+      }
+      return { cleanupVerified: true };
+    } catch (err) {
+      log(`cleanup retry failed: ${err.message}`, null, 'warn');
+      schedulePoll(db, batchId, 15 * 60 * SECOND);
+      return { cleanupPending: true };
+    }
+  }
   // 'importing' here means an import was cut off: the results are fetched and filed again (filing is idempotent).
   if (!batch || !['processing', 'running', 'importing'].includes(batch.status)) return { skipped: batch?.status ?? 'missing' };
   let kaggle = null;
@@ -351,13 +476,15 @@ export async function pollBatch({ db, secrets, settings, batchId, log = () => {}
         return { waiting: 'previous run' };
       }
       const bad = got.outcomes.filter((o) => ['failed', 'missing'].includes(o.status));
-      const notes = await cleanUp(kaggle, getBatch(db, batchId), settings);
+      const freshBatch = getBatch(db, batchId);
+      const { notes, allVerified } = await verifiedCleanUp(kaggle, db, freshBatch, settings, log);
       removeLocalJob(batchId);
       const fallback = db.tx(() => {
         const queued = fallBackToLaptop(db, settings, batch, bad.map((o) => o.contentId), log);
         update(db, batchId, { status: 'done', finished_at: nowIso(), error: bad.length ? bad.map((o) => `${o.contentId}: ${o.error}`).join('; ').slice(0, 2000) : null, result_json: JSON.stringify({ outcomes: got.outcomes, machine: got.machine, fallback: queued, notes }) });
         return queued;
       });
+      if (!allVerified) schedulePoll(db, batchId, 5 * 60 * SECOND);
       log(`cloud batch done: ${got.outcomes.filter((o) => o.status === 'imported').length} imported${bad.length ? `, ${bad.length} failed` : ''}`);
       return { done: true, outcomes: got.outcomes };
     }

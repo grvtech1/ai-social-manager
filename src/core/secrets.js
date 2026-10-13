@@ -14,6 +14,7 @@ export const SECRET_DEFS = Object.freeze({
   gemini_api_key: { label: 'Free Gemini key (Google AI Studio)', hint: 'Free Gemini key from aistudio.google.com — no card needed', group: 'AI' },
   github_models_token: { label: 'GitHub token for GitHub Models (free)', hint: 'Fine-grained token with NO repository access; Account permissions → Models: Read-only (free)', group: 'AI' },
   elevenlabs_api_key: { label: 'ElevenLabs API key', group: 'Voice' },
+  deepgram_api_key: { label: 'Deepgram API key (Hinglish captions test)', hint: 'console.deepgram.com → API Keys. $200 free credit, no card. Requests opt out of model training.', group: 'Captions' },
   google_client_id: { label: 'Google OAuth client ID (Desktop app)', group: 'YouTube' },
   google_client_secret: { label: 'Google OAuth client secret', group: 'YouTube' },
   youtube_tokens: { label: 'YouTube OAuth tokens', group: 'YouTube', internal: true },

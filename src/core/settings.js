@@ -84,6 +84,9 @@ export const settingsSchema = z.object({
     autoZoom: z.boolean().default(true),
     timing: z.object({ method: z.enum(['whisper', 'estimate']), whisperModel: z.string().max(120).regex(/^[\w.-]+\/[\w.-]+$/, 'owner/model on Hugging Face') }),
     autoDraftDaysAhead: z.number().int().min(0).max(7),
+    // Stop queuing new scripts when this many are already waiting for a camera recording.
+    // 0 = never auto-draft. Range 0–20 so a day's backlog is the practical maximum.
+    maxWaitingScripts: z.number().int().min(0).max(20),
     scenePadSeconds: z.number().min(0).max(1.5),
     music: z.object({ enabled: z.boolean(), assetId: z.string().max(60), volumeDb: z.number().min(-40).max(-6) }),
   }),

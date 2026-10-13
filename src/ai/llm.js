@@ -6,6 +6,7 @@ import { assertBudget, estimateTokens, llmCost, llmRates, recordCost } from '../
 import { getOps } from '../core/settings.js';
 import { AppError, MissingRequirementError } from '../core/errors.js';
 import { canonicalJson, nowIso, sha256 } from '../core/util.js';
+import { checkBaseUrlChange } from '../core/local-tools.js';
 
 // Expected output size per task, used only for the pre-call estimate. Thinking tokens bill as
 // output, so the estimate multiplies by an effort factor.
@@ -177,9 +178,17 @@ async function tryFreeFallbacks({ db, secrets, settings, task, system, user, sch
   }
   // All fallbacks exhausted: keep the primary error's code (the UI and retries depend on it), but say
   // why the free fallback failed too — "paste your Gemini key" is wrong advice when the key is there.
+  // Build and throw a NEW error; never write into a received object.
   if (originalError && failures.length) {
-    originalError.message = `${originalError.message}. The free fallback also failed — ${failures.join('; ')}`;
-    originalError.hint = 'The free key is stored, but its model call failed (reason above). Check Setup → AI → free fallback model, or try again later if the model is busy.';
+    throw new AppError(
+      originalError.code,
+      `${originalError.message}. The free fallback also failed — ${failures.join('; ')}`,
+      {
+        status: originalError.status ?? 402,
+        retryable: Boolean(originalError.retryable),
+        hint: 'The free key is stored, but its model call failed (reason above). Check Setup → AI → free fallback model, or try again later if the model is busy.',
+      }
+    );
   }
   throw originalError ?? lastErr;
 }
@@ -238,6 +247,7 @@ export async function structuredCall({ db, secrets, settings, task, system, user
       result = await openaiCompatibleStructured({ baseUrl: GEMINI_OPENAI_BASE, apiKey, model, system, user, schema });
     } else {
       const o = settings.ai.openaiCompatible;
+      checkBaseUrlChange(o.baseUrl);                             // the stored host is checked before the key leaves this PC
       const apiKey = await secrets.get('openai_api_key');
       result = await openaiCompatibleStructured({ baseUrl: o.baseUrl, apiKey, model: o.model, system, user, schema });
     }

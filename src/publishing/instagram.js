@@ -15,7 +15,18 @@ const GRAPH = process.env.ASM_TEST_IG_GRAPH ?? 'https://graph.instagram.com';
 const RUPLOAD = process.env.ASM_TEST_IG_RUPLOAD ?? 'https://rupload.facebook.com/ig-api-upload';
 const POLL_MS = Number(process.env.ASM_TEST_IG_POLL_MS ?? 20_000);
 
-export const INSTAGRAM_SCOPES = ['instagram_business_basic', 'instagram_business_content_publish', 'instagram_business_manage_insights', 'instagram_business_manage_comments'];
+/**
+ * The scopes actually requested during OAuth connect, based on the current settings.
+ * Always: basic + insights. Publishing scopes only when the mode allows it.
+ * Comment management only when comment features are on.
+ */
+export function instagramScopes(settings) {
+  const scopes = ['instagram_business_basic', 'instagram_business_manage_insights'];
+  const mode = settings?.publishing?.mode ?? 'export_only';
+  if (mode === 'publish_approved' || mode === 'auto') scopes.push('instagram_business_content_publish');
+  if (settings?.community?.fetchComments || settings?.community?.draftReplies) scopes.push('instagram_business_manage_comments');
+  return scopes;
+}
 export const IG_METRICS = ['views', 'reach', 'saved', 'shares', 'likes', 'comments', 'total_interactions', 'ig_reels_avg_watch_time', 'ig_reels_video_view_total_time', 'follows', 'profile_visits', 'reels_skip_rate'];
 
 function graphError(r, what) {
@@ -34,9 +45,11 @@ async function appCreds(secrets) {
   return { id, secret };
 }
 
-export async function instagramAuthUrl({ secrets, redirectUri, state }) {
+// settings is optional for backward compatibility with callers not yet updated.
+export async function instagramAuthUrl({ secrets, redirectUri, state, settings = null }) {
   const { id } = await appCreds(secrets);
-  const q = new URLSearchParams({ client_id: id, redirect_uri: redirectUri, response_type: 'code', scope: INSTAGRAM_SCOPES.join(','), state, enable_fb_login: '0', force_authentication: '1' });
+  const scopes = instagramScopes(settings ?? {}); // no settings = the read-only set, never the full list
+  const q = new URLSearchParams({ client_id: id, redirect_uri: redirectUri, response_type: 'code', scope: scopes.join(','), state, enable_fb_login: '0', force_authentication: '1' });
   return `${AUTHORIZE}?${q}`;
 }
 
@@ -49,7 +62,7 @@ async function finishConnect({ db, secrets, settings, token, expiresIn, source }
   }
   const expiresAt = Date.now() + (expiresIn ?? 60 * 86400) * 1000;
   await secrets.setJson('instagram_tokens', { access_token: token, user_id: me.json.user_id, expires_at: expiresAt, obtained_at: Date.now(), source });
-  return saveAccount(db, 'instagram', { status: 'connected', account_id: String(me.json.user_id), account_name: me.json.username, scopes: INSTAGRAM_SCOPES, token_expires_at: new Date(expiresAt).toISOString(), connected_at: new Date().toISOString(), last_error: null, details: { accountType: me.json.account_type, source } });
+  return saveAccount(db, 'instagram', { status: 'connected', account_id: String(me.json.user_id), account_name: me.json.username, scopes: instagramScopes(settings), token_expires_at: new Date(expiresAt).toISOString(), connected_at: new Date().toISOString(), last_error: null, details: { accountType: me.json.account_type, source } });
 }
 
 export async function instagramExchangeCode({ db, secrets, settings, code, redirectUri }) {

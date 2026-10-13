@@ -4,6 +4,7 @@
 // built-in list is shown instead, marked as such. Keys stay on the server; errors never echo them.
 import Anthropic from '@anthropic-ai/sdk';
 import { invalid } from '../core/errors.js';
+import { checkBaseUrlChange } from '../core/local-tools.js';
 import { loadPricing } from '../core/costs.js';
 
 export const GEMINI_OPENAI_BASE = 'https://generativelanguage.googleapis.com/v1beta/openai';
@@ -46,6 +47,7 @@ async function getJson(url, headers, fetchImpl) {
 async function liveIds(provider, key, settings, fetchImpl) {
   if (provider === 'openai') {
     const base = settings.ai.openaiCompatible.baseUrl.replace(/\/+$/, '');
+    checkBaseUrlChange(base);                                    // the stored host is checked before the key leaves this PC
     const body = await getJson(`${base}/models`, { Authorization: `Bearer ${key}` }, fetchImpl);
     const ids = (body.data ?? []).map((m) => m.id);
     // Another OpenAI-compatible server (OpenRouter, a local Ollama): its ids follow other patterns.

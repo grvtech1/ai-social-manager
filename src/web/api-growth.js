@@ -4,7 +4,7 @@ import { readJson, ok, send, mediaUrl } from './http.js';
 import { paths } from '../config.js';
 import { consumeOAuthState, createOAuthState, getAccount, pkcePair } from '../publishing/oauth.js';
 import { youtubeAuthUrl, youtubeDisconnect, youtubeExchangeCode, requestedScopes } from '../publishing/youtube.js';
-import { instagramAuthUrl, instagramConnectWithToken, instagramDisconnect, instagramExchangeCode, INSTAGRAM_SCOPES } from '../publishing/instagram.js';
+import { instagramAuthUrl, instagramConnectWithToken, instagramDisconnect, instagramExchangeCode, instagramScopes } from '../publishing/instagram.js';
 import { cancelPost, recordManualPost, retryPost, schedulePublishing } from '../publishing/publisher.js';
 import { enqueue } from '../jobs/queue.js';
 import { analyzeExperiment, createExperiment, dashboardSummary, upsertLearning, weeklyReport } from '../analytics/learning.js';
@@ -32,7 +32,7 @@ export function registerGrowth(router, ctx) {
     const s = getSettings();
     ok(res, {
       youtube: { ...getAccount(db, 'youtube'), redirectUri: redirect('youtube'), requestedScopes: requestedScopes(s), clientConfigured: secrets.has('google_client_id') && secrets.has('google_client_secret') },
-      instagram: { ...getAccount(db, 'instagram'), redirectUri: redirect('instagram'), requestedScopes: INSTAGRAM_SCOPES, appConfigured: secrets.has('meta_app_id') && secrets.has('meta_app_secret') },
+      instagram: { ...getAccount(db, 'instagram'), redirectUri: redirect('instagram'), requestedScopes: instagramScopes(s), appConfigured: secrets.has('meta_app_id') && secrets.has('meta_app_secret') },
       mode: s.publishing.mode,
     });
   });
@@ -44,7 +44,7 @@ export function registerGrowth(router, ctx) {
       ok(res, { authUrl: await youtubeAuthUrl({ secrets, settings: s, redirectUri: redirect(platform), state, challenge }) });
     } else if (platform === 'instagram') {
       const state = createOAuthState(db, { platform, redirectUri: redirect(platform) });
-      ok(res, { authUrl: await instagramAuthUrl({ secrets, redirectUri: redirect(platform), state }) });
+      ok(res, { authUrl: await instagramAuthUrl({ secrets, settings: s, redirectUri: redirect(platform), state }) });
     } else throw invalid('Unknown platform');
   });
   router.post('/api/accounts/instagram/token', async (req, res) => ok(res, await instagramConnectWithToken({ db, secrets, settings: getSettings(), token: (await readJson(req, 10_000)).token })));

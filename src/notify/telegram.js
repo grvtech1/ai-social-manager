@@ -112,13 +112,31 @@ export function createTelegramService({ db, secrets, getSettings, log, client = 
     }
     const events = [];
     if (n.notifyOnFailure) {
-      for (const j of db.all("SELECT type, status, last_error FROM jobs WHERE status IN ('failed', 'paused') AND updated_at > ? AND updated_at <= ? LIMIT 10", since, until)) events.push({ kind: 'job', type: j.type, status: j.status, error: j.last_error });
-      for (const q of db.all("SELECT c.title, q.checks_json FROM qc_reports q JOIN content_items c ON c.id = q.content_id WHERE q.result = 'fail' AND q.created_at > ? AND q.created_at <= ? LIMIT 5", since, until)) {
+      // Fetch all failures in the window (no cap) so nothing is silently dropped.
+      // Show the first 8 individually; add a one-line summary for any overflow so the
+      // message stays readable and under Telegram's 4096-char limit.
+      const MAX_JOB_LINES = 8;
+      const allJobs = db.all("SELECT type, status, last_error FROM jobs WHERE status IN ('failed', 'paused') AND updated_at > ? AND updated_at <= ?", since, until);
+      for (const j of allJobs.slice(0, MAX_JOB_LINES)) events.push({ kind: 'job', type: j.type, status: j.status, error: j.last_error });
+      if (allJobs.length > MAX_JOB_LINES) events.push({ kind: 'more', text: `…and ${allJobs.length - MAX_JOB_LINES} more failed jobs (Operations → Jobs)` });
+
+      const MAX_QC_LINES = 4;
+      const allQc = db.all("SELECT c.title, q.checks_json FROM qc_reports q JOIN content_items c ON c.id = q.content_id WHERE q.result = 'fail' AND q.created_at > ? AND q.created_at <= ?", since, until);
+      for (const q of allQc.slice(0, MAX_QC_LINES)) {
         events.push({ kind: 'qc_fail', title: q.title, reasons: JSON.parse(q.checks_json).filter((c) => c.status === 'fail').map((c) => c.label).join('; ') });
       }
-      for (const p of db.all("SELECT p.platform, p.state, p.last_error, c.title FROM posts p JOIN content_items c ON c.id = p.content_id WHERE p.state IN ('failed', 'needs_reconciliation', 'held_for_review', 'missed') AND p.updated_at > ? AND p.updated_at <= ? LIMIT 10", since, until)) {
-        events.push({ kind: 'post', platform: p.platform, state: p.state, error: p.last_error, title: p.title });
-      }
+      if (allQc.length > MAX_QC_LINES) events.push({ kind: 'more', text: `…and ${allQc.length - MAX_QC_LINES} more QC-blocked videos` });
+
+      const MAX_POST_LINES = 8;
+      const allPosts = db.all("SELECT p.platform, p.state, p.last_error, c.title FROM posts p JOIN content_items c ON c.id = p.content_id WHERE p.state IN ('failed', 'needs_reconciliation', 'held_for_review', 'missed') AND p.updated_at > ? AND p.updated_at <= ?", since, until);
+      for (const p of allPosts.slice(0, MAX_POST_LINES)) events.push({ kind: 'post', platform: p.platform, state: p.state, error: p.last_error, title: p.title });
+      if (allPosts.length > MAX_POST_LINES) events.push({ kind: 'more', text: `…and ${allPosts.length - MAX_POST_LINES} more post problems` });
+    }
+    // The second backup copy (Google Drive / OneDrive folder) failed: the laptop copy is fine, but a copy that keeps
+    // failing quietly would leave him with no off-laptop backup without knowing it. On purpose NOT behind
+    // notifyOnFailure: switching off job-failure alerts must not silence a broken backup.
+    for (const r of db.all("SELECT data_json FROM reports WHERE kind = 'backup_copy_failed' AND created_at > ? AND created_at <= ?", since, until)) {
+      events.push({ kind: 'backup_copy', ...parseJson(r.data_json, {}) });
     }
     for (const r of db.all("SELECT data_json FROM reports WHERE kind = 'numbers_due' AND created_at > ? AND created_at <= ?", since, until)) {
       events.push({ kind: 'numbers_due', items: parseJson(r.data_json, {}).items ?? [] });

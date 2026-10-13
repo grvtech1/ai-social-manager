@@ -8,6 +8,7 @@ import { paths } from '../config.js';
 import { runBinary } from '../media/ffmpeg.js';
 import { invalid, MissingRequirementError, notFound } from '../core/errors.js';
 import { nowIso, safeFilename, sha256File } from '../core/util.js';
+import { runPowerShell, psQuote } from '../core/powershell.js';
 
 const TAR = process.platform === 'win32' ? path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
 
@@ -73,7 +74,47 @@ function assertBackupSpace(statfs) {
   }
 }
 
-export async function createBackup(db, { keep = 10, copyToDir = '', pack = tarPack, statfs = fs.statfsSync } = {}) {
+// ---- Offsite copy path validation (Fix 2) ----
+
+/** Ask Windows for the DriveType of the given drive letter (3 = local, 4 = network). */
+async function defaultGetDriveType(letter) {
+  if (process.platform !== 'win32') return 3; // non-Windows: no network-drive concept
+  try {
+    const out = await runPowerShell(`(Get-CimInstance Win32_LogicalDisk -Filter ${psQuote('DeviceID=\'' + letter + ':\'')}).DriveType`);
+    const n = Number(out.trim());
+    return Number.isFinite(n) ? n : 0;
+  } catch {
+    return 0; // could not check: validateCopyToDir refuses 0 (fail closed)
+  }
+}
+
+/**
+ * Validate a copyToDir value before it is saved to settings.
+ * - Empty / falsy: valid (no offsite copy configured).
+ * - UNC paths (\\server\share or //server/share): rejected — would send the archive over
+ *   the network and leak the NTLM hash on Windows.
+ * - Non-absolute paths: rejected.
+ * - Network drives (DriveType 4): rejected.
+ * - Local drives (DriveType 3, including Google Drive for Desktop and OneDrive): accepted.
+ *
+ * `getDriveType` is injectable for tests (receives the uppercase drive letter, e.g. 'C').
+ */
+export async function validateCopyToDir(dir, { getDriveType = defaultGetDriveType } = {}) {
+  if (!dir) return null; // empty = no second copy, always valid
+  const s = String(dir);
+  // UNC paths send the archive (and the Windows NTLM hash) to another machine.
+  if (/^[/\\]{2}[^/\\]/.test(s)) throw invalid('The backup copy folder must not be a network (UNC) path (e.g. \\\\server\\share). Use a local folder, such as C:\\Users\\you\\OneDrive.');
+  // Must be an absolute drive-letter path on Windows.
+  if (!/^[a-zA-Z]:[/\\]/.test(s)) throw invalid('The backup copy folder must be a full path starting with a drive letter, e.g. C:\\Users\\you\\OneDrive');
+  const driveType = await getDriveType(s[0].toUpperCase());
+  if (driveType === 4) throw invalid('The backup copy folder is on a network drive. Use a local folder instead (OneDrive and Google Drive for Desktop are local drives, not network drives).');
+  // Fail closed (security review 13 Oct): only a removable (2) or local (3) drive is a safe destination; 0 = could not
+  // be checked or no such drive, 1 = no root, 5/6 = CD / RAM disk.
+  if (driveType !== 2 && driveType !== 3) throw invalid(`The drive ${s[0].toUpperCase()}: of the backup copy folder could not be confirmed as a local drive (Windows drive type ${driveType}). Check that the drive exists, then save again.`);
+  return null;
+}
+
+export async function createBackup(db, { keep = 10, copyToDir = '', pack = tarPack, statfs = fs.statfsSync, _copyOffsiteFn = null } = {}) {
   fs.mkdirSync(paths.backups, { recursive: true });
   // A crash during an earlier backup can leave a .part archive: never a usable backup.
   for (const f of fs.readdirSync(paths.backups).filter((n) => /^backup-.*\.tar\.gz\.part$/.test(n))) fs.rmSync(path.join(paths.backups, f), { force: true });
@@ -110,23 +151,64 @@ export async function createBackup(db, { keep = 10, copyToDir = '', pack = tarPa
   }
   const all = listBackups();
   for (const old of all.slice(keep)) fs.rmSync(path.join(paths.backups, old.name), { force: true });
-  const copiedTo = copyToDir ? copyOffsite(file, copyToDir, keep) : null;
-  return { file, size: fs.statSync(file).size, copiedTo };
+  // Offsite copy is best-effort: a locked folder or a full disk must not mark the whole job failed.
+  // The local archive is already complete; the copy is a second layer of safety, not the primary one.
+  const doOffsite = _copyOffsiteFn ?? ((f, d, k, sf) => copyOffsite(f, d, k, sf));
+  let copiedTo = null;
+  let copyError;
+  if (copyToDir) {
+    try {
+      copiedTo = await doOffsite(file, copyToDir, keep, statfs);
+    } catch (err) {
+      copyError = String(err?.message ?? err).split('\n')[0].slice(0, 500);
+    }
+  }
+  return { file, size: fs.statSync(file).size, copiedTo, ...(copyError !== undefined ? { copyError } : {}) };
 }
 
 /**
  * Second copy in another folder (e.g. OneDrive) so a disk failure or theft does not lose the
  * database. Backups never contain secrets or account tokens (those stay in data/secrets).
+ * Writes as <name>.part then renames — cloud sync tools (OneDrive, Google Drive for Desktop)
+ * may start uploading mid-copy otherwise and see a partial file.
+ * Checks free space at the destination (10 % margin) before copying; throws when it would not fit.
  */
 const BACKUP_NAME = /^backup-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z\.tar\.gz$/;
 
-function copyOffsite(file, dir, keep) {
+async function copyOffsite(file, dir, keep, statfs = fs.statfsSync, getDriveType = defaultGetDriveType) {
   if (!path.isAbsolute(dir)) throw invalid('The backup copy folder must be a full path, e.g. C:\\Users\\you\\OneDrive');
+  // Checked again at copy time, not only when saved: a value stored before this check, or restored from an older
+  // backup, must not send the archive (his recordings) to a network share.
+  await validateCopyToDir(dir, { getDriveType });
   // A dedicated subfolder: pruning there can never touch files another tool put in `dir`.
   const own = path.join(dir, 'ai-social-manager-backups');
   fs.mkdirSync(own, { recursive: true });
+  // A local folder can still be a link to a share (junction / symlink): judge where it really points.
+  if (/^[/\\]{2}/.test(fs.realpathSync.native(own))) throw invalid('The backup copy folder points to a network share (through a link). Use a real local folder.');
+  // A copy cut off earlier leaves a .part archive behind: it is never a usable backup, so it is not left to sync.
+  for (const f of fs.readdirSync(own).filter((n) => /\.tar\.gz\.part$/.test(n))) fs.rmSync(path.join(own, f), { force: true });
+  // Free-space check: skip when the destination would not fit (with a 10 % margin).
+  try {
+    const { bavail, bsize } = statfs(own);
+    const free = Number(bavail) * Number(bsize);
+    const needed = fs.statSync(file).size * 1.1;
+    if (Number.isFinite(free) && Number.isFinite(needed) && free < needed) {
+      throw invalid(`Not enough free space at the backup copy destination (${(free / 1e9).toFixed(1)} GB free, ${(needed / 1e9).toFixed(2)} GB needed with 10 % margin). Free some space or disable the offsite copy in Setup.`);
+    }
+  } catch (err) {
+    if (err?.code === 'validation_failed') throw err; // re-throw our own invalid()
+    // statfs failed (unknown drive, permission, etc.): proceed without the check
+  }
+  // Atomic write: write to <name>.part then rename so sync software never sees a half-written file.
   const target = path.join(own, path.basename(file));
-  fs.copyFileSync(file, target);
+  const part = `${target}.part`;
+  try {
+    fs.copyFileSync(file, part);
+    fs.renameSync(part, target);
+  } catch (err) {
+    fs.rmSync(part, { force: true });
+    throw err;
+  }
   const copies = fs.readdirSync(own).filter((f) => BACKUP_NAME.test(f)).sort().reverse();
   for (const old of copies.slice(keep)) fs.rmSync(path.join(own, old), { force: true });
   return target;

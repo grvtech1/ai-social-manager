@@ -53,6 +53,8 @@ export function alertText(events) {
     if (ev.kind === 'job') lines.push(`⚠️ <b>${e(ev.type)}</b> ${ev.status}: ${e(clip(ev.error ?? '', 220))}`);
     if (ev.kind === 'qc_fail') lines.push(`⛔ QC blocked <b>${e(ev.title)}</b>: ${e(clip(ev.reasons, 220))}`);
     if (ev.kind === 'post') lines.push(`⚠️ ${ev.platform} post for <b>${e(ev.title)}</b> is ${ev.state.replace(/_/g, ' ')}: ${e(clip(ev.error ?? '', 200))}`);
+    if (ev.kind === 'more') lines.push(e(ev.text));
+    if (ev.kind === 'backup_copy') lines.push(`💾 The backup copy to <b>${e(ev.dir ?? '')}</b> failed: ${e(clip(ev.error ?? '', 200))}. The backup on this laptop is fine; check the folder in Settings → Backup.`);
     if (ev.kind === 'bundle') lines.push(`📦 Weekly bundle ready: <b>${ev.videos}</b> video(s) for ${ev.start} → ${ev.end}${ev.problems?.length ? ` (${ev.problems.length} could not be exported)` : ''}.\nOpen WEEK_PLAN.md in ${e(ev.dir)} and schedule them natively (~15 min).`);
     if (ev.kind === 'numbers_due' && ev.items.length) {
       const rows = ev.items.slice(0, 8).map((i) => `• <b>${e(clip(i.title, 70))}</b> (${e(i.platform)}, ${e(i.label)}): ${e(i.missing.join(', '))}`);
@@ -61,7 +63,19 @@ export function alertText(events) {
     }
     if (ev.kind === 'published')lines.push(`✅ Published on ${ev.platform}: <b>${e(ev.title)}</b>${ev.url ? `\n${e(ev.url)}` : ''}`);
   }
-  return clip(lines.join('\n\n'), TEXT_MAX);
+  // Telegram refuses a message over TEXT_MAX, and cutting through the middle would break an HTML tag: whole lines
+  // are dropped from the end instead, with a pointer to where the rest is.
+  const kept = [];
+  let size = 0;
+  for (const line of lines) {
+    if (size + line.length + 2 > TEXT_MAX - 60) {
+      kept.push(`…${lines.length - kept.length} more in the app (Operations).`);
+      break;
+    }
+    kept.push(line);
+    size += line.length + 2;
+  }
+  return kept.join('\n\n');
 }
 
 export const HELP_TEXT = [

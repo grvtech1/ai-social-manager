@@ -7,7 +7,7 @@ import { AppError, MissingRequirementError, conflict, invalid, notFound } from '
 import { keywords, localDate, newId, nowIso, parseJson } from '../core/util.js';
 import { recheckEvidence } from '../research/evidence.js';
 import { getAccount } from './oauth.js';
-import { youtubeAccessToken, youtubeFindRecentUpload, youtubeResource, youtubeUpload, youtubeVideoStatus } from './youtube.js';
+import { youtubeAccessToken, youtubeFindRecentUpload, youtubeResource, youtubeUpload, youtubeVideoStatus, YOUTUBE_SCOPES } from './youtube.js';
 import { instagramContainerStatus, instagramFindRecent, instagramMedia, instagramPublish, instagramToken } from './instagram.js';
 import { createShare, revokeShares } from './shares.js';
 import { youtubeOutcome } from './youtube-outcome.js';
@@ -134,6 +134,12 @@ function abortCheck(db) {
 }
 
 async function publishYoutube({ db, secrets, settings, post, pkg, render, saveSession, log, heartbeat }) {
+  // Scope gate: the stored account must have youtube.upload; read-only accounts were connected
+  // before publishing was enabled or reconnected in export_only mode.
+  const ytAccount = getAccount(db, 'youtube');
+  if (!ytAccount.scopes.includes(YOUTUBE_SCOPES.upload)) {
+    throw new MissingRequirementError('YouTube account does not have upload permission', 'Reconnect YouTube in Settings → Accounts to allow uploads.');
+  }
   const accessToken = await youtubeAccessToken({ db, secrets });
   let session = parseJson(post.upload_session_json, {});
   if (!session.videoId) {
@@ -163,6 +169,12 @@ async function publishYoutube({ db, secrets, settings, post, pkg, render, saveSe
 }
 
 async function publishInstagram({ db, secrets, settings, post, pkg, render, saveSession, log, heartbeat }) {
+  // Scope gate: the stored account must have the publish scope; read-only accounts were connected
+  // before publishing was enabled or reconnected in export_only mode.
+  const igAccount = getAccount(db, 'instagram');
+  if (!igAccount.scopes.includes('instagram_business_content_publish')) {
+    throw new MissingRequirementError('Instagram account does not have publishing permission', 'Reconnect Instagram in Settings → Accounts to allow publishing.');
+  }
   const t = await instagramToken({ db, secrets });
   const version = settings.publishing.instagram.graphVersion;
   let publicUrl = null;

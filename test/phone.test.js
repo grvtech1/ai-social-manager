@@ -216,3 +216,15 @@ test('server: spamming the pairing form has its own limit and never blocks the l
   assert.equal(codes.at(-1), 429, '10 tries a minute on the pairing form');
   assert.equal((await laptop('POST', '/api/phone/pairing', {})).status, 200, 'the laptop is not rate-limited by it');
 });
+
+// ---- Fix 5: Tailscale-Funnel-Request (public internet) is always refused ----
+test('server: a request carrying Tailscale-Funnel-Request is refused even on the phone name (Funnel = public internet)', async () => {
+  // Without the fix, a Funnel request to the phone name would be treated as viaPhone=true and
+  // would pass the guard (reaching paired-device logic). With the fix it must be 403.
+  const r1 = await call({ path: '/api/health', host: PHONE_HOST, headers: { 'Tailscale-Funnel-Request': 'yes' } });
+  assert.equal(r1.status, 403, 'Funnel request on phone name must be refused (public internet, not a phone)');
+  // Localhost with Funnel header must also be refused (FORWARDED already covered this path, but verify)
+  const r2 = await call({ path: '/api/health', headers: { 'Tailscale-Funnel-Request': 'yes' } });
+  assert.equal(r2.status, 403, 'Funnel request on localhost must also be refused');
+});
+

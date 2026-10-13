@@ -4,11 +4,11 @@ import path from 'node:path';
 import { paths } from '../config.js';
 import { readJson, ok, mediaUrl } from './http.js';
 import { getBrandMemory, getOps, loadSettings, saveBrandMemory, updateOps, updateSettings, defaultSettings } from '../core/settings.js';
-import { LOCAL_ONLY_SETTINGS } from '../core/local-tools.js';
+import { LOCAL_ONLY_SETTINGS, checkBaseUrlChange } from '../core/local-tools.js';
 import { workerHealth } from '../jobs/worker.js';
 import { cancelJob, jobEvents, getJob, listJobs, retryJob, enqueue, resumePaused } from '../jobs/queue.js';
 import { loadPricing, spendSummary } from '../core/costs.js';
-import { createBackup, listBackups, stageRestore, verifyBackup } from '../ops/backup.js';
+import { createBackup, listBackups, stageRestore, verifyBackup, validateCopyToDir } from '../ops/backup.js';
 import { KOKORO_VOICES, kokoroModelReady, listSapiVoices, previewKokoro } from '../media/tts.js';
 import { ffmpegVersion } from '../media/ffmpeg.js';
 import { getAccount } from '../publishing/oauth.js';
@@ -38,6 +38,14 @@ export function registerCore(router, ctx) {
       const wanted = at(patch, keys);
       if (wanted !== undefined && wanted !== at(now, keys)) throw new AppError('local_only', `${keys.at(-1)} can only be set on this PC, in data\\local-tools.json`, { status: 403 });
     }
+    // Validate backup.copyToDir: reject UNC paths and network drives (Fix 2). Only a CHANGED value is checked here
+    // (Setup re-sends every field on save); the copy itself checks again before writing.
+    const newCopyToDir = at(patch, ['backup', 'copyToDir']);
+    if (newCopyToDir !== undefined && newCopyToDir !== at(now, ['backup', 'copyToDir'])) await validateCopyToDir(newCopyToDir);
+    // Validate ai.openaiCompatible.baseUrl: only known providers or this PC are accepted over HTTP (Fix 3); the AI
+    // call checks the stored value again before it sends the key.
+    const newBaseUrl = at(patch, ['ai', 'openaiCompatible', 'baseUrl']);
+    if (newBaseUrl !== undefined && newBaseUrl !== at(now, ['ai', 'openaiCompatible', 'baseUrl'])) checkBaseUrlChange(newBaseUrl);
     ok(res, updateSettings(db, patch));
   });
   router.put('/api/brand-memory', async (req, res) => ok(res, saveBrandMemory(db, await readJson(req))));

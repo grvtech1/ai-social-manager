@@ -188,7 +188,9 @@ def enhance_voices(job, app, env):
     sh([sys.executable, '-m', 'venv', '--without-pip', '--system-site-packages', venv])
     py = os.path.join(venv, 'bin', 'python')
     venv_env = dict(env, PATH=os.path.join(venv, 'bin') + os.pathsep + env['PATH'], VIRTUAL_ENV=venv)
-    sh([sys.executable, '-m', 'pip', '--python', py, 'install', '-q', '--no-input', '--disable-pip-version-check', 'clearvoice'], env=venv_env)
+    # Pinned (13 Oct): a new upload of the package can never land next to his footage unnoticed. 0.1.2 (11 Jul 2025)
+    # is the latest release on PyPI, so it is what the unpinned install used; there is no 1.0.0. No hash yet.
+    sh([sys.executable, '-m', 'pip', '--python', py, 'install', '-q', '--no-input', '--disable-pip-version-check', 'clearvoice==0.1.2'], env=venv_env)
     work = os.path.join(BASE, 'voice-work')  # its model files download here, never into the outputs
     os.makedirs(work, exist_ok=True)
     request = os.path.join(work, 'request.json')

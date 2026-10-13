@@ -73,6 +73,7 @@
     "motion": "dynamic",
     "progressBar": true,
     "autoDraftDaysAhead": 1,
+    "maxWaitingScripts": 3,
     "scenePadSeconds": 0.25,
     "music": {
       "enabled": false,

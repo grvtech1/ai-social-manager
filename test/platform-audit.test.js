@@ -21,7 +21,7 @@ import { composeStudio, studioCacheKey } from '../src/media/matte.js';
 async function fixture(change = () => {}) {
   const db = freshDb();
   const settings = settingsFor(db, { publishing: { mode: 'publish_approved' } });
-  saveAccount(db, 'youtube', { status: 'connected', account_name: 'Simulated channel' });
+  saveAccount(db, 'youtube', { status: 'connected', account_name: 'Simulated channel', scopes: ['https://www.googleapis.com/auth/youtube.readonly', 'https://www.googleapis.com/auth/youtube.upload'] }); // a channel connected for publishing has the upload scope
   const item = createContentItem(db, { title: 'Audit fixture', series: 'ai-in-30', pillar: 'tutorial' });
   const pkg = packageFromIdea(getIdea('agents-explained'), settings);
   change(pkg, db);
@@ -51,7 +51,7 @@ test('multi-platform scheduling rolls back jobs, posts and audit if the second a
   assert.equal(db.get("SELECT COUNT(*) n FROM jobs WHERE type = 'publish.post'").n, 0);
   assert.equal(db.get('SELECT COUNT(*) n FROM audit_log').n, audits);
   assert.throws(() => schedulePublishing(db, settings, item.id, { platforms: ['youtube', 'youtube'] }), /only once/);
-  saveAccount(db, 'instagram', { status: 'connected' });
+  saveAccount(db, 'instagram', { status: 'connected', scopes: ['instagram_business_basic', 'instagram_business_content_publish'] });
   assert.equal(schedulePublishing(db, settings, item.id, { platforms: ['youtube', 'instagram'] }).length, 2);
 });
 

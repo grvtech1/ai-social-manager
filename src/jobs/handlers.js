@@ -18,7 +18,7 @@ import { instagramRefresh } from '../publishing/instagram.js';
 import { youtubeAccessToken } from '../publishing/youtube.js';
 import { getAccount } from '../publishing/oauth.js';
 import { produceFromSlot } from '../content/produce.js';
-import { addDaysToDateStr, localDate, parseJson, zonedTimeToUtc } from '../core/util.js';
+import { addDaysToDateStr, localDate, newId, nowIso, parseJson, zonedTimeToUtc } from '../core/util.js';
 import { evidenceByIds } from '../research/evidence.js';
 import { buildWeeklyBundle } from '../publishing/bundle.js';
 import { pruneLogsAndExports, pruneRenders } from '../ops/prune.js';
@@ -145,7 +145,14 @@ export function createHandlers({ db, secrets, getSettings }) {
     'community.send_reply': ({ commentId }) => sendReply({ db, secrets, settings: getSettings(), commentId }),
     // Every scheduled backup is drilled straight away (unpacked aside and checked); a bad one is an error to see.
     'ops.backup': async (p, ctx) => {
-      const made = await createBackup(db, { keep: getSettings().backup.keep, copyToDir: getSettings().backup.copyToDir });
+      const { keep, copyToDir } = getSettings().backup;
+      const made = await createBackup(db, { keep, copyToDir });
+      if (made.copyError) {                                   // the laptop copy is fine; tell him the second copy is not
+        ctx.log(`backup copy to ${copyToDir} failed: ${made.copyError} (the backup on this laptop is fine)`, null, 'warn');
+        const today = new Date().toISOString().slice(0, 10);
+        db.run('INSERT INTO reports (id, kind, period_start, period_end, body_md, data_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+          newId('rep'), 'backup_copy_failed', today, today, `Backup copy to ${copyToDir} failed: ${made.copyError}`, JSON.stringify({ dir: copyToDir, error: made.copyError }), nowIso());
+      }
       const drill = await verifyBackup(path.basename(made.file));
       db.audit('system', 'backup.verified', drill.backup, drill);
       if (!drill.ok) ctx.log(`backup drill failed: ${drill.problem}`, null, 'error');
@@ -175,8 +182,23 @@ export function createHandlers({ db, secrets, getSettings }) {
       const today = localDate(new Date(), settings.publishing.timezone);
       const until = addDaysToDateStr(today, settings.production.autoDraftDaysAhead);
       const slots = db.all("SELECT id, title FROM calendar_slots WHERE date BETWEEN ? AND ? AND content_id IS NULL AND topic_id IS NOT NULL AND status = 'planned'", today, until);
+
+      // Count items already waiting for a camera recording (state 'scripted').
+      const waiting = db.get("SELECT COUNT(*) AS n FROM content_items WHERE state = 'scripted'").n;
+      const limit = settings.production.maxWaitingScripts;
+
+      // 0 means never auto-draft; otherwise only up to the cap (2 waiting + limit 3 = at most 1 new draft).
+      if (limit === 0) {
+        ctx.log('auto-draft is off (Settings → production: max waiting scripts = 0)');
+        return { started: [], skipped: slots.length, waiting, limit };
+      }
+      if (waiting >= limit) {
+        ctx.log(`${waiting} script${waiting !== 1 ? 's' : ''} already wait for your recording: no new draft today`);
+        return { started: [], skipped: slots.length, waiting, limit };
+      }
+
       const started = [];
-      for (const s of slots) {
+      for (const s of slots.slice(0, limit - waiting)) {
         try {
           produceFromSlot(db, settings, s.id);
           started.push(s.title);
@@ -184,7 +206,7 @@ export function createHandlers({ db, secrets, getSettings }) {
           ctx.log(`could not start "${s.title}": ${err.message}`, null, 'warn');
         }
       }
-      return { started };
+      return { started, skipped: slots.length - Math.min(slots.length, limit - waiting), waiting, limit };
     },
   };
 }

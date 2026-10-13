@@ -195,6 +195,12 @@ export function createGuard({ port, csrfToken, sessionKey, phone = null }) {
     const host = String(req.headers.host ?? '').toLowerCase();
     const phoneHost = phone?.host() ?? null;
     const viaPhone = Boolean(phoneHost) && (host === phoneHost || host === `${phoneHost}:443`);
+    // Tailscale Funnel exposes the service to the public internet. Even when the host matches
+    // the Tailscale name (which would make viaPhone true), the request is from an unknown person,
+    // not the owner's personal phone. Always refuse.
+    if (req.headers['tailscale-funnel-request'] !== undefined) {
+      throw new AppError('bad_host', 'Requests must use http://127.0.0.1 or http://localhost', { status: 403 });
+    }
     if (!viaPhone && (!hosts.has(host) || FORWARDED.some((h) => req.headers[h] !== undefined))) {
       throw new AppError('bad_host', 'Requests must use http://127.0.0.1 or http://localhost', { status: 403 });
     }

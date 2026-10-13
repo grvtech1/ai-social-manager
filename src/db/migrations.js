@@ -601,4 +601,15 @@ CREATE TABLE tracked_links (
 ALTER TABLE tracked_links ADD COLUMN video_file TEXT;
 `,
   },
+  {
+    version: 7,
+    name: 'cloud batch cleanup tracking',
+    sql: `
+-- Tracks whether the Kaggle dataset (recordings) and notebook were confirmed deleted.
+-- cleanup_pending_json: JSON array of human-readable steps left to verify; null when done.
+-- cleanup_verified_at: set when all resources are confirmed gone.
+ALTER TABLE cloud_batches ADD COLUMN cleanup_pending_json TEXT;
+ALTER TABLE cloud_batches ADD COLUMN cleanup_verified_at TEXT;
+`,
+  },
 ];
