@@ -16,7 +16,7 @@ import { seedIdeaTopics } from './research/ideas.js';
 import { markStaleResearchRuns } from './research/collector.js';
 import { seedMetricDefinitions } from './analytics/metrics.js';
 import { applyRestoreAtBoot } from './ops/backup.js';
-import { resolveShare } from './publishing/shares.js';
+import { createShareListener } from './publishing/share-listener.js';
 import { createGuard, createRouter, fail, readBody, send, serveFile, SECURITY_HEADERS } from './web/http.js';
 import { newSessionKey, safeEqual, sessionCookie } from './web/session.js';
 import { clearTakeLeftovers } from './media/take-check.js';
@@ -90,10 +90,11 @@ async function main() {
   const phoneHost = createPhoneHost();
   const phoneAccess = createPhoneAccess({ dataDir: paths.data });
   const serveControl = createServeControl({ port: PORT, access: phoneAccess, log: log.child('phone') });
+  const shareListener = createShareListener({ db, port: SHARE_PORT, host: HOST, mediaDir: paths.media, log });
   let server;
   let shuttingDown = false;
   const ctx = {
-    db, secrets, getSettings: settingsNow, log, worker, scheduler, telegram, port: PORT, phoneHost, phoneAccess, serveControl,
+    db, secrets, getSettings: settingsNow, log, worker, scheduler, telegram, port: PORT, phoneHost, phoneAccess, serveControl, shareListener,
     shutdown: async (why) => {
       if (shuttingDown) return;
       shuttingDown = true;
@@ -102,6 +103,7 @@ async function main() {
       telegram.stop();
       await worker.stop(25_000);
       await serveControl.stop().catch(() => {});
+      shareListener.close();
       server?.close();
       db.close();
       try {
@@ -204,21 +206,8 @@ async function main() {
     process.exit(1);
   });
 
-  // Separate listener for temporary Instagram media links (public_url mode). Point a tunnel
-  // ONLY at this port: it answers GET/HEAD /share/<token> and nothing else, so the dashboard
-  // and API are never exposed through the tunnel.
-  const shareServer = http.createServer((req, res) => {
-    const m = String(req.url ?? '').match(/^\/share\/([A-Za-z0-9_-]{40,})$/);
-    const file = m && (req.method === 'GET' || req.method === 'HEAD') ? resolveShare(db, m[1]) : null;
-    if (!file) {
-      res.writeHead(404, { 'Content-Type': 'text/plain', 'X-Content-Type-Options': 'nosniff' });
-      res.end('Not found');
-      return;
-    }
-    serveFile(req, res, file, paths.media);
-  });
-  shareServer.on('error', (err) => log.warn(`share listener unavailable on port ${SHARE_PORT}: ${err.message} (only needed for Instagram public_url mode)`));
-  shareServer.listen(SHARE_PORT, HOST);
+  // Temporary Instagram media links (public_url mode only): see src/publishing/share-listener.js.
+  shareListener.sync(settingsNow());
   server.listen(PORT, HOST, () => {
     fs.writeFileSync(paths.pidFile, String(process.pid));
     log.info(`AI Social Manager running at http://${HOST}:${PORT} (data: ${paths.data})`);

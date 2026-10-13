@@ -10,6 +10,7 @@ import { getAccount } from './oauth.js';
 import { youtubeAccessToken, youtubeFindRecentUpload, youtubeResource, youtubeUpload, youtubeVideoStatus, YOUTUBE_SCOPES } from './youtube.js';
 import { instagramContainerStatus, instagramFindRecent, instagramMedia, instagramPublish, instagramToken } from './instagram.js';
 import { createShare, revokeShares } from './shares.js';
+import { publicBaseOrigin } from '../core/local-tools.js';
 import { youtubeOutcome } from './youtube-outcome.js';
 import { parsePostUrl } from './post-url.js';
 
@@ -179,8 +180,9 @@ async function publishInstagram({ db, secrets, settings, post, pkg, render, save
   const version = settings.publishing.instagram.graphVersion;
   let publicUrl = null;
   if (settings.publishing.instagram.uploadMethod === 'public_url') {
-    if (!settings.publishing.instagram.publicBaseUrl) throw new MissingRequirementError('Public URL upload needs a public base URL', 'Set Instagram "public base URL" (an HTTPS tunnel to this app) or switch upload method to "resumable".');
-    publicUrl = `${settings.publishing.instagram.publicBaseUrl.replace(/\/$/, '')}/share/${createShare(db, { filePath: render.video_path, postId: post.id })}`;
+    // The base comes only from data/local-tools.json on this PC (never the dashboard), checked before a link is made.
+    const origin = publicBaseOrigin();
+    publicUrl = new URL(`/share/${createShare(db, { filePath: render.video_path, postId: post.id })}`, origin).href;
   }
   try {
     const result = await instagramPublish({

@@ -1,11 +1,12 @@
 // Community: fetch comments (authorised APIs only), triage, draft replies for approval,
 // turn questions into topics, and prepare corrections when published facts go stale.
 import { z } from 'zod';
-import { youtubeAccessToken, youtubeComments, youtubeReply } from '../publishing/youtube.js';
+import { YOUTUBE_SCOPES, youtubeAccessToken, youtubeComments, youtubeReply } from '../publishing/youtube.js';
 import { instagramComments, instagramReply, instagramToken } from '../publishing/instagram.js';
 import { getAccount } from '../publishing/oauth.js';
+import { PausedError } from '../publishing/publisher.js';
 import { aiConfigured, structuredCall, untrusted, UNTRUSTED_RULE } from '../ai/llm.js';
-import { conflict, invalid, notFound } from '../core/errors.js';
+import { MissingRequirementError, conflict, invalid, notFound } from '../core/errors.js';
 import { getOps } from '../core/settings.js';
 import { newId, nowIso, parseJson, stripControl, truncate } from '../core/util.js';
 
@@ -83,6 +84,8 @@ const TEMPLATES = {
 };
 
 const replySchema = z.object({ reply: z.string().min(2).max(500), needsHumanFacts: z.boolean() });
+// The permission each platform needs to post a reply (reading YouTube comments needs none of these).
+const REPLY_SCOPE = Object.freeze({ youtube: YOUTUBE_SCOPES.comments, instagram: 'instagram_business_manage_comments' });
 
 export async function draftReply({ db, secrets, settings, commentId, jobId = null }) {
   const c = db.get('SELECT * FROM comments WHERE id = ?', commentId);
@@ -120,6 +123,15 @@ export async function sendReply({ db, secrets, settings, commentId }) {
   if (!c) throw notFound('Comment');
   if (c.status !== 'approved') throw conflict('Only approved replies are sent');
   if (c.source !== 'api' || !c.remote_comment_id) throw conflict('This comment was imported manually; reply in the platform app');
+  // A reply is public, like a post: the emergency stop and the publishing pause hold it until they are lifted.
+  const ops = getOps(db);
+  if (ops.emergencyStop) throw new PausedError('Emergency stop is ON — no reply is sent', 'Turn it off in Operations; the reply goes out then.');
+  if (ops.paused.publishing) throw new PausedError('Publishing is paused — no reply is sent', 'Resume publishing in Operations; the reply goes out then.');
+  // The account must have been connected with permission to reply (asked for only while "Draft replies" is on).
+  const name = c.platform === 'youtube' ? 'YouTube' : 'Instagram';
+  if (!getAccount(db, c.platform).scopes.includes(REPLY_SCOPE[c.platform])) {
+    throw new MissingRequirementError(`${name} account does not have permission to reply to comments`, `Turn on "Draft replies" in Setup → Community, then reconnect ${name} in Settings → Accounts.`);
+  }
   const claimed = Number(db.run("UPDATE comments SET status = 'sending' WHERE id = ? AND status = 'approved'", commentId).changes ?? 0);
   if (!claimed) return { skipped: true };
   try {

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { AppError, MissingRequirementError } from '../core/errors.js';
 import { assertJobActive, jobSignal } from '../core/job-context.js';
+import { capX264Threads } from './memory.js';
 
 let located = null;
 
@@ -51,6 +52,29 @@ export function ffmpegVersion() {
   }
 }
 
+/**
+ * Diagnostics (13 Oct, renders failing with "Generic error in an external library"): when ASM_FFMPEG_DEBUG_DIR is
+ * set, a failed run writes its full command, folder and stderr there (the error message keeps only 4 lines).
+ */
+const DUMPS_KEPT = 20;
+// Where a phone recording was made (GPS tags in FFmpeg's "Metadata:" block) never goes into a dump.
+const LOCATION_LINE = /^\s*(location(-eng)?|com\.apple\.quicktime\.location[\w.]*|com\.android\.[\w.]+)\s*:/i;
+
+function dumpFailure(bin, args, cwd, code, stderr) {
+  const dir = process.env.ASM_FFMPEG_DEBUG_DIR;
+  if (!dir) return;
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    const name = `fail-${new Date().toISOString().replace(/[:.]/g, '-')}-${process.pid}.json`;
+    const log = stderr.split('\n').filter((line) => !LOCATION_LINE.test(line)).join('\n');
+    fs.writeFileSync(path.join(dir, name), JSON.stringify({ bin, args, cwd, code, stderr: log }, null, 1));
+    const dumps = fs.readdirSync(dir).filter((f) => /^fail-.*\.json$/.test(f)).sort();
+    for (const old of dumps.slice(0, Math.max(0, dumps.length - DUMPS_KEPT))) fs.rmSync(path.join(dir, old), { force: true });
+  } catch {
+    // diagnostics only: never turn a failed render into a different error
+  }
+}
+
 export function runBinary(bin, args, { cwd, timeoutMs = 10 * 60_000, input = null, signal = jobSignal() } = {}) {
   assertJobActive();
   signal?.throwIfAborted();
@@ -88,14 +112,22 @@ export function runBinary(bin, args, { cwd, timeoutMs = 10 * 60_000, input = nul
       if (aborted) reject(signal.reason);
       else if (timedOut) reject(timeoutError());
       else if (code === 0) resolve({ stdout, stderr });
-      else reject(new AppError('media_failed', `${path.basename(bin)} exited with code ${code}: ${stderr.split('\n').filter(Boolean).slice(-4).join(' | ').slice(0, 600)}`));
+      else {
+        dumpFailure(bin, args, cwd, code, stderr);
+        // "malloc ... failed" sits above the last lines the message keeps, so it is looked for here: an encode that ran
+        // out of memory is retried (alone, later), and the job may be tried again when the PC has memory free.
+        const outOfMemory = /malloc of size \d+ failed|Cannot allocate memory|out of memory/i.test(stderr);
+        const err = new AppError('media_failed', `${path.basename(bin)} exited with code ${code}${outOfMemory ? ' (out of memory: close other apps or render on Kaggle)' : ''}: ${stderr.split('\n').filter(Boolean).slice(-4).join(' | ').slice(0, 600)}`, { retryable: outOfMemory });
+        err.outOfMemory = outOfMemory;
+        reject(err);
+      }
     });
     if (input !== null) child.stdin.end(input);
   });
 }
 
 export function ffmpeg(args, opts) {
-  return runBinary(locateFfmpeg().ffmpeg, ['-hide_banner', '-nostdin', '-y', ...args], opts);
+  return runBinary(locateFfmpeg().ffmpeg, ['-hide_banner', '-nostdin', '-y', ...capX264Threads(args)], opts);
 }
 
 export async function probe(file) {

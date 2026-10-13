@@ -48,8 +48,7 @@ const SECTIONS = {
     ['publishing.youtube.selfDeclaredMadeForKids', 'Made for kids', 'checkbox'], ['publishing.youtube.notifySubscribers', 'Notify subscribers', 'checkbox'],
     ['publishing.youtube.uploadEarlyWithPublishAt', 'Upload early as private with YouTube publishAt (works with the PC off; needs an audited API project)', 'checkbox'],
     ['publishing.instagram.graphVersion', 'Instagram Graph API version'], ['publishing.instagram.shareToFeed', 'Also share Reels to feed', 'checkbox'], ['publishing.instagram.maxHashtags', 'Max hashtags', 'number'],
-    ['publishing.instagram.uploadMethod', 'Instagram upload method', 'select', 'resumable = direct from this PC (recommended) · public_url = temporary tokenised link through your own HTTPS tunnel', ['resumable', 'public_url']],
-    ['publishing.instagram.publicBaseUrl', 'Public HTTPS base URL (only for public_url)'],
+    ['publishing.instagram.uploadMethod', 'Instagram upload method', 'select', 'resumable = direct from this PC (recommended) · public_url = temporary tokenised link through your own HTTPS tunnel (its address goes in data\\local-tools.json as publicBaseUrl, on this PC only)', ['resumable', 'public_url']],
     ['publishing.auto.enabled', 'Enable automatic publishing rules', 'checkbox'], ['publishing.auto.allowedSeries', 'Series allowed for auto (series IDs, one per line)', 'lines'],
     ['publishing.auto.maxPerDay', 'Auto posts per day (max)', 'number'], ['publishing.auto.minEvidenceScore', 'Minimum topic score', 'number'],
     ['publishing.auto.preAcknowledged', 'Manual checks you pre-approve for auto (one per line: disclosure.ai, assets.voice, content.original_value). Source confirmation always needs a person.', 'lines'],
@@ -66,7 +65,7 @@ const SECTIONS = {
     ['budget.dailyUsd', 'Daily spending limit (USD)', 'number'], ['budget.monthlyUsd', 'Monthly spending limit (USD)', 'number'], ['budget.perJobMaxUsd', 'Per-job cap (USD)', 'number'],
   ],
   community: [
-    ['community.fetchComments', 'Fetch comments twice a day (YouTube needs the force-ssl scope: reconnect after enabling)', 'checkbox'], ['community.draftReplies', 'Draft replies (always need your approval)', 'checkbox'],
+    ['community.fetchComments', 'Fetch comments twice a day (Instagram needs the comments permission: reconnect it after enabling)', 'checkbox'], ['community.draftReplies', 'Draft replies (always need your approval; sending one needs the comments permission: reconnect after enabling)', 'checkbox'],
     ['analytics.snapshotAgesHours', 'Snapshot ages in hours (one per line)', 'lines'], ['analytics.weeklyReportDay', 'Weekly report day', 'select', '', ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']], ['analytics.weeklyReportTime', 'Weekly report time', 'time'],
     ['analytics.minPostsForComparison', 'Minimum posts before comparing groups', 'number'],
     ['backup.keep', 'Backups to keep', 'number'], ['backup.dailyTime', 'Daily backup time', 'time'],

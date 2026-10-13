@@ -5,10 +5,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { paths } from '../config.js';
-import { AppError } from './errors.js';
+import { AppError, MissingRequirementError } from './errors.js';
 
 /** Settings paths that the dashboard may not change (PUT /api/settings refuses a new value). */
-export const LOCAL_ONLY_SETTINGS = Object.freeze([['production', 'voice', 'piperExe'], ['production', 'voice', 'piperModel']]);
+export const LOCAL_ONLY_SETTINGS = Object.freeze([['production', 'voice', 'piperExe'], ['production', 'voice', 'piperModel'], ['publishing', 'instagram', 'publicBaseUrl']]);
 
 /** The Piper program and model named in data/local-tools.json ('' when the file does not name them). */
 export function localTools() {
@@ -19,7 +19,30 @@ export function localTools() {
     file = {}; // no file, or not valid JSON: Piper is not set up
   }
   const pick = (k) => (typeof file?.[k] === 'string' ? file[k].trim() : '');
-  return { piperExe: pick('piperExe'), piperModel: pick('piperModel') };
+  return { piperExe: pick('piperExe'), piperModel: pick('piperModel'), publicBaseUrl: pick('publicBaseUrl') };
+}
+
+/**
+ * Instagram's public base URL (public_url upload method) as an origin, from data/local-tools.json only (14 Oct).
+ * Instagram fetches the video from that address, so a stolen dashboard session that could set it would have a
+ * stranger's video posted in place of an approved one: an allow-list of tunnel domains does not stop that, since
+ * anyone can get a free *.trycloudflare.com or *.ngrok-free.app name. A value stored in the settings is ignored.
+ * Fails closed: the address must be a plain https origin (no user, path, query, port other than 443, or odd characters).
+ */
+export function publicBaseOrigin() {
+  const raw = localTools().publicBaseUrl;
+  const hint = 'Name your tunnel\'s https address (pointed only at the share port 8788) as publicBaseUrl in data\\local-tools.json on this PC, or switch the Instagram upload method to "resumable".';
+  if (!raw) throw new MissingRequirementError('Public URL upload needs a public base URL', hint);
+  let u = null;
+  try {
+    u = /[\s\\@\u0000-\u001f]/.test(raw) ? null : new URL(raw);
+  } catch {
+    u = null;
+  }
+  const plain = u && u.protocol === 'https:' && !u.username && !u.password && !u.search && !u.hash
+    && (u.pathname === '/' || u.pathname === '') && (u.port === '' || u.port === '443') && u.hostname.includes('.') && !u.hostname.endsWith('.');
+  if (!plain) throw new AppError('local_only', `publicBaseUrl in data\\local-tools.json is not a plain https address: ${raw.slice(0, 60)}`, { status: 412, hint });
+  return u.origin;
 }
 
 /**

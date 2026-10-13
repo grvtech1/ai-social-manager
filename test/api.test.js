@@ -88,14 +88,28 @@ test('security: CSRF, origin, host and file-path guards; strict CSP; share port 
   const res = await get('/');
   assert.match(res.headers.get('content-security-policy'), /script-src 'self'/);
   assert.equal(res.headers.get('x-frame-options'), 'DENY');
-  assert.equal((await fetch(`http://127.0.0.1:${sharePort}/api/settings`)).status, 404, 'tunnel port never exposes the API');
-  assert.equal((await fetch(`http://127.0.0.1:${sharePort}/`)).status, 404);
-  assert.equal((await fetch(`http://127.0.0.1:${sharePort}/share/${'a'.repeat(43)}`)).status, 404, 'unknown share tokens are refused');
+  // The share port is closed unless Instagram's upload method is public_url; then it serves share links only.
+  const shareUrl = (p) => `http://127.0.0.1:${sharePort}${p}`;
+  await assert.rejects(fetch(shareUrl('/')), 'share port closed in resumable mode');
+  assert.equal((await put('/api/settings', { publishing: { instagram: { uploadMethod: 'public_url' } } })).status, 200);
+  await waitFor(async () => (await fetch(shareUrl('/'))).status === 404);
+  assert.equal((await fetch(shareUrl('/api/settings'))).status, 404, 'tunnel port never exposes the API');
+  assert.equal((await fetch(shareUrl(`/share/${'a'.repeat(43)}`))).status, 404, 'unknown share tokens are refused');
+  assert.equal((await put('/api/settings', { publishing: { instagram: { uploadMethod: 'resumable' } } })).status, 200);
+  await waitFor(async () => {
+    try {
+      await fetch(shareUrl('/'));
+      return false;
+    } catch {
+      return true;
+    }
+  });
 });
 
 test('settings are validated server-side', async () => {
   assert.equal((await put('/api/settings', { contentMix: { tutorial: 90, news: 25, experiment: 15 } })).status, 422);
   assert.equal((await put('/api/settings', { ai: { openaiCompatible: { baseUrl: 'http://192.168.1.5:11434/v1' } } })).status, 422, 'API keys are never sent over plain http off this PC');
+  assert.equal((await put('/api/settings', { publishing: { instagram: { publicBaseUrl: 'https://anyone.trycloudflare.com' } } })).status, 403, 'where Instagram fetches videos from is set on this PC only');
   assert.equal((await put('/api/settings', { brand: { name: 'Test Brand' } })).status, 200);
   assert.equal((await (await get('/api/settings')).json()).data.settings.brand.name, 'Test Brand');
   // A program the app runs is never chosen over HTTP (a stolen session could name any program).

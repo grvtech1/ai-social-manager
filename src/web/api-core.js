@@ -12,12 +12,16 @@ import { createBackup, listBackups, stageRestore, verifyBackup, validateCopyToDi
 import { KOKORO_VOICES, kokoroModelReady, listSapiVoices, previewKokoro } from '../media/tts.js';
 import { ffmpegVersion } from '../media/ffmpeg.js';
 import { getAccount } from '../publishing/oauth.js';
+import { YOUTUBE_SCOPES } from '../publishing/youtube.js';
 import { aiPrimaryPause, clearAiPrimaryPause, describeProvider } from '../ai/llm.js';
 import { clearModelCache, listModels } from '../ai/models.js';
 import { AppError, invalid } from '../core/errors.js';
 import { localDate, parseJson } from '../core/util.js';
 import { redact } from '../core/logger.js';
 import { checkKaggle, cloudConfigured, listBatches } from '../cloud/batches.js';
+
+// The permission to post, per platform (the overview warns when it is held while publishing is off).
+const PUBLISH_SCOPE = Object.freeze({ youtube: YOUTUBE_SCOPES.upload, instagram: 'instagram_business_content_publish' });
 
 export function registerCore(router, ctx) {
   const { db, secrets, getSettings } = ctx;
@@ -46,7 +50,10 @@ export function registerCore(router, ctx) {
     // call checks the stored value again before it sends the key.
     const newBaseUrl = at(patch, ['ai', 'openaiCompatible', 'baseUrl']);
     if (newBaseUrl !== undefined && newBaseUrl !== at(now, ['ai', 'openaiCompatible', 'baseUrl'])) checkBaseUrlChange(newBaseUrl);
-    ok(res, updateSettings(db, patch));
+    const saved = updateSettings(db, patch);
+    // The share listener follows the Instagram upload method (open only for public_url).
+    ctx.shareListener?.sync(saved);
+    ok(res, saved);
   });
   router.put('/api/brand-memory', async (req, res) => ok(res, saveBrandMemory(db, await readJson(req))));
 
@@ -149,6 +156,10 @@ export function registerCore(router, ctx) {
     for (const p of ['youtube', 'instagram']) {
       const a = getAccount(db, p);
       if (a.status === 'expired' || a.status === 'error') alerts.push({ level: 'danger', text: `${p} connection ${a.status}: ${a.last_error ?? ''}`, action: 'publishing' });
+      // Least privilege: connected while publishing was on, the account still holds the permission to post.
+      if (s.publishing.mode === 'export_only' && a.status === 'connected' && a.scopes.includes(PUBLISH_SCOPE[p])) {
+        alerts.push({ level: 'warn', text: `${p} still has permission to post although publishing is "Export only": disconnect and connect it again to keep it read-only.`, action: 'publishing' });
+      }
     }
     const stuck = db.all("SELECT state, COUNT(*) AS n FROM posts WHERE state IN ('needs_reconciliation', 'missed', 'held_for_review', 'failed', 'uploaded_private', 'uploaded_unlisted', 'processing_remote') GROUP BY state");
     for (const r of stuck) alerts.push({ level: r.state === 'failed' ? 'danger' : 'warn', text: `${r.n} post(s) ${r.state.replace(/_/g, ' ')}.`, action: 'publishing' });

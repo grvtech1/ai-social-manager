@@ -87,6 +87,19 @@ The "AI Social Manager" task runs `start.ps1` **as Gaurav every 10 minutes**. So
 - The share listener runs all the time. Add a `Tailscale-Funnel-Request` check.
 - npm audit: 3 HIGH in `sharp`, pulled in through kokoro-js. The code path is not reachable, and npm has no fix.
 
+**Done 14 Oct (branch fix/render-and-low-items):**
+- The ClearVoice wheel installs only with its PyPI sha256; the voice model loads only at a pinned Hugging Face commit with a matching sha256.
+- The share listener is open only while the Instagram upload method is `public_url`.
+- Instagram's public base URL is named in `data\local-tools.json` only: no tunnel-domain allow-list could stop a stolen session, because anyone gets a free `*.trycloudflare.com` name.
+- A reply is held by the emergency stop or the publishing pause, and needs the reply permission.
+- The overview warns when an account can still post in export_only mode.
+- Laptop renders that ran out of memory (x264 `malloc failed`) now run as many encodes as free memory allows.
+
+**Still open:**
+- ClearVoice's own dependencies install unhashed, as before. The real fix is a full hash lock made on a Kaggle machine (one cloud run, his go).
+- Backup encryption before Drive.
+- The ACL fix for the Codex sandbox accounts. `data\local-tools.json` protects only against a stolen session, not against them.
+
 ### Kaggle leftovers (checked 13 Oct, read-only)
 - **No dataset with footage is left** on either account. Only today's running jobs, which delete themselves.
 - **Old notebooks are left:** 15 on grvpal1 (6 Oct asm-asr / nemo / inspect runs) and 1 on grvpaltech1 (11 Oct asm-gen-v7talk16). Their outputs can hold transcripts or frames. Delete them once he says yes.

@@ -6,6 +6,7 @@
 # Each file is replaced in place by the same file with the cleaned voice: the picture is copied
 # untouched, the voice is re-aligned to the original to the sample (lip sync), and a result that
 # looks wrong (much quieter speech, or no speech left) is not used.
+import hashlib
 import json
 import os
 import subprocess
@@ -17,6 +18,29 @@ import soundfile as sf
 
 RATE = 48000
 MAX_LAG = int(0.05 * RATE)  # an enhancer may shift audio by a few ms; more would be a fault
+# The model, pinned (14 Oct): one Hugging Face commit and its weights' sha256. ClearVoice would otherwise download the
+# repo's latest files, and loading the weights runs pickled code. It looks for them in this folder (relative to the
+# working folder) and downloads nothing when they are already there.
+MODEL_REPO = 'alibabasglab/MossFormer2_SE_48K'
+MODEL_REVISION = 'eff8c97925c8bec812af707814b3e5d777fd4503'
+MODEL_DIR = os.path.join('checkpoints', 'MossFormer2_SE_48K')
+MODEL_FILE = 'last_best_checkpoint.pt'
+MODEL_SHA256 = '03692b9f773bbd6bb43b9c5a41f96b1e28affd66e13796b7bec66ad3d8b227c6'
+
+
+def fetch_model():
+    from huggingface_hub import snapshot_download
+    snapshot_download(repo_id=MODEL_REPO, revision=MODEL_REVISION, local_dir=MODEL_DIR, allow_patterns=['last_best_checkpoint', MODEL_FILE])
+    with open(os.path.join(MODEL_DIR, 'last_best_checkpoint')) as f:
+        named = f.readline().strip()
+    if named != MODEL_FILE:
+        raise SystemExit(f'voice model names {named!r}, not {MODEL_FILE}: not used')
+    h = hashlib.sha256()
+    with open(os.path.join(MODEL_DIR, MODEL_FILE), 'rb') as f:
+        for block in iter(lambda: f.read(1 << 20), b''):
+            h.update(block)
+    if h.hexdigest() != MODEL_SHA256:
+        raise SystemExit('voice model does not match the pinned file: not used')
 
 
 def ff(ffmpeg, *args):
@@ -50,8 +74,9 @@ def lag_of(a, b):
 def main():
     req = json.load(open(sys.argv[1]))
     ffmpeg = req['ffmpeg']
-    from clearvoice import ClearVoice
     t0 = time.time()
+    fetch_model()
+    from clearvoice import ClearVoice
     cv = ClearVoice(task='speech_enhancement', model_names=['MossFormer2_SE_48K'])
     report = {'model': 'MossFormer2_SE_48K', 'loadSeconds': round(time.time() - t0, 1), 'files': {}}
     for path in req['files']:

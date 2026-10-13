@@ -13,15 +13,15 @@ test('the Piper paths come only from data/local-tools.json', () => {
   fs.mkdirSync(paths.data, { recursive: true });
   try {
     fs.rmSync(file, { force: true });
-    assert.deepEqual(localTools(), { piperExe: '', piperModel: '' }, 'no file: not set up (a value stored in the settings earlier is not used)');
+    assert.deepEqual(localTools(), { piperExe: '', piperModel: '', publicBaseUrl: '' }, 'no file: not set up (a value stored in the settings earlier is not used)');
     fs.writeFileSync(file, JSON.stringify({ piperExe: 'D:\\tools\\piper.exe', piperModel: 'D:\\tools\\hi.onnx' }));
-    assert.deepEqual(localTools(), { piperExe: 'D:\\tools\\piper.exe', piperModel: 'D:\\tools\\hi.onnx' });
+    assert.deepEqual(localTools(), { piperExe: 'D:\\tools\\piper.exe', piperModel: 'D:\\tools\\hi.onnx', publicBaseUrl: '' });
     fs.writeFileSync(file, '{ not json');
-    assert.deepEqual(localTools(), { piperExe: '', piperModel: '' }, 'an unreadable file is ignored');
+    assert.deepEqual(localTools(), { piperExe: '', piperModel: '', publicBaseUrl: '' }, 'an unreadable file is ignored');
   } finally {
     fs.rmSync(file, { force: true });
   }
-  assert.deepEqual(LOCAL_ONLY_SETTINGS.map((k) => k.join('.')), ['production.voice.piperExe', 'production.voice.piperModel']);
+  assert.deepEqual(LOCAL_ONLY_SETTINGS.map((k) => k.join('.')), ['production.voice.piperExe', 'production.voice.piperModel', 'publishing.instagram.publicBaseUrl']);
 });
 
 // ---- Fix 3: AI baseUrl allow-list (guards against SSRF via a stolen session) ----

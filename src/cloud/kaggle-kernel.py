@@ -21,6 +21,15 @@ OUT = os.path.join(WORK, 'out')
 JOB = os.path.join(BASE, 'job')
 T0 = time.time()
 STEPS = {}
+# The AI voice clean-up package (ClearVoice 0.1.2, Apache-2.0): its wheel's sha256 on PyPI, and the requirements that
+# wheel declares (PyPI metadata), installed after it because hash checking installs it without them.
+CLEARVOICE_WHEEL_SHA256 = 'e92f300a6b41b5c0d2bb4a0455db100680581eb62f34a67db0ab5bfad09aa88a'
+CLEARVOICE_REQUIRES = [
+    'einops', 'gdown', 'huggingface-hub>=0.26.2', 'joblib', 'librosa==0.10.2.post1', 'numpy<2.0,>=1.24.3',
+    'opencv-python==4.10.0.84', 'packaging', 'pydub', 'python_speech_features==0.6', 'rotary_embedding_torch==0.8.3',
+    'scenedetect==0.6.6', 'scikit_learn', 'scipy>=1.10.1', 'soundfile==0.12.1', 'torch>=2.0.1', 'torchaudio>=2.0.2',
+    'torchinfo', 'torchvision', 'tqdm', 'yamlargparse',
+]
 
 
 def step(name):
@@ -188,11 +197,16 @@ def enhance_voices(job, app, env):
     sh([sys.executable, '-m', 'venv', '--without-pip', '--system-site-packages', venv])
     py = os.path.join(venv, 'bin', 'python')
     venv_env = dict(env, PATH=os.path.join(venv, 'bin') + os.pathsep + env['PATH'], VIRTUAL_ENV=venv)
-    # Pinned (13 Oct): a new upload of the package can never land next to his footage unnoticed. 0.1.2 (11 Jul 2025)
-    # is the latest release on PyPI, so it is what the unpinned install used; there is no 1.0.0. No hash yet.
-    sh([sys.executable, '-m', 'pip', '--python', py, 'install', '-q', '--no-input', '--disable-pip-version-check', 'clearvoice==0.1.2'], env=venv_env)
     work = os.path.join(BASE, 'voice-work')  # its model files download here, never into the outputs
     os.makedirs(work, exist_ok=True)
+    # Pinned by hash (14 Oct): only the exact 0.1.2 wheel checked on PyPI installs, so a changed upload can never land
+    # next to his footage. Hash checking needs --no-deps; its own requirements (PyPI metadata of 0.1.2) follow.
+    lock = os.path.join(work, 'clearvoice.lock')
+    with open(lock, 'w') as f:
+        f.write(f'clearvoice==0.1.2 --hash=sha256:{CLEARVOICE_WHEEL_SHA256}\n')
+    pip = [sys.executable, '-m', 'pip', '--python', py, 'install', '-q', '--no-input', '--disable-pip-version-check']
+    sh(pip + ['--require-hashes', '--no-deps', '--only-binary=:all:', '-r', lock], env=venv_env)
+    sh(pip + CLEARVOICE_REQUIRES, env=venv_env)
     request = os.path.join(work, 'request.json')
     json.dump({'ffmpeg': env['ASM_FFMPEG'], 'files': files, 'video': video, 'report': os.path.join(JOB, 'voice-ai.json')}, open(request, 'w'))
     sh([py, os.path.join(app, 'src', 'cloud', 'voice-ai.py'), request], cwd=work, env=venv_env)

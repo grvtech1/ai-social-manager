@@ -50,7 +50,7 @@ export function createScheduler({ db, getSettings, log }) {
       const ops = getOps(db);
       const opsKey = `${ops.emergencyStop}|${ops.paused.publishing}|${ops.paused.paidGeneration}`;
       if (lastOpsState !== null && lastOpsState !== opsKey) {
-        if (!ops.emergencyStop && !ops.paused.publishing) resumePaused(db, ['publish.post']);
+        if (!ops.emergencyStop && !ops.paused.publishing) resumePaused(db, ['publish.post', 'community.send_reply']);
         if (!ops.paused.paidGeneration) resumePaused(db, ['content.script', 'content.render', 'content.qc']);
       }
       lastOpsState = opsKey;

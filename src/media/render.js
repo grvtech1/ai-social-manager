@@ -26,6 +26,7 @@ import { cleanVoice } from './voice-clean.js';
 import { missingSpokenFacts } from './facts.js';
 import { presenterMode } from '../content/presenter.js';
 import { audioStats, durationOf, ffmpeg, probe } from './ffmpeg.js';
+import { encodeSlots, freeCommitMb, retryOnOutOfMemory, withX264Threads, x264Threads } from './memory.js';
 import { normaliseWav, synthesiseScenes } from './tts.js';
 import { FONT_ASSETS } from './fonts.js';
 import { hookLineOf } from '../qc/hook.js';
@@ -102,7 +103,7 @@ function fontsDirFor(dir) {
 
 const ZOOM_SOURCE = '1188:2112'; // 1.1× upscale keeps the slow zoom smooth (no 1-px stepping)
 const MAX_SPEEDUP = 3;
-const SCENE_ENCODE_CONCURRENCY = 3; // ~400 MB RAM per FFmpeg process at this size
+const SCENE_ENCODE_CONCURRENCY = 3; // at most; fewer when memory is short (memory.js encodeSlots)
 
 /** Run `fn` over `items` with at most `limit` in flight; results keep input order. */
 async function mapLimit(items, limit, fn) {
@@ -876,8 +877,18 @@ export async function renderContent({ db, secrets, settings, contentId, jobId = 
     // Clips fill the clip half of a split video (or of a split point), or the whole frame of a full-screen one.
     const clipFrame = split ? frame : mixed ? splitF : { clipH: 1920, top: 0 };
     const clipTag = () => ({ ...aiTag(), x: sa.left, y: split || mixed ? clipFrame.top + 16 : sa.top + 24 });
-    const encodeOne = (e) => (e.gap ? encodeGapClip({ dir, index: e.index, duration: e.duration, frame: clipFrame })
-      : e.stock ? encodeStockClip({ dir, index: e.index, asset: e.asset, duration: e.duration, frame: clipFrame, tag: e.ai ? clipTag() : null, fit: Boolean(e.ai) }) : encodeScene(e));
+    // How many encodes run side by side is decided by the memory free right now (13 Oct: three at once with 12 x264
+    // threads each ran the 8 GB laptop out of memory), and x264 threads are shared between them. An encode that still
+    // runs out of memory is tried again on its own (one gate for all of them).
+    const slots = await encodeSlots({ max: SCENE_ENCODE_CONCURRENCY });
+    const threads = x264Threads(slots);
+    log(`encoding ${slots} at a time with ${threads} x264 threads each (memory free: ${await freeCommitMb()} MB)`);
+    const safely = retryOnOutOfMemory((run) => run(), { log });
+    const encodeOne = (e) => safely(() => (e.gap ? encodeGapClip({ dir, index: e.index, duration: e.duration, frame: clipFrame })
+      : e.stock ? encodeStockClip({ dir, index: e.index, asset: e.asset, duration: e.duration, frame: clipFrame, tag: e.ai ? clipTag() : null, fit: Boolean(e.ai) }) : encodeScene(e)));
+    const presenter = (opts) => safely(() => encodePresenter(opts));
+    // Two encodes that would run together run one after the other when memory allows only one.
+    const together = (a, b) => (slots > 1 ? Promise.all([a(), b()]) : a().then(async (x) => [x, await b()]));
     const popTimes = [];
     let shape = null;
     let depthUsed = false;
@@ -890,13 +901,13 @@ export async function renderContent({ db, secrets, settings, contentId, jobId = 
       const place = lifted ? { shift: 0, faceY: lifted.faceY } : measuredFaceY !== null ? { shift: 0, faceY: measuredFaceY } : { shift: facePlace.shift };
       const shot = { dir, settings, pkg, asset: presenterAsset, total, narrationWav: path.join(dir, 'narration.wav'), frame: { presH: 1920 }, sceneStarts: timings.map((x) => x.start), cutTimes: audio.cutTimes ?? [], faceAt: FACE_FULL_AT, ...place };
       // Your matte goes through exactly the same crop and zooms, so text can sit behind you.
-      const [presenterFile, matteFinal] = await Promise.all([
-        encodePresenter({ ...shot, sourceFile }),
-        matteSrc ? encodePresenter({ ...shot, sourceFile: matteSrc, alpha: true, out: 'presenter_matte.mp4' }).catch((err) => {
+      const [presenterFile, matteFinal] = await withX264Threads(threads, () => together(
+        () => presenter({ ...shot, sourceFile }),
+        () => (matteSrc ? presenter({ ...shot, sourceFile: matteSrc, alpha: true, out: 'presenter_matte.mp4' }).catch((err) => {
           log(`text behind you skipped (${String(err.message).slice(0, 160)})`, null, 'warn');
           return null;
-        }) : null,
-      ]);
+        }) : Promise.resolve(null)),
+      ));
       // Where your head is in the finished frame: pop-ups stay above it, the title tucks behind it.
       shape = matteFinal ? await silhouette(matteFinal, { dir, seconds: Math.min(30, total) }).catch(() => null) : null;
       const headTopY = shape ? Math.round(shape.headTop * 1920) : Math.round(FACE_FULL_AT * 1920 - 330);
@@ -949,10 +960,10 @@ export async function renderContent({ db, secrets, settings, contentId, jobId = 
       // Split points: you on top and the demo below, played over your full-frame clip for their time.
       let splitFile = null;
       if (mixed) {
-        const [strip, clips] = await Promise.all([
-          encodePresenter({ ...shot, sourceFile, frame: splitF, faceAt: undefined, shift: 0, out: 'presenter_split.mp4' }),
-          mapLimit(encodes, 2, encodeOne),
-        ]);
+        const [strip, clips] = await withX264Threads(threads, () => together(
+          () => presenter({ ...shot, sourceFile, frame: splitF, faceAt: undefined, shift: 0, out: 'presenter_split.mp4' }),
+          () => mapLimit(encodes, Math.max(1, Math.min(2, slots - 1)), encodeOne),
+        ));
         splitFile = await stackSplit({ dir, presenterFile: strip, clipFiles: clips, settings, frame: splitF, total, out: 'split.mp4' });
       }
       await composeFace({ dir, presenterFile, overlays: faceOverlays, total, matteFile: depthUsed ? matteFinal : null, splitFile, splitWindows });
@@ -962,15 +973,15 @@ export async function renderContent({ db, secrets, settings, contentId, jobId = 
     } else if (split) {
       // The presenter strip encodes alongside the clip half; two clip encodes at a time keep
       // memory in check on an 8 GB laptop.
-      const [presenterFile, clips] = await Promise.all([
-        encodePresenter({ dir, settings, pkg, asset: presenterAsset, sourceFile: audio.presenterFile ?? presenterAsset.path, total, narrationWav: path.join(dir, 'narration.wav'), frame, sceneStarts: timings.map((x) => x.start) }),
-        mapLimit(encodes, 2, encodeOne),
-      ]);
+      const [presenterFile, clips] = await withX264Threads(threads, () => together(
+        () => presenter({ dir, settings, pkg, asset: presenterAsset, sourceFile: audio.presenterFile ?? presenterAsset.path, total, narrationWav: path.join(dir, 'narration.wav'), frame, sceneStarts: timings.map((x) => x.start) }),
+        () => mapLimit(encodes, Math.max(1, Math.min(2, slots - 1)), encodeOne),
+      ));
       await stackSplit({ dir, presenterFile, clipFiles: clips, settings, frame, total });
       log(`split screen encoded: ${mode} presenter + ${clips.length} clip segments (${total.toFixed(1)}s of video in ${Math.round((Date.now() - tScenes) / 1000)}s)`);
     } else {
       // zoompan is single-threaded, so encoding a few scenes at once uses the other cores.
-      const segments = await mapLimit(encodes, SCENE_ENCODE_CONCURRENCY, encodeOne);
+      const segments = await withX264Threads(threads, () => mapLimit(encodes, slots, encodeOne));
       fs.writeFileSync(path.join(dir, 'segments.txt'), segments.map((s) => `file '${path.basename(s)}'`).join('\n'), 'utf8');
       await ffmpeg(['-f', 'concat', '-safe', '0', '-i', 'segments.txt', '-c', 'copy', 'video.mp4'], { cwd: dir });
       log(`${segments.length} scenes encoded (${total.toFixed(1)}s of video in ${Math.round((Date.now() - tScenes) / 1000)}s)`);
