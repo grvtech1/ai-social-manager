@@ -5,14 +5,14 @@ import { api, act, html, mount, toast, field, fmtDate } from '../lib.js';
 
 const LOOKS = Object.freeze({ pro: 'Pro (clean, topic colour)', blast: 'Blast (rays, yellow word, red ring)', depth: 'Depth (big word behind you)' });
 const PROPS = Object.freeze([
-  { value: '', label: 'None (plain colours)' },
-  { value: 'chat', label: 'Chat window (memory, chats)' },
-  { value: 'card', label: 'Bank card (money, privacy)' },
-  { value: 'paper', label: 'Paper stamped FAKE (sources, facts)' },
-  { value: 'robot', label: 'AI robot (AI tools, automation)' },
-  { value: 'phone', label: 'Phone with a notification (apps, settings)' },
-  { value: 'money', label: 'Rupee coins + arrow (earning, saving)' },
-  { value: 'lock', label: 'Padlock + warning (privacy, safety)' },
+  { value: '', label: 'None' },
+  { value: 'chat', label: 'Chat window' },
+  { value: 'card', label: 'Bank card' },
+  { value: 'paper', label: 'Paper: FAKE' },
+  { value: 'robot', label: 'AI robot' },
+  { value: 'phone', label: 'Phone' },
+  { value: 'money', label: '₹ coins' },
+  { value: 'lock', label: 'Padlock' },
 ]);
 
 const cell = (c, { run, chosen, locked = false }) => html`

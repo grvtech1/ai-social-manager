@@ -134,7 +134,7 @@ export function chooseFrames(stills, n) {
  * every requested look. Writes PNGs + covers.json into `dir` and returns the manifest
  * { line, badge, prop, take, candidates: [{ id, file, look, t, issues, edges }] }.
  */
-export async function makeCovers({ take, dir, request, avatar = false, run = defaultRunners(), log = () => {} }) {
+export async function makeCovers({ take, takeName = null, dir, request, avatar = false, run = defaultRunners(), log = () => {} }) {
   const req = coverRequest(request);
   if (!take || !fs.existsSync(take)) throw new AppError('cover_take_missing', 'The clip this video was made from is not on this PC any more', { hint: 'Upload the clip again in Studio → Layout & media, then make the covers.' });
   const framesDir = path.join(dir, 'frames');
@@ -154,7 +154,7 @@ export async function makeCovers({ take, dir, request, avatar = false, run = def
     frames.push({ n: i + 1, t: still.t, face: still.face, width: still.width, height: still.height, topTouch: cut.topTouch,
       still: rel(still.file), cutout: rel(cut.file), outline: rel(cut.outline), edges: cut.edges ? rel(cut.edges) : null });
   }
-  return drawCovers({ frames, dir, req, take: path.basename(take), avatar, log });
+  return drawCovers({ frames, dir, req, take: takeName ?? path.basename(take), avatar, log });
 }
 
 /** The candidates for `frames` (records as kept in covers.json) in every requested look, written into `dir`. */

@@ -236,14 +236,15 @@ export function proThumbnailSvg({ still, cutout, line, badge = '', prop = '' }) 
   const hit = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
   const avoid = [
     { x: faceLeft, y: cy - fh * 0.8, w: faceRight - faceLeft, h: chin - (cy - fh * 0.8) },
-    ...(prop ? [{ x: px, y: py, w: size, h: size }] : []),
+    // A prop reaches past its box (the chat window's "?", a tilted card): the badge keeps clear of that too.
+    ...(prop ? [{ x: px - size * 0.15, y: py - size * 0.15, w: size * 1.3, h: size * 1.3 }] : []),
     { x: SAFE.side, y: top, w: W - 2 * SAFE.side, h: t.height },
   ];
   const propX = side === 'right' ? W - SAFE.side - bw : SAFE.side;
   const otherX = side === 'right' ? SAFE.side : W - SAFE.side - bw;
   const spots = [
     { x: SAFE.side, y: top - bh - 26 }, { x: W - SAFE.side - bw, y: top - bh - 26 },
-    { x: propX, y: py + size + 14 }, { x: propX, y: py - bh - 14 },
+    { x: propX, y: py + size * 1.15 + 14 }, { x: propX, y: py - size * 0.15 - bh - 14 },
     { x: otherX, y: cy - bh / 2 }, { x: SAFE.side, y: SAFE.top + 10 },
   ].map((s) => ({ ...s, w: bw, h: bh }));
   const spot = spots.find((s) => s.y >= 250 && s.y + bh <= SAFE.bottom && !avoid.some((b) => hit(s, b)));

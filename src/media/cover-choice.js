@@ -50,10 +50,11 @@ function takeFor(db, render) {
   const pkg = parseJson(db.get('SELECT package_json FROM content_versions WHERE id = ?', render.version_id)?.package_json, null);
   const mode = pkg ? presenterMode(pkg) : 'none';
   if (!TAKE_KINDS[mode]) throw conflict('Covers are made from a clip of you, and this video has none', 'Use a camera or AI avatar clip as the presenter (Studio → Layout & media).');
-  const asset = pkg.presenter.assetId ? db.get('SELECT kind, path FROM assets WHERE id = ?', pkg.presenter.assetId) : null;
+  const asset = pkg.presenter.assetId ? db.get('SELECT kind, path, original_name FROM assets WHERE id = ?', pkg.presenter.assetId) : null;
   const take = asset?.kind === TAKE_KINDS[mode] ? realFileIn(paths.uploads, asset.path) : null;
   if (!take || !TAKE_TYPES.test(take)) throw conflict('The clip this video was made from is missing', 'Upload it again in Studio → Layout & media.');
-  return { take, avatar: mode === 'avatar' };
+  // The name he knows the clip by (the phone's file name), not the app's own copy name.
+  return { take, name: String(asset.original_name || path.basename(take)).slice(0, 120), avatar: mode === 'avatar' };
 }
 
 // The run folders whose frame files a run draws on (a word change keeps pointing at the run that made the frames).
@@ -97,7 +98,7 @@ export async function coverJob({ db, renderId, request, from = null, log = () =>
   try {
     const manifest = from
       ? await redrawCovers({ fromRun: from, dir, request, log })
-      : await makeCovers({ take: source.take, dir, request, avatar: source.avatar, run: run ?? defaultRunners(), log });
+      : await makeCovers({ take: source.take, takeName: source.name, dir, request, avatar: source.avatar, run: run ?? defaultRunners(), log });
     return { renderId, run: name, covers: manifest.candidates.length };
   } catch (err) {
     fs.rmSync(dir, { recursive: true, force: true });
