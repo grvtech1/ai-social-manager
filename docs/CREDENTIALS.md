@@ -61,6 +61,27 @@ Know before you rely on it:
 3. Setup → Review, phone & export → **Pair my phone** → send the 6-digit code to your bot (10 minutes, 5 tries).
 To revoke: *Unpair* in the app, and `/revoke` in @BotFather to invalidate the token itself.
 
+## Programs and addresses named on this PC (`data\local-tools.json`)
+
+Some values are never set from the dashboard, because a stolen dashboard session could misuse them. They live in
+`data\local-tools.json` (create it with Notepad; JSON, all keys optional; inside JSON every `\` is written `\\`):
+
+```json
+{
+  "pythonExe": "C:\\Users\\you\\Documents\\AI-PopUp-work\\venv-mp\\Scripts\\python.exe",
+  "publicBaseUrl": "https://your-pc.your-tailnet.ts.net:8443",
+  "piperExe": "",
+  "piperModel": ""
+}
+```
+
+- `pythonExe`: a Python with `mediapipe` and `opencv-python`. Studio → Cover uses it to find your best frames and
+  refine the cut-out (everything stays on this PC).
+- `publicBaseUrl`: a plain `https://host[:port]` address of your own tunnel pointed **only** at the share port 8788
+  (e.g. `tailscale funnel --bg --https=8443 8788`). Needed only for Instagram's `public_url` upload method or to send
+  your chosen cover as the Reel cover. The share port then opens within a minute.
+- `piperExe` / `piperModel`: the Piper voice, if you use it.
+
 ## YouTube Data API key — demand and competitor watch (free)
 
 Google Cloud Console (the same project as YouTube, or a new one) → *APIs & Services → Library* → enable

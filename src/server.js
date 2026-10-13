@@ -27,6 +27,7 @@ import { registerAutomation } from './web/api-automation.js';
 import { registerIdeas } from './web/api-ideas.js';
 import { registerPresenter } from './web/api-presenter.js';
 import { registerPhone } from './web/api-phone.js';
+import { registerCovers } from './web/api-covers.js';
 import { createPhoneAccess, createPhoneHost, createServeControl, phoneCookie } from './web/phone.js';
 import { createTelegramService } from './notify/telegram.js';
 import { randomToken, nowIso } from './core/util.js';
@@ -121,6 +122,7 @@ async function main() {
   registerIdeas(router, ctx);
   registerPresenter(router, ctx);
   registerPhone(router, ctx);
+  registerCovers(router, ctx);
   const sessionKey = newSessionKey(paths.data);
   // A test-take check cut short by a stop leaves its files in data/tmp.
   try {
@@ -207,7 +209,9 @@ async function main() {
   });
 
   // Temporary Instagram media links (public_url mode only): see src/publishing/share-listener.js.
-  shareListener.sync(settingsNow());
+  shareListener.sync();
+  // A tunnel named (or removed) in data/local-tools.json is noticed within a minute.
+  setInterval(() => shareListener.sync(), 60_000).unref();
   server.listen(PORT, HOST, () => {
     fs.writeFileSync(paths.pidFile, String(process.pid));
     log.info(`AI Social Manager running at http://${HOST}:${PORT} (data: ${paths.data})`);

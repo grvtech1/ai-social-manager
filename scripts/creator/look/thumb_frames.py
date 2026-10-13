@@ -32,7 +32,8 @@ FOREHEAD, CHIN = 10, 152
 
 def size_of(path):
     try:
-        probe = subprocess.run([a.ffprobe, '-v', 'error', '-select_streams', 'v:0', '-show_entries',
+        # -protocol_whitelist file: only a local file is ever read (a path that is really a URL is refused).
+        probe = subprocess.run([a.ffprobe, '-v', 'error', '-protocol_whitelist', 'file', '-select_streams', 'v:0', '-show_entries',
                                 'stream=width,height:stream_side_data=rotation', '-of', 'json', path], capture_output=True, text=True)
     except FileNotFoundError:
         raise SystemExit(f'ffprobe not found ({a.ffprobe}): pass --ffprobe')
@@ -52,7 +53,7 @@ def size_of(path):
 def frames(path, t0, t1, fps, width):
     w, h = size_of(path)
     sh = int(round(h * width / w / 2) * 2)
-    args = [a.ffmpeg, '-v', 'error', '-threads', '2']
+    args = [a.ffmpeg, '-v', 'error', '-threads', '2', '-protocol_whitelist', 'file']
     if t0 is not None:
         args += ['-ss', f'{t0:.2f}']
     args += ['-i', path]
@@ -156,7 +157,7 @@ for r in rows:
         continue
     full = None
     for attempt in range(2):          # a 4K decode can fail when the laptop is out of memory: one more try, then skip the frame
-        raw = subprocess.run([a.ffmpeg, '-v', 'error', '-threads', '2', '-ss', f"{r['t']:.3f}", '-i', r['path'], '-frames:v', '1', '-f', 'image2pipe', '-vcodec', 'png', '-'],
+        raw = subprocess.run([a.ffmpeg, '-v', 'error', '-threads', '2', '-protocol_whitelist', 'file', '-ss', f"{r['t']:.3f}", '-i', r['path'], '-frames:v', '1', '-f', 'image2pipe', '-vcodec', 'png', '-'],
                              capture_output=True).stdout
         full = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR) if raw else None
         if full is not None:

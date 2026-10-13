@@ -8,6 +8,7 @@ import { validatePackage } from './package-schema.js';
 import { withCreatorReview } from '../qc/creator-review.js';
 import { withCurrentHumanPolicy } from '../qc/human-policy.js';
 import { getSettings } from '../core/settings.js';
+import { chosenCoverSha } from '../media/cover-choice.js';
 
 export function packageHash(pkg) {
   return sha256(canonicalJson(pkg));
@@ -159,21 +160,24 @@ export async function approve(db, contentId, { versionId, acknowledged = [], rev
   const missing = qc.checks.filter((c) => (c.status === 'warn' || c.status === 'manual') && !ack.has(c.id)).map((c) => c.id);
   if (missing.length) throw invalid('Every warning and manual check must be acknowledged before approval', missing);
   const version = getVersion(db, versionId);
+  // The cover he chose is approved with the video (null: none chosen, so none is ever uploaded).
+  const coverSha = await chosenCoverSha(render);
   return db.tx(() => {
     const current = getItem(db, contentId);
-    if (current.state !== 'review_required' || current.current_version_id !== versionId || latestRender(db, versionId)?.id !== render.id) {
-      throw conflict('The content or render changed while approval was being checked', 'Review the current version and render again.');
+    const fresh = latestRender(db, versionId);
+    if (current.state !== 'review_required' || current.current_version_id !== versionId || fresh?.id !== render.id || fresh.cover_choice_json !== render.cover_choice_json) {
+      throw conflict('The content, render or cover changed while approval was being checked', 'Review the current version and render again.');
     }
     const id = newId('apr');
     db.run(
-      `INSERT INTO approvals (id, content_id, version_id, render_id, content_hash, video_sha256, decision, reviewer, note, acknowledged_json, minutes_spent, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, 'approved', ?, ?, ?, ?, ?)`,
-      id, contentId, versionId, render.id, version.content_hash, render.video_sha256, reviewer, note, JSON.stringify([...ack]),
+      `INSERT INTO approvals (id, content_id, version_id, render_id, content_hash, video_sha256, cover_sha256, decision, reviewer, note, acknowledged_json, minutes_spent, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'approved', ?, ?, ?, ?, ?)`,
+      id, contentId, versionId, render.id, version.content_hash, render.video_sha256, coverSha, reviewer, note, JSON.stringify([...ack]),
       Number.isFinite(Number(minutesSpent)) && Number(minutesSpent) > 0 ? Math.min(600, Math.round(Number(minutesSpent))) : null, nowIso()
     );
     db.run('UPDATE content_items SET approved_version_id = ?, updated_at = ? WHERE id = ?', versionId, nowIso(), contentId);
     transition(db, contentId, 'approved', { reason: `Approved v${version.version_no}`, actor: reviewer });
-    db.audit(reviewer, 'content.approve', contentId, { versionId, hash: version.content_hash, video: render.video_sha256 });
+    db.audit(reviewer, 'content.approve', contentId, { versionId, hash: version.content_hash, video: render.video_sha256, cover: coverSha });
     return db.get('SELECT * FROM approvals WHERE id = ?', id);
   });
 }

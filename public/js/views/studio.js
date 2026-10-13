@@ -2,6 +2,7 @@ import { api, act, html, raw, mount, badge, fmtDate, ago, money, modal, toast, s
 import { openEditor, openAssetUpload } from './studio-editor.js';
 import { openPresenter, openRecorder } from './presenter.js';
 import { openTeleprompter } from './teleprompter.js';
+import { mountCovers } from './studio-covers.js';
 
 const LOCKED_UI = new Set(['approved', 'scheduled', 'uploading', 'published']);
 
@@ -149,7 +150,7 @@ export async function render(el, [selectedId]) {
         await refresh();
       }, 'Marked as checked: the quality checks run again now');
     });
-    if (pkg) drawTabs(box, d, refresh);
+    if (pkg) drawTabs(box, d, jobs, refresh);
     clearTimeout(timer);
     if (busy) timer = setTimeout(() => refresh().catch(() => {}), 5000);
   }
@@ -161,6 +162,9 @@ export async function render(el, [selectedId]) {
     const close = modal(`Approve v${d.version.version_no}`, html`
       <p>Watch the complete final video with sound before approving. Your ticks record your review; automatic checks do not grade natural expressions or engagement. Approval is tied to this exact version (hash <code>${d.version.content_hash.slice(0, 12)}…</code>) and video file. Any later edit needs a new review.</p>
       ${d.urls?.video ? html`<div class="phone approval-preview"><video controls preload="metadata" src="${d.urls.video}"></video></div>` : ''}
+      ${d.render?.cover_choice_json && d.urls?.cover
+        ? html`<div class="approve-cover"><img src="${d.urls.cover}" alt="The cover you chose"><p class="small"><strong>Your cover is approved with the video.</strong> It goes to YouTube and Instagram as it is; changing it later holds publishing until you approve again.</p></div>`
+        : html`<p class="small muted">No cover chosen (Cover tab): YouTube and Instagram show a frame of the video.</p>`}
       ${needs.length ? html`<p><strong>Acknowledge each item:</strong></p>${needs.map((c) => html`<label class="check field"><input type="checkbox" data-ack="${c.id}"><span><strong>${c.label}</strong> ${badge(c.status)}<div class="small">${c.detail}</div>${c.fix ? html`<div class="help">${c.fix}</div>` : ''}</span></label>${rememberable[c.id] ? html`<label class="check field small indent"><input type="checkbox" data-remember="${c.id}"><span>${rememberable[c.id]} <span class="muted">(change later in Setup → Review)</span></span></label>` : ''}`)}` : html`<div class="alert good">All checks passed.</div>`}
       ${field({ label: 'Note (optional)', name: 'note', type: 'textarea' })}
       ${field({ label: 'Minutes you spent on this video (optional)', name: 'minutes', type: 'number', help: 'Recording, reviewing, fixing. Used for the time-per-video and cost-per-result numbers in Analytics.' })}
@@ -199,7 +203,13 @@ export async function render(el, [selectedId]) {
   return { destroy: () => clearTimeout(timer) };
 }
 
-function drawTabs(box, d, refresh) {
+// The tab he was on, per item: the auto-refresh while a job runs redraws the detail without jumping back to QC.
+const activeTab = new Map();
+// Each tab shown gets a new number per item, across redraws: the Cover tab loads its covers first, and a load
+// started by an earlier redraw or tab never paints over a newer one.
+const tabEpoch = new Map();
+
+function drawTabs(box, d, jobs, refresh) {
   const body = box.querySelector('#detail-body');
   const pkg = d.version.package;
   const timings = d.render?.timings?.scenes ?? [];
@@ -244,11 +254,18 @@ function drawTabs(box, d, refresh) {
       <h3>State history</h3><table><tbody>${d.transitions.map((t) => html`<tr><td class="small nowrap">${fmtDate(t.at)}</td><td>${t.from_state ?? '—'} → <strong>${t.to_state}</strong></td><td class="small">${t.reason ?? ''}</td><td class="small muted">${t.actor}</td></tr>`)}</tbody></table>`,
   };
   const tabsEl = box.querySelector('#detail-tabs');
-  const names = [['qc', 'Quality checks'], ['script', 'Script & storyboard'], ['metadata', 'Platform metadata'], ['sources', 'Sources & claims'], ['history', 'History']];
-  tabsEl.innerHTML = names.map(([k, l], i) => `<button type="button" data-tab="${k}" class="${i === 0 ? 'active' : ''}">${l}</button>`).join('');
+  const names = [['qc', 'Quality checks'], ['script', 'Script & storyboard'], ['metadata', 'Platform metadata'], ['cover', 'Cover'], ['sources', 'Sources & claims'], ['history', 'History']];
+  tabsEl.innerHTML = names.map(([k, l]) => `<button type="button" data-tab="${k}">${l}</button>`).join('');
   const show = (k) => {
+    const epoch = (tabEpoch.get(d.item.id) ?? 0) + 1;
+    tabEpoch.set(d.item.id, epoch);
+    const current = () => tabEpoch.get(d.item.id) === epoch;
+    activeTab.set(d.item.id, k);
     tabsEl.querySelectorAll('button').forEach((b) => b.classList.toggle('active', b.dataset.tab === k));
-    mount(body, views[k]());
+    if (k === 'cover') {
+      mountCovers(body, d, jobs, refresh, current)
+        .catch((err) => { if (current()) mount(body, html`<div class="alert danger"><span>Covers could not be shown: ${err.message}</span></div>`); });
+    } else mount(body, views[k]());
   };
   tabsEl.querySelectorAll('button').forEach((b) => {
     b.onclick = () => show(b.dataset.tab);
@@ -257,7 +274,7 @@ function drawTabs(box, d, refresh) {
     const b = e.target.closest('[data-rewrite]');
     if (b) openRewrite(d, b.dataset.rewrite, refresh);
   });
-  show('qc');
+  show(activeTab.get(d.item.id) ?? 'qc');
 }
 
 function openRewrite(d, sceneId, refresh) {

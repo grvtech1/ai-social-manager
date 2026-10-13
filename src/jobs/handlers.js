@@ -30,6 +30,7 @@ import { regenerateScene } from '../scripting/variants.js';
 import { createMonthlyRecap } from '../research/recap.js';
 import { applyStockPicks, holdIfWaiting } from '../content/presenter-actions.js';
 import { autoPickStock } from '../media/stock.js';
+import { coverJob } from '../media/cover-choice.js';
 
 /** Auto mode: approve and schedule only when every rule passes; otherwise leave for a human. */
 async function maybeAutoApprove({ db, settings, contentId, log }) {
@@ -122,6 +123,9 @@ export function createHandlers({ db, secrets, getSettings }) {
       const auto = await maybeAutoApprove({ db, settings, contentId, log: ctx.log });
       return { ...r, auto };
     },
+
+    // Studio → Cover: candidates from his original take (cut-out + cover looks), for him to choose from.
+    'content.covers': ({ renderId, request, from = null }, ctx) => coverJob({ db, renderId, request, from, log: ctx.log }),
 
     'publish.post': ({ postId }, ctx) => publishPost({ db, secrets, settings: getSettings(), postId, job: ctx.job, log: ctx.log, heartbeat: ctx.heartbeat }),
     'publish.reconcile': ({ postId }, ctx) => reconcilePost({ db, secrets, settings: getSettings(), postId, log: ctx.log }),

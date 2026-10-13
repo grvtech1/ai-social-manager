@@ -68,13 +68,13 @@ test('Instagram public base URL comes only from data/local-tools.json, as a plai
   try {
     fs.rmSync(file, { force: true });
     assert.throws(() => publicBaseOrigin(), (err) => err.code === 'missing_requirement' && /local-tools\.json/.test(err.hint));
-    for (const [value, origin] of [['https://my-laptop.tail1234.ts.net', 'https://my-laptop.tail1234.ts.net'], ['https://abc-def.trycloudflare.com/', 'https://abc-def.trycloudflare.com'], ['https://videos.example.in:443', 'https://videos.example.in']]) {
+    for (const [value, origin] of [['https://my-laptop.tail1234.ts.net', 'https://my-laptop.tail1234.ts.net'], ['https://abc-def.trycloudflare.com/', 'https://abc-def.trycloudflare.com'], ['https://videos.example.in:443', 'https://videos.example.in'], ['https://laptop.tail1234.ts.net:8443', 'https://laptop.tail1234.ts.net:8443']]) {
       named(value);
       assert.equal(publicBaseOrigin(), origin, value);
     }
     // Values that parse differently in different URL parsers, or carry more than an origin, are refused.
     for (const bad of ['http://x.ts.net', 'https://attacker.com x.ts.net', 'https://attacker.com:99999', 'https://attacker.com@', 'https://x.ts.net\\@attacker.com',
-      'https://user:pw@x.ts.net', 'https://x.ts.net/path', 'https://x.ts.net/?q=1', 'https://x.ts.net/#h', 'https://x.ts.net:8443', 'https://x.ts.net.', 'https://localhost', 'not a url']) {
+      'https://user:pw@x.ts.net', 'https://x.ts.net/path', 'https://x.ts.net/?q=1', 'https://x.ts.net/#h', 'https://x.ts.net.', 'https://localhost', 'not a url']) {
       named(bad);
       assert.throws(() => publicBaseOrigin(), (err) => err.code === 'local_only', bad);
     }
@@ -92,21 +92,20 @@ async function freePort() {
   return port;
 }
 
-test('the share listener is open only while the Instagram upload method is public_url', async () => {
+test('the share listener is open only while a valid tunnel is named on this PC', async () => {
   const db = freshDb();
   const port = await freePort();
   const listener = createShareListener({ db, port, host: '127.0.0.1', mediaDir: paths.media, log: quiet });
   const url = `http://127.0.0.1:${port}`;
-  const method = (uploadMethod) => ({ publishing: { instagram: { uploadMethod } } });
   try {
-    listener.sync(method('resumable'));
+    listener.sync(null);
     assert.equal(listener.isOpen(), false);
     await assert.rejects(fetch(`${url}/`));
-    listener.sync(method('public_url'));
+    listener.sync('https://laptop.tail1234.ts.net');
     await until(() => listener.isOpen());
     assert.equal((await fetch(`${url}/api/settings`)).status, 404, 'never the API');
     assert.equal((await fetch(`${url}/share/${'a'.repeat(43)}`)).status, 404, 'unknown token');
-    listener.sync(method('resumable'));
+    listener.sync(null);
     assert.equal(listener.isOpen(), false);
     await until(async () => fetch(`${url}/`).then(() => false, () => true));
   } finally {
@@ -127,17 +126,16 @@ test('turned off and on again while a download still runs, the share listener re
   const db = freshDb();
   const port = await freePort();
   const listener = createShareListener({ db, port, host: '127.0.0.1', mediaDir: paths.media, log: quiet });
-  const method = (uploadMethod) => ({ publishing: { instagram: { uploadMethod } } });
   try {
-    listener.sync(method('public_url'));
+    listener.sync('https://laptop.tail1234.ts.net');
     await until(() => listener.isOpen());
     // A connection in the middle of a request (like Instagram fetching a video) holds the old listener's port.
     const busy = net.connect(port, '127.0.0.1');
     await new Promise((r) => busy.once('connect', r));
     busy.write('GET /share/');
     await new Promise((r) => setTimeout(r, 50));
-    listener.sync(method('resumable'));
-    listener.sync(method('public_url'));
+    listener.sync(null);
+    listener.sync('https://laptop.tail1234.ts.net');
     await new Promise((r) => setTimeout(r, 100));
     assert.equal(listener.isOpen(), false, 'waits for the running download');
     busy.destroy();

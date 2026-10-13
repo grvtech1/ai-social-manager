@@ -88,13 +88,21 @@ test('security: CSRF, origin, host and file-path guards; strict CSP; share port 
   const res = await get('/');
   assert.match(res.headers.get('content-security-policy'), /script-src 'self'/);
   assert.equal(res.headers.get('x-frame-options'), 'DENY');
-  // The share port is closed unless Instagram's upload method is public_url; then it serves share links only.
+  // The share port is closed unless a valid tunnel is named in data/local-tools.json; then it serves share links only.
   const shareUrl = (p) => `http://127.0.0.1:${sharePort}${p}`;
-  await assert.rejects(fetch(shareUrl('/')), 'share port closed in resumable mode');
+  const tools = path.join(dataDir, 'local-tools.json');
+  await assert.rejects(fetch(shareUrl('/')), 'share port closed without a tunnel');
   assert.equal((await put('/api/settings', { publishing: { instagram: { uploadMethod: 'public_url' } } })).status, 200);
+  await assert.rejects(fetch(shareUrl('/')), 'public_url alone does not open it');
+  fs.writeFileSync(tools, JSON.stringify({ publicBaseUrl: 'https://not a url' }));
+  assert.equal((await put('/api/settings', { brand: { name: 'Tunnel check' } })).status, 200);
+  await assert.rejects(fetch(shareUrl('/')), 'an address that is not a plain https origin does not open it');
+  fs.writeFileSync(tools, JSON.stringify({ publicBaseUrl: 'https://laptop.tail1234.ts.net:8443' }));
+  assert.equal((await put('/api/settings', { brand: { name: 'Tunnel check 2' } })).status, 200);
   await waitFor(async () => (await fetch(shareUrl('/'))).status === 404);
   assert.equal((await fetch(shareUrl('/api/settings'))).status, 404, 'tunnel port never exposes the API');
   assert.equal((await fetch(shareUrl(`/share/${'a'.repeat(43)}`))).status, 404, 'unknown share tokens are refused');
+  fs.rmSync(tools, { force: true });
   assert.equal((await put('/api/settings', { publishing: { instagram: { uploadMethod: 'resumable' } } })).status, 200);
   await waitFor(async () => {
     try {
@@ -104,6 +112,14 @@ test('security: CSRF, origin, host and file-path guards; strict CSP; share port 
       return true;
     }
   });
+});
+
+test('covers: a bad line is refused, an unknown render is not found, a cover path cannot be smuggled in', async () => {
+  assert.equal((await post('/api/renders/rnd_nope/covers', { line: 'x' })).status, 422);
+  assert.equal((await post('/api/renders/rnd_nope/covers', { line: 'ChatGPT *BHOOL* gaya?' })).status, 404);
+  assert.equal((await get('/api/renders/rnd_nope/covers')).status, 404);
+  assert.equal((await put('/api/renders/rnd_nope/cover', { run: '20261014T010203Z', id: '1A' })).status, 404);
+  assert.equal((await put('/api/renders/rnd_nope/cover', { run: '..\\..\\', id: '1A' })).status, 422);
 });
 
 test('settings are validated server-side', async () => {

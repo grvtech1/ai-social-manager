@@ -15,6 +15,7 @@ const REVOKE_URL = ENV.ASM_TEST_GOOGLE_REVOKE ?? 'https://oauth2.googleapis.com/
 const API = ENV.ASM_TEST_YT_API ?? 'https://www.googleapis.com/youtube/v3';
 const UPLOAD = ENV.ASM_TEST_YT_UPLOAD ?? 'https://www.googleapis.com/upload/youtube/v3/videos';
 const ANALYTICS = ENV.ASM_TEST_YT_ANALYTICS ?? 'https://youtubeanalytics.googleapis.com/v2/reports';
+const THUMBNAILS = ENV.ASM_TEST_YT_THUMBNAILS ?? 'https://www.googleapis.com/upload/youtube/v3/thumbnails/set';
 const CHUNK = Number(ENV.ASM_TEST_YT_CHUNK ?? 8 * 1024 * 1024); // multiple of 256 KiB, as the protocol requires
 
 export const YOUTUBE_SCOPES = {
@@ -140,6 +141,22 @@ async function queryOffset(uri, size) {
  * Resumable upload. `session` (persisted by the caller after every step) lets a crashed or
  * interrupted upload continue instead of creating a duplicate video.
  */
+/**
+ * His chosen cover as the video's thumbnail (thumbnails.set, covered by the youtube.upload scope). On Shorts YouTube
+ * takes custom thumbnails only from YouTube Partner Program channels (since 24 Jul 2026): callers treat a refusal
+ * as a note, never as a failed publish.
+ */
+export async function youtubeSetThumbnail({ accessToken, videoId, file }) {
+  const body = fs.readFileSync(file);
+  const r = await request(`${THUMBNAILS}?${new URLSearchParams({ videoId, uploadType: 'media' })}`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': /\.png$/i.test(file) ? 'image/png' : 'image/jpeg', 'Content-Length': String(body.length) },
+    body,
+  });
+  if (!r.ok) throw apiError(r, 'thumbnail');
+  return true;
+}
+
 export async function youtubeUpload({ accessToken, filePath, resource, session = {}, notifySubscribers = true, onSession, onProgress, shouldAbort }) {
   const size = fs.statSync(filePath).size;
   let uri = session.uri;

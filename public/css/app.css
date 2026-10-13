@@ -465,6 +465,16 @@ details summary { cursor: pointer; color: var(--text-2); }
 .phone video { width: 100%; height: 100%; display: block; }
 .scene-strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(70px, 1fr)); gap: 6px; }
 .scene-strip img { width: 100%; border-radius: 6px; border: 1px solid var(--border); }
+/* Studio → Cover: candidates about the size of a phone's search result */
+.cover-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; margin: 8px 0 16px; }
+.cover-cell { display: flex; flex-direction: column; gap: 6px; }
+.cover-cell img { width: 100%; aspect-ratio: 9 / 16; object-fit: cover; border-radius: 10px; border: 2px solid var(--border); display: block; }
+.cover-cell.chosen img { border-color: var(--good); box-shadow: 0 0 0 3px var(--good-bg); }
+.cover-issue { color: var(--warn); }
+.approve-cover { display: flex; gap: 12px; align-items: center; margin: 8px 0; }
+.approve-cover img { width: 90px; aspect-ratio: 9 / 16; object-fit: cover; border-radius: 8px; border: 2px solid var(--good); }
+.cover-form .row { display: flex; flex-wrap: wrap; gap: 12px; }
+.cover-form .row > .field { flex: 1 1 160px; }
 .qc-item { display: grid; grid-template-columns: 22px 1fr; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--grid); }
 .qc-item:last-child { border-bottom: none; }
 .dot { width: 12px; height: 12px; border-radius: 50%; margin-top: 4px; display: inline-block; }

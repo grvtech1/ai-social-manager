@@ -13,11 +13,11 @@ test('the Piper paths come only from data/local-tools.json', () => {
   fs.mkdirSync(paths.data, { recursive: true });
   try {
     fs.rmSync(file, { force: true });
-    assert.deepEqual(localTools(), { piperExe: '', piperModel: '', publicBaseUrl: '' }, 'no file: not set up (a value stored in the settings earlier is not used)');
+    assert.deepEqual(localTools(), { piperExe: '', piperModel: '', publicBaseUrl: '', pythonExe: '' }, 'no file: not set up (a value stored in the settings earlier is not used)');
     fs.writeFileSync(file, JSON.stringify({ piperExe: 'D:\\tools\\piper.exe', piperModel: 'D:\\tools\\hi.onnx' }));
-    assert.deepEqual(localTools(), { piperExe: 'D:\\tools\\piper.exe', piperModel: 'D:\\tools\\hi.onnx', publicBaseUrl: '' });
+    assert.deepEqual(localTools(), { piperExe: 'D:\\tools\\piper.exe', piperModel: 'D:\\tools\\hi.onnx', publicBaseUrl: '', pythonExe: '' });
     fs.writeFileSync(file, '{ not json');
-    assert.deepEqual(localTools(), { piperExe: '', piperModel: '', publicBaseUrl: '' }, 'an unreadable file is ignored');
+    assert.deepEqual(localTools(), { piperExe: '', piperModel: '', publicBaseUrl: '', pythonExe: '' }, 'an unreadable file is ignored');
   } finally {
     fs.rmSync(file, { force: true });
   }

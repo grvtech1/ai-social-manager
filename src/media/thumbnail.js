@@ -175,6 +175,23 @@ const href = (file) => `data:${/\.png$/i.test(file) ? 'image/png' : 'image/jpeg'
 const PROP_SIZE = 380;
 
 /**
+ * His cut-out with its white sticker edge, moved down by `dy` (never scaled). The edge is for his head and
+ * shoulders: it fades out below his chest, and the bottom of the cut-out fades into the background (14 Oct real
+ * run: around the chair and his legs at the bottom of the take the edge drew messy white blobs).
+ * chin and fh are in the take's own pixels (before the move). `lift` adds a soft shadow under the edge.
+ */
+export function personSvg({ cutout, dy = 0, chin, fh, lift = false }) {
+  const edgeFrom = Math.round(chin + fh * 0.9);
+  const edgeTo = Math.round(chin + fh * 1.6);
+  const bottom = H - dy; // the canvas bottom, in the take's pixels
+  const fade = (id, from, to) => `<linearGradient id="${id}g" gradientUnits="userSpaceOnUse" x1="0" y1="${from}" x2="0" y2="${to}"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#000"/></linearGradient>`
+    + `<mask id="${id}" maskUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="url(#${id}g)"/></mask>`;
+  return `<defs>${fade('pedge', edgeFrom, edgeTo)}${fade('pbottom', bottom - 320, bottom)}</defs>`
+    + `<g transform="translate(0 ${dy})"><image href="${href(cutout.outline)}" x="0" y="0" width="${W}" height="${H}" mask="url(#pedge)"${lift ? ' filter="url(#lift)"' : ''}/>`
+    + `<image href="${href(cutout.file)}" x="0" y="0" width="${W}" height="${H}" mask="url(#pbottom)"/></g>`;
+}
+
+/**
  * The "pro" cover: his cut-out (the frame's own pixels + an alpha channel, at the same place and size as
  * in the take) with a white sticker edge, on a designed background in the topic's colours, a topic
  * prop beside him, the words big below his face and the badge above them.
@@ -237,7 +254,7 @@ export function proThumbnailSvg({ still, cutout, line, badge = '', prop = '' }) 
     + `<pattern id="grid" width="72" height="72" patternUnits="userSpaceOnUse"><path d="M72 0 L0 0 0 72" fill="none" stroke="#FFFFFF" stroke-opacity="0.06" stroke-width="2"/></pattern></defs>`
     + `<rect width="${W}" height="${H}" fill="url(#bgr)"/><rect width="${W}" height="${H}" fill="url(#grid)"/>`
     + `<circle cx="${Math.round(cx)}" cy="${Math.round(cy)}" r="${Math.round(fh * 1.25)}" fill="url(#glow)"/>`;
-  const person = `<image href="${href(cutout.outline)}" x="0" y="0" width="${W}" height="${H}"/><image href="${href(cutout.file)}" x="0" y="0" width="${W}" height="${H}"/>`;
+  const person = personSvg({ cutout, chin, fh });
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${bg}${person}`
     + `${propSvg(prop, { x: px, y: py, size })}${shade(top - 280, H, { darkAtBottom: true })}${t.svg}`
     + `${tag ? badgeSvg(tag, { x: Math.round(badgeAt.x), y: Math.round(badgeAt.y) }) : ''}</svg>`;

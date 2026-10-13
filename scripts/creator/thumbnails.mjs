@@ -1,20 +1,23 @@
 // Covers for a Short/Reel: his best frames from the original take (look/thumb_frames.py), each rendered in
 // the chosen looks of src/media/thumbnail.js, plus a sheet to choose from at phone size.
 //   node scripts/creator/thumbnails.mjs --out <new folder> --text "ChatGPT *bhool* gaya?" [--badge "1 FIX"]
-//        [--prop chat|card|paper] [--looks pro,badge,bold,box] [--python <python with mediapipe>]
+//        [--prop chat|card|paper] [--looks pro,blast,depth,badge,bold,box] [--python <python with mediapipe>]
 //        [--frames 2] [--fps 1] [--prefix 65] <take.mp4>[@from-to] ...
 //   node scripts/creator/thumbnails.mjs --frames-from <earlier out folder> --out <new folder> --text "…"   (same frames)
 // "*word*" = the word in the accent colour. The out folder must be new or empty: earlier deliveries are
 // never overwritten. Use the original take, not an edited final: a cover never upscales his face.
 // The "pro" look (the default first look) cuts him out with the app's own MODNet (src/media/matte-worker.mjs,
 // on this PC) refined by look/thumb_cutout.py, and puts him on a designed background in the topic's colours,
-// with a white sticker edge and the topic prop. It also asks the picker for a livelier face.
+// with a white sticker edge and the topic prop. It also asks the picker for a livelier face. "blast" and "depth"
+// (src/media/thumb-looks.js) use the same cut-out: sunburst + ring + yellow slab, or the big word behind his head.
+// The app makes the same covers from Studio → Cover (src/media/covers.js).
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { LOOKS, proThumbnailSvg, thumbnailSvg } from '../../src/media/thumbnail.js';
+import { EXCITING_LOOKS, excitingThumbnailSvg } from '../../src/media/thumb-looks.js';
 import { PROP_NAMES } from '../../src/media/thumb-props.js';
 import { svgToPng } from '../../src/media/slides.js';
 import { locateFfmpeg } from '../../src/media/ffmpeg.js';
@@ -24,7 +27,8 @@ import { MATTE_MODEL } from '../../src/media/matte.js';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const WORKER = path.join(HERE, '..', '..', 'src', 'media', 'matte-worker.mjs');
 const SHEET_CELL = { w: 270, h: 480 }; // roughly a cover's size in YouTube search on a phone
-const ALL_LOOKS = ['pro', ...LOOKS];
+const ALL_LOOKS = ['pro', ...EXCITING_LOOKS, ...LOOKS];
+const CUTOUT_LOOKS = new Set(['pro', ...EXCITING_LOOKS]);
 const MATTE_SIZE = { width: 512, height: 896 }; // MODNet's own scale (multiples of 32), refined at full size
 
 const { values: opt, positionals: specs } = parseArgs({
@@ -34,7 +38,7 @@ const { values: opt, positionals: specs } = parseArgs({
     text: { type: 'string' },
     badge: { type: 'string', default: '' },
     prop: { type: 'string', default: '' },
-    looks: { type: 'string', default: 'pro,badge,bold' },
+    looks: { type: 'string', default: 'pro,blast,depth' },
     python: { type: 'string', default: 'python' },
     frames: { type: 'string', default: '2' },
     fps: { type: 'string', default: '1' },
@@ -43,7 +47,7 @@ const { values: opt, positionals: specs } = parseArgs({
   },
 });
 const looks = opt.looks.split(',').map((s) => s.trim()).filter(Boolean);
-const usage = 'usage: thumbnails.mjs --out <new folder> --text "ChatGPT *bhool* gaya?" [--badge "1 FIX"] [--prop chat|card|paper] [--looks pro,badge,bold] [--python <exe>] [--frames 2] [--prefix 65] <take.mp4>[@from-to] ...';
+const usage = 'usage: thumbnails.mjs --out <new folder> --text "ChatGPT *bhool* gaya?" [--badge "1 FIX"] [--prop chat|card|paper] [--looks pro,blast,depth] [--python <exe>] [--frames 2] [--prefix 65] <take.mp4>[@from-to] ...';
 if (!opt.out || !opt.text || (!specs.length && !opt['frames-from'])) {
   console.error(usage);
   process.exit(2);
@@ -83,7 +87,7 @@ function run(cmd, args, input = undefined) {
 function pickFrames() {
   const { ffmpeg, ffprobe } = locateFfmpeg();
   const args = ['-I', path.join(HERE, 'look', 'thumb_frames.py'), path.join(out, 'frames'), ...specs, '--top', String(wanted), '--fps', String(Number(opt.fps) || 1), '--ffmpeg', ffmpeg, '--ffprobe', ffprobe];
-  if (looks.includes('pro')) args.push('--expressive');
+  if (looks.some((l) => CUTOUT_LOOKS.has(l))) args.push('--expressive');
   const picked = JSON.parse(run(opt.python, args).trim().split('\n').at(-1));
   fs.writeFileSync(path.join(out, 'frames', 'frames.json'), JSON.stringify(picked, null, 1));
   return picked;
@@ -105,7 +109,8 @@ function cutoutOf(still, i) {
   }
   run(ffmpeg, ['-v', 'error', '-y', '-i', matte, '-frames:v', '1', mattePng]);
   const r = JSON.parse(run(opt.python, ['-I', path.join(HERE, 'look', 'thumb_cutout.py'), still.file, mattePng, dir]).trim().split('\n').at(-1));
-  return { file: r.cutout, outline: r.outline, edges: r.edges };
+  // Hair touching the top of the frame: the exciting looks then keep him where he is (moving shows a flat cut).
+  return { file: r.cutout, outline: r.outline, edges: r.edges, topTouch: Array.isArray(r.bbox) && r.bbox[1] <= 3 };
 }
 
 function framesFrom(dir) {
@@ -122,12 +127,14 @@ if (opt['frames-from']) fs.writeFileSync(path.join(out, 'frames', 'frames.json')
 
 const made = [];
 stills.forEach((still, i) => {
-  const cut = looks.includes('pro') ? cutoutOf(still, i) : null;
+  const cut = looks.some((l) => CUTOUT_LOOKS.has(l)) ? cutoutOf(still, i) : null;
   looks.forEach((look, j) => {
     const { svg, issues } = look === 'pro'
       ? proThumbnailSvg({ still, cutout: cut, line: opt.text, badge: opt.badge, prop: opt.prop })
-      : thumbnailSvg({ still, line: opt.text, look, badge: opt.badge });
-    const file = path.join(out, `${prefix}-COVER-${i + 1}${'ABCD'[j]}-${look}.png`);
+      : EXCITING_LOOKS.includes(look)
+        ? excitingThumbnailSvg({ still: { ...still, topTouch: cut.topTouch }, cutout: cut, line: opt.text, badge: opt.badge, prop: opt.prop, look })
+        : thumbnailSvg({ still, line: opt.text, look, badge: opt.badge });
+    const file = path.join(out, `${prefix}-COVER-${i + 1}${'ABCDEF'[j]}-${look}.png`);
     fs.writeFileSync(file, svgToPng(svg));
     made.push({ file, look, frame: `${still.take} @ ${still.t}s`, issues, edges: cut?.edges ?? null });
   });

@@ -19,7 +19,17 @@ export function localTools() {
     file = {}; // no file, or not valid JSON: Piper is not set up
   }
   const pick = (k) => (typeof file?.[k] === 'string' ? file[k].trim() : '');
-  return { piperExe: pick('piperExe'), piperModel: pick('piperModel'), publicBaseUrl: pick('publicBaseUrl') };
+  return { piperExe: pick('piperExe'), piperModel: pick('piperModel'), publicBaseUrl: pick('publicBaseUrl'), pythonExe: pick('pythonExe') };
+}
+
+/** The Python (with MediaPipe and OpenCV) that picks cover frames and refines cut-outs, named on this PC only. */
+export function locatePython() {
+  const exe = localTools().pythonExe;
+  if (!exe || !fs.existsSync(exe)) {
+    throw new MissingRequirementError('Covers need Python with MediaPipe on this PC',
+      'Name it as pythonExe in data\\local-tools.json (for example the python.exe in AI-PopUp-work\\venv-mp\\Scripts), then make the covers again.');
+  }
+  return exe;
 }
 
 /**
@@ -27,7 +37,8 @@ export function localTools() {
  * Instagram fetches the video from that address, so a stolen dashboard session that could set it would have a
  * stranger's video posted in place of an approved one: an allow-list of tunnel domains does not stop that, since
  * anyone can get a free *.trycloudflare.com or *.ngrok-free.app name. A value stored in the settings is ignored.
- * Fails closed: the address must be a plain https origin (no user, path, query, port other than 443, or odd characters).
+ * Fails closed: the address must be a plain https origin (no user, path, query or odd characters). Any port is fine
+ * (Tailscale Funnel serves on 443, 8443 or 10000); the URL parser has already checked it is a number.
  */
 export function publicBaseOrigin() {
   const raw = localTools().publicBaseUrl;
@@ -40,7 +51,7 @@ export function publicBaseOrigin() {
     u = null;
   }
   const plain = u && u.protocol === 'https:' && !u.username && !u.password && !u.search && !u.hash
-    && (u.pathname === '/' || u.pathname === '') && (u.port === '' || u.port === '443') && u.hostname.includes('.') && !u.hostname.endsWith('.');
+    && (u.pathname === '/' || u.pathname === '') && u.hostname.includes('.') && !u.hostname.endsWith('.');
   if (!plain) throw new AppError('local_only', `publicBaseUrl in data\\local-tools.json is not a plain https address: ${raw.slice(0, 60)}`, { status: 412, hint });
   return u.origin;
 }

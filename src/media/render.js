@@ -560,8 +560,9 @@ function reuseRender(db, { contentId, versionId, fingerprint }) {
   if (!prior || !prior.video_path || !fs.existsSync(prior.video_path)) return null;
   const id = newId('rnd');
   db.run(
-    `INSERT INTO renders (id, content_id, version_id, status, fingerprint, reused_from, dir, video_path, video_sha256, cover_path, srt_path, vtt_path, ass_path, duration_s, probe_json, timings_json, tts_provider, assets_json, cost_usd, created_at, finished_at)
-     SELECT ?, content_id, ?, 'succeeded', fingerprint, id, dir, video_path, video_sha256, cover_path, srt_path, vtt_path, ass_path, duration_s, probe_json, timings_json, tts_provider, assets_json, 0, ?, ? FROM renders WHERE id = ?`,
+    // The same video keeps the cover he chose for it (the new version is approved with it, like any other).
+    `INSERT INTO renders (id, content_id, version_id, status, fingerprint, reused_from, dir, video_path, video_sha256, cover_path, cover_choice_json, srt_path, vtt_path, ass_path, duration_s, probe_json, timings_json, tts_provider, assets_json, cost_usd, created_at, finished_at)
+     SELECT ?, content_id, ?, 'succeeded', fingerprint, id, dir, video_path, video_sha256, cover_path, cover_choice_json, srt_path, vtt_path, ass_path, duration_s, probe_json, timings_json, tts_provider, assets_json, 0, ?, ? FROM renders WHERE id = ?`,
     id, versionId, nowIso(), nowIso(), prior.id
   );
   return id;

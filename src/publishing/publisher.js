@@ -4,13 +4,15 @@ import { transition, canTransition } from '../content/states.js';
 import { enqueue } from '../jobs/queue.js';
 import { getOps } from '../core/settings.js';
 import { AppError, MissingRequirementError, conflict, invalid, notFound } from '../core/errors.js';
-import { keywords, localDate, newId, nowIso, parseJson } from '../core/util.js';
+import { keywords, localDate, newId, nowIso, parseJson, sha256File } from '../core/util.js';
 import { recheckEvidence } from '../research/evidence.js';
 import { getAccount } from './oauth.js';
-import { youtubeAccessToken, youtubeFindRecentUpload, youtubeResource, youtubeUpload, youtubeVideoStatus, YOUTUBE_SCOPES } from './youtube.js';
+import { youtubeAccessToken, youtubeFindRecentUpload, youtubeResource, youtubeSetThumbnail, youtubeUpload, youtubeVideoStatus, YOUTUBE_SCOPES } from './youtube.js';
 import { instagramContainerStatus, instagramFindRecent, instagramMedia, instagramPublish, instagramToken } from './instagram.js';
 import { createShare, revokeShares } from './shares.js';
+import { tunnelOrigin } from './share-listener.js';
 import { publicBaseOrigin } from '../core/local-tools.js';
+import { chosenCover, uploadableCover } from '../media/cover-choice.js';
 import { youtubeOutcome } from './youtube-outcome.js';
 import { parsePostUrl } from './post-url.js';
 
@@ -134,7 +136,44 @@ function abortCheck(db) {
   };
 }
 
-async function publishYoutube({ db, secrets, settings, post, pkg, render, saveSession, log, heartbeat }) {
+/**
+ * His chosen cover as the YouTube thumbnail: tried once per upload (session.thumbnail remembers it). A refusal (Shorts
+ * outside the YouTube Partner Program, since 24 Jul 2026) is a note, never a failed publish; the automatic cover is
+ * never uploaded. `cover`: the chosen cover the publish step checked against the approval (null: none).
+ * Returns { session (a new object when something changed), note }.
+ */
+export async function youtubeCoverStep({ cover, session, setThumbnail, prepare = uploadableCover, log = () => {} }) {
+  let next = session;
+  if (cover && !session.thumbnail) {
+    try {
+      await setThumbnail(await prepare(cover.file));
+      next = { ...session, thumbnail: 'set' };
+      log('YouTube: your chosen cover is the thumbnail');
+    } catch (err) {
+      // 403 = YouTube said no (custom Shorts thumbnails: Partner Program channels only); anything else is ours to fix.
+      const said = String(err?.message ?? err).slice(0, 160);
+      next = { ...session, thumbnail: err?.status === 403 ? `refused: ${said}` : `failed: ${said}` };
+      log(`YouTube did not take the cover (${said})`, null, 'warn');
+    }
+  }
+  const note = next.thumbnail?.startsWith('refused') ? 'YouTube kept its own thumbnail: custom thumbnails on Shorts need the YouTube Partner Program.'
+    : next.thumbnail?.startsWith('failed') ? `Your chosen cover could not be sent to YouTube (${next.thumbnail.slice(8)}): set it in YouTube Studio if it offers that.` : null;
+  return { session: next, note };
+}
+
+/**
+ * His chosen cover for Instagram: a short-lived share link through his tunnel (cover_url), or, without a tunnel, a
+ * note to set it in the Instagram app (Instagram then shows the frame at thumb_offset). `cover`: as checked by the
+ * publish step (null: none). Returns { coverUrl, note }.
+ */
+export async function instagramCoverStep({ db, cover, postId, origin = tunnelOrigin(), prepare = uploadableCover }) {
+  if (!cover) return { coverUrl: null, note: null };
+  if (!origin) return { coverUrl: null, note: 'Instagram shows a frame of the video as the cover: set your chosen cover in the Instagram app (Reel → ⋯ → Edit → Cover).' };
+  const token = createShare(db, { filePath: await prepare(cover.file), postId });
+  return { coverUrl: new URL(`/share/${token}`, origin).href, note: null };
+}
+
+async function publishYoutube({ db, secrets, settings, post, pkg, render, cover, saveSession, log, heartbeat }) {
   // Scope gate: the stored account must have youtube.upload; read-only accounts were connected
   // before publishing was enabled or reconnected in export_only mode.
   const ytAccount = getAccount(db, 'youtube');
@@ -159,17 +198,26 @@ async function publishYoutube({ db, secrets, settings, post, pkg, render, saveSe
     session = { ...session, videoId: video.id };
     saveSession(session);
   }
+  const videoId = session.videoId;
+  const thumb = await youtubeCoverStep({ cover, session, setThumbnail: (file) => youtubeSetThumbnail({ accessToken, videoId, file }), log });
+  if (thumb.session !== session) {
+    session = thumb.session;
+    saveSession(session);
+  }
+  const coverNote = thumb.note;
   // Processing can outlive this job. A durable verify job handles it without a second upload.
   const status = await youtubeVideoStatus({ accessToken, videoId: session.videoId });
   const url = `https://www.youtube.com/shorts/${session.videoId}`;
+  const outcome = youtubeOutcome(status, { requestedPublishAt: session.publishAt });
   return {
     remoteId: session.videoId,
     url,
-    ...youtubeOutcome(status, { requestedPublishAt: session.publishAt }),
+    ...outcome,
+    note: [outcome.note, coverNote].filter(Boolean).join(' ') || null,
   };
 }
 
-async function publishInstagram({ db, secrets, settings, post, pkg, render, saveSession, log, heartbeat }) {
+async function publishInstagram({ db, secrets, settings, post, pkg, render, cover, saveSession, log, heartbeat }) {
   // Scope gate: the stored account must have the publish scope; read-only accounts were connected
   // before publishing was enabled or reconnected in export_only mode.
   const igAccount = getAccount(db, 'instagram');
@@ -184,17 +232,22 @@ async function publishInstagram({ db, secrets, settings, post, pkg, render, save
     const origin = publicBaseOrigin();
     publicUrl = new URL(`/share/${createShare(db, { filePath: render.video_path, postId: post.id })}`, origin).href;
   }
+  // The cover never stops the video: if it cannot be prepared, the Reel goes with a note.
+  const { coverUrl, note: coverNote } = await instagramCoverStep({ db, cover, postId: post.id }).catch((err) => {
+    log(`Instagram cover left out (${err.message})`, null, 'warn');
+    return { coverUrl: null, note: `Your chosen cover could not be prepared (${String(err.message).slice(0, 120)}): set it in the Instagram app.` };
+  });
   try {
     const result = await instagramPublish({
-      token: t.access_token, userId: t.user_id, version, filePath: render.video_path, settings, publicUrl,
+      token: t.access_token, userId: t.user_id, version, filePath: render.video_path, settings, publicUrl, coverUrl,
       meta: { caption: pkg.platforms.instagram.caption, isAiGenerated: pkg.platforms.instagram.isAiGenerated },
       state: parseJson(post.upload_session_json, {}),
       onState: async (s) => { heartbeat(); saveSession(s); log(`Instagram: ${s.mediaId ? 'published' : s.uploaded ? 'uploaded, processing' : 'container created'}`); },
       shouldAbort: abortCheck(db),
     });
-    return { remoteId: result.mediaId, containerId: result.state.containerId, url: result.permalink, state: 'published', note: null };
+    return { remoteId: result.mediaId, containerId: result.state.containerId, url: result.permalink, state: 'published', note: coverNote };
   } finally {
-    if (publicUrl) revokeShares(db, post.id);
+    revokeShares(db, post.id); // every link made for this post (video, cover) ends with the publish step
   }
 }
 
@@ -285,6 +338,20 @@ export async function publishPost({ db, secrets, settings, postId, job, log = ()
     if (!render) throw conflict('The approved render is missing', 'Render and review this version again.');
     const version = await verifyIntegrity(db, approval.version_id, render);
     if (version.content_hash !== approval.content_hash || render.video_sha256 !== approval.video_sha256) throw new AppError('approval_mismatch', 'Content differs from what was approved', { hint: 'Review again.' });
+    // The cover goes out as approved: chosen, checked and hashed now, and only this one is sent below.
+    const cover = chosenCover(render);
+    const coverSha = cover ? await sha256File(cover.file) : null;
+    if (coverSha !== (approval.cover_sha256 ?? null)) {
+      const msg = 'Held: the cover was changed after approval.';
+      db.tx(() => {
+        db.run("UPDATE approvals SET revoked_at = ?, revoked_reason = 'cover changed after approval' WHERE id = ?", nowIso(), approval.id);
+        db.run('UPDATE content_items SET approved_version_id = NULL WHERE id = ?', post.content_id);
+        setPost(db, postId, { state: 'held_for_review', last_error: msg, recovery_hint: 'Look at the cover in Studio, then approve again (no new render is needed).' });
+        finishAttempt('held', msg);
+        moveContent(db, post.content_id, 'review_required', msg);
+      });
+      return { held: true };
+    }
     const pkg = version.package;
     const current = getItem(db, post.content_id);
     if (activeApproval(db, post.content_id)?.id !== approval.id || current.current_version_id !== post.version_id) throw conflict('The approval changed during verification', 'Review the current version again.');
@@ -330,7 +397,7 @@ export async function publishPost({ db, secrets, settings, postId, job, log = ()
     moveContent(db, post.content_id, 'uploading', `Publishing to ${post.platform}`);
     const saveSession = (s) => db.run('UPDATE posts SET upload_session_json = ?, updated_at = ? WHERE id = ?', JSON.stringify(s), nowIso(), postId);
     const fresh = db.get('SELECT * FROM posts WHERE id = ?', postId);
-    const args = { db, secrets, settings, post: fresh, pkg, render, saveSession, log, heartbeat };
+    const args = { db, secrets, settings, post: fresh, pkg, render, cover, saveSession, log, heartbeat };
     const result = post.platform === 'youtube' ? await publishYoutube(args) : await publishInstagram(args);
 
     setPost(db, postId, { remote_id: result.remoteId, remote_container_id: result.containerId ?? null, remote_url: result.url, last_error: null });

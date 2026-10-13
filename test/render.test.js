@@ -32,6 +32,10 @@ test('renders a 1080×1920 H.264/AAC master with captions and passes automatic Q
   const qc = await runQc({ db, settings, contentId: item.id });
   assert.notEqual(qc.result, 'fail', qc.counts);
   assert.equal(getItem(db, item.id).state, 'review_required');
+  const choice = JSON.stringify({ run: '20261014T010203Z', id: '1A', look: 'pro' });
+  db.run('UPDATE renders SET cover_choice_json = ? WHERE id = ?', choice, r.renderId);
   const again = await renderContent({ db, secrets: null, settings, contentId: item.id });
   assert.equal(again.reused, true, 'unchanged render inputs reuse the previous render instead of re-encoding');
+  const reused = db.get("SELECT cover_choice_json FROM renders WHERE reused_from = ? ORDER BY created_at DESC LIMIT 1", r.renderId);
+  assert.equal(reused?.cover_choice_json, choice, 'the same video keeps the cover he chose');
 });

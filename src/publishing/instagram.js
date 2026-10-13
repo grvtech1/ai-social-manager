@@ -169,7 +169,7 @@ export async function instagramFindRecent({ token, version, userId, caption }) {
  * Publish a Reel step by step. `state` is persisted by the caller after each step so a crash
  * resumes (never a second container or a second publish).
  */
-export async function instagramPublish({ token, userId, version, filePath, meta, settings, state = {}, onState, shouldAbort, publicUrl = null }) {
+export async function instagramPublish({ token, userId, version, filePath, meta, settings, state = {}, onState, shouldAbort, publicUrl = null, coverUrl = null }) {
   const qs = (p) => form({ ...p, access_token: token });
   let s = { ...state };
   if (!s.containerId) {
@@ -178,6 +178,8 @@ export async function instagramPublish({ token, userId, version, filePath, meta,
       caption: meta.caption,
       share_to_feed: settings.publishing.instagram.shareToFeed,
       thumb_offset: settings.publishing.instagram.thumbOffsetMs,
+      // His chosen cover (a public link through his tunnel); without one Instagram uses the frame at thumb_offset.
+      cover_url: coverUrl ?? undefined,
       is_ai_generated: meta.isAiGenerated ? 'true' : undefined,
       ...(publicUrl ? { video_url: publicUrl } : { upload_type: 'resumable' }),
     };

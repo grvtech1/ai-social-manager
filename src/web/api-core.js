@@ -51,8 +51,8 @@ export function registerCore(router, ctx) {
     const newBaseUrl = at(patch, ['ai', 'openaiCompatible', 'baseUrl']);
     if (newBaseUrl !== undefined && newBaseUrl !== at(now, ['ai', 'openaiCompatible', 'baseUrl'])) checkBaseUrlChange(newBaseUrl);
     const saved = updateSettings(db, patch);
-    // The share listener follows the Instagram upload method (open only for public_url).
-    ctx.shareListener?.sync(saved);
+    // The share listener re-checks the tunnel named on this PC (a save is a good moment to notice a change).
+    ctx.shareListener?.sync();
     ok(res, saved);
   });
   router.put('/api/brand-memory', async (req, res) => ok(res, saveBrandMemory(db, await readJson(req))));

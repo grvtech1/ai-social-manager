@@ -612,4 +612,15 @@ ALTER TABLE cloud_batches ADD COLUMN cleanup_pending_json TEXT;
 ALTER TABLE cloud_batches ADD COLUMN cleanup_verified_at TEXT;
 `,
   },
+  {
+    version: 8,
+    name: 'the cover he chose for a render',
+    sql: `
+-- The cover he picked in Studio → Cover: { run, id, look, take, t, line, chosenAt }. Only a chosen cover
+-- is ever sent to YouTube or Instagram; null = the render's own automatic cover, never uploaded.
+ALTER TABLE renders ADD COLUMN cover_choice_json TEXT;
+-- The chosen cover's sha256 when he approved (null: none chosen). A cover changed later holds the post for review.
+ALTER TABLE approvals ADD COLUMN cover_sha256 TEXT;
+`,
+  },
 ];

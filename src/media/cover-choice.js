@@ -1,0 +1,165 @@
+// Covers for a render (Studio → Cover): make candidates as a job, list them, and record the one he chooses.
+// Only a cover he chose is ever sent to YouTube or Instagram; the render's own automatic cover never is. The chosen
+// cover is part of the approval (its sha256): a cover changed after approval holds the post until he approves again.
+// Paths from the database (a restored backup can bring any value) never reach a program as they are: each is
+// resolved to its real path, checked, and only that checked path is used (14 Oct security review).
+import fs from 'node:fs';
+import path from 'node:path';
+import { paths } from '../config.js';
+import { AppError, conflict, notFound } from '../core/errors.js';
+import { insideDir } from '../core/safe-paths.js';
+import { nowIso, parseJson, sha256File } from '../core/util.js';
+import { presenterMode } from '../content/presenter.js';
+import { COVER_ID, COVER_LOOKS, RUN_NAME, defaultRunners, listCoverRuns, makeCovers, newRunDir, redrawCovers } from './covers.js';
+import { ffmpeg } from './ffmpeg.js';
+
+const TAKE_KINDS = Object.freeze({ camera: 'presenter_video', avatar: 'avatar_video' });
+const TAKE_TYPES = /\.(mp4|mov|m4v|webm|mkv)$/i;
+const MAX_RUNS = 12; // sets of covers kept per render: older ones he did not choose (and nothing draws on) go
+const MIN_FREE_BYTES = 1.5 * 1024 ** 3; // a run writes up to ~60 MB; the laptop has run out of disk before
+
+/** `file` resolved to its real path when that is a regular file inside `root` (also resolved); else null. */
+export function realFileIn(root, file) {
+  try {
+    if (typeof file !== 'string' || !path.isAbsolute(file)) return null;
+    const real = fs.realpathSync(file);
+    return insideDir(fs.realpathSync(root), real) && fs.statSync(real).isFile() ? real : null;
+  } catch {
+    return null;
+  }
+}
+
+// The render row with its folder checked.
+function renderFor(db, renderId) {
+  const render = db.get('SELECT * FROM renders WHERE id = ?', renderId);
+  if (!render) throw notFound('Render');
+  if (render.status !== 'succeeded' || !render.dir || !insideDir(paths.media, render.dir) || !fs.existsSync(render.dir)) {
+    throw conflict('This render has no finished video to make covers for', 'Render the video first.');
+  }
+  return render;
+}
+
+// While the video is going out, its cover stays as it is.
+function assertNotPublishing(db, render) {
+  const state = db.get('SELECT state FROM content_items WHERE id = ?', render.content_id)?.state;
+  if (state === 'uploading') throw conflict('This video is being published right now', 'Change the cover after the upload finishes.');
+}
+
+/** The clip a render was made from (his original take, never the edited final), and whether it is the AI avatar. */
+function takeFor(db, render) {
+  const pkg = parseJson(db.get('SELECT package_json FROM content_versions WHERE id = ?', render.version_id)?.package_json, null);
+  const mode = pkg ? presenterMode(pkg) : 'none';
+  if (!TAKE_KINDS[mode]) throw conflict('Covers are made from a clip of you, and this video has none', 'Use a camera or AI avatar clip as the presenter (Studio → Layout & media).');
+  const asset = pkg.presenter.assetId ? db.get('SELECT kind, path FROM assets WHERE id = ?', pkg.presenter.assetId) : null;
+  const take = asset?.kind === TAKE_KINDS[mode] ? realFileIn(paths.uploads, asset.path) : null;
+  if (!take || !TAKE_TYPES.test(take)) throw conflict('The clip this video was made from is missing', 'Upload it again in Studio → Layout & media.');
+  return { take, avatar: mode === 'avatar' };
+}
+
+// The run folders whose frame files a run draws on (a word change keeps pointing at the run that made the frames).
+const frameSources = (run) => (Array.isArray(run.frames) ? run.frames : [])
+  .flatMap((f) => [f?.still, f?.cutout, f?.outline])
+  .map((p) => String(p ?? '').split('/')[0])
+  .filter((name) => RUN_NAME.test(name));
+
+// Room for the run about to be made, within MAX_RUNS: the oldest runs go first, never the chosen run, the run the new
+// one reads (`from`), nor a run whose frame files any run draws on.
+function pruneRuns(render, from, log) {
+  const runs = listCoverRuns(render.dir); // newest first
+  let extra = runs.length - (MAX_RUNS - 1);
+  if (extra <= 0) return;
+  const chosenRun = parseJson(render.cover_choice_json, null)?.run;
+  const needed = new Set([chosenRun, from, ...runs.flatMap(frameSources)].filter(Boolean));
+  for (const r of [...runs].reverse()) {
+    if (extra <= 0) break;
+    if (needed.has(r.run)) continue;
+    fs.rmSync(path.join(render.dir, 'covers', r.run), { recursive: true, force: true });
+    log(`older covers removed: ${r.run}`);
+    extra -= 1;
+  }
+}
+
+/**
+ * Job content.covers: a new run folder of candidates for one render, from his original clip, or (`from`, a run
+ * name) new words on the frames of that earlier run in seconds. A failed run leaves no half-made folder.
+ */
+export async function coverJob({ db, renderId, request, from = null, log = () => {}, run = null, statfs = fs.statfsSync }) {
+  const render = renderFor(db, renderId);
+  const source = from ? null : takeFor(db, render);
+  try {
+    const s = statfs(render.dir);
+    if (s.bavail * s.bsize < MIN_FREE_BYTES) throw new AppError('disk_low', 'Less than 1.5 GB free on this PC', { hint: 'Free some disk space, then make the covers again.' });
+  } catch (err) {
+    if (err.code === 'disk_low') throw err; // a failed reading is not a reason to refuse
+  }
+  pruneRuns(render, from, log);
+  const { name, dir } = newRunDir(render.dir);
+  try {
+    const manifest = from
+      ? redrawCovers({ fromRun: from, dir, request, log })
+      : await makeCovers({ take: source.take, dir, request, avatar: source.avatar, run: run ?? defaultRunners(), log });
+    return { renderId, run: name, covers: manifest.candidates.length };
+  } catch (err) {
+    fs.rmSync(dir, { recursive: true, force: true });
+    throw err;
+  }
+}
+
+/**
+ * The cover he chose for this render, re-checked every time it is used: the file is rebuilt from the stored run and
+ * id (never the stored path) and must be a real PNG inside this render's covers folder. { ...choice, file } or null.
+ */
+export function chosenCover(render) {
+  const choice = parseJson(render?.cover_choice_json, null);
+  if (!choice || !RUN_NAME.test(String(choice.run ?? '')) || !COVER_ID.test(String(choice.id ?? '')) || !COVER_LOOKS.includes(choice.look)) return null;
+  if (!render?.dir || !insideDir(paths.media, render.dir)) return null;
+  const file = realFileIn(path.join(render.dir, 'covers'), path.join(render.dir, 'covers', choice.run, `cover-${choice.id}-${choice.look}.png`));
+  return file ? { ...choice, file } : null;
+}
+
+/** The sha256 of the chosen cover (null: none chosen). The approval keeps it; the publish step compares. */
+export async function chosenCoverSha(render) {
+  const cover = chosenCover(render);
+  return cover ? sha256File(cover.file) : null;
+}
+
+/** All runs of a render, newest first, and the chosen cover. */
+export function coverRuns(db, renderId) {
+  const render = renderFor(db, renderId);
+  return { renderId, contentId: render.content_id, dir: render.dir, runs: listCoverRuns(render.dir), chosen: chosenCover(render) };
+}
+
+/** He picks candidate `id` of run `run`: it becomes the render's cover (export, Telegram, Home and publishing). */
+export function chooseCover(db, renderId, { run, id }, actor = 'owner') {
+  if (!RUN_NAME.test(String(run ?? '')) || !COVER_ID.test(String(id ?? ''))) throw new AppError('validation_failed', 'Unknown cover', { status: 422 });
+  const render = renderFor(db, renderId);
+  assertNotPublishing(db, render);
+  const found = listCoverRuns(render.dir).find((r) => r.run === run);
+  const candidate = found?.candidates.find((c) => c.id === id);
+  if (!candidate) throw notFound('Cover');
+  const file = realFileIn(path.join(render.dir, 'covers'), path.join(render.dir, 'covers', run, `cover-${id}-${candidate.look}.png`));
+  if (!file) throw notFound('Cover');
+  const choice = { run, id, look: candidate.look, take: found.take, t: candidate.t, line: found.line, avatar: Boolean(found.avatar), chosenAt: nowIso() };
+  db.run('UPDATE renders SET cover_choice_json = ?, cover_path = ? WHERE id = ?', JSON.stringify(choice), file, renderId);
+  db.audit(actor, 'cover.choose', renderId, { run, id, look: candidate.look });
+  return { ...choice, file };
+}
+
+/** The chosen cover as a JPEG next to it (small enough for YouTube's 2 MB and Instagram's cover), made once. */
+export async function uploadableCover(file) {
+  const out = file.replace(/\.png$/i, '.upload.jpg');
+  if (out === file) return file;
+  // Only a local file is read (a path that is really a URL would make FFmpeg fetch it).
+  if (!fs.existsSync(out)) await ffmpeg(['-protocol_whitelist', 'file', '-i', file, '-frames:v', '1', '-q:v', '2', out], { timeoutMs: 60_000 });
+  return out;
+}
+
+/** Back to the render's own automatic cover (which is never uploaded). */
+export function clearCover(db, renderId, actor = 'owner') {
+  const render = renderFor(db, renderId);
+  assertNotPublishing(db, render);
+  const auto = realFileIn(render.dir, path.join(render.dir, 'cover.png'));
+  db.run('UPDATE renders SET cover_choice_json = NULL, cover_path = ? WHERE id = ?', auto, renderId);
+  db.audit(actor, 'cover.clear', renderId);
+  return { renderId, chosen: null };
+}
