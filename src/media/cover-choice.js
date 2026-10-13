@@ -96,7 +96,7 @@ export async function coverJob({ db, renderId, request, from = null, log = () =>
   const { name, dir } = newRunDir(render.dir);
   try {
     const manifest = from
-      ? redrawCovers({ fromRun: from, dir, request, log })
+      ? await redrawCovers({ fromRun: from, dir, request, log })
       : await makeCovers({ take: source.take, dir, request, avatar: source.avatar, run: run ?? defaultRunners(), log });
     return { renderId, run: name, covers: manifest.candidates.length };
   } catch (err) {

@@ -3,7 +3,7 @@
 // Every visual can be drawn in "reveal steps" (bullets one by one, prompt lines typed in,
 // compare cards in sequence) so the picture changes every 1–2 s instead of every 7–9 s.
 import fs from 'node:fs';
-import { Resvg } from '@resvg/resvg-js';
+import { Resvg, renderAsync } from '@resvg/resvg-js';
 import { fitText, fontPaths, measure } from './fonts.js';
 import { truncate } from '../core/util.js';
 
@@ -644,10 +644,19 @@ export function carouselSlideSvg({ visual, body = null, settings, index, total, 
   return { svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${parts.join('')}</svg>`, overflow };
 }
 
+const RESVG_OPTIONS = () => ({
+  fitTo: { mode: 'original' },
+  font: { fontFiles: fontPaths(), loadSystemFonts: false, defaultFontFamily: 'Inter' },
+});
+
 export function svgToPng(svg) {
-  const resvg = new Resvg(svg, {
-    fitTo: { mode: 'original' },
-    font: { fontFiles: fontPaths(), loadSystemFonts: false, defaultFontFamily: 'Inter' },
-  });
-  return resvg.render().asPng();
+  return new Resvg(svg, RESVG_OPTIONS()).render().asPng();
+}
+
+/**
+ * The same picture drawn off the app's main thread (resvg's own worker): a big cover with his photo inside takes a
+ * second or more, and the dashboard keeps answering meanwhile.
+ */
+export async function svgToPngAsync(svg) {
+  return (await renderAsync(svg, RESVG_OPTIONS())).asPng();
 }

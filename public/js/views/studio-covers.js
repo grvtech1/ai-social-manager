@@ -54,7 +54,7 @@ export async function mountCovers(body, d, jobs, refresh, stillShown = () => tru
     ${approved ? html`<div class="alert warn"><span>This video is approved. If you change its cover now, publishing waits until you approve again (no new render is needed).</span></div>` : ''}
     ${data.chosen ? html`<div class="alert good"><span>Chosen: <strong>${data.chosen.id}</strong> (${data.chosen.look}) · ${fmtDate(data.chosen.chosenAt)}. Export, Telegram and publishing use it.</span>${publishing ? '' : html`<button class="btn sm ghost" type="button" data-clear>Use the automatic cover</button>`}</div>` : ''}
     <form class="cover-form">
-      ${field({ label: 'Cover line', name: 'line', value: latest?.line ?? d.version.package.cover.text, help: 'Two to five words. Mark the word to colour with *stars*, e.g. ChatGPT *BHOOL* gaya?' })}
+      ${field({ label: 'Cover line', name: 'line', value: latest?.line ?? d.version.package.cover.text, help: 'Two to five words. Put *stars* around the one word to colour, e.g. ChatGPT *BHOOL* gaya?' })}
       <div class="row">
         ${field({ label: 'Badge (optional)', name: 'badge', value: latest?.badge ?? '', help: 'Up to 14 letters, e.g. 1 FIX or 3 CHECKS' })}
         ${field({ label: 'Topic picture', name: 'prop', type: 'select', value: latest?.prop ?? '', options: PROPS })}

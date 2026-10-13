@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { locateFfmpeg, runBinary } from './ffmpeg.js';
-import { svgToPng } from './slides.js';
+import { svgToPngAsync } from './slides.js';
 import { parseLine, proThumbnailSvg } from './thumbnail.js';
 import { EXCITING_LOOKS, excitingThumbnailSvg } from './thumb-looks.js';
 import { PROP_NAMES } from './thumb-props.js';
@@ -37,6 +37,8 @@ export function coverRequest({ line, badge = '', prop = '', looks = COVER_LOOKS,
   if (text.replace(/\*/g, '').length < 2 || text.length > 60 || !parseLine(text).length) throw bad('The cover line needs 2–60 characters', 'Mark the word to colour with *stars*, for example: ChatGPT *BHOOL* gaya?');
   const tag = String(badge ?? '').trim();
   if (NOT_TEXT.test(text) || NOT_TEXT.test(tag)) throw bad('The cover line or badge has a character that is not text', 'Type the line again.');
+  // "*baar baar*" would print its stars on the cover: the stars go around one word.
+  if (parseLine(text).some((x) => x.w.includes('*'))) throw bad('Put the *stars* around one word', 'For example: ChatGPT ko baar baar *INTRO*?');
   if (tag.length > 14) throw bad('The badge is at most 14 characters (for example "1 FIX")');
   if (prop && !PROP_NAMES.includes(prop)) throw bad(`Unknown prop "${String(prop).slice(0, 20)}"`, `Use ${PROP_NAMES.join(', ')} or none.`);
   const list = [...new Set((Array.isArray(looks) ? looks : String(looks).split(',')).map((l) => String(l).trim()).filter(Boolean))];
@@ -100,9 +102,10 @@ async function cutoutOf(still, i, dir, run) {
   return { file: r.cutout, outline: r.outline, edges: r.edges, topTouch: Array.isArray(r.bbox) && r.bbox[1] <= 3 };
 }
 
-// "AI avatar" on every cover made from an AI avatar clip (honest labels, CLAUDE.md).
-const AI_TAG = '<g><rect x="60" y="256" width="236" height="64" rx="32" fill="#000000" fill-opacity="0.72" stroke="#FFFFFF" stroke-width="3"/>'
-  + '<text x="178" y="299" text-anchor="middle" font-family="Inter" font-size="30" font-weight="700" fill="#FFFFFF">AI avatar</text></g>';
+// "AI avatar" on every cover made from an AI avatar clip (honest labels, CLAUDE.md), big enough to read at the size a
+// phone shows a cover (14 Oct: a 30 px label was about 7 px on the phone).
+const AI_TAG = '<g><rect x="56" y="246" width="372" height="98" rx="49" fill="#000000" fill-opacity="0.78" stroke="#FFFFFF" stroke-width="5"/>'
+  + '<text x="242" y="313" text-anchor="middle" font-family="Inter" font-size="54" font-weight="800" fill="#FFFFFF">AI avatar</text></g>';
 export const withAiTag = (svg) => svg.replace(/<\/svg>\s*$/, `${AI_TAG}</svg>`);
 
 const PICK_EXTRA = 3; // the picker offers a few more moments than wanted, so weak ones can be left out
@@ -155,7 +158,10 @@ export async function makeCovers({ take, dir, request, avatar = false, run = def
 }
 
 /** The candidates for `frames` (records as kept in covers.json) in every requested look, written into `dir`. */
-function drawCovers({ frames, dir, req, take, avatar, from = null, log }) {
+// Drawing a cover holds the app's one thread for about a second: between covers the dashboard gets its turn.
+const breathe = () => new Promise((resolve) => setImmediate(resolve));
+
+async function drawCovers({ frames, dir, req, take, avatar, from = null, log }) {
   const root = path.dirname(dir); // <render dir>/covers
   const at = (p) => {
     const file = path.resolve(root, String(p ?? ''));
@@ -175,7 +181,7 @@ function drawCovers({ frames, dir, req, take, avatar, from = null, log }) {
         made = look === 'pro'
           ? proThumbnailSvg({ still, cutout, line: req.line, badge: req.badge, prop: req.prop })
           : excitingThumbnailSvg({ still, cutout, line: req.line, badge: req.badge, prop: req.prop, look });
-        png = svgToPng(avatar ? withAiTag(made.svg) : made.svg);
+        png = await svgToPngAsync(avatar ? withAiTag(made.svg) : made.svg);
       } catch (err) {
         log(`cover frame ${f.n}, ${look}: skipped (${err.message})`, null, 'warn');
         continue; // e.g. a clip that is not 1080×1920: the other looks and frames still come
@@ -184,6 +190,7 @@ function drawCovers({ frames, dir, req, take, avatar, from = null, log }) {
       letter += 1;
       const file = `cover-${id}-${look}.png`;
       fs.writeFileSync(path.join(dir, file), png);
+      await breathe();
       // One note for a cut head: the look's own "hair touches the top" says the same thing again.
       const issues = headCut.length ? [...headCut, ...made.issues.filter((x) => !/hair touches the top/.test(x))] : made.issues;
       candidates.push({ id, file, look, t: f.t, issues, edges: f.edges ?? null });
@@ -200,7 +207,7 @@ function drawCovers({ frames, dir, req, take, avatar, from = null, log }) {
  * New words (badge, picture, looks) on the frames of an earlier run `fromRun`: no Python and no cut-out, so it
  * takes seconds. The new run is its own folder; the frames stay where they were made.
  */
-export function redrawCovers({ fromRun, dir, request, log = () => {} }) {
+export async function redrawCovers({ fromRun, dir, request, log = () => {} }) {
   const req = coverRequest(request);
   if (!RUN_NAME.test(String(fromRun ?? ''))) throw bad('Unknown set of covers');
   let source;

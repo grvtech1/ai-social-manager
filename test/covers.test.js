@@ -85,6 +85,8 @@ test('the cover request is checked: line, badge, prop, looks and frames', () => 
     assert.throws(() => coverRequest(bad), (err) => err.status === 422, JSON.stringify(bad));
   }
   assert.throws(() => coverRequest({ line: 'x' }), (err) => /\*stars\*/.test(err.hint));
+  assert.throws(() => coverRequest({ line: 'ChatGPT ko *baar baar* intro?' }), (err) => err.status === 422 && /one word/.test(err.message), 'stars around two words would print on the cover');
+  assert.equal(coverRequest({ line: 'ChatGPT ko baar baar *INTRO*?' }).line, 'ChatGPT ko baar baar *INTRO*?');
 });
 
 test('every frame is cut out once and drawn in every look; the run is written to its own new folder', async () => {

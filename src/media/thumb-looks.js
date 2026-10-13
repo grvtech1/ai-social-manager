@@ -228,13 +228,14 @@ export function excitingThumbnailSvg({ still, cutout, line, look = 'blast', badg
     const hit = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
     const avoid = [
       { x: cx - halfW, y: forehead - fh * 0.3, w: halfW * 2, h: chin - forehead + fh * 0.3 },
-      ...(useProp ? [{ x: px, y: py, w: size, h: size }] : []),
+      // The prop is drawn tilted, with a shadow: its corners reach past its box.
+      ...(useProp ? [{ x: px - size * 0.12, y: py - size * 0.12, w: size * 1.24, h: size * 1.24 }] : []),
       { x: SAFE.side, y: top - 10, w: W - 2 * SAFE.side, h: t.height + 10 },
     ];
     const other = side === 'right' ? SAFE.side : W - SAFE.side - probeBadge.w;
     const spots = [
       { x: other, y: top - probeBadge.h - 20 }, { x: other, y: cy - probeBadge.h / 2 }, { x: other, y: SAFE.top + 10 },
-      { x: (W - probeBadge.w) / 2, y: SAFE.top + 10 }, { x: px + (size - probeBadge.w) / 2, y: py - probeBadge.h - 10 },
+      { x: (W - probeBadge.w) / 2, y: SAFE.top + 10 }, { x: px + (size - probeBadge.w) / 2, y: py - size * 0.12 - probeBadge.h - 12 },
     ].map((s) => ({ ...s, w: probeBadge.w, h: probeBadge.h }));
     const inside = (s) => s.x >= 20 && s.x + s.w <= W - 20 && s.y >= 250 && s.y + s.h <= SAFE.bottom;
     // A free spot; else one that touches the words or the picture but never his face; else no badge at all.
