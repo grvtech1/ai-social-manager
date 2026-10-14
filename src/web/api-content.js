@@ -318,7 +318,11 @@ export function registerContent(router, ctx) {
       String(q.rights_note ?? '').slice(0, 300), JSON.stringify(platforms), q.voice_consent === '1' ? 1 : 0, GENERATED.has(q.kind) || q.illustrative === '1' ? 1 : 0, q.content_id || null, nowIso()
     );
     if (markers) db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ markers }), id);
-    if (face) db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ face }), id);
+    // A cut-out made from an AI-generated or AI-edited photo (ai_made=1) is labelled "AI photo" wherever it is shown big.
+    if (face) {
+      const aiMade = q.ai_made === '1';
+      db.run('UPDATE assets SET meta_json = ?, origin = ?, illustrative = ? WHERE id = ?', JSON.stringify({ face, aiMade }), aiMade ? 'generated' : 'user_upload', aiMade ? 1 : 0, id);
+    }
     if (q.kind === 'ai_video') db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ generator: String(q.generator ?? 'Google Veo 3.1').replace(/[^\w .()+-]/g, '').slice(0, 60) }), id);
     // An avatar clip that speaks with your cloned voice (your AI twin): disclosed as a synthetic voice.
     if (q.kind === 'avatar_video' && q.voice === 'clone') db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ ...(markers ? { markers } : {}), voice: 'clone' }), id);

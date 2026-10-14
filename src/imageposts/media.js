@@ -43,9 +43,10 @@ export function creatorFor(db, settings) {
   if (!c?.assetId) return null;
   const a = assetRow(db, c.assetId, ['creator_cutout']);
   const info = a ? imageInfo(a.path) : null;
-  const face = a ? parseJson(a.meta_json, {}).face : null;
+  const meta = a ? parseJson(a.meta_json, {}) : {};
+  const face = meta.face;
   if (!info || !face || !(face.h > 0)) return null;
-  return { file: a.path, mime: info.mime, width: info.width, height: info.height, face, onCover: c.onCover !== false };
+  return { file: a.path, mime: info.mime, width: info.width, height: info.height, face, onCover: c.onCover !== false, aiMade: meta.aiMade === true };
 }
 
 /** The screenshots a spec shows, by asset id: { file, mime, width, height, privacyChecked }. */

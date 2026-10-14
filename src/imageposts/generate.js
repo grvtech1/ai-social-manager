@@ -95,6 +95,7 @@ const aiSlide = z.discriminatedUnion('type', [
   z.object({ type: z.literal('steps'), heading: aiStr, steps: z.array(aiStr), icon: aiIcon }),
   z.object({ type: z.literal('prompt'), label: aiStr, prompt: aiStr, note: aiStr.nullish(), icon: aiIcon }),
   z.object({ type: z.literal('stat'), value: aiStr, label: aiStr, sourceIds: z.array(aiStr).nullish(), icon: aiIcon }),
+  z.object({ type: z.literal('table'), heading: aiStr, columns: z.array(aiStr), rows: z.array(z.object({ label: aiStr, cells: z.array(aiStr) })), note: aiStr.nullish(), sourceIds: z.array(aiStr).nullish(), icon: aiIcon }),
   z.object({ type: z.literal('compare'), heading: aiStr.nullish(), beforeLabel: aiStr.nullish(), before: aiStr, afterLabel: aiStr.nullish(), after: aiStr }),
   z.object({ type: z.literal('cta'), headline: aiStr, sub: aiStr.nullish() }),
 ]);
@@ -116,12 +117,12 @@ function prompts({ settings, memory, post, sources, recent, instructions }) {
     '- Slide 2 must stop the scroll on its own: Instagram shows slide 2 to people who scrolled past slide 1. Open it with the most surprising fact, number or benefit, never with background.',
     '- In point bodies, list items, steps, compare texts and stat labels, wrap the 1-2 most important phrases (1-3 words each) in *stars*: they get a highlighter. Never star a whole sentence.',
     '- With 6 or more slides, the slide before the cta may be a short recap list (3 items) that people save.',
-    '- One idea per slide. Pick the slide type that shows it best: point (heading + body ≤ 35 words), list (2-4 items ≤ 10 words), steps (2-4 steps ≤ 10 words), prompt (a copy-paste prompt ≤ 300 characters), stat (a number from the sources + label), compare (before vs with AI).',
+    '- One idea per slide. Pick the slide type that shows it best: point (heading + body ≤ 35 words), list (2-4 items ≤ 10 words), steps (2-4 steps ≤ 10 words), prompt (a copy-paste prompt ≤ 300 characters), stat (a number from the sources + label), compare (before vs with AI), table (only to compare tools or models: 1-4 short column names, 2-6 rows, each row a label ≤ 28 characters and one cell ≤ 18 characters per column; star the best cell).',
     post.kind === 'news'
       ? '- News flow: what changed → what it means for a normal user → how to try it or what to watch out for. A prompt slide is welcome if it helps the reader try it.'
       : '- Use-case flow: the everyday problem → the steps → ONE prompt slide with a ready prompt (fill-in parts in [square brackets]) → a tip to check the answer.',
     '- Slide text: no emoji, no links, no hashtags. Headings at most 8 words. No hype words (insane, crazy, game-changer, secret, guaranteed), no hook the slides do not pay off.',
-    `- icon: for every slide except compare and cta, the ONE icon that best shows its idea, from this exact list: ${ICON_NAMES.join(', ')}. A list slide also gives "icons": one per item, from the same list. Product logos are added by the app; never name a logo here.`,
+    `- icon: for every slide except compare, cta and shot, the ONE icon that best shows its idea, from this exact list: ${ICON_NAMES.join(', ')}. A list slide also gives "icons": one per item, from the same list. Product logos are added by the app; never name a logo here.`,
     'CAPTION',
     `- 3-6 short lines in the same Hinglish: the hook in other words, the value, a question that invites comments, a nudge to save. At most 2 emoji. No links.${post.kind === 'news' ? ' Last line: "Source: <publisher names>".' : ''}`,
     `- hashtags: ${Math.max(3, maxTags - 1)}-${maxTags} relevant tags, the first one #AI. title: a short internal name (≤ 60 characters).`,
@@ -184,7 +185,7 @@ function assemble(post, data, sources, settings) {
     kind: post.kind,
     language: settings.audience.language ?? 'hinglish',
     title: data.title,
-    slides: (data.slides ?? []).map((s) => withIcons(['point', 'list', 'stat'].includes(s.type) ? { ...s, sourceIds: s.sourceIds ?? [] } : s)),
+    slides: (data.slides ?? []).map((s) => withIcons(['point', 'list', 'stat', 'table'].includes(s.type) ? { ...s, sourceIds: s.sourceIds ?? [] } : s)),
     caption: data.caption,
     hashtags: (data.hashtags ?? []).slice(0, maxTags),
     sources: (post.kind === 'news' && !usedSources.length ? sources.slice(0, 1) : usedSources).map(publicSource),

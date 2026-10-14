@@ -38,6 +38,9 @@ test('his creator photo is used only when it is a creator cut-out inside data/up
   const c = use('ast_creator01');
   assert.deepEqual({ w: c.width, h: c.height, mime: c.mime, face: c.face, onCover: c.onCover }, { w: 300, h: 600, mime: 'image/png', face: { cx: 150, cy: 200, h: 140 }, onCover: true });
   assert.equal(use('ast_creator01', false).onCover, false);
+  assert.equal(c.aiMade, false);
+  asset('ast_aiphoto001', 'creator_cutout', file, { meta: { face: { cx: 150, cy: 200, h: 140 }, aiMade: true } });
+  assert.equal(use('ast_aiphoto001').aiMade, true);
   assert.equal(use('ast_wrongkind1'), null, 'his AI presenter photo is never used');
   assert.equal(use('ast_noface0001'), null);
   assert.equal(use('ast_outside001'), null, 'only files the app stores in data/uploads');

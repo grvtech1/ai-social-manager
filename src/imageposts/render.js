@@ -11,14 +11,28 @@ import { sha256File } from '../core/util.js';
 import { accentWords } from './spec.js';
 import {
   W, H, X, WIDTH, TOP, FLOOR, FLOOR_WITH_TAG, PAPER, FAMILY, esc, kindOf, defs, paperBackground, brandBackground,
-  iconSvg, iconTile, iconFor, block, richBlock, markedBlock, bracketWords, chip, card, handleOf,
+  iconSvg, iconTile, iconFor, block, richBlock, markedBlock, bracketWords, chip, card, handleOf, brandSvg,
   header, footer, sourceTag, shortDate,
 } from './visuals.js';
 import { creatorAvatar, dataUri } from './media.js';
 import { coverPlain, coverWithCreator } from './covers.js';
 
 const Y0 = TOP + 24;                                    // where a paper slide starts laying out (then centred)
-const CENTRED = new Set(['point', 'list', 'steps', 'prompt', 'compare', 'stat', 'sources', 'shot']);
+const CENTRED = new Set(['point', 'list', 'steps', 'prompt', 'compare', 'stat', 'sources', 'shot', 'table']);
+
+/** The logo of the AI model a table column or cell names (OpenAI has no logo in the set: a bot icon instead). */
+function modelLogo(name) {
+  const t = String(name ?? '');
+  if (/claude|opus|fable|sonnet|haiku|mythos/i.test(t)) return 'claude';
+  if (/gemini|argon/i.test(t)) return 'googlegemini';
+  if (/llama|meta ai/i.test(t)) return 'meta';
+  if (/deepseek/i.test(t)) return 'deepseek';
+  if (/mistral/i.test(t)) return 'mistralai';
+  if (/perplexity/i.test(t)) return 'perplexity';
+  if (/copilot/i.test(t)) return 'githubcopilot';
+  return null;
+}
+const isGpt = (name) => /\b(gpt|chatgpt|openai|astra|codex)\b/i.test(String(name ?? ''));
 
 /** A starred-word block measured once at y=0, then drawn at its real place (cards size themselves to it). */
 function marked(opts) {
@@ -202,6 +216,77 @@ const DRAW = {
     return { svg: parts.join(''), top: Y0, bottom: y, overflow };
   },
 
+  // A comparison table: model logos over the columns, zebra rows, *starred* cells on the marker, a note below.
+  table(slide, { post }) {
+    const k = kindOf(post);
+    const head = headRow({ icon: slide.icon ?? 'table', text: slide.heading, k, y: Y0, maxSize: 54 });
+    const top = Y0 + head.height + 30;
+    const n = slide.columns.length;
+    const pad = 22;
+    const inner = WIDTH - 2 * pad;
+    const wide = n >= 3;
+    const colW = wide ? Math.floor((inner - 190) / n) : 330;
+    const labelW = inner - n * colW;
+    const x0 = X + pad;
+    const colX = (j) => x0 + labelW + j * colW;
+    const overflow = head.overflow ? ['heading'] : [];
+    const marks = slide.columns.map((c) => ({ logo: modelLogo(c), bot: isGpt(c) }));
+    const withLogos = marks.some((m) => m.logo || m.bot);
+    const nameY = top + (withLogos ? 70 : 20);
+    const nameOpts = (c, j) => ({ text: c, maxSize: 30, minSize: 20, weight: 800, color: PAPER.ink, x: colX(j) + colW / 2, maxWidth: colW - 10, maxLines: 2, anchor: 'middle', lh: 1.1 });
+    // The header grows with the longest column name (two lines for "Gemini 4 Argon").
+    const headH = nameY - top + Math.max(...slide.columns.map((c, j) => block({ ...nameOpts(c, j), y: 0 }).height)) + 18;
+    const parts = [];
+    slide.columns.forEach((c, j) => {
+      const cx = colX(j) + colW / 2;
+      const m = marks[j];
+      if (m.logo) parts.push(brandSvg(m.logo, { x: cx - 22, y: top + 16, size: 44 }));
+      else if (m.bot) parts.push(iconSvg('bot', { x: cx - 22, y: top + 16, size: 44, color: PAPER.soft, stroke: 2 }));
+      const t = block({ ...nameOpts(c, j), y: nameY });
+      parts.push(t.svg);
+      if (t.overflow) overflow.push('column name');
+    });
+    parts.push(`<line x1="${X + 14}" y1="${top + headH}" x2="${X + WIDTH - 14}" y2="${top + headH}" stroke="${PAPER.line}" stroke-width="2"/>`);
+    let y = top + headH + 8;
+    slide.rows.forEach((r, i) => {
+      const labelSize = wide ? 30 : 32;
+      const label = block({ text: r.label, maxSize: labelSize, minSize: 20, weight: 700, color: PAPER.soft, x: x0 + 8, maxWidth: labelW - 18, maxLines: 2, lh: 1.15, y: 0 });
+      const cells = r.cells.map((cell, j) => {
+        const logo = wide ? null : modelLogo(cell);
+        const bot = !wide && !logo && isGpt(cell);
+        const indent = logo || bot ? 52 : 14;
+        const opts = { words: accentWords(cell), maxSize: wide ? 36 : 34, minSize: 20, weight: 800, color: PAPER.ink, hlColor: PAPER.ink, hlBg: PAPER.marker, maxWidth: colW - indent - 12, maxLines: 2, lh: 1.12, step: 2, anchor: wide ? 'middle' : 'start', x: wide ? colX(j) + colW / 2 : colX(j) + indent };
+        return { opts, logo, bot, j, h: richBlock({ ...opts, y: 0 }).height };
+      });
+      // Few rows: taller rows, so the table fills the slide instead of floating in it.
+      const rowPad = slide.rows.length <= 4 ? 64 : 38;
+      const rowH = Math.max(label.height, ...cells.map((c) => c.h)) + rowPad;
+      if (i % 2 === 0) parts.push(`<rect x="${X + 12}" y="${y}" width="${WIDTH - 24}" height="${rowH}" rx="16" fill="${PAPER.bg}"/>`);
+      const lb = block({ text: r.label, maxSize: labelSize, minSize: 20, weight: 700, color: PAPER.soft, x: x0 + 8, maxWidth: labelW - 18, maxLines: 2, lh: 1.15, y: y + (rowH - label.height) / 2 });
+      parts.push(lb.svg);
+      if (lb.overflow) overflow.push('row label');
+      for (const c of cells) {
+        const cy = y + (rowH - c.h) / 2;
+        if (c.logo) parts.push(brandSvg(c.logo, { x: colX(c.j) + 10, y: y + rowH / 2 - 18, size: 36 }));
+        else if (c.bot) parts.push(iconSvg('bot', { x: colX(c.j) + 10, y: y + rowH / 2 - 18, size: 36, color: PAPER.soft, stroke: 2 }));
+        const t = richBlock({ ...c.opts, y: cy });
+        parts.push(t.svg);
+        if (t.overflow) overflow.push('cell');
+      }
+      y += rowH + 6;
+    });
+    const cardH = y - top + 10;
+    let bottom = top + cardH;
+    let note = '';
+    if (slide.note) {
+      const nb = marked({ text: slide.note, maxSize: 28, minSize: 22, weight: 600, color: PAPER.soft, x: X + 6, maxWidth: WIDTH - 12, maxLines: 2, lh: 1.3 }).at(bottom + 24);
+      note = nb.svg;
+      if (nb.overflow) overflow.push('note');
+      bottom += 24 + nb.height;
+    }
+    return { svg: head.svg + card({ y: top, h: cardH, rx: 30 }) + parts.join('') + note, fixed: sourceTag(slide, post), top: Y0, bottom, overflow };
+  },
+
   // His real screenshot: in a phone frame when tall, in a browser window when wide; heading above, caption below.
   shot(slide, { post, shots }) {
     const k = kindOf(post);
@@ -255,23 +340,32 @@ const DRAW = {
     return { svg: parts.join(''), top: Y0, bottom, overflow };
   },
 
-  sources(slide, { post }) {
+  sources(slide, { post, settings }) {
     const k = kindOf(post);
     const head = headRow({ icon: 'newspaper', text: 'Sources', k, y: Y0, maxSize: 60 });
     let y = Y0 + head.height + 40;
     const parts = [head.svg];
     const overflow = [];
-    for (const s of post.sources ?? []) {
-      const pad = 40;
-      const title = block({ text: s.title, maxSize: 36, minSize: 28, weight: 400, color: PAPER.ink, x: X + pad, maxWidth: WIDTH - 2 * pad, y: y + pad + 54, maxLines: 3, lh: 1.3 });
-      const hgt = pad + 54 + title.height + pad;
-      parts.push(card({ y, h: hgt, rx: 30 }),
-        `<text font-family="${FAMILY}" font-size="30" font-weight="800" fill="#5B3FE0" x="${X + pad}" y="${y + pad + 30}">${esc(s.publisher)}<tspan fill="${PAPER.muted}" font-weight="600">${s.publishedAt ? ` · ${esc(shortDate(s.publishedAt))}` : ''}</tspan></text>`,
+    const list = post.sources ?? [];
+    // Many sources: smaller cards (and one title line from 7 on) so all of them fit.
+    const size = list.length > 6 ? 'tight' : list.length > 4 ? 'compact' : 'normal';
+    const L = {
+      normal: { pad: 40, top: 54, t: [36, 28], lines: 3, pub: 30, gap: 22, rx: 30 },
+      compact: { pad: 26, top: 40, t: [26, 22], lines: 2, pub: 24, gap: 14, rx: 22 },
+      tight: { pad: 14, top: 30, t: [24, 20], lines: 1, pub: 23, gap: 8, rx: 18 },
+    }[size];
+    for (const s of list) {
+      const title = block({ text: s.title, maxSize: L.t[0], minSize: L.t[1], weight: 400, color: PAPER.ink, x: X + L.pad, maxWidth: WIDTH - 2 * L.pad, y: y + L.pad + L.top, maxLines: L.lines, lh: 1.25 });
+      const hgt = L.pad + L.top + title.height + L.pad;
+      parts.push(card({ y, h: hgt, rx: L.rx }),
+        `<text font-family="${FAMILY}" font-size="${L.pub}" font-weight="800" fill="#5B3FE0" x="${X + L.pad}" y="${y + L.pad + L.pub - 2}">${esc(s.publisher)}<tspan fill="${PAPER.muted}" font-weight="600">${s.publishedAt ? ` · ${esc(shortDate(s.publishedAt))}` : ''}</tspan></text>`,
         title.svg);
-      if (title.overflow) overflow.push('source title');
-      y += hgt + 22;
+      // A long title cut to one line is fine on a tight list (the caption names the sources too).
+      if (title.overflow && size !== 'tight') overflow.push('source title');
+      y += hgt + L.gap;
     }
-    const note = 'AI ki madad se likha · sources check kiye';
+    y += 22 - L.gap;                                    // bottom below = the last card's bottom edge
+    const note = settings.imagePosts?.aiNote === false ? 'Har baat in sources se check ki gayi' : 'AI ki madad se likha · sources check kiye';
     const fixed = iconSvg('sparkles', { x: X, y: H - 200, size: 34, color: '#7C5CFF', stroke: 2.2 }) +
       `<text font-family="${FAMILY}" font-size="26" font-weight="700" fill="${PAPER.soft}" x="${X + 46}" y="${H - 174}">${esc(note)}</text>`;
     return { svg: parts.join(''), fixed, top: Y0, bottom: y - 22, overflow };
@@ -291,10 +385,10 @@ const DRAW = {
     const sub = slide.sub ? block({ text: slide.sub, maxSize: 40, minSize: 30, weight: 400, color: '#FFFFFF', opacity: 0.86, x: cx, y: headY + head.height + 30, maxWidth: WIDTH - 40, maxLines: 3, anchor: 'middle', lh: 1.3 }) : null;
     const followY = headY + head.height + 30 + (sub ? sub.height + 56 : 26);
     const follow = chip(`Follow ${handleOf(settings)}`, { x: cx, y: followY, size: 32, bg: '#FFFFFF', fg: PAPER.ink, icon: 'user-plus', anchor: 'middle' });
-    // Every post says it was made with AI, on the picture itself (a caption can be cut off or cropped away).
+    // "Made with AI" on the picture itself, unless he has turned the note off (Post settings).
     const ai = 'AI ki madad se banaya';
     const aiW = measure(ai, 26, 700) + 46;
-    const fixed = iconSvg('sparkles', { x: Math.round(cx - aiW / 2), y: H - 204, size: 32, color: '#FFFFFF', stroke: 2.2 }).replace('<g ', '<g opacity="0.8" ') +
+    const fixed = settings.imagePosts?.aiNote === false ? '' : iconSvg('sparkles', { x: Math.round(cx - aiW / 2), y: H - 204, size: 32, color: '#FFFFFF', stroke: 2.2 }).replace('<g ', '<g opacity="0.8" ') +
       `<text font-family="${FAMILY}" font-size="26" font-weight="700" fill="#FFFFFF" fill-opacity="0.8" x="${Math.round(cx - aiW / 2 + 46)}" y="${H - 178}">${ai}</text>`;
     const bottom = followY + follow.height;
     return { svg: bar + head.svg + (sub?.svg ?? '') + follow.svg, fixed, top: barY, bottom, overflow: [head.overflow && 'headline', sub?.overflow && 'subtitle', follow.width > WIDTH && 'follow button'].filter(Boolean) };

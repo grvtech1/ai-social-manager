@@ -318,7 +318,8 @@
     "creator": {
       "assetId": null,
       "onCover": true
-    }
+    },
+    "aiNote": true
   },
   "presenter": {
     "defaultMode": "none",

@@ -69,6 +69,7 @@ function dailyForm(daily, creator) {
       <form class="daily-form">
         ${field({ label: 'Drafts made every morning', name: 'perDay', type: 'select', value: String(daily.perDay), options: perDay, help: `Nothing is ever posted by itself. No new draft while ${daily.maxWaiting} already wait.` })}
         ${field({ label: 'Posts are written by', name: 'ai', type: 'select', value: daily.ai, options: ai, help: 'Daily drafts run only with a free AI.' })}
+        ${field({ label: 'Show "AI ki madad se banaya" (and "AI photo") on the slides', name: 'aiNote', type: 'checkbox', value: daily.aiNote })}
         ${creator?.set ? html`
           <div class="row creator-row"><img class="creator-thumb" src="${creator.photo}" alt="Your photo for posts">
             ${field({ label: 'Show my photo big on covers (it is always small in the slide header)', name: 'onCover', type: 'checkbox', value: creator.onCover })}</div>` : html`
@@ -342,7 +343,7 @@ async function drawList(el) {
   el.querySelector('.daily-form').addEventListener('submit', (e) => {
     e.preventDefault();
     const f = readForm(e.target);
-    const imagePosts = { autoDraftPerDay: Number(f.perDay), ai: f.ai, ...(options.creator?.set ? { creator: { onCover: Boolean(f.onCover) } } : {}) };
+    const imagePosts = { autoDraftPerDay: Number(f.perDay), ai: f.ai, aiNote: Boolean(f.aiNote), ...(options.creator?.set ? { creator: { onCover: Boolean(f.onCover) } } : {}) };
     act(e.submitter, () => api('PUT', '/api/settings', { imagePosts }), 'Saved (new and redrawn posts use it)').then((r) => r && drawList(el));
   });
   wireCarousels(el);

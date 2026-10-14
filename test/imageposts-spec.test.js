@@ -126,6 +126,18 @@ test('his screenshot is a slide of its own (an asset id, never a path); it canno
   assert.equal(validateImagePost({ ...p, slides: [shot, ...p.slides.slice(1)] }).ok, false);
 });
 
+test('a comparison table: every row has one cell per column, and in news it cites its sources', () => {
+  const p = newsPost();
+  const table = { type: 'table', heading: 'API daam', columns: ['Opus 5.5', 'Gemini 4 Argon'], rows: [{ label: 'Input', cells: ['$4', '*$2*'] }, { label: 'Output', cells: ['$20', '$10'] }], note: null, sourceIds: ['s1'] };
+  const check = (t) => validateImagePost({ ...p, slides: [p.slides[0], t, ...p.slides.slice(1)] });
+  assert.equal(check(table).ok, true, JSON.stringify(check(table).issues));
+  const short = check({ ...table, rows: [{ label: 'Input', cells: ['$4'] }, table.rows[1]] });
+  assert.equal(short.ok, false);
+  assert.match(short.issues.join(' '), /1 cells for 2 columns/);
+  assert.match(check({ ...table, sourceIds: [] }).issues.join(' '), /news fact needs a source/);
+  assert.ok(slideText(table).includes('Input: $4 | $2'));
+});
+
 test('accentWords marks *starred* words and slideText lists every visible line', () => {
   assert.deepEqual(accentWords('*Gemini* ab *reply* likhega!'), [
     { w: 'Gemini', accent: true }, { w: 'ab', accent: false }, { w: 'reply', accent: true }, { w: 'likhega!', accent: false },

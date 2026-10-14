@@ -130,6 +130,9 @@ test('his photo: small and round in every header, his cut-out big on the cover w
   assert.match(cover.svg, /Source: Google/);
   const inner = renderSlideSvg({ slide: slides[1], post, settings, index: 1, total: slides.length, creator, avatar });
   assert.equal((inner.svg.match(/<image /g) ?? []).length, 1, 'inside: only the header photo');
+  assert.ok(!cover.svg.includes('>AI photo<'), 'a real photo carries no AI tag');
+  const aiCover = renderSlideSvg({ slide: slides[0], post, settings, index: 0, total: slides.length, creator: { ...creator, aiMade: true }, avatar });
+  assert.ok(aiCover.svg.includes('>AI photo<'), 'an AI-made photo says so on the cover');
   const off = renderSlideSvg({ slide: slides[0], post, settings, index: 0, total: slides.length, creator: { ...creator, onCover: false }, avatar });
   assert.equal((off.svg.match(/<image /g) ?? []).length, 1, 'photo off on covers: header only');
   const useCase = { ...post, kind: 'work', sources: [], slides: [slides[0], post.slides[4], post.slides.at(-1)] };
@@ -161,6 +164,42 @@ test('his screenshot: a phone frame when tall, a browser window when wide; unche
   assert.ok(w.overflow.includes('screenshot not checked for personal details'));
   const gone = renderSlideSvg({ slide: { type: 'shot', assetId: 'ast_gone000001', heading: null, caption: null }, post, settings, index: 2, total: 9, shots });
   assert.ok(gone.overflow.includes('screenshot missing'));
+});
+
+test('a comparison table: model logos over the columns (a bot for GPT), the starred cell on the marker, no overflow', () => {
+  const table = {
+    type: 'table', heading: 'API daam (prati 10 lakh tokens)', columns: ['Opus 5.5', 'Fable 5.1', 'GPT-6 Astra', 'Gemini 4 Argon'],
+    rows: [{ label: 'Input', cells: ['$4', '$10', '$10', '*$2*'] }, { label: 'Output', cells: ['$20', '$50', '$50', '*$10*'] }],
+    note: 'Argon ka launch price 30 Nov tak', sourceIds: ['s1'],
+  };
+  const { svg, overflow } = renderSlideSvg({ slide: table, post, settings, index: 2, total: 9 });
+  assert.deepEqual(overflow, []);
+  assert.ok(svg.includes(BRANDS.claude.d) && svg.includes(BRANDS.googlegemini.d));
+  assert.ok(svg.includes(ICONS.bot), 'GPT has no logo in the set: a bot icon');
+  assert.match(svg, new RegExp(`fill="${PAPER.marker}"`));
+  const picks = { type: 'table', heading: 'Kis kaam ke liye kaunsa?', columns: ['Best pick'], rows: [{ label: 'Docs, PPT, data, research', cells: ['Opus 5.5'] }, { label: 'Computer use', cells: ['GPT-6 Astra'] }], note: null, sourceIds: ['s1'] };
+  assert.deepEqual(renderSlideSvg({ slide: picks, post, settings, index: 3, total: 9 }).overflow, []);
+});
+
+test('with the AI note off (his setting) no slide says "AI ki madad", and an AI photo carries no tag', async () => {
+  const quiet = { ...settings, imagePosts: { ...settings.imagePosts, aiNote: false } };
+  const slides = slidesForPost(post);
+  const cta = renderSlideSvg({ slide: slides.at(-1), post, settings: quiet, index: slides.length - 1, total: slides.length });
+  assert.ok(!cta.svg.includes('AI ki madad'));
+  const src = renderSlideSvg({ slide: slides.at(-2), post, settings: quiet, index: slides.length - 2, total: slides.length });
+  assert.ok(!src.svg.includes('AI ki madad'));
+  assert.match(src.svg, /sources se check/);
+  const file = pngFile('creator-quiet.png', 300, 600, '<circle cx="150" cy="160" r="70" fill="#C68642"/>');
+  const info = imageInfo(file);
+  const creator = { file, mime: info.mime, width: info.width, height: info.height, face: { cx: 150, cy: 160, h: 140 }, onCover: true, aiMade: true };
+  assert.ok(!renderSlideSvg({ slide: slides[0], post, settings: quiet, index: 0, total: slides.length, creator }).svg.includes('>AI photo<'));
+});
+
+test('eight sources still fit on the sources slide', () => {
+  const many = { ...post, sources: Array.from({ length: 8 }, (_, i) => ({ id: `s${i + 1}`, url: `https://example.com/${i}`, publisher: `Publisher ${i + 1}`, title: `A fairly long source title number ${i + 1} about a new AI model and its price`, publishedAt: '2026-10-12T08:00:00Z' })) };
+  const slides = slidesForPost(many);
+  const { overflow } = renderSlideSvg({ slide: slides.at(-2), post: many, settings, index: slides.length - 2, total: slides.length });
+  assert.deepEqual(overflow, []);
 });
 
 test('every kind says on its last slide that AI helped make it', () => {

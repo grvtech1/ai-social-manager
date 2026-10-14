@@ -236,6 +236,9 @@ export const settingsSchema = z.object({
     ai: z.enum(['free', 'main']),
     // His real cut-out photo (an asset of kind creator_cutout): a small round photo on every slide, and big on covers.
     creator: z.object({ assetId: z.string().regex(/^ast_[0-9a-z]{6,40}$/).nullable(), onCover: z.boolean() }),
+    // The small "AI ki madad se banaya" / "AI photo" lines on the slides. He may turn them off (his choice, 14 Oct);
+    // AI avatar videos keep their own labels regardless.
+    aiNote: z.boolean(),
   }),
   // Presenter (split screen): your photo or camera clip on top, the clip half below.
   presenter: z.object({

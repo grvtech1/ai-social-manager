@@ -20,7 +20,7 @@ const slideLine = (max) => z.string().trim().min(1).max(max)
   .refine((s) => !EMOJI.test(s), 'contains an emoji (the slide font cannot draw it)')
   .refine((s) => !LINK.test(s), 'contains a link (links do not work on an image; sources go in the caption)');
 const optLine = (max) => slideLine(max).nullish();
-const sourceIds = z.array(z.string().regex(/^s\d{1,2}$/)).max(4).default([]);
+const sourceIds = z.array(z.string().regex(/^s\d{1,2}$/)).max(8).default([]);
 // A real icon from the app's own set (src/imageposts/icons.js); none = the slide picks one from its words.
 const icon = z.enum(ICON_NAMES).nullish();
 
@@ -32,6 +32,12 @@ const slideSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('prompt'), label: slideLine(40), prompt: slideLine(320), note: optLine(100), icon }),
   z.object({ type: z.literal('stat'), value: slideLine(14), label: slideLine(100), sourceIds, icon }),
   z.object({ type: z.literal('compare'), heading: optLine(60), beforeLabel: optLine(20), before: slideLine(110), afterLabel: optLine(20), after: slideLine(110) }),
+  // A comparison: up to 4 columns (e.g. models) and up to 6 rows, each row a label and one short cell per column.
+  z.object({
+    type: z.literal('table'), heading: slideLine(60), columns: z.array(slideLine(14)).min(1).max(4),
+    rows: z.array(z.object({ label: slideLine(28), cells: z.array(slideLine(18)).min(1).max(4) })).min(2).max(6),
+    note: optLine(120), sourceIds, icon,
+  }),
   // A real screenshot he adds (the AI never makes one): the picture is an asset of the app, found by its id.
   z.object({ type: z.literal('shot'), assetId: z.string().regex(/^ast_[0-9a-z]{6,40}$/), heading: optLine(60), caption: optLine(120) }),
   z.object({ type: z.literal('cta'), headline: slideLine(60), sub: optLine(100) }),
@@ -59,10 +65,10 @@ export const imagePostSchema = z.object({
     .refine((s) => !/[\u0000-\u0009\u000B-\u001F\u007F]/.test(s), 'contains a control character')
     .refine((s) => !LINK.test(s), 'contains a link (Instagram captions cannot link; name the source instead)'),
   hashtags: z.array(hashtag).max(MAX_HASHTAGS).default([]),
-  sources: z.array(sourceSchema).max(5).default([]),
+  sources: z.array(sourceSchema).max(8).default([]),
 });
 
-const FACT_SLIDES = new Set(['point', 'list', 'stat']);
+const FACT_SLIDES = new Set(['point', 'list', 'stat', 'table']);
 
 /** Check a post: shape, then the rules a schema cannot say (order of slides, every news fact sourced). */
 export function validateImagePost(input) {
@@ -81,6 +87,11 @@ export function validateImagePost(input) {
   if (known.size !== post.sources.length) issues.push('sources: two sources share an id');
   if (post.kind === 'news' && !post.sources.length) issues.push('sources: a news post needs at least one source');
   slides.forEach((s, i) => {
+    if (s.type === 'table') {
+      s.rows.forEach((r, j) => {
+        if (r.cells.length !== s.columns.length) issues.push(`slides.${i}.rows.${j}: ${r.cells.length} cells for ${s.columns.length} columns`);
+      });
+    }
     for (const id of s.sourceIds ?? []) if (!known.has(id)) issues.push(`slides.${i}: cites ${id}, which is not in sources`);
     if (post.kind === 'news' && FACT_SLIDES.has(s.type) && !(s.sourceIds ?? []).length) issues.push(`slides.${i}: a news fact needs a source (sourceIds)`);
   });
@@ -120,6 +131,7 @@ export function slideText(slide) {
     stat: [slide.value, plain(slide.label)],
     compare: [slide.heading, slide.beforeLabel, plain(slide.before), slide.afterLabel, plain(slide.after)],
     shot: [slide.heading, slide.caption],
+    table: [slide.heading, ...(slide.columns ?? []), ...(slide.rows ?? []).map((r) => `${r.label}: ${r.cells.map(plain).join(' | ')}`), slide.note],
     cta: [slide.headline, slide.sub],
   }[slide.type] ?? [];
   return parts.filter(Boolean);

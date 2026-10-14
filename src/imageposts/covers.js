@@ -35,8 +35,14 @@ export function insideLines(post) {
   const lines = [];
   if (post.kind === 'news') {
     const s = post.sources?.[0];
-    if (s?.publishedAt) lines.push({ icon: 'calendar', text: shortDate(s.publishedAt) });
-    if (s?.publisher) lines.push({ icon: 'newspaper', text: `Source: ${s.publisher}` });
+    const names = [...new Set((post.sources ?? []).map((x) => x.publisher.replace(/\s*\(.*\)$/, '').replace(/ (Help Center|AI for Developers)$/, '')))];
+    if (names.length > 1) {
+      lines.push({ icon: 'badge-check', text: `${post.sources.length} sources se check kiya` });
+      lines.push({ icon: 'newspaper', text: names.slice(0, 3).join(', ') });
+    } else {
+      if (s?.publishedAt) lines.push({ icon: 'calendar', text: shortDate(s.publishedAt) });
+      if (s?.publisher) lines.push({ icon: 'newspaper', text: `Source: ${s.publisher}` });
+    }
   } else {
     const types = new Set((post.slides ?? []).map((s) => s.type));
     if (types.has('prompt')) lines.push({ icon: 'copy', text: 'Ready prompt andar hai' });
@@ -83,7 +89,7 @@ export function coverPlain(slide, { post }) {
  * With his photo: badge, a big full-width hook and the sub on top; his real cut-out bottom right (his face at least
  * 210 px tall, the cut-out running off the bottom edge so no cut line shows), the product logo floating at his side.
  */
-export function coverWithCreator(slide, { post, creator }) {
+export function coverWithCreator(slide, { post, creator, settings }) {
   const k = kindOf(post);
   const logos = brandsIn([post.title, slide.hook, slide.sub].filter(Boolean).join(' '));
   const badge = chip(String(slide.badge).toUpperCase(), { x: X, y: TOP + 20, size: 28, bg: '#FFFFFF', fg: k.base, icon: k.icon });
@@ -117,8 +123,13 @@ export function coverWithCreator(slide, { post, creator }) {
     ? heroTile({ logo: logos[0], icon, x: tx, y: ty, size: T, angle: -8 }) +
       (logos[1] ? heroTile({ logo: logos[1], x: tx + T * 0.72, y: ty - T * 0.5, size: 118, angle: 8 }) : '')
     : '';
+  // A photo made or edited by AI says so on the picture (as AI avatar covers do).
+  const aiTag = creator.aiMade && settings?.imagePosts?.aiNote !== false
+    ? `<rect x="${W - X - 196}" y="${CUE_Y + 6}" width="196" height="56" rx="28" fill="#000000" fill-opacity="0.72" stroke="#FFFFFF" stroke-width="2.5"/>` +
+      `<text font-family="${FAMILY}" font-size="27" font-weight="800" fill="#FFFFFF" x="${W - X - 98}" y="${CUE_Y + 44}" text-anchor="middle">AI photo</text>`
+    : '';
   return {
-    svg: person + badge.svg + hook.svg + (sub?.svg ?? '') + info + tile + swipeCue('left'),
+    svg: person + badge.svg + hook.svg + (sub?.svg ?? '') + info + tile + swipeCue('left') + aiTag,
     top: TOP, bottom: textBottom,
     overflow: [hook.overflow && 'hook', sub?.overflow && 'subtitle', faceY + F * 0.55 > H - 120 && 'no room for his face under the text'].filter(Boolean),
   };

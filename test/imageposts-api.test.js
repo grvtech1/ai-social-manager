@@ -153,6 +153,10 @@ test('his cut-out needs his "this is me" and a face position; a checked screensh
   assert.equal(saved.status, 201);
   const photo = await json(saved);
   assert.deepEqual(JSON.parse(photo.meta_json).face, { cx: 150, cy: 160, h: 140 });
+  assert.equal(JSON.parse(photo.meta_json).aiMade, false);
+  const aiPhoto = await json(await upload({ ...me, voice_consent: '1', face: '150,160,140', ai_made: '1' }, cut));
+  assert.equal(JSON.parse(aiPhoto.meta_json).aiMade, true);
+  assert.equal(aiPhoto.origin, 'generated');
   assert.equal((await send('PUT', '/api/settings', { imagePosts: { creator: { assetId: photo.id, onCover: true } } })).status, 200);
   assert.equal((await json(await get('/api/image-posts/options'))).creator.set, true);
 
