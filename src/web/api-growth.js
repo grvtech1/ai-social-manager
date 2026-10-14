@@ -32,7 +32,11 @@ export function registerGrowth(router, ctx) {
     const s = getSettings();
     ok(res, {
       youtube: { ...getAccount(db, 'youtube'), redirectUri: redirect('youtube'), requestedScopes: requestedScopes(s), clientConfigured: secrets.has('google_client_id') && secrets.has('google_client_secret') },
-      instagram: { ...getAccount(db, 'instagram'), redirectUri: redirect('instagram'), requestedScopes: instagramScopes(s), appConfigured: secrets.has('meta_app_id') && secrets.has('meta_app_secret') },
+      instagram: {
+        ...getAccount(db, 'instagram'), redirectUri: redirect('instagram'), requestedScopes: instagramScopes(s), appConfigured: secrets.has('meta_app_id') && secrets.has('meta_app_secret'),
+        // Image posts: Instagram fetches the pictures through the temporary link (cloudflared on this PC).
+        tunnelHelper: Boolean(ctx.quickTunnel?.available()),
+      },
       mode: s.publishing.mode,
     });
   });

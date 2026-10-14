@@ -9,7 +9,7 @@ import { recheckEvidence } from '../research/evidence.js';
 import { getAccount } from './oauth.js';
 import { youtubeAccessToken, youtubeFindRecentUpload, youtubeResource, youtubeSetThumbnail, youtubeUpload, youtubeVideoStatus, YOUTUBE_SCOPES } from './youtube.js';
 import { instagramContainerStatus, instagramFindRecent, instagramMedia, instagramPublish, instagramToken } from './instagram.js';
-import { createShare, revokeShares } from './shares.js';
+import { createShare, revokeShares, shareUrl } from './shares.js';
 import { tunnelOrigin } from './share-listener.js';
 import { publicBaseOrigin } from '../core/local-tools.js';
 import { chosenCover, uploadableCover } from '../media/cover-choice.js';
@@ -161,16 +161,36 @@ export async function youtubeCoverStep({ cover, session, setThumbnail, prepare =
   return { session: next, note };
 }
 
+const NO_COVER_LINK = 'Instagram shows a frame of the video as the cover: set your chosen cover in the Instagram app (Reel → ⋯ → Edit → Cover).';
+
 /**
- * His chosen cover for Instagram: a short-lived share link through his tunnel (cover_url), or, without a tunnel, a
- * note to set it in the Instagram app (Instagram then shows the frame at thumb_offset). `cover`: as checked by the
- * publish step (null: none). Returns { coverUrl, note }.
+ * His chosen cover for Instagram: a short-lived share link (cover_url) through the tunnel named on this PC, else
+ * through the temporary link this step opens (`tunnel`); with neither, a note to set it in the Instagram app
+ * (Instagram then shows the frame at thumb_offset). `cover`: as checked by the publish step (null: none).
+ * Returns { coverUrl, note, release }: release() when the step ends (it closes a temporary link).
  */
-export async function instagramCoverStep({ db, cover, postId, origin = tunnelOrigin(), prepare = uploadableCover }) {
-  if (!cover) return { coverUrl: null, note: null };
-  if (!origin) return { coverUrl: null, note: 'Instagram shows a frame of the video as the cover: set your chosen cover in the Instagram app (Reel → ⋯ → Edit → Cover).' };
-  const token = createShare(db, { filePath: await prepare(cover.file), postId });
-  return { coverUrl: new URL(`/share/${token}`, origin).href, note: null };
+export async function instagramCoverStep({ db, cover, postId, origin = tunnelOrigin(), tunnel = null, prepare = uploadableCover, log = () => {} }) {
+  const nothing = () => {};
+  if (!cover) return { coverUrl: null, note: null, release: nothing };
+  let base = origin;
+  let release = nothing;
+  if (!base && tunnel?.available()) {
+    try {
+      const lease = await tunnel.acquire();
+      base = lease.origin;
+      release = lease.release;
+    } catch (err) {
+      log(`Instagram cover: the temporary link did not open (${err.message})`, null, 'warn');
+    }
+  }
+  if (!base) return { coverUrl: null, note: NO_COVER_LINK, release: nothing };
+  try {
+    const file = await prepare(cover.file);
+    return { coverUrl: shareUrl(base, createShare(db, { filePath: file, postId }), file), note: null, release };
+  } catch (err) {
+    release();
+    throw err;
+  }
 }
 
 async function publishYoutube({ db, secrets, settings, post, pkg, render, cover, saveSession, log, heartbeat }) {
@@ -217,7 +237,7 @@ async function publishYoutube({ db, secrets, settings, post, pkg, render, cover,
   };
 }
 
-async function publishInstagram({ db, secrets, settings, post, pkg, render, cover, saveSession, log, heartbeat }) {
+async function publishInstagram({ db, secrets, settings, post, pkg, render, cover, saveSession, log, heartbeat, tunnel = null }) {
   // Scope gate: the stored account must have the publish scope; read-only accounts were connected
   // before publishing was enabled or reconnected in export_only mode.
   const igAccount = getAccount(db, 'instagram');
@@ -230,12 +250,12 @@ async function publishInstagram({ db, secrets, settings, post, pkg, render, cove
   if (settings.publishing.instagram.uploadMethod === 'public_url') {
     // The base comes only from data/local-tools.json on this PC (never the dashboard), checked before a link is made.
     const origin = publicBaseOrigin();
-    publicUrl = new URL(`/share/${createShare(db, { filePath: render.video_path, postId: post.id })}`, origin).href;
+    publicUrl = shareUrl(origin, createShare(db, { filePath: render.video_path, postId: post.id }), render.video_path);
   }
   // The cover never stops the video: if it cannot be prepared, the Reel goes with a note.
-  const { coverUrl, note: coverNote } = await instagramCoverStep({ db, cover, postId: post.id }).catch((err) => {
+  const { coverUrl, note: coverNote, release: endCoverLink } = await instagramCoverStep({ db, cover, postId: post.id, tunnel, log }).catch((err) => {
     log(`Instagram cover left out (${err.message})`, null, 'warn');
-    return { coverUrl: null, note: `Your chosen cover could not be prepared (${String(err.message).slice(0, 120)}): set it in the Instagram app.` };
+    return { coverUrl: null, note: `Your chosen cover could not be prepared (${String(err.message).slice(0, 120)}): set it in the Instagram app.`, release: () => {} };
   });
   try {
     const result = await instagramPublish({
@@ -247,7 +267,11 @@ async function publishInstagram({ db, secrets, settings, post, pkg, render, cove
     });
     return { remoteId: result.mediaId, containerId: result.state.containerId, url: result.permalink, state: 'published', note: coverNote };
   } finally {
-    revokeShares(db, post.id); // every link made for this post (video, cover) ends with the publish step
+    try {
+      revokeShares(db, post.id); // every link made for this post (video, cover) ends with the publish step
+    } finally {
+      endCoverLink();            // …and so does a temporary link opened for the cover, whatever happens
+    }
   }
 }
 
@@ -302,7 +326,8 @@ export async function verifyScheduledPost({ db, secrets, settings, postId, log =
 }
 
 /** Main publish step (job handler). Every gate is re-checked here, at execution time. */
-export async function publishPost({ db, secrets, settings, postId, job, log = () => {}, heartbeat = () => {} }) {
+/** `tunnel`: the temporary public link (src/publishing/quick-tunnel.js) for his chosen Instagram cover when no tunnel is named. */
+export async function publishPost({ db, secrets, settings, postId, job, log = () => {}, heartbeat = () => {}, tunnel = null }) {
   const ops = getOps(db);
   if (ops.emergencyStop) throw new PausedError('Emergency stop is ON — nothing will be published', 'Turn it off in Operations; paused posts resume automatically.');
   if (ops.paused.publishing) throw new PausedError('Publishing is paused', 'Resume publishing in Operations.');
@@ -397,7 +422,7 @@ export async function publishPost({ db, secrets, settings, postId, job, log = ()
     moveContent(db, post.content_id, 'uploading', `Publishing to ${post.platform}`);
     const saveSession = (s) => db.run('UPDATE posts SET upload_session_json = ?, updated_at = ? WHERE id = ?', JSON.stringify(s), nowIso(), postId);
     const fresh = db.get('SELECT * FROM posts WHERE id = ?', postId);
-    const args = { db, secrets, settings, post: fresh, pkg, render, cover, saveSession, log, heartbeat };
+    const args = { db, secrets, settings, post: fresh, pkg, render, cover, saveSession, log, heartbeat, tunnel };
     const result = post.platform === 'youtube' ? await publishYoutube(args) : await publishInstagram(args);
 
     setPost(db, postId, { remote_id: result.remoteId, remote_container_id: result.containerId ?? null, remote_url: result.url, last_error: null });

@@ -1,12 +1,22 @@
-// Controlled temporary media delivery (fallback for Instagram's video_url mode): a single
-// file, an unguessable token, a short expiry, revoked as soon as Instagram has fetched it.
+// Controlled temporary media delivery (what Instagram fetches: carousel pictures, a Reel's chosen cover, the video in
+// the video_url mode): a single file, an unguessable token, a short expiry, revoked as soon as the step has ended.
 import fs from 'node:fs';
+import path from 'node:path';
 import { nowIso, randomToken } from '../core/util.js';
+
+/** File kinds whose extension a share link carries (Instagram's own examples are all ".jpg" links). */
+export const SHARE_EXTENSIONS = Object.freeze(['.jpg', '.jpeg', '.png', '.mp4']);
 
 export function createShare(db, { filePath, postId, ttlMinutes = 120 }) {
   const token = randomToken(32);
   db.run('INSERT INTO media_shares (token, path, post_id, expires_at, created_at) VALUES (?, ?, ?, ?, ?)', token, filePath, postId, new Date(Date.now() + ttlMinutes * 60_000).toISOString(), nowIso());
   return token;
+}
+
+/** The public link of a share: /share/<token>, plus the file's own extension when it is a picture or a video. */
+export function shareUrl(origin, token, filePath = '') {
+  const ext = path.extname(String(filePath)).toLowerCase();
+  return new URL(`/share/${token}${SHARE_EXTENSIONS.includes(ext) ? ext : ''}`, origin).href;
 }
 
 export function resolveShare(db, token) {

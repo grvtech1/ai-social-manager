@@ -73,7 +73,8 @@ async function maybeAutoApprove({ db, settings, contentId, log }) {
   return { autoApproved: true };
 }
 
-export function createHandlers({ db, secrets, getSettings }) {
+// quickTunnel: the temporary public link Instagram fetches carousel pictures and chosen covers through (src/publishing/quick-tunnel.js).
+export function createHandlers({ db, secrets, getSettings, quickTunnel = null }) {
   return {
     noop: (p) => p,
     'research.run': (p, ctx) => runResearch({ db, secrets, settings: getSettings(), log: ctx.log }),
@@ -129,10 +130,10 @@ export function createHandlers({ db, secrets, getSettings }) {
     'content.covers': ({ renderId, request, from = null }, ctx) => coverJob({ db, renderId, request, from, log: ctx.log }),
     // Image posts (src/imageposts): write + draw → his review; Instagram only after he presses Publish; the daily draft.
     'imagepost.make': ({ postId, rewrite = true, instructions = null }, ctx) => makeImagePost({ db, secrets, settings: getSettings(), postId, rewrite, instructions, jobId: ctx.job.id, log: ctx.log }),
-    'imagepost.publish': ({ postId }, ctx) => publishImagePostInstagram({ db, secrets, settings: getSettings(), postId, log: ctx.log }),
+    'imagepost.publish': ({ postId }, ctx) => publishImagePostInstagram({ db, secrets, settings: getSettings(), postId, log: ctx.log, tunnel: quickTunnel }),
     'imagepost.autodraft': (p, ctx) => autoDraftImagePosts({ db, settings: getSettings(), log: ctx.log }),
 
-    'publish.post': ({ postId }, ctx) => publishPost({ db, secrets, settings: getSettings(), postId, job: ctx.job, log: ctx.log, heartbeat: ctx.heartbeat }),
+    'publish.post': ({ postId }, ctx) => publishPost({ db, secrets, settings: getSettings(), postId, job: ctx.job, log: ctx.log, heartbeat: ctx.heartbeat, tunnel: quickTunnel }),
     'publish.reconcile': ({ postId }, ctx) => reconcilePost({ db, secrets, settings: getSettings(), postId, log: ctx.log }),
     'publish.verify': ({ postId }, ctx) => verifyScheduledPost({ db, secrets, settings: getSettings(), postId, log: ctx.log }),
     'analytics.collect': ({ postId, label }, ctx) => collectSnapshot({ db, secrets, settings: getSettings(), postId, label, log: ctx.log }),

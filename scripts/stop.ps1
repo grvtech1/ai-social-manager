@@ -18,4 +18,19 @@ if (Test-Path $PidFile) {
   }
   Remove-Item $PidFile -ErrorAction SilentlyContinue
 }
+# A temporary Instagram link (cloudflared) that a forced stop left running: ended only if that PID really is
+# cloudflared running this app's quick tunnel to the share port (a PID in a file may since be another program).
+$TunnelPidFile = Join-Path $DataDir 'tunnel.pid'
+$SharePort = if ($env:ASM_SHARE_PORT) { [int]$env:ASM_SHARE_PORT } else { $Port + 1 }
+if (Test-Path $TunnelPidFile) {
+  $tunnelId = 0
+  [void][int]::TryParse(((Get-Content $TunnelPidFile -Raw) -as [string]).Trim(), [ref]$tunnelId)
+  $tunnel = if ($tunnelId -gt 0) { Get-CimInstance Win32_Process -Filter "ProcessId=$tunnelId" -ErrorAction SilentlyContinue } else { $null }
+  $ours = $tunnel -and $tunnel.Name -eq 'cloudflared.exe' -and (" $($tunnel.CommandLine) " -like "* --url http://127.0.0.1:$SharePort *")
+  if ($ours) {
+    Write-Warning "Closing the temporary Instagram link left open (cloudflared $tunnelId)."
+    Stop-Process -Id $tunnelId -Force
+  }
+  Remove-Item $TunnelPidFile -ErrorAction SilentlyContinue
+}
 Write-Host 'Stopped.'

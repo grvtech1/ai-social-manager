@@ -222,3 +222,55 @@ test('a news post whose source changed goes back to his review instead of out', 
   assert.equal(sent, true);
   assert.equal(res.url, 'https://www.instagram.com/p/NEWS/');
 });
+
+test('with no tunnel named, Publish opens the temporary link for the step, sends .jpg links through it, and always closes it', async () => {
+  const { db, post, base } = await approvedPost('ip-jobs-quick');
+  const settings = base.settings;
+  const calls = [];
+  const tunnel = {
+    available: () => true,
+    acquire: async () => {
+      calls.push('open');
+      return { origin: 'https://able-baker-charlie-delta.trycloudflare.com', release: () => calls.push('close') };
+    },
+  };
+  const ready = instagramReadiness(db, settings, { origin: null, tunnel });
+  assert.equal(ready.ready, true);
+  assert.equal(ready.via, 'quick');
+  assert.equal(instagramReadiness(db, settings, { origin: base.origin, tunnel }).via, 'named');
+  const noHelper = instagramReadiness(db, settings, { origin: null, tunnel: { available: () => false } });
+  assert.equal(noHelper.ready, false);
+  assert.match(noHelper.missing.join(' '), /get-cloudflared\.ps1/);
+
+  const quick = { ...base, origin: null, tunnel };
+  await assert.rejects(publishImagePostInstagram({ ...quick, publish: async () => { throw new Error('Instagram could not fetch picture 1'); } }), /could not fetch/);
+  assert.deepEqual(calls, ['open', 'close'], 'closed after a failure too');
+  assert.equal(getImagePost(db, post.id).state, 'approved');
+
+  let seen = null;
+  const res = await publishImagePostInstagram({
+    ...quick,
+    publish: async (args) => {
+      seen = args;
+      assert.deepEqual(calls, ['open', 'close', 'open'], 'open while Instagram fetches');
+      await args.onState({ items: ['i1', 'i2', 'i3', 'i4'], carouselId: 'c1', mediaId: 'm1' });
+      return { mediaId: 'm1', permalink: 'https://www.instagram.com/p/QUICK/' };
+    },
+  });
+  assert.equal(res.url, 'https://www.instagram.com/p/QUICK/');
+  assert.equal(seen.imageUrls.length, 4);
+  assert.ok(seen.imageUrls.every((u) => /^https:\/\/able-baker-charlie-delta\.trycloudflare\.com\/share\/[A-Za-z0-9_-]{40,}\.jpg$/.test(u)), seen.imageUrls.join(' '));
+  assert.deepEqual(calls, ['open', 'close', 'open', 'close']);
+  assert.equal(db.all('SELECT * FROM media_shares WHERE post_id = ? AND revoked = 0', `imagepost:${post.id}`).length, 0, 'links end with the step');
+
+  // A tunnel named on this PC is used as before: no temporary link is opened.
+  const named = await approvedPost('ip-jobs-quick-named');
+  const before = calls.length;
+  await publishImagePostInstagram({ ...named.base, tunnel, publish: async (args) => ({ mediaId: 'm2', permalink: 'https://www.instagram.com/p/NAMED/' }) });
+  assert.equal(calls.length, before);
+
+  // The helper missing at publish time: a clear reason, and the post stays approved.
+  const gone = await approvedPost('ip-jobs-quick-gone');
+  await assert.rejects(publishImagePostInstagram({ ...gone.base, origin: null, tunnel: { available: () => false, acquire: async () => { throw new Error('never'); } } }), /get-cloudflared\.ps1/);
+  assert.equal(getImagePost(gone.db, gone.post.id).state, 'approved');
+});

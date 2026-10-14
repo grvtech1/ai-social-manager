@@ -42,6 +42,7 @@ export async function render(el) {
             <li>Option A — OAuth: add <code>${ig.redirectUri}</code> as a valid OAuth redirect URI (Meta may require HTTPS; if it refuses, use option B).</li>
             <li>Option B — paste a long-lived token generated in the App Dashboard (stored encrypted, never shown again).</li>
             <li>Upload uses Meta's resumable upload (no public URL needed). Limit: 100 API posts per 24 h. Reels cannot be scheduled through the API, so this app publishes at the scheduled time — the PC must be on.</li>
+            <li>${ig.tunnelHelper ? '✓' : '✗'} Image posts (carousels) and your chosen Reel cover: Instagram takes pictures only from a public link, so the app opens a free temporary Cloudflare link for that one step and closes it right after. ${ig.tunnelHelper ? 'The helper (cloudflared) is on this PC.' : html`One-time setup: run <code>scripts\\get-cloudflared.ps1</code> (no account, free).`}</li>
           </ul>
           <div class="row">${ig.status === 'connected' ? html`<button class="btn" data-disc="instagram">Disconnect</button>` : html`<button class="btn primary" data-conn="instagram" ${ig.appConfigured ? '' : 'disabled'}>Connect with Instagram login</button><button class="btn" data-igtoken>Paste a token</button>`}</div>
         </div>

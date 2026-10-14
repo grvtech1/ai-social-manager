@@ -62,16 +62,43 @@ test('Instagram: with a tunnel the chosen cover goes as a short-lived share link
   const db = freshDb();
   const render = renderWithCover();
   const linked = await instagramCoverStep({ db, cover: chosenCover(render), postId: 'pst_1', origin: 'https://laptop.tail1234.ts.net', prepare: asJpeg });
-  const token = linked.coverUrl.match(/^https:\/\/laptop\.tail1234\.ts\.net\/share\/([A-Za-z0-9_-]{40,})$/)?.[1];
+  const token = linked.coverUrl.match(/^https:\/\/laptop\.tail1234\.ts\.net\/share\/([A-Za-z0-9_-]{40,})\.jpg$/)?.[1];
   assert.ok(token, linked.coverUrl);
   assert.match(resolveShare(db, token), /cover-1B-blast\.upload\.jpg$/, 'the link serves exactly the JPEG of the chosen cover');
   assert.equal(linked.note, null);
+  linked.release();                                       // a named tunnel stays as it is
   const noTunnel = await instagramCoverStep({ db, cover: chosenCover(render), postId: 'pst_2', origin: null, prepare: asJpeg });
   assert.equal(noTunnel.coverUrl, null);
   assert.match(noTunnel.note, /Instagram app/);
   const none = await instagramCoverStep({ db, cover: chosenCover(renderWithCover({ chosen: false })), postId: 'pst_3', origin: 'https://laptop.tail1234.ts.net', prepare: asJpeg });
-  assert.deepEqual(none, { coverUrl: null, note: null }, 'no choice: nothing shared');
+  assert.equal(none.coverUrl, null, 'no choice: nothing shared');
+  assert.equal(none.note, null);
   assert.equal(db.get("SELECT COUNT(*) AS n FROM media_shares WHERE post_id IN ('pst_2', 'pst_3')").n, 0);
+  db.close();
+});
+
+test('Instagram: with no tunnel named, the chosen cover goes through the temporary link, which the step closes', async () => {
+  const db = freshDb();
+  const calls = [];
+  const tunnel = { available: () => true, acquire: async () => { calls.push('open'); return { origin: 'https://able-baker-charlie-delta.trycloudflare.com', release: () => calls.push('close') }; } };
+  const linked = await instagramCoverStep({ db, cover: chosenCover(renderWithCover()), postId: 'pst_4', origin: null, tunnel, prepare: asJpeg });
+  assert.match(linked.coverUrl, /^https:\/\/able-baker-charlie-delta\.trycloudflare\.com\/share\/[A-Za-z0-9_-]{40,}\.jpg$/);
+  assert.equal(linked.note, null);
+  assert.deepEqual(calls, ['open']);
+  linked.release();
+  assert.deepEqual(calls, ['open', 'close']);
+
+  // No choice: no link is opened at all.
+  await instagramCoverStep({ db, cover: chosenCover(renderWithCover({ chosen: false })), postId: 'pst_5', origin: null, tunnel, prepare: asJpeg });
+  assert.deepEqual(calls, ['open', 'close']);
+
+  // The link cannot open, or the cover cannot be prepared: a note (the Reel still goes), and nothing stays open.
+  const down = { available: () => true, acquire: async () => { throw new Error('cloudflared could not open the temporary link'); } };
+  const noLink = await instagramCoverStep({ db, cover: chosenCover(renderWithCover()), postId: 'pst_6', origin: null, tunnel: down, prepare: asJpeg });
+  assert.equal(noLink.coverUrl, null);
+  assert.match(noLink.note, /Instagram app/);
+  await assert.rejects(instagramCoverStep({ db, cover: chosenCover(renderWithCover()), postId: 'pst_7', origin: null, tunnel, prepare: async () => { throw new Error('ffmpeg exited with code 1'); } }), /ffmpeg/);
+  assert.deepEqual(calls, ['open', 'close', 'open', 'close'], 'closed when the cover could not be prepared');
   db.close();
 });
 

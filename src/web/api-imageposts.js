@@ -88,7 +88,7 @@ export function registerImagePosts(router, ctx) {
     const settings = getSettings();
     const p = getImagePost(db, id);
     const evidence = p.kind === 'news' ? evidenceByIds(db, p.evidenceIds).map((e) => ({ title: e.title, publisher: e.publisher, url: e.url, publishedAt: e.published_at })) : [];
-    const ig = instagramReadiness(db, settings);
+    const ig = instagramReadiness(db, settings, { tunnel: ctx.quickTunnel });
     ok(res, {
       ...summary(p),
       theme: p.theme,
@@ -102,7 +102,7 @@ export function registerImagePosts(router, ctx) {
       igUrl: p.igUrl,
       ytUrl: p.ytUrl,
       igState: p.igState ? { pictures: p.igState.items?.length ?? 0, carousel: Boolean(p.igState.carouselId), published: Boolean(p.igState.mediaId) } : null,
-      instagram: { ready: ig.ready, missing: ig.missing, mode: settings.publishing.mode },
+      instagram: { ready: ig.ready, missing: ig.missing, mode: settings.publishing.mode, via: ig.via },
       job: activeJob(db, id),
     });
   });
@@ -172,7 +172,7 @@ export function registerImagePosts(router, ctx) {
     if (post.igPostedAt) throw conflict('This post is already on Instagram');
     // 'publishing' with no job left = an interrupted attempt: pressing Publish again resumes it.
     if (!['approved', 'published', 'publishing'].includes(post.state)) throw conflict('Approve the post first');
-    const ig = instagramReadiness(db, settings);
+    const ig = instagramReadiness(db, settings, { tunnel: ctx.quickTunnel });
     if (!ig.ready) throw conflict(`Instagram publishing is not ready: ${ig.missing.join('; ')}`, ig.missing[0]);
     ok(res, enqueue(db, { type: 'imagepost.publish', payload: { postId: id }, idempotencyKey: `imagepost-publish:${id}`, allowRepeat: true, maxAttempts: 1 }), 202);
   });

@@ -10,7 +10,7 @@ import { AppError, MissingRequirementError } from './errors.js';
 /** Settings paths that the dashboard may not change (PUT /api/settings refuses a new value). */
 export const LOCAL_ONLY_SETTINGS = Object.freeze([['production', 'voice', 'piperExe'], ['production', 'voice', 'piperModel'], ['publishing', 'instagram', 'publicBaseUrl']]);
 
-/** The Piper program and model named in data/local-tools.json ('' when the file does not name them). */
+/** The programs (Piper, Python, cloudflared) and addresses named in data/local-tools.json ('' when the file does not name them). */
 export function localTools() {
   let file = {};
   try {
@@ -19,7 +19,7 @@ export function localTools() {
     file = {}; // no file, or not valid JSON: Piper is not set up
   }
   const pick = (k) => (typeof file?.[k] === 'string' ? file[k].trim() : '');
-  return { piperExe: pick('piperExe'), piperModel: pick('piperModel'), publicBaseUrl: pick('publicBaseUrl'), pythonExe: pick('pythonExe') };
+  return { piperExe: pick('piperExe'), piperModel: pick('piperModel'), publicBaseUrl: pick('publicBaseUrl'), pythonExe: pick('pythonExe'), cloudflaredExe: pick('cloudflaredExe') };
 }
 
 /** The Python (with MediaPipe and OpenCV) that picks cover frames and refines cut-outs, named on this PC only. */

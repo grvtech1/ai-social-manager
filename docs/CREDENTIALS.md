@@ -78,8 +78,13 @@ Some values are never set from the dashboard, because a stolen dashboard session
 - `pythonExe`: a Python with `mediapipe` and `opencv-python`. Studio → Cover uses it to find your best frames and
   refine the cut-out (everything stays on this PC).
 - `publicBaseUrl`: a plain `https://host[:port]` address of your own tunnel pointed **only** at the share port 8788
-  (e.g. `tailscale funnel --bg --https=8443 8788`). Needed only for Instagram's `public_url` upload method or to send
-  your chosen cover as the Reel cover. The share port then opens within a minute.
+  (e.g. `tailscale funnel --bg --https=8443 8788`). Optional: without it, image posts and your chosen Reel cover go
+  through the temporary Cloudflare link the app opens per publish step (below). Needed for Instagram's `public_url`
+  upload method. The share port then opens within a minute.
+- `cloudflaredExe`: another location of the same pinned cloudflared build (the app runs only that build: it checks the
+  SHA-256 before every start), if you do not use the copy `scripts\get-cloudflared.ps1` puts in
+  `data\tools\cloudflared\` (that script is the one-time setup for publishing image posts from the app; free, no
+  Cloudflare account).
 - `piperExe` / `piperModel`: the Piper voice, if you use it.
 
 ## YouTube Data API key — demand and competitor watch (free)

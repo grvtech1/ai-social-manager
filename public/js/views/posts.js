@@ -246,7 +246,8 @@ function detailView(d) {
         <h3>Instagram</h3>
         ${d.state === 'publishing' && !d.job ? html`<div class="alert warn"><span>Publishing stopped midway. Open Instagram first: if the post is there, paste its link below and mark it posted. If not, press Publish again: it carries on where it stopped and never posts twice.</span></div>` : ''}
         ${d.igPostedAt || d.igUrl ? html`<div class="alert good"><span>Posted${safeUrl(d.igUrl) ? html`: <a href="${d.igUrl}" target="_blank" rel="noopener noreferrer">${d.igUrl}</a>` : ''}</span></div>` : html`
-          ${d.instagram.ready ? html`<button class="btn primary" type="button" data-publish ${d.job ? 'disabled' : ''}>${d.job ? 'Publishing…' : 'Publish carousel to Instagram'}</button>` : html`
+          ${d.instagram.ready ? html`<button class="btn primary" type="button" data-publish ${d.job ? 'disabled' : ''}>${d.job ? 'Publishing…' : 'Publish carousel to Instagram'}</button>
+            ${d.instagram.via === 'quick' ? html`<p class="small muted">Instagram fetches the ${d.slideFiles.length} approved pictures through a free temporary Cloudflare link that the app opens for this post and closes right after (about 20–40 s extra).</p>` : ''}` : html`
             <p class="small"><strong>Post it from your phone:</strong> download the slides (or open this page on your phone and save them), Instagram app → + → Post → select the slides in order 1 → ${d.slideFiles.length} → paste the caption → Share. Then mark it here.</p>
             <details class="small"><summary>Publish from the app instead (needs)</summary><ul>${igMissing.map((m) => html`<li>${m}</li>`)}</ul></details>`}
           <form class="row posted-form" data-platform="instagram">${field({ label: 'Instagram link (optional)', name: 'url', value: '' })}<button class="btn" type="submit">Mark posted on Instagram</button></form>`}

@@ -17,6 +17,7 @@ import { markStaleResearchRuns } from './research/collector.js';
 import { seedMetricDefinitions } from './analytics/metrics.js';
 import { applyRestoreAtBoot } from './ops/backup.js';
 import { createShareListener } from './publishing/share-listener.js';
+import { createQuickTunnel } from './publishing/quick-tunnel.js';
 import { createGuard, createRouter, fail, readBody, send, serveFile, SECURITY_HEADERS } from './web/http.js';
 import { newSessionKey, safeEqual, sessionCookie } from './web/session.js';
 import { clearTakeLeftovers } from './media/take-check.js';
@@ -80,7 +81,14 @@ async function main() {
   }
   if (recovered.requeued || recovered.needsReconciliation.length) log.warn('recovered interrupted jobs at start-up', { requeued: recovered.requeued, reconciling: recovered.needsReconciliation.length });
 
-  const handlers = createHandlers({ db, secrets, getSettings: settingsNow });
+  // The share port's listener and the temporary public link Instagram fetches carousel pictures and chosen covers
+  // through (opened per publish step, pointed only at that port once this app holds it). A link a crash left open is
+  // stopped now.
+  let quickTunnel = null;
+  const shareListener = createShareListener({ db, port: SHARE_PORT, host: HOST, mediaDir: paths.media, log, keepOpen: () => Boolean(quickTunnel?.active()) });
+  quickTunnel = createQuickTunnel({ port: SHARE_PORT, host: HOST, listener: shareListener, log: log.child('tunnel') });
+  quickTunnel.cleanupStale();
+  const handlers = createHandlers({ db, secrets, getSettings: settingsNow, quickTunnel });
   const worker = createWorker({ db, handlers, log: log.child('worker') });
   const scheduler = createScheduler({ db, getSettings: settingsNow, log: log.child('scheduler') });
   const telegram = createTelegramService({ db, secrets, getSettings: settingsNow, log: log.child('telegram') });
@@ -92,11 +100,10 @@ async function main() {
   const phoneHost = createPhoneHost();
   const phoneAccess = createPhoneAccess({ dataDir: paths.data });
   const serveControl = createServeControl({ port: PORT, access: phoneAccess, log: log.child('phone') });
-  const shareListener = createShareListener({ db, port: SHARE_PORT, host: HOST, mediaDir: paths.media, log });
   let server;
   let shuttingDown = false;
   const ctx = {
-    db, secrets, getSettings: settingsNow, log, worker, scheduler, telegram, port: PORT, phoneHost, phoneAccess, serveControl, shareListener,
+    db, secrets, getSettings: settingsNow, log, worker, scheduler, telegram, port: PORT, phoneHost, phoneAccess, serveControl, shareListener, quickTunnel,
     shutdown: async (why) => {
       if (shuttingDown) return;
       shuttingDown = true;
@@ -105,6 +112,7 @@ async function main() {
       telegram.stop();
       await worker.stop(25_000);
       await serveControl.stop().catch(() => {});
+      quickTunnel.stop();
       shareListener.close();
       server?.close();
       db.close();
@@ -223,8 +231,11 @@ async function main() {
     findPhoneHost();
     setInterval(findPhoneHost, 3 * 60_000).unref();
   });
-  // A stopped or crashed app never leaves the phone address forwarded to a free port.
-  process.on('exit', () => serveControl.stopSync());
+  // A stopped or crashed app never leaves the phone address forwarded to a free port, nor a temporary link open.
+  process.on('exit', () => {
+    serveControl.stopSync();
+    quickTunnel.stop();
+  });
 
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGBREAK']) process.on(sig, () => ctx.shutdown(sig));
   process.on('unhandledRejection', (err) => log.error('unhandled rejection', { error: String(err?.message ?? err) }));

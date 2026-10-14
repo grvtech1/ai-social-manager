@@ -9,8 +9,9 @@ import { localDate } from '../core/util.js';
 import { enqueue } from '../jobs/queue.js';
 import { getAccount } from '../publishing/oauth.js';
 import { instagramPublishCarousel, instagramToken } from '../publishing/instagram.js';
-import { createShare, revokeShares } from '../publishing/shares.js';
+import { createShare, revokeShares, shareUrl } from '../publishing/shares.js';
 import { tunnelOrigin } from '../publishing/share-listener.js';
+import { CLOUDFLARED_SETUP_HINT } from '../publishing/quick-tunnel.js';
 import { PausedError } from '../publishing/publisher.js';
 import { captionWithTags } from './spec.js';
 import { renderImagePost } from './render.js';
@@ -68,15 +69,20 @@ function abortCheck(db) {
   };
 }
 
-/** Everything Instagram publishing needs, checked before a job is queued and again when it runs. */
-export function instagramReadiness(db, settings, { origin = tunnelOrigin() } = {}) {
+/**
+ * Everything Instagram publishing needs, checked before a job is queued and again when it runs. Instagram fetches
+ * the pictures from public links: through the tunnel named on this PC (`origin`), else through the temporary link
+ * the step opens itself (`tunnel`, src/publishing/quick-tunnel.js). `via`: which of the two the pictures will use.
+ */
+export function instagramReadiness(db, settings, { origin = tunnelOrigin(), tunnel = null } = {}) {
   const account = getAccount(db, 'instagram');
   const missing = [];
   if (settings.publishing.mode === 'export_only') missing.push('Publishing mode is "Export only" (Setup → Publishing → Mode: publish_approved)');
   if (account.status !== 'connected') missing.push('Instagram is not connected (Publishing → Connect Instagram)');
-  else if (!account.scopes.includes(IG_PUBLISH_SCOPE)) missing.push('Instagram was connected without permission to post (connect it again in publish_approved mode)');
-  if (!origin) missing.push('Instagram fetches the pictures from a public link: a tunnel address is needed (docs/PUBLISHING.md)');
-  return { ready: missing.length === 0, missing, origin };
+  else if (!account.scopes.includes(IG_PUBLISH_SCOPE)) missing.push('Instagram was connected without permission to post (Setup → Publishing → Mode: publish_approved, then paste the token again)');
+  const via = origin ? 'named' : tunnel?.available() ? 'quick' : null;
+  if (!via) missing.push(`Instagram fetches the pictures from a public link, and the free tunnel helper is not on this PC: ${CLOUDFLARED_SETUP_HINT}`);
+  return { ready: missing.length === 0, missing, origin, via };
 }
 
 // Posts going to Instagram right now in this app. The queue already keeps one job per post; this is the backstop,
@@ -94,11 +100,11 @@ export async function publishImagePostInstagram(args) {
   }
 }
 
-async function publishOnce({ db, secrets, settings, postId, origin = tunnelOrigin(), log = () => {}, publish = instagramPublishCarousel, getToken = instagramToken, recheck = recheckEvidence }) {
+async function publishOnce({ db, secrets, settings, postId, origin = tunnelOrigin(), tunnel = null, log = () => {}, publish = instagramPublishCarousel, getToken = instagramToken, recheck = recheckEvidence }) {
   const ops = getOps(db);
   if (ops.emergencyStop) throw new PausedError('Emergency stop is ON', 'Release it in Operations.');
   if (ops.paused.publishing) throw new PausedError('Publishing is paused', 'Resume it in Operations.');
-  const readiness = instagramReadiness(db, settings, { origin });
+  const readiness = instagramReadiness(db, settings, { origin, tunnel });
   if (!readiness.ready) throw new MissingRequirementError(`Instagram publishing is not ready: ${readiness.missing.join('; ')}`, readiness.missing[0]);
   const before = getImagePost(db, postId);
   if (before.igPostedAt) return { already: true, url: before.igUrl };      // a second press never posts twice
@@ -118,8 +124,18 @@ async function publishOnce({ db, secrets, settings, postId, origin = tunnelOrigi
   beginPublishing(db, postId);                              // no edit or reject while Instagram takes it
   const shareKey = `imagepost:${postId}`;
   let posted = false;
+  let lease = null;                                         // the temporary link, when no tunnel is named on this PC
   try {
-    const imageUrls = post.slides.map((s) => new URL(`/share/${createShare(db, { filePath: absInMedia(s.jpg), postId: shareKey, ttlMinutes: 120 })}`, origin).href);
+    let base = readiness.origin;
+    if (!base) {
+      log('opening a temporary public link (Cloudflare) so Instagram can fetch the pictures');
+      lease = await tunnel.acquire();
+      base = lease.origin;
+    }
+    const imageUrls = post.slides.map((s) => {
+      const file = absInMedia(s.jpg);
+      return shareUrl(base, createShare(db, { filePath: file, postId: shareKey, ttlMinutes: 120 }), file);
+    });
     const res = await publish({
       token: token.access_token, userId: token.user_id, version: settings.publishing.instagram.graphVersion, imageUrls, caption: captionWithTags(post.spec),
       state: post.igState ?? {}, onState: async (s) => { setIgState(db, postId, s); log(`Instagram: ${s.mediaId ? 'published' : s.carouselId ? 'carousel made' : `${s.items.length}/${imageUrls.length} pictures sent`}`); },
@@ -134,7 +150,11 @@ async function publishOnce({ db, secrets, settings, postId, origin = tunnelOrigi
     if (!err.details?.alreadyPublished) endPublishing(db, postId);
     throw err;
   } finally {
-    revokeShares(db, shareKey);
+    try {
+      revokeShares(db, shareKey);
+    } finally {
+      lease?.release();                                     // the temporary link closes with the step, whatever happens
+    }
     if (!posted) log('Instagram publishing did not finish; press Publish again to resume where it stopped');
   }
 }
