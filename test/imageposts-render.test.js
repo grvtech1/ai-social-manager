@@ -195,11 +195,13 @@ test('with the AI note off (his setting) no slide says "AI ki madad", and an AI 
   assert.ok(!renderSlideSvg({ slide: slides[0], post, settings: quiet, index: 0, total: slides.length, creator }).svg.includes('>AI photo<'));
 });
 
-test('eight sources still fit on the sources slide', () => {
-  const many = { ...post, sources: Array.from({ length: 8 }, (_, i) => ({ id: `s${i + 1}`, url: `https://example.com/${i}`, publisher: `Publisher ${i + 1}`, title: `A fairly long source title number ${i + 1} about a new AI model and its price`, publishedAt: '2026-10-12T08:00:00Z' })) };
-  const slides = slidesForPost(many);
-  const { overflow } = renderSlideSvg({ slide: slides.at(-2), post: many, settings, index: slides.length - 2, total: slides.length });
-  assert.deepEqual(overflow, []);
+test('eight, and even ten, sources still fit on the sources slide', () => {
+  for (const n of [8, 10]) {
+    const many = { ...post, sources: Array.from({ length: n }, (_, i) => ({ id: `s${i + 1}`, url: `https://example.com/${i}`, publisher: `Publisher ${i + 1}`, title: `A fairly long source title number ${i + 1} about a new AI model and its price`, publishedAt: '2026-10-12T08:00:00Z' })) };
+    const slides = slidesForPost(many);
+    const { overflow } = renderSlideSvg({ slide: slides.at(-2), post: many, settings, index: slides.length - 2, total: slides.length });
+    assert.deepEqual(overflow, [], `${n} sources`);
+  }
 });
 
 test('every kind says on its last slide that AI helped make it', () => {

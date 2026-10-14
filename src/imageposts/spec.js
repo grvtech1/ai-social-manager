@@ -20,7 +20,7 @@ const slideLine = (max) => z.string().trim().min(1).max(max)
   .refine((s) => !EMOJI.test(s), 'contains an emoji (the slide font cannot draw it)')
   .refine((s) => !LINK.test(s), 'contains a link (links do not work on an image; sources go in the caption)');
 const optLine = (max) => slideLine(max).nullish();
-const sourceIds = z.array(z.string().regex(/^s\d{1,2}$/)).max(8).default([]);
+const sourceIds = z.array(z.string().regex(/^s\d{1,2}$/)).max(10).default([]);
 // A real icon from the app's own set (src/imageposts/icons.js); none = the slide picks one from its words.
 const icon = z.enum(ICON_NAMES).nullish();
 
@@ -65,7 +65,7 @@ export const imagePostSchema = z.object({
     .refine((s) => !/[\u0000-\u0009\u000B-\u001F\u007F]/.test(s), 'contains a control character')
     .refine((s) => !LINK.test(s), 'contains a link (Instagram captions cannot link; name the source instead)'),
   hashtags: z.array(hashtag).max(MAX_HASHTAGS).default([]),
-  sources: z.array(sourceSchema).max(8).default([]),
+  sources: z.array(sourceSchema).max(10).default([]),
 });
 
 const FACT_SLIDES = new Set(['point', 'list', 'stat', 'table']);

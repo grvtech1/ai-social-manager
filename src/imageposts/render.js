@@ -225,7 +225,7 @@ const DRAW = {
     const pad = 22;
     const inner = WIDTH - 2 * pad;
     const wide = n >= 3;
-    const colW = wide ? Math.floor((inner - 190) / n) : 330;
+    const colW = wide ? Math.floor((inner - 190) / n) : n === 2 ? 290 : 330;
     const labelW = inner - n * colW;
     const x0 = X + pad;
     const colX = (j) => x0 + labelW + j * colW;
@@ -347,12 +347,13 @@ const DRAW = {
     const parts = [head.svg];
     const overflow = [];
     const list = post.sources ?? [];
-    // Many sources: smaller cards (and one title line from 7 on) so all of them fit.
-    const size = list.length > 6 ? 'tight' : list.length > 4 ? 'compact' : 'normal';
+    // Many sources: smaller cards (and one title line from 7 on) so all of them fit; up to 10.
+    const size = list.length > 8 ? 'ultra' : list.length > 6 ? 'tight' : list.length > 4 ? 'compact' : 'normal';
     const L = {
       normal: { pad: 40, top: 54, t: [36, 28], lines: 3, pub: 30, gap: 22, rx: 30 },
       compact: { pad: 26, top: 40, t: [26, 22], lines: 2, pub: 24, gap: 14, rx: 22 },
       tight: { pad: 14, top: 30, t: [24, 20], lines: 1, pub: 23, gap: 8, rx: 18 },
+      ultra: { pad: 10, top: 26, t: [22, 18], lines: 1, pub: 21, gap: 6, rx: 14 },
     }[size];
     for (const s of list) {
       const title = block({ text: s.title, maxSize: L.t[0], minSize: L.t[1], weight: 400, color: PAPER.ink, x: X + L.pad, maxWidth: WIDTH - 2 * L.pad, y: y + L.pad + L.top, maxLines: L.lines, lh: 1.25 });
@@ -361,7 +362,7 @@ const DRAW = {
         `<text font-family="${FAMILY}" font-size="${L.pub}" font-weight="800" fill="#5B3FE0" x="${X + L.pad}" y="${y + L.pad + L.pub - 2}">${esc(s.publisher)}<tspan fill="${PAPER.muted}" font-weight="600">${s.publishedAt ? ` · ${esc(shortDate(s.publishedAt))}` : ''}</tspan></text>`,
         title.svg);
       // A long title cut to one line is fine on a tight list (the caption names the sources too).
-      if (title.overflow && size !== 'tight') overflow.push('source title');
+      if (title.overflow && size !== 'tight' && size !== 'ultra') overflow.push('source title');
       y += hgt + L.gap;
     }
     y += 22 - L.gap;                                    // bottom below = the last card's bottom edge
