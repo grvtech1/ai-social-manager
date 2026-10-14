@@ -136,4 +136,7 @@ test('make → review → caption edit → approve → posted by hand; publish i
   const mine = list.find((p) => p.id === post.id);   // the daily draft may have made another post meanwhile
   assert.equal(mine.state, 'published');
   assert.ok(mine.cover.startsWith('/files/media/image-posts/'));
+  // every slide, first to last, for the swipeable preview in the list
+  assert.equal(mine.slideImages.length, mine.slides);
+  assert.ok(mine.slideImages.every((u, i) => u.endsWith(`/${String(i + 1).padStart(2, '0')}.jpg`)));
 });

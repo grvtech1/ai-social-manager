@@ -1,7 +1,7 @@
 // Posts: image posts (Instagram carousel / YouTube image post) about AI news and practical AI use-cases. The app
 // writes and draws them; he looks, edits, approves; Instagram can be published from here when it is ready, YouTube
 // is posted by hand (YouTube has no API for image posts) and marked here.
-import { api, act, html, mount, toast, fmtDate, ago, modal, field, readForm, showError } from '../lib.js';
+import { api, act, html, raw, mount, toast, fmtDate, ago, modal, field, readForm, showError } from '../lib.js';
 
 const KINDS = Object.freeze({
   news: { label: 'AI News', help: 'Fresh, trusted AI news from your research, with sources' },
@@ -74,15 +74,70 @@ function dailyForm(daily) {
     </details>`;
 }
 
+const CHEVRON = { prev: raw('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>'), next: raw('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>') };
+
+/** Every slide of a post in one swipeable frame, like Instagram: swipe, arrows, dots and "3/8". */
+function carousel(images, { big = false, title = '' } = {}) {
+  const n = images.length;
+  return html`
+    <div class="ig-carousel${big ? ' ig-big' : ''}" data-carousel>
+      <div class="ig-track" tabindex="0" aria-label="${title ? `${title}: ` : ''}${n} slides, use the arrow keys">
+        ${images.map((src, i) => html`<img src="${src}" alt="Slide ${i + 1} of ${n}" loading="${i === 0 ? 'eager' : 'lazy'}" draggable="false">`)}
+      </div>
+      ${n > 1 ? html`
+        <button class="ig-nav prev" type="button" data-dir="-1" aria-label="Previous slide" hidden>${CHEVRON.prev}</button>
+        <button class="ig-nav next" type="button" data-dir="1" aria-label="Next slide">${CHEVRON.next}</button>
+        <span class="ig-count">1/${n}</span>
+        <div class="ig-dots">${images.map((_, i) => html`<span class="${i === 0 ? 'on' : ''}"></span>`)}</div>` : ''}
+    </div>`;
+}
+
+/** Make every carousel in `root` move: arrows, keys, and the counter/dots following a swipe. */
+function wireCarousels(root, onChange = () => {}) {
+  root.querySelectorAll('[data-carousel]').forEach((box) => {
+    const track = box.querySelector('.ig-track');
+    const slides = track.querySelectorAll('img');
+    const prev = box.querySelector('.ig-nav.prev');
+    const next = box.querySelector('.ig-nav.next');
+    const count = box.querySelector('.ig-count');
+    const dots = box.querySelectorAll('.ig-dots span');
+    let shown = 0;
+    const go = (i) => track.scrollTo({ left: Math.max(0, Math.min(slides.length - 1, i)) * track.clientWidth, behavior: 'smooth' });
+    const update = () => {
+      const i = Math.round(track.scrollLeft / Math.max(1, track.clientWidth));
+      if (i === shown) return;
+      shown = i;
+      if (count) count.textContent = `${i + 1}/${slides.length}`;
+      dots.forEach((d, j) => d.classList.toggle('on', j === i));
+      if (prev) prev.hidden = i === 0;
+      if (next) next.hidden = i === slides.length - 1;
+      onChange(i);
+    };
+    track.addEventListener('scroll', () => window.requestAnimationFrame(update), { passive: true });
+    [prev, next].forEach((b) => b?.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      go(shown + Number(b.dataset.dir));
+    }));
+    track.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        e.preventDefault();
+        go(shown + (e.key === 'ArrowRight' ? 1 : -1));
+      }
+    });
+    box.goTo = go;
+  });
+}
+
 function listView(posts) {
   if (!posts.length) return html`<div class="empty">No posts yet. Make your first one above.</div>`;
   return html`<div class="post-grid">${posts.map((p) => html`
-    <a class="post-card" href="#/posts/${p.id}">
-      ${p.cover ? html`<img src="${p.cover}" alt="" loading="lazy">` : html`<div class="post-thumb-empty">${p.state === 'generating' ? 'Making…' : 'No slides'}</div>`}
-      <div class="small"><strong>${p.title}</strong></div>
-      <div class="row small">${kindBadge(p.kind)} ${stateBadge(p.state)}${p.origin === 'auto' ? html` <span class="muted">daily draft</span>` : ''}</div>
-      <div class="help">${ago(p.createdAt)}</div>
-    </a>`)}</div>`;
+    <div class="post-card">
+      ${p.slideImages?.length ? carousel(p.slideImages, { title: p.title }) : html`<a href="#/posts/${p.id}"><div class="post-thumb-empty">${p.state === 'generating' ? 'Making…' : 'No slides'}</div></a>`}
+      <a class="post-card-link small" href="#/posts/${p.id}"><strong>${p.title}</strong></a>
+      <div class="row small">${kindBadge(p.kind)} ${stateBadge(p.state)}${p.origin === 'auto' ? html` <span class="muted">daily draft</span>` : ''}${p.slides ? html` <span class="muted">${p.slides} slides</span>` : ''}</div>
+      <div class="help">${ago(p.createdAt)} · <a href="#/posts/${p.id}">Open</a></div>
+    </div>`)}</div>`;
 }
 
 function slideEditor(d) {
@@ -125,10 +180,11 @@ function detailView(d) {
       ${d.state === 'failed' ? html`<div class="alert danger"><span>${d.lastError ?? 'Failed'}</span><button class="btn sm" type="button" data-rewrite>Try again</button></div>` : ''}
       ${issues.length ? html`<div class="alert warn"><span>Some text was shrunk to fit; check: ${issues.join(' · ')}</span></div>` : ''}
       ${d.slideFiles.length ? html`
-        <div class="slide-grid">${d.slideFiles.map((s) => html`
-          <figure class="slide-cell">
-            <a href="${s.png}" target="_blank" rel="noopener" title="Open full size"><img src="${s.png}" alt="Slide ${s.n}" loading="lazy"></a>
-            <figcaption class="small"><span>${s.n}. ${s.type}</span> <a href="${s.jpg}" download="slide-${String(s.n).padStart(2, '0')}.jpg">Download</a></figcaption>
+        ${carousel(d.slideFiles.map((s) => s.png), { big: true, title: d.title })}
+        <div class="slide-grid thumbs">${d.slideFiles.map((s, i) => html`
+          <figure class="slide-cell${i === 0 ? ' on' : ''}" data-thumb="${i}">
+            <img src="${s.jpg}" alt="Show slide ${s.n}" loading="lazy">
+            <figcaption class="small"><span>${s.n}</span> <a href="${s.jpg}" download="slide-${String(s.n).padStart(2, '0')}.jpg">Download</a></figcaption>
           </figure>`)}</div>` : ''}
     </div>
 
@@ -187,6 +243,10 @@ async function drawDetail(el, id, refresh) {
   }
   mount(el, detailView(d));
   if (d.job) timer = setTimeout(() => drawDetail(el, id, refresh), 5000);
+  const thumbs = el.querySelectorAll('[data-thumb]');
+  wireCarousels(el, (i) => thumbs.forEach((t, j) => t.classList.toggle('on', j === i)));
+  const big = el.querySelector('.ig-big');
+  thumbs.forEach((t) => t.querySelector('img').addEventListener('click', () => big?.goTo?.(Number(t.dataset.thumb))));
 
   el.querySelector('.caption-form')?.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -244,6 +304,7 @@ async function drawList(el) {
     const f = readForm(e.target);
     act(e.submitter, () => api('PUT', '/api/settings', { imagePosts: { autoDraftPerDay: Number(f.perDay), ai: f.ai } }), 'Saved').then((r) => r && drawList(el));
   });
+  wireCarousels(el);
   const panels = el.querySelectorAll('[data-kind-panel]');
   const showKind = () => {
     const k = el.querySelector('input[name="kind"]:checked')?.value;

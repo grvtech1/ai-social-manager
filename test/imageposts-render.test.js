@@ -8,6 +8,8 @@ import { freshDb, settingsFor } from './helpers.js';
 import { paths } from '../src/config.js';
 import { newId } from '../src/core/util.js';
 import { renderSlideSvg, slidesForPost, renderImagePost } from '../src/imageposts/render.js';
+import { PAPER, brandsIn, iconFor } from '../src/imageposts/visuals.js';
+import { BRANDS, ICONS } from '../src/imageposts/icons.js';
 
 const db = freshDb('imageposts-render');
 const settings = settingsFor(db);
@@ -36,16 +38,47 @@ test('every slide type draws a 1080x1350 picture with escaped text and no overfl
     assert.match(svg, /^<svg[^>]+width="1080" height="1350"/, `slide ${i} canvas`);
     assert.deepEqual(overflow, [], `slide ${i} (${slide.type}) overflow`);
     assert.ok(!/<[^>]*&[^a#]/.test(svg.replace(/&amp;|&lt;|&gt;|&quot;|&#39;/g, '')), `slide ${i} has a raw &`);
-    assert.match(svg, new RegExp(`${i + 1}/${slides.length}`), `slide ${i} counter`);
+    // progress dots: one per slide, this slide's one is "on"
+    const dots = [...svg.matchAll(/class="(dot(?: on)?)"/g)].map((m) => m[1]);
+    assert.equal(dots.length, slides.length, `slide ${i} dots`);
+    assert.equal(dots.indexOf('dot on'), i, `slide ${i} current dot`);
   });
   assert.match(renderSlideSvg({ slide: slides[0], post, settings, index: 0, total: slides.length }).svg, /naya button &amp; naya tareeka/);
 });
 
-test('the accent word on the cover is drawn in the accent colour', () => {
+test('the cover: the starred word sits on a marker, and the real logos of the products it names', () => {
   const { svg } = renderSlideSvg({ slide: post.slides[0], post, settings, index: 0, total: 9 });
-  const accent = settings.brand.colors.accent;
-  assert.match(svg, new RegExp(`<tspan fill="${accent}"[^>]*>Gemini`));
-  assert.match(svg, /Swipe/);
+  assert.match(svg, new RegExp(`fill="${PAPER.marker}"`));
+  assert.match(svg, new RegExp(`<tspan fill="${PAPER.ink}">Gemini`));
+  assert.match(svg, /Swipe karo/);
+  assert.ok(svg.includes(BRANDS.googlegemini.d) && svg.includes(BRANDS.gmail.d), 'Gemini and Gmail logos');
+  const plain = { ...post, title: 'Excel formula', slides: [{ type: 'cover', badge: 'OFFICE HACK', hook: '*Excel* formula ab AI likhega', sub: null }, post.slides.at(-1)] };
+  const other = renderSlideSvg({ slide: plain.slides[0], post: plain, settings, index: 0, total: 2 }).svg;
+  assert.ok(!Object.values(BRANDS).some((b) => other.includes(b.d)), 'no logo for a product the post does not name');
+  assert.ok(other.includes(ICONS.sheet), 'an icon that fits the words instead');
+});
+
+test('logos only for products the words name; icons fall back on what the words say', () => {
+  assert.deepEqual(brandsIn('Gemini 4 Argon ka rollout, Google ke mutabiq'), ['googlegemini']);
+  assert.deepEqual(brandsIn('Google ne naya update diya'), ['google']);
+  assert.deepEqual(brandsIn('WhatsApp aur YouTube par Claude'), ['claude', 'whatsapp', 'youtube']);
+  assert.deepEqual(brandsIn('metadata aur metaverse'), []);
+  assert.equal(iconFor('Galat workflow dikhe to safety monitor kaam rok deta hai', 'x'), 'shield-check');
+  assert.equal(iconFor('Excel formula likhwao', 'x'), 'sheet');
+  assert.equal(iconFor('kuch bhi nahi milta', 'lightbulb'), 'lightbulb');
+});
+
+test('a percentage is drawn as a ring, fill-in parts of a prompt are coloured, a chosen icon is drawn', () => {
+  const ring = renderSlideSvg({ slide: { type: 'stat', value: '45%', label: 'server load kam hua', sourceIds: ['s1'] }, post, settings, index: 2, total: 8 });
+  assert.match(ring.svg, /stroke-dasharray="(\d+) (\d+)"/);
+  const [, part, whole] = ring.svg.match(/stroke-dasharray="(\d+) (\d+)"/);
+  assert.ok(Math.abs(Number(part) / Number(whole) - 0.45) < 0.01);
+  assert.deepEqual(ring.overflow, []);
+  const prompt = renderSlideSvg({ slide: { type: 'prompt', label: 'Copy karo', prompt: 'Is email ka reply likho: [email yahan paste karo] aur polite rakho', note: null }, post, settings, index: 4, total: 8 });
+  assert.match(prompt.svg, /<tspan fill="#5B3FE0">\[email ?</);
+  assert.match(prompt.svg, /<tspan fill="#16132D">aur ?</);
+  const chosen = renderSlideSvg({ slide: { type: 'point', heading: 'Kya badla?', body: 'Kuch naya aaya hai.', sourceIds: [], icon: 'rocket' }, post: { ...post, kind: 'daily' }, settings, index: 1, total: 5 });
+  assert.ok(chosen.svg.includes(ICONS.rocket));
 });
 
 test('a news post gets a sources slide just before the call to action; a use-case post does not', () => {
@@ -64,7 +97,7 @@ test('point slides are numbered among themselves, and only when there are two or
   const p1 = { type: 'point', heading: 'Pehla point', body: 'Kuch kaam ki baat yahan likhi hai.', sourceIds: [] };
   const p2 = { type: 'point', heading: 'Doosra point', body: 'Aur ek kaam ki baat yahan.', sourceIds: [] };
   const [cover, cta] = [post.slides[0], post.slides.at(-1)];
-  const big = (svg) => (svg.match(/font-size="120"[^>]*>(\d+)</) ?? [])[1] ?? null;
+  const big = (svg) => (svg.match(/class="pnum"[^>]*>(\d+)</) ?? [])[1] ?? null;
   const lone = { ...post, kind: 'work', sources: [], slides: [cover, p1, cta] };
   assert.equal(big(renderSlideSvg({ slide: p1, post: lone, settings, index: 4, total: 6 }).svg), null);
   const series = { ...post, kind: 'work', sources: [], slides: [cover, p1, p2, cta] };

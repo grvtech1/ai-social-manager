@@ -10,6 +10,7 @@ import { MissingRequirementError, conflict, invalid } from '../core/errors.js';
 import { nowIso, parseJson, truncate } from '../core/util.js';
 import { IMAGE_POST_KINDS, MAX_SLIDES, MIN_SLIDES, validateImagePost } from './spec.js';
 import { createImagePost } from './store.js';
+import { ICON_NAMES } from './icons.js';
 
 // A news topic must be about AI (the channel's subject), not any gadget headline the feeds carry.
 export const AI_TERMS = /\b(ai|a\.i\.|gen ?ai|gpt(-?\d[\w.]*)?|chatgpt|openai|gemini|claude|anthropic|copilot|llms?|deepmind|llama|meta ai|mistral|perplexity|grok|xai|midjourney|sora|veo|notebooklm|chatbots?|agents?|agentic|machine learning|deep learning|generative|nvidia|hugging ?face|deepseek|qwen|neural)\b/i;
@@ -86,13 +87,14 @@ export function prepareImagePost(db, settings, { kind, topicId = null, theme = n
 // What the AI fills in (kind, language and sources are set by the app). Kept permissive on purpose: the full rules
 // run in validateImagePost afterwards, so a too-long line comes back as a precise "fix this" instead of a failed call.
 const aiStr = z.string();
+const aiIcon = aiStr.nullish();
 const aiSlide = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('cover'), badge: aiStr, hook: aiStr, sub: aiStr.nullish() }),
-  z.object({ type: z.literal('point'), heading: aiStr, body: aiStr, sourceIds: z.array(aiStr).nullish() }),
-  z.object({ type: z.literal('list'), heading: aiStr, items: z.array(aiStr), sourceIds: z.array(aiStr).nullish() }),
-  z.object({ type: z.literal('steps'), heading: aiStr, steps: z.array(aiStr) }),
-  z.object({ type: z.literal('prompt'), label: aiStr, prompt: aiStr, note: aiStr.nullish() }),
-  z.object({ type: z.literal('stat'), value: aiStr, label: aiStr, sourceIds: z.array(aiStr).nullish() }),
+  z.object({ type: z.literal('cover'), badge: aiStr, hook: aiStr, sub: aiStr.nullish(), icon: aiIcon }),
+  z.object({ type: z.literal('point'), heading: aiStr, body: aiStr, sourceIds: z.array(aiStr).nullish(), icon: aiIcon }),
+  z.object({ type: z.literal('list'), heading: aiStr, items: z.array(aiStr), sourceIds: z.array(aiStr).nullish(), icon: aiIcon, icons: z.array(aiStr).nullish() }),
+  z.object({ type: z.literal('steps'), heading: aiStr, steps: z.array(aiStr), icon: aiIcon }),
+  z.object({ type: z.literal('prompt'), label: aiStr, prompt: aiStr, note: aiStr.nullish(), icon: aiIcon }),
+  z.object({ type: z.literal('stat'), value: aiStr, label: aiStr, sourceIds: z.array(aiStr).nullish(), icon: aiIcon }),
   z.object({ type: z.literal('compare'), heading: aiStr.nullish(), beforeLabel: aiStr.nullish(), before: aiStr, afterLabel: aiStr.nullish(), after: aiStr }),
   z.object({ type: z.literal('cta'), headline: aiStr, sub: aiStr.nullish() }),
 ]);
@@ -116,6 +118,7 @@ function prompts({ settings, memory, post, sources, recent, instructions }) {
       ? '- News flow: what changed → what it means for a normal user → how to try it or what to watch out for. A prompt slide is welcome if it helps the reader try it.'
       : '- Use-case flow: the everyday problem → the steps → ONE prompt slide with a ready prompt (fill-in parts in [square brackets]) → a tip to check the answer.',
     '- Slide text: no emoji, no links, no hashtags. Headings at most 8 words. No hype words (insane, crazy, game-changer, secret, guaranteed), no hook the slides do not pay off.',
+    `- icon: for every slide except compare and cta, the ONE icon that best shows its idea, from this exact list: ${ICON_NAMES.join(', ')}. A list slide also gives "icons": one per item, from the same list. Product logos are added by the app; never name a logo here.`,
     'CAPTION',
     `- 3-6 short lines in the same Hinglish: the hook in other words, the value, a question that invites comments, a nudge to save. At most 2 emoji. No links.${post.kind === 'news' ? ' Last line: "Source: <publisher names>".' : ''}`,
     `- hashtags: ${Math.max(3, maxTags - 1)}-${maxTags} relevant tags, the first one #AI. title: a short internal name (≤ 60 characters).`,
@@ -160,6 +163,16 @@ function sourcesFor(db, post) {
 
 const publicSource = ({ _ev, ...s }) => s;
 
+/** An icon the AI named that the app does not have is dropped (the slide then picks one itself), not an error. */
+function withIcons(slide) {
+  const { icon, icons, ...rest } = slide;
+  const known = (n) => ICON_NAMES.includes(n);
+  const out = { ...rest };
+  if (known(icon) && slide.type !== 'compare' && slide.type !== 'cta') out.icon = icon;
+  if (slide.type === 'list' && Array.isArray(icons) && icons.length === (slide.items ?? []).length && icons.every(known)) out.icons = icons;
+  return out;
+}
+
 function assemble(post, data, sources, settings) {
   const cited = new Set((data.slides ?? []).flatMap((s) => s.sourceIds ?? []));
   const usedSources = sources.filter((s) => cited.has(s.id));
@@ -168,7 +181,7 @@ function assemble(post, data, sources, settings) {
     kind: post.kind,
     language: settings.audience.language ?? 'hinglish',
     title: data.title,
-    slides: (data.slides ?? []).map((s) => (['point', 'list', 'stat'].includes(s.type) ? { ...s, sourceIds: s.sourceIds ?? [] } : s)),
+    slides: (data.slides ?? []).map((s) => withIcons(['point', 'list', 'stat'].includes(s.type) ? { ...s, sourceIds: s.sourceIds ?? [] } : s)),
     caption: data.caption,
     hashtags: (data.hashtags ?? []).slice(0, maxTags),
     sources: (post.kind === 'news' && !usedSources.length ? sources.slice(0, 1) : usedSources).map(publicSource),

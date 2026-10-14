@@ -33,7 +33,8 @@ const fileUrl = (rel) => (rel ? mediaUrl(paths.data, absInMedia(rel)) : null);
 function summary(p) {
   return {
     id: p.id, kind: p.kind, title: p.title, state: p.state, origin: p.origin, createdAt: p.createdAt, updatedAt: p.updatedAt,
-    cover: fileUrl(p.slides[0]?.png), slides: p.slides.length, igPostedAt: p.igPostedAt, ytPostedAt: p.ytPostedAt, lastError: p.lastError,
+    cover: fileUrl(p.slides[0]?.png), slides: p.slides.length, slideImages: p.slides.map((s) => fileUrl(s.jpg)),
+    igPostedAt: p.igPostedAt, ytPostedAt: p.ytPostedAt, lastError: p.lastError,
   };
 }
 

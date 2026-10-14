@@ -1,275 +1,275 @@
-// Image post slides, 1080×1350 (4:5, the tallest Instagram feed shape): designed to stop the thumb on the first
-// slide (one big hook with a coloured word, a badge, a swipe cue) and to be SAVED (copy-paste prompts, numbered
-// steps, a clear "save / share" ending). Same brand background, colours and fonts as the video slides.
-// Text never leaves the slide: it shrinks to fit, and what still cannot fit is reported as overflow.
+// Image post slides, 1080×1350 (4:5, the tallest Instagram feed shape). A bold gradient cover with the product's real
+// logo and one highlighted word stops the thumb; light slides with white cards and real icons are easy to read and
+// worth saving (copy-paste prompts in a chat window, numbered steps, a ring for a percentage); the gradient ending
+// asks for the save. Text never leaves the slide: it shrinks to fit, and what still cannot fit is reported as overflow.
 import fs from 'node:fs';
 import path from 'node:path';
-import { brandBackground, escXml as esc, SLIDE_FONT_FAMILY as FAMILY, CAROUSEL_CANVAS, svgToPngAsync } from '../media/slides.js';
+import { svgToPngAsync } from '../media/slides.js';
 import { measure, fitText } from '../media/fonts.js';
 import { ffmpeg } from '../media/ffmpeg.js';
 import { sha256File } from '../core/util.js';
 import { accentWords } from './spec.js';
+import {
+  W, H, X, WIDTH, TOP, FLOOR, FLOOR_WITH_TAG, PAPER, FAMILY, esc, kindOf, defs, paperBackground, brandBackground,
+  iconSvg, iconTile, brandTile, brandsIn, iconFor, block, richBlock, bracketWords, chip, card, handleOf, header,
+  footer, sourceTag, shortDate,
+} from './visuals.js';
 
-const { w: W, h: H } = CAROUSEL_CANVAS;
-const X = 84;
-const WIDTH = W - 2 * X;
-const BOTTOM = H - 170;                       // content stays above the progress bar and footer
-const TOP_MIN = 150;
-const CENTRED = new Set(['point', 'list', 'steps', 'prompt', 'compare', 'stat']);
-
+const Y0 = TOP + 24;                                    // where a paper slide starts laying out (then centred)
+const CENTRED = new Set(['point', 'list', 'steps', 'prompt', 'compare', 'stat', 'sources']);
+const DARK = new Set(['cover', 'cta']);
 const breathe = () => new Promise((r) => setImmediate(r));
 
-function kindColors(kind, colors) {
-  if (kind === 'news') return { bg: colors.accent, fg: colors.background };
-  if (kind === 'work') return { bg: colors.success ?? colors.accent, fg: colors.background };
-  return { bg: colors.primary, fg: colors.text };
+/** Icon tile + heading in one row (list, steps, sources). */
+function headRow({ icon, text, k, y, maxSize = 58 }) {
+  const tile = 104;
+  const h = block({ text, maxSize, minSize: 40, weight: 800, color: PAPER.ink, x: X + tile + 30, maxWidth: WIDTH - tile - 30, y: 0, maxLines: 2, lh: 1.12 });
+  const rowH = Math.max(tile, h.height);
+  const hy = y + Math.round((rowH - h.height) / 2);
+  const at = block({ text, maxSize, minSize: 40, weight: 800, color: PAPER.ink, x: X + tile + 30, maxWidth: WIDTH - tile - 30, y: hy, maxLines: 2, lh: 1.12 });
+  return { svg: iconTile(icon, { x: X, y: y + Math.round((rowH - tile) / 2), size: tile, bg: k.tint, color: k.base }) + at.svg, height: rowH, overflow: at.overflow };
 }
 
-/** A block of plain text that shrinks to fit (fonts.fitText); y is its top edge. */
-function block({ text, maxSize, minSize, weight, color, y, x = X, maxWidth = WIDTH, maxLines, anchor = 'start', lh = 1.25 }) {
-  const fit = fitText(text, { maxSize, minSize, weight, maxWidth, maxLines });
-  const spans = fit.lines.map((l, i) => `<tspan x="${x}" y="${Math.round(y + fit.size * 0.82 + i * fit.size * lh)}">${esc(l)}</tspan>`).join('');
-  return {
-    svg: fit.lines.length ? `<text font-family="${FAMILY}" font-size="${fit.size}" font-weight="${weight}" fill="${color}" text-anchor="${anchor}">${spans}</text>` : '',
-    height: Math.round(fit.size * lh * (Math.max(1, fit.lines.length) - 1) + fit.size * 1.05),
-    overflow: fit.overflow,
-  };
-}
-
-/** Greedy word wrap that keeps each word's accent flag (the *starred* words of a hook). */
-function wrapWords(words, size, weight, maxWidth) {
-  const space = measure(' ', size, weight);
-  const lines = [];
-  let cur = [];
-  let curW = 0;
-  let tooWide = false;
-  for (const word of words) {
-    const ww = measure(word.w, size, weight);
-    if (ww > maxWidth) tooWide = true;
-    if (cur.length && curW + space + ww > maxWidth) {
-      lines.push(cur);
-      cur = [word];
-      curW = ww;
-    } else {
-      curW = cur.length ? curW + space + ww : ww;
-      cur.push(word);
-    }
-  }
-  if (cur.length) lines.push(cur);
-  return { lines, tooWide };
-}
-
-function accentBlock({ text, maxSize, minSize, weight, color, accent, y, x = X, maxWidth = WIDTH, maxLines, anchor = 'start', lh = 1.1 }) {
-  const words = accentWords(text);
-  let fit = null;
-  for (let size = maxSize; size >= minSize; size -= 4) {
-    const r = wrapWords(words, size, weight, maxWidth);
-    if (!r.tooWide && r.lines.length <= maxLines) {
-      fit = { size, lines: r.lines, overflow: false };
-      break;
-    }
-  }
-  if (!fit) {
-    const r = wrapWords(words, minSize, weight, maxWidth);
-    fit = { size: minSize, lines: r.lines.slice(0, maxLines), overflow: true };
-  }
-  const svg = fit.lines.map((line, i) => {
-    const spans = line.map((wd, j) => `<tspan fill="${wd.accent ? accent : color}">${esc(wd.w)}${j < line.length - 1 ? ' ' : ''}</tspan>`).join('');
-    return `<text xml:space="preserve" font-family="${FAMILY}" font-size="${fit.size}" font-weight="${weight}" x="${x}" y="${Math.round(y + fit.size * 0.82 + i * fit.size * lh)}" text-anchor="${anchor}">${spans}</text>`;
-  }).join('');
-  return { svg, height: Math.round(fit.size * lh * (fit.lines.length - 1) + fit.size * 1.05), overflow: fit.overflow };
-}
-
-function pill(label, { x, y, size, bg, fg, anchor = 'start', stroke = null }) {
-  const width = Math.round(measure(label, size, 800) + size * 1.5);
-  const height = Math.round(size * 1.8);
-  const left = anchor === 'middle' ? Math.round(x - width / 2) : anchor === 'end' ? x - width : x;
-  const border = stroke ? ` stroke="${stroke}" stroke-width="3"` : '';
-  return {
-    svg: `<rect x="${left}" y="${y}" width="${width}" height="${height}" rx="${height / 2}" fill="${bg}"${border}/>` +
-      `<text font-family="${FAMILY}" font-size="${size}" font-weight="800" fill="${fg}" x="${left + width / 2}" y="${Math.round(y + height / 2 + size * 0.36)}" text-anchor="middle">${esc(label)}</text>`,
-    width,
-    height,
-  };
-}
-
-function handleOf(settings) {
-  const ig = settings.brand.handles?.instagram;
-  return ig ? `@${String(ig).replace(/^@/, '')}` : settings.brand.name;
-}
-
-function footer(settings, colors, index, total) {
-  const y = H - 100;
-  const done = Math.max(1, Math.round((WIDTH * (index + 1)) / total));
-  return [
-    `<rect x="${X}" y="${y}" width="${WIDTH}" height="6" rx="3" fill="${colors.surface}"/>`,
-    `<rect x="${X}" y="${y}" width="${done}" height="6" rx="3" fill="${colors.accent}"/>`,
-    `<text font-family="${FAMILY}" font-size="28" font-weight="600" fill="${colors.muted}" x="${X}" y="${H - 48}">${esc(handleOf(settings))}</text>`,
-    `<text font-family="${FAMILY}" font-size="28" font-weight="700" fill="${colors.muted}" x="${W - X}" y="${H - 48}" text-anchor="end">${index + 1}/${total}</text>`,
-  ].join('');
-}
-
-/** Two overlapping rounded sheets: "copy this" (no emoji in the slide fonts). */
-function copyIcon(x, y, colors) {
-  return `<rect x="${x + 12}" y="${y}" width="34" height="40" rx="7" fill="none" stroke="${colors.accent}" stroke-width="4"/>` +
-    `<rect x="${x}" y="${y + 12}" width="34" height="40" rx="7" fill="${colors.surface}" stroke="${colors.accent}" stroke-width="4"/>`;
-}
-
-function sourceTag(slide, post, colors) {
-  const names = (slide.sourceIds ?? []).map((id) => post.sources?.find((s) => s.id === id)?.publisher).filter(Boolean);
-  if (!names.length) return '';
-  return block({ text: `Source: ${[...new Set(names)].join(', ')}`, maxSize: 28, minSize: 24, weight: 600, color: colors.muted, y: BOTTOM - 40, maxLines: 1 }).svg;
-}
-
-function shortDate(iso) {
-  const d = iso ? new Date(iso) : null;
-  return d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' }) : '';
-}
-
-// ---- one drawing function per slide type: (slide, ctx) → { svg, bottom, overflow[] } ----
+// ---- one drawing function per slide type: (slide, ctx) → { svg, top, bottom, overflow[], fixed? } ----
 const DRAW = {
-  cover(slide, { colors, post }) {
-    const kc = kindColors(post.kind, colors);
-    const badge = pill(slide.badge.toUpperCase(), { x: X, y: 150, size: 30, ...kc });
-    const hook = accentBlock({ text: slide.hook, maxSize: 116, minSize: 64, weight: 800, color: colors.text, accent: colors.accent, y: 0, maxLines: 5 });
-    const sub = slide.sub ? block({ text: slide.sub, maxSize: 44, minSize: 32, weight: 400, color: colors.muted, y: 0, maxLines: 3 }) : null;
-    const stack = hook.height + (sub ? 44 + sub.height : 0);
-    const top = Math.max(300, Math.round(300 + (BOTTOM - 140 - 300 - stack) / 2));
-    const hookAt = accentBlock({ text: slide.hook, maxSize: 116, minSize: 64, weight: 800, color: colors.text, accent: colors.accent, y: top, maxLines: 5 });
-    const subAt = slide.sub ? block({ text: slide.sub, maxSize: 44, minSize: 32, weight: 400, color: colors.muted, y: top + hook.height + 44, maxLines: 3 }) : null;
-    const swipeY = BOTTOM - 70;
-    const swipe = pill('Swipe', { x: W - X - 70, y: swipeY, size: 30, bg: colors.surface, fg: colors.text, anchor: 'end', stroke: colors.primary });
-    const ay = swipeY + swipe.height / 2;
-    const arrow = `<path d="M ${W - X - 56} ${ay} h 44 m -16 -16 l 16 16 l -16 16" stroke="${colors.accent}" stroke-width="6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`;
-    const bar = `<rect x="${X}" y="${top - 40}" width="120" height="10" rx="5" fill="${colors.accent}"/>`;
-    const bottom = top + stack;
-    return { svg: badge.svg + bar + hookAt.svg + (subAt?.svg ?? '') + swipe.svg + arrow, bottom, overflow: [hook.overflow && 'hook', sub?.overflow && 'subtitle', bottom > swipeY - 20 && 'cover text runs into the swipe cue'].filter(Boolean) };
+  cover(slide, { post }) {
+    const k = kindOf(post);
+    const logos = brandsIn([post.title, slide.hook, slide.sub].filter(Boolean).join(' '));
+    const icon = slide.icon ?? iconFor(`${slide.hook} ${slide.sub ?? ''}`, k.icon);
+    const tile = 172;
+    const words = accentWords(slide.hook);
+    const hookOpts = { words, maxSize: 108, minSize: 62, weight: 800, color: '#FFFFFF', hlColor: PAPER.ink, hlBg: PAPER.marker, maxLines: 4, lh: 1.14 };
+    const subOpts = { text: slide.sub ?? '', maxSize: 42, minSize: 32, weight: 400, color: '#FFFFFF', opacity: 0.86, maxLines: 3, lh: 1.3 };
+    const hook0 = richBlock({ ...hookOpts, y: 0 });
+    const sub0 = slide.sub ? block({ ...subOpts, y: 0 }) : null;
+    const stack = tile + 56 + 56 + 40 + hook0.height + (sub0 ? 34 + sub0.height : 0);
+    const top = Math.round(TOP + 20 + Math.max(0, (H - 250 - (TOP + 20) - stack) * 0.42));
+
+    const hero = logos.length
+      ? logos.map((slug, i) => brandTile(slug, { x: X + i * (tile + 30), y: top, size: tile })).join('')
+      : `<rect x="${X}" y="${top}" width="${tile}" height="${tile}" rx="48" fill="#FFFFFF" fill-opacity="0.12" stroke="#FFFFFF" stroke-opacity="0.35" stroke-width="3"/>` +
+        iconSvg(icon, { x: X + 38, y: top + 38, size: tile - 76, color: '#FFFFFF', stroke: 1.8 });
+    const watermark = iconSvg(icon, { x: W - 470, y: H - 760, size: 560, color: '#FFFFFF', stroke: 1.2 }).replace('<g ', '<g opacity="0.07" ');
+    const badgeY = top + tile + 56;
+    const badge = chip(String(slide.badge).toUpperCase(), { x: X, y: badgeY, size: 28, bg: '#FFFFFF', fg: k.base, icon: k.icon });
+    const hookY = badgeY + badge.height + 40;
+    const hook = richBlock({ ...hookOpts, y: hookY });
+    const sub = slide.sub ? block({ ...subOpts, y: hookY + hook.height + 34 }) : null;
+    const bottom = hookY + hook.height + (sub ? 34 + sub.height : 0);
+
+    const cueY = H - 214;
+    const cueW = Math.round(measure('Swipe karo', 30, 800) + 112);
+    const cueX = W - X - cueW;
+    const cue = `<rect x="${cueX}" y="${cueY}" width="${cueW}" height="68" rx="34" fill="#FFFFFF"/>` +
+      `<text font-family="${FAMILY}" font-size="30" font-weight="800" fill="${PAPER.ink}" x="${cueX + 34}" y="${cueY + 45}">Swipe karo</text>` +
+      iconSvg('arrow-right', { x: cueX + cueW - 70, y: cueY + 16, size: 36, color: '#5B3FE0', stroke: 2.8 });
+    return {
+      svg: watermark + hero + badge.svg + hook.svg + (sub?.svg ?? '') + cue,
+      top, bottom,
+      overflow: [hook.overflow && 'hook', sub?.overflow && 'subtitle', bottom > cueY - 24 && 'cover text runs into the swipe cue'].filter(Boolean),
+    };
   },
 
-  point(slide, { colors, post }) {
+  point(slide, { post }) {
+    const k = kindOf(post);
     // Points are numbered among themselves (01, 02…) and only when there is a series: a lone "04" reads as a mistake.
     const points = (post.slides ?? []).filter((s) => s.type === 'point');
     const n = points.length >= 2 ? points.indexOf(slide) + 1 : 0;
-    const num = n ? `<text font-family="${FAMILY}" font-size="120" font-weight="800" fill="url(#statGrad)" x="${X}" y="250">${String(n).padStart(2, '0')}</text>` : '';
-    const heading = block({ text: slide.heading, maxSize: 76, minSize: 52, weight: 800, color: colors.text, y: 300, maxLines: 3 });
-    const body = block({ text: slide.body, maxSize: 54, minSize: 36, weight: 400, color: colors.text, y: 300 + heading.height + 40, maxLines: 10, lh: 1.32 });
-    const bottom = 300 + heading.height + 40 + body.height;
-    return { svg: num + heading.svg + body.svg, fixed: sourceTag(slide, post, colors), top: num ? 150 : 236, bottom, overflow: [heading.overflow && 'heading', body.overflow && 'text'].filter(Boolean) };
+    const icon = slide.icon ?? iconFor(slide.heading, null) ?? iconFor(slide.body, 'lightbulb');
+    const tile = 132;
+    const cardY = Y0 + tile / 2;
+    const pad = 56;
+    const headY = cardY + tile / 2 + 44;
+    const heading = block({ text: slide.heading, maxSize: 72, minSize: 44, weight: 800, color: PAPER.ink, x: X + pad, maxWidth: WIDTH - 2 * pad, y: headY, maxLines: 3, lh: 1.12 });
+    const bodyY = headY + heading.height + 28;
+    const body = block({ text: slide.body, maxSize: 50, minSize: 31, weight: 400, color: PAPER.soft, x: X + pad, maxWidth: WIDTH - 2 * pad, y: bodyY, maxLines: 10, lh: 1.4 });
+    const cardH = bodyY - cardY + body.height + 60;
+    const num = n ? `<text class="pnum" font-family="${FAMILY}" font-size="76" font-weight="800" fill="url(#accentGrad)" x="${W - X - pad}" y="${cardY + 96}" text-anchor="end">${String(n).padStart(2, '0')}</text>` : '';
+    return {
+      svg: card({ y: cardY, h: cardH }) + iconTile(icon, { x: X + pad, y: Y0, size: tile, bg: k.tint, color: k.base, shadow: true }) + num + heading.svg + body.svg,
+      fixed: sourceTag(slide, post), top: Y0, bottom: cardY + cardH,
+      overflow: [heading.overflow && 'heading', body.overflow && 'text'].filter(Boolean),
+    };
   },
 
-  list(slide, { colors, post }) {
-    const heading = block({ text: slide.heading, maxSize: 72, minSize: 50, weight: 800, color: colors.text, y: 170, maxLines: 2 });
-    let y = 170 + heading.height + 60;
-    const parts = [heading.svg];
-    const overflow = heading.overflow ? ['heading'] : [];
-    for (const item of slide.items) {
-      const t = block({ text: item, maxSize: 52, minSize: 36, weight: 600, color: colors.text, x: X + 84, maxWidth: WIDTH - 84, y, maxLines: 3 });
-      const cy = y + 26;
-      parts.push(`<circle cx="${X + 26}" cy="${cy}" r="26" fill="${colors.accent}"/><path d="M ${X + 14} ${cy} l 8 9 l 17 -18" stroke="${colors.background}" stroke-width="6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`, t.svg);
+  list(slide, { post }) {
+    const k = kindOf(post);
+    const head = headRow({ icon: slide.icon ?? iconFor(slide.heading, 'list-checks'), text: slide.heading, k, y: Y0 });
+    let y = Y0 + head.height + 40;
+    const parts = [head.svg];
+    const overflow = head.overflow ? ['heading'] : [];
+    slide.items.forEach((item, i) => {
+      const tile = 80;
+      const tx = X + 30 + tile + 28;
+      const t0 = block({ text: item, maxSize: 40, minSize: 30, weight: 600, color: PAPER.ink, x: tx, maxWidth: WIDTH - (tx - X) - 34, y: 0, maxLines: 3, lh: 1.3 });
+      const cardH = Math.max(tile, t0.height) + 56;
+      const t = block({ text: item, maxSize: 40, minSize: 30, weight: 600, color: PAPER.ink, x: tx, maxWidth: WIDTH - (tx - X) - 34, y: y + Math.round((cardH - t0.height) / 2), maxLines: 3, lh: 1.3 });
+      const icon = slide.icons?.[i] ?? iconFor(item, 'circle-check');
+      parts.push(card({ y, h: cardH, rx: 30 }), iconTile(icon, { x: X + 30, y: y + Math.round((cardH - tile) / 2), size: tile, bg: k.tint, color: k.base, rx: 24 }), t.svg);
       if (t.overflow) overflow.push('list item');
-      y += t.height + 48;
-    }
-    return { svg: parts.join(''), fixed: sourceTag(slide, post, colors), top: 170, bottom: y - 48, overflow };
-  },
-
-  steps(slide, { colors }) {
-    const heading = block({ text: slide.heading, maxSize: 66, minSize: 46, weight: 800, color: colors.text, y: 170, maxLines: 2 });
-    let y = 170 + heading.height + 60;
-    const parts = [heading.svg];
-    const overflow = heading.overflow ? ['heading'] : [];
-    const centres = [];
-    slide.steps.forEach((step, i) => {
-      const t = block({ text: step, maxSize: 52, minSize: 36, weight: 600, color: colors.text, x: X + 96, maxWidth: WIDTH - 96, y: y + 4, maxLines: 3 });
-      const cy = y + 30;
-      centres.push(cy);
-      parts.push(`<circle cx="${X + 30}" cy="${cy}" r="32" fill="${colors.primary}"/><text font-family="${FAMILY}" font-size="32" font-weight="800" fill="${colors.text}" x="${X + 30}" y="${cy + 11}" text-anchor="middle">${i + 1}</text>`, t.svg);
-      if (t.overflow) overflow.push('step');
-      y += Math.max(t.height, 64) + 52;
+      y += cardH + 22;
     });
-    const line = centres.length > 1 ? `<line x1="${X + 30}" y1="${centres[0]}" x2="${X + 30}" y2="${centres.at(-1)}" stroke="${colors.primary}" stroke-width="4" stroke-dasharray="8 10" opacity="0.6"/>` : '';
-    return { svg: parts[0] + line + parts.slice(1).join(''), top: 170, bottom: y - 52, overflow };
+    return { svg: parts.join(''), fixed: sourceTag(slide, post), top: Y0, bottom: y - 22, overflow };
   },
 
-  prompt(slide, { colors }) {
-    const label = pill(slide.label, { x: X, y: 160, size: 30, bg: colors.accent, fg: colors.background });
-    const boxY = 160 + label.height + 40;
-    const inner = block({ text: slide.prompt, maxSize: 48, minSize: 32, weight: 600, color: colors.text, x: X + 48, maxWidth: WIDTH - 150, y: boxY + 56, maxLines: 11, lh: 1.3 });
-    const boxH = inner.height + 112;
-    const box = `<rect x="${X}" y="${boxY}" width="${WIDTH}" height="${boxH}" rx="28" fill="${colors.surface}" stroke="${colors.primary}" stroke-width="3"/>` +
-      copyIcon(W - X - 74, boxY + 30, colors);
-    const note = slide.note ? block({ text: slide.note, maxSize: 34, minSize: 28, weight: 400, color: colors.muted, y: boxY + boxH + 36, maxLines: 2 }) : null;
-    const bottom = boxY + boxH + (note ? 36 + note.height : 0);
-    return { svg: label.svg + box + inner.svg + (note?.svg ?? ''), top: 160, bottom, overflow: [inner.overflow && 'prompt', note?.overflow && 'note'].filter(Boolean) };
+  steps(slide, { post }) {
+    const k = kindOf(post);
+    const head = headRow({ icon: slide.icon ?? iconFor(slide.heading, 'list-checks'), text: slide.heading, k, y: Y0 });
+    let y = Y0 + head.height + 44;
+    const cards = [];
+    const overflow = head.overflow ? ['heading'] : [];
+    const d = 76;
+    slide.steps.forEach((step, i) => {
+      const cx = X + 34 + 30 + d + 26;
+      const t0 = block({ text: step, maxSize: 40, minSize: 30, weight: 600, color: PAPER.ink, x: cx, maxWidth: WIDTH - (cx - X) - 34, y: 0, maxLines: 3, lh: 1.3 });
+      const cardH = Math.max(d, t0.height) + 52;
+      const t = block({ text: step, maxSize: 40, minSize: 30, weight: 600, color: PAPER.ink, x: cx, maxWidth: WIDTH - (cx - X) - 34, y: y + Math.round((cardH - t0.height) / 2), maxLines: 3, lh: 1.3 });
+      const cy = y + cardH / 2;
+      cards.push(card({ y, h: cardH, rx: 30 }),
+        `<circle cx="${X + 34 + d / 2}" cy="${cy}" r="${d / 2}" fill="url(#accentGrad)"/>`,
+        `<text font-family="${FAMILY}" font-size="36" font-weight="800" fill="#FFFFFF" x="${X + 34 + d / 2}" y="${Math.round(cy + 13)}" text-anchor="middle">${i + 1}</text>`, t.svg);
+      if (t.overflow) overflow.push('step');
+      y += cardH + 22;
+    });
+    return { svg: head.svg + cards.join(''), top: Y0, bottom: y - 22, overflow };
   },
 
-  stat(slide, { colors, post }) {
-    const value = fitText(slide.value, { maxSize: 250, minSize: 110, weight: 800, maxWidth: WIDTH, maxLines: 1 });
-    const vy = 520;
-    const svgValue = `<text font-family="${FAMILY}" font-size="${value.size}" font-weight="800" fill="url(#statGrad)" x="${W / 2}" y="${vy}" text-anchor="middle">${esc(value.lines[0] ?? slide.value)}</text>`;
-    const label = block({ text: slide.label, maxSize: 50, minSize: 34, weight: 600, color: colors.text, x: W / 2, y: vy + 70, maxLines: 4, anchor: 'middle', lh: 1.3 });
-    return { svg: svgValue + label.svg, fixed: sourceTag(slide, post, colors), top: vy - Math.round(value.size * 0.74), bottom: vy + 70 + label.height, overflow: [value.overflow && 'number', label.overflow && 'label'].filter(Boolean) };
+  prompt(slide, { post }) {
+    const k = kindOf(post);
+    const label = chip(slide.label, { x: X, y: Y0, size: 28, bg: k.tint, fg: k.base, icon: slide.icon ?? 'sparkles' });
+    const winY = Y0 + label.height + 30;
+    const bar = 80;
+    const bubX = X + 36;
+    const bubW = WIDTH - 72;
+    const textX = bubX + 34;
+    const words = bracketWords(slide.prompt);
+    const opts = { words, maxSize: 40, minSize: 28, weight: 600, color: PAPER.ink, hlColor: '#5B3FE0', maxWidth: bubW - 68, maxLines: 11, lh: 1.4, step: 2 };
+    const t0 = richBlock({ ...opts, x: textX, y: 0 });
+    const bubY = winY + bar + 30;
+    const bubH = t0.height + 64;
+    const t = richBlock({ ...opts, x: textX, y: bubY + 32 });
+    const winH = bar + 30 + bubH + 36;
+    const copy = chip('Copy', { x: W - X - 28, y: winY + 18, size: 22, bg: '#EEE9FF', fg: '#5B3FE0', icon: 'copy', anchor: 'end' });
+    const window = card({ y: winY, h: winH, rx: 34 }) +
+      ['#FF5F57', '#FEBC2E', '#28C840'].map((c, i) => `<circle cx="${X + 42 + i * 30}" cy="${winY + bar / 2}" r="9" fill="${c}"/>`).join('') +
+      `<text font-family="${FAMILY}" font-size="24" font-weight="700" fill="${PAPER.winTitle}" x="${X + 150}" y="${winY + bar / 2 + 8}">AI Chat · Prompt</text>` +
+      copy.svg + `<line x1="${X}" y1="${winY + bar}" x2="${X + WIDTH}" y2="${winY + bar}" stroke="${PAPER.line}" stroke-width="2"/>` +
+      `<rect x="${bubX}" y="${bubY}" width="${bubW}" height="${bubH}" rx="28" fill="#F1EDFF"/>`;
+    let bottom = winY + winH;
+    let note = '';
+    let noteOverflow = false;
+    if (slide.note) {
+      const nb = block({ text: slide.note, maxSize: 30, minSize: 26, weight: 600, color: PAPER.soft, x: X + 50, maxWidth: WIDTH - 50, y: bottom + 30, maxLines: 2, lh: 1.3 });
+      note = iconSvg('lightbulb', { x: X, y: bottom + 28, size: 36, color: '#B45309', stroke: 2.2 }) + nb.svg;
+      noteOverflow = nb.overflow;
+      bottom += 30 + nb.height;
+    }
+    return { svg: label.svg + window + t.svg + note, top: Y0, bottom, overflow: [t.overflow && 'prompt', noteOverflow && 'note'].filter(Boolean) };
   },
 
-  compare(slide, { colors }) {
-    let y = 170;
+  stat(slide, { post }) {
+    const k = kindOf(post);
+    const pct = /^(\d{1,3}(?:\.\d+)?)\s?%$/.exec(String(slide.value).trim());
+    const overflow = [];
+    if (pct && Number(pct[1]) <= 100) {
+      const r = 200;
+      const cx = W / 2;
+      const cy = Y0 + r + 30;
+      const len = 2 * Math.PI * r;
+      const v = fitText(slide.value, { maxSize: 150, minSize: 90, weight: 800, maxWidth: 2 * r - 110, maxLines: 1 });
+      const ring = `<circle cx="${cx}" cy="${cy}" r="${r + 34}" fill="#FFFFFF" filter="url(#shadow)"/>` +
+        `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${PAPER.line}" stroke-width="42"/>` +
+        `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="url(#accentGrad)" stroke-width="42" stroke-linecap="round" stroke-dasharray="${Math.round((len * Number(pct[1])) / 100)} ${Math.round(len)}" transform="rotate(-90 ${cx} ${cy})"/>` +
+        `<text font-family="${FAMILY}" font-size="${v.size}" font-weight="800" fill="${PAPER.ink}" x="${cx}" y="${Math.round(cy + v.size * 0.36)}" text-anchor="middle">${esc(v.lines[0] ?? slide.value)}</text>`;
+      const label = block({ text: slide.label, maxSize: 44, minSize: 30, weight: 600, color: PAPER.ink, x: cx, y: cy + r + 34 + 50, maxWidth: WIDTH - 60, maxLines: 4, anchor: 'middle', lh: 1.3 });
+      if (v.overflow) overflow.push('number');
+      if (label.overflow) overflow.push('label');
+      return { svg: ring + label.svg, fixed: sourceTag(slide, post), top: Y0 - 4, bottom: cy + r + 34 + 50 + label.height, overflow };
+    }
+    const icon = slide.icon ?? iconFor(slide.label, 'chart-column');
+    const v = fitText(slide.value, { maxSize: 210, minSize: 100, weight: 800, maxWidth: WIDTH - 120, maxLines: 1 });
+    const tile = 120;
+    const vy = Y0 + tile + 40 + Math.round(v.size * 0.8);
+    const label = block({ text: slide.label, maxSize: 44, minSize: 30, weight: 600, color: PAPER.soft, x: W / 2, y: vy + 44, maxWidth: WIDTH - 120, maxLines: 4, anchor: 'middle', lh: 1.3 });
+    const cardH = vy + 44 + label.height + 60 - Y0 - tile / 2;
+    if (v.overflow) overflow.push('number');
+    if (label.overflow) overflow.push('label');
+    return {
+      svg: card({ y: Y0 + tile / 2, h: cardH }) + iconTile(icon, { x: W / 2 - tile / 2, y: Y0, size: tile, bg: k.tint, color: k.base, shadow: true }) +
+        `<text font-family="${FAMILY}" font-size="${v.size}" font-weight="800" fill="url(#accentGrad)" x="${W / 2}" y="${vy}" text-anchor="middle">${esc(v.lines[0] ?? slide.value)}</text>` + label.svg,
+      fixed: sourceTag(slide, post), top: Y0, bottom: Y0 + tile / 2 + cardH, overflow,
+    };
+  },
+
+  compare(slide) {
+    let y = Y0;
     const parts = [];
     const overflow = [];
     if (slide.heading) {
-      const h = block({ text: slide.heading, maxSize: 62, minSize: 44, weight: 800, color: colors.text, y, maxLines: 2 });
+      const h = block({ text: slide.heading, maxSize: 58, minSize: 42, weight: 800, color: PAPER.ink, y, maxLines: 2, lh: 1.14 });
       parts.push(h.svg);
       if (h.overflow) overflow.push('heading');
-      y += h.height + 50;
+      y += h.height + 40;
     }
-    const card = (labelText, body, tone) => {
-      const lab = pill(labelText, { x: X + 36, y: y + 32, size: 28, bg: tone, fg: colors.background });
-      const t = block({ text: body, maxSize: 50, minSize: 34, weight: 600, color: colors.text, x: X + 36, maxWidth: WIDTH - 72, y: y + 32 + lab.height + 26, maxLines: 4 });
-      const hgt = 32 + lab.height + 26 + t.height + 40;
-      parts.push(`<rect x="${X}" y="${y}" width="${WIDTH}" height="${hgt}" rx="26" fill="${colors.surface}" stroke="${tone}" stroke-width="3"/>`, lab.svg, t.svg);
+    const box = (labelText, body, tone, border, icon, weight) => {
+      const pad = 40;
+      const lab = block({ text: labelText.toUpperCase(), maxSize: 26, minSize: 22, weight: 800, color: tone, x: X + pad + 60, maxWidth: WIDTH - 2 * pad - 60, y: y + pad + 6, maxLines: 1 });
+      const t = block({ text: body, maxSize: 42, minSize: 30, weight, color: PAPER.ink, x: X + pad, maxWidth: WIDTH - 2 * pad, y: y + pad + 64, maxLines: 4, lh: 1.32 });
+      const hgt = pad + 64 + t.height + pad;
+      parts.push(card({ y, h: hgt, rx: 32, stroke: border }), iconSvg(icon, { x: X + pad, y: y + pad - 4, size: 46, color: tone, stroke: 2.4 }), lab.svg, t.svg);
       if (t.overflow) overflow.push(labelText);
       y += hgt;
     };
-    card(slide.beforeLabel ?? 'Pehle', slide.before, colors.danger ?? colors.muted);
-    parts.push(`<path d="M ${W / 2} ${y + 16} v 40 m -18 -18 l 18 18 l 18 -18" stroke="${colors.accent}" stroke-width="6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`);
-    y += 72;
-    card(slide.afterLabel ?? 'AI ke saath', slide.after, colors.success ?? colors.accent);
-    return { svg: parts.join(''), top: 170, bottom: y, overflow };
+    box(slide.beforeLabel ?? 'Pehle', slide.before, PAPER.danger, '#F6C9CA', 'circle-x', 600);
+    parts.push(`<circle cx="${W / 2}" cy="${y + 46}" r="34" fill="#7C5CFF"/>`, iconSvg('arrow-down', { x: W / 2 - 18, y: y + 28, size: 36, color: '#FFFFFF', stroke: 2.8 }));
+    y += 92;
+    box(slide.afterLabel ?? 'AI ke saath', slide.after, PAPER.success, '#BDE7CC', 'circle-check', 700);
+    return { svg: parts.join(''), top: Y0, bottom: y, overflow };
   },
 
-  cta(slide, { colors, settings }) {
-    const cx = W / 2;
-    const icon = `<path d="M ${cx - 70} 250 h 140 a 14 14 0 0 1 14 14 v 210 l -84 -60 l -84 60 v -210 a 14 14 0 0 1 14 -14 z" fill="${colors.accent}"/>`;
-    const head = block({ text: slide.headline, maxSize: 84, minSize: 56, weight: 800, color: colors.text, x: cx, y: 560, maxLines: 3, anchor: 'middle', lh: 1.15 });
-    const sub = slide.sub ? block({ text: slide.sub, maxSize: 42, minSize: 30, weight: 400, color: colors.muted, x: cx, y: 560 + head.height + 36, maxLines: 3, anchor: 'middle' }) : null;
-    let chipsY = 560 + head.height + 36 + (sub ? sub.height + 60 : 30);
-    const labels = ['Save', 'Share', `Follow ${handleOf(settings)}`];
-    const widths = labels.map((l) => Math.round(measure(l, 30, 800) + 30 * 1.5));
-    const totalW = widths.reduce((a, b) => a + b, 0) + 24 * (labels.length - 1);
-    let x = Math.round(cx - totalW / 2);
-    const chips = labels.map((l, i) => {
-      const p = pill(l, { x, y: chipsY, size: 30, bg: i === 0 ? colors.primary : colors.surface, fg: colors.text, stroke: i === 0 ? null : colors.primary });
-      x += widths[i] + 24;
-      return p.svg;
-    }).join('');
-    chipsY += 54;
-    // Every post says it was made with AI, on the picture itself (a caption can be cut off or cropped away).
-    const label = block({ text: 'AI ki madad se banaya', maxSize: 26, minSize: 24, weight: 600, color: colors.muted, x: cx, y: BOTTOM - 40, maxLines: 1, anchor: 'middle' });
-    return { svg: icon + head.svg + (sub?.svg ?? '') + chips, fixed: label.svg, bottom: chipsY, overflow: [head.overflow && 'headline', sub?.overflow && 'subtitle', totalW > WIDTH && 'buttons'].filter(Boolean) };
-  },
-
-  sources(slide, { colors, post }) {
-    const heading = block({ text: 'Sources', maxSize: 66, minSize: 66, weight: 800, color: colors.text, y: 170, maxLines: 1 });
-    let y = 170 + heading.height + 50;
-    const parts = [heading.svg];
+  sources(slide, { post }) {
+    const k = kindOf(post);
+    const head = headRow({ icon: 'newspaper', text: 'Sources', k, y: Y0, maxSize: 60 });
+    let y = Y0 + head.height + 40;
+    const parts = [head.svg];
     const overflow = [];
     for (const s of post.sources ?? []) {
-      parts.push(`<text font-family="${FAMILY}" font-size="32" font-weight="700" fill="${colors.accent}" x="${X}" y="${y + 30}">${esc(s.publisher)}${s.publishedAt ? ` · ${esc(shortDate(s.publishedAt))}` : ''}</text>`);
-      const t = block({ text: s.title, maxSize: 36, minSize: 28, weight: 400, color: colors.text, y: y + 50, maxLines: 3 });
-      parts.push(t.svg);
-      if (t.overflow) overflow.push('source title');
-      y += 50 + t.height + 44;
+      const pad = 40;
+      const title = block({ text: s.title, maxSize: 36, minSize: 28, weight: 400, color: PAPER.ink, x: X + pad, maxWidth: WIDTH - 2 * pad, y: y + pad + 54, maxLines: 3, lh: 1.3 });
+      const hgt = pad + 54 + title.height + pad;
+      parts.push(card({ y, h: hgt, rx: 30 }),
+        `<text font-family="${FAMILY}" font-size="30" font-weight="800" fill="#5B3FE0" x="${X + pad}" y="${y + pad + 30}">${esc(s.publisher)}<tspan fill="${PAPER.muted}" font-weight="600">${s.publishedAt ? ` · ${esc(shortDate(s.publishedAt))}` : ''}</tspan></text>`,
+        title.svg);
+      if (title.overflow) overflow.push('source title');
+      y += hgt + 22;
     }
-    const note = block({ text: 'AI ki madad se likha · sources check kiye', maxSize: 28, minSize: 24, weight: 600, color: colors.muted, y: BOTTOM - 40, maxLines: 2 });
-    return { svg: parts.join(''), fixed: note.svg, bottom: y - 44, overflow };
+    const note = 'AI ki madad se likha · sources check kiye';
+    const fixed = iconSvg('sparkles', { x: X, y: H - 200, size: 34, color: '#7C5CFF', stroke: 2.2 }) +
+      `<text font-family="${FAMILY}" font-size="26" font-weight="700" fill="${PAPER.soft}" x="${X + 46}" y="${H - 174}">${esc(note)}</text>`;
+    return { svg: parts.join(''), fixed, top: Y0, bottom: y - 22, overflow };
+  },
+
+  cta(slide, { settings }) {
+    const cx = W / 2;
+    const barW = 780;
+    const barX = cx - barW / 2;
+    const barY = TOP + 70;
+    const actions = ['heart', 'message-circle', 'send'].map((n, i) => iconSvg(n, { x: barX + 56 + i * 112, y: barY + 46, size: 64, color: '#FFFFFF', stroke: 2 })).join('');
+    const save = `<circle cx="${barX + barW - 98}" cy="${barY + 78}" r="62" fill="${PAPER.marker}"/>` +
+      iconSvg('bookmark', { x: barX + barW - 98 - 34, y: barY + 44, size: 68, color: PAPER.ink, stroke: 2, fill: PAPER.ink });
+    const bar = `<rect x="${barX}" y="${barY}" width="${barW}" height="156" rx="44" fill="#FFFFFF" fill-opacity="0.12" stroke="#FFFFFF" stroke-opacity="0.3" stroke-width="3"/>` + actions + save;
+    const headY = barY + 156 + 80;
+    const head = block({ text: slide.headline, maxSize: 80, minSize: 52, weight: 800, color: '#FFFFFF', x: cx, y: headY, maxLines: 3, anchor: 'middle', lh: 1.14 });
+    const sub = slide.sub ? block({ text: slide.sub, maxSize: 40, minSize: 30, weight: 400, color: '#FFFFFF', opacity: 0.86, x: cx, y: headY + head.height + 30, maxWidth: WIDTH - 40, maxLines: 3, anchor: 'middle', lh: 1.3 }) : null;
+    const followY = headY + head.height + 30 + (sub ? sub.height + 56 : 26);
+    const follow = chip(`Follow ${handleOf(settings)}`, { x: cx, y: followY, size: 32, bg: '#FFFFFF', fg: PAPER.ink, icon: 'user-plus', anchor: 'middle' });
+    // Every post says it was made with AI, on the picture itself (a caption can be cut off or cropped away).
+    const ai = 'AI ki madad se banaya';
+    const aiW = measure(ai, 26, 700) + 46;
+    const fixed = iconSvg('sparkles', { x: Math.round(cx - aiW / 2), y: H - 204, size: 32, color: '#FFFFFF', stroke: 2.2 }).replace('<g ', '<g opacity="0.8" ') +
+      `<text font-family="${FAMILY}" font-size="26" font-weight="700" fill="#FFFFFF" fill-opacity="0.8" x="${Math.round(cx - aiW / 2 + 46)}" y="${H - 178}">${ai}</text>`;
+    const bottom = followY + follow.height;
+    return { svg: bar + head.svg + (sub?.svg ?? '') + follow.svg, fixed, top: barY, bottom, overflow: [head.overflow && 'headline', sub?.overflow && 'subtitle', follow.width > WIDTH && 'follow button'].filter(Boolean) };
   },
 };
 
@@ -285,18 +285,20 @@ export function renderSlideSvg({ slide, post, settings, index, total }) {
   const colors = settings.brand.colors;
   const draw = DRAW[slide.type];
   if (!draw) throw new Error(`Unknown image post slide type ${slide.type}`);
+  const dark = DARK.has(slide.type);
   const res = draw(slide, { colors, post, settings, index, total });
   const overflow = [...res.overflow];
-  const floor = res.fixed ? BOTTOM - 60 : BOTTOM;                // keep clear of a source line at the bottom
+  const floor = res.fixed ? FLOOR_WITH_TAG : FLOOR;
   if (res.bottom > floor) overflow.push('content taller than the slide');
   let body = res.svg;
   if (CENTRED.has(slide.type) && res.bottom < floor) {
-    // Short content sits at the optical centre of the slide, not glued to the top (a half-empty slide looks unfinished).
-    const target = TOP_MIN + (floor - TOP_MIN) * 0.46;
-    const dy = Math.round(Math.min(floor - res.bottom, Math.max(TOP_MIN - res.top, target - (res.top + res.bottom) / 2)));
+    // Short content sits a little above the middle of the free space, not glued to the top.
+    const dy = Math.round(Math.max(0, (floor - res.bottom) * 0.45));
     if (dy > 0) body = `<g transform="translate(0 ${dy})">${res.svg}</g>`;
   }
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${brandBackground(colors, CAROUSEL_CANVAS)}${body}${res.fixed ?? ''}${footer(settings, colors, index, total)}</svg>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${defs(colors)}` +
+    `${dark ? brandBackground() : paperBackground()}${header({ settings, post, dark, showKind: !dark })}${body}${res.fixed ?? ''}` +
+    `${footer({ index, total, dark, cue: slide.type !== 'cover' })}</svg>`;
   return { svg, overflow };
 }
 

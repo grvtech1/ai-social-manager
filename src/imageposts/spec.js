@@ -2,6 +2,7 @@
 // anything is drawn or stored. Slides are READ, not heard: one idea per slide, short lines, and a
 // news fact always carries the source it came from.
 import { z } from 'zod';
+import { ICON_NAMES } from './icons.js';
 
 export const IMAGE_POST_KINDS = Object.freeze(['news', 'daily', 'work']);
 export const MIN_SLIDES = 4;
@@ -20,14 +21,16 @@ const slideLine = (max) => z.string().trim().min(1).max(max)
   .refine((s) => !LINK.test(s), 'contains a link (links do not work on an image; sources go in the caption)');
 const optLine = (max) => slideLine(max).nullish();
 const sourceIds = z.array(z.string().regex(/^s\d{1,2}$/)).max(4).default([]);
+// A real icon from the app's own set (src/imageposts/icons.js); none = the slide picks one from its words.
+const icon = z.enum(ICON_NAMES).nullish();
 
 const slideSchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('cover'), badge: slideLine(18), hook: slideLine(80), sub: optLine(110) }),
-  z.object({ type: z.literal('point'), heading: slideLine(60), body: slideLine(240), sourceIds }),
-  z.object({ type: z.literal('list'), heading: slideLine(60), items: z.array(slideLine(80)).min(2).max(4), sourceIds }),
-  z.object({ type: z.literal('steps'), heading: slideLine(60), steps: z.array(slideLine(70)).min(2).max(4) }),
-  z.object({ type: z.literal('prompt'), label: slideLine(40), prompt: slideLine(320), note: optLine(100) }),
-  z.object({ type: z.literal('stat'), value: slideLine(14), label: slideLine(100), sourceIds }),
+  z.object({ type: z.literal('cover'), badge: slideLine(18), hook: slideLine(80), sub: optLine(110), icon }),
+  z.object({ type: z.literal('point'), heading: slideLine(60), body: slideLine(240), sourceIds, icon }),
+  z.object({ type: z.literal('list'), heading: slideLine(60), items: z.array(slideLine(80)).min(2).max(4), sourceIds, icon, icons: z.array(z.enum(ICON_NAMES)).max(4).nullish() }),
+  z.object({ type: z.literal('steps'), heading: slideLine(60), steps: z.array(slideLine(70)).min(2).max(4), icon }),
+  z.object({ type: z.literal('prompt'), label: slideLine(40), prompt: slideLine(320), note: optLine(100), icon }),
+  z.object({ type: z.literal('stat'), value: slideLine(14), label: slideLine(100), sourceIds, icon }),
   z.object({ type: z.literal('compare'), heading: optLine(60), beforeLabel: optLine(20), before: slideLine(110), afterLabel: optLine(20), after: slideLine(110) }),
   z.object({ type: z.literal('cta'), headline: slideLine(60), sub: optLine(100) }),
 ]);

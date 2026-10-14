@@ -84,6 +84,17 @@ test('limits: 4 to 8 slides, at most 5 hashtags, a caption Instagram accepts', (
   assert.equal(validateImagePost({ ...p, caption: 'x'.repeat(2201) }).ok, false);
 });
 
+test('a slide may name an icon only from the app\'s own set; old posts without icons stay valid', () => {
+  const p = newsPost();
+  const withIcon = { ...p, slides: p.slides.map((s) => (s.type === 'point' ? { ...s, icon: 'rocket' } : s)) };
+  const ok = validateImagePost(withIcon);
+  assert.equal(ok.ok, true, JSON.stringify(ok.issues));
+  assert.equal(ok.value.slides[1].icon, 'rocket');
+  const bad = { ...p, slides: p.slides.map((s) => (s.type === 'point' ? { ...s, icon: 'not-an-icon' } : s)) };
+  assert.equal(validateImagePost(bad).ok, false);
+  assert.equal(validateImagePost(p).ok, true);
+});
+
 test('a caption never carries a link (Instagram does not make it clickable; the source is named instead)', () => {
   const p = newsPost();
   for (const caption of [`${p.caption} Padho: https://blog.google/x`, `${p.caption} Details www.example.com par`]) {

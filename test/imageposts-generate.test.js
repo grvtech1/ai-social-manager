@@ -108,6 +108,21 @@ test('an invalid AI answer is retried once with the problems; a second bad answe
   await assert.rejects(writeImagePostSpec({ db, secrets, settings, post, callAi: alwaysBad, aiReady: true }), /not valid/);
 });
 
+test('the AI is asked for icons from the app\'s list; a name the app does not have is dropped, not an error', async () => {
+  const post = prepareImagePost(db, settings, { kind: 'work', theme: 'email reply' });
+  const good = goodAi('work');
+  const slides = good.slides.map((s, i) => (i === 1 ? { ...s, icon: 'mail' } : i === 2 ? { ...s, icon: 'unicorn-laser' } : s));
+  let asked = null;
+  const callAi = async (args) => {
+    asked = args.system;
+    return { data: { ...good, slides }, provider: 'fake', model: 'f', usd: 0 };
+  };
+  const { spec } = await writeImagePostSpec({ db, secrets, settings, post, callAi, aiReady: true });
+  assert.match(asked, /icon: .*from this exact list: .*\bmail\b/);
+  assert.equal(spec.slides[1].icon, 'mail');
+  assert.equal(spec.slides[2].icon, undefined);
+});
+
 test('without AI: a news post is built from the evidence; a use-case post asks for the free AI key', async () => {
   db.run(`UPDATE image_posts SET state = 'rejected'`);
   const news = prepareImagePost(db, settings, { kind: 'news', topicId: tGemini });
