@@ -234,6 +234,8 @@ export const settingsSchema = z.object({
     maxWaitingForReview: z.number().int().min(1).max(20),
     // 'free' = only the free AIs (Gemini, then GitHub Models) write posts, whatever the main AI is (the ₹0 rule).
     ai: z.enum(['free', 'main']),
+    // His real cut-out photo (an asset of kind creator_cutout): a small round photo on every slide, and big on covers.
+    creator: z.object({ assetId: z.string().regex(/^ast_[0-9a-z]{6,40}$/).nullable(), onCover: z.boolean() }),
   }),
   // Presenter (split screen): your photo or camera clip on top, the clip half below.
   presenter: z.object({

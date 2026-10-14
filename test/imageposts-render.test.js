@@ -10,6 +10,8 @@ import { newId } from '../src/core/util.js';
 import { renderSlideSvg, slidesForPost, renderImagePost } from '../src/imageposts/render.js';
 import { PAPER, brandsIn, iconFor } from '../src/imageposts/visuals.js';
 import { BRANDS, ICONS } from '../src/imageposts/icons.js';
+import { creatorAvatar, imageInfo } from '../src/imageposts/media.js';
+import { svgToPng } from '../src/media/slides.js';
 
 const db = freshDb('imageposts-render');
 const settings = settingsFor(db);
@@ -103,6 +105,62 @@ test('point slides are numbered among themselves, and only when there are two or
   const series = { ...post, kind: 'work', sources: [], slides: [cover, p1, p2, cta] };
   assert.equal(big(renderSlideSvg({ slide: p1, post: series, settings, index: 1, total: 4 }).svg), '01');
   assert.equal(big(renderSlideSvg({ slide: p2, post: series, settings, index: 2, total: 4 }).svg), '02');
+});
+
+/** A small real PNG under data/uploads, drawn by resvg (transparent where nothing is drawn). */
+function pngFile(name, w, h, body) {
+  fs.mkdirSync(paths.uploads, { recursive: true });
+  const file = path.join(paths.uploads, name);
+  fs.writeFileSync(file, svgToPng(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">${body}</svg>`));
+  return file;
+}
+
+test('his photo: small and round in every header, his cut-out big on the cover with the news date and source', async () => {
+  const file = pngFile('creator-test.png', 300, 600, '<circle cx="150" cy="160" r="70" fill="#C68642"/><rect x="40" y="250" width="220" height="350" rx="40" fill="#8B1E2D"/>');
+  const info = imageInfo(file);
+  assert.equal(info.mime, 'image/png');
+  const creator = { file, mime: info.mime, width: info.width, height: info.height, face: { cx: 150, cy: 160, h: 140 }, onCover: true };
+  const avatar = await creatorAvatar(creator, settings.brand.colors);
+  assert.match(avatar, /^data:image\/png;base64,/);
+  const slides = slidesForPost(post);
+  const cover = renderSlideSvg({ slide: slides[0], post, settings, index: 0, total: slides.length, creator, avatar });
+  assert.deepEqual(cover.overflow, []);
+  assert.equal((cover.svg.match(/<image /g) ?? []).length, 2, 'his cut-out and the header photo');
+  assert.match(cover.svg, /12 Oct 2026/);
+  assert.match(cover.svg, /Source: Google/);
+  const inner = renderSlideSvg({ slide: slides[1], post, settings, index: 1, total: slides.length, creator, avatar });
+  assert.equal((inner.svg.match(/<image /g) ?? []).length, 1, 'inside: only the header photo');
+  const off = renderSlideSvg({ slide: slides[0], post, settings, index: 0, total: slides.length, creator: { ...creator, onCover: false }, avatar });
+  assert.equal((off.svg.match(/<image /g) ?? []).length, 1, 'photo off on covers: header only');
+  const useCase = { ...post, kind: 'work', sources: [], slides: [slides[0], post.slides[4], post.slides.at(-1)] };
+  assert.match(renderSlideSvg({ slide: slides[0], post: useCase, settings, index: 0, total: 3 }).svg, /Ready prompt andar hai/);
+});
+
+test('starred words in a text get the highlighter, and no star is printed', () => {
+  const s = { type: 'point', heading: 'Kisko milega?', body: 'Abhi *sirf paid users* ke liye, baaki sab ko baad mein.', sourceIds: ['s1'] };
+  const { svg, overflow } = renderSlideSvg({ slide: s, post, settings, index: 1, total: 9 });
+  assert.deepEqual(overflow, []);
+  assert.ok(svg.includes(`fill="${PAPER.highlight}"`));
+  assert.match(svg, /<tspan fill="#16132D">sirf /);
+  assert.ok(!svg.includes('*sirf'));
+});
+
+test('his screenshot: a phone frame when tall, a browser window when wide; unchecked or missing is reported', () => {
+  const tall = pngFile('shot-tall.png', 400, 860, '<rect width="400" height="860" fill="#EEEEEE"/>');
+  const wide = pngFile('shot-wide.png', 1200, 700, '<rect width="1200" height="700" fill="#DDDDDD"/>');
+  const shots = {
+    ast_tall000001: { file: tall, ...imageInfo(tall), privacyChecked: true },
+    ast_wide000001: { file: wide, ...imageInfo(wide), privacyChecked: false },
+  };
+  const t = renderSlideSvg({ slide: { type: 'shot', assetId: 'ast_tall000001', heading: 'Mere account mein', caption: 'Model picker mein *Argon*' }, post, settings, index: 2, total: 9, shots });
+  assert.deepEqual(t.overflow, []);
+  assert.match(t.svg, /rx="58" fill="#0F0D1A"/);
+  assert.match(t.svg, /<image href="data:image\/png;base64,/);
+  const w = renderSlideSvg({ slide: { type: 'shot', assetId: 'ast_wide000001', heading: null, caption: null }, post, settings, index: 2, total: 9, shots });
+  assert.match(w.svg, /#FF5F57/);
+  assert.ok(w.overflow.includes('screenshot not checked for personal details'));
+  const gone = renderSlideSvg({ slide: { type: 'shot', assetId: 'ast_gone000001', heading: null, caption: null }, post, settings, index: 2, total: 9, shots });
+  assert.ok(gone.overflow.includes('screenshot missing'));
 });
 
 test('every kind says on its last slide that AI helped make it', () => {

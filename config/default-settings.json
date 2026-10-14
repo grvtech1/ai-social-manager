@@ -314,7 +314,11 @@
       "daily"
     ],
     "maxWaitingForReview": 3,
-    "ai": "free"
+    "ai": "free",
+    "creator": {
+      "assetId": null,
+      "onCover": true
+    }
   },
   "presenter": {
     "defaultMode": "none",

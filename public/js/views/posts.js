@@ -60,15 +60,19 @@ function newPostForm(options) {
     </div>`;
 }
 
-function dailyForm(daily) {
+function dailyForm(daily, creator) {
   const perDay = [0, 1, 2, 3].map((n) => ({ value: String(n), label: n ? `${n} per day` : 'Off' }));
   const ai = [{ value: 'free', label: 'Free AI only (Gemini) · ₹0' }, { value: 'main', label: 'Main AI from Setup (may cost money)' }];
   return html`
     <details class="card">
-      <summary><strong>Daily drafts</strong> <span class="small muted">· ${daily.perDay ? `${daily.perDay} per day, waiting here for your review` : 'off'} · written by ${daily.ai === 'main' ? 'the main AI' : 'the free AI'}</span></summary>
+      <summary><strong>Post settings</strong> <span class="small muted">· daily drafts ${daily.perDay ? `${daily.perDay} per day` : 'off'} · written by ${daily.ai === 'main' ? 'the main AI' : 'the free AI'} · your photo ${creator?.set ? (creator.onCover ? 'on covers' : 'in headers only') : 'not chosen'}</span></summary>
       <form class="daily-form">
         ${field({ label: 'Drafts made every morning', name: 'perDay', type: 'select', value: String(daily.perDay), options: perDay, help: `Nothing is ever posted by itself. No new draft while ${daily.maxWaiting} already wait.` })}
         ${field({ label: 'Posts are written by', name: 'ai', type: 'select', value: daily.ai, options: ai, help: 'Daily drafts run only with a free AI.' })}
+        ${creator?.set ? html`
+          <div class="row creator-row"><img class="creator-thumb" src="${creator.photo}" alt="Your photo for posts">
+            ${field({ label: 'Show my photo big on covers (it is always small in the slide header)', name: 'onCover', type: 'checkbox', value: creator.onCover })}</div>` : html`
+          <p class="small muted">Your photo for posts is not chosen yet: a real cut-out of you makes covers look like a creator's, not a template.</p>`}
         <button class="btn" type="submit">Save</button>
       </form>
     </details>`;
@@ -142,20 +146,23 @@ function listView(posts) {
 
 function slideEditor(d) {
   const lines = (v) => (Array.isArray(v) ? v.join('\n') : v ?? '');
-  const LABELS = { badge: 'Badge', hook: 'Hook (*star* one word)', sub: 'Sub line', heading: 'Heading', body: 'Text', items: 'Items (one per line)', steps: 'Steps (one per line)', label: 'Label', prompt: 'Prompt', note: 'Note', value: 'Number', headline: 'Headline', beforeLabel: 'Before label', before: 'Before', afterLabel: 'After label', after: 'After' };
-  return html`<form class="slide-edit">${d.spec.slides.map((s, i) => html`
-    <fieldset><legend>Slide ${i + 1} · ${s.type}</legend>
+  const LABELS = { badge: 'Badge', hook: 'Hook (*star* the key word)', sub: 'Sub line', heading: 'Heading', body: 'Text', items: 'Items (one per line)', steps: 'Steps (one per line)', label: 'Label', prompt: 'Prompt', note: 'Note', value: 'Number', headline: 'Headline', beforeLabel: 'Before label', before: 'Before', afterLabel: 'After label', after: 'After', caption: 'Caption' };
+  return html`<form class="slide-edit">
+    <p class="small muted">Put *stars* around 1–2 key words in a text: they get a yellow highlighter on the slide.</p>
+    ${d.spec.slides.map((s, i) => html`
+    <fieldset><legend>Slide ${i + 1} · ${s.type === 'shot' ? 'your screenshot' : s.type}</legend>
       ${Object.keys(LABELS).filter((k) => k in s).map((k) => field({
         label: LABELS[k], name: `${i}.${k}`, value: lines(s[k]),
         type: ['body', 'prompt', 'items', 'steps', 'before', 'after'].includes(k) ? 'textarea' : 'text',
       }))}
+      ${s.type === 'shot' ? field({ label: 'Remove this screenshot slide', name: `${i}.remove`, type: 'checkbox', value: false }) : ''}
     </fieldset>`)}
     <button class="btn primary" type="submit">Save and draw again</button></form>`;
 }
 
 function readSlides(form, d) {
   const values = readForm(form);                    // names "0.hook" come back nested: { 0: { hook } }
-  return d.spec.slides.map((s, i) => {
+  return d.spec.slides.map((s, i) => ({ s, i })).filter(({ i }) => values[String(i)]?.remove !== true).map(({ s, i }) => {
     const next = { ...s };
     for (const k of Object.keys(s)) {
       const v = values[String(i)]?.[k];
@@ -165,6 +172,23 @@ function readSlides(form, d) {
     }
     return next;
   });
+}
+
+/** Add his real screenshot as a slide: upload, his "no personal details" tick, then the slide (drawn again). */
+function shotForm(d) {
+  const after = d.spec.slides.slice(0, -1).map((s, i) => ({ value: String(i), label: `After slide ${i + 1}${i === 0 ? ' (cover)' : ''}` }));
+  return html`
+    <details class="card">
+      <summary><strong>Add a real screenshot</strong> <span class="small muted">· proof people trust: the real app screen, in a phone frame</span></summary>
+      <form class="shot-form">
+        <label class="field"><span>Screenshot (PNG or JPG)</span><input type="file" name="file" accept="image/png,image/jpeg" required></label>
+        ${field({ label: 'Heading (optional)', name: 'heading', value: '', help: 'E.g. "Mere account mein aisa dikh raha hai"' })}
+        ${field({ label: 'Caption under it (optional)', name: 'caption', value: '' })}
+        ${field({ label: 'Where', name: 'after', type: 'select', value: String(Math.min(1, after.length - 1)), options: after })}
+        ${field({ label: 'I checked: no email, phone number, name, chat or other personal detail shows in it', name: 'checked', type: 'checkbox', value: false })}
+        <button class="btn primary" type="submit">Add screenshot slide</button>
+      </form>
+    </details>`;
 }
 
 function detailView(d) {
@@ -213,6 +237,8 @@ function detailView(d) {
           <button class="btn ghost" type="button" data-reject>Reject</button>
         </div>
       </div>` : ''}
+
+    ${editable && d.spec && !d.job ? shotForm(d) : ''}
 
     ${['approved', 'publishing', 'published'].includes(d.state) ? html`
       <div class="card">
@@ -280,6 +306,20 @@ async function drawDetail(el, id, refresh) {
     const url = readForm(e.target).url || null;
     act(e.submitter, () => api('POST', `/api/image-posts/${id}/posted`, { platform: form.dataset.platform, url }), 'Marked as posted').then((r) => r && drawDetail(el, id, refresh));
   }));
+  el.querySelector('.shot-form')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const form = e.target;
+    const file = form.querySelector('input[type="file"]').files[0];
+    const f = readForm(form);
+    if (!file) return toast('Choose the screenshot first', 'bad');
+    if (!f.checked) return toast('Look for personal details in the screenshot first, then tick the box', 'bad');
+    act(e.submitter, async () => {
+      const q = new URLSearchParams({ kind: 'screenshot', usage_rights: 'owned', filename: file.name || 'screenshot.png' });
+      const asset = await api('POST', `/api/assets?${q}`, file, { raw: true, headers: { 'Content-Type': file.type || 'image/png' } });
+      await api('POST', `/api/assets/${asset.id}/privacy-checked`);
+      return api('POST', `/api/image-posts/${id}/shots`, { assetId: asset.id, heading: f.heading || null, caption: f.caption || null, after: Number(f.after) });
+    }, 'Screenshot added: drawing again…').then((r) => r && drawDetail(el, id, refresh));
+  });
 }
 
 async function drawList(el) {
@@ -296,13 +336,14 @@ async function drawList(el) {
     <div class="spread"><h1>Posts</h1></div>
     <p class="small muted">Image posts keep your feed alive between videos: AI news people can trust, and AI tricks they save.</p>
     ${newPostForm(options)}
-    ${dailyForm(options.daily)}
+    ${dailyForm(options.daily, options.creator)}
     <h2>Your posts</h2>
     ${listView(posts)}`);
   el.querySelector('.daily-form').addEventListener('submit', (e) => {
     e.preventDefault();
     const f = readForm(e.target);
-    act(e.submitter, () => api('PUT', '/api/settings', { imagePosts: { autoDraftPerDay: Number(f.perDay), ai: f.ai } }), 'Saved').then((r) => r && drawList(el));
+    const imagePosts = { autoDraftPerDay: Number(f.perDay), ai: f.ai, ...(options.creator?.set ? { creator: { onCover: Boolean(f.onCover) } } : {}) };
+    act(e.submitter, () => api('PUT', '/api/settings', { imagePosts }), 'Saved (new and redrawn posts use it)').then((r) => r && drawList(el));
   });
   wireCarousels(el);
   const panels = el.querySelectorAll('[data-kind-panel]');

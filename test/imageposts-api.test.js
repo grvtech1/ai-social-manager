@@ -140,3 +140,38 @@ test('make → review → caption edit → approve → posted by hand; publish i
   assert.equal(mine.slideImages.length, mine.slides);
   assert.ok(mine.slideImages.every((u, i) => u.endsWith(`/${String(i + 1).padStart(2, '0')}.jpg`)));
 });
+
+const upload = (q, bytes) => fetch(`${base}/api/assets?${new URLSearchParams(q)}`, { method: 'POST', headers: { 'Content-Type': 'image/png', 'X-CSRF-Token': token, Cookie: cookie }, body: bytes });
+
+test('his cut-out needs his "this is me" and a face position; a checked screenshot becomes a slide and the post is drawn again', async () => {
+  const { svgToPng } = await import('../src/media/slides.js');
+  const cut = svgToPng('<svg xmlns="http://www.w3.org/2000/svg" width="300" height="600"><circle cx="150" cy="160" r="70" fill="#C68642"/></svg>');
+  const me = { kind: 'creator_cutout', usage_rights: 'owned', filename: 'me.png' };
+  assert.equal((await upload({ ...me, voice_consent: '1' }, cut)).status, 422, 'no face position');
+  assert.equal((await upload({ ...me, face: '150,160,140' }, cut)).status, 422, 'not confirmed as him');
+  const saved = await upload({ ...me, voice_consent: '1', face: '150,160,140' }, cut);
+  assert.equal(saved.status, 201);
+  const photo = await json(saved);
+  assert.deepEqual(JSON.parse(photo.meta_json).face, { cx: 150, cy: 160, h: 140 });
+  assert.equal((await send('PUT', '/api/settings', { imagePosts: { creator: { assetId: photo.id, onCover: true } } })).status, 200);
+  assert.equal((await json(await get('/api/image-posts/options'))).creator.set, true);
+
+  const made = await json(await send('POST', '/api/image-posts', { kind: 'work', theme: 'Excel formula likhwana' }));
+  const settled = async () => {
+    const d = await json(await get(`/api/image-posts/${made.post.id}`));
+    return d.state === 'review' && !d.job ? d : null;
+  };
+  const ready = await waitFor(settled);
+  const shotPng = svgToPng('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="860"><rect width="400" height="860" fill="#EEEEEE"/></svg>');
+  const shot = await json(await upload({ kind: 'screenshot', usage_rights: 'owned', filename: 'screen.png' }, shotPng));
+  const add = (body) => send('POST', `/api/image-posts/${made.post.id}/shots`, body);
+  assert.equal((await add({ assetId: shot.id, after: 1 })).status, 409, 'not checked for personal details yet');
+  assert.equal((await send('POST', `/api/assets/${shot.id}/privacy-checked`)).status, 200);
+  assert.equal((await add({ assetId: shot.id, heading: 'Mere account mein', after: 1 })).status, 202);
+  const redrawn = await waitFor(async () => {
+    const d = await settled();
+    return d && d.slides === ready.slides + 1 ? d : null;
+  });
+  assert.equal(redrawn.spec.slides[2].type, 'shot');
+  assert.equal((await send('POST', `/api/image-posts/${made.post.id}/approve`)).status, 200);
+});

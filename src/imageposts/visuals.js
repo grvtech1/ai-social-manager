@@ -15,7 +15,7 @@ export { esc, FAMILY };
 
 export const PAPER = Object.freeze({
   bg: '#F6F4FF', dot: '#DCD4FF', ink: '#16132D', soft: '#46415F', muted: '#7B7699', card: '#FFFFFF', line: '#E7E2FB',
-  shadow: '#2A1B6E', marker: '#FDE047', danger: '#E5484D', success: '#12A150', winTitle: '#9A95B5',
+  shadow: '#2A1B6E', marker: '#FDE047', highlight: '#FDE68A', danger: '#E5484D', success: '#12A150', winTitle: '#9A95B5',
 });
 
 // One colour per kind, so a feed of posts reads at a glance: news blue, AI trick amber, office hack green.
@@ -37,6 +37,8 @@ export function defs(colors) {
 <radialGradient id="glowCyan" cx="0.1" cy="0.95" r="0.7"><stop offset="0" stop-color="${colors.accent}" stop-opacity="0.45"/><stop offset="1" stop-color="${colors.accent}" stop-opacity="0"/></radialGradient>
 <radialGradient id="glowPink" cx="0.95" cy="0.05" r="0.6"><stop offset="0" stop-color="#F472B6" stop-opacity="0.30"/><stop offset="1" stop-color="#F472B6" stop-opacity="0"/></radialGradient>
 <radialGradient id="paperGlow" cx="0.92" cy="0.04" r="0.55"><stop offset="0" stop-color="${colors.primary}" stop-opacity="0.13"/><stop offset="1" stop-color="${colors.primary}" stop-opacity="0"/></radialGradient>
+<radialGradient id="personGlow" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="${colors.accent}" stop-opacity="0.55"/><stop offset="0.6" stop-color="${colors.primary}" stop-opacity="0.25"/><stop offset="1" stop-color="${colors.primary}" stop-opacity="0"/></radialGradient>
+<filter id="person" x="-10%" y="-10%" width="120%" height="120%"><feDropShadow dx="0" dy="20" stdDeviation="22" flood-color="#000000" flood-opacity="0.35"/></filter>
 <pattern id="dots" width="36" height="36" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="2.4" fill="${PAPER.dot}"/></pattern>
 <pattern id="grid" width="90" height="90" patternUnits="userSpaceOnUse"><path d="M 90 0 L 0 0 0 90" fill="none" stroke="#FFFFFF" stroke-opacity="0.06" stroke-width="2"/></pattern>
 </defs>`;
@@ -256,15 +258,31 @@ export function handleOf(settings) {
   return ig ? `@${String(ig).replace(/^@/, '')}` : '@aipop_up';
 }
 
-/** Brand mark + handle (left), and on inner slides the kind badge (right). */
-export function header({ settings, post, dark, showKind }) {
+/**
+ * Who made it (left): his round photo (or the "AI" mark), the brand name and handle, like the top of a real post;
+ * on inner slides the kind badge (right). The name on every slide survives screenshots and reposts.
+ */
+export function header({ settings, post, dark, showKind, avatar = null }) {
   const ink = dark ? '#FFFFFF' : PAPER.ink;
+  const soft = dark ? 'fill="#FFFFFF" fill-opacity="0.75"' : `fill="${PAPER.muted}"`;
   const k = kindOf(post);
-  const mark = `<circle cx="${X + 28}" cy="92" r="28" fill="url(#accentGrad)"/>` +
-    `<text font-family="${FAMILY}" font-size="22" font-weight="800" fill="#FFFFFF" x="${X + 28}" y="100" text-anchor="middle">AI</text>` +
-    `<text font-family="${FAMILY}" font-size="28" font-weight="700" fill="${ink}" x="${X + 72}" y="102">${esc(handleOf(settings))}</text>`;
-  const badge = showKind ? chip(k.label, { x: W - X, y: 68, size: 22, bg: k.tint, fg: k.base, icon: k.icon, anchor: 'end' }).svg : '';
-  return mark + badge;
+  const r = 32;
+  const cx = X + r;
+  const cy = 92;
+  const ring = `<circle cx="${cx}" cy="${cy}" r="${r + 3}" fill="#FFFFFF"${dark ? ' fill-opacity="0.9"' : ''}/>`;
+  const face = avatar
+    ? `<image href="${avatar}" x="${cx - r}" y="${cy - r}" width="${2 * r}" height="${2 * r}"/>`
+    : `<circle cx="${cx}" cy="${cy}" r="${r}" fill="url(#accentGrad)"/><text font-family="${FAMILY}" font-size="24" font-weight="800" fill="#FFFFFF" x="${cx}" y="${cy + 9}" text-anchor="middle">AI</text>`;
+  const name = esc(settings.brand?.name || 'AI PopUp');
+  const who = `<text font-family="${FAMILY}" font-size="27" font-weight="800" fill="${ink}" x="${X + 2 * r + 18}" y="${cy - 3}">${name}</text>` +
+    `<text font-family="${FAMILY}" font-size="22" font-weight="600" ${soft} x="${X + 2 * r + 18}" y="${cy + 25}">${esc(handleOf(settings))}</text>`;
+  const badge = showKind ? chip(k.label, { x: W - X, y: 70, size: 22, bg: k.tint, fg: k.base, icon: k.icon, anchor: 'end' }).svg : '';
+  return ring + face + who + badge;
+}
+
+/** Text with its *starred* words on a soft highlighter: the eye lands on the point first. */
+export function markedBlock({ text, maxSize, minSize, weight, color, y, x = X, maxWidth = WIDTH, maxLines, anchor = 'start', lh = 1.36, words }) {
+  return richBlock({ words, maxSize, minSize, weight, color, hlColor: PAPER.ink, hlBg: PAPER.highlight, y, x, maxWidth, maxLines, anchor, lh, step: 2 });
 }
 
 /** Progress dots (current one long) and, until the last slide, a swipe cue. */

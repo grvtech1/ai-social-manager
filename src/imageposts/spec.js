@@ -6,7 +6,7 @@ import { ICON_NAMES } from './icons.js';
 
 export const IMAGE_POST_KINDS = Object.freeze(['news', 'daily', 'work']);
 export const MIN_SLIDES = 4;
-export const MAX_SLIDES = 8;                 // Instagram allows 20; short carousels are finished more often
+export const MAX_SLIDES = 9;                 // the AI writes up to 8; one more for his own screenshot (YouTube takes 10)
 export const MAX_HASHTAGS = 5;
 const CAPTION_MAX = 2100;                    // Instagram allows 2,200 with the hashtags; these leave room for them
 
@@ -32,6 +32,8 @@ const slideSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('prompt'), label: slideLine(40), prompt: slideLine(320), note: optLine(100), icon }),
   z.object({ type: z.literal('stat'), value: slideLine(14), label: slideLine(100), sourceIds, icon }),
   z.object({ type: z.literal('compare'), heading: optLine(60), beforeLabel: optLine(20), before: slideLine(110), afterLabel: optLine(20), after: slideLine(110) }),
+  // A real screenshot he adds (the AI never makes one): the picture is an asset of the app, found by its id.
+  z.object({ type: z.literal('shot'), assetId: z.string().regex(/^ast_[0-9a-z]{6,40}$/), heading: optLine(60), caption: optLine(120) }),
   z.object({ type: z.literal('cta'), headline: slideLine(60), sub: optLine(100) }),
 ]);
 
@@ -85,12 +87,25 @@ export function validateImagePost(input) {
   return issues.length ? { ok: false, issues } : { ok: true, value: post };
 }
 
-/** "*Gemini* ab reply" → [{w:'Gemini', accent:true}, {w:'ab', accent:false}, ...]; stars mark the coloured words. */
+/**
+ * "*Gemini* ab *paid users* ko" → [{w:'Gemini', accent:true}, {w:'ab', accent:false}, {w:'paid', accent:true},
+ * {w:'users', accent:true}, {w:'ko', accent:false}]: stars mark the words that stand out (one word or a short run).
+ * A star that is never closed marks nothing.
+ */
 export function accentWords(text) {
-  return String(text ?? '').trim().split(/\s+/).filter(Boolean).map((word) => {
-    const m = word.match(/^\*(.+?)\*([?!.,:;]*)$/);
-    return m ? { w: `${m[1]}${m[2]}`, accent: true } : { w: word.replace(/\*/g, ''), accent: false };
-  });
+  const words = [];
+  let openAt = -1;
+  for (const word of String(text ?? '').trim().split(/\s+/).filter(Boolean)) {
+    const w = word.replace(/\*/g, '');
+    if (!w) continue;
+    const starts = word.startsWith('*');
+    const ends = /\*[?!.,:;)"']*$/.test(word) && (!starts || word.length > 1);
+    if (starts && openAt < 0) openAt = words.length;
+    words.push({ w, accent: openAt >= 0 });
+    if (ends && openAt >= 0) openAt = -1;
+  }
+  if (openAt >= 0) for (let i = openAt; i < words.length; i += 1) words[i] = { ...words[i], accent: false };
+  return words;
 }
 
 /** Every line of text a slide shows (stars removed): for previews, search and checks. */
@@ -98,12 +113,13 @@ export function slideText(slide) {
   const plain = (s) => (s ? accentWords(s).map((x) => x.w).join(' ') : null);
   const parts = {
     cover: [slide.badge, plain(slide.hook), slide.sub],
-    point: [slide.heading, slide.body],
-    list: [slide.heading, ...(slide.items ?? [])],
-    steps: [slide.heading, ...(slide.steps ?? [])],
+    point: [slide.heading, plain(slide.body)],
+    list: [slide.heading, ...(slide.items ?? []).map(plain)],
+    steps: [slide.heading, ...(slide.steps ?? []).map(plain)],
     prompt: [slide.label, slide.prompt, slide.note],
-    stat: [slide.value, slide.label],
-    compare: [slide.heading, slide.beforeLabel, slide.before, slide.afterLabel, slide.after],
+    stat: [slide.value, plain(slide.label)],
+    compare: [slide.heading, slide.beforeLabel, plain(slide.before), slide.afterLabel, plain(slide.after)],
+    shot: [slide.heading, slide.caption],
     cta: [slide.headline, slide.sub],
   }[slide.type] ?? [];
   return parts.filter(Boolean);

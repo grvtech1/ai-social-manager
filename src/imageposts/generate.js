@@ -112,7 +112,10 @@ function prompts({ settings, memory, post, sources, recent, instructions }) {
     '- Attribute company claims ("Google ke mutabiq…"). Predictions and rumours are not facts.',
     '- Use-case posts: practical steps that work in tools that exist today (ChatGPT, Gemini, Claude, Copilot, Perplexity). No news claims, no prices, no "free" or "paid" claims. Health, money or legal topics: general help only, add "expert se confirm karo".',
     'SLIDES',
-    `- ${MIN_SLIDES + 1}-${MAX_SLIDES - 1} slides. Slide 1 is "cover": badge "${BADGE[post.kind]}", hook of at most 8 words with exactly ONE key word wrapped in *stars*, sub of at most 12 words. The last slide is "cta": headline like "Save karo, kaam aayega", sub asking to share or follow.`,
+    `- ${MIN_SLIDES + 1}-${MAX_SLIDES - 2} slides. Slide 1 is "cover": badge "${BADGE[post.kind]}", hook of at most 8 words with exactly ONE key word (or a 2-word phrase) wrapped in *stars*, sub of at most 12 words. The last slide is "cta": headline like "Save karo, kaam aayega" or a question that invites comments, sub asking to share or follow.`,
+    '- Slide 2 must stop the scroll on its own: Instagram shows slide 2 to people who scrolled past slide 1. Open it with the most surprising fact, number or benefit, never with background.',
+    '- In point bodies, list items, steps, compare texts and stat labels, wrap the 1-2 most important phrases (1-3 words each) in *stars*: they get a highlighter. Never star a whole sentence.',
+    '- With 6 or more slides, the slide before the cta may be a short recap list (3 items) that people save.',
     '- One idea per slide. Pick the slide type that shows it best: point (heading + body ≤ 35 words), list (2-4 items ≤ 10 words), steps (2-4 steps ≤ 10 words), prompt (a copy-paste prompt ≤ 300 characters), stat (a number from the sources + label), compare (before vs with AI).',
     post.kind === 'news'
       ? '- News flow: what changed → what it means for a normal user → how to try it or what to watch out for. A prompt slide is welcome if it helps the reader try it.'

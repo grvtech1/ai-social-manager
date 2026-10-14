@@ -14,6 +14,7 @@ import { tunnelOrigin } from '../publishing/share-listener.js';
 import { PausedError } from '../publishing/publisher.js';
 import { captionWithTags } from './spec.js';
 import { renderImagePost } from './render.js';
+import { creatorFor, shotsFor } from './media.js';
 import { postAiSettings, prepareImagePost, writeImagePostSpec } from './generate.js';
 import { absInMedia, assertStillApproved, beginPublishing, endPublishing, failImagePost, getImagePost, markPosted, sendBackToReview, setIgState, setRender } from './store.js';
 import { recheckEvidence } from '../research/evidence.js';
@@ -45,7 +46,7 @@ export async function makeImagePost({ db, secrets, settings, postId, rewrite = t
     if (!spec || rewrite) ({ spec, generation } = await writeImagePostSpec({ db, secrets, settings, post, jobId, instructions, ...(callAi ? { callAi } : {}), ...(aiReady !== undefined ? { aiReady } : {}) }));
     const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
     const dir = path.join(paths.media, 'image-posts', post.id, stamp);
-    const { files, issues } = await renderImagePost({ post: spec, settings, dir });
+    const { files, issues } = await renderImagePost({ post: spec, settings, dir, creator: creatorFor(db, settings), shots: shotsFor(db, spec) });
     const stored = await setRender(db, post.id, { spec, files, issues, renderDir: dir, generation });
     if (stored.state !== 'review') {                     // rejected while it was being drawn: these pictures belong to nothing
       fs.rmSync(dir, { recursive: true, force: true });

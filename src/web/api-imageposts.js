@@ -20,6 +20,12 @@ const createBody = z.object({
 const captionBody = z.object({ caption: z.string().max(2200), hashtags: z.array(z.string().max(60)).max(10) }).strict();
 const slidesBody = z.object({ slides: z.array(z.record(z.string(), z.unknown())).min(1).max(10) }).strict();
 const rejectBody = z.object({ reason: z.string().trim().max(300).nullish() }).strict();
+const shotBody = z.object({
+  assetId: z.string().regex(/^ast_[0-9a-z]{6,40}$/),
+  heading: z.string().trim().max(60).nullish(),
+  caption: z.string().trim().max(120).nullish(),
+  after: z.number().int().min(0).max(20),
+}).strict();
 const postedBody = z.object({ platform: z.enum(['youtube', 'instagram']), url: z.string().trim().max(500).nullish() }).strict();
 
 function parse(schema, body) {
@@ -36,6 +42,13 @@ function summary(p) {
     cover: fileUrl(p.slides[0]?.png), slides: p.slides.length, slideImages: p.slides.map((s) => fileUrl(s.jpg)),
     igPostedAt: p.igPostedAt, ytPostedAt: p.ytPostedAt, lastError: p.lastError,
   };
+}
+
+/** His creator photo for posts, as the Posts page shows it. */
+function creatorStatus(db, settings) {
+  const c = settings.imagePosts.creator ?? { assetId: null, onCover: true };
+  const a = c.assetId ? db.get("SELECT path FROM assets WHERE id = ? AND kind = 'creator_cutout'", c.assetId) : null;
+  return { set: Boolean(a), onCover: c.onCover !== false, photo: a ? mediaUrl(paths.data, a.path) : null };
 }
 
 function activeJob(db, id) {
@@ -60,6 +73,7 @@ export function registerImagePosts(router, ctx) {
       })),
       themes: { daily: { next: nextTheme(db, 'daily'), all: THEMES.daily }, work: { next: nextTheme(db, 'work'), all: THEMES.work } },
       daily: { perDay: settings.imagePosts.autoDraftPerDay, ai: settings.imagePosts.ai, maxWaiting: settings.imagePosts.maxWaitingForReview },
+      creator: creatorStatus(db, settings),
     });
   });
 
@@ -104,6 +118,23 @@ export function registerImagePosts(router, ctx) {
     const current = getImagePost(db, id);
     if (!current.spec) throw conflict('This post has no slides yet');
     const post = updateSpec(db, id, { ...current.spec, slides: body.slides });
+    const job = enqueue(db, { type: 'imagepost.make', payload: { postId: id, rewrite: false }, idempotencyKey: `imagepost-make:${id}`, allowRepeat: true, maxAttempts: 1 });
+    ok(res, { post: summary(post), job }, 202);
+  });
+
+  // His real screenshot as a slide (checked for personal details first), never before the cover or after the ending.
+  router.post('/api/image-posts/:id/shots', async (req, res, { id }) => {
+    const body = parse(shotBody, await readJson(req, 5_000));
+    if (activeJob(db, id)) throw conflict('This post is still being made', 'Wait for it to finish.');
+    const current = getImagePost(db, id);
+    if (!current.spec) throw conflict('This post has no slides yet');
+    const asset = db.get('SELECT kind, privacy_checked FROM assets WHERE id = ?', body.assetId);
+    if (!asset || asset.kind !== 'screenshot') throw invalid('Upload the picture as a screenshot first');
+    if (asset.privacy_checked !== 1) throw conflict('Check the screenshot for personal details first', 'No email, phone number, name or private chat may show in it.');
+    const slides = current.spec.slides;
+    const at = Math.min(Math.max(1, body.after + 1), slides.length - 1);
+    const shot = { type: 'shot', assetId: body.assetId, heading: body.heading || null, caption: body.caption || null };
+    const post = updateSpec(db, id, { ...current.spec, slides: [...slides.slice(0, at), shot, ...slides.slice(at)] });
     const job = enqueue(db, { type: 'imagepost.make', payload: { postId: id, rewrite: false }, idempotencyKey: `imagepost-make:${id}`, allowRepeat: true, maxAttempts: 1 });
     ok(res, { post: summary(post), job }, 202);
   });

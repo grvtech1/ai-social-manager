@@ -727,6 +727,8 @@ details summary { cursor: pointer; color: var(--text-2); }
 .ig-big { max-width: 460px; margin: 12px 0 8px; }
 .ig-big .ig-nav { width: 42px; height: 42px; }
 .slide-grid.thumbs { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 10px; }
+.creator-row { align-items: center; gap: 14px; }
+.creator-thumb { width: 64px; height: 64px; border-radius: 50%; object-fit: cover; object-position: 50% 30%; background: linear-gradient(135deg, #7C5CFF, #22D3EE); border: 2px solid var(--border); }
 .slide-grid.thumbs .slide-cell img { cursor: pointer; }
 .slide-grid.thumbs .slide-cell.on img { outline: 3px solid var(--accent, #7C5CFF); outline-offset: 1px; }
 @media (max-width: 720px) {

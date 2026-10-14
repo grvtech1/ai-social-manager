@@ -46,9 +46,28 @@ const ASSET_KINDS = {
   ai_video: { exts: ['.mp4', '.mov', '.webm'], max: 300e6 },
   // A photo of a real-looking studio, set behind you when the video's background is "studio".
   studio_backdrop: { exts: ['.png', '.jpg', '.jpeg'], max: 25e6 },
+  // Your real photo cut out (transparent PNG) for image posts: big on covers, small in every slide header.
+  creator_cutout: { exts: ['.png'], max: 25e6 },
 };
 const GENERATED = new Set(['generated_image', 'ai_video']);
-const LIKENESS = new Set(['presenter_photo', 'presenter_video', 'avatar_video']);
+const LIKENESS = new Set(['presenter_photo', 'presenter_video', 'avatar_video', 'creator_cutout']);
+
+/** "cx,cy,h": where the face is in a cut-out (its centre and forehead-to-chin height, in the picture's pixels). */
+function faceBox(value) {
+  const n = String(value ?? '').split(',').map(Number);
+  if (n.length !== 3 || n.some((x) => !Number.isFinite(x) || x <= 0)) throw invalid('face must be "cx,cy,h": where the face is in the cut-out, in pixels');
+  return { cx: n[0], cy: n[1], h: n[2] };
+}
+
+/** A cut-out is a PNG with transparency, and the face it names lies inside it. */
+function checkCutout(file, face) {
+  const b = fs.readFileSync(file);
+  if (b.length < 33) throw invalid('The cut-out photo is not a complete PNG');
+  const width = b.readUInt32BE(16);
+  const height = b.readUInt32BE(20);
+  if (b[25] !== 6) throw invalid('A cut-out photo is a PNG with a transparent background (RGBA)');
+  if (face.cx >= width || face.cy >= height || face.h > height) throw invalid('The face position lies outside the picture');
+}
 
 const decodeTopic = (t) => ({ ...t, breakdown: parseJson(t.score_breakdown_json, {}), demand: parseJson(t.demand_json, {}), evidenceIds: parseJson(t.evidence_ids_json, []) });
 
@@ -258,6 +277,7 @@ export function registerContent(router, ctx) {
     if (studioGrade !== null && !STUDIO_GRADE_NAMES.includes(studioGrade)) throw invalid(`studio_grade must be one of: ${STUDIO_GRADE_NAMES.join(', ')}`);
     if (background !== null && !['original', 'studio'].includes(background)) throw invalid('background must be original or studio');
     if (focusY !== null && !(focusY >= 0 && focusY <= 1)) throw invalid('focus_y must be a number from 0 to 1');
+    const face = q.kind === 'creator_cutout' ? faceBox(q.face) : null;
     const id = newId('ast');
     const file = path.join(paths.uploads, `${id}${ext}`);
     await streamToFile(req, file, kind.max);
@@ -266,6 +286,14 @@ export function registerContent(router, ctx) {
     if (type !== okType) {
       fs.rmSync(file, { force: true });
       throw invalid('The file content does not match its extension');
+    }
+    if (face) {
+      try {
+        checkCutout(file, face);
+      } catch (err) {
+        fs.rmSync(file, { force: true });
+        throw err;
+      }
     }
     if (['screen_recording', 'audio_narration', 'music', 'presenter_video', 'avatar_video', 'ai_video'].includes(q.kind)) {
       let info;
@@ -290,6 +318,7 @@ export function registerContent(router, ctx) {
       String(q.rights_note ?? '').slice(0, 300), JSON.stringify(platforms), q.voice_consent === '1' ? 1 : 0, GENERATED.has(q.kind) || q.illustrative === '1' ? 1 : 0, q.content_id || null, nowIso()
     );
     if (markers) db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ markers }), id);
+    if (face) db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ face }), id);
     if (q.kind === 'ai_video') db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ generator: String(q.generator ?? 'Google Veo 3.1').replace(/[^\w .()+-]/g, '').slice(0, 60) }), id);
     // An avatar clip that speaks with your cloned voice (your AI twin): disclosed as a synthetic voice.
     if (q.kind === 'avatar_video' && q.voice === 'clone') db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ ...(markers ? { markers } : {}), voice: 'clone' }), id);

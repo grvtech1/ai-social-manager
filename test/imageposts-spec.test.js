@@ -75,10 +75,12 @@ test('slide text rejects emoji, links and control characters (the slide fonts ca
   assert.equal(withControl.ok, false);
 });
 
-test('limits: 4 to 8 slides, at most 5 hashtags, a caption Instagram accepts', () => {
+test('limits: 4 to 9 slides, at most 5 hashtags, a caption Instagram accepts', () => {
   const p = newsPost();
   assert.equal(validateImagePost({ ...p, slides: p.slides.slice(0, 3) }).ok, false);
-  const many = [p.slides[0], ...Array.from({ length: 7 }, () => p.slides[1]), p.slides[3]];
+  const nine = [p.slides[0], ...Array.from({ length: 7 }, () => p.slides[1]), p.slides[3]];
+  assert.equal(validateImagePost({ ...p, slides: nine }).ok, true, 'room for his own screenshot');
+  const many = [p.slides[0], ...Array.from({ length: 8 }, () => p.slides[1]), p.slides[3]];
   assert.equal(validateImagePost({ ...p, slides: many }).ok, false);
   assert.equal(validateImagePost({ ...p, hashtags: ['#a1', '#b2', '#c3', '#d4', '#e5', '#f6'] }).ok, false);
   assert.equal(validateImagePost({ ...p, caption: 'x'.repeat(2201) }).ok, false);
@@ -103,6 +105,25 @@ test('a caption never carries a link (Instagram does not make it clickable; the 
     assert.match(r.issues.join(' '), /link/);
   }
   assert.equal(validateImagePost({ ...p, caption: `${p.caption}\n\nSource: Google` }).ok, true);
+});
+
+test('stars mark a word or a short run of words; an unclosed star marks nothing', () => {
+  const flags = (t) => accentWords(t).map((x) => `${x.w}${x.accent ? '+' : ''}`).join(' ');
+  assert.equal(flags('abhi sirf *paid users* ke liye'), 'abhi sirf paid+ users+ ke liye');
+  assert.equal(flags('*Gemini*, *Claude*!'), 'Gemini,+ Claude!+');
+  assert.equal(flags('yeh *khula reh gaya'), 'yeh khula reh gaya');
+  assert.equal(flags('2*3 = 6'), '23 = 6');
+  assert.deepEqual(slideText({ type: 'point', heading: 'H', body: 'sirf *paid users* ke liye' }), ['H', 'sirf paid users ke liye']);
+});
+
+test('his screenshot is a slide of its own (an asset id, never a path); it cannot be the cover or the ending', () => {
+  const p = newsPost();
+  const shot = { type: 'shot', assetId: 'ast_0mabc123def', heading: 'Mere account mein', caption: null };
+  const ok = validateImagePost({ ...p, slides: [p.slides[0], shot, ...p.slides.slice(1)] });
+  assert.equal(ok.ok, true, JSON.stringify(ok.issues));
+  assert.deepEqual(slideText(shot), ['Mere account mein']);
+  assert.equal(validateImagePost({ ...p, slides: [p.slides[0], { ...shot, assetId: '../../secrets/key' }, ...p.slides.slice(1)] }).ok, false);
+  assert.equal(validateImagePost({ ...p, slides: [shot, ...p.slides.slice(1)] }).ok, false);
 });
 
 test('accentWords marks *starred* words and slideText lists every visible line', () => {

@@ -160,6 +160,10 @@ export async function approveImagePost(db, id, { actor = 'owner' } = {}) {
   const post = getImagePost(db, id);
   if (post.state !== 'review') throw conflict(`Only a post in review can be approved (this one is ${post.state})`);
   if (!post.slides.length) throw conflict('This post has no slides yet');
+  // A real screenshot goes out only once he has looked for personal details in it (as for screenshots in videos).
+  const unchecked = (post.spec?.slides ?? []).filter((s) => s.type === 'shot')
+    .filter((s) => db.get('SELECT privacy_checked FROM assets WHERE id = ?', s.assetId)?.privacy_checked !== 1);
+  if (unchecked.length) throw conflict('A screenshot in this post is not checked for personal details', 'Make sure no email, phone number, name or private chat shows in it, then tick it as checked.');
   const hash = await currentHash(post);
   const now = nowIso();
   db.tx(() => {
