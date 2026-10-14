@@ -31,6 +31,9 @@ function decode(row) {
     igUrl: row.ig_url,
     ytPostedAt: row.yt_posted_at,
     ytUrl: row.yt_url,
+    fbState: parseJson(row.fb_state_json, null),
+    fbPostedAt: row.fb_posted_at,
+    fbUrl: row.fb_url,
     generation: parseJson(row.generation_json, null),
     lastError: row.last_error,
     createdAt: row.created_at,
@@ -93,10 +96,19 @@ export async function setRender(db, id, { spec, files, issues = [], renderDir = 
   return getImagePost(db, id);
 }
 
+/** Facebook may already have the post: its request went out, or it came back. */
+const facebookStarted = (post) => Boolean(post.fbState?.postSent || post.fbState?.postId);
+
 function assertEditable(post) {
-  if (post.state === 'published' || post.igState?.mediaId) throw conflict('This post is already published', 'Make a new post instead.');
+  if (post.state === 'published' || post.igState?.mediaId || post.fbState?.postId) throw conflict('This post is already published', 'Make a new post instead.');
   if (post.state === 'publishing' || post.igState?.carouselId) throw conflict('Instagram publishing has started for this post', 'Wait for it to finish (Posts → this post).');
+  if (facebookStarted(post)) throw conflict('Facebook publishing has started for this post', 'Press Publish to Facebook again to finish it (Posts → this post).');
 }
+
+// Pictures a platform already took before the post itself was made belong to the old version: any edit drops them,
+// so the next Publish sends the new pictures (never old pictures under a new caption).
+const DROP_UNFINISHED = `ig_state_json = CASE WHEN json_extract(ig_state_json, '$.carouselId') IS NULL THEN NULL ELSE ig_state_json END,
+       fb_state_json = CASE WHEN json_extract(fb_state_json, '$.postSent') IS NULL AND json_extract(fb_state_json, '$.postId') IS NULL THEN NULL ELSE fb_state_json END`;
 
 /** Lock an approved post while it goes to Instagram: no caption, slide or approval change can slip in. */
 export function beginPublishing(db, id) {
@@ -111,11 +123,13 @@ export function endPublishing(db, id) {
 
 /**
  * Something it relied on changed (a news source): it needs his eyes again before it goes anywhere. A post already
- * marked posted on YouTube but not yet on Instagram goes back too (its YouTube mark stays).
+ * marked posted on YouTube but not yet on Instagram or Facebook goes back too (its YouTube mark stays); one already on
+ * Instagram or Facebook stays as it is. True when it went back.
  */
 export function sendBackToReview(db, id, reason) {
-  db.run(`UPDATE image_posts SET state = 'review', approved_hash = NULL, approved_at = NULL, last_error = ?, updated_at = ?
-     WHERE id = ? AND (state IN ('approved', 'publishing') OR (state = 'published' AND ig_posted_at IS NULL))`, String(reason).slice(0, 500), nowIso(), id);
+  const r = db.run(`UPDATE image_posts SET state = 'review', approved_hash = NULL, approved_at = NULL, last_error = ?, updated_at = ?
+     WHERE id = ? AND (state IN ('approved', 'publishing') OR (state = 'published' AND ig_posted_at IS NULL AND fb_posted_at IS NULL))`, String(reason).slice(0, 500), nowIso(), id);
+  return Number(r.changes ?? 0) > 0;
 }
 
 /** New caption or hashtags: the pictures stay, the approval does not. */
@@ -125,7 +139,7 @@ export function updateCaption(db, id, { caption, hashtags }) {
   if (!post.spec) throw conflict('This post has no slides yet');
   const checked = validateImagePost({ ...post.spec, caption, hashtags });
   if (!checked.ok) throw invalid(`The caption is not valid: ${checked.issues.join('; ')}`);
-  db.run(`UPDATE image_posts SET spec_json = ?, spec_hash = ?, state = 'review', approved_hash = NULL, approved_at = NULL, updated_at = ? WHERE id = ?`,
+  db.run(`UPDATE image_posts SET spec_json = ?, spec_hash = ?, state = 'review', approved_hash = NULL, approved_at = NULL, ${DROP_UNFINISHED}, updated_at = ? WHERE id = ?`,
     JSON.stringify(checked.value), sha256(canonicalJson(checked.value)), nowIso(), id);
   db.audit('owner', 'imagepost.caption', id, {});
   return getImagePost(db, id);
@@ -137,7 +151,7 @@ export function updateSpec(db, id, spec) {
   assertEditable(post);
   const checked = validateImagePost({ ...spec, kind: post.kind });
   if (!checked.ok) throw invalid(`The post is not valid: ${checked.issues.join('; ')}`);
-  db.run(`UPDATE image_posts SET spec_json = ?, spec_hash = ?, title = ?, slides_json = '[]', state = 'generating', approved_hash = NULL, approved_at = NULL, updated_at = ? WHERE id = ?`,
+  db.run(`UPDATE image_posts SET spec_json = ?, spec_hash = ?, title = ?, slides_json = '[]', state = 'generating', approved_hash = NULL, approved_at = NULL, ${DROP_UNFINISHED}, updated_at = ? WHERE id = ?`,
     JSON.stringify(checked.value), sha256(canonicalJson(checked.value)), checked.value.title, nowIso(), id);
   db.audit('owner', 'imagepost.edit', id, {});
   return getImagePost(db, id);
@@ -175,10 +189,13 @@ export async function approveImagePost(db, id, { actor = 'owner' } = {}) {
   return getImagePost(db, id);
 }
 
-/** Publishing re-checks that the pictures and spec are still the approved ones. */
-export async function assertStillApproved(db, id) {
+const POSTED = Object.freeze({ youtube: ['yt_posted_at', 'yt_url'], instagram: ['ig_posted_at', 'ig_url'], facebook: ['fb_posted_at', 'fb_url'] });
+const postedOn = (post, platform) => ({ youtube: post.ytPostedAt, instagram: post.igPostedAt, facebook: post.fbPostedAt })[platform];
+
+/** Publishing re-checks that the pictures and spec are still the approved ones (a post already live elsewhere may go on). */
+export async function assertStillApproved(db, id, { platform = 'instagram' } = {}) {
   const post = getImagePost(db, id);
-  if (!['approved', 'publishing'].includes(post.state) && !(post.state === 'published' && !post.igPostedAt)) throw conflict(`This post is not approved (${post.state})`);
+  if (!['approved', 'publishing'].includes(post.state) && !(post.state === 'published' && !postedOn(post, platform))) throw conflict(`This post is not approved (${post.state})`);
   if (!post.approvedHash || (await currentHash(post)) !== post.approvedHash) {
     db.run(`UPDATE image_posts SET state = 'review', approved_hash = NULL, approved_at = NULL, updated_at = ? WHERE id = ?`, nowIso(), id);
     throw conflict('The post changed after it was approved', 'Look at it again and approve it again.');
@@ -203,14 +220,18 @@ export function setIgState(db, id, state) {
   db.run('UPDATE image_posts SET ig_state_json = ?, updated_at = ? WHERE id = ?', JSON.stringify(state), nowIso(), id);
 }
 
-/** He posted it himself (YouTube always; Instagram in export-only mode) or the app published it. */
+export function setFbState(db, id, state) {
+  db.run('UPDATE image_posts SET fb_state_json = ?, updated_at = ? WHERE id = ?', JSON.stringify(state), nowIso(), id);
+}
+
+/** He posted it himself (YouTube always; Instagram/Facebook in export-only mode) or the app published it. */
 export function markPosted(db, id, { platform, url = null, actor = 'owner' }) {
   const post = getImagePost(db, id);
   if (!['approved', 'publishing', 'published'].includes(post.state)) throw conflict('Approve the post before marking it as posted');
-  if (!['youtube', 'instagram'].includes(platform)) throw invalid('platform must be youtube or instagram');
+  if (!POSTED[platform]) throw invalid('platform must be youtube, instagram or facebook');
   if (url && !PUBLIC_LINK.test(url)) throw invalid('The link must be an https:// link');
   const now = nowIso();
-  const col = platform === 'youtube' ? ['yt_posted_at', 'yt_url'] : ['ig_posted_at', 'ig_url'];
+  const col = POSTED[platform];
   db.run(`UPDATE image_posts SET ${col[0]} = COALESCE(${col[0]}, ?), ${col[1]} = COALESCE(?, ${col[1]}), state = 'published', updated_at = ? WHERE id = ?`, now, url, now, id);
   db.audit(actor, 'imagepost.posted', id, { platform, url });
   return getImagePost(db, id);

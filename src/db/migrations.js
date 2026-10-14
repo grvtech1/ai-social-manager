@@ -660,4 +660,14 @@ CREATE INDEX idx_image_posts_state ON image_posts(state, created_at);
 CREATE INDEX idx_image_posts_topic ON image_posts(topic_id);
 `,
   },
+  {
+    version: 10,
+    name: 'image posts on a Facebook Page',
+    sql: `
+-- The same approved pictures and caption as one Facebook Page post (src/publishing/facebook.js).
+ALTER TABLE image_posts ADD COLUMN fb_state_json TEXT;   -- Facebook publish steps (photo ids, post id), resumable
+ALTER TABLE image_posts ADD COLUMN fb_posted_at TEXT;
+ALTER TABLE image_posts ADD COLUMN fb_url TEXT;
+`,
+  },
 ];

@@ -358,12 +358,25 @@ function openReschedule(item, refresh) {
   });
 }
 
+const PLATFORM_LABEL = Object.freeze({ youtube: 'YouTube Shorts', instagram: 'Instagram Reels', facebook: 'Facebook Reels (your Page)' });
+
+/**
+ * Where this video may go: its targets, plus the Facebook Page when it is made for Instagram (same video and caption).
+ * Keep in step with publishablePlatforms() in src/content/next-step.js, which the server checks.
+ */
+function publishTargets(item) {
+  const targets = item.targetPlatforms?.length ? item.targetPlatforms : ['youtube', 'instagram'];
+  return targets.includes('instagram') && !targets.includes('facebook') ? [...targets, 'facebook'] : targets;
+}
+
 function openPublish(item, refresh) {
   const cur = splitLocal(item.scheduled_at);
-  const platforms = item.targetPlatforms?.length ? item.targetPlatforms : state.settings.publishing.platforms;
+  const enabled = state.settings.publishing.platforms;
+  const platforms = publishTargets(item).filter((p) => enabled.includes(p));
   const close = modal('Publish approved version', html`
     <p class="small">Uses the official APIs with the connected accounts. Every safety gate (approval hash, emergency stop, freshness re-check) runs again at publish time. The computer must be on at the scheduled time.</p>
-    ${platforms.map((p) => html`<label class="check field"><input type="checkbox" name="pf" value="${p}" checked><span>${p === 'youtube' ? 'YouTube Shorts' : 'Instagram Reels'}</span></label>`)}
+    ${platforms.map((p) => html`<label class="check field"><input type="checkbox" name="pf" value="${p}" checked><span>${PLATFORM_LABEL[p] ?? p}</span></label>`)}
+    ${enabled.includes('facebook') ? '' : html`<p class="small muted">Facebook Page: turn it on in Setup → Publishing → Platforms to send this video there too.</p>`}
     <label class="check field"><input type="checkbox" name="now"><span>Publish now (otherwise at the date/time below)</span></label>
     <div class="grid g2">${field({ label: 'Date', name: 'date', type: 'date', value: cur.date })}${field({ label: `Time (${state.tz})`, name: 'time', type: 'time', value: cur.time })}</div>
     <button class="btn primary" data-go type="button">Schedule</button>`.toString(), {
@@ -380,8 +393,8 @@ function openPublish(item, refresh) {
 }
 
 function openManual(item, refresh) {
-  const targets = item.targetPlatforms?.length ? item.targetPlatforms : ['youtube', 'instagram'];
-  const close = modal('Record a manual post', html`<p class="small">For the exact approved video you uploaded from the export. YouTube visibility is verified only when the Data API confirms it; an embed alone does not establish public status. Instagram links are recorded from your attestation.</p>${field({ label: 'Platform', name: 'platform', type: 'select', options: targets.map(value => ({ value, label: value === 'youtube' ? 'YouTube' : 'Instagram' })) })}${field({ label: 'Post URL', name: 'url', type: 'url' })}<button class="btn primary" data-go type="button">Save</button>`.toString(), {
+  const targets = publishTargets(item);
+  const close = modal('Record a manual post', html`<p class="small">For the exact approved video you uploaded from the export. YouTube visibility is verified only when the Data API confirms it; an embed alone does not establish public status. Instagram and Facebook links are recorded from your attestation.</p>${field({ label: 'Platform', name: 'platform', type: 'select', options: targets.map(value => ({ value, label: { youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook (Reel link)' }[value] ?? value })) })}${field({ label: 'Post URL', name: 'url', type: 'url' })}<button class="btn primary" data-go type="button">Save</button>`.toString(), {
     onMount: (body) => {
       body.querySelector('[data-go]').onclick = (e) => act(e.target, async () => {
         const post = await api('POST', `/api/content/${item.id}/manual-post`, { platform: body.querySelector('[name=platform]').value, url: body.querySelector('[name=url]').value });

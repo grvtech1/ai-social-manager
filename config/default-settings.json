@@ -168,7 +168,8 @@
     "timezone": "Asia/Kolkata",
     "postTimes": {
       "youtube": "18:30",
-      "instagram": "19:00"
+      "instagram": "19:00",
+      "facebook": "19:00"
     },
     "missedPolicy": "hold_for_review",
     "missedGraceMinutes": 30,
@@ -196,6 +197,9 @@
       "maxHashtags": 5,
       "uploadMethod": "resumable",
       "publicBaseUrl": ""
+    },
+    "facebook": {
+      "graphVersion": "v26.0"
     }
   },
   "research": {

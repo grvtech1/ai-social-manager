@@ -6,7 +6,7 @@ import { invalid } from './errors.js';
 
 const hex = z.string().regex(/^#[0-9A-Fa-f]{6}$/, 'Use a #RRGGBB colour');
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:MM (24h)');
-const platform = z.enum(['youtube', 'instagram']);
+const platform = z.enum(['youtube', 'instagram', 'facebook']);
 
 const seriesSchema = z.object({
   id: z.string().regex(/^[a-z0-9-]{2,40}$/),
@@ -108,7 +108,7 @@ export const settingsSchema = z.object({
         return false;
       }
     }, 'Unknown IANA time zone'),
-    postTimes: z.object({ youtube: hhmm, instagram: hhmm }),
+    postTimes: z.object({ youtube: hhmm, instagram: hhmm, facebook: hhmm }),
     missedPolicy: z.enum(['hold_for_review', 'publish_if_within_window', 'skip']),
     missedGraceMinutes: z.number().int().min(0).max(720),
     lateWindowHours: z.number().min(0).max(48),
@@ -137,6 +137,10 @@ export const settingsSchema = z.object({
       maxHashtags: z.number().int().min(0).max(30),
       uploadMethod: z.enum(['resumable', 'public_url']),
       publicBaseUrl: z.string().max(200).refine((v) => v === '' || /^https:\/\/[^\s/]+/.test(v), 'Must be an https:// URL or empty'),
+    }),
+    // Facebook Page (src/publishing/facebook.js): Reels and picture posts with a Page token.
+    facebook: z.object({
+      graphVersion: z.string().regex(/^v\d{2}\.0$/),
     }),
   }),
   research: z.object({

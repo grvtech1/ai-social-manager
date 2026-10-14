@@ -218,6 +218,11 @@ test('secrets are write-only through the API', async () => {
   assert.ok(JSON.parse(list).data.find((s) => s.name === 'openai_api_key').configured);
   const onDisk = fs.readFileSync(path.join(dataDir, 'secrets', 'openai_api_key.secret.json'), 'utf8');
   assert.ok(!onDisk.includes('SECRETVALUE'), 'stored encrypted');
+  // Connected-account tokens come only from connecting the account: they cannot be typed in or replaced here.
+  for (const name of ['facebook_tokens', 'instagram_tokens', 'youtube_tokens']) {
+    assert.equal((await put(`/api/secrets/${name}`, { value: '{"page_token":"EAAattacker","page_id":"1"}' })).status, 422, name);
+  }
+  assert.equal(fs.existsSync(path.join(dataDir, 'secrets', 'facebook_tokens.secret.json')), false);
 });
 
 test('calendar → produce queues the script/render/QC chain; missing credentials are explained', async () => {

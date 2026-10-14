@@ -1,14 +1,23 @@
 // One concrete action, based on current inputs, jobs and target-platform results.
 const STATE_LABELS = Object.freeze({ idea: 'idea', researched: 'idea researched', scripted: 'script ready', rendered: 'rendered', review_required: 'ready for your review', approved: 'approved', scheduled: 'scheduled', uploading: 'uploading', published: 'published', rejected: 'rejected', failed: 'failed', cancelled: 'cancelled', expired: 'expired' });
 export const stateLabel = state => STATE_LABELS[state] ?? String(state ?? '').replace(/_/g, ' ');
-const PLATFORMS = { youtube: 'YouTube', instagram: 'Instagram' };
+const PLATFORMS = { youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook' };
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+// An item that never chose: YouTube and Instagram (a Facebook Page is opt-in, see publishablePlatforms).
+const DEFAULT_TARGETS = Object.freeze(['youtube', 'instagram']);
 export function targetPlatforms(item) {
   const configured = item.targetPlatforms ?? (item.target_platforms_json ? JSON.parse(item.target_platforms_json) : null);
-  return [...new Set((configured ?? Object.keys(PLATFORMS)).filter(p => PLATFORMS[p]))];
+  return [...new Set((configured ?? DEFAULT_TARGETS).filter(p => PLATFORMS[p]))];
+}
+// Facebook follows Instagram: a video made for Instagram may also go to the Facebook Page (the same 9:16 video and
+// approved caption) without being a target; only an explicit Facebook target asks for a Facebook post.
+// The Studio's Publish window repeats this rule (publishTargets in public/js/views/studio.js): keep the two in step.
+export function publishablePlatforms(item) {
+  const targets = targetPlatforms(item);
+  return targets.includes('instagram') && !targets.includes('facebook') ? [...targets, 'facebook'] : targets;
 }
 export function currentPosts(item, posts) {
-  return posts.filter(p => targetPlatforms(item).includes(p.platform) && (!item.current_version_id || !p.version_id || p.version_id === item.current_version_id));
+  return posts.filter(p => publishablePlatforms(item).includes(p.platform) && (!item.current_version_id || !p.version_id || p.version_id === item.current_version_id));
 }
 const confirmed = p => p.state === 'published';
 

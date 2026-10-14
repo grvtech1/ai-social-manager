@@ -29,10 +29,20 @@ export const NUMBER_FIELDS = Object.freeze({
     { key: 'saved', label: 'Saves' },
     { key: 'follows', label: 'Follows' },
   ],
+  // Facebook Page → Professional dashboard (Meta Business Suite) → Content → the reel.
+  facebook: [
+    { key: 'views', label: 'Plays' },
+    { key: 'avgWatchSeconds', label: 'Average watch time (seconds)', metric: 'fb_reels_avg_watch_time', scale: 1000 },
+    { key: 'reach', label: 'Reach' },
+    { key: 'likes', label: 'Reactions' },
+    { key: 'comments', label: 'Comments' },
+    { key: 'shares', label: 'Shares' },
+    { key: 'follows', label: 'Follows' },
+  ],
 });
 // What learning needs most: how many saw it and how much of it they watched. A check-in stays
 // open until these are known.
-const KEY_METRICS = Object.freeze({ youtube: ['views', 'averageViewPercentage'], instagram: ['views', 'ig_reels_avg_watch_time'] });
+const KEY_METRICS = Object.freeze({ youtube: ['views', 'averageViewPercentage'], instagram: ['views', 'ig_reels_avg_watch_time'], facebook: ['views', 'fb_reels_avg_watch_time'] });
 // A check-in is asked for until the post is three times that age (24 h → until 72 h).
 const STOP_ASKING_AFTER = 3;
 const OEMBED = 'https://www.youtube.com/oembed';

@@ -33,7 +33,7 @@ approval revoked), the missed-slot policy, and the account connection.
 |---|---|
 | OAuth | Desktop/installed-app flow, loopback redirect `http://127.0.0.1:<port>`, PKCE S256; token `https://oauth2.googleapis.com/token`, revoke `https://oauth2.googleapis.com/revoke` ([native app OAuth](https://developers.google.com/identity/protocols/oauth2/native-app)) |
 | Testing-mode tokens | Refresh tokens expire after 7 days while the consent screen is in *Testing* |
-| Unaudited projects | Uploads from API projects created after 28 Jul 2020 are locked **private** until the compliance audit passes ([videos.insert](https://developers.google.com/youtube/v3/docs/videos/insert), [audits](https://developers.google.com/youtube/v3/guides/quota_and_compliance_audits)). The app records these as `uploaded_private`. |
+| Unaudited projects | Since the [videos.insert](https://developers.google.com/youtube/v3/docs/videos/insert) page update of **2026-10-08**: "Videos uploaded from unverified API projects are not restricted to private viewing mode." (The 28 Jul 2020 private lock is still listed in the revision history, with no announcement of the change; [audits](https://developers.google.com/youtube/v3/guides/quota_and_compliance_audits).) The app records the status YouTube actually reports: an upload YouTube keeps private is `uploaded_private`, never published. The first upload is the test. |
 | Upload | Resumable protocol: initiate with `X-Upload-Content-Length/Type`, chunks in multiples of 256 KiB, `308 Resume Incomplete`, status query with `Content-Range: bytes */size` ([guide](https://developers.google.com/youtube/v3/guides/using_resumable_upload_protocol)). Session lifetime is not published (*unverified*; a 404 means start again after reconciliation). |
 | Quota | Inspect the current allocation and usage in your Google Cloud project; connecting a channel does not establish its granted limits ([quota documentation](https://developers.google.com/youtube/v3/determine_quota_cost)). |
 | Shorts | No API flag: vertical/square video ≤ 3 minutes is classified as a Short. Title ≤ 100 chars, description ≤ 5,000 bytes, tags ≤ 500 chars, no `<`/`>`. |
@@ -59,6 +59,21 @@ approval revoked), the missed-slot policy, and the account connection.
 | Scheduling | Not available for Reels through the API → the app publishes at the scheduled time (**PC must be on**) |
 | AI label | `is_ai_generated=true` on the container sets Instagram's "AI info" label. Default **on** when narration is synthetic or images are AI-generated; editable per video. |
 | Insights | `views`, `reach`, `saved`, `shares`, `likes`, `comments`, `total_interactions`, `ig_reels_avg_watch_time`, `ig_reels_video_view_total_time`, `follows`, `profile_visits`, `reels_skip_rate`; `plays`/`impressions` deprecated 21 Apr 2025. No retention curve via the API. Metrics the API rejects are stored as *unavailable* with the reason. |
+
+## Facebook Page (Graph API v26.0)
+
+Checked against Meta's official pages on **2026-10-15**: [Reels publishing](https://developers.facebook.com/docs/video-api/guides/reels-publishing), [Page photos](https://developers.facebook.com/docs/graph-api/reference/page/photos/), [Page feed](https://developers.facebook.com/docs/graph-api/reference/page/feed/), [video insights](https://developers.facebook.com/docs/graph-api/reference/video/video_insights/), [changelog](https://developers.facebook.com/docs/graph-api/changelog) (v26.0, 29 Jul 2026).
+
+| Topic | Fact (source) |
+|---|---|
+| Where | A Facebook **Page** (not a personal profile). The token is a Page access token from a user who can *Create content* on the Page. |
+| Permissions | `pages_show_list`, `pages_read_engagement`, `read_insights`, `pages_manage_engagement` (reading the Page and Reel numbers), plus `pages_manage_posts` only when Mode is *publish_approved* or *auto* — least privilege, as for Instagram and YouTube: in Export only a token that can post raises the same Overview warning. Development mode works for your own Page (you have a role on the app). |
+| Connect | Graph API Explorer → your app → *Get User Access Token* with those permissions → Publishing → Facebook → **Paste a token**. The app checks it (`debug_token`), exchanges it with the **Facebook app ID + secret** (Setup → Secrets) for a long-lived user token, and keeps the chosen Page's token, which then **does not expire**. Several Pages: the app asks which one (names only; tokens never leave the server). A pasted Page token is kept only if it never expires. Encrypted with DPAPI; never shown again. A daily check marks the account expired if Facebook refuses the token. |
+| Videos | **Facebook Reels**: `POST /{page}/video_reels upload_phase=start` → the file itself to `rupload.facebook.com/video-upload/v26.0/{video}` (OAuth header, `offset`, `file_size`) → `upload_phase=finish, video_state=PUBLISHED, description`. The description is the **approved Instagram caption** (it carries the hook, sources, AI disclosure and hashtags). Reels must be **3–90 s**, 9:16 (the app refuses longer ones before uploading). 30 API Reels per 24 h. Every step is saved: a crash resumes, and a finish that already reached Facebook is recognised from the video's own status, so a Reel is never published twice. Reconciliation reads the video status or finds the Reel by its description. |
+| Which videos | **Facebook follows Instagram**: when `facebook` is in Setup → Publishing → Platforms, any video made for Instagram can also go to the Page (same video, same caption) — tick *Facebook Reels* in Publish. Videos created after Facebook is enabled list it as a target and ask for a Facebook post like the others. |
+| Image posts | One Page post with all the slides: each picture uploaded **as a file** (`/{page}/photos`, multipart `source`, `published=false`), then `/{page}/feed` with `attached_media`. **No public link or tunnel.** A post request that went out just before a crash is found by its text, never made twice; an edit before the post itself was made drops the pictures already sent. News posts re-check their sources first (a post already live on Instagram stays as it is). |
+| Numbers | Reels: `fb_reels_total_plays` (views), `blue_reels_play_count`, `fb_reels_replay_count`, `post_impressions_unique` (reach), `post_video_avg_time_watched` / `post_video_view_time` (ms), `post_video_followers`, reactions, comments, shares — at 24 h / 72 h / 7 d for app posts, every morning for tracked links. Values Facebook leaves out are stored as *unavailable*, never guessed. |
+| Not in v1 | Comments/replies on Facebook, a chosen cover for Facebook Reels, Facebook in the learning loop (it stays YouTube + Instagram). |
 
 ## Instagram image posts (carousels)
 
@@ -92,6 +107,10 @@ analytics can follow it (recorded as *reported by you*).
 | *Held: sources changed* | A time-sensitive source changed or disappeared; re-read, edit, re-approve. |
 | *Instagram publishing limit reached* | 100 posts/24 h; the job retries later. |
 | *The free tunnel helper (cloudflared) is not on this PC* | Run `scripts\get-cloudflared.ps1` once, or post the image post from your phone. |
+| *Choose the Facebook Page the app posts to* | Your login manages several Pages: pick one in the dialog and press Connect again. |
+| *The token lacks permission to post: …* | Make a new token in Graph API Explorer with the listed permissions ticked, allow your Page, paste it again. |
+| *Facebook Reels can be at most 90 seconds* | Publish a shorter cut, or post this one on Facebook by hand. |
+| *Facebook refused the Page token* | The token was revoked (password change, app removed): paste a new one in Publishing → Facebook. |
 | *The temporary link for Instagram did not open / could not open* | cloudflared could not reach Cloudflare (internet down, a firewall or DNS filter blocking `trycloudflare.com`). Nothing was sent: press Publish again later. |
 | *cloudflared … is not the build this app runs* | The file in `data\tools\cloudflared\` (or `cloudflaredExe`) changed: run `scripts\get-cloudflared.ps1` again. |
 | *The share port 8788 is in use by another program* / *reached another program, not this app* | Something else answers on the share port: nothing was sent. Close that program (or restart the PC) and press Publish again. |

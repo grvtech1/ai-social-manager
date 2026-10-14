@@ -44,6 +44,7 @@ function checklistMarkdown(pkg, approval, settings, scheduledAt, targets) {
   const tz = settings.publishing.timezone;
   const youtube = targets.includes('youtube');
   const instagram = targets.includes('instagram');
+  const facebook = targets.includes('facebook');
   return [
     '# Manual upload checklist',
     '',
@@ -66,6 +67,14 @@ function checklistMarkdown(pkg, approval, settings, scheduledAt, targets) {
     '- [ ] Caption: paste `instagram/caption.txt`.',
     `- [ ] Advanced settings → AI label: **${ig.isAiGenerated ? 'On' : 'Off'}**.`,
     `- [ ] Share to feed: ${settings.publishing.instagram.shareToFeed ? 'On' : 'Off'}.`,
+    pkg.disclosures.sponsorship ? `- [ ] Paid partnership label ON (${pkg.disclosures.sponsorship}).` : '',
+    ] : []),
+    '',
+    ...(facebook ? [
+    '## Facebook Reels (your Page → Create reel, or Meta Business Suite → Create reel)',
+    '- [ ] Upload `video.mp4` on the Page (not your personal profile); Facebook Reels are 3-90 seconds.',
+    '- [ ] Description: paste `facebook/description.txt` (the approved Instagram caption).',
+    `- [ ] AI info label: **${ig.isAiGenerated ? 'On' : 'Off'}**.`,
     pkg.disclosures.sponsorship ? `- [ ] Paid partnership label ON (${pkg.disclosures.sponsorship}).` : '',
     ] : []),
     '',
@@ -114,6 +123,10 @@ export async function exportPackage({ db, settings, contentId, actor = 'owner', 
   fs.writeFileSync(path.join(dir, 'script.md'), scriptMarkdown(pkg, parseJson(render.timings_json)), 'utf8');
   fs.writeFileSync(path.join(dir, 'sources.md'), sourcesMarkdown(pkg, evidence), 'utf8');
   const targets = targetPlatforms(item);
+  if (targets.includes('facebook')) {
+    fs.mkdirSync(path.join(dir, 'facebook'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'facebook', 'description.txt'), ig.caption, 'utf8');
+  }
   fs.writeFileSync(path.join(dir, 'checklist.md'), checklistMarkdown(pkg, approval, settings, item.scheduled_at, targets), 'utf8');
   let carousel = null;
   if (targets.includes('instagram') && settings.export.carousel) {

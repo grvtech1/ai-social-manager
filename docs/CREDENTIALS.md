@@ -54,6 +54,25 @@ Know before you rely on it:
      account → Publishing → *Paste a token*. Long-lived tokens last 60 days; the app refreshes them daily once they
      are ≥ 24 h old, while it is running.
 
+## Facebook Page (Reels and image posts, free)
+
+1. A Facebook **Page** where you are admin or editor (facebook.com/pages/create if you have none). A personal
+   profile cannot be posted to through the API.
+2. The same Meta app (developers.facebook.com/apps → your app) → *Use cases* → **Add use case** → *Manage everything
+   on your Page*. In its permissions make sure these are added: `pages_show_list`, `pages_read_engagement`,
+   `pages_manage_posts`, `pages_manage_engagement`, `read_insights`. Development mode is enough for your own Page.
+3. *App settings → Basic*: copy the **App ID** and **App secret** into Setup → Secrets → *Facebook app ID* /
+   *Facebook app secret* (the Facebook ones, not the Instagram app ID/secret).
+4. developers.facebook.com/tools/explorer → *Meta App*: your app → *User or Page*: **Get User Access Token** → tick
+   the five permissions → *Generate Access Token* → when Facebook asks, allow your Page → copy the token.
+5. App → Publishing → Facebook Page → **Paste a token** (never paste it in a chat). The app turns it into a Page token
+   that does not expire; with several Pages it asks which one.
+6. Setup → Publishing → Platforms: add `facebook` so videos can go to the Page too. Image posts get a
+   *Publish to Facebook* button on their page once the Page is connected and the mode is *publish_approved*.
+
+To disconnect: Publishing → Facebook → Disconnect (deletes the token on this PC); to remove the app's access fully:
+Facebook → Settings → Business integrations.
+
 ## Telegram — phone review and alerts (free)
 
 1. In Telegram open **@BotFather** → `/newbot` → pick a name → copy the token it shows.

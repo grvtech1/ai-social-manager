@@ -5,6 +5,7 @@ import { paths } from '../config.js';
 import { consumeOAuthState, createOAuthState, getAccount, pkcePair } from '../publishing/oauth.js';
 import { youtubeAuthUrl, youtubeDisconnect, youtubeExchangeCode, requestedScopes } from '../publishing/youtube.js';
 import { instagramAuthUrl, instagramConnectWithToken, instagramDisconnect, instagramExchangeCode, instagramScopes } from '../publishing/instagram.js';
+import { facebookConnectWithToken, facebookDisconnect, facebookScopes } from '../publishing/facebook.js';
 import { cancelPost, recordManualPost, retryPost, schedulePublishing } from '../publishing/publisher.js';
 import { enqueue } from '../jobs/queue.js';
 import { analyzeExperiment, createExperiment, dashboardSummary, upsertLearning, weeklyReport } from '../analytics/learning.js';
@@ -37,6 +38,8 @@ export function registerGrowth(router, ctx) {
         // Image posts: Instagram fetches the pictures through the temporary link (cloudflared on this PC).
         tunnelHelper: Boolean(ctx.quickTunnel?.available()),
       },
+      // A Facebook Page: connected by pasting a token (no redirect), so no redirect URI is shown.
+      facebook: { ...getAccount(db, 'facebook'), requestedScopes: facebookScopes(s), appConfigured: secrets.has('facebook_app_id') && secrets.has('facebook_app_secret') },
       mode: s.publishing.mode,
     });
   });
@@ -52,9 +55,20 @@ export function registerGrowth(router, ctx) {
     } else throw invalid('Unknown platform');
   });
   router.post('/api/accounts/instagram/token', async (req, res) => ok(res, await instagramConnectWithToken({ db, secrets, settings: getSettings(), token: (await readJson(req, 10_000)).token })));
+  // Facebook Page: a pasted user token (or a never-expiring Page token). With several Pages the answer is a 409
+  // "choose_page" listing them (names only); the same token comes back with the chosen pageId.
+  router.post('/api/accounts/facebook/token', async (req, res) => {
+    const b = await readJson(req, 10_000);
+    const pageId = b.pageId == null || b.pageId === '' ? null : String(b.pageId);
+    if (pageId && !/^\d{1,30}$/.test(pageId)) throw invalid('pageId must be a Facebook Page id');
+    const account = await facebookConnectWithToken({ db, secrets, settings: getSettings(), token: b.token, pageId });
+    db.audit('owner', 'account.connect', 'facebook', { account: account.account_name });
+    ok(res, account);
+  });
   router.post('/api/accounts/:platform/disconnect', async (req, res, { platform }) => {
     if (platform === 'youtube') ok(res, await youtubeDisconnect({ db, secrets }));
     else if (platform === 'instagram') ok(res, await instagramDisconnect({ db, secrets }));
+    else if (platform === 'facebook') ok(res, facebookDisconnect({ db, secrets }));
     else throw invalid('Unknown platform');
   });
   // Only fixed text is shown: query parameters are attacker-controllable and never echoed.

@@ -13,6 +13,8 @@ import { KOKORO_VOICES, kokoroModelReady, listSapiVoices, previewKokoro } from '
 import { ffmpegVersion } from '../media/ffmpeg.js';
 import { getAccount } from '../publishing/oauth.js';
 import { YOUTUBE_SCOPES } from '../publishing/youtube.js';
+import { FACEBOOK_PUBLISH_SCOPE } from '../publishing/facebook.js';
+import { SECRET_DEFS } from '../core/secrets.js';
 import { aiPrimaryPause, clearAiPrimaryPause, describeProvider } from '../ai/llm.js';
 import { clearModelCache, listModels } from '../ai/models.js';
 import { AppError, invalid } from '../core/errors.js';
@@ -21,7 +23,7 @@ import { redact } from '../core/logger.js';
 import { checkKaggle, cloudConfigured, listBatches } from '../cloud/batches.js';
 
 // The permission to post, per platform (the overview warns when it is held while publishing is off).
-const PUBLISH_SCOPE = Object.freeze({ youtube: YOUTUBE_SCOPES.upload, instagram: 'instagram_business_content_publish' });
+const PUBLISH_SCOPE = Object.freeze({ youtube: YOUTUBE_SCOPES.upload, instagram: 'instagram_business_content_publish', facebook: FACEBOOK_PUBLISH_SCOPE });
 
 export function registerCore(router, ctx) {
   const { db, secrets, getSettings } = ctx;
@@ -62,6 +64,8 @@ export function registerCore(router, ctx) {
   router.get('/api/ai/models', async (req, res, params, url) => ok(res, await listModels({ provider: url.searchParams.get('provider'), secrets, settings: getSettings(), refresh: url.searchParams.get('refresh') === '1' })));
   router.get('/api/secrets', (req, res) => ok(res, secrets.list()));
   router.put('/api/secrets/:name', async (req, res, { name }) => {
+    // Connected-account tokens are written only by connecting the account, never typed in (or replaced) here.
+    if (SECRET_DEFS[name]?.internal) throw invalid('This one is stored by connecting the account in Publishing, not typed here');
     const body = await readJson(req, 50_000);
     await secrets.set(name, body.value);
     db.audit('owner', 'secret.set', name);
@@ -153,7 +157,7 @@ export function registerCore(router, ctx) {
     if (ops.emergencyStop) alerts.push({ level: 'danger', text: 'Emergency stop is ON — nothing will be published.', action: 'operations' });
     for (const [k, v] of Object.entries(ops.paused)) if (v) alerts.push({ level: 'warn', text: `${k} is paused.`, action: 'operations' });
     if (!ffmpegVersion()) alerts.push({ level: 'danger', text: 'FFmpeg not found — rendering will fail. Run scripts\\setup.ps1.', action: 'operations' });
-    for (const p of ['youtube', 'instagram']) {
+    for (const p of ['youtube', 'instagram', 'facebook']) {
       const a = getAccount(db, p);
       if (a.status === 'expired' || a.status === 'error') alerts.push({ level: 'danger', text: `${p} connection ${a.status}: ${a.last_error ?? ''}`, action: 'publishing' });
       // Least privilege: connected while publishing was on, the account still holds the permission to post.
@@ -210,6 +214,7 @@ export function registerCore(router, ctx) {
       { name: 'AI image generation (optional)', direction: 'upload', hosts: ['api.openai.com'], sends: 'Only the image prompt you type.', cost: 'Paid per image; blocked until a price is set and within your budget', active: secrets.has('openai_images_api_key') },
       { name: 'YouTube (Data + Analytics API)', direction: 'upload', hosts: ['oauth2.googleapis.com', 'www.googleapis.com', 'youtubeanalytics.googleapis.com'], sends: 'Approved video, title, description, tags; reads your channel analytics and comments.', cost: 'Free (API quota)', active: getAccount(db, 'youtube').status === 'connected' },
       { name: 'Instagram (Graph API)', direction: 'upload', hosts: ['graph.instagram.com', 'rupload.facebook.com'], sends: 'Approved video and caption; reads insights and comments.', cost: 'Free (100 API posts / 24 h)', active: getAccount(db, 'instagram').status === 'connected' },
+      { name: 'Facebook Page (Graph API)', direction: 'upload', hosts: ['graph.facebook.com', 'rupload.facebook.com'], sends: 'Approved Reels with the approved caption, and approved image posts (the pictures themselves); reads Reel numbers. Your pasted token goes to Facebook once to be turned into a Page token.', cost: 'Free (30 API Reels / 24 h)', active: getAccount(db, 'facebook').status === 'connected' },
     ];
     ok(res, { flows, note: 'The app, database, renders and secrets stay on this PC. AI inference is NOT local unless you point the OpenAI-compatible provider at a local server (e.g. Ollama) — this laptop has no GPU, so large local models are not practical.' });
   });

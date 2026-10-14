@@ -9,6 +9,7 @@ import { hoursBetween, newId, nowIso } from '../core/util.js';
 import { createYoutubePublic } from '../research/youtube-public.js';
 import { youtubeAccessToken, youtubeVideoMetrics } from '../publishing/youtube.js';
 import { instagramInsights, instagramRecentMedia, instagramToken } from '../publishing/instagram.js';
+import { facebookReelInsights, facebookToken } from '../publishing/facebook.js';
 import { getAccount } from '../publishing/oauth.js';
 import { parsePostUrl } from '../publishing/post-url.js';
 import { NUMBER_FIELDS, openCheckIn, parseNumberValues } from './manual-numbers.js';
@@ -16,6 +17,7 @@ import { NUMBER_FIELDS, openCheckIn, parseNumberValues } from './manual-numbers.
 const CANONICAL_URL = {
   youtube: (id) => `https://www.youtube.com/shorts/${id}`,
   instagram: (id) => `https://www.instagram.com/reel/${id}/`,
+  facebook: (id) => `https://www.facebook.com/reel/${id}/`,
 };
 const MAX_TITLE = 200;
 const API_BATCH = 50; // videos per Data API call (1 quota unit)
@@ -200,12 +202,37 @@ export async function refreshTrackedYoutubeAnalytics(db, metricsFor) {
   return { updated, missing };
 }
 
+/**
+ * Facebook numbers of tracked Reels (needs the Page connected in Publishing). `insightsFor(videoId)` = { values,
+ * unavailable } with the app's Facebook metric names. Only Reels of the connected Page have numbers.
+ */
+export async function refreshTrackedFacebook(db, insightsFor) {
+  const links = db.all("SELECT * FROM tracked_links WHERE platform = 'facebook' ORDER BY created_at");
+  let updated = 0;
+  const missing = [];
+  for (const link of links) {
+    try {
+      const { values, unavailable } = await insightsFor(link.remote_id);
+      storeApiNumbers(db, link, 'facebook', values);
+      db.run("DELETE FROM metric_unavailable WHERE post_id = ? AND metric = '*'", link.id);
+      for (const [metric, reason] of Object.entries(unavailable ?? {})) markUnavailable(db, link, metric, reason);
+      updated += 1;
+    } catch (err) {
+      if (err.code === 'missing_requirement') throw err; // the connection itself is broken: say so once
+      missing.push(link.id);
+      markUnavailable(db, link, '*', `Facebook gave no numbers for this Reel (${String(err.message).slice(0, 120)}): only Reels of the connected Page have them, so type its numbers instead`);
+    }
+  }
+  return { updated, missing };
+}
+
 /** What the daily refresh can use right now (for the Published links screen). */
 export function trackedRefreshSources(db, secrets) {
   return {
     youtubeKey: Boolean(secrets?.has?.('youtube_api_key')),
     youtubeConnected: getAccount(db, 'youtube').status === 'connected',
     instagramConnected: getAccount(db, 'instagram').status === 'connected',
+    facebookConnected: getAccount(db, 'facebook').status === 'connected',
   };
 }
 
@@ -249,6 +276,15 @@ export async function refreshTrackedLinksJob({ db, secrets, settings, log = () =
       return r;
     } : 'Instagram is not connected (Publishing → Instagram): its numbers are typed from Insights']);
   }
+  if (has('facebook')) {
+    sources.push(['facebook', src.facebookConnected ? async () => {
+      const fb = await facebookToken({ secrets });
+      const version = settings.publishing.facebook.graphVersion;
+      const r = await refreshTrackedFacebook(db, (videoId) => facebookReelInsights({ token: fb.page_token, version, videoId }));
+      log(`Tracked links: Facebook numbers for ${r.updated} Reel(s)${r.missing.length ? `, ${r.missing.length} not found` : ''}`);
+      return r;
+    } : 'Facebook Page is not connected (Publishing → Facebook): its numbers are typed from the Page\'s insights']);
+  }
   if (!sources.length) return { skipped: 'no tracked links yet' };
   // Each source on its own: an expired YouTube login must not stop the Instagram numbers.
   const result = {};
@@ -279,7 +315,7 @@ export function setTrackedVideoFile(db, id, file) {
   return present(db, getRow(db, id));
 }
 
-const PLATFORM_ORDER = { youtube: 0, instagram: 1 };
+const PLATFORM_ORDER = { youtube: 0, instagram: 1, facebook: 2 };
 
 function stayedOrSkip(latest, platform) {
   if (platform === 'youtube' && latest.stayedToWatchPct) return `${latest.stayedToWatchPct.value}% stayed`;

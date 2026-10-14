@@ -1,11 +1,14 @@
 import { api, act, html, mount, badge, fmtDate, modal, field, state } from '../lib.js';
 
+const safeUrl = (u) => (/^https:\/\/[^\s"'<>]+$/i.test(String(u ?? '')) ? u : null);
+
 export async function render(el) {
   async function load() {
     const [acc, posts, bundles] = await Promise.all([api('GET', '/api/accounts'), api('GET', '/api/posts'), api('GET', '/api/bundles').catch(() => [])]);
     const last = bundles[0]?.data;
     const yt = acc.youtube;
     const ig = acc.instagram;
+    const fb = acc.facebook;
     mount(el, html`
       <div class="view-head"><div><h1>Publishing</h1><p class="muted">Official APIs only. Mode: <strong>${acc.mode.replace(/_/g, ' ')}</strong> (change in Setup → Publishing). Exports are never reported as publications.</p></div></div>
       ${acc.mode === 'export_only' ? html`<div class="alert info"><span>Export-only mode: approved videos are packaged for manual upload. Connect accounts below and switch the mode when you are ready to publish from the app.</span><a class="btn sm" href="#/setup">Change mode</a></div>` : ''}
@@ -25,7 +28,7 @@ export async function render(el) {
             <li>${yt.clientConfigured ? '✓' : '✗'} Google Cloud OAuth client (type <em>Desktop app</em>) with YouTube Data API v3 + YouTube Analytics API enabled — paste ID & secret in Setup → Secrets.</li>
             <li>Loopback redirect used: <code>${yt.redirectUri}</code> (Desktop clients accept loopback addresses).</li>
             <li>Scopes requested: ${yt.requestedScopes.map((s) => s.split('/').pop()).join(', ')}.</li>
-            <li><strong>Unaudited API projects upload as PRIVATE only</strong> (projects created after 28 Jul 2020) until YouTube's API compliance audit passes; the app reports these as "uploaded private", not published.</li>
+            <li>Google's videos.insert page (updated 8 Oct 2026) says uploads from unverified API projects are <strong>no longer restricted to private</strong>. The app still reads each upload's real status: if YouTube keeps one private, it is reported as "uploaded private", never as published.</li>
             <li>OAuth consent screen in "Testing": refresh tokens expire after 7 days — reconnect weekly or publish the consent screen.</li>
             <li>Check your project's current upload quota in Google Cloud; the app cannot infer your granted limits from a connected account.</li>
           </ul>
@@ -45,6 +48,21 @@ export async function render(el) {
             <li>${ig.tunnelHelper ? '✓' : '✗'} Image posts (carousels) and your chosen Reel cover: Instagram takes pictures only from a public link, so the app opens a free temporary Cloudflare link for that one step and closes it right after. ${ig.tunnelHelper ? 'The helper (cloudflared) is on this PC.' : html`One-time setup: run <code>scripts\\get-cloudflared.ps1</code> (no account, free).`}</li>
           </ul>
           <div class="row">${ig.status === 'connected' ? html`<button class="btn" data-disc="instagram">Disconnect</button>` : html`<button class="btn primary" data-conn="instagram" ${ig.appConfigured ? '' : 'disabled'}>Connect with Instagram login</button><button class="btn" data-igtoken>Paste a token</button>`}</div>
+        </div>
+        <div class="card">
+          <div class="spread"><h2>Facebook Page</h2>${badge(fb.status)}</div>
+          ${fb.account_name ? html`<p>Page: <strong>${fb.account_name}</strong>${safeUrl(fb.details?.link) ? html` · <a href="${fb.details.link}" target="_blank" rel="noopener noreferrer">open the Page</a>` : ''} · the Page token does not expire</p>` : ''}
+          ${fb.last_error && fb.status !== 'connected' ? html`<div class="alert warn"><span>${fb.last_error}</span></div>` : ''}
+          <h3>Requirements</h3>
+          <ul class="small">
+            <li>A Facebook <strong>Page</strong> (not your personal profile) where you are admin or editor. No Page yet: facebook.com/pages/create (free).</li>
+            <li>The same Meta app with the use case <em>Manage everything on your Page</em>, permissions ${fb.requestedScopes.join(', ')}. Development mode works for your own Page without App Review.</li>
+            <li>${fb.appConfigured ? '✓' : '✗'} Facebook <strong>app ID and app secret</strong> (Meta App Dashboard → App settings → Basic) in Setup → Secrets: used to turn your token into a Page token that does not expire.</li>
+            <li>Connect: Graph API Explorer → your app → <em>Get User Access Token</em> with those permissions → allow your Page → copy → <strong>Paste a token</strong> here. With several Pages the app asks which one.</li>
+            <li>Videos go as <strong>Facebook Reels</strong> (3–90 s) with the approved Instagram caption; image posts as one post with all the pictures, sent as files (no public link needed). Limit: 30 API Reels per 24 h.</li>
+            <li>For videos, turn Facebook on in Setup → Publishing → Platforms: every video made for Instagram can then also go to the Page.</li>
+          </ul>
+          <div class="row">${fb.status === 'connected' ? html`<button class="btn" data-disc="facebook">Disconnect</button><button class="btn ghost" data-fbtoken type="button">Paste a new token</button>` : html`<button class="btn primary" data-fbtoken type="button" ${fb.appConfigured ? '' : 'disabled'}>Paste a token</button>`}</div>
         </div>
       </div>
       <div class="card"><h2>Posts</h2>
@@ -77,6 +95,26 @@ export async function render(el) {
             close();
             await load();
           }, 'Instagram connected');
+        },
+      });
+    });
+    el.querySelector('[data-fbtoken]')?.addEventListener('click', () => {
+      const close = modal('Connect your Facebook Page', html`<p class="small">Graph API Explorer (developers.facebook.com/tools/explorer) → Meta App: your app → <em>Get User Access Token</em> → tick ${fb.requestedScopes.join(', ')} → Generate Access Token → allow your Page → copy the token. It goes to Facebook once to become a Page token that does not expire, is encrypted with Windows DPAPI on this PC, and is never shown again.</p>${field({ label: 'Access token', name: 'token', type: 'password', attrs: 'autocomplete="off"' })}<div data-pages></div><button class="btn primary" data-go type="button">Connect</button>`.toString(), {
+        onMount: (m) => {
+          m.querySelector('[data-go]').onclick = (e) => act(e.target, async () => {
+            const pageId = m.querySelector('[name=pageId]')?.value || null;
+            try {
+              await api('POST', '/api/accounts/facebook/token', { token: m.querySelector('[name=token]').value, pageId });
+            } catch (err) {
+              if (err.code !== 'choose_page') throw err;
+              // Several Pages: he picks one (names only come back, never their tokens), then presses Connect again.
+              mount(m.querySelector('[data-pages]'), html`${field({ label: 'Which Page should the app post to?', name: 'pageId', type: 'select', options: err.details.pages.map((p) => ({ value: p.id, label: p.canPost ? p.name : `${p.name} (you cannot post here)` })) })}`);
+              return 'choose';
+            }
+            close();
+            await load();
+            return 'connected';
+          }, (r) => (r === 'choose' ? 'Choose your Page, then press Connect again' : 'Facebook Page connected'));
         },
       });
     });

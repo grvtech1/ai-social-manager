@@ -3,6 +3,7 @@
 import { z } from 'zod';
 import { youtubeAccessToken, youtubeRetention, youtubeVideoMetrics } from '../publishing/youtube.js';
 import { instagramInsights, instagramResolveShortcode, instagramToken } from '../publishing/instagram.js';
+import { facebookReelInsights, facebookToken } from '../publishing/facebook.js';
 import { getAccount } from '../publishing/oauth.js';
 import { invalid, notFound } from '../core/errors.js';
 import { hoursBetween, newId, nowIso, parseJson } from '../core/util.js';
@@ -71,6 +72,18 @@ export async function collectSnapshot({ db, secrets, settings, postId, label = '
     log(`YouTube ${label}: ${Object.keys(values).length} metrics at ${age.toFixed(0)}h`);
     return { metrics: Object.keys(values).length };
   }
+  if (post.platform === 'facebook') {
+    if (!/^\d+$/.test(String(post.remote_id ?? ''))) {
+      recordUnavailable(db, postId, 'facebook', '*', 'This Facebook post has no Reel id the API can read — type its numbers in Analytics → Numbers due');
+      return { unavailable: true };
+    }
+    const fb = await facebookToken({ secrets });
+    const { values, unavailable } = await facebookReelInsights({ token: fb.page_token, version: settings.publishing.facebook.graphVersion, videoId: post.remote_id });
+    for (const [metric, value] of Object.entries(values)) insertObservation(db, { postId, platform: 'facebook', metric, value, ageHours: age, label, source: 'api' });
+    for (const [metric, reason] of Object.entries(unavailable)) recordUnavailable(db, postId, 'facebook', metric, reason);
+    log(`Facebook ${label}: ${Object.keys(values).length} metrics, ${Object.keys(unavailable).length} unavailable`);
+    return { metrics: Object.keys(values).length };
+  }
   const t = await instagramToken({ db, secrets });
   if (!/^\d+$/.test(String(post.remote_id ?? ''))) {
     // Recorded by URL (manual or weekly-bundle post): look the shortcode up in your media list.
@@ -92,7 +105,7 @@ export async function collectSnapshot({ db, secrets, settings, postId, label = '
 }
 
 const importRow = z.object({
-  platform: z.enum(['youtube', 'instagram']),
+  platform: z.enum(['youtube', 'instagram', 'facebook']),
   post: z.string().trim().min(3).max(300),
   metric: z.string().trim().min(2).max(60),
   value: z.coerce.number().finite().min(0),

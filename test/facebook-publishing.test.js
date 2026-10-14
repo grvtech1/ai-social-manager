@@ -1,0 +1,165 @@
+// Facebook Reels from the Studio: Facebook follows Instagram (a video made for Instagram may also go to the Page), a
+// publish runs start → upload → finish with the approved Instagram caption and records the Reel's link and numbers,
+// and a crash is reconciled from Facebook's own state instead of publishing twice.
+// The Graph API is SIMULATED by a local mock server: these tests never contact Facebook.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { freshDb, settingsFor, fakeRenderAndQc } from './helpers.js';
+
+const PAGE = { page_token: 'EAApage', page_id: '111', page_name: 'AI PopUp' };
+const secrets = { has: () => false, get: async () => null, getJson: async (k) => (k === 'facebook_tokens' ? PAGE : null) };
+const SCOPES = ['pages_show_list', 'pages_read_engagement', 'pages_manage_posts', 'pages_manage_engagement', 'read_insights'];
+const remote = { reel: null, reels: [], finishes: [], calls: { start: 0, upload: 0, finish: 0 } };
+let mods = null;
+
+/** The mock Graph API, and the app modules loaded only after it (they read its address when they load). */
+async function setup() {
+  if (mods) return mods;
+  const server = http.createServer((req, res) => {
+    const chunks = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', () => {
+      const url = new URL(req.url, 'http://x');
+      const body = new URLSearchParams(Buffer.concat(chunks).toString());
+      res.setHeader('Content-Type', 'application/json');
+      if (req.method === 'POST' && url.pathname === '/v26.0/111/video_reels') {
+        if (body.get('upload_phase') === 'start') {
+          remote.calls.start += 1;
+          return res.end(JSON.stringify({ video_id: '9001' }));
+        }
+        remote.calls.finish += 1;
+        remote.finishes.push(body);
+        return res.end('{"success":true}');
+      }
+      if (url.pathname === '/rupload/v26.0/9001') {
+        remote.calls.upload += 1;
+        return res.end('{"success":true}');
+      }
+      if (req.method === 'GET' && url.pathname === '/v26.0/111/video_reels') return res.end(JSON.stringify({ data: remote.reels }));
+      if (url.pathname === '/v26.0/9001/video_insights') return res.end(JSON.stringify({ data: [{ name: 'fb_reels_total_plays', values: [{ value: 77 }] }, { name: 'post_impressions_unique', values: [{ value: 120 }] }] }));
+      if (url.pathname === '/v26.0/9001') return res.end(JSON.stringify(remote.reel));
+      res.statusCode = 404;
+      return res.end('{"error":{"message":"no route","code":100}}');
+    });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  server.unref();
+  const base = `http://127.0.0.1:${server.address().port}`;
+  process.env.ASM_TEST_FB_GRAPH = base;
+  process.env.ASM_TEST_FB_RUPLOAD = `${base}/rupload`;
+  process.env.ASM_TEST_FB_POLL_MS = '5';
+  mods = {
+    ...(await import('../src/publishing/publisher.js')),
+    ...(await import('../src/content/store.js')),
+    ...(await import('../src/scripting/template.js')),
+    ...(await import('../src/research/ideas.js')),
+    ...(await import('../src/publishing/oauth.js')),
+    ...(await import('../src/analytics/collect.js')),
+  };
+  return mods;
+}
+
+async function approvedItem(m, db, settings, targets = null) {
+  const item = m.createContentItem(db, { title: 'Agents', series: 'ai-in-30', pillar: 'tutorial' });
+  const v = m.addVersion(db, item.id, m.packageFromIdea(m.getIdea('agents-explained'), settings), { createdBy: 'template' });
+  await fakeRenderAndQc(db, item.id, v.id);
+  await m.approve(db, item.id, { versionId: v.id, acknowledged: ['disclosure.ai'] });
+  if (targets) db.run('UPDATE content_items SET target_platforms_json = ? WHERE id = ?', JSON.stringify(targets), item.id);
+  return item;
+}
+
+const publishedReel = { status: { video_status: 'ready', publishing_phase: { status: 'complete', publish_status: 'published' } }, permalink_url: '/reel/9001/' };
+
+test('Facebook follows Instagram: a video made for Instagram may also go to the Page, a YouTube-only one may not', async () => {
+  const m = await setup();
+  const db = freshDb('fb-targets');
+  const settings = settingsFor(db, { publishing: { mode: 'publish_approved', platforms: ['youtube', 'instagram', 'facebook'] } });
+  m.saveAccount(db, 'facebook', { status: 'connected', account_id: '111', account_name: 'AI PopUp', scopes: SCOPES });
+  const forInstagram = await approvedItem(m, db, settings);
+  assert.deepEqual(forInstagram.targetPlatforms, ['youtube', 'instagram']);
+  assert.equal(m.schedulePublishing(db, settings, forInstagram.id, { platforms: ['facebook'] }).length, 1);
+  const youtubeOnly = await approvedItem(m, db, settings, ['youtube']);
+  assert.throws(() => m.schedulePublishing(db, settings, youtubeOnly.id, { platforms: ['facebook'] }), /not selected/);
+  assert.throws(() => m.recordManualPost(db, youtubeOnly.id, { platform: 'facebook', url: 'https://www.facebook.com/reel/1234567890' }, settings), /not selected/);
+  const notEnabled = settingsFor(db, { publishing: { mode: 'publish_approved', platforms: ['youtube', 'instagram'] } });
+  const another = await approvedItem(m, db, settings);
+  assert.throws(() => m.schedulePublishing(db, notEnabled, another.id, { platforms: ['facebook'] }), /not enabled in Setup/);
+  db.close();
+});
+
+test('a Facebook Reel is published with the approved Instagram caption, once; its link and numbers are kept', async () => {
+  const m = await setup();
+  const db = freshDb('fb-reel');
+  const settings = settingsFor(db, { publishing: { mode: 'publish_approved', platforms: ['youtube', 'instagram', 'facebook'] } });
+  m.saveAccount(db, 'facebook', { status: 'connected', account_id: '111', account_name: 'AI PopUp', scopes: SCOPES });
+  const item = await approvedItem(m, db, settings);
+  remote.reel = publishedReel;
+  const before = { ...remote.calls };
+  const [postId] = m.schedulePublishing(db, settings, item.id, { platforms: ['facebook'] });
+  const result = await m.publishPost({ db, secrets, settings, postId, job: null });
+  assert.equal(result.state, 'published');
+  assert.equal(result.url, 'https://www.facebook.com/reel/9001/');
+  const post = db.get('SELECT * FROM posts WHERE id = ?', postId);
+  assert.equal(post.platform, 'facebook');
+  assert.equal(post.state, 'published');
+  assert.equal(post.remote_id, '9001');
+  assert.deepEqual({ start: remote.calls.start - before.start, upload: remote.calls.upload - before.upload, finish: remote.calls.finish - before.finish }, { start: 1, upload: 1, finish: 1 });
+  const pkg = m.getVersion(db, post.version_id).package;
+  assert.equal(remote.finishes.at(-1).get('description'), pkg.platforms.instagram.caption, 'the approved caption, word for word');
+  assert.throws(() => m.schedulePublishing(db, settings, item.id, { platforms: ['facebook'] }), /Already posted on facebook/);
+
+  const snap = await m.collectSnapshot({ db, secrets, settings, postId, label: '24h' });
+  assert.equal(snap.metrics, 2);
+  const seen = Object.fromEntries(db.all("SELECT metric, value FROM metric_observations WHERE post_id = ? AND platform = 'facebook'", postId).map((r) => [r.metric, r.value]));
+  assert.deepEqual(seen, { views: 77, reach: 120 });
+  db.close();
+});
+
+test('after a crash Facebook\'s own state decides: published → recorded, not there → safe to retry, never a second Reel', async () => {
+  const m = await setup();
+  const db = freshDb('fb-reconcile');
+  const settings = settingsFor(db, { publishing: { mode: 'publish_approved', platforms: ['youtube', 'instagram', 'facebook'] } });
+  m.saveAccount(db, 'facebook', { status: 'connected', account_id: '111', account_name: 'AI PopUp', scopes: SCOPES });
+  const finishesBefore = remote.calls.finish;
+
+  // The finish went out just before the crash: Facebook says published.
+  const a = await approvedItem(m, db, settings);
+  const [pa] = m.schedulePublishing(db, settings, a.id, { platforms: ['facebook'] });
+  db.run("UPDATE posts SET state = 'needs_reconciliation', upload_session_json = ? WHERE id = ?", JSON.stringify({ videoId: '9001', uploaded: true, finishSent: true }), pa);
+  remote.reel = publishedReel;
+  const ra = await m.reconcilePost({ db, secrets, settings, postId: pa });
+  assert.equal(ra.state, 'published');
+  assert.equal(db.get('SELECT remote_url FROM posts WHERE id = ?', pa).remote_url, 'https://www.facebook.com/reel/9001/');
+
+  // No video id saved, but the Reel is on the Page with the same description: found, not posted again.
+  const b = await approvedItem(m, db, settings);
+  const [pb] = m.schedulePublishing(db, settings, b.id, { platforms: ['facebook'] });
+  db.run("UPDATE posts SET state = 'needs_reconciliation', upload_session_json = '{}' WHERE id = ?", pb);
+  const caption = m.getVersion(db, db.get('SELECT version_id FROM posts WHERE id = ?', pb).version_id).package.platforms.instagram.caption;
+  remote.reels = [{ id: '555', description: caption, created_time: new Date().toISOString(), permalink_url: 'https://www.facebook.com/reel/555/' }];
+  const rb = await m.reconcilePost({ db, secrets, settings, postId: pb });
+  assert.equal(rb.state, 'published');
+  assert.equal(db.get('SELECT remote_id FROM posts WHERE id = ?', pb).remote_id, '555');
+
+  // Nothing there: safe to retry.
+  const c = await approvedItem(m, db, settings);
+  const [pc] = m.schedulePublishing(db, settings, c.id, { platforms: ['facebook'] });
+  db.run("UPDATE posts SET state = 'needs_reconciliation', upload_session_json = '{}' WHERE id = ?", pc);
+  remote.reels = [];
+  const rc = await m.reconcilePost({ db, secrets, settings, postId: pc });
+  assert.equal(rc.safeToRetry, true);
+  assert.equal(remote.calls.finish, finishesBefore, 'reconciliation never publishes');
+  db.close();
+});
+
+test('Facebook links: Reels and Page videos give their id; a short fb.watch link asks for the full one', async () => {
+  const { parsePostUrl } = await import('../src/publishing/post-url.js');
+  assert.equal(parsePostUrl('facebook', 'https://www.facebook.com/reel/1234567890123').remoteId, '1234567890123');
+  assert.equal(parsePostUrl('facebook', 'https://m.facebook.com/aipopup/videos/987654321/').remoteId, '987654321');
+  assert.equal(parsePostUrl('facebook', 'https://www.facebook.com/watch/?v=55555555').remoteId, '55555555');
+  assert.throws(() => parsePostUrl('facebook', 'https://fb.watch/abc123/'), /full facebook\.com\/reel/);
+  assert.throws(() => parsePostUrl('facebook', 'https://www.instagram.com/reel/abc/'), /not a Facebook URL/);
+  assert.throws(() => parsePostUrl('facebook', 'https://www.facebook.com/aipopup'), /post ID/);
+  assert.throws(() => parsePostUrl('facebook', 'https://www.facebook.com.evil.example/reel/1234567'), /not a Facebook URL/);
+});

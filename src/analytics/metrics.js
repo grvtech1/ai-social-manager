@@ -24,6 +24,16 @@ export const METRIC_DEFINITIONS = [
   ['instagram', 'follows', 'Follows', 'Follows attributed to the reel (added to the API in 2026; may be unavailable on older media).', 'count', 'https://developers.facebook.com/docs/instagram-platform/insights/'],
   ['instagram', 'profile_visits', 'Profile visits', 'Profile visits attributed to the reel.', 'count', 'https://developers.facebook.com/docs/instagram-platform/insights/'],
   ['instagram', 'reels_skip_rate', 'Skip rate', 'Share of views skipped within the first 3 seconds (viewed-vs-skipped signal).', 'percent', 'https://developers.facebook.com/docs/instagram-platform/insights/'],
+  ['facebook', 'views', 'Plays', 'Times the reel started to play after an impression, replays included (fb_reels_total_plays).', 'count', 'https://developers.facebook.com/docs/graph-api/reference/video/video_insights/'],
+  ['facebook', 'plays', 'Plays (no replays)', 'Times the reel started to play, replays not counted (blue_reels_play_count).', 'count', 'https://developers.facebook.com/docs/graph-api/reference/video/video_insights/'],
+  ['facebook', 'replays', 'Replays', 'Times the reel played again after the first play (fb_reels_replay_count).', 'count', 'https://developers.facebook.com/docs/graph-api/reference/video/video_insights/'],
+  ['facebook', 'reach', 'Reach', 'People who saw the reel at least once, played or not (post_impressions_unique).', 'count', 'https://developers.facebook.com/docs/graph-api/reference/video/video_insights/'],
+  ['facebook', 'fb_reels_avg_watch_time', 'Avg watch time', 'Average milliseconds played per play, replays included (post_video_avg_time_watched).', 'ms', 'https://developers.facebook.com/docs/graph-api/reference/video/video_insights/'],
+  ['facebook', 'fb_reels_view_total_time', 'Total watch time', 'Total milliseconds played, replays included (post_video_view_time).', 'ms', 'https://developers.facebook.com/docs/graph-api/reference/video/video_insights/'],
+  ['facebook', 'follows', 'Follows', 'Follows from the reel (post_video_followers).', 'count', 'https://developers.facebook.com/docs/graph-api/reference/video/video_insights/'],
+  ['facebook', 'likes', 'Reactions', 'Likes and other reactions on the reel (post_video_likes_by_reaction_type).', 'count', 'https://developers.facebook.com/docs/graph-api/reference/video/video_insights/'],
+  ['facebook', 'comments', 'Comments', 'Comments on the reel (post_video_social_actions).', 'count', 'https://developers.facebook.com/docs/graph-api/reference/video/video_insights/'],
+  ['facebook', 'shares', 'Shares', 'Times the reel was shared (post_video_social_actions).', 'count', 'https://developers.facebook.com/docs/graph-api/reference/video/video_insights/'],
 ];
 
 export function seedMetricDefinitions(db) {

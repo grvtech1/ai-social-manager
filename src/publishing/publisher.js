@@ -9,6 +9,8 @@ import { recheckEvidence } from '../research/evidence.js';
 import { getAccount } from './oauth.js';
 import { youtubeAccessToken, youtubeFindRecentUpload, youtubeResource, youtubeSetThumbnail, youtubeUpload, youtubeVideoStatus, YOUTUBE_SCOPES } from './youtube.js';
 import { instagramContainerStatus, instagramFindRecent, instagramMedia, instagramPublish, instagramToken } from './instagram.js';
+import { FACEBOOK_PUBLISH_SCOPE, facebookFindRecentReel, facebookPublishReel, facebookReelStatus, facebookToken } from './facebook.js';
+import { publishablePlatforms } from '../content/next-step.js';
 import { createShare, revokeShares, shareUrl } from './shares.js';
 import { tunnelOrigin } from './share-listener.js';
 import { publicBaseOrigin } from '../core/local-tools.js';
@@ -24,6 +26,7 @@ export class PausedError extends AppError {
 }
 
 const OPEN_POST_STATES = ['pending', 'scheduled', 'uploading', 'needs_reconciliation', 'processing_remote'];
+const PLATFORM_NAMES = Object.freeze({ youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook' });
 
 function setPost(db, postId, fields) {
   const cols = Object.keys(fields);
@@ -52,9 +55,9 @@ export function schedulePublishing(db, settings, contentId, { platforms, at = nu
   const created = [];
   for (const platform of platforms) {
     if (!settings.publishing.platforms.includes(platform)) throw invalid(`${platform} is not enabled in Setup → Publishing`);
-    if (!item.targetPlatforms.includes(platform)) throw invalid(`${platform} is not selected for this video`);
+    if (!publishablePlatforms(item).includes(platform)) throw invalid(`${platform} is not selected for this video`);
     const account = getAccount(db, platform);
-    if (account.status !== 'connected') throw new MissingRequirementError(`${platform === 'youtube' ? 'YouTube' : 'Instagram'} is not connected (${account.status})`, 'Connect it in Publishing → Accounts, or use Export for a manual upload.');
+    if (account.status !== 'connected') throw new MissingRequirementError(`${PLATFORM_NAMES[platform] ?? platform} is not connected (${account.status})`, 'Connect it in Publishing → Accounts, or use Export for a manual upload.');
     const live = db.get("SELECT remote_url FROM posts WHERE content_id = ? AND platform = ? AND state IN ('published', 'uploaded_private', 'uploaded_unlisted', 'scheduled_remote', 'processing_remote', 'needs_reconciliation', 'uploading')", contentId, platform);
     if (live) throw conflict(`Already posted on ${platform}: ${live.remote_url}`, 'Duplicate publication is blocked. Create a new content item for a genuinely new video.');
     const existing = db.get('SELECT * FROM posts WHERE content_id = ? AND platform = ? AND version_id = ?', contentId, platform, approval.version_id);
@@ -275,6 +278,26 @@ async function publishInstagram({ db, secrets, settings, post, pkg, render, cove
   }
 }
 
+/**
+ * A Facebook Reel on the Page: the approved video with the approved Instagram caption (it carries the hook, the
+ * sources, any AI disclosure and the hashtags). Facebook takes Reels of 3–90 seconds.
+ */
+async function publishFacebook({ db, secrets, settings, post, pkg, render, saveSession, log, heartbeat }) {
+  const account = getAccount(db, 'facebook');
+  if (!account.scopes.includes(FACEBOOK_PUBLISH_SCOPE)) {
+    throw new MissingRequirementError('The Facebook Page token has no permission to post', 'Paste a new token in Publishing → Facebook (with pages_manage_posts).');
+  }
+  const t = await facebookToken({ secrets });
+  const result = await facebookPublishReel({
+    token: t.page_token, pageId: t.page_id, version: settings.publishing.facebook.graphVersion, filePath: render.video_path,
+    description: pkg.platforms.instagram.caption, durationSec: render.duration_s ?? null,
+    state: parseJson(post.upload_session_json, {}),
+    onState: async (s) => { heartbeat(); saveSession(s); log(`Facebook: ${s.finished ? 'published, processing' : s.uploaded ? 'uploaded' : 'upload started'}`); },
+    shouldAbort: abortCheck(db),
+  });
+  return { remoteId: result.videoId, url: result.permalink, state: 'published', note: null };
+}
+
 function scheduleSnapshots(db, settings, postId, publishedAt) {
   for (const h of settings.analytics.snapshotAgesHours) {
     enqueue(db, { type: 'analytics.collect', payload: { postId, label: `${h}h`, ageHours: h }, runAfter: new Date(new Date(publishedAt).getTime() + h * 3600_000).toISOString(), maxAttempts: 3, idempotencyKey: `snap:${postId}:${h}` });
@@ -423,7 +446,9 @@ export async function publishPost({ db, secrets, settings, postId, job, log = ()
     const saveSession = (s) => db.run('UPDATE posts SET upload_session_json = ?, updated_at = ? WHERE id = ?', JSON.stringify(s), nowIso(), postId);
     const fresh = db.get('SELECT * FROM posts WHERE id = ?', postId);
     const args = { db, secrets, settings, post: fresh, pkg, render, cover, saveSession, log, heartbeat, tunnel };
-    const result = post.platform === 'youtube' ? await publishYoutube(args) : await publishInstagram(args);
+    const publishOn = { youtube: publishYoutube, instagram: publishInstagram, facebook: publishFacebook }[post.platform];
+    if (!publishOn) throw invalid(`Unknown platform ${post.platform}`);
+    const result = await publishOn(args);
 
     setPost(db, postId, { remote_id: result.remoteId, remote_container_id: result.containerId ?? null, remote_url: result.url, last_error: null });
     finishAttempt(result.state, null, { url: result.url });
@@ -513,6 +538,20 @@ export async function reconcilePost({ db, secrets, settings, postId, log = () =>
     return safeToRetry('Reconciliation: no matching upload exists on the channel.');
   }
 
+  if (post.platform === 'facebook') {
+    const fb = await facebookToken({ secrets });
+    const version = settings.publishing.facebook.graphVersion;
+    if (session.videoId) {
+      const st = await facebookReelStatus({ token: fb.page_token, version, videoId: session.videoId });
+      if (['published', 'scheduled'].includes(st.publishStatus)) return markPublished(session.videoId, st.permalink ?? `https://www.facebook.com/reel/${session.videoId}/`);
+      if (st.error) return safeToRetry(`Reconciliation: Facebook could not take the Reel (${st.error}), so nothing is live.`);
+      return resume('The Reel is on Facebook but not published yet — continuing where it stopped.');
+    }
+    const found = await facebookFindRecentReel({ token: fb.page_token, version, pageId: fb.page_id, description: pkg.platforms.instagram.caption });
+    if (found) return markPublished(found.id, found.permalink);
+    return safeToRetry('Reconciliation: no matching Reel exists on the Page.');
+  }
+
   const t = await instagramToken({ db, secrets });
   const version = settings.publishing.instagram.graphVersion;
   if (session.mediaId) {
@@ -538,7 +577,7 @@ export async function reconcilePost({ db, secrets, settings, postId, log = () =>
  * With `settings`, the post gets its check-ins (24 h, 72 h, 7 days) like an API post.
  */
 export function recordManualPost(db, contentId, { platform, url }, settings = null) {
-  if (!getItem(db, contentId).targetPlatforms.includes(platform)) throw invalid(`${platform} is not selected for this video`);
+  if (!publishablePlatforms(getItem(db, contentId)).includes(platform)) throw invalid(`${platform} is not selected for this video`);
   const approval = activeApproval(db, contentId);
   if (!approval) throw conflict('Only approved content can be recorded as posted');
   const { remoteId, url: postUrl } = parsePostUrl(platform, url);

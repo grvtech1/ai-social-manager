@@ -5,8 +5,8 @@
  */
 import { html, modal, num, fmtDate } from '../lib.js';
 
-const PLATFORM = { youtube: 'YouTube', instagram: 'Instagram' };
-const SHORT = { youtube: 'YT', instagram: 'IG' };
+const PLATFORM = { youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook' };
+const SHORT = { youtube: 'YT', instagram: 'IG', facebook: 'FB' };
 
 const views = (p) => (p.views === null || p.views === undefined ? '—' : num(p.views));
 const when = (v) => (v.publishedAt ? `Post: ${fmtDate(v.publishedAt, false)}` : `Folder mein: ${fmtDate(v.addedAt, false)}`);

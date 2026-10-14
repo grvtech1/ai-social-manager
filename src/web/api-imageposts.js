@@ -9,7 +9,8 @@ import { evidenceByIds } from '../research/evidence.js';
 import { captionWithTags, IMAGE_POST_KINDS, slideText } from '../imageposts/spec.js';
 import { newsCandidates, nextTheme, prepareImagePost, THEMES } from '../imageposts/generate.js';
 import { absInMedia, approveImagePost, getImagePost, listImagePosts, markPosted, rejectImagePost, updateCaption, updateSpec } from '../imageposts/store.js';
-import { instagramReadiness } from '../imageposts/jobs.js';
+import { facebookReadiness, instagramReadiness } from '../imageposts/jobs.js';
+import { getAccount } from '../publishing/oauth.js';
 
 const createBody = z.object({
   kind: z.enum(IMAGE_POST_KINDS),
@@ -26,7 +27,7 @@ const shotBody = z.object({
   caption: z.string().trim().max(120).nullish(),
   after: z.number().int().min(0).max(20),
 }).strict();
-const postedBody = z.object({ platform: z.enum(['youtube', 'instagram']), url: z.string().trim().max(500).nullish() }).strict();
+const postedBody = z.object({ platform: z.enum(['youtube', 'instagram', 'facebook']), url: z.string().trim().max(500).nullish() }).strict();
 
 function parse(schema, body) {
   const r = schema.safeParse(body ?? {});
@@ -40,7 +41,7 @@ function summary(p) {
   return {
     id: p.id, kind: p.kind, title: p.title, state: p.state, origin: p.origin, createdAt: p.createdAt, updatedAt: p.updatedAt,
     cover: fileUrl(p.slides[0]?.png), slides: p.slides.length, slideImages: p.slides.map((s) => fileUrl(s.jpg)),
-    igPostedAt: p.igPostedAt, ytPostedAt: p.ytPostedAt, lastError: p.lastError,
+    igPostedAt: p.igPostedAt, ytPostedAt: p.ytPostedAt, fbPostedAt: p.fbPostedAt, lastError: p.lastError,
   };
 }
 
@@ -52,7 +53,7 @@ function creatorStatus(db, settings) {
 }
 
 function activeJob(db, id) {
-  return db.get("SELECT id, type, status FROM jobs WHERE status IN ('queued', 'running', 'paused') AND type IN ('imagepost.make', 'imagepost.publish') AND json_extract(payload_json, '$.postId') = ? ORDER BY created_at DESC LIMIT 1", id) ?? null;
+  return db.get("SELECT id, type, status FROM jobs WHERE status IN ('queued', 'running', 'paused') AND type IN ('imagepost.make', 'imagepost.publish', 'imagepost.publish_facebook') AND json_extract(payload_json, '$.postId') = ? ORDER BY created_at DESC LIMIT 1", id) ?? null;
 }
 
 export function registerImagePosts(router, ctx) {
@@ -89,6 +90,7 @@ export function registerImagePosts(router, ctx) {
     const p = getImagePost(db, id);
     const evidence = p.kind === 'news' ? evidenceByIds(db, p.evidenceIds).map((e) => ({ title: e.title, publisher: e.publisher, url: e.url, publishedAt: e.published_at })) : [];
     const ig = instagramReadiness(db, settings, { tunnel: ctx.quickTunnel });
+    const fb = facebookReadiness(db, settings);
     ok(res, {
       ...summary(p),
       theme: p.theme,
@@ -103,6 +105,9 @@ export function registerImagePosts(router, ctx) {
       ytUrl: p.ytUrl,
       igState: p.igState ? { pictures: p.igState.items?.length ?? 0, carousel: Boolean(p.igState.carouselId), published: Boolean(p.igState.mediaId) } : null,
       instagram: { ready: ig.ready, missing: ig.missing, mode: settings.publishing.mode, via: ig.via },
+      fbUrl: p.fbUrl,
+      fbState: p.fbState ? { pictures: p.fbState.photoIds?.length ?? 0, sent: Boolean(p.fbState.postSent), published: Boolean(p.fbState.postId) } : null,
+      facebook: { ready: fb.ready, missing: fb.missing, connected: getAccount(db, 'facebook').status === 'connected', page: getAccount(db, 'facebook').account_name ?? null },
       job: activeJob(db, id),
     });
   });
@@ -175,5 +180,16 @@ export function registerImagePosts(router, ctx) {
     const ig = instagramReadiness(db, settings, { tunnel: ctx.quickTunnel });
     if (!ig.ready) throw conflict(`Instagram publishing is not ready: ${ig.missing.join('; ')}`, ig.missing[0]);
     ok(res, enqueue(db, { type: 'imagepost.publish', payload: { postId: id }, idempotencyKey: `imagepost-publish:${id}`, allowRepeat: true, maxAttempts: 1 }), 202);
+  });
+
+  // Facebook Page post through the API: the same approved pictures and caption; no public link is needed.
+  router.post('/api/image-posts/:id/publish-facebook', async (req, res, { id }) => {
+    const settings = getSettings();
+    const post = getImagePost(db, id);
+    if (post.fbPostedAt) throw conflict('This post is already on Facebook');
+    if (!['approved', 'published', 'publishing'].includes(post.state)) throw conflict('Approve the post first');
+    const fb = facebookReadiness(db, settings);
+    if (!fb.ready) throw conflict(`Facebook publishing is not ready: ${fb.missing.join('; ')}`, fb.missing[0]);
+    ok(res, enqueue(db, { type: 'imagepost.publish_facebook', payload: { postId: id }, idempotencyKey: `imagepost-publish-facebook:${id}`, allowRepeat: true, maxAttempts: 1 }), 202);
   });
 }

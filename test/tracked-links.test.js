@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { freshDb, settingsFor } from './helpers.js';
 import { parsePostUrl } from '../src/publishing/post-url.js';
-import { addTrackedLink, listTrackedLinks, recordTrackedNumbers, refreshTrackedInstagram, refreshTrackedLinksJob, refreshTrackedYoutube, refreshTrackedYoutubeAnalytics, removeTrackedLink, trackedRefreshSources } from '../src/analytics/tracked-links.js';
+import { addTrackedLink, listTrackedLinks, recordTrackedNumbers, refreshTrackedFacebook, refreshTrackedInstagram, refreshTrackedLinksJob, refreshTrackedYoutube, refreshTrackedYoutubeAnalytics, removeTrackedLink, trackedRefreshSources } from '../src/analytics/tracked-links.js';
 import { linkMyVideo, listMyVideos } from '../src/analytics/my-videos.js';
 import { saveAccount } from '../src/publishing/oauth.js';
 import { ffmpeg, ffmpegVersion } from '../src/media/ffmpeg.js';
@@ -149,7 +149,7 @@ test('the refresh job says what it could not do instead of nothing: no key, noth
   const secrets = { has: () => false, get: async () => null };
   const r = await refreshTrackedLinksJob({ db, secrets, settings });
   assert.match(r.instagram.skipped, /Instagram is not connected/);
-  assert.deepEqual(trackedRefreshSources(db, secrets), { youtubeKey: false, youtubeConnected: false, instagramConnected: false });
+  assert.deepEqual(trackedRefreshSources(db, secrets), { youtubeKey: false, youtubeConnected: false, instagramConnected: false, facebookConnected: false });
 });
 
 test('my videos: every file in the folder is on Home; a video on YouTube and Instagram is one card with both posts', async () => {
@@ -288,4 +288,25 @@ test('one source failing (expired YouTube login) does not stop the others; all f
   const settings = settingsFor(db);
   const secrets = { has: () => false, get: async () => null }; // no tokens stored: both logins fail
   await assert.rejects(refreshTrackedLinksJob({ db, secrets, settings }), /Refreshing tracked links failed: youtubeAnalytics: .*instagram: /s);
+});
+
+test('a Facebook Reel can be tracked: numbers from the Page insights; one of another Page is typed instead', async () => {
+  const db = freshDb();
+  const mine = addTrackedLink(db, { platform: 'facebook', url: 'https://www.facebook.com/reel/1234567890', title: 'FB reel' });
+  assert.equal(mine.url, 'https://www.facebook.com/reel/1234567890/');
+  assert.ok(mine.fields.some((f) => f.key === 'avgWatchSeconds' && f.metric === 'fb_reels_avg_watch_time'));
+  const other = addTrackedLink(db, { platform: 'facebook', url: 'https://www.facebook.com/someone/videos/9876543210/' });
+  const r = await refreshTrackedFacebook(db, async (id) => {
+    if (id === '9876543210') throw new Error('Unsupported get request');
+    return { values: { views: 40, reach: 90, fb_reels_avg_watch_time: 6200 }, unavailable: { shares: 'Not returned by the API for this Reel' } };
+  });
+  assert.deepEqual(r, { updated: 1, missing: [other.id] });
+  const links = listTrackedLinks(db);
+  const after = links.find((l) => l.id === mine.id);
+  assert.equal(after.latest.views.value, 40);
+  assert.equal(after.latest.fb_reels_avg_watch_time.value, 6200);
+  assert.ok(after.unavailable.some((u) => u.metric === 'shares'));
+  assert.ok(links.find((l) => l.id === other.id).unavailable.some((u) => u.metric === '*' && /type its numbers/.test(u.reason)));
+  await assert.rejects(refreshTrackedFacebook(db, async () => { throw Object.assign(new Error('Facebook refused the Page token'), { code: 'missing_requirement' }); }), /refused/, 'a broken connection is said once');
+  db.close();
 });

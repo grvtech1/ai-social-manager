@@ -15,6 +15,7 @@ import { analyzeExperiment, weeklyReport } from '../analytics/learning.js';
 import { fetchComments, sendReply } from '../community/comments.js';
 import { createBackup, verifyBackup } from '../ops/backup.js';
 import { instagramRefresh } from '../publishing/instagram.js';
+import { facebookCheck } from '../publishing/facebook.js';
 import { youtubeAccessToken } from '../publishing/youtube.js';
 import { getAccount } from '../publishing/oauth.js';
 import { produceFromSlot } from '../content/produce.js';
@@ -31,7 +32,7 @@ import { createMonthlyRecap } from '../research/recap.js';
 import { applyStockPicks, holdIfWaiting } from '../content/presenter-actions.js';
 import { autoPickStock } from '../media/stock.js';
 import { coverJob } from '../media/cover-choice.js';
-import { autoDraftImagePosts, makeImagePost, publishImagePostInstagram } from '../imageposts/jobs.js';
+import { autoDraftImagePosts, makeImagePost, publishImagePostFacebook, publishImagePostInstagram } from '../imageposts/jobs.js';
 
 /** Auto mode: approve and schedule only when every rule passes; otherwise leave for a human. */
 async function maybeAutoApprove({ db, settings, contentId, log }) {
@@ -131,6 +132,7 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null })
     // Image posts (src/imageposts): write + draw → his review; Instagram only after he presses Publish; the daily draft.
     'imagepost.make': ({ postId, rewrite = true, instructions = null }, ctx) => makeImagePost({ db, secrets, settings: getSettings(), postId, rewrite, instructions, jobId: ctx.job.id, log: ctx.log }),
     'imagepost.publish': ({ postId }, ctx) => publishImagePostInstagram({ db, secrets, settings: getSettings(), postId, log: ctx.log, tunnel: quickTunnel }),
+    'imagepost.publish_facebook': ({ postId }, ctx) => publishImagePostFacebook({ db, secrets, settings: getSettings(), postId, log: ctx.log }),
     'imagepost.autodraft': (p, ctx) => autoDraftImagePosts({ db, settings: getSettings(), log: ctx.log }),
 
     'publish.post': ({ postId }, ctx) => publishPost({ db, secrets, settings: getSettings(), postId, job: ctx.job, log: ctx.log, heartbeat: ctx.heartbeat, tunnel: quickTunnel }),
@@ -181,6 +183,14 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null })
         } catch (err) {
           out.youtube = err.message;
           ctx.log(`YouTube token check: ${err.message}`, null, 'warn');
+        }
+      }
+      if (getAccount(db, 'facebook').status === 'connected') {
+        try {
+          out.facebook = await facebookCheck({ db, secrets, settings: getSettings() });
+        } catch (err) {
+          out.facebook = err.message;
+          ctx.log(`Facebook token check: ${err.message}`, null, 'warn');
         }
       }
       return out;
