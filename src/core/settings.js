@@ -226,6 +226,15 @@ export const settingsSchema = z.object({
     weeklyBundleDay: z.enum(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']),
     weeklyBundleTime: hhmm,
   }),
+  // Image posts (Instagram carousel / YouTube image post): a daily draft keeps the feed alive between videos.
+  // Drafts only: every post still waits for his approval; nothing is published by itself.
+  imagePosts: z.object({
+    autoDraftPerDay: z.number().int().min(0).max(3),
+    autoKinds: z.array(z.enum(['news', 'daily', 'work'])).min(1).max(3),
+    maxWaitingForReview: z.number().int().min(1).max(20),
+    // 'free' = only the free AIs (Gemini, then GitHub Models) write posts, whatever the main AI is (the ₹0 rule).
+    ai: z.enum(['free', 'main']),
+  }),
   // Presenter (split screen): your photo or camera clip on top, the clip half below.
   presenter: z.object({
     defaultMode: z.enum(['none', 'photo', 'camera', 'avatar']),

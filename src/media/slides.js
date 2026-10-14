@@ -660,3 +660,6 @@ export function svgToPng(svg) {
 export async function svgToPngAsync(svg) {
   return (await renderAsync(svg, RESVG_OPTIONS())).asPng();
 }
+
+// Image posts (src/imageposts/render.js) draw on the same brand background and use the same font stack and escaping.
+export { background as brandBackground, esc as escXml, FAMILY as SLIDE_FONT_FAMILY };

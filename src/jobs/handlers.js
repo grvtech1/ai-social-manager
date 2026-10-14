@@ -31,6 +31,7 @@ import { createMonthlyRecap } from '../research/recap.js';
 import { applyStockPicks, holdIfWaiting } from '../content/presenter-actions.js';
 import { autoPickStock } from '../media/stock.js';
 import { coverJob } from '../media/cover-choice.js';
+import { autoDraftImagePosts, makeImagePost, publishImagePostInstagram } from '../imageposts/jobs.js';
 
 /** Auto mode: approve and schedule only when every rule passes; otherwise leave for a human. */
 async function maybeAutoApprove({ db, settings, contentId, log }) {
@@ -126,6 +127,10 @@ export function createHandlers({ db, secrets, getSettings }) {
 
     // Studio → Cover: candidates from his original take (cut-out + cover looks), for him to choose from.
     'content.covers': ({ renderId, request, from = null }, ctx) => coverJob({ db, renderId, request, from, log: ctx.log }),
+    // Image posts (src/imageposts): write + draw → his review; Instagram only after he presses Publish; the daily draft.
+    'imagepost.make': ({ postId, rewrite = true, instructions = null }, ctx) => makeImagePost({ db, secrets, settings: getSettings(), postId, rewrite, instructions, jobId: ctx.job.id, log: ctx.log }),
+    'imagepost.publish': ({ postId }, ctx) => publishImagePostInstagram({ db, secrets, settings: getSettings(), postId, log: ctx.log }),
+    'imagepost.autodraft': (p, ctx) => autoDraftImagePosts({ db, settings: getSettings(), log: ctx.log }),
 
     'publish.post': ({ postId }, ctx) => publishPost({ db, secrets, settings: getSettings(), postId, job: ctx.job, log: ctx.log, heartbeat: ctx.heartbeat }),
     'publish.reconcile': ({ postId }, ctx) => reconcilePost({ db, secrets, settings: getSettings(), postId, log: ctx.log }),

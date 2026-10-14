@@ -1,13 +1,14 @@
 import { api, act, state, toast } from './lib.js';
 
 // All routable views, including new home
-const VIEWS = ['home', 'overview', 'studio', 'calendar', 'research', 'publishing', 'analytics', 'community', 'learning', 'operations', 'setup'];
+const VIEWS = ['home', 'overview', 'studio', 'posts', 'calendar', 'research', 'publishing', 'analytics', 'community', 'learning', 'operations', 'setup'];
 
 // Which top-bar nav link is "active" for each routed view
 const NAV_MAP = {
   home: 'home',
   overview: 'home',        // full overview is a sub-page of Home
   studio: 'studio',
+  posts: 'posts',           // image posts (Instagram carousel / YouTube image post)
   calendar: 'studio',      // calendar lives under Videos context
   research: 'research',
   publishing: 'setup',

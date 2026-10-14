@@ -234,6 +234,70 @@ export async function instagramPublish({ token, userId, version, filePath, meta,
   return { mediaId: s.mediaId, permalink: media.permalink, timestamp: media.timestamp, state: s };
 }
 
+/** Wait until a container is ready to use (images are usually ready at once). */
+async function waitContainer({ token, version, containerId, what, shouldAbort }) {
+  const deadline = Date.now() + 5 * 60_000;
+  for (;;) {
+    const st = await instagramContainerStatus({ token, version, containerId });
+    if (st.code === 'FINISHED' || st.code === 'PUBLISHED') return st.code;
+    if (st.code === 'ERROR') throw new IntegrationError(`Instagram could not take ${what}: ${st.detail ?? 'unknown error'}`, { details: { containerFailed: true } });
+    if (st.code === 'EXPIRED') throw new IntegrationError(`The Instagram container for ${what} expired (24 h) before publishing`, { details: { containerFailed: true } });
+    if (Date.now() > deadline) throw new IntegrationError(`Instagram is still processing ${what} after 5 minutes`, { retryable: true, details: { stillProcessing: true } });
+    if (shouldAbort?.()) throw new AppError('publishing_stopped', 'Publishing was stopped while Instagram processed the pictures; it can resume later');
+    await sleep(POLL_MS);
+  }
+}
+
+/**
+ * Publish an image carousel step by step: one container per picture (image_url, is_carousel_item), one CAROUSEL
+ * container with the children and caption, then media_publish. `state` ({ items, carouselId, mediaId }) is saved by
+ * the caller after each step, so a crash resumes without a second carousel or a second publish. Instagram fetches each
+ * picture from its public link (JPEG) when the item container is made.
+ */
+export async function instagramPublishCarousel({ token, userId, version, imageUrls, caption, state = {}, onState, shouldAbort }) {
+  if (!Array.isArray(imageUrls) || imageUrls.length < 2 || imageUrls.length > 10) throw new AppError('invalid', 'An Instagram carousel needs 2 to 10 pictures');
+  const qs = (p) => form({ ...p, access_token: token });
+  let s = { items: [], ...state };
+  if (!s.carouselId) {
+    for (let i = s.items.length; i < imageUrls.length; i += 1) {
+      if (shouldAbort?.()) throw new AppError('publishing_stopped', 'Publishing was stopped before every picture was sent; it can resume later');
+      const r = await request(`${GRAPH}/${version}/${userId}/media`, { method: 'POST', body: qs({ image_url: imageUrls[i], is_carousel_item: 'true' }) });
+      if (!r.ok || !r.json?.id) throw graphError(r, `carousel picture ${i + 1}`);
+      s = { ...s, items: [...s.items, r.json.id] };
+      await onState(s);
+    }
+    for (const [i, id] of s.items.entries()) await waitContainer({ token, version, containerId: id, what: `picture ${i + 1}`, shouldAbort });
+    if (shouldAbort?.()) throw new AppError('publishing_stopped', 'Publishing was stopped before the carousel was made; it can resume later');
+    const r = await request(`${GRAPH}/${version}/${userId}/media`, { method: 'POST', body: qs({ media_type: 'CAROUSEL', children: s.items.join(','), caption }) });
+    if (!r.ok || !r.json?.id) throw graphError(r, 'carousel creation');
+    s = { ...s, carouselId: r.json.id, createdAt: new Date().toISOString() };
+    await onState(s);
+  }
+  if (!s.mediaId) {
+    const code = await waitContainer({ token, version, containerId: s.carouselId, what: 'the carousel', shouldAbort });
+    if (code === 'PUBLISHED') {
+      const found = await instagramFindRecent({ token, version, userId, caption });
+      if (!found) {
+        // Live already, but not found by its caption yet: never publish the same carousel a second time.
+        throw new IntegrationError('Instagram says this carousel is already published, but the post was not found yet. Check your Instagram profile and mark it posted.', { details: { alreadyPublished: true, carouselId: s.carouselId } });
+      }
+      s = { ...s, mediaId: found.id };
+      await onState(s);
+    }
+  }
+  if (!s.mediaId) {
+    const quota = await instagramPublishingQuota({ token, version, userId });
+    if (quota && quota.total && quota.used >= quota.total) throw new IntegrationError(`Instagram publishing limit reached (${quota.used}/${quota.total} in 24 h)`, { retryable: true });
+    if (shouldAbort?.()) throw new AppError('publishing_stopped', 'Publishing was stopped just before the final publish step');
+    const r = await request(`${GRAPH}/${version}/${userId}/media_publish`, { method: 'POST', body: qs({ creation_id: s.carouselId }) });
+    if (!r.ok || !r.json?.id) throw graphError(r, 'carousel publish');
+    s = { ...s, mediaId: r.json.id };
+    await onState(s);
+  }
+  const media = await instagramMedia({ token, version, mediaId: s.mediaId });
+  return { mediaId: s.mediaId, permalink: media.permalink, timestamp: media.timestamp, state: s };
+}
+
 export async function instagramInsights({ token, version, mediaId }) {
   const values = {};
   const unavailable = {};

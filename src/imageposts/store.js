@@ -1,0 +1,213 @@
+// Image posts in the database. He approves the exact pictures and caption: the approval is a hash over the spec and
+// every slide JPEG, re-checked against the files on disk; any later change (caption, slide text, a file) takes it back.
+import fs from 'node:fs';
+import path from 'node:path';
+import { paths } from '../config.js';
+import { conflict, invalid, notFound } from '../core/errors.js';
+import { canonicalJson, newId, nowIso, parseJson, sha256, sha256File } from '../core/util.js';
+import { validateImagePost } from './spec.js';
+
+const PUBLIC_LINK = /^https:\/\/[^\s"'<>]+$/i;
+
+function decode(row) {
+  return {
+    id: row.id,
+    kind: row.kind,
+    title: row.title,
+    state: row.state,
+    origin: row.origin,
+    topicId: row.topic_id,
+    theme: row.theme,
+    evidenceIds: parseJson(row.evidence_ids_json, []),
+    spec: parseJson(row.spec_json, null),
+    specHash: row.spec_hash,
+    renderDir: row.render_dir,
+    slides: parseJson(row.slides_json, []),
+    renderIssues: parseJson(row.render_issues_json, []),
+    approvedHash: row.approved_hash,
+    approvedAt: row.approved_at,
+    igState: parseJson(row.ig_state_json, null),
+    igPostedAt: row.ig_posted_at,
+    igUrl: row.ig_url,
+    ytPostedAt: row.yt_posted_at,
+    ytUrl: row.yt_url,
+    generation: parseJson(row.generation_json, null),
+    lastError: row.last_error,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+export function getImagePost(db, id) {
+  const row = db.get('SELECT * FROM image_posts WHERE id = ?', id);
+  if (!row) throw notFound(`Image post ${id}`);
+  return decode(row);
+}
+
+export function listImagePosts(db, { state = null, limit = 100 } = {}) {
+  const rows = state
+    ? db.all('SELECT * FROM image_posts WHERE state = ? ORDER BY created_at DESC LIMIT ?', state, limit)
+    : db.all('SELECT * FROM image_posts ORDER BY created_at DESC LIMIT ?', limit);
+  return rows.map(decode);
+}
+
+export function createImagePost(db, { kind, title, origin = 'manual', topicId = null, theme = null, evidenceIds = [] }) {
+  const id = newId('ip');
+  const now = nowIso();
+  db.run(
+    `INSERT INTO image_posts (id, kind, title, state, origin, topic_id, theme, evidence_ids_json, created_at, updated_at)
+     VALUES (?, ?, ?, 'generating', ?, ?, ?, ?, ?, ?)`,
+    id, kind, String(title).slice(0, 120), origin, topicId, theme, JSON.stringify(evidenceIds), now, now,
+  );
+  db.audit('system', 'imagepost.create', id, { kind, origin, topicId, theme });
+  return getImagePost(db, id);
+}
+
+/** A slide file must be inside data/media (the only folder the app serves and shares); stored relative to it. */
+function relInMedia(file) {
+  const root = path.resolve(paths.media);
+  const abs = path.resolve(String(file ?? ''));
+  const rel = path.relative(root, abs);
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) throw invalid(`Slide file is not inside data/media: ${file}`);
+  return rel.split(path.sep).join('/');
+}
+
+export const absInMedia = (rel) => path.join(paths.media, ...String(rel).split('/'));
+
+/** The rendered slides of a valid spec: the post goes to review (any old approval is gone with the old pictures). */
+export async function setRender(db, id, { spec, files, issues = [], renderDir = null, generation = null }) {
+  const checked = validateImagePost(spec);
+  if (!checked.ok) throw invalid(`The post is not valid: ${checked.issues.join('; ')}`);
+  const slides = [];
+  for (const f of files) {
+    slides.push({ png: relInMedia(f.png), jpg: relInMedia(f.jpg), sha256: await sha256File(f.jpg), pngSha256: await sha256File(f.png), type: f.type ?? null });
+  }
+  const value = checked.value;
+  // Only a post still being made takes the new pictures: one he rejected meanwhile stays rejected.
+  db.run(
+    `UPDATE image_posts SET spec_json = ?, spec_hash = ?, title = ?, slides_json = ?, render_issues_json = ?, render_dir = ?, generation_json = COALESCE(?, generation_json),
+       state = 'review', approved_hash = NULL, approved_at = NULL, last_error = NULL, updated_at = ? WHERE id = ? AND state = 'generating'`,
+    JSON.stringify(value), sha256(canonicalJson(value)), value.title, JSON.stringify(slides), JSON.stringify(issues),
+    renderDir ? relInMedia(renderDir) : null, generation ? JSON.stringify(generation) : null, nowIso(), id,
+  );
+  return getImagePost(db, id);
+}
+
+function assertEditable(post) {
+  if (post.state === 'published' || post.igState?.mediaId) throw conflict('This post is already published', 'Make a new post instead.');
+  if (post.state === 'publishing' || post.igState?.carouselId) throw conflict('Instagram publishing has started for this post', 'Wait for it to finish (Posts → this post).');
+}
+
+/** Lock an approved post while it goes to Instagram: no caption, slide or approval change can slip in. */
+export function beginPublishing(db, id) {
+  const r = db.run(`UPDATE image_posts SET state = 'publishing', updated_at = ? WHERE id = ? AND state IN ('approved', 'publishing')`, nowIso(), id);
+  if (!r.changes) throw conflict(`Only an approved post can be published (this one is ${getImagePost(db, id).state})`);
+}
+
+/** Publishing stopped before Instagram had the post: back to approved (it can be published again). */
+export function endPublishing(db, id) {
+  db.run(`UPDATE image_posts SET state = 'approved', updated_at = ? WHERE id = ? AND state = 'publishing'`, nowIso(), id);
+}
+
+/**
+ * Something it relied on changed (a news source): it needs his eyes again before it goes anywhere. A post already
+ * marked posted on YouTube but not yet on Instagram goes back too (its YouTube mark stays).
+ */
+export function sendBackToReview(db, id, reason) {
+  db.run(`UPDATE image_posts SET state = 'review', approved_hash = NULL, approved_at = NULL, last_error = ?, updated_at = ?
+     WHERE id = ? AND (state IN ('approved', 'publishing') OR (state = 'published' AND ig_posted_at IS NULL))`, String(reason).slice(0, 500), nowIso(), id);
+}
+
+/** New caption or hashtags: the pictures stay, the approval does not. */
+export function updateCaption(db, id, { caption, hashtags }) {
+  const post = getImagePost(db, id);
+  assertEditable(post);
+  if (!post.spec) throw conflict('This post has no slides yet');
+  const checked = validateImagePost({ ...post.spec, caption, hashtags });
+  if (!checked.ok) throw invalid(`The caption is not valid: ${checked.issues.join('; ')}`);
+  db.run(`UPDATE image_posts SET spec_json = ?, spec_hash = ?, state = 'review', approved_hash = NULL, approved_at = NULL, updated_at = ? WHERE id = ?`,
+    JSON.stringify(checked.value), sha256(canonicalJson(checked.value)), nowIso(), id);
+  db.audit('owner', 'imagepost.caption', id, {});
+  return getImagePost(db, id);
+}
+
+/** New slide text: the old pictures no longer match, so the post waits for a new render. */
+export function updateSpec(db, id, spec) {
+  const post = getImagePost(db, id);
+  assertEditable(post);
+  const checked = validateImagePost({ ...spec, kind: post.kind });
+  if (!checked.ok) throw invalid(`The post is not valid: ${checked.issues.join('; ')}`);
+  db.run(`UPDATE image_posts SET spec_json = ?, spec_hash = ?, title = ?, slides_json = '[]', state = 'generating', approved_hash = NULL, approved_at = NULL, updated_at = ? WHERE id = ?`,
+    JSON.stringify(checked.value), sha256(canonicalJson(checked.value)), checked.value.title, nowIso(), id);
+  db.audit('owner', 'imagepost.edit', id, {});
+  return getImagePost(db, id);
+}
+
+async function currentHash(post) {
+  const shas = [];
+  for (const s of post.slides) {
+    const file = absInMedia(s.jpg);
+    if (!fs.existsSync(file)) throw conflict(`Slide ${s.jpg} is missing`, 'Render the post again.');
+    const sha = await sha256File(file);
+    if (sha !== s.sha256) throw conflict(`Slide ${s.jpg} changed after it was made`, 'Render the post again.');
+    shas.push(sha);
+  }
+  return sha256(canonicalJson({ spec: post.specHash, slides: shas }));
+}
+
+/** He approves what he sees: the spec and every slide exactly as rendered. */
+export async function approveImagePost(db, id, { actor = 'owner' } = {}) {
+  const post = getImagePost(db, id);
+  if (post.state !== 'review') throw conflict(`Only a post in review can be approved (this one is ${post.state})`);
+  if (!post.slides.length) throw conflict('This post has no slides yet');
+  const hash = await currentHash(post);
+  const now = nowIso();
+  db.tx(() => {
+    const again = getImagePost(db, id);
+    if (again.state !== 'review' || again.specHash !== post.specHash) throw conflict('The post changed while it was being approved', 'Look at it again.');
+    db.run(`UPDATE image_posts SET state = 'approved', approved_hash = ?, approved_at = ?, updated_at = ? WHERE id = ?`, hash, now, now, id);
+  });
+  db.audit(actor, 'imagepost.approve', id, { hash });
+  return getImagePost(db, id);
+}
+
+/** Publishing re-checks that the pictures and spec are still the approved ones. */
+export async function assertStillApproved(db, id) {
+  const post = getImagePost(db, id);
+  if (!['approved', 'publishing'].includes(post.state) && !(post.state === 'published' && !post.igPostedAt)) throw conflict(`This post is not approved (${post.state})`);
+  if (!post.approvedHash || (await currentHash(post)) !== post.approvedHash) {
+    db.run(`UPDATE image_posts SET state = 'review', approved_hash = NULL, approved_at = NULL, updated_at = ? WHERE id = ?`, nowIso(), id);
+    throw conflict('The post changed after it was approved', 'Look at it again and approve it again.');
+  }
+  return post;
+}
+
+export function rejectImagePost(db, id, reason = null) {
+  const post = getImagePost(db, id);
+  assertEditable(post);
+  db.run(`UPDATE image_posts SET state = 'rejected', last_error = ?, approved_hash = NULL, updated_at = ? WHERE id = ?`, reason ? String(reason).slice(0, 300) : null, nowIso(), id);
+  db.audit('owner', 'imagepost.reject', id, { reason });
+  return getImagePost(db, id);
+}
+
+export function failImagePost(db, id, message) {
+  db.run(`UPDATE image_posts SET state = CASE WHEN state = 'generating' THEN 'failed' ELSE state END, last_error = ?, updated_at = ? WHERE id = ?`, String(message).slice(0, 500), nowIso(), id);
+  return getImagePost(db, id);
+}
+
+export function setIgState(db, id, state) {
+  db.run('UPDATE image_posts SET ig_state_json = ?, updated_at = ? WHERE id = ?', JSON.stringify(state), nowIso(), id);
+}
+
+/** He posted it himself (YouTube always; Instagram in export-only mode) or the app published it. */
+export function markPosted(db, id, { platform, url = null, actor = 'owner' }) {
+  const post = getImagePost(db, id);
+  if (!['approved', 'publishing', 'published'].includes(post.state)) throw conflict('Approve the post before marking it as posted');
+  if (!['youtube', 'instagram'].includes(platform)) throw invalid('platform must be youtube or instagram');
+  if (url && !PUBLIC_LINK.test(url)) throw invalid('The link must be an https:// link');
+  const now = nowIso();
+  const col = platform === 'youtube' ? ['yt_posted_at', 'yt_url'] : ['ig_posted_at', 'ig_url'];
+  db.run(`UPDATE image_posts SET ${col[0]} = COALESCE(${col[0]}, ?), ${col[1]} = COALESCE(?, ${col[1]}), state = 'published', updated_at = ? WHERE id = ?`, now, url, now, id);
+  db.audit(actor, 'imagepost.posted', id, { platform, url });
+  return getImagePost(db, id);
+}

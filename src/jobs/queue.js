@@ -4,7 +4,7 @@ import { newId, nowIso, parseJson } from '../core/util.js';
 import { notFound, conflict } from '../core/errors.js';
 
 /** Job types whose side effects are external and must never be blindly retried after a crash. */
-export const NON_IDEMPOTENT = new Set(['publish.post', 'community.send_reply']);
+export const NON_IDEMPOTENT = new Set(['publish.post', 'community.send_reply', 'imagepost.publish']);
 
 const BACKOFF_BASE_MS = 30_000;
 const BACKOFF_CAP_MS = 60 * 60_000;

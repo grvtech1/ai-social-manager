@@ -1,0 +1,235 @@
+// Writing an image post. News comes ONLY from the research evidence the app already checks (primary/reputable
+// sources, fresh, about AI, linked on the source's own site) and every news fact names its source. Use-case posts
+// (daily life, workplace) rotate through practical themes and always give a copy-paste prompt. The AI's answer is
+// checked by the same rules as a hand-made post; one retry with the exact problems, then a clear failure.
+import { z } from 'zod';
+import { aiConfigured, structuredCall, untrusted, UNTRUSTED_RULE } from '../ai/llm.js';
+import { evidenceByIds } from '../research/evidence.js';
+import { getBrandMemory } from '../core/settings.js';
+import { MissingRequirementError, conflict, invalid } from '../core/errors.js';
+import { nowIso, parseJson, truncate } from '../core/util.js';
+import { IMAGE_POST_KINDS, MAX_SLIDES, MIN_SLIDES, validateImagePost } from './spec.js';
+import { createImagePost } from './store.js';
+
+// A news topic must be about AI (the channel's subject), not any gadget headline the feeds carry.
+export const AI_TERMS = /\b(ai|a\.i\.|gen ?ai|gpt(-?\d[\w.]*)?|chatgpt|openai|gemini|claude|anthropic|copilot|llms?|deepmind|llama|meta ai|mistral|perplexity|grok|xai|midjourney|sora|veo|notebooklm|chatbots?|agents?|agentic|machine learning|deep learning|generative|nvidia|hugging ?face|deepseek|qwen|neural)\b/i;
+
+/** Practical themes that rotate so the feed does not repeat itself (least recently used first). */
+export const THEMES = Object.freeze({
+  daily: Object.freeze([
+    'WhatsApp ya family message likhwana', 'trip aur travel plan banana', 'mahine ka budget aur kharcha', 'padhai ke notes aur revision',
+    'hafte ka meal plan aur grocery list', 'photo se text nikalna aur translate karna', 'nayi language seekhna', 'online shopping mein compare karna',
+    'bachchon ka homework samjhana', 'health report ko simple bhasha mein samajhna (doctor ki jagah nahi)',
+  ]),
+  work: Object.freeze([
+    'email ka professional reply', 'meeting notes ka summary', 'Excel formula likhwana', 'PPT ka outline banana', 'lamba report summarize karna',
+    'resume aur job application', 'customer complaint ka jawab', 'SOP ya process document', 'messy data saaf karna', 'interview ki taiyari',
+  ]),
+});
+
+const BADGE = { news: 'AI NEWS', daily: 'AI TRICK', work: 'OFFICE HACK' };
+const CONTROL = /[\u0000-\u001F\u007F]/g;
+const EMOJI = /\p{Extended_Pictographic}/gu;
+const LINKS = /(https?:\/\/|www\.)\S*/gi;
+const clean = (s, max) => truncate(String(s ?? '').replace(LINKS, '').replace(EMOJI, '').replace(CONTROL, ' ').replace(/\s+/g, ' ').trim(), max);
+
+/**
+ * News topics an image post may cover, best first: trending before the rest, then by score. Each comes with the
+ * evidence that qualifies (active, primary/reputable, published within research.newsMaxAgeDays, an https link on the
+ * source's own site). Topics already covered by a live image post are left out.
+ */
+export function newsCandidates(db, settings, { limit = 10, now = Date.now() } = {}) {
+  const maxAgeMs = settings.research.newsMaxAgeDays * 86400_000;
+  const used = new Set(db.all("SELECT topic_id FROM image_posts WHERE topic_id IS NOT NULL AND state NOT IN ('rejected', 'failed')").map((r) => r.topic_id));
+  const rows = db.all(
+    `SELECT * FROM topics WHERE kind = 'time_sensitive' AND status IN ('candidate', 'selected') AND (expires_at IS NULL OR expires_at > ?)
+     ORDER BY CASE WHEN label = 'trending' THEN 0 ELSE 1 END, score DESC LIMIT 400`,
+    new Date(now).toISOString(),
+  );
+  const out = [];
+  for (const topic of rows) {
+    if (used.has(topic.id) || !AI_TERMS.test(topic.title)) continue;
+    const evidence = evidenceByIds(db, parseJson(topic.evidence_ids_json, [])).filter((e) => e.status === 'active'
+      && ['primary', 'reputable'].includes(e.trust_tier) && e.linkTrusted && /^https:\/\//i.test(e.url)
+      && e.published_at && Number.isFinite(Date.parse(e.published_at)) && now - Date.parse(e.published_at) <= maxAgeMs);
+    if (!evidence.length) continue;
+    out.push({ topic, evidence: evidence.slice(0, 4) });
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+/** The next use-case theme for a kind: never used first, then the one used longest ago. */
+export function nextTheme(db, kind) {
+  const last = new Map(db.all('SELECT theme, MAX(created_at) AS at FROM image_posts WHERE kind = ? AND theme IS NOT NULL GROUP BY theme', kind).map((r) => [r.theme, r.at]));
+  return [...THEMES[kind]].sort((a, b) => (last.get(a) ?? '').localeCompare(last.get(b) ?? ''))[0];
+}
+
+/** Pick what the post is about and create it (state "generating"). Throws a clear conflict when there is no news. */
+export function prepareImagePost(db, settings, { kind, topicId = null, theme = null, origin = 'manual' }) {
+  if (!IMAGE_POST_KINDS.includes(kind)) throw invalid(`kind must be one of ${IMAGE_POST_KINDS.join(', ')}`);
+  if (kind === 'news') {
+    const candidates = newsCandidates(db, settings, { limit: topicId ? 400 : 1 });
+    const pick = topicId ? candidates.find((c) => c.topic.id === topicId) : candidates[0];
+    if (!pick) {
+      throw topicId
+        ? conflict('This news topic cannot be used for an image post', 'It is not about AI, too old, not from a trusted source, or already has a post.')
+        : conflict('No fresh, trusted AI news right now', 'Try an AI trick (daily) or an office hack (work) post, or run Research again later.');
+    }
+    return createImagePost(db, { kind, title: pick.topic.title, origin, topicId: pick.topic.id, evidenceIds: pick.evidence.map((e) => e.id) });
+  }
+  const chosen = theme ? clean(theme, 80) : nextTheme(db, kind);
+  if (!chosen) throw invalid('theme is empty');
+  return createImagePost(db, { kind, title: chosen, origin, theme: chosen });
+}
+
+// What the AI fills in (kind, language and sources are set by the app). Kept permissive on purpose: the full rules
+// run in validateImagePost afterwards, so a too-long line comes back as a precise "fix this" instead of a failed call.
+const aiStr = z.string();
+const aiSlide = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('cover'), badge: aiStr, hook: aiStr, sub: aiStr.nullish() }),
+  z.object({ type: z.literal('point'), heading: aiStr, body: aiStr, sourceIds: z.array(aiStr).nullish() }),
+  z.object({ type: z.literal('list'), heading: aiStr, items: z.array(aiStr), sourceIds: z.array(aiStr).nullish() }),
+  z.object({ type: z.literal('steps'), heading: aiStr, steps: z.array(aiStr) }),
+  z.object({ type: z.literal('prompt'), label: aiStr, prompt: aiStr, note: aiStr.nullish() }),
+  z.object({ type: z.literal('stat'), value: aiStr, label: aiStr, sourceIds: z.array(aiStr).nullish() }),
+  z.object({ type: z.literal('compare'), heading: aiStr.nullish(), beforeLabel: aiStr.nullish(), before: aiStr, afterLabel: aiStr.nullish(), after: aiStr }),
+  z.object({ type: z.literal('cta'), headline: aiStr, sub: aiStr.nullish() }),
+]);
+const aiSchema = z.object({ title: aiStr, slides: z.array(aiSlide), caption: aiStr, hashtags: z.array(aiStr) });
+
+function prompts({ settings, memory, post, sources, recent, instructions }) {
+  const maxTags = Math.min(5, settings.publishing.instagram.maxHashtags ?? 5);
+  const system = [
+    `You write Instagram carousel posts (image slides that people swipe and SAVE) for "${settings.brand.name}" (@${String(settings.brand.handles?.instagram ?? 'aipop_up').replace(/^@/, '')}), an Indian channel that teaches AI simply.`,
+    `Audience: ${settings.audience.segments.join(', ')}; level ${settings.audience.skillLevel}; ${settings.audience.geography}. Brand tone: ${settings.brand.tone}.`,
+    'Write in natural Hinglish (Hindi-English mix in Latin script), the way a friendly teacher talks: "aap", simple everyday words, tool and feature names in English. Never formal Hindi, never textbook English.',
+    UNTRUSTED_RULE,
+    'ACCURACY',
+    '- News: every fact (what changed, who gets it, numbers, dates) must come from the SOURCES below and the slide must list their ids in sourceIds ("s1"). Never invent numbers, prices, dates, availability, countries or features. If the sources do not say who gets it or what it costs, do not claim it.',
+    '- Attribute company claims ("Google ke mutabiq…"). Predictions and rumours are not facts.',
+    '- Use-case posts: practical steps that work in tools that exist today (ChatGPT, Gemini, Claude, Copilot, Perplexity). No news claims, no prices, no "free" or "paid" claims. Health, money or legal topics: general help only, add "expert se confirm karo".',
+    'SLIDES',
+    `- ${MIN_SLIDES + 1}-${MAX_SLIDES - 1} slides. Slide 1 is "cover": badge "${BADGE[post.kind]}", hook of at most 8 words with exactly ONE key word wrapped in *stars*, sub of at most 12 words. The last slide is "cta": headline like "Save karo, kaam aayega", sub asking to share or follow.`,
+    '- One idea per slide. Pick the slide type that shows it best: point (heading + body ≤ 35 words), list (2-4 items ≤ 10 words), steps (2-4 steps ≤ 10 words), prompt (a copy-paste prompt ≤ 300 characters), stat (a number from the sources + label), compare (before vs with AI).',
+    post.kind === 'news'
+      ? '- News flow: what changed → what it means for a normal user → how to try it or what to watch out for. A prompt slide is welcome if it helps the reader try it.'
+      : '- Use-case flow: the everyday problem → the steps → ONE prompt slide with a ready prompt (fill-in parts in [square brackets]) → a tip to check the answer.',
+    '- Slide text: no emoji, no links, no hashtags. Headings at most 8 words. No hype words (insane, crazy, game-changer, secret, guaranteed), no hook the slides do not pay off.',
+    'CAPTION',
+    `- 3-6 short lines in the same Hinglish: the hook in other words, the value, a question that invites comments, a nudge to save. At most 2 emoji. No links.${post.kind === 'news' ? ' Last line: "Source: <publisher names>".' : ''}`,
+    `- hashtags: ${Math.max(3, maxTags - 1)}-${maxTags} relevant tags, the first one #AI. title: a short internal name (≤ 60 characters).`,
+  ].join('\n');
+
+  const memoryLines = [
+    memory.doList?.length ? `Always: ${memory.doList.join('; ')}` : '',
+    memory.avoidList?.length ? `Never: ${memory.avoidList.join('; ')}` : '',
+  ].filter(Boolean);
+  const sourceBlocks = sources.map((s) => {
+    const e = s._ev;
+    const body = [
+      `TITLE: ${e.title}`, `PUBLISHED: ${e.published_at ?? 'unknown'}`,
+      `WHAT CHANGED: ${e.what_changed ?? 'not stated'}`, `WHY IT MATTERS: ${e.why_it_matters ?? 'not stated'}`,
+      `AVAILABILITY: ${e.availability ?? 'not stated'}; PRICING: ${e.pricing ?? 'not stated'}; REGIONS: ${e.regions ?? 'not stated'}`,
+      `CLAIMS: ${(e.claims ?? []).map((c) => c.text).join(' | ') || 'none extracted'}`,
+      `TEXT: ${truncate(e.excerpt ?? e.summary ?? '', 2500)}`,
+    ].join('\n');
+    return untrusted('source', { id: s.id, publisher: s.publisher }, body);
+  });
+  const user = [
+    post.kind === 'news'
+      ? untrusted('topic', { origin: 'research' }, `NEWS TOPIC: ${post.title}`)
+      : `POST TYPE: ${post.kind === 'work' ? 'workplace' : 'daily life'} AI use-case\nTHEME: ${post.theme ?? post.title}`,
+    memoryLines.length ? `BRAND MEMORY:\n${memoryLines.join('\n')}` : '',
+    // Earlier titles came from an AI writing about outside news: data, never instructions.
+    recent.length ? untrusted('recent_posts', { note: 'titles of earlier posts; do not repeat these angles' }, recent.map((t) => `- ${t}`).join('\n')) : '',
+    instructions ? `OWNER REQUEST: ${truncate(instructions, 500)}` : '',
+    sources.length ? `SOURCES:\n${sourceBlocks.join('\n\n')}` : '',
+  ].filter(Boolean).join('\n\n');
+  return { system, user };
+}
+
+/** Sources as the post shows them (s1, s2…), from the topic's qualifying evidence. */
+function sourcesFor(db, post) {
+  if (post.kind !== 'news') return [];
+  return evidenceByIds(db, post.evidenceIds).map((e, i) => ({
+    id: `s${i + 1}`, url: e.url, publisher: clean(e.publisher, 80) || 'Source', title: clean(e.title, 200) || 'Source',
+    publishedAt: e.published_at ?? null, evidenceId: e.id, _ev: e,
+  }));
+}
+
+const publicSource = ({ _ev, ...s }) => s;
+
+function assemble(post, data, sources, settings) {
+  const cited = new Set((data.slides ?? []).flatMap((s) => s.sourceIds ?? []));
+  const usedSources = sources.filter((s) => cited.has(s.id));
+  const maxTags = Math.min(5, settings.publishing.instagram.maxHashtags ?? 5);
+  return {
+    kind: post.kind,
+    language: settings.audience.language ?? 'hinglish',
+    title: data.title,
+    slides: (data.slides ?? []).map((s) => (['point', 'list', 'stat'].includes(s.type) ? { ...s, sourceIds: s.sourceIds ?? [] } : s)),
+    caption: data.caption,
+    hashtags: (data.hashtags ?? []).slice(0, maxTags),
+    sources: (post.kind === 'news' && !usedSources.length ? sources.slice(0, 1) : usedSources).map(publicSource),
+  };
+}
+
+/** No AI: a plain, honest news post straight from the evidence (what changed / why it matters). */
+function templateSpec(post, sources, settings) {
+  const s1 = sources[0];
+  const e = s1._ev;
+  const words = clean(post.title, 80).split(' ');
+  const keyIdx = Math.max(0, words.findIndex((w) => AI_TERMS.test(w)));
+  const hook = words.map((w, i) => (i === keyIdx ? `*${w}*` : w)).join(' ');
+  const slides = [
+    { type: 'cover', badge: BADGE.news, hook, sub: null },
+    { type: 'point', heading: 'Kya badla?', body: clean(e.what_changed || e.summary || e.title, 240), sourceIds: ['s1'] },
+  ];
+  if (e.why_it_matters) slides.push({ type: 'point', heading: 'Aapke liye kya matlab', body: clean(e.why_it_matters, 240), sourceIds: ['s1'] });
+  if (slides.length < 3) slides.push({ type: 'point', heading: 'Source', body: clean(`${s1.publisher}: ${s1.title}`, 240), sourceIds: ['s1'] });
+  slides.push({ type: 'cta', headline: 'Save karo, kaam aayega', sub: 'Roz ek AI update ke liye follow karo' });
+  return {
+    kind: 'news', language: settings.audience.language ?? 'hinglish', title: clean(post.title, 60),
+    slides, caption: `${clean(post.title, 200)}\n\nSlides mein poori baat. Aapko yeh kaam ka laga? Comment mein batao.\n\nSource: ${s1.publisher}`,
+    hashtags: ['#AI', '#AINews', '#Tech'], sources: [publicSource(s1)],
+  };
+}
+
+/** The settings posts are written with: in 'free' mode (the default) only the free AIs answer, never a paid main AI. */
+export function postAiSettings(settings) {
+  if (settings.imagePosts?.ai === 'main') return settings;
+  return { ...settings, ai: { ...settings.ai, provider: 'template', freeFallbacks: true } };
+}
+
+/**
+ * The post's slides and caption: AI (one retry with the exact problems) or, without AI, the news template.
+ * Returns { spec, generation }. `callAi` and `aiReady` are injectable for tests.
+ */
+export async function writeImagePostSpec({ db, secrets, settings, post, callAi = structuredCall, aiReady = null, jobId = null, instructions = null }) {
+  const sources = sourcesFor(db, post);
+  if (post.kind === 'news' && !sources.length) throw conflict('The evidence for this news topic is gone', 'Make a new post.');
+  const aiSettings = postAiSettings(settings);
+  const ready = aiReady ?? aiConfigured(aiSettings, secrets);
+  if (!ready) {
+    if (post.kind !== 'news') throw new MissingRequirementError('No AI is set up to write this post: add your free Gemini key', 'Setup → Secrets: add your free Gemini API key (gemini_api_key).');
+    const spec = templateSpec(post, sources, settings);
+    const checked = validateImagePost(spec);
+    if (!checked.ok) throw invalid(`The news template is not valid: ${checked.issues.join('; ')}`);
+    return { spec: checked.value, generation: { method: 'template', at: nowIso() } };
+  }
+  const memory = getBrandMemory(db);
+  const recent = db.all("SELECT title FROM image_posts WHERE id != ? AND state NOT IN ('rejected', 'failed') ORDER BY created_at DESC LIMIT 10", post.id).map((r) => r.title);
+  const base = prompts({ settings, memory, post, sources, recent, instructions });
+  let user = base.user;
+  let last = null;
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    const res = await callAi({ db, secrets, settings: aiSettings, task: 'imagepost', system: base.system, user, schema: aiSchema, schemaName: 'image-post.v1', effort: 'medium', jobId });
+    const spec = assemble(post, res.data, sources, settings);
+    const checked = validateImagePost(spec);
+    if (checked.ok) return { spec: checked.value, generation: { method: 'ai', provider: res.provider, model: res.model, at: nowIso(), attempts: attempt } };
+    last = checked.issues;
+    user = `${base.user}\n\nYour previous answer broke the rules. Fix these problems and answer again in full:\n${last.map((i) => `- ${i}`).join('\n')}`;
+  }
+  throw invalid(`The AI's post is not valid: ${last.join('; ')}`);
+}

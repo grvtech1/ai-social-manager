@@ -1,0 +1,224 @@
+// Image post jobs: write + draw → review; Instagram publish only when everything is ready (mode, account, tunnel,
+// approval) with share links that end with the step; the daily draft rotates kinds and never piles up.
+// The AI and Instagram are fakes: no network.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { freshDb, settingsFor } from './helpers.js';
+import { saveAccount } from '../src/publishing/oauth.js';
+import { makeImagePost, publishImagePostInstagram, instagramReadiness, autoDraftImagePosts } from '../src/imageposts/jobs.js';
+import { createImagePost, getImagePost, approveImagePost, absInMedia, updateCaption, rejectImagePost, markPosted } from '../src/imageposts/store.js';
+
+const secrets = { has: () => false, get: async () => null };
+const workAi = async () => ({
+  provider: 'fake', model: 'f', usd: 0,
+  data: {
+    title: 'Excel formula',
+    slides: [
+      { type: 'cover', badge: 'OFFICE HACK', hook: '*Excel* formula ab AI likhega', sub: 'Bas apni zarurat batao' },
+      { type: 'steps', heading: 'Kaise', steps: ['Columns ke naam batao', 'Kya chahiye likho', 'Formula paste karo'] },
+      { type: 'prompt', label: 'Copy karo', prompt: 'Column A mein naam, B mein sales hai. Har naam ka total nikalne ka Excel formula do.', note: null },
+      { type: 'cta', headline: 'Save karo', sub: 'Follow karo' },
+    ],
+    caption: 'Excel formula yaad rakhne ki zarurat nahi. Aap kaunsa formula sabse zyada use karte ho?',
+    hashtags: ['#AI', '#Excel'],
+  },
+});
+
+test('makeImagePost writes and draws a post; it waits for review with its slides on disk', async () => {
+  const db = freshDb('ip-jobs-make');
+  const settings = settingsFor(db);
+  const post = createImagePost(db, { kind: 'work', title: 'Excel formula', theme: 'Excel formula likhwana' });
+  const res = await makeImagePost({ db, secrets, settings, postId: post.id, callAi: workAi, aiReady: true });
+  assert.equal(res.slides, 4);
+  const stored = getImagePost(db, post.id);
+  assert.equal(stored.state, 'review');
+  assert.ok(stored.slides.every((s) => fs.existsSync(absInMedia(s.jpg))));
+  assert.equal(stored.generation.provider, 'fake');
+  const again = await makeImagePost({ db, secrets, settings, postId: post.id, callAi: workAi, aiReady: true });
+  assert.deepEqual(again, { skipped: 'review' });
+
+  const broken = createImagePost(db, { kind: 'work', title: 'x', theme: 'x' });
+  await assert.rejects(makeImagePost({ db, secrets, settings, postId: broken.id, aiReady: false }), /Gemini/);
+  assert.equal(getImagePost(db, broken.id).state, 'failed');
+  assert.match(getImagePost(db, broken.id).lastError, /Gemini/);
+});
+
+test('Instagram publishing: every missing piece is named; when ready it sends the approved pictures and ends the links', async () => {
+  const db = freshDb('ip-jobs-publish');
+  let settings = settingsFor(db);
+  const notReady = instagramReadiness(db, settings, { origin: null });
+  assert.equal(notReady.ready, false);
+  assert.equal(notReady.missing.length, 3);
+
+  settings = settingsFor(db, { publishing: { mode: 'publish_approved' } });
+  saveAccount(db, 'instagram', { status: 'connected', account_id: '17840000', account_name: 'aipop_up', scopes: ['instagram_business_basic', 'instagram_business_content_publish'], token_expires_at: null, last_error: null });
+  const origin = 'https://laptop.tail1234.ts.net';
+  assert.equal(instagramReadiness(db, settings, { origin }).ready, true);
+
+  const post = createImagePost(db, { kind: 'work', title: 'Excel', theme: 'Excel' });
+  await makeImagePost({ db, secrets, settings, postId: post.id, callAi: workAi, aiReady: true });
+  const fakeToken = async () => ({ access_token: 'tok', user_id: '17840000' });
+  let seen = null;
+  const fakePublish = async (args) => {
+    seen = args;
+    const live = db.all("SELECT * FROM media_shares WHERE post_id = ? AND revoked = 0", `imagepost:${post.id}`);
+    assert.equal(live.length, 4, 'one live link per slide while Instagram fetches');
+    await args.onState({ items: ['i1', 'i2', 'i3', 'i4'], carouselId: 'c1', mediaId: 'm1' });
+    return { mediaId: 'm1', permalink: 'https://www.instagram.com/p/XYZ/' };
+  };
+  await assert.rejects(publishImagePostInstagram({ db, secrets, settings, postId: post.id, origin, publish: fakePublish, getToken: fakeToken }), /not approved/);
+  await approveImagePost(db, post.id);
+  const res = await publishImagePostInstagram({ db, secrets, settings, postId: post.id, origin, publish: fakePublish, getToken: fakeToken });
+  assert.equal(res.url, 'https://www.instagram.com/p/XYZ/');
+  assert.equal(seen.imageUrls.length, 4);
+  assert.ok(seen.imageUrls.every((u) => u.startsWith(`${origin}/share/`)));
+  assert.match(seen.caption, /#AI #Excel$/);
+  const after = getImagePost(db, post.id);
+  assert.equal(after.state, 'published');
+  assert.equal(after.igUrl, 'https://www.instagram.com/p/XYZ/');
+  assert.equal(after.igState.mediaId, 'm1');
+  assert.equal(db.all("SELECT * FROM media_shares WHERE post_id = ? AND revoked = 0", `imagepost:${post.id}`).length, 0, 'links end with the step');
+  const twice = await publishImagePostInstagram({ db, secrets, settings, postId: post.id, origin, publish: fakePublish, getToken: fakeToken });
+  assert.equal(twice.already, true);
+});
+
+test('the daily draft rotates kinds, skips news when there is none, and stops when enough posts wait', async () => {
+  const db = freshDb('ip-jobs-auto');
+  const settings = settingsFor(db, { imagePosts: { autoDraftPerDay: 1, autoKinds: ['news', 'work', 'daily'], maxWaitingForReview: 2 } });
+  const made = [];
+  const make = async ({ postId }) => {   // stands in for queueing the imagepost.make job
+    made.push(getImagePost(db, postId).kind);
+    db.run("UPDATE image_posts SET state = 'review' WHERE id = ?", postId);
+  };
+  // a day whose rotation starts at "news": no news in this database → the next kind is used
+  let r = null;
+  for (let d = 0; d < 3 && !made.length; d += 1) {
+    r = await autoDraftImagePosts({ db, secrets, settings, now: new Date(Date.UTC(2026, 9, 14 + d, 6)), make });
+  }
+  assert.equal(r.made, 1);
+  assert.ok(['work', 'daily'].includes(made[0]));
+  await autoDraftImagePosts({ db, secrets, settings, now: new Date(Date.UTC(2026, 9, 20, 6)), make });
+  const capped = await autoDraftImagePosts({ db, secrets, settings, now: new Date(Date.UTC(2026, 9, 21, 6)), make });
+  assert.equal(capped.made, 0);
+  assert.match(capped.reason, /already wait/);
+  const off = await autoDraftImagePosts({ db, secrets, settings: { ...settings, imagePosts: { ...settings.imagePosts, autoDraftPerDay: 0 } }, make });
+  assert.equal(off.reason, 'off');
+});
+
+test('the daily draft never runs on a paid AI (the ₹0 rule); by default posts are written by the free AIs only', async () => {
+  const db = freshDb('ip-jobs-auto-paid');
+  let made = 0;
+  const make = async ({ postId }) => { made += 1; db.run("UPDATE image_posts SET state = 'review' WHERE id = ?", postId); };
+  const paidMain = settingsFor(db, { ai: { provider: 'anthropic' }, imagePosts: { ai: 'main' } });
+  const r = await autoDraftImagePosts({ db, settings: paidMain, make });
+  assert.equal(r.made, 0);
+  assert.match(r.reason, /paid/);
+  assert.equal(made, 0);
+  assert.equal(db.get('SELECT COUNT(*) AS n FROM image_posts').n, 0);
+
+  const freeOnly = settingsFor(db, { imagePosts: { ai: 'free' } });   // the main AI is still the paid one
+  assert.equal(freeOnly.ai.provider, 'anthropic');
+  assert.equal((await autoDraftImagePosts({ db, settings: freeOnly, make })).made, 1);
+
+  // …and the writer then calls the AI with only the free providers allowed.
+  const post = createImagePost(db, { kind: 'work', title: 'Excel', theme: 'Excel' });
+  let seen = null;
+  await makeImagePost({ db, secrets, settings: freeOnly, postId: post.id, aiReady: true, callAi: async (args) => { seen = args.settings.ai; return workAi(); } });
+  assert.equal(seen.provider, 'template');
+  assert.equal(seen.freeFallbacks, true);
+});
+
+/** A work post, made and approved, with Instagram ready: what each publishing test starts from. */
+async function approvedPost(name) {
+  const db = freshDb(name);
+  const settings = settingsFor(db, { publishing: { mode: 'publish_approved' } });
+  saveAccount(db, 'instagram', { status: 'connected', account_id: '17840000', account_name: 'aipop_up', scopes: ['instagram_business_basic', 'instagram_business_content_publish'], token_expires_at: null, last_error: null });
+  const post = createImagePost(db, { kind: 'work', title: 'Excel', theme: 'Excel' });
+  await makeImagePost({ db, secrets, settings, postId: post.id, callAi: workAi, aiReady: true });
+  await approveImagePost(db, post.id);
+  const base = { db, secrets, settings, postId: post.id, origin: 'https://laptop.tail1234.ts.net', getToken: async () => ({ access_token: 'tok', user_id: '17840000' }) };
+  return { db, post, base };
+}
+
+test('publishing locks the post; a failure unlocks it; a post Instagram may already show stays locked until he checks', async () => {
+  const { db, post, base } = await approvedPost('ip-jobs-lock');
+  const failing = async () => {
+    assert.equal(getImagePost(db, post.id).state, 'publishing');
+    assert.throws(() => updateCaption(db, post.id, { caption: 'Naya caption jo publish ke beech mein aaya', hashtags: [] }), /publishing has started/);
+    assert.throws(() => rejectImagePost(db, post.id), /publishing has started/);
+    throw new Error('network down');
+  };
+  await assert.rejects(publishImagePostInstagram({ ...base, publish: failing }), /network down/);
+  assert.equal(getImagePost(db, post.id).state, 'approved', 'nothing reached Instagram: it can be published again');
+
+  const maybe = async () => {
+    const err = new Error('Instagram says the carousel was published but it is not in the feed yet');
+    err.details = { alreadyPublished: true, carouselId: 'c9' };
+    throw err;
+  };
+  await assert.rejects(publishImagePostInstagram({ ...base, publish: maybe }), /not in the feed/);
+  assert.equal(getImagePost(db, post.id).state, 'publishing', 'it may be live: no edit, no reject, no second post');
+  markPosted(db, post.id, { platform: 'instagram', url: 'https://www.instagram.com/p/ABC/' });
+  const done = getImagePost(db, post.id);
+  assert.equal(done.state, 'published');
+  assert.ok(done.igPostedAt);
+});
+
+test('a second publish of the same post while the first runs is refused (never two carousels)', async () => {
+  const { db, post, base } = await approvedPost('ip-jobs-twice');
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  let calls = 0;
+  const slow = async (args) => {
+    calls += 1;
+    await gate;
+    await args.onState({ items: ['i1'], carouselId: 'c1', mediaId: 'm1' });
+    return { mediaId: 'm1', permalink: 'https://www.instagram.com/p/ONE/' };
+  };
+  const first = publishImagePostInstagram({ ...base, publish: slow });
+  await assert.rejects(publishImagePostInstagram({ ...base, publish: slow }), /already being published/);
+  release();
+  assert.equal((await first).url, 'https://www.instagram.com/p/ONE/');
+  assert.equal(calls, 1);
+});
+
+test('a news post whose source changed goes back to his review instead of out', async () => {
+  const { db, post, base } = await approvedPost('ip-jobs-recheck');
+  // Turn the approved post into a news post with one source (the approval covers the stored spec hash, not this column).
+  const p = getImagePost(db, post.id);
+  const sources = [{ id: 's1', url: 'https://blog.google/products/gemini/x/', publisher: 'Google', title: 'Gemini update', evidenceId: 'ev_1' }];
+  db.run('UPDATE image_posts SET kind = ?, spec_json = ? WHERE id = ?', 'news', JSON.stringify({ ...p.spec, kind: 'news', sources }), post.id);
+
+  let sent = false;
+  const publish = async (args) => {
+    sent = true;
+    await args.onState({ items: ['i1'], carouselId: 'c1', mediaId: 'm1' });
+    return { mediaId: 'm1', permalink: 'https://www.instagram.com/p/NEWS/' };
+  };
+  let asked = null;
+  const changed = async (_db, ids) => { asked = ids; return { ok: [], removed: [], changed: [{ id: 'ev_1' }], unverifiable: [] }; };
+  await assert.rejects(publishImagePostInstagram({ ...base, publish, recheck: changed }), /1 changed/);
+  assert.deepEqual(asked, ['ev_1']);
+  assert.equal(sent, false);
+  const back = getImagePost(db, post.id);
+  assert.equal(back.state, 'review');
+  assert.equal(back.approvedHash, null);
+  assert.match(back.lastError, /changed/);
+
+  // Already marked posted on YouTube, not yet on Instagram: a changed source still sends it back (YouTube mark kept).
+  await approveImagePost(db, post.id);
+  markPosted(db, post.id, { platform: 'youtube', url: null });
+  assert.equal(getImagePost(db, post.id).state, 'published');
+  await assert.rejects(publishImagePostInstagram({ ...base, publish, recheck: changed }), /1 changed/);
+  const again = getImagePost(db, post.id);
+  assert.equal(again.state, 'review');
+  assert.ok(again.ytPostedAt);
+  assert.equal(sent, false);
+
+  await approveImagePost(db, post.id);
+  const same = async () => ({ ok: [{ id: 'ev_1' }], removed: [], changed: [], unverifiable: [] });
+  const res = await publishImagePostInstagram({ ...base, publish, recheck: same });
+  assert.equal(sent, true);
+  assert.equal(res.url, 'https://www.instagram.com/p/NEWS/');
+});

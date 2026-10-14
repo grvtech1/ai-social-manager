@@ -306,6 +306,16 @@
     "weeklyBundleDay": "Sun",
     "weeklyBundleTime": "19:00"
   },
+  "imagePosts": {
+    "autoDraftPerDay": 1,
+    "autoKinds": [
+      "news",
+      "work",
+      "daily"
+    ],
+    "maxWaitingForReview": 3,
+    "ai": "free"
+  },
   "presenter": {
     "defaultMode": "none",
     "photoAssetId": "",

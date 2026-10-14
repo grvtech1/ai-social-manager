@@ -1,0 +1,271 @@
+// Posts: image posts (Instagram carousel / YouTube image post) about AI news and practical AI use-cases. The app
+// writes and draws them; he looks, edits, approves; Instagram can be published from here when it is ready, YouTube
+// is posted by hand (YouTube has no API for image posts) and marked here.
+import { api, act, html, mount, toast, fmtDate, ago, modal, field, readForm, showError } from '../lib.js';
+
+const KINDS = Object.freeze({
+  news: { label: 'AI News', help: 'Fresh, trusted AI news from your research, with sources' },
+  daily: { label: 'AI Trick', help: 'Daily-life use-case with a copy-paste prompt' },
+  work: { label: 'Office Hack', help: 'Workplace use-case with a copy-paste prompt' },
+});
+const STATE = Object.freeze({
+  generating: ['Being made…', 'warn'], review: ['Needs your review', 'warn'], approved: ['Approved', 'good'],
+  publishing: ['Publishing…', 'warn'], published: ['Posted', 'good'], rejected: ['Rejected', ''], failed: ['Failed', 'bad'],
+});
+// Only plain https links become clickable (a stored javascript: link would run on click).
+const safeUrl = (u) => (/^https:\/\/[^\s"'<>]+$/i.test(String(u ?? '')) ? u : null);
+const stateBadge = (s) => html`<span class="badge ${STATE[s]?.[1] ?? ''}">${STATE[s]?.[0] ?? s}</span>`;
+const kindBadge = (k) => html`<span class="badge">${KINDS[k]?.label ?? k}</span>`;
+
+let timer = null;
+const stopPolling = () => {
+  clearTimeout(timer);
+  timer = null;
+};
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    const okCopy = document.execCommand('copy');
+    ta.remove();
+    return okCopy;
+  }
+}
+
+function newPostForm(options) {
+  const news = options.news;
+  return html`
+    <div class="card">
+      <h2>New post</h2>
+      <p class="small muted">The app writes the slides and caption in Hinglish and draws them (about a minute). Nothing is posted until you approve it.</p>
+      <div class="post-kinds">
+        ${Object.entries(KINDS).map(([k, v]) => html`
+          <label class="check post-kind"><input type="radio" name="kind" value="${k}" ${k === (news.length ? 'news' : 'work') ? 'checked' : ''}> <span><strong>${v.label}</strong><span class="help">${v.help}</span></span></label>`)}
+      </div>
+      <div data-kind-panel="news">
+        ${news.length
+          ? field({ label: 'News topic', name: 'topicId', type: 'select', value: '', options: [{ value: '', label: 'Best one right now (automatic)' }, ...news.map((n) => ({ value: n.topicId, label: `${n.trending ? '🔥 ' : ''}${n.title} · ${n.publisher ?? ''}` }))] })
+          : html`<div class="alert warn"><span>No fresh, trusted AI news right now. Make an AI Trick or Office Hack post, or run Research again later.</span></div>`}
+      </div>
+      <div data-kind-panel="daily" hidden>${field({ label: 'Theme', name: 'themeDaily', type: 'select', value: options.themes.daily.next, options: options.themes.daily.all })}</div>
+      <div data-kind-panel="work" hidden>${field({ label: 'Theme', name: 'themeWork', type: 'select', value: options.themes.work.next, options: options.themes.work.all })}</div>
+      ${field({ label: 'Note for the AI (optional)', name: 'instructions', value: '', help: 'E.g. "students ke liye" or "ChatGPT ka example do"' })}
+      <button class="btn primary" type="button" data-make>Make post</button>
+    </div>`;
+}
+
+function dailyForm(daily) {
+  const perDay = [0, 1, 2, 3].map((n) => ({ value: String(n), label: n ? `${n} per day` : 'Off' }));
+  const ai = [{ value: 'free', label: 'Free AI only (Gemini) · ₹0' }, { value: 'main', label: 'Main AI from Setup (may cost money)' }];
+  return html`
+    <details class="card">
+      <summary><strong>Daily drafts</strong> <span class="small muted">· ${daily.perDay ? `${daily.perDay} per day, waiting here for your review` : 'off'} · written by ${daily.ai === 'main' ? 'the main AI' : 'the free AI'}</span></summary>
+      <form class="daily-form">
+        ${field({ label: 'Drafts made every morning', name: 'perDay', type: 'select', value: String(daily.perDay), options: perDay, help: `Nothing is ever posted by itself. No new draft while ${daily.maxWaiting} already wait.` })}
+        ${field({ label: 'Posts are written by', name: 'ai', type: 'select', value: daily.ai, options: ai, help: 'Daily drafts run only with a free AI.' })}
+        <button class="btn" type="submit">Save</button>
+      </form>
+    </details>`;
+}
+
+function listView(posts) {
+  if (!posts.length) return html`<div class="empty">No posts yet. Make your first one above.</div>`;
+  return html`<div class="post-grid">${posts.map((p) => html`
+    <a class="post-card" href="#/posts/${p.id}">
+      ${p.cover ? html`<img src="${p.cover}" alt="" loading="lazy">` : html`<div class="post-thumb-empty">${p.state === 'generating' ? 'Making…' : 'No slides'}</div>`}
+      <div class="small"><strong>${p.title}</strong></div>
+      <div class="row small">${kindBadge(p.kind)} ${stateBadge(p.state)}${p.origin === 'auto' ? html` <span class="muted">daily draft</span>` : ''}</div>
+      <div class="help">${ago(p.createdAt)}</div>
+    </a>`)}</div>`;
+}
+
+function slideEditor(d) {
+  const lines = (v) => (Array.isArray(v) ? v.join('\n') : v ?? '');
+  const LABELS = { badge: 'Badge', hook: 'Hook (*star* one word)', sub: 'Sub line', heading: 'Heading', body: 'Text', items: 'Items (one per line)', steps: 'Steps (one per line)', label: 'Label', prompt: 'Prompt', note: 'Note', value: 'Number', headline: 'Headline', beforeLabel: 'Before label', before: 'Before', afterLabel: 'After label', after: 'After' };
+  return html`<form class="slide-edit">${d.spec.slides.map((s, i) => html`
+    <fieldset><legend>Slide ${i + 1} · ${s.type}</legend>
+      ${Object.keys(LABELS).filter((k) => k in s).map((k) => field({
+        label: LABELS[k], name: `${i}.${k}`, value: lines(s[k]),
+        type: ['body', 'prompt', 'items', 'steps', 'before', 'after'].includes(k) ? 'textarea' : 'text',
+      }))}
+    </fieldset>`)}
+    <button class="btn primary" type="submit">Save and draw again</button></form>`;
+}
+
+function readSlides(form, d) {
+  const values = readForm(form);                    // names "0.hook" come back nested: { 0: { hook } }
+  return d.spec.slides.map((s, i) => {
+    const next = { ...s };
+    for (const k of Object.keys(s)) {
+      const v = values[String(i)]?.[k];
+      if (v === undefined) continue;
+      if (Array.isArray(s[k])) next[k] = String(v).split('\n').map((x) => x.trim()).filter(Boolean);
+      else next[k] = String(v).trim() || null;
+    }
+    return next;
+  });
+}
+
+function detailView(d) {
+  const editable = ['review', 'approved'].includes(d.state);
+  const issues = d.renderIssues ?? [];
+  const igMissing = d.instagram?.missing ?? [];
+  return html`
+    <div class="card">
+      <div class="spread"><h2>${d.title}</h2><a class="btn ghost sm" href="#/posts">All posts</a></div>
+      <div class="row small">${kindBadge(d.kind)} ${stateBadge(d.state)} <span class="muted">${fmtDate(d.createdAt)}${d.origin === 'auto' ? ' · daily draft' : ''}${d.generation?.model ? ` · written by ${d.generation.model}` : d.generation?.method === 'template' ? ' · from the news template (no AI)' : ''}</span></div>
+      ${d.state === 'generating' && d.job ? html`<div class="alert info"><span>Writing and drawing the slides… this page refreshes by itself (about a minute).</span></div>` : ''}
+      ${d.state === 'generating' && !d.job ? html`<div class="alert warn"><span>This post was interrupted before it finished.</span><button class="btn sm" type="button" data-rewrite>Try again</button></div>` : ''}
+      ${d.state === 'failed' ? html`<div class="alert danger"><span>${d.lastError ?? 'Failed'}</span><button class="btn sm" type="button" data-rewrite>Try again</button></div>` : ''}
+      ${issues.length ? html`<div class="alert warn"><span>Some text was shrunk to fit; check: ${issues.join(' · ')}</span></div>` : ''}
+      ${d.slideFiles.length ? html`
+        <div class="slide-grid">${d.slideFiles.map((s) => html`
+          <figure class="slide-cell">
+            <a href="${s.png}" target="_blank" rel="noopener" title="Open full size"><img src="${s.png}" alt="Slide ${s.n}" loading="lazy"></a>
+            <figcaption class="small"><span>${s.n}. ${s.type}</span> <a href="${s.jpg}" download="slide-${String(s.n).padStart(2, '0')}.jpg">Download</a></figcaption>
+          </figure>`)}</div>` : ''}
+    </div>
+
+    ${d.spec ? html`
+      <div class="card">
+        <h3>Caption</h3>
+        <form class="caption-form">
+          ${field({ label: 'Caption', name: 'caption', type: 'textarea', value: d.spec.caption })}
+          ${field({ label: 'Hashtags (space separated, up to 5)', name: 'hashtags', value: (d.spec.hashtags ?? []).join(' ') })}
+          <div class="row">
+            ${editable ? html`<button class="btn" type="submit">Save caption</button>` : ''}
+            <button class="btn ghost" type="button" data-copy>Copy caption + hashtags</button>
+          </div>
+        </form>
+        ${d.evidence.length ? html`<h3>Sources (check the facts)</h3><ul class="small">${d.evidence.map((e) => html`<li>${safeUrl(e.url) ? html`<a href="${e.url}" target="_blank" rel="noopener noreferrer">${e.title}</a>` : e.title} · ${e.publisher}${e.publishedAt ? ` · ${fmtDate(e.publishedAt, false)}` : ''}</li>`)}</ul>` : ''}
+      </div>` : ''}
+
+    ${d.state === 'review' ? html`
+      <div class="card">
+        <h3>Your review</h3>
+        <p class="small">Read every slide: facts, Hinglish, spelling, the prompt. Approving locks these exact pictures and caption.</p>
+        <div class="row">
+          <button class="btn primary" type="button" data-approve>Approve</button>
+          <button class="btn" type="button" data-edit>Edit slide text</button>
+          <button class="btn" type="button" data-rewrite>Ask the AI to rewrite</button>
+          <button class="btn ghost" type="button" data-reject>Reject</button>
+        </div>
+      </div>` : ''}
+
+    ${['approved', 'publishing', 'published'].includes(d.state) ? html`
+      <div class="card">
+        <h3>Instagram</h3>
+        ${d.state === 'publishing' && !d.job ? html`<div class="alert warn"><span>Publishing stopped midway. Open Instagram first: if the post is there, paste its link below and mark it posted. If not, press Publish again: it carries on where it stopped and never posts twice.</span></div>` : ''}
+        ${d.igPostedAt || d.igUrl ? html`<div class="alert good"><span>Posted${safeUrl(d.igUrl) ? html`: <a href="${d.igUrl}" target="_blank" rel="noopener noreferrer">${d.igUrl}</a>` : ''}</span></div>` : html`
+          ${d.instagram.ready ? html`<button class="btn primary" type="button" data-publish ${d.job ? 'disabled' : ''}>${d.job ? 'Publishing…' : 'Publish carousel to Instagram'}</button>` : html`
+            <p class="small"><strong>Post it from your phone:</strong> download the slides (or open this page on your phone and save them), Instagram app → + → Post → select the slides in order 1 → ${d.slideFiles.length} → paste the caption → Share. Then mark it here.</p>
+            <details class="small"><summary>Publish from the app instead (needs)</summary><ul>${igMissing.map((m) => html`<li>${m}</li>`)}</ul></details>`}
+          <form class="row posted-form" data-platform="instagram">${field({ label: 'Instagram link (optional)', name: 'url', value: '' })}<button class="btn" type="submit">Mark posted on Instagram</button></form>`}
+      </div>
+      <div class="card">
+        <h3>YouTube</h3>
+        ${d.ytUrl || d.ytPostedAt ? html`<div class="alert good"><span>Posted on YouTube${safeUrl(d.ytUrl) ? html`: <a href="${d.ytUrl}" target="_blank" rel="noopener noreferrer">${d.ytUrl}</a>` : ''}</span></div>` : html`
+          <p class="small">YouTube has no API for image posts, so this one is by hand: <a href="https://studio.youtube.com" target="_blank" rel="noopener noreferrer">YouTube Studio</a> → <strong>Create</strong> (top right) → <strong>Create post</strong> → add the slide pictures → paste the caption → Post. Then mark it here.</p>
+          <form class="row posted-form" data-platform="youtube">${field({ label: 'YouTube post link (optional)', name: 'url', value: '' })}<button class="btn" type="submit">Mark posted on YouTube</button></form>`}
+      </div>` : ''}`;
+}
+
+async function drawDetail(el, id, refresh) {
+  stopPolling();
+  let d;
+  try {
+    d = await api('GET', `/api/image-posts/${encodeURIComponent(id)}`);
+  } catch (err) {
+    mount(el, html`<div class="alert danger"><span>${err.message}</span></div><a class="btn" href="#/posts">All posts</a>`);
+    return;
+  }
+  mount(el, detailView(d));
+  if (d.job) timer = setTimeout(() => drawDetail(el, id, refresh), 5000);
+
+  el.querySelector('.caption-form')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const f = readForm(e.target);
+    act(e.submitter, () => api('PUT', `/api/image-posts/${id}/caption`, { caption: f.caption, hashtags: String(f.hashtags ?? '').split(/\s+/).filter(Boolean) }), 'Caption saved (approve again)').then((r) => r && drawDetail(el, id, refresh));
+  });
+  el.querySelector('[data-copy]')?.addEventListener('click', async () => toast((await copyText(d.caption ?? '')) ? 'Caption + hashtags copied' : 'Copy failed: select the text by hand', ''));
+  el.querySelector('[data-approve]')?.addEventListener('click', (e) => act(e.currentTarget, () => api('POST', `/api/image-posts/${id}/approve`), 'Approved').then((r) => r && drawDetail(el, id, refresh)));
+  el.querySelector('[data-publish]')?.addEventListener('click', (e) => act(e.currentTarget, () => api('POST', `/api/image-posts/${id}/publish`), 'Publishing to Instagram…').then((r) => r && drawDetail(el, id, refresh)));
+  el.querySelector('[data-reject]')?.addEventListener('click', () => modal('Reject this post', html`<form>${field({ label: 'Why? (optional, helps the next one)', name: 'reason', value: '' })}<button class="btn" type="submit">Reject</button></form>`.toString(), {
+    onMount: (body, close) => body.querySelector('form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      act(e.submitter, () => api('POST', `/api/image-posts/${id}/reject`, { reason: readForm(e.target).reason || null }), 'Rejected').then((r) => { if (r) { close(); drawDetail(el, id, refresh); } });
+    }),
+  }));
+  el.querySelectorAll('[data-rewrite]').forEach((b) => b.addEventListener('click', () => modal('Rewrite with the AI', html`<form>${field({ label: 'What should change? (optional)', name: 'instructions', value: '' })}<button class="btn primary" type="submit">Rewrite</button></form>`.toString(), {
+    onMount: (body, close) => body.querySelector('form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      act(e.submitter, () => api('POST', `/api/image-posts/${id}/rewrite`, { instructions: readForm(e.target).instructions || null })).then((r) => { if (r) { close(); location.hash = `#/posts/${r.post.id}`; } });
+    }),
+  })));
+  el.querySelector('[data-edit]')?.addEventListener('click', () => modal('Edit slide text', slideEditor(d).toString(), {
+    wide: true,
+    onMount: (body, close) => body.querySelector('form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      act(e.submitter, () => api('PUT', `/api/image-posts/${id}/slides`, { slides: readSlides(e.target, d) }), 'Saved: drawing again…').then((r) => { if (r) { close(); drawDetail(el, id, refresh); } });
+    }),
+  }));
+  el.querySelectorAll('.posted-form').forEach((form) => form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const url = readForm(e.target).url || null;
+    act(e.submitter, () => api('POST', `/api/image-posts/${id}/posted`, { platform: form.dataset.platform, url }), 'Marked as posted').then((r) => r && drawDetail(el, id, refresh));
+  }));
+}
+
+async function drawList(el) {
+  stopPolling();
+  let posts;
+  let options;
+  try {
+    [posts, options] = await Promise.all([api('GET', '/api/image-posts'), api('GET', '/api/image-posts/options')]);
+  } catch (err) {
+    showError(err);
+    return;
+  }
+  mount(el, html`
+    <div class="spread"><h1>Posts</h1></div>
+    <p class="small muted">Image posts keep your feed alive between videos: AI news people can trust, and AI tricks they save.</p>
+    ${newPostForm(options)}
+    ${dailyForm(options.daily)}
+    <h2>Your posts</h2>
+    ${listView(posts)}`);
+  el.querySelector('.daily-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const f = readForm(e.target);
+    act(e.submitter, () => api('PUT', '/api/settings', { imagePosts: { autoDraftPerDay: Number(f.perDay), ai: f.ai } }), 'Saved').then((r) => r && drawList(el));
+  });
+  const panels = el.querySelectorAll('[data-kind-panel]');
+  const showKind = () => {
+    const k = el.querySelector('input[name="kind"]:checked')?.value;
+    panels.forEach((p) => { p.hidden = p.dataset.kindPanel !== k; });
+  };
+  el.querySelectorAll('input[name="kind"]').forEach((r) => r.addEventListener('change', showKind));
+  showKind();
+  el.querySelector('[data-make]').addEventListener('click', (e) => {
+    const kind = el.querySelector('input[name="kind"]:checked')?.value;
+    const val = (n) => el.querySelector(`[name="${n}"]`)?.value || null;
+    const body = { kind, instructions: val('instructions') };
+    if (kind === 'news') body.topicId = val('topicId');
+    if (kind === 'daily') body.theme = val('themeDaily');
+    if (kind === 'work') body.theme = val('themeWork');
+    act(e.currentTarget, () => api('POST', '/api/image-posts', body), 'Making the post… (about a minute)').then((r) => { if (r) location.hash = `#/posts/${r.post.id}`; });
+  });
+  if (posts.some((p) => p.state === 'generating')) timer = setTimeout(() => drawList(el), 8000);
+}
+
+export function render(el, rest = []) {
+  const id = rest[0];
+  if (id) drawDetail(el, id, () => drawDetail(el, id));
+  else drawList(el);
+  return { destroy: stopPolling };
+}

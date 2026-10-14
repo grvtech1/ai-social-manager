@@ -28,6 +28,7 @@ import { registerIdeas } from './web/api-ideas.js';
 import { registerPresenter } from './web/api-presenter.js';
 import { registerPhone } from './web/api-phone.js';
 import { registerCovers } from './web/api-covers.js';
+import { registerImagePosts } from './web/api-imageposts.js';
 import { createPhoneAccess, createPhoneHost, createServeControl, phoneCookie } from './web/phone.js';
 import { createTelegramService } from './notify/telegram.js';
 import { randomToken, nowIso } from './core/util.js';
@@ -123,6 +124,7 @@ async function main() {
   registerPresenter(router, ctx);
   registerPhone(router, ctx);
   registerCovers(router, ctx);
+  registerImagePosts(router, ctx);
   const sessionKey = newSessionKey(paths.data);
   // A test-take check cut short by a stop leaves its files in data/tmp.
   try {

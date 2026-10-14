@@ -51,7 +51,7 @@ export function createScheduler({ db, getSettings, log }) {
       const opsKey = `${ops.emergencyStop}|${ops.paused.publishing}|${ops.paused.paidGeneration}`;
       if (lastOpsState !== null && lastOpsState !== opsKey) {
         if (!ops.emergencyStop && !ops.paused.publishing) resumePaused(db, ['publish.post', 'community.send_reply']);
-        if (!ops.paused.paidGeneration) resumePaused(db, ['content.script', 'content.render', 'content.qc']);
+        if (!ops.paused.paidGeneration) resumePaused(db, ['content.script', 'content.render', 'content.qc', 'imagepost.make']);
       }
       lastOpsState = opsKey;
       if (ops.paused.scheduler) return;
@@ -68,6 +68,8 @@ export function createScheduler({ db, getSettings, log }) {
       if (time >= addMinutes(s.research.dailyTime, 40)) daily('research.revisit', `revisit:${date}`);
       if (time >= addMinutes(s.research.dailyTime, 45) && isRecapWindow(date)) daily('research.recap', `recap:${date}`);
       if (day === 'Mon' && time >= addMinutes(s.research.dailyTime, 50)) daily('ideas.refill', `ideas:${date}`);
+      // Image posts: a fresh draft after research, waiting for his review (never published by itself).
+      if (s.imagePosts.autoDraftPerDay > 0 && time >= addMinutes(s.research.dailyTime, 55)) daily('imagepost.autodraft', `imagepost-auto:${date}`);
       if (time >= '06:00') daily('accounts.refresh', `accounts:${date}`);
       if (time >= s.backup.dailyTime) daily('ops.backup', `backup:${date}`);
       if (time >= addMinutes(s.backup.dailyTime, 15)) daily('ops.prune', `prune:${date}`);
@@ -84,7 +86,7 @@ export function createScheduler({ db, getSettings, log }) {
       // Budget-paused generation resumes when a new local day starts.
       const yesterday = addDaysToDateStr(date, -1);
       if (time >= '00:05' && !db.get('SELECT id FROM jobs WHERE idempotency_key = ?', `budget-resume:${date}`)) {
-        const n = resumePaused(db, ['content.script', 'content.render']);
+        const n = resumePaused(db, ['content.script', 'content.render', 'imagepost.make']);
         enqueue(db, { type: 'noop', payload: { resumed: n, after: yesterday }, idempotencyKey: `budget-resume:${date}` });
       }
     } catch (err) {

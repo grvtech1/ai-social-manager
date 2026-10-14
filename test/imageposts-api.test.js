@@ -1,0 +1,139 @@
+// Posts API end to end on a real app process: make a post (the AI is a FAKE OpenAI-compatible server on this PC),
+// the worker writes and draws it, he edits the caption, approves, and marks it posted. Guards: bad input, no news,
+// approve/publish out of order, Instagram not ready. Nothing reaches the internet.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import http from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const port = 19000 + Math.floor(Math.random() * 400) * 2;
+const base = `http://127.0.0.1:${port}`;
+const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-ip-api-'));
+let child;
+let token;
+let cookie;
+let ai;
+let aiPort;
+let aiCalls = 0;
+
+const AI_POST = {
+  title: 'Excel formula',
+  slides: [
+    { type: 'cover', badge: 'OFFICE HACK', hook: '*Excel* formula ab AI likhega', sub: 'Bas apni zarurat batao' },
+    { type: 'steps', heading: 'Kaise karein', steps: ['Columns ke naam batao', 'Kya chahiye likho', 'Formula paste karo'] },
+    { type: 'prompt', label: 'Copy karo', prompt: 'Column A mein naam aur B mein sales hai. Har naam ka total nikalne ka Excel formula do.', note: null },
+    { type: 'cta', headline: 'Save karo, kaam aayega', sub: 'Follow karo' },
+  ],
+  caption: 'Excel formula yaad rakhne ki zarurat nahi. Aap kaunsa formula sabse zyada use karte ho?',
+  hashtags: ['#AI', '#Excel'],
+};
+
+async function waitFor(fn, ms = 60000) {
+  const end = Date.now() + ms;
+  for (;;) {
+    try {
+      const r = await fn();
+      if (r) return r;
+    } catch {
+      // not ready
+    }
+    if (Date.now() > end) throw new Error('timed out');
+    await new Promise((r) => setTimeout(r, 400));
+  }
+}
+
+const get = (p) => fetch(`${base}${p}`, { headers: { Cookie: cookie } });
+const send = (method, p, body) => fetch(`${base}${p}`, { method, headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': token, Cookie: cookie }, body: JSON.stringify(body ?? {}) });
+const json = async (r) => (await r.json()).data;
+
+test.before(async () => {
+  ai = http.createServer((req, res) => {
+    req.resume();
+    req.on('end', () => {
+      aiCalls += 1;
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ model: 'fake-ai', choices: [{ message: { content: JSON.stringify(AI_POST) } }], usage: { prompt_tokens: 10, completion_tokens: 10 } }));
+    });
+  });
+  await new Promise((r) => ai.listen(0, '127.0.0.1', r));
+  aiPort = ai.address().port;
+  child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'src/server.js'], { cwd: root, env: { ...process.env, ASM_PORT: String(port), ASM_SHARE_PORT: String(port + 1), ASM_DATA_DIR: dataDir }, stdio: 'ignore' });
+  await waitFor(async () => (await fetch(`${base}/api/health`)).ok);
+  cookie = `asm_session=${fs.readFileSync(path.join(dataDir, 'session.key'), 'utf8').trim()}`;
+  const html = await (await get('/')).text();
+  token = html.match(/name="csrf-token" content="([^"]+)"/)[1];
+});
+
+test.after(async () => {
+  try {
+    await send('POST', '/api/ops/shutdown');
+    await new Promise((r) => setTimeout(r, 1500));
+  } finally {
+    if (child.exitCode === null) {
+      child.kill();
+      await new Promise((r) => child.once('exit', r));
+    }
+    ai.close();
+    try {
+      fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    } catch {
+      // Windows can hold the SQLite file briefly.
+    }
+  }
+});
+
+test('bad input and "no news" come back as clear 4xx errors; options list the themes', async () => {
+  assert.equal((await send('POST', '/api/image-posts', { kind: 'meme' })).status, 422);
+  assert.equal((await send('POST', '/api/image-posts', { kind: 'work', extra: 1 })).status, 422);
+  const noNews = await send('POST', '/api/image-posts', { kind: 'news' });
+  assert.equal(noNews.status, 409);
+  assert.match((await noNews.json()).error.message, /No fresh, trusted AI news/);
+  const opts = await json(await get('/api/image-posts/options'));
+  assert.deepEqual(opts.news, []);
+  assert.ok(opts.themes.work.all.includes(opts.themes.work.next));
+  assert.equal((await get('/api/image-posts/ip_nope')).status, 404);
+});
+
+test('make → review → caption edit → approve → posted by hand; publish is refused until Instagram is ready', async () => {
+  const settingsRes = await send('PUT', '/api/settings', { ai: { provider: 'openai_compatible', openaiCompatible: { label: 'fake', baseUrl: `http://127.0.0.1:${aiPort}/v1`, model: 'fake-ai', inputPerMTok: 0, outputPerMTok: 0 }, cacheResponses: false, freeFallbacks: false }, imagePosts: { ai: 'main' } });
+  assert.equal(settingsRes.status, 200);
+  const made = await send('POST', '/api/image-posts', { kind: 'work', theme: 'Excel formula likhwana' });
+  assert.equal(made.status, 202);
+  const { post } = await json(made);
+  assert.equal(post.state, 'generating');
+  const ready = await waitFor(async () => {
+    const d = await json(await get(`/api/image-posts/${post.id}`));
+    if (d.state === 'failed') throw new Error(d.lastError);
+    return d.state === 'review' ? d : null;
+  }, 90000);
+  assert.ok(aiCalls >= 1);
+  assert.equal(ready.slideFiles.length, 4);
+  const img = await get(ready.slideFiles[0].png);
+  assert.equal(img.status, 200);
+  assert.match(img.headers.get('content-type'), /image\/png/);
+  assert.match(ready.caption, /#AI #Excel$/);
+  assert.equal(ready.instagram.ready, false);
+
+  assert.equal((await send('POST', `/api/image-posts/${post.id}/publish`)).status, 409, 'not approved');
+  const cap = await send('PUT', `/api/image-posts/${post.id}/caption`, { caption: 'Naya caption: Excel formula ab ek line mein. Aapka favourite formula kaunsa hai?', hashtags: ['#AI', '#Excel', '#Office'] });
+  assert.equal(cap.status, 200);
+  const approved = await send('POST', `/api/image-posts/${post.id}/approve`);
+  assert.equal(approved.status, 200);
+  assert.equal((await json(approved)).state, 'approved');
+  const blocked = await send('POST', `/api/image-posts/${post.id}/publish`);
+  assert.equal(blocked.status, 409);
+  assert.match((await blocked.json()).error.message, /Export only/);
+  assert.equal((await send('POST', `/api/image-posts/${post.id}/posted`, { platform: 'youtube', url: 'javascript:alert(1)' })).status, 422);
+  const posted = await send('POST', `/api/image-posts/${post.id}/posted`, { platform: 'youtube', url: 'https://www.youtube.com/post/Ugkxabc' });
+  assert.equal(posted.status, 200);
+  assert.equal((await json(posted)).state, 'published');
+  const list = await json(await get('/api/image-posts'));
+  const mine = list.find((p) => p.id === post.id);   // the daily draft may have made another post meanwhile
+  assert.equal(mine.state, 'published');
+  assert.ok(mine.cover.startsWith('/files/media/image-posts/'));
+});

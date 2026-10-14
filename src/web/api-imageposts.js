@@ -1,0 +1,147 @@
+// Posts (image posts): make one (a job), look at its slides, edit the caption or slide text, approve, publish to
+// Instagram (a job, only when everything is ready) or mark it posted by hand (YouTube has no API for image posts).
+import { z } from 'zod';
+import { paths } from '../config.js';
+import { readJson, ok, mediaUrl } from './http.js';
+import { enqueue } from '../jobs/queue.js';
+import { conflict, invalid } from '../core/errors.js';
+import { evidenceByIds } from '../research/evidence.js';
+import { captionWithTags, IMAGE_POST_KINDS, slideText } from '../imageposts/spec.js';
+import { newsCandidates, nextTheme, prepareImagePost, THEMES } from '../imageposts/generate.js';
+import { absInMedia, approveImagePost, getImagePost, listImagePosts, markPosted, rejectImagePost, updateCaption, updateSpec } from '../imageposts/store.js';
+import { instagramReadiness } from '../imageposts/jobs.js';
+
+const createBody = z.object({
+  kind: z.enum(IMAGE_POST_KINDS),
+  topicId: z.string().regex(/^[\w-]{3,64}$/).nullish(),
+  theme: z.string().trim().min(3).max(80).nullish(),
+  instructions: z.string().trim().max(500).nullish(),
+}).strict();
+const captionBody = z.object({ caption: z.string().max(2200), hashtags: z.array(z.string().max(60)).max(10) }).strict();
+const slidesBody = z.object({ slides: z.array(z.record(z.string(), z.unknown())).min(1).max(10) }).strict();
+const rejectBody = z.object({ reason: z.string().trim().max(300).nullish() }).strict();
+const postedBody = z.object({ platform: z.enum(['youtube', 'instagram']), url: z.string().trim().max(500).nullish() }).strict();
+
+function parse(schema, body) {
+  const r = schema.safeParse(body ?? {});
+  if (!r.success) throw invalid(r.error.issues.map((i) => `${i.path.join('.') || 'body'}: ${i.message}`).join('; '));
+  return r.data;
+}
+
+const fileUrl = (rel) => (rel ? mediaUrl(paths.data, absInMedia(rel)) : null);
+
+function summary(p) {
+  return {
+    id: p.id, kind: p.kind, title: p.title, state: p.state, origin: p.origin, createdAt: p.createdAt, updatedAt: p.updatedAt,
+    cover: fileUrl(p.slides[0]?.png), slides: p.slides.length, igPostedAt: p.igPostedAt, ytPostedAt: p.ytPostedAt, lastError: p.lastError,
+  };
+}
+
+function activeJob(db, id) {
+  return db.get("SELECT id, type, status FROM jobs WHERE status IN ('queued', 'running', 'paused') AND type IN ('imagepost.make', 'imagepost.publish') AND json_extract(payload_json, '$.postId') = ? ORDER BY created_at DESC LIMIT 1", id) ?? null;
+}
+
+export function registerImagePosts(router, ctx) {
+  const { db, getSettings } = ctx;
+
+  router.get('/api/image-posts', (req, res, params, url) => {
+    const state = url.searchParams.get('state');
+    ok(res, listImagePosts(db, { state: state && /^[a-z]{3,20}$/.test(state) ? state : null, limit: 60 }).map(summary));
+  });
+
+  // What a new post could be about: fresh trusted AI news, and the use-case themes (next one first).
+  router.get('/api/image-posts/options', (req, res) => {
+    const settings = getSettings();
+    ok(res, {
+      news: newsCandidates(db, settings, { limit: 12 }).map(({ topic, evidence }) => ({
+        topicId: topic.id, title: topic.title, trending: topic.label === 'trending', score: Math.round(topic.score * 100) / 100,
+        publisher: evidence[0]?.publisher ?? null, publishedAt: evidence[0]?.published_at ?? null,
+      })),
+      themes: { daily: { next: nextTheme(db, 'daily'), all: THEMES.daily }, work: { next: nextTheme(db, 'work'), all: THEMES.work } },
+      daily: { perDay: settings.imagePosts.autoDraftPerDay, ai: settings.imagePosts.ai, maxWaiting: settings.imagePosts.maxWaitingForReview },
+    });
+  });
+
+  router.post('/api/image-posts', async (req, res) => {
+    const body = parse(createBody, await readJson(req, 10_000));
+    const post = prepareImagePost(db, getSettings(), { kind: body.kind, topicId: body.topicId ?? null, theme: body.theme ?? null, origin: 'manual' });
+    const job = enqueue(db, { type: 'imagepost.make', payload: { postId: post.id, rewrite: true, instructions: body.instructions ?? null }, idempotencyKey: `imagepost-make:${post.id}`, maxAttempts: 1 });
+    ok(res, { post: summary(post), job }, 202);
+  });
+
+  router.get('/api/image-posts/:id', (req, res, { id }) => {
+    const settings = getSettings();
+    const p = getImagePost(db, id);
+    const evidence = p.kind === 'news' ? evidenceByIds(db, p.evidenceIds).map((e) => ({ title: e.title, publisher: e.publisher, url: e.url, publishedAt: e.published_at })) : [];
+    const ig = instagramReadiness(db, settings);
+    ok(res, {
+      ...summary(p),
+      theme: p.theme,
+      spec: p.spec,
+      slideFiles: p.slides.map((s, i) => ({ n: i + 1, type: s.type, png: fileUrl(s.png), jpg: fileUrl(s.jpg) })),
+      slideText: (p.spec?.slides ?? []).map(slideText),
+      renderIssues: p.renderIssues,
+      caption: p.spec ? captionWithTags(p.spec) : null,
+      evidence,
+      generation: p.generation,
+      igUrl: p.igUrl,
+      ytUrl: p.ytUrl,
+      igState: p.igState ? { pictures: p.igState.items?.length ?? 0, carousel: Boolean(p.igState.carouselId), published: Boolean(p.igState.mediaId) } : null,
+      instagram: { ready: ig.ready, missing: ig.missing, mode: settings.publishing.mode },
+      job: activeJob(db, id),
+    });
+  });
+
+  router.put('/api/image-posts/:id/caption', async (req, res, { id }) => {
+    const body = parse(captionBody, await readJson(req, 20_000));
+    ok(res, summary(updateCaption(db, id, body)));
+  });
+
+  // New slide text (same kind and sources): the pictures are drawn again, then it waits for review.
+  router.put('/api/image-posts/:id/slides', async (req, res, { id }) => {
+    const body = parse(slidesBody, await readJson(req, 50_000));
+    const current = getImagePost(db, id);
+    if (!current.spec) throw conflict('This post has no slides yet');
+    const post = updateSpec(db, id, { ...current.spec, slides: body.slides });
+    const job = enqueue(db, { type: 'imagepost.make', payload: { postId: id, rewrite: false }, idempotencyKey: `imagepost-make:${id}`, allowRepeat: true, maxAttempts: 1 });
+    ok(res, { post: summary(post), job }, 202);
+  });
+
+  // A fresh attempt by the AI: this post is set aside and a new one is made about the same thing.
+  router.post('/api/image-posts/:id/rewrite', async (req, res, { id }) => {
+    const body = parse(z.object({ instructions: z.string().trim().max(500).nullish() }).strict(), await readJson(req, 10_000));
+    const old = getImagePost(db, id);
+    // Still being made by a live job: wait. "generating" with no job left (an interrupted run) may be retried.
+    if (activeJob(db, id)) throw conflict('This post is still being made', 'Wait for it to finish.');
+    rejectImagePost(db, id, 'replaced by a new attempt');
+    const post = prepareImagePost(db, getSettings(), { kind: old.kind, topicId: old.topicId, theme: old.theme, origin: old.origin });
+    const job = enqueue(db, { type: 'imagepost.make', payload: { postId: post.id, rewrite: true, instructions: body.instructions ?? null }, idempotencyKey: `imagepost-make:${post.id}`, maxAttempts: 1 });
+    ok(res, { post: summary(post), job }, 202);
+  });
+
+  router.post('/api/image-posts/:id/approve', async (req, res, { id }) => ok(res, summary(await approveImagePost(db, id))));
+
+  router.post('/api/image-posts/:id/reject', async (req, res, { id }) => {
+    const body = parse(rejectBody, await readJson(req, 5_000));
+    if (activeJob(db, id)) throw conflict('This post is still being made', 'Wait for it to finish, then reject it.');
+    ok(res, summary(rejectImagePost(db, id, body.reason ?? null)));
+  });
+
+  // He posted it himself (YouTube Studio, or the Instagram app): the post is marked with its link.
+  router.post('/api/image-posts/:id/posted', async (req, res, { id }) => {
+    const body = parse(postedBody, await readJson(req, 5_000));
+    ok(res, summary(markPosted(db, id, { platform: body.platform, url: body.url || null })));
+  });
+
+  // Instagram carousel through the API: only an approved post, only when mode/account/tunnel are ready.
+  router.post('/api/image-posts/:id/publish', async (req, res, { id }) => {
+    const settings = getSettings();
+    const post = getImagePost(db, id);
+    if (post.igPostedAt) throw conflict('This post is already on Instagram');
+    // 'publishing' with no job left = an interrupted attempt: pressing Publish again resumes it.
+    if (!['approved', 'published', 'publishing'].includes(post.state)) throw conflict('Approve the post first');
+    const ig = instagramReadiness(db, settings);
+    if (!ig.ready) throw conflict(`Instagram publishing is not ready: ${ig.missing.join('; ')}`, ig.missing[0]);
+    ok(res, enqueue(db, { type: 'imagepost.publish', payload: { postId: id }, idempotencyKey: `imagepost-publish:${id}`, allowRepeat: true, maxAttempts: 1 }), 202);
+  });
+}

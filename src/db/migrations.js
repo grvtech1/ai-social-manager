@@ -623,4 +623,41 @@ ALTER TABLE renders ADD COLUMN cover_choice_json TEXT;
 ALTER TABLE approvals ADD COLUMN cover_sha256 TEXT;
 `,
   },
+  {
+    version: 9,
+    name: 'image posts',
+    sql: `
+-- Image posts (an Instagram carousel / a YouTube image post): AI news and practical AI use-cases, read not heard.
+-- Kept apart from content_items: no video, no render/QC pipeline; he approves the exact pictures and caption.
+-- state: generating → review → approved → published (any platform posted) | rejected | failed
+CREATE TABLE image_posts (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,                       -- news | daily | work
+  title TEXT NOT NULL,
+  state TEXT NOT NULL,
+  origin TEXT NOT NULL DEFAULT 'manual',    -- manual | auto (the daily draft)
+  topic_id TEXT,                            -- news: the research topic it covers
+  theme TEXT,                               -- daily/work: the use-case theme
+  evidence_ids_json TEXT NOT NULL DEFAULT '[]',
+  spec_json TEXT,                           -- slides + caption + hashtags + sources (src/imageposts/spec.js)
+  spec_hash TEXT,
+  render_dir TEXT,                          -- under data/media/image-posts
+  slides_json TEXT NOT NULL DEFAULT '[]',   -- [{ png, jpg, sha256, pngSha256, type }] paths relative to data/media
+  render_issues_json TEXT NOT NULL DEFAULT '[]',
+  approved_hash TEXT,                       -- sha256 over the spec hash and every slide JPEG at approval
+  approved_at TEXT,
+  ig_state_json TEXT,                       -- Instagram publish steps (containers, media id), resumable
+  ig_posted_at TEXT,
+  ig_url TEXT,
+  yt_posted_at TEXT,
+  yt_url TEXT,
+  generation_json TEXT,                     -- { provider, model, at }
+  last_error TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX idx_image_posts_state ON image_posts(state, created_at);
+CREATE INDEX idx_image_posts_topic ON image_posts(topic_id);
+`,
+  },
 ];
