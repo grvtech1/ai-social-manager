@@ -6,6 +6,7 @@
 // markers): split by word count — QC then asks you to check the captions by eye.
 import { alignScript, scenesFromMarkers, spokenPerScene } from './align.js';
 import { DEFAULT_WHISPER_MODEL, transcribeWords, whisperDisabled } from './asr.js';
+import { transcribeDeepgram } from './asr-deepgram.js';
 import { sentenceWordTimes, alignScenes } from './sentence-timing.js';
 import { remapTime } from './tighten.js';
 
@@ -18,8 +19,26 @@ export function estimateTiming(scenes, total) {
   return { method: 'estimated_from_word_count', durations, words: null, spoken: null, coverage: null };
 }
 
-/** Transcribe a recording; never throws (returns { heard: null, note } when unavailable). */
-export async function hearRecording({ wav, language, settings, log = () => {}, transcribe = transcribeWords }) {
+/**
+ * Transcribe a recording; never throws (returns { heard: null, note } when unavailable).
+ * Timing method "deepgram" (with the key in Secrets): Deepgram Nova-3 first (Hinglish, romanised, script terms
+ * boosted), the PC's Whisper if it fails. "whisper": the PC's Whisper only. "estimate": no speech recognition.
+ */
+export async function hearRecording({ wav, language, settings, log = () => {}, transcribe = transcribeWords, secrets = null, keyterms = [], deepgram = transcribeDeepgram }) {
+  if (settings.production.timing?.method === 'deepgram') {
+    try {
+      const apiKey = secrets ? await secrets.get('deepgram_api_key') : null;
+      if (apiKey) {
+        const t0 = Date.now();
+        const heard = await deepgram(wav, { apiKey, keyterms });
+        log(`speech recognised by ${heard.engine}: ${heard.words.length} words (${Math.round((Date.now() - t0) / 1000)}s)`);
+        return { heard, note: null };
+      }
+      log('timing is set to Deepgram but its key is not in Secrets; using the PC\'s Whisper', null, 'warn');
+    } catch (err) {
+      log(`Deepgram unavailable (${String(err.message).slice(0, 200)}); using the PC's Whisper`, null, 'warn');
+    }
+  }
   if (whisperDisabled(settings)) return { heard: null, note: null };
   try {
     const t0 = Date.now();

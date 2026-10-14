@@ -82,7 +82,8 @@ export const settingsSchema = z.object({
     sfx: z.object({ enabled: z.boolean() }),
     // Screen recordings zoom in on each moment of action (a tap, a menu, typing).
     autoZoom: z.boolean().default(true),
-    timing: z.object({ method: z.enum(['whisper', 'estimate']), whisperModel: z.string().max(120).regex(/^[\w.-]+\/[\w.-]+$/, 'owner/model on Hugging Face') }),
+    // deepgram = Deepgram Nova-3 in the cloud (best on his Hinglish takes; the PC's Whisper is the fallback).
+    timing: z.object({ method: z.enum(['deepgram', 'whisper', 'estimate']), whisperModel: z.string().max(120).regex(/^[\w.-]+\/[\w.-]+$/, 'owner/model on Hugging Face') }),
     autoDraftDaysAhead: z.number().int().min(0).max(7),
     // Stop queuing new scripts when this many are already waiting for a camera recording.
     // 0 = never auto-draft. Range 0–20 so a day's backlog is the practical maximum.

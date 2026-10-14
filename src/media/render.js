@@ -18,6 +18,7 @@ import { silhouette } from './silhouette.js';
 import { changeBoxes, isFramedFor, KEYBOARD_TOP, zoomFilter, zoomPlan } from './autozoom.js';
 import { darkLevel } from './haze.js';
 import { applyScriptWords, hearRecording, markersFromPauses, timeFromHeard } from './timing.js';
+import { keytermsFrom } from './asr-deepgram.js';
 import { savedTranscript } from './transcript.js';
 import { alignScenes, mergePauses } from './sentence-timing.js';
 import { applyCuts, isFiller, keptSeconds, planCuts, remapTime } from './tighten.js';
@@ -356,7 +357,7 @@ async function buildAudio({ db, secrets, settings, pkg, dir, contentId, jobId, n
     // which cannot follow Hinglish.
     const saved = savedTranscript(source);
     if (saved) log(`timing from the transcript saved with your recording (${saved.words.length} words)`);
-    const hearing = saved ? { heard: saved, note: null } : await hearRecording({ wav: srcWav, language: pkg.language, settings, log });
+    const hearing = saved ? { heard: saved, note: null } : await hearRecording({ wav: srcWav, language: pkg.language, settings, log, secrets, keyterms: keytermsFrom(pkg.scenes) });
     let heard = hearing.heard;
     if (heard && pauses.length) heard = { ...heard, words: fitWordsToPauses(heard.words, pauses) };
     // Spoke freely without "next point" markers? Split scenes at your pauses between points.

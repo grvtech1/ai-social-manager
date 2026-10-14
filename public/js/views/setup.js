@@ -80,7 +80,7 @@ const SECTIONS = {
     ['presenter.jumpZoom', 'Camera clips: punch in slightly on every other point (editor-style)', 'checkbox'],
     ['presenter.cameraLayout', 'Camera clips: layout', 'select', 'face = your face full frame, visuals as floating cards on top, white-box hook line (the format behind the biggest creator reels) · split = you on top, visuals below', ['face', 'split']],
     ['presenter.background', 'Camera clips: background (default for new videos)', 'select', 'original = the room as recorded · studio = you are cut out (a small local model, nothing uploaded) and placed in a designed studio with a light colour grade; your video and voice stay real, and the descriptions say the background was added', ['original', 'studio']],
-    ['production.timing.method', 'Timing for your recordings', 'select', 'whisper = on-device speech recognition times scenes and captions to your words (~80 MB model, downloads once) · estimate = by word count', ['whisper', 'estimate']],
+    ['production.timing.method', 'Timing for your recordings', 'select', 'deepgram = Deepgram Nova-3 in the cloud, best for Hinglish (your audio goes to Deepgram, opted out of training; needs the key in Secrets; falls back to whisper) · whisper = on-device speech recognition (~80 MB model, needs free memory) · estimate = by word count', ['deepgram', 'whisper', 'estimate']],
     ['stock.orientation', 'Stock clip shape to search for', 'select', '', ['portrait', 'square', 'landscape']],
     ['stock.maxClipMB', 'Largest stock clip to download (MB)', 'number'],
   ],
