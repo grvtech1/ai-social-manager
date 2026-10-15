@@ -24,7 +24,7 @@ import { alignScenes, mergePauses } from './sentence-timing.js';
 import { applyCuts, isFiller, keptSeconds, planCuts, remapTime } from './tighten.js';
 import { detectPauses, fitWordsToPauses, recordingLevels } from './silence.js';
 import { cleanVoice } from './voice-clean.js';
-import { missingSpokenFacts } from './facts.js';
+import { missingSpokenFacts, unheardCta } from './facts.js';
 import { presenterMode } from '../content/presenter.js';
 import { audioStats, durationOf, ffmpeg, probe } from './ffmpeg.js';
 import { encodeSlots, freeCommitMb, retryOnOutOfMemory, withX264Threads, x264Threads } from './memory.js';
@@ -35,6 +35,7 @@ import { PAGE_MOTION_VERSION, pageFrameFor, renderPageClip } from './page-motion
 import { MOTION_VERSION, renderMotionClip } from './motion-cards.js';
 import { cachedClip } from './clip-cache.js';
 import { joinedCuts } from './assemble.js';
+import { strayFramesIn } from '../qc/cut-frames.js';
 
 const FPS = 30;
 const LOCKED_STATES = new Set(['approved', 'scheduled', 'uploading', 'published']);
@@ -633,7 +634,12 @@ async function finalMux({ dir, settings, total, musicAsset, frame = null, sfxTim
   // The sound first, on its own: measured as it will be published and settled at -14 LUFS.
   const mix = path.join(dir, 'mix.wav');
   await ffmpeg([...inputs, '-filter_complex', audioGraph, '-map', '[a]', '-c:a', 'pcm_s16le', '-ar', '48000', '-ac', '2', '-t', total.toFixed(3), mix], { cwd: dir, timeoutMs: 10 * 60_000 });
-  const level = await settleLoudness(dir, mix);
+  // The mix's working files go, also when settling or the final encode fails.
+  const dropMix = () => [mix, path.join(dir, 'mix_level0.wav'), path.join(dir, 'mix_level1.wav')].forEach((f) => fs.rmSync(f, { force: true }));
+  const level = await settleLoudness(dir, mix).catch((err) => {
+    dropMix();
+    throw err;
+  });
   log(`final sound ${level.lufs ?? 'n/a'} LUFS${level.gainDb ? ` (mix corrected ${level.gainDb > 0 ? '+' : ''}${level.gainDb} dB)` : ''}`);
   await ffmpeg(
     ['-i', 'video.mp4', '-i', path.basename(level.file),
@@ -645,8 +651,7 @@ async function finalMux({ dir, settings, total, musicAsset, frame = null, sfxTim
       '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2',
       '-movflags', '+faststart', '-t', total.toFixed(3), out],
     { cwd: dir, timeoutMs: 20 * 60_000 }
-  );
-  for (const f of [mix, path.join(dir, 'mix_level0.wav'), path.join(dir, 'mix_level1.wav')]) fs.rmSync(f, { force: true });
+  ).finally(dropMix);
   return out;
 }
 
@@ -1187,6 +1192,7 @@ export async function renderContent({ db, secrets, settings, contentId, jobId = 
     });
     // Speaking freely is fine — but numbers from a source must be said as the source says them.
     const missingFacts = spoken ? missingSpokenFacts(pkg, spoken) : [];
+    const ctaUnheard = spoken ? unheardCta(pkg, spoken) : null;
     const { ass, issues: captionIssues } = buildAss(cues, { settings: capSettings, frame: capFrame, keyTerms: settings.production.captions.keyTerms ? captionKeyTerms(pkg) : null });
     fs.writeFileSync(path.join(dir, 'captions.ass'), ass, 'utf8');
     // SRT/VTT: sentence-level cues on the same clock as the burned-in captions.
@@ -1203,6 +1209,13 @@ export async function renderContent({ db, secrets, settings, contentId, jobId = 
     const sfxTimes = sfxOn ? [...faceOverlays.filter((o) => o.fadeIn && o.start > 0.3).map((o) => o.start), ...splitWindows.map(([a]) => a).filter((a) => a > 0.3)].sort((a, b) => a - b) : [];
     const finalPath = await finalMux({ dir, settings, total, musicAsset, frame: capFrame, sfxTimes, popTimes: sfxOn ? popTimes : [], keyTimes: sfxOn ? pageKeys : [], clickTimes: sfxOn ? pageClicks : [], buzzTimes: sfxOn ? pageBuzz : [], log });
     log(`captions, progress bar and loudness pass: ${Math.round((Date.now() - tMux) / 1000)}s`);
+    // Every cut checked frame by frame once, on the finished video (QC reads the result).
+    const cutTimesFinal = (audio.cutTimes ?? []).slice(0, 200).map((t) => Math.round(t * 1000) / 1000);
+    const stray = cutTimesFinal.length ? await strayFramesIn(finalPath, cutTimesFinal).catch((err) => {
+      log(`cuts not checked frame by frame (${String(err.message).slice(0, 160)})`, null, 'warn');
+      return null;
+    }) : [];
+    if (stray?.length) log(`a stray frame at a cut: ${stray.map((s) => `${s.t}s (${s.kind})`).join(', ')}`, null, 'warn');
 
     const coverPath = path.join(dir, 'cover.png');
     const still = withPresenter ? await presenterStill({ dir, pkg, asset: presenterAsset, sourceFile: audio.presenterFile ?? null }) : null;
@@ -1232,7 +1245,7 @@ export async function renderContent({ db, secrets, settings, contentId, jobId = 
         timingCoverage: audio.timing?.coverage ?? null, timingNote: audio.timing?.note ?? null, unheardScenes: audio.timing?.unheardScenes ?? [],
         // Sentence timing from pauses: the points whose part of the recording holds no speech at all.
         unspokenScenes: audio.timing?.sentenceTiming === 'pauses' ? audio.timing.scriptWords.map((w, i) => (w ? -1 : i)).filter((i) => i >= 0) : [],
-        captionSource: spoken ? 'spoken' : 'script', pageNotes, ...(motionNotes.length ? { motionNotes } : {}), ...(pageKeys.length || pageClicks.length ? { pageSounds: { keys: sfxOn ? pageKeys.length : 0, clicks: sfxOn ? pageClicks.length : 0 } } : {}), tightened: audio.tightened ?? null, cleanup: audio.cleanup ?? null, recording: recording && bars ? { ...recording, bars: { w: bars.w, h: bars.h, iw: bars.iw, ih: bars.ih } } : recording, missingFacts, sfx: sfxTimes.length,
+        captionSource: spoken ? 'spoken' : 'script', pageNotes, ...(motionNotes.length ? { motionNotes } : {}), ...(pageKeys.length || pageClicks.length ? { pageSounds: { keys: sfxOn ? pageKeys.length : 0, clicks: sfxOn ? pageClicks.length : 0 } } : {}), tightened: audio.tightened ?? null, cleanup: audio.cleanup ?? null, recording: recording && bars ? { ...recording, bars: { w: bars.w, h: bars.h, iw: bars.iw, ih: bars.ih } } : recording, missingFacts, ...(ctaUnheard ? { ctaUnheard } : {}), cutTimes: cutTimesFinal, cutFrames: stray === null ? null : { checked: cutTimesFinal.length, stray: stray.slice(0, 20) }, sfx: sfxTimes.length,
         transcript: audio.timing?.heardText ?? null,
         // How the saved transcript's word times were made (asr/manual/estimated/mixed/unspecified).
         transcriptProvenance: audio.timing?.transcriptProvenance ?? null,

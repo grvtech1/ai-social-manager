@@ -1,7 +1,8 @@
 // The recording card (AI Edit plan, stage 3), made from the script and its storyboard: the checklist
 // from what went wrong on earlier shoots, then shot by shot — how to say it, the line with its pauses
-// (/ short, // long) and stressed words, whether it must be said exactly (★: it carries a sourced
-// fact), and what the screen shows meanwhile. Each shot is recorded on its own, twice. The Facebook
+// (/ short, // long) and stressed words, whether it must be said exactly (★: it carries a fact found
+// in its source, whose own sentence is shown under it; a fact not found there is named, to check
+// before saying it), and what the screen shows meanwhile. Each shot is recorded on its own, twice. The Facebook
 // cut (Reels ≤ 90 s) is marked, so the points it keeps are said so that they stand on their own.
 import { cueWords } from '../content/package-schema.js';
 import { autoCue, ROLE_DELIVERY } from '../content/delivery.js';
@@ -18,7 +19,7 @@ export const CHECKLIST = Object.freeze([
   { id: 'shirt', text: 'A shirt that stands out from the wall behind you: no grey shirt on a grey wall (the background change cannot tell them apart).' },
   { id: 'test', text: 'A 10-second test take first (Studio → Record → Check a test take); fix what it says.' },
   { id: 'takes', text: 'Each shot on its own, two takes each, with a breath of silence before and after.' },
-  { id: 'exact', text: 'Lines marked ★ exactly as written (they carry a sourced fact); say the others in your own words.' },
+  { id: 'exact', text: 'Lines marked ★ exactly as written (their fact is in the source, quoted under them); say the others in your own words.' },
 ]);
 
 const SHOW = (scene) => (scene.shot === 'cutaway' ? 'full screen' : scene.layout === 'split' ? 'half screen, you on top' : null);
@@ -52,15 +53,22 @@ export function screenOf(scene, pkg) {
 
 /**
  * The card: { title, language, seconds, checklist, shots: [{ n, sceneId, role, energy, pace, tone,
- * cue, exact, facts, screen, seconds, inFbCut }], fbCut: { needed, seconds, dropped: [shot n] },
- * storyboardApproved }. durations: { [sceneId]: seconds } from a render, else estimated from words.
+ * cue, exact, facts, quote, unproven, screen, seconds, inFbCut }], fbCut: { needed, seconds, dropped:
+ * [shot n] }, storyboardApproved }. durations: { [sceneId]: seconds } from a render, else estimated
+ * from words. proof: claimProof() of the script — with it, ★ needs a fact found in the source (its
+ * sentence is `quote`, `unproven` the facts not found); without it, any sourced claim is ★.
  */
-export function recordingCard(pkg, { durations = null } = {}) {
+export function recordingCard(pkg, { durations = null, proof = null } = {}) {
+  const proofOf = Object.fromEntries((proof ?? []).map((p) => [p.claimId, p]));
   const fb = planFbCut(pkg, { durations });
   const shots = pkg.scenes.map((s, i) => {
     const d = s.delivery ?? {};
     const role = ROLE_DELIVERY[s.role] ?? ROLE_DELIVERY.explanation;
-    const factual = pkg.claims.some((c) => s.claimIds.includes(c.id) && c.type !== 'advice');
+    const claims = pkg.claims.filter((c) => s.claimIds.includes(c.id) && c.type !== 'advice');
+    const proofs = claims.map((c) => proofOf[c.id]).filter(Boolean);
+    const quoted = proofs.find((p) => p.quote);
+    const exact = proof ? Boolean(quoted) : claims.length > 0;
+    const unproven = proof ? [...new Set(proofs.flatMap((p) => p.missing))].slice(0, 6) : [];
     return {
       n: i + 1,
       sceneId: s.id,
@@ -69,7 +77,9 @@ export function recordingCard(pkg, { durations = null } = {}) {
       pace: d.pace ?? role.pace,
       tone: d.tone ?? role.tone,
       cue: d.cue && cueWords(d.cue) === cueWords(s.narration) ? d.cue : autoCue(s.narration),
-      exact: factual,
+      exact,
+      quote: quoted ? { text: truncate(quoted.quote, 200), publisher: publisher(pkg, quoted.sourceId) } : null,
+      unproven,
       facts: [...numbersIn(s.narration).map((x) => x.text), ...datesIn(s.narration).map((x) => x.text)],
       screen: screenOf(s, pkg),
       seconds: Math.round(pointSeconds(s, durations) * 10) / 10,
@@ -104,6 +114,8 @@ export function recordingCardMarkdown(card) {
   for (const s of card.shots) {
     lines.push('', `### Shot ${s.n} · ${s.role}${s.exact ? ' ★' : ''} · ~${s.seconds} s`, `*${[s.energy, s.pace, s.tone].filter(Boolean).join(' · ')}*${s.inFbCut ? '' : ' · not in the Facebook cut'}`, '', `> ${bold(s.cue)}`, '');
     if (s.exact && s.facts.length) lines.push(`★ Say exactly: ${s.facts.join(', ')}`);
+    if (s.quote) lines.push(`Source (${s.quote.publisher}): "${s.quote.text}"`);
+    if (s.unproven?.length) lines.push(`⚠ Not found in the source: ${s.unproven.join(', ')} — check it before you say it.`);
     lines.push(`Screen: ${s.screen}`);
   }
   return `${lines.join('\n')}\n`;

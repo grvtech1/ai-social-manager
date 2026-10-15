@@ -96,8 +96,10 @@ The AI sees the script and the sources' text only — never your face, voice or 
 - the checklist from the earlier shoots (phone and lens, the teleprompter under the lens, light in
   front, fan off, a shirt that stands out from the wall, a test take first, two takes per shot);
 - shot by shot: energy · pace · tone, the line with `/` (short pause), `//` (long pause) and the
-  stressed word in bold, **★** when the shot carries a sourced fact (say it exactly; the figures
-  and dates are listed), what the screen shows meanwhile, and whether it is in the Facebook cut.
+  stressed word in bold, **★** when the shot carries a fact **found in its source** (say it
+  exactly; the figures and dates are listed, and the source's own sentence is quoted under it), a
+  ⚠ for a figure or date not found in the source (check it before you say it), what the screen
+  shows meanwhile, and whether it is in the Facebook cut.
 
 *Download for your phone (.md)* saves the same card as text.
 
@@ -108,10 +110,10 @@ last line of a shot says to stop the camera before the next.
 **The test take** (Studio → Record → Check a test take) now also compares your shirt with the wall
 behind you (CIELAB colours of the lower middle of the frame and of the band round your head): a
 grey shirt on a grey wall, or two look-alike colours, is named before the real take, because the
-background change cannot tell them apart afterwards.
-
-Not built yet: whether your eyes are on the lens or on the script (it needs a face-landmark model;
-for now the teleprompter keeps the line next to the lens).
+background change cannot tell them apart afterwards. It also watches **your eyes** (on this PC,
+with the MediaPipe Python the covers use, named as `pythonExe` in `data\local-tools.json`): eyes
+below the lens for most of the take (reading the script) or away from it, or half closed (a light
+in your eyes), are named with what to change (it reads at most the 2 minutes a test take may last).
 
 ## 5 · Takes: the best parts of your recordings, joined
 
@@ -127,24 +129,35 @@ one file are fine too) — and add the files under **AI Edit → Takes** (tick t
    once it is 3 hours old — and "gone" is trusted only while the token is still your account's.
    With the cloud off, this PC's Whisper base transcribes (weaker on Hinglish); the takes never go
    to Deepgram or any other service, whatever the caption timing uses. Each take's look (a tiny grey
-   picture of its middle) and sound (clipped or not) are measured too. A take with no words, or one
+   picture of its middle) and sound (clipped or not) are measured too, and — where this PC has the
+   covers' MediaPipe Python — **your face through the take** at 2 frames a second (1 for a take over
+   6 minutes; never further than the take's own length): eyes on the lens, eyes open, a sharp face,
+   where your face sits. It runs as its own job right after the transcription ("Measuring your eyes
+   and face…"), so it never holds up the words or the buttons; choose again afterwards to use it.
+   It is kept with the take; it never leaves this PC (not even in a cloud render's job), and the AI
+   is never shown it — not even folded into a score: the AI sees the words' score only. A take with no words, or one
    longer than about 20 minutes (3,000 words), is named under the buttons and left out; the others
    go on. The app reads a video's newest 30 takes.
 2. **Choose the best takes.** Every attempt at every point is found in every take — a false start
    ("Claude ne police ko… sorry") does not count, a misheard first or last word right next to the
    line stays in — and scored from the words alone: all of the line said (45 %), finished (10 %), no
-   filler, repeat, restart or lost thread (30 %), a natural pace (10 %), clean sound (5 %). The best
-   attempts are chosen **for the whole video together**: a cut between two takes costs a little
-   (more the more the takes differ in framing and light), so it stays in one take unless another is
+   filler, repeat, restart or lost thread (30 %), a natural pace (10 %), clean sound (5 %). Where
+   your face was measured, a weak picture (eyes off the lens, eyes shut, a soft face) takes up to a
+   tenth off — the words still come first. The best attempts are chosen **for the whole video
+   together**: a cut between two takes costs a little (more the further your face moves or changes
+   size between them, and the more their light differs), so it stays in one take unless another is
    clearly better. Then the free Gemini (your AI Edit choice; never on a billed key) may pick
    between a point's best three attempts and say which words you added beyond the script should go —
    **on the transcripts only, never your face or voice**, and never an attempt that touches a part
    you left out. Its answer is checked; without it the machine's choice stands and your added words
    are kept. The planner reads at most 12,000 words (about an hour of takes). If you change the
    script while it runs, nothing is saved over your change: choose again.
-3. **Check and change.** Each point plays exactly the chosen part (the video player starts and stops
-   there). Switch a point to another attempt; keep or leave out each run of words you added; leave
-   out a part of a take for good (a phone call, a mistake: "leave out from … to … s").
+3. **Check and change.** Each point says how its take says the line — the whole line, or the
+   script words it misses ("misses 'aur kisi ko'"), not finished, fillers, repeats, eyes on the
+   lens — and a **Record again** list at the top names the points worth another take while the
+   camera and light are still set up. Each point plays exactly the chosen part (the video player
+   starts and stops there). Switch a point to another attempt; keep or leave out each run of words
+   you added; leave out a part of a take for good (a phone call, a mistake: "leave out from … to … s").
 4. **Join.** The parts are cut **never inside a word** — from just before the first word (0.12 s)
    to a breath after the last (0.2 s), on the video's frames — read with an exact seek, turned
    upright, filled to 1080×1920 at 30 fps in TV range (an HDR phone take is tone-mapped to SDR),
@@ -189,9 +202,10 @@ the added words you cut or kept, a chat request. The next storyboard's prompt ge
 - your brand rules (Setup → Brand memory: Always / Never);
 - your repeated decisions — two or more of the same make a rule ("He replaced a big value card with
   his face 3 times: choose his face…", "He shows real pages full screen");
-- your numbers — YouTube's retention curve of each published video laid over its points: when a
-  kind of point (a real page, a card) lost viewers clearly faster or slower than your face, over at
-  least two videos and three points, it becomes a rule. The hook's own drop is left out (it is about
+- your numbers — YouTube's retention curve of each published video (the 7-day one, else the 3-day
+  one; the first day's has too few viewers) laid over its points: when a kind of point (a real
+  page, a card) lost viewers clearly faster or slower than your face, over at least two videos and
+  three points, it becomes a rule. The hook's own drop is left out (it is about
   the hook, not its kind).
 
 The take review gets the same preferences. Your brand rules keep at least four places; the rest go
@@ -210,20 +224,29 @@ Operations → Data flows lists every one (and says which are on):
   receives to improve its products: nothing private belongs in a script or a request. It is never
   called on a Gemini key with billing on.
 - Page captures fetch the public pages the storyboard names (see section 3).
+- **Cloud rendering (Kaggle)** gets the script and the files the video uses. Never the takes plan
+  (how your eyes were in each take), the face measures of your takes, or the names of your takes.
 
 ## More QC
 
 - `facts.onscreen` — a sourced fact said over a stock or AI clip shows no source on screen.
+- `hook.length` — the hook takes more than about 3 seconds to say (about 8 words at your pace).
+- `cta.spoken` — the call to action was not heard in your recording: say it, or give that point a
+  closing-question card.
+- `cuts.frames` — every cut (jump cuts and the joins of your takes) is checked frame by frame for
+  a stray frame of another shot, or of black.
+- A render, a transcription or a join of your takes needs 3 GB free on the disk; with less it
+  stops before starting, with what to clear.
 - `recording.quality` — with the studio background, a shirt close in colour to the wall (the
   cut-out may show at the edges): use the original room for that video.
 
 ## Not built (yet)
 
-- Whether your eyes are on the lens (needs a face-landmark model).
 - A 540×960 fast preview of the whole video (page and card previews show three frames; the clip
   cache makes a re-render after a small change quicker).
 - Forced alignment with a separate alignment model (the script is Whisper's prompt, and the attempt
-  finder matches the script word by word).
+  finder matches the script word by word). It needs a model downloaded on Kaggle: asked first.
+- A lip-sync check against your natural offset, and the split window placed by your face's height.
 
 ## Code and tests
 
@@ -248,6 +271,9 @@ Operations → Data flows lists every one (and says which are on):
 | Takes: attempts and their scores (transcript only) | `src/media/takes.js` | `test/takes.test.js` |
 | Takes chosen together, cuts between words, the joined words | `src/media/take-choice.js` | `test/takes.test.js` |
 | A take's look and sound; the join (exact seeks, HDR to SDR, TV range, 12 ms fades, takes matched to the main one) | `src/media/take-measure.js`, `src/media/assemble.js` (`matchTakes`, `joinedCuts`), `matchedTakes` in `src/content/takes-job.js` | `test/assemble.test.js`, `test/join-punch.test.js` |
+| How each take says its line (missing words, finished, fillers) and the Record again list | `missingWords`, `saidOf` in `src/content/take-plan.js`, `public/js/views/studio-takes.js` | `test/ai-edit-checks.test.js` |
+| His face through each take (eyes on the lens, eyes open, sharp, where it sits): the picture part of a score, the jump of a cut, the test take's eyes | `scripts/creator/look/take_scan.py`, `src/media/take-face.js`, `src/media/take-check.js` (`eyesAdvice`) | `test/take-face.test.js`, `test/takes-job.test.js` |
+| ★ only with a source quote; hook in 3 s; call to action heard; stray frames at cuts; the 7-day retention curve; the 3 GB disk guard | `src/scripting/recording-card.js`, `src/qc/hook.js` (`hookLengthCheck`), `src/media/facts.js` (`unheardCta`), `src/qc/cut-frames.js`, `src/analytics/edit-learning.js`, `src/ops/prune.js` | `test/ai-edit-checks.test.js` |
 | Punch-in at every join of a joined clip | `withJoinCuts` in `src/media/render.js`, `punchBoundaries` in `src/media/split.js` | `test/join-punch.test.js` |
 | Jump cuts faded (12 ms), timestamp gaps filled, the finished mix settled at −14 LUFS, captions under 0.8 s joined, key words coloured | `src/media/tighten.js` (`cutSamples`), `src/media/tts.js` (`normaliseWav`), `settleLoudness` in `src/media/render.js`, `src/media/captions.js` (`mergeShortCues`, `captionKeyTerms`) | `test/tighten-fades.test.js`, `test/final-loudness.test.js`, `test/caption-chunks.test.js` |
 | Transcribing on Kaggle (sound only, left-out parts silenced, cleanup checked, runs cut short swept by `ops.prune`) | `src/cloud/asr-kaggle.js`, `src/cloud/kaggle-cleanup.js` (CLI: `scripts/creator/transcribe.mjs`), `sweepAsrLeftovers` in `src/content/takes-job.js` | `test/kaggle-asr.test.js`, `test/takes-job.test.js` |

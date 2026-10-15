@@ -230,3 +230,28 @@ test('planJoins: more words than the planner reads is refused with what to do; a
   assert.equal(pkg.takePlan, undefined, 'no plan saved over his edit');
   assert.match(pkg.scenes[0].narration, / aaj$/, 'his edit stands');
 });
+
+test('scanTakeFaces (job takes.face, after the transcription): each take scanned once, no further than its own length; a failed scan is tried again next time', { skip: !ffmpegVersion() && 'FFmpeg not installed' }, async () => {
+  const { scanTakeFaces } = await import('../src/content/takes-job.js');
+  const { db, settings, item, takes } = await setup();
+  const asr = async () => ({ results: KAGGLE_RESULTS(takes), cleanup: null });
+  await transcribeTakes({ db, secrets: { has: () => false }, settings, contentId: item.id, kaggleClient: {}, asr });
+  const scanned = [];
+  const scanFace = async (file, opts) => {
+    scanned.push({ name: path.basename(file), ...opts });
+    if (scanned.length === 2) throw new Error('out of memory');
+    return { fps: 2, rows: [[0, 0.05, 0, 0.3, 100, 0.5, 0.4, 0.28, 1]] };
+  };
+  const warned = [];
+  const r = await scanTakeFaces({ db, contentId: item.id, scanFace, log: (m, _d, level) => level === 'warn' && warned.push(m) });
+  assert.deepEqual(r, { scanned: 1, failed: 1 });
+  const [a, b] = takesOf(db, item.id);
+  assert.equal(a.meta.takeFace.rows.length, 1);
+  assert.equal(b.meta.takeFace, undefined, 'the failed scan is not kept');
+  assert.ok(a.meta.takeLook && a.meta.transcript, 'the look and the transcript are kept alongside');
+  assert.match(warned.join(' '), /face not measured \(out of memory\)/);
+  assert.ok(scanned[0].maxSeconds <= a.meta.takeLook.seconds + 1.01 && scanned[0].timeoutMs > 0, 'read no further than the take itself');
+  await scanTakeFaces({ db, contentId: item.id, scanFace });
+  assert.equal(scanned.length, 3, 'only the take without a scan is scanned again');
+  assert.equal(takesOf(db, item.id)[1].meta.takeFace.rows.length, 1);
+});

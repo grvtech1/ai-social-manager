@@ -95,7 +95,7 @@ export function pruneLogsAndExports({ db = null, now = new Date(), dryRun = fals
 
 // A render writes several hundred MB of working files (a studio cut-out alone ~230 MB).
 // ASM_MIN_FREE_BYTES lowers it for the tests only (their renders are a few MB, in a throw-away folder).
-const MIN_FREE_BYTES = Number(process.env.ASM_MIN_FREE_BYTES) > 0 ? Number(process.env.ASM_MIN_FREE_BYTES) : 2e9;
+const MIN_FREE_BYTES = Number(process.env.ASM_MIN_FREE_BYTES) > 0 ? Number(process.env.ASM_MIN_FREE_BYTES) : 3e9;
 
 /** Refuse to start a render on a nearly full disk (it would fail half-way and could stop SQLite writing). */
 export function assertDiskSpace(dir, { statfs = fs.statfsSync, minBytes = MIN_FREE_BYTES } = {}) {
@@ -107,6 +107,6 @@ export function assertDiskSpace(dir, { statfs = fs.statfsSync, minBytes = MIN_FR
     return; // this system cannot say: carry on
   }
   if (Number.isFinite(free) && free < minBytes) {
-    throw new MissingRequirementError(`The disk is nearly full (${(free / 1e9).toFixed(1)} GB free)`, 'Free some space: Operations → clean up old renders, or empty Downloads and the recycle bin. A render needs about 2 GB.');
+    throw new MissingRequirementError(`The disk is nearly full (${(free / 1e9).toFixed(1)} GB free)`, 'Free some space: Operations → clean up old renders, or empty Downloads and the recycle bin. A render or a join of your takes needs up to 3 GB.');
   }
 }

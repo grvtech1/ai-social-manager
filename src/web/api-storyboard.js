@@ -78,7 +78,9 @@ export function registerStoryboard(router, ctx) {
   router.post('/api/content/:id/storyboard/approve', (req, res, { id }) => ok(res, approveStoryboard(db, getSettings(), id)));
 
   router.get('/api/content/:id/recording-card', (req, res, { id }) => {
-    const card = recordingCard(script(id));
+    const pkg = script(id);
+    const byId = Object.fromEntries(evidenceByIds(db, pkg.sources.map((s) => s.evidenceId).filter(Boolean)).map((e) => [e.id, e]));
+    const card = recordingCard(pkg, { proof: claimProof(pkg, byId) });
     ok(res, { card, markdown: recordingCardMarkdown(card) });
   });
 }

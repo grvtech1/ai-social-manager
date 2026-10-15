@@ -319,6 +319,15 @@ export async function renderChecks(render, { settings }) {
   else out.push(check('captions.fit', 'Captions', 'Captions readable and not clipped', 'pass', `${timings.captionCues} caption chunks, all inside the safe area.`));
 
   out.push(captionMatchCheck(timings));
+  // A stray frame at a cut (another shot's, or black) looks broken: the render checked every cut
+  // frame by frame on the finished video (src/qc/cut-frames.js); its result is read here.
+  const cutFrames = timings.cutFrames;
+  if (Number.isInteger(cutFrames?.checked) && cutFrames.checked > 0) {
+    const stray = (Array.isArray(cutFrames.stray) ? cutFrames.stray : []).filter((s) => Number.isFinite(s?.t)).slice(0, 20);
+    out.push(stray.length
+      ? check('cuts.frames', 'Video', 'No stray frame at a cut', 'warn', stray.slice(0, 5).map((s) => `${s.kind === 'black' ? 'a black frame' : 'a stray frame'} at ${Number(s.t).toFixed(2)} s`).join('; '), 'Play those moments frame by frame; render again. A cut should go straight from one shot to the next.')
+      : check('cuts.frames', 'Video', 'No stray frame at a cut', 'pass', `${cutFrames.checked} cut(s) checked frame by frame.`));
+  }
   const recording = recordingCheck(timings.recording);
   if (recording) out.push(recording);
 

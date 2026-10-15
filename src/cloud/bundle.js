@@ -7,7 +7,7 @@ import path from 'node:path';
 import { paths } from '../config.js';
 import { defaultSettings } from '../core/settings.js';
 import { conflict, MissingRequirementError, notFound } from '../core/errors.js';
-import { nowIso } from '../core/util.js';
+import { nowIso, parseJson } from '../core/util.js';
 import { writeTar } from './tar.js';
 import { presenterMode } from '../content/presenter.js';
 
@@ -78,6 +78,30 @@ function codeHash(root, files) {
 }
 
 /**
+ * A version as the cloud render gets it: without the takes plan (it holds how his eyes were in each
+ * take, and the render does not use it).
+ */
+export function versionForCloud(version) {
+  const { takePlan: _plan, ...pkg } = parseJson(version.package_json, {});
+  return { ...version, package_json: JSON.stringify(pkg) };
+}
+
+/**
+ * An asset's notes as the cloud render gets them: without his face through a take (`takeFace`) or
+ * the names of the takes a joined clip was evened out against (`joinedFrom.matched`). The joins
+ * themselves stay: the render's punch-in changes on them.
+ */
+export function metaForCloud(metaJson) {
+  if (metaJson == null) return metaJson;
+  const { takeFace: _face, ...meta } = parseJson(metaJson, {});
+  if (meta.joinedFrom) {
+    const { matched: _m, ...joined } = meta.joinedFrom;
+    meta.joinedFrom = joined;
+  }
+  return JSON.stringify(meta);
+}
+
+/**
  * Pack the current version of each content item into `dir/bundle.asmjob`.
  * Returns { file, bytes, jobs: [{ contentId, versionId }], codeHash }.
  */
@@ -98,9 +122,9 @@ export async function buildCloudBundle({ db, settings, contentIds, dir, batchId 
       const name = `files/${a.id}${ext}`;
       if (!entries.some((e) => e.name === name)) entries.push({ name, file: a.path });
       // Your original file names stay here; the import puts them back into the render's records.
-      return { ...a, path: name, original_name: `${a.id}${ext}` };
+      return { ...a, path: name, original_name: `${a.id}${ext}`, meta_json: metaForCloud(a.meta_json) };
     });
-    jobs.push({ contentId, versionId: version.id, item, version, assets });
+    jobs.push({ contentId, versionId: version.id, item, version: versionForCloud(version), assets });
   }
 
   const code = CODE.flatMap((rel) => walkFiles(root, rel)).sort();

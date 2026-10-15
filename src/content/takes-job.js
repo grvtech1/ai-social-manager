@@ -16,6 +16,7 @@ import { assertUnchanged, editablePackage, setPresenter } from './presenter-acti
 import { planTakes } from './take-plan.js';
 import { MAX_TRANSCRIPT_WORDS, parseTranscript, savedTranscript } from '../media/transcript.js';
 import { measureTakeLook } from '../media/take-measure.js';
+import { facePython, scanTakeFace } from '../media/take-face.js';
 import { cutList, joinedWords } from '../media/take-choice.js';
 import { joinTakes } from '../media/assemble.js';
 import { hearRecording } from '../media/timing.js';
@@ -30,6 +31,7 @@ import { editPreferences } from '../analytics/edit-learning.js';
 import { getBrandMemory } from '../core/settings.js';
 import { structuredCall } from '../ai/llm.js';
 import { paths } from '../config.js';
+import { assertDiskSpace } from '../ops/prune.js';
 import { invalid } from '../core/errors.js';
 import { newId, nowIso, parseJson, sha256File, truncate } from '../core/util.js';
 
@@ -117,6 +119,7 @@ function saveTranscript(db, take, transcript) {
  */
 export async function transcribeTakes({ db, secrets, settings, contentId, log = () => {}, heartbeat = () => {}, kaggleClient = null, asr = transcribeOnKaggle, hear = hearOnPc }) {
   const pkg = editablePackage(db, contentId);
+  assertDiskSpace(paths.data);
   for (const take of takesOf(db, contentId).filter((t) => !t.meta.takeLook)) {
     setMeta(db, take, { takeLook: await measureTakeLook(take.path) });
     heartbeat();
@@ -152,9 +155,38 @@ export async function transcribeTakes({ db, secrets, settings, contentId, log = 
   return { transcribed, where: 'pc', cleanup: null, notKept };
 }
 
-/** The takes the planner reads: { id, words, look, sound }, only those with a transcript. */
+// The longest a take's face scan reads, and how long it may run: a take's own length (20 minutes at most).
+const SCAN_MAX_SECONDS = 1200;
+
+/** True when this PC can measure his face in the takes (the covers' MediaPipe Python is named). */
+export const canScanFaces = () => Boolean(facePython());
+
+/**
+ * Job 'takes.face' (after the transcription): his face through each take without a scan yet (eyes on
+ * the lens, eyes open, sharp, where it sits), on this PC with the covers' MediaPipe Python; each scan
+ * reads at most the take's own length and a failed one is tried again next time. Returns { scanned, failed }.
+ */
+export async function scanTakeFaces({ db, contentId, log = () => {}, heartbeat = () => {}, scanFace = scanTakeFace }) {
+  let scanned = 0;
+  let failed = 0;
+  for (const take of takesOf(db, contentId).filter((t) => !t.meta.takeFace)) {
+    const seconds = Math.min(SCAN_MAX_SECONDS, take.meta.takeLook?.seconds ?? SCAN_MAX_SECONDS);
+    const face = await scanFace(take.path, { seconds, maxSeconds: seconds + 1, timeoutMs: Math.round((120 + seconds) * 1000) }).catch((err) => {
+      log(`take ${take.original_name}: face not measured (${String(err.message).slice(0, 160)})`, null, 'warn');
+      return null;
+    });
+    if (face) {
+      setMeta(db, take, { takeFace: face });
+      scanned += 1;
+    } else failed += 1;
+    heartbeat();
+  }
+  return { scanned, failed };
+}
+
+/** The takes the planner reads: { id, words, look, sound, exclude, face }, only those with a transcript. */
 const plannable = (db, contentId) => takesOf(db, contentId).map((t) => ({ t, tr: savedTranscript(t) })).filter((x) => x.tr)
-  .map(({ t, tr }) => ({ id: t.id, words: tr.words, look: t.meta.takeLook?.look ?? null, sound: { clipped: Boolean(t.meta.takeLook?.clipped) }, exclude: t.meta.exclude ?? [] }));
+  .map(({ t, tr }) => ({ id: t.id, words: tr.words, look: t.meta.takeLook?.look ?? null, sound: { clipped: Boolean(t.meta.takeLook?.clipped) }, exclude: t.meta.exclude ?? [], face: t.meta.takeFace ?? null }));
 
 /**
  * Job 'takes.plan': plan the joins and save the plan with the script (a new version, no render).
@@ -201,6 +233,7 @@ export async function joinPlannedTakes({ db, settings, contentId, log = () => {}
   const pkg = editablePackage(db, contentId);
   const plan = pkg.takePlan;
   if (!plan) throw invalid('Plan the takes first');
+  assertDiskSpace(paths.data);
   // A point no take has would be missing from the video while the script still says it.
   const missing = plan.points.map((p, i) => (p.takeId ? null : i + 1)).filter(Boolean);
   if (missing.length === plan.points.length) throw invalid('No point has a take: record the video first');

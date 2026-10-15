@@ -31,7 +31,7 @@ import { regenerateScene } from '../scripting/variants.js';
 import { createMonthlyRecap } from '../research/recap.js';
 import { applyStockPicks, holdIfWaiting } from '../content/presenter-actions.js';
 import { makeStoryboard } from '../content/storyboard-job.js';
-import { joinPlannedTakes, planJoins, sweepAsrLeftovers, transcribeTakes } from '../content/takes-job.js';
+import { canScanFaces, joinPlannedTakes, planJoins, scanTakeFaces, sweepAsrLeftovers, transcribeTakes } from '../content/takes-job.js';
 import { createKaggleClient } from '../cloud/kaggle.js';
 import { fbVersionJob } from '../content/fb-version-job.js';
 import { chatChange } from '../content/edit-chat.js';
@@ -96,7 +96,13 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null })
     // AI Edit, stage 2: the storyboard before recording (pages captured one at a time; nothing renders).
     'content.storyboard': ({ contentId }, ctx) => makeStoryboard({ db, secrets, settings: getSettings(), contentId, jobId: ctx.job.id, log: ctx.log }),
     // AI Edit, stage 4: his takes transcribed (Kaggle: only the sound goes up), planned, joined into the camera clip.
-    'takes.transcribe': ({ contentId }, ctx) => transcribeTakes({ db, secrets, settings: getSettings(), contentId, log: ctx.log, heartbeat: ctx.heartbeat }),
+    'takes.transcribe': async ({ contentId }, ctx) => {
+      const done = await transcribeTakes({ db, secrets, settings: getSettings(), contentId, log: ctx.log, heartbeat: ctx.heartbeat });
+      // Then his face through the takes, as its own job: it never holds up the words.
+      if (canScanFaces()) enqueue(db, { type: 'takes.face', payload: { contentId }, idempotencyKey: `takes.face:${contentId}`, allowRepeat: true, maxAttempts: 1 });
+      return done;
+    },
+    'takes.face': ({ contentId }, ctx) => scanTakeFaces({ db, contentId, log: ctx.log, heartbeat: ctx.heartbeat }),
     'takes.plan': ({ contentId }, ctx) => planJoins({ db, secrets, settings: getSettings(), contentId, jobId: ctx.job.id, log: ctx.log }),
     'takes.join': ({ contentId }, ctx) => joinPlannedTakes({ db, settings: getSettings(), contentId, log: ctx.log }),
     'content.scene': ({ contentId, sceneId, instructions }, ctx) => regenerateScene({ db, secrets, settings: getSettings(), contentId, sceneId, instructions, jobId: ctx.job.id }),

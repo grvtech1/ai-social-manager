@@ -17,6 +17,22 @@ const wordCount = (t) => String(t).split(/\s+/).filter(Boolean).length;
 /** The line shown in the white box: the hook scene's headline, else the cover text. */
 export const hookLineOf = (pkg) => (pkg.scenes[0]?.visual?.type === 'title' ? pkg.scenes[0].visual.headline : pkg.cover.text);
 
+// The hook must be said within the first 3 seconds: at his natural pace (about 2.6 words a second,
+// src/media/takes.js PACE) that is about 8 words.
+const HOOK_SECONDS = 3;
+const WORDS_PER_SECOND = 2.6;
+
+/** One QC check: is the recommended hook short enough to be said in the first 3 seconds? */
+export function hookLengthCheck(pkg) {
+  const hook = pkg.hooks?.[pkg.recommendedHook]?.text ?? '';
+  const n = wordCount(hook);
+  const secs = Math.round((n / WORDS_PER_SECOND) * 10) / 10;
+  const label = 'Hook said in the first 3 seconds';
+  return secs <= HOOK_SECONDS + 0.4
+    ? { id: 'hook.length', group: 'Hook', label, status: 'pass', detail: `${n} words: about ${secs} s at your pace.`, fix: null }
+    : { id: 'hook.length', group: 'Hook', label, status: 'warn', detail: `The hook has ${n} words: about ${secs} s to say, and the first 3 s decide whether people stay.`, fix: 'Keep the hook to about 8 words; move the rest to the next sentence.' };
+}
+
 /** One QC check for the opening: who it talks to, how it starts, the open loop, the on-screen line. */
 export function hookCheck(pkg) {
   const opening = pkg.scenes[0]?.narration ?? '';

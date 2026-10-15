@@ -137,6 +137,14 @@ export const motionTexts = (m) => [m.kicker, m.value, m.sub, m.title, m.question
 // part of a take it uses (seconds on that take's clock), the words he added that stay or go, and the
 // other attempts he may switch to. takeId null: no take has the point.
 const runSchema = z.object({ start: z.number().min(0), end: z.number().min(0), text: z.string().max(200) });
+// How an attempt says its line, measured from the transcript: the share of the line's words, whether it
+// is finished, its fillers and repeats, and the script words it misses.
+const saidSchema = z.object({
+  coverage: z.number().min(0).max(1), ended: z.boolean(), fillers: z.number().int().min(0).max(99), repeats: z.number().int().min(0).max(99),
+  missing: z.array(z.string().max(40)).max(20),
+  // Where this PC measured his face: the share of the attempt with his eyes on the lens, and shut.
+  onLens: z.number().min(0).max(1).optional(), shut: z.number().min(0).max(1).optional(),
+});
 export const takePlanSchema = z.object({
   madeAt: z.string().max(40),
   by: z.string().max(120),
@@ -149,7 +157,8 @@ export const takePlanSchema = z.object({
     why: z.string().max(200),
     added: z.array(runSchema).max(10),
     drop: z.array(runSchema).max(10),
-    alternatives: z.array(z.object({ takeId: z.string().max(60), start: z.number().min(0), end: z.number().min(0), score: z.number().min(0).max(1), added: z.array(runSchema).max(10) })).max(3),
+    alternatives: z.array(z.object({ takeId: z.string().max(60), start: z.number().min(0), end: z.number().min(0), score: z.number().min(0).max(1), added: z.array(runSchema).max(10), said: saidSchema.optional() })).max(3),
+    said: saidSchema.optional(),
   })).max(12),
 });
 

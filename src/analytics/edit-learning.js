@@ -10,6 +10,9 @@ const MIN_DECISIONS = 2;
 const MIN_VIDEOS = 2;
 const MIN_POINTS = 3;
 const MAX_RULES = 8;
+// Retention curves: the 7-day snapshot (168 h) when there is one, else the 3-day (72 h); never the first day's.
+const CURVE_WEEK_HOURS = 150;
+const CURVE_MIN_HOURS = 48;
 const MAX_BRAND_RULES = 4;
 const KIND_WORDS = { face: 'his face', page: 'the real page', quote: 'a quote card', big: 'a big value card', rules: 'a rules list', timeline: 'a timeline', access: 'an access map', end: 'the closing question card' };
 
@@ -82,7 +85,9 @@ export function kindSignals(db) {
   const per = {};
   let videos = 0;
   for (const post of posts) {
-    const obs = db.get("SELECT raw_json FROM metric_observations WHERE post_id = ? AND metric = 'retention_curve' ORDER BY collected_at DESC LIMIT 1", post.id);
+    // The 7-day curve, else the 3-day one (a curve of unknown age last): the first day's has too few viewers to read.
+    const obs = db.get(`SELECT raw_json FROM metric_observations WHERE post_id = ? AND metric = 'retention_curve' AND (post_age_hours IS NULL OR post_age_hours >= ?)
+      ORDER BY CASE WHEN post_age_hours >= ? THEN 0 WHEN post_age_hours IS NOT NULL THEN 1 ELSE 2 END, collected_at DESC LIMIT 1`, post.id, CURVE_MIN_HOURS, CURVE_WEEK_HOURS);
     const render = db.get("SELECT duration_s, timings_json FROM renders WHERE version_id = ? AND status = 'succeeded' ORDER BY created_at DESC LIMIT 1", post.version_id);
     const version = db.get('SELECT package_json FROM content_versions WHERE id = ?', post.version_id);
     if (!obs || !render || !version) continue;

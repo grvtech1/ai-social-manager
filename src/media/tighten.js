@@ -123,9 +123,26 @@ export function cutSamples(input, segs, rate = RATE) {
 /** A 16-bit mono WAV file's bytes. */
 export function wavBytes(samples, rate = RATE) {
   const data = Buffer.from(samples.buffer, samples.byteOffset, samples.byteLength);
+  return Buffer.concat([wavHeader(data.length, rate), data]);
+}
+
+/** A 16-bit mono WAV file of `samples`: its header, then the samples as they are (no joined copy). */
+function writeWav(file, samples, rate = RATE) {
+  const fd = fs.openSync(file, 'w');
+  try {
+    for (const part of [wavHeader(samples.byteLength, rate), Buffer.from(samples.buffer, samples.byteOffset, samples.byteLength)]) {
+      for (let done = 0; done < part.length;) done += fs.writeSync(fd, part, done, part.length - done);
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/** The 44-byte header of a 16-bit mono WAV holding `bytes` bytes of samples. */
+function wavHeader(bytes, rate = RATE) {
   const h = Buffer.alloc(44);
   h.write('RIFF', 0, 'ascii');
-  h.writeUInt32LE(36 + data.length, 4);
+  h.writeUInt32LE(36 + bytes, 4);
   h.write('WAVEfmt ', 8, 'ascii');
   h.writeUInt32LE(16, 16);
   h.writeUInt16LE(1, 20);
@@ -135,8 +152,8 @@ export function wavBytes(samples, rate = RATE) {
   h.writeUInt16LE(2, 32);
   h.writeUInt16LE(16, 34);
   h.write('data', 36, 'ascii');
-  h.writeUInt32LE(data.length, 40);
-  return Buffer.concat([h, data]);
+  h.writeUInt32LE(bytes, 40);
+  return h;
 }
 
 /** Cut an audio file (and, for camera/avatar clips, the video) to the kept segments. */
@@ -150,8 +167,11 @@ export async function applyCuts({ dir, wav, video = null, segs }) {
     // The sound as plain 48 kHz samples from its first one, cut here sample-exactly with a fade at each join.
     await ffmpeg(['-i', wav, '-af', `aresample=${RATE},asetpts=PTS-STARTPTS`, '-ac', '1', '-ar', String(RATE), '-f', 's16le', '-c:a', 'pcm_s16le', raw], { cwd: dir, timeoutMs: 10 * 60_000 });
     const bytes = fs.readFileSync(raw);
-    const samples = new Int16Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length - (bytes.length % 2)));
-    fs.writeFileSync(wavOut, wavBytes(cutSamples(samples, segs)));
+    // A view on the read bytes (no copy) when they sit on an even offset, as a large file's do.
+    const samples = bytes.byteOffset % 2 === 0
+      ? new Int16Array(bytes.buffer, bytes.byteOffset, Math.floor(bytes.length / 2))
+      : new Int16Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length - (bytes.length % 2)));
+    writeWav(wavOut, cutSamples(samples, segs));
     if (videoOut) {
       // Constant 30 fps first: phone clips are often variable-rate, which would drift after cuts.
       await ffmpeg(['-i', video, '-vf', `setpts=PTS-STARTPTS,fps=${FPS},select='${expr}',setpts=N/${FPS}/TB`, '-an', '-c:v', 'libx264', '-preset', 'superfast', '-crf', '16', '-pix_fmt', 'yuv420p', videoOut], { cwd: dir, timeoutMs: 20 * 60_000 });

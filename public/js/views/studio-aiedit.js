@@ -69,6 +69,8 @@ function openCard(id) {
       ${card.shots.map((s) => html`<div class="sb-point"><div class="row small"><strong>Shot ${s.n}</strong> <span class="badge">${s.role}</span>${s.exact ? html` <span class="badge warn">★ exact</span>` : ''} <span class="muted">${[s.energy, s.pace, s.tone].filter(Boolean).join(' · ')} · ~${s.seconds} s${s.inFbCut ? '' : ' · not in the Facebook cut'}</span></div>
         <p>${s.cue.split(/(\*[^*]+\*)/).map((part) => (part.startsWith('*') && part.endsWith('*') && part.length > 2 ? html`<strong>${part.slice(1, -1)}</strong>` : part))}</p>
         ${s.exact && s.facts.length ? html`<p class="small">★ Say exactly: ${s.facts.join(', ')}</p>` : ''}
+        ${s.quote ? html`<p class="help">Source (${s.quote.publisher}): "${s.quote.text}"</p>` : ''}
+        ${s.unproven?.length ? html`<div class="alert warn small"><span>Not found in the source: ${s.unproven.join(', ')} — check it before you say it.</span></div>` : ''}
         <p class="small muted">Screen: ${s.screen}</p></div>`)}`.toString(), { wide: true, onClose: () => URL.revokeObjectURL(file) });
   });
 }

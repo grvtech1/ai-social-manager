@@ -30,10 +30,11 @@ const takeView = (t) => {
 
 /** A point of the plan with one of its attempts (the chosen one or an alternative) made the chosen one. */
 export function switchAttempt(point, use) {
-  const all = [{ takeId: point.takeId, start: point.start, end: point.end, score: point.score, added: [...point.added, ...point.drop] }, ...point.alternatives];
+  const all = [{ takeId: point.takeId, start: point.start, end: point.end, score: point.score, added: [...point.added, ...point.drop], ...(point.said ? { said: point.said } : {}) }, ...point.alternatives];
   const chosen = all.find((a) => a.takeId === use.takeId && Math.abs(a.start - use.start) < 1e-3 && Math.abs(a.end - use.end) < 1e-3);
   if (!chosen) throw invalid('That attempt is not one of this point\'s');
-  return { ...point, takeId: chosen.takeId, start: chosen.start, end: chosen.end, score: chosen.score, why: 'Chosen by you.', added: chosen.added, drop: [], alternatives: all.filter((a) => a !== chosen) };
+  const { said: _old, ...rest } = point;
+  return { ...rest, takeId: chosen.takeId, start: chosen.start, end: chosen.end, score: chosen.score, why: 'Chosen by you.', added: chosen.added, drop: [], alternatives: all.filter((a) => a !== chosen), ...(chosen.said ? { said: chosen.said } : {}) };
 }
 
 /**
@@ -64,7 +65,7 @@ export function registerTakes(router, ctx) {
     const pkg = version.package;
     const presenter = pkg.presenter?.assetId ? db.get('SELECT id, meta_json FROM assets WHERE id = ?', pkg.presenter.assetId) : null;
     const joined = presenter ? parseJson(presenter.meta_json, {}).joinedFrom ?? null : null;
-    const jobs = Object.fromEntries(['takes.transcribe', 'takes.plan', 'takes.join'].map((t) => {
+    const jobs = Object.fromEntries(['takes.transcribe', 'takes.plan', 'takes.join', 'takes.face'].map((t) => {
       const j = jobOf(t, id);
       return [t.slice(6), j ? { status: j.status, error: j.last_error, result: parseJson(j.result_json, null), at: j.finished_at ?? j.created_at } : null];
     }));

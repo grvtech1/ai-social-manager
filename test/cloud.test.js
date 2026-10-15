@@ -8,7 +8,7 @@ import { spawnSync, spawn } from 'node:child_process';
 import { freshDb, settingsFor } from './helpers.js';
 import { paths } from '../src/config.js';
 import { newId, nowIso, sha256File } from '../src/core/util.js';
-import { addVersion, createContentItem, getItem } from '../src/content/store.js';
+import { addVersion, createContentItem, getItem, getVersion } from '../src/content/store.js';
 import { packageFromIdea } from '../src/scripting/template.js';
 import { getIdea } from '../src/research/ideas.js';
 import { setBroll } from '../src/content/presenter.js';
@@ -151,6 +151,25 @@ test('the job file holds the video, its files, safe settings and the app code â€
   const text = JSON.stringify(manifest);
   assert.ok(!text.includes('12345') && !text.includes('OneDrive') && !text.includes(paths.data), 'no phone pairing, folders or data path');
   assert.equal(cloudSettings(settings).production.voice.provider, settings.production.voice.provider);
+});
+
+test('the job file carries no takes plan (how his eyes were in each take) and no names of his takes; the joins stay for the punch-in', { skip: !hasTar && 'no tar program' }, async () => {
+  const db = freshDb();
+  const settings = settingsFor(db);
+  const c = contentWithNarration(db, settings);
+  const pkg = getVersion(db, c.versionId).package;
+  const said = { coverage: 1, ended: true, fillers: 0, repeats: 0, missing: [], onLens: 0.42, shut: 0.1 };
+  const takePlan = { madeAt: nowIso(), by: 'machine', points: [{ sceneId: pkg.scenes[0].id, takeId: 'ast_take1', start: 0, end: 2, score: 0.9, why: 'x', added: [], drop: [], alternatives: [], said }] };
+  addVersion(db, c.contentId, { ...pkg, takePlan }, { createdBy: 'test' });
+  const meta = { joinedFrom: { madeAt: nowIso(), segments: [{ sceneId: pkg.scenes[0].id, takeId: 'ast_take1', in: 0, out: 2 }], matched: [{ take: 'PXL_take-B.mp4', what: 'PXL_take-B.mp4 brightness -7%' }] }, takeFace: { fps: 2, rows: [[0, 0.3, 0.1, 0.3, 90, 0.5, 0.4, 0.28, 1]] } };
+  db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify(meta), c.assetId);
+  const dir = tmp('bundle-private');
+  await buildCloudBundle({ db, settings, contentIds: [c.contentId], dir });
+  const text = fs.readFileSync(path.join(dir, 'job.json'), 'utf8');
+  for (const word of ['takePlan', 'onLens', 'takeFace', 'PXL_take-B', 'matched']) assert.ok(!text.includes(word), `no ${word} in the job`);
+  const job = JSON.parse(text).jobs[0];
+  assert.equal(JSON.parse(job.assets.find((a) => a.id === c.assetId).meta_json).joinedFrom.segments.length, 1, 'the joins stay');
+  assert.equal(JSON.parse(job.version.package_json).scenes.length, pkg.scenes.length, 'the script itself is all there');
 });
 
 /** A fake Kaggle: records what the app asked for and serves a finished run's output. */

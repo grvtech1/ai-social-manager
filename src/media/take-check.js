@@ -14,6 +14,7 @@ import { displaySize } from './split.js';
 import { activeArea } from './active-area.js';
 import { recordingAdvice } from '../qc/recording.js';
 import { measureShirtWall, shirtWallAdvice } from './shirt-wall.js';
+import { faceOver, scanTakeFace } from './take-face.js';
 
 export const TAKE = Object.freeze({ maxLongSide: 1920, minLongSide: 1280, minFps: 24, maxFps: 60, minSeconds: 3, maxSeconds: 120 });
 // Every decode stops here even when a file claims to be shorter (a small file can hold hours of sound).
@@ -98,9 +99,13 @@ export async function measureTake(file) {
     const shirtWall = await measureShirtWall(file, work).catch(() => null);
     // Black bars (a phone used as a webcam): only the picture inside them counts. Advice only.
     const bars = await activeArea(file).catch(() => null);
+    // His eyes through the take (on the lens or reading below it), where this PC can measure a face.
+    // Bounded like every other measure here: at most the 2 minutes a test take may last.
+    const scan = await scanTakeFace(file, { seconds: Number(info.format?.duration) || null, maxSeconds: TAKE.maxSeconds, timeoutMs: 150_000 }).catch(() => null);
+    const eyes = scan ? faceOver(scan, 0, Number(info.format?.duration) || Infinity) : null;
     return {
       width, height, ...(bars ? { bars: { w: bars.w, h: bars.h } } : {}), fps: clipFps(video), seconds: Number(info.format?.duration), codec: video.codec_name ?? null,
-      sizeMb: Math.round(fs.statSync(file).size / 1e5) / 10, hasAudio, dark: Number.isFinite(dark) ? dark : null, ...light, shirtWall,
+      sizeMb: Math.round(fs.statSync(file).size / 1e5) / 10, hasAudio, dark: Number.isFinite(dark) ? dark : null, ...light, shirtWall, eyes,
       ...(voice ?? { rawLufs: null, speechDb: null, floorDb: null }),
     };
   } finally {
@@ -116,7 +121,23 @@ export function clearTakeLeftovers() {
   return left.length;
 }
 
-const ORDER = ['bars', 'upright', 'no_sound', 'overload', 'unmeasured', 'haze', 'backlight', 'quiet', 'noise', 'shirt_wall', 'size', 'fps', 'low_res', 'short'];
+const ORDER = ['bars', 'upright', 'no_sound', 'overload', 'unmeasured', 'haze', 'backlight', 'quiet', 'noise', 'shirt_wall', 'eyes', 'squint', 'size', 'fps', 'low_res', 'short'];
+
+/**
+ * Where his eyes were through the test take: most of it away from the lens (reading a script below
+ * it, or looking off), or half closed (light in his eyes). Advice only; nothing without a face scan.
+ */
+export function eyesAdvice(eyes) {
+  if (!eyes || eyes.samples < 4) return [];
+  const out = [];
+  if (eyes.onLens < 0.5) {
+    out.push(eyes.down > 0.05
+      ? { id: 'eyes', issue: `your eyes were below the lens for most of the take (on the lens ${Math.round(eyes.onLens * 100)}% of the time): reading the script shows`, fix: 'Put the teleprompter right under the phone with its line as close to the lens as it goes (Studio → AI Edit → Teleprompter), and look up into the lens at the start and end of each line.' }
+      : { id: 'eyes', issue: `your eyes were away from the lens for most of the take (on it ${Math.round(eyes.onLens * 100)}% of the time)`, fix: 'Look into the lens as if into a friend\'s eyes; keep the script right under it.' });
+  }
+  if (eyes.shut > 0.3) out.push({ id: 'squint', issue: 'your eyes look half closed for much of the take', fix: 'A light straight in your eyes makes you squint: soften it or move it a little to one side.' });
+  return out;
+}
 
 /**
  * Good to record, or what to change first: { ok, advice: [{ id, issue, fix }], measured }.
@@ -150,11 +171,12 @@ export function takeVerdict(m, { setup = true } = {}) {
   out.push(...recordingAdvice(m));
   const shirt = shirtWallAdvice(m.shirtWall);
   if (shirt) out.push(shirt);
+  out.push(...eyesAdvice(m.eyes));
   const advice = out.sort((a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id));
   const round = (v) => (Number.isFinite(v) ? Math.round(v) : null);
   return {
     ok: advice.length === 0,
     advice,
-    measured: { width: m.width, height: m.height, fps: round(m.fps), seconds: Number.isFinite(m.seconds) ? Math.round(m.seconds * 10) / 10 : null, sizeMb: m.sizeMb ?? null, dark: round(m.dark), youLuma: round(m.youLuma), roomLuma: round(m.roomLuma), voiceLufs: round(m.rawLufs), truePeakDbfs: Number.isFinite(m.truePeakDbfs) ? Math.round(m.truePeakDbfs * 10) / 10 : null, voiceOverRoomDb: Number.isFinite(m.speechDb) && Number.isFinite(m.floorDb) ? round(m.speechDb - m.floorDb) : null, shirtWallDe: Number.isFinite(m.shirtWall?.de) ? round(m.shirtWall.de) : null },
+    measured: { width: m.width, height: m.height, fps: round(m.fps), seconds: Number.isFinite(m.seconds) ? Math.round(m.seconds * 10) / 10 : null, sizeMb: m.sizeMb ?? null, dark: round(m.dark), youLuma: round(m.youLuma), roomLuma: round(m.roomLuma), voiceLufs: round(m.rawLufs), truePeakDbfs: Number.isFinite(m.truePeakDbfs) ? Math.round(m.truePeakDbfs * 10) / 10 : null, voiceOverRoomDb: Number.isFinite(m.speechDb) && Number.isFinite(m.floorDb) ? round(m.speechDb - m.floorDb) : null, shirtWallDe: Number.isFinite(m.shirtWall?.de) ? round(m.shirtWall.de) : null, eyesOnLensPct: Number.isFinite(m.eyes?.onLens) ? round(m.eyes.onLens * 100) : null },
   };
 }
