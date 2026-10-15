@@ -1,0 +1,125 @@
+// What his videos teach the next storyboard (AI Edit plan, stage 7): his own changes to what the
+// AI chose — a card he swapped for his face, a half screen he made full, the words he added that he
+// cut or kept — and where viewers left (YouTube's retention curve laid over each point of the video).
+// Turned into a few plain rules for the storyboard and take prompts, and only once there is enough
+// to go on: a rule needs at least two of his decisions, a numbers rule at least two videos.
+import { newId, nowIso, parseJson } from '../core/util.js';
+
+export const DECISION_KINDS = ['storyboard.change', 'storyboard.approve', 'takes.switch', 'takes.drop', 'chat'];
+const MIN_DECISIONS = 2;
+const MIN_VIDEOS = 2;
+const MIN_POINTS = 3;
+const MAX_RULES = 8;
+const KIND_WORDS = { face: 'his face', page: 'the real page', quote: 'a quote card', big: 'a big value card', rules: 'a rules list', timeline: 'a timeline', access: 'an access map', end: 'the closing question card' };
+
+/** Keep one of his decisions on an AI Edit choice (best effort: a failed write never blocks his change). */
+export function recordDecision(db, contentId, kind, detail = {}) {
+  if (!DECISION_KINDS.includes(kind)) return;
+  try {
+    db.run('INSERT INTO edit_decisions (id, content_id, kind, detail_json, created_at) VALUES (?, ?, ?, ?, ?)', newId('dec'), contentId, kind, JSON.stringify(detail), nowIso());
+  } catch {
+    // the decision log is advice for the next storyboard, not part of the change itself
+  }
+}
+
+/** A point's kind as the storyboard names it, from what the point shows. */
+export function pointKind(scene) {
+  const b = scene?.broll;
+  if (b?.kind === 'page') return 'page';
+  if (b?.kind === 'motion') return b.motion.type;
+  return b?.kind ?? 'face';
+}
+
+/** Rules from his decisions: what he keeps undoing, and what he keeps adding. */
+export function decisionRules(db) {
+  const rows = db.all("SELECT kind, detail_json FROM edit_decisions WHERE kind IN ('storyboard.change', 'takes.drop') ORDER BY created_at DESC LIMIT 400").map((r) => ({ kind: r.kind, d: parseJson(r.detail_json, {}) }));
+  const count = (pred) => rows.filter(pred).length;
+  const out = [];
+  const changes = rows.filter((r) => r.kind === 'storyboard.change' && r.d.from && r.d.to && r.d.from !== r.d.to);
+  for (const from of Object.keys(KIND_WORDS)) {
+    for (const to of Object.keys(KIND_WORDS)) {
+      const n = changes.filter((r) => r.d.from === from && r.d.to === to).length;
+      if (n >= MIN_DECISIONS) out.push({ n, text: `He replaced ${KIND_WORDS[from]} with ${KIND_WORDS[to]} ${n} times: choose ${KIND_WORDS[to]} where you would have chosen ${KIND_WORDS[from]}.` });
+    }
+  }
+  const fullPages = count((r) => r.kind === 'storyboard.change' && r.d.to === 'page' && r.d.show === 'full');
+  const halfPages = count((r) => r.kind === 'storyboard.change' && r.d.to === 'page' && r.d.show === 'half');
+  if (fullPages >= MIN_DECISIONS && fullPages > halfPages) out.push({ n: fullPages, text: `He shows real pages full screen (${fullPages} of ${fullPages + halfPages} times).` });
+  if (halfPages >= MIN_DECISIONS && halfPages > fullPages) out.push({ n: halfPages, text: `He keeps real pages on half the screen, his face above (${halfPages} of ${fullPages + halfPages} times).` });
+  const drops = rows.filter((r) => r.kind === 'takes.drop');
+  const dropped = drops.reduce((t, r) => t + (r.d.dropped ?? 0), 0);
+  const kept = drops.reduce((t, r) => t + (r.d.kept ?? 0), 0);
+  if (dropped + kept >= MIN_DECISIONS * 2) out.push({ n: dropped + kept, text: dropped > kept ? `He usually cuts the words he adds beyond the script (${dropped} of ${dropped + kept}).` : `He usually keeps the words he adds beyond the script (${kept} of ${dropped + kept}).` });
+  return out.sort((a, b) => b.n - a.n).map((r) => r.text);
+}
+
+/**
+ * How many of the viewers at a point's start were still there at its end, per point:
+ * [{ sceneId, kind, seconds, keep }] — from the retention curve ({ ratio, audienceWatchRatio },
+ * ratio = share of the video) and the render's point times.
+ */
+export function pointRetention(curve, sceneTimings, duration, kinds) {
+  const pts = [...curve].filter((p) => Number.isFinite(p.ratio) && Number.isFinite(p.audienceWatchRatio)).sort((a, b) => a.ratio - b.ratio);
+  if (pts.length < 5 || !(duration > 0)) return [];
+  const at = (sec) => {
+    const r = Math.min(1, Math.max(0, sec / duration));
+    const k = pts.findIndex((p) => p.ratio >= r);
+    if (k <= 0) return pts[Math.max(0, k)].audienceWatchRatio;
+    const [a, b] = [pts[k - 1], pts[k]];
+    return a.audienceWatchRatio + ((b.audienceWatchRatio - a.audienceWatchRatio) * (r - a.ratio)) / Math.max(1e-6, b.ratio - a.ratio);
+  };
+  return sceneTimings.filter((t) => t.end > t.start).map((t) => {
+    const start = at(t.start);
+    return { sceneId: t.sceneId, kind: kinds[t.sceneId] ?? 'face', seconds: t.end - t.start, keep: start > 0 ? Math.min(1, at(t.end) / start) : null };
+  }).filter((p) => p.keep !== null);
+}
+
+/** Retention by point kind over his published YouTube videos: { byKind: { [kind]: { points, lostPerSecond } }, videos }. */
+export function kindSignals(db) {
+  const posts = db.all("SELECT p.id, p.version_id FROM posts p WHERE p.platform = 'youtube' AND p.state = 'published' ORDER BY p.published_at DESC LIMIT 40");
+  const per = {};
+  let videos = 0;
+  for (const post of posts) {
+    const obs = db.get("SELECT raw_json FROM metric_observations WHERE post_id = ? AND metric = 'retention_curve' ORDER BY collected_at DESC LIMIT 1", post.id);
+    const render = db.get("SELECT duration_s, timings_json FROM renders WHERE version_id = ? AND status = 'succeeded' ORDER BY created_at DESC LIMIT 1", post.version_id);
+    const version = db.get('SELECT package_json FROM content_versions WHERE id = ?', post.version_id);
+    if (!obs || !render || !version) continue;
+    const pkg = parseJson(version.package_json, null);
+    const kinds = Object.fromEntries((pkg?.scenes ?? []).map((s) => [s.id, pointKind(s)]));
+    const points = pointRetention(parseJson(obs.raw_json, []), parseJson(render.timings_json, {}).scenes ?? [], render.duration_s, kinds);
+    if (!points.length) continue;
+    videos += 1;
+    for (const p of points.slice(1)) { // the hook's own drop is about the hook, not its kind
+      const k = (per[p.kind] ??= { points: 0, lost: 0, seconds: 0 });
+      k.points += 1;
+      k.lost += 1 - p.keep;
+      k.seconds += p.seconds;
+    }
+  }
+  const byKind = Object.fromEntries(Object.entries(per).map(([k, v]) => [k, { points: v.points, lostPerSecond: v.seconds > 0 ? v.lost / v.seconds : 0 }]));
+  return { byKind, videos };
+}
+
+/** A rule from the numbers: a kind that loses viewers clearly faster (or slower) than his face. */
+export function numbersRules(signals) {
+  const face = signals.byKind.face;
+  if (signals.videos < MIN_VIDEOS || !face || face.points < MIN_POINTS) return [];
+  const pct = (x) => `${(x * 100).toFixed(1)}%`;
+  return Object.entries(signals.byKind).filter(([k, v]) => k !== 'face' && v.points >= MIN_POINTS && KIND_WORDS[k]).flatMap(([k, v]) => {
+    if (v.lostPerSecond > face.lostPerSecond * 1.25) return [`On his videos, viewers left faster during ${KIND_WORDS[k]} (${pct(v.lostPerSecond)} a second) than during his face (${pct(face.lostPerSecond)}); ${v.points} points, ${signals.videos} videos: use it less.`];
+    if (v.lostPerSecond < face.lostPerSecond * 0.8) return [`On his videos, ${KIND_WORDS[k]} held viewers better (${pct(v.lostPerSecond)} left a second) than his face (${pct(face.lostPerSecond)}); ${v.points} points, ${signals.videos} videos: use it where it fits.`];
+    return [];
+  });
+}
+
+/** The standing preferences for the next storyboard: his brand rules, his decisions, the numbers (at most 8). */
+export function editPreferences(db, memory = { doList: [], avoidList: [] }) {
+  const brand = [...(memory.doList ?? []).map((d) => `Always: ${d}`), ...(memory.avoidList ?? []).map((d) => `Never: ${d}`)];
+  let numbers = [];
+  try {
+    numbers = numbersRules(kindSignals(db));
+  } catch {
+    numbers = [];
+  }
+  return [...brand, ...decisionRules(db), ...numbers].slice(0, MAX_RULES);
+}

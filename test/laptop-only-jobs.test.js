@@ -22,7 +22,8 @@ test('the routes: making a storyboard or transcribing takes is blocked on the ph
   assert.ok(phoneBlocked('POST', '/api/content/cnt_1/takes/transcribe'));
   assert.ok(!phoneBlocked('GET', '/api/content/cnt_1/storyboard'));
   assert.ok(!phoneBlocked('POST', '/api/content/cnt_1/storyboard/approve'));
-  assert.deepEqual([...LAPTOP_ONLY_JOBS].sort(), ['content.storyboard', 'takes.transcribe']);
+  assert.deepEqual([...LAPTOP_ONLY_JOBS].sort(), ['content.edit_chat', 'content.storyboard', 'takes.transcribe']);
+  assert.ok(phoneBlocked('POST', '/api/content/cnt_1/chat'), 'a chat change may capture a page');
 });
 
 test('retry: a phone cannot start a failed storyboard again; the laptop can; other jobs retry from the phone as before', () => {

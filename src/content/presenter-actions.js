@@ -9,6 +9,7 @@ import { findTarget } from '../media/page-typing.js';
 import { evidenceByIds } from '../research/evidence.js';
 import { quoteFits, sourceText } from '../research/source-words.js';
 import { privateDetail } from '../core/pii.js';
+import { pointKind, recordDecision } from '../analytics/edit-learning.js';
 import { enqueue } from '../jobs/queue.js';
 import { stockCredit } from '../media/stock.js';
 import { conflict, invalid, notFound } from '../core/errors.js';
@@ -127,7 +128,14 @@ export function setScenePage(db, settings, contentId, { sceneId, assetId, page, 
   const next = withDisclosures(withClip, { stockFootage: stockCredit(db, withClip), syntheticVideo: usesAiClips(withClip) });
   const checked = validatePackage(next);
   if (!checked.ok) throw invalid(`The page clip does not fit this point: ${checked.issues.map((i) => i.message).join('; ')}`);
+  noteChange(db, contentId, pkg, sceneId, 'page', show);
   return saveAndRender(db, settings, contentId, next, `Scene ${pkg.scenes.indexOf(scene) + 1}: real web page`);
+}
+
+/** When the storyboard chose this point, his change to it is a decision the next storyboard learns from. */
+function noteChange(db, contentId, pkg, sceneId, to, show) {
+  const sb = pkg.storyboard?.scenes.find((s) => s.sceneId === sceneId);
+  if (sb) recordDecision(db, contentId, 'storyboard.change', { from: sb.kind, was: pointKind(pkg.scenes.find((s) => s.id === sceneId)), to, show, by: sb.by });
 }
 
 /** Where a point's clip plays in a face-first video: 'full' (a cutaway over your face) or 'half' (you on top). */
@@ -158,6 +166,7 @@ export function setSceneMotion(db, settings, contentId, { sceneId, motion, show 
   const next = withDisclosures(withClip, { stockFootage: stockCredit(db, withClip), syntheticVideo: usesAiClips(withClip) });
   const checked = validatePackage(next);
   if (!checked.ok) throw invalid(`The motion card does not fit this point: ${checked.issues.map((i) => i.message).join('; ')}`);
+  noteChange(db, contentId, pkg, sceneId, parsed.data.type, show);
   return saveAndRender(db, settings, contentId, next, `Scene ${pkg.scenes.indexOf(scene) + 1}: motion card (${parsed.data.type})`);
 }
 

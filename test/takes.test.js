@@ -133,3 +133,11 @@ test('joinedWords: each part\'s words move to where the part lands, in order', (
   ];
   assert.deepEqual(joinedWords(segs), [{ text: 'a', start: 0.1, end: 0.4 }, { text: 'b', start: 0.5, end: 1.2 }, { text: 'c', start: 1.62, end: 2.1 }]);
 });
+
+test('chooseTakes: a stumble outweighs two cuts between takes of one set-up, even when their looks are unknown', () => {
+  const attempts = findAttempts(SCENES, twoTakes());
+  const picks = chooseTakes(SCENES, attempts, { framing: () => 0.2 });
+  assert.deepEqual(picks.map((p) => p.attempt?.takeId), ['A', 'B', 'A']);
+  const apart = chooseTakes(SCENES, attempts, { framing: () => 1 });
+  assert.deepEqual(apart.map((p) => p.attempt?.takeId), ['A', 'A', 'A'], 'takes that look very different: it stays in one');
+});

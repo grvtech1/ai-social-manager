@@ -33,6 +33,7 @@ import { FONT_ASSETS } from './fonts.js';
 import { hookLineOf } from '../qc/hook.js';
 import { PAGE_MOTION_VERSION, pageFrameFor, renderPageClip } from './page-motion.js';
 import { MOTION_VERSION, renderMotionClip } from './motion-cards.js';
+import { cachedClip } from './clip-cache.js';
 
 const FPS = 30;
 const LOCKED_STATES = new Set(['approved', 'scheduled', 'uploading', 'published']);
@@ -886,7 +887,13 @@ export async function renderContent({ db, secrets, settings, contentId, jobId = 
         const fullScreen = face ? !splitHere : !split;
         const geometry = pageFrameFor(settings, { full: fullScreen, splitF: splitHere ? splitF : frame });
         const spec = pageSpecFor(scene, pkg);
-        const clip = await renderPageClip({ dir, index: i, still: { file: src.asset.path, meta }, spec, sceneWords: spoken ? relWords(spoken, t) : null, duration, frame: geometry, colors: settings.brand.colors });
+        const words = spoken ? relWords(spoken, t) : null;
+        // Made once for these inputs: a re-render after a change elsewhere copies it (src/media/clip-cache.js).
+        const clip = await cachedClip({
+          inputs: { kind: 'page', v: PAGE_MOTION_VERSION, still: src.asset.sha256 || src.asset.path, spec, words, duration, frame: geometry, colors: settings.brand.colors },
+          file: path.join(dir, `page_${i}.mp4`),
+          make: () => renderPageClip({ dir, index: i, still: { file: src.asset.path, meta }, spec, sceneWords: words, duration, frame: geometry, colors: settings.brand.colors }),
+        });
         if (clip.missing.length) pageNotes.push({ sceneId: scene.id, missing: clip.missing });
         pagePops.push(...clip.sounds.filter((x) => x.kind === 'pop').map((x) => t + x.t));
         pageKeys.push(...clip.sounds.filter((x) => x.kind === 'key').map((x) => t + x.t));
@@ -905,7 +912,12 @@ export async function renderContent({ db, secrets, settings, contentId, jobId = 
         const fullScreen = face ? !splitHere : !split;
         const geometry = pageFrameFor(settings, { full: fullScreen, splitF: splitHere ? splitF : frame });
         const { spec, sources } = motionSpecFor(scene, pkg);
-        const clip = await renderMotionClip({ dir, index: i, spec, sceneWords: spoken ? relWords(spoken, t) : null, duration, frame: geometry, colors: settings.brand.colors, sources });
+        const words = spoken ? relWords(spoken, t) : null;
+        const clip = await cachedClip({
+          inputs: { kind: 'motion', v: MOTION_VERSION, spec, sources, words, duration, frame: geometry, colors: settings.brand.colors },
+          file: path.join(dir, `motion_${i}.mp4`),
+          make: () => renderMotionClip({ dir, index: i, spec, sceneWords: words, duration, frame: geometry, colors: settings.brand.colors, sources }),
+        });
         if (clip.notes.length) motionNotes.push({ sceneId: scene.id, notes: clip.notes });
         pagePops.push(...clip.sounds.filter((x) => x.kind === 'pop').map((x) => t + x.t));
         pageBuzz.push(...clip.sounds.filter((x) => x.kind === 'buzz').map((x) => t + x.t));

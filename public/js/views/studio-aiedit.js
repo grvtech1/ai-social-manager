@@ -80,6 +80,7 @@ export async function mountAiEdit(body, d, refresh, stillShown = () => true) {
   if (!stillShown()) return;
   const running = Boolean(sb.job && ['queued', 'running'].includes(sb.job.status));
   const unchecked = sb.points.filter((p) => p.page && !p.page.privacyChecked);
+  const chatRunning = Boolean(sb.chat && ['queued', 'running'].includes(sb.chat.status));
   mount(body, html`
     <h3>1 · Facts against the sources</h3>
     ${factsHtml(sb)}
@@ -99,6 +100,10 @@ export async function mountAiEdit(body, d, refresh, stillShown = () => true) {
     ${unchecked.length ? html`<div class="alert warn small"><span>Look over ${unchecked.length === 1 ? 'the captured page' : `the ${unchecked.length} captured pages`} before approving: no private person's name, email, phone number or face may be readable (the app hides the ones it finds; it can miss some).</span></div>` : ''}
     ${sb.points.some((p) => p.kind === 'quote') ? html`<p class="small muted">Read each quote card too: it shows a source's words as they are (no private person's name, email or phone number may be in them).</p>` : ''}
     ${sb.points.map((p) => pointHtml(p, running))}
+    <div class="card"><h4>Change it in words</h4>
+      <p class="small muted">"point 3 full screen", "point 2 pe sirf mera chehra", "point 4 dobara" work without any AI; anything else goes to the free Gemini. Only the storyboard changes, never what you say.</p>
+      <div class="row"><input data-chat maxlength="400" placeholder="point 3 full screen" ${chatRunning ? 'disabled' : ''}><button class="btn" data-chat-send type="button" ${chatRunning || running ? 'disabled' : ''}>${chatRunning ? 'Changing…' : 'Change'}</button></div>
+      ${sb.chat ? html`<p class="small"><span class="muted">"${sb.chat.text}" →</span> ${sb.chat.status === 'failed' ? html`<span class="bad">${sb.chat.error}</span>` : sb.chat.result ? `${sb.chat.result.reply}${sb.chat.result.errors?.length ? ` (${sb.chat.result.errors.join('; ')})` : ''}` : 'working…'}</p>` : ''}</div>
     <h3>4 · Recording</h3>
     <div class="row"><button class="btn" data-card type="button">Recording card</button><button class="btn" data-shots type="button" title="One line at a time at the top of the laptop screen, right under the phone">Teleprompter, shot by shot</button></div>
     <h3>5 · Takes</h3>
@@ -136,6 +141,12 @@ export async function mountAiEdit(body, d, refresh, stillShown = () => true) {
   };
   body.querySelectorAll('[data-page]').forEach((b) => { b.onclick = () => act(b, () => picker(openPagePicker)(b)); });
   body.querySelectorAll('[data-motion]').forEach((b) => { b.onclick = () => act(b, () => picker(openMotionPicker)(b)); });
+  $('[data-chat-send]').onclick = (e) => act(e.target, async () => {
+    const text = $('[data-chat]').value.trim();
+    if (text.length < 3) throw new Error('Write what to change, e.g. "point 3 full screen"');
+    await api('POST', `/api/content/${id}/chat`, { text });
+    await refresh();
+  }, 'Changing it: the storyboard updates in a moment');
   $('[data-card]').onclick = (e) => act(e.target, () => openCard(id));
   $('[data-shots]').onclick = (e) => act(e.target, async () => {
     const { card } = await api('GET', `/api/content/${id}/recording-card`);

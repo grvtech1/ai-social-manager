@@ -291,3 +291,15 @@ test('review fixes: QC reads what the clips draw — a card with an email addres
   assert.equal(privacy(withCard).status, 'fail');
   assert.match(privacy(withCard).detail, /email address/);
 });
+
+test('QC facts.onscreen: a sourced fact said over a stock clip shows no source; a card or page does', async () => {
+  const { contentChecks } = await import('../src/qc/checks.js');
+  const settings = settingsFor(freshDb());
+  const pkg = tipPackage(settings);
+  const onscreen = (p) => contentChecks(p, { settings, evidence: EVIDENCE }).find((c) => c.id === 'facts.onscreen');
+  assert.equal(onscreen(pkg).status, 'pass');
+  const stock = { ...pkg, scenes: pkg.scenes.map((s) => (s.id === 'when' ? { ...s, broll: { kind: 'stock', assetId: 'ast_stock' } } : s)) };
+  const warned = onscreen(stock);
+  assert.equal(warned.status, 'warn');
+  assert.match(warned.detail, /Point\(s\) 3 state a sourced fact over a stock clip/);
+});

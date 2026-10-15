@@ -12,6 +12,7 @@ import { enqueue } from '../jobs/queue.js';
 import { cloudConfigured } from '../cloud/batches.js';
 import { conflict, invalid, notFound } from '../core/errors.js';
 import { parseJson } from '../core/util.js';
+import { recordDecision } from '../analytics/edit-learning.js';
 
 const MAX_EXCLUDE = 10;
 const sameRun = (a, b) => Math.abs(a.start - b.start) < 1e-3 && Math.abs(a.end - b.end) < 1e-3;
@@ -86,6 +87,8 @@ export function registerTakes(router, ctx) {
     if (b.use) next = switchAttempt(next, { takeId: String(b.use.takeId ?? ''), start: Number(b.use.start), end: Number(b.use.end) });
     if (Array.isArray(b.drop)) next = dropRuns(next, b.drop.slice(0, 10).map((d) => ({ start: Number(d.start), end: Number(d.end) })));
     const plan = { ...pkg.takePlan, points: pkg.takePlan.points.map((p) => (p.sceneId === sceneId ? next : p)) };
+    if (b.use) recordDecision(db, id, 'takes.switch', { fromScore: point.score, toScore: next.score, sameTake: point.takeId === next.takeId });
+    if (Array.isArray(b.drop)) recordDecision(db, id, 'takes.drop', { dropped: next.drop.length, kept: next.added.length });
     const v = addVersion(db, id, { ...pkg, takePlan: plan }, { createdBy: 'owner', note: `Takes: point ${pkg.scenes.findIndex((s) => s.id === sceneId) + 1} changed`, actor: 'owner' });
     ok(res, { versionNo: v.version_no, point: next });
   });

@@ -32,9 +32,9 @@ export async function measureTakeLook(file) {
   }
 }
 
-/** How far apart two takes look, 0 (the same framing and light) to 1; an unknown look counts as 0.5. */
+/** How far apart two takes look, 0 (the same framing and light) to 1; an unknown look counts as 0.2 (takes of one session mostly share a set-up). */
 export function lookDiff(a, b) {
-  if (!a || !b || a.length !== b.length) return 0.5;
+  if (!a || !b || a.length !== b.length) return 0.2;
   const mean = a.reduce((t, v, i) => t + Math.abs(v - b[i]), 0) / a.length;
   return Math.min(1, mean / 64);
 }

@@ -24,6 +24,8 @@ import { ASR_SOURCE, romanisedWords, transcribeOnKaggle } from '../cloud/asr-kag
 import { createKaggleClient } from '../cloud/kaggle.js';
 import { cloudConfigured } from '../cloud/batches.js';
 import { editAiSettings } from '../ai/edit-ai.js';
+import { editPreferences } from '../analytics/edit-learning.js';
+import { getBrandMemory } from '../core/settings.js';
 import { structuredCall } from '../ai/llm.js';
 import { paths } from '../config.js';
 import { invalid } from '../core/errors.js';
@@ -110,7 +112,7 @@ export async function planJoins({ db, secrets, settings, contentId, jobId = null
   if (!takes.length) throw invalid('No take has a transcript yet: transcribe the takes first');
   const ai = await editAiSettings({ settings, secrets, ...(listModels ? { listModels } : {}) });
   const exclude = Object.fromEntries(takes.map((t) => [t.id, t.exclude]));
-  const plan = await planTakes({ scenes: pkg.scenes, takes, exclude, log, call: ai.none ? null : (a) => call({ db, secrets, settings: ai.settings, jobId, contentId, ...a }) });
+  const plan = await planTakes({ scenes: pkg.scenes, takes, exclude, log, preferences: editPreferences(db, getBrandMemory(db)), call: ai.none ? null : (a) => call({ db, secrets, settings: ai.settings, jobId, contentId, ...a }) });
   const v = addVersion(db, contentId, { ...pkg, takePlan: { madeAt: nowIso(), by: truncate(plan.by, 120), points: plan.points } }, { createdBy: 'takes', note: `Takes planned (${truncate(plan.by, 60)})`, actor: 'system' });
   const missing = plan.points.map((p, i) => (p.takeId ? null : i + 1)).filter(Boolean);
   log(`takes planned v${v.version_no}${missing.length ? `; no take has point(s) ${missing.join(', ')}` : ''}`);

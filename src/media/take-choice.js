@@ -5,8 +5,8 @@
 // to a breath after the last, snapped to the video's frames — and the transcript of the joined clip.
 // The score a switch of takes must win back: a little for any cut between takes (his edits are jump
 // cuts anyway), more the more the two takes differ in framing and light.
-const SWITCH_COST = 0.04;
-const FRAMING_COST = 0.3;
+const SWITCH_COST = 0.03;
+const FRAMING_COST = 0.25;
 const BACKWARDS_COST = 0.02; // the same take, but an earlier part of it
 export const CUT = Object.freeze({ lead: 0.12, breath: 0.2, guard: 0.02 });
 

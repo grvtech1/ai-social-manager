@@ -670,4 +670,21 @@ ALTER TABLE image_posts ADD COLUMN fb_posted_at TEXT;
 ALTER TABLE image_posts ADD COLUMN fb_url TEXT;
 `,
   },
+  {
+    version: 11,
+    name: 'AI Edit decisions',
+    sql: `
+-- His decisions on what AI Edit chose (src/analytics/edit-learning.js): a point he changed after the
+-- storyboard, a storyboard he approved, a take he switched, words he cut or kept, a chat request.
+-- The next storyboard's prompt learns from them.
+CREATE TABLE edit_decisions (
+  id TEXT PRIMARY KEY,
+  content_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  detail_json TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL
+);
+CREATE INDEX idx_edit_decisions_kind ON edit_decisions(kind, created_at);
+`,
+  },
 ];

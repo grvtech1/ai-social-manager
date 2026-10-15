@@ -51,7 +51,7 @@ test('joinTakes: parts of two takes become one upright 30 fps clip as long as th
     assert.equal(lookDiff(la.look, la.look), 0);
     assert.ok(lookDiff(la.look, lb.look) > 0.3);
     assert.equal(la.clipped, false);
-    assert.equal(lookDiff(null, lb.look), 0.5);
+    assert.equal(lookDiff(null, lb.look), 0.2);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

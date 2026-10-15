@@ -2,8 +2,8 @@
 
 The edit is planned before you record, not after (the AI Edit plan, `AI-PopUp-review/87-PLAN`): the
 AI makes decisions, the app's engine makes the pixels, machine checks run after every step, and you
-approve. This page covers what is built: **before recording** (stages 1–3) and **joining your
-takes** (stage 4).
+approve. Built: before recording (stages 1–3), joining your takes (4), the Facebook version (5, 7),
+changes in words and quicker re-renders (6), and learning from your decisions and numbers (7).
 
 Studio → a video → **AI Edit** (the tab opens by itself until the video is rendered).
 
@@ -127,8 +127,8 @@ one file are fine too) — and add the files under **AI Edit → Takes** (tick t
    not) are measured too.
 2. **Choose the best takes.** Every attempt at every point is found in every take — a false start
    ("Claude ne police ko… sorry") does not count, a misheard first or last word right next to the
-   line stays in — and scored from the words alone: all of the line said (55 %), finished (10 %), no
-   filler, repeat, restart or lost thread (20 %), a natural pace (10 %), clean sound (5 %). The best
+   line stays in — and scored from the words alone: all of the line said (45 %), finished (10 %), no
+   filler, repeat, restart or lost thread (30 %), a natural pace (10 %), clean sound (5 %). The best
    attempts are chosen **for the whole video together**: a cut between two takes costs a little
    (more the more the takes differ in framing and light), so it stays in one take unless another is
    clearly better. Then the free Gemini (your AI Edit choice; never on a billed key) may pick
@@ -145,6 +145,19 @@ one file are fine too) — and add the files under **AI Edit → Takes** (tick t
    video's camera clip: the render then does the jump cuts, captions and background as for one
    recording.
 
+## 6 · Change it in words
+
+Under the storyboard: "point 3 full screen", "point 2 pe sirf mera chehra", "last point dobara",
+"hook ko half screen" are understood **without any AI**. Anything else goes to the free Gemini,
+which may only answer with operations from a fixed list (where a point plays, his face only, choose
+a point again, a new scene for a point) — each checked like a storyboard choice (a page is captured
+and its lines found first). Only the storyboard changes, never what you say. A request runs as a
+job (it may capture a page), so it starts from the laptop.
+
+**Only what changed is made again.** Page and motion clips are kept between renders, keyed by
+everything that shapes them (the page, the lines, the card, your word times, the frame): a
+re-render after one point changed copies the other points' clips.
+
 ## 7 · The Facebook version
 
 A video longer than a Facebook Reel (90 s) gets a **Facebook version** right after its render (on
@@ -152,6 +165,37 @@ the laptop, also for cloud renders), when Facebook is one of your platforms: the
 Facebook cut — planned with the render's real lengths — cut out of the finished video at their
 edges and joined. YouTube and Instagram get the whole video; Facebook gets this one (Studio shows
 both). QC `facebook.version` says whether it is there.
+
+## 8 · Learning from your decisions and your numbers
+
+Every change you make to what AI Edit chose is kept (`edit_decisions`): a point you changed after
+the storyboard (from what, to what, half or full), a storyboard you approved, a take you switched,
+the added words you cut or kept, a chat request. The next storyboard's prompt gets at most eight
+**standing preferences**:
+
+- your brand rules (Setup → Brand memory: Always / Never);
+- your repeated decisions — two or more of the same make a rule ("He replaced a big value card with
+  his face 3 times: choose his face…", "He shows real pages full screen");
+- your numbers — YouTube's retention curve of each published video laid over its points: when a
+  kind of point (a real page, a card) lost viewers clearly faster or slower than your face, over at
+  least two videos and three points, it becomes a rule. The hook's own drop is left out (it is about
+  the hook, not its kind).
+
+The take review gets the same preferences.
+
+## More QC
+
+- `facts.onscreen` — a sourced fact said over a stock or AI clip shows no source on screen.
+- `recording.quality` — with the studio background, a shirt close in colour to the wall (the
+  cut-out may show at the edges): use the original room for that video.
+
+## Not built (yet)
+
+- Whether your eyes are on the lens (needs a face-landmark model).
+- A 540×960 fast preview of the whole video (page and card previews show three frames; the clip
+  cache makes a re-render after a small change quicker).
+- Forced alignment with a separate alignment model (the script is Whisper's prompt, and the attempt
+  finder matches the script word by word).
 
 ## Code and tests
 
@@ -168,6 +212,9 @@ both). QC `facebook.version` says whether it is there.
 | API | `src/web/api-storyboard.js` | `test/storyboard-api.test.js` |
 | Laptop-only jobs (storyboard; takes transcription) | `src/web/phone.js` `LAPTOP_ONLY_JOBS`, retry in `api-core.js` | `test/laptop-only-jobs.test.js` |
 | Studio tab, teleprompter shot mode | `public/js/views/studio-aiedit.js`, `teleprompter.js` | browser smoke check |
+| Chat changes (rules first, then the AI; job `content.edit_chat`) | `src/content/edit-chat.js`, route in `api-storyboard.js` | `test/edit-chat.test.js` |
+| Page and motion clips kept between renders | `src/media/clip-cache.js` (used by `render.js`) | `test/clip-cache.test.js` |
+| His decisions and the numbers → standing preferences (migration 11: `edit_decisions`) | `src/analytics/edit-learning.js` | `test/edit-learning.test.js` |
 | Facebook version (points of the Facebook cut, cut from the finished video) | `src/media/fb-version.js`, `src/content/fb-version-job.js` (job `content.fb_version`, before QC); publishing in `publisher.js` | `test/fb-version.test.js`, `test/facebook-publishing.test.js` |
 | Studio background: shirt close to the wall | `src/media/matte.js` (measured with the cut-out), `src/qc/recording.js` | `test/recording-advice.test.js` |
 | Takes: attempts and their scores (transcript only) | `src/media/takes.js` | `test/takes.test.js` |

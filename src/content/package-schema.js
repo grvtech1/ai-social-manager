@@ -123,7 +123,7 @@ export const storyboardSchema = z.object({
   scenes: z.array(z.object({
     sceneId: z.string().max(40),
     kind: z.enum(STORY_KINDS),
-    by: z.enum(['ai', 'rules']),
+    by: z.enum(['ai', 'rules', 'owner']),
     why: z.string().max(200),
     notes: z.array(z.string().max(300)).max(8),
   })).max(12),

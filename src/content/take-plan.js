@@ -27,12 +27,13 @@ const brief = (a) => ({ takeId: a.takeId, start: r3(a.start), end: r3(a.end), sc
 const run = (x) => ({ start: r3(x.start), end: r3(x.end), text: truncate(x.text, 200) });
 
 /** The review prompt: each point's line and its best attempts as he said them, with the machine's notes. */
-function reviewPrompts(scenes, picks, takesById) {
+function reviewPrompts(scenes, picks, takesById, preferences = []) {
   const system = [
     'You choose, for each point of a short talking-head video, which recorded attempt of the creator to use. You see only transcripts and machine scores, never the video.',
     UNTRUSTED_RULE,
     'Prefer the attempt that says the whole line and finishes it, without a stumble, a restart, a filler or a correction, at a natural pace. Words he added beyond the script are fine when they add something real (an aside, an example, emphasis); they should go when they are a false start, a correction, a digression or a repeat.',
     'Answer for every point: "pick" (the attempt index), "dropAdded" (indices of the added runs of the picked attempt to leave out; omit to keep all), "why" (one short plain sentence).',
+    ...(preferences.length ? ['THE CREATOR\'S STANDING PREFERENCES (from his earlier decisions)', ...preferences.map((p) => `- ${p}`)] : []),
   ].join('\n');
   const user = scenes.map((s) => {
     const p = picks.find((x) => x.sceneId === s.id);
@@ -52,7 +53,7 @@ function reviewPrompts(scenes, picks, takesById) {
  * takes: [{ id, words, look, sound }] (only takes with a transcript); exclude: { [takeId]: [{ from, to }] };
  * call: an AI structured call (the AI Edit settings), or null for the machine's choice only.
  */
-export async function planTakes({ scenes, takes, exclude = {}, call = null, log = () => {} }) {
+export async function planTakes({ scenes, takes, exclude = {}, call = null, log = () => {}, preferences = [] }) {
   const takesById = Object.fromEntries(takes.map((t) => [t.id, t]));
   const attempts = findAttempts(scenes, takes);
   const framing = (a, b) => lookDiff(takesById[a]?.look, takesById[b]?.look);
@@ -61,7 +62,7 @@ export async function planTakes({ scenes, takes, exclude = {}, call = null, log 
   let by = 'machine';
   if (call && picks.some((p) => p.attempt)) {
     try {
-      const { system, user } = reviewPrompts(scenes, picks, takesById);
+      const { system, user } = reviewPrompts(scenes, picks, takesById, preferences);
       const res = await call({ task: 'take_review', system, user, schema: reviewSchema, schemaName: 'take-review.v1' });
       review = new Map(res.data.points.map((p) => [p.sceneId, p]));
       by = `ai:${res.provider}/${res.model}`;

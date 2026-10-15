@@ -18,6 +18,8 @@ import { findPhrase } from '../media/page-text.js';
 import { findTarget } from '../media/page-typing.js';
 import { stockCredit } from '../media/stock.js';
 import { editAiSettings } from '../ai/edit-ai.js';
+import { editPreferences, pointKind, recordDecision } from '../analytics/edit-learning.js';
+import { getBrandMemory } from '../core/settings.js';
 import { structuredCall } from '../ai/llm.js';
 import { listModels as liveModels } from '../ai/models.js';
 import { planStoryboard, QUOTE_MAX, QUOTE_SHARE } from '../scripting/storyboard.js';
@@ -84,7 +86,7 @@ async function captureWhenFree(capture, args) {
 }
 
 /** A page choice with its capture: the lines on it kept, the typing field and the button found. */
-async function resolvePage({ db, pkg, contentId, capture, log, evidenceById }, choice) {
+export async function resolvePage({ db, pkg, contentId, capture, log, evidenceById }, choice) {
   const source = pkg.sources.find((s) => s.id === choice.page.sourceId);
   const text = sourceText(evidenceById[source.evidenceId]);
   const point = pkg.scenes.findIndex((s) => s.id === choice.sceneId) + 1;
@@ -131,14 +133,16 @@ const countKinds = (choices) => Object.entries(choices.reduce((acc, c) => ({ ...
  * `capture`, `call` and `listModels` are the page capture, the AI call and the model list (tests
  * pass their own). Returns { versionNo, by, model, kinds, pagesToCheck, aiError }.
  */
-export async function makeStoryboard({ db, secrets, settings, contentId, jobId = null, log = () => {}, capture = capturePageAsset, call = structuredCall, listModels = liveModels, preferences = [] }) {
+export async function makeStoryboard({ db, secrets, settings, contentId, jobId = null, log = () => {}, capture = capturePageAsset, call = structuredCall, listModels = liveModels, preferences = null }) {
   const pkg = editablePackage(db, contentId);
   const startVersion = currentVersion(db, contentId).id;
   const evidence = evidenceByIds(db, pkg.sources.map((s) => s.evidenceId).filter(Boolean));
   const evidenceById = Object.fromEntries(evidence.map((e) => [e.id, e]));
   const ai = await editAiSettings({ settings, secrets, listModels });
   log(`storyboard by ${ai.source}${ai.model ? ` (${ai.model})` : ''}`);
-  const plan = await planStoryboard({ pkg, evidence, settings: ai.settings, preferences, log, call: ai.none ? null : (a) => call({ db, secrets, settings: ai.settings, jobId, contentId, ...a }) });
+  const learned = preferences ?? editPreferences(db, getBrandMemory(db));
+  if (learned.length) log(`storyboard follows ${learned.length} standing preference(s) from his decisions and numbers`);
+  const plan = await planStoryboard({ pkg, evidence, settings: ai.settings, preferences: learned, log, call: ai.none ? null : (a) => call({ db, secrets, settings: ai.settings, jobId, contentId, ...a }) });
   const choices = [];
   for (const choice of plan.scenes) choices.push(choice.kind === 'page' ? await resolvePage({ db, pkg, contentId, capture, log, evidenceById }, choice) : choice);
   const withChoices = choices.reduce(applyChoice, pkg);
@@ -170,5 +174,6 @@ export function approveStoryboard(db, settings, contentId) {
   if (unchecked.length) throw invalid(`Look over the captured page${unchecked.length > 1 ? 's' : ''} first (no private person's name, email, phone number or face readable): ${unchecked.map((a) => a.original_name).join(', ')}`);
   const leaky = pkg.scenes.findIndex((s) => s.broll?.kind === 'motion' && privateDetail(JSON.stringify(s.broll.motion)));
   if (leaky >= 0) throw invalid(`Point ${leaky + 1}'s card shows a ${privateDetail(JSON.stringify(pkg.scenes[leaky].broll.motion))}: change it first`);
+  recordDecision(db, contentId, 'storyboard.approve', { kinds: pkg.scenes.map(pointKind), changedByHim: pkg.storyboard.scenes.filter((s) => s.by === 'owner' || s.kind !== pointKind(pkg.scenes.find((x) => x.id === s.sceneId))).length });
   return saveAndRender(db, settings, contentId, { ...pkg, storyboard: { ...pkg.storyboard, approvedAt: nowIso() } }, 'Storyboard approved');
 }

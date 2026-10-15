@@ -93,6 +93,11 @@ export function contentChecks(pkg, { settings, evidence = [], now = new Date() }
   // Figures and dates in the sources' own words, sources agreeing on dates, quote cards word for word.
   out.push(...proofChecks(pkg, evidence, check));
 
+  // A sourced fact said over a stock or AI clip shows no source on screen (a page, a quote card or a card does).
+  const factualIds = new Set(factual.map((c) => c.id));
+  const bare = pkg.scenes.map((s, i) => ({ s, n: i + 1 })).filter(({ s }) => s.claimIds.some((id) => factualIds.has(id)) && ['stock', 'ai'].includes(s.broll?.kind));
+  if (factual.length) out.push(bare.length ? check('facts.onscreen', 'Accuracy', 'Sourced facts show their source', 'warn', `Point(s) ${bare.map((b) => b.n).join(', ')} state a sourced fact over a ${bare.map((b) => b.s.broll.kind).join('/')} clip, with no source on screen.`, 'Show the source page or a quote card there (Studio → AI Edit), or a card that names it.') : check('facts.onscreen', 'Accuracy', 'Sourced facts show their source', 'pass', 'No sourced fact plays over a stock or AI clip.'));
+
   const unverified = pkg.sources.filter((s) => !s.verifiedAt && pkg.claims.some((c) => c.type !== 'advice' && c.sourceIds.includes(s.id)));
   out.push(unverified.length ? check('sources.verified', 'Accuracy', 'Sources confirmed by a person', 'manual', `Open and confirm these support the claims: ${unverified.map((s) => `${s.id} ${s.url}`).join(' ; ')}`, 'Tick after you have read them.') : check('sources.verified', 'Accuracy', 'Sources confirmed', 'pass', pkg.sources.length ? 'A person confirmed the cited wording on the live page (dates under Sources).' : 'No sources needed (advice only).'));
 

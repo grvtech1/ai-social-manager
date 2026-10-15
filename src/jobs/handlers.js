@@ -33,6 +33,7 @@ import { applyStockPicks, holdIfWaiting } from '../content/presenter-actions.js'
 import { makeStoryboard } from '../content/storyboard-job.js';
 import { joinPlannedTakes, planJoins, transcribeTakes } from '../content/takes-job.js';
 import { fbVersionJob } from '../content/fb-version-job.js';
+import { chatChange } from '../content/edit-chat.js';
 import { REEL_MAX_SECONDS } from '../publishing/facebook.js';
 import { autoPickStock } from '../media/stock.js';
 import { coverJob } from '../media/cover-choice.js';
@@ -129,6 +130,8 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null })
       return r;
     },
 
+    // AI Edit, stage 6: a change he asked for in words ("point 3 full screen").
+    'content.edit_chat': ({ contentId, text }, ctx) => chatChange({ db, secrets, settings: getSettings(), contentId, text, jobId: ctx.job.id, log: ctx.log }),
     'content.fb_version': ({ renderId }, ctx) => fbVersionJob({ db, settings: getSettings(), renderId, log: ctx.log }),
 
     'cloud.dispatch': ({ batchId }, ctx) => dispatchBatch({ db, secrets, settings: getSettings(), batchId, log: ctx.log }),

@@ -1,6 +1,6 @@
 // AI Edit before recording (plan stages 1–3): the script's facts against the sources' own words,
 // the Facebook cut, the storyboard (made by a job, approved here) and the recording card.
-import { mediaUrl, ok } from './http.js';
+import { mediaUrl, ok, readJson } from './http.js';
 import { paths } from '../config.js';
 import { currentVersion } from '../content/store.js';
 import { approveStoryboard } from '../content/storyboard-job.js';
@@ -9,7 +9,8 @@ import { claimProof, dateConflicts, quoteCardProof } from '../scripting/fact-pro
 import { planFbCut } from '../scripting/fb-cut.js';
 import { recordingCard, recordingCardMarkdown } from '../scripting/recording-card.js';
 import { enqueue } from '../jobs/queue.js';
-import { conflict } from '../core/errors.js';
+import { CHAT_MAX } from '../content/edit-chat.js';
+import { conflict, invalid } from '../core/errors.js';
 import { parseJson } from '../core/util.js';
 
 /** A point as the AI Edit tab shows it: its scene now (it may have been changed by hand) and the storyboard's reason. */
@@ -45,6 +46,7 @@ export function registerStoryboard(router, ctx) {
     const pkg = script(id);
     const byId = Object.fromEntries(evidenceByIds(db, pkg.sources.map((s) => s.evidenceId).filter(Boolean)).map((e) => [e.id, e]));
     const job = db.get("SELECT id, status, last_error, result_json, created_at, finished_at FROM jobs WHERE type = 'content.storyboard' AND json_extract(payload_json, '$.contentId') = ? ORDER BY created_at DESC LIMIT 1", id);
+    const chat = db.get("SELECT status, last_error, result_json, payload_json, finished_at, created_at FROM jobs WHERE type = 'content.edit_chat' AND json_extract(payload_json, '$.contentId') = ? ORDER BY created_at DESC LIMIT 1", id);
     ok(res, {
       storyboard: pkg.storyboard ? { madeAt: pkg.storyboard.madeAt, by: pkg.storyboard.by, approvedAt: pkg.storyboard.approvedAt } : null,
       points: pkg.scenes.map((s, i) => pointView(db, pkg, s, i)),
@@ -54,6 +56,7 @@ export function registerStoryboard(router, ctx) {
       // Which model answers is decided when a storyboard is made (Argon when his key lists it): no call here.
       ai: { mode: settings.aiEdit.ai, gemini: secrets.has('gemini_api_key'), billed: settings.ai.gemini?.freeTier === false, lastModel: parseJson(job?.result_json, null)?.model ?? null },
       job: job ? { id: job.id, status: job.status, error: job.last_error, result: parseJson(job.result_json, null), at: job.finished_at ?? job.created_at } : null,
+      chat: chat ? { status: chat.status, error: chat.last_error, text: parseJson(chat.payload_json, {}).text ?? '', result: parseJson(chat.result_json, null), at: chat.finished_at ?? chat.created_at } : null,
     });
   });
 
@@ -62,6 +65,14 @@ export function registerStoryboard(router, ctx) {
     script(id);
     // He is waiting for it: before the background housekeeping (publishing still goes first).
     ok(res, enqueue(db, { type: 'content.storyboard', payload: { contentId: id }, idempotencyKey: `storyboard:${id}`, allowRepeat: true, maxAttempts: 1, priority: 5 }), 202);
+  });
+
+  // A change in his words ("point 3 full screen"): a job, since it may capture a page. One at a time per video.
+  router.post('/api/content/:id/chat', async (req, res, { id }) => {
+    script(id);
+    const text = String((await readJson(req)).text ?? '').replace(/\s+/g, ' ').trim();
+    if (text.length < 3 || text.length > CHAT_MAX) throw invalid(`Write what to change in 3–${CHAT_MAX} letters`);
+    ok(res, enqueue(db, { type: 'content.edit_chat', payload: { contentId: id, text }, idempotencyKey: `chat:${id}`, allowRepeat: true, maxAttempts: 1 }), 202);
   });
 
   router.post('/api/content/:id/storyboard/approve', (req, res, { id }) => ok(res, approveStoryboard(db, getSettings(), id)));

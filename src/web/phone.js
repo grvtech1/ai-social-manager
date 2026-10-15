@@ -165,10 +165,12 @@ const PHONE_BLOCKED = [
   [/^\/api\/content\/[^/]+\/storyboard$/, 'write'],
   // Transcribing takes sends his recordings' sound to Kaggle (or runs the speech model here).
   [/^\/api\/content\/[^/]+\/takes\/transcribe$/, 'write'],
+  // A chat change may capture a page for the point it changes.
+  [/^\/api\/content\/[^/]+\/chat$/, 'write'],
 ];
 
 // Jobs only the laptop may start again (POST /api/jobs/:id/retry): the same reasons as above.
-export const LAPTOP_ONLY_JOBS = new Set(['content.storyboard', 'takes.transcribe']);
+export const LAPTOP_ONLY_JOBS = new Set(['content.storyboard', 'takes.transcribe', 'content.edit_chat']);
 export function phoneBlocked(method, pathname) {
   const write = !['GET', 'HEAD'].includes(method);
   return PHONE_BLOCKED.some(([re, kind]) => re.test(pathname) && (kind === 'any' || (kind === 'write' && write) || (kind === 'delete' && method === 'DELETE')));

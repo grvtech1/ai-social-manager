@@ -18,7 +18,9 @@ const LONG_GAP = 1.2; // seconds of silence inside a line: the thread was lost
 const EDGE_GAP = 0.6;
 // His natural pace in words a second (171 words in about 66 s on 15 Oct ≈ 2.6).
 export const PACE = Object.freeze({ low: 1.9, high: 3.4 });
-export const WEIGHTS = Object.freeze({ coverage: 0.55, ended: 0.1, fluency: 0.2, pace: 0.1, sound: 0.05 });
+// Saying the whole line matters most; a stumble (a filler, a repeat, a lost thread) is plainly heard, so it weighs
+// more than a cut between takes of the same set-up (src/media/take-choice.js).
+export const WEIGHTS = Object.freeze({ coverage: 0.45, ended: 0.1, fluency: 0.3, pace: 0.1, sound: 0.05 });
 
 /** A text's words as compared ({ text, n }); words that are only punctuation are left out. */
 export const scriptTokens = (text) => String(text).split(/\s+/).filter(Boolean).map((t) => ({ text: t, n: normToken(t) })).filter((t) => t.n);
@@ -142,7 +144,7 @@ export function scoreAttempt(attempt, point, said, sound = null) {
   const off = wps < PACE.low ? PACE.low - wps : wps > PACE.high ? wps - PACE.high : 0;
   const pace = Math.max(0, 1 - off / 1.5);
   const added = addedRuns(attempt, said);
-  const fluency = Math.max(0, 1 - 0.25 * fillers - 0.2 * reps - 0.15 * gaps - 0.05 * Math.max(0, extra.length - fillers - added.reduce((t, r) => t + (r.to - r.from + 1), 0)));
+  const fluency = Math.max(0, 1 - 0.3 * fillers - 0.25 * reps - 0.2 * gaps - 0.05 * Math.max(0, extra.length - fillers - added.reduce((t, r) => t + (r.to - r.from + 1), 0)));
   const soundOk = sound?.clipped ? 0.3 : 1;
   const score = WEIGHTS.coverage * coverage + WEIGHTS.ended * (ended ? 1 : 0) + WEIGHTS.fluency * fluency + WEIGHTS.pace * pace + WEIGHTS.sound * soundOk;
   const r3 = (x) => Math.round(x * 1000) / 1000;
