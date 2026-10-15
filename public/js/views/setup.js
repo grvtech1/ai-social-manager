@@ -323,7 +323,7 @@ export async function render(el) {
 
   async function secretsView() {
     const list = await api('GET', '/api/secrets');
-    mount(body, html`<div class="card"><p class="small">Values are encrypted with Windows DPAPI for your Windows account, stored in data/secrets, never shown again, never logged and never exported. Account tokens (YouTube/Instagram) are created by the Connect buttons in Publishing.</p>
+    mount(body, html`<div class="card"><p class="small">Values are encrypted with Windows DPAPI for your Windows account, stored in data/secrets, never shown again, never logged and never exported. Account tokens (YouTube/Instagram/Facebook) are created by the Connect and Paste-a-token buttons in Publishing, never typed here.</p>
       <table><thead><tr><th>Secret</th><th>Status</th><th>Set / replace</th><th></th></tr></thead><tbody>
       ${list.filter((x) => !x.internal).map((x) => html`<tr><td><strong>${x.label}</strong><div class="help">${x.group} · <code>${x.name}</code>${x.hint ? ` — ${x.hint}` : ''}</div></td><td>${x.configured ? html`${badge('pass', 'stored')}<div class="help">${fmtDate(x.updatedAt)} · ${x.scheme}</div>` : badge('', 'not set')}</td>
         <td><input type="password" autocomplete="off" data-secret="${x.name}" placeholder="Paste value"></td><td class="nowrap"><button class="btn sm primary" data-save="${x.name}">Save</button>${x.configured ? html`<button class="btn sm ghost" data-remove="${x.name}">Remove</button>` : ''}</td></tr>`)}
