@@ -156,7 +156,9 @@ export async function importCloudResults({ db, settings, outDir, sent, batchId, 
     fs.mkdirSync(dir, { recursive: true });
     for (const f of files) if (RESULT_FILE.test(f) && fs.existsSync(path.join(src, f))) fs.copyFileSync(path.join(src, f), path.join(dir, f));
     const at = nowIso();
-    const timings = { ...JSON.parse(r.render.timingsJson), cloud: { provider: 'kaggle', batchId, renderSeconds: r.seconds ?? null, ...(r.voiceAi ? { voiceAi: r.voiceAi } : {}) } };
+    // The Facebook version is cut here on the laptop after the import: a cloud result never names one.
+    const { fbVersion: _fromCloud, ...reported } = JSON.parse(r.render.timingsJson);
+    const timings = { ...reported, cloud: { provider: 'kaggle', batchId, renderSeconds: r.seconds ?? null, ...(r.voiceAi ? { voiceAi: r.voiceAi } : {}) } };
     const has = (f) => files.includes(f);
     let outcome;
     try {

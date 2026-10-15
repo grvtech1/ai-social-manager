@@ -120,11 +120,16 @@ one file are fine too) — and add the files under **AI Edit → Takes** (tick t
 
 1. **Transcribe.** With the cloud on (Setup → Cloud, your Kaggle token): Whisper large-v3 on a free Kaggle T4, the
    script as its prompt (so Hinglish comes back as Hindi plus English words), romanised here. Only
-   the sound goes up (16 kHz mono), as a private dataset; the dataset and the notebook are deleted
-   afterwards and the deletion is checked (the tab warns if it could not be confirmed). With the
-   cloud off, this PC's speech engine transcribes (Deepgram when you set it up, else Whisper base —
-   weaker on Hinglish). Each take's look (a tiny grey picture of its middle) and sound (clipped or
-   not) are measured too.
+   the sound goes up (16 kHz mono, the parts you left out of a take silenced first), as a private
+   dataset; the dataset and the notebook are deleted afterwards and the deletion is checked (the tab
+   warns if it could not be confirmed). What a run makes is noted before it is made: a run cut short
+   (a crash, a restart) is deleted and checked later — by the next transcription or Housekeeping,
+   once it is 3 hours old — and "gone" is trusted only while the token is still your account's.
+   With the cloud off, this PC's Whisper base transcribes (weaker on Hinglish); the takes never go
+   to Deepgram or any other service, whatever the caption timing uses. Each take's look (a tiny grey
+   picture of its middle) and sound (clipped or not) are measured too. A take with no words, or one
+   longer than about 20 minutes (3,000 words), is named under the buttons and left out; the others
+   go on. The app reads a video's newest 30 takes.
 2. **Choose the best takes.** Every attempt at every point is found in every take — a false start
    ("Claude ne police ko… sorry") does not count, a misheard first or last word right next to the
    line stays in — and scored from the words alone: all of the line said (45 %), finished (10 %), no
@@ -133,8 +138,10 @@ one file are fine too) — and add the files under **AI Edit → Takes** (tick t
    (more the more the takes differ in framing and light), so it stays in one take unless another is
    clearly better. Then the free Gemini (your AI Edit choice; never on a billed key) may pick
    between a point's best three attempts and say which words you added beyond the script should go —
-   **on the transcripts only, never your face or voice**. Its answer is checked; without it the
-   machine's choice stands and your added words are kept.
+   **on the transcripts only, never your face or voice**, and never an attempt that touches a part
+   you left out. Its answer is checked; without it the machine's choice stands and your added words
+   are kept. The planner reads at most 12,000 words (about an hour of takes). If you change the
+   script while it runs, nothing is saved over your change: choose again.
 3. **Check and change.** Each point plays exactly the chosen part (the video player starts and stops
    there). Switch a point to another attempt; keep or leave out each run of words you added; leave
    out a part of a take for good (a phone call, a mistake: "leave out from … to … s").
@@ -152,7 +159,8 @@ Under the storyboard: "point 3 full screen", "point 2 pe sirf mera chehra", "las
 which may only answer with operations from a fixed list (where a point plays, his face only, choose
 a point again, a new scene for a point) — each checked like a storyboard choice (a page is captured
 and its lines found first). Only the storyboard changes, never what you say. A request runs as a
-job (it may capture a page), so it starts from the laptop.
+job (it may capture a page), so it starts from the laptop. If you change the script while it runs,
+the request is not saved over your change: ask again.
 
 **Only what changed is made again.** Page and motion clips are kept between renders, keyed by
 everything that shapes them (the page, the lines, the card, your word times, the frame): a
@@ -181,7 +189,22 @@ the added words you cut or kept, a chat request. The next storyboard's prompt ge
   least two videos and three points, it becomes a rule. The hook's own drop is left out (it is about
   the hook, not its kind).
 
-The take review gets the same preferences.
+The take review gets the same preferences. Your brand rules keep at least four places; the rest go
+to what your decisions and numbers taught, so a long brand list never crowds them out.
+
+## What leaves this PC for AI Edit
+
+Operations → Data flows lists every one (and says which are on):
+
+- **Take transcription (Kaggle)**, only with the cloud on: the sound of the takes (never the
+  picture) and the script as Whisper's prompt, deleted afterwards and checked. The notebook installs
+  faster-whisper (kept below version 2) from PyPI on Kaggle's machine: a package published there
+  runs next to the sound for the few minutes of the run.
+- **Free Gemini** (storyboard, take review, chat): the script, its sources' saved text, the takes'
+  transcripts (words only) and your chat requests. On the unpaid tier Google may use what it
+  receives to improve its products: nothing private belongs in a script or a request. It is never
+  called on a Gemini key with billing on.
+- Page captures fetch the public pages the storyboard names (see section 3).
 
 ## More QC
 
@@ -220,7 +243,7 @@ The take review gets the same preferences.
 | Takes: attempts and their scores (transcript only) | `src/media/takes.js` | `test/takes.test.js` |
 | Takes chosen together, cuts between words, the joined words | `src/media/take-choice.js` | `test/takes.test.js` |
 | A take's look and sound; the join (exact seeks, HDR to SDR, 12 ms fades) | `src/media/take-measure.js`, `src/media/assemble.js` | `test/assemble.test.js` |
-| Transcribing on Kaggle (sound only, cleanup checked) | `src/cloud/asr-kaggle.js`, `src/cloud/kaggle-cleanup.js` (CLI: `scripts/creator/transcribe.mjs`) | `test/takes-job.test.js` |
+| Transcribing on Kaggle (sound only, left-out parts silenced, cleanup checked, runs cut short swept by `ops.prune`) | `src/cloud/asr-kaggle.js`, `src/cloud/kaggle-cleanup.js` (CLI: `scripts/creator/transcribe.mjs`), `sweepAsrLeftovers` in `src/content/takes-job.js` | `test/kaggle-asr.test.js`, `test/takes-job.test.js` |
 | Takes plan (AI review on transcripts) and jobs `takes.transcribe` / `takes.plan` / `takes.join` | `src/content/take-plan.js`, `src/content/takes-job.js` | `test/takes-job.test.js` |
 | Takes API and section | `src/web/api-takes.js`, `public/js/views/studio-takes.js` | `test/api-takes.test.js`, browser smoke check |
 

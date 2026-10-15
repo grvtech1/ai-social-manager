@@ -14,7 +14,8 @@ function jobLine(jobs) {
   const failed = Object.entries(jobs).filter(([, j]) => j?.status === 'failed');
   return html`${running.map(([k]) => html`<div class="alert info small"><span>${JOB_LABEL[k]}… (it carries on in the background)</span></div>`)}
     ${failed.map(([k, j]) => html`<div class="alert danger small"><span>${JOB_LABEL[k]} failed: ${j.error}</span></div>`)}
-    ${jobs.transcribe?.result?.cleanup && !jobs.transcribe.result.cleanup.allVerified ? html`<div class="alert warn small"><span>The Kaggle copy of the sound could not be confirmed deleted: ${jobs.transcribe.result.cleanup.pending.join(' · ')}</span></div>` : ''}`;
+    ${jobs.transcribe?.result?.notKept?.length ? html`<div class="alert warn small"><span>Not transcribed: ${jobs.transcribe.result.notKept.join(' · ')}</span></div>` : ''}
+    ${jobs.transcribe?.result?.cleanup && !jobs.transcribe.result.cleanup.allVerified ? html`<div class="alert warn small"><span>The Kaggle copy of the sound is not confirmed deleted yet (the app checks again in a few hours): ${jobs.transcribe.result.cleanup.pending.join(' · ')}</span></div>` : ''}`;
 }
 
 function takeRow(t) {
@@ -53,6 +54,7 @@ export async function mountTakes(el, d, refresh) {
       <label class="check small"><input type="checkbox" data-consent><span>These are takes of me</span></label>
       <button class="btn" data-upload type="button">Add takes</button><span class="muted" data-progress></span></div>
     ${t.takes.length ? html`<ol class="small">${t.takes.map(takeRow)}</ol>` : html`<p class="small muted">No takes yet.</p>`}
+    ${t.total > t.maxTakes ? html`<div class="alert warn small"><span>This video has ${t.total} takes; the app reads the newest ${t.maxTakes}. Older ones are left out.</span></div>` : ''}
     ${jobLine(t.jobs)}
     <div class="row">
       <button class="btn" data-run="transcribe" type="button" ${!untranscribed || busy ? 'disabled' : ''} title="${t.kaggle ? 'Whisper large-v3 on a free Kaggle T4: only the sound goes up, deleted afterwards' : 'The cloud is off (Setup → Cloud): this PC transcribes (weaker on Hinglish)'}">Transcribe ${untranscribed ? `(${untranscribed})` : ''}${t.kaggle ? ' on Kaggle' : ' on this PC'}</button>

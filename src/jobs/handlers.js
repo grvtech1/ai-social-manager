@@ -31,7 +31,8 @@ import { regenerateScene } from '../scripting/variants.js';
 import { createMonthlyRecap } from '../research/recap.js';
 import { applyStockPicks, holdIfWaiting } from '../content/presenter-actions.js';
 import { makeStoryboard } from '../content/storyboard-job.js';
-import { joinPlannedTakes, planJoins, transcribeTakes } from '../content/takes-job.js';
+import { joinPlannedTakes, planJoins, sweepAsrLeftovers, transcribeTakes } from '../content/takes-job.js';
+import { createKaggleClient } from '../cloud/kaggle.js';
 import { fbVersionJob } from '../content/fb-version-job.js';
 import { chatChange } from '../content/edit-chat.js';
 import { REEL_MAX_SECONDS } from '../publishing/facebook.js';
@@ -187,7 +188,18 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null })
       if (!drill.ok) ctx.log(`backup drill failed: ${drill.problem}`, null, 'error');
       return { ...made, drill };
     },
-    'ops.prune': () => ({ ...pruneRenders(db, { olderThanDays: getSettings().backup.pruneRendersAfterDays }), ...pruneLogsAndExports({ db }) }),
+    'ops.prune': async (p, ctx) => {
+      const pruned = { ...pruneRenders(db, { olderThanDays: getSettings().backup.pruneRendersAfterDays }), ...pruneLogsAndExports({ db }) };
+      if (!cloudConfigured(getSettings(), secrets)) return pruned;
+      // Kaggle transcriptions cut short: their leftovers are deleted and checked here too (a Kaggle problem never fails the prune).
+      try {
+        const kaggle = createKaggleClient({ token: await secrets.get('kaggle_api_token'), timeoutMs: 120_000 });
+        return { ...pruned, asrLeftovers: await sweepAsrLeftovers({ db, kaggle, log: ctx.log }) };
+      } catch (err) {
+        ctx.log(`Kaggle leftovers not checked: ${err.message}`, null, 'warn');
+        return { ...pruned, asrLeftovers: { error: err.message } };
+      }
+    },
     'export.weekly_bundle': () => buildWeeklyBundle({ db, settings: getSettings() }),
 
     'accounts.refresh': async (p, ctx) => {

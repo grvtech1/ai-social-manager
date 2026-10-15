@@ -11,7 +11,9 @@ import { paths } from '../src/config.js';
 import { addVersion, createContentItem, currentVersion } from '../src/content/store.js';
 import { packageFromIdea } from '../src/scripting/template.js';
 import { getIdea } from '../src/research/ideas.js';
-import { joinPlannedTakes, planJoins, takesOf, transcribeTakes } from '../src/content/takes-job.js';
+import { MAX_TAKES, hearOnPc, joinPlannedTakes, planJoins, sweepAsrLeftovers, takeCount, takesOf, transcribeTakes } from '../src/content/takes-job.js';
+import { AppError } from '../src/core/errors.js';
+import { createHandlers } from '../src/jobs/handlers.js';
 import { savedTranscript } from '../src/media/transcript.js';
 import { ffmpeg, ffmpegVersion, probe } from '../src/media/ffmpeg.js';
 import { newId, nowIso } from '../src/core/util.js';
@@ -102,4 +104,129 @@ test('planJoins and joinPlannedTakes: the AI review is checked, the plan saved; 
   assert.ok(tr.words.at(-1).end <= joined.seconds + 0.01);
   const pkg = currentVersion(db, item.id).package;
   assert.deepEqual([pkg.presenter.mode, pkg.presenter.assetId], ['camera', joined.assetId]);
+});
+
+/** A Kaggle account holding `items` (slugs); a lookup of a missing one answers 403, as Kaggle does. */
+const kaggleWith = (items, who = 'grv') => {
+  const look = (slug) => {
+    if (!items.has(slug)) throw new AppError('kaggle_auth', 'Kaggle refused the request (403)');
+  };
+  return {
+    whoami: async () => who,
+    datasetStatus: async ({ slug }) => { look(slug); return 'READY'; },
+    kernelStatus: async ({ slug }) => { look(slug); return { status: 'complete' }; },
+    deleteDataset: async ({ slug }) => { items.delete(slug); },
+    deleteKernel: async ({ slug }) => { items.delete(slug); },
+  };
+};
+
+test('a Kaggle run cut short stays noted; the sweep deletes and checks it once no run can still be going, and only for the same account', { skip: !ffmpegVersion() && 'FFmpeg not installed' }, async () => {
+  const { db, settings, item, takes } = await setup();
+  const note = { owner: 'grv', dataset: 'asm-asr-old', notebook: 'asm-asr-run-old', at: new Date().toISOString() };
+  const asr = async ({ track }) => {
+    track(note);
+    return { results: KAGGLE_RESULTS(takes), cleanup: { allVerified: false, pending: ['Kaggle dataset grv/asm-asr-old: could not check'] } };
+  };
+  const r = await transcribeTakes({ db, secrets: { has: () => false }, settings, contentId: item.id, kaggleClient: kaggleWith(new Set()), asr });
+  assert.deepEqual([r.transcribed, r.cleanup.allVerified], [2, false]);
+  const items = new Set([note.dataset, note.notebook]);
+  assert.deepEqual(await sweepAsrLeftovers({ db, kaggle: kaggleWith(items) }), { checked: 0, cleaned: 0, left: 1 }, 'too new: a run may still be going');
+  const later = Date.now() + 4 * 3600_000;
+  const warned = [];
+  assert.deepEqual(await sweepAsrLeftovers({ db, kaggle: kaggleWith(items, 'someone'), now: later, log: (m) => warned.push(m) }), { checked: 1, cleaned: 0, left: 1 });
+  assert.equal(items.size, 2, "another account's token deletes nothing");
+  assert.match(warned[0], /still to delete/);
+  assert.deepEqual(await sweepAsrLeftovers({ db, kaggle: kaggleWith(items), now: later }), { checked: 1, cleaned: 1, left: 0 });
+  assert.equal(items.size, 0);
+});
+
+test('Housekeeping (ops.prune) also sweeps Kaggle leftovers when the cloud is on; a Kaggle problem never fails the prune', async () => {
+  const db = freshDb();
+  const settings = settingsFor(db, { cloud: { enabled: true } });
+  const ctx = { log: () => {}, job: { id: 'j1' }, heartbeat: () => {} };
+  const prune = (secrets) => createHandlers({ db, secrets, getSettings: () => settings })['ops.prune']({}, ctx);
+  const off = await prune({ has: () => false, get: async () => null });
+  assert.equal(off.asrLeftovers, undefined, 'no token: Kaggle is not asked');
+  // Nothing noted: no Kaggle call is made at all.
+  assert.deepEqual((await prune({ has: (n) => n === 'kaggle_api_token', get: async () => 'KGAT_test' })).asrLeftovers, { checked: 0, cleaned: 0, left: 0 });
+  const broken = await prune({ has: (n) => n === 'kaggle_api_token', get: async () => null });
+  assert.match(broken.asrLeftovers.error, /No Kaggle API token/);
+  assert.equal(typeof broken.removedRenders, 'number', 'the prune itself still reports');
+  db.close();
+});
+
+test('transcribeTakes: a take with no words is named, not a failed job; words heard past the picture are cut to it', { skip: !ffmpegVersion() && 'FFmpeg not installed' }, async () => {
+  const { db, settings, item, takes } = await setup();
+  const late = [{ w: ' end', s: 5.8, e: 6.6, p: 0.9 }, { w: ' after', s: 6.7, e: 7, p: 0.9 }];
+  const asr = async () => ({ results: { [takes[0].id]: { hindi: { words: [] } }, [takes[1].id]: { hindi: { words: [...whisper('July 18 ko test mein ye hua', 0.5), ...late] } } }, cleanup: null });
+  const r = await transcribeTakes({ db, secrets: { has: () => false }, settings, contentId: item.id, kaggleClient: {}, asr });
+  assert.equal(r.transcribed, 1);
+  assert.deepEqual(r.notKept, ['take-A.mp4: no words were heard']);
+  const b = takesOf(db, item.id)[1];
+  const words = savedTranscript(b).words;
+  assert.equal(words.at(-1).text, 'end', 'a word starting after the picture is dropped');
+  assert.ok(words.at(-1).end <= b.meta.takeLook.seconds + 1e-9);
+});
+
+test('hearOnPc: the takes\' sound stays on this PC (Whisper) even when caption timing uses Deepgram', { skip: !ffmpegVersion() && 'FFmpeg not installed' }, async () => {
+  const { db, settings, item } = await setup();
+  const take = takesOf(db, item.id)[0];
+  const deepgram = { ...settings, production: { ...settings.production, timing: { ...settings.production.timing, method: 'deepgram' } } };
+  const seen = [];
+  const hearing = async (a) => {
+    seen.push({ method: a.settings.production.timing.method, secrets: a.secrets, wav: fs.existsSync(a.wav) });
+    return { heard: { words: [{ text: 'क्लाउड', start: 0.4, end: 0.7 }, { text: ',', start: 0.7, end: 0.8 }], engine: 'Whisper base' } };
+  };
+  const heard = await hearOnPc({ take: { ...take, meta: { ...take.meta, exclude: [{ from: 1, to: 2 }] } }, pkg: currentVersion(db, item.id).package, settings: deepgram, log: () => {}, hearing });
+  assert.deepEqual(seen, [{ method: 'whisper', secrets: null, wav: true }]);
+  assert.deepEqual(heard.words.map((w) => w.text), ['klaud']);
+});
+
+/** A video with a script and no recordings (no FFmpeg needed). */
+function scriptOnly() {
+  const db = freshDb();
+  const settings = settingsFor(db, { production: { voice: { provider: 'upload' } } });
+  const item = createContentItem(db, { title: 'Takes', series: 'ai-in-30', pillar: 'news' });
+  const base = packageFromIdea(getIdea('token-basics'), settings);
+  const scenes = LINES.map((narration, i) => {
+    const { beats: _b, delivery: _d, ...s } = base.scenes[i];
+    return { ...s, id: ['hook', 'ctx', 'cta'][i], role: ['hook', 'context', 'cta'][i], narration, claimIds: [] };
+  });
+  addVersion(db, item.id, { ...base, scenes, claims: [], hooks: base.hooks.map((h) => ({ ...h, text: LINES[0] })) }, { createdBy: 'test' });
+  return { db, settings, item };
+}
+
+const addTake = (db, contentId, id, createdAt, meta = {}) => db.run("INSERT INTO assets (id, kind, path, original_name, sha256, origin, usage_rights, platforms_allowed_json, voice_consent, content_id, created_at, meta_json) VALUES (?, 'take_video', ?, ?, 'x', 'user_upload', 'owned', '[]', 1, ?, ?, ?)",
+  id, `${id}.mp4`, `${id}.mp4`, contentId, createdAt, JSON.stringify(meta));
+
+test('takesOf: the newest takes (at most 30), oldest first; takeCount counts them all', () => {
+  const { db, item } = scriptOnly();
+  for (let i = 0; i < MAX_TAKES + 2; i += 1) addTake(db, item.id, `ast_${String(i).padStart(2, '0')}`, new Date(Date.UTC(2026, 9, 15, 10, 0, i)).toISOString());
+  const takes = takesOf(db, item.id);
+  assert.equal(takes.length, MAX_TAKES);
+  assert.deepEqual([takes[0].id, takes.at(-1).id], ['ast_02', `ast_${MAX_TAKES + 1}`]);
+  assert.equal(takeCount(db, item.id), MAX_TAKES + 2);
+});
+
+test('planJoins: more words than the planner reads is refused with what to do; a script changed while it ran is never saved over', async () => {
+  const { db, settings, item } = scriptOnly();
+  const words = (n) => Array.from({ length: n }, (_, i) => ({ text: 'haan', start: i * 0.4, end: i * 0.4 + 0.3 }));
+  for (let i = 0; i < 5; i += 1) addTake(db, item.id, `ast_w${i}`, new Date(Date.UTC(2026, 9, 15, 10, 0, i)).toISOString(), { transcript: { source: 'test', method: 'asr', words: words(2500) } });
+  const none = { has: () => false };
+  await assert.rejects(planJoins({ db, secrets: none, settings, contentId: item.id }), /12500 words; the app reads at most 12000/);
+
+  const two = scriptOnly();
+  const said = [...LINES[0].split(' '), ...LINES[1].split(' '), ...LINES[2].split(' ')].map((text, i) => ({ text, start: i * 0.4, end: i * 0.4 + 0.3 }));
+  addTake(two.db, two.item.id, 'ast_t1', nowIso(), { transcript: { source: 'test', method: 'asr', words: said } });
+  const keyed = { has: (n) => n === 'gemini_api_key', get: async () => 'k' };
+  // He edits the script while the AI reviews the takes.
+  const call = async ({ schema }) => {
+    const pkg = currentVersion(two.db, two.item.id).package;
+    addVersion(two.db, two.item.id, { ...pkg, scenes: pkg.scenes.map((s, i) => (i === 0 ? { ...s, narration: `${s.narration} aaj` } : s)) }, { createdBy: 'owner' });
+    return { provider: 'gemini', model: 'gemini-3.8-flash', usd: 0, data: schema.parse({ points: [] }) };
+  };
+  await assert.rejects(planJoins({ db: two.db, secrets: keyed, settings: two.settings, contentId: two.item.id, call, listModels: async () => ({ source: 'built-in', models: [] }) }), /changed while the takes were being chosen/);
+  const pkg = currentVersion(two.db, two.item.id).package;
+  assert.equal(pkg.takePlan, undefined, 'no plan saved over his edit');
+  assert.match(pkg.scenes[0].narration, / aaj$/, 'his edit stands');
 });

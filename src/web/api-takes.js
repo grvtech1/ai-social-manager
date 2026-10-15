@@ -6,7 +6,7 @@ import { mediaUrl, ok, readJson } from './http.js';
 import { paths } from '../config.js';
 import { addVersion, currentVersion } from '../content/store.js';
 import { editablePackage } from '../content/presenter-actions.js';
-import { TAKE_KIND, takesOf } from '../content/takes-job.js';
+import { MAX_TAKES, TAKE_KIND, takeCount, takesOf } from '../content/takes-job.js';
 import { savedTranscript } from '../media/transcript.js';
 import { enqueue } from '../jobs/queue.js';
 import { cloudConfigured } from '../cloud/batches.js';
@@ -36,6 +36,17 @@ export function switchAttempt(point, use) {
   return { ...point, takeId: chosen.takeId, start: chosen.start, end: chosen.end, score: chosen.score, why: 'Chosen by you.', added: chosen.added, drop: [], alternatives: all.filter((a) => a !== chosen) };
 }
 
+/**
+ * The parts of a take to leave out, checked: [{ from, to }] seconds on the take's clock, each a real
+ * time to a later one inside the take (`length`: its seconds, Infinity before it is measured).
+ */
+export function excludeRanges(body, length = Infinity) {
+  const ranges = (Array.isArray(body?.ranges) ? body.ranges : []).map((r) => ({ from: Number(r?.from), to: Number(r?.to) }));
+  if (ranges.length > MAX_EXCLUDE) throw invalid(`At most ${MAX_EXCLUDE} parts to leave out`);
+  if (ranges.some((r) => !Number.isFinite(r.from) || !Number.isFinite(r.to) || r.from < 0 || !(r.to > r.from) || r.to > length + 0.5)) throw invalid('A part to leave out runs from a time to a later one, inside the take');
+  return ranges;
+}
+
 /** A point with the runs he added split into the ones to leave out (`drop`) and the ones kept. */
 export function dropRuns(point, drop) {
   const runs = [...point.added, ...point.drop];
@@ -59,6 +70,8 @@ export function registerTakes(router, ctx) {
     }));
     ok(res, {
       takes: takesOf(db, id).map(takeView),
+      total: takeCount(db, id),
+      maxTakes: MAX_TAKES,
       plan: pkg.takePlan ?? null,
       lines: pkg.scenes.map((s, i) => ({ n: i + 1, sceneId: s.id, role: s.role, narration: s.narration })),
       joined: joined ? { assetId: presenter.id, madeAt: joined.madeAt, parts: joined.segments.length } : null,
@@ -78,18 +91,18 @@ export function registerTakes(router, ctx) {
 
   // He changes one point: another attempt, or which of the words he added stay.
   router.put('/api/content/:id/takes/plan/:sceneId', async (req, res, { id, sceneId }) => {
+    const b = await readJson(req);
     const pkg = editablePackage(db, id);
     if (!pkg.takePlan) throw invalid('Plan the takes first');
-    const b = await readJson(req);
     const point = pkg.takePlan.points.find((p) => p.sceneId === sceneId);
     if (!point) throw notFound('Point');
     let next = point;
     if (b.use) next = switchAttempt(next, { takeId: String(b.use.takeId ?? ''), start: Number(b.use.start), end: Number(b.use.end) });
     if (Array.isArray(b.drop)) next = dropRuns(next, b.drop.slice(0, 10).map((d) => ({ start: Number(d.start), end: Number(d.end) })));
     const plan = { ...pkg.takePlan, points: pkg.takePlan.points.map((p) => (p.sceneId === sceneId ? next : p)) };
+    const v = addVersion(db, id, { ...pkg, takePlan: plan }, { createdBy: 'owner', note: `Takes: point ${pkg.scenes.findIndex((s) => s.id === sceneId) + 1} changed`, actor: 'owner' });
     if (b.use) recordDecision(db, id, 'takes.switch', { fromScore: point.score, toScore: next.score, sameTake: point.takeId === next.takeId });
     if (Array.isArray(b.drop)) recordDecision(db, id, 'takes.drop', { dropped: next.drop.length, kept: next.added.length });
-    const v = addVersion(db, id, { ...pkg, takePlan: plan }, { createdBy: 'owner', note: `Takes: point ${pkg.scenes.findIndex((s) => s.id === sceneId) + 1} changed`, actor: 'owner' });
     ok(res, { versionNo: v.version_no, point: next });
   });
 
@@ -99,10 +112,7 @@ export function registerTakes(router, ctx) {
     if (!a || a.kind !== TAKE_KIND) throw notFound('Take');
     const b = await readJson(req);
     const meta = parseJson(a.meta_json, {});
-    const length = meta.takeLook?.seconds ?? Infinity;
-    const ranges = (Array.isArray(b.ranges) ? b.ranges : []).map((r) => ({ from: Number(r.from), to: Number(r.to) }));
-    if (ranges.length > MAX_EXCLUDE) throw invalid(`At most ${MAX_EXCLUDE} parts to leave out`);
-    if (ranges.some((r) => !(r.from >= 0) || !(r.to > r.from) || r.to > length + 0.5)) throw invalid('A part to leave out runs from a time to a later one, inside the take');
+    const ranges = excludeRanges(b, meta.takeLook?.seconds ?? Infinity);
     db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ ...meta, exclude: ranges }), id);
     db.audit('owner', 'take.exclude', id, { ranges: ranges.length });
     ok(res, { id, exclude: ranges });

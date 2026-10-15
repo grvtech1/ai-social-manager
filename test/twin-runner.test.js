@@ -240,6 +240,7 @@ test('a crash during upload is a failure with nothing left to clean up and the r
 test('cleanup receipts (also used by inspect/transcribe): a kept notebook or an unconfirmed delete stays pending', async () => {
   const { cleanupKaggle } = await import('../scripts/creator/kaggle-cleanup.mjs');
   const flaky = {
+    whoami: async () => 'o', // a "gone" is trusted only for the token's own account
     deleteDataset: async () => {},
     datasetStatus: async () => { throw Object.assign(new Error('socket hang up'), { retryable: true }); },
     deleteKernel: async () => { throw new Error('should not be called when kept'); },

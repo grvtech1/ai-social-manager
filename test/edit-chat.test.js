@@ -65,8 +65,37 @@ test('the AI\'s operations are checked: a card with a date no source gives is re
   assert.equal(currentVersion(db, item.id).package.scenes.find((s) => s.id === 'opinion').broll.motion.type, 'access');
 });
 
+test('a script he changed while the AI answered is never saved over: the chat asks to be asked again, and keeps no decision', async () => {
+  const { db, settings, item } = setup();
+  const keyed = { has: (n) => n === 'gemini_api_key', get: async () => 'k' };
+  const call = async ({ schema }) => {
+    const pkg = currentVersion(db, item.id).package;
+    addVersion(db, item.id, { ...pkg, scenes: pkg.scenes.map((s) => (s.id === 'hook' ? { ...s, narration: `${s.narration} Sach mein.` } : s)) }, { createdBy: 'owner' });
+    return { provider: 'gemini', model: 'gemini-3.8-flash', usd: 0, data: schema.parse({ ops: [{ op: 'show', sceneId: 'when', show: 'full' }], reply: 'Done.' }) };
+  };
+  await assert.rejects(chatChange({ db, secrets: keyed, settings, contentId: item.id, text: 'date wala point bada dikhao please', call, listModels: async () => ({ source: 'built-in', models: [] }) }), /changed while your change was being made/);
+  const pkg = currentVersion(db, item.id).package;
+  assert.match(pkg.scenes.find((s) => s.id === 'hook').narration, /Sach mein\.$/, 'his edit stands');
+  assert.equal(pkg.scenes.find((s) => s.id === 'when').layout, 'split', 'the chat change was not saved');
+  assert.equal(db.get("SELECT COUNT(*) AS n FROM edit_decisions WHERE kind = 'chat'").n, 0);
+});
+
 test('without a free Gemini key, a request the rules do not understand says how to put it', async () => {
   const { db, settings, item } = setup();
   await assert.rejects(chatChange({ db, secrets: { has: () => false }, settings, contentId: item.id, text: 'make it feel more exciting', call: noAi }), /Say it simply/);
   await assert.rejects(chatChange({ db, secrets: { has: () => false }, settings, contentId: item.id, text: 'x', call: noAi }), /3–400 letters/);
+});
+
+test('two operations on one point: the second sees what the first did (a new card, then shown full screen)', async () => {
+  const { db, settings, item } = setup();
+  const keyed = { has: (n) => n === 'gemini_api_key', get: async () => 'k' };
+  const ops = [
+    { op: 'scene', sceneId: 'opinion', choice: { kind: 'access', motion: { title: 'Agent ko kya mila', items: [{ label: 'Email', icon: 'mail' }, { label: 'Browser', icon: 'globe' }] } } },
+    { op: 'show', sceneId: 'opinion', show: 'full' },
+  ];
+  const r = await chatChange({ db, secrets: keyed, settings, contentId: item.id, text: 'opinion pe access map, poori screen pe', listModels: async () => ({ source: 'built-in', models: [] }),
+    call: async ({ schema }) => ({ provider: 'gemini', model: 'gemini-3.8-flash', usd: 0, data: schema.parse({ ops, reply: 'Done.' }) }) });
+  assert.deepEqual(r.errors, []);
+  const opinion = currentVersion(db, item.id).package.scenes.find((s) => s.id === 'opinion');
+  assert.deepEqual([opinion.broll.motion.type, opinion.layout, opinion.shot], ['access', 'face', 'cutaway']);
 });

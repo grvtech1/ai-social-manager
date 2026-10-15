@@ -22,6 +22,10 @@ test('joinArgs: one exact seek per part, fades at both ends, tone-mapping only f
   assert.match(graph, /anullsrc=r=48000:cl=stereo,atrim=0:1\.000\[a2\]/, 'a take without sound gets silence');
   assert.match(graph, /\[v0\]\[a0\]\[v1\]\[a1\]\[v2\]\[a2\]concat=n=3:v=1:a=1\[v\]\[a\]$/);
   assert.equal(args.at(-1), 'out.mp4');
+  // A part that is not whole frames long is cut to whole frames, sound and picture alike.
+  const odd = joinArgs([{ file: 'a.mp4', in: 1, out: 2.51 }], facts, 'o.mp4');
+  assert.equal(odd[3], '1.500');
+  assert.match(odd[odd.indexOf('-filter_complex') + 1], /apad=whole_dur=1\.500,atrim=0:1\.500/);
 });
 
 async function take(file, color, seconds) {

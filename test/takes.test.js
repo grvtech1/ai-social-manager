@@ -126,6 +126,20 @@ test('cutList: cuts fall between words on frames, a breath after the last word; 
   assert.deepEqual(joinedWords(split).map((w) => w.text).join(' '), LINE);
 });
 
+test('cutList: a part to leave out that is not inside the chosen attempt never pulls in words outside it', () => {
+  // The take says the line, then goes on; the drop list names a run after the line (left from an earlier plan).
+  const words = speak('Claude ne police ko ek fake tip bhej di aur phir maine socha ki ye sach hai');
+  const take = { T: { words, duration: 12 } };
+  const choice = [{ sceneId: 'hook', attempt: { takeId: 'T', start: words[0].start, end: words[8].end } }];
+  const stale = cutList(choice, take, { drop: { hook: [{ start: words[11].start, end: words[13].end }] } });
+  assert.equal(stale.length, 1);
+  assert.equal(stale[0].words.map((w) => w.text).join(' '), LINE);
+  assert.ok(stale[0].out <= words[9].start - CUT.guard + 1e-6, 'the cut ends before the next word');
+  // A run reaching past the attempt's last word would cut script words: the line is kept whole.
+  const edge = cutList(choice, take, { drop: { hook: [{ start: words[7].start, end: words[10].end }] } });
+  assert.deepEqual([edge.length, edge[0].words.map((w) => w.text).join(' ')], [1, LINE]);
+});
+
 test('joinedWords: each part\'s words move to where the part lands, in order', () => {
   const segs = [
     { in: 1, out: 2.5, words: [{ text: 'a', start: 1.1, end: 1.4 }, { text: 'b', start: 1.5, end: 2.2 }] },

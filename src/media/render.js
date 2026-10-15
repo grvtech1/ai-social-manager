@@ -890,7 +890,7 @@ export async function renderContent({ db, secrets, settings, contentId, jobId = 
         const words = spoken ? relWords(spoken, t) : null;
         // Made once for these inputs: a re-render after a change elsewhere copies it (src/media/clip-cache.js).
         const clip = await cachedClip({
-          inputs: { kind: 'page', v: PAGE_MOTION_VERSION, still: src.asset.sha256 || src.asset.path, spec, words, duration, frame: geometry, colors: settings.brand.colors },
+          inputs: { kind: 'page', v: PAGE_MOTION_VERSION, still: [src.asset.sha256 ?? null, src.asset.path], spec, words, duration, frame: geometry, colors: settings.brand.colors },
           file: path.join(dir, `page_${i}.mp4`),
           make: () => renderPageClip({ dir, index: i, still: { file: src.asset.path, meta }, spec, sceneWords: words, duration, frame: geometry, colors: settings.brand.colors }),
         });

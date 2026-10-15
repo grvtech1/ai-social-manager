@@ -46,6 +46,17 @@ export function editablePackage(db, contentId) {
   return version.package;
 }
 
+/**
+ * A job that ran a while (an AI call, captures) saves only onto the version it started from
+ * (`versionId`) and only while the video can still be edited: otherwise `message` (a conflict) —
+ * never saved over a change he made meanwhile.
+ */
+export function assertUnchanged(db, contentId, versionId, message) {
+  const item = getItem(db, contentId);
+  if (LOCKED.has(item.state)) throw conflict(`This video is ${item.state}`, 'Edit the script first (that creates a new version to review) if you want to change it.');
+  if (item.current_version_id !== versionId) throw conflict(message);
+}
+
 /** Store `pkg` as a new version and render it, or hold it while his recording is missing. */
 export function saveAndRender(db, settings, contentId, pkg, note) {
   const v = addVersion(db, contentId, pkg, { createdBy: 'owner', note, actor: 'owner' });
@@ -128,8 +139,9 @@ export function setScenePage(db, settings, contentId, { sceneId, assetId, page, 
   const next = withDisclosures(withClip, { stockFootage: stockCredit(db, withClip), syntheticVideo: usesAiClips(withClip) });
   const checked = validatePackage(next);
   if (!checked.ok) throw invalid(`The page clip does not fit this point: ${checked.issues.map((i) => i.message).join('; ')}`);
+  const saved = saveAndRender(db, settings, contentId, next, `Scene ${pkg.scenes.indexOf(scene) + 1}: real web page`);
   noteChange(db, contentId, pkg, sceneId, 'page', show);
-  return saveAndRender(db, settings, contentId, next, `Scene ${pkg.scenes.indexOf(scene) + 1}: real web page`);
+  return saved;
 }
 
 /** When the storyboard chose this point, his change to it is a decision the next storyboard learns from. */
@@ -166,8 +178,9 @@ export function setSceneMotion(db, settings, contentId, { sceneId, motion, show 
   const next = withDisclosures(withClip, { stockFootage: stockCredit(db, withClip), syntheticVideo: usesAiClips(withClip) });
   const checked = validatePackage(next);
   if (!checked.ok) throw invalid(`The motion card does not fit this point: ${checked.issues.map((i) => i.message).join('; ')}`);
+  const saved = saveAndRender(db, settings, contentId, next, `Scene ${pkg.scenes.indexOf(scene) + 1}: motion card (${parsed.data.type})`);
   noteChange(db, contentId, pkg, sceneId, parsed.data.type, show);
-  return saveAndRender(db, settings, contentId, next, `Scene ${pkg.scenes.indexOf(scene) + 1}: motion card (${parsed.data.type})`);
+  return saved;
 }
 
 /**

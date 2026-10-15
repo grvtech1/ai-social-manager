@@ -85,7 +85,7 @@ export function cutList(choices, takes, { fps = 30, drop = {} } = {}) {
     const pieces = [];
     let from = first;
     for (const h of holes) {
-      const before = words.findLastIndex((w, i) => i >= from && w.end <= h.start + 1e-6);
+      const before = words.findLastIndex((w, i) => i >= from && i <= lastIdx && w.end <= h.start + 1e-6);
       const after = words.findIndex((w, i) => i > before && w.start >= h.end - 1e-6);
       if (before >= from && after > before && after <= lastIdx) {
         pieces.push([from, before]);

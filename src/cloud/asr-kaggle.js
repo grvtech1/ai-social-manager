@@ -1,9 +1,11 @@
 // What was said in his takes, word by word: Whisper large-v3 (faster-whisper, fp16) on a free Kaggle
 // T4, in Hindi mode (the script as its prompt, so Hinglish comes back as Hindi plus English words in
-// Latin) and in English mode. Only the sound goes up — 16 kHz mono FLAC, never the picture — as a
-// private dataset; the dataset and the notebook (its output holds the transcripts) are deleted
-// afterwards and the deletion is checked. The words are romanised here (src/media/romanise.js), so
-// they compare with his Hinglish script. scripts/creator/transcribe.mjs is the same job as a CLI.
+// Latin) and in English mode. Only the sound goes up — 16 kHz mono FLAC, never the picture, and the
+// parts he left out of a take are silenced first — as a private dataset; the dataset and the notebook
+// (its output holds the transcripts) are deleted afterwards and the deletion is checked. What a run
+// made is noted (`track`) before it is made, so a run cut short is cleaned up later
+// (src/content/takes-job.js sweeps the notes). The words are romanised here (src/media/romanise.js).
+// scripts/creator/transcribe.mjs is the same job as a CLI.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -16,10 +18,10 @@ export const ASR_SOURCE = 'Whisper large-v3 (Kaggle), romanised automatically';
 const PROMPT_MAX = 600;
 
 // faster-whisper reads the audio decoded here (its own decoder clashes with Kaggle's PyAV); no
-// previous-text conditioning, which keeps it from looping on Hinglish.
+// previous-text conditioning, which keeps it from looping on Hinglish. Kept within one major version.
 const kernelCode = (prompt) => `
 import glob, json, os, subprocess, sys
-subprocess.run([sys.executable, '-m', 'pip', 'install', '-q', 'faster-whisper'], check=True)
+subprocess.run([sys.executable, '-m', 'pip', 'install', '-q', 'faster-whisper>=1.1,<2'], check=True)
 from faster_whisper import WhisperModel
 import soundfile as sf
 files = sorted(glob.glob('/kaggle/input/**/*.flac', recursive=True))
@@ -43,90 +45,115 @@ for f in files:
     print(name, 'done', len(res['hindi']['words']), flush=True)
 `;
 
+/** The prompt cut to PROMPT_MAX characters, never through the middle of one (an emoji is two code units). */
+export const promptOf = (text) => Array.from(String(text ?? '')).slice(0, PROMPT_MAX).join('');
+
+/** The FFmpeg audio filter that silences the parts he left out of a take ([{ from, to }] seconds), or null. */
+export function silenceFilter(exclude = []) {
+  const ranges = exclude.filter((r) => Number.isFinite(r.from) && Number.isFinite(r.to) && r.to > r.from);
+  return ranges.length ? ranges.map((r) => `volume=enable='between(t,${r.from.toFixed(3)},${r.to.toFixed(3)})':volume=0`).join(',') : null;
+}
+
+/** A take's sound as 16 kHz mono (the parts he left out silenced): FFmpeg arguments. */
+export const soundArgs = (input, out, exclude = []) => {
+  const quiet = silenceFilter(exclude);
+  return ['-y', '-v', 'error', '-i', input, '-vn', '-ac', '1', '-ar', '16000', ...(quiet ? ['-af', quiet] : []), out];
+};
+
 /**
  * The Hindi pass's words romanised, in order, as transcript words ({ text, start, end }); empty and
- * punctuation-only pieces are left out, and a word whose end comes before its start is mended.
+ * punctuation-only pieces are left out, a word that starts before the last one kept is dropped, and
+ * a word whose end comes before its start is mended.
  */
 export function romanisedWords(result) {
+  const r3 = (x) => Math.round(x * 1000) / 1000;
   return (result?.hindi?.words ?? [])
     .map((w) => ({ text: romaniseToken(String(w.w ?? '').trim()).replace(/[<>]/g, '').slice(0, 40), start: Number(w.s), end: Number(w.e) }))
     .filter((w) => /[\p{L}\p{N}]/u.test(w.text) && Number.isFinite(w.start) && Number.isFinite(w.end))
-    .map((w) => ({ ...w, start: Math.max(0, Math.round(w.start * 1000) / 1000), end: Math.max(Math.round(w.start * 1000) / 1000, Math.round(w.end * 1000) / 1000) }))
-    .filter((w, i, all) => i === 0 || w.start >= all[i - 1].start);
+    .map((w) => ({ ...w, start: Math.max(0, r3(w.start)), end: Math.max(Math.max(0, r3(w.start)), r3(w.end)) }))
+    .reduce((kept, w) => (kept.length && w.start < kept.at(-1).start ? kept : [...kept, w]), []);
 }
 
 /**
- * Transcribe `files` ([{ name: a safe file name, path }]) on Kaggle. `kaggle`: a client
- * (src/cloud/kaggle.js); `heartbeat` is called while waiting (the job's lease). Returns
- * { results: { [name]: { hindi, english } }, cleanup } — the cleanup receipt says whether the
- * dataset and the notebook were deleted (checked).
+ * Transcribe `files` ([{ name: a safe file name, path, exclude? }]) on Kaggle. `kaggle`: a client
+ * (src/cloud/kaggle.js); `heartbeat` is called while waiting (the job's lease); `track(note)` is
+ * called before anything is made on Kaggle and `untrack(note)` once it is confirmed deleted. Returns
+ * { results: { [name]: { hindi, english } }, cleanup } — the receipt of the deletion.
  */
-export async function transcribeOnKaggle({ kaggle, files, prompt = '', log = () => {}, heartbeat = () => {}, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), pollMs = 10_000, maxPolls = 180 }) {
+export async function transcribeOnKaggle({ kaggle, files, prompt = '', log = () => {}, heartbeat = () => {}, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), pollMs = 10_000, maxPolls = 180, track = () => {}, untrack = () => {} }) {
   if (!files.length) return { results: {}, cleanup: null };
   if (files.some((f) => !/^[\w-]{1,80}$/.test(f.name))) throw new AppError('invalid', 'A take name for the transcript is not safe');
   const owner = await kaggle.whoami();
   const stamp = Date.now().toString(36);
-  const dataset = { slug: `asm-asr-${stamp}`, created: false };
-  const notebook = { slug: `asm-asr-run-${stamp}`, created: false };
+  const dataset = { slug: `asm-asr-${stamp}`, created: false, ready: false };
+  const notebook = { slug: `asm-asr-run-${stamp}`, created: false, seen: false };
+  const note = { owner, dataset: dataset.slug, notebook: notebook.slug, at: new Date().toISOString() };
+  track(note);
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-asr-'));
+  const results = {};
+  let cleanup = null;
   try {
     const tokens = [];
     for (const f of files) {
       const flac = path.join(work, `${f.name}.flac`);
-      await ffmpeg(['-y', '-v', 'error', '-i', f.path, '-vn', '-ac', '1', '-ar', '16000', flac], { timeoutMs: 10 * 60_000 });
+      await ffmpeg(soundArgs(f.path, flac, f.exclude), { timeoutMs: 10 * 60_000 });
       tokens.push(await kaggle.uploadFile(flac, `${f.name}.flac`));
       heartbeat();
     }
-    await kaggle.createDataset({ owner, slug: dataset.slug, title: `asm asr ${stamp}`, fileTokens: tokens });
+    // From here it may exist on Kaggle even if the call below times out: the cleanup tries it either
+    // way. Only a refusal (not a dropped connection) means Kaggle made nothing.
     dataset.created = true;
+    await kaggle.createDataset({ owner, slug: dataset.slug, title: `asm asr ${stamp}`, fileTokens: tokens }).catch((err) => {
+      if (!err?.retryable) dataset.created = false;
+      throw err;
+    });
     log(`the takes' sound is up as a private Kaggle dataset (${files.length} file${files.length > 1 ? 's' : ''})`);
-    const results = {};
-    let cleanup = null;
-    try {
-      let ready = false;
-      // Kaggle answers 403 while a new dataset is still being created.
-      for (let i = 0; i < 60 && !ready; i += 1) {
-        await sleep(pollMs);
-        heartbeat();
-        try {
-          const st = await kaggle.datasetStatus({ owner, slug: dataset.slug });
-          if (st === 'FAILED' || st === 'DELETED') throw new AppError('kaggle_failed', `Kaggle could not process the sound (${st})`);
-          ready = st === 'READY';
-        } catch (err) {
-          if (err.code !== 'kaggle_auth') throw err;
-        }
+    // Kaggle answers 403 while a new dataset is still being created.
+    for (let i = 0; i < 60 && !dataset.ready; i += 1) {
+      await sleep(pollMs);
+      heartbeat();
+      try {
+        const st = await kaggle.datasetStatus({ owner, slug: dataset.slug });
+        if (st === 'FAILED' || st === 'DELETED') throw new AppError('kaggle_failed', `Kaggle could not process the sound (${st})`);
+        dataset.ready = st === 'READY';
+      } catch (err) {
+        if (err.code !== 'kaggle_auth') throw err;
       }
-      if (!ready) throw new AppError('kaggle_failed', 'The Kaggle dataset never became ready');
-      await kaggle.saveKernel({ owner, slug: notebook.slug, title: `asm asr run ${stamp}`, code: kernelCode(String(prompt).slice(0, PROMPT_MAX)), datasets: [`${owner}/${dataset.slug}`], machineShape: 'NvidiaTeslaT4', timeoutSeconds: 3600 });
-      notebook.created = true;
-      log('transcribing on a Kaggle T4 (a few minutes)');
-      let status = null;
-      for (let i = 0; i < maxPolls; i += 1) {
-        await sleep(pollMs);
-        heartbeat();
-        try {
-          ({ status } = await kaggle.kernelStatus({ owner, slug: notebook.slug }));
-        } catch (err) {
-          if (!err.retryable) throw err; // a dropped connection while waiting is not a failed run
-        }
-        if (/complete|error|cancel/i.test(String(status))) break;
-      }
-      if (!/complete/i.test(String(status))) throw new AppError('kaggle_failed', `The Kaggle transcription ${status ? `ended: ${status}` : 'did not finish in time'}`, { retryable: true });
-      const { files: outputs } = await kaggle.kernelOutput({ owner, slug: notebook.slug });
-      for (const o of outputs ?? []) {
-        const base = path.basename(String(o.fileName ?? ''));
-        const name = base.replace(/\.json$/, '');
-        if (!base.endsWith('.json') || !o.url || !files.some((f) => f.name === name)) continue;
-        const out = path.join(work, base);
-        await kaggle.download(o.url, out, 20 * 1024 ** 2);
-        results[name] = JSON.parse(fs.readFileSync(out, 'utf8'));
-      }
-    } finally {
-      cleanup = await cleanupKaggle({ kaggle, owner, dataset, notebook });
-      log(cleanup.allVerified ? 'Kaggle dataset and notebook deleted (checked)' : `Kaggle cleanup pending: ${cleanup.pending.join(' | ')}`, null, cleanup.allVerified ? 'info' : 'warn');
     }
-    return { results, cleanup };
+    if (!dataset.ready) throw new AppError('kaggle_failed', 'The Kaggle dataset never became ready');
+    notebook.created = true;
+    await kaggle.saveKernel({ owner, slug: notebook.slug, title: `asm asr run ${stamp}`, code: kernelCode(promptOf(prompt)), datasets: [`${owner}/${dataset.slug}`], machineShape: 'NvidiaTeslaT4', timeoutSeconds: 3600 }).catch((err) => {
+      if (!err?.retryable) notebook.created = false;
+      throw err;
+    });
+    log('transcribing on a Kaggle T4 (a few minutes)');
+    let status = null;
+    for (let i = 0; i < maxPolls; i += 1) {
+      await sleep(pollMs);
+      heartbeat();
+      try {
+        ({ status } = await kaggle.kernelStatus({ owner, slug: notebook.slug }));
+        notebook.seen = true;
+      } catch (err) {
+        if (!err.retryable) throw err; // a dropped connection while waiting is not a failed run
+      }
+      if (/complete|error|cancel/i.test(String(status))) break;
+    }
+    if (!/complete/i.test(String(status))) throw new AppError('kaggle_failed', `The Kaggle transcription ${status ? `ended: ${status}` : 'did not finish in time'}`, { retryable: true });
+    const { files: outputs } = await kaggle.kernelOutput({ owner, slug: notebook.slug });
+    for (const o of outputs ?? []) {
+      const base = path.basename(String(o.fileName ?? ''));
+      const name = base.replace(/\.json$/, '');
+      if (!base.endsWith('.json') || !o.url || !files.some((f) => f.name === name)) continue;
+      const out = path.join(work, base);
+      await kaggle.download(o.url, out, 20 * 1024 ** 2);
+      results[name] = JSON.parse(fs.readFileSync(out, 'utf8'));
+    }
   } finally {
+    cleanup = await cleanupKaggle({ kaggle, owner, dataset, notebook, young: { dataset: !dataset.ready, notebook: !notebook.seen } });
+    if (cleanup.allVerified) untrack(note);
+    log(cleanup.allVerified ? 'Kaggle dataset and notebook deleted (checked)' : `Kaggle cleanup not confirmed yet (checked again later): ${cleanup.pending.join(' | ')}`, null, cleanup.allVerified ? 'info' : 'warn');
     fs.rmSync(work, { recursive: true, force: true });
   }
+  return { results, cleanup };
 }

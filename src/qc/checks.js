@@ -7,6 +7,7 @@ import { hoursBetween, parseJson } from '../core/util.js';
 import { recordingCheck } from './recording.js';
 import { proofChecks } from '../scripting/fact-proof.js';
 import { PRIVATE_DETAILS } from '../core/pii.js';
+import { FB_FILE } from '../media/fb-version.js';
 import { isFastStart, audioStats, silences } from '../media/ffmpeg.js';
 
 const check = (id, group, label, status, detail, fix = null) => ({ id, group, label, status, detail, fix });
@@ -306,7 +307,7 @@ export async function renderChecks(render, { settings }) {
   // Facebook Reels take 90 s at most: a longer video goes to Facebook as its Facebook version.
   if (settings.publishing.platforms.includes('facebook') && dur > 90) {
     const fb = timings.fbVersion;
-    out.push(fb && fb.seconds <= 90 && fs.existsSync(path.join(render.dir, fb.file))
+    out.push(fb && fb.seconds <= 90 && fs.existsSync(path.join(render.dir, FB_FILE))
       ? check('facebook.version', 'Platform', 'A Facebook version that fits a Reel', 'pass', `${fb.seconds} s for Facebook${fb.dropped?.length ? ` (${fb.dropped.length} point(s) left out)` : ''}; YouTube and Instagram get the whole video.`)
       : check('facebook.version', 'Platform', 'A Facebook version that fits a Reel', 'warn', `The video is ${dur.toFixed(0)} s; Facebook Reels take 90 s at most and no Facebook version was made.`, 'Render again (the Facebook version is made after the render), or post it on Facebook by hand.'));
   }

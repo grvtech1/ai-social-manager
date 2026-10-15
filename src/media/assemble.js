@@ -10,6 +10,8 @@ import { AppError } from '../core/errors.js';
 export const JOIN = Object.freeze({ w: 1080, h: 1920, fps: 30, fade: 0.012, crf: 17 });
 const HDR = new Set(['arib-std-b67', 'smpte2084']);
 const MAX_SEGMENTS = 60;
+// A part lasts whole frames: its picture and its sound are then the same length, and many parts never drift.
+const partSeconds = (s) => Math.max(1, Math.round((s.out - s.in) * JOIN.fps)) / JOIN.fps;
 // HLG or PQ → SDR BT.709 (the studio compositor and the platforms expect SDR).
 const TONEMAP = 'zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv';
 
@@ -30,9 +32,9 @@ async function takeFacts(paths) {
  * `out`. `facts`: takeFacts() of the files. Exposed for the tests.
  */
 export function joinArgs(segments, facts, out, { preset = 'veryfast' } = {}) {
-  const inputs = segments.flatMap((s) => ['-ss', s.in.toFixed(3), '-t', (s.out - s.in).toFixed(3), '-i', s.file]);
+  const inputs = segments.flatMap((s) => ['-ss', s.in.toFixed(3), '-t', partSeconds(s).toFixed(3), '-i', s.file]);
   const chains = segments.flatMap((s, k) => {
-    const d = s.out - s.in;
+    const d = partSeconds(s);
     const f = facts[s.file];
     const picture = `[${k}:v]setpts=PTS-STARTPTS,${f.hdr ? `${TONEMAP},` : ''}scale=${JOIN.w}:${JOIN.h}:force_original_aspect_ratio=increase,crop=${JOIN.w}:${JOIN.h},fps=${JOIN.fps},setsar=1,format=yuv420p[v${k}]`;
     const sound = f.audio
@@ -55,7 +57,7 @@ export async function joinTakes({ segments, out, preset = 'veryfast' }) {
   if (segments.length > MAX_SEGMENTS) throw new AppError('invalid', `Too many parts to join (${segments.length})`);
   if (segments.some((s) => !(s.out > s.in) || s.in < 0)) throw new AppError('invalid', 'A part to join has no length');
   const facts = await takeFacts(segments.map((s) => s.file));
-  const seconds = segments.reduce((t, s) => t + (s.out - s.in), 0);
+  const seconds = segments.reduce((t, s) => t + partSeconds(s), 0);
   const tmp = `${out}.part.mp4`;
   try {
     await ffmpeg(joinArgs(segments, facts, tmp, { preset }), { timeoutMs: Math.round((120 + seconds * 12) * 1000) });

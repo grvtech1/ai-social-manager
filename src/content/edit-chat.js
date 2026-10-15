@@ -6,7 +6,7 @@
 import { z } from 'zod';
 import { UNTRUSTED_RULE, untrusted } from '../ai/llm.js';
 import { STORY_KINDS } from './package-schema.js';
-import { editablePackage, saveAndRender } from './presenter-actions.js';
+import { assertUnchanged, editablePackage, saveAndRender } from './presenter-actions.js';
 import { applyChoice, resolvePage } from './storyboard-job.js';
 import { checkChoice, pointContexts, ruleChoice } from '../scripting/storyboard.js';
 import { evidenceByIds } from '../research/evidence.js';
@@ -16,6 +16,7 @@ import { structuredCall } from '../ai/llm.js';
 import { pointKind, recordDecision } from '../analytics/edit-learning.js';
 import { invalid } from '../core/errors.js';
 import { truncate } from '../core/util.js';
+import { currentVersion } from './store.js';
 
 export const CHAT_MAX = 400;
 const sceneId = z.string().max(40);
@@ -100,6 +101,7 @@ export async function chatChange({ db, secrets, settings, contentId, text, jobId
   const request = String(text ?? '').replace(/\s+/g, ' ').trim();
   if (request.length < 3 || request.length > CHAT_MAX) throw invalid(`Write what to change in 3–${CHAT_MAX} letters`);
   const pkg = editablePackage(db, contentId);
+  const startVersion = currentVersion(db, contentId).id;
   let ops = parseRequest(request, pkg);
   let by = 'rules';
   let reply = null;
@@ -113,29 +115,35 @@ export async function chatChange({ db, secrets, settings, contentId, text, jobId
     by = `ai:${res.provider}/${res.model}`;
   }
   const evidenceById = Object.fromEntries(evidenceByIds(db, pkg.sources.map((s) => s.evidenceId).filter(Boolean)).map((e) => [e.id, e]));
-  const contexts = pointContexts(pkg, evidenceById);
   const errors = [];
   let next = pkg;
   const changed = [];
   for (const op of ops) {
-    const ctx = contexts.find((c) => c.scene.id === op.sceneId);
+    // Each operation sees the script as the ones before it left it (two may name the same point).
+    const ctx = pointContexts(next, evidenceById).find((c) => c.scene.id === op.sceneId);
     if (!ctx) {
       errors.push(`there is no point "${op.sceneId}"`);
       continue;
     }
-    const choice = await choiceFor(op, ctx, { pkg, evidenceById, db, contentId, capture, log });
+    const choice = await choiceFor(op, ctx, { pkg: next, evidenceById, db, contentId, capture, log });
     if (choice.error) errors.push(choice.error);
     else {
       next = applyChoice(next, choice);
       changed.push({ n: ctx.index + 1, sceneId: ctx.scene.id, kind: choice.kind, show: choice.show });
     }
   }
-  recordDecision(db, contentId, 'chat', { text: truncate(request, 200), by, ops: ops.map((o) => o.op), changed: changed.length, errors: errors.length });
-  if (!changed.length) return { by, reply: reply ?? 'Nothing was changed.', changed: [], errors };
+  // Kept as a decision once it is final (a request refused below is asked again, and counted then).
+  const decided = () => recordDecision(db, contentId, 'chat', { text: truncate(request, 200), by, ops: ops.map((o) => o.op), changed: changed.length, errors: errors.length });
+  if (!changed.length) {
+    decided();
+    return { by, reply: reply ?? 'Nothing was changed.', changed: [], errors };
+  }
   const sb = next.storyboard ? { ...next.storyboard, scenes: next.storyboard.scenes.map((s) => {
     const c = changed.find((x) => x.sceneId === s.sceneId);
     return c ? { ...s, kind: c.kind, by: 'owner', why: truncate(`Changed by you: "${request}"`, 200), notes: [] } : s;
   }) } : undefined;
+  assertUnchanged(db, contentId, startVersion, 'The script changed while your change was being made: ask again');
   const saved = saveAndRender(db, settings, contentId, sb ? { ...next, storyboard: sb } : next, truncate(`Chat: ${request}`, 120));
+  decided();
   return { by, reply: reply ?? `Changed point${changed.length > 1 ? 's' : ''} ${changed.map((c) => c.n).join(', ')}.`, changed: changed.map((c) => c.n), errors, ...saved };
 }

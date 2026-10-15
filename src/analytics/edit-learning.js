@@ -10,6 +10,7 @@ const MIN_DECISIONS = 2;
 const MIN_VIDEOS = 2;
 const MIN_POINTS = 3;
 const MAX_RULES = 8;
+const MAX_BRAND_RULES = 4;
 const KIND_WORDS = { face: 'his face', page: 'the real page', quote: 'a quote card', big: 'a big value card', rules: 'a rules list', timeline: 'a timeline', access: 'an access map', end: 'the closing question card' };
 
 /** Keep one of his decisions on an AI Edit choice (best effort: a failed write never blocks his change). */
@@ -64,7 +65,8 @@ export function pointRetention(curve, sceneTimings, duration, kinds) {
   const at = (sec) => {
     const r = Math.min(1, Math.max(0, sec / duration));
     const k = pts.findIndex((p) => p.ratio >= r);
-    if (k <= 0) return pts[Math.max(0, k)].audienceWatchRatio;
+    if (k === -1) return pts.at(-1).audienceWatchRatio; // past the curve's last point: its end
+    if (k === 0) return pts[0].audienceWatchRatio;
     const [a, b] = [pts[k - 1], pts[k]];
     return a.audienceWatchRatio + ((b.audienceWatchRatio - a.audienceWatchRatio) * (r - a.ratio)) / Math.max(1e-6, b.ratio - a.ratio);
   };
@@ -121,5 +123,7 @@ export function editPreferences(db, memory = { doList: [], avoidList: [] }) {
   } catch {
     numbers = [];
   }
-  return [...brand, ...decisionRules(db), ...numbers].slice(0, MAX_RULES);
+  const learned = [...decisionRules(db), ...numbers];
+  const brandRoom = Math.max(MAX_BRAND_RULES, MAX_RULES - learned.length);
+  return [...brand.slice(0, brandRoom), ...learned].slice(0, MAX_RULES);
 }

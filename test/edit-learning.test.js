@@ -51,6 +51,18 @@ test('editPreferences: his brand rules first, then his decisions; at most eight'
   db.close();
 });
 
+test('editPreferences: a long brand list never crowds out what his decisions teach (brand keeps at least four)', () => {
+  const db = freshDb();
+  const memory = { doList: Array.from({ length: 6 }, (_, i) => `do ${i}`), avoidList: Array.from({ length: 4 }, (_, i) => `avoid ${i}`) };
+  assert.deepEqual(editPreferences(db, memory).length, 8, 'no decisions yet: the brand fills all eight');
+  for (let i = 0; i < 2; i += 1) recordDecision(db, `c${i}`, 'storyboard.change', { from: 'access', to: 'face' });
+  const prefs = editPreferences(db, memory);
+  assert.equal(prefs.length, 8);
+  assert.match(prefs.at(-1), /replaced an access map with his face/, 'the learned rule is kept');
+  assert.equal(prefs.filter((p) => /^(Always|Never): /.test(p)).length, 7);
+  db.close();
+});
+
 test('pointKind and parseRequest: what a point shows; simple chat requests understood without the AI', () => {
   assert.equal(pointKind({ broll: { kind: 'motion', motion: { type: 'quote' } } }), 'quote');
   assert.equal(pointKind({}), 'face');
@@ -83,4 +95,11 @@ test('his change to a point the storyboard chose is kept as a decision; a point 
   assert.equal(rows.length, 1, 'only the point the storyboard chose');
   assert.deepEqual([rows[0].from, rows[0].to, rows[0].by], ['big', 'end', 'ai']);
   db.close();
+});
+
+test('pointRetention: a curve that stops at 0.99 (as YouTube\'s does) gives the last point the curve\'s end, not its start', () => {
+  const curve = Array.from({ length: 100 }, (_, i) => ({ ratio: i / 100, audienceWatchRatio: 1 - i * 0.009 }));
+  const points = pointRetention(curve, [{ sceneId: 'a', start: 0, end: 50 }, { sceneId: 'cta', start: 50, end: 100 }], 100, { a: 'face', cta: 'end' });
+  const last = points.find((p) => p.sceneId === 'cta');
+  assert.ok(last.keep < 0.2, `kept ${last.keep}: the end of the video, not its start`);
 });

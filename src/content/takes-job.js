@@ -1,8 +1,9 @@
 // His recorded takes, from upload to one camera clip (AI Edit plan, stage 4). Takes are uploaded as
 // assets of kind 'take_video' (one shot per file, or several attempts in one). Then:
 //   1. transcribe — Whisper large-v3 on Kaggle (only the sound goes up; deleted after, checked)
-//      when he turned cloud rendering on (Setup → Cloud, with its token), else this PC's speech engine (Deepgram when he set it
-//      up, else Whisper base, which is weak on Hinglish); each take's look and sound are measured;
+//      when he turned cloud rendering on (Setup → Cloud, with its token), else Whisper base on this PC
+//      (weak on Hinglish; never another service); the parts he left out of a take are silenced first;
+//      each take's look and sound are measured; a Kaggle run cut short is cleaned up later;
 //   2. plan — the attempts at every point found and scored from the transcripts, chosen together,
 //      reviewed by the AI on the transcripts only (src/content/take-plan.js); saved with the script;
 //   3. join — the chosen parts cut (never inside a word) and joined into a camera clip with its
@@ -10,17 +11,18 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { addVersion } from './store.js';
-import { editablePackage, setPresenter } from './presenter-actions.js';
+import { addVersion, currentVersion } from './store.js';
+import { assertUnchanged, editablePackage, setPresenter } from './presenter-actions.js';
 import { planTakes } from './take-plan.js';
-import { parseTranscript, savedTranscript } from '../media/transcript.js';
+import { MAX_TRANSCRIPT_WORDS, parseTranscript, savedTranscript } from '../media/transcript.js';
 import { measureTakeLook } from '../media/take-measure.js';
 import { cutList, joinedWords } from '../media/take-choice.js';
 import { joinTakes } from '../media/assemble.js';
 import { hearRecording } from '../media/timing.js';
 import { romaniseToken } from '../media/romanise.js';
 import { ffmpeg, probe } from '../media/ffmpeg.js';
-import { ASR_SOURCE, romanisedWords, transcribeOnKaggle } from '../cloud/asr-kaggle.js';
+import { ASR_SOURCE, romanisedWords, soundArgs, transcribeOnKaggle } from '../cloud/asr-kaggle.js';
+import { cleanupKaggle } from '../cloud/kaggle-cleanup.js';
 import { createKaggleClient } from '../cloud/kaggle.js';
 import { cloudConfigured } from '../cloud/batches.js';
 import { editAiSettings } from '../ai/edit-ai.js';
@@ -32,40 +34,86 @@ import { invalid } from '../core/errors.js';
 import { newId, nowIso, parseJson, sha256File, truncate } from '../core/util.js';
 
 export const TAKE_KIND = 'take_video';
-const MAX_TAKES = 30;
+export const MAX_TAKES = 30;
+// Words across all the takes the planner reads (about an hour of speech): the attempt finder is quadratic.
+const MAX_WORDS = 12000;
+// A Kaggle run still going is never swept: only notes older than this.
+const SWEEP_AFTER_MS = 3 * 3600_000;
+const ASR_PENDING = 'asr_kaggle_pending';
 
-/** This video's takes, oldest first: asset rows with their meta parsed. */
+/** This video's newest takes (at most MAX_TAKES), oldest first: asset rows with their meta parsed. */
 export function takesOf(db, contentId) {
-  return db.all('SELECT * FROM assets WHERE kind = ? AND content_id = ? ORDER BY created_at, id LIMIT ?', TAKE_KIND, contentId, MAX_TAKES)
-    .map((a) => ({ ...a, meta: parseJson(a.meta_json, {}) }));
+  return db.all('SELECT * FROM assets WHERE kind = ? AND content_id = ? ORDER BY created_at DESC, id DESC LIMIT ?', TAKE_KIND, contentId, MAX_TAKES)
+    .reverse().map((a) => ({ ...a, meta: parseJson(a.meta_json, {}) }));
+}
+
+/** How many takes the video has in all (the app uses the newest MAX_TAKES). */
+export const takeCount = (db, contentId) => db.get('SELECT COUNT(*) AS n FROM assets WHERE kind = ? AND content_id = ?', TAKE_KIND, contentId).n;
+
+// What Kaggle runs made and have not been confirmed deleted (kept in the settings table, outside his settings).
+const pendingNotes = (db) => parseJson(db.get('SELECT value_json FROM settings WHERE key = ?', ASR_PENDING)?.value_json, []);
+const savePending = (db, notes) => db.run('INSERT INTO settings (key, value_json, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at', ASR_PENDING, JSON.stringify(notes), nowIso());
+const trackNote = (db) => (note) => savePending(db, [...pendingNotes(db), note]);
+const untrackNote = (db) => (note) => savePending(db, pendingNotes(db).filter((n) => n.dataset !== note.dataset));
+
+/**
+ * Kaggle runs cut short (a crash, a restart) leave his takes' sound on Kaggle: their datasets and
+ * notebooks are deleted and checked here, once they are older than any run can be. Returns { checked, cleaned, left }.
+ */
+export async function sweepAsrLeftovers({ db, kaggle, log = () => {}, now = Date.now() }) {
+  const due = pendingNotes(db).filter((n) => now - Date.parse(n.at) >= SWEEP_AFTER_MS);
+  let cleaned = 0;
+  for (const n of due) {
+    const receipt = await cleanupKaggle({ kaggle, owner: n.owner, dataset: { slug: n.dataset, created: true }, notebook: { slug: n.notebook, created: true } });
+    if (receipt.allVerified) {
+      cleaned += 1;
+      untrackNote(db)(n);
+    } else log(`Kaggle leftovers of a transcription still to delete: ${receipt.pending.join(' | ')}`, null, 'warn');
+  }
+  return { checked: due.length, cleaned, left: pendingNotes(db).length };
 }
 
 const setMeta = (db, take, patch) => db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ ...take.meta, ...patch }), take.id);
 
-/** A take's words heard on this PC (romanised), or null. */
-async function hearOnPc({ take, pkg, settings, secrets, log }) {
+/** A take's words heard on this PC (romanised), or null: Whisper here, never another service. `hearing` is for the tests. */
+export async function hearOnPc({ take, pkg, settings, log, hearing = hearRecording }) {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-take-'));
   try {
     const wav = path.join(work, 'take.wav');
-    await ffmpeg(['-v', 'error', '-i', take.path, '-vn', '-ac', '1', '-ar', '16000', wav], { timeoutMs: 10 * 60_000 });
+    await ffmpeg(soundArgs(take.path, wav, take.meta.exclude), { timeoutMs: 10 * 60_000 });
     const keyterms = [...new Set(pkg.scenes.flatMap((s) => s.narration.match(/\b[A-Z][\w.-]{2,}\b/g) ?? []))].slice(0, 50);
-    const { heard } = await hearRecording({ wav, language: pkg.language, settings, secrets, keyterms, log });
+    // The takes' sound stays on this PC here, whatever the caption timing uses (Setup may name Deepgram).
+    const local = { ...settings, production: { ...settings.production, timing: { ...settings.production.timing, method: 'whisper' } } };
+    const { heard } = await hearing({ wav, language: pkg.language, settings: local, secrets: null, keyterms, log });
     return heard?.words?.length ? { words: heard.words.map((w) => ({ text: romaniseToken(String(w.text).trim()).replace(/[<>]/g, '').slice(0, 40), start: w.start, end: w.end })).filter((w) => /[\p{L}\p{N}]/u.test(w.text)), engine: heard.engine ?? 'this PC (Whisper)' } : null;
   } finally {
     fs.rmSync(work, { recursive: true, force: true });
   }
 }
 
-/** Keep a transcript with a take (checked like any transcript: in order, inside the take). */
+/**
+ * Keep a transcript with a take (checked like any transcript: in order, inside the take — a word
+ * heard past the picture's end is cut to it). Returns { kept: words } or { problem } (the other
+ * takes go on).
+ */
 function saveTranscript(db, take, transcript) {
-  const t = parseTranscript(transcript, { duration: take.meta.takeLook?.seconds ?? Infinity });
-  setMeta(db, take, { transcript: t });
-  return t.words.length;
+  const duration = take.meta.takeLook?.seconds ?? Infinity;
+  const words = transcript.words.filter((w) => w.start < duration).map((w) => ({ ...w, end: Math.min(w.end, duration) }));
+  if (!words.length) return { problem: 'no words were heard inside the take' };
+  if (words.length > MAX_TRANSCRIPT_WORDS) return { problem: `too long for the app (${words.length} words; at most ${MAX_TRANSCRIPT_WORDS}, about 20 minutes): split it into shorter takes` };
+  try {
+    const t = parseTranscript({ ...transcript, words }, { duration });
+    setMeta(db, take, { transcript: t });
+    return { kept: t.words.length };
+  } catch (err) {
+    return { problem: `the transcript did not pass the checks (${truncate(err.message, 160)})` };
+  }
 }
 
 /**
  * Job 'takes.transcribe': every take of the video without a transcript gets one, and every take its
- * look and sound. `asr`, `hear`, `kaggleClient` are for the tests. Returns { transcribed, where, cleanup }.
+ * look and sound. `asr`, `hear`, `kaggleClient` are for the tests. Returns { transcribed, where,
+ * cleanup, notKept: ["take: why"] }.
  */
 export async function transcribeTakes({ db, secrets, settings, contentId, log = () => {}, heartbeat = () => {}, kaggleClient = null, asr = transcribeOnKaggle, hear = hearOnPc }) {
   const pkg = editablePackage(db, contentId);
@@ -74,28 +122,34 @@ export async function transcribeTakes({ db, secrets, settings, contentId, log = 
     heartbeat();
   }
   const todo = takesOf(db, contentId).filter((t) => !savedTranscript(t));
-  if (!todo.length) return { transcribed: 0, where: null, cleanup: null };
+  if (!todo.length) return { transcribed: 0, where: null, cleanup: null, notKept: [] };
+  const notKept = [];
+  const keep = (take, transcript) => {
+    const r = transcript.words.length ? saveTranscript(db, take, transcript) : { problem: 'no words were heard' };
+    if (r.problem) {
+      notKept.push(truncate(`${take.original_name}: ${r.problem}`, 240));
+      log(`take ${take.original_name}: ${r.problem}`, null, 'warn');
+    }
+    return r.kept ? 1 : 0;
+  };
   // His recordings' sound goes to Kaggle only when he turned the cloud on himself (Setup → Cloud).
   if (kaggleClient || cloudConfigured(settings, secrets)) {
     const kaggle = kaggleClient ?? createKaggleClient({ token: await secrets.get('kaggle_api_token'), timeoutMs: 120_000 });
+    await sweepAsrLeftovers({ db, kaggle, log }).catch((err) => log(`old Kaggle leftovers not checked: ${err.message}`, null, 'warn'));
     const prompt = pkg.scenes.map((s) => s.narration).join(' ');
-    const { results, cleanup } = await asr({ kaggle, files: todo.map((t) => ({ name: t.id, path: t.path })), prompt, log, heartbeat });
+    const { results, cleanup } = await asr({ kaggle, files: todo.map((t) => ({ name: t.id, path: t.path, exclude: t.meta.exclude ?? [] })), prompt, log, heartbeat, track: trackNote(db), untrack: untrackNote(db) });
     let transcribed = 0;
-    for (const take of todo) {
-      const words = romanisedWords(results[take.id]);
-      if (words.length) transcribed += saveTranscript(db, take, { source: ASR_SOURCE, method: 'asr', words }) ? 1 : 0;
-      else log(`take ${take.original_name}: Kaggle heard no words`, null, 'warn');
-    }
-    return { transcribed, where: 'kaggle', cleanup: cleanup ? { allVerified: cleanup.allVerified, pending: cleanup.pending } : null };
+    for (const take of todo) transcribed += keep(take, { source: ASR_SOURCE, method: 'asr', words: romanisedWords(results[take.id]) });
+    return { transcribed, where: 'kaggle', cleanup: cleanup ? { allVerified: cleanup.allVerified, pending: cleanup.pending } : null, notKept };
   }
-  log('the cloud is off (Setup → Cloud): the takes are transcribed on this PC (weaker on Hinglish)', null, 'warn');
+  log('the cloud is off (Setup → Cloud): the takes are transcribed on this PC with Whisper (weaker on Hinglish)', null, 'warn');
   let transcribed = 0;
   for (const take of todo) {
-    const heard = await hear({ take, pkg, settings, secrets, log });
+    const heard = await hear({ take, pkg, settings, log });
     heartbeat();
-    if (heard?.words.length) transcribed += saveTranscript(db, take, { source: truncate(heard.engine, 120), method: 'asr', words: heard.words }) ? 1 : 0;
+    transcribed += keep(take, { source: truncate(heard?.engine ?? 'this PC (Whisper)', 120), method: 'asr', words: heard?.words ?? [] });
   }
-  return { transcribed, where: 'pc', cleanup: null };
+  return { transcribed, where: 'pc', cleanup: null, notKept };
 }
 
 /** The takes the planner reads: { id, words, look, sound }, only those with a transcript. */
@@ -108,11 +162,16 @@ const plannable = (db, contentId) => takesOf(db, contentId).map((t) => ({ t, tr:
  */
 export async function planJoins({ db, secrets, settings, contentId, jobId = null, log = () => {}, call = structuredCall, listModels }) {
   const pkg = editablePackage(db, contentId);
+  const startVersion = currentVersion(db, contentId).id;
   const takes = plannable(db, contentId);
   if (!takes.length) throw invalid('No take has a transcript yet: transcribe the takes first');
+  const words = takes.reduce((n, t) => n + t.words.length, 0);
+  if (words > MAX_WORDS) throw invalid(`The takes hold ${words} words; the app reads at most ${MAX_WORDS}: leave out takes you will not use`);
   const ai = await editAiSettings({ settings, secrets, ...(listModels ? { listModels } : {}) });
   const exclude = Object.fromEntries(takes.map((t) => [t.id, t.exclude]));
   const plan = await planTakes({ scenes: pkg.scenes, takes, exclude, log, preferences: editPreferences(db, getBrandMemory(db)), call: ai.none ? null : (a) => call({ db, secrets, settings: ai.settings, jobId, contentId, ...a }) });
+  // He may have changed the script meanwhile (the AI review takes a while): never save over that.
+  assertUnchanged(db, contentId, startVersion, 'The script changed while the takes were being chosen: choose them again');
   const v = addVersion(db, contentId, { ...pkg, takePlan: { madeAt: nowIso(), by: truncate(plan.by, 120), points: plan.points } }, { createdBy: 'takes', note: `Takes planned (${truncate(plan.by, 60)})`, actor: 'system' });
   const missing = plan.points.map((p, i) => (p.takeId ? null : i + 1)).filter(Boolean);
   log(`takes planned v${v.version_no}${missing.length ? `; no take has point(s) ${missing.join(', ')}` : ''}`);

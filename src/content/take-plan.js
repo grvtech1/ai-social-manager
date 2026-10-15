@@ -40,9 +40,8 @@ function reviewPrompts(scenes, picks, takesById, preferences = []) {
     const options = [p.attempt, ...p.alternatives].filter(Boolean).slice(0, TOP);
     if (!options.length) return null;
     return [`POINT sceneId=${s.id} role=${s.role}`, `SCRIPT: ${s.narration}`, ...options.map((a, k) => [
-      untrusted('attempt', { index: String(k), score: String(a.score) }, said(takesById[a.takeId], a)),
+      untrusted('attempt', { index: String(k), score: String(a.score) }, [said(takesById[a.takeId], a), ...a.added.map((r, i) => `added run ${i}: "${truncate(r.text, 160)}"`)].join('\n')),
       `  machine: coverage ${a.coverage}, finished ${a.ended ? 'yes' : 'no'}, fillers ${a.fillers}, repeats ${a.repeats}, long pauses ${a.gaps}, ${a.wps} words/s`,
-      ...a.added.map((r, i) => `  added run ${i}: "${truncate(r.text, 160)}"`),
     ].join('\n'))].join('\n');
   }).filter(Boolean).join('\n\n');
   return { system, user };
@@ -55,7 +54,11 @@ function reviewPrompts(scenes, picks, takesById, preferences = []) {
  */
 export async function planTakes({ scenes, takes, exclude = {}, call = null, log = () => {}, preferences = [] }) {
   const takesById = Object.fromEntries(takes.map((t) => [t.id, t]));
-  const attempts = findAttempts(scenes, takes);
+  const attempts = [];
+  for (const take of takes) {
+    attempts.push(...findAttempts(scenes, [take]));
+    await new Promise((r) => setImmediate(r));
+  }
   const framing = (a, b) => lookDiff(takesById[a]?.look, takesById[b]?.look);
   const picks = chooseTakes(scenes, attempts, { exclude, framing });
   let review = null;

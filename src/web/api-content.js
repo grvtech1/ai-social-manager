@@ -29,6 +29,7 @@ import { invalid, notFound } from '../core/errors.js';
 import { updateSettings, getOps } from '../core/settings.js';
 import { addDaysToDateStr, localDate, newId, nowIso, parseJson, safeFilename, sha256, sha256File, zonedTimeToUtc } from '../core/util.js';
 import { parseTranscript } from '../media/transcript.js';
+import { FB_FILE } from '../media/fb-version.js';
 
 const ASSET_KINDS = {
   screenshot: { exts: ['.png', '.jpg', '.jpeg'], max: 15e6 },
@@ -81,7 +82,7 @@ function withUrls(detail) {
     urls: r ? {
       video: mediaUrl(dataDir, r.video_path), cover: mediaUrl(dataDir, r.cover_path), srt: mediaUrl(dataDir, r.srt_path), vtt: mediaUrl(dataDir, r.vtt_path),
       // The Facebook version of a video longer than a Reel (made after the render).
-      fb: parseJson(r.timings_json, {}).fbVersion?.file && r.dir ? mediaUrl(dataDir, path.join(r.dir, parseJson(r.timings_json, {}).fbVersion.file)) : null,
+      fb: parseJson(r.timings_json, {}).fbVersion && r.dir && fs.existsSync(path.join(r.dir, FB_FILE)) ? mediaUrl(dataDir, path.join(r.dir, FB_FILE)) : null,
       scenes: r.dir && fs.existsSync(r.dir) ? fs.readdirSync(r.dir).filter((f) => /^scene_\d+\.png$/.test(f)).sort((a, b) => Number(a.match(/\d+/)[0]) - Number(b.match(/\d+/)[0])).map((f) => mediaUrl(dataDir, path.join(r.dir, f))) : [],
     } : null,
   };

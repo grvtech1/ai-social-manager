@@ -199,7 +199,7 @@ function finishedRun(dir, batchId, contentId, versionId, { tamper = false, codeH
   const sha = tamper ? 'f'.repeat(64) : null;
   return async () => {
     const real = await sha256File(path.join(dir, contentId, 'final.mp4'));
-    const results = { format: 1, batchId, codeHash: codeHash(), results: [{ contentId, versionId, ok: true, seconds: 42, files: ['final.mp4', 'cover.png'], render: { id: 'rnd_cloudtest01', fingerprint: 'a'.repeat(64), video: 'final.mp4', videoSha256: sha ?? real, durationS: 2, probeJson: '{"claims":"anything"}', timingsJson: '{"scenes":[],"timingMethod":"estimated_from_word_count"}', ttsProvider: 'upload', assetsJson: '[{"kind":"font","name":"Inter","license":"OFL"},{"kind":"tts_voice","name":"x","origin":"upload","usage_rights":"owned"}]', costUsd: 0 } }] };
+    const results = { format: 1, batchId, codeHash: codeHash(), results: [{ contentId, versionId, ok: true, seconds: 42, files: ['final.mp4', 'cover.png'], render: { id: 'rnd_cloudtest01', fingerprint: 'a'.repeat(64), video: 'final.mp4', videoSha256: sha ?? real, durationS: 2, probeJson: '{"claims":"anything"}', timingsJson: '{"scenes":[],"timingMethod":"estimated_from_word_count","fbVersion":{"file":"../../evil.mp4","seconds":1}}', ttsProvider: 'upload', assetsJson: '[{"kind":"font","name":"Inter","license":"OFL"},{"kind":"tts_voice","name":"x","origin":"upload","usage_rights":"owned"}]', costUsd: 0 } }] };
     fs.writeFileSync(path.join(dir, 'results.json'), JSON.stringify(results));
     return {
       log: 'run log line',
@@ -255,6 +255,7 @@ test('cloud batch: collect → upload → notebook → import → QC, then Kaggl
   assert.equal(render.video_path, path.join(paths.media, c.contentId, 'rnd_cloudtest01', 'final.mp4'));
   assert.ok(fs.existsSync(render.video_path) && fs.existsSync(render.cover_path));
   assert.equal(JSON.parse(render.timings_json).cloud.batchId, batchId);
+  assert.equal(JSON.parse(render.timings_json).fbVersion, undefined, 'a Facebook version named by the cloud is dropped: it is cut here');
   assert.ok(JSON.parse(render.probe_json).format, 'the probe is measured on this PC, not the cloud report');
   assert.equal(render.tts_provider, 'upload');
   const used = JSON.parse(render.assets_json);
