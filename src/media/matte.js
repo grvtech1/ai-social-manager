@@ -12,6 +12,7 @@ import { ffmpeg, locateFfmpeg, probe } from './ffmpeg.js';
 import { HAZE, darkLevel, hazeFilter } from './haze.js';
 import { STUDIO_MATCH, matchPlan, studioLightSvg } from './studio-match.js';
 import { PHOTO_GRADE_VERSION, roomMatchedBackdrop } from './backdrop-grade.js';
+import { measureShirtWall, shirtWallAdvice } from './shirt-wall.js';
 import { svgToPng } from './slides.js';
 import { silhouette } from './silhouette.js';
 import { IntegrationError } from '../core/errors.js';
@@ -361,8 +362,8 @@ export function studioPlacement(file) {
 /** Brightness of you and of the room measured for a studio clip: { youLuma, roomLuma }, or {} when not recorded. */
 export function studioStats(file) {
   try {
-    const { youLuma = null, roomLuma = null } = JSON.parse(fs.readFileSync(`${file}.json`, 'utf8'));
-    return { youLuma, roomLuma };
+    const { youLuma = null, roomLuma = null, shirtWallDe = null, shirtWallClose = false } = JSON.parse(fs.readFileSync(`${file}.json`, 'utf8'));
+    return { youLuma, roomLuma, shirtWallDe, shirtWallClose };
   } catch {
     return {}; // a clip cached before these were kept: no advice from it, nothing to fail
   }
@@ -434,6 +435,9 @@ export async function studioClip({ dir, video, settings, grade = 'neutral', lift
   try {
     const edge = edgeFor(r);
     if (edge !== 'normal') log(`studio background: the room behind you is bright (${r.roomLuma} against ${r.youLuma}), edge trimmed further in`);
+    // A shirt the colour of the wall leaves the cut-out little to go by: QC says so (the original room is then safer).
+    const shirtWall = await measureShirtWall(video, dir).catch(() => null);
+    if (shirtWallAdvice(shirtWall)) log(`studio background: your shirt is close in colour to the wall (ΔE ${Math.round(shirtWall.de)}): the edges may show`, null, 'warn');
     // "Clear" also matches you to the designed studio's light, from your measured shadows, mid-tones and
     // highlights. Your own studio photo is brought to your light instead (you stay as recorded).
     if (backdropFile) {
@@ -454,7 +458,7 @@ export async function studioClip({ dir, video, settings, grade = 'neutral', lift
     fs.renameSync(tmpMatte, cached + MATTE_SUFFIX);
     fs.renameSync(tmp, cached);
     // What was measured while cutting out, kept beside the cached clip (QC's recording advice reads it).
-    fs.writeFileSync(`${cached}.json`, JSON.stringify({ youLuma: r.youLuma ?? null, roomLuma: r.roomLuma ?? null, youTones: r.youTones ?? null, edge, matched: Boolean(match), cutout: engine, ...(placed.faceY !== null ? { faceY: placed.faceY, lift: placed.lift } : {}) }));
+    fs.writeFileSync(`${cached}.json`, JSON.stringify({ youLuma: r.youLuma ?? null, roomLuma: r.roomLuma ?? null, youTones: r.youTones ?? null, shirtWallDe: Number.isFinite(shirtWall?.de) ? Math.round(shirtWall.de) : null, shirtWallClose: Boolean(shirtWallAdvice(shirtWall)), edge, matched: Boolean(match), cutout: engine, ...(placed.faceY !== null ? { faceY: placed.faceY, lift: placed.lift } : {}) }));
   } finally {
     fs.rmSync(tmp, { force: true });
     fs.rmSync(tmpMatte, { force: true });

@@ -32,6 +32,8 @@ import { createMonthlyRecap } from '../research/recap.js';
 import { applyStockPicks, holdIfWaiting } from '../content/presenter-actions.js';
 import { makeStoryboard } from '../content/storyboard-job.js';
 import { joinPlannedTakes, planJoins, transcribeTakes } from '../content/takes-job.js';
+import { fbVersionJob } from '../content/fb-version-job.js';
+import { REEL_MAX_SECONDS } from '../publishing/facebook.js';
 import { autoPickStock } from '../media/stock.js';
 import { coverJob } from '../media/cover-choice.js';
 import { autoDraftImagePosts, makeImagePost, publishImagePostFacebook, publishImagePostInstagram } from '../imageposts/jobs.js';
@@ -121,9 +123,13 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null })
         return { cloud: true, batchId };
       }
       const r = await renderContent({ db, secrets, settings, contentId, jobId: ctx.job.id, log: ctx.log, force });
+      // A video longer than a Facebook Reel gets its Facebook version first; QC then sees it.
+      if (Number(db.get('SELECT duration_s FROM renders WHERE id = ?', r.renderId)?.duration_s) > REEL_MAX_SECONDS) enqueue(db, { type: 'content.fb_version', payload: { renderId: r.renderId }, idempotencyKey: `fb:${r.renderId}`, maxAttempts: 2 });
       if (chain) enqueue(db, { type: 'content.qc', payload: { contentId }, idempotencyKey: `qc:${r.renderId}`, maxAttempts: 2 });
       return r;
     },
+
+    'content.fb_version': ({ renderId }, ctx) => fbVersionJob({ db, settings: getSettings(), renderId, log: ctx.log }),
 
     'cloud.dispatch': ({ batchId }, ctx) => dispatchBatch({ db, secrets, settings: getSettings(), batchId, log: ctx.log }),
     'cloud.poll': ({ batchId }, ctx) => pollBatch({ db, secrets, settings: getSettings(), batchId, log: ctx.log }),

@@ -21,6 +21,7 @@ export function recordingAdvice(m = {}) {
   if (dark !== null && dark >= RECORDING.hazeDark) out.push({ id: 'haze', issue: 'the picture is washed out (its darkest parts are grey, not black)', fix: 'Wipe the phone lens before recording.' });
   if (you !== null && room !== null && room - you >= RECORDING.brightRoom) out.push({ id: 'backlight', issue: 'the room behind you is brighter than your face', fix: 'Turn so the window or lamp lights your face, not the wall behind you.' });
   if (lufs !== null && lufs < RECORDING.quietLufs) out.push({ id: 'quiet', issue: `your voice was recorded very quietly (${Math.round(lufs)} LUFS)`, fix: 'Keep the phone within an arm\'s length, or use a wired earphone microphone.' });
+  if (m?.shirtWallClose) out.push({ id: 'shirt_wall', issue: `your shirt is close in colour to the wall behind you${Number.isFinite(m.shirtWallDe) ? ` (ΔE ${m.shirtWallDe})` : ''}, so the studio cut-out may show at the edges`, fix: 'Use the original room for this video (Studio → Layout & media), or next time wear a shirt that stands out from the wall.' });
   if (speech !== null && floor !== null && speech - floor < RECORDING.minVoiceOverRoomDb) out.push({ id: 'noise', issue: `room noise is close to your voice (only ${Math.round(speech - floor)} dB apart)`, fix: 'Switch off the fan or AC and close the window while you record.' });
   return out;
 }

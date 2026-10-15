@@ -145,6 +145,14 @@ one file are fine too) — and add the files under **AI Edit → Takes** (tick t
    video's camera clip: the render then does the jump cuts, captions and background as for one
    recording.
 
+## 7 · The Facebook version
+
+A video longer than a Facebook Reel (90 s) gets a **Facebook version** right after its render (on
+the laptop, also for cloud renders), when Facebook is one of your platforms: the points of the
+Facebook cut — planned with the render's real lengths — cut out of the finished video at their
+edges and joined. YouTube and Instagram get the whole video; Facebook gets this one (Studio shows
+both). QC `facebook.version` says whether it is there.
+
 ## Code and tests
 
 | Part | File | Tests |
@@ -160,6 +168,8 @@ one file are fine too) — and add the files under **AI Edit → Takes** (tick t
 | API | `src/web/api-storyboard.js` | `test/storyboard-api.test.js` |
 | Laptop-only jobs (storyboard; takes transcription) | `src/web/phone.js` `LAPTOP_ONLY_JOBS`, retry in `api-core.js` | `test/laptop-only-jobs.test.js` |
 | Studio tab, teleprompter shot mode | `public/js/views/studio-aiedit.js`, `teleprompter.js` | browser smoke check |
+| Facebook version (points of the Facebook cut, cut from the finished video) | `src/media/fb-version.js`, `src/content/fb-version-job.js` (job `content.fb_version`, before QC); publishing in `publisher.js` | `test/fb-version.test.js`, `test/facebook-publishing.test.js` |
+| Studio background: shirt close to the wall | `src/media/matte.js` (measured with the cut-out), `src/qc/recording.js` | `test/recording-advice.test.js` |
 | Takes: attempts and their scores (transcript only) | `src/media/takes.js` | `test/takes.test.js` |
 | Takes chosen together, cuts between words, the joined words | `src/media/take-choice.js` | `test/takes.test.js` |
 | A take's look and sound; the join (exact seeks, HDR to SDR, 12 ms fades) | `src/media/take-measure.js`, `src/media/assemble.js` | `test/assemble.test.js` |

@@ -86,7 +86,7 @@ export async function render(el, [selectedId]) {
           <div class="card">
             ${urls?.video ? html`<div class="phone"><video controls preload="metadata" src="${urls.video}" ${urls.cover ? raw(`poster="${esc(urls.cover)}"`) : ''}>${urls.vtt ? html`<track kind="captions" src="${urls.vtt}" srclang="en" label="Captions">` : ''}</video></div>
               <p class="small muted">${r.duration_s?.toFixed(1)}s · ${r.tts_provider} · rendered ${fmtDate(r.finished_at)}${r.reused_from ? ' (reused)' : ''}</p>
-              <div class="row small">${[[urls.video, 'MP4'], [urls.srt, 'SRT'], [urls.vtt, 'VTT'], [urls.cover, 'Cover']].filter(([url]) => url).map(([url, label], i) => html`${i ? ' · ' : ''}<a href="${url}" download>${label}</a>`)}</div>`
+              <div class="row small">${[[urls.video, 'MP4'], [urls.fb, 'Facebook version'], [urls.srt, 'SRT'], [urls.vtt, 'VTT'], [urls.cover, 'Cover']].filter(([url]) => url).map(([url, label], i) => html`${i ? ' · ' : ''}<a href="${url}" download>${label}</a>`)}</div>`
               : html`<div class="empty">${r?.status === 'failed' ? `Render failed: ${r.error}` : 'Not rendered yet.'}</div>`}
             ${urls?.scenes?.length ? html`<h3>Scenes</h3><div class="scene-strip">${urls.scenes.map((u, i) => html`<a href="${u}" target="_blank" rel="noopener"><img src="${u}" alt="Scene ${i + 1}" loading="lazy"></a>`)}</div>` : ''}
           </div>

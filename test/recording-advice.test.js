@@ -38,3 +38,12 @@ test('missing measurements are skipped, and no measurements means no check', () 
   assert.match(incomplete.detail, /unavailable/);
   assert.doesNotMatch(recordingCheck(NORMAL).detail, /Nothing holds this recording back/);
 });
+
+test('a studio cut-out of a shirt the colour of the wall is named, with the original room as the fix', async () => {
+  const { recordingAdvice } = await import('../src/qc/recording.js');
+  const advice = recordingAdvice({ shirtWallClose: true, shirtWallDe: 9 });
+  assert.deepEqual(advice.map((a) => a.id), ['shirt_wall']);
+  assert.match(advice[0].issue, /ΔE 9/);
+  assert.match(advice[0].fix, /original room/);
+  assert.deepEqual(recordingAdvice({ shirtWallClose: false, shirtWallDe: 40 }), []);
+});

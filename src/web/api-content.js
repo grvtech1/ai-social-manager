@@ -80,6 +80,8 @@ function withUrls(detail) {
     ...detail,
     urls: r ? {
       video: mediaUrl(dataDir, r.video_path), cover: mediaUrl(dataDir, r.cover_path), srt: mediaUrl(dataDir, r.srt_path), vtt: mediaUrl(dataDir, r.vtt_path),
+      // The Facebook version of a video longer than a Reel (made after the render).
+      fb: parseJson(r.timings_json, {}).fbVersion?.file && r.dir ? mediaUrl(dataDir, path.join(r.dir, parseJson(r.timings_json, {}).fbVersion.file)) : null,
       scenes: r.dir && fs.existsSync(r.dir) ? fs.readdirSync(r.dir).filter((f) => /^scene_\d+\.png$/.test(f)).sort((a, b) => Number(a.match(/\d+/)[0]) - Number(b.match(/\d+/)[0])).map((f) => mediaUrl(dataDir, path.join(r.dir, f))) : [],
     } : null,
   };

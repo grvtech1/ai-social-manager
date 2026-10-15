@@ -1,6 +1,7 @@
 // Quality control. Each check returns {id, group, label, status: pass|warn|fail|manual, detail, fix}.
 // fail blocks approval; warn and manual must be explicitly acknowledged by the reviewer.
 import fs from 'node:fs';
+import path from 'node:path';
 import { motionTexts, validatePackage } from '../content/package-schema.js';
 import { hoursBetween, parseJson } from '../core/util.js';
 import { recordingCheck } from './recording.js';
@@ -296,6 +297,14 @@ export async function renderChecks(render, { settings }) {
   out.push(stats.meanVolumeDb !== null && stats.meanVolumeDb < -35 ? check('audio.intelligible', 'Audio', 'Narration is audible', 'fail', `Mean volume ${stats.meanVolumeDb} dB.`, 'Re-record or re-render narration.') : check('audio.intelligible', 'Audio', 'Narration is audible', 'pass', `Mean volume ${stats.meanVolumeDb} dB.`));
   const gaps = (await silences(render.video_path, { minSeconds: 1.6 })).filter((g) => g >= 1.6);
   out.push(gaps.length ? check('audio.silence', 'Audio', 'No dead air', 'warn', `${gaps.length} silence(s) longer than 1.6s (max ${Math.max(...gaps).toFixed(1)}s).`, 'Tighten scene padding or the narration.') : check('audio.silence', 'Audio', 'No dead air', 'pass', 'No long silences.'));
+
+  // Facebook Reels take 90 s at most: a longer video goes to Facebook as its Facebook version.
+  if (settings.publishing.platforms.includes('facebook') && dur > 90) {
+    const fb = timings.fbVersion;
+    out.push(fb && fb.seconds <= 90 && fs.existsSync(path.join(render.dir, fb.file))
+      ? check('facebook.version', 'Platform', 'A Facebook version that fits a Reel', 'pass', `${fb.seconds} s for Facebook${fb.dropped?.length ? ` (${fb.dropped.length} point(s) left out)` : ''}; YouTube and Instagram get the whole video.`)
+      : check('facebook.version', 'Platform', 'A Facebook version that fits a Reel', 'warn', `The video is ${dur.toFixed(0)} s; Facebook Reels take 90 s at most and no Facebook version was made.`, 'Render again (the Facebook version is made after the render), or post it on Facebook by hand.'));
+  }
 
   const capFail = (timings.captionIssues ?? []).filter((i) => i.severity !== 'warn');
   const capWarn = (timings.captionIssues ?? []).filter((i) => i.severity === 'warn');

@@ -10,7 +10,7 @@ import { freshDb, settingsFor, fakeRenderAndQc } from './helpers.js';
 const PAGE = { page_token: 'EAApage', page_id: '111', page_name: 'AI PopUp' };
 const secrets = { has: () => false, get: async () => null, getJson: async (k) => (k === 'facebook_tokens' ? PAGE : null) };
 const SCOPES = ['pages_show_list', 'pages_read_engagement', 'pages_manage_posts', 'pages_manage_engagement', 'read_insights'];
-const remote = { reel: null, reels: [], finishes: [], calls: { start: 0, upload: 0, finish: 0 } };
+const remote = { reel: null, reels: [], finishes: [], uploads: [], calls: { start: 0, upload: 0, finish: 0 } };
 let mods = null;
 
 /** The mock Graph API, and the app modules loaded only after it (they read its address when they load). */
@@ -34,6 +34,7 @@ async function setup() {
       }
       if (url.pathname === '/rupload/v26.0/9001') {
         remote.calls.upload += 1;
+        remote.uploads.push(Buffer.concat(chunks).toString());
         return res.end('{"success":true}');
       }
       if (req.method === 'GET' && url.pathname === '/v26.0/111/video_reels') return res.end(JSON.stringify({ data: remote.reels }));
@@ -162,4 +163,29 @@ test('Facebook links: Reels and Page videos give their id; a short fb.watch link
   assert.throws(() => parsePostUrl('facebook', 'https://www.instagram.com/reel/abc/'), /not a Facebook URL/);
   assert.throws(() => parsePostUrl('facebook', 'https://www.facebook.com/aipopup'), /post ID/);
   assert.throws(() => parsePostUrl('facebook', 'https://www.facebook.com.evil.example/reel/1234567'), /not a Facebook URL/);
+});
+
+test('a video longer than a Reel goes to Facebook as its Facebook version; without one it is not sent', async () => {
+  const fsMod = await import('node:fs');
+  const pathMod = await import('node:path');
+  const m = await setup();
+  const db = freshDb('fb-long');
+  const settings = settingsFor(db, { publishing: { mode: 'publish_approved', platforms: ['youtube', 'instagram', 'facebook'] } });
+  m.saveAccount(db, 'facebook', { status: 'connected', account_id: '111', account_name: 'AI PopUp', scopes: SCOPES });
+  const item = await approvedItem(m, db, settings);
+  const render = db.get('SELECT * FROM renders WHERE content_id = ?', item.id);
+  db.run('UPDATE renders SET duration_s = 118 WHERE id = ?', render.id);
+  remote.reel = publishedReel;
+  const [postId] = m.schedulePublishing(db, settings, item.id, { platforms: ['facebook'] });
+  const before = remote.calls.start;
+  await assert.rejects(m.publishPost({ db, secrets, settings, postId, job: null }), /Facebook version is not made yet/);
+  assert.equal(remote.calls.start, before, 'nothing was sent to Facebook');
+  fsMod.writeFileSync(pathMod.join(render.dir, 'final_fb.mp4'), 'the facebook cut');
+  db.run('UPDATE renders SET timings_json = ? WHERE id = ?', JSON.stringify({ fbVersion: { file: 'final_fb.mp4', seconds: 86, sceneIds: [], dropped: ['s2'] } }), render.id);
+  const [retryId] = db.all("SELECT id FROM posts WHERE content_id = ? AND platform = 'facebook'", item.id).map((p) => p.id);
+  db.run("UPDATE posts SET state = 'pending', last_error = NULL WHERE id = ?", retryId);
+  const result = await m.publishPost({ db, secrets, settings, postId: retryId, job: null });
+  assert.equal(result.state, 'published');
+  assert.equal(remote.uploads.at(-1), 'the facebook cut', 'the Facebook version went up, not the whole video');
+  db.close();
 });

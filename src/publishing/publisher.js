@@ -1,4 +1,6 @@
 // Publishing orchestration: scheduling, safety gates, duplicate prevention, crash reconciliation.
+import fs from 'node:fs';
+import path from 'node:path';
 import { activeApproval, getItem, getVersion, latestQc, verifyIntegrity } from '../content/store.js';
 import { transition, canTransition } from '../content/states.js';
 import { enqueue } from '../jobs/queue.js';
@@ -9,7 +11,8 @@ import { recheckEvidence } from '../research/evidence.js';
 import { getAccount } from './oauth.js';
 import { youtubeAccessToken, youtubeFindRecentUpload, youtubeResource, youtubeSetThumbnail, youtubeUpload, youtubeVideoStatus, YOUTUBE_SCOPES } from './youtube.js';
 import { instagramContainerStatus, instagramFindRecent, instagramMedia, instagramPublish, instagramToken } from './instagram.js';
-import { FACEBOOK_PUBLISH_SCOPE, facebookFindRecentReel, facebookPublishReel, facebookReelStatus, facebookToken } from './facebook.js';
+import { FACEBOOK_PUBLISH_SCOPE, REEL_MAX_SECONDS, facebookFindRecentReel, facebookPublishReel, facebookReelStatus, facebookToken } from './facebook.js';
+import { FB_FILE } from '../media/fb-version.js';
 import { publishablePlatforms } from '../content/next-step.js';
 import { createShare, revokeShares, shareUrl } from './shares.js';
 import { tunnelOrigin } from './share-listener.js';
@@ -288,9 +291,13 @@ async function publishFacebook({ db, secrets, settings, post, pkg, render, saveS
     throw new MissingRequirementError('The Facebook Page token has no permission to post', 'Paste a new token in Publishing → Facebook (with pages_manage_posts).');
   }
   const t = await facebookToken({ secrets });
+  // A video longer than a Facebook Reel goes as its Facebook version (made after the render).
+  const fb = render.duration_s > REEL_MAX_SECONDS ? parseJson(render.timings_json, {}).fbVersion ?? null : null;
+  const fbFile = fb ? path.join(render.dir, FB_FILE) : null;
+  if (render.duration_s > REEL_MAX_SECONDS && !(fbFile && fs.existsSync(fbFile))) throw new MissingRequirementError(`This video is ${Math.round(render.duration_s)} s, longer than a Facebook Reel (${REEL_MAX_SECONDS} s), and its Facebook version is not made yet`, 'Add facebook to Setup → Publishing → Platforms and render again: the Facebook version is made after the render.');
   const result = await facebookPublishReel({
-    token: t.page_token, pageId: t.page_id, version: settings.publishing.facebook.graphVersion, filePath: render.video_path,
-    description: pkg.platforms.instagram.caption, durationSec: render.duration_s ?? null,
+    token: t.page_token, pageId: t.page_id, version: settings.publishing.facebook.graphVersion, filePath: fbFile ?? render.video_path,
+    description: pkg.platforms.instagram.caption, durationSec: fb ? fb.seconds : render.duration_s ?? null,
     state: parseJson(post.upload_session_json, {}),
     onState: async (s) => { heartbeat(); saveSession(s); log(`Facebook: ${s.finished ? 'published, processing' : s.uploaded ? 'uploaded' : 'upload started'}`); },
     shouldAbort: abortCheck(db),
