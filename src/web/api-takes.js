@@ -2,7 +2,9 @@
 // them, the plan of which part of which take each point uses — he can switch a point to another
 // attempt, leave out or keep what he added, and leave out a part of a take (a call, a mistake) —
 // and the join into the video's camera clip. The jobs are in src/content/takes-job.js.
-import { mediaUrl, ok, readJson } from './http.js';
+import path from 'node:path';
+import { mediaUrl, ok, readJson, serveFile } from './http.js';
+import { takeFrame } from '../media/take-frames.js';
 import { paths } from '../config.js';
 import { addVersion, currentVersion } from '../content/store.js';
 import { editablePackage } from '../content/presenter-actions.js';
@@ -105,6 +107,19 @@ export function registerTakes(router, ctx) {
     if (b.use) recordDecision(db, id, 'takes.switch', { fromScore: point.score, toScore: next.score, sameTake: point.takeId === next.takeId });
     if (Array.isArray(b.drop)) recordDecision(db, id, 'takes.drop', { dropped: next.drop.length, kept: next.added.length });
     ok(res, { versionNo: v.version_no, point: next });
+  });
+
+  // A still of a take at `t` seconds (the Takes tab shows each attempt by its middle): made once, then served.
+  router.get('/api/takes/:id/frame', async (req, res, { id }, url) => {
+    const a = db.get('SELECT * FROM assets WHERE id = ?', id);
+    if (!a || a.kind !== TAKE_KIND) throw notFound('Take');
+    // A take is measured when it is transcribed; until then it has no stills.
+    const length = parseJson(a.meta_json, {}).takeLook?.seconds;
+    if (!(length > 0)) throw notFound('Still');
+    const t = Number(url.searchParams.get('t'));
+    if (!Number.isFinite(t) || t < 0 || t > length + 0.5) throw invalid('A time inside the take');
+    const file = await takeFrame({ id: a.id, path: a.path }, Math.min(t, Math.max(0, length - 0.05)));
+    serveFile(req, res, file, path.join(paths.media, 'take-frames'));
   });
 
   // A part of a take never to use (a phone call, a mistake): seconds on the take's own clock.

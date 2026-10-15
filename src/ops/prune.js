@@ -27,7 +27,7 @@ export function pruneRenders(db, { olderThanDays, now = new Date(), dryRun = fal
       cutoff
     ).map((r) => path.resolve(r.dir))
   );
-  const candidates = db.all("SELECT id, dir FROM renders WHERE created_at < ? AND status IN ('succeeded', 'failed') AND dir IS NOT NULL", cutoff);
+  const candidates = db.all("SELECT id, dir FROM renders WHERE created_at < ? AND status IN ('succeeded', 'failed', 'preview', 'previewing', 'preview_failed') AND dir IS NOT NULL", cutoff);
   const base = path.resolve(paths.media) + path.sep;
   let freedBytes = 0;
   const removed = [];

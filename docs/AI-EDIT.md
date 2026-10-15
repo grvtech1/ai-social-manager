@@ -152,7 +152,8 @@ one file are fine too) — and add the files under **AI Edit → Takes** (tick t
    you left out. Its answer is checked; without it the machine's choice stands and your added words
    are kept. The planner reads at most 12,000 words (about an hour of takes). If you change the
    script while it runs, nothing is saved over your change: choose again.
-3. **Check and change.** Each point says how its take says the line — the whole line, or the
+3. **Check and change.** Each point shows a still from the middle of its chosen attempt (and of
+   each other attempt), and says how its take says the line — the whole line, or the
    script words it misses ("misses 'aur kisi ko'"), not finished, fillers, repeats, eyes on the
    lens — and a **Record again** list at the top names the points worth another take while the
    camera and light are still set up. Each point plays exactly the chosen part (the video player
@@ -170,7 +171,17 @@ one file are fine too) — and add the files under **AI Edit → Takes** (tick t
    the render then does the jump cuts, captions and background as for one recording, and its
    punch-in zoom changes exactly where one take cuts to the next, hiding the jump.
 
-## 6 · Change it in words
+## 6 · Change it in words — or with the point's own buttons
+
+Each point of the storyboard has its own buttons: **Show: Your face / Half / Full** (half and full
+when the point has a page or a card), **↑ / ↓** to move it earlier or later, and **Remove** to take
+it out of the script (with the claims only it carried). The hook stays the first point and a
+closing call to action the last; a script keeps at least three points. What the video is made of
+follows: before you record, the script simply changes; a video joined from your takes is **joined
+again in the new order** (its takes plan follows the points), then rendered; a recording made in
+one go (a camera or avatar clip, a recorded voice) says the points in its own order, so a new order
+is refused with what to do (record again, or record the points as takes).
+
 
 Under the storyboard: "point 3 full screen", "point 2 pe sirf mera chehra", "last point dobara",
 "hook ko half screen" are understood **without any AI**. Anything else goes to the free Gemini,
@@ -273,6 +284,8 @@ Operations → Data flows lists every one (and says which are on):
 | A take's look and sound; the join (exact seeks, HDR to SDR, TV range, 12 ms fades, takes matched to the main one) | `src/media/take-measure.js`, `src/media/assemble.js` (`matchTakes`, `joinedCuts`), `matchedTakes` in `src/content/takes-job.js` | `test/assemble.test.js`, `test/join-punch.test.js` |
 | How each take says its line (missing words, finished, fillers) and the Record again list | `missingWords`, `saidOf` in `src/content/take-plan.js`, `public/js/views/studio-takes.js` | `test/ai-edit-checks.test.js` |
 | His face through each take (eyes on the lens, eyes open, sharp, where it sits): the picture part of a score, the jump of a cut, the test take's eyes | `scripts/creator/look/take_scan.py`, `src/media/take-face.js`, `src/media/take-check.js` (`eyesAdvice`) | `test/take-face.test.js`, `test/takes-job.test.js` |
+| The points' buttons: where a point plays, moved, taken out (a joined clip joined again) | `quickLayout`, `applyOps` in `src/content/edit-chat.js`, `src/content/point-order.js`, routes in `src/web/api-storyboard.js`, `public/js/views/studio-aiedit.js` | `test/point-order.test.js` |
+| A still of each take attempt | `src/media/take-frames.js`, `GET /api/takes/:id/frame` in `src/web/api-takes.js` | `test/point-order.test.js`, `scripts/smoke/takes-ui.mjs` |
 | ★ only with a source quote; hook in 3 s; call to action heard; stray frames at cuts; the 7-day retention curve; the 3 GB disk guard | `src/scripting/recording-card.js`, `src/qc/hook.js` (`hookLengthCheck`), `src/media/facts.js` (`unheardCta`), `src/qc/cut-frames.js`, `src/analytics/edit-learning.js`, `src/ops/prune.js` | `test/ai-edit-checks.test.js` |
 | Punch-in at every join of a joined clip | `withJoinCuts` in `src/media/render.js`, `punchBoundaries` in `src/media/split.js` | `test/join-punch.test.js` |
 | Jump cuts faded (12 ms), timestamp gaps filled, the finished mix settled at −14 LUFS, captions under 0.8 s joined, key words coloured | `src/media/tighten.js` (`cutSamples`), `src/media/tts.js` (`normaliseWav`), `settleLoudness` in `src/media/render.js`, `src/media/captions.js` (`mergeShortCues`, `captionKeyTerms`) | `test/tighten-fades.test.js`, `test/final-loudness.test.js`, `test/caption-chunks.test.js` |

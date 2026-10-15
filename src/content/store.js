@@ -116,7 +116,7 @@ export function contentDetail(db, id) {
   const item = getItem(db, id);
   const versions = db.all('SELECT id, version_no, content_hash, created_by, change_note, created_at FROM content_versions WHERE content_id = ? ORDER BY version_no DESC', id);
   const version = item.current_version_id ? getVersion(db, item.current_version_id) : null;
-  const render = version ? latestRender(db, version.id) ?? db.get('SELECT * FROM renders WHERE version_id = ? ORDER BY created_at DESC LIMIT 1', version.id) : null;
+  const render = version ? latestRender(db, version.id) ?? db.get("SELECT * FROM renders WHERE version_id = ? AND status NOT IN ('preview', 'previewing', 'preview_failed') ORDER BY created_at DESC LIMIT 1", version.id) : null;
   return {
     item,
     version,

@@ -38,6 +38,7 @@ import { chatChange } from '../content/edit-chat.js';
 import { REEL_MAX_SECONDS } from '../publishing/facebook.js';
 import { autoPickStock } from '../media/stock.js';
 import { coverJob } from '../media/cover-choice.js';
+import { makePreview } from '../content/preview-job.js';
 import { autoDraftImagePosts, makeImagePost, publishImagePostFacebook, publishImagePostInstagram } from '../imageposts/jobs.js';
 
 /** Auto mode: approve and schedule only when every rule passes; otherwise leave for a human. */
@@ -121,6 +122,8 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null })
       return r;
     },
 
+    // A quick look at the video (540×960, fast), always on this PC; never approved or published.
+    'content.preview': ({ contentId }, ctx) => makePreview({ db, secrets, settings: getSettings(), contentId, jobId: ctx.job.id, log: ctx.log }),
     'content.render': async ({ contentId, force = false, chain = true, local = false }, ctx) => {
       const settings = getSettings();
       // Cloud rendering (Setup): the render joins the next Kaggle batch; QC starts when it comes back.

@@ -145,7 +145,7 @@ export function setScenePage(db, settings, contentId, { sceneId, assetId, page, 
 }
 
 /** When the storyboard chose this point, his change to it is a decision the next storyboard learns from. */
-function noteChange(db, contentId, pkg, sceneId, to, show) {
+export function noteChange(db, contentId, pkg, sceneId, to, show) {
   const sb = pkg.storyboard?.scenes.find((s) => s.sceneId === sceneId);
   if (sb) recordDecision(db, contentId, 'storyboard.change', { from: sb.kind, was: pointKind(pkg.scenes.find((s) => s.id === sceneId)), to, show, by: sb.by });
 }

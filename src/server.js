@@ -237,9 +237,14 @@ async function main() {
   server.listen(PORT, HOST, () => {
     fs.writeFileSync(paths.pidFile, String(process.pid));
     log.info(`AI Social Manager running at http://${HOST}:${PORT} (data: ${paths.data})`);
-    worker.start();
-    scheduler.start();
-    telegram.start();
+    // ASM_NO_WORKER=1 (tools that only look at the screens, scripts/smoke/screens.mjs): no job, schedule or bot runs.
+    if (process.env.ASM_NO_WORKER === '1') {
+      log.info('worker, scheduler and Telegram bot off (ASM_NO_WORKER)');
+    } else {
+      worker.start();
+      scheduler.start();
+      telegram.start();
+    }
     findPhoneHost();
     setInterval(findPhoneHost, 3 * 60_000).unref();
   });

@@ -9,7 +9,9 @@ import { claimProof, dateConflicts, quoteCardProof } from '../scripting/fact-pro
 import { planFbCut } from '../scripting/fb-cut.js';
 import { recordingCard, recordingCardMarkdown } from '../scripting/recording-card.js';
 import { enqueue } from '../jobs/queue.js';
-import { CHAT_MAX } from '../content/edit-chat.js';
+import { CHAT_MAX, quickLayout } from '../content/edit-chat.js';
+import { movePoint, removePoint } from '../content/point-order.js';
+import { latestPreview, previewAllowed } from '../content/preview-job.js';
 import { conflict, invalid } from '../core/errors.js';
 import { parseJson } from '../core/util.js';
 
@@ -76,6 +78,30 @@ export function registerStoryboard(router, ctx) {
   });
 
   router.post('/api/content/:id/storyboard/approve', (req, res, { id }) => ok(res, approveStoryboard(db, getSettings(), id)));
+
+  // The storyboard's buttons: where a point plays, a point moved earlier or later, a point taken out.
+  router.put('/api/content/:id/storyboard/:sceneId/layout', async (req, res, { id, sceneId }) => {
+    const b = await readJson(req);
+    ok(res, await quickLayout({ db, settings: getSettings(), contentId: id, sceneId, layout: String(b.layout ?? '') }));
+  });
+  router.post('/api/content/:id/points/:sceneId/move', async (req, res, { id, sceneId }) => {
+    const b = await readJson(req);
+    ok(res, movePoint(db, getSettings(), id, sceneId, String(b.dir ?? '')));
+  });
+  router.del('/api/content/:id/points/:sceneId', (req, res, { id, sceneId }) => ok(res, removePoint(db, getSettings(), id, sceneId)));
+
+  // The quick look: a fast 540×960 preview of the current version, made on this PC.
+  router.post('/api/content/:id/preview', (req, res, { id }) => {
+    script(id);
+    previewAllowed(getSettings());
+    ok(res, enqueue(db, { type: 'content.preview', payload: { contentId: id }, idempotencyKey: `preview:${id}`, allowRepeat: true, maxAttempts: 1, priority: 5 }), 202);
+  });
+  router.get('/api/content/:id/preview', (req, res, { id }) => {
+    const version = currentVersion(db, id);
+    const p = latestPreview(db, id, version?.id ?? null);
+    const job = db.get("SELECT status, last_error, finished_at, created_at FROM jobs WHERE type = 'content.preview' AND json_extract(payload_json, '$.contentId') = ? ORDER BY created_at DESC LIMIT 1", id);
+    ok(res, { preview: p ? { url: mediaUrl(paths.data, p.file), madeAt: p.madeAt, seconds: p.seconds, renderSeconds: p.renderSeconds, current: p.current } : null, job: job ? { status: job.status, error: job.last_error, at: job.finished_at ?? job.created_at } : null });
+  });
 
   router.get('/api/content/:id/recording-card', (req, res, { id }) => {
     const pkg = script(id);

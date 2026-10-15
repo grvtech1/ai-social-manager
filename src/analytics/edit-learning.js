@@ -5,7 +5,7 @@
 // to go on: a rule needs at least two of his decisions, a numbers rule at least two videos.
 import { newId, nowIso, parseJson } from '../core/util.js';
 
-export const DECISION_KINDS = ['storyboard.change', 'storyboard.approve', 'takes.switch', 'takes.drop', 'chat'];
+export const DECISION_KINDS = ['storyboard.change', 'storyboard.approve', 'takes.switch', 'takes.drop', 'chat', 'point.move', 'point.remove'];
 const MIN_DECISIONS = 2;
 const MIN_VIDEOS = 2;
 const MIN_POINTS = 3;

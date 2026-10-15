@@ -30,6 +30,7 @@ import { updateSettings, getOps } from '../core/settings.js';
 import { addDaysToDateStr, localDate, newId, nowIso, parseJson, safeFilename, sha256, sha256File, zonedTimeToUtc } from '../core/util.js';
 import { parseTranscript } from '../media/transcript.js';
 import { FB_FILE } from '../media/fb-version.js';
+import { takeFramesDir } from '../media/take-frames.js';
 
 const ASSET_KINDS = {
   screenshot: { exts: ['.png', '.jpg', '.jpeg'], max: 15e6 },
@@ -368,6 +369,9 @@ export function registerContent(router, ctx) {
     if (used) throw invalid('This asset is used in a content version and is kept for the audit trail');
     // Only a file inside the app's uploads is removed (a stored path is not trusted on its own).
     if (insideDir(paths.uploads, a.path)) fs.rmSync(a.path, { force: true });
+    // A take's stills for the Takes tab go with it.
+    const stills = a.kind === 'take_video' ? takeFramesDir(a.id) : null;
+    if (stills) fs.rmSync(stills, { recursive: true, force: true });
     db.run('DELETE FROM assets WHERE id = ?', id);
     ok(res, { deleted: id });
   });

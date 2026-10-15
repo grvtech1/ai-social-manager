@@ -110,6 +110,22 @@ try {
   seen.saidBadges = await js(`[...document.querySelectorAll('[data-takes] .sb-point .row.small .badge')].map((b) => b.textContent).filter((t) => /line|misses|filler|finished|repeat|lens/.test(t))`);
   seen.recordAgain = await js(`(document.querySelector('[data-takes] .alert.warn, [data-takes] .alert.good')?.textContent ?? '').slice(0, 200)`);
   seen.players = await js(`document.querySelectorAll('[data-takes] video.take-play').length`);
+  // A still of each chosen and other attempt, made by the app the first time it is shown (the stills
+  // load lazily: brought into view first, as scrolling does).
+  await js(`document.querySelector('[data-takes] .sb-point')?.scrollIntoView({ block: 'start' })`);
+  seen.stills = await js(`new Promise((resolve) => {
+    const t0 = Date.now();
+    const tick = () => {
+      const imgs = [...document.querySelectorAll('[data-takes] img.take-thumb')];
+      const loaded = imgs.filter((i) => i.complete && i.naturalWidth > 0).length;
+      if ((imgs.length && loaded === imgs.length) || Date.now() - t0 > 20000) resolve({ shown: imgs.length, loaded, size: imgs[0] ? imgs[0].naturalWidth + 'x' + imgs[0].naturalHeight : null });
+      else setTimeout(tick, 300);
+    };
+    tick();
+  })`);
+  if (seen.stills.loaded < seen.stills.shown) {
+    seen.stillErrors = await js(`Promise.all([...document.querySelectorAll('[data-takes] img.take-thumb')].filter((i) => !i.naturalWidth).slice(0, 3).map((i) => fetch(i.src).then(async (r) => r.status + ' ' + (await r.text()).slice(0, 160))))`);
+  }
   if (await js(`!!document.querySelector('[data-use]')`)) {
     await js(`document.querySelector('[data-use]').click()`);
     await waitFor(`[...document.querySelectorAll('[data-takes] .help')].some((h) => h.textContent === 'Chosen by you.')`);

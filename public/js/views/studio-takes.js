@@ -6,6 +6,8 @@
 import { api, apiUpload, act, html, mount, toast, badge, fmtDate } from '../lib.js';
 
 const secs = (t) => `${Number(t).toFixed(1)} s`;
+// A still from the middle of an attempt (made by the app the first time it is shown).
+const still = (takeId, a) => html`<img class="take-thumb" src="/api/takes/${encodeURIComponent(takeId)}/frame?t=${((a.start + a.end) / 2).toFixed(2)}" alt="" loading="lazy" width="54" height="96">`;
 const range = (a) => `${secs(a.start)}–${secs(a.end)}`;
 const JOB_LABEL = { transcribe: 'Transcribing', plan: 'Choosing the takes', join: 'Joining the takes', face: 'Measuring your eyes and face in the takes (choose again afterwards to use it)' };
 // A point worth recording again: it misses words of the line, is not finished, or stumbles.
@@ -42,13 +44,13 @@ function pointRow(p, line, takes) {
   if (!p.takeId) return html`<div class="sb-point"><div class="row small"><strong>${line.n}</strong> <span class="badge">${line.role}</span> ${badge('fail', 'no take has it')}</div><p class="small">${line.narration}</p><p class="help">Record this point again, add the take and choose again.</p></div>`;
   const runs = [...p.added.map((r) => ({ ...r, dropped: false })), ...p.drop.map((r) => ({ ...r, dropped: true }))].sort((a, b) => a.start - b.start);
   return html`<div class="sb-point">
-    <div class="row small"><strong>${line.n}</strong> <span class="badge">${line.role}</span> <span class="badge info">${name(p.takeId)} · ${range(p)}</span> <span class="muted">score ${p.score}</span></div>
+    <div class="row small">${still(p.takeId, p)}<strong>${line.n}</strong> <span class="badge">${line.role}</span> <span class="badge info">${name(p.takeId)} · ${range(p)}</span> <span class="muted">score ${p.score}</span></div>
     <p class="small">${line.narration}</p>
     <p class="help">${p.why}</p>
     ${p.said ? html`<div class="row small">${!p.said.missing.length && p.said.coverage >= 0.9 && p.said.ended ? badge('pass', 'says the whole line') : ''}${weakness(p.said).map((w) => badge('warn', w))}</div>` : ''}
     <video class="take-play" controls preload="none" src="${url(p.takeId)}#t=${p.start.toFixed(2)},${p.end.toFixed(2)}"></video>
     ${runs.length ? html`<div class="small"><strong>Words you added:</strong>${runs.map((r) => html`<label class="check small"><input type="checkbox" data-keep="${p.sceneId}" data-start="${r.start}" data-end="${r.end}" ${r.dropped ? '' : 'checked'}><span>keep "${r.text}"</span></label>`)}</div>` : ''}
-    ${p.alternatives.length ? html`<div class="row small">Other attempts: ${p.alternatives.map((a) => html`<span class="take-alt"><a href="${url(a.takeId)}#t=${a.start.toFixed(2)},${a.end.toFixed(2)}" target="_blank" rel="noopener">${name(a.takeId)} · ${range(a)}</a> <span class="muted">${a.score}</span> <button class="btn sm ghost" type="button" data-use="${p.sceneId}" data-take="${a.takeId}" data-start="${a.start}" data-end="${a.end}">Use this</button></span>`)}</div>` : ''}
+    ${p.alternatives.length ? html`<div class="row small">Other attempts: ${p.alternatives.map((a) => html`<span class="take-alt">${still(a.takeId, a)}<a href="${url(a.takeId)}#t=${a.start.toFixed(2)},${a.end.toFixed(2)}" target="_blank" rel="noopener">${name(a.takeId)} · ${range(a)}</a> <span class="muted">${a.score}</span> <button class="btn sm ghost" type="button" data-use="${p.sceneId}" data-take="${a.takeId}" data-start="${a.start}" data-end="${a.end}">Use this</button></span>`)}</div>` : ''}
   </div>`;
 }
 

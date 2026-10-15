@@ -586,7 +586,7 @@ async function makePop(dir) {
   return file;
 }
 
-async function finalMux({ dir, settings, total, musicAsset, frame = null, sfxTimes = [], popTimes = [], keyTimes = [], clickTimes = [], buzzTimes = [], log = () => {} }) {
+async function finalMux({ dir, settings, total, musicAsset, frame = null, sfxTimes = [], popTimes = [], keyTimes = [], clickTimes = [], buzzTimes = [], log = () => {}, preview = false }) {
   const out = path.join(dir, 'final.mp4');
   const fontsDir = fontsDirFor(dir);
   const loud = `volume=${await loudnessGain(path.join(dir, 'narration.wav'))}dB`;
@@ -643,9 +643,9 @@ async function finalMux({ dir, settings, total, musicAsset, frame = null, sfxTim
   log(`final sound ${level.lufs ?? 'n/a'} LUFS${level.gainDb ? ` (mix corrected ${level.gainDb > 0 ? '+' : ''}${level.gainDb} dB)` : ''}`);
   await ffmpeg(
     ['-i', 'video.mp4', '-i', path.basename(level.file),
-      '-filter_complex', `${videoIn}subtitles=filename=captions.ass:fontsdir=${fontsDir}[v]`,
+      '-filter_complex', `${videoIn}subtitles=filename=captions.ass:fontsdir=${fontsDir}${preview ? `,scale=${PREVIEW.w}:${PREVIEW.h}` : ''}[v]`,
       '-map', '[v]', '-map', '1:a',
-      '-c:v', 'libx264', '-preset', settings.hardware.x264Preset, '-crf', '20', '-profile:v', 'high', '-level:v', '4.1', '-pix_fmt', 'yuv420p',
+      '-c:v', 'libx264', '-preset', settings.hardware.x264Preset, '-crf', String(preview ? PREVIEW.crf : 20), '-profile:v', 'high', '-level:v', '4.1', '-pix_fmt', 'yuv420p',
       '-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709',
       '-r', String(FPS), '-g', String(FPS / 2), '-bf', '2', '-maxrate', '8M', '-bufsize', '16M',
       '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2',
@@ -750,12 +750,24 @@ const assetUse = (a) => ({ kind: a.kind, name: a.original_name, origin: a.origin
 const relWords = (ws, start) => (ws ?? []).map((w) => ({ ...w, startRel: w.start - start }));
 const OWN_VOICE = new Set(['upload', 'camera', 'avatar']);
 
-export async function renderContent({ db, secrets, settings, contentId, jobId = null, log = () => {}, force = false }) {
+// A preview: the same video made quickly to look at (540×960, fastest encodes, his own room
+// instead of the studio cut-out, no cover or frame check). Never approved, published or reused.
+export const PREVIEW = Object.freeze({ w: 540, h: 960, crf: 30 });
+export const previewSettings = (settings) => ({ ...settings, hardware: { ...settings.hardware, x264Preset: 'ultrafast' } });
+const previewPackage = (pkg) => (pkg.presenter?.background === 'studio' ? { ...pkg, presenter: { ...pkg.presenter, background: 'original' } } : pkg);
+
+/**
+ * Render the current version (`preview`: a quick look kept as a render with status 'preview' —
+ * never approved, published, checked, reused, nor changing the video's state). Returns { renderId,
+ * reused, durationSeconds }.
+ */
+export async function renderContent({ db, secrets, settings: given, contentId, jobId = null, log = () => {}, force = false, preview = false }) {
+  const settings = preview ? previewSettings(given) : given;
   const item = getItem(db, contentId);
   if (LOCKED_STATES.has(item.state)) throw conflict(`Rendering is locked while content is "${item.state}"`, 'Edit the script (creating a new version) to change an approved video.');
   const version = currentVersion(db, contentId);
   if (!version) throw conflict('There is no script to render yet', 'Generate or write the script first.');
-  const pkg = version.package;
+  const pkg = preview ? previewPackage(version.package) : version.package;
   const narrationAsset = db.get("SELECT * FROM assets WHERE content_id = ? AND kind = 'audio_narration' ORDER BY created_at DESC LIMIT 1", contentId);
   const mode = presenterMode(pkg);
   const withPresenter = mode !== 'none';
@@ -768,7 +780,7 @@ export async function renderContent({ db, secrets, settings, contentId, jobId = 
   if (mixed) log(`face-first with split points for demos: point${perScene.filter((l) => l === 'split').length > 1 ? 's' : ''} ${perScene.map((l, i) => (l === 'split' ? i + 1 : null)).filter(Boolean).join(', ')} show you on top and the demo below`);
   const fingerprint = sha256(canonicalJson(renderFingerprintInput(pkg, renderSettings(settings, narrationAsset, pkg, transcriptKey(db, pkg)))));
 
-  if (!force) {
+  if (!force && !preview) {
     const reused = reuseRender(db, { contentId, versionId: version.id, fingerprint });
     if (reused) {
       log('video, audio and captions unchanged since the last render — reusing it (metadata-only edit)');
@@ -781,7 +793,7 @@ export async function renderContent({ db, secrets, settings, contentId, jobId = 
   const renderId = newId('rnd');
   const dir = path.join(paths.media, contentId, renderId);
   fs.mkdirSync(dir, { recursive: true });
-  db.run("INSERT INTO renders (id, content_id, version_id, status, fingerprint, dir, created_at) VALUES (?, ?, ?, 'running', ?, ?, ?)", renderId, contentId, version.id, fingerprint, dir, nowIso());
+  db.run('INSERT INTO renders (id, content_id, version_id, status, fingerprint, dir, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', renderId, contentId, version.id, preview ? 'previewing' : 'running', fingerprint, dir, nowIso());
   const started = Date.now();
   try {
     assertVoiceSpeaksLanguage(settings, pkg, narrationAsset);
@@ -1207,23 +1219,26 @@ export async function renderContent({ db, secrets, settings, contentId, jobId = 
     // the very start), a soft pop with each word that pops up.
     const sfxOn = face && settings.production.sfx?.enabled;
     const sfxTimes = sfxOn ? [...faceOverlays.filter((o) => o.fadeIn && o.start > 0.3).map((o) => o.start), ...splitWindows.map(([a]) => a).filter((a) => a > 0.3)].sort((a, b) => a - b) : [];
-    const finalPath = await finalMux({ dir, settings, total, musicAsset, frame: capFrame, sfxTimes, popTimes: sfxOn ? popTimes : [], keyTimes: sfxOn ? pageKeys : [], clickTimes: sfxOn ? pageClicks : [], buzzTimes: sfxOn ? pageBuzz : [], log });
+    const finalPath = await finalMux({ dir, settings, total, musicAsset, frame: capFrame, sfxTimes, popTimes: sfxOn ? popTimes : [], keyTimes: sfxOn ? pageKeys : [], clickTimes: sfxOn ? pageClicks : [], buzzTimes: sfxOn ? pageBuzz : [], log, preview });
     log(`captions, progress bar and loudness pass: ${Math.round((Date.now() - tMux) / 1000)}s`);
     // Every cut checked frame by frame once, on the finished video (QC reads the result).
     const cutTimesFinal = (audio.cutTimes ?? []).slice(0, 200).map((t) => Math.round(t * 1000) / 1000);
-    const stray = cutTimesFinal.length ? await strayFramesIn(finalPath, cutTimesFinal).catch((err) => {
+    const stray = cutTimesFinal.length && !preview ? await strayFramesIn(finalPath, cutTimesFinal).catch((err) => {
       log(`cuts not checked frame by frame (${String(err.message).slice(0, 160)})`, null, 'warn');
       return null;
-    }) : [];
+    }) : preview ? null : [];
     if (stray?.length) log(`a stray frame at a cut: ${stray.map((s) => `${s.t}s (${s.kind})`).join(', ')}`, null, 'warn');
 
-    const coverPath = path.join(dir, 'cover.png');
-    const still = withPresenter ? await presenterStill({ dir, pkg, asset: presenterAsset, sourceFile: audio.presenterFile ?? null }) : null;
-    // The cover frames your face where it was measured, like the video.
-    const coverPkg = measuredFaceY !== null ? { ...pkg, presenter: { ...pkg.presenter, focusY: measuredFaceY } } : pkg;
-    const cover = face ? coverFaceSvg(coverPkg, settings, still, pkg.cover.text) : split ? coverSplitSvg(pkg, settings, still) : coverSvg(pkg, settings);
-    for (const o of cover.overflow ?? []) slideIssues.push({ sceneId: 'cover', issue: o });
-    fs.writeFileSync(coverPath, svgToPng(cover.svg));
+    // A preview has no cover.
+    const coverPath = preview ? null : path.join(dir, 'cover.png');
+    if (!preview) {
+      const still = withPresenter ? await presenterStill({ dir, pkg, asset: presenterAsset, sourceFile: audio.presenterFile ?? null }) : null;
+      // The cover frames your face where it was measured, like the video.
+      const coverPkg = measuredFaceY !== null ? { ...pkg, presenter: { ...pkg.presenter, focusY: measuredFaceY } } : pkg;
+      const cover = face ? coverFaceSvg(coverPkg, settings, still, pkg.cover.text) : split ? coverSplitSvg(pkg, settings, still) : coverSvg(pkg, settings);
+      for (const o of cover.overflow ?? []) slideIssues.push({ sceneId: 'cover', issue: o });
+      fs.writeFileSync(coverPath, svgToPng(cover.svg));
+    }
 
     for (const f of fs.readdirSync(dir)) {
       if (/^(seg_\d+\.mp4|clip_\d+\.mp4|clips\.(mp4|txt)|presenter(_tight|_active|_matte|_split)?\.mp4|split\.mp4|video\.mp4|voice_\d+\.wav|narration(_src)?\.wav|segments\.txt|fonts|scene_\d+_s\d+\.png|card_\d+_s\d+\.png|cut_\d+_s\d+\.png|beat_\d+(_\d+)?\.png|hook_title(_\d+)?\.png|whoosh\.wav|pop\.wav|key\.wav|click\.wav|buzz\.wav|hook\.png|face_filter\.txt|face_mask\.png|studio_backdrop(_room)?\.png|studio_matte\.mkv|steps_\d+\.txt|page_\d+\.mp4|motion_\d+\.mp4|tag_avatar\.png|tag_ai\.png|cover_src\.png|narration_tight\.wav|narration_clean\.wav|silhouette_.*\.gray)$/.test(f)) fs.rmSync(path.join(dir, f), { force: true, recursive: true });
@@ -1238,8 +1253,8 @@ export async function renderContent({ db, secrets, settings, contentId, jobId = 
     ];
     const timingMethod = audio.mode !== 'upload' ? 'measured_per_scene_audio' : { whisper_aligned: 'measured_word_timestamps', markers: 'scene_markers' }[audio.timing?.method] ?? 'estimated_from_word_count';
     db.run(
-      `UPDATE renders SET status = 'succeeded', video_path = ?, video_sha256 = ?, cover_path = ?, srt_path = ?, vtt_path = ?, ass_path = ?, duration_s = ?, probe_json = ?, timings_json = ?, tts_provider = ?, assets_json = ?, cost_usd = ?, finished_at = ? WHERE id = ?`,
-      finalPath, videoSha, coverPath, path.join(dir, 'captions.srt'), path.join(dir, 'captions.vtt'), path.join(dir, 'captions.ass'), total, JSON.stringify(probeJson),
+      `UPDATE renders SET status = ?, video_path = ?, video_sha256 = ?, cover_path = ?, srt_path = ?, vtt_path = ?, ass_path = ?, duration_s = ?, probe_json = ?, timings_json = ?, tts_provider = ?, assets_json = ?, cost_usd = ?, finished_at = ? WHERE id = ?`,
+      preview ? 'preview' : 'succeeded', finalPath, videoSha, coverPath, path.join(dir, 'captions.srt'), path.join(dir, 'captions.vtt'), path.join(dir, 'captions.ass'), total, JSON.stringify(probeJson),
       JSON.stringify({
         scenes: timings, captionCues: cues.length, slideIssues, captionIssues, recordingNotes, timingMethod, sentenceTiming: audio.timing?.sentenceTiming ?? null,
         timingCoverage: audio.timing?.coverage ?? null, timingNote: audio.timing?.note ?? null, unheardScenes: audio.timing?.unheardScenes ?? [],
@@ -1255,14 +1270,17 @@ export async function renderContent({ db, secrets, settings, contentId, jobId = 
       }),
       audio.provider, JSON.stringify(assets), audio.costUsd, nowIso(), renderId
     );
-    const fresh = getItem(db, contentId);
-    if (fresh.state !== 'rendered') transition(db, contentId, 'rendered', { reason: `Rendered v${version.version_no}` });
-    log(`rendered ${path.basename(finalPath)} in ${Math.round((Date.now() - started) / 1000)}s`);
+    if (!preview) {
+      const fresh = getItem(db, contentId);
+      if (fresh.state !== 'rendered') transition(db, contentId, 'rendered', { reason: `Rendered v${version.version_no}` });
+    }
+    log(`${preview ? 'preview' : 'rendered'} ${path.basename(finalPath)} in ${Math.round((Date.now() - started) / 1000)}s`);
     return { renderId, reused: false, durationSeconds: total };
   } catch (err) {
-    db.run("UPDATE renders SET status = 'failed', error = ?, finished_at = ? WHERE id = ?", String(err.message).slice(0, 1000), nowIso(), renderId);
+    db.run('UPDATE renders SET status = ?, error = ?, finished_at = ? WHERE id = ?', preview ? 'preview_failed' : 'failed', String(err.message).slice(0, 1000), nowIso(), renderId);
+    // A preview that failed leaves the video as it was.
     const fresh = getItem(db, contentId);
-    if (['scripted', 'rendered', 'review_required'].includes(fresh.state)) transition(db, contentId, 'failed', { reason: `Render failed: ${String(err.message).slice(0, 160)}` });
+    if (!preview && ['scripted', 'rendered', 'review_required'].includes(fresh.state)) transition(db, contentId, 'failed', { reason: `Render failed: ${String(err.message).slice(0, 160)}` });
     throw err;
   }
 }
