@@ -42,7 +42,7 @@ test('old daily logs and export folders go; recent ones and anything else stay',
 test('a render does not start on a nearly full disk', () => {
   const statfs = (free) => () => ({ bavail: free / 4096, bsize: 4096 });
   assert.doesNotThrow(() => assertDiskSpace(paths.data, { statfs: statfs(10e9) }));
-  assert.throws(() => assertDiskSpace(paths.data, { statfs: statfs(1e9) }), (err) => /1\.0 GB free/.test(err.message) && /Operations/.test(err.hint ?? ''));
+  assert.throws(() => assertDiskSpace(paths.data, { statfs: statfs(1e9), minBytes: 2e9 }), (err) => /1\.0 GB free/.test(err.message) && /Operations/.test(err.hint ?? ''));
   assert.doesNotThrow(() => assertDiskSpace(paths.data, { statfs: () => { throw new Error('not supported'); } }), 'a disk that cannot be measured is not a reason to stop');
 });
 

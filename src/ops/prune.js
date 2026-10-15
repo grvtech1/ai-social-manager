@@ -94,7 +94,8 @@ export function pruneLogsAndExports({ db = null, now = new Date(), dryRun = fals
 }
 
 // A render writes several hundred MB of working files (a studio cut-out alone ~230 MB).
-const MIN_FREE_BYTES = 2e9;
+// ASM_MIN_FREE_BYTES lowers it for the tests only (their renders are a few MB, in a throw-away folder).
+const MIN_FREE_BYTES = Number(process.env.ASM_MIN_FREE_BYTES) > 0 ? Number(process.env.ASM_MIN_FREE_BYTES) : 2e9;
 
 /** Refuse to start a render on a nearly full disk (it would fail half-way and could stop SQLite writing). */
 export function assertDiskSpace(dir, { statfs = fs.statfsSync, minBytes = MIN_FREE_BYTES } = {}) {
