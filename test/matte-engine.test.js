@@ -43,7 +43,7 @@ test('a studio photo of your own is part of the cache key; without one the keys 
   const s = defaultSettings();
   assert.deepEqual(studioCacheInput('abc', s, 'neutral', 'rvm', 0, null), studioCacheInput('abc', s, 'neutral', 'rvm'));
   const photo = studioCacheInput('abc', s, 'neutral', 'rvm', 0, 'f00d');
-  assert.equal(photo.backdrop, 'photo:f00d');
+  assert.match(photo.backdrop, /^photo:f00d:/);
   assert.notEqual(studioCacheKey('abc', s, 'neutral', 'rvm', 0, 'f00d'), studioCacheKey('abc', s, 'neutral', 'rvm'));
   assert.notEqual(studioCacheKey('abc', s, 'neutral', 'rvm', 0, 'f00d'), studioCacheKey('abc', s, 'neutral', 'rvm', 0, 'beef'));
 });
