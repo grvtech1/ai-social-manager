@@ -4,7 +4,7 @@ import { barChart, lineChart } from '../charts.js';
 const pct = (v) => (Number.isFinite(v) ? `${v.toFixed(1)}%` : '—');
 
 export async function render(el) {
-  mount(el, html`<div class="view-head"><div><h1>Analytics</h1><p class="muted">Raw observations are stored separately from calculated metrics. YouTube and Instagram define "views" differently, so they are never added together or compared directly. Missing metrics are shown as unavailable — never estimated.</p></div></div><div class="tabs" id="a-tabs"></div><div id="a-body"></div>`);
+  mount(el, html`<div class="view-head"><div><h1>Results</h1><p class="muted">Raw observations are stored separately from calculated metrics. YouTube and Instagram define "views" differently, so they are never added together or compared directly. Missing metrics are shown as unavailable — never estimated.</p></div></div><div class="tabs" id="a-tabs"></div><div id="a-body"></div>`);
   const body = el.querySelector('#a-body');
   let summary = null;
   const views = {
@@ -37,7 +37,8 @@ export async function render(el) {
       summary = sum;
       const s = summary;
       if (!s.posts.length) {
-        mount(body, html`<div class="results-empty"><p class="results-empty-msg">Abhi tak app se koi video post nahi hua. Jo videos aapne seedha YouTube Studio ya Instagram par daali, unke numbers <strong>Published links</strong> tab mein hain.</p><a class="btn primary results-empty-cta" href="#/studio">Videos page par jao →</a></div>`);
+        mount(body, html`<div class="results-empty"><p class="results-empty-msg">Abhi tak app se koi video post nahi hua. Jo videos aapne seedha YouTube Studio ya Instagram par daali, unke numbers <strong>Published links</strong> tab mein hain.</p><div class="row"><button class="btn primary results-empty-cta" data-go-tab="links" type="button">Published links kholo →</button><a class="btn" href="#/studio">Videos page</a></div></div>`);
+        body.querySelector('[data-go-tab]').onclick = () => el.querySelector('#a-tabs [data-tab="links"]')?.click();
         return;
       }
       const withData = s.posts.filter((p) => Object.keys(p.raw).length);

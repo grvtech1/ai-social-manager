@@ -208,8 +208,8 @@ function renderPickCard(t) {
         ${srcs ? html`<p class="ideas-pick-sources">${srcs}</p>` : ''}
       </div>
       <div class="ideas-pick-actions">
-        <button class="btn-cta" data-produce="${t.id}">Video banao →</button>
-        <button class="btn ghost sm" data-dismiss="${t.id}">Hatao</button>
+        <button class="btn primary" type="button" data-produce="${t.id}">Video banao →</button>
+        <button class="btn ghost" type="button" data-dismiss="${t.id}">Hatao</button>
       </div>
     </div>`;
 }

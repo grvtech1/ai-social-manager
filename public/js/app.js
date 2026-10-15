@@ -19,6 +19,9 @@ const NAV_MAP = {
   setup: 'setup',
 };
 
+// The browser tab names the page, as the menu does.
+const TITLES = { home: 'Home', overview: 'Overview', studio: 'Videos', posts: 'Posts', calendar: 'Calendar', research: 'Ideas', publishing: 'Publishing', analytics: 'Results', community: 'Community', learning: 'Reports & learning', operations: 'Operations', setup: 'Settings' };
+
 const viewEl = document.getElementById('view');
 let current = null;
 
@@ -106,8 +109,9 @@ async function route() {
   const [name, ...rest] = (location.hash.replace(/^#\/?/, '') || 'home').split('/');
   const view = VIEWS.includes(name) ? name : 'home';
   setActiveNav(view);
+  document.title = `${TITLES[view]} · AI PopUp`;
   current?.destroy?.();
-  viewEl.innerHTML = '<p class="muted">Loading…</p>';
+  viewEl.innerHTML = '<p class="muted row"><span class="spin" aria-hidden="true"></span> Loading…</p>';
   try {
     const mod = await import(`./views/${view}.js`);
     current = (await mod.render(viewEl, rest)) ?? null;

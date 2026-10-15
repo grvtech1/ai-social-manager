@@ -31,7 +31,7 @@ FFmpeg libraries, and installed Windows voices.
    voice, posting times, budget. Then press **Mark onboarding complete**.
 3. **Research → Run research now** (also runs daily at 07:30 IST while the app is running).
 4. **Calendar → Generate 30 days**, then **Produce** a slot. The pipeline drafts, renders and checks it (≈1–2 min).
-5. **Studio & review**: watch the video, read the QC checklist, sources and metadata; **Approve** (tick every
+5. **Videos**: watch the video, read the QC checklist (what needs you first; passed checks folded), sources and metadata; **Approve** (tick every
    manual/warning item) → **Export package**. Upload by hand, then **Record manual post** with the URL.
 6. When you want app publishing: add credentials (docs/CREDENTIALS.md), connect accounts in **Publishing**,
    switch **Setup → Publishing → Mode** to *Publish approved*.

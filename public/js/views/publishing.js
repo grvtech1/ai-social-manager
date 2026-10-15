@@ -23,7 +23,7 @@ export async function render(el) {
           <div class="spread"><h2>YouTube Shorts</h2>${badge(yt.status)}</div>
           ${yt.account_name ? html`<p>Channel: <strong>${yt.account_name}</strong> · token until ${fmtDate(yt.token_expires_at)}</p>` : ''}
           ${yt.last_error ? html`<div class="alert warn"><span>${yt.last_error}</span></div>` : ''}
-          <h3>Requirements</h3>
+          <details class="reqs" ${yt.status === 'connected' ? '' : 'open'}><summary>Requirements</summary>
           <ul class="small">
             <li>${yt.clientConfigured ? '✓' : '✗'} Google Cloud OAuth client (type <em>Desktop app</em>) with YouTube Data API v3 + YouTube Analytics API enabled — paste ID & secret in Setup → Secrets.</li>
             <li>Loopback redirect used: <code>${yt.redirectUri}</code> (Desktop clients accept loopback addresses).</li>
@@ -31,14 +31,14 @@ export async function render(el) {
             <li>Google's videos.insert page (updated 8 Oct 2026) says uploads from unverified API projects are <strong>no longer restricted to private</strong>. The app still reads each upload's real status: if YouTube keeps one private, it is reported as "uploaded private", never as published.</li>
             <li>OAuth consent screen in "Testing": refresh tokens expire after 7 days — reconnect weekly or publish the consent screen.</li>
             <li>Check your project's current upload quota in Google Cloud; the app cannot infer your granted limits from a connected account.</li>
-          </ul>
+          </ul></details>
           <div class="row">${yt.status === 'connected' ? html`<button class="btn" data-disc="youtube">Disconnect & revoke</button>` : html`<button class="btn primary" data-conn="youtube" ${yt.clientConfigured ? '' : 'disabled'}>Connect YouTube</button>`}</div>
         </div>
         <div class="card">
           <div class="spread"><h2>Instagram Reels</h2>${badge(ig.status)}</div>
           ${ig.account_name ? html`<p>Account: <strong>@${ig.account_name}</strong> (${ig.details?.accountType ?? ''}) · token until ${fmtDate(ig.token_expires_at)}</p>` : ''}
           ${ig.last_error ? html`<div class="alert warn"><span>${ig.last_error}</span></div>` : ''}
-          <h3>Requirements</h3>
+          <details class="reqs" ${ig.status === 'connected' ? '' : 'open'}><summary>Requirements</summary>
           <ul class="small">
             <li>Instagram <strong>Professional</strong> account (Business or Creator). No Facebook Page needed with Instagram Login.</li>
             <li>${ig.appConfigured ? '✓' : '✗'} Meta app with "Instagram API with Instagram Login"; your Instagram account added as a tester/role on the app (Development mode works for your own account without App Review).</li>
@@ -46,14 +46,14 @@ export async function render(el) {
             <li>Option B — paste a long-lived token generated in the App Dashboard (stored encrypted, never shown again).</li>
             <li>Upload uses Meta's resumable upload (no public URL needed). Limit: 100 API posts per 24 h. Reels cannot be scheduled through the API, so this app publishes at the scheduled time — the PC must be on.</li>
             <li>${ig.tunnelHelper ? '✓' : '✗'} Image posts (carousels) and your chosen Reel cover: Instagram takes pictures only from a public link, so the app opens a free temporary Cloudflare link for that one step and closes it right after. ${ig.tunnelHelper ? 'The helper (cloudflared) is on this PC.' : html`One-time setup: run <code>scripts\\get-cloudflared.ps1</code> (no account, free).`}</li>
-          </ul>
+          </ul></details>
           <div class="row">${ig.status === 'connected' ? html`<button class="btn" data-disc="instagram">Disconnect</button>` : html`<button class="btn primary" data-conn="instagram" ${ig.appConfigured ? '' : 'disabled'}>Connect with Instagram login</button><button class="btn" data-igtoken>Paste a token</button>`}</div>
         </div>
         <div class="card">
           <div class="spread"><h2>Facebook Page</h2>${badge(fb.status)}</div>
           ${fb.account_name ? html`<p>Page: <strong>${fb.account_name}</strong>${safeUrl(fb.details?.link) ? html` · <a href="${fb.details.link}" target="_blank" rel="noopener noreferrer">open the Page</a>` : ''} · the Page token does not expire</p>` : ''}
           ${fb.last_error && fb.status !== 'connected' ? html`<div class="alert warn"><span>${fb.last_error}</span></div>` : ''}
-          <h3>Requirements</h3>
+          <details class="reqs" ${fb.status === 'connected' ? '' : 'open'}><summary>Requirements</summary>
           <ul class="small">
             <li>A Facebook <strong>Page</strong> (not your personal profile) where you are admin or editor. No Page yet: facebook.com/pages/create (free).</li>
             <li>The same Meta app with the use case <em>Manage everything on your Page</em>, permissions ${fb.requestedScopes.join(', ')}. Development mode works for your own Page without App Review.</li>
@@ -61,7 +61,7 @@ export async function render(el) {
             <li>Connect: Graph API Explorer → your app → <em>Get User Access Token</em> with those permissions → allow your Page → copy → <strong>Paste a token</strong> here. With several Pages the app asks which one.</li>
             <li>Videos go as <strong>Facebook Reels</strong> (3–90 s) with the approved Instagram caption; image posts as one post with all the pictures, sent as files (no public link needed). Limit: 30 API Reels per 24 h.</li>
             <li>For videos, turn Facebook on in Setup → Publishing → Platforms: every video made for Instagram can then also go to the Page.</li>
-          </ul>
+          </ul></details>
           <div class="row">${fb.status === 'connected' ? html`<button class="btn" data-disc="facebook">Disconnect</button><button class="btn ghost" data-fbtoken type="button">Paste a new token</button>` : html`<button class="btn primary" data-fbtoken type="button" ${fb.appConfigured ? '' : 'disabled'}>Paste a token</button>`}</div>
         </div>
       </div>

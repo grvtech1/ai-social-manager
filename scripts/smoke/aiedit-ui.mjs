@@ -86,14 +86,26 @@ try {
   await js(`document.querySelector('#detail-tabs [data-tab="aiedit"]')?.click()`);
   await waitFor(`${points}.length === 5`);
   seen.points = await js(`${points}.map((p) => p.querySelector('strong').textContent + ':' + [...p.querySelectorAll('[data-layout]')].map((b) => (b.disabled ? '(' + b.textContent + ')' : b.textContent)).join('/'))`);
-  // Point 2 (a card) full screen.
+  // The six steps at a glance, each jumping to its section.
+  seen.steps = await js(`[...document.querySelectorAll('.ae-steps .ae-step')].map((b) => b.querySelector('b').textContent + ': ' + b.querySelector('small').textContent)`);
+  if (seen.steps.length !== 6) throw new Error(`expected 6 steps, saw ${seen.steps.length}`);
+  seen.jumps = await js(`[...document.querySelectorAll('.ae-steps [data-jump]')].every((b) => document.getElementById(b.dataset.jump))`);
+  // Point 2 (a card) full screen; the chosen place is shown pressed.
   await js(`document.querySelector('[data-layout="p2"][data-to="full"]').click()`);
   await waitFor(`${points}[1]?.textContent.includes('full screen')`);
-  seen.full = true;
+  seen.full = await js(`document.querySelector('[data-layout="p2"][aria-pressed="true"]')?.textContent`);
+  if (seen.full !== 'Full') throw new Error(`point 2 should show Full pressed, shows ${seen.full}`);
+  // The whole video redraws after a change (and every few seconds while a job runs): a line
+  // half-written in the chat box survives it, with the cursor still in it.
+  await js(`(() => { const c = document.querySelector('[data-chat]'); c.value = 'kept while it redraws'; c.focus(); })()`);
+  await js(`document.querySelector('[data-layout="p2"][data-to="half"]').click()`);
+  await waitFor(`document.querySelector('[data-layout="p2"][aria-pressed="true"]')?.textContent === 'Half'`);
+  seen.typedKept = await js(`({ value: document.querySelector('[data-chat]').value, focused: document.activeElement === document.querySelector('[data-chat]') })`);
+  if (seen.typedKept.value !== 'kept while it redraws') throw new Error(`the half-written line was lost: ${JSON.stringify(seen.typedKept)}`);
   // Point 2 moved down: its line is now the third.
-  const line2 = await js(`${points}[1].querySelector('p.small').textContent`);
+  const line2 = await js(`${points}[1].querySelector('.sb-line').textContent`);
   await js(`document.querySelector('[data-move="p2"][data-dir="down"]').click()`);
-  await waitFor(`${points}[2]?.querySelector('p.small').textContent === ${JSON.stringify(line2)}`);
+  await waitFor(`${points}[2]?.querySelector('.sb-line').textContent === ${JSON.stringify(line2)}`);
   seen.moved = true;
   seen.hookFixed = await js(`document.querySelector('[data-move="p1"][data-dir="down"]').disabled && document.querySelector('[data-remove="p1"]').disabled`);
   seen.ctaFixed = await js(`document.querySelector('[data-move="p5"][data-dir="up"]').disabled`);
@@ -105,7 +117,7 @@ try {
   await waitFor(`!!document.querySelector('[data-preview-make]')`);
   await js(`document.querySelector('[data-preview-make]').click()`);
   // The section looks again by itself while the preview is made: no clicks needed.
-  const end = Date.now() + 240000;
+  const end = Date.now() + 420000;
   while (Date.now() < end) {
     await sleep(2000);
     if (await js(`!!document.querySelector('video.preview-play')`).catch(() => false)) break;
@@ -120,6 +132,7 @@ try {
   })`);
   if (!seen.preview) throw new Error('the preview did not play');
   seen.previewNote = await js(`document.querySelector('[data-preview] .row .muted')?.textContent ?? ''`);
+  seen.previewStep = await js(`document.querySelector('[data-step="preview"] small')?.textContent`);
   console.log(JSON.stringify({ seen, errors }, null, 1));
   if (seen.preview.w !== 540 || seen.preview.h !== 960) process.exitCode = 1;
 } catch (err) {

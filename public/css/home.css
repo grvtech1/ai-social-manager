@@ -1,0 +1,46 @@
+/* Home: the next step, the five-step track, the video covers. Moved out of app.css (16 Oct) to keep it
+   under 800 lines; loaded from app.css via @import, so a rule that meets an app.css rule needs more weight. */
+
+/* ---------- 22. Home view specific ---------- */
+.home-h1 {
+  font-size: clamp(2.4rem, 5vw, 5.25rem);
+  line-height: .95;
+  font-weight: 900;
+  letter-spacing: -.04em;
+  margin: 16px 0 0;
+}
+.hero-thumb-wrap {
+  width: 320px;
+  flex-shrink: 0;
+}
+@media (max-width: 900px) {
+  .hero-thumb-wrap { display: none; }
+}
+
+/* ---------- 25. Home view — Design-C layout helpers ---------- */
+/* These replace all inline style="..." on home.js elements;       */
+/* style-src 'self' CSP blocks inline styles.                      */
+.home-wrap          { padding-top: var(--space-4); }
+.hero-row           { display: flex; gap: 48px; align-items: flex-end; }
+.hero-text          { flex: 1; min-width: 0; }
+.home-eyebrow       { font-weight: 800; font-size: 12px; letter-spacing: 2.5px; text-transform: uppercase; color: var(--accent); margin: 0; }
+.home-sub           { margin: 14px 0 0; font-size: var(--text-lg); font-weight: 600; color: var(--text-2); }
+.home-cta-row       { margin-top: 26px; display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+.hero-thumb-inner   { position: relative; border-radius: var(--radius-xl); overflow: hidden; aspect-ratio: 4/5; background: var(--surface-2); flex-shrink: 0; }
+.hero-thumb-placeholder { height: 100%; min-height: 300px; display: grid; place-items: center; font-size: 3rem; color: var(--border); }
+.hero-thumb-badge   { position: absolute; left: 14px; bottom: 14px; background: var(--accent); color: #fff; padding: 7px 14px; border-radius: var(--radius-pill); font-weight: 800; font-size: 12px; letter-spacing: .5px; box-shadow: 0 2px 10px rgba(0, 0, 0, .25); }
+.hero-thumb-empty   { border-radius: var(--radius-xl); aspect-ratio: 4/5; background: var(--surface-2); flex-shrink: 0; display: grid; place-items: center; font-size: 3rem; color: var(--border); }
+.track-badge        { display: inline-block; padding: 1px 6px; border-radius: 999px; font-size: 10px; font-weight: 700; background: var(--surface-2); color: var(--muted); border: 1px solid var(--border); vertical-align: middle; margin-left: 4px; }
+.home-vids-header   { display: flex; justify-content: space-between; align-items: baseline; margin: var(--space-7) 0 var(--space-4); }
+.home-section-title { margin: 0; font-size: var(--text-2xl); font-weight: 900; letter-spacing: -.03em; }
+.home-see-all       { font-size: var(--text-sm); font-weight: 700; color: var(--muted); text-decoration: none; }
+.vc-placeholder     { height: 100%; display: grid; place-items: center; font-size: 2rem; color: var(--border); }
+.home-quicklinks    { display: flex; gap: 10px; flex-wrap: wrap; margin-top: var(--space-6); padding-top: var(--space-5); border-top: 2px solid var(--border); }
+@media (max-width: 900px) {
+  .hero-row { display: block; }
+}
+
+.vc-img-cover       { width: 100%; height: 100%; object-fit: cover; }
+.vc-link            { color: inherit; text-decoration: none; }
+.alert.home-no-videos-alert { border-radius: var(--radius-lg); padding: var(--space-5); margin-top: var(--space-4); }
+.muted-p            { margin: 5px 0 0; color: var(--text-2); }

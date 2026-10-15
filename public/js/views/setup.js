@@ -127,6 +127,20 @@ async function cloudCard() {
     </tbody></table>` : html`<p class="muted small">None yet.</p>`}</div>`;
 }
 
+// The brand colours as one row of swatches with their hex codes (six full-width colour bars before).
+function colourGroup(settings, fields) {
+  return html`<fieldset class="colour-group"><legend>Brand colours</legend>${fields.map(([path, label]) => {
+    const value = get(settings, path) ?? '#000000';
+    return html`<label class="colour-field"><input type="color" name="${path}" value="${value}"><span><strong>${label.replace(/ colour$/i, '')}</strong><code>${value}</code></span></label>`;
+  })}</fieldset>`;
+}
+
+/** A section's fields in order; its colours together where the first one was. */
+function controlsFor(settings, fields) {
+  const colours = fields.filter((f) => f[2] === 'color');
+  return fields.map((f) => (f[2] !== 'color' ? controlFor(settings, f) : f === colours[0] ? colourGroup(settings, colours) : ''));
+}
+
 function controlFor(settings, [path, label, type = 'text', help = '', options = null]) {
   const v = get(settings, path);
   if (type === 'lines') return field({ label, name: path, type: 'textarea', value: (v ?? []).join('\n'), help, attrs: `data-type="${path === 'analytics.snapshotAgesHours' ? 'lines-num' : 'lines'}" rows="3"` });
@@ -240,7 +254,13 @@ export async function render(el) {
         extra = html`<div class="card settings-warn"><p><strong>Free fallbacks is on but no key is stored.</strong> Secrets tab mein jao aur <strong>Gemini API key</strong> ya <strong>GitHub Models token</strong> daalo — tab hi free fallback kaam karega.</p></div>`;
       }
     }
-    mount(target, html`${key === 'ai' ? html`<div id="ai-chooser-slot"></div>` : ''}<form id="settings-form" class="card"><div class="grid g2">${SECTIONS[key].map((f) => controlFor(fresh, f))}</div><button class="btn primary" type="submit">Save</button></form>${extra}`);
+    mount(target, html`${key === 'ai' ? html`<div id="ai-chooser-slot"></div>` : ''}<form id="settings-form" class="card"><div class="grid g2">${controlsFor(fresh, SECTIONS[key])}</div><button class="btn primary" type="submit">Save</button></form>${extra}`);
+    target.querySelectorAll('.colour-field input').forEach((input) => {
+      input.oninput = () => { input.parentElement.querySelector('code').textContent = input.value; };
+    });
+    // A saved photo whose file is gone shows that, not a broken picture.
+    const photo = target.querySelector('.face-pick img');
+    photo?.addEventListener('error', () => mount(photo.closest('.face-pick'), html`<p class="muted small">The saved photo's file is missing: upload it again.</p>`));
     if (key === 'ai') await mountAiChooser(target.querySelector('#ai-chooser-slot'), fresh, () => sectionView('ai', target));
     target.querySelector('#settings-form').onsubmit = (e) => {
       e.preventDefault();

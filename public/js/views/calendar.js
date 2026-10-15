@@ -33,7 +33,7 @@ export async function render(el) {
               ${s.notes ? html`<div class="help">${s.notes}</div>` : ''}
             </div>
             <div class="stack">
-              ${s.content_id ? html`<a class="btn sm" href="#/studio/${s.content_id}">Open in studio</a>` : html`<button class="btn sm primary" data-produce="${s.id}" ${s.topic_id ? '' : 'disabled'}>Produce</button><button class="btn sm" data-pick="${s.id}">${s.topic_id ? 'Change topic' : 'Pick topic'}</button>`}
+              ${s.content_id ? html`<a class="btn sm" href="#/studio/${s.content_id}">Open in studio</a>` : html`<button class="btn sm primary" data-produce="${s.id}" ${s.topic_id ? '' : 'disabled'} title="${s.topic_id ? 'Make the video for this slot' : 'Pick a topic first'}">Produce</button><button class="btn sm" data-pick="${s.id}">${s.topic_id ? 'Change topic' : 'Pick topic'}</button>`}
               <button class="btn sm ghost" data-edit="${s.id}">Edit</button>
             </div>
           </div>`)}</div>`;

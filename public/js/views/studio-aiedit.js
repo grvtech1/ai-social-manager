@@ -2,7 +2,9 @@
 // sources' own words, the Facebook cut, the storyboard — made by the AI (the free Gemini; Argon once
 // his key lists it) or by the rules, each point changeable with the usual pickers — its approval
 // after the captured pages' privacy look, and the recording card with the shot-by-shot teleprompter.
-import { api, act, html, mount, toast, badge, fmtDate, modal } from '../lib.js';
+// Six numbered sections under one row that shows where each stands and jumps to it.
+import { api, act, html, remount, mount, toast, badge, fmtDate, modal } from '../lib.js';
+import { icon } from '../icons.js';
 import { openPagePicker } from './page-broll.js';
 import { openMotionPicker } from './motion-card.js';
 import { openTeleprompter } from './teleprompter.js';
@@ -11,6 +13,7 @@ import { mountTakes } from './studio-takes.js';
 const KIND = { face: 'Your face', page: 'Real page', quote: 'Quote card', big: 'Big value', rules: 'Rules list', timeline: 'Timeline', access: 'Access map', end: 'Closing question', own: 'Your recording', stock: 'Stock clip', ai: 'AI clip' };
 const SHOW = { half: 'half screen', full: 'full screen', face: 'your face' };
 const PROOF = { quoted: ['pass', 'in the source'], partial: ['warn', 'not all in the source'], unchecked: ['manual', 'no saved source text'], nothing_to_check: ['', 'no figures or dates'] };
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 // Every word a card puts on screen, so nothing reaches the video unread.
 const motionLine = (m) => [({
@@ -22,10 +25,62 @@ const motionLine = (m) => [({
   quote: () => `"${m.text}"${m.who ? ` — ${m.who}` : ''}`,
 })[m.type]?.() ?? m.type, m.chip ? `label: ${m.chip}` : null].filter(Boolean).join(' · ');
 
+// ---------- Where each step stands (the row at the top) ----------
+
+function factsStep(sb) {
+  const f = sb.facts;
+  const toCheck = f.claims.filter((c) => c.status === 'partial').length + f.dates.length + f.quotes.filter((q) => q.status === 'not_in_source').length;
+  const unchecked = f.claims.filter((c) => c.status === 'unchecked').length;
+  const [tone, note] = !f.claims.length ? ['good', 'advice only'] : toCheck ? ['warn', `${toCheck} to check`] : unchecked ? ['', `${unchecked} without source text`] : ['good', 'all in the sources'];
+  return { id: 'facts', title: 'Facts', tone, note };
+}
+
+const fbStep = (sb) => (sb.fbCut.needed
+  ? { id: 'fb', title: 'Facebook cut', tone: '', note: `keeps ${sb.fbCut.sceneIds.length} of ${sb.points.length} points` }
+  : { id: 'fb', title: 'Facebook cut', tone: 'good', note: `fits (~${sb.fbCut.seconds} s)` });
+
+function storyboardStep(sb, running, unchecked) {
+  const [tone, note] = running ? ['busy', 'making…'] : !sb.storyboard ? ['todo', 'make it'] : sb.storyboard.approvedAt ? ['good', 'approved'] : unchecked ? ['warn', `look at ${plural(unchecked, 'page')}`] : ['todo', 'approve it'];
+  return { id: 'storyboard', title: 'Storyboard', tone, note };
+}
+
+const recordingStep = (t) => (t?.takes?.length
+  ? { id: 'recording', title: 'Recording', tone: 'good', note: `${plural(t.takes.length, 'take')} in` }
+  : { id: 'recording', title: 'Recording', tone: '', note: 'card + prompter' });
+
+function takesStep(t) {
+  if (!t || t.error) return { id: 'takes', title: 'Takes', tone: 'bad', note: 'could not load' };
+  const running = Object.entries(t.jobs).find(([k, j]) => k !== 'face' && j && ['queued', 'running'].includes(j.status));
+  const untranscribed = t.takes.filter((x) => !x.transcript).length;
+  const [tone, note] = running ? ['busy', { transcribe: 'transcribing…', plan: 'choosing…', join: 'joining…' }[running[0]] ?? 'working…']
+    : !t.takes.length ? ['', 'none yet']
+      : untranscribed ? ['todo', `${untranscribed} to transcribe`]
+        : !t.plan ? ['todo', 'choose the best']
+          : !t.joined ? ['todo', 'join them'] : ['good', `joined · ${plural(t.joined.parts, 'part')}`];
+  return { id: 'takes', title: 'Takes', tone, note };
+}
+
+function previewStep(p) {
+  if (!p || p.error) return { id: 'preview', title: 'Quick look', tone: 'bad', note: 'could not load' };
+  const [tone, note] = p.job && ['queued', 'running'].includes(p.job.status) ? ['busy', 'making…']
+    : p.job?.status === 'failed' ? ['bad', 'failed']
+      : !p.preview ? ['', 'not made'] : p.preview.current ? ['good', 'made'] : ['warn', 'older version'];
+  return { id: 'preview', title: 'Quick look', tone, note };
+}
+
+const STEP_IDS = ['facts', 'fb', 'storyboard', 'recording', 'takes', 'preview'];
+const stepChip = (s) => {
+  const n = STEP_IDS.indexOf(s.id) + 1;
+  return html`<button type="button" class="ae-step tone-${s.tone || 'none'}" data-jump="ae-${s.id}" data-step="${s.id}" title="Go to ${s.title}"><span class="ae-n">${s.tone === 'good' ? icon('check') : n}</span><span><b>${s.title}</b><small>${s.note}</small></span></button>`;
+};
+const head = (id, title) => html`<header class="ae-head"><span class="ae-n">${STEP_IDS.indexOf(id) + 1}</span><h3>${title}</h3></header>`;
+
+// ---------- Sections ----------
+
 function factsHtml(sb) {
   const claim = (id) => sb.claims.find((c) => c.id === id);
   if (!sb.facts.claims.length) return html`<p class="small muted">No factual claims to check (advice only).</p>`;
-  return html`<ul class="small">${sb.facts.claims.map((p) => {
+  return html`<ul class="ae-facts">${sb.facts.claims.map((p) => {
     const [tone, label] = PROOF[p.status] ?? ['', p.status];
     return html`<li>${tone ? badge(tone, label) : html`<span class="badge">${label}</span>`} <strong>${p.claimId}</strong> ${claim(p.claimId)?.text ?? ''}
       ${p.missing.length && p.status === 'partial' ? html`<div class="help">Not in its source: ${p.missing.join(', ')} — check it, then fix the script or the source.</div>` : ''}
@@ -42,48 +97,62 @@ function fbHtml(sb) {
   return html`<p class="small">The video is ~${f.totalSeconds} s; Facebook Reels take 90 s at most. The Facebook version keeps points <strong>${f.sceneIds.map(n).join(', ')}</strong> (~${f.seconds} s) and leaves out ${f.dropped.map(n).join(', ')}: say the kept points so they make sense without those.</p>`;
 }
 
-// Where a point plays, as buttons: your face always; half or full screen when it has a page or a card.
+// Where a point plays: your face always; half or full screen when it has a page or a card.
 const LAYOUTS = [['face', 'Your face'], ['half', 'Half'], ['full', 'Full']];
 
-/** A point's own buttons: where it plays, earlier / later, take it out (the hook stays first, a closing call to action last). */
-function pointButtons(p, running, count, lastIsCta) {
+/** Earlier / later / take it out (the hook stays first, a closing call to action last, three points at least). */
+function moveTools(p, running, count, lastIsCta) {
+  const fixedEnd = lastIsCta && p.n === count;
+  return html`<span class="sb-tools">
+    <button class="icon-btn" type="button" data-move="${p.sceneId}" data-dir="up" title="Earlier" aria-label="Move point ${p.n} earlier" ${running || p.n <= 2 || fixedEnd ? 'disabled' : ''}>${icon('up')}</button>
+    <button class="icon-btn" type="button" data-move="${p.sceneId}" data-dir="down" title="Later" aria-label="Move point ${p.n} later" ${running || p.n === 1 || p.n === count || fixedEnd || (lastIsCta && p.n === count - 1) ? 'disabled' : ''}>${icon('down')}</button>
+    <button class="icon-btn danger" type="button" data-remove="${p.sceneId}" title="Take this point out of the script" aria-label="Take point ${p.n} out" ${running || p.n === 1 || count <= 3 ? 'disabled' : ''}>${icon('remove')}</button>
+  </span>`;
+}
+
+function layoutSeg(p, running) {
   const now = p.kind === 'face' ? 'face' : p.show;
   const hasClip = p.kind !== 'face' && p.kind !== 'own';
-  const fixedEnd = lastIsCta && p.n === count;
-  return html`<div class="row small sb-buttons"><span class="muted">Show:</span>${LAYOUTS.map(([k, label]) => html`<button class="btn sm ${now === k ? '' : 'ghost'}" type="button" data-layout="${p.sceneId}" data-to="${k}" ${now === k || running || (k !== 'face' && !hasClip) ? 'disabled' : ''} title="${k !== 'face' && !hasClip ? 'Choose a page or a card for this point first' : ''}">${label}</button>`)}
-    <span class="muted">·</span><button class="btn sm ghost" type="button" data-move="${p.sceneId}" data-dir="up" title="Earlier" ${running || p.n <= 2 || fixedEnd ? 'disabled' : ''}>↑</button><button class="btn sm ghost" type="button" data-move="${p.sceneId}" data-dir="down" title="Later" ${running || p.n === 1 || p.n === count || fixedEnd || (lastIsCta && p.n === count - 1) ? 'disabled' : ''}>↓</button><button class="btn sm ghost" type="button" data-remove="${p.sceneId}" title="Take this point out of the script" ${running || p.n === 1 || count <= 3 ? 'disabled' : ''}>Remove</button></div>`;
+  return html`<span class="lbl">Show</span><span class="seg" role="group" aria-label="Where point ${p.n} plays">${LAYOUTS.map(([k, label]) => html`<button type="button" data-layout="${p.sceneId}" data-to="${k}" aria-pressed="${String(now === k)}" ${now === k || running || (k !== 'face' && !hasClip) ? 'disabled' : ''} title="${k !== 'face' && !hasClip ? 'Choose a page or a card for this point first' : ''}">${label}</button>`)}</span>`;
 }
 
 function pointHtml(p, running, count = 0, lastIsCta = false) {
   const sb = p.storyboard;
+  const pickers = p.kind === 'own' ? '' : html`<span class="sb-add"><button class="btn sm" data-page="${p.sceneId}" type="button" ${running ? 'disabled' : ''}>${icon('page')} Real page…</button><button class="btn sm" data-motion="${p.sceneId}" type="button" ${running ? 'disabled' : ''}>${icon('card')} Motion card…</button></span>`;
   return html`<div class="sb-point">
-    <div class="row small"><strong>${p.n}</strong> <span class="badge">${p.role}</span> <span class="badge ${p.kind === 'face' ? '' : 'info'}">${KIND[p.kind] ?? p.kind}</span> <span class="muted">${SHOW[p.show]}</span>${sb ? html` <span class="muted">· ${sb.by === 'ai' ? 'AI' : 'rules'}${sb.changed ? ', changed by you' : ''}</span>` : ''}</div>
-    <p class="small">${p.narration}</p>
+    <div class="sb-head"><strong class="sb-n">${p.n}</strong><span class="badge">${p.role}</span><span class="badge ${p.kind === 'face' ? '' : 'info'}">${KIND[p.kind] ?? p.kind}</span>${p.kind === 'face' ? '' : html`<span class="muted small">${SHOW[p.show]}</span>`}${sb ? html`<span class="sb-by">· ${sb.by === 'ai' ? 'AI' : 'rules'}${sb.changed ? ', changed by you' : ''}</span>` : ''}${count ? moveTools(p, running, count, lastIsCta) : ''}</div>
+    <p class="sb-line">${p.narration}</p>
     ${sb?.why ? html`<p class="help">${sb.why}</p>` : ''}
-    ${sb?.notes?.length ? html`<ul class="small muted">${sb.notes.map((x) => html`<li>${x}</li>`)}</ul>` : ''}
+    ${sb?.notes?.length ? html`<ul class="sb-notes">${sb.notes.map((x) => html`<li>${x}</li>`)}</ul>` : ''}
     ${p.page ? html`<div class="sb-page"><a href="${p.page.url}" target="_blank" rel="noopener" title="Open the capture full size"><img src="${p.page.url}" alt="Captured page" loading="lazy"></a>
       <div class="small">${p.page.name} · captured ${fmtDate(p.page.capturedAt)}<br>Highlighted: ${p.page.marks.map((m) => `"${m}"`).join(', ')}${p.page.stamps.length ? html`<br>Stamp: ${p.page.stamps.map((s) => `"${s}"`).join(', ')}` : ''}${p.page.typing ? html`<br>Typed (re-created): "${p.page.typing}"` : ''}${p.page.click ? html`<br>Pressed: "${p.page.click}"` : ''}<br>
       ${p.page.privacyChecked ? badge('pass', 'privacy looked at') : html`<button class="btn sm" data-priv="${p.page.assetId}" type="button">I looked: no private person's details on it</button>`}</div></div>` : ''}
-    ${p.motion ? html`<p class="small muted">${motionLine(p.motion)}</p>` : ''}
-    ${p.kind === 'own' ? '' : html`<div class="row"><button class="btn sm ghost" data-page="${p.sceneId}" type="button" ${running ? 'disabled' : ''}>Real page…</button><button class="btn sm ghost" data-motion="${p.sceneId}" type="button" ${running ? 'disabled' : ''}>Motion card…</button></div>`}
-    ${count ? pointButtons(p, running, count, lastIsCta) : ''}
+    ${p.motion ? html`<p class="sb-card-line">${motionLine(p.motion)}</p>` : ''}
+    ${count || pickers ? html`<div class="sb-controls">${count ? layoutSeg(p, running) : ''}${pickers}</div>` : ''}
   </div>`;
 }
 
 /** The quick look: a fast 540×960 preview of the current version (about a minute), then the full render as usual. */
-async function mountPreview(el, id) {
-  const { preview, job } = await api('GET', `/api/content/${id}/preview`);
+async function mountPreview(el, id, data = null, onData = null) {
+  const got = data ?? await api('GET', `/api/content/${id}/preview`);
+  const { preview, job } = got;
   const making = Boolean(job && ['queued', 'running'].includes(job.status));
-  mount(el, html`<p class="small muted">A fast, small version of the video as it is now (540×960, your own room instead of the studio background, no cover) to check the cuts, cards and captions in about a minute. It is never published; the full-quality render is the one you approve.</p>
-    <div class="row"><button class="btn" data-preview-make type="button" ${making ? 'disabled' : ''}>${making ? 'Making the preview… (it carries on in the background)' : preview ? 'Make it again' : 'Make a quick preview'}</button>${preview ? html`<span class="muted small">made ${fmtDate(preview.madeAt)}${preview.renderSeconds ? ` in ${preview.renderSeconds} s` : ''}${preview.current ? '' : ' · for an earlier version of the script'}</span>` : ''}</div>
-    ${job?.status === 'failed' ? html`<div class="alert danger small"><span>The preview failed: ${job.error}</span></div>` : ''}
-    ${preview ? html`<video class="preview-play" controls preload="metadata" src="${preview.url}"></video>` : ''}`);
-  el.querySelector('[data-preview-make]').onclick = (e) => act(e.target, async () => {
+  remount(el, html`<div class="ql">
+    ${preview ? html`<video class="preview-play" controls playsinline preload="metadata" src="${preview.url}"></video>` : ''}
+    <div>
+      <p class="ae-lead">A fast, small version of the video as it is now, to check the cuts, cards and captions in about a minute.</p>
+      <details class="ae-help" data-open="help-preview"><summary>How it differs from the real render</summary><p>540×960, your own room instead of the studio background, no cover. It is never published; the full-quality render is the one you approve.</p></details>
+      <div class="row"><button class="btn" data-preview-make type="button" ${making ? 'disabled' : ''}>${making ? html`<span class="spin" aria-hidden="true"></span> Making the preview… (it carries on in the background)` : preview ? 'Make it again' : 'Make a quick preview'}</button>${preview ? html`<span class="muted small">made ${fmtDate(preview.madeAt)}${preview.renderSeconds ? ` in ${preview.renderSeconds} s` : ''}${preview.current ? '' : ' · for an earlier version of the script'}</span>` : ''}</div>
+      ${job?.status === 'failed' ? html`<div class="alert danger small"><span>The preview failed: ${job.error}</span></div>` : ''}
+    </div>
+  </div>`);
+  onData?.(got);
+  el.querySelector('[data-preview-make]').onclick = (e) => act(e.currentTarget, async () => {
     await api('POST', `/api/content/${id}/preview`);
-    await mountPreview(el, id);
+    await mountPreview(el, id, null, onData);
   }, 'Making the preview: it shows here when it is ready');
   // While it is being made, look again every few seconds: the preview shows here by itself.
-  if (making) setTimeout(() => { if (el.isConnected) mountPreview(el, id).catch(() => {}); }, 4000);
+  if (making) setTimeout(() => { if (el.isConnected) mountPreview(el, id, null, onData).catch(() => {}); }, 4000);
 }
 
 function openCard(id) {
@@ -95,56 +164,82 @@ function openCard(id) {
       <h3>Before you record</h3><ul class="small">${card.checklist.map((c) => html`<li>${c.text}</li>`)}</ul>
       ${card.fbCut.needed ? html`<p class="small"><strong>Facebook cut (~${card.fbCut.seconds} s):</strong> shots ${card.fbCut.dropped.join(', ')} are left out there.</p>` : ''}
       <h3>Shots</h3>
-      ${card.shots.map((s) => html`<div class="sb-point"><div class="row small"><strong>Shot ${s.n}</strong> <span class="badge">${s.role}</span>${s.exact ? html` <span class="badge warn">★ exact</span>` : ''} <span class="muted">${[s.energy, s.pace, s.tone].filter(Boolean).join(' · ')} · ~${s.seconds} s${s.inFbCut ? '' : ' · not in the Facebook cut'}</span></div>
-        <p>${s.cue.split(/(\*[^*]+\*)/).map((part) => (part.startsWith('*') && part.endsWith('*') && part.length > 2 ? html`<strong>${part.slice(1, -1)}</strong>` : part))}</p>
+      <div class="sb-list">${card.shots.map((s) => html`<div class="sb-point"><div class="sb-head"><strong class="sb-n">${s.n}</strong><span class="badge">${s.role}</span>${s.exact ? html`<span class="badge warn">★ exact</span>` : ''}<span class="muted small">${[s.energy, s.pace, s.tone].filter(Boolean).join(' · ')} · ~${s.seconds} s${s.inFbCut ? '' : ' · not in the Facebook cut'}</span></div>
+        <p class="sb-line">${s.cue.split(/(\*[^*]+\*)/).map((part) => (part.startsWith('*') && part.endsWith('*') && part.length > 2 ? html`<strong>${part.slice(1, -1)}</strong>` : part))}</p>
         ${s.exact && s.facts.length ? html`<p class="small">★ Say exactly: ${s.facts.join(', ')}</p>` : ''}
         ${s.quote ? html`<p class="help">Source (${s.quote.publisher}): "${s.quote.text}"</p>` : ''}
         ${s.unproven?.length ? html`<div class="alert warn small"><span>Not found in the source: ${s.unproven.join(', ')} — check it before you say it.</span></div>` : ''}
-        <p class="small muted">Screen: ${s.screen}</p></div>`)}`.toString(), { wide: true, onClose: () => URL.revokeObjectURL(file) });
+        <p class="small muted">Screen: ${s.screen}</p></div>`)}</div>`.toString(), { wide: true, onClose: () => URL.revokeObjectURL(file) });
   });
 }
 
 /** The AI Edit tab for content detail `d`; `stillShown()` is false once he moved to another tab. */
 export async function mountAiEdit(body, d, refresh, stillShown = () => true) {
   const id = d.item.id;
-  const sb = await api('GET', `/api/content/${id}/storyboard`);
+  // All three at once, then one paint: no section shows "Loading…" and shrinks the page meanwhile.
+  const [sb, takes, prev] = await Promise.all([
+    api('GET', `/api/content/${id}/storyboard`),
+    api('GET', `/api/content/${id}/takes`).catch((error) => ({ error })),
+    api('GET', `/api/content/${id}/preview`).catch((error) => ({ error })),
+  ]);
   if (!stillShown()) return;
   const running = Boolean(sb.job && ['queued', 'running'].includes(sb.job.status));
   const unchecked = sb.points.filter((p) => p.page && !p.page.privacyChecked);
   const chatRunning = Boolean(sb.chat && ['queued', 'running'].includes(sb.chat.status));
-  mount(body, html`
-    <h3>1 · Facts against the sources</h3>
-    ${factsHtml(sb)}
-    <h3>2 · Facebook cut (Reels ≤ 90 s)</h3>
-    ${fbHtml(sb)}
-    <h3>3 · Storyboard</h3>
-    <p class="small muted">What the screen shows on each point while you speak — chosen before you record, so you know it on the day. The real page with the line highlighted when a source says it, a card for a date or a list, your face for the hook and your opinions. Nothing renders until you approve.</p>
-    <div class="row small"><label class="field small"><span>AI for the storyboard</span><select name="aiEdit"><option value="free" ${sb.ai.mode === 'free' ? 'selected' : ''}>Free Gemini · ₹0 (Gemini 4 Argon once your key lists it)</option><option value="main" ${sb.ai.mode === 'main' ? 'selected' : ''}>Main AI from Setup (may cost money)</option></select></label>
-      <span class="muted">${sb.ai.mode === 'main' ? 'the main AI of Setup (may cost money)' : !sb.ai.gemini ? 'no Gemini key in Setup → Secrets: the rules make it' : sb.ai.billed ? 'your Gemini key has billing on: the rules make it (₹0)' : 'free Gemini'}${sb.ai.lastModel ? ` · last time: ${sb.ai.lastModel}` : ''}</span></div>
-    <div class="row">
-      <button class="btn ${sb.storyboard ? '' : 'primary'}" data-make type="button" ${running ? 'disabled' : ''}>${running ? 'Making the storyboard… (pages are captured one by one)' : sb.storyboard ? 'Make it again' : 'Make the storyboard'}</button>
-      ${sb.storyboard && !sb.storyboard.approvedAt ? html`<button class="btn primary" data-approve type="button" ${unchecked.length || running ? 'disabled' : ''}>Approve storyboard</button>` : ''}
-      ${sb.storyboard?.approvedAt ? html`<span class="badge good">approved ${fmtDate(sb.storyboard.approvedAt)}</span>` : ''}
-    </div>
-    ${sb.storyboard ? html`<p class="small muted">Made ${fmtDate(sb.storyboard.madeAt)} by ${sb.storyboard.by === 'rules' ? 'the rules (the AI was not available)' : sb.storyboard.by.replace(/^ai:/, '')}. Making it again replaces every point's choice, also the ones you changed.</p>` : ''}
-    ${sb.job?.status === 'failed' ? html`<div class="alert danger small"><span>The last storyboard failed: ${sb.job.error}</span></div>` : ''}
-    ${unchecked.length ? html`<div class="alert warn small"><span>Look over ${unchecked.length === 1 ? 'the captured page' : `the ${unchecked.length} captured pages`} before approving: no private person's name, email, phone number or face may be readable (the app hides the ones it finds; it can miss some).</span></div>` : ''}
-    ${sb.points.some((p) => p.kind === 'quote') ? html`<p class="small muted">Read each quote card too: it shows a source's words as they are (no private person's name, email or phone number may be in them).</p>` : ''}
-    ${sb.points.map((p) => pointHtml(p, running, sb.points.length, sb.points.at(-1)?.role === 'cta'))}
-    <div class="card"><h4>Change it in words</h4>
-      <p class="small muted">"point 3 full screen", "point 2 pe sirf mera chehra", "point 4 dobara" work without any AI; anything else goes to the free Gemini. Only the storyboard changes, never what you say.</p>
-      <div class="row"><input data-chat maxlength="400" placeholder="point 3 full screen" ${chatRunning ? 'disabled' : ''}><button class="btn" data-chat-send type="button" ${chatRunning || running ? 'disabled' : ''}>${chatRunning ? 'Changing…' : 'Change'}</button></div>
-      ${sb.chat ? html`<p class="small"><span class="muted">"${sb.chat.text}" →</span> ${sb.chat.status === 'failed' ? html`<span class="bad">${sb.chat.error}</span>` : sb.chat.result ? `${sb.chat.result.reply}${sb.chat.result.errors?.length ? ` (${sb.chat.result.errors.join('; ')})` : ''}` : 'working…'}</p>` : ''}</div>
-    <h3>4 · Recording</h3>
-    <div class="row"><button class="btn" data-card type="button">Recording card</button><button class="btn" data-shots type="button" title="One line at a time at the top of the laptop screen, right under the phone">Teleprompter, shot by shot</button></div>
-    <h3>5 · Takes</h3>
-    <div data-takes><p class="small muted">Loading the takes…</p></div>
-    <h3>6 · Quick look</h3>
-    <div data-preview><p class="small muted">Loading…</p></div>`);
-  mountPreview(body.querySelector('[data-preview]'), id).catch((err) => { if (stillShown()) mount(body.querySelector('[data-preview]'), html`<div class="alert danger small"><span>The preview could not be shown: ${err.message}</span></div>`); });
-  mountTakes(body.querySelector('[data-takes]'), d, refresh).catch((err) => { if (stillShown()) mount(body.querySelector('[data-takes]'), html`<div class="alert danger small"><span>The takes could not be shown: ${err.message}</span></div>`); });
+  const steps = [factsStep(sb), fbStep(sb), storyboardStep(sb, running, unchecked.length), recordingStep(takes), takesStep(takes), previewStep(prev)];
+  remount(body, html`
+    <nav class="ae-steps" aria-label="AI Edit steps">${steps.map(stepChip)}</nav>
+    <section class="ae-sec" id="ae-facts">${head('facts', 'Facts against the sources')}
+      ${factsHtml(sb)}
+    </section>
+    <section class="ae-sec" id="ae-fb">${head('fb', 'Facebook cut (Reels ≤ 90 s)')}
+      ${fbHtml(sb)}
+    </section>
+    <section class="ae-sec" id="ae-storyboard">${head('storyboard', 'Storyboard')}
+      <p class="ae-lead">What the screen shows on each point while you speak — chosen before you record, so you know it on the day.</p>
+      <details class="ae-help" data-open="help-storyboard"><summary>How it is chosen</summary><p>The real page with the line highlighted when a source says it, a card for a date or a list, your face for the hook and your opinions. Nothing renders until you approve.</p></details>
+      <div class="ae-row"><label class="field small"><span>AI for the storyboard</span><select name="aiEdit"><option value="free" ${sb.ai.mode === 'free' ? 'selected' : ''}>Free Gemini · ₹0 (Gemini 4 Argon once your key lists it)</option><option value="main" ${sb.ai.mode === 'main' ? 'selected' : ''}>Main AI from Setup (may cost money)</option></select></label>
+        <span class="ae-ai-note">${sb.ai.mode === 'main' ? 'the main AI of Setup (may cost money)' : !sb.ai.gemini ? 'no Gemini key in Setup → Secrets: the rules make it' : sb.ai.billed ? 'your Gemini key has billing on: the rules make it (₹0)' : 'free Gemini'}${sb.ai.lastModel ? ` · last time: ${sb.ai.lastModel}` : ''}</span></div>
+      <div class="row">
+        <button class="btn ${sb.storyboard ? '' : 'primary'}" data-make type="button" ${running ? 'disabled' : ''}>${running ? html`<span class="spin" aria-hidden="true"></span> Making the storyboard… (pages are captured one by one)` : sb.storyboard ? 'Make it again' : 'Make the storyboard'}</button>
+        ${sb.storyboard && !sb.storyboard.approvedAt ? html`<button class="btn primary" data-approve type="button" ${unchecked.length || running ? 'disabled' : ''}>Approve storyboard</button>` : ''}
+        ${sb.storyboard?.approvedAt ? html`<span class="badge good">approved ${fmtDate(sb.storyboard.approvedAt)}</span>` : ''}
+      </div>
+      ${sb.storyboard ? html`<p class="small muted">Made ${fmtDate(sb.storyboard.madeAt)} by ${sb.storyboard.by === 'rules' ? 'the rules (the AI was not available)' : sb.storyboard.by.replace(/^ai:/, '')}. Making it again replaces every point's choice, also the ones you changed.</p>` : ''}
+      ${sb.job?.status === 'failed' ? html`<div class="alert danger small"><span>The last storyboard failed: ${sb.job.error}</span></div>` : ''}
+      ${unchecked.length ? html`<div class="alert warn small"><span>Look over ${unchecked.length === 1 ? 'the captured page' : `the ${unchecked.length} captured pages`} before approving: no private person's name, email, phone number or face may be readable (the app hides the ones it finds; it can miss some).</span></div>` : ''}
+      ${sb.points.some((p) => p.kind === 'quote') ? html`<p class="small muted">Read each quote card too: it shows a source's words as they are (no private person's name, email or phone number may be in them).</p>` : ''}
+      <div class="sb-list">${sb.points.map((p) => pointHtml(p, running, sb.points.length, sb.points.at(-1)?.role === 'cta'))}</div>
+      <div class="ae-chat"><h4>Change it in words</h4>
+        <p class="small muted">"point 3 full screen", "point 2 pe sirf mera chehra", "point 4 dobara" work without any AI; anything else goes to the free Gemini. Only the storyboard changes, never what you say.</p>
+        <div class="ae-chat-row"><input data-chat data-typed="chat" maxlength="400" placeholder="point 3 full screen" aria-label="What to change in the storyboard" ${chatRunning ? 'disabled' : ''}><button class="btn" data-chat-send type="button" ${chatRunning || running ? 'disabled' : ''}>${chatRunning ? 'Changing…' : 'Change'}</button></div>
+        ${sb.chat ? html`<p class="small ae-chat-reply"><span class="muted">"${sb.chat.text}" →</span> ${sb.chat.status === 'failed' ? html`<span class="text-bad">${sb.chat.error}</span>` : sb.chat.result ? `${sb.chat.result.reply}${sb.chat.result.errors?.length ? ` (${sb.chat.result.errors.join('; ')})` : ''}` : 'working…'}</p>` : ''}</div>
+    </section>
+    <section class="ae-sec" id="ae-recording">${head('recording', 'Recording')}
+      <p class="ae-lead">The shots in order with how to say each one, and a teleprompter that shows one line at a time right under the phone.</p>
+      <div class="row"><button class="btn" data-card type="button">Recording card</button><button class="btn" data-shots type="button" title="One line at a time at the top of the laptop screen, right under the phone">Teleprompter, shot by shot</button></div>
+    </section>
+    <section class="ae-sec" id="ae-takes">${head('takes', 'Takes')}
+      <div data-takes></div>
+    </section>
+    <section class="ae-sec" id="ae-preview">${head('preview', 'Quick look')}
+      <div data-preview></div>
+    </section>`);
 
   const $ = (sel) => body.querySelector(sel);
+  // A step's chip follows its section when that section redraws on its own (a take switched, a preview made).
+  const setStep = (s) => { const chip = $(`[data-step="${s.id}"]`); if (chip) chip.outerHTML = String(stepChip(s)); };
+  $('.ae-steps').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-jump]');
+    const section = b && document.getElementById(b.dataset.jump);
+    if (section && body.contains(section)) section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+  const showError = (sel, what, err) => mount($(sel), html`<div class="alert danger small"><span>${what} could not be shown: ${err.message}</span></div>`);
+  if (prev.error) showError('[data-preview]', 'The preview', prev.error);
+  else mountPreview($('[data-preview]'), id, prev, (p) => setStep(previewStep(p))).catch((err) => { if (stillShown()) showError('[data-preview]', 'The preview', err); });
+  if (takes.error) showError('[data-takes]', 'The takes', takes.error);
+  else mountTakes($('[data-takes]'), d, refresh, takes, (t) => { setStep(takesStep(t)); setStep(recordingStep(t)); }).catch((err) => { if (stillShown()) showError('[data-takes]', 'The takes', err); });
+
   $('[name=aiEdit]').onchange = (e) => act(e.target, async () => {
     await api('PUT', '/api/settings', { aiEdit: { ai: e.target.value } });
     window.dispatchEvent(new Event('app:settings-changed'));
@@ -152,12 +247,12 @@ export async function mountAiEdit(body, d, refresh, stillShown = () => true) {
   }, 'Saved: the next storyboard uses it');
   $('[data-make]').onclick = (e) => {
     if (sb.storyboard && !confirm('Make the storyboard again? Every point gets a new choice, also the ones you changed.')) return;
-    act(e.target, async () => {
+    act(e.currentTarget, async () => {
       await api('POST', `/api/content/${id}/storyboard`);
       await refresh();
     }, 'Making the storyboard: the AI chooses, then the pages are captured one by one');
   };
-  $('[data-approve]')?.addEventListener('click', (e) => act(e.target, async () => {
+  $('[data-approve]')?.addEventListener('click', (e) => act(e.currentTarget, async () => {
     const r = await api('POST', `/api/content/${id}/storyboard/approve`);
     toast(r.waitingFor ? `Approved — it renders once ${r.waitingFor} is there` : 'Approved — rendering with it now');
     await refresh();
@@ -174,6 +269,7 @@ export async function mountAiEdit(body, d, refresh, stillShown = () => true) {
     if (scene) open(d.item, dp, scene, refresh);
   };
   body.querySelectorAll('[data-page]').forEach((b) => { b.onclick = () => act(b, () => picker(openPagePicker)(b)); });
+  body.querySelectorAll('[data-motion]').forEach((b) => { b.onclick = () => act(b, () => picker(openMotionPicker)(b)); });
   const said = (r, what) => toast(r.rejoining ? `${what} — your takes are joined again in the new order, then it renders` : r.waitingFor ? `${what} — it renders once ${r.waitingFor} is there` : `${what} — rendering it now`);
   body.querySelectorAll('[data-layout]').forEach((b) => {
     b.onclick = () => act(b, async () => {
@@ -194,15 +290,21 @@ export async function mountAiEdit(body, d, refresh, stillShown = () => true) {
       await refresh();
     });
   });
-  body.querySelectorAll('[data-motion]').forEach((b) => { b.onclick = () => act(b, () => picker(openMotionPicker)(b)); });
-  $('[data-chat-send]').onclick = (e) => act(e.target, async () => {
-    const text = $('[data-chat]').value.trim();
+  const sendChat = (b) => act(b, async () => {
+    const box = $('[data-chat]');
+    const text = box.value.trim();
     if (text.length < 3) throw new Error('Write what to change, e.g. "point 3 full screen"');
     await api('POST', `/api/content/${id}/chat`, { text });
+    box.value = '';
     await refresh();
   }, 'Changing it: the storyboard updates in a moment');
-  $('[data-card]').onclick = (e) => act(e.target, () => openCard(id));
-  $('[data-shots]').onclick = (e) => act(e.target, async () => {
+  $('[data-chat-send]').onclick = (e) => sendChat(e.currentTarget);
+  // Enter sends, as in any chat box.
+  $('[data-chat]').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.isComposing && !$('[data-chat-send]').disabled) sendChat($('[data-chat-send]'));
+  });
+  $('[data-card]').onclick = (e) => act(e.currentTarget, () => openCard(id));
+  $('[data-shots]').onclick = (e) => act(e.currentTarget, async () => {
     const { card } = await api('GET', `/api/content/${id}/recording-card`);
     openTeleprompter(d.version.package, { shots: card.shots });
   });

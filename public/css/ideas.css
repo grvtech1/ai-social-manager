@@ -27,17 +27,20 @@
 }
 
 /* ---------- Pick card ---------- */
+/* The accent bar is an inset shadow, so it follows the rounded corners (a thick coloured side border
+   on a rounded card bends oddly). */
 .ideas-pick-card {
   background: var(--surface);
-  border: 2px solid var(--border);
-  border-left: 5px solid var(--accent);
+  border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  padding: var(--space-4);
+  padding: calc(var(--space-4) + 4px) var(--space-4) var(--space-4);
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  box-shadow: var(--shadow);
+  box-shadow: inset 0 4px 0 var(--accent), var(--shadow);
+  transition: box-shadow .15s;
 }
+.ideas-pick-card:hover { box-shadow: inset 0 4px 0 var(--accent), var(--shadow-lg); }
 
 .ideas-pick-top {
   flex: 1;
@@ -73,9 +76,10 @@
   gap: var(--space-2);
   align-items: center;
   flex-wrap: wrap;
-  padding-top: var(--space-2);
-  border-top: 1px solid var(--border);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--grid);
 }
+.ideas-pick-actions .btn.primary { flex: 1 1 auto; min-height: 40px; }
 
 /* ---------- Collapsed full list ---------- */
 .ideas-all-details {
@@ -139,7 +143,7 @@ details[open] .ideas-all-summary::before {
 /* ---------- Responsive ---------- */
 @media (max-width: 640px) {
   .ideas-picks-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .ideas-pick-actions {
@@ -147,7 +151,7 @@ details[open] .ideas-all-summary::before {
     align-items: stretch;
   }
 
-  .ideas-pick-actions .btn-cta {
+  .ideas-pick-actions .btn {
     width: 100%;
     justify-content: center;
   }

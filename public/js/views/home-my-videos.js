@@ -22,7 +22,7 @@ export function myVideosSection(data) {
   const list = data.videos ?? [];
   const hint = html`<p class="small muted mv-hint">Video daalne ka folder: <code>${data.folder}</code> · views ke liye <a href="#/analytics">Results → Published links</a> mein link jodo aur "Video file" chuno.</p>`;
   const body = list.length
-    ? html`<div class="grid g4">${list.map((v) => html`
+    ? html`<div class="grid g4 vid-grid">${list.map((v) => html`
         <div class="vid-card">
           <button class="mv-open" type="button" data-play="${v.name}" aria-label="Play: ${v.title}">
             <div class="vc-img mv-img">

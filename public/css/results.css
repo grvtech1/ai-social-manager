@@ -12,7 +12,7 @@
 
 .results-empty-msg {
   font-size: 1.125rem;
-  color: var(--color-muted, #6b7280);
+  color: var(--muted);
   max-width: 36ch;
   line-height: 1.6;
 }

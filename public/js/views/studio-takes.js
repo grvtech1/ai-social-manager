@@ -3,7 +3,7 @@
 // for each point (from the transcripts only), check each choice by playing exactly that part, switch
 // a point to another attempt, keep or leave out what you added, then join them into the video's
 // camera clip.
-import { api, apiUpload, act, html, mount, toast, badge, fmtDate } from '../lib.js';
+import { api, apiUpload, act, html, remount, toast, badge, fmtDate } from '../lib.js';
 
 const secs = (t) => `${Number(t).toFixed(1)} s`;
 // A still from the middle of an attempt (made by the app the first time it is shown).
@@ -23,34 +23,38 @@ const weakness = (said) => (said ? [
 function jobLine(jobs) {
   const running = Object.entries(jobs).filter(([, j]) => j && ['queued', 'running'].includes(j.status));
   const failed = Object.entries(jobs).filter(([, j]) => j?.status === 'failed');
-  return html`${running.map(([k]) => html`<div class="alert info small"><span>${JOB_LABEL[k]}… (it carries on in the background)</span></div>`)}
+  return html`${running.map(([k]) => html`<div class="alert info small"><span class="row"><span class="spin" aria-hidden="true"></span><span>${JOB_LABEL[k]}… (it carries on in the background)</span></span></div>`)}
     ${failed.map(([k, j]) => html`<div class="alert danger small"><span>${JOB_LABEL[k]} failed: ${j.error}</span></div>`)}
     ${jobs.transcribe?.result?.notKept?.length ? html`<div class="alert warn small"><span>Not transcribed: ${jobs.transcribe.result.notKept.join(' · ')}</span></div>` : ''}
     ${jobs.transcribe?.result?.cleanup && !jobs.transcribe.result.cleanup.allVerified ? html`<div class="alert warn small"><span>The Kaggle copy of the sound is not confirmed deleted yet (the app checks again in a few hours): ${jobs.transcribe.result.cleanup.pending.join(' · ')}</span></div>` : ''}`;
 }
 
 function takeRow(t) {
-  return html`<li><a href="${t.url}" target="_blank" rel="noopener">${t.name}</a> <span class="muted small">${t.seconds ? secs(t.seconds) : ''} · added ${fmtDate(t.createdAt)}</span>
-    ${t.transcript ? badge('pass', `${t.transcript.words} words`) : badge('warn', 'not transcribed')} ${t.clipped ? badge('warn', 'sound clipped') : ''}
-    ${t.transcript ? html`<div class="help">${t.transcript.source}: "${t.transcript.text}${t.transcript.text.length >= 400 ? '…' : ''}"</div>` : ''}
-    <div class="row small">${t.exclude.length ? html`<span>Left out: ${t.exclude.map((r) => `${secs(r.from)}–${secs(r.to)}`).join(', ')}</span>` : ''}
-      <label class="small">leave out from <input type="number" min="0" step="0.1" data-ex-from="${t.id}" class="sm-num"> to <input type="number" min="0" step="0.1" data-ex-to="${t.id}" class="sm-num"> s</label>
-      <button class="btn sm ghost" data-ex-add="${t.id}" type="button">Leave out</button>${t.exclude.length ? html`<button class="btn sm ghost" data-ex-clear="${t.id}" type="button">Use all of it</button>` : ''}</div></li>`;
+  return html`<li>
+    <div class="take-top"><a class="take-name" href="${t.url}" target="_blank" rel="noopener">${t.name}</a><span class="muted small">${t.seconds ? `${secs(t.seconds)} · ` : ''}added ${fmtDate(t.createdAt)}</span>
+      ${t.transcript ? badge('pass', `${t.transcript.words} words`) : badge('warn', 'not transcribed')}${t.clipped ? badge('warn', 'sound clipped') : ''}</div>
+    ${t.transcript ? html`<div class="help take-transcript" title="${t.transcript.text}">${t.transcript.source}: "${t.transcript.text}${t.transcript.text.length >= 400 ? '…' : ''}"</div>` : ''}
+    <details class="take-exclude" data-open="ex-${t.id}"><summary>${t.exclude.length ? html`Left out: <span data-left-out>${t.exclude.map((r) => `${secs(r.from)}–${secs(r.to)}`).join(', ')}</span> · change` : 'Leave out a part of it…'}</summary>
+      <div class="row small"><label class="small">leave out from <input type="number" min="0" step="0.1" data-ex-from="${t.id}" data-typed="ex-from-${t.id}" class="sm-num"> to <input type="number" min="0" step="0.1" data-ex-to="${t.id}" data-typed="ex-to-${t.id}" class="sm-num"> s</label>
+        <button class="btn sm" data-ex-add="${t.id}" type="button">Leave out</button>${t.exclude.length ? html`<button class="btn sm ghost" data-ex-clear="${t.id}" type="button">Use all of it</button>` : ''}</div>
+    </details></li>`;
 }
 
 function pointRow(p, line, takes) {
   const name = (id) => takes.find((t) => t.id === id)?.name ?? 'a take';
   const url = (id) => takes.find((t) => t.id === id)?.url;
-  if (!p.takeId) return html`<div class="sb-point"><div class="row small"><strong>${line.n}</strong> <span class="badge">${line.role}</span> ${badge('fail', 'no take has it')}</div><p class="small">${line.narration}</p><p class="help">Record this point again, add the take and choose again.</p></div>`;
+  if (!p.takeId) return html`<div class="sb-point"><div class="row small"><strong class="sb-n">${line.n}</strong> <span class="badge">${line.role}</span> ${badge('fail', 'no take has it')}</div><p class="sb-line">${line.narration}</p><p class="help">Record this point again, add the take and choose again.</p></div>`;
   const runs = [...p.added.map((r) => ({ ...r, dropped: false })), ...p.drop.map((r) => ({ ...r, dropped: true }))].sort((a, b) => a.start - b.start);
   return html`<div class="sb-point">
-    <div class="row small">${still(p.takeId, p)}<strong>${line.n}</strong> <span class="badge">${line.role}</span> <span class="badge info">${name(p.takeId)} · ${range(p)}</span> <span class="muted">score ${p.score}</span></div>
-    <p class="small">${line.narration}</p>
-    <p class="help">${p.why}</p>
-    ${p.said ? html`<div class="row small">${!p.said.missing.length && p.said.coverage >= 0.9 && p.said.ended ? badge('pass', 'says the whole line') : ''}${weakness(p.said).map((w) => badge('warn', w))}</div>` : ''}
-    <video class="take-play" controls preload="none" src="${url(p.takeId)}#t=${p.start.toFixed(2)},${p.end.toFixed(2)}"></video>
-    ${runs.length ? html`<div class="small"><strong>Words you added:</strong>${runs.map((r) => html`<label class="check small"><input type="checkbox" data-keep="${p.sceneId}" data-start="${r.start}" data-end="${r.end}" ${r.dropped ? '' : 'checked'}><span>keep "${r.text}"</span></label>`)}</div>` : ''}
-    ${p.alternatives.length ? html`<div class="row small">Other attempts: ${p.alternatives.map((a) => html`<span class="take-alt">${still(a.takeId, a)}<a href="${url(a.takeId)}#t=${a.start.toFixed(2)},${a.end.toFixed(2)}" target="_blank" rel="noopener">${name(a.takeId)} · ${range(a)}</a> <span class="muted">${a.score}</span> <button class="btn sm ghost" type="button" data-use="${p.sceneId}" data-take="${a.takeId}" data-start="${a.start}" data-end="${a.end}">Use this</button></span>`)}</div>` : ''}
+    <div class="take-point">${still(p.takeId, p)}<div>
+      <div class="row small"><strong class="sb-n">${line.n}</strong> <span class="badge">${line.role}</span> <span class="badge info">${name(p.takeId)} · ${range(p)}</span> <span class="muted">score ${p.score}</span></div>
+      <p class="sb-line">${line.narration}</p>
+      <p class="help">${p.why}</p>
+      ${p.said ? html`<div class="row small">${!p.said.missing.length && p.said.coverage >= 0.9 && p.said.ended ? badge('pass', 'says the whole line') : ''}${weakness(p.said).map((w) => badge('warn', w))}</div>` : ''}
+      <video class="take-play" controls playsinline preload="none" src="${url(p.takeId)}#t=${p.start.toFixed(2)},${p.end.toFixed(2)}"></video>
+      ${runs.length ? html`<div class="take-words"><strong>Words you added:</strong>${runs.map((r) => html`<label class="check small"><input type="checkbox" data-keep="${p.sceneId}" data-start="${r.start}" data-end="${r.end}" ${r.dropped ? '' : 'checked'}><span>keep "${r.text}"</span></label>`)}</div>` : ''}
+    </div></div>
+    ${p.alternatives.length ? html`<p class="small muted">Other attempts</p><div class="take-alts">${p.alternatives.map((a) => html`<span class="take-alt">${still(a.takeId, a)}<span><a href="${url(a.takeId)}#t=${a.start.toFixed(2)},${a.end.toFixed(2)}" target="_blank" rel="noopener">${name(a.takeId)}</a><br><span class="muted">${range(a)} · score ${a.score}</span><br><button class="btn sm" type="button" data-use="${p.sceneId}" data-take="${a.takeId}" data-start="${a.start}" data-end="${a.end}">Use this</button></span></span>`)}</div>` : ''}
   </div>`;
 }
 
@@ -62,34 +66,43 @@ function recordAgain(t) {
   return html`<div class="alert warn small"><span><strong>Record again</strong> (while the camera and light are still set up): ${weak.map((x) => `point ${x.line?.n ?? '?'} — ${x.why.join(', ')}`).join(' · ')}</span></div>`;
 }
 
-/** The Takes section into `el` for content detail `d`. */
-export async function mountTakes(el, d, refresh) {
+/**
+ * The Takes section into `el` for content detail `d`: from `data` (already fetched) or fetched here;
+ * `onData` hears each new state (the AI Edit steps row follows it).
+ */
+export async function mountTakes(el, d, refresh, data = null, onData = null) {
   const id = d.item.id;
-  const t = await api('GET', `/api/content/${id}/takes`);
+  const t = data ?? await api('GET', `/api/content/${id}/takes`);
   // Measuring his face runs on its own and never holds up choosing or joining.
   const busy = Object.entries(t.jobs).some(([k, j]) => k !== 'face' && j && ['queued', 'running'].includes(j.status));
   const untranscribed = t.takes.filter((x) => !x.transcript).length;
-  mount(el, html`
-    <p class="small muted">Record with the phone's own camera app (each shot on its own, two takes each), then add the files here. The app finds every attempt at every point in them, chooses the best ones for the whole video from what you said (never from your face), and joins them — cuts fall between words, never inside one.</p>
-    <div class="row small"><input type="file" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm" multiple data-files>
+  const transcribed = t.takes.some((x) => x.transcript);
+  // One filled button: the step that comes next.
+  const next = !t.takes.length ? 'upload' : untranscribed ? 'transcribe' : !t.plan ? 'plan' : 'join';
+  const tone = (step) => (step === next ? 'btn primary' : 'btn');
+  remount(el, html`
+    <p class="ae-lead">Record with the phone's own camera app — each shot on its own, two takes each — then add the files here.</p>
+    <details class="ae-help" data-open="help-takes"><summary>How the app uses them</summary><p>It finds every attempt at every point in them, chooses the best ones for the whole video from what you said (never from your face), and joins them — cuts fall between words, never inside one.</p></details>
+    <div class="takes-add"><input type="file" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm" multiple data-files aria-label="Take files">
       <label class="check small"><input type="checkbox" data-consent><span>These are takes of me</span></label>
-      <button class="btn" data-upload type="button">Add takes</button><span class="muted" data-progress></span></div>
-    ${t.takes.length ? html`<ol class="small">${t.takes.map(takeRow)}</ol>` : html`<p class="small muted">No takes yet.</p>`}
+      <button class="${tone('upload')}" data-upload type="button">Add takes</button><span class="muted small" data-progress></span></div>
+    ${t.takes.length ? html`<ol class="take-list">${t.takes.map(takeRow)}</ol>` : html`<p class="small muted">No takes yet.</p>`}
     ${t.total > t.maxTakes ? html`<div class="alert warn small"><span>This video has ${t.total} takes; the app reads the newest ${t.maxTakes}. Older ones are left out.</span></div>` : ''}
     ${jobLine(t.jobs)}
-    <div class="row">
-      <button class="btn" data-run="transcribe" type="button" ${!untranscribed || busy ? 'disabled' : ''} title="${t.kaggle ? 'Whisper large-v3 on a free Kaggle T4: only the sound goes up, deleted afterwards' : 'The cloud is off (Setup → Cloud): this PC transcribes (weaker on Hinglish)'}">Transcribe ${untranscribed ? `(${untranscribed})` : ''}${t.kaggle ? ' on Kaggle' : ' on this PC'}</button>
-      <button class="btn" data-run="plan" type="button" ${!t.takes.some((x) => x.transcript) || busy ? 'disabled' : ''}>${t.plan ? 'Choose again' : 'Choose the best takes'}</button>
-      ${t.plan ? html`<button class="btn primary" data-run="join" type="button" ${busy ? 'disabled' : ''}>Join and use as the camera clip</button>` : ''}
+    <div class="take-actions">
+      <button class="${tone('transcribe')}" data-run="transcribe" type="button" ${!untranscribed || busy ? 'disabled' : ''} title="${t.kaggle ? 'Whisper large-v3 on a free Kaggle T4: only the sound goes up, deleted afterwards' : 'The cloud is off (Setup → Cloud): this PC transcribes (weaker on Hinglish)'}">Transcribe ${untranscribed ? `(${untranscribed})` : ''}${t.kaggle ? ' on Kaggle' : ' on this PC'}</button>
+      <button class="${tone('plan')}" data-run="plan" type="button" ${!transcribed || busy ? 'disabled' : ''}>${t.plan ? 'Choose again' : 'Choose the best takes'}</button>
+      ${t.plan ? html`<button class="${tone('join')}" data-run="join" type="button" ${busy ? 'disabled' : ''}>Join and use as the camera clip</button>` : ''}
     </div>
     ${t.joined ? html`<p class="small">${badge('pass', 'joined')} ${t.joined.parts} parts, ${fmtDate(t.joined.madeAt)} — this is the video's camera clip now.</p>${t.joined.matched?.length ? html`<p class="help">Evened out to match the take used most: ${t.joined.matched.join(' · ')}.</p>` : ''}` : ''}
     ${t.plan ? recordAgain(t) : ''}
     ${t.plan ? html`<p class="small muted">Chosen ${fmtDate(t.plan.madeAt)} by ${t.plan.by === 'machine' ? 'the machine scores' : t.plan.by.replace(/^ai:/, '')}. Play each part to check it; change what you like, then join.</p>
-      ${t.plan.points.map((p) => pointRow(p, t.lines.find((l) => l.sceneId === p.sceneId) ?? { n: '?', role: '', narration: '' }, t.takes))}` : ''}`);
+      <div class="sb-list">${t.plan.points.map((p) => pointRow(p, t.lines.find((l) => l.sceneId === p.sceneId) ?? { n: '?', role: '', narration: '' }, t.takes))}</div>` : ''}`);
+  onData?.(t);
 
   const $ = (sel) => el.querySelector(sel);
-  const again = () => mountTakes(el, d, refresh);
-  $('[data-upload]').onclick = (e) => act(e.target, async () => {
+  const again = () => mountTakes(el, d, refresh, null, onData);
+  $('[data-upload]').onclick = (e) => act(e.currentTarget, async () => {
     const files = [...$('[data-files]').files];
     if (!files.length) throw new Error('Choose the take files first');
     if (!$('[data-consent]').checked) throw new Error('Tick that these are takes of you');
@@ -111,10 +124,12 @@ export async function mountTakes(el, d, refresh) {
       await again();
     }, 'Switched');
   });
+  // Fields found by comparing their data, never by a selector built from an id.
+  const fieldsOf = (attr, key, value) => [...el.querySelectorAll(`[${attr}]`)].filter((x) => x.dataset[key] === value);
   el.querySelectorAll('[data-keep]').forEach((c) => {
     c.onchange = () => act(c, async () => {
       const sceneId = c.dataset.keep;
-      const drop = [...el.querySelectorAll(`[data-keep="${sceneId}"]`)].filter((x) => !x.checked).map((x) => ({ start: Number(x.dataset.start), end: Number(x.dataset.end) }));
+      const drop = fieldsOf('data-keep', 'keep', sceneId).filter((x) => !x.checked).map((x) => ({ start: Number(x.dataset.start), end: Number(x.dataset.end) }));
       await api('PUT', `/api/content/${id}/takes/plan/${sceneId}`, { drop });
     });
   });
@@ -126,9 +141,13 @@ export async function mountTakes(el, d, refresh) {
   el.querySelectorAll('[data-ex-add]').forEach((b) => {
     b.onclick = () => act(b, () => {
       const take = t.takes.find((x) => x.id === b.dataset.exAdd);
-      const from = Number(el.querySelector(`[data-ex-from="${take.id}"]`).value);
-      const to = Number(el.querySelector(`[data-ex-to="${take.id}"]`).value);
-      return exclude(take.id, [...take.exclude, { from, to }]);
+      const [fromBox] = fieldsOf('data-ex-from', 'exFrom', take.id);
+      const [toBox] = fieldsOf('data-ex-to', 'exTo', take.id);
+      const range = { from: Number(fromBox.value), to: Number(toBox.value) };
+      return exclude(take.id, [...take.exclude, range]).then(() => {
+        // Saved: the boxes start empty for the next part (a refused part keeps what was typed).
+        [...fieldsOf('data-ex-from', 'exFrom', take.id), ...fieldsOf('data-ex-to', 'exTo', take.id)].forEach((x) => { x.value = ''; });
+      });
     });
   });
   el.querySelectorAll('[data-ex-clear]').forEach((b) => { b.onclick = () => act(b, () => exclude(b.dataset.exClear, [])); });

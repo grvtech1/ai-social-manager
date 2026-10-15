@@ -1,12 +1,16 @@
 // Screens of the app as it is now, for a design review: every main view at desktop (1440) and phone
 // (390) width, with the creator's real content — read-only and safe:
 //   - a consistent SNAPSHOT of data/app.db (SQLite `VACUUM INTO`; the live app is not touched),
-//   - no secrets (no API can be called), small cover images only (no videos), and never a link or
-//     junction into the real data folder (a cleanup could follow it),
-//   - a throw-away server with ASM_NO_WORKER=1: no job and no schedule runs (nothing is published).
+//   - no secrets (no API can be called), pictures up to 8 MB only (covers, page stills, post slides,
+//     his photo; no videos), copied — only files really inside the data folder, never through a link
+//     or junction, and never a link into it (a cleanup could follow one),
+//   - a throw-away server with ASM_NO_WORKER=1: no job and no schedule runs (nothing is published),
+//   - the throw-away copy is deleted however the run ends.
+// The screens show his photo, scripts and posts: keep the out folder private.
 // Run from PowerShell (Edge's pipe closes when started from Git Bash):
 //   node scripts/smoke/screens.mjs <out folder> [--routes home,studio,...]
-// Writes <route>-1440.png and <route>-390.png into the out folder and prints what it made.
+// Writes <route>-1440.png and <route>-390.png into the out folder and prints what it made, and any
+// page wider than the screen (exit 1 then: a phone would scroll it sideways).
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -18,47 +22,87 @@ const app = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..
 const out = path.resolve(process.argv[2] ?? path.join(os.tmpdir(), 'asm-screens'));
 const only = process.argv.includes('--routes') ? process.argv[process.argv.indexOf('--routes') + 1].split(',') : null;
 const live = path.join(app, 'data');
-const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-screens-'));
-fs.mkdirSync(out, { recursive: true });
-
-// A consistent copy of the database, read while the live app may be writing (WAL readers never block it).
-const snap = new DatabaseSync(path.join(live, 'app.db'), { readOnly: true });
-snap.exec(`VACUUM INTO '${path.join(dataDir, 'app.db').replace(/'/g, "''")}'`);
-snap.close();
-// Small images only (covers, page stills, thumbnails): copied, never linked.
-const db = new DatabaseSync(path.join(dataDir, 'app.db'));
-const copySmall = (file) => {
-  if (!file || !file.startsWith(live + path.sep) || !fs.existsSync(file)) return;
-  const st = fs.statSync(file);
-  if (!st.isFile() || st.size > 3 * 1024 * 1024 || !/\.(png|jpe?g|webp)$/i.test(file)) return;
-  const dest = path.join(dataDir, path.relative(live, file));
-  fs.mkdirSync(path.dirname(dest), { recursive: true });
-  fs.copyFileSync(file, dest);
-};
-for (const r of db.prepare('SELECT cover_path FROM renders ORDER BY created_at DESC LIMIT 60').all()) copySmall(r.cover_path);
-for (const a of db.prepare("SELECT path FROM assets WHERE kind IN ('page_still', 'screenshot', 'image', 'thumbnail', 'cover') ORDER BY created_at DESC LIMIT 120").all()) copySmall(a.path);
-// The copy points at the throw-away folder: paths under the live data folder are rewritten.
-for (const [table, col] of [['renders', 'video_path'], ['renders', 'cover_path'], ['renders', 'dir'], ['assets', 'path']]) {
-  db.prepare(`UPDATE ${table} SET ${col} = replace(${col}, ?, ?) WHERE ${col} LIKE ?`).run(live, dataDir, `${live}%`);
-}
-const contentId = db.prepare("SELECT id FROM content_items WHERE state NOT IN ('cancelled') ORDER BY updated_at DESC LIMIT 1").get()?.id ?? null;
-db.close();
-
-const mod = (p) => import(pathToFileURL(path.join(app, p)).href);
-const { launchBrowser } = await mod('src/media/cdp.js');
-const port = 23000 + Math.floor(Math.random() * 400) * 2;
-const base = `http://127.0.0.1:${port}`;
-const server = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'src/server.js'], { cwd: app, env: { ...process.env, ASM_PORT: String(port), ASM_SHARE_PORT: String(port + 1), ASM_DATA_DIR: dataDir, ASM_NO_WORKER: '1', ASM_DISABLE_WHISPER: '1', ASM_NO_MODEL_DOWNLOADS: '1' }, stdio: 'ignore' });
+const MAX_PICTURE = 8 * 1024 * 1024;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const ROUTES = [
-  ['home', '#/home'], ['overview', '#/overview'], ['studio', '#/studio'], ...(contentId ? [['studio-item', `#/studio/${contentId}`], ['studio-aiedit', `#/studio/${contentId}`, 'aiedit']] : []),
-  ['posts', '#/posts'], ['calendar', '#/calendar'], ['research', '#/research'], ['publishing', '#/publishing'], ['analytics', '#/analytics'],
-  ['community', '#/community'], ['learning', '#/learning'], ['operations', '#/operations'], ['setup', '#/setup'],
-];
+
+/**
+ * Copies `file` into the throw-away folder when it is a picture really inside the live data folder:
+ * the path is normalised first (a stored "<data>\..\x" is outside), the file itself is not a link,
+ * and no folder on the way is a junction out of it. Anything else, or a file that cannot be read, is
+ * simply not in the screens.
+ */
+function copyPicture(file, dataDir, realLive) {
+  try {
+    if (typeof file !== 'string' || !file) return;
+    const abs = path.resolve(file);
+    const rel = path.relative(live, abs);
+    if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return;
+    const st = fs.lstatSync(abs);
+    if (!st.isFile() || st.size > MAX_PICTURE || !/\.(png|jpe?g|webp)$/i.test(abs)) return;
+    const real = fs.realpathSync.native(abs);
+    if (!real.startsWith(realLive + path.sep)) return;
+    const dest = path.join(dataDir, rel);
+    if (path.relative(dataDir, dest).startsWith('..')) return;
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.copyFileSync(real, dest);
+  } catch {
+    // gone meanwhile, locked, unreadable: left out
+  }
+}
+
+/** The snapshot and its pictures in `dataDir`, its paths pointed there; the ids of the screens to take. */
+function snapshot(dataDir) {
+  // A consistent copy of the database, read while the live app may be writing (WAL readers never block it).
+  const snap = new DatabaseSync(path.join(live, 'app.db'), { readOnly: true });
+  snap.exec(`VACUUM INTO '${path.join(dataDir, 'app.db').replace(/'/g, "''")}'`);
+  snap.close();
+  const realLive = fs.realpathSync.native(live);
+  const db = new DatabaseSync(path.join(dataDir, 'app.db'));
+  try {
+    for (const r of db.prepare('SELECT cover_path FROM renders ORDER BY created_at DESC LIMIT 60').all()) copyPicture(r.cover_path, dataDir, realLive);
+    for (const a of db.prepare("SELECT path FROM assets WHERE kind IN ('page_still', 'screenshot', 'image', 'thumbnail', 'cover', 'presenter_photo', 'creator_cutout') ORDER BY created_at DESC LIMIT 120").all()) copyPicture(a.path, dataDir, realLive);
+    // Image posts' slides (their paths are relative to data/media, so they need no rewriting).
+    for (const p of db.prepare('SELECT slides_json FROM image_posts ORDER BY created_at DESC LIMIT 12').all()) {
+      let slides = [];
+      try { slides = JSON.parse(p.slides_json || '[]'); } catch { /* a broken row shows no slides */ }
+      for (const s of Array.isArray(slides) ? slides : []) for (const rel of [s?.jpg, s?.png]) if (typeof rel === 'string') copyPicture(path.join(live, 'media', rel), dataDir, realLive);
+    }
+    // The copy points at the throw-away folder: paths under the live data folder are rewritten.
+    for (const [table, col] of [['renders', 'video_path'], ['renders', 'cover_path'], ['renders', 'dir'], ['assets', 'path']]) {
+      db.prepare(`UPDATE ${table} SET ${col} = replace(${col}, ?, ?) WHERE ${col} LIKE ?`).run(live, dataDir, `${live}%`);
+    }
+    return {
+      contentId: db.prepare("SELECT id FROM content_items WHERE state NOT IN ('cancelled') ORDER BY updated_at DESC LIMIT 1").get()?.id ?? null,
+      // A video waiting for his review: rendered and checked (the player and the QC tab).
+      reviewId: db.prepare("SELECT id FROM content_items WHERE state = 'review_required' ORDER BY updated_at DESC LIMIT 1").get()?.id ?? null,
+      postId: db.prepare("SELECT id FROM image_posts WHERE slides_json != '[]' ORDER BY created_at DESC LIMIT 1").get()?.id ?? null,
+    };
+  } finally {
+    db.close();
+  }
+}
+
+const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-screens-'));
+let server = null;
 let browser = null;
 const made = [];
+const overflow = [];
 const errors = [];
 try {
+  fs.mkdirSync(out, { recursive: true });
+  const { contentId, reviewId, postId } = snapshot(dataDir);
+  const mod = (p) => import(pathToFileURL(path.join(app, p)).href);
+  const { launchBrowser } = await mod('src/media/cdp.js');
+  const port = 23000 + Math.floor(Math.random() * 400) * 2;
+  const base = `http://127.0.0.1:${port}`;
+  server = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'src/server.js'], { cwd: app, env: { ...process.env, ASM_PORT: String(port), ASM_SHARE_PORT: String(port + 1), ASM_DATA_DIR: dataDir, ASM_NO_WORKER: '1', ASM_DISABLE_WHISPER: '1', ASM_NO_MODEL_DOWNLOADS: '1' }, stdio: 'ignore' });
+  // [name, route, tab to open first (a [role=tablist] button)]
+  const ROUTES = [
+    ['home', '#/home'], ['overview', '#/overview'], ['studio', '#/studio'], ...(contentId ? [['studio-item', `#/studio/${contentId}`], ['studio-aiedit', `#/studio/${contentId}`, 'aiedit']] : []),
+    ...(reviewId ? [['studio-review', `#/studio/${reviewId}`, 'qc']] : []),
+    ['posts', '#/posts'], ...(postId ? [['post-item', `#/posts/${postId}`]] : []), ['calendar', '#/calendar'], ['research', '#/research'], ['publishing', '#/publishing'], ['analytics', '#/analytics'],
+    ['community', '#/community'], ['learning', '#/learning'], ['operations', '#/operations'], ['setup', '#/setup'], ['setup-production', '#/setup', 'production'],
+  ];
   for (let i = 0; i < 80; i += 1) {
     try { if ((await fetch(`${base}/api/health`)).ok) break; } catch { /* starting */ }
     await sleep(300);
@@ -83,9 +127,16 @@ try {
       await send('Page.navigate', { url: `${base}/${hash}` });
       await sleep(1800);
       if (tab) {
-        await send('Runtime.evaluate', { expression: `document.querySelector('#detail-tabs [data-tab="${tab}"]')?.click()` });
+        await send('Runtime.evaluate', { expression: `document.querySelector('[role=tablist] [data-tab="${tab}"], #detail-tabs [data-tab="${tab}"]')?.click()` });
         await sleep(1800);
       }
+      // Lazy pictures below the first screen are loaded as scrolling would.
+      await send('Runtime.evaluate', { expression: `document.querySelectorAll('img[loading=lazy]').forEach((i) => { i.loading = 'eager'; })` });
+      await sleep(300);
+      // A page wider than the screen scrolls sideways on a phone: reported, with what sticks out. (Against
+      // the screen's own width: a phone browser widens its layout to fit such a page, so innerWidth grows too.)
+      const { result: wide } = await send('Runtime.evaluate', { expression: `(() => { const screen = ${w}; const width = Math.max(document.documentElement.scrollWidth, innerWidth); if (width <= screen + 1) return null; const out = [...document.querySelectorAll('body *')].filter((e) => e.getBoundingClientRect().width > screen + 1 && !e.closest('.tabs, .take-alts, .ig-track, .table-wrap')).slice(-3).map((e) => e.tagName.toLowerCase() + (e.className && typeof e.className === 'string' ? '.' + e.className.trim().split(/\\s+/).join('.') : '')); return { width, out }; })()`, returnByValue: true });
+      if (wide.value) overflow.push({ route: name, screen: w, ...wide.value });
       const { result } = await send('Runtime.evaluate', { expression: 'Math.min(6000, document.documentElement.scrollHeight)', returnByValue: true });
       await send('Emulation.setDeviceMetricsOverride', { width: w, height: Math.max(h, result.value), deviceScaleFactor: 1, mobile: w < 600 });
       await sleep(400);
@@ -95,13 +146,14 @@ try {
       made.push(path.basename(file));
     }
   }
-  console.log(JSON.stringify({ out, made, errors: errors.slice(0, 30) }, null, 1));
+  console.log(JSON.stringify({ out, made, overflow, errors: errors.slice(0, 30) }, null, 1));
+  if (overflow.length) process.exitCode = 1;
 } catch (err) {
-  console.log(JSON.stringify({ failed: String(err.message), out, made, errors: errors.slice(0, 30) }, null, 1));
+  console.log(JSON.stringify({ failed: String(err.message), out, made, overflow, errors: errors.slice(0, 30) }, null, 1));
   process.exitCode = 1;
 } finally {
   await browser?.close().catch(() => {});
-  server.kill();
+  server?.kill();
   await sleep(800);
   fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
 }

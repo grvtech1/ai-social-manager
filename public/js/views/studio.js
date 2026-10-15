@@ -1,4 +1,5 @@
-import { api, act, html, raw, mount, badge, fmtDate, ago, money, modal, toast, state, field, esc } from '../lib.js';
+import { api, act, html, raw, mount, remount, badge, fmtDate, ago, money, modal, toast, state, field, esc, keepTabInView, webUrl } from '../lib.js';
+import { icon } from '../icons.js';
 import { openEditor, openAssetUpload } from './studio-editor.js';
 import { openPresenter, openRecorder } from './presenter.js';
 import { openTeleprompter } from './teleprompter.js';
@@ -6,26 +7,38 @@ import { mountCovers } from './studio-covers.js';
 import { mountAiEdit } from './studio-aiedit.js';
 
 const LOCKED_UI = new Set(['approved', 'scheduled', 'uploading', 'published']);
+// The one button of the next step, by what the step needs.
+const NEXT_BUTTON = Object.freeze({ record: 'Record / upload your take', approve: 'Review and approve', fix: 'View required fixes', export: 'Export approved package', publish: 'Publish approved version', manual: 'Record a published link', numbers: 'Enter performance numbers', regen: 'Inspect and retry', qc: 'Run quality checks', render: 'Create preview', script: 'Prepare script', connections: 'Connect publishing accounts', posts: 'Check publication', operations: 'Resume / check worker', setup: 'Review publishing settings', edit: 'Update and re-review' });
+// Who the next step waits for: the panel's colour and its label (anyone else: done).
+const NEXT_WHO = Object.freeze({ you: ['you', 'Your next step'], app: ['app', 'The app is on it'] });
+const FILTERS = Object.freeze([['review_required', 'Ready for your review'], ['approved', 'Approved'], ['scheduled', 'Scheduled'], ['published', 'Published'], ['failed', 'Failed'], ['rejected', 'Rejected'], ['cancelled', 'Cancelled']]);
 
 export async function render(el, [selectedId]) {
   let filter = '';
   let timer = null;
+  // The list keeps where it was scrolled across refreshes; the first time it shows the chosen video.
+  let listShown = false;
+  if (selectedId) window.scrollTo({ top: 0 });
 
   async function drawList() {
     const items = await api('GET', `/api/content${filter ? `?state=${filter}` : ''}`);
     const listEl = el.querySelector('#content-list');
-    mount(listEl, items.length ? html`${items.map((c) => html`<button class="list-item ${c.id === selectedId ? 'active' : ''}" data-id="${c.id}" type="button"><div class="spread"><strong>${c.title}</strong></div><div class="row small">${badge(c.state)}${c.sample ? html`<span class="badge info">sample</span>` : ''}<span class="muted">${ago(c.updated_at)}</span></div></button>`)}` : html`<div class="empty">No content yet. Start from the <a href="#/calendar">Calendar</a> or <a href="#/research">Research</a>.</div>`);
-    listEl.querySelectorAll('[data-id]').forEach((b) => {
-      b.onclick = () => {
-        location.hash = `#/studio/${b.dataset.id}`;
-      };
-    });
+    if (!listEl) return;
+    const scrolled = listEl.scrollTop;
+    mount(listEl, items.length ? html`${items.map((c) => html`<a class="list-item ${c.id === selectedId ? 'active' : ''}" href="#/studio/${c.id}" data-id="${c.id}" ${c.id === selectedId ? raw('aria-current="page"') : ''}><strong>${c.title}</strong><div class="row small">${badge(c.state)}${c.sample ? html`<span class="badge info">sample</span>` : ''}<span class="muted">${ago(c.updated_at)}</span></div></a>`)}` : html`<div class="empty">Nothing here yet. Start from the <a href="#/calendar">Calendar</a> or <a href="#/research">Ideas</a>.</div>`);
+    if (listShown) {
+      listEl.scrollTop = scrolled;
+      return;
+    }
+    listShown = true;
+    const active = listEl.querySelector('.list-item.active');
+    if (active && listEl.scrollHeight > listEl.clientHeight) listEl.scrollTop = Math.max(0, active.offsetTop - listEl.clientHeight / 3);
   }
 
   async function drawDetail() {
     const box = el.querySelector('#detail');
     if (!selectedId) {
-      mount(box, html`<div class="empty">Select an item to review it.</div>`);
+      mount(box, html`<div class="empty">Choose a video on the left to see it here.</div>`);
       return;
     }
     const [d, jobs] = await Promise.all([api('GET', `/api/content/${selectedId}`), api('GET', `/api/content/${selectedId}/jobs`)]);
@@ -46,22 +59,29 @@ export async function render(el, [selectedId]) {
     const canApprove = item.state === 'review_required' && qc && qc.result !== 'fail' && qc.render_id === r?.id;
     const approved = ['approved', 'scheduled', 'published', 'failed'].includes(item.state) && item.approved_version_id && !d.reviewRequired;
     const mode = state.settings?.publishing.mode;
-    mount(box, html`
-      <div class="card">
-        <div class="spread">
-          <div>
-            <h1>${item.title}</h1>
-            ${d.workflow ? html`<ol class="production-steps" aria-label="Video production progress">${d.workflow.map(s => html`<li data-status="${s.status}" ${s.status === 'current' ? raw('aria-current="step"') : ''}><span>${s.label}</span><small>${s.status === 'complete' ? 'Done' : s.status === 'current' ? 'Current' : 'Next'}</small></li>`)}</ol>` : ''}
-            <div class="row small">${badge(item.state)} ${version ? html`<span class="badge">v${version.version_no} · ${version.created_by}</span>` : ''} ${item.sample ? html`<span class="badge info">${item.sample_label ?? 'Sample content'}</span>` : ''} <span class="muted">cost so far ${money(d.costs)}</span></div>
-            ${d.next ? html`<div class="alert ${d.next.who === 'you' ? 'warn' : d.next.who === 'app' ? 'info' : 'good'}"><span><strong>${d.next.who === 'you' ? 'Your next step' : d.next.who === 'app' ? 'The app is on it' : 'Done'}:</strong> ${d.next.text}</span></div>` : item.state_reason ? html`<p class="muted small">${item.state_reason}</p>` : ''}
-            ${showQualityWarn ? html`<details class="quality-warn"><summary class="quality-warn-summary">AI jaisa lag raha hai — record karne se pehle theek karo (${qualityReport.warnings.length})</summary><ul class="quality-warn-list">${qualityReport.warnings.map((w) => html`<li><span class="quality-warn-line">${w.line}</span><span class="quality-warn-arrow"> → </span><span class="quality-warn-fix">${w.fix}</span></li>`)}</ul></details>` : ''}
-            ${d.privacyPending?.length ? html`<div class="row small">Privacy check: ${d.privacyPending.map((a) => html`<a href="${a.url}" target="_blank" rel="noopener">${a.name}</a> <button class="btn sm" data-priv="${a.id}" type="button">I checked it</button>`)}</div>` : ''}
-            ${item.scheduled_at ? html`<p class="small">Planned: ${fmtDate(item.scheduled_at)} (${state.tz})</p>` : ''}
-          </div>
-          <div class="step-action">
-            ${d.next?.action ? html`<button class="btn-cta" data-next="${d.next.action}">${({ record: 'Record / upload your take', approve: 'Review and approve', fix: 'View required fixes', export: 'Export approved package', publish: 'Publish approved version', manual: 'Record a published link', numbers: 'Enter performance numbers', regen: 'Inspect and retry', qc: 'Run quality checks', render: 'Create preview', script: 'Prepare script', connections: 'Connect publishing accounts', posts: 'Check publication', operations: 'Resume / check worker', setup: 'Review publishing settings', edit: 'Update and re-review' })[d.next.action] ?? 'Continue'}</button>` : ''}
-          </div>
-          <details class="production-tools"><summary>More tools</summary><div class="row">
+    const hasMedia = Boolean(urls?.video || urls?.scenes?.length);
+    const [tone, label] = NEXT_WHO[d.next?.who] ?? ['done', 'Done'];
+    // While the tab's content loads again (every few seconds while a job runs) the old content stays in
+    // place, so the page keeps its height and never jumps back up.
+    // (Only this video's own content: another video is always a new page, and its buttons act on it.)
+    const oldBody = box.dataset.item === item.id ? box.querySelector('#detail-body') : null;
+    const kept = oldBody ? [...oldBody.childNodes] : [];
+    // A box he is typing in keeps the cursor while its old copy waits (moving it out of the page blurs it).
+    const typing = oldBody?.contains(document.activeElement) ? document.activeElement : null;
+    const caret = typing ? [typing.selectionStart, typing.selectionEnd] : null;
+    remount(box, html`
+      <div class="card detail-head">
+        <a class="back-link" href="#/studio">${icon('back')} All videos</a>
+        <h2 class="detail-h">${item.title}</h2>
+        <div class="row small detail-meta">${badge(item.state)}${version ? html`<span class="badge">v${version.version_no} · ${version.created_by}</span>` : ''}${item.sample ? html`<span class="badge info">${item.sample_label ?? 'Sample content'}</span>` : ''}<span class="muted">cost so far ${money(d.costs)}</span>${item.scheduled_at ? html`<span class="muted">· planned ${fmtDate(item.scheduled_at)} (${state.tz})</span>` : ''}${pkg && !urls?.video && r?.status !== 'failed' ? html`<span class="muted">· not rendered yet</span>` : ''}</div>
+        ${d.workflow ? html`<ol class="production-steps" aria-label="Video production progress">${d.workflow.map(s => html`<li data-status="${s.status}" ${s.status === 'current' ? raw('aria-current="step"') : ''}><span>${s.label}</span><small>${s.status === 'complete' ? 'Done' : s.status === 'current' ? 'Current' : 'Next'}</small></li>`)}</ol>` : ''}
+        ${d.next ? html`<div class="next-step ${tone}"><div><span class="next-label">${label}</span><p>${d.next.text}</p></div>${d.next.action ? html`<button class="btn-cta" data-next="${d.next.action}" type="button">${NEXT_BUTTON[d.next.action] ?? 'Continue'}</button>` : ''}</div>` : item.state_reason ? html`<p class="muted small">${item.state_reason}</p>` : ''}
+        ${showQualityWarn ? html`<details class="quality-warn" data-open="quality"><summary class="quality-warn-summary">AI jaisa lag raha hai — record karne se pehle theek karo (${qualityReport.warnings.length})</summary><ul class="quality-warn-list">${qualityReport.warnings.map((w) => html`<li><span class="quality-warn-line">${w.line}</span><span class="quality-warn-arrow"> → </span><span class="quality-warn-fix">${w.fix}</span></li>`)}</ul></details>` : ''}
+        ${d.privacyPending?.length ? html`<div class="alert warn small"><span>Privacy check: ${d.privacyPending.map((a) => html`<a href="${a.url}" target="_blank" rel="noopener">${a.name}</a> <button class="btn sm" data-priv="${a.id}" type="button">I checked it</button> `)}</span></div>` : ''}
+        ${r?.status === 'failed' && !urls?.video ? html`<div class="alert danger"><span>Render failed: ${r.error}</span></div>` : ''}
+        ${busy ? html`<div class="alert info"><span class="row"><span class="spin" aria-hidden="true"></span><span>Working: ${jobs.filter((j) => ['queued', 'running'].includes(j.status)).map((j) => `${j.type} (${j.status}${j.last_event ? `: ${j.last_event}` : ''})`).join(' · ') || item.state}</span></span><span class="muted small">updates by itself</span></div>` : ''}
+        ${jobs.filter((j) => j.status === 'failed' || j.status === 'paused').slice(0, 2).map((j) => html`<div class="alert ${j.status === 'paused' ? 'warn' : 'danger'}"><span>${j.type} ${j.status}: ${j.last_error}</span><a class="btn sm" href="#/operations">Jobs</a></div>`)}
+        <details class="production-tools" data-open="tools"><summary>More tools</summary><div class="row">
             ${pkg && !['uploading', 'published'].includes(item.state) && d.next?.action !== 'edit' ? html`<button class="btn" data-act="edit">Edit script</button>` : ''}
             ${pkg && !LOCKED_UI.has(item.state) ? html`<button class="btn" data-act="presenter">Layout &amp; media</button>` : ''}
             ${approved && d.next?.action !== 'export' ? html`<button class="btn" data-act="export">Export package</button>` : ''}
@@ -76,27 +96,31 @@ export async function render(el, [selectedId]) {
             ${pkg && (item.language ?? 'en') === 'en' ? html`<button class="btn" data-act="variant">Hinglish version</button>` : ''}
             ${!['published', 'uploading', 'cancelled'].includes(item.state) ? html`<button class="btn ghost" data-act="cancel">Cancel item</button>` : ''}
           </div></details>
-        </div>
-        ${busy ? html`<div class="alert info"><span>Working: ${jobs.filter((j) => ['queued', 'running'].includes(j.status)).map((j) => `${j.type} (${j.status}${j.last_event ? `: ${j.last_event}` : ''})`).join(' · ') || item.state}</span><span class="muted small">auto-refreshing</span></div>` : ''}
-        ${jobs.filter((j) => j.status === 'failed' || j.status === 'paused').slice(0, 2).map((j) => html`<div class="alert ${j.status === 'paused' ? 'warn' : 'danger'}"><span>${j.type} ${j.status}: ${j.last_error}</span><a class="btn sm" href="#/operations">Jobs</a></div>`)}
       </div>
       ${pkg ? html`
-      <div class="review">
-        <div>
-          <div class="card">
-            ${urls?.video ? html`<div class="phone"><video controls preload="metadata" src="${urls.video}" ${urls.cover ? raw(`poster="${esc(urls.cover)}"`) : ''}>${urls.vtt ? html`<track kind="captions" src="${urls.vtt}" srclang="en" label="Captions">` : ''}</video></div>
-              <p class="small muted">${r.duration_s?.toFixed(1)}s · ${r.tts_provider} · rendered ${fmtDate(r.finished_at)}${r.reused_from ? ' (reused)' : ''}</p>
-              <div class="row small">${[[urls.video, 'MP4'], [urls.fb, 'Facebook version'], [urls.srt, 'SRT'], [urls.vtt, 'VTT'], [urls.cover, 'Cover']].filter(([url]) => url).map(([url, label], i) => html`${i ? ' · ' : ''}<a href="${url}" download>${label}</a>`)}</div>`
-              : html`<div class="empty">${r?.status === 'failed' ? `Render failed: ${r.error}` : 'Not rendered yet.'}</div>`}
-            ${urls?.scenes?.length ? html`<h3>Scenes</h3><div class="scene-strip">${urls.scenes.map((u, i) => html`<a href="${u}" target="_blank" rel="noopener"><img src="${u}" alt="Scene ${i + 1}" loading="lazy"></a>`)}</div>` : ''}
-          </div>
+      <div class="review ${hasMedia ? '' : 'no-media'}">
+        <div class="card review-main">
+          <div class="tabs" id="detail-tabs" role="tablist" aria-label="About this video"></div>
+          <div id="detail-body" role="tabpanel"></div>
         </div>
-        <div class="card">
-          <div class="tabs" id="detail-tabs"></div>
-          <div id="detail-body"></div>
-        </div>
+        ${hasMedia ? html`<aside class="card review-media" aria-label="The rendered video">
+          ${urls.video ? html`<div class="phone"><video controls playsinline preload="metadata" src="${urls.video}" ${urls.cover ? raw(`poster="${esc(urls.cover)}"`) : ''}>${urls.vtt ? html`<track kind="captions" src="${urls.vtt}" srclang="en" label="Captions">` : ''}</video></div>
+            <p class="media-meta">${r.duration_s?.toFixed(1)} s · ${r.tts_provider} · rendered ${fmtDate(r.finished_at)}${r.reused_from ? ' (reused)' : ''}</p>
+            <div class="media-links">${[[urls.video, 'MP4'], [urls.fb, 'Facebook version'], [urls.srt, 'SRT'], [urls.vtt, 'VTT'], [urls.cover, 'Cover']].filter(([url]) => url).map(([url, name]) => html`<a href="${url}" download>${name}</a>`)}</div>` : ''}
+          ${urls.scenes?.length ? html`<h3>Scenes</h3><div class="scene-strip">${urls.scenes.map((u, i) => html`<a href="${u}" target="_blank" rel="noopener"><img src="${u}" alt="Scene ${i + 1}" loading="lazy"></a>`)}</div>` : ''}
+        </aside>` : ''}
       </div>` : html`<div class="empty">${busy ? 'The script is being drafted…' : 'No script yet. Use Prepare script to continue.'}</div>`}
     `);
+    box.dataset.item = item.id;
+    if (kept.length) box.querySelector('#detail-body')?.append(...kept);
+    if (typing?.isConnected) {
+      typing.focus({ preventScroll: true });
+      try {
+        if (caret[0] !== null) typing.setSelectionRange(...caret);
+      } catch {
+        // a number field has no text cursor
+      }
+    }
 
     const actions = {
       approve: () => openApprove(d),
@@ -192,12 +216,15 @@ export async function render(el, [selectedId]) {
     await Promise.all([drawList(), drawDetail()]);
   }
 
-  mount(el, html`
-    <div class="view-head"><div><h1>Studio &amp; review</h1><p class="muted">Script → render → QC → your approval → export or publish. Every approval is bound to one exact version.</p></div>
-      <select id="state-filter" aria-label="Filter by state"><option value="">All active</option>${['review_required', 'approved', 'scheduled', 'published', 'failed', 'rejected', 'cancelled'].map((s) => html`<option value="${s}">${s.replace(/_/g, ' ')}</option>`)}</select></div>
-    <div class="studio"><div class="list" id="content-list"></div><div id="detail"></div></div>`);
+  // At most 900 px wide one thing at a time: the list, or the chosen video with a way back to it.
+  mount(el, html`<div class="studio-page ${selectedId ? 'has-detail' : ''}">
+    <div class="view-head"><div><h1>Videos</h1><p class="muted">Script → render → QC → your approval → export or publish. Every approval is bound to one exact version.</p></div>
+      <select id="state-filter" class="studio-filter" aria-label="Show videos that are"><option value="">All active</option>${FILTERS.map(([value, name]) => html`<option value="${value}">${name}</option>`)}</select></div>
+    <div class="studio ${selectedId ? 'has-detail' : ''}"><nav class="list" id="content-list" aria-label="Your videos"></nav><div id="detail"></div></div>
+  </div>`);
   el.querySelector('#state-filter').onchange = (e) => {
     filter = e.target.value;
+    listShown = false;
     drawList();
   };
   await refresh();
@@ -214,11 +241,20 @@ function drawTabs(box, d, jobs, refresh) {
   const body = box.querySelector('#detail-body');
   const pkg = d.version.package;
   const timings = d.render?.timings?.scenes ?? [];
+  // A check as a row: its colour dot, what it checks, what it found and how to fix it.
+  const qcRow = (c) => html`<div class="qc-item"><span class="dot ${c.status}" title="${c.status}"></span><div><strong>${c.label}</strong> <span class="muted small">${c.group}</span><div class="small">${c.detail}</div>${c.fix && c.status !== 'pass' ? html`<div class="help">Fix: ${c.fix}</div>` : ''}</div></div>`;
   const views = {
-    qc: () => d.qc ? html`
-      <div class="spread"><div>QC ${badge(d.qc.result)} <span class="muted small">${fmtDate(d.qc.created_at)}</span></div><span class="small muted">fail blocks approval · warn/manual need acknowledgement</span></div>
-      ${['fail', 'warn', 'manual', 'pass'].flatMap((s) => d.qc.checks.filter((c) => c.status === s)).map((c) => html`<div class="qc-item"><span class="dot ${c.status}" title="${c.status}"></span><div><strong>${c.label}</strong> <span class="muted small">${c.group}</span><div class="small">${c.detail}</div>${c.fix && c.status !== 'pass' ? html`<div class="help">Fix: ${c.fix}</div>` : ''}</div></div>`)}`
-      : html`<div class="empty">QC has not run on this version yet.</div>`,
+    // What needs him first; the passed checks folded underneath (they were most of a very long list).
+    qc: () => {
+      if (!d.qc) return html`<div class="empty">QC has not run on this version yet.</div>`;
+      const needs = ['fail', 'warn', 'manual'].flatMap((s) => d.qc.checks.filter((c) => c.status === s));
+      const passed = d.qc.checks.filter((c) => c.status === 'pass');
+      const count = (s) => d.qc.checks.filter((c) => c.status === s).length;
+      return html`
+      <div class="spread qc-head"><div>QC ${badge(d.qc.result)} <span class="muted small">${fmtDate(d.qc.created_at)} · ${['fail', 'warn', 'manual'].filter(count).map((s) => `${count(s)} ${s}`).join(' · ') || 'nothing to look at'}</span></div><span class="small muted">fail blocks approval · warn/manual need acknowledgement</span></div>
+      ${needs.length ? needs.map(qcRow) : html`<div class="alert good small"><span>Every check passed.</span></div>`}
+      ${passed.length ? html`<details class="qc-passed" data-open="qc-passed"><summary>${passed.length} passed check${passed.length === 1 ? '' : 's'}</summary>${passed.map(qcRow)}</details>` : ''}`;
+    },
     script: () => html`
       <p><strong>Question:</strong> ${pkg.topic.question}<br><strong>Takeaway:</strong> ${pkg.topic.takeaway}<br><span class="muted small">Audience: ${pkg.topic.audience} · Series: ${pkg.topic.series} · ${pkg.generation.method}${pkg.generation.model ? ` (${pkg.generation.model})` : ''}</span></p>
       <h3>Hook options</h3>
@@ -246,30 +282,35 @@ function drawTabs(box, d, jobs, refresh) {
       <h3>Claims</h3>
       ${pkg.claims.length ? html`<table><thead><tr><th>ID</th><th>Claim</th><th>Type</th><th>Sources</th></tr></thead><tbody>${pkg.claims.map((c) => html`<tr><td>${c.id}</td><td>${c.text}</td><td>${badge(c.type === 'rumor' ? 'fail' : c.type === 'advice' ? '' : c.type === 'confirmed_fact' ? 'pass' : 'warn', c.type.replace(/_/g, ' '))}</td><td>${c.sourceIds.join(', ') || '—'}</td></tr>`)}</tbody></table>` : html`<p class="muted">No factual claims (advice only).</p>`}
       <h3>Sources</h3>
-      ${pkg.sources.length ? html`<ul>${pkg.sources.map((s) => html`<li><strong>${s.id}</strong> ${s.publisher} — <a href="${s.url}" target="_blank" rel="noopener noreferrer">${s.title}</a><div class="help">published ${s.publishedAt ? fmtDate(s.publishedAt, false) : 'not stated'} · retrieved ${s.retrievedAt ? fmtDate(s.retrievedAt) : '—'} · ${s.verifiedAt ? `confirmed ${fmtDate(s.verifiedAt, false)}` : 'needs a manual check'}${s.evidenceId ? ' · tracked evidence' : ''}</div></li>`)}</ul>` : html`<p class="muted">None.</p>`}`,
+      ${pkg.sources.length ? html`<ul>${pkg.sources.map((s) => html`<li><strong>${s.id}</strong> ${s.publisher} — ${webUrl(s.url) ? html`<a href="${s.url}" target="_blank" rel="noopener noreferrer">${s.title}</a>` : s.title}<div class="help">published ${s.publishedAt ? fmtDate(s.publishedAt, false) : 'not stated'} · retrieved ${s.retrievedAt ? fmtDate(s.retrievedAt) : '—'} · ${s.verifiedAt ? `confirmed ${fmtDate(s.verifiedAt, false)}` : 'needs a manual check'}${s.evidenceId ? ' · tracked evidence' : ''}</div></li>`)}</ul>` : html`<p class="muted">None.</p>`}`,
     history: () => html`
       <h3>Versions</h3><table><tbody>${d.versions.map((v) => html`<tr><td>v${v.version_no}</td><td>${v.created_by}</td><td class="small">${v.change_note ?? ''}</td><td class="small nowrap">${fmtDate(v.created_at)}</td><td><code class="small">${v.content_hash.slice(0, 10)}</code></td></tr>`)}</tbody></table>
       <h3>Approvals</h3>${d.approvals.length ? html`<table><tbody>${d.approvals.map((a) => html`<tr><td>${badge(a.decision === 'approved' ? (a.revoked_at ? 'cancelled' : 'approved') : 'rejected', a.revoked_at ? `revoked (${a.revoked_reason})` : a.decision)}</td><td>${a.reviewer}</td><td class="small">${a.note ?? ''}</td><td class="small nowrap">${fmtDate(a.created_at)}</td></tr>`)}</tbody></table>` : html`<p class="muted small">None yet.</p>`}
-      <h3>Posts</h3>${d.posts.length ? html`<table><tbody>${d.posts.map((p) => html`<tr><td>${p.platform}</td><td>${badge(p.state)}</td><td class="small">${p.remote_url ? html`<a href="${p.remote_url}" target="_blank" rel="noopener noreferrer">${p.remote_url}</a>` : p.last_error ?? ''}${p.recovery_hint ? html`<div class="help">${p.recovery_hint}</div>` : ''}</td></tr>`)}</tbody></table>` : html`<p class="muted small">Not published.</p>`}
+      <h3>Posts</h3>${d.posts.length ? html`<table><tbody>${d.posts.map((p) => html`<tr><td>${p.platform}</td><td>${badge(p.state)}</td><td class="small">${webUrl(p.remote_url) ? html`<a href="${p.remote_url}" target="_blank" rel="noopener noreferrer">${p.remote_url}</a>` : p.remote_url ?? p.last_error ?? ''}${p.recovery_hint ? html`<div class="help">${p.recovery_hint}</div>` : ''}</td></tr>`)}</tbody></table>` : html`<p class="muted small">Not published.</p>`}
       <h3>Exports</h3>${d.exports.length ? html`<ul>${d.exports.map((x) => html`<li class="small"><code>${x.dir_path}</code> · ${fmtDate(x.created_at)}</li>`)}</ul>` : html`<p class="muted small">None.</p>`}
       <h3>State history</h3><table><tbody>${d.transitions.map((t) => html`<tr><td class="small nowrap">${fmtDate(t.at)}</td><td>${t.from_state ?? '—'} → <strong>${t.to_state}</strong></td><td class="small">${t.reason ?? ''}</td><td class="small muted">${t.actor}</td></tr>`)}</tbody></table>`,
   };
   const tabsEl = box.querySelector('#detail-tabs');
   const names = [['qc', 'Quality checks'], ['aiedit', 'AI Edit'], ['script', 'Script'], ['metadata', 'Platform metadata'], ['cover', 'Cover'], ['sources', 'Sources & claims'], ['history', 'History']];
-  tabsEl.innerHTML = names.map(([k, l]) => `<button type="button" data-tab="${k}">${l}</button>`).join('');
+  tabsEl.innerHTML = names.map(([k, l]) => `<button type="button" role="tab" id="detail-tab-${k}" aria-controls="detail-body" data-tab="${k}">${esc(l)}</button>`).join('');
   const show = (k) => {
     const epoch = (tabEpoch.get(d.item.id) ?? 0) + 1;
     tabEpoch.set(d.item.id, epoch);
     const current = () => tabEpoch.get(d.item.id) === epoch;
     activeTab.set(d.item.id, k);
-    tabsEl.querySelectorAll('button').forEach((b) => b.classList.toggle('active', b.dataset.tab === k));
+    tabsEl.querySelectorAll('button').forEach((b) => {
+      b.classList.toggle('active', b.dataset.tab === k);
+      b.setAttribute('aria-selected', String(b.dataset.tab === k));
+    });
+    body.setAttribute('aria-labelledby', `detail-tab-${k}`);
+    keepTabInView(tabsEl);
     if (k === 'cover') {
       mountCovers(body, d, jobs, refresh, current)
         .catch((err) => { if (current()) mount(body, html`<div class="alert danger"><span>Covers could not be shown: ${err.message}</span></div>`); });
     } else if (k === 'aiedit') {
       mountAiEdit(body, d, refresh, current)
         .catch((err) => { if (current()) mount(body, html`<div class="alert danger"><span>AI Edit could not be shown: ${err.message}</span></div>`); });
-    } else mount(body, views[k]());
+    } else remount(body, views[k]());
   };
   tabsEl.querySelectorAll('button').forEach((b) => {
     b.onclick = () => show(b.dataset.tab);

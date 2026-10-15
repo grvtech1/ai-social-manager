@@ -23,12 +23,12 @@ export async function render(el) {
       <div class="grid g2">
         <div class="card">
           <h2>Ready for your review</h2>
-          ${o.reviewQueue.length ? html`<table><tbody>${o.reviewQueue.map((c) => html`<tr><td><a href="#/studio/${c.id}">${c.title}</a>${c.sample ? html` <span class="badge info">sample</span>` : ''}<div class="muted small">${c.state_reason ?? ''}</div></td><td>${badge(c.state)}</td><td class="muted small nowrap">${ago(c.updated_at)}</td></tr>`)}</tbody></table>` : html`<div class="empty">Nothing waiting. Produce a slot from the Calendar.</div>`}
-          ${o.inProgress.length ? html`<h3>In production</h3><table><tbody>${o.inProgress.map((c) => html`<tr><td><a href="#/studio/${c.id}">${c.title}</a></td><td>${badge(c.state)}</td></tr>`)}</tbody></table>` : ''}
+          ${o.reviewQueue.length ? html`<table><tbody>${o.reviewQueue.map((c) => html`<tr><td><a class="link-strong" href="#/studio/${c.id}">${c.title}</a>${c.sample ? html` <span class="badge info">sample</span>` : ''}<div class="muted small">${c.state_reason ?? ''}</div></td><td>${badge(c.state)}</td><td class="muted small nowrap">${ago(c.updated_at)}</td></tr>`)}</tbody></table>` : html`<div class="empty">Nothing waiting. Produce a slot from the Calendar.</div>`}
+          ${o.inProgress.length ? html`<h3>In production</h3><table><tbody>${o.inProgress.map((c) => html`<tr><td><a class="link-strong" href="#/studio/${c.id}">${c.title}</a></td><td>${badge(c.state)}</td></tr>`)}</tbody></table>` : ''}
         </div>
         <div class="card">
           <h2>Today (${o.today})</h2>
-          ${o.todaySlots.length ? o.todaySlots.map((s) => html`<div class="spread"><div><strong>${s.title}</strong><div class="muted small">${s.pillar} · ${s.series ?? '—'} · ${s.status}</div></div>${s.content_id ? html`<a class="btn sm" href="#/studio/${s.content_id}">Open</a>` : html`<button class="btn sm primary" data-produce="${s.id}" ${s.topic_id ? '' : 'disabled'}>Produce</button>`}</div>`) : html`<div class="empty">No slot planned today. <a href="#/calendar">Generate the calendar</a>.</div>`}
+          ${o.todaySlots.length ? o.todaySlots.map((s) => html`<div class="spread"><div><strong>${s.title}</strong><div class="muted small">${s.pillar} · ${s.series ?? '—'} · ${s.status}</div></div>${s.content_id ? html`<a class="btn sm" href="#/studio/${s.content_id}">Open</a>` : html`<button class="btn sm primary" data-produce="${s.id}" ${s.topic_id ? '' : 'disabled'} title="${s.topic_id ? 'Make the video for this slot' : 'Pick a topic in Ideas first'}">Produce</button>`}</div>`) : html`<div class="empty">No slot planned today. <a href="#/calendar">Generate the calendar</a>.</div>`}
           <h3>Upcoming posts</h3>
           ${o.upcomingPosts.length ? html`<table><tbody>${o.upcomingPosts.map((p) => html`<tr><td>${p.title}</td><td>${p.platform}</td><td>${badge(p.state)}</td><td class="nowrap">${fmtDate(p.scheduled_at)}</td></tr>`)}</tbody></table>` : html`<p class="muted small">None scheduled. ${o.mode === 'export_only' ? 'You are in Export-only mode: approved videos are exported for manual upload.' : ''}</p>`}
           <h3>Recently published</h3>

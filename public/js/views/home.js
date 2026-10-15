@@ -121,12 +121,14 @@ export async function render(el) {
 
     // Running video cards
     const cardHtml = running.length
-      ? html`<div class="grid g4">${running.slice(0, 8).map((x, i) => html`
+      ? html`<div class="grid g4 vid-grid">${running.slice(0, 8).map((x, i) => html`
           <div class="vid-card">
             <div class="vc-img">
+              <a href="#/studio/${x.id}" class="vc-img-link" tabindex="-1" aria-hidden="true">
               ${covers[x.id]
                 ? html`<img src="${covers[x.id]}" alt="" loading="lazy" class="vc-img-cover">`
                 : html`<div class="vc-placeholder">&#9654;</div>`}
+              </a>
               <span class="vc-no">${i + 1}</span>
             </div>
             <div class="vc-st ${stateClass(x.state)}">${stateHint(x.state)}</div>

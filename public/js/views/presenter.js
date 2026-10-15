@@ -382,6 +382,8 @@ export function openRecorder(item, pkg, refresh) {
     <label class="check field small"><input type="checkbox" name="consent"><span data-consent-text>This is my own voice.</span></label>
     <button class="btn primary" data-use type="button" disabled>Use this recording</button>`.toString(), {
     wide: true,
+    // A stray Esc must not end a take: closing is the ✕ only.
+    escape: false,
     onClose: () => {
       closed = true;
       stopMic();

@@ -71,6 +71,9 @@ class Raw {
 }
 export const raw = (s) => new Raw(String(s));
 
+/** A link from outside the app (a source, a post) only when it is a web address: never javascript: or a file path. */
+export const webUrl = (u) => (/^https?:\/\/[^\s"'<>]+$/i.test(String(u ?? '')) ? String(u) : null);
+
 /** Tagged template: escapes interpolations, flattens arrays, passes raw() through. */
 export function html(strings, ...values) {
   let out = '';
@@ -127,19 +130,47 @@ export async function act(btn, fn, success = null) {
   }
 }
 
-export function modal(title, bodyHtml, { onMount = null, wide = false, onClose = null } = {}) {
+// The dialog that is open: when the next one replaces it, it still releases what it held (a camera,
+// a key listener), and its close() can no longer close the newer one.
+let openDialog = null;
+
+/**
+ * A dialog over the page. Esc closes it (unless `escape: false`, e.g. while recording), and the
+ * keyboard focus goes into it, then back to what opened it.
+ */
+export function modal(title, bodyHtml, { onMount = null, wide = false, onClose = null, escape = true } = {}) {
   const root = document.getElementById('modal-root');
-  root.innerHTML = `<div class="modal-backdrop"><div class="modal" role="dialog" aria-modal="true" aria-label="${esc(title)}"${wide ? ' data-wide' : ''}><div class="spread"><h2>${esc(title)}</h2><button class="btn ghost" data-close type="button" aria-label="Close">✕</button></div><div class="modal-body">${bodyHtml}</div></div></div>`;
-  const close = () => {
-    onClose?.();
-    root.innerHTML = '';
+  openDialog?.release();
+  const opener = document.activeElement;
+  root.innerHTML = `<div class="modal-backdrop"><div class="modal" role="dialog" aria-modal="true" tabindex="-1" aria-label="${esc(title)}"${wide ? ' data-wide' : ''}><div class="spread"><h2>${esc(title)}</h2><button class="btn ghost" data-close type="button" aria-label="Close">✕</button></div><div class="modal-body">${bodyHtml}</div></div></div>`;
+  const onKey = (e) => {
+    if (e.key !== 'Escape' || e.defaultPrevented) return;
+    e.preventDefault();
+    close();
   };
+  const dialog = {
+    release: () => {
+      document.removeEventListener('keydown', onKey);
+      if (openDialog === dialog) openDialog = null;
+      onClose?.();
+    },
+  };
+  const close = () => {
+    if (openDialog !== dialog) return;
+    dialog.release();
+    root.innerHTML = '';
+    if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
+  };
+  openDialog = dialog;
+  if (escape) document.addEventListener('keydown', onKey);
   root.querySelector('[data-close]').onclick = close;
   root.querySelector('.modal-backdrop').addEventListener('click', (e) => {
     if (e.target.classList.contains('modal-backdrop')) close();
   });
   applyWidths(root);
   onMount?.(root.querySelector('.modal-body'), close);
+  const box = root.querySelector('.modal');
+  if (box && openDialog === dialog && !box.contains(document.activeElement)) box.focus({ preventScroll: true });
   return close;
 }
 
@@ -206,14 +237,55 @@ export function readForm(form) {
 }
 
 export function tabs(container, names, onSelect, initial = names[0][0]) {
-  container.innerHTML = names.map(([k, label]) => `<button type="button" data-tab="${esc(k)}" class="${k === initial ? 'active' : ''}">${esc(label)}</button>`).join('');
+  container.setAttribute('role', 'tablist');
+  container.innerHTML = names.map(([k, label]) => `<button type="button" role="tab" data-tab="${esc(k)}" aria-selected="${k === initial}" class="${k === initial ? 'active' : ''}">${esc(label)}</button>`).join('');
   container.querySelectorAll('button').forEach((b) => {
     b.onclick = () => {
-      container.querySelectorAll('button').forEach((x) => x.classList.toggle('active', x === b));
+      container.querySelectorAll('button').forEach((x) => {
+        x.classList.toggle('active', x === b);
+        x.setAttribute('aria-selected', String(x === b));
+      });
+      keepTabInView(container);
       onSelect(b.dataset.tab);
     };
   });
   onSelect(initial);
+  keepTabInView(container);
+}
+
+/** A row of tabs that scrolls sideways (on a phone) shows its active tab; the page itself never moves. */
+export function keepTabInView(row) {
+  const b = row?.querySelector('button.active');
+  if (!b || row.scrollWidth <= row.clientWidth) return;
+  const box = row.getBoundingClientRect();
+  const at = b.getBoundingClientRect();
+  if (at.left < box.left) row.scrollLeft -= box.left - at.left + 16;
+  else if (at.right > box.right) row.scrollLeft += at.right - box.right + 16;
+}
+
+/**
+ * mount(), keeping what was typed in the old content's [data-typed] fields and where the cursor was,
+ * and which <details data-open="…"> were open: a view that redraws itself every few seconds (while a
+ * job runs) must not wipe a half-written line or fold up what he opened.
+ */
+export function remount(el, content) {
+  if (!el) return;
+  const typed = new Map([...el.querySelectorAll('[data-typed]')].map((f) => [f.dataset.typed, { value: f.value, focused: f === document.activeElement, start: f.selectionStart, end: f.selectionEnd }]));
+  const opened = new Set([...el.querySelectorAll('details[data-open]')].filter((x) => x.open).map((x) => x.dataset.open));
+  mount(el, content);
+  for (const x of el.querySelectorAll('details[data-open]')) if (opened.has(x.dataset.open)) x.open = true;
+  for (const f of el.querySelectorAll('[data-typed]')) {
+    const was = typed.get(f.dataset.typed);
+    if (!was || f.disabled) continue;
+    if (was.value && !f.value) f.value = was.value;
+    if (!was.focused) continue;
+    f.focus({ preventScroll: true });
+    try {
+      if (was.start !== null) f.setSelectionRange(was.start, was.end);
+    } catch {
+      // a number field has no text cursor
+    }
+  }
 }
 
 /** Minimal markdown → HTML for reports (headings, lists, bold, code, tables, paragraphs). */

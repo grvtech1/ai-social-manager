@@ -5,7 +5,10 @@ AI makes decisions, the app's engine makes the pixels, machine checks run after 
 approve. Built: before recording (stages 1–3), joining your takes (4), the Facebook version (5, 7),
 changes in words and quicker re-renders (6), and learning from your decisions and numbers (7).
 
-Studio → a video → **AI Edit** (the tab opens by itself until the video is rendered).
+Videos → a video → **AI Edit** (the tab opens by itself until the video is rendered). A row at the
+top shows where each of its six steps stands — done (✓, green), yours to do (violet), working, or
+something to check — and a click on a step goes to its section. The page redraws itself every few
+seconds while a job runs; what you were typing, the cursor and the panels you opened stay as they were.
 
 ## 1 · Facts against the sources
 
@@ -173,9 +176,10 @@ one file are fine too) — and add the files under **AI Edit → Takes** (tick t
 
 ## 6 · Change it in words — or with the point's own buttons
 
-Each point of the storyboard has its own buttons: **Show: Your face / Half / Full** (half and full
-when the point has a page or a card), **↑ / ↓** to move it earlier or later, and **Remove** to take
-it out of the script (with the claims only it carried). The hook stays the first point and a
+Each point of the storyboard has its own buttons: **Show: Your face | Half | Full** (the one in use
+is filled; half and full when the point has a page or a card), and in the point's corner the
+**up / down arrows** to move it earlier or later and the **bin** to take it out of the script (with
+the claims only it carried). The hook stays the first point and a
 closing call to action the last; a script keeps at least three points. What the video is made of
 follows: before you record, the script simply changes; a video joined from your takes is **joined
 again in the new order** (its takes plan follows the points), then rendered; a recording made in
