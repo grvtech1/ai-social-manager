@@ -147,10 +147,15 @@ one file are fine too) — and add the files under **AI Edit → Takes** (tick t
    out a part of a take for good (a phone call, a mistake: "leave out from … to … s").
 4. **Join.** The parts are cut **never inside a word** — from just before the first word (0.12 s)
    to a breath after the last (0.2 s), on the video's frames — read with an exact seek, turned
-   upright, filled to 1080×1920 at 30 fps (an HDR phone take is tone-mapped to SDR), faded over 12 ms
-   at every cut, and joined. The joined clip, with its transcript moved to its own clock, becomes the
-   video's camera clip: the render then does the jump cuts, captions and background as for one
-   recording.
+   upright, filled to 1080×1920 at 30 fps in TV range (an HDR phone take is tone-mapped to SDR),
+   faded over 12 ms at every cut, and joined. The phone sets exposure, white balance and sound level
+   afresh for every take, so the takes that give the video fewer seconds are **nudged towards the
+   take it shows most** (that one is never changed): brightness up to ±12 % and white balance,
+   measured on the wall beside you — only the phone's own drift; another set-up (a room, a light, a
+   shirt) is left as it is — and the sound level up to ±12 dB. The Takes tab says what was evened
+   out. The joined clip, with its transcript moved to its own clock, becomes the video's camera clip:
+   the render then does the jump cuts, captions and background as for one recording, and its
+   punch-in zoom changes exactly where one take cuts to the next, hiding the jump.
 
 ## 6 · Change it in words
 
@@ -242,7 +247,9 @@ Operations → Data flows lists every one (and says which are on):
 | Studio background: shirt close to the wall | `src/media/matte.js` (measured with the cut-out), `src/qc/recording.js` | `test/recording-advice.test.js` |
 | Takes: attempts and their scores (transcript only) | `src/media/takes.js` | `test/takes.test.js` |
 | Takes chosen together, cuts between words, the joined words | `src/media/take-choice.js` | `test/takes.test.js` |
-| A take's look and sound; the join (exact seeks, HDR to SDR, 12 ms fades) | `src/media/take-measure.js`, `src/media/assemble.js` | `test/assemble.test.js` |
+| A take's look and sound; the join (exact seeks, HDR to SDR, TV range, 12 ms fades, takes matched to the main one) | `src/media/take-measure.js`, `src/media/assemble.js` (`matchTakes`, `joinedCuts`), `matchedTakes` in `src/content/takes-job.js` | `test/assemble.test.js`, `test/join-punch.test.js` |
+| Punch-in at every join of a joined clip | `withJoinCuts` in `src/media/render.js`, `punchBoundaries` in `src/media/split.js` | `test/join-punch.test.js` |
+| Jump cuts faded (12 ms), timestamp gaps filled, the finished mix settled at −14 LUFS, captions under 0.8 s joined, key words coloured | `src/media/tighten.js` (`cutSamples`), `src/media/tts.js` (`normaliseWav`), `settleLoudness` in `src/media/render.js`, `src/media/captions.js` (`mergeShortCues`, `captionKeyTerms`) | `test/tighten-fades.test.js`, `test/final-loudness.test.js`, `test/caption-chunks.test.js` |
 | Transcribing on Kaggle (sound only, left-out parts silenced, cleanup checked, runs cut short swept by `ops.prune`) | `src/cloud/asr-kaggle.js`, `src/cloud/kaggle-cleanup.js` (CLI: `scripts/creator/transcribe.mjs`), `sweepAsrLeftovers` in `src/content/takes-job.js` | `test/kaggle-asr.test.js`, `test/takes-job.test.js` |
 | Takes plan (AI review on transcripts) and jobs `takes.transcribe` / `takes.plan` / `takes.join` | `src/content/take-plan.js`, `src/content/takes-job.js` | `test/takes-job.test.js` |
 | Takes API and section | `src/web/api-takes.js`, `public/js/views/studio-takes.js` | `test/api-takes.test.js`, browser smoke check |

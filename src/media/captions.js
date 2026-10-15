@@ -4,6 +4,12 @@ import { measure, wrapText, hasDevanagari } from './fonts.js';
 import { W, H } from './slides.js';
 
 const words = (t) => String(t).split(/\s+/).filter(Boolean);
+// A caption shorter than this cannot be read ("Theek hai?" flashing by): it is joined to a neighbour.
+export const MIN_CUE = 0.8;
+// Reading speed above which a caption is named as too fast (characters a second, spaces aside):
+// the script's own pace; captions of measured speech follow the voice, which may run faster.
+const MAX_CPS = { estimated: 21, measured: 28 };
+const keyOf = (t) => String(t).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 
 const SENTENCE_END = /[.!?…]["'’)]*$/;
 
@@ -43,6 +49,9 @@ export function chunkNarration(narration, { maxWords, maxCharsPerLine, maxLines,
   }, []);
 }
 
+/** true when `text` fits the caption area in at most `maxLines` lines (as buildAss wraps it). */
+export const cueFitter = (settings, frame, maxLines) => (text) => !wrapText(text, { size: settings.production.captions.fontSize, weight: 700, maxWidth: frame.w, maxLines }).overflow;
+
 export function lineFitter(settings, frame) {
   const size = settings.production.captions.fontSize;
   const max = Math.min(frame.w, settings.production.captions.maxCharsPerLine * size * 0.62);
@@ -79,6 +88,47 @@ export function wordTimedCues(chunks, sceneWords, sceneEnd) {
   // Each cue stays up until the next one starts (no flicker in short pauses).
   for (let i = 0; i < cues.length; i += 1) cues[i].end = Math.max(cues[i].end, i + 1 < cues.length ? cues[i + 1].start : Math.min(sceneEnd, cues[i].end + 0.6));
   return cues;
+}
+
+/**
+ * Captions on screen too briefly to read (under MIN_CUE) take the next caption along, or join the
+ * one before, when the two still fit (`fits(text)`), sit at the same height and follow on within
+ * `maxGap` seconds; otherwise they stay (QC still names a caption too fast to read). A new list.
+ */
+export function mergeShortCues(cues, { fits, minSeconds = MIN_CUE, maxGap = 0.3 } = {}) {
+  const short = (c) => c.end - c.start < minSeconds;
+  const can = (a, b) => b.start - a.end <= maxGap && (a.marginV ?? null) === (b.marginV ?? null) && fits(`${a.text} ${b.text}`);
+  const join = (a, b) => {
+    const { wordTimes: _w, ...rest } = a;
+    const wordTimes = a.wordTimes && b.wordTimes ? [...a.wordTimes, ...b.wordTimes] : null;
+    return { ...rest, end: Math.max(a.end, b.end), text: `${a.text} ${b.text}`, ...(wordTimes ? { wordTimes } : {}) };
+  };
+  const out = [];
+  // A short caption that could not take the next one along joins the one before it.
+  const settleLast = () => {
+    if (out.length >= 2 && short(out.at(-1)) && can(out.at(-2), out.at(-1))) out.splice(-2, 2, join(out.at(-2), out.at(-1)));
+  };
+  for (const cue of cues) {
+    const prev = out.at(-1);
+    if (prev && short(prev) && can(prev, cue)) {
+      out[out.length - 1] = join(prev, cue);
+      continue;
+    }
+    settleLast();
+    out.push(cue);
+  }
+  settleLast();
+  return out;
+}
+
+/**
+ * The words a caption colours as key terms: the script's pop-up words (each beat's word) and every
+ * number, compared without case or punctuation. An empty set when there are none.
+ */
+export function captionKeyTerms(pkg) {
+  const beatWords = (pkg.scenes ?? []).flatMap((s) => (s.beats ?? []).flatMap((b) => words(b.word ?? '')));
+  const numbers = (pkg.scenes ?? []).flatMap((s) => words(s.narration ?? '').filter((w) => /\p{N}/u.test(w)));
+  return new Set([...beatWords.filter((w) => keyOf(w).length >= 3), ...numbers].map(keyOf).filter(Boolean));
 }
 
 /** One entry per whitespace-separated token (a heard "word" can occasionally hold two). */
@@ -168,9 +218,11 @@ const assEscape = (t) => String(t).replace(/\\/g, '＼').replace(/[{}]/g, '');
 
 /**
  * Build the ASS file. Each chunk is pre-wrapped with our own measurement so the layout is
- * exactly what QC checked. Returns {ass, issues} where issues lists chunks that do not fit.
+ * exactly what QC checked; `keyTerms` (captionKeyTerms()) are coloured in the brand's warning
+ * colour, the word being spoken in its accent. Returns {ass, issues} where issues lists chunks
+ * that do not fit.
  */
-export function buildAss(cues, { settings, frame }) {
+export function buildAss(cues, { settings, frame, keyTerms = null }) {
   const cap = settings.production.captions;
   const colors = settings.brand.colors;
   const maxWidth = frame.w;
@@ -179,11 +231,13 @@ export function buildAss(cues, { settings, frame }) {
   const fontName = anyDeva ? 'Noto Sans Devanagari' : 'Inter';
   const active = assColour(colors.accent);
   const normal = assColour(colors.text);
+  const key = assColour(colors.warning);
+  const shown = (t) => (keyTerms?.has(keyOf(t)) ? `{\\c${key}}${assEscape(t)}{\\c${normal}}` : assEscape(t));
   const events = cues.flatMap((c, i) => {
     const wrapped = wrapText(c.text, { size: cap.fontSize, weight: 700, maxWidth, maxLines: cap.maxLines });
     if (wrapped.overflow) issues.push({ index: i, text: c.text, reason: 'does not fit the caption area' });
     // Measured speech (your recordings) is allowed to run a little faster than estimated chunks.
-    const tooFast = c.text.replace(/\s/g, '').length / Math.max(0.01, c.end - c.start) > (c.wordTimes ? 28 : 22);
+    const tooFast = c.text.replace(/\s/g, '').length / Math.max(0.01, c.end - c.start) > (c.wordTimes ? MAX_CPS.measured : MAX_CPS.estimated);
     if (tooFast) issues.push({ index: i, text: c.text, reason: 'on screen too briefly to read comfortably', severity: 'warn' });
     const widest = Math.max(...wrapped.lines.map((l) => measure(l, cap.fontSize, 700)));
     if (widest > maxWidth) issues.push({ index: i, text: c.text, reason: 'wider than the safe area' });
@@ -192,7 +246,7 @@ export function buildAss(cues, { settings, frame }) {
     // A caption may sit at its own height (a split point in a face-first video: on the seam); 0 = the style's.
     const mv = Number.isFinite(c.marginV) ? Math.round(c.marginV) : 0;
     if (!cap.highlightWord || all.length < 2) {
-      return [`Dialogue: 0,${assTime(c.start)},${assTime(c.end)},Caption,,0,0,${mv},,${wrapped.lines.map(assEscape).join('\\N')}`];
+      return [`Dialogue: 0,${assTime(c.start)},${assTime(c.end)},Caption,,0,0,${mv},,${lineWords.map((lw) => lw.map(shown).join(' ')).join('\\N')}`];
     }
     // One event per spoken word: the same text, with the current word in the accent colour.
     // Real word times when the voice was measured (your recordings); otherwise estimated.
@@ -204,7 +258,7 @@ export function buildAss(cues, { settings, frame }) {
       const textOut = lineWords
         .map((lw) => lw.map((t) => {
           n += 1;
-          return n === wi ? `{\\c${active}}${assEscape(t)}{\\c${normal}}` : assEscape(t);
+          return n === wi ? `{\\c${active}}${assEscape(t)}{\\c${normal}}` : shown(t);
         }).join(' '))
         .join('\\N');
       return `Dialogue: 0,${assTime(w.start)},${assTime(w.end)},Caption,,0,0,${mv},,${textOut}`;

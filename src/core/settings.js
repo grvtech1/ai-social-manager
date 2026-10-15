@@ -62,6 +62,8 @@ export const settingsSchema = z.object({
       maxWordsPerChunk: z.number().int().min(1).max(8),
       position: z.enum(['lower', 'middle']),
       highlightWord: z.boolean(),
+      // The script's pop-up words and the numbers in the brand's warning colour.
+      keyTerms: z.boolean(),
       // Your recordings: show what you actually said (spoken) or the script text (script).
       source: z.enum(['spoken', 'script']),
     }),

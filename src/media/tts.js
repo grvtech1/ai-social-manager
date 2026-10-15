@@ -28,7 +28,9 @@ export function speechText(narration) {
 
 /** Convert any audio file to 48 kHz mono PCM so every scene concatenates cleanly. */
 export async function normaliseWav(input, output) {
-  await ffmpeg(['-i', input, '-ac', '1', '-ar', '48000', '-c:a', 'pcm_s16le', output], { timeoutMs: 120_000 });
+  // A phone recording's sound can have gaps in its timestamps: they are filled with silence, so
+  // the sound stays in step with the picture (it would otherwise run ahead after each gap).
+  await ffmpeg(['-i', input, '-af', 'aresample=async=1', '-ac', '1', '-ar', '48000', '-c:a', 'pcm_s16le', output], { timeoutMs: 120_000 });
 }
 
 export async function listSapiVoices() {

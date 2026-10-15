@@ -61,7 +61,7 @@ export async function mountTakes(el, d, refresh) {
       <button class="btn" data-run="plan" type="button" ${!t.takes.some((x) => x.transcript) || busy ? 'disabled' : ''}>${t.plan ? 'Choose again' : 'Choose the best takes'}</button>
       ${t.plan ? html`<button class="btn primary" data-run="join" type="button" ${busy ? 'disabled' : ''}>Join and use as the camera clip</button>` : ''}
     </div>
-    ${t.joined ? html`<p class="small">${badge('pass', 'joined')} ${t.joined.parts} parts, ${fmtDate(t.joined.madeAt)} — this is the video's camera clip now.</p>` : ''}
+    ${t.joined ? html`<p class="small">${badge('pass', 'joined')} ${t.joined.parts} parts, ${fmtDate(t.joined.madeAt)} — this is the video's camera clip now.</p>${t.joined.matched?.length ? html`<p class="help">Evened out to match the take used most: ${t.joined.matched.join(' · ')}.</p>` : ''}` : ''}
     ${t.plan ? html`<p class="small muted">Chosen ${fmtDate(t.plan.madeAt)} by ${t.plan.by === 'machine' ? 'the machine scores' : t.plan.by.replace(/^ai:/, '')}. Play each part to check it; change what you like, then join.</p>
       ${t.plan.points.map((p) => pointRow(p, t.lines.find((l) => l.sceneId === p.sceneId) ?? { n: '?', role: '', narration: '' }, t.takes))}` : ''}`);
 

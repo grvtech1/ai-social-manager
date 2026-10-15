@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { paths } from '../src/config.js';
 import { ffmpeg, ffmpegVersion, probe } from '../src/media/ffmpeg.js';
-import { JOIN, joinArgs, joinTakes } from '../src/media/assemble.js';
+import { JOIN, joinArgs, joinedCuts, joinTakes, matchTakes } from '../src/media/assemble.js';
 import { lookDiff, measureTakeLook } from '../src/media/take-measure.js';
 
 test('joinArgs: one exact seek per part, fades at both ends, tone-mapping only for an HDR take, silence for a mute one', () => {
@@ -56,6 +56,74 @@ test('joinTakes: parts of two takes become one upright 30 fps clip as long as th
     assert.ok(lookDiff(la.look, lb.look) > 0.3);
     assert.equal(la.clipped, false);
     assert.equal(lookDiff(null, lb.look), 0.2);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('matchTakes: the take the video shows most is never changed; the others are nudged towards it — only a drift, never another set-up', () => {
+  const seconds = { a: 20, b: 5, c: 4 };
+  const tones = { a: { y: 126, u: 128, v: 128 }, b: { y: 134, u: 125, v: 131 }, c: { y: 200, u: 100, v: 160 } };
+  const m = matchTakes(tones, seconds, { a: -20, b: -25, c: -40 });
+  assert.deepEqual(m.a, { gain: 1, du: 0, dv: 0, db: 0 }, 'the main take is left as it is');
+  assert.deepEqual([m.b.gain, m.b.du, m.b.dv, m.b.db], [0.93, 3, -3, 5], 'a little bright, warm and quiet: nudged');
+  assert.deepEqual([m.c.gain, m.c.du, m.c.dv], [1, 0, 0], 'another set-up (a different room or shirt) is not regraded');
+  assert.equal(m.c.db, 12, 'but its sound level is evened out, up to 12 dB');
+  const small = matchTakes({ a: { y: 126, u: 128, v: 128 }, b: { y: 128, u: 129, v: 127.5 } }, { a: 3, b: 2 }, { a: -20, b: -20.5 });
+  assert.deepEqual(small.b, { gain: 1, du: 0, dv: 0, db: 0 }, 'differences too small to see or hear are left');
+  assert.deepEqual(matchTakes({ a: null, b: { y: 120, u: 128, v: 128 } }, { a: 3, b: 2 }).b, { gain: 1, du: 0, dv: 0, db: 0 }, 'an unreadable main take: nothing to match to');
+});
+
+test('joinArgs and joinedCuts: a nudged take gets its lutyuv and sound gain, the others none; the joins fall at whole frames', () => {
+  const facts = { 'a.mp4': { hdr: false, audio: true }, 'b.mp4': { hdr: false, audio: true } };
+  const match = { 'a.mp4': { gain: 1, du: 0, dv: 0, db: 0 }, 'b.mp4': { gain: 0.93, du: 3, dv: -3, db: 5 } };
+  const segs = [{ file: 'a.mp4', in: 0, out: 1 }, { file: 'b.mp4', in: 2, out: 3.51 }, { file: 'a.mp4', in: 5, out: 6 }];
+  const graph = joinArgs(segs, facts, 'o.mp4', { match }).at(joinArgs(segs, facts, 'o.mp4', { match }).indexOf('-filter_complex') + 1);
+  assert.equal((graph.match(/lutyuv/g) ?? []).length, 1);
+  assert.match(graph, /\[1:v\][^;]*format=yuv420p,lutyuv=y='clip\(16\+\(val-16\)\*0\.93,16,235\)':u='clip\(val\+3,16,240\)':v='clip\(val\+-3,16,240\)'\[v1\]/);
+  assert.match(graph, /\[1:a\][^;]*volume=5dB,afade=t=in/);
+  assert.ok(!/\[0:a\][^;]*volume=/.test(graph), 'the main take\'s sound is untouched');
+  assert.match(graph, /out_range=tv/, 'every part in TV range, so parts of full- and limited-range takes look alike');
+  assert.deepEqual(joinedCuts(segs), [1, 2.5]);
+  assert.deepEqual(joinedCuts([]), []);
+});
+
+/** The mean Y, U, V of a whole tiny frame of `file` at `t`. */
+async function meanYuv(file, t, dir) {
+  const raw = path.join(dir, `m${Math.round(t * 1000)}.yuv`);
+  await ffmpeg(['-y', '-v', 'error', '-ss', t.toFixed(3), '-i', file, '-frames:v', '1', '-vf', 'scale=32:56,format=yuv420p', '-f', 'rawvideo', raw]);
+  const d = fs.readFileSync(raw);
+  const avg = (a, b) => d.subarray(a, b).reduce((s, x) => s + x, 0) / (b - a);
+  return { y: avg(0, 1792), u: avg(1792, 2240), v: avg(2240, 2688) };
+}
+
+/** The mean loudness (dB) of `file` from `t` for `d` seconds. */
+async function meanDb(file, t, d) {
+  const { stderr } = await ffmpeg(['-v', 'info', '-ss', t.toFixed(3), '-t', d.toFixed(3), '-i', file, '-vn', '-af', 'volumedetect', '-f', 'null', '-']);
+  return Number(stderr.match(/mean_volume:\s*(-?[\d.]+) dB/)[1]);
+}
+
+test('joinTakes: a take the phone exposed brighter and warmer, and recorded quieter, is matched to the main take in the joined clip', { skip: !ffmpegVersion() && 'FFmpeg not installed' }, async () => {
+  fs.mkdirSync(paths.tmp, { recursive: true });
+  const dir = fs.mkdtempSync(path.join(paths.tmp, 'match-test-'));
+  try {
+    const a = path.join(dir, 'a.mp4');
+    const b = path.join(dir, 'b.mp4');
+    await take(a, '0x808080', 4);
+    await ffmpeg(['-f', 'lavfi', '-i', 'color=c=0x8c8a83:s=540x960:r=60:d=3', '-f', 'lavfi', '-i', 'sine=frequency=330:sample_rate=48000:d=3', '-af', 'volume=-6dB', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', '-shortest', b]);
+    const [ra, rb] = [await meanYuv(a, 1, dir), await meanYuv(b, 1, dir)];
+    assert.ok(rb.y - ra.y > 5, `the takes differ before the join (${ra.y} vs ${rb.y})`);
+    const levels = { [a]: (await measureTakeLook(a)).lufs, [b]: (await measureTakeLook(b)).lufs };
+    const out = path.join(dir, 'joined.mp4');
+    const r = await joinTakes({ segments: [{ file: a, in: 0.5, out: 2 }, { file: b, in: 1, out: 2 }, { file: a, in: 2.5, out: 3.5 }], out, preset: 'ultrafast', levels });
+    assert.ok(r.matched[b].gain < 1 && r.matched[b].db > 4, JSON.stringify(r.matched));
+    assert.deepEqual(r.matched[a], { gain: 1, du: 0, dv: 0, db: 0 });
+    const [ja, jb] = [await meanYuv(out, 0.8, dir), await meanYuv(out, 2.0, dir)];
+    // A flat test colour is coded to within a level or so either way: closer than 3, from ~8 before.
+    for (const k of ['y', 'u', 'v']) assert.ok(Math.abs(ja[k] - jb[k]) <= 3, `${k}: ${ja[k].toFixed(1)} vs ${jb[k].toFixed(1)} after the join`);
+    assert.ok(Math.abs(ja.y - jb.y) < (rb.y - ra.y) / 2, 'the brightness jump is more than halved');
+    const [da, db] = [await meanDb(out, 0.3, 1), await meanDb(out, 1.65, 0.7)];
+    assert.ok(Math.abs(da - db) <= 1, `sound ${da} vs ${db} dB after the join`);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

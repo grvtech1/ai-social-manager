@@ -9,7 +9,7 @@ import { currentVersion, getItem } from '../content/store.js';
 import { transition } from '../content/states.js';
 import { renderFingerprintInput } from '../content/package-schema.js';
 import { coverFaceSvg, coverSplitSvg, coverSvg, FACE_FULL_AT, faceFrame, facePlacement, floatingCardSvg, hookBoxSvg, layoutFrame, sceneSvg, splitFrame, svgToPng, VIDEO_CANVAS } from './slides.js';
-import { buildAss, chunkNarration, expandWords, lineFitter, sentenceCues, spokenSentenceCues, timeChunks, toSrt, toVtt, wordTimedCues } from './captions.js';
+import { buildAss, captionKeyTerms, chunkNarration, cueFitter, expandWords, lineFitter, mergeShortCues, sentenceCues, spokenSentenceCues, timeChunks, toSrt, toVtt, wordTimedCues } from './captions.js';
 import { composeFace, displaySize, encodeGapClip, encodePresenter, encodeStockClip, JUMP_ZOOM, labelTagPng, presenterStill, splitLift, stackSplit, studioLift } from './split.js';
 import { studioClip, studioMatteOf, studioPlacement, studioStats, STUDIO_PIPELINE_VERSION } from './matte.js';
 import { activeArea, cropToArea } from './active-area.js';
@@ -34,6 +34,7 @@ import { hookLineOf } from '../qc/hook.js';
 import { PAGE_MOTION_VERSION, pageFrameFor, renderPageClip } from './page-motion.js';
 import { MOTION_VERSION, renderMotionClip } from './motion-cards.js';
 import { cachedClip } from './clip-cache.js';
+import { joinedCuts } from './assemble.js';
 
 const FPS = 30;
 const LOCKED_STATES = new Set(['approved', 'scheduled', 'uploading', 'published']);
@@ -337,6 +338,17 @@ function assertVoiceSpeaksLanguage(settings, pkg, narrationAsset) {
 }
 
 /**
+ * The jump-cut times with the joins of a clip made from his takes added (`segments`: its
+ * joinedFrom segments), moved through the jump cuts (`cutSegs`) when there were any: sorted, once each.
+ */
+export function withJoinCuts(cutTimes, segments, cutSegs = null) {
+  const joins = joinedCuts(Array.isArray(segments) ? segments : []);
+  if (!joins.length) return cutTimes;
+  const moved = joins.map((t) => Math.round((cutSegs ? remapTime(t, cutSegs) : t) * 1000) / 1000);
+  return [...new Set([...cutTimes.map((t) => Math.round(t * 1000) / 1000), ...moved])].sort((a, b) => a - b);
+}
+
+/**
  * Build per-scene speech and scene durations. Your own recordings (a voice upload, or the
  * audio of your camera / avatar clip) are timed from the words you actually said; synthetic
  * voices are measured per scene.
@@ -436,6 +448,9 @@ async function buildAudio({ db, secrets, settings, pkg, dir, contentId, jobId, n
         }
       }
     }
+    // A clip joined from his takes cuts from one take (or part) to the next at each join: the
+    // punch-in changes there too, so the zoom hides the jump the way an editor would.
+    if (clipVoice) cutTimes = withJoinCuts(cutTimes, parseJson(source.meta_json, {})?.joinedFrom?.segments, cutSegs);
     let timing = timeFromHeard({ heard, total, scenes: pkg.scenes, markers, note: hearing.note });
     // Sentence timing from your pauses, where the words themselves could not be timed (Hinglish,
     // or a recording that strays from the script): measured on the original recording, then
@@ -515,6 +530,26 @@ async function loudnessGain(wav) {
   return Math.round(Math.max(-20, Math.min(35, gain)) * 100) / 100;
 }
 
+/**
+ * The finished sound at -14 LUFS: the mix (voice, music, effects, limiter) is measured as it will be
+ * published, and when it is more than 0.5 LU off (music and effects add to the voice the first gain
+ * was set for) its gain is corrected through the limiter — at most twice, always from the mix, so
+ * the limiter never runs on its own output. Returns { file, lufs, gainDb }.
+ */
+export async function settleLoudness(dir, mix, { target = TARGET_LUFS, measure = audioStats } = {}) {
+  let file = mix;
+  let gainDb = 0;
+  let { integratedLufs: lufs } = await measure(file);
+  for (let i = 0; i < 2 && Number.isFinite(lufs) && Math.abs(target - lufs) > 0.5; i += 1) {
+    gainDb = Math.round(Math.max(-24, Math.min(24, gainDb + (target - lufs))) * 100) / 100;
+    const next = path.join(dir, `mix_level${i}.wav`);
+    await ffmpeg(['-y', '-i', mix, '-af', `volume=${gainDb}dB,${LIMITER}`, '-c:a', 'pcm_s16le', next], { cwd: dir, timeoutMs: 5 * 60_000 });
+    file = next;
+    ({ integratedLufs: lufs } = await measure(file));
+  }
+  return { file, lufs: Number.isFinite(lufs) ? Math.round(lufs * 10) / 10 : null, gainDb };
+}
+
 /** A soft "whoosh" (filtered pink noise, ~0.45 s), made here: no sound library or licence. */
 async function makeWhoosh(dir) {
   const file = path.join(dir, 'whoosh.wav');
@@ -550,7 +585,7 @@ async function makePop(dir) {
   return file;
 }
 
-async function finalMux({ dir, settings, total, musicAsset, frame = null, sfxTimes = [], popTimes = [], keyTimes = [], clickTimes = [], buzzTimes = [] }) {
+async function finalMux({ dir, settings, total, musicAsset, frame = null, sfxTimes = [], popTimes = [], keyTimes = [], clickTimes = [], buzzTimes = [], log = () => {} }) {
   const out = path.join(dir, 'final.mp4');
   const fontsDir = fontsDirFor(dir);
   const loud = `volume=${await loudnessGain(path.join(dir, 'narration.wav'))}dB`;
@@ -595,10 +630,15 @@ async function finalMux({ dir, settings, total, musicAsset, frame = null, sfxTim
   } else {
     audioGraph += `;[pre]${LIMITER}[a]`;
   }
+  // The sound first, on its own: measured as it will be published and settled at -14 LUFS.
+  const mix = path.join(dir, 'mix.wav');
+  await ffmpeg([...inputs, '-filter_complex', audioGraph, '-map', '[a]', '-c:a', 'pcm_s16le', '-ar', '48000', '-ac', '2', '-t', total.toFixed(3), mix], { cwd: dir, timeoutMs: 10 * 60_000 });
+  const level = await settleLoudness(dir, mix);
+  log(`final sound ${level.lufs ?? 'n/a'} LUFS${level.gainDb ? ` (mix corrected ${level.gainDb > 0 ? '+' : ''}${level.gainDb} dB)` : ''}`);
   await ffmpeg(
-    [...inputs,
-      '-filter_complex', `${videoIn}subtitles=filename=captions.ass:fontsdir=${fontsDir}[v];${audioGraph}`,
-      '-map', '[v]', '-map', '[a]',
+    ['-i', 'video.mp4', '-i', path.basename(level.file),
+      '-filter_complex', `${videoIn}subtitles=filename=captions.ass:fontsdir=${fontsDir}[v]`,
+      '-map', '[v]', '-map', '1:a',
       '-c:v', 'libx264', '-preset', settings.hardware.x264Preset, '-crf', '20', '-profile:v', 'high', '-level:v', '4.1', '-pix_fmt', 'yuv420p',
       '-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709',
       '-r', String(FPS), '-g', String(FPS / 2), '-bf', '2', '-maxrate', '8M', '-bufsize', '16M',
@@ -606,6 +646,7 @@ async function finalMux({ dir, settings, total, musicAsset, frame = null, sfxTim
       '-movflags', '+faststart', '-t', total.toFixed(3), out],
     { cwd: dir, timeoutMs: 20 * 60_000 }
   );
+  for (const f of [mix, path.join(dir, 'mix_level0.wav'), path.join(dir, 'mix_level1.wav')]) fs.rmSync(f, { force: true });
   return out;
 }
 
@@ -1129,7 +1170,9 @@ export async function renderContent({ db, secrets, settings, contentId, jobId = 
     const cues = timings.flatMap((sc, i) => {
       const onSeam = mixed && perScene[i] === 'split';
       const fit = onSeam ? { maxLines: splitF.captionMaxLines, fitsLine: fitsSeam } : { maxLines: c.maxLines, fitsLine };
-      const at = (list) => (onSeam ? list.map((q) => ({ ...q, marginV: 1920 - splitF.captionBottom })) : list);
+      // A caption too short to read joins a neighbour of its point, when the two fit together.
+      const fitsCue = onSeam ? cueFitter(seamSettings, splitF, splitF.captionMaxLines) : cueFitter(capSettings, capFrame, c.maxLines);
+      const at = (list) => mergeShortCues(onSeam ? list.map((q) => ({ ...q, marginV: 1920 - splitF.captionBottom })) : list, { fits: fitsCue });
       if (spoken) {
         const said = spoken[i];
         if (!said.length) return [];
@@ -1144,7 +1187,7 @@ export async function renderContent({ db, secrets, settings, contentId, jobId = 
     });
     // Speaking freely is fine — but numbers from a source must be said as the source says them.
     const missingFacts = spoken ? missingSpokenFacts(pkg, spoken) : [];
-    const { ass, issues: captionIssues } = buildAss(cues, { settings: capSettings, frame: capFrame });
+    const { ass, issues: captionIssues } = buildAss(cues, { settings: capSettings, frame: capFrame, keyTerms: settings.production.captions.keyTerms ? captionKeyTerms(pkg) : null });
     fs.writeFileSync(path.join(dir, 'captions.ass'), ass, 'utf8');
     // SRT/VTT: sentence-level cues on the same clock as the burned-in captions.
     const exportCues = spoken ? spokenSentenceCues(spoken) : timings.flatMap((sc, i) => (audio.timing?.scriptWords?.[i] ? spokenSentenceCues([audio.timing.scriptWords[i]]) : sentenceCues([sc])));
@@ -1158,7 +1201,7 @@ export async function renderContent({ db, secrets, settings, contentId, jobId = 
     // the very start), a soft pop with each word that pops up.
     const sfxOn = face && settings.production.sfx?.enabled;
     const sfxTimes = sfxOn ? [...faceOverlays.filter((o) => o.fadeIn && o.start > 0.3).map((o) => o.start), ...splitWindows.map(([a]) => a).filter((a) => a > 0.3)].sort((a, b) => a - b) : [];
-    const finalPath = await finalMux({ dir, settings, total, musicAsset, frame: capFrame, sfxTimes, popTimes: sfxOn ? popTimes : [], keyTimes: sfxOn ? pageKeys : [], clickTimes: sfxOn ? pageClicks : [], buzzTimes: sfxOn ? pageBuzz : [] });
+    const finalPath = await finalMux({ dir, settings, total, musicAsset, frame: capFrame, sfxTimes, popTimes: sfxOn ? popTimes : [], keyTimes: sfxOn ? pageKeys : [], clickTimes: sfxOn ? pageClicks : [], buzzTimes: sfxOn ? pageBuzz : [], log });
     log(`captions, progress bar and loudness pass: ${Math.round((Date.now() - tMux) / 1000)}s`);
 
     const coverPath = path.join(dir, 'cover.png');

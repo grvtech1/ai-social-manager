@@ -178,6 +178,21 @@ export async function planJoins({ db, secrets, settings, contentId, jobId = null
   return { versionNo: v.version_no, by: plan.by, missing };
 }
 
+/** The takes the join nudged towards the main one, in words: [{ take, brightness, colour, soundDb, what }]. */
+export function matchedTakes(matched = {}, takes = {}) {
+  const byPath = Object.fromEntries(Object.values(takes).map((t) => [t.path, t.original_name]));
+  return Object.entries(matched)
+    .filter(([, m]) => m.gain !== 1 || m.du || m.dv || m.db)
+    .map(([file, m]) => {
+      const brightness = m.gain !== 1 ? `${m.gain > 1 ? '+' : ''}${Math.round((m.gain - 1) * 100)}%` : null;
+      const warmth = m.dv - m.du;
+      const colour = m.du || m.dv ? (warmth > 0 ? 'warmer' : warmth < 0 ? 'cooler' : 'tint') : null;
+      const take = byPath[file] ?? 'a take';
+      const what = [brightness && `brightness ${brightness}`, colour && `colour ${colour}`, m.db && `sound ${m.db > 0 ? '+' : ''}${m.db} dB`].filter(Boolean).join(', ');
+      return { take, brightness, colour, soundDb: m.db || null, what: `${take} ${what}` };
+    });
+}
+
 /**
  * Job 'takes.join': cut the planned parts and join them into one camera clip (with its transcript),
  * then make it the video's camera clip (renders, or waits). Returns { assetId, seconds, segments }.
@@ -203,15 +218,18 @@ export async function joinPlannedTakes({ db, settings, contentId, log = () => {}
   const segments = cutList(choices, words, { drop });
   const id = newId('ast');
   const out = path.join(paths.uploads, `${id}.mp4`);
-  const joined = await joinTakes({ segments: segments.map((s) => ({ file: takes[s.takeId].path, in: s.in, out: s.out })), out, preset: settings.hardware.x264Preset });
-  log(`joined ${segments.length} part(s) from ${new Set(segments.map((s) => s.takeId)).size} take(s): ${joined.seconds} s`);
+  // Each take's loudness (measured when it was transcribed): the quieter or louder takes are evened out.
+  const levels = Object.fromEntries(Object.values(takes).map((t) => [t.path, t.meta.takeLook?.lufs ?? null]));
+  const joined = await joinTakes({ segments: segments.map((s) => ({ file: takes[s.takeId].path, in: s.in, out: s.out })), out, preset: settings.hardware.x264Preset, levels });
+  const matched = matchedTakes(joined.matched, takes);
+  log(`joined ${segments.length} part(s) from ${new Set(segments.map((s) => s.takeId)).size} take(s): ${joined.seconds} s${matched.length ? `; matched to the main take: ${matched.map((m) => m.what).join('; ')}` : ''}`);
   const transcript = parseTranscript({ source: `${ASR_SOURCE}, joined from the takes`, method: 'asr', words: joinedWords(segments) }, { duration: joined.seconds + 0.5 });
-  const meta = { transcript, joinedFrom: { madeAt: nowIso(), segments: segments.map((s) => ({ sceneId: s.sceneId, takeId: s.takeId, in: s.in, out: s.out })) } };
+  const meta = { transcript, joinedFrom: { madeAt: nowIso(), segments: segments.map((s) => ({ sceneId: s.sceneId, takeId: s.takeId, in: s.in, out: s.out })), matched } };
   db.run(
     `INSERT INTO assets (id, kind, path, original_name, sha256, origin, license, attribution, usage_rights, rights_note, platforms_allowed_json, voice_consent, illustrative, privacy_checked, content_id, created_at, meta_json)
      VALUES (?, 'presenter_video', ?, ?, ?, 'user_upload', '', '', 'owned', 'His own takes, joined by the app', '["youtube","instagram","facebook"]', 1, 0, 0, ?, ?, ?)`,
     id, out, `takes joined (${segments.length} parts).mp4`, await sha256File(out), contentId, nowIso(), JSON.stringify(meta),
   );
   const applied = setPresenter(db, settings, contentId, { mode: 'camera', assetId: id });
-  return { assetId: id, seconds: joined.seconds, segments: segments.length, ...applied };
+  return { assetId: id, seconds: joined.seconds, segments: segments.length, matched, ...applied };
 }

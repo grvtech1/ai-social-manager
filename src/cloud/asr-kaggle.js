@@ -54,10 +54,13 @@ export function silenceFilter(exclude = []) {
   return ranges.length ? ranges.map((r) => `volume=enable='between(t,${r.from.toFixed(3)},${r.to.toFixed(3)})':volume=0`).join(',') : null;
 }
 
-/** A take's sound as 16 kHz mono (the parts he left out silenced): FFmpeg arguments. */
+/**
+ * A take's sound as 16 kHz mono: FFmpeg arguments. Gaps in its timestamps are filled with silence
+ * (the words' times then match the picture's), and the parts he left out are silenced.
+ */
 export const soundArgs = (input, out, exclude = []) => {
   const quiet = silenceFilter(exclude);
-  return ['-y', '-v', 'error', '-i', input, '-vn', '-ac', '1', '-ar', '16000', ...(quiet ? ['-af', quiet] : []), out];
+  return ['-y', '-v', 'error', '-i', input, '-vn', '-af', ['aresample=async=1', ...(quiet ? [quiet] : [])].join(','), '-ac', '1', '-ar', '16000', out];
 };
 
 /**

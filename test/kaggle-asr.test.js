@@ -77,9 +77,9 @@ test('silenceFilter and soundArgs: the parts he left out are silenced; nothing e
   assert.equal(silenceFilter([]), null);
   assert.equal(silenceFilter([{ from: 2, to: 1 }, { from: Number.NaN, to: 3 }, { from: 0, to: Infinity }]), null, 'only real, forward ranges');
   assert.equal(silenceFilter([{ from: 1, to: 2.5 }, { from: 4, to: 5 }]), "volume=enable='between(t,1.000,2.500)':volume=0,volume=enable='between(t,4.000,5.000)':volume=0");
-  assert.deepEqual(soundArgs('in.mp4', 'out.flac'), ['-y', '-v', 'error', '-i', 'in.mp4', '-vn', '-ac', '1', '-ar', '16000', 'out.flac']);
+  assert.deepEqual(soundArgs('in.mp4', 'out.flac'), ['-y', '-v', 'error', '-i', 'in.mp4', '-vn', '-af', 'aresample=async=1', '-ac', '1', '-ar', '16000', 'out.flac']);
   const args = soundArgs('in.mp4', 'out.flac', [{ from: 1, to: 2 }]);
-  assert.deepEqual(args.slice(-3), ['-af', "volume=enable='between(t,1.000,2.000)':volume=0", 'out.flac']);
+  assert.equal(args[args.indexOf('-af') + 1], "aresample=async=1,volume=enable='between(t,1.000,2.000)':volume=0", 'gaps filled first, then the part left out silenced');
   assert.ok(args.includes('-vn'), 'never the picture');
 });
 

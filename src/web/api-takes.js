@@ -74,7 +74,7 @@ export function registerTakes(router, ctx) {
       maxTakes: MAX_TAKES,
       plan: pkg.takePlan ?? null,
       lines: pkg.scenes.map((s, i) => ({ n: i + 1, sceneId: s.id, role: s.role, narration: s.narration })),
-      joined: joined ? { assetId: presenter.id, madeAt: joined.madeAt, parts: joined.segments.length } : null,
+      joined: joined ? { assetId: presenter.id, madeAt: joined.madeAt, parts: joined.segments.length, matched: (joined.matched ?? []).map((m) => String(m.what ?? '')).filter(Boolean).slice(0, 30) } : null,
       jobs,
       kaggle: cloudConfigured(getSettings(), secrets),
     });

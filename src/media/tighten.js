@@ -86,21 +86,72 @@ export function remapTime(t, segs) {
 }
 
 // Half-open [start, end) on the 30 fps grid, compared half a frame early so a frame that sits
-// exactly on a boundary is never lost or doubled to rounding. Audio and video use the same
-// expression on the same grid, so they keep exactly the same number of 1/30 s slices.
+// exactly on a boundary is never lost or doubled to rounding. The sound is cut on the same grid
+// (frame n = samples [1600n, 1600(n+1)) at 48 kHz), so picture and sound keep exactly the same
+// 1/30 s slices.
 const FPS = 30;
 const HALF = 1 / (2 * FPS);
+const RATE = 48000;
+// Every join of the sound fades out and back in over 12 ms: a cut never clicks (room noise or a
+// breath is rarely at zero where it is cut).
+export const CUT_FADE = 0.012;
 const selectExpr = (segs) => segs.map(([s, e]) => `gte(t\\,${(s - HALF).toFixed(5)})*lt(t\\,${(e - HALF).toFixed(5)})`).join('+');
+
+/**
+ * The kept parts of 16-bit mono samples (`rate` Hz) back to back, each join faded out and in over
+ * CUT_FADE (shorter for a part under two fades); the outer edges are left as they are. A new array.
+ */
+export function cutSamples(input, segs, rate = RATE) {
+  const fade = Math.round(CUT_FADE * rate);
+  const parts = segs.map(([s, e]) => [Math.min(input.length, Math.round(s * rate)), Math.min(input.length, Math.round(e * rate))]).filter(([a, b]) => b > a);
+  const out = new Int16Array(parts.reduce((n, [a, b]) => n + (b - a), 0));
+  let o = 0;
+  parts.forEach(([a, b], k) => {
+    const len = b - a;
+    const f = Math.max(1, Math.min(fade, Math.floor(len / 2)));
+    for (let i = 0; i < len; i += 1) {
+      let g = 1;
+      if (k > 0 && i < f) g = i / f;
+      if (k < parts.length - 1 && i >= len - f) g = Math.min(g, (len - 1 - i) / f);
+      out[o + i] = Math.round(input[a + i] * g);
+    }
+    o += len;
+  });
+  return out;
+}
+
+/** A 16-bit mono WAV file's bytes. */
+export function wavBytes(samples, rate = RATE) {
+  const data = Buffer.from(samples.buffer, samples.byteOffset, samples.byteLength);
+  const h = Buffer.alloc(44);
+  h.write('RIFF', 0, 'ascii');
+  h.writeUInt32LE(36 + data.length, 4);
+  h.write('WAVEfmt ', 8, 'ascii');
+  h.writeUInt32LE(16, 16);
+  h.writeUInt16LE(1, 20);
+  h.writeUInt16LE(1, 22);
+  h.writeUInt32LE(rate, 24);
+  h.writeUInt32LE(rate * 2, 28);
+  h.writeUInt16LE(2, 32);
+  h.writeUInt16LE(16, 34);
+  h.write('data', 36, 'ascii');
+  h.writeUInt32LE(data.length, 40);
+  return Buffer.concat([h, data]);
+}
 
 /** Cut an audio file (and, for camera/avatar clips, the video) to the kept segments. */
 export async function applyCuts({ dir, wav, video = null, segs }) {
   if (segs.length > MAX_SEGMENTS) throw new Error(`Too many cuts (${segs.length})`);
   const expr = selectExpr(segs);
   const wavOut = path.join(dir, 'narration_tight.wav');
+  const raw = path.join(dir, 'narration_cut.s16');
   const videoOut = video ? path.join(dir, 'presenter_tight.mp4') : null;
   try {
-    // 1600-sample packets at 48 kHz = one video frame each, so audio is cut on the same grid.
-    await ffmpeg(['-i', wav, '-af', `aresample=48000,asetpts=PTS-STARTPTS,asetnsamples=n=1600:p=0,aselect='${expr}',asetpts=N/SR/TB`, '-ac', '1', '-ar', '48000', '-c:a', 'pcm_s16le', wavOut], { cwd: dir, timeoutMs: 10 * 60_000 });
+    // The sound as plain 48 kHz samples from its first one, cut here sample-exactly with a fade at each join.
+    await ffmpeg(['-i', wav, '-af', `aresample=${RATE},asetpts=PTS-STARTPTS`, '-ac', '1', '-ar', String(RATE), '-f', 's16le', '-c:a', 'pcm_s16le', raw], { cwd: dir, timeoutMs: 10 * 60_000 });
+    const bytes = fs.readFileSync(raw);
+    const samples = new Int16Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length - (bytes.length % 2)));
+    fs.writeFileSync(wavOut, wavBytes(cutSamples(samples, segs)));
     if (videoOut) {
       // Constant 30 fps first: phone clips are often variable-rate, which would drift after cuts.
       await ffmpeg(['-i', video, '-vf', `setpts=PTS-STARTPTS,fps=${FPS},select='${expr}',setpts=N/${FPS}/TB`, '-an', '-c:v', 'libx264', '-preset', 'superfast', '-crf', '16', '-pix_fmt', 'yuv420p', videoOut], { cwd: dir, timeoutMs: 20 * 60_000 });
@@ -108,6 +159,8 @@ export async function applyCuts({ dir, wav, video = null, segs }) {
   } catch (err) {
     for (const f of [wavOut, videoOut].filter(Boolean)) fs.rmSync(f, { force: true });
     throw err;
+  } finally {
+    fs.rmSync(raw, { force: true });
   }
   return { wav: wavOut, video: videoOut };
 }

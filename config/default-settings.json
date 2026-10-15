@@ -62,6 +62,7 @@
       "maxWordsPerChunk": 4,
       "position": "lower",
       "highlightWord": true,
+      "keyTerms": true,
       "source": "spoken"
     },
     "safeArea": {
