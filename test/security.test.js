@@ -20,6 +20,13 @@ test('research fetches refuse private, local and odd-port targets', async () => 
     assert.ok(isPrivateAddress(a), a);
   }
   for (const a of ['8.8.8.8', '104.18.1.1', '2606:4700::1111']) assert.ok(!isPrivateAddress(a), a);
+  // IPv6 spellings of a local or home address (15 Oct security review): IPv4 inside IPv6
+  // (compatible, mapped in hex, NAT64, 6to4), site-local, Teredo, with or without a zone.
+  for (const a of ['::7f00:1', '::ffff:7f00:1', '::ffff:c0a8:101', '64:ff9b::7f00:1', '64:ff9b::192.168.1.1', '64:ff9b:1::1', '2002:c0a8:101::1', '2002:7f00:1::', 'fec0::1', 'febf::1', '2001:0:4136:e378::1', '0:0:0:0:0:0:0:1', 'fe80::1%eth0', '[::1]']) {
+    assert.ok(isPrivateAddress(a), a);
+  }
+  // ...while the same forms of a public address stay public (an IPv6-only network reaches IPv4 sites through NAT64).
+  for (const a of ['64:ff9b::808:808', '64:ff9b::8.8.8.8', '2002:808:808::1', '::ffff:8.8.8.8', '2a00:1450:4001::200e']) assert.ok(!isPrivateAddress(a), a);
   const fakeLookup = async (host) => (host === 'evil.example' ? [{ address: '127.0.0.1' }] : [{ address: '93.184.216.34' }]);
   await assert.rejects(assertPublicUrl('http://evil.example/x', fakeLookup), /private or local/);
   await assert.rejects(assertPublicUrl('http://127.0.0.1:8787/api/settings', fakeLookup), /only ports 80 and 443|private or local/);

@@ -10,15 +10,45 @@ const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ai-social-manager/0.1 (+lo
 const MAX_REDIRECTS = 5;
 const MAX_PAGE_CHARS = 400_000;
 
+/** The eight 16-bit words of an IPv6 address (any spelling, an IPv4 tail included), or null. */
+function ipv6Words(address) {
+  let s = address;
+  let tail = [];
+  const v4 = s.match(/^(.*:)(\d{1,3}(?:\.\d{1,3}){3})$/);
+  if (v4) {
+    const [p, q, r, t] = v4[2].split('.').map(Number);
+    tail = [(p << 8) | q, (r << 8) | t];
+    s = v4[1].endsWith('::') ? v4[1] : v4[1].slice(0, -1);
+  }
+  const hex = (x) => (/^[0-9a-f]{1,4}$/.test(x) ? parseInt(x, 16) : Number.NaN);
+  const [head, rest] = s.split('::');
+  const front = head ? head.split(':').map(hex) : [];
+  const back = rest === undefined ? null : rest ? rest.split(':').map(hex) : [];
+  const words = back === null ? [...front, ...tail] : [...front, ...Array(Math.max(0, 8 - front.length - back.length - tail.length)).fill(0), ...back, ...tail];
+  return words.length === 8 && words.every(Number.isInteger) ? words : null;
+}
+
+const v4Of = (hi, lo) => `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`;
+
 export function isPrivateAddress(address) {
-  const a = String(address).toLowerCase().replace(/^\[|\]$/g, '');
-  if (a.startsWith('::ffff:')) return isPrivateAddress(a.slice(7));
+  const a = String(address).toLowerCase().replace(/^\[|\]$/g, '').split('%')[0];
   if (net.isIPv4(a)) {
     const [p, q] = a.split('.').map(Number);
     return p === 0 || p === 10 || p === 127 || p >= 224 || (p === 169 && q === 254) || (p === 172 && q >= 16 && q <= 31) || (p === 192 && q === 168) || (p === 100 && q >= 64 && q <= 127) || (p === 198 && (q === 18 || q === 19));
   }
-  if (net.isIPv6(a)) return a === '::' || a === '::1' || a.startsWith('fc') || a.startsWith('fd') || a.startsWith('fe8') || a.startsWith('fe9') || a.startsWith('fea') || a.startsWith('feb') || a.startsWith('ff');
-  return true;
+  if (!net.isIPv6(a)) return true;
+  const w = ipv6Words(a);
+  if (!w) return true;
+  const zero = (from, to) => w.slice(from, to).every((x) => x === 0);
+  // An IPv4 address inside IPv6 is judged as that IPv4 address: compatible (::a.b.c.d), mapped
+  // (::ffff:a.b.c.d, also written in hex), NAT64 (64:ff9b::a.b.c.d) and 6to4 (2002:aabb:ccdd::).
+  if (zero(0, 5) && (w[5] === 0 || w[5] === 0xffff)) return isPrivateAddress(v4Of(w[6], w[7]));
+  if (w[0] === 0x64 && w[1] === 0xff9b) return zero(2, 6) ? isPrivateAddress(v4Of(w[6], w[7])) : true;
+  if (w[0] === 0x2002) return isPrivateAddress(v4Of(w[1], w[2]));
+  // Teredo, documentation, discard-only; unique local, link-local, site-local, multicast.
+  if (w[0] === 0x2001 && (w[1] === 0 || w[1] === 0xdb8)) return true;
+  if (w[0] === 0x100 && zero(1, 4)) return true;
+  return (w[0] & 0xfe00) === 0xfc00 || (w[0] & 0xffc0) === 0xfe80 || (w[0] & 0xffc0) === 0xfec0 || (w[0] & 0xff00) === 0xff00;
 }
 
 /** Throws unless the URL is http(s), on a standard port, and resolves only to public addresses. */
