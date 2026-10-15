@@ -471,6 +471,12 @@ details summary { cursor: pointer; color: var(--text-2); }
 .cover-cell img { width: 100%; aspect-ratio: 9 / 16; object-fit: cover; border-radius: 10px; border: 2px solid var(--border); display: block; }
 .cover-cell.chosen img { border-color: var(--good); box-shadow: 0 0 0 3px var(--good-bg); }
 .cover-issue { color: var(--warn); }
+/* Studio → AI Edit: one block per point, a captured page beside what it highlights */
+.sb-point { padding: 10px 0; border-bottom: 1px solid var(--grid); }
+.sb-point:last-of-type { border-bottom: none; }
+.sb-point p { margin: 4px 0; }
+.sb-page { display: flex; gap: 12px; align-items: flex-start; margin: 6px 0; }
+.sb-page img { width: 120px; max-height: 190px; object-fit: cover; object-position: top; border-radius: 8px; border: 1px solid var(--border); display: block; }
 .approve-cover { display: flex; gap: 12px; align-items: center; margin: 8px 0; }
 .approve-cover img { width: 90px; aspect-ratio: 9 / 16; object-fit: cover; border-radius: 8px; border: 2px solid var(--good); }
 .cover-form .row { display: flex; flex-wrap: wrap; gap: 12px; }

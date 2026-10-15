@@ -90,3 +90,18 @@ test('renderMotionStills and renderMotionClip: frames at the frame\'s size, the 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('a quote card: the sentence comes in, then the highlighter sweeps it line by line before the point ends', () => {
+  const spec = { type: 'quote', text: 'Police said they were told on 7 October 2026, more than two months later.', who: 'Philadelphia police', sourceId: 's2', word: 'police' };
+  const said = [{ text: 'police', startRel: 1.2 }, { text: 'bataya', startRel: 2 }];
+  const t = motionTimes({ spec, sceneWords: said, duration: 6 });
+  assert.equal(t.at, 1.15);
+  assert.ok(t.sweepAt > t.at && t.sweepAt + t.sweep <= 6 - 0.3 + 1e-9, `${t.sweepAt} + ${t.sweep}`);
+  const card = createMotionCard({ spec, sceneWords: said, duration: 6, frame: FULL, colors: COLORS });
+  assert.ok(!card.svgAt(t.sweepAt - 0.05).includes('clip-path'), 'no highlight before the sweep');
+  assert.ok(card.svgAt(t.sweepAt + t.sweep).includes('clip-path="url(#qh0)"'), 'highlighted once it has swept');
+  assert.match(card.svgAt(5), /— Philadelphia police/);
+  assert.deepEqual(card.notes, []);
+  const short = motionTimes({ spec, sceneWords: null, duration: 1.2 });
+  assert.ok(short.sweepAt + short.sweep <= 1.2 - 0.3 + 1e-9, 'a short point still finishes the sweep');
+});

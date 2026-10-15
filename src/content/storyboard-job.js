@@ -1,0 +1,174 @@
+// The storyboard job (AI Edit plan, stage 2) and its approval. The plan comes from
+// src/scripting/storyboard.js (the AI's choice for each point, checked, or the rules). Here the
+// engine captures the chosen source pages one at a time (each capture runs a browser), checks
+// every line to highlight on the capture, and falls back to a quote card — the same line, word for
+// word, its source named — when a page cannot be captured or the line is not on it. The storyboard
+// is saved as a new version of the script without a render: he looks at it, changes any point with
+// the usual pickers, looks over the captured pages (privacy) and approves it; the approval renders
+// once his recording is there.
+import { addVersion, currentVersion } from './store.js';
+import { setBroll, withDisclosures } from './presenter.js';
+import { editablePackage, saveAndRender, usesAiClips } from './presenter-actions.js';
+import { validatePackage } from './package-schema.js';
+import { evidenceByIds } from '../research/evidence.js';
+import { quoteFits, sourceText } from '../research/source-words.js';
+import { privateDetail } from '../core/pii.js';
+import { capturePageAsset } from '../media/page-capture.js';
+import { findPhrase } from '../media/page-text.js';
+import { findTarget } from '../media/page-typing.js';
+import { stockCredit } from '../media/stock.js';
+import { editAiSettings } from '../ai/edit-ai.js';
+import { structuredCall } from '../ai/llm.js';
+import { listModels as liveModels } from '../ai/models.js';
+import { planStoryboard, QUOTE_MAX, QUOTE_SHARE } from '../scripting/storyboard.js';
+import { conflict, invalid } from '../core/errors.js';
+import { nowIso, parseJson, truncate } from '../core/util.js';
+
+// A page this video captured in the last days is used again when every chosen line is on it.
+const REUSE_DAYS = 3;
+// Another capture (the Studio's) may be running: wait for it a few times before giving up on the page.
+const BUSY_TRIES = 4;
+const BUSY_WAIT_MS = 5000;
+// The page clip schema numbers a typed-into field 0–199 (a page with more fields keeps its first 200).
+const MAX_FIELD = 199;
+// What he is told when a capture fails (the full error stays in the job log).
+const CAPTURE_REASON = { blocked_address: 'the site is on a local or blocked address', blocked_port: 'the site uses a port the capture does not open', timeout: 'the page took too long to load', busy: 'another capture was running', no_browser: 'no Edge or Chrome was found' };
+
+/** The capture of `url` to use again: this video's, recent, with every line on it; else null. */
+function reusableCapture(db, contentId, url, lines) {
+  const since = new Date(Date.now() - REUSE_DAYS * 86_400_000).toISOString();
+  const rows = db.all("SELECT * FROM assets WHERE kind = 'page_still' AND content_id = ? AND created_at >= ? ORDER BY created_at DESC LIMIT 10", contentId, since);
+  return rows.find((a) => {
+    const meta = parseJson(a.meta_json, null);
+    return meta?.words && (meta.url === url || meta.finalUrl === url) && lines.every((l) => findPhrase(meta.words, l.text));
+  }) ?? null;
+}
+
+/** The form field to type into: the biggest text box, a multi-line one first; null when none. */
+export function typingField(meta) {
+  const boxes = (meta.fields ?? []).map((f, i) => ({ i, kind: f[4], area: f[2] * f[3] })).filter((f) => f.i <= MAX_FIELD && (f.kind === 'textarea' || f.kind === 'input'));
+  const best = [...boxes].sort((a, b) => Number(b.kind === 'textarea') - Number(a.kind === 'textarea') || b.area - a.area)[0];
+  return best ? best.i : null;
+}
+
+/** His face for a point whose page and quote could not be used. */
+const faceInstead = (choice, note) => ({ sceneId: choice.sceneId, kind: 'face', show: null, by: choice.by, why: 'Your face: the source could not be shown here.', notes: [...choice.notes, note] });
+
+/**
+ * A quote card of a page choice's first line, when the page cannot be shown — only when the line can
+ * stand alone (most of one sentence, word for word) and names no private person's details.
+ */
+function quoteInstead(choice, reason, text) {
+  const line = choice.page.marks[0];
+  if (!line || line.text.length > QUOTE_MAX) return faceInstead(choice, `${reason}; the line is too long for a quote card`);
+  const fits = quoteFits(text, line.text, { minShare: QUOTE_SHARE });
+  if (!fits.ok) return faceInstead(choice, `${reason}; the line cannot stand alone as a quote (${fits.reason})`);
+  if (privateDetail(line.text)) return faceInstead(choice, `${reason}; the line holds a ${privateDetail(line.text)}`);
+  return {
+    sceneId: choice.sceneId, kind: 'quote', show: choice.show, by: choice.by,
+    why: truncate(`A quote card instead of the page: ${choice.why}`, 200),
+    motion: { type: 'quote', text: line.text, sourceId: choice.page.sourceId, ...(line.word ? { word: line.word } : {}) },
+    notes: [...choice.notes, `${reason}: a quote card shows the line instead`],
+  };
+}
+
+async function captureWhenFree(capture, args) {
+  for (let k = 1; ; k += 1) {
+    try {
+      return await capture(args);
+    } catch (err) {
+      if (err?.code !== 'busy' || k >= BUSY_TRIES) throw err;
+      await new Promise((r) => setTimeout(r, BUSY_WAIT_MS));
+    }
+  }
+}
+
+/** A page choice with its capture: the lines on it kept, the typing field and the button found. */
+async function resolvePage({ db, pkg, contentId, capture, log, evidenceById }, choice) {
+  const source = pkg.sources.find((s) => s.id === choice.page.sourceId);
+  const text = sourceText(evidenceById[source.evidenceId]);
+  const point = pkg.scenes.findIndex((s) => s.id === choice.sceneId) + 1;
+  let asset = reusableCapture(db, contentId, source.url, choice.page.marks);
+  if (!asset) {
+    try {
+      // The capture starts at the first line, so a line deep in an article is on the still.
+      const top = truncate(choice.page.marks[0].text.split(/\s+/).slice(0, 8).join(' '), 200);
+      asset = await captureWhenFree(capture, { db, url: source.url, contentId, publisher: source.publisher, top, log });
+    } catch (err) {
+      log(`point ${point}: ${source.publisher} could not be captured (${err.message})`, null, 'warn');
+      return quoteInstead(choice, `the page could not be captured (${CAPTURE_REASON[err?.code] ?? 'the site did not let the capture through'})`, text);
+    }
+  }
+  const meta = parseJson(asset.meta_json, {});
+  const marks = choice.page.marks.filter((m) => findPhrase(meta.words ?? [], m.text));
+  const notes = choice.page.marks.filter((m) => !marks.includes(m)).map((m) => `"${truncate(m.text, 50)}" is not on the captured page`);
+  if (!marks.length) return quoteInstead({ ...choice, notes: [...choice.notes, ...notes] }, 'its line is not on the captured page', text);
+  const field = choice.page.type ? typingField(meta) : null;
+  if (choice.page.type && field === null) notes.push('the page has no text box: the typing is left out');
+  const click = choice.page.click && findTarget(meta, choice.page.click.text) ? choice.page.click : null;
+  if (choice.page.click && !click) notes.push(`"${choice.page.click.text}" is not on the page: the click is left out`);
+  const page = { sourceId: source.id, marks, stamps: choice.page.stamps, ...(field !== null ? { type: { ...choice.page.type, field } } : {}), ...(click ? { click } : {}), blurImages: true, coverFields: true };
+  return { ...choice, page, assetId: asset.id, notes: [...choice.notes, ...notes] };
+}
+
+/** The script with a point's choice on it: its clip and where it plays (half, full, or his face). */
+export function applyChoice(pkg, choice) {
+  if (choice.keep) return pkg;
+  const broll = choice.kind === 'face' ? null : choice.kind === 'page' ? { kind: 'page', assetId: choice.assetId, page: choice.page } : { kind: 'motion', motion: choice.motion };
+  const withClip = setBroll(pkg, choice.sceneId, broll);
+  return { ...withClip, scenes: withClip.scenes.map((s) => {
+    if (s.id !== choice.sceneId) return s;
+    const { shot: _s, layout: _l, ...rest } = s;
+    if (choice.kind === 'face') return { ...rest, layout: 'face' };
+    return choice.show === 'full' ? { ...rest, layout: 'face', shot: 'cutaway' } : { ...rest, layout: 'split' };
+  }) };
+}
+
+const countKinds = (choices) => Object.entries(choices.reduce((acc, c) => ({ ...acc, [c.kind]: (acc[c.kind] ?? 0) + 1 }), {})).map(([k, n]) => `${n} ${k}`).join(', ');
+
+/**
+ * Make the storyboard of a video (job 'content.storyboard'): plan, capture, check, save a version.
+ * `capture`, `call` and `listModels` are the page capture, the AI call and the model list (tests
+ * pass their own). Returns { versionNo, by, model, kinds, pagesToCheck, aiError }.
+ */
+export async function makeStoryboard({ db, secrets, settings, contentId, jobId = null, log = () => {}, capture = capturePageAsset, call = structuredCall, listModels = liveModels, preferences = [] }) {
+  const pkg = editablePackage(db, contentId);
+  const startVersion = currentVersion(db, contentId).id;
+  const evidence = evidenceByIds(db, pkg.sources.map((s) => s.evidenceId).filter(Boolean));
+  const evidenceById = Object.fromEntries(evidence.map((e) => [e.id, e]));
+  const ai = await editAiSettings({ settings, secrets, listModels });
+  log(`storyboard by ${ai.source}${ai.model ? ` (${ai.model})` : ''}`);
+  const plan = await planStoryboard({ pkg, evidence, settings: ai.settings, preferences, log, call: ai.none ? null : (a) => call({ db, secrets, settings: ai.settings, jobId, contentId, ...a }) });
+  const choices = [];
+  for (const choice of plan.scenes) choices.push(choice.kind === 'page' ? await resolvePage({ db, pkg, contentId, capture, log, evidenceById }, choice) : choice);
+  const withChoices = choices.reduce(applyChoice, pkg);
+  const next = {
+    ...withDisclosures(withChoices, { stockFootage: stockCredit(db, withChoices), syntheticVideo: usesAiClips(withChoices) }),
+    storyboard: { madeAt: nowIso(), by: truncate(plan.by, 120), approvedAt: null, scenes: choices.map((c) => ({ sceneId: c.sceneId, kind: c.kind, by: c.by, why: truncate(c.why, 200), notes: c.notes.slice(0, 8).map((n) => truncate(n, 300)) })) },
+  };
+  const checked = validatePackage(next);
+  if (!checked.ok) throw invalid(`The storyboard does not fit the script: ${checked.issues.slice(0, 3).map((i) => `${i.path} ${i.message}`).join('; ')}`);
+  // He may have changed the script (or approved the video) while the pages were captured: never undo that.
+  editablePackage(db, contentId);
+  if (currentVersion(db, contentId).id !== startVersion) throw conflict('The script changed while the storyboard was being made: make it again');
+  const v = addVersion(db, contentId, next, { createdBy: 'storyboard', note: `Storyboard (${truncate(plan.by, 60)})`, actor: 'system' });
+  const pagesToCheck = choices.filter((c) => c.kind === 'page').map((c) => c.assetId);
+  log(`storyboard v${v.version_no}: ${countKinds(choices)}${pagesToCheck.length ? `; ${pagesToCheck.length} page(s) to look over before approving` : ''}`);
+  return { versionNo: v.version_no, by: plan.by, model: ai.model, kinds: countKinds(choices), pagesToCheck, aiError: plan.aiError };
+}
+
+/**
+ * He approves the storyboard: every captured page must have had his privacy look. The approval is
+ * a new version; it renders now when his recording is there, else it waits for it.
+ */
+export function approveStoryboard(db, settings, contentId) {
+  const pkg = editablePackage(db, contentId);
+  if (!pkg.storyboard) throw invalid('There is no storyboard yet: make one first');
+  if (pkg.storyboard.approvedAt) return { already: true };
+  const pages = [...new Set(pkg.scenes.filter((s) => s.broll?.kind === 'page').map((s) => s.broll.assetId))];
+  const unchecked = pages.map((id) => db.get('SELECT id, original_name, privacy_checked FROM assets WHERE id = ?', id)).filter((a) => a && !a.privacy_checked);
+  if (unchecked.length) throw invalid(`Look over the captured page${unchecked.length > 1 ? 's' : ''} first (no private person's name, email, phone number or face readable): ${unchecked.map((a) => a.original_name).join(', ')}`);
+  const leaky = pkg.scenes.findIndex((s) => s.broll?.kind === 'motion' && privateDetail(JSON.stringify(s.broll.motion)));
+  if (leaky >= 0) throw invalid(`Point ${leaky + 1}'s card shows a ${privateDetail(JSON.stringify(pkg.scenes[leaky].broll.motion))}: change it first`);
+  return saveAndRender(db, settings, contentId, { ...pkg, storyboard: { ...pkg.storyboard, approvedAt: nowIso() } }, 'Storyboard approved');
+}

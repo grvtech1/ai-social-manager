@@ -10,12 +10,14 @@ import { chipSvg } from './page-motion.js';
 import { draw, over } from './page-pixels.js';
 import { encodeFrames, FPS } from './frame-encode.js';
 import { locateFfmpeg, runBinary } from './ffmpeg.js';
-import { accessSvg, backgroundSvg, bigSvg, defsSvg, endSvg, rulesSvg, timelineSvg } from './motion-svg.js';
+import { accessSvg, backgroundSvg, bigSvg, defsSvg, endSvg, quoteSvg, rulesSvg, timelineSvg } from './motion-svg.js';
 import { AppError } from '../core/errors.js';
 
 // Change when a card's look or timing changes, so renders made the old way are not reused.
-export const MOTION_VERSION = 'motion-cards-v1';
-const DRAW = { big: bigSvg, rules: rulesSvg, timeline: timelineSvg, access: accessSvg, end: endSvg };
+export const MOTION_VERSION = 'motion-cards-v2';
+const DRAW = { big: bigSvg, rules: rulesSvg, timeline: timelineSvg, access: accessSvg, end: endSvg, quote: quoteSvg };
+// The quote card's highlighter: about this many letters a second, within these bounds.
+const SWEEP = { cps: 14, min: 0.8, max: 2.6 };
 
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
@@ -32,7 +34,7 @@ function spread(times, { start, end, gap }) {
 /**
  * When each part of a card comes in, on the point's clock (seconds). spec: a motion spec (see
  * package-schema.js motionSchema); sceneWords: [{ text, startRel }] or null.
- * Returns { at, items: [{ at, tagAt, hotAt }], events: [{ at }], gapAt, warnAt, sounds }.
+ * Returns { at, items: [{ at, tagAt, hotAt }], events: [{ at }], gapAt, warnAt, sweepAt, sweep (quote only), sounds }.
  */
 export function motionTimes({ spec, sceneWords = null, duration }) {
   const said = wordClock(sceneWords);
@@ -45,9 +47,16 @@ export function motionTimes({ spec, sceneWords = null, duration }) {
   };
   const out = { at: 0.3, items: [], events: [], gapAt: null, warnAt: null, sounds };
   const opts = { start: 0.5, end: duration * 0.85, gap: 0.45 };
-  if (spec.type === 'big' || spec.type === 'end') {
-    out.at = fit(when(spec.word) ?? (spec.type === 'big' ? 0.3 : 0.2));
+  if (spec.type === 'big' || spec.type === 'end' || spec.type === 'quote') {
+    out.at = fit(when(spec.word) ?? (spec.type === 'end' ? 0.2 : 0.3));
     pop(out.at);
+    if (spec.type === 'quote') {
+      // The highlighter starts as the words settle and is done before the point ends (a short
+      // point gets a quicker sweep, never a cut-off one).
+      const end = Math.max(out.at + 0.2, last);
+      out.sweepAt = Math.min(out.at + 0.45, end - 0.15);
+      out.sweep = Math.max(0.15, Math.min(end - out.sweepAt, clamp(spec.text.length / SWEEP.cps, SWEEP.min, SWEEP.max)));
+    }
   } else if (spec.type === 'rules') {
     const ats = spread(spec.items.map((it) => fit(when(it.word))), opts).map(fit);
     out.items = spec.items.map((it, i) => {

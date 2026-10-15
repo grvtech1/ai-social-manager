@@ -3,6 +3,8 @@
 // the lens and you look at the viewer, not at a script. Display only; it records nothing.
 // Space / → / click: next · ← back · + / − text size · Esc: close. On a phone (no keys) the same
 // controls are buttons at the bottom, and the text sizes are larger (a phone screen is narrow).
+// Shot by shot (the recording card's shots): each point is a shot recorded on its own; its last line
+// says to stop, and a shot whose line carries a sourced fact is marked ★ (say it exactly).
 
 const SIZES = [3.2, 3.8, 4.5, 5.3, 6.2]; // vw
 const PHONE_SIZES = [6.5, 8, 9.5, 11, 12.5]; // vw, for screens narrower than 700 px
@@ -55,6 +57,17 @@ export function prompterLines(pkg) {
   });
 }
 
+/**
+ * What the small line under the current one says: the next line, or, in shot mode, that the shot
+ * ends here (stop the camera, then the next shot).
+ */
+export function nextLabel(lines, at, shots = null) {
+  const next = lines[at + 1];
+  if (!next) return '— end —';
+  if (!next.startsPoint) return next.text;
+  return shots ? `■ Shot ${lines[at].point + 1} done: stop the camera · next, shot ${next.point + 1}: ${next.text}` : `(pause) ${next.text}`;
+}
+
 /** "🔥 INTENSE · fast · surprised" for a line's energy, pace and tone ('' when none). */
 export function styleLabel(style) {
   if (!style) return '';
@@ -76,7 +89,7 @@ const remember = (v) => {
   }
 };
 
-export function openTeleprompter(pkg) {
+export function openTeleprompter(pkg, { shots = null } = {}) {
   const lines = prompterLines(pkg);
   const points = pkg.scenes.length;
   let at = 0;
@@ -122,12 +135,12 @@ export function openTeleprompter(pkg) {
     lineEl.style.fontSize = `${sizes[size]}vw`;
     nextEl.style.fontSize = `${sizes[size] * 0.55}vw`;
     cueEl.style.fontSize = `${sizes[size] * 0.38}vw`;
-    cueEl.textContent = styleLabel(cur?.style);
+    const exact = shots?.[cur?.point ?? 0]?.exact;
+    cueEl.textContent = [exact ? '★ SAY IT EXACTLY' : '', styleLabel(cur?.style)].filter(Boolean).join(' · ');
     cueEl.dataset.energy = cur?.style?.energy ?? '';
     fill(cur);
-    const next = lines[at + 1];
-    nextEl.textContent = !next ? '— end —' : next.startsPoint ? `(pause) ${next.text}` : next.text;
-    whereEl.textContent = `Point ${(cur?.point ?? 0) + 1} of ${points} · line ${at + 1} of ${lines.length}`;
+    nextEl.textContent = nextLabel(lines, at, shots);
+    whereEl.textContent = `${shots ? 'Shot' : 'Point'} ${(cur?.point ?? 0) + 1} of ${points} · line ${at + 1} of ${lines.length}`;
   };
   const close = () => {
     document.removeEventListener('keydown', onKey);

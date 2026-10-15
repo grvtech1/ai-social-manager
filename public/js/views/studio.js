@@ -3,6 +3,7 @@ import { openEditor, openAssetUpload } from './studio-editor.js';
 import { openPresenter, openRecorder } from './presenter.js';
 import { openTeleprompter } from './teleprompter.js';
 import { mountCovers } from './studio-covers.js';
+import { mountAiEdit } from './studio-aiedit.js';
 
 const LOCKED_UI = new Set(['approved', 'scheduled', 'uploading', 'published']);
 
@@ -223,7 +224,7 @@ function drawTabs(box, d, jobs, refresh) {
       <h3>Hook options</h3>
       <ol>${pkg.hooks.map((h, i) => html`<li>${i === pkg.recommendedHook ? html`<strong>${h.text}</strong> <span class="badge good">recommended</span>` : h.text} <span class="badge">${h.angle}</span><div class="help">${h.rationale}</div></li>`)}</ol>
       <p class="small">Why: ${pkg.hookRationale}</p>
-      <h3>Storyboard</h3>
+      <h3>Points</h3>
       ${d.estimate ? html`<p class="small"><span class="badge ${d.estimate.fits ? 'good' : 'warn'}">${d.estimate.words} words ≈ ${d.estimate.seconds} s</span> · ${d.estimate.wordsPerSecond} words/s (${d.estimate.basis ?? 'approximate drafting pace'}) · target ${d.estimate.min}–${d.estimate.max} s. This is an estimate; check it while rehearsing.${d.estimate.advice ? html` <strong>${d.estimate.advice}</strong>` : ''}</p>` : ''}
       ${d.unfinished?.length ? html`<div class="alert warn small"><strong>${d.unfinished.length} line${d.unfinished.length > 1 ? 's' : ''} will sound unfinished when you say them.</strong> Hindi ends on the verb: finish each with …hai, …karo, …milega, or ask it as a question. Too long? Cut a point, not the grammar.<ul>${d.unfinished.slice(0, 6).map((l) => html`<li>Scene ${l.scene}: "${l.sentence}" ${l.reason}</li>`)}</ul></div>` : ''}
       <div class="table-wrap"><table><thead><tr><th>#</th><th>Time</th><th>Role</th><th>Narration</th><th>On screen</th></tr></thead><tbody>
@@ -254,7 +255,7 @@ function drawTabs(box, d, jobs, refresh) {
       <h3>State history</h3><table><tbody>${d.transitions.map((t) => html`<tr><td class="small nowrap">${fmtDate(t.at)}</td><td>${t.from_state ?? '—'} → <strong>${t.to_state}</strong></td><td class="small">${t.reason ?? ''}</td><td class="small muted">${t.actor}</td></tr>`)}</tbody></table>`,
   };
   const tabsEl = box.querySelector('#detail-tabs');
-  const names = [['qc', 'Quality checks'], ['script', 'Script & storyboard'], ['metadata', 'Platform metadata'], ['cover', 'Cover'], ['sources', 'Sources & claims'], ['history', 'History']];
+  const names = [['qc', 'Quality checks'], ['aiedit', 'AI Edit'], ['script', 'Script'], ['metadata', 'Platform metadata'], ['cover', 'Cover'], ['sources', 'Sources & claims'], ['history', 'History']];
   tabsEl.innerHTML = names.map(([k, l]) => `<button type="button" data-tab="${k}">${l}</button>`).join('');
   const show = (k) => {
     const epoch = (tabEpoch.get(d.item.id) ?? 0) + 1;
@@ -265,6 +266,9 @@ function drawTabs(box, d, jobs, refresh) {
     if (k === 'cover') {
       mountCovers(body, d, jobs, refresh, current)
         .catch((err) => { if (current()) mount(body, html`<div class="alert danger"><span>Covers could not be shown: ${err.message}</span></div>`); });
+    } else if (k === 'aiedit') {
+      mountAiEdit(body, d, refresh, current)
+        .catch((err) => { if (current()) mount(body, html`<div class="alert danger"><span>AI Edit could not be shown: ${err.message}</span></div>`); });
     } else mount(body, views[k]());
   };
   tabsEl.querySelectorAll('button').forEach((b) => {
@@ -274,7 +278,7 @@ function drawTabs(box, d, jobs, refresh) {
     const b = e.target.closest('[data-rewrite]');
     if (b) openRewrite(d, b.dataset.rewrite, refresh);
   });
-  show(activeTab.get(d.item.id) ?? 'qc');
+  show(activeTab.get(d.item.id) ?? (d.qc ? 'qc' : 'aiedit'));
 }
 
 function openRewrite(d, sceneId, refresh) {

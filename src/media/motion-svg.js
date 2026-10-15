@@ -274,6 +274,58 @@ export function accessSvg(card, a, t, notes) {
   return out;
 }
 
+const MARKER_YELLOW = '#FFD60A'; // the page highlighter's yellow (page-pixels.js MARKER)
+
+/**
+ * A source's sentence word for word (the page could not be shown): a big quote mark, the words,
+ * then the highlighter sweeping them line by line as he speaks (dark words on yellow), its source
+ * named by the chip below and, when given, who said it.
+ */
+export function quoteSvg(card, a, t, notes) {
+  const { area, u, c, spec } = card;
+  const x0 = area.x + area.w * 0.06;
+  const maxW = area.w * 0.88;
+  const markH = 70 * u;
+  const whoSize = 30 * u;
+  const room = area.h - markH - (spec.who ? whoSize * 2.6 : 0);
+  let size = 78 * u;
+  let lines = wrapWords(spec.text, maxW, size, 700, 6);
+  const overflows = (ls, sz) => ls.some((l) => measure(l, sz, 700) > maxW) || ls.length * sz * 1.34 > room;
+  while (overflows(lines, size) && size > 30 * u) {
+    size -= 3 * u;
+    lines = wrapWords(spec.text, maxW, size, 700, 6);
+  }
+  if (overflows(lines, size)) notes.add('the quote is too long for the card: choose a shorter sentence');
+  const lineH = size * 1.34;
+  let y = area.y + Math.max(0, (area.h - (markH + lines.length * lineH + (spec.who ? whoSize * 2.6 : 0))) * 0.45);
+  const k = prog(t, a.at, 0.45);
+  let out = group(text(x0 - 6 * u, y + 100 * u, '“', { size: 150 * u, fill: c.accent }), { opacity: k, scale: lerp(0.6, 1, easeBack(k)), cx: x0 + 30 * u, cy: y + 50 * u });
+  y += markH;
+  // The sweep keeps an even pace of letters across the lines, from sweepAt over `sweep` seconds.
+  const total = Math.max(1, lines.reduce((s, l) => s + l.length, 0));
+  let done = 0;
+  let body = '';
+  lines.forEach((line, i) => {
+    y += lineH;
+    const w = measure(line, size, 700) + 16 * u;
+    const part = easeInOut(prog(t, a.sweepAt + (done / total) * a.sweep, (line.length / total) * a.sweep));
+    done += line.length;
+    const top = y - size * 0.98;
+    body += text(x0, y - size * 0.2, line, { size, weight: 700 });
+    if (part > 0) {
+      body += `<clipPath id="qh${i}"><rect x="${n2(x0 - 8 * u)}" y="${n2(top)}" width="${n2(w * part)}" height="${n2(size * 1.16)}"/></clipPath>`
+        + `<g clip-path="url(#qh${i})"><rect x="${n2(x0 - 8 * u)}" y="${n2(top)}" width="${n2(w)}" height="${n2(size * 1.16)}" rx="${n2(6 * u)}" fill="${MARKER_YELLOW}"/>`
+        + `${text(x0, y - size * 0.2, line, { size, weight: 700, fill: c.background })}</g>`;
+    }
+  });
+  out += group(body, { opacity: clamp(prog(t, a.at, 0.4) * 1.4), ty: (1 - easeOut(k)) * 18 * u });
+  if (spec.who) {
+    y += whoSize * 2;
+    out += group(text(x0, y, `— ${spec.who}`, { size: whoSize, weight: 600, opacity: 0.75 }), { opacity: prog(t, a.at + 0.4, 0.4) });
+  }
+  return out;
+}
+
 /** The closing card: his question (a *word* in the accent colour), the call to comment, the sources. */
 export function endSvg(card, a, t, notes) {
   const { area, u, c, spec, sources } = card;

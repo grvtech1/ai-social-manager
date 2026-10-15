@@ -103,11 +103,35 @@ export const motionSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('access'), title: z.string().trim().min(1).max(40), items: z.array(z.object({
     label: z.string().trim().min(1).max(16), icon: z.enum(MOTION_ICONS), word: said, hot: z.boolean().default(false), hotWord: said,
   })).min(2).max(6), warn: z.object({ text: z.string().trim().min(1).max(30), word: said }).optional(), ...motionCommon }),
+  // A source's sentence word for word, highlighted as he says it (when its page cannot be shown); who said it, optional.
+  z.object({ type: z.literal('quote'), text: z.string().trim().min(2).max(200), who: z.string().trim().max(60).optional(), word: said, ...motionCommon }),
   // The closing question (a *word* in the accent colour) and the call to comment; the sources named under it.
   z.object({ type: z.literal('end'), question: z.string().trim().min(2).max(90), cta: z.string().trim().max(40).optional(), word: said, ...motionCommon }),
 ]).superRefine((m, ctx) => {
   if (m.type === 'timeline' && m.gap && !(m.gap.from < m.gap.to && m.gap.to < m.events.length)) ctx.addIssue({ code: 'custom', path: ['gap'], message: 'The bracket joins two of the dates, the earlier one first' });
+  if (m.type === 'quote' && !m.sourceId) ctx.addIssue({ code: 'custom', path: ['sourceId'], message: 'A quote card names the source it quotes' });
 });
+
+// The storyboard's catalog (AI Edit plan, stage 2): what the screen shows while he says a point.
+export const STORY_KINDS = ['face', 'page', 'quote', 'big', 'rules', 'timeline', 'access', 'end'];
+// What the storyboard chose for each point and why (the choice itself is the point's clip and
+// layout); approvedAt is set when he approves it. A point he changes later keeps its old reason here.
+export const storyboardSchema = z.object({
+  madeAt: z.string().max(40),
+  by: z.string().max(120),
+  approvedAt: z.string().max(40).nullable(),
+  scenes: z.array(z.object({
+    sceneId: z.string().max(40),
+    kind: z.enum(STORY_KINDS),
+    by: z.enum(['ai', 'rules']),
+    why: z.string().max(200),
+    notes: z.array(z.string().max(300)).max(8),
+  })).max(12),
+});
+
+/** Everything a motion card puts on screen as text (QC scans it for private details; the storyboard checks its facts). */
+export const motionTexts = (m) => [m.kicker, m.value, m.sub, m.title, m.question, m.cta, m.text, m.who, m.chip,
+  ...(m.items ?? []).flatMap((it) => [it.text, it.tag, it.label]), ...(m.events ?? []).flatMap((e) => [e.date, e.what]), m.gap?.text, m.warn?.text].filter(Boolean);
 
 /** Every spoken word a motion card waits for, with where it sits in the card (for messages). */
 export function motionWords(m) {
@@ -307,6 +331,7 @@ export const packageSchema = z.object({
     }),
   }),
   presenter: presenterSchema.optional(),
+  storyboard: storyboardSchema.optional(),
   timeSensitive: z.boolean(),
   // A monthly recap covers the whole month, so its sources may be up to RECAP_MAX_DAYS old.
   recap: z.boolean().optional(),

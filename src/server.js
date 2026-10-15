@@ -31,6 +31,7 @@ import { registerPresenter } from './web/api-presenter.js';
 import { registerPhone } from './web/api-phone.js';
 import { registerCovers } from './web/api-covers.js';
 import { registerImagePosts } from './web/api-imageposts.js';
+import { registerStoryboard } from './web/api-storyboard.js';
 import { createPhoneAccess, createPhoneHost, createServeControl, phoneCookie } from './web/phone.js';
 import { createTelegramService } from './notify/telegram.js';
 import { randomToken, nowIso } from './core/util.js';
@@ -134,6 +135,7 @@ async function main() {
   registerPhone(router, ctx);
   registerCovers(router, ctx);
   registerImagePosts(router, ctx);
+  registerStoryboard(router, ctx);
   const sessionKey = newSessionKey(paths.data);
   // A test-take check cut short by a stop leaves its files in data/tmp.
   try {
@@ -186,8 +188,9 @@ async function main() {
         res.writeHead(302, { ...SECURITY_HEADERS, 'Set-Cookie': sessionCookie(sessionKey), Location: '/', 'Cache-Control': 'no-store' });
         return res.end();
       }
+      let access = null;
       try {
-        guard(req, url.pathname);
+        access = guard(req, url.pathname);
       } catch (err) {
         if (err.code === 'phone_unpaired' && req.method === 'GET' && !url.pathname.startsWith('/api/')) {
           res.writeHead(302, { ...SECURITY_HEADERS, Location: '/pair', 'Cache-Control': 'no-store' });
@@ -198,6 +201,8 @@ async function main() {
         }
         throw err;
       }
+      // A handler that refuses the phone for one kind of job (the path alone cannot tell) reads this.
+      req.viaPhone = Boolean(access?.viaPhone);
       if (url.pathname.startsWith('/files/') && (req.method === 'GET' || req.method === 'HEAD')) {
         const rel = decodeURIComponent(url.pathname.slice('/files/'.length));
         const top = rel.split('/')[0];

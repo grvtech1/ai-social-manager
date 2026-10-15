@@ -245,6 +245,9 @@ export const settingsSchema = z.object({
     // AI avatar videos keep their own labels regardless.
     aiNote: z.boolean(),
   }),
+  // AI Edit (storyboard, chat changes, caption spelling): 'free' = the free Gemini only (Gemini 4 Argon
+  // once his key's live model list shows it, src/ai/edit-ai.js); 'main' = the main AI of Setup → AI (may be paid).
+  aiEdit: z.object({ ai: z.enum(['free', 'main']) }),
   // Presenter (split screen): your photo or camera clip on top, the clip half below.
   presenter: z.object({
     defaultMode: z.enum(['none', 'photo', 'camera', 'avatar']),

@@ -1,0 +1,47 @@
+// Jobs only the laptop starts: a paired phone may not start a storyboard (it opens web pages in a
+// browser) or a takes transcription (it sends his recordings' sound to Kaggle) — neither by its route
+// nor by retrying an old job of that kind.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { freshDb, settingsFor } from './helpers.js';
+import { registerCore } from '../src/web/api-core.js';
+import { enqueue } from '../src/jobs/queue.js';
+import { LAPTOP_ONLY_JOBS, phoneBlocked } from '../src/web/phone.js';
+
+const quiet = { info() {}, warn() {}, error() {}, child() { return quiet; } };
+
+function routesFor(db) {
+  const routes = {};
+  const router = new Proxy({}, { get: (_, method) => (p, handler) => { routes[`${String(method)} ${p}`] = handler; } });
+  registerCore(router, { db, secrets: null, getSettings: () => settingsFor(db), worker: { status: () => ({}) }, log: quiet });
+  return routes;
+}
+
+test('the routes: making a storyboard or transcribing takes is blocked on the phone; looking and approving are not', () => {
+  assert.ok(phoneBlocked('POST', '/api/content/cnt_1/storyboard'));
+  assert.ok(phoneBlocked('POST', '/api/content/cnt_1/takes/transcribe'));
+  assert.ok(!phoneBlocked('GET', '/api/content/cnt_1/storyboard'));
+  assert.ok(!phoneBlocked('POST', '/api/content/cnt_1/storyboard/approve'));
+  assert.deepEqual([...LAPTOP_ONLY_JOBS].sort(), ['content.storyboard', 'takes.transcribe']);
+});
+
+test('retry: a phone cannot start a failed storyboard again; the laptop can; other jobs retry from the phone as before', () => {
+  const db = freshDb();
+  const routes = routesFor(db);
+  const retry = routes['post /api/jobs/:id/retry'];
+  const failed = (type) => {
+    const job = enqueue(db, { type, payload: { contentId: 'cnt_1' } });
+    db.run("UPDATE jobs SET status = 'failed' WHERE id = ?", job.id);
+    return job.id;
+  };
+  let body = null;
+  const res = { writeHead: () => {}, end: (b) => { body = JSON.parse(b); } };
+  const story = failed('content.storyboard');
+  assert.throws(() => retry({ viaPhone: true }, res, { id: story }), (err) => err.code === 'laptop_only' && err.status === 403);
+  retry({ viaPhone: false }, res, { id: story });
+  assert.equal(body.data.status, 'queued');
+  const qc = failed('content.qc');
+  retry({ viaPhone: true }, res, { id: qc });
+  assert.equal(body.data.status, 'queued', 'a QC run may be retried from the phone');
+  db.close();
+});

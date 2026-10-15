@@ -325,6 +325,9 @@
     },
     "aiNote": true
   },
+  "aiEdit": {
+    "ai": "free"
+  },
   "presenter": {
     "defaultMode": "none",
     "photoAssetId": "",

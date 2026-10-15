@@ -12,10 +12,14 @@ leave), or as the whole frame in a video without a presenter, on the laptop and 
 | **Rules list** | Rules as a source lists them, a red cross on each; one marked *missing* arrives dashed in amber with its tag ("Likha hi nahi tha") and a shake | each rule; the tag |
 | **Timeline** | Two to four dates on a line, lit as you say them; the line fills towards them; an amber bracket for the gap between two ("~2 mahine") | each date; the bracket |
 | **What AI can reach** | Tiles round an AI agent, wires growing to them; a *risky* one turns red; a warning pill last ("Information leak") | each tile; red; the warning |
+| **Quote from a source** | A source's sentence word for word under a big quote mark; a yellow highlighter sweeps it line by line as you speak (dark words on yellow); who said it, optional | the sentence |
 | **Closing question** | Your question (one `*word*` in the accent colour), the call to comment, the video's sources under it | the question |
 
 Only write what the sources say: a card is a fact on screen like any other. The source named on
-screen is the one you pick (else the point's own source line).
+screen is the one you pick (else the point's own source line). A quote card must name its source,
+and its words are checked against that source's saved text when you save it (and again in QC).
+It stands in for the real page when a page cannot be captured (paywall, bot check) or its line is
+not on the capture — the storyboard makes that switch by itself (docs/AI-EDIT.md).
 
 ## Using it (Studio → Layout & media → a point → **Motion…**)
 
@@ -32,6 +36,8 @@ screen is the one you pick (else the point's own source line).
   exist) or a word that is not in the point's narration.
 - **QC `motion.fit`** warns when a line was too long for its card (it is drawn smaller): shorten it,
   or show the point full screen.
+- **QC `motion.quotes`** fails a quote card whose words are not in its source's saved text (a
+  misquote); a source with no saved text is a manual check.
 
 ## How it is drawn
 
@@ -49,7 +55,7 @@ with a pop) instead of the highlighter: choose it per line in the page picker.
 | Part | File | Tests |
 |---|---|---|
 | Timing, frames, clips, stills | `src/media/motion-cards.js` | `test/motion-cards.test.js` |
-| Drawings of the five kinds | `src/media/motion-svg.js` | `test/motion-cards.test.js` |
+| Drawings of the six kinds | `src/media/motion-svg.js` | `test/motion-cards.test.js` |
 | Schema, Studio action, render, QC | `package-schema.js` (`motionSchema`), `presenter-actions.js` (`setSceneMotion`), `render.js`, `qc/checks.js` | `test/motion-render.test.js` |
 | API (save, preview) | `src/web/api-presenter.js` | `test/page-broll-api.test.js` |
 | Studio picker | `public/js/views/motion-card.js` | browser smoke check |

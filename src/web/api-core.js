@@ -18,6 +18,7 @@ import { SECRET_DEFS } from '../core/secrets.js';
 import { aiPrimaryPause, clearAiPrimaryPause, describeProvider } from '../ai/llm.js';
 import { clearModelCache, listModels } from '../ai/models.js';
 import { AppError, invalid } from '../core/errors.js';
+import { LAPTOP_ONLY_JOBS } from './phone.js';
 import { localDate, parseJson } from '../core/util.js';
 import { redact } from '../core/logger.js';
 import { checkKaggle, cloudConfigured, listBatches } from '../cloud/batches.js';
@@ -96,7 +97,10 @@ export function registerCore(router, ctx) {
 
   router.get('/api/jobs', (req, res, p, url) => ok(res, listJobs(db, { status: url.searchParams.get('status') || null, limit: 200 })));
   router.get('/api/jobs/:id', (req, res, { id }) => ok(res, { job: getJob(db, id), events: jobEvents(db, id) }));
-  router.post('/api/jobs/:id/retry', (req, res, { id }) => ok(res, retryJob(db, id)));
+  router.post('/api/jobs/:id/retry', (req, res, { id }) => {
+    if (req.viaPhone && LAPTOP_ONLY_JOBS.has(getJob(db, id)?.type)) throw new AppError('laptop_only', 'Start this again on the laptop: it opens web pages in a browser or sends your recordings to Kaggle', { status: 403 });
+    ok(res, retryJob(db, id));
+  });
   router.post('/api/jobs/:id/cancel', (req, res, { id }) => ok(res, cancelJob(db, id)));
   router.post('/api/jobs/run/:type', (req, res, { type }) => {
     const allowed = ['research.run', 'report.weekly', 'ops.backup', 'ops.prune', 'accounts.refresh', 'community.fetch', 'experiments.analyze', 'planning.autodraft', 'export.weekly_bundle', 'research.youtube', 'research.revisit', 'research.recap', 'learning.update'];

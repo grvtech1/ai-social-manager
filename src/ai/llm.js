@@ -89,7 +89,10 @@ function pausePrimary(db, { provider, model }, err) {
 /** Free fallbacks whose secrets are currently stored, in order. */
 function availableFallbacks(settings, secrets) {
   if (!settings.ai.freeFallbacks) return [];
+  // `fallbackOnly` (set by a task's own settings, e.g. AI Edit: Gemini only) narrows the list.
+  const only = settings.ai.fallbackOnly ?? null;
   return FREE_FALLBACK_DEFS
+    .filter((fb) => !only || only.includes(fb.provider))
     .filter((fb) => secrets.has(fb.secretName))
     .map((fb) => ({ ...fb, model: settings.ai.fallbackModels?.[fb.modelKey] ?? fb.defaultModel }));
 }

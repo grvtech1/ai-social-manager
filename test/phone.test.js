@@ -79,11 +79,11 @@ test('a phone cannot manage secrets, settings, Telegram, sources, backups, accou
   for (const [m, p] of [['PUT', '/api/secrets/youtube_client'], ['DELETE', '/api/secrets/x'], ['PUT', '/api/settings'], ['POST', '/api/ops/restore'],
     ['POST', '/api/ops/shutdown'], ['POST', '/api/accounts/youtube/connect'], ['POST', '/api/phone/pairing'], ['GET', '/api/phone'], ['GET', '/launch'], ['GET', '/oauth/youtube/callback'],
     ['POST', '/api/telegram/pair'], ['GET', '/api/telegram'], ['POST', '/api/telegram/unpair'], ['POST', '/api/jobs/run/ops.backup'], ['POST', '/api/jobs/run/ops.prune'],
-    ['DELETE', '/api/assets/ast_1'], ['DELETE', '/api/sources/src_1'], ['POST', '/api/sources'], ['POST', '/api/ops/backup/verify'], ['POST', '/api/content/cnt_1/pages/capture']]) {
+    ['DELETE', '/api/assets/ast_1'], ['DELETE', '/api/sources/src_1'], ['POST', '/api/sources'], ['POST', '/api/ops/backup/verify'], ['POST', '/api/content/cnt_1/pages/capture'], ['POST', '/api/content/cnt_1/storyboard']]) {
     assert.ok(phoneBlocked(m, p), `${m} ${p}`);
   }
   for (const [m, p] of [['GET', '/api/overview'], ['POST', '/api/assets'], ['POST', '/api/ops/emergency-stop'], ['GET', '/api/secrets'], ['GET', '/api/settings'], ['POST', '/api/content/x/approve'],
-    ['POST', '/api/assets/ast_1/privacy-checked'], ['POST', '/api/jobs/run/research.run'], ['GET', '/api/sources'], ['POST', '/api/content/cnt_1/clips/page'], ['POST', '/api/content/cnt_1/clips/page/preview']]) {
+    ['POST', '/api/assets/ast_1/privacy-checked'], ['POST', '/api/jobs/run/research.run'], ['GET', '/api/sources'], ['POST', '/api/content/cnt_1/clips/page'], ['POST', '/api/content/cnt_1/clips/page/preview'], ['GET', '/api/content/cnt_1/storyboard'], ['POST', '/api/content/cnt_1/storyboard/approve'], ['GET', '/api/content/cnt_1/recording-card']]) {
     assert.ok(!phoneBlocked(m, p), `${m} ${p}`);
   }
   assert.ok(isPhonePublicPath('/pair') && isPhonePublicPath('/css/app.css'));

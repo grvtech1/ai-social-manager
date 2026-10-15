@@ -1,0 +1,73 @@
+// AI Edit before recording (plan stages 1–3): the script's facts against the sources' own words,
+// the Facebook cut, the storyboard (made by a job, approved here) and the recording card.
+import { mediaUrl, ok } from './http.js';
+import { paths } from '../config.js';
+import { currentVersion } from '../content/store.js';
+import { approveStoryboard } from '../content/storyboard-job.js';
+import { evidenceByIds } from '../research/evidence.js';
+import { claimProof, dateConflicts, quoteCardProof } from '../scripting/fact-proof.js';
+import { planFbCut } from '../scripting/fb-cut.js';
+import { recordingCard, recordingCardMarkdown } from '../scripting/recording-card.js';
+import { enqueue } from '../jobs/queue.js';
+import { conflict } from '../core/errors.js';
+import { parseJson } from '../core/util.js';
+
+/** A point as the AI Edit tab shows it: its scene now (it may have been changed by hand) and the storyboard's reason. */
+function pointView(db, pkg, scene, index) {
+  const sb = pkg.storyboard?.scenes.find((x) => x.sceneId === scene.id) ?? null;
+  const b = scene.broll;
+  const kind = scene.visual.type === 'media' || b?.kind === 'recording' ? 'own' : b?.kind === 'page' ? 'page' : b?.kind === 'motion' ? b.motion.type : b?.kind ?? 'face';
+  const asset = b?.kind === 'page' && b.assetId ? db.get('SELECT id, path, original_name, privacy_checked, created_at, meta_json FROM assets WHERE id = ?', b.assetId) : null;
+  return {
+    n: index + 1,
+    sceneId: scene.id,
+    role: scene.role,
+    narration: scene.narration,
+    kind,
+    show: scene.shot === 'cutaway' ? 'full' : scene.layout === 'split' ? 'half' : 'face',
+    storyboard: sb ? { kind: sb.kind, by: sb.by, why: sb.why, notes: sb.notes, changed: sb.kind !== kind } : null,
+    // Every word the page clip draws, beside the lines it highlights.
+    page: asset ? { assetId: asset.id, url: mediaUrl(paths.data, asset.path), name: asset.original_name, privacyChecked: Boolean(asset.privacy_checked), capturedAt: parseJson(asset.meta_json, {}).capturedAt ?? asset.created_at, marks: b.page.marks.map((m) => m.text), stamps: (b.page.stamps ?? []).map((s) => s.text), typing: b.page.type?.text ?? null, click: b.page.click?.text ?? null } : null,
+    motion: b?.kind === 'motion' ? b.motion : null,
+  };
+}
+
+export function registerStoryboard(router, ctx) {
+  const { db, secrets, getSettings } = ctx;
+  const script = (id) => {
+    const version = currentVersion(db, id);
+    if (!version) throw conflict('There is no script yet');
+    return version.package;
+  };
+
+  router.get('/api/content/:id/storyboard', (req, res, { id }) => {
+    const settings = getSettings();
+    const pkg = script(id);
+    const byId = Object.fromEntries(evidenceByIds(db, pkg.sources.map((s) => s.evidenceId).filter(Boolean)).map((e) => [e.id, e]));
+    const job = db.get("SELECT id, status, last_error, result_json, created_at, finished_at FROM jobs WHERE type = 'content.storyboard' AND json_extract(payload_json, '$.contentId') = ? ORDER BY created_at DESC LIMIT 1", id);
+    ok(res, {
+      storyboard: pkg.storyboard ? { madeAt: pkg.storyboard.madeAt, by: pkg.storyboard.by, approvedAt: pkg.storyboard.approvedAt } : null,
+      points: pkg.scenes.map((s, i) => pointView(db, pkg, s, i)),
+      facts: { claims: claimProof(pkg, byId), dates: dateConflicts(pkg, byId), quotes: quoteCardProof(pkg, byId) },
+      claims: pkg.claims.map((c) => ({ id: c.id, text: c.text, type: c.type })),
+      fbCut: planFbCut(pkg),
+      // Which model answers is decided when a storyboard is made (Argon when his key lists it): no call here.
+      ai: { mode: settings.aiEdit.ai, gemini: secrets.has('gemini_api_key'), billed: settings.ai.gemini?.freeTier === false, lastModel: parseJson(job?.result_json, null)?.model ?? null },
+      job: job ? { id: job.id, status: job.status, error: job.last_error, result: parseJson(job.result_json, null), at: job.finished_at ?? job.created_at } : null,
+    });
+  });
+
+  // One storyboard job at a time per video: a second click while it runs returns the same job.
+  router.post('/api/content/:id/storyboard', (req, res, { id }) => {
+    script(id);
+    // He is waiting for it: before the background housekeeping (publishing still goes first).
+    ok(res, enqueue(db, { type: 'content.storyboard', payload: { contentId: id }, idempotencyKey: `storyboard:${id}`, allowRepeat: true, maxAttempts: 1, priority: 5 }), 202);
+  });
+
+  router.post('/api/content/:id/storyboard/approve', (req, res, { id }) => ok(res, approveStoryboard(db, getSettings(), id)));
+
+  router.get('/api/content/:id/recording-card', (req, res, { id }) => {
+    const card = recordingCard(script(id));
+    ok(res, { card, markdown: recordingCardMarkdown(card) });
+  });
+}

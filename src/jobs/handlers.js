@@ -30,6 +30,7 @@ import { findRevisits } from '../research/revisit.js';
 import { regenerateScene } from '../scripting/variants.js';
 import { createMonthlyRecap } from '../research/recap.js';
 import { applyStockPicks, holdIfWaiting } from '../content/presenter-actions.js';
+import { makeStoryboard } from '../content/storyboard-job.js';
 import { autoPickStock } from '../media/stock.js';
 import { coverJob } from '../media/cover-choice.js';
 import { autoDraftImagePosts, makeImagePost, publishImagePostFacebook, publishImagePostInstagram } from '../imageposts/jobs.js';
@@ -87,6 +88,8 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null })
       const picks = await autoPickStock({ db, settings, apiKey: await secrets.get('pexels_api_key'), pkg: currentVersion(db, contentId).package, contentId, fetchImpl: (...a) => fetch(...a), log: ctx.log });
       return applyStockPicks(db, settings, contentId, picks);
     },
+    // AI Edit, stage 2: the storyboard before recording (pages captured one at a time; nothing renders).
+    'content.storyboard': ({ contentId }, ctx) => makeStoryboard({ db, secrets, settings: getSettings(), contentId, jobId: ctx.job.id, log: ctx.log }),
     'content.scene': ({ contentId, sceneId, instructions }, ctx) => regenerateScene({ db, secrets, settings: getSettings(), contentId, sceneId, instructions, jobId: ctx.job.id }),
     'research.revisit': () => findRevisits(db, getSettings()),
     'research.recap': ({ force = false } = {}) => createMonthlyRecap(db, getSettings(), { force }),

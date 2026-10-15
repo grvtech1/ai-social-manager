@@ -6,6 +6,9 @@ import { applyPresenter, presenterMode, setBroll, withDisclosures } from './pres
 import { PRESENTER_MODES, BROLL_KINDS, STUDIO_GRADE_NAMES, motionSchema, pageBrollSchema, validatePackage } from './package-schema.js';
 import { findPhrase } from '../media/page-text.js';
 import { findTarget } from '../media/page-typing.js';
+import { evidenceByIds } from '../research/evidence.js';
+import { quoteFits, sourceText } from '../research/source-words.js';
+import { privateDetail } from '../core/pii.js';
 import { enqueue } from '../jobs/queue.js';
 import { stockCredit } from '../media/stock.js';
 import { conflict, invalid, notFound } from '../core/errors.js';
@@ -33,7 +36,8 @@ export function holdIfWaiting(db, settings, contentId) {
   return wait;
 }
 
-function current(db, contentId) {
+/** The current script of a video that may still change (not approved, scheduled or published). */
+export function editablePackage(db, contentId) {
   const item = getItem(db, contentId);
   if (LOCKED.has(item.state)) throw conflict(`This video is ${item.state}`, 'Edit the script first (that creates a new version to review) if you want to change it.');
   const version = currentVersion(db, contentId);
@@ -41,7 +45,8 @@ function current(db, contentId) {
   return version.package;
 }
 
-function saveAndRender(db, settings, contentId, pkg, note) {
+/** Store `pkg` as a new version and render it, or hold it while his recording is missing. */
+export function saveAndRender(db, settings, contentId, pkg, note) {
   const v = addVersion(db, contentId, pkg, { createdBy: 'owner', note, actor: 'owner' });
   const wait = holdIfWaiting(db, settings, contentId);
   if (wait) return { versionNo: v.version_no, waitingFor: wait };
@@ -63,7 +68,7 @@ export function setPresenter(db, settings, contentId, { mode, assetId = null, fo
   if (assetId) assetOfKind(db, assetId, [PRESENTER_KIND[mode]]);
   if (backdropAssetId) assetOfKind(db, backdropAssetId, ['studio_backdrop']);
   if (mode === 'photo' && !assetId && !settings.presenter.photoAssetId) throw invalid('Upload your photo first (Setup → Presenter, or here)');
-  const pkg = current(db, contentId);
+  const pkg = editablePackage(db, contentId);
   const face = focusY === null || focusY === undefined ? pkg.presenter?.focusY ?? settings.presenter.focusY : Math.min(1, Math.max(0, Number(focusY)));
   // Camera clips: this video's background choice, else the one it had, else the Setup default.
   // Avatar clips: this video's choice or the one it had (a photo avatar keeps its own background).
@@ -83,7 +88,7 @@ export function setSceneClip(db, settings, contentId, { sceneId, kind, assetId =
   if (kind === 'page') throw invalid('A web page clip is set with the lines it highlights (Studio → Layout & media → Real web page)');
   if (kind === 'motion') throw invalid('A motion card is set with what it shows (Studio → Layout & media → Motion card)');
   if (!BROLL_KINDS.includes(kind)) throw invalid('Choose visual, stock, recording or ai');
-  const pkg = current(db, contentId);
+  const pkg = editablePackage(db, contentId);
   const scene = pkg.scenes.find((s) => s.id === sceneId);
   if (!scene) throw notFound('Scene');
   if (scene.visual.type === 'media') throw invalid('This scene already shows your media');
@@ -101,7 +106,7 @@ export function setSceneClip(db, settings, contentId, { sceneId, kind, assetId =
  * there is named now, not discovered in a render). A demo point may show a page: it is real.
  */
 export function setScenePage(db, settings, contentId, { sceneId, assetId, page, show = null }) {
-  const pkg = current(db, contentId);
+  const pkg = editablePackage(db, contentId);
   const scene = pkg.scenes.find((s) => s.id === sceneId);
   if (!scene) throw notFound('Scene');
   if (scene.visual.type === 'media') throw invalid('This scene already shows your media');
@@ -141,13 +146,14 @@ function withShow(pkg, sceneId, show) {
  * closing question), each part on a word he says. `show`: 'half' | 'full' (face-first videos).
  */
 export function setSceneMotion(db, settings, contentId, { sceneId, motion, show = null }) {
-  const pkg = current(db, contentId);
+  const pkg = editablePackage(db, contentId);
   const scene = pkg.scenes.find((s) => s.id === sceneId);
   if (!scene) throw notFound('Scene');
   if (scene.visual.type === 'media') throw invalid('This scene already shows your media');
   const parsed = motionSchema.safeParse(motion ?? {});
   if (!parsed.success) throw invalid(`The motion card is not valid: ${parsed.error.issues.map((i) => `${i.path.join('.')} ${i.message}`).join('; ')}`);
   if (parsed.data.sourceId && !pkg.sources.some((s) => s.id === parsed.data.sourceId)) throw invalid('That source is not in this script');
+  if (parsed.data.type === 'quote') assertQuoted(db, pkg, parsed.data);
   const withClip = setBroll(withShow(pkg, sceneId, show), sceneId, { kind: 'motion', motion: parsed.data });
   const next = withDisclosures(withClip, { stockFootage: stockCredit(db, withClip), syntheticVideo: usesAiClips(withClip) });
   const checked = validatePackage(next);
@@ -155,8 +161,21 @@ export function setSceneMotion(db, settings, contentId, { sceneId, motion, show 
   return saveAndRender(db, settings, contentId, next, `Scene ${pkg.scenes.indexOf(scene) + 1}: motion card (${parsed.data.type})`);
 }
 
+/**
+ * A quote card's words must be its source's, word for word, within one sentence (a question stays a
+ * question), and name no private person's details. A source with no saved text is checked by hand in QC.
+ */
+function assertQuoted(db, pkg, quote) {
+  const pii = privateDetail(`${quote.text} ${quote.who ?? ''}`);
+  if (pii) throw invalid(`The quote card shows a ${pii}: leave it out`);
+  const source = pkg.sources.find((s) => s.id === quote.sourceId);
+  const text = source?.evidenceId ? sourceText(evidenceByIds(db, [source.evidenceId])[0]) : '';
+  const fits = text ? quoteFits(text, quote.text) : { ok: true };
+  if (!fits.ok) throw invalid(fits.reason === 'it is not in the source word for word' ? `Those words are not in ${source.publisher}'s saved text: copy the sentence word for word` : `That quote does not stand alone: ${fits.reason}`);
+}
+
 export function applyStockPicks(db, settings, contentId, picks) {
-  const pkg = current(db, contentId);
+  const pkg = editablePackage(db, contentId);
   let next = pkg;
   for (const [sceneId, assetId] of Object.entries(picks)) next = setBroll(next, sceneId, { kind: 'stock', assetId });
   if (next === pkg) return { picked: 0 };

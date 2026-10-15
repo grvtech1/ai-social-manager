@@ -160,8 +160,15 @@ const PHONE_BLOCKED = [
   [/^\/api\/jobs\/run\/ops\./, 'write'],
   [/^\/api\/assets\/[^/]+$/, 'delete'],
   // Capturing a web page runs a browser on the laptop; pages captured there can be used from the phone.
+  // Making a storyboard captures its pages the same way (looking at it and approving it are fine).
   [/^\/api\/content\/[^/]+\/pages\/capture$/, 'any'],
+  [/^\/api\/content\/[^/]+\/storyboard$/, 'write'],
+  // Transcribing takes sends his recordings' sound to Kaggle (or runs the speech model here).
+  [/^\/api\/content\/[^/]+\/takes\/transcribe$/, 'write'],
 ];
+
+// Jobs only the laptop may start again (POST /api/jobs/:id/retry): the same reasons as above.
+export const LAPTOP_ONLY_JOBS = new Set(['content.storyboard', 'takes.transcribe']);
 export function phoneBlocked(method, pathname) {
   const write = !['GET', 'HEAD'].includes(method);
   return PHONE_BLOCKED.some(([re, kind]) => re.test(pathname) && (kind === 'any' || (kind === 'write' && write) || (kind === 'delete' && method === 'DELETE')));

@@ -1,6 +1,6 @@
 // A motion card as a point's clip (the 15 Oct stage in the app): a big date or number, the rules
-// with the one that was missing, a timeline of dates, what people hand an AI agent, the closing
-// question. Each part can come in on a word you say (else they are spread over the point). Look at
+// with the one that was missing, a timeline of dates, what people hand an AI agent, a source's
+// sentence word for word, the closing question. Each part can come in on a word you say (else they are spread over the point). Look at
 // three frames, then use it: the video renders with it straight away.
 import { api, act, html, modal, mount, toast } from '../lib.js';
 
@@ -9,6 +9,7 @@ const TYPES = [
   ['rules', 'Rules list', 'Rules as a source lists them; mark the one that was missing'],
   ['timeline', 'Timeline', 'Two to four dates, lit as you say them; a bracket for the gap'],
   ['access', 'What AI can reach', 'Tiles round an AI agent; a risky one turns red'],
+  ['quote', 'Quote from a source', 'A sentence of a source, word for word, highlighted as you say it (when its page cannot be shown)'],
   ['end', 'Closing question', 'Your question, the call to comment, the sources under it'],
 ];
 const ICONS = [['mail', 'Email'], ['globe', 'Browser'], ['file-text', 'Files'], ['wallet', 'Card / wallet'], ['message-square', 'Chat'], ['calendar', 'Calendar'], ['camera', 'Camera'], ['image', 'Photos'], ['smartphone', 'Phone'], ['laptop', 'Laptop'], ['users', 'Contacts'], ['key-round', 'Passwords'], ['lock', 'Lock'], ['mic', 'Mic'], ['map', 'Location'], ['shopping-cart', 'Shopping'], ['receipt', 'Bills'], ['bot', 'AI'], ['code', 'Code'], ['server', 'Server'], ['notebook-pen', 'Notes']];
@@ -20,6 +21,7 @@ function blank(type) {
   if (type === 'rules') return { type, title: 'Rules', items: [{ text: '' }, { text: '' }] };
   if (type === 'timeline') return { type, events: [{ date: '', what: '' }, { date: '', what: '' }] };
   if (type === 'access') return { type, title: 'Hum AI ko kya-kya de dete hain', items: [{ label: 'Email', icon: 'mail' }, { label: 'Browser', icon: 'globe' }] };
+  if (type === 'quote') return { type, text: '' };
   return { type: 'end', question: '', cta: 'Comment mein batao' };
 }
 
@@ -115,6 +117,12 @@ export function openMotionPicker(item, d, scene, done) {
             ${addButton('items', LIMITS.access[1], 'Add a tile')}
             <div class="row small"><label class="field"><span>Warning at the end (optional)</span>${textIn('warn.text', spec.warn?.text, 30, 'Information leak')}</label>
               <label class="small">on ${wordSel('warn.word', spec.warn?.word, '— after the tiles —')}</label></div>`;
+        }
+        if (t === 'quote') {
+          return html`<label class="field"><span>The sentence, copied word for word from the source (up to 200 letters)</span><textarea data-k="text" maxlength="200" rows="3">${spec.text ?? ''}</textarea></label>
+            <div class="grid g2"><label class="field"><span>Who said it (optional)</span>${textIn('who', spec.who, 60, 'Police spokesperson')}</label>
+            <label class="field"><span>Comes in on the word</span>${wordSel('word', spec.word, '— at the start —')}</label></div>
+            <p class="small muted">Choose its source below: the card names it, and the words are checked against that source's saved text.</p>`;
         }
         return html`<label class="field"><span>Your question (put *one word* in stars to colour it)</span>${textIn('question', spec.question, 90, 'Aap AI ko apne *email* ka access doge?')}</label>
           <div class="grid g2"><label class="field"><span>Call to comment (optional)</span>${textIn('cta', spec.cta, 40)}</label>

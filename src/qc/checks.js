@@ -1,9 +1,11 @@
 // Quality control. Each check returns {id, group, label, status: pass|warn|fail|manual, detail, fix}.
 // fail blocks approval; warn and manual must be explicitly acknowledged by the reviewer.
 import fs from 'node:fs';
-import { validatePackage } from '../content/package-schema.js';
+import { motionTexts, validatePackage } from '../content/package-schema.js';
 import { hoursBetween, parseJson } from '../core/util.js';
 import { recordingCheck } from './recording.js';
+import { proofChecks } from '../scripting/fact-proof.js';
+import { PRIVATE_DETAILS } from '../core/pii.js';
 import { isFastStart, audioStats, silences } from '../media/ffmpeg.js';
 
 const check = (id, group, label, status, detail, fix = null) => ({ id, group, label, status, detail, fix });
@@ -21,14 +23,15 @@ const SECRET_PATTERNS = [
   [/\bAKIA[0-9A-Z]{16}\b/, 'AWS key'],
   [/\bgh[pousr]_[A-Za-z0-9]{20,}/, 'GitHub token'],
   [/\b(ya29\.|EAA|IGQV|IGAA)[A-Za-z0-9._-]{20,}/, 'access token'],
-  [/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/, 'email address'],
-  [/(\+91[\s-]?)?\b[6-9]\d{9}\b/, 'phone number'],
-  [/\b\d{4}\s?\d{4}\s?\d{4}\b/, 'Aadhaar-like number'],
+  ...PRIVATE_DETAILS,
 ];
+
+/** The words a point's clip draws on screen: a card's texts, a page's stamps, typing and button. */
+const brollTexts = (b) => (b?.kind === 'motion' ? motionTexts(b.motion) : b?.kind === 'page' ? [...(b.page.stamps ?? []).map((s) => s.text), b.page.type?.text, b.page.click?.text, b.page.click?.stamp?.text, b.page.chip].filter(Boolean) : []);
 
 function allText(pkg) {
   return [
-    ...pkg.scenes.flatMap((s) => [s.narration, JSON.stringify(s.visual)]),
+    ...pkg.scenes.flatMap((s) => [s.narration, JSON.stringify(s.visual), ...brollTexts(s.broll)]),
     ...pkg.hooks.map((h) => h.text),
     pkg.cover.text,
     pkg.platforms.youtube.title,
@@ -85,6 +88,9 @@ export function contentChecks(pkg, { settings, evidence = [], now = new Date() }
   } else {
     out.push(check('sources.fresh', 'Accuracy', 'Sources still hold', 'pass', 'Evergreen topic; no source flagged.'));
   }
+
+  // Figures and dates in the sources' own words, sources agreeing on dates, quote cards word for word.
+  out.push(...proofChecks(pkg, evidence, check));
 
   const unverified = pkg.sources.filter((s) => !s.verifiedAt && pkg.claims.some((c) => c.type !== 'advice' && c.sourceIds.includes(s.id)));
   out.push(unverified.length ? check('sources.verified', 'Accuracy', 'Sources confirmed by a person', 'manual', `Open and confirm these support the claims: ${unverified.map((s) => `${s.id} ${s.url}`).join(' ; ')}`, 'Tick after you have read them.') : check('sources.verified', 'Accuracy', 'Sources confirmed', 'pass', pkg.sources.length ? 'A person confirmed the cited wording on the live page (dates under Sources).' : 'No sources needed (advice only).'));

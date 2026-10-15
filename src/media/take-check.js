@@ -1,6 +1,7 @@
 // A test take, checked before the real one. Records of a few seconds are measured straight from
 // the file (no cut-out model, no render): lens haze, the light on you against the room behind
-// you, how loud your voice is and how quiet the room is, and how the phone was set up. The
+// you, your shirt against the wall, how loud your voice is and how quiet the room is, and how the
+// phone was set up. The
 // thresholds and the advice are the ones QC uses after a render (src/qc/recording.js).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -12,6 +13,7 @@ import { levelSpread, levelWindows } from './silence.js';
 import { displaySize } from './split.js';
 import { activeArea } from './active-area.js';
 import { recordingAdvice } from '../qc/recording.js';
+import { measureShirtWall, shirtWallAdvice } from './shirt-wall.js';
 
 export const TAKE = Object.freeze({ maxLongSide: 1920, minLongSide: 1280, minFps: 24, maxFps: 60, minSeconds: 3, maxSeconds: 120 });
 // Every decode stops here even when a file claims to be shorter (a small file can hold hours of sound).
@@ -92,11 +94,13 @@ export async function measureTake(file) {
     const failed = settled.find((s) => s.status === 'rejected');
     if (failed) throw failed.reason;
     const [dark, light, voice] = settled.map((s) => s.value);
+    // The shirt against the wall is advice only: a picture it cannot read is not a failed check.
+    const shirtWall = await measureShirtWall(file, work).catch(() => null);
     // Black bars (a phone used as a webcam): only the picture inside them counts. Advice only.
     const bars = await activeArea(file).catch(() => null);
     return {
       width, height, ...(bars ? { bars: { w: bars.w, h: bars.h } } : {}), fps: clipFps(video), seconds: Number(info.format?.duration), codec: video.codec_name ?? null,
-      sizeMb: Math.round(fs.statSync(file).size / 1e5) / 10, hasAudio, dark: Number.isFinite(dark) ? dark : null, ...light,
+      sizeMb: Math.round(fs.statSync(file).size / 1e5) / 10, hasAudio, dark: Number.isFinite(dark) ? dark : null, ...light, shirtWall,
       ...(voice ?? { rawLufs: null, speechDb: null, floorDb: null }),
     };
   } finally {
@@ -112,7 +116,7 @@ export function clearTakeLeftovers() {
   return left.length;
 }
 
-const ORDER = ['bars', 'upright', 'no_sound', 'overload', 'unmeasured', 'haze', 'backlight', 'quiet', 'noise', 'size', 'fps', 'low_res', 'short'];
+const ORDER = ['bars', 'upright', 'no_sound', 'overload', 'unmeasured', 'haze', 'backlight', 'quiet', 'noise', 'shirt_wall', 'size', 'fps', 'low_res', 'short'];
 
 /**
  * Good to record, or what to change first: { ok, advice: [{ id, issue, fix }], measured }.
@@ -144,11 +148,13 @@ export function takeVerdict(m, { setup = true } = {}) {
     if (m.seconds < TAKE.minSeconds) out.push({ id: 'short', issue: 'the test take is shorter than 3 seconds', fix: 'Record about 5 seconds and say a line out loud, the way you will in the video.' });
   }
   out.push(...recordingAdvice(m));
+  const shirt = shirtWallAdvice(m.shirtWall);
+  if (shirt) out.push(shirt);
   const advice = out.sort((a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id));
   const round = (v) => (Number.isFinite(v) ? Math.round(v) : null);
   return {
     ok: advice.length === 0,
     advice,
-    measured: { width: m.width, height: m.height, fps: round(m.fps), seconds: Number.isFinite(m.seconds) ? Math.round(m.seconds * 10) / 10 : null, sizeMb: m.sizeMb ?? null, dark: round(m.dark), youLuma: round(m.youLuma), roomLuma: round(m.roomLuma), voiceLufs: round(m.rawLufs), truePeakDbfs: Number.isFinite(m.truePeakDbfs) ? Math.round(m.truePeakDbfs * 10) / 10 : null, voiceOverRoomDb: Number.isFinite(m.speechDb) && Number.isFinite(m.floorDb) ? round(m.speechDb - m.floorDb) : null },
+    measured: { width: m.width, height: m.height, fps: round(m.fps), seconds: Number.isFinite(m.seconds) ? Math.round(m.seconds * 10) / 10 : null, sizeMb: m.sizeMb ?? null, dark: round(m.dark), youLuma: round(m.youLuma), roomLuma: round(m.roomLuma), voiceLufs: round(m.rawLufs), truePeakDbfs: Number.isFinite(m.truePeakDbfs) ? Math.round(m.truePeakDbfs * 10) / 10 : null, voiceOverRoomDb: Number.isFinite(m.speechDb) && Number.isFinite(m.floorDb) ? round(m.speechDb - m.floorDb) : null, shirtWallDe: Number.isFinite(m.shirtWall?.de) ? round(m.shirtWall.de) : null },
   };
 }
