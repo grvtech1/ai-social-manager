@@ -6,6 +6,7 @@ import { api, act, html, mount, toast, badge, fmtDate, modal } from '../lib.js';
 import { openPagePicker } from './page-broll.js';
 import { openMotionPicker } from './motion-card.js';
 import { openTeleprompter } from './teleprompter.js';
+import { mountTakes } from './studio-takes.js';
 
 const KIND = { face: 'Your face', page: 'Real page', quote: 'Quote card', big: 'Big value', rules: 'Rules list', timeline: 'Timeline', access: 'Access map', end: 'Closing question', own: 'Your recording', stock: 'Stock clip', ai: 'AI clip' };
 const SHOW = { half: 'half screen', full: 'full screen', face: 'your face' };
@@ -99,7 +100,10 @@ export async function mountAiEdit(body, d, refresh, stillShown = () => true) {
     ${sb.points.some((p) => p.kind === 'quote') ? html`<p class="small muted">Read each quote card too: it shows a source's words as they are (no private person's name, email or phone number may be in them).</p>` : ''}
     ${sb.points.map((p) => pointHtml(p, running))}
     <h3>4 · Recording</h3>
-    <div class="row"><button class="btn" data-card type="button">Recording card</button><button class="btn" data-shots type="button" title="One line at a time at the top of the laptop screen, right under the phone">Teleprompter, shot by shot</button></div>`);
+    <div class="row"><button class="btn" data-card type="button">Recording card</button><button class="btn" data-shots type="button" title="One line at a time at the top of the laptop screen, right under the phone">Teleprompter, shot by shot</button></div>
+    <h3>5 · Takes</h3>
+    <div data-takes><p class="small muted">Loading the takes…</p></div>`);
+  mountTakes(body.querySelector('[data-takes]'), d, refresh).catch((err) => { if (stillShown()) mount(body.querySelector('[data-takes]'), html`<div class="alert danger small"><span>The takes could not be shown: ${err.message}</span></div>`); });
 
   const $ = (sel) => body.querySelector(sel);
   $('[name=aiEdit]').onchange = (e) => act(e.target, async () => {

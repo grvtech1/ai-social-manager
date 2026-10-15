@@ -41,6 +41,8 @@ const ASSET_KINDS = {
   // Presenter: your photo, your camera clip, or an AI avatar clip made from your photo.
   presenter_photo: { exts: ['.png', '.jpg', '.jpeg'], max: 25e6 },
   presenter_video: { exts: ['.mp4', '.mov', '.webm'], max: 600e6 },
+  // A take for AI Edit (one shot, or several attempts in one file): joined into the camera clip later.
+  take_video: { exts: ['.mp4', '.mov', '.webm'], max: 600e6 },
   avatar_video: { exts: ['.mp4', '.mov', '.webm'], max: 600e6 },
   // A clip you generated (e.g. Google Veo in Flow): used as labelled B-roll, never as a demo.
   ai_video: { exts: ['.mp4', '.mov', '.webm'], max: 300e6 },
@@ -50,7 +52,7 @@ const ASSET_KINDS = {
   creator_cutout: { exts: ['.png'], max: 25e6 },
 };
 const GENERATED = new Set(['generated_image', 'ai_video']);
-const LIKENESS = new Set(['presenter_photo', 'presenter_video', 'avatar_video', 'creator_cutout']);
+const LIKENESS = new Set(['presenter_photo', 'presenter_video', 'avatar_video', 'take_video', 'creator_cutout']);
 
 /** "cx,cy,h": where the face is in a cut-out (its centre and forehead-to-chin height, in the picture's pixels). */
 function faceBox(value) {
@@ -295,7 +297,7 @@ export function registerContent(router, ctx) {
         throw err;
       }
     }
-    if (['screen_recording', 'audio_narration', 'music', 'presenter_video', 'avatar_video', 'ai_video'].includes(q.kind)) {
+    if (['screen_recording', 'audio_narration', 'music', 'presenter_video', 'avatar_video', 'take_video', 'ai_video'].includes(q.kind)) {
       let info;
       try {
         info = await probe(file);

@@ -1,0 +1,107 @@
+// His takes (AI Edit plan, stage 4) in the Studio: the takes with their transcripts, transcribing
+// them, the plan of which part of which take each point uses — he can switch a point to another
+// attempt, leave out or keep what he added, and leave out a part of a take (a call, a mistake) —
+// and the join into the video's camera clip. The jobs are in src/content/takes-job.js.
+import { mediaUrl, ok, readJson } from './http.js';
+import { paths } from '../config.js';
+import { addVersion, currentVersion } from '../content/store.js';
+import { editablePackage } from '../content/presenter-actions.js';
+import { TAKE_KIND, takesOf } from '../content/takes-job.js';
+import { savedTranscript } from '../media/transcript.js';
+import { enqueue } from '../jobs/queue.js';
+import { cloudConfigured } from '../cloud/batches.js';
+import { conflict, invalid, notFound } from '../core/errors.js';
+import { parseJson } from '../core/util.js';
+
+const MAX_EXCLUDE = 10;
+const sameRun = (a, b) => Math.abs(a.start - b.start) < 1e-3 && Math.abs(a.end - b.end) < 1e-3;
+
+/** A take as the Studio shows it: no path on this PC. */
+const takeView = (t) => {
+  const tr = savedTranscript(t);
+  return {
+    id: t.id, name: t.original_name, url: mediaUrl(paths.data, t.path), createdAt: t.created_at,
+    seconds: t.meta.takeLook?.seconds ?? null, clipped: Boolean(t.meta.takeLook?.clipped), measured: Boolean(t.meta.takeLook),
+    transcript: tr ? { words: tr.words.length, source: tr.provenance.source, text: tr.text.slice(0, 400) } : null,
+    exclude: t.meta.exclude ?? [],
+  };
+};
+
+/** A point of the plan with one of its attempts (the chosen one or an alternative) made the chosen one. */
+export function switchAttempt(point, use) {
+  const all = [{ takeId: point.takeId, start: point.start, end: point.end, score: point.score, added: [...point.added, ...point.drop] }, ...point.alternatives];
+  const chosen = all.find((a) => a.takeId === use.takeId && Math.abs(a.start - use.start) < 1e-3 && Math.abs(a.end - use.end) < 1e-3);
+  if (!chosen) throw invalid('That attempt is not one of this point\'s');
+  return { ...point, takeId: chosen.takeId, start: chosen.start, end: chosen.end, score: chosen.score, why: 'Chosen by you.', added: chosen.added, drop: [], alternatives: all.filter((a) => a !== chosen) };
+}
+
+/** A point with the runs he added split into the ones to leave out (`drop`) and the ones kept. */
+export function dropRuns(point, drop) {
+  const runs = [...point.added, ...point.drop];
+  if (drop.some((d) => !runs.some((r) => sameRun(r, d)))) throw invalid('That is not a part he added on this point');
+  return { ...point, added: runs.filter((r) => !drop.some((d) => sameRun(r, d))), drop: runs.filter((r) => drop.some((d) => sameRun(r, d))) };
+}
+
+export function registerTakes(router, ctx) {
+  const { db, secrets, getSettings } = ctx;
+  const jobOf = (type, id) => db.get('SELECT id, status, last_error, result_json, finished_at, created_at FROM jobs WHERE type = ? AND json_extract(payload_json, \'$.contentId\') = ? ORDER BY created_at DESC LIMIT 1', type, id);
+
+  router.get('/api/content/:id/takes', (req, res, { id }) => {
+    const version = currentVersion(db, id);
+    if (!version) throw conflict('There is no script yet');
+    const pkg = version.package;
+    const presenter = pkg.presenter?.assetId ? db.get('SELECT id, meta_json FROM assets WHERE id = ?', pkg.presenter.assetId) : null;
+    const joined = presenter ? parseJson(presenter.meta_json, {}).joinedFrom ?? null : null;
+    const jobs = Object.fromEntries(['takes.transcribe', 'takes.plan', 'takes.join'].map((t) => {
+      const j = jobOf(t, id);
+      return [t.slice(6), j ? { status: j.status, error: j.last_error, result: parseJson(j.result_json, null), at: j.finished_at ?? j.created_at } : null];
+    }));
+    ok(res, {
+      takes: takesOf(db, id).map(takeView),
+      plan: pkg.takePlan ?? null,
+      lines: pkg.scenes.map((s, i) => ({ n: i + 1, sceneId: s.id, role: s.role, narration: s.narration })),
+      joined: joined ? { assetId: presenter.id, madeAt: joined.madeAt, parts: joined.segments.length } : null,
+      jobs,
+      kaggle: cloudConfigured(getSettings(), secrets),
+    });
+  });
+
+  // One job of each kind at a time per video: a second click while one runs returns the same job.
+  for (const [route, type] of [['transcribe', 'takes.transcribe'], ['plan', 'takes.plan'], ['join', 'takes.join']]) {
+    router.post(`/api/content/:id/takes/${route}`, (req, res, { id }) => {
+      editablePackage(db, id);
+      if (type !== 'takes.join' && !takesOf(db, id).length) throw invalid('Upload your takes first');
+      ok(res, enqueue(db, { type, payload: { contentId: id }, idempotencyKey: `${type}:${id}`, allowRepeat: true, maxAttempts: 1 }), 202);
+    });
+  }
+
+  // He changes one point: another attempt, or which of the words he added stay.
+  router.put('/api/content/:id/takes/plan/:sceneId', async (req, res, { id, sceneId }) => {
+    const pkg = editablePackage(db, id);
+    if (!pkg.takePlan) throw invalid('Plan the takes first');
+    const b = await readJson(req);
+    const point = pkg.takePlan.points.find((p) => p.sceneId === sceneId);
+    if (!point) throw notFound('Point');
+    let next = point;
+    if (b.use) next = switchAttempt(next, { takeId: String(b.use.takeId ?? ''), start: Number(b.use.start), end: Number(b.use.end) });
+    if (Array.isArray(b.drop)) next = dropRuns(next, b.drop.slice(0, 10).map((d) => ({ start: Number(d.start), end: Number(d.end) })));
+    const plan = { ...pkg.takePlan, points: pkg.takePlan.points.map((p) => (p.sceneId === sceneId ? next : p)) };
+    const v = addVersion(db, id, { ...pkg, takePlan: plan }, { createdBy: 'owner', note: `Takes: point ${pkg.scenes.findIndex((s) => s.id === sceneId) + 1} changed`, actor: 'owner' });
+    ok(res, { versionNo: v.version_no, point: next });
+  });
+
+  // A part of a take never to use (a phone call, a mistake): seconds on the take's own clock.
+  router.put('/api/assets/:id/exclude', async (req, res, { id }) => {
+    const a = db.get('SELECT * FROM assets WHERE id = ?', id);
+    if (!a || a.kind !== TAKE_KIND) throw notFound('Take');
+    const b = await readJson(req);
+    const meta = parseJson(a.meta_json, {});
+    const length = meta.takeLook?.seconds ?? Infinity;
+    const ranges = (Array.isArray(b.ranges) ? b.ranges : []).map((r) => ({ from: Number(r.from), to: Number(r.to) }));
+    if (ranges.length > MAX_EXCLUDE) throw invalid(`At most ${MAX_EXCLUDE} parts to leave out`);
+    if (ranges.some((r) => !(r.from >= 0) || !(r.to > r.from) || r.to > length + 0.5)) throw invalid('A part to leave out runs from a time to a later one, inside the take');
+    db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ ...meta, exclude: ranges }), id);
+    db.audit('owner', 'take.exclude', id, { ranges: ranges.length });
+    ok(res, { id, exclude: ranges });
+  });
+}

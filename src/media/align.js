@@ -25,7 +25,8 @@ function editDistance(a, b) {
   return dp[a.length][b.length];
 }
 
-function similar(a, b) {
+/** Two words as compared: the same, one the start of the other (4+ letters), or one or two letters apart. */
+export function similar(a, b) {
   if (!a || !b) return false;
   if (a === b) return true;
   if (a.length >= 4 && b.length >= 4 && (a.startsWith(b) || b.startsWith(a))) return true;

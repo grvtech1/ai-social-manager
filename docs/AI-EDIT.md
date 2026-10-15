@@ -2,8 +2,8 @@
 
 The edit is planned before you record, not after (the AI Edit plan, `AI-PopUp-review/87-PLAN`): the
 AI makes decisions, the app's engine makes the pixels, machine checks run after every step, and you
-approve. This page covers what is built: **before recording** (stages 1–3). Joining the takes,
-the one-button build, the review editor and learning from your decisions come next.
+approve. This page covers what is built: **before recording** (stages 1–3) and **joining your
+takes** (stage 4).
 
 Studio → a video → **AI Edit** (the tab opens by itself until the video is rendered).
 
@@ -113,6 +113,38 @@ background change cannot tell them apart afterwards.
 Not built yet: whether your eyes are on the lens or on the script (it needs a face-landmark model;
 for now the teleprompter keeps the line next to the lens).
 
+## 5 · Takes: the best parts of your recordings, joined
+
+Record with the phone's own camera app — each shot on its own, two takes each (several attempts in
+one file are fine too) — and add the files under **AI Edit → Takes** (tick that they are you).
+
+1. **Transcribe.** With the cloud on (Setup → Cloud, your Kaggle token): Whisper large-v3 on a free Kaggle T4, the
+   script as its prompt (so Hinglish comes back as Hindi plus English words), romanised here. Only
+   the sound goes up (16 kHz mono), as a private dataset; the dataset and the notebook are deleted
+   afterwards and the deletion is checked (the tab warns if it could not be confirmed). With the
+   cloud off, this PC's speech engine transcribes (Deepgram when you set it up, else Whisper base —
+   weaker on Hinglish). Each take's look (a tiny grey picture of its middle) and sound (clipped or
+   not) are measured too.
+2. **Choose the best takes.** Every attempt at every point is found in every take — a false start
+   ("Claude ne police ko… sorry") does not count, a misheard first or last word right next to the
+   line stays in — and scored from the words alone: all of the line said (55 %), finished (10 %), no
+   filler, repeat, restart or lost thread (20 %), a natural pace (10 %), clean sound (5 %). The best
+   attempts are chosen **for the whole video together**: a cut between two takes costs a little
+   (more the more the takes differ in framing and light), so it stays in one take unless another is
+   clearly better. Then the free Gemini (your AI Edit choice; never on a billed key) may pick
+   between a point's best three attempts and say which words you added beyond the script should go —
+   **on the transcripts only, never your face or voice**. Its answer is checked; without it the
+   machine's choice stands and your added words are kept.
+3. **Check and change.** Each point plays exactly the chosen part (the video player starts and stops
+   there). Switch a point to another attempt; keep or leave out each run of words you added; leave
+   out a part of a take for good (a phone call, a mistake: "leave out from … to … s").
+4. **Join.** The parts are cut **never inside a word** — from just before the first word (0.12 s)
+   to a breath after the last (0.2 s), on the video's frames — read with an exact seek, turned
+   upright, filled to 1080×1920 at 30 fps (an HDR phone take is tone-mapped to SDR), faded over 12 ms
+   at every cut, and joined. The joined clip, with its transcript moved to its own clock, becomes the
+   video's camera clip: the render then does the jump cuts, captions and background as for one
+   recording.
+
 ## Code and tests
 
 | Part | File | Tests |
@@ -128,6 +160,12 @@ for now the teleprompter keeps the line next to the lens).
 | API | `src/web/api-storyboard.js` | `test/storyboard-api.test.js` |
 | Laptop-only jobs (storyboard; takes transcription) | `src/web/phone.js` `LAPTOP_ONLY_JOBS`, retry in `api-core.js` | `test/laptop-only-jobs.test.js` |
 | Studio tab, teleprompter shot mode | `public/js/views/studio-aiedit.js`, `teleprompter.js` | browser smoke check |
+| Takes: attempts and their scores (transcript only) | `src/media/takes.js` | `test/takes.test.js` |
+| Takes chosen together, cuts between words, the joined words | `src/media/take-choice.js` | `test/takes.test.js` |
+| A take's look and sound; the join (exact seeks, HDR to SDR, 12 ms fades) | `src/media/take-measure.js`, `src/media/assemble.js` | `test/assemble.test.js` |
+| Transcribing on Kaggle (sound only, cleanup checked) | `src/cloud/asr-kaggle.js`, `src/cloud/kaggle-cleanup.js` (CLI: `scripts/creator/transcribe.mjs`) | `test/takes-job.test.js` |
+| Takes plan (AI review on transcripts) and jobs `takes.transcribe` / `takes.plan` / `takes.join` | `src/content/take-plan.js`, `src/content/takes-job.js` | `test/takes-job.test.js` |
+| Takes API and section | `src/web/api-takes.js`, `public/js/views/studio-takes.js` | `test/api-takes.test.js`, browser smoke check |
 
 The phone may look at the storyboard and approve it; making one runs a browser on the laptop, so it
 starts from the laptop only (like a page capture) — also when an old storyboard job is retried.

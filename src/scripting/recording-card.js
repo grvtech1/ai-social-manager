@@ -11,7 +11,7 @@ import { planFbCut, pointSeconds } from './fb-cut.js';
 
 // The 15 Oct shoot's lessons (PLAYBOOK §14–15), in the order they are set up.
 export const CHECKLIST = Object.freeze([
-  { id: 'phone', text: 'Phone upright on a stand at eye height, main camera, 1080p at 30 or 60 fps, lens wiped.' },
+  { id: 'phone', text: 'Phone upright on a stand at eye height, main camera, 1080p at 30 or 60 fps, HDR video off, lens wiped.' },
   { id: 'prompter', text: 'The teleprompter on the laptop right under the phone (Studio → AI Edit → Teleprompter, shot by shot): your eyes stay near the lens.' },
   { id: 'light', text: 'Light in front of you (a window or a lamp), never behind you.' },
   { id: 'quiet', text: 'Fan and AC off, door shut: your voice must be far above the room (on 15 Oct the fan was only 18 dB under it).' },

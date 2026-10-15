@@ -133,6 +133,26 @@ export const storyboardSchema = z.object({
 export const motionTexts = (m) => [m.kicker, m.value, m.sub, m.title, m.question, m.cta, m.text, m.who, m.chip,
   ...(m.items ?? []).flatMap((it) => [it.text, it.tag, it.label]), ...(m.events ?? []).flatMap((e) => [e.date, e.what]), m.gap?.text, m.warn?.text].filter(Boolean);
 
+// The plan for joining his takes (AI Edit plan, stage 4; src/content/take-plan.js): for each point the
+// part of a take it uses (seconds on that take's clock), the words he added that stay or go, and the
+// other attempts he may switch to. takeId null: no take has the point.
+const runSchema = z.object({ start: z.number().min(0), end: z.number().min(0), text: z.string().max(200) });
+export const takePlanSchema = z.object({
+  madeAt: z.string().max(40),
+  by: z.string().max(120),
+  points: z.array(z.object({
+    sceneId: z.string().max(40),
+    takeId: z.string().max(60).nullable(),
+    start: z.number().min(0),
+    end: z.number().min(0),
+    score: z.number().min(0).max(1),
+    why: z.string().max(200),
+    added: z.array(runSchema).max(10),
+    drop: z.array(runSchema).max(10),
+    alternatives: z.array(z.object({ takeId: z.string().max(60), start: z.number().min(0), end: z.number().min(0), score: z.number().min(0).max(1), added: z.array(runSchema).max(10) })).max(3),
+  })).max(12),
+});
+
 /** Every spoken word a motion card waits for, with where it sits in the card (for messages). */
 export function motionWords(m) {
   if (!m) return [];
@@ -332,6 +352,7 @@ export const packageSchema = z.object({
   }),
   presenter: presenterSchema.optional(),
   storyboard: storyboardSchema.optional(),
+  takePlan: takePlanSchema.optional(),
   timeSensitive: z.boolean(),
   // A monthly recap covers the whole month, so its sources may be up to RECAP_MAX_DAYS old.
   recap: z.boolean().optional(),

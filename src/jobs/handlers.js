@@ -31,6 +31,7 @@ import { regenerateScene } from '../scripting/variants.js';
 import { createMonthlyRecap } from '../research/recap.js';
 import { applyStockPicks, holdIfWaiting } from '../content/presenter-actions.js';
 import { makeStoryboard } from '../content/storyboard-job.js';
+import { joinPlannedTakes, planJoins, transcribeTakes } from '../content/takes-job.js';
 import { autoPickStock } from '../media/stock.js';
 import { coverJob } from '../media/cover-choice.js';
 import { autoDraftImagePosts, makeImagePost, publishImagePostFacebook, publishImagePostInstagram } from '../imageposts/jobs.js';
@@ -90,6 +91,10 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null })
     },
     // AI Edit, stage 2: the storyboard before recording (pages captured one at a time; nothing renders).
     'content.storyboard': ({ contentId }, ctx) => makeStoryboard({ db, secrets, settings: getSettings(), contentId, jobId: ctx.job.id, log: ctx.log }),
+    // AI Edit, stage 4: his takes transcribed (Kaggle: only the sound goes up), planned, joined into the camera clip.
+    'takes.transcribe': ({ contentId }, ctx) => transcribeTakes({ db, secrets, settings: getSettings(), contentId, log: ctx.log, heartbeat: ctx.heartbeat }),
+    'takes.plan': ({ contentId }, ctx) => planJoins({ db, secrets, settings: getSettings(), contentId, jobId: ctx.job.id, log: ctx.log }),
+    'takes.join': ({ contentId }, ctx) => joinPlannedTakes({ db, settings: getSettings(), contentId, log: ctx.log }),
     'content.scene': ({ contentId, sceneId, instructions }, ctx) => regenerateScene({ db, secrets, settings: getSettings(), contentId, sceneId, instructions, jobId: ctx.job.id }),
     'research.revisit': () => findRevisits(db, getSettings()),
     'research.recap': ({ force = false } = {}) => createMonthlyRecap(db, getSettings(), { force }),
