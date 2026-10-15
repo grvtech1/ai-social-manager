@@ -43,6 +43,21 @@ export function pauseThreshold(spread, integratedLufs) {
   return Number.isFinite(integratedLufs) ? Math.min(-30, Math.max(-55, integratedLufs - 18)) : -40;
 }
 
+/**
+ * The loudness through a moving median of `width` windows (a new array). In a noisy room a lone
+ * 50 ms spike inside a pause broke it into crumbs too short to count, and no jump cut was made
+ * (15 Oct); a lone quiet window inside a word is smoothed away the same way.
+ */
+export function steadyLevels(levels, width = 3) {
+  const half = Math.floor(width / 2);
+  const last = levels.length - 1;
+  // The first and last windows repeat at the ends, so the median there is never pulled by one side.
+  return levels.map((_, i) => {
+    const near = Array.from({ length: 2 * half + 1 }, (_, k) => levels[Math.min(last, Math.max(0, i - half + k))]).sort((a, b) => a - b);
+    return near[half];
+  });
+}
+
 /** Runs of windows under `thresholdDb` lasting at least `minSeconds`, as [[start, end], ...]. */
 export function quietRuns(levels, thresholdDb, total, minSeconds) {
   const runs = [];
@@ -66,7 +81,7 @@ export function quietRuns(levels, thresholdDb, total, minSeconds) {
  */
 export async function detectPauses(wav, total, { minSeconds = 0.2 } = {}) {
   const [{ integratedLufs }, levels] = await Promise.all([audioStats(wav), levelWindows(wav)]);
-  return quietRuns(levels, pauseThreshold(levelSpread(levels), integratedLufs), total, minSeconds);
+  return quietRuns(steadyLevels(levels), pauseThreshold(levelSpread(levels), integratedLufs), total, minSeconds);
 }
 
 /**
