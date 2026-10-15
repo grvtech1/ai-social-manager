@@ -175,7 +175,7 @@ export function registerContent(router, ctx) {
     const next = nextStep(context);
     const workflow = productionWorkflow(context);
     // Screens of the latest render still waiting for your privacy tick (ticked here, on the video).
-    const privacyPending = (detail.render?.assets ?? []).filter((a) => ['screenshot', 'screen_recording'].includes(a.kind) && a.assetId)
+    const privacyPending = (detail.render?.assets ?? []).filter((a) => ['screenshot', 'screen_recording', 'page_still'].includes(a.kind) && a.assetId)
       .map((a) => db.get('SELECT id, original_name, path, privacy_checked FROM assets WHERE id = ?', a.assetId)).filter((a) => a && !a.privacy_checked)
       .map((a) => ({ id: a.id, name: a.original_name, url: mediaUrl(paths.data, a.path) }));
     ok(res, { ...detail, estimate, unfinished, next, workflow, recordingNeeded, reviewRequired, privacyPending });

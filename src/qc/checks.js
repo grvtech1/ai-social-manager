@@ -312,8 +312,20 @@ export async function renderChecks(render, { settings }) {
   else if (musicBad) out.push(check('assets.rights', 'Rights', 'Music licensed for every destination', 'fail', `"${music.name}" is not licensed for all target platforms.`, 'Use music licensed for each platform you publish to.'));
   else out.push(check('assets.rights', 'Rights', 'Every asset has recorded usage rights', 'pass', assets.map((x) => `${x.name} (${x.usage_rights})`).join('; ')));
 
-  const unchecked = assets.filter((x) => ['screenshot', 'screen_recording'].includes(x.kind) && !x.privacy_checked);
-  out.push(unchecked.length ? check('privacy.media', 'Privacy', 'Screens show no private information', 'fail', `Not yet privacy-checked: ${unchecked.map((x) => x.name).join(', ')}.`, 'Open each one and look for names, emails, tokens, tabs and notifications; then press "I checked it" next to it, just below.') : check('privacy.media', 'Privacy', 'Screens show no private information', 'pass', assets.some((x) => ['screenshot', 'screen_recording'].includes(x.kind)) ? 'All screen media marked as privacy-checked.' : 'No screen captures used.'));
+  // Captured web pages too: photos, emails and phone numbers are hidden automatically, but a name
+  // or a private detail only a person can see still needs his look.
+  const unchecked = assets.filter((x) => ['screenshot', 'screen_recording', 'page_still'].includes(x.kind) && !x.privacy_checked);
+  out.push(unchecked.length ? check('privacy.media', 'Privacy', 'Screens show no private information', 'fail', `Not yet privacy-checked: ${unchecked.map((x) => x.name).join(', ')}.`, 'Open each one and look for names, emails, tokens, tabs and notifications; then press "I checked it" next to it, just below.') : check('privacy.media', 'Privacy', 'Screens show no private information', 'pass', assets.some((x) => ['screenshot', 'screen_recording', 'page_still'].includes(x.kind)) ? 'All screen media marked as privacy-checked.' : 'No screen captures used.'));
+
+  // Real web pages: every highlight was found on the captured page (a missing one is simply not shown).
+  const pageNotes = timings.pageNotes ?? [];
+  if (pageNotes.length) out.push(check('pages.highlights', 'Video', 'Page highlights are on their pages', 'warn', pageNotes.map((n) => `${sceneLabel(timings, n.sceneId)}: not on the page: ${n.missing.map((m) => `"${m}"`).join(', ')}`).join('; '), 'In Layout & media → Real web page, choose the line on the page itself (click its first and last word), or capture the page again.'));
+  else if (assets.some((x) => x.kind === 'page_still')) out.push(check('pages.highlights', 'Video', 'Page highlights are on their pages', 'pass', 'Every highlighted line was found on its captured page.'));
+
+  // Motion cards: every line fitted its card (one that did not is drawn smaller, or cut).
+  const motionNotes = timings.motionNotes ?? [];
+  if (motionNotes.length) out.push(check('motion.fit', 'Video', 'Motion cards fit their text', 'warn', motionNotes.map((n) => `${sceneLabel(timings, n.sceneId)}: ${n.notes.join('; ')}`).join(' · '), 'Shorten the line in Layout & media → Motion card (the preview shows the card), or show the point full screen.'));
+  else if ((timings.scenes ?? []).some((x) => x.clip === 'motion')) out.push(check('motion.fit', 'Video', 'Motion cards fit their text', 'pass', 'Every line fitted its motion card.'));
 
   const voice = assets.find((x) => x.kind === 'tts_voice');
   const recNotes = timings.recordingNotes ?? [];

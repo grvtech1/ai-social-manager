@@ -51,6 +51,14 @@ In **Presenter & clips**, choose **My camera clip** and the **Studio** backgroun
 | **Brighter and warmer** | A dim, cool-looking recording; inspect highlights before using it. |
 | **Clear and match** | An optional haze correction inferred from raised dark levels, plus a studio tone/colour/lighting grade. It can affect genuine light shadows too; studio matching still changes the recording when no haze is detected. |
 
+**Your own studio photo** (e.g. a bookshelf): upload it as the backdrop. It is softened like a
+phone's depth of field, then brought to the light of the room you really recorded in: where it
+meets you it gets the brightness and most of the colour of your wall (measured in a band around
+you), a little less saturation and a fine moving grain, so the edge of the cut-out sits in it like
+one picture. Only the photo changes; your own pixels stay as recorded, and the designed-studio
+light match of *Clear and match* is not applied over a photo. Choose a photo with light similar to
+your room: a dark photo behind a light wall was the 9 Oct halo problem.
+
 Changing the profile or brand backdrop invalidates the studio cache. Render and watch the exact
 new version before approving it. The compositor exports SDR Rec.709; HDR input needs an SDR
 export first. A background cut-out cannot recover lost focus, remove glasses reflections or
@@ -78,11 +86,21 @@ anyone else.
   descriptions credit "Stock video: Pexels (pexels.com) — videographer names". Stock is never
   allowed on a demo scene.
 - **Screen recording**: your real demo, labelled "Real screen recording".
+- **Real web page**: the page the point talks about, captured once, its lines highlighted as you
+  say them, stamps and the source named; optionally a re-creation of text typed into its form and
+  a button pressed (tagged "Re-creation"). See [PAGE-BROLL.md](PAGE-BROLL.md).
+- **Motion card**: an animated card when there is no page to show — a big date, the rules with the
+  one that was missing, a timeline, what AI can reach, the closing question — each part on a word
+  you say. See [MOTION-CARDS.md](MOTION-CARDS.md).
 
 ## Layout
 Presenter height 820 px of 1920 (Setup → Presenter), clip half below, one-line captions on the seam,
 the progress bar runs along the seam, key clip content stays above the platform buttons. The cover
 is your face plus the cover text.
+
+In face-first videos the layout changes slide (0.4 s, eased), as in a hand edit: a split point's
+clip half rises from the bottom while your frame moves up into the top window (back-to-back split
+points stay split), and a full-screen page or AI clip rises over your face and slides down to leave.
 
 ## Human-first: your voice, your face, your words (added 2026-10-02)
 

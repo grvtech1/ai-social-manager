@@ -3,7 +3,9 @@
 // is waiting for one of your recordings, in which case it waits instead of failing.
 import { addVersion, currentVersion, getItem } from './store.js';
 import { applyPresenter, presenterMode, setBroll, withDisclosures } from './presenter.js';
-import { PRESENTER_MODES, BROLL_KINDS, STUDIO_GRADE_NAMES } from './package-schema.js';
+import { PRESENTER_MODES, BROLL_KINDS, STUDIO_GRADE_NAMES, motionSchema, pageBrollSchema, validatePackage } from './package-schema.js';
+import { findPhrase } from '../media/page-text.js';
+import { findTarget } from '../media/page-typing.js';
 import { enqueue } from '../jobs/queue.js';
 import { stockCredit } from '../media/stock.js';
 import { conflict, invalid, notFound } from '../core/errors.js';
@@ -78,6 +80,8 @@ const CLIP_ASSET_KIND = { stock: 'stock_video', recording: 'screen_recording', a
 export const usesAiClips = (pkg) => pkg.scenes.some((s) => s.broll?.kind === 'ai' && s.broll.assetId);
 
 export function setSceneClip(db, settings, contentId, { sceneId, kind, assetId = null, prompt = null }) {
+  if (kind === 'page') throw invalid('A web page clip is set with the lines it highlights (Studio → Layout & media → Real web page)');
+  if (kind === 'motion') throw invalid('A motion card is set with what it shows (Studio → Layout & media → Motion card)');
   if (!BROLL_KINDS.includes(kind)) throw invalid('Choose visual, stock, recording or ai');
   const pkg = current(db, contentId);
   const scene = pkg.scenes.find((s) => s.id === sceneId);
@@ -89,6 +93,66 @@ export function setSceneClip(db, settings, contentId, { sceneId, kind, assetId =
   // Realistic AI video is labelled on screen (render) and on both platforms (these flags).
   const next = withDisclosures(withClip, { stockFootage: stockCredit(db, withClip), syntheticVideo: usesAiClips(withClip) });
   return saveAndRender(db, settings, contentId, next, `Scene ${pkg.scenes.indexOf(scene) + 1}: ${kind === 'ai' ? 'AI' : kind} clip`);
+}
+
+/**
+ * A real web page as the scene's clip: a captured page ('page_still') and what it shows. Every
+ * highlight must be on the captured page (checked against its word map, so a line that is not
+ * there is named now, not discovered in a render). A demo point may show a page: it is real.
+ */
+export function setScenePage(db, settings, contentId, { sceneId, assetId, page, show = null }) {
+  const pkg = current(db, contentId);
+  const scene = pkg.scenes.find((s) => s.id === sceneId);
+  if (!scene) throw notFound('Scene');
+  if (scene.visual.type === 'media') throw invalid('This scene already shows your media');
+  const asset = assetOfKind(db, assetId, ['page_still']);
+  const parsed = pageBrollSchema.safeParse(page ?? {});
+  if (!parsed.success) throw invalid(`The page clip is not valid: ${parsed.error.issues.map((i) => `${i.path.join('.')} ${i.message}`).join('; ')}`);
+  const spec = parsed.data;
+  if (!spec.marks.length && !spec.stamps.length && !spec.type && !spec.click) throw invalid('Choose at least one line of the page to highlight');
+  const meta = parseJson(asset.meta_json, null);
+  if (!meta?.words) throw invalid('That page was captured without its words — capture it again');
+  const missing = spec.marks.filter((m) => !findPhrase(meta.words, m.text, { near: m.near ?? null }));
+  if (missing.length) throw invalid(`These lines are not on the page: ${missing.map((m) => `"${m.text}"`).join(', ')} — choose them on the page (click the first and last word)`);
+  if (spec.type && !meta.fields?.[spec.type.field]) throw invalid('That form field is not on the captured page — choose the field on the page');
+  if (spec.click && !findTarget(meta, spec.click.text)) throw invalid(`"${spec.click.text}" is not on the page — choose the button on the page`);
+  if (spec.sourceId && !pkg.sources.some((s) => s.id === spec.sourceId)) throw invalid('That source is not in this script');
+  // Face-first videos: half (you on top, the page below) or full screen (the page over your face).
+  const withClip = setBroll(withShow(pkg, sceneId, show), sceneId, { kind: 'page', assetId, page: spec });
+  const next = withDisclosures(withClip, { stockFootage: stockCredit(db, withClip), syntheticVideo: usesAiClips(withClip) });
+  const checked = validatePackage(next);
+  if (!checked.ok) throw invalid(`The page clip does not fit this point: ${checked.issues.map((i) => i.message).join('; ')}`);
+  return saveAndRender(db, settings, contentId, next, `Scene ${pkg.scenes.indexOf(scene) + 1}: real web page`);
+}
+
+/** Where a point's clip plays in a face-first video: 'full' (a cutaway over your face) or 'half' (you on top). */
+function withShow(pkg, sceneId, show) {
+  if (show === null) return pkg;
+  if (!['half', 'full'].includes(show)) throw invalid('Show it on half the screen or full screen');
+  return { ...pkg, scenes: pkg.scenes.map((s) => {
+    if (s.id !== sceneId) return s;
+    const { shot: _s, layout: _l, ...rest } = s;
+    return show === 'full' ? { ...rest, layout: 'face', shot: 'cutaway' } : { ...rest, layout: 'split' };
+  }) };
+}
+
+/**
+ * Use a motion card as the point's clip (a big date, the rules, a timeline, an access chart, the
+ * closing question), each part on a word he says. `show`: 'half' | 'full' (face-first videos).
+ */
+export function setSceneMotion(db, settings, contentId, { sceneId, motion, show = null }) {
+  const pkg = current(db, contentId);
+  const scene = pkg.scenes.find((s) => s.id === sceneId);
+  if (!scene) throw notFound('Scene');
+  if (scene.visual.type === 'media') throw invalid('This scene already shows your media');
+  const parsed = motionSchema.safeParse(motion ?? {});
+  if (!parsed.success) throw invalid(`The motion card is not valid: ${parsed.error.issues.map((i) => `${i.path.join('.')} ${i.message}`).join('; ')}`);
+  if (parsed.data.sourceId && !pkg.sources.some((s) => s.id === parsed.data.sourceId)) throw invalid('That source is not in this script');
+  const withClip = setBroll(withShow(pkg, sceneId, show), sceneId, { kind: 'motion', motion: parsed.data });
+  const next = withDisclosures(withClip, { stockFootage: stockCredit(db, withClip), syntheticVideo: usesAiClips(withClip) });
+  const checked = validatePackage(next);
+  if (!checked.ok) throw invalid(`The motion card does not fit this point: ${checked.issues.map((i) => i.message).join('; ')}`);
+  return saveAndRender(db, settings, contentId, next, `Scene ${pkg.scenes.indexOf(scene) + 1}: motion card (${parsed.data.type})`);
 }
 
 export function applyStockPicks(db, settings, contentId, picks) {

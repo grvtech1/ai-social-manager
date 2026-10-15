@@ -1,6 +1,8 @@
 // Studio → Layout & media, and Record voice (in the browser, with the script on screen).
 import { api, apiUpload, act, html, modal, mount, field, toast, badge } from '../lib.js';
 import { openVeoClip } from './veo.js';
+import { openPagePicker } from './page-broll.js';
+import { openMotionPicker } from './motion-card.js';
 import { checkTake, recordSample, verdictHtml, SAMPLE_SECONDS } from './take-check.js';
 import { prompterLines, styleLabel } from './teleprompter.js';
 
@@ -111,13 +113,13 @@ export async function openPresenter(item, refresh) {
     </div>
     <button class="btn primary" data-save-presenter type="button">Save presenter</button>
     <h3>Per point: what plays besides you</h3>
-    <p class="small muted">Face-first videos show a stock or AI clip full screen while you keep talking; split videos show it in the bottom half. AI clips (Google Veo) are always tagged "AI-generated" and labelled on both platforms.</p>
+    <p class="small muted">Face-first videos show a stock or AI clip full screen while you keep talking; split videos show it in the bottom half. AI clips (Google Veo) are always tagged "AI-generated" and labelled on both platforms. A real web page (a news report, the source itself) shows the lines you say highlighted as you say them.</p>
     ${d.stockKey ? html`<button class="btn" data-auto type="button">Auto-pick stock clips for hook &amp; context scenes</button>` : html`<p class="small muted">Free stock clips need a Pexels API key (pexels.com/api → Setup → Secrets).</p>`}
     <div class="table-wrap"><table><thead><tr><th>#</th><th>Scene</th><th>Plays</th><th></th></tr></thead><tbody>
     ${d.scenes.map((s, i) => html`<tr><td>${i + 1}</td><td class="small"><span class="badge">${s.role}</span> ${s.onScreen}<div class="help">${s.narration}</div></td>
-      <td>${s.clip === 'media' ? html`<span class="small">its own media</span>` : html`<select data-clip="${s.id}">${[['visual', 'Animated visual'], ['stock', 'Stock clip'], ['recording', 'Screen recording'], ['ai', 'AI clip (Veo)']].map(([v, l]) => html`<option value="${v}" ${v === s.clip ? 'selected' : ''}>${l}</option>`)}</select>
-        ${s.clipAsset ? html`<div class="help"><a href="${s.clipAsset.url}" target="_blank" rel="noopener">${s.clipAsset.original_name}</a>${s.clipAsset.attribution ? ` — ${s.clipAsset.attribution}` : ''}${s.clip === 'ai' ? ' — AI-generated' : ''}</div>` : ''}`}</td>
-      <td>${s.clip === 'media' ? '' : html`<button class="btn sm" data-stock="${s.id}" data-q="${s.suggestedQuery}" type="button" ${d.stockKey ? '' : 'disabled'}>Find stock…</button>${s.role === 'demo' || (s.role === 'hook' && ['camera', 'avatar'].includes(mode)) ? '' : html` <button class="btn sm" data-veo="${s.id}" type="button">Veo…</button>`}`}</td></tr>`)}
+      <td>${s.clip === 'media' ? html`<span class="small">its own media</span>` : html`<select data-clip="${s.id}">${[['visual', 'Animated visual'], ['stock', 'Stock clip'], ['recording', 'Screen recording'], ['page', 'Real web page'], ['motion', 'Motion card'], ['ai', 'AI clip (Veo)']].map(([v, l]) => html`<option value="${v}" ${v === s.clip ? 'selected' : ''}>${l}</option>`)}</select>
+        ${s.clipAsset ? html`<div class="help"><a href="${s.clipAsset.url}" target="_blank" rel="noopener">${s.clipAsset.original_name}</a>${s.clipAsset.attribution ? ` — ${s.clipAsset.attribution}` : ''}${s.clip === 'ai' ? ' — AI-generated' : ''}${s.clip === 'page' ? ` — ${s.page?.marks?.length ?? 0} highlight(s)${s.layout === 'face' ? ', full screen' : ''}` : ''}</div>` : ''}`}</td>
+      <td>${s.clip === 'media' ? '' : html`<button class="btn sm" data-page="${s.id}" type="button">Web page…</button> <button class="btn sm" data-motion="${s.id}" type="button">Motion…</button> <button class="btn sm" data-stock="${s.id}" data-q="${s.suggestedQuery}" type="button" ${d.stockKey ? '' : 'disabled'}>Find stock…</button>${s.role === 'demo' || (s.role === 'hook' && ['camera', 'avatar'].includes(mode)) ? '' : html` <button class="btn sm" data-veo="${s.id}" type="button">Veo…</button>`}`}</td></tr>`)}
     </tbody></table></div>`.toString(), {
     wide: true,
     onMount: (root) => {
@@ -178,6 +180,14 @@ export async function openPresenter(item, refresh) {
           const scene = d.scenes.find((s) => s.id === sel.dataset.clip);
           const reopen = () => { close(); return refresh(); };
           // Stock and AI clips are picked in their own window first; nothing is saved yet.
+          if (kind === 'page') {
+            sel.value = scene.clip;
+            return openPagePicker(item, d, scene, reopen);
+          }
+          if (kind === 'motion') {
+            sel.value = scene.clip;
+            return openMotionPicker(item, d, scene, reopen);
+          }
           if (kind === 'stock' || kind === 'ai') {
             sel.value = scene.clip;
             if (kind === 'stock') return openStockPicker(item, scene.id, scene.suggestedQuery, reopen);
@@ -197,6 +207,12 @@ export async function openPresenter(item, refresh) {
       });
       root.querySelectorAll('[data-stock]').forEach((b) => {
         b.onclick = () => openStockPicker(item, b.dataset.stock, b.dataset.q, () => { close(); return refresh(); });
+      });
+      root.querySelectorAll('[data-page]').forEach((b) => {
+        b.onclick = () => openPagePicker(item, d, d.scenes.find((s) => s.id === b.dataset.page), () => { close(); return refresh(); });
+      });
+      root.querySelectorAll('[data-motion]').forEach((b) => {
+        b.onclick = () => openMotionPicker(item, d, d.scenes.find((s) => s.id === b.dataset.motion), () => { close(); return refresh(); });
       });
       root.querySelectorAll('[data-veo]').forEach((b) => {
         b.onclick = () => openVeoClip(item, d, d.scenes.find((s) => s.id === b.dataset.veo), () => { close(); return refresh(); });

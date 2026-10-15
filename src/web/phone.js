@@ -159,6 +159,8 @@ const PHONE_BLOCKED = [
   [/^\/api\/ops\/(restore|shutdown|backup)(\/|$)/, 'write'],
   [/^\/api\/jobs\/run\/ops\./, 'write'],
   [/^\/api\/assets\/[^/]+$/, 'delete'],
+  // Capturing a web page runs a browser on the laptop; pages captured there can be used from the phone.
+  [/^\/api\/content\/[^/]+\/pages\/capture$/, 'any'],
 ];
 export function phoneBlocked(method, pathname) {
   const write = !['GET', 'HEAD'].includes(method);

@@ -21,6 +21,7 @@ import { createQuickTunnel } from './publishing/quick-tunnel.js';
 import { createGuard, createRouter, fail, readBody, send, serveFile, SECURITY_HEADERS } from './web/http.js';
 import { newSessionKey, safeEqual, sessionCookie } from './web/session.js';
 import { clearTakeLeftovers } from './media/take-check.js';
+import { clearBrowserLeftovers } from './media/cdp.js';
 import { registerCore } from './web/api-core.js';
 import { registerContent } from './web/api-content.js';
 import { registerGrowth } from './web/api-growth.js';
@@ -140,6 +141,10 @@ async function main() {
   } catch (err) {
     log.warn('could not clear old test-take files', { error: err.message });
   }
+  // A page capture cut short by a stop leaves its browser profile in data/tmp (the browser itself
+  // exits with the app: it runs on a pipe the app holds).
+  const browserLeftovers = clearBrowserLeftovers();
+  if (browserLeftovers) log.info(`removed ${browserLeftovers} browser profile(s) left by an interrupted page capture`);
   const guard = createGuard({ port: PORT, csrfToken, sessionKey, phone: { host: phoneHost.host, check: phoneAccess.check } });
   // Tailscale may start after the app (or be set up later): look for the phone name once the app
   // listens and every few minutes; the forwarding is switched on only while the app runs.

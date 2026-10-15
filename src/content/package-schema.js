@@ -40,14 +40,100 @@ export const visualSchema = z.discriminatedUnion('type', [
 // What plays for one scene besides the presenter. Default: the scene's own animated visual.
 // Stock clips are illustrative; recordings are real demos; "ai" is a clip you generated (e.g.
 // Google Veo in Flow), always labelled as AI on screen and on both platforms.
-export const BROLL_KINDS = ['visual', 'stock', 'recording', 'ai'];
+// "page" is a real web page (a still captured with every word on it, src/media/page-capture.js):
+// the lines he talks about are highlighted as he says them, with optional stamps ("Spam folder").
+// "motion" is an animated card (src/media/motion-cards.js): a big date, the rules with the one that
+// was missing, a timeline, what people hand an AI agent, the closing question; each part on its word.
+export const BROLL_KINDS = ['visual', 'stock', 'recording', 'ai', 'page', 'motion'];
 // A full Veo shot brief (shot, timing, camera, light, continuity, keep-out, sound) runs ~1,300 characters.
 export const AI_PROMPT_MAX = 2000;
+export const PAGE_STAMP_KINDS = ['ok', 'no', 'warn'];
+// What a page clip shows: lines of the captured page to highlight (each optionally started on a
+// word he says, else spread over the point), stamps after a highlight, the source label, and what
+// is hidden (photos on the page; form fields the live page filled in, such as today's date).
+// Optionally a re-creation of what a source says was done on the page (tagged "Re-creation" on
+// screen): `type` puts text into one of its form fields (by its number in the capture), `click`
+// presses a button (by its label), with a stamp beside it ("Submitted").
+export const pageBrollSchema = z.object({
+  sourceId: z.string().regex(/^s\d{1,2}$/).optional(),
+  marks: z.array(z.object({
+    text: z.string().trim().min(2).max(300),
+    word: z.string().trim().min(1).max(40).optional(),
+    // Which occurrence, when the line is on the page more than once: the word index chosen on the still.
+    near: z.number().int().min(0).max(20000).optional(),
+    // "box": a glowing box round it instead of the highlighter (a button or a link: "Submit a Tip").
+    style: z.enum(['marker', 'box']).optional(),
+  })).max(4).default([]),
+  stamps: z.array(z.object({
+    text: z.string().trim().min(1).max(28),
+    kind: z.enum(PAGE_STAMP_KINDS).default('ok'),
+    word: z.string().trim().min(1).max(40).optional(),
+    mark: z.number().int().min(0).max(3).optional(),
+  })).max(2).default([]),
+  type: z.object({
+    field: z.number().int().min(0).max(199),
+    text: z.string().trim().min(2).max(400),
+    word: z.string().trim().min(1).max(40).optional(),
+  }).optional(),
+  click: z.object({
+    text: z.string().trim().min(1).max(60),
+    word: z.string().trim().min(1).max(40).optional(),
+    stamp: z.object({ text: z.string().trim().min(1).max(28), kind: z.enum(PAGE_STAMP_KINDS).default('warn') }).optional(),
+  }).optional(),
+  chip: z.string().trim().max(60).optional(),
+  blurImages: z.boolean().default(true),
+  coverFields: z.boolean().default(true),
+  blur: z.array(z.string().trim().min(2).max(200)).max(6).optional(),
+});
+// Icons a motion card's "access" tiles may show (lucide names in src/imageposts/icons.js).
+export const MOTION_ICONS = ['mail', 'globe', 'file-text', 'wallet', 'message-square', 'calendar', 'camera', 'image', 'smartphone', 'laptop', 'users', 'user', 'key-round', 'lock', 'mic', 'map', 'shopping-cart', 'receipt', 'bot', 'code', 'server', 'notebook-pen'];
+const said = z.string().trim().min(1).max(40).optional();
+const motionCommon = { sourceId: z.string().regex(/^s\d{1,2}$/).optional(), chip: z.string().trim().max(60).optional() };
+export const motionSchema = z.discriminatedUnion('type', [
+  // A big statement: "18 July", "2 mahine", "₹1 lakh".
+  z.object({ type: z.literal('big'), kicker: z.string().trim().max(40).optional(), value: z.string().trim().min(1).max(24), sub: z.string().trim().max(80).optional(), word: said, ...motionCommon }),
+  // Rules as a source lists them; the one that was missing arrives dashed, its tag ("Likha hi nahi tha") with a buzz.
+  z.object({ type: z.literal('rules'), title: z.string().trim().min(1).max(40), items: z.array(z.object({
+    text: z.string().trim().min(2).max(40), word: said, missing: z.boolean().default(false), tag: z.string().trim().max(24).optional(), tagWord: said,
+  })).min(2).max(5), ...motionCommon }),
+  // Dates on a line, lit as he says them; a bracket shows the gap between two of them.
+  z.object({ type: z.literal('timeline'), events: z.array(z.object({ date: z.string().trim().min(1).max(16), what: z.string().trim().min(1).max(40), word: said })).min(2).max(4),
+    gap: z.object({ from: z.number().int().min(0).max(3), to: z.number().int().min(1).max(3), text: z.string().trim().min(1).max(20), word: said }).optional(), ...motionCommon }),
+  // What people hand an AI agent: tiles light as he names them, a risky one turns red, a warning last.
+  z.object({ type: z.literal('access'), title: z.string().trim().min(1).max(40), items: z.array(z.object({
+    label: z.string().trim().min(1).max(16), icon: z.enum(MOTION_ICONS), word: said, hot: z.boolean().default(false), hotWord: said,
+  })).min(2).max(6), warn: z.object({ text: z.string().trim().min(1).max(30), word: said }).optional(), ...motionCommon }),
+  // The closing question (a *word* in the accent colour) and the call to comment; the sources named under it.
+  z.object({ type: z.literal('end'), question: z.string().trim().min(2).max(90), cta: z.string().trim().max(40).optional(), word: said, ...motionCommon }),
+]).superRefine((m, ctx) => {
+  if (m.type === 'timeline' && m.gap && !(m.gap.from < m.gap.to && m.gap.to < m.events.length)) ctx.addIssue({ code: 'custom', path: ['gap'], message: 'The bracket joins two of the dates, the earlier one first' });
+});
+
+/** Every spoken word a motion card waits for, with where it sits in the card (for messages). */
+export function motionWords(m) {
+  if (!m) return [];
+  const out = [];
+  const add = (word, path) => { if (word) out.push({ word, path }); };
+  add(m.word, ['word']);
+  (m.items ?? []).forEach((it, i) => { add(it.word, ['items', i, 'word']); add(it.tagWord, ['items', i, 'tagWord']); add(it.hotWord, ['items', i, 'hotWord']); });
+  (m.events ?? []).forEach((e, i) => add(e.word, ['events', i, 'word']));
+  add(m.gap?.word, ['gap', 'word']);
+  add(m.warn?.word, ['warn', 'word']);
+  return out;
+}
+
 export const brollSchema = z.object({
   kind: z.enum(BROLL_KINDS),
   assetId: z.string().max(60).optional(),
   // AI clips: the prompt the clip was made from (provenance).
   prompt: z.string().max(AI_PROMPT_MAX).optional(),
+  page: pageBrollSchema.optional(),
+  motion: motionSchema.optional(),
+}).superRefine((b, ctx) => {
+  if (b.kind === 'motion' && !b.motion) ctx.addIssue({ code: 'custom', path: ['motion'], message: 'A motion card needs what it shows' });
+  if (b.kind !== 'page') return;
+  if (!b.assetId) ctx.addIssue({ code: 'custom', path: ['assetId'], message: 'A page clip needs its captured page' });
+  if (!b.page || (!b.page.marks.length && !b.page.stamps.length && !b.page.type && !b.page.click)) ctx.addIssue({ code: 'custom', path: ['page'], message: 'A page clip needs at least one line to highlight (or a stamp, typing or a click)' });
 });
 
 // A word-timed pop-up ("beat"): `text` appears on screen the moment the narration says `word`.
@@ -96,6 +182,23 @@ export const sceneSchema = z.object({
       ctx.addIssue({ code: 'custom', path: ['beats', i, 'word'], message: `"${b.word}" is not in this point's narration: a pop-up appears on a word you say` });
     }
   });
+  // A page highlight, stamp, typing or click starts on a word he says.
+  const page = scene.broll?.kind === 'page' ? scene.broll.page : null;
+  const onWord = (word, path) => {
+    if (word && !cueWords(word).split(' ').every((w) => said.has(w))) {
+      ctx.addIssue({ code: 'custom', path: ['broll', 'page', ...path, 'word'], message: `"${word}" is not in this point's narration: a page highlight starts on a word you say` });
+    }
+  };
+  for (const [list, key] of [[page?.marks ?? [], 'marks'], [page?.stamps ?? [], 'stamps']]) list.forEach((m, i) => onWord(m.word, [key, i]));
+  onWord(page?.type?.word, ['type']);
+  onWord(page?.click?.word, ['click']);
+  // A motion card's parts come in on words he says too.
+  const motion = scene.broll?.kind === 'motion' ? scene.broll.motion : null;
+  for (const { word, path } of motionWords(motion)) {
+    if (!cueWords(word).split(' ').every((w) => said.has(w))) {
+      ctx.addIssue({ code: 'custom', path: ['broll', 'motion', ...path], message: `"${word}" is not in this point's narration: a motion card's part comes in on a word you say` });
+    }
+  }
 });
 
 /** The words of a narration or a delivery cue, without marks or punctuation (for comparing them). */

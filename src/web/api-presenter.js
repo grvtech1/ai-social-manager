@@ -4,17 +4,28 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { readJson, ok, mediaUrl, sniffMedia, streamToFile } from './http.js';
 import { measureTake, takeVerdict } from '../media/take-check.js';
-import { newId, safeFilename } from '../core/util.js';
+import { newId, parseJson, safeFilename } from '../core/util.js';
 import { paths } from '../config.js';
 import { currentVersion } from '../content/store.js';
-import { PRESENTER_KIND, setPresenter, setSceneClip, waitingFor, hasOwnNarration } from '../content/presenter-actions.js';
+import { PRESENTER_KIND, setPresenter, setSceneClip, setSceneMotion, setScenePage, waitingFor, hasOwnNarration } from '../content/presenter-actions.js';
+import { setBroll } from '../content/presenter.js';
+import { capturePageAsset } from '../media/page-capture.js';
+import { pageFrameFor, renderPageStills } from '../media/page-motion.js';
+import { renderMotionStills } from '../media/motion-cards.js';
+import { chooseLayout, motionSpecFor, pageSpecFor, sceneLayouts } from '../media/render.js';
 import { downloadStock, searchStock, sceneQuery } from '../media/stock.js';
 import { VEO_SETTINGS, veoPrompt } from '../content/veo-prompt.js';
-import { AI_PROMPT_MAX } from '../content/package-schema.js';
+import { AI_PROMPT_MAX, motionSchema, pageBrollSchema } from '../content/package-schema.js';
 import { enqueue } from '../jobs/queue.js';
-import { AppError, conflict, invalid } from '../core/errors.js';
+import { AppError, conflict, invalid, notFound } from '../core/errors.js';
 
 const withUrl = (a) => (a ? { ...a, url: mediaUrl(paths.data, a.path) } : null);
+// A captured page as the Studio needs it: no path on this PC, no word map (its own route sends that).
+const pageAsset = (a) => (a ? { id: a.id, kind: a.kind, original_name: a.original_name, url: mediaUrl(paths.data, a.path), privacy_checked: a.privacy_checked, content_id: a.content_id, created_at: a.created_at } : null);
+// Content ids made by this app (one is used in a folder name below).
+const CONTENT_ID = /^[a-z]+_[A-Za-z0-9_-]+$/;
+// What the Studio shows about a captured page (the word map itself is fetched separately).
+const pageSummary = (meta) => ({ title: meta.title ?? '', url: meta.finalUrl ?? meta.url ?? '', capturedAt: meta.capturedAt ?? null, words: (meta.words ?? []).length, truncated: Boolean(meta.truncated), hidden: { pii: (meta.pii ?? []).length, photos: (meta.images ?? []).length, filledFields: (meta.fields ?? []).filter((f) => f[5]).length } });
 // Where you make the clips (your Google AI Pro plan: Veo 3.1 Quality in Flow, Fast in Gemini).
 const FLOW_URL = 'https://labs.google/fx/tools/flow';
 
@@ -28,6 +39,8 @@ export function registerPresenter(router, ctx) {
   const searches = [];
   // One test take is checked at a time (each runs several FFmpeg processes).
   let checking = false;
+  // One page preview at a time: each decodes the whole capture in this process.
+  let previewing = false;
 
   // A test take, checked before the real one: nothing is saved and no render starts.
   router.post('/api/recording/check', async (req, res, p, url) => {
@@ -73,14 +86,19 @@ export function registerPresenter(router, ctx) {
         id: s.id, role: s.role, narration: s.narration, visualType: s.visual.type,
         onScreen: s.visual.headline ?? s.visual.heading ?? s.visual.value ?? s.visual.label ?? '',
         clip: s.visual.type === 'media' ? 'media' : s.broll?.kind ?? 'visual',
-        clipAsset: withUrl(s.broll?.assetId ? db.get('SELECT * FROM assets WHERE id = ?', s.broll.assetId) : null),
+        clipAsset: (s.broll?.kind === 'page' ? pageAsset : withUrl)(s.broll?.assetId ? db.get('SELECT * FROM assets WHERE id = ?', s.broll.assetId) : null),
+        ...(s.broll?.kind === 'page' ? { page: s.broll.page } : {}),
+        ...(s.broll?.kind === 'motion' ? { motion: s.broll.motion } : {}),
+        layout: s.layout ?? null,
+        shot: s.shot ?? null,
         suggestedQuery: sceneQuery(s, pkg),
         // The prompt to paste into Veo (Flow / Gemini app): the one the clip was made from, the
         // scene's own written prompt, or a starting template.
         veoPrompt: s.broll?.kind === 'ai' && s.broll.prompt ? s.broll.prompt : veoPrompt(s, pkg),
       })),
       veo: { settings: VEO_SETTINGS, flowUrl: FLOW_URL },
-      files: { photo: files([PRESENTER_KIND.photo]), camera: files([PRESENTER_KIND.camera]), avatar: files([PRESENTER_KIND.avatar]), recordings: files(['screen_recording']), stock: files(['stock_video']), ai: files(['ai_video']) },
+      sources: pkg.sources.map((s) => ({ id: s.id, publisher: s.publisher, title: s.title, url: s.url })),
+      files: { photo: files([PRESENTER_KIND.photo]), camera: files([PRESENTER_KIND.camera]), avatar: files([PRESENTER_KIND.avatar]), recordings: files(['screen_recording']), stock: files(['stock_video']), ai: files(['ai_video']), pages: files(['page_still']).map(({ url: _u, ...a }) => pageAsset(a)) },
       stockKey: secrets.has('pexels_api_key'),
     });
   });
@@ -94,6 +112,114 @@ export function registerPresenter(router, ctx) {
     const b = await readJson(req);
     ok(res, setSceneClip(db, getSettings(), id, { sceneId: String(b.sceneId ?? ''), kind: String(b.kind ?? ''), assetId: b.assetId || null, prompt: b.prompt ? String(b.prompt).slice(0, AI_PROMPT_MAX) : null }));
   });
+
+  // ---- Real web pages (page B-roll) ----
+
+  // Capture a page for this video: one of the script's sources (by id), or a web address.
+  router.post('/api/content/:id/pages/capture', async (req, res, { id }) => {
+    const b = await readJson(req);
+    const version = currentVersion(db, id);
+    if (!version) throw conflict('There is no script yet');
+    const source = b.sourceId ? version.package.sources.find((s) => s.id === String(b.sourceId)) : null;
+    if (b.sourceId && !source) throw invalid('That source is not in this script');
+    const url = source?.url ?? String(b.url ?? '').trim();
+    if (!/^https?:\/\//i.test(url) || url.length > 500) throw invalid('Give the page\'s full web address (https://…)');
+    const top = b.top ? String(b.top).trim().slice(0, 200) : null;
+    const asset = await capturePageAsset({ db, url, contentId: id, publisher: source?.publisher ?? null, top, log: (m) => log.info(m) });
+    const meta = parseJson(asset.meta_json, {});
+    ok(res, { asset: pageAsset(asset), page: pageSummary(meta) }, 201);
+  });
+
+  // A captured page's words and boxes (to choose lines on it by clicking).
+  router.get('/api/assets/:id/page', (req, res, { id }) => {
+    const a = db.get('SELECT * FROM assets WHERE id = ?', id);
+    if (!a || a.kind !== 'page_still') throw notFound('Captured page');
+    const meta = parseJson(a.meta_json, {});
+    // Form fields and buttons: to choose where a re-creation types and what it presses.
+    ok(res, { asset: pageAsset(a), page: pageSummary(meta), words: meta.words ?? [], blocks: meta.blocks ?? [], css: meta.css, scale: meta.scale, fields: meta.fields ?? [], buttons: meta.buttons ?? [], blurred: { pii: meta.pii ?? [], images: meta.images ?? [], fields: (meta.fields ?? []).filter((f) => f[5]) } });
+  });
+
+  // Use a captured page as the scene's clip, with the lines it highlights.
+  router.post('/api/content/:id/clips/page', async (req, res, { id }) => {
+    const b = await readJson(req);
+    ok(res, setScenePage(db, getSettings(), id, { sceneId: String(b.sceneId ?? ''), assetId: String(b.assetId ?? ''), page: b.page ?? {}, show: b.show ? String(b.show) : null }));
+  });
+
+  // A look before saving: three frames of the page clip (or motion card) as it will play in this video.
+  const onePreview = (make) => async (req, res, { id }) => {
+    if (!CONTENT_ID.test(id)) throw notFound('Content');
+    if (previewing) throw new AppError('busy', 'A preview is already being made: wait a few seconds', { status: 429 });
+    previewing = true;
+    try {
+      await make(req, res, id);
+    } finally {
+      previewing = false;
+    }
+  };
+  router.post('/api/content/:id/clips/page/preview', onePreview((req, res, id) => pagePreview(req, res, id)));
+  router.post('/api/content/:id/clips/motion/preview', onePreview((req, res, id) => motionPreview(req, res, id)));
+
+  // Use a motion card as the scene's clip.
+  router.post('/api/content/:id/clips/motion', async (req, res, { id }) => {
+    const b = await readJson(req);
+    ok(res, setSceneMotion(db, getSettings(), id, { sceneId: String(b.sceneId ?? ''), motion: b.motion ?? {}, show: b.show ? String(b.show) : null }));
+  });
+
+  /**
+   * Where a preview of point `sceneId` with `broll` plays and for how long: { pkg, scene, index,
+   * full, duration, dir, prefix }. Face-first videos: half or full as chosen; split videos half;
+   * no presenter full. The point's length from its words (about 2.6 a second), 3–20 s.
+   */
+  function previewPlan(id, b, broll) {
+    const settings = getSettings();
+    const version = currentVersion(db, id);
+    if (!version) throw conflict('There is no script yet');
+    const pkg = version.package;
+    const index = pkg.scenes.findIndex((x) => x.id === String(b.sceneId ?? ''));
+    if (index < 0) throw notFound('Scene');
+    const scene = pkg.scenes[index];
+    const withClip = setBroll(pkg, scene.id, broll);
+    const layout = chooseLayout(db, settings, withClip);
+    const per = layout === 'face' || layout === 'mixed' ? sceneLayouts(db, settings, withClip)[index] : null;
+    const faceFirst = layout === 'face' || layout === 'mixed';
+    const full = layout === 'full' || (faceFirst && (['half', 'full'].includes(b.show) ? b.show === 'full' : per !== 'split'));
+    const duration = Math.min(20, Math.max(3, scene.narration.split(/\s+/).filter(Boolean).length / 2.6));
+    const dir = path.join(paths.media, 'previews', id);
+    fs.mkdirSync(dir, { recursive: true });
+    // The point as it will be: with this clip on it (its chip falls back to the point's sources).
+    return { settings, pkg: withClip, scene: withClip.scenes[index], full, duration, dir, prefix: `${broll.kind}_${scene.id}_${Date.now()}` };
+  }
+
+  /** The preview's frames as links; older previews of this video are not kept. */
+  function previewReply(res, plan, sample, extra) {
+    for (const f of fs.readdirSync(plan.dir)) if (/^(page|motion)_/.test(f) && !f.startsWith(plan.prefix)) fs.rmSync(path.join(plan.dir, f), { force: true });
+    ok(res, { frames: sample.files.map((f) => mediaUrl(paths.data, f)), layout: plan.full ? 'full screen' : 'half screen', seconds: Math.round(plan.duration * 10) / 10, ...extra });
+  }
+
+  async function motionPreview(req, res, id) {
+    const b = await readJson(req);
+    const parsed = motionSchema.safeParse(b.motion ?? {});
+    if (!parsed.success) throw invalid(`The motion card is not valid: ${parsed.error.issues.map((i) => `${i.path.join('.')} ${i.message}`).join('; ')}`);
+    const plan = previewPlan(id, b, { kind: 'motion', motion: parsed.data });
+    const { spec, sources } = motionSpecFor(plan.scene, plan.pkg);
+    const d = plan.duration;
+    const sample = await renderMotionStills({ dir: plan.dir, prefix: plan.prefix, spec, duration: d, frame: pageFrameFor(plan.settings, { full: plan.full }), colors: plan.settings.brand.colors, sources, times: [Math.min(1, d * 0.2), d * 0.55, d - 0.15] });
+    previewReply(res, plan, sample, { notes: sample.notes });
+  }
+
+  // The page preview: three frames of the page clip as it will play in this video.
+  async function pagePreview(req, res, id) {
+    const b = await readJson(req);
+    const a = db.get('SELECT * FROM assets WHERE id = ?', String(b.assetId ?? ''));
+    if (!a || a.kind !== 'page_still') throw notFound('Captured page');
+    const parsed = pageBrollSchema.safeParse(b.page ?? {});
+    if (!parsed.success) throw invalid('The page clip is not valid');
+    const plan = previewPlan(id, b, { kind: 'page', assetId: a.id, page: parsed.data });
+    const spec = pageSpecFor(plan.scene, plan.pkg);
+    const d = plan.duration;
+    const sample = await renderPageStills({ dir: plan.dir, prefix: plan.prefix, still: { file: a.path, meta: parseJson(a.meta_json, {}) }, spec, duration: d, frame: pageFrameFor(plan.settings, { full: plan.full }), colors: plan.settings.brand.colors, times: [0.15, d * 0.5, d - 0.15] });
+    previewReply(res, plan, sample, { missing: sample.missing });
+  }
 
   router.post('/api/content/:id/clips/stock', async (req, res, { id }) => {
     const b = await readJson(req);

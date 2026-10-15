@@ -11,6 +11,7 @@ import { newId, nowIso, sha256File } from '../src/core/util.js';
 import { addVersion, createContentItem, getItem } from '../src/content/store.js';
 import { packageFromIdea } from '../src/scripting/template.js';
 import { getIdea } from '../src/research/ideas.js';
+import { setBroll } from '../src/content/presenter.js';
 import { writeTar, tarHeader } from '../src/cloud/tar.js';
 import { buildCloudBundle, cloudSettings } from '../src/cloud/bundle.js';
 import { createKaggleClient } from '../src/cloud/kaggle.js';
@@ -512,6 +513,48 @@ test('two videos of one batch that share a file: packed once, rendered both', { 
   assert.equal(r.status, 0, r.stderr.slice(-1500));
   const results = JSON.parse(fs.readFileSync(path.join(outDir, 'results.json'), 'utf8')).results;
   assert.deepEqual(results.map((x) => [x.ok, x.error ?? null]), [[true, null], [true, null]], 'no "UNIQUE constraint failed: assets.id"');
+});
+
+test('a real web page clip travels in the job (the capture and its word map) and renders there', { skip: !(hasTar && ffmpegVersion()) && 'needs tar and FFmpeg', timeout: 600_000 }, async () => {
+  const db = freshDb();
+  const settings = settingsFor(db, {
+    production: { motion: 'none', voice: { provider: 'upload' }, tighten: { enabled: false }, cleanup: { enabled: false }, sfx: { enabled: false } },
+    hardware: { x264Preset: 'ultrafast' },
+    presenter: { defaultMode: 'none' },
+  });
+  const work = tmp('page');
+  const wav = path.join(work, 'voice.wav');
+  assert.equal(spawnSync(locateFfmpeg().ffmpeg, ['-hide_banner', '-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=200:duration=12', '-ar', '48000', '-ac', '1', wav]).status, 0);
+  const c = contentWithNarration(db, settings, fs.readFileSync(wav));
+  const still = newId('ast');
+  const png = path.join(paths.uploads, 'pages', `${still}.png`);
+  fs.mkdirSync(path.dirname(png), { recursive: true });
+  assert.equal(spawnSync(locateFfmpeg().ffmpeg, ['-hide_banner', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=white:s=900x600', '-frames:v', '1', png]).status, 0);
+  const words = [['The', 40, 120, 40, 22, 0], ['tip', 90, 120, 36, 22, 0], ['was', 136, 120, 44, 22, 0], ['flagged', 190, 120, 80, 22, 0]];
+  const meta = { url: 'https://example.com/a', finalUrl: 'https://example.com/a', title: 'A page', css: { w: 450, h: 300 }, scale: 2, y0: 0, docHeight: 300, truncated: false, words, blocks: [[30, 110, 300, 40]], images: [], fields: [], pii: [] };
+  db.run("INSERT INTO assets (id, kind, path, original_name, sha256, origin, usage_rights, privacy_checked, content_id, created_at, meta_json) VALUES (?, 'page_still', ?, 'example.com.png', 'x', 'web_capture', 'quoted', 1, ?, ?, ?)", still, png, c.contentId, nowIso(), JSON.stringify(meta));
+  const v = db.get('SELECT package_json FROM content_versions WHERE id = ?', c.versionId);
+  const pkg = JSON.parse(v.package_json);
+  db.run('UPDATE content_versions SET package_json = ? WHERE id = ?', JSON.stringify(setBroll(pkg, pkg.scenes[1].id, { kind: 'page', assetId: still, page: { marks: [{ text: 'The tip was flagged' }], stamps: [] } })), c.versionId);
+
+  const bundle = await buildCloudBundle({ db, settings, contentIds: [c.contentId], dir: path.join(work, 'bundle'), batchId: 'cb_page01' });
+  const names = spawnSync(TAR, ['-tf', bundle.file], { encoding: 'utf8', maxBuffer: 1e8 }).stdout.split(/\r?\n/).filter(Boolean);
+  assert.ok(names.includes(`files/${still}.png`), 'the capture is packed');
+  assert.ok(names.includes('app/src/media/page-motion.js') && names.includes('app/src/media/page-text.js'), 'the page motion code is packed');
+  const packed = JSON.parse(fs.readFileSync(path.join(work, 'bundle', 'job.json'), 'utf8')).jobs[0].assets.find((a) => a.id === still);
+  assert.deepEqual(JSON.parse(packed.meta_json).words, words, 'the word map travels with it');
+  const jobDir = path.join(work, 'job');
+  fs.mkdirSync(jobDir);
+  assert.equal(spawnSync(TAR, ['-xf', bundle.file, '-C', jobDir]).status, 0);
+  fs.symlinkSync(path.join(paths.root, 'node_modules'), path.join(jobDir, 'app', 'node_modules'), 'junction');
+  const outDir = path.join(work, 'out');
+  const r = spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', path.join(jobDir, 'app', 'src', 'cloud', 'runner.mjs'), jobDir, outDir], { env: { ...process.env, ASM_DATA_DIR: path.join(work, 'cloud-data'), ASM_DISABLE_WHISPER: '1', ASM_NO_MODEL_DOWNLOADS: '1' }, encoding: 'utf8', windowsHide: true });
+  assert.equal(r.status, 0, r.stderr.slice(-1500));
+  const [result] = JSON.parse(fs.readFileSync(path.join(outDir, 'results.json'), 'utf8')).results;
+  assert.equal(result.ok, true, result.error);
+  const timings = JSON.parse(result.render.timingsJson);
+  assert.equal(timings.scenes[1].clip, 'page');
+  assert.deepEqual(timings.pageNotes, [], 'every highlight was found on the page');
 });
 
 test('cloud batch: when both Kaggle GPUs are busy it waits for one, without counting errors', { skip: !(hasTar && ffmpegVersion()) && 'needs tar and FFmpeg' }, async () => {

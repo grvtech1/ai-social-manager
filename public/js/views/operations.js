@@ -94,7 +94,7 @@ export async function render(el) {
     async assets() {
       const assets = await api('GET', '/api/assets');
       mount(body, assets.length ? html`<table><thead><tr><th>Asset</th><th>Kind</th><th>Rights</th><th>Privacy</th><th></th></tr></thead><tbody>${assets.map((a) => html`<tr><td>${a.url ? html`<a href="${a.url}" target="_blank" rel="noopener">${a.original_name}</a>` : a.original_name}<div class="help">${fmtDate(a.created_at)}${a.content_id ? ` · item ${a.content_id}` : ''}</div></td><td>${a.kind}</td><td class="small">${a.usage_rights}${a.license ? ` · ${a.license}` : ''}${a.kind === 'music' ? ` · platforms: ${a.platforms.join(', ')}` : ''}${a.voice_consent ? ' · voice consent ✓' : ''}</td>
-        <td>${['screenshot', 'screen_recording'].includes(a.kind) ? (a.privacy_checked ? badge('pass', 'checked') : html`<button class="btn sm" data-priv="${a.id}">I checked it</button>`) : '—'}</td><td><button class="btn sm ghost" data-del="${a.id}">Delete</button></td></tr>`)}</tbody></table>` : html`<div class="empty">No uploads yet.</div>`);
+        <td>${['screenshot', 'screen_recording', 'page_still'].includes(a.kind) ? (a.privacy_checked ? badge('pass', 'checked') : html`<button class="btn sm" data-priv="${a.id}">I checked it</button>`) : '—'}</td><td><button class="btn sm ghost" data-del="${a.id}">Delete</button></td></tr>`)}</tbody></table>` : html`<div class="empty">No uploads yet.</div>`);
       body.querySelectorAll('[data-priv]').forEach((b) => {
         b.onclick = () => confirm('Confirm you watched/viewed it and it shows no names, emails, tokens, browser tabs, notifications or other private information.') && act(b, async () => {
           await api('POST', `/api/assets/${b.dataset.priv}/privacy-checked`);
