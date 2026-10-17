@@ -29,9 +29,32 @@ async function keyedPublicStats({ db, secrets, settings }) {
 }
 
 /**
+ * A YouTube post's public counts (views, likes, comments) stored as this snapshot's numbers, when the lookup can read
+ * them: { got: the names stored, failed: the lookup's own error message or null }. A failing lookup never fails the
+ * snapshot; it is logged and its reason kept by the caller. Numbers stored clear an earlier "nothing at all" note.
+ */
+async function storePublicCounts(db, { post, lookup, age, label, log = () => {} }) {
+  if (!lookup) return { got: [], failed: null };
+  let counts = null;
+  try {
+    counts = (await lookup([post.remote_id]))[0] ?? null;
+  } catch (err) {
+    const failed = String(err?.message ?? err).slice(0, 160);
+    log(`YouTube public counts could not be read (${failed})`, null, 'warn');
+    return { got: [], failed };
+  }
+  if (!counts) return { got: [], failed: null };
+  const got = ['views', 'likes', 'comments'].filter((m) => Number.isFinite(counts[m]));
+  for (const m of got) insertObservation(db, { postId: post.id, platform: 'youtube', metric: m, value: counts[m], ageHours: age, label, source: 'public_api' });
+  if (got.length) db.run("DELETE FROM metric_unavailable WHERE post_id = ? AND metric = '*'", post.id);
+  return { got, failed: null };
+}
+
+/**
  * One snapshot of a post's numbers. Without a connected account, a YouTube post still gets its
  * public counts when a Data API key is set (`publicStats` replaces that lookup in tests); the
- * rest is asked for in Analytics → Numbers due.
+ * rest is asked for in Analytics → Numbers due. A connected channel whose YouTube Analytics has no
+ * rows yet (it lags by a day or more) also gets the public counts meanwhile.
  */
 export async function collectSnapshot({ db, secrets, settings, postId, label = 'manual', log = () => {}, publicStats = null }) {
   const post = db.get('SELECT * FROM posts WHERE id = ?', postId);
@@ -41,14 +64,12 @@ export async function collectSnapshot({ db, secrets, settings, postId, label = '
   const account = getAccount(db, post.platform);
   if (account.status !== 'connected') {
     const lookup = post.platform === 'youtube' ? publicStats ?? (await keyedPublicStats({ db, secrets, settings })) : null;
-    const counts = lookup ? (await lookup([post.remote_id]))[0] : null;
-    if (counts) {
-      const got = ['views', 'likes', 'comments'].filter((m) => Number.isFinite(counts[m]));
-      for (const m of got) insertObservation(db, { postId, platform: 'youtube', metric: m, value: counts[m], ageHours: age, label, source: 'public_api' });
+    const { got, failed } = await storePublicCounts(db, { post, lookup, age, label, log });
+    if (got.length) {
       log(`YouTube ${label}: public counts (${got.join(', ')}) at ${age.toFixed(0)}h; watch time is entered in Analytics → Numbers due`);
       return { metrics: got.length, public: true };
     }
-    recordUnavailable(db, postId, post.platform, '*', `${post.platform} not connected — enter the numbers in Analytics → Numbers due (or import a CSV)`);
+    recordUnavailable(db, postId, post.platform, '*', `${post.platform} not connected — enter the numbers in Analytics → Numbers due (or import a CSV)${failed ? `; the public counts could not be read: ${failed}` : ''}`);
     log(`${post.platform} not connected; marked metrics unavailable`, null, 'warn');
     return { unavailable: true };
   }
@@ -58,7 +79,13 @@ export async function collectSnapshot({ db, secrets, settings, postId, label = '
     const endDate = new Date().toISOString().slice(0, 10);
     const values = await youtubeVideoMetrics({ accessToken, videoId: post.remote_id, startDate, endDate });
     if (!Object.keys(values).length) {
-      recordUnavailable(db, postId, 'youtube', '*', 'YouTube Analytics returned no rows yet (data usually lags by a day or more)');
+      // YouTube Analytics lags by a day or more: until it has rows, the public counts say how the video is doing.
+      const { got, failed } = await storePublicCounts(db, { post, lookup: publicStats ?? (await keyedPublicStats({ db, secrets, settings })), age, label, log });
+      if (got.length) {
+        log(`YouTube ${label}: Analytics has no rows yet; public counts (${got.join(', ')}) at ${age.toFixed(0)}h`);
+        return { metrics: got.length, public: true };
+      }
+      recordUnavailable(db, postId, 'youtube', '*', `YouTube Analytics returned no rows yet (data usually lags by a day or more)${failed ? `; the public counts could not be read: ${failed}` : ''}`);
       return { empty: true };
     }
     for (const [metric, value] of Object.entries(values)) insertObservation(db, { postId, platform: 'youtube', metric, value, ageHours: age, label, source: 'api' });

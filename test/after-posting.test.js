@@ -10,6 +10,7 @@ import { recordManualPost } from '../src/publishing/publisher.js';
 import { collectSnapshot } from '../src/analytics/collect.js';
 import { numbersDue, recordNumbers, verifyYoutubePost } from '../src/analytics/manual-numbers.js';
 import { createYoutubePublic } from '../src/research/youtube-public.js';
+import { saveAccount } from '../src/publishing/oauth.js';
 
 async function approvedItem(db, settings) {
   const idea = getIdea('token-basics');
@@ -104,6 +105,34 @@ test('with a YouTube Data API key, an unconnected channel still gets its public 
   const rows = db.all('SELECT metric, value, source FROM metric_observations WHERE post_id = ? ORDER BY metric', post.id);
   assert.deepEqual(rows.map((x) => [x.metric, x.value, x.source]), [['comments', 9, 'public_api'], ['likes', 88, 'public_api'], ['views', 2100, 'public_api']]);
   assert.deepEqual(numbersDue(db, settings).map((d) => [d.label, d.missing.includes('averageViewPercentage')]), [['24h', true]], 'watch time is still asked for: the public API does not give it');
+});
+
+test('a connected channel whose YouTube Analytics has no rows yet (it lags a day) still shows its public counts', async (t) => {
+  // 17 Oct: the bookshelf Short showed "YT —" on Home while Instagram and Facebook already had numbers.
+  const db = freshDb();
+  const settings = settingsFor(db);
+  const item = await approvedItem(db, settings);
+  const post = recordManualPost(db, item.id, { platform: 'youtube', url: 'https://www.youtube.com/shorts/abcDEF12345' }, settings);
+  saveAccount(db, 'youtube', { status: 'connected', scopes: ['https://www.googleapis.com/auth/yt-analytics.readonly'] });
+  const secrets = { has: () => false, getJson: async () => ({ refresh_token: 'r', access_token: 'a', expires_at: Date.now() + 3600_000 }) };
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ columnHeaders: [{ name: 'views' }], rows: [] }));
+  const reasonAll = () => db.get("SELECT reason FROM metric_unavailable WHERE post_id = ? AND metric = '*'", post.id)?.reason ?? null;
+
+  // nothing to read yet (no key): nothing is invented, the reason is kept
+  assert.deepEqual(await collectSnapshot({ db, secrets, settings, postId: post.id, publicStats: async () => [] }), { empty: true });
+  assert.match(reasonAll(), /no rows yet/);
+  // a failing lookup is logged and named in the reason, never a failed snapshot
+  const logs = [];
+  const failing = async () => { throw new Error('quota exceeded'); };
+  assert.deepEqual(await collectSnapshot({ db, secrets, settings, postId: post.id, publicStats: failing, log: (m) => logs.push(m) }), { empty: true });
+  assert.ok(logs.some((m) => /could not be read \(quota exceeded\)/.test(m)));
+  assert.match(reasonAll(), /no rows yet.*could not be read: quota exceeded/);
+
+  // the public counts can be read: they are this snapshot's numbers, and the earlier "nothing at all" note goes
+  const publicStats = async (ids) => ids.map((videoId) => ({ videoId, views: 41, likes: 5, comments: 1 }));
+  assert.deepEqual(await collectSnapshot({ db, secrets, settings, postId: post.id, label: 'manual', publicStats }), { metrics: 3, public: true });
+  assert.deepEqual({ ...db.get("SELECT value, source FROM metric_observations WHERE post_id = ? AND metric = 'views'", post.id) }, { value: 41, source: 'public_api' });
+  assert.equal(reasonAll(), null);
 });
 
 test('a typed number has to be a plausible count', async () => {
