@@ -1,13 +1,15 @@
-// "Meri videos" on Home: every video file you put in data/uploads/my-videos (posted or only recorded).
-// The folder lives under uploads because only media/, exports/ and uploads/ are served to the
-// dashboard. A tracked post (Results → Published links) can name one of these files; its card then
-// shows that post's numbers. Cover: an image with the same name next to the video (lambi-chat.mp4 +
-// lambi-chat.png), else one frame taken from the video into the folder's .frames/.
+// "Meri videos" on Home: every video file you put in data/uploads/my-videos (posted or only recorded),
+// and every video the app itself published (17 Oct: the bookshelf Reel went out from the app and was
+// missing here). The folder lives under uploads because only media/, exports/ and uploads/ are served
+// to the dashboard. A tracked post (Results → Published links) can name one of these files; its card
+// then shows that post's numbers. Cover: an image with the same name next to the video (lambi-chat.mp4 +
+// lambi-chat.png), else one frame taken from the video into the folder's .frames/; an app video shows
+// the cover he chose.
 import fs from 'node:fs';
 import path from 'node:path';
 import { invalid } from '../core/errors.js';
 import { ffmpeg } from '../media/ffmpeg.js';
-import { postsByVideoFile, setTrackedVideoFile } from './tracked-links.js';
+import { byPlatform, postNumbersMany, postsByVideoFile, setTrackedVideoFile } from './tracked-links.js';
 
 export const MY_VIDEOS_FOLDER = 'my-videos';
 const VIDEO_EXT = new Set(['.mp4', '.m4v', '.mov', '.webm']);
@@ -85,7 +87,63 @@ function queueFrame(video, stat, out, makeFrame) {
   return pending.get(out);
 }
 
-/** Every video in the folder, newest first, with its cover and the posts that name it. */
+const existing = (file) => (file && fs.existsSync(file) ? file : null);
+// A file removed between the check and the read leaves its card without a size, never the whole list failing.
+const sizeMbOf = (file) => {
+  try {
+    return Math.round(fs.statSync(file).size / 104_857.6) / 10;
+  } catch {
+    return null;
+  }
+};
+// One post, however its link was written (a trailing slash, a query, the host's case).
+const sameLink = (u) => {
+  try {
+    const url = new URL(u);
+    return `${url.host.toLowerCase()}${url.pathname.replace(/\/+$/, '')}`;
+  } catch {
+    return String(u ?? '');
+  }
+};
+
+/**
+ * The videos the app published (Studio → Publish, or recorded as posted by hand): one card per video with its
+ * render's file, the cover he chose (else the render's own) and each post's latest numbers.
+ */
+function appVideos(db, toUrl) {
+  const rows = db.all(`SELECT p.id, p.content_id, p.platform, p.remote_url, p.published_at, c.title, a.render_id
+    FROM posts p JOIN content_items c ON c.id = p.content_id LEFT JOIN approvals a ON a.id = p.approval_id
+    WHERE p.state = 'published' AND p.remote_url IS NOT NULL`);
+  // Home loads this every time: the renders and every post's numbers come in one query each.
+  const numbers = postNumbersMany(db, rows);
+  const renderIds = [...new Set(rows.map((r) => r.render_id).filter(Boolean))];
+  const renders = new Map(renderIds.length
+    ? db.all(`SELECT id, video_path, cover_path, finished_at FROM renders WHERE id IN (${renderIds.map(() => '?').join(',')})`, ...renderIds).map((r) => [r.id, r])
+    : []);
+  const groups = new Map();
+  for (const r of rows) groups.set(r.content_id, [...(groups.get(r.content_id) ?? []), r]);
+  return [...groups.values()].map((posts) => {
+    // the render of its latest post (a newer version republished replaces the older picture)
+    const latest = [...posts].sort((a, b) => String(b.published_at ?? '').localeCompare(String(a.published_at ?? ''))).find((p) => p.render_id);
+    const render = latest ? renders.get(latest.render_id) ?? null : null;
+    const video = existing(render?.video_path);
+    const cover = existing(render?.cover_path);
+    const dates = posts.map((p) => p.published_at).filter(Boolean).sort();
+    return {
+      name: `app-${posts[0].content_id}`,
+      source: 'app',
+      title: posts[0].title,
+      publishedAt: dates[0] ?? null,
+      addedAt: render?.finished_at ?? dates[0] ?? new Date(0).toISOString(),
+      sizeMb: video ? sizeMbOf(video) : null,
+      videoUrl: video ? toUrl(video) : null,
+      coverUrl: cover ? toUrl(cover) : null,
+      posts: [...posts].sort(byPlatform).map((p) => ({ id: p.id, platform: p.platform, url: p.remote_url, ...numbers.get(p.id) })),
+    };
+  });
+}
+
+/** Every video in the folder and every video the app published, newest first, with its cover and its posts. */
 export async function listMyVideos(db, { dir, toUrl = () => null, makeFrame = ffmpegFrame, frameWaitMs = FRAME_WAIT_MS } = {}) {
   const names = readFolder(dir);
   // Windows names ignore case: a file renamed LambiChat.mp4 → lambichat.mp4 keeps its posts.
@@ -126,7 +184,10 @@ export async function listMyVideos(db, { dir, toUrl = () => null, makeFrame = ff
       posts: linked.map(({ title, publishedAt, ...post }) => post),
     };
   });
-  return videos.sort((a, b) => (b.publishedAt ?? b.addedAt).localeCompare(a.publishedAt ?? a.addedAt));
+  // A post already shown on a folder card (its link named that file) is not shown a second time.
+  const onCards = new Set(found.flatMap((f) => posts.get(f.name.toLowerCase()) ?? []).map((p) => sameLink(p.url)));
+  const fromApp = appVideos(db, toUrl).filter((v) => !v.posts.some((p) => onCards.has(sameLink(p.url))));
+  return [...videos, ...fromApp].sort((a, b) => (b.publishedAt ?? b.addedAt).localeCompare(a.publishedAt ?? a.addedAt));
 }
 
 /** Point a tracked post at a video in the folder (a plain file name from the list), or clear it. */

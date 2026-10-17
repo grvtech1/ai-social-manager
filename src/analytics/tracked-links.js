@@ -324,16 +324,38 @@ function stayedOrSkip(latest, platform) {
 }
 
 /**
+ * Each post's latest views and likes, and how many stayed (YouTube) or skipped (Instagram), for the Home cards:
+ * Map(post id → { views, likes, stayed }) from ONE query, however many cards Home shows.
+ */
+export function postNumbersMany(db, posts) {
+  const ids = [...new Set(posts.map((p) => p.id))];
+  const latest = new Map(ids.map((id) => [id, {}]));
+  if (ids.length) {
+    const rows = db.all(`SELECT post_id, metric, value, collected_at, source FROM metric_observations WHERE post_id IN (${ids.map(() => '?').join(',')}) AND metric != 'retention_curve' ORDER BY collected_at DESC, id DESC`, ...ids);
+    for (const r of rows) {
+      const acc = latest.get(r.post_id);
+      if (!acc[r.metric]) latest.set(r.post_id, { ...acc, [r.metric]: { value: r.value, at: r.collected_at, source: r.source } });
+    }
+  }
+  return new Map(posts.map((p) => {
+    const l = latest.get(p.id) ?? {};
+    return [p.id, { views: l.views?.value ?? null, likes: l.likes?.value ?? null, stayed: stayedOrSkip(l, p.platform) }];
+  }));
+}
+
+/** YouTube first, then Instagram, then Facebook. */
+export const byPlatform = (a, b) => (PLATFORM_ORDER[a.platform] ?? 9) - (PLATFORM_ORDER[b.platform] ?? 9);
+
+/**
  * The posts behind each video file, for the Home cards: Map(file name → [post]), YouTube before
  * Instagram. One video posted on both platforms = one file with two posts.
  */
 export function postsByVideoFile(db) {
-  const rows = db.all('SELECT * FROM tracked_links WHERE video_file IS NOT NULL')
-    .sort((a, b) => (PLATFORM_ORDER[a.platform] ?? 9) - (PLATFORM_ORDER[b.platform] ?? 9));
+  const rows = db.all('SELECT * FROM tracked_links WHERE video_file IS NOT NULL').sort(byPlatform);
+  const numbers = postNumbersMany(db, rows);
   const groups = new Map();
   for (const row of rows) {
-    const latest = latestNumbers(db, row.id);
-    const post = { id: row.id, platform: row.platform, url: row.url, title: row.title, publishedAt: row.published_at, views: latest.views?.value ?? null, likes: latest.likes?.value ?? null, stayed: stayedOrSkip(latest, row.platform) };
+    const post = { id: row.id, platform: row.platform, url: row.url, title: row.title, publishedAt: row.published_at, ...numbers.get(row.id) };
     groups.set(row.video_file, [...(groups.get(row.video_file) ?? []), post]);
   }
   return groups;
