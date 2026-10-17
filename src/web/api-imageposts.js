@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { paths } from '../config.js';
 import { readJson, ok, mediaUrl, serveFile } from './http.js';
 import { enqueue } from '../jobs/queue.js';
-import { conflict, invalid } from '../core/errors.js';
+import { AppError, conflict, invalid } from '../core/errors.js';
 import { evidenceByIds } from '../research/evidence.js';
 import { captionWithTags, IMAGE_POST_KINDS, slideText, TEMPLATE_IDS } from '../imageposts/spec.js';
 import { newsCandidates, nextTheme, prepareImagePost, THEMES } from '../imageposts/generate.js';
@@ -13,6 +13,10 @@ import { templatePreview } from '../imageposts/templates/previews.js';
 import { absInMedia, approveImagePost, getImagePost, listImagePosts, markPosted, rejectImagePost, updateCaption, updateSpec } from '../imageposts/store.js';
 import { facebookReadiness, instagramReadiness } from '../imageposts/jobs.js';
 import { getAccount } from '../publishing/oauth.js';
+import { valueCheck } from '../imageposts/value-check.js';
+import { addPhoto, checkAddPhoto, swapHook } from '../imageposts/edits.js';
+import { addCommonsPhoto, removePhotoAsset, searchCommonsPhotos, withLocalThumbs } from '../imageposts/photos.js';
+import { TEMPLATE_RULES } from '../imageposts/templates/rules.js';
 
 const templateField = z.enum(['auto', ...TEMPLATE_IDS]).nullish();
 const createBody = z.object({
@@ -34,6 +38,16 @@ const shotBody = z.object({
   after: z.number().int().min(0).max(20),
 }).strict();
 const postedBody = z.object({ platform: z.enum(['youtube', 'instagram', 'facebook']), url: z.string().trim().max(500).nullish() }).strict();
+const hookBody = z.object({ hook: z.string().trim().min(3).max(80) }).strict();
+const photoSearchBody = z.object({ q: z.string().trim().min(2).max(100) }).strict();
+const photoBody = z.object({
+  // a Wikimedia Commons file, looked up again here (its licence and credit are never taken from the browser)
+  title: z.string().trim().min(10).max(250).regex(/^File:/),
+  use: z.enum(['cover', 'slide']),
+  after: z.number().int().min(0).max(20).default(0),
+  heading: z.string().trim().max(60).nullish(),
+  caption: z.string().trim().max(200).nullish(),
+}).strict();
 
 function parse(schema, body) {
   const r = schema.safeParse(body ?? {});
@@ -64,6 +78,16 @@ function activeJob(db, id) {
 
 export function registerImagePosts(router, ctx) {
   const { db, getSettings } = ctx;
+  // Photo searches and downloads go to Wikimedia under the channel's name and fill the disk: a few a minute, and the
+  // same search again within 10 minutes is answered from what was found then.
+  const photoHits = new Map();
+  const photoGate = (kind, max = 10) => {
+    const now = Date.now();
+    const recent = (photoHits.get(kind) ?? []).filter((t) => now - t < 60_000);
+    if (recent.length >= max) throw new AppError('rate_limited', 'Too many photo searches in a minute', { status: 429, hint: 'Wait a minute, then try again.' });
+    photoHits.set(kind, [...recent, now]);
+  };
+  const searches = new Map();
 
   router.get('/api/image-posts', (req, res, params, url) => {
     const state = url.searchParams.get('state');
@@ -126,7 +150,55 @@ export function registerImagePosts(router, ctx) {
       fbState: p.fbState ? { pictures: p.fbState.photoIds?.length ?? 0, sent: Boolean(p.fbState.postSent), published: Boolean(p.fbState.postId) } : null,
       facebook: { ready: fb.ready, missing: fb.missing, connected: getAccount(db, 'facebook').status === 'connected', page: getAccount(db, 'facebook').account_name ?? null },
       job: activeJob(db, id),
+      // what the post delivers and how to fix a miss; whether its cover can show a real photo
+      value: p.spec ? valueCheck(p.spec) : null,
+      coverPhoto: (TEMPLATE_RULES[p.template ?? 'classic']?.cover ?? []).includes('photo'),
     });
+  });
+
+  // Another of the AI's hooks on the cover (the slides are drawn again; an approved post goes back to review).
+  router.post('/api/image-posts/:id/hook', async (req, res, { id }) => {
+    const body = parse(hookBody, await readJson(req, 2_000));
+    if (activeJob(db, id)) throw conflict('This post is still being made', 'Wait for it to finish.');
+    const { post, job } = swapHook(db, id, body.hook);
+    ok(res, { post: summary(post), job }, 202);
+  });
+
+  // Real photos for a post: free-licence photos on Wikimedia Commons, searched and checked here (a POST: it reaches out
+  // and saves files). The small pictures are copies saved on this PC (the dashboard shows only its own files); no path
+  // on this PC and no remote link is sent.
+  router.post('/api/image-posts/:id/photos/search', async (req, res, { id }) => {
+    const body = parse(photoSearchBody, await readJson(req, 2_000));
+    getImagePost(db, id);
+    const key = body.q.toLowerCase();
+    const hit = searches.get(key);
+    let results = hit && Date.now() - hit.at < 10 * 60_000 ? hit.results : null;
+    if (!results) {
+      photoGate('search');
+      results = await withLocalThumbs(await searchCommonsPhotos({ query: body.q }));
+      searches.set(key, { at: Date.now(), results });
+      if (searches.size > 30) searches.delete(searches.keys().next().value);
+    }
+    ok(res, { query: body.q, results: results.map(({ thumbFile, thumbUrl: _remote, ...r }) => ({ ...r, thumb: thumbFile ? mediaUrl(paths.data, thumbFile) : null })) });
+  });
+
+  // He picks one: what the post allows is checked first, then the photo is looked up again, downloaded once with its
+  // licence and credit, and put on the cover or as a slide. A photo the post then refuses is not left behind.
+  router.post('/api/image-posts/:id/photos', async (req, res, { id }) => {
+    const body = parse(photoBody, await readJson(req, 4_000));
+    photoGate('add');
+    checkAddPhoto(db, id, body.use);
+    if (activeJob(db, id)) throw conflict('This post is still being made', 'Wait for it to finish.');
+    const asset = await addCommonsPhoto(db, { title: body.title });
+    try {
+      // the download took a while: a drawing or an edit that started meanwhile wins (this answer would undo it)
+      if (activeJob(db, id)) throw conflict('This post is being drawn right now', 'Press it again in a moment.');
+      const { post, job } = addPhoto(db, id, { assetId: asset.id, credit: asset.credit, use: body.use, after: body.after, heading: body.heading ?? null, caption: body.caption ?? null });
+      ok(res, { post: summary(post), job, credit: asset.credit }, 202);
+    } catch (err) {
+      removePhotoAsset(db, asset);
+      throw err;
+    }
   });
 
   router.put('/api/image-posts/:id/caption', async (req, res, { id }) => {

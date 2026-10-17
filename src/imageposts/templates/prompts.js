@@ -37,10 +37,13 @@ const WRITES = {
   top3: ['cover', 'rank', 'list', 'cta'],
 };
 
-/** The schema of the AI's answer for a template post. */
+/** The schema of the AI's answer for a template post (with its three cover hooks and, for news, a photo search). */
 export function aiSchemaFor(template) {
   const types = WRITES[template];
-  return z.object({ title: s, slides: z.array(z.discriminatedUnion('type', types.map((t) => AI_SLIDES[t]))), caption: s, hashtags: z.array(s) });
+  return z.object({
+    title: s, slides: z.array(z.discriminatedUnion('type', types.map((t) => AI_SLIDES[t]))), caption: s, hashtags: z.array(s),
+    hooks: z.array(s).nullish(), photoQuery: opt,
+  });
 }
 
 const BADGE = { news: 'AI NEWS', daily: 'AI TRICK', work: 'OFFICE HACK' };

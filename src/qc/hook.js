@@ -5,11 +5,11 @@
 
 // Hinglish often leaves "tum" out and says it in the verb at the end of the clause: "intro dete
 // ho?", "kya karti ho?" (not a passive that goes on: "job create ho jata hai").
-const ADDRESS = /\b(you|your|you'?re|you'?ll|you'?ve|aap|aapka|aapke|aapki|aapko|aapne|tum|tumhe|tumhara|tumhari|tumhare|tumko|tumne|tu|tera|teri|tere|tujhe|bhai|dosto|yaar|[a-z]+(?:te|ti) ho(?=\s*(?:[?.!,।]|$)))\b|(आप|तुम|तू|तेरा|तेरी|भाई|दोस्तों)/i;
+export const ADDRESS = /\b(you|your|you'?re|you'?ll|you'?ve|aap|aapka|aapke|aapki|aapko|aapne|tum|tumhe|tumhara|tumhari|tumhare|tumko|tumne|tu|tera|teri|tere|tujhe|bhai|dosto|yaar|[a-z]+(?:te|ti) ho(?=\s*(?:[?.!,।]|$)))\b|(आप|तुम|तू|तेरा|तेरी|भाई|दोस्तों)/i;
 // Names that make a hook feel like a news bulletin when they come first.
-const NAME_FIRST = /^(openai|google|meta|apple|microsoft|amazon|nvidia|anthropic|chatgpt|gemini|claude|grok|deepseek|perplexity|mistral|samsung|tesla|jio|reliance|elon|musk|sam altman|altman|zuckerberg|mark zuckerberg|sundar|pichai|satya|nadella|jensen|breaking|news|update|aaj ki news)\b/i;
+export const NAME_FIRST =/^(openai|google|meta|apple|microsoft|amazon|nvidia|anthropic|chatgpt|gemini|claude|grok|deepseek|perplexity|mistral|samsung|tesla|jio|reliance|elon|musk|sam altman|altman|zuckerberg|mark zuckerberg|sundar|pichai|satya|nadella|jensen|breaking|news|update|aaj ki news)\b/i;
 // An open loop: a promise the video keeps later on, or a curiosity gap ("dekho kya hua").
-const LOOP = /\b(end mein|end tak|last mein|aakhir mein|aakhri|baad mein|bataunga|bataungi|batata hoon|dikhaunga|dikhaungi|dekh(o|iye|na) (kya|kaise|kyun)|(watch|see|look) what happen(s|ed)|at the end|by the end|stick around|stay till|stay for|the last (one|line|part|step|tip)|the third one|third one|teesra|teesri|number \d|\d (cheezein|cheezen|tareeke|steps|checks|things|ways|mistakes|galtiyan))\b/i;
+export const LOOP =/\b(end mein|end tak|last mein|aakhir mein|aakhri|baad mein|bataunga|bataungi|batata hoon|dikhaunga|dikhaungi|dekh(o|iye|na) (kya|kaise|kyun)|(watch|see|look) what happen(s|ed)|at the end|by the end|stick around|stay till|stay for|the last (one|line|part|step|tip)|the third one|third one|teesra|teesri|number \d|\d (cheezein|cheezen|tareeke|steps|checks|things|ways|mistakes|galtiyan))\b/i;
 export const HOOK_MAX_WORDS = 9;
 
 const wordCount = (t) => String(t).split(/\s+/).filter(Boolean).length;

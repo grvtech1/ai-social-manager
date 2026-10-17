@@ -63,7 +63,7 @@ test('a classic post is written as before: no template block, the classic schema
   const { spec } = await writeImagePostSpec({ db, secrets, settings, post, callAi, aiReady: true });
   assert.equal(spec.template, 'classic');
   assert.doesNotMatch(asked.system, /TEMPLATE:/);
-  assert.equal(asked.schemaName, 'image-post.v1');
+  assert.equal(asked.schemaName, 'image-post.v2');
 });
 
 test('an answer that breaks the template\'s rules is retried once with the exact problems', async () => {

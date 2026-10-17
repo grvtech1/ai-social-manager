@@ -1,0 +1,113 @@
+// Post page edits that change the slides (17 Oct): another of the AI's hooks on the cover (the replaced one joins the
+// others), a real photo on a Breaking News cover or as a slide of its own. Each goes back to his review and is drawn
+// again by a queued job (no AI); a live post never changes. No network.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { freshDb } from './helpers.js';
+import { paths } from '../src/config.js';
+import { newId, nowIso } from '../src/core/util.js';
+import { createImagePost, getImagePost, markPosted } from '../src/imageposts/store.js';
+import { addPhoto, swapHook } from '../src/imageposts/edits.js';
+import { TEMPLATE_SAMPLES } from '../src/imageposts/templates/samples.js';
+
+function postWith(db, spec, state = 'review') {
+  const post = createImagePost(db, { kind: spec.kind, title: spec.title, origin: 'manual', template: spec.template });
+  db.run('UPDATE image_posts SET spec_json = ?, state = ? WHERE id = ?', JSON.stringify(spec), state, post.id);
+  return getImagePost(db, post.id);
+}
+
+function photoAsset(db, kind = 'image') {
+  const id = newId('ast');
+  const file = path.join(paths.uploads, `${id}.jpg`);
+  fs.mkdirSync(paths.uploads, { recursive: true });
+  fs.writeFileSync(file, Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 74, 70, 73, 70, 0, 1]));
+  db.run(`INSERT INTO assets (id, kind, path, original_name, sha256, origin, license, attribution, usage_rights, rights_note, platforms_allowed_json, voice_consent, illustrative, privacy_checked, content_id, created_at)
+    VALUES (?, ?, ?, 'File:Tesla roadster 2020 prototype.jpg', 'x', 'wikimedia', 'CC BY-SA 4.0', 'Photo: Smnt, CC BY-SA 4.0 · Wikimedia Commons', 'cc', '', '["youtube","instagram"]', 0, 0, 0, NULL, ?)`, id, kind, file, nowIso());
+  return id;
+}
+
+const queuedRedraws = (db, id) => db.all("SELECT payload_json FROM jobs WHERE type = 'imagepost.make' AND status = 'queued' AND json_extract(payload_json, '$.postId') = ?", id).map((j) => JSON.parse(j.payload_json));
+
+test('another hook on the cover: the replaced one joins the others, the post goes back to review and is drawn again', () => {
+  const db = freshDb();
+  const sample = TEMPLATE_SAMPLES.chat;
+  const own = sample.slides[0].hook;
+  const post = postWith(db, { ...sample, hookOptions: ['Aap bhi ye *galti* karte ho?', 'Boss ko *2 line* ka jawab?'] }, 'approved');
+  const { post: after, job } = swapHook(db, post.id, 'Aap bhi ye *galti* karte ho?');
+  assert.equal(after.spec.slides[0].hook, 'Aap bhi ye *galti* karte ho?');
+  assert.deepEqual(after.spec.hookOptions, [own, 'Boss ko *2 line* ka jawab?']);
+  assert.equal(after.state, 'generating', 'an approved post needs his eyes again');
+  assert.equal(after.approvedHash, null);
+  assert.ok(job.id);
+  assert.deepEqual(queuedRedraws(db, post.id), [{ postId: post.id, rewrite: false }]);
+  assert.throws(() => swapHook(db, post.id, 'Boss ko *2 line* ka jawab?'), /still being made/, 'one change at a time');
+  const other = postWith(db, { ...sample, hookOptions: ['Boss ko *2 line* ka jawab?'] });
+  assert.throws(() => swapHook(db, other.id, 'Koi bhi naya hook'), /not one of this post's other hooks/);
+  db.close();
+});
+
+test('a post set aside (rejected, failed) never comes back to review through these edits', () => {
+  const db = freshDb();
+  for (const state of ['rejected', 'failed']) {
+    const post = postWith(db, { ...TEMPLATE_SAMPLES.breaking, hookOptions: ['Aapko bhi *jhoothi tip* mili?'] }, state);
+    assert.throws(() => swapHook(db, post.id, 'Aapko bhi *jhoothi tip* mili?'), /cannot change here/);
+    assert.throws(() => addPhoto(db, post.id, { assetId: photoAsset(db), credit: 'Photo: X, CC0', use: 'cover' }), /cannot change here/);
+    assert.equal(getImagePost(db, post.id).state, state);
+  }
+  db.close();
+});
+
+test('a live post never changes; a post without slides cannot be edited', () => {
+  const db = freshDb();
+  const post = postWith(db, { ...TEMPLATE_SAMPLES.chat, hookOptions: ['Aap bhi ye *galti* karte ho?'] }, 'approved');
+  markPosted(db, post.id, { platform: 'facebook', url: 'https://www.facebook.com/1/posts/2' });
+  assert.throws(() => swapHook(db, post.id, 'Aap bhi ye *galti* karte ho?'), /already published/);
+  assert.throws(() => addPhoto(db, post.id, { assetId: photoAsset(db), credit: 'Photo: X, CC0', use: 'slide' }), /already published/);
+  const empty = createImagePost(db, { kind: 'daily', title: 'Khaali', origin: 'manual', template: 'chat' });
+  assert.throws(() => swapHook(db, empty.id, 'x'), /no slides yet/);
+  db.close();
+});
+
+test('a real photo goes on a Breaking News cover with its credit; a cover that has no place for one says so', () => {
+  const db = freshDb();
+  const news = postWith(db, TEMPLATE_SAMPLES.breaking);
+  const assetId = photoAsset(db);
+  const { post } = addPhoto(db, news.id, { assetId, credit: ' Photo: Smnt, CC BY-SA 4.0 · Wikimedia Commons ', use: 'cover' });
+  assert.deepEqual(post.spec.slides[0].photo, { assetId, credit: 'Photo: Smnt, CC BY-SA 4.0 · Wikimedia Commons' });
+  assert.equal(post.spec.slides.length, TEMPLATE_SAMPLES.breaking.slides.length, 'no slide added');
+
+  const chat = postWith(db, TEMPLATE_SAMPLES.chat);
+  assert.throws(() => addPhoto(db, chat.id, { assetId, credit: 'Photo: Smnt, CC BY-SA 4.0', use: 'cover' }), /chat cover has no place for a photo/);
+  db.close();
+});
+
+test('a real photo as a slide goes after the slide he picks, never before the cover or after the end; only a photo, only with credit', () => {
+  const db = freshDb();
+  const chat = postWith(db, TEMPLATE_SAMPLES.chat);
+  const assetId = photoAsset(db);
+  const n = TEMPLATE_SAMPLES.chat.slides.length;
+  const { post } = addPhoto(db, chat.id, { assetId, credit: 'Photo: Smnt, CC BY-SA 4.0', use: 'slide', after: 0, heading: 'Asli photo' });
+  assert.equal(post.spec.slides.length, n + 1);
+  assert.deepEqual(post.spec.slides[1], { type: 'shot', assetId, heading: 'Asli photo', caption: null, credit: 'Photo: Smnt, CC BY-SA 4.0', sourceIds: [] });
+
+  const again = postWith(db, TEMPLATE_SAMPLES.chat);
+  const { post: last } = addPhoto(db, again.id, { assetId, credit: 'Photo: Smnt, CC BY-SA 4.0', use: 'slide', after: 99 });
+  assert.equal(last.spec.slides.at(-1).type, 'cta', 'the call to action stays last');
+  assert.equal(last.spec.slides.at(-2).type, 'shot');
+
+  const other = postWith(db, TEMPLATE_SAMPLES.chat);
+  assert.throws(() => addPhoto(db, other.id, { assetId: photoAsset(db, 'screenshot'), credit: 'Photo: X', use: 'slide' }), /not a photo of this app/);
+  assert.throws(() => addPhoto(db, other.id, { assetId, credit: '  ', use: 'slide' }), /needs its credit line/);
+  assert.throws(() => addPhoto(db, other.id, { assetId, credit: 'Photo: X', use: 'background' }), /use must be cover or slide/);
+  db.close();
+});
+
+test('a post without slides between which a photo can go says so', () => {
+  const db = freshDb();
+  const post = createImagePost(db, { kind: 'daily', title: 'Adhoora', origin: 'manual', template: 'chat' });
+  db.run('UPDATE image_posts SET spec_json = ?, state = ? WHERE id = ?', JSON.stringify({ ...TEMPLATE_SAMPLES.chat, slides: [TEMPLATE_SAMPLES.chat.slides[0]] }), 'review', post.id);
+  assert.throws(() => addPhoto(db, post.id, { assetId: photoAsset(db), credit: 'Photo: X, CC0', use: 'slide' }), /no slides to put a photo between/);
+  db.close();
+});

@@ -27,6 +27,8 @@ const slideLine = (max) => z.string().trim().min(1).max(max)
   .refine((s) => !EMOJI.test(s), 'contains an emoji (the slide font cannot draw it)')
   .refine((s) => !LINK.test(s), 'contains a link (links do not work on an image; sources go in the caption)');
 const optLine = (max) => slideLine(max).nullish();
+/** True when a line passes the slide rules above (hooks, a photo search, a credit checked before they reach a post). */
+export const slideLineOk = (text, max) => slideLine(max).safeParse(text).success;
 const sourceIds = z.array(z.string().regex(/^s\d{1,2}$/)).max(10).default([]);
 // A real icon from the app's own set (src/imageposts/icons.js); none = the slide picks one from its words.
 const icon = z.enum(ICON_NAMES).nullish();
@@ -112,6 +114,10 @@ export const imagePostSchema = z.object({
     .refine((s) => !LINK.test(s), 'contains a link (Instagram captions cannot link; name the source instead)'),
   hashtags: z.array(hashtag).max(MAX_HASHTAGS).default([]),
   sources: z.array(sourceSchema).max(10).default([]),
+  // The AI's other hooks for the cover (src/imageposts/hooks.js), offered in the editor; and for news, what a real
+  // photo search should look for ("Tesla Roadster"). Optional: posts made before 17 Oct have neither.
+  hookOptions: z.array(slideLine(80)).max(3).optional(),
+  photoQuery: slideLine(60).optional(),
 });
 
 const FACT_SLIDES = new Set(['point', 'list', 'stat', 'table', 'timeline', 'quote', 'answer', 'rank']);

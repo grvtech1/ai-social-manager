@@ -58,6 +58,36 @@ a:has(> .post-thumb-empty) { text-decoration: none; }
 @media (max-width: 720px) {
   .tpl-picker { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+/* Value check: what the post delivers; a miss shows its fix, a critical miss stands out */
+.value-card summary { cursor: pointer; }
+.value-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+.value-list li { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border-radius: var(--radius); background: var(--surface-2); }
+.value-list .value-mark { flex: 0 0 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-weight: 800; font-size: 13px; color: #fff; background: var(--good); }
+.value-list li.miss { background: var(--warn-bg); }
+.value-list li.miss .value-mark { background: var(--warn); }
+.value-list li.critical { background: var(--bad-bg); }
+.value-list li.critical .value-mark { background: var(--bad); }
+.value-list .value-label { display: block; font-weight: 600; }
+.value-list .value-fix { display: block; margin-top: 2px; }
+/* The AI's other hooks: the starred part highlighted as on the cover */
+.hooks-card mark, .hook-now mark { background: #FFE14D; color: #111; padding: 0 3px; border-radius: 3px; }
+.hook-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
+.hook-list li { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius); }
+.hook-list .hook-text { font-weight: 600; }
+/* Real photos from Wikimedia Commons: a grid of small copies, each with its credit and what to do with it */
+.photo-finder summary { cursor: pointer; }
+.photo-search { align-items: flex-end; gap: 10px; flex-wrap: wrap; }
+.photo-search .field { flex: 1 1 260px; margin: 0; }
+.photo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; margin-top: 12px; }
+.photo-cell { margin: 0; display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--border); border-radius: var(--radius); padding: 6px; background: var(--surface, #fff); }
+.photo-cell img, .photo-missing { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--radius-sm); background: var(--surface-2); display: flex; align-items: center; justify-content: center; }
+.photo-cell figcaption { display: flex; flex-direction: column; gap: 4px; }
+.photo-credit { line-height: 1.3; overflow-wrap: anywhere; }
+.photo-actions { gap: 6px; flex-wrap: wrap; align-items: center; }
+@media (max-width: 720px) {
+  .photo-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hook-list li { flex-direction: column; align-items: flex-start; }
+}
 @media (max-width: 720px) {
   .post-grid, .slide-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .post-grid { grid-template-columns: minmax(0, 1fr); }

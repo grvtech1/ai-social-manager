@@ -66,7 +66,7 @@ const goodAi = (kind) => ({
   title: 'Gmail mein Gemini',
   slides: [
     { type: 'cover', badge: kind === 'news' ? 'AI NEWS' : 'OFFICE HACK', hook: '*Gemini* ab email reply likhega', sub: 'Gmail ka naya button' },
-    { type: 'point', heading: 'Kya badla?', body: 'Gemini ab poori thread padhkar reply draft karta hai.', sourceIds: kind === 'news' ? ['s1'] : [] },
+    { type: 'point', heading: 'Kya badla?', body: 'Gemini ab aapki poori thread padhkar reply draft karta hai.', sourceIds: kind === 'news' ? ['s1'] : [] },
     { type: 'prompt', label: 'Copy karo', prompt: 'Is email ka polite reply 3 lines mein likho.', note: null },
     { type: 'cta', headline: 'Save karo', sub: 'Follow karo' },
   ],
@@ -106,6 +106,74 @@ test('an invalid AI answer is retried once with the problems; a second bad answe
   assert.equal(spec.kind, 'work');
   const alwaysBad = async () => ({ data: bad, provider: 'fake', model: 'f', usd: 0 });
   await assert.rejects(writeImagePostSpec({ db, secrets, settings, post, callAi: alwaysBad, aiReady: true }), /not valid/);
+});
+
+test('the AI writes three hooks: the cover keeps the strongest, the others that fit are offered; news gets a photo search', async () => {
+  db.run(`UPDATE image_posts SET state = 'rejected'`);
+  const post = prepareImagePost(db, settings, { kind: 'news', topicId: tGemini });
+  let asked = null;
+  const answer = {
+    ...goodAi('news'),
+    hooks: ['Gmail mein *Gemini* aaya', 'Aapke email ab *30 second* mein?', 'Ye *Gmail* button 90% log nahi jaante', `${'bahut lamba hook '.repeat(3)}*yahan*`],
+    photoQuery: '  Gemini app https://x.example ',
+  };
+  const callAi = async (args) => {
+    asked = args;
+    return { data: answer, provider: 'fake', model: 'f', usd: 0 };
+  };
+  const { spec } = await writeImagePostSpec({ db, secrets, settings, post, callAi, aiReady: true });
+  assert.match(asked.system, /COVER HOOKS/);
+  assert.match(asked.system, /"photoQuery"/);
+  assert.equal(asked.schemaName, 'image-post.v2');
+  assert.equal(spec.slides[0].hook, 'Aapke email ab *30 second* mein?', 'the strongest: "aap", a number, a question, a stake');
+  assert.ok(spec.hookOptions.includes('*Gemini* ab email reply likhega'), 'the hook the AI put on the cover is offered too');
+  assert.ok(spec.hookOptions.length <= 3);
+  assert.ok(spec.hookOptions.every((h) => !/lamba/.test(h)), 'a hook too long for the cover is not offered');
+  assert.equal(spec.photoQuery, 'Gemini app', 'cleaned: no link');
+
+  db.run(`UPDATE image_posts SET state = 'rejected'`);
+  const work = prepareImagePost(db, settings, { kind: 'work', theme: 'meeting notes' });
+  const workAnswer = async () => ({ data: { ...goodAi('work'), photoQuery: 'Office meeting' }, provider: 'fake', model: 'f', usd: 0 });
+  const { spec: noQuery } = await writeImagePostSpec({ db, secrets, settings, post: work, callAi: workAnswer, aiReady: true });
+  assert.equal(noQuery.photoQuery, undefined, 'a use-case post has no news photo search');
+});
+
+test('a valid post that misses its value goes back once with the fixes; a broken second answer keeps the first', async () => {
+  db.run(`UPDATE image_posts SET state = 'rejected'`);
+  const post = prepareImagePost(db, settings, { kind: 'daily', theme: 'family message' });
+  const hollow = goodAi('daily');                                     // no example, and a prompt with nothing to fill in
+  const useful = {
+    ...hollow,
+    slides: [
+      hollow.slides[0],
+      { type: 'compare', heading: 'Pehle vs AI ke saath', before: 'Chacha ji ko gusse mein reply', after: 'Polite *mana*, rishta safe' },
+      { type: 'prompt', label: 'Copy karo', prompt: 'Mere [relation] ne [message] bheja. Iska polite reply 3 lines mein likho.', note: null },
+      hollow.slides[3],
+    ],
+  };
+  const calls = [];
+  const callAi = async (args) => {
+    calls.push(args);
+    return { data: calls.length === 1 ? hollow : useful, provider: 'fake', model: 'f', usd: 0 };
+  };
+  const { spec, generation } = await writeImagePostSpec({ db, secrets, settings, post, callAi, aiReady: true });
+  assert.equal(calls.length, 2);
+  assert.match(calls[1].user, /misses what makes it useful/);
+  assert.match(calls[1].user, /asli example/);
+  assert.match(calls[1].user, /\[square brackets\]/);
+  assert.equal(spec.slides[1].type, 'compare');
+  assert.equal(generation.attempts, 2);
+  assert.equal(generation.valueMisses, undefined);
+
+  const broken = { ...hollow, slides: hollow.slides.slice(0, 2) };
+  const second = [];
+  const kept = await writeImagePostSpec({ db, secrets, settings, post, aiReady: true, callAi: async () => {
+    second.push(1);
+    return { data: second.length === 1 ? hollow : broken, provider: 'fake', model: 'f', usd: 0 };
+  } });
+  assert.equal(second.length, 2, 'never more than two calls');
+  assert.equal(kept.spec.slides.length, hollow.slides.length, 'the first, valid answer stays');
+  assert.deepEqual(kept.generation.valueMisses.sort(), ['example', 'prompt']);
 });
 
 test('the AI is asked for icons from the app\'s list; a name the app does not have is dropped, not an error', async () => {

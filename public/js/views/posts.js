@@ -270,6 +270,70 @@ function shotForm(d) {
     </details>`;
 }
 
+/** The value check: what the post delivers and how to fix a miss (server: src/imageposts/value-check.js). */
+function valueCard(d) {
+  const v = d.value;
+  if (!v?.items?.length) return '';
+  const misses = v.items.filter((i) => !i.ok).length;
+  return html`
+    <details class="card value-card"${misses ? raw(' open') : ''}>
+      <summary><strong>Value check: ${v.passed}/${v.total}</strong> <span class="small muted">· kya ye post scroll rokegi aur kaam ki baat degi</span></summary>
+      <ul class="value-list">${v.items.map((i) => html`
+        <li class="${i.ok ? 'ok' : i.critical ? 'miss critical' : 'miss'}">
+          <span class="value-mark" aria-hidden="true">${i.ok ? '✓' : '!'}</span>
+          <span><span class="value-label">${i.label}</span>${i.ok ? '' : html`<span class="small muted value-fix">${i.fix}</span>`}</span>
+        </li>`)}
+      </ul>
+    </details>`;
+}
+
+/** A hook with its *starred* part highlighted, as the cover shows it. */
+const hookHtml = (h) => html`${String(h ?? '').split(/(\*[^*]+\*)/).filter(Boolean).map((part) => (/^\*[^*]+\*$/.test(part) ? html`<mark>${part.slice(1, -1)}</mark>` : part))}`;
+
+/** The AI's other hooks for the cover: one press puts it on the cover and the slides are drawn again. */
+function hooksCard(d) {
+  const options = d.spec?.hookOptions ?? [];
+  if (!options.length || !['review', 'approved'].includes(d.state) || d.job) return '';
+  return html`
+    <div class="card hooks-card">
+      <h3>Aur hooks <span class="small muted">· AI ke likhe dusre andaaz; dabao to cover isi se dobara banega</span></h3>
+      <p class="small">Abhi cover par: <strong class="hook-now">${hookHtml(d.spec.slides[0]?.hook)}</strong></p>
+      <ul class="hook-list">${options.map((h, i) => html`<li><span class="hook-text">${hookHtml(h)}</span><button class="btn sm" type="button" data-hook="${i}">Ye lagao</button></li>`)}</ul>
+    </div>`;
+}
+
+/** Real photos from Wikimedia Commons (free licences only): on the cover (looks that show one) or as a slide. */
+function photoCard(d) {
+  const query = d.spec.photoQuery ?? (d.kind === 'news' ? d.title : '');
+  return html`
+    <details class="card photo-finder"${d.kind === 'news' && d.coverPhoto && !d.spec.slides[0]?.photo ? raw(' open') : ''}>
+      <summary><strong>Asli photo dhoondo</strong> <span class="small muted">· free licence wali photos (Wikimedia Commons), credit apne aap lagta hai</span></summary>
+      <form class="row photo-search">
+        ${field({ label: 'Photo mein kya dikhe? (English mein zyada milti hain)', name: 'q', value: query, help: 'Jaise "Tesla Roadster", "Sam Altman", "Gemini app"' })}
+        <button class="btn" type="submit">Dhoondo</button>
+      </form>
+      <div class="photo-results" aria-live="polite"></div>
+      <p class="small muted">Sirf CC0, public domain, CC BY aur CC BY-SA photos aati hain; photographer ka naam aur licence photo par likha jaata hai. Kisi aam insaan ki private photo mat lagao.</p>
+    </details>`;
+}
+
+function photoResults(d, data) {
+  if (!data.results.length) return html`<div class="empty">Koi free photo nahi mili "${data.query}" ke liye. Dusre shabd try karo: product, company ya insaan ka naam (English mein).</div>`;
+  return html`<div class="photo-grid">${data.results.map((p, i) => html`
+    <figure class="photo-cell">
+      ${p.thumb ? html`<img src="${p.thumb}" alt="${p.description || p.title}" loading="lazy">` : html`<div class="photo-missing small muted">Preview nahi aaya</div>`}
+      <figcaption class="small">
+        <span class="photo-credit">${p.credit}</span>
+        ${p.restrictions ? html`<span class="small muted">Dhyaan: ${p.restrictions}</span>` : ''}
+        <span class="row photo-actions">
+          ${d.coverPhoto ? html`<button class="btn sm primary" type="button" data-photo="${i}" data-use="cover">Cover par</button>` : ''}
+          <button class="btn sm" type="button" data-photo="${i}" data-use="slide">Nayi slide</button>
+          ${safeUrl(p.page) ? html`<a class="small" href="${p.page}" target="_blank" rel="noopener noreferrer">Source</a>` : ''}
+        </span>
+      </figcaption>
+    </figure>`)}</div>`;
+}
+
 function detailView(d) {
   const editable = ['review', 'approved'].includes(d.state);
   const issues = d.renderIssues ?? [];
@@ -292,6 +356,9 @@ function detailView(d) {
             <figcaption class="small"><span>${s.n}</span> <a href="${s.jpg}" download="slide-${String(s.n).padStart(2, '0')}.jpg">Download</a></figcaption>
           </figure>`)}</div>` : ''}
     </div>
+
+    ${d.spec ? valueCard(d) : ''}
+    ${hooksCard(d)}
 
     ${d.spec ? html`
       <div class="card">
@@ -319,6 +386,7 @@ function detailView(d) {
         </div>
       </div>` : ''}
 
+    ${editable && d.spec && !d.job ? photoCard(d) : ''}
     ${editable && d.spec && !d.job ? shotForm(d) : ''}
 
     ${['approved', 'publishing', 'published'].includes(d.state) ? html`
@@ -402,6 +470,30 @@ async function drawDetail(el, id, refresh) {
       act(e.submitter, () => api('PUT', `/api/image-posts/${id}/slides`, { slides: readSlides(e.target, d) }), 'Saved: drawing again…').then((r) => { if (r) { close(); drawDetail(el, id, refresh); } });
     }),
   }));
+  el.querySelectorAll('[data-hook]').forEach((b) => b.addEventListener('click', (e) => {
+    const hook = d.spec.hookOptions?.[Number(b.dataset.hook)];
+    if (!hook) return;
+    act(e.currentTarget, () => api('POST', `/api/image-posts/${id}/hook`, { hook }), 'Hook badla: cover dobara ban raha hai…').then((r) => r && drawDetail(el, id, refresh));
+  }));
+  el.querySelector('.photo-search')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const q = String(readForm(e.target).q ?? '').trim();
+    const box = el.querySelector('.photo-results');
+    if (q.length < 2) return toast('Likho photo mein kya dikhe, jaise "Tesla Roadster"', 'bad');
+    act(e.submitter, async () => {
+      mount(box, html`<div class="small muted">Wikimedia Commons mein dhoondh rahe hain…</div>`);
+      const data = await api('POST', `/api/image-posts/${id}/photos/search`, { q });
+      mount(box, photoResults(d, data));
+      box.querySelectorAll('[data-photo]').forEach((b) => b.addEventListener('click', (ev) => {
+        const p = data.results[Number(b.dataset.photo)];
+        if (!p) return;
+        const cover = b.dataset.use === 'cover';
+        act(ev.currentTarget, () => api('POST', `/api/image-posts/${id}/photos`, { title: p.title, use: cover ? 'cover' : 'slide', after: 0 }),
+          cover ? 'Photo cover par lag rahi hai: slides dobara ban rahi hain…' : 'Photo ki slide ban rahi hai…').then((r) => r && drawDetail(el, id, refresh));
+      }));
+      return data;
+    });
+  });
   el.querySelectorAll('.posted-form').forEach((form) => form.addEventListener('submit', (e) => {
     e.preventDefault();
     const url = readForm(e.target).url || null;

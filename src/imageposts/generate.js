@@ -8,11 +8,13 @@ import { evidenceByIds } from '../research/evidence.js';
 import { getBrandMemory } from '../core/settings.js';
 import { MissingRequirementError, conflict, invalid } from '../core/errors.js';
 import { nowIso, parseJson, truncate } from '../core/util.js';
-import { IMAGE_POST_KINDS, MAX_SLIDES, MIN_SLIDES, TEMPLATE_IDS, validateImagePost } from './spec.js';
+import { IMAGE_POST_KINDS, MAX_SLIDES, MIN_SLIDES, TEMPLATE_IDS, slideLineOk, validateImagePost } from './spec.js';
 import { AUTO_ORDER, TEMPLATE_RULES } from './templates/rules.js';
 import { aiSchemaFor, templatePromptLines } from './templates/prompts.js';
 import { createImagePost } from './store.js';
 import { ICON_NAMES } from './icons.js';
+import { HOOK_WORDS, pickHook, scoreHook } from './hooks.js';
+import { valueCheck } from './value-check.js';
 
 // A news topic must be about AI (the channel's subject), not any gadget headline the feeds carry.
 export const AI_TERMS = /\b(ai|a\.i\.|gen ?ai|gpt(-?\d[\w.]*)?|chatgpt|openai|gemini|claude|anthropic|copilot|llms?|deepmind|llama|meta ai|mistral|perplexity|grok|xai|midjourney|sora|veo|notebooklm|chatbots?|agents?|agentic|machine learning|deep learning|generative|nvidia|hugging ?face|deepseek|qwen|neural)\b/i;
@@ -124,7 +126,7 @@ const aiSlide = z.discriminatedUnion('type', [
   z.object({ type: z.literal('compare'), heading: aiStr.nullish(), beforeLabel: aiStr.nullish(), before: aiStr, afterLabel: aiStr.nullish(), after: aiStr }),
   z.object({ type: z.literal('cta'), headline: aiStr, sub: aiStr.nullish() }),
 ]);
-const aiSchema = z.object({ title: aiStr, slides: z.array(aiSlide), caption: aiStr, hashtags: z.array(aiStr) });
+const aiSchema = z.object({ title: aiStr, slides: z.array(aiSlide), caption: aiStr, hashtags: z.array(aiStr), hooks: z.array(aiStr).nullish(), photoQuery: aiStr.nullish() });
 
 const templated = (post) => Boolean(post.template && post.template !== 'classic');
 
@@ -139,10 +141,23 @@ function slideLines(post) {
     '- With 6 or more slides, the slide before the cta may be a short recap list (3 items) that people save.',
     '- One idea per slide. Pick the slide type that shows it best: point (heading + body ≤ 35 words), list (2-4 items ≤ 10 words), steps (2-4 steps ≤ 10 words), prompt (a copy-paste prompt ≤ 300 characters), stat (a number from the sources + label), compare (before vs with AI), table (only to compare tools or models: 1-4 short column names, 2-6 rows, each row a label ≤ 28 characters and one cell ≤ 18 characters per column; star the best cell).',
     post.kind === 'news'
-      ? '- News flow: what changed → what it means for a normal user → how to try it or what to watch out for. A prompt slide is welcome if it helps the reader try it.'
-      : '- Use-case flow: the everyday problem → the steps → ONE prompt slide with a ready prompt (fill-in parts in [square brackets]) → a tip to check the answer.',
+      ? '- News flow: what changed → what it means for a normal user ("aapke liye": who gets it, what to do or watch out for) → how to try it. Show one number, date or price from the sources. A prompt slide is welcome if it helps the reader try it.'
+      : '- Use-case flow: the everyday problem → ONE compare slide that SHOWS a real example (before: the message or task as people really have it; after: what the AI gives back) → the steps → ONE prompt slide with a ready prompt (fill-in parts in [square brackets]) → a tip to check the answer.',
     '- Slide text: no emoji, no links, no hashtags. Headings at most 8 words. No hype words (insane, crazy, game-changer, secret, guaranteed), no hook the slides do not pay off.',
     `- icon: for every slide except compare, cta and shot, the ONE icon that best shows its idea, from this exact list: ${ICON_NAMES.join(', ')}. A list slide also gives "icons": one per item, from the same list. Product logos are added by the app; never name a logo here.`,
+  ];
+}
+
+/** The three cover hooks the AI writes (the app keeps the strongest, src/imageposts/hooks.js) and a news photo search. */
+function hookLines(post) {
+  const max = HOOK_WORDS[post.template ?? 'classic'] ?? HOOK_WORDS.classic;
+  return [
+    'COVER HOOKS (the line that decides whether people stop on the post)',
+    `- "hooks": 3 different hooks for the cover in Hinglish, each at most ${max} words with exactly ONE key word or 2-word phrase in *stars*, each following the cover's hook rule above, each from another angle: (1) a number or a result ("*30 min* ka kaam 30 second mein"); (2) the reader's pain as a question with "aap" ("Boss ko *mana* karna mushkil lagta hai?"); (3) curiosity or a contrast ("90% log ye *galti* karte hain").`,
+    '- Use the strongest of the three as the cover\'s hook too. The slides must pay off every hook: never promise what the post does not give. No hype words.',
+    post.kind === 'news'
+      ? '- A news hook may start with the name people know ("Tesla ki car ab *udegi*?"). "photoQuery": 2-4 words in English naming the main real subject of this news for a photo search on Wikimedia Commons (a product, company, place or person), e.g. "Tesla Roadster", "Sam Altman", "Gemini app".'
+      : '- Never start a hook with a brand or company name.',
   ];
 }
 
@@ -158,6 +173,7 @@ function prompts({ settings, memory, post, sources, recent, instructions }) {
     '- Attribute company claims ("Google ke mutabiq…"). Predictions and rumours are not facts.',
     '- Use-case posts: practical steps that work in tools that exist today (ChatGPT, Gemini, Claude, Copilot, Perplexity). No news claims, no prices, no "free" or "paid" claims. Health, money or legal topics: general help only, add "expert se confirm karo".',
     ...slideLines(post),
+    ...hookLines(post),
     'CAPTION',
     `- 3-6 short lines in the same Hinglish: the hook in other words, the value, a question that invites comments, a nudge to save. At most 2 emoji. No links.${post.kind === 'news' ? ' Last line: "Source: <publisher names>".' : ''}`,
     `- hashtags: ${Math.max(3, maxTags - 1)}-${maxTags} relevant tags, the first one #AI. title: a short internal name (≤ 60 characters).`,
@@ -228,19 +244,40 @@ function tidy(slide) {
   return out;
 }
 
+/**
+ * The cover keeps the strongest of the AI's hooks (src/imageposts/hooks.js); the others that fit the cover are offered
+ * in the editor. Returns the slides with that hook and the options.
+ */
+function withBestHook(slides, hooks, ctx) {
+  const cover = slides[0];
+  if (cover?.type !== 'cover' || typeof cover.hook !== 'string') return { slides, options: [] };
+  const picked = pickHook(cover.hook, hooks, ctx);
+  const max = HOOK_WORDS[ctx.template] ?? HOOK_WORDS.classic;
+  const options = picked.options.filter((h) => scoreHook(h, ctx).words <= max);
+  return { slides: [{ ...cover, hook: picked.hook }, ...slides.slice(1)], options };
+}
+
 function assemble(post, data, sources, settings) {
   const cited = new Set((data.slides ?? []).flatMap((s) => s.sourceIds ?? []));
   const usedSources = sources.filter((s) => cited.has(s.id));
   const maxTags = Math.min(5, settings.publishing.instagram.maxHashtags ?? 5);
+  const template = post.template ?? 'classic';
+  const drawn = (data.slides ?? []).map((s) => withIcons(tidy(CITES.has(s.type) ? { ...s, sourceIds: s.sourceIds ?? [] } : s)));
+  const { slides, options } = withBestHook(drawn, data.hooks, { kind: post.kind, template });
+  // a search the slide rules would refuse (a hidden character, a bare web address) is left out, never the whole post
+  const query = post.kind === 'news' ? clean(data.photoQuery, 60) : '';
+  const photoQuery = query.length >= 2 && slideLineOk(query, 60) ? query : '';
   return {
     kind: post.kind,
-    template: post.template ?? 'classic',
+    template,
     language: settings.audience.language ?? 'hinglish',
     title: data.title,
-    slides: (data.slides ?? []).map((s) => withIcons(tidy(CITES.has(s.type) ? { ...s, sourceIds: s.sourceIds ?? [] } : s))),
+    slides,
     caption: data.caption,
     hashtags: (data.hashtags ?? []).slice(0, maxTags),
     sources: (post.kind === 'news' && !usedSources.length ? sources.slice(0, 1) : usedSources).map(publicSource),
+    ...(options.length ? { hookOptions: options } : {}),
+    ...(photoQuery.length >= 2 ? { photoQuery } : {}),
   };
 }
 
@@ -272,8 +309,10 @@ export function postAiSettings(settings) {
 }
 
 /**
- * The post's slides and caption: AI (one retry with the exact problems) or, without AI, the news template.
- * Returns { spec, generation }. `callAi` and `aiReady` are injectable for tests.
+ * The post's slides and caption: AI (one retry with the exact problems) or, without AI, the news template. A post that
+ * follows every rule but misses what makes it useful (the value check's critical items: a real example, a fill-in
+ * prompt, what the news means for you) goes back once with those fixes; if the second answer is not valid, the first
+ * one stays. Never more than two AI calls. Returns { spec, generation }. `callAi` and `aiReady` are injectable for tests.
  */
 export async function writeImagePostSpec({ db, secrets, settings, post, callAi = structuredCall, aiReady = null, jobId = null, instructions = null }) {
   const sources = sourcesFor(db, post);
@@ -292,15 +331,25 @@ export async function writeImagePostSpec({ db, secrets, settings, post, callAi =
   const base = prompts({ settings, memory, post, sources, recent, instructions });
   let user = base.user;
   let last = null;
+  let usable = null;                  // a valid answer that misses value: kept when the second one is not valid
   for (let attempt = 1; attempt <= 2; attempt += 1) {
     const res = await callAi({
       db, secrets, settings: aiSettings, task: 'imagepost', system: base.system, user, effort: 'medium', jobId,
       schema: templated(post) ? aiSchemaFor(post.template) : aiSchema,
-      schemaName: templated(post) ? `image-post.${post.template}.v1` : 'image-post.v1',
+      schemaName: templated(post) ? `image-post.${post.template}.v2` : 'image-post.v2',
     });
     const spec = assemble(post, res.data, sources, settings);
     const checked = validateImagePost(spec);
-    if (checked.ok) return { spec: checked.value, generation: { method: 'ai', provider: res.provider, model: res.model, at: nowIso(), attempts: attempt } };
+    const generation = { method: 'ai', provider: res.provider, model: res.model, at: nowIso(), attempts: attempt };
+    if (checked.ok) {
+      const misses = valueCheck(checked.value).critical;
+      const answer = { spec: checked.value, generation: misses.length ? { ...generation, valueMisses: misses.map((m) => m.id) } : generation };
+      if (!misses.length || attempt === 2) return answer;
+      usable = answer;
+      user = `${base.user}\n\nYour post follows the rules but misses what makes it useful. Answer again in full and fix these:\n${misses.map((m) => `- ${m.label}: ${m.fix}`).join('\n')}`;
+      continue;
+    }
+    if (usable) return usable;
     last = checked.issues;
     user = `${base.user}\n\nYour previous answer broke the rules. Fix these problems and answer again in full:\n${last.map((i) => `- ${i}`).join('\n')}`;
   }
