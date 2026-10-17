@@ -35,7 +35,10 @@ function graphError(r, what) {
   if (code === 190) return new MissingRequirementError('Instagram access token is invalid or expired', 'Reconnect Instagram in Publishing → Accounts.');
   if ([4, 17, 32, 613].includes(code) || e.is_transient) return new IntegrationError(`Instagram rate limit during ${what}`, { retryable: true, status: 429 });
   const message = `${e.error_user_title ? `${e.error_user_title}: ` : ''}${e.error_user_msg ?? e.message ?? `HTTP ${r.status}`}`;
-  return new IntegrationError(`Instagram ${what} failed: ${message}`.slice(0, 400), { retryable: retryableStatus(r.status), status: r.status });
+  // Some accounts take a Reel only from a public link, never as an upload (his, 17 Oct): the publish step then
+  // sends the video through the temporary link (publisher.js instagramWithVideoLink).
+  const needsVideoUrl = /video_url is required/i.test(message);
+  return new IntegrationError(`Instagram ${what} failed: ${message}`.slice(0, 400), { retryable: retryableStatus(r.status), status: r.status, ...(needsVideoUrl ? { details: { needsVideoUrl: true } } : {}) });
 }
 
 async function appCreds(secrets) {

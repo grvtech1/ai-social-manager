@@ -1,6 +1,8 @@
 import { api, act, html, mount, badge, fmtDate, modal, field, state } from '../lib.js';
 
 const safeUrl = (u) => (/^https:\/\/[^\s"'<>]+$/i.test(String(u ?? '')) ? u : null);
+/** What happened to his chosen cover on a post (YouTube thumbnail, Facebook Reel cover). */
+const coverText = (p) => (p.cover === 'set' ? `Cover: ${p.coverId ? `your cover ${p.coverId}` : 'your chosen cover'} ✓` : `Cover not on it: ${String(p.cover).replace(/^(failed|refused): /, '')}`);
 
 export async function render(el) {
   async function load() {
@@ -44,7 +46,7 @@ export async function render(el) {
             <li>${ig.appConfigured ? '✓' : '✗'} Meta app with "Instagram API with Instagram Login"; your Instagram account added as a tester/role on the app (Development mode works for your own account without App Review).</li>
             <li>Option A — OAuth: add <code>${ig.redirectUri}</code> as a valid OAuth redirect URI (Meta may require HTTPS; if it refuses, use option B).</li>
             <li>Option B — paste a long-lived token generated in the App Dashboard (stored encrypted, never shown again).</li>
-            <li>Upload uses Meta's resumable upload (no public URL needed). Limit: 100 API posts per 24 h. Reels cannot be scheduled through the API, so this app publishes at the scheduled time — the PC must be on.</li>
+            <li>Upload uses Meta's resumable upload (no public URL needed). Some accounts take a Reel only from a link ("video_url is required"): then the video goes once through the same temporary link as below, which ends when Instagram has it. Limit: 100 API posts per 24 h. Reels cannot be scheduled through the API, so this app publishes at the scheduled time — the PC must be on.</li>
             <li>${ig.tunnelHelper ? '✓' : '✗'} Image posts (carousels) and your chosen Reel cover: Instagram takes pictures only from a public link, so the app opens a free temporary Cloudflare link for that one step and closes it right after. ${ig.tunnelHelper ? 'The helper (cloudflared) is on this PC.' : html`One-time setup: run <code>scripts\\get-cloudflared.ps1</code> (no account, free).`}</li>
           </ul></details>
           <div class="row">${ig.status === 'connected' ? html`<button class="btn" data-disc="instagram">Disconnect</button>` : html`<button class="btn primary" data-conn="instagram" ${ig.appConfigured ? '' : 'disabled'}>Connect with Instagram login</button><button class="btn" data-igtoken>Paste a token</button>`}</div>
@@ -69,9 +71,9 @@ export async function render(el) {
         ${posts.length ? html`<div class="table-wrap"><table><thead><tr><th>Content</th><th>Platform</th><th>State</th><th>When</th><th>Result</th><th></th></tr></thead><tbody>
           ${posts.map((p) => html`<tr><td><a href="#/studio/${p.content_id}">${p.title}</a><div class="help">${p.mode}${p.mode === 'manual' ? ' — reported by you' : ''}</div></td><td>${p.platform}</td><td>${badge(p.state)}</td>
             <td class="small nowrap">${p.published_at ? `published ${fmtDate(p.published_at)}` : `planned ${fmtDate(p.scheduled_at)}`}</td>
-            <td class="small">${p.remote_url ? html`<a href="${p.remote_url}" target="_blank" rel="noopener noreferrer">${p.remote_url}</a>` : ''}${p.last_error ? html`<div>${p.last_error}</div>` : ''}${p.recovery_hint ? html`<div class="help">${p.recovery_hint}</div>` : ''}
+            <td class="small">${p.remote_url ? html`<a href="${p.remote_url}" target="_blank" rel="noopener noreferrer">${p.remote_url}</a>` : ''}${p.cover ? html`<div class="help">${coverText(p)}</div>` : ''}${p.last_error ? html`<div>${p.last_error}</div>` : ''}${p.recovery_hint ? html`<div class="help">${p.recovery_hint}</div>` : ''}
               ${p.attemptsLog.length ? html`<details><summary>${p.attemptsLog.length} attempt(s)</summary>${p.attemptsLog.map((a) => html`<div class="help">#${a.attempt_no} ${fmtDate(a.started_at)} → ${a.outcome ?? 'running'} ${a.error ?? ''}</div>`)}</details>` : ''}</td>
-            <td class="nowrap">${['failed', 'missed'].includes(p.state) ? html`<button class="btn sm" data-retry="${p.id}">Retry</button>` : ''}${['scheduled', 'missed', 'failed', 'held_for_review'].includes(p.state) ? html`<button class="btn sm ghost" data-cancel="${p.id}">Cancel</button>` : ''}${(['needs_reconciliation', 'failed'].includes(p.state) || p.platform === 'youtube' && ['scheduled_remote', 'processing_remote', 'uploaded_private', 'uploaded_unlisted'].includes(p.state)) && p.mode !== 'manual' ? html`<button class="btn sm ghost" data-recon="${p.id}">Check platform</button>` : ''}${p.state === 'published' ? html`<button class="btn sm ghost" data-collect="${p.id}">Collect metrics</button>` : ''}</td></tr>`)}
+            <td class="nowrap">${['failed', 'missed'].includes(p.state) ? html`<button class="btn sm" data-retry="${p.id}">Retry</button>` : ''}${['scheduled', 'missed', 'failed', 'held_for_review'].includes(p.state) ? html`<button class="btn sm ghost" data-cancel="${p.id}">Cancel</button>` : ''}${(['needs_reconciliation', 'failed'].includes(p.state) || p.platform === 'youtube' && ['scheduled_remote', 'processing_remote', 'uploaded_private', 'uploaded_unlisted'].includes(p.state)) && p.mode !== 'manual' ? html`<button class="btn sm ghost" data-recon="${p.id}">Check platform</button>` : ''}${p.state === 'published' ? html`<button class="btn sm ghost" data-collect="${p.id}">Collect metrics</button>` : ''}${p.canApplyCover ? html`<button class="btn sm ghost" data-cover="${p.id}" title="Put the cover chosen in Studio on this posted video">Apply cover ${p.chosenCover.id}${p.cover === 'set' && p.coverId === p.chosenCover.id ? ' again' : ''}</button>` : ''}</td></tr>`)}
         </tbody></table></div>` : html`<div class="empty">No posts yet.</div>`}
       </div>`);
 
@@ -142,7 +144,7 @@ export async function render(el) {
     };
     const post = (sel, path, msg) => el.querySelectorAll(`[${sel}]`).forEach((b) => {
       b.onclick = () => act(b, async () => {
-        await api('POST', path(b.getAttribute(sel)));
+        await api('POST', path(encodeURIComponent(b.getAttribute(sel))));
         await load();
       }, msg);
     });
@@ -150,6 +152,24 @@ export async function render(el) {
     post('data-cancel', (id) => `/api/posts/${id}/cancel`, 'Cancelled');
     post('data-recon', (id) => `/api/posts/${id}/reconcile`, 'Checking the platform…');
     post('data-collect', (id) => `/api/posts/${id}/collect`, 'Collecting metrics…');
+    // Apply cover: he sees the picture that will go on the live post, and the app checks it is still the chosen one.
+    el.querySelectorAll('[data-cover]').forEach((b) => {
+      b.onclick = () => {
+        const p = posts.find((x) => x.id === b.dataset.cover);
+        if (!p?.chosenCover) return;
+        const where = { youtube: 'the YouTube video', facebook: 'the Facebook Reel' }[p.platform] ?? 'the video';
+        const close = modal(`Put cover ${p.chosenCover.id} on ${where}?`, html`<p class="small">This is the cover chosen in Studio now. It goes on the live post right away.</p><img class="cover-confirm" src="${p.chosenCover.url}" alt="Cover ${p.chosenCover.id}"><div class="row"><button class="btn primary" data-go type="button">Apply this cover</button><button class="btn ghost" data-no type="button">Cancel</button></div>`.toString(), {
+          onMount: (m) => {
+            m.querySelector('[data-no]').onclick = () => close();
+            m.querySelector('[data-go]').onclick = (e) => act(e.target, async () => {
+              await api('POST', `/api/posts/${encodeURIComponent(p.id)}/cover`, { cover: p.chosenCover.choice });
+              close();
+              await load();
+            }, 'Your cover is on the video');
+          },
+        });
+      };
+    });
   }
   await load();
   return { destroy() {}, state };

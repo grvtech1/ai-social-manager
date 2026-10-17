@@ -1,6 +1,7 @@
 // Facebook Page (graph.facebook.com). Verified against Meta docs on 2026-10-15 (Graph v26.0, 29 Jul 2026): a Page
 // access token from a user who can CREATE_CONTENT on the Page, with pages_show_list, pages_read_engagement and
-// pages_manage_posts (numbers also need read_insights and pages_manage_engagement).
+// pages_manage_posts (numbers also need read_insights and pages_manage_engagement; a Reel's cover, POST /{video}/thumbnails
+// on 17 Oct, needs pages_manage_engagement and pages_read_user_content).
 // Reels: POST /{page}/video_reels upload_phase=start → the file itself to rupload.facebook.com/video-upload/{version}/
 // {video} (OAuth header, offset, file_size) → upload_phase=finish, video_state=PUBLISHED; 3–90 s, 9:16, 30 API Reels
 // per 24 h. Pictures go up as the files themselves (multipart `source`, published=false), then one /{page}/feed post
@@ -19,8 +20,10 @@ const RUPLOAD = process.env.ASM_TEST_FB_RUPLOAD ?? 'https://rupload.facebook.com
 const POLL_MS = Number(process.env.ASM_TEST_FB_POLL_MS ?? 10_000);
 
 export const FACEBOOK_PUBLISH_SCOPE = 'pages_manage_posts';
-// Reading the Page and its Reel numbers; posting is added only while publishing from the app is on.
+// Reading the Page and its Reel numbers; posting is added only while publishing from the app is on, with
+// pages_read_user_content for his chosen cover on a Reel (POST /{video}/thumbnails also needs pages_manage_engagement).
 const READ_SCOPES = Object.freeze(['pages_show_list', 'pages_read_engagement', 'pages_manage_engagement', 'read_insights']);
+const POST_SCOPES = Object.freeze([FACEBOOK_PUBLISH_SCOPE, 'pages_read_user_content']);
 export const REEL_MAX_SECONDS = 90;
 // Facebook ids: a Page or video is digits, a Page post is "<page>_<post>".
 const NUMERIC_ID = /^\d{1,30}$/;
@@ -38,11 +41,12 @@ export const FB_METRICS = Object.freeze(Object.keys(SOURCE));
 /** What the app asks for in this mode: posting only while publishing from the app is on, as for Instagram and YouTube. */
 export function facebookScopes(settings) {
   const mode = settings?.publishing?.mode ?? 'export_only';
-  return mode === 'publish_approved' || mode === 'auto' ? [...READ_SCOPES, FACEBOOK_PUBLISH_SCOPE] : [...READ_SCOPES];
+  return mode === 'publish_approved' || mode === 'auto' ? [...READ_SCOPES, ...POST_SCOPES] : [...READ_SCOPES];
 }
 
 const tokenHint = (scopes) => `developers.facebook.com/tools/explorer → your app → Get User Access Token with ${scopes.join(', ')} → Generate Access Token (allow your Page) → copy it into Publishing → Facebook → Paste a token.`;
-const TOKEN_HINT = tokenHint([...READ_SCOPES, FACEBOOK_PUBLISH_SCOPE]);
+const TOKEN_HINT = tokenHint([...READ_SCOPES, ...POST_SCOPES]);
+const COVER_HINT = `A Reel's cover needs pages_manage_engagement and pages_read_user_content on the Page token. ${TOKEN_HINT}`;
 const pathId = (id, pattern, what) => {
   const value = String(id ?? '');
   if (!pattern.test(value)) throw new IntegrationError(`Facebook gave an unexpected ${what} id`, { details: { [what]: value.slice(0, 40) } });
@@ -245,6 +249,23 @@ export async function facebookPublishReel({ token, pageId, version, filePath, de
     if (shouldAbort?.()) throw stopped('while Facebook processed the Reel');
     await sleep(POLL_MS);
   }
+}
+
+/**
+ * His chosen cover on a Reel of the Page (Meta's Reels guide, "Add a custom cover photo for your reel": POST
+ * /{video}/thumbnails): the picture itself, as the preferred thumbnail; 10 MB at most, the video's 9:16.
+ */
+export async function facebookSetReelCover({ token, version, videoId, file }) {
+  const video = pathId(videoId, NUMERIC_ID, 'video');
+  const body = new FormData();
+  body.set('source', await fs.openAsBlob(file, { type: /\.png$/i.test(file) ? 'image/png' : 'image/jpeg' }), path.basename(file));
+  body.set('is_preferred', 'true');
+  body.set('access_token', token);
+  const r = await request(`${GRAPH}/${version}/${video}/thumbnails`, { method: 'POST', body, timeoutMs: 2 * 60_000 });
+  if (r.ok && r.json?.success !== false) return true;
+  const code = r.json?.error?.code;
+  if (code === 10 || (code >= 200 && code < 300)) throw new MissingRequirementError(`Facebook did not allow the Reel cover: ${r.json.error.message ?? 'missing permission'}`, COVER_HINT);
+  throw graphError(r, 'Reel cover');
 }
 
 /** A post on the Page with this exact text, made in the last day (how a post sent just before a crash is found). */

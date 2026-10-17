@@ -115,7 +115,7 @@ test('connect refuses what would not work: no app ID/secret, an invalid token, m
     const publishing = settingsFor(db, { publishing: { mode: 'publish_approved' } });
     await assert.rejects(fb.facebookConnectWithToken({ db, secrets: fakeSecrets(), settings: publishing, token: TOKEN_USER }), (err) => /pages_manage_posts/.test(err.message) && /pages_read_engagement/.test(err.message));
     await assert.rejects(fb.facebookConnectWithToken({ db, secrets: fakeSecrets(), settings: settingsFor(db, { publishing: { mode: 'export_only' } }), token: TOKEN_USER }), (err) => !/pages_manage_posts/.test(err.message) && /pages_read_engagement/.test(err.message));
-    assert.deepEqual(fb.facebookScopes(publishing), ['pages_show_list', 'pages_read_engagement', 'pages_manage_engagement', 'read_insights', 'pages_manage_posts']);
+    assert.deepEqual(fb.facebookScopes(publishing), ['pages_show_list', 'pages_read_engagement', 'pages_manage_engagement', 'read_insights', 'pages_manage_posts', 'pages_read_user_content']);
     assert.ok(!fb.facebookScopes(settingsFor(db, { publishing: { mode: 'export_only' } })).includes('pages_manage_posts'));
     debug = { is_valid: false };
     await assert.rejects(fb.facebookConnectWithToken({ db, secrets: fakeSecrets(), settings, token: TOKEN_USER }), /not valid/);

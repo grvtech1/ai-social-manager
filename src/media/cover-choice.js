@@ -146,12 +146,23 @@ export function chooseCover(db, renderId, { run, id }, actor = 'owner') {
   return { ...choice, file };
 }
 
-/** The chosen cover as a JPEG next to it (small enough for YouTube's 2 MB and Instagram's cover), made once. */
+/**
+ * The chosen cover as a JPEG next to it (small enough for YouTube's 2 MB and Instagram's cover), made once and made
+ * again when the picture is newer. FFmpeg writes a temporary name that becomes the real one only when it finished,
+ * so a stopped conversion never leaves half a JPEG to be uploaded.
+ */
 export async function uploadableCover(file) {
   const out = file.replace(/\.png$/i, '.upload.jpg');
   if (out === file) return file;
-  // Only a local file is read (a path that is really a URL would make FFmpeg fetch it).
-  if (!fs.existsSync(out)) await ffmpeg(['-protocol_whitelist', 'file', '-i', file, '-frames:v', '1', '-q:v', '2', out], { timeoutMs: 60_000 });
+  if (fs.existsSync(out) && fs.statSync(out).mtimeMs >= fs.statSync(file).mtimeMs) return out;
+  const part = `${out}.${process.pid}-${Date.now()}.part.jpg`;
+  try {
+    // Only a local file is read (a path that is really a URL would make FFmpeg fetch it).
+    await ffmpeg(['-protocol_whitelist', 'file', '-i', file, '-frames:v', '1', '-q:v', '2', part], { timeoutMs: 60_000 });
+    fs.renameSync(part, out);
+  } finally {
+    fs.rmSync(part, { force: true });
+  }
   return out;
 }
 

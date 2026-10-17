@@ -193,6 +193,20 @@ test('the cover for upload is a JPEG made once next to it (real FFmpeg)', async 
   assert.equal(fs.statSync(jpg).mtimeMs, made, 'made once, then reused');
 });
 
+test('the upload JPEG is made again when its picture is newer, and a conversion never leaves a half file behind', async () => {
+  const dir = fs.mkdtempSync(path.join(paths.media, 'upload-'));
+  const file = path.join(dir, 'cover-1B-blast.png');
+  png(file, '<rect width="1080" height="1920" fill="#36a"/>');
+  const jpg = await uploadableCover(file);
+  const old = new Date(Date.now() - 60_000);
+  fs.utimesSync(jpg, old, old);                       // a copy from before the picture changed
+  fs.writeFileSync(jpg, Buffer.from('half a jpeg'));  // …and broken, as a stopped conversion would have left it
+  fs.utimesSync(jpg, old, old);
+  assert.equal(await uploadableCover(file), jpg);
+  assert.deepEqual([...fs.readFileSync(jpg).subarray(0, 3)], [0xff, 0xd8, 0xff], 'made again from the picture');
+  assert.deepEqual(fs.readdirSync(dir).filter((f) => f.includes('.part')), [], 'no temporary file left');
+});
+
 test('a stored clip path is never handed to a program as it is: URL-like, relative or not a video', async () => {
   const db = freshDb();
   const { renderId } = await renderWithTake(db);

@@ -5,16 +5,16 @@ import { activeApproval, getItem, getVersion, latestQc, verifyIntegrity } from '
 import { transition, canTransition } from '../content/states.js';
 import { enqueue } from '../jobs/queue.js';
 import { getOps } from '../core/settings.js';
-import { AppError, MissingRequirementError, conflict, invalid, notFound } from '../core/errors.js';
+import { AppError, IntegrationError, MissingRequirementError, conflict, invalid, notFound } from '../core/errors.js';
 import { keywords, localDate, newId, nowIso, parseJson, sha256File } from '../core/util.js';
 import { recheckEvidence } from '../research/evidence.js';
 import { getAccount } from './oauth.js';
 import { youtubeAccessToken, youtubeFindRecentUpload, youtubeResource, youtubeSetThumbnail, youtubeUpload, youtubeVideoStatus, YOUTUBE_SCOPES } from './youtube.js';
 import { instagramContainerStatus, instagramFindRecent, instagramMedia, instagramPublish, instagramToken } from './instagram.js';
-import { FACEBOOK_PUBLISH_SCOPE, REEL_MAX_SECONDS, facebookFindRecentReel, facebookPublishReel, facebookReelStatus, facebookToken } from './facebook.js';
+import { FACEBOOK_PUBLISH_SCOPE, REEL_MAX_SECONDS, facebookFindRecentReel, facebookPublishReel, facebookReelStatus, facebookSetReelCover, facebookToken } from './facebook.js';
 import { FB_FILE } from '../media/fb-version.js';
 import { publishablePlatforms } from '../content/next-step.js';
-import { createShare, revokeShares, shareUrl } from './shares.js';
+import { createShare, revokeShare, revokeShares, shareUrl } from './shares.js';
 import { tunnelOrigin } from './share-listener.js';
 import { publicBaseOrigin } from '../core/local-tools.js';
 import { chosenCover, uploadableCover } from '../media/cover-choice.js';
@@ -153,7 +153,7 @@ export async function youtubeCoverStep({ cover, session, setThumbnail, prepare =
   if (cover && !session.thumbnail) {
     try {
       await setThumbnail(await prepare(cover.file));
-      next = { ...session, thumbnail: 'set' };
+      next = { ...session, thumbnail: 'set', coverId: cover.id };
       log('YouTube: your chosen cover is the thumbnail');
     } catch (err) {
       // 403 = YouTube said no (custom Shorts thumbnails: Partner Program channels only); anything else is ours to fix.
@@ -165,6 +165,133 @@ export async function youtubeCoverStep({ cover, session, setThumbnail, prepare =
   const note = next.thumbnail?.startsWith('refused') ? 'YouTube kept its own thumbnail: custom thumbnails on Shorts need the YouTube Partner Program.'
     : next.thumbnail?.startsWith('failed') ? `Your chosen cover could not be sent to YouTube (${next.thumbnail.slice(8)}): set it in YouTube Studio if it offers that.` : null;
   return { session: next, note };
+}
+
+/**
+ * His chosen cover on the Facebook Reel, right after it is published (Facebook takes a cover only on a video of the
+ * Page): tried once per post (session.cover remembers it). A refusal is a note with the one-click way to try again,
+ * never a failed publish; the automatic cover is never uploaded. Returns { session (a new object when something
+ * changed), note }.
+ */
+export async function facebookCoverStep({ cover, session, setCover, prepare = uploadableCover, log = () => {} }) {
+  let next = session;
+  if (cover && !session.cover) {
+    try {
+      await setCover(await prepare(cover.file));
+      next = { ...session, cover: 'set', coverId: cover.id };
+      log('Facebook: your chosen cover is on the Reel');
+    } catch (err) {
+      const said = String(err?.message ?? err).slice(0, 160);
+      next = { ...session, cover: `failed: ${said}` };
+      log(`Facebook did not take the cover (${said})`, null, 'warn');
+    }
+  }
+  const note = next.cover?.startsWith('failed') ? `Facebook kept its own cover (${next.cover.slice(8)}): press Apply cover in Publishing → Posts to try again.` : null;
+  return { session: next, note };
+}
+
+// Where a post keeps "his cover is on it": YouTube's thumbnail, the Facebook Reel's cover. Instagram takes the cover
+// only when the Reel is made (cover_url) and has no way to change it afterwards.
+const COVER_KEY = Object.freeze({ youtube: 'thumbnail', facebook: 'cover' });
+
+/** The cover he has chosen now for the render a post was published from (null: none chosen, or no approval). */
+function postCover(db, post) {
+  const approval = post.approval_id ? db.get('SELECT render_id FROM approvals WHERE id = ?', post.approval_id) : null;
+  const render = approval ? db.get('SELECT * FROM renders WHERE id = ?', approval.render_id) : null;
+  return render ? chosenCover(render) : null;
+}
+
+/** How a page names the cover it shows: its run and id (what Apply cover must still find chosen when it runs). */
+const coverChoice = (cover) => `${cover.run}/${cover.id}`;
+
+/**
+ * For Publishing → Posts: whether his cover went on this post ({ cover, coverId }), whether Apply cover can run, and the
+ * cover it would put on the post now ({ choice, id, file }: the route turns the file into a picture link).
+ */
+export function postCoverInfo(db, post) {
+  const key = COVER_KEY[post.platform];
+  const session = key ? parseJson(post.upload_session_json, {}) : {};
+  const chosen = key && post.state === 'published' && post.mode !== 'manual' && post.remote_id ? postCover(db, post) : null;
+  return {
+    cover: key ? session[key] ?? null : null,
+    coverId: key ? session.coverId ?? null : null,
+    canApplyCover: Boolean(chosen),
+    chosenCover: chosen ? { choice: coverChoice(chosen), id: chosen.id, file: chosen.file } : null,
+  };
+}
+
+/** Nothing changes on the platforms while the emergency stop is on, publishing is paused or Mode is Export only. */
+function assertCanChangePlatforms(db, settings) {
+  const ops = getOps(db);
+  if (ops.emergencyStop) throw new PausedError('Emergency stop is ON — nothing is changed on the platforms', 'Turn it off in Operations first.');
+  if (ops.paused.publishing) throw new PausedError('Publishing is paused', 'Resume publishing in Operations.');
+  if (settings.publishing.mode === 'export_only') throw new MissingRequirementError('Publishing mode is "Export only"', 'Change the mode in Setup → Publishing.');
+}
+
+/** What a platform must allow before a cover is sent (checked here, so a refusal costs no call). */
+function assertCoverPermission(db, platform) {
+  if (platform === 'youtube' && !getAccount(db, 'youtube').scopes.includes(YOUTUBE_SCOPES.upload)) {
+    throw new MissingRequirementError('YouTube account does not have upload permission', 'Reconnect YouTube in Settings → Accounts to allow uploads.');
+  }
+  if (platform === 'facebook') {
+    const scopes = getAccount(db, 'facebook').scopes;
+    const missing = ['pages_manage_engagement', 'pages_read_user_content'].filter((s) => !scopes.includes(s));
+    if (missing.length) throw new MissingRequirementError(`The Facebook Page token lacks ${missing.join(' and ')}, which a Reel's cover needs`, 'Paste a new token in Publishing → Facebook with those permissions ticked.');
+  }
+}
+
+// Each press spends platform quota (50 YouTube units): one at a time per post, and not again within a minute.
+const COVER_COOLDOWN_MS = 60_000;
+const applyingCover = new Set();
+
+/**
+ * Publishing → Posts → "Apply cover": the cover he has chosen now goes on a video the app published (YouTube's
+ * thumbnail, the Facebook Reel's cover). The page shows that cover and sends its name (`expected`); a cover chosen
+ * since (another tab, the phone) is never sent unseen. His press is the go-ahead for that cover on the live post; the
+ * exact picture sent (sha256) is kept on the post and in the audit log. Returns { postId, platform, cover }.
+ */
+export async function applyPostCover({ db, secrets, settings, postId, expected, actor = 'owner', prepare = uploadableCover }) {
+  assertCanChangePlatforms(db, settings);
+  const post = db.get('SELECT * FROM posts WHERE id = ?', postId);
+  if (!post) throw notFound('Post');
+  if (post.platform === 'instagram') throw conflict('Instagram does not let apps change a Reel\'s cover after it is posted', 'Set it in the Instagram app: Reel → ⋯ → Edit → Cover.');
+  if (!COVER_KEY[post.platform] || post.state !== 'published' || post.mode === 'manual' || !post.remote_id) {
+    throw conflict('Only a video the app has published can get its cover from here', 'Publish it first; a video you posted by hand gets its cover where you posted it.');
+  }
+  const cover = postCover(db, post);
+  if (!cover) throw conflict('No cover is chosen for this video', 'Choose one in Studio → Cover, then press Apply cover.');
+  if (typeof expected !== 'string' || !expected) throw new AppError('validation_failed', 'Say which cover to apply', { status: 422, hint: 'Press Apply cover in Publishing → Posts: it shows the cover that will go.' });
+  if (expected !== coverChoice(cover)) throw conflict('The chosen cover changed after this page was opened', 'Open Publishing again: the button shows the cover that will go.');
+  const session = parseJson(post.upload_session_json, {});
+  if (session.coverAt && Date.now() - Date.parse(session.coverAt) < COVER_COOLDOWN_MS) throw conflict('This cover went on less than a minute ago', 'Wait a minute before applying it again.');
+  if (applyingCover.has(postId)) throw conflict('The cover is being applied to this post right now', 'Wait for it to finish.');
+  assertCoverPermission(db, post.platform);
+  applyingCover.add(postId);
+  try {
+    const file = await prepare(cover.file);
+    const sha256 = await sha256File(file);
+    // the emergency stop may have been pressed while the picture was being made
+    assertCanChangePlatforms(db, settings);
+    if (post.platform === 'youtube') {
+      try {
+        await youtubeSetThumbnail({ accessToken: await youtubeAccessToken({ db, secrets }), videoId: post.remote_id, file });
+      } catch (err) {
+        if (err?.status === 403) throw conflict(`YouTube kept its own thumbnail (${String(err.message).slice(0, 120)})`, 'Custom thumbnails on Shorts need the YouTube Partner Program.');
+        throw err;
+      }
+    } else {
+      const t = await facebookToken({ secrets });
+      await facebookSetReelCover({ token: t.page_token, version: settings.publishing.facebook.graphVersion, videoId: post.remote_id, file });
+    }
+    const next = { ...session, [COVER_KEY[post.platform]]: 'set', coverId: cover.id, coverSha: sha256, coverAt: nowIso() };
+    // a note left by an earlier cover attempt has done its job; any other note stays
+    const hint = /cover|thumbnail/i.test(post.recovery_hint ?? '') ? null : post.recovery_hint;
+    db.run('UPDATE posts SET upload_session_json = ?, recovery_hint = ?, updated_at = ? WHERE id = ?', JSON.stringify(next), hint, nowIso(), postId);
+    db.audit(actor, 'post.cover', postId, { platform: post.platform, cover: `${cover.run}/${cover.id}-${cover.look}`, sha256 });
+    return { postId, platform: post.platform, cover: { run: cover.run, id: cover.id, look: cover.look } };
+  } finally {
+    applyingCover.delete(postId);
+  }
 }
 
 const NO_COVER_LINK = 'Instagram shows a frame of the video as the cover: set your chosen cover in the Instagram app (Reel → ⋯ → Edit → Cover).';
@@ -243,6 +370,39 @@ async function publishYoutube({ db, secrets, settings, post, pkg, render, cover,
   };
 }
 
+// The video's link lives only as long as Instagram's try (the temporary link itself closes after 30 min at most).
+const VIDEO_LINK_MINUTES = 30;
+
+/**
+ * Some Instagram accounts take a Reel only from a public link, never as an upload: container creation answers "The
+ * parameter video_url is required" (his account, 17 Oct). `publish(url)` is first tried as configured (url = null:
+ * the upload); on that answer the video goes once more through the temporary link, as covers and carousels do, and
+ * both the video's link and the temporary link end when the try ends. Any other error, or no temporary link to open,
+ * goes on as it was; a temporary link that does not open keeps Instagram's own reason first.
+ */
+export async function instagramWithVideoLink({ db, postId, filePath, tunnel, publish }) {
+  try {
+    return await publish(null);
+  } catch (err) {
+    if (!err?.details?.needsVideoUrl || !tunnel?.available?.()) throw err;
+    let lease;
+    try {
+      lease = await tunnel.acquire();
+    } catch (linkErr) {
+      throw new IntegrationError(`${err.message}; the temporary link for the video did not open (${linkErr.message})`.slice(0, 400), {
+        hint: linkErr.hint ?? null, retryable: Boolean(linkErr.retryable), status: err.status, details: { ...err.details, linkFailed: true },
+      });
+    }
+    const token = createShare(db, { filePath, postId, ttlMinutes: VIDEO_LINK_MINUTES });
+    try {
+      return await publish(shareUrl(lease.origin, token, filePath));
+    } finally {
+      revokeShare(db, token);
+      lease.release();
+    }
+  }
+}
+
 async function publishInstagram({ db, secrets, settings, post, pkg, render, cover, saveSession, log, heartbeat, tunnel = null }) {
   // Scope gate: the stored account must have the publish scope; read-only accounts were connected
   // before publishing was enabled or reconnected in export_only mode.
@@ -264,13 +424,17 @@ async function publishInstagram({ db, secrets, settings, post, pkg, render, cove
     return { coverUrl: null, note: `Your chosen cover could not be prepared (${String(err.message).slice(0, 120)}): set it in the Instagram app.`, release: () => {} };
   });
   try {
-    const result = await instagramPublish({
-      token: t.access_token, userId: t.user_id, version, filePath: render.video_path, settings, publicUrl, coverUrl,
+    const reel = (videoUrl) => instagramPublish({
+      token: t.access_token, userId: t.user_id, version, filePath: render.video_path, settings, publicUrl: videoUrl, coverUrl,
       meta: { caption: pkg.platforms.instagram.caption, isAiGenerated: pkg.platforms.instagram.isAiGenerated },
+      // (the retry with a link happens only when container creation failed, so nothing was saved in between)
       state: parseJson(post.upload_session_json, {}),
       onState: async (s) => { heartbeat(); saveSession(s); log(`Instagram: ${s.mediaId ? 'published' : s.uploaded ? 'uploaded, processing' : 'container created'}`); },
       shouldAbort: abortCheck(db),
     });
+    // a link named on this PC goes as it is; otherwise the upload, and the temporary link if Instagram asks for one
+    const result = publicUrl ? await reel(publicUrl)
+      : await instagramWithVideoLink({ db, postId: post.id, filePath: render.video_path, tunnel, publish: (url) => { if (url) log('Instagram asked for a public link to the video: sending it through the temporary link'); return reel(url); } });
     return { remoteId: result.mediaId, containerId: result.state.containerId, url: result.permalink, state: 'published', note: coverNote };
   } finally {
     try {
@@ -283,9 +447,9 @@ async function publishInstagram({ db, secrets, settings, post, pkg, render, cove
 
 /**
  * A Facebook Reel on the Page: the approved video with the approved Instagram caption (it carries the hook, the
- * sources, any AI disclosure and the hashtags). Facebook takes Reels of 3–90 seconds.
+ * sources, any AI disclosure and the hashtags), then his chosen cover on it. Facebook takes Reels of 3–90 seconds.
  */
-async function publishFacebook({ db, secrets, settings, post, pkg, render, saveSession, log, heartbeat }) {
+async function publishFacebook({ db, secrets, settings, post, pkg, render, cover, saveSession, log, heartbeat }) {
   const account = getAccount(db, 'facebook');
   if (!account.scopes.includes(FACEBOOK_PUBLISH_SCOPE)) {
     throw new MissingRequirementError('The Facebook Page token has no permission to post', 'Paste a new token in Publishing → Facebook (with pages_manage_posts).');
@@ -295,14 +459,18 @@ async function publishFacebook({ db, secrets, settings, post, pkg, render, saveS
   const fb = render.duration_s > REEL_MAX_SECONDS ? parseJson(render.timings_json, {}).fbVersion ?? null : null;
   const fbFile = fb ? path.join(render.dir, FB_FILE) : null;
   if (render.duration_s > REEL_MAX_SECONDS && !(fbFile && fs.existsSync(fbFile))) throw new MissingRequirementError(`This video is ${Math.round(render.duration_s)} s, longer than a Facebook Reel (${REEL_MAX_SECONDS} s), and its Facebook version is not made yet`, 'Add facebook to Setup → Publishing → Platforms and render again: the Facebook version is made after the render.');
+  const version = settings.publishing.facebook.graphVersion;
   const result = await facebookPublishReel({
-    token: t.page_token, pageId: t.page_id, version: settings.publishing.facebook.graphVersion, filePath: fbFile ?? render.video_path,
+    token: t.page_token, pageId: t.page_id, version, filePath: fbFile ?? render.video_path,
     description: pkg.platforms.instagram.caption, durationSec: fb ? fb.seconds : render.duration_s ?? null,
     state: parseJson(post.upload_session_json, {}),
     onState: async (s) => { heartbeat(); saveSession(s); log(`Facebook: ${s.finished ? 'published, processing' : s.uploaded ? 'uploaded' : 'upload started'}`); },
     shouldAbort: abortCheck(db),
   });
-  return { remoteId: result.videoId, url: result.permalink, state: 'published', note: null };
+  // The cover never stops the video: the Reel is out, and a cover Facebook refuses is a note.
+  const thumb = await facebookCoverStep({ cover, session: result.state, setCover: (file) => facebookSetReelCover({ token: t.page_token, version, videoId: result.videoId, file }), log });
+  if (thumb.session !== result.state) saveSession(thumb.session);
+  return { remoteId: result.videoId, url: result.permalink, state: 'published', note: thumb.note };
 }
 
 function scheduleSnapshots(db, settings, postId, publishedAt) {

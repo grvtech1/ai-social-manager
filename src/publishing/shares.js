@@ -30,3 +30,13 @@ export function resolveShare(db, token) {
 export function revokeShares(db, postId) {
   db.run('UPDATE media_shares SET revoked = 1 WHERE post_id = ?', postId);
 }
+
+/** One link ended (the video Instagram fetched, as soon as its try is over). */
+export function revokeShare(db, token) {
+  db.run('UPDATE media_shares SET revoked = 1 WHERE token = ?', token);
+}
+
+/** Every link still open, at start-up (no publish step runs before the worker starts). Returns how many were ended. */
+export function revokeAllShares(db) {
+  return Number(db.run('UPDATE media_shares SET revoked = 1 WHERE revoked = 0').changes ?? 0);
+}

@@ -18,6 +18,7 @@ import { seedMetricDefinitions } from './analytics/metrics.js';
 import { applyRestoreAtBoot } from './ops/backup.js';
 import { createShareListener } from './publishing/share-listener.js';
 import { createQuickTunnel } from './publishing/quick-tunnel.js';
+import { revokeAllShares } from './publishing/shares.js';
 import { createGuard, createRouter, fail, readBody, send, serveFile, SECURITY_HEADERS } from './web/http.js';
 import { newSessionKey, safeEqual, sessionCookie } from './web/session.js';
 import { clearTakeLeftovers } from './media/take-check.js';
@@ -83,6 +84,10 @@ async function main() {
     }
   }
   if (recovered.requeued || recovered.needsReconciliation.length) log.warn('recovered interrupted jobs at start-up', { requeued: recovered.requeued, reconciling: recovered.needsReconciliation.length });
+
+  // No publish step runs before the worker starts: a share link a stopped step left valid ends now.
+  const staleShares = revokeAllShares(db);
+  if (staleShares) log.warn(`ended ${staleShares} share link(s) left open by an interrupted publish step`);
 
   // The share port's listener and the temporary public link Instagram fetches carousel pictures and chosen covers
   // through (opened per publish step, pointed only at that port once this app holds it). A link a crash left open is

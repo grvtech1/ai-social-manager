@@ -6,7 +6,7 @@ import { consumeOAuthState, createOAuthState, getAccount, pkcePair } from '../pu
 import { youtubeAuthUrl, youtubeDisconnect, youtubeExchangeCode, requestedScopes } from '../publishing/youtube.js';
 import { instagramAuthUrl, instagramConnectWithToken, instagramDisconnect, instagramExchangeCode, instagramScopes } from '../publishing/instagram.js';
 import { facebookConnectWithToken, facebookDisconnect, facebookScopes } from '../publishing/facebook.js';
-import { cancelPost, recordManualPost, retryPost, schedulePublishing } from '../publishing/publisher.js';
+import { applyPostCover, cancelPost, postCoverInfo, recordManualPost, retryPost, schedulePublishing } from '../publishing/publisher.js';
 import { enqueue } from '../jobs/queue.js';
 import { analyzeExperiment, createExperiment, dashboardSummary, upsertLearning, weeklyReport } from '../analytics/learning.js';
 import { importMetricsCsv, retentionCurve } from '../analytics/collect.js';
@@ -93,7 +93,14 @@ export function registerGrowth(router, ctx) {
   });
 
   // ---- publishing ----
-  router.get('/api/posts', (req, res) => ok(res, db.all('SELECT p.*, c.title FROM posts p JOIN content_items c ON c.id = p.content_id ORDER BY p.updated_at DESC LIMIT 200').map(({ upload_session_json: _s, ...p }) => ({ ...p, attemptsLog: db.all('SELECT attempt_no, started_at, finished_at, outcome, error FROM publish_attempts WHERE post_id = ? ORDER BY attempt_no', p.id) }))));
+  // The upload record stays on this PC; each post says only whether his cover went on it, and shows the cover Apply
+  // cover would send now as a picture link (never its path on this PC).
+  router.get('/api/posts', (req, res) => ok(res, db.all('SELECT p.*, c.title FROM posts p JOIN content_items c ON c.id = p.content_id ORDER BY p.updated_at DESC LIMIT 200').map((row) => {
+    const { upload_session_json: _s, ...p } = row;
+    const { chosenCover, ...cover } = postCoverInfo(db, row);
+    const shown = chosenCover ? { choice: chosenCover.choice, id: chosenCover.id, url: mediaUrl(paths.data, chosenCover.file) } : null;
+    return { ...p, ...cover, chosenCover: shown, attemptsLog: db.all('SELECT attempt_no, started_at, finished_at, outcome, error FROM publish_attempts WHERE post_id = ? ORDER BY attempt_no', p.id) };
+  })));
   router.post('/api/content/:id/publish', async (req, res, { id }) => {
     const b = await readJson(req);
     const s = getSettings();
@@ -130,6 +137,10 @@ export function registerGrowth(router, ctx) {
   router.post('/api/posts/:id/numbers', async (req, res, { id }) => ok(res, recordNumbers(db, id, await readJson(req)), 201));
   router.post('/api/posts/:id/retry', (req, res, { id }) => ok(res, retryPost(db, id)));
   router.post('/api/posts/:id/cancel', (req, res, { id }) => ok(res, cancelPost(db, id)));
+  router.post('/api/posts/:id/cover', async (req, res, { id }) => {
+    const { cover } = await readJson(req, 10_000);
+    ok(res, await applyPostCover({ db, secrets, settings: getSettings(), postId: id, expected: cover, actor: req.viaPhone ? 'phone' : 'owner' }));
+  });
   router.post('/api/posts/:id/reconcile', (req, res, { id }) => {
     if (!db.get('SELECT id FROM posts WHERE id = ?', id)) throw notFound('Post');
     ok(res, enqueue(db, { type: 'publish.reconcile', payload: { postId: id }, idempotencyKey: `reconcile:manual:${id}:${Date.now()}` }));
