@@ -294,7 +294,7 @@ flowchart LR
 ### The AI chain
 
 ```mermaid
-flowchart LR
+flowchart TD
     A["Script, post or AI Edit request<br/>src/ai/llm.js"] --> B{"Main AI<br/>Settings → AI"}
     B -->|template, default| T["Idea bank: no key, ₹0"]
     B -->|anthropic| C["Claude, your model"]
