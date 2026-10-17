@@ -12,7 +12,7 @@ import { getIdea, loadIdeas } from '../src/research/ideas.js';
 import { alignScript } from '../src/media/align.js';
 import { timeRecording } from '../src/media/timing.js';
 import { applyPresenter, setBroll, withDisclosures } from '../src/content/presenter.js';
-import { applyStockPicks, onAssetUploaded, setPresenter, setSceneClip, waitingFor } from '../src/content/presenter-actions.js';
+import { applyStockPicks, onAssetUploaded, recordingNeededFor, setPresenter, setSceneClip, waitingFor } from '../src/content/presenter-actions.js';
 import { downloadStock, searchStock, stockCredit } from '../src/media/stock.js';
 import { buildAss, wordTimedCues } from '../src/media/captions.js';
 import { FACE_FULL_AT, faceFrame, facePlacement, floatingCardSvg, hookBoxSvg, sceneSvg, splitFrame, svgToPng } from '../src/media/slides.js';
@@ -116,6 +116,20 @@ test('waiting for your recording: held instead of failing; uploading the clip sw
   addVersion(db, item.id, demoPkg, { createdBy: 'owner' });
   db.run("INSERT INTO assets (id, kind, path, original_name, sha256, origin, usage_rights, created_at) VALUES ('ast_stock', 'stock_video', ?, 'pexels-1.mp4', 'h', 'pexels', 'licensed', ?)", file, nowIso());
   assert.throws(() => setSceneClip(db, settings, item.id, { sceneId: demo.id, kind: 'stock', assetId: 'ast_stock' }), /real thing/);
+});
+
+test('a finished video imported from outside the app waits for no recording, so it can be reviewed and approved', () => {
+  const db = freshDb();
+  const settings = settingsFor(db);
+  const item = createContentItem(db, { title: 'Finished elsewhere', series: 'ai-in-30', pillar: 'tutorial' });
+  const pkg = packageFromIdea(getIdea('token-basics'), settings);
+  const camera = { ...pkg, presenter: { ...(pkg.presenter ?? {}), mode: 'camera', assetId: null } };
+  addVersion(db, item.id, camera, { createdBy: 'template' });
+  assert.match(recordingNeededFor(db, settings, item.id, currentVersion(db, item.id)), /camera clip/);
+  // tools/app/import-finished.mjs files the edited video as a version made by 'import': picture and sound are final
+  addVersion(db, item.id, camera, { createdBy: 'import' });
+  assert.equal(recordingNeededFor(db, settings, item.id, currentVersion(db, item.id)), null);
+  assert.equal(recordingNeededFor(db, settings, item.id, null), null);
 });
 
 test('stock clips: search, server-side re-lookup, host allow-list, size cap and credits (simulated Pexels)', async () => {

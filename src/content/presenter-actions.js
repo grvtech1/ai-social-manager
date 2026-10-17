@@ -30,6 +30,16 @@ export function waitingFor(db, settings, contentId, pkg) {
   return null;
 }
 
+/**
+ * What a version waits for from you, or null. A finished video edited outside the app and imported as it is
+ * (version made by 'import', tools/app/import-finished.mjs) waits for nothing: its picture and sound are final, it
+ * goes straight to review and approval. A later version you or the AI write is made here again and waits as usual.
+ */
+export function recordingNeededFor(db, settings, contentId, version) {
+  if (!version || version.created_by === 'import') return null;
+  return waitingFor(db, settings, contentId, version.package);
+}
+
 /** Hold a freshly scripted video until your recording arrives (no failed renders). */
 export function holdIfWaiting(db, settings, contentId) {
   const wait = waitingFor(db, settings, contentId, currentVersion(db, contentId).package);

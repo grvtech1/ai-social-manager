@@ -7,7 +7,7 @@ import { measureTake, takeVerdict } from '../media/take-check.js';
 import { newId, parseJson, safeFilename } from '../core/util.js';
 import { paths } from '../config.js';
 import { currentVersion } from '../content/store.js';
-import { PRESENTER_KIND, setPresenter, setSceneClip, setSceneMotion, setScenePage, waitingFor, hasOwnNarration } from '../content/presenter-actions.js';
+import { PRESENTER_KIND, setPresenter, setSceneClip, setSceneMotion, setScenePage, recordingNeededFor, hasOwnNarration } from '../content/presenter-actions.js';
 import { setBroll } from '../content/presenter.js';
 import { capturePageAsset } from '../media/page-capture.js';
 import { pageFrameFor, renderPageStills } from '../media/page-motion.js';
@@ -80,7 +80,7 @@ export function registerPresenter(router, ctx) {
     ok(res, {
       presenter: pkg.presenter ?? { mode: 'none', assetId: null, focusY: settings.presenter.focusY },
       defaults: { photoAssetId: settings.presenter.photoAssetId || null, focusY: settings.presenter.focusY, presenterHeight: settings.presenter.presenterHeight, background: settings.presenter.background },
-      waitingFor: waitingFor(db, settings, id, pkg),
+      waitingFor: recordingNeededFor(db, settings, id, version),
       ownNarration: hasOwnNarration(db, id),
       scenes: pkg.scenes.map((s) => ({
         id: s.id, role: s.role, narration: s.narration, visualType: s.visual.type,

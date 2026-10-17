@@ -18,7 +18,7 @@ import { insideDir } from '../core/safe-paths.js';
 import { getAccount } from '../publishing/oauth.js';
 import { qcAfterPrivacyTick } from '../qc/run.js';
 import { numbersDue } from '../analytics/manual-numbers.js';
-import { holdIfWaiting, onAssetUploaded, waitingFor } from '../content/presenter-actions.js';
+import { holdIfWaiting, onAssetUploaded, recordingNeededFor } from '../content/presenter-actions.js';
 import { STUDIO_GRADE_NAMES } from '../content/package-schema.js';
 import { transition } from '../content/states.js';
 import { exportPackage } from '../publishing/export.js';
@@ -173,7 +173,7 @@ export function registerContent(router, ctx) {
     // The one thing to do next, in plain words.
     const jobs = db.all("SELECT type, status FROM jobs WHERE json_extract(payload_json, '$.contentId') = ? AND status IN ('queued', 'running')", id);
     const due = detail.posts.length ? numbersDue(db, settings, new Date(), { postIds: detail.posts.map((p) => p.id) }) : [];
-    const recordingNeeded = detail.version ? waitingFor(db, settings, id, detail.version.package) : null;
+    const recordingNeeded = recordingNeededFor(db, settings, id, detail.version);
     const approval = detail.approvals.find(a => a.decision === 'approved' && !a.revoked_at && a.version_id === detail.item.current_version_id && a.render_id === detail.render?.id);
     const acknowledged = new Set(approval?.acknowledged ?? []);
     const reviewRequired = Boolean(detail.item.approved_version_id && (!detail.qc || !approval || detail.qc.render_id !== detail.render?.id || detail.qc.result === 'fail' || detail.qc.checks.some(c => ['warn', 'manual'].includes(c.status) && !acknowledged.has(c.id))));
