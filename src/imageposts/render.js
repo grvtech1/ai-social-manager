@@ -16,6 +16,8 @@ import {
 } from './visuals.js';
 import { creatorAvatar, dataUri } from './media.js';
 import { coverPlain, coverWithCreator } from './covers.js';
+import { isTemplated, renderTemplateSlideSvg, templateSlides } from './templates/index.js';
+import { creditChip } from './templates/frame.js';
 
 const Y0 = TOP + 24;                                    // where a paper slide starts laying out (then centred)
 const CENTRED = new Set(['point', 'list', 'steps', 'prompt', 'compare', 'stat', 'sources', 'shot', 'table']);
@@ -303,9 +305,10 @@ const DRAW = {
     const cap = slide.caption ? marked({ text: slide.caption, maxSize: 38, minSize: 28, weight: 600, color: PAPER.soft, x: W / 2, maxWidth: WIDTH - 40, maxLines: 2, anchor: 'middle', lh: 1.3 }) : null;
     const room = FLOOR - y - (cap ? cap.height + 36 : 0);
     if (!img) return { svg: parts.join(''), top: Y0, bottom: y, overflow: [...overflow, 'screenshot missing'] };
-    const uri = dataUri(img.file, img.mime);
+    const uri = img.uri ?? dataUri(img.file, img.mime);
     let device;
     let devH;
+    let devRight;
     if (img.height / img.width >= 1.2) {
       const bezel = 16;
       const sc = Math.min((600 - 2 * bezel) / img.width, (room - 2 * bezel) / img.height);
@@ -313,6 +316,7 @@ const DRAW = {
       const sh = Math.round(img.height * sc);
       const fx = Math.round(W / 2 - sw / 2 - bezel);
       devH = sh + 2 * bezel;
+      devRight = fx + sw + bezel;
       device = `<rect x="${fx}" y="${y}" width="${sw + 2 * bezel}" height="${devH}" rx="58" fill="#0F0D1A" filter="url(#shadow)"/>` +
         `<clipPath id="screen"><rect x="${fx + bezel}" y="${y + bezel}" width="${sw}" height="${sh}" rx="44"/></clipPath>` +
         `<image href="${uri}" x="${fx + bezel}" y="${y + bezel}" width="${sw}" height="${sh}" clip-path="url(#screen)" preserveAspectRatio="none"/>`;
@@ -323,12 +327,15 @@ const DRAW = {
       const sh = Math.round(img.height * sc);
       const fx = Math.round(W / 2 - sw / 2);
       devH = bar + sh;
+      devRight = fx + sw;
       device = `<rect x="${fx}" y="${y}" width="${sw}" height="${devH}" rx="26" fill="#FFFFFF" filter="url(#shadow)"/>` +
         ['#FF5F57', '#FEBC2E', '#28C840'].map((c, i) => `<circle cx="${fx + 30 + i * 26}" cy="${y + bar / 2}" r="8" fill="${c}"/>`).join('') +
         `<clipPath id="screen"><rect x="${fx}" y="${y + bar}" width="${sw}" height="${sh}" rx="0"/></clipPath>` +
         `<image href="${uri}" x="${fx}" y="${y + bar}" width="${sw}" height="${sh}" clip-path="url(#screen)" preserveAspectRatio="none"/>`;
     }
     parts.push(device);
+    // a real photo shows its credit on the picture, as its licence asks
+    if (slide.credit) parts.push(creditChip(slide.credit, { right: devRight - 16, bottom: y + devH - 22 }));
     let bottom = y + devH;
     if (cap) {
       const c = cap.at(bottom + 36);
@@ -336,7 +343,8 @@ const DRAW = {
       if (c.overflow) overflow.push('caption');
       bottom += 36 + c.height;
     }
-    if (!img.privacyChecked) overflow.push('screenshot not checked for personal details');
+    if (!img.photo && !img.privacyChecked) overflow.push('screenshot not checked for personal details');
+    if (img.photo && !slide.credit) overflow.push('photo has no credit line');
     return { svg: parts.join(''), top: Y0, bottom, overflow };
   },
 
@@ -396,8 +404,12 @@ const DRAW = {
   },
 };
 
-/** The slides as drawn: a news post gets a sources slide just before its call to action. */
+/**
+ * The slides as drawn: a news post gets a sources slide just before its call to action. A post in a template is drawn
+ * by its template (its sources sit on its slides; its call to action may be a bar on the last slide).
+ */
 export function slidesForPost(post) {
+  if (isTemplated(post)) return templateSlides(post);
   const slides = [...post.slides];
   if (post.kind === 'news' && (post.sources ?? []).length) slides.splice(slides.length - 1, 0, { type: 'sources' });
   return slides;
@@ -408,6 +420,7 @@ export function slidesForPost(post) {
  * extras: { creator (media.creatorFor), avatar (media.creatorAvatar), shots (media.shotsFor) }, all optional.
  */
 export function renderSlideSvg({ slide, post, settings, index, total, creator = null, avatar = null, shots = {} }) {
+  if (isTemplated(post)) return renderTemplateSlideSvg({ slide, post, settings, index, total, creator, avatar, shots });
   const colors = settings.brand.colors;
   const draw = DRAW[slide.type];
   if (!draw) throw new Error(`Unknown image post slide type ${slide.type}`);
@@ -437,11 +450,12 @@ export async function renderImagePost({ post, settings, dir, creator = null, sho
   const slides = slidesForPost(post);
   const files = [];
   const issues = [];
-  // His photo is read and encoded once per post (header photo and cover both use it).
+  // His photo and the post's pictures are read and encoded once per post (several slides may show them).
   const me = creator ? { ...creator, uri: dataUri(creator.file, creator.mime) } : null;
   const avatar = me ? await creatorAvatar(me, settings.brand.colors) : null;
+  const pics = Object.fromEntries(Object.entries(shots).map(([id, s]) => [id, { ...s, uri: s.uri ?? dataUri(s.file, s.mime) }]));
   for (let i = 0; i < slides.length; i += 1) {
-    const { svg, overflow } = renderSlideSvg({ slide: slides[i], post, settings, index: i, total: slides.length, creator: me, avatar, shots });
+    const { svg, overflow } = renderSlideSvg({ slide: slides[i], post, settings, index: i, total: slides.length, creator: me, avatar, shots: pics });
     for (const o of overflow) issues.push(`slide ${i + 1}: ${o}`);
     const png = path.join(dir, `${String(i + 1).padStart(2, '0')}.png`);
     fs.writeFileSync(png, await svgToPngAsync(svg));

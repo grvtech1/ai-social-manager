@@ -125,6 +125,7 @@ const ICON_WORDS = [
   [/reasoning|think|soch|brain|smart/i, 'brain'], [/prompt|chat|reply|message|jawab/i, 'message-square'],
   [/time|minute|ghant|jaldi|fast/i, 'clock'], [/check|sahi/i, 'badge-check'],
   [/idea|tip|trick|tarika/i, 'lightbulb'], [/grow|increase|badh/i, 'trending-up'], [/calendar|schedule|date|deadline/i, 'calendar'],
+  [/\boffer\b|\bgift\b|cashback|coupon|muft/i, 'gift'],
   [/shopping|compare|buy|khareed/i, 'shopping-cart'], [/document|sop|process|file|report/i, 'file-text'], [/data|table|clean/i, 'table'],
   [/googlers|users|log\b|log /i, 'users'], [/ai\b|model|gemini|gpt|claude/i, 'sparkles'],
 ];

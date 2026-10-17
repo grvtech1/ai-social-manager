@@ -8,7 +8,9 @@ import { evidenceByIds } from '../research/evidence.js';
 import { getBrandMemory } from '../core/settings.js';
 import { MissingRequirementError, conflict, invalid } from '../core/errors.js';
 import { nowIso, parseJson, truncate } from '../core/util.js';
-import { IMAGE_POST_KINDS, MAX_SLIDES, MIN_SLIDES, validateImagePost } from './spec.js';
+import { IMAGE_POST_KINDS, MAX_SLIDES, MIN_SLIDES, TEMPLATE_IDS, validateImagePost } from './spec.js';
+import { AUTO_ORDER, TEMPLATE_RULES } from './templates/rules.js';
+import { aiSchemaFor, templatePromptLines } from './templates/prompts.js';
 import { createImagePost } from './store.js';
 import { ICON_NAMES } from './icons.js';
 
@@ -66,9 +68,32 @@ export function nextTheme(db, kind) {
   return [...THEMES[kind]].sort((a, b) => (last.get(a) ?? '').localeCompare(last.get(b) ?? ''))[0];
 }
 
-/** Pick what the post is about and create it (state "generating"). Throws a clear conflict when there is no news. */
-export function prepareImagePost(db, settings, { kind, topicId = null, theme = null, origin = 'manual' }) {
+/**
+ * The template a new post is made in. 'auto' (or none): the best template for the kind that the last two live posts
+ * did not use (else the one used longest ago); a named template is used as it is, when it suits the kind.
+ */
+export function chooseTemplate(db, kind, wanted = 'auto') {
+  if (wanted && wanted !== 'auto') {
+    if (!TEMPLATE_IDS.includes(wanted)) throw invalid(`template must be auto or one of ${TEMPLATE_IDS.join(', ')}`);
+    if (!TEMPLATE_RULES[wanted].kinds.includes(kind)) throw invalid(`The ${wanted} template is only for ${TEMPLATE_RULES[wanted].kinds.join(' or ')} posts`);
+    return wanted;
+  }
+  const order = AUTO_ORDER[kind];
+  const recent = db.all("SELECT COALESCE(template, 'classic') AS t, created_at AS at FROM image_posts WHERE state NOT IN ('rejected', 'failed') ORDER BY created_at DESC LIMIT 50");
+  const lastTwo = new Set(recent.slice(0, 2).map((r) => r.t));
+  const fresh = order.find((t) => !lastTwo.has(t));
+  if (fresh) return fresh;
+  const lastUsed = (t) => recent.find((r) => r.t === t)?.at ?? '';
+  return [...order].sort((a, b) => lastUsed(a).localeCompare(lastUsed(b)))[0];
+}
+
+/**
+ * Pick what the post is about and create it (state "generating"). Throws a clear conflict when there is no news.
+ * template: 'auto', a template id, or (callers that do not choose) 'classic', the look posts had before templates.
+ */
+export function prepareImagePost(db, settings, { kind, topicId = null, theme = null, origin = 'manual', template: wanted = 'classic' }) {
   if (!IMAGE_POST_KINDS.includes(kind)) throw invalid(`kind must be one of ${IMAGE_POST_KINDS.join(', ')}`);
+  const template = chooseTemplate(db, kind, wanted);
   if (kind === 'news') {
     const candidates = newsCandidates(db, settings, { limit: topicId ? 400 : 1 });
     const pick = topicId ? candidates.find((c) => c.topic.id === topicId) : candidates[0];
@@ -77,11 +102,11 @@ export function prepareImagePost(db, settings, { kind, topicId = null, theme = n
         ? conflict('This news topic cannot be used for an image post', 'It is not about AI, too old, not from a trusted source, or already has a post.')
         : conflict('No fresh, trusted AI news right now', 'Try an AI trick (daily) or an office hack (work) post, or run Research again later.');
     }
-    return createImagePost(db, { kind, title: pick.topic.title, origin, topicId: pick.topic.id, evidenceIds: pick.evidence.map((e) => e.id) });
+    return createImagePost(db, { kind, title: pick.topic.title, origin, topicId: pick.topic.id, evidenceIds: pick.evidence.map((e) => e.id), template });
   }
   const chosen = theme ? clean(theme, 80) : nextTheme(db, kind);
   if (!chosen) throw invalid('theme is empty');
-  return createImagePost(db, { kind, title: chosen, origin, theme: chosen });
+  return createImagePost(db, { kind, title: chosen, origin, theme: chosen, template });
 }
 
 // What the AI fills in (kind, language and sources are set by the app). Kept permissive on purpose: the full rules
@@ -101,17 +126,12 @@ const aiSlide = z.discriminatedUnion('type', [
 ]);
 const aiSchema = z.object({ title: aiStr, slides: z.array(aiSlide), caption: aiStr, hashtags: z.array(aiStr) });
 
-function prompts({ settings, memory, post, sources, recent, instructions }) {
-  const maxTags = Math.min(5, settings.publishing.instagram.maxHashtags ?? 5);
-  const system = [
-    `You write Instagram carousel posts (image slides that people swipe and SAVE) for "${settings.brand.name}" (@${String(settings.brand.handles?.instagram ?? 'aipop_up').replace(/^@/, '')}), an Indian channel that teaches AI simply.`,
-    `Audience: ${settings.audience.segments.join(', ')}; level ${settings.audience.skillLevel}; ${settings.audience.geography}. Brand tone: ${settings.brand.tone}.`,
-    'Write in natural Hinglish (Hindi-English mix in Latin script), the way a friendly teacher talks: "aap", simple everyday words, tool and feature names in English. Never formal Hindi, never textbook English.',
-    UNTRUSTED_RULE,
-    'ACCURACY',
-    '- News: every fact (what changed, who gets it, numbers, dates) must come from the SOURCES below and the slide must list their ids in sourceIds ("s1"). Never invent numbers, prices, dates, availability, countries or features. If the sources do not say who gets it or what it costs, do not claim it.',
-    '- Attribute company claims ("Google ke mutabiq…"). Predictions and rumours are not facts.',
-    '- Use-case posts: practical steps that work in tools that exist today (ChatGPT, Gemini, Claude, Copilot, Perplexity). No news claims, no prices, no "free" or "paid" claims. Health, money or legal topics: general help only, add "expert se confirm karo".',
+const templated = (post) => Boolean(post.template && post.template !== 'classic');
+
+/** The SLIDES part of the instructions: the template's story (templates/prompts.js), or the classic slide rules. */
+function slideLines(post) {
+  if (templated(post)) return ['SLIDES', ...templatePromptLines(post)];
+  return [
     'SLIDES',
     `- ${MIN_SLIDES + 1}-${MAX_SLIDES - 2} slides. Slide 1 is "cover": badge "${BADGE[post.kind]}", hook of at most 8 words with exactly ONE key word (or a 2-word phrase) wrapped in *stars*, sub of at most 12 words. The last slide is "cta": headline like "Save karo, kaam aayega" or a question that invites comments, sub asking to share or follow.`,
     '- Slide 2 must stop the scroll on its own: Instagram shows slide 2 to people who scrolled past slide 1. Open it with the most surprising fact, number or benefit, never with background.',
@@ -123,6 +143,21 @@ function prompts({ settings, memory, post, sources, recent, instructions }) {
       : '- Use-case flow: the everyday problem → the steps → ONE prompt slide with a ready prompt (fill-in parts in [square brackets]) → a tip to check the answer.',
     '- Slide text: no emoji, no links, no hashtags. Headings at most 8 words. No hype words (insane, crazy, game-changer, secret, guaranteed), no hook the slides do not pay off.',
     `- icon: for every slide except compare, cta and shot, the ONE icon that best shows its idea, from this exact list: ${ICON_NAMES.join(', ')}. A list slide also gives "icons": one per item, from the same list. Product logos are added by the app; never name a logo here.`,
+  ];
+}
+
+function prompts({ settings, memory, post, sources, recent, instructions }) {
+  const maxTags = Math.min(5, settings.publishing.instagram.maxHashtags ?? 5);
+  const system = [
+    `You write Instagram carousel posts (image slides that people swipe and SAVE) for "${settings.brand.name}" (@${String(settings.brand.handles?.instagram ?? 'aipop_up').replace(/^@/, '')}), an Indian channel that teaches AI simply.`,
+    `Audience: ${settings.audience.segments.join(', ')}; level ${settings.audience.skillLevel}; ${settings.audience.geography}. Brand tone: ${settings.brand.tone}.`,
+    'Write in natural Hinglish (Hindi-English mix in Latin script), the way a friendly teacher talks: "aap", simple everyday words, tool and feature names in English. Never formal Hindi, never textbook English.',
+    UNTRUSTED_RULE,
+    'ACCURACY',
+    '- News: every fact (what changed, who gets it, numbers, dates) must come from the SOURCES below and the slide must list their ids in sourceIds ("s1"). Never invent numbers, prices, dates, availability, countries or features. If the sources do not say who gets it or what it costs, do not claim it.',
+    '- Attribute company claims ("Google ke mutabiq…"). Predictions and rumours are not facts.',
+    '- Use-case posts: practical steps that work in tools that exist today (ChatGPT, Gemini, Claude, Copilot, Perplexity). No news claims, no prices, no "free" or "paid" claims. Health, money or legal topics: general help only, add "expert se confirm karo".',
+    ...slideLines(post),
     'CAPTION',
     `- 3-6 short lines in the same Hinglish: the hook in other words, the value, a question that invites comments, a nudge to save. At most 2 emoji. No links.${post.kind === 'news' ? ' Last line: "Source: <publisher names>".' : ''}`,
     `- hashtags: ${Math.max(3, maxTags - 1)}-${maxTags} relevant tags, the first one #AI. title: a short internal name (≤ 60 characters).`,
@@ -177,15 +212,32 @@ function withIcons(slide) {
   return out;
 }
 
+const CITES = new Set(['point', 'list', 'stat', 'table', 'timeline', 'quote', 'lesson', 'answer', 'rank']);
+const lower = (v) => (typeof v === 'string' ? v.trim().toLowerCase() : v);
+
+/** The fixed words of template slides the way the rules spell them ("In" → "in", "b" → "B"): no retry for a capital. */
+function tidy(slide) {
+  const out = { ...slide };
+  if (out.context) out.context = { ...out.context, type: lower(out.context.type) };
+  if (out.messages) out.messages = out.messages.map((m) => ({ ...m, from: lower(m.from) }));
+  if (out.stamp) out.stamp = { ...out.stamp, tone: lower(out.stamp.tone) };
+  if (out.type === 'example' || out.type === 'lesson') out.tone = lower(out.tone);
+  if (out.type === 'lesson' && out.tone == null) delete out.tone;          // the rules' default: things to avoid
+  if (out.type === 'answer' && typeof out.answer === 'string') out.answer = out.answer.trim().toUpperCase().slice(0, 1);
+  if (out.type === 'rank') out.rank = Number(out.rank);
+  return out;
+}
+
 function assemble(post, data, sources, settings) {
   const cited = new Set((data.slides ?? []).flatMap((s) => s.sourceIds ?? []));
   const usedSources = sources.filter((s) => cited.has(s.id));
   const maxTags = Math.min(5, settings.publishing.instagram.maxHashtags ?? 5);
   return {
     kind: post.kind,
+    template: post.template ?? 'classic',
     language: settings.audience.language ?? 'hinglish',
     title: data.title,
-    slides: (data.slides ?? []).map((s) => withIcons(['point', 'list', 'stat', 'table'].includes(s.type) ? { ...s, sourceIds: s.sourceIds ?? [] } : s)),
+    slides: (data.slides ?? []).map((s) => withIcons(tidy(CITES.has(s.type) ? { ...s, sourceIds: s.sourceIds ?? [] } : s))),
     caption: data.caption,
     hashtags: (data.hashtags ?? []).slice(0, maxTags),
     sources: (post.kind === 'news' && !usedSources.length ? sources.slice(0, 1) : usedSources).map(publicSource),
@@ -241,7 +293,11 @@ export async function writeImagePostSpec({ db, secrets, settings, post, callAi =
   let user = base.user;
   let last = null;
   for (let attempt = 1; attempt <= 2; attempt += 1) {
-    const res = await callAi({ db, secrets, settings: aiSettings, task: 'imagepost', system: base.system, user, schema: aiSchema, schemaName: 'image-post.v1', effort: 'medium', jobId });
+    const res = await callAi({
+      db, secrets, settings: aiSettings, task: 'imagepost', system: base.system, user, effort: 'medium', jobId,
+      schema: templated(post) ? aiSchemaFor(post.template) : aiSchema,
+      schemaName: templated(post) ? `image-post.${post.template}.v1` : 'image-post.v1',
+    });
     const spec = assemble(post, res.data, sources, settings);
     const checked = validateImagePost(spec);
     if (checked.ok) return { spec: checked.value, generation: { method: 'ai', provider: res.provider, model: res.model, at: nowIso(), attempts: attempt } };

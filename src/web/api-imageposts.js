@@ -2,21 +2,25 @@
 // Instagram (a job, only when everything is ready) or mark it posted by hand (YouTube has no API for image posts).
 import { z } from 'zod';
 import { paths } from '../config.js';
-import { readJson, ok, mediaUrl } from './http.js';
+import { readJson, ok, mediaUrl, serveFile } from './http.js';
 import { enqueue } from '../jobs/queue.js';
 import { conflict, invalid } from '../core/errors.js';
 import { evidenceByIds } from '../research/evidence.js';
-import { captionWithTags, IMAGE_POST_KINDS, slideText } from '../imageposts/spec.js';
+import { captionWithTags, IMAGE_POST_KINDS, slideText, TEMPLATE_IDS } from '../imageposts/spec.js';
 import { newsCandidates, nextTheme, prepareImagePost, THEMES } from '../imageposts/generate.js';
+import { TEMPLATE_INFO } from '../imageposts/templates/index.js';
+import { templatePreview } from '../imageposts/templates/previews.js';
 import { absInMedia, approveImagePost, getImagePost, listImagePosts, markPosted, rejectImagePost, updateCaption, updateSpec } from '../imageposts/store.js';
 import { facebookReadiness, instagramReadiness } from '../imageposts/jobs.js';
 import { getAccount } from '../publishing/oauth.js';
 
+const templateField = z.enum(['auto', ...TEMPLATE_IDS]).nullish();
 const createBody = z.object({
   kind: z.enum(IMAGE_POST_KINDS),
   topicId: z.string().regex(/^[\w-]{3,64}$/).nullish(),
   theme: z.string().trim().min(3).max(80).nullish(),
   instructions: z.string().trim().max(500).nullish(),
+  template: templateField,
 }).strict();
 const captionBody = z.object({ caption: z.string().max(2200), hashtags: z.array(z.string().max(60)).max(10) }).strict();
 const slidesBody = z.object({ slides: z.array(z.record(z.string(), z.unknown())).min(1).max(10) }).strict();
@@ -24,7 +28,9 @@ const rejectBody = z.object({ reason: z.string().trim().max(300).nullish() }).st
 const shotBody = z.object({
   assetId: z.string().regex(/^ast_[0-9a-z]{6,40}$/),
   heading: z.string().trim().max(60).nullish(),
-  caption: z.string().trim().max(120).nullish(),
+  caption: z.string().trim().max(200).nullish(),
+  // a real photo (an asset of kind image) carries its credit line on the slide, as its licence asks
+  credit: z.string().trim().max(90).nullish(),
   after: z.number().int().min(0).max(20),
 }).strict();
 const postedBody = z.object({ platform: z.enum(['youtube', 'instagram', 'facebook']), url: z.string().trim().max(500).nullish() }).strict();
@@ -39,7 +45,7 @@ const fileUrl = (rel) => (rel ? mediaUrl(paths.data, absInMedia(rel)) : null);
 
 function summary(p) {
   return {
-    id: p.id, kind: p.kind, title: p.title, state: p.state, origin: p.origin, createdAt: p.createdAt, updatedAt: p.updatedAt,
+    id: p.id, kind: p.kind, template: p.template, title: p.title, state: p.state, origin: p.origin, createdAt: p.createdAt, updatedAt: p.updatedAt,
     cover: fileUrl(p.slides[0]?.png), slides: p.slides.length, slideImages: p.slides.map((s) => fileUrl(s.jpg)),
     igPostedAt: p.igPostedAt, ytPostedAt: p.ytPostedAt, fbPostedAt: p.fbPostedAt, lastError: p.lastError,
   };
@@ -75,12 +81,23 @@ export function registerImagePosts(router, ctx) {
       themes: { daily: { next: nextTheme(db, 'daily'), all: THEMES.daily }, work: { next: nextTheme(db, 'work'), all: THEMES.work } },
       daily: { perDay: settings.imagePosts.autoDraftPerDay, ai: settings.imagePosts.ai, maxWaiting: settings.imagePosts.maxWaitingForReview, aiNote: settings.imagePosts.aiNote !== false },
       creator: creatorStatus(db, settings),
+      // the template picker: each template with the kinds it suits and a picture of its cover (with his photo)
+      template: settings.imagePosts.template ?? 'auto',
+      templates: TEMPLATE_INFO.map((t) => ({ ...t, preview: `/api/image-posts/templates/${t.id}/preview` })),
     });
+  });
+
+  // A template's cover drawn with his current photo (cached until the design or the photo changes).
+  router.get('/api/image-posts/templates/:id/preview', async (req, res, { id }) => {
+    const file = await templatePreview(db, getSettings(), id);
+    serveFile(req, res, file, paths.media);
   });
 
   router.post('/api/image-posts', async (req, res) => {
     const body = parse(createBody, await readJson(req, 10_000));
-    const post = prepareImagePost(db, getSettings(), { kind: body.kind, topicId: body.topicId ?? null, theme: body.theme ?? null, origin: 'manual' });
+    const settings = getSettings();
+    const template = body.template ?? settings.imagePosts.template ?? 'auto';
+    const post = prepareImagePost(db, settings, { kind: body.kind, topicId: body.topicId ?? null, theme: body.theme ?? null, origin: 'manual', template });
     const job = enqueue(db, { type: 'imagepost.make', payload: { postId: post.id, rewrite: true, instructions: body.instructions ?? null }, idempotencyKey: `imagepost-make:${post.id}`, maxAttempts: 1 });
     ok(res, { post: summary(post), job }, 202);
   });
@@ -134,11 +151,15 @@ export function registerImagePosts(router, ctx) {
     const current = getImagePost(db, id);
     if (!current.spec) throw conflict('This post has no slides yet');
     const asset = db.get('SELECT kind, privacy_checked FROM assets WHERE id = ?', body.assetId);
-    if (!asset || asset.kind !== 'screenshot') throw invalid('Upload the picture as a screenshot first');
-    if (asset.privacy_checked !== 1) throw conflict('Check the screenshot for personal details first', 'No email, phone number, name or private chat may show in it.');
+    if (!asset || !['screenshot', 'image'].includes(asset.kind)) throw invalid('Upload the picture as a screenshot or a photo first');
+    // A real photo (kind image) shows its credit on the slide, as its licence asks; a screenshot is checked for
+    // personal details first.
+    const photo = asset.kind === 'image';
+    if (photo && !body.credit) throw invalid('A photo needs its credit line on the slide (who took it and the licence), e.g. "Photo: Jane Doe, CC BY 2.0"');
+    if (!photo && asset.privacy_checked !== 1) throw conflict('Check the screenshot for personal details first', 'No email, phone number, name or private chat may show in it.');
     const slides = current.spec.slides;
     const at = Math.min(Math.max(1, body.after + 1), slides.length - 1);
-    const shot = { type: 'shot', assetId: body.assetId, heading: body.heading || null, caption: body.caption || null };
+    const shot = { type: 'shot', assetId: body.assetId, heading: body.heading || null, caption: body.caption || null, ...(photo ? { credit: body.credit } : {}) };
     const post = updateSpec(db, id, { ...current.spec, slides: [...slides.slice(0, at), shot, ...slides.slice(at)] });
     const job = enqueue(db, { type: 'imagepost.make', payload: { postId: id, rewrite: false }, idempotencyKey: `imagepost-make:${id}`, allowRepeat: true, maxAttempts: 1 });
     ok(res, { post: summary(post), job }, 202);
@@ -146,12 +167,15 @@ export function registerImagePosts(router, ctx) {
 
   // A fresh attempt by the AI: this post is set aside and a new one is made about the same thing.
   router.post('/api/image-posts/:id/rewrite', async (req, res, { id }) => {
-    const body = parse(z.object({ instructions: z.string().trim().max(500).nullish() }).strict(), await readJson(req, 10_000));
+    const body = parse(z.object({ instructions: z.string().trim().max(500).nullish(), template: templateField }).strict(), await readJson(req, 10_000));
     const old = getImagePost(db, id);
     // Still being made by a live job: wait. "generating" with no job left (an interrupted run) may be retried.
     if (activeJob(db, id)) throw conflict('This post is still being made', 'Wait for it to finish.');
+    // the same template, unless he picked another one (checked against the kind before the old post is set aside)
+    const template = body.template ?? old.template;
+    if (template !== 'auto' && !TEMPLATE_INFO.find((t) => t.id === template)?.kinds.includes(old.kind)) throw invalid(`The ${template} template does not suit this kind of post`);
     rejectImagePost(db, id, 'replaced by a new attempt');
-    const post = prepareImagePost(db, getSettings(), { kind: old.kind, topicId: old.topicId, theme: old.theme, origin: old.origin });
+    const post = prepareImagePost(db, getSettings(), { kind: old.kind, topicId: old.topicId, theme: old.theme, origin: old.origin, template });
     const job = enqueue(db, { type: 'imagepost.make', payload: { postId: post.id, rewrite: true, instructions: body.instructions ?? null }, idempotencyKey: `imagepost-make:${post.id}`, maxAttempts: 1 });
     ok(res, { post: summary(post), job }, 202);
   });

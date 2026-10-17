@@ -49,19 +49,35 @@ export function creatorFor(db, settings) {
   return { file: a.path, mime: info.mime, width: info.width, height: info.height, face, onCover: c.onCover !== false, aiMade: meta.aiMade === true };
 }
 
-/** The screenshots a spec shows, by asset id: { file, mime, width, height, privacyChecked }. */
+/**
+ * The pictures a spec shows, by asset id: his screenshots, real photos (kind image: their credit is on the slide) and,
+ * on a Breaking News cover, a photo and the cut-out of the person the news is about (kind news_cutout, with its face
+ * box). Each: { file, mime, width, height, privacyChecked, photo, face? }.
+ */
 export function shotsFor(db, spec) {
   const out = {};
+  const wanted = [];
   for (const s of spec?.slides ?? []) {
-    if (s.type !== 'shot') continue;
-    const a = assetRow(db, s.assetId, ['screenshot']);
-    if (!a) throw conflict('A screenshot this post shows is gone', 'Remove that slide (Edit slide text) or add the screenshot again.');
+    if (s.type === 'shot') wanted.push({ id: s.assetId, kinds: ['screenshot', 'image'] });
+    if (s.type === 'cover' && s.photo) wanted.push({ id: s.photo.assetId, kinds: ['image'] });
+    if (s.type === 'cover' && s.person) wanted.push({ id: s.person.assetId, kinds: ['news_cutout'] });
+  }
+  for (const w of wanted) {
+    const a = assetRow(db, w.id, w.kinds);
+    if (!a) throw conflict('A picture this post shows is gone', 'Remove that slide (Edit slide text) or add the picture again.');
     const info = imageInfo(a.path);
-    if (!info) throw invalid('That screenshot is not a PNG or JPEG picture');
-    out[s.assetId] = { file: a.path, ...info, privacyChecked: a.privacy_checked === 1 };
+    if (!info) throw invalid('That picture is not a PNG or JPEG file');
+    // a huge picture would be decoded whole inside the app's own process by the slide renderer
+    if (info.width > MAX_SIDE || info.height > MAX_SIDE || info.width * info.height > MAX_PIXELS) throw invalid(`That picture is too big to draw (${info.width}x${info.height}): at most ${MAX_SIDE} px a side`);
+    const meta = parseJson(a.meta_json, {});
+    const face = a.kind === 'news_cutout' && meta.face?.h >= 20 ? meta.face : null;
+    out[w.id] = { file: a.path, ...info, privacyChecked: a.privacy_checked === 1, photo: a.kind !== 'screenshot', aiMade: meta.aiMade === true, ...(face ? { face } : {}) };
   }
   return out;
 }
+
+const MAX_SIDE = 8000;
+const MAX_PIXELS = 40e6;
 
 /** A round photo of his face for the slide headers, drawn once per post (a 160 px PNG as a data URI). */
 export async function creatorAvatar(creator, colors) {

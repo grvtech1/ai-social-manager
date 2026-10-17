@@ -5,7 +5,7 @@ import path from 'node:path';
 import { paths } from '../config.js';
 import { conflict, invalid, notFound } from '../core/errors.js';
 import { canonicalJson, newId, nowIso, parseJson, sha256, sha256File } from '../core/util.js';
-import { validateImagePost } from './spec.js';
+import { TEMPLATE_IDS, validateImagePost } from './spec.js';
 
 const PUBLIC_LINK = /^https:\/\/[^\s"'<>]+$/i;
 
@@ -13,6 +13,7 @@ function decode(row) {
   return {
     id: row.id,
     kind: row.kind,
+    template: row.template ?? 'classic',
     title: row.title,
     state: row.state,
     origin: row.origin,
@@ -54,15 +55,16 @@ export function listImagePosts(db, { state = null, limit = 100 } = {}) {
   return rows.map(decode);
 }
 
-export function createImagePost(db, { kind, title, origin = 'manual', topicId = null, theme = null, evidenceIds = [] }) {
+export function createImagePost(db, { kind, title, origin = 'manual', topicId = null, theme = null, evidenceIds = [], template = 'classic' }) {
+  if (!TEMPLATE_IDS.includes(template)) throw invalid(`template must be one of ${TEMPLATE_IDS.join(', ')}`);
   const id = newId('ip');
   const now = nowIso();
   db.run(
-    `INSERT INTO image_posts (id, kind, title, state, origin, topic_id, theme, evidence_ids_json, created_at, updated_at)
-     VALUES (?, ?, ?, 'generating', ?, ?, ?, ?, ?, ?)`,
-    id, kind, String(title).slice(0, 120), origin, topicId, theme, JSON.stringify(evidenceIds), now, now,
+    `INSERT INTO image_posts (id, kind, title, state, origin, topic_id, theme, evidence_ids_json, template, created_at, updated_at)
+     VALUES (?, ?, ?, 'generating', ?, ?, ?, ?, ?, ?, ?)`,
+    id, kind, String(title).slice(0, 120), origin, topicId, theme, JSON.stringify(evidenceIds), template, now, now,
   );
-  db.audit('system', 'imagepost.create', id, { kind, origin, topicId, theme });
+  db.audit('system', 'imagepost.create', id, { kind, origin, topicId, theme, template });
   return getImagePost(db, id);
 }
 
@@ -79,6 +81,9 @@ export const absInMedia = (rel) => path.join(paths.media, ...String(rel).split('
 
 /** The rendered slides of a valid spec: the post goes to review (any old approval is gone with the old pictures). */
 export async function setRender(db, id, { spec, files, issues = [], renderDir = null, generation = null }) {
+  const made = getImagePost(db, id).template;
+  const drawn = spec?.template ?? 'classic';
+  if (drawn !== made) throw invalid(`The slides are in the ${drawn} template, but this post is made in ${made}`);
   const checked = validateImagePost(spec);
   if (!checked.ok) throw invalid(`The post is not valid: ${checked.issues.join('; ')}`);
   const slides = [];
@@ -149,7 +154,8 @@ export function updateCaption(db, id, { caption, hashtags }) {
 export function updateSpec(db, id, spec) {
   const post = getImagePost(db, id);
   assertEditable(post);
-  const checked = validateImagePost({ ...spec, kind: post.kind });
+  // Same kind and template as the post was made in: an edit changes words, never the look.
+  const checked = validateImagePost({ ...spec, kind: post.kind, template: post.template });
   if (!checked.ok) throw invalid(`The post is not valid: ${checked.issues.join('; ')}`);
   db.run(`UPDATE image_posts SET spec_json = ?, spec_hash = ?, title = ?, slides_json = '[]', state = 'generating', approved_hash = NULL, approved_at = NULL, ${DROP_UNFINISHED}, updated_at = ? WHERE id = ?`,
     JSON.stringify(checked.value), sha256(canonicalJson(checked.value)), checked.value.title, nowIso(), id);
@@ -174,10 +180,12 @@ export async function approveImagePost(db, id, { actor = 'owner' } = {}) {
   const post = getImagePost(db, id);
   if (post.state !== 'review') throw conflict(`Only a post in review can be approved (this one is ${post.state})`);
   if (!post.slides.length) throw conflict('This post has no slides yet');
-  // A real screenshot goes out only once he has looked for personal details in it (as for screenshots in videos).
-  const unchecked = (post.spec?.slides ?? []).filter((s) => s.type === 'shot')
-    .filter((s) => db.get('SELECT privacy_checked FROM assets WHERE id = ?', s.assetId)?.privacy_checked !== 1);
-  if (unchecked.length) throw conflict('A screenshot in this post is not checked for personal details', 'Make sure no email, phone number, name or private chat shows in it, then tick it as checked.');
+  // A real screenshot goes out only once he has looked for personal details in it (as for screenshots in videos);
+  // a real photo (kind image) only with its credit line on the slide, as its licence asks.
+  const shots = (post.spec?.slides ?? []).filter((s) => s.type === 'shot').map((s) => ({ s, a: db.get('SELECT kind, privacy_checked FROM assets WHERE id = ?', s.assetId) }));
+  if (shots.some(({ a }) => !a)) throw conflict('A picture this post shows is gone', 'Remove that slide (Edit slide text) or add the picture again.');
+  if (shots.some(({ a }) => a.kind !== 'image' && a.privacy_checked !== 1)) throw conflict('A screenshot in this post is not checked for personal details', 'Make sure no email, phone number, name or private chat shows in it, then tick it as checked.');
+  if (shots.some(({ s, a }) => a?.kind === 'image' && !s.credit)) throw conflict('A photo in this post has no credit line', 'Edit slide text: add who took it and the licence (e.g. "Photo: Jane Doe, CC BY 2.0").');
   const hash = await currentHash(post);
   const now = nowIso();
   db.tx(() => {

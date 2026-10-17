@@ -52,14 +52,19 @@ const ASSET_KINDS = {
   studio_backdrop: { exts: ['.png', '.jpg', '.jpeg'], max: 25e6 },
   // Your real photo cut out (transparent PNG) for image posts: big on covers, small in every slide header.
   creator_cutout: { exts: ['.png'], max: 25e6 },
+  // The person a news post is about, cut out of a freely licensed photo (transparent PNG, with its credit): on a
+  // Breaking News cover in place of your photo.
+  news_cutout: { exts: ['.png'], max: 25e6 },
 };
+const CUTOUTS = new Set(['creator_cutout', 'news_cutout']);
 const GENERATED = new Set(['generated_image', 'ai_video']);
 const LIKENESS = new Set(['presenter_photo', 'presenter_video', 'avatar_video', 'take_video', 'creator_cutout']);
 
 /** "cx,cy,h": where the face is in a cut-out (its centre and forehead-to-chin height, in the picture's pixels). */
 function faceBox(value) {
   const n = String(value ?? '').split(',').map(Number);
-  if (n.length !== 3 || n.some((x) => !Number.isFinite(x) || x <= 0)) throw invalid('face must be "cx,cy,h": where the face is in the cut-out, in pixels');
+  // (a face under 20 px tall would be scaled up enormously on a cover)
+  if (n.length !== 3 || n.some((x) => !Number.isFinite(x) || x <= 0) || n[2] < 20) throw invalid('face must be "cx,cy,h": where the face is in the cut-out, in pixels (at least 20 px tall)');
   return { cx: n[0], cy: n[1], h: n[2] };
 }
 
@@ -283,7 +288,10 @@ export function registerContent(router, ctx) {
     if (studioGrade !== null && !STUDIO_GRADE_NAMES.includes(studioGrade)) throw invalid(`studio_grade must be one of: ${STUDIO_GRADE_NAMES.join(', ')}`);
     if (background !== null && !['original', 'studio'].includes(background)) throw invalid('background must be original or studio');
     if (focusY !== null && !(focusY >= 0 && focusY <= 1)) throw invalid('focus_y must be a number from 0 to 1');
-    const face = q.kind === 'creator_cutout' ? faceBox(q.face) : null;
+    if (q.kind === 'news_cutout' && (!String(q.attribution ?? '').trim() || !['cc', 'licensed'].includes(q.usage_rights))) {
+      throw invalid('A news photo cut-out needs its credit (attribution: who took it and the licence) and usage rights cc or licensed');
+    }
+    const face = CUTOUTS.has(q.kind) ? faceBox(q.face) : null;
     const id = newId('ast');
     const file = path.join(paths.uploads, `${id}${ext}`);
     await streamToFile(req, file, kind.max);

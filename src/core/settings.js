@@ -1,6 +1,7 @@
 // User settings: defaults (labelled assumptions) deep-merged with stored values, validated by zod.
 import { z } from 'zod';
 import { readJsonConfig } from '../config.js';
+import { TEMPLATE_IDS } from '../imageposts/templates/rules.js';
 import { nowIso } from './util.js';
 import { invalid } from './errors.js';
 
@@ -246,6 +247,9 @@ export const settingsSchema = z.object({
     // The small "AI ki madad se banaya" / "AI photo" lines on the slides. He may turn them off (his choice, 14 Oct);
     // AI avatar videos keep their own labels regardless.
     aiNote: z.boolean(),
+    // The look new posts are made in (src/imageposts/templates): 'auto' picks one that suits the post and differs from
+    // the last posts; daily drafts use it too (Auto when the chosen one does not suit the draft's kind).
+    template: z.enum(['auto', ...TEMPLATE_IDS]),
   }),
   // AI Edit (storyboard, chat changes, caption spelling): 'free' = the free Gemini only (Gemini 4 Argon
   // once his key's live model list shows it, src/ai/edit-ai.js); 'main' = the main AI of Setup → AI (may be paid).

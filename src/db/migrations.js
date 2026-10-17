@@ -687,4 +687,13 @@ CREATE TABLE edit_decisions (
 CREATE INDEX idx_edit_decisions_kind ON edit_decisions(kind, created_at);
 `,
   },
+  {
+    version: 12,
+    name: 'image post templates',
+    sql: `
+-- The look an image post is made in (src/imageposts/templates/rules.js): breaking, chat, quiz, mistake, top3 or
+-- classic. NULL = made before templates = classic.
+ALTER TABLE image_posts ADD COLUMN template TEXT;
+`,
+  },
 ];

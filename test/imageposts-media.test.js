@@ -52,7 +52,8 @@ test('screenshots are found by id; a missing one stops the render with a clear m
   asset('ast_shotaaaa01', 'screenshot', file, { privacy: 1 });
   const spec = { slides: [{ type: 'cover' }, { type: 'shot', assetId: 'ast_shotaaaa01' }, { type: 'cta' }] };
   const shots = shotsFor(db, spec);
-  assert.deepEqual({ ...shots.ast_shotaaaa01, file: undefined }, { file: undefined, ...imageInfo(file), privacyChecked: true });
+  // a screenshot (not a photo, not AI-made); photos and news cut-outs are covered in imageposts-templates-render
+  assert.deepEqual({ ...shots.ast_shotaaaa01, file: undefined }, { file: undefined, ...imageInfo(file), privacyChecked: true, photo: false, aiMade: false });
   assert.throws(() => shotsFor(db, { slides: [{ type: 'shot', assetId: 'ast_notthere01' }] }), /gone/);
 });
 

@@ -102,7 +102,8 @@ test('bad input and "no news" come back as clear 4xx errors; options list the th
 test('make → review → caption edit → approve → posted by hand; publish is refused until Instagram is ready', async () => {
   const settingsRes = await send('PUT', '/api/settings', { ai: { provider: 'openai_compatible', openaiCompatible: { label: 'fake', baseUrl: `http://127.0.0.1:${aiPort}/v1`, model: 'fake-ai', inputPerMTok: 0, outputPerMTok: 0 }, cacheResponses: false, freeFallbacks: false }, imagePosts: { ai: 'main' } });
   assert.equal(settingsRes.status, 200);
-  const made = await send('POST', '/api/image-posts', { kind: 'work', theme: 'Excel formula likhwana' });
+  // the classic look (the fake AI writes classic slides; templates are covered in imageposts-templates-api)
+  const made = await send('POST', '/api/image-posts', { kind: 'work', theme: 'Excel formula likhwana', template: 'classic' });
   assert.equal(made.status, 202);
   const { post } = await json(made);
   assert.equal(post.state, 'generating');
@@ -160,7 +161,7 @@ test('his cut-out needs his "this is me" and a face position; a checked screensh
   assert.equal((await send('PUT', '/api/settings', { imagePosts: { creator: { assetId: photo.id, onCover: true } } })).status, 200);
   assert.equal((await json(await get('/api/image-posts/options'))).creator.set, true);
 
-  const made = await json(await send('POST', '/api/image-posts', { kind: 'work', theme: 'Excel formula likhwana' }));
+  const made = await json(await send('POST', '/api/image-posts', { kind: 'work', theme: 'Excel formula likhwana', template: 'classic' }));
   const settled = async () => {
     const d = await json(await get(`/api/image-posts/${made.post.id}`));
     return d.state === 'review' && !d.job ? d : null;

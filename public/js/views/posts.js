@@ -2,6 +2,7 @@
 // writes and draws them; he looks, edits, approves; Instagram can be published from here when it is ready, YouTube
 // is posted by hand (YouTube has no API for image posts) and marked here.
 import { api, act, html, raw, mount, toast, fmtDate, ago, modal, field, readForm, showError } from '../lib.js';
+import { eventLines, messageLines, parseEvents, parseMessages } from './slide-lines.js';
 
 const KINDS = Object.freeze({
   news: { label: 'AI News', help: 'Fresh, trusted AI news from your research, with sources' },
@@ -16,6 +17,23 @@ const STATE = Object.freeze({
 const safeUrl = (u) => (/^https:\/\/[^\s"'<>]+$/i.test(String(u ?? '')) ? u : null);
 const stateBadge = (s) => html`<span class="badge ${STATE[s]?.[1] ?? ''}">${STATE[s]?.[0] ?? s}</span>`;
 const kindBadge = (k) => html`<span class="badge">${KINDS[k]?.label ?? k}</span>`;
+// The look a post is made in (src/imageposts/templates); classic posts carry no badge.
+const TEMPLATE_NAMES = Object.freeze({ breaking: 'Breaking News', chat: 'Chat Screenshot', quiz: 'Guess Karo', mistake: 'Galti vs Sahi', top3: 'Top 3 Countdown', classic: 'Classic' });
+const templateBadge = (t) => (t && t !== 'classic' ? html`<span class="badge info">${TEMPLATE_NAMES[t] ?? t}</span>` : '');
+const templated = (p) => Boolean(p.template && p.template !== 'classic');
+
+/** The template cards of the New post form: Auto first, then each template with a picture of its cover. */
+function templatePicker(options) {
+  const chosen = options.template ?? 'auto';
+  return html`
+    <fieldset class="tpl-picker"><legend>Template (post ka look)</legend>
+      <label class="tpl-card"><input type="radio" name="template" value="auto" ${chosen === 'auto' ? 'checked' : ''}>
+        <span class="tpl-auto" aria-hidden="true">Auto</span><strong>Auto</strong><span class="help">Post ke hisaab se best template; har post alag look</span></label>
+      ${(options.templates ?? []).map((t) => html`
+        <label class="tpl-card" data-kinds="${t.kinds.join(' ')}"><input type="radio" name="template" value="${t.id}" ${chosen === t.id ? 'checked' : ''}>
+          <img src="${t.preview}" alt="${t.name}: cover" loading="lazy" width="216" height="270"><strong>${t.name}</strong><span class="help">${t.help}</span></label>`)}
+    </fieldset>`;
+}
 
 let timer = null;
 const stopPolling = () => {
@@ -55,20 +73,23 @@ function newPostForm(options) {
       </div>
       <div data-kind-panel="daily" hidden>${field({ label: 'Theme', name: 'themeDaily', type: 'select', value: options.themes.daily.next, options: options.themes.daily.all })}</div>
       <div data-kind-panel="work" hidden>${field({ label: 'Theme', name: 'themeWork', type: 'select', value: options.themes.work.next, options: options.themes.work.all })}</div>
+      ${templatePicker(options)}
       ${field({ label: 'Note for the AI (optional)', name: 'instructions', value: '', help: 'E.g. "students ke liye" or "ChatGPT ka example do"' })}
       <button class="btn primary" type="button" data-make>Make post</button>
     </div>`;
 }
 
-function dailyForm(daily, creator) {
+function dailyForm(daily, creator, options) {
   const perDay = [0, 1, 2, 3].map((n) => ({ value: String(n), label: n ? `${n} per day` : 'Off' }));
   const ai = [{ value: 'free', label: 'Free AI only (Gemini) · ₹0' }, { value: 'main', label: 'Main AI from Setup (may cost money)' }];
+  const templates = [{ value: 'auto', label: 'Auto (har post alag look)' }, ...(options.templates ?? []).map((t) => ({ value: t.id, label: t.name }))];
   return html`
     <details class="card">
-      <summary><strong>Post settings</strong> <span class="small muted">· daily drafts ${daily.perDay ? `${daily.perDay} per day` : 'off'} · written by ${daily.ai === 'main' ? 'the main AI' : 'the free AI'} · your photo ${creator?.set ? (creator.onCover ? 'on covers' : 'in headers only') : 'not chosen'}</span></summary>
+      <summary><strong>Post settings</strong> <span class="small muted">· daily drafts ${daily.perDay ? `${daily.perDay} per day` : 'off'} · written by ${daily.ai === 'main' ? 'the main AI' : 'the free AI'} · template ${TEMPLATE_NAMES[options.template] ?? 'Auto'} · your photo ${creator?.set ? (creator.onCover ? 'on covers' : 'in headers only') : 'not chosen'}</span></summary>
       <form class="daily-form">
         ${field({ label: 'Drafts made every morning', name: 'perDay', type: 'select', value: String(daily.perDay), options: perDay, help: `Nothing is ever posted by itself. No new draft while ${daily.maxWaiting} already wait.` })}
         ${field({ label: 'Posts are written by', name: 'ai', type: 'select', value: daily.ai, options: ai, help: 'Daily drafts run only with a free AI.' })}
+        ${field({ label: 'Template for new posts and daily drafts', name: 'template', type: 'select', value: options.template ?? 'auto', options: templates, help: 'A template that does not suit a draft (Breaking News is only for news) falls back to Auto.' })}
         ${field({ label: 'Show "AI ki madad se banaya" (and "AI photo") on the slides', name: 'aiNote', type: 'checkbox', value: daily.aiNote })}
         ${creator?.set ? html`
           <div class="row creator-row"><img class="creator-thumb" src="${creator.photo}" alt="Your photo for posts">
@@ -81,8 +102,11 @@ function dailyForm(daily, creator) {
 
 const CHEVRON = { prev: raw('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>'), next: raw('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>') };
 
-/** Every slide of a post in one swipeable frame, like Instagram: swipe, arrows, dots and "3/8". */
-function carousel(images, { big = false, title = '' } = {}) {
+/**
+ * Every slide of a post in one swipeable frame, like Instagram: swipe, arrows, dots and "3/8" (left out when the
+ * slides draw their own n/total, as template slides do).
+ */
+function carousel(images, { big = false, title = '', count = true } = {}) {
   const n = images.length;
   return html`
     <div class="ig-carousel${big ? ' ig-big' : ''}" data-carousel>
@@ -92,7 +116,7 @@ function carousel(images, { big = false, title = '' } = {}) {
       ${n > 1 ? html`
         <button class="ig-nav prev" type="button" data-dir="-1" aria-label="Previous slide" hidden>${CHEVRON.prev}</button>
         <button class="ig-nav next" type="button" data-dir="1" aria-label="Next slide">${CHEVRON.next}</button>
-        <span class="ig-count">1/${n}</span>
+        ${count ? html`<span class="ig-count">1/${n}</span>` : ''}
         <div class="ig-dots">${images.map((_, i) => html`<span class="${i === 0 ? 'on' : ''}"></span>`)}</div>` : ''}
     </div>`;
 }
@@ -138,56 +162,110 @@ function listView(posts) {
   if (!posts.length) return html`<div class="empty">No posts yet. Make your first one above.</div>`;
   return html`<div class="post-grid">${posts.map((p) => html`
     <div class="post-card">
-      ${p.slideImages?.length ? carousel(p.slideImages, { title: p.title }) : html`<a href="#/posts/${p.id}"><div class="post-thumb-empty">${p.state === 'generating' ? 'Making…' : 'No slides'}</div></a>`}
+      ${p.slideImages?.length ? carousel(p.slideImages, { title: p.title, count: !templated(p) }) : html`<a href="#/posts/${p.id}"><div class="post-thumb-empty">${p.state === 'generating' ? 'Making…' : 'No slides'}</div></a>`}
       <a class="post-card-link small" href="#/posts/${p.id}"><strong>${p.title}</strong></a>
-      <div class="row small">${kindBadge(p.kind)} ${stateBadge(p.state)}${p.origin === 'auto' ? html` <span class="muted">daily draft</span>` : ''}${p.slides ? html` <span class="muted">${p.slides} slides</span>` : ''}</div>
+      <div class="row small">${kindBadge(p.kind)} ${templateBadge(p.template)} ${stateBadge(p.state)}${p.origin === 'auto' ? html` <span class="muted">daily draft</span>` : ''}${p.slides ? html` <span class="muted">${p.slides} slides</span>` : ''}</div>
       <div class="help">${ago(p.createdAt)} · <a href="#/posts/${p.id}">Open</a></div>
     </div>`)}</div>`;
 }
 
+const LABELS = Object.freeze({
+  badge: 'Badge', hook: 'Hook (*star* the key word)', sub: 'Sub line', heading: 'Heading', body: 'Text', items: 'Items (one per line)', steps: 'Steps (one per line)',
+  label: 'Label', prompt: 'Prompt', note: 'Note', value: 'Number', headline: 'Headline', beforeLabel: 'Before label', before: 'Before', afterLabel: 'After label', after: 'After',
+  caption: 'Caption', credit: 'Photo credit (shown on the picture)',
+  // template slides
+  options: 'Answers to guess (one per line: A, B…)', statement: 'Statement (*star* the key word)', quote: 'What was said or claimed', truthLabel: 'Truth label (SACH)', truth: 'The truth (*star* the key part)',
+  word: 'Answer word', kicker: 'Best for', name: 'Name', tag: 'Price / plan', why: 'Why (*star* the key part)', text: 'Reply (*star* each marked part)', points: 'Points (one per line)',
+  teaser: 'Swipe line at the bottom ("Ye kaise?")',
+});
+const TEXTAREAS = new Set(['body', 'prompt', 'items', 'steps', 'before', 'after', 'options', 'quote', 'truth', 'statement', 'why', 'text', 'points']);
+const SLIDE_NAMES = Object.freeze({ shot: 'your screenshot / photo', timeline: 'timeline', quote: 'kya hua + sach', lesson: 'sabak', chat: 'chat', answer: 'jawab', example: 'galti / sahi reply', rank: 'rank' });
+const lines = (v) => (Array.isArray(v) ? v.join('\n') : v ?? '');
+const isText = (v) => typeof v === 'string' || v === null || (Array.isArray(v) && v.every((x) => typeof x === 'string'));
+
+/** The editable lines of one slide: its text fields, plus the parts of template slides that are not plain text. */
+function slideFields(s, i) {
+  const out = Object.keys(LABELS).filter((k) => k in s && isText(s[k])).map((k) => field({ label: LABELS[k], name: `${i}.${k}`, value: lines(s[k]), type: TEXTAREAS.has(k) ? 'textarea' : 'text' }));
+  if (s.type === 'quote') out.push(field({ label: 'When / where', name: `${i}.context`, value: s.context ?? '' }));
+  if (s.type === 'cover' && s.context) {
+    for (const [k, lab] of [['from', 'Who sent it'], ['role', 'Role (Client, Boss…)'], ['subject', 'Subject'], ['text', 'Their message'], ['label', 'Label (URGENT)']]) {
+      if (s.context.type === 'chat' && ['role', 'subject', 'label'].includes(k)) continue;
+      out.push(field({ label: `Message on the cover · ${lab}`, name: `${i}.context.${k}`, value: s.context[k] ?? '', type: k === 'text' ? 'textarea' : 'text' }));
+    }
+  }
+  if (s.type === 'cover' && s.photo) out.push(field({ label: 'Cover photo credit', name: `${i}.photo.credit`, value: s.photo.credit }));
+  if (s.type === 'cover' && s.person) out.push(field({ label: 'Person photo credit', name: `${i}.person.credit`, value: s.person.credit }));
+  if (s.type === 'chat') {
+    out.push(field({ label: 'Messages (one per line: in | text | time — or out | … for yours)', name: `${i}.messageLines`, type: 'textarea', value: messageLines(s.messages) }));
+    if (s.stamp) {
+      out.push(field({ label: 'Stamp', name: `${i}.stamp.text`, value: s.stamp.text }));
+      out.push(field({ label: 'Stamp colour', name: `${i}.stamp.tone`, type: 'select', value: s.stamp.tone, options: [{ value: 'bad', label: 'Red (galat)' }, { value: 'good', label: 'Green (sahi)' }] }));
+    }
+  }
+  if (s.type === 'timeline') out.push(field({ label: 'Events (one per line: WHEN | text; start the turning point with !)', name: `${i}.eventLines`, type: 'textarea', value: eventLines(s.events) }));
+  if (s.type === 'lesson') out.push(field({ label: 'Items show as', name: `${i}.tone`, type: 'select', value: s.tone ?? 'dont', options: [{ value: 'dont', label: 'Mat karo (red cross)' }, { value: 'do', label: 'Karo (green tick)' }, { value: 'info', label: 'Jaankari (tick)' }] }));
+  if (s.type === 'answer') out.push(field({ label: 'Right answer', name: `${i}.answer`, type: 'select', value: s.answer, options: ['A', 'B', 'C', 'D'] }));
+  if (s.type === 'shot') out.push(field({ label: 'Remove this slide', name: `${i}.remove`, type: 'checkbox', value: false }));
+  return out;
+}
+
 function slideEditor(d) {
-  const lines = (v) => (Array.isArray(v) ? v.join('\n') : v ?? '');
-  const LABELS = { badge: 'Badge', hook: 'Hook (*star* the key word)', sub: 'Sub line', heading: 'Heading', body: 'Text', items: 'Items (one per line)', steps: 'Steps (one per line)', label: 'Label', prompt: 'Prompt', note: 'Note', value: 'Number', headline: 'Headline', beforeLabel: 'Before label', before: 'Before', afterLabel: 'After label', after: 'After', caption: 'Caption' };
   return html`<form class="slide-edit">
     <p class="small muted">Put *stars* around 1–2 key words in a text: they get a yellow highlighter on the slide.</p>
     ${d.spec.slides.map((s, i) => html`
-    <fieldset><legend>Slide ${i + 1} · ${s.type === 'shot' ? 'your screenshot' : s.type}</legend>
-      ${Object.keys(LABELS).filter((k) => k in s).map((k) => field({
-        label: LABELS[k], name: `${i}.${k}`, value: lines(s[k]),
-        type: ['body', 'prompt', 'items', 'steps', 'before', 'after'].includes(k) ? 'textarea' : 'text',
-      }))}
-      ${s.type === 'shot' ? field({ label: 'Remove this screenshot slide', name: `${i}.remove`, type: 'checkbox', value: false }) : ''}
-    </fieldset>`)}
+    <fieldset><legend>Slide ${i + 1} · ${SLIDE_NAMES[s.type] ?? s.type}</legend>${slideFields(s, i)}</fieldset>`)}
     <button class="btn primary" type="submit">Save and draw again</button></form>`;
 }
 
 function readSlides(form, d) {
   const values = readForm(form);                    // names "0.hook" come back nested: { 0: { hook } }
+  const clean = (v) => String(v ?? '').trim() || null;
   return d.spec.slides.map((s, i) => ({ s, i })).filter(({ i }) => values[String(i)]?.remove !== true).map(({ s, i }) => {
+    const v = values[String(i)] ?? {};
     const next = { ...s };
     for (const k of Object.keys(s)) {
-      const v = values[String(i)]?.[k];
-      if (v === undefined) continue;
-      if (Array.isArray(s[k])) next[k] = String(v).split('\n').map((x) => x.trim()).filter(Boolean);
-      else next[k] = String(v).trim() || null;
+      const val = v[k];
+      if (val === undefined || (val !== null && typeof val === 'object') || !isText(s[k])) continue;
+      next[k] = Array.isArray(s[k]) ? String(val).split('\n').map((x) => x.trim()).filter(Boolean) : clean(val);
     }
+    if (s.type === 'quote' && typeof v.context === 'string') next.context = clean(v.context);
+    if (s.context && typeof s.context === 'object' && v.context && typeof v.context === 'object') {
+      next.context = { ...s.context, ...Object.fromEntries(Object.entries(v.context).map(([k, x]) => [k, clean(x)])) };
+    }
+    if (s.photo && v.photo) next.photo = { ...s.photo, credit: clean(v.photo.credit) };
+    if (s.person && v.person) next.person = { ...s.person, credit: clean(v.person.credit) };
+    if (s.stamp && v.stamp) next.stamp = { text: clean(v.stamp.text), tone: v.stamp.tone === 'good' ? 'good' : 'bad' };
+    if (s.type === 'chat' && typeof v.messageLines === 'string') next.messages = parseMessages(v.messageLines);
+    if (s.type === 'timeline' && typeof v.eventLines === 'string') next.events = parseEvents(v.eventLines);
     return next;
   });
 }
 
-/** Add his real screenshot as a slide: upload, his "no personal details" tick, then the slide (drawn again). */
+/**
+ * Add a real picture as a slide: his screenshot (upload, his "no personal details" tick) or a real photo (upload with
+ * its credit line, which the slide shows, and his "I may use it" tick); then the slide is drawn again.
+ */
 function shotForm(d) {
   const after = d.spec.slides.slice(0, -1).map((s, i) => ({ value: String(i), label: `After slide ${i + 1}${i === 0 ? ' (cover)' : ''}` }));
   return html`
     <details class="card">
-      <summary><strong>Add a real screenshot</strong> <span class="small muted">· proof people trust: the real app screen, in a phone frame</span></summary>
+      <summary><strong>Add a real screenshot or photo</strong> <span class="small muted">· proof people trust: the real app screen, or a real news photo with its credit</span></summary>
       <form class="shot-form">
-        <label class="field"><span>Screenshot (PNG or JPG)</span><input type="file" name="file" accept="image/png,image/jpeg" required></label>
-        ${field({ label: 'Heading (optional)', name: 'heading', value: '', help: 'E.g. "Mere account mein aisa dikh raha hai"' })}
-        ${field({ label: 'Caption under it (optional)', name: 'caption', value: '' })}
+        <div class="row">
+          <label class="check"><input type="radio" name="pic" value="screenshot" checked> Screenshot (phone or laptop screen)</label>
+          <label class="check"><input type="radio" name="pic" value="photo"> Real photo (news, product) with credit</label>
+        </div>
+        <label class="field"><span>Picture (PNG or JPG)</span><input type="file" name="file" accept="image/png,image/jpeg" required></label>
+        ${field({ label: 'Heading (optional)', name: 'heading', value: '', help: 'E.g. "Mere account mein aisa dikh raha hai" or "KYA HUA"' })}
+        ${field({ label: 'Caption under it (optional)', name: 'caption', value: '', attrs: `maxlength="${templated(d) ? 200 : 120}"`, help: `At most ${templated(d) ? 200 : 120} characters; *star* a key word.` })}
         ${field({ label: 'Where', name: 'after', type: 'select', value: String(Math.min(1, after.length - 1)), options: after })}
-        ${field({ label: 'I checked: no email, phone number, name, chat or other personal detail shows in it', name: 'checked', type: 'checkbox', value: false })}
-        <button class="btn primary" type="submit">Add screenshot slide</button>
+        <div data-pic="screenshot">${field({ label: 'I checked: no email, phone number, name, chat or other personal detail shows in it', name: 'checked', type: 'checkbox', value: false })}</div>
+        <div data-pic="photo" hidden>
+          ${field({ label: 'Credit line (shown on the photo)', name: 'credit', value: '', attrs: 'maxlength="90"', help: 'Who took it and the licence, e.g. "Photo: Steve Jurvetson, CC BY 2.0" (Wikimedia shows both on the photo\'s page)' })}
+          ${field({ label: 'Where the photo comes from', name: 'usage', type: 'select', value: 'cc', options: [{ value: 'cc', label: 'Free licence (Wikimedia, Creative Commons)' }, { value: 'licensed', label: 'Free stock (Unsplash, Pexels) or bought' }, { value: 'owned', label: 'My own photo' }] })}
+          ${field({ label: 'I may use this photo and the credit is right; no private person\'s details show in it. No Getty, Reuters or AP photos.', name: 'rights', type: 'checkbox', value: false })}
+        </div>
+        <button class="btn primary" type="submit">Add the slide</button>
       </form>
     </details>`;
 }
@@ -201,13 +279,13 @@ function detailView(d) {
   return html`
     <div class="card">
       <div class="spread"><h2>${d.title}</h2><a class="btn ghost sm" href="#/posts">All posts</a></div>
-      <div class="row small">${kindBadge(d.kind)} ${stateBadge(d.state)} <span class="muted">${fmtDate(d.createdAt)}${d.origin === 'auto' ? ' · daily draft' : ''}${d.generation?.model ? ` · written by ${d.generation.model}` : d.generation?.method === 'template' ? ' · from the news template (no AI)' : ''}</span></div>
+      <div class="row small">${kindBadge(d.kind)} ${templateBadge(d.template)} ${stateBadge(d.state)} <span class="muted">${fmtDate(d.createdAt)}${d.origin === 'auto' ? ' · daily draft' : ''}${d.generation?.model ? ` · written by ${d.generation.model}` : d.generation?.method === 'template' ? ' · from the news template (no AI)' : ''}</span></div>
       ${d.state === 'generating' && d.job ? html`<div class="alert info"><span>Writing and drawing the slides… this page refreshes by itself (about a minute).</span></div>` : ''}
       ${d.state === 'generating' && !d.job ? html`<div class="alert warn"><span>This post was interrupted before it finished.</span><button class="btn sm" type="button" data-rewrite>Try again</button></div>` : ''}
       ${d.state === 'failed' ? html`<div class="alert danger"><span>${d.lastError ?? 'Failed'}</span><button class="btn sm" type="button" data-rewrite>Try again</button></div>` : ''}
       ${issues.length ? html`<div class="alert warn"><span>Some text was shrunk to fit; check: ${issues.join(' · ')}</span></div>` : ''}
       ${d.slideFiles.length ? html`
-        ${carousel(d.slideFiles.map((s) => s.png), { big: true, title: d.title })}
+        ${carousel(d.slideFiles.map((s) => s.png), { big: true, title: d.title, count: !templated(d) })}
         <div class="slide-grid thumbs">${d.slideFiles.map((s, i) => html`
           <figure class="slide-cell${i === 0 ? ' on' : ''}" data-thumb="${i}">
             <img src="${s.jpg}" alt="Show slide ${s.n}" loading="lazy">
@@ -303,12 +381,20 @@ async function drawDetail(el, id, refresh) {
       act(e.submitter, () => api('POST', `/api/image-posts/${id}/reject`, { reason: readForm(e.target).reason || null }), 'Rejected').then((r) => { if (r) { close(); drawDetail(el, id, refresh); } });
     }),
   }));
-  el.querySelectorAll('[data-rewrite]').forEach((b) => b.addEventListener('click', () => modal('Rewrite with the AI', html`<form>${field({ label: 'What should change? (optional)', name: 'instructions', value: '' })}<button class="btn primary" type="submit">Rewrite</button></form>`.toString(), {
-    onMount: (body, close) => body.querySelector('form').addEventListener('submit', (e) => {
-      e.preventDefault();
-      act(e.submitter, () => api('POST', `/api/image-posts/${id}/rewrite`, { instructions: readForm(e.target).instructions || null })).then((r) => { if (r) { close(); location.hash = `#/posts/${r.post.id}`; } });
-    }),
-  })));
+  el.querySelectorAll('[data-rewrite]').forEach((b) => b.addEventListener('click', async () => {
+    // the same template by default; Auto or any other template that suits this kind of post
+    const opts = await api('GET', '/api/image-posts/options').catch(() => null);
+    const same = d.template ?? 'classic';
+    const choices = [{ value: same, label: `${TEMPLATE_NAMES[same] ?? same} (same as now)` }, ...(same === 'auto' ? [] : [{ value: 'auto', label: 'Auto' }]),
+      ...(opts?.templates ?? []).filter((t) => t.id !== same && t.kinds.includes(d.kind)).map((t) => ({ value: t.id, label: t.name }))];
+    modal('Rewrite with the AI', html`<form>${field({ label: 'What should change? (optional)', name: 'instructions', value: '' })}${field({ label: 'Template', name: 'template', type: 'select', value: same, options: choices })}<button class="btn primary" type="submit">Rewrite</button></form>`.toString(), {
+      onMount: (body, close) => body.querySelector('form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const f = readForm(e.target);
+        act(e.submitter, () => api('POST', `/api/image-posts/${id}/rewrite`, { instructions: f.instructions || null, template: f.template || null })).then((r) => { if (r) { close(); location.hash = `#/posts/${r.post.id}`; } });
+      }),
+    });
+  }));
   el.querySelector('[data-edit]')?.addEventListener('click', () => modal('Edit slide text', slideEditor(d).toString(), {
     wide: true,
     onMount: (body, close) => body.querySelector('form').addEventListener('submit', (e) => {
@@ -321,19 +407,30 @@ async function drawDetail(el, id, refresh) {
     const url = readForm(e.target).url || null;
     act(e.submitter, () => api('POST', `/api/image-posts/${id}/posted`, { platform: form.dataset.platform, url }), 'Marked as posted').then((r) => r && drawDetail(el, id, refresh));
   }));
-  el.querySelector('.shot-form')?.addEventListener('submit', (e) => {
+  const picForm = el.querySelector('.shot-form');
+  const picKind = () => picForm?.querySelector('input[name="pic"]:checked')?.value ?? 'screenshot';
+  picForm?.querySelectorAll('input[name="pic"]').forEach((r) => r.addEventListener('change', () => {
+    picForm.querySelectorAll('[data-pic]').forEach((p) => { p.hidden = p.dataset.pic !== picKind(); });
+  }));
+  picForm?.addEventListener('submit', (e) => {
     e.preventDefault();
     const form = e.target;
     const file = form.querySelector('input[type="file"]').files[0];
     const f = readForm(form);
-    if (!file) return toast('Choose the screenshot first', 'bad');
-    if (!f.checked) return toast('Look for personal details in the screenshot first, then tick the box', 'bad');
+    const photo = picKind() === 'photo';
+    const credit = String(f.credit ?? '').trim();
+    if (!file) return toast('Choose the picture first', 'bad');
+    if (photo && !credit) return toast('Write the photo credit: who took it and the licence', 'bad');
+    if (photo && !f.rights) return toast('Tick that you may use this photo', 'bad');
+    if (!photo && !f.checked) return toast('Look for personal details in the screenshot first, then tick the box', 'bad');
     act(e.submitter, async () => {
-      const q = new URLSearchParams({ kind: 'screenshot', usage_rights: 'owned', filename: file.name || 'screenshot.png' });
+      const q = new URLSearchParams(photo
+        ? { kind: 'image', usage_rights: ['cc', 'licensed', 'owned'].includes(f.usage) ? f.usage : 'cc', filename: file.name || 'photo.jpg', attribution: credit, rights_note: 'Real photo on an image post, credit shown on the slide' }
+        : { kind: 'screenshot', usage_rights: 'owned', filename: file.name || 'screenshot.png' });
       const asset = await api('POST', `/api/assets?${q}`, file, { raw: true, headers: { 'Content-Type': file.type || 'image/png' } });
-      await api('POST', `/api/assets/${asset.id}/privacy-checked`);
-      return api('POST', `/api/image-posts/${id}/shots`, { assetId: asset.id, heading: f.heading || null, caption: f.caption || null, after: Number(f.after) });
-    }, 'Screenshot added: drawing again…').then((r) => r && drawDetail(el, id, refresh));
+      if (!photo) await api('POST', `/api/assets/${asset.id}/privacy-checked`);
+      return api('POST', `/api/image-posts/${id}/shots`, { assetId: asset.id, heading: f.heading || null, caption: f.caption || null, after: Number(f.after), ...(photo ? { credit } : {}) });
+    }, photo ? 'Photo added: drawing again…' : 'Screenshot added: drawing again…').then((r) => r && drawDetail(el, id, refresh));
   });
 }
 
@@ -351,13 +448,13 @@ async function drawList(el) {
     <div class="spread"><h1>Posts</h1></div>
     <p class="small muted">Image posts keep your feed alive between videos: AI news people can trust, and AI tricks they save.</p>
     ${newPostForm(options)}
-    ${dailyForm(options.daily, options.creator)}
+    ${dailyForm(options.daily, options.creator, options)}
     <h2>Your posts</h2>
     ${listView(posts)}`);
   el.querySelector('.daily-form').addEventListener('submit', (e) => {
     e.preventDefault();
     const f = readForm(e.target);
-    const imagePosts = { autoDraftPerDay: Number(f.perDay), ai: f.ai, aiNote: Boolean(f.aiNote), ...(options.creator?.set ? { creator: { onCover: Boolean(f.onCover) } } : {}) };
+    const imagePosts = { autoDraftPerDay: Number(f.perDay), ai: f.ai, aiNote: Boolean(f.aiNote), template: f.template || 'auto', ...(options.creator?.set ? { creator: { onCover: Boolean(f.onCover) } } : {}) };
     act(e.submitter, () => api('PUT', '/api/settings', { imagePosts }), 'Saved (new and redrawn posts use it)').then((r) => r && drawList(el));
   });
   wireCarousels(el);
@@ -365,13 +462,21 @@ async function drawList(el) {
   const showKind = () => {
     const k = el.querySelector('input[name="kind"]:checked')?.value;
     panels.forEach((p) => { p.hidden = p.dataset.kindPanel !== k; });
+    // templates that do not suit this kind are greyed out; a greyed-out choice falls back to Auto
+    el.querySelectorAll('.tpl-card[data-kinds]').forEach((card) => {
+      const suits = card.dataset.kinds.split(' ').includes(k);
+      const input = card.querySelector('input');
+      input.disabled = !suits;
+      card.classList.toggle('off', !suits);
+      if (!suits && input.checked) el.querySelector('input[name="template"][value="auto"]').checked = true;
+    });
   };
   el.querySelectorAll('input[name="kind"]').forEach((r) => r.addEventListener('change', showKind));
   showKind();
   el.querySelector('[data-make]').addEventListener('click', (e) => {
     const kind = el.querySelector('input[name="kind"]:checked')?.value;
     const val = (n) => el.querySelector(`[name="${n}"]`)?.value || null;
-    const body = { kind, instructions: val('instructions') };
+    const body = { kind, instructions: val('instructions'), template: el.querySelector('input[name="template"]:checked')?.value ?? 'auto' };
     if (kind === 'news') body.topicId = val('topicId');
     if (kind === 'daily') body.theme = val('themeDaily');
     if (kind === 'work') body.theme = val('themeWork');

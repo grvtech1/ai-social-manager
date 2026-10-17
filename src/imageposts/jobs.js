@@ -18,6 +18,7 @@ import { captionWithTags } from './spec.js';
 import { renderImagePost } from './render.js';
 import { creatorFor, shotsFor } from './media.js';
 import { postAiSettings, prepareImagePost, writeImagePostSpec } from './generate.js';
+import { TEMPLATE_RULES } from './templates/rules.js';
 import { absInMedia, assertStillApproved, beginPublishing, endPublishing, failImagePost, getImagePost, markPosted, sendBackToReview, setFbState, setIgState, setRender } from './store.js';
 import { recheckEvidence } from '../research/evidence.js';
 import { estimateCallUsd } from '../ai/llm.js';
@@ -247,8 +248,10 @@ export async function autoDraftImagePosts({ db, settings, log = () => {}, now = 
     const order = cfg.autoKinds.map((_, k) => cfg.autoKinds[(day + i + k) % cfg.autoKinds.length]);
     let post = null;
     for (const kind of order) {
+      // his template for posts, unless it does not suit this kind (Breaking News is only for news): then Auto
+      const wanted = TEMPLATE_RULES[cfg.template]?.kinds.includes(kind) ? cfg.template : 'auto';
       try {
-        post = prepareImagePost(db, settings, { kind, origin: 'auto' });
+        post = prepareImagePost(db, settings, { kind, origin: 'auto', template: wanted });
         break;
       } catch (err) {
         if (err.code !== 'conflict') throw err;            // no fresh news today → the next kind
