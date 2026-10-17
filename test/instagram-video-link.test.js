@@ -46,6 +46,41 @@ test('Instagram: "video_url is required" at container creation is recognised (ne
   db.close();
 });
 
+test('Instagram asking to wait says why (its code and words) and that Publish goes on from where it stopped', async () => {
+  const answers = [
+    { error: { code: 4, message: 'Application request limit reached', type: 'OAuthException' } },
+    { error: { code: 2, is_transient: true, message: 'An unexpected error has occurred. Please retry your request later.', type: 'OAuthException' } },
+  ];
+  let n = 0;
+  const { server, base } = await mockServer((req, res) => {
+    req.resume();
+    req.on('end', () => {
+      res.setHeader('Content-Type', 'application/json');
+      res.statusCode = 400;
+      res.end(JSON.stringify(answers[n++ % answers.length]));
+    });
+  });
+  process.env.ASM_TEST_IG_GRAPH = base;
+  try {
+    const { instagramPublishCarousel } = await import(`../src/publishing/instagram.js?wait=${Date.now()}`);
+    const common = { token: 'tok', userId: '42', version: 'v26.0', imageUrls: ['https://x.example/a.jpg', 'https://x.example/b.jpg'], caption: 'hi', onState: async () => {} };
+    await assert.rejects(instagramPublishCarousel(common), (err) => {
+      assert.equal(err.message, 'Instagram asked to wait (rate limit, code 4: Application request limit reached) during carousel picture 1');
+      assert.equal(err.retryable, true);
+      assert.match(err.hint, /Publish again/);
+      return true;
+    });
+    await assert.rejects(instagramPublishCarousel(common), (err) => {
+      assert.match(err.message, /^Instagram asked to wait \(a temporary problem, code 2: An unexpected error has occurred/);
+      assert.equal(err.retryable, true);
+      return true;
+    });
+  } finally {
+    server.close();
+    delete process.env.ASM_TEST_IG_GRAPH;
+  }
+});
+
 test('the publish step sends the video once more through the temporary link, and closes the link', async () => {
   const db = freshDb();
   const file = path.join(paths.media, 'ig-videolink', 'final.mp4');

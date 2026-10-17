@@ -29,11 +29,19 @@ export function instagramScopes(settings) {
 }
 export const IG_METRICS = ['views', 'reach', 'saved', 'shares', 'likes', 'comments', 'total_interactions', 'ig_reels_avg_watch_time', 'ig_reels_video_view_total_time', 'follows', 'profile_visits', 'reels_skip_rate'];
 
+// Graph API codes that mean "too many calls, wait" (application, user, page and custom rate limits).
+const WAIT_CODES = Object.freeze([4, 17, 32, 613]);
+
 function graphError(r, what) {
   const e = r.json?.error ?? {};
   const code = e.code;
   if (code === 190) return new MissingRequirementError('Instagram access token is invalid or expired', 'Reconnect Instagram in Publishing → Accounts.');
-  if ([4, 17, 32, 613].includes(code) || e.is_transient) return new IntegrationError(`Instagram rate limit during ${what}`, { retryable: true, status: 429 });
+  if (WAIT_CODES.includes(code) || e.is_transient) {
+    // Instagram's own code and words, so a repeat can be told apart (a rate limit or a passing problem on its side).
+    const why = WAIT_CODES.includes(code) ? 'rate limit' : 'a temporary problem';
+    const said = e.message ? `: ${String(e.message).slice(0, 160)}` : '';
+    return new IntegrationError(`Instagram asked to wait (${why}, code ${code ?? 'none'}${said}) during ${what}`, { retryable: true, status: 429, hint: 'Press Publish again in a few minutes: it goes on from where it stopped.' });
+  }
   const message = `${e.error_user_title ? `${e.error_user_title}: ` : ''}${e.error_user_msg ?? e.message ?? `HTTP ${r.status}`}`;
   // Some accounts take a Reel only from a public link, never as an upload (his, 17 Oct): the publish step then
   // sends the video through the temporary link (publisher.js instagramWithVideoLink).

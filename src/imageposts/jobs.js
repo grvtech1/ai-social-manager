@@ -115,7 +115,10 @@ async function publishOnce({ db, secrets, settings, postId, origin = tunnelOrigi
   // News goes out only while its sources still say what the post says (as for time-sensitive videos).
   if (post.kind === 'news' && !post.igState?.carouselId) await holdIfSourcesChanged(db, post, 'Instagram', recheck);
   const token = await getToken({ db, secrets });
-  beginPublishing(db, postId);                              // no edit or reject while Instagram takes it
+  // An approved post is locked while Instagram takes it (no edit or reject); one already live elsewhere (Facebook, or
+  // marked posted on YouTube) is locked against edits anyway and goes on as it is (as Facebook publishing does).
+  const locks = post.state !== 'published';
+  if (locks) beginPublishing(db, postId);
   const shareKey = `imagepost:${postId}`;
   let posted = false;
   let lease = null;                                         // the temporary link, when no tunnel is named on this PC
@@ -141,7 +144,7 @@ async function publishOnce({ db, secrets, settings, postId, origin = tunnelOrigi
     return { mediaId: res.mediaId, url: res.permalink };
   } catch (err) {
     // Instagram may already show it (published, not found yet): it stays locked until he checks and marks it.
-    if (!err.details?.alreadyPublished) endPublishing(db, postId);
+    if (locks && !err.details?.alreadyPublished) endPublishing(db, postId);
     throw err;
   } finally {
     try {

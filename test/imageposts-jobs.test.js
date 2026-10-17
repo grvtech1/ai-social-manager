@@ -165,6 +165,41 @@ test('publishing locks the post; a failure unlocks it; a post Instagram may alre
   assert.ok(done.igPostedAt);
 });
 
+test('a post already live on Facebook still goes to Instagram, from the picture where the first try stopped', async () => {
+  // 17 Oct, the Tesla post: Instagram asked to wait at picture 6, then the Facebook post went out, and Publish to
+  // Instagram was refused ("Only an approved post can be published (this one is published)").
+  const { db, post, base } = await approvedPost('ip-jobs-after-fb');
+  const stopped = async (args) => {
+    await args.onState({ items: ['i1', 'i2'] });
+    throw Object.assign(new Error('Instagram asked to wait (rate limit, code 4) during carousel picture 3'), { retryable: true });
+  };
+  await assert.rejects(publishImagePostInstagram({ ...base, publish: stopped }), /asked to wait/);
+  assert.equal(getImagePost(db, post.id).state, 'approved');
+  markPosted(db, post.id, { platform: 'facebook', url: 'https://www.facebook.com/1/posts/2' });
+  assert.equal(getImagePost(db, post.id).state, 'published');
+
+  // a failure while it is live elsewhere leaves it published, never "approved" again
+  await assert.rejects(publishImagePostInstagram({ ...base, publish: async () => { throw new Error('network down'); } }), /network down/);
+  assert.equal(getImagePost(db, post.id).state, 'published');
+  assert.throws(() => updateCaption(db, post.id, { caption: 'Live post ka caption ab nahi badalta', hashtags: [] }), /already published/);
+
+  let resumedFrom = null;
+  const resume = async (args) => {
+    resumedFrom = args.state;
+    await args.onState({ ...args.state, items: [...args.state.items, 'i3', 'i4'], carouselId: 'c1', mediaId: 'm1' });
+    return { mediaId: 'm1', permalink: 'https://www.instagram.com/p/AFTERFB/' };
+  };
+  const res = await publishImagePostInstagram({ ...base, publish: resume });
+  assert.equal(res.url, 'https://www.instagram.com/p/AFTERFB/');
+  assert.deepEqual(resumedFrom.items, ['i1', 'i2'], 'the pictures Instagram already took are not sent again');
+  const done = getImagePost(db, post.id);
+  assert.equal(done.state, 'published');
+  assert.ok(done.igPostedAt && done.fbPostedAt);
+  assert.equal(done.igUrl, 'https://www.instagram.com/p/AFTERFB/');
+  // and a second press never posts twice
+  assert.equal((await publishImagePostInstagram({ ...base, publish: resume })).already, true);
+});
+
 test('a second publish of the same post while the first runs is refused (never two carousels)', async () => {
   const { db, post, base } = await approvedPost('ip-jobs-twice');
   let release;
