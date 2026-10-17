@@ -1,173 +1,384 @@
-# AI PopUp: local AI social media manager
+<div align="center">
 
-A local Windows app that helps one creator (@aipop_up) research AI topics, write spoken Hinglish scripts, record or
-build the video, check it, and export or publish YouTube Shorts and Instagram Reels. It runs on your PC with a
-browser dashboard (and on your phone over Tailscale). Nothing goes public without your approval.
+# AI PopUp · local AI social media manager
+
+**Research → script → record → AI Edit → render → checks → your approval → YouTube · Instagram · Facebook → numbers**
+
+A Windows app that runs one creator's whole short-video and carousel workflow (@aipop_up) on his own PC, with a
+browser dashboard and a phone view. Nothing goes public without your approval, and the default cost is ₹0.
+
+<img alt="Node.js 24" src="https://img.shields.io/badge/Node.js-24-339933?logo=nodedotjs&logoColor=white">
+<img alt="SQLite" src="https://img.shields.io/badge/SQLite-node%3Asqlite-003B57?logo=sqlite&logoColor=white">
+<img alt="Tests" src="https://img.shields.io/badge/tests-997%20%C2%B7%200%20failing-2ea44f">
+<img alt="Default cost" src="https://img.shields.io/badge/default%20cost-%E2%82%B90-f5c400">
+<img alt="Windows" src="https://img.shields.io/badge/runs%20on-Windows-0078D6">
+<img alt="Your data" src="https://img.shields.io/badge/data-stays%20on%20your%20PC-6c47ff">
+
+<img src="docs/readme/phone.jpg" alt="The app on a phone: Home with the next step, Posts with the template picker, and a finished Tesla carousel" width="100%">
+
+</div>
 
 **Ek nazar mein:** Research (20 feeds) → Ideas (har hafte top picks) → Script (bina key ke template, ya AI) →
-Recording / avatar → Render → QC checks + aapki approval → Export ya Publish → Results se agla idea. Sab kuch
-aapke laptop par, data sirf aapka; default kharcha ₹0 (template scripts, free Kokoro voice, free Kaggle GPU).
+AI Edit (facts, storyboard, takes) → Render (laptop ya free Kaggle GPU) → QC checks + aapki approval → YouTube,
+Instagram aur Facebook par publish, aapke chune hue cover ke saath → Results aur "Meri videos" mein numbers → agla idea.
+Videos ke beech mein image posts (carousels): 5 templates, 3 hooks, value check aur asli photos. Sab kuch aapke laptop
+par, data sirf aapka; default kharcha ₹0.
+
+**Contents:** [What's new](#whats-new-17-oct-2026) · [Features](#features) · [Screenshot tour](#screenshot-tour) ·
+[Post templates](#post-templates) · [How it works](#how-it-works) · [Safety and trust](#safety-and-trust) ·
+[Quick start](#quick-start-windows-powershell) · [Configuration](#configuration) · [Folders](#folders) ·
+[Tests](#tests) · [Docs](#docs) · [Changelog](CHANGELOG.md)
 
 ---
 
-## What works today (11 Oct 2026)
+## What's new (17 Oct 2026)
 
-| Area | Status | Notes |
+| | Change | What you notice |
 |---|---|---|
-| Research | ✅ no key needed | 20 feeds (`config/sources.default.json`), evidence, scoring (`src/research/`); India-relevant topics get a bonus, US-hardware-only topics a penalty |
-| Ideas | ✅ | Weekly top picks as cards, the rest archived (`public/js/picks.js`, `public/js/views/research.js`) |
-| Calendar | ✅ | Plan by series and content mix (`src/planning/`, `#/calendar`) |
-| Scripts | ✅ no key needed | Default AI provider is `template` (authored idea bank). AI drafting with Claude or an OpenAI-compatible model needs a key |
-| Script quality report | ✅ | Spoken-Hinglish checks and hook options on every generated script; advisory, never blocks (`src/qc/script-quality.js`, `src/scripting/hooks.js`, `GET /api/content/:id/script-quality`) |
-| Free AI fallbacks | ✅ needs a free key | Gemini AI Studio or GitHub Models take over when the main provider has no credit, is rate-limited or unreachable (Settings toggle, on by default) |
-| Voice | ✅ free | Local Kokoro voice; OpenAI / ElevenLabs voices are optional and paid |
-| Your recording | ✅ | Upload camera/audio; word-timed captions from the transcript; take checks |
-| Render | ✅ | Local FFmpeg; optional free Kaggle GPU with the laptop as fallback (`src/cloud/`) |
-| QC | ✅ + your review | Automatic checks (`src/qc/`) and human-only gates: only you approve |
-| Export package | ✅ | Video, captions, cover, platform text, sources, checklist (`src/publishing/export.js`) |
-| YouTube / Instagram publish | ⚠ needs your accounts | Google OAuth desktop client / Meta app; default mode is export-only |
-| Telegram alerts | ⚠ needs a bot token | Optional |
-| Analytics | ✅ once you post | Snapshots and manual numbers (`src/analytics/`) |
-| AI avatar | ⚠ in progress | Tooling in `scripts/creator/twin/`; avatar quality is still being reviewed by the creator |
+| 🎨 | **Post templates** | Five carousel looks to choose from (Breaking News, Chat Screenshot, Guess Karo quiz, Galti vs Sahi, Top 3 Countdown), plus Classic and Auto. The AI writes each post for its own look. |
+| 🪝 | **Three hooks per post** | The AI writes three cover hooks; the app scores them (number, "aap", a question, stakes, length) and puts the best on the cover. The others are one click away under "Aur hooks". |
+| ✅ | **Value check** | An 8-point check on every post: does the hook stop the scroll, does the cover promise something, is there a number with a source, a comment question, a teaser on each slide. A critical miss gets one automatic rewrite. |
+| 🖼️ | **Real photos** | "Asli photo dhoondo" searches Wikimedia Commons. Only free licences (CC0, public domain, CC BY, CC BY-SA) are offered, and the credit goes on the slide. |
+| 🚀 | **Publishing with no manual step** | The cover you choose goes out with the video: YouTube thumbnail, Instagram Reel cover, Facebook Reel cover. When Instagram cannot take the upload, it gets a video link for 30 minutes, closed after the try. |
+| 🔁 | **Apply cover** | Change the cover of a video that is already live on YouTube or Facebook, from Publishing, with the picture shown before you confirm. |
+| 📲 | **Instagram after Facebook** | A post already live on Facebook goes on to Instagram. When Instagram asks to wait, its own reason and code are shown. |
+| 🎬 | **Meri videos** | Home also lists every video the app published, with YT / IG / FB numbers on each card. |
+| 📈 | **Same-day YouTube views** | YouTube Analytics lags a day or two; until it has rows, a snapshot stores the public counts (views, likes, comments). |
+| 📥 | **Imported videos** | A video imported from outside can be approved and published like any other. |
+
+Everything since 4 Oct is in [CHANGELOG.md](CHANGELOG.md).
 
 ---
 
-## How it fits together
+## Features
+
+✅ works today · ⚠ needs your own account or key · Keys go only in **Settings → Secrets** (encrypted on this PC).
+
+### Plan and research
+
+| Feature | What it does | Needs |
+|---|---|---|
+| Research | 20 news feeds plus demand signals (Hacker News, YouTube search); evidence saved per topic; scoring with an India bonus and a US-hardware-only penalty | ✅ nothing (YouTube search: free Data API key) |
+| Ideas | Weekly top picks as cards, the rest archived | ✅ |
+| Calendar | Plan by series and content mix | ✅ |
+
+### Script and record
+
+| Feature | What it does | Needs |
+|---|---|---|
+| Scripts | Template idea bank with no key, or AI (Claude, an OpenAI-compatible model, or free Gemini). Every script carries delivery directions and fits your measured speaking pace | ✅ AI optional |
+| Script checks | Spoken-Hinglish quality report, hook options, lines that end without a verb, hype and invented-experience checks that understand Hinglish and Hindi | ✅ |
+| Recording | Test-take check before you record, teleprompter with delivery cues, recording card per point | ✅ |
+| Captions | Word-timed Hinglish captions from Deepgram Nova-3 (romanised offline), Whisper or an estimate; no lone last-word captions | ✅ (Deepgram: free credit, no card) |
+| Voice | Free local Kokoro voice; Windows, Piper, OpenAI and ElevenLabs voices are optional | ✅ |
+
+### Edit and render
+
+| Feature | What it does | Needs |
+|---|---|---|
+| AI Edit | Six steps: facts against the sources, Facebook cut (Reels up to 90 s), storyboard, recording card + prompter, takes (transcribed, chosen from the words, joined between words), quick look. You change the edit in words; it learns from your decisions | ✅ free Gemini by default |
+| Editing | Word-timed pop-ups, title behind the head, face / split layouts, punch-in on jump cuts, cleaner sound and smoother joins, your face measured in each take | ✅ |
+| B-roll | Real web pages and motion cards with sliding layouts, Pexels stock clips, Veo shot briefs for AI clips that play under your face | ✅ (Pexels key optional) |
+| Studio look | Your own studio photo behind you, matched to the light of your room | ✅ |
+| Render | Local FFmpeg, 1080×1920; a free Kaggle T4 GPU with the laptop as fallback; AI voice clean-up on the GPU | ✅ (Kaggle token for the GPU) |
+| Covers | Real-frame Shorts / Reels covers (classic and pro looks), approved together with the video and sent when publishing | ✅ |
+
+### Posts (image carousels)
+
+| Feature | What it does | Needs |
+|---|---|---|
+| Posts | AI News, AI Trick and Office Hack carousels between videos; one draft a day by itself (at most 3 waiting); up to 10 sources per post; comparison tables; your photo on the cover | ✅ free Gemini |
+| Templates | Auto, Classic, Breaking News, Chat Screenshot, Guess Karo (Quiz), Galti vs Sahi, Top 3 Countdown, each with a live preview in the picker | ✅ |
+| Hooks + value check | Three hooks scored, best on the cover; an 8-point value check with one automatic rewrite for a critical miss | ✅ |
+| Real photos | Wikimedia Commons search with free licences only and the credit on the slide | ✅ |
+
+### Review and publish
+
+| Feature | What it does | Needs |
+|---|---|---|
+| QC + approval | Automatic checks per video; a failed check blocks approval, a warning needs your tick. Human-only is on: only you approve | ✅ |
+| YouTube | Upload with your cover as the thumbnail; public counts and status checks with a Data API key | ⚠ Google OAuth desktop client |
+| Instagram | Reels with your cover and carousels; a 30-minute video link when Instagram cannot take the upload | ⚠ Meta app |
+| Facebook Page | Reels with your cover, image posts, a longer Facebook version of videos past Reel length, Reel numbers | ⚠ Facebook app + Page token |
+| Apply cover | New cover for a video already live on YouTube / Facebook; one press at a time, 60 s cooldown per post | ⚠ as above |
+| Export | Package with video, captions, cover, platform text, sources and checklist; a weekly bundle every Sunday at 19:00 | ✅ |
+| Modes | **Export only** (default), **Publish approved**, or **Auto** (off by default, strict limits) | ✅ |
+
+### Numbers
+
+| Feature | What it does | Needs |
+|---|---|---|
+| Results | Snapshots at 24 h, 72 h and 7 days; YouTube Analytics or public counts; Instagram insights; Facebook Reel numbers; a form for anything missing. Missing numbers are shown as unavailable, never guessed | ✅ once you post |
+| Published links | Track posts made outside the app; their numbers refresh by themselves | ✅ |
+| Meri videos | Home shows your posted videos with YT / IG / FB numbers | ✅ |
+| Learning | Weekly report, experiments, comparison only within one platform | ✅ |
+
+### Phone and operations
+
+| Feature | What it does | Needs |
+|---|---|---|
+| Phone | The dashboard on your phone over Tailscale, with one-time pairing | ⚠ Tailscale |
+| Telegram | Alerts on review, failure and publish | ⚠ bot token |
+| Operations | Job queue with time limits and a watchdog, **emergency stop**, publishing and paid-AI pauses | ✅ |
+| Backups | Daily at 02:30 (10 kept); every backup is unpacked aside and checked; a damaged one is never restored | ✅ |
+| Shortcut | An **AI PopUp** shortcut opens the dashboard in its own window | ✅ |
+
+---
+
+## Screenshot tour
+
+<table>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/readme/home.jpg" alt="Home: the next step, the five-step progress line, Meri videos with YT/IG/FB numbers and the running videos" width="100%"><br>
+<b>Home</b>: today's next step in one sentence, one main button, the Script → Post line, <b>Meri videos</b> with numbers, and the videos in progress.
+</td>
+<td width="50%" valign="top">
+<img src="docs/readme/studio-qc.jpg" alt="Videos: the step bar, quality checks with a fix for each warning, and the rendered video with its cover" width="100%"><br>
+<b>Videos → Quality checks</b>: every check says what is wrong and how to fix it. A failed check blocks approval.
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/readme/ai-edit.jpg" alt="AI Edit: six steps, facts against the sources, the Facebook cut and the storyboard" width="100%"><br>
+<b>AI Edit</b>: facts against the sources, the Facebook cut, a storyboard for each point, then the recording card and the takes.
+</td>
+<td width="50%" valign="top">
+<img src="docs/readme/post-value-check.jpg" alt="A Breaking News carousel about the Tesla Roadster with credited photos, and its value check of 7 out of 8" width="100%"><br>
+<b>Posts</b>: a finished carousel with credited photos, and its value check ("kya ye post scroll rokegi aur kaam ki baat degi").
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/readme/publishing.jpg" alt="Publishing: the weekly bundle, the publish queue and the posts with their covers" width="100%"><br>
+<b>Publishing</b>: official APIs only, the weekly bundle, the queue and <b>Apply cover</b> for posts already live.
+</td>
+<td width="50%" valign="top">
+<img src="docs/readme/results.jpg" alt="Results: published posts, time and money, and the per-platform tables" width="100%"><br>
+<b>Results</b>: numbers per platform, time and money per video. YouTube and Instagram "views" are never added together.
+</td>
+</tr>
+</table>
+
+Menu: **Home · Videos · Posts · Ideas · Results · ⚙ Settings** (a top bar on the laptop, a bottom bar on the phone).
+More pages: `#/overview`, `#/calendar`, `#/publishing`, `#/community`, `#/learning`, `#/operations`.
+
+---
+
+## Post templates
+
+<img src="docs/readme/templates.jpg" alt="Six carousel covers: Breaking News, Chat Screenshot, Guess Karo quiz, Galti vs Sahi, Top 3 Countdown and Office Hack" width="100%">
+
+| Look | Suits | The story it tells | Its own slides |
+|---|---|---|---|
+| **Breaking News** | AI News | A newspaper look with a red BREAKING bar: what happened → how → the lesson. Cover with a news photo and the person in it | timeline, quote, stat, lesson |
+| **Chat Screenshot** | AI Trick, Office Hack | A phone chat: the wrong reply → the prompt → the AI's right reply, for everyday messages | chat, prompt, steps |
+| **Guess Karo (Quiz)** | all | A yellow-black game show: a question with A / B options on the cover, the answer next. Comments grow | answer |
+| **Galti vs Sahi** | AI Trick, Office Hack | Three mistakes in a wrong reply, then the right reply and the prompt | example, prompt, steps |
+| **Top 3 Countdown** | all | A new colour on each slide: #3 → #2 → #1, for comparisons and "kaunsa lein" | rank |
+| **Classic** | all | The first look: gradient cover, white cards | point, list, steps, prompt, stat, compare, table |
+| **Auto** | all | Picks a look that suits the post's kind | |
+
+Every look starts with the cover and ends with a call to action; real screenshots (`shot`) and lists fit in all of them.
+
+How the AI writes them, the photo rules and the code: [docs/POST-TEMPLATES.md](docs/POST-TEMPLATES.md).
+
+---
+
+## How it works
+
+### The parts
 
 ```mermaid
 flowchart LR
-    B[Browser dashboard<br/>public/ · 127.0.0.1:8787] --> S[Node server<br/>src/server.js · src/web/api-*]
-    P[Phone over Tailscale<br/>one-time pairing<br/>src/web/phone.js] --> S
-    S --> DB[(SQLite<br/>data/app.db)]
-    S --> Q[Job queue + worker<br/>src/jobs/]
-    SC[Scheduler<br/>daily research, backups] --> Q
-    Q --> R[Research<br/>src/research/]
-    Q --> SCR[Scripts + AI<br/>src/scripting/ · src/ai/]
-    Q --> M[Media + render<br/>src/media/ · FFmpeg]
-    Q --> K[Kaggle GPU<br/>src/cloud/]
-    Q --> QC[QC<br/>src/qc/]
-    Q --> PUB[Export / publish<br/>src/publishing/]
-    Q --> AN[Analytics<br/>src/analytics/]
-    Q --> N[Telegram<br/>src/notify/]
-    SEC[Secret store<br/>DPAPI · data/secrets/] -.-> Q
+    B["Browser dashboard<br/>public/ · 127.0.0.1:8787"] --> S["Node server<br/>src/server.js · src/web/"]
+    P["Phone over Tailscale<br/>one-time pairing"] --> S
+    S --> DB[("SQLite<br/>data/app.db")]
+    S --> Q["Job queue + worker<br/>src/jobs/"]
+    SC["Scheduler<br/>research, drafts, snapshots, backups"] --> Q
+    Q --> R["Research<br/>src/research/"]
+    Q --> SCR["Scripts + AI<br/>src/scripting/ · src/ai/"]
+    Q --> M["Media, AI Edit, render<br/>src/media/ · FFmpeg"]
+    Q --> K["Kaggle GPU<br/>src/cloud/"]
+    Q --> IP["Image posts<br/>src/imageposts/ · resvg"]
+    Q --> QC["QC<br/>src/qc/"]
+    Q --> PUB["Publish<br/>src/publishing/"]
+    Q --> AN["Numbers<br/>src/analytics/"]
+    Q --> N["Telegram<br/>src/notify/"]
+    PUB --> YT["YouTube"]
+    PUB --> IG["Instagram"]
+    PUB --> FB["Facebook Page"]
+    SEC["Secret store<br/>DPAPI · data/secrets/"] -.-> Q
 ```
 
-### From research to a posted video
+### A video, from idea to numbers
 
 ```mermaid
 flowchart TD
-    A[Daily research run<br/>feeds + demand signals] --> B[Scored candidate topics]
-    B --> C[Ideas page: weekly top picks]
-    C -->|you pick one| D[Calendar slot → Produce]
-    D --> E[Script: template or AI<br/>+ quality report + hooks]
-    E --> F{How is it made?}
-    F -->|recording| G[Your camera clip<br/>transcript → word timing]
-    F -->|voice| H[Kokoro / chosen voice]
-    F -->|avatar| I[Twin tooling<br/>scripts/creator/twin]
-    G --> J[Render 1080×1920<br/>captions, slides, B-roll]
-    H --> J
-    I --> J
-    J --> K[Automatic QC checks]
-    K --> L[Your review: approve or send back]
-    L -->|approved| M[Export package or publish]
-    M --> N[Results: snapshots + your numbers]
-    N --> A
+    A["Daily research<br/>feeds + demand signals"] --> B["Ideas: weekly top picks"]
+    B -->|you pick one| C["Script<br/>template or AI + quality report"]
+    C --> D["AI Edit before recording<br/>facts vs sources · storyboard · recording card"]
+    D --> E{"How is it made?"}
+    E -->|your recording| F["Takes transcribed<br/>best words chosen, joined between words"]
+    E -->|voice| G["Kokoro or a chosen voice"]
+    E -->|AI twin| H["Twin tooling<br/>always labelled as AI"]
+    F --> I["Render 1080×1920<br/>captions, pop-ups, B-roll, cover"]
+    G --> I
+    H --> I
+    I --> J["Automatic QC checks"]
+    J --> K{"Your review"}
+    K -->|send back| C
+    K -->|approve| L["Publish or export"]
+    L --> M["Numbers at 24 h · 72 h · 7 d"]
+    M --> A
 ```
 
-### AI provider chain
+### An image post (carousel)
+
+```mermaid
+flowchart TD
+    A["Make post<br/>AI News · AI Trick · Office Hack"] --> B["Template<br/>Auto picks one that suits the kind"]
+    B --> C["The AI writes the slides<br/>+ 3 cover hooks + a photo idea"]
+    C --> D["Hooks scored<br/>the best one goes on the cover"]
+    D --> E{"Value check:<br/>a critical point missing?"}
+    E -->|yes, one rewrite| C
+    E -->|no| F["Slides drawn<br/>SVG → PNG"]
+    F --> G["Your review<br/>swap the hook · add a real photo · edit"]
+    G -->|approve| H["Instagram carousel<br/>Facebook Page post"]
+```
+
+### Publishing with your cover
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor You
+    participant App
+    participant YT as YouTube
+    participant IG as Instagram
+    participant FB as Facebook Page
+    You->>App: Approve the video and its cover
+    App->>YT: Upload, then set the thumbnail
+    App->>IG: Reel with the cover
+    alt Instagram cannot take the upload
+        App->>IG: Retry with a 30-minute video link
+        App->>App: Close the link after the try
+    end
+    App->>FB: Reel, then the cover as the preferred thumbnail
+    App-->>You: Links and notes in Publishing
+    You->>App: Later, Apply cover with a new picture
+    App->>YT: New thumbnail
+    App->>FB: New preferred thumbnail
+```
+
+Instagram does not allow a new cover after posting, so **Apply cover** changes YouTube and Facebook only.
+
+### The numbers loop
 
 ```mermaid
 flowchart LR
-    A[Script / extraction request<br/>src/ai/llm.js] --> B{Settings → AI provider}
-    B -->|template, default| T[Idea bank: no key, ₹0]
-    B -->|anthropic| C[Claude<br/>claude-opus-5-5]
-    B -->|openai_compatible| O[Your base URL + key]
-    C -->|no credit · rate limit · unreachable| F{Free fallbacks on<br/>and a free key stored?}
-    O -->|no credit · rate limit · unreachable| F
-    F -->|yes| G[Gemini 2.5 Flash<br/>then GitHub Models gpt-4.1-mini]
-    F -->|no| E[Clear error:<br/>no credit vs rate limit]
+    P["Post goes live"] --> S["Snapshot jobs<br/>24 h · 72 h · 7 d"]
+    S --> Y{"YouTube Analytics<br/>has rows?"}
+    Y -->|yes| YA["Analytics metrics"]
+    Y -->|not yet| YP["Public counts<br/>views · likes · comments"]
+    S --> I["Instagram insights"]
+    S --> F["Facebook Reel numbers"]
+    YA --> R["Results + Meri videos"]
+    YP --> R
+    I --> R
+    F --> R
+    M["Your numbers form<br/>for anything missing"] --> R
+    R --> L["Weekly report → next ideas"]
+```
+
+### The AI chain
+
+```mermaid
+flowchart LR
+    A["Script, post or AI Edit request<br/>src/ai/llm.js"] --> B{"Main AI<br/>Settings → AI"}
+    B -->|template, default| T["Idea bank: no key, ₹0"]
+    B -->|anthropic| C["Claude, your model"]
+    B -->|openai_compatible| O["Your base URL + key"]
+    B -->|gemini| G0["Gemini, free tier"]
+    C -->|no credit · rate limit · model missing| P["Main AI paused for a while"]
+    O -->|no credit · rate limit · model missing| P
+    P --> F{"Free fallbacks on<br/>and a free key stored?"}
+    F -->|yes| G["Gemini 3.8 Flash → 3.7 Flash<br/>→ flash-latest → 3.5 Flash<br/>then GitHub Models gpt-4.1-mini"]
+    F -->|no| E["Clear error:<br/>no credit vs rate limit"]
     G -->|all fail| E
 ```
 
-A provider's `Retry-After` is honoured but capped at one hour, so a bad value cannot stop the job worker.
+Saving a new key ends the pause at once. Paid AI is capped by the budget ($1 a day, $15 a month, $0.50 a job by
+default), answers are cached, and a provider's `Retry-After` is honoured but capped at one hour.
 
 ---
 
-## Dashboard
+## Safety and trust
 
-Main menu (top bar on a laptop, bottom bar on a phone): **Home · Videos · Ideas · Results · ⚙ Settings**.
-
-| Page | Route | What it is for |
-|---|---|---|
-| Home | `#/home` | Today's next step, one main button, running videos |
-| Videos | `#/studio` | Video list and detail: script, recording, edit, review, post |
-| Ideas | `#/research` | Weekly picks, archive, research health |
-| Results | `#/analytics` | Snapshots and manual numbers |
-| Settings | `#/setup` | Groups for brand, production, AI (incl. free fallbacks), publishing, advanced; secrets |
-| More | `#/calendar`, `#/publishing`, `#/operations`, `#/community`, `#/learning`, `#/overview` | Plan, publish queue, jobs and logs, comments, learning reports, overview |
-
-Other views: presenter, teleprompter, take check, Veo AI clips, phone setup (`public/js/views/`).
+- **Nothing public without you.** Human-only is on, publishing starts in Export only, and every approval is bound to one exact version.
+- **Emergency stop.** One button in Operations stops publishing and replies; paused jobs wait and resume later.
+- **Honest content.** QC checks hooks, facts against sources, hype and invented experience; AI-made media is labelled on screen and on every platform, and graphics never cover your face.
+- **Sources stay attached.** A news post keeps its evidence; a post whose sources are missing or changed is held for your look before publishing.
+- **Photo licences.** Only CC0, public domain, CC BY and CC BY-SA photos are offered, the credit is drawn on the slide, the search is rate-limited and downloads are size-capped.
+- **Secrets.** Encrypted with Windows DPAPI for your user in `data/secrets/`; never logged, never returned by the API, scrubbed from provider errors.
+- **Dashboard.** `HttpOnly; SameSite=Strict` session cookie, a CSRF token on every change, a Host allow-list against DNS rebinding, a strict Content-Security-Policy with no inline code, and local fonts.
+- **Short-lived links.** The video link Instagram may need lives 30 minutes, is closed after the try, and every link is closed when the app starts.
+- **Backups.** Daily, checked by a restore drill, never half-written, with a disk check first.
 
 ---
 
 ## Quick start (Windows, PowerShell)
 
-Requirements: Node.js 24 (`package.json` engines: `>=24.0.0 <25`) and FFmpeg (the setup script checks it).
+Requirements: Node.js 24 (`package.json` engines: `>=24.0.0 <25`) and FFmpeg (the setup script checks both).
 
 ```powershell
-cd C:\Users\Gaurav\Documents\ai-social-manager
-scripts\setup.ps1        # checks Node and FFmpeg, installs packages, self-test
+cd C:\path\to\ai-social-manager
+scripts\setup.ps1        # checks Node and FFmpeg, installs packages, runs a self-test
 scripts\start.ps1        # starts the app in the background → http://127.0.0.1:8787
 scripts\status.ps1       # is it running?
-scripts\stop.ps1         # stop it (restart after pulling new code: the worker keeps old code)
+scripts\stop.ps1         # stop it (restart after pulling new code: the worker keeps the old code)
 npm run samples          # optional: render sample videos into the review queue
 ```
 
-Backups: `scripts\backup.ps1`, `scripts\restore.ps1 -Name <backup>`, `scripts\recover.ps1`.
-Start with Windows: `scripts\install-autostart.ps1` (remove with `scripts\uninstall-autostart.ps1`).
-Double-click instead of PowerShell: `scripts\install-shortcut.ps1` puts an **AI PopUp** shortcut on the Desktop and in
-Start (it starts the app if needed and opens the dashboard in its own window; remove with `scripts\uninstall-shortcut.ps1`).
-Phone access: see `docs/PHONE.md`. Port and data folder can be changed with `ASM_PORT` and `ASM_DATA_DIR`.
+- Backups: `scripts\backup.ps1`, `scripts\restore.ps1 -Name <backup>`, `scripts\recover.ps1`.
+- Start with Windows: `scripts\install-autostart.ps1` (remove with `scripts\uninstall-autostart.ps1`).
+- Double-click instead of PowerShell: `scripts\install-shortcut.ps1` puts an **AI PopUp** shortcut on the Desktop and
+  in Start (remove with `scripts\uninstall-shortcut.ps1`).
+- Phone access: [docs/PHONE.md](docs/PHONE.md). Port and data folder: `ASM_PORT` and `ASM_DATA_DIR`.
+- Accounts for publishing: [docs/CREDENTIALS.md](docs/CREDENTIALS.md) and [docs/PUBLISHING.md](docs/PUBLISHING.md).
 
 ---
 
 ## Configuration
 
-**Secrets** (Settings → secrets; stored encrypted with Windows DPAPI for your user, never returned by the API):
+**Secrets** (Settings → Secrets; encrypted with Windows DPAPI, never returned by the API):
 
 | Secret | Used for |
 |---|---|
-| `anthropic_api_key` | Claude script drafting (optional) |
+| `anthropic_api_key` | Claude as the main AI (optional) |
 | `openai_api_key` | Any OpenAI-compatible provider (optional) |
-| `gemini_api_key` | Free fallback: Google AI Studio key, no card |
+| `gemini_api_key` | Free Gemini: Google AI Studio key, no card. Posts and AI Edit use it by default |
 | `github_models_token` | Free fallback: fine-grained token, no repository access, Models read-only |
+| `deepgram_api_key` | Hinglish word timing for captions (free credit, no card) |
 | `elevenlabs_api_key` | Paid voice (optional) |
-| `google_client_id`, `google_client_secret`, `youtube_tokens` | YouTube upload and analytics (tokens are managed by the app) |
-| `meta_app_id`, `meta_app_secret`, `instagram_tokens` | Instagram Reels publishing |
+| `google_client_id`, `google_client_secret` | YouTube upload, thumbnails and analytics (`youtube_tokens` is kept by the app) |
+| `meta_app_id`, `meta_app_secret` | Instagram Reels and carousels (`instagram_tokens` is kept by the app) |
+| `facebook_app_id`, `facebook_app_secret` | Facebook Page: turns your pasted token into a Page token that does not expire (`facebook_tokens` is kept by the app) |
+| `youtube_api_key` | Research demand signal, link checks and public view counts |
 | `telegram_bot_token` | Phone alerts |
 | `pexels_api_key` | Stock clips (optional) |
-| `youtube_api_key` | YouTube demand signal in research (optional) |
 | `openai_images_api_key` | AI images (optional, paid) |
 | `kaggle_api_token` | Free Kaggle GPU renders |
 
 **Settings** defaults live in `config/default-settings.json`: brand, audience, production, contentMix, series,
 publishing, research, ai, budget, hardware, community, analytics, backup, onboarding, review, notifications, export,
-presenter, stock, cloud. Notable defaults: AI provider `template`, free fallbacks on, budget $1/day and $15/month,
-publishing `export_only`, `review.humanOnly` true.
+imagePosts, aiEdit, presenter, stock, cloud. Notable defaults: AI provider `template`, free fallbacks on, posts and
+AI Edit on the free AI, post template `auto`, budget $1/day and $15/month, publishing `export_only`,
+`review.humanOnly` true, snapshots at 24 / 72 / 168 hours.
 
-**Policy** (`CLAUDE.md`): a ₹0 budget by default; ask first before new downloads, dependencies, models, cloud runs
-or any upload of his media; AI-made media always carries labels on screen and on both platforms; his face and lips
-are never covered by graphics.
-
----
-
-## Security
-
-- Laptop session: `HttpOnly; SameSite=Strict` cookie, CSRF token on every change, Host allow-list against DNS rebinding (`src/web/session.js`, `src/web/http.js`).
-- Phone: Tailscale plus one-time pairing (`src/web/phone.js`).
-- Strict Content-Security-Policy (`script-src 'self'`, `style-src 'self'`, no inline code); fonts are served locally.
-- Secrets: DPAPI-encrypted files in `data/secrets/`, values never logged or returned; provider errors are scrubbed of keys.
-- Human-only gates: only you can approve a video for publishing.
+**Policy** (`CLAUDE.md`): a ₹0 budget by default; ask first before new downloads, dependencies, models, cloud runs or
+any upload of the creator's media; AI-made media always carries labels; the creator's face and lips are never
+covered by graphics.
 
 ---
 
@@ -175,31 +386,34 @@ are never covered by graphics.
 
 ```
 src/
-  ai/          Claude, OpenAI-compatible adapter, free fallback chain
-  analytics/   Metrics, snapshots, manual numbers, learning loop
+  ai/          Main AI (Claude, OpenAI-compatible, Gemini), model list, free fallback chain, AI Edit prompts
+  analytics/   Snapshots, public counts, manual numbers, published links, Meri videos, learning loop
   cloud/       Kaggle runner, bundles, imports
-  community/   Comments
-  content/     Packages, produce, presenter, delivery steps, Veo prompts
+  community/   Comments and replies
+  content/     Packages, produce, AI Edit jobs (storyboard, takes, Facebook version, edit in words),
+               presenter, delivery steps, next step, Veo prompts
   core/        Config, errors, costs, logger, secrets, settings, safe paths
   db/          SQLite and migrations
+  imageposts/  Carousels: spec, templates (breaking, chat, quiz, mistake, top3), hooks, value check,
+               edits, Wikimedia photos, drawing
   jobs/        Queue, worker, scheduler, handlers
-  media/       FFmpeg render, TTS (Kokoro), ASR/Whisper, captions, timing, slides
+  media/       FFmpeg render, takes, TTS (Kokoro), captions (Deepgram, Whisper), covers, page B-roll,
+               motion cards, studio backdrop, voice clean-up
   notify/      Telegram
   ops/         Backup, restore, prune
   planning/    Calendar and series
-  publishing/  Export, YouTube, Instagram, OAuth, shares
-  qc/          Checks, script quality, human-writing and recording policy
+  publishing/  Export, weekly bundle, YouTube, Instagram, Facebook, OAuth, share links + quick tunnel
+  qc/          Checks, hooks, script quality, human-writing and recording policy
   research/    Feeds, evidence, scoring, demand, ideas
   scripting/   Script generation, hooks, templates
   web/         HTTP server, session, phone pairing, API routes
 public/        Dashboard (plain JS, no build step): index.html, js/app.js, js/views/*, css/*, fonts/
 config/        default-settings.json, idea-bank.json, pricing.json, sources.default.json
-scripts/       start/stop/status/setup/backup/restore/recover/autostart (PowerShell)
-  creator/     Creator tools: twin (avatar) runner, transcribe, words, cut-take, inspect, review,
-               script-check, motion-band (animated page bands), page-bands, kaggle-cleanup
-test/          63 test files (node:test)
-docs/          SETUP, CREDENTIALS, PUBLISHING, OPERATIONS, ARCHITECTURE, STRATEGY, AUTOMATION,
-               PRESENTER, CLOUD, PHONE, reviews/ (11 Oct app review and phase-2 plan), design/
+scripts/       start/stop/status/setup/backup/restore/recover/autostart/shortcut (PowerShell)
+  creator/     Creator tools: twin (avatar), transcribe, words, cut-take, inspect, review, script-check, motion-band
+  smoke/       screens.mjs: screenshots of every page from a throwaway copy (no secrets, no worker)
+test/          142 test files (node:test)
+docs/          Guides (below), reviews/, design/, readme/ (the pictures on this page)
 data/          Your data, git-ignored: app.db, media, uploads, exports, backups, logs, secrets, tmp, models
 ```
 
@@ -211,22 +425,31 @@ data/          Your data, git-ignored: app.db, media, uploads, exports, backups,
 npm test
 ```
 
-Runs all 63 test files one at a time with a fake-provider test environment (`test/env.mjs`): 394 tests on
-11 Oct 2026, about 20 minutes (the render tests are the slow part). To run single files, keep the same environment:
+Runs all 142 test files one at a time with a fake-provider test environment (`test/env.mjs`): **997 tests on
+17 Oct 2026, 996 pass, 0 fail, 1 skipped**, about 17 minutes (the render tests are the slow part). To run single
+files, keep the same environment:
 
 ```powershell
-node --disable-warning=ExperimentalWarning --import ./test/env.mjs --test --test-concurrency=1 test/ai-fallback.test.js
+node --disable-warning=ExperimentalWarning --import ./test/env.mjs --test --test-concurrency=1 test/imageposts-hooks-value.test.js
 ```
 
 ---
 
-## Recent changes (11 Oct 2026)
+## Docs
 
-- Design C dashboard: Home page, five-item menu, phone bottom bar, per-page styles, local Inter fonts.
-- Free AI fallbacks (Gemini AI Studio, GitHub Models) with a Settings toggle; clear "no credit" vs "rate limit" errors.
-- Research reliability: crashed runs are marked stale at startup instead of hanging; India-aware scoring.
-- Script quality report and hook options; Ideas weekly picks.
-- Motion band renderer for animated page bands (`scripts/creator/motion-band/`).
-- Security fixes: Retry-After capped, Chromium sandbox on for page captures, minimal GitHub token hint.
+| Guide | What is in it |
+|---|---|
+| [SETUP](docs/SETUP.md) | First setup on a new PC |
+| [CREDENTIALS](docs/CREDENTIALS.md) | Each key and account, step by step |
+| [PUBLISHING](docs/PUBLISHING.md) | Modes, YouTube / Instagram / Facebook, covers, Apply cover, the Instagram video link |
+| [POST-TEMPLATES](docs/POST-TEMPLATES.md) | Carousel looks, hooks, value check, real photos |
+| [AI-EDIT](docs/AI-EDIT.md) | The edit planned before you record, joining takes, the Facebook version, learning from your decisions |
+| [OPERATIONS](docs/OPERATIONS.md) | What runs locally, jobs, emergency stop, backups and restore |
+| [ARCHITECTURE](docs/ARCHITECTURE.md) | One Node process: dashboard, worker and scheduler over one SQLite database |
+| [CLOUD](docs/CLOUD.md) | Free Kaggle GPU renders |
+| [PHONE](docs/PHONE.md) | Phone access over Tailscale |
+| [PRESENTER](docs/PRESENTER.md) · [PAGE-BROLL](docs/PAGE-BROLL.md) · [MOTION-CARDS](docs/MOTION-CARDS.md) | Face layouts, web pages and motion cards as B-roll |
+| [STRATEGY](docs/STRATEGY.md) · [AUTOMATION](docs/AUTOMATION.md) | Content plan and what runs by itself |
+| [UI-GUIDE.html](docs/UI-GUIDE.html) · [APP-TECH-STORY.html](docs/APP-TECH-STORY.html) | A picture guide to the UI and the story of the app |
 
-Open items and ideas are tracked in `docs/reviews/2026-10-11-app-review.md` and `docs/reviews/2026-10-11-phase2-plan.md`.
+Open items and reviews: [docs/reviews/](docs/reviews/). Every change since 4 Oct: [CHANGELOG.md](CHANGELOG.md).

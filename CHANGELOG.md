@@ -1,0 +1,184 @@
+# Changelog
+
+Every change on `main`, newest first, grouped by day (2026). Commit ids are in brackets.
+The picture tour of the app is in the [README](README.md).
+
+---
+
+## 17 Oct: post templates, publishing with no manual step, posts that deliver
+
+**Added**
+- **Post templates**: five carousel looks to choose from (Breaking News, Chat Screenshot, Guess Karo quiz, Galti vs
+  Sahi, Top 3 Countdown), plus Classic and Auto; the AI writes each post for its own look; the picker shows a live
+  cover for each look (82e48fc).
+- **Publishing with no manual step**: the chosen cover goes to the Facebook Reel right after publishing; **Apply cover**
+  changes the cover of a video already live on YouTube or Facebook; Instagram gets a 30-minute video link when it
+  cannot take the upload, closed after the try (befbff4).
+- **Posts that stop the scroll and deliver**: three AI hooks scored with the best on the cover, an 8-point value
+  check with one automatic rewrite for a critical miss, and real photos from Wikimedia Commons with free licences and
+  the credit on the slide (045b699).
+
+**Fixed**
+- An imported video can be approved and published (986e986).
+- A post already live on Facebook goes on to Instagram; Instagram's own reason is shown when it asks to wait (3b7ab40).
+- **Meri videos** on Home also shows every video the app published (599d249).
+- YouTube views show the same day: public counts until YouTube Analytics has rows (62ba15c).
+
+## 16 Oct: AI Edit polish
+
+**Added**
+- Cleaner sound and smoother joins, beyond the AI Edit plan (c14294f).
+- AI Edit checks and guidance; your face measured in each take (a4ad840).
+- Storyboard point buttons, take stills and a fast preview (19aebf7).
+- The whole app polished: Videos layout, AI Edit steps, forms, phone (e61a162).
+
+**Fixed**
+- AI Edit P2–P5 code and security review findings (7c2d621).
+
+## 15 Oct: Facebook, Instagram carousels and AI Edit
+
+**Added**
+- Image posts (carousels) published to Instagram from the app (bb812fd).
+- Publishing to a Facebook Page: Reels, image posts and Reel numbers (4ae728d).
+- Your own studio photo matched to the light of your room (cb93766).
+- Real web pages and motion cards as B-roll, with sliding layouts (599b940).
+- **AI Edit** before recording: facts against the sources, storyboard, recording card (e4daaea).
+- AI Edit takes: transcribed, chosen from the words, joined between words (71a11ac).
+- A Facebook version of videos longer than a Reel; studio edge advice (ae19ccd).
+- AI Edit changes in words, quicker re-renders, and learning from your decisions (5d22645).
+
+**Fixed**
+- The Secrets page names the Facebook Page token among the connected-account tokens (3b4df39).
+- Test renders need 300 MB of free disk, not the 2 GB a real render needs (4fc4abb).
+- Jump cuts find the pauses of a noisy room again (b090e15).
+- IPv6 spellings of local and home addresses count as private (bd3933c).
+
+## 14 Oct: covers in the app and image posts
+
+**Added**
+- **Studio → Cover**: covers made in the app, approved with the video, sent when publishing (3ffe5ee).
+- **Posts**: image carousels (AI news, AI tricks, office hacks) between videos (68e5e56).
+- Carousel design v2: bold cover, light slides, real icons and logos; swipe through every slide (2dfec3c).
+- Carousel design v3: your real photo, highlighter, real screenshot slides (d4d7f6d).
+- Comparison table slides, an AI-made photo flag and an AI note setting (61db286).
+- Up to 10 sources per post (ultra-compact sources slide); wider labels in two-column tables (1ecd93b).
+- Hinglish captions and timing from Deepgram Nova-3, romanised offline (ba65d1a).
+
+**Fixed**
+- Laptop renders no longer run out of memory; review LOW items (5880627).
+- Covers keep the dashboard responsive; a readable AI avatar label; stars around one word (e4ef0c9).
+- The cover tab shows the clip's own name and short picture names; the pro badge stays clear of the prop (679e14e).
+
+## 13 Oct: shortcut and review fixes
+
+**Added**
+- An **AI PopUp** shortcut: a double-click opens the dashboard in its own window (c921a92).
+
+**Fixed**
+- Review 13 Oct: safer Kaggle clean-up, backups and AI keys, read-only OAuth, an auto-draft limit (abb82b8).
+
+## 12 Oct: published links, covers, Meri videos, choosing the AI
+
+**Added**
+- **Published links**: track posts made outside the app (8d9dba9).
+- Cover tool: real-frame Shorts / Reels covers, classic and pro looks (499a19f).
+- **Meri videos** on Home: your posted and recorded videos from one folder (851689f).
+- Choose the main AI and its model; a failing main AI is skipped for a while (6051637).
+- Numbers for posts made outside the app refresh by themselves, with a reminder for the rest (540e6fc).
+
+**Fixed**
+- The free Gemini fallback works again (3.8 → 3.7 → flash-latest) and says why it failed (30c236e).
+- Backups never leave a half-written archive, and check the disk first (f3a01e4).
+- Gemini 3.5 Flash joins the free fallback chain (1befaad).
+
+**Docs**
+- The app tech story and a picture guide to the new UI (75115c5).
+
+## 11 Oct: Design C dashboard and free AI fallbacks
+
+**Added**
+- Motion band renderer for animated lower bands (2988e63).
+- Design C dashboard (Home page, five-item menu, phone bottom bar), free AI fallbacks (Gemini, GitHub Models) and the
+  phase-2 fixes (63655b1).
+
+**Docs**
+- App review, phase-2 plan and design directions (4add319); README with flow diagrams, status and setup (c500847).
+
+## 10 Oct: the phone without a cable
+
+**Added**
+- AI twin video tooling, creator review gates and Hinglish voice checks (64be3d6).
+- The dashboard on the phone without a cable: Tailscale and one-time pairing (fa854af).
+
+**Fixed**
+- The phone pairing form sends its real Origin (8d1b35a).
+
+## 6 Oct: editing v2
+
+**Added**
+- Hinglish scripts end on the verb; QC and Studio flag lines that sound unfinished (b008e8d).
+- Editing v2: word-timed pop-ups, title behind the head, mixed face / split layout (48ae305).
+- AI clips play in the half under the face; Veo prompts match where the clip plays (44eff28).
+- Veo prompts are full shot briefs: shot, timing, camera, light, continuity, keep-out, sound (f80eb33).
+- Creator skills and tools for one video end to end (db7dcc1).
+- A first look at new footage on Kaggle, kept private (3e2bd23).
+- A studio photo of your own behind you (2e20fb3).
+
+**Fixed**
+- AI clips are shown whole, so the generator's watermark is never cropped (08b3e55).
+- Hints and the window name match the Studio button: Layout & media (c5421a5).
+- Captions from a saved transcript, clip track timing, readable phone recordings (1497085).
+- No lone last-word captions; a visible 12 % punch-in on jump cuts (81308b3).
+- Creator Kaggle tools keep waiting through a dropped connection (ddc73e7).
+- A phone recording is never zoomed past its width (9e40983).
+
+**Docs**
+- The masterclass reference and what is built vs not yet (66818d5).
+
+## 5 Oct: recording checks, numbers after posting, restore drill
+
+**Added**
+- Check a test take before recording; the recorder shows how to say each line (f030f5c).
+- After a manual post: the YouTube link is checked, and 24 h / 72 h / 7-day numbers are asked for (b32ca0e).
+- Hype and invented-experience checks understand Hinglish and Hindi (cea2520).
+- Script length at your measured speaking pace, against the target length (f5d487f).
+- Every video says its next step in plain words; privacy is ticked on the video (3f88030).
+- Worker watchdog: jobs have time limits, a stalled worker shows in Operations (43e025c).
+- Restore drill: every backup is unpacked aside and checked; a damaged one is never restored (ed4db91).
+- A terminal / code card in a monospace font; AI scripts sized at your measured pace (c6e0800).
+- Hardening pass: job cancellation fencing, portable restore, creator review, target platforms (8d491bb).
+
+**Fixed**
+- One invalid stored setting no longer resets every setting (eb37383).
+- A new dashboard key on every start; program paths only set on this PC (f15784d).
+- Old logs and exports expire, crash logs survive a restart, no render on a full disk (c0324a5).
+- Review findings on settings repair, the test-take check, Piper paths and clean-up (dcbec36).
+- Review findings on the after-posting loop, next step and QC patterns (9153bca).
+- Restore and delete paths stay inside the app (c491b77).
+
+## 4 Oct: baseline and the free Kaggle GPU
+
+**Added**
+- Baseline of the AI social manager (3695540).
+- Render on a free Kaggle GPU, with the laptop as fallback (54b6254).
+- Full-resolution cut-out on the cloud GPU, and delivery cues in the teleprompter (f16145a).
+- AI voice clean-up in cloud renders (ClearVoice MossFormer2) (5729358).
+- Every script carries delivery directions; storytelling rules for the writer (6d59860).
+- An avatar clip made from a real recording can stand in the studio (bf92c79).
+- Avatar clips carry scene markers and keep their planned pauses (37edaf9).
+- The AI twin is disclosed exactly, and may stand in the studio (e2c1edf).
+
+**Fixed**
+- Text files stay LF on checkout (03e7a1f).
+- The studio cache key covers the edge finish, and the cache is capped (d0918d0).
+- Kaggle accepts the dataset licence "other" (770af07); a 403 about a job file Kaggle is still creating means wait (afbc2b9).
+- The cloud tools find nvidia-smi, so the voice clean-up picks the GPU (dcf4c27).
+- A disclosure sentence left behind by a script edit is removed (0201ef3).
+- A high face moves down inside the studio, so the room fills the top (b831ad5).
+- QC knows an AI twin speaks a cloned voice, and hears Hinglish "you" in the verb (da1af8a).
+- A cloud batch waits for a free Kaggle GPU instead of falling back (5b2d860).
+- Review findings: a Hinglish passive is not "you"; Human-only names the AI twin once (c54c1da).
+
+**Tests and docs**
+- HDR refusal and local-date rescheduling are proven by tests (f3841e6).
+- What was done on 4 October (18cf6a9); the first live Kaggle render, measured against the laptop (450e2ff).
