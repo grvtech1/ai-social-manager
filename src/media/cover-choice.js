@@ -12,6 +12,7 @@ import { nowIso, parseJson, sha256File } from '../core/util.js';
 import { presenterMode } from '../content/presenter.js';
 import { COVER_ID, COVER_LOOKS, RUN_NAME, defaultRunners, listCoverRuns, makeCovers, newRunDir, redrawCovers } from './covers.js';
 import { ffmpeg } from './ffmpeg.js';
+import { lookFilter } from './look.js';
 
 const TAKE_KINDS = Object.freeze({ camera: 'presenter_video', avatar: 'avatar_video' });
 const TAKE_TYPES = /\.(mp4|mov|m4v|webm|mkv)$/i;
@@ -95,10 +96,13 @@ export async function coverJob({ db, renderId, request, from = null, log = () =>
   }
   pruneRuns(render, from, log);
   const { name, dir } = newRunDir(render.dir);
+  // The render's look, as measured on its clip: the cover frames take the same curve (PLAYBOOK §19).
+  const measured = parseJson(render.timings_json, {})?.look;
+  const look = measured ? lookFilter(measured) : null;
   try {
     const manifest = from
       ? await redrawCovers({ fromRun: from, dir, request, log })
-      : await makeCovers({ take: source.take, takeName: source.name, dir, request, avatar: source.avatar, run: run ?? defaultRunners(), log });
+      : await makeCovers({ take: source.take, takeName: source.name, dir, request, avatar: source.avatar, run: run ?? defaultRunners(), log, look });
     return { renderId, run: name, covers: manifest.candidates.length };
   } catch (err) {
     fs.rmSync(dir, { recursive: true, force: true });

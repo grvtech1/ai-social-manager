@@ -3,7 +3,7 @@
 // is waiting for one of your recordings, in which case it waits instead of failing.
 import { addVersion, currentVersion, getItem } from './store.js';
 import { applyPresenter, presenterMode, setBroll, withDisclosures } from './presenter.js';
-import { PRESENTER_MODES, BROLL_KINDS, SPLIT_ORDERS, STUDIO_GRADE_NAMES, motionSchema, pageBrollSchema, validatePackage } from './package-schema.js';
+import { PRESENTER_MODES, BROLL_KINDS, LOOK_NAMES, SPLIT_ORDERS, STUDIO_GRADE_NAMES, motionSchema, pageBrollSchema, validatePackage } from './package-schema.js';
 import { findPhrase } from '../media/page-text.js';
 import { findTarget } from '../media/page-typing.js';
 import { evidenceByIds } from '../research/evidence.js';
@@ -97,8 +97,36 @@ export function setPresenter(db, settings, contentId, { mode, assetId = null, fo
   const bg = mode === 'camera' ? background ?? pkg.presenter?.background ?? settings.presenter.background : mode === 'avatar' ? background ?? pkg.presenter?.background : undefined;
   // An avatar clip made with your cloned voice is disclosed as a synthetic voice.
   const clonedVoice = mode === 'avatar' && assetId ? parseJson(db.get('SELECT meta_json FROM assets WHERE id = ?', assetId)?.meta_json, {})?.voice === 'clone' : false;
-  const next = applyPresenter(pkg, { mode, assetId, focusY: face, background: bg, studioGrade, clonedVoice, ...(backdropAssetId ? { backdrop: { assetId: backdropAssetId } } : {}) }, { ownVoice: hasOwnNarration(db, contentId) });
+  const look = newCameraLook(settings, pkg, mode);
+  const next = applyPresenter(pkg, { mode, assetId, focusY: face, background: bg, studioGrade, clonedVoice, ...(look ? { look } : {}), ...(backdropAssetId ? { backdrop: { assetId: backdropAssetId } } : {}) }, { ownVoice: hasOwnNarration(db, contentId) });
   return saveAndRender(db, settings, contentId, next, `Presenter: ${mode}`);
+}
+
+/**
+ * The look a camera presenter starts with: Setup's default when the video gets its first camera clip and has never
+ * had a look (his decision: the light polish for new camera videos); null when it keeps the look it has (also one
+ * kept while he tried the photo layout), or is a camera video from before the look (it stays as recorded).
+ */
+export function newCameraLook(settings, pkg, mode) {
+  return mode === 'camera' && !pkg.presenter?.look && pkg.presenter?.mode !== 'camera' ? settings.presenter.look : null;
+}
+
+/**
+ * His camera clip's look for this video: "polish" (review 104's light polish, measured on the clip) or "original"
+ * (as recorded). A new version, rendered again; a video in the studio keeps the studio's own grade instead.
+ */
+export function setLook(db, settings, contentId, look) {
+  if (!LOOK_NAMES.includes(look)) throw invalid('Choose the light polish (polish) or as recorded (original)');
+  const pkg = editablePackage(db, contentId);
+  if (presenterMode(pkg) !== 'camera') throw invalid('The look is for your camera clip', 'Use your camera recording first (AI Edit → Takes, or Studio → Layout & media).');
+  if (pkg.presenter.background === 'studio') throw invalid('In the studio your clip takes the studio\'s colour profile', 'Choose your own room (Studio → Layout & media) to use the look.');
+  const now = pkg.presenter.look ?? 'original';
+  if (now === look) return { unchanged: true, look };
+  const next = { ...pkg, presenter: { ...pkg.presenter, look } };
+  const checked = validatePackage(next);
+  if (!checked.ok) throw invalid(`The look does not fit this script: ${checked.issues.map((i) => i.message).join('; ')}`);
+  recordDecision(db, contentId, 'look.presenter', { from: now, to: look });
+  return { ...saveAndRender(db, settings, contentId, next, look === 'polish' ? 'Look: light polish' : 'Look: as recorded'), look };
 }
 
 /**

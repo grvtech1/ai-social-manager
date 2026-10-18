@@ -109,6 +109,15 @@ function splitOrderHtml(sb, running) {
     <span class="small muted">${so.own ? 'this video' : 'the Setup default'} · clip on top keeps a page or headline clear of the platform's caption and buttons, which cover the bottom of the screen</span></div>`;
 }
 
+// His camera clip's look (Phase 3): review 104's light polish, measured on each clip, or the clip as recorded.
+const LOOKS = [['polish', 'Light polish'], ['original', 'As recorded']];
+
+function lookHtml(sb, running) {
+  if (!sb.look?.available) return '';
+  return html`<div class="ae-row sb-look"><span class="lbl">Look</span><span class="seg" role="group" aria-label="The look of your camera clip">${LOOKS.map(([k, label]) => html`<button type="button" data-look="${k}" aria-pressed="${String(sb.look.now === k)}" ${sb.look.now === k || running ? 'disabled' : ''}>${label}</button>`)}</span>
+    <span class="small muted">light polish = your face a little brighter and warmer, sharper, less noise, the bright wall eased (review 104's look, measured on this clip; nothing generated)</span></div>`;
+}
+
 /** Earlier / later / take it out (the hook stays first, a closing call to action last, three points at least). */
 function moveTools(p, running, count, lastIsCta) {
   const fixedEnd = lastIsCta && p.n === count;
@@ -219,6 +228,7 @@ export async function mountAiEdit(body, d, refresh, stillShown = () => true) {
       ${unchecked.length ? html`<div class="alert warn small"><span>Look over ${unchecked.length === 1 ? 'the captured page' : `the ${unchecked.length} captured pages`} before approving: no private person's name, email, phone number or face may be readable (the app hides the ones it finds; it can miss some).</span></div>` : ''}
       ${sb.points.some((p) => p.kind === 'quote') ? html`<p class="small muted">Read each quote card too: it shows a source's words as they are (no private person's name, email or phone number may be in them).</p>` : ''}
       ${splitOrderHtml(sb, running)}
+      ${lookHtml(sb, running)}
       <div class="sb-list">${sb.points.map((p) => pointHtml(p, running, sb.points.length, sb.points.at(-1)?.role === 'cta'))}</div>
       <div class="ae-chat"><h4>Change it in words</h4>
         <p class="small muted">"point 3 full screen", "point 2 pe sirf mera chehra", "point 4 dobara" work without any AI; anything else goes to the free Gemini. Only the storyboard changes, never what you say.</p>
@@ -292,6 +302,13 @@ export async function mountAiEdit(body, d, refresh, stillShown = () => true) {
     b.onclick = () => act(b, async () => {
       const top = b.dataset.splitOrder === 'clipTop';
       said(await api('PUT', `/api/content/${id}/split-order`, { order: b.dataset.splitOrder }), top ? 'Half screen: the clip on top, you below' : 'Half screen: you on top, the clip below');
+      await refresh();
+    });
+  });
+  body.querySelectorAll('[data-look]').forEach((b) => {
+    b.onclick = () => act(b, async () => {
+      const polish = b.dataset.look === 'polish';
+      said(await api('PUT', `/api/content/${id}/look`, { look: b.dataset.look }), polish ? 'Look: light polish' : 'Look: as recorded');
       await refresh();
     });
   });

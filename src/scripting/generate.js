@@ -177,9 +177,10 @@ function withPresenterChoice(db, settings, item, pkg) {
   const keepClip = prev && prev.mode === mode && mode === 'photo';
   const assetId = mode === 'photo' ? (keepClip ? prev.assetId : null) : null;
   const ownVoice = Boolean(db.get("SELECT id FROM assets WHERE content_id = ? AND kind = 'audio_narration' LIMIT 1", item.id));
-  // A redrafted script keeps this video's layout and background choices.
+  // A redrafted script keeps this video's layout, background and look choices; a first camera script takes Setup's look.
   const background = mode === 'camera' ? prev?.background ?? settings.presenter.background : undefined;
-  return applyPresenter(pkg, { mode, assetId, focusY: prev?.focusY ?? settings.presenter.focusY, layout: prev?.layout, background }, { ownVoice });
+  const look = prev?.look ?? (mode === 'camera' && prev?.mode !== 'camera' ? settings.presenter.look : undefined);
+  return applyPresenter(pkg, { mode, assetId, focusY: prev?.focusY ?? settings.presenter.focusY, layout: prev?.layout, background, ...(look ? { look } : {}) }, { ownVoice });
 }
 
 export async function scriptContent({ db, secrets, settings, contentId, jobId = null, log = () => {}, instructions = null, actor = 'system' }) {

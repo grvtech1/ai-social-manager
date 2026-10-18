@@ -87,6 +87,7 @@ const SECTIONS = {
     ['aiEdit.gapSeconds', 'Pause between two pieces of your takes inside a point (s)', 'number'],
     ['aiEdit.pointGapSeconds', 'Pause where a new point starts (s)', 'number'],
     ['presenter.background', 'Camera clips: background (default for new videos)', 'select', 'original = the room as recorded · studio = you are cut out (a small local model, nothing uploaded) and placed in a designed studio with a light colour grade; your video and voice stay real, and the descriptions say the background was added', ['original', 'studio']],
+    ['presenter.look', 'Camera clips in your room: look (default for new videos)', 'select', 'polish = review 104\'s light polish, measured on each clip: your face a little brighter and warmer, sharper, less noise, the bright wall eased; nothing generated, your face stays real · original = as recorded. Each video can change it (Studio → AI Edit → Look)', ['polish', 'original']],
     ['production.timing.method', 'Timing for your recordings', 'select', 'deepgram = Deepgram Nova-3 in the cloud, best for Hinglish (your audio goes to Deepgram, opted out of training; needs the key in Secrets; falls back to whisper) · whisper = on-device speech recognition (~80 MB model, needs free memory) · estimate = by word count', ['deepgram', 'whisper', 'estimate']],
     ['stock.orientation', 'Stock clip shape to search for', 'select', '', ['portrait', 'square', 'landscape']],
     ['stock.maxClipMB', 'Largest stock clip to download (MB)', 'number'],

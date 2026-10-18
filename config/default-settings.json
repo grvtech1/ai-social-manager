@@ -344,7 +344,8 @@
     "jumpZoom": true,
     "cameraLayout": "face",
     "splitOrder": "faceTop",
-    "background": "original"
+    "background": "original",
+    "look": "polish"
   },
   "stock": {
     "provider": "pexels",

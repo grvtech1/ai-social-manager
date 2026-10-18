@@ -11,7 +11,7 @@ import { recordingCard, recordingCardMarkdown } from '../scripting/recording-car
 import { enqueue } from '../jobs/queue.js';
 import { CHAT_MAX, quickLayout } from '../content/edit-chat.js';
 import { movePoint, removePoint } from '../content/point-order.js';
-import { setSplitOrder } from '../content/presenter-actions.js';
+import { setLook, setSplitOrder } from '../content/presenter-actions.js';
 import { latestPreview, previewAllowed } from '../content/preview-job.js';
 import { conflict, invalid } from '../core/errors.js';
 import { parseJson } from '../core/util.js';
@@ -55,6 +55,8 @@ export function registerStoryboard(router, ctx) {
       points: pkg.scenes.map((s, i) => pointView(db, pkg, s, i)),
       // Half-screen points: which half he takes (this video's choice, else Setup's), and whether it is this video's own.
       splitOrder: { now: pkg.presenter?.splitOrder ?? settings.presenter.splitOrder, own: Boolean(pkg.presenter?.splitOrder), presenter: pkg.presenter?.mode ?? 'none' },
+      // His camera clip's look (Phase 3): polish or as recorded; only a camera clip in his own room has one.
+      look: { now: pkg.presenter?.look ?? 'original', available: pkg.presenter?.mode === 'camera' && pkg.presenter?.background !== 'studio' },
       facts: { claims: claimProof(pkg, byId), dates: dateConflicts(pkg, byId), quotes: quoteCardProof(pkg, byId) },
       claims: pkg.claims.map((c) => ({ id: c.id, text: c.text, type: c.type })),
       fbCut: planFbCut(pkg),
@@ -91,6 +93,11 @@ export function registerStoryboard(router, ctx) {
   router.put('/api/content/:id/split-order', async (req, res, { id }) => {
     const b = await readJson(req);
     ok(res, setSplitOrder(db, getSettings(), id, String(b.order ?? '')));
+  });
+  // His camera clip's look for this video (Phase 3): review 104's light polish, or as recorded.
+  router.put('/api/content/:id/look', async (req, res, { id }) => {
+    const b = await readJson(req);
+    ok(res, setLook(db, getSettings(), id, String(b.look ?? '')));
   });
   router.post('/api/content/:id/points/:sceneId/move', async (req, res, { id, sceneId }) => {
     const b = await readJson(req);

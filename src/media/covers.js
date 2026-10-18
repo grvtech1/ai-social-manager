@@ -86,6 +86,13 @@ export function newRunDir(renderDir, now = new Date()) {
   throw new AppError('cover_run_busy', 'Too many cover runs at the same moment');
 }
 
+/** A still frame with the video's look: written next to it, then put in its place (never half-written). */
+async function polishStill(file, look, run) {
+  const tmp = `${file}.look.png`;
+  await run.exec(run.ffmpeg, ['-v', 'error', '-y', '-protocol_whitelist', 'file', '-i', file, '-vf', `scale=out_range=tv,format=yuv444p,${look}`, '-frames:v', '1', tmp]);
+  fs.renameSync(tmp, file);
+}
+
 // His cut-out for one frame: MODNet on a 2-frame lossless clip of the still, refined at full size by thumb_cutout.py.
 async function cutoutOf(still, i, dir, run) {
   const clip = path.join(dir, `still_${i + 1}.mkv`);
@@ -134,7 +141,7 @@ export function chooseFrames(stills, n) {
  * every requested look. Writes PNGs + covers.json into `dir` and returns the manifest
  * { line, badge, prop, take, candidates: [{ id, file, look, t, issues, edges }] }.
  */
-export async function makeCovers({ take, takeName = null, dir, request, avatar = false, run = defaultRunners(), log = () => {} }) {
+export async function makeCovers({ take, takeName = null, dir, request, avatar = false, run = defaultRunners(), log = () => {}, look = null }) {
   const req = coverRequest(request);
   if (!take || !fs.existsSync(take)) throw new AppError('cover_take_missing', 'The clip this video was made from is not on this PC any more', { hint: 'Upload the clip again in Studio → Layout & media, then make the covers.' });
   const framesDir = path.join(dir, 'frames');
@@ -145,6 +152,11 @@ export async function makeCovers({ take, takeName = null, dir, request, avatar =
   if (!Array.isArray(offered) || !offered.length) throw new AppError('cover_no_frames', 'No usable frame of his face was found in the clip', { hint: 'A clip where he faces the camera with his eyes open works best.' });
   const stills = chooseFrames(offered, req.frames);
   for (const s of offered) if (!stills.includes(s) && s.file && path.dirname(path.resolve(s.file)) === path.resolve(framesDir)) fs.rmSync(s.file, { force: true });
+  // The video's look (src/media/look.js), when it has one: the cover shows the same face as the video (PLAYBOOK §19).
+  if (look) {
+    for (const s of stills) await polishStill(s.file, look, run);
+    log(`cover frames: the video's light polish applied`);
+  }
   // Each frame with its cut-out, kept with paths relative to the covers folder so later runs can draw on them.
   const rel = (p) => path.relative(path.dirname(dir), p).split(path.sep).join('/');
   const frames = [];

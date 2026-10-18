@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ffmpeg, probe } from './ffmpeg.js';
 import { FACE_FEATHER, svgToPng } from './slides.js';
+import { lookFilter, measureLook } from './look.js';
 
 const FPS = 30;
 export const SEG = ['-c:v', 'libx264', '-preset', 'superfast', '-crf', '16', '-r', String(FPS), '-g', String(FPS / 2), '-bf', '2', '-pix_fmt', 'yuv420p', '-an'];
@@ -39,6 +40,18 @@ const faceCrop = (w, h, faceY, at = FACE_AT) => `scale=${w}:${h}:force_original_
  * instead: how far to move you down in the clip's own pixels (`ih` tall), and where your face
  * centre then is (0–1 of the clip height).
  */
+/**
+ * His look for a camera clip (src/media/look.js): the face (at `faceY` of the clip's height, where the video frames
+ * it from) and the wall measured on the clip as recorded, and the filters fitted to them. { filter, face, background }.
+ */
+export async function presenterLook({ dir, sourceFile, faceY, total }) {
+  const { iw, ih } = await displaySize(sourceFile);
+  const measured = await measureLook({ file: sourceFile, frameFilter: 'scale=out_range=tv', w: iw, h: ih, faceY, duration: total, cwd: dir });
+  // No frame measured (a clip too short, frames that would not decode): the clip stays as recorded, not half-polished.
+  if (!Number.isFinite(measured.face)) throw new Error('no frame of the clip could be measured');
+  return { ...measured, filter: lookFilter(measured) };
+}
+
 export function studioLift(place, ih, faceY) {
   const lift = Math.round(place.shift / place.scale / 2) * 2;
   return { lift, faceY: lift ? faceY + lift / ih : faceY };
@@ -50,7 +63,7 @@ export function studioLift(place, ih, faceY) {
  * file is your matte, and goes through exactly the same crop and zooms (kept as exact grey), so it
  * lines up with the picture frame for frame.
  */
-export async function encodePresenter({ dir, settings, pkg, asset, sourceFile = null, total, narrationWav, frame, sceneStarts = [], cutTimes = [], faceAt = FACE_AT, shift = 0, faceY: faceAtY = null, out: outName = 'presenter.mp4', alpha = false }) {
+export async function encodePresenter({ dir, settings, pkg, asset, sourceFile = null, total, narrationWav, frame, sceneStarts = [], cutTimes = [], faceAt = FACE_AT, shift = 0, faceY: faceAtY = null, out: outName = 'presenter.mp4', alpha = false, look = null }) {
   const out = path.join(dir, outName);
   const mode = pkg.presenter.mode;
   // `faceY`: where the face is in `sourceFile` when that differs from the package (moved in the studio).
@@ -82,8 +95,10 @@ export async function encodePresenter({ dir, settings, pkg, asset, sourceFile = 
   const src = sourceFile ?? asset.path;
   const punch = settings.presenter.jumpZoom ? jumpZoom(w, h, punchBoundaries(sceneStarts, cutTimes), total, Math.round(faceAt * h)) : '';
   // Phone clips are often full-range: convert to standard range before the cards go on top (a
-  // matte keeps its exact 0–255).
-  const hold = `${alpha ? 'format=gray,' : 'scale=out_range=tv,'}setsar=1,fps=${FPS},setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=${dur}`;
+  // matte keeps its exact 0–255). His look (src/media/look.js), when chosen, polishes the picture in this same
+  // pass, never the matte.
+  const polish = look && !alpha ? `,${look}` : '';
+  const hold = `${alpha ? 'format=gray,' : 'scale=out_range=tv,'}setsar=1,fps=${FPS},setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=${dur}${polish}`;
   const inputs = ['-i', src];
   let graph;
   if (shift) {
@@ -370,13 +385,15 @@ export async function composeFace({ dir, presenterFile, overlays, total, matteFi
   return path.join(dir, 'video.mp4');
 }
 
-/** A still for the cover (with its size): the photo itself, or a frame ~1 s into the clip. */
-export async function presenterStill({ dir, pkg, asset, sourceFile = null }) {
+/** A still for the cover (with its size): the photo itself, or a frame ~1 s into the clip (with the video's look). */
+export async function presenterStill({ dir, pkg, asset, sourceFile = null, look = null }) {
   let file = asset.path;
   if (pkg.presenter.mode !== 'photo') {
-    // The clip as used in the video (cut, or with its studio background), else the upload.
+    // The clip as used in the video (cut, or with its studio background), else the upload; polished like the video
+    // when it has the look (PLAYBOOK §19: covers from polished frames).
     file = path.join(dir, 'cover_src.png');
-    await ffmpeg(['-ss', '1', '-i', sourceFile ?? asset.path, '-frames:v', '1', file], { cwd: dir, timeoutMs: 60_000 });
+    const vf = look ? ['-vf', `scale=out_range=tv,${look}`] : [];
+    await ffmpeg(['-ss', '1', '-i', sourceFile ?? asset.path, ...vf, '-frames:v', '1', file], { cwd: dir, timeoutMs: 60_000 });
   }
   const v = (await probe(file)).streams.find((s) => s.codec_type === 'video');
   return { file, width: v.width, height: v.height };

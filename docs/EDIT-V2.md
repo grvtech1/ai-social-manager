@@ -133,13 +133,42 @@ transcription job) and looks for every script line in what was heard (`src/criti
   (11.6–24.8 s); the "tip" flags at 25.4 s and 28.9 s sit inside kept parts of the edit (not clipped).
   Reports: `AI-PopUp-work\rechecks\104-20261018*\report*.json`.
 
-## Phases 3–4 (waiting for his go)
-3. Polish and a crash-proof render: staged render with checkpoints, the face job (matte + light polish, see
-   CLAUDE.md "Look") on Kaggle with a laptop fallback, calibration from his verdicts, a golden-video gate.
-4. Learning that compounds once about 10 videos have numbers: where viewers left and why, experiments, PLAYBOOK
-   lessons as regression tests. Also considered: a green-screen layout (him cut out in front of the proof; needs the
-   matte for the whole clip, so it belongs with Phase 3's face job), critic re-transcription of the final on Kaggle
-   (needs his OK for the upload).
+## Phase 3: his look and a crash-proof render (his go, 18 Oct 2026; built in slices, each deployed on its own)
+Everything on the laptop with ffmpeg and the tools already there: ₹0, nothing downloaded, nothing of his face sent
+to Kaggle (Kaggle stays a choice he makes, CLAUDE.md "ask first"). Measured, not guessed: review 104's approved
+polish is the reference (`AI-PopUp-work/rechecks/look/`: raw vs approved frames, `fit2.mjs`, `module-check.mjs`).
+- **3.1 Look, level 1 (`src/media/look.js`).** One luma curve per clip, fitted to the face and the wall measured in
+  the presenter's own crop (median of frames every few seconds), lifts the face and eases a bright wall (104: face
+  111 → 124, wall 179 → 173; the module lands at 123 / 170, warmth exact), then light hqdn3d, a touch of warmth, a
+  little vibrance and luma-only sharpening, inside the presenter encode (no extra encode). Per video
+  `presenter.look` = polish | original: a new camera presenter takes Setup's default (polish, his decision 1); a
+  package without it stays as recorded, so no approved video changes by itself. The render fingerprint carries the
+  look only when it is on. Covers come from polished frames (PLAYBOOK §19). The studio keeps its own grades.
+- **3.2 Look, level 2 (depth).** 104's wall softly blurred, 7% darker and cooler behind him, with the laptop matte
+  (MODNet, already used by the studio) and an edge read from the pixels (PLAYBOOK §20 `room_edge`); per video,
+  with the laptop's render time measured first.
+- **3.3 Fewer re-encodes, staged render.** His face is encoded five times today (join crf17 → studio → presenter →
+  compose crf16 → final crf20): one high-quality face track instead, and stages (voice, face, B-roll, compose,
+  captions, final, cover) with content-addressed keys, atomic writes and a manifest, so a crash resumes and a B-roll
+  or caption change re-renders only that stage; a disk check per stage and a size budget with oldest-first clean-up.
+- **3.4 Calibration and a golden gate.** Critic checks carry their numbers; his verdict history per check (ticked
+  as it was vs. fixed) with Wilson intervals suggests "mute" or "stricter" in the Rules panel, for his confirm;
+  protected checks never move. Fix first: `critic/config.js` ignores the `story` block of critic.json. A learned
+  rule must not break a golden plan (104's fixtures) before it goes live.
+- **Audio (with 3.1/3.3, measured on his takes first):** high-pass, light afftdn, ffmpeg's de-esser, two-pass
+  loudness at −14 LUFS / −1 dBTP.
+
+## Phase 4: learning that compounds (after Phase 3; its numbers grow with every video)
+- **4.1 Fixes first:** Facebook's average watch % reads Instagram's field (`metrics.js`), Facebook is left out of the
+  learning (`learning.js`), and kindSignals reads the newest render, not the published one.
+- **4.2 Where viewers left, and maybe why** (`src/learning/retention-report.js`): per YouTube video, the drops
+  beyond the curve's own decay (changepoints on the 100 points), each mapped to what was on screen within 2 s (a
+  cut, a B-roll start, the hook's end), written as a hypothesis, never as the cause.
+- **4.3 Experiments:** one edit setting at a time; P(better) from a beta-binomial over at least 4 videos per side;
+  nothing changes without his "haan".
+- **4.4 Edit chat, more words, still no AI for them:** put a line back, drop a line, pace, pause per layout, trim.
+- **4.5 PLAYBOOK lessons as tests,** and a "How he judges" page built locally from his confirmed rules and ticks
+  (his words never go to an AI).
 
 ## Who owns what (Codex also edits this repo)
 - New, editor v2 only: `src/critic/`, `config/critic.json`, `scripts/critic/`, `scripts/golden/`, `src/edit/`,

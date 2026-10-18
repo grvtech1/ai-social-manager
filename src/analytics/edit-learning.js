@@ -6,7 +6,7 @@
 import { newId, nowIso, parseJson } from '../core/util.js';
 import { promptLines } from '../learning/rules.js';
 
-export const DECISION_KINDS = ['storyboard.change', 'storyboard.approve', 'takes.switch', 'takes.drop', 'takes.line', 'takes.speed', 'chat', 'point.move', 'point.remove', 'layout.split_order'];
+export const DECISION_KINDS = ['storyboard.change', 'storyboard.approve', 'takes.switch', 'takes.drop', 'takes.line', 'takes.speed', 'chat', 'point.move', 'point.remove', 'layout.split_order', 'look.presenter'];
 const MIN_DECISIONS = 2;
 const MIN_VIDEOS = 2;
 const MIN_POINTS = 3;

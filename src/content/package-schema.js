@@ -289,6 +289,8 @@ export function cueWords(text) {
 export const PRESENTER_MODES = ['none', 'photo', 'camera', 'avatar'];
 // Colour profiles for a camera clip in the studio; "clear" measures and removes lens haze.
 export const STUDIO_GRADE_NAMES = ['neutral', 'crisp', 'warm', 'clear'];
+// His camera clip in his own room: the light polish he approved on review 104 (src/media/look.js), or as recorded.
+export const LOOK_NAMES = ['polish', 'original'];
 export const presenterSchema = z.object({
   mode: z.enum(PRESENTER_MODES),
   assetId: z.string().max(60).nullable().default(null),
@@ -304,6 +306,9 @@ export const presenterSchema = z.object({
   // Camera clips: the room as recorded, or you cut out and placed in a designed studio.
   background: z.enum(['original', 'studio']).optional(),
   studioGrade: z.enum(STUDIO_GRADE_NAMES).optional(),
+  // Camera clips in his own room: "polish" = review 104's light polish, "original" = as recorded. Omitted = as
+  // recorded (a video made before the look keeps its picture); a new camera presenter takes Setup's default.
+  look: z.enum(LOOK_NAMES).optional(),
   // The studio: a photo of a real-looking studio (a 'studio_backdrop' asset); omitted = the designed one.
   backdrop: z.object({ assetId: z.string().max(60) }).optional(),
 });

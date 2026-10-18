@@ -74,9 +74,12 @@ export function applyPresenter(pkg, presenter, { ownVoice = false } = {}) {
   const studioGrade = voiceFromClip && background ? presenter.studioGrade ?? prev.studioGrade ?? 'neutral' : undefined;
   // Your own studio photo stays with the video while it is in the studio.
   const backdrop = background === 'studio' ? presenter.backdrop ?? prev.backdrop : undefined;
+  // The look of your camera clip carries over too (src/media/look.js), through any presenter: only a camera clip uses
+  // it, and trying the photo layout must not lose an "as recorded" he chose (the caller sets a first camera's default).
+  const look = presenter.look ?? prev.look;
   const next = {
     ...pkg,
-    presenter: { mode, assetId: mode === 'none' ? null : presenter.assetId ?? null, focusY: presenter.focusY ?? 0.4, ...(layout ? { layout } : {}), ...(splitOrder ? { splitOrder } : {}), ...(background ? { background } : {}), ...(studioGrade ? { studioGrade } : {}), ...(backdrop ? { backdrop } : {}) },
+    presenter: { mode, assetId: mode === 'none' ? null : presenter.assetId ?? null, focusY: presenter.focusY ?? 0.4, ...(layout ? { layout } : {}), ...(splitOrder ? { splitOrder } : {}), ...(background ? { background } : {}), ...(studioGrade ? { studioGrade } : {}), ...(backdrop ? { backdrop } : {}), ...(look ? { look } : {}) },
   };
   return withDisclosures(next, {
     syntheticPresenter: mode === 'avatar',
