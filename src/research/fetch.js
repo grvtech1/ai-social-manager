@@ -97,15 +97,19 @@ const DECODERS = { gzip: zlib.createGunzip, 'x-gzip': zlib.createGunzip, deflate
 const NULL_BODY = new Set([204, 205, 304]);
 
 /**
- * One GET through node:http(s), connected only to an address publicLookup checked, with a 128 KB header cap; answered
- * as a fetch Response (body decoded, its content type and location kept). No redirect is followed: safeFetch checks
- * and follows each hop.
+ * One GET through node:http(s) to whatever `lookup` answers (no address check of its own: pinnedGet is the one to use;
+ * tests read servers on this PC with it), with a 128 KB header cap; answered as a fetch Response (body decoded, its
+ * content type and location kept). No redirect is followed. The TLS name is the URL's host: a caller's Host header is
+ * dropped, so it can neither steer the certificate check nor the connection.
  */
-export function pinnedGet(url, { signal, headers = {} } = {}) {
+export function connectGet(url, { signal, headers = {}, lookup } = {}) {
   return new Promise((resolve, reject) => {
+    if (typeof lookup !== 'function') throw new TypeError('connectGet needs the lookup it connects with');
     const target = new URL(url);
-    const client = target.protocol === 'https:' ? https : http;
-    const options = { headers: { ...headers, 'Accept-Encoding': 'gzip, deflate, br' }, maxHeaderSize: LARGE_HEADERS, lookup: publicLookup, signal, agent: false };
+    const https_ = target.protocol === 'https:';
+    const client = https_ ? https : http;
+    const own = Object.fromEntries(Object.entries(headers).filter(([k]) => k.toLowerCase() !== 'host'));
+    const options = { headers: { ...own, 'Accept-Encoding': 'gzip, deflate, br' }, maxHeaderSize: LARGE_HEADERS, lookup, signal, agent: false, ...(https_ ? { servername: target.hostname.replace(/^\[|\]$/g, '') } : {}) };
     const req = client.get(target, options, (res) => {
       const kept = new Headers();
       for (const name of ['content-type', 'location']) if (typeof res.headers[name] === 'string') kept.set(name, res.headers[name]);
@@ -134,6 +138,19 @@ export function pinnedGet(url, { signal, headers = {} } = {}) {
     });
     req.on('close', () => reject(new AppError('fetch_failed', `Could not fetch ${target.hostname}: the connection closed without an answer`, { retryable: true })));
   });
+}
+
+/**
+ * One GET connected only to a public address: http(s) on 80/443, an address literal checked here, a name's addresses
+ * checked by the connection's own lookup (publicLookup). Safe on its own, not only behind safeFetch's checks.
+ */
+export async function pinnedGet(url, { signal, headers = {} } = {}) {
+  const target = new URL(url);
+  if (!['http:', 'https:'].includes(target.protocol)) throw new AppError('bad_url', `Refusing to fetch non-http(s) URL: ${String(url).slice(0, 80)}`);
+  if (target.port && !['80', '443'].includes(target.port)) throw new AppError('blocked_port', `Refusing to fetch ${target.host}: only ports 80 and 443 are allowed`);
+  const host = target.hostname.replace(/^\[|\]$/g, '');
+  if (net.isIP(host) && isPrivateAddress(host)) throw new AppError('blocked_address', `Refusing to fetch ${host}: it is a private or local network address`);
+  return connectGet(url, { signal, headers, lookup: publicLookup });
 }
 
 /**
@@ -179,7 +196,8 @@ export async function safeFetch(url, { timeoutMs = 20000, maxBytes = 3_000_000, 
     throw new AppError('too_many_redirects', `More than ${MAX_REDIRECTS} redirects`);
   } catch (err) {
     if (err instanceof AppError) throw err;
-    const reason = err?.name === 'AbortError' ? `timed out after ${timeoutMs / 1000}s` : err?.cause?.code ?? err?.code ?? err?.message ?? 'network error';
+    // A body that stalls past the time limit ends as a reset socket: it still reads as the time-out it was.
+    const reason = err?.name === 'AbortError' || controller.signal.aborted ? `timed out after ${timeoutMs / 1000}s` : err?.cause?.code ?? err?.code ?? err?.message ?? 'network error';
     throw new AppError('fetch_failed', `Could not fetch ${new URL(url).hostname}: ${reason}`, { retryable: true });
   } finally {
     clearTimeout(timer);

@@ -10,7 +10,7 @@ import http from 'node:http';
 import net from 'node:net';
 import zlib from 'node:zlib';
 import { freshDb } from './helpers.js';
-import { pinnedGet, pageText, safeFetch, transport, PAGE_TEXT_MAX } from '../src/research/fetch.js';
+import { connectGet, pinnedGet, pageText, safeFetch, transport, PAGE_TEXT_MAX } from '../src/research/fetch.js';
 import { insertEvidence, recheckEvidence } from '../src/research/evidence.js';
 import { heuristicExtract } from '../src/research/extract.js';
 
@@ -87,11 +87,11 @@ test('pinnedGet: 20 KB of headers and a gzip body are read; a name that points t
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => server.close());
   const { port } = server.address();
-  const res = await pinnedGet(`http://127.0.0.1:${port}/`);
+  const res = await connectGet(`http://127.0.0.1:${port}/`, { lookup: dnsCallback.lookup });
   assert.equal(res.status, 200);
   assert.equal(res.headers.get('content-type'), 'text/html; charset=utf-8');
   assert.match(await res.text(), /6\.8 seconds/);
-  await assert.rejects(pinnedGet(`http://localhost:${port}/`), (err) => err.code === 'blocked_address');
+  await assert.rejects(pinnedGet('http://localhost/'), (err) => err.code === 'blocked_address', 'a name for this PC is refused at the lookup');
 });
 
 test('pinnedGet: a broken gzip body fails the read and closes the connection (no socket left open)', async (t) => {
@@ -108,7 +108,7 @@ test('pinnedGet: a broken gzip body fails the read and closes the connection (no
     server.closeAllConnections();
     server.close();
   });
-  const res = await pinnedGet(`http://127.0.0.1:${server.address().port}/`);
+  const res = await connectGet(`http://127.0.0.1:${server.address().port}/`, { lookup: dnsCallback.lookup });
   await assert.rejects(res.text());
   const timeout = new Promise((resolve, reject) => setTimeout(() => reject(new Error('the connection was left open')), 3000).unref());
   await Promise.race([serverSawClose, timeout]);
@@ -123,7 +123,7 @@ test('pinnedGet: a 101 answer fails at once instead of waiting for ever; a 204 a
   });
   await new Promise((resolve) => raw.listen(0, '127.0.0.1', resolve));
   t.after(() => raw.close());
-  const settled = pinnedGet(`http://127.0.0.1:${raw.address().port}/`).then(() => 'resolved', (err) => err.code);
+  const settled = connectGet(`http://127.0.0.1:${raw.address().port}/`, { lookup: dnsCallback.lookup }).then(() => 'resolved', (err) => err.code);
   const late = new Promise((resolve) => setTimeout(() => resolve('still waiting'), 3000).unref());
   assert.equal(await Promise.race([settled, late]), 'fetch_failed');
 
@@ -140,7 +140,7 @@ test('pinnedGet: a 101 answer fails at once instead of waiting for ever; a 204 a
     held.closeAllConnections();
     held.close();
   });
-  const res = await pinnedGet(`http://127.0.0.1:${held.address().port}/`);
+  const res = await connectGet(`http://127.0.0.1:${held.address().port}/`, { lookup: dnsCallback.lookup });
   assert.equal(res.status, 204);
   const timeout = new Promise((resolve, reject) => setTimeout(() => reject(new Error('the 204 connection was left open')), 3000).unref());
   await Promise.race([serverSawClose, timeout]);
@@ -162,4 +162,35 @@ test('a source first read at its re-check (its feed gave only a title) keeps the
   const row = db.get('SELECT excerpt, content_hash FROM evidence WHERE id = ?', ev.id);
   assert.match(row.excerpt, /launched Dots for ChatGPT Pro users/);
   assert.ok(row.content_hash);
+});
+
+// Security review of the pinning (18 Oct 2026, LOW items): safe on its own, the TLS name never from a header, a stalled
+// body reported as the time-out it is.
+test('pinnedGet on its own refuses private literals, other ports and other schemes; a caller\'s Host header is dropped', async (t) => {
+  await assert.rejects(pinnedGet('http://127.0.0.1/'), (err) => err.code === 'blocked_address');
+  await assert.rejects(pinnedGet('http://[::1]/'), (err) => err.code === 'blocked_address');
+  await assert.rejects(pinnedGet('http://93.184.216.34:8787/'), (err) => err.code === 'blocked_port');
+  await assert.rejects(pinnedGet('file:///C:/Windows/win.ini'), (err) => err.code === 'bad_url');
+  let seen = null;
+  const server = http.createServer((req, res) => {
+    seen = req.headers.host;
+    res.end('ok');
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const { port } = server.address();
+  const res = await connectGet(`http://127.0.0.1:${port}/`, { lookup: dnsCallback.lookup, headers: { Host: 'evil.example', 'X-Kept': '1' } });
+  assert.equal(await res.text(), 'ok');
+  assert.equal(seen, `127.0.0.1:${port}`, 'the request names the URL\'s own host');
+  await assert.rejects(connectGet(`http://127.0.0.1:${port}/`), /needs the lookup/, 'no connection without a lookup chosen on purpose');
+});
+
+test('a body that stalls past the time limit is reported as a time-out', async (t) => {
+  t.mock.method(transport, 'get', async (url, { signal }) => new Response(new ReadableStream({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode('<html><body>'));
+      signal.addEventListener('abort', () => controller.error(Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' })));
+    },
+  }), { status: 200 }));
+  await assert.rejects(safeFetch('https://93.184.216.34/slow', { timeoutMs: 300 }), (err) => err.code === 'fetch_failed' && /timed out after 0\.3s/.test(err.message));
 });
