@@ -122,6 +122,9 @@ for spec in a.specs:
     path, _, rng = spec.partition('@')
     t0, t1 = (float(x) for x in rng.split('-')) if rng else (None, None)
     for t, f in frames(path, t0, t1, a.fps, a.width):
+        # The first moments of a clip (its first frame, a cut-in) catch eyes mid-blink too often for a cover (18 Oct).
+        if t - (t0 or 0) < 0.3:
+            continue
         m = measure(f)
         if m:
             rows.append({'path': path, 'take': os.path.basename(path), 't': round(t, 2), **m})

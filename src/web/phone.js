@@ -167,6 +167,8 @@ const PHONE_BLOCKED = [
   [/^\/api\/content\/[^/]+\/takes\/transcribe$/, 'write'],
   // A chat change may capture a page for the point it changes.
   [/^\/api\/content\/[^/]+\/chat$/, 'write'],
+  // Learned rules: confirming or undoing one can change Setup values (like settings above). Feedback itself is fine.
+  [/^\/api\/learning\/(seed|rules\/[^/]+\/(confirm|undo))$/, 'write'],
 ];
 
 // Jobs only the laptop may start again (POST /api/jobs/:id/retry): the same reasons as above.

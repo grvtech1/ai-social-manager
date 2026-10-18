@@ -12,7 +12,7 @@ import { setBroll } from '../content/presenter.js';
 import { capturePageAsset } from '../media/page-capture.js';
 import { pageFrameFor, renderPageStills } from '../media/page-motion.js';
 import { renderMotionStills } from '../media/motion-cards.js';
-import { chooseLayout, motionSpecFor, pageSpecFor, sceneLayouts } from '../media/render.js';
+import { chooseLayout, motionSpecFor, pageSpecFor, sceneLayouts, splitOrderOf } from '../media/render.js';
 import { downloadStock, searchStock, sceneQuery } from '../media/stock.js';
 import { VEO_SETTINGS, veoPrompt } from '../content/veo-prompt.js';
 import { AI_PROMPT_MAX, motionSchema, pageBrollSchema } from '../content/package-schema.js';
@@ -203,7 +203,7 @@ export function registerPresenter(router, ctx) {
     const plan = previewPlan(id, b, { kind: 'motion', motion: parsed.data });
     const { spec, sources } = motionSpecFor(plan.scene, plan.pkg);
     const d = plan.duration;
-    const sample = await renderMotionStills({ dir: plan.dir, prefix: plan.prefix, spec, duration: d, frame: pageFrameFor(plan.settings, { full: plan.full }), colors: plan.settings.brand.colors, sources, times: [Math.min(1, d * 0.2), d * 0.55, d - 0.15] });
+    const sample = await renderMotionStills({ dir: plan.dir, prefix: plan.prefix, spec, duration: d, frame: pageFrameFor(plan.settings, { full: plan.full, order: splitOrderOf(plan.settings, plan.pkg) }), colors: plan.settings.brand.colors, sources, times: [Math.min(1, d * 0.2), d * 0.55, d - 0.15] });
     previewReply(res, plan, sample, { notes: sample.notes });
   }
 
@@ -217,7 +217,7 @@ export function registerPresenter(router, ctx) {
     const plan = previewPlan(id, b, { kind: 'page', assetId: a.id, page: parsed.data });
     const spec = pageSpecFor(plan.scene, plan.pkg);
     const d = plan.duration;
-    const sample = await renderPageStills({ dir: plan.dir, prefix: plan.prefix, still: { file: a.path, meta: parseJson(a.meta_json, {}) }, spec, duration: d, frame: pageFrameFor(plan.settings, { full: plan.full }), colors: plan.settings.brand.colors, times: [0.15, d * 0.5, d - 0.15] });
+    const sample = await renderPageStills({ dir: plan.dir, prefix: plan.prefix, still: { file: a.path, meta: parseJson(a.meta_json, {}) }, spec, duration: d, frame: pageFrameFor(plan.settings, { full: plan.full, order: splitOrderOf(plan.settings, plan.pkg) }), colors: plan.settings.brand.colors, times: [0.15, d * 0.5, d - 0.15] });
     previewReply(res, plan, sample, { missing: sample.missing });
   }
 

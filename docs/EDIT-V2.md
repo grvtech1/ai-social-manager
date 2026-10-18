@@ -1,0 +1,133 @@
+# Editor v2: a video editor that checks itself and learns from him
+
+Plan approved 18 Oct 2026 (after reviews 99–104, which were hand-edited outside the app and whose defects were all
+found by eye). Phases 1 and 2 are built on branch `feat/editor-phase1`; Phases 3–4 wait for his go.
+
+## Phase 1: stop the repeat mistakes
+
+### The critic (`src/critic/`, limits in `config/critic.json`)
+Checks of the finished video itself, run inside QC (`src/qc/run.js`) after the render checks. Everything is measured
+on this PC; no AI judges the video, nothing is uploaded. A fail blocks approval, so only an unambiguous measurement
+fails; the rest warn and need his tick. A tool that cannot run turns its check into a manual one that says what to
+look at.
+
+| Check | Measures | Fails | Warns |
+|---|---|---|---|
+| `critic.loudness` | integrated LUFS and true peak of the published file, left/right balance | more than 2 LU off -14, true peak over -0.5 dBTP | sides more than 1.5 dB apart |
+| `critic.word_ends` | speech up to a cut in the voice (`timings.cutTimes`), speech that stops dead into silence, speech at the very end | never | 30 ms or more of speech at such a point |
+| `critic.transitions` | double exposures (one picture fading out over the next, found anywhere), empty frames after cuts | never | any |
+| `critic.broll` | the page engine's own camera facts per page card (`timings.scenes[].pageFacts`) | a white band beyond 2 px | the camera moving within 0.9 s of the card arriving |
+| `critic.cover` | eye openness on the chosen cover (MediaPipe, `scripts/creator/look/eyes_check.py`) | never | under 0.21 (a blink measured 0.11, open eyes 0.27+) |
+| `critic.story` | a clip joined line by line: every script line in it or left out by him; his voice over each kept line (`src/critic/story.js`) | a line neither in the clip nor left out by him, or changed in the script after the join | a kept line with under 30 % speech |
+
+The render keeps the voice alone for the critic (`voice_16k.flac` in the render folder), since the finished sound has
+whooshes and pops in it.
+
+Golden cases: `node scripts/golden/run.mjs` runs the critic on his real videos (pointers in
+`AI-PopUp-work/golden/cases.json`, never in git): 102 must warn on its double exposures and the clipped "ko", 104 must
+pass, the -11.4 LUFS stereo copy must fail, a blink on the cover must warn. Run it after changing the critic or its
+limits. Any single file: `node scripts/critic/run.mjs <video> [--cover <image>] [--voice <audio>] [--cuts 1.2,3.4]`.
+
+### Render fixes
+- **Page cards** (`src/media/page-motion.js`, version `page-motion-v3`): the view stays on the page sideways as well
+  as up and down; a page narrower than the card is zoomed to fill its width; a page shorter than the card gets a card
+  of its own height (`fitCardToPage`), so no white band and nothing cut; the card arrives opaque and holds its first
+  framing about 1 s before the camera moves (`HOLD_FIRST`); `cameraFacts` measures every frame for the critic.
+- **Slides** (`src/media/split.js composeFace`): a split point's window cuts in once the slide is done (a fade over
+  his moving frame showed two faces); back-to-back full-screen clips are one window (`slideEnds`), so his face never
+  flashes between two cards.
+- **Half screen either way round**: per video, his face on top (`faceTop`, as before) or the clip on top
+  (`clipTop`), in Studio → AI Edit; the default in Setup → Presenter (`presenter.splitOrder`). The geometry is in
+  `splitFrame(settings, order)` (`src/media/slides.js`): with the clip on top its content sits under the platforms'
+  top icons and above the seam caption, and his face sits above the line where the platforms' caption and buttons
+  start. Stacking, the slide direction, the lift into his window, captions, the progress bar and page cards follow it.
+- **Sound**: the voice is made stereo explicitly at -3 dB a side; the true peak is measured on the encoded file and,
+  when AAC lifted it over -1 dBTP, the sound is encoded again lower (`capTruePeak`); a whoosh on each cut to a new
+  point in every layout.
+- **Length**: Setup's maximum defaults to 88 s; the duration check says when a length is only outside his own target,
+  with the platforms' real limits beside it (`durationCheck`); a Facebook cut that leaves points out is a warning
+  naming each one for his OK, never a silent pass (`facebookVersionCheck`, `droppedPoints`).
+
+### Never lose his words (`src/learning/`, migration 13)
+- **Ledger** (`ledger.js`, table `feedback`): the 💬 Feedback box under each video (`public/js/views/feedback-box.js`),
+  Telegram's 💬 button under a review video, `scripts/learning/add-feedback.mjs` for notes given outside the app, and
+  what the app's tables already hold (rejection reasons, approval notes, ticked checks, AI Edit decisions, chat
+  requests: `syncLedger`, re-runnable, never doubles). One `delivery` row per checked render.
+- **Decoder** (`decode.js`, `decoder-seed.js`): his Hinglish (Devanagari too) sorted on this PC into the tags of
+  `registry.js`; negation per clause; unsure wording ("speed thodi off") or unknown words get chips, and his pick is
+  remembered (`feedback_phrases`). His words never go to any AI (his decision, 18 Oct).
+- **Rules** (`rules.js`, table `learned_rules`): only from the closed list in `registry.js`. Suggested by a tag on two
+  videos or by the starter pack; nothing happens until he confirms (Reports & learning → Rules, or under the feedback);
+  undo any time, every change in its history. A prompt rule adds its own sentence to the storyboard and take prompts
+  (`editPreferences`); a mute rule shows a warning he always ticks as noted (never a protected check, a fail or a
+  manual check); a setting rule changes Setup on confirm and puts it back on undo.
+
+## Phase 2: the app edits his takes like 104 (`src/edit/`, `src/content/story-plan.js`)
+Setup → Presenter → "Joining your takes" = `lines` (the default; `points` is the older one-part-per-point engine).
+Local only: no AI reads his takes here, nothing is uploaded.
+
+1. **The story, line by line** (`tokens.js`, `lines.js`, `align.js`, `choose.js`): the script cut into sentences;
+   every telling of each line in every take found by local alignment of sound-alike tokens (Roman script against a
+   Devanagari or Latin transcript: "jhoothi" = "झूठी"); the best telling per line chosen for the whole video at once
+   (coverage, a finished ending, fluency, and a bonus for staying in one take in order), neighbouring lines of one
+   take kept as one piece so the pause between them is his own. A slip inside a telling ("case ka case", a filler, a
+   repeat) and a sentence he added between two lines are cut out; a word the recogniser misheard ("partner CJ" for
+   "personal cheez") stays. A repeat slip can go either way round (`alt`): the sound picks. A line no take holds is
+   **missing** and waits for his decision; the other tellings are left out with why (a false start, a retake not used).
+2. **Cut on his voice** (`cut.js`): 10 ms levels of the take (`levels.js`, on the file's clock) and a gate 22 dB under
+   his voice (104 used -46 dB). A piece starts 30 ms before his first sound and keeps his last word's decay (60–250 ms).
+   Pauses follow the point's layout: his face full screen, over 0.8 s kept 0.3 s; B-roll over him, over 0.36 s kept
+   0.22 s (`pauseModes`). Sound in a gap nobody transcribed is a hesitation and goes. The recogniser drops "aaa" and
+   false starts and stretches a neighbouring word over them, so a stretched word keeps only its own sound: at a line's
+   start the extra sound sits before it, at a line's end after it, inside a line only a long (0.5 s) or clearly
+   separate sound goes; a word-sized sound may be the word itself and stays. A cut-out goes between real quiet moments
+   (the last before its first word, the first after its last). Edges go onto frames without letting a slip back in.
+3. **The joined clip planned** (`plan.js`): pieces in the script's order with a pause between them from his own room
+   (0.24 s inside a point, 0.3 s at a new point: the quiet after one piece, then before the next; never digital
+   silence or a frozen frame); every word and line placed on the joined clock, each point's marker, the picture's cuts;
+   optional pace 1.00–1.05 (per video on the story screen, default in Setup) with exact frames per part.
+4. **The join** (`src/media/assemble.js`): more than 12 parts are joined in batches (Matroska with lossless sound, no
+   B-frames), then concatenated with the picture copied and the sound encoded once, so no batch edge gets an encoder
+   gap and the PC never holds dozens of decoders. Faster pace: picture retimed and held to its exact frames, sound sped
+   up without its pitch (atempo).
+5. **The clock**: a phone starts a take's sound 0.12–0.15 s after its picture. Transcription sound is now padded onto
+   the file's clock (`soundArgs`: `first_pts=0`; transcripts saved with `clock: 'file'`); an older transcript is moved
+   by the take's measured offset (`takeLook.offset`, `transcriptShift`). Both engines cut on the file's clock now.
+6. **What the render gets**: the joined clip with its transcript (`clock: 'file'`), `markers` (each point's start), and
+   `joinedFrom` { engine 'lines', `tight` (the render never tightens these pauses again), speed, segments, `cuts`
+   (speed-aware), lines, pieces, rules }. Captions (`src/edit/captions.js`): the script's own words in his spelling,
+   each timed by the word he was heard saying; a line he left out is not captioned.
+7. **The story screen** (Studio → AI Edit → Takes, `public/js/views/studio-story.js`): each line kept (take, time, play
+   exactly that part) or in no take (why; "Leave it out", or wait for a take); what was cut out and why; the tellings
+   left out; the pace. The join stays off until every missing line has his decision; a point with nothing recorded
+   can be taken out of the script from there. Routes: `PUT /api/content/:id/takes/lines/:lineId` {decision},
+   `PUT /api/content/:id/takes/speed` {speed}.
+8. **Learnable pace and pauses** (`registry.js` kind `param`): "too fast" can suggest `edit.pace_slower` /
+   `edit.pauses_longer`, "dragging" `edit.pace_faster` / `edit.pauses_shorter`; each confirm moves Setup one step
+   (0.02x; 10 % of the pauses) within hard limits, undo puts it back; the join names the rules that shaped it.
+
+Tests on his real 104 takes: `test/edit-cut-104.test.js` and `test/edit-plan.test.js` (fixtures: the transcripts and
+10 ms loudness of the three takes, no sound) — every kept word keeps its sound, the stumble, slip, afterthought and
+the hidden hesitations stay out, the length lands where the approved hand edit did; `test/takes-lines.test.js` joins
+real files end to end.
+
+## Phases 3–4 (waiting for his go)
+3. Polish and a crash-proof render: staged render with checkpoints, the face job (matte + light polish, see
+   CLAUDE.md "Look") on Kaggle with a laptop fallback, calibration from his verdicts, a golden-video gate.
+4. Learning that compounds once about 10 videos have numbers: where viewers left and why, experiments, PLAYBOOK
+   lessons as regression tests. Also considered: a green-screen layout (him cut out in front of the proof; needs the
+   matte for the whole clip, so it belongs with Phase 3's face job), critic re-transcription of the final on Kaggle
+   (needs his OK for the upload).
+
+## Who owns what (Codex also edits this repo)
+- New, editor v2 only: `src/critic/`, `config/critic.json`, `scripts/critic/`, `scripts/golden/`, `src/edit/`,
+  `src/content/story-plan.js`, `public/js/views/studio-story.js`, `scripts/creator/look/eyes_check.py`,
+  `test/critic.test.js`, `test/split-order.test.js`, `test/edit-*.test.js`, `test/takes-lines.test.js`.
+- Shared files changed with small, commented hooks: `src/media/render.js` (voice copy, effects, split order,
+  page facts and split order in the timings), `src/qc/run.js` (the critic), `src/qc/checks.js`, `src/media/split.js`,
+  `src/media/slides.js`, `src/media/page-motion.js`, `src/media/fb-version.js`, `src/content/presenter*.js`,
+  `src/web/api-storyboard.js`, `src/web/api-presenter.js`, `public/js/views/studio-aiedit.js`, `public/js/views/setup.js`;
+  Phase 2: `src/content/takes-job.js` (engine switch, clock), `src/media/assemble.js` (batches, pace),
+  `src/cloud/asr-kaggle.js` (`first_pts=0`), `src/media/transcript.js` (`clock`), `src/media/take-measure.js`
+  (offset), `src/media/render.js` (no second tightening, speed-aware cuts, heard captions), `src/content/package-schema.js`
+  (the lines plan), `src/content/point-order.js`, `src/web/api-takes.js`, `public/js/views/studio-takes.js`.

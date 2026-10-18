@@ -54,7 +54,7 @@ function trustedAssets(db, cloudJson, voice) {
   }
   return out;
 }
-export const RESULT_FILE = /^(final\.mp4|cover\.png|captions\.(ass|srt|vtt)|scene_\d{1,2}\.png)$/;
+export const RESULT_FILE = /^(final\.mp4|cover\.png|captions\.(ass|srt|vtt)|scene_\d{1,2}\.png|voice_16k\.flac)$/;
 const ID = /^[a-z]{2,4}_[a-z0-9]{6,40}$/;
 const jsonText = (max) => z.string().max(max).refine((t) => {
   try {

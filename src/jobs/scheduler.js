@@ -16,7 +16,7 @@ function addMinutes(hhmm, minutes) {
   return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
 }
 
-export function createScheduler({ db, getSettings, log }) {
+export function createScheduler({ db, getSettings, log, liveJobs = () => [] }) {
   let timer = null;
   let lastOpsState = null;
 
@@ -35,7 +35,9 @@ export function createScheduler({ db, getSettings, log }) {
       }
       db.run('INSERT INTO heartbeats (id, last_tick_at) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET last_tick_at = excluded.last_tick_at', now.toISOString());
 
-      const { needsReconciliation, requeued } = recoverExpiredLeases(db, now);
+      // The job the worker is running is alive, even if the PC slept past its lease.
+      const { needsReconciliation, requeued, stopped } = recoverExpiredLeases(db, now, { exclude: liveJobs() });
+      if (stopped) log.warn(`stopped ${stopped} job(s) that kept being interrupted (start them from the job when ready)`);
       for (const job of needsReconciliation) {
         if (job.type === 'publish.post') {
           db.run("UPDATE posts SET state = 'needs_reconciliation', last_error = 'Interrupted mid-publish', updated_at = ? WHERE id = ? AND state = 'uploading'", nowIso(), job.payload.postId);

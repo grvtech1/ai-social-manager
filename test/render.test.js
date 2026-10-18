@@ -29,6 +29,8 @@ test('renders a 1080×1920 H.264/AAC master with captions and passes automatic Q
   assert.ok(fs.readFileSync(render.srt_path, 'utf8').includes('-->'));
   const timings = JSON.parse(render.timings_json);
   assert.deepEqual(timings.slideIssues, []);
+  // 18 Oct: a whoosh on each cut to a new point in every layout, not only face-first.
+  assert.ok(timings.sfx >= 1, `whooshes on the cuts of a full-screen video (${timings.sfx})`);
   const qc = await runQc({ db, settings, contentId: item.id });
   assert.notEqual(qc.result, 'fail', qc.counts);
   assert.equal(getItem(db, item.id).state, 'review_required');

@@ -43,32 +43,54 @@ export function layoutFrame(settings) {
  * Split-screen geometry: presenter on top (presenterHeight px), the clip half below. Captions
  * sit on the seam as one line; clip-half content keeps clear of the caption and of the
  * platform buttons at the bottom (safe area). Clip-half values are in clip-local pixels.
+ * order "clipTop" (18 Oct, his choice per video): the clip half on top, in the clear band under the
+ * platform's top icons, and you below with your face above the line where the platform's caption,
+ * name and buttons start (they cover the bottom of the frame, which a face tolerates and a headline
+ * does not). presY / clipY: where each part starts; faceAt: your face centre in your part (0–1).
  */
-export function splitFrame(settings) {
+export function splitFrame(settings, order = settings.presenter.splitOrder ?? 'faceTop') {
   const sa = settings.production.safeArea;
   const cap = settings.production.captions;
   const presH = Math.round(settings.presenter.presenterHeight / 2) * 2;
   const clipH = H - presH;
   const capBlock = Math.round(cap.fontSize * 1.3 + 44);
-  const top = Math.round(capBlock / 2) + 22;
-  const contentBottom = clipH - sa.bottom - 16;
+  const halfCap = Math.round(capBlock / 2);
+  const clipTop = order === 'clipTop';
+  const seamY = clipTop ? clipH : presH;
+  // Clip-half content: under the seam caption and above the platform's caption (you on top), or under the
+  // platform's top icons and above the seam caption (clip on top).
+  const top = clipTop ? sa.top + 16 : halfCap + 22;
+  const contentBottom = clipTop ? clipH - halfCap - 22 : clipH - sa.bottom - 16;
+  // Your face: 56 % down your part on top (clear of the top icons), else as high as needed for your chin to stay
+  // above the platform's caption line (about 120 px under the face centre), a third down at most.
+  const faceAt = clipTop ? Math.min(0.42, Math.max(0.25, (H - sa.bottom - clipH - 120) / presH)) : FACE_SPLIT_AT;
   return {
     split: true,
+    order: clipTop ? 'clipTop' : 'faceTop',
     presH,
     clipH,
-    seamY: presH,
+    seamY,
+    presY: clipTop ? clipH : 0,
+    clipY: clipTop ? 0 : presH,
+    faceAt: Math.round(faceAt * 1000) / 1000,
+    // The soft dark band of a clip half where the seam caption sits over it (at its top, or at its bottom).
+    seamBand: Math.round((halfCap + 22) * 1.4),
     canvas: { w: W, h: clipH },
     x: sa.left,
     w: W - sa.left - sa.right,
     top,
     bottom: contentBottom - 40,
     sourceY: contentBottom - 6,
-    captionBottom: presH + Math.round(capBlock / 2),
-    captionTop: presH - Math.round(capBlock / 2),
+    captionBottom: seamY + halfCap,
+    captionTop: seamY - halfCap,
     captionMaxLines: 1,
     progressY: sa.top + 18,
   };
 }
+
+// Your face centre in the presenter part on top of a split screen: below the platform's top icons.
+// (split.js FACE_AT is the same number; it is kept here so the geometry has no import cycle.)
+export const FACE_SPLIT_AT = 0.56;
 
 // Face-first layout: the face centre sits at 56 % of the frame height, leaving the upper part
 // free for the floating cards and the hook line.

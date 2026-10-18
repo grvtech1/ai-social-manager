@@ -40,9 +40,41 @@ export async function render(el) {
         }, 'Saved');
       };
     },
+    // The rules his feedback teaches (src/learning): suggested, confirmed by him, undone by him.
+    async rules() {
+      const d = await api('GET', '/api/learning/rules');
+      const by = (s) => d.rules.filter((r) => r.status === s);
+      const row = (r) => html`<div class="qc-item"><span>${badge(r.status === 'confirmed' ? 'pass' : r.status === 'candidate' ? 'warn' : '', r.status)}</span><div>
+        <strong>${r.text}</strong>
+        <div class="help">${KIND_LABEL[r.kind] ?? r.kind}${r.evidence.length ? ` · from your feedback: ${r.evidence.map((e) => `"${e.tag}" on ${e.videos} videos`).join(', ')}` : ''}${r.history.length ? ` · ${fmtDate(r.history.at(-1).at)}: ${r.history.at(-1).to}${r.history.at(-1).why ? ` (${r.history.at(-1).why})` : ''}` : ''}</div>
+        <div class="row">${r.status !== 'confirmed' ? html`<button class="btn sm primary" type="button" data-confirm="${r.key}">Haan, ye rule rakho</button>` : ''}${r.status === 'confirmed' || r.status === 'candidate' ? html`<button class="btn sm" type="button" data-undo="${r.key}">${r.status === 'confirmed' ? 'Wapas lo' : 'Nahi chahiye'}</button>` : ''}</div></div></div>`;
+      mount(body, html`<div class="card"><div class="spread"><h2>Rules from your feedback</h2><button class="btn sm" data-seed type="button">Starter pack (reviews 99–104)</button></div>
+        <p class="small">A rule does nothing until you confirm it, and you can take it back any time. Rules come only from a fixed list: a prompt gets the rule's own sentence, never your words. Nothing learned approves a video, ticks a manual check or loosens a failed check.</p>
+        <h3>In use</h3>${by('confirmed').length ? by('confirmed').map(row) : html`<p class="muted small">None yet.</p>`}
+        <h3>Suggested</h3>${by('candidate').length ? by('candidate').map(row) : html`<p class="muted small">None right now. Feedback on a video (the 💬 button under it) suggests rules once a point comes up on two videos.</p>`}
+        ${by('refuted').length || by('expired').length ? html`<details><summary class="small">Not wanted or expired (${by('refuted').length + by('expired').length})</summary>${[...by('refuted'), ...by('expired')].map(row)}</details>` : ''}</div>`);
+      body.querySelector('[data-seed]').onclick = (e) => act(e.target, async () => {
+        await api('POST', '/api/learning/seed');
+        await views.rules();
+      }, 'Starter pack added as suggestions: confirm the ones you want');
+      body.querySelectorAll('[data-confirm]').forEach((b) => {
+        b.onclick = () => act(b, async () => {
+          await api('POST', `/api/learning/rules/${encodeURIComponent(b.dataset.confirm)}/confirm`);
+          await views.rules();
+        }, 'Rule in use');
+      });
+      body.querySelectorAll('[data-undo]').forEach((b) => {
+        b.onclick = () => act(b, async () => {
+          await api('POST', `/api/learning/rules/${encodeURIComponent(b.dataset.undo)}/undo`);
+          await views.rules();
+        }, 'Taken back');
+      });
+    },
   };
-  tabs(el.querySelector('#l-tabs'), [['reports', 'Weekly reports'], ['learning', 'Learning log']], (k) => views[k]().catch((e) => mount(body, html`<div class="alert danger">${e.message}</div>`)));
+  tabs(el.querySelector('#l-tabs'), [['reports', 'Weekly reports'], ['learning', 'Learning log'], ['rules', 'Rules']], (k) => views[k]().catch((e) => mount(body, html`<div class="alert danger">${e.message}</div>`)));
 }
+
+const KIND_LABEL = { prompt: 'storyboard and take prompts', qc_mute: 'a QC warning shown as noted', setting: 'a Setup value' };
 
 function loopCard(st) {
   const weights = st ? Object.entries(st.seriesWeights ?? {}) : [];

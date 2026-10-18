@@ -128,3 +128,49 @@ test('joinTakes: a take the phone exposed brighter and warmer, and recorded quie
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('joinArgs at his faster pace: picture retimed and held to exact frames, sound sped up without its pitch; a batch keeps its sound lossless', () => {
+  const facts = { 'a.mp4': { hdr: false, audio: true } };
+  const args = joinArgs([{ file: 'a.mp4', in: 1, out: 2, f0: 30, f1: 60, frames: 29 }], facts, 'o.mkv', { speed: 1.03, batch: true });
+  assert.deepEqual(args.slice(0, 6), ['-ss', '1.000', '-t', '1.000', '-i', 'a.mp4'], 'the source part is read whole');
+  const graph = args[args.indexOf('-filter_complex') + 1];
+  assert.match(graph, /\[0:v\]setpts=\(PTS-STARTPTS\)\/1\.03,/);
+  assert.match(graph, /fps=30,tpad=stop_mode=clone:stop=2,trim=end_frame=29,setpts=PTS-STARTPTS/);
+  assert.match(graph, /atempo=1\.03,apad=whole_dur=0\.967,atrim=0:0\.967/);
+  assert.deepEqual(args.slice(args.indexOf('-c:a'), args.indexOf('-c:a') + 2), ['-c:a', 'pcm_s16le']);
+  assert.ok(args.includes('-bf'), 'no B-frames in a batch (joined later by copying)');
+  // Never faster than 1.05; never slower than as recorded.
+  assert.match(joinArgs([{ file: 'a.mp4', in: 0, out: 1 }], facts, 'o.mp4', { speed: 2 })[joinArgs([{ file: 'a.mp4', in: 0, out: 1 }], facts, 'o.mp4', { speed: 2 }).indexOf('-filter_complex') + 1], /\/1\.05,/);
+  assert.equal(joinedCuts([{ in: 0, out: 1, f0: 0, f1: 30 }, { in: 2, out: 3, f0: 60, f1: 90 }], 1.05)[0], Math.round((Math.round(30 / 1.05) / 30) * 1000) / 1000);
+});
+
+test('joinTakes in batches: many parts joined a few at a time, the length exactly the parts\' frames, sound and picture together', { skip: !ffmpegVersion() && 'FFmpeg not installed' }, async () => {
+  fs.mkdirSync(paths.tmp, { recursive: true });
+  const dir = fs.mkdtempSync(path.join(paths.tmp, 'batch-test-'));
+  try {
+    const a = path.join(dir, 'a.mp4');
+    await take(a, 'green', 6);
+    const parts = [[0, 21], [30, 47], [60, 90], [95, 104], [120, 150], [151, 175]].map(([f0, f1]) => ({ file: a, in: f0 / 30, out: f1 / 30, f0, f1 }));
+    const out = path.join(dir, 'joined.mp4');
+    const r = await joinTakes({ segments: parts, out, preset: 'ultrafast', batch: 2 });
+    assert.equal(r.batches, 3);
+    const frames = parts.reduce((t, p) => t + p.f1 - p.f0, 0);
+    assert.equal(r.seconds, Math.round((frames / 30) * 1000) / 1000);
+    const info = await probe(out);
+    const v = info.streams.find((s) => s.codec_type === 'video');
+    const au = info.streams.find((s) => s.codec_type === 'audio');
+    assert.equal(au.codec_name, 'aac', 'the sound is encoded once, at the end');
+    assert.ok(Math.abs(Number(v.duration) - frames / 30) < 0.05, `picture ${v.duration} s vs ${frames / 30}`);
+    assert.ok(Math.abs(Number(au.duration) - frames / 30) < 0.06, `sound ${au.duration} s vs ${frames / 30}`);
+    // At 1.05 the same parts last that much less, each its rounded share.
+    const fast = path.join(dir, 'fast.mp4');
+    const rf = await joinTakes({ segments: parts, out: fast, preset: 'ultrafast', batch: 4, speed: 1.05 });
+    const fastFrames = parts.reduce((t, p) => t + Math.max(1, Math.round((p.f1 - p.f0) / 1.05)), 0);
+    assert.equal(rf.seconds, Math.round((fastFrames / 30) * 1000) / 1000);
+    const fi = await probe(fast);
+    assert.ok(Math.abs(Number(fi.format.duration) - fastFrames / 30) < 0.08, `fast ${fi.format.duration} vs ${fastFrames / 30}`);
+    assert.deepEqual(fs.readdirSync(dir).sort(), ['a.mp4', 'fast.mp4', 'joined.mp4'], 'no batch files left behind');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

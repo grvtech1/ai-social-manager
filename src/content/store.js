@@ -32,10 +32,15 @@ export function getItem(db, id) {
   return { ...row, targetPlatforms: parseJson(row.target_platforms_json, []) };
 }
 
+const UNREADABLE = Symbol('unreadable');
+
 export function getVersion(db, versionId) {
   const row = db.get('SELECT * FROM content_versions WHERE id = ?', versionId);
   if (!row) throw notFound('Content version');
-  return { ...row, package: JSON.parse(row.package_json) };
+  // A row the app wrote is always whole JSON; one edited by hand may not be: say so plainly, never a parser error.
+  const pkg = parseJson(row.package_json, UNREADABLE);
+  if (pkg === UNREADABLE || !pkg || typeof pkg !== 'object') throw conflict('This version of the script cannot be read (its saved copy is damaged)', 'Open the script and save it again: that makes a new, readable version.');
+  return { ...row, package: pkg };
 }
 
 export function currentVersion(db, contentId) {
@@ -104,7 +109,10 @@ export function latestQc(db, versionId) {
   if (!row) return null;
   const render = db.get('SELECT * FROM renders WHERE id = ?', row.render_id);
   const pkg = getVersion(db, versionId).package;
-  const qc = withCurrentHumanPolicy({ ...row, checks: JSON.parse(row.checks_json) }, getSettings(db), pkg, render);
+  // Unreadable checks count as no checks at all (never as a clean report): QC runs again before any approval.
+  const checks = parseJson(row.checks_json, null);
+  if (!Array.isArray(checks)) return null;
+  const qc = withCurrentHumanPolicy({ ...row, checks }, getSettings(db), pkg, render);
   return withCreatorReview(qc, pkg, render);
 }
 

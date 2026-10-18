@@ -1,7 +1,9 @@
 // His takes (AI Edit plan, stage 4) in the Studio: the takes with their transcripts, transcribing
 // them, the plan of which part of which take each point uses — he can switch a point to another
 // attempt, leave out or keep what he added, and leave out a part of a take (a call, a mistake) —
-// and the join into the video's camera clip. The jobs are in src/content/takes-job.js.
+// and the join into the video's camera clip. The jobs are in src/content/takes-job.js. With the lines engine
+// (src/content/story-plan.js) he decides about each line no take holds (leave it out, or record it) and may
+// set this video's pace (1 to 1.05).
 import path from 'node:path';
 import { mediaUrl, ok, readJson, serveFile } from './http.js';
 import { takeFrame } from '../media/take-frames.js';
@@ -15,8 +17,10 @@ import { cloudConfigured } from '../cloud/batches.js';
 import { conflict, invalid, notFound } from '../core/errors.js';
 import { parseJson } from '../core/util.js';
 import { recordDecision } from '../analytics/edit-learning.js';
+import { LINES_ENGINE, LINE_DECISIONS } from '../content/story-plan.js';
 
 const MAX_EXCLUDE = 10;
+const SPEEDS = Object.freeze({ min: 1, max: 1.05 });
 const sameRun = (a, b) => Math.abs(a.start - b.start) < 1e-3 && Math.abs(a.end - b.end) < 1e-3;
 
 /** A take as the Studio shows it: no path on this PC. */
@@ -50,6 +54,26 @@ export function excludeRanges(body, length = Infinity) {
   return ranges;
 }
 
+/**
+ * The lines plan with his decision on one line no take holds: 'leave' (he leaves it out) or null (undecided: the
+ * join waits). Only a missing line takes a decision.
+ */
+export function decideLine(plan, lineId, decision) {
+  if (plan?.engine !== LINES_ENGINE) throw invalid('This video\'s takes are planned point by point: choose them again to plan them line by line');
+  if (decision !== null && !LINE_DECISIONS.includes(decision)) throw invalid('A line can be left out ("leave"), or wait (null)');
+  const line = plan.lines.find((l) => l.id === lineId);
+  if (!line) throw notFound('Line');
+  if (line.status !== 'missing') throw invalid('That line is in a take: only a line no take holds waits for a decision');
+  return { ...plan, lines: plan.lines.map((l) => (l.id !== lineId ? l : decision ? { ...l, decision } : (({ decision: _d, ...rest }) => rest)(l))) };
+}
+
+/** His pace for this video, checked: 1 (as recorded) to 1.05, two decimals. */
+export function paceOf(body) {
+  const speed = Number(body?.speed);
+  if (!Number.isFinite(speed) || speed < SPEEDS.min || speed > SPEEDS.max) throw invalid(`The pace is from ${SPEEDS.min} (as recorded) to ${SPEEDS.max}`);
+  return Math.round(speed * 100) / 100;
+}
+
 /** A point with the runs he added split into the ones to leave out (`drop`) and the ones kept. */
 export function dropRuns(point, drop) {
   const runs = [...point.added, ...point.drop];
@@ -76,8 +100,9 @@ export function registerTakes(router, ctx) {
       total: takeCount(db, id),
       maxTakes: MAX_TAKES,
       plan: pkg.takePlan ?? null,
+      speed: pkg.takePlan?.speed ?? getSettings().aiEdit?.speed ?? 1,
       lines: pkg.scenes.map((s, i) => ({ n: i + 1, sceneId: s.id, role: s.role, narration: s.narration })),
-      joined: joined ? { assetId: presenter.id, madeAt: joined.madeAt, parts: joined.segments.length, matched: (joined.matched ?? []).map((m) => String(m.what ?? '')).filter(Boolean).slice(0, 30) } : null,
+      joined: joined ? { assetId: presenter.id, madeAt: joined.madeAt, parts: joined.segments.length, engine: joined.engine ?? 'points', speed: joined.speed ?? 1, pieces: (joined.pieces ?? []).map((p) => ({ lineIds: p.lineIds, parts: p.parts, pauses: p.pauses, hesitations: p.hesitations, cuts: p.cuts, gapAfter: p.gapAfter })), matched: (joined.matched ?? []).map((m) => String(m.what ?? '')).filter(Boolean).slice(0, 30) } : null,
       jobs,
       kaggle: cloudConfigured(getSettings(), secrets),
     });
@@ -107,6 +132,29 @@ export function registerTakes(router, ctx) {
     if (b.use) recordDecision(db, id, 'takes.switch', { fromScore: point.score, toScore: next.score, sameTake: point.takeId === next.takeId });
     if (Array.isArray(b.drop)) recordDecision(db, id, 'takes.drop', { dropped: next.drop.length, kept: next.added.length });
     ok(res, { versionNo: v.version_no, point: next });
+  });
+
+  // He decides about a line no take holds (lines engine): leave it out, or let the join wait for a take of it.
+  router.put('/api/content/:id/takes/lines/:lineId', async (req, res, { id, lineId }) => {
+    const b = await readJson(req);
+    const pkg = editablePackage(db, id);
+    if (!pkg.takePlan) throw invalid('Plan the takes first');
+    const decision = b.decision === null || b.decision === undefined ? null : String(b.decision);
+    const plan = decideLine(pkg.takePlan, String(lineId).slice(0, 60), decision);
+    const v = addVersion(db, id, { ...pkg, takePlan: plan }, { createdBy: 'owner', note: `Takes: a line ${decision === 'leave' ? 'left out' : 'waits for a take'}`, actor: 'owner' });
+    recordDecision(db, id, 'takes.line', { decision: decision ?? 'wait', role: pkg.scenes.find((s) => lineId.startsWith(`${s.id}:`))?.role ?? null });
+    ok(res, { versionNo: v.version_no, line: plan.lines.find((l) => l.id === lineId) });
+  });
+
+  // His pace for this video's join (lines engine): 1 (as recorded) to 1.05.
+  router.put('/api/content/:id/takes/speed', async (req, res, { id }) => {
+    const b = await readJson(req);
+    const pkg = editablePackage(db, id);
+    if (!pkg.takePlan) throw invalid('Plan the takes first');
+    const speed = paceOf(b);
+    const v = addVersion(db, id, { ...pkg, takePlan: { ...pkg.takePlan, speed } }, { createdBy: 'owner', note: `Takes: pace ${speed}x`, actor: 'owner' });
+    recordDecision(db, id, 'takes.speed', { speed });
+    ok(res, { versionNo: v.version_no, speed });
   });
 
   // A still of a take at `t` seconds (the Takes tab shows each attempt by its middle): made once, then served.

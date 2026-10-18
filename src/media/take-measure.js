@@ -8,7 +8,19 @@ import { audioStats, ffmpeg, probe } from './ffmpeg.js';
 
 export const LOOK = Object.freeze({ w: 18, h: 32 });
 
-/** { look: [w×h grey values], clipped, lufs, seconds } of a take; look is null when no frame could be read. */
+/**
+ * How far a file's sound starts after the file itself (s, from its probe): the shift from a transcript made of the
+ * bare sound to the picture's clock. 0 when the sound starts first or the file does not say.
+ */
+export function soundStartOffset(info) {
+  const audio = info?.streams?.find((s) => s.codec_type === 'audio');
+  const a = Number(audio?.start_time);
+  const f = Number(info?.format?.start_time);
+  if (!Number.isFinite(a) || !Number.isFinite(f)) return 0;
+  return Math.max(0, Math.round((a - f) * 1e6) / 1e6);
+}
+
+/** { look: [w×h grey values], clipped, lufs, seconds, offset } of a take; look is null when no frame could be read. */
 export async function measureTakeLook(file) {
   const info = await probe(file);
   const seconds = Number(info.format?.duration) || null;
@@ -26,7 +38,7 @@ export async function measureTakeLook(file) {
     }
     const hasAudio = info.streams.some((s) => s.codec_type === 'audio');
     const stats = hasAudio ? await audioStats(file).catch(() => null) : null;
-    return { look, clipped: Number.isFinite(stats?.truePeakDbfs) ? stats.truePeakDbfs >= -0.1 : false, lufs: Number.isFinite(stats?.integratedLufs) ? Math.round(stats.integratedLufs * 10) / 10 : null, seconds };
+    return { look, clipped: Number.isFinite(stats?.truePeakDbfs) ? stats.truePeakDbfs >= -0.1 : false, lufs: Number.isFinite(stats?.integratedLufs) ? Math.round(stats.integratedLufs * 10) / 10 : null, seconds, offset: soundStartOffset(info) };
   } finally {
     fs.rmSync(work, { recursive: true, force: true });
   }

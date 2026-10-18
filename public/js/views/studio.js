@@ -5,6 +5,7 @@ import { openPresenter, openRecorder } from './presenter.js';
 import { openTeleprompter } from './teleprompter.js';
 import { mountCovers } from './studio-covers.js';
 import { mountAiEdit } from './studio-aiedit.js';
+import { openFeedback } from './feedback-box.js';
 
 const LOCKED_UI = new Set(['approved', 'scheduled', 'uploading', 'published']);
 // The one button of the next step, by what the step needs.
@@ -106,7 +107,8 @@ export async function render(el, [selectedId]) {
         ${hasMedia ? html`<aside class="card review-media" aria-label="The rendered video">
           ${urls.video ? html`<div class="phone"><video controls playsinline preload="metadata" src="${urls.video}" ${urls.cover ? raw(`poster="${esc(urls.cover)}"`) : ''}>${urls.vtt ? html`<track kind="captions" src="${urls.vtt}" srclang="en" label="Captions">` : ''}</video></div>
             <p class="media-meta">${r.duration_s?.toFixed(1)} s · ${r.tts_provider} · rendered ${fmtDate(r.finished_at)}${r.reused_from ? ' (reused)' : ''}</p>
-            <div class="media-links">${[[urls.video, 'MP4'], [urls.fb, 'Facebook version'], [urls.srt, 'SRT'], [urls.vtt, 'VTT'], [urls.cover, 'Cover']].filter(([url]) => url).map(([url, name]) => html`<a href="${url}" download>${name}</a>`)}</div>` : ''}
+            <div class="media-links">${[[urls.video, 'MP4'], [urls.fb, 'Facebook version'], [urls.srt, 'SRT'], [urls.vtt, 'VTT'], [urls.cover, 'Cover']].filter(([url]) => url).map(([url, name]) => html`<a href="${url}" download>${name}</a>`)}</div>
+            <div class="row"><button class="btn sm" data-act="feedback" type="button" title="Your words about this video, kept in the app for learning (never sent to any AI)">💬 Feedback</button></div>` : ''}
           ${urls.scenes?.length ? html`<h3>Scenes</h3><div class="scene-strip">${urls.scenes.map((u, i) => html`<a href="${u}" target="_blank" rel="noopener"><img src="${u}" alt="Scene ${i + 1}" loading="lazy"></a>`)}</div>` : ''}
         </aside>` : ''}
       </div>` : html`<div class="empty">${busy ? 'The script is being drafted…' : 'No script yet. Use Prepare script to continue.'}</div>`}
@@ -127,6 +129,7 @@ export async function render(el, [selectedId]) {
       edit: () => openEditor(d, refresh),
       regen: () => openRegen(item, refresh),
       reject: () => openReject(item, refresh),
+      feedback: () => openFeedback(item),
       reschedule: () => openReschedule(item, refresh),
       export: (b) => act(b, async () => {
         const x = await api('POST', `/api/content/${item.id}/export`);

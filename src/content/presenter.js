@@ -66,6 +66,8 @@ export function applyPresenter(pkg, presenter, { ownVoice = false } = {}) {
   // room: your camera clip, or an avatar clip made from one (your AI twin).
   const prev = pkg.presenter ?? {};
   const layout = presenter.layout ?? prev.layout;
+  // Which half you take on a half screen: this video's choice stays when the presenter changes.
+  const splitOrder = presenter.splitOrder ?? prev.splitOrder;
   // An AI avatar from a photo never inherits a studio cut-out; your AI twin (a real recording) may.
   const twin = mode === 'avatar' && presenter.clonedVoice === true;
   const background = mode === 'camera' || twin ? presenter.background ?? prev.background : mode === 'avatar' ? presenter.background : undefined;
@@ -74,7 +76,7 @@ export function applyPresenter(pkg, presenter, { ownVoice = false } = {}) {
   const backdrop = background === 'studio' ? presenter.backdrop ?? prev.backdrop : undefined;
   const next = {
     ...pkg,
-    presenter: { mode, assetId: mode === 'none' ? null : presenter.assetId ?? null, focusY: presenter.focusY ?? 0.4, ...(layout ? { layout } : {}), ...(background ? { background } : {}), ...(studioGrade ? { studioGrade } : {}), ...(backdrop ? { backdrop } : {}) },
+    presenter: { mode, assetId: mode === 'none' ? null : presenter.assetId ?? null, focusY: presenter.focusY ?? 0.4, ...(layout ? { layout } : {}), ...(splitOrder ? { splitOrder } : {}), ...(background ? { background } : {}), ...(studioGrade ? { studioGrade } : {}), ...(backdrop ? { backdrop } : {}) },
   };
   return withDisclosures(next, {
     syntheticPresenter: mode === 'avatar',

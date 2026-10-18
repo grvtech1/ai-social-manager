@@ -253,7 +253,20 @@ export const settingsSchema = z.object({
   }),
   // AI Edit (storyboard, chat changes, caption spelling): 'free' = the free Gemini only (Gemini 4 Argon
   // once his key's live model list shows it, src/ai/edit-ai.js); 'main' = the main AI of Setup → AI (may be paid).
-  aiEdit: z.object({ ai: z.enum(['free', 'main']) }),
+  aiEdit: z.object({
+    ai: z.enum(['free', 'main']),
+    // How his takes become one clip: "lines" = each script line's best telling, cut on his voice (review 104's
+    // method: slips, hesitations and long pauses out); "points" = one part per point (the older way).
+    engine: z.enum(['lines', 'points']),
+    // The pause between two pieces from different places in his takes: inside a point, and where a new point starts.
+    gapSeconds: z.number().min(0.1).max(0.6),
+    pointGapSeconds: z.number().min(0.1).max(0.8),
+    // His pace: 1 = as recorded; up to 1.05 (his voice keeps its pitch, his lips stay with it).
+    speed: z.number().min(1).max(1.05),
+    // The pauses the edit keeps (inside a line, and between pieces), scaled: 1 = review 104's (his face: over 0.8 s
+    // kept 0.3 s; over B-roll: over 0.36 s kept 0.22 s; 0.24 s / 0.3 s between pieces).
+    pauseScale: z.number().min(0.6).max(1.4),
+  }),
   // Presenter (split screen): your photo or camera clip on top, the clip half below.
   presenter: z.object({
     defaultMode: z.enum(['none', 'photo', 'camera', 'avatar']),
@@ -267,6 +280,9 @@ export const settingsSchema = z.object({
     // Camera/avatar clips: "face" = face full frame + floating visual cards + white-box hook;
     // "split" = presenter on top, visuals below. Photos always use the split layout.
     cameraLayout: z.enum(['face', 'split']),
+    // Half screen: "faceTop" = you on top, the clip below; "clipTop" = the clip on top, you below. Each video may
+    // choose its own (Studio → AI Edit).
+    splitOrder: z.enum(['faceTop', 'clipTop']),
     // Camera clips: the room as recorded, or you cut out and placed in a designed studio.
     background: z.enum(['original', 'studio']),
   }),

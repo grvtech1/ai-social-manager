@@ -268,6 +268,38 @@ export function captionMatchCheck(timings) {
   return check(...CAPTION_MATCH, 'Narration and captions agree', 'pass', 'Captions are generated from the exact narration text and timed against each scene\'s measured audio.');
 }
 
+/**
+ * The video's length: a fail only outside what the platforms take (Instagram needs 3 s, YouTube Shorts end at
+ * 3 minutes); outside his own target a warning that says it is his choice, with the platforms' real limits
+ * beside it (17 Oct: a self-set 60 s had cut story lines that no platform asked to cut).
+ */
+export function durationCheck(dur, p) {
+  if (dur < 3 || dur > 180) return check('video.duration', 'Video', 'Duration', 'fail', `${dur.toFixed(1)}s is outside 3–180s (Instagram API minimum 3s; YouTube Shorts up to 3 minutes).`, 'Adjust the script length.');
+  if (dur < p.durationMinSeconds || dur > p.durationMaxSeconds) {
+    return check('video.duration', 'Video', 'Duration', 'warn', `${dur.toFixed(1)}s is outside your ${p.durationMinSeconds}–${p.durationMaxSeconds} s target (your choice in Setup, not a platform limit). The platforms take: Facebook Reels 90 s (a Facebook version is made when longer), YouTube Shorts 3 min, Instagram 3 s to 15 min.`, 'Fine if the story needs it; otherwise trim or expand, or change the target in Setup.');
+  }
+  return check('video.duration', 'Video', 'Duration', 'pass', `${dur.toFixed(1)}s (target ${p.durationMinSeconds}–${p.durationMaxSeconds}s).`);
+}
+
+/**
+ * Facebook Reels take 90 s at most: a longer video goes to Facebook as its Facebook version. A version that
+ * leaves points out is a warning naming each one, for his OK (never a silent pass). null when not needed.
+ * fb: the render's timings.fbVersion; fileExists: whether its file is beside the video.
+ */
+export function facebookVersionCheck({ settings, dur, fb, fileExists }) {
+  if (!settings.publishing.platforms.includes('facebook') || !(dur > 90)) return null;
+  const label = 'A Facebook version that fits a Reel';
+  if (!(fb && fb.seconds <= 90 && fileExists)) {
+    return check('facebook.version', 'Platform', label, 'warn', `The video is ${dur.toFixed(0)} s; Facebook Reels take 90 s at most and no Facebook version was made.`, 'Render again (the Facebook version is made after the render), or post it on Facebook by hand.');
+  }
+  if (fb.dropped?.length) {
+    const points = fb.droppedPoints ?? fb.dropped.map((sceneId) => ({ sceneId, point: null, seconds: null, words: '' }));
+    const list = points.map((d) => `${d.point ? `point ${d.point}` : d.sceneId}${d.words ? ` "${d.words}"` : ''}${Number.isFinite(d.seconds) ? ` (${d.seconds} s)` : ''}`).join('; ');
+    return check('facebook.version', 'Platform', label, 'warn', `Facebook Reels take 90 s at most, so the Facebook version (${fb.seconds} s) leaves out ${fb.dropped.length} point(s): ${list}. YouTube and Instagram get the whole video.`, 'Tick this if Facebook may go without those points. Otherwise make the video 90 s or shorter, or post the whole video on Facebook by hand.');
+  }
+  return check('facebook.version', 'Platform', label, 'pass', `${fb.seconds} s for Facebook, every point in; YouTube and Instagram get the whole video.`);
+}
+
 export async function renderChecks(render, { settings }) {
   const out = [];
   if (!render || !render.video_path || !fs.existsSync(render.video_path)) {
@@ -291,9 +323,7 @@ export async function renderChecks(render, { settings }) {
 
   const dur = Number(probe.format?.duration ?? render.duration_s);
   const p = settings.production;
-  if (dur < 3 || dur > 180) out.push(check('video.duration', 'Video', 'Duration', 'fail', `${dur.toFixed(1)}s is outside 3–180s (Instagram API minimum 3s; YouTube Shorts up to 3 minutes).`, 'Adjust the script length.'));
-  else if (dur < p.durationMinSeconds || dur > p.durationMaxSeconds) out.push(check('video.duration', 'Video', 'Duration', 'warn', `${dur.toFixed(1)}s is outside your ${p.durationMinSeconds}–${p.durationMaxSeconds}s target.`, 'Fine if intentional; otherwise trim or expand.'));
-  else out.push(check('video.duration', 'Video', 'Duration', 'pass', `${dur.toFixed(1)}s (target ${p.durationMinSeconds}–${p.durationMaxSeconds}s).`));
+  out.push(durationCheck(dur, p));
 
   const stats = await audioStats(render.video_path);
   if (stats.maxVolumeDb !== null && stats.maxVolumeDb >= 0) out.push(check('audio.clipping', 'Audio', 'No clipping', 'fail', `Peak ${stats.maxVolumeDb} dB.`, 'Re-render; check uploaded narration levels.'));
@@ -305,12 +335,8 @@ export async function renderChecks(render, { settings }) {
   out.push(gaps.length ? check('audio.silence', 'Audio', 'No dead air', 'warn', `${gaps.length} silence(s) longer than 1.6s (max ${Math.max(...gaps).toFixed(1)}s).`, 'Tighten scene padding or the narration.') : check('audio.silence', 'Audio', 'No dead air', 'pass', 'No long silences.'));
 
   // Facebook Reels take 90 s at most: a longer video goes to Facebook as its Facebook version.
-  if (settings.publishing.platforms.includes('facebook') && dur > 90) {
-    const fb = timings.fbVersion;
-    out.push(fb && fb.seconds <= 90 && fs.existsSync(path.join(render.dir, FB_FILE))
-      ? check('facebook.version', 'Platform', 'A Facebook version that fits a Reel', 'pass', `${fb.seconds} s for Facebook${fb.dropped?.length ? ` (${fb.dropped.length} point(s) left out)` : ''}; YouTube and Instagram get the whole video.`)
-      : check('facebook.version', 'Platform', 'A Facebook version that fits a Reel', 'warn', `The video is ${dur.toFixed(0)} s; Facebook Reels take 90 s at most and no Facebook version was made.`, 'Render again (the Facebook version is made after the render), or post it on Facebook by hand.'));
-  }
+  const fbCheck = facebookVersionCheck({ settings, dur, fb: timings.fbVersion ?? null, fileExists: Boolean(render.dir) && fs.existsSync(path.join(render.dir, FB_FILE)) });
+  if (fbCheck) out.push(fbCheck);
 
   const capFail = (timings.captionIssues ?? []).filter((i) => i.severity !== 'warn');
   const capWarn = (timings.captionIssues ?? []).filter((i) => i.severity === 'warn');

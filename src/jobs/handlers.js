@@ -42,6 +42,15 @@ import { makePreview } from '../content/preview-job.js';
 import { autoDraftImagePosts, makeImagePost, publishImagePostFacebook, publishImagePostInstagram } from '../imageposts/jobs.js';
 
 /** Auto mode: approve and schedule only when every rule passes; otherwise leave for a human. */
+/**
+ * The QC checks that keep a video from auto-publishing: every warning, every manual check not acknowledged ahead in
+ * Setup, and every warning his rule shows as noted (c.muted, src/learning/rules.js): nothing learned approves a video
+ * (security review, 18 Oct).
+ */
+export function checksNeedingHuman(checks, preAcknowledged = []) {
+  return checks.filter((c) => c.status === 'warn' || c.muted || (c.status === 'manual' && !preAcknowledged.includes(c.id)));
+}
+
 async function maybeAutoApprove({ db, settings, contentId, log }) {
   const auto = settings.publishing.auto;
   if (settings.publishing.mode !== 'auto' || !auto.enabled) return null;
@@ -55,7 +64,7 @@ async function maybeAutoApprove({ db, settings, contentId, log }) {
   const series = settings.series.find((s) => s.name === version.package.topic.series)?.id ?? item.series;
   if (!auto.allowedSeries.includes(series)) reasons.push(`series "${series}" is not in the auto-publish list`);
   if (!qc || qc.result === 'fail') reasons.push('QC has failures');
-  const blocking = (qc?.checks ?? []).filter((c) => c.status === 'warn' || (c.status === 'manual' && !auto.preAcknowledged.includes(c.id)));
+  const blocking = checksNeedingHuman(qc?.checks ?? [], auto.preAcknowledged);
   if (blocking.length) reasons.push(`needs a human for: ${blocking.map((c) => c.id).join(', ')}`);
   const topic = item.topic_id ? db.get('SELECT score, origin, evidence_ids_json FROM topics WHERE id = ?', item.topic_id) : null;
   if ((topic?.score ?? 0) < auto.minEvidenceScore) reasons.push(`topic score ${topic?.score ?? 0} is below ${auto.minEvidenceScore}`);

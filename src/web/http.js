@@ -1,6 +1,7 @@
 // Minimal HTTP framework: routing, JSON envelopes, localhost security, static + media files.
 import fs from 'node:fs';
 import path from 'node:path';
+import { pipeline } from 'node:stream';
 import { AppError, toErrorPayload } from '../core/errors.js';
 import { SESSION_COOKIE, isPublicPath, readCookie, safeEqual } from './session.js';
 import { PHONE_COOKIE, isPhonePublicPath, phoneBlocked } from './phone.js';
@@ -161,12 +162,20 @@ export function serveFile(req, res, file, root) {
       return;
     }
     res.writeHead(206, { ...headers, 'Content-Range': `bytes ${start}-${end}/${stat.size}`, 'Content-Length': end - start + 1 });
-    fs.createReadStream(resolved, { start, end }).pipe(res);
+    streamFile(fs.createReadStream(resolved, { start, end }), res);
     return;
   }
   res.writeHead(200, { ...headers, 'Content-Length': stat.size });
   if (req.method === 'HEAD') res.end();
-  else fs.createReadStream(resolved).pipe(res);
+  else streamFile(fs.createReadStream(resolved), res);
+}
+
+/**
+ * A file streamed to a response: a read error ends the response instead of the app, and a request the browser
+ * dropped (every seek in a video) closes the file at once.
+ */
+function streamFile(source, res) {
+  pipeline(source, res, (err) => { if (err && !res.headersSent) res.statusCode = 500; });
 }
 
 /**

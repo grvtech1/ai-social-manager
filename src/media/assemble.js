@@ -5,23 +5,36 @@
 // sets light, colour and sound level afresh for every take: the takes that give the video fewer
 // seconds are nudged towards the one it shows most (brightness, white balance, loudness — never a
 // regrade). The result is an ordinary camera clip: the render treats it like one recording (jump
-// cuts, captions, studio background).
+// cuts, captions, studio background). A long edit (review 104 had 50 parts) is joined in batches with lossless
+// sound in between and one sound encode at the end, so the PC never opens dozens of decoders at once and no
+// cut between batches gets the encoder's gap. His pace may be set a touch faster (up to 1.05: his voice keeps its
+// pitch, every part keeps an exact count of frames, so sound and picture never drift).
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ffmpeg, probe } from './ffmpeg.js';
 import { AppError } from '../core/errors.js';
+import { paths } from '../config.js';
 
 export const JOIN = Object.freeze({ w: 1080, h: 1920, fps: 30, fade: 0.012, crf: 17 });
 const HDR = new Set(['arib-std-b67', 'smpte2084']);
-const MAX_SEGMENTS = 60;
+const MAX_SEGMENTS = 60; // in one pass
+const MAX_BATCHED = 400; // in batches
+const BATCH = 12; // parts per batch: the decoders one FFmpeg holds open
+const MAX_SPEED = 1.05;
 // How far a take's picture may be moved towards the main one: a nudge for the phone's own drift in
 // exposure and white balance. A bigger difference is another set-up (a room, a light, a shirt) and
 // is left as it is; smaller ones are not worth a change. Sound levels are evened out up to 12 dB.
 export const MATCH = Object.freeze({ gain: 0.12, minGain: 0.03, chroma: 8, minChroma: 1.5, db: 12, minDb: 1 });
 const TONE = Object.freeze({ w: 64, h: 114, samples: 3 });
-// A part lasts whole frames: its picture and its sound are then the same length, and many parts never drift.
-const partSeconds = (s) => Math.max(1, Math.round((s.out - s.in) * JOIN.fps)) / JOIN.fps;
+// Scratch folders go in the app's own tmp folder: housekeeping sweeps it, so a join stopped by a crash leaves nothing.
+const scratchDir = (prefix) => { fs.mkdirSync(paths.tmp, { recursive: true }); return fs.mkdtempSync(path.join(paths.tmp, prefix)); };
+// A part lasts whole frames: its picture and its sound are then the same length, and many parts never drift. A part
+// planned on frames (f0, f1) reads exactly those; at a faster pace it lasts `frames` (or its frames over the pace).
+const sourceFrames = (s) => (Number.isInteger(s.f0) && Number.isInteger(s.f1) && s.f1 > s.f0 ? s.f1 - s.f0 : Math.max(1, Math.round((s.out - s.in) * JOIN.fps)));
+const sourceSeconds = (s) => sourceFrames(s) / JOIN.fps;
+const outFrames = (s, speed = 1) => (Number.isInteger(s.frames) && s.frames > 0 ? s.frames : Math.max(1, Math.round(sourceFrames(s) / speed)));
+const partSeconds = (s, speed = 1) => outFrames(s, speed) / JOIN.fps;
 // HLG or PQ → SDR BT.709 (the studio compositor and the platforms expect SDR).
 const TONEMAP = 'zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv';
 
@@ -38,11 +51,11 @@ async function takeFacts(paths) {
 }
 
 /** Where the parts meet in the joined clip (seconds): the picture cuts there, from one take or part to the next. */
-export function joinedCuts(segments = []) {
+export function joinedCuts(segments = [], speed = 1) {
   const out = [];
   let t = 0;
   for (const s of segments.slice(0, -1)) {
-    t += partSeconds(s);
+    t += partSeconds(s, speed);
     out.push(Math.round(t * 1000) / 1000);
   }
   return out;
@@ -130,26 +143,40 @@ function lutFor(m) {
 }
 
 /**
- * The FFmpeg arguments that join `segments` ([{ file, in, out }], seconds on each file's clock) into
- * `out`. `facts`: takeFacts() of the files; `match`: matchTakes() for them. Exposed for the tests.
+ * The FFmpeg arguments that join `segments` ([{ file, in, out, f0?, f1?, frames? }], seconds on each file's clock)
+ * into `out`. `facts`: takeFacts() of the files; `match`: matchTakes() for them; `speed`: his pace (1–1.05);
+ * `batch`: a part of a batched join (Matroska with lossless sound and no B-frames, joined later without
+ * re-encoding the picture). Exposed for the tests.
  */
-export function joinArgs(segments, facts, out, { preset = 'veryfast', match = {} } = {}) {
-  const inputs = segments.flatMap((s) => ['-ss', s.in.toFixed(3), '-t', partSeconds(s).toFixed(3), '-i', s.file]);
+export function joinArgs(segments, facts, out, { preset = 'veryfast', match = {}, speed = 1, batch = false } = {}) {
+  const pace = Math.min(MAX_SPEED, Math.max(1, Number(speed) || 1));
+  const inputs = segments.flatMap((s) => ['-ss', s.in.toFixed(3), '-t', sourceSeconds(s).toFixed(3), '-i', s.file]);
   const chains = segments.flatMap((s, k) => {
-    const d = partSeconds(s);
+    const frames = outFrames(s, pace);
+    const d = frames / JOIN.fps;
     const f = facts[s.file];
     const m = match[s.file];
-    const picture = `[${k}:v]setpts=PTS-STARTPTS,${f.hdr ? `${TONEMAP},` : ''}scale=${JOIN.w}:${JOIN.h}:force_original_aspect_ratio=increase:out_range=tv,crop=${JOIN.w}:${JOIN.h},fps=${JOIN.fps},setsar=1,format=yuv420p${lutFor(m)}[v${k}]`;
+    // At a faster pace the picture is retimed and held to exactly `frames`; the sound is sped up without its pitch.
+    const retime = pace !== 1 ? `setpts=(PTS-STARTPTS)/${pace},` : 'setpts=PTS-STARTPTS,';
+    const exact = pace !== 1 || batch ? `,tpad=stop_mode=clone:stop=2,trim=end_frame=${frames},setpts=PTS-STARTPTS` : '';
+    const picture = `[${k}:v]${retime}${f.hdr ? `${TONEMAP},` : ''}scale=${JOIN.w}:${JOIN.h}:force_original_aspect_ratio=increase:out_range=tv,crop=${JOIN.w}:${JOIN.h},fps=${JOIN.fps}${exact},setsar=1,format=yuv420p${lutFor(m)}[v${k}]`;
+    const tempo = pace !== 1 ? `atempo=${pace},` : '';
     const sound = f.audio
-      ? `[${k}:a]asetpts=PTS-STARTPTS,aresample=48000:async=1,aformat=sample_rates=48000:channel_layouts=stereo,apad=whole_dur=${d.toFixed(3)},atrim=0:${d.toFixed(3)},${m?.db ? `volume=${m.db}dB,` : ''}afade=t=in:d=${JOIN.fade},afade=t=out:st=${Math.max(0, d - JOIN.fade).toFixed(3)}:d=${JOIN.fade}[a${k}]`
+      ? `[${k}:a]asetpts=PTS-STARTPTS,aresample=48000:async=1,aformat=sample_rates=48000:channel_layouts=stereo,${tempo}apad=whole_dur=${d.toFixed(3)},atrim=0:${d.toFixed(3)},${m?.db ? `volume=${m.db}dB,` : ''}afade=t=in:d=${JOIN.fade},afade=t=out:st=${Math.max(0, d - JOIN.fade).toFixed(3)}:d=${JOIN.fade}[a${k}]`
       : `anullsrc=r=48000:cl=stereo,atrim=0:${d.toFixed(3)}[a${k}]`;
     return [picture, sound];
   });
   const joined = `${segments.map((_, k) => `[v${k}][a${k}]`).join('')}concat=n=${segments.length}:v=1:a=1[v][a]`;
-  return [...inputs, '-filter_complex', [...chains, joined].join(';'), '-map', '[v]', '-map', '[a]',
-    '-c:v', 'libx264', '-preset', preset, '-crf', String(JOIN.crf), '-pix_fmt', 'yuv420p', '-color_range', 'tv', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709',
-    '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', out];
+  const picture = ['-c:v', 'libx264', '-preset', preset, '-crf', String(JOIN.crf), ...(batch ? ['-bf', '0'] : []), '-pix_fmt', 'yuv420p', '-color_range', 'tv', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709'];
+  const sound = batch ? ['-c:a', 'pcm_s16le'] : ['-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart'];
+  return [...inputs, '-filter_complex', [...chains, joined].join(';'), '-map', '[v]', '-map', '[a]', ...picture, ...sound, out];
 }
+
+/** The FFmpeg arguments that join batch files (listed in `list`) into `out`: the picture copied, the sound encoded once. */
+export const concatArgs = (list, out) => ['-f', 'concat', '-safe', '0', '-i', list, '-map', '0:v:0', '-map', '0:a:0', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', out];
+
+/** The concat demuxer's list for `files` (paths quoted for it). */
+export const concatList = (files) => `${files.map((f) => `file '${f.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`).join('\n')}\n`;
 
 /** Each take's tone over the parts it gives (the middles of its longest ones), and the nudges: matchTakes(). */
 async function measureMatch(segments, facts, levels) {
@@ -178,22 +205,41 @@ async function measureMatch(segments, facts, levels) {
 
 /**
  * Join the segments into `out` (written next to it first, so a stopped join leaves no half file).
- * segments: [{ file, in, out }]; levels: { [file]: integrated LUFS } of the takes, for their sound
- * levels. Returns { file, seconds, matched: matchTakes() }.
+ * segments: [{ file, in, out, f0?, f1?, frames? }]; levels: { [file]: integrated LUFS } of the takes, for their sound
+ * levels; speed: his pace (1–1.05); batch: parts per FFmpeg (more parts than that are joined in batches).
+ * Returns { file, seconds, matched: matchTakes(), batches }.
  */
-export async function joinTakes({ segments, out, preset = 'veryfast', levels = {} }) {
+export async function joinTakes({ segments, out, preset = 'veryfast', levels = {}, speed = 1, batch = BATCH }) {
   if (!segments.length) throw new AppError('invalid', 'Nothing to join: no part of any take was chosen');
-  if (segments.length > MAX_SEGMENTS) throw new AppError('invalid', `Too many parts to join (${segments.length})`);
+  const batched = segments.length > batch;
+  if (segments.length > (batched ? MAX_BATCHED : MAX_SEGMENTS)) throw new AppError('invalid', `Too many parts to join (${segments.length})`);
   if (segments.some((s) => !(s.out > s.in) || s.in < 0)) throw new AppError('invalid', 'A part to join has no length');
+  const pace = Math.min(MAX_SPEED, Math.max(1, Number(speed) || 1));
   const facts = await takeFacts(segments.map((s) => s.file));
   const match = await measureMatch(segments, facts, levels);
-  const seconds = segments.reduce((t, s) => t + partSeconds(s), 0);
+  const seconds = segments.reduce((t, s) => t + partSeconds(s, pace), 0);
+  const timeoutMs = (secs) => Math.round((120 + secs * 12) * 1000);
   const tmp = `${out}.part.mp4`;
+  const work = batched ? scratchDir('asm-join-') : null;
   try {
-    await ffmpeg(joinArgs(segments, facts, tmp, { preset, match }), { timeoutMs: Math.round((120 + seconds * 12) * 1000) });
+    if (!batched) {
+      await ffmpeg(joinArgs(segments, facts, tmp, { preset, match, speed: pace }), { timeoutMs: timeoutMs(seconds) });
+    } else {
+      const files = [];
+      for (let k = 0; k < segments.length; k += batch) {
+        const part = segments.slice(k, k + batch);
+        const file = path.join(work, `b${String(files.length).padStart(3, '0')}.mkv`);
+        await ffmpeg(joinArgs(part, facts, file, { preset, match, speed: pace, batch: true }), { timeoutMs: timeoutMs(part.reduce((t, s) => t + partSeconds(s, pace), 0)) });
+        files.push(file);
+      }
+      const list = path.join(work, 'list.txt');
+      fs.writeFileSync(list, concatList(files));
+      await ffmpeg(concatArgs(list, tmp), { timeoutMs: timeoutMs(seconds / 4) });
+    }
     fs.renameSync(tmp, out);
   } finally {
     fs.rmSync(tmp, { force: true });
+    if (work) fs.rmSync(work, { recursive: true, force: true });
   }
-  return { file: out, seconds: Math.round(seconds * 1000) / 1000, matched: match };
+  return { file: out, seconds: Math.round(seconds * 1000) / 1000, matched: match, batches: batched ? Math.ceil(segments.length / batch) : 1 };
 }

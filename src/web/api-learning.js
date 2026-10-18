@@ -1,0 +1,55 @@
+// His feedback and the rules he confirms (src/learning): the "Feedback on this video" box, the chips that sort
+// unsure words, and the Rules panel. His words are sorted here and never sent to any AI.
+import { ok, readJson } from './http.js';
+import { currentVersion, getItem, latestRender } from '../content/store.js';
+import { addFeedback, feedbackFor, pickTag, RATINGS, syncLedger } from '../learning/ledger.js';
+import { confirmRule, expireRules, listRules, seedPack, suggestFromFeedback, undoRule } from '../learning/rules.js';
+import { RULES, rulesForTag, TAGS } from '../learning/registry.js';
+import { invalid } from '../core/errors.js';
+
+const MAX_TEXT = 2000;
+
+/** The rules a piece of feedback suggests, with their sentences (for "aage bhi? haan, ye rule rakho"). */
+const suggestionsFor = (tags) => [...new Set(tags.flatMap((t) => rulesForTag(t.tag)))].map((key) => ({ key, text: RULES[key].text, kind: RULES[key].kind }));
+
+export function registerLearning(router, ctx) {
+  const { db } = ctx;
+
+  router.get('/api/content/:id/feedback', (req, res, { id }) => {
+    getItem(db, id);
+    syncLedger(db);
+    ok(res, { feedback: feedbackFor(db, id), tags: TAGS });
+  });
+
+  router.post('/api/content/:id/feedback', async (req, res, { id }) => {
+    getItem(db, id);
+    const b = await readJson(req);
+    const rating = b.rating === undefined || b.rating === null || b.rating === '' ? null : String(b.rating);
+    if (rating !== null && !RATINGS.includes(rating)) throw invalid('Rate it 👍, 😐 or 👎');
+    const text = b.text === undefined || b.text === null ? null : String(b.text);
+    if (text !== null && text.length > MAX_TEXT) throw invalid(`At most ${MAX_TEXT} letters`);
+    if (rating === null && !(text && text.trim())) throw invalid('Give a rating or a few words');
+    const version = currentVersion(db, id);
+    const render = version ? latestRender(db, version.id) : null;
+    const fb = addFeedback(db, { source: 'box', contentId: id, versionId: version?.id ?? null, renderId: render?.id ?? null, rating, text });
+    ok(res, { feedback: fb, ask: fb.ask, suggestions: suggestionsFor(fb.tags) });
+  });
+
+  router.post('/api/feedback/:fid/pick', async (req, res, { fid }) => {
+    const b = await readJson(req);
+    const fb = pickTag(db, fid, String(b.tag ?? ''));
+    ok(res, { feedback: fb, suggestions: suggestionsFor(fb.tags) });
+  });
+
+  router.get('/api/learning/rules', (req, res) => {
+    syncLedger(db);
+    expireRules(db);
+    suggestFromFeedback(db);
+    ok(res, { rules: listRules(db), catalogue: Object.entries(RULES).map(([key, r]) => ({ key, kind: r.kind, text: r.text, seed: r.seed })) });
+  });
+
+  router.post('/api/learning/seed', (req, res) => ok(res, { added: seedPack(db), rules: listRules(db) }));
+
+  router.post('/api/learning/rules/:key/confirm', (req, res, { key }) => ok(res, { rule: confirmRule(db, key, { by: 'owner' }) }));
+  router.post('/api/learning/rules/:key/undo', (req, res, { key }) => ok(res, { rule: undoRule(db, key, { by: 'owner' }) }));
+}

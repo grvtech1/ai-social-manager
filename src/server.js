@@ -14,6 +14,7 @@ import { enqueue, recoverExpiredLeases } from './jobs/queue.js';
 import { seedSources } from './research/sources.js';
 import { seedIdeaTopics } from './research/ideas.js';
 import { markStaleResearchRuns } from './research/collector.js';
+import { markInterruptedRenders } from './ops/prune.js';
 import { seedMetricDefinitions } from './analytics/metrics.js';
 import { applyRestoreAtBoot } from './ops/backup.js';
 import { createShareListener } from './publishing/share-listener.js';
@@ -33,6 +34,7 @@ import { registerPhone } from './web/api-phone.js';
 import { registerCovers } from './web/api-covers.js';
 import { registerImagePosts } from './web/api-imageposts.js';
 import { registerStoryboard } from './web/api-storyboard.js';
+import { registerLearning } from './web/api-learning.js';
 import { registerTakes } from './web/api-takes.js';
 import { createPhoneAccess, createPhoneHost, createServeControl, phoneCookie } from './web/phone.js';
 import { createTelegramService } from './notify/telegram.js';
@@ -74,6 +76,10 @@ async function main() {
   // Covers crashes or forced stops that happened between the INSERT and the final UPDATE.
   const staleRuns = markStaleResearchRuns(db);
   if (staleRuns > 0) log.warn(`marked ${staleRuns} stale research run(s) as failed at startup`);
+  // A render still marked as running was interrupted (no render runs before the worker starts): failed, so its
+  // working files can be cleared and its folder pruned like any other.
+  const staleRenders = markInterruptedRenders(db);
+  if (staleRenders > 0) log.warn(`marked ${staleRenders} interrupted render(s) as failed at startup`);
 
   // Recover anything interrupted by a crash, shutdown or sleep before taking new work.
   const recovered = recoverExpiredLeases(db, new Date(Date.now() + 10 * 60_000));
@@ -83,7 +89,7 @@ async function main() {
       enqueue(db, { type: 'publish.reconcile', payload: { postId: job.payload.postId }, idempotencyKey: `reconcile:${job.id}` });
     }
   }
-  if (recovered.requeued || recovered.needsReconciliation.length) log.warn('recovered interrupted jobs at start-up', { requeued: recovered.requeued, reconciling: recovered.needsReconciliation.length });
+  if (recovered.requeued || recovered.stopped || recovered.needsReconciliation.length) log.warn('recovered interrupted jobs at start-up', { requeued: recovered.requeued, stopped: recovered.stopped, reconciling: recovered.needsReconciliation.length });
 
   // No publish step runs before the worker starts: a share link a stopped step left valid ends now.
   const staleShares = revokeAllShares(db);
@@ -98,7 +104,7 @@ async function main() {
   quickTunnel.cleanupStale();
   const handlers = createHandlers({ db, secrets, getSettings: settingsNow, quickTunnel });
   const worker = createWorker({ db, handlers, log: log.child('worker') });
-  const scheduler = createScheduler({ db, getSettings: settingsNow, log: log.child('scheduler') });
+  const scheduler = createScheduler({ db, getSettings: settingsNow, log: log.child('scheduler'), liveJobs: () => worker.liveJobIds() });
   const telegram = createTelegramService({ db, secrets, getSettings: settingsNow, log: log.child('telegram') });
 
   const csrfToken = randomToken(32);
@@ -143,6 +149,7 @@ async function main() {
   registerImagePosts(router, ctx);
   registerStoryboard(router, ctx);
   registerTakes(router, ctx);
+  registerLearning(router, ctx);
   const sessionKey = newSessionKey(paths.data);
   // A test-take check cut short by a stop leaves its files in data/tmp.
   try {

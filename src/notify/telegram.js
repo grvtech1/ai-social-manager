@@ -16,6 +16,8 @@ import { spendSummary } from '../core/costs.js';
 import { conflict } from '../core/errors.js';
 import { nowIso, parseJson, randomToken } from '../core/util.js';
 import { safeEqual } from '../web/session.js';
+import { addFeedback } from '../learning/ledger.js';
+import { TAGS } from '../learning/registry.js';
 
 const STATE_KEY = 'telegram_state';
 const PAIRING_MS = 10 * 60_000;
@@ -79,7 +81,9 @@ export function createTelegramService({ db, secrets, getSettings, log, client = 
     if (d.item.state !== 'review_required' || !d.render?.video_path || !d.qc || d.qc.result === 'fail' || d.qc.render_id !== d.render.id) return false;
     const { caption, phoneApprovable } = reviewCaption(d);
     const rejectButton = { text: '✖ Reject', callback_data: `r:${newAction('reject', contentId, d.version.id, d.qc.id)}` };
-    const reply_markup = { inline_keyboard: [phoneApprovable ? [{ text: '✅ Approve', callback_data: `a:${newAction('approve', contentId, d.version.id, d.qc.id)}` }, rejectButton] : [rejectButton]] };
+    // A second row: his words about the video, kept for learning (src/learning/ledger.js), never sent to any AI.
+    const feedbackButton = { text: '💬 Feedback', callback_data: `f:${newAction('feedback', contentId, d.version.id, d.qc.id)}` };
+    const reply_markup = { inline_keyboard: [phoneApprovable ? [{ text: '✅ Approve', callback_data: `a:${newAction('approve', contentId, d.version.id, d.qc.id)}` }, rejectButton] : [rejectButton], [feedbackButton]] };
     const size = fs.existsSync(d.render.video_path) ? fs.statSync(d.render.video_path).size : Infinity;
     if (size <= MAX_VIDEO_BYTES) {
       await bot.call('sendVideo', { chat_id: chatId(), caption, parse_mode: 'HTML', supports_streaming: true, width: 1080, height: 1920, duration: Math.round(d.render.duration_s), reply_markup }, { files: { video: { path: d.render.video_path, type: 'video/mp4', name: 'review.mp4' } }, timeoutMs: 180_000 });
@@ -166,7 +170,7 @@ export function createTelegramService({ db, secrets, getSettings, log, client = 
       return;
     }
     updateSettings(db, { notifications: { telegram: { enabled: true, chatId: String(msg.chat.id) } } }, REVIEWER);
-    writeState({ pairing: null, cursor: nowIso(), pairedAt: nowIso(), pendingReject: null });
+    writeState({ pairing: null, cursor: nowIso(), pairedAt: nowIso(), pendingReject: null, pendingFeedback: null });
     db.audit(REVIEWER, 'telegram.paired', null, { chat: chatHint(String(msg.chat.id)) });
     await send(`Paired ✓ This chat now gets videos to review and alerts.\n\n${HELP_TEXT}`);
   }
@@ -210,6 +214,16 @@ export function createTelegramService({ db, secrets, getSettings, log, client = 
       reject(db, pending.contentId, { reason: text === '/skip' || !text ? 'Rejected from phone (no reason given)' : text.slice(0, 500), reviewer: REVIEWER });
       return send(`Rejected: ${tgEscape(item.title)}. The reason is kept for the next draft.`);
     }
+    const pendingFb = st.pendingFeedback && new Date(st.pendingFeedback.until).getTime() > Date.now() ? st.pendingFeedback : null;
+    if (pendingFb && (!text.startsWith('/') || text === '/skip')) {
+      writeState({ pendingFeedback: null });
+      if (text === '/skip' || !text) return send('Theek hai, kuch nahi rakha.');
+      const fb = addFeedback(db, { source: 'telegram', contentId: pendingFb.contentId, versionId: pendingFb.versionId, text: text.slice(0, 2000) });
+      const understood = fb.tags.filter((t) => t.tag !== 'pace_unsure').map((t) => TAGS[t.tag]).filter(Boolean).join(', ');
+      return send(fb.ask
+        ? `Rakh liya${understood ? ` (${tgEscape(understood)})` : ''}. Pura nahi samjha: dashboard par us video ke 💬 Feedback mein ek choice chun lo.`
+        : `Rakh liya${understood ? `: ${tgEscape(understood)}` : ''}. Rules: dashboard → Reports & learning → Rules.`);
+    }
     return handleCommand(text);
   }
 
@@ -217,7 +231,7 @@ export function createTelegramService({ db, secrets, getSettings, log, client = 
     const answer = (text) => bot.call('answerCallbackQuery', { callback_query_id: cq.id, text: text.slice(0, 190) }).catch(() => {});
     if (!paired() || String(cq.message?.chat?.id) !== chatId()) return answer('Not allowed.');
     const [kind, token] = String(cq.data ?? '').split(':');
-    const action = { a: 'approve', r: 'reject', s: 'send', R: 'resume' }[kind];
+    const action = { a: 'approve', r: 'reject', s: 'send', R: 'resume', f: 'feedback' }[kind];
     const { row, error } = action ? claim(token, action) : { error: 'Unknown button.' };
     if (error) return answer(error);
     const clearButtons = () => bot.call('editMessageReplyMarkup', { chat_id: chatId(), message_id: cq.message.message_id, reply_markup: { inline_keyboard: [] } }).catch(() => {});
@@ -236,13 +250,24 @@ export function createTelegramService({ db, secrets, getSettings, log, client = 
       await answer('Sending…');
       return (await sendReview(row.content_id)) ? null : send('That video is no longer waiting for review (or QC is still running).');
     }
+    if (action === 'feedback') {
+      // Feedback is about the video he watched, so a newer version does not stop it; the button works once.
+      db.run('UPDATE telegram_actions SET used_at = ? WHERE token = ?', nowIso(), token);
+      const watched = getItem(db, row.content_id);
+      // One question open at a time: this cancels a reject question still waiting for its reason, so his feedback can
+      // never be taken as a reason to reject (security review, 18 Oct).
+      writeState({ pendingFeedback: { contentId: row.content_id, versionId: row.version_id, until: new Date(Date.now() + REJECT_REASON_MS).toISOString() }, pendingReject: null });
+      await answer('Likho…');
+      return send(`“${tgEscape(watched.title)}” par kya laga? Apne shabdon mein likho (ye kisi AI ko nahi jaata), ya /skip.`, { reply_markup: { force_reply: true } });
+    }
     const item = getItem(db, row.content_id);
     if (item.current_version_id !== row.version_id) return answer('A newer version exists — use the latest message.');
     const qc = latestQc(db, row.version_id);
     if (!qc || qc.id !== row.qc_id) return answer('QC ran again since this message — a fresh one will follow.');
 
     if (action === 'reject') {
-      writeState({ pendingReject: { contentId: row.content_id, versionId: row.version_id, until: new Date(Date.now() + REJECT_REASON_MS).toISOString() } });
+      // One question open at a time: asking why to reject cancels a feedback question still open (and the reverse).
+      writeState({ pendingReject: { contentId: row.content_id, versionId: row.version_id, until: new Date(Date.now() + REJECT_REASON_MS).toISOString() }, pendingFeedback: null });
       await answer('Why?');
       return send(`Why reject “${tgEscape(item.title)}”? Reply with a short reason (it improves the next draft), or /skip.`, { reply_markup: { force_reply: true } });
     }
@@ -349,7 +374,7 @@ export function createTelegramService({ db, secrets, getSettings, log, client = 
     unpair() {
       updateSettings(db, { notifications: { telegram: { enabled: false, chatId: '' } } }, 'owner');
       db.run('UPDATE telegram_actions SET used_at = ? WHERE used_at IS NULL', nowIso());
-      writeState({ pairing: null, pendingReject: null });
+      writeState({ pairing: null, pendingReject: null, pendingFeedback: null });
       db.audit('owner', 'telegram.unpaired', null);
       return this.status();
     },

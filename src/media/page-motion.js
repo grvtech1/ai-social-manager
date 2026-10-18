@@ -24,13 +24,21 @@ import { encodeFrames, FPS } from './frame-encode.js';
 import { AppError } from '../core/errors.js';
 
 // Change when the look or the camera changes, so renders made the old way are not reused.
-export const PAGE_MOTION_VERSION = 'page-motion-v2';
+// v3 (18 Oct): the view stays on the page sideways too, a short page gets a card of its own height, the card
+// arrives opaque and holds ~1 s before the camera's first move.
+export const PAGE_MOTION_VERSION = 'page-motion-v3';
 const ZMAX = 2.4;
 const ZMIN = 0.3;
 const EDGE = 24; // screen px kept clear around a framed line
 const READ_PX = 30; // a line of text at least this tall on screen, when its column allows
-const ENTER = 0.5; // the card slides in
+const ENTER = 0.32; // the card settles into place (opaque from its first frame)
+const FILL_MAX = 3.0; // the highest zoom used to make a small page fill the view
 const ARRIVE_EARLY = 0.12; // the camera settles just before the marker starts
+// A new card holds its first framing this long before the camera's first real move: a zoom while a card
+// arrives cropped a wide headline before anyone could read it (PLAYBOOK §20, review 104).
+const HOLD_FIRST = 1.0;
+const MIN_TRAVEL = 0.35; // the quickest camera move (s)
+const TRAVEL = 0.55; // a normal move takes at least this long (s)
 
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
 const lerp = (a, b, k) => a + (b - a) * k;
@@ -77,16 +85,35 @@ export function pageGeometry({ w, h, safe, bottom = null }) {
 }
 
 /**
+ * The card for one page: a page shorter than the card's view (at the zoom where it fills the width) gets a
+ * card of its own height, centred where the card was, so no white band shows under it and nothing is cut
+ * by zooming in to fill the height (17 Oct: the Fox Business card was half empty). Returns a new geometry.
+ */
+export function fitCardToPage(g, page) {
+  const fillW = g.view.w / Math.max(1, page.w);
+  const need = Math.round(page.h * Math.min(fillW, FILL_MAX));
+  const minH = Math.round(120 * g.sf);
+  if (need >= g.view.h - 1) return g;
+  const viewH = Math.max(minH, need);
+  const shrink = g.view.h - viewH;
+  const card = { ...g.card, y: g.card.y + Math.round(shrink / 2), h: g.card.h - shrink };
+  const view = { ...g.view, y: card.y + card.bar, h: viewH };
+  const focus = { x: g.focus.x, y: Math.round(clamp((g.focus.y * viewH) / g.view.h, Math.min(40 * g.sf, viewH / 2), Math.max(viewH / 2, viewH - 40 * g.sf))) };
+  return { ...g, card, view, focus, chipY: Math.round(Math.max(card.y + card.bar, Math.min(g.chipY, card.y + card.h - 34 * g.sf))) };
+}
+
+/**
  * Where a page clip goes in a video: the whole frame (full: a cutaway, or no presenter), its
  * card above the captions; or the clip half of a split point (the split frame given, else the
  * standard one). The same for the render and the Studio preview.
  */
-export function pageFrameFor(settings, { full, splitF = null }) {
+export function pageFrameFor(settings, { full, splitF = null, order = null }) {
   if (full) {
     const lf = layoutFrame(settings);
     return { w: 1080, h: 1920, safe: { x: lf.x, y: lf.top, w: lf.w, h: lf.bottom - lf.top }, bottom: lf.captionTop - 20 };
   }
-  const f = splitF ?? splitFrame(settings);
+  // The clip half's clear band depends on which half it is (order: the video's split order, else Setup's).
+  const f = splitF ?? splitFrame(settings, order ?? undefined);
   return { w: 1080, h: f.clipH, safe: { x: f.x, y: f.top, w: f.w, h: f.bottom - f.top } };
 }
 
@@ -116,12 +143,32 @@ function frameMark(m, { page, view, focus, readZ }) {
   return clampToPage({ cx, cy, z }, { page, view, focus });
 }
 
-/** Keeps the view on the page top to bottom (a page shorter than the view starts at its top). */
+/**
+ * Keeps the view on the page on every side. A view wider than the page at this zoom showed a white band
+ * beside it (17 Oct, review 102), so the zoom is first raised until the page fills the view's width (up to
+ * FILL_MAX); a page shorter than the view starts at its top (its card is fitted to it: fitCardToPage).
+ * Between two kept framings the eased camera stays on the page too: each edge is a convex/concave
+ * function of the shared ease parameter, so its extremes are at the keys.
+ */
 function clampToPage(cam, { page, view, focus }) {
-  const lo = focus.y / cam.z;
-  const hi = page.h - (view.h - focus.y) / cam.z;
-  const cy = hi < lo ? lo : clamp(cam.cy, lo, hi);
-  return { cx: cam.cx, cy, z: cam.z };
+  // The width always fills (a short page gets a card of its own height: fitCardToPage); filling the height
+  // by zooming would cut a wide field or headline off at the sides.
+  const z = Math.max(cam.z, Math.min(view.w / Math.max(1, page.w), FILL_MAX));
+  const lx = focus.x / z;
+  const hx = page.w - (view.w - focus.x) / z;
+  const ly = focus.y / z;
+  const hy = page.h - (view.h - focus.y) / z;
+  return { cx: hx < lx ? (lx + hx) / 2 : clamp(cam.cx, lx, hx), cy: hy < ly ? ly : clamp(cam.cy, ly, hy), z };
+}
+
+/**
+ * How a card arrives at time t (s) into its clip: opaque from the first frame, rising `dy` px into place
+ * and settled by ENTER. A card that faded in from transparent left the first frames after a cut empty or
+ * see-through (15–17 Oct).
+ */
+export function cardEntry(t, sf) {
+  const e = clamp(t / ENTER);
+  return { alpha: 1, dy: e >= 1 ? 0 : Math.round((1 - easeOutBack(e)) * 64 * sf) };
 }
 
 /** The camera after holding a framing for `seconds`: a slow push in (alive, never static), at most 3 %. */
@@ -132,8 +179,10 @@ function drift(cam, seconds) {
 /**
  * Camera keyframes [{ t, cx, cy, z }] for a clip of `duration` seconds. With highlights: opening a
  * little wider on the first one, arriving on each just before its marker starts (the move takes
- * 0.55–1.1 s, longer for longer moves), holding with a slow push in between. Without: a slow move
- * down from the top of the page.
+ * 0.55–1.1 s, longer for longer moves), holding with a slow push in between. The card holds its
+ * first framing HOLD_FIRST s before the first real move; a first highlight due sooner than that
+ * opens the card on its own framing. Without highlights: a hold, then a slow move down from the
+ * top of the page.
  * marks: [{ rects: [[x, y, w, h], ...], block, at }] (CSS px, seconds).
  */
 export function planCamera({ page, view, focus, marks, duration, lineH = 20 }) {
@@ -145,7 +194,8 @@ export function planCamera({ page, view, focus, marks, duration, lineH = 20 }) {
     const start = clampToPage({ cx, cy: focus.y / z0, z: z0 }, ctx);
     const z1 = z0 * 1.04;
     const end = clampToPage({ cx: page.w / 2 - (view.w / 2 - focus.x) / z1, cy: start.cy + Math.min(page.h * 0.06, 120), z: z1 }, ctx);
-    return [{ t: 0, ...start }, { t: duration, ...end }];
+    const hold = Math.min(HOLD_FIRST, duration * 0.4);
+    return hold > 0.05 ? [{ t: 0, ...start }, { t: hold, ...start }, { t: duration, ...end }] : [{ t: 0, ...start }, { t: duration, ...end }];
   }
   // A line just highlighted stays in the picture with the next one when both fit at nearly the same
   // zoom (a headline and the line under it): a highlight half cut off looked careless (15 Oct).
@@ -160,17 +210,19 @@ export function planCamera({ page, view, focus, marks, duration, lineH = 20 }) {
     const together = frameMark(both, ctx);
     return together.z >= alone.z * 0.8 ? together : alone;
   });
-  const open = clampToPage({ ...targets[0], z: clamp(targets[0].z * 0.86, ZMIN, ZMAX) }, ctx);
+  const roomToMove = marks[0].at - ARRIVE_EARLY - TRAVEL >= HOLD_FIRST;
+  const open = roomToMove ? clampToPage({ ...targets[0], z: clamp(targets[0].z * 0.86, ZMIN, ZMAX) }, ctx) : targets[0];
   const keys = [{ t: 0, ...open }];
   let prev = open;
   let tPrev = 0;
   marks.forEach((m, i) => {
     const tg = targets[i];
-    const arrive = Math.min(duration - 0.05, Math.max(tPrev + 0.35, m.at - ARRIVE_EARLY));
+    const arrive = Math.min(duration - 0.05, Math.max(tPrev + MIN_TRAVEL, m.at - ARRIVE_EARLY));
     if (arrive <= tPrev + 0.05) return;
     const dist = Math.hypot((tg.cx - prev.cx) * tg.z, (tg.cy - prev.cy) * tg.z) + Math.abs(Math.log(tg.z / prev.z)) * 400;
-    const travel = clamp(0.55 + dist / 1600, 0.55, 1.1);
-    const depart = arrive - travel;
+    const travel = clamp(TRAVEL + dist / 1600, TRAVEL, 1.1);
+    // No real move before the card has held HOLD_FIRST, unless its highlight is due sooner (then as late as it can).
+    const depart = Math.max(arrive - travel, Math.min(HOLD_FIRST, arrive - MIN_TRAVEL));
     if (depart > tPrev + 0.05) keys.push({ t: depart, ...clampToPage(drift(prev, depart - tPrev), ctx) });
     keys.push({ t: arrive, ...tg });
     prev = tg;
@@ -179,6 +231,37 @@ export function planCamera({ page, view, focus, marks, duration, lineH = 20 }) {
   if (duration > tPrev + 0.05) keys.push({ t: duration, ...clampToPage(drift(prev, duration - tPrev), ctx) });
   else keys[keys.length - 1] = { ...keys[keys.length - 1], t: duration };
   return keys;
+}
+
+/**
+ * What the critic needs about a page clip's camera, measured on every frame: how far (screen px) the view
+ * ever leaves the page (a blank band beside, above or below it; 0 = never) and when, and when the first
+ * real move starts (a zoom over 1.5 % or a pan over 4 px from the opening framing; null = never).
+ */
+export function cameraFacts(keys, { page, view, focus }, duration) {
+  const count = Math.max(1, Math.round(duration * FPS));
+  const c0 = camAt(keys, 0);
+  let offPagePx = 0;
+  let offPageAt = null;
+  let firstMoveAt = null;
+  for (let f = 0; f < count; f += 1) {
+    const t = f / FPS;
+    const cam = camAt(keys, t);
+    const band = Math.max(
+      focus.x - cam.cx * cam.z, // left of the page
+      (cam.cx - page.w) * cam.z + (view.w - focus.x), // right of it
+      focus.y - cam.cy * cam.z, // above it
+      (cam.cy - page.h) * cam.z + (view.h - focus.y), // below it
+    );
+    if (band > offPagePx + 1e-9) {
+      offPagePx = band;
+      offPageAt = t;
+    }
+    const moved = Math.abs(Math.log(cam.z / c0.z)) > 0.015 || Math.hypot((cam.cx - c0.cx) * cam.z, (cam.cy - c0.cy) * cam.z) > 4;
+    if (firstMoveAt === null && moved) firstMoveAt = t;
+  }
+  const r2 = (x) => Math.round(x * 100) / 100;
+  return { offPagePx: r2(offPagePx), offPageAt: offPageAt === null ? null : r2(offPageAt), firstMoveAt: firstMoveAt === null ? null : r2(firstMoveAt) };
 }
 
 /** The camera at time t: eased between keys (zoom on a log scale), held before the first and after the last. */
@@ -359,11 +442,11 @@ export function chipSvg(text, sf, colors) {
  * capture data. Returns { frameAt(t) → Buffer (RGBA), cameraAt(t), geometry, sounds }.
  */
 export function createPageScene({ still, meta, resolved, frame, duration, colors }) {
-  const g = pageGeometry(frame);
-  const W = g.w;
-  const H = g.h;
   const scale = still.w / Math.max(1, meta.css?.w ?? still.w);
   const page = { w: still.w / scale, h: still.h / scale };
+  const g = fitCardToPage(pageGeometry(frame), page);
+  const W = g.w;
+  const H = g.h;
   // Private details and filled-in fields are dealt with once, in the still itself.
   const rgba = Buffer.from(still.rgba);
   for (const b of resolved.blur) mosaic(rgba, still.w, still.h, [b[0] * scale, b[1] * scale, b[2] * scale, b[3] * scale], Math.max(6, Math.round(9 * scale)));
@@ -390,9 +473,7 @@ export function createPageScene({ still, meta, resolved, frame, duration, colors
   const viewClip = (dy) => [g.view.x, Math.max(0, g.view.y + dy), g.view.x + g.view.w, Math.min(H, g.view.y + g.view.h + dy)];
 
   const frameAt = (t) => {
-    const e = clamp(t / ENTER);
-    const dy = e >= 1 ? 0 : Math.round((1 - easeOutBack(e)) * 70 * g.sf);
-    const alpha = clamp(e * 2.2);
+    const { alpha, dy } = cardEntry(t, g.sf);
     const cam = camAt(keys, t);
     const out = Buffer.from(alpha >= 1 && dy === 0 ? steady : bg);
     if (!(alpha >= 1 && dy === 0)) over(out, W, H, chrome.rgba, chrome.w, chrome.h, 0, dy, alpha);
@@ -486,13 +567,15 @@ export function createPageScene({ still, meta, resolved, frame, duration, colors
   };
   // Stamps and boxed highlights pop (a pressed button's stamp too); the typing ticks and the clicks come from the plan.
   const sounds = [{ t: 0, kind: 'whoosh' }, ...resolved.stamps.map((s) => ({ t: s.at, kind: 'pop' })), ...resolved.marks.filter((m) => m.style === 'box').map((m) => ({ t: m.at, kind: 'pop' })), ...act.sounds.filter((x) => x.kind !== 'pop')].sort((a, b) => a.t - b.t);
-  return { frameAt, cameraAt: (t) => camAt(keys, t), geometry: g, sounds };
+  const facts = { ...cameraFacts(keys, { page, view: g.view, focus: g.focus }, duration), opaqueEntry: cardEntry(0, g.sf).alpha >= 1 };
+  return { frameAt, cameraAt: (t) => camAt(keys, t), geometry: g, sounds, facts };
 }
 
 /**
  * A page B-roll clip: `page_<index>.mp4` in `dir`, w×h (frame: { w, h, safe, bottom? }), `duration`
  * seconds at 30 fps. still: { file (PNG), meta (the capture's data) }. Returns { file, frames,
- * sounds: [{ t, kind }], missing: [phrases not on the page], marks, geometry, cameraAt }.
+ * sounds: [{ t, kind }], missing: [phrases not on the page], marks, geometry, cameraAt, facts }
+ * (facts: cameraFacts plus opaqueEntry, for the critic).
  */
 export async function renderPageClip({ dir, index, still, spec, sceneWords = null, duration, frame, colors }) {
   const size = pngSize(still.file);
@@ -505,7 +588,7 @@ export async function renderPageClip({ dir, index, still, spec, sceneWords = nul
   const count = Math.max(1, Math.round(duration * FPS));
   const file = path.join(dir, `page_${index}.mp4`);
   await encodeFrames({ out: file, w, h, count, frameAt: scene.frameAt });
-  return { file, frames: count, sounds: scene.sounds, missing: resolved.missing, marks: resolved.marks, geometry: scene.geometry, cameraAt: scene.cameraAt };
+  return { file, frames: count, sounds: scene.sounds, missing: resolved.missing, marks: resolved.marks, geometry: scene.geometry, cameraAt: scene.cameraAt, facts: scene.facts };
 }
 
 /**

@@ -22,6 +22,9 @@ const wordSchema = z.object({
 const transcriptSchema = z.object({
   source: z.string().trim().min(1).max(120),
   method: z.enum(TIMING_METHODS).optional(),
+  // 'file': the words are on the recording file's clock (the picture's). Omitted: on its sound's own clock, which a
+  // phone starts a little after the picture (src/edit/levels.js transcriptShift()).
+  clock: z.literal('file').optional(),
   words: z.array(wordSchema).min(1, 'The transcript needs at least one word').max(MAX_TRANSCRIPT_WORDS),
 });
 
@@ -29,7 +32,7 @@ const transcriptSchema = z.object({
 export function parseTranscript(value, { duration }) {
   const parsed = transcriptSchema.safeParse(value);
   if (!parsed.success) throw invalid(parsed.error.issues.map((i) => i.message).join('; '));
-  const { source, method, words } = parsed.data;
+  const { source, method, clock, words } = parsed.data;
   words.forEach((w, i) => {
     if (w.end < w.start) throw invalid(`Word ${i + 1} ("${w.text}") ends before it starts`);
     if (i && w.start < words[i - 1].start) throw invalid(`Word ${i + 1} ("${w.text}") is not in order`);
@@ -38,7 +41,7 @@ export function parseTranscript(value, { duration }) {
   const estimated = words.filter((w) => w.est).length;
   if (estimated && (method === 'asr' || method === 'manual')) throw invalid(`${estimated} word(s) are marked estimated, so the method cannot be "${method}"; use "mixed" or "estimated"`);
   // The stored form is exactly what was given (no invented method), so it parses again on reading.
-  return { source, ...(method ? { method } : {}), words };
+  return { source, ...(method ? { method } : {}), ...(clock ? { clock } : {}), words };
 }
 
 /** How a transcript's times were made: { source, method, words, estimatedWords, heard }. */
@@ -48,13 +51,13 @@ export function transcriptProvenance({ source, method, words }) {
   return { source, method: how, words: words.length, estimatedWords, heard: (how === 'asr' || how === 'manual') && estimatedWords === 0 };
 }
 
-/** What a recording's saved transcript says ({ text, words, provenance }), or null without a valid one. */
+/** What a recording's saved transcript says ({ text, words, provenance, clock }), or null without a valid one. */
 export function savedTranscript(asset) {
   const saved = parseJson(asset?.meta_json, null)?.transcript;
   if (!saved) return null;
   try {
     const t = parseTranscript(saved, { duration: Infinity });
-    return { text: t.words.map((w) => w.text).join(' '), words: t.words, provenance: transcriptProvenance(t) };
+    return { text: t.words.map((w) => w.text).join(' '), words: t.words, provenance: transcriptProvenance(t), clock: t.clock ?? null };
   } catch {
     return null;
   }

@@ -1,0 +1,117 @@
+// Rules he confirms (table `learned_rules`), only from the closed list in registry.js. A rule is suggested by his
+// feedback (a tag on two videos or more) or by the starter pack, and does nothing until he confirms it; he can undo
+// it any time. Every change is kept in the rule's history. What a confirmed rule does:
+//   - 'prompt': its sentence (the registry's, never his words) joins the storyboard and take prompts (promptLines);
+//   - 'qc_mute': a QC warning he always ticks is shown as noted instead (mutedChecks; never a protected check, never
+//     a fail or a manual check);
+//   - 'setting': a Setup value, changed on confirm and put back on undo;
+//   - 'param': a number in Setup moved one step on confirm (never past its hard limits), put back on undo.
+// Nothing learned approves a video, ticks a manual check, changes Human-only or loosens a fail.
+import { nowIso, parseJson } from '../core/util.js';
+import { conflict, invalid, notFound } from '../core/errors.js';
+import { loadSettings, updateSettings } from '../core/settings.js';
+import { PROTECTED_CHECKS, RULES, ruleDef, rulesForTag } from './registry.js';
+import { tagCounts } from './ledger.js';
+
+export const STATUSES = Object.freeze(['candidate', 'confirmed', 'refuted', 'expired']);
+const MIN_VIDEOS = 2;
+const CANDIDATE_DAYS = 60;
+
+const view = (r) => {
+  const def = ruleDef(r.key);
+  return { key: r.key, status: r.status, kind: def?.kind ?? null, text: def?.text ?? '(no longer in the list)', evidence: parseJson(r.evidence_json, []), history: parseJson(r.history_json, []), value: parseJson(r.value_json, null), createdAt: r.created_at, updatedAt: r.updated_at, expiresAt: r.expires_at };
+};
+const get = (db, key) => db.get('SELECT * FROM learned_rules WHERE key = ?', key);
+
+function setStatus(db, key, status, { by, why, value } = {}) {
+  const r = get(db, key);
+  const history = [...parseJson(r.history_json, []), { at: nowIso(), from: r.status, to: status, by, why: why ?? null }].slice(-50);
+  db.run('UPDATE learned_rules SET status = ?, history_json = ?, value_json = COALESCE(?, value_json), updated_at = ?, expires_at = NULL WHERE key = ?',
+    status, JSON.stringify(history), value === undefined ? null : JSON.stringify(value), nowIso(), key);
+  return view(get(db, key));
+}
+
+/** A rule suggested (a candidate), once: with the feedback that suggests it. Returns true when it was new. */
+function suggest(db, key, { evidence = [], why }) {
+  if (!ruleDef(key) || get(db, key)) return false;
+  const at = nowIso();
+  const expires = new Date(Date.now() + CANDIDATE_DAYS * 86400_000).toISOString();
+  db.run('INSERT INTO learned_rules (key, status, value_json, evidence_json, history_json, created_at, updated_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    key, 'candidate', 'null', JSON.stringify(evidence), JSON.stringify([{ at, from: null, to: 'candidate', by: 'app', why }]), at, at, expires);
+  return true;
+}
+
+/** The starter pack: every rule marked seed in the registry, as candidates for one bulk confirm. Returns the keys added. */
+export function seedPack(db) {
+  return Object.entries(RULES).filter(([, r]) => r.seed).map(([key]) => key).filter((key) => suggest(db, key, { why: 'starter pack: lessons of reviews 99–104' }));
+}
+
+/** Rules his feedback suggests: a tag seen on MIN_VIDEOS videos or more. Returns the keys added. */
+export function suggestFromFeedback(db) {
+  const counts = tagCounts(db);
+  return Object.entries(counts).filter(([, c]) => c.videos >= MIN_VIDEOS).flatMap(([tag, c]) => rulesForTag(tag).filter((key) => suggest(db, key, { evidence: [{ tag, videos: c.videos, feedback: c.feedback }], why: `"${tag}" came up on ${c.videos} videos` })));
+}
+
+/** Confirm a rule. A setting rule changes Setup now (the old value is kept, for undo). */
+export function confirmRule(db, key, { by = 'owner' } = {}) {
+  const def = ruleDef(key);
+  if (!def) throw notFound('Rule');
+  if (!get(db, key)) suggest(db, key, { why: 'confirmed directly' });
+  const r = get(db, key);
+  if (r.status === 'confirmed') return view(r);
+  if (def.kind === 'qc_mute' && PROTECTED_CHECKS.has(def.check)) throw conflict('That check can never be muted');
+  if (def.kind === 'param') {
+    const before = def.path.reduce((o, k) => o?.[k], loadSettings(db).settings);
+    if (!Number.isFinite(before)) throw conflict(`Setup has no number at ${def.path.join('.')}`);
+    const after = Math.round(Math.min(def.limits[1], Math.max(def.limits[0], before + def.step)) * 100) / 100;
+    if (after === before) throw conflict(`Already as far as it goes (${before}; limits ${def.limits.join(' to ')})`);
+    updateSettings(db, def.path.reduceRight((acc, k) => ({ [k]: acc }), after), `rule:${key}`);
+    return setStatus(db, key, 'confirmed', { by, why: `Setup ${def.path.join('.')}: ${before} to ${after}`, value: { before, after } });
+  }
+  if (def.kind === 'setting') {
+    const before = def.path.reduce((o, k) => o?.[k], loadSettings(db).settings);
+    if (def.allowed && !def.allowed.includes(def.value)) throw invalid('That value is not allowed');
+    if (def.limits && !(def.value >= def.limits[0] && def.value <= def.limits[1])) throw invalid('That value is outside the hard limits');
+    updateSettings(db, def.path.reduceRight((acc, k) => ({ [k]: acc }), def.value), `rule:${key}`);
+    return setStatus(db, key, 'confirmed', { by, why: `Setup ${def.path.join('.')}: ${JSON.stringify(before)} to ${JSON.stringify(def.value)}`, value: { before, after: def.value } });
+  }
+  return setStatus(db, key, 'confirmed', { by });
+}
+
+/** Undo a rule he confirmed (or say no to a suggestion): a setting rule puts Setup's old value back. */
+export function undoRule(db, key, { by = 'owner' } = {}) {
+  const def = ruleDef(key);
+  const r = get(db, key);
+  if (!def || !r) throw notFound('Rule');
+  if (r.status === 'confirmed' && (def.kind === 'setting' || def.kind === 'param')) {
+    const before = parseJson(r.value_json, null)?.before;
+    if (before !== undefined && before !== null) updateSettings(db, def.path.reduceRight((acc, k) => ({ [k]: acc }), before), `rule:${key}:undo`);
+  }
+  return setStatus(db, key, 'refuted', { by, why: r.status === 'confirmed' ? 'undone' : 'not wanted' });
+}
+
+/** Suggestions he left alone for CANDIDATE_DAYS expire (they come back only if his feedback suggests them again). */
+export function expireRules(db, now = new Date()) {
+  const old = db.all("SELECT key FROM learned_rules WHERE status = 'candidate' AND expires_at IS NOT NULL AND expires_at < ?", now.toISOString());
+  for (const { key } of old) setStatus(db, key, 'expired', { by: 'app', why: `not confirmed in ${CANDIDATE_DAYS} days` });
+  return old.map((r) => r.key);
+}
+
+export const listRules = (db) => db.all('SELECT * FROM learned_rules ORDER BY status, key').map(view);
+
+const confirmed = (db, kind) => db.all("SELECT key FROM learned_rules WHERE status = 'confirmed'").map((r) => r.key).filter((key) => ruleDef(key)?.kind === kind);
+
+/** The sentences confirmed prompt rules add to the storyboard and take prompts (the registry's own words). */
+export const promptLines = (db) => confirmed(db, 'prompt').map((key) => RULES[key].text);
+
+/** The confirmed rules that changed Setup under `section` (e.g. 'aiEdit'): [{ key, text }] — for the "your rule" note. */
+export const settingRulesIn = (db, section) => db.all("SELECT key FROM learned_rules WHERE status = 'confirmed'").map((r) => r.key)
+  .filter((key) => ['setting', 'param'].includes(ruleDef(key)?.kind) && ruleDef(key).path[0] === section).map((key) => ({ key, text: RULES[key].text }));
+
+/** The QC warnings shown as noted: confirmed mute rules, never a protected check. Map check id → rule key. */
+export const mutedChecks = (db) => new Map(confirmed(db, 'qc_mute').map((key) => [RULES[key].check, key]).filter(([check]) => !PROTECTED_CHECKS.has(check)));
+
+/** QC checks with his mute rules applied: a muted warning becomes a pass that says which rule noted it. */
+export function applyMutes(checks, muted) {
+  return checks.map((c) => (c.status === 'warn' && muted.has(c.id) && !PROTECTED_CHECKS.has(c.id) ? { ...c, status: 'pass', detail: `Noted by your rule (${muted.get(c.id)}): ${c.detail}`, muted: muted.get(c.id) } : c));
+}

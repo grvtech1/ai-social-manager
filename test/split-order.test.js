@@ -1,0 +1,209 @@
+// Half screen, either way round (18 Oct, his choice per video): "faceTop" (you on top, the clip below, as before)
+// or "clipTop" (the clip on top in the clear band under the platform's top icons, you below with your face above
+// the line where the platform's caption, name and buttons start). Geometry, the lift into your window, the
+// stacking and the slide-in, checked on numbers and on the pixels of real encodes.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { splitFrame } from '../src/media/slides.js';
+import { pageFrameFor } from '../src/media/page-motion.js';
+import { composeFace, splitLift, stackSplit, SLIDE } from '../src/media/split.js';
+import { ffmpeg, ffmpegVersion } from '../src/media/ffmpeg.js';
+import { applyPresenter } from '../src/content/presenter.js';
+import { freshDb, settingsFor } from './helpers.js';
+
+const noFfmpeg = !ffmpegVersion() && 'FFmpeg not installed';
+const SETTINGS = {
+  production: { safeArea: { top: 220, bottom: 470, left: 72, right: 150 }, captions: { fontSize: 68 } },
+  presenter: { presenterHeight: 820, splitOrder: 'faceTop' },
+};
+
+test('splitFrame: you on top is as before; the clip on top sits under the top icons and you below, face above the caption line', () => {
+  const a = splitFrame(SETTINGS);
+  assert.deepEqual([a.order, a.presH, a.clipH, a.seamY, a.presY, a.clipY, a.top, a.bottom, a.captionTop, a.captionBottom, a.faceAt], ['faceTop', 820, 1100, 820, 0, 820, 88, 574, 754, 886, 0.56]);
+  const b = splitFrame(SETTINGS, 'clipTop');
+  assert.deepEqual([b.order, b.seamY, b.presY, b.clipY], ['clipTop', 1100, 1100, 0]);
+  // The clip's content keeps clear of the top icons (220 px) and of the caption on the seam.
+  assert.ok(b.top >= 220, `content starts at ${b.top}`);
+  assert.ok(b.bottom + 40 <= b.captionTop, `content ends at ${b.bottom}, the seam caption starts at ${b.captionTop}`);
+  assert.deepEqual([b.captionTop, b.captionBottom], [1100 - 66, 1100 + 66]);
+  // More clear room for a page or a headline than in the clip half below (486 px there).
+  assert.ok(b.bottom - b.top > (a.bottom - a.top) + 150, `${b.bottom - b.top} px against ${a.bottom - a.top} px`);
+  // Your face centre (and your chin ~120 px under it) above the line where the platform's caption starts.
+  const faceRow = b.presY + b.faceAt * b.presH;
+  assert.ok(faceRow + 120 <= 1920 - 470 + 1, `face centre at ${faceRow}`);
+  assert.ok(faceRow - 200 > b.captionBottom - 80, 'and the top of your head under the seam caption');
+  // The Setup default decides when no order is given.
+  assert.equal(splitFrame({ ...SETTINGS, presenter: { ...SETTINGS.presenter, splitOrder: 'clipTop' } }).order, 'clipTop');
+});
+
+test('pageFrameFor: a page card in a clip half on top gets the clear band under the top icons', () => {
+  const below = pageFrameFor(SETTINGS, { full: false });
+  const above = pageFrameFor(SETTINGS, { full: false, order: 'clipTop' });
+  assert.equal(below.safe.y, 88);
+  assert.ok(above.safe.y >= 220 && above.safe.y + above.safe.h <= 1100 - 66, JSON.stringify(above.safe));
+  assert.ok(above.safe.h > below.safe.h);
+});
+
+test('splitLift: into the bottom window your frame moves down, never more than the clip half covers', () => {
+  // A phone clip, face 42 % down (806 px): the bottom window starts at 1020 and holds the face 30 % down (270 px).
+  assert.equal(splitLift({ iw: 1080, ih: 1920, faceY: 0.42, presH: 900, windowAt: 0.3, order: 'clipTop' }), 484);
+  assert.equal(splitLift({ iw: 1080, ih: 1920, faceY: 0.05, presH: 900, windowAt: 0.3, order: 'clipTop' }), 1020, 'at most the clip half');
+  assert.equal(splitLift({ iw: 1080, ih: 1920, faceY: 0.42, presH: 900 }), 302, 'you on top: as before');
+});
+
+async function rgbAt(file, t, x, y) {
+  const raw = path.join(path.dirname(file), `px-${t}-${x}-${y}.rgb`);
+  await ffmpeg(['-ss', t.toFixed(3), '-i', file, '-frames:v', '1', '-vf', `crop=16:16:${x - 8}:${y - 8},format=rgb24`, '-f', 'rawvideo', raw]);
+  const b = fs.readFileSync(raw);
+  fs.rmSync(raw, { force: true });
+  return [0, 1, 2].map((c) => {
+    let s = 0;
+    for (let i = c; i < b.length; i += 3) s += b[i];
+    return Math.round(s / (b.length / 3));
+  });
+}
+const near = (rgb, want, tol = 40) => rgb.every((v, i) => Math.abs(v - want[i]) <= tol);
+const RED = [255, 0, 0];
+const YELLOW = [255, 255, 0];
+const GREEN = [0, 255, 0];
+const BLUE = [0, 0, 255];
+
+test('stackSplit: the clip half goes over you when the clip is on top', { skip: noFfmpeg, timeout: 120_000 }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-order-'));
+  try {
+    const frame = splitFrame(SETTINGS, 'clipTop');
+    const presenterFile = path.join(dir, 'presenter.mp4');
+    const clip = path.join(dir, 'clip_0.mp4');
+    await ffmpeg(['-f', 'lavfi', '-i', `color=c=red:s=1080x${frame.presH}:r=30:d=1`, '-pix_fmt', 'yuv420p', '-c:v', 'libx264', presenterFile]);
+    await ffmpeg(['-f', 'lavfi', '-i', `color=c=blue:s=1080x${frame.clipH}:r=30:d=1`, '-pix_fmt', 'yuv420p', '-c:v', 'libx264', clip]);
+    const out = await stackSplit({ dir, presenterFile, clipFiles: [clip], settings: SETTINGS, frame, total: 1 });
+    assert.ok(near(await rgbAt(out, 0.5, 540, 400), BLUE), 'the clip on top');
+    assert.ok(near(await rgbAt(out, 0.5, 540, 1500), RED), 'you below');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a split point with the clip on top: the clip half comes down from the top, your frame moves down into the bottom window, no blend', { skip: noFfmpeg, timeout: 180_000 }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-order2-'));
+  try {
+    const PRES = 900;
+    const CLIP = 1920 - PRES;
+    // Your full frame: red above the middle, yellow below. The split picture: blue clip half on top, green window below.
+    const presenterFile = path.join(dir, 'presenter.mp4');
+    await ffmpeg(['-f', 'lavfi', '-i', 'color=c=red:s=1080x1920:r=30:d=5,drawbox=x=0:y=960:w=1080:h=960:color=yellow:t=fill', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-crf', '12', presenterFile]);
+    const splitFile = path.join(dir, 'split.mp4');
+    await ffmpeg(['-f', 'lavfi', '-i', `color=c=blue:s=1080x1920:r=30:d=5,drawbox=x=0:y=${CLIP}:w=1080:h=${PRES}:color=0x00ff00:t=fill`, '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-crf', '12', splitFile]);
+    const out = await composeFace({ dir, presenterFile, overlays: [], total: 5, splitFile, splitWindows: [[1, 3]], splitPresH: PRES, splitLift: 300, splitOrder: 'clipTop' });
+    assert.ok(near(await rgbAt(out, 0.5, 540, 300), RED) && near(await rgbAt(out, 0.5, 540, 1700), YELLOW), 'before: your frame only');
+    const mid = 1 + SLIDE / 2;
+    // Half way (eased 0.5): the clip half's lower edge is at 1020 × 0.5 = 510; your frame has moved down 150 px.
+    assert.ok(near(await rgbAt(out, mid, 540, 300), BLUE), 'the clip half is coming down');
+    assert.ok(near(await rgbAt(out, mid, 540, 700), RED, 20), 'under it, your frame (moved down)');
+    assert.ok(near(await rgbAt(out, mid, 540, 1080), RED, 20) && near(await rgbAt(out, mid, 540, 1150), YELLOW, 20), 'your yellow rows from 960 now start at 1110');
+    assert.ok(near(await rgbAt(out, mid, 540, 1500), YELLOW, 20), 'no window fading in over your moving frame');
+    assert.ok(near(await rgbAt(out, 1 + SLIDE + 0.07, 540, 1500), GREEN, 20), 'then your window, whole, in one cut');
+    assert.ok(near(await rgbAt(out, 2, 540, 300), BLUE) && near(await rgbAt(out, 2, 540, 1500), GREEN));
+    assert.ok(near(await rgbAt(out, 3 - SLIDE / 2, 540, 300), BLUE) && near(await rgbAt(out, 3 - SLIDE / 2, 540, 1500), YELLOW, 20), 'leaving the same way');
+    assert.ok(near(await rgbAt(out, 3.5, 540, 300), RED) && near(await rgbAt(out, 3.5, 540, 1700), YELLOW), 'after: your frame only');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+async function scriptPackage(settings) {
+  const { packageFromIdea } = await import('../src/scripting/template.js');
+  const { getIdea } = await import('../src/research/ideas.js');
+  const idea = getIdea('counter-arguments');
+  return { idea, pkg: packageFromIdea(idea, settings) };
+}
+
+test('applyPresenter keeps the video\'s half-screen choice when the presenter changes', async () => {
+  const db = freshDb();
+  try {
+    const { pkg: base } = await scriptPackage(settingsFor(db, {}));
+    const pkg = { ...base, presenter: { mode: 'camera', assetId: 'a1', focusY: 0.4, splitOrder: 'clipTop' } };
+    const next = applyPresenter(pkg, { mode: 'camera', assetId: 'a2', focusY: 0.45 });
+    assert.equal(next.presenter.splitOrder, 'clipTop');
+    assert.equal(applyPresenter(pkg, { mode: 'camera', assetId: 'a2', splitOrder: 'faceTop' }).presenter.splitOrder, 'faceTop');
+  } finally {
+    db.close();
+  }
+});
+
+test('setSplitOrder: a new version with this video\'s choice, recorded as his decision; anything else is refused', async () => {
+  const { createContentItem, addVersion, currentVersion } = await import('../src/content/store.js');
+  const { setSplitOrder } = await import('../src/content/presenter-actions.js');
+  const db = freshDb();
+  try {
+    const settings = settingsFor(db, {});
+    const { idea, pkg } = await scriptPackage(settings);
+    const item = createContentItem(db, { title: idea.title, series: idea.series, pillar: idea.pillar });
+    addVersion(db, item.id, pkg, { createdBy: 'template' });
+    assert.throws(() => setSplitOrder(db, settings, item.id, 'clipTop'), /no presenter/, 'no presenter: nothing to arrange');
+    addVersion(db, item.id, { ...pkg, presenter: { mode: 'camera', assetId: null, focusY: 0.4 } }, { createdBy: 'owner' });
+    const before = currentVersion(db, item.id).version_no;
+    const r = setSplitOrder(db, settings, item.id, 'clipTop');
+    assert.equal(r.splitOrder, 'clipTop');
+    const v = currentVersion(db, item.id);
+    assert.equal(v.version_no, before + 1);
+    assert.equal(v.package.presenter.splitOrder, 'clipTop');
+    assert.equal(db.get("SELECT COUNT(*) AS n FROM edit_decisions WHERE content_id = ? AND kind = 'layout.split_order'", item.id).n, 1);
+    assert.throws(() => setSplitOrder(db, settings, item.id, 'sideways'), /on top/);
+    assert.deepEqual(setSplitOrder(db, settings, item.id, 'clipTop'), { unchanged: true, splitOrder: 'clipTop' });
+  } finally {
+    db.close();
+  }
+});
+
+test('renders a split video with the clip on top for real: the clip plays in the top half, you below, captions on the seam', { skip: noFfmpeg, timeout: 420_000 }, async () => {
+  const { paths } = await import('../src/config.js');
+  const { addVersion, createContentItem } = await import('../src/content/store.js');
+  const { setBroll, withDisclosures } = await import('../src/content/presenter.js');
+  const { renderContent } = await import('../src/media/render.js');
+  const { runQc } = await import('../src/qc/run.js');
+  const { newId, nowIso, sha256File } = await import('../src/core/util.js');
+  const db = freshDb();
+  try {
+    const settings = settingsFor(db, { production: { motion: 'none', voice: { provider: 'sapi' } }, hardware: { x264Preset: 'ultrafast' }, review: { humanOnly: false } });
+    fs.mkdirSync(paths.uploads, { recursive: true });
+    const add = async (kind, file, extra = {}) => {
+      const id = newId('ast');
+      db.run(`INSERT INTO assets (id, kind, path, original_name, sha256, origin, license, attribution, usage_rights, voice_consent, illustrative, privacy_checked, content_id, created_at)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'owned', 1, 0, 1, ?, ?)`, id, kind, file, path.basename(file), await sha256File(file), extra.origin ?? 'user_upload', '', '', null, nowIso());
+      return id;
+    };
+    // A dark grey photo of "you" and a bright yellow clip: where each lands is read off the picture.
+    const photo = path.join(paths.uploads, `face-${Date.now()}.png`);
+    await ffmpeg(['-y', '-f', 'lavfi', '-i', 'color=c=0x303840:s=900x1200', '-frames:v', '1', photo]);
+    const clip = path.join(paths.uploads, `clip-${Date.now()}.mp4`);
+    await ffmpeg(['-y', '-f', 'lavfi', '-i', 'color=c=0xeeee22:s=720x1280:r=24:d=2', '-pix_fmt', 'yuv420p', clip]);
+    const photoId = await add('presenter_photo', photo);
+    const clipId = await add('ai_video', clip, { origin: 'generated' });
+    const { idea, pkg: base } = await scriptPackage(settings);
+    let pkg = applyPresenter(base, { mode: 'photo', assetId: photoId, splitOrder: 'clipTop' });
+    pkg = withDisclosures(setBroll(pkg, pkg.scenes[1].id, { kind: 'ai', assetId: clipId, prompt: 'test' }), { syntheticVideo: true });
+    const item = createContentItem(db, { title: idea.title, series: idea.series, pillar: idea.pillar });
+    addVersion(db, item.id, pkg, { createdBy: 'template' });
+    await renderContent({ db, secrets: null, settings, contentId: item.id });
+    const r = db.get("SELECT * FROM renders WHERE content_id = ? AND status = 'succeeded'", item.id);
+    const t = JSON.parse(r.timings_json);
+    assert.deepEqual([t.layout, t.splitOrder], ['split', 'clipTop']);
+    const frame = splitFrame(settings, 'clipTop');
+    const s = t.scenes[1];
+    const mid = (s.start + s.end) / 2;
+    const top = await rgbAt(r.video_path, mid, 540, Math.round(frame.clipH / 2));
+    const below = await rgbAt(r.video_path, mid, 540, frame.presY + 400);
+    assert.ok(top[0] > 170 && top[1] > 170 && top[2] < 120, `the yellow clip plays in the top half (${top})`);
+    assert.ok(below.every((v) => v < 110), `you (the dark photo) below (${below})`);
+    const ass = fs.readFileSync(r.ass_path, 'utf8');
+    assert.match(ass, new RegExp(`,${1920 - frame.captionBottom},1\n`), 'the captions sit on the seam between the clip and you');
+    const qc = await runQc({ db, settings, contentId: item.id, recheck: false });
+    assert.notEqual(qc.result, 'fail', JSON.stringify(qc));
+  } finally {
+    db.close();
+  }
+});

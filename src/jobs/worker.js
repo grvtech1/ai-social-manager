@@ -114,6 +114,9 @@ export function createWorker({ db, handlers, log, maxRunMs = maxRunFor }) {
     }
   }
 
+  /** The jobs this worker is running right now (their leases are alive even when they look expired after a sleep). */
+  const liveJobIds = () => (current ? [current.id] : []);
+
   async function loop() {
     while (running) {
       lastLoopAt = Date.now();
@@ -141,6 +144,7 @@ export function createWorker({ db, handlers, log, maxRunMs = maxRunFor }) {
   }
 
   return {
+    liveJobIds,
     workerId,
     start() {
       if (running || loopActive) return;

@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Resvg } from '@resvg/resvg-js';
-import { camAt, pageGeometry, planCamera, renderPageClip, resolvePageSpec, toScreen } from '../src/media/page-motion.js';
+import { camAt, cameraFacts, cardEntry, fitCardToPage, pageGeometry, planCamera, renderPageClip, resolvePageSpec, toScreen } from '../src/media/page-motion.js';
 import { probe } from '../src/media/ffmpeg.js';
 import { runBinary, locateFfmpeg } from '../src/media/ffmpeg.js';
 
@@ -64,6 +64,113 @@ test('planCamera: zoom stays readable and bounded; the view never leaves the pag
     assert.ok(top >= -0.5, `top edge ${top} at ${t}`);
     assert.ok(bottom <= PAGE.h + 0.5, `bottom edge ${bottom} at ${t}`);
   }
+});
+
+// 17 Oct (review 102): a camera off the edge of the captured page showed a white band beside or above the page.
+const onPage = (cam, page, view, focus) => {
+  const left = cam.cx - focus.x / cam.z;
+  const right = cam.cx + (view.w - focus.x) / cam.z;
+  const top = cam.cy - focus.y / cam.z;
+  const bottom = cam.cy + (view.h - focus.y) / cam.z;
+  return left >= -0.5 && right <= page.w + 0.5 && top >= -0.5 && bottom <= page.h + 0.5;
+};
+
+test('planCamera: the view never leaves the page sideways either (lines at the far left and right)', () => {
+  const marks = [
+    { rects: [[700, 300, 190, 22]], block: [690, 280, 205, 60], at: 1.0, dur: 0.8 },
+    { rects: [[4, 700, 160, 22]], block: [0, 690, 170, 60], at: 3.0, dur: 0.8 },
+    { rects: [[760, 1300, 130, 22]], block: [750, 1290, 145, 60], at: 5.0, dur: 0.8 },
+  ];
+  for (const focus of [FOCUS, { x: 465, y: 181 }]) {
+    const keys = planCamera({ page: PAGE, view: VIEW, focus, marks, duration: 7, lineH: 22 });
+    for (let t = 0; t <= 7; t += 0.05) {
+      const cam = camAt(keys, t);
+      assert.ok(onPage(cam, PAGE, VIEW, focus), `view off the page at ${t.toFixed(2)} s: ${JSON.stringify(cam)}`);
+    }
+  }
+});
+
+test('planCamera: a page narrower than the view is zoomed to fill its width (no band at the sides)', () => {
+  const page = { w: 400, h: 1400 };
+  for (const marks of [[], [{ rects: [[20, 100, 300, 22]], block: [10, 90, 320, 60], at: 1.0, dur: 0.8 }]]) {
+    const keys = planCamera({ page, view: VIEW, focus: FOCUS, marks, duration: 3, lineH: 22 });
+    for (let t = 0; t <= 3; t += 0.1) {
+      const cam = camAt(keys, t);
+      assert.ok(cam.z * page.w >= VIEW.w - 0.5, `page not filling the width at ${t.toFixed(1)} s (z ${cam.z})`);
+      assert.ok(onPage(cam, page, VIEW, FOCUS), `view off the page at ${t.toFixed(1)} s`);
+    }
+  }
+});
+
+test('fitCardToPage: a short page gets a card of its own height, centred where the card was (no band, nothing cut)', () => {
+  // 17 Oct (review 104): the Fox Business card showed a short page in a tall card, half of it empty. Zooming in
+  // until the page fills the height would cut a wide headline off at the sides instead.
+  const g = pageGeometry({ w: 1080, h: 1920, safe: { x: 72, y: 220, w: 858, h: 1230 } });
+  assert.equal(fitCardToPage(g, { w: 900, h: 2400 }), g, 'a page taller than the view keeps its card');
+  const page = { w: 900, h: 500 };
+  const f = fitCardToPage(g, page);
+  assert.equal(f.view.w, g.view.w);
+  assert.equal(f.view.h, Math.round((page.h * g.view.w) / page.w));
+  assert.equal(g.card.h - f.card.h, g.view.h - f.view.h, 'the card loses what the view loses');
+  assert.ok(Math.abs(f.card.y + f.card.h / 2 - (g.card.y + g.card.h / 2)) <= 1, 'centred where the card was');
+  assert.equal(f.view.y, f.card.y + f.card.bar);
+  assert.ok(f.focus.y > 0 && f.focus.y < f.view.h, 'the focus point is inside the view');
+  assert.ok(f.chipY > f.card.y && f.chipY < f.card.y + f.card.h, 'the source chip is inside the card');
+  assert.equal(g.view.h, pageGeometry({ w: 1080, h: 1920, safe: { x: 72, y: 220, w: 858, h: 1230 } }).view.h, 'the geometry passed in is not changed');
+  for (const marks of [[], [{ rects: [[20, 100, 860, 22]], block: [10, 90, 880, 60], at: 1.0, dur: 0.8 }]]) {
+    const keys = planCamera({ page, view: f.view, focus: f.focus, marks, duration: 3, lineH: 22 });
+    for (let t = 0; t <= 3; t += 0.1) {
+      const cam = camAt(keys, t);
+      assert.ok(cam.z * page.w >= f.view.w - 0.5, `the width is not filled at ${t.toFixed(1)} s`);
+      assert.ok(onPage(cam, page, f.view, f.focus), `view off the page at ${t.toFixed(1)} s: ${JSON.stringify(cam)}`);
+    }
+  }
+});
+
+test('cardEntry: the card is opaque from its first frame and settles within 0.32 s', () => {
+  // 15–17 Oct: a card fading in from transparent left the first frames after a cut empty or see-through.
+  for (const t of [0, 0.05, 0.1, 0.2, 0.32, 1]) assert.equal(cardEntry(t, 1).alpha, 1, `alpha at ${t}`);
+  assert.ok(cardEntry(0, 1).dy > 0, 'it rises into place');
+  assert.equal(cardEntry(0.32, 1).dy, 0);
+  assert.ok(cardEntry(0.1, 1).dy < cardEntry(0, 1).dy);
+});
+
+test('planCamera: a new card holds its first framing ~1 s before the camera moves (no zoom while it arrives)', () => {
+  // PLAYBOOK §20 (review 104): a camera that zoomed as a card entered cropped a wide headline before anyone read it.
+  const cases = [
+    [{ ...MARK_A, at: 0.4 }, { ...MARK_B, at: 3.0 }], // too early to move to: the card opens on it
+    [{ ...MARK_A, at: 1.2 }, MARK_B],
+    [{ ...MARK_A, at: 1.7 }, MARK_B], // just enough room: the move is squeezed, not started early
+    [MARK_A, MARK_B],
+    [],
+  ];
+  for (const marks of cases) {
+    const keys = planCamera({ page: PAGE, view: VIEW, focus: FOCUS, marks, duration: 7, lineH: 22 });
+    const c0 = camAt(keys, 0);
+    for (let t = 0; t <= 1.0; t += 0.05) {
+      const c = camAt(keys, t);
+      assert.ok(Math.abs(Math.log(c.z / c0.z)) < 0.015, `zoom changed at ${t.toFixed(2)} s (first mark at ${marks[0]?.at})`);
+      assert.ok(Math.hypot((c.cx - c0.cx) * c.z, (c.cy - c0.cy) * c.z) < 4, `camera panned at ${t.toFixed(2)} s (first mark at ${marks[0]?.at})`);
+    }
+    for (const m of marks) for (const r of m.rects) assert.ok(inside(camAt(keys, m.at), r), `line ${r} in view at ${m.at} s`);
+  }
+});
+
+test('cameraFacts: a view off the page is measured in screen px; the planned camera never leaves it', () => {
+  const ctx = { page: PAGE, view: VIEW, focus: FOCUS };
+  // Hand-made keys at z 1.2 (the 1008 px view shows 840 of the page's 900 px) that start against the left
+  // edge and drift 25 page px past it at 1 s: a 30 px white band on screen.
+  const bad = [{ t: 0, cx: 420, cy: 250, z: 1.2 }, { t: 1, cx: 395, cy: 250, z: 1.2 }, { t: 2, cx: 420, cy: 250, z: 1.2 }];
+  const f = cameraFacts(bad, ctx, 2);
+  assert.ok(Math.abs(f.offPagePx - 30) < 0.01, `band ${f.offPagePx}`);
+  assert.equal(f.offPageAt, 1);
+  assert.ok(f.firstMoveAt > 0 && f.firstMoveAt < 1);
+  const keys = planCamera({ page: PAGE, view: VIEW, focus: FOCUS, marks: [MARK_A, MARK_B], duration: 7, lineH: 22 });
+  const g = cameraFacts(keys, ctx, 7);
+  assert.ok(g.offPagePx <= 0.5, `planned camera off the page by ${g.offPagePx} px at ${g.offPageAt} s`);
+  assert.ok(g.firstMoveAt >= 1.0, `first move at ${g.firstMoveAt} s`);
+  const still = cameraFacts([{ t: 0, cx: 450, cy: 700, z: 1.2 }], ctx, 3);
+  assert.deepEqual(still, { offPagePx: 0, offPageAt: null, firstMoveAt: null });
 });
 
 test('planCamera: a line wider than the view is still shown whole (fit beats readability)', () => {

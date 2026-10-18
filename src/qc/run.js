@@ -13,6 +13,10 @@ import { rhythmCheck, spokenCheck } from './spoken.js';
 import { demoCheck } from './demo.js';
 import { creatorReviewChecks } from './creator-review.js';
 import { humanOnlyCheck, ownRecordedVoice } from './human-policy.js';
+import { criticChecks } from '../critic/index.js';
+import { decisionsOf } from '../content/story-plan.js';
+import { applyMutes, mutedChecks } from '../learning/rules.js';
+import { recordDelivery, syncLedger } from '../learning/ledger.js';
 
 /**
  * The render's file list with today's privacy ticks: the list was saved when the video was
@@ -69,7 +73,7 @@ export function humanChecks({ db, settings, pkg, render, recorded }) {
   if (rhythmed) out.push(rhythmed);
   const demo = demoCheck(pkg);
   if (demo) out.push(demo);
-  const timings = JSON.parse(render.timings_json ?? '{}');
+  const timings = parseJson(render.timings_json, {}) ?? {};
   if (timings.missingFacts?.length) {
     out.push({ id: 'facts.spoken', group: 'Accuracy', label: 'Sourced numbers said correctly', status: 'warn', detail: timings.missingFacts.map((m) => `scene ${m.scene + 1}: ${m.numbers.join(', ')} not heard`).join('; '), fix: 'Re-record that point saying the number exactly as the source gives it.' });
   }
@@ -96,6 +100,11 @@ export async function runQc({ db, settings, contentId, log = () => {}, recheck =
   }
   const evidence = evidenceByIds(db, evidenceIds);
   const checks = [...contentChecks(pkg, { settings, evidence }), ...(await renderChecks(withCurrentPrivacy(db, render), { settings }))];
+  // The critic: the finished video itself, measured (sound, cuts, changes of picture, page cards, cover).
+  // A clip joined line by line: its story is checked line by line against the script (and his decisions).
+  const joined = pkg.presenter?.assetId ? parseJson(db.get('SELECT meta_json FROM assets WHERE id = ?', pkg.presenter.assetId)?.meta_json, {})?.joinedFrom ?? null : null;
+  const story = joined?.engine === 'lines' ? { scenes: pkg.scenes, joined, decisions: decisionsOf(pkg.takePlan) } : null;
+  checks.push(...(await criticChecks({ render, timings: parseJson(render.timings_json, {}), story, log })));
   // A series name that promises a length ("30 Seconds", "Under a Minute") must be kept.
   const seriesName = pkg.topic.series;
   const promise = Number(seriesName.match(/(\d+)\s*sec/i)?.[1] ?? (/minute/i.test(seriesName) ? 60 : 0));
@@ -110,10 +119,23 @@ export async function runQc({ db, settings, contentId, log = () => {}, recheck =
   checks.push(...humanChecks({ db, settings, pkg, render, recorded }));
   const cost = db.get('SELECT ROUND(COALESCE(SUM(COALESCE(actual_usd, estimated_usd)), 0), 4) AS usd FROM cost_ledger WHERE content_id = ?', contentId).usd;
   checks.push({ id: 'cost.summary', group: 'Cost', label: 'Production cost so far', status: 'pass', detail: `$${Number(cost).toFixed(4)} (AI + paid voice; local voice and templates are free)`, fix: null });
-  const result = summarise(checks);
+  // His confirmed rules (src/learning/rules.js): a warning he always ticks is shown as noted. Never a protected
+  // check, a fail or a manual one.
+  const muted = mutedChecks(db);
+  const finalChecks = muted.size ? applyMutes(checks, muted) : checks;
+  const result = summarise(finalChecks);
   const id = newId('qc');
-  db.run('INSERT INTO qc_reports (id, content_id, version_id, render_id, result, checks_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', id, contentId, version.id, render.id, result, JSON.stringify(checks), nowIso());
-  const counts = ['fail', 'warn', 'manual'].map((s) => `${checks.filter((c) => c.status === s).length} ${s}`).join(', ');
+  db.run('INSERT INTO qc_reports (id, content_id, version_id, render_id, result, checks_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', id, contentId, version.id, render.id, result, JSON.stringify(finalChecks), nowIso());
+  const counts = ['fail', 'warn', 'manual'].map((s) => `${finalChecks.filter((c) => c.status === s).length} ${s}`).join(', ');
+  // The ledger: one delivery row per checked render (what the critic found, which rules were applied), and his words
+  // already in the app's tables brought in. Learning is never a reason for QC to fail.
+  try {
+    const critic = Object.fromEntries(finalChecks.filter((c) => c.group === 'Critic').map((c) => [c.id, c.status]));
+    recordDelivery(db, { contentId, versionId: version.id, renderId: render.id, result, counts: Object.fromEntries(['fail', 'warn', 'manual'].map((s) => [s, finalChecks.filter((c) => c.status === s).length])), critic: { ...critic, muted: [...muted.values()] } });
+    syncLedger(db);
+  } catch (err) {
+    log(`feedback ledger not updated (${String(err?.message ?? err).slice(0, 160)})`, null, 'warn');
+  }
   if (['rendered', 'review_required'].includes(item.state)) {
     transition(db, contentId, 'review_required', { reason: `QC ${result}: ${counts}` });
   }

@@ -196,4 +196,5 @@ test('renders a page clip for real: split under a photo, then full screen in a f
   assert.ok(t2.sfx >= 1, 'a whoosh as the page comes in');
   assert.ok(t2.pageSounds.keys >= 1 && t2.pageSounds.clicks >= 1, `typing ticks and clicks are heard (${JSON.stringify(t2.pageSounds)})`);
   assert.deepEqual(fs.readdirSync(r2.dir).filter((f) => /\.wav$|^page_\d+\.mp4$/.test(f)), [], 'its sound effects and page clips are cleaned up after the render');
+  assert.ok(fs.existsSync(path.join(r2.dir, 'voice_16k.flac')), 'the voice alone is kept for the critic');
 });

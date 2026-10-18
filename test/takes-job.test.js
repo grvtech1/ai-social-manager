@@ -32,7 +32,7 @@ function whisper(text, t0) {
 
 async function setup() {
   const db = freshDb();
-  const settings = settingsFor(db, { production: { voice: { provider: 'upload' } } });
+  const settings = settingsFor(db, { production: { voice: { provider: 'upload' } }, aiEdit: { engine: 'points' } });
   const item = createContentItem(db, { title: 'Takes', series: 'ai-in-30', pillar: 'news' });
   const base = packageFromIdea(getIdea('token-basics'), settings);
   const scenes = LINES.map((narration, i) => {
@@ -183,9 +183,9 @@ test('hearOnPc: the takes\' sound stays on this PC (Whisper) even when caption t
 });
 
 /** A video with a script and no recordings (no FFmpeg needed). */
-function scriptOnly() {
+function scriptOnly(engine = 'points') {
   const db = freshDb();
-  const settings = settingsFor(db, { production: { voice: { provider: 'upload' } } });
+  const settings = settingsFor(db, { production: { voice: { provider: 'upload' } }, aiEdit: { engine } });
   const item = createContentItem(db, { title: 'Takes', series: 'ai-in-30', pillar: 'news' });
   const base = packageFromIdea(getIdea('token-basics'), settings);
   const scenes = LINES.map((narration, i) => {

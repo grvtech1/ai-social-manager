@@ -696,4 +696,44 @@ CREATE INDEX idx_edit_decisions_kind ON edit_decisions(kind, created_at);
 ALTER TABLE image_posts ADD COLUMN template TEXT;
 `,
   },
+  {
+    version: 13,
+    name: 'learning loop: his feedback and the rules he confirms',
+    sql: `
+-- Every word he gives about a video (src/learning/ledger.js), sorted on this PC; never sent to any AI.
+CREATE TABLE feedback (
+  id TEXT PRIMARY KEY,
+  content_id TEXT,
+  version_id TEXT,
+  render_id TEXT,
+  source TEXT NOT NULL,
+  rating TEXT,
+  text TEXT,
+  tags_json TEXT NOT NULL DEFAULT '[]',
+  detail_json TEXT NOT NULL DEFAULT '{}',
+  dedupe_key TEXT UNIQUE,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX idx_feedback_content ON feedback(content_id, created_at);
+CREATE INDEX idx_feedback_source ON feedback(source, created_at);
+-- His own sorting of words the decoder did not know (a chip he picked), used first next time.
+CREATE TABLE feedback_phrases (
+  phrase TEXT PRIMARY KEY,
+  tag TEXT NOT NULL,
+  uses INTEGER NOT NULL DEFAULT 1,
+  updated_at TEXT NOT NULL
+);
+-- Rules from the closed list in src/learning/registry.js: suggested, confirmed by him, undone by him, expired.
+CREATE TABLE learned_rules (
+  key TEXT PRIMARY KEY,
+  status TEXT NOT NULL CHECK (status IN ('candidate', 'confirmed', 'refuted', 'expired')),
+  value_json TEXT NOT NULL DEFAULT 'null',
+  evidence_json TEXT NOT NULL DEFAULT '[]',
+  history_json TEXT NOT NULL DEFAULT '[]',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  expires_at TEXT
+);
+`,
+  },
 ];

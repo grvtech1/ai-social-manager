@@ -31,6 +31,7 @@ import { addDaysToDateStr, localDate, newId, nowIso, parseJson, safeFilename, sh
 import { parseTranscript } from '../media/transcript.js';
 import { FB_FILE } from '../media/fb-version.js';
 import { takeFramesDir } from '../media/take-frames.js';
+import { syncLedger } from '../learning/ledger.js';
 
 const ASSET_KINDS = {
   screenshot: { exts: ['.png', '.jpg', '.jpeg'], max: 15e6 },
@@ -212,6 +213,15 @@ export function registerContent(router, ctx) {
     const b = await readJson(req);
     ok(res, regenerate(db, id, b.stage, { instructions: b.instructions ? String(b.instructions).slice(0, 600) : null }));
   });
+  // His note or reason goes into the feedback ledger at once (src/learning/ledger.js); a failure there never
+  // undoes his approval or rejection.
+  const keepWords = () => {
+    try {
+      syncLedger(db);
+    } catch (err) {
+      ctx.log?.warn?.(`feedback ledger not updated: ${String(err?.message ?? err).slice(0, 160)}`);
+    }
+  };
   router.post('/api/content/:id/approve', async (req, res, { id }) => {
     const b = await readJson(req);
     const approval = await approve(db, id, { versionId: b.versionId, acknowledged: Array.isArray(b.acknowledged) ? b.acknowledged : [], reviewer: 'owner', note: b.note ? String(b.note).slice(0, 500) : null, minutesSpent: b.minutesSpent });
@@ -227,9 +237,14 @@ export function registerContent(router, ctx) {
       };
       updateSettings(db, { review }, 'owner');
     }
+    keepWords();
     ok(res, approval);
   });
-  router.post('/api/content/:id/reject', async (req, res, { id }) => ok(res, reject(db, id, { reason: (await readJson(req)).reason })));
+  router.post('/api/content/:id/reject', async (req, res, { id }) => {
+    const done = reject(db, id, { reason: (await readJson(req)).reason });
+    keepWords();
+    ok(res, done);
+  });
   router.post('/api/content/:id/cancel', (req, res, { id }) => {
     transition(db, id, 'cancelled', { reason: 'Cancelled by owner', actor: 'owner' });
     db.run("UPDATE calendar_slots SET content_id = NULL, status = 'planned' WHERE content_id = ?", id);

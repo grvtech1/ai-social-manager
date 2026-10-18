@@ -66,3 +66,23 @@ test('paused jobs resume on demand', () => {
   assert.equal(resumePaused(db, ['content.script']), 1);
   assert.equal(getJob(db, j.id).status, 'queued');
 });
+
+test('lease recovery: the job this app is running is never taken back; a job interrupted past its attempts stops', () => {
+  const db = freshDb();
+  // After a sleep the live job's lease looks expired; the worker says it is running it.
+  enqueue(db, { type: 'content.render', payload: { contentId: 'c1' }, maxAttempts: 2 });
+  const live = claimNext(db, 'this-app', 1000);
+  const r = recoverExpiredLeases(db, new Date(Date.now() + 5000), { exclude: [live.id] });
+  assert.equal(r.requeued, 0);
+  assert.equal(getJob(db, live.id).status, 'running', 'left to its worker');
+  // A job that ends the app on every start: re-queued while within its attempts (+1), then stopped.
+  enqueue(db, { type: 'takes.join', payload: { contentId: 'c2' }, maxAttempts: 1 });
+  const first = claimNext(db, 'old-process', 1000);
+  assert.equal(recoverExpiredLeases(db, new Date(Date.now() + 5000), { exclude: [live.id] }).requeued, 1, 'one more go after an interruption');
+  assert.equal(claimNext(db, 'old-process', 1000, new Date(Date.now() + 6000)).id, first.id);
+  const again = recoverExpiredLeases(db, new Date(Date.now() + 12000), { exclude: [live.id] });
+  assert.deepEqual([again.requeued, again.stopped], [0, 1]);
+  const stopped = getJob(db, first.id);
+  assert.equal(stopped.status, 'failed');
+  assert.match(stopped.last_error, /Interrupted 2 times/);
+});

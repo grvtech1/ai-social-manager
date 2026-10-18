@@ -38,12 +38,31 @@ export function fbParts(pkg, sceneTimings, total) {
   return { parts, seconds, sceneIds: cut.sceneIds, dropped: cut.dropped };
 }
 
-/** Make the Facebook version of a render: { file, seconds, sceneIds, dropped } or null when the video fits. */
+/**
+ * The points a Facebook cut leaves out, said so he can OK them (a story line is never dropped without
+ * asking): [{ sceneId, point (1-based, null if unknown), seconds (null if unknown), words (its first eight) }].
+ */
+export function droppedPoints(pkg, dropped, timings) {
+  const at = new Map((timings?.scenes ?? []).map((t) => [t.sceneId, t]));
+  return dropped.map((id) => {
+    const i = pkg.scenes.findIndex((s) => s.id === id);
+    const t = at.get(id);
+    const words = String(pkg.scenes[i]?.narration ?? '').split(/\s+/).filter(Boolean);
+    return {
+      sceneId: id,
+      point: i >= 0 ? i + 1 : null,
+      seconds: t ? Math.round((t.end - t.start) * 10) / 10 : null,
+      words: `${words.slice(0, 8).join(' ')}${words.length > 8 ? '…' : ''}`,
+    };
+  });
+}
+
+/** Make the Facebook version of a render: { file, seconds, sceneIds, dropped, droppedPoints } or null when the video fits. */
 export async function makeFbVersion({ pkg, render, timings, preset = 'veryfast' }) {
   const plan = fbParts(pkg, (timings.scenes ?? []).map((t) => ({ sceneId: t.sceneId, start: t.start, end: t.end })), render.duration_s);
   if (!plan) return null;
   const out = path.join(render.dir, FB_FILE);
   const joined = await joinTakes({ segments: plan.parts.map((p) => ({ file: render.video_path, in: p.start, out: p.end })), out, preset });
   if (!fs.existsSync(joined.file)) return null;
-  return { file: FB_FILE, seconds: joined.seconds, sceneIds: plan.sceneIds, dropped: plan.dropped };
+  return { file: FB_FILE, seconds: joined.seconds, sceneIds: plan.sceneIds, dropped: plan.dropped, droppedPoints: droppedPoints(pkg, plan.dropped, timings) };
 }

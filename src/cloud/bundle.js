@@ -89,14 +89,18 @@ export function versionForCloud(version) {
 /**
  * An asset's notes as the cloud render gets them: without his face through a take (`takeFace`) or
  * the names of the takes a joined clip was evened out against (`joinedFrom.matched`). The joins
- * themselves stay: the render's punch-in changes on them.
+ * themselves stay: the render's punch-in changes on them. A clip joined line by line keeps only what
+ * the render reads (where the picture cuts, where each line landed, his pace): never the words the
+ * edit cut out of his takes (a slip, an aside), which are not in the video.
  */
 export function metaForCloud(metaJson) {
   if (metaJson == null) return metaJson;
   const { takeFace: _face, ...meta } = parseJson(metaJson, {});
   if (meta.joinedFrom) {
     const { matched: _m, ...joined } = meta.joinedFrom;
-    meta.joinedFrom = joined;
+    meta.joinedFrom = joined.engine === 'lines'
+      ? { madeAt: joined.madeAt, engine: joined.engine, tight: joined.tight, speed: joined.speed, segments: joined.segments, cuts: joined.cuts, lines: (joined.lines ?? []).map(({ id, sceneId, start, end }) => ({ id, sceneId, start, end })) }
+      : joined;
   }
   return JSON.stringify(meta);
 }

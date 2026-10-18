@@ -69,3 +69,19 @@ test('a restore that cannot be applied is set aside; the app starts on its curre
   assert.ok(fs.readdirSync(paths.data).some((f) => f.startsWith('restore-failed-')), 'kept for a look');
   assert.match(errors[0][0], /restore was not applied/);
 });
+
+test('damaged rows: an unreadable script version says so plainly; unreadable QC checks count as no checks, never a clean report', async () => {
+  const { settingsFor } = await import('./helpers.js');
+  const { addVersion, createContentItem, getVersion, latestQc } = await import('../src/content/store.js');
+  const { packageFromIdea } = await import('../src/scripting/template.js');
+  const { getIdea } = await import('../src/research/ideas.js');
+  const { newId, nowIso } = await import('../src/core/util.js');
+  const db = freshDb();
+  const settings = settingsFor(db, {});
+  const item = createContentItem(db, { title: 'Damaged', series: 'ai-in-30', pillar: 'news' });
+  const v = addVersion(db, item.id, packageFromIdea(getIdea('token-basics'), settings), { createdBy: 'test' });
+  db.run("INSERT INTO qc_reports (id, content_id, version_id, render_id, result, checks_json, created_at) VALUES (?, ?, ?, ?, 'pass', ?, ?)", newId('qc'), item.id, v.id, 'rnd_x', '[{"id": "a"', nowIso());
+  assert.equal(latestQc(db, v.id), null, 'unreadable checks: as if QC never ran');
+  db.run('UPDATE content_versions SET package_json = ? WHERE id = ?', '{"scenes": [', v.id);
+  assert.throws(() => getVersion(db, v.id), (err) => err.code === 'conflict' && /cannot be read/.test(err.message));
+});

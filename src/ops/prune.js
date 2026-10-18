@@ -7,6 +7,7 @@ import path from 'node:path';
 import { paths } from '../config.js';
 import { nowIso } from '../core/util.js';
 import { MissingRequirementError } from '../core/errors.js';
+import { dropIntermediates } from '../media/render-files.js';
 
 function dirSize(dir) {
   let total = 0;
@@ -14,6 +15,24 @@ function dirSize(dir) {
     if (f.isFile()) total += fs.statSync(path.join(f.parentPath ?? f.path, f.name)).size;
   }
   return total;
+}
+
+/**
+ * Renders still marked as running when the app starts were interrupted (a crash, a forced stop, a lost lease): they
+ * are marked failed and their working files are cleared, so the folder no longer counts as in use for ever.
+ * Returns how many.
+ */
+export function markInterruptedRenders(db, { now = new Date() } = {}) {
+  const stale = db.all("SELECT id, dir, status FROM renders WHERE status IN ('running', 'previewing')");
+  for (const r of stale) {
+    db.run('UPDATE renders SET status = ?, error = ?, finished_at = ? WHERE id = ?', r.status === 'previewing' ? 'preview_failed' : 'failed', 'Interrupted: the app stopped while it rendered', now.toISOString(), r.id);
+    try {
+      dropIntermediates(r.dir, { keepText: true });
+    } catch {
+      // the next prune removes the folder anyway
+    }
+  }
+  return stale.length;
 }
 
 export function pruneRenders(db, { olderThanDays, now = new Date(), dryRun = false }) {

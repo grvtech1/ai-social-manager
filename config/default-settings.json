@@ -40,7 +40,7 @@
     "ideasPerDay": 1,
     "durationTargetSeconds": 40,
     "durationMinSeconds": 20,
-    "durationMaxSeconds": 60,
+    "durationMaxSeconds": 88,
     "wordsPerSecond": 2.5,
     "voice": {
       "provider": "kokoro",
@@ -328,7 +328,12 @@
     "template": "auto"
   },
   "aiEdit": {
-    "ai": "free"
+    "ai": "free",
+    "engine": "lines",
+    "gapSeconds": 0.24,
+    "pointGapSeconds": 0.3,
+    "speed": 1,
+    "pauseScale": 1
   },
   "presenter": {
     "defaultMode": "none",
@@ -338,6 +343,7 @@
     "speakingIndicator": true,
     "jumpZoom": true,
     "cameraLayout": "face",
+    "splitOrder": "faceTop",
     "background": "original"
   },
   "stock": {

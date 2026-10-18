@@ -29,8 +29,18 @@ function fixedRecording(db, pkg, contentId) {
   return db.get("SELECT id FROM assets WHERE content_id = ? AND kind = 'audio_narration' LIMIT 1", contentId) ? 'your recorded voice' : null;
 }
 
-/** The takes plan with its points in the script's order, without points the script no longer has. */
-const planFor = (plan, scenes) => (plan ? { ...plan, points: scenes.map((s) => plan.points.find((p) => p.sceneId === s.id)).filter(Boolean) } : plan);
+/**
+ * The takes plan with its points in the script's order, without points the script no longer has. A lines plan
+ * keeps its lines in the new order too; its pieces are cut again at the next join (neighbours may have changed).
+ */
+const planFor = (plan, scenes) => {
+  if (!plan) return plan;
+  const points = scenes.map((s) => plan.points.find((p) => p.sceneId === s.id)).filter(Boolean);
+  if (!plan.lines) return { ...plan, points };
+  const lines = scenes.flatMap((s) => plan.lines.filter((l) => l.sceneId === s.id));
+  const kept = new Set(lines.map((l) => l.id));
+  return { ...plan, points, lines, pieces: (plan.pieces ?? []).filter((p) => p.lineIds.every((id) => kept.has(id))), leftOut: (plan.leftOut ?? []).filter((x) => kept.has(x.lineId)) };
+};
 
 /** The storyboard with its entries in the script's order, without points the script no longer has. */
 const storyboardFor = (sb, scenes) => (sb ? { ...sb, scenes: scenes.map((s) => sb.scenes.find((x) => x.sceneId === s.id)).filter(Boolean) } : sb);

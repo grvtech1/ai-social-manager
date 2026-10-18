@@ -218,6 +218,11 @@
 .take-point { display: grid; grid-template-columns: 54px minmax(0, 1fr); gap: 12px; align-items: start; }
 .take-thumb { width: 54px; height: 96px; object-fit: cover; border-radius: 6px; background: var(--grid); display: block; }
 .take-play { width: 100%; max-width: 240px; max-height: 300px; border-radius: 8px; background: #000; display: block; margin: 8px 0; }
+/* The story screen (lines engine): each line kept or in no take, its take and time, a decision for a missing one. */
+.story-lines { list-style: none; margin: 6px 0; padding: 0; display: grid; gap: 8px; }
+.story-line { display: grid; gap: 4px; justify-items: start; padding: 6px 0; border-top: 1px dashed var(--grid); }
+.story-line:first-child { border-top: 0; }
+.story-text { font-size: 0.95rem; line-height: 1.4; }
 .take-words { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; font-size: var(--text-sm); }
 .take-alts { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 6px; margin-top: 8px; }
 .take-alt { display: flex; gap: 8px; align-items: center; flex: none; padding: 6px 8px; border: 1px solid var(--grid); border-radius: var(--radius); background: var(--surface-2); font-size: var(--text-xs); }

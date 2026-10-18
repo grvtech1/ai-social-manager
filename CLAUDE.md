@@ -44,7 +44,11 @@ Skills follow this section. Dated incidents and old settings are evidence in `kn
 - Keep anything needed later outside the session's temporary folder: it was cleared once.
 
 ### Look
-- His face, skin, hair, eyes, mouth and hands stay the original pixels: no regrade, denoise, upscale or face restoration.
+- His face, skin, hair, eyes, mouth and hands stay his own: no face restoration, upscale, generation or reshaping.
+- **Light polish is allowed** (his decision, 18 Oct 2026, after asking on 101 for "colour polish, sharper, less noise"):
+  a brightness/exposure lift, sharpening, a light denoise, a touch of warmth, and removing the glare of a screen in his glasses.
+  - It never changes his features. In the app it will be a per-video switch, on by default for videos made from his camera takes (the face job, docs/EDIT-V2.md Phase 3); until then it is done outside the app.
+  - Reviews 101–104 used exactly this (AI-PopUp-work/edit-oct17/v104/polish104.py: gamma lift, a touch warmer, unsharp mask, glasses glare); that is the reference.
 - The studio background and a T-shirt recolour are **candidate edits**.
   - Each needs source-based edge checks (hair, ears, glasses, collar, fingers).
   - When a composite fails, his original room is the fallback.
@@ -79,7 +83,9 @@ Skills follow this section. Dated incidents and old settings are evidence in `kn
 These are from the creator's own words; add only confirmed ones.
 - **Scripts.** Spoken Hinglish. Every line ends on the verb (…hai, …karo, …milega) and is 6–14 words. Cut a point, never the grammar. QC check: `writing.spoken`.
 - **Screen content.** Do not show text that just repeats the narration. Show the real thing: screen recordings, numbers, steps.
-- **Layout.** Face full frame for talking. Split (face on top, real demo below) for tutorials, with a full-screen demo cutaway when text would be too small.
+- **Layout.** Face full frame for talking. Split for tutorials and proof, with a full-screen cutaway when text would be too small.
+  - Each point: his face, half screen or full screen (Studio → AI Edit). Each video: on a half screen, his face on top or the clip on top (18 Oct 2026, his choice per video; Setup holds the default).
+  - The clip on top keeps a page or headline clear of the caption and buttons the platforms draw over the bottom quarter; his face below stays above that line.
 - **AI B-roll (2026-10-06).** A realistic AI clip in the lower half, matching what he is saying on that point, with his face on top.
   - It must be LITERAL. No literal shot means no B-roll: his face with word pop-ups. See the `broll-shots` skill.
   - Clips are made in Veo with a 16:9 prompt (`src/content/veo-prompt.js`), always tagged "AI-generated", shown whole (the Veo watermark stays).
@@ -121,6 +127,8 @@ Implemented in `src/media/`.
 - **Checklists.** Pop-up checklist lines shrink to fit the width (`beats.js`).
 - **Black bars.** A phone-as-webcam recording is auto-cropped (`active-area.js`); advise recording in the phone camera app instead.
 - **Sound.** A soft pop on each pop-up, a whoosh on cards and split points, music ducked when used.
+- **His takes, line by line** (`src/edit/`, `src/content/story-plan.js`; docs/EDIT-V2.md Phase 2). Each script line from its best telling, cut on his voice: a slip, a hesitation and a long pause go (face: over 0.8 s kept 0.3 s; B-roll: over 0.36 s kept 0.22 s), his last word keeps its decay, the pause between pieces is his own room. A line in no take is never dropped without his OK (the story screen holds the join). Local only: no AI reads his takes there.
+- **Clocks.** A phone starts a take's sound 0.12–0.15 s after its picture. Transcripts are on the file's clock (`clock: 'file'`); an older one is moved by `takeLook.offset` before any cut.
 
 ## Recording advice for the creator
 - Use the phone's own camera app: portrait, 1080p, 30 fps (a fixed frame rate if the app offers it).

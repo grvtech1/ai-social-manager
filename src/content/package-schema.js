@@ -145,9 +145,34 @@ const saidSchema = z.object({
   // Where this PC measured his face: the share of the attempt with his eyes on the lens, and shut.
   onLens: z.number().min(0).max(1).optional(), shut: z.number().min(0).max(1).optional(),
 });
+// The lines engine (src/content/story-plan.js): each script line kept from its best telling (take, seconds on its
+// transcript's clock) or missing — a missing line waits for his decision ('leave': he leaves it out) —, the pieces
+// to cut (neighbouring lines of one take; what to cut out of them and why) and the tellings left out, with why.
+const storyLineSchema = z.object({
+  id: z.string().max(60),
+  sceneId: z.string().max(40),
+  text: z.string().max(400),
+  status: z.enum(['kept', 'missing']),
+  takeId: z.string().max(60).optional(),
+  start: z.number().min(0).optional(),
+  end: z.number().min(0).optional(),
+  coverage: z.number().min(0).max(1).optional(),
+  why: z.string().max(200),
+  decision: z.enum(['leave']).optional(),
+});
+const cutoutSchema = z.object({
+  start: z.number().min(0), end: z.number().min(0), text: z.string().max(200), why: z.string().max(60),
+  alt: z.object({ start: z.number().min(0), end: z.number().min(0), text: z.string().max(200) }).optional(),
+});
 export const takePlanSchema = z.object({
   madeAt: z.string().max(40),
   by: z.string().max(120),
+  engine: z.enum(['points', 'lines']).optional(),
+  // His pace for this video's join (1 = as recorded, up to 1.05); omitted = Setup's.
+  speed: z.number().min(1).max(1.05).optional(),
+  lines: z.array(storyLineSchema).max(200).optional(),
+  pieces: z.array(z.object({ takeId: z.string().max(60), start: z.number().min(0), end: z.number().min(0), lineIds: z.array(z.string().max(60)).max(100), cutouts: z.array(cutoutSchema).max(30) })).max(120).optional(),
+  leftOut: z.array(z.object({ lineId: z.string().max(60), takeId: z.string().max(60), start: z.number().min(0), end: z.number().min(0), why: z.string().max(60) })).max(200).optional(),
   points: z.array(z.object({
     sceneId: z.string().max(40),
     takeId: z.string().max(60).nullable(),
@@ -273,6 +298,9 @@ export const presenterSchema = z.object({
   // format behind the biggest creator reels); "split" = presenter on top, visuals below.
   // Omitted = the default in Setup → Presenter.
   layout: z.enum(['face', 'split']).optional(),
+  // A point on half the screen: "faceTop" = you on top, its clip below; "clipTop" = the clip on top (in the clear
+  // band under the platform's top icons), you below. Omitted = the default in Setup → Presenter.
+  splitOrder: z.enum(['faceTop', 'clipTop']).optional(),
   // Camera clips: the room as recorded, or you cut out and placed in a designed studio.
   background: z.enum(['original', 'studio']).optional(),
   studioGrade: z.enum(STUDIO_GRADE_NAMES).optional(),
@@ -280,6 +308,7 @@ export const presenterSchema = z.object({
   backdrop: z.object({ assetId: z.string().max(60) }).optional(),
 });
 export const PRESENTER_LAYOUTS = ['face', 'split'];
+export const SPLIT_ORDERS = ['faceTop', 'clipTop'];
 
 export const sourceSchema = z.object({
   id: z.string().regex(/^s\d{1,2}$/),

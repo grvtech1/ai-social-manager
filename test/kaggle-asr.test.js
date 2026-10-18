@@ -73,13 +73,13 @@ test('promptOf: at most 600 characters, never through the middle of an emoji', (
   assert.equal(promptOf(null), '');
 });
 
-test('silenceFilter and soundArgs: the parts he left out are silenced; nothing else changes the sound', () => {
+test('silenceFilter and soundArgs: the sound put on the picture clock, the parts he left out silenced; nothing else changes it', () => {
   assert.equal(silenceFilter([]), null);
   assert.equal(silenceFilter([{ from: 2, to: 1 }, { from: Number.NaN, to: 3 }, { from: 0, to: Infinity }]), null, 'only real, forward ranges');
   assert.equal(silenceFilter([{ from: 1, to: 2.5 }, { from: 4, to: 5 }]), "volume=enable='between(t,1.000,2.500)':volume=0,volume=enable='between(t,4.000,5.000)':volume=0");
-  assert.deepEqual(soundArgs('in.mp4', 'out.flac'), ['-y', '-v', 'error', '-i', 'in.mp4', '-vn', '-af', 'aresample=async=1', '-ac', '1', '-ar', '16000', 'out.flac']);
+  assert.deepEqual(soundArgs('in.mp4', 'out.flac'), ['-y', '-v', 'error', '-i', 'in.mp4', '-vn', '-af', 'aresample=async=1:first_pts=0', '-ac', '1', '-ar', '16000', 'out.flac']);
   const args = soundArgs('in.mp4', 'out.flac', [{ from: 1, to: 2 }]);
-  assert.equal(args[args.indexOf('-af') + 1], "aresample=async=1,volume=enable='between(t,1.000,2.000)':volume=0", 'gaps filled first, then the part left out silenced');
+  assert.equal(args[args.indexOf('-af') + 1], "aresample=async=1:first_pts=0,volume=enable='between(t,1.000,2.000)':volume=0", 'its start padded and gaps filled first, then the part left out silenced');
   assert.ok(args.includes('-vn'), 'never the picture');
 });
 

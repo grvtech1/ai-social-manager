@@ -3,7 +3,7 @@
 // already has are accepted.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { dropRuns, excludeRanges, switchAttempt } from '../src/web/api-takes.js';
+import { decideLine, dropRuns, excludeRanges, paceOf, switchAttempt } from '../src/web/api-takes.js';
 
 const RUN_A = { start: 2.1, end: 3.4, text: 'maine khud dekha' };
 const RUN_B = { start: 4.0, end: 5.2, text: 'sach mein' };
@@ -36,4 +36,28 @@ test('dropRuns: the runs named go, the rest stay; a run the point does not have 
   assert.deepEqual([next.added, next.drop], [[RUN_B], [RUN_A]]);
   assert.deepEqual(dropRuns(POINT, []).drop, [], 'keep everything');
   assert.throws(() => dropRuns(POINT, [{ start: 9, end: 9.5 }]), /not a part he added/);
+});
+
+const LINES_PLAN = {
+  engine: 'lines', madeAt: 'x', by: 'lines', points: [],
+  lines: [{ id: 'hook:1', sceneId: 'hook', text: 'AI ne police ko tip di.', status: 'kept', takeId: 'ast_a', start: 1, end: 3, coverage: 1, why: 'the only telling' },
+    { id: 'cta:1', sceneId: 'cta', text: 'Comment mein batao.', status: 'missing', why: 'not said in any take' }],
+  pieces: [], leftOut: [],
+};
+
+test('decideLine: only a line in no take takes a decision — left out, or back to waiting; a points plan is refused', () => {
+  const left = decideLine(LINES_PLAN, 'cta:1', 'leave');
+  assert.equal(left.lines[1].decision, 'leave');
+  assert.equal(LINES_PLAN.lines[1].decision, undefined, 'the plan itself is not changed');
+  assert.equal('decision' in decideLine(left, 'cta:1', null).lines[1], false, 'waiting again: no decision kept');
+  assert.throws(() => decideLine(LINES_PLAN, 'hook:1', 'leave'), /only a line no take holds/);
+  assert.throws(() => decideLine(LINES_PLAN, 'nope:1', 'leave'), /Line/);
+  assert.throws(() => decideLine(LINES_PLAN, 'cta:1', 'drop-it'), /left out/);
+  assert.throws(() => decideLine({ ...LINES_PLAN, engine: undefined }, 'cta:1', 'leave'), /point by point/);
+});
+
+test('paceOf: from 1 (as recorded) to 1.05, two decimals; anything else refused', () => {
+  assert.equal(paceOf({ speed: '1.03' }), 1.03);
+  assert.equal(paceOf({ speed: 1.0449 }), 1.04);
+  for (const bad of [0.9, 1.06, 'fast', null, Infinity]) assert.throws(() => paceOf({ speed: bad }), /from 1/, String(bad));
 });

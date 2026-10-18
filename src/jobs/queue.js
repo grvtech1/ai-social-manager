@@ -108,11 +108,26 @@ export function fail(db, jobId, error, { retryable = false, paused = false } = {
  * Called at start-up and periodically. A 'running' job whose lease expired was interrupted
  * (crash, sleep, kill). Idempotent jobs are re-queued; non-idempotent ones are failed and
  * returned so the caller can start remote-state reconciliation instead of a blind retry.
+ * `exclude`: the jobs this app's worker is running right now (after the PC slept, their lease
+ * looks expired until the next heartbeat; they are alive). A job interrupted more often than
+ * its attempts allow plus one is failed, not re-queued: a job that ends the app would
+ * otherwise run again on every start.
  */
-export function recoverExpiredLeases(db, now = new Date()) {
-  const stale = db.all("SELECT * FROM jobs WHERE status = 'running' AND lease_expires_at < ?", now.toISOString());
+export function recoverExpiredLeases(db, now = new Date(), { exclude = [] } = {}) {
+  const live = new Set(exclude);
+  const stale = db.all("SELECT * FROM jobs WHERE status = 'running' AND lease_expires_at < ?", now.toISOString()).filter((j) => !live.has(j.id));
   const needsReconciliation = [];
+  let stopped = 0;
   for (const job of stale) {
+    if (!NON_IDEMPOTENT.has(job.type) && job.attempts > Math.max(1, job.max_attempts)) {
+      db.run(
+        "UPDATE jobs SET status = 'failed', last_error = ?, lease_owner = NULL, lease_expires_at = NULL, finished_at = ?, updated_at = ? WHERE id = ?",
+        `Interrupted ${job.attempts} times (the app stopped while it ran); not started again: start it from the job when ready`, now.toISOString(), now.toISOString(), job.id
+      );
+      addEvent(db, job.id, 'warn', `interrupted again after ${job.attempts} attempts — stopped, not re-queued`);
+      stopped += 1;
+      continue;
+    }
     if (NON_IDEMPOTENT.has(job.type)) {
       db.run(
         "UPDATE jobs SET status = 'failed', last_error = 'Interrupted mid-run; remote state must be reconciled before any retry', lease_owner = NULL, lease_expires_at = NULL, finished_at = ?, updated_at = ? WHERE id = ?",
@@ -125,7 +140,7 @@ export function recoverExpiredLeases(db, now = new Date()) {
       addEvent(db, job.id, 'warn', 'interrupted (lease expired) — re-queued');
     }
   }
-  return { requeued: stale.length - needsReconciliation.length, needsReconciliation };
+  return { requeued: stale.length - needsReconciliation.length - stopped, stopped, needsReconciliation };
 }
 
 export function cancelJob(db, jobId) {

@@ -1,4 +1,4 @@
-// Browser smoke check of Studio → AI Edit → Takes in a real (headless) Edge: a throw-away app
+// Browser smoke check of Studio → AI Edit → Takes (the points engine; the lines engine: story-ui.mjs) in a real (headless) Edge: a throw-away app
 // server and data folder, a script, two synthetic takes with transcripts already saved (no Kaggle,
 // no AI key), then: the takes listed, the best takes chosen (each point's badges and the Record
 // again list), a point switched to another attempt, a chat change, the join, a transcription
@@ -28,7 +28,7 @@ const { newId, nowIso } = await mod('src/core/util.js');
 
 const port = 21000 + Math.floor(Math.random() * 400) * 2;
 const base = `http://127.0.0.1:${port}`;
-const server = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'src/server.js'], { cwd: app, env: { ...process.env, ASM_PORT: String(port), ASM_SHARE_PORT: String(port + 1), ASM_DATA_DIR: dataDir, ASM_DISABLE_WHISPER: '1', ASM_NO_MODEL_DOWNLOADS: '1' }, stdio: 'ignore' });
+const server = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'src/server.js'], { cwd: app, env: { ...process.env, ASM_PORT: String(port), ASM_SHARE_PORT: String(port + 1), ASM_DATA_DIR: dataDir, ASM_DISABLE_WHISPER: '1', ASM_NO_MODEL_DOWNLOADS: '1', ASM_MIN_FREE_BYTES: String(300e6) }, stdio: 'ignore' });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let browser = null;
 const errors = [];
@@ -49,7 +49,7 @@ try {
   }
   const key = fs.readFileSync(path.join(dataDir, 'session.key'), 'utf8').trim();
   const db = openDatabase(path.join(dataDir, 'app.db'));
-  updateSettings(db, { production: { voice: { provider: 'upload' } } });
+  updateSettings(db, { production: { voice: { provider: 'upload' } }, aiEdit: { engine: 'points' } });
   const settings = getSettings(db);
   const item = createContentItem(db, { title: 'Takes smoke', series: 'ai-in-30', pillar: 'news' });
   const b = packageFromIdea(getIdea('token-basics'), settings);

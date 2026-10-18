@@ -11,6 +11,7 @@ import { recordingCard, recordingCardMarkdown } from '../scripting/recording-car
 import { enqueue } from '../jobs/queue.js';
 import { CHAT_MAX, quickLayout } from '../content/edit-chat.js';
 import { movePoint, removePoint } from '../content/point-order.js';
+import { setSplitOrder } from '../content/presenter-actions.js';
 import { latestPreview, previewAllowed } from '../content/preview-job.js';
 import { conflict, invalid } from '../core/errors.js';
 import { parseJson } from '../core/util.js';
@@ -52,6 +53,8 @@ export function registerStoryboard(router, ctx) {
     ok(res, {
       storyboard: pkg.storyboard ? { madeAt: pkg.storyboard.madeAt, by: pkg.storyboard.by, approvedAt: pkg.storyboard.approvedAt } : null,
       points: pkg.scenes.map((s, i) => pointView(db, pkg, s, i)),
+      // Half-screen points: which half he takes (this video's choice, else Setup's), and whether it is this video's own.
+      splitOrder: { now: pkg.presenter?.splitOrder ?? settings.presenter.splitOrder, own: Boolean(pkg.presenter?.splitOrder), presenter: pkg.presenter?.mode ?? 'none' },
       facts: { claims: claimProof(pkg, byId), dates: dateConflicts(pkg, byId), quotes: quoteCardProof(pkg, byId) },
       claims: pkg.claims.map((c) => ({ id: c.id, text: c.text, type: c.type })),
       fbCut: planFbCut(pkg),
@@ -83,6 +86,11 @@ export function registerStoryboard(router, ctx) {
   router.put('/api/content/:id/storyboard/:sceneId/layout', async (req, res, { id, sceneId }) => {
     const b = await readJson(req);
     ok(res, await quickLayout({ db, settings: getSettings(), contentId: id, sceneId, layout: String(b.layout ?? '') }));
+  });
+  // Which half he takes on the half-screen points of this video (18 Oct): you on top, or the clip on top.
+  router.put('/api/content/:id/split-order', async (req, res, { id }) => {
+    const b = await readJson(req);
+    ok(res, setSplitOrder(db, getSettings(), id, String(b.order ?? '')));
   });
   router.post('/api/content/:id/points/:sceneId/move', async (req, res, { id, sceneId }) => {
     const b = await readJson(req);

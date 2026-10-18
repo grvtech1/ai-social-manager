@@ -74,7 +74,9 @@ function letters(word) {
 export function romaniseToken(token) {
   const t = String(token ?? '');
   if (!DEVANAGARI.test(t)) return t;
-  const m = t.match(/^([^ऀ-ॿ]*)([ऀ-ॿ‌‍]+)([^ऀ-ॿ]*)$/);
+  // The outer groups exclude the joiners (U+200C/U+200D) too: when both sides could take them, a long run of joiners
+  // backtracked for seconds (security review, 18 Oct). A word that does not match goes letter by letter below.
+  const m = t.match(/^([^\u0900-\u097F\u200C\u200D]*)([\u0900-\u097F\u200C\u200D]+)([^\u0900-\u097F\u200C\u200D]*)$/);
   if (!m) return [...t].map((c) => (DEVANAGARI.test(c) ? letters(c) : c)).join('');
   const [, pre, word, post] = m;
   return `${pre}${WORDS[word.normalize('NFC')] ?? letters(word)}${post}`;

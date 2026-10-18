@@ -99,6 +99,15 @@ function fbHtml(sb) {
 
 // Where a point plays: your face always; half or full screen when it has a page or a card.
 const LAYOUTS = [['face', 'Your face'], ['half', 'Half'], ['full', 'Full']];
+// On a half screen, which half you take (the whole video). 18 Oct: his choice per video.
+const SPLIT_ORDERS = [['faceTop', 'You on top'], ['clipTop', 'Clip on top']];
+
+function splitOrderHtml(sb, running) {
+  const so = sb.splitOrder;
+  if (!so || so.presenter === 'none') return '';
+  return html`<div class="ae-row sb-split"><span class="lbl">Half screen</span><span class="seg" role="group" aria-label="Which half you take on half-screen points">${SPLIT_ORDERS.map(([k, label]) => html`<button type="button" data-split-order="${k}" aria-pressed="${String(so.now === k)}" ${so.now === k || running ? 'disabled' : ''}>${label}</button>`)}</span>
+    <span class="small muted">${so.own ? 'this video' : 'the Setup default'} · clip on top keeps a page or headline clear of the platform's caption and buttons, which cover the bottom of the screen</span></div>`;
+}
 
 /** Earlier / later / take it out (the hook stays first, a closing call to action last, three points at least). */
 function moveTools(p, running, count, lastIsCta) {
@@ -209,6 +218,7 @@ export async function mountAiEdit(body, d, refresh, stillShown = () => true) {
       ${sb.job?.status === 'failed' ? html`<div class="alert danger small"><span>The last storyboard failed: ${sb.job.error}</span></div>` : ''}
       ${unchecked.length ? html`<div class="alert warn small"><span>Look over ${unchecked.length === 1 ? 'the captured page' : `the ${unchecked.length} captured pages`} before approving: no private person's name, email, phone number or face may be readable (the app hides the ones it finds; it can miss some).</span></div>` : ''}
       ${sb.points.some((p) => p.kind === 'quote') ? html`<p class="small muted">Read each quote card too: it shows a source's words as they are (no private person's name, email or phone number may be in them).</p>` : ''}
+      ${splitOrderHtml(sb, running)}
       <div class="sb-list">${sb.points.map((p) => pointHtml(p, running, sb.points.length, sb.points.at(-1)?.role === 'cta'))}</div>
       <div class="ae-chat"><h4>Change it in words</h4>
         <p class="small muted">"point 3 full screen", "point 2 pe sirf mera chehra", "point 4 dobara" work without any AI; anything else goes to the free Gemini. Only the storyboard changes, never what you say.</p>
@@ -275,6 +285,13 @@ export async function mountAiEdit(body, d, refresh, stillShown = () => true) {
     b.onclick = () => act(b, async () => {
       const r = await api('PUT', `/api/content/${id}/storyboard/${b.dataset.layout}/layout`, { layout: b.dataset.to });
       said(r, `Point ${r.changed.join(', ')}: ${b.textContent.toLowerCase()}`);
+      await refresh();
+    });
+  });
+  body.querySelectorAll('[data-split-order]').forEach((b) => {
+    b.onclick = () => act(b, async () => {
+      const top = b.dataset.splitOrder === 'clipTop';
+      said(await api('PUT', `/api/content/${id}/split-order`, { order: b.dataset.splitOrder }), top ? 'Half screen: the clip on top, you below' : 'Half screen: you on top, the clip below');
       await refresh();
     });
   });

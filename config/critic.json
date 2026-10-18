@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "about": "Limits of the critic (src/critic): checks of the finished video, run with QC. A fail blocks approval, so only a measured, unambiguous problem fails; the rest warn and need his tick. Each limit says what set it.",
+  "loudness": {
+    "targetLufs": -14,
+    "failOffLu": 2,
+    "failTruePeakDb": -0.5,
+    "warnBalanceDb": 1.5,
+    "why": "Platforms play at about -14 LUFS. The 17 Oct stereo copy of 104 measured -11.4 LUFS (a full-level voice in both sides) and must fail; the app's own mix settles at -14 +-0.5 and caps true peaks at -1 dBTP."
+  },
+  "wordEnds": {
+    "frameMs": 10,
+    "warnMs": 30,
+    "floorAboveDb": 12,
+    "belowSpeechDb": 18,
+    "why": "A cut made in a pause has quiet just before it; speech running right up to the cut for 30 ms or more means a word was cut (102: the clipped last 'ko'). Warn only: breath and music can look like speech."
+  },
+  "transitions": {
+    "half": 5,
+    "minChange": 40,
+    "against": 3,
+    "minFrames": 5,
+    "minShare": 0.06,
+    "minRunFrames": 3,
+    "emptyStd": 4,
+    "busyStd": 12,
+    "why": "A double exposure: 6 % of the frame or more fading one way, slowly (10 % to 90 % of the change over 5 frames or more), for 3 frames running. 102 at 39.2 s (the timeline rising in over the Fox card, ~10 frames) must be found; a card's own 0.18 s fade (about 4 frames), camera moves and slides must not. A near-uniform frame right after a cut, between two busy ones, is an empty frame (PLAYBOOK section 20)."
+  },
+  "broll": {
+    "failOffPagePx": 2,
+    "warnFirstMoveS": 0.9,
+    "why": "Measured by the page engine itself on every frame (page-motion.js cameraFacts): any white band beside a page fails (102); a camera that moves within 0.9 s of a card arriving crops the headline before it is read (104)."
+  },
+  "story": {
+    "minSpeechShare": 0.3,
+    "why": "A line joined from his takes holds his voice for most of its span (104: 60 to 90 %); under 30 % means the join put something else there. A script line neither in the clip nor left out by him fails: a story line is never dropped without his OK (102 lost the murder case and the tip form)."
+  },
+  "cover": {
+    "warnEyesOpen": 0.21,
+    "why": "Lid gap over eye width, as the cover picker measures it (scripts/creator/look/thumb_frames.py). On 104 a blink measured 0.11, open eyes 0.27 and its covers 0.30 to 0.34, so a cover under 0.21 warns."
+  }
+}

@@ -54,13 +54,17 @@ export function silenceFilter(exclude = []) {
   return ranges.length ? ranges.map((r) => `volume=enable='between(t,${r.from.toFixed(3)},${r.to.toFixed(3)})':volume=0`).join(',') : null;
 }
 
+// Transcripts made from soundArgs() are on the take file's clock (the picture's): saved with this tag. Older ones,
+// without it, run as many seconds early as the take's sound starts after its picture (0.12–0.15 s on his phone).
+export const TRANSCRIPT_CLOCK = 'file';
+
 /**
- * A take's sound as 16 kHz mono: FFmpeg arguments. Gaps in its timestamps are filled with silence
- * (the words' times then match the picture's), and the parts he left out are silenced.
+ * A take's sound as 16 kHz mono: FFmpeg arguments. The sound's own start offset is padded with silence and gaps
+ * in its timestamps are filled (the words' times then match the picture's), and the parts he left out are silenced.
  */
 export const soundArgs = (input, out, exclude = []) => {
   const quiet = silenceFilter(exclude);
-  return ['-y', '-v', 'error', '-i', input, '-vn', '-af', ['aresample=async=1', ...(quiet ? [quiet] : [])].join(','), '-ac', '1', '-ar', '16000', out];
+  return ['-y', '-v', 'error', '-i', input, '-vn', '-af', ['aresample=async=1:first_pts=0', ...(quiet ? [quiet] : [])].join(','), '-ac', '1', '-ar', '16000', out];
 };
 
 /**

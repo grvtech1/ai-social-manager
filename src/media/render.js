@@ -8,7 +8,7 @@ import { conflict, MissingRequirementError } from '../core/errors.js';
 import { currentVersion, getItem } from '../content/store.js';
 import { transition } from '../content/states.js';
 import { renderFingerprintInput } from '../content/package-schema.js';
-import { coverFaceSvg, coverSplitSvg, coverSvg, FACE_FULL_AT, faceFrame, facePlacement, floatingCardSvg, hookBoxSvg, layoutFrame, sceneSvg, splitFrame, svgToPng, VIDEO_CANVAS } from './slides.js';
+import { coverFaceSvg, coverSplitSvg, coverSvg, FACE_FULL_AT, faceFrame, facePlacement, floatingCardSvg, hookBoxSvg, layoutFrame, sceneSvg, splitFrame, svgToPng, svgToPngAsync, VIDEO_CANVAS } from './slides.js';
 import { buildAss, captionKeyTerms, chunkNarration, cueFitter, expandWords, lineFitter, mergeShortCues, sentenceCues, spokenSentenceCues, timeChunks, toSrt, toVtt, wordTimedCues } from './captions.js';
 import { composeFace, displaySize, encodeGapClip, encodePresenter, encodeStockClip, JUMP_ZOOM, labelTagPng, presenterStill, splitLift, stackSplit, studioLift } from './split.js';
 import { studioClip, studioMatteOf, studioPlacement, studioStats, STUDIO_PIPELINE_VERSION } from './matte.js';
@@ -32,9 +32,12 @@ import { normaliseWav, synthesiseScenes } from './tts.js';
 import { FONT_ASSETS } from './fonts.js';
 import { hookLineOf } from '../qc/hook.js';
 import { PAGE_MOTION_VERSION, pageFrameFor, renderPageClip } from './page-motion.js';
+import { VOICE_FILE } from '../critic/index.js';
 import { MOTION_VERSION, renderMotionClip } from './motion-cards.js';
 import { cachedClip } from './clip-cache.js';
 import { joinedCuts } from './assemble.js';
+import { dropIntermediates } from './render-files.js';
+import { heardCaptionWords } from '../edit/captions.js';
 import { strayFramesIn } from '../qc/cut-frames.js';
 
 const FPS = 30;
@@ -70,7 +73,7 @@ function renderSettings(settings, narrationAsset, pkg = null, transcript = null)
     // Only present when they matter, so existing renders keep their fingerprints.
     ...(recorded ? { timing: p.timing, tighten: p.tighten, cleanup: p.cleanup } : {}),
     ...(recorded && settings.cloud?.enabled && settings.cloud?.voiceEnhance ? { voiceAi: 'mossformer2-se-48k' } : {}),
-    ...(mode !== 'none' ? { split: { presenterHeight: settings.presenter.presenterHeight, speakingIndicator: settings.presenter.speakingIndicator, jumpZoom: settings.presenter.jumpZoom } } : {}),
+    ...(mode !== 'none' ? { split: { presenterHeight: settings.presenter.presenterHeight, splitOrder: settings.presenter.splitOrder, speakingIndicator: settings.presenter.speakingIndicator, jumpZoom: settings.presenter.jumpZoom } } : {}),
     ...(CLIP_VOICE.has(mode) ? { cameraLayout: settings.presenter.cameraLayout, sfx: p.sfx, editing: EDITING } : {}),
     ...(CLIP_VOICE.has(mode) && pkg.presenter?.background === 'studio' ? { studioPipeline: STUDIO_PIPELINE_VERSION } : {}),
     captions: p.captions,
@@ -340,10 +343,11 @@ function assertVoiceSpeaksLanguage(settings, pkg, narrationAsset) {
 
 /**
  * The jump-cut times with the joins of a clip made from his takes added (`segments`: its
- * joinedFrom segments), moved through the jump cuts (`cutSegs`) when there were any: sorted, once each.
+ * joinedFrom segments; `cuts`: where a line-by-line join says its picture cuts, which already holds
+ * his pace), moved through the jump cuts (`cutSegs`) when there were any: sorted, once each.
  */
-export function withJoinCuts(cutTimes, segments, cutSegs = null) {
-  const joins = joinedCuts(Array.isArray(segments) ? segments : []);
+export function withJoinCuts(cutTimes, segments, cutSegs = null, cuts = null) {
+  const joins = Array.isArray(cuts) && cuts.every(Number.isFinite) ? cuts : joinedCuts(Array.isArray(segments) ? segments : []);
   if (!joins.length) return cutTimes;
   const moved = joins.map((t) => Math.round((cutSegs ? remapTime(t, cutSegs) : t) * 1000) / 1000);
   return [...new Set([...cutTimes.map((t) => Math.round(t * 1000) / 1000), ...moved])].sort((a, b) => a - b);
@@ -419,9 +423,11 @@ async function buildAudio({ db, secrets, settings, pkg, dir, contentId, jobId, n
     let presenterFile = clipVoice ? source.path : null;
     let tightened = null;
     // Jump cuts: remove long pauses like a human editor (picture and sound cut together). An
-    // avatar clip's pauses were placed on purpose (the script's delivery), so it keeps them.
+    // avatar clip's pauses were placed on purpose (the script's delivery), so it keeps them; a clip
+    // joined line by line from his takes already has his edit's pauses (never tightened twice).
     const tg = settings.production.tighten;
-    if (tg?.enabled && pauses.length && mode !== 'avatar') {
+    const joinedFrom = clipVoice ? parseJson(source.meta_json, {})?.joinedFrom ?? null : null;
+    if (tg?.enabled && pauses.length && mode !== 'avatar' && !joinedFrom?.tight) {
       // "um"/"uh" are only removed when the transcript can be trusted word by word (English
       // in Latin letters); otherwise only measured silences are cut, so speech is never lost.
       const trusted = heard && pkg.language === 'en' && latinShare(heard.text) >= 0.8;
@@ -451,7 +457,7 @@ async function buildAudio({ db, secrets, settings, pkg, dir, contentId, jobId, n
     }
     // A clip joined from his takes cuts from one take (or part) to the next at each join: the
     // punch-in changes there too, so the zoom hides the jump the way an editor would.
-    if (clipVoice) cutTimes = withJoinCuts(cutTimes, parseJson(source.meta_json, {})?.joinedFrom?.segments, cutSegs);
+    if (clipVoice) cutTimes = withJoinCuts(cutTimes, joinedFrom?.segments, cutSegs, joinedFrom?.cuts);
     let timing = timeFromHeard({ heard, total, scenes: pkg.scenes, markers, note: hearing.note });
     // Sentence timing from your pauses, where the words themselves could not be timed (Hinglish,
     // or a recording that strays from the script): measured on the original recording, then
@@ -459,7 +465,13 @@ async function buildAudio({ db, secrets, settings, pkg, dir, contentId, jobId, n
     let scriptWords = null;
     let sentenceTiming = null;
     const timingAsHeard = timing;
-    if (timing.method !== 'whisper_aligned') {
+    // A clip joined line by line knows where each line landed: its captions are the script's words (his spelling),
+    // each timed by the word he was heard saying (src/edit/captions.js).
+    const heardLines = joinedFrom?.engine === 'lines' && Array.isArray(joinedFrom.lines) && saved ? heardCaptionWords({ scenes: pkg.scenes, lines: joinedFrom.lines, words: saved.words }) : null;
+    if (heardLines?.every(Boolean)) {
+      scriptWords = heardLines;
+      sentenceTiming = 'heard';
+    } else if (timing.method !== 'whisper_aligned') {
       try {
         let sceneMarkers = origMarkers;
         // No usable "next point" markers: the pauses between your sentences place the scenes too.
@@ -510,6 +522,11 @@ async function mixAudio({ dir, audio, total }) {
 const TARGET_LUFS = -14;
 // Sample peaks at most -2 dBFS (true peaks stay under the -1.5 dBTP the platforms ask for).
 const LIMITER = 'alimiter=limit=0.79:attack=1:release=50:level=false';
+// The voice as stereo, said outright: one channel (a stereo take is folded first) at -3 dB in each side, so the
+// stereo file measures what the mono voice did (a full-level copy in both sides measured +3 LU, review 104).
+const VOICE_STEREO = 'aformat=channel_layouts=mono,pan=stereo|c0=0.70711*c0|c1=0.70711*c0';
+// The true peak allowed as published (after AAC).
+const TP_CEILING = -1;
 
 /**
  * Gain (dB) that brings the narration to -14 LUFS through the peak limiter: measured, applied,
@@ -549,6 +566,24 @@ export async function settleLoudness(dir, mix, { target = TARGET_LUFS, measure =
     ({ integratedLufs: lufs } = await measure(file));
   }
   return { file, lufs: Number.isFinite(lufs) ? Math.round(lufs * 10) / 10 : null, gainDb };
+}
+
+/**
+ * The true peak as published: AAC can lift a voice's peaks a little over the limiter's -2 dBFS. Measured on
+ * the encoded `file`; when over `ceiling` its sound is encoded again from the settled mix (`mixFile`, in
+ * `dir`), lowered by the excess plus 0.3 dB, the picture copied as it is. Returns { truePeak, trimDb }
+ * (truePeak as measured after any fix; null when it cannot be measured).
+ */
+export async function capTruePeak({ dir, file, mixFile, total, ceiling = TP_CEILING, measure = audioStats }) {
+  const before = (await measure(file)).truePeakDbfs;
+  if (!Number.isFinite(before) || before <= ceiling) return { truePeak: Number.isFinite(before) ? before : null, trimDb: 0 };
+  const trimDb = Math.round((ceiling - 0.3 - before) * 100) / 100;
+  const fixed = file.replace(/\.mp4$/, '_tp.mp4');
+  await ffmpeg(['-y', '-i', path.basename(file), '-i', path.basename(mixFile), '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-af', `volume=${trimDb}dB`,
+    '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2', '-movflags', '+faststart', '-t', total.toFixed(3), path.basename(fixed)], { cwd: dir, timeoutMs: 10 * 60_000 });
+  fs.renameSync(fixed, file);
+  const after = (await measure(file)).truePeakDbfs;
+  return { truePeak: Number.isFinite(after) ? after : null, trimDb };
 }
 
 /** A soft "whoosh" (filtered pink noise, ~0.45 s), made here: no sound library or licence. */
@@ -596,17 +631,17 @@ async function finalMux({ dir, settings, total, musicAsset, frame = null, sfxTim
   const norm = '[0:v]scale=out_range=tv:out_color_matrix=bt709,format=yuv420p';
   // A thin progress bar that fills across the whole video (just below the platform's top UI).
   // Split screens: the progress bar runs along the seam (never across the presenter's face).
-  const barY = frame?.split ? frame.presH - 3 : settings.production.safeArea.top + 10;
+  const barY = frame?.split ? (frame.seamY ?? frame.presH) - 3 : settings.production.safeArea.top + 10;
   const accent = settings.brand.colors.accent.slice(1);
   const videoIn = settings.production.progressBar
     ? `${norm},drawbox=x=0:y=${barY}:w=iw:h=8:color=white@0.16:t=fill[pb0];color=c=0x${accent}:s=1080x8:r=${FPS}[pbc];[pb0][pbc]overlay=x='-w+w*t/${total.toFixed(3)}':y=${barY}:shortest=1[pb1];[pb1]`
     : `${norm},`;
   // Voice (+ music) at the measured gain → whooshes at their own level → the peak limiter.
-  let audioGraph = `[1:a]aresample=48000,${loud}[pre]`;
+  let audioGraph = `[1:a]aresample=48000,${VOICE_STEREO},${loud}[pre]`;
   if (musicAsset) {
     inputs.push('-stream_loop', '-1', '-i', musicAsset.path);
     const vol = settings.production.music.volumeDb;
-    audioGraph = `[1:a]aresample=48000,asplit=2[vo][sc];[2:a]aresample=48000,volume=${vol}dB[m];[m][sc]sidechaincompress=threshold=0.02:ratio=8:attack=20:release=400[duck];[vo][duck]amix=inputs=2:duration=first:normalize=0,${loud}[pre]`;
+    audioGraph = `[1:a]aresample=48000,${VOICE_STEREO},asplit=2[vo][sc];[2:a]aresample=48000,volume=${vol}dB[m];[m][sc]sidechaincompress=threshold=0.02:ratio=8:attack=20:release=400[duck];[vo][duck]amix=inputs=2:duration=first:normalize=0,${loud}[pre]`;
   }
   // Each whoosh starts a little before its card lands, so it peaks as the card appears; a pop
   // lands with its word.
@@ -641,17 +676,26 @@ async function finalMux({ dir, settings, total, musicAsset, frame = null, sfxTim
     throw err;
   });
   log(`final sound ${level.lufs ?? 'n/a'} LUFS${level.gainDb ? ` (mix corrected ${level.gainDb > 0 ? '+' : ''}${level.gainDb} dB)` : ''}`);
-  await ffmpeg(
-    ['-i', 'video.mp4', '-i', path.basename(level.file),
-      '-filter_complex', `${videoIn}subtitles=filename=captions.ass:fontsdir=${fontsDir}${preview ? `,scale=${PREVIEW.w}:${PREVIEW.h}` : ''}[v]`,
-      '-map', '[v]', '-map', '1:a',
-      '-c:v', 'libx264', '-preset', settings.hardware.x264Preset, '-crf', String(preview ? PREVIEW.crf : 20), '-profile:v', 'high', '-level:v', '4.1', '-pix_fmt', 'yuv420p',
-      '-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709',
-      '-r', String(FPS), '-g', String(FPS / 2), '-bf', '2', '-maxrate', '8M', '-bufsize', '16M',
-      '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2',
-      '-movflags', '+faststart', '-t', total.toFixed(3), out],
-    { cwd: dir, timeoutMs: 20 * 60_000 }
-  ).finally(dropMix);
+  const encode = ['-i', 'video.mp4', '-i', path.basename(level.file),
+    '-filter_complex', `${videoIn}subtitles=filename=captions.ass:fontsdir=${fontsDir}${preview ? `,scale=${PREVIEW.w}:${PREVIEW.h}` : ''}[v]`,
+    '-map', '[v]', '-map', '1:a',
+    '-c:v', 'libx264', '-preset', settings.hardware.x264Preset, '-crf', String(preview ? PREVIEW.crf : 20), '-profile:v', 'high', '-level:v', '4.1', '-pix_fmt', 'yuv420p',
+    '-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709',
+    '-r', String(FPS), '-g', String(FPS / 2), '-bf', '2', '-maxrate', '8M', '-bufsize', '16M',
+    '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2',
+    '-movflags', '+faststart', '-t', total.toFixed(3), out];
+  try {
+    await ffmpeg(encode, { cwd: dir, timeoutMs: 20 * 60_000 });
+    // Checked as published: the encoded file's true peak, fixed from the settled mix when AAC lifted it. A fix that
+    // fails keeps the good encode (the critic still measures the peak and says so).
+    const tp = await capTruePeak({ dir, file: out, mixFile: level.file, total }).catch((err) => {
+      log(`true peak not checked after AAC (${String(err?.message ?? err).slice(0, 160)}); the video is kept as encoded`, null, 'warn');
+      return { truePeak: null, trimDb: 0 };
+    });
+    if (tp.trimDb) log(`true peak after AAC was over ${TP_CEILING} dBTP: the sound was lowered ${tp.trimDb} dB (now ${tp.truePeak} dBTP)`, null, 'warn');
+  } finally {
+    dropMix();
+  }
   return out;
 }
 
@@ -728,6 +772,9 @@ export function sceneLayouts(db, settings, pkg) {
   return pkg.scenes.map((s, i) => (!wantsFace ? 'split' : i === 0 ? 'face' : s.layout ?? (['page', 'motion'].includes(s.broll?.kind) && s.shot === 'cutaway' ? 'face' : moving(s) ? 'split' : 'face')));
 }
 
+/** Which part of a half screen is on top in this video: its own choice (Studio → AI Edit), else Setup's. */
+export const splitOrderOf = (settings, pkg) => (pkg.presenter?.splitOrder ?? settings.presenter.splitOrder ?? 'faceTop') === 'clipTop' ? 'clipTop' : 'faceTop';
+
 /**
  * 'face' (every point full face), 'split' (every point split), 'mixed' (face-first with split
  * points for demos) or 'full' (no presenter).
@@ -777,7 +824,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
   const face = layout === 'face' || mixed;
   const split = layout === 'split';
   const perScene = face ? sceneLayouts(db, settings, pkg) : [];
-  if (mixed) log(`face-first with split points for demos: point${perScene.filter((l) => l === 'split').length > 1 ? 's' : ''} ${perScene.map((l, i) => (l === 'split' ? i + 1 : null)).filter(Boolean).join(', ')} show you on top and the demo below`);
+  if (mixed) log(`face-first with split points for demos: point${perScene.filter((l) => l === 'split').length > 1 ? 's' : ''} ${perScene.map((l, i) => (l === 'split' ? i + 1 : null)).filter(Boolean).join(', ')} show ${splitOrderOf(settings, pkg) === 'clipTop' ? 'the demo on top and you below' : 'you on top and the demo below'}`);
   const fingerprint = sha256(canonicalJson(renderFingerprintInput(pkg, renderSettings(settings, narrationAsset, pkg, transcriptKey(db, pkg)))));
 
   if (!force && !preview) {
@@ -845,10 +892,10 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     const dark = audio.recording && mode === 'camera' ? await darkLevel(presenterAsset.path).catch(() => Number.NaN) : Number.NaN;
     const recording = audio.recording ? { ...audio.recording, dark: Number.isFinite(dark) ? dark : null, ...(studioFile ? studioStats(studioFile) : {}) } : null;
     log(`narration ready after ${Math.round((Date.now() - started) / 1000)}s`);
-    const frame = face ? faceFrame(settings) : split ? splitFrame(settings) : layoutFrame(settings);
+    const frame = face ? faceFrame(settings) : split ? splitFrame(settings, splitOrderOf(settings, pkg)) : layoutFrame(settings);
     const canvas = split || face ? frame.canvas : VIDEO_CANVAS;
     // Face-first with split points: those points use the split geometry (you on top, demo below).
-    const splitF = mixed ? splitFrame(settings) : null;
+    const splitF = mixed ? splitFrame(settings, splitOrderOf(settings, pkg)) : null;
     const splitWindows = [];
     // Word-timed pop-ups and the opening title, planned per point and drawn once your head is placed.
     const beatPlans = [];
@@ -959,7 +1006,8 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         if (face && !splitHere) faceOverlays.push({ file: clip.file, video: true, x: 0, y: 0, start: t, end: t + duration, fadeIn: true, slide: true });
         else encodes.push({ ready: clip.file, index: i });
         log(`point ${i + 1}: real web page (${meta.finalUrl ? new URL(meta.finalUrl).hostname : 'captured'}), ${clip.marks.length} highlight(s)${fullScreen ? ', full screen' : ''}`);
-        timings.push({ sceneId: scene.id, role: scene.role, start: t, end: t + duration, speech: audio.speech[i], narration: scene.narration, reveals: [0], clip: 'page', ...(face && !splitHere ? { shot: 'cutaway' } : {}), ...(face ? { layout: perScene[i] } : {}) });
+        // The camera's facts (did the view leave the page, when did it first move) go to the critic.
+        timings.push({ sceneId: scene.id, role: scene.role, start: t, end: t + duration, speech: audio.speech[i], narration: scene.narration, reveals: [0], clip: 'page', pageFacts: clip.facts ?? null, ...(face && !splitHere ? { shot: 'cutaway' } : {}), ...(face ? { layout: perScene[i] } : {}) });
         t += duration;
         continue;
       }
@@ -994,7 +1042,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       const sceneFrame = cutaway ? null : splitHere ? splitF : split || face ? frame : null;
       const full = sceneSvg({ visual, settings, sourceLine, asset, frame: sceneFrame });
       for (const o of full.overflow) slideIssues.push({ sceneId: scene.id, issue: o });
-      fs.writeFileSync(path.join(dir, `scene_${i}.png`), svgToPng(full.svg));
+      fs.writeFileSync(path.join(dir, `scene_${i}.png`), await svgToPngAsync(full.svg));
       // Card reveals follow the words: recognised ones when the transcript is usable (English),
       // else the script's words timed from your pauses (recognised Hinglish is in another alphabet
       // and never matches a card's key word).
@@ -1010,24 +1058,24 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         // cut-out allows it (drawn once your head is placed), else in the white box.
         hookPlan = { sceneId: scene.id, end: duration };
       } else if (cutaway) {
-        times.forEach((start, k) => {
+        for (const [k, start] of times.entries()) {
           const file = path.join(dir, `cut_${i}_s${k}.png`);
-          fs.writeFileSync(file, svgToPng(stepSvg(k)));
+          fs.writeFileSync(file, await svgToPngAsync(stepSvg(k)));
           const end = k + 1 < times.length ? times[k + 1] : duration;
           faceOverlays.push({ file, x: 0, y: 0, start: t + start, end: t + end, fadeIn: k === 0 });
-        });
+        }
       } else if (face && !splitHere) {
         // A card only when the visual adds something the narration does not say (a prompt to
         // copy, code, a comparison, a screenshot): each reveal step floats over the upper part.
         const busy = [];
         if (CARD_VISUALS.has(visual.type)) {
-          times.forEach((start, k) => {
+          for (const [k, start] of times.entries()) {
             const card = floatingCardSvg(stepSvg(k), frame.card);
             const file = path.join(dir, `card_${i}_s${k}.png`);
-            fs.writeFileSync(file, svgToPng(card.svg));
+            fs.writeFileSync(file, await svgToPngAsync(card.svg));
             const end = k + 1 < times.length ? times[k + 1] : duration;
             faceOverlays.push({ file, x: frame.card.x - card.pad, y: frame.card.y - card.pad, start: t + start, end: t + end, fadeIn: k === 0 });
-          });
+          }
           busy.push([t + times[0], t + duration]);
         }
         // Otherwise the key words, numbers and steps pop up as they are said, above your head.
@@ -1035,11 +1083,12 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         beatPlans.push(...placed.map((p) => ({ ...p, scene: i })));
         sceneBeatCount = placed.length;
       } else {
-        const steps = times.map((start, k) => {
+        const steps = [];
+        for (const [k, start] of times.entries()) {
           const file = path.join(dir, `scene_${i}_s${k}.png`);
-          fs.writeFileSync(file, svgToPng(stepSvg(k)));
-          return { file, start };
-        });
+          fs.writeFileSync(file, await svgToPngAsync(stepSvg(k)));
+          steps.push({ file, start });
+        }
         // A screen recording zooms in on each moment of action (a tap, a menu, typing).
         const zoomed = asset?.kind === 'screen_recording' && full.videoRect && recordingPlans[i] && settings.production.autoZoom !== false
           ? { ...recordingPlans[i], ...(await zoomForRecording(asset, recordingPlans[i], full.videoRect)) } : recordingPlans[i];
@@ -1064,6 +1113,9 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     const encodeOne = (e) => safely(() => (e.ready ? Promise.resolve(e.ready) : e.gap ? encodeGapClip({ dir, index: e.index, duration: e.duration, frame: clipFrame })
       : e.stock ? encodeStockClip({ dir, index: e.index, asset: e.asset, duration: e.duration, frame: clipFrame, tag: e.ai ? clipTag() : null, fit: Boolean(e.ai) }) : encodeScene(e)));
     const presenter = (opts) => safely(() => encodePresenter(opts));
+    // The big single encodes (stacking the halves, laying the cards, the final mix) run alone: all the CPUs, never
+    // x264's 1.5x oversubscription, and an out-of-memory failure is tried once more instead of the whole render.
+    const alone = (fn) => safely(() => withX264Threads(x264Threads(1), fn));
     // Two encodes that would run together run one after the other when memory allows only one.
     const together = (a, b) => (slots > 1 ? Promise.all([a(), b()]) : a().then(async (x) => [x, await b()]));
     const popTimes = [...pagePops];
@@ -1091,7 +1143,10 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       const headTopY = shape ? Math.round(shape.headTop * 1920) : Math.round(FACE_FULL_AT * 1920 - 330);
       const neckY = shape ? Math.round(shape.neck * 1920) : headTopY + 560;
       const colors = settings.brand.colors;
-      const writeFrames = (name, frames) => frames.forEach((svg, k) => fs.writeFileSync(path.join(dir, `${name}_${String(k).padStart(2, '0')}.png`), svgToPng(svg)));
+      // Pictures are drawn off the main thread (resvg's own worker), one after another: the dashboard keeps answering.
+      const writeFrames = async (name, frames) => {
+        for (const [k, svg] of frames.entries()) fs.writeFileSync(path.join(dir, `${name}_${String(k).padStart(2, '0')}.png`), await svgToPngAsync(svg));
+      };
       if (hookPlan) {
         // Big behind your head, its last line tucked a little under your hair; else the white box.
         // Only the bottom of the last line goes under your hair: the punch-in zoom lifts your head
@@ -1101,8 +1156,8 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         const title = matteFinal && shape ? depthTitle(hookLine, { w: 1080, colors, maxHeight: headTopY + overlap - (sa.top + 10) }) : null;
         const y = title ? headTopY + overlap - title.h : null;
         if (title && y >= sa.top + 10) {
-          writeFrames('hook_title', title.frames);
-          fs.writeFileSync(path.join(dir, 'hook_title.png'), svgToPng(title.hold));
+          await writeFrames('hook_title', title.frames);
+          fs.writeFileSync(path.join(dir, 'hook_title.png'), await svgToPngAsync(title.hold));
           // The title opens the video, then leaves your face alone (a few seconds, never the whole hook).
           const titleEnd = Math.min(hookPlan.end, HOOK_TITLE_SECONDS);
           const popEnd = Math.min(titleEnd, title.frames.length / BEAT_FPS);
@@ -1113,7 +1168,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
           const hook = hookBoxSvg(hookLine);
           if (hook.overflow) slideIssues.push({ sceneId: hookPlan.sceneId, issue: 'hook line longer than two lines' });
           const file = path.join(dir, 'hook.png');
-          fs.writeFileSync(file, svgToPng(hook.svg));
+          fs.writeFileSync(file, await svgToPngAsync(hook.svg));
           faceOverlays.push({ file, x: (1080 - hook.w) / 2, y: frame.hookY, start: 0, end: hookPlan.end, fadeIn: false });
         }
       }
@@ -1121,32 +1176,32 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       const zoneTop = sa.top + 40;
       const zone = { x: 72, y: zoneTop, w: 1080 - 144, h: Math.max(200, headTopY - 30 - zoneTop) };
       const stacks = new Map();
-      beatPlans.forEach((p, n) => {
+      for (const [n, p] of beatPlans.entries()) {
         const stack = p.beat.kind === 'check' ? stacks.get(p.scene) ?? [] : [];
         const next = beatPlans[n + 1];
         // A checklist stays up between its items (no blink as the next one comes in).
         const end = p.beat.kind === 'check' && next?.scene === p.scene && next.beat.kind === 'check' ? next.start : p.end;
         const { frames, hold } = beatFrames(p.beat, { w: zone.w, h: zone.h, colors, stack });
-        writeFrames(`beat_${n}`, frames);
-        fs.writeFileSync(path.join(dir, `beat_${n}.png`), svgToPng(hold));
+        await writeFrames(`beat_${n}`, frames);
+        fs.writeFileSync(path.join(dir, `beat_${n}.png`), await svgToPngAsync(hold));
         const popEnd = Math.min(end, p.start + frames.length / BEAT_FPS);
         faceOverlays.push({ sequence: { pattern: `beat_${n}_%02d.png` }, x: zone.x, y: zone.y, start: p.start, end: popEnd, fadeIn: false });
         if (end > popEnd) faceOverlays.push({ file: path.join(dir, `beat_${n}.png`), x: zone.x, y: zone.y, start: popEnd, end, fadeIn: false });
         if (p.beat.kind === 'check') stacks.set(p.scene, [...stack, p.beat.text]);
         popTimes.push(p.start);
-      });
+      }
       // Split points: you on top and the demo below, played over your full-frame clip for their time.
       let splitFile = null;
       if (mixed) {
         const [strip, clips] = await withX264Threads(threads, () => together(
-          () => presenter({ ...shot, sourceFile, frame: splitF, faceAt: undefined, shift: 0, out: 'presenter_split.mp4' }),
+          () => presenter({ ...shot, sourceFile, frame: splitF, faceAt: splitF.faceAt, shift: 0, out: 'presenter_split.mp4' }),
           () => mapLimit(encodes, Math.max(1, Math.min(2, slots - 1)), encodeOne),
         ));
-        splitFile = await stackSplit({ dir, presenterFile: strip, clipFiles: clips, settings, frame: splitF, total, out: 'split.mp4' });
+        splitFile = await alone(() => stackSplit({ dir, presenterFile: strip, clipFiles: clips, settings, frame: splitF, total, out: 'split.mp4' }));
       }
       // A split point slides in: your frame moves up by this much as its clip half rises.
-      const lift = mixed ? splitLift({ ...sourceSize, faceY: place.faceY ?? pkg.presenter.focusY ?? settings.presenter.focusY, presH: splitF.presH, shift: place.shift ?? 0, fullAt: FACE_FULL_AT }) : 0;
-      await composeFace({ dir, presenterFile, overlays: faceOverlays, total, matteFile: depthUsed ? matteFinal : null, splitFile, splitWindows, splitPresH: splitF?.presH, splitLift: lift });
+      const lift = mixed ? splitLift({ ...sourceSize, faceY: place.faceY ?? pkg.presenter.focusY ?? settings.presenter.focusY, presH: splitF.presH, shift: place.shift ?? 0, fullAt: FACE_FULL_AT, windowAt: splitF.faceAt, order: splitF.order }) : 0;
+      await alone(() => composeFace({ dir, presenterFile, overlays: faceOverlays, total, matteFile: depthUsed ? matteFinal : null, splitFile, splitWindows, splitPresH: splitF?.presH, splitLift: lift, splitOrder: splitF?.order ?? 'faceTop' }));
       if (lifted) log(`your face sits high in the frame: you were placed ${lifted.lift}px lower in the studio so the cards stay above your eyes`);
       else if (facePlace.shift && measuredFaceY === null) log(`your face sits high in the frame: picture pushed down ${facePlace.shift}px so the cards stay above your eyes`);
       log(`face-first video encoded: ${mode} clip full frame, ${beatPlans.length} pop-up(s)${depthUsed ? ', opening title behind your head' : ''}${mixed ? `, ${splitWindows.length} split point(s)` : ''} (${total.toFixed(1)}s of video in ${Math.round((Date.now() - tScenes) / 1000)}s)`);
@@ -1154,10 +1209,10 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       // The presenter strip encodes alongside the clip half; two clip encodes at a time keep
       // memory in check on an 8 GB laptop.
       const [presenterFile, clips] = await withX264Threads(threads, () => together(
-        () => presenter({ dir, settings, pkg, asset: presenterAsset, sourceFile: audio.presenterFile ?? presenterAsset.path, total, narrationWav: path.join(dir, 'narration.wav'), frame, sceneStarts: timings.map((x) => x.start) }),
+        () => presenter({ dir, settings, pkg, asset: presenterAsset, sourceFile: audio.presenterFile ?? presenterAsset.path, total, narrationWav: path.join(dir, 'narration.wav'), frame, faceAt: frame.faceAt, sceneStarts: timings.map((x) => x.start) }),
         () => mapLimit(encodes, Math.max(1, Math.min(2, slots - 1)), encodeOne),
       ));
-      await stackSplit({ dir, presenterFile, clipFiles: clips, settings, frame, total });
+      await alone(() => stackSplit({ dir, presenterFile, clipFiles: clips, settings, frame, total }));
       log(`split screen encoded: ${mode} presenter + ${clips.length} clip segments (${total.toFixed(1)}s of video in ${Math.round((Date.now() - tScenes) / 1000)}s)`);
     } else {
       // zoompan is single-threaded, so encoding a few scenes at once uses the other cores.
@@ -1179,7 +1234,9 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     // Devanagari (or translates it), so Hinglish/Hindi videos keep your script's words, timed by
     // your "next point" markers.
     const wantSpoken = settings.production.captions.source === 'spoken' && audio.timing?.spoken;
-    if (wantSpoken && !transcriptFits) log(`captions: your script text (${pkg.language === 'en' ? 'transcript not in Latin letters' : `${pkg.language} speech is not transcribed in Roman letters`})`);
+    const heardCaptions = audio.timing?.sentenceTiming === 'heard';
+    if (heardCaptions) log('captions: the words of your script, each timed by what you were heard saying (joined line by line)');
+    else if (wantSpoken && !transcriptFits) log(`captions: your script text (${pkg.language === 'en' ? 'transcript not in Latin letters' : `${pkg.language} speech is not transcribed in Roman letters`})`);
     const spoken = wantSpoken && transcriptFits ? audio.timing.spoken.map(expandWords) : null;
     // Split points of a face-first video: one line on the seam, like a split video.
     const seamSettings = mixed ? { ...settings, production: { ...settings.production, captions: { ...settings.production.captions, maxLines: splitF.captionMaxLines } } } : null;
@@ -1196,9 +1253,10 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         const chunks = chunkNarration(said.map((w) => w.text).join(' '), { maxWords: c.maxWordsPerChunk, maxCharsPerLine: c.maxCharsPerLine, ...fit });
         return at(wordTimedCues(chunks, said, sc.end));
       }
-      const chunks = chunkNarration(sc.narration, { maxWords: c.maxWordsPerChunk, maxCharsPerLine: c.maxCharsPerLine, ...fit });
-      // Use pause-anchored word times (own recording, not whisper-aligned) when available.
+      // Use pause-anchored word times (own recording, not whisper-aligned) when available; joined line by line, the
+      // words of the lines he kept (a line he left out is not captioned).
       const sw = audio.timing?.scriptWords?.[i];
+      const chunks = chunkNarration(heardCaptions && sw ? sw.map((w) => w.text).join(' ') : sc.narration, { maxWords: c.maxWordsPerChunk, maxCharsPerLine: c.maxCharsPerLine, ...fit });
       if (sw) return at(wordTimedCues(chunks, sw, sc.end));
       return at(audio.words && audio.timing?.method === 'whisper_aligned' ? wordTimedCues(chunks, audio.words[i], sc.end) : timeChunks(chunks, sc.start, sc.speech));
     });
@@ -1215,11 +1273,20 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     const musicAsset = settings.production.music.enabled ? assetRow(db, settings.production.music.assetId) : null;
     if (musicAsset) usedAssets.push({ kind: 'music', name: musicAsset.original_name, origin: musicAsset.origin, license: musicAsset.license, usage_rights: musicAsset.usage_rights, assetId: musicAsset.id, platforms: parseJson(musicAsset.platforms_allowed_json, []) });
     const tMux = Date.now();
-    // Sound design (face-first): a whoosh as each card, cutaway or split point comes in (never at
-    // the very start), a soft pop with each word that pops up.
-    const sfxOn = face && settings.production.sfx?.enabled;
-    const sfxTimes = sfxOn ? [...faceOverlays.filter((o) => o.fadeIn && o.start > 0.3).map((o) => o.start), ...splitWindows.map(([a]) => a).filter((a) => a > 0.3)].sort((a, b) => a - b) : [];
-    const finalPath = await finalMux({ dir, settings, total, musicAsset, frame: capFrame, sfxTimes, popTimes: sfxOn ? popTimes : [], keyTimes: sfxOn ? pageKeys : [], clickTimes: sfxOn ? pageClicks : [], buzzTimes: sfxOn ? pageBuzz : [], log, preview });
+    // Sound design: a whoosh as each new picture comes in (never at the very start): face-first, each card,
+    // cutaway or split point; a split or full-screen video, each point's cut to its new clip (18 Oct: the
+    // effects were face-first only). A soft pop with each word that pops up; the page re-creation's ticks.
+    const sfxOn = Boolean(settings.production.sfx?.enabled);
+    const entrances = face
+      ? [...faceOverlays.filter((o) => o.fadeIn && o.start > 0.3).map((o) => o.start), ...splitWindows.map(([a]) => a).filter((a) => a > 0.3)]
+      : timings.slice(1).map((x) => x.start).filter((a) => a > 0.3);
+    const sfxTimes = sfxOn ? [...new Set(entrances.map((s) => Math.round(s * 1000) / 1000))].sort((a, b) => a - b) : [];
+    const finalPath = await alone(() => finalMux({ dir, settings, total, musicAsset, frame: capFrame, sfxTimes, popTimes: sfxOn ? popTimes : [], keyTimes: sfxOn ? pageKeys : [], clickTimes: sfxOn ? pageClicks : [], buzzTimes: sfxOn ? pageBuzz : [], log, preview }));
+    // The voice alone, kept for the critic (src/critic): the finished sound has whooshes and pops in it.
+    if (!preview) {
+      await ffmpeg(['-y', '-v', 'error', '-i', 'narration.wav', '-ac', '1', '-ar', '16000', '-c:a', 'flac', VOICE_FILE], { cwd: dir })
+        .catch((err) => log(`the voice copy for the critic was not kept (${String(err.message).slice(0, 120)})`, null, 'warn'));
+    }
     log(`captions, progress bar and loudness pass: ${Math.round((Date.now() - tMux) / 1000)}s`);
     // Every cut checked frame by frame once, on the finished video (QC reads the result).
     const cutTimesFinal = (audio.cutTimes ?? []).slice(0, 200).map((t) => Math.round(t * 1000) / 1000);
@@ -1237,12 +1304,10 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       const coverPkg = measuredFaceY !== null ? { ...pkg, presenter: { ...pkg.presenter, focusY: measuredFaceY } } : pkg;
       const cover = face ? coverFaceSvg(coverPkg, settings, still, pkg.cover.text) : split ? coverSplitSvg(pkg, settings, still) : coverSvg(pkg, settings);
       for (const o of cover.overflow ?? []) slideIssues.push({ sceneId: 'cover', issue: o });
-      fs.writeFileSync(coverPath, svgToPng(cover.svg));
+      fs.writeFileSync(coverPath, await svgToPngAsync(cover.svg));
     }
 
-    for (const f of fs.readdirSync(dir)) {
-      if (/^(seg_\d+\.mp4|clip_\d+\.mp4|clips\.(mp4|txt)|presenter(_tight|_active|_matte|_split)?\.mp4|split\.mp4|video\.mp4|voice_\d+\.wav|narration(_src)?\.wav|segments\.txt|fonts|scene_\d+_s\d+\.png|card_\d+_s\d+\.png|cut_\d+_s\d+\.png|beat_\d+(_\d+)?\.png|hook_title(_\d+)?\.png|whoosh\.wav|pop\.wav|key\.wav|click\.wav|buzz\.wav|hook\.png|face_filter\.txt|face_mask\.png|studio_backdrop(_room)?\.png|studio_matte\.mkv|steps_\d+\.txt|page_\d+\.mp4|motion_\d+\.mp4|tag_avatar\.png|tag_ai\.png|cover_src\.png|narration_tight\.wav|narration_clean\.wav|silhouette_.*\.gray)$/.test(f)) fs.rmSync(path.join(dir, f), { force: true, recursive: true });
-    }
+    dropIntermediates(dir);
 
     const probeJson = await probe(finalPath);
     const videoSha = await sha256File(finalPath);
@@ -1260,7 +1325,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         timingCoverage: audio.timing?.coverage ?? null, timingNote: audio.timing?.note ?? null, unheardScenes: audio.timing?.unheardScenes ?? [],
         // Sentence timing from pauses: the points whose part of the recording holds no speech at all.
         unspokenScenes: audio.timing?.sentenceTiming === 'pauses' ? audio.timing.scriptWords.map((w, i) => (w ? -1 : i)).filter((i) => i >= 0) : [],
-        captionSource: spoken ? 'spoken' : 'script', pageNotes, ...(motionNotes.length ? { motionNotes } : {}), ...(pageKeys.length || pageClicks.length ? { pageSounds: { keys: sfxOn ? pageKeys.length : 0, clicks: sfxOn ? pageClicks.length : 0 } } : {}), tightened: audio.tightened ?? null, cleanup: audio.cleanup ?? null, recording: recording && bars ? { ...recording, bars: { w: bars.w, h: bars.h, iw: bars.iw, ih: bars.ih } } : recording, missingFacts, ...(ctaUnheard ? { ctaUnheard } : {}), cutTimes: cutTimesFinal, cutFrames: stray === null ? null : { checked: cutTimesFinal.length, stray: stray.slice(0, 20) }, sfx: sfxTimes.length,
+        captionSource: spoken ? 'spoken' : 'script', ...(split || mixed ? { splitOrder: (split ? frame : splitF).order } : {}), pageNotes, ...(motionNotes.length ? { motionNotes } : {}), ...(pageKeys.length || pageClicks.length ? { pageSounds: { keys: sfxOn ? pageKeys.length : 0, clicks: sfxOn ? pageClicks.length : 0 } } : {}), tightened: audio.tightened ?? null, cleanup: audio.cleanup ?? null, recording: recording && bars ? { ...recording, bars: { w: bars.w, h: bars.h, iw: bars.iw, ih: bars.ih } } : recording, missingFacts, ...(ctaUnheard ? { ctaUnheard } : {}), cutTimes: cutTimesFinal, cutFrames: stray === null ? null : { checked: cutTimesFinal.length, stray: stray.slice(0, 20) }, sfx: sfxTimes.length,
         transcript: audio.timing?.heardText ?? null,
         // How the saved transcript's word times were made (asr/manual/estimated/mixed/unspecified).
         transcriptProvenance: audio.timing?.transcriptProvenance ?? null,
@@ -1278,6 +1343,12 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     return { renderId, reused: false, durationSeconds: total };
   } catch (err) {
     db.run('UPDATE renders SET status = ?, error = ?, finished_at = ? WHERE id = ?', preview ? 'preview_failed' : 'failed', String(err.message).slice(0, 1000), nowIso(), renderId);
+    // A failed render's working files are of no use (hundreds of MB on a full disk); its small text files stay.
+    try {
+      dropIntermediates(dir, { keepText: true });
+    } catch {
+      // clearing is best effort: it never hides why the render failed
+    }
     // A preview that failed leaves the video as it was.
     const fresh = getItem(db, contentId);
     if (!preview && ['scripted', 'rendered', 'review_required'].includes(fresh.state)) transition(db, contentId, 'failed', { reason: `Render failed: ${String(err.message).slice(0, 160)}` });

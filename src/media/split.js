@@ -59,15 +59,19 @@ export async function encodePresenter({ dir, settings, pkg, asset, sourceFile = 
   const h = frame.presH;
   const frames = Math.max(1, Math.round(total * FPS));
   const dur = total.toFixed(3);
+  // You below the clip (split order "clipTop"): the bottom of your part is under the platform's caption and buttons.
+  const below = frame.order === 'clipTop';
   if (mode === 'photo') {
-    // Slow push-in on the photo (4 %), plus a waveform of the narration so it reads as speech.
+    // Slow push-in on the photo (4 %), plus a waveform of the narration so it reads as speech (not when you are
+    // below the clip: the bottom of your part is under the platform's caption, the top under the seam caption).
     const bigW = even(w * 1.1);
     const bigH = even(h * 1.1);
-    const zoom = `[0:v]${faceCrop(bigW, bigH, faceY)},setsar=1,zoompan=z='1+0.04*on/${frames}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=${w}x${h}:fps=${FPS},format=yuv420p[p]`;
-    const wave = settings.presenter.speakingIndicator
+    const zoom = `[0:v]${faceCrop(bigW, bigH, faceY, faceAt)},setsar=1,zoompan=z='1+0.04*on/${frames}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=${w}x${h}:fps=${FPS},format=yuv420p[p]`;
+    const waveOn = settings.presenter.speakingIndicator && !below;
+    const wave = waveOn
       ? `;[1:a]aresample=48000,showwaves=s=560x90:mode=cline:rate=${FPS}:colors=${hex(settings.brand.colors.accent)}:scale=sqrt,colorkey=0x000000:0.2:0.1[wv];[p][wv]overlay=(W-w)/2:H-h-26:shortest=1,format=yuv420p[v]`
       : ';[p]null[v]';
-    const audioIn = settings.presenter.speakingIndicator ? ['-i', narrationWav] : [];
+    const audioIn = waveOn ? ['-i', narrationWav] : [];
     await ffmpeg(['-loop', '1', '-framerate', String(FPS), '-t', dur, '-i', asset.path, ...audioIn, '-filter_complex', zoom + wave, '-map', '[v]', ...SEG, '-t', dur, out], { cwd: dir, timeoutMs: 20 * 60_000 });
     return out;
   }
@@ -98,7 +102,8 @@ export async function encodePresenter({ dir, settings, pkg, asset, sourceFile = 
   }
   if (mode === 'avatar' && !alpha) {
     const tag = avatarTagPng(dir, settings);
-    const y = Math.min(h - 80, settings.production.safeArea.top + 24);
+    // Under the platform's top icons on top; just under the seam caption when you are below the clip.
+    const y = below ? 96 : Math.min(h - 80, settings.production.safeArea.top + 24);
     const tagInput = shift ? 2 : 1; // after the clip (0) and, when pushed down, the mask (1)
     inputs.push('-i', tag);
     graph += `[c];[c][${tagInput}:v]overlay=${settings.production.safeArea.left}:${y},format=yuv420p`;
@@ -170,8 +175,10 @@ export async function encodeStockClip({ dir, index, asset, duration, frame, tag 
   const out = path.join(dir, `clip_${index}.mp4`);
   const w = 1080;
   const h = frame.clipH;
-  // A soft dark band under the seam keeps the caption readable over busy footage.
-  const band = frame.top > 0 ? `,drawbox=x=0:y=0:w=iw:h=${Math.round(frame.top * 1.4)}:color=black@0.35:t=fill` : '';
+  // A soft dark band along the seam keeps the caption readable over busy footage: at the top of the clip half,
+  // or at its bottom when the clip is on top.
+  const bandH = frame.seamBand ?? Math.round((frame.top ?? 0) * 1.4);
+  const band = frame.split && bandH > 0 ? `,drawbox=x=0:y=${frame.order === 'clipTop' ? h - bandH : 0}:w=iw:h=${bandH}:color=black@0.35:t=fill` : '';
   const base = `[0:v]${fit ? fitOverFill(w, h) : coverCrop(w, h, 0.5)},setsar=1,fps=${FPS},scale=out_range=tv${band},format=yuv420p`;
   // An AI clip carries its "AI-generated" tag for as long as it is on screen.
   const graph = tag ? `${base}[c];[1:v]format=rgba[t];[c][t]overlay=${tag.x}:${tag.y},format=yuv420p[v]` : `${base}[v]`;
@@ -191,7 +198,7 @@ export async function encodeGapClip({ dir, index, duration, frame }) {
   return out;
 }
 
-/** Concatenate clip-half segments, stack under the presenter, draw the seam line. */
+/** Concatenate clip-half segments, stack them with the presenter (under it, or over it: frame.order), draw the seam line. */
 export async function stackSplit({ dir, presenterFile, clipFiles, settings, frame, total, out = 'video.mp4' }) {
   fs.writeFileSync(path.join(dir, 'clips.txt'), clipFiles.map((f) => `file '${path.basename(f)}'`).join('\n'), 'utf8');
   await ffmpeg(['-f', 'concat', '-safe', '0', '-i', 'clips.txt', '-c', 'copy', 'clips.mp4'], { cwd: dir });
@@ -199,9 +206,11 @@ export async function stackSplit({ dir, presenterFile, clipFiles, settings, fram
   // The segments carry different colour tags (an untagged blank, a Veo clip tagged smpte170m, a
   // recording tagged bt709). A tag change would rebuild the filter graph mid-track, restarting
   // STARTPTS at 0: frames were dropped and later clips played early. The graph is never rebuilt.
+  const stack = frame.order === 'clipTop' ? '[b][a]' : '[a][b]';
+  const seamY = frame.seamY ?? frame.presH;
   await ffmpeg(
     ['-i', path.basename(presenterFile), '-reinit_filter', '0', '-i', 'clips.mp4',
-      '-filter_complex', `[0:v]setpts=PTS-STARTPTS[a];[1:v]setpts=PTS-STARTPTS[b];[a][b]vstack=inputs=2,drawbox=x=0:y=${frame.presH - 3}:w=iw:h=6:color=white@0.22:t=fill,format=yuv420p[v]`,
+      '-filter_complex', `[0:v]setpts=PTS-STARTPTS[a];[1:v]setpts=PTS-STARTPTS[b];${stack}vstack=inputs=2,drawbox=x=0:y=${seamY - 3}:w=iw:h=6:color=white@0.22:t=fill,format=yuv420p[v]`,
       '-map', '[v]', ...SEG, '-t', total.toFixed(3), out],
     { cwd: dir, timeoutMs: 20 * 60_000 }
   );
@@ -212,8 +221,23 @@ export async function stackSplit({ dir, presenterFile, clipFiles, settings, fram
 // clip half rises from the bottom, a full-screen clip rises over your face; both leave the same way.
 export const SLIDE = 0.4;
 const ease = (p) => `if(lt(${p}\\,0.5)\\,4*pow(${p}\\,3)\\,1-pow(2-2*${p}\\,3)/2)`;
-/** An FFmpeg expression of t: 0 outside [a, b], eased up to 1 over its first SLIDE s and back down over its last. */
-const slideOf = (a, b) => `between(t\\,${a.toFixed(3)}\\,${b.toFixed(3)})*${ease(`clip(min((t-${a.toFixed(3)})/${SLIDE}\\,(${b.toFixed(3)}-t)/${SLIDE})\\,0\\,1)`)}`;
+/**
+ * An FFmpeg expression of t: 0 outside [a, b], else 1, eased up from 0 over its first SLIDE s (`rise`) and
+ * back down over its last (`fall`). Without either it simply cuts in and out.
+ */
+const slideOf = (a, b, { rise = true, fall = true } = {}) => {
+  const on = `between(t\\,${a.toFixed(3)}\\,${b.toFixed(3)})`;
+  const d = slideFor(a, b, rise && fall).toFixed(3);
+  const ends = [rise ? `(t-${a.toFixed(3)})/${d}` : null, fall ? `(${b.toFixed(3)}-t)/${d}` : null].filter(Boolean);
+  if (!ends.length) return on;
+  return `${on}*${ease(`clip(${ends.length === 2 ? `min(${ends[0]}\\,${ends[1]})` : ends[0]}\\,0\\,1)`)}`;
+};
+
+/**
+ * How long a slide takes in a window [a, b]: SLIDE, or less in a short window so it still arrives and holds (a third of
+ * the window when it both rises and falls, half when only one). A split point of 0.6 s never showed his window (18 Oct).
+ */
+export const slideFor = (a, b, both = true) => Math.max(0.05, Math.min(SLIDE, (b - a) / (both ? 3 : 2)));
 
 /** Back-to-back split points are one window: nothing slides between them. */
 function joinWindows(windows) {
@@ -223,6 +247,21 @@ function joinWindows(windows) {
   }, []);
 }
 
+/**
+ * Back-to-back sliding overlays (full-screen cutaways and what rides on them) are one window: only the first
+ * rises and only the last falls; the changes between them are clean cuts. Each card sliding down and the next
+ * sliding up showed your face between two cards (17 Oct, review 102). Returns, per overlay, { rise, fall }
+ * (null for an overlay that does not slide).
+ */
+export function slideEnds(overlays) {
+  const windows = joinWindows(overlays.filter((o) => o.slide).map((o) => [o.start, o.end]));
+  return overlays.map((o) => {
+    if (!o.slide) return null;
+    const w = windows.find(([a, b]) => o.start >= a - 1e-6 && o.end <= b + 1e-6);
+    return w ? { rise: o.start - w[0] < 0.05, fall: w[1] - o.end < 0.05 } : { rise: true, fall: true };
+  });
+}
+
 /** The row of the face centre in a w×h picture cover-cropped from an iw×ih clip as faceCrop places it. */
 function faceRow({ iw, ih, w, h, faceY, at }) {
   const sh = ih * Math.max(w / iw, h / ih);
@@ -230,14 +269,16 @@ function faceRow({ iw, ih, w, h, faceY, at }) {
 }
 
 /**
- * How far your full-frame picture moves up as a split point comes in, so your face slides into the
- * top window instead of jumping there: from its row in the full frame (pushed down `shift` px when
- * it sat high) to its row in the window. Never more than the rising clip half covers.
+ * How far your full-frame picture moves as a split point comes in, so your face slides into your
+ * window instead of jumping there: from its row in the full frame (pushed down `shift` px when it
+ * sat high) to its row in the window. Up into the top window ("faceTop"), or down into the bottom
+ * one ("clipTop", the window starting at 1920 - presH). Never more than the clip half covers.
  */
-export function splitLift({ iw, ih, faceY, presH, shift = 0, fullAt = FACE_AT, windowAt = FACE_AT }) {
+export function splitLift({ iw, ih, faceY, presH, shift = 0, fullAt = FACE_AT, windowAt = FACE_AT, order = 'faceTop' }) {
   const full = shift ? faceY * ih * Math.max(1080 / iw, 1920 / ih) + shift : faceRow({ iw, ih, w: 1080, h: 1920, faceY, at: fullAt });
-  const inWindow = faceRow({ iw, ih, w: 1080, h: presH, faceY, at: windowAt });
-  return Math.round(Math.max(0, Math.min(1920 - presH, full - inWindow)));
+  const inWindow = faceRow({ iw, ih, w: 1080, h: presH, faceY, at: windowAt }) + (order === 'clipTop' ? 1920 - presH : 0);
+  const move = order === 'clipTop' ? inWindow - full : full - inWindow;
+  return Math.round(Math.max(0, Math.min(1920 - presH, move)));
 }
 
 /**
@@ -247,11 +288,13 @@ export function splitLift({ iw, ih, faceY, presH, shift = 0, fullAt = FACE_AT, w
  *   the other overlays → `splitFile` during `splitWindows` (a point shown split: you on top, its
  *   demo below).
  * Without a matte, `behind` overlays are simply drawn on top. A split point slides in: your frame
- * moves up `splitLift` px as the clip half (below `splitPresH`) rises and your top window fades in.
- * An overlay with `slide` rises from the bottom over its first SLIDE s and slides down over its last.
+ * moves up `splitLift` px as the clip half (below `splitPresH`) rises, and the top window takes over
+ * in one cut once the slide is done (fading it in over your moving frame showed two faces at once).
+ * An overlay with `slide` rises from the bottom over its first SLIDE s and slides down over its last;
+ * back-to-back sliding overlays are one window (slideEnds).
  * @param overlays [{ file, x, y, start, end, fadeIn, slide?, layer?, video?, sequence?: { pattern } }]
  */
-export async function composeFace({ dir, presenterFile, overlays, total, matteFile = null, splitFile = null, splitWindows = [], splitPresH = 960, splitLift: lift = 0 }) {
+export async function composeFace({ dir, presenterFile, overlays, total, matteFile = null, splitFile = null, splitWindows = [], splitPresH = 960, splitLift: lift = 0, splitOrder = 'faceTop' }) {
   const inputs = ['-i', path.basename(presenterFile)];
   const depth = Boolean(matteFile) && overlays.some((o) => o.layer === 'behind');
   if (depth) inputs.push('-i', path.basename(matteFile));
@@ -273,6 +316,7 @@ export async function composeFace({ dir, presenterFile, overlays, total, matteFi
   const ordered = depth ? [...behind, ...overlays.filter((o) => o.layer !== 'behind')] : overlays;
   const parts = [depth ? '[0:v]setpts=PTS-STARTPTS,split=2[b0][you0]' : '[0:v]setpts=PTS-STARTPTS[b0]'];
   if (depth) parts.push('[1:v]setpts=PTS-STARTPTS,format=gray[mat]', '[you0][mat]alphamerge[you]');
+  const ends = slideEnds(overlays);
   let label = 'b0';
   ordered.forEach((o, k) => {
     const i = overlays.indexOf(o);
@@ -284,7 +328,7 @@ export async function composeFace({ dir, presenterFile, overlays, total, matteFi
         ? `[${first + i}:v]format=rgba,setpts=N/${FPS}/TB+${o.start.toFixed(3)}/TB`
         : `[${first + i}:v]format=rgba,loop=loop=${n - 1}:size=1:start=0,setpts=N/${FPS}/TB+${o.start.toFixed(3)}/TB`;
     parts.push(`${source}${fade}[o${i}]`);
-    const y = o.slide ? `'${Math.round(o.y)}+1920*(1-${slideOf(o.start, o.end)})'` : Math.round(o.y);
+    const y = o.slide ? `'${Math.round(o.y)}+1920*(1-${slideOf(o.start, o.end, ends[i])})'` : Math.round(o.y);
     parts.push(`[${label}][o${i}]overlay=x=${Math.round(o.x)}:y=${y}:eof_action=pass:repeatlast=0[b${k + 1}]`);
     label = `b${k + 1}`;
     // Once the text behind you is laid, you go back on top of it (through your matte).
@@ -294,23 +338,27 @@ export async function composeFace({ dir, presenterFile, overlays, total, matteFi
     }
   });
   if (splitFile && splitWindows.length) {
-    // Each window reads only its own part of the split picture: the top window (fading in and out)
-    // and the clip half below it (rising and falling); your frame moves up under them.
+    // Each window reads only its own part of the split picture: your window (on in one cut between the slides) and
+    // the clip half. "faceTop": the clip half rises from the bottom and your frame moves up into the top window;
+    // "clipTop": the clip half comes down from the top and your frame moves down into the bottom window.
     const windows = joinWindows(splitWindows);
     const clipH = 1920 - splitPresH;
+    const clipTop = splitOrder === 'clipTop';
+    const youY = clipTop ? clipH : 0;
     parts.push(`[${splitInput}:v]setpts=PTS-STARTPTS,split=${windows.length}${windows.map((_, w) => `[sp${w}]`).join('')}`);
     windows.forEach(([a, b], w) => {
       const e = slideOf(a, b);
-      const out = (b - SLIDE).toFixed(3);
       parts.push(`[sp${w}]trim=start=${a.toFixed(3)}:end=${b.toFixed(3)},split=2[st${w}][sb${w}]`);
-      parts.push(`[st${w}]crop=1080:${splitPresH}:0:0,format=yuva420p,fade=t=in:st=${a.toFixed(3)}:d=${SLIDE}:alpha=1,fade=t=out:st=${out}:d=${SLIDE}:alpha=1[top${w}]`);
-      parts.push(`[sb${w}]crop=1080:${clipH}:0:${splitPresH}[half${w}]`);
+      parts.push(`[st${w}]crop=1080:${splitPresH}:0:${youY}[you${w}]`);
+      parts.push(`[sb${w}]crop=1080:${clipH}:0:${clipTop ? 0 : splitPresH}[half${w}]`);
       if (lift > 0) {
-        parts.push(`[${label}]split=2[m${w}][n${w}]`, `[m${w}][n${w}]overlay=x=0:y='-${lift}*${e}':enable='between(t\\,${a.toFixed(3)}\\,${b.toFixed(3)})'[up${w}]`);
+        parts.push(`[${label}]split=2[m${w}][n${w}]`, `[m${w}][n${w}]overlay=x=0:y='${clipTop ? '' : '-'}${lift}*${e}':enable='between(t\\,${a.toFixed(3)}\\,${b.toFixed(3)})'[up${w}]`);
         label = `up${w}`;
       }
-      parts.push(`[${label}][half${w}]overlay=x=0:y='${splitPresH}+${clipH}*(1-${e})':eof_action=pass:repeatlast=0[hb${w}]`);
-      parts.push(`[hb${w}][top${w}]overlay=x=0:y=0:eof_action=pass:repeatlast=0[sw${w}]`);
+      const halfY = clipTop ? `-${clipH}*(1-${e})` : `${splitPresH}+${clipH}*(1-${e})`;
+      parts.push(`[${label}][half${w}]overlay=x=0:y='${halfY}':eof_action=pass:repeatlast=0[hb${w}]`);
+      const s = slideFor(a, b);
+      parts.push(`[hb${w}][you${w}]overlay=x=0:y=${youY}:enable='between(t\\,${(a + s).toFixed(3)}\\,${(b - s).toFixed(3)})':eof_action=pass:repeatlast=0[sw${w}]`);
       label = `sw${w}`;
     });
   }

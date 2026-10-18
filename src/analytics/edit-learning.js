@@ -4,8 +4,9 @@
 // Turned into a few plain rules for the storyboard and take prompts, and only once there is enough
 // to go on: a rule needs at least two of his decisions, a numbers rule at least two videos.
 import { newId, nowIso, parseJson } from '../core/util.js';
+import { promptLines } from '../learning/rules.js';
 
-export const DECISION_KINDS = ['storyboard.change', 'storyboard.approve', 'takes.switch', 'takes.drop', 'chat', 'point.move', 'point.remove'];
+export const DECISION_KINDS = ['storyboard.change', 'storyboard.approve', 'takes.switch', 'takes.drop', 'takes.line', 'takes.speed', 'chat', 'point.move', 'point.remove', 'layout.split_order'];
 const MIN_DECISIONS = 2;
 const MIN_VIDEOS = 2;
 const MIN_POINTS = 3;
@@ -119,7 +120,10 @@ export function numbersRules(signals) {
   });
 }
 
-/** The standing preferences for the next storyboard: his brand rules, his decisions, the numbers (at most 8). */
+/**
+ * The standing preferences for the next storyboard: the rules he confirmed (always; the registry's own sentences,
+ * never his words), then his brand rules, his decisions and the numbers (at most 8 of those).
+ */
 export function editPreferences(db, memory = { doList: [], avoidList: [] }) {
   const brand = [...(memory.doList ?? []).map((d) => `Always: ${d}`), ...(memory.avoidList ?? []).map((d) => `Never: ${d}`)];
   let numbers = [];
@@ -128,7 +132,13 @@ export function editPreferences(db, memory = { doList: [], avoidList: [] }) {
   } catch {
     numbers = [];
   }
+  let confirmed = [];
+  try {
+    confirmed = promptLines(db);
+  } catch {
+    confirmed = []; // a database from before the learning loop (no learned_rules table) has none
+  }
   const learned = [...decisionRules(db), ...numbers];
   const brandRoom = Math.max(MAX_BRAND_RULES, MAX_RULES - learned.length);
-  return [...brand.slice(0, brandRoom), ...learned].slice(0, MAX_RULES);
+  return [...confirmed, ...[...brand.slice(0, brandRoom), ...learned].slice(0, MAX_RULES)];
 }

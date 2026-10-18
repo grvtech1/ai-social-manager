@@ -272,7 +272,17 @@ export function remount(el, content) {
   if (!el) return;
   const typed = new Map([...el.querySelectorAll('[data-typed]')].map((f) => [f.dataset.typed, { value: f.value, focused: f === document.activeElement, start: f.selectionStart, end: f.selectionEnd }]));
   const opened = new Set([...el.querySelectorAll('details[data-open]')].filter((x) => x.open).map((x) => x.dataset.open));
+  // A video he is watching (or has moved into) stays the same element, so a redraw never restarts it.
+  const watched = new Map([...el.querySelectorAll('video[src]')].filter((v) => !v.paused || v.currentTime > 0).map((v) => [v.getAttribute('src'), { v, playing: !v.paused }]));
   mount(el, content);
+  for (const v of el.querySelectorAll('video[src]')) {
+    const was = watched.get(v.getAttribute('src'));
+    if (!was) continue;
+    watched.delete(v.getAttribute('src'));
+    v.replaceWith(was.v);
+    // Taken out of the page for a moment, a playing video pauses: it goes on from where it was.
+    if (was.playing) was.v.play().catch(() => {});
+  }
   for (const x of el.querySelectorAll('details[data-open]')) if (opened.has(x.dataset.open)) x.open = true;
   for (const f of el.querySelectorAll('[data-typed]')) {
     const was = typed.get(f.dataset.typed);

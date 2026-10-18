@@ -62,15 +62,18 @@ test('a split point slides in and out: the clip half rises from the bottom, your
     const mid = 1 + SLIDE / 2;
     assert.ok(near(await rgbAt(out, mid, 540, 1700), BLUE), 'the clip half is coming up');
     assert.ok(near(await rgbAt(out, mid, 540, 1300), YELLOW), 'above it, your frame (moved up 150 px)');
-    // The window fades in over your frame, which has moved up: yellow rows show through it, not red.
-    const blend = await rgbAt(out, mid, 540, 860);
-    assert.ok(blend[1] > 200 && blend[0] > 90 && blend[0] < 170, `half the window over your moved frame (${blend})`);
-    // In place.
+    // No window fading in over your moving frame (17 Oct: two faces at once, a ghost): while it slides,
+    // the top shows your frame alone, moved up 150 px (the yellow rows from 960 now start at 810).
+    assert.ok(near(await rgbAt(out, mid, 540, 860), YELLOW, 20), 'your moved frame, no blend');
+    assert.ok(near(await rgbAt(out, mid, 540, 300), RED, 20), 'and above it, your frame, no blend');
+    // The window takes over in one cut once the slide is done.
+    assert.ok(near(await rgbAt(out, 1 + SLIDE + 0.07, 540, 300), GREEN, 20), 'the window, whole');
     assert.ok(near(await rgbAt(out, 2, 540, 300), GREEN));
     assert.ok(near(await rgbAt(out, 2, 540, PRES_H + 30), BLUE));
-    // Half way out, then gone.
+    // Half way out (your frame again, no blend), then gone.
     assert.ok(near(await rgbAt(out, 3 - SLIDE / 2, 540, 1700), BLUE));
     assert.ok(near(await rgbAt(out, 3 - SLIDE / 2, 540, 1300), YELLOW));
+    assert.ok(near(await rgbAt(out, 3 - SLIDE / 2, 540, 860), YELLOW, 20), 'leaving: your moved frame, no blend');
     assert.ok(near(await rgbAt(out, 3.5, 540, 1700), YELLOW));
     assert.ok(near(await rgbAt(out, 3.5, 540, 300), RED));
   } finally {
@@ -104,6 +107,55 @@ test('a full-screen clip rises over your face and slides down to leave', { skip:
     assert.ok(near(await rgbAt(out, 3 - SLIDE / 2, 540, 500), RED), 'leaving: your frame comes back from the top');
     assert.ok(near(await rgbAt(out, 3 - SLIDE / 2, 540, 1500), WHITE));
     assert.ok(near(await rgbAt(out, 3.5, 540, 1500), YELLOW));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('back-to-back full-screen clips are one window: the first rises, the last falls, your face never shows between', { skip: !ffmpegVersion() && 'FFmpeg not installed' }, async () => {
+  // 17 Oct (review 102): each card slid down and the next slid up, so your face flashed between two cards.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-slide4-'));
+  try {
+    const { presenterFile } = await inputs(dir);
+    const white = path.join(dir, 'white.mp4');
+    const magenta = path.join(dir, 'magenta.mp4');
+    await ffmpeg(['-f', 'lavfi', '-i', 'color=c=white:s=1080x1920:r=30:d=3', '-pix_fmt', 'yuv420p', white]);
+    await ffmpeg(['-f', 'lavfi', '-i', 'color=c=0xff00ff:s=1080x1920:r=30:d=3', '-pix_fmt', 'yuv420p', magenta]);
+    const overlays = [
+      { file: white, video: true, x: 0, y: 0, start: 1, end: 2, slide: true },
+      { file: magenta, video: true, x: 0, y: 0, start: 2, end: 3, slide: true },
+    ];
+    const out = await composeFace({ dir, presenterFile, overlays, total: 5 });
+    const MAGENTA = [255, 0, 255];
+    assert.ok(near(await rgbAt(out, 1 + SLIDE / 2, 540, 1500), WHITE), 'the first rises');
+    assert.ok(near(await rgbAt(out, 1 + SLIDE / 2, 540, 500), RED), 'over your frame');
+    for (const t of [1.9, 1.967, 2.0, 2.034, 2.1]) {
+      for (const y of [300, 960, 1600]) {
+        const px = await rgbAt(out, t, 540, y);
+        assert.ok(near(px, WHITE, 30) || near(px, MAGENTA, 30), `a card fills the frame at ${t} s, row ${y} (${px})`);
+      }
+    }
+    assert.ok(near(await rgbAt(out, 2.1, 540, 300), MAGENTA, 30), 'the second is in, whole');
+    assert.ok(near(await rgbAt(out, 3 - SLIDE / 2, 540, 500), RED), 'the last falls');
+    assert.ok(near(await rgbAt(out, 3 - SLIDE / 2, 540, 1500), MAGENTA, 30));
+    assert.ok(near(await rgbAt(out, 3.5, 540, 1500), YELLOW));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a split point shorter than two slides still arrives: the slide shortens to a third of it and his window shows', { skip: !ffmpegVersion() && 'FFmpeg not installed' }, async () => {
+  // Code review, 18 Oct: a 0.6 s split point never showed his window (its slides of 0.4 s never finished).
+  const { slideFor } = await import('../src/media/split.js');
+  assert.equal(slideFor(1, 3), SLIDE);
+  assert.ok(Math.abs(slideFor(1, 1.6) - 0.2) < 1e-9);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-slide5-'));
+  try {
+    const { presenterFile, splitFile } = await inputs(dir);
+    const out = await composeFace({ dir, presenterFile, overlays: [], total: 3, splitFile, splitWindows: [[1, 1.6]], splitPresH: PRES_H, splitLift: 300 });
+    assert.ok(near(await rgbAt(out, 1.3, 540, 300), GREEN, 20), 'his window, in the middle of the short split point');
+    assert.ok(near(await rgbAt(out, 1.3, 540, PRES_H + 60), BLUE, 20), 'the clip half fully up');
+    assert.ok(near(await rgbAt(out, 2.2, 540, 300), RED), 'then his frame again');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

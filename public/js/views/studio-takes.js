@@ -2,8 +2,9 @@
 // app, transcribe them (Kaggle: only the sound goes up), let the app choose the best part of a take
 // for each point (from the transcripts only), check each choice by playing exactly that part, switch
 // a point to another attempt, keep or leave out what you added, then join them into the video's
-// camera clip.
+// camera clip. Planned line by line (the lines engine), the plan is the story screen (studio-story.js).
 import { api, apiUpload, act, html, remount, toast, badge, fmtDate } from '../lib.js';
+import { storyView, wireStory } from './studio-story.js';
 
 const secs = (t) => `${Number(t).toFixed(1)} s`;
 // A still from the middle of an attempt (made by the app the first time it is shown).
@@ -80,6 +81,8 @@ export async function mountTakes(el, d, refresh, data = null, onData = null) {
   // One filled button: the step that comes next.
   const next = !t.takes.length ? 'upload' : untranscribed ? 'transcribe' : !t.plan ? 'plan' : 'join';
   const tone = (step) => (step === next ? 'btn primary' : 'btn');
+  const story = t.plan?.engine === 'lines' ? storyView(t) : null;
+  const joinBlocked = story && !story.ready;
   remount(el, html`
     <p class="ae-lead">Record with the phone's own camera app — each shot on its own, two takes each — then add the files here.</p>
     <details class="ae-help" data-open="help-takes"><summary>How the app uses them</summary><p>It finds every attempt at every point in them, chooses the best ones for the whole video from what you said (never from your face), and joins them — cuts fall between words, never inside one.</p></details>
@@ -92,16 +95,18 @@ export async function mountTakes(el, d, refresh, data = null, onData = null) {
     <div class="take-actions">
       <button class="${tone('transcribe')}" data-run="transcribe" type="button" ${!untranscribed || busy ? 'disabled' : ''} title="${t.kaggle ? 'Whisper large-v3 on a free Kaggle T4: only the sound goes up, deleted afterwards' : 'The cloud is off (Setup → Cloud): this PC transcribes (weaker on Hinglish)'}">Transcribe ${untranscribed ? `(${untranscribed})` : ''}${t.kaggle ? ' on Kaggle' : ' on this PC'}</button>
       <button class="${tone('plan')}" data-run="plan" type="button" ${!transcribed || busy ? 'disabled' : ''}>${t.plan ? 'Choose again' : 'Choose the best takes'}</button>
-      ${t.plan ? html`<button class="${tone('join')}" data-run="join" type="button" ${busy ? 'disabled' : ''}>Join and use as the camera clip</button>` : ''}
+      ${t.plan ? html`<button class="${tone('join')}" data-run="join" type="button" ${busy || joinBlocked ? 'disabled' : ''} title="${joinBlocked ? 'Decide about the lines in no take first (below)' : ''}">Join and use as the camera clip</button>` : ''}
     </div>
     ${t.joined ? html`<p class="small">${badge('pass', 'joined')} ${t.joined.parts} parts, ${fmtDate(t.joined.madeAt)} — this is the video's camera clip now.</p>${t.joined.matched?.length ? html`<p class="help">Evened out to match the take used most: ${t.joined.matched.join(' · ')}.</p>` : ''}` : ''}
-    ${t.plan ? recordAgain(t) : ''}
-    ${t.plan ? html`<p class="small muted">Chosen ${fmtDate(t.plan.madeAt)} by ${t.plan.by === 'machine' ? 'the machine scores' : t.plan.by.replace(/^ai:/, '')}. Play each part to check it; change what you like, then join.</p>
+    ${t.plan && !story ? recordAgain(t) : ''}
+    ${story ? html`<p class="small muted">Chosen ${fmtDate(t.plan.madeAt)}, line by line from what you said (no AI). Play each part to check it.</p>${story.view}` : ''}
+    ${t.plan && !story ? html`<p class="small muted">Chosen ${fmtDate(t.plan.madeAt)} by ${t.plan.by === 'machine' ? 'the machine scores' : t.plan.by.replace(/^ai:/, '')}. Play each part to check it; change what you like, then join.</p>
       <div class="sb-list">${t.plan.points.map((p) => pointRow(p, t.lines.find((l) => l.sceneId === p.sceneId) ?? { n: '?', role: '', narration: '' }, t.takes))}</div>` : ''}`);
   onData?.(t);
 
   const $ = (sel) => el.querySelector(sel);
   const again = () => mountTakes(el, d, refresh, null, onData);
+  if (story) wireStory(el, id, again);
   $('[data-upload]').onclick = (e) => act(e.currentTarget, async () => {
     const files = [...$('[data-files]').files];
     if (!files.length) throw new Error('Choose the take files first');

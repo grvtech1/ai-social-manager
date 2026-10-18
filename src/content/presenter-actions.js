@@ -3,7 +3,7 @@
 // is waiting for one of your recordings, in which case it waits instead of failing.
 import { addVersion, currentVersion, getItem } from './store.js';
 import { applyPresenter, presenterMode, setBroll, withDisclosures } from './presenter.js';
-import { PRESENTER_MODES, BROLL_KINDS, STUDIO_GRADE_NAMES, motionSchema, pageBrollSchema, validatePackage } from './package-schema.js';
+import { PRESENTER_MODES, BROLL_KINDS, SPLIT_ORDERS, STUDIO_GRADE_NAMES, motionSchema, pageBrollSchema, validatePackage } from './package-schema.js';
 import { findPhrase } from '../media/page-text.js';
 import { findTarget } from '../media/page-typing.js';
 import { evidenceByIds } from '../research/evidence.js';
@@ -99,6 +99,23 @@ export function setPresenter(db, settings, contentId, { mode, assetId = null, fo
   const clonedVoice = mode === 'avatar' && assetId ? parseJson(db.get('SELECT meta_json FROM assets WHERE id = ?', assetId)?.meta_json, {})?.voice === 'clone' : false;
   const next = applyPresenter(pkg, { mode, assetId, focusY: face, background: bg, studioGrade, clonedVoice, ...(backdropAssetId ? { backdrop: { assetId: backdropAssetId } } : {}) }, { ownVoice: hasOwnNarration(db, contentId) });
   return saveAndRender(db, settings, contentId, next, `Presenter: ${mode}`);
+}
+
+/**
+ * Which half you take when a point is on half the screen, for this video: "faceTop" (you on top, the clip below)
+ * or "clipTop" (the clip on top, you below). A new version, rendered again. 18 Oct: his choice per video.
+ */
+export function setSplitOrder(db, settings, contentId, order) {
+  if (!SPLIT_ORDERS.includes(order)) throw invalid('Choose you on top (faceTop) or the clip on top (clipTop)');
+  const pkg = editablePackage(db, contentId);
+  if (presenterMode(pkg) === 'none') throw invalid('This video has no presenter, so there is no half screen to arrange', 'Choose your camera clip, photo or avatar first (Studio → Layout & media).');
+  const now = pkg.presenter?.splitOrder ?? settings.presenter.splitOrder;
+  if (now === order && pkg.presenter?.splitOrder) return { unchanged: true, splitOrder: order };
+  const next = { ...pkg, presenter: { ...pkg.presenter, splitOrder: order } };
+  const checked = validatePackage(next);
+  if (!checked.ok) throw invalid(`The half-screen choice does not fit this script: ${checked.issues.map((i) => i.message).join('; ')}`);
+  recordDecision(db, contentId, 'layout.split_order', { from: now ?? null, to: order });
+  return { ...saveAndRender(db, settings, contentId, next, order === 'clipTop' ? 'Half screen: the clip on top, you below' : 'Half screen: you on top, the clip below'), splitOrder: order };
 }
 
 const CLIP_ASSET_KIND = { stock: 'stock_video', recording: 'screen_recording', ai: 'ai_video' };

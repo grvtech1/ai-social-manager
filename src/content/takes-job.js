@@ -8,6 +8,9 @@
 //      reviewed by the AI on the transcripts only (src/content/take-plan.js); saved with the script;
 //   3. join — the chosen parts cut (never inside a word) and joined into a camera clip with its
 //      transcript; it becomes the video's camera clip, and the video renders as usual.
+// Two engines (Setup → aiEdit.engine): "lines" (src/content/story-plan.js: each script line's best telling, cut
+// on his voice — review 104's method) and "points" (one part per point, src/content/take-plan.js). Transcripts are
+// kept on the take file's clock; an older one is moved onto it by the take's sound offset before any cut.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -22,7 +25,10 @@ import { joinTakes } from '../media/assemble.js';
 import { hearRecording } from '../media/timing.js';
 import { romaniseToken } from '../media/romanise.js';
 import { ffmpeg, probe } from '../media/ffmpeg.js';
-import { ASR_SOURCE, romanisedWords, soundArgs, transcribeOnKaggle } from '../cloud/asr-kaggle.js';
+import { ASR_SOURCE, TRANSCRIPT_CLOCK, romanisedWords, soundArgs, transcribeOnKaggle } from '../cloud/asr-kaggle.js';
+import { LINES_ENGINE, MAX_STORY_WORDS, decisionsOf, planStoryJoin, storyPlan, undecided } from './story-plan.js';
+import { transcriptShift } from '../edit/levels.js';
+import { settingRulesIn } from '../learning/rules.js';
 import { cleanupKaggle } from '../cloud/kaggle-cleanup.js';
 import { createKaggleClient } from '../cloud/kaggle.js';
 import { cloudConfigured } from '../cloud/batches.js';
@@ -38,7 +44,7 @@ import { newId, nowIso, parseJson, sha256File, truncate } from '../core/util.js'
 export const TAKE_KIND = 'take_video';
 export const MAX_TAKES = 30;
 // Words across all the takes the planner reads (about an hour of speech): the attempt finder is quadratic.
-const MAX_WORDS = 12000;
+const MAX_WORDS = MAX_STORY_WORDS;
 // A Kaggle run still going is never swept: only notes older than this.
 const SWEEP_AFTER_MS = 3 * 3600_000;
 const ASR_PENDING = 'asr_kaggle_pending';
@@ -87,7 +93,7 @@ export async function hearOnPc({ take, pkg, settings, log, hearing = hearRecordi
     // The takes' sound stays on this PC here, whatever the caption timing uses (Setup may name Deepgram).
     const local = { ...settings, production: { ...settings.production, timing: { ...settings.production.timing, method: 'whisper' } } };
     const { heard } = await hearing({ wav, language: pkg.language, settings: local, secrets: null, keyterms, log });
-    return heard?.words?.length ? { words: heard.words.map((w) => ({ text: romaniseToken(String(w.text).trim()).replace(/[<>]/g, '').slice(0, 40), start: w.start, end: w.end })).filter((w) => /[\p{L}\p{N}]/u.test(w.text)), engine: heard.engine ?? 'this PC (Whisper)' } : null;
+    return heard?.words?.length ? { words: heard.words.map((w) => ({ text: romaniseToken(String(w.text).trim()).replace(/[<>]/g, '').slice(0, 40), start: w.start, end: w.end })).filter((w) => /[\p{L}\p{N}]/u.test(w.text)), engine: heard.engine ?? 'this PC (Whisper)', clock: TRANSCRIPT_CLOCK } : null;
   } finally {
     fs.rmSync(work, { recursive: true, force: true });
   }
@@ -142,7 +148,7 @@ export async function transcribeTakes({ db, secrets, settings, contentId, log = 
     const prompt = pkg.scenes.map((s) => s.narration).join(' ');
     const { results, cleanup } = await asr({ kaggle, files: todo.map((t) => ({ name: t.id, path: t.path, exclude: t.meta.exclude ?? [] })), prompt, log, heartbeat, track: trackNote(db), untrack: untrackNote(db) });
     let transcribed = 0;
-    for (const take of todo) transcribed += keep(take, { source: ASR_SOURCE, method: 'asr', words: romanisedWords(results[take.id]) });
+    for (const take of todo) transcribed += keep(take, { source: ASR_SOURCE, method: 'asr', clock: TRANSCRIPT_CLOCK, words: romanisedWords(results[take.id]) });
     return { transcribed, where: 'kaggle', cleanup: cleanup ? { allVerified: cleanup.allVerified, pending: cleanup.pending } : null, notKept };
   }
   log('the cloud is off (Setup → Cloud): the takes are transcribed on this PC with Whisper (weaker on Hinglish)', null, 'warn');
@@ -150,7 +156,7 @@ export async function transcribeTakes({ db, secrets, settings, contentId, log = 
   for (const take of todo) {
     const heard = await hear({ take, pkg, settings, log });
     heartbeat();
-    transcribed += keep(take, { source: truncate(heard?.engine ?? 'this PC (Whisper)', 120), method: 'asr', words: heard?.words ?? [] });
+    transcribed += keep(take, { source: truncate(heard?.engine ?? 'this PC (Whisper)', 120), method: 'asr', ...(heard?.clock ? { clock: heard.clock } : {}), words: heard?.words ?? [] });
   }
   return { transcribed, where: 'pc', cleanup: null, notKept };
 }
@@ -199,6 +205,7 @@ export async function planJoins({ db, secrets, settings, contentId, jobId = null
   if (!takes.length) throw invalid('No take has a transcript yet: transcribe the takes first');
   const words = takes.reduce((n, t) => n + t.words.length, 0);
   if (words > MAX_WORDS) throw invalid(`The takes hold ${words} words; the app reads at most ${MAX_WORDS}: leave out takes you will not use`);
+  if ((settings.aiEdit?.engine ?? LINES_ENGINE) === LINES_ENGINE) return planLines({ db, contentId, pkg, startVersion, log });
   const ai = await editAiSettings({ settings, secrets, ...(listModels ? { listModels } : {}) });
   const exclude = Object.fromEntries(takes.map((t) => [t.id, t.exclude]));
   const plan = await planTakes({ scenes: pkg.scenes, takes, exclude, log, preferences: editPreferences(db, getBrandMemory(db)), call: ai.none ? null : (a) => call({ db, secrets, settings: ai.settings, jobId, contentId, ...a }) });
@@ -208,6 +215,28 @@ export async function planJoins({ db, secrets, settings, contentId, jobId = null
   const missing = plan.points.map((p, i) => (p.takeId ? null : i + 1)).filter(Boolean);
   log(`takes planned v${v.version_no}${missing.length ? `; no take has point(s) ${missing.join(', ')}` : ''}`);
   return { versionNo: v.version_no, by: plan.by, missing };
+}
+
+/**
+ * The lines engine's plan (local, no AI): each script line's best telling; saved with the script. The parts he left
+ * out of a take are moved onto its transcript's clock first. Returns { versionNo, by, missing, undecided }.
+ */
+async function planLines({ db, contentId, pkg, startVersion, log }) {
+  const rows = takesOf(db, contentId).map((t) => ({ t, tr: savedTranscript(t) })).filter((x) => x.tr);
+  const takes = [];
+  for (const { t, tr } of rows) {
+    const shift = await transcriptShift(t, tr);
+    takes.push({ id: t.id, words: tr.words, exclude: (t.meta.exclude ?? []).map((x) => ({ from: Math.max(0, x.from - shift), to: Math.max(0, x.to - shift) })) });
+  }
+  const plan = storyPlan({ scenes: pkg.scenes, takes, decisions: decisionsOf(pkg.takePlan) });
+  assertUnchanged(db, contentId, startVersion, 'The script changed while the takes were being chosen: choose them again');
+  const takePlan = { ...plan, ...(pkg.takePlan?.speed ? { speed: pkg.takePlan.speed } : {}) };
+  const v = addVersion(db, contentId, { ...pkg, takePlan }, { createdBy: 'takes', note: 'Takes planned line by line', actor: 'system' });
+  const missing = plan.points.map((p, i) => (p.takeId ? null : i + 1)).filter(Boolean);
+  const waiting = undecided(plan).length;
+  const kept = plan.lines.filter((l) => l.status === 'kept').length;
+  log(`takes planned v${v.version_no}: ${kept} of ${plan.lines.length} lines found, ${plan.pieces.length} piece(s)${waiting ? `; ${waiting} line(s) in no take wait for your decision` : ''}${missing.length ? `; nothing for point(s) ${missing.join(', ')}` : ''}`);
+  return { versionNo: v.version_no, by: plan.by, missing, undecided: waiting };
 }
 
 /** The takes the join nudged towards the main one, in words: [{ take, brightness, colour, soundDb, what }]. */
@@ -234,20 +263,26 @@ export async function joinPlannedTakes({ db, settings, contentId, log = () => {}
   const plan = pkg.takePlan;
   if (!plan) throw invalid('Plan the takes first');
   assertDiskSpace(paths.data);
+  if (plan.engine === LINES_ENGINE) return joinLines({ db, settings, contentId, pkg, log });
   // A point no take has would be missing from the video while the script still says it.
   const missing = plan.points.map((p, i) => (p.takeId ? null : i + 1)).filter(Boolean);
   if (missing.length === plan.points.length) throw invalid('No point has a take: record the video first');
   if (missing.length) throw invalid(`No take has point${missing.length > 1 ? 's' : ''} ${missing.join(', ')}: record ${missing.length > 1 ? 'them' : 'it'} and add the take, or take the point out of the script`);
   const takes = Object.fromEntries(takesOf(db, contentId).map((t) => [t.id, t]));
   const words = {};
+  // Everything planned on a transcript's clock moves onto the take file's (the clock a join seeks on).
+  const shifts = {};
   for (const p of plan.points.filter((x) => x.takeId)) {
     const take = takes[p.takeId];
     const tr = take ? savedTranscript(take) : null;
     if (!tr) throw invalid('A planned take is gone or has no transcript: plan the takes again');
-    words[p.takeId] = { words: tr.words, duration: take.meta.takeLook?.seconds ?? Number((await probe(take.path)).format?.duration) };
+    shifts[p.takeId] ??= await transcriptShift(take, tr);
+    const k = shifts[p.takeId];
+    words[p.takeId] = { words: tr.words.map((w) => ({ ...w, start: w.start + k, end: w.end + k })), duration: take.meta.takeLook?.seconds ?? Number((await probe(take.path)).format?.duration) };
   }
-  const choices = plan.points.map((p) => ({ sceneId: p.sceneId, attempt: p.takeId ? { takeId: p.takeId, start: p.start, end: p.end } : null }));
-  const drop = Object.fromEntries(plan.points.map((p) => [p.sceneId, p.drop]));
+  const moved = (takeId, x) => ({ ...x, start: x.start + (shifts[takeId] ?? 0), end: x.end + (shifts[takeId] ?? 0) });
+  const choices = plan.points.map((p) => ({ sceneId: p.sceneId, attempt: p.takeId ? moved(p.takeId, { takeId: p.takeId, start: p.start, end: p.end }) : null }));
+  const drop = Object.fromEntries(plan.points.map((p) => [p.sceneId, p.takeId ? p.drop.map((r) => moved(p.takeId, r)) : p.drop]));
   const segments = cutList(choices, words, { drop });
   const id = newId('ast');
   const out = path.join(paths.uploads, `${id}.mp4`);
@@ -256,13 +291,63 @@ export async function joinPlannedTakes({ db, settings, contentId, log = () => {}
   const joined = await joinTakes({ segments: segments.map((s) => ({ file: takes[s.takeId].path, in: s.in, out: s.out })), out, preset: settings.hardware.x264Preset, levels });
   const matched = matchedTakes(joined.matched, takes);
   log(`joined ${segments.length} part(s) from ${new Set(segments.map((s) => s.takeId)).size} take(s): ${joined.seconds} s${matched.length ? `; matched to the main take: ${matched.map((m) => m.what).join('; ')}` : ''}`);
-  const transcript = parseTranscript({ source: `${ASR_SOURCE}, joined from the takes`, method: 'asr', words: joinedWords(segments) }, { duration: joined.seconds + 0.5 });
+  const transcript = parseTranscript({ source: `${ASR_SOURCE}, joined from the takes`, method: 'asr', clock: TRANSCRIPT_CLOCK, words: joinedWords(segments) }, { duration: joined.seconds + 0.5 });
   const meta = { transcript, joinedFrom: { madeAt: nowIso(), segments: segments.map((s) => ({ sceneId: s.sceneId, takeId: s.takeId, in: s.in, out: s.out })), matched } };
+  await saveJoined(db, { id, out, parts: segments.length, contentId, meta });
+  const applied = setPresenter(db, settings, contentId, { mode: 'camera', assetId: id });
+  return { assetId: id, seconds: joined.seconds, segments: segments.length, matched, ...applied };
+}
+
+/** The joined clip kept as the video's camera clip (an asset of his own takes). */
+async function saveJoined(db, { id, out, parts, contentId, meta }) {
   db.run(
     `INSERT INTO assets (id, kind, path, original_name, sha256, origin, license, attribution, usage_rights, rights_note, platforms_allowed_json, voice_consent, illustrative, privacy_checked, content_id, created_at, meta_json)
      VALUES (?, 'presenter_video', ?, ?, ?, 'user_upload', '', '', 'owned', 'His own takes, joined by the app', '["youtube","instagram","facebook"]', 1, 0, 0, ?, ?, ?)`,
-    id, out, `takes joined (${segments.length} parts).mp4`, await sha256File(out), contentId, nowIso(), JSON.stringify(meta),
+    id, out, `takes joined (${parts} parts).mp4`, await sha256File(out), contentId, nowIso(), JSON.stringify(meta),
   );
+}
+
+// The render reads at most this many point markers (src/media/render.js).
+const MAX_MARKERS = 20;
+
+/**
+ * The lines engine's join: the story chosen again from the script and transcripts as they are (his decisions kept),
+ * each piece cut on his voice, joined (in batches when long, at his pace), and kept as the camera clip with its
+ * transcript, each point's start and where the picture cuts. Its pauses are already his edit: the render does not
+ * tighten them again. Returns { assetId, seconds, segments, matched, pieces, ... }.
+ */
+async function joinLines({ db, settings, contentId, pkg, log }) {
+  const takeRows = Object.fromEntries(takesOf(db, contentId).map((t) => [t.id, t]));
+  const { story, edit } = await planStoryJoin({ db, settings, pkg, takeRows, transcriptOf: savedTranscript, log });
+  const id = newId('ast');
+  const out = path.join(paths.uploads, `${id}.mp4`);
+  const levels = Object.fromEntries(Object.values(takeRows).map((t) => [t.path, t.meta.takeLook?.lufs ?? null]));
+  const joined = await joinTakes({ segments: edit.segments.map((s) => ({ file: takeRows[s.takeId].path, in: s.in, out: s.out, f0: s.f0, f1: s.f1, frames: s.frames })), out, preset: settings.hardware.x264Preset, levels, speed: edit.speed });
+  const matched = matchedTakes(joined.matched, takeRows);
+  const cuts = story.pieces.flatMap((p) => p.cutouts.map((c) => c.text));
+  // His confirmed rules that shaped this edit (pace, pauses): named in the log and kept with the clip.
+  const rules = settingRulesIn(db, 'aiEdit');
+  if (rules.length) log(`edit shaped by your rule(s): ${rules.map((r) => r.key).join(', ')}`);
+  log(`joined ${edit.segments.length} part(s) of ${story.pieces.length} piece(s) from ${new Set(edit.segments.map((s) => s.takeId)).size} take(s): ${joined.seconds} s${edit.speed !== 1 ? ` at ${edit.speed}x` : ''}${joined.batches > 1 ? ` (${joined.batches} batches)` : ''}${cuts.length ? `; cut out: ${cuts.map((c) => `"${c}"`).join(', ')}` : ''}${matched.length ? `; matched to the main take: ${matched.map((m) => m.what).join('; ')}` : ''}`);
+  const transcript = parseTranscript({ source: `${ASR_SOURCE}, joined line by line`, method: 'asr', clock: TRANSCRIPT_CLOCK, words: edit.words.filter((w) => w.text.trim()).map((w) => ({ text: w.text.slice(0, 40), start: w.start, end: w.end })) }, { duration: joined.seconds + 0.5 });
+  const markers = edit.markers.length === pkg.scenes.length - 1 && edit.markers.length <= MAX_MARKERS ? edit.markers : null;
+  const meta = {
+    transcript,
+    ...(markers ? { markers } : {}),
+    joinedFrom: {
+      madeAt: nowIso(),
+      engine: LINES_ENGINE,
+      tight: true,
+      speed: edit.speed,
+      segments: edit.segments.map((s) => ({ sceneId: s.sceneId, lineId: s.lineId, takeId: s.takeId, in: s.in, out: s.out, frames: s.frames })),
+      cuts: edit.cuts,
+      lines: edit.lines,
+      pieces: edit.pieces,
+      ...(rules.length ? { rules: rules.map((r) => r.key) } : {}),
+      matched,
+    },
+  };
+  await saveJoined(db, { id, out, parts: edit.segments.length, contentId, meta });
   const applied = setPresenter(db, settings, contentId, { mode: 'camera', assetId: id });
-  return { assetId: id, seconds: joined.seconds, segments: segments.length, matched, ...applied };
+  return { assetId: id, seconds: joined.seconds, segments: edit.segments.length, pieces: story.pieces.length, speed: edit.speed, matched, ...applied };
 }
