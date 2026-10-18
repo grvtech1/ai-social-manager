@@ -5,9 +5,18 @@
 
 import { normalise } from '../learning/decode.js';
 
+// The same short word written two ways (the script's spelling first): "wo" / "woh" (वो, वह), "ye" / "yeh".
+const SAME = Object.freeze({ woh: 'wo', voh: 'wo', yeh: 'ye', yah: 'ye' });
+// Numbers said in Hindi: a digit in the script and its word in a transcript ("2 mahine", heard "do maheene").
+const NUMBER_WORDS = Object.freeze({
+  ek: '1', do: '2', teen: '3', tin: '3', char: '4', chaar: '4', paanch: '5', panch: '5', chhe: '6', chah: '6', chhah: '6', saat: '7', sat: '7',
+  aath: '8', ath: '8', nau: '9', das: '10', gyarah: '11', barah: '12', baarah: '12', terah: '13', chaudah: '14', pandrah: '15', solah: '16',
+  satrah: '17', atharah: '18', athaarah: '18', unnis: '19', bees: '20', bis: '20', pachchees: '25', atthais: '28', athais: '28', tees: '30',
+});
+
 /** The words of a text, normalised for matching (numbers keep their digits and decimal point). */
 export function tokensOf(text) {
-  return normalise(text).split(' ').filter(Boolean);
+  return normalise(text).split(' ').filter(Boolean).map((t) => (Object.hasOwn(SAME, t) ? SAME[t] : t));
 }
 
 /**
@@ -67,7 +76,8 @@ function measureSim(a, b) {
   const fa = fold(a);
   const fb = fold(b);
   if (fa === fb) return 0.95;
-  if (/^\d/.test(a) || /^\d/.test(b)) return 0; // numbers match only exactly
+  // Numbers match only exactly, or a digit with its Hindi word ("2" and "do").
+  if (/^\d/.test(a) || /^\d/.test(b)) return (Object.hasOwn(NUMBER_WORDS, a) && NUMBER_WORDS[a] === b) || (Object.hasOwn(NUMBER_WORDS, b) && NUMBER_WORDS[b] === a) ? 0.95 : 0;
   if (fa.length <= 3 || fb.length <= 3) return 0; // "ka", "ki", "ko" are different words
   const ka = skeleton(a);
   const kb = skeleton(b);

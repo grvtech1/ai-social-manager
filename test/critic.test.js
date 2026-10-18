@@ -194,3 +194,25 @@ test('critic.story: a script line not in the clip and not left out by him fails;
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('critic re-hearing: each script line looked for in what the finished video says; a word not heard at a cut is flagged; the sound tells unclear from missing', async () => {
+  const { heardStory } = await import('../src/critic/heard.js');
+  const scenes = [{ id: 'hook', narration: 'AI ne police ko jhoothi tip di. Kisi ko pata nahi chala.' }, { id: 'cta', narration: 'Comment mein batao.' }];
+  const said = (text, t0) => text.split(' ').map((w, i) => ({ text: w, start: t0 + i * 0.4, end: t0 + i * 0.4 + 0.3 }));
+  // "chala" was clipped at the cut at 4.95 s; the closing ask was left out by him.
+  const words = [...said('AI ne police ko jhuthi tip di', 0), ...said('kisi ko pata nahi', 3.2)];
+  const r = heardStory({ scenes, words, cuts: [4.95], leftOut: ['cta:1'] });
+  assert.deepEqual(r.lines.map((l) => [l.id, l.status]), [['hook:1', 'heard'], ['hook:2', 'partly'], ['cta:1', 'left_out']]);
+  const clipped = r.lines[1].missing;
+  assert.deepEqual(clipped.map((m) => m.word), ['chala']);
+  assert.equal(clipped[0].nearCut, 4.95, 'not heard right at a cut: maybe clipped there');
+  assert.deepEqual(r.summary, { lines: 3, heard: 1, partly: 1, unclear: 0, missing: 0, notHeard: 0, leftOut: 1, nearCut: 1 });
+  // A line the recogniser could not read: his voice is there (unclear, check by ear) or there is silence (missing).
+  const two = [{ id: 'a', narration: 'Pehli line yahan hai. Doosri line bhi hai. Teesri line yahan hai.' }];
+  const heard = [...said('pehli line yahan hai', 0), ...said('teesri line yahan hai', 4)];
+  const voiced = Float64Array.from({ length: 600 }, () => -20);
+  const silentMiddle = Float64Array.from({ length: 600 }, (_, i) => (i > 160 && i < 390 ? -80 : -20));
+  assert.equal(heardStory({ scenes: two, words: heard, levels: voiced, gate: -45 }).lines[1].status, 'unclear');
+  assert.equal(heardStory({ scenes: two, words: heard, levels: silentMiddle, gate: -45 }).lines[1].status, 'missing');
+  assert.equal(heardStory({ scenes: two, words: heard }).lines[1].status, 'not_heard', 'no levels: cannot tell');
+});
