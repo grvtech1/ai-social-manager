@@ -20,6 +20,18 @@ export function networkCodes(err) {
 }
 export const notSentCodes = (codes) => codes.length > 0 && codes.every((c) => NOT_SENT.has(c));
 
+/**
+ * For a search of "the post this publish made" by its text: whether a platform timestamp is at or after `sinceIso`
+ * (when this post's publishing began; 10 minutes early for clock skew). Without `sinceIso` nothing qualifies, so an
+ * older post with the same text is never taken for this one. 18 Oct 2026: 104 shared yesterday's caption, and the
+ * text alone linked it to yesterday's Instagram and Facebook Reels.
+ */
+export function madeSince(sinceIso, skewMs = 10 * 60_000) {
+  const t = Date.parse(sinceIso ?? '');
+  const from = Number.isFinite(t) ? t - skewMs : Infinity;
+  return (stamp) => Date.parse(stamp ?? '') >= from;
+}
+
 export async function request(url, { method = 'GET', headers = {}, body = undefined, timeoutMs = 60_000, expectJson = true } = {}) {
   assertJobActive();
   const controller = new AbortController();

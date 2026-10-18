@@ -2,7 +2,7 @@
 // on 2026-10-01: resumable upload protocol, unverified-project private lock, Testing-mode
 // 7-day refresh tokens, status.containsSyntheticMedia, Shorts ≤ 3 min vertical.
 import fs from 'node:fs';
-import { request, form, retryableStatus } from './http.js';
+import { request, form, retryableStatus, madeSince } from './http.js';
 import { getAccount, saveAccount } from './oauth.js';
 import { IntegrationError, MissingRequirementError, AppError } from '../core/errors.js';
 import { sleep } from '../core/util.js';
@@ -245,14 +245,18 @@ export async function youtubeVideoStatus({ accessToken, videoId }) {
   };
 }
 
-/** Look for a recent upload with this exact title (used to reconcile after a crash). */
-export async function youtubeFindRecentUpload({ db, accessToken, title, sinceIso }) {
+/**
+ * The upload this publish made (to reconcile after a crash), found by its exact title in the channel's uploads: made at
+ * or after `sinceIso` (when its publishing began) and not one of `exclude` (already another video's).
+ */
+export async function youtubeFindRecentUpload({ db, accessToken, title, sinceIso = null, exclude = new Set() }) {
   const account = getAccount(db, 'youtube');
   const playlist = account.details?.uploadsPlaylist;
   if (!playlist) return null;
   const r = await request(`${API}/playlistItems?part=snippet,contentDetails&maxResults=25&playlistId=${encodeURIComponent(playlist)}`, { headers: { Authorization: `Bearer ${accessToken}` } });
   if (!r.ok) throw apiError(r, 'upload lookup');
-  const hit = (r.json?.items ?? []).find((i) => i.snippet?.title === title && (!sinceIso || (i.snippet?.publishedAt ?? '') >= sinceIso.slice(0, 19)));
+  const made = madeSince(sinceIso);
+  const hit = (r.json?.items ?? []).find((i) => i.snippet?.title === title && !exclude.has(String(i.contentDetails?.videoId)) && made(i.snippet?.publishedAt));
   return hit ? { videoId: hit.contentDetails?.videoId, publishedAt: hit.snippet?.publishedAt } : null;
 }
 

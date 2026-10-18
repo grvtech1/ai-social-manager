@@ -133,12 +133,18 @@ test('after a crash Facebook\'s own state decides: published → recorded, not t
   assert.equal(ra.state, 'published');
   assert.equal(db.get('SELECT remote_url FROM posts WHERE id = ?', pa).remote_url, 'https://www.facebook.com/reel/9001/');
 
-  // No video id saved, but the Reel is on the Page with the same description: found, not posted again.
+  // No video id saved, but the Reel is on the Page with the same description, made after this post's attempt began:
+  // found, not posted again.
   const b = await approvedItem(m, db, settings);
   const [pb] = m.schedulePublishing(db, settings, b.id, { platforms: ['facebook'] });
   db.run("UPDATE posts SET state = 'needs_reconciliation', upload_session_json = '{}' WHERE id = ?", pb);
+  db.run('INSERT INTO publish_attempts (post_id, attempt_no, started_at) VALUES (?, 1, ?)', pb, new Date(Date.now() - 60_000).toISOString());
   const caption = m.getVersion(db, db.get('SELECT version_id FROM posts WHERE id = ?', pb).version_id).package.platforms.instagram.caption;
-  remote.reels = [{ id: '555', description: caption, created_time: new Date().toISOString(), permalink_url: 'https://www.facebook.com/reel/555/' }];
+  // Yesterday's Reel with the same description comes first in the list: it is never taken for this one.
+  remote.reels = [
+    { id: '444', description: caption, created_time: new Date(Date.now() - 20 * 3600_000).toISOString().replace(/\.\d{3}Z$/, '+0000'), permalink_url: 'https://www.facebook.com/reel/444/' },
+    { id: '555', description: caption, created_time: new Date().toISOString(), permalink_url: 'https://www.facebook.com/reel/555/' },
+  ];
   const rb = await m.reconcilePost({ db, secrets, settings, postId: pb });
   assert.equal(rb.state, 'published');
   assert.equal(db.get('SELECT remote_id FROM posts WHERE id = ?', pb).remote_id, '555');

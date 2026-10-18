@@ -719,6 +719,14 @@ export async function reconcilePost({ db, secrets, settings, postId, log = () =>
   if (post.platform === 'youtube' && post.remote_id && ['uploaded_private', 'uploaded_unlisted', 'scheduled_remote', 'processing_remote', 'needs_reconciliation'].includes(post.state)) return verifyScheduledPost({ db, secrets, settings, postId, log });
   const session = parseJson(post.upload_session_json, {});
   const pkg = getVersion(db, post.version_id).package;
+  // What a search by title or caption may take for this post: made after its first publish attempt began, and not
+  // already another post's (18 Oct 2026: 104 shared yesterday's caption and was linked to yesterday's Reels). The
+  // attempt row is written before any platform call, so a post without one never reached a platform; its own
+  // creation is the bound then, which still never takes an older post.
+  const lookup = {
+    sinceIso: db.get('SELECT MIN(started_at) AS at FROM publish_attempts WHERE post_id = ?', postId)?.at ?? post.created_at ?? null,
+    exclude: new Set(db.all('SELECT remote_id FROM posts WHERE platform = ? AND id != ? AND remote_id IS NOT NULL', post.platform, postId).map((r) => String(r.remote_id))),
+  };
   const markPublished = (remoteId, url, outcome = { state: 'published' }) => {
     const { state } = outcome;
     setPost(db, postId, { remote_id: remoteId, remote_url: url, last_error: null });
@@ -758,7 +766,7 @@ export async function reconcilePost({ db, secrets, settings, postId, log = () =>
         // fall through to channel search
       }
     }
-    const found = await youtubeFindRecentUpload({ db, accessToken, title: pkg.platforms.youtube.title, sinceIso: new Date(new Date(post.updated_at).getTime() - 6 * 3600_000).toISOString() });
+    const found = await youtubeFindRecentUpload({ db, accessToken, title: pkg.platforms.youtube.title, ...lookup });
     if (found) {
       const st = await youtubeVideoStatus({ accessToken, videoId: found.videoId });
       return markPublished(found.videoId, `https://www.youtube.com/shorts/${found.videoId}`, youtubeState(st));
@@ -775,7 +783,7 @@ export async function reconcilePost({ db, secrets, settings, postId, log = () =>
       if (st.error) return safeToRetry(`Reconciliation: Facebook could not take the Reel (${st.error}), so nothing is live.`);
       return resume('The Reel is on Facebook but not published yet — continuing where it stopped.');
     }
-    const found = await facebookFindRecentReel({ token: fb.page_token, version, pageId: fb.page_id, description: pkg.platforms.instagram.caption });
+    const found = await facebookFindRecentReel({ token: fb.page_token, version, pageId: fb.page_id, description: pkg.platforms.instagram.caption, ...lookup });
     if (found) return markPublished(found.id, found.permalink);
     return safeToRetry('Reconciliation: no matching Reel exists on the Page.');
   }
@@ -789,13 +797,13 @@ export async function reconcilePost({ db, secrets, settings, postId, log = () =>
   if (session.containerId) {
     const st = await instagramContainerStatus({ token: t.access_token, version, containerId: session.containerId });
     if (st.code === 'PUBLISHED') {
-      const found = await instagramFindRecent({ token: t.access_token, version, userId: t.user_id, caption: pkg.platforms.instagram.caption });
+      const found = await instagramFindRecent({ token: t.access_token, version, userId: t.user_id, caption: pkg.platforms.instagram.caption, ...lookup });
       if (found) return markPublished(found.id, found.permalink);
     }
     if (st.code === 'FINISHED' || (st.code === 'IN_PROGRESS' && session.uploaded)) return resume('Container ready on Instagram — continuing to the publish step.');
     if (st.code === 'IN_PROGRESS' && !session.uploaded) return resume('Container exists but the video was not uploaded — re-sending the video to the same container.');
   }
-  const found = await instagramFindRecent({ token: t.access_token, version, userId: t.user_id, caption: pkg.platforms.instagram.caption });
+  const found = await instagramFindRecent({ token: t.access_token, version, userId: t.user_id, caption: pkg.platforms.instagram.caption, ...lookup });
   if (found) return markPublished(found.id, found.permalink);
   return safeToRetry('Reconciliation: no matching Reel exists on the account.');
 }

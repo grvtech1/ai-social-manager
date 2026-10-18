@@ -9,7 +9,7 @@
 // (app ID + secret) for a long-lived one, whose Page token does not expire; the token is never shown again.
 import fs from 'node:fs';
 import path from 'node:path';
-import { request, form, retryableStatus } from './http.js';
+import { request, form, retryableStatus, madeSince } from './http.js';
 import { saveAccount } from './oauth.js';
 import { AppError, IntegrationError, MissingRequirementError } from '../core/errors.js';
 import { sleep } from '../core/util.js';
@@ -268,22 +268,28 @@ export async function facebookSetReelCover({ token, version, videoId, file }) {
   throw graphError(r, 'Reel cover');
 }
 
-/** A post on the Page with this exact text, made in the last day (how a post sent just before a crash is found). */
-export async function facebookFindRecentPost({ token, version, pageId, message }) {
+/**
+ * A post on the Page with this exact text, made at or after `sinceIso` (when it was sent): how a post sent just before
+ * a crash is found, never an older post with the same text.
+ */
+export async function facebookFindRecentPost({ token, version, pageId, message, sinceIso = null, exclude = new Set() }) {
   const r = await request(`${GRAPH}/${version}/${pathId(pageId, NUMERIC_ID, 'Page')}/posts?fields=id,message,created_time,permalink_url&limit=15&access_token=${encodeURIComponent(token)}`);
   if (!r.ok) throw graphError(r, 'recent posts lookup');
   const norm = (x) => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, 200);
-  const recent = (p) => !p.created_time || Date.now() - Date.parse(p.created_time) < 24 * 3600_000;
-  return (r.json?.data ?? []).find((p) => recent(p) && norm(p.message) === norm(message)) ?? null;
+  const made = madeSince(sinceIso);
+  return (r.json?.data ?? []).find((p) => !exclude.has(String(p.id)) && made(p.created_time) && norm(p.message) === norm(message)) ?? null;
 }
 
-/** A Reel on the Page with this exact description, made in the last day. */
-export async function facebookFindRecentReel({ token, version, pageId, description }) {
+/**
+ * A Reel on the Page with this exact description, made at or after `sinceIso` (when this post's publishing began) and
+ * not one of `exclude` (already another video's): an older Reel with the same description is never taken for it.
+ */
+export async function facebookFindRecentReel({ token, version, pageId, description, sinceIso = null, exclude = new Set() }) {
   const r = await request(`${GRAPH}/${version}/${pathId(pageId, NUMERIC_ID, 'Page')}/video_reels?fields=id,description,created_time,permalink_url&limit=15&access_token=${encodeURIComponent(token)}`);
   if (!r.ok) throw graphError(r, 'recent Reels lookup');
   const norm = (x) => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, 200);
-  const recent = (v) => !v.created_time || Date.now() - Date.parse(v.created_time) < 24 * 3600_000;
-  const found = (r.json?.data ?? []).find((v) => NUMERIC_ID.test(String(v.id)) && recent(v) && norm(v.description) === norm(description));
+  const made = madeSince(sinceIso);
+  const found = (r.json?.data ?? []).find((v) => NUMERIC_ID.test(String(v.id)) && !exclude.has(String(v.id)) && made(v.created_time) && norm(v.description) === norm(description));
   return found ? { id: String(found.id), permalink: absolute(found.permalink_url) ?? `https://www.facebook.com/reel/${found.id}/` } : null;
 }
 
@@ -311,7 +317,8 @@ export async function facebookPublishPhotos({ token, pageId, version, files, cap
       await onState(s);
     }
     if (s.postSent) {
-      const found = await facebookFindRecentPost({ token, version, pageId, message: caption });
+      // A state saved before `sentAt` was kept: the last day, as before.
+      const found = await facebookFindRecentPost({ token, version, pageId, message: caption, sinceIso: s.sentAt ?? new Date(Date.now() - 24 * 3600_000).toISOString() });
       if (found && POST_ID.test(String(found.id))) {
         s = { ...s, postId: String(found.id) };
         await onState(s);
@@ -319,7 +326,7 @@ export async function facebookPublishPhotos({ token, pageId, version, files, cap
     }
     if (!s.postId) {
       if (shouldAbort?.()) throw stopped('just before the post was made');
-      s = { ...s, postSent: true };
+      s = { ...s, postSent: true, sentAt: new Date().toISOString() };
       await onState(s);
       const media = Object.fromEntries(s.photoIds.map((id, i) => [`attached_media[${i}]`, JSON.stringify({ media_fbid: id })]));
       const r = await request(`${GRAPH}/${version}/${page}/feed`, { method: 'POST', body: qs({ message: caption, ...media }) });

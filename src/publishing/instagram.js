@@ -3,7 +3,7 @@
 // upload_type=resumable via rupload.facebook.com (no public URL needed), is_ai_generated,
 // 100 API posts / 24h, containers expire after 24h, no native scheduling for Reels.
 import fs from 'node:fs';
-import { request, form, retryableStatus } from './http.js';
+import { request, form, retryableStatus, madeSince } from './http.js';
 import { saveAccount } from './oauth.js';
 import { AppError, IntegrationError, MissingRequirementError } from '../core/errors.js';
 import { sleep } from '../core/util.js';
@@ -169,11 +169,16 @@ export async function instagramResolveShortcode({ token, version, userId, shortc
   return null;
 }
 
-export async function instagramFindRecent({ token, version, userId, caption }) {
+/**
+ * The post this publish made, found by its caption: made at or after `sinceIso` (when its publishing began) and not
+ * one of `exclude` (already another video's). An older post with the same caption is never taken for it.
+ */
+export async function instagramFindRecent({ token, version, userId, caption, sinceIso = null, exclude = new Set() }) {
   const r = await request(`${GRAPH}/${version}/${userId}/media?fields=id,caption,permalink,timestamp&limit=15&access_token=${encodeURIComponent(token)}`);
   if (!r.ok) throw graphError(r, 'recent media lookup');
   const norm = (s) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
-  return (r.json?.data ?? []).find((m) => norm(m.caption) === norm(caption)) ?? null;
+  const made = madeSince(sinceIso);
+  return (r.json?.data ?? []).find((m) => !exclude.has(String(m.id)) && made(m.timestamp) && norm(m.caption) === norm(caption)) ?? null;
 }
 
 /**
@@ -218,7 +223,8 @@ export async function instagramPublish({ token, userId, version, filePath, meta,
       const st = await instagramContainerStatus({ token, version, containerId: s.containerId });
       if (st.code === 'FINISHED') break;
       if (st.code === 'PUBLISHED') {
-        const found = await instagramFindRecent({ token, version, userId, caption: meta.caption });
+        // A state saved without createdAt (an older run): the last two hours, never yesterday's post.
+        const found = await instagramFindRecent({ token, version, userId, caption: meta.caption, sinceIso: s.createdAt ?? new Date(Date.now() - 2 * 3600_000).toISOString() });
         if (found) {
           s = { ...s, mediaId: found.id };
           await onState(s);
@@ -287,7 +293,7 @@ export async function instagramPublishCarousel({ token, userId, version, imageUr
   if (!s.mediaId) {
     const code = await waitContainer({ token, version, containerId: s.carouselId, what: 'the carousel', shouldAbort });
     if (code === 'PUBLISHED') {
-      const found = await instagramFindRecent({ token, version, userId, caption });
+      const found = await instagramFindRecent({ token, version, userId, caption, sinceIso: s.createdAt ?? new Date(Date.now() - 2 * 3600_000).toISOString() });
       if (!found) {
         // Live already, but not found by its caption yet: never publish the same carousel a second time.
         throw new IntegrationError('Instagram says this carousel is already published, but the post was not found yet. Check your Instagram profile and mark it posted.', { details: { alreadyPublished: true, carouselId: s.carouselId } });
