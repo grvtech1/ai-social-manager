@@ -7,6 +7,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ffmpeg } from './ffmpeg.js';
+import { INTERMEDIATE_CRF } from './split.js';
+import { cachedStage } from './stage-cache.js';
 
 const FILLER = /^(u+m+|u+h+m*|e+r+m+|h+m+|m+h*m+)[.,!?]*$/i;
 // FFmpeg's expression parser rejects a select() sum of ~95+ terms, so at most this many kept
@@ -157,7 +159,7 @@ function wavHeader(bytes, rate = RATE) {
 }
 
 /** Cut an audio file (and, for camera/avatar clips, the video) to the kept segments. */
-export async function applyCuts({ dir, wav, video = null, segs }) {
+export async function applyCuts({ dir, wav, video = null, segs, log = () => {} }) {
   if (segs.length > MAX_SEGMENTS) throw new Error(`Too many cuts (${segs.length})`);
   const expr = selectExpr(segs);
   const wavOut = path.join(dir, 'narration_tight.wav');
@@ -173,8 +175,12 @@ export async function applyCuts({ dir, wav, video = null, segs }) {
       : new Int16Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length - (bytes.length % 2)));
     writeWav(wavOut, cutSamples(samples, segs));
     if (videoOut) {
-      // Constant 30 fps first: phone clips are often variable-rate, which would drift after cuts.
-      await ffmpeg(['-i', video, '-vf', `setpts=PTS-STARTPTS,fps=${FPS},select='${expr}',setpts=N/${FPS}/TB`, '-an', '-c:v', 'libx264', '-preset', 'superfast', '-crf', '16', '-pix_fmt', 'yuv420p', videoOut], { cwd: dir, timeoutMs: 20 * 60_000 });
+      // Constant 30 fps first: phone clips are often variable-rate, which would drift after cuts. Kept by the clip and
+      // the cuts (stage-cache.js): a render with the same cuts copies it instead of encoding his clip again.
+      await cachedStage({ name: 'cut clip', dir, inputs: { video, segs, fps: FPS, crf: INTERMEDIATE_CRF }, out: videoOut, log }, async () => {
+        await ffmpeg(['-i', video, '-vf', `setpts=PTS-STARTPTS,fps=${FPS},select='${expr}',setpts=N/${FPS}/TB`, '-an', '-c:v', 'libx264', '-preset', 'superfast', '-crf', String(INTERMEDIATE_CRF), '-pix_fmt', 'yuv420p', videoOut], { cwd: dir, timeoutMs: 20 * 60_000 });
+        return videoOut;
+      });
     }
   } catch (err) {
     for (const f of [wavOut, videoOut].filter(Boolean)) fs.rmSync(f, { force: true });

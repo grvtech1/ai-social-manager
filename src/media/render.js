@@ -13,6 +13,7 @@ import { buildAss, captionKeyTerms, chunkNarration, cueFitter, expandWords, line
 import { composeFace, displaySize, encodeGapClip, encodePresenter, encodeStockClip, INTERMEDIATE_CRF, JUMP_ZOOM, labelTagPng, presenterLook, presenterStill, splitLift, stackSplit, studioLift } from './split.js';
 import { LOOK_VERSION, lookOf } from './look.js';
 import { DEPTH_VERSION, depthClip } from './depth.js';
+import { cachedStage, makeRoomForRender } from './stage-cache.js';
 import { jobSignal } from '../core/job-context.js';
 import { studioClip, studioMatteOf, studioPlacement, studioStats, STUDIO_PIPELINE_VERSION } from './matte.js';
 import { activeArea, cropToArea } from './active-area.js';
@@ -442,7 +443,7 @@ async function buildAudio({ db, secrets, settings, pkg, dir, contentId, jobId, n
       const removed = total - keptSeconds(segs);
       if (removed >= 0.4) {
         try {
-          const cut = await applyCuts({ dir, wav: srcWav, video: clipVoice ? source.path : null, segs });
+          const cut = await applyCuts({ dir, wav: srcWav, video: clipVoice ? source.path : null, segs, log });
           wav = cut.wav;
           presenterFile = cut.video ?? presenterFile;
           // Fillers that were cut out of the audio leave the captions too (one inside a kept phrase stays).
@@ -858,6 +859,13 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     }
   }
 
+  // The stage cache gives way first: it is never why a render cannot start (src/media/stage-cache.js).
+  try {
+    const room = makeRoomForRender();
+    if (room.removed) log(`stage cache: ${room.removed} older result(s) removed (${Math.round(room.freedBytes / 1e6)} MB) to make room for this render`);
+  } catch (err) {
+    log(`stage cache: could not make room (${String(err.message).slice(0, 120)})`, null, 'warn');
+  }
   assertDiskSpace(paths.data);
   const renderId = newId('rnd');
   const dir = path.join(paths.media, contentId, renderId);
@@ -1132,9 +1140,15 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     const threads = x264Threads(slots);
     log(`encoding ${slots} at a time with ${threads} x264 threads each (memory free: ${await freeCommitMb()} MB)`);
     const safely = retryOnOutOfMemory((run) => run(), { log });
+    // The slow, repeatable encodes are kept by their inputs (stage-cache.js): a render after a small change, or after
+    // a crash, copies what did not change. Each stage is handed exactly what its key holds. A quick look keeps none.
+    const stage = (name, opts, fn, outName) => (preview ? fn(opts) : cachedStage({ name, dir, inputs: opts, out: path.join(dir, outName), log }, () => fn(opts)));
     const encodeOne = (e) => safely(() => (e.ready ? Promise.resolve(e.ready) : e.gap ? encodeGapClip({ dir, index: e.index, duration: e.duration, frame: clipFrame })
-      : e.stock ? encodeStockClip({ dir, index: e.index, asset: e.asset, duration: e.duration, frame: clipFrame, tag: e.ai ? clipTag() : null, fit: Boolean(e.ai) }) : encodeScene(e)));
-    const presenter = (opts) => safely(() => encodePresenter(opts));
+      : e.stock ? stage('stock clip', { dir, index: e.index, asset: e.asset, duration: e.duration, frame: clipFrame, tag: e.ai ? clipTag() : null, fit: Boolean(e.ai) }, encodeStockClip, `clip_${e.index}.mp4`)
+        : stage('scene', e, encodeScene, `${e.prefix ?? 'seg'}_${e.index}.mp4`)));
+    // The presenter track reads only the presenter part of the script and the clip's path: a changed card or caption
+    // keeps it.
+    const presenter = (opts) => safely(() => stage('presenter', { ...opts, pkg: { presenter: opts.pkg.presenter }, asset: opts.asset && { path: opts.asset.path } }, encodePresenter, opts.out ?? 'presenter.mp4'));
     // The big single encodes (stacking the halves, laying the cards, the final mix) run alone: all the CPUs, never
     // x264's 1.5x oversubscription, and an out-of-memory failure is tried once more instead of the whole render.
     const alone = (fn) => safely(() => withX264Threads(x264Threads(1), fn));
@@ -1250,11 +1264,11 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
           () => presenter({ ...shot, sourceFile, frame: splitF, faceAt: splitF.faceAt, shift: 0, out: 'presenter_split.mp4' }),
           () => mapLimit(encodes, Math.max(1, Math.min(2, slots - 1)), encodeOne),
         ));
-        splitFile = await alone(() => stackSplit({ dir, presenterFile: strip, clipFiles: clips, settings, frame: splitF, total, out: 'split.mp4' }));
+        splitFile = await alone(() => stage('split stack', { dir, presenterFile: strip, clipFiles: clips, settings, frame: splitF, total, out: 'split.mp4' }, stackSplit, 'split.mp4'));
       }
       // A split point slides in: your frame moves up by this much as its clip half rises.
       const lift = mixed ? splitLift({ ...sourceSize, faceY: place.faceY ?? pkg.presenter.focusY ?? settings.presenter.focusY, presH: splitF.presH, shift: place.shift ?? 0, fullAt: FACE_FULL_AT, windowAt: splitF.faceAt, order: splitF.order }) : 0;
-      await alone(() => composeFace({ dir, presenterFile, overlays: faceOverlays, total, matteFile: depthUsed ? matteFinal : null, splitFile, splitWindows, splitPresH: splitF?.presH, splitLift: lift, splitOrder: splitF?.order ?? 'faceTop' }));
+      await alone(() => stage('compose', { dir, presenterFile, overlays: faceOverlays, total, matteFile: depthUsed ? matteFinal : null, splitFile, splitWindows, splitPresH: splitF?.presH, splitLift: lift, splitOrder: splitF?.order ?? 'faceTop' }, composeFace, 'video.mp4'));
       if (lifted) log(`your face sits high in the frame: you were placed ${lifted.lift}px lower in the studio so the cards stay above your eyes`);
       else if (facePlace.shift && measuredFaceY === null) log(`your face sits high in the frame: picture pushed down ${facePlace.shift}px so the cards stay above your eyes`);
       log(`face-first video encoded: ${mode} clip full frame, ${beatPlans.length} pop-up(s)${depthUsed ? ', opening title behind your head' : ''}${mixed ? `, ${splitWindows.length} split point(s)` : ''} (${total.toFixed(1)}s of video in ${Math.round((Date.now() - tScenes) / 1000)}s)`);
@@ -1265,7 +1279,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         () => presenter({ dir, settings, pkg, asset: presenterAsset, sourceFile: audio.presenterFile ?? presenterAsset.path, total, narrationWav: path.join(dir, 'narration.wav'), frame, faceAt: frame.faceAt, sceneStarts: timings.map((x) => x.start), look: encodeLook }),
         () => mapLimit(encodes, Math.max(1, Math.min(2, slots - 1)), encodeOne),
       ));
-      await alone(() => stackSplit({ dir, presenterFile, clipFiles: clips, settings, frame, total }));
+      await alone(() => stage('split stack', { dir, presenterFile, clipFiles: clips, settings, frame, total }, stackSplit, 'video.mp4'));
       log(`split screen encoded: ${mode} presenter + ${clips.length} clip segments (${total.toFixed(1)}s of video in ${Math.round((Date.now() - tScenes) / 1000)}s)`);
     } else {
       // zoompan is single-threaded, so encoding a few scenes at once uses the other cores.

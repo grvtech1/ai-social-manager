@@ -159,6 +159,16 @@ polish is the reference (`AI-PopUp-work/rechecks/look/`: raw vs approved frames,
   compose crf16 → final crf20): one high-quality face track instead, and stages (voice, face, B-roll, compose,
   captions, final, cover) with content-addressed keys, atomic writes and a manifest, so a crash resumes and a B-roll
   or caption change re-renders only that stage; a disk check per stage and a size budget with oldest-first clean-up.
+  - **3.3a (built 18 Oct):** every intermediate at crf 12, the master medium crf 18 (VMAF +2.2).
+  - **3.3b stage cache (`src/media/stage-cache.js`, built 19 Oct):** his cut clip, the presenter track, the scenes,
+    stock clips, the composed picture and the split stack are kept by a key of everything the stage is given (files
+    by sha256, image sequences frame by frame), the media/core code and the ffmpeg build; each stage is handed only
+    what its key holds (the presenter gets `pkg.presenter`, not the script), so a result is never reused for other
+    inputs. Copies, not links; written whole then renamed; kept only when MIN_FREE_BYTES + 2 GB stay free; a 2 GB
+    least-recently-used budget; a render that needs the room empties the cache first; quick looks keep nothing (the
+    cut clip is shared). Measured (`AI-PopUp-work/rechecks/stage-cache/speed.mjs`, 30 s 1080x1920 face-first, the
+    production encoders): first render 124 s, the same video again 48 s, after one card changed 61 s. The cut clip
+    is now crf 12 like the other intermediates. The final encode always runs. Tests: `test/stage-cache.test.js`.
 - **3.4 Calibration and a golden gate.** Critic checks carry their numbers; his verdict history per check (ticked
   as it was vs. fixed) with Wilson intervals suggests "mute" or "stricter" in the Rules panel, for his confirm;
   protected checks never move. Fix first: `critic/config.js` ignores the `story` block of critic.json. A learned
