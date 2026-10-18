@@ -10,7 +10,7 @@ import { transition } from '../content/states.js';
 import { renderFingerprintInput } from '../content/package-schema.js';
 import { coverFaceSvg, coverSplitSvg, coverSvg, FACE_FULL_AT, faceFrame, facePlacement, floatingCardSvg, hookBoxSvg, layoutFrame, sceneSvg, splitFrame, svgToPng, svgToPngAsync, VIDEO_CANVAS } from './slides.js';
 import { buildAss, captionKeyTerms, chunkNarration, cueFitter, expandWords, lineFitter, mergeShortCues, sentenceCues, spokenSentenceCues, timeChunks, toSrt, toVtt, wordTimedCues } from './captions.js';
-import { composeFace, displaySize, encodeGapClip, encodePresenter, encodeStockClip, JUMP_ZOOM, labelTagPng, presenterLook, presenterStill, splitLift, stackSplit, studioLift } from './split.js';
+import { composeFace, displaySize, encodeGapClip, encodePresenter, encodeStockClip, INTERMEDIATE_CRF, JUMP_ZOOM, labelTagPng, presenterLook, presenterStill, splitLift, stackSplit, studioLift } from './split.js';
 import { LOOK_VERSION, lookOf } from './look.js';
 import { studioClip, studioMatteOf, studioPlacement, studioStats, STUDIO_PIPELINE_VERSION } from './matte.js';
 import { activeArea, cropToArea } from './active-area.js';
@@ -256,7 +256,7 @@ async function encodeScene({ dir, index, steps, duration, settings, asset, video
   const out = path.join(dir, `${prefix}_${index}.mp4`);
   const tune = settings.production.motion === 'dynamic' ? [] : ['-tune', 'stillimage'];
   // Segments are re-encoded by the final pass, so they favour speed and keep extra quality.
-  const common = ['-c:v', 'libx264', '-preset', 'superfast', ...tune, '-crf', '16', '-r', String(FPS), '-g', String(FPS / 2), '-bf', '2', '-pix_fmt', 'yuv420p', '-an', '-t', duration.toFixed(3), out];
+  const common = ['-c:v', 'libx264', '-preset', 'superfast', ...tune, '-crf', String(INTERMEDIATE_CRF), '-r', String(FPS), '-g', String(FPS / 2), '-bf', '2', '-pix_fmt', 'yuv420p', '-an', '-t', duration.toFixed(3), out];
   if (asset?.kind === 'screen_recording' && videoRect) {
     const { x, y, w, h } = videoRect;
     const ew = w - (w % 2);
@@ -682,7 +682,7 @@ async function finalMux({ dir, settings, total, musicAsset, frame = null, sfxTim
   const encode = ['-i', 'video.mp4', '-i', path.basename(level.file),
     '-filter_complex', `${videoIn}subtitles=filename=captions.ass:fontsdir=${fontsDir}${preview ? `,scale=${PREVIEW.w}:${PREVIEW.h}` : ''}[v]`,
     '-map', '[v]', '-map', '1:a',
-    '-c:v', 'libx264', '-preset', settings.hardware.x264Preset, '-crf', String(preview ? PREVIEW.crf : 20), '-profile:v', 'high', '-level:v', '4.1', '-pix_fmt', 'yuv420p',
+    '-c:v', 'libx264', '-preset', finalEncoder(settings, preview).preset, '-crf', String(finalEncoder(settings, preview).crf), '-profile:v', 'high', '-level:v', '4.1', '-pix_fmt', 'yuv420p',
     '-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709',
     '-r', String(FPS), '-g', String(FPS / 2), '-bf', '2', '-maxrate', '8M', '-bufsize', '16M',
     '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-ac', '2',
@@ -804,6 +804,17 @@ const OWN_VOICE = new Set(['upload', 'camera', 'avatar']);
 // instead of the studio cut-out, no cover or frame check). Never approved, published or reused.
 export const PREVIEW = Object.freeze({ w: 540, h: 960, crf: 30 });
 export const previewSettings = (settings) => ({ ...settings, hardware: { ...settings.hardware, x264Preset: 'ultrafast' } });
+
+/**
+ * The published master's encoder (Phase 3.3a, VMAF against review 104's lossless base, with the app's GOP and 8 Mbit/s
+ * cap): veryfast crf 20 scored 83.2; medium crf 18 after crf 12 intermediates 85.4, at about 3x the final encode's
+ * time; slow added 0.1 for 70% more time, and crf 17 nothing (the cap binds). "fast" keeps the old encode; a preview
+ * stays the quickest.
+ */
+export function finalEncoder(settings, preview = false) {
+  if (preview) return { preset: settings.hardware.x264Preset, crf: PREVIEW.crf };
+  return settings.production.finalQuality === 'fast' ? { preset: settings.hardware.x264Preset, crf: 20 } : { preset: 'medium', crf: 18 };
+}
 const previewPackage = (pkg) => (pkg.presenter?.background === 'studio' ? { ...pkg, presenter: { ...pkg.presenter, background: 'original' } } : pkg);
 
 /**

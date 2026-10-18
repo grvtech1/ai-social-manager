@@ -42,6 +42,7 @@
     "durationMinSeconds": 20,
     "durationMaxSeconds": 88,
     "wordsPerSecond": 2.5,
+    "finalQuality": "best",
     "voice": {
       "provider": "kokoro",
       "kokoroVoice": "af_heart",

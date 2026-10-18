@@ -14,7 +14,9 @@ export async function fbVersionJob({ db, settings, renderId, log = () => {} }) {
   if (!render || render.status !== 'succeeded') return { skipped: 'no finished render' };
   if (!needsFbVersion(settings, render.duration_s)) return { skipped: 'it fits a Facebook Reel, or Facebook is not used' };
   const timings = parseJson(render.timings_json, {});
-  const made = await makeFbVersion({ pkg: getVersion(db, render.version_id).package, render, timings, preset: settings.hardware.x264Preset });
+  // The Facebook cut is a published master too: the same care as the video's own (production.finalQuality).
+  const preset = settings.production.finalQuality === 'fast' ? settings.hardware.x264Preset : 'medium';
+  const made = await makeFbVersion({ pkg: getVersion(db, render.version_id).package, render, timings, preset });
   if (!made) return { skipped: 'it fits a Facebook Reel' };
   db.run('UPDATE renders SET timings_json = ? WHERE id = ?', JSON.stringify({ ...timings, fbVersion: made }), renderId);
   log(`Facebook version: ${made.seconds} s${made.dropped.length ? ` (left out: ${made.dropped.length} point(s))` : ''}`);

@@ -31,6 +31,7 @@ const SECTIONS = {
     ['production.safeArea.top', 'Safe area top (px)', 'number'], ['production.safeArea.bottom', 'Safe area bottom (px)', 'number', 'Keeps text above Instagram/YouTube buttons and captions.'], ['production.safeArea.left', 'Safe area left (px)', 'number'], ['production.safeArea.right', 'Safe area right (px)', 'number'],
     ['production.motion', 'Motion', 'select', 'dynamic = points appear as they are spoken + slow zoom + hook punch-in (best retention, slower render) · subtle = fades only · none = static', ['dynamic', 'subtle', 'none']], ['production.progressBar', 'Progress bar along the top', 'checkbox'], ['production.scenePadSeconds', 'Pause between scenes (s)', 'number'], ['production.autoDraftDaysAhead', 'Auto-draft calendar slots this many days ahead (0 = off)', 'number'],
     ['hardware.x264Preset', 'Encoder speed (slower = smaller file)', 'select', '', ['ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium']],
+    ['production.finalQuality', 'Final video quality', 'select', 'best = the published video encoded more carefully (measured: clearly sharper textures; about a minute more for a 60 s video, a file ~40% larger) · fast = the encoder speed above, as before', ['best', 'fast']],
   ],
   strategy: [
     ['contentMix.tutorial', 'Tutorials & workflows (%)', 'number'], ['contentMix.news', 'Verified news (%)', 'number'], ['contentMix.experiment', 'Experiments / comparisons (%)', 'number'],

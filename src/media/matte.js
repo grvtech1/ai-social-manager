@@ -14,6 +14,7 @@ import { STUDIO_MATCH, matchPlan, studioLightSvg } from './studio-match.js';
 import { PHOTO_GRADE_VERSION, roomMatchedBackdrop } from './backdrop-grade.js';
 import { measureShirtWall, shirtWallAdvice } from './shirt-wall.js';
 import { svgToPng } from './slides.js';
+import { INTERMEDIATE_CRF } from './split.js';
 import { silhouette } from './silhouette.js';
 import { IntegrationError } from '../core/errors.js';
 import { canonicalJson, sha256, sha256File } from '../core/util.js';
@@ -336,7 +337,7 @@ export async function composeStudio({ dir, video, matte, backdrop, out, grade = 
   const still = (file) => ['-loop', '1', '-framerate', String(FPS), ...(timed ? ['-t', (seconds + 0.2).toFixed(3)] : []), '-i', file];
   try {
     await ffmpeg(['-i', video, '-i', matte, ...still(backdrop), ...layers.flatMap(still), '-filter_complex', matching ? matchedGraph({ ...frame, match: matching }) : plainGraph(frame), '-map', '[v]', '-map', '0:a?',
-      '-c:v', 'libx264', '-preset', 'superfast', '-crf', '16', '-pix_fmt', 'yuv420p', '-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-c:a', 'copy', '-shortest', ...(timed ? ['-t', seconds.toFixed(3)] : []), out,
+      '-c:v', 'libx264', '-preset', 'superfast', '-crf', String(INTERMEDIATE_CRF), '-pix_fmt', 'yuv420p', '-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-c:a', 'copy', '-shortest', ...(timed ? ['-t', seconds.toFixed(3)] : []), out,
       // The finished matte, frame for frame with the clip (full-range grey keeps 0–255 exact).
       ...(matteOut ? ['-map', '[mo]', '-an', '-c:v', 'libx264', '-preset', 'superfast', '-crf', '10', '-pix_fmt', 'gray', ...(timed ? ['-t', seconds.toFixed(3)] : []), matteOut] : [])], { cwd: dir, timeoutMs: 30 * 60_000 });
   } finally {

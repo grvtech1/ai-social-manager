@@ -43,6 +43,9 @@ export const settingsSchema = z.object({
     durationMinSeconds: z.number().int().min(3).max(180),
     durationMaxSeconds: z.number().int().min(10).max(180),
     wordsPerSecond: z.number().min(1.5).max(4),
+    // The published master: "best" = medium crf 18 (measured +2.2 VMAF with the crf 12 intermediates, ~1 min more for
+    // a 60 s video), "fast" = the encoder speed in Hardware, crf 20 (as before 18 Oct 2026).
+    finalQuality: z.enum(['best', 'fast']),
     voice: z.object({
       provider: z.enum(['kokoro', 'sapi', 'piper', 'openai', 'elevenlabs', 'upload']),
       kokoroVoice: z.string().regex(/^[a-z]{2}_[a-z]{2,20}$/),

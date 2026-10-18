@@ -9,7 +9,11 @@ import { FACE_FEATHER, svgToPng } from './slides.js';
 import { lookFilter, measureLook } from './look.js';
 
 const FPS = 30;
-export const SEG = ['-c:v', 'libx264', '-preset', 'superfast', '-crf', '16', '-r', String(FPS), '-g', String(FPS / 2), '-bf', '2', '-pix_fmt', 'yuv420p', '-an'];
+// Every intermediate encode (presenter, compose, scenes, studio) is encoded again later: crf 12, not 16 (Phase 3.3a,
+// VMAF against review 104's lossless base: with the medium crf 18 final it scores 85.4 vs 84.8; files a little larger,
+// deleted after the render; AI-PopUp-work/rechecks/encode-chain/).
+export const INTERMEDIATE_CRF = 12;
+export const SEG = ['-c:v', 'libx264', '-preset', 'superfast', '-crf', String(INTERMEDIATE_CRF), '-r', String(FPS), '-g', String(FPS / 2), '-bf', '2', '-pix_fmt', 'yuv420p', '-an'];
 const even = (n) => Math.round(n / 2) * 2;
 const hex = (c) => `0x${c.slice(1)}`;
 
