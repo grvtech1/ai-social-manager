@@ -111,6 +111,28 @@ Tests on his real 104 takes: `test/edit-cut-104.test.js` and `test/edit-plan.tes
 the hidden hesitations stay out, the length lands where the approved hand edit did; `test/takes-lines.test.js` joins
 real files end to end.
 
+### The re-hearing (critic v2, on demand)
+`scripts/critic/recheck-kaggle.mjs` hears a finished video again on Kaggle (Whisper large-v3, the app's own
+transcription job) and looks for every script line in what was heard (`src/critic/heard.js`):
+
+    ASM_DATA_DIR=<the app's data folder> node scripts/critic/recheck-kaggle.mjs --content <id> \
+      --token-dpapi <his DPAPI token file> --expect-owner <kaggle user> [--voice <voice.wav>] [--edl <edl.json>]
+
+- His decision (18 Oct): run it on his brother's account, **kaykaypal**. The token file is his DPAPI file
+  (`...\kaggle-access-20261009\.private\kaggle-token-bhai.dpapi`); it is decrypted in memory only, and the owner is
+  checked before anything is uploaded. Only the sound goes up; the dataset and notebook are deleted and the deletion
+  is checked. The app's database is opened read-only.
+- Re-hear the **voice alone**: the render's `voice_16k.flac` is used when it exists, or name a file with `--voice`.
+  On 104's full mix, music under the voice made Whisper drop 11 lines it could not read; on the voice alone, every
+  line was found or its voice was there.
+- Statuses: heard; mostly heard (the words not heard are listed); unclear (his voice is where the line should be,
+  the recogniser did not read it: check by ear); missing (silence there); not heard (no room to tell, e.g. at the
+  very end). A word missing at a cut is flagged only when his voice runs into the cut. Whisper's word times are
+  approximate, so a flag means "check", never a fail; the level-based `critic.word_ends` is the clip check.
+- 104 (18 Oct, before its 10:00 publish): no line missing; 3 lines skipped by Whisper with the voice present
+  (11.6–24.8 s); the "tip" flags at 25.4 s and 28.9 s sit inside kept parts of the edit (not clipped).
+  Reports: `AI-PopUp-work\rechecks\104-20261018*\report*.json`.
+
 ## Phases 3–4 (waiting for his go)
 3. Polish and a crash-proof render: staged render with checkpoints, the face job (matte + light polish, see
    CLAUDE.md "Look") on Kaggle with a laptop fallback, calibration from his verdicts, a golden-video gate.
