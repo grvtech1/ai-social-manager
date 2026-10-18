@@ -12,6 +12,8 @@ import { hookCheck, hookLengthCheck } from './hook.js';
 import { rhythmCheck, spokenCheck } from './spoken.js';
 import { demoCheck } from './demo.js';
 import { creatorReviewChecks } from './creator-review.js';
+import { lookOf } from '../media/look.js';
+import { LOOK_LABELS } from '../content/package-schema.js';
 import { humanOnlyCheck, ownRecordedVoice } from './human-policy.js';
 import { criticChecks } from '../critic/index.js';
 import { decisionsOf } from '../content/story-plan.js';
@@ -83,7 +85,24 @@ export function humanChecks({ db, settings, pkg, render, recorded }) {
     const line = String(pkg.scenes[timings.ctaUnheard.scene]?.narration ?? '').slice(0, 90);
     out.push({ id: 'cta.spoken', group: 'Craft', label: 'Call to action said', status: 'warn', detail: `Point ${n}, the call to action, was not heard in your recording: "${line}".`, fix: `Say it in the recording, or show it on screen: give point ${n} a closing-question card (Studio → AI Edit → point ${n}).` });
   }
+  const look = lookCheck(pkg, timings);
+  if (look) out.push(look);
   return out;
+}
+
+/**
+ * The look he chose is in the video, or he is told: a clip that could not be measured stays as recorded, and depth
+ * without its cut-out keeps the light polish alone (the render log says why). Null when it is as he chose.
+ */
+export function lookCheck(pkg, timings) {
+  const chosen = lookOf(pkg);
+  const made = !timings?.look ? 'original' : timings.look.depth ? 'depth' : 'polish';
+  if (chosen === 'original' || made === chosen) return null;
+  const why = typeof timings?.look?.depthSkipped === 'string' ? ` (${timings.look.depthSkipped.slice(0, 160)})` : '';
+  const detail = made === 'original'
+    ? `You chose ${LOOK_LABELS[chosen]}, but your clip could not be measured, so it stays as recorded.`
+    : `You chose ${LOOK_LABELS[chosen]}, but your room could not be cut out${why}, so the video has the ${LOOK_LABELS[made]} alone.`;
+  return { id: 'look.applied', group: 'Craft', label: 'Your look', status: 'warn', detail, fix: 'Render again (the render log says why), or choose another look (Studio → AI Edit → Look).' };
 }
 
 export async function runQc({ db, settings, contentId, log = () => {}, recheck = true }) {

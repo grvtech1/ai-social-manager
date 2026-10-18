@@ -109,13 +109,15 @@ function splitOrderHtml(sb, running) {
     <span class="small muted">${so.own ? 'this video' : 'the Setup default'} · clip on top keeps a page or headline clear of the platform's caption and buttons, which cover the bottom of the screen</span></div>`;
 }
 
-// His camera clip's look (Phase 3): review 104's light polish, measured on each clip, or the clip as recorded.
-const LOOKS = [['polish', 'Light polish'], ['original', 'As recorded']];
+// His camera clip's look (Phase 3): review 104's light polish, measured on each clip; the same with his room softly
+// out of focus behind him; or the clip as recorded.
+const LOOKS = [['polish', 'Light polish'], ['depth', 'Polish + depth'], ['original', 'As recorded']];
+const LOOK_SAID = { polish: 'Look: light polish', depth: 'Look: light polish + depth (your room out of focus)', original: 'Look: as recorded' };
 
 function lookHtml(sb, running) {
   if (!sb.look?.available) return '';
   return html`<div class="ae-row sb-look"><span class="lbl">Look</span><span class="seg" role="group" aria-label="The look of your camera clip">${LOOKS.map(([k, label]) => html`<button type="button" data-look="${k}" aria-pressed="${String(sb.look.now === k)}" ${sb.look.now === k || running ? 'disabled' : ''}>${label}</button>`)}</span>
-    <span class="small muted">light polish = your face a little brighter and warmer, sharper, less noise, the bright wall eased (review 104's look, measured on this clip; nothing generated)</span></div>`;
+    <span class="small muted">light polish = your face a little brighter and warmer, sharper, less noise, the bright wall eased (review 104's look, measured on this clip; nothing generated) · + depth = also your own room softly out of focus behind you, a touch darker, like a camera focused on your face (a few minutes more the first time; the quick look shows the polish only)</span></div>`;
 }
 
 /** Earlier / later / take it out (the hook stays first, a closing call to action last, three points at least). */
@@ -307,8 +309,7 @@ export async function mountAiEdit(body, d, refresh, stillShown = () => true) {
   });
   body.querySelectorAll('[data-look]').forEach((b) => {
     b.onclick = () => act(b, async () => {
-      const polish = b.dataset.look === 'polish';
-      said(await api('PUT', `/api/content/${id}/look`, { look: b.dataset.look }), polish ? 'Look: light polish' : 'Look: as recorded');
+      said(await api('PUT', `/api/content/${id}/look`, { look: b.dataset.look }), LOOK_SAID[b.dataset.look] ?? 'Look changed');
       await refresh();
     });
   });

@@ -144,9 +144,17 @@ polish is the reference (`AI-PopUp-work/rechecks/look/`: raw vs approved frames,
   `presenter.look` = polish | original: a new camera presenter takes Setup's default (polish, his decision 1); a
   package without it stays as recorded, so no approved video changes by itself. The render fingerprint carries the
   look only when it is on. Covers come from polished frames (PLAYBOOK §19). The studio keeps its own grades.
-- **3.2 Look, level 2 (depth).** 104's wall softly blurred, 7% darker and cooler behind him, with the laptop matte
-  (MODNet, already used by the studio) and an edge read from the pixels (PLAYBOOK §20 `room_edge`); per video,
-  with the laptop's render time measured first.
+- **3.2 Look, level 2: depth (`src/media/depth.js`, built 19 Oct 2026).** `presenter.look` = depth: 104's wall
+  softly blurred behind him (sigma 5 px of a 1920-high picture), 7% darker and a touch cooler (red/blue gains), with a
+  fine luma grain put back on it; him on top with exactly the 3.1 polish, applied inside that clip and not again in
+  the presenter encode. His matte comes from the studio's cut-out (`matte.js cutOut`: MODNet here, RVM in the cloud
+  render) with the studio's edge finish; the clip and its matte are cached with the studio clips (one 1.5 GB budget),
+  and the matte also puts the opening title behind his head. The room is a normalised blur of the room for certain
+  (the matte at most 24/255, 3 px clear of him), with the plain blur where no room is near: on a test clip the wall
+  beside him is 0.4 levels off (a plain blur: 5.5), and a hazy patch of the matte stays wall (without the fill:
+  black). Measured on his 6 Oct take: the matte ~3.6 s and the composite ~4.7 s per second of video on the laptop,
+  about 7 minutes more for a 60 s video, the first render only. A quick look shows the polish without it.
+  Evidence: `AI-PopUp-work/rechecks/depth/` (depth-probe, halo-check, speed-check); tests: `test/depth.test.js`.
 - **3.3 Fewer re-encodes, staged render.** His face is encoded five times today (join crf17 → studio → presenter →
   compose crf16 → final crf20): one high-quality face track instead, and stages (voice, face, B-roll, compose,
   captions, final, cover) with content-addressed keys, atomic writes and a manifest, so a crash resumes and a B-roll

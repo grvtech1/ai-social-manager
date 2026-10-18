@@ -12,6 +12,8 @@ import { coverFaceSvg, coverSplitSvg, coverSvg, FACE_FULL_AT, faceFrame, facePla
 import { buildAss, captionKeyTerms, chunkNarration, cueFitter, expandWords, lineFitter, mergeShortCues, sentenceCues, spokenSentenceCues, timeChunks, toSrt, toVtt, wordTimedCues } from './captions.js';
 import { composeFace, displaySize, encodeGapClip, encodePresenter, encodeStockClip, INTERMEDIATE_CRF, JUMP_ZOOM, labelTagPng, presenterLook, presenterStill, splitLift, stackSplit, studioLift } from './split.js';
 import { LOOK_VERSION, lookOf } from './look.js';
+import { DEPTH_VERSION, depthClip } from './depth.js';
+import { jobSignal } from '../core/job-context.js';
 import { studioClip, studioMatteOf, studioPlacement, studioStats, STUDIO_PIPELINE_VERSION } from './matte.js';
 import { activeArea, cropToArea } from './active-area.js';
 import { BEAT_FPS, beatFrames, depthTitle, placeBeats, sceneBeats } from './beats.js';
@@ -77,8 +79,9 @@ function renderSettings(settings, narrationAsset, pkg = null, transcript = null)
     ...(mode !== 'none' ? { split: { presenterHeight: settings.presenter.presenterHeight, splitOrder: settings.presenter.splitOrder, speakingIndicator: settings.presenter.speakingIndicator, jumpZoom: settings.presenter.jumpZoom } } : {}),
     ...(CLIP_VOICE.has(mode) ? { cameraLayout: settings.presenter.cameraLayout, sfx: p.sfx, editing: EDITING } : {}),
     ...(CLIP_VOICE.has(mode) && pkg.presenter?.background === 'studio' ? { studioPipeline: STUDIO_PIPELINE_VERSION } : {}),
-    // Only present when his look is on, so earlier renders keep their fingerprints (src/media/look.js).
-    ...(pkg && lookOf(pkg) === 'polish' ? { look: LOOK_VERSION } : {}),
+    // Only present when his look is on, so earlier renders keep their fingerprints (src/media/look.js, depth.js).
+    ...(pkg && lookOf(pkg) !== 'original' ? { look: LOOK_VERSION } : {}),
+    ...(pkg && lookOf(pkg) === 'depth' ? { depth: DEPTH_VERSION } : {}),
     captions: p.captions,
     // Only present when off, so existing renders keep their fingerprints.
     ...(p.autoZoom === false ? { autoZoom: false } : {}),
@@ -801,7 +804,8 @@ const relWords = (ws, start) => (ws ?? []).map((w) => ({ ...w, startRel: w.start
 const OWN_VOICE = new Set(['upload', 'camera', 'avatar']);
 
 // A preview: the same video made quickly to look at (540×960, fastest encodes, his own room
-// instead of the studio cut-out, no cover or frame check). Never approved, published or reused.
+// instead of the studio cut-out, the light polish without the depth cut-out, no cover or frame
+// check). Never approved, published or reused.
 export const PREVIEW = Object.freeze({ w: 540, h: 960, crf: 30 });
 export const previewSettings = (settings) => ({ ...settings, hardware: { ...settings.hardware, x264Preset: 'ultrafast' } });
 
@@ -815,7 +819,11 @@ export function finalEncoder(settings, preview = false) {
   if (preview) return { preset: settings.hardware.x264Preset, crf: PREVIEW.crf };
   return settings.production.finalQuality === 'fast' ? { preset: settings.hardware.x264Preset, crf: 20 } : { preset: 'medium', crf: 18 };
 }
-const previewPackage = (pkg) => (pkg.presenter?.background === 'studio' ? { ...pkg, presenter: { ...pkg.presenter, background: 'original' } } : pkg);
+export function previewPackage(pkg) {
+  const p = pkg.presenter;
+  if (p?.background !== 'studio' && p?.look !== 'depth') return pkg;
+  return { ...pkg, presenter: { ...p, ...(p.background === 'studio' ? { background: 'original' } : {}), ...(p.look === 'depth' ? { look: 'polish' } : {}) } };
+}
 
 /**
  * Render the current version (`preview`: a quick look kept as a render with status 'preview' —
@@ -1137,13 +1145,35 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     let depthUsed = false;
     // His look (Phase 3): review 104's light polish, measured on this clip, in the presenter's own encode. A
     // measurement that fails leaves the clip as recorded rather than guessing.
-    const look = withPresenter && lookOf(pkg) === 'polish'
+    const lookName = withPresenter ? lookOf(pkg) : 'original';
+    const look = lookName !== 'original'
       ? await presenterLook({ dir, sourceFile: audio.presenterFile ?? presenterAsset.path, faceY: measuredFaceY ?? pkg.presenter.focusY ?? settings.presenter.focusY, total }).catch((err) => {
         log(`look: could not measure the clip, it stays as recorded (${String(err.message).slice(0, 160)})`, null, 'warn');
         return null;
       })
       : null;
     if (look) log(`look: light polish (face ${look.face?.toFixed(0) ?? '?'}${look.background ? `, wall ${look.background.toFixed(0)}` : ''} measured)`);
+    // Polish + depth: his room softly out of focus behind him, with the polish on him inside that clip (made once per
+    // clip, cached). Its matte also lets the opening title sit behind his head, as in the studio. Without it (no model
+    // here, a clip too long, a failure) the video keeps the light polish alone, and the reason goes to QC.
+    let depthSkipped = null;
+    const depthRoom = look && lookName === 'depth'
+      ? await depthClip({ dir, video: audio.presenterFile ?? presenterAsset.path, look: look.filter, log }).then((clip) => {
+        if (!clip) depthSkipped = 'the cut-out model is not on this computer';
+        return clip;
+      }, (err) => {
+        if (jobSignal()?.aborted) throw err; // a cancelled render stops here
+        depthSkipped = String(err.message).slice(0, 160);
+        log(`depth: skipped, the video keeps the light polish (${depthSkipped})`, null, 'warn');
+        return null;
+      })
+      : null;
+    if (depthRoom) {
+      audio = { ...audio, presenterFile: depthRoom };
+      matteSrc = studioMatteOf(depthRoom);
+    }
+    // The polish is already in a depth clip: the presenter encodes then take it as it is.
+    const encodeLook = depthRoom ? null : look?.filter ?? null;
     if (face) {
       // Your clip full frame (face a little below centre), then the cards, pop-ups and hook line.
       const sourceFile = audio.presenterFile ?? presenterAsset.path;
@@ -1152,7 +1182,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       // Already moved down in the studio: the frame only follows your face to where it now is. A
       // face measured from your outline is framed from there.
       const place = lifted ? { shift: 0, faceY: lifted.faceY } : measuredFaceY !== null ? { shift: 0, faceY: measuredFaceY } : { shift: facePlace.shift };
-      const shot = { dir, settings, pkg, asset: presenterAsset, total, narrationWav: path.join(dir, 'narration.wav'), frame: { presH: 1920 }, sceneStarts: timings.map((x) => x.start), cutTimes: audio.cutTimes ?? [], faceAt: FACE_FULL_AT, look: look?.filter ?? null, ...place };
+      const shot = { dir, settings, pkg, asset: presenterAsset, total, narrationWav: path.join(dir, 'narration.wav'), frame: { presH: 1920 }, sceneStarts: timings.map((x) => x.start), cutTimes: audio.cutTimes ?? [], faceAt: FACE_FULL_AT, look: encodeLook, ...place };
       // Your matte goes through exactly the same crop and zooms, so text can sit behind you.
       const [presenterFile, matteFinal] = await withX264Threads(threads, () => together(
         () => presenter({ ...shot, sourceFile }),
@@ -1232,7 +1262,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       // The presenter strip encodes alongside the clip half; two clip encodes at a time keep
       // memory in check on an 8 GB laptop.
       const [presenterFile, clips] = await withX264Threads(threads, () => together(
-        () => presenter({ dir, settings, pkg, asset: presenterAsset, sourceFile: audio.presenterFile ?? presenterAsset.path, total, narrationWav: path.join(dir, 'narration.wav'), frame, faceAt: frame.faceAt, sceneStarts: timings.map((x) => x.start), look: look?.filter ?? null }),
+        () => presenter({ dir, settings, pkg, asset: presenterAsset, sourceFile: audio.presenterFile ?? presenterAsset.path, total, narrationWav: path.join(dir, 'narration.wav'), frame, faceAt: frame.faceAt, sceneStarts: timings.map((x) => x.start), look: encodeLook }),
         () => mapLimit(encodes, Math.max(1, Math.min(2, slots - 1)), encodeOne),
       ));
       await alone(() => stackSplit({ dir, presenterFile, clipFiles: clips, settings, frame, total }));
@@ -1322,7 +1352,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     // A preview has no cover.
     const coverPath = preview ? null : path.join(dir, 'cover.png');
     if (!preview) {
-      const still = withPresenter ? await presenterStill({ dir, pkg, asset: presenterAsset, sourceFile: audio.presenterFile ?? null, look: look?.filter ?? null }) : null;
+      const still = withPresenter ? await presenterStill({ dir, pkg, asset: presenterAsset, sourceFile: audio.presenterFile ?? null, look: encodeLook }) : null;
       // The cover frames your face where it was measured, like the video.
       const coverPkg = measuredFaceY !== null ? { ...pkg, presenter: { ...pkg.presenter, focusY: measuredFaceY } } : pkg;
       const cover = face ? coverFaceSvg(coverPkg, settings, still, pkg.cover.text) : split ? coverSplitSvg(pkg, settings, still) : coverSvg(pkg, settings);
@@ -1351,7 +1381,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         captionSource: spoken ? 'spoken' : 'script', ...(split || mixed ? { splitOrder: (split ? frame : splitF).order } : {}), pageNotes, ...(motionNotes.length ? { motionNotes } : {}), ...(pageKeys.length || pageClicks.length ? { pageSounds: { keys: sfxOn ? pageKeys.length : 0, clicks: sfxOn ? pageClicks.length : 0 } } : {}), tightened: audio.tightened ?? null, cleanup: audio.cleanup ?? null, recording: recording && bars ? { ...recording, bars: { w: bars.w, h: bars.h, iw: bars.iw, ih: bars.ih } } : recording, missingFacts, ...(ctaUnheard ? { ctaUnheard } : {}), cutTimes: cutTimesFinal, cutFrames: stray === null ? null : { checked: cutTimesFinal.length, stray: stray.slice(0, 20) }, sfx: sfxTimes.length,
         transcript: audio.timing?.heardText ?? null,
         // His look as measured on this clip: the cover candidates (Studio → Cover) take the same curve.
-        ...(look ? { look: { version: LOOK_VERSION, face: look.face, background: look.background } } : {}),
+        ...(look ? { look: { version: LOOK_VERSION, face: look.face, background: look.background, ...(depthRoom ? { depth: DEPTH_VERSION } : depthSkipped ? { depthSkipped } : {}) } } : {}),
         // How the saved transcript's word times were made (asr/manual/estimated/mixed/unspecified).
         transcriptProvenance: audio.timing?.transcriptProvenance ?? null,
         layout: mixed ? 'mixed' : face ? 'face' : split ? 'split' : 'full', popups: popTimes.length, depthTitle: depthUsed,

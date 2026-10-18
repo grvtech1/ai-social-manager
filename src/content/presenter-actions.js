@@ -3,7 +3,7 @@
 // is waiting for one of your recordings, in which case it waits instead of failing.
 import { addVersion, currentVersion, getItem } from './store.js';
 import { applyPresenter, presenterMode, setBroll, withDisclosures } from './presenter.js';
-import { PRESENTER_MODES, BROLL_KINDS, LOOK_NAMES, SPLIT_ORDERS, STUDIO_GRADE_NAMES, motionSchema, pageBrollSchema, validatePackage } from './package-schema.js';
+import { PRESENTER_MODES, BROLL_KINDS, LOOK_LABELS, LOOK_NAMES, SPLIT_ORDERS, STUDIO_GRADE_NAMES, motionSchema, pageBrollSchema, validatePackage } from './package-schema.js';
 import { findPhrase } from '../media/page-text.js';
 import { findTarget } from '../media/page-typing.js';
 import { evidenceByIds } from '../research/evidence.js';
@@ -112,11 +112,12 @@ export function newCameraLook(settings, pkg, mode) {
 }
 
 /**
- * His camera clip's look for this video: "polish" (review 104's light polish, measured on the clip) or "original"
- * (as recorded). A new version, rendered again; a video in the studio keeps the studio's own grade instead.
+ * His camera clip's look for this video: "polish" (review 104's light polish, measured on the clip), "depth" (the same
+ * with his room softly out of focus behind him) or "original" (as recorded). A new version, rendered again; a video in
+ * the studio keeps the studio's own grade instead.
  */
 export function setLook(db, settings, contentId, look) {
-  if (!LOOK_NAMES.includes(look)) throw invalid('Choose the light polish (polish) or as recorded (original)');
+  if (!LOOK_NAMES.includes(look)) throw invalid('Choose the light polish (polish), the polish with your room out of focus (depth) or as recorded (original)');
   const pkg = editablePackage(db, contentId);
   if (presenterMode(pkg) !== 'camera') throw invalid('The look is for your camera clip', 'Use your camera recording first (AI Edit → Takes, or Studio → Layout & media).');
   if (pkg.presenter.background === 'studio') throw invalid('In the studio your clip takes the studio\'s colour profile', 'Choose your own room (Studio → Layout & media) to use the look.');
@@ -126,7 +127,7 @@ export function setLook(db, settings, contentId, look) {
   const checked = validatePackage(next);
   if (!checked.ok) throw invalid(`The look does not fit this script: ${checked.issues.map((i) => i.message).join('; ')}`);
   recordDecision(db, contentId, 'look.presenter', { from: now, to: look });
-  return { ...saveAndRender(db, settings, contentId, next, look === 'polish' ? 'Look: light polish' : 'Look: as recorded'), look };
+  return { ...saveAndRender(db, settings, contentId, next, `Look: ${LOOK_LABELS[look]}`), look };
 }
 
 /**

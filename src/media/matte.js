@@ -17,6 +17,7 @@ import { svgToPng } from './slides.js';
 import { INTERMEDIATE_CRF } from './split.js';
 import { silhouette } from './silhouette.js';
 import { IntegrationError } from '../core/errors.js';
+import { jobSignal } from '../core/job-context.js';
 import { canonicalJson, sha256, sha256File } from '../core/util.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -66,7 +67,18 @@ const RVM = { full: true, fps: FPS };
  * Python to run it (ASM_PYTHON), else 'modnet' (this PC).
  */
 export const matteEngine = () => (process.env.ASM_MATTE_ENGINE === 'rvm' && process.env.ASM_PYTHON ? 'rvm' : 'modnet');
-const edgesFor = (engine) => (engine === 'rvm' ? MATTE_EDGES_FULL : MATTE_EDGES);
+export const edgesFor = (engine) => (engine === 'rvm' ? MATTE_EDGES_FULL : MATTE_EDGES);
+
+/**
+ * What any cut-out of a clip depends on, for a cache key: the matte's size and rate, the edge finishes and the rule
+ * that picks one, the model. (The studio's own key, studioCacheInput, keeps its older shape.)
+ */
+export const cutOutInput = (engine = 'modnet') => ({
+  matte: engine === 'rvm' ? RVM : MATTE,
+  edges: { ...edgesFor(engine), brightRoom: BRIGHT_ROOM, glaringRoom: GLARING_ROOM },
+  model: engine === 'rvm' ? RVM_MODEL : MATTE_MODEL,
+  engine,
+});
 
 /** The edge finish for a clip, from the brightness of you and of the room behind you. */
 export function edgeFor({ youLuma = null, roomLuma = null } = {}) {
@@ -173,7 +185,11 @@ function workerCommand(engine) {
   return [process.env.ASM_PYTHON, [process.env.ASM_MATTE_RVM_SCRIPT || path.join(here, 'matte-rvm.py')]];
 }
 
-function runWorker(input, { timeoutMs, log, engine = 'modnet' }) {
+// `label`: what the cut-out is for, in its log lines and errors ('studio background', 'depth'). A cancelled job stops
+// the worker: it settles once the worker has exited, so its files can be removed.
+function runWorker(input, { timeoutMs, log, engine = 'modnet', label = 'studio background', signal = jobSignal() }) {
+  const what = label[0].toUpperCase() + label.slice(1);
+  signal?.throwIfAborted();
   return new Promise((resolve, reject) => {
     const [command, args] = workerCommand(engine);
     const child = spawn(command, args, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
@@ -181,9 +197,15 @@ function runWorker(input, { timeoutMs, log, engine = 'modnet' }) {
     let stderr = '';
     let done = null;
     let error = null;
+    let aborted = false;
+    const abort = () => {
+      aborted = true;
+      child.kill();
+    };
+    signal?.addEventListener('abort', abort, { once: true });
     const timer = setTimeout(() => {
       child.kill();
-      reject(new IntegrationError('Studio background (cut-out) timed out', { retryable: true }));
+      reject(new IntegrationError(`${what} (cut-out) timed out`, { retryable: true }));
     }, timeoutMs);
     child.stdout.on('data', (d) => {
       buf += d;
@@ -196,9 +218,9 @@ function runWorker(input, { timeoutMs, log, engine = 'modnet' }) {
           const ev = JSON.parse(line);
           if (ev.event === 'done') done = ev;
           if (ev.event === 'error') error = ev.message;
-          if (ev.event === 'loaded' && ev.device === 'cuda') log('studio background: the cut-out runs on the GPU');
-          if (ev.event === 'gpu_unavailable') log(`studio background: GPU unavailable, using the CPU (${ev.message})`);
-          if (ev.event === 'progress' && ev.frames % 150 === 0) log(`studio background: ${ev.frames} frames cut out`);
+          if (ev.event === 'loaded' && ev.device === 'cuda') log(`${label}: the cut-out runs on the GPU`);
+          if (ev.event === 'gpu_unavailable') log(`${label}: GPU unavailable, using the CPU (${ev.message})`);
+          if (ev.event === 'progress' && ev.frames % 150 === 0) log(`${label}: ${ev.frames} frames cut out`);
         } catch {
           // ignore non-JSON library output
         }
@@ -207,15 +229,49 @@ function runWorker(input, { timeoutMs, log, engine = 'modnet' }) {
     child.stderr.on('data', (d) => { stderr = (stderr + d).slice(-3000); });
     child.on('error', (e) => {
       clearTimeout(timer);
+      signal?.removeEventListener('abort', abort);
       reject(new IntegrationError(`The cut-out could not start: ${e.message}`));
     });
     child.on('close', (code) => {
       clearTimeout(timer);
-      if (code !== 0 || error || !done) reject(new IntegrationError(`Studio background failed: ${(error ?? stderr).slice(0, 300)}`, { hint: 'The cut-out model (~25 MB) downloads on first use — check the internet connection.' }));
+      signal?.removeEventListener('abort', abort);
+      if (aborted) reject(signal.reason);
+      else if (code !== 0 || error || !done) reject(new IntegrationError(`${what} failed: ${(error ?? stderr).slice(0, 300)}`, { hint: 'The cut-out model (~25 MB) downloads on first use — check the internet connection.' }));
       else resolve(done);
     });
     child.stdin.end(JSON.stringify(input));
   });
+}
+
+/**
+ * Your matte of `video`, written to `out`, from the cut-out this machine uses: full resolution and steady from frame
+ * to frame on a GPU in the cloud render, falling back to the standard one; else MODNet on this PC. Returns
+ * { r (what the worker measured: youLuma, roomLuma, youTones, frames), engine (the cut-out that made it) }, or null
+ * when the model is missing and may not be downloaded here (tests, offline).
+ */
+export async function cutOut({ video, out, prefilter = null, label = 'studio background', log = () => {} }) {
+  const modnetMissing = process.env.ASM_NO_MODEL_DOWNLOADS === '1' && !matteModelReady();
+  const skipped = () => {
+    log(`${label} skipped: the cut-out model is not downloaded`);
+    return null;
+  };
+  const common = { ffmpeg: locateFfmpeg().ffmpeg, video, out, prefilter };
+  if (matteEngine() === 'rvm') {
+    // If it cannot run, the standard cut-out below still makes the matte.
+    try {
+      const { W, H } = await shownSize(video);
+      const r = await runWorker({ ...common, width: W, height: H, fps: FPS }, { timeoutMs: 60 * 60_000, log, engine: 'rvm', label });
+      log(`${label}: full-resolution cut-out (${r.engine ?? 'rvm'})`);
+      return { r, engine: 'rvm' };
+    } catch (err) {
+      if (jobSignal()?.aborted) throw err; // a cancelled job: no second cut-out
+      log(`${label}: the full-resolution cut-out failed, using the standard one (${String(err.message).slice(0, 200)})`, null, 'warn');
+      fs.rmSync(out, { force: true });
+    }
+  }
+  if (modnetMissing) return skipped();
+  const r = await runWorker({ ...common, cacheDir: paths.models, model: MATTE_MODEL, ...MATTE }, { timeoutMs: 60 * 60_000, log, label });
+  return { r, engine: 'modnet' };
 }
 
 /**
@@ -303,7 +359,7 @@ async function matchLayers({ dir, backdrop, W, H, shade = 1 }) {
 }
 
 /** The clip's picture size as it is shown (rotation applied), rounded to even numbers. */
-async function shownSize(video) {
+export async function shownSize(video) {
   const info = await probe(video);
   const v = info.streams.find((s) => s.codec_type === 'video');
   if (!v) throw new IntegrationError('The clip has no picture');
@@ -408,27 +464,9 @@ export async function studioClip({ dir, video, settings, grade = 'neutral', lift
   // A hazy clip is cleared before the cut-out too: the model finds hair and shoulders more
   // surely in a picture with real blacks.
   const plan = grade === 'clear' ? await clearPlan(video, log) : null;
-  const common = { ffmpeg: locateFfmpeg().ffmpeg, video, out: matte, prefilter: plan?.haze ?? null };
-  let engine = wanted;
-  let r = null;
-  if (engine === 'rvm') {
-    // Full resolution and steady from frame to frame (a GPU in the cloud render); if it cannot
-    // run, the standard cut-out below still gives the video its studio.
-    try {
-      const { W, H } = await shownSize(video);
-      r = await runWorker({ ...common, width: W, height: H, fps: FPS }, { timeoutMs: 60 * 60_000, log, engine });
-      log(`studio background: full-resolution cut-out (${r.engine ?? 'rvm'})`);
-    } catch (err) {
-      log(`studio background: the full-resolution cut-out failed, using the standard one (${String(err.message).slice(0, 200)})`, null, 'warn');
-      fs.rmSync(matte, { force: true });
-      engine = 'modnet';
-      if (modnetMissing) {
-        log('studio background skipped: the cut-out model is not downloaded');
-        return null;
-      }
-    }
-  }
-  if (engine === 'modnet') r = await runWorker({ ...common, cacheDir: paths.models, model: MATTE_MODEL, ...MATTE }, { timeoutMs: 60 * 60_000, log });
+  const cut = await cutOut({ video, out: matte, prefilter: plan?.haze ?? null, log });
+  if (!cut) return null;
+  const { r, engine } = cut;
   // Cached under the cut-out that actually made it, so a standard clip is never taken for a full-resolution one.
   const cached = cachedFor(engine);
   const tmp = `${cached.slice(0, -'.mp4'.length)}.part.mp4`;
@@ -455,15 +493,17 @@ export async function studioClip({ dir, video, settings, grade = 'neutral', lift
     const placed = autoLift ? { faceY: shape?.faceY ?? null, lift: shape ? autoLift(shape.faceY) : 0 } : { faceY: null, lift };
     if (shape) log(`studio background: your face centre is at ${Math.round(shape.faceY * 100)}% of the picture (head top ${Math.round(shape.headTop * 100)}%)${placed.lift ? `, moved down ${placed.lift}px` : ''}`);
     await composeStudio({ dir, video, matte, backdrop, out: tmp, grade, colour: plan?.filter ?? null, edge, match, engine, lift: placed.lift, matteOut: tmpMatte, grain: backdropFile ? STUDIO_MATCH.grain : 0 });
-    // The matte first: a clip in the cache always has its matte beside it.
+    // What was measured while cutting out, kept beside the cached clip (QC's recording advice reads it). The notes and
+    // the matte go in before the clip: a clip in the cache always has both beside it.
+    fs.writeFileSync(`${cached}.json`, JSON.stringify({ youLuma: r.youLuma ?? null, roomLuma: r.roomLuma ?? null, youTones: r.youTones ?? null, shirtWallDe: Number.isFinite(shirtWall?.de) ? Math.round(shirtWall.de) : null, shirtWallClose: Boolean(shirtWallAdvice(shirtWall)), edge, matched: Boolean(match), cutout: engine, ...(placed.faceY !== null ? { faceY: placed.faceY, lift: placed.lift } : {}) }));
     fs.renameSync(tmpMatte, cached + MATTE_SUFFIX);
     fs.renameSync(tmp, cached);
-    // What was measured while cutting out, kept beside the cached clip (QC's recording advice reads it).
-    fs.writeFileSync(`${cached}.json`, JSON.stringify({ youLuma: r.youLuma ?? null, roomLuma: r.roomLuma ?? null, youTones: r.youTones ?? null, shirtWallDe: Number.isFinite(shirtWall?.de) ? Math.round(shirtWall.de) : null, shirtWallClose: Boolean(shirtWallAdvice(shirtWall)), edge, matched: Boolean(match), cutout: engine, ...(placed.faceY !== null ? { faceY: placed.faceY, lift: placed.lift } : {}) }));
   } finally {
     fs.rmSync(tmp, { force: true });
     fs.rmSync(tmpMatte, { force: true });
     fs.rmSync(matte, { force: true });
+    // A clip that did not make it into the cache leaves no notes or matte of its own there.
+    if (!fs.existsSync(cached)) for (const f of [`${cached}.json`, cached + MATTE_SUFFIX]) fs.rmSync(f, { force: true });
   }
   log(`studio background: ${r.frames} frames cut out and placed in the studio in ${Math.round((Date.now() - t) / 1000)}s`);
   // Housekeeping only: a failure here must not cost the render it follows.

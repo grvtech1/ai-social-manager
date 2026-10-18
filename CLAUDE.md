@@ -47,7 +47,8 @@ Skills follow this section. Dated incidents and old settings are evidence in `kn
 - His face, skin, hair, eyes, mouth and hands stay his own: no face restoration, upscale, generation or reshaping.
 - **Light polish is allowed** (his decision, 18 Oct 2026, after asking on 101 for "colour polish, sharper, less noise"):
   a brightness/exposure lift, sharpening, a light denoise, a touch of warmth, and removing the glare of a screen in his glasses.
-  - It never changes his features. In the app it will be a per-video switch, on by default for videos made from his camera takes (the face job, docs/EDIT-V2.md Phase 3); until then it is done outside the app.
+  - It never changes his features. In the app it is a per-video switch (Studio → AI Edit → Look: light polish, polish + depth, as recorded), light polish by default for new camera videos (`src/media/look.js`, docs/EDIT-V2.md Phase 3). Glasses-glare removal is not in the app yet.
+  - **Polish + depth** (`src/media/depth.js`): the same polish on him, and his own room softly out of focus behind him, a touch darker and cooler. The room is only blurred, never replaced or generated; YouTube lists background blur among the effects that need no AI disclosure.
   - Reviews 101–104 used exactly this (AI-PopUp-work/edit-oct17/v104/polish104.py: gamma lift, a touch warmer, unsharp mask, glasses glare); that is the reference.
 - The studio background and a T-shirt recolour are **candidate edits**.
   - Each needs source-based edge checks (hair, ears, glasses, collar, fingers).

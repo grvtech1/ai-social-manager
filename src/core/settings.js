@@ -290,8 +290,9 @@ export const settingsSchema = z.object({
     splitOrder: z.enum(['faceTop', 'clipTop']),
     // Camera clips: the room as recorded, or you cut out and placed in a designed studio.
     background: z.enum(['original', 'studio']),
-    // A new camera video in his own room: review 104's light polish, or as recorded (each video may change it).
-    look: z.enum(['polish', 'original']),
+    // A new camera video in his own room: review 104's light polish, the same with the room softly out of focus
+    // (depth, slower), or as recorded (each video may change it).
+    look: z.enum(['polish', 'depth', 'original']),
   }),
   // Stock clips for the clip half (Pexels: free licence, needs a free API key).
   stock: z.object({ provider: z.enum(['pexels']), orientation: z.enum(['portrait', 'landscape', 'square']), maxClipMB: z.number().int().min(5).max(200) }),

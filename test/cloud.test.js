@@ -22,6 +22,14 @@ import { ffmpegVersion, locateFfmpeg } from '../src/media/ffmpeg.js';
 
 const TAR = process.platform === 'win32' ? path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
 const hasTar = spawnSync(TAR, ['--version'], { windowsHide: true }).status === 0;
+// The modules this checkout runs with, found as Node finds them: walking up from it (a nested worktree has none of its
+// own and uses the main folder's). Kaggle runs `npm ci`; here the packed code borrows these.
+function checkoutModules() {
+  for (let dir = paths.root; ; dir = path.dirname(dir)) {
+    if (fs.existsSync(path.join(dir, 'node_modules'))) return path.join(dir, 'node_modules');
+    if (path.dirname(dir) === dir) throw new Error(`no node_modules at or above ${paths.root}`);
+  }
+}
 const tmp = (name) => {
   const d = path.join(paths.data, `${name}-${Math.random().toString(36).slice(2, 8)}`);
   fs.mkdirSync(d, { recursive: true });
@@ -359,7 +367,7 @@ test('round trip: the packed code renders the video and the laptop files it like
   fs.mkdirSync(jobDir);
   assert.equal(spawnSync(TAR, ['-xf', b.file, '-C', jobDir]).status, 0);
   // Kaggle runs `npm ci`; here the packed code borrows this checkout's modules.
-  fs.symlinkSync(path.join(paths.root, 'node_modules'), path.join(jobDir, 'app', 'node_modules'), 'junction');
+  fs.symlinkSync(checkoutModules(), path.join(jobDir, 'app', 'node_modules'), 'junction');
   const outDir = path.join(work, 'out');
   const cloudData = path.join(work, 'cloud-data');
   const code = await new Promise((resolve) => {
@@ -527,7 +535,7 @@ test('two videos of one batch that share a file: packed once, rendered both', { 
   const jobDir = path.join(work, 'job');
   fs.mkdirSync(jobDir);
   assert.equal(spawnSync(TAR, ['-xf', bundle.file, '-C', jobDir]).status, 0);
-  fs.symlinkSync(path.join(paths.root, 'node_modules'), path.join(jobDir, 'app', 'node_modules'), 'junction');
+  fs.symlinkSync(checkoutModules(), path.join(jobDir, 'app', 'node_modules'), 'junction');
   const outDir = path.join(work, 'out');
   const r = spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', path.join(jobDir, 'app', 'src', 'cloud', 'runner.mjs'), jobDir, outDir], { env: { ...process.env, ASM_DATA_DIR: path.join(work, 'cloud-data'), ASM_DISABLE_WHISPER: '1', ASM_NO_MODEL_DOWNLOADS: '1' }, encoding: 'utf8', windowsHide: true });
   assert.equal(r.status, 0, r.stderr.slice(-1500));
@@ -566,7 +574,7 @@ test('a real web page clip travels in the job (the capture and its word map) and
   const jobDir = path.join(work, 'job');
   fs.mkdirSync(jobDir);
   assert.equal(spawnSync(TAR, ['-xf', bundle.file, '-C', jobDir]).status, 0);
-  fs.symlinkSync(path.join(paths.root, 'node_modules'), path.join(jobDir, 'app', 'node_modules'), 'junction');
+  fs.symlinkSync(checkoutModules(), path.join(jobDir, 'app', 'node_modules'), 'junction');
   const outDir = path.join(work, 'out');
   const r = spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', path.join(jobDir, 'app', 'src', 'cloud', 'runner.mjs'), jobDir, outDir], { env: { ...process.env, ASM_DATA_DIR: path.join(work, 'cloud-data'), ASM_DISABLE_WHISPER: '1', ASM_NO_MODEL_DOWNLOADS: '1' }, encoding: 'utf8', windowsHide: true });
   assert.equal(r.status, 0, r.stderr.slice(-1500));

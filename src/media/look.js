@@ -3,7 +3,8 @@
 // a bright wall's: on 104's frames the face went from 111 to 124 and the wall from 179 to 173 (studio-range luma), and
 // this curve lands within 1-2 of that (AI-PopUp-work/rechecks/look/fit2.mjs). Then a touch of warmth, a little
 // vibrance, sharpening on luma only and a light denoise. Nothing is generated, restored or upscaled (the "Look" rule in
-// CLAUDE.md). 104's deeper look (the wall softly blurred behind him) needs his matte: a later step.
+// CLAUDE.md). 104's deeper look, the wall softly blurred behind him, is the "depth" look (depth.js): this polish on him
+// inside a clip whose room his matte lets it blur.
 import { ffmpeg } from './ffmpeg.js';
 
 // Part of the render fingerprint: a changed recipe renders again.
@@ -102,7 +103,10 @@ export function lookFilter(measured = {}) {
   return [DENOISE, SHARPEN, curve, WARMTH, VIBRANCE].join(',');
 }
 
-/** Which look a video's presenter gets: its own choice; a package without one is as recorded (older videos stay). */
+/**
+ * Which look a video's presenter gets ('polish', 'depth' or 'original'): its own choice; a package without one is as
+ * recorded (older videos stay).
+ */
 export const lookOf = (pkg) => (pkg?.presenter?.mode === 'camera' && pkg.presenter.background !== 'studio' ? pkg.presenter.look ?? 'original' : 'original');
 
 const median = (xs) => {
