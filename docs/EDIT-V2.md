@@ -173,6 +173,20 @@ polish is the reference (`AI-PopUp-work/rechecks/look/`: raw vs approved frames,
   as it was vs. fixed) with Wilson intervals suggests "mute" or "stricter" in the Rules panel, for his confirm;
   protected checks never move. Fix first: `critic/config.js` ignores the `story` block of critic.json. A learned
   rule must not break a golden plan (104's fixtures) before it goes live.
+  - **Built 19 Oct.** `src/learning/calibrate.js`: on each video he approved, every warning is one observation, left
+    as it was (ticked on the approved render) or fixed (warned earlier, passes on its own on the approved one); notes
+    from a rule and revoked approvals are not evidence. Wilson 95% range of "left as it was"; a mute is suggested
+    (Rules panel, his confirm) only for a craft warning with a rule in the closed list (hook formula, hook length,
+    phrasing, recording advice, Hinglish verb ends), on 5+ videos, the range's low end (unrounded) at 60% or more.
+    Honesty, rights, privacy and critic checks are always asked. On his history (19 Oct): "hook said in the first 3
+    seconds" left as it was on 9 of 9 videos (70–100%) is suggested; "hook formula" 9 of 10 (59.6%) not yet.
+    "Stricter" is shown as information ("you nearly always fix it"), not a rule. The panel lists every warning.
+  - `src/learning/gate.js`: a rule that changes how his takes are joined (Setup `aiEdit.*`) goes live only if review
+    104, planned again from its takes (test/fixtures) with the new value, keeps its lines in order, his pace within
+    1.00–1.05x, every pause between pieces at 0.13 s or more (102's rushed 0.12 s) and its length within 10%;
+    refused, the rule stays suggested and Setup is unchanged. Today's limits already keep 104 clean (pauses x0.6 →
+    0.144 s); the gate guards against wider limits or planner changes. Where 104's takes are not, it says so.
+  - `src/critic/config.js` reads the `story` block. Tests: `test/calibrate.test.js`.
 - **Audio (with 3.1/3.3, measured on his takes first):** high-pass, light afftdn, ffmpeg's de-esser, two-pass
   loudness at −14 LUFS / −1 dBTP.
 

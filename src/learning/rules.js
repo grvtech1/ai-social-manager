@@ -9,9 +9,11 @@
 // Nothing learned approves a video, ticks a manual check, changes Human-only or loosens a fail.
 import { nowIso, parseJson } from '../core/util.js';
 import { conflict, invalid, notFound } from '../core/errors.js';
-import { loadSettings, updateSettings } from '../core/settings.js';
+import { deepMerge, loadSettings, updateSettings } from '../core/settings.js';
 import { PROTECTED_CHECKS, RULES, ruleDef, rulesForTag } from './registry.js';
 import { tagCounts } from './ledger.js';
+import { qcCalibration } from './calibrate.js';
+import { goldenGate } from './gate.js';
 
 export const STATUSES = Object.freeze(['candidate', 'confirmed', 'refuted', 'expired']);
 const MIN_VIDEOS = 2;
@@ -52,8 +54,28 @@ export function suggestFromFeedback(db) {
   return Object.entries(counts).filter(([, c]) => c.videos >= MIN_VIDEOS).flatMap(([tag, c]) => rulesForTag(tag).filter((key) => suggest(db, key, { evidence: [{ tag, videos: c.videos, feedback: c.feedback }], why: `"${tag}" came up on ${c.videos} videos` })));
 }
 
+/** Mutes his QC ticks support (calibrate.js): a craft warning he left as it was on enough videos. Returns the keys added. */
+export function suggestFromQc(db, rows = qcCalibration(db)) {
+  return rows.filter((r) => r.suggested).filter((r) => suggest(db, r.rule, {
+    evidence: [{ check: r.check, leftAsIs: r.leftAsIs, fixed: r.fixed, videos: r.videos, low: r.low, high: r.high }],
+    why: `you left "${r.label ?? r.check}" as it was on ${r.leftAsIs} of ${r.videos} videos (95%: at least ${Math.round(r.low * 100)}%)`,
+  })).map((r) => r.rule);
+}
+
+/**
+ * Before a rule that changes how his takes are joined goes live: review 104's approved edit, planned again with it,
+ * must not break (gate.js). Returns a note for the rule's history; throws when it would break.
+ */
+function passGate(db, def, after, gate) {
+  if (def.path[0] !== 'aiEdit') return '';
+  const now = loadSettings(db).settings;
+  const result = gate(now, deepMerge(now, def.path.reduceRight((acc, k) => ({ [k]: acc }), after)));
+  if (result.findings.length) throw conflict(`Not confirmed: ${result.findings.join('; ')}`, 'The rule stays suggested; Setup is unchanged.');
+  return result.checked ? '; review 104 still plans cleanly' : `; not checked against review 104 (${result.why})`;
+}
+
 /** Confirm a rule. A setting rule changes Setup now (the old value is kept, for undo). */
-export function confirmRule(db, key, { by = 'owner' } = {}) {
+export function confirmRule(db, key, { by = 'owner', gate = goldenGate } = {}) {
   const def = ruleDef(key);
   if (!def) throw notFound('Rule');
   if (!get(db, key)) suggest(db, key, { why: 'confirmed directly' });
@@ -65,15 +87,17 @@ export function confirmRule(db, key, { by = 'owner' } = {}) {
     if (!Number.isFinite(before)) throw conflict(`Setup has no number at ${def.path.join('.')}`);
     const after = Math.round(Math.min(def.limits[1], Math.max(def.limits[0], before + def.step)) * 100) / 100;
     if (after === before) throw conflict(`Already as far as it goes (${before}; limits ${def.limits.join(' to ')})`);
+    const checked = passGate(db, def, after, gate);
     updateSettings(db, def.path.reduceRight((acc, k) => ({ [k]: acc }), after), `rule:${key}`);
-    return setStatus(db, key, 'confirmed', { by, why: `Setup ${def.path.join('.')}: ${before} to ${after}`, value: { before, after } });
+    return setStatus(db, key, 'confirmed', { by, why: `Setup ${def.path.join('.')}: ${before} to ${after}${checked}`, value: { before, after } });
   }
   if (def.kind === 'setting') {
     const before = def.path.reduce((o, k) => o?.[k], loadSettings(db).settings);
     if (def.allowed && !def.allowed.includes(def.value)) throw invalid('That value is not allowed');
     if (def.limits && !(def.value >= def.limits[0] && def.value <= def.limits[1])) throw invalid('That value is outside the hard limits');
+    const checked = passGate(db, def, def.value, gate);
     updateSettings(db, def.path.reduceRight((acc, k) => ({ [k]: acc }), def.value), `rule:${key}`);
-    return setStatus(db, key, 'confirmed', { by, why: `Setup ${def.path.join('.')}: ${JSON.stringify(before)} to ${JSON.stringify(def.value)}`, value: { before, after: def.value } });
+    return setStatus(db, key, 'confirmed', { by, why: `Setup ${def.path.join('.')}: ${JSON.stringify(before)} to ${JSON.stringify(def.value)}${checked}`, value: { before, after: def.value } });
   }
   return setStatus(db, key, 'confirmed', { by });
 }

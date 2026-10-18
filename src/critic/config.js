@@ -4,10 +4,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'config', 'critic.json');
-const BLOCKS = ['loudness', 'wordEnds', 'transitions', 'broll', 'cover'];
+// Every block the checks read. (`story` was missing until 19 Oct 2026, so its limit in critic.json went unread; the
+// code's default happened to match it.)
+export const BLOCKS = Object.freeze(['loudness', 'wordEnds', 'transitions', 'broll', 'story', 'cover']);
 let cached = null;
 
-/** The limits: { loudness, wordEnds, transitions, broll, cover }. A missing block is an empty one (the code's defaults). */
+/** The limits: { loudness, wordEnds, transitions, broll, story, cover }. A missing block is an empty one (the code's defaults). */
 export function criticConfig() {
   if (!cached) {
     const raw = JSON.parse(fs.readFileSync(FILE, 'utf8'));

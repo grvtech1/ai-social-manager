@@ -42,6 +42,12 @@ export const RULES = Object.freeze({
   'hook.face': { kind: 'prompt', from: ['hook_face'], seed: true, text: 'Open the video on his face for the hook.' },
   'hook.short': { kind: 'prompt', from: ['hook_long'], seed: true, text: 'Keep the hook line to 10 words or fewer when he records it himself.' },
   'qc.mute.writing_spoken': { kind: 'qc_mute', from: [], seed: true, check: 'writing.spoken', text: 'On Hinglish scripts, the "every line ends on a verb" warning is noted, not asked.' },
+  // Craft warnings his QC ticks may show he leaves as they are (src/learning/calibrate.js suggests them from the
+  // videos he approved). Never a check of honesty, rights or privacy: those are always asked.
+  'qc.mute.hook_formula': { kind: 'qc_mute', from: [], seed: false, check: 'hook.formula', text: 'The "hook talks to the viewer, has stakes, opens a loop" warning is noted, not asked: you leave it as it is.' },
+  'qc.mute.hook_length': { kind: 'qc_mute', from: [], seed: false, check: 'hook.length', text: 'The hook-length warning is noted, not asked: you leave it as it is.' },
+  'qc.mute.writing_human': { kind: 'qc_mute', from: [], seed: false, check: 'writing.human', text: 'The script-phrasing warning is noted, not asked: you leave it as it is.' },
+  'qc.mute.recording_quality': { kind: 'qc_mute', from: [], seed: false, check: 'recording.quality', text: 'Advice on the recording itself (light, lens, sound) is noted, not asked: it is for your next take.' },
   'length.max_88': { kind: 'setting', from: ['story', 'length'], seed: true, path: ['production', 'durationMaxSeconds'], value: 88, limits: [60, 90], text: 'His videos may run up to 88 s (Facebook Reels stop at 90 s).' },
   'layout.clip_top': { kind: 'setting', from: ['layout'], seed: false, path: ['presenter', 'splitOrder'], value: 'clipTop', allowed: ['faceTop', 'clipTop'], text: 'On a half screen the clip goes on top and he goes below.' },
   // The line-by-line edit of his takes (src/edit): his pace and the pauses it keeps. "Too fast" moves them one way,

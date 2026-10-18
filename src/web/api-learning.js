@@ -3,7 +3,8 @@
 import { ok, readJson } from './http.js';
 import { currentVersion, getItem, latestRender } from '../content/store.js';
 import { addFeedback, feedbackFor, pickTag, RATINGS, syncLedger } from '../learning/ledger.js';
-import { confirmRule, expireRules, listRules, seedPack, suggestFromFeedback, undoRule } from '../learning/rules.js';
+import { confirmRule, expireRules, listRules, seedPack, suggestFromFeedback, suggestFromQc, undoRule } from '../learning/rules.js';
+import { MIN_VIDEOS, MUTE_FROM, qcCalibration } from '../learning/calibrate.js';
 import { RULES, rulesForTag, TAGS } from '../learning/registry.js';
 import { invalid } from '../core/errors.js';
 
@@ -45,7 +46,10 @@ export function registerLearning(router, ctx) {
     syncLedger(db);
     expireRules(db);
     suggestFromFeedback(db);
-    ok(res, { rules: listRules(db), catalogue: Object.entries(RULES).map(([key, r]) => ({ key, kind: r.kind, text: r.text, seed: r.seed })) });
+    // How his QC ticks read (calibrate.js): shown as a table, and a mute suggested where they clearly support it.
+    const calibration = qcCalibration(db);
+    suggestFromQc(db, calibration);
+    ok(res, { rules: listRules(db), calibration, calibrationRule: { minVideos: MIN_VIDEOS, muteFrom: MUTE_FROM }, catalogue: Object.entries(RULES).map(([key, r]) => ({ key, kind: r.kind, text: r.text, seed: r.seed })) });
   });
 
   router.post('/api/learning/seed', (req, res) => ok(res, { added: seedPack(db), rules: listRules(db) }));
