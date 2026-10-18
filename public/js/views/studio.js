@@ -359,17 +359,28 @@ async function openImageGen(item, refresh) {
   });
 }
 
+// What starting a stage does to the video on screen. A new script or render replaces it as the current one (it stays
+// in History); 18 Oct 2026 the box opened on Script, and a QC re-run became a new script that hid his imported video.
+const REGEN_WARNING = Object.freeze({
+  script: 'A new script is written and becomes this video\'s current version: the video you see now is replaced (it stays in History). An imported video cannot be made again from a new script. Continue?',
+  render: 'The current script is rendered again and the new render replaces the video you see now (an imported video is replaced by the app\'s own render). Continue?',
+});
+
 function openRegen(item, refresh) {
   const close = modal('Regenerate a stage', html`
-    ${field({ label: 'Stage', name: 'stage', type: 'select', value: 'script', options: [{ value: 'script', label: 'Script (new draft → render → QC)' }, { value: 'render', label: 'Render again (same script)' }, { value: 'qc', label: 'Re-run quality checks (re-checks sources)' }] })}
+    ${field({ label: 'Stage', name: 'stage', type: 'select', value: 'qc', options: [{ value: 'qc', label: 'Re-run quality checks (re-checks sources; the video stays)' }, { value: 'render', label: 'Render again (same script; replaces the video)' }, { value: 'script', label: 'New script (new draft → render → QC; replaces the video)' }] })}
     ${field({ label: 'Instructions for the AI (script stage only)', name: 'instructions', type: 'textarea', help: 'e.g. "Make the hook a question" or "Use a student example". Ignored for template drafts.' })}
     <button class="btn primary" data-go type="button">Start</button>`.toString(), {
     onMount: (body) => {
-      body.querySelector('[data-go]').onclick = (e) => act(e.target, async () => {
-        await api('POST', `/api/content/${item.id}/regenerate`, { stage: body.querySelector('[name=stage]').value, instructions: body.querySelector('[name=instructions]').value || null });
-        close();
-        await refresh();
-      }, 'Queued');
+      body.querySelector('[data-go]').onclick = (e) => {
+        const stage = body.querySelector('[name=stage]').value;
+        if (REGEN_WARNING[stage] && !confirm(REGEN_WARNING[stage])) return;
+        act(e.target, async () => {
+          await api('POST', `/api/content/${item.id}/regenerate`, { stage, instructions: body.querySelector('[name=instructions]').value || null });
+          close();
+          await refresh();
+        }, 'Queued');
+      };
     },
   });
 }

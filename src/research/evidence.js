@@ -146,9 +146,48 @@ export async function deepenEvidence({ db, secrets, settings, evidenceIds, log, 
   return results;
 }
 
+// What a source is cited for must still be on its page: its figures (prices, counts, sizes, percentages) and most of
+// its wording. A page built in the browser shifts a little on every load and a seasonal banner comes and goes; neither
+// changes what a video says. 18 Oct 2026: Meta's store and privacy pages read as "changed" on every check, so the
+// Ray-Ban video could never pass, however often he confirmed them.
+const FIGURE = /[₹$€£]\s?\d[\d,]*(?:\.\d+)?|\d[\d,]*(?:\.\d+)?\s?(?:%|percent|mp\b|k\b|gb\b|tb\b|mah\b|fps\b|hours?\b|hrs?\b|h\b|x\b)/gi;
+const squash = (s) => String(s ?? '').toLowerCase().replace(/\s+/g, '');
+const figuresOf = (text) => [...new Set((String(text ?? '').match(FIGURE) ?? []).map(squash))];
+const wordsOf = (text) => new Set(String(text ?? '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 3));
+
+/** Share of words two texts have in common (0..1). */
+function overlap(a, b) {
+  const A = wordsOf(a);
+  const B = wordsOf(b);
+  if (!A.size || !B.size) return 0;
+  let both = 0;
+  for (const w of A) if (B.has(w)) both += 1;
+  return both / (A.size + B.size - both);
+}
+
+const STOP = new Set(['the', 'and', 'you', 'your', 'with', 'for', 'are', 'was', 'were', 'what', 'when', 'over', 'that', 'this', 'from', 'have', 'has', 'our', 'its', 'can', 'not', 'all', 'any', 'into', 'more', 'than', 'their', 'they', 'them', 'will', 'been', 'also', 'about', 'which', 'who', 'how', 'why', 'but', 'per']);
+
+/**
+ * Whether a page whose text moved still carries what the evidence is cited for: every cited figure, and either most of
+ * the captured wording or most of the words of its own title and claims (a capture that took mostly the menu, as
+ * Meta's privacy page did, is no baseline for the wording). { holds, missing, overlap, terms }
+ */
+export function citedStillThere(ev, page) {
+  const citedText = [ev.title, ...(ev.claims ?? parseJson(ev.claims_json, [])).map((c) => c?.text)].join(' ');
+  const pageText = [page.title, page.description, page.excerpt].join(' ');
+  const missing = figuresOf(citedText).filter((f) => !squash(pageText).includes(f));
+  const same = overlap(ev.excerpt, page.excerpt);
+  const cue = [...wordsOf(citedText)].filter((w) => !STOP.has(w));
+  const onPage = wordsOf(pageText);
+  const terms = cue.length ? cue.filter((w) => onPage.has(w)).length / cue.length : 0;
+  return { holds: missing.length === 0 && (same >= 0.5 || terms >= 0.6), missing, overlap: Math.round(same * 100) / 100, terms: Math.round(terms * 100) / 100 };
+}
+
 /**
  * Re-verify sources shortly before approval/publishing. Removed pages are marked retracted;
- * materially changed pages are marked changed; both hold the content for human review.
+ * materially changed pages are marked changed; both hold the content for human review. A page that came back empty
+ * or cut short says nothing either way (unverifiable); one whose text only moved, with everything it is cited for
+ * still there, stays as it was.
  */
 export async function recheckEvidence(db, evidenceIds) {
   const report = { checkedAt: nowIso(), ok: [], changed: [], removed: [], unverifiable: [] };
@@ -171,9 +210,23 @@ export async function recheckEvidence(db, evidenceIds) {
     } else if (!page.ok) {
       db.run('UPDATE evidence SET check_note = ? WHERE id = ?', page.blocked ? 'Blocked automated re-check — verify manually' : `HTTP ${page.status}`, ev.id);
       report.unverifiable.push({ id: ev.id, url: ev.url, reason: page.blocked ? 'blocked' : `HTTP ${page.status}` });
+    } else if (ev.content_hash && ev.content_hash !== page.contentHash && String(page.excerpt ?? '').trim().length < Math.min(80, 0.3 * String(ev.excerpt ?? '').trim().length)) {
+      // An empty or cut-short answer (a page that sometimes sends only its shell) is not a change of the page.
+      db.run('UPDATE evidence SET check_note = ? WHERE id = ?', 'The page came back empty or cut short — verify manually', ev.id);
+      report.unverifiable.push({ id: ev.id, url: ev.url, reason: 'empty or cut-short page' });
     } else if (ev.content_hash && ev.content_hash !== page.contentHash) {
-      db.run("UPDATE evidence SET status = 'changed', excerpt = ?, content_hash = ?, last_checked_at = ?, check_note = ? WHERE id = ?", page.excerpt, page.contentHash, nowIso(), 'Page text changed since it was first captured — review the claims', ev.id);
-      report.changed.push({ id: ev.id, url: ev.url });
+      const cited = citedStillThere(ev, page);
+      if (!cited.holds) {
+        const why = cited.missing.length ? `${cited.missing.join(', ')} no longer on the page` : `the page text is largely different (${Math.round(cited.overlap * 100)}% the same)`;
+        db.run("UPDATE evidence SET status = 'changed', excerpt = ?, content_hash = ?, last_checked_at = ?, check_note = ? WHERE id = ?", page.excerpt, page.contentHash, nowIso(), `Page changed since it was captured: ${why} — review the claims`, ev.id);
+        report.changed.push({ id: ev.id, url: ev.url });
+      } else if (ev.status !== 'active') {
+        // Still what it is cited for, but an unresolved flag is his to clear, never a fetch's.
+        report[ev.status === 'retracted' ? 'removed' : 'changed'].push({ id: ev.id, url: ev.url, reason: `Unresolved ${ev.status} status` });
+      } else {
+        db.run('UPDATE evidence SET excerpt = ?, content_hash = ?, last_checked_at = ?, check_note = NULL WHERE id = ?', page.excerpt, page.contentHash, nowIso(), ev.id);
+        report.ok.push({ id: ev.id, url: ev.url, moved: true });
+      }
     } else if (ev.status !== 'active') {
       // A second successful fetch cannot silently clear an unresolved editorial flag.
       report[ev.status === 'retracted' ? 'removed' : 'changed'].push({ id: ev.id, url: ev.url, reason: `Unresolved ${ev.status} status` });

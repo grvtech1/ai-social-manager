@@ -128,7 +128,9 @@ function mainBlock(html) {
 /** Fetch an article page and extract title, description, date and a text excerpt. */
 export async function fetchPage(url) {
   const res = await safeFetch(url, { accept: 'text/html,application/xhtml+xml' });
-  const html = res.text.slice(0, MAX_PAGE_CHARS);
+  // A page cut at MAX_PAGE_CHARS can end inside a tag: it is dropped, or its markup leaks into the text (and differs
+  // on every load of a page whose markup is generated, like Meta's store).
+  const html = res.text.slice(0, MAX_PAGE_CHARS).replace(/<[^<>]*$/, '');
   const blocked = res.status === 403 || res.status === 429 || /<title>\s{0,20}just a moment/i.test(html.slice(0, 5000));
   const titleTag = html.match(/<title[^<>]{0,200}>([^<]{0,500})<\/title>/i)?.[1] ?? '';
   const title = htmlToText(meta(html, 'og:title') ?? titleTag, 300);
