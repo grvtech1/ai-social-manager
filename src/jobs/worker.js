@@ -1,6 +1,6 @@
 // Single background worker (one job at a time — sized for an 8 GB laptop).
 import os from 'node:os';
-import { claimNext, complete, fail, heartbeat, addEvent, enqueue } from './queue.js';
+import { claimNext, complete, fail, heartbeat, addEvent, enqueue, RECONCILE_MAX_ATTEMPTS } from './queue.js';
 import { getOps } from '../core/settings.js';
 import { AppError, BudgetExceededError } from '../core/errors.js';
 import { sleep } from '../core/util.js';
@@ -99,7 +99,7 @@ export function createWorker({ db, handlers, log, maxRunMs = maxRunFor }) {
       if (err.code === 'job_timeout' && job.type === 'publish.post' && job.payload?.postId) {
         db.run("UPDATE posts SET state = 'needs_reconciliation', last_error = ?, updated_at = ? WHERE id = ? AND state IN ('scheduled', 'uploading', 'processing_remote')", 'Publishing timed out; checking remote state before retry', nowIso(), job.payload.postId);
         db.run("UPDATE publish_attempts SET finished_at = ?, outcome = 'uncertain', error = ? WHERE post_id = ? AND finished_at IS NULL", nowIso(), 'Job time limit exceeded; remote state must be checked', job.payload.postId);
-        enqueue(db, { type: 'publish.reconcile', payload: { postId: job.payload.postId }, idempotencyKey: `timeout-reconcile:${job.id}:${job.attempts}` });
+        enqueue(db, { type: 'publish.reconcile', payload: { postId: job.payload.postId }, maxAttempts: RECONCILE_MAX_ATTEMPTS, idempotencyKey: `timeout-reconcile:${job.id}:${job.attempts}` });
       }
       // Budget limits, emergency stop and pauses park the job (resumable) instead of failing it.
       const budget = err instanceof BudgetExceededError || Boolean(err?.paused);

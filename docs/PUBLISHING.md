@@ -23,9 +23,17 @@ approval revoked), the missed-slot policy, and the account connection.
   **resumes**, or finds the finished video, instead of creating a new one.
 - Instagram: container ID, upload flag and media ID are saved after each step; a resumed run continues from the last
   completed step and never calls `media_publish` twice.
-- Any ambiguous result (network drop mid-request, process killed) sets the post to **needs reconciliation**. The
-  reconciler checks the platform (session status, recent uploads by exact title / recent media by exact caption) and
-  either records the existing post, resumes, or marks it *failed — safe to retry* only when nothing exists remotely.
+- **Offline at the slot** (18 Oct 2026: a 3-minute DNS outage at 10:00 left 104 stuck): a failure where no connection
+  was made (`ENOTFOUND`, `EAI_AGAIN`, `ECONNREFUSED`, no route, connect timeout: `src/publishing/http.js`) reached
+  nothing, so it cannot duplicate a post. The post stays *scheduled* and is tried again (30 s, 1, 2, 4, then every
+  5 min) while the slot's grace lasts (Setup → Publishing, 30 min by default); the try after that follows the
+  missed-slot policy, never a silent post hours late. A saved upload session (YouTube URI, Instagram container,
+  Facebook video) is resumed on each try.
+- Any ambiguous result (network drop after connecting, process killed) sets the post to **needs reconciliation**. The
+  reconciler checks the platform (session status, recent uploads by exact title / recent media by exact caption); while
+  the network is down it keeps asking for about an hour (8 tries). It records an existing post, resumes an unfinished
+  one, and when nothing exists remotely it publishes again straight away within the slot's grace (no duplicate is
+  possible), or marks the post *missed* (reschedule / publish now) after it.
 
 ## YouTube Shorts (YouTube Data API v3 + YouTube Analytics API v2)
 
@@ -118,3 +126,4 @@ analytics can follow it (recorded as *reported by you*).
 | *The share port 8788 is in use by another program* / *reached another program, not this app* | Something else answers on the share port: nothing was sent. Close that program (or restart the PC) and press Publish again. |
 | *Instagram … failed: … could not be fetched / Only photo or video can be accepted* | Instagram could not download a picture through the link. Nothing was published: press Publish again (it resumes). |
 | *needs reconciliation* | Checking the platform before any retry; wait or press *Check platform*. |
+| *offline; trying again at HH:MM UTC* | No connection at the slot: nothing reached the platform. The app tries again while the slot's grace lasts, then follows the missed-slot policy. |

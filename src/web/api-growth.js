@@ -7,7 +7,7 @@ import { youtubeAuthUrl, youtubeDisconnect, youtubeExchangeCode, requestedScopes
 import { instagramAuthUrl, instagramConnectWithToken, instagramDisconnect, instagramExchangeCode, instagramScopes } from '../publishing/instagram.js';
 import { facebookConnectWithToken, facebookDisconnect, facebookScopes } from '../publishing/facebook.js';
 import { applyPostCover, cancelPost, postCoverInfo, recordManualPost, retryPost, schedulePublishing } from '../publishing/publisher.js';
-import { enqueue } from '../jobs/queue.js';
+import { enqueue, RECONCILE_MAX_ATTEMPTS } from '../jobs/queue.js';
 import { analyzeExperiment, createExperiment, dashboardSummary, upsertLearning, weeklyReport } from '../analytics/learning.js';
 import { importMetricsCsv, retentionCurve } from '../analytics/collect.js';
 import { numbersDue, recordNumbers, verifyYoutubePost } from '../analytics/manual-numbers.js';
@@ -143,7 +143,7 @@ export function registerGrowth(router, ctx) {
   });
   router.post('/api/posts/:id/reconcile', (req, res, { id }) => {
     if (!db.get('SELECT id FROM posts WHERE id = ?', id)) throw notFound('Post');
-    ok(res, enqueue(db, { type: 'publish.reconcile', payload: { postId: id }, idempotencyKey: `reconcile:manual:${id}:${Date.now()}` }));
+    ok(res, enqueue(db, { type: 'publish.reconcile', payload: { postId: id }, maxAttempts: RECONCILE_MAX_ATTEMPTS, idempotencyKey: `reconcile:manual:${id}:${Date.now()}` }));
   });
   router.post('/api/posts/:id/collect', (req, res, { id }) => ok(res, enqueue(db, { type: 'analytics.collect', payload: { postId: id, label: 'manual' }, idempotencyKey: `snap:manual:${id}:${Date.now()}` })));
 

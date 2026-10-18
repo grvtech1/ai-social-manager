@@ -10,7 +10,7 @@ import { createSecretStore } from './core/secrets.js';
 import { createWorker } from './jobs/worker.js';
 import { createHandlers } from './jobs/handlers.js';
 import { createScheduler } from './jobs/scheduler.js';
-import { enqueue, recoverExpiredLeases } from './jobs/queue.js';
+import { enqueue, RECONCILE_MAX_ATTEMPTS, recoverExpiredLeases } from './jobs/queue.js';
 import { seedSources } from './research/sources.js';
 import { seedIdeaTopics } from './research/ideas.js';
 import { markStaleResearchRuns } from './research/collector.js';
@@ -88,7 +88,7 @@ async function main() {
   for (const job of recovered.needsReconciliation) {
     if (job.type === 'publish.post') {
       db.run("UPDATE posts SET state = 'needs_reconciliation', last_error = 'Interrupted mid-publish (app stopped)', updated_at = ? WHERE id = ? AND state = 'uploading'", nowIso(), job.payload.postId);
-      enqueue(db, { type: 'publish.reconcile', payload: { postId: job.payload.postId }, idempotencyKey: `reconcile:${job.id}` });
+      enqueue(db, { type: 'publish.reconcile', payload: { postId: job.payload.postId }, maxAttempts: RECONCILE_MAX_ATTEMPTS, idempotencyKey: `reconcile:${job.id}` });
     }
   }
   if (recovered.requeued || recovered.stopped || recovered.needsReconciliation.length) log.warn('recovered interrupted jobs at start-up', { requeued: recovered.requeued, stopped: recovered.stopped, reconciling: recovered.needsReconciliation.length });

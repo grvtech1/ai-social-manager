@@ -1,7 +1,7 @@
 // Local scheduler. Runs only while this app is running: anything that falls due while the PC
 // is asleep or off is caught up once on the next tick (daily jobs are keyed by date, so a
 // catch-up never runs twice). Publishing has its own missed-slot policy (see publisher.js).
-import { enqueue, recoverExpiredLeases, resumePaused } from './queue.js';
+import { enqueue, RECONCILE_MAX_ATTEMPTS, recoverExpiredLeases, resumePaused } from './queue.js';
 import { getOps } from '../core/settings.js';
 import { isRecapWindow } from '../research/recap.js';
 import { reviveOrphanBatches } from '../cloud/batches.js';
@@ -41,7 +41,7 @@ export function createScheduler({ db, getSettings, log, liveJobs = () => [] }) {
       for (const job of needsReconciliation) {
         if (job.type === 'publish.post') {
           db.run("UPDATE posts SET state = 'needs_reconciliation', last_error = 'Interrupted mid-publish', updated_at = ? WHERE id = ? AND state = 'uploading'", nowIso(), job.payload.postId);
-          enqueue(db, { type: 'publish.reconcile', payload: { postId: job.payload.postId }, idempotencyKey: `reconcile:${job.id}` });
+          enqueue(db, { type: 'publish.reconcile', payload: { postId: job.payload.postId }, maxAttempts: RECONCILE_MAX_ATTEMPTS, idempotencyKey: `reconcile:${job.id}` });
         }
       }
       if (requeued) log.info(`re-queued ${requeued} interrupted job(s)`);

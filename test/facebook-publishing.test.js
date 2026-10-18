@@ -117,7 +117,7 @@ test('a Facebook Reel is published with the approved Instagram caption, once; it
   db.close();
 });
 
-test('after a crash Facebook\'s own state decides: published → recorded, not there → safe to retry, never a second Reel', async () => {
+test('after a crash Facebook\'s own state decides: published → recorded, not there → published again within the grace (else missed), never a second Reel', async () => {
   const m = await setup();
   const db = freshDb('fb-reconcile');
   const settings = settingsFor(db, { publishing: { mode: 'publish_approved', platforms: ['youtube', 'instagram', 'facebook'] } });
@@ -143,14 +143,22 @@ test('after a crash Facebook\'s own state decides: published → recorded, not t
   assert.equal(rb.state, 'published');
   assert.equal(db.get('SELECT remote_id FROM posts WHERE id = ?', pb).remote_id, '555');
 
-  // Nothing there: safe to retry.
+  // Nothing there, still within the slot's grace: queued to publish again (no duplicate possible); the reconciliation
+  // itself never publishes.
   const c = await approvedItem(m, db, settings);
   const [pc] = m.schedulePublishing(db, settings, c.id, { platforms: ['facebook'] });
   db.run("UPDATE posts SET state = 'needs_reconciliation', upload_session_json = '{}' WHERE id = ?", pc);
   remote.reels = [];
   const rc = await m.reconcilePost({ db, secrets, settings, postId: pc });
-  assert.equal(rc.safeToRetry, true);
+  assert.equal(rc.resumed, true);
+  assert.equal(db.get('SELECT state FROM posts WHERE id = ?', pc).state, 'scheduled');
   assert.equal(remote.calls.finish, finishesBefore, 'reconciliation never publishes');
+  // Past the grace: missed, safe to publish by hand later.
+  db.run("UPDATE posts SET state = 'needs_reconciliation', upload_session_json = '{}', scheduled_at = ? WHERE id = ?", new Date(Date.now() - 3 * 3600_000).toISOString(), pc);
+  const late = await m.reconcilePost({ db, secrets, settings, postId: pc });
+  assert.equal(late.safeToRetry, true);
+  assert.equal(db.get('SELECT state FROM posts WHERE id = ?', pc).state, 'missed');
+  assert.equal(remote.calls.finish, finishesBefore);
   db.close();
 });
 

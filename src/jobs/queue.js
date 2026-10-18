@@ -8,6 +8,9 @@ export const NON_IDEMPOTENT = new Set(['publish.post', 'community.send_reply', '
 
 const BACKOFF_BASE_MS = 30_000;
 const BACKOFF_CAP_MS = 60 * 60_000;
+// A reconciliation asks the platform what happened to an upload; while the network is down it keeps asking for about
+// an hour (30 s, 1, 2, 4, 8, 16, 32 min) instead of giving up after two minutes and leaving the post waiting.
+export const RECONCILE_MAX_ATTEMPTS = 8;
 
 export function backoffMs(attempt, random = Math.random) {
   const exp = Math.min(BACKOFF_CAP_MS, BACKOFF_BASE_MS * 2 ** Math.max(0, attempt - 1));

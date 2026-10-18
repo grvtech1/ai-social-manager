@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { activeApproval, getItem, getVersion, latestQc, verifyIntegrity } from '../content/store.js';
 import { transition, canTransition } from '../content/states.js';
-import { enqueue } from '../jobs/queue.js';
+import { enqueue, RECONCILE_MAX_ATTEMPTS } from '../jobs/queue.js';
 import { getOps } from '../core/settings.js';
 import { AppError, IntegrationError, MissingRequirementError, conflict, invalid, notFound } from '../core/errors.js';
 import { keywords, localDate, newId, nowIso, parseJson, sha256File } from '../core/util.js';
@@ -30,6 +30,20 @@ export class PausedError extends AppError {
 
 const OPEN_POST_STATES = ['pending', 'scheduled', 'uploading', 'needs_reconciliation', 'processing_remote'];
 const PLATFORM_NAMES = Object.freeze({ youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook' });
+
+/**
+ * What a post past its slot does (Setup → Publishing): published within the grace minutes, or later only under
+ * "publish_if_within_window" inside the late window; otherwise it is missed and waits for him.
+ */
+export function lateDecision(settings, scheduledAt, now = Date.now()) {
+  const lateMinutes = (now - new Date(scheduledAt).getTime()) / 60_000;
+  const policy = settings.publishing.missedPolicy;
+  if (!(lateMinutes > settings.publishing.missedGraceMinutes)) return { publish: true, late: false, lateMinutes, policy };
+  return { publish: policy === 'publish_if_within_window' && lateMinutes <= settings.publishing.lateWindowHours * 60, late: true, lateMinutes, policy };
+}
+
+/** When a post that reached nothing (offline) is tried again: 30 s, 1, 2, 4 min, then every 5 min. */
+export const offlineRetryMs = (attemptNo) => Math.min(5 * 60_000, 30_000 * 2 ** Math.max(0, attemptNo - 1));
 
 function setPost(db, postId, fields) {
   const cols = Object.keys(fields);
@@ -525,7 +539,7 @@ export async function verifyScheduledPost({ db, secrets, settings, postId, log =
 
 /** Main publish step (job handler). Every gate is re-checked here, at execution time. */
 /** `tunnel`: the temporary public link (src/publishing/quick-tunnel.js) for his chosen Instagram cover when no tunnel is named. */
-export async function publishPost({ db, secrets, settings, postId, job, log = () => {}, heartbeat = () => {}, tunnel = null }) {
+export async function publishPost({ db, secrets, settings, postId, job, log = () => {}, heartbeat = () => {}, tunnel = null, adapters = null }) {
   const ops = getOps(db);
   if (ops.emergencyStop) throw new PausedError('Emergency stop is ON — nothing will be published', 'Turn it off in Operations; paused posts resume automatically.');
   if (ops.paused.publishing) throw new PausedError('Publishing is paused', 'Resume publishing in Operations.');
@@ -540,20 +554,16 @@ export async function publishPost({ db, secrets, settings, postId, job, log = ()
     db.run('UPDATE publish_attempts SET finished_at = ?, outcome = ?, error = ?, details_json = ? WHERE post_id = ? AND attempt_no = ?', nowIso(), outcome, error, details ? JSON.stringify(details) : null, postId, attemptNo);
 
   try {
-    const lateMinutes = (Date.now() - new Date(post.scheduled_at).getTime()) / 60_000;
-    if (lateMinutes > settings.publishing.missedGraceMinutes) {
-      const policy = settings.publishing.missedPolicy;
-      const withinWindow = lateMinutes <= settings.publishing.lateWindowHours * 60;
-      if (policy !== 'publish_if_within_window' || !withinWindow) {
-        const msg = `Missed its slot by ${Math.round(lateMinutes)} min (computer asleep, off or offline). Policy "${policy}": not published automatically.`;
-        setPost(db, postId, { state: 'missed', last_error: msg, recovery_hint: 'Reschedule it or publish now from the Studio.' });
-        finishAttempt('missed', msg);
-        moveContent(db, post.content_id, 'approved', msg);
-        log(msg, null, 'warn');
-        return { missed: true };
-      }
-      log(`late by ${Math.round(lateMinutes)} min — publishing under "publish_if_within_window"`, null, 'warn');
+    const late = lateDecision(settings, post.scheduled_at);
+    if (!late.publish) {
+      const msg = `Missed its slot by ${Math.round(late.lateMinutes)} min (computer asleep, off or offline). Policy "${late.policy}": not published automatically.`;
+      setPost(db, postId, { state: 'missed', last_error: msg, recovery_hint: 'Reschedule it or publish now from the Studio.' });
+      finishAttempt('missed', msg);
+      moveContent(db, post.content_id, 'approved', msg);
+      log(msg, null, 'warn');
+      return { missed: true };
     }
+    if (late.late) log(`late by ${Math.round(late.lateMinutes)} min — publishing under "publish_if_within_window"`, null, 'warn');
 
     const approval = db.get('SELECT * FROM approvals WHERE id = ?', post.approval_id);
     if (!approval || approval.revoked_at || approval.version_id !== post.version_id) throw new AppError('approval_invalid', 'The approval for this post was revoked or replaced', { hint: 'Review and approve the current version, then publish it.' });
@@ -621,7 +631,8 @@ export async function publishPost({ db, secrets, settings, postId, job, log = ()
     const saveSession = (s) => db.run('UPDATE posts SET upload_session_json = ?, updated_at = ? WHERE id = ?', JSON.stringify(s), nowIso(), postId);
     const fresh = db.get('SELECT * FROM posts WHERE id = ?', postId);
     const args = { db, secrets, settings, post: fresh, pkg, render, cover, saveSession, log, heartbeat, tunnel };
-    const publishOn = { youtube: publishYoutube, instagram: publishInstagram, facebook: publishFacebook }[post.platform];
+    // `adapters`: the tests' stand-in for the platform clients.
+    const publishOn = (adapters ?? { youtube: publishYoutube, instagram: publishInstagram, facebook: publishFacebook })[post.platform];
     if (!publishOn) throw invalid(`Unknown platform ${post.platform}`);
     const result = await publishOn(args);
 
@@ -638,10 +649,29 @@ export async function publishPost({ db, secrets, settings, postId, job, log = ()
       if (!err.paused) throw new PausedError(err.message, 'Resume publishing in Operations; the upload continues where it stopped.');
       throw err;
     }
+    if (err.details?.notSent) {
+      // Nothing reached the platform (offline, the address could not be looked up): tried again soon, as long as the
+      // slot's grace lasts; the try after that applies the missed-slot policy above, so it is never posted hours late
+      // without him.
+      const retryAt = new Date(Date.now() + offlineRetryMs(attemptNo)).toISOString();
+      // One transaction: the post is never back to "scheduled" without the job that tries it again.
+      db.tx(() => {
+        setPost(db, postId, { state: 'scheduled', last_error: `${err.message} (offline; trying again at ${retryAt.slice(11, 16)} UTC)`, recovery_hint: 'Nothing reached the platform. The app tries again while the slot\'s grace minutes last, then follows the missed-slot policy.' });
+        finishAttempt('offline', err.message);
+        const live = db.get("SELECT COUNT(*) AS n FROM posts WHERE content_id = ? AND state = 'published'", post.content_id).n;
+        moveContent(db, post.content_id, live ? 'published' : 'scheduled', `Offline while publishing to ${post.platform}: trying again`);
+        enqueue(db, { type: 'publish.post', payload: { postId }, runAfter: retryAt, maxAttempts: 4, priority: 10, idempotencyKey: `publish:${postId}:offline:${attemptNo}` });
+      });
+      log(`${post.platform}: offline (${err.message}); trying again at ${retryAt}`, null, 'warn');
+      return { offline: true, retryAt };
+    }
     if (err.details?.uncertain) {
-      setPost(db, postId, { state: 'needs_reconciliation', last_error: err.message, recovery_hint: 'Checking the platform for this upload before any retry.' });
-      finishAttempt('uncertain', err.message);
-      enqueue(db, { type: 'publish.reconcile', payload: { postId }, runAfter: new Date(Date.now() + 60_000).toISOString(), idempotencyKey: `reconcile:${postId}:${attemptNo}` });
+      // One transaction: the post never waits for a reconciliation that was not queued.
+      db.tx(() => {
+        setPost(db, postId, { state: 'needs_reconciliation', last_error: err.message, recovery_hint: 'Checking the platform for this upload before any retry.' });
+        finishAttempt('uncertain', err.message);
+        enqueue(db, { type: 'publish.reconcile', payload: { postId }, runAfter: new Date(Date.now() + 60_000).toISOString(), maxAttempts: RECONCILE_MAX_ATTEMPTS, idempotencyKey: `reconcile:${postId}:${attemptNo}` });
+      });
       return { reconciling: true };
     }
     if (willRetry) {
@@ -657,11 +687,35 @@ export async function publishPost({ db, secrets, settings, postId, job, log = ()
   }
 }
 
+/**
+ * Reconciliation found nothing on the platform, so publishing again cannot make a duplicate. Within the slot's grace
+ * (or the late window under "publish_if_within_window") it is published again straight away, as the slot would have;
+ * later it is missed and waits for him (Reschedule / Publish now), like any missed slot.
+ */
+export function nothingOnPlatform({ db, settings, post, why, log = () => {}, now = Date.now() }) {
+  const late = lateDecision(settings, post.scheduled_at, now);
+  if (late.publish) {
+    const msg = `${why} Nothing is on the platform, so it is published again now (no duplicate possible).`;
+    // One transaction, and one job per publish attempt: a reconciliation run again after a crash finds the same job.
+    db.tx(() => {
+      setPost(db, post.id, { state: 'scheduled', upload_session_json: null, last_error: null, recovery_hint: msg });
+      enqueue(db, { type: 'publish.post', payload: { postId: post.id }, maxAttempts: 4, priority: 10, idempotencyKey: `publish:${post.id}:nothing-found:${post.attempts}`, allowRepeat: true });
+    });
+    log(msg);
+    return { state: 'scheduled', resumed: true };
+  }
+  const msg = `${why} It missed its slot by ${Math.round(late.lateMinutes)} min; policy "${late.policy}": not published automatically.`;
+  setPost(db, post.id, { state: 'missed', upload_session_json: null, last_error: msg, recovery_hint: 'Nothing was found on the platform, so publishing it later cannot make a duplicate: reschedule it or publish now from the Studio.' });
+  log(msg, null, 'warn');
+  return { state: 'missed', safeToRetry: true };
+}
+
 /** After a crash or ambiguous response: find out what actually happened on the platform. */
 export async function reconcilePost({ db, secrets, settings, postId, log = () => {} }) {
   const post = db.get('SELECT * FROM posts WHERE id = ?', postId);
   if (!post) throw notFound('Post');
-  if (['published', 'cancelled'].includes(post.state)) return { state: post.state };
+  // An upload in progress is its own job's to finish: a reconciliation never resets it.
+  if (['published', 'cancelled', 'uploading'].includes(post.state)) return { state: post.state };
   if (post.platform === 'youtube' && post.remote_id && ['uploaded_private', 'uploaded_unlisted', 'scheduled_remote', 'processing_remote', 'needs_reconciliation'].includes(post.state)) return verifyScheduledPost({ db, secrets, settings, postId, log });
   const session = parseJson(post.upload_session_json, {});
   const pkg = getVersion(db, post.version_id).package;
@@ -675,16 +729,15 @@ export async function reconcilePost({ db, secrets, settings, postId, log = () =>
   };
   const youtubeState = (st) => youtubeOutcome(st, { requestedPublishAt: session.publishAt });
   const resume = (why) => {
-    setPost(db, postId, { state: 'scheduled', scheduled_at: nowIso(), last_error: null, recovery_hint: why });
-    enqueue(db, { type: 'publish.post', payload: { postId }, maxAttempts: 4, priority: 10, idempotencyKey: `publish:${postId}:resume:${Date.now()}` });
+    // One transaction, and one job per publish attempt (a reconciliation run again after a crash finds the same job).
+    db.tx(() => {
+      setPost(db, postId, { state: 'scheduled', scheduled_at: nowIso(), last_error: null, recovery_hint: why });
+      enqueue(db, { type: 'publish.post', payload: { postId }, maxAttempts: 4, priority: 10, idempotencyKey: `publish:${postId}:resume:${post.attempts}`, allowRepeat: true });
+    });
     log(why);
     return { resumed: true };
   };
-  const safeToRetry = (why) => {
-    setPost(db, postId, { state: 'failed', upload_session_json: null, last_error: why, recovery_hint: 'Nothing was found on the platform, so retrying will not create a duplicate. Press Retry.' });
-    log(why, null, 'warn');
-    return { state: 'failed', safeToRetry: true };
-  };
+  const safeToRetry = (why) => nothingOnPlatform({ db, settings, post, why, log });
 
   if (post.platform === 'youtube') {
     const accessToken = await youtubeAccessToken({ db, secrets });
