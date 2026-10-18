@@ -5,7 +5,7 @@ import path from 'node:path';
 import { motionTexts, validatePackage } from '../content/package-schema.js';
 import { hoursBetween, parseJson } from '../core/util.js';
 import { recordingCheck } from './recording.js';
-import { proofChecks } from '../scripting/fact-proof.js';
+import { factsToLookFor, proofChecks } from '../scripting/fact-proof.js';
 import { PRIVATE_DETAILS } from '../core/pii.js';
 import { FB_FILE } from '../media/fb-version.js';
 import { isFastStart, audioStats, silences } from '../media/ffmpeg.js';
@@ -81,26 +81,29 @@ export function contentChecks(pkg, { settings, evidence = [], now = new Date() }
     const maxAge = (pkg.recap ? 35 : settings.research.newsMaxAgeDays) * 24;
     const stale = linked.filter((s) => s.publishedAt && hoursBetween(s.publishedAt, now) > maxAge);
     const unchecked = linked.filter((s) => !evById[s.evidenceId].last_checked_at || hoursBetween(evById[s.evidenceId].last_checked_at, now) > settings.publishing.freshnessRecheckHours);
-    if (bad.length) out.push(check('sources.fresh', 'Accuracy', 'Time-sensitive sources still hold', 'fail', `Source(s) ${bad.map((s) => `${s.id} (${evById[s.evidenceId].status})`).join(', ')} changed or were removed.`, 'Re-read the source and update the script, or reject.'));
+    if (bad.length) out.push(check('sources.fresh', 'Accuracy', 'Time-sensitive sources still hold', 'fail', `Source(s) ${bad.map((s) => `${s.id} (${evById[s.evidenceId].status})`).join(', ')} changed or were removed.`, 'Open each one (Studio → Sources & claims): if the page still says what the video cites, press "Page still says this"; otherwise update the script, or reject.'));
     else if (stale.length) out.push(check('sources.fresh', 'Accuracy', 'Time-sensitive sources still hold', 'fail', `Source(s) ${stale.map((s) => s.id).join(', ')} are older than ${pkg.recap ? 35 : settings.research.newsMaxAgeDays} days.`, 'This news has expired; reframe as an explainer or reject.'));
     else if (unchecked.length) out.push(check('sources.fresh', 'Accuracy', 'Time-sensitive sources still hold', 'warn', `Source(s) ${unchecked.map((s) => s.id).join(', ')} not re-checked in the last ${settings.publishing.freshnessRecheckHours}h.`, 'Run QC again shortly before publishing.'));
     else out.push(check('sources.fresh', 'Accuracy', 'Time-sensitive sources still hold', 'pass', 'All sources re-checked recently and unchanged.'));
   } else if (bad.length) {
-    out.push(check('sources.fresh', 'Accuracy', 'Sources still hold', 'fail', `Source(s) ${bad.map((s) => s.id).join(', ')} changed or were removed.`, 'Review and update.'));
+    out.push(check('sources.fresh', 'Accuracy', 'Sources still hold', 'fail', `Source(s) ${bad.map((s) => s.id).join(', ')} changed or were removed.`, 'Open each one (Studio → Sources & claims): if the page still says what the video cites, press "Page still says this"; otherwise update the script.'));
   } else {
     out.push(check('sources.fresh', 'Accuracy', 'Sources still hold', 'pass', 'Evergreen topic; no source flagged.'));
   }
 
-  // Figures and dates in the sources' own words, sources agreeing on dates, quote cards word for word.
-  out.push(...proofChecks(pkg, evidence, check));
+  // Figures and dates in the sources' own words, sources agreeing on dates, quote cards word for word. What the app
+  // could not check on a page a person confirms anyway is listed with that page under "Sources confirmed by a person".
+  const unverified = pkg.sources.filter((s) => !s.verifiedAt && pkg.claims.some((c) => c.type !== 'advice' && c.sourceIds.includes(s.id)));
+  out.push(...proofChecks(pkg, evidence, check, { handChecked: new Set(unverified.map((s) => s.id)) }));
 
   // A sourced fact said over a stock or AI clip shows no source on screen (a page, a quote card or a card does).
   const factualIds = new Set(factual.map((c) => c.id));
   const bare = pkg.scenes.map((s, i) => ({ s, n: i + 1 })).filter(({ s }) => s.claimIds.some((id) => factualIds.has(id)) && ['stock', 'ai'].includes(s.broll?.kind));
   if (factual.length) out.push(bare.length ? check('facts.onscreen', 'Accuracy', 'Sourced facts show their source', 'warn', `Point(s) ${bare.map((b) => b.n).join(', ')} state a sourced fact over a ${bare.map((b) => b.s.broll.kind).join('/')} clip, with no source on screen.`, 'Show the source page or a quote card there (Studio → AI Edit), or a card that names it.') : check('facts.onscreen', 'Accuracy', 'Sourced facts show their source', 'pass', 'No sourced fact plays over a stock or AI clip.'));
 
-  const unverified = pkg.sources.filter((s) => !s.verifiedAt && pkg.claims.some((c) => c.type !== 'advice' && c.sourceIds.includes(s.id)));
-  out.push(unverified.length ? check('sources.verified', 'Accuracy', 'Sources confirmed by a person', 'manual', `Open and confirm these support the claims: ${unverified.map((s) => `${s.id} ${s.url}`).join(' ; ')}`, 'Tick after you have read them.') : check('sources.verified', 'Accuracy', 'Sources confirmed', 'pass', pkg.sources.length ? 'A person confirmed the cited wording on the live page (dates under Sources).' : 'No sources needed (advice only).'));
+  const lookFor = unverified.length ? factsToLookFor(pkg, evidence) : {};
+  const toConfirm = (s) => `${s.id} ${s.url}${lookFor[s.id] ? ` (look for ${lookFor[s.id].facts.join(', ')}: ${lookFor[s.id].why})` : ''}`;
+  out.push(unverified.length ? check('sources.verified', 'Accuracy', 'Sources confirmed by a person', 'manual', `Open and confirm these support the claims: ${unverified.map(toConfirm).join(' ; ')}`, 'Tick after you have read them.') : check('sources.verified', 'Accuracy', 'Sources confirmed', 'pass', pkg.sources.length ? 'A person confirmed the cited wording on the live page (dates under Sources).' : 'No sources needed (advice only).'));
 
   const hook = pkg.hooks[pkg.recommendedHook].text;
   const first = pkg.scenes[0];

@@ -1,0 +1,150 @@
+// What the reader keeps of a page (18 Oct 2026): all of its main block, not the first 6,000 characters; a main block
+// even when a few small <article>s come first; the article a page carries only in its JSON-LD; and a page whose headers
+// are larger than fetch takes (ltx.io), read again with a larger cap through the same guards.
+import './helpers.js';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import net from 'node:net';
+import zlib from 'node:zlib';
+import { freshDb } from './helpers.js';
+import { largeHeaderGet, pageText, safeFetch, PAGE_TEXT_MAX } from '../src/research/fetch.js';
+import { insertEvidence, recheckEvidence } from '../src/research/evidence.js';
+import { heuristicExtract } from '../src/research/extract.js';
+
+const filler = (n) => Array.from({ length: n }, (_, i) => `<p>Paragraph ${i} about the phone, its display and its colours.</p>`).join('');
+
+test('the whole main block is kept: a table far down a long page is in the text', () => {
+  const html = `<html><body><nav>Store Mac iPad iPhone iOS 27</nav><main>${filler(400)}<table><tr><td>Video playback</td><td>Up to 34 hours</td></tr></table></main><footer>Privacy Policy</footer></body></html>`;
+  const text = pageText(html);
+  assert.ok(text.length > 6000);
+  assert.match(text, /Up to 34 hours/);
+  assert.doesNotMatch(text, /iOS 27|Privacy Policy/, 'menus and footers are not what a page is cited for');
+});
+
+test('a page whose small <article>s come first still yields its main block; with no main block, its whole body', () => {
+  const hf = `<html><body><main><h1>LTX-2.5</h1>${filler(60)}<p>Free to use under $10M annual revenue.</p><article>Discussion 1</article><article>Discussion 2</article></main></body></html>`;
+  assert.match(pageText(hf), /under \$10M annual revenue/);
+  const plain = `<html><body><div>${filler(5)}</div><div>Generates a 10-second clip in 6.8 seconds.</div></body></html>`;
+  assert.match(pageText(plain), /6\.8 seconds/);
+  assert.ok(pageText('<html><body><script>var x = "6.8";</script><svg><text>chart</text></svg>Hello</body></html>').trim() === 'Hello');
+});
+
+test('comments: an unclosed one keeps what follows; a "<!--" inside a script hides nothing of the page', () => {
+  assert.match(pageText('<html><body><main><p>Battery: up to 34 hours.</p><!-- cut mid-comment <p>Price ₹1,64,900</p></main></body></html>'), /Price ₹1,64,900/);
+  const scripted = '<html><body><script>var marker = "<!--";</script><main><p>Up to 34 hours of video playback.</p></main><script>var end = "-->";</script></body></html>';
+  assert.match(pageText(scripted), /Up to 34 hours of video playback/);
+  assert.doesNotMatch(pageText('<html><body><main>Shown <!-- hidden note --> text</main></body></html>'), /hidden note/);
+});
+
+test('the article a page carries only in its JSON-LD is added; text the page shows is not repeated', () => {
+  const ld = { '@context': 'https://schema.org', '@type': 'NewsArticle', headline: 'Introducing Ray-Ban Meta audio glasses', image: 'https://cdn.example.com/a.jpg', articleBody: 'The new 6-mic array cuts more than 90% of background noise, with up to nine hours of battery life.' };
+  const html = `<html><head><script type="application/ld+json">${JSON.stringify(ld)}</script></head><body><main><h1>Introducing Ray-Ban Meta audio glasses</h1><p>Meta Newsroom menu</p></main></body></html>`;
+  const text = pageText(html);
+  assert.match(text, /cuts more than 90% of background noise/);
+  assert.doesNotMatch(text, /cdn\.example\.com/, 'addresses are not words a page says');
+  assert.equal(text.match(/Introducing Ray-Ban Meta audio glasses/g).length, 1);
+  assert.ok(pageText(`<html><body><main>${'word '.repeat(30000)}</main></body></html>`).length <= PAGE_TEXT_MAX);
+});
+
+test('a site whose headers overflow fetch is read again with a larger header cap', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => {
+    throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'UND_ERR_HEADERS_OVERFLOW' } });
+  });
+  const asked = [];
+  const overflowGet = async (url) => {
+    asked.push(url);
+    return new Response('<html><body><main>LTX-2.5 makes a 10-second clip in 6.8 seconds.</main></body></html>', { status: 200, headers: { 'content-type': 'text/html' } });
+  };
+  const res = await safeFetch('https://93.184.216.34/model', { overflowGet });
+  assert.deepEqual(asked, ['https://93.184.216.34/model']);
+  assert.equal(res.status, 200);
+  assert.match(res.text, /6\.8 seconds/);
+});
+
+test('largeHeaderGet: 20 KB of headers and a gzip body are read; a name that points to this machine is refused', async (t) => {
+  const server = http.createServer((req, res) => {
+    res.setHeader('Content-Security-Policy', `default-src 'self' ${'https://a.example.com '.repeat(900)}`);
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Content-Encoding', 'gzip');
+    res.end(zlib.gzipSync('<html><body><main>Self-hosted: 6.8 seconds.</main></body></html>'));
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const { port } = server.address();
+  const res = await largeHeaderGet(`http://127.0.0.1:${port}/`);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('content-type'), 'text/html; charset=utf-8');
+  assert.match(await res.text(), /6\.8 seconds/);
+  await assert.rejects(largeHeaderGet(`http://localhost:${port}/`), (err) => err.code === 'blocked_address');
+});
+
+test('largeHeaderGet: a broken gzip body fails the read and closes the connection (no socket left open)', async (t) => {
+  let closed;
+  const serverSawClose = new Promise((resolve) => { closed = resolve; });
+  const server = http.createServer((req, res) => {
+    res.on('close', closed);
+    res.writeHead(200, { 'Content-Type': 'text/html', 'Content-Encoding': 'gzip' });
+    res.write('this is not gzip at all');
+    // The response is never ended: only the client can close this connection.
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  const res = await largeHeaderGet(`http://127.0.0.1:${server.address().port}/`);
+  await assert.rejects(res.text());
+  const timeout = new Promise((resolve, reject) => setTimeout(() => reject(new Error('the connection was left open')), 3000).unref());
+  await Promise.race([serverSawClose, timeout]);
+});
+
+// Security review, 18 Oct 2026: a hostile page must never hold the app's one worker or its event loop.
+test('largeHeaderGet: a 101 answer fails at once instead of waiting for ever; a 204 answer leaves no socket open', async (t) => {
+  const CRLF = '\r\n';
+  const raw = net.createServer((s) => {
+    s.on('error', () => {});
+    s.once('data', () => s.write(`HTTP/1.1 101 Switching Protocols${CRLF}Connection: upgrade${CRLF}Upgrade: websocket${CRLF}X-Big: ${'a'.repeat(20000)}${CRLF}${CRLF}`));
+  });
+  await new Promise((resolve) => raw.listen(0, '127.0.0.1', resolve));
+  t.after(() => raw.close());
+  const settled = largeHeaderGet(`http://127.0.0.1:${raw.address().port}/`).then(() => 'resolved', (err) => err.code);
+  const late = new Promise((resolve) => setTimeout(() => resolve('still waiting'), 3000).unref());
+  assert.equal(await Promise.race([settled, late]), 'fetch_failed');
+
+  let closed;
+  const serverSawClose = new Promise((resolve) => { closed = resolve; });
+  const held = http.createServer((req, res) => {
+    req.socket.on('close', closed);
+    res.writeHead(204, { Connection: 'keep-alive' });
+    res.end();
+  });
+  held.keepAliveTimeout = 60_000;
+  await new Promise((resolve) => held.listen(0, '127.0.0.1', resolve));
+  t.after(() => {
+    held.closeAllConnections();
+    held.close();
+  });
+  const res = await largeHeaderGet(`http://127.0.0.1:${held.address().port}/`);
+  assert.equal(res.status, 204);
+  const timeout = new Promise((resolve, reject) => setTimeout(() => reject(new Error('the 204 connection was left open')), 3000).unref());
+  await Promise.race([serverSawClose, timeout]);
+});
+
+test('a page of two million "<script" is read in one pass (it held the app for 70 s)', () => {
+  const started = performance.now();
+  pageText(`${'<script'.repeat(285_714)}>`);
+  assert.ok(performance.now() - started < 3000, `took ${Math.round(performance.now() - started)} ms`);
+});
+
+test('a source first read at its re-check (its feed gave only a title) keeps the page text it was read with', async (t) => {
+  const db = freshDb();
+  const item = { url: 'https://93.184.216.34/news', title: 'OpenAI launches Dots', publisher: 'TechCrunch', trust_tier: 'reputable' };
+  const ev = insertEvidence(db, item, heuristicExtract(item));
+  t.mock.method(globalThis, 'fetch', async () => new Response('<html><body><main>OpenAI on Monday launched Dots for ChatGPT Pro users.</main></body></html>', { status: 200 }));
+  const report = await recheckEvidence(db, [ev.id]);
+  assert.equal(report.ok.length, 1);
+  const row = db.get('SELECT excerpt, content_hash FROM evidence WHERE id = ?', ev.id);
+  assert.match(row.excerpt, /launched Dots for ChatGPT Pro users/);
+  assert.ok(row.content_hash);
+});

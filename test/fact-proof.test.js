@@ -46,7 +46,8 @@ test('proofChecks: a warning names the figure not in its source; a pass when all
   const check = (id, group, label, status, detail) => ({ id, group, label, status, detail });
   const checks = Object.fromEntries(proofChecks(PKG, [{ id: 'ev1', excerpt: REPORT }, { id: 'ev2', excerpt: POLICE }], check).map((c) => [c.id, c]));
   assert.equal(checks['claims.quoted'].status, 'warn');
-  assert.match(checks['claims.quoted'].detail, /c3: not in its source: 40%/);
+  assert.match(checks['claims.quoted'].detail, /c3: 40% not in the text of s1 \(read in full\)/);
+  assert.match(checks['claims.quoted'].detail, /c5: check ₹1,499 on s3 \(no captured page\)/, 'a fact with no page to check is named too');
   assert.equal(checks['claims.dates'].status, 'warn');
   assert.match(checks['claims.dates'].detail, /c2 says 8 October; Philadelphia police: 7 October 2026/);
   const clean = { ...PKG, claims: PKG.claims.filter((c) => ['c1', 'c6'].includes(c.id)) };

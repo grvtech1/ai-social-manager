@@ -10,6 +10,7 @@ import { rescoreTopic } from '../research/collector.js';
 import { getIdea } from '../research/ideas.js';
 import { generateCalendar, listCalendar, updateSlot } from '../planning/calendar.js';
 import { produceFromSlot, produceFromTopic, regenerate } from '../content/produce.js';
+import { confirmSource, sourceChecks } from '../content/source-confirm.js';
 import { addVersion, approve, contentDetail, getItem, listContent, reject } from '../content/store.js';
 import { measuredPace, scriptEstimate } from '../content/pace.js';
 import { unfinishedLines } from '../qc/spoken.js';
@@ -190,7 +191,7 @@ export function registerContent(router, ctx) {
     const privacyPending = (detail.render?.assets ?? []).filter((a) => ['screenshot', 'screen_recording', 'page_still'].includes(a.kind) && a.assetId)
       .map((a) => db.get('SELECT id, original_name, path, privacy_checked FROM assets WHERE id = ?', a.assetId)).filter((a) => a && !a.privacy_checked)
       .map((a) => ({ id: a.id, name: a.original_name, url: mediaUrl(paths.data, a.path) }));
-    ok(res, { ...detail, estimate, unfinished, next, workflow, recordingNeeded, reviewRequired, privacyPending });
+    ok(res, { ...detail, estimate, unfinished, next, workflow, recordingNeeded, reviewRequired, privacyPending, sourceChecks: sourceChecks(db, detail.version?.package) });
   });
   router.get('/api/content/:id/jobs', (req, res, { id }) => ok(res, db.all(
     `SELECT j.id, j.type, j.status, j.attempts, j.max_attempts, j.last_error, j.created_at, j.updated_at,
@@ -209,6 +210,8 @@ export function registerContent(router, ctx) {
     if (!wait) enqueue(db, { type: 'content.render', payload: { contentId: id, chain: true }, idempotencyKey: `render:${v.id}`, maxAttempts: 2 });
     ok(res, { versionId: v.id, versionNo: v.version_no, waitingFor: wait });
   });
+  // He read the page: the source the re-check flagged still says what the video cites (Sources & claims tab).
+  router.post('/api/content/:id/sources/:sid/confirm', (req, res, { id, sid }) => ok(res, confirmSource(db, id, sid)));
   router.post('/api/content/:id/regenerate', async (req, res, { id }) => {
     const b = await readJson(req);
     ok(res, regenerate(db, id, b.stage, { instructions: b.instructions ? String(b.instructions).slice(0, 600) : null }));

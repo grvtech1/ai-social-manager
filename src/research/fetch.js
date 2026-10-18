@@ -1,14 +1,27 @@
 // Bounded HTTP fetching for research. Everything fetched is untrusted data: size-capped,
 // time-limited, http(s) on ports 80/443 only, never to private or local addresses (checked
 // on every redirect hop), and never interpreted as instructions.
+import { lookup as lookupWithCallback } from 'node:dns';
 import dns from 'node:dns/promises';
+import http from 'node:http';
+import https from 'node:https';
 import net from 'node:net';
+import { Readable, pipeline } from 'node:stream';
+import zlib from 'node:zlib';
 import { AppError } from '../core/errors.js';
-import { htmlToText, isHttpUrl, sha256 } from '../core/util.js';
+import { htmlToText, isHttpUrl, sha256, stripBlocks } from '../core/util.js';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) ai-social-manager/0.1 (+local research bot; feeds and linked articles only)';
 const MAX_REDIRECTS = 5;
-const MAX_PAGE_CHARS = 400_000;
+const MAX_PAGE_CHARS = 2_000_000;
+// The text kept of a page: all of its main block, not its first screen. A spec sheet's battery table or a pricing or
+// benchmark table sits far down (18 Oct 2026: Apple's battery hours were at ~7,500 characters, OpenAI's price at
+// ~14,000 and Google's benchmark table at ~23,000, all past the old 6,000-character cut, so the facts check called
+// them missing). A text this long may go on past the cut.
+export const PAGE_TEXT_MAX = 100_000;
+// Response headers fetch takes are capped at 16 KB; a site that sends more (ltx.io: a 17 KB security policy) is read
+// again with this cap, still through the same public-address and size checks.
+const LARGE_HEADERS = 128 * 1024;
 
 /** The eight 16-bit words of an IPv6 address (any spelling, an IPv4 tail included), or null. */
 function ipv6Words(address) {
@@ -65,14 +78,74 @@ export async function assertPublicUrl(url, lookup = dns.lookup) {
   }
 }
 
-export async function safeFetch(url, { timeoutMs = 20000, maxBytes = 3_000_000, accept = '*/*', headers = {} } = {}) {
+/** A DNS lookup that refuses private and local addresses (for a request that connects by itself). */
+function publicLookup(hostname, options, callback) {
+  lookupWithCallback(hostname, { ...options, all: true }, (err, addresses) => {
+    if (err) return callback(err);
+    if (!addresses.length || addresses.some((a) => isPrivateAddress(a.address))) {
+      return callback(new AppError('blocked_address', `Refusing to fetch ${hostname}: it points to a private or local network address`));
+    }
+    return options?.all ? callback(null, addresses) : callback(null, addresses[0].address, addresses[0].family);
+  });
+}
+
+const DECODERS = { gzip: zlib.createGunzip, 'x-gzip': zlib.createGunzip, deflate: zlib.createInflate, br: zlib.createBrotliDecompress };
+const NULL_BODY = new Set([204, 205, 304]);
+
+/**
+ * One GET through node:http(s), with a larger header cap than fetch, answered as a fetch Response (body decoded, its
+ * content type and location kept). No redirect is followed and no address is trusted: safeFetch checks each hop.
+ */
+export function largeHeaderGet(url, { signal, headers = {} } = {}) {
+  return new Promise((resolve, reject) => {
+    const target = new URL(url);
+    const client = target.protocol === 'https:' ? https : http;
+    const options = { headers: { ...headers, 'Accept-Encoding': 'gzip, deflate, br' }, maxHeaderSize: LARGE_HEADERS, lookup: publicLookup, signal, agent: false };
+    const req = client.get(target, options, (res) => {
+      const kept = new Headers();
+      for (const name of ['content-type', 'location']) if (typeof res.headers[name] === 'string') kept.set(name, res.headers[name]);
+      if (NULL_BODY.has(res.statusCode)) {
+        // Nothing to read: its socket is never kept open by a server that holds the connection.
+        res.destroy();
+        resolve(new Response(null, { status: res.statusCode, headers: kept }));
+        return;
+      }
+      const decoder = DECODERS[String(res.headers['content-encoding'] ?? '').trim().toLowerCase()];
+      // pipeline: a broken body (bad gzip) or a dropped socket ends both streams, so no socket is left open.
+      const stream = decoder ? pipeline(res, decoder(), () => {}) : res;
+      try {
+        resolve(new Response(Readable.toWeb(stream), { status: res.statusCode, headers: kept }));
+      } catch (err) {
+        res.destroy();
+        reject(err);
+      }
+    });
+    req.on('error', reject);
+    // A 101 answer, or a connection closed before any answer, ends the request with no response and no error: it
+    // must still fail, or the job reading the page waits for ever.
+    req.on('upgrade', (res, socket) => {
+      socket.destroy();
+      reject(new AppError('fetch_failed', `Could not fetch ${target.hostname}: it answered with a protocol switch`, { retryable: true }));
+    });
+    req.on('close', () => reject(new AppError('fetch_failed', `Could not fetch ${target.hostname}: the connection closed without an answer`, { retryable: true })));
+  });
+}
+
+export async function safeFetch(url, { timeoutMs = 20000, maxBytes = 3_000_000, accept = '*/*', headers = {}, overflowGet = largeHeaderGet } = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   let current = url;
   try {
     for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
       await assertPublicUrl(current);
-      const res = await fetch(current, { redirect: 'manual', signal: controller.signal, headers: { 'User-Agent': UA, Accept: accept, ...headers } });
+      const init = { signal: controller.signal, headers: { 'User-Agent': UA, Accept: accept, ...headers } };
+      let res;
+      try {
+        res = await fetch(current, { ...init, redirect: 'manual' });
+      } catch (err) {
+        if (err?.cause?.code !== 'UND_ERR_HEADERS_OVERFLOW') throw err;
+        res = await overflowGet(current, init);
+      }
       if ([301, 302, 303, 307, 308].includes(res.status)) {
         const location = res.headers.get('location');
         await res.body?.cancel();
@@ -105,6 +178,8 @@ export async function safeFetch(url, { timeoutMs = 20000, maxBytes = 3_000_000, 
     throw new AppError('fetch_failed', `Could not fetch ${new URL(url).hostname}: ${reason}`, { retryable: true });
   } finally {
     clearTimeout(timer);
+    // Whatever was read or failed, nothing of this fetch stays open (a connection the server holds, a paused decoder).
+    controller.abort();
   }
 }
 
@@ -114,18 +189,109 @@ function meta(html, name) {
   return tag?.match(/content=["']([^"']{0,2000})["']/i)?.[1] ?? null;
 }
 
-function mainBlock(html) {
-  const lower = html.toLowerCase();
-  for (const tag of ['article', 'main']) {
-    const start = lower.indexOf(`<${tag}`);
-    if (start < 0) continue;
-    const end = lower.lastIndexOf(`</${tag}>`);
-    if (end > start) return html.slice(start, end + tag.length + 3);
+const toText = (markup) => htmlToText(markup, PAGE_TEXT_MAX, { maxInput: MAX_PAGE_CHARS });
+
+/** `s` without its <!-- comments -->; an unclosed one keeps what follows it (a page cut mid-comment loses no text). */
+function stripComments(s) {
+  let out = '';
+  for (let i = 0; ;) {
+    const a = s.indexOf('<!--', i);
+    const b = a < 0 ? -1 : s.indexOf('-->', a + 4);
+    if (b < 0) return out + s.slice(i);
+    out += s.slice(i, a);
+    i = b + 3;
   }
-  return html;
 }
 
-/** Fetch an article page and extract title, description, date and a text excerpt. */
+/**
+ * A page's body markup with only what a reader sees: no scripts, styles, drawings, templates or comments. Scripts go
+ * first: a "<!--" inside a script's string would otherwise hide the page up to the next "-->".
+ */
+function bodyMarkup(html) {
+  const at = html.search(/<body[\s>]/i);
+  let s = at >= 0 ? html.slice(at) : html;
+  for (const tag of ['script', 'style', 'noscript', 'svg', 'template', 'iframe', 'canvas']) s = stripBlocks(s, tag);
+  return stripComments(s);
+}
+
+const OPENS = { article: /<article[\s>]/, main: /<main[\s>]/ };
+
+/**
+ * What a page says: the text of its main block (the larger of its <main> and the span of its <article>s), or of its
+ * whole body when it marks none or the one it marks holds under a fifth of the text (Hugging Face's model card sits
+ * outside its small <article>s). Menus, footers and side rails are left out: their links, dates and figures are not
+ * what the page is cited for.
+ */
+function mainText(markup) {
+  const lower = markup.toLowerCase();
+  const whole = toText(markup);
+  const blocks = Object.entries(OPENS).map(([tag, open]) => {
+    const start = lower.search(open);
+    const end = lower.lastIndexOf(`</${tag}>`);
+    return start >= 0 && end > start ? toText(markup.slice(start, end + tag.length + 3)) : '';
+  });
+  const main = blocks.reduce((a, b) => (b.length > a.length ? b : a), '');
+  return main.length >= whole.length / 5 ? main : whole;
+}
+
+// JSON-LD keys whose values are addresses, codes or layout, never words a page says.
+const LD_SKIP = new Set(['@context', '@id', '@type', 'url', 'image', 'logo', 'sameAs', 'contentUrl', 'thumbnailUrl', 'embedUrl', 'mainEntityOfPage', 'potentialAction', 'inLanguage', 'encodingFormat', 'identifier', 'sku', 'gtin', 'gtin13', 'mpn', 'itemCondition', 'availability', 'width', 'height']);
+const squashed = (s) => String(s).replace(/\s+/g, ' ').trim().toLowerCase();
+// A script tag's own attributes fit in this; a longer "tag" is not one.
+const SCRIPT_TAG_MAX = 1024;
+
+function ldValues(value, out, depth = 0) {
+  if (depth > 12 || out.length >= 2000) return;
+  if (typeof value === 'string') {
+    if (!/^(?:https?:)?\/\//i.test(value.trim())) out.push(value);
+  } else if (typeof value === 'number') {
+    out.push(String(value));
+  } else if (Array.isArray(value)) {
+    for (const v of value) ldValues(v, out, depth + 1);
+  } else if (value && typeof value === 'object') {
+    for (const [k, v] of Object.entries(value)) if (!LD_SKIP.has(k)) ldValues(v, out, depth + 1);
+  }
+}
+
+/**
+ * The words in a page's JSON-LD that its visible text lacks: an article body or a price the page draws in the browser
+ * (18 Oct 2026: Meta's Ray-Ban announcement showed a menu; its article, with "90% of background noise", was only here).
+ */
+function structuredText(html, visible) {
+  const lower = html.toLowerCase();
+  const found = [];
+  // One pass: each search starts after the last tag read, so a page of a million "<script" costs one read of it.
+  for (let from = 0; ;) {
+    const i = lower.indexOf('<script', from);
+    const gt = i < 0 ? -1 : lower.indexOf('>', i);
+    if (gt < 0) break;
+    from = gt + 1;
+    if (gt - i > SCRIPT_TAG_MAX || !lower.slice(i, gt).includes('ld+json')) continue;
+    const close = lower.indexOf('</script', gt);
+    if (close < 0) break;
+    try {
+      ldValues(JSON.parse(html.slice(gt + 1, close)), found);
+    } catch {
+      // Not JSON: nothing to read.
+    }
+    from = close + 8;
+  }
+  const seen = squashed(visible);
+  const extra = [];
+  for (const text of new Set(found.map((s) => toText(s)).filter(Boolean))) {
+    const key = squashed(text).slice(0, 300);
+    if (!seen.includes(key)) extra.push(text);
+  }
+  return extra.join('\n');
+}
+
+/** A page's text for its evidence: its main block, then what its JSON-LD adds, at most PAGE_TEXT_MAX characters. */
+export function pageText(html) {
+  const main = mainText(bodyMarkup(html));
+  return [main, structuredText(html, main)].filter(Boolean).join('\n').slice(0, PAGE_TEXT_MAX);
+}
+
+/** Fetch an article page and extract title, description, date and its text (the excerpt). */
 export async function fetchPage(url) {
   const res = await safeFetch(url, { accept: 'text/html,application/xhtml+xml' });
   // A page cut at MAX_PAGE_CHARS can end inside a tag: it is dropped, or its markup leaks into the text (and differs
@@ -136,7 +302,7 @@ export async function fetchPage(url) {
   const title = htmlToText(meta(html, 'og:title') ?? titleTag, 300);
   const description = htmlToText(meta(html, 'og:description') ?? meta(html, 'description') ?? '', 600);
   const published = meta(html, 'article:published_time') ?? meta(html, 'datePublished') ?? html.match(/"datePublished"\s{0,5}:\s{0,5}"([^"]{1,40})"/)?.[1] ?? null;
-  const excerpt = htmlToText(mainBlock(html), 6000);
+  const excerpt = pageText(html);
   return {
     status: res.status,
     ok: res.ok && !blocked,

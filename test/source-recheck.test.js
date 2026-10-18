@@ -92,6 +92,13 @@ test('a capture that took mostly the menu is no baseline: the source\'s own word
   assert.equal(row(db, id).status, 'active');
 });
 
+test('a figure the page spells out is still there: "9 h" is "nine hours" (18 Oct 2026: Meta\'s announcement)', () => {
+  const ev = { title: 'Ray-Ban Meta (Gen 3): 12 MP, 3K, 9 h, 6 mics, $449', claims: [], excerpt: 'Gen 3 gets up to nine hours of battery life' };
+  const page = { title: 'Introducing Ray-Ban Meta', excerpt: 'A 12 MP camera and 3K video. Gen 3 gets up to nine hours of battery life (an hour more than Gen 2), from $449 USD.' };
+  assert.deepEqual(citedStillThere(ev, page).missing, []);
+  assert.deepEqual(citedStillThere(ev, { ...page, excerpt: page.excerpt.replace('nine hours', 'eight hours') }).missing, ['9 h']);
+});
+
 test('citedStillThere reads prices, sizes and percentages', () => {
   const ev = { title: 'Gen 3: 12 MP camera, 9 hours, $449 and 90% less noise', claims: [], excerpt: 'a b c' };
   assert.deepEqual(citedStillThere(ev, { excerpt: 'a b c 12 MP camera for 9 hours at $449, with 90% less noise' }).missing, []);

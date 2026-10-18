@@ -285,7 +285,7 @@ function drawTabs(box, d, jobs, refresh) {
       <h3>Claims</h3>
       ${pkg.claims.length ? html`<table><thead><tr><th>ID</th><th>Claim</th><th>Type</th><th>Sources</th></tr></thead><tbody>${pkg.claims.map((c) => html`<tr><td>${c.id}</td><td>${c.text}</td><td>${badge(c.type === 'rumor' ? 'fail' : c.type === 'advice' ? '' : c.type === 'confirmed_fact' ? 'pass' : 'warn', c.type.replace(/_/g, ' '))}</td><td>${c.sourceIds.join(', ') || '—'}</td></tr>`)}</tbody></table>` : html`<p class="muted">No factual claims (advice only).</p>`}
       <h3>Sources</h3>
-      ${pkg.sources.length ? html`<ul>${pkg.sources.map((s) => html`<li><strong>${s.id}</strong> ${s.publisher} — ${webUrl(s.url) ? html`<a href="${s.url}" target="_blank" rel="noopener noreferrer">${s.title}</a>` : s.title}<div class="help">published ${s.publishedAt ? fmtDate(s.publishedAt, false) : 'not stated'} · retrieved ${s.retrievedAt ? fmtDate(s.retrievedAt) : '—'} · ${s.verifiedAt ? `confirmed ${fmtDate(s.verifiedAt, false)}` : 'needs a manual check'}${s.evidenceId ? ' · tracked evidence' : ''}</div></li>`)}</ul>` : html`<p class="muted">None.</p>`}`,
+      ${pkg.sources.length ? html`<ul>${pkg.sources.map((s) => html`<li><strong>${s.id}</strong> ${s.publisher} — ${webUrl(s.url) ? html`<a href="${s.url}" target="_blank" rel="noopener noreferrer">${s.title}</a>` : s.title}<div class="help">published ${s.publishedAt ? fmtDate(s.publishedAt, false) : 'not stated'} · retrieved ${s.retrievedAt ? fmtDate(s.retrievedAt) : '—'} · ${s.verifiedAt ? `confirmed ${fmtDate(s.verifiedAt, false)}` : 'needs a manual check'}${s.evidenceId ? ' · tracked evidence' : ''}</div>${sourceCheck((d.sourceChecks ?? []).find((c) => c.sourceId === s.id), d.item.state)}</li>`)}</ul>` : html`<p class="muted">None.</p>`}`,
     history: () => html`
       <h3>Versions</h3><table><tbody>${d.versions.map((v) => html`<tr><td>v${v.version_no}</td><td>${v.created_by}</td><td class="small">${v.change_note ?? ''}</td><td class="small nowrap">${fmtDate(v.created_at)}</td><td><code class="small">${v.content_hash.slice(0, 10)}</code></td></tr>`)}</tbody></table>
       <h3>Approvals</h3>${d.approvals.length ? html`<table><tbody>${d.approvals.map((a) => html`<tr><td>${badge(a.decision === 'approved' ? (a.revoked_at ? 'cancelled' : 'approved') : 'rejected', a.revoked_at ? `revoked (${a.revoked_reason})` : a.decision)}</td><td>${a.reviewer}</td><td class="small">${a.note ?? ''}</td><td class="small nowrap">${fmtDate(a.created_at)}</td></tr>`)}</tbody></table>` : html`<p class="muted small">None yet.</p>`}
@@ -321,8 +321,26 @@ function drawTabs(box, d, jobs, refresh) {
   body.addEventListener('click', (e) => {
     const b = e.target.closest('[data-rewrite]');
     if (b) openRewrite(d, b.dataset.rewrite, refresh);
+    const c = e.target.closest('[data-confirm-source]');
+    if (c) {
+      act(c, async () => {
+        await api('POST', `/api/content/${d.item.id}/sources/${c.dataset.confirmSource}/confirm`);
+        await refresh();
+      }, 'Confirmed: the quality checks are running again');
+    }
   });
   show(activeTab.get(d.item.id) ?? (d.qc ? 'qc' : 'aiedit'));
+}
+
+const TEXT_SAVED = { full: 'the whole page text is saved', cut: 'only the first part of the page text is saved', none: 'no page text is saved: open the link to check it' };
+
+/** What the last re-check found for a source, and "Page still says this" when it flagged one he can clear. */
+function sourceCheck(c, itemState) {
+  if (!c?.evidenceId) return '';
+  const flagged = c.status && c.status !== 'active';
+  const canConfirm = c.confirmable && !['uploading', 'published'].includes(itemState);
+  return html`<div class="help">${flagged ? html`${badge(c.status === 'retracted' ? 'fail' : 'warn', c.status)} ` : ''}${TEXT_SAVED[c.text] ?? ''} · ${c.checkedAt ? `re-checked ${ago(c.checkedAt)}` : 'not re-checked yet'}${c.note ? html`<br>${c.note}` : ''}</div>
+    ${canConfirm ? html`<div class="row"><button class="btn sm" data-confirm-source="${c.sourceId}" type="button">Page still says this</button><span class="help">Open the link and read it first: this marks the source as holding and runs the quality checks again.</span></div>` : ''}`;
 }
 
 function openRewrite(d, sceneId, refresh) {

@@ -68,7 +68,7 @@ export function recordingCard(pkg, { durations = null, proof = null } = {}) {
     const proofs = claims.map((c) => proofOf[c.id]).filter(Boolean);
     const quoted = proofs.find((p) => p.quote);
     const exact = proof ? Boolean(quoted) : claims.length > 0;
-    const unproven = proof ? [...new Set(proofs.flatMap((p) => p.missing))].slice(0, 6) : [];
+    const unproven = proof ? [...new Set(proofs.flatMap((p) => [...p.missing, ...(p.unchecked ?? []).map((u) => u.text)]))].slice(0, 6) : [];
     return {
       n: i + 1,
       sceneId: s.id,

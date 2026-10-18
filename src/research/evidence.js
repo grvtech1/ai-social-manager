@@ -1,6 +1,7 @@
 // Evidence records: storage, manual URL capture, deepening and freshness re-checks.
 import { z } from 'zod';
 import { fetchPage } from './fetch.js';
+import { figuresIn, sameFigure } from './figures.js';
 import { heuristicExtract, aiExtract } from './extract.js';
 import { aiConfigured } from '../ai/llm.js';
 import { getOps } from '../core/settings.js';
@@ -149,20 +150,23 @@ export async function deepenEvidence({ db, secrets, settings, evidenceIds, log, 
 // What a source is cited for must still be on its page: its figures (prices, counts, sizes, percentages) and most of
 // its wording. A page built in the browser shifts a little on every load and a seasonal banner comes and goes; neither
 // changes what a video says. 18 Oct 2026: Meta's store and privacy pages read as "changed" on every check, so the
-// Ray-Ban video could never pass, however often he confirmed them.
-const FIGURE = /[₹$€£]\s?\d[\d,]*(?:\.\d+)?|\d[\d,]*(?:\.\d+)?\s?(?:%|percent|mp\b|k\b|gb\b|tb\b|mah\b|fps\b|hours?\b|hrs?\b|h\b|x\b)/gi;
-const squash = (s) => String(s ?? '').toLowerCase().replace(/\s+/g, '');
-const figuresOf = (text) => [...new Set((String(text ?? '').match(FIGURE) ?? []).map(squash))];
+// Ray-Ban video could never pass, however often he confirmed them. A figure is a value with a unit, as the facts check
+// reads it: "9 h" in a title is the page's "nine hours", and "$449" its "$449.00".
+// A figure a source is cited for has a unit or a size (₹44,300, 12 MP, 9 h, 90%, 3K); a bare count ("Gen 3") does not.
+const citedFigures = (text) => figuresIn(text).filter((f) => f.unit || f.size !== 1);
 const wordsOf = (text) => new Set(String(text ?? '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 3));
 
-/** Share of words two texts have in common (0..1). */
-function overlap(a, b) {
-  const A = wordsOf(a);
-  const B = wordsOf(b);
+/**
+ * Share of the captured text's words still in the page's text (0..1). A page that grew (a new section, or more of it
+ * read than before) still holds what was captured; only words that left count against it.
+ */
+function kept(captured, now) {
+  const A = wordsOf(captured);
+  const B = wordsOf(now);
   if (!A.size || !B.size) return 0;
   let both = 0;
   for (const w of A) if (B.has(w)) both += 1;
-  return both / (A.size + B.size - both);
+  return both / A.size;
 }
 
 const STOP = new Set(['the', 'and', 'you', 'your', 'with', 'for', 'are', 'was', 'were', 'what', 'when', 'over', 'that', 'this', 'from', 'have', 'has', 'our', 'its', 'can', 'not', 'all', 'any', 'into', 'more', 'than', 'their', 'they', 'them', 'will', 'been', 'also', 'about', 'which', 'who', 'how', 'why', 'but', 'per']);
@@ -175,8 +179,9 @@ const STOP = new Set(['the', 'and', 'you', 'your', 'with', 'for', 'are', 'was', 
 export function citedStillThere(ev, page) {
   const citedText = [ev.title, ...(ev.claims ?? parseJson(ev.claims_json, [])).map((c) => c?.text)].join(' ');
   const pageText = [page.title, page.description, page.excerpt].join(' ');
-  const missing = figuresOf(citedText).filter((f) => !squash(pageText).includes(f));
-  const same = overlap(ev.excerpt, page.excerpt);
+  const figures = figuresIn(pageText, { spelled: true });
+  const missing = [...new Set(citedFigures(citedText).filter((f) => !figures.some((g) => sameFigure(f, g))).map((f) => f.label))];
+  const same = kept(ev.excerpt, page.excerpt);
   const cue = [...wordsOf(citedText)].filter((w) => !STOP.has(w));
   const onPage = wordsOf(pageText);
   const terms = cue.length ? cue.filter((w) => onPage.has(w)).length / cue.length : 0;
@@ -217,7 +222,7 @@ export async function recheckEvidence(db, evidenceIds) {
     } else if (ev.content_hash && ev.content_hash !== page.contentHash) {
       const cited = citedStillThere(ev, page);
       if (!cited.holds) {
-        const why = cited.missing.length ? `${cited.missing.join(', ')} no longer on the page` : `the page text is largely different (${Math.round(cited.overlap * 100)}% the same)`;
+        const why = cited.missing.length ? `${cited.missing.join(', ')} no longer on the page` : `the page text is largely different (${Math.round(cited.overlap * 100)}% of the captured words still there)`;
         db.run("UPDATE evidence SET status = 'changed', excerpt = ?, content_hash = ?, last_checked_at = ?, check_note = ? WHERE id = ?", page.excerpt, page.contentHash, nowIso(), `Page changed since it was captured: ${why} — review the claims`, ev.id);
         report.changed.push({ id: ev.id, url: ev.url });
       } else if (ev.status !== 'active') {
@@ -231,7 +236,8 @@ export async function recheckEvidence(db, evidenceIds) {
       // A second successful fetch cannot silently clear an unresolved editorial flag.
       report[ev.status === 'retracted' ? 'removed' : 'changed'].push({ id: ev.id, url: ev.url, reason: `Unresolved ${ev.status} status` });
     } else {
-      db.run('UPDATE evidence SET content_hash = COALESCE(content_hash, ?), last_checked_at = ?, check_note = NULL WHERE id = ?', page.contentHash, nowIso(), ev.id);
+      // The text is saved with its hash: a source first read here (its feed gave only a title) gets its page text.
+      db.run('UPDATE evidence SET excerpt = ?, content_hash = ?, last_checked_at = ?, check_note = NULL WHERE id = ?', page.excerpt, page.contentHash, nowIso(), ev.id);
       report.ok.push({ id: ev.id, url: ev.url });
     }
   }

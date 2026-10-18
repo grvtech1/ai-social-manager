@@ -36,9 +36,19 @@ const words = (t) => String(t).toLowerCase().replace(/[^a-z0-9'\s-]/g, ' ').spli
 export const isVerb = (w) => VERB_WORDS.has(w) || STEM_VERB.test(w) || FORM_VERB.test(w);
 const hasVerb = (t) => words(t).some(isVerb);
 
+// An end mark ends a sentence only before a space or the end of the text: the dot in "LTX 2.5", "6.8 second" or
+// "ƒ1.8" ends nothing (18 Oct 2026: "Iska naam LTX 2." was flagged as a line with no verb), and neither does the dot
+// of a short form such as "vs." or "Rs.".
+const SHORT_FORM = /(?:^|\s)(?:vs|rs|dr|mr|mrs|ms|no|approx|e\.g|i\.e)\.$/i;
+
 /** Split narration into sentences, keeping each one's end mark. */
 function sentences(text) {
-  return (String(text).match(/[^.!?।]+[.!?।]*/g) ?? []).map((s) => s.trim()).filter((s) => /[a-z]/i.test(s));
+  const out = [];
+  for (const part of String(text).split(/(?<=[.!?।])\s+/)) {
+    if (out.length && SHORT_FORM.test(out.at(-1))) out[out.length - 1] += ` ${part}`;
+    else out.push(part);
+  }
+  return out.map((s) => s.trim()).filter((s) => /[a-z]/i.test(s));
 }
 
 /** Why one spoken sentence sounds unfinished, or null when it sounds complete. */

@@ -58,6 +58,19 @@ test('questions and short spoken replies are not flagged', () => {
   assert.equal(unfinished('Bas itna hi.'), null);
 });
 
+test('a decimal point or a short form ends no sentence (18 Oct 2026: "Iska naam LTX 2." was flagged)', () => {
+  assert.deepEqual(unfinishedLines(pkg([
+    'Iska naam hai LTX 2.5, aur ye free hai.',
+    'Company kehti hai ki 10 second ki clip 6.8 second mein banti hai.',
+    'Raat mein ye ƒ1.8 pe khulta hai.',
+    'GPT vs. Claude mein farak dekho.',
+  ])), []);
+  // Each whole sentence is still judged on its own.
+  const [line] = unfinishedLines(pkg(['Ye LTX 2.5 hai. Aur ye Astra se 2.5 guna sasta.']));
+  assert.equal(line.sentence, 'Aur ye Astra se 2.5 guna sasta.');
+  assert.equal(line.reason, 'has no verb');
+});
+
 test('the check lists scene numbers and stays advice', () => {
   const lines = unfinishedLines(pkg(['Ruko. Ek setting, aur ye jhanjhat khatam.', 'Settings kholo, phir Personalization.']));
   assert.deepEqual(lines.map((l) => l.scene), [1, 2]);

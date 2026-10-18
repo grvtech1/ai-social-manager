@@ -4,9 +4,29 @@
 // highlight is found on a captured page (src/media/page-text.js), so "copied word for word" means
 // the same thing for a quote card, a storyboard line and a page highlight.
 import { tokensOf } from '../media/page-text.js';
+import { PAGE_TEXT_MAX } from './fetch.js';
 
 /** The words a source is known to say: its saved title, summary and text ('' when none). */
 export const sourceText = (ev) => (ev ? [ev.title, ev.summary, ev.excerpt].filter(Boolean).join('\n') : '');
+
+// A page's text was cut at 6,000 characters until 18 Oct 2026 and at PAGE_TEXT_MAX since: a text of either length
+// may go on past the cut.
+const OLD_TEXT_MAX = 6000;
+
+/**
+ * How much of a source's page is saved: 'full' (its whole text), 'cut' (its text up to a cut, so a figure past it is
+ * not known to be missing) or 'none' (no page text: only a title and summary, or no evidence at all).
+ */
+export function textState(ev) {
+  const text = String(ev?.excerpt ?? '');
+  return textStateOf(text.length, !text.trim());
+}
+
+/** textState from a saved text's length and whether it is blank (for a query that leaves the text out). */
+export function textStateOf(length, blank) {
+  if (blank) return 'none';
+  return length === OLD_TEXT_MAX || length >= PAGE_TEXT_MAX ? 'cut' : 'full';
+}
 
 /** True when `line` is in `text` word for word. */
 export function saysWordForWord(text, line) {

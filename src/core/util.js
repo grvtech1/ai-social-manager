@@ -120,7 +120,8 @@ const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', 
 // (no lazy spans across the whole document) so hostile input cannot stall the process.
 const MAX_HTML_INPUT = 400_000;
 
-function stripBlocks(s, tag) {
+/** `s` without its <tag>…</tag> blocks (script, style, svg…), each left as one space. */
+export function stripBlocks(s, tag) {
   const lower = s.toLowerCase();
   const open = `<${tag}`;
   const close = `</${tag}`;
@@ -141,9 +142,10 @@ function stripBlocks(s, tag) {
   return out;
 }
 
-export function htmlToText(html, maxLen = 4000) {
+/** Plain text of untrusted HTML, at most maxLen characters; maxInput caps the markup read (a whole page needs more). */
+export function htmlToText(html, maxLen = 4000, { maxInput = MAX_HTML_INPUT } = {}) {
   if (!html) return '';
-  let s = String(html).slice(0, MAX_HTML_INPUT);
+  let s = String(html).slice(0, maxInput);
   for (const tag of ['script', 'style', 'noscript']) s = stripBlocks(s, tag);
   const text = s
     .replace(/<br\s{0,5}\/?>/gi, '\n')
