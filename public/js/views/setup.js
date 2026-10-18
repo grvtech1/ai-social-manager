@@ -70,7 +70,7 @@ const SECTIONS = {
     ['analytics.snapshotAgesHours', 'Snapshot ages in hours (one per line)', 'lines'], ['analytics.weeklyReportDay', 'Weekly report day', 'select', '', ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']], ['analytics.weeklyReportTime', 'Weekly report time', 'time'],
     ['analytics.minPostsForComparison', 'Minimum posts before comparing groups', 'number'],
     ['backup.keep', 'Backups to keep', 'number'], ['backup.dailyTime', 'Daily backup time', 'time'],
-    ['backup.copyToDir', 'Also copy each backup to this folder (e.g. your OneDrive folder; a subfolder ai-social-manager-backups is used; empty = off)'],
+    ['backup.copyToDir', 'Backup folder off this laptop: your Google Drive (G:\\My Drive, with Google Drive for desktop), OneDrive or a USB disk. Each recording is stored there once and each day adds the database (subfolder ai-social-manager-vault); backups on this laptop then hold the database only. Empty = off'],
     ['backup.pruneRendersAfterDays', 'Delete working files of old renders after (days; approved/published videos and exports are kept)', 'number'],
   ],
   presenter: [
@@ -237,7 +237,7 @@ export async function render(el) {
       const photos = (await api('GET', '/api/assets')).filter((a) => a.kind === 'presenter_photo');
       const current = photos.find((p) => p.id === fresh.presenter.photoAssetId);
       extra = html`<div class="card"><h3>Your presenter photo</h3>
-        <p class="small">Front-facing, even light, plain background, head and shoulders, at least 1080 px wide. Used for "My photo" videos and as the cover face. It stays on this PC, but it appears in your videos and covers — which also go to Telegram if phone review is on — and in backups (including the off-site copy, if you set one).</p>
+        <p class="small">Front-facing, even light, plain background, head and shoulders, at least 1080 px wide. Used for "My photo" videos and as the cover face. It stays on this PC, but it appears in your videos and covers — which also go to Telegram if phone review is on — and in backups (including the backup folder, such as your Google Drive, if you set one).</p>
         ${current ? html`<div class="face-pick"><img src="${current.url}" alt="Your presenter photo"></div>` : html`<p class="muted small">No photo yet.</p>`}
         <label class="field"><span>Upload a photo (.jpg/.png)</span><input type="file" name="presenterPhoto" accept=".png,.jpg,.jpeg"></label>
         <label class="check field small"><input type="checkbox" name="presenterConsent"><span>This is me.</span></label>

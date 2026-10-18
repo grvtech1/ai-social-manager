@@ -1,5 +1,43 @@
 import { api, act, html, mount, badge, fmtDate, ago, money, tabs, modal, state, toast } from '../lib.js';
 
+// A vault snapshot's name is its UTC time with - for : and . (2026-10-18T02-30-00-000Z).
+const stampIso = (s) => `${s.slice(0, 10)}T${s.slice(11, 13)}:${s.slice(14, 16)}:${s.slice(17, 19)}.${s.slice(20, 23)}Z`;
+const gb = (n) => (n / 1e9).toFixed(2);
+const size = (n) => (n >= 1e9 ? `${gb(n)} GB` : `${(n / 1e6).toFixed(1)} MB`);
+
+/** The backup folder's vault (src/ops/vault.js): off, not reachable, or its newest snapshot with test and restore. */
+function vaultCard(v) {
+  if (!v?.configured) {
+    return html`<div class="alert info"><span><b>Off-laptop copy: off.</b> To keep your recordings and database in your Google Drive too: install Google Drive for desktop, sign in, then Setup → Backup → backup folder <code>G:\\My Drive</code>. Each recording is stored there once; each day adds the database.</span></div>`;
+  }
+  if (!v.reachable) return html`<div class="alert danger"><span><b>The backup folder is not reachable.</b> ${v.problem ?? ''}</span></div>`;
+  // Shown and started from: the newest snapshot this laptop's app made (a folder someone put there is flagged).
+  const n = v.newestKnown ?? (v.newest?.unreadable ? null : v.newest);
+  const pickStamp = n?.stamp ?? v.stamps?.[0];
+  return html`<p class="small"><b>Vault in ${v.dir}</b>: ${n ? `newest snapshot ${fmtDate(n.createdAt)} (${ago(n.createdAt)}), ${n.uploads} files, ${gb(n.bytes)} GB; ${v.count} snapshot${v.count === 1 ? '' : 's'} kept.` : v.count ? `${v.count} snapshot${v.count === 1 ? '' : 's'}, none readable as this app's.` : 'no snapshot yet. Back up now makes the first (every recording is uploaded once).'}</p>
+    ${v.lastError ? html`<div class="alert danger"><span>The last backup to the folder failed (${ago(v.lastError.at)}): ${v.lastError.error}</span></div>`
+      : v.count && v.stale ? html`<div class="alert warn"><span>${n ? `The newest snapshot made here is from ${ago(n.createdAt)}` : 'No recent snapshot made here'}: the daily backup has not reached the folder since.</span></div>` : ''}
+    ${v.newest && !v.newest.known ? html`<div class="alert warn"><span>The newest snapshot in the folder was not made by the app on this laptop (fine after a new PC or a reinstall; otherwise someone else wrote to the folder). A restore of one like it asks you first.</span></div>` : ''}
+    ${pickStamp ? html`<div class="row vault-controls"><button class="btn sm" data-vault-verify="${pickStamp}">Test vault</button> <select data-vault-stamp aria-label="Vault snapshot to restore">${v.stamps.map((s) => html`<option value="${s}" ${s === pickStamp ? 'selected' : ''}>${fmtDate(stampIso(s))}</option>`)}</select> <button class="btn sm ghost" data-vault-restore>Restore from the vault…</button></div>` : ''}`;
+}
+
+/** Follow a job until it ends (a backup's first copy to Google Drive can take some minutes). */
+async function waitForJob(id, { everyMs = 2000, maxMs = 70 * 60_000 } = {}) {
+  for (const until = Date.now() + maxMs; Date.now() < until;) {
+    const { job } = await api('GET', `/api/jobs/${id}`);
+    if (['succeeded', 'failed', 'cancelled'].includes(job.status)) return job;
+    await new Promise((resolve) => setTimeout(resolve, everyMs));
+  }
+  throw new Error('The backup is still running: Operations → Jobs shows it');
+}
+
+function backupSummary(r) {
+  if (r?.note) return r.note;
+  const here = `Backup written (${(r.size / 1e6).toFixed(1)} MB${r.databaseOnly ? ', database' : ''})`;
+  const vault = r.vault ? `; vault: ${r.vault.newUploads} new file${r.vault.newUploads === 1 ? '' : 's'} (${(r.vault.newBytes / 1e6).toFixed(0)} MB) uploaded once, ${r.vault.uploads} in all` : '';
+  return `${here}${vault}${r.vaultError ? `. The backup to the folder FAILED: ${r.vaultError}` : ''}`;
+}
+
 export async function render(el) {
   mount(el, html`<div class="view-head"><div><h1>Operations</h1><p class="muted">Local scheduling only works while this app runs and the PC is awake. Jobs are stored in SQLite and survive restarts; an interrupted publish is reconciled with the platform before any retry.</p></div></div><div class="tabs" id="o-tabs"></div><div id="o-body"></div>`);
   const body = el.querySelector('#o-body');
@@ -21,8 +59,12 @@ export async function render(el) {
             <h3>Missed-time gaps (sleep, shutdown, app stopped)</h3>${o.sleepGaps.length ? html`<ul class="small">${o.sleepGaps.map((g) => html`<li>${fmtDate(g.from)} → ${fmtDate(g.to)} (${g.minutes} min)</li>`)}</ul>` : html`<p class="small muted">None recorded.</p>`}
             <p class="small">Policy for missed publish slots: <strong>${state.settings?.publishing.missedPolicy.replace(/_/g, ' ')}</strong> (grace ${state.settings?.publishing.missedGraceMinutes} min). Daily jobs missed while asleep run once on wake.</p></div>
           <div class="card"><h2>Backups</h2><p class="small">Database snapshot + your uploads. Renders/exports can be regenerated; secrets are not included (reconnect accounts after restoring on another PC).</p>
+            ${vaultCard(o.vault)}
             <button class="btn primary" data-backup>Back up now</button>
-            <table><tbody>${o.backups.map((b) => html`<tr><td class="small">${b.name}</td><td class="num small">${(b.size / 1e6).toFixed(1)} MB</td><td><button class="btn sm ghost" data-verify="${b.name}">Test restore</button> <button class="btn sm ghost" data-restore="${b.name}">Restore…</button></td></tr>`)}</tbody></table><p class="help">Test restore unpacks a backup to one side and checks its database and recordings; your live data is not touched.</p></div>
+            <h3>On this laptop</h3>
+            <div class="backup-items">${o.backups.map((b) => html`<div class="backup-item"><div class="small"><b title="${b.name}">${fmtDate(b.createdAt)}</b> ${b.databaseOnly ? html`<span class="badge info">database only</span>` : html`<span class="badge">with recordings</span>`} <span class="muted nowrap">${size(b.size)}</span></div>
+              <div class="row"><button class="btn sm ghost" data-verify="${b.name}">Test restore</button> <button class="btn sm ghost" data-restore="${b.name}">Restore…</button> <button class="btn sm ghost" data-delete="${b.name}" data-full="${b.databaseOnly ? '' : '1'}">Delete…</button></div></div>`)}</div>
+            <p class="help">Test restore unpacks a backup to one side and checks its database and recordings; your live data is not touched.${o.vault.configured ? ' With the backup folder on, new backups here hold the database only (your recordings are in the vault, once each); older full backups stay until you delete them.' : ''}</p></div>
         </div>`);
       body.querySelector('[data-estop]').onclick = (e) => act(e.target, async () => {
         await api('POST', '/api/ops/emergency-stop', { on: !o.ops.emergencyStop });
@@ -33,10 +75,43 @@ export async function render(el) {
         c.onchange = () => act(null, () => api('POST', '/api/ops/pause', { component: c.dataset.pause, paused: c.checked }), `${c.dataset.pause} ${c.checked ? 'paused' : 'resumed'}`);
       });
       body.querySelector('[data-backup]').onclick = (e) => act(e.target, async () => {
-        const r = await api('POST', '/api/ops/backup');
+        const job = await api('POST', '/api/ops/backup');
+        // Asked now, not taken from when the page loaded: the worker may have been paused or resumed since.
+        if ((await api('GET', '/api/ops')).ops.paused.worker) return { note: 'Backup queued: the background worker is paused, so it runs when you resume it' };
+        toast('Backing up… (the first copy to Google Drive uploads every recording once; later ones only what is new)');
+        const done = await waitForJob(job.id);
         await views.controls();
-        return r;
-      }, (r) => `Backup written (${(r.size / 1e6).toFixed(1)} MB)`);
+        if (done.status !== 'succeeded') throw new Error(`Backup failed: ${done.last_error ?? done.status}`);
+        return done.result;
+      }, backupSummary);
+      body.querySelectorAll('[data-vault-verify]').forEach((b) => {
+        b.onclick = () => act(b, async () => {
+          const r = await api('POST', '/api/ops/backup/vault/verify', { stamp: b.dataset.vaultVerify });
+          toast(r.ok ? `Vault test passed: ${r.contentItems} videos, ${r.uploads} files (${r.hashed} re-hashed), database intact` : `Vault test FAILED: ${r.problem}`, r.ok ? '' : 'bad');
+        });
+      });
+      body.querySelectorAll('[data-vault-restore]').forEach((b) => {
+        b.onclick = () => {
+          const stamp = body.querySelector('[data-vault-stamp]').value;
+          if (!confirm(`Restore from the vault snapshot of ${fmtDate(stampIso(stamp))}? Its recordings are copied back from the backup folder (Google Drive downloads them, so this can take a while), and the restore is applied when the app restarts. The current database and uploads are kept as .pre-restore copies, and publishing stays stopped until you lift the emergency stop.`)) return;
+          act(b, async () => {
+            try {
+              toast((await api('POST', '/api/ops/backup/vault/restore', { stamp })).note);
+            } catch (err) {
+              // Not a snapshot this app made: only on his explicit word, with what that means spelled out.
+              if (err.code !== 'untrusted_snapshot' || !confirm(`${err.message}\n\nIs this snapshot yours? OK restores it.`)) throw err;
+              toast((await api('POST', '/api/ops/backup/vault/restore', { stamp, trustUnknown: true })).note);
+            }
+          });
+        };
+      });
+      body.querySelectorAll('[data-delete]').forEach((b) => {
+        const warn = b.dataset.full && !o.vault.newest ? ' It holds your recordings, and the backup folder has no snapshot yet.' : '';
+        b.onclick = () => confirm(`Delete ${b.dataset.delete} from this laptop? This cannot be undone.${warn}`) && act(b, async () => {
+          await api('POST', '/api/ops/backup/delete', { name: b.dataset.delete });
+          await views.controls();
+        }, 'Backup deleted');
+      });
       body.querySelectorAll('[data-verify]').forEach((b) => {
         b.onclick = () => act(b, async () => {
           const r = await api('POST', '/api/ops/backup/verify', { name: b.dataset.verify });

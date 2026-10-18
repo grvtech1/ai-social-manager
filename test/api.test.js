@@ -364,3 +364,29 @@ test('a test take is checked before the real one: advice back, nothing saved, no
   assert.match(msg, /could not be read/);
   assert.doesNotMatch(msg, /tmp|\\|\//, 'no file paths');
 });
+
+test('backups: Back up now queues the backup job, Operations shows the vault, the backup folder is checked', async () => {
+  const ops = (await (await get('/api/ops')).json()).data;
+  assert.deepEqual(ops.vault, { configured: false, lastError: null });
+  assert.ok(ops.backups.every((b) => typeof b.databaseOnly === 'boolean'));
+  const started = await post('/api/ops/backup');
+  assert.equal(started.status, 202);
+  assert.equal((await started.json()).data.type, 'ops.backup');
+  assert.equal((await post('/api/ops/backup/vault/verify', { stamp: '2026-10-18T02-30-00-000Z' })).status, 422, 'no backup folder set');
+  assert.equal((await post('/api/ops/backup/delete', { name: '..\\app.db' })).status, 404, 'only a backup can be deleted');
+  assert.equal((await put('/api/settings', { backup: { copyToDir: '\\\\server\\share' } })).status, 422, 'a network share is refused when saved');
+  // Inside the server's own data folder: a backup job running now may write a snapshot there.
+  const folder = path.join(dataDir, 'backup-folder');
+  fs.mkdirSync(folder, { recursive: true });
+  try {
+    assert.equal((await put('/api/settings', { backup: { copyToDir: folder } })).status, 200);
+    const vault = (await (await get('/api/ops')).json()).data.vault;
+    assert.equal(vault.configured, true);
+    assert.equal(vault.reachable, true);
+    assert.equal(typeof vault.count, 'number');
+    assert.equal((await post('/api/ops/backup/vault/restore', { stamp: '2000-01-01T00-00-00-000Z' })).status, 404, 'no such snapshot');
+    assert.equal((await post('/api/ops/backup/vault/verify', { stamp: '../../app.db' })).status, 404);
+  } finally {
+    await put('/api/settings', { backup: { copyToDir: '' } });
+  }
+});

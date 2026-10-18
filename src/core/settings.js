@@ -211,8 +211,10 @@ export const settingsSchema = z.object({
   backup: z.object({
     keep: z.number().int().min(1).max(60),
     dailyTime: hhmm,
-    // Optional second copy (e.g. a OneDrive folder) so a disk failure does not lose everything.
-    copyToDir: z.string().max(260),
+    // The backup folder off this laptop (his Google Drive: src/ops/vault.js). A full path on a drive letter, never a
+    // network share: a stored share (from before this check, or a restored database) is reset to '' when settings load,
+    // so nothing ever opens it.
+    copyToDir: z.string().max(260).refine((v) => v === '' || (/^[a-zA-Z]:[\\/]/.test(v) && !/^[\\/]{2}/.test(v)), 'The backup folder must be a full path on a drive letter (e.g. G:\\My Drive), not a network share'),
     pruneRendersAfterDays: z.number().int().min(3).max(365),
   }),
   // Standing review decisions: accepted once instead of ticking them on every video.

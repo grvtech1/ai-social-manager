@@ -791,3 +791,10 @@ li.bad { color: var(--bad, #f87171); }
   [data-rec], [data-next], [data-use] { min-height: 52px; font-size: 1.1rem; justify-content: center; }
   [data-next] { flex: 1; }
 }
+
+/* Operations → Backups: the vault's snapshot picker on one line with its buttons, and each backup on this laptop as
+   its date with its buttons under it (a table squeezed them at phone width). */
+.vault-controls select { width: auto; flex: 1 1 160px; max-width: 100%; }
+.backup-items { margin: 8px 0; }
+.backup-item { padding: 8px 0; border-bottom: 1px solid var(--border); }
+.backup-item .row { margin-top: 6px; }

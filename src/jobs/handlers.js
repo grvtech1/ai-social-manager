@@ -13,7 +13,8 @@ import { refreshTrackedLinksJob } from '../analytics/tracked-links.js';
 import { numbersReminderJob } from '../analytics/numbers-reminder.js';
 import { analyzeExperiment, weeklyReport } from '../analytics/learning.js';
 import { fetchComments, sendReply } from '../community/comments.js';
-import { createBackup, verifyBackup } from '../ops/backup.js';
+import { verifyBackup } from '../ops/backup.js';
+import { runBackup } from '../ops/backup-run.js';
 import { instagramRefresh } from '../publishing/instagram.js';
 import { facebookCheck } from '../publishing/facebook.js';
 import { youtubeAccessToken } from '../publishing/youtube.js';
@@ -191,15 +192,20 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null })
 
     'community.fetch': (p, ctx) => fetchComments({ db, secrets, settings: getSettings(), log: ctx.log }),
     'community.send_reply': ({ commentId }) => sendReply({ db, secrets, settings: getSettings(), commentId }),
-    // Every scheduled backup is drilled straight away (unpacked aside and checked); a bad one is an error to see.
+    // Every backup is drilled straight away (unpacked aside and checked); a bad one is an error to see. With a backup
+    // folder set, the vault there gets a snapshot too (runBackup); a vault that fails is reported (Telegram too).
     'ops.backup': async (p, ctx) => {
       const { keep, copyToDir } = getSettings().backup;
-      const made = await createBackup(db, { keep, copyToDir });
-      if (made.copyError) {                                   // the laptop copy is fine; tell him the second copy is not
-        ctx.log(`backup copy to ${copyToDir} failed: ${made.copyError} (the backup on this laptop is fine)`, null, 'warn');
+      const made = await runBackup(db, { keep, copyToDir, signal: ctx.signal, log: (m) => ctx.log(m) });
+      if (made.vaultError) {                                  // the laptop copy is fine; tell him the vault is not
+        ctx.log(`backup to ${copyToDir} failed: ${made.vaultError} (the database backup on this laptop is fine)`, null, 'warn');
         const today = new Date().toISOString().slice(0, 10);
         db.run('INSERT INTO reports (id, kind, period_start, period_end, body_md, data_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-          newId('rep'), 'backup_copy_failed', today, today, `Backup copy to ${copyToDir} failed: ${made.copyError}`, JSON.stringify({ dir: copyToDir, error: made.copyError }), nowIso());
+          newId('rep'), 'backup_copy_failed', today, today, `Backup to ${copyToDir} failed: ${made.vaultError}`, JSON.stringify({ dir: copyToDir, error: made.vaultError }), nowIso());
+      }
+      if (made.vault) {
+        const { stamp, uploads, bytes, newUploads, newBytes, pruned, rehash, check } = made.vault;
+        db.audit('system', 'backup.vault', stamp, { dir: copyToDir, uploads, bytes, newUploads, newBytes, pruned, rehash, ok: check.ok, ...(check.problem ? { problem: check.problem } : {}) });
       }
       const drill = await verifyBackup(path.basename(made.file));
       db.audit('system', 'backup.verified', drill.backup, drill);

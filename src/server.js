@@ -17,6 +17,7 @@ import { markStaleResearchRuns } from './research/collector.js';
 import { markInterruptedRenders } from './ops/prune.js';
 import { seedMetricDefinitions } from './analytics/metrics.js';
 import { applyRestoreAtBoot } from './ops/backup.js';
+import { recordRestore } from './ops/after-restore.js';
 import { createShareListener } from './publishing/share-listener.js';
 import { createQuickTunnel } from './publishing/quick-tunnel.js';
 import { revokeAllShares } from './publishing/shares.js';
@@ -63,8 +64,9 @@ async function main() {
       process.exit(2);
     }
   }
-  await applyRestoreAtBoot(log);
+  const restored = await applyRestoreAtBoot(log); // installed locked down (after-restore.js)
   const db = openDatabase(paths.db);
+  recordRestore(db, restored, log);
   const settingsNow = () => getSettings(db);
   const secrets = createSecretStore({ dir: paths.secrets, log });
 

@@ -3,6 +3,7 @@ import { ensureDataDirs, paths } from '../src/config.js';
 import { openDatabase } from '../src/db/database.js';
 import { createLogger } from '../src/core/logger.js';
 import { applyPendingRestore, createBackup, stageRestore } from '../src/ops/backup.js';
+import { recordRestore } from '../src/ops/after-restore.js';
 import { getSettings } from '../src/core/settings.js';
 
 const [cmd, arg] = process.argv.slice(2);
@@ -17,8 +18,11 @@ if (cmd === 'backup') {
 } else if (cmd === 'restore') {
   if (!arg) throw new Error('Usage: ops.mjs restore <backup-file-name>');
   const r = await stageRestore(arg);
-  applyPendingRestore(log);
-  console.log(`Restored ${r.staged}. The previous database was kept as app.db.pre-restore-*.`);
+  const restored = await applyPendingRestore(log); // installed locked down (after-restore.js)
+  const db = openDatabase(paths.db);
+  recordRestore(db, restored, log);
+  db.close();
+  console.log(`Restored ${r.staged}. The previous database was kept as app.db.pre-restore-*. Publishing stays stopped until you lift the emergency stop (Operations).`);
 } else if (cmd === 'attention') {
   const db = openDatabase(paths.db);
   const posts = db.all("SELECT p.platform, p.state, p.last_error, p.recovery_hint, c.title FROM posts p JOIN content_items c ON c.id = p.content_id WHERE p.state IN ('needs_reconciliation', 'missed', 'failed', 'held_for_review', 'uploaded_private')");

@@ -8,7 +8,8 @@ import { LOCAL_ONLY_SETTINGS, checkBaseUrlChange } from '../core/local-tools.js'
 import { workerHealth } from '../jobs/worker.js';
 import { cancelJob, jobEvents, getJob, listJobs, retryJob, enqueue, resumePaused } from '../jobs/queue.js';
 import { loadPricing, spendSummary } from '../core/costs.js';
-import { createBackup, listBackups, stageRestore, verifyBackup, validateCopyToDir } from '../ops/backup.js';
+import { deleteBackup, listBackups, stageRestore, verifyBackup, validateCopyToDir } from '../ops/backup.js';
+import { stageVaultRestore, vaultStatus, verifyVaultSnapshot } from '../ops/vault.js';
 import { KOKORO_VOICES, kokoroModelReady, listSapiVoices, previewKokoro } from '../media/tts.js';
 import { ffmpegVersion } from '../media/ffmpeg.js';
 import { getAccount } from '../publishing/oauth.js';
@@ -97,21 +98,35 @@ export function registerCore(router, ctx) {
 
   router.get('/api/jobs', (req, res, p, url) => ok(res, listJobs(db, { status: url.searchParams.get('status') || null, limit: 200 })));
   router.get('/api/jobs/:id', (req, res, { id }) => ok(res, { job: getJob(db, id), events: jobEvents(db, id) }));
+  // Backups and clean-ups are the laptop's (like starting them, /api/jobs/run/ops.*): a phone cannot re-run or stop one.
+  const opsJobFromPhone = (req, id) => {
+    if (req.viaPhone && String(getJob(db, id)?.type ?? '').startsWith('ops.')) throw new AppError('laptop_only', 'Backups and clean-ups are run and stopped on the laptop', { status: 403 });
+  };
   router.post('/api/jobs/:id/retry', (req, res, { id }) => {
+    opsJobFromPhone(req, id);
     if (req.viaPhone && LAPTOP_ONLY_JOBS.has(getJob(db, id)?.type)) throw new AppError('laptop_only', 'Start this again on the laptop: it opens web pages in a browser or sends your recordings to Kaggle', { status: 403 });
     ok(res, retryJob(db, id));
   });
-  router.post('/api/jobs/:id/cancel', (req, res, { id }) => ok(res, cancelJob(db, id)));
+  router.post('/api/jobs/:id/cancel', (req, res, { id }) => {
+    opsJobFromPhone(req, id);
+    ok(res, cancelJob(db, id));
+  });
   router.post('/api/jobs/run/:type', (req, res, { type }) => {
     const allowed = ['research.run', 'report.weekly', 'ops.backup', 'ops.prune', 'accounts.refresh', 'community.fetch', 'experiments.analyze', 'planning.autodraft', 'export.weekly_bundle', 'research.youtube', 'research.revisit', 'research.recap', 'learning.update'];
     if (!allowed.includes(type)) throw invalid('This job cannot be started manually');
     ok(res, enqueue(db, { type, idempotencyKey: `manual:${type}:${Date.now()}` }));
   });
 
-  router.get('/api/ops', (req, res) => {
+  router.get('/api/ops', async (req, res) => {
     const hb = db.get('SELECT last_tick_at FROM heartbeats WHERE id = 1');
     const worker = ctx.worker.status();
-    ok(res, { ops: getOps(db), worker: { ...worker, health: workerHealth({ ...worker, running: worker.running && !getOps(db).paused.worker }) }, lastSchedulerTick: hb?.last_tick_at ?? null, backups: listBackups(), sleepGaps: db.all("SELECT at, details_json FROM audit_log WHERE action = 'sleep_gap' ORDER BY id DESC LIMIT 10").map((r) => ({ at: r.at, ...parseJson(r.details_json, {}) })) });
+    const dir = getSettings().backup.copyToDir;
+    // The vault's last failure (the job's report) unless a snapshot came after it.
+    const vault = await vaultStatus(dir);
+    const failed = dir ? db.get("SELECT created_at, data_json FROM reports WHERE kind = 'backup_copy_failed' ORDER BY created_at DESC LIMIT 1") : null;
+    const madeAt = (vault.newestKnown ?? vault.newest)?.createdAt;
+    const lastError = failed && (!madeAt || failed.created_at > madeAt) ? { at: failed.created_at, error: parseJson(failed.data_json, {}).error ?? '' } : null;
+    ok(res, { ops: getOps(db), worker: { ...worker, health: workerHealth({ ...worker, running: worker.running && !getOps(db).paused.worker }) }, lastSchedulerTick: hb?.last_tick_at ?? null, backups: listBackups(), vault: { ...vault, lastError }, sleepGaps: db.all("SELECT at, details_json FROM audit_log WHERE action = 'sleep_gap' ORDER BY id DESC LIMIT 10").map((r) => ({ at: r.at, ...parseJson(r.details_json, {}) })) });
   });
   router.post('/api/ops/emergency-stop', async (req, res) => {
     const { on } = await readJson(req);
@@ -125,13 +140,39 @@ export function registerCore(router, ctx) {
     if (!['worker', 'scheduler', 'paidGeneration', 'publishing'].includes(component)) throw invalid('Unknown component');
     ok(res, updateOps(db, { paused: { [component]: Boolean(paused) } }));
   });
-  router.post('/api/ops/backup', async (req, res) => ok(res, await createBackup(db, { keep: getSettings().backup.keep, copyToDir: getSettings().backup.copyToDir })));
+  // Back up now runs as the daily job does (one at a time with it, drilled, the vault included): the page follows the job.
+  router.post('/api/ops/backup', (req, res) => ok(res, enqueue(db, { type: 'ops.backup', idempotencyKey: `manual:ops.backup:${Date.now()}`, maxAttempts: 1 }), 202));
   router.post('/api/ops/restore', async (req, res) => ok(res, await stageRestore((await readJson(req)).name)));
   // A restore drill on one backup (unpacked aside and checked; the live data is not touched).
   router.post('/api/ops/backup/verify', async (req, res) => {
     const drill = await verifyBackup((await readJson(req)).name);
     db.audit('owner', 'backup.verified', drill.backup, drill);
     ok(res, drill);
+  });
+  // Deleting a backup on this laptop is his click only (the app itself removes only beyond Setup's "keep").
+  router.post('/api/ops/backup/delete', async (req, res) => {
+    const done = deleteBackup((await readJson(req)).name);
+    db.audit('owner', 'backup.deleted', done.deleted, done);
+    ok(res, done);
+  });
+  // The vault in the backup folder: a check of one snapshot (its database and a few uploads hashed), and a restore
+  // staged from one (applied when the app restarts, like any restore).
+  router.post('/api/ops/backup/vault/verify', async (req, res) => {
+    const { stamp, sample = 3 } = await readJson(req);
+    const dir = getSettings().backup.copyToDir;
+    if (!dir) throw invalid('No backup folder is set (Setup → Backup)');
+    const check = await verifyVaultSnapshot(dir, stamp, { sample: Math.max(0, Math.min(20, Number(sample) || 0)) });
+    db.audit('owner', 'backup.vault_verified', check.stamp, check);
+    ok(res, check);
+  });
+  // A snapshot this app did not make needs his explicit trust (409 untrusted_snapshot until he says yes).
+  router.post('/api/ops/backup/vault/restore', async (req, res) => {
+    const dir = getSettings().backup.copyToDir;
+    if (!dir) throw invalid('No backup folder is set (Setup → Backup)');
+    const { stamp, trustUnknown = false } = await readJson(req);
+    const staged = await stageVaultRestore(dir, stamp, { trustUnknown: trustUnknown === true });
+    db.audit('owner', 'backup.vault_restore_staged', staged.staged, staged);
+    ok(res, staged);
   });
   router.post('/api/ops/shutdown', (req, res) => {
     ok(res, { stopping: true });
