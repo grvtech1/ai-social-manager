@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { freshDb } from './helpers.js';
 import { insertEvidence, recheckEvidence, citedStillThere } from '../src/research/evidence.js';
 import { heuristicExtract } from '../src/research/extract.js';
-import { fetchPage } from '../src/research/fetch.js';
+import { fetchPage, transport } from '../src/research/fetch.js';
 
 const URL_ = 'https://93.184.216.34/store'; // a public literal address: fetch itself is mocked
 const STORE = 'Meta AI glasses Ray-Ban Meta Gen 3 starting at ₹44,300 Shop all styles. Built-in camera, open-ear audio and seamless social sharing in the iconic Ray-Ban frames.';
@@ -19,7 +19,7 @@ function storeEvidence(db, { title = 'Ray-Ban Meta (Gen 3), starting at ₹44,30
   return ev.id;
 }
 const page = (body, tail = '') => `<html><head><title>Meta Store</title></head><body><main>${body}</main>${tail}</body></html>`;
-const serve = (t, html) => t.mock.method(globalThis, 'fetch', async () => new Response(html, { status: 200 }));
+const serve = (t, html) => t.mock.method(transport, 'get', async () => new Response(html, { status: 200 }));
 const row = (db, id) => db.get('SELECT status, check_note, excerpt FROM evidence WHERE id = ?', id);
 
 test('a page cut inside a tag does not leak its markup into the text', async (t) => {

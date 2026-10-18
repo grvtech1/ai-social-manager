@@ -30,3 +30,10 @@ process.on('exit', () => {
     // Windows may still hold a handle; the OS temp cleaner will remove it.
   }
 });
+// No test reaches the real web through the research reader: one that does not stand in for the network
+// (t.mock.method(transport, 'get', …)) fails at once, instead of waiting 20 s on a real server and passing or failing
+// with the weather. Imported after ASM_DATA_DIR is set, like every app module.
+const { transport } = await import('../src/research/fetch.js');
+transport.get = async (url) => {
+  throw new Error(`A test tried to read ${url} from the real network: stand in for it with t.mock.method(transport, 'get', …)`);
+};

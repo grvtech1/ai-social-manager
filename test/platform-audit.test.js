@@ -12,6 +12,7 @@ import { schedulePublishing, publishPost, reconcilePost, verifyScheduledPost, re
 import { saveAccount } from '../src/publishing/oauth.js';
 import { insertEvidence, recheckEvidence, evidenceLinkTrusted } from '../src/research/evidence.js';
 import { heuristicExtract } from '../src/research/extract.js';
+import { transport } from '../src/research/fetch.js';
 import { contentChecks } from '../src/qc/checks.js';
 import { publishedPosts } from '../src/analytics/learning.js';
 import { nowIso } from '../src/core/util.js';
@@ -141,12 +142,16 @@ test('time-sensitive publishing holds uncheckable evidence before any platform r
     pkg.sources = [{ ...pkg.sources[0], id: 's1', evidenceId: ev.id }];
   });
   const calls = [];
-  t.mock.method(globalThis, 'fetch', async (url) => { calls.push(String(url)); return new Response('Blocked', { status: 429 }); });
+  const platformCalls = [];
+  // The source re-check reads the page through the research transport; a platform call would go through fetch.
+  t.mock.method(transport, 'get', async (url) => { calls.push(String(url)); return new Response('Blocked', { status: 429 }); });
+  t.mock.method(globalThis, 'fetch', async (url) => { platformCalls.push(String(url)); return new Response('Blocked', { status: 429 }); });
   const [postId] = schedulePublishing(db, settings, item.id, { platforms: ['youtube'] });
   assert.deepEqual(await publishPost({ db, settings, secrets, postId }), { held: true });
   assert.equal(db.get('SELECT state FROM posts WHERE id = ?', postId).state, 'held_for_review');
   assert.equal(db.get('SELECT approved_version_id FROM content_items WHERE id = ?', item.id).approved_version_id, null);
   assert.deepEqual(calls, [ev.url]);
+  assert.deepEqual(platformCalls, [], 'no platform request before the hold');
 });
 
 test('a failed QC rerun invalidates an earlier approval before publishing', async (t) => {
@@ -180,7 +185,7 @@ test('a private auto-upload consumes the daily automation limit even without a p
 test('a second unchanged fetch cannot erase a disputed evidence flag', async (t) => {
   const { db } = await fixture();
   const ev = evidence(db);
-  t.mock.method(globalThis, 'fetch', async () => new Response('<article>Evidence text</article>', { status: 200 }));
+  t.mock.method(transport, 'get', async () => new Response('<article>Evidence text</article>', { status: 200 }));
   await recheckEvidence(db, [ev.id]);
   db.run("UPDATE evidence SET status = 'disputed' WHERE id = ?", ev.id);
   const report = await recheckEvidence(db, [ev.id]);

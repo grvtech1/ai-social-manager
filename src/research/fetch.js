@@ -1,7 +1,8 @@
 // Bounded HTTP fetching for research. Everything fetched is untrusted data: size-capped,
 // time-limited, http(s) on ports 80/443 only, never to private or local addresses (checked
-// on every redirect hop), and never interpreted as instructions.
-import { lookup as lookupWithCallback } from 'node:dns';
+// on every redirect hop, and again by the connection itself: the address connected to is the
+// address checked), and never interpreted as instructions.
+import dnsCallback from 'node:dns';
 import dns from 'node:dns/promises';
 import http from 'node:http';
 import https from 'node:https';
@@ -19,8 +20,7 @@ const MAX_PAGE_CHARS = 2_000_000;
 // ~14,000 and Google's benchmark table at ~23,000, all past the old 6,000-character cut, so the facts check called
 // them missing). A text this long may go on past the cut.
 export const PAGE_TEXT_MAX = 100_000;
-// Response headers fetch takes are capped at 16 KB; a site that sends more (ltx.io: a 17 KB security policy) is read
-// again with this cap, still through the same public-address and size checks.
+// Response headers up to this size are read (fetch stops at 16 KB; ltx.io sends a 17 KB security policy).
 const LARGE_HEADERS = 128 * 1024;
 
 /** The eight 16-bit words of an IPv6 address (any spelling, an IPv4 tail included), or null. */
@@ -78,9 +78,13 @@ export async function assertPublicUrl(url, lookup = dns.lookup) {
   }
 }
 
-/** A DNS lookup that refuses private and local addresses (for a request that connects by itself). */
+/**
+ * The DNS lookup the connection itself makes, refusing private and local addresses. Checking a name once and letting
+ * fetch look it up again left a gap: a site's DNS could answer a public address to the check and a local one (the
+ * router, this PC) to the connection (DNS rebinding). Here the address connected to is the one checked.
+ */
 function publicLookup(hostname, options, callback) {
-  lookupWithCallback(hostname, { ...options, all: true }, (err, addresses) => {
+  dnsCallback.lookup(hostname, { ...options, all: true }, (err, addresses) => {
     if (err) return callback(err);
     if (!addresses.length || addresses.some((a) => isPrivateAddress(a.address))) {
       return callback(new AppError('blocked_address', `Refusing to fetch ${hostname}: it points to a private or local network address`));
@@ -93,10 +97,11 @@ const DECODERS = { gzip: zlib.createGunzip, 'x-gzip': zlib.createGunzip, deflate
 const NULL_BODY = new Set([204, 205, 304]);
 
 /**
- * One GET through node:http(s), with a larger header cap than fetch, answered as a fetch Response (body decoded, its
- * content type and location kept). No redirect is followed and no address is trusted: safeFetch checks each hop.
+ * One GET through node:http(s), connected only to an address publicLookup checked, with a 128 KB header cap; answered
+ * as a fetch Response (body decoded, its content type and location kept). No redirect is followed: safeFetch checks
+ * and follows each hop.
  */
-export function largeHeaderGet(url, { signal, headers = {} } = {}) {
+export function pinnedGet(url, { signal, headers = {} } = {}) {
   return new Promise((resolve, reject) => {
     const target = new URL(url);
     const client = target.protocol === 'https:' ? https : http;
@@ -131,21 +136,21 @@ export function largeHeaderGet(url, { signal, headers = {} } = {}) {
   });
 }
 
-export async function safeFetch(url, { timeoutMs = 20000, maxBytes = 3_000_000, accept = '*/*', headers = {}, overflowGet = largeHeaderGet } = {}) {
+/**
+ * How research fetches reach the web: every untrusted URL goes through pinnedGet (never plain fetch, which looks a name
+ * up again after the check). An object, so a test can stand in for the network (t.mock.method(transport, 'get')).
+ */
+export const transport = { get: pinnedGet };
+
+export async function safeFetch(url, { timeoutMs = 20000, maxBytes = 3_000_000, accept = '*/*', headers = {} } = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   let current = url;
   try {
     for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
+      // A clear early refusal (ports, address literals, names); publicLookup checks again at the connection.
       await assertPublicUrl(current);
-      const init = { signal: controller.signal, headers: { 'User-Agent': UA, Accept: accept, ...headers } };
-      let res;
-      try {
-        res = await fetch(current, { ...init, redirect: 'manual' });
-      } catch (err) {
-        if (err?.cause?.code !== 'UND_ERR_HEADERS_OVERFLOW') throw err;
-        res = await overflowGet(current, init);
-      }
+      const res = await transport.get(current, { signal: controller.signal, headers: { 'User-Agent': UA, Accept: accept, ...headers } });
       if ([301, 302, 303, 307, 308].includes(res.status)) {
         const location = res.headers.get('location');
         await res.body?.cancel();
@@ -174,7 +179,7 @@ export async function safeFetch(url, { timeoutMs = 20000, maxBytes = 3_000_000, 
     throw new AppError('too_many_redirects', `More than ${MAX_REDIRECTS} redirects`);
   } catch (err) {
     if (err instanceof AppError) throw err;
-    const reason = err?.name === 'AbortError' ? `timed out after ${timeoutMs / 1000}s` : err?.cause?.code ?? err?.message ?? 'network error';
+    const reason = err?.name === 'AbortError' ? `timed out after ${timeoutMs / 1000}s` : err?.cause?.code ?? err?.code ?? err?.message ?? 'network error';
     throw new AppError('fetch_failed', `Could not fetch ${new URL(url).hostname}: ${reason}`, { retryable: true });
   } finally {
     clearTimeout(timer);
