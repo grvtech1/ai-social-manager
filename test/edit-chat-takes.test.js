@@ -114,6 +114,11 @@ test('a line in a take: left out by its number, its place or its words, and put 
   assert.deepEqual(read('point 2 ki line 2 wapas rakho', dropped).ops, back);
   assert.match(read('point 2 ki line 1 wapas daalo', dropped).refuse, /not left out/);
   assert.equal(withTakesOps(dropped.takePlan, back).lines[2].status, 'kept');
+  // Two left out: asked which, and the way to say "all" is one the chat understands.
+  const twoOut = { ...PKG2, takePlan: { ...PLAN2, lines: PLAN2.lines.map((l) => (l.sceneId === 'when' ? { ...l, status: 'dropped', decision: 'drop' } : l)) } };
+  const askBack = read('point 2 ki line wapas daalo', twoOut).ask;
+  assert.match(askBack, /point 2 ki saari lines wapas daalo/);
+  assert.deepEqual(read('point 2 ki saari lines wapas daalo', twoOut).ops, [{ op: 'line', lineIds: ['when:1', 'when:2'], decision: null, what: 'back', label: 'Point 2, lines 1 and 2' }], 'and it works as said');
 });
 
 test('pauses over his face and over B-roll, each on its own; both at once; all together moves both', () => {
@@ -125,6 +130,10 @@ test('pauses over his face and over B-roll, each on its own; both at once; all t
   assert.deepEqual(read('pause thode lambe karo').ops, [{ op: 'pauses', layout: 'all', pauseScale: 1.1, was: 1 }]);
   assert.match(read('face pe pause lambe karo', { ...AS_RECORDED, pauseScales: { face: 1.4, broll: 1 } }).refuse, /over your face are already as long as they go \(x1\.4\)/);
   assert.ok(read('face pe pause lambe karo aur face pe pause chhote karo').ask, 'both ways for one layout: asked');
+  // One verb for both ("face pe lambe aur b-roll pe chhote karo", 19 Oct): neither half is lost.
+  assert.deepEqual(read('face pe pause lambe aur b-roll pe chhote karo').ops, [{ op: 'pauses', layout: 'face', pauseScale: 1.1 }, { op: 'pauses', layout: 'broll', pauseScale: 0.9 }]);
+  assert.deepEqual(read('pause thode lambe').ops, [{ op: 'pauses', layout: 'all', pauseScale: 1.1, was: 1 }], 'no verb at all');
+  assert.equal(read('pause kam hai').ops[0].pauseScale, 1.1, 'told "too little": still longer');
   // All longer, B-roll shorter: the layout he names gets what he said for it; the rest moves with "all".
   const mixed = read('pause lambe karo aur b-roll pe chhote karo').ops;
   assert.deepEqual(mixed, [{ op: 'pauses', layout: 'all', pauseScale: 1.1, was: 1 }, { op: 'pauses', layout: 'broll', pauseScale: 0.9 }]);

@@ -27,6 +27,10 @@ const PAUSE_LONGER = /\b((lamb[ae]|lambi|bad[ae]|longer)\s*(kar\w*|kijiye)|badha
 const PAUSE_SHORTER = /\b((chhot[ae]|chot[ae]|shorter)\s*(kar\w*|kijiye)|kam\s*kar\w*|ghata\w*|shorter|less\s*pause\w*|tight\w*)\b/;
 const PAUSE_TOO_LONG = /\b((bahut|too)\s*(lamb\w*|long)|lamb[ae]\s*(hai|hain|lag\w*)|(zyada|bahut)\s*(hai|hain))\b/;
 const PAUSE_TOO_SHORT = /\b((bahut|too)\s*(chhot\w*|chot\w*|short)|(chhot[ae]|chot[ae])\s*(hai|hain|lag\w*)|kam\s*(hai|hain))\b/;
+// The way said bare, one verb for two clauses ("face pe lambe aur b-roll pe chhote karo"): read only when a clause
+// about pauses says no way of its own ("kam"/"zyada" are left out: "pause kam hai" is told, not asked).
+const LONGER_BARE = /\b(lamb[aei]|longer)\b/;
+const SHORTER_BARE = /\b(chhot[aei]|chot[aei]|shorter)\b/;
 // Which pauses: over his face, or over B-roll (a half screen or a cutaway); neither or both named = all of them.
 const FACE_WORD = /\b(face|chehr\w*|camera)\b/;
 const BROLL_WORD = /\b(b[\s-]?roll\w*|broll\w*|cutaway\w*|half\s*screen|split)\b/;
@@ -60,8 +64,9 @@ function pauseAsks(clauses) {
   const asks = [];
   let topic = false;
   for (const c of clauses) {
-    const longer = has(PAUSE_LONGER, c) || has(PAUSE_TOO_SHORT, c);
-    const shorter = has(PAUSE_SHORTER, c) || has(PAUSE_TOO_LONG, c);
+    const said = has(PAUSE_LONGER, c) || has(PAUSE_TOO_SHORT, c) || has(PAUSE_SHORTER, c) || has(PAUSE_TOO_LONG, c);
+    const longer = said ? has(PAUSE_LONGER, c) || has(PAUSE_TOO_SHORT, c) : has(LONGER_BARE, c);
+    const shorter = said ? has(PAUSE_SHORTER, c) || has(PAUSE_TOO_LONG, c) : has(SHORTER_BARE, c);
     // "face pe pause lambe karo aur b-roll pe chhote karo": the second clause names a layout and a way, not pauses.
     const about = has(PAUSE, c) || (topic && layoutOf(c) !== 'all' && (longer || shorter) && !has(PACE_WORD, c));
     topic = about;
@@ -168,7 +173,7 @@ function lineRequest(t, quote, pkg, plan) {
   if (target) return isLeftOut(target.decision) ? back([target]) : { refuse: `Point ${n}, line ${lines.indexOf(target) + 1} is not left out.` };
   const decided = lines.filter((l) => isLeftOut(l.decision));
   if (!decided.length) return { refuse: `No line of point ${n} is left out.` };
-  if (decided.length > 1 && !has(ALL_WORD, t)) return { ask: `Point ${n} has ${decided.length} lines left out: ${numbered(decided)} Which one? Say "point ${n} ki line ${lines.indexOf(decided[0]) + 1} wapas daalo", or "sab wapas daalo".` };
+  if (decided.length > 1 && !has(ALL_WORD, t)) return { ask: `Point ${n} has ${decided.length} lines left out: ${numbered(decided)} Which one? Say "point ${n} ki line ${lines.indexOf(decided[0]) + 1} wapas daalo", or "point ${n} ki saari lines wapas daalo".` };
   return back(decided);
 }
 
