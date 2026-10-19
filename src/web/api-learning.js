@@ -5,6 +5,7 @@ import { currentVersion, getItem, latestRender } from '../content/store.js';
 import { addFeedback, feedbackFor, pickTag, RATINGS, syncLedger } from '../learning/ledger.js';
 import { confirmRule, expireRules, listRules, seedPack, suggestFromFeedback, suggestFromQc, undoRule } from '../learning/rules.js';
 import { MIN_VIDEOS, MUTE_FROM, qcCalibration } from '../learning/calibrate.js';
+import { writeHowHeJudges } from '../learning/how-he-judges.js';
 import { RULES, rulesForTag, TAGS } from '../learning/registry.js';
 import { invalid } from '../core/errors.js';
 
@@ -53,6 +54,13 @@ export function registerLearning(router, ctx) {
   });
 
   router.post('/api/learning/seed', (req, res) => ok(res, { added: seedPack(db), rules: listRules(db) }));
+
+  // "How he judges": one page from what he did, never his words (src/learning/how-he-judges.js), saved as
+  // data/learning/HOW-HE-JUDGES.md each time it is shown.
+  router.get('/api/learning/how-he-judges', (req, res) => {
+    syncLedger(db);
+    ok(res, writeHowHeJudges(db));
+  });
 
   router.post('/api/learning/rules/:key/confirm', (req, res, { key }) => ok(res, { rule: confirmRule(db, key, { by: 'owner' }) }));
   router.post('/api/learning/rules/:key/undo', (req, res, { key }) => ok(res, { rule: undoRule(db, key, { by: 'owner' }) }));

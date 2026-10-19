@@ -526,14 +526,14 @@ async function mixAudio({ dir, audio, total }) {
   return out;
 }
 
-const TARGET_LUFS = -14;
+export const TARGET_LUFS = -14;
 // Sample peaks at most -2 dBFS (true peaks stay under the -1.5 dBTP the platforms ask for).
 const LIMITER = 'alimiter=limit=0.79:attack=1:release=50:level=false';
 // The voice as stereo, said outright: one channel (a stereo take is folded first) at -3 dB in each side, so the
 // stereo file measures what the mono voice did (a full-level copy in both sides measured +3 LU, review 104).
-const VOICE_STEREO = 'aformat=channel_layouts=mono,pan=stereo|c0=0.70711*c0|c1=0.70711*c0';
+export const VOICE_STEREO = 'aformat=channel_layouts=mono,pan=stereo|c0=0.70711*c0|c1=0.70711*c0';
 // The true peak allowed as published (after AAC).
-const TP_CEILING = -1;
+export const TP_CEILING = -1;
 
 /**
  * Gain (dB) that brings the narration to -14 LUFS through the peak limiter: measured, applied,

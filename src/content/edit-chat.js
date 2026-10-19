@@ -17,6 +17,8 @@ import { pointKind, recordDecision } from '../analytics/edit-learning.js';
 import { invalid } from '../core/errors.js';
 import { truncate } from '../core/util.js';
 import { currentVersion } from './store.js';
+import { parseTakesRequest, takesReply, withTakesOps } from './edit-chat-takes.js';
+import { saveJoinedChange } from './point-order.js';
 
 export const CHAT_MAX = 400;
 const sceneId = z.string().max(40);
@@ -148,11 +150,29 @@ export async function quickLayout({ db, settings, contentId, sceneId, layout }) 
  * Job 'content.edit_chat': his request made as a new version. Returns { by, reply, changed: [point
  * numbers], errors, versionNo?, waitingFor?, queued? }.
  */
+/** A request about his joined takes: asked back, refused with the reason, or made (joined again from his takes). */
+function takesChange({ db, settings, contentId, pkg, startVersion, request, takes }) {
+  const record = (extra) => recordDecision(db, contentId, 'chat', { text: truncate(request, 200), by: 'rules', ...extra });
+  if (!takes.ops) {
+    record({ ops: [], changed: 0, errors: 0, ...(takes.ask ? { asked: true } : {}) });
+    return { by: 'rules', reply: takes.ask ?? takes.refuse, changed: [], errors: [] };
+  }
+  const next = { ...pkg, takePlan: withTakesOps(pkg.takePlan, takes.ops) };
+  assertUnchanged(db, contentId, startVersion, 'The script changed while your change was being made: ask again');
+  const saved = saveJoinedChange(db, settings, contentId, pkg, next, truncate(`Chat: ${request}`, 120));
+  record({ ops: takes.ops.map((o) => o.op), changed: 1, errors: 0 });
+  return { by: 'rules', reply: `${takesReply(takes.ops)}: ${saved.rejoining ? 'joining your takes again' : saved.waitingFor ? 'saved' : 'rendering again'}.`, changed: [], errors: [], ...saved };
+}
+
 export async function chatChange({ db, secrets, settings, contentId, text, jobId = null, log = () => {}, call = structuredCall, capture = capturePageAsset, listModels }) {
   const request = String(text ?? '').replace(/\s+/g, ' ').trim();
   if (request.length < 3 || request.length > CHAT_MAX) throw invalid(`Write what to change in 3–${CHAT_MAX} letters`);
   const pkg = editablePackage(db, contentId);
   const startVersion = currentVersion(db, contentId).id;
+  // His joined takes first (pace, pauses, a line no take holds): understood here, without any AI (edit-chat-takes.js).
+  const now = { speed: pkg.takePlan?.speed ?? settings.aiEdit?.speed ?? 1, pauseScale: pkg.takePlan?.pauseScale ?? settings.aiEdit?.pauseScale ?? 1 };
+  const takes = parseTakesRequest(request, pkg, now);
+  if (takes) return takesChange({ db, settings, contentId, pkg, startVersion, request, takes });
   let ops = parseRequest(request, pkg);
   let by = 'rules';
   let reply = null;

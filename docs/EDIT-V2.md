@@ -219,8 +219,28 @@ polish is the reference (`AI-PopUp-work/rechecks/look/`: raw vs approved frames,
     difference's interval. A skip rate reads the right way round (the older verdict named the variant with more
     skips as ahead). Rules still change only with his "haan". Tests: `test/experiments.test.js`.
 - **4.4 Edit chat, more words, still no AI for them:** put a line back, drop a line, pace, pause per layout, trim.
+  - **Built 19 Oct** (`src/content/edit-chat-takes.js`, before the layout parser and the AI): for a video joined from
+    his takes, his pace (±0.02x, 1.00–1.05, or "1.03x"), the pauses kept between his sentences (±10%, x0.6–x1.4, a
+    new per-video `takePlan.pauseScale`, as `speed`), and a line no take holds (left out, or back to waiting:
+    `decideLine`, moved to story-plan.js). Read clause by clause, the way he means it: "tez karo" (make it fast)
+    speeds up, "tez lag raha hai" (it feels fast) slows down; "speed thodi off" or a change of mind mid-sentence is
+    asked back ("Tez ya dheema?"); any negation ("nahi", "mat", "na karo", "don't"; not the polite "karo na") is
+    asked back, never read as the change it negates; a line request needs the word "line"; pace, pauses and a line
+    can go in one request. Devanagari works. Said plainly instead: a line that is in a take cannot be dropped
+    from chat yet, trimming is not a chat job, and pace and pauses need a video joined from takes. Each change is a
+    new version joined again from his takes (point-order.js `saveJoinedChange`), recorded as a chat decision. Pauses
+    per layout (face vs B-roll separately) stay one scale for now. Tests: `test/edit-chat-takes.test.js`.
 - **4.5 PLAYBOOK lessons as tests,** and a "How he judges" page built locally from his confirmed rules and ticks
   (his words never go to an AI).
+  - **Built 19 Oct.** `src/learning/lessons.js`: 16 lessons from AI-PopUp-work/PLAYBOOK.md (pace cap 1.05x, no pause
+    under 0.13 s, the B-roll/face pause rules, Facebook's 90 s, story lines never dropped, opaque cards, no white
+    bands, stereo at -3 dB per side, -14 LUFS / -1 dBTP, cover eyes, polished covers, the phone's sound clock,
+    literal B-roll, polish only, the depth recipe, one heavy job), each checked against the code that keeps it
+    (`test/playbook-lessons.test.js`: a loosened rule fails with its lesson). `src/learning/how-he-judges.js`: the
+    page from his confirmed and suggested rules, his QC ticks (calibrate.js), the tags his feedback keeps naming,
+    his AI Edit choices (looks, pace, chat changes, lines, cards, half-screen order; values only, never a chat's
+    words) and the lessons; Reports & learning → Rules shows it and saves `data/learning/HOW-HE-JUDGES.md` for the
+    editor to read. Tests: `test/how-he-judges.test.js` (his words never on the page).
 
 ## Who owns what (Codex also edits this repo)
 - New, editor v2 only: `src/critic/`, `config/critic.json`, `scripts/critic/`, `scripts/golden/`, `src/edit/`,

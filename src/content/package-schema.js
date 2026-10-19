@@ -170,6 +170,8 @@ export const takePlanSchema = z.object({
   engine: z.enum(['points', 'lines']).optional(),
   // His pace for this video's join (1 = as recorded, up to 1.05); omitted = Setup's.
   speed: z.number().min(1).max(1.05).optional(),
+  // The pauses kept between his sentences for this video (x0.6 to x1.4, as Setup's learned pauses); omitted = Setup's.
+  pauseScale: z.number().min(0.6).max(1.4).optional(),
   lines: z.array(storyLineSchema).max(200).optional(),
   pieces: z.array(z.object({ takeId: z.string().max(60), start: z.number().min(0), end: z.number().min(0), lineIds: z.array(z.string().max(60)).max(100), cutouts: z.array(cutoutSchema).max(30) })).max(120).optional(),
   leftOut: z.array(z.object({ lineId: z.string().max(60), takeId: z.string().max(60), start: z.number().min(0), end: z.number().min(0), why: z.string().max(60) })).max(200).optional(),

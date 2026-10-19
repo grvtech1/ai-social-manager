@@ -9,7 +9,7 @@ import { tokensOf } from '../edit/tokens.js';
 import { buildEdit } from '../edit/plan.js';
 import { takeLevels, transcriptShift } from '../edit/levels.js';
 import { sceneLayouts } from '../media/render.js';
-import { invalid } from '../core/errors.js';
+import { invalid, notFound } from '../core/errors.js';
 import { nowIso } from '../core/util.js';
 
 export const LINES_ENGINE = 'lines';
@@ -63,6 +63,19 @@ export const undecided = (plan) => (plan?.lines ?? []).filter((l) => l.status ==
 export const decisionsOf = (plan) => Object.fromEntries((plan?.lines ?? []).filter((l) => l.decision).map((l) => [l.id, l.decision]));
 
 /**
+ * The lines plan with his decision on one line no take holds: 'leave' (he leaves it out) or null (undecided: the
+ * join waits). Only a missing line takes a decision.
+ */
+export function decideLine(plan, lineId, decision) {
+  if (plan?.engine !== LINES_ENGINE) throw invalid('This video\'s takes are planned point by point: choose them again to plan them line by line');
+  if (decision !== null && !LINE_DECISIONS.includes(decision)) throw invalid('A line can be left out ("leave"), or wait (null)');
+  const line = plan.lines.find((l) => l.id === lineId);
+  if (!line) throw notFound('Line');
+  if (line.status !== 'missing') throw invalid('That line is in a take: only a line no take holds waits for a decision');
+  return { ...plan, lines: plan.lines.map((l) => (l.id !== lineId ? l : decision ? { ...l, decision } : (({ decision: _d, ...rest }) => rest)(l))) };
+}
+
+/**
  * The pause rule for each point: 'broll' where B-roll covers his face (half screen, or a full-screen cutaway after
  * the hook), 'face' where his face fills the screen.
  */
@@ -109,6 +122,8 @@ export async function planStoryJoin({ db, settings, pkg, takeRows, transcriptOf,
   const modes = pauseModes(db, settings, pkg);
   const asCut = { lines: story.lines.map(({ takeId, ...l }) => ({ ...l, take: takeId })), pieces: story.pieces.map(({ takeId, ...p }) => ({ ...p, take: takeId })) };
   const speed = pkg.takePlan?.speed ?? settings.aiEdit?.speed ?? 1;
-  const edit = buildEdit({ plan: asCut, takes, modeOfScene: (id) => modes[id] ?? 'face', sceneOrder: pkg.scenes.map((s) => s.id), gap: settings.aiEdit?.gapSeconds, pointGap: settings.aiEdit?.pointGapSeconds, speed, pauseScale: settings.aiEdit?.pauseScale ?? 1 });
+  // His pace and pauses for this video (chosen in AI Edit or in its chat), else Setup's.
+  const pauseScale = pkg.takePlan?.pauseScale ?? settings.aiEdit?.pauseScale ?? 1;
+  const edit = buildEdit({ plan: asCut, takes, modeOfScene: (id) => modes[id] ?? 'face', sceneOrder: pkg.scenes.map((s) => s.id), gap: settings.aiEdit?.gapSeconds, pointGap: settings.aiEdit?.pointGapSeconds, speed, pauseScale });
   return { story: { ...story, ...(pkg.takePlan?.speed ? { speed: pkg.takePlan.speed } : {}) }, edit };
 }

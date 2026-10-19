@@ -42,7 +42,7 @@ export async function render(el) {
     },
     // The rules his feedback teaches (src/learning): suggested, confirmed by him, undone by him.
     async rules() {
-      const d = await api('GET', '/api/learning/rules');
+      const [d, judges] = await Promise.all([api('GET', '/api/learning/rules'), api('GET', '/api/learning/how-he-judges').catch(() => null)]);
       const by = (s) => d.rules.filter((r) => r.status === s);
       const row = (r) => html`<div class="qc-item"><span>${badge(r.status === 'confirmed' ? 'pass' : r.status === 'candidate' ? 'warn' : '', r.status)}</span><div>
         <strong>${r.text}</strong>
@@ -53,7 +53,8 @@ export async function render(el) {
         <h3>In use</h3>${by('confirmed').length ? by('confirmed').map(row) : html`<p class="muted small">None yet.</p>`}
         <h3>Suggested</h3>${by('candidate').length ? by('candidate').map(row) : html`<p class="muted small">None right now. Feedback on a video (the 💬 button under it) suggests rules once a point comes up on two videos.</p>`}
         ${by('refuted').length || by('expired').length ? html`<details><summary class="small">Not wanted or expired (${by('refuted').length + by('expired').length})</summary>${[...by('refuted'), ...by('expired')].map(row)}</details>` : ''}</div>
-        ${calibrationCard(d.calibration ?? [], d.calibrationRule)}`);
+        ${calibrationCard(d.calibration ?? [], d.calibrationRule)}
+        ${judges ? html`<div class="card"><h2>How you judge</h2><p class="small">One page from what you did in the app (your rules, your QC ticks, the points your feedback keeps naming, your choices in AI Edit) and the lessons the app holds itself to. Never your words. Saved as <code>${judges.path}</code> for the editor to read.</p><details><summary class="small">Show the page (${judges.lines} lines)</summary><pre class="small" style="white-space:pre-wrap">${judges.markdown}</pre></details></div>` : ''}`);
       body.querySelector('[data-seed]').onclick = (e) => act(e.target, async () => {
         await api('POST', '/api/learning/seed');
         await views.rules();

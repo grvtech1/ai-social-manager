@@ -45,8 +45,11 @@ const planFor = (plan, scenes) => {
 /** The storyboard with its entries in the script's order, without points the script no longer has. */
 const storyboardFor = (sb, scenes) => (sb ? { ...sb, scenes: scenes.map((s) => sb.scenes.find((x) => x.sceneId === s.id)).filter(Boolean) } : sb);
 
-/** Save the new order: joined again from his takes when the video is made of them, else rendered (or held). */
-function saveOrder(db, settings, contentId, pkg, next, note) {
+/**
+ * Save a change (a new order, his pace, a line decision): joined again from his takes when the video is made of them,
+ * else rendered (or held).
+ */
+export function saveJoinedChange(db, settings, contentId, pkg, next, note) {
   const joined = pkg.presenter?.assetId ? parseJson(db.get('SELECT meta_json FROM assets WHERE id = ?', pkg.presenter.assetId)?.meta_json, {}).joinedFrom : null;
   if (joined && next.takePlan) {
     const v = addVersion(db, contentId, next, { createdBy: 'owner', note, actor: 'owner' });
@@ -84,7 +87,7 @@ export function movePoint(db, settings, contentId, sceneId, dir) {
   const scenes = pkg.scenes.map((s, i) => (i === at ? pkg.scenes[to] : i === to ? pkg.scenes[at] : s));
   const next = { ...pkg, scenes, ...(pkg.storyboard ? { storyboard: storyboardFor(pkg.storyboard, scenes) } : {}), ...(pkg.takePlan ? { takePlan: planFor(pkg.takePlan, scenes) } : {}) };
   assertUnchanged(db, contentId, startVersion, 'The script changed meanwhile: try again');
-  const saved = saveOrder(db, settings, contentId, pkg, next, `Point ${at + 1} moved ${dir === 'up' ? 'up' : 'down'} to ${to + 1}`);
+  const saved = saveJoinedChange(db, settings, contentId, pkg, next, `Point ${at + 1} moved ${dir === 'up' ? 'up' : 'down'} to ${to + 1}`);
   recordDecision(db, contentId, 'point.move', { from: at + 1, to: to + 1, role: pkg.scenes[at].role });
   return saved;
 }
@@ -108,7 +111,7 @@ export function removePoint(db, settings, contentId, sceneId) {
     ...(pkg.takePlan ? { takePlan: planFor(pkg.takePlan, scenes) } : {}),
   };
   assertUnchanged(db, contentId, startVersion, 'The script changed meanwhile: try again');
-  const saved = saveOrder(db, settings, contentId, pkg, next, `Point ${at + 1} taken out`);
+  const saved = saveJoinedChange(db, settings, contentId, pkg, next, `Point ${at + 1} taken out`);
   recordDecision(db, contentId, 'point.remove', { at: at + 1, role: pkg.scenes[at].role, of: pkg.scenes.length });
   return saved;
 }

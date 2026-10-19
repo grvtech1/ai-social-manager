@@ -17,7 +17,6 @@ import { cloudConfigured } from '../cloud/batches.js';
 import { conflict, invalid, notFound } from '../core/errors.js';
 import { parseJson } from '../core/util.js';
 import { recordDecision } from '../analytics/edit-learning.js';
-import { LINES_ENGINE, LINE_DECISIONS } from '../content/story-plan.js';
 
 const MAX_EXCLUDE = 10;
 const SPEEDS = Object.freeze({ min: 1, max: 1.05 });
@@ -54,18 +53,8 @@ export function excludeRanges(body, length = Infinity) {
   return ranges;
 }
 
-/**
- * The lines plan with his decision on one line no take holds: 'leave' (he leaves it out) or null (undecided: the
- * join waits). Only a missing line takes a decision.
- */
-export function decideLine(plan, lineId, decision) {
-  if (plan?.engine !== LINES_ENGINE) throw invalid('This video\'s takes are planned point by point: choose them again to plan them line by line');
-  if (decision !== null && !LINE_DECISIONS.includes(decision)) throw invalid('A line can be left out ("leave"), or wait (null)');
-  const line = plan.lines.find((l) => l.id === lineId);
-  if (!line) throw notFound('Line');
-  if (line.status !== 'missing') throw invalid('That line is in a take: only a line no take holds waits for a decision');
-  return { ...plan, lines: plan.lines.map((l) => (l.id !== lineId ? l : decision ? { ...l, decision } : (({ decision: _d, ...rest }) => rest)(l))) };
-}
+// His decision on a line no take holds lives with the story plan (the AI Edit chat makes it too).
+export { decideLine } from '../content/story-plan.js';
 
 /** His pace for this video, checked: 1 (as recorded) to 1.05, two decimals. */
 export function paceOf(body) {
