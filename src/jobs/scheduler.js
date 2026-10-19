@@ -5,11 +5,13 @@ import { enqueue, RECONCILE_MAX_ATTEMPTS, recoverExpiredLeases, resumePaused } f
 import { getOps } from '../core/settings.js';
 import { isRecapWindow } from '../research/recap.js';
 import { trendSlot } from '../research/trending.js';
+import { catchUpSnapshots } from '../analytics/snapshots.js';
 import { reviveOrphanBatches } from '../cloud/batches.js';
 import { addDaysToDateStr, localDate, localTime, localWeekday, nowIso } from '../core/util.js';
 
 const TICK_MS = 30_000;
 const SLEEP_GAP_MS = 3 * 60_000;
+const CATCH_UP_MS = 10 * 60_000;
 
 function addMinutes(hhmm, minutes) {
   const [h, m] = hhmm.split(':').map(Number);
@@ -20,6 +22,7 @@ function addMinutes(hhmm, minutes) {
 export function createScheduler({ db, getSettings, log, liveJobs = () => [] }) {
   let timer = null;
   let lastOpsState = null;
+  let lastCatchUp = 0;
 
   function daily(type, key, payload = {}) {
     enqueue(db, { type, payload, idempotencyKey: key, maxAttempts: 2 });
@@ -88,6 +91,12 @@ export function createScheduler({ db, getSettings, log, liveJobs = () => [] }) {
         if (time >= '18:00') daily('community.fetch', `comments:${date}:pm`);
       }
       if (day === s.analytics.weeklyReportDay && time >= s.analytics.weeklyReportTime) daily('report.weekly', `weekly:${date}`);
+      // Readings that failed or never ran (the laptop asleep or offline at that hour) are asked for while they count.
+      if (now.getTime() - lastCatchUp >= CATCH_UP_MS) {
+        lastCatchUp = now.getTime();
+        const late = catchUpSnapshots(db, s, now);
+        if (late.length) log.info(`numbers: ${late.length} missed reading(s) asked for again`);
+      }
 
       // Budget-paused generation resumes when a new local day starts.
       const yesterday = addDaysToDateStr(date, -1);

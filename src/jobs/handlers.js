@@ -9,6 +9,7 @@ import { runQc } from '../qc/run.js';
 import { approve, currentVersion, getItem, latestQc, latestRender } from '../content/store.js';
 import { publishPost, reconcilePost, schedulePublishing, verifyScheduledPost } from '../publishing/publisher.js';
 import { collectSnapshot } from '../analytics/collect.js';
+import { retryableRead } from '../analytics/snapshots.js';
 import { refreshTrackedLinksJob } from '../analytics/tracked-links.js';
 import { numbersReminderJob } from '../analytics/numbers-reminder.js';
 import { analyzeExperiment, weeklyReport } from '../analytics/learning.js';
@@ -184,7 +185,7 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null })
     'publish.post': ({ postId }, ctx) => publishPost({ db, secrets, settings: getSettings(), postId, job: ctx.job, log: ctx.log, heartbeat: ctx.heartbeat, tunnel: quickTunnel }),
     'publish.reconcile': ({ postId }, ctx) => reconcilePost({ db, secrets, settings: getSettings(), postId, log: ctx.log }),
     'publish.verify': ({ postId }, ctx) => verifyScheduledPost({ db, secrets, settings: getSettings(), postId, log: ctx.log }),
-    'analytics.collect': ({ postId, label }, ctx) => collectSnapshot({ db, secrets, settings: getSettings(), postId, label, log: ctx.log }),
+    'analytics.collect': ({ postId, label }, ctx) => collectSnapshot({ db, secrets, settings: getSettings(), postId, label, log: ctx.log }).catch((err) => { throw retryableRead(err); }),
     'analytics.tracked_refresh': (_, ctx) => refreshTrackedLinksJob({ db, secrets, settings: getSettings(), log: ctx.log }),
     'analytics.numbers_reminder': () => numbersReminderJob({ db, settings: getSettings(), secrets }),
 

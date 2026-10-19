@@ -1,0 +1,70 @@
+// When a published post's numbers are read, and what happens when a reading fails. (19-20 Oct: two videos lost their
+// 24-hour numbers because the laptop's internet was down at that minute: the job tried three times in a minute and a
+// half and never again, and Home showed "—". Nothing showed before 24 hours either.)
+import { enqueue } from '../jobs/queue.js';
+import { AppError } from '../core/errors.js';
+
+/** A first reading two hours after posting ("kitne views aaye?"), besides the ages Settings → Analytics lists. */
+export const EARLY_HOURS = 2;
+/** A reading keeps trying for about three hours (30 s, 1, 2, 4 … then hourly) while the network or secret store is down. */
+export const SNAPSHOT_MAX_ATTEMPTS = 10;
+/** A missed reading is asked for again at most this often while it can still count. */
+export const CATCH_UP_EVERY_HOURS = 6;
+const HOUR = 3_600_000;
+// A job due this soon already gives the reading a catch-up would.
+const DUE_SOON_MS = 10 * 60_000;
+
+/** The ages a reading counts for at age h: collect.js snapshotAt reads within ±35% of it. */
+export const windowOf = (h) => [h * 0.65, h * 1.35];
+
+/** The ages a published post is read at: the early reading, then Settings → Analytics. */
+export const snapshotAges = (settings) => [...new Set([EARLY_HOURS, ...settings.analytics.snapshotAgesHours])].sort((a, b) => a - b);
+
+const collectJob = (postId, h) => ({ type: 'analytics.collect', payload: { postId, label: `${h}h`, ageHours: h }, maxAttempts: SNAPSHOT_MAX_ATTEMPTS });
+
+/** Queue a post's readings from its publish time. */
+export function scheduleSnapshots(db, settings, postId, publishedAt) {
+  for (const h of snapshotAges(settings)) {
+    enqueue(db, { ...collectJob(postId, h), runAfter: new Date(new Date(publishedAt).getTime() + h * HOUR).toISOString(), idempotencyKey: `snap:${postId}:${h}` });
+  }
+}
+
+/**
+ * Readings that never came (failed, or lost) while they can still count: past the reading's age and inside its window,
+ * with no reading in the window and no job for it waiting, the reading is asked for again — at most once every
+ * CATCH_UP_EVERY_HOURS per post and age. Returns the jobs queued: [{ postId, ageHours }].
+ */
+export function catchUpSnapshots(db, settings, now = new Date()) {
+  const ages = snapshotAges(settings);
+  const since = new Date(now.getTime() - windowOf(Math.max(...ages))[1] * HOUR).toISOString();
+  const posts = db.all("SELECT id, published_at FROM posts WHERE state = 'published' AND published_at IS NOT NULL AND published_at >= ?", since);
+  const soon = new Date(now.getTime() + DUE_SOON_MS).toISOString();
+  const slot = Math.floor(now.getTime() / (CATCH_UP_EVERY_HOURS * HOUR));
+  const queued = [];
+  for (const post of posts) {
+    const age = (now.getTime() - Date.parse(post.published_at)) / HOUR;
+    for (const h of ages) {
+      const [from, to] = windowOf(h);
+      if (age < h || age > to) continue;
+      if (db.get('SELECT 1 FROM metric_observations WHERE post_id = ? AND post_age_hours BETWEEN ? AND ? LIMIT 1', post.id, from, to)) continue;
+      const waiting = db.get(`SELECT 1 FROM jobs WHERE type = 'analytics.collect' AND status IN ('queued', 'running')
+        AND json_extract(payload_json, '$.postId') = ? AND (json_extract(payload_json, '$.ageHours') = ? OR run_after <= ?) LIMIT 1`, post.id, h, soon);
+      if (waiting) continue;
+      const job = enqueue(db, { ...collectJob(post.id, h), idempotencyKey: `snap:${post.id}:${h}:late:${slot}` });
+      if (job.status === 'queued' && job.attempts === 0) queued.push({ postId: post.id, ageHours: h });
+    }
+  }
+  return queued;
+}
+
+/** A reading is only a read: a secret-store hiccup (DPAPI as the laptop wakes) is tried again, not a dead end. */
+export function retryableRead(err) {
+  if (err?.code !== 'secret_store_failed' || err.retryable) return err;
+  return new AppError(err.code, err.message, { status: err.status, hint: err.hint, details: err.details, retryable: true });
+}
+
+/** A post whose numbers should be there by now (past the early reading, with an hour's grace) and are not. */
+export function numbersMissing(publishedAt, numbers, now = new Date()) {
+  if (!publishedAt || (numbers?.views ?? null) !== null || (numbers?.likes ?? null) !== null) return false;
+  return (now.getTime() - Date.parse(publishedAt)) / HOUR > EARLY_HOURS + 1;
+}

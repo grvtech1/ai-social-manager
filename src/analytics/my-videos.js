@@ -10,6 +10,7 @@ import path from 'node:path';
 import { invalid } from '../core/errors.js';
 import { ffmpeg } from '../media/ffmpeg.js';
 import { byPlatform, postNumbersMany, postsByVideoFile, setTrackedVideoFile } from './tracked-links.js';
+import { numbersMissing } from './snapshots.js';
 
 export const MY_VIDEOS_FOLDER = 'my-videos';
 const VIDEO_EXT = new Set(['.mp4', '.m4v', '.mov', '.webm']);
@@ -138,7 +139,8 @@ function appVideos(db, toUrl) {
       sizeMb: video ? sizeMbOf(video) : null,
       videoUrl: video ? toUrl(video) : null,
       coverUrl: cover ? toUrl(cover) : null,
-      posts: [...posts].sort(byPlatform).map((p) => ({ id: p.id, platform: p.platform, url: p.remote_url, ...numbers.get(p.id) })),
+      // `missing`: no number yet where one should be by now (Home offers to ask for it again).
+      posts: [...posts].sort(byPlatform).map((p) => ({ id: p.id, platform: p.platform, url: p.remote_url, ...numbers.get(p.id), missing: numbersMissing(p.published_at, numbers.get(p.id)) })),
     };
   });
 }

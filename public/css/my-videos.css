@@ -22,5 +22,10 @@
 .mv-chip-youtube { color: var(--bad); background: var(--bad-bg); border-color: transparent; }
 .mv-chip-instagram { color: var(--accent); background: var(--info-bg); border-color: transparent; }
 .mv-chip-none { color: var(--muted); }
+/* No number yet where one should be: a dashed chip that asks for it again. */
+.mv-chip-missing { cursor: pointer; font-family: inherit; border: 1px dashed currentColor; }
+.mv-chip-missing:hover { filter: brightness(1.15); }
+.mv-chip-missing:disabled { opacity: .6; cursor: progress; }
+.mv-missing { margin: 6px 0 0; }
 .mv-title:hover { color: var(--accent); }
 .mv-player { display: block; width: 100%; max-height: 72vh; margin: 0 auto 12px; background: #000; border-radius: var(--radius-lg); }

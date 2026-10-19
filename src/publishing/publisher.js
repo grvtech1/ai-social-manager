@@ -20,6 +20,7 @@ import { publicBaseOrigin } from '../core/local-tools.js';
 import { chosenCover, uploadableCover } from '../media/cover-choice.js';
 import { youtubeOutcome } from './youtube-outcome.js';
 import { parsePostUrl } from './post-url.js';
+import { scheduleSnapshots } from '../analytics/snapshots.js';
 
 export class PausedError extends AppError {
   constructor(message, hint) {
@@ -485,12 +486,6 @@ async function publishFacebook({ db, secrets, settings, post, pkg, render, cover
   const thumb = await facebookCoverStep({ cover, session: result.state, setCover: (file) => facebookSetReelCover({ token: t.page_token, version, videoId: result.videoId, file }), log });
   if (thumb.session !== result.state) saveSession(thumb.session);
   return { remoteId: result.videoId, url: result.permalink, state: 'published', note: thumb.note };
-}
-
-function scheduleSnapshots(db, settings, postId, publishedAt) {
-  for (const h of settings.analytics.snapshotAgesHours) {
-    enqueue(db, { type: 'analytics.collect', payload: { postId, label: `${h}h`, ageHours: h }, runAfter: new Date(new Date(publishedAt).getTime() + h * 3600_000).toISOString(), maxAttempts: 3, idempotencyKey: `snap:${postId}:${h}` });
-  }
 }
 
 /**
