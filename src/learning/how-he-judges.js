@@ -20,13 +20,15 @@ const LOOK_WORDS = { polish: 'light polish', depth: 'light polish + depth', orig
 const pct = (x) => `${Math.round(x * 100)}%`;
 const counted = (map) => [...map.entries()].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} x${n}`).join(', ');
 const tally = (values) => values.reduce((m, v) => m.set(v, (m.get(v) ?? 0) + 1), new Map());
+// A stored value names one of the page's own phrases, or nothing (never 'constructor' and the like from the object).
+const wordFor = (words, value) => (typeof value === 'string' && Object.hasOwn(words, value) ? words[value] : null);
 
 /** His choices in AI Edit, from the decisions' values only (a chat decision's own words are never read). */
 function choiceLines(db) {
   const rows = db.all('SELECT kind, detail_json FROM edit_decisions ORDER BY created_at DESC LIMIT 3000').map((r) => ({ kind: r.kind, d: parseJson(r.detail_json, {}) ?? {} }));
   const of = (kind) => rows.filter((r) => r.kind === kind).map((r) => r.d);
   const lines = [];
-  const looks = tally(of('look.presenter').map((d) => LOOK_WORDS[d.to]).filter(Boolean));
+  const looks = tally(of('look.presenter').map((d) => wordFor(LOOK_WORDS, d.to)).filter(Boolean));
   if (looks.size) lines.push(`- The look of his camera clip: ${counted(looks)}.`);
   const paces = tally(of('takes.speed').map((d) => (Number.isFinite(d.speed) ? `${d.speed}x` : null)).filter(Boolean));
   if (paces.size) lines.push(`- His pace for a video: ${counted(paces)}.`);
@@ -34,8 +36,11 @@ function choiceLines(db) {
   if (chatOps.size) lines.push(`- What he changed by chat: ${counted(chatOps)}.`);
   const asked = of('chat').filter((d) => d.asked).length;
   if (asked) lines.push(`- Chat requests asked back as unclear: ${asked}.`);
-  const linesLeft = tally(of('takes.line').map((d) => (d.decision === 'leave' ? 'left out' : 'waited for a take')));
-  if (linesLeft.size) lines.push(`- A line no take held: ${counted(linesLeft)}.`);
+  const LINE_WORDS = { leave: 'left out (in no take)', drop: 'left out (in a take)', back: 'put back', wait: 'waited for a take' };
+  const linesLeft = tally(of('takes.line').map((d) => wordFor(LINE_WORDS, d.decision)).filter(Boolean));
+  if (linesLeft.size) lines.push(`- Lines of a script he decided about: ${counted(linesLeft)}.`);
+  const pauses = tally(of('takes.pauses').map((d) => (['face', 'broll'].includes(d.layout) && Number.isFinite(d.scale) ? `${d.layout === 'face' ? 'over his face' : 'over B-roll'} x${d.scale}` : null)).filter(Boolean));
+  if (pauses.size) lines.push(`- His pauses for a video: ${counted(pauses)}.`);
   // Only the app's own picture kinds reach the page: anything else stored there is left out.
   const cards = tally(of('storyboard.change').map((d) => (STORY_KINDS.includes(d.from) && STORY_KINDS.includes(d.to) ? `${d.from} -> ${d.to}` : null)).filter(Boolean));
   if (cards.size) lines.push(`- Storyboard pictures he changed (what it chose -> what he wanted): ${counted(cards)}.`);

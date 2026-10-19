@@ -17,7 +17,8 @@ import { pointKind, recordDecision } from '../analytics/edit-learning.js';
 import { invalid } from '../core/errors.js';
 import { truncate } from '../core/util.js';
 import { currentVersion } from './store.js';
-import { parseTakesRequest, takesReply, withTakesOps } from './edit-chat-takes.js';
+import { opValue, parseTakesRequest, takesReply, withTakesOps } from './edit-chat-takes.js';
+import { pauseScalesOf } from './story-plan.js';
 import { saveJoinedChange } from './point-order.js';
 
 export const CHAT_MAX = 400;
@@ -160,7 +161,7 @@ function takesChange({ db, settings, contentId, pkg, startVersion, request, take
   const next = { ...pkg, takePlan: withTakesOps(pkg.takePlan, takes.ops) };
   assertUnchanged(db, contentId, startVersion, 'The script changed while your change was being made: ask again');
   const saved = saveJoinedChange(db, settings, contentId, pkg, next, truncate(`Chat: ${request}`, 120));
-  record({ ops: takes.ops.map((o) => o.op), changed: 1, errors: 0 });
+  record({ ops: takes.ops.map(opValue), changed: 1, errors: 0 });
   return { by: 'rules', reply: `${takesReply(takes.ops)}: ${saved.rejoining ? 'joining your takes again' : saved.waitingFor ? 'saved' : 'rendering again'}.`, changed: [], errors: [], ...saved };
 }
 
@@ -169,8 +170,8 @@ export async function chatChange({ db, secrets, settings, contentId, text, jobId
   if (request.length < 3 || request.length > CHAT_MAX) throw invalid(`Write what to change in 3–${CHAT_MAX} letters`);
   const pkg = editablePackage(db, contentId);
   const startVersion = currentVersion(db, contentId).id;
-  // His joined takes first (pace, pauses, a line no take holds): understood here, without any AI (edit-chat-takes.js).
-  const now = { speed: pkg.takePlan?.speed ?? settings.aiEdit?.speed ?? 1, pauseScale: pkg.takePlan?.pauseScale ?? settings.aiEdit?.pauseScale ?? 1 };
+  // His joined takes first (pace, pauses, his lines): understood here, without any AI (edit-chat-takes.js).
+  const now = { speed: pkg.takePlan?.speed ?? settings.aiEdit?.speed ?? 1, pauseScale: pkg.takePlan?.pauseScale ?? settings.aiEdit?.pauseScale ?? 1, pauseScales: pauseScalesOf(pkg.takePlan, settings) };
   const takes = parseTakesRequest(request, pkg, now);
   if (takes) return takesChange({ db, settings, contentId, pkg, startVersion, request, takes });
   let ops = parseRequest(request, pkg);

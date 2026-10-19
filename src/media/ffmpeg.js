@@ -57,6 +57,15 @@ export function ffmpegVersion() {
  * set, a failed run writes its full command, folder and stderr there (the error message keeps only 4 lines).
  */
 const DUMPS_KEPT = 20;
+/**
+ * Whether FFmpeg failed for want of memory: a failed malloc, or (19 Oct, a join of his 1080x1920 takes with 2 GB free)
+ * a decoder or thread that could not start — on Windows a thread that cannot get its stack fails with EAGAIN,
+ * "Resource temporarily unavailable". A bare EAGAIN elsewhere (a busy device) is not counted.
+ */
+export function isOutOfMemory(stderr) {
+  return /malloc of size \d+ failed|Cannot allocate memory|out of memory|Error while opening (?:de|en)coder[^\n]*Resource temporarily unavailable|pthread_create[^\n]*(?:failed|Resource temporarily unavailable)/i.test(String(stderr ?? ''));
+}
+
 // Where a phone recording was made (GPS tags in FFmpeg's "Metadata:" block) never goes into a dump.
 const LOCATION_LINE = /^\s*(location(-eng)?|com\.apple\.quicktime\.location[\w.]*|com\.android\.[\w.]+)\s*:/i;
 
@@ -119,7 +128,7 @@ export function runBinary(bin, args, { cwd, timeoutMs = 10 * 60_000, input = nul
         dumpFailure(bin, args, cwd, code, stderr);
         // "malloc ... failed" sits above the last lines the message keeps, so it is looked for here: an encode that ran
         // out of memory is retried (alone, later), and the job may be tried again when the PC has memory free.
-        const outOfMemory = /malloc of size \d+ failed|Cannot allocate memory|out of memory/i.test(stderr);
+        const outOfMemory = isOutOfMemory(stderr);
         const err = new AppError('media_failed', `${path.basename(bin)} exited with code ${code}${outOfMemory ? ' (out of memory: close other apps or render on Kaggle)' : ''}: ${stderr.split('\n').filter(Boolean).slice(-4).join(' | ').slice(0, 600)}`, { retryable: outOfMemory });
         err.outOfMemory = outOfMemory;
         reject(err);

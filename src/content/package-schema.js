@@ -146,19 +146,20 @@ const saidSchema = z.object({
   onLens: z.number().min(0).max(1).optional(), shut: z.number().min(0).max(1).optional(),
 });
 // The lines engine (src/content/story-plan.js): each script line kept from its best telling (take, seconds on its
-// transcript's clock) or missing — a missing line waits for his decision ('leave': he leaves it out) —, the pieces
-// to cut (neighbouring lines of one take; what to cut out of them and why) and the tellings left out, with why.
+// transcript's clock), missing — a missing line waits for his decision ('leave': he leaves it out) — or dropped (a
+// take holds it, he left it out: 'drop', until he puts it back), the pieces to cut (neighbouring lines of one take;
+// what to cut out of them and why) and the tellings left out, with why.
 const storyLineSchema = z.object({
   id: z.string().max(60),
   sceneId: z.string().max(40),
   text: z.string().max(400),
-  status: z.enum(['kept', 'missing']),
+  status: z.enum(['kept', 'missing', 'dropped']),
   takeId: z.string().max(60).optional(),
   start: z.number().min(0).optional(),
   end: z.number().min(0).optional(),
   coverage: z.number().min(0).max(1).optional(),
   why: z.string().max(200),
-  decision: z.enum(['leave']).optional(),
+  decision: z.enum(['leave', 'drop']).optional(),
 });
 const cutoutSchema = z.object({
   start: z.number().min(0), end: z.number().min(0), text: z.string().max(200), why: z.string().max(60),
@@ -172,6 +173,8 @@ export const takePlanSchema = z.object({
   speed: z.number().min(1).max(1.05).optional(),
   // The pauses kept between his sentences for this video (x0.6 to x1.4, as Setup's learned pauses); omitted = Setup's.
   pauseScale: z.number().min(0.6).max(1.4).optional(),
+  // ...and over his face or over B-roll on their own (each omitted = pauseScale).
+  pauseScales: z.object({ face: z.number().min(0.6).max(1.4).optional(), broll: z.number().min(0.6).max(1.4).optional() }).strict().optional(),
   lines: z.array(storyLineSchema).max(200).optional(),
   pieces: z.array(z.object({ takeId: z.string().max(60), start: z.number().min(0), end: z.number().min(0), lineIds: z.array(z.string().max(60)).max(100), cutouts: z.array(cutoutSchema).max(30) })).max(120).optional(),
   leftOut: z.array(z.object({ lineId: z.string().max(60), takeId: z.string().max(60), start: z.number().min(0), end: z.number().min(0), why: z.string().max(60) })).max(200).optional(),

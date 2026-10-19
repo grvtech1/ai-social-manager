@@ -189,6 +189,42 @@ polish is the reference (`AI-PopUp-work/rechecks/look/`: raw vs approved frames,
   - `src/critic/config.js` reads the `story` block. Tests: `test/calibrate.test.js`.
 - **Audio (with 3.1/3.3, measured on his takes first):** high-pass, light afftdn, ffmpeg's de-esser, two-pass
   loudness at −14 LUFS / −1 dBTP.
+  - **Already in the app (checked 19 Oct):** `src/media/voice-clean.js` measures each recording's noise floor in its
+    longest pauses and sets the chain from it (80 Hz high-pass, afftdn 6–16 dB with that floor, a gentle expander
+    between words, −2 dB at 250 Hz / +2 dB at 4 kHz, de-esser, a gentle compressor; the filter delay measured with a
+    click and removed, so lip sync holds); the two-pass loudness and the true-peak cap are in render.js. Nothing to
+    add here.
+- **The join on real takes (found 19 Oct by the end-to-end run below):** review 104's three 1080x1920 phone takes
+  failed to join — "Error while opening decoder: Resource temporarily unavailable" on the 7th of 12 decoders with
+  2 GB free (each decoder took a thread per CPU with its own frames; the tests' small takes never showed it). Each
+  input now decodes on 2 threads (`assemble.js DECODE_THREADS`), the join's x264 runs on the CPUs it has, FFmpeg's
+  "out of memory" also reads a decoder or thread that could not start (`ffmpeg.js isOutOfMemory`), and a join that
+  still runs out is tried again with half as many parts per FFmpeg, down to one (the same clip, slower). The x264
+  cap no longer mistakes a decoder's `-threads` for the encoder's (`memory.js`).
+- **End to end on his data (19 Oct):** `AI-PopUp-work/rechecks/e2e-20261019/e2e-104.mjs` copies the live database
+  (VACUUM INTO, read-only), makes a new draft with 104's script and cards, adds his three real takes
+  (`edit-oct17/norm`) with the golden fixture's words, plans line by line, takes out the closing point he never
+  recorded (as he would), joins, sets the depth look, renders, runs critic + QC and renders again (stage cache). No
+  server or worker runs; nothing is published or sent; the live app's data is not touched. `E2E_RENDER=0` stops
+  after the join and runs the critic's word-end check on the joined clip (for a PC short of memory).
+  - **What it showed (19 Oct):** plan 22/22 lines, the slip and both asides cut; join 33 parts, 97 s; render with
+    depth OK (look applied), −14.0 LUFS / −2.8 dBTP; the same render again 390 s instead of 4,583 s (the first ran
+    with 436 MB of memory free: the cut-out took 2.7 s a frame); QC ran (the closing point was never recorded, so
+    "no CTA" fails, as it should). Two cutter faults, both fixed in `src/edit/cut.js`:
+    - **A clipped last word at a transcript edge.** The next word's transcribed start was a wall: 104's "AI ko.
+      Chalo" has "chalo" written into the decay of "ko". Where his word still sounds at the wall, unbroken from its
+      middle, the cut now follows the sound to the first quiet (3 windows) within the time the word needs
+      (`expectedOf` + 0.1 s), never into the next sound (`soundEndAfter`; `soundStartBefore` at a piece's start). Words
+      said in one breath keep the transcript's edge.
+    - **A drawn-out word chopped mid-sound.** "ki…" rang 0.42 s past its 40 ms of transcript and was cut 0.1 s in as
+      "a hesitation nobody wrote". A word's own unbroken sound may now ring up to 0.6 s past its transcribed end
+      (`DRAWL`), as the edit he approved kept it; held on longer, it is still a hesitation.
+    After both: the critic passes every one of the 32 cuts and the clip's end ("no word cut off"). Tests:
+    `test/edit-cut.test.js`, `test/edit-cut-104.test.js` (the fixture's real levels: "ko" whole with its decay,
+    none of "chalo").
+  - **The run's own lesson:** the golden fixture's words are on the take sound's clock; the harness must add the
+    fixture's offsets (0.12–0.15 s), as app-made transcripts are read from the first sample. Without them every word
+    sat 0.13 s early and the end looked clipped twice over.
 
 ## Phase 4: learning that compounds (after Phase 3; its numbers grow with every video)
 - **4.1 Fixes first:** Facebook's average watch % reads Instagram's field (`metrics.js`), Facebook is left out of the
@@ -226,10 +262,34 @@ polish is the reference (`AI-PopUp-work/rechecks/look/`: raw vs approved frames,
     speeds up, "tez lag raha hai" (it feels fast) slows down; "speed thodi off" or a change of mind mid-sentence is
     asked back ("Tez ya dheema?"); any negation ("nahi", "mat", "na karo", "don't"; not the polite "karo na") is
     asked back, never read as the change it negates; a line request needs the word "line"; pace, pauses and a line
-    can go in one request. Devanagari works. Said plainly instead: a line that is in a take cannot be dropped
-    from chat yet, trimming is not a chat job, and pace and pauses need a video joined from takes. Each change is a
-    new version joined again from his takes (point-order.js `saveJoinedChange`), recorded as a chat decision. Pauses
-    per layout (face vs B-roll separately) stay one scale for now. Tests: `test/edit-chat-takes.test.js`.
+    can go in one request. Devanagari works. Each change is a new version joined again from his takes (point-order.js
+    `saveJoinedChange`), recorded as a chat decision. Tests: `test/edit-chat-takes.test.js`.
+  - **Finished 19 Oct: a line in a take, pauses per layout, trim by lines.**
+    - A line a take holds can be left out and put back (chat and the story screen). A new decision `drop` (beside
+      `leave`, which still lapses once a take holds the line: he recorded it to use it) keeps the line out of the
+      chooser (`choose.js` `drop`): it shows as `dropped`, still playable, and a piece around it is cut in two, so its
+      words are never joined. The last line of a point that is in a take is never dropped (to drop the point, it comes
+      out of the script); every line of a point dropped in an older plan is named as his at the join. The critic's
+      story check counts `leave` and `drop` as his.
+    - Decisions follow their words: `decisionsOf(plan, scenes)` keeps a decision only while its line still says the
+      same thing, so a sentence added before one never carries his drop onto another sentence.
+    - Chat names a line by point and number ("point 2 ki line 2"), by "pehli/doosri/aakhri/last", or by its words in
+      double or curly quotes ("ye line hata do: “kisi ko pata nahi chala”"; matched on 75% of the quoted words, clearly
+      ahead of the next line; the quoted words are never read as his request). A point with several lines and no number
+      is asked back with the lines listed. "wapas daalo / rakho" puts a line back (or lets a line no take holds wait
+      again); "sab wapas daalo" puts all back. Leaving out and putting back in one request is asked back.
+    - Pauses per layout: `takePlan.pauseScales: { face?, broll? }` beside `pauseScale` (a layout without its own
+      follows it; Setup's after that: `pauseScalesOf`). "face pe pause lambe karo", "b-roll / half screen pe pause
+      chhote karo", both in one request (the second clause inherits the pauses); "pause lambe karo" moves the base and
+      each layout's own scale by as much. The cutter scales each layout's pause rule on its own (`cut.js scaledRules`
+      takes a number or { face, broll }); the pause between pieces follows the layout the piece ends on. x0.6 keeps
+      every kept pause at 0.13 s or more (review 104's takes). The story screen has a select for each.
+    - Trimming works by lines: chat says so with an example ("point 1 ki line 2 hata do"); a single recording is told
+      to come in as takes.
+    - Choosing the takes again keeps the video's pace and pauses (the pauses were lost there before).
+    - Decisions kept as values only: `takes.line` { decision: leave | drop | back | wait, inTake, role },
+      `takes.pauses` { layout, scale }, chat ops `line.drop`, `pauses.broll`, ...; the "How he judges" page counts them.
+    Tests: `test/takes-lines.test.js`, `test/edit-chat-takes.test.js`, `test/edit-plan.test.js`, `test/api-takes.test.js`.
 - **4.5 PLAYBOOK lessons as tests,** and a "How he judges" page built locally from his confirmed rules and ticks
   (his words never go to an AI).
   - **Built 19 Oct.** `src/learning/lessons.js`: 16 lessons from AI-PopUp-work/PLAYBOOK.md (pace cap 1.05x, no pause

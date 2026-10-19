@@ -50,10 +50,14 @@ export function withX264Threads(threads, fn) {
 
 const VIDEO_CODEC_FLAGS = new Set(['-c:v', '-codec:v', '-vcodec']);
 
-/** The FFmpeg arguments with `-threads N` after each `-c:v libx264`, when a cap is active and none was set. */
+/**
+ * The FFmpeg arguments with `-threads N` after each `-c:v libx264`, when a cap is active and the encoder has none set.
+ * A `-threads` before the first x264 output is a decoder's (the join gives each input its own): not the encoder's.
+ */
 export function capX264Threads(args) {
   const threads = budget.getStore()?.threads;
-  if (!threads || args.includes('-threads')) return args;
+  const first = args.findIndex((a, i) => a === 'libx264' && VIDEO_CODEC_FLAGS.has(args[i - 1]));
+  if (!threads || first < 0 || args.slice(first).includes('-threads')) return args;
   return args.flatMap((a, i) => (a === 'libx264' && VIDEO_CODEC_FLAGS.has(args[i - 1]) ? [a, '-threads', String(threads)] : [a]));
 }
 

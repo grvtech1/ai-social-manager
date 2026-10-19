@@ -3,7 +3,7 @@
 // piece, then the quiet before the next (never digital silence, never a frozen frame) — and everything the render
 // needs to know about the result: where each point starts (its marker), where each line and word lands, where the
 // picture cuts. Optional speed (1.00–1.05) scales it all. Pure: the takes' words and sound levels in, the plan out.
-import { FPS, cutPiece, onFrames, scaledRules, speechGate } from './cut.js';
+import { FPS, RULES, cutPiece, onFrames, scaledRules, speechGate } from './cut.js';
 
 export const GAP = Object.freeze({ inPoint: 0.24, newPoint: 0.3 });
 export const SPEED = Object.freeze({ min: 1, max: 1.05 });
@@ -30,13 +30,17 @@ function cutPieces(plan, takes, lineById, modeOfScene, gates, rules) {
   });
 }
 
-/** The pause after each piece, from its room and the next piece's: each piece's segments with the edges moved. */
-function withGaps(cut, lineById, gap, pointGap) {
+/**
+ * The pause after each piece, from its room and the next piece's: each piece's segments with the edges moved.
+ * scaleOf(sceneId): his pause scale for the layout the piece ends on (the pause is seen there).
+ */
+function withGaps(cut, lineById, gap, pointGap, scaleOf) {
   const sceneOf = (id) => lineById.get(id)?.sceneId;
   const after = cut.map((c, k) => {
     const next = cut[k + 1];
     if (!next) return { mine: 0, theirs: 0 };
-    const want = sceneOf(c.pc.lineIds.at(-1)) === sceneOf(next.pc.lineIds[0]) ? gap : pointGap;
+    const last = sceneOf(c.pc.lineIds.at(-1));
+    const want = (last === sceneOf(next.pc.lineIds[0]) ? gap : pointGap) * scaleOf(last);
     const mine = Math.min(want, c.res.room);
     return { mine, theirs: Math.min(want - mine, next.res.roomBefore ?? 0) };
   });
@@ -56,7 +60,8 @@ function withGaps(cut, lineById, gap, pointGap) {
  * plan: { lines: [{ id, sceneId, status, take, start, end }], pieces: [{ take, start, end, lineIds, cutouts }] } on
  * the transcripts' clocks (choose.js); takes: { [takeId]: { words: [{ text, start, end }] (transcript clock), offset
  * (s from the transcript's clock to the file's), levels (10 ms dB, file clock) } }; modeOfScene(sceneId): 'face' |
- * 'broll'; sceneOrder: the script's scene ids in order; pauseScale: his learned pauses (cut.js scaledRules). Returns { segments: [{ takeId, in, out, f0, f1, frames,
+ * 'broll'; sceneOrder: the script's scene ids in order; pauseScale: his learned pauses, one number or { face, broll }
+ * (cut.js scaledRules). Returns { segments: [{ takeId, in, out, f0, f1, frames,
  * lineId, sceneId }] (file clock), words: [{ text, start, end }], lines: [{ id, sceneId, text, start, end }], markers
  * (where each point after the first starts), cuts (where the picture cuts), seconds, speed, pieces: [what each
  * piece's cutting did] } — times on the joined clip's clock.
@@ -64,10 +69,14 @@ function withGaps(cut, lineById, gap, pointGap) {
 export function buildEdit({ plan, takes, modeOfScene = () => 'face', sceneOrder = null, gap = GAP.inPoint, pointGap = GAP.newPoint, speed = 1, pauseScale = 1 }) {
   const pace = Math.min(SPEED.max, Math.max(SPEED.min, Number(speed) || 1));
   const rules = scaledRules(pauseScale);
-  const k = rules.face.keep / 0.3; // the scale as clamped
+  // Each layout's scale as clamped: the pauses between pieces follow the layout a piece ends on.
+  const scaleOf = (sceneId) => {
+    const mode = modeOfScene(sceneId) === 'broll' ? 'broll' : 'face';
+    return rules[mode].keep / RULES[mode].keep;
+  };
   const lineById = new Map(plan.lines.map((l) => [l.id, l]));
   const gates = Object.fromEntries(Object.entries(takes).map(([id, t]) => [id, speechGate(t.levels)]));
-  const cut = withGaps(cutPieces(plan, takes, lineById, modeOfScene, gates, rules), lineById, gap * k, pointGap * k);
+  const cut = withGaps(cutPieces(plan, takes, lineById, modeOfScene, gates, rules), lineById, gap, pointGap, scaleOf);
   const segments = [];
   const words = [];
   const lines = [];

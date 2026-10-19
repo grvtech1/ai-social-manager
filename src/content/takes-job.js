@@ -228,14 +228,17 @@ async function planLines({ db, contentId, pkg, startVersion, log }) {
     const shift = await transcriptShift(t, tr);
     takes.push({ id: t.id, words: tr.words, exclude: (t.meta.exclude ?? []).map((x) => ({ from: Math.max(0, x.from - shift), to: Math.max(0, x.to - shift) })) });
   }
-  const plan = storyPlan({ scenes: pkg.scenes, takes, decisions: decisionsOf(pkg.takePlan) });
+  const plan = storyPlan({ scenes: pkg.scenes, takes, decisions: decisionsOf(pkg.takePlan, pkg.scenes) });
   assertUnchanged(db, contentId, startVersion, 'The script changed while the takes were being chosen: choose them again');
-  const takePlan = { ...plan, ...(pkg.takePlan?.speed ? { speed: pkg.takePlan.speed } : {}) };
+  // His pace and pauses for this video stay with it when the takes are chosen again.
+  const keep = Object.fromEntries(['speed', 'pauseScale', 'pauseScales'].filter((k) => pkg.takePlan?.[k] !== undefined).map((k) => [k, pkg.takePlan[k]]));
+  const takePlan = { ...plan, ...keep };
   const v = addVersion(db, contentId, { ...pkg, takePlan }, { createdBy: 'takes', note: 'Takes planned line by line', actor: 'system' });
   const missing = plan.points.map((p, i) => (p.takeId ? null : i + 1)).filter(Boolean);
   const waiting = undecided(plan).length;
   const kept = plan.lines.filter((l) => l.status === 'kept').length;
-  log(`takes planned v${v.version_no}: ${kept} of ${plan.lines.length} lines found, ${plan.pieces.length} piece(s)${waiting ? `; ${waiting} line(s) in no take wait for your decision` : ''}${missing.length ? `; nothing for point(s) ${missing.join(', ')}` : ''}`);
+  const dropped = plan.lines.filter((l) => l.status === 'dropped').length;
+  log(`takes planned v${v.version_no}: ${kept} of ${plan.lines.length} lines found, ${plan.pieces.length} piece(s)${dropped ? `; ${dropped} left out by you` : ''}${waiting ? `; ${waiting} line(s) in no take wait for your decision` : ''}${missing.length ? `; nothing for point(s) ${missing.join(', ')}` : ''}`);
   return { versionNo: v.version_no, by: plan.by, missing, undecided: waiting };
 }
 
@@ -288,7 +291,7 @@ export async function joinPlannedTakes({ db, settings, contentId, log = () => {}
   const out = path.join(paths.uploads, `${id}.mp4`);
   // Each take's loudness (measured when it was transcribed): the quieter or louder takes are evened out.
   const levels = Object.fromEntries(Object.values(takes).map((t) => [t.path, t.meta.takeLook?.lufs ?? null]));
-  const joined = await joinTakes({ segments: segments.map((s) => ({ file: takes[s.takeId].path, in: s.in, out: s.out })), out, preset: settings.hardware.x264Preset, levels });
+  const joined = await joinTakes({ segments: segments.map((s) => ({ file: takes[s.takeId].path, in: s.in, out: s.out })), out, preset: settings.hardware.x264Preset, levels, log });
   const matched = matchedTakes(joined.matched, takes);
   log(`joined ${segments.length} part(s) from ${new Set(segments.map((s) => s.takeId)).size} take(s): ${joined.seconds} s${matched.length ? `; matched to the main take: ${matched.map((m) => m.what).join('; ')}` : ''}`);
   const transcript = parseTranscript({ source: `${ASR_SOURCE}, joined from the takes`, method: 'asr', clock: TRANSCRIPT_CLOCK, words: joinedWords(segments) }, { duration: joined.seconds + 0.5 });
@@ -322,7 +325,7 @@ async function joinLines({ db, settings, contentId, pkg, log }) {
   const id = newId('ast');
   const out = path.join(paths.uploads, `${id}.mp4`);
   const levels = Object.fromEntries(Object.values(takeRows).map((t) => [t.path, t.meta.takeLook?.lufs ?? null]));
-  const joined = await joinTakes({ segments: edit.segments.map((s) => ({ file: takeRows[s.takeId].path, in: s.in, out: s.out, f0: s.f0, f1: s.f1, frames: s.frames })), out, preset: settings.hardware.x264Preset, levels, speed: edit.speed });
+  const joined = await joinTakes({ segments: edit.segments.map((s) => ({ file: takeRows[s.takeId].path, in: s.in, out: s.out, f0: s.f0, f1: s.f1, frames: s.frames })), out, preset: settings.hardware.x264Preset, levels, speed: edit.speed, log });
   const matched = matchedTakes(joined.matched, takeRows);
   const cuts = story.pieces.flatMap((p) => p.cutouts.map((c) => c.text));
   // His confirmed rules that shaped this edit (pace, pauses): named in the log and kept with the clip.

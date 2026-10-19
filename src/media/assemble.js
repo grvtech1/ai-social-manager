@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ffmpeg, probe } from './ffmpeg.js';
+import { withX264Threads, x264Threads } from './memory.js';
 import { AppError } from '../core/errors.js';
 import { paths } from '../config.js';
 
@@ -21,6 +22,9 @@ const HDR = new Set(['arib-std-b67', 'smpte2084']);
 const MAX_SEGMENTS = 60; // in one pass
 const MAX_BATCHED = 400; // in batches
 const BATCH = 12; // parts per batch: the decoders one FFmpeg holds open
+// Threads per decoder. Left to FFmpeg, each 1080x1920 decoder took one per CPU with its own frames: on 19 Oct the 7th
+// of 12 could not start on his real takes with 2 GB free. Two each decode a part faster than x264 encodes it.
+const DECODE_THREADS = 2;
 const MAX_SPEED = 1.05;
 // How far a take's picture may be moved towards the main one: a nudge for the phone's own drift in
 // exposure and white balance. A bigger difference is another set-up (a room, a light, a shirt) and
@@ -150,7 +154,7 @@ function lutFor(m) {
  */
 export function joinArgs(segments, facts, out, { preset = 'veryfast', match = {}, speed = 1, batch = false } = {}) {
   const pace = Math.min(MAX_SPEED, Math.max(1, Number(speed) || 1));
-  const inputs = segments.flatMap((s) => ['-ss', s.in.toFixed(3), '-t', sourceSeconds(s).toFixed(3), '-i', s.file]);
+  const inputs = segments.flatMap((s) => ['-threads', String(DECODE_THREADS), '-ss', s.in.toFixed(3), '-t', sourceSeconds(s).toFixed(3), '-i', s.file]);
   const chains = segments.flatMap((s, k) => {
     const frames = outFrames(s, pace);
     const d = frames / JOIN.fps;
@@ -203,43 +207,65 @@ async function measureMatch(segments, facts, levels) {
   }
 }
 
+/** One try of the join into `tmp` with at most `size` parts per FFmpeg (in batches when there are more). */
+async function joinInto({ segments, facts, tmp, size, preset, match, pace, run }) {
+  const timeoutMs = (secs) => Math.round((120 + secs * 12) * 1000);
+  const seconds = segments.reduce((t, s) => t + partSeconds(s, pace), 0);
+  if (segments.length <= size) {
+    await run(joinArgs(segments, facts, tmp, { preset, match, speed: pace }), { timeoutMs: timeoutMs(seconds) });
+    return 1;
+  }
+  const work = scratchDir('asm-join-');
+  try {
+    const files = [];
+    for (let k = 0; k < segments.length; k += size) {
+      const part = segments.slice(k, k + size);
+      const file = path.join(work, `b${String(files.length).padStart(3, '0')}.mkv`);
+      await run(joinArgs(part, facts, file, { preset, match, speed: pace, batch: true }), { timeoutMs: timeoutMs(part.reduce((t, s) => t + partSeconds(s, pace), 0)) });
+      files.push(file);
+    }
+    const list = path.join(work, 'list.txt');
+    fs.writeFileSync(list, concatList(files));
+    await run(concatArgs(list, tmp), { timeoutMs: timeoutMs(seconds / 4) });
+    return files.length;
+  } finally {
+    fs.rmSync(work, { recursive: true, force: true });
+  }
+}
+
 /**
  * Join the segments into `out` (written next to it first, so a stopped join leaves no half file).
  * segments: [{ file, in, out, f0?, f1?, frames? }]; levels: { [file]: integrated LUFS } of the takes, for their sound
- * levels; speed: his pace (1–1.05); batch: parts per FFmpeg (more parts than that are joined in batches).
+ * levels; speed: his pace (1–1.05); batch: parts per FFmpeg (more parts than that are joined in batches). When FFmpeg
+ * runs out of memory (a decoder that cannot start), the join is tried again with half as many parts per FFmpeg, down
+ * to one: the same clip, only slower. `run`: FFmpeg (the tests' stand-in).
  * Returns { file, seconds, matched: matchTakes(), batches }.
  */
-export async function joinTakes({ segments, out, preset = 'veryfast', levels = {}, speed = 1, batch = BATCH }) {
+export async function joinTakes({ segments, out, preset = 'veryfast', levels = {}, speed = 1, batch = BATCH, run = ffmpeg, log = () => {} }) {
   if (!segments.length) throw new AppError('invalid', 'Nothing to join: no part of any take was chosen');
-  const batched = segments.length > batch;
-  if (segments.length > (batched ? MAX_BATCHED : MAX_SEGMENTS)) throw new AppError('invalid', `Too many parts to join (${segments.length})`);
+  if (segments.length > (segments.length > batch ? MAX_BATCHED : MAX_SEGMENTS)) throw new AppError('invalid', `Too many parts to join (${segments.length})`);
   if (segments.some((s) => !(s.out > s.in) || s.in < 0)) throw new AppError('invalid', 'A part to join has no length');
   const pace = Math.min(MAX_SPEED, Math.max(1, Number(speed) || 1));
   const facts = await takeFacts(segments.map((s) => s.file));
   const match = await measureMatch(segments, facts, levels);
   const seconds = segments.reduce((t, s) => t + partSeconds(s, pace), 0);
-  const timeoutMs = (secs) => Math.round((120 + secs * 12) * 1000);
   const tmp = `${out}.part.mp4`;
-  const work = batched ? scratchDir('asm-join-') : null;
+  let batches = 0;
   try {
-    if (!batched) {
-      await ffmpeg(joinArgs(segments, facts, tmp, { preset, match, speed: pace }), { timeoutMs: timeoutMs(seconds) });
-    } else {
-      const files = [];
-      for (let k = 0; k < segments.length; k += batch) {
-        const part = segments.slice(k, k + batch);
-        const file = path.join(work, `b${String(files.length).padStart(3, '0')}.mkv`);
-        await ffmpeg(joinArgs(part, facts, file, { preset, match, speed: pace, batch: true }), { timeoutMs: timeoutMs(part.reduce((t, s) => t + partSeconds(s, pace), 0)) });
-        files.push(file);
+    // The whole join on the CPUs it has (x264 not oversubscribed), the decoders on two threads each.
+    for (let size = Math.max(1, Math.min(batch, segments.length)); ; size = Math.max(1, Math.floor(size / 2))) {
+      try {
+        batches = await withX264Threads(x264Threads(1), () => joinInto({ segments, facts, tmp, size, preset, match, pace, run }));
+        break;
+      } catch (err) {
+        if (!err?.outOfMemory || size === 1) throw err;
+        log(`joining ran out of memory with ${size} parts at once: trying ${Math.max(1, Math.floor(size / 2))}`, null, 'warn');
+        fs.rmSync(tmp, { force: true });
       }
-      const list = path.join(work, 'list.txt');
-      fs.writeFileSync(list, concatList(files));
-      await ffmpeg(concatArgs(list, tmp), { timeoutMs: timeoutMs(seconds / 4) });
     }
     fs.renameSync(tmp, out);
   } finally {
     fs.rmSync(tmp, { force: true });
-    if (work) fs.rmSync(work, { recursive: true, force: true });
   }
-  return { file: out, seconds: Math.round(seconds * 1000) / 1000, matched: match, batches: batched ? Math.ceil(segments.length / batch) : 1 };
+  return { file: out, seconds: Math.round(seconds * 1000) / 1000, matched: match, batches };
 }

@@ -26,6 +26,14 @@ test('the page: his rules, his choices and the lessons, from values and tags onl
     recordDecision(db, items[0].id, 'look.presenter', { from: 'polish', to: 'depth' });
     recordDecision(db, items[1].id, 'look.presenter', { from: 'original', to: 'polish' });
     recordDecision(db, items[0].id, 'takes.speed', { speed: 1.02 });
+    recordDecision(db, items[0].id, 'takes.line', { decision: 'drop', inTake: true, role: 'context' });
+    recordDecision(db, items[0].id, 'takes.line', { decision: 'back', inTake: true, role: 'context' });
+    recordDecision(db, items[1].id, 'takes.line', { decision: 'leave', inTake: false, role: 'cta' });
+    recordDecision(db, items[1].id, 'takes.pauses', { layout: 'broll', scale: 0.9 });
+    // Odd stored values name none of the page's phrases: nothing printed for them.
+    recordDecision(db, items[1].id, 'takes.line', { decision: 'constructor' });
+    recordDecision(db, items[1].id, 'look.presenter', { from: 'polish', to: '__proto__' });
+    recordDecision(db, items[1].id, 'takes.pauses', { layout: 'toString', scale: 1.1 });
     recordDecision(db, items[0].id, 'chat', { text: CHAT_SECRET, by: 'rules', ops: ['pace', 'line'], changed: 1, errors: 0 });
     recordDecision(db, items[1].id, 'chat', { text: CHAT_SECRET, by: 'rules', ops: [], changed: 0, errors: 0, asked: true });
     recordDecision(db, items[0].id, 'storyboard.change', { from: 'face', was: 'face', to: 'big', show: 'half', by: 'rules' });
@@ -40,11 +48,15 @@ test('the page: his rules, his choices and the lessons, from values and tags onl
     assert.match(md, /His pace for a video: 1\.02x x1\./);
     assert.match(md, /What he changed by chat: (pace x1, line x1|line x1, pace x1)\./);
     assert.match(md, /Chat requests asked back as unclear: 1\./);
+    assert.match(md, /Lines of a script he decided about: (left out \(in a take\) x1, put back x1, left out \(in no take\) x1|[^\n]*)\./);
+    for (const v of ['left out (in a take) x1', 'put back x1', 'left out (in no take) x1']) assert.ok(md.includes(v), `${v} on the page`);
+    assert.match(md, /His pauses for a video: over B-roll x0\.9 x1\./);
     assert.match(md, /what it chose -> what he wanted\): face -> big x1\./);
     assert.match(md, /## Lessons the app holds itself to/);
     assert.match(md, /§21: Review 102 at 1\.15x sounded rushed/);
     assert.ok(!md.includes('NOT KEPT'), 'every lesson kept');
     for (const words of ['zebra-17', 'robot jaisi', 'giraffe-42', SECRET, CHAT_SECRET]) assert.ok(!md.includes(words), `his words never on the page: ${words}`);
+    for (const junk of ['native code', '[object Object]', 'undefined']) assert.ok(!md.includes(junk), `no "${junk}" from an odd stored value`);
     assert.ok(md.split('\n').length <= MAX_LINES + 1);
     // Saved for the editor to read, whole.
     const saved = writeHowHeJudges(db);

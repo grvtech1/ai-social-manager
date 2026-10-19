@@ -11,6 +11,7 @@ import { paths } from '../config.js';
 import { addVersion, currentVersion } from '../content/store.js';
 import { editablePackage } from '../content/presenter-actions.js';
 import { MAX_TAKES, TAKE_KIND, takeCount, takesOf } from '../content/takes-job.js';
+import { decideLine, pauseScalesOf } from '../content/story-plan.js';
 import { savedTranscript } from '../media/transcript.js';
 import { enqueue } from '../jobs/queue.js';
 import { cloudConfigured } from '../cloud/batches.js';
@@ -20,6 +21,7 @@ import { recordDecision } from '../analytics/edit-learning.js';
 
 const MAX_EXCLUDE = 10;
 const SPEEDS = Object.freeze({ min: 1, max: 1.05 });
+const PAUSES = Object.freeze({ min: 0.6, max: 1.4 });
 const sameRun = (a, b) => Math.abs(a.start - b.start) < 1e-3 && Math.abs(a.end - b.end) < 1e-3;
 
 /** A take as the Studio shows it: no path on this PC. */
@@ -53,8 +55,26 @@ export function excludeRanges(body, length = Infinity) {
   return ranges;
 }
 
-// His decision on a line no take holds lives with the story plan (the AI Edit chat makes it too).
-export { decideLine } from '../content/story-plan.js';
+// His decision on a line lives with the story plan (the AI Edit chat makes it too).
+export { decideLine };
+
+/** His pauses for this video over his face and over B-roll, checked: x0.6 to x1.4 each (null: back to the video's own). */
+export function pausesOf(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw invalid('Name the pauses to change: face or B-roll');
+  const out = {};
+  for (const layout of ['face', 'broll']) {
+    if (!Object.hasOwn(body, layout)) continue;
+    if (body[layout] === null) {
+      out[layout] = null;
+      continue;
+    }
+    const scale = Number(body[layout]);
+    if (!Number.isFinite(scale) || scale < PAUSES.min || scale > PAUSES.max) throw invalid(`Pauses go from x${PAUSES.min} to x${PAUSES.max}`);
+    out[layout] = Math.round(scale * 100) / 100;
+  }
+  if (!Object.keys(out).length) throw invalid('Name the pauses to change: face or B-roll');
+  return out;
+}
 
 /** His pace for this video, checked: 1 (as recorded) to 1.05, two decimals. */
 export function paceOf(body) {
@@ -90,6 +110,7 @@ export function registerTakes(router, ctx) {
       maxTakes: MAX_TAKES,
       plan: pkg.takePlan ?? null,
       speed: pkg.takePlan?.speed ?? getSettings().aiEdit?.speed ?? 1,
+      pauses: pauseScalesOf(pkg.takePlan, getSettings()),
       lines: pkg.scenes.map((s, i) => ({ n: i + 1, sceneId: s.id, role: s.role, narration: s.narration })),
       joined: joined ? { assetId: presenter.id, madeAt: joined.madeAt, parts: joined.segments.length, engine: joined.engine ?? 'points', speed: joined.speed ?? 1, pieces: (joined.pieces ?? []).map((p) => ({ lineIds: p.lineIds, parts: p.parts, pauses: p.pauses, hesitations: p.hesitations, cuts: p.cuts, gapAfter: p.gapAfter })), matched: (joined.matched ?? []).map((m) => String(m.what ?? '')).filter(Boolean).slice(0, 30) } : null,
       jobs,
@@ -123,16 +144,43 @@ export function registerTakes(router, ctx) {
     ok(res, { versionNo: v.version_no, point: next });
   });
 
-  // He decides about a line no take holds (lines engine): leave it out, or let the join wait for a take of it.
+  // He decides about a line (lines engine): a line no take holds left out, or waiting for a take of it again; a line
+  // a take holds left out of the video, or put back. Deciding what is already so makes no new version.
   router.put('/api/content/:id/takes/lines/:lineId', async (req, res, { id, lineId }) => {
     const b = await readJson(req);
     const pkg = editablePackage(db, id);
     if (!pkg.takePlan) throw invalid('Plan the takes first');
     const decision = b.decision === null || b.decision === undefined ? null : String(b.decision);
-    const plan = decideLine(pkg.takePlan, String(lineId).slice(0, 60), decision);
-    const v = addVersion(db, id, { ...pkg, takePlan: plan }, { createdBy: 'owner', note: `Takes: a line ${decision === 'leave' ? 'left out' : 'waits for a take'}`, actor: 'owner' });
-    recordDecision(db, id, 'takes.line', { decision: decision ?? 'wait', role: pkg.scenes.find((s) => lineId.startsWith(`${s.id}:`))?.role ?? null });
-    ok(res, { versionNo: v.version_no, line: plan.lines.find((l) => l.id === lineId) });
+    const lid = String(lineId).slice(0, 60);
+    const plan = decideLine(pkg.takePlan, lid, decision);
+    const line = plan.lines.find((l) => l.id === lid);
+    if (plan === pkg.takePlan) return ok(res, { versionNo: currentVersion(db, id).version_no, line, unchanged: true });
+    const was = pkg.takePlan.lines.find((l) => l.id === lid);
+    // As a value for his decisions: a line no take holds counts as left out ('leave') whichever word left it out.
+    const what = line.status === 'dropped' ? 'drop' : was.status === 'dropped' ? 'back' : line.decision ? 'leave' : 'wait';
+    const at = pkg.scenes.findIndex((s) => s.id === line.sceneId);
+    const k = plan.lines.filter((l) => l.sceneId === line.sceneId).indexOf(line) + 1;
+    const words = { drop: 'left out', leave: 'left out', back: 'put back', wait: 'waits for a take' };
+    const v = addVersion(db, id, { ...pkg, takePlan: plan }, { createdBy: 'owner', note: `Takes: point ${at + 1}, line ${k} ${words[what]}`, actor: 'owner' });
+    recordDecision(db, id, 'takes.line', { decision: what, inTake: line.status !== 'missing', role: pkg.scenes[at]?.role ?? null });
+    ok(res, { versionNo: v.version_no, line });
+  });
+
+  // His pauses for this video's join, over his face and over B-roll (lines engine): x0.6 to x1.4 each, or back to the
+  // video's own (null).
+  router.put('/api/content/:id/takes/pauses', async (req, res, { id }) => {
+    const b = await readJson(req);
+    const pkg = editablePackage(db, id);
+    if (!pkg.takePlan) throw invalid('Plan the takes first');
+    const asked = pausesOf(b);
+    const merged = { ...pkg.takePlan.pauseScales, ...asked };
+    const pauseScales = Object.fromEntries(Object.entries(merged).filter(([, v]) => v !== null));
+    const { pauseScales: _old, ...rest } = pkg.takePlan;
+    const takePlan = Object.keys(pauseScales).length ? { ...rest, pauseScales } : rest;
+    const said = Object.entries(asked).map(([layout, scale]) => `${layout === 'face' ? 'over your face' : 'over B-roll'} ${scale === null ? 'as the video\'s own' : `x${scale}`}`).join(', ');
+    const v = addVersion(db, id, { ...pkg, takePlan }, { createdBy: 'owner', note: `Takes: pauses ${said}`, actor: 'owner' });
+    for (const [layout, scale] of Object.entries(asked)) recordDecision(db, id, 'takes.pauses', { layout, scale });
+    ok(res, { versionNo: v.version_no, pauses: pauseScalesOf(takePlan, getSettings()) });
   });
 
   // His pace for this video's join (lines engine): 1 (as recorded) to 1.05.

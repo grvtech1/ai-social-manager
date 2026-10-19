@@ -122,7 +122,7 @@ export async function runQc({ db, settings, contentId, log = () => {}, recheck =
   // The critic: the finished video itself, measured (sound, cuts, changes of picture, page cards, cover).
   // A clip joined line by line: its story is checked line by line against the script (and his decisions).
   const joined = pkg.presenter?.assetId ? parseJson(db.get('SELECT meta_json FROM assets WHERE id = ?', pkg.presenter.assetId)?.meta_json, {})?.joinedFrom ?? null : null;
-  const story = joined?.engine === 'lines' ? { scenes: pkg.scenes, joined, decisions: decisionsOf(pkg.takePlan) } : null;
+  const story = joined?.engine === 'lines' ? { scenes: pkg.scenes, joined, decisions: decisionsOf(pkg.takePlan, pkg.scenes) } : null;
   checks.push(...(await criticChecks({ render, timings: parseJson(render.timings_json, {}), story, log })));
   // A series name that promises a length ("30 Seconds", "Under a Minute") must be kept.
   const seriesName = pkg.topic.series;

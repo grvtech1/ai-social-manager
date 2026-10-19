@@ -39,12 +39,25 @@ test('the thread cap applies only inside withX264Threads, and follows awaits', a
   assert.deepEqual(capX264Threads(ENCODE), ENCODE, 'the cap does not leak out');
 });
 
+test('out of memory, as FFmpeg says it: a failed malloc, and a decoder or thread that could not start (19 Oct); not other errors', async () => {
+  const { isOutOfMemory } = await import('../src/media/ffmpeg.js');
+  assert.ok(isOutOfMemory('x264 [error]: malloc of size 6904640 failed'));
+  assert.ok(isOutOfMemory('[dec:h264 @ 0000] Error while opening decoder: Resource temporarily unavailable'));
+  assert.ok(isOutOfMemory('pthread_create failed: Resource temporarily unavailable'));
+  assert.ok(isOutOfMemory('Cannot allocate memory'));
+  assert.ok(!isOutOfMemory('a.mp4: Invalid data found when processing input'));
+  assert.ok(!isOutOfMemory('Resource temporarily unavailable'), 'a bare EAGAIN (a busy device) is not memory');
+});
+
 test('the thread cap leaves set threads, other codecs and copies alone, and covers every x264 output', () => {
   withX264Threads(2, () => {
     const own = ['-i', 'a', '-c:v', 'libx264', '-threads', '6', 'o.mp4'];
     assert.deepEqual(capX264Threads(own), own);
     const copy = ['-i', 'a', '-c', 'copy', 'o.mp4'];
     assert.deepEqual(capX264Threads(copy), copy);
+    // A decoder's own -threads (before its -i) is not the encoder's: x264 is still capped.
+    const decoders = ['-threads', '2', '-i', 'a', '-threads', '2', '-i', 'b', '-c:v', 'libx264', 'o.mp4'];
+    assert.deepEqual(capX264Threads(decoders), ['-threads', '2', '-i', 'a', '-threads', '2', '-i', 'b', '-c:v', 'libx264', '-threads', '2', 'o.mp4']);
     const two = ['-i', 'a', '-map', '0', '-c:v', 'libx264', 'p.mp4', '-map', '1', '-vcodec', 'libx264', 'm.mp4'];
     assert.deepEqual(capX264Threads(two), ['-i', 'a', '-map', '0', '-c:v', 'libx264', '-threads', '2', 'p.mp4', '-map', '1', '-vcodec', 'libx264', '-threads', '2', 'm.mp4']);
   });

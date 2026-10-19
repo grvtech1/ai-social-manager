@@ -64,6 +64,19 @@ test('cut 104: every word of every kept line keeps its sound', () => {
   assert.deepEqual(lost, []);
 });
 
+test('cut 104: the last line ends with all of "ko" and its decay, and none of "chalo" (19 Oct, end to end on his takes)', () => {
+  const { kept, levels } = cutAll();
+  const T3 = 'VID_20261017_094749011';
+  const gate = speechGate(levels[T3]);
+  // On the take's clock: "ko" rings to 37.17 s, decays below the gate at 37.22 s, quiet to 37.28 s; "chalo" 37.29 s.
+  // The transcript's edge (37.19 s) cut it inside the decay; the sound now decides.
+  const frame = (t) => Math.floor(t * FPS);
+  assert.ok(kept[T3].has(frame(37.21)), 'the decay of "ko" is kept');
+  const lastKept = Math.max(...[...kept[T3]].filter((f) => f < frame(38)));
+  assert.ok((lastKept + 1) / FPS <= 37.3 + 1e-9, `the cut is before "chalo" sounds: last kept frame ends ${((lastKept + 1) / FPS).toFixed(3)} s`);
+  assert.ok(levels[T3][Math.round(37.24 * 100)] < gate, 'the fixture holds the quiet the cut lands in');
+});
+
 test('cut 104: the stumble, the slip, the afterthought and the hidden hesitations are out; the length is the hand edit\'s', () => {
   const { kept, cuts, levels } = cutAll();
   const T1 = 'VID_20261017_094330507';

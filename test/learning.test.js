@@ -188,9 +188,19 @@ test('privacy: his words never reach a prompt or a cloud bundle', async () => {
     const lines = editPreferences(db);
     assert.ok(lines.includes(RULES['cuts.clean'].text), 'confirmed rules reach the prompts as their own sentences');
     assert.ok(!lines.join(' ').includes('mera-niji-shabd'), 'his words do not');
+    // A chat change keeps his words as the version's note ("Chat: ..."), and a state change can repeat it as the
+    // video's reason: neither goes with the render to the cloud (19 Oct, security review).
+    const { addVersion, currentVersion } = await import('../src/content/store.js');
+    addVersion(db, a.id, currentVersion(db, a.id).package, { createdBy: 'owner', note: 'Chat: giraffe-77 wali line hata do' });
+    db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', 'Chat: giraffe-77 wali line hata do', a.id);
     const { buildCloudBundle } = await import('../src/cloud/bundle.js');
     await buildCloudBundle({ db, settings, contentIds: [a.id], dir });
-    assert.ok(!fs.readFileSync(path.join(dir, 'job.json'), 'utf8').includes('mera-niji-shabd'), 'nor the cloud job');
+    const job = fs.readFileSync(path.join(dir, 'job.json'), 'utf8');
+    assert.ok(!job.includes('mera-niji-shabd'), 'nor the cloud job');
+    assert.ok(!job.includes('giraffe-77'), 'nor a chat change\'s note');
+    const sent = JSON.parse(job).jobs[0];
+    assert.deepEqual([sent.version.change_note, sent.item.state_reason], [null, null]);
+    assert.equal(sent.item.title, db.get('SELECT title FROM content_items WHERE id = ?', a.id).title, 'what the render reads stays');
   } finally {
     db.close();
     fs.rmSync(dir, { recursive: true, force: true });

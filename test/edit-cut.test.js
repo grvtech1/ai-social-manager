@@ -83,6 +83,21 @@ test('cut: sound in a gap nobody transcribed is a hesitation and goes, even in a
   assert.ok(!covers(r2.segments, 1.53, 1.61), JSON.stringify(r2.segments));
 });
 
+test('cut: a word he draws out ("ki…", 104) is his word, never chopped; a filler held on past it still goes (19 Oct)', () => {
+  // "rules ye the, ki… [1.5 s] account": the transcript gives "ki" 40 ms; his voice holds it 0.42 s, then fades.
+  const words = [w('rules', 0.5, 0.9), w('ki', 1.0, 1.04), w('account', 3.05, 3.35), w('nahi', 3.4, 3.6)];
+  const lv = levelsOf(5, [[0.5, 0.9, -22], [1.0, 1.42, -26], [1.42, 1.5, -30, -60], [3.05, 3.6, -22]]);
+  const r = cutPiece(piece(words), words, lv, { gate: GATE, modeOf: () => 'broll' });
+  const kiEnds = r.segments.find((s) => s.in <= 1.0 && s.out > 1.0)?.out;
+  assert.ok(kiEnds >= 1.44, `"ki…" kept as he said it, to its fade: ${JSON.stringify(r.segments)}`);
+  assert.equal(r.hesitations, 0, 'no hesitation in it');
+  assert.ok(r.segments.at(-1).in > 2.6, `the 1.5 s silence after it is still shortened: ${JSON.stringify(r.segments)}`);
+  // Held on far past the word (1.2 s of "kiiiii"): that is a hesitation, and goes.
+  const held = levelsOf(5, [[0.5, 0.9, -22], [1.0, 2.25, -26], [3.05, 3.6, -22]]);
+  const h = cutPiece(piece(words), words, held, { gate: GATE, modeOf: () => 'broll' });
+  assert.ok(h.hesitations >= 1 && !covers(h.segments, 1.8, 2.2), JSON.stringify(h.segments));
+});
+
 test('cut: a word stretched over a hesitation keeps only its own sound, inside, first or last in the piece', () => {
   // Inside: "hua" 1.0–3.8 per the transcript; he said it at 1.0–1.3, an "mmm" at 2.0–2.4, "to" from 3.85.
   const words = [w('kyun', 0.6, 0.95), w('hua', 1.0, 3.8), w('to', 3.85, 4.0), w('ab', 4.05, 4.3)];
@@ -148,6 +163,28 @@ test('cut: a slip\'s short first word goes with it; a piece never ends inside th
   const lv2 = levelsOf(5, [[1.0, 1.45, -20], [3.25, 3.9, -20]]);
   const r2 = cutPiece({ start: 1.0, end: 3.4, cutouts: [] }, words2, lv2, { gate: GATE });
   assert.ok(r2.segments.at(-1).out < 1.8, `ends after "hai": ${JSON.stringify(r2.segments)}`);
+});
+
+test('cut: where his word still sounds at the next word\'s transcribed start, its sound decides (104 "AI ko. Chalo", 19 Oct)', () => {
+  // The transcript ends "ko" at 1.18 and starts "chalo" at 1.20 (stretched over a second of quiet); "ko" rings on to
+  // 1.30, decays below the gate by 1.33, quiet to 1.36, then a quick "chalo", silence, "thank you".
+  const words = [w('hai', 0.6, 0.8), w('AI', 0.85, 1.0), w('ko', 1.06, 1.18), w('chalo', 1.2, 2.34), w('thank', 2.45, 2.6), w('you', 2.62, 2.75)];
+  const lv = levelsOf(4, [[0.6, 1.3, -22], [1.3, 1.34, -30, -62], [1.36, 1.5, -24], [2.6, 2.75, -22]]);
+  const r = cutPiece({ start: 0.6, end: 1.18, cutouts: [] }, words, lv, { gate: GATE });
+  const end = r.segments.at(-1).out;
+  assert.ok(end >= 1.32 && end < 1.36, `"ko" whole with its decay, "chalo" out: ends ${end}`);
+  const [framed] = onFrames(r.segments, { levels: lv, gate: GATE }).slice(-1);
+  assert.ok(framed.out < 1.37, `on frames, still not into "chalo": ${framed.out}`);
+  // Said in one breath (no quiet within the time "ko" needs): the transcript's edge stands.
+  const tight = cutPiece({ start: 0.6, end: 1.18, cutouts: [] }, words, levelsOf(4, [[0.6, 1.5, -22], [2.6, 2.75, -22]]), { gate: GATE });
+  assert.ok(tight.segments.at(-1).out <= 1.2, `no quiet to find: cut at the transcript's edge (${tight.segments.at(-1).out})`);
+  // "ko" stopped inside its own span and the next word began early: the sound at the edge is that word's.
+  const early = cutPiece({ start: 0.6, end: 1.18, cutouts: [] }, words, levelsOf(4, [[0.6, 1.12, -22], [1.17, 1.5, -24]]), { gate: GATE });
+  assert.ok(early.segments.at(-1).out <= 1.19, `the next word is never followed into (${early.segments.at(-1).out})`);
+  // The same at a piece's start: the word before, as transcribed, ends inside his first word's sound.
+  const first = [w('chalo', 0.2, 1.06), w('AI', 1.1, 1.3), w('ko', 1.35, 1.5)];
+  const s = cutPiece({ start: 1.1, end: 1.5, cutouts: [] }, first, levelsOf(3, [[0.2, 0.4, -24], [0.98, 1.5, -22]]), { gate: GATE });
+  assert.ok(s.segments[0].in <= 0.98 && s.segments[0].in >= 0.9, `"AI" from its own first sound: starts ${s.segments[0].in}`);
 });
 
 test('cut: a breath after his last word is not the word', () => {

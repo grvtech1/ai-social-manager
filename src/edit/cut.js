@@ -23,10 +23,17 @@ const ROOM_MAX = 1.0; // s: how far the quiet after a piece is measured
 const APART = 10; // windows: extra sound this far from a word's own sound is not part of it
 const LONG_EXTRA = 0.5; // s: inside a line, extra sound this long is cut even when it runs into the next word
 
-/** The pause rules with the kept pauses (and what counts as long) scaled by `k` (0.6–1.4): his learned pauses. */
+/**
+ * The pause rules with the kept pauses (and what counts as long) scaled (0.6–1.4): his learned pauses. `k` is one
+ * number for both layouts, or { face, broll } each on its own (a layout not named stays at 1).
+ */
 export function scaledRules(k = 1) {
-  const s = Math.min(1.4, Math.max(0.6, Number(k) || 1));
-  return Object.fromEntries(Object.entries(RULES).map(([mode, r]) => [mode, { long: r.long * s, keep: r.keep * s, fillGap: r.fillGap }]));
+  const clamp = (x) => Math.min(1.4, Math.max(0.6, Number(x) || 1));
+  const scaleOf = (mode) => clamp(k !== null && typeof k === 'object' ? k[mode] : k);
+  return Object.fromEntries(Object.entries(RULES).map(([mode, r]) => {
+    const s = scaleOf(mode);
+    return [mode, { long: r.long * s, keep: r.keep * s, fillGap: r.fillGap }];
+  }));
 }
 
 /** The level above which a 10 ms window is speech: 22 dB under his voice (104: −46 dB), and over the room's quiet. */
@@ -82,6 +89,52 @@ function quietestIn(levels, i0, i1) {
 
 const idx = (t) => Math.round(t / HOP);
 const round3 = (x) => Math.round(x * 1000) / 1000;
+
+const DIP = 3; // windows: quiet this long after (before) his word is where its own sound ends (starts)
+const DRAWL = 0.6; // s: how long past its transcribed end a word's own sound may ring on unbroken (a drawn-out "ki…")
+const SLACK = 0.1; // s: beyond the time a word needs (expectedOf), its own sound is not followed
+
+/** Whether the levels run unbroken (no quiet of 2 windows or more) between two indexes. */
+function unbroken(levels, gate, i0, i1) {
+  let quiet = 0;
+  for (let i = Math.max(0, i0); i < Math.min(levels.length, i1); i += 1) {
+    quiet = levels[i] < gate ? quiet + 1 : 0;
+    if (quiet >= 2) return false;
+  }
+  return true;
+}
+
+/**
+ * Where his last word's own sound ends when the next word, as transcribed, starts while it is still sounding: the
+ * recogniser often puts a boundary early (104: "AI ko. Chalo" — "chalo" written into the vowel of "ko", which rang on
+ * to a 60 ms quiet; cut at the transcript, "ko" lost its end as review 102's did). From `wall` his sound is followed
+ * while it runs on (never past `reach`, the time the word itself needs); after the first quiet of DIP windows the piece
+ * may run on to just before the next sound, never into it. `from`: the middle of his word (its start may be a stop
+ * consonant's quiet). null: no change — quiet already at the wall, a gap between the middle of his word and the wall
+ * (the sound there is the next word), or no quiet in reach (the words run together).
+ */
+function soundEndAfter(levels, gate, from, wall, reach) {
+  const w = idx(wall);
+  const stop = Math.min(levels.length, idx(reach));
+  if (w >= stop || !(levels[w] >= gate) || !unbroken(levels, gate, idx(from), w)) return null;
+  let i = w;
+  while (i < stop && levels[i] >= gate) i += 1;
+  let q = 0;
+  while (i + q < levels.length && q < ROOM_MAX / HOP && levels[i + q] < gate) q += 1;
+  return i < stop && q >= DIP ? (i + q) * HOP : null;
+}
+
+/** The same at a piece's start: where his first word's own sound starts when the word before, as transcribed, ends inside it. */
+function soundStartBefore(levels, gate, from, wall, reach) {
+  const w = idx(wall);
+  const stop = Math.max(0, idx(reach));
+  if (w <= stop || !(levels[w] >= gate) || !unbroken(levels, gate, w, idx(from))) return null;
+  let i = w;
+  while (i > stop && levels[i - 1] >= gate) i -= 1;
+  let q = 0;
+  while (i - q - 1 >= 0 && q < ROOM_MAX / HOP && levels[i - q - 1] < gate) q += 1;
+  return i > stop && q >= DIP ? i * HOP : null;
+}
 const overlap = (r, t0, t1) => Math.max(0, Math.min(r[1] * HOP, t1) - Math.max(r[0] * HOP, t0));
 /** The sound run that is a word's (the most of its span), or null. */
 const runOfWord = (runs, w) => (w ? runs.reduce((best, r) => (overlap(r, w.s, w.e) > (best ? overlap(best, w.s, w.e) : 0) ? r : best), null) : null);
@@ -206,11 +259,16 @@ export function cutPiece(piece, words, levels, { lines = [], modeOf = () => 'fac
   const inPiece = words.slice(k0, k1 + 1);
   const first = inPiece[0];
   const last = inPiece[inPiece.length - 1];
-  // Never reach into the words around the piece (a false start just before, a retake just after).
+  // Never reach into the words around the piece (a false start just before, a retake just after) — but where his own
+  // word still sounds at their transcribed edge, its sound decides (soundEndAfter / soundStartBefore).
   const before = words[k0 - 1];
   const after = words[k1 + 1];
-  const a = Math.max(0, Math.floor(Math.max(piece.start - 0.4, before ? Math.min(before.e + 0.05, (before.e + first.s) / 2) : 0) / HOP));
-  const limit = after ? Math.max(after.s - 0.05, (last.e + after.s) / 2) : Infinity;
+  const wallStart = before ? Math.min(before.e + 0.05, (before.e + first.s) / 2) : 0;
+  const wallEnd = after ? Math.max(after.s - 0.05, (last.e + after.s) / 2) : Infinity;
+  const startsAt = before ? soundStartBefore(levels, gate, (first.s + first.e) / 2, wallStart, Math.max(before.s, Math.min(wallStart, first.e - expectedOf(first) - SLACK))) : null;
+  const endsAt = after ? soundEndAfter(levels, gate, (last.s + last.e) / 2, wallEnd, Math.min(after.e, Math.max(wallEnd, last.s + expectedOf(last) + SLACK))) : null;
+  const a = Math.max(0, Math.floor(Math.max(piece.start - 0.4, startsAt !== null ? Math.min(wallStart, startsAt - HOP) : wallStart) / HOP));
+  const limit = endsAt !== null ? Math.max(wallEnd, endsAt - HOP) : wallEnd;
   const b = Math.min(n, Math.ceil(Math.min(piece.end + 0.6, limit) / HOP));
   if (b - a < 2) return asFound('the piece is too short to measure: kept as found');
   const raw = new Uint8Array(n);
@@ -220,14 +278,16 @@ export function cutPiece(piece, words, levels, { lines = [], modeOf = () => 'fac
   const hesitant = []; // [i0, i1): sound taken out as a hesitation; the pause there is always shortened
   const drop = (r0, r1) => { if (r1 > r0) { speech.fill(0, r0, r1); hesitant.push([r0, r1]); } };
   // A gap between two of his words that still has sound in it: a hesitation nobody wrote. It starts where the word
-  // before really stops (the recogniser often ends a word early) and ends where the next really starts.
+  // before really stops (the recogniser often ends a word early, and he draws some out: 104's "ki…" rang 0.42 s past
+  // its 40 ms of transcript — his word, kept whole as in the edit he approved, never chopped mid-sound) and ends
+  // where the next really starts. Sound held on longer than DRAWL past the word is a hesitation.
   const runsAll = runsOf(speech, a, b);
   let hesitations = 0;
   for (let k = 1; k < inPiece.length; k += 1) {
     const p = inPiece[k - 1];
     const q = inPiece[k];
     if (q.s - p.e < ruleAt(p.e).fillGap) continue;
-    const pr = runsAll.find((r) => r[0] * HOP <= p.e && r[1] * HOP > p.e && r[1] * HOP <= p.e + 0.25);
+    const pr = runsAll.find((r) => r[0] * HOP <= p.e && r[1] * HOP > p.e && r[1] * HOP <= p.e + DRAWL);
     const qr = runsAll.find((r) => r[0] * HOP < q.s && r[1] * HOP >= q.s && r[0] * HOP >= q.s - 0.25);
     const i0 = Math.max(idx(p.e + 0.03), pr ? pr[1] : 0);
     const i1 = Math.min(idx(q.s - 0.03), qr ? qr[0] : Infinity);
@@ -259,7 +319,7 @@ export function cutPiece(piece, words, levels, { lines = [], modeOf = () => 'fac
     cuts.push({ start: round3(at.q0 * HOP), end: round3(at.q1 * HOP), text: at.alt ? c.alt.text ?? c.text : c.text, why: c.why });
   }
   // Start: his first sound; end: his last word's own sound (a later breath or click is not the word), then its decay.
-  const s0 = runsOf(speech, Math.max(a, idx(first.s - 0.25)), b)[0]?.[0];
+  const s0 = runsOf(speech, startsAt !== null ? a : Math.max(a, idx(first.s - 0.25)), b)[0]?.[0];
   const intoNext = ([, r1]) => after && r1 >= b && after.s - r1 * HOP < 0.35;
   const near = runsOf(speech, Math.max(a, idx(last.s - 0.05)), Math.min(b, idx(last.e + 0.3))).filter(([r0]) => r0 * HOP <= last.e + 0.1);
   const own = near.length > 1 ? near.filter((r) => !intoNext(r)) : near;

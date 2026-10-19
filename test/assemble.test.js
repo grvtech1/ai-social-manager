@@ -14,7 +14,7 @@ import { lookDiff, measureTakeLook } from '../src/media/take-measure.js';
 test('joinArgs: one exact seek per part, fades at both ends, tone-mapping only for an HDR take, silence for a mute one', () => {
   const facts = { 'a.mp4': { hdr: false, audio: true }, 'b.mov': { hdr: true, audio: true }, 'c.mp4': { hdr: false, audio: false } };
   const args = joinArgs([{ file: 'a.mp4', in: 1.5, out: 3 }, { file: 'b.mov', in: 0, out: 2 }, { file: 'c.mp4', in: 4, out: 5 }], facts, 'out.mp4');
-  assert.deepEqual(args.slice(0, 6), ['-ss', '1.500', '-t', '1.500', '-i', 'a.mp4']);
+  assert.deepEqual(args.slice(0, 8), ['-threads', '2', '-ss', '1.500', '-t', '1.500', '-i', 'a.mp4'], 'each decoder on two threads: a dozen open at once stay light');
   const graph = args[args.indexOf('-filter_complex') + 1];
   assert.equal((graph.match(/zscale=t=linear/g) ?? []).length, 1, 'only the HDR take');
   assert.match(graph, /\[1:v\]setpts=PTS-STARTPTS,zscale=t=linear/);
@@ -24,7 +24,7 @@ test('joinArgs: one exact seek per part, fades at both ends, tone-mapping only f
   assert.equal(args.at(-1), 'out.mp4');
   // A part that is not whole frames long is cut to whole frames, sound and picture alike.
   const odd = joinArgs([{ file: 'a.mp4', in: 1, out: 2.51 }], facts, 'o.mp4');
-  assert.equal(odd[3], '1.500');
+  assert.equal(odd[5], '1.500');
   assert.match(odd[odd.indexOf('-filter_complex') + 1], /apad=whole_dur=1\.500,atrim=0:1\.500/);
 });
 
@@ -132,7 +132,7 @@ test('joinTakes: a take the phone exposed brighter and warmer, and recorded quie
 test('joinArgs at his faster pace: picture retimed and held to exact frames, sound sped up without its pitch; a batch keeps its sound lossless', () => {
   const facts = { 'a.mp4': { hdr: false, audio: true } };
   const args = joinArgs([{ file: 'a.mp4', in: 1, out: 2, f0: 30, f1: 60, frames: 29 }], facts, 'o.mkv', { speed: 1.03, batch: true });
-  assert.deepEqual(args.slice(0, 6), ['-ss', '1.000', '-t', '1.000', '-i', 'a.mp4'], 'the source part is read whole');
+  assert.deepEqual(args.slice(2, 8), ['-ss', '1.000', '-t', '1.000', '-i', 'a.mp4'], 'the source part is read whole');
   const graph = args[args.indexOf('-filter_complex') + 1];
   assert.match(graph, /\[0:v\]setpts=\(PTS-STARTPTS\)\/1\.03,/);
   assert.match(graph, /fps=30,tpad=stop_mode=clone:stop=2,trim=end_frame=29,setpts=PTS-STARTPTS/);
@@ -170,6 +170,42 @@ test('joinTakes in batches: many parts joined a few at a time, the length exactl
     const fi = await probe(fast);
     assert.ok(Math.abs(Number(fi.format.duration) - fastFrames / 30) < 0.08, `fast ${fi.format.duration} vs ${fastFrames / 30}`);
     assert.deepEqual(fs.readdirSync(dir).sort(), ['a.mp4', 'fast.mp4', 'joined.mp4'], 'no batch files left behind');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('joinTakes out of memory (19 Oct, his real 1080x1920 takes: a decoder could not start): fewer parts per FFmpeg, down to one, same clip', { skip: !ffmpegVersion() && 'FFmpeg not installed' }, async () => {
+  fs.mkdirSync(paths.tmp, { recursive: true });
+  const dir = fs.mkdtempSync(path.join(paths.tmp, 'oom-test-'));
+  try {
+    const a = path.join(dir, 'a.mp4');
+    await take(a, 'blue', 4);
+    const parts = [[0, 15], [20, 40], [45, 60], [70, 90], [95, 110]].map(([f0, f1]) => ({ file: a, in: f0 / 30, out: f1 / 30, f0, f1 }));
+    // This PC "has memory" for one decoder per FFmpeg only.
+    const tried = [];
+    const run = (args, opts) => {
+      const inputs = args.filter((x) => x === '-i').length;
+      tried.push(inputs);
+      if (inputs > 1) {
+        const err = new Error('ffmpeg.exe exited: Error while opening decoder: Resource temporarily unavailable');
+        err.outOfMemory = true;
+        return Promise.reject(err);
+      }
+      return ffmpeg(args, opts);
+    };
+    const warned = [];
+    const out = path.join(dir, 'joined.mp4');
+    const r = await joinTakes({ segments: parts, out, preset: 'ultrafast', run, log: (m) => warned.push(m) });
+    assert.equal(r.batches, 5, 'one part per FFmpeg in the end');
+    assert.deepEqual(tried.slice(0, 3), [5, 2, 1], 'all five at once, then two at a time, then one: never the same try twice');
+    assert.ok(warned.some((m) => /ran out of memory with 5 parts at once: trying 2/.test(m)) && warned.some((m) => /with 2 parts at once: trying 1/.test(m)), warned.join(' | '));
+    const frames = parts.reduce((t, p) => t + p.f1 - p.f0, 0);
+    assert.ok(Math.abs(Number((await probe(out)).format.duration) - frames / 30) < 0.08);
+    assert.deepEqual(fs.readdirSync(dir).sort(), ['a.mp4', 'joined.mp4'], 'nothing left behind by the failed tries');
+    // Anything else is not retried: it is a real error.
+    const bad = () => Promise.reject(new Error('Invalid data found when processing input'));
+    await assert.rejects(joinTakes({ segments: parts, out: path.join(dir, 'x.mp4'), preset: 'ultrafast', run: bad }), /Invalid data/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

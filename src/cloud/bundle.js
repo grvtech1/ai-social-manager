@@ -79,12 +79,15 @@ function codeHash(root, files) {
 
 /**
  * A version as the cloud render gets it: without the takes plan (it holds how his eyes were in each
- * take, and the render does not use it).
+ * take, and the render does not use it) or its change note (a chat change keeps his own words there).
  */
 export function versionForCloud(version) {
   const { takePlan: _plan, ...pkg } = parseJson(version.package_json, {});
-  return { ...version, package_json: JSON.stringify(pkg) };
+  return { ...version, change_note: null, package_json: JSON.stringify(pkg) };
 }
+
+/** A video's row as the cloud render gets it: without the reason for its state (it can repeat a chat change's note). */
+export const itemForCloud = (item) => ({ ...item, state_reason: null });
 
 /**
  * An asset's notes as the cloud render gets them: without his face through a take (`takeFace`) or
@@ -128,7 +131,7 @@ export async function buildCloudBundle({ db, settings, contentIds, dir, batchId 
       // Your original file names stay here; the import puts them back into the render's records.
       return { ...a, path: name, original_name: `${a.id}${ext}`, meta_json: metaForCloud(a.meta_json) };
     });
-    jobs.push({ contentId, versionId: version.id, item, version: versionForCloud(version), assets });
+    jobs.push({ contentId, versionId: version.id, item: itemForCloud(item), version: versionForCloud(version), assets });
   }
 
   const code = CODE.flatMap((rel) => walkFiles(root, rel)).sort();

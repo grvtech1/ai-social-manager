@@ -2,8 +2,9 @@
 // a throw-away app server and data folder, a four-point script and one take (a real file whose sound is a tone where
 // each word is said) that says the first point, half of the second (with a slip) and the third, never the fourth.
 // Then: the takes chosen line by line; kept lines and players shown; the missing line and the empty point shown and
-// the join held; "Leave it out" on the missing line; the empty point taken out of the script; the pace set; the
-// join run; the last join's report.
+// the join held; "Leave it out" on the missing line; the empty point taken out of the script; a line in a take left
+// out (shown as his, still playable) and put back, a point's only line without the button; the pace and the B-roll
+// pauses set; the join run; the last join's report.
 // Run from PowerShell (Edge's pipe closes when started from Git Bash):
 //   node scripts/smoke/story-ui.mjs
 // Prints JSON { seen, errors } and exits 1 on a failure.
@@ -33,7 +34,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let browser = null;
 const errors = [];
 const seen = {};
-const LINES = ['Claude ne police ko ek fake tip bhej di.', 'July 18 ko test mein ye hua. Aur kisi ko pata nahi chala.', 'Ye abhi ka case hai.', 'Comment mein batao aap kya karte ho.'];
+const LINES = ['Claude ne police ko ek fake tip bhej di.', 'July 18 ko test mein ye hua. Aur kisi ko pata nahi chala.', 'Ye abhi ka case hai. Police ne maana.', 'Comment mein batao aap kya karte ho.'];
 const said = (text, t0) => text.replace(/[.,]/g, '').split(' ').map((w, i) => ({ text: w, start: Math.round((t0 + i * 0.42) * 1000) / 1000, end: Math.round((t0 + i * 0.42 + 0.3) * 1000) / 1000 }));
 try {
   for (let i = 0; i < 80; i += 1) {
@@ -56,9 +57,9 @@ try {
   const words = [...said(LINES[0], 0.4), ...said('July 18 ko test test mein ye hua.', 5), ...said(LINES[2], 9.5)];
   const file = path.join(uploads, `${newId('ast')}.mp4`);
   const on = words.map((w) => `between(t,${w.start},${w.end})`).join('+');
-  await ffmpeg(['-f', 'lavfi', '-i', 'color=c=gray:s=360x640:r=30:d=13', '-f', 'lavfi', '-i', `aevalsrc='0.4*sin(2*PI*220*t)*(${on})':s=48000:d=13`, '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', '-shortest', file]);
+  await ffmpeg(['-f', 'lavfi', '-i', 'color=c=gray:s=360x640:r=30:d=15', '-f', 'lavfi', '-i', `aevalsrc='0.4*sin(2*PI*220*t)*(${on})':s=48000:d=15`, '-pix_fmt', 'yuv420p', '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', '-shortest', file]);
   db.run("INSERT INTO assets (id, kind, path, original_name, sha256, origin, usage_rights, platforms_allowed_json, voice_consent, content_id, created_at, meta_json) VALUES (?, 'take_video', ?, 'take-A.mp4', 'x', 'user_upload', 'owned', '[]', 1, ?, ?, ?)",
-    newId('ast'), file, item.id, nowIso(), JSON.stringify({ transcript: { source: 'test', method: 'asr', clock: 'file', words }, takeLook: { look: null, clipped: false, lufs: -20, seconds: 13, offset: 0 } }));
+    newId('ast'), file, item.id, nowIso(), JSON.stringify({ transcript: { source: 'test', method: 'asr', clock: 'file', words }, takeLook: { look: null, clipped: false, lufs: -20, seconds: 15, offset: 0 } }));
   db.raw.close();
 
   browser = await launchBrowser({ width: 1300, height: 1000 });
@@ -110,16 +111,30 @@ try {
   await waitFor(`!document.querySelector('[data-remove-point="cta"]') && !!document.querySelector('[data-takes] .story')`, 30000);
   seen.pointRemoved = await js(`document.querySelectorAll('[data-takes] .story .sb-point').length`);
   seen.joinReady = await js(`!document.querySelector('[data-run="join"]').disabled`);
-  // His pace for this video.
+  // A line in a take (point 3 has two): left out, shown as his, then put back. A point's only line has no button.
+  seen.onlyLineHasNoLeave = await js(`!document.querySelector('[data-line="hook:1"][data-decide="leave"]')`);
+  await js(`document.querySelector('[data-line="case:2"][data-decide="leave"]').click()`);
+  await waitFor(`!!document.querySelector('[data-line="case:2"][data-decide=""]')`);
+  seen.droppedShown = await js(`[...document.querySelectorAll('[data-takes] .story-line')].some((li) => li.textContent.includes('Police ne maana') && li.textContent.includes('left out (your OK)') && !!li.querySelector('video.take-play'))`);
+  seen.droppedCount = await js(`/1 left out by you/.test(document.querySelector('[data-takes] .story')?.textContent ?? '')`);
+  await js(`document.querySelector('[data-line="case:2"][data-decide=""]').click()`);
+  await waitFor(`!!document.querySelector('[data-line="case:2"][data-decide="leave"]')`);
+  seen.putBack = true;
+  // His pace, and his pauses over B-roll, for this video.
   await js(`(() => { const s = document.querySelector('[data-pace]'); s.value = '1.03'; s.dispatchEvent(new Event('change')); })()`);
   await sleep(1200);
+  await js(`(() => { const s = document.querySelector('[data-pauses="broll"]'); s.value = '0.9'; s.dispatchEvent(new Event('change')); })()`);
+  await sleep(1200);
+  seen.pauses = await js(`fetch('/api/content/${item.id}/takes').then((r) => r.json()).then((j) => j.data.pauses)`);
   await js(`document.querySelector('[data-run="join"]').click()`);
   await waitFor(`[...document.querySelectorAll('[data-takes] .badge.good')].some((b) => b.textContent === 'joined') || /Joining the takes failed/.test(document.querySelector('[data-takes]')?.textContent ?? '')`, 240000);
   seen.joinError = await js(`[...document.querySelectorAll('[data-takes] .alert.danger')].map((a) => a.textContent.trim()).join(' | ') || null`);
   seen.joined = await js(`[...document.querySelectorAll('[data-takes] .badge.good')].some((b) => b.textContent === 'joined')`);
   seen.report = await js(`[...document.querySelectorAll('[data-takes] .help')].map((p) => p.textContent.trim()).find((t) => t.startsWith('Last join:')) ?? null`);
   console.log(JSON.stringify({ seen, errors }, null, 1));
-  const ok = seen.kept >= 3 && seen.missing >= 2 && seen.emptyPoint && seen.joinHeld && seen.joinStillHeld && seen.pointRemoved === 3 && seen.joinReady && seen.joined && /1\.03x/.test(seen.report ?? '') && !errors.length;
+  const ok = seen.kept >= 3 && seen.missing >= 2 && seen.emptyPoint && seen.joinHeld && seen.joinStillHeld && seen.pointRemoved === 3 && seen.joinReady
+    && seen.onlyLineHasNoLeave && seen.droppedShown && seen.droppedCount && seen.putBack && seen.pauses?.broll === 0.9 && seen.pauses?.face === 1
+    && seen.joined && /1\.03x/.test(seen.report ?? '') && !errors.length;
   if (!ok) process.exitCode = 1;
 } catch (err) {
   console.log(JSON.stringify({ failed: String(err.message), seen, errors }, null, 1));

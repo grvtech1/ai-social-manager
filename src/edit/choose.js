@@ -54,11 +54,13 @@ function altOf(run, t, words) {
 }
 
 /**
- * The plan: { lines: [{ id, sceneId, text, status: 'kept' | 'missing', take?, start?, end?, coverage?, why }],
+ * The plan: { lines: [{ id, sceneId, text, status: 'kept' | 'missing' | 'dropped', take?, start?, end?, coverage?, why }],
  * leftOut: [{ lineId, take, start, end, why }], pieces: [{ take, start, end, lineIds, cutouts: [{ start, end, text, why }] }] }.
- * lines: scriptLines(pkg); takes: [{ id, words: [{ t, s, e }] (tokens, in time order), exclude?: [{ from, to }] }].
+ * lines: scriptLines(pkg); takes: [{ id, words: [{ t, s, e }] (tokens, in time order), exclude?: [{ from, to }] }];
+ * drop: ids of lines he left out although a take holds them — never chosen ('dropped', with where its best telling
+ * is, to play it), so a piece around one is cut in two and its words are never joined.
  */
-export function chooseStory(lines, takes) {
+export function chooseStory(lines, takes, { drop = new Set() } = {}) {
   const wordsOf = new Map(takes.map((t) => [t.id, t.words]));
   const excluded = (take, s, e) => (take.exclude ?? []).some((x) => s < x.to && e > x.from);
   // Every telling of every line, with its score; a later telling of a line in the same take ranks as a retake.
@@ -71,7 +73,8 @@ export function chooseStory(lines, takes) {
     }
     return all.map((t) => ({ ...t, score: scoreOf(t, line, wordsOf.get(t.take)) }));
   });
-  const eligible = candidates.map((c) => c.filter((t) => t.coverage >= ELIGIBLE));
+  const usable = candidates.map((c) => c.filter((t) => t.coverage >= ELIGIBLE));
+  const eligible = usable.map((c, i) => (drop.has(lines[i].id) ? [] : c));
   // Best path over the lines: each line's telling score, plus a bonus for staying in one take in order.
   const link = (a, b) => {
     if (!a || !b || a.take !== b.take) return 0;
@@ -105,6 +108,9 @@ export function chooseStory(lines, takes) {
   }
   const planLines = lines.map((line, i) => {
     const t = chosen[i];
+    // His drop: where the line was said best stays known (to play it, and to put it back).
+    const best = drop.has(line.id) ? [...usable[i]].sort((a, b) => b.score - a.score)[0] : null;
+    if (best) return { id: line.id, sceneId: line.sceneId, text: line.text, status: 'dropped', take: best.take, start: best.start, end: best.end, coverage: best.coverage, why: 'left out by you' };
     if (!t) {
       // Half the line or more said somewhere is worth naming; a word or two in common is chance.
       const partial = [...candidates[i]].sort((a, b) => b.coverage - a.coverage).find((c) => c.coverage >= 0.5);
@@ -117,6 +123,7 @@ export function chooseStory(lines, takes) {
   // Words another kept line already uses are that line's ("Wahan pe ek" opens two lines): never a retake of this one.
   const usedBy = (t) => chosen.some((c, j) => c && c !== t && c.take === t.take && Math.min(c.end, t.end) - Math.max(c.start, t.start) > 0.5 * (t.end - t.start));
   lines.forEach((line, i) => {
+    if (drop.has(line.id)) return; // his own choice, shown on the line itself
     for (const t of candidates[i]) {
       if (t === chosen[i] || usedBy(t)) continue;
       const fuller = candidates[i].find((o) => o !== t && o.take === t.take && o.start > t.end && o.start - t.end <= FALSE_START_WINDOW && o.coverage > t.coverage);
@@ -154,10 +161,10 @@ export function chooseStory(lines, takes) {
 }
 
 /** chooseStory for takes given as transcripts: [{ id, words: [{ text, start, end }], exclude? }] (the app's saved words). */
-export function chooseStoryFromTranscripts(lines, takes, tokensOf) {
+export function chooseStoryFromTranscripts(lines, takes, tokensOf, opts = {}) {
   return chooseStory(lines, takes.map((take) => ({
     id: take.id,
     exclude: take.exclude ?? [],
     words: take.words.flatMap((w) => tokensOf(w.text).map((t) => ({ t, s: w.start, e: w.end }))),
-  })));
+  })), opts);
 }

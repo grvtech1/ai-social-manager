@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import { tokensOf } from '../src/edit/tokens.js';
 import { scriptLines } from '../src/edit/lines.js';
 import { chooseStory } from '../src/edit/choose.js';
-import { FPS } from '../src/edit/cut.js';
+import { FPS, scaledRules } from '../src/edit/cut.js';
 import { buildEdit, partFrames } from '../src/edit/plan.js';
 
 const FX = JSON.parse(fs.readFileSync(new URL('./fixtures/edit-104.json', import.meta.url), 'utf8'));
@@ -59,6 +59,24 @@ test('plan 104: at 1.05x the clip is that much shorter and every part keeps its 
   for (const l of fast.lines) assert.ok(l.end <= fast.seconds + 1e-6, `${l.id} ends inside the clip`);
   assert.equal(edit104({ speed: 1.3 }).edit.speed, 1.05, 'never faster than 1.05');
   assert.equal(edit104({ speed: 0.8 }).edit.speed, 1, 'never slower than as recorded');
+});
+
+test('pauses per layout: one number scales both; a face and a B-roll scale each move only their own pauses', () => {
+  assert.deepEqual(scaledRules(1.2), scaledRules({ face: 1.2, broll: 1.2 }));
+  const r = scaledRules({ face: 1.2, broll: 0.8 });
+  assert.ok(Math.abs(r.face.keep - 0.36) < 1e-9 && Math.abs(r.broll.keep - 0.176) < 1e-9, JSON.stringify(r));
+  const clamped = scaledRules({ broll: 3 });
+  assert.ok(Math.abs(clamped.broll.keep - 0.22 * 1.4) < 1e-9 && clamped.face.keep === 0.3, 'never past x1.4; a layout not named stays as it is');
+  // On 104's takes: B-roll pauses shorter shortens the clip; his face too, more still; x1 each is the plain plan.
+  const base = edit104().edit;
+  assert.equal(edit104({ pauseScale: { face: 1, broll: 1 } }).edit.seconds, base.seconds);
+  const broll = edit104({ pauseScale: { face: 1, broll: 0.6 } }).edit;
+  const face = edit104({ pauseScale: { face: 0.6, broll: 1 } }).edit;
+  const both = edit104({ pauseScale: 0.6 }).edit;
+  assert.ok(broll.seconds < base.seconds && face.seconds < base.seconds, `${broll.seconds} / ${face.seconds} vs ${base.seconds}`);
+  assert.ok(both.seconds < broll.seconds && both.seconds < face.seconds, `${both.seconds}`);
+  // Never a kept pause under 0.13 s (102's rushed 0.12 s), whatever the layouts' scales.
+  assert.ok(both.pieces.slice(0, -1).every((p) => p.gapAfter >= 0.13), JSON.stringify(both.pieces.map((p) => p.gapAfter)));
 });
 
 test('captions 104: every script word of every kept line, in his spelling, timed by what he was heard saying', async () => {

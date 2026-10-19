@@ -3,7 +3,7 @@
 // already has are accepted.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { decideLine, dropRuns, excludeRanges, paceOf, switchAttempt } from '../src/web/api-takes.js';
+import { decideLine, dropRuns, excludeRanges, paceOf, pausesOf, switchAttempt } from '../src/web/api-takes.js';
 
 const RUN_A = { start: 2.1, end: 3.4, text: 'maine khud dekha' };
 const RUN_B = { start: 4.0, end: 5.2, text: 'sach mein' };
@@ -45,15 +45,29 @@ const LINES_PLAN = {
   pieces: [], leftOut: [],
 };
 
-test('decideLine: only a line in no take takes a decision — left out, or back to waiting; a points plan is refused', () => {
+test('decideLine: a line no take holds left out or back to waiting; a line in a take dropped or put back, never a point\'s last; a points plan is refused', () => {
   const left = decideLine(LINES_PLAN, 'cta:1', 'leave');
   assert.equal(left.lines[1].decision, 'leave');
   assert.equal(LINES_PLAN.lines[1].decision, undefined, 'the plan itself is not changed');
   assert.equal('decision' in decideLine(left, 'cta:1', null).lines[1], false, 'waiting again: no decision kept');
-  assert.throws(() => decideLine(LINES_PLAN, 'hook:1', 'leave'), /only a line no take holds/);
+  assert.throws(() => decideLine(LINES_PLAN, 'hook:1', 'leave'), /only line of point 1 in your takes/);
+  const two = { ...LINES_PLAN, lines: [LINES_PLAN.lines[0], { ...LINES_PLAN.lines[0], id: 'hook:2', text: 'Kisi ko pata nahi chala.', start: 3.2, end: 5 }, LINES_PLAN.lines[1]] };
+  const dropped = decideLine(two, 'hook:2', 'leave');
+  assert.deepEqual([dropped.lines[1].status, dropped.lines[1].decision], ['dropped', 'drop']);
+  assert.deepEqual([decideLine(dropped, 'hook:2', null).lines[1].status, decideLine(dropped, 'hook:2', null).lines[1].decision], ['kept', undefined]);
   assert.throws(() => decideLine(LINES_PLAN, 'nope:1', 'leave'), /Line/);
   assert.throws(() => decideLine(LINES_PLAN, 'cta:1', 'drop-it'), /left out/);
   assert.throws(() => decideLine({ ...LINES_PLAN, engine: undefined }, 'cta:1', 'leave'), /point by point/);
+});
+
+test('pausesOf: his face and B-roll pauses for a video, x0.6 to x1.4 each, or back to the video\'s own (null); anything else refused', () => {
+  assert.deepEqual(pausesOf({ face: '1.2' }), { face: 1.2 });
+  assert.deepEqual(pausesOf({ broll: 0.849, face: null }), { broll: 0.85, face: null });
+  for (const bad of [{ face: 0.5 }, { broll: 1.5 }, { face: 'long' }, { broll: Infinity }]) assert.throws(() => pausesOf(bad), /x0\.6 to x1\.4/, JSON.stringify(bad));
+  assert.throws(() => pausesOf({}), /face or B-roll/);
+  assert.throws(() => pausesOf({ all: 1.2 }), /face or B-roll/);
+  for (const bad of ['x', 5, true, null, [1.2]]) assert.throws(() => pausesOf(bad), /face or B-roll/, `${JSON.stringify(bad)}: refused, never a crash`);
+  assert.throws(() => pausesOf(JSON.parse('{"__proto__": {"face": 1.2}}')), /face or B-roll/, 'only its own keys count');
 });
 
 test('paceOf: from 1 (as recorded) to 1.05, two decimals; anything else refused', () => {

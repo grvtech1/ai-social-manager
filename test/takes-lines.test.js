@@ -66,6 +66,58 @@ test('storyPlan: every line kept from its best telling or missing; a missing lin
   assert.equal(plan.pieces[0].takeId, 't1');
 });
 
+test('storyPlan: a line in a take he dropped stays out (still playable), its piece split around it; a drop also settles a line in no take', () => {
+  const scenes = LINES.map((narration, i) => ({ id: ['hook', 'ctx', 'cta'][i], narration }));
+  const takes = [{ id: 't1', words: [...said(LINES[0], 0.5), ...said(LINES[1], 4.5)] }];
+  const plan = storyPlan({ scenes, takes, decisions: { 'ctx:1': 'drop', 'cta:1': 'drop' } });
+  const ctx1 = plan.lines.find((l) => l.id === 'ctx:1');
+  assert.deepEqual([ctx1.status, ctx1.decision, ctx1.takeId, ctx1.why], ['dropped', 'drop', 't1', 'left out by you']);
+  assert.ok(ctx1.start > 4 && ctx1.end > ctx1.start, 'where it was said, to play it');
+  assert.deepEqual(plan.pieces.map((p) => p.lineIds), [['hook:1'], ['ctx:2']], 'the dropped line splits the piece: its words are never joined');
+  assert.ok(!plan.leftOut.some((x) => x.lineId === 'ctx:1'), 'not listed again as a telling left out');
+  assert.deepEqual([plan.lines[3].status, plan.lines[3].decision], ['missing', 'drop']);
+  assert.deepEqual(undecided(plan), [], 'a drop settles a line no take holds too');
+  assert.equal(plan.points[1].why, '1 of 2 lines found, 1 left out by you', 'his own choice is never called missing');
+});
+
+test('decideLine: a line in a take left out and put back; never a point\'s only line; a line no take holds as before', async () => {
+  const { decideLine } = await import('../src/content/story-plan.js');
+  const scenes = LINES.map((narration, i) => ({ id: ['hook', 'ctx', 'cta'][i], narration }));
+  const plan = storyPlan({ scenes, takes: [{ id: 't1', words: [...said(LINES[0], 0.5), ...said(LINES[1], 4.5)] }] });
+  const out = decideLine(plan, 'ctx:2', 'leave');
+  const line = out.lines.find((l) => l.id === 'ctx:2');
+  assert.deepEqual([line.status, line.decision, line.why, line.takeId], ['dropped', 'drop', 'left out by you', 't1'], '"leave it out" on a line in a take: dropped');
+  assert.ok(!out.pieces.some((p) => p.lineIds.includes('ctx:2')), 'out of the pieces at once (the join plans them again)');
+  assert.equal(plan.lines.find((l) => l.id === 'ctx:2').status, 'kept', 'the plan itself is not changed');
+  const back = decideLine(out, 'ctx:2', null).lines.find((l) => l.id === 'ctx:2');
+  assert.deepEqual([back.status, 'decision' in back, back.why], ['kept', false, 'put back by you']);
+  assert.throws(() => decideLine(plan, 'hook:1', 'leave'), /only line of point 1 in your takes/);
+  assert.throws(() => decideLine(decideLine(plan, 'ctx:1', 'leave'), 'ctx:2', 'drop'), /only line of point 2 in your takes/, 'the last one left of a point stays');
+  assert.equal(decideLine(plan, 'cta:1', 'leave').lines[3].decision, 'leave', 'a line no take holds: left out as before');
+  assert.deepEqual(decideLine(out, 'ctx:2', 'leave'), out, 'already out: nothing changes');
+  assert.deepEqual(decideLine(plan, 'ctx:2', null), plan, 'already in: nothing changes');
+});
+
+test('decisionsOf: a decision follows its words; after the script changed it no longer applies to another sentence', async () => {
+  const { decisionsOf } = await import('../src/content/story-plan.js');
+  const scenes = LINES.map((narration, i) => ({ id: ['hook', 'ctx', 'cta'][i], narration }));
+  const plan = { lines: [{ id: 'ctx:1', sceneId: 'ctx', text: 'July 18 ko test mein ye hua.', status: 'dropped', decision: 'drop', why: 'x' }, { id: 'cta:1', sceneId: 'cta', text: LINES[2], status: 'missing', decision: 'leave', why: 'x' }] };
+  assert.deepEqual(decisionsOf(plan, scenes), { 'ctx:1': 'drop', 'cta:1': 'leave' });
+  // A sentence added before it: "ctx:1" is now another sentence, so his drop does not move onto it.
+  const edited = scenes.map((s) => (s.id === 'ctx' ? { ...s, narration: `Ek nayi baat. ${s.narration}` } : s));
+  assert.deepEqual(decisionsOf(plan, edited), { 'cta:1': 'leave' });
+  assert.deepEqual(decisionsOf(plan), { 'ctx:1': 'drop', 'cta:1': 'leave' }, 'without the script: as stored');
+});
+
+test('planStoryJoin: every line of a point dropped (an older plan) is named as his, not as "no take"', async () => {
+  const { planStoryJoin } = await import('../src/content/story-plan.js');
+  const scenes = LINES.map((narration, i) => ({ id: ['hook', 'ctx', 'cta'][i], narration, role: ['hook', 'context', 'cta'][i] }));
+  const words = [...said(LINES[0], 0.5), ...said(LINES[1], 4.5), ...said(LINES[2], 12)];
+  const lines = [{ id: 'ctx:1', sceneId: 'ctx', text: 'July 18 ko test mein ye hua.', status: 'dropped', decision: 'drop', why: 'x' }, { id: 'ctx:2', sceneId: 'ctx', text: 'Aur kisi ko pata nahi chala.', status: 'dropped', decision: 'drop', why: 'x' }];
+  const pkg = { scenes, takePlan: { engine: 'lines', lines } };
+  await assert.rejects(planStoryJoin({ db: null, settings: {}, pkg, takeRows: { t1: { id: 't1', meta: {} } }, transcriptOf: () => ({ words }), shiftOf: async () => 0, levelsOf: async () => new Float64Array(0) }), /You left out every line of point 2: put one back \(AI Edit → Takes\), or take the point out of the script/);
+});
+
 test('planJoins (lines): saved with the script, no AI asked; the join waits for a line in no take, and for an empty point', async () => {
   const { db, settings, item } = setup();
   addTake(db, item.id, path.join(paths.uploads, 'none.mp4'), 'take-1.mp4', { transcript: { source: 'test', method: 'asr', clock: 'file', words: said(LINES[1], 0.5) }, takeLook: { seconds: 8, offset: 0 } });
@@ -79,6 +131,12 @@ test('planJoins (lines): saved with the script, no AI asked; the join waits for 
   const pkg = currentVersion(db, item.id).package;
   addVersion(db, item.id, { ...pkg, takePlan: { ...plan, lines: plan.lines.map((l) => (l.status === 'missing' ? { ...l, decision: 'leave' } : l)) } }, { createdBy: 'owner' });
   await assert.rejects(joinPlannedTakes({ db, settings, contentId: item.id }), /Point 1 has no line in any take/);
+  // Choosing the takes again keeps this video's pace and pauses (pauses were lost here once).
+  const tuned = currentVersion(db, item.id).package;
+  addVersion(db, item.id, { ...tuned, takePlan: { ...tuned.takePlan, speed: 1.03, pauseScale: 1.2, pauseScales: { broll: 0.8 } } }, { createdBy: 'owner' });
+  await planJoins({ db, secrets: none, settings, contentId: item.id });
+  const again = currentVersion(db, item.id).package.takePlan;
+  assert.deepEqual([again.speed, again.pauseScale, again.pauseScales], [1.03, 1.2, { broll: 0.8 }]);
 });
 
 test('joinPlannedTakes (lines): cut on the takes\' sound, joined; words on the picture\'s clock, a marker per point, pauses already his', { skip: !ffmpegVersion() && 'FFmpeg not installed' }, async () => {

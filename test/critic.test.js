@@ -174,6 +174,9 @@ test('critic.story: a script line not in the clip and not left out by him fails;
   assert.deepEqual(f.missing.map((m) => [m.id, m.why]), [['cta:1', 'not in the video']]);
   assert.deepEqual(f.silent.map((s) => s.id), ['hook:2']);
   assert.deepEqual(storyFindings({ scenes, joined, decisions: { 'cta:1': 'leave' } }).missing, [], 'he left it out: fine');
+  const without2 = { ...joined, lines: joined.lines.slice(0, 1) };
+  assert.deepEqual(storyFindings({ scenes, joined: without2, decisions: { 'hook:2': 'drop', 'cta:1': 'leave' } }).missing, [], 'a line in a take he dropped: fine');
+  assert.deepEqual(storyFindings({ scenes, joined: without2, decisions: { 'cta:1': 'leave', 'hook:2': 'keep' } }).missing.map((m) => m.id), ['hook:2'], 'anything but his leave/drop: still a gap');
   const edited = [{ id: 'hook', narration: 'AI ne police ko tip di. Kisi ko pata nahi chala.' }, scenes[1]];
   assert.deepEqual(storyFindings({ scenes: edited, joined, decisions: { 'cta:1': 'leave' } }).missing.map((m) => m.why), ['changed in the script after the join']);
   // Through criticChecks (voice measured from the render's voice track).
