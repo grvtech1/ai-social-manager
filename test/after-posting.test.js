@@ -62,7 +62,8 @@ test('a manual post gets its 24 h and 72 h check-ins, and typed numbers are kept
   const item = await approvedItem(db, settings);
   const post = recordManualPost(db, item.id, { platform: 'youtube', url: 'https://www.youtube.com/shorts/abcDEF12345' }, settings);
   const jobs = db.all("SELECT payload_json FROM jobs WHERE type = 'analytics.collect'").map((j) => JSON.parse(j.payload_json).label);
-  assert.deepEqual(jobs.sort(), ['168h', '24h', '72h']);
+  // The first look at 2 h (src/analytics/snapshots.js), then the ages Settings lists; check-ins below stay 24/72/168 h.
+  assert.deepEqual(jobs.sort(), ['168h', '24h', '2h', '72h']);
 
   db.run('UPDATE posts SET published_at = ? WHERE id = ?', hoursAgo(26), post.id);
   const due = numbersDue(db, settings);
