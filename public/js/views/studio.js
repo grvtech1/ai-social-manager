@@ -9,6 +9,8 @@ import { openFeedback } from './feedback-box.js';
 import { nearbyVideos, SPACING_HOURS, zonedMs } from '../publish-spacing.js';
 
 const LOCKED_UI = new Set(['approved', 'scheduled', 'uploading', 'published']);
+// The side of a prayog a script was given (src/learning/experiments-live.js), in his words.
+const EXPERIMENT_SIDES = Object.freeze({ fayda: 'hook "aapka fayda" (pehli line: viewer ko kya milega)', hairani: 'hook "hairani" (pehli line: sabse hairani wala sach)' });
 // The one button of the next step, by what the step needs.
 const NEXT_BUTTON = Object.freeze({ record: 'Record / upload your take', approve: 'Review and approve', fix: 'View required fixes', export: 'Export approved package', publish: 'Publish approved version', manual: 'Record a published link', numbers: 'Enter performance numbers', regen: 'Inspect and retry', qc: 'Run quality checks', render: 'Create preview', script: 'Prepare script', connections: 'Connect publishing accounts', posts: 'Check publication', operations: 'Resume / check worker', setup: 'Review publishing settings', edit: 'Update and re-review' });
 // Who the next step waits for: the panel's colour and its label (anyone else: done).
@@ -264,6 +266,7 @@ function drawTabs(box, d, jobs, refresh) {
       <h3>Hook options</h3>
       <ol>${pkg.hooks.map((h, i) => html`<li>${i === pkg.recommendedHook ? html`<strong>${h.text}</strong> <span class="badge good">recommended</span>` : h.text} <span class="badge">${h.angle}</span><div class="help">${h.rationale}</div></li>`)}</ol>
       <p class="small">Why: ${pkg.hookRationale}</p>
+      ${pkg.experiment ? html`<p class="small"><span class="badge info">Prayog</span> Is video mein: ${EXPERIMENT_SIDES[pkg.experiment.variant] ?? `${pkg.experiment.variable} → ${pkg.experiment.variant}`}. Nateeja: Results → Experiments.</p>` : ''}
       <h3>Points</h3>
       ${d.estimate ? html`<p class="small"><span class="badge ${d.estimate.fits ? 'good' : 'warn'}">${d.estimate.words} words ≈ ${d.estimate.seconds} s</span> · ${d.estimate.wordsPerSecond} words/s (${d.estimate.basis ?? 'approximate drafting pace'}) · target ${d.estimate.min}–${d.estimate.max} s. This is an estimate; check it while rehearsing.${d.estimate.advice ? html` <strong>${d.estimate.advice}</strong>` : ''}</p>` : ''}
       ${d.unfinished?.length ? html`<div class="alert warn small"><strong>${d.unfinished.length} line${d.unfinished.length > 1 ? 's' : ''} will sound unfinished when you say them.</strong> Hindi ends on the verb: finish each with …hai, …karo, …milega, or ask it as a question. Too long? Cut a point, not the grammar.<ul>${d.unfinished.slice(0, 6).map((l) => html`<li>Scene ${l.scene}: "${l.sentence}" ${l.reason}</li>`)}</ul></div>` : ''}

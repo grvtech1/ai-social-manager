@@ -128,6 +128,15 @@ const confirmed = (db, kind) => db.all("SELECT key FROM learned_rules WHERE stat
 /** The sentences confirmed prompt rules add to the storyboard and take prompts (the registry's own words). */
 export const promptLines = (db) => confirmed(db, 'prompt').map((key) => RULES[key].text);
 
+/** The confirmed prompt rules for the script writer (stage 'script'), in the registry's own words. */
+export const scriptPromptLines = (db) => confirmed(db, 'prompt').filter((key) => RULES[key].stage === 'script').map((key) => RULES[key].text);
+
+/** Whether any of `keys` is a rule he confirmed. */
+export const anyConfirmed = (db, keys) => keys.some((key) => get(db, key)?.status === 'confirmed');
+
+/** A rule an experiment suggests (src/learning/experiments-live.js): a candidate, once, until he confirms it. */
+export const suggestFromExperiment = (db, key, { evidence = [], why }) => suggest(db, key, { evidence, why });
+
 /** The confirmed rules that changed Setup under `section` (e.g. 'aiEdit'): [{ key, text }] — for the "your rule" note. */
 export const settingRulesIn = (db, section) => db.all("SELECT key FROM learned_rules WHERE status = 'confirmed'").map((r) => r.key)
   .filter((key) => ['setting', 'param'].includes(ruleDef(key)?.kind) && ruleDef(key).path[0] === section).map((key) => ({ key, text: RULES[key].text }));

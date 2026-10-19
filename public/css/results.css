@@ -20,3 +20,9 @@
 .results-empty-cta {
   font-size: 1rem;
 }
+
+/* Experiments → the prayog that run themselves: one block each, a line between them. */
+.live-exp { padding: var(--space-3) 0; border-top: 1px solid var(--border); }
+.live-exp:first-of-type { border-top: 0; }
+.live-exp ul { margin: 6px 0; padding-left: 18px; }
+.live-exp .alert { margin-top: 8px; justify-content: space-between; gap: 8px; flex-wrap: wrap; }

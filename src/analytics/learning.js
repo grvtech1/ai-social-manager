@@ -4,6 +4,7 @@ import { calculated, CALCULATED_LABELS } from './metrics.js';
 import { lowerIsBetter, pBetter, videoValues } from './bayes.js';
 import { snapshotAt, unavailableFor } from './collect.js';
 import { spendSummary } from '../core/costs.js';
+import { detectedVariant, isDetected } from '../learning/experiments-live.js';
 import { addDaysToDateStr, localDate, localTime, localWeekday, newId, nowIso, parseJson } from '../core/util.js';
 import { notFound, invalid } from '../core/errors.js';
 
@@ -44,7 +45,7 @@ export function bootstrapMedianDiff(a, b, iterations = 2000, seed = 42) {
 export function publishedPosts(db, ageHours = 72) {
   return db
     .all(
-      `SELECT p.*, c.series, c.pillar, c.title, c.sample, r.duration_s, v.package_json
+      `SELECT p.*, c.series, c.pillar, c.title, c.sample, r.duration_s, r.tts_provider, v.package_json
        FROM posts p JOIN content_items c ON c.id = p.content_id JOIN content_versions v ON v.id = p.version_id
        LEFT JOIN approvals a ON a.id = p.approval_id LEFT JOIN renders r ON r.id = a.render_id
        WHERE p.state = 'published' ORDER BY p.published_at DESC`
@@ -56,6 +57,8 @@ export function publishedPosts(db, ageHours = 72) {
         id: p.id, contentId: p.content_id, platform: p.platform, title: p.title, series: pkg.topic?.series ?? p.series, pillar: p.pillar,
         durationSeconds: p.duration_s, durationBucket: p.duration_s ? (p.duration_s < 30 ? '<30s' : p.duration_s < 45 ? '30–45s' : '45s+') : 'unknown',
         hookAngle: pkg.hooks?.[pkg.recommendedHook]?.angle ?? null, experiment: pkg.experiment ?? null, mode: p.mode, url: p.remote_url,
+        // Who spoke (why-views.js speakerOf), for the experiments that read it from the video itself.
+        presenterMode: pkg.presenter?.mode ?? null, ttsProvider: p.tts_provider ?? null,
         publishedAt: p.published_at, raw: snap.values, rawMeta: snap.meta, calc: calculated(p.platform, snap.values, p.duration_s), sample: Boolean(p.sample),
         unavailable: unavailableFor(db, p.id),
       };
@@ -70,7 +73,16 @@ export function analyzeExperiment(db, experimentId) {
   const exp = db.get('SELECT * FROM experiments WHERE id = ?', experimentId);
   if (!exp) throw notFound('Experiment');
   const variants = parseJson(exp.variants_json, []);
-  const posts = publishedPosts(db, exp.compare_at_hours).filter((p) => p.experiment?.id === experimentId);
+  // A detected experiment (src/learning/experiments-live.js) reads each published video's own variant (who spoke,
+  // problem-fix or news); any other, the variant its script was given.
+  const detected = isDetected(exp);
+  const posts = publishedPosts(db, exp.compare_at_hours)
+    .map((p) => {
+      if (!detected) return p;
+      const variant = detectedVariant(exp, p);
+      return { ...p, experiment: variant ? { id: experimentId, variable: exp.variable, variant } : null };
+    })
+    .filter((p) => p.experiment?.id === experimentId);
   const byPlatform = {};
   for (const platform of PLATFORMS) {
     const arms = variants.map((v) => {

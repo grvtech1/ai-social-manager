@@ -15,6 +15,8 @@ import { numbersDue, recordNumbers, verifyYoutubePost } from '../analytics/manua
 import { addTrackedLink, listTrackedLinks, recordTrackedNumbers, removeTrackedLink, trackedRefreshSources } from '../analytics/tracked-links.js';
 import { linkMyVideo, listMyVideos, MY_VIDEOS_FOLDER } from '../analytics/my-videos.js';
 import { whyViews } from '../analytics/why-views.js';
+import { ensureLiveExperiments, liveSpec, liveSummary, ruleOf, suggestFromResult, VARIANT_LABELS } from '../learning/experiments-live.js';
+import { ruleDef } from '../learning/registry.js';
 import { createYoutubePublic } from '../research/youtube-public.js';
 import { getItem } from '../content/store.js';
 import { createCorrection, draftReply, importComments, topicFromComment, updateComment } from '../community/comments.js';
@@ -173,7 +175,19 @@ export function registerGrowth(router, ctx) {
   router.put('/api/tracked-links/:id/video', async (req, res, { id }) => ok(res, linkMyVideo(db, id, (await readJson(req)).file, { dir: myVideosDir })));
   router.get('/api/analytics/observations/:postId', (req, res, { postId }) => ok(res, { raw: db.all("SELECT metric, value, collected_at, post_age_hours, snapshot_label, source FROM metric_observations WHERE post_id = ? AND metric != 'retention_curve' ORDER BY collected_at DESC LIMIT 500", postId), unavailable: db.all('SELECT * FROM metric_unavailable WHERE post_id = ?', postId) }));
 
-  router.get('/api/experiments', (req, res) => ok(res, db.all('SELECT * FROM experiments ORDER BY created_at DESC').map((e) => ({ ...e, variants: parseJson(e.variants_json, []), result: parseJson(e.result_json, null) }))));
+  router.get('/api/experiments', (req, res) => ok(res, db.all('SELECT * FROM experiments ORDER BY created_at DESC').map((e) => ({ ...e, variants: parseJson(e.variants_json, []), result: parseJson(e.result_json, null), live: Boolean(liveSpec(e)) }))));
+  // The experiments that run themselves (src/learning/experiments-live.js): each read now, in his words, with the rule
+  // its likely winner suggests (a suggestion only: it changes nothing until he says haan).
+  router.get('/api/experiments/live', (req, res) => ok(res, ensureLiveExperiments(db).map((exp) => {
+    const result = ['planned', 'running'].includes(exp.status) ? analyzeExperiment(db, exp.id) : parseJson(exp.result_json, null);
+    if (result) suggestFromResult(db, exp, result);
+    const now = db.get('SELECT * FROM experiments WHERE id = ?', exp.id);
+    return {
+      id: now.id, name: now.name, hypothesis: now.hypothesis, status: now.status, source: liveSpec(now).source,
+      ...liveSummary(db, now, result),
+      rules: ruleOf(db, now).map((r) => ({ ...r, label: VARIANT_LABELS[r.variant] ?? r.variant, text: ruleDef(r.key)?.text ?? '' })),
+    };
+  })));
   router.post('/api/experiments', async (req, res) => ok(res, createExperiment(db, await readJson(req)), 201));
   router.post('/api/experiments/:id/analyze', (req, res, { id }) => ok(res, analyzeExperiment(db, id)));
   router.post('/api/experiments/:id/status', async (req, res, { id }) => {

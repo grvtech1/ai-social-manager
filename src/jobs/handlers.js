@@ -13,6 +13,7 @@ import { retryableRead } from '../analytics/snapshots.js';
 import { refreshTrackedLinksJob } from '../analytics/tracked-links.js';
 import { numbersReminderJob } from '../analytics/numbers-reminder.js';
 import { analyzeExperiment, weeklyReport } from '../analytics/learning.js';
+import { ensureLiveExperiments, suggestFromResult } from '../learning/experiments-live.js';
 import { fetchComments, sendReply } from '../community/comments.js';
 import { verifyBackup } from '../ops/backup.js';
 import { runBackup } from '../ops/backup-run.js';
@@ -190,8 +191,11 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null })
     'analytics.numbers_reminder': () => numbersReminderJob({ db, settings: getSettings(), secrets }),
 
     'experiments.analyze': () => {
-      const ids = db.all("SELECT id FROM experiments WHERE status IN ('planned', 'running')").map((e) => e.id);
-      return { analyzed: ids.map((id) => analyzeExperiment(db, id)).length };
+      // The experiments that run themselves exist first (src/learning/experiments-live.js); a likely winner suggests its rule.
+      ensureLiveExperiments(db);
+      const rows = db.all("SELECT * FROM experiments WHERE status IN ('planned', 'running')");
+      const suggested = rows.map((e) => suggestFromResult(db, e, analyzeExperiment(db, e.id))).filter(Boolean);
+      return { analyzed: rows.length, suggested };
     },
 
     'report.weekly': () => {

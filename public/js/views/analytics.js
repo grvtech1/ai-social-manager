@@ -155,10 +155,22 @@ export async function render(el) {
       });
     },
     async experiments() {
-      const list = await api('GET', '/api/experiments');
+      const [list, live] = await Promise.all([api('GET', '/api/experiments'), api('GET', '/api/experiments/live').catch(() => [])]);
       mount(body, html`
+        ${live.length ? html`<div class="card"><h2>Prayog jo khud chal rahe hain</h2>
+          <p class="small muted">Har video se app seekhta hai. "Kaun bola" aur "topic" har video se khud padhe jaate hain; hook ka prayog har naye script ko ek taraf deta hai. Jo taraf saaf behtar nikle, uska rule aapki "haan" ke baad hi lagta hai.</p>
+          ${live.map((x) => html`<div class="live-exp">
+            <div class="spread"><strong>${x.name}</strong><span class="badge">${x.source === 'detected' ? 'har video se khud' : 'har naye script mein'}</span></div>
+            <p class="small">${x.hypothesis}</p>
+            ${x.lines.length ? html`<ul class="small">${x.lines.map((l) => html`<li>${l}</li>`)}</ul>` : html`<p class="small muted">Abhi koi published video is prayog mein nahi.</p>`}
+            <p class="small"><strong>${x.verdict}</strong></p>
+            ${x.next ? html`<p class="small muted">Agla naya script: ${x.next}</p>` : ''}
+            ${x.rules.filter((r) => r.status === 'candidate').map((r) => html`<div class="alert good"><span>Rule banaun? <strong>${r.text}</strong></span><span class="row"><button class="btn sm primary" type="button" data-rule-yes="${r.key}">Haan</button><button class="btn sm" type="button" data-rule-no="${r.key}">Nahi</button></span></div>`)}
+            ${x.rules.filter((r) => r.status === 'confirmed').map((r) => html`<div class="alert info"><span>✓ Rule laga: ${r.text}</span><button class="btn sm ghost" type="button" data-rule-no="${r.key}">Hatao</button></div>`)}
+          </div>`)}
+        </div>` : ''}
         <p class="small muted">One variable at a time, hypothesis written before the posts go out, compared within one platform at the same post age. A "directional" result is a lead to re-test, never a permanent rule.</p>
-        ${list.map((e) => html`<div class="card"><div class="spread"><div><strong>${e.name}</strong> ${badge(e.status)}<div class="small">${e.hypothesis}</div><div class="help">Variable: ${e.variable} · variants: ${e.variants.join(' vs ')} · metric: ${e.primary_metric} at ${e.compare_at_hours} h · min ${e.min_posts_per_arm} posts per variant</div></div><button class="btn sm" data-analyze="${e.id}">Analyse</button></div>
+        ${list.filter((e) => !e.live).map((e) => html`<div class="card"><div class="spread"><div><strong>${e.name}</strong> ${badge(e.status)}<div class="small">${e.hypothesis}</div><div class="help">Variable: ${e.variable} · variants: ${e.variants.join(' vs ')} · metric: ${e.primary_metric} at ${e.compare_at_hours} h · min ${e.min_posts_per_arm} posts per variant</div></div><button class="btn sm" data-analyze="${e.id}">Analyse</button></div>
           ${e.result ? Object.entries(e.result.platforms).map(([pl, r]) => html`<div class="alert ${r.verdict.label === 'directional' ? 'good' : 'info'}"><span><strong>${pl}:</strong> ${r.verdict.text}<br><span class="small">${r.arms.map((a) => `${a.variant}: n=${a.n}, median ${a.median === null ? '—' : a.median.toFixed(2)}`).join(' · ')}</span><br><span class="help">Confounders: ${r.confounders.join(' ')}</span></span></div>`) : ''}
           ${e.result && !Object.keys(e.result.platforms).length ? html`<p class="small muted">No published posts in this experiment yet (analysed ${fmtDate(e.result.analyzedAt)}).</p>` : ''}</div>`)}
         <div class="card"><h2>New experiment</h2><form id="exp-form" class="grid g2">
@@ -172,6 +184,19 @@ export async function render(el) {
           await api('POST', `/api/experiments/${b.dataset.analyze}/analyze`);
           await views.experiments();
         });
+      });
+      // His answer to a rule a prayog suggests: haan confirms it (rules.js); nahi, or hatao, puts it aside.
+      body.querySelectorAll('[data-rule-yes]').forEach((b) => {
+        b.onclick = () => act(b, async () => {
+          await api('POST', `/api/learning/rules/${encodeURIComponent(b.dataset.ruleYes)}/confirm`);
+          await views.experiments();
+        }, 'Rule lag gaya: agle scripts aur videos isse chalenge');
+      });
+      body.querySelectorAll('[data-rule-no]').forEach((b) => {
+        b.onclick = () => act(b, async () => {
+          await api('POST', `/api/learning/rules/${encodeURIComponent(b.dataset.ruleNo)}/undo`);
+          await views.experiments();
+        }, 'Theek hai: ye rule nahi lagega');
       });
       body.querySelector('#exp-form').onsubmit = (e) => {
         e.preventDefault();

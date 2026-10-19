@@ -16,6 +16,8 @@ import { getLearningState } from '../analytics/learning-loop.js';
 import { HUMAN_STYLE_RULES } from './human-style.js';
 import { checkScriptQuality } from '../qc/script-quality.js';
 import { hookTemplateHint } from './hooks.js';
+import { assignExperiment } from '../learning/experiments-live.js';
+import { scriptPromptLines } from '../learning/rules.js';
 
 const LANGUAGE_LABEL = { en: 'clear, simple English', hi: 'simple Hindi in Devanagari script', hinglish: 'natural Hinglish (Hindi-English mix written in Latin script)' };
 
@@ -58,7 +60,7 @@ function buildSources({ idea, evidence }) {
   return (idea?.sources ?? []).map((s) => ({ id: s.id, url: s.url, publisher: s.publisher, title: s.title, publishedAt: null, retrievedAt: s.verified ? `${s.verified}T00:00:00.000Z` : null, evidenceId: null, verifiedAt: s.verified ?? null }));
 }
 
-function aiPrompts({ settings, memory, series, topic, idea, sources, experiment, instructions, preferredHookAngle = null, language = settings.audience.language, wordsPerSecond = null }) {
+function aiPrompts({ settings, memory, series, topic, idea, sources, experiment, experimentInstruction = null, learnedRules = [], instructions, preferredHookAngle = null, language = settings.audience.language, wordsPerSecond = null }) {
   const p = settings.production;
   const target = Math.min(series?.durationSeconds ?? p.durationTargetSeconds, p.durationMaxSeconds);
   // Sized at the pace you really speak (measured from your videos), else the Setup pace.
@@ -110,7 +112,9 @@ function aiPrompts({ settings, memory, series, topic, idea, sources, experiment,
     `SERIES: ${series?.name ?? topic.series} (${series?.format ?? 'explainer'}, ~${target}s)`,
     trustedTopic ? topicLines : untrusted('topic', { origin: topic.origin ?? 'unknown' }, topicLines),
     idea ? `EDITORIAL OUTLINE (written by the channel; reuse its sourced claims, improve the craft):\n${JSON.stringify({ question: idea.question, takeaway: idea.takeaway, hooks: idea.hooks, scenes: idea.scenes, claims: idea.claims }, null, 1)}` : '',
-    experiment ? `EXPERIMENT for this video: vary "${experiment.variable}" → "${experiment.variant}". Keep everything else typical.` : '',
+    experiment ? `EXPERIMENT for this video: vary "${experiment.variable}" → "${experiment.variant}".${experimentInstruction ? ` ${experimentInstruction}` : ''} Keep everything else typical.` : '',
+    // Rules he confirmed from his own results (src/learning/rules.js): the registry's sentences, never his words.
+    learnedRules.length ? `RULES THE CHANNEL CONFIRMED FROM ITS OWN RESULTS:\n${learnedRules.map((r) => `- ${r}`).join('\n')}` : '',
     preferredHookAngle && experiment?.variable !== 'hook_angle' ? `CHANNEL RESULTS so far favour "${preferredHookAngle}" hooks: recommend that angle unless it clearly does not fit this topic.` : '',
     memoryLines.length ? `BRAND MEMORY:\n${memoryLines.join('\n')}` : '',
     instructions ? `EDITOR REQUEST (from the channel owner): ${truncate(instructions, 600)}` : '',
@@ -204,9 +208,13 @@ export async function scriptContent({ db, secrets, settings, contentId, jobId = 
     const evidence = evidenceByIds(db, evidenceIds).filter((e) => e.status !== 'retracted');
     const sources = buildSources({ idea, evidence });
     const memory = getBrandMemory(db);
-    const { system, user } = aiPrompts({ settings, memory, series, topic: topic ?? { title: item.title, series: seriesId, pillar: item.pillar }, idea, sources, experiment, instructions, preferredHookAngle, language, wordsPerSecond: measuredPace(db)?.wordsPerSecond ?? null });
+    // A calendar slot's experiment, else the running one this video joins (src/learning/experiments-live.js): only an
+    // AI draft follows its instruction, so a template draft joins none.
+    const live = experiment ? null : assignExperiment(db, contentId);
+    const joined = experiment ?? (live ? { id: live.id, variable: live.variable, variant: live.variant } : null);
+    const { system, user } = aiPrompts({ settings, memory, series, topic: topic ?? { title: item.title, series: seriesId, pillar: item.pillar }, idea, sources, experiment: joined, experimentInstruction: live?.instruction ?? null, learnedRules: scriptPromptLines(db), instructions, preferredHookAngle, language, wordsPerSecond: measuredPace(db)?.wordsPerSecond ?? null });
     const res = await structuredCall({ db, secrets, settings, task: 'script', system, user, schema: aiScriptSchema, schemaName: 'script.v1', jobId, contentId });
-    pkg = assembleAiPackage({ data: res.data, settings, topic: topic ?? { title: item.title, pillar: item.pillar ?? 'tutorial' }, series, sources, provider: res.provider, model: res.model, experiment, timeSensitive, language });
+    pkg = assembleAiPackage({ data: res.data, settings, topic: topic ?? { title: item.title, pillar: item.pillar ?? 'tutorial' }, series, sources, provider: res.provider, model: res.model, experiment: joined, timeSensitive, language });
     createdBy = `ai:${res.provider}/${res.model}`;
     log(`script drafted by ${createdBy}${res.cached ? ' (cached)' : ''}, $${res.usd.toFixed(4)}`);
   } else if (language !== 'en') {

@@ -28,10 +28,12 @@ export const TAGS = Object.freeze({
 });
 
 /**
- * The rules. kind: 'prompt' (a sentence for the storyboard and take prompts), 'qc_mute' (a QC warning he always
- * ticks, shown as noted instead), 'setting' (a Setup value, changed on his confirm and put back on undo), 'param'
- * (a number in Setup moved one step on his confirm, never past its hard limits, put back on undo).
- * from: the tags that suggest it. seed: in the starter pack he can confirm in one go.
+ * The rules. kind: 'prompt' (a sentence for the storyboard and take prompts; with stage 'script', for the script
+ * writer too), 'qc_mute' (a QC warning he always ticks, shown as noted instead), 'setting' (a Setup value, changed on
+ * his confirm and put back on undo), 'param' (a number in Setup moved one step on his confirm, never past its hard
+ * limits, put back on undo), 'note' (a lesson of his own results, shown with his rules; it changes nothing by itself).
+ * from: the tags that suggest it (experiments suggest theirs: src/learning/experiments-live.js). seed: in the starter
+ * pack he can confirm in one go.
  */
 export const RULES = Object.freeze({
   'story.keep_lines': { kind: 'prompt', from: ['story', 'length'], seed: true, text: 'Never leave a line of his script out of the video; if the video must be shorter, ask him which line goes.' },
@@ -40,7 +42,15 @@ export const RULES = Object.freeze({
   'takes.same_piece': { kind: 'prompt', from: ['cut_style'], seed: true, text: 'Keep a line from one take in one piece; join takes only between sentences.' },
   'broll.literal': { kind: 'prompt', from: ['literal'], seed: true, text: 'B-roll shows literally what he is saying (the real page, the real thing); never a metaphor.' },
   'hook.face': { kind: 'prompt', from: ['hook_face'], seed: true, text: 'Open the video on his face for the hook.' },
-  'hook.short': { kind: 'prompt', from: ['hook_long'], seed: true, text: 'Keep the hook line to 10 words or fewer when he records it himself.' },
+  'hook.short': { kind: 'prompt', stage: 'script', from: ['hook_long'], seed: true, text: 'Keep the hook line to 10 words or fewer when he records it himself.' },
+  // What his experiments find (src/learning/experiments-live.js): the opening for the script writer, and lessons.
+  'hook.benefit_first': { kind: 'prompt', stage: 'script', from: [], seed: false, text: 'Open with what the viewer gains or saves, in 8 words or fewer; names of companies or models come only after that.' },
+  'hook.surprise_first': { kind: 'prompt', stage: 'script', from: [], seed: false, text: 'Open with the most surprising true fact of the story, in 8 words or fewer; names of companies or models come only after that.' },
+  // (Notes are only shown to him, so they are in his words' language; prompt rules stay English for the writer.)
+  'presenter.face_more': { kind: 'note', from: [], seed: false, text: 'Apne chehre wale videos zyada banao: aapke numbers mein aapka chehra pehle 3 second mein AI awaaz se zyada log rokta hai.' },
+  'presenter.ai_more': { kind: 'note', from: [], seed: false, text: 'Aapke numbers mein AI awaaz wale videos pehle 3 second mein chehre jitne ya zyada log rokte hain: inhe banate raho.' },
+  'topic.problem_fix': { kind: 'note', from: [], seed: false, text: '"Problem → fix" videos (jo problem log search karte hain, aur uska fix) news se zyada banao: aapke numbers mein ye zyada views laate hain.' },
+  'topic.news': { kind: 'note', from: [], seed: false, text: 'Aapke numbers mein news videos "problem → fix" se zyada views laate hain: news ko mix mein rakho.' },
   'qc.mute.writing_spoken': { kind: 'qc_mute', from: [], seed: true, check: 'writing.spoken', text: 'On Hinglish scripts, the "every line ends on a verb" warning is noted, not asked.' },
   // Craft warnings his QC ticks may show he leaves as they are (src/learning/calibrate.js suggests them from the
   // videos he approved). Never a check of honesty, rights or privacy: those are always asked.
