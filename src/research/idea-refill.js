@@ -59,6 +59,9 @@ function prompts({ settings, evidence, existingTitles, questions }) {
     HUMAN_STYLE_RULES,
     'RULES',
     '- Each idea answers one real question a beginner has, with one practical takeaway. No hype words, no fake urgency.',
+    settings.research.scope === 'ai'
+      ? '- Topics: AI only.'
+      : '- Topics: AI, and the everyday tech the audience uses (phones, apps, telecom, payments, cyber safety, gadgets). Never business deals, markets or politics.',
     `- Facts may come ONLY from the evidence provided. Every "confirmed_fact" claim must give the evidenceId and a supportingQuote copied word for word (at least ${MIN_QUOTE_WORDS} words) from that evidence text. If you cannot quote it, make it "advice" or leave it out.`,
     '- "advice" claims are recommendations and need no source. Never claim tests you ran, results you saw, or personal experience.',
     '- If a demo is needed, demoRequired=true and demoInstructions are steps the creator will record on screen. Narration must not describe what the result looked like.',

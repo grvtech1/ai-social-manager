@@ -9,7 +9,8 @@ import { newsCandidates, nextTheme, prepareImagePost, writeImagePostSpec, THEMES
 import { createImagePost, setRender } from '../src/imageposts/store.js';
 
 const db = freshDb('imageposts-generate');
-const settings = settingsFor(db, { ai: { provider: 'template', freeFallbacks: false } });
+// The older tests read the AI-only scope; the last news test reads AI and tech (the default since 19 Oct).
+const settings = settingsFor(db, { ai: { provider: 'template', freeFallbacks: false }, research: { scope: 'ai' } });
 const secrets = { has: () => false, get: async () => null };
 const now = Date.now();
 const daysAgo = (d) => new Date(now - d * 86400_000).toISOString();
@@ -44,6 +45,11 @@ test('news candidates: about AI, trusted, fresh, linked on the source site; tren
   assert.ok(!ids.includes(tOld), 'too old');
   assert.ok(!ids.includes(tCommunity), 'community tier');
   assert.ok(!ids.includes(tForeignLink), 'link off the source site');
+});
+
+test('AI and tech (the default): a tech launch is news too, after the trending AI one; its badge says TECH NEWS', () => {
+  const both = { ...settings, research: { ...settings.research, scope: 'ai_tech' } };
+  assert.deepEqual(newsCandidates(db, both).map((c) => c.topic.id), [tGemini, tFitbit]);
 });
 
 test('a topic already used by a live image post is not offered again', async () => {

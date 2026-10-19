@@ -1,5 +1,5 @@
 // Writing an image post. News comes ONLY from the research evidence the app already checks (primary/reputable
-// sources, fresh, about AI, linked on the source's own site) and every news fact names its source. Use-case posts
+// sources, fresh, about what the channel covers, linked on the source's own site) and every news fact names its source. Use-case posts
 // (daily life, workplace) rotate through practical themes and always give a copy-paste prompt. The AI's answer is
 // checked by the same rules as a hand-made post; one retry with the exact problems, then a clear failure.
 import { z } from 'zod';
@@ -15,9 +15,11 @@ import { createImagePost } from './store.js';
 import { ICON_NAMES } from './icons.js';
 import { HOOK_WORDS, pickHook, scoreHook } from './hooks.js';
 import { valueCheck } from './value-check.js';
+import { AI_TERMS, inScope, newsBadge } from '../research/scope.js';
 
-// A news topic must be about AI (the channel's subject), not any gadget headline the feeds carry.
-export const AI_TERMS = /\b(ai|a\.i\.|gen ?ai|gpt(-?\d[\w.]*)?|chatgpt|openai|gemini|claude|anthropic|copilot|llms?|deepmind|llama|meta ai|mistral|perplexity|grok|xai|midjourney|sora|veo|notebooklm|chatbots?|agents?|agentic|machine learning|deep learning|generative|nvidia|hugging ?face|deepseek|qwen|neural)\b/i;
+// A news topic must be about what the channel covers (Settings → Research: AI only, or AI and tech since 19 Oct),
+// never any business or policy headline the feeds carry (src/research/scope.js).
+export { AI_TERMS } from '../research/scope.js';
 
 /** Practical themes that rotate so the feed does not repeat itself (least recently used first). */
 export const THEMES = Object.freeze({
@@ -33,6 +35,8 @@ export const THEMES = Object.freeze({
 });
 
 const BADGE = { news: 'AI NEWS', daily: 'AI TRICK', work: 'OFFICE HACK' };
+// A news post's badge says what it is about: AI NEWS, or TECH NEWS for a tech story (scope.js).
+const badgeOf = (post) => (post.kind === 'news' ? newsBadge(post.title) : BADGE[post.kind]);
 const CONTROL = /[\u0000-\u001F\u007F]/g;
 const EMOJI = /\p{Extended_Pictographic}/gu;
 const LINKS = /(https?:\/\/|www\.)\S*/gi;
@@ -53,7 +57,7 @@ export function newsCandidates(db, settings, { limit = 10, now = Date.now() } = 
   );
   const out = [];
   for (const topic of rows) {
-    if (used.has(topic.id) || !AI_TERMS.test(topic.title)) continue;
+    if (used.has(topic.id) || !inScope(topic.title, settings.research.scope)) continue;
     const evidence = evidenceByIds(db, parseJson(topic.evidence_ids_json, [])).filter((e) => e.status === 'active'
       && ['primary', 'reputable'].includes(e.trust_tier) && e.linkTrusted && /^https:\/\//i.test(e.url)
       && e.published_at && Number.isFinite(Date.parse(e.published_at)) && now - Date.parse(e.published_at) <= maxAgeMs);
@@ -101,8 +105,8 @@ export function prepareImagePost(db, settings, { kind, topicId = null, theme = n
     const pick = topicId ? candidates.find((c) => c.topic.id === topicId) : candidates[0];
     if (!pick) {
       throw topicId
-        ? conflict('This news topic cannot be used for an image post', 'It is not about AI, too old, not from a trusted source, or already has a post.')
-        : conflict('No fresh, trusted AI news right now', 'Try an AI trick (daily) or an office hack (work) post, or run Research again later.');
+        ? conflict('This news topic cannot be used for an image post', 'It is not about what the channel covers (Settings → Research), too old, not from a trusted source, or already has a post.')
+        : conflict(settings.research.scope === 'ai' ? 'No fresh, trusted AI news right now' : 'No fresh, trusted AI or tech news right now', 'Try an AI trick (daily) or an office hack (work) post, or run Research again later.');
     }
     return createImagePost(db, { kind, title: pick.topic.title, origin, topicId: pick.topic.id, evidenceIds: pick.evidence.map((e) => e.id), template });
   }
@@ -135,7 +139,7 @@ function slideLines(post) {
   if (templated(post)) return ['SLIDES', ...templatePromptLines(post)];
   return [
     'SLIDES',
-    `- ${MIN_SLIDES + 1}-${MAX_SLIDES - 2} slides. Slide 1 is "cover": badge "${BADGE[post.kind]}", hook of at most 8 words with exactly ONE key word (or a 2-word phrase) wrapped in *stars*, sub of at most 12 words. The last slide is "cta": headline like "Save karo, kaam aayega" or a question that invites comments, sub asking to share or follow.`,
+    `- ${MIN_SLIDES + 1}-${MAX_SLIDES - 2} slides. Slide 1 is "cover": badge "${badgeOf(post)}", hook of at most 8 words with exactly ONE key word (or a 2-word phrase) wrapped in *stars*, sub of at most 12 words. The last slide is "cta": headline like "Save karo, kaam aayega" or a question that invites comments, sub asking to share or follow.`,
     '- Slide 2 must stop the scroll on its own: Instagram shows slide 2 to people who scrolled past slide 1. Open it with the most surprising fact, number or benefit, never with background.',
     '- In point bodies, list items, steps, compare texts and stat labels, wrap the 1-2 most important phrases (1-3 words each) in *stars*: they get a highlighter. Never star a whole sentence.',
     '- With 6 or more slides, the slide before the cta may be a short recap list (3 items) that people save.',
@@ -289,7 +293,7 @@ function templateSpec(post, sources, settings) {
   const keyIdx = Math.max(0, words.findIndex((w) => AI_TERMS.test(w)));
   const hook = words.map((w, i) => (i === keyIdx ? `*${w}*` : w)).join(' ');
   const slides = [
-    { type: 'cover', badge: BADGE.news, hook, sub: null },
+    { type: 'cover', badge: newsBadge(post.title), hook, sub: null },
     { type: 'point', heading: 'Kya badla?', body: clean(e.what_changed || e.summary || e.title, 240), sourceIds: ['s1'] },
   ];
   if (e.why_it_matters) slides.push({ type: 'point', heading: 'Aapke liye kya matlab', body: clean(e.why_it_matters, 240), sourceIds: ['s1'] });

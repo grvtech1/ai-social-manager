@@ -1,11 +1,11 @@
-// Posts: image posts (Instagram carousel / YouTube image post) about AI news and practical AI use-cases. The app
+// Posts: image posts (Instagram carousel / YouTube image post) about AI and tech news and practical AI use-cases. The app
 // writes and draws them; he looks, edits, approves; Instagram can be published from here when it is ready, YouTube
 // is posted by hand (YouTube has no API for image posts) and marked here.
 import { api, act, html, raw, mount, toast, fmtDate, ago, modal, field, readForm, showError } from '../lib.js';
 import { eventLines, messageLines, parseEvents, parseMessages } from './slide-lines.js';
 
 const KINDS = Object.freeze({
-  news: { label: 'AI News', help: 'Fresh, trusted AI news from your research, with sources' },
+  news: { label: 'AI & Tech News', help: 'Fresh, trusted AI and tech news from your research, with sources' },
   daily: { label: 'AI Trick', help: 'Daily-life use-case with a copy-paste prompt' },
   work: { label: 'Office Hack', help: 'Workplace use-case with a copy-paste prompt' },
 });
@@ -69,7 +69,7 @@ function newPostForm(options) {
       <div data-kind-panel="news">
         ${news.length
           ? field({ label: 'News topic', name: 'topicId', type: 'select', value: '', options: [{ value: '', label: 'Best one right now (automatic)' }, ...news.map((n) => ({ value: n.topicId, label: `${n.trending ? '🔥 ' : ''}${n.title} · ${n.publisher ?? ''}` }))] })
-          : html`<div class="alert warn"><span>No fresh, trusted AI news right now. Make an AI Trick or Office Hack post, or run Research again later.</span></div>`}
+          : html`<div class="alert warn"><span>No fresh, trusted AI or tech news right now. Make an AI Trick or Office Hack post, or run Research again later.</span></div>`}
       </div>
       <div data-kind-panel="daily" hidden>${field({ label: 'Theme', name: 'themeDaily', type: 'select', value: options.themes.daily.next, options: options.themes.daily.all })}</div>
       <div data-kind-panel="work" hidden>${field({ label: 'Theme', name: 'themeWork', type: 'select', value: options.themes.work.next, options: options.themes.work.all })}</div>
@@ -538,7 +538,7 @@ async function drawList(el) {
   }
   mount(el, html`
     <div class="spread"><h1>Posts</h1></div>
-    <p class="small muted">Image posts keep your feed alive between videos: AI news people can trust, and AI tricks they save.</p>
+    <p class="small muted">Image posts keep your feed alive between videos: AI and tech news people can trust, and AI tricks they save.</p>
     ${newPostForm(options)}
     ${dailyForm(options.daily, options.creator, options)}
     <h2>Your posts</h2>

@@ -35,7 +35,7 @@ const SECTIONS = {
   ],
   strategy: [
     ['contentMix.tutorial', 'Tutorials & workflows (%)', 'number'], ['contentMix.news', 'Verified news (%)', 'number'], ['contentMix.experiment', 'Experiments / comparisons (%)', 'number'],
-    ['research.dailyTime', 'Daily research time', 'time'], ['research.maxItemsPerSource', 'Items per source per run', 'number'], ['research.newsMaxAgeDays', 'News freshness window (days)', 'number'],
+    ['research.scope', 'What the channel covers', 'select', 'ai_tech = AI and the tech your viewers use: phones, apps, telecom, payments, cyber safety, gadgets (news from the newspaper tech feeds too) · ai = AI only', ['ai_tech', 'ai']], ['research.dailyTime', 'Daily research time', 'time'], ['research.maxItemsPerSource', 'Items per source per run', 'number'], ['research.newsMaxAgeDays', 'News freshness window (days)', 'number'],
     ['research.trendingMinHnPoints', 'Hacker News points needed to call a topic "trending"', 'number'],
     ['research.excludeTopics', 'Topics to exclude (one per line)', 'lines'], ['research.competitors', 'Competitor references (one per line, for your notes)', 'lines'],
   ],

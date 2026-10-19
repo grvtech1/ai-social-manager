@@ -206,6 +206,7 @@
   },
   "research": {
     "dailyTime": "07:30",
+    "scope": "ai_tech",
     "maxItemsPerSource": 12,
     "newsMaxAgeDays": 7,
     "demandProviders": [

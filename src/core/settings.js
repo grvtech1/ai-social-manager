@@ -151,6 +151,8 @@ export const settingsSchema = z.object({
   }),
   research: z.object({
     dailyTime: hhmm,
+    // What the channel covers: AI only, or AI and the tech his viewers use (src/research/scope.js).
+    scope: z.enum(['ai', 'ai_tech']),
     maxItemsPerSource: z.number().int().min(1).max(50),
     newsMaxAgeDays: z.number().int().min(1).max(60),
     demandProviders: z.array(z.enum(['hn_algolia', 'youtube_search'])),

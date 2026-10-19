@@ -89,7 +89,7 @@ export function generateCalendar(db, settings, { startDate = null, days = 30, ov
         const sources = ev.map((id) => db.get('SELECT url, publisher, title FROM evidence WHERE id = ?', id)).filter(Boolean);
         slot = {
           pillar, series: 'ai-news', topic_id: topic?.id ?? null, idea_id: null,
-          title: topic?.title ?? 'Verified AI news slot — pick a topic in Research 24 h before',
+          title: topic?.title ?? 'Verified AI/tech news slot — pick a topic in Research 24 h before',
           audience: settings.audience.segments.join(', '), problem: 'What changed in AI this week, and does it matter to me?',
           hook: topic ? `What actually changed: ${topic.title}`.slice(0, 120) : null, format: seriesById['ai-news']?.format ?? 'news explainer',
           duration_s: seriesById['ai-news']?.durationSeconds ?? 40, sources, assets_needed: 'Diagrams + narration; screen recording only if you can show the real feature',

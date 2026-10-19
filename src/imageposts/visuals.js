@@ -4,6 +4,7 @@
 import { escXml as esc, SLIDE_FONT_FAMILY as FAMILY, CAROUSEL_CANVAS } from '../media/slides.js';
 import { measure, fitText } from '../media/fonts.js';
 import { ICONS, BRANDS } from './icons.js';
+import { newsBadge } from '../research/scope.js';
 
 export const { w: W, h: H } = CAROUSEL_CANVAS;
 export const X = 84;
@@ -25,7 +26,8 @@ export const KIND = Object.freeze({
   work: { base: '#047857', tint: '#D1FAE5', icon: 'briefcase', label: 'OFFICE HACK' },
 });
 
-export const kindOf = (post) => KIND[post.kind] ?? KIND.daily;
+// A news post's chip says what it is about: AI NEWS, or TECH NEWS for a tech story.
+export const kindOf = (post) => (post.kind === 'news' ? { ...KIND.news, label: newsBadge(post.title) } : KIND[post.kind] ?? KIND.daily);
 
 /** Shared defs: card shadow, gradients, the paper dots. */
 export function defs(colors) {

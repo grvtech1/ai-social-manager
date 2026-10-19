@@ -58,7 +58,7 @@ export function scoreTopic(topic, evidence, ctx) {
       research && 'research-heavy',
       usHw && 'US-only hardware/platform (less useful to Indian learners)',
       india && 'India-relevant topic (+)',
-    ].filter(Boolean).join('; ') || 'general AI topic';
+    ].filter(Boolean).join('; ') || 'general topic';
   }
 
   const active = evidence.filter((e) => e.status === 'active' || e.status === 'changed');

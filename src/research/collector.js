@@ -8,11 +8,14 @@ import { createYoutubePublic } from './youtube-public.js';
 import { scoreTopic, demandLabel } from './score.js';
 import { listSources } from './sources.js';
 import { jaccard, keywords, newId, nowIso, parseJson } from '../core/util.js';
+import { inScope } from './scope.js';
 
-const AI_TERMS = /\b(ai|a\.i\.|artificial intelligence|machine learning|llms?|language models?|chatbots?|gpt|gemini|claude|copilot|llama|mistral|neural|generative|agents?|openai|anthropic|deepmind|hugging ?face|diffusion|transformer)\b/i;
 const CLUSTER_SIMILARITY = 0.3;
 const DEMAND_LOOKUPS_PER_RUN = 12;
 const YOUTUBE_LOOKUPS_PER_RUN = 5; // 1 search call + 1 unit each
+
+/** Whether a feed item is kept: an AI feed's always; a general (newspaper tech) feed's when it is about what the channel covers (scope.js). */
+export const keepsItem = (source, item, scope) => !source.topics.includes('general') || inScope(item.title, scope, item.summary);
 
 export function historyKeywords(db) {
   return db.all('SELECT keywords_json FROM topic_history ORDER BY covered_at DESC LIMIT 300').map((r) => parseJson(r.keywords_json, []));
@@ -122,7 +125,7 @@ export async function runResearch({ db, secrets = null, settings, log = () => {}
         .slice(0, settings.research.maxItemsPerSource);
       for (const item of recent) {
         stats.items += 1;
-        if (source.topics.includes('general') && !AI_TERMS.test(`${item.title} ${item.summary}`)) {
+        if (!keepsItem(source, item, settings.research.scope)) {
           stats.skippedIrrelevant += 1;
           continue;
         }

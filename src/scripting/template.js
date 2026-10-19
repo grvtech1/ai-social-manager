@@ -2,6 +2,7 @@
 // honest attribution-first draft that QC flags for original value before approval.
 import { computeDisclosures, instagramMeta, youtubeMeta } from './platform.js';
 import { nowIso, truncate } from '../core/util.js';
+import { AI_TERMS } from '../research/scope.js';
 
 function seriesName(settings, seriesId) {
   return settings.series.find((s) => s.id === seriesId)?.name ?? seriesId;
@@ -94,13 +95,16 @@ export function packageFromNews(topic, evidence, settings, { experiment = null }
   const claims = [{ id: 'c1', text: truncate(mainClaim.text, 300), type: mainClaim.type === 'rumor' ? 'rumor' : mainClaim.type, sourceIds: ['s1'] }];
   const attribution = primary.is_vendor ? `${primary.publisher} says` : `According to ${primary.publisher}`;
   const unknowns = (primary.open_questions ?? []).slice(0, 3);
+  // AI news, or a tech story (Settings → Research covers both since 19 Oct): the words on screen say which.
+  const ai = AI_TERMS.test(`${topic.title} ${primary.title}`);
+  const kind = ai ? 'AI news' : 'Tech news';
   const hooks = [
     { text: truncate(`${primary.publisher} just announced: ${short}. What actually changed?`, 120), angle: 'news', rationale: 'Names the source and promises the substance.' },
     { text: truncate(`New from ${primary.publisher}: ${short}. Here's what we know so far.`, 120), angle: 'news', rationale: 'Sets honest expectations about what is confirmed.' },
     { text: truncate(`Does this ${primary.publisher} update matter for you? Let's check the facts.`, 120), angle: 'question', rationale: 'Frames relevance before detail.' },
   ];
   const scenes = [
-    { id: 'hook', role: 'hook', narration: hooks[0].text, visual: { type: 'title', kicker: 'AI News', headline: short }, claimIds: [] },
+    { id: 'hook', role: 'hook', narration: hooks[0].text, visual: { type: 'title', kicker: ai ? 'AI News' : 'Tech News', headline: short }, claimIds: [] },
     { id: 's1', role: 'context', narration: truncate(`${attribution}: ${mainClaim.text}`, 400), visual: { type: 'title', kicker: `${truncate(primary.publisher, 24)} · ${fmtDate(primary.published_at)}`, headline: short, sub: primary.is_vendor ? 'Company announcement' : 'News report' }, claimIds: ['c1'] },
     {
       id: 's2', role: 'explanation',
@@ -109,11 +113,11 @@ export function packageFromNews(topic, evidence, settings, { experiment = null }
       claimIds: [],
     },
     { id: 's3', role: 'takeaway', narration: 'Before you change how you work, read the official post and check whether it is available to you.', visual: { type: 'title', kicker: 'Takeaway', headline: 'Check availability before you switch' }, claimIds: [] },
-    { id: 'cta', role: 'cta', narration: 'Follow for AI news without the hype.', visual: { type: 'cta', headline: 'AI news without the hype', sub: truncate(brandSub(settings), 80) }, claimIds: [] },
+    { id: 'cta', role: 'cta', narration: 'Follow for AI and tech news without the hype.', visual: { type: 'cta', headline: 'AI and tech news without the hype', sub: truncate(brandSub(settings), 80) }, claimIds: [] },
   ];
   return finish({
     settings,
-    topic: { title: truncate(short, 120), pillar: 'news', series: seriesName(settings, 'ai-news'), audience: settings.audience.segments.join(', '), problem: 'Hard to tell what an AI announcement actually changes', question: `What did ${primary.publisher} announce, and does it matter to me?`, takeaway: 'Read the official post and check availability before changing your workflow.' },
+    topic: { title: truncate(short, 120), pillar: 'news', series: seriesName(settings, 'ai-news'), audience: settings.audience.segments.join(', '), problem: `Hard to tell what ${ai ? 'an AI' : 'a tech'} announcement actually changes`, question: `What did ${primary.publisher} announce, and does it matter to me?`, takeaway: 'Read the official post and check availability before changing your workflow.' },
     hooks,
     recommendedHook: 0,
     hookRationale: 'Attribution-first news hook (template draft — personalise before approving).',
@@ -121,10 +125,10 @@ export function packageFromNews(topic, evidence, settings, { experiment = null }
     claims,
     sources,
     demo: { required: false, instructions: [] },
-    cta: { text: 'Follow for AI news without the hype.', action: 'follow' },
+    cta: { text: 'Follow for AI and tech news without the hype.', action: 'follow' },
     cover: { text: truncate(short, 60) },
-    tags: [primary.publisher, 'AI news'],
-    hashtags: ['#AInews', '#AI'],
+    tags: [primary.publisher, kind],
+    hashtags: ai ? ['#AInews', '#AI'] : ['#TechNews', '#Tech'],
     timeSensitive: true,
     method: 'template',
     experiment,
