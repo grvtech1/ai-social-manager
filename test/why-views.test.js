@@ -1,0 +1,90 @@
+// "Views kam kyun?" (20 Oct, his ask): each published video's opening (Instagram's 3-second swipe, YouTube's "stayed
+// to watch"), how much was watched and how far it went, next to his own middle values, by who spoke. The numbers here
+// are his real ones of 17-18 Oct (murder tip on camera; LTX-2.5 and Gemini 4 Argon in an AI voice). No network.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { fakeRenderAndQc, freshDb, settingsFor } from './helpers.js';
+import { newId } from '../src/core/util.js';
+import { addVersion, approve, createContentItem } from '../src/content/store.js';
+import { packageFromIdea } from '../src/scripting/template.js';
+import { getIdea } from '../src/research/ideas.js';
+import { platformStats, speakerOf, verdictOf, whyViews, WHY } from '../src/analytics/why-views.js';
+
+test('who spoke: his face on camera, an avatar, his recorded voice, an AI voice — or unknown without a render', () => {
+  assert.equal(speakerOf({ presenter: { mode: 'camera' } }, { tts_provider: 'upload' }), 'face');
+  assert.equal(speakerOf({ presenter: { mode: 'avatar' } }, { tts_provider: 'indicf5-clone' }), 'avatar');
+  assert.equal(speakerOf({ presenter: { mode: 'none' } }, { tts_provider: 'upload' }), 'voice');
+  assert.equal(speakerOf({ presenter: { mode: 'none' } }, { tts_provider: 'indicf5-clone' }), 'ai');
+  assert.equal(speakerOf({}, null), 'unknown');
+});
+
+test('a platform\'s numbers: Instagram watch time in ms read as seconds and as a share of the video; YouTube\'s % viewed', () => {
+  const ig = platformStats('instagram', { views: 129, reach: 116, reels_skip_rate: 78, ig_reels_avg_watch_time: 5468, shares: 0 }, 57.8);
+  assert.deepEqual([ig.views, ig.skip, ig.avgS, Math.round(ig.share * 100)], [129, 78, 5.468, 9]);
+  const yt = platformStats('youtube', { views: 191, stayedToWatchPct: 52.5, averageViewDuration: 30, averageViewPercentage: 54.6 }, 55);
+  assert.deepEqual([yt.views, yt.stayed, yt.avgS, yt.share], [191, 52.5, 30, 0.546]);
+  assert.equal(platformStats('youtube', { views: 67 }, 87.5).share, null, 'no watch numbers: no share');
+  assert.equal(platformStats('facebook', { plays: 3, fb_reels_avg_watch_time: 1615 }, 60).views, 3);
+});
+
+test('what the numbers say: the opening, the middle, held but not shown further, shown further, or too early', () => {
+  const v = (platforms) => verdictOf({ platforms });
+  assert.equal(v({ instagram: { skip: 78, share: 0.09, views: 129 } }).key, 'opening', 'LTX-2.5: 78% swiped');
+  assert.match(v({ instagram: { skip: 78, share: 0.09, views: 129 } }).text, /78% ne pehle 3 second mein swipe/);
+  assert.equal(v({ youtube: { stayed: 20, share: 0.11, views: 23 } }).key, 'opening', 'research paper: 20% stayed');
+  assert.equal(v({ instagram: { skip: 55, share: 0.09, views: 129 } }).key, 'middle', 'Argon: they stayed, then left by second 8');
+  assert.equal(v({ instagram: { skip: 40, share: 0.5, views: 150 } }).key, 'held');
+  assert.equal(v({ instagram: { skip: 40, share: 0.5, views: 350 } }).key, 'good');
+  assert.equal(v({ instagram: { skip: 54, share: 0.7, views: 37 } }).key, 'mixed', 'murder tip: best, not yet good');
+  assert.equal(v({ youtube: { views: 135, share: null } }).key, 'early');
+  assert.equal(v({ youtube: { views: null } }).key, 'none');
+  assert.equal(WHY.testBatch, 200);
+});
+
+/** A video the app published, with who spoke, its length and each post's newest numbers. */
+async function published(db, settings, { title, mode, tts, duration, at, posts }) {
+  const item = createContentItem(db, { title, series: 'ai-in-30', pillar: 'tutorial' });
+  const pkg = packageFromIdea(getIdea('agents-explained'), settings);
+  const v = addVersion(db, item.id, pkg, { createdBy: 'test' });
+  db.run('UPDATE content_items SET title = ? WHERE id = ?', title, item.id);
+  const { renderId } = await fakeRenderAndQc(db, item.id, v.id);
+  await approve(db, item.id, { versionId: v.id, acknowledged: ['disclosure.ai'] });
+  // Who spoke, as the published version and render say it (set after approval: approving is not what is tested here).
+  db.run('UPDATE content_versions SET package_json = ? WHERE id = ?', JSON.stringify({ ...pkg, presenter: { ...(pkg.presenter ?? {}), mode } }), v.id);
+  db.run('UPDATE renders SET tts_provider = ?, duration_s = ? WHERE id = ?', tts, duration, renderId);
+  const approval = db.get('SELECT id, version_id FROM approvals WHERE content_id = ? ORDER BY created_at DESC LIMIT 1', item.id);
+  for (const [platform, numbers] of Object.entries(posts)) {
+    const id = newId('post');
+    db.run(`INSERT INTO posts (id, content_id, platform, version_id, approval_id, state, mode, remote_id, remote_url, published_at, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, 'published', 'publish', ?, ?, ?, ?, ?)`, id, item.id, platform, approval.version_id, approval.id, `r${id}`, `https://example.com/${id}`, at, at, at);
+    for (const [metric, value] of Object.entries(numbers)) {
+      db.run("INSERT INTO metric_observations (post_id, platform, metric, value, collected_at, post_age_hours, snapshot_label, source) VALUES (?, ?, ?, ?, ?, 24, '24h', 'api')", id, platform, metric, value, at);
+    }
+  }
+  return item.id;
+}
+
+test('every published video, newest first, with who spoke, its verdict, his middle values and the kinds compared', async () => {
+  const db = freshDb('why-views');
+  try {
+    const settings = settingsFor(db, {});
+    const murder = await published(db, settings, { title: 'AI ne police ko jhoothi murder tip bheji', mode: 'camera', tts: 'upload', duration: 59.2, at: '2026-10-17T08:42:00Z',
+      posts: { youtube: { views: 144 }, instagram: { views: 37, reels_skip_rate: 54.2, ig_reels_avg_watch_time: 41925 } } });
+    const argon = await published(db, settings, { title: 'Gemini 4 Argon ne ye sab banaya', mode: 'none', tts: 'indicf5-clone', duration: 87.5, at: '2026-10-18T13:42:00Z',
+      posts: { youtube: { views: 67 }, instagram: { views: 129, reels_skip_rate: 55, ig_reels_avg_watch_time: 8170 }, facebook: { views: 1 } } });
+    const ltx = await published(db, settings, { title: 'LTX-2.5: free AI video', mode: 'none', tts: 'indicf5-clone', duration: 57.8, at: '2026-10-18T16:23:00Z',
+      posts: { youtube: { views: 135 }, instagram: { views: 129, reels_skip_rate: 78, ig_reels_avg_watch_time: 5468 } } });
+    const w = whyViews(db);
+    assert.deepEqual(w.videos.map((v) => [v.contentId, v.speaker, v.verdict.key]), [[ltx, 'ai', 'opening'], [argon, 'ai', 'middle'], [murder, 'face', 'mixed']]);
+    assert.equal(w.videos[0].durationS, 57.8);
+    assert.deepEqual(Object.keys(w.videos[1].platforms).sort(), ['facebook', 'instagram', 'youtube']);
+    assert.equal(w.median.igSkip, 55);
+    assert.equal(w.median.ytViews, 135);
+    const kinds = Object.fromEntries(w.bySpeaker.map((g) => [g.kind, g]));
+    assert.deepEqual([kinds.ai.videos, kinds.ai.early, kinds.ai.igSkip], [2, true, 66.5]);
+    assert.deepEqual([kinds.face.videos, kinds.face.early, kinds.face.label], [1, true, 'Aapka chehra']);
+    assert.equal(w.speakers.ai, 'AI awaaz');
+  } finally {
+    db.close();
+  }
+});

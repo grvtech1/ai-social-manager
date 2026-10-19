@@ -46,6 +46,14 @@ try {
       VALUES (?, ?, ?, ?, 'apr_smoke', 'published', 'publish', ?, ?, ?, ?, ?)`, ids[platform], item.id, platform, `ver_${platform}`, `r${ids[platform]}`, url, at, at, at);
   }
   db.run("INSERT INTO metric_observations (post_id, platform, metric, value, collected_at, post_age_hours, snapshot_label, source) VALUES (?, 'youtube', 'views', 144, ?, 24, '24h', 'api')", ids.youtube, nowIso());
+  // A second video whose Instagram numbers say why (Results → Views kyun?): 78 in 100 swiped within 3 seconds.
+  const ltx = createContentItem(db, { title: 'LTX-2.5: free AI video', series: 'ai-in-30', pillar: 'tutorial' });
+  const ltxPost = newId('post');
+  db.run(`INSERT INTO posts (id, content_id, platform, version_id, approval_id, state, mode, remote_id, remote_url, published_at, created_at, updated_at)
+    VALUES (?, ?, 'instagram', 'ver_ltx', 'apr_smoke', 'published', 'publish', ?, 'https://www.instagram.com/reel/LTX25demo/', ?, ?, ?)`, ltxPost, ltx.id, `r${ltxPost}`, hoursAgo(26), hoursAgo(26), hoursAgo(26));
+  for (const [metric, value] of [['views', 129], ['reels_skip_rate', 78], ['ig_reels_avg_watch_time', 5468]]) {
+    db.run("INSERT INTO metric_observations (post_id, platform, metric, value, collected_at, post_age_hours, snapshot_label, source) VALUES (?, 'instagram', ?, ?, ?, 24, '24h', 'api')", ltxPost, metric, value, nowIso());
+  }
   db.raw.close();
 
   browser = await launchBrowser({ width: 1300, height: 1000 });
@@ -75,25 +83,40 @@ try {
   await send('Page.navigate', { url: `${base}/launch?k=${key}` });
   await sleep(1500);
   await send('Page.navigate', { url: `${base}/#/home` });
-  await waitFor(`!!document.querySelector('.vid-card .mv-chip')`);
-  seen.chips = await js(`[...document.querySelectorAll('.vid-card .mv-chip')].map((c) => ({ tag: c.tagName, text: c.textContent.trim(), collect: c.dataset.collect ?? null }))`);
-  seen.hint = await js(`document.querySelector('.vid-card .mv-missing')?.textContent ?? ''`);
+  // Meri videos' cards (Home has other card sections): the two published videos.
+  await waitFor(`document.querySelectorAll('.vid-card .mv-open').length === 2`);
+  // The murder-tip card (its title is unique): YouTube's views, and ⟳ for Instagram's missing numbers.
+  const card = `[...document.querySelectorAll('.vid-card')].find((c) => c.querySelector('.mv-open') && c.textContent.includes('murder tip'))`;
+  seen.chips = await js(`[...${card}.querySelectorAll('.mv-chip')].map((c) => ({ tag: c.tagName, text: c.textContent.trim(), collect: c.dataset.collect ?? null }))`);
+  seen.hint = await js(`${card}.querySelector('.mv-missing')?.textContent ?? ''`);
+  seen.why = await js(`[...document.querySelectorAll('.vid-card .mv-why')].map((p) => p.textContent.trim())`);
   // ⟳ asks for the Instagram numbers again: a reading of that post is queued.
-  await js(`document.querySelector('.vid-card [data-collect]').click()`);
+  await js(`${card}.querySelector('[data-collect]').click()`);
   await sleep(1500);
   db = openDatabase(path.join(dataDir, 'app.db'));
   seen.queued = db.all("SELECT json_extract(payload_json, '$.postId') AS postId, json_extract(payload_json, '$.label') AS label FROM jobs WHERE type = 'analytics.collect'")
     .map((j) => ({ post: j.postId === ids.instagram ? 'instagram' : j.postId === ids.youtube ? 'youtube' : j.postId, label: j.label }));
   db.raw.close();
-  // A phone: nothing wider than the screen.
+  // A phone: nothing wider than the screen, on Home and on Results → Views kyun? (its tables scroll inside).
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   await sleep(800);
   seen.phoneWidth = await js(`Math.max(document.documentElement.scrollWidth, innerWidth)`);
+  await send('Page.navigate', { url: `${base}/#/analytics` });
+  await waitFor(`!!document.querySelector('#a-tabs [data-tab="why"]')`);
+  await js(`document.querySelector('#a-tabs [data-tab="why"]').click()`);
+  await waitFor(`!!document.querySelector('#a-body table')`);
+  seen.results = await js(`({ heading: document.querySelector('#a-body h2')?.textContent, rows: [...document.querySelectorAll('#a-body table')[0].querySelectorAll('tbody tr')].map((r) => [...r.cells].map((c) => c.textContent.trim().replace(/\\s+/g, ' '))), kinds: [...document.querySelectorAll('#a-body table')[1].querySelectorAll('tbody tr')].map((r) => r.cells[0].textContent.trim()) })`);
+  await sleep(400);
+  seen.resultsPhoneWidth = await js(`Math.max(document.documentElement.scrollWidth, innerWidth)`);
   console.log(JSON.stringify({ seen, errors }, null, 1));
   const [yt, ig] = seen.chips;
+  const ltxRow = seen.results.rows.find((r) => r[0].startsWith('LTX'));
   const ok = seen.chips.length === 2 && yt.tag === 'A' && yt.text === 'YT 144' && !yt.collect
     && ig.tag === 'BUTTON' && ig.text === 'IG ⟳' && ig.collect === ids.instagram && seen.hint.includes('Numbers nahi aaye')
-    && seen.queued.some((j) => j.post === 'instagram' && j.label === 'manual') && seen.phoneWidth <= 391 && !errors.length;
+    && seen.why.includes('⚠ Opening ne log kho diye')
+    && seen.queued.some((j) => j.post === 'instagram' && j.label === 'manual') && seen.phoneWidth <= 391
+    && seen.results.heading === 'Views kam kyun?' && seen.results.rows.length === 2 && ltxRow?.[2] === '78%' && ltxRow?.[6].includes('78% ne pehle 3 second mein swipe')
+    && seen.results.kinds.length >= 1 && seen.resultsPhoneWidth <= 391 && !errors.length;
   if (!ok) process.exitCode = 1;
 } catch (err) {
   console.log(JSON.stringify({ failed: String(err.message), seen, errors }, null, 1));

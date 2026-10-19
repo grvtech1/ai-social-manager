@@ -14,6 +14,7 @@ import { retentionReport } from '../learning/retention-report.js';
 import { numbersDue, recordNumbers, verifyYoutubePost } from '../analytics/manual-numbers.js';
 import { addTrackedLink, listTrackedLinks, recordTrackedNumbers, removeTrackedLink, trackedRefreshSources } from '../analytics/tracked-links.js';
 import { linkMyVideo, listMyVideos, MY_VIDEOS_FOLDER } from '../analytics/my-videos.js';
+import { whyViews } from '../analytics/why-views.js';
 import { createYoutubePublic } from '../research/youtube-public.js';
 import { getItem } from '../content/store.js';
 import { createCorrection, draftReply, importComments, topicFromComment, updateComment } from '../community/comments.js';
@@ -150,6 +151,8 @@ export function registerGrowth(router, ctx) {
 
   // ---- analytics ----
   router.get('/api/analytics/summary', (req, res) => ok(res, dashboardSummary(db, getSettings())));
+  // "Views kam kyun?": each published video's opening, watch and reach next to his own middle values (why-views.js).
+  router.get('/api/analytics/why-views', (req, res) => ok(res, whyViews(db)));
   // The curve, and where viewers left with what was on screen there (src/learning/retention-report.js).
   router.get('/api/analytics/posts/:id/retention', (req, res, { id }) => ok(res, { ...(retentionCurve(db, id) ?? {}), report: retentionReport(db, id) }));
   router.get('/api/analytics/definitions', (req, res) => ok(res, db.all('SELECT * FROM metric_definitions ORDER BY platform, metric')));

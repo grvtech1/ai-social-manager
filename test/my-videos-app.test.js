@@ -73,6 +73,8 @@ test('a video the app published is in Meri videos: its cover, the video, each po
   assert.equal(v.posts[0].likes, 3);
   // 20 Oct: the Facebook post has no number days after posting: Home offers to ask for it again.
   assert.deepEqual(v.posts.map((p) => p.missing), [false, false, true]);
+  // Only views so far: too early to say why (Results → Views kyun?).
+  assert.equal(v.why.key, 'early');
   db.close();
 });
 
