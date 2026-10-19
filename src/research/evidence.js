@@ -20,6 +20,15 @@ export function getEvidence(db, id) {
   return row;
 }
 
+/** A topic named after a page the app read: a research topic, or one "URL add karo" made (cluster_key "ev:…"). */
+export const namedAfterPage = (topic) => topic?.origin === 'research' || String(topic?.cluster_key ?? '').startsWith('ev:');
+
+/**
+ * Whether a topic's title is the owner's own words (an idea he typed, or the idea bank), not a page's title: only then
+ * does it reach an AI prompt as plain text, or let content skip human review without primary sources.
+ */
+export const titleIsOwners = (topic) => ['manual', 'idea_bank'].includes(topic?.origin) && !namedAfterPage(topic);
+
 /**
  * A feed item's link is trusted for publishing only when it stays on the feed's own site
  * (aggregator or compromised feeds could otherwise inject arbitrary links). Evidence the

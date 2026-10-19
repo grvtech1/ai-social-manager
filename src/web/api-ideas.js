@@ -3,6 +3,7 @@ import { readJson, ok } from './http.js';
 import { enqueue } from '../jobs/queue.js';
 import { addIdeaManually, approveDraft, listDrafts, poolSize, rejectDraft } from '../research/idea-refill.js';
 import { competitorBoard } from '../research/youtube-public.js';
+import { trendingView } from '../research/trending.js';
 import { getLearningState, updateLearning, efficiency } from '../analytics/learning-loop.js';
 import { createLanguageVariant } from '../scripting/variants.js';
 import { generateImage, imageConfig } from '../media/imagegen.js';
@@ -34,6 +35,10 @@ export function registerIdeas(router, ctx) {
     );
     ok(res, db.get('SELECT * FROM topics WHERE id = ?', id), 201);
   });
+  // Ideas → Abhi trending: the last snapshot (Google India searches, Google News India tech, YouTube India); a refresh
+  // runs the job.
+  router.get('/api/research/trending', (req, res) => ok(res, trendingView(db, { settings: getSettings() })));
+  router.post('/api/research/trending/refresh', (req, res) => ok(res, enqueue(db, { type: 'research.trending', idempotencyKey: `manual:trending:${Math.floor(Date.now() / 60_000)}`, maxAttempts: 1 }), 202));
   router.post('/api/research/revisit', (req, res) => ok(res, enqueue(db, { type: 'research.revisit', idempotencyKey: `manual:revisit:${Date.now()}`, maxAttempts: 1 }), 202));
 
   router.get('/api/learning/state', (req, res) => ok(res, getLearningState(db)));

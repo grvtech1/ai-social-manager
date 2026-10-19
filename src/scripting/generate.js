@@ -6,7 +6,7 @@ import { measuredPace } from '../content/pace.js';
 import { addVersion, getItem, getVersion } from '../content/store.js';
 import { applyPresenter } from '../content/presenter.js';
 import { getIdea } from '../research/ideas.js';
-import { deepenEvidence, evidenceByIds } from '../research/evidence.js';
+import { deepenEvidence, evidenceByIds, titleIsOwners } from '../research/evidence.js';
 import { packageFromIdea, packageFromNews, packageFromRecap, skeletonPackage } from './template.js';
 import { computeDisclosures, instagramMeta, youtubeMeta } from './platform.js';
 import { getBrandMemory } from '../core/settings.js';
@@ -102,8 +102,9 @@ function aiPrompts({ settings, memory, series, topic, idea, sources, experiment,
     return untrusted('source', { id: s.id, publisher: s.publisher, url: s.url }, body);
   });
 
-  // Titles from feeds or public comments are untrusted; only owner/idea-bank topics are plain text.
-  const trustedTopic = ['manual', 'idea_bank'].includes(topic.origin);
+  // Titles from feeds, pages or public comments are untrusted; only the owner's own topics are plain text (a topic
+  // "URL add karo" made is named after the page it read).
+  const trustedTopic = titleIsOwners(topic);
   const topicLines = `TOPIC: ${topic.title}${topic.problem ? `\nAUDIENCE PROBLEM: ${topic.problem}` : ''}`;
   const user = [
     `SERIES: ${series?.name ?? topic.series} (${series?.format ?? 'explainer'}, ~${target}s)`,

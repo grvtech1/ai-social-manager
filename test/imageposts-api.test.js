@@ -92,7 +92,7 @@ test('bad input and "no news" come back as clear 4xx errors; options list the th
   assert.equal((await send('POST', '/api/image-posts', { kind: 'work', extra: 1 })).status, 422);
   const noNews = await send('POST', '/api/image-posts', { kind: 'news' });
   assert.equal(noNews.status, 409);
-  assert.match((await noNews.json()).error.message, /No fresh, trusted AI news/);
+  assert.match((await noNews.json()).error.message, /No fresh, trusted AI or tech news/, 'the channel covers AI and tech (research.scope)');
   const opts = await json(await get('/api/image-posts/options'));
   assert.deepEqual(opts.news, []);
   assert.ok(opts.themes.work.all.includes(opts.themes.work.next));

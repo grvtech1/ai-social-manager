@@ -92,6 +92,30 @@ export function createYoutubePublic({ db, apiKey, timeZone = 'Asia/Kolkata', fet
       };
     },
 
+    /**
+     * YouTube's most popular videos in a region now, in one category (28 = Science & Technology), 1 unit:
+     * [{ rank, videoId, title, channel, publishedAt, views }]. A category the chart does not keep for the region
+     * (YouTube: "videoChartNotFound") falls back to the whole chart; the caller keeps what is in scope.
+     */
+    async trendingVideos({ regionCode = 'IN', categoryId = '28', max = 25 } = {}) {
+      const base = { part: 'snippet,statistics', chart: 'mostPopular', regionCode, maxResults: String(Math.min(50, max)) };
+      let body;
+      try {
+        body = await get('videos', categoryId ? { ...base, videoCategoryId: categoryId } : base);
+      } catch (err) {
+        if (!categoryId || !/chart|not found|notFound/i.test(err.message)) throw err;
+        body = await get('videos', base);
+      }
+      return (body.items ?? []).map((v, i) => ({
+        rank: i + 1,
+        videoId: v.id,
+        title: v.snippet?.title ?? '',
+        channel: v.snippet?.channelTitle ?? '',
+        publishedAt: v.snippet?.publishedAt ?? null,
+        views: Number(v.statistics?.viewCount ?? 0),
+      }));
+    },
+
     /** Latest uploads of one channel (@handle, UC… id, or channel URL). */
     async channelUploads(ref, { max = 15 } = {}) {
       const parsed = parseChannelRef(ref);

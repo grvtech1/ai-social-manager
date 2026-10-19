@@ -21,10 +21,12 @@ import { youtubeAccessToken } from '../publishing/youtube.js';
 import { getAccount } from '../publishing/oauth.js';
 import { produceFromSlot } from '../content/produce.js';
 import { addDaysToDateStr, localDate, newId, nowIso, parseJson, zonedTimeToUtc } from '../core/util.js';
-import { evidenceByIds } from '../research/evidence.js';
+import { evidenceByIds, namedAfterPage, titleIsOwners } from '../research/evidence.js';
 import { buildWeeklyBundle } from '../publishing/bundle.js';
 import { pruneLogsAndExports, pruneRenders } from '../ops/prune.js';
 import { youtubeDaily } from '../research/youtube-daily.js';
+import { collectTrending } from '../research/trending.js';
+import { createYoutubePublic } from '../research/youtube-public.js';
 import { refillIdeas } from '../research/idea-refill.js';
 import { updateLearning } from '../analytics/learning-loop.js';
 import { findRevisits } from '../research/revisit.js';
@@ -67,13 +69,14 @@ async function maybeAutoApprove({ db, settings, contentId, log }) {
   if (!qc || qc.result === 'fail') reasons.push('QC has failures');
   const blocking = checksNeedingHuman(qc?.checks ?? [], auto.preAcknowledged);
   if (blocking.length) reasons.push(`needs a human for: ${blocking.map((c) => c.id).join(', ')}`);
-  const topic = item.topic_id ? db.get('SELECT score, origin, evidence_ids_json FROM topics WHERE id = ?', item.topic_id) : null;
+  const topic = item.topic_id ? db.get('SELECT score, origin, cluster_key, evidence_ids_json FROM topics WHERE id = ?', item.topic_id) : null;
   if ((topic?.score ?? 0) < auto.minEvidenceScore) reasons.push(`topic score ${topic?.score ?? 0} is below ${auto.minEvidenceScore}`);
-  // Only content whose topic text a human or a primary source controls can skip human review.
-  if (topic?.origin === 'research') {
+  // Only content whose topic text a human or a primary source controls can skip human review. A topic named after a
+  // page (research, or "URL add karo") is the page's words: it counts only when every source is primary.
+  if (namedAfterPage(topic)) {
     const ev = evidenceByIds(db, JSON.parse(topic.evidence_ids_json ?? '[]'));
-    if (!ev.length || ev.some((e) => e.trust_tier !== 'primary' || !e.linkTrusted)) reasons.push('research topics are auto-published only when every source is a primary source on its own site');
-  } else if (!['idea_bank', 'manual'].includes(topic?.origin)) {
+    if (!ev.length || ev.some((e) => e.trust_tier !== 'primary' || !e.linkTrusted)) reasons.push(`${topic.origin === 'research' ? 'research topics' : 'topics named after a page'} are auto-published only when every source is a primary source on its own site`);
+  } else if (!titleIsOwners(topic)) {
     reasons.push(`topics from "${topic?.origin ?? 'unknown'}" always need a human review`);
   }
   if (reasons.length) {
@@ -97,6 +100,12 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null })
     noop: (p) => p,
     'research.run': (p, ctx) => runResearch({ db, secrets, settings: getSettings(), log: ctx.log }),
     'research.youtube': (p, ctx) => youtubeDaily({ db, secrets, settings: getSettings(), log: ctx.log }),
+    // Ideas → Abhi trending: Google India searches, Google News India tech, YouTube India Science & Tech (with the key).
+    'research.trending': async (p, ctx) => {
+      const settings = getSettings();
+      const yt = secrets?.has('youtube_api_key') ? createYoutubePublic({ db, apiKey: await secrets.get('youtube_api_key'), timeZone: settings.publishing.timezone }) : null;
+      return collectTrending({ db, settings, yt, log: ctx.log });
+    },
     'ideas.refill': ({ force = false } = {}, ctx) => refillIdeas({ db, secrets, settings: getSettings(), log: ctx.log, force, jobId: ctx.job.id }),
     'learning.update': () => updateLearning(db, getSettings()),
     'content.stock_autopick': async ({ contentId }, ctx) => {

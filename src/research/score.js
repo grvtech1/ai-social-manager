@@ -26,6 +26,33 @@ const INDIA_TERMS = /₹|\b(rupees?|india[n]?|hindi|bharat|upi|jio|paytm|aadhaar
 const USEFUL = /\b(how to|now available|available today|rolling out|free|new feature|you can now|update|launch(es|ed)?|tool|template|guide)\b/i;
 const VISUAL = /\b(app|feature|image|video|voice|interface|demo|canvas|editor|screen|chat|search|notebook|agent)\b/i;
 const RESEARCH_HEAVY = /\b(paper|arxiv|theorem|preprint|architecture|training run|parameters|tokens per second)\b/i;
+// Vendor enterprise news: what companies, cities and broadcasters buy, not what his viewers use (19 Oct: two NVIDIA
+// blog posts, "Agentic Security for Media … Public Service Broadcasting" and "European Cities Deploy … Urban
+// Operations", were in his week's five picks).
+// Left out, as consumer headlines use them too: "customers" ("Airtel customers get free data"), "deploys" ("OpenAI
+// deploys … to ChatGPT"), "cities" ("Jio 5G in 50 more cities"), one "government" ("Government warns of a WhatsApp
+// scam"), "broadcast" ("Instagram broadcast channels"), and "operations" or "infrastructure" alone.
+const ENTERPRISE = /\b(enterprises?|b2b|industr(y|ies|ial)|manufactur\w*|telcos|broadcasters?|public service|governments|smart cit(y|ies)|municipal\w*|urban|supply chain|logistics|data platforms?|(ai|cloud|data|it|network) infrastructure|sovereign|workloads?)\b/i;
+// A trend counts as demand this long after it was last seen (trending.js refreshes it four times a day).
+export const TREND_FRESH_HOURS = 36;
+
+/** Whether a stored trend (demand.trend) was seen recently enough to count. */
+export const trendIsFresh = (trend, now = new Date()) => Boolean(trend?.seenAt) && hoursBetween(trend.seenAt, now) <= TREND_FRESH_HOURS;
+
+/**
+ * A live trend as demand: { value, reason }. Google searches: 200 0.6, 2K 0.7, 20K 0.8, 200K 0.9; a Google News India
+ * top tech story: 0.75 down by rank; YouTube India: 0.8 down by rank.
+ */
+function trendDemand(trend) {
+  if (trend.source === 'google') {
+    const value = clamp(0.6 + 0.1 * (Math.log10(Math.max(1, trend.traffic ?? 200)) - Math.log10(200)), 0.6, 1);
+    return { value, reason: `Google India: ${trend.trafficLabel || trend.traffic} searches ("${trend.query}")` };
+  }
+  if (trend.source === 'gnews') {
+    return { value: clamp(0.75 - 0.02 * ((trend.rank ?? 1) - 1), 0.6, 0.75), reason: `Google News India: top tech story #${trend.rank ?? '?'}${trend.sites > 1 ? ` (${trend.sites} sites)` : ''}` };
+  }
+  return { value: clamp(0.8 - 0.02 * ((trend.rank ?? 1) - 1), 0.6, 0.8), reason: `YouTube India trending #${trend.rank ?? '?'} (Science & Technology)` };
+}
 const TRUST = { primary: 1, reputable: 0.7, community: 0.4 };
 
 /**
@@ -50,11 +77,13 @@ export function scoreTopic(topic, evidence, ctx) {
     const research = RESEARCH_HEAVY.test(topic.title) ? -0.15 : 0;
     const usHw = US_ONLY_HW.test(topic.title) ? -0.35 : 0;
     const india = INDIA_TERMS.test(text) ? 0.25 : 0;
-    f.audienceRelevance = clamp(0.4 + learner + howTo + low + research + usHw + india, 0, 1);
+    const b2b = ENTERPRISE.test(topic.title) ? -0.3 : 0;
+    f.audienceRelevance = clamp(0.4 + learner + howTo + low + research + usHw + india + b2b, 0, 1);
     r.audienceRelevance = [
       learner && 'mentions tools learners use',
       howTo && 'practical how-to',
       low && 'industry/corporate/political news (less useful to learners)',
+      b2b && 'business/enterprise news (less useful to viewers)',
       research && 'research-heavy',
       usHw && 'US-only hardware/platform (less useful to Indian learners)',
       india && 'India-relevant topic (+)',
@@ -96,6 +125,12 @@ export function scoreTopic(topic, evidence, ctx) {
     f.demand = 0;
     r.demand = 'no demand signal available — editorial recommendation only';
   }
+  // A live trend (trending.js) adds to the demand a topic has; it never takes a stronger signal away.
+  if (trendIsFresh(ctx.demand?.trend, now)) {
+    const t = trendDemand(ctx.demand.trend);
+    r.demand = f.demand > 0 ? `${r.demand}; ${t.reason}` : t.reason;
+    f.demand = Math.max(f.demand, t.value);
+  }
 
   const actionable = HOW_TO.test(topic.title) ? 1 : USEFUL.test(text) && !LOW_RELEVANCE.test(topic.title) ? 0.75 : 0.35;
   f.practicalUsefulness = actionable;
@@ -122,7 +157,8 @@ export function scoreTopic(topic, evidence, ctx) {
   };
 }
 
-export function demandLabel(demand, settings) {
+export function demandLabel(demand, settings, now = new Date()) {
+  if (trendIsFresh(demand?.trend, now)) return 'trending';
   if (demand?.available && demand.provider === 'youtube_search') return demand.medianViews >= 100_000 ? 'trending' : 'editorial_recommendation';
   if (demand?.available && (demand.points ?? 0) >= settings.research.trendingMinHnPoints) return 'trending';
   if (demand?.audienceQuestions >= 3) return 'audience_requested';

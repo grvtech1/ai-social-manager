@@ -59,13 +59,14 @@ export function rescoreTopic(db, topicId, settings, { demand = null, now = new D
   const evidence = evidenceByIds(db, parseJson(t.evidence_ids_json, []));
   const d = demand ?? parseJson(t.demand_json, {});
   const questions = db.get("SELECT COUNT(*) AS n FROM comments WHERE category = 'question' AND status != 'ignored' AND text LIKE ?", `%${keywords(t.title)[0] ?? '~~'}%`).n;
-  const demandCtx = d?.available ? d : questions ? { audienceQuestions: questions } : d;
+  // (Audience questions join what is stored, so a live trend kept there still counts.)
+  const demandCtx = d?.available ? d : questions ? { ...d, audienceQuestions: questions } : d;
   const { score, breakdown } = scoreTopic(
     { title: t.title, kind: t.kind },
     evidence,
     { now, demand: demandCtx, history: historyKeywords(db), excludeTopics: settings.research.excludeTopics, needsDemo: false }
   );
-  db.run('UPDATE topics SET score = ?, score_breakdown_json = ?, demand_json = ?, label = ?, updated_at = ? WHERE id = ?', score, JSON.stringify(breakdown), JSON.stringify(d ?? {}), demandLabel(demandCtx, settings), nowIso(), topicId);
+  db.run('UPDATE topics SET score = ?, score_breakdown_json = ?, demand_json = ?, label = ?, updated_at = ? WHERE id = ?', score, JSON.stringify(breakdown), JSON.stringify(d ?? {}), demandLabel(demandCtx, settings, now), nowIso(), topicId);
   return score;
 }
 

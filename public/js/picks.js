@@ -1,10 +1,30 @@
+// Pure helpers for the Ideas page: the weekly topic picks (which five, and why each, in plain words) and how far a
+// trend's news link is trusted. No side effects, no imports — safe to use in both the browser view and Node tests.
+
+const PER_PUBLISHER = 2;
+// How long a trend counts: score.js TREND_FRESH_HOURS (this file cannot import the server's; a test keeps them equal).
+export const TREND_FRESH_HOURS = 36;
+const STOP = new Set(['the', 'and', 'for', 'with', 'from', 'about', 'into', 'this', 'that', 'your', 'you', 'are', 'was', 'will', 'new', 'now', 'how', 'what', 'why', 'its', 'has', 'have', 'ke', 'ki', 'ka', 'hai', 'mein', 'se', 'aur', 'par', 'ko']);
+
+/** A title's words that tell stories apart. */
+function words(title) {
+  return new Set(String(title ?? '').toLowerCase().split(/[^a-z0-9ऀ-ॿ]+/).filter((w) => w.length >= 3 && !STOP.has(w)));
+}
+
+/** Two titles telling one story: two shared words or more, making up most of the shorter title. */
+function sameStory(a, b) {
+  let shared = 0;
+  for (const w of a) if (b.has(w)) shared += 1;
+  return shared >= 2 && shared / Math.min(a.size, b.size) >= 0.6;
+}
+
+const publisherOf = (t) => t.evidence?.[0]?.publisher ?? null;
+
 /**
- * Pure helper for selecting the weekly topic picks on the Ideas page.
- * No side effects, no imports — safe to use in both the browser view and Node tests.
- *
  * @param {Array}  topics  Topic objects as returned by GET /api/topics?status=candidate
  * @param {Date}   now     Reference date (default: current time)
- * @returns {Array} At most 5 topics: this-week topics first (by score), then older ones.
+ * @returns {Array} At most 5 topics: this-week topics first (by score), then older ones — at most 2 from one
+ *   publisher, and never two tellings of one story (19 Oct: three NVIDIA blog posts could fill the week).
  */
 export function pickWeeklyTopics(topics, now = new Date()) {
   const nowMs = (now instanceof Date ? now : new Date(now)).getTime();
@@ -22,7 +42,7 @@ export function pickWeeklyTopics(topics, now = new Date()) {
   const tagged = active.map((t) => {
     const ts = t.updated_at || t.created_at;
     const inWeek = Boolean(ts) && nowMs - new Date(ts).getTime() <= weekMs;
-    return { topic: t, inWeek };
+    return { topic: t, inWeek, words: words(t.title) };
   });
 
   // 3. Sort: this-week topics first, then by score descending within each group.
@@ -31,6 +51,60 @@ export function pickWeeklyTopics(topics, now = new Date()) {
     return (b.topic.score ?? 0) - (a.topic.score ?? 0);
   });
 
-  // 4. Return at most 5 original topic objects (never the tagged wrappers).
-  return tagged.slice(0, 5).map(({ topic }) => topic);
+  // 4. Best first, skipping a third from one publisher and a story already picked; at most 5 original topic objects.
+  const picked = [];
+  const perPublisher = new Map();
+  for (const x of tagged) {
+    if (picked.length >= 5) break;
+    const pub = publisherOf(x.topic);
+    if (pub && (perPublisher.get(pub) ?? 0) >= PER_PUBLISHER) continue;
+    if (picked.some((p) => sameStory(p.words, x.words))) continue;
+    picked.push(x);
+    if (pub) perPublisher.set(pub, (perPublisher.get(pub) ?? 0) + 1);
+  }
+  return picked.map(({ topic }) => topic);
+}
+
+/**
+ * Why a pick is worth making, in plain words (19 Oct): a live trend first (Google India searches, YouTube India),
+ * then how many sites reported it, who it is for, whether viewers can act on it, and how fresh it is. At most 4.
+ */
+export function whyChips(t, now = Date.now()) {
+  const chips = [];
+  const trend = t.demand?.trend;
+  if (trend?.seenAt && now - Date.parse(trend.seenAt) <= TREND_FRESH_HOURS * 3_600_000) {
+    const text = trend.source === 'google' ? `🔥 Google India: ${trend.trafficLabel || trend.traffic} searches`
+      : trend.source === 'gnews' ? `🔥 Google News India: top story #${trend.rank ?? '?'}`
+        : `🔥 YouTube India trending #${trend.rank ?? '?'}`;
+    chips.push({ hot: true, text });
+  } else if (t.label === 'trending') {
+    chips.push({ hot: true, text: '🔥 Trending' });
+  }
+  const sites = new Set((t.evidence ?? []).map((e) => e.publisher)).size;
+  if (sites >= 2) chips.push({ text: `${sites} sites ne likha` });
+  const a = t.breakdown?.audienceRelevance;
+  if (/India-relevant/.test(a?.reason ?? '')) chips.push({ text: 'India se juda' });
+  else if ((a?.value ?? 0) >= 0.7) chips.push({ text: 'Aapke viewers ke kaam ka' });
+  const p = t.breakdown?.practicalUsefulness?.value ?? 0;
+  if (p >= 1) chips.push({ text: 'How-to' });
+  else if (p >= 0.75) chips.push({ text: 'Kaam ki cheez' });
+  const newest = (t.evidence ?? []).map((e) => e.published_at).filter(Boolean).sort().at(-1);
+  const hours = newest ? Math.round((now - Date.parse(newest)) / 3_600_000) : null;
+  if (hours !== null && hours >= 0 && hours < 48) chips.push({ text: hours <= 1 ? 'Abhi aaya' : `${hours} ghante purana` });
+  return chips.slice(0, 4);
+}
+
+// Outlets known to report carefully, by their web address: a link on one starts as "reputable" (he can change it in
+// the form). The address, never the name a feed gives: a name can say anything.
+const REPUTABLE_HOSTS = ['livemint.com', 'indianexpress.com', 'thehindu.com', 'hindustantimes.com', 'timesofindia.indiatimes.com', 'economictimes.indiatimes.com', 'ndtv.com', 'gadgets360.com', 'indiatoday.in', 'business-standard.com', 'moneycontrol.com', 'reuters.com', 'bbc.com', 'bbc.co.uk', 'theverge.com', 'techcrunch.com', 'arstechnica.com', 'wired.com', 'cnbc.com', 'bloomberg.com', '91mobiles.com'];
+
+/** "reputable" for a link on one of those sites (or a part of one, like gadgets.ndtv.com), else "community". */
+export function tierOfUrl(url) {
+  let host;
+  try {
+    host = new URL(url).hostname.toLowerCase().replace(/\.$/, '');
+  } catch {
+    return 'community';
+  }
+  return REPUTABLE_HOSTS.some((d) => host === d || host.endsWith(`.${d}`)) ? 'reputable' : 'community';
 }

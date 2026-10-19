@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { scoreTopic } from '../src/research/score.js';
-import { pickWeeklyTopics } from '../public/js/picks.js';
+import { pickWeeklyTopics, tierOfUrl, whyChips } from '../public/js/picks.js';
 
 // Minimal evidence fixture (one primary vendor source).
 const primaryEv = [{ trust_tier: 'primary', is_vendor: true, publisher: 'OpenAI', status: 'active', published_at: new Date().toISOString(), claims: [] }];
@@ -69,6 +69,44 @@ test('existing test: practical how-to still outranks corporate PR', () => {
   assert.ok(howTo.score > corp.score, 'practical how-to outranks corporate PR');
 });
 
+// ─── 19 Oct: enterprise news down, a live trend up ──────────────────────────
+
+test('vendor enterprise news (two NVIDIA blog posts the picks showed) scores below news viewers use', () => {
+  const b2b = ['NVIDIA Advances Agentic Security for Media, From European Public Service Broadcasting to Global Content Production', 'European Cities Deploy NVIDIA-Powered AI Agents to Run Smarter Urban Operations'];
+  const used = scoreTopic({ title: 'WhatsApp ka naya AI feature: ab chat ka summary milega', kind: 'time_sensitive' }, primaryEv, { history: [] });
+  for (const title of b2b) {
+    const r = scoreTopic({ title, kind: 'time_sensitive' }, primaryEv, { history: [] });
+    assert.match(r.breakdown.audienceRelevance.reason, /business\/enterprise news/, title);
+    assert.ok(r.score < used.score, `${title}: ${r.score} vs ${used.score}`);
+  }
+  // News his viewers use that shares a word with enterprise news is not marked down.
+  const consumer = ['OpenAI deploys a new ChatGPT model for free users', 'Jio brings 5G to 50 more cities in India', 'Government warns of a new WhatsApp scam: how to stay safe', 'Instagram broadcast channels get AI replies', 'Gemini can now run operations on your Google Drive files'];
+  for (const title of consumer) {
+    assert.doesNotMatch(scoreTopic({ title, kind: 'time_sensitive' }, primaryEv, { history: [] }).breakdown.audienceRelevance.reason, /enterprise/, title);
+  }
+});
+
+test('a live trend is demand: Google India searches or YouTube India trending; older than 36 h it counts no more', async () => {
+  const { demandLabel } = await import('../src/research/score.js');
+  const now = new Date('2026-10-19T18:00:00Z');
+  const seen = (h) => new Date(now.getTime() - h * 3_600_000).toISOString();
+  const settings = { research: { trendingMinHnPoints: 150 } };
+  const google = { trend: { source: 'google', query: 'iphone 17 pro', traffic: 20000, trafficLabel: '20K+', seenAt: seen(2) } };
+  const g = scoreTopic({ title: 'iPhone 17 Pro price cut in India', kind: 'time_sensitive' }, primaryEv, { history: [], demand: google, now });
+  assert.ok(g.breakdown.demand.value >= 0.7, String(g.breakdown.demand.value));
+  assert.match(g.breakdown.demand.reason, /Google India: 20K\+ searches/);
+  assert.equal(demandLabel(google, settings, now), 'trending');
+  const yt = { trend: { source: 'youtube', title: 'iPhone 17 Pro unboxing', rank: 3, views: 900000, seenAt: seen(5) } };
+  assert.match(scoreTopic({ title: 'iPhone 17 Pro', kind: 'time_sensitive' }, primaryEv, { history: [], demand: yt, now }).breakdown.demand.reason, /YouTube India trending #3/);
+  const stale = { trend: { ...google.trend, seenAt: seen(48) } };
+  assert.equal(scoreTopic({ title: 'iPhone 17 Pro price cut in India', kind: 'time_sensitive' }, primaryEv, { history: [], demand: stale, now }).breakdown.demand.value, 0);
+  assert.equal(demandLabel(stale, settings, now), 'editorial_recommendation');
+  // A trend adds to the demand a topic had; it never takes a stronger one away.
+  const both = { available: true, provider: 'youtube_search', medianViews: 5_000_000, matches: 8, windowDays: 14, trend: google.trend };
+  const r = scoreTopic({ title: 'iPhone 17 Pro price cut in India', kind: 'time_sensitive' }, primaryEv, { history: [], demand: both, now });
+  assert.ok(r.breakdown.demand.value >= 0.9 && /median/.test(r.breakdown.demand.reason) && /Google India/.test(r.breakdown.demand.reason), r.breakdown.demand.reason);
+});
+
 // ─── pickWeeklyTopics ────────────────────────────────────────────────────────
 
 const NOW = new Date('2026-10-11T12:00:00Z');
@@ -77,7 +115,8 @@ const DAY = 24 * 60 * 60 * 1000;
 function makeTopic(overrides) {
   return {
     id: 't1',
-    title: 'Test topic',
+    // A title of its own per topic: the picks leave out near-duplicate titles.
+    title: `Story about ${overrides.id ?? 't1'}word`,
     status: 'candidate',
     score: 0.5,
     expires_at: null,
@@ -134,6 +173,45 @@ test('pickWeeklyTopics never mutates input topics', () => {
   const original = JSON.stringify(input);
   pickWeeklyTopics(input, NOW);
   assert.equal(JSON.stringify(input), original, 'input array must not be mutated');
+});
+
+test('pickWeeklyTopics: at most 2 from one publisher, never two tellings of one story; the next best fill in', () => {
+  const ev = (publisher) => [{ publisher }];
+  const nvTitles = ['NVIDIA agentic security for media broadcasting', 'European cities deploy smarter urban agents', 'Omniverse factory digital twins for manufacturers'];
+  const nvidia = nvTitles.map((title, i) => makeTopic({ id: `nv${i + 1}`, title, score: 0.9 - i * 0.01, evidence: ev('NVIDIA') }));
+  const dupA = makeTopic({ id: 'dupA', title: 'WhatsApp brings usernames to chats in India', score: 0.8, evidence: ev('Mint') });
+  const dupB = makeTopic({ id: 'dupB', title: 'WhatsApp usernames in chats: India rollout begins', score: 0.79, evidence: ev('The Indian Express') });
+  const rest = [1, 2, 3].map((i) => makeTopic({ id: `r${i}`, score: 0.5 - i * 0.01, evidence: ev(`Pub${i}`) }));
+  const ids = pickWeeklyTopics([...nvidia, dupA, dupB, ...rest], NOW).map((t) => t.id);
+  assert.deepEqual(ids, ['nv1', 'nv2', 'dupA', 'r1', 'r2']);
+});
+
+test('why a pick: a live trend first, then sites, audience, how useful and how fresh, in plain words; at most 4', () => {
+  const now = Date.parse('2026-10-19T18:00:00Z');
+  const t = {
+    demand: { trend: { source: 'google', trafficLabel: '20K+', seenAt: '2026-10-19T16:00:00Z' } },
+    evidence: [{ publisher: 'Mint', published_at: '2026-10-19T12:00:00Z' }, { publisher: 'The Indian Express', published_at: '2026-10-19T10:00:00Z' }],
+    breakdown: { audienceRelevance: { value: 0.9, reason: 'mentions tools learners use; India-relevant topic (+)' }, practicalUsefulness: { value: 1 } },
+  };
+  assert.deepEqual(whyChips(t, now).map((c) => c.text), ['🔥 Google India: 20K+ searches', '2 sites ne likha', 'India se juda', 'How-to']);
+  assert.equal(whyChips(t, now)[0].hot, true);
+  const stale = { ...t, demand: { trend: { ...t.demand.trend, seenAt: '2026-10-17T10:00:00Z' } }, label: 'editorial_recommendation', breakdown: { audienceRelevance: { value: 0.75, reason: '' }, practicalUsefulness: { value: 0.75 } } };
+  assert.deepEqual(whyChips(stale, now).map((c) => c.text), ['2 sites ne likha', 'Aapke viewers ke kaam ka', 'Kaam ki cheez', '6 ghante purana']);
+  assert.deepEqual(whyChips({}, now), [], 'nothing known: no chips (the card says its takeaway instead)');
+  const gnews = { demand: { trend: { source: 'gnews', rank: 3, sites: 2, seenAt: '2026-10-19T16:00:00Z' } } };
+  assert.deepEqual(whyChips(gnews, now).map((c) => c.text), ['🔥 Google News India: top story #3']);
+});
+
+test('a news link is "reputable" by its web address, never by the name a feed gives it', () => {
+  assert.deepEqual(['https://www.livemint.com/technology/x.html', 'https://indianexpress.com/article/x/', 'https://gadgets.ndtv.com/mobiles/x'].map(tierOfUrl), ['reputable', 'reputable', 'reputable']);
+  // A look-alike address, an unknown site, and no link at all.
+  assert.deepEqual(['https://ndtv.com.evil.example/x', 'https://notlivemint.com/x', 'https://www.gsmarena.com/x', '', 'not a url'].map(tierOfUrl), ['community', 'community', 'community', 'community', 'community']);
+});
+
+test('the page and the server agree on how long a trend counts', async () => {
+  const server = await import('../src/research/score.js');
+  const page = await import('../public/js/picks.js');
+  assert.equal(page.TREND_FRESH_HOURS, server.TREND_FRESH_HOURS);
 });
 
 test('pickWeeklyTopics accepts a Date object or ISO string as "now"', () => {

@@ -140,9 +140,75 @@ details[open] .ideas-all-summary::before {
 
 .ideas-more-summary::-webkit-details-marker { display: none; }
 
+/* ---------- Abhi trending (19 Oct): three signals side by side, each item with why it trends ---------- */
+.ideas-trending { margin-bottom: var(--space-5); }
+
+.trend-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  border-top: 2px solid var(--text);
+  padding-top: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+.trend-head h2 { font-size: var(--text-xl); font-weight: 900; letter-spacing: -.03em; margin: 0; }
+.trend-meta { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; }
+
+.trend-cols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: var(--space-4);
+}
+
+.trend-col {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: var(--space-4);
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.trend-col h3 { margin: 0; font-size: var(--text-sm); font-weight: 800; }
+
+.trend-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--grid);
+  min-width: 0;
+}
+.trend-item:last-child { border-bottom: 0; padding-bottom: 0; }
+.trend-item p { margin: 0; overflow-wrap: anywhere; }
+.trend-item .row { gap: var(--space-2); flex-wrap: wrap; }
+.trend-top { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.trend-top strong { font-size: var(--text-sm); line-height: 1.3; overflow-wrap: anywhere; }
+.trend-rank { font-weight: 900; color: var(--accent); }
+
+/* Why a pick (picks.js whyChips): plain-word chips, a live trend first. */
+.ideas-pick-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.ideas-pick-chip {
+  font-size: var(--text-xs);
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+.ideas-pick-chip.hot { background: var(--warn-bg); color: var(--warn); }
+
 /* ---------- Responsive ---------- */
 @media (max-width: 640px) {
   .ideas-picks-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .trend-cols {
     grid-template-columns: minmax(0, 1fr);
   }
 

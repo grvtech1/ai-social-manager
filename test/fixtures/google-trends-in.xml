@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<rss xmlns:atom="http://www.w3.org/2005/Atom" xmlns:ht="https://trends.google.com/trending/rss" version="2.0">
+	<channel>
+		<title>Daily Search Trends</title>
+		<description>Recent searches</description>
+		<link>https://trends.google.com/trending/rss?geo=IN</link>
+		<item>
+			<title>iphone 17 pro</title>
+			<ht:approx_traffic>20K+</ht:approx_traffic>
+			<description/>
+			<link>https://trends.google.com/trending/rss?geo=IN</link>
+			<pubDate>Mon, 19 Oct 2026 08:40:00 -0700</pubDate>
+			<ht:news_item>
+				<ht:news_item_title>iPhone 17 Pro gets a price cut in India: new price, offers &amp; how to buy</ht:news_item_title>
+				<ht:news_item_snippet/>
+				<ht:news_item_url>https://www.livemint.com/technology/gadgets/iphone-17-pro-price-cut-india-11760000000000.html</ht:news_item_url>
+				<ht:news_item_source>Mint</ht:news_item_source>
+			</ht:news_item>
+			<ht:news_item>
+				<ht:news_item_title>Apple iPhone 17 Pro vs iPhone 18 Pro: should you upgrade?</ht:news_item_title>
+				<ht:news_item_snippet/>
+				<ht:news_item_url>javascript:alert(1)</ht:news_item_url>
+				<ht:news_item_source>Bad link</ht:news_item_source>
+			</ht:news_item>
+		</item>
+		<item>
+			<title>chatgpt down</title>
+			<ht:approx_traffic>5K+</ht:approx_traffic>
+			<description/>
+			<link>https://trends.google.com/trending/rss?geo=IN</link>
+			<pubDate>Mon, 19 Oct 2026 07:10:00 -0700</pubDate>
+			<ht:news_item>
+				<ht:news_item_title>ChatGPT down for thousands of users in India, OpenAI says it is investigating</ht:news_item_title>
+				<ht:news_item_snippet/>
+				<ht:news_item_url>https://indianexpress.com/article/technology/tech-news-technology/chatgpt-down-outage-10300000/</ht:news_item_url>
+				<ht:news_item_source>The Indian Express</ht:news_item_source>
+			</ht:news_item>
+		</item>
+		<item>
+			<title>bigg boss tamil season 10</title>
+			<ht:approx_traffic>200+</ht:approx_traffic>
+			<description/>
+			<link>https://trends.google.com/trending/rss?geo=IN</link>
+			<pubDate>Mon, 19 Oct 2026 09:00:00 -0700</pubDate>
+			<ht:news_item>
+				<ht:news_item_title>Bigg Boss Tamil 10: who got evicted this week</ht:news_item_title>
+				<ht:news_item_snippet/>
+				<ht:news_item_url>https://www.example.com/bigg-boss-tamil-10</ht:news_item_url>
+				<ht:news_item_source>Example</ht:news_item_source>
+			</ht:news_item>
+		</item>
+		<item>
+			<title>tata electronics shares</title>
+			<ht:approx_traffic>2K+</ht:approx_traffic>
+			<description/>
+			<link>https://trends.google.com/trending/rss?geo=IN</link>
+			<pubDate>Mon, 19 Oct 2026 06:00:00 -0700</pubDate>
+			<ht:news_item>
+				<ht:news_item_title>Tata Electronics shares jump after chip plant news</ht:news_item_title>
+				<ht:news_item_snippet/>
+				<ht:news_item_url>https://www.example.com/tata-shares</ht:news_item_url>
+				<ht:news_item_source>Example</ht:news_item_source>
+			</ht:news_item>
+		</item>
+	</channel>
+</rss>

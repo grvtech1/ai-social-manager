@@ -1,6 +1,7 @@
 import { api, act, html, mount, badge, fmtDate, ago, field, readForm, tabs, modal, state } from '../lib.js';
 import { competitorView, inboxView } from './research-extra.js';
-import { pickWeeklyTopics } from '../picks.js';
+import { pickWeeklyTopics, whyChips } from '../picks.js';
+import { mountTrending } from './research-trending.js';
 
 const CLAIM_TONE = { confirmed_fact: 'pass', vendor_claim: 'warn', demonstrated_result: 'info', prediction: 'warn', rumor: 'fail', advice: '' };
 
@@ -30,6 +31,8 @@ export async function render(el) {
         <button class="btn" data-addtopic>Idea dalo</button>
       </div>
     </div>
+
+    <section class="ideas-trending" id="trending"><p class="muted">Trends load ho rahe hain…</p></section>
 
     <section class="ideas-picks-section">
       <h2 class="ideas-picks-heading">Is hafte ke 5 picks</h2>
@@ -124,8 +127,10 @@ export async function render(el) {
   const show = (k) => views[k]().catch((e) => mount(body, html`<div class="alert danger">${e.message}</div>`));
   tabs(el.querySelector('#r-tabs'), [['inbox', 'Idea inbox'], ['evidence', 'Evidence'], ['sources', 'Sources']], show);
 
-  // Load health string and topics in parallel.
+  // Load health string, trends and topics in parallel.
   loadHealth(el.querySelector('#ideas-health'));
+  const trendEl = el.querySelector('#trending');
+  mountTrending(trendEl, { addUrl, addTopic, reload: () => reloadTopics(el) }).catch((e) => mount(trendEl, html`<div class="alert danger">${e.message}</div>`));
   reloadTopics(el);
 }
 
@@ -198,13 +203,15 @@ async function reloadTopics(el) {
 }
 
 function renderPickCard(t) {
-  const why = whyLine(t);
+  const chips = whyChips(t);
+  const why = t.idea?.takeaway ?? (chips.length ? '' : whyLine(t));
   const srcs = sourcesLine(t);
   return html`
     <div class="ideas-pick-card">
       <div class="ideas-pick-top">
         <strong class="ideas-pick-title">${t.title}</strong>
-        <p class="ideas-pick-why">${why}</p>
+        ${chips.length ? html`<div class="ideas-pick-chips">${chips.map((c) => html`<span class="ideas-pick-chip${c.hot ? ' hot' : ''}">${c.text}</span>`)}</div>` : ''}
+        ${why ? html`<p class="ideas-pick-why">${why}</p>` : ''}
         ${srcs ? html`<p class="ideas-pick-sources">${srcs}</p>` : ''}
       </div>
       <div class="ideas-pick-actions">
@@ -225,15 +232,28 @@ function renderTopicRow(t) {
   </div>`;
 }
 
-function addUrl(done) {
+/**
+ * "URL add karo"; `prefill` (a trend's news link, or a Google News story's outlet with a `hint` to paste the article's
+ * own link) fills the form for him to check before it is added.
+ */
+function addUrl(done, prefill = {}) {
   const close = modal('Announcement URL add karo', html`<form id="ev-form">
-    ${field({ label: 'URL', name: 'url', type: 'url' })}
-    <div class="grid g2">${field({ label: 'Publisher', name: 'publisher' })}${field({ label: 'Trust tier', name: 'trust_tier', type: 'select', options: ['primary', 'reputable', 'community'] })}</div>
-    ${field({ label: 'Is company ki khud ki announcement hai', name: 'is_vendor', type: 'checkbox', value: true })}
+    ${prefill.hint ? html`<p class="alert info small" data-hint>${prefill.hint}</p>` : ''}
+    ${field({ label: 'URL', name: 'url', type: 'url', value: prefill.url ?? '' })}
+    <div class="grid g2">${field({ label: 'Publisher', name: 'publisher', value: prefill.publisher ?? '' })}${field({ label: 'Trust tier', name: 'trust_tier', type: 'select', options: ['primary', 'reputable', 'community'], value: prefill.trust_tier ?? 'primary' })}</div>
+    ${field({ label: 'Is company ki khud ki announcement hai', name: 'is_vendor', type: 'checkbox', value: prefill.is_vendor ?? true })}
     <p class="small muted">Agar site automated reading block kare, to ye khud bharo:</p>
     ${field({ label: 'Title (optional)', name: 'title' })}${field({ label: 'Summary (optional)', name: 'summary', type: 'textarea' })}${field({ label: 'Published (optional, YYYY-MM-DD)', name: 'published_at' })}
     <button class="btn primary" type="submit">Add karo</button></form>`.toString(), {
     onMount: (m) => {
+      // A trend's link: the tier follows the address in the URL box, until he picks a tier himself.
+      if (prefill.tierFor) {
+        const url = m.querySelector('#ev-form [name=url]');
+        const tier = m.querySelector('#ev-form [name=trust_tier]');
+        let picked = false;
+        tier.addEventListener('change', () => { picked = true; });
+        url.addEventListener('input', () => { if (!picked) tier.value = prefill.tierFor(url.value); });
+      }
       m.querySelector('#ev-form').onsubmit = (e) => {
         e.preventDefault();
         const v = readForm(e.target);
@@ -248,9 +268,10 @@ function addUrl(done) {
   });
 }
 
-function addTopic(done) {
+/** "Idea dalo"; `prefill` (a trending video's title, as inspiration) fills the form for him to edit. */
+function addTopic(done, prefill = {}) {
   const series = state.settings?.series ?? [];
-  const close = modal('Topic idea dalo', html`<form id="t-form">${field({ label: 'Topic (audience ka ek sawaal)', name: 'title' })}${field({ label: 'Series', name: 'series', type: 'select', options: series.map((s) => ({ value: s.id, label: s.name })) })}${field({ label: 'Audience problem', name: 'problem' })}${field({ label: 'Kind', name: 'kind', type: 'select', options: [{ value: 'evergreen', label: 'Evergreen' }, { value: 'time_sensitive', label: 'Time-sensitive' }] })}<button class="btn primary" type="submit">Add karo</button></form>`.toString(), {
+  const close = modal('Topic idea dalo', html`<form id="t-form">${field({ label: 'Topic (audience ka ek sawaal)', name: 'title', value: prefill.title ?? '' })}${field({ label: 'Series', name: 'series', type: 'select', options: series.map((s) => ({ value: s.id, label: s.name })) })}${field({ label: 'Audience problem', name: 'problem' })}${field({ label: 'Kind', name: 'kind', type: 'select', options: [{ value: 'evergreen', label: 'Evergreen' }, { value: 'time_sensitive', label: 'Time-sensitive' }], value: prefill.kind ?? 'evergreen' })}<button class="btn primary" type="submit">Add karo</button></form>`.toString(), {
     onMount: (m) => {
       m.querySelector('#t-form').onsubmit = (e) => {
         e.preventDefault();

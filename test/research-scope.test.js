@@ -26,6 +26,15 @@ test('scope: AI only, or AI and the tech his viewers use; news naming neither st
   assert.equal(newsBadge('Jio launches a ₹199 5G plan'), 'TECH NEWS');
 });
 
+test('an agent is AI only as an AI agent: a game character, a travel agent or a power transformer is not', () => {
+  const notAi = ['Riot Games Reveals New Valorant Agent Hush, the Duelist Who Bends Reality', 'Travel agents in India get new GST rules', 'Transformer blast cuts power in Noida', 'FBI agent arrested in spy case'];
+  for (const t of notAi) assert.ok(!inScope(t, 'ai'), t);
+  const ai = ['Your AI Agent Activates Capabilities Without Your Knowledge', 'ChatGPT agent mode now books tickets in India', 'New coding agents write whole apps from one prompt', 'Agentic browsers are here', 'Stable Diffusion 4 makes images on your phone'];
+  for (const t of ai) assert.ok(inScope(t, 'ai'), t);
+  // A Google News headline with no tech word, for the tech scope too.
+  assert.equal(inScope(notAi[0], 'ai_tech'), false);
+});
+
 test('research keeps a newspaper tech item by the scope; an AI feed keeps all it carries', () => {
   const general = { topics: ['general', 'india'] };
   const jio = { title: TECH[0], summary: 'Prepaid users get unlimited data.' };

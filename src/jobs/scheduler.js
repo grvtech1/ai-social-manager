@@ -4,6 +4,7 @@
 import { enqueue, RECONCILE_MAX_ATTEMPTS, recoverExpiredLeases, resumePaused } from './queue.js';
 import { getOps } from '../core/settings.js';
 import { isRecapWindow } from '../research/recap.js';
+import { trendSlot } from '../research/trending.js';
 import { reviveOrphanBatches } from '../cloud/batches.js';
 import { addDaysToDateStr, localDate, localTime, localWeekday, nowIso } from '../core/util.js';
 
@@ -68,6 +69,9 @@ export function createScheduler({ db, getSettings, log, liveJobs = () => [] }) {
       if (time >= addMinutes(s.research.dailyTime, 20) && s.production.autoDraftDaysAhead > 0) daily('planning.autodraft', `autodraft:${date}`);
       if (time >= addMinutes(s.research.dailyTime, 30)) daily('research.youtube', `youtube:${date}`);
       if (time >= addMinutes(s.research.dailyTime, 40)) daily('research.revisit', `revisit:${date}`);
+      // What is trending, four times a day; after a late start only the latest slot runs.
+      const slot = trendSlot(time);
+      if (slot) daily('research.trending', `trending:${date}:${slot}`);
       if (time >= addMinutes(s.research.dailyTime, 45) && isRecapWindow(date)) daily('research.recap', `recap:${date}`);
       if (day === 'Mon' && time >= addMinutes(s.research.dailyTime, 50)) daily('ideas.refill', `ideas:${date}`);
       // Image posts: a fresh draft after research, waiting for his review (never published by itself).
