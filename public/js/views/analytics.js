@@ -2,6 +2,10 @@ import { api, act, ago, html, mount, badge, fmtDate, num, money, tabs, modal, fi
 import { barChart, lineChart } from '../charts.js';
 
 const pct = (v) => (Number.isFinite(v) ? `${v.toFixed(1)}%` : '—');
+// "Views kyun?" cells: a number the platform did not give is a dash, never a guess.
+const pctOr = (v) => (Number.isFinite(v) ? `${Math.round(v)}%` : '—');
+const secondsOr = (v) => (Number.isFinite(v) ? `${v.toFixed(1)} s` : '—');
+const countOr = (v) => (Number.isFinite(v) ? num(v) : '—');
 
 export async function render(el) {
   mount(el, html`<div class="view-head"><div><h1>Results</h1><p class="muted">Raw observations are stored separately from calculated metrics. YouTube, Instagram and Facebook define "views" differently, so they are never added together or compared directly. Missing metrics are shown as unavailable — never estimated.</p></div></div><div class="tabs" id="a-tabs"></div><div id="a-body"></div>`);
@@ -31,6 +35,41 @@ export async function render(el) {
           await views.due();
         });
       }));
+    },
+    // "Views kam kyun?" (src/analytics/why-views.js): each video's opening, watch and reach next to his own middle values.
+    async why() {
+      const w = await api('GET', '/api/analytics/why-views');
+      if (!w.videos.length) {
+        mount(body, html`<div class="alert info"><span>Abhi app se koi video post nahi hua. Post hone ke baad yahan har video ka hisaab dikhega.</span></div>`);
+        return;
+      }
+      mount(body, html`
+        <div class="card"><h2>Views kam kyun?</h2>
+          <p class="small muted">Har naya Short ya Reel pehle lagbhag ${w.rules.testBatch} logon ko dikhaya jaata hai. Agar log pehle 3 second mein swipe na karein aur kaafi dekhein, platform use aage dikhata hai. Neeche har video ka yahi hisaab hai, sirf platform ke diye numbers se.</p>
+          <div class="table-wrap"><table><thead><tr><th>Video</th><th>Kaun bola</th><th class="num">IG: 3 sec mein swipe</th><th class="num">IG: average dekha</th><th class="num">YT: ruke</th><th class="num">Views YT / IG / FB</th><th>Matlab</th></tr></thead><tbody>
+            ${w.videos.map((v) => html`<tr>
+              <td>${v.title}<div class="small muted">${v.publishedAt ? fmtDate(v.publishedAt, false) : ''}${v.durationS ? ` · ${Math.round(v.durationS)} s` : ''}</div></td>
+              <td>${w.speakers[v.speaker] ?? v.speaker}</td>
+              <td class="num">${pctOr(v.platforms.instagram?.skip)}</td>
+              <td class="num">${secondsOr(v.platforms.instagram?.avgS)}${Number.isFinite(v.platforms.instagram?.share) ? html`<div class="small muted">${pctOr(v.platforms.instagram.share * 100)} video</div>` : ''}</td>
+              <td class="num">${pctOr(v.platforms.youtube?.stayed)}</td>
+              <td class="num nowrap">${['youtube', 'instagram', 'facebook'].map((p) => countOr(v.platforms[p]?.views)).join(' / ')}</td>
+              <td class="small">${v.verdict.text}</td>
+            </tr>`)}
+          </tbody></table></div>
+          <p class="small muted">Aapka median: IG swipe ${pctOr(w.median.igSkip)} · IG average dekha ${secondsOr(w.median.igAvgS)} · YT views ${countOr(w.median.ytViews)} · IG views ${countOr(w.median.igViews)}</p>
+        </div>
+        <div class="card"><h2>Kaun bola: chehra vs AI awaaz</h2>
+          <div class="table-wrap"><table><thead><tr><th>Kaun</th><th class="num">Videos</th><th class="num">IG swipe (median)</th><th class="num">IG average dekha</th><th class="num">YT views</th><th class="num">IG views</th></tr></thead><tbody>
+            ${w.bySpeaker.map((g) => html`<tr><td>${g.label}${g.early ? html` <span class="badge">abhi kam data</span>` : ''}</td><td class="num">${g.videos}</td><td class="num">${pctOr(g.igSkip)}</td><td class="num">${secondsOr(g.igAvgS)}</td><td class="num">${countOr(g.ytViews)}</td><td class="num">${countOr(g.igViews)}</td></tr>`)}
+          </tbody></table></div>
+          <p class="small muted">${w.bySpeaker.some((g) => g.early) ? `Jis group mein ${w.rules.minGroup} se kam videos hain, uska median abhi sirf ishaara hai, faisla nahi. Dono tarah ke videos banate raho: numbers apne aap bataayenge.` : 'Kam swipe aur zyada dekha = behtar.'}</p>
+        </div>
+        <div class="card"><h2>Kya karein</h2><ul class="small">
+          <li><strong>Opening:</strong> pehle 1–2 second mein sabse dilchasp cheez: result, hairani, ya aapka chehra aur ek bada daava. Company ya model ke naam baad mein.</li>
+          <li><strong>Beech:</strong> har line kuch naya de. Jo line kuch nahi deti, AI Edit se hatao.</li>
+          <li><strong>Comments:</strong> comment ka keyword pehle 5 second mein screen pe, aur pehle ghante mein har comment ka jawab.</li>
+        </ul></div>`);
     },
     async overview() {
       const [sum, eff] = await Promise.all([api('GET', '/api/analytics/summary'), api('GET', '/api/analytics/efficiency').catch(() => null)]);
@@ -171,7 +210,7 @@ export async function render(el) {
   };
   // Open on the check-ins when some are waiting: those numbers are what the learning runs on.
   const waiting = await api('GET', '/api/analytics/due').then((d) => d.length).catch(() => 0);
-  tabs(el.querySelector('#a-tabs'), [['due', waiting ? `Numbers due (${waiting})` : 'Numbers due'], ['overview', 'Dashboard'], ['links', 'Published links'], ['experiments', 'Experiments'], ['import', 'Import & definitions']], (k) => views[k]().catch((e) => mount(body, html`<div class="alert danger">${e.message}</div>`)), waiting ? 'due' : 'overview');
+  tabs(el.querySelector('#a-tabs'), [['due', waiting ? `Numbers due (${waiting})` : 'Numbers due'], ['why', 'Views kyun?'], ['overview', 'Dashboard'], ['links', 'Published links'], ['experiments', 'Experiments'], ['import', 'Import & definitions']], (k) => views[k]().catch((e) => mount(body, html`<div class="alert danger">${e.message}</div>`)), waiting ? 'due' : 'why');
 }
 
 // YouTube Shorts: "stayed to watch" (higher is better); Instagram: skip rate (lower is better).

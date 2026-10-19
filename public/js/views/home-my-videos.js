@@ -14,6 +14,10 @@ const views = (p) => (p.views === null || p.views === undefined ? '—' : num(p.
 const safeUrl = (u) => (/^https:\/\/[^\s"'<>]+$/i.test(String(u ?? '')) ? u : null);
 const when = (v) => (v.publishedAt ? `Post: ${fmtDate(v.publishedAt, false)}` : `Folder mein: ${fmtDate(v.addedAt, false)}`);
 
+// What a video's numbers say (src/analytics/why-views.js), in a few words for its card; the pop-up has the sentence.
+const WHY_SHORT = { opening: '⚠ Opening ne log kho diye', middle: '⚠ Log jaldi chale gaye', held: '✓ Log ruke, aage nahi gaya', good: '✓ Achha chala', mixed: '• Theek-thaak' };
+const whyLine = (v) => (v.why && WHY_SHORT[v.why.key] ? html`<p class="small mv-why mv-why-${v.why.key}" title="${v.why.text}">${WHY_SHORT[v.why.key]}</p>` : '');
+
 /** A post with no number yet where one should be: a button that asks for it again. */
 const missingChip = (p) => html`<button class="mv-chip mv-chip-${p.platform} mv-chip-missing" type="button" data-collect="${p.id}" title="${PLATFORM[p.platform] ?? p.platform}: numbers nahi aaye, dobara maango">${SHORT[p.platform] ?? p.platform} ⟳</button>`;
 
@@ -42,6 +46,7 @@ export function myVideosSection(data) {
             </div>
           </button>
           ${chips(v)}
+          ${whyLine(v)}
           <div class="vc-t"><button class="mv-title" type="button" data-play="${v.name}">${v.title}</button></div>
           <div class="small muted">${when(v)}</div>
         </div>`)}
@@ -66,6 +71,7 @@ function player(v) {
   modal(v.title, html`
     <video class="mv-player" controls autoplay playsinline preload="metadata" src="${v.videoUrl}" ${v.coverUrl ? html`poster="${v.coverUrl}"` : ''}></video>
     ${links}
+    ${v.why && WHY_SHORT[v.why.key] ? html`<p class="small mv-why-full">${v.why.text} <a href="#/analytics">Results → Views kyun?</a></p>` : ''}
     <p class="help">${v.source === 'app' ? 'App se publish hui' : v.name}${v.sizeMb === null || v.sizeMb === undefined ? '' : ` · ${num(v.sizeMb, 1)} MB`} · ${when(v)}</p>`.toString(), {
     onClose: () => document.querySelector('#modal-root video')?.pause(),
   });

@@ -1,0 +1,134 @@
+// "Views kam kyun?" (20 Oct, his ask: "meri videos par bahut kam views aa rahe hain, kyu?"): every video the app
+// published, read the way the platforms read a Short or a Reel — did people leave in the first seconds (Instagram's
+// 3-second skip rate, YouTube's "stayed to watch"), how much of it they watched, and whether it went past the first
+// group of people a platform tries a new video on — next to his own middle values, and by who spoke (his face on
+// camera, his recorded voice, an AI voice), so the kinds are compared on his own numbers. Only numbers the platforms
+// gave: one that is missing is left out, and a kind with fewer than WHY.minGroup videos says it is too early.
+import { parseJson } from '../core/util.js';
+
+export const WHY = Object.freeze({
+  hookSkip: 60, // Instagram: this many in 100 or more swiped away within 3 s = the opening lost them
+  goodSkip: 45, // ...this many or fewer = the opening held
+  hookStayed: 50, // YouTube Shorts: this many in 100 or fewer stayed to watch = the opening lost them
+  lowWatch: 0.25, // watched less than a quarter of the video on average = the middle lost them
+  goodWatch: 0.4,
+  testBatch: 200, // views a new Short or Reel is first tried on; more = the platform showed it further
+  minGroup: 3, // fewer videos of a kind than this: too early to compare kinds
+});
+
+export const SPEAKERS = Object.freeze({ face: 'Aapka chehra', voice: 'Aapki awaaz', ai: 'AI awaaz', avatar: 'AI avatar', unknown: 'Pata nahi' });
+
+const round = (x, d = 0) => Math.round(x * 10 ** d) / 10 ** d;
+const pctText = (share) => `${round(share * 100)}%`;
+const median = (xs) => {
+  const s = xs.filter(Number.isFinite).sort((a, b) => a - b);
+  if (!s.length) return null;
+  return s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2;
+};
+
+/** Who spoke in a video: his face on camera, an AI avatar, his recorded voice, an AI voice, or unknown (no render). */
+export function speakerOf(pkg, render) {
+  const mode = pkg?.presenter?.mode;
+  if (mode === 'camera') return 'face';
+  if (mode === 'avatar') return 'avatar';
+  if (!render?.tts_provider) return 'unknown';
+  return render.tts_provider === 'upload' ? 'voice' : 'ai';
+}
+
+/** One platform's numbers for a video, from the newest value of each metric; `share` = how much of it was watched. */
+export function platformStats(platform, latest, durationS) {
+  const v = (m) => (Number.isFinite(latest[m]) ? latest[m] : null);
+  const ofLength = (s) => (s !== null && durationS > 0 ? Math.min(1, s / durationS) : null);
+  if (platform === 'instagram') {
+    const avgS = v('ig_reels_avg_watch_time') === null ? null : v('ig_reels_avg_watch_time') / 1000;
+    return { views: v('views'), reach: v('reach'), skip: v('reels_skip_rate'), avgS, share: ofLength(avgS), shares: v('shares'), saves: v('saved'), comments: v('comments'), follows: v('follows') };
+  }
+  if (platform === 'youtube') {
+    const avgS = v('averageViewDuration');
+    const pct = v('averageViewPercentage');
+    return { views: v('views'), stayed: v('stayedToWatchPct'), avgS, share: pct !== null ? Math.min(1, pct / 100) : ofLength(avgS), likes: v('likes'), comments: v('comments'), subs: v('subscribersGained') };
+  }
+  const avgMs = v('fb_reels_avg_watch_time');
+  return { views: v('views') ?? v('plays'), avgS: avgMs === null ? null : avgMs / 1000 };
+}
+
+/** What the numbers say about one video: { key, text }: the opening, the middle, how far it went, or too early. */
+export function verdictOf(video, rules = WHY) {
+  const ig = video.platforms.instagram ?? {};
+  const yt = video.platforms.youtube ?? {};
+  const skip = ig.skip ?? null;
+  const stayed = yt.stayed ?? null;
+  const share = ig.share ?? yt.share ?? null;
+  const most = Math.max(0, ...Object.values(video.platforms).map((p) => p.views ?? 0));
+  if (skip === null && stayed === null && share === null) {
+    return most
+      ? { key: 'early', text: 'Abhi sirf views aaye hain. Log ruke ya nahi (3-second swipe, kitna dekha) 24–72 ghante mein aata hai.' }
+      : { key: 'none', text: 'Abhi numbers nahi aaye.' };
+  }
+  if ((skip !== null && skip >= rules.hookSkip) || (stayed !== null && stayed <= rules.hookStayed)) {
+    const what = skip !== null ? `${round(skip)}% ne pehle 3 second mein swipe kar diya` : `sirf ${round(stayed)}% ruke`;
+    return { key: 'opening', text: `Opening ne log kho diye: ${what}. Pehla frame aur pehli line sabse badi wajah hai.` };
+  }
+  if (share !== null && share < rules.lowWatch) {
+    return { key: 'middle', text: `Log ruke, par jaldi chale gaye: average sirf ${pctText(share)} video dekha. Beech ka hissa dheema ya kam kaam ka laga.` };
+  }
+  if ((skip === null || skip <= rules.goodSkip) && share !== null && share >= rules.goodWatch) {
+    return most > rules.testBatch
+      ? { key: 'good', text: `Log ruke aur dekha (${pctText(share)}), aur platform ne aage dikhaya (${most} views). Aisi opening aur topic aur banao.` }
+      : { key: 'held', text: `Log ruke aur dekha (${pctText(share)}), par abhi pehle ~${rules.testBatch} logon tak hi gaya. Share ya comment ka kaaran do, aur din do.` };
+  }
+  return { key: 'mixed', text: 'Theek-thaak. Opening aur tez karo: pehli line mein viewer ka fayda ya hairani.' };
+}
+
+/** The newest value of each metric of each post: Map(post id → { metric: value }), in one query. */
+function latestOf(db, postIds) {
+  const out = new Map(postIds.map((id) => [id, {}]));
+  if (!postIds.length) return out;
+  const rows = db.all(`SELECT post_id, metric, value FROM metric_observations WHERE post_id IN (${postIds.map(() => '?').join(',')}) AND metric != 'retention_curve' ORDER BY collected_at DESC, id DESC`, ...postIds);
+  for (const r of rows) {
+    const acc = out.get(r.post_id);
+    if (!(r.metric in acc)) out.set(r.post_id, { ...acc, [r.metric]: r.value });
+  }
+  return out;
+}
+
+/** The middle values of a list of videos: Instagram swipe and share watched, views on each platform. */
+function middles(videos) {
+  const of = (platform, key) => median(videos.map((v) => v.platforms[platform]?.[key]).filter((x) => x !== null && x !== undefined));
+  return { igSkip: of('instagram', 'skip'), igShare: of('instagram', 'share'), igAvgS: of('instagram', 'avgS'), igViews: of('instagram', 'views'), ytViews: of('youtube', 'views'), ytStayed: of('youtube', 'stayed') };
+}
+
+/**
+ * Every video the app published, newest first: { title, publishedAt, durationS, speaker, platforms: { youtube,
+ * instagram, facebook }, verdict }, with his middle values (`median`) and the same by who spoke (`bySpeaker`: kinds
+ * with fewer than WHY.minGroup videos are marked `early`).
+ */
+export function whyViews(db, { rules = WHY } = {}) {
+  const posts = db.all(`SELECT p.id, p.content_id, p.platform, p.published_at, p.version_id, c.title, a.render_id
+    FROM posts p JOIN content_items c ON c.id = p.content_id LEFT JOIN approvals a ON a.id = p.approval_id
+    WHERE p.state = 'published' ORDER BY p.published_at`);
+  const latest = latestOf(db, posts.map((p) => p.id));
+  const byContent = new Map();
+  for (const p of posts) byContent.set(p.content_id, [...(byContent.get(p.content_id) ?? []), p]);
+  const videos = [...byContent.values()].map((list) => {
+    const first = list[0];
+    const render = (first.render_id && db.get('SELECT duration_s, tts_provider FROM renders WHERE id = ?', first.render_id))
+      || db.get("SELECT duration_s, tts_provider FROM renders WHERE version_id = ? AND status = 'succeeded' ORDER BY created_at DESC LIMIT 1", first.version_id) || null;
+    const pkg = parseJson(db.get('SELECT package_json FROM content_versions WHERE id = ?', first.version_id)?.package_json, {});
+    const durationS = Number.isFinite(render?.duration_s) ? round(render.duration_s, 1) : null;
+    const platforms = Object.fromEntries(list.map((p) => [p.platform, { postId: p.id, ...platformStats(p.platform, latest.get(p.id) ?? {}, durationS) }]));
+    const video = { contentId: first.content_id, title: first.title, publishedAt: first.published_at, durationS, speaker: speakerOf(pkg, render), platforms };
+    return { ...video, verdict: verdictOf(video, rules) };
+  }).reverse();
+  const kinds = [...new Set(videos.map((v) => v.speaker))];
+  const bySpeaker = kinds.map((kind) => {
+    const group = videos.filter((v) => v.speaker === kind);
+    return { kind, label: SPEAKERS[kind] ?? kind, videos: group.length, early: group.length < rules.minGroup, ...middles(group) };
+  });
+  return { videos, median: middles(videos), bySpeaker, speakers: SPEAKERS, rules };
+}
+
+/** Each published video's verdict for Home's cards: Map(content id → { key, text }). */
+export function verdictsByContent(db) {
+  return new Map(whyViews(db).videos.map((v) => [v.contentId, v.verdict]));
+}

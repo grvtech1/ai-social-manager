@@ -11,6 +11,7 @@ import { invalid } from '../core/errors.js';
 import { ffmpeg } from '../media/ffmpeg.js';
 import { byPlatform, postNumbersMany, postsByVideoFile, setTrackedVideoFile } from './tracked-links.js';
 import { numbersMissing } from './snapshots.js';
+import { verdictsByContent } from './why-views.js';
 
 export const MY_VIDEOS_FOLDER = 'my-videos';
 const VIDEO_EXT = new Set(['.mp4', '.m4v', '.mov', '.webm']);
@@ -117,6 +118,7 @@ function appVideos(db, toUrl) {
     WHERE p.state = 'published' AND p.remote_url IS NOT NULL`);
   // Home loads this every time: the renders and every post's numbers come in one query each.
   const numbers = postNumbersMany(db, rows);
+  const verdicts = rows.length ? verdictsByContent(db) : new Map();
   const renderIds = [...new Set(rows.map((r) => r.render_id).filter(Boolean))];
   const renders = new Map(renderIds.length
     ? db.all(`SELECT id, video_path, cover_path, finished_at FROM renders WHERE id IN (${renderIds.map(() => '?').join(',')})`, ...renderIds).map((r) => [r.id, r])
@@ -141,6 +143,8 @@ function appVideos(db, toUrl) {
       coverUrl: cover ? toUrl(cover) : null,
       // `missing`: no number yet where one should be by now (Home offers to ask for it again).
       posts: [...posts].sort(byPlatform).map((p) => ({ id: p.id, platform: p.platform, url: p.remote_url, ...numbers.get(p.id), missing: numbersMissing(p.published_at, numbers.get(p.id)) })),
+      // What its numbers say (Results → Views kyun?), for one line on the card.
+      why: verdicts.get(posts[0].content_id) ?? null,
     };
   });
 }
