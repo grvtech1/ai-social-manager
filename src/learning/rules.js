@@ -134,7 +134,10 @@ export const scriptPromptLines = (db) => confirmed(db, 'prompt').filter((key) =>
 /** Whether any of `keys` is a rule he confirmed. */
 export const anyConfirmed = (db, keys) => keys.some((key) => get(db, key)?.status === 'confirmed');
 
-/** A rule an experiment suggests (src/learning/experiments-live.js): a candidate, once, until he confirms it. */
+/**
+ * A rule an experiment suggests (src/learning/experiments-live.js): a candidate, once, until he confirms it. A rule he
+ * said no to is not suggested again (his no stands); Results → Experiments still lets him apply it later.
+ */
 export const suggestFromExperiment = (db, key, { evidence = [], why }) => suggest(db, key, { evidence, why });
 
 /** The confirmed rules that changed Setup under `section` (e.g. 'aiEdit'): [{ key, text }] — for the "your rule" note. */

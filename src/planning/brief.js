@@ -16,7 +16,9 @@ const HOUR = 3_600_000;
 // A news video approved this many days ago is getting old: post it today or let it go.
 const STALE_NEWS_DAYS = 2;
 
-const daysSince = (iso, now) => Math.floor((now.getTime() - Date.parse(iso)) / (24 * HOUR));
+// Days by his calendar, not by hours: a video posted at 23:45 is yesterday's at 09:30.
+const dayOf = (d, tz) => new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(d);
+const daysAgo = (iso, now, tz) => Math.round((Date.parse(dayOf(now, tz)) - Date.parse(dayOf(new Date(iso), tz))) / (24 * HOUR));
 const timeIn = (iso, tz) => new Intl.DateTimeFormat('en-IN', { timeZone: tz, weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(iso));
 
 /** Why a topic is trending, in a few words, from its stored trend (trending.js), or null. */
@@ -29,10 +31,10 @@ function trendWhy(demand, now) {
 }
 
 /** The last video: how it did and what its numbers say. */
-function lastVideo(db, now) {
+function lastVideo(db, now, tz) {
   const [v] = whyViews(db).videos;
   if (!v || now.getTime() - Date.parse(v.publishedAt) < 2 * HOUR) return null;
-  const days = daysSince(v.publishedAt, now);
+  const days = daysAgo(v.publishedAt, now, tz);
   const when = days === 0 ? 'Aaj ka video' : days === 1 ? 'Kal ka video' : `Pichhla video (${days} din pehle)`;
   const views = ['youtube', 'instagram', 'facebook'].map((p) => (Number.isFinite(v.platforms[p]?.views) ? `${{ youtube: 'YT', instagram: 'IG', facebook: 'FB' }[p]} ${v.platforms[p].views}` : null)).filter(Boolean).join(' · ');
   return { key: 'last', icon: '📊', title: when, lines: [`"${v.title}"${views ? `: ${views}` : ''}`, v.verdict.text], href: '#/analytics' };
@@ -45,19 +47,19 @@ function makeToday(db, now) {
     ORDER BY score DESC LIMIT 60`, now.toISOString());
   const scored = rows.map((t) => ({ ...t, why: trendWhy(parseJson(t.demand_json, {}), now) }));
   const trending = scored.filter((t) => t.why);
-  const pool = trending.length ? trending : evergreenFirst ? [...scored.filter((t) => t.kind === 'evergreen'), ...scored] : scored;
+  const pool = trending.length ? trending : evergreenFirst ? [...scored.filter((t) => t.kind === 'evergreen'), ...scored.filter((t) => t.kind !== 'evergreen')] : scored;
   const picks = pool.slice(0, 2);
   if (!picks.length) return null;
   return { key: 'make', icon: '🎬', title: 'Aaj kya banayein', lines: picks.map((t) => `${t.title}${t.why ? ` (${t.why})` : ''}`), href: '#/research' };
 }
 
 /** The approved videos waiting to go out: news ages fast. */
-function waiting(db, now) {
+function waiting(db, now, tz) {
   const rows = db.all(`SELECT c.title, c.updated_at, t.kind FROM content_items c LEFT JOIN topics t ON t.id = c.topic_id
     WHERE c.state = 'approved' AND c.sample = 0 ORDER BY c.updated_at`);
   if (!rows.length) return null;
   const lines = rows.slice(0, 4).map((r) => {
-    const days = daysSince(r.updated_at, now);
+    const days = daysAgo(r.updated_at, now, tz);
     const age = days === 0 ? 'aaj approve hua' : `${days} din se approved`;
     return `${r.title} (${age}${r.kind === 'time_sensitive' && days >= STALE_NEWS_DAYS ? ': news purani ho rahi, aaj post karo ya chhod do' : ''})`;
   });
@@ -103,16 +105,33 @@ function comments(db, settings) {
   return open ? { key: 'comments', icon: '💬', title: 'Comments', lines: [`${open} comment ka jawab baaki: Community.`], href: '#/community' } : null;
 }
 
-/** Today's brief: { date, sections: [{ key, icon, title, lines, href? }] } (only the parts with something to say). */
+/**
+ * Today's brief: { date, sections: [{ key, icon, title, lines, href? }], problems: [{ part, error }] } — only the parts
+ * with something to say. A part that fails is left out and named in `problems`; the other parts still come.
+ */
 export function dailyBrief(db, settings, { now = new Date() } = {}) {
-  const date = new Intl.DateTimeFormat('en-CA', { timeZone: settings.publishing.timezone }).format(now);
-  const sections = [lastVideo(db, now), makeToday(db, now), learning(db), waiting(db, now), postWhen(db, settings, now), missingNumbers(db, now), comments(db, settings)].filter(Boolean);
-  return { date, sections };
+  const tz = settings.publishing.timezone;
+  const problems = [];
+  const part = (key, build) => {
+    try {
+      return build();
+    } catch (err) {
+      problems.push({ part: key, error: String(err?.message ?? err).slice(0, 200) });
+      return null;
+    }
+  };
+  const sections = [
+    part('last', () => lastVideo(db, now, tz)), part('make', () => makeToday(db, now)), part('learn', () => learning(db)),
+    part('waiting', () => waiting(db, now, tz)), part('when', () => postWhen(db, settings, now)), part('numbers', () => missingNumbers(db, now)),
+    part('comments', () => comments(db, settings)),
+  ].filter(Boolean);
+  return { date: dayOf(now, tz), sections, problems };
 }
 
 /** Job 'brief.daily' (09:00): the brief kept as a report, which the Telegram loop sends when he wants it. */
-export function dailyBriefJob({ db, settings, now = new Date() }) {
+export function dailyBriefJob({ db, settings, now = new Date(), log = () => {} }) {
   const brief = dailyBrief(db, settings, { now });
+  for (const p of brief.problems) log(`brief: the "${p.part}" part could not be made: ${p.error}`, null, 'warn');
   db.run('INSERT INTO reports (id, kind, period_start, period_end, body_md, data_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
     newId('rep'), 'daily_brief', brief.date, brief.date, brief.sections.map((s) => `${s.icon} ${s.title}\n${s.lines.map((l) => `- ${l}`).join('\n')}`).join('\n\n'), JSON.stringify(brief), nowIso());
   return { sections: brief.sections.length };

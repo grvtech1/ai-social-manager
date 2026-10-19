@@ -56,9 +56,10 @@ export function ensureLiveExperiments(db) {
   });
 }
 
-/** The videos an assigned experiment gave a variant to: [{ content_id, variant }], oldest version first. */
+/** The videos an assigned experiment gave a variant to and still going: [{ content_id, variant }], oldest version first. */
 const assignedRows = (db, expId) => db.all(`SELECT v.content_id, json_extract(v.package_json, '$.experiment.variant') AS variant FROM content_versions v
-  JOIN content_items c ON c.id = v.content_id WHERE json_extract(v.package_json, '$.experiment.id') = ? AND c.state != 'cancelled' ORDER BY v.created_at`, expId);
+  JOIN content_items c ON c.id = v.content_id WHERE json_extract(v.package_json, '$.experiment.id') = ?
+  AND c.state NOT IN ('cancelled', 'rejected', 'expired') ORDER BY v.created_at`, expId);
 
 /** The variant with the fewest videos so far (the first on a tie), each video counted by its latest version. */
 function fewest(variants, rows) {
@@ -86,7 +87,7 @@ export function assignExperiment(db, contentId) {
 
 /** The side the next new AI script gets in a running assigned experiment: { name, variant, label, instruction } or null. */
 export function nextAssignedSide(db) {
-  ensureLiveExperiments(db); // as for a script: the brief after a deploy names the side too
+  // Only reads: the experiments are made by the scheduler on start (and by a script that joins one).
   for (const [variable, spec] of Object.entries(LIVE).filter(([, s]) => s.source === 'assigned')) {
     const exp = db.get("SELECT id FROM experiments WHERE variable = ? AND name = ? AND status IN ('planned', 'running')", variable, spec.name);
     if (!exp || anyConfirmed(db, Object.values(spec.rules))) continue;

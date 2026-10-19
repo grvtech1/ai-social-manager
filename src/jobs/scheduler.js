@@ -6,6 +6,7 @@ import { getOps } from '../core/settings.js';
 import { isRecapWindow } from '../research/recap.js';
 import { trendSlot } from '../research/trending.js';
 import { catchUpSnapshots } from '../analytics/snapshots.js';
+import { ensureLiveExperiments } from '../learning/experiments-live.js';
 import { reviveOrphanBatches } from '../cloud/batches.js';
 import { addDaysToDateStr, localDate, localTime, localWeekday, nowIso } from '../core/util.js';
 
@@ -23,6 +24,7 @@ export function createScheduler({ db, getSettings, log, liveJobs = () => [] }) {
   let timer = null;
   let lastOpsState = null;
   let lastCatchUp = 0;
+  let experimentsMade = false;
 
   function daily(type, key, payload = {}) {
     enqueue(db, { type, payload, idempotencyKey: key, maxAttempts: 2 });
@@ -93,6 +95,11 @@ export function createScheduler({ db, getSettings, log, liveJobs = () => [] }) {
         if (time >= '18:00') daily('community.fetch', `comments:${date}:pm`);
       }
       if (day === s.analytics.weeklyReportDay && time >= s.analytics.weeklyReportTime) daily('report.weekly', `weekly:${date}`);
+      // The experiments that run themselves exist from the app's first minute (src/learning/experiments-live.js).
+      if (!experimentsMade) {
+        ensureLiveExperiments(db);
+        experimentsMade = true;
+      }
       // Readings that failed or never ran (the laptop asleep or offline at that hour) are asked for while they count.
       if (now.getTime() - lastCatchUp >= CATCH_UP_MS) {
         lastCatchUp = now.getTime();

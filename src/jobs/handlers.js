@@ -190,7 +190,7 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null })
     'analytics.collect': ({ postId, label }, ctx) => collectSnapshot({ db, secrets, settings: getSettings(), postId, label, log: ctx.log }).catch((err) => { throw retryableRead(err); }),
     'analytics.tracked_refresh': (_, ctx) => refreshTrackedLinksJob({ db, secrets, settings: getSettings(), log: ctx.log }),
     'analytics.numbers_reminder': () => numbersReminderJob({ db, settings: getSettings(), secrets }),
-    'brief.daily': () => dailyBriefJob({ db, settings: getSettings() }),
+    'brief.daily': (p, ctx) => dailyBriefJob({ db, settings: getSettings(), log: ctx.log }),
 
     'experiments.analyze': () => {
       // The experiments that run themselves exist first (src/learning/experiments-live.js); a likely winner suggests its rule.

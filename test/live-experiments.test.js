@@ -10,8 +10,9 @@ import { addVersion, approve, createContentItem } from '../src/content/store.js'
 import { packageFromIdea } from '../src/scripting/template.js';
 import { getIdea } from '../src/research/ideas.js';
 import { analyzeExperiment } from '../src/analytics/learning.js';
-import { confirmRule, scriptPromptLines, listRules } from '../src/learning/rules.js';
-import { assignExperiment, ensureLiveExperiments, liveSummary, suggestFromResult, LIVE } from '../src/learning/experiments-live.js';
+import { confirmRule, scriptPromptLines, listRules, undoRule } from '../src/learning/rules.js';
+import { assignExperiment, ensureLiveExperiments, liveSummary, nextAssignedSide, suggestFromResult, LIVE } from '../src/learning/experiments-live.js';
+import { createScheduler } from '../src/jobs/scheduler.js';
 import { scriptContent } from '../src/scripting/generate.js';
 import { createHandlers } from '../src/jobs/handlers.js';
 
@@ -67,6 +68,11 @@ test('his face vs an AI voice is read from each video; a clear lead suggests its
     assert.equal(suggestFromResult(db, exp, result), 'presenter.face_more');
     assert.equal(suggestFromResult(db, exp, result), null, 'suggested once');
     assert.deepEqual(listRules(db).map((r) => [r.key, r.status]), [['presenter.face_more', 'candidate']]);
+    // His no stands: not suggested again; he can still apply it himself later (Results → Experiments).
+    undoRule(db, 'presenter.face_more', { by: 'owner' });
+    assert.equal(suggestFromResult(db, exp, result), null);
+    assert.equal(confirmRule(db, 'presenter.face_more', { by: 'owner' }).status, 'confirmed');
+    db.run("UPDATE learned_rules SET status = 'candidate' WHERE key = 'presenter.face_more'");
     const words = liveSummary(db, db.get('SELECT * FROM experiments WHERE id = ?', exp.id), result);
     assert.match(words.lines[0], /^Instagram: Aapka chehra 3 videos \(3 second mein swipe 50%\) · AI awaaz 3 videos \(3 second mein swipe 76%\)$/);
     assert.match(words.verdict, /"Aapka chehra" behtar lag raha hai \(\d+% bharosa\)/);
@@ -109,6 +115,10 @@ test('the hook: each new AI script gets the side with fewer videos, a video keep
     const a = withSide('fayda');
     assert.equal(assignExperiment(db, fresh).variant, 'hairani', 'the side with fewer videos');
     assert.equal(assignExperiment(db, a).variant, 'fayda', 'a regenerated script keeps its side');
+    // A video he rejected (or cancelled, or that expired) no longer counts: the sides stay even among the live ones.
+    const b = withSide('hairani');
+    db.run("UPDATE content_items SET state = 'rejected' WHERE id = ?", b);
+    assert.equal(assignExperiment(db, fresh).variant, 'hairani', 'the rejected hairani video is not counted');
     confirmRule(db, 'hook.benefit_first', { by: 'owner' });
     assert.equal(assignExperiment(db, fresh), null, 'a hook rule he confirmed ends the handing out');
     assert.equal(liveSummary(db, exp, { platforms: {} }).next, null);
@@ -146,6 +156,20 @@ test('the script writer is told this video\'s side of the experiment and the rul
     const prompt = JSON.stringify(sent.at(-1)?.messages ?? sent.at(-1) ?? '');
     assert.match(prompt, /EXPERIMENT for this video: vary \\"hook_style\\" → \\"fayda\\"\. The first line says what the viewer gains/);
     assert.match(prompt, /RULES THE CHANNEL CONFIRMED FROM ITS OWN RESULTS:\\n- Keep the hook line to 10 words or fewer/);
+  } finally {
+    db.close();
+  }
+});
+
+test('the scheduler makes the experiments on its first tick; the brief only reads them', () => {
+  const db = freshDb('live-exp-scheduler');
+  try {
+    const settings = settingsFor(db, {});
+    assert.equal(nextAssignedSide(db), null, 'nothing made yet, and reading makes nothing');
+    assert.equal(db.get('SELECT COUNT(*) n FROM experiments').n, 0);
+    createScheduler({ db, getSettings: () => settings, log: { info() {}, warn() {}, error() {} } }).tick();
+    assert.equal(db.get('SELECT COUNT(*) n FROM experiments').n, 3);
+    assert.equal(nextAssignedSide(db).label, 'Hook: aapka fayda');
   } finally {
     db.close();
   }

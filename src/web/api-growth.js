@@ -182,14 +182,19 @@ export function registerGrowth(router, ctx) {
   // The experiments that run themselves (src/learning/experiments-live.js): each read now, in his words, with the rule
   // its likely winner suggests (a suggestion only: it changes nothing until he says haan).
   router.get('/api/experiments/live', (req, res) => ok(res, ensureLiveExperiments(db).map((exp) => {
-    const result = ['planned', 'running'].includes(exp.status) ? analyzeExperiment(db, exp.id) : parseJson(exp.result_json, null);
-    if (result) suggestFromResult(db, exp, result);
-    const now = db.get('SELECT * FROM experiments WHERE id = ?', exp.id);
-    return {
-      id: now.id, name: now.name, hypothesis: now.hypothesis, status: now.status, source: liveSpec(now).source,
-      ...liveSummary(db, now, result),
-      rules: ruleOf(db, now).map((r) => ({ ...r, label: VARIANT_LABELS[r.variant] ?? r.variant, text: ruleDef(r.key)?.text ?? '' })),
-    };
+    // Each read on its own: one that cannot be read says why, and the others still show.
+    try {
+      const result = ['planned', 'running'].includes(exp.status) ? analyzeExperiment(db, exp.id) : parseJson(exp.result_json, null);
+      if (result) suggestFromResult(db, exp, result);
+      const now = db.get('SELECT * FROM experiments WHERE id = ?', exp.id);
+      return {
+        id: now.id, name: now.name, hypothesis: now.hypothesis, status: now.status, source: liveSpec(now).source,
+        ...liveSummary(db, now, result),
+        rules: ruleOf(db, now).map((r) => ({ ...r, label: VARIANT_LABELS[r.variant] ?? r.variant, text: ruleDef(r.key)?.text ?? '' })),
+      };
+    } catch (err) {
+      return { id: exp.id, name: exp.name, hypothesis: exp.hypothesis, status: exp.status, source: liveSpec(exp)?.source ?? null, lines: [], verdict: `Ye prayog abhi padha nahi ja saka: ${String(err.message).slice(0, 160)}`, next: null, rules: [] };
+    }
   })));
   router.post('/api/experiments', async (req, res) => ok(res, createExperiment(db, await readJson(req)), 201));
   router.post('/api/experiments/:id/analyze', (req, res, { id }) => ok(res, analyzeExperiment(db, id)));

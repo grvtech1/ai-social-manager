@@ -90,6 +90,44 @@ test('one a day, numbers missing and a rule waiting are said; nothing to say lea
   }
 });
 
+test('days by his calendar: a video at 23:45 is yesterday\'s at 09:30, and news approved two evenings ago is stale', async () => {
+  const db = freshDb('brief-calendar');
+  try {
+    const settings = settingsFor(db, {});
+    // NOW is 09:30 in India; 23:45 the evening before is 18:15 UTC, under ten hours ago.
+    const at = '2026-10-19T18:15:00Z';
+    const { contentId } = await publishedVideo(db, settings, { title: 'Late night video', ageH: (NOW.getTime() - Date.parse(at)) / 3_600_000 });
+    assert.ok(contentId);
+    const news = createContentItem(db, { title: 'Ray-Ban Meta Gen 3', series: 'ai-in-30', pillar: 'news' });
+    db.run("UPDATE content_items SET state = 'approved', topic_id = ?, updated_at = ? WHERE id = ?", topic(db, { title: 'Ray-Ban Meta', score: 0.4 }), '2026-10-18T16:30:00Z', news.id); // 22:00 India, two evenings ago
+    const b = dailyBrief(db, settings, { now: NOW });
+    assert.equal(b.sections.find((s) => s.key === 'last').title, 'Kal ka video');
+    assert.match(b.sections.find((s) => s.key === 'waiting').lines[0], /^Ray-Ban Meta Gen 3 \(2 din se approved: news purani ho rahi/);
+  } finally {
+    db.close();
+  }
+});
+
+test('a part that cannot be made is left out and named; the rest of the brief still comes', async () => {
+  const db = freshDb('brief-broken-part');
+  try {
+    const settings = settingsFor(db, {});
+    await publishedVideo(db, settings, { title: 'A video', ageH: 26, numbers: { views: 40 } });
+    topic(db, { title: 'A topic', score: 0.5 });
+    const broken = Object.create(db);
+    broken.all = (sql, ...a) => {
+      if (/FROM topics/.test(sql)) throw new Error('database is locked');
+      return db.all(sql, ...a);
+    };
+    const b = dailyBrief(broken, settings, { now: NOW });
+    assert.ok(b.sections.some((s) => s.key === 'last'), 'the last video still comes');
+    assert.equal(b.sections.find((s) => s.key === 'make'), undefined);
+    assert.deepEqual(b.problems, [{ part: 'make', error: 'database is locked' }]);
+  } finally {
+    db.close();
+  }
+});
+
 test('09:00: the brief is kept as a report, and the phone message shows each part, escaped', async () => {
   const db = freshDb('brief-job');
   try {

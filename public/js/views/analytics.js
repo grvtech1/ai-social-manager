@@ -167,6 +167,7 @@ export async function render(el) {
             ${x.next ? html`<p class="small muted">Agla naya script: ${x.next}</p>` : ''}
             ${x.rules.filter((r) => r.status === 'candidate').map((r) => html`<div class="alert good"><span>Rule banaun? <strong>${r.text}</strong></span><span class="row"><button class="btn sm primary" type="button" data-rule-yes="${r.key}">Haan</button><button class="btn sm" type="button" data-rule-no="${r.key}">Nahi</button></span></div>`)}
             ${x.rules.filter((r) => r.status === 'confirmed').map((r) => html`<div class="alert info"><span>✓ Rule laga: ${r.text}</span><button class="btn sm ghost" type="button" data-rule-no="${r.key}">Hatao</button></div>`)}
+            ${x.rules.filter((r) => r.status === 'refuted').map((r) => html`<p class="small muted">Aapne "nahi" kaha tha: ${r.text} <button class="btn sm ghost" type="button" data-rule-yes="${r.key}">Ab laga do</button></p>`)}
           </div>`)}
         </div>` : ''}
         <p class="small muted">One variable at a time, hypothesis written before the posts go out, compared within one platform at the same post age. A "directional" result is a lead to re-test, never a permanent rule.</p>
