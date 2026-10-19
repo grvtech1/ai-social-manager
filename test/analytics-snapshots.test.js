@@ -10,6 +10,7 @@ import { AppError, IntegrationError } from '../src/core/errors.js';
 import { backoffMs, claimNext, enqueue, fail } from '../src/jobs/queue.js';
 import { createHandlers } from '../src/jobs/handlers.js';
 import { createScheduler } from '../src/jobs/scheduler.js';
+import { registerGrowth } from '../src/web/api-growth.js';
 import { catchUpSnapshots, numbersMissing, retryableRead, scheduleSnapshots, SNAPSHOT_MAX_ATTEMPTS, snapshotAges } from '../src/analytics/snapshots.js';
 
 const NOW = new Date('2026-10-19T19:00:00Z');
@@ -70,6 +71,9 @@ test('a reading still missing is asked for again while it can count — never wh
     enqueue(db, { type: 'analytics.collect', payload: { postId: laterOnly, label: '72h', ageHours: 72 }, runAfter: new Date(NOW.getTime() + 43 * HOUR).toISOString() });
     const early = post(db, 2.5); // the first look failed; it counts until 2.7 h
     const old = post(db, 73); // its 72 h reading never came
+    // A reading of another age already due (overdue: it runs next) gives this one too, at the post's age now.
+    const overdue = post(db, 30);
+    enqueue(db, { type: 'analytics.collect', payload: { postId: overdue, label: '2h', ageHours: 2 }, runAfter: before(27.9) });
     const asked = catchUpSnapshots(db, settings, NOW).map((x) => `${x.postId}@${x.ageHours}`).sort();
     assert.deepEqual(asked, [`${lost}@24`, `${laterOnly}@24`, `${early}@2`, `${old}@72`].sort());
     assert.ok(db.all("SELECT max_attempts FROM jobs WHERE idempotency_key LIKE '%:late:%'").every((j) => j.max_attempts === SNAPSHOT_MAX_ATTEMPTS));
@@ -118,6 +122,27 @@ test('a secret-store hiccup while reading numbers is tried again; other errors s
     const secrets = { has: () => true, get: async () => { throw dpapi; } };
     const handlers = createHandlers({ db, secrets, getSettings: () => settings });
     await assert.rejects(handlers['analytics.collect']({ postId: id, label: '24h' }, { log: () => {}, job: { id: 'job_x' } }), (err) => err.retryable === true && err.code === 'secret_store_failed');
+  } finally {
+    db.close();
+  }
+});
+
+test('numbers asked for by hand: one reading at a time per post (Home\'s ⟳ and Publishing\'s button)', async () => {
+  const db = freshDb('snap-manual');
+  try {
+    const settings = settingsFor(db, {});
+    const routes = {};
+    const router = Object.fromEntries(['get', 'post', 'put', 'del'].map((m) => [m, (p, h) => { routes[`${m} ${p}`] = h; }]));
+    registerGrowth(router, { db, secrets: { has: () => false }, getSettings: () => settings, port: 0 });
+    const press = async () => {
+      let body = '';
+      await routes['post /api/posts/:id/collect']({}, { writeHead() {}, end(b) { body = b; } }, { id: 'post_x' });
+      return JSON.parse(body).data;
+    };
+    const first = await press();
+    assert.equal((await press()).id, first.id, 'pressed again while it waits: the same job');
+    db.run("UPDATE jobs SET status = 'succeeded' WHERE id = ?", first.id);
+    assert.notEqual((await press()).id, first.id, 'after it ran: a new reading');
   } finally {
     db.close();
   }

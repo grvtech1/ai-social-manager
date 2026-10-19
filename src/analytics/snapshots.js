@@ -11,7 +11,8 @@ export const SNAPSHOT_MAX_ATTEMPTS = 10;
 /** A missed reading is asked for again at most this often while it can still count. */
 export const CATCH_UP_EVERY_HOURS = 6;
 const HOUR = 3_600_000;
-// A job due this soon already gives the reading a catch-up would.
+// Any reading of the post already due (overdue included: it runs next) or due this soon gives, at the post's age now,
+// the reading a catch-up would; if the network is still down it fails just as a catch-up would, and is tried again.
 const DUE_SOON_MS = 10 * 60_000;
 
 /** The ages a reading counts for at age h: collect.js snapshotAt reads within ±35% of it. */

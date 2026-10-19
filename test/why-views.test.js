@@ -88,3 +88,23 @@ test('every published video, newest first, with who spoke, its verdict, his midd
     db.close();
   }
 });
+
+test('who spoke is read from the version its latest post sent: republished in his own voice, it counts as his voice', async () => {
+  const db = freshDb('why-views-republished');
+  try {
+    const settings = settingsFor(db, {});
+    const id = await published(db, settings, { title: 'ChatGPT Images 2.5', mode: 'none', tts: 'indicf5-clone', duration: 56.8, at: '2026-10-19T16:32:00Z', posts: { youtube: { views: 40 } } });
+    // A newer version, his recorded narration, sent to Instagram a day later.
+    const v2 = addVersion(db, id, packageFromIdea(getIdea('agents-explained'), settings), { createdBy: 'test' });
+    const { renderId } = await fakeRenderAndQc(db, id, v2.id);
+    await approve(db, id, { versionId: v2.id, acknowledged: ['disclosure.ai'] });
+    db.run("UPDATE renders SET tts_provider = 'upload', duration_s = 54 WHERE id = ?", renderId);
+    const approval = db.get('SELECT id FROM approvals WHERE content_id = ? AND version_id = ?', id, v2.id);
+    db.run(`INSERT INTO posts (id, content_id, platform, version_id, approval_id, state, mode, remote_id, remote_url, published_at, created_at, updated_at)
+      VALUES (?, ?, 'instagram', ?, ?, 'published', 'publish', 'rIG2', 'https://example.com/ig2', '2026-10-20T16:00:00Z', '2026-10-20T16:00:00Z', '2026-10-20T16:00:00Z')`, newId('post'), id, v2.id, approval.id);
+    const [v] = whyViews(db).videos;
+    assert.deepEqual([v.speaker, v.durationS, v.publishedAt], ['voice', 54, '2026-10-19T16:32:00Z']);
+  } finally {
+    db.close();
+  }
+});

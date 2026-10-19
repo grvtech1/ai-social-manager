@@ -147,7 +147,9 @@ export function registerGrowth(router, ctx) {
     if (!db.get('SELECT id FROM posts WHERE id = ?', id)) throw notFound('Post');
     ok(res, enqueue(db, { type: 'publish.reconcile', payload: { postId: id }, maxAttempts: RECONCILE_MAX_ATTEMPTS, idempotencyKey: `reconcile:manual:${id}:${Date.now()}` }));
   });
-  router.post('/api/posts/:id/collect', (req, res, { id }) => ok(res, enqueue(db, { type: 'analytics.collect', payload: { postId: id, label: 'manual' }, idempotencyKey: `snap:manual:${id}:${Date.now()}` })));
+  // One reading asked by hand at a time per post (Home's ⟳ and Publishing's button): a second press while it waits
+  // returns that job; once it has run, a new press asks again.
+  router.post('/api/posts/:id/collect', (req, res, { id }) => ok(res, enqueue(db, { type: 'analytics.collect', payload: { postId: id, label: 'manual' }, idempotencyKey: `snap:manual:${id}`, allowRepeat: true })));
 
   // ---- analytics ----
   router.get('/api/analytics/summary', (req, res) => ok(res, dashboardSummary(db, getSettings())));

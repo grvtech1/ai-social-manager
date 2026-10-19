@@ -40,7 +40,8 @@ export function platformStats(platform, latest, durationS) {
   const v = (m) => (Number.isFinite(latest[m]) ? latest[m] : null);
   const ofLength = (s) => (s !== null && durationS > 0 ? Math.min(1, s / durationS) : null);
   if (platform === 'instagram') {
-    const avgS = v('ig_reels_avg_watch_time') === null ? null : v('ig_reels_avg_watch_time') / 1000;
+    const avgMs = v('ig_reels_avg_watch_time');
+    const avgS = avgMs === null ? null : avgMs / 1000;
     return { views: v('views'), reach: v('reach'), skip: v('reels_skip_rate'), avgS, share: ofLength(avgS), shares: v('shares'), saves: v('saved'), comments: v('comments'), follows: v('follows') };
   }
   if (platform === 'youtube') {
@@ -112,9 +113,11 @@ export function whyViews(db, { rules = WHY } = {}) {
   for (const p of posts) byContent.set(p.content_id, [...(byContent.get(p.content_id) ?? []), p]);
   const videos = [...byContent.values()].map((list) => {
     const first = list[0];
-    const render = (first.render_id && db.get('SELECT duration_s, tts_provider FROM renders WHERE id = ?', first.render_id))
-      || db.get("SELECT duration_s, tts_provider FROM renders WHERE version_id = ? AND status = 'succeeded' ORDER BY created_at DESC LIMIT 1", first.version_id) || null;
-    const pkg = parseJson(db.get('SELECT package_json FROM content_versions WHERE id = ?', first.version_id)?.package_json, {});
+    // Who spoke and how long it is: the version its latest post sent (a newer version republished replaces the older).
+    const latestPost = list.at(-1);
+    const render = (latestPost.render_id && db.get('SELECT duration_s, tts_provider FROM renders WHERE id = ?', latestPost.render_id))
+      || db.get("SELECT duration_s, tts_provider FROM renders WHERE version_id = ? AND status = 'succeeded' ORDER BY created_at DESC LIMIT 1", latestPost.version_id) || null;
+    const pkg = parseJson(db.get('SELECT package_json FROM content_versions WHERE id = ?', latestPost.version_id)?.package_json, {});
     const durationS = Number.isFinite(render?.duration_s) ? round(render.duration_s, 1) : null;
     const platforms = Object.fromEntries(list.map((p) => [p.platform, { postId: p.id, ...platformStats(p.platform, latest.get(p.id) ?? {}, durationS) }]));
     const video = { contentId: first.content_id, title: first.title, publishedAt: first.published_at, durationS, speaker: speakerOf(pkg, render), platforms };
