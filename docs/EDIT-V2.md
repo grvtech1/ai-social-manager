@@ -193,11 +193,31 @@ polish is the reference (`AI-PopUp-work/rechecks/look/`: raw vs approved frames,
 ## Phase 4: learning that compounds (after Phase 3; its numbers grow with every video)
 - **4.1 Fixes first:** Facebook's average watch % reads Instagram's field (`metrics.js`), Facebook is left out of the
   learning (`learning.js`), and kindSignals reads the newest render, not the published one.
+  - **Built 19 Oct:** Facebook's share from `fb_reels_avg_watch_time` (replays included, capped at 100%); the
+    rankings and experiments read YouTube, Instagram and Facebook, each on its own; kindSignals reads the render his
+    approval names (post → approval → render), the newest only for a post without one. Tests:
+    `test/analytics-fixes.test.js`.
 - **4.2 Where viewers left, and maybe why** (`src/learning/retention-report.js`): per YouTube video, the drops
   beyond the curve's own decay (changepoints on the 100 points), each mapped to what was on screen within 2 s (a
   cut, a B-roll start, the hook's end), written as a hypothesis, never as the cause.
+  - **Built 19 Oct:** the curve on the published render's clock, a single noisy point smoothed (3-point median); the
+    hook's number at 3 s; drops = runs of steps losing viewers at 2.5x the video's median pace or more, 3% of
+    viewers at least (the last 5% left out); rewatches (+2%). Next to each drop: a point starting (with its first
+    words), B-roll coming on, a cut in his take, the hook's end, the caption he was saying (the render's SRT), and a
+    guess to test for the strongest of them. Under 100 views it names no drops; a video finished outside the app
+    gets times only (no timeline here); every report says one video is not a pattern. In Results → a post's metrics,
+    under the curve. No curves have been collected yet (19 Oct): it starts with the first. Tests:
+    `test/retention-report.test.js`.
 - **4.3 Experiments:** one edit setting at a time; P(better) from a beta-binomial over at least 4 videos per side;
   nothing changes without his "haan".
+  - **Built 19 Oct, with the video as the unit** (`src/analytics/bayes.js`): a rate is taken per video from its
+    counts and pulled toward the experiment's own rate by 10 views' worth (empirical-Bayes shrinkage: a 20-view video
+    cannot swing it); an average is taken per video; the variants are compared by a Bayesian bootstrap over videos
+    (Dirichlet(1) weights, seeded). A pooled beta-binomial was rejected: it lets one video that took off decide (one
+    video at 10% from 10,000 views and three at 1%, against four at 2%: pooled P = 1.000; per video P = 0.69). A
+    lead needs 95% either way and the minimum videos per side; the result shows P(better) and the median
+    difference's interval. A skip rate reads the right way round (the older verdict named the variant with more
+    skips as ahead). Rules still change only with his "haan". Tests: `test/experiments.test.js`.
 - **4.4 Edit chat, more words, still no AI for them:** put a line back, drop a line, pace, pause per layout, trim.
 - **4.5 PLAYBOOK lessons as tests,** and a "How he judges" page built locally from his confirmed rules and ticks
   (his words never go to an AI).

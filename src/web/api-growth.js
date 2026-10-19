@@ -10,6 +10,7 @@ import { applyPostCover, cancelPost, postCoverInfo, recordManualPost, retryPost,
 import { enqueue, RECONCILE_MAX_ATTEMPTS } from '../jobs/queue.js';
 import { analyzeExperiment, createExperiment, dashboardSummary, upsertLearning, weeklyReport } from '../analytics/learning.js';
 import { importMetricsCsv, retentionCurve } from '../analytics/collect.js';
+import { retentionReport } from '../learning/retention-report.js';
 import { numbersDue, recordNumbers, verifyYoutubePost } from '../analytics/manual-numbers.js';
 import { addTrackedLink, listTrackedLinks, recordTrackedNumbers, removeTrackedLink, trackedRefreshSources } from '../analytics/tracked-links.js';
 import { linkMyVideo, listMyVideos, MY_VIDEOS_FOLDER } from '../analytics/my-videos.js';
@@ -149,7 +150,8 @@ export function registerGrowth(router, ctx) {
 
   // ---- analytics ----
   router.get('/api/analytics/summary', (req, res) => ok(res, dashboardSummary(db, getSettings())));
-  router.get('/api/analytics/posts/:id/retention', (req, res, { id }) => ok(res, retentionCurve(db, id)));
+  // The curve, and where viewers left with what was on screen there (src/learning/retention-report.js).
+  router.get('/api/analytics/posts/:id/retention', (req, res, { id }) => ok(res, { ...(retentionCurve(db, id) ?? {}), report: retentionReport(db, id) }));
   router.get('/api/analytics/definitions', (req, res) => ok(res, db.all('SELECT * FROM metric_definitions ORDER BY platform, metric')));
   router.post('/api/analytics/import', async (req, res) => ok(res, importMetricsCsv(db, (await readJson(req, 3_000_000)).csv)));
   // Posts made outside the app that you asked it to follow (Results → Published links).

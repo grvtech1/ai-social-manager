@@ -4,7 +4,7 @@ import { barChart, lineChart } from '../charts.js';
 const pct = (v) => (Number.isFinite(v) ? `${v.toFixed(1)}%` : '—');
 
 export async function render(el) {
-  mount(el, html`<div class="view-head"><div><h1>Results</h1><p class="muted">Raw observations are stored separately from calculated metrics. YouTube and Instagram define "views" differently, so they are never added together or compared directly. Missing metrics are shown as unavailable — never estimated.</p></div></div><div class="tabs" id="a-tabs"></div><div id="a-body"></div>`);
+  mount(el, html`<div class="view-head"><div><h1>Results</h1><p class="muted">Raw observations are stored separately from calculated metrics. YouTube, Instagram and Facebook define "views" differently, so they are never added together or compared directly. Missing metrics are shown as unavailable — never estimated.</p></div></div><div class="tabs" id="a-tabs"></div><div id="a-body"></div>`);
   const body = el.querySelector('#a-body');
   let summary = null;
   const views = {
@@ -125,7 +125,7 @@ export async function render(el) {
         <div class="card"><h2>New experiment</h2><form id="exp-form" class="grid g2">
           ${field({ label: 'Name', name: 'name' })}${field({ label: 'Variable (one only)', name: 'variable', type: 'select', options: ['hook_angle', 'duration', 'cta_type', 'posting_time', 'caption_density', 'opening_visual', 'demo_vs_explanation', 'narration_pace', 'title_style', 'series'] })}
           ${field({ label: 'Hypothesis (write it before posting)', name: 'hypothesis', type: 'textarea' })}${field({ label: 'Variants (comma separated)', name: 'variants', attrs: 'data-type="csv"' })}
-          ${field({ label: 'Primary metric', name: 'primary_metric', type: 'select', options: ['avg_view_pct', 'shares_per_1k_views', 'shares_per_1k_reach', 'saved_per_1k_reach', 'follows_per_1k_reach', 'subs_per_1k_engaged', 'skip_rate'] })}
+          ${field({ label: 'Primary metric', name: 'primary_metric', type: 'select', options: ['avg_view_pct', 'engaged_view_rate', 'shares_per_1k_views', 'shares_per_1k_reach', 'saved_per_1k_reach', 'follows_per_1k_reach', 'subs_per_1k_engaged', 'skip_rate'] })}
           ${field({ label: 'Compare at (hours after posting)', name: 'compare_at_hours', type: 'number', value: 72 })}${field({ label: 'Minimum posts per variant', name: 'min_posts_per_arm', type: 'number', value: 4 })}
           <div><button class="btn primary" type="submit">Create</button></div></form></div>`);
       body.querySelectorAll('[data-analyze]').forEach((b) => {
@@ -234,10 +234,20 @@ function table(groups) {
   return groups.length ? html`<table><thead><tr><th>Group</th><th class="num">Posts</th><th class="num">Median avg % viewed</th></tr></thead><tbody>${groups.map((g) => html`<tr><td>${g.group}</td><td class="num">${g.n}</td><td class="num">${pct(g.median)}</td></tr>`)}</tbody></table>` : html`<p class="muted small">No data yet.</p>`;
 }
 
+// Where viewers left, and maybe why (src/learning/retention-report.js): guesses to test, never causes.
+function retentionHtml(r) {
+  if (!r) return '';
+  return html`<h3>Where viewers left, and maybe why</h3>
+    ${r.hook ? html`<p class="small">${Math.round(r.hook.kept * 100)}% were still watching at ${r.hook.at} s (the hook)${r.hook.replays ? ': YouTube counts replays here, so its number passes 100%' : ''}.${Number.isFinite(r.views) ? ` From ${r.views} views.` : ''}</p>` : ''}
+    ${r.drops.length ? html`<ul class="small">${r.drops.map((d) => html`<li>${d.guess}${d.near.length ? html`<br><span class="muted">On screen: ${d.near.map((e) => `${e.at} s ${e.label}`).join(' · ')}</span>` : ''}</li>`)}</ul>` : ''}
+    ${r.rewatches.length ? html`<p class="small">Viewers went back to watch again at ${r.rewatches.map((w) => `${w.at} s`).join(', ')}: something there was worth a second look.</p>` : ''}
+    ${r.notes.map((n) => html`<p class="small muted">${n}</p>`)}`;
+}
+
 async function postDetail(id, post) {
   const [obs, ret] = await Promise.all([api('GET', `/api/analytics/observations/${id}`), api('GET', `/api/analytics/posts/${id}/retention`)]);
   modal(`Metrics: ${post?.title ?? id}`, html`
-    ${ret?.points?.length ? html`<h3>Audience retention (YouTube)</h3><div id="ret-chart"></div><p class="help">audienceWatchRatio by elapsed share of the video, collected ${fmtDate(ret.collectedAt)}.</p>` : html`<p class="small muted">Retention curve unavailable for this post.</p>`}
+    ${ret?.points?.length ? html`<h3>Audience retention (YouTube)</h3><div id="ret-chart"></div><p class="help">audienceWatchRatio by elapsed share of the video, collected ${fmtDate(ret.collectedAt)}.</p>${retentionHtml(ret.report)}` : html`<p class="small muted">Retention curve unavailable for this post.</p>`}
     <h3>Unavailable metrics</h3>${obs.unavailable.length ? html`<ul class="small">${obs.unavailable.map((u) => html`<li><code>${u.metric}</code>: ${u.reason}</li>`)}</ul>` : html`<p class="small muted">None recorded.</p>`}
     <h3>Raw observations</h3>${obs.raw.length ? html`<table><thead><tr><th>Metric</th><th class="num">Value</th><th class="num">Post age</th><th>Snapshot</th><th>Source</th><th>Collected</th></tr></thead><tbody>${obs.raw.map((o) => html`<tr><td><code>${o.metric}</code></td><td class="num">${num(o.value, 2)}</td><td class="num">${num(o.post_age_hours, 0)} h</td><td>${o.snapshot_label ?? ''}</td><td>${o.source}</td><td class="small">${fmtDate(o.collected_at)}</td></tr>`)}</tbody></table>` : html`<p class="small muted">No observations yet.</p>`}`.toString(), {
     onMount: (root) => {

@@ -55,7 +55,10 @@ export function calculated(platform, raw, durationSeconds) {
       net_subscribers: raw.subscribersGained !== undefined ? raw.subscribersGained - (raw.subscribersLost ?? 0) : undefined,
     };
   }
-  const avgWatchS = raw.ig_reels_avg_watch_time !== undefined ? raw.ig_reels_avg_watch_time / 1000 : undefined;
+  // Instagram and Facebook report an average watch time per play (ms), each under its own name (Facebook's counts
+  // replays, so its share is capped at 100%). Facebook's was read from Instagram's field, so it never had one.
+  const avgMs = platform === 'facebook' ? raw.fb_reels_avg_watch_time : raw.ig_reels_avg_watch_time;
+  const avgWatchS = avgMs !== undefined ? avgMs / 1000 : undefined;
   return {
     avg_view_pct: avgWatchS !== undefined && durationSeconds ? Math.min(100, (avgWatchS / durationSeconds) * 100) : undefined,
     shares_per_1k_reach: per1k(raw.shares, raw.reach),
@@ -66,7 +69,7 @@ export function calculated(platform, raw, durationSeconds) {
 }
 
 export const CALCULATED_LABELS = {
-  avg_view_pct: 'Avg % viewed (YouTube: reported; Instagram: avg watch time ÷ duration)',
+  avg_view_pct: 'Avg % viewed (YouTube: reported; Instagram and Facebook: avg watch time ÷ duration, replays included on Facebook)',
   engaged_view_rate: 'Engaged views ÷ views',
   shares_per_1k_views: 'Shares per 1k views',
   subs_per_1k_engaged: 'Subscribers per 1k engaged views',

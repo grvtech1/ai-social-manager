@@ -1,10 +1,16 @@
 // Experiments, dashboard summary and the weekly report. Comparisons are always within one
 // platform, at the same post age, with explicit sample sizes and uncertainty.
 import { calculated, CALCULATED_LABELS } from './metrics.js';
+import { lowerIsBetter, pBetter, videoValues } from './bayes.js';
 import { snapshotAt, unavailableFor } from './collect.js';
 import { spendSummary } from '../core/costs.js';
 import { addDaysToDateStr, localDate, localTime, localWeekday, newId, nowIso, parseJson } from '../core/util.js';
 import { notFound, invalid } from '../core/errors.js';
+
+// Every platform he publishes to is read, each on its own (Facebook was left out until 19 Oct 2026).
+const PLATFORMS = Object.freeze(['youtube', 'instagram', 'facebook']);
+// An experiment's lead: one variant better with at least this likelihood (bayes.js).
+const LIKELY = 0.95;
 
 const median = (xs) => {
   if (!xs.length) return null;
@@ -66,27 +72,35 @@ export function analyzeExperiment(db, experimentId) {
   const variants = parseJson(exp.variants_json, []);
   const posts = publishedPosts(db, exp.compare_at_hours).filter((p) => p.experiment?.id === experimentId);
   const byPlatform = {};
-  for (const platform of ['youtube', 'instagram']) {
+  for (const platform of PLATFORMS) {
     const arms = variants.map((v) => {
       const values = posts.filter((p) => p.platform === platform && p.experiment.variant === v).map((p) => primaryValue(p, exp.primary_metric)).filter((x) => Number.isFinite(x));
       return { variant: v, n: values.length, median: median(values), values };
     });
     if (!arms.some((a) => a.n)) continue;
-    const enough = arms.every((a) => a.n >= exp.min_posts_per_arm);
+    // The videos each variant has with every number the comparison needs (a skip rate needs its views too).
+    const valued = videoValues(posts.filter((p) => p.platform === platform), exp.primary_metric, (p) => primaryValue(p, exp.primary_metric));
+    const of = (variant) => valued.filter((x) => x.post.experiment.variant === variant).map((x) => x.value);
+    const enough = arms.every((a) => Math.min(a.n, of(a.variant).length) >= exp.min_posts_per_arm);
     let verdict;
     let interval = null;
+    let chance = null;
     if (!enough || arms.length < 2) {
-      verdict = { label: 'insufficient', text: `Not enough posts yet (need ${exp.min_posts_per_arm} per variant with ${exp.primary_metric} at ~${exp.compare_at_hours}h; have ${arms.map((a) => `${a.variant}: ${a.n}`).join(', ')}).` };
+      verdict = { label: 'insufficient', text: `Not enough posts yet (need ${exp.min_posts_per_arm} per variant with ${exp.primary_metric} at ~${exp.compare_at_hours}h; have ${arms.map((a) => `${a.variant}: ${Math.min(a.n, of(a.variant).length)}`).join(', ')}).` };
     } else {
       interval = bootstrapMedianDiff(arms[0].values, arms[1].values);
-      const clear = interval.low > 0 || interval.high < 0;
-      const leader = interval.point > 0 ? arms[1].variant : arms[0].variant;
-      verdict = clear
-        ? { label: 'directional', text: `"${leader}" is ahead on ${exp.primary_metric} (median difference ${interval.point.toFixed(2)}, 90% interval ${interval.low.toFixed(2)} to ${interval.high.toFixed(2)}). Treat as a lead to re-test, not a rule.` }
-        : { label: 'no_clear_difference', text: `No clear difference (90% interval ${interval.low.toFixed(2)} to ${interval.high.toFixed(2)} includes zero).` };
+      // How likely the second variant is better, the video as the unit (bayes.js); for a skip rate, lower is better.
+      chance = pBetter(of(arms[0].variant), of(arms[1].variant), exp.primary_metric)?.pBetter ?? null;
+      const p = chance ?? 0.5;
+      const leader = p >= 0.5 ? arms[1].variant : arms[0].variant;
+      const direction = lowerIsBetter(exp.primary_metric) ? 'lower is better' : 'higher is better';
+      const diff = `median difference ${interval.point.toFixed(2)}, 90% interval ${interval.low.toFixed(2)} to ${interval.high.toFixed(2)}`;
+      verdict = Math.max(p, 1 - p) >= LIKELY
+        ? { label: 'directional', text: `"${leader}" is likely better on ${exp.primary_metric} (${direction}): ${Math.round(Math.max(p, 1 - p) * 100)}% likely, each video counted once (${diff}). Treat as a lead to re-test, not a rule.` }
+        : { label: 'no_clear_difference', text: `No clear difference: "${arms[1].variant}" is better with ${Math.round(p * 100)}% likelihood (${direction}; ${diff}).` };
     }
     const seriesMix = arms.map((a) => `${a.variant}: ${[...new Set(posts.filter((p) => p.platform === platform && p.experiment.variant === a.variant).map((p) => p.series))].join('/') || '—'}`);
-    byPlatform[platform] = { arms: arms.map(({ values, ...rest }) => rest), interval, verdict, confounders: [`Series per variant — ${seriesMix.join('; ')}`, 'Posting day/time and the news cycle differ between posts.', 'Platform distribution changes over time; small samples swing easily.'] };
+    byPlatform[platform] = { arms: arms.map(({ values, ...rest }) => rest), interval, pBetter: chance, verdict, confounders: [`Series per variant — ${seriesMix.join('; ')}`, 'Posting day/time and the news cycle differ between posts.', 'Platform distribution changes over time; small samples swing easily.'] };
   }
   const result = { analyzedAt: nowIso(), metric: exp.primary_metric, atHours: exp.compare_at_hours, platforms: byPlatform, postsConsidered: posts.length };
   db.run("UPDATE experiments SET result_json = ?, status = CASE WHEN status = 'planned' AND ? > 0 THEN 'running' ELSE status END, updated_at = ? WHERE id = ?", JSON.stringify(result), posts.length, nowIso(), experimentId);
@@ -94,7 +108,9 @@ export function analyzeExperiment(db, experimentId) {
 }
 
 export function createExperiment(db, input) {
-  const { name, hypothesis, variable, variants, primary_metric: metric, compare_at_hours: at = 72, min_posts_per_arm: min = 4 } = input ?? {};
+  const { name, hypothesis, variable, variants, primary_metric: metric, compare_at_hours: at = 72, min_posts_per_arm: asked = 4 } = input ?? {};
+  // At least two videos a side: one video has no spread, so nothing can be said from it (bayes.js).
+  const min = Math.max(2, Math.round(Number(asked) || 4));
   if (!name || !hypothesis || !variable || !Array.isArray(variants) || variants.length < 2) throw invalid('An experiment needs a name, a hypothesis written in advance, one variable and at least two variants');
   if (!Object.keys(CALCULATED_LABELS).includes(metric) && !['views', 'reach', 'shares', 'saved', 'follows', 'subscribersGained', 'averageViewPercentage'].includes(metric)) throw invalid('Unknown primary metric');
   const id = newId('exp');
@@ -118,14 +134,14 @@ export function dashboardSummary(db, settings) {
   const withData = posts.filter((p) => Object.keys(p.raw).length);
   const metric = 'avg_view_pct';
   const rankable = (platform) => withData.filter((p) => p.platform === platform && Number.isFinite(p.calc[metric])).sort((a, b) => b.calc[metric] - a.calc[metric]);
-  const ranks = Object.fromEntries(['youtube', 'instagram'].map((pl) => {
+  const ranks = Object.fromEntries(PLATFORMS.map((pl) => {
     const r = rankable(pl);
     return [pl, r.length >= 4 ? { top: r.slice(0, 3), bottom: r.slice(-3).reverse() } : { top: [], bottom: [], note: `Need at least 4 ${pl} posts with 72h data to rank (have ${r.length}).` }];
   }));
   const attempts = db.get("SELECT COUNT(*) AS total, SUM(CASE WHEN outcome IN ('published', 'uploaded_private', 'scheduled_remote') THEN 1 ELSE 0 END) AS ok, SUM(CASE WHEN outcome = 'failed' THEN 1 ELSE 0 END) AS failed FROM publish_attempts WHERE started_at >= ?", new Date(Date.now() - 30 * 86400_000).toISOString());
   return {
     generatedAt: nowIso(),
-    note: 'Metrics are compared only within a platform at ~72 h after publishing. YouTube and Instagram define "views" differently and are never summed.',
+    note: 'Metrics are compared only within a platform at ~72 h after publishing. YouTube, Instagram and Facebook define "views" differently and are never summed.',
     posts: posts.map(({ unavailable, ...p }) => ({ ...p, unavailableCount: unavailable.length, unavailable: unavailable.slice(0, 20) })),
     byPlatform: groupMedians(withData, 'platform', metric),
     bySeries: groupMedians(withData, 'series', metric),

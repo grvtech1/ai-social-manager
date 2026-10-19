@@ -12,8 +12,8 @@ const MIN_VIDEOS = 2;
 const MIN_POINTS = 3;
 const MAX_RULES = 8;
 // Retention curves: the 7-day snapshot (168 h) when there is one, else the 3-day (72 h); never the first day's.
-const CURVE_WEEK_HOURS = 150;
-const CURVE_MIN_HOURS = 48;
+export const CURVE_WEEK_HOURS = 150;
+export const CURVE_MIN_HOURS = 48;
 const MAX_BRAND_RULES = 4;
 const KIND_WORDS = { face: 'his face', page: 'the real page', quote: 'a quote card', big: 'a big value card', rules: 'a rules list', timeline: 'a timeline', access: 'an access map', end: 'the closing question card' };
 
@@ -82,14 +82,18 @@ export function pointRetention(curve, sceneTimings, duration, kinds) {
 
 /** Retention by point kind over his published YouTube videos: { byKind: { [kind]: { points, lostPerSecond } }, videos }. */
 export function kindSignals(db) {
-  const posts = db.all("SELECT p.id, p.version_id FROM posts p WHERE p.platform = 'youtube' AND p.state = 'published' ORDER BY p.published_at DESC LIMIT 40");
+  // The render that was published (the one he approved): a later render of the same version has other point times.
+  const posts = db.all(`SELECT p.id, p.version_id, a.render_id FROM posts p LEFT JOIN approvals a ON a.id = p.approval_id
+    WHERE p.platform = 'youtube' AND p.state = 'published' ORDER BY p.published_at DESC LIMIT 40`);
   const per = {};
   let videos = 0;
   for (const post of posts) {
     // The 7-day curve, else the 3-day one (a curve of unknown age last): the first day's has too few viewers to read.
     const obs = db.get(`SELECT raw_json FROM metric_observations WHERE post_id = ? AND metric = 'retention_curve' AND (post_age_hours IS NULL OR post_age_hours >= ?)
       ORDER BY CASE WHEN post_age_hours >= ? THEN 0 WHEN post_age_hours IS NOT NULL THEN 1 ELSE 2 END, collected_at DESC LIMIT 1`, post.id, CURVE_MIN_HOURS, CURVE_WEEK_HOURS);
-    const render = db.get("SELECT duration_s, timings_json FROM renders WHERE version_id = ? AND status = 'succeeded' ORDER BY created_at DESC LIMIT 1", post.version_id);
+    // A post without its approval (one made before approvals were kept) falls back to the version's newest render.
+    const render = (post.render_id && db.get("SELECT duration_s, timings_json FROM renders WHERE id = ? AND status = 'succeeded'", post.render_id))
+      || db.get("SELECT duration_s, timings_json FROM renders WHERE version_id = ? AND status = 'succeeded' ORDER BY created_at DESC LIMIT 1", post.version_id);
     const version = db.get('SELECT package_json FROM content_versions WHERE id = ?', post.version_id);
     if (!obs || !render || !version) continue;
     const pkg = parseJson(version.package_json, null);
