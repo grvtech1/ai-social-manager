@@ -6,6 +6,7 @@ import { openTeleprompter } from './teleprompter.js';
 import { mountCovers } from './studio-covers.js';
 import { mountAiEdit } from './studio-aiedit.js';
 import { openFeedback } from './feedback-box.js';
+import { nearbyVideos, SPACING_HOURS, zonedMs } from '../publish-spacing.js';
 
 const LOCKED_UI = new Set(['approved', 'scheduled', 'uploading', 'published']);
 // The one button of the next step, by what the step needs.
@@ -456,8 +457,25 @@ function openPublish(item, refresh) {
     ${enabled.includes('facebook') ? '' : html`<p class="small muted">Facebook Page: turn it on in Setup → Publishing → Platforms to send this video there too.</p>`}
     <label class="check field"><input type="checkbox" name="now"><span>Publish now (otherwise at the date/time below)</span></label>
     <div class="grid g2">${field({ label: 'Date', name: 'date', type: 'date', value: cur.date })}${field({ label: `Time (${state.tz})`, name: 'time', type: 'time', value: cur.time })}</div>
+    <div data-spacing></div>
     <button class="btn primary" data-go type="button">Schedule</button>`.toString(), {
     onMount: (body) => {
+      // One video a day: the other videos posted or going out close to the chosen time (a nudge; he decides).
+      let posts = [];
+      const nudge = () => {
+        // "Publish now", or no date picked yet: judged against now.
+        const date = body.querySelector('[name=date]').value;
+        const at = body.querySelector('[name=now]').checked || !date ? Date.now() : zonedMs(date, body.querySelector('[name=time]').value, state.tz);
+        const near = Number.isFinite(at) ? nearbyVideos(posts, { contentId: item.id, at }) : [];
+        mount(body.querySelector('[data-spacing]'), near.length
+          ? html`<p class="alert warn small">${SPACING_HOURS} ghante ke andar ek aur video: "${near[0].title}" (${near[0].published ? 'post hua' : 'jaayega'} ${fmtDate(near[0].at)}). Ek din mein ek video sabse achha chalta hai: ise thoda aage rakhein?</p>`
+          : '');
+      };
+      api('GET', '/api/posts').then((rows) => { posts = rows; nudge(); }).catch(() => {});
+      for (const x of body.querySelectorAll('[name=now], [name=date], [name=time]')) {
+        x.addEventListener('input', nudge);
+        x.addEventListener('change', nudge);
+      }
       body.querySelector('[data-go]').onclick = (e) => act(e.target, async () => {
         const pf = [...body.querySelectorAll('[name=pf]:checked')].map((x) => x.value);
         const now = body.querySelector('[name=now]').checked;

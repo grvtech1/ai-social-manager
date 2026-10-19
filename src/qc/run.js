@@ -9,6 +9,7 @@ import { enqueue } from '../jobs/queue.js';
 import { getBrandMemory } from '../core/settings.js';
 import { aiTells } from './human-writing.js';
 import { hookCheck, hookLengthCheck } from './hook.js';
+import { repeatStoryCheck } from './repeat.js';
 import { rhythmCheck, spokenCheck } from './spoken.js';
 import { demoCheck } from './demo.js';
 import { creatorReviewChecks } from './creator-review.js';
@@ -118,7 +119,7 @@ export async function runQc({ db, settings, contentId, log = () => {}, recheck =
     log(`source re-check: ${r.ok.length} ok, ${r.changed.length} changed, ${r.removed.length} removed, ${r.unverifiable.length} unverifiable`);
   }
   const evidence = evidenceByIds(db, evidenceIds);
-  const checks = [...contentChecks(pkg, { settings, evidence }), ...(await renderChecks(withCurrentPrivacy(db, render), { settings }))];
+  const checks = [...contentChecks(pkg, { settings, evidence }), repeatStoryCheck(db, contentId, pkg), ...(await renderChecks(withCurrentPrivacy(db, render), { settings }))];
   // The critic: the finished video itself, measured (sound, cuts, changes of picture, page cards, cover).
   // A clip joined line by line: its story is checked line by line against the script (and his decisions).
   const joined = pkg.presenter?.assetId ? parseJson(db.get('SELECT meta_json FROM assets WHERE id = ?', pkg.presenter.assetId)?.meta_json, {})?.joinedFrom ?? null : null;

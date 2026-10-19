@@ -297,6 +297,7 @@ test('renders split-screen videos for real: photo + stock clip, and a camera cli
   assert.notEqual(qc.result, 'fail', JSON.stringify(qc));
   const checks1 = JSON.parse(db.get('SELECT checks_json FROM qc_reports WHERE id = ?', qc.qcId).checks_json);
   assert.equal(checks1.find((c) => c.id === 'presenter.review')?.status, 'manual', 'people on screen always get a human look');
+  assert.equal(checks1.find((c) => c.id === 'content.repeat_story')?.status, 'pass', 'QC asks whether the story was posted already');
 
   // Camera clip: video + its own audio becomes the narration (timing estimated in tests).
   const cam = path.join(paths.uploads, `cam-${Date.now()}.mp4`);
