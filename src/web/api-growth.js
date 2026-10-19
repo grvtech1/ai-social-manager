@@ -17,6 +17,7 @@ import { linkMyVideo, listMyVideos, MY_VIDEOS_FOLDER } from '../analytics/my-vid
 import { whyViews } from '../analytics/why-views.js';
 import { ensureLiveExperiments, liveSpec, liveSummary, ruleOf, suggestFromResult, VARIANT_LABELS } from '../learning/experiments-live.js';
 import { ruleDef } from '../learning/registry.js';
+import { dailyBrief } from '../planning/brief.js';
 import { createYoutubePublic } from '../research/youtube-public.js';
 import { getItem } from '../content/store.js';
 import { createCorrection, draftReply, importComments, topicFromComment, updateComment } from '../community/comments.js';
@@ -155,6 +156,8 @@ export function registerGrowth(router, ctx) {
 
   // ---- analytics ----
   router.get('/api/analytics/summary', (req, res) => ok(res, dashboardSummary(db, getSettings())));
+  // "Aaj ka plan" for Home (src/planning/brief.js): read now, from what the app already knows.
+  router.get('/api/brief', (req, res) => ok(res, dailyBrief(db, getSettings())));
   // "Views kam kyun?": each published video's opening, watch and reach next to his own middle values (why-views.js).
   router.get('/api/analytics/why-views', (req, res) => ok(res, whyViews(db)));
   // The curve, and where viewers left with what was on screen there (src/learning/retention-report.js).

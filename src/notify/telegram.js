@@ -145,6 +145,12 @@ export function createTelegramService({ db, secrets, getSettings, log, client = 
     for (const r of db.all("SELECT data_json FROM reports WHERE kind = 'numbers_due' AND created_at > ? AND created_at <= ?", since, until)) {
       events.push({ kind: 'numbers_due', items: parseJson(r.data_json, {}).items ?? [] });
     }
+    // "Aaj ka plan" each morning (src/planning/brief.js), while he keeps it on (Setup → notifications).
+    if (n.dailyBrief) {
+      for (const r of db.all("SELECT data_json FROM reports WHERE kind = 'daily_brief' AND created_at > ? AND created_at <= ?", since, until)) {
+        events.push({ kind: 'daily_brief', brief: parseJson(r.data_json, {}) });
+      }
+    }
     for (const b of db.all("SELECT data_json FROM reports WHERE kind = 'weekly_bundle' AND created_at > ? AND created_at <= ?", since, until)) {
       events.push({ kind: 'bundle', ...parseJson(b.data_json, {}) });
     }

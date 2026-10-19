@@ -14,6 +14,7 @@ import { refreshTrackedLinksJob } from '../analytics/tracked-links.js';
 import { numbersReminderJob } from '../analytics/numbers-reminder.js';
 import { analyzeExperiment, weeklyReport } from '../analytics/learning.js';
 import { ensureLiveExperiments, suggestFromResult } from '../learning/experiments-live.js';
+import { dailyBriefJob } from '../planning/brief.js';
 import { fetchComments, sendReply } from '../community/comments.js';
 import { verifyBackup } from '../ops/backup.js';
 import { runBackup } from '../ops/backup-run.js';
@@ -189,6 +190,7 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null })
     'analytics.collect': ({ postId, label }, ctx) => collectSnapshot({ db, secrets, settings: getSettings(), postId, label, log: ctx.log }).catch((err) => { throw retryableRead(err); }),
     'analytics.tracked_refresh': (_, ctx) => refreshTrackedLinksJob({ db, secrets, settings: getSettings(), log: ctx.log }),
     'analytics.numbers_reminder': () => numbersReminderJob({ db, settings: getSettings(), secrets }),
+    'brief.daily': () => dailyBriefJob({ db, settings: getSettings() }),
 
     'experiments.analyze': () => {
       // The experiments that run themselves exist first (src/learning/experiments-live.js); a likely winner suggests its rule.

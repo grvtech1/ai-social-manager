@@ -62,6 +62,11 @@ export function alertText(events) {
       lines.push(`📊 <b>Numbers bharne ka time</b> (${ev.items.length}):\n${rows.join('\n')}${more}\nApp → ${e(ev.items[0].where)} (Studio / Insights se dekh kar).`);
     }
     if (ev.kind === 'published')lines.push(`✅ Published on ${ev.platform}: <b>${e(ev.title)}</b>${ev.url ? `\n${e(ev.url)}` : ''}`);
+    // "Aaj ka plan" (src/planning/brief.js): one line per part, so a long one loses its last parts, not all of it.
+    if (ev.kind === 'daily_brief' && ev.brief?.sections?.length) {
+      lines.push(`☀️ <b>Aaj ka plan</b> (${e(ev.brief.date ?? '')})`);
+      for (const s of ev.brief.sections) lines.push(`${e(s.icon ?? '')} <b>${e(s.title ?? '')}</b>\n${(s.lines ?? []).map((l) => `• ${e(clip(String(l), 220))}`).join('\n')}`);
+    }
   }
   // Telegram refuses a message over TEXT_MAX, and cutting through the middle would break an HTML tag: whole lines
   // are dropped from the end instead, with a pointer to where the rest is.

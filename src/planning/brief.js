@@ -1,0 +1,119 @@
+// "Aaj ka plan" (20 Oct, his ask: "app ko super intelligent smart banao"): one morning brief from what the app already
+// knows — how the last video did and why (why-views.js), what to make today (a researched topic trending now, else the
+// best one), which side of the hook prayog the next script gets (experiments-live.js), the approved videos waiting
+// (news ages fast), when to post (one a day), numbers missing, rules waiting for his haan, and comments. No AI: the same
+// data always gives the same brief, at ₹0. On Home all day; at 09:00 on Telegram too (Setup: notifications.dailyBrief).
+import { newId, nowIso, parseJson } from '../core/util.js';
+import { whyViews } from '../analytics/why-views.js';
+import { numbersMissing } from '../analytics/snapshots.js';
+import { trendIsFresh } from '../research/score.js';
+import { nextAssignedSide } from '../learning/experiments-live.js';
+import { anyConfirmed } from '../learning/rules.js';
+// The one-a-day spacing the Publish pop-up uses (a pure module the browser and Node share).
+import { SPACING_HOURS } from '../../public/js/publish-spacing.js';
+
+const HOUR = 3_600_000;
+// A news video approved this many days ago is getting old: post it today or let it go.
+const STALE_NEWS_DAYS = 2;
+
+const daysSince = (iso, now) => Math.floor((now.getTime() - Date.parse(iso)) / (24 * HOUR));
+const timeIn = (iso, tz) => new Intl.DateTimeFormat('en-IN', { timeZone: tz, weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(iso));
+
+/** Why a topic is trending, in a few words, from its stored trend (trending.js), or null. */
+function trendWhy(demand, now) {
+  const t = demand?.trend;
+  if (!trendIsFresh(t, now)) return null;
+  if (t.source === 'google') return `Google India: ${t.trafficLabel || t.traffic} searches`;
+  if (t.source === 'gnews') return `Google News India: top story #${t.rank}`;
+  return `YouTube India trending #${t.rank}`;
+}
+
+/** The last video: how it did and what its numbers say. */
+function lastVideo(db, now) {
+  const [v] = whyViews(db).videos;
+  if (!v || now.getTime() - Date.parse(v.publishedAt) < 2 * HOUR) return null;
+  const days = daysSince(v.publishedAt, now);
+  const when = days === 0 ? 'Aaj ka video' : days === 1 ? 'Kal ka video' : `Pichhla video (${days} din pehle)`;
+  const views = ['youtube', 'instagram', 'facebook'].map((p) => (Number.isFinite(v.platforms[p]?.views) ? `${{ youtube: 'YT', instagram: 'IG', facebook: 'FB' }[p]} ${v.platforms[p].views}` : null)).filter(Boolean).join(' · ');
+  return { key: 'last', icon: '📊', title: when, lines: [`"${v.title}"${views ? `: ${views}` : ''}`, v.verdict.text], href: '#/analytics' };
+}
+
+/** What to make today: a researched topic trending now, else the best one (problem → fix first once he confirmed that). */
+function makeToday(db, now) {
+  const evergreenFirst = anyConfirmed(db, ['topic.problem_fix']);
+  const rows = db.all(`SELECT id, title, score, kind, demand_json FROM topics WHERE status = 'candidate' AND (expires_at IS NULL OR expires_at > ?)
+    ORDER BY score DESC LIMIT 60`, now.toISOString());
+  const scored = rows.map((t) => ({ ...t, why: trendWhy(parseJson(t.demand_json, {}), now) }));
+  const trending = scored.filter((t) => t.why);
+  const pool = trending.length ? trending : evergreenFirst ? [...scored.filter((t) => t.kind === 'evergreen'), ...scored] : scored;
+  const picks = pool.slice(0, 2);
+  if (!picks.length) return null;
+  return { key: 'make', icon: '🎬', title: 'Aaj kya banayein', lines: picks.map((t) => `${t.title}${t.why ? ` (${t.why})` : ''}`), href: '#/research' };
+}
+
+/** The approved videos waiting to go out: news ages fast. */
+function waiting(db, now) {
+  const rows = db.all(`SELECT c.title, c.updated_at, t.kind FROM content_items c LEFT JOIN topics t ON t.id = c.topic_id
+    WHERE c.state = 'approved' AND c.sample = 0 ORDER BY c.updated_at`);
+  if (!rows.length) return null;
+  const lines = rows.slice(0, 4).map((r) => {
+    const days = daysSince(r.updated_at, now);
+    const age = days === 0 ? 'aaj approve hua' : `${days} din se approved`;
+    return `${r.title} (${age}${r.kind === 'time_sensitive' && days >= STALE_NEWS_DAYS ? ': news purani ho rahi, aaj post karo ya chhod do' : ''})`;
+  });
+  return { key: 'waiting', icon: '⏳', title: `Approved, post nahi hue (${rows.length})`, lines, href: '#/studio' };
+}
+
+/** When to post: one a day, at his usual time. */
+function postWhen(db, settings, now) {
+  const tz = settings.publishing.timezone;
+  const last = db.get("SELECT MAX(published_at) AS at FROM posts WHERE state = 'published'")?.at;
+  const usual = settings.publishing.postTimes?.youtube ?? '18:30';
+  if (last && now.getTime() - Date.parse(last) < SPACING_HOURS * HOUR) {
+    const after = new Date(Date.parse(last) + SPACING_HOURS * HOUR).toISOString();
+    return { key: 'when', icon: '🕖', title: 'Kab post karein', lines: [`Pichhla video ${timeIn(last, tz)} gaya: agla ${timeIn(after, tz)} ke baad (ek din mein ek).`] };
+  }
+  return { key: 'when', icon: '🕖', title: 'Kab post karein', lines: [`Aaj ${usual} ke aas-paas (aapka usual time), ek video.`] };
+}
+
+/** Posts of the last ten days with no number where one should be by now. */
+function missingNumbers(db, now) {
+  const since = new Date(now.getTime() - 10 * 24 * HOUR).toISOString();
+  const posts = db.all("SELECT p.id, p.published_at FROM posts p WHERE p.state = 'published' AND p.published_at >= ?", since);
+  const none = { views: null, likes: null };
+  const missing = posts.filter((p) => numbersMissing(p.published_at, none, now)
+    && !db.get("SELECT 1 FROM metric_observations WHERE post_id = ? AND metric IN ('views', 'likes') LIMIT 1", p.id));
+  return missing.length ? { key: 'numbers', icon: '⚠', title: 'Numbers nahi aaye', lines: [`${missing.length} post ke numbers nahi aaye: app khud dobara maang raha hai; Home par ⟳ se abhi maango.`], href: '#/home' } : null;
+}
+
+/** The prayog side of the next script, and rules waiting for his haan. */
+function learning(db) {
+  const lines = [];
+  const side = nextAssignedSide(db);
+  if (side) lines.push(`Agla naya script: ${side.label} (prayog "${side.name}").`);
+  const waitingRules = db.all("SELECT key FROM learned_rules WHERE status = 'candidate'").length;
+  if (waitingRules) lines.push(`${waitingRules} rule aapki haan ka wait kar ${waitingRules === 1 ? 'raha hai' : 'rahe hain'}: Results → Experiments.`);
+  return lines.length ? { key: 'learn', icon: '🧪', title: 'Seekhna', lines, href: '#/analytics' } : null;
+}
+
+/** Comments: off (his switch), or the ones not answered yet. */
+function comments(db, settings) {
+  if (!settings.community.fetchComments) return { key: 'comments', icon: '💬', title: 'Comments', lines: ['Comments band hain: Setup → Community → "Fetch comments" ON karo (Instagram dobara connect). Pehle ghante ke jawab reach badhate hain.'], href: '#/setup' };
+  const open = db.get("SELECT COUNT(*) AS n FROM comments WHERE status = 'new'").n;
+  return open ? { key: 'comments', icon: '💬', title: 'Comments', lines: [`${open} comment ka jawab baaki: Community.`], href: '#/community' } : null;
+}
+
+/** Today's brief: { date, sections: [{ key, icon, title, lines, href? }] } (only the parts with something to say). */
+export function dailyBrief(db, settings, { now = new Date() } = {}) {
+  const date = new Intl.DateTimeFormat('en-CA', { timeZone: settings.publishing.timezone }).format(now);
+  const sections = [lastVideo(db, now), makeToday(db, now), learning(db), waiting(db, now), postWhen(db, settings, now), missingNumbers(db, now), comments(db, settings)].filter(Boolean);
+  return { date, sections };
+}
+
+/** Job 'brief.daily' (09:00): the brief kept as a report, which the Telegram loop sends when he wants it. */
+export function dailyBriefJob({ db, settings, now = new Date() }) {
+  const brief = dailyBrief(db, settings, { now });
+  db.run('INSERT INTO reports (id, kind, period_start, period_end, body_md, data_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    newId('rep'), 'daily_brief', brief.date, brief.date, brief.sections.map((s) => `${s.icon} ${s.title}\n${s.lines.map((l) => `- ${l}`).join('\n')}`).join('\n\n'), JSON.stringify(brief), nowIso());
+  return { sections: brief.sections.length };
+}

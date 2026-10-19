@@ -44,3 +44,13 @@
 .vc-link            { color: inherit; text-decoration: none; }
 .alert.home-no-videos-alert { border-radius: var(--radius-lg); padding: var(--space-5); margin-top: var(--space-4); }
 .muted-p            { margin: 5px 0 0; color: var(--text-2); }
+
+/* "Aaj ka plan" (home-brief.js): the morning brief, a card per part; one column on a phone. */
+.home-brief { margin: var(--space-6, 24px) 0; }
+.brief-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; margin-top: 12px; }
+.brief-part { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 12px 14px; min-width: 0; }
+.brief-part p { margin: 4px 0; overflow-wrap: anywhere; }
+.brief-title { font-weight: 800; margin-bottom: 4px; }
+.brief-last, .brief-make { border-color: var(--accent); }
+.brief-link { font-weight: 700; text-decoration: none; }
+@media (max-width: 560px) { .brief-grid { grid-template-columns: 1fr; } }

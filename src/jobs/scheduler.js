@@ -86,6 +86,8 @@ export function createScheduler({ db, getSettings, log, liveJobs = () => [] }) {
       if (time >= '08:00') daily('experiments.analyze', `experiments:${date}`);
       if (time >= '07:00') daily('analytics.tracked_refresh', `tracked:${date}`);
       if (time >= '20:00') daily('analytics.numbers_reminder', `numbers:${date}`);
+      // "Aaj ka plan" (src/planning/brief.js): kept as a report each morning; Telegram sends it when he wants it.
+      if (time >= '09:00') daily('brief.daily', `brief:${date}`);
       if (s.community.fetchComments) {
         if (time >= '09:00') daily('community.fetch', `comments:${date}:am`);
         if (time >= '18:00') daily('community.fetch', `comments:${date}:pm`);

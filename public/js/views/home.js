@@ -6,6 +6,7 @@
  */
 import { api, act, html, raw, mount, badge, ago, state, toast } from '../lib.js';
 import { myVideosSection, wireMyVideos } from './home-my-videos.js';
+import { briefSection } from './home-brief.js';
 
 const STEPS = ['Script', 'Record', 'Edit', 'Review', 'Post'];
 
@@ -68,7 +69,7 @@ function trackBucket(s) {
 export async function render(el) {
   async function load() {
     // Meri videos is extra: if it fails, the rest of Home still shows.
-    const [o, mine] = await Promise.all([api('GET', '/api/overview'), api('GET', '/api/my-videos').catch(() => null)]);
+    const [o, mine, brief] = await Promise.all([api('GET', '/api/overview'), api('GET', '/api/my-videos').catch(() => null), api('GET', '/api/brief').catch(() => null)]);
     const ns = heroStep(o);
     const c = o.counts ?? {};
 
@@ -164,6 +165,9 @@ export async function render(el) {
             return `<div class="${cls}"><small>0${i + 1}</small>${s}${tbadge}</div>`;
           }).join(''))}
         </div>
+
+        <!-- Aaj ka plan: the morning brief (src/planning/brief.js) -->
+        ${briefSection(brief)}
 
         <!-- Meri videos: posted or recorded, from the my-videos folder -->
         ${myVideosSection(mine)}

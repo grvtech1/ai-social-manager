@@ -84,6 +84,18 @@ export function assignExperiment(db, contentId) {
   return null;
 }
 
+/** The side the next new AI script gets in a running assigned experiment: { name, variant, label, instruction } or null. */
+export function nextAssignedSide(db) {
+  ensureLiveExperiments(db); // as for a script: the brief after a deploy names the side too
+  for (const [variable, spec] of Object.entries(LIVE).filter(([, s]) => s.source === 'assigned')) {
+    const exp = db.get("SELECT id FROM experiments WHERE variable = ? AND name = ? AND status IN ('planned', 'running')", variable, spec.name);
+    if (!exp || anyConfirmed(db, Object.values(spec.rules))) continue;
+    const variant = fewest(spec.variants, assignedRows(db, exp.id));
+    return { name: spec.name, variant, label: VARIANT_LABELS[variant] ?? variant, instruction: spec.instruction[variant] };
+  }
+  return null;
+}
+
 /** The variant a platform's result leads with, or null (learning.js: pBetter is for the second variant, by metric). */
 const leaderOf = (platform) => (platform.verdict?.label === 'directional' && platform.arms.length >= 2 && Number.isFinite(platform.pBetter)
   ? (platform.pBetter >= 0.5 ? platform.arms[1].variant : platform.arms[0].variant)

@@ -97,7 +97,7 @@ const SECTIONS = {
     ['review.humanOnly', 'Human-only: block AI voices and AI avatars in published videos (your voice, your face, your words); AI B-roll such as Veo clips is allowed only when labelled', 'checkbox'],
     ['review.acceptStandardAiDisclosure', 'Standing decision: accept the standard AI-voice disclosure (no AI images, no sponsorship) without asking each time', 'checkbox'],
     ['review.acceptedVoices', 'Standing decision: voices you have accepted (one per line, exactly as shown in QC)', 'lines'],
-    ['notifications.notifyOnReview', 'Phone: send each video that is ready for review', 'checkbox'], ['notifications.notifyOnFailure', 'Phone: alert on failed jobs and publishing problems', 'checkbox'], ['notifications.notifyOnPublish', 'Phone: confirm each publish', 'checkbox'],
+    ['notifications.notifyOnReview', 'Phone: send each video that is ready for review', 'checkbox'], ['notifications.notifyOnFailure', 'Phone: alert on failed jobs and publishing problems', 'checkbox'], ['notifications.notifyOnPublish', 'Phone: confirm each publish', 'checkbox'], ['notifications.dailyBrief', 'Phone: "Aaj ka plan" every morning at 9', 'checkbox'],
     ['export.weeklyBundle', 'Build a weekly bundle of approved videos for native scheduling', 'checkbox'], ['export.weeklyBundleDay', 'Weekly bundle day', 'select', '', ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']], ['export.weeklyBundleTime', 'Weekly bundle time', 'time'],
     ['export.carousel', 'Add an Instagram carousel (4:5 slides) to every export', 'checkbox'],
   ],

@@ -305,7 +305,8 @@
     },
     "notifyOnReview": true,
     "notifyOnFailure": true,
-    "notifyOnPublish": true
+    "notifyOnPublish": true,
+    "dailyBrief": true
   },
   "export": {
     "carousel": true,

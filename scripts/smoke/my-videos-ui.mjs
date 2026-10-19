@@ -90,6 +90,8 @@ try {
   seen.chips = await js(`[...${card}.querySelectorAll('.mv-chip')].map((c) => ({ tag: c.tagName, text: c.textContent.trim(), collect: c.dataset.collect ?? null }))`);
   seen.hint = await js(`${card}.querySelector('.mv-missing')?.textContent ?? ''`);
   seen.why = await js(`[...document.querySelectorAll('.vid-card .mv-why')].map((p) => p.textContent.trim())`);
+  // "Aaj ka plan" above Meri videos: the last video and its verdict, when to post, comments off.
+  seen.brief = await js(`({ heading: document.querySelector('.home-brief h3')?.textContent.trim(), parts: [...document.querySelectorAll('.home-brief .brief-title')].map((t) => t.textContent.trim()), last: document.querySelector('.home-brief .brief-last')?.textContent.replace(/\\s+/g, ' ').trim() ?? '' })`);
   // ⟳ asks for the Instagram numbers again: a reading of that post is queued.
   await js(`${card}.querySelector('[data-collect]').click()`);
   await sleep(1500);
@@ -114,6 +116,7 @@ try {
   const ok = seen.chips.length === 2 && yt.tag === 'A' && yt.text === 'YT 144' && !yt.collect
     && ig.tag === 'BUTTON' && ig.text === 'IG ⟳' && ig.collect === ids.instagram && seen.hint.includes('Numbers nahi aaye')
     && seen.why.includes('⚠ Opening ne log kho diye')
+    && seen.brief.heading === '☀️ Aaj ka plan' && seen.brief.parts.includes('🕖 Kab post karein') && seen.brief.parts.includes('💬 Comments') && seen.brief.last.includes('Opening ne log kho diye')
     && seen.queued.some((j) => j.post === 'instagram' && j.label === 'manual') && seen.phoneWidth <= 391
     && seen.results.heading === 'Views kam kyun?' && seen.results.rows.length === 2 && ltxRow?.[2] === '78%' && ltxRow?.[6].includes('78% ne pehle 3 second mein swipe')
     && seen.results.kinds.length >= 1 && seen.resultsPhoneWidth <= 391 && !errors.length;

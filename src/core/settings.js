@@ -234,6 +234,8 @@ export const settingsSchema = z.object({
     notifyOnReview: z.boolean(),
     notifyOnFailure: z.boolean(),
     notifyOnPublish: z.boolean(),
+    // "Aaj ka plan" on the phone each morning at 09:00 (src/planning/brief.js); Home shows it either way.
+    dailyBrief: z.boolean(),
   }),
   export: z.object({
     carousel: z.boolean(),
