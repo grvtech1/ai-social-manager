@@ -55,13 +55,15 @@ function makeToday(db, now) {
 
 /** The approved videos waiting to go out: news ages fast. */
 function waiting(db, now, tz) {
-  const rows = db.all(`SELECT c.title, c.updated_at, t.kind FROM content_items c LEFT JOIN topics t ON t.id = c.topic_id
+  const rows = db.all(`SELECT c.title, c.updated_at, c.pillar, t.kind FROM content_items c LEFT JOIN topics t ON t.id = c.topic_id
     WHERE c.state = 'approved' AND c.sample = 0 ORDER BY c.updated_at`);
   if (!rows.length) return null;
   const lines = rows.slice(0, 4).map((r) => {
     const days = daysAgo(r.updated_at, now, tz);
     const age = days === 0 ? 'aaj approve hua' : `${days} din se approved`;
-    return `${r.title} (${age}${r.kind === 'time_sensitive' && days >= STALE_NEWS_DAYS ? ': news purani ho rahi, aaj post karo ya chhod do' : ''})`;
+    // News by its topic; a video made outside research (the reels engine) has none: its own pillar says news.
+    const news = r.kind ? r.kind === 'time_sensitive' : r.pillar === 'news';
+    return `${r.title} (${age}${news && days >= STALE_NEWS_DAYS ? ': news purani ho rahi, aaj post karo ya chhod do' : ''})`;
   });
   return { key: 'waiting', icon: '⏳', title: `Approved, post nahi hue (${rows.length})`, lines, href: '#/studio' };
 }

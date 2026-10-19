@@ -100,9 +100,17 @@ test('days by his calendar: a video at 23:45 is yesterday\'s at 09:30, and news 
     assert.ok(contentId);
     const news = createContentItem(db, { title: 'Ray-Ban Meta Gen 3', series: 'ai-in-30', pillar: 'news' });
     db.run("UPDATE content_items SET state = 'approved', topic_id = ?, updated_at = ? WHERE id = ?", topic(db, { title: 'Ray-Ban Meta', score: 0.4 }), '2026-10-18T16:30:00Z', news.id); // 22:00 India, two evenings ago
+    // A news reel made outside research (no topic): its own pillar says news.
+    const reel = createContentItem(db, { title: 'Argon ne sabko hara diya?', series: 'ai-in-30', pillar: 'news' });
+    db.run("UPDATE content_items SET state = 'approved', updated_at = ? WHERE id = ?", '2026-10-18T09:00:00Z', reel.id);
+    const howTo = createContentItem(db, { title: 'Custom Instructions set karo', series: 'ai-in-30', pillar: 'tutorial' });
+    db.run("UPDATE content_items SET state = 'approved', updated_at = ? WHERE id = ?", '2026-10-08T09:00:00Z', howTo.id);
     const b = dailyBrief(db, settings, { now: NOW });
     assert.equal(b.sections.find((s) => s.key === 'last').title, 'Kal ka video');
-    assert.match(b.sections.find((s) => s.key === 'waiting').lines[0], /^Ray-Ban Meta Gen 3 \(2 din se approved: news purani ho rahi/);
+    const lines = b.sections.find((s) => s.key === 'waiting').lines;
+    assert.equal(lines[0], 'Custom Instructions set karo (12 din se approved)', 'a how-to does not go stale');
+    assert.match(lines.find((l) => l.startsWith('Ray-Ban')), /^Ray-Ban Meta Gen 3 \(2 din se approved: news purani ho rahi/);
+    assert.match(lines.find((l) => l.startsWith('Argon')), /^Argon ne sabko hara diya\? \(2 din se approved: news purani ho rahi/);
   } finally {
     db.close();
   }
