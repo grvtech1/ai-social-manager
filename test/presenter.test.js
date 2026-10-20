@@ -447,7 +447,8 @@ test('AI clips (Veo): prompts, the demo rule, labels on both platforms, and QC',
   assert.equal(withClip.disclosures.syntheticVideo, true);
   assert.equal(withClip.platforms.youtube.containsSyntheticMedia, true, 'YouTube "altered or synthetic content" on');
   assert.equal(withClip.platforms.instagram.isAiGenerated, true, 'Instagram "AI info" on');
-  assert.match(withClip.platforms.youtube.description, /AI-generated \(Google Veo\) and labelled on screen/);
+  assert.match(withClip.platforms.youtube.description, /Some video clips are AI-generated and labelled on screen/);
+  assert.doesNotMatch(withClip.platforms.youtube.description, /Google Veo/, 'no engine is named: the clip may be LTX-2.5 or MiniMax H3');
   assert.equal(chooseLayout(db, settings, applyPresenter(withClip, { mode: 'camera', assetId: 'ast_cam' })), 'mixed', 'an AI clip plays in the clip half beside your face in face-first videos');
   // Labels removed by hand → QC fails; your own voice and face still pass Human-only.
   const tampered = { ...withClip, platforms: { ...withClip.platforms, instagram: { ...withClip.platforms.instagram, isAiGenerated: false } } };

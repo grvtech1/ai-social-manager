@@ -269,6 +269,7 @@
       "pollMinutes": 5,
       "maxPerRun": 15,
       "maxPerHour": 100,
+      "maxPerDay": 300,
       "gapSeconds": 3
     }
   },

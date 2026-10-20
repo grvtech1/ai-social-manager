@@ -55,6 +55,16 @@ test('a disclosure sentence left behind by a script edit is removed on the next 
   }
 });
 
+test('a saved script\'s old "Google Veo" sentence becomes the engine-free one, exactly once', () => {
+  const old = 'Some video clips are AI-generated (Google Veo) and labelled on screen.';
+  const saved = { ...pkg, disclosures: { ...pkg.disclosures, syntheticVideo: true }, platforms: { youtube: { ...pkg.platforms.youtube, description: `Body.\n\n${old}` }, instagram: { ...pkg.platforms.instagram, caption: `Body.\n\n${old}` } } };
+  const next = applyPresenter(saved, { mode: 'camera', assetId: 'ast_camera01' });
+  for (const text of [next.platforms.youtube.description, next.platforms.instagram.caption]) {
+    assert.doesNotMatch(text, /Google Veo/);
+    assert.equal(text.split('Some video clips are AI-generated and labelled on screen.').length - 1, 1);
+  }
+});
+
 test('QC: an AI twin speaks a cloned voice, so "synthetic voice" in its descriptions is right', () => {
   const twin = applyPresenter(pkg, { mode: 'avatar', assetId: 'ast_twin0001', focusY: 0.38, clonedVoice: true });
   assert.equal(ownRecordedVoice({ tts_provider: 'avatar' }, twin), false);

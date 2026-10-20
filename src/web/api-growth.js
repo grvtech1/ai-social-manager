@@ -21,8 +21,8 @@ import { dailyBrief } from '../planning/brief.js';
 import { createYoutubePublic } from '../research/youtube-public.js';
 import { getItem } from '../content/store.js';
 import { createCorrection, draftReply, importComments, topicFromComment, updateComment } from '../community/comments.js';
-import { keywordDmList, keywordDmView, runKeywordDms, saveKeywordRule } from '../community/keyword-dm.js';
-import { invalid, notFound } from '../core/errors.js';
+import { keywordDmList, keywordDmView, normalizeKeywords, runKeywordDms, saveKeywordRule } from '../community/keyword-dm.js';
+import { AppError, conflict, invalid, notFound } from '../core/errors.js';
 import { parseJson, zonedTimeToUtc } from '../core/util.js';
 
 function callbackPage(title, message, okFlag, port) {
@@ -266,15 +266,25 @@ export function registerGrowth(router, ctx) {
     if (b.publicReply != null && typeof b.publicReply !== 'string') throw invalid('publicReply must be text');
     // Switching a rule on is his own act here: only a real true turns it on.
     const publicReply = b.publicReply?.trim() ? b.publicReply.trim() : null;
-    const rule = saveKeywordRule(db, { contentId: id, keywords: b.keywords, message: b.message.trim(), publicReply, enabled: b.enabled === true });
+    const message = b.message.trim();
+    // From the paired phone a rule can only be switched off: a rule switched on, or a new message, keeps messaging
+    // people in his name after a lost phone is removed (like the other laptop-only changes in src/web/phone.js).
+    if (req.viaPhone) {
+      const now = keywordDmView(db, id).rule;
+      const same = now && JSON.stringify(normalizeKeywords(b.keywords)) === now.keywords_json && message === now.message && publicReply === (now.public_reply ?? null);
+      if (!same || b.enabled === true) throw new AppError('laptop_only', 'From the phone a rule can only be switched off: change it or switch it on at the laptop', { status: 403 });
+    }
+    const rule = saveKeywordRule(db, { contentId: id, keywords: b.keywords, message, publicReply, enabled: b.enabled === true });
     ok(res, rule);
   });
   router.post('/api/content/:id/keyword-dm/check', async (req, res, { id }) => {
-    const s = getSettings();
-    const result = await runKeywordDms({ db, secrets, settings: s, log: ctx.log, now: new Date(), dryRun: true, contentId: id });
-    ok(res, result);
+    // The job's log speaks (message, data, level); the server's logger has a function per level.
+    const log = (m, d, level = 'info') => ctx.log?.[level]?.(m, d);
+    ok(res, await runKeywordDms({ db, secrets, settings: getSettings(), log, now: new Date(), dryRun: true, contentId: id }));
   });
   router.post('/api/keyword-dm/run', (req, res) => {
+    // A run with the switch off would only say so in the job log: say it here instead.
+    if (!dmReadiness().globalEnabled) throw conflict('Comment → DM is off', 'Switch it on in Setup → Advanced first.');
     ok(res, enqueue(db, { type: 'community.keyword_dm', payload: {}, idempotencyKey: `keyword-dm:manual:${Date.now()}`, maxAttempts: 1 }), 201);
   });
 

@@ -149,8 +149,16 @@ When a Reel has a keyword rule switched on, the app polls its comments and sends
 
 **How the app handles it**
 - The message is sent exactly as he wrote it (never through AI).
-- Spam and sensitive comments (detected by the community filter) are skipped.
-- His own comments are ignored.
-- A rate-limit response stops the current run; the skipped comments are tried at the next poll slot.
-- A permission or token error sets a `problem` on the rule and stops: the UI shows what to fix.
-- The job runs every `pollMinutes` (default: 5) while at least one rule is enabled.
+- Abusive comments and keyword comments carrying a link are skipped ("plus dm me" is a viewer asking, so the
+  community filter's spam words are not used). No public reply goes under a pitch (spam) or a comment naming another
+  account; the DM still goes.
+- His own comments are ignored; each person gets one DM per post (Instagram's id for them, else the username).
+- Every attempt counts towards the per-run, hourly and daily caps (default 15 / 100 / 300) and is followed by the
+  gap (at least 1 s).
+- A rate-limit response stops the run; those comments are tried at the next poll slot.
+- A token or permission refusal stops the run and holds the rule (`problem`), and the comment stays eligible.
+  Three failed DMs in a row hold the rule too. A held rule waits until he saves it again.
+- Before each DM the emergency stop, the publishing pause, the Setup switch and the rule are read again.
+- From the paired phone a rule can only be switched off. Rows are deleted after 40 days.
+- The job runs every `pollMinutes` (default: 5) while at least one rule is enabled. Each run reads the first 10
+  comment pages (500 comments) of each post up to 3 days old (older posts every 30 min, none after 30 days).

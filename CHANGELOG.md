@@ -13,11 +13,21 @@ The picture tour of the app is in the [README](README.md).
   Instagram only (Facebook needs `pages_messaging` which is not granted; YouTube has no DMs).
   - Rules live in Community → Comment → DM: keywords, the message to send (never through AI, sent exactly as he
     wrote it), an optional public comment-reply, and a per-video on/off switch. Nothing sends until he turns a rule on.
-  - Spam and sensitive comments are skipped; his own comments are ignored; a commenter who already got a DM on the
-    same post is not messaged again. The job stops cleanly on a rate limit and retries at the next poll slot.
-  - Setup → Advanced: the global switch (`community.keywordDm.enabled`), poll interval, hourly and per-run caps.
+  - Abusive comments and keyword comments with a link are skipped (a viewer writing "plus dm me" is asking, so the
+    comment triage's spam words are not used); no public reply goes under a pitch or a comment naming another account.
+    His own comments are ignored; one DM per person per post (by Instagram's id, else the username).
+  - Limits count every attempt: per run, per hour and per day (default 15 / 100 / 300), with a gap of at least 1 s
+    after each. Instagram asking to wait stops the run (tried next slot); a token or permission refusal keeps the
+    comment for later and holds the rule; 3 failed DMs in a row hold it too. A held rule waits until he saves it.
+  - Before each DM the emergency stop, the publishing pause, the Setup switch and the rule are read again.
+  - From the paired phone a rule can only be switched off. Rows are deleted after 40 days.
+  - Setup → Advanced: the global switch (`community.keywordDm.enabled`), poll interval, hourly and daily caps.
   - The "Check now" button runs a dry-run: shows which comments would get a DM without sending anything.
   - Community page header updated: makes clear that only Comment → DM rules he switches on send messages automatically.
+
+**Fixed**
+- Descriptions said "Some video clips are AI-generated (Google Veo)" for any AI clip, also LTX-2.5 and MiniMax H3 ones:
+  the sentence no longer names an engine, and the old one in saved scripts is replaced (never doubled) on the next rewrite.
 
 ## 20 Oct: free AI clips, Trial Reels, and Studio recordings that edit themselves
 

@@ -215,7 +215,9 @@ export const settingsSchema = z.object({
       pollMinutes: z.number().int().min(2).max(60),
       maxPerRun: z.number().int().min(1).max(50),
       maxPerHour: z.number().int().min(1).max(200),
-      gapSeconds: z.number().min(0).max(30),
+      // A day's cap too: a flood of keyword comments must not keep his account sending identical DMs all day.
+      maxPerDay: z.number().int().min(1).max(1000),
+      gapSeconds: z.number().min(1).max(30),
     }),
   }),
   analytics: z.object({

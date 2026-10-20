@@ -13,7 +13,8 @@ export function disclosureLines(disclosures) {
     if (disclosures.syntheticPresenter) lines.push('The presenter is an AI-animated avatar made from my own photo, speaking my recorded voice.');
   }
   if (disclosures.virtualBackground) lines.push(disclosures.aiTwin ? 'The studio background is added digitally.' : 'The studio background is added digitally; the video and voice are real.');
-  if (disclosures.syntheticVideo) lines.push('Some video clips are AI-generated (Google Veo) and labelled on screen.');
+  // No engine named: a clip may come from Veo, LTX-2.5 or MiniMax H3, and a wrong name would be a false disclosure.
+  if (disclosures.syntheticVideo) lines.push('Some video clips are AI-generated and labelled on screen.');
   if (disclosures.aiGeneratedVisuals) lines.push('Some images are AI-generated and labelled on screen.');
   if (disclosures.illustrativeVisuals) lines.push('Diagrams are illustrations, not real product screens, unless labelled "Real screen recording".');
   if (disclosures.stockFootage) lines.push(`Stock video: ${disclosures.stockFootage}`);

@@ -9,6 +9,8 @@ const ALL_DISCLOSURE_LINES = (d) => disclosureLines({ ...d, notes: [] });
 const FIXED_LINES = [
   ...ALL_DISCLOSURE_LINES({ syntheticVoice: true, syntheticPresenter: true, virtualBackground: true, syntheticVideo: true, aiGeneratedVisuals: true, illustrativeVisuals: true }),
   ...ALL_DISCLOSURE_LINES({ aiTwin: true, virtualBackground: true }),
+  // Sentences the app wrote before (still in saved scripts): recognised so a rewrite replaces them, never doubles them.
+  'Some video clips are AI-generated (Google Veo) and labelled on screen.',
 ];
 
 /**

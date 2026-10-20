@@ -17,7 +17,7 @@ import { analyzeExperiment, weeklyReport } from '../analytics/learning.js';
 import { ensureLiveExperiments, suggestFromResult } from '../learning/experiments-live.js';
 import { dailyBriefJob } from '../planning/brief.js';
 import { fetchComments, sendReply } from '../community/comments.js';
-import { runKeywordDms } from '../community/keyword-dm.js';
+import { pruneKeywordDmSends, runKeywordDms } from '../community/keyword-dm.js';
 import { verifyBackup } from '../ops/backup.js';
 import { runBackup } from '../ops/backup-run.js';
 import { instagramRefresh } from '../publishing/instagram.js';
@@ -241,7 +241,7 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null })
     // Per-comment rows (UNIQUE comment_id) prevent double-sends even if the job retries; maxAttempts=1
     // so a rate-limit stop is retried only by the next scheduler slot, not the same run again.
     // The gap between DMs is real here (a burst of identical DMs looks like spam to Instagram).
-    'community.keyword_dm': ({ contentId = null } = {}, ctx) => runKeywordDms({ db, secrets, settings: getSettings(), log: ctx.log, now: new Date(), contentId, wait: sleep }),
+    'community.keyword_dm': ({ contentId = null } = {}, ctx) => runKeywordDms({ db, secrets, settings: getSettings(), log: ctx.log, now: new Date(), contentId, wait: sleep, stillOn: () => getSettings().community.keywordDm?.enabled === true }),
     // Every backup is drilled straight away (unpacked aside and checked); a bad one is an error to see. With a backup
     // folder set, the vault there gets a snapshot too (runBackup); a vault that fails is reported (Telegram too).
     'ops.backup': async (p, ctx) => {
@@ -263,7 +263,7 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null })
       return { ...made, drill };
     },
     'ops.prune': async (p, ctx) => {
-      const pruned = { ...pruneRenders(db, { olderThanDays: getSettings().backup.pruneRendersAfterDays }), ...pruneLogsAndExports({ db }) };
+      const pruned = { ...pruneRenders(db, { olderThanDays: getSettings().backup.pruneRendersAfterDays }), ...pruneLogsAndExports({ db }), keywordDms: pruneKeywordDmSends(db) };
       const settings = getSettings();
       if (!cloudConfigured(settings, secrets, 'transcribe')) return pruned;
       // Kaggle transcriptions cut short: their leftovers are deleted and checked here too, each with the token of the

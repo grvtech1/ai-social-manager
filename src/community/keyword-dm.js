@@ -130,34 +130,62 @@ export function keywordDmView(db, contentId) {
 
 /** His recent videos (scripted onwards), each with its Comment → DM rule and Instagram post, newest first. */
 export function keywordDmList(db, { limit = 30 } = {}) {
-  const items = db.all("SELECT id, title, state, updated_at FROM content_items WHERE state NOT IN ('cancelled', 'idea', 'researched') ORDER BY updated_at DESC LIMIT ?", limit);
+  // A video whose rule is on is always listed (its off switch must stay in reach), however old or cancelled it is.
+  const items = db.all("SELECT id, title, state, updated_at FROM content_items WHERE (state NOT IN ('cancelled', 'idea', 'researched') AND id IN (SELECT id FROM content_items WHERE state NOT IN ('cancelled', 'idea', 'researched') ORDER BY updated_at DESC LIMIT ?)) OR id IN (SELECT content_id FROM keyword_dm_rules WHERE enabled = 1) ORDER BY updated_at DESC", limit);
   return items.map((item) => ({ ...item, ...keywordDmView(db, item.id) }));
 }
 
 // --- runKeywordDms ---
 
+// Instagram's codes for "this token or app may not do that": the account's problem, not the comment's. The comment
+// stays eligible (no row) and the rule waits for him (its `problem` shows until he saves the rule again).
+const ACCOUNT_CODES = new Set([3, 10, 190, 200]);
+// This many failed DMs in a row stop the run and hold the rule: a cause that hits every DM (a refused link, a
+// permission Instagram names another way) must not use up every viewer's one message.
+const FAIL_STREAK_STOP = 3;
+// No public reply under a pitch (the comment triage's spam) or a comment naming another account: under his name it
+// would look like an endorsement. The DM itself still goes (the viewer asked for it).
+const MENTION = /(^|\s)@[\w.]{2,}/;
+const DAY_MS = 86400_000;
+
+const isAccountError = (err) => err?.name === 'MissingRequirementError' || ACCOUNT_CODES.has(err?.details?.graphCode);
+
+/** Why no DM may go out now (the emergency stop or the publishing pause), else null. */
+function heldBy(db) {
+  const ops = getOps(db);
+  if (ops.emergencyStop) return 'Emergency stop is ON — no DM is sent';
+  if (ops.paused.publishing) return 'Publishing is paused — no DM is sent';
+  return null;
+}
+
+/** The rules a run works on: his enabled rules with no problem waiting for him (a check: that one video's rule). */
+function rulesFor(db, contentId, dryRun) {
+  if (dryRun && contentId) return db.all("SELECT * FROM keyword_dm_rules WHERE content_id = ? AND platform = 'instagram'", contentId);
+  const sql = "SELECT * FROM keyword_dm_rules WHERE platform = 'instagram' AND enabled = 1 AND problem IS NULL";
+  return contentId ? db.all(`${sql} AND content_id = ?`, contentId) : db.all(sql);
+}
+
+/** DM attempts (sent or failed) since `iso`, across every rule: what the hourly and daily limits count. */
+const attemptsSince = (db, iso) => db.get("SELECT COUNT(*) AS n FROM keyword_dm_sends WHERE status IN ('sent', 'failed') AND created_at >= ?", iso)?.n ?? 0;
+
 /**
- * Poll each enabled rule's published Instagram posts for keyword comments and send DMs.
- * Idempotent per comment (UNIQUE comment_id in keyword_dm_sends).
- * Returns { sent, failed, skipped, checkedPosts, problems, wouldSend? }.
+ * The job: poll each enabled rule's published Instagram posts for keyword comments and DM the commenters. One DM per
+ * comment (UNIQUE comment_id). Every attempt, failed or not, counts towards the run, hour and day limits and is
+ * followed by the gap. Before each DM the stop, the publishing pause, the Setup switch (`stillOn`) and the rule itself
+ * are read again. Returns { sent, failed, skipped, checkedPosts, problems, wouldSend? }.
  */
-export async function runKeywordDms({ db, secrets, settings, log = () => {}, now = new Date(), dryRun = false, contentId = null, wait }) {
+export async function runKeywordDms({ db, secrets, settings, log = () => {}, now = new Date(), dryRun = false, contentId = null, wait = null, stillOn = () => true }) {
   const kdm = settings.community?.keywordDm ?? {};
   if (!dryRun && !kdm.enabled) return { skipped: 'Comment → DM is off (Setup → Advanced)' };
+  const held = heldBy(db);
+  if (held) return { skipped: held };
 
-  // Emergency stop or publishing paused: a DM goes out like a post.
-  const ops = getOps(db);
-  if (ops.emergencyStop) return { skipped: 'Emergency stop is ON — no DM is sent' };
-  if (ops.paused.publishing) return { skipped: 'Publishing is paused — no DM is sent' };
-
-  // Instagram account must be connected with the comments scope.
   // A check (dry run) only reports: it never writes a problem on a rule.
   const flag = (problem) => {
     if (!dryRun) _setProblemOnEnabledRules(db, contentId, problem);
   };
   const account = getAccount(db, 'instagram');
   if (account.status !== 'connected') {
-    // Set problem on every enabled rule so the UI explains what to do.
     flag('Instagram is not connected. Connect it on the Publishing page.');
     return { skipped: 'Instagram is not connected', problems: 1 };
   }
@@ -165,207 +193,215 @@ export async function runKeywordDms({ db, secrets, settings, log = () => {}, now
     flag('Instagram needs the comments permission. Turn on "Comment → DM" in Setup → Advanced, then reconnect Instagram on the Publishing page.');
     return { skipped: 'Instagram account is missing the comments permission', problems: 1 };
   }
-
-  // Load the token (may throw MissingRequirementError if expired).
-  let tokenData;
+  let token;
   try {
-    tokenData = await instagramToken({ db, secrets });
+    token = (await instagramToken({ db, secrets })).access_token;
   } catch (err) {
     flag(err.message + (err.hint ? ` — ${err.hint}` : ''));
     return { skipped: err.message, problems: 1 };
   }
-  const { access_token: token } = tokenData;
-  const version = settings.publishing?.instagram?.graphVersion ?? 'v26.0';
-  const accountId = account.account_id;
-  const accountName = account.account_name;
-
-  // Recover stale 'sending' rows (app stopped mid-send > 10 min ago) — mark them failed.
   if (!dryRun) _recoverStaleSending(db, now);
 
-  const maxPerRun = kdm.maxPerRun ?? 15;
-  const maxPerHour = kdm.maxPerHour ?? 100;
-  const gapSeconds = kdm.gapSeconds ?? 3;
+  const run = {
+    db, log, now, dryRun, wait, stillOn, token,
+    version: settings.publishing?.instagram?.graphVersion ?? 'v26.0',
+    accountId: account.account_id,
+    accountName: account.account_name,
+    limits: { perRun: kdm.maxPerRun ?? 15, perHour: kdm.maxPerHour ?? 100, perDay: kdm.maxPerDay ?? 300, gapMs: Math.max(1, kdm.gapSeconds ?? 3) * 1000 },
+    hourAgo: new Date(now.getTime() - 3600_000).toISOString(),
+    dayAgo: new Date(now.getTime() - DAY_MS).toISOString(),
+    totals: { sent: 0, failed: 0, skipped: 0, checkedPosts: 0, attempts: 0 },
+    streak: 0,
+    problems: [],
+    wouldSend: [],
+    stop: false,
+  };
+  for (const rule of rulesFor(db, contentId, dryRun)) {
+    if (run.stop) break;
+    await runRule(run, rule);
+  }
+  const { sent, failed, skipped, checkedPosts } = run.totals;
+  const result = { sent, failed, skipped, checkedPosts, problems: run.problems.length ? run.problems : undefined };
+  // Instagram's ids for viewers stay here: the check shows him usernames and comment excerpts only.
+  if (dryRun) result.wouldSend = run.wouldSend.map(({ username, text }) => ({ username, text }));
+  return result;
+}
 
-  let sentTotal = 0;
-  let failedTotal = 0;
-  let skippedTotal = 0;
-  let checkedPosts = 0;
-  const problems = [];
-  const wouldSend = dryRun ? [] : null;
+/** Room for one more DM attempt in this run, this hour and today. */
+function budgetLeft(run) {
+  const { db, limits, totals } = run;
+  return totals.attempts < limits.perRun && attemptsSince(db, run.hourAgo) < limits.perHour && attemptsSince(db, run.dayAgo) < limits.perDay;
+}
 
-  // Hours budget: DMs sent in the last hour across all rules.
-  const hourAgo = new Date(now.getTime() - 3600_000).toISOString();
-  const sentThisHour = () => db.get("SELECT COUNT(*) AS n FROM keyword_dm_sends WHERE status = 'sent' AND sent_at >= ?", hourAgo)?.n ?? 0;
-
-  // Load enabled rules (or just the one for contentId). His "Check now" on one video works before he switches its rule
-  // on: that is when he wants to see who would get the DM.
-  const ruleRows = contentId
-    ? db.all(`SELECT * FROM keyword_dm_rules WHERE content_id = ? AND platform = 'instagram'${dryRun ? '' : ' AND enabled = 1'}`, contentId)
-    : db.all("SELECT * FROM keyword_dm_rules WHERE platform = 'instagram' AND enabled = 1");
-
-  for (const rule of ruleRows) {
-    const keywords = parseJson(rule.keywords_json, []);
-    const checked = parseJson(rule.checked_json, {});
-
-    // Find this rule's published Instagram posts.
-    const posts = db.all(
-      "SELECT * FROM posts WHERE content_id = ? AND platform = 'instagram' AND state = 'published' AND remote_id IS NOT NULL",
-      rule.content_id
-    ).filter((p) => /^\d+$/.test(p.remote_id));
-
-    for (const post of posts) {
-      const mediaId = post.remote_id;
-      const postAgeMs = now.getTime() - new Date(post.published_at ?? post.created_at).getTime();
-
-      // Schedule: always check posts ≤ 3 days old; check 3–30 days every 30 min; older: skip.
-      if (postAgeMs > 30 * 86400_000) continue;
-      if (postAgeMs > ALWAYS_CHECK_MS) {
-        const lastCheck = checked[mediaId] ? new Date(checked[mediaId]).getTime() : 0;
-        if (now.getTime() - lastCheck < PERIODIC_CHECK_MS) continue;
+/** One rule: its published Instagram posts, newest first (with the budget short, the post people comment on now). */
+async function runRule(run, rule) {
+  const { db, now, dryRun } = run;
+  const posts = db.all(
+    "SELECT * FROM posts WHERE content_id = ? AND platform = 'instagram' AND state = 'published' AND remote_id IS NOT NULL ORDER BY published_at DESC, created_at DESC",
+    rule.content_id,
+  ).filter((p) => /^\d+$/.test(p.remote_id));
+  let checked = parseJson(rule.checked_json, {});
+  for (const post of posts) {
+    if (run.stop || (!dryRun && !budgetLeft(run))) {
+      run.stop = true;
+      return;
+    }
+    const age = now.getTime() - new Date(post.published_at ?? post.created_at).getTime();
+    // Posts up to 3 days old every run; 3-30 days old every 30 min; older never.
+    if (age > 30 * DAY_MS) continue;
+    const lastCheck = checked[post.remote_id] ? new Date(checked[post.remote_id]).getTime() : 0;
+    if (age > ALWAYS_CHECK_MS && now.getTime() - lastCheck < PERIODIC_CHECK_MS) continue;
+    run.totals.checkedPosts += 1;
+    try {
+      await runPost(run, rule, post);
+      // This post's last check, kept with the other posts' of the same rule.
+      if (!dryRun) {
+        checked = { ...checked, [post.remote_id]: nowIso() };
+        db.run('UPDATE keyword_dm_rules SET checked_json = ?, updated_at = ? WHERE id = ?', JSON.stringify(checked), nowIso(), rule.id);
       }
-
-      checkedPosts += 1;
-      let after = null;
-      let pagesDone = 0;
-      let runBudgetHit = false;
-
-      try {
-        while (pagesDone < MAX_PAGES_PER_POST) {
-          const page = await instagramCommentsPage({ token, version, mediaId, after });
-          pagesDone += 1;
-
-          for (const c of page.comments) {
-            // Ignore non-matching.
-            if (!matchesKeyword(c.text, keywords)) continue;
-            // Ignore his own comment.
-            if (c.fromId === accountId || c.username === accountName) continue;
-            // Already have a row for this comment_id → done.
-            if (db.get('SELECT id FROM keyword_dm_sends WHERE comment_id = ?', c.remoteId)) continue;
-
-            const commentAge = now.getTime() - new Date(c.publishedAt).getTime();
-            if (commentAge > DM_WINDOW_MS) {
-              if (!dryRun) {
-                db.run(
-                  `INSERT INTO keyword_dm_sends (id, rule_id, post_id, media_id, comment_id, commenter_id, commenter_username, status, reason, created_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, 'skipped', 'older than 7 days', ?)`,
-                  newId('kds'), rule.id, post.id, mediaId, c.remoteId, c.fromId ?? '', c.username, nowIso()
-                );
-              }
-              skippedTotal += 1;
-              continue;
-            }
-
-            // Abuse or a link → skip (see LINK).
-            const flagged = classifyComment(c.text) === 'sensitive' ? 'sensitive' : LINK.test(c.text) ? 'link' : null;
-            if (flagged) {
-              if (!dryRun) {
-                db.run(
-                  `INSERT INTO keyword_dm_sends (id, rule_id, post_id, media_id, comment_id, commenter_id, commenter_username, status, reason, created_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, 'skipped', ?, ?)`,
-                  newId('kds'), rule.id, post.id, mediaId, c.remoteId, c.fromId ?? '', c.username, `flagged:${flagged}`, nowIso()
-                );
-              }
-              skippedTotal += 1;
-              continue;
-            }
-
-            // This commenter already got this rule's DM on this media: by Instagram's id for them, or by their
-            // username when Instagram did not give the id (so three "plus" comments never make three DMs).
-            const already = c.fromId
-              ? db.get("SELECT id FROM keyword_dm_sends WHERE rule_id = ? AND media_id = ? AND commenter_id = ? AND status IN ('sent','sending')", rule.id, mediaId, c.fromId)
-              : c.username && db.get("SELECT id FROM keyword_dm_sends WHERE rule_id = ? AND media_id = ? AND lower(commenter_username) = lower(?) AND status IN ('sent','sending')", rule.id, mediaId, c.username);
-            if (already || (dryRun && wouldSend.some((w) => w.username && w.username === c.username))) {
-              if (!dryRun) {
-                db.run(
-                  `INSERT INTO keyword_dm_sends (id, rule_id, post_id, media_id, comment_id, commenter_id, commenter_username, status, reason, created_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, 'skipped', 'already sent to this person', ?)`,
-                  newId('kds'), rule.id, post.id, mediaId, c.remoteId, c.fromId ?? '', c.username, nowIso()
-                );
-              }
-              skippedTotal += 1;
-              continue;
-            }
-
-            // Check budgets.
-            if (sentTotal >= maxPerRun || sentThisHour() >= maxPerHour) {
-              runBudgetHit = true;
-              break;
-            }
-
-            if (dryRun) {
-              wouldSend.push({ username: c.username, text: truncate(c.text, 80) });
-              continue;
-            }
-
-            // --- Send ---
-            const sendId = newId('kds');
-            db.run(
-              `INSERT INTO keyword_dm_sends (id, rule_id, post_id, media_id, comment_id, commenter_id, commenter_username, status, reason, created_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, 'sending', NULL, ?)`,
-              sendId, rule.id, post.id, mediaId, c.remoteId, c.fromId ?? '', c.username, nowIso()
-            );
-
-            let retryable = false;
-            let permError = false;
-            try {
-              const { messageId } = await instagramPrivateReply({ token, version, userId: accountId, commentId: c.remoteId, text: rule.message });
-              const sentAt = nowIso();
-              db.run("UPDATE keyword_dm_sends SET status = 'sent', message_id = ?, sent_at = ? WHERE id = ?", messageId, sentAt, sendId);
-              sentTotal += 1;
-
-              // Optional public reply (best-effort: a failure only logs, does not affect the DM row).
-              if (rule.public_reply) {
-                try {
-                  const replyId = await instagramReply({ token, version, commentId: c.remoteId, text: rule.public_reply });
-                  if (replyId) db.run('UPDATE keyword_dm_sends SET public_reply_id = ? WHERE id = ?', replyId, sendId);
-                } catch (rErr) {
-                  log(`public reply failed for ${c.remoteId}: ${rErr.message}`, null, 'warn');
-                }
-              }
-
-              if (wait) await wait(gapSeconds * 1000 + Math.random() * 500);
-            } catch (err) {
-              retryable = err.retryable;
-              // MissingRequirementError (e.g. code 190) or known Graph permission codes (10, 200).
-              permError = err.name === 'MissingRequirementError' || [10, 200, 190].includes(err.details?.graphCode);
-              if (retryable) {
-                // Rate limit: delete the 'sending' row so the comment is available next run.
-                db.run('DELETE FROM keyword_dm_sends WHERE id = ?', sendId);
-                runBudgetHit = true;
-              } else {
-                const short = truncate(err.message, 160);
-                db.run("UPDATE keyword_dm_sends SET status = 'failed', reason = ? WHERE id = ?", short, sendId);
-                failedTotal += 1;
-                if (permError) {
-                  const prob = `Permission or token error: ${short}. Reconnect Instagram on the Publishing page.`;
-                  db.run('UPDATE keyword_dm_rules SET problem = ?, updated_at = ? WHERE id = ?', prob, nowIso(), rule.id);
-                  problems.push({ ruleId: rule.id, problem: prob });
-                  runBudgetHit = true;
-                }
-              }
-            }
-
-            if (runBudgetHit) break;
-          }
-
-          if (runBudgetHit || !page.after) break;
-          after = page.after;
-        }
-
-        // Update checked_json timestamp for this post.
-        if (!dryRun) {
-          const newChecked = { ...checked, [mediaId]: nowIso() };
-          db.run('UPDATE keyword_dm_rules SET checked_json = ?, updated_at = ? WHERE id = ?', JSON.stringify(newChecked), nowIso(), rule.id);
-        }
-      } catch (err) {
-        log(`keyword-dm: error checking ${mediaId}: ${err.message}`, null, 'warn');
-      }
+    } catch (err) {
+      run.log(`keyword-dm: error checking ${post.remote_id}: ${err.message}`, null, 'warn');
+      // Instagram asked to wait (or did not answer): the other posts would ask the same account again.
+      if (err.retryable) run.stop = true;
     }
   }
+}
 
-  const result = { sent: sentTotal, failed: failedTotal, skipped: skippedTotal, checkedPosts, problems: problems.length ? problems : undefined };
-  if (dryRun) result.wouldSend = wouldSend;
-  return result;
+/** One post: up to MAX_PAGES_PER_POST pages of comments, each matching comment decided and maybe DMed. */
+async function runPost(run, rule, post) {
+  const keywords = parseJson(rule.keywords_json, []);
+  let after = null;
+  for (let page = 1; !run.stop && page <= MAX_PAGES_PER_POST; page += 1) {
+    const got = await instagramCommentsPage({ token: run.token, version: run.version, mediaId: post.remote_id, after });
+    for (const c of got.comments) {
+      if (run.stop) return;
+      if (matchesKeyword(c.text, keywords)) await onComment(run, rule, post, c);
+    }
+    if (!got.after) return;
+    if (page === MAX_PAGES_PER_POST) run.log(`keyword-dm: ${post.remote_id} has more than ${MAX_PAGES_PER_POST * 50} comments; each run reads the first ${MAX_PAGES_PER_POST} pages only`, null, 'warn');
+    after = got.after;
+  }
+}
+
+/** Why this matching comment gets no DM (its row's reason), or null when it should get one. */
+function whyNot(run, rule, post, c) {
+  const { db, now } = run;
+  if (now.getTime() - new Date(c.publishedAt).getTime() > DM_WINDOW_MS) return 'older than 7 days';
+  // Abuse or a link (see LINK).
+  if (classifyComment(c.text) === 'sensitive') return 'flagged:sensitive';
+  if (LINK.test(c.text)) return 'flagged:link';
+  // Someone Instagram names neither by id nor by username could be DMed again on every comment.
+  if (!c.fromId && !c.username) return 'commenter not identified';
+  // This commenter already got this rule's DM on this media: by Instagram's id for them, or by their username when
+  // Instagram did not give the id (so three "plus" comments never make three DMs).
+  const already = c.fromId
+    ? db.get("SELECT id FROM keyword_dm_sends WHERE rule_id = ? AND media_id = ? AND commenter_id = ? AND status IN ('sent', 'sending')", rule.id, post.remote_id, c.fromId)
+    : db.get("SELECT id FROM keyword_dm_sends WHERE rule_id = ? AND media_id = ? AND lower(commenter_username) = lower(?) AND status IN ('sent', 'sending')", rule.id, post.remote_id, c.username);
+  const listed = run.dryRun && run.wouldSend.some((w) => (c.fromId && w.fromId === c.fromId) || (w.username && w.username.toLowerCase() === c.username.toLowerCase()));
+  return already || listed ? 'already sent to this person' : null;
+}
+
+/** A matching comment: ignored, skipped with its reason, listed (a check) or DMed. */
+async function onComment(run, rule, post, c) {
+  const { db, dryRun } = run;
+  // His own comments, and comments already decided (each keeps its row).
+  if (c.fromId === run.accountId || c.username === run.accountName) return;
+  if (db.get('SELECT id FROM keyword_dm_sends WHERE comment_id = ?', c.remoteId)) return;
+  const reason = whyNot(run, rule, post, c);
+  if (reason) {
+    if (!dryRun) addRow(db, rule, post, c, 'skipped', reason);
+    run.totals.skipped += 1;
+    return;
+  }
+  if (dryRun) {
+    run.wouldSend.push({ username: c.username, fromId: c.fromId, text: truncate(c.text, 80) });
+    return;
+  }
+  if (!budgetLeft(run)) {
+    run.stop = true;
+    return;
+  }
+  // He may have pressed the stop, paused publishing, switched the rule or Comment → DM off, or changed the message
+  // while this run was going: every DM goes by what is true now.
+  const live = db.get('SELECT enabled, message, public_reply, problem FROM keyword_dm_rules WHERE id = ?', rule.id);
+  const held = heldBy(db);
+  if (held || !run.stillOn() || !live?.enabled || live.problem) {
+    if (held) run.log(`keyword-dm: ${held}`);
+    run.stop = true;
+    return;
+  }
+  await sendDm(run, rule, post, c, live);
+}
+
+/** One DM (and its public reply), then the gap, whatever happened. */
+async function sendDm(run, rule, post, c, live) {
+  const sendId = addRow(run.db, rule, post, c, 'sending', null);
+  run.totals.attempts += 1;
+  try {
+    const { messageId } = await instagramPrivateReply({ token: run.token, version: run.version, userId: run.accountId, commentId: c.remoteId, text: live.message });
+    run.db.run("UPDATE keyword_dm_sends SET status = 'sent', message_id = ?, sent_at = ? WHERE id = ?", messageId, nowIso(), sendId);
+    run.totals.sent += 1;
+    run.streak = 0;
+    if (live.public_reply && classifyComment(c.text) !== 'spam' && !MENTION.test(c.text)) await publicReply(run, c, live.public_reply, sendId);
+  } catch (err) {
+    failedDm(run, rule, sendId, err);
+  }
+  if (run.wait && !run.stop) await run.wait(run.limits.gapMs + Math.random() * 500);
+}
+
+/** His public reply under the comment. Best effort: a failure only logs, the DM row stays as it is. */
+async function publicReply(run, c, text, sendId) {
+  try {
+    const replyId = await instagramReply({ token: run.token, version: run.version, commentId: c.remoteId, text });
+    if (replyId) run.db.run('UPDATE keyword_dm_sends SET public_reply_id = ? WHERE id = ?', replyId, sendId);
+  } catch (err) {
+    run.log(`public reply failed for ${c.remoteId}: ${err.message}`, null, 'warn');
+  }
+}
+
+/**
+ * A DM Instagram refused. Asked to wait: the comment is tried in a later run. The account's problem (token,
+ * permission): the comment stays eligible and the rule waits for him. Anything else: that comment's DM failed, and
+ * FAIL_STREAK_STOP failures in a row hold the rule too.
+ */
+function failedDm(run, rule, sendId, err) {
+  const short = truncate(err.message, 160);
+  if (err.retryable || isAccountError(err)) {
+    run.db.run('DELETE FROM keyword_dm_sends WHERE id = ?', sendId);
+    run.stop = true;
+    if (!err.retryable) holdRule(run, rule, `Instagram did not allow the DM: ${short}. Reconnect Instagram on the Publishing page, then save this rule again.`);
+    return;
+  }
+  run.db.run("UPDATE keyword_dm_sends SET status = 'failed', reason = ? WHERE id = ?", short, sendId);
+  run.totals.failed += 1;
+  run.streak += 1;
+  if (run.streak >= FAIL_STREAK_STOP) {
+    run.stop = true;
+    holdRule(run, rule, `${FAIL_STREAK_STOP} DMs in a row failed (last: ${short}). Check the message and Instagram, then save this rule again.`);
+  }
+}
+
+/** The rule waits for him: the job leaves it alone until he saves it again (saving clears the problem). */
+function holdRule(run, rule, problem) {
+  run.db.run('UPDATE keyword_dm_rules SET problem = ?, updated_at = ? WHERE id = ?', problem, nowIso(), rule.id);
+  run.problems.push({ ruleId: rule.id, problem });
+}
+
+/** A matching comment's row: what happened to it (only comments with the keyword are kept). */
+function addRow(db, rule, post, c, status, reason) {
+  const id = newId('kds');
+  db.run(
+    `INSERT INTO keyword_dm_sends (id, rule_id, post_id, media_id, comment_id, commenter_id, commenter_username, status, reason, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    id, rule.id, post.id, post.remote_id, c.remoteId, c.fromId ?? '', c.username ?? '', status, reason, nowIso(),
+  );
+  return id;
+}
+
+/** Rows older than any post the job still reads (30 days) plus the 7-day DM window: viewers' ids are not kept on. */
+export function pruneKeywordDmSends(db, { now = new Date() } = {}) {
+  const before = new Date(now.getTime() - 40 * DAY_MS).toISOString();
+  return Number(db.run("DELETE FROM keyword_dm_sends WHERE created_at < ? AND status != 'sending'", before).changes ?? 0);
 }
 
 // --- internal helpers ---

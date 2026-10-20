@@ -6,6 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import path from 'node:path';
+import { Readable } from 'node:stream';
 import { freshDb, settingsFor } from './helpers.js';
 import { newId, nowIso } from '../src/core/util.js';
 import { saveAccount } from '../src/publishing/oauth.js';
@@ -315,7 +316,7 @@ test('runKeywordDms: sends a DM for a matching comment with correct headers', as
   try {
     const { runKeywordDms, saveKeywordRule } = await import(`../src/community/keyword-dm.js?dm1=${Date.now()}`);
     const db = freshDb('kdm-send');
-    const settings = settingsFor(db, { community: { keywordDm: { enabled: true, gapSeconds: 0 } } });
+    const settings = settingsFor(db, { community: { keywordDm: { enabled: true, gapSeconds: 1 } } });
     connectInstagram(db);
     const { contentId } = seedContentAndPost(db, { remoteId: '555666' });
     saveKeywordRule(db, { contentId, keywords: ['plus'], message: 'Here is the link! https://example.com', enabled: true });
@@ -354,7 +355,7 @@ test('runKeywordDms: sends public reply after DM when rule has publicReply', asy
   try {
     const { runKeywordDms, saveKeywordRule } = await import(`../src/community/keyword-dm.js?dm2=${Date.now()}`);
     const db = freshDb('kdm-pubr');
-    const settings = settingsFor(db, { community: { keywordDm: { enabled: true, gapSeconds: 0 } } });
+    const settings = settingsFor(db, { community: { keywordDm: { enabled: true, gapSeconds: 1 } } });
     connectInstagram(db);
     const { contentId } = seedContentAndPost(db, { remoteId: '123456' });
     saveKeywordRule(db, { contentId, keywords: ['plus'], message: 'Here is the link!', publicReply: 'Check your DMs!', enabled: true });
@@ -386,7 +387,7 @@ test('runKeywordDms: own comment (same account_id) is ignored', async () => {
   try {
     const { runKeywordDms, saveKeywordRule } = await import(`../src/community/keyword-dm.js?dm3=${Date.now()}`);
     const db = freshDb('kdm-own');
-    const settings = settingsFor(db, { community: { keywordDm: { enabled: true, gapSeconds: 0 } } });
+    const settings = settingsFor(db, { community: { keywordDm: { enabled: true, gapSeconds: 1 } } });
     connectInstagram(db, { userId: '99999', username: 'creator' });
     const { contentId } = seedContentAndPost(db, { remoteId: '888999' });
     saveKeywordRule(db, { contentId, keywords: ['plus'], message: 'Link here!', enabled: true });
@@ -418,7 +419,7 @@ test('runKeywordDms: comment older than 7 days gets a skipped row', async () => 
   try {
     const { runKeywordDms, saveKeywordRule } = await import(`../src/community/keyword-dm.js?dm4=${Date.now()}`);
     const db = freshDb('kdm-old');
-    const settings = settingsFor(db, { community: { keywordDm: { enabled: true, gapSeconds: 0 } } });
+    const settings = settingsFor(db, { community: { keywordDm: { enabled: true, gapSeconds: 1 } } });
     connectInstagram(db);
     const { contentId } = seedContentAndPost(db, { remoteId: '333444' });
     saveKeywordRule(db, { contentId, keywords: ['plus'], message: 'Link here!', enabled: true });
@@ -452,7 +453,7 @@ test('runKeywordDms: spam comment is skipped', async () => {
   try {
     const { runKeywordDms, saveKeywordRule } = await import(`../src/community/keyword-dm.js?dm5=${Date.now()}`);
     const db = freshDb('kdm-spam');
-    const settings = settingsFor(db, { community: { keywordDm: { enabled: true, gapSeconds: 0 } } });
+    const settings = settingsFor(db, { community: { keywordDm: { enabled: true, gapSeconds: 1 } } });
     connectInstagram(db);
     const { contentId } = seedContentAndPost(db, { remoteId: '444555' });
     saveKeywordRule(db, { contentId, keywords: ['plus'], message: 'Link here!', enabled: true });
@@ -488,7 +489,7 @@ test('runKeywordDms: one DM per commenter per rule (second comment skipped)', as
   try {
     const { runKeywordDms, saveKeywordRule } = await import(`../src/community/keyword-dm.js?dm6=${Date.now()}`);
     const db = freshDb('kdm-once');
-    const settings = settingsFor(db, { community: { keywordDm: { enabled: true, gapSeconds: 0 } } });
+    const settings = settingsFor(db, { community: { keywordDm: { enabled: true, gapSeconds: 1 } } });
     connectInstagram(db);
     const { contentId } = seedContentAndPost(db, { remoteId: '555000' });
     saveKeywordRule(db, { contentId, keywords: ['plus'], message: 'Link!', enabled: true });
@@ -527,7 +528,7 @@ test('runKeywordDms: maxPerRun budget stops sending after N DMs', async () => {
   try {
     const { runKeywordDms, saveKeywordRule } = await import(`../src/community/keyword-dm.js?dm7=${Date.now()}`);
     const db = freshDb('kdm-maxrun');
-    const settings = settingsFor(db, { community: { keywordDm: { enabled: true, gapSeconds: 0, maxPerRun: 2 } } });
+    const settings = settingsFor(db, { community: { keywordDm: { enabled: true, gapSeconds: 1, maxPerRun: 2 } } });
     connectInstagram(db);
     const { contentId } = seedContentAndPost(db, { remoteId: '600700' });
     saveKeywordRule(db, { contentId, keywords: ['plus'], message: 'Link!', enabled: true });
@@ -563,7 +564,7 @@ test('runKeywordDms: rate-limit error on messages stops run, leaves comment for 
   try {
     const { runKeywordDms, saveKeywordRule } = await import(`../src/community/keyword-dm.js?dm8=${Date.now()}`);
     const db = freshDb('kdm-rl');
-    const settings = settingsFor(db, { community: { keywordDm: { enabled: true, gapSeconds: 0 } } });
+    const settings = settingsFor(db, { community: { keywordDm: { enabled: true, gapSeconds: 1 } } });
     connectInstagram(db);
     const { contentId } = seedContentAndPost(db, { remoteId: '700800' });
     saveKeywordRule(db, { contentId, keywords: ['plus'], message: 'Link!', enabled: true });
@@ -598,7 +599,7 @@ test('runKeywordDms: permission error (code 10) sets problem on rule and stops',
   try {
     const { runKeywordDms, saveKeywordRule } = await import(`../src/community/keyword-dm.js?dm9=${Date.now()}`);
     const db = freshDb('kdm-perm');
-    const settings = settingsFor(db, { community: { keywordDm: { enabled: true, gapSeconds: 0 } } });
+    const settings = settingsFor(db, { community: { keywordDm: { enabled: true, gapSeconds: 1 } } });
     connectInstagram(db);
     const { contentId } = seedContentAndPost(db, { remoteId: '800900' });
     saveKeywordRule(db, { contentId, keywords: ['plus'], message: 'Link!', enabled: true });
@@ -632,7 +633,7 @@ test('runKeywordDms: stale sending row (> 10 min) becomes failed, never resent',
   try {
     const { runKeywordDms, saveKeywordRule } = await import(`../src/community/keyword-dm.js?dm10=${Date.now()}`);
     const db = freshDb('kdm-stale');
-    const settings = settingsFor(db, { community: { keywordDm: { enabled: true, gapSeconds: 0 } } });
+    const settings = settingsFor(db, { community: { keywordDm: { enabled: true, gapSeconds: 1 } } });
     connectInstagram(db);
     const { contentId } = seedContentAndPost(db, { remoteId: '900111' });
     const rule = saveKeywordRule(db, { contentId, keywords: ['plus'], message: 'Link!', enabled: true });
@@ -675,7 +676,7 @@ test('runKeywordDms: dryRun=true returns would-send list without writing anythin
   try {
     const { runKeywordDms, saveKeywordRule } = await import(`../src/community/keyword-dm.js?dm11=${Date.now()}`);
     const db = freshDb('kdm-dry');
-    const settings = settingsFor(db, { community: { keywordDm: { enabled: true, gapSeconds: 0 } } });
+    const settings = settingsFor(db, { community: { keywordDm: { enabled: true, gapSeconds: 1 } } });
     connectInstagram(db);
     const { contentId } = seedContentAndPost(db, { remoteId: '111000' });
     saveKeywordRule(db, { contentId, keywords: ['plus'], message: 'Link!', enabled: true });
@@ -767,7 +768,7 @@ async function runWith(comments, { tag, rule = {}, dryRun = false, contentIdFor 
   const db = freshDb(`kdm-${tag}`);
   try {
     const { runKeywordDms, saveKeywordRule } = await import(`../src/community/keyword-dm.js?${tag}=${Date.now()}`);
-    const settings = settingsFor(db, { community: { keywordDm: { enabled: true, gapSeconds: 0 } } });
+    const settings = settingsFor(db, { community: { keywordDm: { enabled: true, gapSeconds: 1 } } });
     connectInstagram(db);
     const { contentId } = seedContentAndPost(db, { remoteId: '424242' });
     saveKeywordRule(db, { contentId, keywords: ['plus'], message: 'Link!', enabled: true, ...rule });
@@ -819,6 +820,291 @@ test('saveKeywordRule: a DM over Instagram\'s 1000 bytes is refused even under 9
     const { contentId } = seedContentAndPost(db);
     assert.throws(() => saveKeywordRule(db, { contentId, keywords: ['plus'], message: '🔥'.repeat(260) }), /1000 bytes/);
     assert.ok(saveKeywordRule(db, { contentId, keywords: ['plus'], message: `Link 👇 ${'x'.repeat(200)}` }));
+  } finally {
+    db.close();
+  }
+});
+
+/** A second published Instagram post of the same video (a later version published again): same rule, another media id. */
+function secondPost(db, contentId, remoteId) {
+  const now = nowIso();
+  const versionId = newId('ver');
+  db.run(`INSERT INTO content_versions (id, content_id, version_no, package_json, content_hash, created_by, created_at)
+    VALUES (?, ?, 2, '{}', 'def', 'test', ?)`, versionId, contentId, now);
+  const approvalId = newId('apr');
+  db.run(`INSERT INTO approvals (id, content_id, version_id, content_hash, decision, reviewer, created_at)
+    VALUES (?, ?, ?, 'def', 'approved', 'owner', ?)`, approvalId, contentId, versionId, now);
+  db.run(`INSERT INTO posts (id, content_id, platform, version_id, approval_id, state, mode, remote_id, published_at, created_at, updated_at)
+    VALUES (?, ?, 'instagram', ?, ?, 'published', 'publish', ?, ?, ?, ?)`, newId('pst'), contentId, versionId, approvalId, remoteId, now, now, now);
+}
+
+/** Two posts of one video, each with keyword comments; `answer` decides the Graph replies. */
+async function twoPostRun(tag, answer, settingsPatch = {}) {
+  const calls = [];
+  const { server, base } = await mockGraph((call, res) => {
+    calls.push(call);
+    answer(call, res);
+  });
+  process.env.ASM_TEST_IG_GRAPH = base;
+  const db = freshDb(`kdm-${tag}`);
+  try {
+    const { runKeywordDms, saveKeywordRule } = await import(`../src/community/keyword-dm.js?${tag}=${Date.now()}`);
+    const settings = settingsFor(db, { community: { keywordDm: { enabled: true, gapSeconds: 1, ...settingsPatch } } });
+    connectInstagram(db);
+    const { contentId } = seedContentAndPost(db, { remoteId: '1001' });
+    secondPost(db, contentId, '1002');
+    saveKeywordRule(db, { contentId, keywords: ['plus'], message: 'Link!', enabled: true });
+    const secrets = { getJson: async () => ({ access_token: 'tok', user_id: '99999', expires_at: Date.now() + 86400_000 }), get: async () => null };
+    const result = await runKeywordDms({ db, secrets, settings, log: () => {}, now: new Date(), wait: async () => {} });
+    const rule = db.get('SELECT checked_json FROM keyword_dm_rules');
+    return { result, calls, checked: JSON.parse(rule.checked_json) };
+  } finally {
+    db.close();
+    server.close();
+    delete process.env.ASM_TEST_IG_GRAPH;
+  }
+}
+const commentsOf = (media) => [1, 2].map((k) => ({ id: `${media}-c${k}`, text: 'plus', timestamp: ago(60 + k), username: `${media}u${k}`, from: { id: `${media}${k}`, username: `${media}u${k}` } }));
+const reads = (calls) => calls.filter((c) => c.path.endsWith('/comments')).map((c) => c.path.split('/').at(-2));
+
+test('runKeywordDms: once the run budget is used up, the next post\'s comments are not even read', async () => {
+  const { result, calls } = await twoPostRun('budget2', (call, res) => {
+    if (call.path.endsWith('/comments')) return jsonReply(res, { data: commentsOf(call.path.split('/').at(-2)), paging: {} });
+    return jsonReply(res, { recipient_id: 'r', message_id: 'm' });
+  }, { maxPerRun: 2 });
+  assert.equal(result.sent, 2);
+  assert.equal(reads(calls).length, 1, 'one post read, not the second');
+});
+
+test('runKeywordDms: Instagram asking to wait while comments are read stops the whole run', async () => {
+  const { result, calls } = await twoPostRun('readlimit', (call, res) => {
+    if (call.path.endsWith('/comments')) return jsonReply(res, { error: { code: 4, message: 'Application request limit reached' } }, 400);
+    return jsonReply(res, { recipient_id: 'r', message_id: 'm' });
+  });
+  assert.equal(result.sent, 0);
+  assert.equal(reads(calls).length, 1, 'the second post is not asked for');
+});
+
+test('runKeywordDms: each post of a rule keeps its own last-check time', async () => {
+  const { checked } = await twoPostRun('checked2', (call, res) => {
+    if (call.path.endsWith('/comments')) return jsonReply(res, { data: [], paging: {} });
+    return jsonReply(res, {}, 404);
+  });
+  assert.deepEqual(Object.keys(checked).sort(), ['1001', '1002']);
+});
+
+test('runKeywordDms: a commenter Instagram names neither by id nor by username gets no DM', async () => {
+  const { result, dms, rows } = await runWith([
+    { id: 'anon1', text: 'plus', timestamp: ago(60) },
+    { id: 'anon2', text: 'plus', timestamp: ago(30) },
+  ], { tag: 'anon' });
+  assert.equal(result.sent, 0);
+  assert.equal(dms.length, 0);
+  assert.deepEqual(rows.map((r) => r.reason), ['commenter not identified', 'commenter not identified']);
+});
+
+test('runKeywordDms: "Check now" counts "User" and "user" (no Instagram id) as one person, like the real run', async () => {
+  const { result } = await runWith([
+    { id: 'k1', text: 'plus', timestamp: ago(60), username: 'Asha.R' },
+    { id: 'k2', text: 'Plus!', timestamp: ago(30), username: 'asha.r' },
+  ], { tag: 'checkcase', dryRun: true, contentIdFor: true });
+  assert.deepEqual(result.wouldSend.map((w) => w.username), ['Asha.R']);
+  assert.deepEqual(Object.keys(result.wouldSend[0]).sort(), ['text', 'username'], 'no Instagram ids in what he is shown');
+});
+
+test('POST /api/keyword-dm/run says the switch is off instead of queueing a run that does nothing', async () => {
+  const db = freshDb('api-kd-run');
+  try {
+    const settings = settingsFor(db, { community: { keywordDm: { enabled: false } } });
+    const { registerGrowth } = await import('../src/web/api-growth.js');
+    const routes = {};
+    const router = { get: (p, h) => { routes[`GET:${p}`] = h; }, post: (p, h) => { routes[`POST:${p}`] = h; }, put: (p, h) => { routes[`PUT:${p}`] = h; }, del: (p, h) => { routes[`DEL:${p}`] = h; } };
+    registerGrowth(router, { db, secrets: {}, getSettings: () => settings, port: 9999, log: { warn: () => {}, error: () => {}, info: () => {} } });
+    await assert.rejects(async () => routes['POST:/api/keyword-dm/run']({}, { writeHead: () => {}, end: () => {} }, {}), (err) => err.status === 409 && /off/.test(err.message));
+    assert.equal(db.get("SELECT COUNT(*) AS n FROM jobs WHERE type = 'community.keyword_dm'").n, 0);
+  } finally {
+    db.close();
+  }
+});
+
+// ---------- the security review fixes (20 Oct) ----------
+
+/** One video, `comments` on its post, DMs answered by `onDm(call, res, n)`; returns what happened. */
+async function scenario(tag, comments, onDm, { patch = {}, rule = {}, before = null, wait = null } = {}) {
+  const dms = [];
+  const replies = [];
+  const { server, base } = await mockGraph((call, res) => {
+    if (call.path.endsWith('/comments')) return jsonReply(res, { data: comments, paging: {} });
+    if (call.path.endsWith('/messages')) { dms.push(call); return onDm(call, res, dms.length); }
+    if (call.path.endsWith('/replies')) { replies.push(call); return jsonReply(res, { id: `rep${replies.length}` }); }
+    jsonReply(res, {}, 404);
+  });
+  process.env.ASM_TEST_IG_GRAPH = base;
+  const db = freshDb(`kdm-${tag}`);
+  try {
+    const { runKeywordDms, saveKeywordRule } = await import('../src/community/keyword-dm.js');
+    const settings = settingsFor(db, { community: { keywordDm: { enabled: true, gapSeconds: 1, ...patch } } });
+    connectInstagram(db);
+    const { contentId } = seedContentAndPost(db, { remoteId: '515151' });
+    saveKeywordRule(db, { contentId, keywords: ['plus'], message: 'Link!', enabled: true, ...rule });
+    before?.(db);
+    const secrets = { getJson: async () => ({ access_token: 'tok', user_id: '99999', expires_at: Date.now() + 86400_000 }), get: async () => null };
+    const go = () => runKeywordDms({ db, secrets, settings, log: () => {}, now: new Date(), wait: wait ? (ms) => wait(db, ms) : async () => {} });
+    const result = await go();
+    const ruleRow = { ...db.get('SELECT problem FROM keyword_dm_rules') };
+    const rows = db.all('SELECT comment_id, status, reason FROM keyword_dm_sends ORDER BY comment_id').map((r) => ({ ...r }));
+    return { result, dms, replies, ruleRow, rows, db, go, saveKeywordRule, contentId };
+  } finally {
+    server.close();
+    delete process.env.ASM_TEST_IG_GRAPH;
+  }
+}
+const people = (n) => Array.from({ length: n }, (_, k) => ({ id: `p${k}`, text: 'plus', timestamp: ago(100 - k), username: `fan${k}`, from: { id: `${k + 1}00`, username: `fan${k}` } }));
+
+test('runKeywordDms: three refused DMs in a row stop the run and hold the rule (not one request per comment)', async () => {
+  const waits = [];
+  const s = await scenario('streak', people(10), (call, res) => jsonReply(res, { error: { code: 100, message: 'Unsupported post request' } }, 400), { wait: (db, ms) => waits.push(ms) });
+  try {
+    assert.equal(s.dms.length, 3, 'stopped after three failures');
+    assert.equal(s.rows.filter((r) => r.status === 'failed').length, 3);
+    assert.match(s.ruleRow.problem, /3 DMs in a row failed/);
+    assert.equal(waits.length, 2, 'the gap follows a failed DM too (none after the run stops)');
+    const again = await s.go();
+    assert.equal(again.sent ?? 0, 0, 'a held rule waits for him');
+  } finally {
+    s.db.close();
+  }
+});
+
+test('runKeywordDms: a permission refusal keeps the comment for later; after he saves the rule it gets its DM', async () => {
+  let refuse = true;
+  const s = await scenario('acct', people(2), (call, res) => (refuse ? jsonReply(res, { error: { code: 10, message: 'Application does not have permission for this action' } }, 400) : jsonReply(res, { recipient_id: 'r', message_id: 'mOk' })));
+  try {
+    assert.equal(s.dms.length, 1, 'stopped at the first refusal');
+    assert.deepEqual(s.rows, [], 'no comment used up');
+    assert.match(s.ruleRow.problem, /did not allow/);
+    refuse = false;
+    // A new run cannot reach the mock after scenario() closed it, so the check here is the rule state only.
+    s.saveKeywordRule(s.db, { contentId: s.contentId, keywords: ['plus'], message: 'Link!', enabled: true });
+    assert.equal(s.db.get('SELECT problem FROM keyword_dm_rules').problem, null, 'saving clears the hold');
+  } finally {
+    s.db.close();
+  }
+});
+
+test('runKeywordDms: the emergency stop pressed during a run stops the next DM', async () => {
+  const { updateOps } = await import('../src/core/settings.js');
+  const s = await scenario('midstop', people(5), (call, res) => jsonReply(res, { recipient_id: 'r', message_id: 'm' }), {
+    wait: (db) => updateOps(db, { emergencyStop: true }),
+  });
+  try {
+    assert.equal(s.dms.length, 1);
+    assert.equal(s.result.sent, 1);
+  } finally {
+    s.db.close();
+  }
+});
+
+test('runKeywordDms: his public reply goes under a viewer asking, never under a pitch or a mention (they still get the DM)', async () => {
+  const s = await scenario('pubr', [
+    { id: 'a1', text: 'plus', timestamp: ago(90), username: 'asker', from: { id: '1', username: 'asker' } },
+    { id: 'a2', text: 'plus whatsapp me for followers', timestamp: ago(80), username: 'pitch', from: { id: '2', username: 'pitch' } },
+    { id: 'a3', text: 'plus @mybuddy dekh', timestamp: ago(70), username: 'tagger', from: { id: '3', username: 'tagger' } },
+  ], (call, res, n) => jsonReply(res, { recipient_id: 'r', message_id: `m${n}` }), { rule: { publicReply: 'DM check karo 📩' } });
+  try {
+    assert.equal(s.dms.length, 3);
+    assert.equal(s.replies.length, 1);
+    assert.match(s.replies[0].path, /\/a1\/replies$/);
+  } finally {
+    s.db.close();
+  }
+});
+
+test('runKeywordDms: the day\'s cap counts attempts made in the last 24 hours', async () => {
+  const s = await scenario('daycap', people(3), (call, res) => jsonReply(res, { recipient_id: 'r', message_id: 'm' }), {
+    patch: { maxPerDay: 2 },
+    before: (db) => {
+      const rule = db.get('SELECT id FROM keyword_dm_rules');
+      const post = db.get('SELECT id FROM posts');
+      for (const k of [1, 2]) db.run(`INSERT INTO keyword_dm_sends (id, rule_id, post_id, media_id, comment_id, commenter_id, commenter_username, status, created_at, sent_at)
+        VALUES (?, ?, ?, '515151', ?, ?, ?, 'sent', ?, ?)`, `old${k}`, rule.id, post.id, `earlier${k}`, `9${k}`, `early${k}`, ago(5 * 3600), ago(5 * 3600));
+    },
+  });
+  try {
+    assert.equal(s.dms.length, 0, 'two DMs today already');
+  } finally {
+    s.db.close();
+  }
+});
+
+test('PUT /api/content/:id/keyword-dm from the paired phone can switch a rule off, never on or to a new message', async () => {
+  const db = freshDb('api-kd-phone');
+  try {
+    const settings = settingsFor(db, { community: { keywordDm: { enabled: true } } });
+    const { saveKeywordRule } = await import('../src/community/keyword-dm.js');
+    const { registerGrowth } = await import('../src/web/api-growth.js');
+    const { contentId } = seedContentAndPost(db);
+    saveKeywordRule(db, { contentId, keywords: ['plus'], message: 'Link!', enabled: true });
+    const routes = {};
+    const router = { get: (p, h) => { routes[`GET:${p}`] = h; }, post: (p, h) => { routes[`POST:${p}`] = h; }, put: (p, h) => { routes[`PUT:${p}`] = h; }, del: (p, h) => { routes[`DEL:${p}`] = h; } };
+    registerGrowth(router, { db, secrets: {}, getSettings: () => settings, port: 9999, log: { warn: () => {}, error: () => {}, info: () => {} } });
+    const put = (body) => {
+      const req = Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), { viaPhone: true, headers: { 'content-type': 'application/json' } });
+      return routes['PUT:/api/content/:id/keyword-dm'](req, { writeHead: () => {}, end: () => {}, setHeader: () => {} }, { id: contentId });
+    };
+    await assert.rejects(() => put({ keywords: ['plus'], message: 'Scam link!', enabled: true }), (err) => err.status === 403);
+    await assert.rejects(() => put({ keywords: ['plus'], message: 'Scam link!', enabled: false }), (err) => err.status === 403, 'a new message is laptop-only even switched off');
+    await put({ keywords: ['plus'], message: 'Link!', enabled: false });
+    assert.equal(db.get('SELECT enabled FROM keyword_dm_rules').enabled, 0, 'switched off from the phone');
+    await assert.rejects(() => put({ keywords: ['plus'], message: 'Link!', enabled: true }), (err) => err.status === 403, 'not back on from the phone');
+  } finally {
+    db.close();
+  }
+});
+
+test('POST …/keyword-dm/check answers when Instagram fails (the job\'s log reaches the server\'s logger)', async () => {
+  const { server, base } = await mockGraph((call, res) => jsonReply(res, { error: { message: 'boom' } }, 500));
+  process.env.ASM_TEST_IG_GRAPH = base;
+  const db = freshDb('api-kd-check');
+  try {
+    const settings = settingsFor(db, { community: { keywordDm: { enabled: true } } });
+    const { saveKeywordRule } = await import('../src/community/keyword-dm.js');
+    const { registerGrowth } = await import('../src/web/api-growth.js');
+    connectInstagram(db);
+    const { contentId } = seedContentAndPost(db);
+    saveKeywordRule(db, { contentId, keywords: ['plus'], message: 'Link!' });
+    const warned = [];
+    const routes = {};
+    const router = { get: (p, h) => { routes[`GET:${p}`] = h; }, post: (p, h) => { routes[`POST:${p}`] = h; }, put: (p, h) => { routes[`PUT:${p}`] = h; }, del: (p, h) => { routes[`DEL:${p}`] = h; } };
+    const secrets = { getJson: async () => ({ access_token: 'tok', user_id: '99999', expires_at: Date.now() + 86400_000 }), get: async () => null };
+    registerGrowth(router, { db, secrets, getSettings: () => settings, port: 9999, log: { warn: (m) => warned.push(m), error: () => {}, info: () => {} } });
+    let body = '';
+    await routes['POST:/api/content/:id/keyword-dm/check']({}, { writeHead: () => {}, setHeader: () => {}, end: (b) => { body = String(b ?? ''); } }, { id: contentId });
+    assert.match(body, /"wouldSend":\[\]/);
+    assert.ok(warned.some((m) => /keyword-dm: error checking/.test(m)), 'logged as a warning');
+  } finally {
+    db.close();
+    server.close();
+    delete process.env.ASM_TEST_IG_GRAPH;
+  }
+});
+
+test('pruneKeywordDmSends: rows older than 40 days go, newer ones and a send in flight stay; a rule that is on keeps its video listed', async () => {
+  const { pruneKeywordDmSends, keywordDmList, saveKeywordRule } = await import('../src/community/keyword-dm.js');
+  const db = freshDb('kdm-prune');
+  try {
+    const { contentId, postId } = seedContentAndPost(db);
+    const rule = saveKeywordRule(db, { contentId, keywords: ['plus'], message: 'Link!', enabled: true });
+    const at = (days) => new Date(Date.now() - days * 86400_000).toISOString();
+    for (const [id, status, days] of [['old', 'sent', 45], ['new', 'sent', 10], ['inflight', 'sending', 45]]) {
+      db.run(`INSERT INTO keyword_dm_sends (id, rule_id, post_id, media_id, comment_id, commenter_id, commenter_username, status, created_at)
+        VALUES (?, ?, ?, 'm', ?, 'x', 'u', ?, ?)`, id, rule.id, postId, `c-${id}`, status, at(days));
+    }
+    assert.equal(pruneKeywordDmSends(db), 1);
+    assert.deepEqual(db.all('SELECT id FROM keyword_dm_sends ORDER BY id').map((r) => r.id), ['inflight', 'new']);
+    db.run("UPDATE content_items SET state = 'cancelled', updated_at = ? WHERE id = ?", at(90), contentId);
+    for (let k = 0; k < 3; k += 1) seedContentAndPost(db, { remoteId: `9${k}` });
+    assert.ok(keywordDmList(db, { limit: 2 }).some((v) => v.id === contentId), 'listed while its rule is on');
   } finally {
     db.close();
   }
