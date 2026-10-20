@@ -21,6 +21,7 @@ import { dailyBrief } from '../planning/brief.js';
 import { createYoutubePublic } from '../research/youtube-public.js';
 import { getItem } from '../content/store.js';
 import { createCorrection, draftReply, importComments, topicFromComment, updateComment } from '../community/comments.js';
+import { keywordDmView, runKeywordDms, saveKeywordRule } from '../community/keyword-dm.js';
 import { invalid, notFound } from '../core/errors.js';
 import { parseJson, zonedTimeToUtc } from '../core/util.js';
 
@@ -236,6 +237,37 @@ export function registerGrowth(router, ctx) {
     ok(res, enqueue(db, { type: 'community.send_reply', payload: { commentId: id }, idempotencyKey: `reply:${id}`, maxAttempts: 1 }));
   });
   router.post('/api/comments/:id/topic', (req, res, { id }) => ok(res, topicFromComment(db, getSettings(), id), 201));
+
+  // ---- keyword DM rules ----
+  // GET  /api/content/:id/keyword-dm   — view rule, counts, last sends, published posts
+  // PUT  /api/content/:id/keyword-dm   — save rule (keywords, message, publicReply, enabled)
+  // POST /api/content/:id/keyword-dm/check — dry run (no sending)
+  // POST /api/keyword-dm/run           — queue a run now
+  router.get('/api/content/:id/keyword-dm', (req, res, { id }) => {
+    const item = db.get('SELECT id FROM content_items WHERE id = ?', id);
+    if (!item) throw notFound('Content item');
+    const s = getSettings();
+    const account = db.get("SELECT status, scopes_json FROM accounts WHERE platform = 'instagram'");
+    const scopes = account ? JSON.parse(account.scopes_json ?? '[]') : [];
+    ok(res, {
+      ...keywordDmView(db, id),
+      canSend: s.community.keywordDm?.enabled && account?.status === 'connected' && scopes.includes('instagram_business_manage_comments'),
+      globalEnabled: s.community.keywordDm?.enabled ?? false,
+    });
+  });
+  router.put('/api/content/:id/keyword-dm', async (req, res, { id }) => {
+    const b = await readJson(req, 10_000);
+    const rule = saveKeywordRule(db, { contentId: id, keywords: b.keywords, message: b.message, publicReply: b.publicReply ?? null, enabled: Boolean(b.enabled) });
+    ok(res, rule);
+  });
+  router.post('/api/content/:id/keyword-dm/check', async (req, res, { id }) => {
+    const s = getSettings();
+    const result = await runKeywordDms({ db, secrets, settings: s, log: ctx.log, now: new Date(), dryRun: true, contentId: id });
+    ok(res, result);
+  });
+  router.post('/api/keyword-dm/run', (req, res) => {
+    ok(res, enqueue(db, { type: 'community.keyword_dm', payload: {}, idempotencyKey: `keyword-dm:manual:${Date.now()}`, maxAttempts: 1 }), 201);
+  });
 
   router.get('/api/corrections', (req, res) => ok(res, db.all('SELECT * FROM corrections ORDER BY created_at DESC').map((c) => ({ ...c, affected: parseJson(c.affected_json, []), draft: parseJson(c.draft_json, {}) }))));
   router.post('/api/corrections', async (req, res) => ok(res, createCorrection(db, await readJson(req)), 201));

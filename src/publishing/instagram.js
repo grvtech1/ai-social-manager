@@ -24,7 +24,8 @@ export function instagramScopes(settings) {
   const scopes = ['instagram_business_basic', 'instagram_business_manage_insights'];
   const mode = settings?.publishing?.mode ?? 'export_only';
   if (mode === 'publish_approved' || mode === 'auto') scopes.push('instagram_business_content_publish');
-  if (settings?.community?.fetchComments || settings?.community?.draftReplies) scopes.push('instagram_business_manage_comments');
+  const c = settings?.community ?? {};
+  if (c.fetchComments || c.draftReplies || c.keywordDm?.enabled) scopes.push('instagram_business_manage_comments');
   return scopes;
 }
 export const IG_METRICS = ['views', 'reach', 'saved', 'shares', 'likes', 'comments', 'total_interactions', 'ig_reels_avg_watch_time', 'ig_reels_video_view_total_time', 'follows', 'profile_visits', 'reels_skip_rate'];
@@ -46,7 +47,8 @@ function graphError(r, what) {
   // Some accounts take a Reel only from a public link, never as an upload (his, 17 Oct): the publish step then
   // sends the video through the temporary link (publisher.js instagramWithVideoLink).
   const needsVideoUrl = /video_url is required/i.test(message);
-  return new IntegrationError(`Instagram ${what} failed: ${message}`.slice(0, 400), { retryable: retryableStatus(r.status), status: r.status, ...(needsVideoUrl ? { details: { needsVideoUrl: true } } : {}) });
+  // Include the raw Graph API error code in details so callers can detect permission errors (10, 200).
+  return new IntegrationError(`Instagram ${what} failed: ${message}`.slice(0, 400), { retryable: retryableStatus(r.status), status: r.status, details: { ...(needsVideoUrl ? { needsVideoUrl: true } : {}), graphCode: code ?? null } });
 }
 
 /**
@@ -357,7 +359,48 @@ export async function instagramComments({ token, version, mediaId }) {
 }
 
 export async function instagramReply({ token, version, commentId, text }) {
-  const r = await request(`${GRAPH}/${version}/${commentId}/replies`, { method: 'POST', body: form({ message: text, access_token: token }) });
+  const graph = process.env.ASM_TEST_IG_GRAPH ?? GRAPH;
+  const r = await request(`${graph}/${version}/${commentId}/replies`, { method: 'POST', body: form({ message: text, access_token: token }) });
   if (!r.ok) throw graphError(r, 'reply');
   return r.json?.id;
+}
+
+/**
+ * Send a private reply (DM) to a commenter via Instagram's messages endpoint.
+ * The account must have instagram_business_manage_comments.
+ * One message per comment; Instagram adds a link to the commented post.
+ */
+export async function instagramPrivateReply({ token, version, userId, commentId, text }) {
+  // Read at call time: keyword-dm.js imports this module statically, so it may use a cached
+  // copy; reading the env here lets tests point at a local mock without cache-busting this file.
+  const graph = process.env.ASM_TEST_IG_GRAPH ?? 'https://graph.instagram.com';
+  const r = await request(`${graph}/${version}/${userId}/messages`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ recipient: { comment_id: commentId }, message: { text } }),
+  });
+  if (!r.ok) throw graphError(r, 'private reply');
+  return { recipientId: r.json?.recipient_id, messageId: r.json?.message_id };
+}
+
+/**
+ * One page of comments for a media item, with paging cursor.
+ * Returns { comments: [{ remoteId, text, publishedAt, username, fromId }], after }.
+ * Use `after` from the previous call to get the next page; null when done.
+ */
+export async function instagramCommentsPage({ token, version, mediaId, after = null }) {
+  // Read at call time (same reason as instagramPrivateReply above).
+  const graph = process.env.ASM_TEST_IG_GRAPH ?? 'https://graph.instagram.com';
+  const cursor = after ? `&after=${encodeURIComponent(after)}` : '';
+  const r = await request(`${graph}/${version}/${mediaId}/comments?fields=id,text,timestamp,username,from%7Bid,username%7D&limit=50${cursor}&access_token=${encodeURIComponent(token)}`);
+  if (!r.ok) throw graphError(r, 'comments page');
+  const comments = (r.json?.data ?? []).map((c) => ({
+    remoteId: c.id,
+    text: c.text ?? '',
+    publishedAt: c.timestamp,
+    username: c.username ?? '',
+    fromId: c.from?.id ?? null,
+  }));
+  const nextAfter = r.json?.paging?.next ? (r.json?.paging?.cursors?.after ?? null) : null;
+  return { comments, after: nextAfter };
 }

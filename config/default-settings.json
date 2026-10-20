@@ -263,7 +263,14 @@
   },
   "community": {
     "fetchComments": false,
-    "draftReplies": true
+    "draftReplies": true,
+    "keywordDm": {
+      "enabled": false,
+      "pollMinutes": 5,
+      "maxPerRun": 15,
+      "maxPerHour": 100,
+      "gapSeconds": 3
+    }
   },
   "analytics": {
     "snapshotAgesHours": [

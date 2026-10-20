@@ -98,6 +98,15 @@ export function createScheduler({ db, getSettings, log, liveJobs = () => [] }) {
         if (time >= '09:00') daily('community.fetch', `comments:${date}:am`);
         if (time >= '18:00') daily('community.fetch', `comments:${date}:pm`);
       }
+      // Comment → DM: enqueue once per pollMinutes slot when the switch is on and at least one
+      // enabled rule exists. The key includes the slot so it runs at most once per slot.
+      if (s.community.keywordDm?.enabled) {
+        const pmins = s.community.keywordDm.pollMinutes ?? 5;
+        const slotMin = Math.floor(now.getMinutes() / pmins) * pmins;
+        const slotKey = `${String(now.getHours()).padStart(2, '0')}:${String(slotMin).padStart(2, '0')}`;
+        const hasEnabledRule = db.get("SELECT id FROM keyword_dm_rules WHERE platform = 'instagram' AND enabled = 1 LIMIT 1");
+        if (hasEnabledRule) enqueue(db, { type: 'community.keyword_dm', payload: {}, idempotencyKey: `keyword-dm:${date}:${slotKey}`, maxAttempts: 1 });
+      }
       if (day === s.analytics.weeklyReportDay && time >= s.analytics.weeklyReportTime) daily('report.weekly', `weekly:${date}`);
       // The experiments that run themselves exist from the app's first minute (src/learning/experiments-live.js).
       if (!experimentsMade) {

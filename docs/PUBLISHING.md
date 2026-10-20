@@ -127,3 +127,30 @@ analytics can follow it (recorded as *reported by you*).
 | *Instagram … failed: … could not be fetched / Only photo or video can be accepted* | Instagram could not download a picture through the link. Nothing was published: press Publish again (it resumes). |
 | *needs reconciliation* | Checking the platform before any retry; wait or press *Check platform*. |
 | *offline; trying again at HH:MM UTC* | No connection at the slot: nothing reached the platform. The app tries again while the slot's grace lasts, then follows the missed-slot policy. |
+
+
+## Comment → DM (private replies)
+
+When a Reel has a keyword rule switched on, the app polls its comments and sends an Instagram
+**private reply** (DM) to every commenter whose comment contains the keyword as a whole word
+(e.g. "PLUS", "plus!!", "#plus" match; "surplus" does not).
+
+**Requirements**
+- Instagram API with Instagram Login, connected in Publishing → Accounts with the
+  `instagram_business_manage_comments` scope (asked for automatically when Setup → Advanced →
+  "Comment → DM" is on).
+- The account must be Business or Creator.
+
+**Rules the platform enforces**
+- One private reply per comment: once a DM is sent, the same comment is never messaged again.
+- The 7-day window: Instagram only allows a private reply within 7 days of the comment. Comments
+  older than 7 days are skipped (a row is recorded so they are not tried again).
+- Instagram adds a link back to the commented post at the end of the DM automatically.
+
+**How the app handles it**
+- The message is sent exactly as he wrote it (never through AI).
+- Spam and sensitive comments (detected by the community filter) are skipped.
+- His own comments are ignored.
+- A rate-limit response stops the current run; the skipped comments are tried at the next poll slot.
+- A permission or token error sets a `problem` on the rule and stops: the UI shows what to fix.
+- The job runs every `pollMinutes` (default: 5) while at least one rule is enabled.

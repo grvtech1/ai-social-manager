@@ -206,7 +206,18 @@ export const settingsSchema = z.object({
     x264Preset: z.enum(['ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium']),
     localInference: z.boolean(),
   }),
-  community: z.object({ fetchComments: z.boolean(), draftReplies: z.boolean() }),
+  community: z.object({
+    fetchComments: z.boolean(),
+    draftReplies: z.boolean(),
+    // Comment → DM: automatically DM commenters who write a keyword under a Reel. Instagram only.
+    keywordDm: z.object({
+      enabled: z.boolean(),
+      pollMinutes: z.number().int().min(2).max(60),
+      maxPerRun: z.number().int().min(1).max(50),
+      maxPerHour: z.number().int().min(1).max(200),
+      gapSeconds: z.number().min(0).max(30),
+    }),
+  }),
   analytics: z.object({
     snapshotAgesHours: z.array(z.number().int().min(1).max(2160)).min(1).max(6),
     weeklyReportDay: z.enum(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']),

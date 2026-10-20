@@ -5,6 +5,20 @@ The picture tour of the app is in the [README](README.md).
 
 ---
 
+## 20 Oct: Comment → DM (keyword rules for auto-DMs on Reels)
+
+**Added**
+- **Comment → DM**: he puts "comment PLUS and I'll DM you the link" in a Reel caption; anyone who comments the
+  keyword automatically gets his message as an Instagram private reply (DM). One DM per comment, only within 7 days,
+  Instagram only (Facebook needs `pages_messaging` which is not granted; YouTube has no DMs).
+  - Rules live in Community → Comment → DM: keywords, the message to send (never through AI, sent exactly as he
+    wrote it), an optional public comment-reply, and a per-video on/off switch. Nothing sends until he turns a rule on.
+  - Spam and sensitive comments are skipped; his own comments are ignored; a commenter who already got a DM on the
+    same post is not messaged again. The job stops cleanly on a rate limit and retries at the next poll slot.
+  - Setup → Advanced: the global switch (`community.keywordDm.enabled`), poll interval, hourly and per-run caps.
+  - The "Check now" button runs a dry-run: shows which comments would get a DM without sending anything.
+  - Community page header updated: makes clear that only Comment → DM rules he switches on send messages automatically.
+
 ## 20 Oct: free AI clips, Trial Reels, and Studio recordings that edit themselves
 
 **Added**

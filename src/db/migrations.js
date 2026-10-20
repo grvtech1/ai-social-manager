@@ -797,4 +797,46 @@ CREATE INDEX idx_ai_clip_runs_status ON ai_clip_runs(status);
 ALTER TABLE posts ADD COLUMN options_json TEXT;
 `,
   },
+  {
+    version: 17,
+    name: 'comment → DM rules and send log',
+    sql: `
+-- One rule per content item: which keywords trigger an auto-DM to the commenter.
+-- Instagram only; Facebook Page needs pages_messaging (not granted); YouTube has no DMs.
+CREATE TABLE keyword_dm_rules (
+  id TEXT PRIMARY KEY,
+  content_id TEXT NOT NULL REFERENCES content_items(id),
+  platform TEXT NOT NULL DEFAULT 'instagram',
+  keywords_json TEXT NOT NULL,     -- ["plus","link"] — lowercase, stored as normalised
+  message TEXT NOT NULL,           -- the DM text, sent exactly as written (never through AI)
+  public_reply TEXT,               -- optional comment-reply posted after the DM
+  enabled INTEGER NOT NULL DEFAULT 0,
+  problem TEXT,                    -- set when a send fails due to token/permission; cleared on save
+  checked_json TEXT NOT NULL DEFAULT '{}', -- { "<media_id>": "<ISO timestamp>" } last-checked per post
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(content_id, platform)
+);
+
+-- One row per comment that matched a rule (only matching comments are stored).
+-- comment_id is UNIQUE: a comment can never receive two DMs.
+CREATE TABLE keyword_dm_sends (
+  id TEXT PRIMARY KEY,
+  rule_id TEXT NOT NULL REFERENCES keyword_dm_rules(id),
+  post_id TEXT NOT NULL,           -- posts.id
+  media_id TEXT NOT NULL,          -- Instagram media id (remote_id)
+  comment_id TEXT NOT NULL UNIQUE, -- Instagram comment id
+  commenter_id TEXT NOT NULL,
+  commenter_username TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('sending','sent','failed','skipped')),
+  reason TEXT,                     -- for failed/skipped
+  message_id TEXT,                 -- Instagram message_id on success
+  public_reply_id TEXT,            -- remote reply id if a public_reply was posted
+  created_at TEXT NOT NULL,
+  sent_at TEXT
+);
+CREATE INDEX idx_kds_rule_media_commenter ON keyword_dm_sends(rule_id, media_id, commenter_id);
+CREATE INDEX idx_kds_status_sent ON keyword_dm_sends(status, sent_at);
+`,
+  },
 ];
