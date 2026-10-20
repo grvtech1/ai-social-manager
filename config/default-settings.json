@@ -366,5 +366,12 @@
     "voiceEnhance": false,
     "accounts": { "render": 1, "transcribe": 1, "clips": 1 },
     "weeklyGpuHours": 30
+  },
+  "aiClips": {
+    "engine": "ltx",
+    "portraitSize": "720x1280",
+    "landscapeSize": "1280x720",
+    "maxPerRun": 8,
+    "maxMinutes": 240
   }
 }

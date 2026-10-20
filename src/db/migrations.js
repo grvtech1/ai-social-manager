@@ -754,4 +754,39 @@ CREATE TABLE kaggle_usage (
 CREATE INDEX kaggle_usage_finished ON kaggle_usage(finished_at);
 `,
   },
+  {
+    version: 15,
+    name: 'AI clips: free AI B-roll made on Kaggle, one run per video',
+    sql: `
+-- One run of free AI clips for a video (src/cloud/ai-clips.js): the shots he approved go up as a private Kaggle
+-- dataset, a private notebook makes the clips, they come back as AI-generated clips of their points.
+CREATE TABLE ai_clip_runs (
+  id TEXT PRIMARY KEY,
+  content_id TEXT NOT NULL,
+  version_id TEXT NOT NULL,
+  engine TEXT NOT NULL,
+  model TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('queued', 'uploading', 'processing', 'running', 'importing', 'done', 'failed', 'cancelled')),
+  tasks_json TEXT NOT NULL DEFAULT '[]',
+  owner TEXT,
+  dataset_ref TEXT,
+  kernel_ref TEXT,
+  kernel_url TEXT,
+  dataset_seen INTEGER NOT NULL DEFAULT 0,
+  notebook_seen INTEGER NOT NULL DEFAULT 0,
+  polls INTEGER NOT NULL DEFAULT 0,
+  poll_errors INTEGER NOT NULL DEFAULT 0,
+  error TEXT,
+  result_json TEXT,
+  cleanup_json TEXT,
+  created_at TEXT NOT NULL,
+  submitted_at TEXT,
+  started_at TEXT,
+  finished_at TEXT,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX idx_ai_clip_runs_content ON ai_clip_runs(content_id, created_at);
+CREATE INDEX idx_ai_clip_runs_status ON ai_clip_runs(status);
+`,
+  },
 ];

@@ -37,6 +37,7 @@ import { registerImagePosts } from './web/api-imageposts.js';
 import { registerStoryboard } from './web/api-storyboard.js';
 import { registerLearning } from './web/api-learning.js';
 import { registerTakes } from './web/api-takes.js';
+import { registerAiClips } from './web/api-aiclips.js';
 import { createPhoneAccess, createPhoneHost, createServeControl, phoneCookie } from './web/phone.js';
 import { createTelegramService } from './notify/telegram.js';
 import { randomToken, nowIso } from './core/util.js';
@@ -151,6 +152,7 @@ async function main() {
   registerImagePosts(router, ctx);
   registerStoryboard(router, ctx);
   registerTakes(router, ctx);
+  registerAiClips(router, ctx);
   registerLearning(router, ctx);
   const sessionKey = newSessionKey(paths.data);
   // A test-take check cut short by a stop leaves its files in data/tmp.

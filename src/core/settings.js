@@ -318,6 +318,15 @@ export const settingsSchema = z.object({
     // Kaggle's free GPU per account and week; the meter keeps half an hour back.
     weeklyGpuHours: z.number().int().min(1).max(80),
   }),
+  // Free AI B-roll clips (Studio → More tools → AI clips), made by an open model on the Kaggle account for AI clips:
+  // which model, the clip sizes (720p: about 10 min of GPU per 5-second clip; 480p: about 6), and one run's limits.
+  aiClips: z.object({
+    engine: z.enum(['ltx', 'h3']),
+    portraitSize: z.enum(['480x832', '720x1280']),
+    landscapeSize: z.enum(['832x480', '1280x720']),
+    maxPerRun: z.number().int().min(1).max(12),
+    maxMinutes: z.number().int().min(60).max(600),
+  }),
 });
 
 const DEFAULT_OPS = Object.freeze({

@@ -31,6 +31,7 @@ export function lockDownRestored(snapshot, trust) {
   // Secrets never travel with a backup: the restored usernames of the Kaggle token slots may not be the tokens saved
   // here now, so they are asked again (Operations → Costs → Check accounts, or on the next Kaggle run).
   if (snapshot.prepare('DELETE FROM settings WHERE key = ?').run(KAGGLE_OWNERS_KEY).changes) changed.push('Kaggle account names to be checked again');
+  changed.push(...endAiClipRuns(snapshot, now));
   if (!unknown) return changed;
 
   const app = stored('app');
@@ -53,6 +54,24 @@ export function lockDownRestored(snapshot, trust) {
   const cancelled = snapshot.prepare("UPDATE jobs SET status = 'cancelled', last_error = ?, lease_owner = NULL, lease_expires_at = NULL, finished_at = ?, updated_at = ? WHERE status IN ('queued', 'paused', 'running')")
     .run('Cancelled when a snapshot this laptop did not make was restored', now, now).changes;
   return [...changed, 'worker paused', `${cancelled} queued job${cancelled === 1 ? '' : 's'} cancelled`, 'Telegram unpaired (pair it again on the laptop)', ...(addressOk ? [] : [`AI address ${String(baseUrl).slice(0, 60)} removed`])];
+}
+
+/**
+ * AI clip runs (src/cloud/ai-clips.js) in a restored copy: whatever was under way when the backup was made is ended and
+ * its jobs cancelled, whoever made the backup. Nothing from the copy is sent to Kaggle again, polled or deleted there;
+ * a run that may have left files on Kaggle says what to look for, by hand. (A backup from before AI clips has no table.)
+ */
+function endAiClipRuns(snapshot, now) {
+  const jobs = snapshot.prepare("UPDATE jobs SET status = 'cancelled', last_error = ?, lease_owner = NULL, lease_expires_at = NULL, finished_at = ?, updated_at = ? WHERE type LIKE 'aiclips.%' AND status IN ('queued', 'paused', 'running')")
+    .run('Cancelled by a restore', now, now).changes;
+  if (!snapshot.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'ai_clip_runs'").get()) return [];
+  const ended = snapshot.prepare(`UPDATE ai_clip_runs SET status = 'failed', error = ?, cleanup_json = NULL, finished_at = ?, updated_at = ?
+    WHERE status IN ('queued', 'uploading', 'processing', 'running', 'importing') OR (status = 'cancelled' AND cleanup_json IS NULL)`)
+    .run('Ended by a restore. If it had reached Kaggle, delete its job file (asm-clips-…) and notebook (asm-clips-run-…) in Kaggle → Your Work.', now, now).changes;
+  // A clean-up still being retried is left to him as well (the list of what to delete stays on the run).
+  const left = snapshot.prepare("UPDATE ai_clip_runs SET cleanup_json = json_set(cleanup_json, '$.leftToHim', json('true')), updated_at = ? WHERE cleanup_json IS NOT NULL AND json_valid(cleanup_json) AND json_extract(cleanup_json, '$.allVerified') = 0")
+    .run(now).changes;
+  return ended || left || jobs ? [`AI clips: ${ended + left} run(s) left for you to check on Kaggle by hand, ${jobs} job(s) cancelled`] : [];
 }
 
 /** At start, once the database is open: the restore in the audit log and the app log. Never stops the start. */

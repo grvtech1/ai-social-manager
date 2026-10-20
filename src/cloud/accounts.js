@@ -14,7 +14,9 @@ export const ROLES = Object.freeze(['render', 'transcribe', 'clips']);
 const RESERVE_MINUTES = 30;
 // The remembered Kaggle username of each slot's token (settings table). Cleared by a restore: secrets never travel with backups.
 export const OWNERS_KEY = 'kaggle_account_owners';
-const OWNER = /^[A-Za-z0-9][\w-]{0,63}$/;
+/** A Kaggle username as this app accepts one (from Kaggle, a saved row, or a ledger line). */
+export const KAGGLE_OWNER = /^[A-Za-z0-9][\w-]{0,63}$/;
+const OWNER = KAGGLE_OWNER;
 const LEDGER_MAX_BYTES = 2 * 1024 ** 2;
 const MINUTE = 60_000;
 // A Kaggle session lasts at most 12 hours: a ledger line claiming more is cut there.
@@ -124,7 +126,7 @@ export function kaggleWeekStart(now = new Date()) {
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - back));
 }
 
-/** A Kaggle run the app made besides a render batch (a transcription, an AI clip run). */
+/** A finished Kaggle run the app made besides a render batch (a transcription, an AI clip run). */
 export function recordUsage(db, { owner, kind, ref = null, startedAt, finishedAt }) {
   if (!OWNER.test(String(owner ?? '')) || !Number.isFinite(Date.parse(startedAt)) || !Number.isFinite(Date.parse(finishedAt))) return false;
   db.run('INSERT INTO kaggle_usage (id, owner, kind, ref, started_at, finished_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
@@ -177,6 +179,8 @@ export function usageByOwner(db, { now = new Date(), ledgerFile = defaultLedger(
     add(b.owner, b.submitted_at, end);
   }
   for (const u of db.all('SELECT owner, started_at, finished_at FROM kaggle_usage WHERE finished_at >= ?', sinceIso)) add(u.owner, u.started_at, Date.parse(u.finished_at));
+  // AI clip runs whose notebook is on the GPU now (a finished one is in kaggle_usage).
+  for (const r of db.all('SELECT owner, started_at FROM ai_clip_runs WHERE owner IS NOT NULL AND started_at IS NOT NULL AND finished_at IS NULL')) add(r.owner, r.started_at, to);
   for (const r of ledgerRuns(ledgerFile)) add(r.owner, r.startedAt, r.endMs);
   return Object.fromEntries([...out].map(([k, v]) => [k, Math.round(v)]));
 }

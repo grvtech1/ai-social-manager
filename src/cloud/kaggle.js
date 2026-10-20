@@ -11,6 +11,35 @@ const TOKEN_HINT = 'Create a new token in Kaggle → Settings → API Tokens and
 
 /** A Kaggle name part: lower-case letters, digits and dashes (dataset and notebook slugs). */
 export const KAGGLE_SLUG = /^[a-z0-9][a-z0-9-]{2,49}$/;
+// What a private job file says about itself on Kaggle (a render batch, unless the caller names its own).
+const RENDER_JOB_NOTE = 'Private render job of the AI Social Manager app: your recordings for one batch. Deleted when the batch is over.';
+// One API answer is read up to this size (a notebook's output list carries its whole log).
+const MAX_ANSWER_BYTES = 32 * 1024 ** 2;
+const REDIRECTS = new Set([301, 302, 303, 307, 308]);
+const MAX_HOPS = 3;
+
+/** A response's text, refusing one larger than `max` bytes (read as it arrives, never all at once). */
+async function readText(res, max) {
+  const reader = res.body?.getReader?.();
+  if (!reader) {
+    const text = await res.text();
+    if (Buffer.byteLength(text) > max) throw new IntegrationError(`Kaggle sent more than ${Math.round(max / 1024 ** 2)} MB in one answer`);
+    return text;
+  }
+  const chunks = [];
+  let seen = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    seen += value.byteLength;
+    if (seen > max) {
+      await reader.cancel().catch(() => {});
+      throw new IntegrationError(`Kaggle sent more than ${Math.round(max / 1024 ** 2)} MB in one answer`);
+    }
+    chunks.push(Buffer.from(value));
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
 
 /**
  * An address Kaggle hands back (signed upload or download URL) must be https on a public host
@@ -49,7 +78,7 @@ export function createKaggleClient({ token, fetchImpl = fetch, base = KAGGLE_API
     } catch (err) {
       throw new IntegrationError(`Kaggle could not be reached (${method}): ${hide(err?.message ?? err)}`, { retryable: true });
     }
-    const text = hide(await res.text());
+    const text = hide(await readText(res, MAX_ANSWER_BYTES));
     let data = null;
     try {
       data = text ? JSON.parse(text) : {};
@@ -102,16 +131,17 @@ export function createKaggleClient({ token, fetchImpl = fetch, base = KAGGLE_API
     },
 
     // Licence 'other': the API refuses 'copyright-authors' (checked against Kaggle on 4 Oct 2026).
-    async createDataset({ owner, slug, title, fileTokens }) {
+    async createDataset({ owner, slug, title, fileTokens, description = RENDER_JOB_NOTE }) {
       if (!KAGGLE_SLUG.test(slug)) throw new AppError('invalid', `Bad dataset name ${slug}`);
-      return call('datasets.DatasetApiService', 'CreateDataset', { ownerSlug: owner, slug, title, licenseName: 'other', description: 'Private render job of the AI Social Manager app: your recordings for one batch. Deleted when the batch is over.', isPrivate: true, files: fileTokens.map((t) => ({ token: t })), categoryIds: [], directories: [] });
+      return call('datasets.DatasetApiService', 'CreateDataset', { ownerSlug: owner, slug, title, licenseName: 'other', description: String(description).slice(0, 500), isPrivate: true, files: fileTokens.map((t) => ({ token: t })), categoryIds: [], directories: [] });
     },
 
     async datasetStatus({ owner, slug }) {
       return (await call('datasets.DatasetApiService', 'GetDatasetStatus', { ownerSlug: owner, datasetSlug: slug })).status ?? null;
     },
 
-    deleteDataset({ owner, slug }) {
+    async deleteDataset({ owner, slug }) {
+      if (!KAGGLE_SLUG.test(String(slug))) throw new AppError('invalid', `Bad dataset name ${String(slug).slice(0, 60)}`);
       return call('datasets.DatasetApiService', 'DeleteDataset', { ownerSlug: owner, datasetSlug: slug });
     },
 
@@ -159,18 +189,29 @@ export function createKaggleClient({ token, fetchImpl = fetch, base = KAGGLE_API
       return { files, log };
     },
 
-    deleteKernel({ owner, slug }) {
+    async deleteKernel({ owner, slug }) {
+      if (!KAGGLE_SLUG.test(String(slug))) throw new AppError('invalid', `Bad notebook name ${String(slug).slice(0, 60)}`);
       return call('kernels.KernelsApiService', 'DeleteKernel', { userName: owner, kernelSlug: slug });
     },
 
-    /** Download a signed output URL to `dest` (streamed), refusing anything larger than `maxBytes`. */
+    /**
+     * Download a signed output URL to `dest` (streamed), refusing anything larger than `maxBytes`. A redirect is
+     * followed only to an address that passes the same check (a few hops at most).
+     */
     async download(url, dest, maxBytes = 2 * 1024 ** 3) {
-      const target = checkedUrl(url);
+      let target = checkedUrl(url);
       let res;
-      try {
-        res = await fetchImpl(target, { signal: AbortSignal.timeout(Math.max(timeoutMs, 30 * 60_000)) });
-      } catch (err) {
-        throw new IntegrationError(`Downloading a Kaggle result failed: ${err?.message ?? err}`, { retryable: true });
+      for (let hop = 0; ; hop += 1) {
+        try {
+          res = await fetchImpl(target, { redirect: 'manual', signal: AbortSignal.timeout(Math.max(timeoutMs, 30 * 60_000)) });
+        } catch (err) {
+          throw new IntegrationError(`Downloading a Kaggle result failed: ${err?.message ?? err}`, { retryable: true });
+        }
+        if (!REDIRECTS.has(res.status)) break;
+        const next = res.headers?.get?.('location');
+        await res.arrayBuffer?.().catch(() => null);
+        if (!next || hop >= MAX_HOPS) throw new IntegrationError(`Downloading a Kaggle result failed: ${next ? 'too many redirects' : 'a redirect without an address'}`);
+        target = checkedUrl(new URL(next, target).toString());
       }
       if (!res.ok || !res.body) throw new IntegrationError(`Downloading a Kaggle result failed (${res.status})`, { retryable: res.status >= 500 });
       let seen = 0;

@@ -26,17 +26,19 @@ const SOUND = 'Quiet ambient sound only; no dialogue, voice-over or music.';
 
 const clean = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 
-/** Full frame without a presenter or on a point set to your face layout; else the clip half. */
-const frameFor = (scene, pkg) => (presenterMode(pkg) === 'none' || scene.layout === 'face' ? FRAME_FULL : FRAME_HALF);
+/** The clip's shape: 'portrait' full frame (no presenter, or a point set to your face layout), else 'landscape' (the clip half). */
+export const clipShape = (scene, pkg) => (presenterMode(pkg) === 'none' || scene.layout === 'face' ? 'portrait' : 'landscape');
 
-/** How long the point is on screen, so the shot's action lands before the cut. */
-function actionSeconds(scene) {
+const frameFor = (scene, pkg) => (clipShape(scene, pkg) === 'portrait' ? FRAME_FULL : FRAME_HALF);
+
+/** How long the point is on screen (3–8 s), so the shot's action lands before the cut. */
+export function clipSeconds(scene) {
   const words = clean(scene.narration).split(' ').filter(Boolean).length;
   return Math.min(ACTION_SECONDS.max, Math.max(ACTION_SECONDS.min, Math.round(words / SPOKEN_WORDS_PER_SECOND)));
 }
 
 /** What the scene is about, in a few words, from its on-screen visual or its narration. */
-function subjectOf(scene) {
+export function subjectOf(scene) {
   const v = scene.visual ?? {};
   const bits = [v.heading, v.headline, v.label, ...(v.items ?? []), ...(v.steps ?? [])].map(clean).filter(Boolean);
   return bits.length ? bits.slice(0, 4).join(' · ') : clean(scene.narration).slice(0, 140);
@@ -51,7 +53,7 @@ export function veoPrompt(scene, pkg) {
   const shot = scene.aiPrompt
     ? clean(scene.aiPrompt)
     : `B-roll for a short explainer about "${clean(pkg.topic?.title)}". Show a concrete, everyday moment that illustrates: ${subjectOf(scene).replace(/[.?!]+$/, '')}. Describe one subject doing one action in one place.`;
-  const s = actionSeconds(scene);
+  const s = clipSeconds(scene);
   return [
     `SHOT: ${shot}`,
     `TIMING: The key action is complete within the first ${s} seconds (the clip is cut there); after it the camera holds steady on the result.`,

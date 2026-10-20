@@ -5,6 +5,7 @@ import { runResearch } from '../research/collector.js';
 import { scriptContent } from '../scripting/generate.js';
 import { canReuseRender, renderContent } from '../media/render.js';
 import { cloudConfigured, dispatchBatch, pollBatch, queueCloudRender } from '../cloud/batches.js';
+import { dispatchClipRun, pollClipRun } from '../cloud/ai-clips.js';
 import { runQc } from '../qc/run.js';
 import { approve, currentVersion, getItem, latestQc, latestRender } from '../content/store.js';
 import { publishPost, reconcilePost, schedulePublishing, verifyScheduledPost } from '../publishing/publisher.js';
@@ -168,6 +169,9 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null })
 
     'cloud.dispatch': ({ batchId }, ctx) => dispatchBatch({ db, secrets, settings: getSettings(), batchId, log: ctx.log }),
     'cloud.poll': ({ batchId }, ctx) => pollBatch({ db, secrets, settings: getSettings(), batchId, log: ctx.log }),
+    // Free AI B-roll clips on Kaggle (src/cloud/ai-clips.js): the shots go up, then the run is followed to its end.
+    'aiclips.dispatch': ({ runId }, ctx) => dispatchClipRun({ db, secrets, settings: getSettings(), runId, log: ctx.log }),
+    'aiclips.poll': ({ runId }, ctx) => pollClipRun({ db, secrets, settings: getSettings(), runId, log: ctx.log }),
 
     'content.qc': async ({ contentId }, ctx) => {
       const settings = getSettings();

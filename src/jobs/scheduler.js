@@ -8,6 +8,7 @@ import { trendSlot } from '../research/trending.js';
 import { catchUpSnapshots } from '../analytics/snapshots.js';
 import { ensureLiveExperiments } from '../learning/experiments-live.js';
 import { reviveOrphanBatches } from '../cloud/batches.js';
+import { reviveClipRuns } from '../cloud/ai-clips.js';
 import { addDaysToDateStr, localDate, localTime, localWeekday, nowIso } from '../core/util.js';
 
 const TICK_MS = 30_000;
@@ -54,6 +55,9 @@ export function createScheduler({ db, getSettings, log, liveJobs = () => [] }) {
       // A cloud batch left collecting with no dispatch job (a broken chain) is picked up again.
       const revived = reviveOrphanBatches(db);
       if (revived) log.info(`cloud: ${revived} waiting batch(es) picked up again`);
+      // An AI clip run whose next step was lost gets a check (it moves on, ends, or finishes its clean-up).
+      const clipRuns = reviveClipRuns(db);
+      if (clipRuns) log.info(`AI clips: ${clipRuns} run(s) checked again`);
 
       const ops = getOps(db);
       const opsKey = `${ops.emergencyStop}|${ops.paused.publishing}|${ops.paused.paidGeneration}`;

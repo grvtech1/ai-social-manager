@@ -6,6 +6,7 @@ import { openTeleprompter } from './teleprompter.js';
 import { mountCovers } from './studio-covers.js';
 import { mountAiEdit } from './studio-aiedit.js';
 import { openFeedback } from './feedback-box.js';
+import { openAiClips } from './ai-clips.js';
 import { nearbyVideos, SPACING_HOURS, zonedMs } from '../publish-spacing.js';
 
 const LOCKED_UI = new Set(['approved', 'scheduled', 'uploading', 'published']);
@@ -88,6 +89,7 @@ export async function render(el, [selectedId]) {
         <details class="production-tools" data-open="tools"><summary>More tools</summary><div class="row">
             ${pkg && !['uploading', 'published'].includes(item.state) && d.next?.action !== 'edit' ? html`<button class="btn" data-act="edit">Edit script</button>` : ''}
             ${pkg && !LOCKED_UI.has(item.state) ? html`<button class="btn" data-act="presenter">Layout &amp; media</button>` : ''}
+            ${pkg ? html`<button class="btn" data-act="aiclips" title="Free AI B-roll for some points, made on your Kaggle account">AI clips (free)…</button>` : ''}
             ${approved && d.next?.action !== 'export' ? html`<button class="btn" data-act="export">Export package</button>` : ''}
             ${approved && mode !== 'export_only' && d.next?.action !== 'publish' ? html`<button class="btn" data-act="publish">Publish…</button>` : ''}
             ${approved && d.next?.action !== 'manual' ? html`<button class="btn" data-act="manual">Record manual post</button>` : ''}
@@ -142,6 +144,7 @@ export async function render(el, [selectedId]) {
       manual: () => openManual(item, refresh),
       upload: () => openAssetUpload(item, refresh),
       presenter: () => openPresenter(item, refresh),
+      aiclips: () => openAiClips(item, refresh),
       record: () => openRecorder(item, pkg, refresh),
       prompter: () => openTeleprompter(pkg),
       image: () => openImageGen(item, refresh),

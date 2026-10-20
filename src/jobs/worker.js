@@ -15,7 +15,7 @@ const MIN = 60_000;
 // a limit a job that hangs would hold the worker for ever). A laptop render of a long studio
 // video takes ~30 min; the limits leave room for a slow PC.
 // A backup's first copy into the backup folder's vault stores every recording once (vault.js).
-const MAX_RUN_MS = Object.freeze({ 'content.render': 150 * MIN, 'cloud.dispatch': 45 * MIN, 'cloud.poll': 20 * MIN, 'ops.backup': 60 * MIN, 'takes.transcribe': 90 * MIN });
+const MAX_RUN_MS = Object.freeze({ 'content.render': 150 * MIN, 'cloud.dispatch': 45 * MIN, 'cloud.poll': 20 * MIN, 'aiclips.dispatch': 10 * MIN, 'aiclips.poll': 20 * MIN, 'ops.backup': 60 * MIN, 'takes.transcribe': 90 * MIN });
 const DEFAULT_MAX_RUN_MS = 45 * MIN;
 export const maxRunFor = (type) => MAX_RUN_MS[type] ?? DEFAULT_MAX_RUN_MS;
 // The idle loop moves every few seconds: this long without a move means it has stopped.

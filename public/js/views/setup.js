@@ -109,6 +109,11 @@ const SECTIONS = {
     ['cloud.voiceEnhance', 'AI voice clean-up in cloud renders: removes room noise from your own recordings (ClearVoice MossFormer2; your voice is not regenerated or changed)', 'checkbox'],
     ['cloud.fallbackToLaptop', 'If Kaggle fails, render on this PC instead (keeps the daily video on time)', 'checkbox'],
     ['cloud.keepOnKaggle', 'Keep the job file and notebook on Kaggle after a batch (off = deleted from Kaggle, recommended)', 'checkbox'],
+    ['aiClips.engine', 'AI clips: open model (Studio → More tools → AI clips)', 'select', 'ltx = LTX-2.5, tested on the free T4 · h3 = MiniMax H3, better in public rankings, on trial until its test run on a free T4', ['ltx', 'h3']],
+    ['aiClips.portraitSize', 'AI clips: size of a full-screen (9:16) clip', 'select', '720x1280 = sharper, about 10 min of GPU per 5-second clip · 480x832 = about 6 min', ['720x1280', '480x832']],
+    ['aiClips.landscapeSize', 'AI clips: size of a clip under your face (16:9)', 'select', '1280x720 = sharper · 832x480 = faster', ['1280x720', '832x480']],
+    ['aiClips.maxPerRun', 'AI clips: most clips in one run (1–12)', 'number'],
+    ['aiClips.maxMinutes', 'AI clips: longest one run may take on Kaggle (minutes, 60–600)', 'number'],
   ],
 };
 
