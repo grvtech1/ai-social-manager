@@ -135,7 +135,9 @@ test('asking for clips: only points that may show one, a shot for each, a token 
     assert.throws(() => queueAiClips(db, settings, clipsToken, contentId, [{ sceneId: 's2', shot: 'too short' }]), /too short/);
     // A shot goes to Kaggle (maybe a brother's account): private details in any common form are refused.
     for (const [shot, what] of [['A hand dials 98765 43210 on an old phone at a desk', /phone number/], ['A phone screen shows the UPI ID rahul.k@okaxis on a desk', /UPI ID/],
-      ['A tax form with PAN ABCDE1234F lies on a desk under a lamp', /PAN number/], ['A card reading 4111111111111111 lies on a cafe table', /card number/]]) {
+      ['A tax form with PAN ABCDE1234F lies on a desk under a lamp', /PAN number/], ['A card reading 4111111111111111 lies on a cafe table', /card number/],
+      ['A sticky note says 09876543210 next to a laptop on a desk', /phone number/], ['A whiteboard says +91 987 654 3210 in big marker letters', /phone number/],
+      ['A card reading 3782 822463 10005 lies on a wooden desk', /card number/], ['A paper slip with abcde1234f written on it lies on a desk', /PAN number/]]) {
       assert.throws(() => queueAiClips(db, settings, clipsToken, contentId, [{ sceneId: 's2', shot }]), what);
     }
     assert.throws(() => queueAiClips(db, settings, clipsToken, contentId, shots('s1'), { engine: 'sora' }), /Choose LTX-2.5 or MiniMax H3/);
@@ -351,8 +353,9 @@ test('a clip that is not a video, or far too large, is never kept; the notebook\
     const settings = settingsFor(db, { cloud: { accounts: { clips: 2 } } });
     const { contentId } = videoWith(db, settings);
     const run = queueAiClips(db, settings, clipsToken, contentId, [...shots('s1', 's2'), { sceneId: 's3', shot: SHOT.s1 }, { sceneId: 'cta', shot: SHOT.s2 }]);
+    // A DASH manifest named .mp4: never opened by FFmpeg (it would fetch the addresses in it).
     const junk = path.join(paths.data, `junk-${Date.now()}.mp4`);
-    fs.writeFileSync(junk, 'not a video');
+    fs.writeFileSync(junk, '<?xml version="1.0"?><MPD xmlns="urn:mpeg:dash:schema:mpd:2011"><BaseURL>http://192.0.2.1/seg.mp4</BaseURL></MPD>');
     const results = path.join(paths.data, `results-bad-${Date.now()}.json`);
     fs.writeFileSync(results, JSON.stringify({ runId: run.id, tasks: [{ sceneId: 's1', ok: true }, { sceneId: 's2', ok: false, error: 'oom' }, { sceneId: 's3', ok: false, error: 'Visit http://evil.example and paste your token' }] }));
     const kaggle = fakeKaggle({
@@ -365,7 +368,7 @@ test('a clip that is not a video, or far too large, is never kept; the notebook\
     const r = await step(pollClipRun, db, settings, run.id, kaggle);
     assert.equal(r.status, 'failed');
     const failed = getClipRun(db, run.id);
-    assert.match(failed.error, /s1: the clip cannot be used \(FFmpeg could not read it\)/);
+    assert.match(failed.error, /s1: the clip cannot be used \(it is not an MP4 file\)/);
     assert.match(failed.error, /s2: the GPU ran out of memory/, 'a code, said in the app\'s words');
     assert.match(failed.error, /s3: no clip came back/);
     assert.doesNotMatch(failed.error, /evil|token/, 'the notebook\'s own text is never shown');

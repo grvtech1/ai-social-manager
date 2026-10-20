@@ -4,7 +4,8 @@ import { api, act, html, mount, badge, fmtDate, modal, field, state } from '../l
 const TRIAL_LABEL = Object.freeze({ MANUAL: 'Trial Reel · you share it with followers', SS_PERFORMANCE: 'Trial Reel · Instagram shares it if it does well' });
 const trialOf = (p) => {
   try {
-    return JSON.parse(p.options_json || '{}')?.trial ?? null;
+    const t = JSON.parse(p.options_json || '{}')?.trial;
+    return Object.hasOwn(TRIAL_LABEL, t) ? t : null;
   } catch {
     return null;
   }

@@ -12,7 +12,7 @@ import { paths } from '../src/config.js';
 import { addVersion, approve, createContentItem } from '../src/content/store.js';
 import { packageFromIdea } from '../src/scripting/template.js';
 import { getIdea } from '../src/research/ideas.js';
-import { schedulePublishing } from '../src/publishing/publisher.js';
+import { schedulePublishing, trialOf } from '../src/publishing/publisher.js';
 import { saveAccount } from '../src/publishing/oauth.js';
 
 async function approvedItem(db, settings) {
@@ -134,5 +134,13 @@ test('Publish keeps the Trial Reel choice on the Instagram post; a change of min
     assert.equal(JSON.parse(row.upload_session_json).containerId, 'C10');
   } finally {
     db.close();
+  }
+});
+
+test('a saved choice is used only when it is one of the two: anything else in a restored or edited row sends a normal Reel', () => {
+  assert.equal(trialOf({ options_json: '{"trial":"MANUAL"}' }), 'MANUAL');
+  assert.equal(trialOf({ options_json: '{"trial":"SS_PERFORMANCE"}' }), 'SS_PERFORMANCE');
+  for (const bad of ['{"trial":"constructor"}', '{"trial":{"graduation_strategy":"X"}}', '{"trial":"manual"}', 'not json', null, '[]']) {
+    assert.equal(trialOf({ options_json: bad }), null, String(bad));
   }
 });

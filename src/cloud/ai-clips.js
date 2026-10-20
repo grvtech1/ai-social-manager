@@ -80,10 +80,16 @@ function ownDataset(run) {
   return KAGGLE_OWNER.test(String(run.owner ?? '')) && KAGGLE_SLUG.test(slug) && run.dataset_ref === `${run.owner}/${slug}` ? slug : null;
 }
 
-/** The run's own notebook (Kaggle may add to the name it was given, never change it), or null. */
+/** The name given, or the same with a number Kaggle added ("-1"): never any other name. */
+const isOwnNotebookSlug = (slug, runId) => {
+  const base = notebookSlug(runId);
+  return KAGGLE_SLUG.test(String(slug ?? '')) && (slug === base || (slug.startsWith(`${base}-`) && /^\d{1,3}$/.test(slug.slice(base.length + 1))));
+};
+
+/** The run's own notebook on its own account, or null. */
 function ownNotebook(run) {
   const [owner, slug, extra] = String(run.kernel_ref ?? '').split('/');
-  return KAGGLE_OWNER.test(String(run.owner ?? '')) && owner === run.owner && extra === undefined && KAGGLE_SLUG.test(slug ?? '') && slug.startsWith(notebookSlug(run.id)) ? slug : null;
+  return KAGGLE_OWNER.test(String(run.owner ?? '')) && owner === run.owner && extra === undefined && isOwnNotebookSlug(slug, run.id) ? slug : null;
 }
 
 /** data/aiclips/<run>: the job file before upload, the downloads while filing, the notebook's log. */
@@ -371,7 +377,7 @@ async function startNotebook({ db, settings, run, kaggle, log }) {
   // Kaggle says where the notebook ended up ("owner/slug" or "/code/owner/slug"): taken only when it is this run's own
   // notebook on this account (Kaggle may add to the name, never change it); otherwise the name it was given.
   const [refOwner, refSlug] = String(r?.ref ?? '').split('/').filter(Boolean).slice(-2);
-  const kernelRef = refOwner === run.owner && KAGGLE_SLUG.test(refSlug ?? '') && refSlug.startsWith(slug) ? `${refOwner}/${refSlug}` : `${run.owner}/${slug}`;
+  const kernelRef = refOwner === run.owner && isOwnNotebookSlug(refSlug, run.id) ? `${refOwner}/${refSlug}` : `${run.owner}/${slug}`;
   const at = nowIso();
   if (!advance(db, run.id, ['processing'], { status: 'running', kernel_ref: kernelRef, kernel_url: `https://www.kaggle.com/code/${kernelRef}`, started_at: at, poll_errors: 0 })) {
     update(db, run.id, { kernel_ref: kernelRef, started_at: at }); // cancelled meanwhile: the queued poll stops and deletes it

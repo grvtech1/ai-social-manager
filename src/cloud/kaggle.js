@@ -209,7 +209,7 @@ export function createKaggleClient({ token, fetchImpl = fetch, base = KAGGLE_API
         }
         if (!REDIRECTS.has(res.status)) break;
         const next = res.headers?.get?.('location');
-        await res.arrayBuffer?.().catch(() => null);
+        await res.body?.cancel?.().catch(() => null); // a redirect's own body is never read
         if (!next || hop >= MAX_HOPS) throw new IntegrationError(`Downloading a Kaggle result failed: ${next ? 'too many redirects' : 'a redirect without an address'}`);
         target = checkedUrl(new URL(next, target).toString());
       }

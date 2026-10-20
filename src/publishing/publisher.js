@@ -35,7 +35,11 @@ const OPEN_POST_STATES = ['pending', 'scheduled', 'uploading', 'needs_reconcilia
  * MANUAL = he shares it with his followers himself in the Instagram app; SS_PERFORMANCE = Instagram does, if it does well.
  */
 export const TRIAL_STRATEGIES = Object.freeze(['MANUAL', 'SS_PERFORMANCE']);
-const trialOf = (post) => parseJson(post?.options_json, {})?.trial ?? null;
+/** A post's saved Trial Reel choice, only when it is one of the two (a restored or edited row never sends anything else). */
+export const trialOf = (post) => {
+  const t = parseJson(post?.options_json, {})?.trial;
+  return TRIAL_STRATEGIES.includes(t) ? t : null;
+};
 const PLATFORM_NAMES = Object.freeze({ youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook' });
 
 /**

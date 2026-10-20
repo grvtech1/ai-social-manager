@@ -147,6 +147,15 @@ export async function probe(file) {
   return JSON.parse(stdout);
 }
 
+/**
+ * probe for a video that came from outside (a Kaggle result): read as MP4 only, never by guessing the format (a DASH
+ * manifest named .mp4 would make FFmpeg fetch the addresses in it), and never through anything but a local file.
+ */
+export async function probeMp4(file) {
+  const { stdout } = await runBinary(locateFfmpeg().ffprobe, ['-v', 'error', '-protocol_whitelist', 'file', '-f', 'mp4', '-print_format', 'json', '-show_format', '-show_streams', file], { timeoutMs: 60_000 });
+  return JSON.parse(stdout);
+}
+
 export async function durationOf(file) {
   const p = await probe(file);
   return Number(p.format?.duration ?? 0);

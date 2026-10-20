@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { paths } from '../config.js';
 import { newId, nowIso, parseJson, sha256File } from '../core/util.js';
-import { probe } from '../media/ffmpeg.js';
+import { probeMp4 } from '../media/ffmpeg.js';
 import { stockCredit } from '../media/stock.js';
 import { currentVersion, getItem, getVersion } from '../content/store.js';
 import { setBroll, withDisclosures } from '../content/presenter.js';
@@ -69,11 +69,28 @@ export async function collectOutputs({ kaggle, owner, slug, tasks, dir }) {
   return { out, clips, results, tooBig };
 }
 
-/** Why a downloaded clip cannot be used, or null: an MP4 of one H.264 picture (and at most one AAC sound), a clip's size and length. */
+// The first box of an MP4 file (as for stock clips, src/media/stock.js).
+const MP4_BOXES = new Set(['ftyp', 'moov', 'wide', 'mdat', 'free']);
+
+function looksMp4(file) {
+  const fd = fs.openSync(file, 'r');
+  try {
+    const b = Buffer.alloc(12);
+    return fs.readSync(fd, b, 0, 12, 0) === 12 && MP4_BOXES.has(b.toString('latin1', 4, 8));
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/**
+ * Why a downloaded clip cannot be used, or null: an MP4 by its first bytes and read as MP4 only (src/media/ffmpeg.js
+ * probeMp4), of one H.264 picture and at most one AAC sound, a clip's size and length.
+ */
 async function unusable(file) {
+  if (!looksMp4(file)) return 'it is not an MP4 file';
   let info;
   try {
-    info = await probe(file);
+    info = await probeMp4(file);
   } catch {
     return 'FFmpeg could not read it';
   }

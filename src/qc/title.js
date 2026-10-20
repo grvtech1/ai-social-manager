@@ -18,7 +18,7 @@ const stem = (w) => (w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.sl
 export function mainKeywords(pkg) {
   const seen = new Set();
   const out = [];
-  for (const w of [...(pkg.platforms.youtube.tags ?? []).slice(0, 3).flatMap(words), ...words(pkg.topic?.title)]) {
+  for (const w of [...(pkg.platforms?.youtube?.tags ?? []).slice(0, 3).flatMap(words), ...words(pkg.topic?.title)]) {
     if (seen.has(stem(w))) continue;
     seen.add(stem(w));
     out.push(w);
@@ -28,7 +28,7 @@ export function mainKeywords(pkg) {
 
 /** One QC check: is one of the topic's main words in the part of the YouTube title Shorts show? */
 export function titleKeywordCheck(pkg) {
-  const title = String(pkg.platforms.youtube.title ?? '');
+  const title = String(pkg.platforms?.youtube?.title ?? '');
   const keys = mainKeywords(pkg);
   if (!keys.length) return { id: 'title.keyword', group: 'Platform', label: LABEL, status: 'pass', detail: 'No topic words to look for (no tags, and the topic title has only short words).', fix: null };
   const shown = new Set(words(title.slice(0, VISIBLE)).map(stem));
