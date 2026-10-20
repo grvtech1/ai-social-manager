@@ -22,7 +22,7 @@ test('the routes: making a storyboard or transcribing takes is blocked on the ph
   assert.ok(phoneBlocked('POST', '/api/content/cnt_1/takes/transcribe'));
   assert.ok(!phoneBlocked('GET', '/api/content/cnt_1/storyboard'));
   assert.ok(!phoneBlocked('POST', '/api/content/cnt_1/storyboard/approve'));
-  assert.deepEqual([...LAPTOP_ONLY_JOBS].sort(), ['aiclips.dispatch', 'content.edit_chat', 'content.storyboard', 'takes.transcribe']);
+  assert.deepEqual([...LAPTOP_ONLY_JOBS].sort(), ['aiclips.dispatch', 'content.edit_chat', 'content.storyboard', 'takes.from_recording', 'takes.transcribe']);
   // Asking for AI clips sends the shots to Kaggle; looking at them and stopping a run are fine.
   assert.ok(phoneBlocked('POST', '/api/content/cnt_1/ai-clips'));
   assert.ok(!phoneBlocked('GET', '/api/content/cnt_1/ai-clips'));

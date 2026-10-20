@@ -17,33 +17,90 @@ import { cleanupKaggle } from './kaggle-cleanup.js';
 export const ASR_SOURCE = 'Whisper large-v3 (Kaggle), romanised automatically';
 const PROMPT_MAX = 600;
 
+// Whisper can jump over a stretch of speech (20 Oct 2026: 7.0 s and 6.2 s of his lines, at -12 dB against -63 dB in his
+// real pauses, were missing from a take's transcript, so AI Edit would have cut them out of the video). A gap between
+// two heard words at least GAP_SECONDS long, in which at least GAP_VOICED of the 50 ms frames are as loud as speech
+// (GAP_SPEECH_DB, RMS dBFS; a cough or a knock is too short), is heard again on its own; only words inside it go in.
+export const GAP_SECONDS = 1.5;
+export const GAP_SPEECH_DB = -32;
+export const GAP_VOICED = 0.35;
+
+// The kernel's speech-gap mending, plain Python over numpy (exported with the kernel for the tests): `hear(audio,
+// lang, prompt)` → (words, text) is the model's call.
+const GAP_CODE = `
+SR, GAP, SPEECH_DB, VOICED, PAD, FRAME = 16000, ${GAP_SECONDS}, ${GAP_SPEECH_DB}, ${GAP_VOICED}, 0.2, 800
+
+def voiced(part):
+    n = len(part) // FRAME
+    if n == 0:
+        return 0.0
+    frames = part[: n * FRAME].reshape(n, FRAME)
+    db = 20 * np.log10(np.sqrt(np.mean(np.square(frames), axis=1)) + 1e-9)
+    return float(np.mean(db >= SPEECH_DB))
+
+def fill_gaps(audio, words, lang, prompt, hear):
+    end, gaps, at = len(audio) / SR, [], 0.0
+    for w in words + [{'s': end, 'e': end}]:
+        if w['s'] - at >= GAP:
+            gaps.append((at, w['s']))
+        at = max(at, w['e'])
+    added = []
+    for a, b in gaps:
+        # Measured inside the gap only: the edges of the words around it are speech in any pause.
+        if voiced(audio[int((a + 0.1) * SR):int((b - 0.1) * SR)]) < VOICED:
+            continue
+        lo, hi = int(max(0.0, a - PAD) * SR), int(min(end, b + PAD) * SR)
+        # Nothing inside the gap again (none, or only the words around it) is the same skip: heard once more without
+        # the script as its prompt.
+        for p in ([prompt, None] if prompt else [None]):
+            got, _ = hear(audio[lo:hi], lang, p)
+            inside = [dict(w, s=w['s'] + lo / SR, e=w['e'] + lo / SR) for w in got]
+            inside = [w for w in inside if w['s'] >= a - 0.02 and w['e'] <= b + 0.02]
+            if inside:
+                added += inside
+                break
+    return sorted(words + added, key=lambda w: w['s']), len(added)
+`;
+
 // faster-whisper reads the audio decoded here (its own decoder clashes with Kaggle's PyAV); no
 // previous-text conditioning, which keeps it from looping on Hinglish. Kept within one major version.
-const kernelCode = (prompt) => `
+export const kernelCode = (prompt) => `
 import glob, json, os, subprocess, sys
 subprocess.run([sys.executable, '-m', 'pip', 'install', '-q', 'faster-whisper>=1.1,<2'], check=True)
 from faster_whisper import WhisperModel
+import numpy as np
 import soundfile as sf
 files = sorted(glob.glob('/kaggle/input/**/*.flac', recursive=True))
 model = WhisperModel('large-v3', device='cuda', compute_type='float16')
 PROMPT = json.loads(${JSON.stringify(JSON.stringify(prompt))}) or None
 os.makedirs('/kaggle/working/out', exist_ok=True)
+
+def hear(audio, lang, prompt):
+    segs, info = model.transcribe(audio, language=lang, word_timestamps=True, vad_filter=False, condition_on_previous_text=False, beam_size=5, initial_prompt=prompt)
+    words, text = [], []
+    for sg in segs:
+        text.append(sg.text)
+        for w in (sg.words or []):
+            words.append({'w': w.word, 's': w.start, 'e': w.end, 'p': w.probability})
+    return words, text
+${GAP_CODE}
 for f in files:
     name = os.path.splitext(os.path.basename(f))[0]
     audio, sr = sf.read(f, dtype='float32')
     res = {}
     for lang, key in [('hi', 'hindi'), ('en', 'english')]:
-        segs, info = model.transcribe(audio, language=lang, word_timestamps=True, vad_filter=False, condition_on_previous_text=False, beam_size=5,
-                                      initial_prompt=PROMPT if lang == 'hi' else None)
-        words, text = [], []
-        for sg in segs:
-            text.append(sg.text)
-            for w in (sg.words or []):
-                words.append({'w': w.word, 's': w.start, 'e': w.end, 'p': w.probability})
-        res[key] = {'text': ' '.join(text), 'words': words}
+        prompt = PROMPT if lang == 'hi' else None
+        words, text = hear(audio, lang, prompt)
+        filled = 0
+        if lang == 'hi':
+            words, filled = fill_gaps(audio, words, lang, prompt, hear)
+        res[key] = {'text': ' '.join(text), 'words': words, 'filled': filled}
     json.dump(res, open(f'/kaggle/working/out/{name}.json', 'w', encoding='utf-8'), ensure_ascii=False)
-    print(name, 'done', len(res['hindi']['words']), flush=True)
+    print(name, 'done', len(res['hindi']['words']), 'filled', res['hindi']['filled'], flush=True)
 `;
+
+/** The speech-gap mending alone, for the tests (it needs numpy as `np`). */
+export const gapCode = () => GAP_CODE;
 
 /** The prompt cut to PROMPT_MAX characters, never through the middle of one (an emoji is two code units). */
 export const promptOf = (text) => Array.from(String(text ?? '')).slice(0, PROMPT_MAX).join('');

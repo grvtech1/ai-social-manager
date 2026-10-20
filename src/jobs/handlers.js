@@ -39,6 +39,7 @@ import { createMonthlyRecap } from '../research/recap.js';
 import { applyStockPicks, holdIfWaiting } from '../content/presenter-actions.js';
 import { makeStoryboard } from '../content/storyboard-job.js';
 import { canScanFaces, joinPlannedTakes, planJoins, scanTakeFaces, sweepAsrLeftovers, transcribeTakes } from '../content/takes-job.js';
+import { afterPlan, afterTranscribe, asRecordedOnError, fileRecordingAsTake, renderAsRecorded, routesThroughAiEdit, SWITCHED_OFF } from '../content/recording-route.js';
 import { kaggleFor, kaggleForOwner } from '../cloud/accounts.js';
 import { fbVersionJob } from '../content/fb-version-job.js';
 import { chatChange } from '../content/edit-chat.js';
@@ -120,15 +121,38 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null })
     // AI Edit, stage 2: the storyboard before recording (pages captured one at a time; nothing renders).
     'content.storyboard': ({ contentId }, ctx) => makeStoryboard({ db, secrets, settings: getSettings(), contentId, jobId: ctx.job.id, log: ctx.log }),
     // AI Edit, stage 4: his takes transcribed (Kaggle: only the sound goes up), planned, joined into the camera clip.
-    'takes.transcribe': async ({ contentId }, ctx) => {
-      const done = await transcribeTakes({ db, secrets, settings: getSettings(), contentId, log: ctx.log, heartbeat: ctx.heartbeat });
-      // Then his face through the takes, as its own job: it never holds up the words.
-      if (canScanFaces()) enqueue(db, { type: 'takes.face', payload: { contentId }, idempotencyKey: `takes.face:${contentId}`, allowRepeat: true, maxAttempts: 1 });
-      return done;
+    // A Studio recording on its way through AI Edit by itself (src/content/recording-route.js): made a take, then the
+    // usual steps with `auto`, each queueing the next; a step that fails renders the recording as recorded.
+    'takes.from_recording': ({ contentId, assetId }, ctx) => asRecordedOnError(db, contentId, true, 'it could not be made a take', ctx.log, async () => {
+      const filed = await fileRecordingAsTake({ db, contentId, assetId, log: ctx.log });
+      // Its own key: a Transcribe he pressed meanwhile never swallows the chain's step (the second finds it heard).
+      enqueue(db, { type: 'takes.transcribe', payload: { contentId, auto: true, only: [filed.takeId] }, idempotencyKey: `takes.transcribe:auto:${assetId}`, maxAttempts: 1 });
+      return filed;
+    }),
+    'takes.transcribe': async ({ contentId, auto = false, again = [], only = null }, ctx) => {
+      if (auto && !routesThroughAiEdit(getSettings(), secrets)) return { renderedAsRecorded: Boolean(renderAsRecorded(db, contentId, SWITCHED_OFF, ctx.log)) };
+      const done = await asRecordedOnError(db, contentId, auto, 'the transcription failed', ctx.log, () => transcribeTakes({ db, secrets, settings: getSettings(), contentId, again, only, log: ctx.log, heartbeat: ctx.heartbeat }));
+      // Then his face through the takes, as its own job: it never holds up the words (queued first, so a plan made by
+      // itself next reads it).
+      try {
+        if (canScanFaces()) enqueue(db, { type: 'takes.face', payload: { contentId }, idempotencyKey: `takes.face:${contentId}`, allowRepeat: true, maxAttempts: 1 });
+      } catch (err) {
+        ctx.log(`his face through the takes is not measured this time (${String(err.message).slice(0, 160)})`, null, 'warn');
+      }
+      if (!auto) return done;
+      return { ...done, ...(await asRecordedOnError(db, contentId, true, 'the next step could not start', ctx.log, async () => afterTranscribe(db, contentId, done, ctx.log))) };
     },
     'takes.face': ({ contentId }, ctx) => scanTakeFaces({ db, contentId, log: ctx.log, heartbeat: ctx.heartbeat }),
-    'takes.plan': ({ contentId }, ctx) => planJoins({ db, secrets, settings: getSettings(), contentId, jobId: ctx.job.id, log: ctx.log }),
-    'takes.join': ({ contentId }, ctx) => joinPlannedTakes({ db, settings: getSettings(), contentId, log: ctx.log }),
+    'takes.plan': async ({ contentId, auto = false }, ctx) => {
+      // Asked again before the plan: with the "points" engine it would send the transcripts to the AI.
+      if (auto && !routesThroughAiEdit(getSettings(), secrets)) return { renderedAsRecorded: Boolean(renderAsRecorded(db, contentId, SWITCHED_OFF, ctx.log)) };
+      const planned = await asRecordedOnError(db, contentId, auto, 'choosing the lines failed', ctx.log, () => planJoins({ db, secrets, settings: getSettings(), contentId, jobId: ctx.job.id, log: ctx.log }));
+      if (!auto) return planned;
+      return { ...planned, ...(await asRecordedOnError(db, contentId, true, 'the join could not start', ctx.log, async () => afterPlan(db, contentId, planned, ctx.log))) };
+    },
+    'takes.join': ({ contentId, auto = false }, ctx) => (auto && !routesThroughAiEdit(getSettings(), secrets)
+      ? { renderedAsRecorded: Boolean(renderAsRecorded(db, contentId, SWITCHED_OFF, ctx.log)) }
+      : asRecordedOnError(db, contentId, auto, 'joining the lines failed', ctx.log, () => joinPlannedTakes({ db, settings: getSettings(), contentId, log: ctx.log }))),
     'content.scene': ({ contentId, sceneId, instructions }, ctx) => regenerateScene({ db, secrets, settings: getSettings(), contentId, sceneId, instructions, jobId: ctx.job.id }),
     'research.revisit': () => findRevisits(db, getSettings()),
     'research.recap': ({ force = false } = {}) => createMonthlyRecap(db, getSettings(), { force }),

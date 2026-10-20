@@ -186,9 +186,22 @@ export function jumpZoom(w, h, sceneStarts, total, cy = h / 2) {
 const fitOverFill = (w, h) => `split=2[ff][fb];[fb]${coverCrop(w, h, 0.5)},boxblur=24:2,eq=brightness=-0.18:saturation=0.8[fbg];`
   + `[ff]scale=${w}:${h}:force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2[ffg];[fbg][ffg]overlay=(W-w)/2:(H-h)/2`;
 
+// An AI clip shorter than its point plays slower to fill it, up to this much (one slow shot, never a jump back to
+// its start); a longer point loops it as before.
+export const AI_STRETCH_MAX = 1.6;
+
+/** How an AI clip of `clipSeconds` fills a point of `duration`: { slow: factor } (1 = as made), or { loop: true }. */
+export function aiFill(clipSeconds, duration) {
+  if (!(clipSeconds > 0) || duration <= clipSeconds) return { slow: 1 };
+  const k = duration / clipSeconds;
+  // 1 % over, so the slowed clip lasts the whole point (the encode stops it at the point's end).
+  return k <= AI_STRETCH_MAX ? { slow: Math.ceil(k * 1.01 * 1000) / 1000 } : { loop: true };
+}
+
 /**
  * A stock clip filling the clip half (looped if shorter than the scene). `fit` shows it whole
- * instead (AI clips: their watermark is never cropped away).
+ * instead (AI clips: their watermark is never cropped away); such a clip a little shorter than its point plays slower
+ * to fill it (aiFill).
  */
 export async function encodeStockClip({ dir, index, asset, duration, frame, tag = null, fit = false }) {
   const out = path.join(dir, `clip_${index}.mp4`);
@@ -198,10 +211,12 @@ export async function encodeStockClip({ dir, index, asset, duration, frame, tag 
   // or at its bottom when the clip is on top.
   const bandH = frame.seamBand ?? Math.round((frame.top ?? 0) * 1.4);
   const band = frame.split && bandH > 0 ? `,drawbox=x=0:y=${frame.order === 'clipTop' ? h - bandH : 0}:w=iw:h=${bandH}:color=black@0.35:t=fill` : '';
-  const base = `[0:v]${fit ? fitOverFill(w, h) : coverCrop(w, h, 0.5)},setsar=1,fps=${FPS},scale=out_range=tv${band},format=yuv420p`;
+  const fill = fit ? aiFill(Number((await probe(asset.path).catch(() => null))?.format?.duration), duration) : { loop: true };
+  const slow = fill.slow && fill.slow !== 1 ? `setpts=${fill.slow}*PTS,` : '';
+  const base = `[0:v]${slow}${fit ? fitOverFill(w, h) : coverCrop(w, h, 0.5)},setsar=1,fps=${FPS},scale=out_range=tv${band},format=yuv420p`;
   // An AI clip carries its "AI-generated" tag for as long as it is on screen.
   const graph = tag ? `${base}[c];[1:v]format=rgba[t];[c][t]overlay=${tag.x}:${tag.y},format=yuv420p[v]` : `${base}[v]`;
-  const inputs = ['-stream_loop', '-1', '-t', (duration + 0.5).toFixed(3), '-i', asset.path, ...(tag ? ['-i', tag.file] : [])];
+  const inputs = [...(fill.loop ? ['-stream_loop', '-1', '-t', (duration + 0.5).toFixed(3)] : []), '-i', asset.path, ...(tag ? ['-i', tag.file] : [])];
   await ffmpeg([...inputs, '-filter_complex', graph, '-map', '[v]', ...SEG, '-t', duration.toFixed(3), out], { cwd: dir, timeoutMs: 10 * 60_000 });
   return out;
 }

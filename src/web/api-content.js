@@ -20,6 +20,7 @@ import { getAccount } from '../publishing/oauth.js';
 import { qcAfterPrivacyTick } from '../qc/run.js';
 import { numbersDue } from '../analytics/manual-numbers.js';
 import { holdIfWaiting, onAssetUploaded, recordingNeededFor } from '../content/presenter-actions.js';
+import { routeRecording, routesThroughAiEdit } from '../content/recording-route.js';
 import { STUDIO_GRADE_NAMES } from '../content/package-schema.js';
 import { transition } from '../content/states.js';
 import { exportPackage } from '../publishing/export.js';
@@ -97,7 +98,7 @@ function withUrls(detail) {
 }
 
 export function registerContent(router, ctx) {
-  const { db, getSettings } = ctx;
+  const { db, getSettings, secrets } = ctx;
 
   // ---- sources & research ----
   router.get('/api/sources', (req, res) => ok(res, listSources(db)));
@@ -359,8 +360,11 @@ export function registerContent(router, ctx) {
     // An avatar clip that speaks with your cloned voice (your AI twin): disclosed as a synthetic voice.
     if (q.kind === 'avatar_video' && q.voice === 'clone') db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ ...(markers ? { markers } : {}), voice: 'clone' }), id);
     const saved = db.get('SELECT * FROM assets WHERE id = ?', id);
-    // A recording uploaded for a video is used straight away (new version + render).
-    const applied = onAssetUploaded(db, getSettings(), saved, { focusY, background, studioGrade });
+    // A camera clip from the Studio's recorder goes through AI Edit by itself when it can (never from the phone: that
+    // sends his recording to Kaggle); any other recording uploaded for a video is used straight away (new version + render).
+    const settings = getSettings();
+    const viaRecorder = q.kind === 'presenter_video' && q.via === 'recorder' && !req.viaPhone && routesThroughAiEdit(settings, secrets);
+    const applied = (viaRecorder ? routeRecording(db, settings, saved, { focusY, background, studioGrade }) : null) ?? onAssetUploaded(db, settings, saved, { focusY, background, studioGrade });
     ok(res, { ...saved, applied }, 201);
   }, { raw: true });
   router.post('/api/assets/:id/privacy-checked', (req, res, { id }) => {

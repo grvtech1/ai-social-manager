@@ -8,8 +8,8 @@ import { freshDb, settingsFor } from './helpers.js';
 import { addVersion, createContentItem, currentVersion } from '../src/content/store.js';
 import { packageFromIdea } from '../src/scripting/template.js';
 import { getIdea } from '../src/research/ideas.js';
-import { checkChoice, highlightLine, planStoryboard, pointContexts, ruleChoice, storyPrompts, unsupportedFacts } from '../src/scripting/storyboard.js';
-import { applyChoice, approveStoryboard, makeStoryboard, typingField } from '../src/content/storyboard-job.js';
+import { checkChoice, figureChoice, highlightLine, planStoryboard, pointContexts, ruleChoice, storyPrompts, unsupportedFacts } from '../src/scripting/storyboard.js';
+import { applyChoice, approveStoryboard, makeStoryboard, resolvePage, typingField } from '../src/content/storyboard-job.js';
 import { validatePackage } from '../src/content/package-schema.js';
 import { AppError } from '../src/core/errors.js';
 import { newId, nowIso } from '../src/core/util.js';
@@ -302,4 +302,85 @@ test('QC facts.onscreen: a sourced fact said over a stock clip shows no source; 
   const warned = onscreen(stock);
   assert.equal(warned.status, 'warn');
   assert.match(warned.detail, /Point\(s\) 3 state a sourced fact over a stock clip/);
+});
+
+test('planStoryboard: a point whose answer failed a check gets one second try, told what failed', async () => {
+  const settings = settingsFor(freshDb());
+  const pkg = tipPackage(settings);
+  const asked = [];
+  const fixed = AI_SCENES.filter((s) => s.sceneId === 'when').map((s) => ({ ...s, motion: { value: '8 October', word: 'October' } }));
+  const call = async (args) => {
+    asked.push(args.user);
+    return answer(asked.length === 1 ? AI_SCENES : fixed)(args);
+  };
+  const plan = await planStoryboard({ pkg, evidence: EVIDENCE, settings, call });
+  assert.equal(asked.length, 2);
+  assert.match(asked[1], /SECOND TRY[\s\S]*- POINT 3 sceneId=when: your big failed: .*9 October/);
+  assert.ok(!/sceneId=ctx: your/.test(asked[1]), 'only the failed points are asked again');
+  const when = plan.scenes.find((s) => s.sceneId === 'when');
+  assert.deepEqual([when.kind, when.by, when.motion.value], ['big', 'ai', '8 October']);
+  assert.match(when.notes.join(), /on the second try \(the AI's big was not used/);
+  assert.equal(plan.retried, 1);
+  assert.equal(plan.by, 'ai:gemini/gemini-4-argon');
+});
+
+test('planStoryboard: no second try when every answer passes; a second failure or a down AI keeps the rule-based choice', async () => {
+  const settings = settingsFor(freshDb());
+  const pkg = tipPackage(settings);
+  let n = 0;
+  const good = AI_SCENES.map((s) => (s.sceneId === 'when' ? { ...s, motion: { value: '8 October' } } : s));
+  const once = await planStoryboard({ pkg, evidence: EVIDENCE, settings, call: async (a) => { n += 1; return answer(good)(a); } });
+  assert.equal(n, 1, 'one call when nothing failed');
+  assert.equal(once.retried, 0);
+  n = 0;
+  const twice = await planStoryboard({ pkg, evidence: EVIDENCE, settings, call: async (a) => { n += 1; return answer(AI_SCENES)(a); } });
+  assert.equal(n, 2);
+  const when = twice.scenes.find((s) => s.sceneId === 'when');
+  assert.equal(when.by, 'rules');
+  assert.match(when.notes[0], /the AI's big was not used: .*9 October/);
+  assert.match(when.notes[1], /not used on the second try/);
+  n = 0;
+  const down = await planStoryboard({ pkg, evidence: EVIDENCE, settings, call: async (a) => { n += 1; if (n > 1) throw new AppError('ai_unavailable', 'Gemini 503'); return answer(AI_SCENES)(a); } });
+  assert.equal(down.scenes.find((s) => s.sceneId === 'when').by, 'rules');
+  assert.equal(down.aiError, null, 'the first answer stands; only the second try was lost');
+});
+
+test('storyPrompts: with the clip on top, a scene for every point after the hook; face first keeps the old catalog', () => {
+  const settings = settingsFor(freshDb());
+  const pkg = tipPackage(settings);
+  const contexts = pointContexts(pkg, byId);
+  const top = storyPrompts({ settings, pkg, contexts, evidenceById: byId, splitOrder: 'clipTop' }).system;
+  assert.match(top, /LAYOUT: on a half screen the scene plays on the TOP half and his face below it/);
+  assert.match(top, /- face: his face only\. Point 1 \(the hook\) and any point under about 2 seconds\./);
+  assert.match(top, /"half" \(the scene on top, his face below; the default\)/);
+  assert.ok(!top.includes('most opinion points stay on his face'));
+  const faceTop = storyPrompts({ settings, pkg, contexts, evidenceById: byId }).system;
+  assert.ok(faceTop.includes('most opinion points stay on his face') && faceTop.includes('his face on top, the scene below'));
+  assert.ok(!faceTop.includes('LAYOUT:'));
+});
+
+test('makeStoryboard: the video\'s own half-screen order reaches the prompt', async () => {
+  const { db, settings, item, pkg } = setup();
+  addVersion(db, item.id, { ...pkg, presenter: { mode: 'none', assetId: null, focusY: 0.4, ...pkg.presenter, splitOrder: 'clipTop' } }, { createdBy: 'test' });
+  const systems = [];
+  const call = async (args) => { systems.push(args.system); return answer(AI_SCENES.map((s) => (s.sceneId === 'when' ? { ...s, motion: { value: '8 October' } } : s)))(args); };
+  await makeStoryboard({ db, secrets: KEYED, settings, contentId: item.id, capture: fakeCapture(db, REPORT).capture, call, listModels: NO_MODELS });
+  assert.equal(systems.length, 1);
+  assert.match(systems[0], /LAYOUT: on a half screen the scene plays on the TOP half/);
+});
+
+test('resolvePage: a page that cannot be shown and whose line cannot stand alone becomes its figure card before his face', async () => {
+  const { db, settings, item } = setup();
+  const ev = { ...byId, ev1: { ...byId.ev1, excerpt: `${REPORT} The review took 70 days.` } };
+  const base = tipPackage(settings);
+  const pkg = { ...base, scenes: base.scenes.map((s) => (s.id === 'when' ? { ...s, narration: 'Anthropic ne police ko 70 din baad bataya, October 8 ko, jab sab khatam ho chuka tha.' } : s)) };
+  assert.equal(figureChoice(pkg, ev, 'when').motion.value, '70');
+  assert.equal(figureChoice(pkg, ev, 'hook'), null, 'never on the hook');
+  const blocked = async () => { throw new AppError('capture_blocked', 'This site does not let automated browsers in'); };
+  const choice = { sceneId: 'when', kind: 'page', show: 'half', by: 'ai', why: 'The report says it.', notes: [], page: { sourceId: 's1', marks: [{ text: 'during an automated test' }], stamps: [] } };
+  const out = await resolvePage({ db, pkg, contentId: item.id, capture: blocked, log: () => {}, evidenceById: ev }, choice);
+  assert.deepEqual([out.kind, out.motion.value], ['big', '70']);
+  assert.match(out.notes.join(), /a bot check instead of the article\); the line cannot stand alone as a quote .*: the figure it says, big, instead/);
+  const noFigure = await resolvePage({ db, pkg: base, contentId: item.id, capture: blocked, log: () => {}, evidenceById: byId }, choice);
+  assert.equal(noFigure.kind, 'face', 'no figure: his face, as before');
 });

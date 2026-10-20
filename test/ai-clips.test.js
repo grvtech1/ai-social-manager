@@ -511,3 +511,31 @@ test('the Kaggle notebook only touches names it was given and passes prompts as 
   assert.doesNotMatch(code, /--upgrade/, 'no unpinned torch fallback');
   assert.doesNotMatch(code, /SystemExit/, 'every ending writes results.json');
 });
+
+test('clipPlan: a half-screen clip is square (it fills the window); full screen stays 9:16; a 16:9 run saved before still checks', async () => {
+  const { clipPlan, checkedTask } = await import('../src/cloud/ai-clips-rules.js');
+  const db = freshDb();
+  const settings = settingsFor(db);
+  const pkg = { presenter: { mode: 'camera', assetId: 'ast_cam1', focusY: 0.4 } };
+  const scene = { id: 's2', role: 'context', narration: 'Studio ka kehna hai ki koi bhi demo turant clone kar sakta hai aur release se pehle aa sakta hai.' };
+  assert.deepEqual([clipPlan({ scene, pkg, settings }).shape, clipPlan({ scene, pkg, settings }).resolution], ['square', '960x960']);
+  const fast = settingsFor(db, { aiClips: { landscapeSize: '832x480' } });
+  assert.equal(clipPlan({ scene, pkg, settings: fast }).resolution, '640x640', 'the faster size is square too');
+  assert.deepEqual([clipPlan({ scene: { ...scene, layout: 'face' }, pkg, settings }).shape, clipPlan({ scene: { ...scene, layout: 'face' }, pkg, settings }).resolution], ['portrait', settings.aiClips.portraitSize]);
+  const task = { sceneId: 's2', n: 2, shot: 'A hand rests on the closed lid of a plain silver laptop on a wooden desk', seconds: 6, seed: 7 };
+  assert.match(checkedTask({ ...task, shape: 'square', resolution: '960x960' }).prompt, /Square 1:1 frame with the main subject large and centred/);
+  assert.equal(checkedTask({ ...task, shape: 'landscape', resolution: '1280x720' }).resolution, '1280x720', 'a run queued before keeps its size');
+  assert.throws(() => checkedTask({ ...task, shape: 'square', resolution: '1280x720' }), /size of point 2's clip/);
+});
+
+test('the notebook takes what the app sends: every engine\'s model name (capitals too) and every clip size', async () => {
+  const { ENGINES, clipSizes, framesFor } = await import('../src/cloud/ai-clips-rules.js');
+  const kernel = fs.readFileSync(path.join(paths.root, 'src', 'cloud', 'aiclips-kernel.py'), 'utf8');
+  // 20 Oct 2026: the notebook allowed only lower-case names and refused LTX's "ltx2_25_22B_distilled" before any clip.
+  const model = /re\.fullmatch\(r'([^']+)', MODEL\)/.exec(kernel)?.[1];
+  assert.ok(model, 'the notebook checks the model name');
+  for (const e of Object.values(ENGINES)) assert.match(e.model, new RegExp(`^(?:${model})$`), e.model);
+  const sizes = new Set([.../SIZES = \{([^}]*)\}/.exec(kernel)[1].matchAll(/'(\d+x\d+)'/g)].map((m) => m[1]));
+  for (const size of clipSizes()) assert.ok(sizes.has(size), `the notebook takes ${size}`);
+  for (let s = 3; s <= 8; s += 1) assert.ok(framesFor(s) >= 17 && framesFor(s) <= 257 && (framesFor(s) - 1) % 8 === 0, `${s} s`);
+});

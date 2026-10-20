@@ -8,7 +8,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { promptOf, romanisedWords, silenceFilter, soundArgs, transcribeOnKaggle } from '../src/cloud/asr-kaggle.js';
+import { gapCode, kernelCode, promptOf, romanisedWords, silenceFilter, soundArgs, transcribeOnKaggle } from '../src/cloud/asr-kaggle.js';
+import { spawnSync } from 'node:child_process';
+import { facePython } from '../src/media/take-face.js';
 import { cleanupKaggle } from '../src/cloud/kaggle-cleanup.js';
 import { AppError, IntegrationError } from '../src/core/errors.js';
 import { ffmpeg, ffmpegVersion } from '../src/media/ffmpeg.js';
@@ -219,4 +221,47 @@ test('transcribeOnKaggle: a notebook Kaggle refused leaves nothing to check late
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// A Python with numpy to run the kernel's own Python: ASM_TEST_PYTHON, or this PC's covers' MediaPipe one (named in
+// the live data folder, which the tests do not read), else these tests are skipped.
+const LIVE_TOOLS = path.join(process.env.USERPROFILE ?? '', 'Documents', 'AI-PopUp-work', 'venv-mp', 'Scripts', 'python.exe');
+const PY = [process.env.ASM_TEST_PYTHON, facePython(), LIVE_TOOLS].find((p) => p && fs.existsSync(p)) ?? null;
+
+test('the transcription kernel is valid Python, whatever the script holds', { skip: !PY && 'no local Python' }, () => {
+  const r = spawnSync(PY, ['-c', 'import ast, sys; ast.parse(sys.stdin.read())'], { input: kernelCode('Namaste "doston", it\'s ${x} \n the script'), encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+});
+
+test('fill_gaps: speech Whisper jumped over is heard again (without the prompt if need be); a pause with a cough is not', { skip: !PY && 'no local Python with numpy' }, () => {
+  const script = `
+import json
+import numpy as np
+${gapCode()}
+sr = 16000
+t = np.arange(20 * sr) / sr
+speech = 0.3 * np.sin(2 * np.pi * 180 * t) * (0.6 + 0.4 * np.sin(2 * np.pi * 3 * t))
+audio = np.where((t >= 14.9) & (t < 17.1), 0.001 * np.sin(2 * np.pi * 50 * t), speech).astype('float32')
+audio[int(15.8 * sr):int(15.95 * sr)] = 0.4
+calls = []
+def hear(part, lang, prompt):
+    calls.append({'len': round(len(part) / sr, 2), 'prompt': prompt})
+    if len(part) > 15 * sr:
+        return [{'w': 'a', 's': 0.3, 'e': 4.8, 'p': 0.9}, {'w': 'b', 's': 12.2, 'e': 14.8, 'p': 0.9}, {'w': 'c', 's': 17.2, 'e': 19.8, 'p': 0.9}], []
+    if prompt:
+        return [], []
+    d = len(part) / sr
+    return [{'w': 'edge', 's': 0.0, 'e': 0.15, 'p': 0.5}] + [{'w': 'r%d' % i, 's': 0.4 + i, 'e': 0.9 + i, 'p': 0.8} for i in range(int(d) - 1)], []
+first, _ = hear(audio, 'hi', 'script')
+calls.clear()
+words, added = fill_gaps(audio, first, 'hi', 'script', hear)
+print(json.dumps({'words': words, 'added': added, 'calls': calls}))
+`;
+  const r = spawnSync(PY, ['-'], { input: script, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const out = JSON.parse(r.stdout);
+  assert.equal(out.added, 6);
+  assert.deepEqual(out.words.map((w) => w.w), ['a', 'r0', 'r1', 'r2', 'r3', 'r4', 'r5', 'b', 'c'], 'only words inside the 4.8–12.2 s gap; the edge word left out');
+  assert.ok(Math.abs(out.words[1].s - 5.0) < 0.01, 'times moved back onto the take');
+  assert.deepEqual(out.calls, [{ len: 7.8, prompt: 'script' }, { len: 7.8, prompt: null }], 'the pause with a cough at 14.8–17.2 s is not heard again');
 });

@@ -225,12 +225,21 @@ export function ruleChoice(ctx, opts) {
     const quote = checkChoice({ kind: 'quote', by: 'rules', sourceId: p.sourceId, quote: line, why: `${publisher} says it, word for word.` }, ctx, opts);
     if (quote.ok) return quote.choice;
   }
+  return bigFigure(ctx, opts) ?? face(ctx, 'Your words carry this point.');
+}
+
+/** A big-value card of the one sourced figure a point says, or null. */
+function bigFigure(ctx, opts) {
   const figures = numbersIn(ctx.scene.narration).filter((n) => n.text.length <= 24 && !unsupportedFacts([n.text], ctx.allowed.replace(ctx.scene.narration, '')).length);
-  if (figures.length === 1) {
-    const c = checkChoice({ kind: 'big', by: 'rules', show: 'half', motion: { value: figures[0].text }, why: `One sourced figure, said big: ${figures[0].text}.` }, ctx, opts);
-    if (c.ok) return c.choice;
-  }
-  return face(ctx, 'Your words carry this point.');
+  if (figures.length !== 1) return null;
+  const c = checkChoice({ kind: 'big', by: 'rules', show: 'half', motion: { value: figures[0].text }, why: `One sourced figure, said big: ${figures[0].text}.` }, ctx, opts);
+  return c.ok ? c.choice : null;
+}
+
+/** For a point whose page and quote cannot be shown: the big-value card of its one sourced figure, or null. */
+export function figureChoice(pkg, evidenceById, sceneId) {
+  const ctx = pointContexts(pkg, evidenceById).find((c) => c.scene.id === sceneId);
+  return ctx ? bigFigure(ctx, { pkg, evidenceById }) : null;
 }
 
 const SHAPES = [
@@ -241,13 +250,27 @@ const SHAPES = [
   'end: {"question":"≤90, one *word* may be starred","cta":"≤40","word":"…"}',
 ];
 
+/**
+ * The clip on top, his face below (Setup or this video, "clipTop"): he wants a scene over every point after the hook,
+ * a few of them full screen (his direction, 20 Oct 2026), so the catalog keeps his face alone for the hook and the
+ * shortest points only.
+ */
+const CLIP_TOP_RULES = [
+  'LAYOUT: on a half screen the scene plays on the TOP half and his face below it. The creator wants a scene on top for every point after the hook; his face alone only for point 1 and points under about 2 seconds.',
+  '- An opinion point gets a card made of his own words (access, rules or big), or a source\'s page or quote when one says it. The closing question gets the end card.',
+  '- "full" for the one or two strongest visuals (never the hook).',
+];
+
 /** The storyboard prompt: the catalog and its rules, then the points and the sources (untrusted). */
-export function storyPrompts({ settings, pkg, contexts, evidenceById, preferences = [] }) {
+export function storyPrompts({ settings, pkg, contexts, evidenceById, preferences = [], splitOrder = 'faceTop' }) {
+  const clipTop = splitOrder === 'clipTop';
   const system = [
     `You plan the storyboard of a short vertical video (YouTube Shorts, Instagram and Facebook Reels) for "${settings.brand.name}". The creator records himself talking to the camera. For each point of his script you choose what the screen shows while he says it, from a FIXED catalog. You never change what he says and you never add a fact: every number, date, name and quote on screen is already in his narration or copied word for word from the numbered sources.`,
     UNTRUSTED_RULE,
     'CATALOG (kind: when to use it)',
-    '- face: his face only. Always point 1 (the hook) and points of his own opinion or the closing ask; any point under about 2 seconds.',
+    clipTop
+      ? '- face: his face only. Point 1 (the hook) and any point under about 2 seconds.'
+      : '- face: his face only. Always point 1 (the hook) and points of his own opinion or the closing ask; any point under about 2 seconds.',
     '- page: the real source web page; the camera moves to the lines that prove what he says and they are highlighted as he says them. Use it when the point\'s fact is written on a source page. Give "sourceId" and 1–3 "lines", each copied EXACTLY from that source\'s TEXT (3–25 words, same words, same order), each with an optional "word" he says when it should light up. Optional "stamp" {"text" ≤ 28 letters made only of words he says or the source uses, "kind": ok|no|warn} after the highlight; optional "typing" (text the source says was typed into a form, copied exactly; it is re-created on a screenshot, never sent) and "click" (the label of the button pressed).',
     `- quote: a quote card — one whole sentence of a source (or most of it) copied exactly (≤ ${QUOTE_MAX} letters, a question keeps its "?") in "quote", with "sourceId". Use it when the proving line is in a long article or the page may not open (paywall).`,
     '- big, rules, timeline, access, end: motion cards. Put the card in "motion" with exactly these fields:',
@@ -256,8 +279,9 @@ export function storyPrompts({ settings, pkg, contexts, evidenceById, preference
     'RULES',
     '- Exactly one entry per point, in the given order, with its "sceneId". "why": one short plain sentence for the creator.',
     '- "word" fields are words he SAYS in that point (copied from its narration). Leave a word out rather than guess.',
-    '- "show": "half" (his face on top, the scene below; the default) or "full" (the scene over his face while his voice goes on) — full for at most a third of the points.',
-    '- Prefer the real page when a source holds the point\'s fact; never use the same motion card kind twice in a row; most opinion points stay on his face. Never put an email address, a phone number or a private person\'s details on screen.',
+    `- "show": "half" (${clipTop ? 'the scene on top, his face below' : 'his face on top, the scene below'}; the default) or "full" (the scene over his face while his voice goes on) — full for at most a third of the points.`,
+    `- Prefer the real page when a source holds the point's fact; never use the same motion card kind twice in a row;${clipTop ? '' : ' most opinion points stay on his face.'} Never put an email address, a phone number or a private person's details on screen.`,
+    ...(clipTop ? CLIP_TOP_RULES : []),
     ...(preferences.length ? ['THE CREATOR\'S STANDING PREFERENCES (from his earlier decisions; follow them)', ...preferences.map((p) => `- ${p}`)] : []),
   ].join('\n');
   const points = contexts.map((c) => [
@@ -273,36 +297,74 @@ export function storyPrompts({ settings, pkg, contexts, evidenceById, preference
   return { system, user };
 }
 
+// What the AI is told about a point whose answer failed a check, for its second try (no more than this per point).
+const ISSUES_MAX = 300;
+
+/** The second-try request: the points whose answer failed, what failed, and to answer for those points only. */
+export function repairPrompt(failed) {
+  return [
+    'SECOND TRY. Your answer for these points failed the app\'s checks. Answer again for ONLY these points (same sceneId): fix what failed, or choose another kind from the catalog that fits the point.',
+    ...failed.map((f) => `- POINT ${f.ctx.index + 1} sceneId=${f.ctx.scene.id}: ${f.raw ? `your ${f.raw.kind} failed: ${truncate(f.issues.join('; '), ISSUES_MAX)}` : 'you gave no entry'}`),
+  ].join('\n');
+}
+
+/** One point's answer checked: { ctx, choice } when it passes, else { ctx, raw, issues } (raw null: no answer). */
+function lookAt(ctx, raw, opts) {
+  if (!raw) return { ctx, raw: null, issues: [] };
+  const checked = checkChoice({ ...raw, by: 'ai' }, ctx, opts);
+  return checked.ok ? { ctx, choice: checked.choice } : { ctx, raw, issues: checked.issues };
+}
+
 /**
- * The storyboard of a script: { scenes: [choice], by, usd, aiError }. `call` is structuredCall (with
- * the AI Edit settings), or null for the rules alone; when it fails the whole storyboard is
- * rule-based, and when one point's choice fails a check that point alone gets the rule-based choice
- * (the reason is in its notes).
+ * The storyboard of a script: { scenes: [choice], by, usd, aiError, retried }. `call` is structuredCall
+ * (with the AI Edit settings), or null for the rules alone; when it fails the whole storyboard is
+ * rule-based. The points whose answer failed a check (a quote too long, a card without its question)
+ * get one second try, told what failed; a point that fails again gets the rule-based choice (the
+ * reasons are in its notes). `splitOrder`: the half screen's order in this video (the prompt follows it).
  */
-export async function planStoryboard({ pkg, evidence, call, preferences = [], settings, log = () => {} }) {
+export async function planStoryboard({ pkg, evidence, call, preferences = [], settings, splitOrder = 'faceTop', log = () => {} }) {
   const evidenceById = Object.fromEntries((evidence ?? []).map((e) => [e.id, e]));
   const contexts = pointContexts(pkg, evidenceById);
   const opts = { pkg, evidenceById };
   let ai = null;
   let aiError = null;
+  let usd = 0;
+  let prompts = null;
   if (call) {
     try {
-      const { system, user } = storyPrompts({ settings, pkg, contexts, evidenceById, preferences });
-      ai = await call({ task: 'storyboard', system, user, schema: storyAiSchema, schemaName: 'storyboard.v1' });
+      prompts = storyPrompts({ settings, pkg, contexts, evidenceById, preferences, splitOrder });
+      ai = await call({ task: 'storyboard', system: prompts.system, user: prompts.user, schema: storyAiSchema, schemaName: 'storyboard.v1' });
+      usd += ai.usd ?? 0;
     } catch (err) {
       aiError = err.message;
       log(`storyboard AI unavailable (${err.message}): the rule-based storyboard is used`, null, 'warn');
     }
   }
   const given = new Map((ai?.data.scenes ?? []).map((s) => [s.sceneId, s]));
-  const scenes = contexts.map((ctx) => {
-    if (ownFootage(ctx.scene)) return { ...face(ctx, 'Your own recording plays here.'), keep: true };
-    const raw = given.get(ctx.scene.id);
-    if (!raw) return { ...ruleChoice(ctx, opts), notes: ai ? ['the AI gave nothing for this point'] : [] };
-    const checked = checkChoice({ ...raw, by: 'ai' }, ctx, opts);
-    if (checked.ok) return checked.choice;
-    const fallback = ruleChoice(ctx, opts);
-    return { ...fallback, notes: [`the AI's ${raw.kind} was not used: ${checked.issues.join('; ')}`, ...fallback.notes] };
+  const looks = contexts.map((ctx) => (ownFootage(ctx.scene) ? { ctx, own: true } : lookAt(ctx, given.get(ctx.scene.id), opts)));
+  const failed = ai ? looks.filter((l) => !l.own && !l.choice) : [];
+  let again = new Map();
+  if (failed.length) {
+    try {
+      const second = await call({ task: 'storyboard', system: prompts.system, user: `${prompts.user}\n\n${repairPrompt(failed)}`, schema: storyAiSchema, schemaName: 'storyboard.v1' });
+      usd += second.usd ?? 0;
+      const asked = new Set(failed.map((f) => f.ctx.scene.id));
+      again = new Map(second.data.scenes.filter((s) => asked.has(s.sceneId)).map((s) => [s.sceneId, s]));
+      log(`storyboard: a second try for ${failed.length} point(s), ${again.size} answered`);
+    } catch (err) {
+      log(`storyboard: no second try (${err.message}): the rule-based choice for ${failed.length} point(s)`, null, 'warn');
+    }
+  }
+  const scenes = looks.map((l) => {
+    if (l.own) return { ...face(l.ctx, 'Your own recording plays here.'), keep: true };
+    if (l.choice) return l.choice;
+    const fallback = ruleChoice(l.ctx, opts);
+    if (!ai) return { ...fallback, notes: [] };
+    const firstNote = l.raw ? `the AI's ${l.raw.kind} was not used: ${l.issues.join('; ')}` : 'the AI gave nothing for this point';
+    const retry = again.has(l.ctx.scene.id) ? lookAt(l.ctx, again.get(l.ctx.scene.id), opts) : null;
+    if (retry?.choice) return { ...retry.choice, notes: [...retry.choice.notes, `on the second try (${firstNote})`] };
+    const retryNote = retry?.raw ? [`the AI's ${retry.raw.kind} was not used on the second try: ${retry.issues.join('; ')}`] : [];
+    return { ...fallback, notes: [firstNote, ...retryNote, ...fallback.notes] };
   });
-  return { scenes, by: ai ? `ai:${ai.provider}/${ai.model}` : 'rules', usd: ai?.usd ?? 0, aiError };
+  return { scenes, by: ai ? `ai:${ai.provider}/${ai.model}` : 'rules', usd, aiError, retried: failed.length };
 }

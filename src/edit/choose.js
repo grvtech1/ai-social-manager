@@ -4,6 +4,7 @@
 // tellings are left out with a reason (a retake not used, a false start); his slips and the sentences he added are cut
 // out of the pieces. Pure: words in, a plan out. The sound decides the exact cut points later (cut.js).
 import { findTellings } from './align.js';
+import { tokenSim } from './tokens.js';
 
 // Fillers and restarts he says (Hinglish and English), as normalised tokens.
 export const FILLERS = new Set(['um', 'umm', 'uh', 'uhh', 'hmm', 'aa', 'aaa', 'ah', 'eh', 'matlab', 'basically', 'sorry', 'wait', 'dobara', 'retake', 'phirse', 'chalo', 'haan', 'acha', 'achha', 'ok', 'okay']);
@@ -11,6 +12,44 @@ export const FILLERS = new Set(['um', 'umm', 'uh', 'uhh', 'hmm', 'aa', 'aaa', 'a
 const ELIGIBLE = 0.6; // a telling holding less of the line is not used
 const MERGE_GAP = 3.0; // s: two lines this close in one take, in order, stay one piece
 const FALSE_START_WINDOW = 8; // s: a partial telling this soon before a fuller one is a false start
+// A line said in his own order ("abhi official pricing features" for "Pricing aur features abhi official", 20 Oct 2026):
+// the in-order match misses the words he moved. When no telling holds enough of the line in order, a telling's stretch
+// (OTHER_ORDER_WORDS either side, within OTHER_ORDER_SECONDS) is matched in any order; this much of the line makes it usable.
+const OTHER_ORDER = 0.65;
+const OTHER_ORDER_WORDS = 3;
+const OTHER_ORDER_SECONDS = 1.5;
+const SAME_WORD = 0.6;
+
+/**
+ * A telling matched again in any order (see OTHER_ORDER): with enough of the line it is usable, all of its words his
+ * (nothing inside it is cut as a slip: his own order is not a slip); else the telling as it was.
+ */
+function inOtherOrder(t, line, words) {
+  let from = t.i0;
+  let to = t.i1;
+  while (from > 0 && t.i0 - from < OTHER_ORDER_WORDS && t.start - words[from - 1].e <= OTHER_ORDER_SECONDS) from -= 1;
+  while (to < words.length - 1 && to - t.i1 < OTHER_ORDER_WORDS && words[to + 1].s - t.end <= OTHER_ORDER_SECONDS) to += 1;
+  const free = new Set(Array.from({ length: to - from + 1 }, (_, k) => from + k));
+  const pairs = [];
+  let sum = 0;
+  line.tokens.forEach((tok, l) => {
+    let bestW = -1;
+    let bestSim = 0;
+    for (const w of free) {
+      const sim = tokenSim(tok, words[w].t);
+      if (sim > bestSim) [bestW, bestSim] = [w, sim];
+    }
+    if (bestSim < SAME_WORD) return;
+    free.delete(bestW);
+    pairs.push([l, bestW]);
+    sum += bestSim;
+  });
+  if (!pairs.length || sum / line.tokens.length < OTHER_ORDER) return t;
+  const ix = pairs.map(([, w]) => w);
+  const i0 = Math.min(...ix);
+  const i1 = Math.max(...ix);
+  return { ...t, i0, i1, start: words[i0].s, end: words[i1].e, coverage: ELIGIBLE, pairs: [...pairs].sort((a, b) => a[1] - b[1]), inserted: [], misheard: [], reordered: true };
+}
 
 /** A telling's own score, 0–1: how much of the line, whether it ends, how fluent, and a retake's small bonus. */
 function scoreOf(t, line, words) {
@@ -71,7 +110,9 @@ export function chooseStory(lines, takes, { drop = new Set() } = {}) {
       const own = all.filter((t) => t.take === take.id).sort((a, b) => a.start - b.start);
       own.forEach((t, k) => { t.retakeRank = own.length > 1 ? k / (own.length - 1) : 0; });
     }
-    return all.map((t) => ({ ...t, score: scoreOf(t, line, wordsOf.get(t.take)) }));
+    // Nothing in order holds enough of the line: perhaps he said it in his own order.
+    const tellings = all.some((t) => t.coverage >= ELIGIBLE) ? all : all.map((t) => inOtherOrder(t, line, wordsOf.get(t.take)));
+    return tellings.map((t) => ({ ...t, score: scoreOf(t, line, wordsOf.get(t.take)) }));
   });
   const usable = candidates.map((c) => c.filter((t) => t.coverage >= ELIGIBLE));
   const eligible = usable.map((c, i) => (drop.has(lines[i].id) ? [] : c));
@@ -116,7 +157,7 @@ export function chooseStory(lines, takes, { drop = new Set() } = {}) {
       const partial = [...candidates[i]].sort((a, b) => b.coverage - a.coverage).find((c) => c.coverage >= 0.5);
       return { id: line.id, sceneId: line.sceneId, text: line.text, status: 'missing', why: partial ? `only part of it was said (${Math.round(partial.coverage * 100)}%, ${partial.take} at ${partial.start.toFixed(1)} s)` : 'not said in any take' };
     }
-    return { id: line.id, sceneId: line.sceneId, text: line.text, status: 'kept', take: t.take, start: t.start, end: t.end, coverage: t.coverage, why: candidates[i].length > 1 ? `best of ${candidates[i].length} tellings` : 'the only telling' };
+    return { id: line.id, sceneId: line.sceneId, text: line.text, status: 'kept', take: t.take, start: t.start, end: t.end, coverage: t.coverage, why: t.reordered ? 'said in your own order and words' : candidates[i].length > 1 ? `best of ${candidates[i].length} tellings` : 'the only telling' };
   });
   // Left out, with a reason: a partial telling just before a fuller one is a false start; the rest are retakes not used.
   const leftOut = [];

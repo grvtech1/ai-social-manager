@@ -336,7 +336,8 @@
     "gapSeconds": 0.24,
     "pointGapSeconds": 0.3,
     "speed": 1,
-    "pauseScale": 1
+    "pauseScale": 1,
+    "fromRecorder": true
   },
   "presenter": {
     "defaultMode": "none",

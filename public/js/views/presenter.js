@@ -683,11 +683,13 @@ export function openRecorder(item, pkg, refresh) {
         // Markers only when every point was marked (otherwise the app matches your words instead).
         const extra = mode === 'points' && markers.length === points.length - 1 ? { markers: markers.join(',') } : {};
         const a = cam
-          ? await upload(new File([blob], `camera-${item.id}.webm`, { type: 'video/webm' }), 'presenter_video', item.id, true, { ...extra, focus_y: String(GUIDE.faceCentre) },
+          ? await upload(new File([blob], `camera-${item.id}.webm`, { type: 'video/webm' }), 'presenter_video', item.id, true, { ...extra, focus_y: String(GUIDE.faceCentre), via: 'recorder' },
             (f) => { status.textContent = f < 1 ? `Uploading… ${Math.round(f * 100)} % — keep this page open` : 'Uploaded — saving…'; })
           : await upload(new File([blob], `narration-${item.id}.webm`, { type: 'audio/webm' }), 'audio_narration', item.id, true, extra);
         close();
-        toast(a.applied?.waitingFor ? `Saved — waiting for ${a.applied.waitingFor}` : cam ? 'Your camera clip is in — rendering the face-first video now' : 'Your voice is in — rendering now (jump cuts + captions of what you said)');
+        toast(a.applied?.waitingFor ? `Saved — waiting for ${a.applied.waitingFor}`
+          : a.applied?.aiEdit ? 'Your recording is in — AI Edit is cutting it line by line (Kaggle, about 15–20 min), then it renders. Studio → AI Edit shows each step.'
+            : cam ? 'Your camera clip is in — rendering the face-first video now' : 'Your voice is in — rendering now (jump cuts + captions of what you said)');
         await refresh();
       });
     },

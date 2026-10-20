@@ -28,6 +28,7 @@ import { ffmpeg, probe } from '../media/ffmpeg.js';
 import { ASR_SOURCE, TRANSCRIPT_CLOCK, romanisedWords, soundArgs, transcribeOnKaggle } from '../cloud/asr-kaggle.js';
 import { LINES_ENGINE, MAX_STORY_WORDS, decisionsOf, planStoryJoin, storyPlan, undecided } from './story-plan.js';
 import { transcriptShift } from '../edit/levels.js';
+import { UNHEARD_ALERT_SECONDS, unheardSpeech } from '../edit/unheard.js';
 import { settingRulesIn } from '../learning/rules.js';
 import { cleanupKaggle } from '../cloud/kaggle-cleanup.js';
 import { cloudConfigured } from '../cloud/batches.js';
@@ -128,19 +129,46 @@ function saveTranscript(db, take, transcript) {
 }
 
 /**
- * Job 'takes.transcribe': every take of the video without a transcript gets one, and every take its
- * look and sound. `asr`, `hear`, `kaggleClient` are for the tests. Returns { transcribed, where,
- * cleanup, notKept: ["take: why"] }.
+ * His speech that each new transcript has no words for (src/edit/unheard.js), kept with its take for the Takes tab.
+ * Returns [{ take, takeId, seconds }] for the takes with enough of it to look at; a take that cannot be measured is left.
  */
-export async function transcribeTakes({ db, secrets, settings, contentId, log = () => {}, heartbeat = () => {}, kaggleClient = null, asr = transcribeOnKaggle, hear = hearOnPc }) {
+async function markUnheard(db, contentId, ids, { log, measure }) {
+  const found = [];
+  for (const take of takesOf(db, contentId).filter((t) => ids.has(t.id))) {
+    const tr = savedTranscript(take);
+    if (!tr) continue;
+    try {
+      const unheard = await measure(take, tr);
+      setMeta(db, take, { unheard: { ...unheard, at: nowIso() } });
+      if (unheard.seconds < UNHEARD_ALERT_SECONDS) continue;
+      found.push({ take: take.original_name, takeId: take.id, seconds: unheard.seconds });
+      log(`take ${take.original_name}: ${unheard.seconds} s of your speech has no words in its transcript (${unheard.stretches.map((s) => `${s.from}–${s.to} s`).join(', ')}): transcribe it again, or check those lines`, null, 'warn');
+    } catch (err) {
+      log(`take ${take.original_name}: speech without words not measured (${truncate(err.message, 160)})`, null, 'warn');
+    }
+  }
+  return found;
+}
+
+/**
+ * Job 'takes.transcribe': every take of the video without a transcript gets one (and the takes named in `again`, a
+ * new one: an older transcript that missed some of his speech; with `only`, just those takes), and every take its look and sound. `asr`, `hear`,
+ * `kaggleClient`, `measure` are for the tests. Returns { transcribed, where, cleanup, notKept: ["take: why"], unheard: [{ take,
+ * takeId, seconds }] }.
+ */
+export async function transcribeTakes({ db, secrets, settings, contentId, again = [], only = null, log = () => {}, heartbeat = () => {}, kaggleClient = null, asr = transcribeOnKaggle, hear = hearOnPc, measure = unheardSpeech }) {
   const pkg = editablePackage(db, contentId);
   assertDiskSpace(paths.data);
   for (const take of takesOf(db, contentId).filter((t) => !t.meta.takeLook)) {
     setMeta(db, take, { takeLook: await measureTakeLook(take.path) });
     heartbeat();
   }
-  const todo = takesOf(db, contentId).filter((t) => !savedTranscript(t));
-  if (!todo.length) return { transcribed: 0, where: null, cleanup: null, notKept: [] };
+  const redo = new Set(Array.isArray(again) ? again : []);
+  // `only`: these takes and no other (a Studio recording on its own way through AI Edit sends just its own take).
+  const limit = Array.isArray(only) ? new Set(only) : null;
+  const todo = takesOf(db, contentId).filter((t) => (!savedTranscript(t) || redo.has(t.id)) && (!limit || limit.has(t.id)));
+  if (!todo.length) return { transcribed: 0, where: null, cleanup: null, notKept: [], unheard: [] };
+  const ids = new Set(todo.map((t) => t.id));
   const notKept = [];
   const keep = (take, transcript) => {
     const r = transcript.words.length ? saveTranscript(db, take, transcript) : { problem: 'no words were heard' };
@@ -173,18 +201,21 @@ export async function transcribeTakes({ db, secrets, settings, contentId, log = 
       const { results, cleanup } = ran;
       let transcribed = 0;
       for (const take of todo) transcribed += keep(take, { source: ASR_SOURCE, method: 'asr', clock: TRANSCRIPT_CLOCK, words: romanisedWords(results[take.id]) });
-      return { transcribed, where: 'kaggle', cleanup: cleanup ? { allVerified: cleanup.allVerified, pending: cleanup.pending } : null, notKept };
+      const unheard = await markUnheard(db, contentId, ids, { log, measure });
+      return { transcribed, where: 'kaggle', cleanup: cleanup ? { allVerified: cleanup.allVerified, pending: cleanup.pending } : null, notKept, unheard };
     }
   }
   if (overQuota) log(`Kaggle account ${overQuota} has nearly used this week's GPU: the takes are transcribed on this PC with Whisper (weaker on Hinglish). Pick another account for transcriptions in Operations → Costs → Kaggle accounts.`, null, 'warn');
   else log('the cloud is off (Setup → Advanced, Kaggle): the takes are transcribed on this PC with Whisper (weaker on Hinglish)', null, 'warn');
   let transcribed = 0;
-  for (const take of todo) {
+  // A take heard again keeps its Kaggle transcript rather than get this PC's weaker one.
+  for (const take of todo.filter((t) => !savedTranscript(t))) {
     const heard = await hear({ take, pkg, settings, log });
     heartbeat();
     transcribed += keep(take, { source: truncate(heard?.engine ?? 'this PC (Whisper)', 120), method: 'asr', ...(heard?.clock ? { clock: heard.clock } : {}), words: heard?.words ?? [] });
   }
-  return { transcribed, where: 'pc', cleanup: null, notKept };
+  const unheard = await markUnheard(db, contentId, ids, { log, measure });
+  return { transcribed, where: 'pc', cleanup: null, notKept, unheard };
 }
 
 // The longest a take's face scan reads, and how long it may run: a take's own length (20 minutes at most).

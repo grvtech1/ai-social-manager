@@ -49,7 +49,14 @@ export const NOTEBOOK_SAYS = Object.freeze({
   setup_requirements: 'the WanGP requirements could not be installed',
   setup_model: 'this WanGP version does not know the model',
 });
-const SIZES = Object.freeze({ portrait: new Set(['480x832', '720x1280']), landscape: new Set(['832x480', '1280x720']) });
+// 'landscape' stays for runs saved before square clips (20 Oct 2026); new half-screen clips are square.
+const SIZES = Object.freeze({ portrait: new Set(['480x832', '720x1280']), landscape: new Set(['832x480', '1280x720']), square: new Set(['640x640', '960x960']) });
+/** Every clip size this app may ask for (the notebook takes exactly these: src/cloud/aiclips-kernel.py SIZES). */
+export const clipSizes = () => Object.values(SIZES).flatMap((set) => [...set]);
+// A half-screen window is about square (1080 × 1100 with the usual presenter height), so its clip is made square: it
+// fills the window instead of a 16:9 strip over a blurred fill. The same pixels as the 16:9 size of that class, so the
+// same GPU time; sides in 64s (LTX keeps sizes in 64s).
+const SQUARE_OF = Object.freeze({ '832x480': '640x640', '1280x720': '960x960' });
 const SCENE_ID = /^[a-z0-9-]{1,12}$/;
 /** Installing WanGP (~7 min) and the first clip's model download (~6 min), before any clip is made. */
 export const SETUP_MINUTES = 14;
@@ -64,6 +71,7 @@ const CLIP_LABEL = Object.freeze({ stock: 'stock', recording: 'screen recording'
 const FRAMING = Object.freeze({
   portrait: 'Vertical 9:16 frame with the subject large and centred.',
   landscape: 'Wide 16:9 frame with the main subject large and centred, as it plays in a smaller window.',
+  square: 'Square 1:1 frame with the main subject large and centred, filling the frame, as it plays in half of a vertical screen.',
 });
 const LOOK = 'One continuous shot at eye level, 50 mm lens look, shallow depth of field, one slow push-in. Photorealistic, soft natural light, true-to-life colours, real skin and material textures. Every object keeps its shape and count, and motion is unhurried and physically correct.';
 const SAFE = 'Screens face away from the camera or stay softly out of focus, and anyone in the shot is an ordinary person seen from behind or only as hands.';
@@ -128,11 +136,11 @@ export function checkedTask(t) {
 /** The prompt the open model gets: his shot, then the frame, the look and what keeps it safe. */
 export const clipPrompt = (shot, shape) => `${shot} ${FRAMING[shape] ?? FRAMING.portrait} ${LOOK} ${SAFE}`;
 
-/** A point's clip: its shape (where it plays), size, length and frames. */
+/** A point's clip: its shape (where it plays: full screen, or the half-screen window, square), size, length and frames. */
 export function clipPlan({ scene, pkg, settings }) {
-  const shape = clipShape(scene, pkg);
+  const shape = clipShape(scene, pkg) === 'portrait' ? 'portrait' : 'square';
   const seconds = clipSeconds(scene);
-  return { shape, resolution: shape === 'portrait' ? settings.aiClips.portraitSize : settings.aiClips.landscapeSize, seconds, frames: framesFor(seconds) };
+  return { shape, resolution: shape === 'portrait' ? settings.aiClips.portraitSize : SQUARE_OF[settings.aiClips.landscapeSize] ?? '960x960', seconds, frames: framesFor(seconds) };
 }
 
 /** One clip to make: the point, his shot, the prompt and the plan. */

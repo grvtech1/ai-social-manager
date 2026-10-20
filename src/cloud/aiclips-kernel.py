@@ -16,7 +16,7 @@ W = '/kaggle/working'
 INPUT = os.environ.get('ASM_KAGGLE_INPUT', '/kaggle/input')
 WANGP = '/tmp/Wan2GP'
 REPO = 'https://github.com/deepbeepmeep/Wan2GP.git'
-SIZES = {'480x832', '720x1280', '832x480', '1280x720'}
+SIZES = {'480x832', '720x1280', '832x480', '1280x720', '640x640', '960x960'}
 T0 = time.time()
 
 
@@ -69,7 +69,8 @@ if not JOB:
     stop('setup_job')
 MODEL = str(JOB.get('model', ''))
 COMMIT = str(JOB.get('wangpCommit', ''))
-if not re.fullmatch(r'[a-z0-9_.-]{1,80}', MODEL) or not re.fullmatch(r'[0-9a-f]{40}', COMMIT):
+# WanGP's model names carry capitals (ltx2_25_22B_distilled): letters of both cases, digits, _ . -
+if not re.fullmatch(r'[A-Za-z0-9_.-]{1,80}', MODEL) or not re.fullmatch(r'[0-9a-f]{40}', COMMIT):
     stop('setup_version')
 RESULTS['model'] = MODEL
 try:

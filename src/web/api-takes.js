@@ -32,8 +32,18 @@ const takeView = (t) => {
     seconds: t.meta.takeLook?.seconds ?? null, clipped: Boolean(t.meta.takeLook?.clipped), measured: Boolean(t.meta.takeLook),
     transcript: tr ? { words: tr.words.length, source: tr.provenance.source, text: tr.text.slice(0, 400) } : null,
     exclude: t.meta.exclude ?? [],
+    // His speech the transcript has no words for (src/edit/unheard.js): worth transcribing again.
+    unheard: tr && t.meta.unheard?.seconds ? { seconds: t.meta.unheard.seconds, stretches: (t.meta.unheard.stretches ?? []).slice(0, 8) } : null,
   };
 };
+
+/** The takes named in a request's `again` that are this video's takes (others are refused). */
+export function againIds(body, takes) {
+  const asked = body?.again;
+  if (asked === undefined) return [];
+  if (!Array.isArray(asked) || asked.length > 30 || asked.some((x) => typeof x !== 'string' || !takes.some((t) => t.id === x))) throw invalid('Name takes of this video to transcribe again');
+  return [...new Set(asked)];
+}
 
 /** A point of the plan with one of its attempts (the chosen one or an alternative) made the chosen one. */
 export function switchAttempt(point, use) {
@@ -100,7 +110,7 @@ export function registerTakes(router, ctx) {
     const pkg = version.package;
     const presenter = pkg.presenter?.assetId ? db.get('SELECT id, meta_json FROM assets WHERE id = ?', pkg.presenter.assetId) : null;
     const joined = presenter ? parseJson(presenter.meta_json, {}).joinedFrom ?? null : null;
-    const jobs = Object.fromEntries(['takes.transcribe', 'takes.plan', 'takes.join', 'takes.face'].map((t) => {
+    const jobs = Object.fromEntries(['takes.from_recording', 'takes.transcribe', 'takes.plan', 'takes.join', 'takes.face'].map((t) => {
       const j = jobOf(t, id);
       return [t.slice(6), j ? { status: j.status, error: j.last_error, result: parseJson(j.result_json, null), at: j.finished_at ?? j.created_at } : null];
     }));
@@ -120,10 +130,13 @@ export function registerTakes(router, ctx) {
 
   // One job of each kind at a time per video: a second click while one runs returns the same job.
   for (const [route, type] of [['transcribe', 'takes.transcribe'], ['plan', 'takes.plan'], ['join', 'takes.join']]) {
-    router.post(`/api/content/:id/takes/${route}`, (req, res, { id }) => {
+    router.post(`/api/content/:id/takes/${route}`, async (req, res, { id }) => {
       editablePackage(db, id);
-      if (type !== 'takes.join' && !takesOf(db, id).length) throw invalid('Upload your takes first');
-      ok(res, enqueue(db, { type, payload: { contentId: id }, idempotencyKey: `${type}:${id}`, allowRepeat: true, maxAttempts: 1 }), 202);
+      const takes = takesOf(db, id);
+      if (type !== 'takes.join' && !takes.length) throw invalid('Upload your takes first');
+      // "Transcribe again": named takes of this video get a new transcript (an older one missed some of his speech).
+      const again = type === 'takes.transcribe' ? againIds(await readJson(req, 16 * 1024), takes) : [];
+      ok(res, enqueue(db, { type, payload: { contentId: id, ...(again.length ? { again } : {}) }, idempotencyKey: `${type}:${id}`, allowRepeat: true, maxAttempts: 1 }), 202);
     });
   }
 

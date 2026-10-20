@@ -5,8 +5,9 @@
 
 import { normalise } from '../learning/decode.js';
 
-// The same short word written two ways (the script's spelling first): "wo" / "woh" (वो, वह), "ye" / "yeh".
-const SAME = Object.freeze({ woh: 'wo', voh: 'wo', yeh: 'ye', yah: 'ye' });
+// The same short word written two ways (the script's spelling first): "wo" / "woh" (वो, वह), "ye" / "yeh"; and the
+// pairs he says for each other ("hai" for "hain", "me" for "mein").
+const SAME = Object.freeze({ woh: 'wo', voh: 'wo', yeh: 'ye', yah: 'ye', hain: 'hai', me: 'mein' });
 // Numbers said in Hindi: a digit in the script and its word in a transcript ("2 mahine", heard "do maheene").
 const NUMBER_WORDS = Object.freeze({
   ek: '1', do: '2', teen: '3', tin: '3', char: '4', chaar: '4', paanch: '5', panch: '5', chhe: '6', chah: '6', chhah: '6', saat: '7', sat: '7',
@@ -20,22 +21,34 @@ export function tokensOf(text) {
 }
 
 /**
- * Long vowels and doubled letters folded, and the letters Hinglish writes two ways made one: "jhoothi" -> "jhuthi",
- * "accha" -> "acha", "wo" (script) = "vo" (romanised वो), "zyada" = "jyada".
+ * An English word as a Hindi-mode transcript spells it, the way it sounds (20 Oct 2026: "features" came back
+ * "pheechars", "comment" "kament", "official" "aaphishli", and those lines were taken for unsaid): -tion/-sion is
+ * "shan", -ture is "char", "ea" is a long i, ci/ti before a vowel is "sh", c before e/i/y is s, any other c is k (the
+ * romanised Hindi side writes ch, kept). Both sides go through it, so a Hindi word stays itself.
  */
-function fold(t) {
-  return t.replace(/aa/g, 'a').replace(/ee/g, 'i').replace(/oo/g, 'u').replace(/ou/g, 'u').replace(/w/g, 'v').replace(/z/g, 'j').replace(/ph/g, 'f')
-    .replace(/([a-z])\1+/g, '$1');
+function asSaid(t) {
+  return t.replace(/[ts]ion(s?)$/, 'shan$1').replace(/ture/g, 'char').replace(/ea/g, 'i').replace(/[ct]i(?=[aou])/g, 'sh')
+    .replace(/ck/g, 'k').replace(/c(?=[eiy])/g, 's').replace(/c(?!h)/g, 'k');
 }
 
 /**
- * The sound skeleton of a word: its first letter, then its consonants, with the letters Hinglish spells two ways
- * made one (ph/f, z/j, w/v, q/k, sh/s, chh/ch/c) and aspiration dropped (kh/k, th/t, bh/b ...).
+ * Long vowels and doubled letters folded, and the letters Hinglish writes two ways made one: "jhoothi" -> "jhuthi",
+ * "accha" -> "acha", "wo" (script) = "vo" (romanised वो), "zyada" = "jyada"; English spelled as it sounds (asSaid).
+ */
+function fold(t) {
+  return asSaid(t.replace(/aa/g, 'a').replace(/ee/g, 'i').replace(/oo/g, 'u').replace(/ou/g, 'u').replace(/ow(?![aeiou])/g, 'o').replace(/w/g, 'v').replace(/z/g, 'j').replace(/ph/g, 'f')
+    .replace(/([a-z])\1+/g, '$1'));
+}
+
+/**
+ * The sound skeleton of a word: its first sound (any vowel the same: "event" and "ivent", "official" and "aphishal"),
+ * then its consonants, with the letters Hinglish spells two ways made one (ph/f, z/j, w/v, q/k, sh/s, chh/ch/c) and
+ * aspiration dropped (kh/k, th/t, bh/b ...).
  */
 export function skeleton(t) {
   const s = fold(t).replace(/chh|ch/g, 'c').replace(/ph/g, 'f').replace(/sh/g, 's').replace(/z/g, 'j').replace(/w/g, 'v').replace(/q/g, 'k').replace(/ck/g, 'k')
     .replace(/([bcdgjkpt])h/g, '$1');
-  return s[0] + s.slice(1).replace(/[aeiouy]/g, '');
+  return (/[aeiou]/.test(s[0]) ? 'a' : s[0]) + s.slice(1).replace(/[aeiouy]/g, '');
 }
 
 function levenshtein(a, b) {
@@ -83,6 +96,8 @@ function measureSim(a, b) {
   const kb = skeleton(b);
   const ratio = fa.length / fb.length;
   if (ka === kb && ratio > 0.6 && ratio < 1.67) return 0.85;
+  // An English plural said as its singular ("creators", heard "krietar").
+  if (ka.length >= 4 && (ka === `${kb}s` || kb === `${ka}s`)) return 0.8;
   const sim = 1 - levenshtein(fa, fb) / Math.max(fa.length, fb.length);
   return sim >= 0.75 ? Math.round(sim * 0.9 * 100) / 100 : 0;
 }

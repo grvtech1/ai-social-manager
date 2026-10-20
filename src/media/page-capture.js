@@ -32,9 +32,23 @@ const MAX_BUTTONS = 200;
 const MAX_BOXES = 2000; // blocks, photos and fields kept per capture
 const FIELD_KINDS = new Set(['input', 'textarea', 'select']);
 const LOCAL_SUFFIX = /(^|\.)(localhost|local|internal|lan|home\.arpa)$/;
-// What a page shows instead of itself when it keeps automated browsers out.
-const BOT_WALL = /(captcha|verify you are (a )?human|are you a robot|access denied|request blocked|attention required|unusual traffic|enable javascript and cookies to continue)/i;
+// What a page shows instead of itself when it keeps automated browsers out (20 Oct 2026: Ars Technica answered
+// "Human Verification … Let's confirm you are human … verifies that you are not a bot" in 30 words, and was kept).
+const BOT_WALL = /(captcha|human verification|(verify|confirm) (that )?you('re| are) (a )?human|are you (a )?(robot|human)|you('re| are) not a (ro)?bot|complete the security check|performing security verification|checking (your browser|if the site connection is secure)|just a moment\.\.\.|access denied|you have been blocked|request blocked|attention required|unusual traffic|enable javascript and cookies to continue|press (and|&) hold)/i;
+// A bot wall is a short page; the region of a real article holds far more words than this.
+const BOT_WALL_WORDS = 80;
 const RIGHTS_NOTE = 'Screenshot of a public web page, shown briefly as a cited source (news reporting and commentary). The source is named on screen and linked in the description.';
+
+/**
+ * True when a capture is a bot check or a block page instead of the page itself: few words, and its title or
+ * words say so. `words` as a capture keeps them ([text, …] each) or as { text }.
+ */
+export function isBotWall(capture) {
+  const { title = '', words = [] } = capture ?? {};
+  if (!Array.isArray(words) || words.length >= BOT_WALL_WORDS) return false;
+  const text = words.map((w) => (Array.isArray(w) ? w[0] : w?.text) ?? '').join(' ');
+  return BOT_WALL.test(String(title ?? '')) || BOT_WALL.test(text);
+}
 
 /** Whether the capture lets a request from the page through: 'continue' or 'block'. */
 export function requestVerdict(url) {
@@ -372,8 +386,7 @@ export async function capturePage({ url, out, top = null, height = CAPTURE_HEIGH
     if (pinned) log(`page capture: ${pinned} element(s) pinned while scrolling were hidden`);
     const raw = await evaluate(send, collectPage, { y0: region.y0, height: region.height, width, maxWords: MAX_WORDS });
     if (!allowFile) await verifyUrl(raw.finalUrl);
-    const text = raw.words.map((w) => w[0]).join(' ');
-    if (raw.words.length < 30 && (BOT_WALL.test(raw.title) || BOT_WALL.test(text))) {
+    if (isBotWall({ title: raw.title, words: raw.words })) {
       throw new AppError('capture_blocked', 'This site does not let automated browsers in', { status: 422, hint: 'Use another source for this fact, or take a screenshot yourself and upload it.' });
     }
     const shot = await send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: region.y0, width, height: region.height, scale: 1 }, captureBeyondViewport: true, fromSurface: true });

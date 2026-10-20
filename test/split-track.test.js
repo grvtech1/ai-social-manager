@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ffmpeg, ffmpegVersion, probe } from '../src/media/ffmpeg.js';
-import { encodeGapClip, encodeStockClip, jumpZoom, stackSplit } from '../src/media/split.js';
+import { aiFill, encodeGapClip, encodeStockClip, jumpZoom, stackSplit } from '../src/media/split.js';
 
 async function lumaAt(file, t, x, y) {
   const raw = path.join(path.dirname(file), `px-${t}.raw`);
@@ -70,4 +70,28 @@ test('the punch-in zooms around the face, which stays in place and only grows', 
   assert.ok(Math.abs(before.x - w / 2) < 1.5 && Math.abs(before.y - faceY) < 1.5, `unzoomed face at ${before.x},${before.y}`);
   assert.ok(Math.abs(punched.x - w / 2) < 2 && Math.abs(punched.y - faceY) < 2, `the punched-in face moved to ${punched.x},${punched.y}`);
   assert.ok(punched.area > before.area * 1.15, 'and is bigger');
+});
+
+test('an AI clip a little shorter than its point plays slower to fill it (no jump back to its start); a much shorter one loops', { skip: !ffmpegVersion() && 'FFmpeg not installed' }, async () => {
+  assert.deepEqual(aiFill(8, 6), { slow: 1 });
+  assert.ok(Math.abs(aiFill(8, 12).slow - 1.515) < 0.002, 'half as long again: 1.5 times slower, with 1 % over');
+  assert.deepEqual(aiFill(8, 13.5), { loop: true });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-aifill-'));
+  try {
+    const frame = { presH: 820, clipH: 1100, top: 60, split: false };
+    // 2 s of a white square moving left to right (an AI clip's slow push, in miniature).
+    const clip = path.join(dir, 'ai.mp4');
+    await ffmpeg(['-f', 'lavfi', '-i', 'color=c=black:s=1280x720:r=24:d=2', '-f', 'lavfi', '-i', 'color=c=white:s=100x100:r=24:d=2', '-filter_complex', "[0:v][1:v]overlay=x='t*500':y=300", '-pix_fmt', 'yuv420p', '-t', '2', clip]);
+    // In the 1080 × 1100 window the clip is 1080 wide (0.84375), 246 px down: the square's row is y ≈ 541.
+    const y = 533;
+    const slowed = await encodeStockClip({ dir, index: 1, asset: { path: clip }, duration: 3, frame, fit: true });
+    assert.ok(Math.abs(Number((await probe(slowed)).format.duration) - 3) < 0.1, 'it lasts the point');
+    assert.ok(await lumaAt(slowed, 2.85, 828, y) > 170, 'near its end it is still moving right');
+    assert.ok(await lumaAt(slowed, 2.85, 393, y) < 60, 'it never jumped back to the start');
+    const looped = await encodeStockClip({ dir, index: 2, asset: { path: clip }, duration: 4, frame, fit: true });
+    assert.ok(Math.abs(Number((await probe(looped)).format.duration) - 4) < 0.1);
+    assert.ok(await lumaAt(looped, 2.85, 393, y) > 170, 'twice as long: it plays again from the start');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

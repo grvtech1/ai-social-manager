@@ -5,6 +5,25 @@ The picture tour of the app is in the [README](README.md).
 
 ---
 
+## 20 Oct: free AI clips, Trial Reels, and Studio recordings that edit themselves
+
+**Added**
+- **AI clips (free)**: Studio → More tools → AI clips makes short illustrative clips for chosen points with open
+  models on Kaggle (LTX-2.5 by default, MiniMax H3 on trial), never on the opening, always labelled AI-generated
+  (fc2a7e8, 7f190a6).
+- **Instagram Trial Reels** from Publish (4db4aec); QC for the first frame and the YouTube title (b3be41c).
+- **A Studio recording goes through AI Edit by itself**: made a take, transcribed on Kaggle, cut line by line and
+  joined, then rendered; a line not said in it waits for a decision; without Kaggle it renders as recorded (Setup →
+  AI Edit switch).
+- **Clip-on-top storyboards**: with the clip on top and the face below, the storyboard asks for a scene on every
+  point after the hook; a point whose answer fails a check gets a second try told what failed; a page that cannot be
+  shown becomes the big card of its one sourced figure before the face.
+
+**Fixed**
+- Cloud renders time captions from his words: the recording is heard on this PC by Deepgram first (when Setup times
+  captions with it), since the cloud gets no keys and its small Whisper cannot follow Hinglish.
+- A bot check page ("Human Verification") is no longer kept as a captured article, offered in Studio or reused.
+
 ## 17 Oct: post templates, publishing with no manual step, posts that deliver
 
 **Added**

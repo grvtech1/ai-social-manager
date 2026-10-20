@@ -275,6 +275,9 @@ export const settingsSchema = z.object({
     // The pauses the edit keeps (inside a line, and between pieces), scaled: 1 = review 104's (his face: over 0.8 s
     // kept 0.3 s; over B-roll: over 0.36 s kept 0.22 s; 0.24 s / 0.3 s between pieces).
     pauseScale: z.number().min(0.6).max(1.4),
+    // A recording made in the Studio's recorder goes through AI Edit by itself (src/content/recording-route.js): made a
+    // take, transcribed on Kaggle, planned line by line and joined; off = it renders as recorded.
+    fromRecorder: z.boolean(),
   }),
   // Presenter (split screen): your photo or camera clip on top, the clip half below.
   presenter: z.object({

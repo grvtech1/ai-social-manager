@@ -10,7 +10,7 @@ const secs = (t) => `${Number(t).toFixed(1)} s`;
 // A still from the middle of an attempt (made by the app the first time it is shown).
 const still = (takeId, a) => html`<img class="take-thumb" src="/api/takes/${encodeURIComponent(takeId)}/frame?t=${((a.start + a.end) / 2).toFixed(2)}" alt="" loading="lazy" width="54" height="96">`;
 const range = (a) => `${secs(a.start)}–${secs(a.end)}`;
-const JOB_LABEL = { transcribe: 'Transcribing', plan: 'Choosing the takes', join: 'Joining the takes', face: 'Measuring your eyes and face in the takes (choose again afterwards to use it)' };
+const JOB_LABEL = { from_recording: 'Making your Studio recording a take (it then goes through AI Edit by itself)', transcribe: 'Transcribing', plan: 'Choosing the takes', join: 'Joining the takes', face: 'Measuring your eyes and face in the takes (choose again afterwards to use it)' };
 // A point worth recording again: it misses words of the line, is not finished, or stumbles.
 const weakness = (said) => (said ? [
   said.missing.length ? `misses "${said.missing.join(' ')}"` : said.coverage < 0.9 ? `says ${Math.round(said.coverage * 100)}% of the line` : null,
@@ -35,6 +35,7 @@ function takeRow(t) {
     <div class="take-top"><a class="take-name" href="${t.url}" target="_blank" rel="noopener">${t.name}</a><span class="muted small">${t.seconds ? `${secs(t.seconds)} · ` : ''}added ${fmtDate(t.createdAt)}</span>
       ${t.transcript ? badge('pass', `${t.transcript.words} words`) : badge('warn', 'not transcribed')}${t.clipped ? badge('warn', 'sound clipped') : ''}</div>
     ${t.transcript ? html`<div class="help take-transcript" title="${t.transcript.text}">${t.transcript.source}: "${t.transcript.text}${t.transcript.text.length >= 400 ? '…' : ''}"</div>` : ''}
+    ${t.unheard?.seconds >= 1.5 ? html`<div class="alert warn small"><span>${t.unheard.seconds} s of your speech has no words in this transcript (${t.unheard.stretches.map((s) => `${secs(s.from)}–${secs(s.to)}`).join(', ')}): the lines you said there would be cut out. <button class="btn sm" type="button" data-again="${t.id}">Transcribe it again</button></span></div>` : ''}
     <details class="take-exclude" data-open="ex-${t.id}"><summary>${t.exclude.length ? html`Left out: <span data-left-out>${t.exclude.map((r) => `${secs(r.from)}–${secs(r.to)}`).join(', ')}</span> · change` : 'Leave out a part of it…'}</summary>
       <div class="row small"><label class="small">leave out from <input type="number" min="0" step="0.1" data-ex-from="${t.id}" data-typed="ex-from-${t.id}" class="sm-num"> to <input type="number" min="0" step="0.1" data-ex-to="${t.id}" data-typed="ex-to-${t.id}" class="sm-num"> s</label>
         <button class="btn sm" data-ex-add="${t.id}" type="button">Leave out</button>${t.exclude.length ? html`<button class="btn sm ghost" data-ex-clear="${t.id}" type="button">Use all of it</button>` : ''}</div>
@@ -122,6 +123,12 @@ export async function mountTakes(el, d, refresh, data = null, onData = null) {
       await api('POST', `/api/content/${id}/takes/${b.dataset.run}`);
       await refresh();
     }, { transcribe: 'Transcribing the takes', plan: 'Choosing the best takes', join: 'Joining the takes' }[b.dataset.run]);
+  });
+  el.querySelectorAll('[data-again]').forEach((b) => {
+    b.onclick = () => act(b, async () => {
+      await api('POST', `/api/content/${id}/takes/transcribe`, { again: [b.dataset.again] });
+      await refresh();
+    }, 'Transcribing it again');
   });
   el.querySelectorAll('[data-use]').forEach((b) => {
     b.onclick = () => act(b, async () => {

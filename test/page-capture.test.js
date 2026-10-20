@@ -9,7 +9,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { PassThrough } from 'node:stream';
 import { CdpClient, PipeTransport, clearBrowserLeftovers, locateBrowser } from '../src/media/cdp.js';
-import { compactCapture, requestVerdict, capturePage } from '../src/media/page-capture.js';
+import { compactCapture, requestVerdict, capturePage, isBotWall } from '../src/media/page-capture.js';
 
 test('locateBrowser: ASM_BROWSER first, then Edge, then Chrome; null when none', () => {
   const have = (files) => (p) => files.includes(p);
@@ -157,4 +157,20 @@ test('capturePage (live browser): a page still with every word and its box, cook
   } finally {
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
+});
+
+test('isBotWall: a bot check or block page in few words is caught; an article that mentions one is not', () => {
+  const words = (t) => t.split(' ').map((w, i) => [w, i * 10, 0, 10, 10]);
+  // Ars Technica answered the capture with this on 20 Oct 2026 (and it was kept as the article).
+  const ars = "Let's confirm you are human Complete the security check before continuing. This step verifies that you are not a bot, which helps to protect your account and prevent spam.";
+  assert.equal(isBotWall({ title: 'Human Verification', words: words(ars) }), true);
+  assert.equal(isBotWall({ title: '', words: words(ars) }), true, 'its words alone say it');
+  assert.equal(isBotWall({ title: 'Just a moment...', words: words('Checking if the site connection is secure') }), true);
+  assert.equal(isBotWall({ title: 'Access Denied', words: words("You don't have permission to access this server.") }), true);
+  assert.equal(isBotWall({ title: 'Verify', words: words('Press & Hold to confirm you are a human (and not a bot).') }), true);
+  assert.equal(isBotWall({ title: 'Apple to host event', words: words('Apple said on Monday it would host an event in Los Angeles') }), false);
+  const article = 'The court heard that access denied errors hit the bank for weeks. '.repeat(10).trim();
+  assert.equal(isBotWall({ title: 'Bank outage', words: words(article) }), false, 'a real article region holds many more words');
+  assert.equal(isBotWall({ title: 'x', words: [{ text: 'captcha' }] }), true, 'words as { text }');
+  assert.equal(isBotWall({}), false);
 });

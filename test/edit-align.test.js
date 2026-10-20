@@ -59,3 +59,34 @@ test('align: a line said twice in one take gives two tellings, best first; nothi
   assert.ok(found[0].start < found[1].start, 'equal coverage: the earlier first');
   assert.deepEqual(findTellings(tokensOf('Comment mein batao.'), words), []);
 });
+
+test('English words spelled as a Hindi-mode transcript hears them are the same words (20 Oct 2026); Hindi words stay apart', async () => {
+  const { findTellings } = await import('../src/edit/align.js');
+  const sim = (a, b) => tokenSim(tokensOf(a)[0], tokensOf(b)[0]);
+  for (const [script, heard] of [['features', 'pheechars'], ['comment', 'kament'], ['official', 'aaphishli'], ['MacBook', 'maikbuk'], ['launch', 'lonch'], ['clone', 'klon'], ['public', 'pablik'], ['showcase', 'shokes'], ['event', 'ivent'], ['autonomous', 'otonumas']]) {
+    assert.ok(sim(script, heard) >= 0.8, `${script} / ${heard}: ${sim(script, heard)}`);
+  }
+  assert.equal(sim('creators', 'krietar'), 0.8, 'a plural said as its singular');
+  for (const [a, b] of [['sach', 'sak'], ['tum', 'chum'], ['ka', 'ki'], ['pricing', 'praijri']]) assert.equal(sim(a, b), 0, `${a} / ${b}`);
+  assert.equal(sim('hain', 'hai'), 1, 'he says one for the other');
+});
+
+test('chooseStory: a line he said in his own order and words is kept whole (nothing in it cut as a slip); an unsaid one still waits', async () => {
+  const { chooseStory } = await import('../src/edit/choose.js');
+  const scenes = [
+    { id: 's1', role: 'hook', narration: 'Isliye agar aap naya laptop lene ki soch rahe ho, toh thoda ruko.' },
+    { id: 's2', role: 'takeaway', narration: 'Pricing aur features abhi official nahi hain, par dekh kar faisla lena behtar hoga.' },
+    { id: 's3', role: 'cta', narration: 'Kya aapko laptop mein touch screen pasand hai?' },
+  ];
+  // The Apple video (20 Oct 2026), heard in Hindi mode: line 2 said in another order, line 3 not said at all.
+  const said = 'islie agar apna naya laiptop lene ki soch rahe ho to thoda ruk jao abhi ophis praijri pheechars aaphishli hai nahi par dekhakar paisla lena bahatar hoga to vet phor da ivent'.split(' ');
+  const words = said.map((w, i) => ({ t: tokensOf(w)[0], s: 40 + i * 0.4, e: 40.3 + i * 0.4 }));
+  const plan = chooseStory(scriptLines({ scenes }), [{ id: 'take', words }]);
+  const [one, two, three] = plan.lines;
+  assert.equal(one.status, 'kept');
+  assert.deepEqual([two.status, two.why], ['kept', 'said in your own order and words']);
+  assert.ok(two.start <= 40 + 15 * 0.4 + 0.01, 'from "abhi" on');
+  assert.equal(three.status, 'missing', 'a line he never said is not made up');
+  const cut = plan.pieces.flatMap((p) => p.cutouts).map((c) => c.text).join(' | ');
+  assert.ok(!/pheechars|aaphishli|praijri/.test(cut), `his own words are not cut: ${cut}`);
+});

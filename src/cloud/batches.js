@@ -13,6 +13,7 @@ import { enqueue } from '../jobs/queue.js';
 import { newId, nowIso, parseJson } from '../core/util.js';
 import { AppError, IntegrationError } from '../core/errors.js';
 import { buildCloudBundle, BUNDLE_FILE } from './bundle.js';
+import { hearForCloud } from './prehear.js';
 import { KAGGLE_SLUG } from './kaggle.js';
 import { kaggleFor, kaggleForOwner, overBudget, slotFor } from './accounts.js';
 import { importCloudResults, RESULT_FILE } from './import.js';
@@ -348,6 +349,8 @@ export async function dispatchBatch({ db, secrets, settings, batchId, log = () =
       update(db, batchId, { status: 'done', finished_at: nowIso(), result_json: JSON.stringify({ outcomes: [] }) });
       return { empty: true };
     }
+    // His recordings heard here first (Deepgram, when Setup times captions with it): the cloud gets no keys.
+    await hearForCloud({ db, secrets, settings, contentIds: ids, log }).catch((err) => log(`recordings not heard on this PC first (${String(err?.message ?? err).slice(0, 160)}): the cloud times them itself`, null, 'warn'));
     const dir = path.join(paths.data, 'cloud', batchId);
     const bundle = await buildCloudBundle({ db, settings, contentIds: ids, dir, batchId });
     update(db, batchId, { sent_json: JSON.stringify(bundle.jobs), bytes: bundle.bytes, code_hash: bundle.codeHash });

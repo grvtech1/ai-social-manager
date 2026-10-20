@@ -8,7 +8,7 @@ const STATUS = Object.freeze({
   queued: 'waiting to send', uploading: 'sending the shots', processing: 'Kaggle is getting ready', running: 'Kaggle is making the clips',
   importing: 'bringing the clips home', done: 'done', failed: 'failed', cancelled: 'cancelled',
 });
-const SHAPE = Object.freeze({ portrait: '9:16 full screen', landscape: '16:9 under your face' });
+const SHAPE = Object.freeze({ portrait: '9:16 full screen', landscape: '16:9 half screen', square: 'square, fills the half screen' });
 
 function pointRow(p, engineKey) {
   const minutes = p.minutesByEngine?.[engineKey] ?? p.gpuMinutes;

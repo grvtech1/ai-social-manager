@@ -13,7 +13,7 @@ import { validatePackage } from './package-schema.js';
 import { evidenceByIds } from '../research/evidence.js';
 import { quoteFits, sourceText } from '../research/source-words.js';
 import { privateDetail } from '../core/pii.js';
-import { capturePageAsset } from '../media/page-capture.js';
+import { capturePageAsset, isBotWall } from '../media/page-capture.js';
 import { findPhrase } from '../media/page-text.js';
 import { findTarget } from '../media/page-typing.js';
 import { stockCredit } from '../media/stock.js';
@@ -22,7 +22,7 @@ import { editPreferences, pointKind, recordDecision } from '../analytics/edit-le
 import { getBrandMemory } from '../core/settings.js';
 import { structuredCall } from '../ai/llm.js';
 import { listModels as liveModels } from '../ai/models.js';
-import { planStoryboard, QUOTE_MAX, QUOTE_SHARE } from '../scripting/storyboard.js';
+import { figureChoice, planStoryboard, QUOTE_MAX, QUOTE_SHARE } from '../scripting/storyboard.js';
 import { conflict, invalid } from '../core/errors.js';
 import { nowIso, parseJson, truncate } from '../core/util.js';
 
@@ -34,7 +34,7 @@ const BUSY_WAIT_MS = 5000;
 // The page clip schema numbers a typed-into field 0–199 (a page with more fields keeps its first 200).
 const MAX_FIELD = 199;
 // What he is told when a capture fails (the full error stays in the job log).
-const CAPTURE_REASON = { blocked_address: 'the site is on a local or blocked address', blocked_port: 'the site uses a port the capture does not open', timeout: 'the page took too long to load', busy: 'another capture was running', no_browser: 'no Edge or Chrome was found' };
+const CAPTURE_REASON = { blocked_address: 'the site is on a local or blocked address', blocked_port: 'the site uses a port the capture does not open', timeout: 'the page took too long to load', busy: 'another capture was running', no_browser: 'no Edge or Chrome was found', capture_blocked: 'the site showed a bot check instead of the article' };
 
 /** The capture of `url` to use again: this video's, recent, with every line on it; else null. */
 function reusableCapture(db, contentId, url, lines) {
@@ -42,7 +42,7 @@ function reusableCapture(db, contentId, url, lines) {
   const rows = db.all("SELECT * FROM assets WHERE kind = 'page_still' AND content_id = ? AND created_at >= ? ORDER BY created_at DESC LIMIT 10", contentId, since);
   return rows.find((a) => {
     const meta = parseJson(a.meta_json, null);
-    return meta?.words && (meta.url === url || meta.finalUrl === url) && lines.every((l) => findPhrase(meta.words, l.text));
+    return meta?.words && !isBotWall(meta) && (meta.url === url || meta.finalUrl === url) && lines.every((l) => findPhrase(meta.words, l.text));
   }) ?? null;
 }
 
@@ -53,19 +53,24 @@ export function typingField(meta) {
   return best ? best.i : null;
 }
 
-/** His face for a point whose page and quote could not be used. */
-const faceInstead = (choice, note) => ({ sceneId: choice.sceneId, kind: 'face', show: null, by: choice.by, why: 'Your face: the source could not be shown here.', notes: [...choice.notes, note] });
+/**
+ * For a point whose page and quote could not be used: the big card of the one sourced figure it says (`figure`,
+ * from the rules), else his face.
+ */
+const plainInstead = (figure, choice, note) => (figure
+  ? { ...figure, notes: [...choice.notes, ...(figure.notes ?? []), `${note}: the figure it says, big, instead`] }
+  : { sceneId: choice.sceneId, kind: 'face', show: null, by: choice.by, why: 'Your face: the source could not be shown here.', notes: [...choice.notes, note] });
 
 /**
  * A quote card of a page choice's first line, when the page cannot be shown — only when the line can
  * stand alone (most of one sentence, word for word) and names no private person's details.
  */
-function quoteInstead(choice, reason, text) {
+function quoteInstead(choice, reason, text, figure = null) {
   const line = choice.page.marks[0];
-  if (!line || line.text.length > QUOTE_MAX) return faceInstead(choice, `${reason}; the line is too long for a quote card`);
+  if (!line || line.text.length > QUOTE_MAX) return plainInstead(figure, choice, `${reason}; the line is too long for a quote card`);
   const fits = quoteFits(text, line.text, { minShare: QUOTE_SHARE });
-  if (!fits.ok) return faceInstead(choice, `${reason}; the line cannot stand alone as a quote (${fits.reason})`);
-  if (privateDetail(line.text)) return faceInstead(choice, `${reason}; the line holds a ${privateDetail(line.text)}`);
+  if (!fits.ok) return plainInstead(figure, choice, `${reason}; the line cannot stand alone as a quote (${fits.reason})`);
+  if (privateDetail(line.text)) return plainInstead(figure, choice, `${reason}; the line holds a ${privateDetail(line.text)}`);
   return {
     sceneId: choice.sceneId, kind: 'quote', show: choice.show, by: choice.by,
     why: truncate(`A quote card instead of the page: ${choice.why}`, 200),
@@ -90,6 +95,7 @@ export async function resolvePage({ db, pkg, contentId, capture, log, evidenceBy
   const source = pkg.sources.find((s) => s.id === choice.page.sourceId);
   const text = sourceText(evidenceById[source.evidenceId]);
   const point = pkg.scenes.findIndex((s) => s.id === choice.sceneId) + 1;
+  const figure = () => figureChoice(pkg, evidenceById, choice.sceneId);
   let asset = reusableCapture(db, contentId, source.url, choice.page.marks);
   if (!asset) {
     try {
@@ -98,13 +104,13 @@ export async function resolvePage({ db, pkg, contentId, capture, log, evidenceBy
       asset = await captureWhenFree(capture, { db, url: source.url, contentId, publisher: source.publisher, top, log });
     } catch (err) {
       log(`point ${point}: ${source.publisher} could not be captured (${err.message})`, null, 'warn');
-      return quoteInstead(choice, `the page could not be captured (${CAPTURE_REASON[err?.code] ?? 'the site did not let the capture through'})`, text);
+      return quoteInstead(choice, `the page could not be captured (${CAPTURE_REASON[err?.code] ?? 'the site did not let the capture through'})`, text, figure());
     }
   }
   const meta = parseJson(asset.meta_json, {});
   const marks = choice.page.marks.filter((m) => findPhrase(meta.words ?? [], m.text));
   const notes = choice.page.marks.filter((m) => !marks.includes(m)).map((m) => `"${truncate(m.text, 50)}" is not on the captured page`);
-  if (!marks.length) return quoteInstead({ ...choice, notes: [...choice.notes, ...notes] }, 'its line is not on the captured page', text);
+  if (!marks.length) return quoteInstead({ ...choice, notes: [...choice.notes, ...notes] }, 'its line is not on the captured page', text, figure());
   const field = choice.page.type ? typingField(meta) : null;
   if (choice.page.type && field === null) notes.push('the page has no text box: the typing is left out');
   const click = choice.page.click && findTarget(meta, choice.page.click.text) ? choice.page.click : null;
@@ -142,7 +148,9 @@ export async function makeStoryboard({ db, secrets, settings, contentId, jobId =
   log(`storyboard by ${ai.source}${ai.model ? ` (${ai.model})` : ''}`);
   const learned = preferences ?? editPreferences(db, getBrandMemory(db));
   if (learned.length) log(`storyboard follows ${learned.length} standing preference(s) from his decisions and numbers`);
-  const plan = await planStoryboard({ pkg, evidence, settings: ai.settings, preferences: learned, log, call: ai.none ? null : (a) => call({ db, secrets, settings: ai.settings, jobId, contentId, ...a }) });
+  // The half screen's order in this video (its own choice, else Setup's): with the clip on top, a scene for every point.
+  const splitOrder = (pkg.presenter?.splitOrder ?? settings.presenter?.splitOrder) === 'clipTop' ? 'clipTop' : 'faceTop';
+  const plan = await planStoryboard({ pkg, evidence, settings: ai.settings, preferences: learned, splitOrder, log, call: ai.none ? null : (a) => call({ db, secrets, settings: ai.settings, jobId, contentId, ...a }) });
   const choices = [];
   for (const choice of plan.scenes) choices.push(choice.kind === 'page' ? await resolvePage({ db, pkg, contentId, capture, log, evidenceById }, choice) : choice);
   const withChoices = choices.reduce(applyChoice, pkg);
@@ -158,7 +166,7 @@ export async function makeStoryboard({ db, secrets, settings, contentId, jobId =
   const v = addVersion(db, contentId, next, { createdBy: 'storyboard', note: `Storyboard (${truncate(plan.by, 60)})`, actor: 'system' });
   const pagesToCheck = choices.filter((c) => c.kind === 'page').map((c) => c.assetId);
   log(`storyboard v${v.version_no}: ${countKinds(choices)}${pagesToCheck.length ? `; ${pagesToCheck.length} page(s) to look over before approving` : ''}`);
-  return { versionNo: v.version_no, by: plan.by, model: ai.model, kinds: countKinds(choices), pagesToCheck, aiError: plan.aiError };
+  return { versionNo: v.version_no, by: plan.by, model: ai.model, kinds: countKinds(choices), pagesToCheck, aiError: plan.aiError, retried: plan.retried ?? 0 };
 }
 
 /**
