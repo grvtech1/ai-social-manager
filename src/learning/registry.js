@@ -56,6 +56,8 @@ export const RULES = Object.freeze({
   // videos he approved). Never a check of honesty, rights or privacy: those are always asked.
   'qc.mute.hook_formula': { kind: 'qc_mute', from: [], seed: false, check: 'hook.formula', text: 'The "hook talks to the viewer, has stakes, opens a loop" warning is noted, not asked: you leave it as it is.' },
   'qc.mute.hook_length': { kind: 'qc_mute', from: [], seed: false, check: 'hook.length', text: 'The hook-length warning is noted, not asked: you leave it as it is.' },
+  'qc.mute.hook_first_frame': { kind: 'qc_mute', from: [], seed: false, check: 'hook.first_frame', text: 'The first-frame warning (face or movement, promise on screen, no greeting) is noted, not asked: you leave it as it is.' },
+  'qc.mute.title_keyword': { kind: 'qc_mute', from: [], seed: false, check: 'title.keyword', text: 'The "topic in the first 40 characters of the YouTube title" warning is noted, not asked: you leave it as it is.' },
   'qc.mute.writing_human': { kind: 'qc_mute', from: [], seed: false, check: 'writing.human', text: 'The script-phrasing warning is noted, not asked: you leave it as it is.' },
   'qc.mute.recording_quality': { kind: 'qc_mute', from: [], seed: false, check: 'recording.quality', text: 'Advice on the recording itself (light, lens, sound) is noted, not asked: it is for your next take.' },
   'length.max_88': { kind: 'setting', from: ['story', 'length'], seed: true, path: ['production', 'durationMaxSeconds'], value: 88, limits: [60, 90], text: 'His videos may run up to 88 s (Facebook Reels stop at 90 s).' },

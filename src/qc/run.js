@@ -9,6 +9,8 @@ import { enqueue } from '../jobs/queue.js';
 import { getBrandMemory } from '../core/settings.js';
 import { aiTells } from './human-writing.js';
 import { hookCheck, hookLengthCheck } from './hook.js';
+import { firstFrameCheck } from './first-frame.js';
+import { titleKeywordCheck } from './title.js';
 import { repeatStoryCheck } from './repeat.js';
 import { rhythmCheck, spokenCheck } from './spoken.js';
 import { demoCheck } from './demo.js';
@@ -70,6 +72,9 @@ export function humanChecks({ db, settings, pkg, render, recorded }) {
     : { id: 'writing.human', group: 'Human', label: 'Script phrasing check', status: 'pass', detail: 'No configured generic phrases found. Listen to the final delivery to judge whether it sounds natural.', fix: null });
   out.push(hookCheck(pkg));
   out.push(hookLengthCheck(pkg));
+  out.push(firstFrameCheck(pkg, settings));
+  // Only where YouTube is one of his platforms (the title is cut there).
+  if (settings.publishing.platforms.includes('youtube')) out.push(titleKeywordCheck(pkg));
   const spoken = spokenCheck(pkg);
   if (spoken) out.push(spoken);
   const rhythmed = rhythmCheck(pkg);
