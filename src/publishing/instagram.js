@@ -49,6 +49,19 @@ function graphError(r, what) {
   return new IntegrationError(`Instagram ${what} failed: ${message}`.slice(0, 400), { retryable: retryableStatus(r.status), status: r.status, ...(needsVideoUrl ? { details: { needsVideoUrl: true } } : {}) });
 }
 
+/**
+ * A Trial Reel Instagram would not make (an account without Trial Reels yet, or a refusal of the trial itself) says
+ * so, with Instagram's own words and the way out, and is not tried again by itself: publishing it as a normal Reel is
+ * his choice. Waiting, a token, or "send a link" problems stay as they are (they are not about the trial).
+ */
+function trialRefusal(err, trial) {
+  if (!trial || err.retryable || err.details?.needsVideoUrl || err.code === 'missing_requirement') return err;
+  return new IntegrationError(`Instagram did not take this video as a Trial Reel: ${err.message}`.slice(0, 400), {
+    retryable: false, status: err.status, details: { ...err.details, trialRefused: true },
+    hint: 'If your account has no Trial Reels yet, publish it again as a normal Reel (Publish → Instagram: normal Reel).',
+  });
+}
+
 async function appCreds(secrets) {
   const id = await secrets.get('meta_app_id');
   const secret = await secrets.get('meta_app_secret');
@@ -192,7 +205,8 @@ export async function instagramPublish({ token, userId, version, filePath, meta,
     const params = {
       media_type: 'REELS',
       caption: meta.caption,
-      share_to_feed: settings.publishing.instagram.shareToFeed,
+      // A Trial Reel goes to non-followers first (Meta's trial_params): it is not shared to his feed.
+      ...(meta.trial ? { trial_params: JSON.stringify({ graduation_strategy: meta.trial }) } : { share_to_feed: settings.publishing.instagram.shareToFeed }),
       thumb_offset: settings.publishing.instagram.thumbOffsetMs,
       // His chosen cover (a public link through his tunnel); without one Instagram uses the frame at thumb_offset.
       cover_url: coverUrl ?? undefined,
@@ -200,7 +214,7 @@ export async function instagramPublish({ token, userId, version, filePath, meta,
       ...(publicUrl ? { video_url: publicUrl } : { upload_type: 'resumable' }),
     };
     const r = await request(`${GRAPH}/${version}/${userId}/media`, { method: 'POST', body: qs(params) });
-    if (!r.ok || !r.json?.id) throw graphError(r, 'container creation');
+    if (!r.ok || !r.json?.id) throw trialRefusal(graphError(r, 'container creation'), meta.trial);
     s = { ...s, containerId: r.json.id, uploadUri: r.json.uri ?? `${RUPLOAD}/${version}/${r.json.id}`, createdAt: new Date().toISOString(), uploaded: Boolean(publicUrl) };
     await onState(s);
   }

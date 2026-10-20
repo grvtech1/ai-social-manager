@@ -1,5 +1,15 @@
 import { api, act, html, mount, badge, fmtDate, modal, field, state } from '../lib.js';
 
+// An Instagram Trial Reel (Publish → Instagram: Trial Reel): who brings it to his followers.
+const TRIAL_LABEL = Object.freeze({ MANUAL: 'Trial Reel · you share it with followers', SS_PERFORMANCE: 'Trial Reel · Instagram shares it if it does well' });
+const trialOf = (p) => {
+  try {
+    return JSON.parse(p.options_json || '{}')?.trial ?? null;
+  } catch {
+    return null;
+  }
+};
+
 const safeUrl = (u) => (/^https:\/\/[^\s"'<>]+$/i.test(String(u ?? '')) ? u : null);
 /** What happened to his chosen cover on a post (YouTube thumbnail, Facebook Reel cover). */
 const coverText = (p) => (p.cover === 'set' ? `Cover: ${p.coverId ? `your cover ${p.coverId}` : 'your chosen cover'} ✓` : `Cover not on it: ${String(p.cover).replace(/^(failed|refused): /, '')}`);
@@ -69,7 +79,7 @@ export async function render(el) {
       </div>
       <div class="card"><h2>Posts</h2>
         ${posts.length ? html`<div class="table-wrap"><table><thead><tr><th>Content</th><th>Platform</th><th>State</th><th>When</th><th>Result</th><th></th></tr></thead><tbody>
-          ${posts.map((p) => html`<tr><td><a href="#/studio/${p.content_id}">${p.title}</a><div class="help">${p.mode}${p.mode === 'manual' ? ' — reported by you' : ''}</div></td><td>${p.platform}</td><td>${badge(p.state)}</td>
+          ${posts.map((p) => html`<tr><td><a href="#/studio/${p.content_id}">${p.title}</a><div class="help">${p.mode}${p.mode === 'manual' ? ' — reported by you' : ''}</div></td><td>${p.platform}${TRIAL_LABEL[trialOf(p)] ? html`<div class="help">${TRIAL_LABEL[trialOf(p)]}</div>` : ''}</td><td>${badge(p.state)}</td>
             <td class="small nowrap">${p.published_at ? `published ${fmtDate(p.published_at)}` : `planned ${fmtDate(p.scheduled_at)}`}</td>
             <td class="small">${p.remote_url ? html`<a href="${p.remote_url}" target="_blank" rel="noopener noreferrer">${p.remote_url}</a>` : ''}${p.cover ? html`<div class="help">${coverText(p)}</div>` : ''}${p.last_error ? html`<div>${p.last_error}</div>` : ''}${p.recovery_hint ? html`<div class="help">${p.recovery_hint}</div>` : ''}
               ${p.attemptsLog.length ? html`<details><summary>${p.attemptsLog.length} attempt(s)</summary>${p.attemptsLog.map((a) => html`<div class="help">#${a.attempt_no} ${fmtDate(a.started_at)} → ${a.outcome ?? 'running'} ${a.error ?? ''}</div>`)}</details>` : ''}</td>

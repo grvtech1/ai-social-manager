@@ -789,4 +789,12 @@ CREATE INDEX idx_ai_clip_runs_content ON ai_clip_runs(content_id, created_at);
 CREATE INDEX idx_ai_clip_runs_status ON ai_clip_runs(status);
 `,
   },
+  {
+    version: 16,
+    name: 'posts: publish options chosen per post (Instagram Trial Reels)',
+    sql: `
+-- What he chose for one post in Publish, as JSON: { "trial": "MANUAL" | "SS_PERFORMANCE" } for an Instagram Trial Reel.
+ALTER TABLE posts ADD COLUMN options_json TEXT;
+`,
+  },
 ];

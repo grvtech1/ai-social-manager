@@ -30,6 +30,12 @@ export class PausedError extends AppError {
 }
 
 const OPEN_POST_STATES = ['pending', 'scheduled', 'uploading', 'needs_reconciliation', 'processing_remote'];
+/**
+ * Instagram Trial Reels (Meta's trial_params, both Instagram APIs since 3 Dec 2025): shown to non-followers first.
+ * MANUAL = he shares it with his followers himself in the Instagram app; SS_PERFORMANCE = Instagram does, if it does well.
+ */
+export const TRIAL_STRATEGIES = Object.freeze(['MANUAL', 'SS_PERFORMANCE']);
+const trialOf = (post) => parseJson(post?.options_json, {})?.trial ?? null;
 const PLATFORM_NAMES = Object.freeze({ youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook' });
 
 /**
@@ -56,10 +62,12 @@ function moveContent(db, contentId, to, reason) {
   if (item.state !== to && canTransition(item.state, to)) transition(db, contentId, to, { reason, actor: 'publisher' });
 }
 
-export function schedulePublishing(db, settings, contentId, { platforms, at = null, mode = 'publish', actor = 'owner' }) {
+export function schedulePublishing(db, settings, contentId, { platforms, at = null, mode = 'publish', actor = 'owner', options = {} }) {
   if (settings.publishing.mode === 'export_only') {
     throw new MissingRequirementError('Publishing mode is "Export only"', 'Switch to "Publish approved posts" in Setup → Publishing, or use Export for a manual upload.');
   }
+  const trial = options?.instagram?.trial ?? null;
+  if (trial !== null && !TRIAL_STRATEGIES.includes(trial)) throw invalid('Choose how the Trial Reel reaches your followers: MANUAL (you share it) or SS_PERFORMANCE (Instagram does, if it does well)');
   const item = getItem(db, contentId);
   const approval = activeApproval(db, contentId);
   if (!approval || !item.approved_version_id) throw conflict('Only approved content can be published', 'Approve the current version first.');
@@ -79,16 +87,20 @@ export function schedulePublishing(db, settings, contentId, { platforms, at = nu
     const live = db.get("SELECT remote_url FROM posts WHERE content_id = ? AND platform = ? AND state IN ('published', 'uploaded_private', 'uploaded_unlisted', 'scheduled_remote', 'processing_remote', 'needs_reconciliation', 'uploading')", contentId, platform);
     if (live) throw conflict(`Already posted on ${platform}: ${live.remote_url}`, 'Duplicate publication is blocked. Create a new content item for a genuinely new video.');
     const existing = db.get('SELECT * FROM posts WHERE content_id = ? AND platform = ? AND version_id = ?', contentId, platform, approval.version_id);
+    const postTrial = platform === 'instagram' ? trial : null;
+    const optionsJson = postTrial ? JSON.stringify({ trial: postTrial }) : null;
     let postId;
     if (existing) {
       if (OPEN_POST_STATES.includes(existing.state)) throw conflict(`This version is already ${existing.state} on ${platform}`);
       postId = existing.id;
-      setPost(db, postId, { state: 'scheduled', scheduled_at: when.toISOString(), approval_id: approval.id, mode, last_error: null, recovery_hint: null });
+      // A Reel container is made for one choice: a change of Trial Reel choice starts a fresh one (never the old one).
+      const fresh = trialOf(existing) !== postTrial ? { upload_session_json: null } : {};
+      setPost(db, postId, { state: 'scheduled', scheduled_at: when.toISOString(), approval_id: approval.id, mode, last_error: null, recovery_hint: null, options_json: optionsJson, ...fresh });
     } else {
       postId = newId('post');
       db.run(
-        `INSERT INTO posts (id, content_id, platform, version_id, approval_id, state, mode, scheduled_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'scheduled', ?, ?, ?, ?)`,
-        postId, contentId, platform, approval.version_id, approval.id, mode, when.toISOString(), nowIso(), nowIso()
+        `INSERT INTO posts (id, content_id, platform, version_id, approval_id, state, mode, scheduled_at, options_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'scheduled', ?, ?, ?, ?, ?)`,
+        postId, contentId, platform, approval.version_id, approval.id, mode, when.toISOString(), optionsJson, nowIso(), nowIso()
       );
     }
     const early = platform === 'youtube' && settings.publishing.youtube.uploadEarlyWithPublishAt && when.getTime() > Date.now() + 15 * 60_000;
@@ -98,7 +110,7 @@ export function schedulePublishing(db, settings, contentId, { platforms, at = nu
   }
   db.run('UPDATE content_items SET scheduled_at = ?, updated_at = ? WHERE id = ?', when.toISOString(), nowIso(), contentId);
   if (when.getTime() > Date.now() + 60_000) moveContent(db, contentId, 'scheduled', `Scheduled for ${when.toISOString()}`);
-  db.audit(actor, 'publish.schedule', contentId, { platforms, at: when.toISOString(), mode });
+  db.audit(actor, 'publish.schedule', contentId, { platforms, at: when.toISOString(), mode, ...(trial && platforms.includes('instagram') ? { instagramTrial: trial } : {}) });
   return created;
   });
 }
@@ -441,7 +453,7 @@ async function publishInstagram({ db, secrets, settings, post, pkg, render, cove
   try {
     const reel = (videoUrl) => instagramPublish({
       token: t.access_token, userId: t.user_id, version, filePath: render.video_path, settings, publicUrl: videoUrl, coverUrl,
-      meta: { caption: pkg.platforms.instagram.caption, isAiGenerated: pkg.platforms.instagram.isAiGenerated },
+      meta: { caption: pkg.platforms.instagram.caption, isAiGenerated: pkg.platforms.instagram.isAiGenerated, trial: trialOf(post) },
       // (the retry with a link happens only when container creation failed, so nothing was saved in between)
       state: parseJson(post.upload_session_json, {}),
       onState: async (s) => { heartbeat(); saveSession(s); log(`Instagram: ${s.mediaId ? 'published' : s.uploaded ? 'uploaded, processing' : 'container created'}`); },
