@@ -25,7 +25,7 @@ import { facebookCheck } from '../publishing/facebook.js';
 import { youtubeAccessToken } from '../publishing/youtube.js';
 import { getAccount } from '../publishing/oauth.js';
 import { produceFromSlot } from '../content/produce.js';
-import { addDaysToDateStr, localDate, newId, nowIso, parseJson, zonedTimeToUtc } from '../core/util.js';
+import { addDaysToDateStr, localDate, newId, nowIso, parseJson, sleep, zonedTimeToUtc } from '../core/util.js';
 import { evidenceByIds, namedAfterPage, titleIsOwners } from '../research/evidence.js';
 import { buildWeeklyBundle } from '../publishing/bundle.js';
 import { pruneLogsAndExports, pruneRenders } from '../ops/prune.js';
@@ -240,7 +240,8 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null })
     // Comment → DM: poll comments on Reels that have an enabled keyword rule and DM matching viewers.
     // Per-comment rows (UNIQUE comment_id) prevent double-sends even if the job retries; maxAttempts=1
     // so a rate-limit stop is retried only by the next scheduler slot, not the same run again.
-    'community.keyword_dm': ({ contentId = null } = {}, ctx) => runKeywordDms({ db, secrets, settings: getSettings(), log: ctx.log, now: new Date(), contentId }),
+    // The gap between DMs is real here (a burst of identical DMs looks like spam to Instagram).
+    'community.keyword_dm': ({ contentId = null } = {}, ctx) => runKeywordDms({ db, secrets, settings: getSettings(), log: ctx.log, now: new Date(), contentId, wait: sleep }),
     // Every backup is drilled straight away (unpacked aside and checked); a bad one is an error to see. With a backup
     // folder set, the vault there gets a snapshot too (runBackup); a vault that fails is reported (Telegram too).
     'ops.backup': async (p, ctx) => {

@@ -19,6 +19,11 @@ const MAX_PAGES_PER_POST = 10;
 // Posts up to 3 days old are always checked; 3–30 days are checked every 30 min.
 const ALWAYS_CHECK_MS = 3 * 86400_000;
 const PERIODIC_CHECK_MS = 30 * 60_000;
+// Instagram takes a DM text of up to 1000 bytes (an emoji or a Hindi letter is 3-4 of them).
+const MESSAGE_MAX_BYTES = 1000;
+// A keyword comment that carries a link is a bot's, not a viewer asking. ("DM me" is exactly what a viewer asking
+// writes, so the comment triage's spam words are not used here; only abuse and links are left out.)
+const LINK = /(https?:\/\/|www\.)/i;
 
 // --- normalizeKeywords ---
 
@@ -81,6 +86,7 @@ export function saveKeywordRule(db, { contentId, keywords, message, publicReply 
   const msg = String(message ?? '');
   if (msg.length < 2) throw invalid('Message must be at least 2 characters');
   if (msg.length > 900) throw invalid('Message must be at most 900 characters');
+  if (Buffer.byteLength(msg, 'utf8') > MESSAGE_MAX_BYTES) throw invalid('Message is too long for an Instagram DM (1000 bytes: emoji and Hindi letters count 3-4 each)');
   const pub = publicReply != null ? String(publicReply) : null;
   if (pub !== null && pub.length > 300) throw invalid('Public reply must be at most 300 characters');
   const now = nowIso();
@@ -122,6 +128,12 @@ export function keywordDmView(db, contentId) {
   return { rule, counts, recentSends, posts };
 }
 
+/** His recent videos (scripted onwards), each with its Comment → DM rule and Instagram post, newest first. */
+export function keywordDmList(db, { limit = 30 } = {}) {
+  const items = db.all("SELECT id, title, state, updated_at FROM content_items WHERE state NOT IN ('cancelled', 'idea', 'researched') ORDER BY updated_at DESC LIMIT ?", limit);
+  return items.map((item) => ({ ...item, ...keywordDmView(db, item.id) }));
+}
+
 // --- runKeywordDms ---
 
 /**
@@ -139,14 +151,18 @@ export async function runKeywordDms({ db, secrets, settings, log = () => {}, now
   if (ops.paused.publishing) return { skipped: 'Publishing is paused — no DM is sent' };
 
   // Instagram account must be connected with the comments scope.
+  // A check (dry run) only reports: it never writes a problem on a rule.
+  const flag = (problem) => {
+    if (!dryRun) _setProblemOnEnabledRules(db, contentId, problem);
+  };
   const account = getAccount(db, 'instagram');
   if (account.status !== 'connected') {
     // Set problem on every enabled rule so the UI explains what to do.
-    _setProblemOnEnabledRules(db, contentId, 'Instagram is not connected. Connect it on the Publishing page.');
+    flag('Instagram is not connected. Connect it on the Publishing page.');
     return { skipped: 'Instagram is not connected', problems: 1 };
   }
   if (!account.scopes.includes(COMMENT_SCOPE)) {
-    _setProblemOnEnabledRules(db, contentId, 'Instagram needs the comments permission. Turn on "Comment → DM" in Setup → Advanced, then reconnect Instagram on the Publishing page.');
+    flag('Instagram needs the comments permission. Turn on "Comment → DM" in Setup → Advanced, then reconnect Instagram on the Publishing page.');
     return { skipped: 'Instagram account is missing the comments permission', problems: 1 };
   }
 
@@ -155,7 +171,7 @@ export async function runKeywordDms({ db, secrets, settings, log = () => {}, now
   try {
     tokenData = await instagramToken({ db, secrets });
   } catch (err) {
-    _setProblemOnEnabledRules(db, contentId, err.message + (err.hint ? ` — ${err.hint}` : ''));
+    flag(err.message + (err.hint ? ` — ${err.hint}` : ''));
     return { skipped: err.message, problems: 1 };
   }
   const { access_token: token } = tokenData;
@@ -164,7 +180,7 @@ export async function runKeywordDms({ db, secrets, settings, log = () => {}, now
   const accountName = account.account_name;
 
   // Recover stale 'sending' rows (app stopped mid-send > 10 min ago) — mark them failed.
-  _recoverStaleSending(db);
+  if (!dryRun) _recoverStaleSending(db, now);
 
   const maxPerRun = kdm.maxPerRun ?? 15;
   const maxPerHour = kdm.maxPerHour ?? 100;
@@ -181,9 +197,10 @@ export async function runKeywordDms({ db, secrets, settings, log = () => {}, now
   const hourAgo = new Date(now.getTime() - 3600_000).toISOString();
   const sentThisHour = () => db.get("SELECT COUNT(*) AS n FROM keyword_dm_sends WHERE status = 'sent' AND sent_at >= ?", hourAgo)?.n ?? 0;
 
-  // Load enabled rules (or just the one for contentId).
+  // Load enabled rules (or just the one for contentId). His "Check now" on one video works before he switches its rule
+  // on: that is when he wants to see who would get the DM.
   const ruleRows = contentId
-    ? db.all("SELECT * FROM keyword_dm_rules WHERE content_id = ? AND platform = 'instagram' AND enabled = 1", contentId)
+    ? db.all(`SELECT * FROM keyword_dm_rules WHERE content_id = ? AND platform = 'instagram'${dryRun ? '' : ' AND enabled = 1'}`, contentId)
     : db.all("SELECT * FROM keyword_dm_rules WHERE platform = 'instagram' AND enabled = 1");
 
   for (const rule of ruleRows) {
@@ -238,25 +255,26 @@ export async function runKeywordDms({ db, secrets, settings, log = () => {}, now
               continue;
             }
 
-            // Spam / sensitive → skip.
-            const category = classifyComment(c.text);
-            if (category === 'spam' || category === 'sensitive') {
+            // Abuse or a link → skip (see LINK).
+            const flagged = classifyComment(c.text) === 'sensitive' ? 'sensitive' : LINK.test(c.text) ? 'link' : null;
+            if (flagged) {
               if (!dryRun) {
                 db.run(
                   `INSERT INTO keyword_dm_sends (id, rule_id, post_id, media_id, comment_id, commenter_id, commenter_username, status, reason, created_at)
                    VALUES (?, ?, ?, ?, ?, ?, ?, 'skipped', ?, ?)`,
-                  newId('kds'), rule.id, post.id, mediaId, c.remoteId, c.fromId ?? '', c.username, `flagged:${category}`, nowIso()
+                  newId('kds'), rule.id, post.id, mediaId, c.remoteId, c.fromId ?? '', c.username, `flagged:${flagged}`, nowIso()
                 );
               }
               skippedTotal += 1;
               continue;
             }
 
-            // This commenter already got this rule's DM on this media.
-            if (c.fromId && db.get(
-              "SELECT id FROM keyword_dm_sends WHERE rule_id = ? AND media_id = ? AND commenter_id = ? AND status IN ('sent','sending')",
-              rule.id, mediaId, c.fromId
-            )) {
+            // This commenter already got this rule's DM on this media: by Instagram's id for them, or by their
+            // username when Instagram did not give the id (so three "plus" comments never make three DMs).
+            const already = c.fromId
+              ? db.get("SELECT id FROM keyword_dm_sends WHERE rule_id = ? AND media_id = ? AND commenter_id = ? AND status IN ('sent','sending')", rule.id, mediaId, c.fromId)
+              : c.username && db.get("SELECT id FROM keyword_dm_sends WHERE rule_id = ? AND media_id = ? AND lower(commenter_username) = lower(?) AND status IN ('sent','sending')", rule.id, mediaId, c.username);
+            if (already || (dryRun && wouldSend.some((w) => w.username && w.username === c.username))) {
               if (!dryRun) {
                 db.run(
                   `INSERT INTO keyword_dm_sends (id, rule_id, post_id, media_id, comment_id, commenter_id, commenter_username, status, reason, created_at)
@@ -360,8 +378,8 @@ function _setProblemOnEnabledRules(db, contentId, problem) {
   }
 }
 
-function _recoverStaleSending(db) {
-  const cutoff = new Date(Date.now() - STALE_SENDING_MS).toISOString();
+function _recoverStaleSending(db, now) {
+  const cutoff = new Date(now.getTime() - STALE_SENDING_MS).toISOString();
   db.run(
     "UPDATE keyword_dm_sends SET status = 'failed', reason = 'interrupted: not sent again (one message per comment)' WHERE status = 'sending' AND created_at < ?",
     cutoff

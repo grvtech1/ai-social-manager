@@ -68,6 +68,8 @@ const SECTIONS = {
   ],
   community: [
     ['community.fetchComments', 'Fetch comments twice a day (Instagram needs the comments permission: reconnect it after enabling)', 'checkbox'], ['community.draftReplies', 'Draft replies (always need your approval; sending one needs the comments permission: reconnect after enabling)', 'checkbox'],
+    ['community.keywordDm.enabled', 'Comment → DM on Instagram: whoever comments a video\'s keyword gets your DM (each video\'s rule is set and switched on in Community → Comment → DM)', 'checkbox', 'Uses the comments permission. Off = no DM is sent, whatever the rules say.'],
+    ['community.keywordDm.pollMinutes', 'Comment → DM: check new comments every (minutes)', 'number'], ['community.keywordDm.maxPerHour', 'Comment → DM: at most this many DMs an hour', 'number'],
     ['analytics.snapshotAgesHours', 'Snapshot ages in hours (one per line)', 'lines'], ['analytics.weeklyReportDay', 'Weekly report day', 'select', '', ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']], ['analytics.weeklyReportTime', 'Weekly report time', 'time'],
     ['analytics.minPostsForComparison', 'Minimum posts before comparing groups', 'number'],
     ['backup.keep', 'Backups to keep', 'number'], ['backup.dailyTime', 'Daily backup time', 'time'],

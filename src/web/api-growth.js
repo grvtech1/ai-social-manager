@@ -21,7 +21,7 @@ import { dailyBrief } from '../planning/brief.js';
 import { createYoutubePublic } from '../research/youtube-public.js';
 import { getItem } from '../content/store.js';
 import { createCorrection, draftReply, importComments, topicFromComment, updateComment } from '../community/comments.js';
-import { keywordDmView, runKeywordDms, saveKeywordRule } from '../community/keyword-dm.js';
+import { keywordDmList, keywordDmView, runKeywordDms, saveKeywordRule } from '../community/keyword-dm.js';
 import { invalid, notFound } from '../core/errors.js';
 import { parseJson, zonedTimeToUtc } from '../core/util.js';
 
@@ -243,21 +243,30 @@ export function registerGrowth(router, ctx) {
   // PUT  /api/content/:id/keyword-dm   — save rule (keywords, message, publicReply, enabled)
   // POST /api/content/:id/keyword-dm/check — dry run (no sending)
   // POST /api/keyword-dm/run           — queue a run now
+  // Whether a DM can go out at all: the switch in Setup, and Instagram connected with the comments permission.
+  const dmReadiness = () => {
+    const s = getSettings();
+    const account = db.get("SELECT status, scopes_json FROM accounts WHERE platform = 'instagram'");
+    const scopes = parseJson(account?.scopes_json, []);
+    const globalEnabled = s.community.keywordDm?.enabled ?? false;
+    const connected = account?.status === 'connected';
+    const scope = scopes.includes('instagram_business_manage_comments');
+    return { globalEnabled, connected, scope, canSend: Boolean(globalEnabled && connected && scope) };
+  };
+  router.get('/api/keyword-dm', (req, res) => ok(res, { ...dmReadiness(), videos: keywordDmList(db) }));
   router.get('/api/content/:id/keyword-dm', (req, res, { id }) => {
     const item = db.get('SELECT id FROM content_items WHERE id = ?', id);
     if (!item) throw notFound('Content item');
-    const s = getSettings();
-    const account = db.get("SELECT status, scopes_json FROM accounts WHERE platform = 'instagram'");
-    const scopes = account ? JSON.parse(account.scopes_json ?? '[]') : [];
-    ok(res, {
-      ...keywordDmView(db, id),
-      canSend: s.community.keywordDm?.enabled && account?.status === 'connected' && scopes.includes('instagram_business_manage_comments'),
-      globalEnabled: s.community.keywordDm?.enabled ?? false,
-    });
+    ok(res, { ...keywordDmView(db, id), ...dmReadiness() });
   });
   router.put('/api/content/:id/keyword-dm', async (req, res, { id }) => {
     const b = await readJson(req, 10_000);
-    const rule = saveKeywordRule(db, { contentId: id, keywords: b.keywords, message: b.message, publicReply: b.publicReply ?? null, enabled: Boolean(b.enabled) });
+    if (!Array.isArray(b?.keywords)) throw invalid('keywords must be a list');
+    if (typeof b.message !== 'string') throw invalid('message must be text');
+    if (b.publicReply != null && typeof b.publicReply !== 'string') throw invalid('publicReply must be text');
+    // Switching a rule on is his own act here: only a real true turns it on.
+    const publicReply = b.publicReply?.trim() ? b.publicReply.trim() : null;
+    const rule = saveKeywordRule(db, { contentId: id, keywords: b.keywords, message: b.message.trim(), publicReply, enabled: b.enabled === true });
     ok(res, rule);
   });
   router.post('/api/content/:id/keyword-dm/check', async (req, res, { id }) => {
