@@ -162,7 +162,7 @@ export async function render(el) {
           ${live.map((x) => html`<div class="live-exp">
             <div class="spread"><strong>${x.name}</strong><span class="badge">${x.source === 'detected' ? 'har video se khud' : 'har naye script mein'}</span></div>
             <p class="small">${x.hypothesis}</p>
-            ${x.lines.length ? html`<ul class="small">${x.lines.map((l) => html`<li>${l}</li>`)}</ul>` : html`<p class="small muted">Abhi koi published video is prayog mein nahi.</p>`}
+            ${x.lines.length ? html`<ul class="small">${x.lines.map((l) => html`<li>${l}</li>`)}</ul>` : html`<p class="small muted">Abhi kisi video ke is prayog wale numbers nahi aaye (us waqt ke, jo neeche likha hai).</p>`}
             <p class="small"><strong>${x.verdict}</strong></p>
             ${x.next ? html`<p class="small muted">Agla naya script: ${x.next}</p>` : ''}
             ${x.rules.filter((r) => r.status === 'candidate').map((r) => html`<div class="alert good"><span>Rule banaun? <strong>${r.text}</strong></span><span class="row"><button class="btn sm primary" type="button" data-rule-yes="${r.key}">Haan</button><button class="btn sm" type="button" data-rule-no="${r.key}">Nahi</button></span></div>`)}

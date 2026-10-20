@@ -44,7 +44,7 @@ export async function render(el) {
     async rules() {
       const [d, judges] = await Promise.all([api('GET', '/api/learning/rules'), api('GET', '/api/learning/how-he-judges').catch(() => null)]);
       const by = (s) => d.rules.filter((r) => r.status === s);
-      const row = (r) => html`<div class="qc-item"><span>${badge(r.status === 'confirmed' ? 'pass' : r.status === 'candidate' ? 'warn' : '', r.status)}</span><div>
+      const row = (r) => html`<div class="qc-item rule-item"><span>${badge(r.status === 'confirmed' ? 'pass' : r.status === 'candidate' ? 'warn' : '', r.status)}</span><div>
         <strong>${r.text}</strong>
         <div class="help">${KIND_LABEL[r.kind] ?? r.kind}${r.evidence.length ? ` · ${r.evidence.map(evidenceText).join(', ')}` : ''}${r.history.length ? ` · ${fmtDate(r.history.at(-1).at)}: ${r.history.at(-1).to}${r.history.at(-1).why ? ` (${r.history.at(-1).why})` : ''}` : ''}</div>
         <div class="row">${r.status !== 'confirmed' ? html`<button class="btn sm primary" type="button" data-confirm="${r.key}">Haan, ye rule rakho</button>` : ''}${r.status === 'confirmed' || r.status === 'candidate' ? html`<button class="btn sm" type="button" data-undo="${r.key}">${r.status === 'confirmed' ? 'Wapas lo' : 'Nahi chahiye'}</button>` : ''}</div></div></div>`;
