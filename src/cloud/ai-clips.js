@@ -20,7 +20,7 @@ import { subjectOf } from '../content/veo-prompt.js';
 import { KAGGLE_SLUG } from './kaggle.js';
 import { KAGGLE_OWNER, kaggleFor, kaggleForOwner, overBudget, slotFor, recordUsage } from './accounts.js';
 import { cleanupKaggle } from './kaggle-cleanup.js';
-import { ENGINES, SETUP_MINUTES, WANGP_COMMIT, blockedReason, checkedTask, cleanShot, clipMinutes, clipPlan, clipPrompt, clipTask, engineOf, estimateMinutes, framesFor, starterShot } from './ai-clips-rules.js';
+import { ENGINES, SETUP_MINUTES, WANGP_COMMIT, blockedReason, checkedTask, cleanShot, clipMinutes, clipPlan, clipPrompt, clipTask, engineOf, estimateMinutes, framesFor, sizeFor, starterShot } from './ai-clips-rules.js';
 import { attachClips, collectOutputs, keepClips } from './ai-clips-import.js';
 
 export { ENGINES, WANGP_COMMIT, framesFor };
@@ -138,7 +138,7 @@ export function aiClipChoices(db, settings, contentId) {
     // A sourced fact said over an AI clip shows no source on screen (QC facts.onscreen): not suggested there.
     const fact = (scene.claimIds ?? []).some((id) => sourced.has(id));
     const shot = starterShot(scene);
-    const plan = clipPlan({ scene, pkg, settings });
+    const plan = clipPlan({ scene, pkg, settings, engine });
     return {
       sceneId: scene.id, n: index + 1, role: scene.role, said: tidy(scene.narration).slice(0, 160), clip: scene.broll?.kind ?? 'visual',
       blocked, fact, suggested: !blocked && !scene.broll && SUGGESTED_ROLES.has(scene.role) && !fact,
@@ -149,8 +149,8 @@ export function aiClipChoices(db, settings, contentId) {
   });
   return {
     locked: LOCKED.has(item.state) ? item.state : null,
-    engine: { key: engine.key, model: engine.model, label: engine.label, license: engine.license, trial: engine.trial },
-    engines: Object.values(ENGINES).map((e) => ({ key: e.key, label: e.label, license: e.license, trial: e.trial })),
+    engine: { key: engine.key, model: engine.model, label: engine.label, license: engine.license, trial: engine.trial, note: engine.note },
+    engines: Object.values(ENGINES).map((e) => ({ key: e.key, label: e.label, license: e.license, trial: e.trial, note: e.note })),
     setupMinutes: SETUP_MINUTES, maxPerRun: settings.aiClips.maxPerRun, maxMinutes: settings.aiClips.maxMinutes,
     points,
     runs: runsOf(db, contentId).map(publicRun),
@@ -181,7 +181,7 @@ export function queueAiClips(db, settings, secrets, contentId, points, { engine:
     const blocked = blockedReason(scene, index);
     if (blocked) throw invalid(`Point ${index + 1}: ${blocked}`);
     const text = cleanShot(shot ?? starterShot(scene), index + 1);
-    return { ...clipTask({ scene, index, pkg, shot: text, settings }), seed: crypto.randomInt(1, 2 ** 31 - 1) };
+    return { ...clipTask({ scene, index, pkg, shot: text, settings, engine }), seed: crypto.randomInt(1, 2 ** 31 - 1) };
   });
   const minutes = estimateMinutes(engine, tasks);
   if (minutes > settings.aiClips.maxMinutes - 15) {
@@ -286,7 +286,8 @@ function jobFile(run, engine, settings) {
   if (!run.tasks.length || run.tasks.length > settings.aiClips.maxPerRun) throw invalid('This run has no valid request saved: ask for the clips again');
   return {
     runId: run.id, engine: engine.key, model: engine.model, wangpCommit: WANGP_COMMIT, maxMinutes: settings.aiClips.maxMinutes,
-    tasks: run.tasks.map(checkedTask).map((t) => ({ sceneId: t.sceneId, prompt: t.prompt, resolution: t.resolution, frames: t.frames, seconds: t.seconds, seed: t.seed })),
+    // A run queued before a model was found to stop at 480p (H3, 20 Oct 2026) goes at the size that model can make.
+    tasks: run.tasks.map(checkedTask).map((t) => ({ sceneId: t.sceneId, prompt: t.prompt, resolution: sizeFor(engine, t.shape, t.resolution), frames: t.frames, seconds: t.seconds, seed: t.seed })),
   };
 }
 

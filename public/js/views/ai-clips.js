@@ -60,7 +60,7 @@ export async function openAiClips(item, refresh) {
       const ticked = () => [...m.querySelectorAll('[data-point]')].filter((c) => c.checked).map((c) => c.dataset.point);
       const update = () => {
         const e = engines[engineSel.value];
-        m.querySelector('[data-engine-note]').textContent = e.trial ? 'On trial: not tested on the free T4 yet. The first run shows whether it fits; it may stop with "out of memory".' : `Licence: ${e.license}.`;
+        m.querySelector('[data-engine-note]').textContent = e.trial ? 'On trial: not tested on the free T4 yet. The first run shows whether it fits; it may stop with "out of memory".' : `${e.note ? `${e.note} ` : ''}Licence: ${e.license}.`;
         const ids = ticked();
         const minutes = d.setupMinutes + ids.reduce((sum, id) => sum + (d.points.find((p) => p.sceneId === id)?.minutesByEngine?.[e.key] ?? 0), 0);
         m.querySelector('[data-estimate]').textContent = ids.length

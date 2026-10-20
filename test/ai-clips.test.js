@@ -1,4 +1,4 @@
-// Free AI B-roll clips (20 Oct 2026): open-weights models (LTX-2.5 by default, MiniMax H3 on trial) run by WanGP on
+// Free AI B-roll clips (20 Oct 2026): open-weights models (LTX-2.5 by default, MiniMax H3 at 480p for a special shot) run by WanGP on
 // the Kaggle account chosen for AI clips. One run per video; the clips come back as AI-generated clips of their
 // points, in one new version and one render, never over a clip he chose meanwhile, never on the opening.
 import test from 'node:test';
@@ -87,7 +87,7 @@ test('the choices: every point that may show a clip, with where it plays, its si
     const c = aiClipChoices(db, settings, contentId);
     assert.equal(c.engine.key, 'ltx');
     assert.equal(c.engine.model, ENGINES.ltx.model);
-    assert.ok(c.engines.some((e) => e.key === 'h3' && e.trial), 'MiniMax H3 is offered on trial');
+    assert.ok(c.engines.some((e) => e.key === 'h3' && !e.trial && /480p only/.test(e.note)), 'MiniMax H3 is offered, tested: 480p only');
     const by = Object.fromEntries(c.points.map((p) => [p.sceneId, p]));
     assert.match(by.hook.blocked, /opening stays with your face or the hook card/);
     assert.equal(by.hook.suggested, false);
@@ -538,4 +538,39 @@ test('the notebook takes what the app sends: every engine\'s model name (capital
   const sizes = new Set([.../SIZES = \{([^}]*)\}/.exec(kernel)[1].matchAll(/'(\d+x\d+)'/g)].map((m) => m[1]));
   for (const size of clipSizes()) assert.ok(sizes.has(size), `the notebook takes ${size}`);
   for (let s = 3; s <= 8; s += 1) assert.ok(framesFor(s) >= 17 && framesFor(s) <= 257 && (framesFor(s) - 1) % 8 === 0, `${s} s`);
+});
+
+test('MiniMax H3 makes 480p only (timed on the free T4, 20 Oct 2026): its sizes and its minutes follow', async () => {
+  const { ENGINES, clipMinutes, clipPlan, sizeFor } = await import('../src/cloud/ai-clips-rules.js');
+  const db = freshDb();
+  const settings = settingsFor(db);
+  const pkg = { presenter: { mode: 'camera', assetId: 'ast_cam1', focusY: 0.4 } };
+  const scene = { id: 's2', role: 'context', narration: 'Ek model ko hospital ka data nahi mila, toh usne government website ki server files nikaal li.' };
+  assert.equal(clipPlan({ scene, pkg, settings, engine: ENGINES.ltx }).resolution, '960x960', 'LTX keeps the sharper size');
+  assert.equal(clipPlan({ scene, pkg, settings, engine: ENGINES.h3 }).resolution, '640x640', 'H3 makes the square at 480p');
+  assert.equal(clipPlan({ scene: { ...scene, layout: 'face' }, pkg, settings, engine: ENGINES.h3 }).resolution, '480x832');
+  assert.equal(sizeFor(ENGINES.h3, 'landscape', '1280x720'), '832x480', 'a 16:9 run queued before goes 480p too');
+  // A 5-second clip (121 frames): about 30 minutes on H3, about 6.5 on LTX at the same 480p, 10 at 720p.
+  const five = { shape: 'square', resolution: '960x960', frames: 121 };
+  assert.equal(Math.round(clipMinutes(ENGINES.h3, five)), 30);
+  assert.equal(Math.round(clipMinutes(ENGINES.ltx, five)), 10);
+  assert.equal(Math.round(clipMinutes(ENGINES.ltx, { ...five, resolution: '640x640' })), 6);
+});
+
+test('a MiniMax H3 run saved at a 720p size (queued before the T4 test) goes at its 480p size', async () => {
+  const db = freshDb('aiclips-h3-size');
+  try {
+    const settings = settingsFor(db, { cloud: { accounts: { clips: 2 } } });
+    const { contentId } = videoWith(db, settings);
+    const run = queueAiClips(db, settings, clipsToken, contentId, shots('s1'), { engine: 'h3' });
+    assert.equal(run.tasks[0].resolution, '480x832', 'asked for now: 480p already');
+    const old = run.tasks.map((t) => ({ ...t, resolution: '720x1280' }));
+    db.run('UPDATE ai_clip_runs SET tasks_json = ? WHERE id = ?', JSON.stringify(old), run.id);
+    const kaggle = fakeKaggle();
+    await step(dispatchClipRun, db, settings, run.id, kaggle);
+    const job = JSON.parse(kaggle.uploads[0].text);
+    assert.deepEqual([job.model, job.tasks[0].resolution], [ENGINES.h3.model, '480x832']);
+  } finally {
+    db.close();
+  }
 });

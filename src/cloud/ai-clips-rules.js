@@ -16,18 +16,23 @@ export const ENGINES = Object.freeze({
     generator: 'LTX-2.5 (open weights, made on Kaggle)',
     license: 'LTX-2 Community License (free for companies under $10M yearly revenue)',
     trial: false,
+    note: '',
     // GPU seconds per frame on a T4 once the model is downloaded (5-second clips: 720p 606 s, 480p 382 s).
     secsPerFrame: Object.freeze({ 720: 5, 480: 3.2 }),
+    maxClass: 720,
   }),
   h3: Object.freeze({
     key: 'h3',
     model: 'minimax_h3_fl2va_pruned',
-    label: 'MiniMax H3 (open weights, on trial)',
+    label: 'MiniMax H3 (open weights, 480p, about 30 min a clip)',
     generator: 'MiniMax H3 (open weights, made on Kaggle)',
     license: 'MiniMax H3 Community License',
-    trial: true,
-    // Not timed on a T4 yet: a cautious guess until the H3 test run says.
-    secsPerFrame: Object.freeze({ 720: 15, 480: 9 }),
+    trial: false,
+    // Timed on the free T4 (20 Oct 2026, same shot and seed as LTX): richer, steadier pictures, but a 5-second 480p clip
+    // took 1769 s once downloaded (2079 s with the download) and 720p did not finish in 90 minutes: 480p only.
+    note: 'Tested on the free T4: a 5-second clip takes about 30 minutes, at 480p only (720p takes longer than 90 minutes). Use it for one special shot; LTX-2.5 makes the rest.',
+    secsPerFrame: Object.freeze({ 480: 15 }),
+    maxClass: 480,
   }),
 });
 
@@ -136,23 +141,34 @@ export function checkedTask(t) {
 /** The prompt the open model gets: his shot, then the frame, the look and what keeps it safe. */
 export const clipPrompt = (shot, shape) => `${shot} ${FRAMING[shape] ?? FRAMING.portrait} ${LOOK} ${SAFE}`;
 
+// The 480p size of each shape: what a model that cannot make 720p on the T4 makes instead.
+const SMALL_OF = Object.freeze({ portrait: '480x832', landscape: '832x480', square: '640x640' });
+
+/** The size a model makes for a shape: Setup's, or its 480p one when the model stops at 480p (engine.maxClass). */
+export const sizeFor = (engine, shape, resolution) => (engine?.maxClass === 480 && heightClass(resolution) > 480 ? SMALL_OF[shape] ?? resolution : resolution);
+
 /** A point's clip: its shape (where it plays: full screen, or the half-screen window, square), size, length and frames. */
-export function clipPlan({ scene, pkg, settings }) {
+export function clipPlan({ scene, pkg, settings, engine = null }) {
   const shape = clipShape(scene, pkg) === 'portrait' ? 'portrait' : 'square';
   const seconds = clipSeconds(scene);
-  return { shape, resolution: shape === 'portrait' ? settings.aiClips.portraitSize : SQUARE_OF[settings.aiClips.landscapeSize] ?? '960x960', seconds, frames: framesFor(seconds) };
+  const wanted = shape === 'portrait' ? settings.aiClips.portraitSize : SQUARE_OF[settings.aiClips.landscapeSize] ?? '960x960';
+  return { shape, resolution: sizeFor(engine, shape, wanted), seconds, frames: framesFor(seconds) };
 }
 
 /** One clip to make: the point, his shot, the prompt and the plan. */
-export function clipTask({ scene, index, pkg, shot, settings }) {
-  const plan = clipPlan({ scene, pkg, settings });
+export function clipTask({ scene, index, pkg, shot, settings, engine = null }) {
+  const plan = clipPlan({ scene, pkg, settings, engine });
   return { sceneId: scene.id, n: index + 1, shot, prompt: clipPrompt(shot, plan.shape), ...plan };
 }
 
 const heightClass = (resolution) => (Math.min(...String(resolution).split('x').map(Number)) >= 700 ? 720 : 480);
 
 /** About how long one clip takes on the GPU, in minutes. */
-export const clipMinutes = (engine, task) => (task.frames * engine.secsPerFrame[heightClass(task.resolution)]) / 60;
+export const clipMinutes = (engine, task) => {
+  const cls = heightClass(sizeFor(engine, task.shape, task.resolution));
+  // A class the model was never timed at counts as three times its slowest known one (never a missing estimate).
+  return (task.frames * (engine.secsPerFrame[cls] ?? Math.max(...Object.values(engine.secsPerFrame)) * 3)) / 60;
+};
 
 /** Rough GPU minutes of a run: the setup, then every clip. */
 export const estimateMinutes = (engine, tasks) => Math.ceil(SETUP_MINUTES + tasks.reduce((sum, t) => sum + clipMinutes(engine, t), 0));

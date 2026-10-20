@@ -37,7 +37,8 @@ const sameWords = (a, b) => tokensOf(a).join(' ') === tokensOf(b).join(' ');
 export function storyPlan({ scenes, takes, decisions = {} }) {
   const lines = scriptLines({ scenes });
   const drop = new Set(Object.entries(decisions).filter(([, d]) => d === 'drop').map(([id]) => id));
-  const story = chooseStoryFromTranscripts(lines, takes.map((t) => ({ id: t.id, words: t.words, exclude: (t.exclude ?? []).map((x) => ({ from: x.from, to: x.to })) })), tokensOf, { drop });
+  const leave = new Set(Object.entries(decisions).filter(([, d]) => d === 'leave').map(([id]) => id));
+  const story = chooseStoryFromTranscripts(lines, takes.map((t) => ({ id: t.id, words: t.words, exclude: (t.exclude ?? []).map((x) => ({ from: x.from, to: x.to })) })), tokensOf, { drop, leave });
   const planLines = story.lines.map((l) => ({
     ...asTake(l),
     ...(l.coverage !== undefined ? { coverage: r3(l.coverage) } : {}),

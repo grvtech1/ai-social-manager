@@ -19,6 +19,20 @@ const OTHER_ORDER = 0.65;
 const OTHER_ORDER_WORDS = 3;
 const OTHER_ORDER_SECONDS = 1.5;
 const SAME_WORD = 0.6;
+// A chosen telling whose line's first or last words were not heard: as many heard words just before or after it (within
+// EDGE_SECONDS, none another kept line's) are those words, misheard ("abhi ophis praijri" for "Abhi official pricing",
+// 20 Oct 2026). They stay with the line instead of being cut out between two pieces.
+const EDGE_SECONDS = 4;
+// A telling whose line's last words were not heard ends where he ended that sentence: up to the next stop he made (a
+// full stop or comma the transcript wrote), within SENTENCE_SECONDS and SENTENCE_WORDS (20 Oct 2026: "...ab sirf kuch |
+// dinon mein woh bana lete hain, kuch bhi nahi lagte hain." was cut after "kuch").
+const SENTENCE_SECONDS = 5;
+const SENTENCE_WORDS = 15;
+// A line no take seems to hold, said where it belongs: its two neighbours kept in one take, in order, with half to twice
+// the line's length of speech between them (20 Oct 2026: 7 s of a script line came back as other words).
+const BY_PLACE = Object.freeze({ min: 0.5, max: 2, minWords: 6 });
+// His speaking rate the script is timed by (src/scripting/fb-cut.js WORDS_PER_SECOND: the same number).
+const WORDS_PER_SECOND = 2.6;
 
 /**
  * A telling matched again in any order (see OTHER_ORDER): with enough of the line it is usable, all of its words his
@@ -92,6 +106,53 @@ function altOf(run, t, words) {
   return null;
 }
 
+/** The telling run on to the end of his sentence (see SENTENCE_SECONDS), or null when no stop comes soon enough. */
+function toSentenceEnd(t, words, taken) {
+  if (words[t.i1].stop) return null; // it already ends a sentence
+  for (let i = t.i1 + 1, n = 1; i < words.length && n <= SENTENCE_WORDS; i += 1, n += 1) {
+    if (taken.has(i) || words[i].e - t.end > SENTENCE_SECONDS) return null;
+    if (words[i].stop) return i;
+  }
+  return null;
+}
+
+/**
+ * A chosen telling with its line's unheard first or last words taken from just around it (see EDGE_SECONDS); a line
+ * whose last word was not heard runs on to the end of his sentence (see SENTENCE_SECONDS) when he ended one soon.
+ */
+function withEdges(t, line, words, taken) {
+  if (t.byPlace || !t.pairs.length) return t;
+  const ls = t.pairs.map(([l]) => l);
+  const endUnheard = !ls.includes(line.tokens.length - 1);
+  const stop = endUnheard ? toSentenceEnd(t, words, taken) : null;
+  if (t.reordered) return stop === null ? t : { ...t, i1: stop, end: words[stop].e };
+  let i0 = t.i0;
+  let i1 = stop ?? t.i1;
+  // A filler is never a misheard script word: the edge stops at one (it is cut with the slips as before).
+  const free = (w) => !taken.has(w) && !FILLERS.has(words[w].t);
+  for (let k = Math.min(...ls); k > 0 && i0 > 0 && free(i0 - 1) && t.start - words[i0 - 1].s <= EDGE_SECONDS; k -= 1) i0 -= 1;
+  if (stop === null) for (let k = line.tokens.length - 1 - Math.max(...ls); k > 0 && i1 < words.length - 1 && free(i1 + 1) && words[i1 + 1].e - t.end <= EDGE_SECONDS; k -= 1) i1 += 1;
+  return i0 === t.i0 && i1 === t.i1 ? t : { ...t, i0, i1, start: words[i0].s, end: words[i1].e };
+}
+
+/**
+ * A missing line kept by its place between its two kept neighbours (see BY_PLACE), or null. Only a line long enough to
+ * tell from an aside (BY_PLACE.minWords), and only when at least one of its own words (not a short common one) was
+ * heard there: an aside of the same length shares none.
+ */
+function byItsPlace(line, prev, next, words) {
+  if (!prev || !next || prev.take !== next.take || next.start <= prev.end || line.tokens.length < BY_PLACE.minWords) return null;
+  const ix = words.map((w, k) => k).filter((k) => k > prev.i1 && k < next.i0);
+  if (!ix.length) return null;
+  const [i0, i1] = [ix[0], ix[ix.length - 1]];
+  const said = words[i1].e - words[i0].s;
+  const expected = line.tokens.length / WORDS_PER_SECOND;
+  if (said < expected * BY_PLACE.min || said > expected * BY_PLACE.max) return null;
+  const own = line.tokens.filter((t) => t.length >= 4);
+  if (!own.some((t) => ix.some((k) => tokenSim(t, words[k].t) >= 0.85))) return null;
+  return { take: prev.take, i0, i1, start: words[i0].s, end: words[i1].e, coverage: 0, pairs: [], inserted: [], misheard: [], byPlace: true, score: 0 };
+}
+
 /**
  * The plan: { lines: [{ id, sceneId, text, status: 'kept' | 'missing' | 'dropped', take?, start?, end?, coverage?, why }],
  * leftOut: [{ lineId, take, start, end, why }], pieces: [{ take, start, end, lineIds, cutouts: [{ start, end, text, why }] }] }.
@@ -99,7 +160,7 @@ function altOf(run, t, words) {
  * drop: ids of lines he left out although a take holds them — never chosen ('dropped', with where its best telling
  * is, to play it), so a piece around one is cut in two and its words are never joined.
  */
-export function chooseStory(lines, takes, { drop = new Set() } = {}) {
+export function chooseStory(lines, takes, { drop = new Set(), leave = new Set() } = {}) {
   const wordsOf = new Map(takes.map((t) => [t.id, t.words]));
   const excluded = (take, s, e) => (take.exclude ?? []).some((x) => s < x.to && e > x.from);
   // Every telling of every line, with its score; a later telling of a line in the same take ranks as a retake.
@@ -147,6 +208,18 @@ export function chooseStory(lines, takes, { drop = new Set() } = {}) {
     while (k >= 0 && !eligible[k].length) k -= 1;
     pick = from;
   }
+  lines.forEach((line, i) => {
+    if (chosen[i] || drop.has(line.id) || leave.has(line.id) || i === 0 || i === lines.length - 1) return;
+    chosen[i] = byItsPlace(line, chosen[i - 1], chosen[i + 1], wordsOf.get(chosen[i - 1]?.take) ?? []);
+  });
+  const taken = new Map(takes.map((tk) => [tk.id, new Set()]));
+  chosen.forEach((t) => { if (t) for (let w = t.i0; w <= t.i1; w += 1) taken.get(t.take).add(w); });
+  chosen.forEach((t, i) => {
+    if (!t) return;
+    const edged = withEdges(t, lines[i], wordsOf.get(t.take), taken.get(t.take));
+    for (let w = edged.i0; w <= edged.i1; w += 1) taken.get(t.take).add(w);
+    chosen[i] = edged;
+  });
   const planLines = lines.map((line, i) => {
     const t = chosen[i];
     // His drop: where the line was said best stays known (to play it, and to put it back).
@@ -157,7 +230,7 @@ export function chooseStory(lines, takes, { drop = new Set() } = {}) {
       const partial = [...candidates[i]].sort((a, b) => b.coverage - a.coverage).find((c) => c.coverage >= 0.5);
       return { id: line.id, sceneId: line.sceneId, text: line.text, status: 'missing', why: partial ? `only part of it was said (${Math.round(partial.coverage * 100)}%, ${partial.take} at ${partial.start.toFixed(1)} s)` : 'not said in any take' };
     }
-    return { id: line.id, sceneId: line.sceneId, text: line.text, status: 'kept', take: t.take, start: t.start, end: t.end, coverage: t.coverage, why: t.reordered ? 'said in your own order and words' : candidates[i].length > 1 ? `best of ${candidates[i].length} tellings` : 'the only telling' };
+    return { id: line.id, sceneId: line.sceneId, text: line.text, status: 'kept', take: t.take, start: t.start, end: t.end, coverage: t.coverage, why: t.byPlace ? 'heard poorly: kept by its place between the lines around it' : t.reordered ? 'said in your own order and words' : candidates[i].length > 1 ? `best of ${candidates[i].length} tellings` : 'the only telling' };
   });
   // Left out, with a reason: a partial telling just before a fuller one is a false start; the rest are retakes not used.
   const leftOut = [];
@@ -187,8 +260,9 @@ export function chooseStory(lines, takes, { drop = new Set() } = {}) {
     if (last && prevChosen && last.take === t.take && t.start >= last.end - 0.05 && t.start - last.end <= MERGE_GAP) {
       // Words between two lines are added words, except where a line's own end or start was not heard: words that
       // close may be those, misheard (as many as the line is missing there).
-      const prevMissing = lines[i - 1].tokens.length - 1 - Math.max(...prevChosen.pairs.map(([l]) => l));
-      const nextMissing = Math.min(...t.pairs.map(([l]) => l));
+      // A line kept by its place has no matched word: all of it counts as unheard, so nothing beside it is cut.
+      const prevMissing = prevChosen.pairs.length ? lines[i - 1].tokens.length - 1 - Math.max(...prevChosen.pairs.map(([l]) => l)) : lines[i - 1].tokens.length;
+      const nextMissing = t.pairs.length ? Math.min(...t.pairs.map(([l]) => l)) : lines[i].tokens.length;
       const all = words.filter((w) => w.s >= last.end && w.e <= t.start);
       // (More words missing than there are between: they may all be the lines' own, misheard; nothing is cut.)
       const between = all.slice(Math.max(0, prevMissing), Math.max(0, all.length - Math.max(0, nextMissing)));
@@ -206,6 +280,10 @@ export function chooseStoryFromTranscripts(lines, takes, tokensOf, opts = {}) {
   return chooseStory(lines, takes.map((take) => ({
     id: take.id,
     exclude: take.exclude ?? [],
-    words: take.words.flatMap((w) => tokensOf(w.text).map((t) => ({ t, s: w.start, e: w.end }))),
+    words: take.words.flatMap((w) => {
+      const toks = tokensOf(w.text);
+      const stop = /[.?!,;।॥]$/.test(String(w.text).trim());
+      return toks.map((t, k) => ({ t, s: w.start, e: w.end, ...(stop && k === toks.length - 1 ? { stop: true } : {}) }));
+    }),
   })), opts);
 }
