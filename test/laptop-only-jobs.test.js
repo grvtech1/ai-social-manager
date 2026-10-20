@@ -24,6 +24,10 @@ test('the routes: making a storyboard or transcribing takes is blocked on the ph
   assert.ok(!phoneBlocked('POST', '/api/content/cnt_1/storyboard/approve'));
   assert.deepEqual([...LAPTOP_ONLY_JOBS].sort(), ['content.edit_chat', 'content.storyboard', 'takes.transcribe']);
   assert.ok(phoneBlocked('POST', '/api/content/cnt_1/chat'), 'a chat change may capture a page');
+  // Checking the Kaggle accounts sends every saved token to Kaggle; looking at the meter is fine.
+  assert.ok(phoneBlocked('POST', '/api/cloud/accounts/check'));
+  assert.ok(phoneBlocked('POST', '/api/cloud/check'));
+  assert.ok(!phoneBlocked('GET', '/api/cloud/accounts'));
 });
 
 test('retry: a phone cannot start a failed storyboard again; the laptop can; other jobs retry from the phone as before', () => {

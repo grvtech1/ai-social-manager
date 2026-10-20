@@ -363,6 +363,8 @@
     "maxWaitMinutes": 180,
     "fallbackToLaptop": true,
     "keepOnKaggle": false,
-    "voiceEnhance": false
+    "voiceEnhance": false,
+    "accounts": { "render": 1, "transcribe": 1, "clips": 1 },
+    "weeklyGpuHours": 30
   }
 }

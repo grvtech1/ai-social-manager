@@ -29,6 +29,8 @@ export const SECRET_DEFS = Object.freeze({
   youtube_api_key: { label: 'YouTube Data API key (public search & competitor watch)', group: 'Research' },
   openai_images_api_key: { label: 'OpenAI API key for image generation (optional, paid)', group: 'Images' },
   kaggle_api_token: { label: 'Kaggle API token (Kaggle → Settings → API Tokens → Generate New Token)', group: 'Cloud rendering' },
+  kaggle_api_token_2: { label: 'Kaggle API token, account 2 (optional)', hint: 'Another Kaggle account whose owner allowed you. Choose its jobs in Operations → Costs → Kaggle accounts.', group: 'Cloud rendering' },
+  kaggle_api_token_3: { label: 'Kaggle API token, account 3 (optional)', hint: 'Another Kaggle account whose owner allowed you. Choose its jobs in Operations → Costs → Kaggle accounts.', group: 'Cloud rendering' },
 });
 
 const ENTROPY = 'ai-social-manager/v1';

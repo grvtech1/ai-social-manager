@@ -13,7 +13,8 @@ import { enqueue } from '../jobs/queue.js';
 import { newId, nowIso, parseJson } from '../core/util.js';
 import { AppError, IntegrationError } from '../core/errors.js';
 import { buildCloudBundle, BUNDLE_FILE } from './bundle.js';
-import { createKaggleClient, KAGGLE_SLUG } from './kaggle.js';
+import { KAGGLE_SLUG } from './kaggle.js';
+import { kaggleFor, kaggleForOwner, overBudget, slotFor } from './accounts.js';
 import { importCloudResults, RESULT_FILE } from './import.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -29,7 +30,8 @@ const GPU_BUSY = /GPU session count/i;
 const SECOND = 1000;
 const CLEANUP_RETRY_MS = 24 * 3600 * SECOND;   // a clean-up still unconfirmed after a day stops retrying and says so once
 
-export const cloudConfigured = (settings, secrets) => Boolean(settings.cloud?.enabled && secrets?.has('kaggle_api_token'));
+// On when he turned the cloud on and a token is saved for the job type's account (or account 1).
+export const cloudConfigured = (settings, secrets, role = 'render') => Boolean(settings.cloud?.enabled && slotFor(settings, secrets, role));
 
 const decode = (row) => (row ? { ...row, contentIds: parseJson(row.content_ids_json, []), sent: parseJson(row.sent_json, []), result: parseJson(row.result_json, null), cleanupPending: parseJson(row.cleanup_pending_json, null) } : null);
 export const getBatch = (db, id) => decode(db.get('SELECT * FROM cloud_batches WHERE id = ?', id));
@@ -114,9 +116,17 @@ function schedulePoll(db, batchId, ms) {
   });
 }
 
-async function clientFor(secrets, injected) {
-  return injected ?? createKaggleClient({ token: await secrets.get('kaggle_api_token') });
+/**
+ * The Kaggle client for a batch: a new batch goes to the account chosen for renders; a batch already on Kaggle is
+ * always checked, read and cleaned up with the token of the account it ran on (`owner`), whatever is chosen now —
+ * or null when no saved token belongs to that account (another account's token would see its files as "gone").
+ */
+async function clientFor({ db, secrets, settings, owner = null }, injected) {
+  if (injected) return injected;
+  if (owner) return kaggleForOwner({ db, secrets, owner });
+  return kaggleFor({ secrets, settings, role: 'render' });
 }
+const noTokenFor = (owner) => new AppError('kaggle_account_missing', `No saved Kaggle token belongs to ${owner}, the account this batch is on (Setup → Secrets)`, { retryable: false });
 
 /** Render on this PC instead: each video of the batch whose script is unchanged and still unrendered. */
 function fallBackToLaptop(db, settings, batch, contentIds, log) {
@@ -301,7 +311,10 @@ export async function dispatchBatch({ db, secrets, settings, batchId, log = () =
   }
   let kaggle = null;
   try {
-    kaggle = await clientFor(secrets, client);
+    kaggle = await clientFor({ db, secrets, settings, owner: batch.status === 'uploading' ? batch.owner : null }, client);
+    // A cut-off upload resumes only on its own account (its half-made job file is there); without that token it is
+    // given up here and the job file stays listed for cleanup.
+    if (!kaggle) throw noTokenFor(batch.owner);
     // One batch on Kaggle at a time (one notebook). A batch that stopped reporting long ago is given up.
     const busy = db.get(`SELECT id, updated_at FROM cloud_batches WHERE status IN (${ACTIVE.map(() => '?').join(', ')}) AND id != ?`, ...ACTIVE, batchId);
     if (busy) {
@@ -314,11 +327,16 @@ export async function dispatchBatch({ db, secrets, settings, batchId, log = () =
         log(`waiting for cloud batch ${busy.id} to finish`);
         return { waiting: busy.id };
       }
-      await failBatch({ db, settings, batchId: busy.id, reason: 'stopped reporting progress', kaggle, log });
+      const stuck = getBatch(db, busy.id);
+      await failBatch({ db, settings, batchId: busy.id, reason: 'stopped reporting progress', kaggle: await clientFor({ db, secrets, settings, owner: stuck?.owner }, client), log });
     }
     const resumed = batch.status === 'uploading';
-    update(db, batchId, { status: 'uploading' });
     const owner = await kaggle.whoami();
+    // An account whose Kaggle week is nearly used is not sent more: this PC renders, and he picks another account.
+    if (!resumed && overBudget(db, settings, owner)) {
+      throw new AppError('kaggle_quota', `Kaggle account ${owner} has nearly used this week's free GPU (Operations → Costs → Kaggle accounts: pick another account for renders)`, { retryable: false });
+    }
+    update(db, batchId, { status: 'uploading' });
     // A cut-off attempt may have left this batch's job file half made on Kaggle.
     if (resumed) await kaggle.deleteDataset({ owner, slug: datasetSlug(batchId) }).catch(() => {});
     update(db, batchId, { owner });
@@ -391,7 +409,8 @@ export async function pollBatch({ db, secrets, settings, batchId, log = () => {}
     }
     let kaggle = null;
     try {
-      kaggle = await clientFor(secrets, client);
+      kaggle = await clientFor({ db, secrets, settings, owner: batch.owner }, client);
+      if (!kaggle) throw noTokenFor(batch.owner);
       const allGone = await retryCleanupVerify(kaggle, db, batch, log);
       if (!allGone) {
         schedulePoll(db, batchId, 15 * 60 * SECOND);
@@ -408,7 +427,9 @@ export async function pollBatch({ db, secrets, settings, batchId, log = () => {}
   if (!batch || !['processing', 'running', 'importing'].includes(batch.status)) return { skipped: batch?.status ?? 'missing' };
   let kaggle = null;
   try {
-    kaggle = await clientFor(secrets, client);
+    kaggle = await clientFor({ db, secrets, settings, owner: batch.owner }, client);
+    // Its account's token is gone: the run cannot be read, so this PC renders and its files stay listed for cleanup.
+    if (!kaggle) return await failBatch({ db, settings, batchId, reason: noTokenFor(batch.owner).message, kaggle: null, log });
     const waited = Date.now() - Date.parse(batch.submitted_at ?? batch.created_at);
     if (waited > settings.cloud.maxWaitMinutes * 60 * SECOND) return await failBatch({ db, settings, batchId, reason: `Kaggle took longer than ${settings.cloud.maxWaitMinutes} minutes`, kaggle, log });
 
@@ -512,8 +533,8 @@ export async function pollBatch({ db, secrets, settings, batchId, log = () => {}
   }
 }
 
-/** Setup → "Check Kaggle": the account the token belongs to. */
-export async function checkKaggle({ secrets, client = null }) {
-  const kaggle = await clientFor(secrets, client);
+/** Setup → "Check Kaggle": the account renders use. */
+export async function checkKaggle({ db, secrets, settings, client = null }) {
+  const kaggle = await clientFor({ db, secrets, settings }, client);
   return { username: await kaggle.whoami() };
 }

@@ -30,8 +30,8 @@ import { LINES_ENGINE, MAX_STORY_WORDS, decisionsOf, planStoryJoin, storyPlan, u
 import { transcriptShift } from '../edit/levels.js';
 import { settingRulesIn } from '../learning/rules.js';
 import { cleanupKaggle } from '../cloud/kaggle-cleanup.js';
-import { createKaggleClient } from '../cloud/kaggle.js';
 import { cloudConfigured } from '../cloud/batches.js';
+import { kaggleFor, kaggleForOwner, overBudget, recordUsage } from '../cloud/accounts.js';
 import { editAiSettings } from '../ai/edit-ai.js';
 import { editPreferences } from '../analytics/edit-learning.js';
 import { getBrandMemory } from '../core/settings.js';
@@ -68,11 +68,20 @@ const untrackNote = (db) => (note) => savePending(db, pendingNotes(db).filter((n
  * Kaggle runs cut short (a crash, a restart) leave his takes' sound on Kaggle: their datasets and
  * notebooks are deleted and checked here, once they are older than any run can be. Returns { checked, cleaned, left }.
  */
-export async function sweepAsrLeftovers({ db, kaggle, log = () => {}, now = Date.now() }) {
+export async function sweepAsrLeftovers({ db, kaggle, log = () => {}, now = Date.now(), clientForOwner = null, owner = null }) {
   const due = pendingNotes(db).filter((n) => now - Date.parse(n.at) >= SWEEP_AFTER_MS);
   let cleaned = 0;
+  let mine = owner; // the client's own account, when the caller already asked Kaggle
   for (const n of due) {
-    const receipt = await cleanupKaggle({ kaggle, owner: n.owner, dataset: { slug: n.dataset, created: true }, notebook: { slug: n.notebook, created: true } });
+    // A run on another Kaggle account is checked with that account's token, or left listed: with the wrong token
+    // its private files would look "gone" (403) without being deleted.
+    mine ??= await kaggle.whoami();
+    const client = n.owner === mine ? kaggle : clientForOwner ? await clientForOwner(n.owner) : null;
+    if (!client) {
+      log(`Kaggle leftovers of a transcription still to delete on account ${n.owner}: no saved token belongs to it, so they stay listed`, null, 'warn');
+      continue;
+    }
+    const receipt = await cleanupKaggle({ kaggle: client, owner: n.owner, dataset: { slug: n.dataset, created: true }, notebook: { slug: n.notebook, created: true } });
     if (receipt.allVerified) {
       cleaned += 1;
       untrackNote(db)(n);
@@ -141,17 +150,34 @@ export async function transcribeTakes({ db, secrets, settings, contentId, log = 
     }
     return r.kept ? 1 : 0;
   };
-  // His recordings' sound goes to Kaggle only when he turned the cloud on himself (Setup → Cloud).
-  if (kaggleClient || cloudConfigured(settings, secrets)) {
-    const kaggle = kaggleClient ?? createKaggleClient({ token: await secrets.get('kaggle_api_token'), timeoutMs: 120_000 });
-    await sweepAsrLeftovers({ db, kaggle, log }).catch((err) => log(`old Kaggle leftovers not checked: ${err.message}`, null, 'warn'));
-    const prompt = pkg.scenes.map((s) => s.narration).join(' ');
-    const { results, cleanup } = await asr({ kaggle, files: todo.map((t) => ({ name: t.id, path: t.path, exclude: t.meta.exclude ?? [] })), prompt, log, heartbeat, track: trackNote(db), untrack: untrackNote(db) });
-    let transcribed = 0;
-    for (const take of todo) transcribed += keep(take, { source: ASR_SOURCE, method: 'asr', clock: TRANSCRIPT_CLOCK, words: romanisedWords(results[take.id]) });
-    return { transcribed, where: 'kaggle', cleanup: cleanup ? { allVerified: cleanup.allVerified, pending: cleanup.pending } : null, notKept };
+  // His recordings' sound goes to Kaggle only when he turned the cloud on himself (Setup → Advanced, Kaggle), on the
+  // account he chose for transcriptions (Operations → Costs); an account whose week is nearly used sends it to this PC.
+  let overQuota = null;
+  if (kaggleClient || cloudConfigured(settings, secrets, 'transcribe')) {
+    const kaggle = kaggleClient ?? await kaggleFor({ secrets, settings, role: 'transcribe', timeoutMs: 120_000 });
+    const clientForOwner = kaggleClient ? null : (who) => kaggleForOwner({ db, secrets, owner: who, timeoutMs: 120_000 });
+    // Asked once: the leftovers sweep and the weekly meter both need the account this client is.
+    const owner = kaggleClient ? null : await kaggle.whoami();
+    await sweepAsrLeftovers({ db, kaggle, log, clientForOwner, owner }).catch((err) => log(`old Kaggle leftovers not checked: ${err.message}`, null, 'warn'));
+    if (owner && overBudget(db, settings, owner)) overQuota = owner;
+    else {
+      const startedAt = nowIso();
+      const prompt = pkg.scenes.map((s) => s.narration).join(' ');
+      let ran;
+      try {
+        ran = await asr({ kaggle, files: todo.map((t) => ({ name: t.id, path: t.path, exclude: t.meta.exclude ?? [] })), prompt, log, heartbeat, track: trackNote(db), untrack: untrackNote(db) });
+      } finally {
+        // A run that failed used the GPU too: the weekly meter counts it either way.
+        if (owner) recordUsage(db, { owner, kind: 'transcribe', ref: contentId, startedAt, finishedAt: nowIso() });
+      }
+      const { results, cleanup } = ran;
+      let transcribed = 0;
+      for (const take of todo) transcribed += keep(take, { source: ASR_SOURCE, method: 'asr', clock: TRANSCRIPT_CLOCK, words: romanisedWords(results[take.id]) });
+      return { transcribed, where: 'kaggle', cleanup: cleanup ? { allVerified: cleanup.allVerified, pending: cleanup.pending } : null, notKept };
+    }
   }
-  log('the cloud is off (Setup → Advanced, Kaggle): the takes are transcribed on this PC with Whisper (weaker on Hinglish)', null, 'warn');
+  if (overQuota) log(`Kaggle account ${overQuota} has nearly used this week's GPU: the takes are transcribed on this PC with Whisper (weaker on Hinglish). Pick another account for transcriptions in Operations → Costs → Kaggle accounts.`, null, 'warn');
+  else log('the cloud is off (Setup → Advanced, Kaggle): the takes are transcribed on this PC with Whisper (weaker on Hinglish)', null, 'warn');
   let transcribed = 0;
   for (const take of todo) {
     const heard = await hear({ take, pkg, settings, log });

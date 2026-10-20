@@ -23,6 +23,7 @@ import { LAPTOP_ONLY_JOBS } from './phone.js';
 import { localDate, parseJson } from '../core/util.js';
 import { redact } from '../core/logger.js';
 import { checkKaggle, cloudConfigured, listBatches } from '../cloud/batches.js';
+import { accountsSummary, checkAccounts, forgetOwner } from '../cloud/accounts.js';
 
 // The permission to post, per platform (the overview warns when it is held while publishing is off).
 const PUBLISH_SCOPE = Object.freeze({ youtube: YOUTUBE_SCOPES.upload, instagram: 'instagram_business_content_publish', facebook: FACEBOOK_PUBLISH_SCOPE });
@@ -71,6 +72,7 @@ export function registerCore(router, ctx) {
     const body = await readJson(req, 50_000);
     await secrets.set(name, body.value);
     db.audit('owner', 'secret.set', name);
+    forgetOwner(db, name); // a Kaggle token: its account is asked again
     if (AI_KEYS.has(name)) {
       clearAiPrimaryPause(db); // a new key: ask the main AI again at once
       clearModelCache(); // and list what the new key can use
@@ -80,13 +82,20 @@ export function registerCore(router, ctx) {
   router.del('/api/secrets/:name', (req, res, { name }) => {
     secrets.remove(name);
     db.audit('owner', 'secret.remove', name);
+    forgetOwner(db, name);
     if (AI_KEYS.has(name)) clearModelCache(); // the pause stays: without a key the main AI cannot answer anyway
     ok(res, { removed: name });
   });
 
   // Cloud rendering: which Kaggle account the saved token belongs to, and recent batches.
-  router.post('/api/cloud/check', async (req, res) => ok(res, await checkKaggle({ secrets })));
+  router.post('/api/cloud/check', async (req, res) => ok(res, await checkKaggle({ db, secrets, settings: getSettings() })));
   router.get('/api/cloud/batches', (req, res) => ok(res, { active: cloudConfigured(getSettings(), secrets), batches: listBatches(db, 20) }));
+  // Operations → Costs → Kaggle accounts: each saved token's account (never the token), its job types, this week's GPU.
+  router.get('/api/cloud/accounts', (req, res) => ok(res, accountsSummary({ db, secrets, settings: getSettings() })));
+  router.post('/api/cloud/accounts/check', async (req, res) => {
+    const checked = await checkAccounts({ db, secrets });
+    ok(res, { checked, ...accountsSummary({ db, secrets, settings: getSettings() }) });
+  });
 
   router.get('/api/voices', async (req, res) => ok(res, await listSapiVoices().catch(() => [])));
   router.get('/api/voices/kokoro', (req, res) => ok(res, { voices: KOKORO_VOICES, modelReady: kokoroModelReady() }));

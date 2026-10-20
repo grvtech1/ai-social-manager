@@ -736,4 +736,22 @@ CREATE TABLE learned_rules (
 );
 `,
   },
+  {
+    version: 14,
+    name: 'kaggle accounts: GPU time of the app runs that are not render batches',
+    sql: `
+-- One row per Kaggle run the app made besides render batches (cloud_batches keeps those): a transcription,
+-- an AI clip run. The account is the Kaggle username; the weekly GPU meter adds these up (src/cloud/accounts.js).
+CREATE TABLE kaggle_usage (
+  id TEXT PRIMARY KEY,
+  owner TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  ref TEXT,
+  started_at TEXT NOT NULL,
+  finished_at TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX kaggle_usage_finished ON kaggle_usage(finished_at);
+`,
+  },
 ];

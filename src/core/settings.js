@@ -313,6 +313,10 @@ export const settingsSchema = z.object({
     keepOnKaggle: z.boolean(),
     // AI noise removal on your own recordings (ClearVoice MossFormer2) before the usual clean-up.
     voiceEnhance: z.boolean(),
+    // Which Kaggle account (1–3, Setup → Secrets) each job type uses; a missing token means account 1.
+    accounts: z.object({ render: z.number().int().min(1).max(3), transcribe: z.number().int().min(1).max(3), clips: z.number().int().min(1).max(3) }),
+    // Kaggle's free GPU per account and week; the meter keeps half an hour back.
+    weeklyGpuHours: z.number().int().min(1).max(80),
   }),
 });
 

@@ -3,6 +3,28 @@ import { api, act, html, mount, badge, fmtDate, ago, money, tabs, modal, state, 
 // A vault snapshot's name is its UTC time with - for : and . (2026-10-18T02-30-00-000Z).
 const stampIso = (s) => `${s.slice(0, 10)}T${s.slice(11, 13)}:${s.slice(14, 16)}:${s.slice(17, 19)}.${s.slice(20, 23)}Z`;
 const gb = (n) => (n / 1e9).toFixed(2);
+
+// Kaggle accounts (src/cloud/accounts.js): each saved token's account, the jobs it does, and this Kaggle week's GPU.
+const ROLE_LABEL = { render: 'Video render', transcribe: 'Takes transcription', clips: 'AI clips' };
+const hours = (m) => (m / 60).toFixed(1);
+function kaggleCard(k) {
+  const name = (a) => (a.configured ? a.owner ?? 'token saved: press Check' : 'no token');
+  const nearly = (a) => a.owner && a.minutes >= k.budgetMinutes - k.reserveMinutes;
+  const weekStart = new Date(k.weekStart).toLocaleString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+  return html`<div class="card"><div class="spread"><h2>Kaggle accounts (free GPU)</h2><button class="btn sm" type="button" data-kg-check>Check accounts</button></div>
+    <p class="small">Each job type uses its own account, so a render, a transcription and AI clips can run at the same time. Tokens go in Setup → Secrets (account 1, 2, 3). An account that has nearly used its week (${hours(k.budgetMinutes)} h, half an hour kept back) gets no new work: this PC does it, and you pick another account here. Nothing switches account by itself.${k.cloudOn ? '' : ' The cloud is off now: Setup → Advanced → Kaggle.'}</p>
+    <div class="table-wrap"><table><thead><tr><th>Account</th><th>Kaggle user</th><th>Does</th><th class="num">This week</th><th></th></tr></thead><tbody>
+    ${k.accounts.map((a) => html`<tr><td>Account ${a.slot}</td><td>${a.configured ? html`<strong>${name(a)}</strong>` : html`<span class="muted">${name(a)}</span>`}</td>
+      <td>${a.roles.length ? a.roles.map((r) => ROLE_LABEL[r]).join(', ') : html`<span class="muted">—</span>`}</td>
+      <td class="num">${hours(a.minutes)} / ${hours(k.budgetMinutes)} h</td><td>${nearly(a) ? badge('warn', 'nearly used') : a.configured ? badge('pass', 'ok') : ''}</td></tr>`)}
+    ${k.others.map((o) => html`<tr><td class="muted">outside tools</td><td>${o.owner}</td><td class="muted">runs made outside the app</td><td class="num">${hours(o.minutes)} h</td><td></td></tr>`)}
+    </tbody></table></div>
+    ${(k.fellBack ?? []).map((f) => html`<div class="alert warn small"><span>${ROLE_LABEL[f.role]}: account ${f.chosen} has no token saved, so account 1 does it. Save its token in Setup → Secrets, or choose another account below.</span></div>`)}
+    <p class="help">Kaggle week since ${weekStart} (Saturday 00:00 UTC; kaggle.com shows the exact quota).</p>
+    <div class="row">${Object.keys(ROLE_LABEL).map((r) => html`<label class="small">${ROLE_LABEL[r]}
+      <select data-kg-role="${r}">${k.accounts.map((a) => html`<option value="${a.slot}" ${k.chosen[r] === a.slot ? 'selected' : ''}>Account ${a.slot}${a.owner ? ` (${a.owner})` : a.configured ? '' : ' (no token)'}</option>`)}</select></label>`)}
+      <button class="btn sm primary" type="button" data-kg-save>Save</button></div></div>`;
+}
 const size = (n) => (n >= 1e9 ? `${gb(n)} GB` : `${(n / 1e6).toFixed(1)} MB`);
 
 /** The backup folder's vault (src/ops/vault.js): off, not reachable, or its newest snapshot with test and restore. */
@@ -154,13 +176,23 @@ export async function render(el) {
       }
     },
     async costs() {
-      const c = await api('GET', '/api/costs');
-      mount(body, html`<div class="grid g3">
+      const [c, k] = await Promise.all([api('GET', '/api/costs'), api('GET', '/api/cloud/accounts').catch(() => null)]);
+      mount(body, html`${k ? kaggleCard(k) : ''}<div class="grid g3">
           <div class="card stat"><div class="label">Today (${c.day})</div><div class="value">${money(c.today)}</div><div class="small muted">limit ${money(c.limits.dailyUsd)}</div></div>
           <div class="card stat"><div class="label">This month</div><div class="value">${money(c.thisMonth)}</div><div class="small muted">limit ${money(c.limits.monthlyUsd)}</div></div>
           <div class="card stat"><div class="label">Per-job cap</div><div class="value">${money(c.limits.perJobMaxUsd)}</div><div class="small muted">larger estimates are refused</div></div></div>
         <div class="card"><h2>Recent paid calls</h2>${c.recent.length ? html`<table><thead><tr><th>When</th><th>Provider</th><th>Operation</th><th>Model</th><th class="num">Estimate</th><th class="num">Actual</th></tr></thead><tbody>${c.recent.map((r) => html`<tr><td class="small">${fmtDate(r.at)}</td><td>${r.provider}</td><td>${r.operation}</td><td class="small">${r.model ?? ''}</td><td class="num">${money(r.estimated_usd)}</td><td class="num">${r.actual_usd === null ? '—' : money(r.actual_usd)}${r.cached ? ' (cache)' : ''}</td></tr>`)}</tbody></table>` : html`<p class="muted small">No paid calls yet. Template drafts, the Windows voice and rendering are free.</p>`}</div>
         <div class="card"><h2>Price table</h2><pre>${JSON.stringify(c.pricing, null, 2)}</pre><p class="help">Edit config/pricing.json. Unknown prices block paid calls so limits can always be enforced.</p></div>`);
+      body.querySelector('[data-kg-check]')?.addEventListener('click', (e) => act(e.currentTarget, async () => {
+        await api('POST', '/api/cloud/accounts/check');
+        await views.costs();
+      }, 'Accounts checked'));
+      body.querySelector('[data-kg-save]')?.addEventListener('click', (e) => act(e.currentTarget, async () => {
+        const accounts = Object.fromEntries([...body.querySelectorAll('[data-kg-role]')].map((s) => [s.dataset.kgRole, Number(s.value)]));
+        await api('PUT', '/api/settings', { cloud: { accounts } });
+        window.dispatchEvent(new Event('app:settings-changed'));
+        await views.costs();
+      }, 'Saved: each job uses its account'));
     },
     async dataflows() {
       const d = await api('GET', '/api/dataflows');

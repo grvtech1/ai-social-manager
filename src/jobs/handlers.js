@@ -38,7 +38,7 @@ import { createMonthlyRecap } from '../research/recap.js';
 import { applyStockPicks, holdIfWaiting } from '../content/presenter-actions.js';
 import { makeStoryboard } from '../content/storyboard-job.js';
 import { canScanFaces, joinPlannedTakes, planJoins, scanTakeFaces, sweepAsrLeftovers, transcribeTakes } from '../content/takes-job.js';
-import { createKaggleClient } from '../cloud/kaggle.js';
+import { kaggleFor, kaggleForOwner } from '../cloud/accounts.js';
 import { fbVersionJob } from '../content/fb-version-job.js';
 import { chatChange } from '../content/edit-chat.js';
 import { REEL_MAX_SECONDS } from '../publishing/facebook.js';
@@ -230,11 +230,14 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null })
     },
     'ops.prune': async (p, ctx) => {
       const pruned = { ...pruneRenders(db, { olderThanDays: getSettings().backup.pruneRendersAfterDays }), ...pruneLogsAndExports({ db }) };
-      if (!cloudConfigured(getSettings(), secrets)) return pruned;
-      // Kaggle transcriptions cut short: their leftovers are deleted and checked here too (a Kaggle problem never fails the prune).
+      const settings = getSettings();
+      if (!cloudConfigured(settings, secrets, 'transcribe')) return pruned;
+      // Kaggle transcriptions cut short: their leftovers are deleted and checked here too, each with the token of the
+      // account it ran on (a Kaggle problem never fails the prune).
       try {
-        const kaggle = createKaggleClient({ token: await secrets.get('kaggle_api_token'), timeoutMs: 120_000 });
-        return { ...pruned, asrLeftovers: await sweepAsrLeftovers({ db, kaggle, log: ctx.log }) };
+        const kaggle = await kaggleFor({ secrets, settings, role: 'transcribe', timeoutMs: 120_000 });
+        const clientForOwner = (who) => kaggleForOwner({ db, secrets, owner: who, timeoutMs: 120_000 });
+        return { ...pruned, asrLeftovers: await sweepAsrLeftovers({ db, kaggle, log: ctx.log, clientForOwner }) };
       } catch (err) {
         ctx.log(`Kaggle leftovers not checked: ${err.message}`, null, 'warn');
         return { ...pruned, asrLeftovers: { error: err.message } };

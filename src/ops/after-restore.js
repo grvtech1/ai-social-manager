@@ -7,6 +7,7 @@
 //   would refuse is removed. These are written straight into the stored JSON, not through the settings checks, so a
 //   restored row those checks would reject cannot stop the lockdown.
 import { checkBaseUrlChange } from '../core/local-tools.js';
+import { OWNERS_KEY as KAGGLE_OWNERS_KEY } from '../cloud/accounts.js';
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
@@ -27,6 +28,9 @@ export function lockDownRestored(snapshot, trust) {
   const unknown = trust !== 'local' && trust !== 'known';
   write('ops', { ...ops, emergencyStop: true, ...(unknown ? { paused: { ...(isObject(ops.paused) ? ops.paused : {}), worker: true } } : {}) });
   const changed = ['publishing stopped (emergency stop on)'];
+  // Secrets never travel with a backup: the restored usernames of the Kaggle token slots may not be the tokens saved
+  // here now, so they are asked again (Operations → Costs → Check accounts, or on the next Kaggle run).
+  if (snapshot.prepare('DELETE FROM settings WHERE key = ?').run(KAGGLE_OWNERS_KEY).changes) changed.push('Kaggle account names to be checked again');
   if (!unknown) return changed;
 
   const app = stored('app');

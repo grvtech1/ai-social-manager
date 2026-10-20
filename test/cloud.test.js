@@ -347,6 +347,43 @@ test('cloud batch: no token or a refused token fails clearly and renders here', 
   assert.equal(jobsOf(db, 'content.render').length, 1);
 });
 
+test('cloud batch: an account that has nearly used its Kaggle week gets nothing more; this PC renders, and the message says where to pick another', async () => {
+  const { recordUsage } = await import('../src/cloud/accounts.js');
+  const db = freshDb();
+  const settings = settingsFor(db, { cloud: { enabled: true, weeklyGpuHours: 1 } });
+  const c = contentWithNarration(db, settings);
+  db.run("UPDATE content_items SET state = 'scripted' WHERE id = ?", c.contentId);
+  const batchId = queueCloudRender(db, settings, c.contentId);
+  const ago = (m) => new Date(Date.now() - m * 60_000).toISOString();
+  recordUsage(db, { owner: 'grv', kind: 'render', ref: 'earlier', startedAt: ago(50), finishedAt: ago(10) });
+  let uploads = 0;
+  const kaggle = { whoami: async () => 'grv', uploadFile: async () => { uploads += 1; return 'tok'; } };
+  const err = await dispatchBatch({ db, secrets: secretsStub, settings, batchId, client: kaggle }).catch((e) => e);
+  assert.match(err.message, /grv has nearly used this week's free GPU[\s\S]*Operations → Costs[\s\S]*rendering on this PC instead/);
+  assert.equal(uploads, 0, 'nothing uploaded');
+  assert.equal(getBatch(db, batchId).status, 'failed');
+  assert.equal(jobsOf(db, 'content.render').length, 1, 'this PC renders it');
+});
+
+test('cloud batch: a run on an account whose token is no longer saved is never read with another account\'s token: this PC renders, its files stay listed', async () => {
+  const db = freshDb();
+  const settings = settingsFor(db, { cloud: { enabled: true } });
+  const c = contentWithNarration(db, settings);
+  db.run("UPDATE content_items SET state = 'scripted' WHERE id = ?", c.contentId);
+  const batchId = queueCloudRender(db, settings, c.contentId);
+  db.run("UPDATE cloud_batches SET status = 'running', owner = 'badabhai', dataset_ref = 'badabhai/asm-job-x', kernel_ref = 'badabhai/asm-render-x', submitted_at = ?, sent_json = ? WHERE id = ?",
+    nowIso(), JSON.stringify([{ contentId: c.contentId, versionId: getItem(db, c.contentId).current_version_id }]), batchId);
+  // The one saved token is known to be another account (no Kaggle call is made here).
+  db.run("INSERT INTO settings (key, value_json, updated_at) VALUES ('kaggle_account_owners', ?, ?)", JSON.stringify({ 1: { owner: 'grv', checkedAt: nowIso() } }), nowIso());
+  const r = await pollBatch({ db, secrets: secretsStub, settings, batchId });
+  assert.equal(r.failed, true);
+  assert.match(r.reason, /No saved Kaggle token belongs to badabhai/);
+  const b = getBatch(db, batchId);
+  assert.equal(b.status, 'failed');
+  assert.match(JSON.stringify(b.cleanupPending), /badabhai\/asm-job-x/, 'its files stay listed for cleanup');
+  assert.equal(jobsOf(db, 'content.render').length, 1, 'this PC renders it');
+});
+
 const realRender = ffmpegVersion() && hasTar;
 test('round trip: the packed code renders the video and the laptop files it like its own render', { skip: !realRender && 'needs FFmpeg and tar', timeout: 600_000 }, async () => {
   const db = freshDb();
