@@ -7,7 +7,7 @@ export async function render(el) {
     <div class="row"><button class="btn" data-fetch>Fetch comments now</button><button class="btn" data-import>Paste comments</button></div></div>
     <div class="tabs" id="c-tabs"></div><div id="c-body"></div>`);
   const body = el.querySelector('#c-body');
-  el.querySelector('[data-fetch]').onclick = (e) => act(e.target, () => api('POST', '/api/comments/fetch'), state.settings?.community.fetchComments ? 'Fetching…' : 'Comment fetching is off — enable it in Setup → Community (needs the comments permission).');
+  el.querySelector('[data-fetch]').onclick = (e) => act(e.target, () => api('POST', '/api/comments/fetch'), state.settings?.community.fetchComments ? 'Fetching…' : 'Comment fetching is off — enable it in Setup → Advanced → "Fetch comments twice a day" (needs the comments permission).');
   el.querySelector('[data-import]').onclick = () => {
     const close = modal('Paste comments', html`<p class="small">One comment per line, optionally "author: text". Use this when the API isn't connected.</p>${field({ label: 'Platform', name: 'platform', type: 'select', options: ['youtube', 'instagram'] })}${field({ label: 'Comments', name: 'text', type: 'textarea', attrs: 'rows="8"' })}<button class="btn primary" data-go type="button">Import</button>`.toString(), {
       onMount: (m) => {

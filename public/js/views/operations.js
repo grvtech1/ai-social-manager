@@ -8,7 +8,7 @@ const size = (n) => (n >= 1e9 ? `${gb(n)} GB` : `${(n / 1e6).toFixed(1)} MB`);
 /** The backup folder's vault (src/ops/vault.js): off, not reachable, or its newest snapshot with test and restore. */
 function vaultCard(v) {
   if (!v?.configured) {
-    return html`<div class="alert info"><span><b>Off-laptop copy: off.</b> To keep your recordings and database in your Google Drive too: install Google Drive for desktop, sign in, then Setup → Backup → backup folder <code>G:\\My Drive</code>. Each recording is stored there once; each day adds the database.</span></div>`;
+    return html`<div class="alert info"><span><b>Off-laptop copy: off.</b> To keep your recordings and database in your Google Drive too: install Google Drive for desktop, sign in, then Setup → Advanced → backup folder <code>G:\\My Drive</code>. Each recording is stored there once; each day adds the database.</span></div>`;
   }
   if (!v.reachable) return html`<div class="alert danger"><span><b>The backup folder is not reachable.</b> ${v.problem ?? ''}</span></div>`;
   // Shown and started from: the newest snapshot this laptop's app made (a folder someone put there is flagged).

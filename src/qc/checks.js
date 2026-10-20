@@ -220,7 +220,7 @@ export function contentChecks(pkg, { settings, evidence = [], now = new Date() }
   } else if (nothing) {
     out.push(check('disclosure.ai', 'Platform', 'AI and sponsorship disclosures', 'pass', 'Your own voice, no AI imagery, no sponsorship: nothing to disclose, both AI labels off.'));
   } else out.push(settings.review?.acceptStandardAiDisclosure && standard
-    ? check('disclosure.ai', 'Platform', 'AI and sponsorship disclosures', 'pass', `${disclosureDetail} Accepted by your standing decision (Setup → Review).`)
+    ? check('disclosure.ai', 'Platform', 'AI and sponsorship disclosures', 'pass', `${disclosureDetail} Accepted by your standing decision (Setup → Publishing).`)
     : check('disclosure.ai', 'Platform', 'AI and sponsorship disclosures', 'manual', disclosureDetail, 'Confirm both settings are right for this video (edit them in the metadata editor).'));
   return out;
 }
@@ -393,7 +393,7 @@ export async function renderChecks(render, { settings }) {
     ? check('demo.recording_fit', 'Video', 'Screen recordings fit their scenes', 'warn', cutNotes.map((n) => `${sceneLabel(timings, n.sceneId)}: ${n.note}`).join('; '), 'In the editor set the scene to "extend", or set a start time, or upload a shorter recording.')
     : check('demo.recording_fit', 'Video', 'Screen recordings fit their scenes', 'pass', recNotes.length ? recNotes.map((n) => `${sceneLabel(timings, n.sceneId)}: ${n.note}`).join('; ') : 'No screen recordings, or they fit.'));
 
-  if (voice && settings.review?.acceptedVoices?.includes(voice.name)) out.push(check('assets.voice', 'Rights', 'Voice licence', 'pass', `${voice.name}: accepted by your standing decision (Setup → Review).`));
+  if (voice && settings.review?.acceptedVoices?.includes(voice.name)) out.push(check('assets.voice', 'Rights', 'Voice licence', 'pass', `${voice.name}: accepted by your standing decision (Setup → Publishing).`));
   else if (voice && voice.origin === 'kokoro') out.push(check('assets.voice', 'Rights', 'Voice licence', 'pass', `${voice.name} — Kokoro-82M is Apache-2.0 licensed (commercial use allowed); synthetic voice, not a real person.`));
   else if (voice && voice.origin === 'sapi') out.push(check('assets.voice', 'Rights', 'Voice licence', 'manual', 'Narration uses a built-in Windows voice. Review Microsoft\'s terms for commercial publishing, or upload your own narration.', 'Acknowledge to accept for this video.'));
   else if (voice && ['openai', 'elevenlabs', 'piper'].includes(voice.origin)) out.push(check('assets.voice', 'Rights', 'Voice licence and consent', 'manual', `${voice.name}: confirm the provider/model licence allows this use and, for any cloned voice, that consent is on file.`, 'Acknowledge after checking.'));

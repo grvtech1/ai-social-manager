@@ -64,7 +64,7 @@ test('the brief: the last video and why, a trend first, the prayog side, stale n
     assert.equal(part('learn').lines[0], 'Agla naya script: Hook: aapka fayda (prayog "Hook: aapka fayda vs hairani").');
     assert.match(part('waiting').lines[0], /^iPhone 18 Pro: 45 ghante wali battery \(3 din se approved: news purani ho rahi, aaj post karo ya chhod do\)$/);
     assert.match(part('when').lines[0], /^Aaj 18:30 ke aas-paas/, 'the last post was a day ago');
-    assert.match(part('comments').lines[0], /Comments band hain: Setup → Community/);
+    assert.match(part('comments').lines[0], /Comments band hain: Setup \(⚙\) → Advanced → "Fetch comments twice a day" ON karo/);
   } finally {
     db.close();
   }

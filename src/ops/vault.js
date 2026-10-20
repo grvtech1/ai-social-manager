@@ -416,7 +416,7 @@ newest 12 months); an upload no kept snapshot names goes with them.
  * Returns { stamp, uploads, bytes, newUploads, newBytes, dbBytes, pruned, rehash, check }.
  */
 export async function createVaultSnapshot(db, { dir, keep = KEEP, statfs = fs.statfsSync, minFree = MIN_FREE_BYTES, signal = null, log = () => {}, getDriveType } = {}) {
-  if (!dir) throw invalid('No backup folder is set (Setup → Backup)');
+  if (!dir) throw invalid('No backup folder is set (Setup → Advanced → backup folder)');
   assertLocalFolder(dir);
   // Checked at write time too, not only when saved: a value stored before the check, or restored from an older
   // backup, must not send his recordings to a network share.

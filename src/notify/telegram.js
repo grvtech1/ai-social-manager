@@ -172,7 +172,7 @@ export function createTelegramService({ db, secrets, getSettings, log, client = 
     if (!safeEqual(code, st.pairing.code)) {
       const tries = (st.pairing.tries ?? 0) + 1;
       writeState({ pairing: tries >= PAIRING_TRIES ? null : { ...st.pairing, tries } });
-      await bot.call('sendMessage', { chat_id: msg.chat.id, text: tries >= PAIRING_TRIES ? 'Too many wrong codes. Start pairing again from the dashboard.' : 'That code does not match. Check Setup → Review, phone & export.' });
+      await bot.call('sendMessage', { chat_id: msg.chat.id, text: tries >= PAIRING_TRIES ? 'Too many wrong codes. Start pairing again from the dashboard.' : 'That code does not match. Check Setup → Publishing (Phone review).' });
       return;
     }
     updateSettings(db, { notifications: { telegram: { enabled: true, chatId: String(msg.chat.id) } } }, REVIEWER);

@@ -63,12 +63,12 @@ export async function competitorView(body) {
   const d = await api('GET', '/api/competitors');
   mount(body, html`
     <div class="card"><div class="spread"><div><h2>Competitor watch</h2>
-      <p class="small">Recent uploads from the channels in Setup → Strategy → "Competitor references" (one per line: <code>@handle</code>, a <code>UC…</code> channel ID or a channel URL), ranked by views per day. <strong>Outlier</strong> = 3× that channel's usual pace: a sign the question resonates. Use it for <em>what</em> people want — never copy a script or visuals.</p>
+      <p class="small">Recent uploads from the channels in Setup → Advanced → "Competitor references" (one per line: <code>@handle</code>, a <code>UC…</code> channel ID or a channel URL), ranked by views per day. <strong>Outlier</strong> = 3× that channel's usual pace: a sign the question resonates. Use it for <em>what</em> people want — never copy a script or visuals.</p>
       ${d.keyConfigured ? '' : html`<div class="alert info"><span>Needs a free YouTube Data API key: Google Cloud Console → enable "YouTube Data API v3" → Credentials → API key. Paste it in Setup → Secrets.</span></div>`}</div>
       <button class="btn" data-refresh type="button" ${d.keyConfigured ? '' : 'disabled'}>Refresh now</button></div></div>
     ${d.videos.length ? html`<div class="table-wrap"><table><thead><tr><th>Video</th><th>Channel</th><th class="num">Views</th><th class="num">Per day</th><th>Published</th><th></th></tr></thead><tbody>
       ${d.videos.map((v) => html`<tr><td><a href="${v.url}" target="_blank" rel="noopener noreferrer">${v.title}</a> ${v.outlier ? badge('pass', 'outlier') : ''}</td><td class="small">${v.channel}</td><td class="num">${num(v.views)}</td><td class="num">${num(v.viewsPerDay)}</td><td class="small nowrap">${fmtDate(v.published_at, false)}</td><td><button class="btn sm" data-topic="${v.video_id}" type="button">Make my version</button></td></tr>`)}
-    </tbody></table></div>` : html`<div class="empty">${d.channels.length ? 'No videos fetched yet.' : 'Add competitor channels in Setup → Strategy & research first.'}</div>`}`);
+    </tbody></table></div>` : html`<div class="empty">${d.channels.length ? 'No videos fetched yet.' : 'Add competitor channels in Setup → Advanced → "Competitor references" first.'}</div>`}`);
   body.querySelector('[data-refresh]').onclick = (e) => act(e.target, () => api('POST', '/api/competitors/refresh'), 'Refreshing in the background — reopen this tab in a minute.');
   body.querySelectorAll('[data-topic]').forEach((b) => {
     b.onclick = () => act(b, () => api('POST', `/api/competitors/${b.dataset.topic}/topic`), 'Added to Ranked topics as your own angle');

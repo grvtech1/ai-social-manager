@@ -93,7 +93,7 @@ export async function mountTakes(el, d, refresh, data = null, onData = null) {
     ${t.total > t.maxTakes ? html`<div class="alert warn small"><span>This video has ${t.total} takes; the app reads the newest ${t.maxTakes}. Older ones are left out.</span></div>` : ''}
     ${jobLine(t.jobs)}
     <div class="take-actions">
-      <button class="${tone('transcribe')}" data-run="transcribe" type="button" ${!untranscribed || busy ? 'disabled' : ''} title="${t.kaggle ? 'Whisper large-v3 on a free Kaggle T4: only the sound goes up, deleted afterwards' : 'The cloud is off (Setup → Cloud): this PC transcribes (weaker on Hinglish)'}">Transcribe ${untranscribed ? `(${untranscribed})` : ''}${t.kaggle ? ' on Kaggle' : ' on this PC'}</button>
+      <button class="${tone('transcribe')}" data-run="transcribe" type="button" ${!untranscribed || busy ? 'disabled' : ''} title="${t.kaggle ? 'Whisper large-v3 on a free Kaggle T4: only the sound goes up, deleted afterwards' : 'The cloud is off (Setup → Advanced, Kaggle): this PC transcribes (weaker on Hinglish)'}">Transcribe ${untranscribed ? `(${untranscribed})` : ''}${t.kaggle ? ' on Kaggle' : ' on this PC'}</button>
       <button class="${tone('plan')}" data-run="plan" type="button" ${!transcribed || busy ? 'disabled' : ''}>${t.plan ? 'Choose again' : 'Choose the best takes'}</button>
       ${t.plan ? html`<button class="${tone('join')}" data-run="join" type="button" ${busy || joinBlocked ? 'disabled' : ''} title="${joinBlocked ? 'Decide about the lines in no take first (below)' : ''}">Join and use as the camera clip</button>` : ''}
     </div>

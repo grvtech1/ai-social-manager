@@ -102,7 +102,7 @@ function learning(db) {
 
 /** Comments: off (his switch), or the ones not answered yet. */
 function comments(db, settings) {
-  if (!settings.community.fetchComments) return { key: 'comments', icon: '💬', title: 'Comments', lines: ['Comments band hain: Setup → Community → "Fetch comments" ON karo (Instagram dobara connect). Pehle ghante ke jawab reach badhate hain.'], href: '#/setup' };
+  if (!settings.community.fetchComments) return { key: 'comments', icon: '💬', title: 'Comments', lines: ['Comments band hain: Setup (⚙) → Advanced → "Fetch comments twice a day" ON karo (phir Instagram dobara connect). Pehle ghante ke jawab reach badhate hain.'], href: '#/setup' };
   const open = db.get("SELECT COUNT(*) AS n FROM comments WHERE status = 'new'").n;
   return open ? { key: 'comments', icon: '💬', title: 'Comments', lines: [`${open} comment ka jawab baaki: Community.`], href: '#/community' } : null;
 }

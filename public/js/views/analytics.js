@@ -104,7 +104,7 @@ export async function render(el) {
           <div class="card"><h2>By duration</h2>${table(s.byDuration)}</div>
         </div>
         <div class="grid g2">
-          <div class="card"><h2>Audience questions worth answering</h2>${s.audienceQuestions.length ? html`<ul>${s.audienceQuestions.map((q) => html`<li>${q.text} <span class="muted small">— ${q.author ?? 'viewer'} (${q.platform})</span></li>`)}</ul>` : html`<p class="muted small">None yet. Comments are fetched when enabled (Setup → Community) or imported in Community.</p>`}</div>
+          <div class="card"><h2>Audience questions worth answering</h2>${s.audienceQuestions.length ? html`<ul>${s.audienceQuestions.map((q) => html`<li>${q.text} <span class="muted small">— ${q.author ?? 'viewer'} (${q.platform})</span></li>`)}</ul>` : html`<p class="muted small">None yet. Comments are fetched when enabled (Setup → Advanced) or imported in Community.</p>`}</div>
           <div class="card"><h2>Recommended next topics</h2><ul>${s.nextTopics.map((t) => html`<li>${t.title} <span class="badge">${t.pillar}</span> <span class="muted small">score ${t.score.toFixed(2)} · ${t.label.replace(/_/g, ' ')}</span></li>`)}</ul></div>
         </div>
         <div class="card"><h2>Costs and reliability</h2><p>AI/voice spend: ${money(s.costs.today)} today · ${money(s.costs.thisMonth)} this month. Publishing attempts (30 d): ${s.reliability.succeeded} ok, ${s.reliability.failed} failed. Failed jobs (7 d): ${s.reliability.failedJobs7d}.</p>

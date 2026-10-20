@@ -44,7 +44,7 @@ function insertComment(db, c) {
 }
 
 export async function fetchComments({ db, secrets, settings, log = () => {} }) {
-  if (!settings.community.fetchComments) return { skipped: 'comment fetching is off (Setup → Community)' };
+  if (!settings.community.fetchComments) return { skipped: 'comment fetching is off (Setup → Advanced)' };
   const posts = db.all("SELECT * FROM posts WHERE state = 'published' AND remote_id IS NOT NULL AND published_at >= ?", new Date(Date.now() - 30 * 86400_000).toISOString());
   let added = 0;
   for (const post of posts) {
@@ -130,7 +130,7 @@ export async function sendReply({ db, secrets, settings, commentId }) {
   // The account must have been connected with permission to reply (asked for only while "Draft replies" is on).
   const name = c.platform === 'youtube' ? 'YouTube' : 'Instagram';
   if (!getAccount(db, c.platform).scopes.includes(REPLY_SCOPE[c.platform])) {
-    throw new MissingRequirementError(`${name} account does not have permission to reply to comments`, `Turn on "Draft replies" in Setup → Community, then reconnect ${name} in Settings → Accounts.`);
+    throw new MissingRequirementError(`${name} account does not have permission to reply to comments`, `Turn on "Draft replies" in Setup → Advanced, then reconnect ${name} on the Publishing page.`);
   }
   const claimed = Number(db.run("UPDATE comments SET status = 'sending' WHERE id = ? AND status = 'approved'", commentId).changes ?? 0);
   if (!claimed) return { skipped: true };

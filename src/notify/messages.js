@@ -54,7 +54,7 @@ export function alertText(events) {
     if (ev.kind === 'qc_fail') lines.push(`⛔ QC blocked <b>${e(ev.title)}</b>: ${e(clip(ev.reasons, 220))}`);
     if (ev.kind === 'post') lines.push(`⚠️ ${ev.platform} post for <b>${e(ev.title)}</b> is ${ev.state.replace(/_/g, ' ')}: ${e(clip(ev.error ?? '', 200))}`);
     if (ev.kind === 'more') lines.push(e(ev.text));
-    if (ev.kind === 'backup_copy') lines.push(`💾 The backup copy to <b>${e(ev.dir ?? '')}</b> failed: ${e(clip(ev.error ?? '', 200))}. The database backup on this laptop is fine; check that the folder is reachable (Google Drive for desktop running and signed in), then Setup → Backup.`);
+    if (ev.kind === 'backup_copy') lines.push(`💾 The backup copy to <b>${e(ev.dir ?? '')}</b> failed: ${e(clip(ev.error ?? '', 200))}. The database backup on this laptop is fine; check that the folder is reachable (Google Drive for desktop running and signed in), then Setup → Advanced → backup folder.`);
     if (ev.kind === 'bundle') lines.push(`📦 Weekly bundle ready: <b>${ev.videos}</b> video(s) for ${ev.start} → ${ev.end}${ev.problems?.length ? ` (${ev.problems.length} could not be exported)` : ''}.\nOpen WEEK_PLAN.md in ${e(ev.dir)} and schedule them natively (~15 min).`);
     if (ev.kind === 'numbers_due' && ev.items.length) {
       const rows = ev.items.slice(0, 8).map((i) => `• <b>${e(clip(i.title, 70))}</b> (${e(i.platform)}, ${e(i.label)}): ${e(i.missing.join(', '))}`);

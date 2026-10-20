@@ -160,7 +160,7 @@ export function registerCore(router, ctx) {
   router.post('/api/ops/backup/vault/verify', async (req, res) => {
     const { stamp, sample = 3 } = await readJson(req);
     const dir = getSettings().backup.copyToDir;
-    if (!dir) throw invalid('No backup folder is set (Setup → Backup)');
+    if (!dir) throw invalid('No backup folder is set (Setup → Advanced → backup folder)');
     const check = await verifyVaultSnapshot(dir, stamp, { sample: Math.max(0, Math.min(20, Number(sample) || 0)) });
     db.audit('owner', 'backup.vault_verified', check.stamp, check);
     ok(res, check);
@@ -168,7 +168,7 @@ export function registerCore(router, ctx) {
   // A snapshot this app did not make needs his explicit trust (409 untrusted_snapshot until he says yes).
   router.post('/api/ops/backup/vault/restore', async (req, res) => {
     const dir = getSettings().backup.copyToDir;
-    if (!dir) throw invalid('No backup folder is set (Setup → Backup)');
+    if (!dir) throw invalid('No backup folder is set (Setup → Advanced → backup folder)');
     const { stamp, trustUnknown = false } = await readJson(req);
     const staged = await stageVaultRestore(dir, stamp, { trustUnknown: trustUnknown === true });
     db.audit('owner', 'backup.vault_restore_staged', staged.staged, staged);

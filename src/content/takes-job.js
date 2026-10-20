@@ -151,7 +151,7 @@ export async function transcribeTakes({ db, secrets, settings, contentId, log = 
     for (const take of todo) transcribed += keep(take, { source: ASR_SOURCE, method: 'asr', clock: TRANSCRIPT_CLOCK, words: romanisedWords(results[take.id]) });
     return { transcribed, where: 'kaggle', cleanup: cleanup ? { allVerified: cleanup.allVerified, pending: cleanup.pending } : null, notKept };
   }
-  log('the cloud is off (Setup → Cloud): the takes are transcribed on this PC with Whisper (weaker on Hinglish)', null, 'warn');
+  log('the cloud is off (Setup → Advanced, Kaggle): the takes are transcribed on this PC with Whisper (weaker on Hinglish)', null, 'warn');
   let transcribed = 0;
   for (const take of todo) {
     const heard = await hear({ take, pkg, settings, log });

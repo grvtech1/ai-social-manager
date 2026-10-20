@@ -152,7 +152,7 @@ export async function createBackup(db, { keep = 10, uploads = true, pack = tarPa
         sha256: a.sha256 || (copy && fs.existsSync(copy) && fs.statSync(copy).isFile() ? await sha256File(copy) : null) };
     }
     fs.writeFileSync(path.join(staging, 'backup.json'), JSON.stringify({ version: 2, uploadsRoot: paths.uploads, assets, createdAt: nowIso(),
-      ...(uploads ? { contains: ['app.db', 'uploads/'] } : { contains: ['app.db'], uploadsKept: false, uploadsAt: 'the backup folder\'s vault (Setup → Backup)' }),
+      ...(uploads ? { contains: ['app.db', 'uploads/'] } : { contains: ['app.db'], uploadsKept: false, uploadsAt: 'the backup folder\'s vault (Setup → Advanced)' }),
       excludes: ['media/ (re-render)', 'exports/ (re-export)', 'secrets/ (reconnect)', 'uploads/stock/ (re-download)', 'uploads/my-videos/ (your own copies)'], app: 'ai-social-manager' }, null, 2));
     await pack(part, staging);
     fs.renameSync(part, file);
