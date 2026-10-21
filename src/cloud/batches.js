@@ -106,6 +106,16 @@ export function reviveOrphanBatches(db) {
     enqueue(db, { type: 'cloud.dispatch', payload: { batchId: id }, idempotencyKey: `cloud.dispatch:${id}:revive`, allowRepeat: true });
     revived += 1;
   }
+  // A batch that is past dispatching (processing/running/importing) also needs a poll driver.
+  // This covers the window between "status = processing" and the first schedulePoll when a crash
+  // occurs, as well as any future scenario where the poll job disappears unexpectedly.
+  for (const { id } of db.all("SELECT id FROM cloud_batches WHERE status IN ('processing', 'running', 'importing')")) {
+    const live = db.get("SELECT id FROM jobs WHERE type = 'cloud.poll' AND status IN ('queued', 'running', 'paused') AND payload_json = ?", JSON.stringify({ batchId: id }));
+    if (live) continue;
+    const n = db.get('SELECT polls FROM cloud_batches WHERE id = ?', id)?.polls ?? 0;
+    enqueue(db, { type: 'cloud.poll', payload: { batchId: id }, idempotencyKey: `cloud.poll:${id}:revive:${n}`, allowRepeat: true });
+    revived += 1;
+  }
   return revived;
 }
 
@@ -363,8 +373,13 @@ export async function dispatchBatch({ db, secrets, settings, batchId, log = () =
     update(db, batchId, { dataset_ref: `${owner}/${slug}` });
     await kaggle.createDataset({ owner, slug, title: `asm job ${batchId}`.slice(0, 50), fileTokens: [token] });
     fs.rmSync(bundle.file, { force: true });
-    update(db, batchId, { status: 'processing', submitted_at: nowIso() });
-    schedulePoll(db, batchId, 20 * SECOND);
+    // Atomic: the status change and the first poll job are a single transaction.
+    // A crash between them would leave the batch in 'processing' with no poll driver;
+    // reviveOrphanBatches catches that, but avoiding it is cheaper.
+    db.tx(() => {
+      update(db, batchId, { status: 'processing', submitted_at: nowIso() });
+      schedulePoll(db, batchId, 20 * SECOND);
+    });
     return { batchId, videos: ids.length, bytes: bundle.bytes };
   } catch (err) {
     const r = await failBatch({ db, settings, batchId, reason: err.message, kaggle, log });

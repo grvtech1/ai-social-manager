@@ -58,11 +58,21 @@ export function latinShare(text) {
   return letters.length ? letters.filter((c) => /\p{Script=Latin}/u.test(c)).length / letters.length : 0;
 }
 
-/** A saved transcript changes the captions and timing: part of the fingerprint when present. */
-function transcriptKey(db, pkg) {
-  if (!CLIP_VOICE.has(presenterMode(pkg)) || !pkg.presenter?.assetId) return null;
-  const heard = savedTranscript(db.get('SELECT meta_json FROM assets WHERE id = ?', pkg.presenter.assetId));
-  return heard ? sha256(canonicalJson(heard.words)) : null;
+/**
+ * A saved transcript changes the captions and timing: part of the fingerprint when present.
+ * The optional narrationAsset parameter covers the audio_narration case (upload/narration mode
+ * where the presenter is absent): pass the asset row so the transcript is included in the hash.
+ */
+export function transcriptKey(db, pkg, narrationAsset = null) {
+  if (CLIP_VOICE.has(presenterMode(pkg)) && pkg.presenter?.assetId) {
+    const heard = savedTranscript(db.get('SELECT meta_json FROM assets WHERE id = ?', pkg.presenter.assetId));
+    return heard ? sha256(canonicalJson(heard.words)) : null;
+  }
+  if (narrationAsset) {
+    const heard = savedTranscript(narrationAsset);
+    return heard ? sha256(canonicalJson(heard.words)) : null;
+  }
+  return null;
 }
 
 function renderSettings(settings, narrationAsset, pkg = null, transcript = null) {
@@ -870,7 +880,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
   const split = layout === 'split';
   const perScene = face ? sceneLayouts(db, settings, pkg) : [];
   if (mixed) log(`face-first with split points for demos: point${perScene.filter((l) => l === 'split').length > 1 ? 's' : ''} ${perScene.map((l, i) => (l === 'split' ? i + 1 : null)).filter(Boolean).join(', ')} show ${splitOrderOf(settings, pkg) === 'clipTop' ? 'the demo on top and you below' : 'you on top and the demo below'}`);
-  const fingerprint = sha256(canonicalJson(renderFingerprintInput(pkg, renderSettings(settings, narrationAsset, pkg, transcriptKey(db, pkg)))));
+  const fingerprint = sha256(canonicalJson(renderFingerprintInput(pkg, renderSettings(settings, narrationAsset, pkg, transcriptKey(db, pkg, narrationAsset)))));
 
   if (!force && !preview) {
     const reused = reuseRender(db, { contentId, versionId: version.id, fingerprint });

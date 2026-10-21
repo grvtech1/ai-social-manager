@@ -10,11 +10,18 @@ if (Test-AppRunning) {
   } catch { Write-Warning "Graceful stop failed: $($_.Exception.Message)" }
 }
 if (Test-Path $PidFile) {
-  $procId = [int](Get-Content $PidFile)
-  $proc = Get-Process -Id $procId -ErrorAction SilentlyContinue
-  if ($proc) {
+  $procId = 0
+  [void][int]::TryParse(((Get-Content $PidFile -Raw) -as [string]).Trim(), [ref]$procId)
+  $proc = if ($procId -gt 0) { Get-CimInstance Win32_Process -Filter "ProcessId=$procId" -ErrorAction SilentlyContinue } else { $null }
+  # The app writes its PID file after it starts, so its process is never younger than the file: a node server.js that
+  # started later (a recycled PID, another app, another worktree) is left alone.
+  $pidWritten = (Get-Item $PidFile).LastWriteTime.AddSeconds(5)
+  $ours = $proc -and $proc.Name -eq 'node.exe' -and ($proc.CommandLine -like '*server.js*') -and $proc.CreationDate -and ($proc.CreationDate -le $pidWritten)
+  if ($ours) {
     Write-Warning "Process $procId still running; ending it. Interrupted jobs are recovered (and publishing reconciled) on the next start."
     Stop-Process -Id $procId -Force
+  } elseif ($proc) {
+    Write-Host "PID $procId is not this app ($($proc.Name)); leaving it alone."
   }
   Remove-Item $PidFile -ErrorAction SilentlyContinue
 }

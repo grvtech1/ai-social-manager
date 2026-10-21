@@ -66,8 +66,17 @@ export function verdictOf(video, rules = WHY) {
       ? { key: 'early', text: 'Abhi sirf views aaye hain. Log ruke ya nahi (3-second swipe, kitna dekha) 24–72 ghante mein aata hai.' }
       : { key: 'none', text: 'Abhi numbers nahi aaye.' };
   }
-  if ((skip !== null && skip >= rules.hookSkip) || (stayed !== null && stayed <= rules.hookStayed)) {
-    const what = skip !== null ? `${round(skip)}% ne pehle 3 second mein swipe kar diya` : `sirf ${round(stayed)}% ruke`;
+  const skipTriggered = skip !== null && skip >= rules.hookSkip;
+  const stayedTriggered = stayed !== null && stayed <= rules.hookStayed;
+  if (skipTriggered || stayedTriggered) {
+    let what;
+    if (skipTriggered && stayedTriggered) {
+      what = `${round(skip)}% ne pehle 3 second mein swipe kar diya aur sirf ${round(stayed)}% ruke`;
+    } else if (skipTriggered) {
+      what = `${round(skip)}% ne pehle 3 second mein swipe kar diya`;
+    } else {
+      what = `sirf ${round(stayed)}% ruke`;
+    }
     return { key: 'opening', text: `Opening ne log kho diye: ${what}. Pehla frame aur pehli line sabse badi wajah hai.` };
   }
   if (share !== null && share < rules.lowWatch) {

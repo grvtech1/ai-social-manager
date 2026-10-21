@@ -1,4 +1,5 @@
 import { api, act, state, toast } from './lib.js';
+import { makeRouteGuard } from './route-guard.js';
 
 // All routable views, including new home
 const VIEWS = ['home', 'overview', 'studio', 'posts', 'calendar', 'research', 'publishing', 'analytics', 'community', 'learning', 'operations', 'setup'];
@@ -24,6 +25,7 @@ const TITLES = { home: 'Home', overview: 'Overview', studio: 'Videos', posts: 'P
 
 const viewEl = document.getElementById('view');
 let current = null;
+const routeGuard = makeRouteGuard();
 
 async function loadSettings() {
   const s = await api('GET', '/api/settings');
@@ -106,6 +108,7 @@ function setActiveNav(view) {
 }
 
 async function route() {
+  const gen = routeGuard.next();
   const [name, ...rest] = (location.hash.replace(/^#\/?/, '') || 'home').split('/');
   const view = VIEWS.includes(name) ? name : 'home';
   setActiveNav(view);
@@ -114,10 +117,15 @@ async function route() {
   viewEl.innerHTML = '<p class="muted row"><span class="spin" aria-hidden="true"></span> Loading…</p>';
   try {
     const mod = await import(`./views/${view}.js`);
-    current = (await mod.render(viewEl, rest)) ?? null;
+    if (!routeGuard.isCurrent(gen)) return;
+    const rendered = (await mod.render(viewEl, rest)) ?? null;
+    if (!routeGuard.isCurrent(gen)) { rendered?.destroy?.(); return; }
+    current = rendered;
   } catch (err) {
+    if (!routeGuard.isCurrent(gen)) return;
     viewEl.innerHTML = `<div class="alert danger">Could not load this view: ${String(err.message).replace(/[<>&]/g, '')}</div>`;
   }
+  if (!routeGuard.isCurrent(gen)) return;
   viewEl.focus({ preventScroll: true });
 }
 

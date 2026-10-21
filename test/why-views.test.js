@@ -41,6 +41,31 @@ test('what the numbers say: the opening, the middle, held but not shown further,
   assert.equal(WHY.testBatch, 200);
 });
 
+// Item 22: the opening verdict must cite the platform whose number actually triggered.
+// Bug: skip !== null check was used regardless of which threshold fired, so IG's skip number
+// appeared even when only YouTube's stayed-to-watch triggered the opening verdict.
+test('item 22 RED: opening text cites the triggering platform, not whichever one is non-null first', () => {
+  const v = (platforms) => verdictOf({ platforms });
+  // IG skip = 40 is below hookSkip(60) — NOT a trigger.
+  // YT stayed = 30 is below hookStayed(50) — IS a trigger.
+  // Text must mention YouTube's 30%, not Instagram's 40%.
+  const r = v({ instagram: { skip: 40, share: 0.3, views: 80 }, youtube: { stayed: 30, share: 0.3, views: 50 } });
+  assert.equal(r.key, 'opening', 'YT stayed 30 triggers opening verdict');
+  assert.match(r.text, /30/, 'must cite the YouTube 30%');
+  assert.doesNotMatch(r.text, /40/, 'must NOT cite the Instagram 40% (it did not trigger)');
+
+  // Only IG skip triggered (78 >= 60); text cites IG.
+  const r2 = v({ instagram: { skip: 78, share: 0.09, views: 129 } });
+  assert.equal(r2.key, 'opening');
+  assert.match(r2.text, /78/);
+
+  // Both triggered: both numbers appear.
+  const r3 = v({ instagram: { skip: 70, share: 0.09, views: 50 }, youtube: { stayed: 30, share: 0.1, views: 30 } });
+  assert.equal(r3.key, 'opening');
+  assert.match(r3.text, /70/, 'both-trigger: IG 70 appears');
+  assert.match(r3.text, /30/, 'both-trigger: YT 30 appears');
+});
+
 /** A video the app published, with who spoke, its length and each post's newest numbers. */
 async function published(db, settings, { title, mode, tts, duration, at, posts }) {
   const item = createContentItem(db, { title, series: 'ai-in-30', pillar: 'tutorial' });

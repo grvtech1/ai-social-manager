@@ -84,7 +84,9 @@ test('security: CSRF, origin, host and file-path guards; strict CSP; share port 
   });
   assert.equal(badHost, 403, 'DNS-rebinding Host is rejected even with a valid session');
   assert.equal((await get('/files/secrets/x')).status, 404);
-  assert.equal((await get('/files/media/..%2F..%2Fapp.db')).status, 404);
+  // An encoded slash is refused by the request guard before any file lookup (22 Oct): the database is never served.
+  assert.equal((await get('/files/media/..%2F..%2Fapp.db')).status, 400);
+  assert.equal((await get('/files/media/../../app.db')).status, 404, 'plain traversal still finds nothing');
   const res = await get('/');
   assert.match(res.headers.get('content-security-policy'), /script-src 'self'/);
   assert.equal(res.headers.get('x-frame-options'), 'DENY');

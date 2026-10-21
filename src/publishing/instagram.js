@@ -392,15 +392,44 @@ export async function instagramCommentsPage({ token, version, mediaId, after = n
   // Read at call time (same reason as instagramPrivateReply above).
   const graph = process.env.ASM_TEST_IG_GRAPH ?? 'https://graph.instagram.com';
   const cursor = after ? `&after=${encodeURIComponent(after)}` : '';
-  const r = await request(`${graph}/${version}/${mediaId}/comments?fields=id,text,timestamp,username,from%7Bid,username%7D&limit=50${cursor}&access_token=${encodeURIComponent(token)}`);
+  // replies{...} asks for replies nested under each top-level comment. Instagram paginates replies
+  // separately inside each comment object; we flatten them here so runPost sees a uniform list.
+  const fields = 'id,text,timestamp,username,from%7Bid,username%7D,replies%7Bid,text,timestamp,username,from%7Bid,username%7D%7D';
+  const r = await request(`${graph}/${version}/${mediaId}/comments?fields=${fields}&limit=50${cursor}&access_token=${encodeURIComponent(token)}`);
   if (!r.ok) throw graphError(r, 'comments page');
-  const comments = (r.json?.data ?? []).map((c) => ({
+  const toComment = (c) => ({
     remoteId: c.id,
     text: c.text ?? '',
     publishedAt: c.timestamp,
     username: c.username ?? '',
     fromId: c.from?.id ?? null,
-  }));
+  });
+  // Replies are treated like top-level comments: their own id is used as recipient.comment_id
+  // when sending the private reply (Meta Private Replies API accepts a reply's comment id).
+  const comments = [];
+  for (const c of (r.json?.data ?? [])) {
+    comments.push(toComment(c));
+    // A reply keeps its thread's first comment: the DM rules judge the thread too (a reply under a pitch is not a viewer
+    // asking), and no public reply ever goes inside someone else's thread.
+    const inThread = (reply) => ({ ...toComment(reply), parentId: c.id, parentText: c.text ?? '' });
+    for (const reply of (c.replies?.data ?? [])) {
+      comments.push(inThread(reply));
+    }
+    // Only the first page of a thread's replies comes nested: a long thread ("plus" × 60 under his pinned comment)
+    // is read on through the comment's own replies edge.
+    let replyAfter = c.replies?.paging?.next ? (c.replies?.paging?.cursors?.after ?? null) : null;
+    for (let page = 1; replyAfter && page <= MAX_REPLY_PAGES; page += 1) {
+      const more = await request(`${graph}/${version}/${c.id}/replies?fields=${REPLY_FIELDS}&limit=50&after=${encodeURIComponent(replyAfter)}&access_token=${encodeURIComponent(token)}`);
+      if (!more.ok) throw graphError(more, 'comment replies');
+      for (const reply of (more.json?.data ?? [])) comments.push(inThread(reply));
+      replyAfter = more.json?.paging?.next ? (more.json?.paging?.cursors?.after ?? null) : null;
+    }
+  }
   const nextAfter = r.json?.paging?.next ? (r.json?.paging?.cursors?.after ?? null) : null;
   return { comments, after: nextAfter };
 }
+
+// A thread's further reply pages read per comment per run (50 each): enough for any thread under his videos, bounded so
+// one huge thread cannot spend the account's API calls.
+const MAX_REPLY_PAGES = 4;
+const REPLY_FIELDS = 'id,text,timestamp,username,from%7Bid,username%7D';

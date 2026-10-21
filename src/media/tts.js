@@ -11,6 +11,16 @@ import { ffmpeg, runBinary } from './ffmpeg.js';
 import { loadPricing, assertBudget, recordCost } from '../core/costs.js';
 import { getOps } from '../core/settings.js';
 import { IntegrationError, MissingRequirementError } from '../core/errors.js';
+import { jobSignal } from '../core/job-context.js';
+
+// A paid voice request may take a while for a long scene, never forever: its own deadline (headers and body), and the
+// job's cancel, so a stalled answer never holds the one worker.
+const TTS_REQUEST_MS = 3 * 60_000;
+export function ttsRequestSignal(ms = TTS_REQUEST_MS) {
+  const own = AbortSignal.timeout(ms);
+  const job = jobSignal();
+  return job ? AbortSignal.any([own, job]) : own;
+}
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -152,8 +162,10 @@ async function piper(jobs, voice) {
   }
 }
 
-async function paidTts({ provider, jobs, voice, db, secrets, settings, jobId, contentId }) {
-  const pricing = loadPricing();
+// Exported for direct use in tests; the optional _pricing parameter allows injecting a pricing
+// stub so tests are not blocked by config/pricing.json having null rates.
+export async function paidTts({ provider, jobs, voice, db, secrets, settings, jobId, contentId, _pricing = null }) {
+  const pricing = _pricing ?? loadPricing();
   const chars = jobs.reduce((n, j) => n + j.text.length, 0);
   const rate = provider === 'openai' ? pricing.openai_tts.perMillionChars : pricing.elevenlabs.perThousandChars;
   if (rate === null || rate === undefined) {
@@ -163,6 +175,7 @@ async function paidTts({ provider, jobs, voice, db, secrets, settings, jobId, co
   assertBudget(db, settings, getOps(db), estimate, `${provider} narration`);
   const key = await secrets.get(provider === 'openai' ? 'openai_api_key' : 'elevenlabs_api_key');
   if (!key) throw new MissingRequirementError(`The ${provider} API key is not set`, 'Add it in Setup → Secrets.');
+  const model = provider === 'openai' ? voice.openaiModel : voice.elevenlabsModel;
   for (const j of jobs) {
     let res;
     if (provider === 'openai') {
@@ -170,6 +183,7 @@ async function paidTts({ provider, jobs, voice, db, secrets, settings, jobId, co
         method: 'POST',
         headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ model: voice.openaiModel, voice: voice.openaiVoice, input: j.text, response_format: 'wav' }),
+        signal: ttsRequestSignal(),
       });
     } else {
       if (!voice.elevenlabsVoiceId) throw new MissingRequirementError('No ElevenLabs voice ID is set', 'Set it in Setup → Voice.');
@@ -177,13 +191,17 @@ async function paidTts({ provider, jobs, voice, db, secrets, settings, jobId, co
         method: 'POST',
         headers: { 'xi-api-key': key, 'Content-Type': 'application/json', Accept: 'audio/mpeg' },
         body: JSON.stringify({ text: j.text, model_id: voice.elevenlabsModel }),
+        signal: ttsRequestSignal(),
       });
     }
     if (res.status === 401 || res.status === 403) throw new MissingRequirementError(`${provider} rejected the API key`, 'Update it in Setup → Secrets.');
     if (!res.ok) throw new IntegrationError(`${provider} voice returned HTTP ${res.status}`, { retryable: res.status === 429 || res.status >= 500 });
     fs.writeFileSync(j.raw, Buffer.from(await res.arrayBuffer()));
+    // Record this scene's cost immediately — if a later scene fails, what was already billed is preserved.
+    const sceneChars = j.text.length;
+    const sceneEst = provider === 'openai' ? (sceneChars / 1e6) * rate : (sceneChars / 1000) * rate;
+    recordCost(db, settings, { provider, operation: 'narration', model, units: { chars: sceneChars }, estimatedUsd: sceneEst, actualUsd: sceneEst, jobId, contentId });
   }
-  recordCost(db, settings, { provider, operation: 'narration', model: provider === 'openai' ? voice.openaiModel : voice.elevenlabsModel, units: { chars }, estimatedUsd: estimate, actualUsd: estimate, jobId, contentId });
   return estimate;
 }
 

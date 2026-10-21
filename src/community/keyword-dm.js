@@ -167,8 +167,10 @@ function rulesFor(db, contentId, dryRun) {
   return contentId ? db.all(`${sql} AND content_id = ?`, contentId) : db.all(sql);
 }
 
-/** DM attempts (sent or failed) since `iso`, across every rule: what the hourly and daily limits count. */
-const attemptsSince = (db, iso) => db.get("SELECT COUNT(*) AS n FROM keyword_dm_sends WHERE status IN ('sent', 'failed') AND created_at >= ?", iso)?.n ?? 0;
+/** DM attempts since `iso`, across every rule: what the hourly and daily limits count.
+ * Reads from keyword_dm_attempts so retryable/account failures (whose keyword_dm_sends row is
+ * deleted so the comment stays eligible) still use up their slot in the caps. */
+const attemptsSince = (db, iso) => db.get('SELECT COUNT(*) AS n FROM keyword_dm_attempts WHERE at >= ?', iso)?.n ?? 0;
 
 /**
  * The job: poll each enabled rule's published Instagram posts for keyword comments and DM the commenters. One DM per
@@ -309,13 +311,17 @@ function whyNot(run, rule, post, c) {
   // With a keyword, "plus dm me" is a viewer asking. With "every comment" no keyword shows intent, so a pitch ("DM me",
   // crypto, "whatsapp me") is what it looks like: no DM, and it uses up none of the caps.
   if (rule.every_comment === 1 && kind === 'spam') return 'flagged:spam';
+  // A reply under a pitch, an abusive comment or a link is part of that thread, not a viewer asking under his video.
+  if (rule.every_comment === 1 && c.parentId && (LINK.test(c.parentText ?? '') || ['spam', 'sensitive'].includes(classifyComment(c.parentText ?? '')))) return 'flagged:thread';
   // Someone Instagram names neither by id nor by username could be DMed again on every comment.
   if (!c.fromId && !c.username) return 'commenter not identified';
   // This commenter already got this rule's DM on this media: by Instagram's id for them, or by their username when
   // Instagram did not give the id (so three "plus" comments never make three DMs).
+  // Also count "interrupted" failed rows: the DM may have reached Instagram but the app crashed before the row
+  // was updated, so the delivery is uncertain — one message per person is the rule.
   const already = c.fromId
-    ? db.get("SELECT id FROM keyword_dm_sends WHERE rule_id = ? AND media_id = ? AND commenter_id = ? AND status IN ('sent', 'sending')", rule.id, post.remote_id, c.fromId)
-    : db.get("SELECT id FROM keyword_dm_sends WHERE rule_id = ? AND media_id = ? AND lower(commenter_username) = lower(?) AND status IN ('sent', 'sending')", rule.id, post.remote_id, c.username);
+    ? db.get("SELECT id FROM keyword_dm_sends WHERE rule_id = ? AND media_id = ? AND commenter_id = ? AND (status IN ('sent', 'sending') OR (status = 'failed' AND reason LIKE 'interrupted%'))", rule.id, post.remote_id, c.fromId)
+    : db.get("SELECT id FROM keyword_dm_sends WHERE rule_id = ? AND media_id = ? AND lower(commenter_username) = lower(?) AND (status IN ('sent', 'sending') OR (status = 'failed' AND reason LIKE 'interrupted%'))", rule.id, post.remote_id, c.username);
   const listed = run.dryRun && run.wouldSend.some((w) => (c.fromId && w.fromId === c.fromId) || (w.username && w.username.toLowerCase() === c.username.toLowerCase()));
   return already || listed ? 'already sent to this person' : null;
 }
@@ -323,8 +329,11 @@ function whyNot(run, rule, post, c) {
 /** A matching comment: ignored, skipped with its reason, listed (a check) or DMed. */
 async function onComment(run, rule, post, c) {
   const { db, dryRun } = run;
-  // His own comments, and comments already decided (each keeps its row).
-  if (c.fromId === run.accountId || c.username === run.accountName) return;
+  // His own comments (also his handle in another case), the app's own public replies (they now come back as replies),
+  // and comments already decided (each keeps its row).
+  const own = (c.fromId && c.fromId === run.accountId) || (c.username && run.accountName && c.username.toLowerCase() === String(run.accountName).toLowerCase());
+  if (own) return;
+  if (db.get('SELECT id FROM keyword_dm_sends WHERE public_reply_id = ?', c.remoteId)) return;
   if (db.get('SELECT id FROM keyword_dm_sends WHERE comment_id = ?', c.remoteId)) return;
   const reason = whyNot(run, rule, post, c);
   if (reason) {
@@ -357,12 +366,24 @@ async function onComment(run, rule, post, c) {
 async function sendDm(run, rule, post, c, live) {
   const sendId = addRow(run.db, rule, post, c, 'sending', null);
   run.totals.attempts += 1;
+  // Record every attempt in keyword_dm_attempts so the hourly/daily caps count it even when
+  // failedDm later deletes the keyword_dm_sends row (retryable/account errors do that so the
+  // comment stays eligible for the next run, but the slot in the cap must still be used up).
+  run.db.run('INSERT INTO keyword_dm_attempts (id, rule_id, at, outcome) VALUES (?, ?, ?, ?)',
+    newId('kda'), rule.id, nowIso(), 'attempt');
   try {
     const { messageId } = await instagramPrivateReply({ token: run.token, version: run.version, userId: run.accountId, commentId: c.remoteId, text: live.message });
     run.db.run("UPDATE keyword_dm_sends SET status = 'sent', message_id = ?, sent_at = ? WHERE id = ?", messageId, nowIso(), sendId);
     run.totals.sent += 1;
     run.streak = 0;
-    if (live.public_reply && classifyComment(c.text) !== 'spam' && !MENTION.test(c.text)) await publicReply(run, c, live.public_reply, sendId);
+    // Re-read the stop, the pause, and the rule before the public reply: the DM already went (that is fine),
+    // but the public reply is his name on the post — skip it if anything says stop now.
+    const freshRule = run.db.get('SELECT enabled, problem FROM keyword_dm_rules WHERE id = ?', rule.id);
+    // Never inside a thread (c.parentId): his name would appear under someone else's comment the app never judged.
+    if (live.public_reply && !c.parentId && !heldBy(run.db) && run.stillOn() && freshRule?.enabled && !freshRule?.problem
+      && classifyComment(c.text) !== 'spam' && !MENTION.test(c.text)) {
+      await publicReply(run, c, live.public_reply, sendId);
+    }
   } catch (err) {
     failedDm(run, rule, sendId, err);
   }
@@ -421,6 +442,8 @@ function addRow(db, rule, post, c, status, reason) {
 /** Rows older than any post the job still reads (30 days) plus the 7-day DM window: viewers' ids are not kept on. */
 export function pruneKeywordDmSends(db, { now = new Date() } = {}) {
   const before = new Date(now.getTime() - 40 * DAY_MS).toISOString();
+  // keyword_dm_attempts is pruned on the same schedule: attempts older than 40 days no longer affect any cap window.
+  db.run('DELETE FROM keyword_dm_attempts WHERE at < ?', before);
   return Number(db.run("DELETE FROM keyword_dm_sends WHERE created_at < ? AND status != 'sending'", before).changes ?? 0);
 }
 

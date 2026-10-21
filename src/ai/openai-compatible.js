@@ -59,36 +59,69 @@ export async function openaiCompatibleStructured({ baseUrl, apiKey, model, syste
       }),
     });
   } catch (err) {
+    clearTimeout(timer);
     throw new IntegrationError(`Could not reach ${new URL(baseUrl).host}: ${err?.name === 'AbortError' ? 'timeout' : err?.message}`, { retryable: true });
+  }
+  // Timer remains active — it will fire and abort any stalled body read below.
+  try {
+    if (res.status === 401 || res.status === 403) throw new MissingRequirementError('The provider rejected the API key', 'Update it in Setup → Secrets.');
+    if (res.status === 429) await throwTooMany(res, baseUrl, apiKey);
+    if (res.status >= 500) {
+      const { said } = await refusal(res, apiKey);
+      throw new IntegrationError(`Provider returned HTTP ${res.status}${said ? `: ${said}` : ''}`, { retryable: true, status: res.status });
+    }
+    if (!res.ok) {
+      const { said } = await refusal(res, apiKey);
+      throw new IntegrationError(`Provider returned HTTP ${res.status}${said ? `: ${said}` : ''}`, { status: res.status });
+    }
+    // Race the body read against the abort signal so a server that sends headers but never
+    // finishes the body is killed at the same deadline as the initial connect.
+    let body;
+    try {
+      // The race is also what handles res.json()'s late rejection after the deadline wins: keep it.
+      body = await Promise.race([
+        res.json(),
+        new Promise((_, reject) => {
+          if (controller.signal.aborted) { reject(new DOMException('timeout', 'AbortError')); return; }
+          controller.signal.addEventListener('abort', () => reject(new DOMException('timeout', 'AbortError')), { once: true });
+        }),
+      ]);
+    } catch (err) {
+      if (err?.name === 'AbortError') {
+        throw new IntegrationError(`Could not reach ${new URL(baseUrl).host}: timeout`, { retryable: true });
+      }
+      // res.json() itself threw a parse error — body was not valid JSON at all.
+      const badErr = new AppError('ai_bad_output', 'The AI response was not valid JSON', { retryable: true });
+      badErr.usage = { inputTokens: 0, outputTokens: 0 };
+      badErr.responseModel = model;
+      throw badErr;
+    }
+    const usage = { inputTokens: body.usage?.prompt_tokens ?? 0, outputTokens: body.usage?.completion_tokens ?? 0 };
+    const text = body?.choices?.[0]?.message?.content ?? '';
+    let json;
+    try {
+      json = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
+    } catch {
+      const parseErr = new AppError('ai_bad_output', 'The AI response was not valid JSON', { retryable: true });
+      // The provider billed these tokens even though the answer was unusable: record them.
+      parseErr.usage = usage;
+      parseErr.responseModel = body.model ?? model;
+      throw parseErr;
+    }
+    const parsed = schema.safeParse(json);
+    if (!parsed.success) {
+      const first = parsed.error.issues.slice(0, 3).map((i) => `${i.path.join('.')}: ${i.message}`).join('; ');
+      const schemaErr = new AppError('ai_bad_output', `The AI response did not match the expected structure (${first})`, { retryable: true });
+      schemaErr.usage = usage;
+      schemaErr.responseModel = body.model ?? model;
+      throw schemaErr;
+    }
+    return {
+      data: parsed.data,
+      model: body.model ?? model,
+      usage,
+    };
   } finally {
     clearTimeout(timer);
   }
-  if (res.status === 401 || res.status === 403) throw new MissingRequirementError('The provider rejected the API key', 'Update it in Setup → Secrets.');
-  if (res.status === 429) await throwTooMany(res, baseUrl, apiKey);
-  if (res.status >= 500) {
-    const { said } = await refusal(res, apiKey);
-    throw new IntegrationError(`Provider returned HTTP ${res.status}${said ? `: ${said}` : ''}`, { retryable: true, status: res.status });
-  }
-  if (!res.ok) {
-    const { said } = await refusal(res, apiKey);
-    throw new IntegrationError(`Provider returned HTTP ${res.status}${said ? `: ${said}` : ''}`, { status: res.status });
-  }
-  const body = await res.json();
-  const text = body?.choices?.[0]?.message?.content ?? '';
-  let json;
-  try {
-    json = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
-  } catch {
-    throw new AppError('ai_bad_output', 'The AI response was not valid JSON', { retryable: true });
-  }
-  const parsed = schema.safeParse(json);
-  if (!parsed.success) {
-    const first = parsed.error.issues.slice(0, 3).map((i) => `${i.path.join('.')}: ${i.message}`).join('; ');
-    throw new AppError('ai_bad_output', `The AI response did not match the expected structure (${first})`, { retryable: true });
-  }
-  return {
-    data: parsed.data,
-    model: body.model ?? model,
-    usage: { inputTokens: body.usage?.prompt_tokens ?? 0, outputTokens: body.usage?.completion_tokens ?? 0 },
-  };
 }

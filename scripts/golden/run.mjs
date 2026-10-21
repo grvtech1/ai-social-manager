@@ -10,12 +10,14 @@ import { critique } from '../critic/run.mjs';
 const file = process.argv[2] ?? path.join(os.homedir(), 'Documents', 'AI-PopUp-work', 'golden', 'cases.json');
 const { cases } = JSON.parse(fs.readFileSync(file, 'utf8'));
 let wrongCases = 0;
+let ranCases = 0;
 for (const c of cases) {
   const missing = [c.video, c.cover, c.voice].filter(Boolean).filter((f) => !fs.existsSync(f));
   if (missing.length) {
     console.log(`SKIP  ${c.name}: missing ${missing.join(', ')}`);
     continue;
   }
+  ranCases += 1;
   const started = Date.now();
   const checks = await critique({ video: c.video, cover: c.cover ?? null, voice: c.voice ?? null, cuts: c.cuts ?? [] });
   const by = Object.fromEntries(checks.map((x) => [x.id, x]));
@@ -26,4 +28,9 @@ for (const c of cases) {
   if (wrong.length) wrongCases += 1;
   console.log(`${wrong.length ? 'WRONG' : 'OK   '} ${c.name} (${Math.round((Date.now() - started) / 1000)} s)${wrong.length ? `\n      ${wrong.join('\n      ')}` : ''}`);
 }
-process.exitCode = wrongCases ? 1 : 0;
+if (!ranCases) {
+  console.error('No cases ran: all media files are missing. Provide at least one real video to check.');
+  process.exitCode = 1;
+} else {
+  process.exitCode = wrongCases ? 1 : 0;
+}

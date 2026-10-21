@@ -117,8 +117,10 @@ async function publishOnce({ db, secrets, settings, postId, origin = tunnelOrigi
   const token = await getToken({ db, secrets });
   // An approved post is locked while Instagram takes it (no edit or reject); one already live elsewhere (Facebook, or
   // marked posted on YouTube) is locked against edits anyway and goes on as it is (as Facebook publishing does).
+  // Pass the hash so beginPublishing stops if the post was re-approved (new hash) between our read and the lock:
+  // we must not publish an older snapshot under a newer caption or with different slides.
   const locks = post.state !== 'published';
-  if (locks) beginPublishing(db, postId);
+  if (locks) beginPublishing(db, postId, post.approvedHash);
   const shareKey = `imagepost:${postId}`;
   let posted = false;
   let lease = null;                                         // the temporary link, when no tunnel is named on this PC
@@ -207,8 +209,9 @@ async function publishFacebookOnce({ db, secrets, settings, postId, log = () => 
   if (post.kind === 'news' && !post.fbState?.postSent && !post.fbState?.postId) await holdIfSourcesChanged(db, post, 'Facebook', recheck);
   const token = await getToken({ db, secrets });
   // A post already live elsewhere is locked against edits anyway; an approved one is locked while Facebook takes it.
+  // Pass the hash so beginPublishing stops if the post was re-approved between our read and the lock.
   const locks = post.state !== 'published';
-  if (locks) beginPublishing(db, postId);
+  if (locks) beginPublishing(db, postId, post.approvedHash);
   let posted = false;
   try {
     const res = await publish({

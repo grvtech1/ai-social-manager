@@ -309,3 +309,31 @@ test('with no tunnel named, Publish opens the temporary link for the step, sends
   await assert.rejects(publishImagePostInstagram({ ...gone.base, origin: null, tunnel: { available: () => false, acquire: async () => { throw new Error('never'); } } }), /get-cloudflared\.ps1/);
   assert.equal(getImagePost(gone.db, gone.post.id).state, 'approved');
 });
+
+// ── E: stale approval not published (fix/review-batch-b #5) ─────────────────────────────────────
+
+test('publishImagePostInstagram: #5 if the post is re-approved with a new hash between read and lock, nothing is published', async () => {
+  // The race: assertStillApproved reads hash H1; before beginPublishing can lock it, a concurrent
+  // session re-renders and re-approves the post (hash becomes H2). The fix: beginPublishing requires
+  // the hash it was given (H1); it finds H2 in the DB → 0 rows → stop, clear message, no publish.
+  const { db, post, base } = await approvedPost('ip-jobs-stale-ap');
+  const publishCalls = [];
+  const fakeToken = async () => {
+    // Simulate the concurrent re-approval happening while the token is fetched
+    db.run("UPDATE image_posts SET approved_hash = 'new_hash_from_re_approval' WHERE id = ?", post.id);
+    return { access_token: 'tok', user_id: '17840000' };
+  };
+  const fakePublish = async (args) => {
+    publishCalls.push(args);
+    return { mediaId: 'm1', permalink: 'https://www.instagram.com/p/XYZ/' };
+  };
+  await assert.rejects(
+    publishImagePostInstagram({ ...base, publish: fakePublish, getToken: fakeToken }),
+    /changed|approval/i,
+    'must reject when the approval hash changed between read and lock'
+  );
+  assert.equal(publishCalls.length, 0, 'publish was not called — nothing sent to Instagram');
+  const after = getImagePost(db, post.id);
+  assert.notEqual(after.state, 'published', 'post is not marked published');
+  db.close();
+});

@@ -848,4 +848,24 @@ CREATE INDEX idx_kds_status_sent ON keyword_dm_sends(status, sent_at);
 ALTER TABLE keyword_dm_rules ADD COLUMN every_comment INTEGER NOT NULL DEFAULT 0;
 `,
   },
+  {
+    version: 19,
+    name: 'comment → DM: attempt counter survives retryable/account failures',
+    sql: `
+-- One row per DM attempt. failedDm deletes the keyword_dm_sends row on retryable/account errors so the
+-- comment stays eligible for the next run, but that erased the attempt from the hourly/daily caps.
+-- This table keeps every attempt counted regardless of outcome so the caps are always accurate.
+-- Pruned together with keyword_dm_sends: rows older than 40 days (30-day post window + 7-day DM window + margin).
+CREATE TABLE keyword_dm_attempts (
+  id      TEXT NOT NULL PRIMARY KEY,
+  rule_id TEXT NOT NULL,
+  at      TEXT NOT NULL,
+  outcome TEXT NOT NULL
+);
+CREATE INDEX idx_kda_at ON keyword_dm_attempts(at);
+-- The attempts made before this table existed keep counting towards today's caps (no fresh start on deploy).
+INSERT INTO keyword_dm_attempts (id, rule_id, at, outcome)
+  SELECT 'kda_m19_' || id, rule_id, created_at, status FROM keyword_dm_sends WHERE status IN ('sent', 'failed');
+`,
+  },
 ];

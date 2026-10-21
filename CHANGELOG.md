@@ -5,6 +5,28 @@ The picture tour of the app is in the [README](README.md).
 
 ---
 
+## 22 Oct: the review's smaller fixes (batch B)
+
+**Fixed**
+- **Comment → DM reads replies too.** A viewer who answers under another comment (often under his own pinned
+  comment) was never seen; replies now go through the same rules as comments (his own replies stay ignored).
+- Comment → DM: a DM cut off by a crash counts as sent to that person (never a second DM); every attempt, also one
+  Instagram asked to retry, counts towards the hour and day caps (new table, migration 19); a stop pressed during a
+  DM also stops its public reply.
+- An image post re-approved while it was publishing sends only the approved version (or nothing).
+- A Facebook version is never rebuilt for a render that is already approved.
+- A cloud batch can no longer be left without its poll after a crash; any running batch missing its poll gets one.
+- A corrected transcript of an uploaded narration now changes the captions (it is part of the render's fingerprint,
+  and saving it queues the render).
+- Paid voice: each scene's cost is recorded as it is made (a failure later never hides what was billed); every
+  request has a 3-minute deadline and stops when its job is cancelled. An AI answer that fails its check still has
+  its usage recorded; a reply that stalls mid-body fails at the deadline.
+- The paired phone can no longer reach a laptop-only job through an encoded path (`ops%2eprune`).
+- `scripts/stop.ps1` stops only the app's own server process (a recycled PID is left alone).
+- A slow page no longer replaces the page you moved to.
+- "Views kyun?" names the number of the platform that showed the problem.
+- The golden-video check fails when no case could run.
+
 ## 22 Oct: Comment → DM can answer every comment
 
 **Added**

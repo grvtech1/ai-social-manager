@@ -200,7 +200,18 @@ export function createGuard({ port, csrfToken, sessionKey, phone = null }) {
   const origins = new Set([`http://127.0.0.1:${port}`, `http://localhost:${port}`, `http://[::1]:${port}`]);
   const hits = [];
   const pairHits = [];
-  return function guard(req, pathname) {
+  return function guard(req, rawPathname) {
+    // Decode once: the router acts on decoded params; the guards must see the same path.
+    // A malformed %-sequence (e.g. %zz) is not a valid URL — refuse with 400 immediately.
+    // An encoded slash or backslash would let one id hide a path segment from the per-segment phone rules
+    // (`/api/assets/ast_1%2fx`): no route of this app needs one, so it is refused like a malformed sequence.
+    if (/%2f|%5c/i.test(rawPathname)) throw new AppError('bad_path', 'Path contains an encoded slash', { status: 400 });
+    let pathname;
+    try {
+      pathname = decodeURIComponent(rawPathname);
+    } catch {
+      throw new AppError('bad_path', 'Path contains invalid percent-encoding', { status: 400 });
+    }
     const host = String(req.headers.host ?? '').toLowerCase();
     const phoneHost = phone?.host() ?? null;
     const viaPhone = Boolean(phoneHost) && (host === phoneHost || host === `${phoneHost}:443`);

@@ -168,6 +168,10 @@ async function tryFreeFallbacks({ db, secrets, settings, task, system, user, sch
         }
         return { data: result.data, provider: fb.provider, model: result.model ?? model, cached: false, usd: 0 };
       } catch (err) {
+        // Provider reported usage before failing (e.g. bad schema match): record the cost so it is not lost.
+        if (err.usage && (err.usage.inputTokens > 0 || err.usage.outputTokens > 0)) {
+          recordCost(db, settings, { provider: fb.provider, operation: task, model: err.responseModel ?? model, units: err.usage, estimatedUsd: 0, actualUsd: 0, jobId, contentId });
+        }
         lastErr = err;
         failures.push(`${fb.provider} ${model}: ${String(err.message).slice(0, 160)}`);
         // Another model of the same provider can help only when this one is busy, limited or retired.
@@ -258,6 +262,14 @@ export async function structuredCall({ db, secrets, settings, task, system, user
       result = await openaiCompatibleStructured({ baseUrl: o.baseUrl, apiKey, model: o.model, system, user, schema });
     }
   } catch (err) {
+    // Provider reported usage before failing (e.g. bad schema match): record the cost so it is not lost.
+    if (err.usage && (err.usage.inputTokens > 0 || err.usage.outputTokens > 0)) {
+      try {
+        const rate = llmRates(settings, provider, model);
+        const actual = llmCost(rate, err.usage.inputTokens, err.usage.outputTokens);
+        recordCost(db, settings, { provider, operation: task, model: err.responseModel ?? model, units: err.usage, estimatedUsd: estimate, actualUsd: actual, jobId, contentId });
+      } catch { /* rate not configured — skip recording rather than masking the original error */ }
+    }
     // If the primary is unavailable and free fallbacks are on, try them before surfacing the error.
     if (settings.ai.freeFallbacks && isFallbackTrigger(err)) {
       // Pause only when something else can answer: with no fallback the primary is the only hope.

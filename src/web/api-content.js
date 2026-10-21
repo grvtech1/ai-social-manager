@@ -97,6 +97,19 @@ function withUrls(detail) {
   };
 }
 
+/**
+ * Whether saving a transcript for asset `a` should trigger a re-render of the current version.
+ * Returns true for a presenter clip (camera/avatar) whose assetId is in the version's package,
+ * and also for an audio_narration asset when a current version exists (the narration transcript
+ * is part of the render fingerprint — a corrected transcript must produce a new render).
+ */
+export function transcriptTriggersRender(a, version, newestNarrationId = null) {
+  const presenterUses = version != null && parseJson(version.package_json, {})?.presenter?.assetId === a.id;
+  // A render uses the newest narration upload only (render.js): a corrected transcript of an older one changes nothing.
+  const narrationUses = a.kind === 'audio_narration' && version != null && a.id === newestNarrationId;
+  return presenterUses || narrationUses;
+}
+
 export function registerContent(router, ctx) {
   const { db, getSettings, secrets } = ctx;
 
@@ -389,7 +402,8 @@ export function registerContent(router, ctx) {
     db.audit('owner', 'asset.transcript', id, { words: transcript.words.length, source: transcript.source });
     const item = a.content_id ? getItem(db, a.content_id) : null;
     const version = item?.current_version_id ? db.get('SELECT id, package_json FROM content_versions WHERE id = ?', item.current_version_id) : null;
-    const uses = version && parseJson(version.package_json, {})?.presenter?.assetId === id;
+    const newestNarration = a.content_id ? db.get("SELECT id FROM assets WHERE content_id = ? AND kind = 'audio_narration' ORDER BY created_at DESC LIMIT 1", a.content_id)?.id : null;
+    const uses = transcriptTriggersRender(a, version, newestNarration);
     const job = uses
       ? enqueue(db, { type: 'content.render', payload: { contentId: a.content_id, chain: true }, idempotencyKey: `render:${version.id}:transcript:${sha256(JSON.stringify(transcript.words)).slice(0, 16)}`, maxAttempts: 2 })
       : null;

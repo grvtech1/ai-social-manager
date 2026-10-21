@@ -115,10 +115,16 @@ function assertEditable(post) {
 const DROP_UNFINISHED = `ig_state_json = CASE WHEN json_extract(ig_state_json, '$.carouselId') IS NULL THEN NULL ELSE ig_state_json END,
        fb_state_json = CASE WHEN json_extract(fb_state_json, '$.postSent') IS NULL AND json_extract(fb_state_json, '$.postId') IS NULL THEN NULL ELSE fb_state_json END`;
 
-/** Lock an approved post while it goes to Instagram: no caption, slide or approval change can slip in. */
-export function beginPublishing(db, id) {
-  const r = db.run(`UPDATE image_posts SET state = 'publishing', updated_at = ? WHERE id = ? AND state IN ('approved', 'publishing')`, nowIso(), id);
-  if (!r.changes) throw conflict(`Only an approved post can be published (this one is ${getImagePost(db, id).state})`);
+/** Lock an approved post while it goes to Instagram: no caption, slide or approval change can slip in.
+ * `expectedApprovedHash` is the hash that was read just before this call; if the post was re-approved
+ * (new hash) between the read and the lock, 0 rows change and publishing is stopped — the caller must
+ * re-read the post and start again so the new snapshot (not the old one) is what goes out. */
+export function beginPublishing(db, id, expectedApprovedHash) {
+  const r = db.run(
+    `UPDATE image_posts SET state = 'publishing', updated_at = ? WHERE id = ? AND state IN ('approved', 'publishing') AND approved_hash = ?`,
+    nowIso(), id, expectedApprovedHash,
+  );
+  if (!r.changes) throw conflict('The post changed after it was approved — approve it again to publish', 'Look at the post again; a new version may be waiting for your approval.');
 }
 
 /** Publishing stopped before Instagram had the post: back to approved (it can be published again). */

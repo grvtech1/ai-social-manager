@@ -1026,8 +1026,14 @@ test('runKeywordDms: the day\'s cap counts attempts made in the last 24 hours', 
     before: (db) => {
       const rule = db.get('SELECT id FROM keyword_dm_rules');
       const post = db.get('SELECT id FROM posts');
-      for (const k of [1, 2]) db.run(`INSERT INTO keyword_dm_sends (id, rule_id, post_id, media_id, comment_id, commenter_id, commenter_username, status, created_at, sent_at)
-        VALUES (?, ?, ?, '515151', ?, ?, ?, 'sent', ?, ?)`, `old${k}`, rule.id, post.id, `earlier${k}`, `9${k}`, `early${k}`, ago(5 * 3600), ago(5 * 3600));
+      // Seed two earlier sends in keyword_dm_sends (for history) and keyword_dm_attempts (for the cap).
+      // attemptsSince reads keyword_dm_attempts since migration 19; the sends rows stay for audit.
+      for (const k of [1, 2]) {
+        db.run(`INSERT INTO keyword_dm_sends (id, rule_id, post_id, media_id, comment_id, commenter_id, commenter_username, status, created_at, sent_at)
+          VALUES (?, ?, ?, '515151', ?, ?, ?, 'sent', ?, ?)`, `old${k}`, rule.id, post.id, `earlier${k}`, `9${k}`, `early${k}`, ago(5 * 3600), ago(5 * 3600));
+        db.run(`INSERT INTO keyword_dm_attempts (id, rule_id, at, outcome) VALUES (?, ?, ?, ?)`,
+          newId('kda'), rule.id, ago(5 * 3600), 'attempt');
+      }
     },
   });
   try {
@@ -1358,5 +1364,257 @@ test('PUT /api/content/:id/keyword-dm: a page that does not send "everyComment" 
     assert.equal(rule.every_comment, 1, 'the option itself is untouched');
   } finally {
     db.close();
+  }
+});
+
+// ── A: replies to comments (fix/review-batch-b) ──────────────────────────────────────────────────
+
+test('runKeywordDms: A reply containing "plus" under another comment gets its own DM; his own reply is ignored', async () => {
+  const dmCalls = [];
+  const { server, calls: graphCalls, base } = await mockGraph((call, res) => {
+    if (call.path.endsWith('/comments')) {
+      return jsonReply(res, {
+        data: [
+          {
+            id: 'top1',
+            text: 'great video bhai',
+            timestamp: ago(120),
+            username: 'viewer1',
+            from: { id: '111', username: 'viewer1' },
+            replies: {
+              data: [
+                // A viewer reply with the keyword: must get the DM (replies are treated like comments —
+                // Meta Private Replies API accepts a reply's own id as recipient.comment_id)
+                { id: 'rep_yes', text: 'plus chahiye', timestamp: ago(90), username: 'viewer2', from: { id: '222', username: 'viewer2' } },
+                // His own reply: must be ignored
+                { id: 'rep_own', text: 'plus', timestamp: ago(80), username: 'creator', from: { id: '99999', username: 'creator' } },
+              ],
+            },
+          },
+        ],
+        paging: {},
+      });
+    }
+    if (call.path.endsWith('/messages')) {
+      dmCalls.push(call);
+      return jsonReply(res, { recipient_id: 'r', message_id: `m${dmCalls.length}` });
+    }
+    jsonReply(res, {}, 404);
+  });
+  process.env.ASM_TEST_IG_GRAPH = base;
+  try {
+    const { runKeywordDms, saveKeywordRule } = await import(`../src/community/keyword-dm.js?itemA=${Date.now()}`);
+    const db = freshDb('kdm-item-a');
+    const settings = settingsFor(db, { community: { keywordDm: { enabled: true, gapSeconds: 1 } } });
+    connectInstagram(db, { userId: '99999', username: 'creator' });
+    const { contentId } = seedContentAndPost(db, { remoteId: '707070' });
+    saveKeywordRule(db, { contentId, keywords: ['plus'], message: 'Link!', enabled: true });
+    const secrets = { getJson: async () => ({ access_token: 'tok', user_id: '99999', expires_at: Date.now() + 86400_000 }), get: async () => null };
+    const result = await runKeywordDms({ db, secrets, settings, log: () => {}, now: new Date(), wait: async () => {} });
+    // The fields sent to Instagram must request replies
+    const commentCall = graphCalls.find((c) => c.path.endsWith('/comments'));
+    assert.match(commentCall?.query?.fields ?? '', /replies/, 'fields must include replies{...}');
+    assert.equal(result.sent, 1, 'one DM for the reply with the keyword');
+    assert.equal(dmCalls[0].body.recipient.comment_id, 'rep_yes', 'DM uses the reply\'s own comment id');
+    assert.ok(!db.get("SELECT id FROM keyword_dm_sends WHERE comment_id = 'rep_own'"), 'his own reply is not stored');
+    db.close();
+  } finally {
+    server.close();
+    delete process.env.ASM_TEST_IG_GRAPH;
+  }
+});
+
+// ── B: interrupted DM blocks second DM (fix/review-batch-b #13) ──────────────────────────────────
+
+test('runKeywordDms: #13 an interrupted failed row for person X blocks a second DM when X comments again', async () => {
+  const dmCalls = [];
+  const { server, base } = await mockGraph((call, res) => {
+    if (call.path.endsWith('/comments')) return jsonReply(res, {
+      data: [
+        { id: 'cmt_b2', text: 'plus', timestamp: ago(30), username: 'personB', from: { id: '555', username: 'personB' } },
+      ],
+      paging: {},
+    });
+    if (call.path.endsWith('/messages')) { dmCalls.push(call); return jsonReply(res, { recipient_id: '555', message_id: 'm1' }); }
+    jsonReply(res, {}, 404);
+  });
+  process.env.ASM_TEST_IG_GRAPH = base;
+  try {
+    const { runKeywordDms, saveKeywordRule } = await import(`../src/community/keyword-dm.js?itemB=${Date.now()}`);
+    const db = freshDb('kdm-item-b');
+    const settings = settingsFor(db, { community: { keywordDm: { enabled: true, gapSeconds: 1 } } });
+    connectInstagram(db);
+    const { contentId, postId } = seedContentAndPost(db, { remoteId: '888555' });
+    const rule = saveKeywordRule(db, { contentId, keywords: ['plus'], message: 'Link!', enabled: true });
+    // Pre-insert the "interrupted" failed row for personB (their first DM was in-flight when the app crashed)
+    db.run(
+      `INSERT INTO keyword_dm_sends (id, rule_id, post_id, media_id, comment_id, commenter_id, commenter_username, status, reason, created_at)
+       VALUES (?, ?, ?, '888555', 'cmt_b1', '555', 'personB', 'failed', 'interrupted: not sent again (one message per comment)', ?)`,
+      newId('kds'), rule.id, postId, ago(10)
+    );
+    const secrets = { getJson: async () => ({ access_token: 'tok', user_id: '99999', expires_at: Date.now() + 86400_000 }), get: async () => null };
+    const result = await runKeywordDms({ db, secrets, settings, log: () => {}, now: new Date(), wait: async () => {} });
+    assert.equal(result.sent, 0, 'interrupted row counts as already sent — no second DM to personB');
+    assert.equal(dmCalls.length, 0);
+    const newRow = db.get("SELECT * FROM keyword_dm_sends WHERE comment_id = 'cmt_b2'");
+    assert.ok(newRow, 'a skipped row is written for the new comment');
+    assert.equal(newRow.status, 'skipped');
+    assert.match(newRow.reason, /already sent/i);
+    db.close();
+  } finally {
+    server.close();
+    delete process.env.ASM_TEST_IG_GRAPH;
+  }
+});
+
+// ── C: retryable failures count toward the hourly cap (fix/review-batch-b #14) ──────────────────
+
+test('runKeywordDms: #14 a retryable DM failure counts toward the hourly cap in the next run', async () => {
+  const dmCalls = [];
+  const { server, base } = await mockGraph((call, res) => {
+    if (call.path.endsWith('/comments')) return jsonReply(res, {
+      data: [{ id: 'c14', text: 'plus', timestamp: ago(60), username: 'fan14', from: { id: '14', username: 'fan14' } }],
+      paging: {},
+    });
+    if (call.path.endsWith('/messages')) {
+      dmCalls.push(call);
+      // Always return a retryable rate-limit error
+      return jsonReply(res, { error: { code: 17, message: 'User request limit reached' } }, 400);
+    }
+    jsonReply(res, {}, 404);
+  });
+  process.env.ASM_TEST_IG_GRAPH = base;
+  try {
+    const { runKeywordDms, saveKeywordRule } = await import(`../src/community/keyword-dm.js?itemC=${Date.now()}`);
+    const db = freshDb('kdm-item-c');
+    // maxPerHour = 1: one attempt fills the hourly slot
+    const settings = settingsFor(db, { community: { keywordDm: { enabled: true, gapSeconds: 1, maxPerHour: 1 } } });
+    connectInstagram(db);
+    const { contentId } = seedContentAndPost(db, { remoteId: '141414' });
+    saveKeywordRule(db, { contentId, keywords: ['plus'], message: 'Link!', enabled: true });
+    const secrets = { getJson: async () => ({ access_token: 'tok', user_id: '99999', expires_at: Date.now() + 86400_000 }), get: async () => null };
+    const go = () => runKeywordDms({ db, secrets, settings, log: () => {}, now: new Date(), wait: async () => {} });
+    // Run 1: one DM attempt, retryable failure → row deleted from keyword_dm_sends (comment eligible again)
+    await go();
+    assert.equal(dmCalls.length, 1, 'run 1 made one attempt');
+    assert.equal(db.all('SELECT id FROM keyword_dm_sends').length, 0, 'row deleted after retryable error');
+    // Run 2: comment is eligible again, but the hourly cap (1) was already used by run 1's attempt
+    await go();
+    assert.equal(dmCalls.length, 1, 'run 2 makes no attempt — cap was filled by run 1\'s retryable failure');
+    db.close();
+  } finally {
+    server.close();
+    delete process.env.ASM_TEST_IG_GRAPH;
+  }
+});
+
+// ── D: public reply skipped when stop pressed during DM (fix/review-batch-b #15) ─────────────────
+
+test('runKeywordDms: #15 emergency stop set during the DM call → DM succeeds; public reply is not sent', async () => {
+  const { updateOps } = await import('../src/core/settings.js');
+  const replyCalls = [];
+  let dbRef = null;
+  const { server, base } = await mockGraph((call, res) => {
+    if (call.path.endsWith('/comments')) return jsonReply(res, {
+      data: [{ id: 'cmt_d15', text: 'plus', timestamp: ago(60), username: 'fanD', from: { id: '77', username: 'fanD' } }],
+      paging: {},
+    });
+    if (call.path.endsWith('/messages')) {
+      // Stop is pressed at the same moment the DM goes out — DM succeeds but public reply must not follow
+      if (dbRef) updateOps(dbRef, { emergencyStop: true });
+      return jsonReply(res, { recipient_id: '77', message_id: 'm_d15' });
+    }
+    if (call.path.endsWith('/replies')) { replyCalls.push(call); return jsonReply(res, { id: 'rep1' }); }
+    jsonReply(res, {}, 404);
+  });
+  process.env.ASM_TEST_IG_GRAPH = base;
+  try {
+    const { runKeywordDms, saveKeywordRule } = await import(`../src/community/keyword-dm.js?itemD=${Date.now()}`);
+    dbRef = freshDb('kdm-item-d');
+    const settings = settingsFor(dbRef, { community: { keywordDm: { enabled: true, gapSeconds: 1 } } });
+    connectInstagram(dbRef);
+    const { contentId } = seedContentAndPost(dbRef, { remoteId: '777222' });
+    saveKeywordRule(dbRef, { contentId, keywords: ['plus'], message: 'Link!', publicReply: 'Check your DMs!', enabled: true });
+    const secrets = { getJson: async () => ({ access_token: 'tok', user_id: '99999', expires_at: Date.now() + 86400_000 }), get: async () => null };
+    const result = await runKeywordDms({ db: dbRef, secrets, settings, log: () => {}, now: new Date(), wait: async () => {} });
+    assert.equal(result.sent, 1, 'the DM still went through (it was already in-flight)');
+    assert.equal(replyCalls.length, 0, 'no public reply — stop was pressed during the DM');
+    dbRef.close();
+  } finally {
+    server.close();
+    delete process.env.ASM_TEST_IG_GRAPH;
+  }
+});
+
+test('runKeywordDms: a long reply thread is read past its first nested page (the comment\'s own replies edge)', async () => {
+  const dms = [];
+  const { server, base } = await mockGraph((call, res) => {
+    if (call.path.endsWith('/comments')) {
+      return jsonReply(res, { data: [{
+        id: 'top1', text: 'Comment PLUS for the link', timestamp: ago(300), username: 'me', from: { id: '99999', username: 'me' },
+        replies: { data: [{ id: 'r1', text: 'plus', timestamp: ago(200), username: 'first', from: { id: '41', username: 'first' } }], paging: { cursors: { after: 'CUR1' }, next: 'https://next' } },
+      }], paging: {} });
+    }
+    if (call.path.endsWith('/top1/replies')) return jsonReply(res, { data: [{ id: 'r2', text: 'plus please', timestamp: ago(100), username: 'later', from: { id: '42', username: 'later' } }], paging: {} });
+    if (call.path.endsWith('/messages')) { dms.push(call); return jsonReply(res, { recipient_id: 'r', message_id: `m${dms.length}` }); }
+    jsonReply(res, {}, 404);
+  });
+  process.env.ASM_TEST_IG_GRAPH = base;
+  const db = freshDb('kdm-reply-pages');
+  try {
+    const { runKeywordDms, saveKeywordRule } = await import(`../src/community/keyword-dm.js?replypages=${Date.now()}`);
+    const settings = settingsFor(db, { community: { keywordDm: { enabled: true, gapSeconds: 1 } } });
+    connectInstagram(db);
+    const { contentId } = seedContentAndPost(db, { remoteId: '616161' });
+    saveKeywordRule(db, { contentId, keywords: ['plus'], message: 'Link!', enabled: true });
+    const secrets = { getJson: async () => ({ access_token: 'tok', user_id: '99999', expires_at: Date.now() + 86400_000 }), get: async () => null };
+    await runKeywordDms({ db, secrets, settings, log: () => {}, now: new Date(), wait: async () => {} });
+    assert.deepEqual(dms.map((d) => d.body.recipient.comment_id).sort(), ['r1', 'r2'], 'both the nested reply and the one on the next page get the DM');
+  } finally {
+    db.close();
+    server.close();
+    delete process.env.ASM_TEST_IG_GRAPH;
+  }
+});
+
+test('runKeywordDms: replies are judged with their thread — none under a pitch, never a public reply inside a thread, never the app\'s own reply or his handle in another case', async () => {
+  const dms = [];
+  const replies = [];
+  const { server, base } = await mockGraph((call, res) => {
+    if (call.path.endsWith('/comments')) {
+      return jsonReply(res, { data: [
+        { id: 'spamtop', text: 'crypto signals, dm me', timestamp: ago(500), username: 'pitcher', from: { id: '51', username: 'pitcher' },
+          replies: { data: [{ id: 'rs1', text: 'kaise?', timestamp: ago(400), username: 'curious', from: { id: '52', username: 'curious' } }] } },
+        { id: 'oktop', text: 'great video', timestamp: ago(300), username: 'fan', from: { id: '53', username: 'fan' },
+          replies: { data: [
+            { id: 'ro1', text: 'plus please', timestamp: ago(200), username: 'asker', from: { id: '54', username: 'asker' } },
+            { id: 'ownreply', text: 'DM check karo', timestamp: ago(150), username: 'ME_Account' },
+          ] } },
+      ], paging: {} });
+    }
+    if (call.path.endsWith('/messages')) { dms.push(call); return jsonReply(res, { recipient_id: 'r', message_id: `m${dms.length}` }); }
+    if (call.path.endsWith('/replies')) { replies.push(call); return jsonReply(res, { id: `pr${replies.length}` }); }
+    jsonReply(res, {}, 404);
+  });
+  process.env.ASM_TEST_IG_GRAPH = base;
+  const db = freshDb('kdm-threads');
+  try {
+    const { runKeywordDms, saveKeywordRule } = await import(`../src/community/keyword-dm.js?threads=${Date.now()}`);
+    const settings = settingsFor(db, { community: { keywordDm: { enabled: true, gapSeconds: 1 } } });
+    connectInstagram(db);
+    db.run("UPDATE accounts SET account_name = 'me_account' WHERE platform = 'instagram'");
+    const { contentId } = seedContentAndPost(db, { remoteId: '717171' });
+    saveKeywordRule(db, { contentId, keywords: [], message: 'Link!', enabled: true, everyComment: true, publicReply: 'DM check karo 📩' });
+    const secrets = { getJson: async () => ({ access_token: 'tok', user_id: '99999', expires_at: Date.now() + 86400_000 }), get: async () => null };
+    await runKeywordDms({ db, secrets, settings, log: () => {}, now: new Date(), wait: async () => {} });
+    const sentTo = dms.map((d) => d.body.recipient.comment_id).sort();
+    assert.deepEqual(sentTo, ['oktop', 'ro1'], 'the reply under the pitch, the pitch itself and his own reply get none');
+    assert.equal(db.get("SELECT reason FROM keyword_dm_sends WHERE comment_id = 'rs1'").reason, 'flagged:thread');
+    assert.ok(!replies.some((r) => r.path.includes('/ro1/')), 'no public reply inside a thread');
+    assert.ok(!db.get("SELECT id FROM keyword_dm_sends WHERE comment_id = 'ownreply'"), 'his own reply (handle in another case) is ignored');
+  } finally {
+    db.close();
+    server.close();
+    delete process.env.ASM_TEST_IG_GRAPH;
   }
 });
