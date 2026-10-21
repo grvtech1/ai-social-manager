@@ -21,7 +21,7 @@ import { dailyBrief } from '../planning/brief.js';
 import { createYoutubePublic } from '../research/youtube-public.js';
 import { getItem } from '../content/store.js';
 import { createCorrection, draftReply, importComments, topicFromComment, updateComment } from '../community/comments.js';
-import { keywordDmList, keywordDmView, normalizeKeywords, runKeywordDms, saveKeywordRule } from '../community/keyword-dm.js';
+import { keywordDmList, keywordDmView, normalizeKeywords, runKeywordDms, saveDmOffer, saveKeywordRule } from '../community/keyword-dm.js';
 import { AppError, conflict, invalid, notFound } from '../core/errors.js';
 import { parseJson, zonedTimeToUtc } from '../core/util.js';
 
@@ -282,6 +282,13 @@ export function registerGrowth(router, ctx) {
     }
     const rule = saveKeywordRule(db, { contentId: id, keywords: b.keywords, message, publicReply, enabled: b.enabled === true, everyComment });
     ok(res, rule);
+  });
+  router.put('/api/content/:id/dm-offer', async (req, res, { id }) => {
+    const b = await readJson(req, 10_000);
+    if (typeof b?.link !== 'string') throw invalid('link is required and must be a string');
+    if (b.message != null && typeof b.message !== 'string') throw invalid('message must be a string');
+    const result = saveDmOffer(db, getSettings(), id, { link: b.link, message: b.message ?? null }, { isPhone: req.viaPhone });
+    ok(res, result);
   });
   router.post('/api/content/:id/keyword-dm/check', async (req, res, { id }) => {
     // The job's log speaks (message, data, level); the server's logger has a function per level.

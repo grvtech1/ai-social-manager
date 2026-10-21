@@ -270,7 +270,11 @@
       "maxPerRun": 15,
       "maxPerHour": 100,
       "maxPerDay": 300,
-      "gapSeconds": 3
+      "gapSeconds": 3,
+      "autoOnPublish": false,
+      "defaultMessage": "Ye raha \"{title}\" wala link 👇\n{link}",
+      "defaultEveryComment": true,
+      "captionCta": "Comment karo, link DM mein bhejunga 📩"
     }
   },
   "analytics": {

@@ -5,6 +5,19 @@ The picture tour of the app is in the [README](README.md).
 
 ---
 
+## 22 Oct: Comment → DM sets itself up per video
+
+**Added**
+- **Studio → Comment → DM** on every video: paste the link once (and, if wanted, a message; empty uses the
+  template from Setup with the video's title and the link), choose "every comment". His ask: setting a rule up by
+  hand for every video was too much.
+  - Saved before the video is approved, the Instagram caption gets the line "Comment karo, link DM mein bhejunga 📩"
+    (Setup → Advanced; empty = no line) as a new version; an approved video's caption is never touched (he is told).
+  - With Setup → Advanced → "Turn Comment → DM on when the Reel is live" (off by default), the rule switches on by
+    itself once the Instagram post is published, and only once: a rule he switches off stays off.
+  - From the paired phone the card can only be looked at.
+  - Migration 20 adds `keyword_dm_rules.offer_link` and `auto_enabled_at`.
+
 ## 22 Oct: the review's smaller fixes (batch B)
 
 **Fixed**

@@ -139,7 +139,14 @@ analytics can follow it (recorded as *reported by you*).
 
 When a Reel has a keyword rule switched on, the app polls its comments and sends an Instagram
 **private reply** (DM) to every commenter whose comment contains the keyword as a whole word
-(e.g. "PLUS", "plus!!", "#plus" match; "surplus" does not).
+(e.g. "PLUS", "plus!!", "#plus" match; "surplus" does not). A rule on **every comment** needs no keyword.
+Replies inside a thread are read too and judged with the thread's first comment.
+
+**Per video, set up once (Studio → Comment → DM):** paste the link (an empty message uses Setup → Advanced's
+template with the video's title and the link), choose "every comment". Saved before approval, the Instagram caption
+gets the Comment → DM line (a new version); after approval the caption is left alone. With Setup → Advanced →
+"Turn Comment → DM on when the Reel is live", the rule switches on by itself when the Instagram post is published,
+once (a rule he switches off stays off).
 
 **Requirements**
 - Instagram API with Instagram Login, connected in Publishing → Accounts with the

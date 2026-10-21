@@ -21,6 +21,7 @@ import { chosenCover, uploadableCover } from '../media/cover-choice.js';
 import { youtubeOutcome } from './youtube-outcome.js';
 import { parsePostUrl } from './post-url.js';
 import { scheduleSnapshots } from '../analytics/snapshots.js';
+import { maybeAutoEnableRule } from '../community/keyword-dm.js';
 
 export class PausedError extends AppError {
   constructor(message, hint) {
@@ -535,7 +536,7 @@ async function publishFacebook({ db, secrets, settings, post, pkg, render, cover
  * a YouTube upload held for publishAt is "scheduled_remote" (verified later) and an upload
  * kept private by YouTube is "uploaded_private".
  */
-function applyOutcome(db, settings, post, pkg, state, { note = null, publishAt = null, url = null } = {}) {
+export function applyOutcome(db, settings, post, pkg, state, { note = null, publishAt = null, url = null } = {}) {
   const now = nowIso();
   if (state === 'published') {
     const at = post.published_at ?? now;
@@ -545,6 +546,11 @@ function applyOutcome(db, settings, post, pkg, state, { note = null, publishAt =
       db.run('INSERT INTO topic_history (id, topic_id, content_id, title, keywords_json, angle, covered_at) VALUES (?, ?, ?, ?, ?, ?, ?)', newId('th'), getItem(db, post.content_id).topic_id, post.content_id, pkg.topic.title, JSON.stringify(keywords(`${pkg.topic.title} ${pkg.topic.question}`)), pkg.hooks[pkg.recommendedHook].angle, at);
     }
     scheduleSnapshots(db, settings, post.id, at);
+    // Auto-enable the Comment → DM rule for this item if configured.
+    // A hook failure must never break the publish: the post is already live.
+    if (post.platform === 'instagram') {
+      try { maybeAutoEnableRule(db, settings, post.content_id); } catch (err) { db.audit('system', 'keyword_dm.auto_on_failed', post.content_id, { error: String(err?.message ?? err).slice(0, 200) }); }
+    }
   } else if (state === 'scheduled_remote' || state === 'processing_remote') {
     setPost(db, post.id, { state, published_at: null, recovery_hint: note, ...(url ? { remote_url: url } : {}) });
     moveContent(db, post.content_id, 'scheduled', note);
@@ -885,5 +891,9 @@ export function recordManualPost(db, contentId, { platform, url }, settings = nu
   moveContent(db, contentId, 'published', `Manual ${platform} post recorded`);
   const post = db.get('SELECT * FROM posts WHERE content_id = ? AND platform = ? AND version_id = ?', contentId, platform, approval.version_id);
   if (settings) scheduleSnapshots(db, settings, post.id, post.published_at);
+  // A Reel he posted by hand is live too: its Comment → DM rule starts like after an app publish (never fails this).
+  if (settings && platform === 'instagram') {
+    try { maybeAutoEnableRule(db, settings, contentId); } catch (err) { db.audit('system', 'keyword_dm.auto_on_failed', contentId, { error: String(err?.message ?? err).slice(0, 200) }); }
+  }
   return post;
 }

@@ -34,6 +34,7 @@ import { parseTranscript } from '../media/transcript.js';
 import { FB_FILE } from '../media/fb-version.js';
 import { takeFramesDir } from '../media/take-frames.js';
 import { syncLedger } from '../learning/ledger.js';
+import { keywordDmView } from '../community/keyword-dm.js';
 
 const ASSET_KINDS = {
   screenshot: { exts: ['.png', '.jpg', '.jpeg'], max: 15e6 },
@@ -108,6 +109,12 @@ export function transcriptTriggersRender(a, version, newestNarrationId = null) {
   // A render uses the newest narration upload only (render.js): a corrected transcript of an older one changes nothing.
   const narrationUses = a.kind === 'audio_narration' && version != null && a.id === newestNarrationId;
   return presenterUses || narrationUses;
+}
+
+/** What the Studio Comment → DM card shows: the rule's own fields only (never the viewers it messaged). */
+function dmOfferOf(db, id) {
+  const r = keywordDmView(db, id).rule;
+  return { rule: r ? { offer_link: r.offer_link ?? null, message: r.message, enabled: r.enabled, every_comment: r.every_comment, auto_enabled_at: r.auto_enabled_at ?? null, problem: r.problem ?? null } : null };
 }
 
 export function registerContent(router, ctx) {
@@ -205,7 +212,7 @@ export function registerContent(router, ctx) {
     const privacyPending = (detail.render?.assets ?? []).filter((a) => ['screenshot', 'screen_recording', 'page_still'].includes(a.kind) && a.assetId)
       .map((a) => db.get('SELECT id, original_name, path, privacy_checked FROM assets WHERE id = ?', a.assetId)).filter((a) => a && !a.privacy_checked)
       .map((a) => ({ id: a.id, name: a.original_name, url: mediaUrl(paths.data, a.path) }));
-    ok(res, { ...detail, estimate, unfinished, next, workflow, recordingNeeded, reviewRequired, privacyPending, sourceChecks: sourceChecks(db, detail.version?.package) });
+    ok(res, { ...detail, estimate, unfinished, next, workflow, recordingNeeded, reviewRequired, privacyPending, sourceChecks: sourceChecks(db, detail.version?.package), dmOffer: dmOfferOf(db, id) });
   });
   router.get('/api/content/:id/jobs', (req, res, { id }) => ok(res, db.all(
     `SELECT j.id, j.type, j.status, j.attempts, j.max_attempts, j.last_error, j.created_at, j.updated_at,

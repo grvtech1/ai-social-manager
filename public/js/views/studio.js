@@ -306,9 +306,10 @@ function drawTabs(box, d, jobs, refresh) {
       <h3>Posts</h3>${d.posts.length ? html`<table><tbody>${d.posts.map((p) => html`<tr><td>${p.platform}</td><td>${badge(p.state)}</td><td class="small">${webUrl(p.remote_url) ? html`<a href="${p.remote_url}" target="_blank" rel="noopener noreferrer">${p.remote_url}</a>` : p.remote_url ?? p.last_error ?? ''}${p.recovery_hint ? html`<div class="help">${p.recovery_hint}</div>` : ''}</td></tr>`)}</tbody></table>` : html`<p class="muted small">Not published.</p>`}
       <h3>Exports</h3>${d.exports.length ? html`<ul>${d.exports.map((x) => html`<li class="small"><code>${x.dir_path}</code> · ${fmtDate(x.created_at)}</li>`)}</ul>` : html`<p class="muted small">None.</p>`}
       <h3>State history</h3><table><tbody>${d.transitions.map((t) => html`<tr><td class="small nowrap">${fmtDate(t.at)}</td><td>${t.from_state ?? '—'} → <strong>${t.to_state}</strong></td><td class="small">${t.reason ?? ''}</td><td class="small muted">${t.actor}</td></tr>`)}</tbody></table>`,
+    'dm-offer': () => dmOfferCard(d.item, d.dmOffer),
   };
   const tabsEl = box.querySelector('#detail-tabs');
-  const names = [['qc', 'Quality checks'], ['aiedit', 'AI Edit'], ['script', 'Script'], ['metadata', 'Platform metadata'], ['cover', 'Cover'], ['sources', 'Sources & claims'], ['history', 'History']];
+  const names = [['qc', 'Quality checks'], ['aiedit', 'AI Edit'], ['script', 'Script'], ['metadata', 'Platform metadata'], ['cover', 'Cover'], ['sources', 'Sources & claims'], ['history', 'History'], ['dm-offer', 'Comment → DM offer']];
   tabsEl.innerHTML = names.map(([k, l]) => `<button type="button" role="tab" id="detail-tab-${k}" aria-controls="detail-body" data-tab="${k}">${esc(l)}</button>`).join('');
   const show = (k) => {
     const epoch = (tabEpoch.get(d.item.id) ?? 0) + 1;
@@ -327,7 +328,10 @@ function drawTabs(box, d, jobs, refresh) {
     } else if (k === 'aiedit') {
       mountAiEdit(body, d, refresh, current)
         .catch((err) => { if (current()) mount(body, html`<div class="alert danger"><span>AI Edit could not be shown: ${err.message}</span></div>`); });
-    } else remount(body, views[k]());
+    } else {
+      remount(body, views[k]());
+      if (k === 'dm-offer') mountDmOfferForm(body, d.item.id, refresh);
+    }
   };
   tabsEl.querySelectorAll('button').forEach((b) => {
     b.onclick = () => show(b.dataset.tab);
@@ -519,6 +523,49 @@ function openManual(item, refresh) {
       });
     },
   });
+}
+
+// --- Comment → DM offer card (Studio tab) ---
+
+/** Wire up the DM offer form after the card HTML is mounted. */
+function mountDmOfferForm(body, itemId, refresh) {
+  const form = body.querySelector('#dm-offer-form');
+  if (!form) return;
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const btn = form.querySelector('#dm-offer-save');
+    const link = form.querySelector('[name=link]').value.trim();
+    const message = form.querySelector('[name=message]').value.trim() || null;
+    act(btn, async () => {
+      await api('PUT', `/api/content/${itemId}/dm-offer`, { link, ...(message ? { message } : {}) });
+      await refresh();
+    }, 'Offer saved');
+  };
+}
+
+/**
+ * Render the DM offer card for the Studio → Comment → DM offer tab.
+ * Shows the current offer link and message; lets the user save a new offer.
+ * All changes go through PUT /api/content/:id/dm-offer.
+ */
+function dmOfferCard(item, dmOffer) {
+  const rule = dmOffer?.rule;
+  const offerLink = rule?.offer_link ?? '';
+  const ruleEnabled = rule?.enabled === 1;
+  const autoEnabledAt = rule?.auto_enabled_at;
+
+  return html`
+    <div class="dm-offer-card">
+      <p class="small muted">Comment → DM offer: paste the link you want to send (a bio link, a product page, a lead-magnet). The DM rule for this video is created or updated automatically. Switch "auto-enable on publish" on in Setup → Advanced to have it start working the moment the Reel goes live.</p>
+      ${rule ? html`<div class="alert ${ruleEnabled ? 'good' : 'info'} small"><span>${ruleEnabled ? 'Rule is ON — DMs are going out' : 'Rule is OFF'}${autoEnabledAt ? html` <span class="muted">(auto-enabled ${fmtDate(autoEnabledAt)})</span>` : ''}</span></div>` : html`<div class="alert info small"><span>No rule yet for this video.</span></div>`}
+      ${rule?.offer_link ? html`<p class="small"><strong>Current offer link:</strong> <a href="${rule.offer_link}" target="_blank" rel="noopener noreferrer">${rule.offer_link}</a></p>` : ''}
+      ${rule?.message ? html`<details class="small"><summary>Current message</summary><pre class="dm-offer-msg">${rule.message}</pre></details>` : ''}
+      <form class="dm-offer-form" id="dm-offer-form" data-id="${item.id}">
+        <label class="field"><span>Offer link (https://…)</span><input name="link" type="url" value="${offerLink}" placeholder="https://example.com/offer" required></label>
+        <label class="field"><span>Custom message (leave empty to use the default template from Setup)</span><textarea name="message" rows="4" placeholder="Leave empty to use the default (Setup → Advanced → Comment → DM)"></textarea></label>
+        <div class="row"><button class="btn primary" type="submit" id="dm-offer-save">Save offer</button><a class="btn sm ghost" href="#/community" title="Manage the rule, keywords and toggles in Community → Comment → DM">Manage rule →</a></div>
+      </form>
+    </div>`;
 }
 
 export { toast };

@@ -868,4 +868,12 @@ INSERT INTO keyword_dm_attempts (id, rule_id, at, outcome)
   SELECT 'kda_m19_' || id, rule_id, created_at, status FROM keyword_dm_sends WHERE status IN ('sent', 'failed');
 `,
   },
+  {
+    version: 20,
+    name: 'comment → DM: offer link and auto-enable tracking',
+    sql: `
+ALTER TABLE keyword_dm_rules ADD COLUMN offer_link TEXT;
+ALTER TABLE keyword_dm_rules ADD COLUMN auto_enabled_at TEXT;
+`,
+  },
 ];

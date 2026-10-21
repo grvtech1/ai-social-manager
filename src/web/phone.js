@@ -171,6 +171,8 @@ const PHONE_BLOCKED = [
   [/^\/api\/content\/[^/]+\/chat$/, 'write'],
   // Asking for AI clips sends the shots to Kaggle (stopping a run is fine from the phone).
   [/^\/api\/content\/[^/]+\/ai-clips$/, 'write'],
+  // Comment → DM per video: a link that messages people in his name is set at the laptop only.
+  [/^\/api\/content\/[^/]+\/dm-offer$/, 'write'],
   // Learned rules: confirming or undoing one can change Setup values (like settings above). Feedback itself is fine.
   [/^\/api\/learning\/(seed|rules\/[^/]+\/(confirm|undo))$/, 'write'],
 ];

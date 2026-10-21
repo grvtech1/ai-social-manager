@@ -218,6 +218,14 @@ export const settingsSchema = z.object({
       // A day's cap too: a flood of keyword comments must not keep his account sending identical DMs all day.
       maxPerDay: z.number().int().min(1).max(1000),
       gapSeconds: z.number().min(1).max(30),
+      // Auto-setup: when true, saving a DM offer for a video auto-enables the rule the moment it publishes on IG.
+      autoOnPublish: z.boolean(),
+      // Default DM message template. {title} and {link} are substituted when the offer is saved.
+      defaultMessage: z.string().min(2).max(900),
+      // Default every-comment mode for new rules created via the Studio offer card.
+      defaultEveryComment: z.boolean(),
+      // Line appended to the IG caption when a DM offer is saved (empty = disabled).
+      captionCta: z.string().max(150),
     }),
   }),
   analytics: z.object({

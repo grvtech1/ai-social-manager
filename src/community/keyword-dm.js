@@ -3,10 +3,11 @@
 // Instagram only. He switches each rule on/off; nothing sends until he does.
 import { instagramCommentsPage, instagramPrivateReply, instagramReply, instagramToken } from '../publishing/instagram.js';
 import { getAccount } from '../publishing/oauth.js';
-import { getOps } from '../core/settings.js';
+import { getOps, getSettings } from '../core/settings.js';
 import { classifyComment } from './comments.js';
-import { invalid, notFound, MissingRequirementError } from '../core/errors.js';
+import { AppError, invalid, notFound, MissingRequirementError } from '../core/errors.js';
 import { newId, nowIso, parseJson, truncate } from '../core/util.js';
+import { currentVersion, addVersion, getItem } from '../content/store.js';
 
 const COMMENT_SCOPE = 'instagram_business_manage_comments';
 // Instagram's 7-day DM window, with a 10-min margin so a comment near the edge is not skipped
@@ -79,7 +80,7 @@ export function matchesKeyword(text, keywords) {
  * Validates keywords, message length, and publicReply length.
  * Clears any existing `problem` (he fixed it by saving again).
  */
-export function saveKeywordRule(db, { contentId, keywords, message, publicReply = null, enabled = false, everyComment = false }) {
+export function saveKeywordRule(db, { contentId, keywords, message, publicReply = null, enabled = false, everyComment = false, offerLink = undefined }) {
   const item = db.get('SELECT id FROM content_items WHERE id = ?', contentId);
   if (!item) throw notFound('Content item');
   // "Every comment": any comment gets the DM, so keywords are optional (kept if he gave some).
@@ -92,23 +93,169 @@ export function saveKeywordRule(db, { contentId, keywords, message, publicReply 
   const pub = publicReply != null ? String(publicReply) : null;
   if (pub !== null && pub.length > 300) throw invalid('Public reply must be at most 300 characters');
   const now = nowIso();
-  const existing = db.get('SELECT id FROM keyword_dm_rules WHERE content_id = ? AND platform = ?', contentId, 'instagram');
+  const existing = db.get('SELECT id, enabled, offer_link, auto_enabled_at FROM keyword_dm_rules WHERE content_id = ? AND platform = ?', contentId, 'instagram');
+  // Not given (a Community save): the Studio link stays as it is.
+  const link = offerLink === undefined ? (existing?.offer_link ?? null) : offerLink != null ? String(offerLink) : null;
   if (existing) {
+    // A rule he switches off is never switched back on by itself at a later publish.
+    const autoDone = existing.enabled === 1 && !enabled ? (existing.auto_enabled_at ?? now) : existing.auto_enabled_at;
     db.run(
-      `UPDATE keyword_dm_rules SET keywords_json = ?, message = ?, public_reply = ?, enabled = ?, every_comment = ?, problem = NULL, updated_at = ? WHERE id = ?`,
-      JSON.stringify(kws), msg, pub, enabled ? 1 : 0, every ? 1 : 0, now, existing.id
+      `UPDATE keyword_dm_rules SET keywords_json = ?, message = ?, public_reply = ?, enabled = ?, every_comment = ?, offer_link = ?, auto_enabled_at = ?, problem = NULL, updated_at = ? WHERE id = ?`,
+      JSON.stringify(kws), msg, pub, enabled ? 1 : 0, every ? 1 : 0, link, autoDone ?? null, now, existing.id
     );
     db.audit('owner', 'keyword_dm.rule', contentId, { action: 'update', keywords: kws, enabled, everyComment: every });
     return db.get('SELECT * FROM keyword_dm_rules WHERE id = ?', existing.id);
   }
   const id = newId('kdr');
   db.run(
-    `INSERT INTO keyword_dm_rules (id, content_id, platform, keywords_json, message, public_reply, enabled, every_comment, checked_json, created_at, updated_at)
-     VALUES (?, ?, 'instagram', ?, ?, ?, ?, ?, '{}', ?, ?)`,
-    id, contentId, JSON.stringify(kws), msg, pub, enabled ? 1 : 0, every ? 1 : 0, now, now
+    `INSERT INTO keyword_dm_rules (id, content_id, platform, keywords_json, message, public_reply, enabled, every_comment, offer_link, checked_json, created_at, updated_at)
+     VALUES (?, ?, 'instagram', ?, ?, ?, ?, ?, ?, '{}', ?, ?)`,
+    id, contentId, JSON.stringify(kws), msg, pub, enabled ? 1 : 0, every ? 1 : 0, link, now, now
   );
   db.audit('owner', 'keyword_dm.rule', contentId, { action: 'create', keywords: kws, enabled, everyComment: every });
   return db.get('SELECT * FROM keyword_dm_rules WHERE id = ?', id);
+}
+
+// --- saveDmOffer ---
+
+/** States where the caption must not be modified (video may be in production or already live). */
+// From its render on, a video's caption is never changed for the Comment → DM line: a new version would throw the render
+// away (back to "scripted") or revoke his approval. Before that, the line goes in as a new version.
+const RENDERED_STATES = new Set(['rendered', 'review_required']);
+const LOCKED_STATES = new Set([...RENDERED_STATES, 'approved', 'scheduled', 'uploading', 'published', 'cancelled']);
+
+/**
+ * Insert a CTA line before the hashtag block at the end of the caption.
+ * If there are no trailing hashtags, the line is appended with a blank line separator.
+ * Returns the new caption string.
+ */
+function appendBeforeHashtags(caption, ctaLine) {
+  const lines = caption.split('\n');
+  // Find where the trailing hashtag block starts (scan from the bottom up, skip blank lines).
+  let insertBefore = lines.length;
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    const trimmed = lines[i].trim();
+    if (trimmed === '') continue;
+    if (trimmed.startsWith('#')) {
+      insertBefore = i;
+    } else {
+      break;
+    }
+  }
+  if (insertBefore === lines.length) {
+    // No hashtag block at the end — just append.
+    return `${caption}\n\n${ctaLine}`;
+  }
+  const before = lines.slice(0, insertBefore);
+  const after = lines.slice(insertBefore);
+  return [...before, '', ctaLine, '', ...after].join('\n');
+}
+
+/**
+ * Studio "Comment → DM" offer card: save a DM offer for a content item.
+ * Creates or updates the keyword_dm rule with the offer link and a built message.
+ * If `settings.community.keywordDm.captionCta` is non-empty and the item is not in a locked
+ * state, appends the CTA line to the Instagram caption by creating a new content version.
+ * Laptop-only (phone → 403 laptop_only).
+ * Returns { rule, captionNote? }.
+ */
+export function saveDmOffer(db, settings, contentId, { link, message = null }, { isPhone = false } = {}) {
+  if (isPhone) throw new AppError('laptop_only', 'This action is only available on the laptop', { status: 403 });
+
+  // Validate the link, then keep its cleaned-up form: the URL parser drops a newline smuggled into it, which would
+  // otherwise become a second line of his DM.
+  const raw = String(link ?? '');
+  if (raw.length > 500) throw invalid('link must be at most 500 characters');
+  let linkStr;
+  try {
+    const u = new URL(raw);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('not http/https');
+    linkStr = u.href;
+  } catch {
+    throw invalid('link must be a valid http or https URL');
+  }
+
+  // Read now, not from the job that called: a switch he just changed counts.
+  const kdm = getSettings(db).community?.keywordDm ?? settings.community?.keywordDm ?? {};
+  const item = db.get('SELECT id, title, state, approved_version_id FROM content_items WHERE id = ?', contentId);
+  if (!item) throw notFound('Content item');
+
+  // His own text, or (empty or none) the template; {title} and {link} filled in either. The title on one line, and
+  // filled in as plain text (a $ in it is not a replacement pattern).
+  const title = String(item.title ?? '').replace(/\s+/g, ' ').trim();
+  const custom = message != null && String(message).trim() !== '' ? String(message) : null;
+  const builtMessage = (custom ?? kdm.defaultMessage ?? 'Ye raha "{title}" wala link\n{link}')
+    .replace(/\{title\}/g, () => title)
+    .replace(/\{link\}/g, () => linkStr);
+
+  // The rule and the caption line are saved together, or neither (db.tx joins addVersion's own transaction).
+  return db.tx(() => {
+    const existing = db.get('SELECT enabled, keywords_json, public_reply FROM keyword_dm_rules WHERE content_id = ? AND platform = ?', contentId, 'instagram');
+    const every = kdm.defaultEveryComment !== false;
+    // His keywords and public reply (set in Community) stay as they are.
+    const keywords = JSON.parse(existing?.keywords_json ?? '[]');
+    if (!every && !keywords.length) throw invalid('Choose "every comment" in Setup → Advanced, or give this video keywords in Community → Comment → DM first');
+    // A rule that is on stays on: a new link never silences it. A video already live on Instagram starts at once only
+    // with his consent in Setup (Comment → DM on, and "turn on when the Reel is live"): no publish moment is left.
+    const live = db.get("SELECT id FROM posts WHERE content_id = ? AND platform = 'instagram' AND state = 'published'", contentId);
+    const enabled = existing?.enabled === 1 || Boolean(live && kdm.enabled === true && kdm.autoOnPublish === true);
+    const rule = saveKeywordRule(db, { contentId, keywords, message: builtMessage, publicReply: existing?.public_reply ?? null, everyComment: every, offerLink: linkStr, enabled });
+    return { rule, ...captionLine(db, kdm, item, contentId) };
+  });
+}
+
+/** The Comment → DM line in the Instagram caption, as a new version before the render; after it, a note only. */
+function captionLine(db, kdm, item, contentId) {
+  const cta = kdm.captionCta ?? '';
+  let captionNote = null;
+  if (cta.length > 0) {
+    // Also any item still holding an approval (a failed publish keeps it so Retry works): a new version would revoke it.
+    if (LOCKED_STATES.has(item.state) || item.approved_version_id) {
+      captionNote = RENDERED_STATES.has(item.state)
+        ? 'Caption unchanged: the video is already rendered. Add the line in the script if you want it (it needs a new render).'
+        : 'Caption unchanged: the video is already approved. Add the line yourself if you want it.';
+    } else {
+      // Only create a new version when the CTA is not already in the caption.
+      const ver = currentVersion(db, contentId);
+      if (ver) {
+        const currentCaption = ver.package?.platforms?.instagram?.caption ?? '';
+        if (!currentCaption.includes(cta)) {
+          const newCaption = appendBeforeHashtags(currentCaption, cta);
+          const newPkg = {
+            ...ver.package,
+            platforms: {
+              ...ver.package.platforms,
+              instagram: { ...ver.package.platforms.instagram, caption: newCaption },
+            },
+          };
+          addVersion(db, contentId, newPkg, { createdBy: 'auto-dm', note: 'Added Comment → DM caption CTA' });
+        }
+      }
+    }
+  }
+  return captionNote ? { captionNote } : {};
+}
+
+// --- maybeAutoEnableRule ---
+
+/**
+ * Called after a post publishes on Instagram. Enables the keyword DM rule for `contentId`
+ * if:
+ * - `settings.community.keywordDm.autoOnPublish` is true
+ * - `settings.community.keywordDm.enabled` is true
+ * - the rule has an `offer_link` (was created via saveDmOffer)
+ * - `auto_enabled_at` is NOT already set (never re-enable after a manual switch-off)
+ */
+export function maybeAutoEnableRule(db, settings, contentId) {
+  // Read now, not from the publish job's start: a switch he turned off meanwhile counts.
+  const kdm = getSettings(db).community?.keywordDm ?? settings.community?.keywordDm ?? {};
+  if (!kdm.autoOnPublish || !kdm.enabled) return;
+  const rule = db.get('SELECT id, offer_link, auto_enabled_at, problem FROM keyword_dm_rules WHERE content_id = ? AND platform = ?', contentId, 'instagram');
+  // Once only (a rule he switched off stays off), never one held with a problem (he saves it again to clear it).
+  if (!rule || !rule.offer_link || rule.auto_enabled_at || rule.problem) return;
+  const now = nowIso();
+  db.run('UPDATE keyword_dm_rules SET enabled = 1, auto_enabled_at = ?, updated_at = ? WHERE id = ?', now, now, rule.id);
+  db.audit('system', 'keyword_dm.auto_on', contentId, { ruleId: rule.id });
 }
 
 // --- keywordDmView ---
