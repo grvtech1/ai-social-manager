@@ -18,7 +18,7 @@ import { ensureLiveExperiments, suggestFromResult } from '../learning/experiment
 import { dailyBriefJob } from '../planning/brief.js';
 import { fetchComments, sendReply } from '../community/comments.js';
 import { pruneKeywordDmSends, runKeywordDms } from '../community/keyword-dm.js';
-import { verifyBackup } from '../ops/backup.js';
+import { pruneBackups, verifyBackup } from '../ops/backup.js';
 import { runBackup } from '../ops/backup-run.js';
 import { instagramRefresh } from '../publishing/instagram.js';
 import { facebookCheck } from '../publishing/facebook.js';
@@ -49,6 +49,7 @@ import { autoPickStock } from '../media/stock.js';
 import { coverJob } from '../media/cover-choice.js';
 import { makePreview } from '../content/preview-job.js';
 import { autoDraftImagePosts, makeImagePost, publishImagePostFacebook, publishImagePostInstagram } from '../imageposts/jobs.js';
+import { AppError } from '../core/errors.js';
 
 /** Auto mode: approve and schedule only when every rule passes; otherwise leave for a human. */
 /**
@@ -259,7 +260,18 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null })
       }
       const drill = await verifyBackup(path.basename(made.file));
       db.audit('system', 'backup.verified', drill.backup, drill);
-      if (!drill.ok) ctx.log(`backup drill failed: ${drill.problem}`, null, 'error');
+      const made1 = path.basename(made.file);
+      if (!drill.ok) {
+        // Fail the job so he sees it, keeping this archive for inspection and the newest ones that passed a drill —
+        // one bad backup never deletes the last good one, and a cause that fails every night never fills the disk.
+        const passed = new Set(db.all("SELECT target FROM audit_log WHERE action = 'backup.verified' AND json_extract(details_json, '$.ok') = 1").map((r) => r.target));
+        pruneBackups(keep, made.databaseOnly, { passed, protect: [made1] });
+        throw new AppError('backup_drill_failed',
+          `The backup was written but failed its integrity check: ${drill.problem}`,
+          { hint: 'Operations → Backups shows this backup: check it and delete it, then run Back up now again. Your newest backups that passed their check are kept.' });
+      }
+      // Prune only now that the new archive passed its drill (never the archive just made).
+      pruneBackups(keep, made.databaseOnly, { protect: [made1] });
       return { ...made, drill };
     },
     'ops.prune': async (p, ctx) => {

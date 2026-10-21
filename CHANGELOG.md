@@ -5,6 +5,32 @@ The picture tour of the app is in the [README](README.md).
 
 ---
 
+## 22 Oct: fixes from the read-only expert review (GPT-6.1 Sol in Codex, every finding checked against the code)
+
+**Fixed**
+- **Cancel now stops publishing.** Cancelling an approved, scheduled video used to leave its approval, posts and
+  queued publish jobs alive, so it still went out. Cancel now revokes the approval and cancels the posts that have
+  not left the laptop and their jobs, in one step; the publisher checks again just before it sends anything (also
+  after the time-sensitive source recheck). A post a platform already has cannot be taken back: Studio says so and
+  where to remove it by hand.
+- **No duplicate Instagram Reel from a reconcile.** When Instagram says a container was PUBLISHED but the app cannot
+  find the Reel by its caption, the app no longer uploads it again. The post waits for him with two ways out:
+  paste the Reel's link (Studio → "I posted it by hand") to mark that same post published, or press Retry on the
+  Publishing page to upload it afresh.
+- A re-approval with a different cover no longer resumes the old, interrupted Instagram upload (old cover).
+- The manual-upload export refuses a cover changed after approval and records the cover's hash.
+- **Backups:** older backups are deleted only after the new one passes its restore drill; a failed drill fails the
+  job instead of looking successful. A drill that keeps failing keeps the newest backups that passed plus the new one,
+  never every night's archive. The command-line backup (`scripts/ops.mjs`) does the same.
+- **Comment → DM:** an Instagram error while reading comments (an expired token) used to look like "nobody new":
+  it now shows as a problem, and a token or permission error holds the rule. "Check now" shows the error and never
+  changes the rule.
+- A "free" AI fallback no longer calls a Gemini key marked as billed (₹0 rule).
+- An AI clip shown full screen on a your-face point is shown whole over a soft blurred fill, never cropped (the
+  generator's corner watermark stays).
+- When one scene encode fails, the other encodes running beside it are stopped and waited for, so no ffmpeg keeps
+  working after the render has failed.
+
 ## 20 Oct: Comment → DM (keyword rules for auto-DMs on Reels)
 
 **Added**

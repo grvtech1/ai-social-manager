@@ -34,6 +34,10 @@ approval revoked), the missed-slot policy, and the account connection.
   the network is down it keeps asking for about an hour (8 tries). It records an existing post, resumes an unfinished
   one, and when nothing exists remotely it publishes again straight away within the slot's grace (no duplicate is
   possible), or marks the post *missed* (reschedule / publish now) after it.
+- One case is never retried on its own: Instagram reports the saved container as PUBLISHED, but the Reel is not
+  found by its caption. That is proof it went live, not that it is missing, so the post waits for him: paste the
+  Reel's link in Studio → *I posted it by hand* (it settles that same post as published), or, if it really is not
+  on Instagram, press *Retry* on the Publishing page (a fresh upload).
 
 ## YouTube Shorts (YouTube Data API v3 + YouTube Analytics API v2)
 
@@ -126,6 +130,8 @@ analytics can follow it (recorded as *reported by you*).
 | *The share port 8788 is in use by another program* / *reached another program, not this app* | Something else answers on the share port: nothing was sent. Close that program (or restart the PC) and press Publish again. |
 | *Instagram … failed: … could not be fetched / Only photo or video can be accepted* | Instagram could not download a picture through the link. Nothing was published: press Publish again (it resumes). |
 | *needs reconciliation* | Checking the platform before any retry; wait or press *Check platform*. |
+| *Instagram says this Reel was published, but the app could not find it* | Open Instagram. There: paste its link in Studio → *I posted it by hand*. Not there: press *Retry* (a fresh upload). |
+| *Cancelled here, but it is already on …* | Cancel stopped everything still on the laptop; a platform that already had the video keeps it: remove it there by hand. |
 | *offline; trying again at HH:MM UTC* | No connection at the slot: nothing reached the platform. The app tries again while the slot's grace lasts, then follows the missed-slot policy. |
 
 

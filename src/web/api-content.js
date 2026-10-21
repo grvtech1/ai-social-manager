@@ -11,7 +11,7 @@ import { getIdea } from '../research/ideas.js';
 import { generateCalendar, listCalendar, updateSlot } from '../planning/calendar.js';
 import { produceFromSlot, produceFromTopic, regenerate } from '../content/produce.js';
 import { confirmSource, sourceChecks } from '../content/source-confirm.js';
-import { addVersion, approve, contentDetail, getItem, listContent, reject } from '../content/store.js';
+import { addVersion, approve, cancelItem, contentDetail, getItem, listContent, reject } from '../content/store.js';
 import { measuredPace, scriptEstimate } from '../content/pace.js';
 import { unfinishedLines } from '../qc/spoken.js';
 import { nextStep, productionWorkflow } from '../content/next-step.js';
@@ -250,9 +250,12 @@ export function registerContent(router, ctx) {
     ok(res, done);
   });
   router.post('/api/content/:id/cancel', (req, res, { id }) => {
-    transition(db, id, 'cancelled', { reason: 'Cancelled by owner', actor: 'owner' });
+    // cancelItem does what reject does: revokes the approval, clears approved_version_id, cancels
+    // not-yet-published posts and their queued jobs — all in one transaction. Posts already on a
+    // platform come back as alreadyOnPlatforms: the page tells him where to remove it by hand.
+    const { alreadyOnPlatforms } = cancelItem(db, id, req.viaPhone ? 'phone' : 'owner');
     db.run("UPDATE calendar_slots SET content_id = NULL, status = 'planned' WHERE content_id = ?", id);
-    ok(res, getItem(db, id));
+    ok(res, { ...getItem(db, id), alreadyOnPlatforms });
   });
   router.post('/api/content/:id/reschedule', async (req, res, { id }) => {
     const b = await readJson(req);

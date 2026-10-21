@@ -13,7 +13,7 @@ import { freshDb, settingsFor } from './helpers.js';
 import { createHandlers } from '../src/jobs/handlers.js';
 import { nowIso } from '../src/core/util.js';
 import { runBinary } from '../src/media/ffmpeg.js';
-import { createBackup, foreignSchema, listBackups, stageRestore, verifyBackup } from '../src/ops/backup.js';
+import { createBackup, foreignSchema, listBackups, pruneBackups, stageRestore, verifyBackup } from '../src/ops/backup.js';
 import { loadSettings, getSettings } from '../src/core/settings.js';
 import { enqueue } from '../src/jobs/queue.js';
 import { registerCore } from '../src/web/api-core.js';
@@ -313,6 +313,9 @@ test('with a backup folder set, the laptop copy holds the database only and neve
   const two = await createBackup(db, { keep: 1, uploads: false });
   assert.match(path.basename(two.file), /-db\.tar\.gz$/);
   assert.equal(two.databaseOnly, true);
+  // Pruning no longer happens inside createBackup; call pruneBackups explicitly (as the job handler does
+  // after a successful drill) and verify it respects the kind separation.
+  pruneBackups(1, true);
   const names = listBackups().map((b) => b.name);
   assert.ok(names.includes(path.basename(full.file)), 'the full backup stays');
   assert.ok(!names.includes(path.basename(one.file)), 'keep counts database-only backups among themselves');

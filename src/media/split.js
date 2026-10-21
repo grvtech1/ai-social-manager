@@ -182,9 +182,11 @@ export function jumpZoom(w, h, sceneStarts, total, cy = h / 2) {
 /**
  * The whole picture fitted inside w×h over a darker, soft fill of itself: nothing is cut, so a
  * generator's corner watermark (Veo marks clips made on the Pro plan) stays on screen.
+ * The optional `k` suffix makes the internal split labels unique when several fit overlays are
+ * used in one composeFace filter graph (clashing labels corrupt the graph).
  */
-const fitOverFill = (w, h) => `split=2[ff][fb];[fb]${coverCrop(w, h, 0.5)},boxblur=24:2,eq=brightness=-0.18:saturation=0.8[fbg];`
-  + `[ff]scale=${w}:${h}:force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2[ffg];[fbg][ffg]overlay=(W-w)/2:(H-h)/2`;
+const fitOverFill = (w, h, k = '') => `split=2[ff${k}][fb${k}];[fb${k}]${coverCrop(w, h, 0.5)},boxblur=24:2,eq=brightness=-0.18:saturation=0.8[fbg${k}];`
+  + `[ff${k}]scale=${w}:${h}:force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2[ffg${k}];[fbg${k}][ffg${k}]overlay=(W-w)/2:(H-h)/2`;
 
 // An AI clip shorter than its point plays slower to fill it, up to this much (one slow shot, never a jump back to
 // its start); a longer point loops it as before.
@@ -203,7 +205,7 @@ export function aiFill(clipSeconds, duration) {
  * instead (AI clips: their watermark is never cropped away); such a clip a little shorter than its point plays slower
  * to fill it (aiFill).
  */
-export async function encodeStockClip({ dir, index, asset, duration, frame, tag = null, fit = false }) {
+export async function encodeStockClip({ dir, index, asset, duration, frame, tag = null, fit = false, signal }) {
   const out = path.join(dir, `clip_${index}.mp4`);
   const w = 1080;
   const h = frame.clipH;
@@ -217,7 +219,7 @@ export async function encodeStockClip({ dir, index, asset, duration, frame, tag 
   // An AI clip carries its "AI-generated" tag for as long as it is on screen.
   const graph = tag ? `${base}[c];[1:v]format=rgba[t];[c][t]overlay=${tag.x}:${tag.y},format=yuv420p[v]` : `${base}[v]`;
   const inputs = [...(fill.loop ? ['-stream_loop', '-1', '-t', (duration + 0.5).toFixed(3)] : []), '-i', asset.path, ...(tag ? ['-i', tag.file] : [])];
-  await ffmpeg([...inputs, '-filter_complex', graph, '-map', '[v]', ...SEG, '-t', duration.toFixed(3), out], { cwd: dir, timeoutMs: 10 * 60_000 });
+  await ffmpeg([...inputs, '-filter_complex', graph, '-map', '[v]', ...SEG, '-t', duration.toFixed(3), out], { cwd: dir, timeoutMs: 10 * 60_000, signal });
   return out;
 }
 
@@ -226,9 +228,9 @@ export async function encodeStockClip({ dir, index, asset, duration, frame, tag 
  * points: never seen (the split picture only plays during split points), it keeps the clip
  * track continuous.
  */
-export async function encodeGapClip({ dir, index, duration, frame }) {
+export async function encodeGapClip({ dir, index, duration, frame, signal }) {
   const out = path.join(dir, `clip_${index}.mp4`);
-  await ffmpeg(['-f', 'lavfi', '-i', `color=c=black:s=1080x${frame.clipH}:r=${FPS}:d=${duration.toFixed(3)}`, ...SEG, '-t', duration.toFixed(3), out], { cwd: dir, timeoutMs: 5 * 60_000 });
+  await ffmpeg(['-f', 'lavfi', '-i', `color=c=black:s=1080x${frame.clipH}:r=${FPS}:d=${duration.toFixed(3)}`, ...SEG, '-t', duration.toFixed(3), out], { cwd: dir, timeoutMs: 5 * 60_000, signal });
   return out;
 }
 
@@ -357,7 +359,11 @@ export async function composeFace({ dir, presenterFile, overlays, total, matteFi
     const n = Math.max(1, Math.round((o.end - o.start) * FPS));
     const fade = o.fadeIn && !o.slide ? `,fade=in:st=${o.start.toFixed(3)}:d=0.18:alpha=1` : '';
     const source = o.video
-      ? `[${first + i}:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=${FPS},scale=out_range=tv,format=yuva420p,trim=duration=${(o.end - o.start).toFixed(3)},setpts=PTS-STARTPTS+${o.start.toFixed(3)}/TB`
+      // An AI clip (fit: true) is shown whole over a soft blurred fill so its corner watermark
+      // is never cropped away.  Pages and motion cards keep the cover crop (edge-to-edge by design).
+      ? o.fit
+        ? `[${first + i}:v]${fitOverFill(1080, 1920, i)},setsar=1,fps=${FPS},scale=out_range=tv,format=yuva420p,trim=duration=${(o.end - o.start).toFixed(3)},setpts=PTS-STARTPTS+${o.start.toFixed(3)}/TB`
+        : `[${first + i}:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=${FPS},scale=out_range=tv,format=yuva420p,trim=duration=${(o.end - o.start).toFixed(3)},setpts=PTS-STARTPTS+${o.start.toFixed(3)}/TB`
       : o.sequence
         ? `[${first + i}:v]format=rgba,setpts=N/${FPS}/TB+${o.start.toFixed(3)}/TB`
         : `[${first + i}:v]format=rgba,loop=loop=${n - 1}:size=1:start=0,setpts=N/${FPS}/TB+${o.start.toFixed(3)}/TB`;

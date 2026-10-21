@@ -147,18 +147,40 @@ const ZOOM_SOURCE = '1188:2112'; // 1.1× upscale keeps the slow zoom smooth (no
 const MAX_SPEEDUP = 3;
 const SCENE_ENCODE_CONCURRENCY = 3; // at most; fewer when memory is short (memory.js encodeSlots)
 
-/** Run `fn` over `items` with at most `limit` in flight; results keep input order. */
-async function mapLimit(items, limit, fn) {
+/**
+ * Run `fn(item, signal)` over `items` with at most `limit` in flight; results keep input order.
+ * On the first rejection a local AbortController fires so every in-flight ffmpeg call (whose
+ * default signal is jobSignal()) sees the combined abort and stops instead of running to its
+ * 20-minute timeout.  Promise.allSettled ensures all workers fully settle before the first
+ * error is re-thrown, so no ffmpeg process can write into a render directory after its cleanup
+ * has already started.
+ */
+export async function mapLimit(items, limit, fn) {
   const results = new Array(items.length);
+  // Aborted on the first encode failure so sibling ffmpeg calls pick it up via their signal.
+  const cancel = new AbortController();
+  let firstError = null;
   let next = 0;
   const worker = async () => {
     while (next < items.length) {
+      if (cancel.signal.aborted) break; // skip remaining work once one encode has failed
       const i = next;
       next += 1;
-      results[i] = await fn(items[i]);
+      // Combine the job signal with the local cancel signal so both paths (job revoked, sibling
+      // encode failed) reach runBinary's signal check without changing its call sites.
+      const js = jobSignal();
+      const sig = js ? AbortSignal.any([js, cancel.signal]) : cancel.signal;
+      try {
+        results[i] = await fn(items[i], sig);
+      } catch (err) {
+        if (!firstError) { firstError = err; cancel.abort(err); }
+      }
     }
   };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  // Wait for every worker to fully settle — not just the first failure — before rethrowing.
+  await Promise.allSettled(Array.from({ length: Math.min(limit, items.length) }, worker));
+  // After a failure some results were never made: never return them, the caller only ever gets a full set.
+  if (firstError) throw firstError;
   return results;
 }
 
@@ -256,7 +278,7 @@ function motionFilter({ settings, frames, isHook, canvas = VIDEO_CANVAS }) {
   return `fps=${FPS},format=yuv420p`;
 }
 
-async function encodeScene({ dir, index, steps, duration, settings, asset, videoRect, recording = null, canvas = VIDEO_CANVAS, prefix = 'seg' }) {
+async function encodeScene({ dir, index, steps, duration, settings, asset, videoRect, recording = null, canvas = VIDEO_CANVAS, prefix = 'seg', signal }) {
   const out = path.join(dir, `${prefix}_${index}.mp4`);
   const tune = settings.production.motion === 'dynamic' ? [] : ['-tune', 'stillimage'];
   // Segments are re-encoded by the final pass, so they favour speed and keep extra quality.
@@ -287,7 +309,7 @@ async function encodeScene({ dir, index, steps, duration, settings, asset, video
       ['-loop', '1', '-framerate', String(FPS), '-t', duration.toFixed(3), '-i', steps[0].file, '-i', asset.path,
         '-filter_complex', `[1:v]trim=start=${start.toFixed(3)},setpts=(PTS-STARTPTS)/${speed.toFixed(4)},fps=${FPS},setsar=1,${canvasGraph}${zoomGraph},setsar=1,tpad=stop_mode=clone:stop_duration=${duration.toFixed(3)}[r];[0:v][r]overlay=${x}:${y}:shortest=1,format=yuv420p[v]`,
         '-map', '[v]', ...common],
-      { cwd: dir, timeoutMs: 20 * 60_000 }
+      { cwd: dir, timeoutMs: 20 * 60_000, signal }
     );
     return out;
   }
@@ -297,7 +319,7 @@ async function encodeScene({ dir, index, steps, duration, settings, asset, video
   lines.push(`file '${path.basename(steps.at(-1).file)}'`);
   fs.writeFileSync(list, lines.join('\n'), 'utf8');
   const frames = Math.max(1, Math.round(duration * FPS));
-  await ffmpeg(['-f', 'concat', '-safe', '0', '-i', path.basename(list), '-vf', motionFilter({ settings, frames, isHook: index === 0, canvas }), ...common], { cwd: dir });
+  await ffmpeg(['-f', 'concat', '-safe', '0', '-i', path.basename(list), '-vf', motionFilter({ settings, frames, isHook: index === 0, canvas }), ...common], { cwd: dir, signal });
   return out;
 }
 
@@ -1001,7 +1023,9 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         } else {
           if (face && !splitHere) {
             const tag = aiTag();
-            faceOverlays.push({ file: src.asset.path, video: true, x: 0, y: 0, start: t, end: t + duration, fadeIn: true, slide: true });
+            // fit: true — composeFace uses fitOverFill (whole picture over a blurred fill) so the
+            // AI generator's corner watermark and edge columns are never cropped away.
+            faceOverlays.push({ file: src.asset.path, video: true, fit: true, x: 0, y: 0, start: t, end: t + duration, fadeIn: true, slide: true });
             faceOverlays.push({ file: tag.file, x: sa.left, y: sa.top + 24, start: t, end: t + duration, fadeIn: false, slide: true });
           } else {
             encodes.push({ stock: true, ai: true, index: i, asset: src.asset, duration });
@@ -1142,10 +1166,12 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     const safely = retryOnOutOfMemory((run) => run(), { log });
     // The slow, repeatable encodes are kept by their inputs (stage-cache.js): a render after a small change, or after
     // a crash, copies what did not change. Each stage is handed exactly what its key holds. A quick look keeps none.
-    const stage = (name, opts, fn, outName) => (preview ? fn(opts) : cachedStage({ name, dir, inputs: opts, out: path.join(dir, outName), log }, () => fn(opts)));
-    const encodeOne = (e) => safely(() => (e.ready ? Promise.resolve(e.ready) : e.gap ? encodeGapClip({ dir, index: e.index, duration: e.duration, frame: clipFrame })
-      : e.stock ? stage('stock clip', { dir, index: e.index, asset: e.asset, duration: e.duration, frame: clipFrame, tag: e.ai ? clipTag() : null, fit: Boolean(e.ai) }, encodeStockClip, `clip_${e.index}.mp4`)
-        : stage('scene', e, encodeScene, `${e.prefix ?? 'seg'}_${e.index}.mp4`)));
+    // `extra` is passed to fn but not included in the cache-key inputs — keeps non-serialisable
+    // values like an AbortSignal out of the stage fingerprint while still reaching the encoder.
+    const stage = (name, opts, fn, outName, extra = {}) => (preview ? fn({ ...opts, ...extra }) : cachedStage({ name, dir, inputs: opts, out: path.join(dir, outName), log }, () => fn({ ...opts, ...extra })));
+    const encodeOne = (e, sig) => safely(() => (e.ready ? Promise.resolve(e.ready) : e.gap ? encodeGapClip({ dir, index: e.index, duration: e.duration, frame: clipFrame, signal: sig })
+      : e.stock ? stage('stock clip', { dir, index: e.index, asset: e.asset, duration: e.duration, frame: clipFrame, tag: e.ai ? clipTag() : null, fit: Boolean(e.ai) }, encodeStockClip, `clip_${e.index}.mp4`, { signal: sig })
+        : stage('scene', e, encodeScene, `${e.prefix ?? 'seg'}_${e.index}.mp4`, { signal: sig })));
     // The presenter track reads only the presenter part of the script and the clip's path: a changed card or caption
     // keeps it.
     const presenter = (opts) => safely(() => stage('presenter', { ...opts, pkg: { presenter: opts.pkg.presenter }, asset: opts.asset && { path: opts.asset.path } }, encodePresenter, opts.out ?? 'presenter.mp4'));

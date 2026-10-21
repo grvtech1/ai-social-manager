@@ -471,3 +471,46 @@ test('every fallback fails → the original error object is not mutated', async 
   // The important thing is the hint carries the right message for the user.
   assert.match(call1Error.hint ?? '', /free fallback model|try again/i, 'thrown error has the correct hint');
 });
+
+// ── Bug 4: paid Gemini key must not be used as a ₹0 free fallback ────────────
+
+test('freeTier false → Gemini excluded from fallbacks even when secret is present', async (t) => {
+  const db = freshDb();
+  // Gemini key is billed (freeTier: false): using it as a ₹0 fallback would undercount real spend
+  const settings = settingsFor(db, {
+    ai: {
+      ...OPENAI_PRIMARY.ai,
+      gemini: { model: 'gemini-3.8-flash', freeTier: false, inputPerMTok: 2, outputPerMTok: 12 },
+    },
+  });
+  const secrets = mockSecrets({ openai_api_key: 'sk-primary', gemini_api_key: 'billed-key' });
+  const fetch = makeFetch([['127.0.0.1:9977', noCredit]]);
+  t.mock.method(globalThis, 'fetch', fetch);
+
+  await assert.rejects(
+    () => structuredCall(callArgs(db, settings, secrets)),
+    (err) => { assert.equal(err.code, 'ai_no_credit'); return true; },
+  );
+  const geminiCalls = fetch.captured.filter((c) => c.url.includes('generativelanguage'));
+  assert.equal(geminiCalls.length, 0, 'Gemini never called when freeTier is false');
+});
+
+test('freeTier true (default) → Gemini is still a usable fallback', async (t) => {
+  const db = freshDb();
+  // Explicit freeTier: true (matches the default — free key, $0)
+  const settings = settingsFor(db, {
+    ai: {
+      ...OPENAI_PRIMARY.ai,
+      gemini: { model: 'gemini-3.8-flash', freeTier: true, inputPerMTok: 0, outputPerMTok: 0 },
+    },
+  });
+  const secrets = mockSecrets({ openai_api_key: 'sk-primary', gemini_api_key: 'free-key' });
+  t.mock.method(globalThis, 'fetch', makeFetch([
+    ['127.0.0.1:9977', noCredit],
+    ['generativelanguage.googleapis.com', goodResp],
+  ]));
+
+  const res = await structuredCall(callArgs(db, settings, secrets));
+  assert.equal(res.provider, 'gemini', 'Gemini answers when freeTier is true');
+  assert.equal(res.usd, 0);
+});

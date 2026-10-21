@@ -157,7 +157,14 @@ export async function render(el, [selectedId]) {
         }
       },
       cancel: (b) => {
-        if (confirm('Cancel this item? It will leave the pipeline.')) act(b, () => api('POST', `/api/content/${item.id}/cancel`).then(refresh), 'Cancelled');
+        if (confirm('Cancel this item? It will leave the pipeline.')) {
+          act(b, () => api('POST', `/api/content/${item.id}/cancel`).then((r) => {
+            // The app cannot take back a video a platform already has: say where to remove it by hand.
+            const out = r?.alreadyOnPlatforms ?? [];
+            if (out.length) toast(`Cancelled here, but it is already on ${out.map((p) => p.platform).join(', ')}: remove it there by hand if you do not want it up.`, 'bad');
+            return refresh();
+          }), 'Cancelled');
+        }
       },
     };
     box.querySelectorAll('[data-act]').forEach((b) => {

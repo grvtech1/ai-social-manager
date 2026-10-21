@@ -8,6 +8,7 @@ import { conflict } from '../core/errors.js';
 import { formatLocal, localDate, newId, nowIso, parseJson, slugify } from '../core/util.js';
 import { writeCarousel } from '../media/carousel.js';
 import { targetPlatforms } from '../content/next-step.js';
+import { chosenCoverSha } from '../media/cover-choice.js';
 
 function scriptMarkdown(pkg, timings) {
   const lines = [`# ${pkg.topic.title}`, '', `Series: ${pkg.topic.series} · Pillar: ${pkg.topic.pillar} · Audience: ${pkg.topic.audience}`, '', `**Audience question:** ${pkg.topic.question}`, `**Takeaway:** ${pkg.topic.takeaway}`, '', '## Hook options'];
@@ -101,6 +102,16 @@ export async function exportPackage({ db, settings, contentId, actor = 'owner', 
   if (!qc || qc.render_id !== render.id || qc.result === 'fail' || qc.checks.some(c => ['warn', 'manual'].includes(c.status) && !acknowledged.has(c.id))) {
     throw conflict('Current quality requirements need a new review before export', 'Edit/save a new version, preview it and acknowledge its current quality checks.');
   }
+  // The cover goes out exactly as approved: if it was changed after approval, refuse the export the
+  // same way publishPost holds the post (publisher.js ~588). Sending a different cover than the one
+  // he reviewed is a silent content change.
+  const coverSha = await chosenCoverSha(render);
+  if (coverSha !== (approval.cover_sha256 ?? null)) {
+    throw conflict(
+      'The chosen cover was changed after approval',
+      'Look at the cover in Studio, then approve again (no new render is needed).'
+    );
+  }
   const pkg = version.package;
   const evidence = pkg.sources.map((s) => s.evidenceId).filter(Boolean).map((id) => db.get('SELECT id, status, last_checked_at FROM evidence WHERE id = ?', id)).filter(Boolean);
   const day = localDate(new Date(), settings.publishing.timezone);
@@ -146,6 +157,7 @@ export async function exportPackage({ db, settings, contentId, actor = 'owner', 
     versionNo: version.version_no,
     packageHash: version.content_hash,
     videoSha256: render.video_sha256,
+    coverSha256: coverSha,
     approvalId: approval.id,
     approvedAt: approval.created_at,
     renderId: render.id,

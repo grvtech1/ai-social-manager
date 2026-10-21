@@ -261,8 +261,19 @@ async function runRule(run, rule) {
       }
     } catch (err) {
       run.log(`keyword-dm: error checking ${post.remote_id}: ${err.message}`, null, 'warn');
-      // Instagram asked to wait (or did not answer): the other posts would ask the same account again.
-      if (err.retryable) run.stop = true;
+      // Surface every fetch failure so the job result and "Check now" dry run show it rather
+      // than looking like a clean empty check.
+      run.problems.push({ postId: post.remote_id, problem: err.message });
+      if (isAccountError(err)) {
+        // Token expired or permission revoked: hold the rule exactly as a DM account error does
+        // so the Community tab shows it; the comment stays eligible for the next run.
+        // A "Check now" dry run only reports: it never changes the rule (it can run from the phone).
+        if (!run.dryRun) holdRule(run, rule, `Instagram could not read comments: ${truncate(err.message, 160)}. Reconnect Instagram on the Publishing page, then save this rule again.`);
+        run.stop = true;
+      } else if (err.retryable) {
+        // Instagram asked to wait (or did not answer): the other posts would ask the same account again.
+        run.stop = true;
+      }
     }
   }
 }

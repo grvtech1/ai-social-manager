@@ -1156,3 +1156,86 @@ test('GET /api/content/:id/keyword-dm returns 404 for unknown content', async ()
   assert.ok(thrownStatus === 404 || thrownStatus === 'not_found', 'throws not_found for unknown content');
   db.close();
 });
+
+// ---------- Bug 16 fix: comments-fetch failures surfaced in result.problems ----------
+
+test('runKeywordDms: code-190 (token expired) while fetching comments holds rule with a problem, result.problems non-empty', async () => {
+  const { server, base } = await mockGraph((call, res) => {
+    // Every comments request returns 400 with code 190 (token expired / invalid)
+    if (call.path.endsWith('/comments')) return jsonReply(res, { error: { code: 190, message: 'Invalid OAuth access token.' } }, 400);
+    jsonReply(res, {}, 404);
+  });
+  process.env.ASM_TEST_IG_GRAPH = base;
+  try {
+    const { runKeywordDms, saveKeywordRule } = await import(`../src/community/keyword-dm.js?bug16a=${Date.now()}`);
+    const db = freshDb('kdm-bug16a');
+    const settings = settingsFor(db, { community: { keywordDm: { enabled: true, gapSeconds: 1 } } });
+    connectInstagram(db);
+    const { contentId } = seedContentAndPost(db, { remoteId: '1901' });
+    saveKeywordRule(db, { contentId, keywords: ['plus'], message: 'Link!', enabled: true });
+    const secrets = { getJson: async () => ({ access_token: 'tok', user_id: '99999', expires_at: Date.now() + 86400_000 }), get: async () => null };
+    const result = await runKeywordDms({ db, secrets, settings, log: () => {}, now: new Date(), wait: async () => {} });
+    // Fetch failure must appear in problems — before the fix, problems is always empty here
+    assert.ok(result.problems?.length > 0, 'result.problems is non-empty after a comments-fetch failure');
+    // A code-190 (account/token) error must hold the rule so the Community tab shows it
+    const rule = db.get('SELECT problem FROM keyword_dm_rules WHERE content_id = ?', contentId);
+    assert.ok(rule?.problem, 'rule is held with a problem after a code-190 fetch failure');
+    assert.match(rule.problem, /reconnect/i, 'problem message tells him to reconnect Instagram');
+    db.close();
+  } finally {
+    server.close();
+    delete process.env.ASM_TEST_IG_GRAPH;
+  }
+});
+
+test('runKeywordDms: retryable rate-limit error while fetching comments surfaces a problem but does not hold the rule', async () => {
+  const { server, base } = await mockGraph((call, res) => {
+    // Code 4 = Application request limit (retryable)
+    if (call.path.endsWith('/comments')) return jsonReply(res, { error: { code: 4, message: 'Application request limit reached' } }, 400);
+    jsonReply(res, {}, 404);
+  });
+  process.env.ASM_TEST_IG_GRAPH = base;
+  try {
+    const { runKeywordDms, saveKeywordRule } = await import(`../src/community/keyword-dm.js?bug16b=${Date.now()}`);
+    const db = freshDb('kdm-bug16b');
+    const settings = settingsFor(db, { community: { keywordDm: { enabled: true, gapSeconds: 1 } } });
+    connectInstagram(db);
+    const { contentId } = seedContentAndPost(db, { remoteId: '4041' });
+    saveKeywordRule(db, { contentId, keywords: ['plus'], message: 'Link!', enabled: true });
+    const secrets = { getJson: async () => ({ access_token: 'tok', user_id: '99999', expires_at: Date.now() + 86400_000 }), get: async () => null };
+    const result = await runKeywordDms({ db, secrets, settings, log: () => {}, now: new Date(), wait: async () => {} });
+    // Retryable error must also appear in problems
+    assert.ok(result.problems?.length > 0, 'result.problems is non-empty for a retryable fetch error');
+    // Retryable errors do NOT hold the rule (only account/token errors do)
+    const rule = db.get('SELECT problem FROM keyword_dm_rules WHERE content_id = ?', contentId);
+    assert.equal(rule?.problem ?? null, null, 'rule is NOT held for a retryable rate-limit error');
+    db.close();
+  } finally {
+    server.close();
+    delete process.env.ASM_TEST_IG_GRAPH;
+  }
+});
+
+test('runKeywordDms: a "Check now" dry run that hits a token error reports it and never holds the rule', async () => {
+  const { server, base } = await mockGraph((call, res) => {
+    if (call.path.endsWith('/comments')) return jsonReply(res, { error: { code: 190, message: 'Invalid OAuth access token.' } }, 400);
+    jsonReply(res, {}, 404);
+  });
+  process.env.ASM_TEST_IG_GRAPH = base;
+  try {
+    const { runKeywordDms, saveKeywordRule } = await import(`../src/community/keyword-dm.js?dryhold=${Date.now()}`);
+    const db = freshDb('kdm-dry-nohold');
+    const settings = settingsFor(db, { community: { keywordDm: { enabled: true, gapSeconds: 1 } } });
+    connectInstagram(db);
+    const { contentId } = seedContentAndPost(db, { remoteId: '1903' });
+    saveKeywordRule(db, { contentId, keywords: ['plus'], message: 'Link!', enabled: true });
+    const secrets = { getJson: async () => ({ access_token: 'tok', user_id: '99999', expires_at: Date.now() + 86400_000 }), get: async () => null };
+    const result = await runKeywordDms({ db, secrets, settings, log: () => {}, now: new Date(), wait: async () => {}, dryRun: true, contentId });
+    assert.ok(result.problems?.length > 0, 'the check says it could not read Instagram');
+    assert.equal(db.get('SELECT problem FROM keyword_dm_rules WHERE content_id = ?', contentId).problem, null, 'a check never changes the rule');
+    db.close();
+  } finally {
+    server.close();
+    delete process.env.ASM_TEST_IG_GRAPH;
+  }
+});

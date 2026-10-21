@@ -94,6 +94,9 @@ function availableFallbacks(settings, secrets) {
   return FREE_FALLBACK_DEFS
     .filter((fb) => !only || only.includes(fb.provider))
     .filter((fb) => secrets.has(fb.secretName))
+    // A Gemini key with freeTier: false is a billed key — using it as a free fallback would
+    // record ₹0 while charging real money. Leave it out; the main Gemini path handles billing.
+    .filter((fb) => fb.provider !== 'gemini' || settings.ai.gemini?.freeTier !== false)
     .map((fb) => ({ ...fb, model: settings.ai.fallbackModels?.[fb.modelKey] ?? fb.defaultModel }));
 }
 

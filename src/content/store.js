@@ -208,3 +208,42 @@ export function reject(db, contentId, { reason, reviewer = 'owner' }) {
     return getItem(db, contentId);
   });
 }
+
+/**
+ * Cancel a content item: revoke the active approval, clear approved_version_id, cancel the posts that have not left
+ * this laptop (pending, scheduled, missed) and their queued publish jobs, then transition the item to 'cancelled'.
+ * All happens in one transaction so a crash between steps cannot leave a half-cancelled item.
+ * Posts that already reached a platform (uploading, processing_remote, needs_reconciliation, published, uploaded_*,
+ * scheduled_remote) are left as they are — the app cannot take a video back — and are returned as
+ * `alreadyOnPlatforms`, so he is told plainly where to remove it by hand.
+ * The calendar slot is cleared by the API handler (it is not part of the content model).
+ */
+export function cancelItem(db, contentId, actor = 'owner') {
+  return db.tx(() => {
+    // Revoke the active approval and remove the approval pointer — same as reject does.
+    db.run(
+      "UPDATE approvals SET revoked_at = ?, revoked_reason = 'cancelled by owner' WHERE content_id = ? AND decision = 'approved' AND revoked_at IS NULL",
+      nowIso(), contentId
+    );
+    db.run('UPDATE content_items SET approved_version_id = NULL WHERE id = ?', contentId);
+    // Cancel every queued or paused publish job for posts that have not gone out yet.
+    const openPosts = db.all("SELECT id FROM posts WHERE content_id = ? AND state IN ('pending', 'scheduled', 'missed')", contentId);
+    for (const p of openPosts) {
+      db.run(
+        "UPDATE jobs SET status = 'cancelled', updated_at = ? WHERE type = 'publish.post' AND status IN ('queued', 'paused') AND json_extract(payload_json, '$.postId') = ?",
+        nowIso(), p.id
+      );
+    }
+    db.run(
+      "UPDATE posts SET state = 'cancelled', last_error = 'Content cancelled by owner', updated_at = ? WHERE content_id = ? AND state IN ('pending', 'scheduled', 'missed')",
+      nowIso(), contentId
+    );
+    transition(db, contentId, 'cancelled', { reason: 'Cancelled by owner', actor });
+    const alreadyOnPlatforms = db.all(
+      "SELECT platform, state, remote_url AS url FROM posts WHERE content_id = ? AND state IN ('uploading', 'processing_remote', 'needs_reconciliation', 'published', 'uploaded_private', 'uploaded_unlisted', 'scheduled_remote')",
+      contentId
+    ).map((p) => ({ ...p }));
+    db.audit(actor, 'content.cancel', contentId, { alreadyOnPlatforms: alreadyOnPlatforms.map((p) => p.platform) });
+    return { ...getItem(db, contentId), alreadyOnPlatforms };
+  });
+}

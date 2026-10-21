@@ -2,7 +2,8 @@
 import { ensureDataDirs, paths } from '../src/config.js';
 import { openDatabase } from '../src/db/database.js';
 import { createLogger } from '../src/core/logger.js';
-import { applyPendingRestore, createBackup, stageRestore } from '../src/ops/backup.js';
+import { applyPendingRestore, createBackup, pruneBackups, stageRestore, verifyBackup } from '../src/ops/backup.js';
+import path from 'node:path';
 import { recordRestore } from '../src/ops/after-restore.js';
 import { getSettings } from '../src/core/settings.js';
 
@@ -12,9 +13,18 @@ const log = createLogger({ dir: paths.logs });
 
 if (cmd === 'backup') {
   const db = openDatabase(paths.db);
-  const r = await createBackup(db, { keep: getSettings(db).backup.keep });
+  const keep = getSettings(db).backup.keep;
+  const r = await createBackup(db, { keep });
   db.close();
   console.log(`Backup written: ${r.file} (${(r.size / 1e6).toFixed(1)} MB)`);
+  // As the app's own backup job does: older backups go only once the new one passed its restore drill.
+  const drill = await verifyBackup(path.basename(r.file));
+  if (!drill.ok) {
+    console.error(`The new backup failed its check (${drill.problem}): it and every older backup are kept.`);
+    process.exit(1);
+  }
+  const { deleted } = pruneBackups(keep, r.databaseOnly, { protect: [path.basename(r.file)] });
+  console.log(`Checked: it restores. ${deleted.length ? `Removed ${deleted.length} older backup(s).` : 'No older backups removed.'}`);
 } else if (cmd === 'restore') {
   if (!arg) throw new Error('Usage: ops.mjs restore <backup-file-name>');
   const r = await stageRestore(arg);

@@ -61,6 +61,24 @@ function setPost(db, postId, fields) {
   db.run(`UPDATE posts SET ${cols.map((c) => `${c} = ?`).join(', ')}, updated_at = ? WHERE id = ?`, ...cols.map((c) => fields[c]), nowIso(), postId);
 }
 
+/**
+ * A claimed post that must not go out after all: its item was cancelled, or (with `approvalId`) that approval was
+ * revoked meanwhile. The post ends cancelled with a plain reason and nothing is sent. Returns true when stopped.
+ */
+export function stoppedBeforeUpload(db, post, approvalId, { finishAttempt = () => {}, log = () => {} } = {}) {
+  const cancelled = getItem(db, post.content_id).state === 'cancelled';
+  const revoked = approvalId ? Boolean(db.get('SELECT revoked_at FROM approvals WHERE id = ?', approvalId)?.revoked_at) : false;
+  if (!cancelled && !revoked) return false;
+  const msg = cancelled ? 'Content was cancelled before this upload could start: nothing was sent.' : 'The approval was revoked before this upload could start: nothing was sent.';
+  setPost(db, post.id, { state: 'cancelled', last_error: msg });
+  finishAttempt('cancelled', msg);
+  log(msg, null, 'warn');
+  return true;
+}
+
+/** A post reconciliation could not settle on its own (Instagram says published, the app cannot find the Reel): his call. */
+export const needsManualCheck = (post) => post?.state === 'needs_reconciliation' && parseJson(post.upload_session_json, {})?.needsManualCheck === true;
+
 function moveContent(db, contentId, to, reason) {
   const item = getItem(db, contentId);
   if (item.state !== to && canTransition(item.state, to)) transition(db, contentId, to, { reason, actor: 'publisher' });
@@ -97,8 +115,13 @@ export function schedulePublishing(db, settings, contentId, { platforms, at = nu
     if (existing) {
       if (OPEN_POST_STATES.includes(existing.state)) throw conflict(`This version is already ${existing.state} on ${platform}`);
       postId = existing.id;
-      // A Reel container is made for one choice: a change of Trial Reel choice starts a fresh one (never the old one).
-      const fresh = trialOf(existing) !== postTrial ? { upload_session_json: null } : {};
+      // A Reel container is made for one choice: a change of Trial Reel choice OR a change of the
+      // approved cover starts a fresh upload (the old container already has the old cover baked in).
+      const oldApproval = existing.approval_id
+        ? db.get('SELECT cover_sha256 FROM approvals WHERE id = ?', existing.approval_id)
+        : null;
+      const coverChanged = (oldApproval?.cover_sha256 ?? null) !== (approval.cover_sha256 ?? null);
+      const fresh = (trialOf(existing) !== postTrial || coverChanged) ? { upload_session_json: null } : {};
       setPost(db, postId, { state: 'scheduled', scheduled_at: when.toISOString(), approval_id: approval.id, mode, last_error: null, recovery_hint: null, options_json: optionsJson, ...fresh });
     } else {
       postId = newId('post');
@@ -156,11 +179,14 @@ export function cancelPost(db, postId) {
 export function retryPost(db, postId) {
   const post = db.get('SELECT * FROM posts WHERE id = ?', postId);
   if (!post) throw notFound('Post');
-  if (post.state === 'needs_reconciliation') throw conflict('This post is being reconciled with the platform first', 'Wait for reconciliation, or run it from the post.');
-  if (!['failed', 'missed'].includes(post.state)) throw conflict(`A ${post.state} post cannot be retried`);
+  // Instagram said "published" but the Reel was not found and he checked: it is not there. His Retry uploads afresh
+  // (a new container: the old one is the one Instagram calls published).
+  const manual = needsManualCheck(post);
+  if (post.state === 'needs_reconciliation' && !manual) throw conflict('This post is being reconciled with the platform first', 'Wait for reconciliation, or run it from the post.');
+  if (!manual && !['failed', 'missed'].includes(post.state)) throw conflict(`A ${post.state} post cannot be retried`);
   const approval = activeApproval(db, post.content_id);
   if (!approval || approval.id !== post.approval_id) throw conflict('The approval for this post was revoked or replaced', 'Approve the current version and publish it.');
-  setPost(db, postId, { state: 'scheduled', scheduled_at: nowIso(), last_error: null, recovery_hint: null });
+  setPost(db, postId, { state: 'scheduled', scheduled_at: nowIso(), last_error: null, recovery_hint: null, ...(manual ? { upload_session_json: null } : {}) });
   const attempt = db.get('SELECT COUNT(*) AS n FROM publish_attempts WHERE post_id = ?', postId).n;
   enqueue(db, { type: 'publish.post', payload: { postId }, maxAttempts: 4, priority: 10, idempotencyKey: `publish:${postId}:${attempt}:retry` });
   return db.get('SELECT * FROM posts WHERE id = ?', postId);
@@ -576,6 +602,10 @@ export async function publishPost({ db, secrets, settings, postId, job, log = ()
     }
     if (late.late) log(`late by ${Math.round(late.lateMinutes)} min — publishing under "publish_if_within_window"`, null, 'warn');
 
+    // Defence-in-depth: if the content item was cancelled before this claim, end the post cleanly rather than
+    // uploading (checked again after the last wait, just before anything is sent: see stoppedBeforeUpload below).
+    if (stoppedBeforeUpload(db, post, null, { finishAttempt, log })) return { cancelled: true };
+
     const approval = db.get('SELECT * FROM approvals WHERE id = ?', post.approval_id);
     if (!approval || approval.revoked_at || approval.version_id !== post.version_id) throw new AppError('approval_invalid', 'The approval for this post was revoked or replaced', { hint: 'Review and approve the current version, then publish it.' });
     const render = db.get('SELECT * FROM renders WHERE id = ?', approval.render_id);
@@ -638,6 +668,9 @@ export async function publishPost({ db, secrets, settings, postId, job, log = ()
       if (today >= auto.maxPerDay) throw new PausedError(`Auto-publish limit reached (${auto.maxPerDay} in 24 h)`, 'It will resume tomorrow, or publish it manually.');
     }
 
+    // The last moment before anything leaves this laptop: the source recheck above can take a while, and a Cancel (or a
+    // revoked approval) pressed meanwhile must still stop it here. Nothing awaits between this check and the upload.
+    if (stoppedBeforeUpload(db, post, approval.id, { finishAttempt, log })) return { cancelled: true };
     moveContent(db, post.content_id, 'uploading', `Publishing to ${post.platform}`);
     const saveSession = (s) => db.run('UPDATE posts SET upload_session_json = ?, updated_at = ? WHERE id = ?', JSON.stringify(s), nowIso(), postId);
     const fresh = db.get('SELECT * FROM posts WHERE id = ?', postId);
@@ -810,6 +843,14 @@ export async function reconcilePost({ db, secrets, settings, postId, log = () =>
     if (st.code === 'PUBLISHED') {
       const found = await instagramFindRecent({ token: t.access_token, version, userId: t.user_id, caption: pkg.platforms.instagram.caption, ...lookup });
       if (found) return markPublished(found.id, found.permalink);
+      // The container reports PUBLISHED — the Reel is on Instagram — but caption search found nothing.
+      // This is proof the Reel is live, not proof it is missing. Clearing the session and re-uploading
+      // would create a duplicate public post. Leave the post for manual resolution instead.
+      // needsManualCheck opens his two ways out: paste the Reel's link (Studio → posted by hand) or Retry here.
+      const hint = 'Instagram says this Reel was published, but the app could not find it on your account. Open Instagram: if the Reel is there, paste its link in Studio → "I posted it by hand" to mark it published; if it is not there, press Retry to upload it again.';
+      setPost(db, postId, { state: 'needs_reconciliation', recovery_hint: hint, upload_session_json: JSON.stringify({ ...session, needsManualCheck: true }) });
+      log('Instagram: container PUBLISHED but Reel not found by caption — needs manual check', null, 'warn');
+      return { state: 'needs_reconciliation', needsManualCheck: true };
     }
     if (st.code === 'FINISHED' || (st.code === 'IN_PROGRESS' && session.uploaded)) return resume('Container ready on Instagram — continuing to the publish step.');
     if (st.code === 'IN_PROGRESS' && !session.uploaded) return resume('Container exists but the video was not uploaded — re-sending the video to the same container.');
@@ -828,8 +869,11 @@ export function recordManualPost(db, contentId, { platform, url }, settings = nu
   const approval = activeApproval(db, contentId);
   if (!approval) throw conflict('Only approved content can be recorded as posted');
   const { remoteId, url: postUrl } = parsePostUrl(platform, url);
-  const live = db.get("SELECT id FROM posts WHERE content_id = ? AND platform = ? AND state IN ('published', 'uploaded_private', 'uploaded_unlisted', 'scheduled_remote', 'processing_remote', 'needs_reconciliation', 'uploading')", contentId, platform);
-  if (live) throw conflict(`A ${platform} post is already recorded for this item`);
+  const live = db.get("SELECT id, state, version_id, upload_session_json FROM posts WHERE content_id = ? AND platform = ? AND state IN ('published', 'uploaded_private', 'uploaded_unlisted', 'scheduled_remote', 'processing_remote', 'needs_reconciliation', 'uploading')", contentId, platform);
+  // The one exception: a Reel Instagram calls published that the app could not find. His link settles that same post
+  // (the insert below updates it in place: same item, platform and version).
+  const settles = needsManualCheck(live) && live.version_id === approval.version_id;
+  if (live && !settles) throw conflict(`A ${platform} post is already recorded for this item`);
   const id = newId('post');
   const now = nowIso();
   db.run(

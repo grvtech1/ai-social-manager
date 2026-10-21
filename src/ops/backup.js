@@ -162,9 +162,26 @@ export async function createBackup(db, { keep = 10, uploads = true, pack = tarPa
   } finally {
     fs.rmSync(staging, { recursive: true, force: true });
   }
-  const sameKind = listBackups().filter((b) => b.databaseOnly === !uploads);
-  for (const old of sameKind.slice(Math.max(1, keep))) fs.rmSync(path.join(paths.backups, old.name), { force: true });
+  // Pruning happens only after a successful restore drill (see pruneBackups): if the drill
+  // fails the new archive is kept for inspection and the older ones survive intact.
   return { file, size: fs.statSync(file).size, databaseOnly: !uploads };
+}
+
+/**
+ * Remove older archives of the same kind beyond `keep`. Called by the backup job (and scripts/ops.mjs) only after
+ * the new archive has passed its restore drill, so a failed drill never deletes good backups. Returns { deleted }.
+ */
+export function pruneBackups(keep, databaseOnly, { protect = [], passed = null } = {}) {
+  const sameKind = listBackups().filter((b) => b.databaseOnly === databaseOnly);
+  // `passed` (after a failed drill): only archives that passed a drill count towards `keep`, so a lasting cause that
+  // fails every drill cannot keep every daily archive until the disk is full. None passed yet: delete nothing.
+  const counted = passed ? sameKind.filter((b) => passed.has(b.name)) : sameKind;
+  if (passed && !counted.length) return { deleted: [] };
+  // `protect`: never deleted (the archive just made: a hand-named one sorting first must not push it out).
+  const kept = new Set([...protect, ...counted.slice(0, Math.max(1, keep)).map((b) => b.name)]);
+  const old = sameKind.filter((b) => !kept.has(b.name));
+  for (const b of old) fs.rmSync(path.join(paths.backups, b.name), { force: true });
+  return { deleted: old.map((b) => b.name) };
 }
 
 export function listBackups() {

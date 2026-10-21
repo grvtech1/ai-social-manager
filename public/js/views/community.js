@@ -86,9 +86,12 @@ export async function render(el) {
         b.onclick = () => act(b, async () => {
           const r = await api('POST', `/api/content/${b.dataset.dmCheck}/keyword-dm/check`);
           const out = body.querySelector(`[data-dm-out="${b.dataset.dmCheck}"]`);
-          mount(out, r.skipped ? html`<p class="small">${r.skipped}</p>`
+          // A check that could not read Instagram says so first: never "nobody new" after a failed read.
+          const problems = r.problems?.length ? html`<div class="alert danger small"><span>Could not check: ${r.problems.map((p) => p.problem).join(' · ')}</span></div>` : '';
+          mount(out, html`${problems}${r.skipped ? html`<p class="small">${r.skipped}</p>`
             : r.wouldSend?.length ? html`<p class="small">${r.wouldSend.length} would get the DM now:</p><ul class="small">${r.wouldSend.map((w) => html`<li>@${w.username}: ${w.text}</li>`)}</ul>`
-              : html`<p class="small">${r.checkedPosts ? 'Nobody new to DM right now.' : 'No Instagram post of this video to check yet.'}</p>`);
+              : r.problems?.length ? ''
+                : html`<p class="small">${r.checkedPosts ? 'Nobody new to DM right now.' : 'No Instagram post of this video to check yet.'}</p>`}`);
           return r;
         });
       });
