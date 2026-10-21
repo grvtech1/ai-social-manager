@@ -1239,3 +1239,124 @@ test('runKeywordDms: a "Check now" dry run that hits a token error reports it an
     delete process.env.ASM_TEST_IG_GRAPH;
   }
 });
+
+// ── Every comment (his ask, 22 Oct: "kuch bhi comment karne par jaye") ─────────────────────────────────────────
+
+test('saveKeywordRule: "every comment" needs no keyword; without it at least one keyword is still required', async () => {
+  const db = freshDb('kdm-every-save');
+  try {
+    const { saveKeywordRule } = await import('../src/community/keyword-dm.js');
+    const { contentId } = seedContentAndPost(db);
+    const rule = saveKeywordRule(db, { contentId, keywords: [], message: 'Link!', enabled: true, everyComment: true });
+    assert.equal(rule.every_comment, 1);
+    assert.equal(rule.keywords_json, '[]');
+    assert.throws(() => saveKeywordRule(db, { contentId, keywords: [], message: 'Link!', enabled: true }), /keyword/i);
+  } finally {
+    db.close();
+  }
+});
+
+test('runKeywordDms: a rule on "every comment" DMs any comment — still never a link, his own comment or one person twice', async () => {
+  const { result, dms, rows } = await runWith([
+    { id: 'e1', text: 'nice video bhai', timestamp: ago(90), username: 'fan', from: { id: '11', username: 'fan' } },
+    { id: 'e2', text: 'link chahiye', timestamp: ago(80), username: 'asker', from: { id: '12', username: 'asker' } },
+    { id: 'e3', text: 'free followers www.spam.example', timestamp: ago(70), username: 'bot', from: { id: '13', username: 'bot' } },
+    { id: 'e4', text: 'thanks!', timestamp: ago(60), username: 'me', from: { id: '99999', username: 'me' } },
+    { id: 'e5', text: 'one more question', timestamp: ago(50), username: 'fan', from: { id: '11', username: 'fan' } },
+  ], { tag: 'every', rule: { keywords: [], everyComment: true } });
+  assert.deepEqual(dms.map((d) => d.body.recipient.comment_id).sort(), ['e1', 'e2']);
+  assert.equal(result.sent, 2);
+  assert.equal(rows.find((r) => r.comment_id === 'e3')?.reason, 'flagged:link');
+  assert.ok(!rows.some((r) => r.comment_id === 'e4'), 'his own comment is ignored');
+});
+
+test('PUT /api/content/:id/keyword-dm: "every comment" is saved from the laptop and never switched on from the phone', async () => {
+  const db = freshDb('api-kd-every');
+  try {
+    const settings = settingsFor(db, { community: { keywordDm: { enabled: true } } });
+    const { saveKeywordRule } = await import('../src/community/keyword-dm.js');
+    const { registerGrowth } = await import('../src/web/api-growth.js');
+    const { contentId } = seedContentAndPost(db);
+    saveKeywordRule(db, { contentId, keywords: ['plus'], message: 'Link!', enabled: false });
+    const routes = {};
+    const router = { get: (p, h) => { routes[`GET:${p}`] = h; }, post: (p, h) => { routes[`POST:${p}`] = h; }, put: (p, h) => { routes[`PUT:${p}`] = h; }, del: (p, h) => { routes[`DEL:${p}`] = h; } };
+    registerGrowth(router, { db, secrets: {}, getSettings: () => settings, port: 9999, log: { warn: () => {}, error: () => {}, info: () => {} } });
+    const put = (body, viaPhone) => {
+      const req = Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), { viaPhone, headers: { 'content-type': 'application/json' } });
+      return routes['PUT:/api/content/:id/keyword-dm'](req, { writeHead: () => {}, end: () => {}, setHeader: () => {} }, { id: contentId });
+    };
+    await assert.rejects(() => put({ keywords: ['plus'], message: 'Link!', enabled: false, everyComment: true }, true), (err) => err.status === 403, 'not from the phone');
+    await assert.rejects(() => put({ keywords: [], message: 'Link!', enabled: true, everyComment: 'yes' }, false), /everyComment/);
+    await put({ keywords: [], message: 'Link!', enabled: true, everyComment: true }, false);
+    assert.equal(db.get('SELECT every_comment FROM keyword_dm_rules').every_comment, 1);
+    // From the phone it can still be switched off, with the same settings.
+    await put({ keywords: [], message: 'Link!', enabled: false, everyComment: true }, true);
+    assert.equal(db.get('SELECT enabled FROM keyword_dm_rules').enabled, 0);
+  } finally {
+    db.close();
+  }
+});
+
+test('runKeywordDms: on "every comment" a pitch without a link ("dm me", crypto, whatsapp me) gets no DM; with a keyword "plus dm me" still does', async () => {
+  const every = await runWith([
+    { id: 'p1', text: 'crypto signals, dm me', timestamp: ago(90), username: 'pitcher', from: { id: '21', username: 'pitcher' } },
+    { id: 'p2', text: 'whatsapp me for followers', timestamp: ago(80), username: 'pitcher2', from: { id: '22', username: 'pitcher2' } },
+    { id: 'p3', text: 'kya ye India mein chalega?', timestamp: ago(70), username: 'viewer', from: { id: '23', username: 'viewer' } },
+  ], { tag: 'every-spam', rule: { keywords: [], everyComment: true } });
+  assert.deepEqual(every.dms.map((d) => d.body.recipient.comment_id), ['p3']);
+  assert.deepEqual(every.rows.filter((r) => r.reason === 'flagged:spam').map((r) => r.comment_id).sort(), ['p1', 'p2']);
+  const keyword = await runWith([{ id: 'k1', text: 'plus dm me', timestamp: ago(60), username: 'asker', from: { id: '24', username: 'asker' } }], { tag: 'kw-dm-me' });
+  assert.equal(keyword.result.sent, 1, 'a keyword comment asking "dm me" is a viewer asking');
+});
+
+test('runKeywordDms: "every comment" unticked during a run stops the DMs the old setting picked', async () => {
+  const dms = [];
+  const { server, base } = await mockGraph((call, res) => {
+    if (call.path.endsWith('/comments')) return jsonReply(res, { data: [
+      { id: 'u1', text: 'nice', timestamp: ago(90), username: 'a', from: { id: '31', username: 'a' } },
+      { id: 'u2', text: 'great', timestamp: ago(80), username: 'b', from: { id: '32', username: 'b' } },
+      { id: 'u3', text: 'wow', timestamp: ago(70), username: 'c', from: { id: '33', username: 'c' } },
+    ], paging: {} });
+    if (call.path.endsWith('/messages')) { dms.push(call); return jsonReply(res, { recipient_id: 'r', message_id: `m${dms.length}` }); }
+    jsonReply(res, {}, 404);
+  });
+  process.env.ASM_TEST_IG_GRAPH = base;
+  const db = freshDb('kdm-every-untick');
+  try {
+    const { runKeywordDms, saveKeywordRule } = await import(`../src/community/keyword-dm.js?untick=${Date.now()}`);
+    const settings = settingsFor(db, { community: { keywordDm: { enabled: true, gapSeconds: 1 } } });
+    connectInstagram(db);
+    const { contentId } = seedContentAndPost(db, { remoteId: '515151' });
+    saveKeywordRule(db, { contentId, keywords: ['plus'], message: 'Link!', enabled: true, everyComment: true });
+    const secrets = { getJson: async () => ({ access_token: 'tok', user_id: '99999', expires_at: Date.now() + 86400_000 }), get: async () => null };
+    // He unticks "every comment" (the rule stays on, keyword "plus") right after the first DM.
+    const wait = async () => { db.run('UPDATE keyword_dm_rules SET every_comment = 0'); };
+    await runKeywordDms({ db, secrets, settings, log: () => {}, now: new Date(), wait });
+    assert.equal(dms.length, 1, 'only the DM sent before he unticked it');
+  } finally {
+    db.close();
+    server.close();
+    delete process.env.ASM_TEST_IG_GRAPH;
+  }
+});
+
+test('PUT /api/content/:id/keyword-dm: a page that does not send "everyComment" keeps it as saved (the phone can still switch it off)', async () => {
+  const db = freshDb('api-kd-every-absent');
+  try {
+    const settings = settingsFor(db, { community: { keywordDm: { enabled: true } } });
+    const { saveKeywordRule } = await import('../src/community/keyword-dm.js');
+    const { registerGrowth } = await import('../src/web/api-growth.js');
+    const { contentId } = seedContentAndPost(db);
+    saveKeywordRule(db, { contentId, keywords: ['plus'], message: 'Link!', enabled: true, everyComment: true });
+    const routes = {};
+    const router = { get: (p, h) => { routes[`GET:${p}`] = h; }, post: (p, h) => { routes[`POST:${p}`] = h; }, put: (p, h) => { routes[`PUT:${p}`] = h; }, del: (p, h) => { routes[`DEL:${p}`] = h; } };
+    registerGrowth(router, { db, secrets: {}, getSettings: () => settings, port: 9999, log: { warn: () => {}, error: () => {}, info: () => {} } });
+    const req = Object.assign(Readable.from([Buffer.from(JSON.stringify({ keywords: ['plus'], message: 'Link!', enabled: false }))]), { viaPhone: true, headers: { 'content-type': 'application/json' } });
+    await routes['PUT:/api/content/:id/keyword-dm'](req, { writeHead: () => {}, end: () => {}, setHeader: () => {} }, { id: contentId });
+    const rule = db.get('SELECT enabled, every_comment FROM keyword_dm_rules');
+    assert.equal(rule.enabled, 0, 'switched off from an older phone page');
+    assert.equal(rule.every_comment, 1, 'the option itself is untouched');
+  } finally {
+    db.close();
+  }
+});

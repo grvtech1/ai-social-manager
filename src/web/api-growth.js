@@ -265,17 +265,22 @@ export function registerGrowth(router, ctx) {
     if (!Array.isArray(b?.keywords)) throw invalid('keywords must be a list');
     if (typeof b.message !== 'string') throw invalid('message must be text');
     if (b.publicReply != null && typeof b.publicReply !== 'string') throw invalid('publicReply must be text');
+    if (b.everyComment != null && typeof b.everyComment !== 'boolean') throw invalid('everyComment must be true or false');
     // Switching a rule on is his own act here: only a real true turns it on.
     const publicReply = b.publicReply?.trim() ? b.publicReply.trim() : null;
     const message = b.message.trim();
-    // From the paired phone a rule can only be switched off: a rule switched on, or a new message, keeps messaging
-    // people in his name after a lost phone is removed (like the other laptop-only changes in src/web/phone.js).
+    const now = keywordDmView(db, id).rule;
+    // Not sent (a page opened before this option existed): it stays as saved, so switching off still works.
+    const everyComment = b.everyComment == null ? now?.every_comment === 1 : b.everyComment === true;
+    // From the paired phone a rule can only be switched off: a rule switched on, a new message, or "every comment",
+    // keeps messaging people in his name after a lost phone is removed (like the other laptop-only changes in
+    // src/web/phone.js).
     if (req.viaPhone) {
-      const now = keywordDmView(db, id).rule;
-      const same = now && JSON.stringify(normalizeKeywords(b.keywords)) === now.keywords_json && message === now.message && publicReply === (now.public_reply ?? null);
+      const keywordsNow = b.keywords.length ? JSON.stringify(normalizeKeywords(b.keywords)) : '[]';
+      const same = now && keywordsNow === now.keywords_json && message === now.message && publicReply === (now.public_reply ?? null) && everyComment === (now.every_comment === 1);
       if (!same || b.enabled === true) throw new AppError('laptop_only', 'From the phone a rule can only be switched off: change it or switch it on at the laptop', { status: 403 });
     }
-    const rule = saveKeywordRule(db, { contentId: id, keywords: b.keywords, message, publicReply, enabled: b.enabled === true });
+    const rule = saveKeywordRule(db, { contentId: id, keywords: b.keywords, message, publicReply, enabled: b.enabled === true, everyComment });
     ok(res, rule);
   });
   router.post('/api/content/:id/keyword-dm/check', async (req, res, { id }) => {

@@ -839,4 +839,13 @@ CREATE INDEX idx_kds_rule_media_commenter ON keyword_dm_sends(rule_id, media_id,
 CREATE INDEX idx_kds_status_sent ON keyword_dm_sends(status, sent_at);
 `,
   },
+  {
+    version: 18,
+    name: 'comment → DM: a rule may answer every comment',
+    sql: `
+-- 1: every comment on the video gets the DM, no keyword needed (his ask, 22 Oct 2026). The other rules still hold:
+-- no DM to a comment with a link or to his own comment, one per person, within 7 days, the caps. 0: keywords only.
+ALTER TABLE keyword_dm_rules ADD COLUMN every_comment INTEGER NOT NULL DEFAULT 0;
+`,
+  },
 ];

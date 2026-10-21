@@ -76,10 +76,10 @@ export async function render(el) {
           e.preventDefault();
           const f = readForm(form);
           act(e.submitter, async () => {
-            const r = await api('PUT', `/api/content/${form.dataset.dmForm}/keyword-dm`, { keywords: String(f.keywords ?? '').split(',').map((k) => k.trim()).filter(Boolean), message: f.message, publicReply: f.publicReply, enabled: f.enabled === true });
+            const r = await api('PUT', `/api/content/${form.dataset.dmForm}/keyword-dm`, { keywords: String(f.keywords ?? '').split(',').map((k) => k.trim()).filter(Boolean), message: f.message, publicReply: f.publicReply, enabled: f.enabled === true, everyComment: f.everyComment === true });
             await views.dm();
             return r;
-          }, (r) => (r?.enabled ? 'Saved and ON: DMs go out within minutes of a keyword comment' : 'Saved (off: nothing is sent)'));
+          }, (r) => (!r?.enabled ? 'Saved (off: nothing is sent)' : r.every_comment === 1 ? 'Saved and ON: within minutes every comment of the last 7 days gets the DM, one per person' : 'Saved and ON: DMs go out within minutes of a keyword comment'));
         };
       });
       body.querySelectorAll('[data-dm-check]').forEach((b) => {
@@ -110,7 +110,8 @@ function dmCard(v) {
     <div class="spread"><strong>${v.title}</strong><span class="muted small">${live}</span></div>
     ${r?.problem ? html`<div class="alert danger small">${r.problem}</div>` : ''}
     <form data-dm-form="${v.id}">
-      ${field({ label: 'Keywords (comma-separated)', name: 'keywords', value: keywords, attrs: 'placeholder="plus"' })}
+      ${field({ label: 'Every comment gets the DM (no keyword needed)', name: 'everyComment', type: 'checkbox', value: r?.every_comment === 1, help: 'Comments with a link, your own comments and a second comment by the same person still get none.' })}
+      ${field({ label: 'Keywords (comma-separated; not needed with "every comment")', name: 'keywords', value: keywords, attrs: 'placeholder="plus"' })}
       ${field({ label: 'DM message (sent exactly as written; link + short steps)', name: 'message', type: 'textarea', value: r?.message ?? '', attrs: 'rows="5" maxlength="900"' })}
       ${field({ label: 'Public reply under the comment (optional)', name: 'publicReply', value: r?.public_reply ?? '', attrs: 'maxlength="300" placeholder="DM check karo ✅"' })}
       ${field({ label: 'On: DM everyone who comments a keyword under this video', name: 'enabled', type: 'checkbox', value: Boolean(r?.enabled) })}

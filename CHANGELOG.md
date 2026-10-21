@@ -5,6 +5,17 @@ The picture tour of the app is in the [README](README.md).
 
 ---
 
+## 22 Oct: Comment → DM can answer every comment
+
+**Added**
+- A rule can now send the DM to **every comment** under its video, no keyword needed (Community → Comment → DM →
+  "Every comment gets the DM"). His ask: a viewer who commented without writing "plus" got nothing. The other rules
+  still hold: no DM to a comment with a link or to his own comment, one DM per person per video, only comments of the
+  last 7 days, and the run, hour and day caps; with no keyword to show intent, a pitch ("dm me", crypto, "whatsapp me")
+  gets none either. Unticking it stops a run that is going. From the paired phone the option can only stay as it is
+  (a rule can only be switched off there; a page that does not send it keeps it as saved). Migration 18 adds
+  `keyword_dm_rules.every_comment`.
+
 ## 22 Oct: fixes from the read-only expert review (GPT-6.1 Sol in Codex, every finding checked against the code)
 
 **Fixed**

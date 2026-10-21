@@ -79,10 +79,12 @@ export function matchesKeyword(text, keywords) {
  * Validates keywords, message length, and publicReply length.
  * Clears any existing `problem` (he fixed it by saving again).
  */
-export function saveKeywordRule(db, { contentId, keywords, message, publicReply = null, enabled = false }) {
+export function saveKeywordRule(db, { contentId, keywords, message, publicReply = null, enabled = false, everyComment = false }) {
   const item = db.get('SELECT id FROM content_items WHERE id = ?', contentId);
   if (!item) throw notFound('Content item');
-  const kws = normalizeKeywords(keywords);
+  // "Every comment": any comment gets the DM, so keywords are optional (kept if he gave some).
+  const every = everyComment === true;
+  const kws = every && (!Array.isArray(keywords) || keywords.length === 0) ? [] : normalizeKeywords(keywords);
   const msg = String(message ?? '');
   if (msg.length < 2) throw invalid('Message must be at least 2 characters');
   if (msg.length > 900) throw invalid('Message must be at most 900 characters');
@@ -93,19 +95,19 @@ export function saveKeywordRule(db, { contentId, keywords, message, publicReply 
   const existing = db.get('SELECT id FROM keyword_dm_rules WHERE content_id = ? AND platform = ?', contentId, 'instagram');
   if (existing) {
     db.run(
-      `UPDATE keyword_dm_rules SET keywords_json = ?, message = ?, public_reply = ?, enabled = ?, problem = NULL, updated_at = ? WHERE id = ?`,
-      JSON.stringify(kws), msg, pub, enabled ? 1 : 0, now, existing.id
+      `UPDATE keyword_dm_rules SET keywords_json = ?, message = ?, public_reply = ?, enabled = ?, every_comment = ?, problem = NULL, updated_at = ? WHERE id = ?`,
+      JSON.stringify(kws), msg, pub, enabled ? 1 : 0, every ? 1 : 0, now, existing.id
     );
-    db.audit('owner', 'keyword_dm.rule', contentId, { action: 'update', keywords: kws, enabled });
+    db.audit('owner', 'keyword_dm.rule', contentId, { action: 'update', keywords: kws, enabled, everyComment: every });
     return db.get('SELECT * FROM keyword_dm_rules WHERE id = ?', existing.id);
   }
   const id = newId('kdr');
   db.run(
-    `INSERT INTO keyword_dm_rules (id, content_id, platform, keywords_json, message, public_reply, enabled, checked_json, created_at, updated_at)
-     VALUES (?, ?, 'instagram', ?, ?, ?, ?, '{}', ?, ?)`,
-    id, contentId, JSON.stringify(kws), msg, pub, enabled ? 1 : 0, now, now
+    `INSERT INTO keyword_dm_rules (id, content_id, platform, keywords_json, message, public_reply, enabled, every_comment, checked_json, created_at, updated_at)
+     VALUES (?, ?, 'instagram', ?, ?, ?, ?, ?, '{}', ?, ?)`,
+    id, contentId, JSON.stringify(kws), msg, pub, enabled ? 1 : 0, every ? 1 : 0, now, now
   );
-  db.audit('owner', 'keyword_dm.rule', contentId, { action: 'create', keywords: kws, enabled });
+  db.audit('owner', 'keyword_dm.rule', contentId, { action: 'create', keywords: kws, enabled, everyComment: every });
   return db.get('SELECT * FROM keyword_dm_rules WHERE id = ?', id);
 }
 
@@ -281,12 +283,14 @@ async function runRule(run, rule) {
 /** One post: up to MAX_PAGES_PER_POST pages of comments, each matching comment decided and maybe DMed. */
 async function runPost(run, rule, post) {
   const keywords = parseJson(rule.keywords_json, []);
+  // "Every comment": no keyword needed; onComment still leaves out links, his own comments and repeat commenters.
+  const everyComment = rule.every_comment === 1;
   let after = null;
   for (let page = 1; !run.stop && page <= MAX_PAGES_PER_POST; page += 1) {
     const got = await instagramCommentsPage({ token: run.token, version: run.version, mediaId: post.remote_id, after });
     for (const c of got.comments) {
       if (run.stop) return;
-      if (matchesKeyword(c.text, keywords)) await onComment(run, rule, post, c);
+      if (everyComment || matchesKeyword(c.text, keywords)) await onComment(run, rule, post, c);
     }
     if (!got.after) return;
     if (page === MAX_PAGES_PER_POST) run.log(`keyword-dm: ${post.remote_id} has more than ${MAX_PAGES_PER_POST * 50} comments; each run reads the first ${MAX_PAGES_PER_POST} pages only`, null, 'warn');
@@ -299,8 +303,12 @@ function whyNot(run, rule, post, c) {
   const { db, now } = run;
   if (now.getTime() - new Date(c.publishedAt).getTime() > DM_WINDOW_MS) return 'older than 7 days';
   // Abuse or a link (see LINK).
-  if (classifyComment(c.text) === 'sensitive') return 'flagged:sensitive';
+  const kind = classifyComment(c.text);
+  if (kind === 'sensitive') return 'flagged:sensitive';
   if (LINK.test(c.text)) return 'flagged:link';
+  // With a keyword, "plus dm me" is a viewer asking. With "every comment" no keyword shows intent, so a pitch ("DM me",
+  // crypto, "whatsapp me") is what it looks like: no DM, and it uses up none of the caps.
+  if (rule.every_comment === 1 && kind === 'spam') return 'flagged:spam';
   // Someone Instagram names neither by id nor by username could be DMed again on every comment.
   if (!c.fromId && !c.username) return 'commenter not identified';
   // This commenter already got this rule's DM on this media: by Instagram's id for them, or by their username when
@@ -334,9 +342,10 @@ async function onComment(run, rule, post, c) {
   }
   // He may have pressed the stop, paused publishing, switched the rule or Comment → DM off, or changed the message
   // while this run was going: every DM goes by what is true now.
-  const live = db.get('SELECT enabled, message, public_reply, problem FROM keyword_dm_rules WHERE id = ?', rule.id);
+  const live = db.get('SELECT enabled, message, public_reply, problem, every_comment FROM keyword_dm_rules WHERE id = ?', rule.id);
   const held = heldBy(db);
-  if (held || !run.stillOn() || !live?.enabled || live.problem) {
+  // "Every comment" unticked meanwhile: this comment was picked by the old setting, so the run stops here.
+  if (held || !run.stillOn() || !live?.enabled || live.problem || live.every_comment !== rule.every_comment) {
     if (held) run.log(`keyword-dm: ${held}`);
     run.stop = true;
     return;
