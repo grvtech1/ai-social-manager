@@ -1,7 +1,7 @@
 // Comment → DM: when someone comments a keyword under a Reel (e.g. "plus"), they get
 // his message as an Instagram private reply (DM). One DM per comment, only within 7 days,
 // Instagram only. He switches each rule on/off; nothing sends until he does.
-import { instagramCommentsPage, instagramPrivateReply, instagramReply, instagramToken } from '../publishing/instagram.js';
+import { instagramCommentCount, instagramCommentsPage, instagramPrivateReply, instagramReply, instagramToken } from '../publishing/instagram.js';
 import { getAccount } from '../publishing/oauth.js';
 import { getOps, getSettings } from '../core/settings.js';
 import { classifyComment } from './comments.js';
@@ -274,7 +274,10 @@ export function keywordDmView(db, contentId) {
     "SELECT id, remote_id, published_at FROM posts WHERE content_id = ? AND platform = 'instagram' AND state = 'published' AND remote_id IS NOT NULL",
     contentId
   );
-  return { rule, counts, recentSends, posts };
+  const postIds = new Set(posts.map((p) => p.remote_id));
+  const commentChecks = Object.entries(parseJson(rule?.last_check_json, {}))
+    .filter(([id]) => postIds.has(id)).map(([postId, check]) => ({ postId, ...check }));
+  return { rule, counts, recentSends, posts, commentChecks };
 }
 
 /** His recent videos (scripted onwards), each with its Comment → DM rule and Instagram post, newest first. */
@@ -392,6 +395,7 @@ async function runRule(run, rule) {
     rule.content_id,
   ).filter((p) => /^\d+$/.test(p.remote_id));
   let checked = parseJson(rule.checked_json, {});
+  let lastChecks = parseJson(rule.last_check_json, {});
   for (const post of posts) {
     if (run.stop || (!dryRun && !budgetLeft(run))) {
       run.stop = true;
@@ -401,13 +405,14 @@ async function runRule(run, rule) {
     // Posts up to 3 days old every run; 3-30 days old every 30 min; older never.
     if (age > 30 * DAY_MS) continue;
     const lastCheck = checked[post.remote_id] ? new Date(checked[post.remote_id]).getTime() : 0;
-    if (age > ALWAYS_CHECK_MS && now.getTime() - lastCheck < PERIODIC_CHECK_MS) continue;
+    if (!dryRun && age > ALWAYS_CHECK_MS && now.getTime() - lastCheck < PERIODIC_CHECK_MS) continue;
     run.totals.checkedPosts += 1;
     try {
-      await runPost(run, rule, post);
+      const commentResult = await runPost(run, rule, post);
       // This post's last check, kept with the other posts' of the same rule.
       if (!dryRun) {
         checked = { ...checked, [post.remote_id]: nowIso() };
+        lastChecks = { ...lastChecks, [post.remote_id]: { at: nowIso(), commentsRead: commentResult?.commentsRead ?? 0, problem: null } };
         db.run('UPDATE keyword_dm_rules SET checked_json = ?, updated_at = ? WHERE id = ?', JSON.stringify(checked), nowIso(), rule.id);
       }
     } catch (err) {
@@ -415,6 +420,7 @@ async function runRule(run, rule) {
       // Surface every fetch failure so the job result and "Check now" dry run show it rather
       // than looking like a clean empty check.
       run.problems.push({ postId: post.remote_id, problem: err.message });
+      if (!dryRun) lastChecks = { ...lastChecks, [post.remote_id]: { at: nowIso(), commentsRead: err.details?.commentsRead ?? null, reportedCount: err.details?.reportedCount ?? null, problem: err.message } };
       if (isAccountError(err)) {
         // Token expired or permission revoked: hold the rule exactly as a DM account error does
         // so the Community tab shows it; the comment stays eligible for the next run.
@@ -426,6 +432,7 @@ async function runRule(run, rule) {
         run.stop = true;
       }
     }
+    if (!dryRun) db.run('UPDATE keyword_dm_rules SET last_check_json = ? WHERE id = ?', JSON.stringify(lastChecks), rule.id);
   }
 }
 
@@ -435,16 +442,27 @@ async function runPost(run, rule, post) {
   // "Every comment": no keyword needed; onComment still leaves out links, his own comments and repeat commenters.
   const everyComment = rule.every_comment === 1;
   let after = null;
+  let commentsRead = 0;
   for (let page = 1; !run.stop && page <= MAX_PAGES_PER_POST; page += 1) {
     const got = await instagramCommentsPage({ token: run.token, version: run.version, mediaId: post.remote_id, after });
+    commentsRead += got.comments.length;
     for (const c of got.comments) {
-      if (run.stop) return;
+      if (run.stop) return { commentsRead };
       if (everyComment || matchesKeyword(c.text, keywords)) await onComment(run, rule, post, c);
     }
-    if (!got.after) return;
+    if (!got.after) break;
     if (page === MAX_PAGES_PER_POST) run.log(`keyword-dm: ${post.remote_id} has more than ${MAX_PAGES_PER_POST * 50} comments; each run reads the first ${MAX_PAGES_PER_POST} pages only`, null, 'warn');
     after = got.after;
   }
+  // Check only an entirely empty listing, including its later pages. Counts can include hidden/deleted comments
+  // or differ because of Meta access; do not guess the cause, hold the rule, or invent recipients from the total.
+  if (commentsRead === 0 && !run.stop) {
+    const reportedCount = await instagramCommentCount({ token: run.token, version: run.version, mediaId: post.remote_id });
+    if (reportedCount > 0) throw new AppError('instagram_comments_unavailable',
+      `Instagram reports ${reportedCount} comments, but returned 0 readable comments for this Reel. Automatic DMs cannot be verified. Check comment access in Meta; turning this rule on or refreshing its token does not prove access.`,
+      { status: 502, details: { commentsRead: 0, reportedCount } });
+  }
+  return { commentsRead };
 }
 
 /** Why this matching comment gets no DM (its row's reason), or null when it should get one. */

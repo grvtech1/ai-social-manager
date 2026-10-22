@@ -137,6 +137,16 @@ analytics can follow it (recorded as *reported by you*).
 
 ## Comment → DM (private replies)
 
+**Connected is not a delivery test.** A saved comments scope records what this app requested;
+it is not independent proof of Meta's actual granted access. If the comments list is empty,
+the worker checks the Reel's `comments_count`. A positive total with zero readable comments
+is reported as a visibility warning, not “nobody new”. The latest worker warning stays on the
+video's Community → Comment → DM card and is replaced when a later check succeeds.
+This does not establish whether the cause is app access, filtering, or another Meta condition.
+It does not generate recipient IDs, publish the developer app, refresh tokens, or change permissions.
+“Check now” always performs the read for supported posts, bypassing the automatic 30-minute
+interval, and never sends or changes the rule. Only a real recipient-confirmed DM proves delivery.
+
 When a Reel has a keyword rule switched on, the app polls its comments and sends an Instagram
 **private reply** (DM) to every commenter whose comment contains the keyword as a whole word
 (e.g. "PLUS", "plus!!", "#plus" match; "surplus" does not). A rule on **every comment** needs no keyword.

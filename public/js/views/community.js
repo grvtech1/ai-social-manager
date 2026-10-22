@@ -79,7 +79,7 @@ export async function render(el) {
             const r = await api('PUT', `/api/content/${form.dataset.dmForm}/keyword-dm`, { keywords: String(f.keywords ?? '').split(',').map((k) => k.trim()).filter(Boolean), message: f.message, publicReply: f.publicReply, enabled: f.enabled === true, everyComment: f.everyComment === true });
             await views.dm();
             return r;
-          }, (r) => (!r?.enabled ? 'Saved (off: nothing is sent)' : r.every_comment === 1 ? 'Saved and ON: within minutes every comment of the last 7 days gets the DM, one per person' : 'Saved and ON: DMs go out within minutes of a keyword comment'));
+          }, (r) => (!r?.enabled ? 'Saved (off: nothing is sent)' : 'Saved and ON: the app checks Instagram for eligible comments. Use Check now to verify what Meta lets it read.'));
         };
       });
       body.querySelectorAll('[data-dm-check]').forEach((b) => {
@@ -109,12 +109,15 @@ function dmCard(v) {
   return html`<div class="card">
     <div class="spread"><strong>${v.title}</strong><span class="muted small">${live}</span></div>
     ${r?.problem ? html`<div class="alert danger small">${r.problem}</div>` : ''}
+    ${v.commentChecks?.map((check) => check.problem
+      ? html`<div class="alert warn small">Last comment check (${fmtDate(check.at)}): ${check.problem}</div>`
+      : html`<p class="small muted">Last comment check: ${fmtDate(check.at)} · ${check.commentsRead} comments readable. This does not confirm DM delivery.</p>`)}
     <form data-dm-form="${v.id}">
       ${field({ label: 'Every comment gets the DM (no keyword needed)', name: 'everyComment', type: 'checkbox', value: r?.every_comment === 1, help: 'Comments with a link, your own comments and a second comment by the same person still get none.' })}
       ${field({ label: 'Keywords (comma-separated; not needed with "every comment")', name: 'keywords', value: keywords, attrs: 'placeholder="plus"' })}
       ${field({ label: 'DM message (sent exactly as written; link + short steps)', name: 'message', type: 'textarea', value: r?.message ?? '', attrs: 'rows="5" maxlength="900"' })}
       ${field({ label: 'Public reply under the comment (optional)', name: 'publicReply', value: r?.public_reply ?? '', attrs: 'maxlength="300" placeholder="DM check karo ✅"' })}
-      ${field({ label: 'On: DM everyone who comments a keyword under this video', name: 'enabled', type: 'checkbox', value: Boolean(r?.enabled) })}
+      ${field({ label: 'On: send this video’s DM for eligible comments', name: 'enabled', type: 'checkbox', value: Boolean(r?.enabled) })}
       <div class="row"><button class="btn primary sm" type="submit">Save</button><button class="btn sm" type="button" data-dm-check="${v.id}">Check now (nothing is sent)</button></div>
     </form>
     ${r ? html`<p class="small muted">Sent ${c.sent ?? 0} · failed ${c.failed ?? 0} · skipped ${c.skipped ?? 0}</p>` : ''}

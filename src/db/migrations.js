@@ -876,4 +876,9 @@ ALTER TABLE keyword_dm_rules ADD COLUMN offer_link TEXT;
 ALTER TABLE keyword_dm_rules ADD COLUMN auto_enabled_at TEXT;
 `,
   },
+  {
+    version: 21,
+    name: 'comment to DM: retain the latest comment-read result per Reel',
+    sql: `ALTER TABLE keyword_dm_rules ADD COLUMN last_check_json TEXT NOT NULL DEFAULT '{}';`,
+  },
 ];

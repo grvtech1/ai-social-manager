@@ -757,10 +757,11 @@ test('scheduler: one keyword-dm run per slot on his clock, only with the switch 
 // ---------- the review fixes (20 Oct) ----------
 
 /** One run against a mock Graph server that serves `comments` and answers every DM. */
-async function runWith(comments, { tag, rule = {}, dryRun = false, contentIdFor = false } = {}) {
+async function runWith(comments, { tag, rule = {}, dryRun = false, contentIdFor = false, reportedCount = 0 } = {}) {
   const dms = [];
   const { server, base } = await mockGraph((call, res) => {
     if (call.path.endsWith('/comments')) return jsonReply(res, { data: comments, paging: {} });
+    if (call.path.endsWith('/424242')) return jsonReply(res, { id: '424242', comments_count: reportedCount });
     if (call.path.endsWith('/messages')) { dms.push(call); return jsonReply(res, { recipient_id: 'r', message_id: `m${dms.length}` }); }
     jsonReply(res, {}, 404);
   });
@@ -888,6 +889,7 @@ test('runKeywordDms: Instagram asking to wait while comments are read stops the 
 test('runKeywordDms: each post of a rule keeps its own last-check time', async () => {
   const { checked } = await twoPostRun('checked2', (call, res) => {
     if (call.path.endsWith('/comments')) return jsonReply(res, { data: [], paging: {} });
+    if (call.query.fields === 'id,comments_count') return jsonReply(res, { id: call.path.split('/').at(-1), comments_count: 0 });
     return jsonReply(res, {}, 404);
   });
   assert.deepEqual(Object.keys(checked).sort(), ['1001', '1002']);
@@ -1617,4 +1619,131 @@ test('runKeywordDms: replies are judged with their thread — none under a pitch
     server.close();
     delete process.env.ASM_TEST_IG_GRAPH;
   }
+});
+
+
+test('runKeywordDms: empty data with a positive comment count is an access warning, never a clean empty result', async () => {
+  const { result, dms, rows } = await runWith([], { tag: 'empty-visible', reportedCount: 5, dryRun: true, contentIdFor: true });
+  assert.match(result.problems?.[0]?.problem ?? '', /reports 5 comments.*0 readable/);
+  assert.equal(dms.length, 0);
+  assert.equal(rows.length, 0);
+  assert.deepEqual(result.wouldSend, []);
+});
+
+test('runKeywordDms: an empty Reel with a zero comment count is genuinely empty', async () => {
+  const { result, dms } = await runWith([], { tag: 'empty-zero', reportedCount: 0, dryRun: true, contentIdFor: true });
+  assert.equal(result.problems, undefined);
+  assert.equal(dms.length, 0);
+  assert.deepEqual(result.wouldSend, []);
+});
+
+test('runKeywordDms: empty first page continues to later readable comments before declaring an access problem', async () => {
+  const { server, calls, base } = await mockGraph((call, res) => {
+    if (call.path.endsWith('/comments')) return jsonReply(res, call.query.after
+      ? { data: [{ id: 'next1', text: 'nice!', username: 'viewer', timestamp: ago(60), from: { id: '55' } }] }
+      : { data: [], paging: { cursors: { after: 'next' }, next: 'https://graph.instagram.com/next' } });
+    jsonReply(res, {}, 404);
+  });
+  process.env.ASM_TEST_IG_GRAPH = base;
+  const db = freshDb('empty-first-page');
+  try {
+    const { runKeywordDms, saveKeywordRule } = await import('../src/community/keyword-dm.js');
+    const settings = settingsFor(db, { community: { keywordDm: { enabled: true } } });
+    connectInstagram(db);
+    const { contentId } = seedContentAndPost(db);
+    saveKeywordRule(db, { contentId, keywords: [], everyComment: true, message: 'correct link', enabled: true });
+    const secrets = { getJson: async () => ({ access_token: 'tok', expires_at: Date.now() + 86400000 }) };
+    const result = await runKeywordDms({ db, settings, secrets, dryRun: true, contentId });
+    assert.equal(result.problems, undefined);
+    assert.equal(result.wouldSend.length, 1);
+    assert.equal(calls.length, 2, 'no metadata probe if a later page supplies comments');
+  } finally { db.close(); server.close(); delete process.env.ASM_TEST_IG_GRAPH; }
+});
+
+test('runKeywordDms: visibility warning persists per Reel, dry check writes nothing, and a later readable run recovers', async () => {
+  let readable = false;
+  const { server, base } = await mockGraph((call, res) => {
+    if (call.path.endsWith('/comments')) return jsonReply(res, { data: readable
+      ? [{ id: 'recover1', text: 'hi', username: 'viewer', timestamp: ago(60), from: { id: '88' } }] : [] });
+    if (call.path.endsWith('/111222333')) return jsonReply(res, { id: '111222333', comments_count: 5 });
+    if (call.path.endsWith('/messages')) return jsonReply(res, { message_id: 'sent1' });
+    jsonReply(res, {}, 404);
+  });
+  process.env.ASM_TEST_IG_GRAPH = base;
+  const db = freshDb('read-warning-recovery');
+  try {
+    const { runKeywordDms, saveKeywordRule, keywordDmView } = await import('../src/community/keyword-dm.js');
+    const settings = settingsFor(db, { community: { keywordDm: { enabled: true } } });
+    connectInstagram(db);
+    const { contentId } = seedContentAndPost(db);
+    const rule = saveKeywordRule(db, { contentId, keywords: [], everyComment: true, message: 'the link', enabled: true });
+    const secrets = { getJson: async () => ({ access_token: 'tok', expires_at: Date.now() + 86400000 }) };
+    const first = await runKeywordDms({ db, settings, secrets });
+    assert.equal(first.problems.length, 1);
+    const before = db.get('SELECT * FROM keyword_dm_rules WHERE id = ?', rule.id);
+    assert.equal(before.problem, null, 'visibility warning must not hold the rule forever');
+    assert.equal(keywordDmView(db, contentId).commentChecks[0].reportedCount, 5);
+    await runKeywordDms({ db, settings, secrets, dryRun: true, contentId });
+    assert.deepEqual(db.get('SELECT * FROM keyword_dm_rules WHERE id = ?', rule.id), before, 'read-only check leaves the entire rule unchanged');
+    readable = true;
+    const recovered = await runKeywordDms({ db, settings, secrets });
+    assert.equal(recovered.sent, 1);
+    assert.equal(recovered.problems, undefined);
+    assert.equal(keywordDmView(db, contentId).commentChecks[0].problem, null);
+    assert.equal(keywordDmView(db, contentId).commentChecks[0].commentsRead, 1);
+    assert.equal((await runKeywordDms({ db, settings, secrets })).sent, 0, 'rechecking does not duplicate the DM');
+  } finally { db.close(); server.close(); delete process.env.ASM_TEST_IG_GRAPH; }
+});
+
+test('runKeywordDms: Check now ignores the automatic 30-minute interval on an older Reel', async () => {
+  const { server, calls, base } = await mockGraph((call, res) => jsonReply(res, { data: [
+    { id: 'manual1', text: 'nice!', username: 'viewer', timestamp: ago(60), from: { id: '56' } },
+  ] }));
+  process.env.ASM_TEST_IG_GRAPH = base;
+  const db = freshDb('manual-check-throttle');
+  try {
+    const { runKeywordDms, saveKeywordRule } = await import('../src/community/keyword-dm.js');
+    const settings = settingsFor(db, { community: { keywordDm: { enabled: true } } });
+    connectInstagram(db);
+    const { contentId, remoteId } = seedContentAndPost(db, { publishedAt: ago(5 * 86400) });
+    const rule = saveKeywordRule(db, { contentId, keywords: [], everyComment: true, message: 'correct link', enabled: true });
+    db.run('UPDATE keyword_dm_rules SET checked_json = ? WHERE id = ?', JSON.stringify({ [remoteId]: nowIso() }), rule.id);
+    const secrets = { getJson: async () => ({ access_token: 'tok', expires_at: Date.now() + 86400000 }) };
+    const automatic = await runKeywordDms({ db, settings, secrets });
+    assert.equal(automatic.checkedPosts, 0);
+    const manual = await runKeywordDms({ db, settings, secrets, dryRun: true, contentId });
+    assert.equal(manual.checkedPosts, 1);
+    assert.equal(manual.wouldSend.length, 1);
+    assert.equal(calls.length, 1);
+  } finally { db.close(); server.close(); delete process.env.ASM_TEST_IG_GRAPH; }
+});
+
+test('runKeywordDms: separate Reels send their own links to the same viewer, once per Reel', async () => {
+  const dms = [];
+  const { server, base } = await mockGraph((call, res) => {
+    if (call.path.endsWith('/comments')) {
+      const mediaId = call.path.split('/').at(-2);
+      return jsonReply(res, { data: [{ id: `comment-${mediaId}`, text: 'nice', username: 'viewer', from: { id: 'shared-viewer' }, timestamp: ago(60) }] });
+    }
+    if (call.path.endsWith('/messages')) { dms.push(call.body); return jsonReply(res, { message_id: `msg${dms.length}` }); }
+    jsonReply(res, {}, 404);
+  });
+  process.env.ASM_TEST_IG_GRAPH = base;
+  const db = freshDb('per-reel-links');
+  try {
+    const { runKeywordDms, saveKeywordRule } = await import('../src/community/keyword-dm.js');
+    const settings = settingsFor(db, { community: { keywordDm: { enabled: true } } });
+    connectInstagram(db);
+    for (const mediaId of ['7001', '7002']) {
+      const { contentId } = seedContentAndPost(db, { remoteId: mediaId });
+      saveKeywordRule(db, { contentId, keywords: [], everyComment: true, message: `https://example.com/${mediaId}`, enabled: true });
+    }
+    const secrets = { getJson: async () => ({ access_token: 'tok', expires_at: Date.now() + 86400000 }) };
+    assert.equal((await runKeywordDms({ db, settings, secrets })).sent, 2);
+    assert.deepEqual(dms.map(d => [d.recipient.comment_id, d.message.text]).sort(), [
+      ['comment-7001', 'https://example.com/7001'], ['comment-7002', 'https://example.com/7002'],
+    ]);
+    assert.equal((await runKeywordDms({ db, settings, secrets })).sent, 0);
+    assert.equal(dms.length, 2);
+  } finally { db.close(); server.close(); delete process.env.ASM_TEST_IG_GRAPH; }
 });

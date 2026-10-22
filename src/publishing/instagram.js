@@ -358,6 +358,18 @@ export async function instagramComments({ token, version, mediaId }) {
   return (r.json?.data ?? []).map((c) => ({ remoteId: c.id, author: c.username, text: c.text ?? '', publishedAt: c.timestamp }));
 }
 
+/** A zero-row comments response is not proof that the Reel has no comments. */
+export async function instagramCommentCount({ token, version, mediaId }) {
+  const graph = process.env.ASM_TEST_IG_GRAPH ?? GRAPH;
+  const r = await request(`${graph}/${version}/${mediaId}?fields=id,comments_count&access_token=${encodeURIComponent(token)}`);
+  if (!r.ok) throw graphError(r, 'comment count');
+  const count = r.json?.comments_count;
+  if (!Number.isInteger(count) || count < 0) {
+    throw new IntegrationError('Instagram returned no readable comments and did not provide a comment count. Comment access could not be verified.');
+  }
+  return count;
+}
+
 export async function instagramReply({ token, version, commentId, text }) {
   const graph = process.env.ASM_TEST_IG_GRAPH ?? GRAPH;
   const r = await request(`${graph}/${version}/${commentId}/replies`, { method: 'POST', body: form({ message: text, access_token: token }) });
