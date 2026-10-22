@@ -1809,7 +1809,7 @@ test('runKeywordDms: a DM Instagram refuses for now is reported (job result and 
   const logs = [];
   const { server, base } = await mockGraph((call, res) => {
     if (call.path.endsWith('/comments')) return jsonReply(res, { data: [{ id: 'c-wait', text: 'plus', username: 'viewer', timestamp: ago(60), from: { id: '77' } }] });
-    if (call.path.endsWith('/messages')) return jsonReply(res, { error: { message: 'An unknown error has occurred.', code: 1, is_transient: true } }, 500);
+    if (call.path.endsWith('/messages')) return jsonReply(res, { error: { message: 'Service temporarily unavailable', code: 2, is_transient: true } }, 503);
     jsonReply(res, {}, 404);
   });
   process.env.ASM_TEST_IG_GRAPH = base;
@@ -1823,9 +1823,42 @@ test('runKeywordDms: a DM Instagram refuses for now is reported (job result and 
     const secrets = { getJson: async () => ({ access_token: 'tok', expires_at: Date.now() + 86400000 }) };
     const result = await runKeywordDms({ db, settings, secrets, log: (m, _d, level) => logs.push({ m, level }) });
     assert.equal(result.sent, 0);
-    assert.match(result.problems?.[0]?.problem ?? '', /not sent yet.*unknown error/i, 'the job result says why');
-    assert.ok(logs.some((l) => l.level === 'warn' && /unknown error/i.test(l.m)), 'and the job log too');
+    assert.match(result.problems?.[0]?.problem ?? '', /not sent yet.*temporarily unavailable/i, 'the job result says why');
+    assert.ok(logs.some((l) => l.level === 'warn' && /temporarily unavailable/i.test(l.m)), 'and the job log too');
     assert.equal(db.get("SELECT COUNT(*) n FROM keyword_dm_sends WHERE comment_id = 'c-wait'").n, 0, 'the comment stays eligible');
     assert.equal(db.get('SELECT problem FROM keyword_dm_rules').problem, null, 'a wait does not hold the rule');
+  } finally { db.close(); server.close(); delete process.env.ASM_TEST_IG_GRAPH; }
+});
+
+test('runKeywordDms: code 1 on a DM may have delivered it: that comment is never tried again, the run goes on', async () => {
+  const sentTo = [];
+  const { server, base } = await mockGraph((call, res) => {
+    if (call.path.endsWith('/comments')) return jsonReply(res, { data: [
+      { id: 'c-first', text: 'plus', username: 'first', timestamp: ago(120), from: { id: '81' } },
+      { id: 'c-second', text: 'plus', username: 'second', timestamp: ago(60), from: { id: '82' } },
+    ] });
+    if (call.path.endsWith('/messages')) {
+      sentTo.push(call.body.recipient.comment_id);
+      if (call.body.recipient.comment_id === 'c-first') return jsonReply(res, { error: { message: 'An unknown error has occurred.', code: 1 } }, 500);
+      return jsonReply(res, { message_id: 'ok2' });
+    }
+    jsonReply(res, {}, 404);
+  });
+  process.env.ASM_TEST_IG_GRAPH = base;
+  const db = freshDb('dm-code1');
+  try {
+    const { runKeywordDms, saveKeywordRule } = await import('../src/community/keyword-dm.js');
+    const settings = settingsFor(db, { community: { keywordDm: { enabled: true } } });
+    connectInstagram(db);
+    const { contentId } = seedContentAndPost(db);
+    saveKeywordRule(db, { contentId, keywords: [], everyComment: true, message: 'the link', enabled: true });
+    const secrets = { getJson: async () => ({ access_token: 'tok', expires_at: Date.now() + 86400000 }) };
+    const first = await runKeywordDms({ db, settings, secrets, wait: async () => {} });
+    assert.equal(first.sent, 1, 'the next comment still gets its DM');
+    assert.match(db.get("SELECT reason FROM keyword_dm_sends WHERE comment_id = 'c-first'").reason, /^uncertain/);
+    assert.match(first.problems?.[0]?.problem ?? '', /code 1/);
+    await runKeywordDms({ db, settings, secrets, wait: async () => {} });
+    assert.equal(sentTo.filter((id) => id === 'c-first').length, 1, 'never a second DM to that comment');
+    assert.equal(db.get('SELECT problem FROM keyword_dm_rules').problem, null, 'one uncertain DM does not hold the rule');
   } finally { db.close(); server.close(); delete process.env.ASM_TEST_IG_GRAPH; }
 });

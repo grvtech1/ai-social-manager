@@ -496,8 +496,8 @@ function whyNot(run, rule, post, c) {
   // Also count "interrupted" failed rows: the DM may have reached Instagram but the app crashed before the row
   // was updated, so the delivery is uncertain — one message per person is the rule.
   const already = c.fromId
-    ? db.get("SELECT id FROM keyword_dm_sends WHERE rule_id = ? AND media_id = ? AND commenter_id = ? AND (status IN ('sent', 'sending') OR (status = 'failed' AND reason LIKE 'interrupted%'))", rule.id, post.remote_id, c.fromId)
-    : db.get("SELECT id FROM keyword_dm_sends WHERE rule_id = ? AND media_id = ? AND lower(commenter_username) = lower(?) AND (status IN ('sent', 'sending') OR (status = 'failed' AND reason LIKE 'interrupted%'))", rule.id, post.remote_id, c.username);
+    ? db.get("SELECT id FROM keyword_dm_sends WHERE rule_id = ? AND media_id = ? AND commenter_id = ? AND (status IN ('sent', 'sending') OR (status = 'failed' AND (reason LIKE 'interrupted%' OR reason LIKE 'uncertain%')))", rule.id, post.remote_id, c.fromId)
+    : db.get("SELECT id FROM keyword_dm_sends WHERE rule_id = ? AND media_id = ? AND lower(commenter_username) = lower(?) AND (status IN ('sent', 'sending') OR (status = 'failed' AND (reason LIKE 'interrupted%' OR reason LIKE 'uncertain%')))", rule.id, post.remote_id, c.username);
   const listed = run.dryRun && run.wouldSend.some((w) => (c.fromId && w.fromId === c.fromId) || (w.username && w.username.toLowerCase() === c.username.toLowerCase()));
   return already || listed ? 'already sent to this person' : null;
 }
@@ -583,6 +583,22 @@ async function publicReply(run, c, text, sendId) {
  */
 function failedDm(run, rule, sendId, err) {
   const short = truncate(err.message, 160);
+  // Code 1 ("An unknown error") on a private reply: Meta may have delivered it anyway (22 Oct it came back every run
+  // for the same comment, so that comment was retried every 5 minutes and blocked the rest). One message per person:
+  // the comment keeps an "uncertain" row and is never tried again, the run goes on to the next comment, and
+  // FAIL_STREAK_STOP of them in a row hold the rule like any failure (a cause that hits every DM).
+  if (err.details?.graphCode === 1) {
+    run.db.run("UPDATE keyword_dm_sends SET status = 'failed', reason = ? WHERE id = ?", truncate(`uncertain: ${short}`, 200), sendId);
+    run.log('keyword-dm: Instagram answered "unknown error" (code 1) to a DM: it may have arrived, not tried again', null, 'warn');
+    run.problems.push({ ruleId: rule.id, problem: 'Instagram answered "unknown error" (code 1) to a DM: it may have arrived, so that comment is not tried again' });
+    run.totals.failed += 1;
+    run.streak += 1;
+    if (run.streak >= FAIL_STREAK_STOP) {
+      run.stop = true;
+      holdRule(run, rule, `${FAIL_STREAK_STOP} DMs in a row got "unknown error" (code 1) from Instagram. Check the Meta app and the account's message settings, then save this rule again.`);
+    }
+    return;
+  }
   if (err.retryable || isAccountError(err)) {
     run.db.run('DELETE FROM keyword_dm_sends WHERE id = ?', sendId);
     run.stop = true;
