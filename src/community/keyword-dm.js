@@ -586,7 +586,15 @@ function failedDm(run, rule, sendId, err) {
   if (err.retryable || isAccountError(err)) {
     run.db.run('DELETE FROM keyword_dm_sends WHERE id = ?', sendId);
     run.stop = true;
-    if (!err.retryable) holdRule(run, rule, `Instagram did not allow the DM: ${short}. Reconnect Instagram on the Publishing page, then save this rule again.`);
+    if (!err.retryable) {
+      holdRule(run, rule, `Instagram did not allow the DM: ${short}. Reconnect Instagram on the Publishing page, then save this rule again.`);
+      return;
+    }
+    // Asked to wait: never silent (22 Oct a refusal repeated every run with no trace), so the job result, its log
+    // and the Community card say what Instagram answered; the comment stays eligible for the next run.
+    const code = err.details?.graphCode != null ? ` (code ${err.details.graphCode})` : '';
+    run.log(`keyword-dm: DM not sent yet, Instagram: ${short}${code}`, null, 'warn');
+    run.problems.push({ ruleId: rule.id, problem: `DM not sent yet, tried again in the next check (Instagram: ${short}${code})` });
     return;
   }
   run.db.run("UPDATE keyword_dm_sends SET status = 'failed', reason = ? WHERE id = ?", short, sendId);
