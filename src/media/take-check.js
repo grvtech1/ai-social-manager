@@ -113,10 +113,10 @@ export async function measureTake(file) {
   }
 }
 
-/** Leftovers of checks cut short (the app stopped mid-check): removed when the app starts. */
+/** Leftovers of checks and waveform reads cut short (the app stopped mid-way): removed when the app starts. */
 export function clearTakeLeftovers() {
   if (!fs.existsSync(paths.tmp)) return 0;
-  const left = fs.readdirSync(paths.tmp).filter((n) => n.startsWith('take'));
+  const left = fs.readdirSync(paths.tmp).filter((n) => n.startsWith('take') || n.startsWith('wv-'));
   for (const n of left) fs.rmSync(path.join(paths.tmp, n), CLEANUP);
   return left.length;
 }

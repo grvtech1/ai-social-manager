@@ -72,10 +72,17 @@ test('the punch-in zooms around the face, which stays in place and only grows', 
   assert.ok(punched.area > before.area * 1.15, 'and is bigger');
 });
 
-test('an AI clip a little shorter than its point plays slower to fill it (no jump back to its start); a much shorter one loops', { skip: !ffmpegVersion() && 'FFmpeg not installed' }, async () => {
+// NOTE: aiFill(8, 13.5) formerly returned { loop: true }.  After F5 it returns
+// { bounce: true, slow: 1 } because the 8 s clip is within MAX_BOUNCE_S and
+// the bounced version (≈16 s) already covers the 13.5 s point (played as made, ended with the point).
+// This test is updated to capture the new intended behaviour.
+test('an AI clip a little shorter than its point plays slower to fill it; a 2× shorter one bounces (no jump back)', { skip: !ffmpegVersion() && 'FFmpeg not installed' }, async () => {
   assert.deepEqual(aiFill(8, 6), { slow: 1 });
   assert.ok(Math.abs(aiFill(8, 12).slow - 1.515) < 0.002, 'half as long again: 1.5 times slower, with 1 % over');
-  assert.deepEqual(aiFill(8, 13.5), { loop: true });
+  // k = 13.5/8 = 1.6875 > AI_STRETCH_MAX; 8 ≤ MAX_BOUNCE_S; kBounced = 13.5/16 = 0.844 → bounce+slow.
+  const bounced135 = aiFill(8, 13.5);
+  assert.equal(bounced135.bounce, true, 'clip within bounce limit → bounce, not plain loop');
+  assert.equal(bounced135.slow, 1, 'the bounced clip already covers the point: as made, never sped up');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-aifill-'));
   try {
     const frame = { presH: 820, clipH: 1100, top: 60, split: false };
@@ -88,9 +95,13 @@ test('an AI clip a little shorter than its point plays slower to fill it (no jum
     assert.ok(Math.abs(Number((await probe(slowed)).format.duration) - 3) < 0.1, 'it lasts the point');
     assert.ok(await lumaAt(slowed, 2.85, 828, y) > 170, 'near its end it is still moving right');
     assert.ok(await lumaAt(slowed, 2.85, 393, y) < 60, 'it never jumped back to the start');
-    const looped = await encodeStockClip({ dir, index: 2, asset: { path: clip }, duration: 4, frame, fit: true });
-    assert.ok(Math.abs(Number((await probe(looped)).format.duration) - 4) < 0.1);
-    assert.ok(await lumaAt(looped, 2.85, 393, y) > 170, 'twice as long: it plays again from the start');
+    // 2 s clip, 4 s point: k=2 > AI_STRETCH_MAX; bounced clip ≈ 4 s slowed by 1.01 → fills the
+    // point as a ping-pong (forward then backward) with no jump back to frame 0.
+    const bounced = await encodeStockClip({ dir, index: 2, asset: { path: clip }, duration: 4, frame, fit: true });
+    assert.ok(Math.abs(Number((await probe(bounced)).format.duration) - 4) < 0.1, 'bounced clip lasts the full point');
+    // At 2.85 s the clip is in its reverse pass: the square is moving LEFT (back toward frame 0),
+    // not at the far-left start position it would have if the clip had looped back to t=0.
+    assert.ok(await lumaAt(bounced, 2.85, 393, y) < 60, 'ping-pong: no jump back to start at 2.85 s');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

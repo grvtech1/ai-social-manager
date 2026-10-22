@@ -5,6 +5,7 @@ import { openPagePicker } from './page-broll.js';
 import { openMotionPicker } from './motion-card.js';
 import { checkTake, recordSample, verdictHtml, SAMPLE_SECONDS } from './take-check.js';
 import { prompterLines, styleLabel } from './teleprompter.js';
+import { openTranscriptEditor } from './studio-transcript.js';
 
 const MODES = [
   ['none', 'Full-screen visuals', 'No presenter — the animated slides fill the screen.'],
@@ -100,7 +101,7 @@ export async function openPresenter(item, refresh) {
     </div>
     <div class="card" data-for="camera avatar">
       <p class="small"><strong>Camera:</strong> phone upright, eye level, face lit from the front, read the script (Record voice shows it large). Leave space above your head: in the face-first layout the top third holds the cards, so your eyes should sit a little below the middle of the screen (set "Where is your face centre?" to match). <strong>AI avatar test:</strong> 1) Record voice here. 2) In an avatar service's free trial (e.g. HeyGen, D-ID, Hedra), make a talking photo from your photo + that audio file. 3) Download the MP4 and upload it below.</p>
-      ${clipList.length ? html`<p class="small">Your clips: ${clipList.map((c) => html`<a href="${c.url}" target="_blank" rel="noopener">${c.original_name}</a> `)}</p>` : ''}
+      ${clipList.length ? html`<p class="small">Your clips: ${clipList.map((c) => html`<a href="${c.url}" target="_blank" rel="noopener">${c.original_name}</a> <button class="btn sm" data-fix-transcript="${c.id}" type="button" title="Edit word-level transcript">Fix transcript</button> `)}</p>` : ''}
       <div class="row"><label class="btn sm">Check a test take… <input type="file" data-take-file accept=".mp4,.mov,.webm" hidden></label><span class="small muted">Recording on the phone? First record about 5 seconds where you will sit, saying a line. Lens, light and sound are checked in seconds; nothing is saved.</span></div>
       <div data-take-result></div>
       <label class="field"><span>Upload the clip (.mp4/.mov/.webm)</span><input type="file" name="clipFile" accept=".mp4,.mov,.webm"></label>
@@ -145,6 +146,14 @@ export async function openPresenter(item, refresh) {
         }
       }));
       faceMarker(root);
+      // "Fix transcript" button next to each camera / avatar clip in the clip list.
+      root.querySelectorAll('[data-fix-transcript]').forEach((btn) => {
+        btn.onclick = () => {
+          const clipId = btn.dataset.fixTranscript;
+          const asset = clipList.find((c) => c.id === clipId);
+          if (asset) openTranscriptEditor(asset).catch((err) => toast(err.message, 'bad'));
+        };
+      });
       const clipFocus = clipFacePicker(root, clipList[0]?.url ?? null);
       root.querySelector('[data-save-presenter]').onclick = (e) => act(e.target, async () => {
         const m = root.querySelector('[name=mode]:checked').value;

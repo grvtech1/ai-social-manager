@@ -173,6 +173,8 @@ const PHONE_BLOCKED = [
   [/^\/api\/content\/[^/]+\/ai-clips$/, 'write'],
   // Comment → DM per video: a link that messages people in his name is set at the laptop only.
   [/^\/api\/content\/[^/]+\/dm-offer$/, 'write'],
+  // Choosing another hook makes a new version (it cancels an approval): at the laptop.
+  [/^\/api\/content\/[^/]+\/hooks\/choose$/, 'write'],
   // Learned rules: confirming or undoing one can change Setup values (like settings above). Feedback itself is fine.
   [/^\/api\/learning\/(seed|rules\/[^/]+\/(confirm|undo))$/, 'write'],
 ];

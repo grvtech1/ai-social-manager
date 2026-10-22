@@ -39,6 +39,11 @@ Phone upright (9:16), at eye level, light in front of you, read the script (open
 the laptop as a teleprompter). Upload the .mp4/.mov in Presenter & clips — the video re-renders
 with your clip on top and its audio as the narration.
 
+**Fix transcript** (beside each of your clips in Presenter & clips): the waveform and the words in
+order. Click a word to hear it, double-click to correct it (a Hinglish word, a number, "nahi").
+Saving keeps every word's time; when the video uses that clip, it is made again so the captions
+follow.
+
 ### Studio background and colour
 
 In **Presenter & clips**, choose **My camera clip** and the **Studio** background. The
@@ -101,6 +106,10 @@ is your face plus the cover text.
 In face-first videos the layout changes slide (0.4 s, eased), as in a hand edit: a split point's
 clip half rises from the bottom while your frame moves up into the top window (back-to-back split
 points stay split), and a full-screen page or AI clip rises over your face and slides down to leave.
+
+An AI clip shorter than its point plays forward then back (no jump back to its first frame). Still
+short, it is slowed (at most to 1.6× its length) or the forward-and-back clip loops seamlessly; it
+is never sped up. Clips over 12 s keep the plain loop (playing backwards holds every frame in memory).
 
 ## Human-first: your voice, your face, your words (added 2026-10-02)
 

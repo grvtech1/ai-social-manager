@@ -19,6 +19,7 @@ import { findTarget } from '../media/page-typing.js';
 import { stockCredit } from '../media/stock.js';
 import { editAiSettings } from '../ai/edit-ai.js';
 import { editPreferences, pointKind, recordDecision } from '../analytics/edit-learning.js';
+import { keptChoices } from './storyboard-keep.js';
 import { getBrandMemory } from '../core/settings.js';
 import { structuredCall } from '../ai/llm.js';
 import { listModels as liveModels } from '../ai/models.js';
@@ -151,8 +152,21 @@ export async function makeStoryboard({ db, secrets, settings, contentId, jobId =
   // The half screen's order in this video (its own choice, else Setup's): with the clip on top, a scene for every point.
   const splitOrder = (pkg.presenter?.splitOrder ?? settings.presenter?.splitOrder) === 'clipTop' ? 'clipTop' : 'faceTop';
   const plan = await planStoryboard({ pkg, evidence, settings: ai.settings, preferences: learned, splitOrder, log, call: ai.none ? null : (a) => call({ db, secrets, settings: ai.settings, jobId, contentId, ...a }) });
+  // Scenes he changed himself (by:'owner') are carried forward unchanged so "Make it again"
+  // does not overwrite his deliberate picks.  A scene whose id is no longer in the script is
+  // dropped by keptChoices — a script change that removed a scene must also re-plan it.
+  const kept = keptChoices(pkg);
   const choices = [];
-  for (const choice of plan.scenes) choices.push(choice.kind === 'page' ? await resolvePage({ db, pkg, contentId, capture, log, evidenceById }, choice) : choice);
+  for (const choice of plan.scenes) {
+    const ownerEntry = kept.get(choice.sceneId);
+    if (ownerEntry) {
+      // Keep his choice exactly as it is: applyChoice with keep:true is a no-op on the package,
+      // and by:'owner' is preserved in the new storyboard.scenes so the next run keeps it too.
+      choices.push({ sceneId: ownerEntry.sceneId, kind: ownerEntry.kind, by: 'owner', why: ownerEntry.why ?? '', notes: ownerEntry.notes ?? [], keep: true });
+    } else {
+      choices.push(choice.kind === 'page' ? await resolvePage({ db, pkg, contentId, capture, log, evidenceById }, choice) : choice);
+    }
+  }
   const withChoices = choices.reduce(applyChoice, pkg);
   const next = {
     ...withDisclosures(withChoices, { stockFootage: stockCredit(db, withChoices), syntheticVideo: usesAiClips(withChoices) }),
@@ -165,8 +179,8 @@ export async function makeStoryboard({ db, secrets, settings, contentId, jobId =
   if (currentVersion(db, contentId).id !== startVersion) throw conflict('The script changed while the storyboard was being made: make it again');
   const v = addVersion(db, contentId, next, { createdBy: 'storyboard', note: `Storyboard (${truncate(plan.by, 60)})`, actor: 'system' });
   const pagesToCheck = choices.filter((c) => c.kind === 'page').map((c) => c.assetId);
-  log(`storyboard v${v.version_no}: ${countKinds(choices)}${pagesToCheck.length ? `; ${pagesToCheck.length} page(s) to look over before approving` : ''}`);
-  return { versionNo: v.version_no, by: plan.by, model: ai.model, kinds: countKinds(choices), pagesToCheck, aiError: plan.aiError, retried: plan.retried ?? 0 };
+  log(`storyboard v${v.version_no}: ${countKinds(choices)}${kept.size ? `; ${kept.size} kept from his change${kept.size === 1 ? '' : 's'}` : ''}${pagesToCheck.length ? `; ${pagesToCheck.length} page(s) to look over before approving` : ''}`);
+  return { versionNo: v.version_no, by: plan.by, model: ai.model, kinds: countKinds(choices), pagesToCheck, aiError: plan.aiError, retried: plan.retried ?? 0, kept: kept.size };
 }
 
 /**

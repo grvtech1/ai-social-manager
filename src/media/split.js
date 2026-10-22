@@ -7,6 +7,7 @@ import path from 'node:path';
 import { ffmpeg, probe } from './ffmpeg.js';
 import { FACE_FEATHER, svgToPng } from './slides.js';
 import { lookFilter, measureLook } from './look.js';
+import { bounceForRender, MAX_BOUNCE_S } from './bounce.js';
 
 const FPS = 30;
 // Every intermediate encode (presenter, compose, scenes, studio) is encoded again later: crf 12, not 16 (Phase 3.3a,
@@ -192,12 +193,34 @@ const fitOverFill = (w, h, k = '') => `split=2[ff${k}][fb${k}];[fb${k}]${coverCr
 // its start); a longer point loops it as before.
 export const AI_STRETCH_MAX = 1.6;
 
-/** How an AI clip of `clipSeconds` fills a point of `duration`: { slow: factor } (1 = as made), or { loop: true }. */
+/**
+ * How an AI clip of `clipSeconds` fills a point of `duration`:
+ *   { slow: 1 }              — clip already covers the point
+ *   { slow: k }              — slowed by k to fill it (k ≤ AI_STRETCH_MAX)
+ *   { bounce: true, slow: k } — bounced clip slowed to fill it
+ *   { bounce: true, loop: true } — bounced clip looped (bounced version still too short)
+ *   { loop: true }            — clip too long to bounce safely; plain loop as before
+ *
+ * Clips longer than MAX_BOUNCE_S are never bounced: reversing them holds too
+ * many frames in RAM.  Callers use bounceForRender and fall back to the loop
+ * when it gives no file (refused for size, or the reverse failed).
+ */
 export function aiFill(clipSeconds, duration) {
   if (!(clipSeconds > 0) || duration <= clipSeconds) return { slow: 1 };
   const k = duration / clipSeconds;
-  // 1 % over, so the slowed clip lasts the whole point (the encode stops it at the point's end).
-  return k <= AI_STRETCH_MAX ? { slow: Math.ceil(k * 1.01 * 1000) / 1000 } : { loop: true };
+  // 1 % over so the slowed clip lasts the whole point (the encode trims it at exactly duration).
+  if (k <= AI_STRETCH_MAX) return { slow: Math.ceil(k * 1.01 * 1000) / 1000 };
+  // The clip is too short even at max stretch.  Try the bounced version (≈ 2× duration):
+  // a bounce ends on its own first frame, so a loop of the bounced clip is jump-free.
+  if (clipSeconds <= MAX_BOUNCE_S) {
+    const kBounced = duration / (clipSeconds * 2);
+    // Long enough already: as made (never faster — sped-up motion looks wrong); the encode ends it with the point.
+    if (kBounced <= 1) return { bounce: true, slow: 1 };
+    if (kBounced <= AI_STRETCH_MAX) return { bounce: true, slow: Math.ceil(kBounced * 1.01 * 1000) / 1000 };
+    return { bounce: true, loop: true };
+  }
+  // Clip too long to reverse safely: fall back to today's plain loop.
+  return { loop: true };
 }
 
 /**
@@ -205,20 +228,35 @@ export function aiFill(clipSeconds, duration) {
  * instead (AI clips: their watermark is never cropped away); such a clip a little shorter than its point plays slower
  * to fill it (aiFill).
  */
-export async function encodeStockClip({ dir, index, asset, duration, frame, tag = null, fit = false, signal }) {
-  const out = path.join(dir, `clip_${index}.mp4`);
+export async function encodeStockClip({ dir, index, asset, duration, frame, tag = null, fit = false, signal, log = () => {} }) {
+  let out = path.join(dir, `clip_${index}.mp4`);
   const w = 1080;
   const h = frame.clipH;
   // A soft dark band along the seam keeps the caption readable over busy footage: at the top of the clip half,
   // or at its bottom when the clip is on top.
   const bandH = frame.seamBand ?? Math.round((frame.top ?? 0) * 1.4);
   const band = frame.split && bandH > 0 ? `,drawbox=x=0:y=${frame.order === 'clipTop' ? h - bandH : 0}:w=iw:h=${bandH}:color=black@0.35:t=fill` : '';
-  const fill = fit ? aiFill(Number((await probe(asset.path).catch(() => null))?.format?.duration), duration) : { loop: true };
+  const clipDur = Number((await probe(asset.path).catch(() => null))?.format?.duration);
+  let fill = fit ? aiFill(clipDur, duration) : { loop: true };
+  // When bounce is indicated, create the ping-pong clip once into the render dir.
+  // If the reverse is refused (too long or too big) or fails, fall back to today's plain loop.
+  let clipPath = asset.path;
+  if (fill.bounce) {
+    const bounced = await bounceForRender(asset.path, path.join(dir, `bounce_${index}.mp4`), { signal, log });
+    if (bounced.file) {
+      clipPath = bounced.file;
+    } else {
+      fill = { loop: true };
+      // A reverse that failed (memory, the time limit): written under another name, so the stage cache keeps no
+      // plain-loop copy as this clip (cachedStage keeps only `out`) and the next render tries the reverse again.
+      if (bounced.failed) out = path.join(dir, `clip_${index}_loop.mp4`);
+    }
+  }
   const slow = fill.slow && fill.slow !== 1 ? `setpts=${fill.slow}*PTS,` : '';
   const base = `[0:v]${slow}${fit ? fitOverFill(w, h) : coverCrop(w, h, 0.5)},setsar=1,fps=${FPS},scale=out_range=tv${band},format=yuv420p`;
   // An AI clip carries its "AI-generated" tag for as long as it is on screen.
   const graph = tag ? `${base}[c];[1:v]format=rgba[t];[c][t]overlay=${tag.x}:${tag.y},format=yuv420p[v]` : `${base}[v]`;
-  const inputs = [...(fill.loop ? ['-stream_loop', '-1', '-t', (duration + 0.5).toFixed(3)] : []), '-i', asset.path, ...(tag ? ['-i', tag.file] : [])];
+  const inputs = [...(fill.loop ? ['-stream_loop', '-1', '-t', (duration + 0.5).toFixed(3)] : []), '-i', clipPath, ...(tag ? ['-i', tag.file] : [])];
   await ffmpeg([...inputs, '-filter_complex', graph, '-map', '[v]', ...SEG, '-t', duration.toFixed(3), out], { cwd: dir, timeoutMs: 10 * 60_000, signal });
   return out;
 }
@@ -361,9 +399,10 @@ export async function composeFace({ dir, presenterFile, overlays, total, matteFi
     const source = o.video
       // An AI clip (fit: true) is shown whole over a soft blurred fill so its corner watermark
       // is never cropped away.  Pages and motion cards keep the cover crop (edge-to-edge by design).
+      // o.slow (> 1): slow the clip before scaling so a bounced clip fills the point without looping.
       ? o.fit
-        ? `[${first + i}:v]${fitOverFill(1080, 1920, i)},setsar=1,fps=${FPS},scale=out_range=tv,format=yuva420p,trim=duration=${(o.end - o.start).toFixed(3)},setpts=PTS-STARTPTS+${o.start.toFixed(3)}/TB`
-        : `[${first + i}:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=${FPS},scale=out_range=tv,format=yuva420p,trim=duration=${(o.end - o.start).toFixed(3)},setpts=PTS-STARTPTS+${o.start.toFixed(3)}/TB`
+        ? `[${first + i}:v]${o.slow && o.slow !== 1 ? `setpts=${o.slow}*PTS,` : ''}${fitOverFill(1080, 1920, i)},setsar=1,fps=${FPS},scale=out_range=tv,format=yuva420p,trim=duration=${(o.end - o.start).toFixed(3)},setpts=PTS-STARTPTS+${o.start.toFixed(3)}/TB`
+        : `[${first + i}:v]${o.slow && o.slow !== 1 ? `setpts=${o.slow}*PTS,` : ''}scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=${FPS},scale=out_range=tv,format=yuva420p,trim=duration=${(o.end - o.start).toFixed(3)},setpts=PTS-STARTPTS+${o.start.toFixed(3)}/TB`
       : o.sequence
         ? `[${first + i}:v]format=rgba,setpts=N/${FPS}/TB+${o.start.toFixed(3)}/TB`
         : `[${first + i}:v]format=rgba,loop=loop=${n - 1}:size=1:start=0,setpts=N/${FPS}/TB+${o.start.toFixed(3)}/TB`;

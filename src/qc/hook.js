@@ -33,6 +33,26 @@ export function hookLengthCheck(pkg) {
     : { id: 'hook.length', group: 'Hook', label, status: 'warn', detail: `The hook has ${n} words: about ${secs} s to say, and the first 3 s decide whether people stay.`, fix: 'Keep the hook to about 8 words; move the rest to the next sentence.' };
 }
 
+/**
+ * Run the hook checks (length and formula) for hook at `index`, without mutating the input.
+ * Returns [hookLengthCheck result, hookCheck result] for that hook option.
+ */
+export function hookChecksFor(pkg, index) {
+  // Clone the package with this hook selected — never mutate the caller's object.
+  const candidate = { ...pkg, recommendedHook: index };
+  // hookCheck reads scenes[0].narration for the formula check, but the hook's text itself is
+  // what the length check measures.  For the formula check we need the scenes to match the hook
+  // text, so we swap narration in a shallow clone of scene 0.
+  const withNarration = {
+    ...candidate,
+    scenes: [
+      { ...(pkg.scenes[0] ?? {}), narration: pkg.hooks[index]?.text ?? '' },
+      ...(pkg.scenes.slice(1) ?? []),
+    ],
+  };
+  return [hookLengthCheck(candidate), hookCheck(withNarration)];
+}
+
 /** One QC check for the opening: who it talks to, how it starts, the open loop, the on-screen line. */
 export function hookCheck(pkg) {
   const opening = pkg.scenes[0]?.narration ?? '';

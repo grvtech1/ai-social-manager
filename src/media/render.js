@@ -10,7 +10,8 @@ import { transition } from '../content/states.js';
 import { renderFingerprintInput } from '../content/package-schema.js';
 import { coverFaceSvg, coverSplitSvg, coverSvg, FACE_FULL_AT, faceFrame, facePlacement, floatingCardSvg, hookBoxSvg, layoutFrame, sceneSvg, splitFrame, svgToPng, svgToPngAsync, VIDEO_CANVAS } from './slides.js';
 import { buildAss, captionKeyTerms, chunkNarration, cueFitter, expandWords, lineFitter, mergeShortCues, sentenceCues, spokenSentenceCues, timeChunks, toSrt, toVtt, wordTimedCues } from './captions.js';
-import { composeFace, displaySize, encodeGapClip, encodePresenter, encodeStockClip, INTERMEDIATE_CRF, JUMP_ZOOM, labelTagPng, presenterLook, presenterStill, splitLift, stackSplit, studioLift } from './split.js';
+import { composeFace, displaySize, encodeGapClip, encodePresenter, encodeStockClip, INTERMEDIATE_CRF, JUMP_ZOOM, labelTagPng, presenterLook, presenterStill, splitLift, stackSplit, studioLift, aiFill } from './split.js';
+import { bounceForRender } from './bounce.js';
 import { LOOK_VERSION, lookOf } from './look.js';
 import { DEPTH_VERSION, depthClip } from './depth.js';
 import { cachedStage, makeRoomForRender } from './stage-cache.js';
@@ -971,6 +972,9 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     const sa = settings.production.safeArea;
     let aiTagFile = null;
     const aiTag = () => (aiTagFile ??= labelTagPng(dir, settings, 'AI-generated', 'tag_ai.png'));
+    // Bounced versions of AI clips for the face-layout overlay path: keyed by source asset path
+    // so the same clip is only reversed once per render even if it appears on multiple points.
+    const bouncedByPath = new Map();
 
     // Screen recordings are fitted to their scene first: a scene may be extended (TTS only),
     // so durations must be final before audio is mixed and the total is known.
@@ -1035,7 +1039,26 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
             const tag = aiTag();
             // fit: true — composeFace uses fitOverFill (whole picture over a blurred fill) so the
             // AI generator's corner watermark and edge columns are never cropped away.
-            faceOverlays.push({ file: src.asset.path, video: true, fit: true, x: 0, y: 0, start: t, end: t + duration, fadeIn: true, slide: true });
+            // Bounce the clip so a loop has no visible jump back to frame zero.
+            const clipSrc = src.asset.path;
+            const fillInfo = aiFill(Number((await probe(clipSrc).catch(() => null))?.format?.duration), duration);
+            let overlayFile = clipSrc;
+            let overlaySlow;
+            if (fillInfo.bounce) {
+              if (!bouncedByPath.has(clipSrc)) {
+                const bouncedPath = path.join(dir, `bounce_face_${bouncedByPath.size}.mp4`);
+                // A reverse that fails is logged and the clip plays the plain loop (the render goes on).
+                const { file } = await bounceForRender(clipSrc, bouncedPath, { log });
+                bouncedByPath.set(clipSrc, file);
+              }
+              const bouncedResult = bouncedByPath.get(clipSrc);
+              if (bouncedResult) {
+                overlayFile = bouncedResult;
+                overlaySlow = fillInfo.slow; // undefined for loop case — composeFace trims at duration
+              }
+              // No bounced file (refused or failed): overlayFile stays as the original (stream_loop handles it).
+            }
+            faceOverlays.push({ file: overlayFile, video: true, fit: true, x: 0, y: 0, start: t, end: t + duration, fadeIn: true, slide: true, ...(overlaySlow != null ? { slow: overlaySlow } : {}) });
             faceOverlays.push({ file: tag.file, x: sa.left, y: sa.top + 24, start: t, end: t + duration, fadeIn: false, slide: true });
           } else {
             encodes.push({ stock: true, ai: true, index: i, asset: src.asset, duration });
@@ -1180,7 +1203,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     // values like an AbortSignal out of the stage fingerprint while still reaching the encoder.
     const stage = (name, opts, fn, outName, extra = {}) => (preview ? fn({ ...opts, ...extra }) : cachedStage({ name, dir, inputs: opts, out: path.join(dir, outName), log }, () => fn({ ...opts, ...extra })));
     const encodeOne = (e, sig) => safely(() => (e.ready ? Promise.resolve(e.ready) : e.gap ? encodeGapClip({ dir, index: e.index, duration: e.duration, frame: clipFrame, signal: sig })
-      : e.stock ? stage('stock clip', { dir, index: e.index, asset: e.asset, duration: e.duration, frame: clipFrame, tag: e.ai ? clipTag() : null, fit: Boolean(e.ai) }, encodeStockClip, `clip_${e.index}.mp4`, { signal: sig })
+      : e.stock ? stage('stock clip', { dir, index: e.index, asset: e.asset, duration: e.duration, frame: clipFrame, tag: e.ai ? clipTag() : null, fit: Boolean(e.ai) }, encodeStockClip, `clip_${e.index}.mp4`, { signal: sig, log })
         : stage('scene', e, encodeScene, `${e.prefix ?? 'seg'}_${e.index}.mp4`, { signal: sig })));
     // The presenter track reads only the presenter part of the script and the clip's path: a changed card or caption
     // keeps it.

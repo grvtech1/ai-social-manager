@@ -314,3 +314,9 @@ polish is the reference (`AI-PopUp-work/rechecks/look/`: raw vs approved frames,
   `src/cloud/asr-kaggle.js` (`first_pts=0`), `src/media/transcript.js` (`clock`), `src/media/take-measure.js`
   (offset), `src/media/render.js` (no second tightening, speed-aware cuts, heard captions), `src/content/package-schema.js`
   (the lines plan), `src/content/point-order.js`, `src/web/api-takes.js`, `public/js/views/studio-takes.js`.
+- Bundle 1 (22 Oct), new: `src/critic/timestamps.js`, `src/content/storyboard-keep.js`, `src/media/bounce.js`,
+  `src/media/waveform-peaks.js`, `src/web/api-hooks.js`, `src/web/api-waveform.js`,
+  `public/js/views/studio-qc-player.js`, `public/js/views/studio-hooks.js`, `public/js/views/studio-transcript.js`
+  and their tests. Small hooks in `src/qc/hook.js` (`hookChecksFor`), `src/content/storyboard-job.js` (kept
+  choices), `src/media/split.js` (`aiFill`), `src/media/render.js` (bounced clips), `public/js/views/studio.js`,
+  `public/js/views/presenter.js`, `public/js/views/studio-aiedit.js`, `src/server.js`, `src/web/phone.js`.

@@ -77,8 +77,8 @@ change: make it again. While it is being made, the pickers and the approval wait
 the captured page beside the line it highlights, the card, the reason. Change any point with
 **Real page…** / **Motion card…** (the usual pickers). **Look over each captured page** (no private
 person's name, email, phone number or face readable) and tick it; then **Approve storyboard**: it
-renders now if your recording is there, else when it arrives. *Make it again* replaces every point's
-choice, also the ones you changed.
+renders now if your recording is there, else when it arrives. *Make it again* keeps every point you
+changed yourself (it says how many) and gives only the others a new choice.
 
 ### Which AI
 
@@ -254,6 +254,14 @@ Operations → Data flows lists every one (and says which are on):
   stops before starting, with what to clear.
 - `recording.quality` — with the studio background, a shirt close in colour to the wall (the
   cut-out may show at the edges): use the original room for that video.
+- **Review player** (Studio → Quality checks): every time a finding names ("22.70 s to 23.10 s") and every cut
+  is a chip beside the video; a click plays from just before it.
+- **Hooks** (Studio → Hooks): the three hooks side by side, each with its read time against the
+  3-second opening and its hook checks. *Use this hook* changes the opening line of the script and
+  the first line of the Instagram caption (a new version, rendered as after an edit in Script); if
+  you recorded already, record the opening again, and an approved video loses its approval (it asks
+  first). An opening line or caption you wrote yourself is never overwritten: then the hook is
+  changed in Script. From the phone the hooks can only be looked at.
 
 ## Not built (yet)
 
@@ -296,6 +304,11 @@ Operations → Data flows lists every one (and says which are on):
 | Transcribing on Kaggle (sound only, left-out parts silenced, cleanup checked, runs cut short swept by `ops.prune`) | `src/cloud/asr-kaggle.js`, `src/cloud/kaggle-cleanup.js` (CLI: `scripts/creator/transcribe.mjs`), `sweepAsrLeftovers` in `src/content/takes-job.js` | `test/kaggle-asr.test.js`, `test/takes-job.test.js` |
 | Takes plan (AI review on transcripts) and jobs `takes.transcribe` / `takes.plan` / `takes.join` | `src/content/take-plan.js`, `src/content/takes-job.js` | `test/takes-job.test.js` |
 | Takes API and section | `src/web/api-takes.js`, `public/js/views/studio-takes.js` | `test/api-takes.test.js`, browser smoke check |
+| Review player: the times in findings and the cuts as chips | `src/critic/timestamps.js`, `public/js/views/studio-qc-player.js` | `test/critic-timestamps.test.js` |
+| Hooks compared, another hook chosen (`GET/POST /api/content/:id/hooks`, laptop only): the opening line and caption rewritten | `hookChecksFor` in `src/qc/hook.js`, `chooseHook` in `src/content/hook-choice.js`, `src/web/api-hooks.js`, `public/js/views/studio-hooks.js` | `test/hook-compare.test.js` |
+| *Make it again* keeps his own choices | `src/content/storyboard-keep.js`, `src/content/storyboard-job.js` | `test/storyboard-keep.test.js` |
+| Transcript editor (waveform peaks from ffmpeg, words corrected) | `src/media/waveform-peaks.js`, `src/web/api-waveform.js`, `public/js/views/studio-transcript.js` | `test/waveform-peaks.test.js`, `test/transcript-editor.test.js` |
+| An AI clip shorter than its point plays forward then back | `src/media/bounce.js`, `aiFill` in `src/media/split.js` | `test/bounce.test.js`, `test/split-track.test.js` |
 
 The phone may look at the storyboard and approve it; making one runs a browser on the laptop, so it
 starts from the laptop only (like a page capture) — also when an old storyboard job is retried.

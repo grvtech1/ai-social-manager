@@ -5,6 +5,8 @@ import { openPresenter, openRecorder } from './presenter.js';
 import { openTeleprompter } from './teleprompter.js';
 import { mountCovers } from './studio-covers.js';
 import { mountAiEdit } from './studio-aiedit.js';
+import { qcPlayerHtml, wireQcPlayer } from './studio-qc-player.js';
+import { hooksCard, wireHooksCard } from './studio-hooks.js';
 import { openFeedback } from './feedback-box.js';
 import { openAiClips } from './ai-clips.js';
 import { nearbyVideos, SPACING_HOURS, zonedMs } from '../publish-spacing.js';
@@ -307,9 +309,11 @@ function drawTabs(box, d, jobs, refresh) {
       <h3>Exports</h3>${d.exports.length ? html`<ul>${d.exports.map((x) => html`<li class="small"><code>${x.dir_path}</code> · ${fmtDate(x.created_at)}</li>`)}</ul>` : html`<p class="muted small">None.</p>`}
       <h3>State history</h3><table><tbody>${d.transitions.map((t) => html`<tr><td class="small nowrap">${fmtDate(t.at)}</td><td>${t.from_state ?? '—'} → <strong>${t.to_state}</strong></td><td class="small">${t.reason ?? ''}</td><td class="small muted">${t.actor}</td></tr>`)}</tbody></table>`,
     'dm-offer': () => dmOfferCard(d.item, d.dmOffer),
+    // hooks tab: async load so slow QC check runs don't block the rest of the detail panel
+    hooks: null,
   };
   const tabsEl = box.querySelector('#detail-tabs');
-  const names = [['qc', 'Quality checks'], ['aiedit', 'AI Edit'], ['script', 'Script'], ['metadata', 'Platform metadata'], ['cover', 'Cover'], ['sources', 'Sources & claims'], ['history', 'History'], ['dm-offer', 'Comment → DM offer']];
+  const names = [['qc', 'Quality checks'], ['aiedit', 'AI Edit'], ['script', 'Script'], ['hooks', 'Hooks'], ['metadata', 'Platform metadata'], ['cover', 'Cover'], ['sources', 'Sources & claims'], ['history', 'History'], ['dm-offer', 'Comment → DM offer']];
   tabsEl.innerHTML = names.map(([k, l]) => `<button type="button" role="tab" id="detail-tab-${k}" aria-controls="detail-body" data-tab="${k}">${esc(l)}</button>`).join('');
   const show = (k) => {
     const epoch = (tabEpoch.get(d.item.id) ?? 0) + 1;
@@ -328,9 +332,32 @@ function drawTabs(box, d, jobs, refresh) {
     } else if (k === 'aiedit') {
       mountAiEdit(body, d, refresh, current)
         .catch((err) => { if (current()) mount(body, html`<div class="alert danger"><span>AI Edit could not be shown: ${err.message}</span></div>`); });
+    } else if (k === 'hooks') {
+      mount(body, html`<div class="empty">Loading hook options…</div>`);
+      api('GET', `/api/content/${d.item.id}/hooks`).then((data) => {
+        if (!current()) return;
+        remount(body, hooksCard(d.item, data));
+        wireHooksCard(body, d.item, refresh);
+      }).catch((err) => { if (current()) mount(body, html`<div class="alert danger"><span>Hook options could not be loaded: ${err.message}</span></div>`); });
     } else {
       remount(body, views[k]());
       if (k === 'dm-offer') mountDmOfferForm(body, d.item.id, refresh);
+      if (k === 'qc' && d.qc && d.render?.timings) {
+        // Place the seek-chip player in the media panel next to the video when QC tab is shown.
+        const aside = box.closest('.review')?.querySelector('.review-media');
+        const videoEl = aside?.querySelector('video');
+        if (aside && videoEl) {
+          const cutTimes = d.render.timings?.cutTimes ?? [];
+          const playerDiv = aside.querySelector('.qc-player-wrap') ?? (() => {
+            const div = document.createElement('div');
+            div.className = 'qc-player-wrap';
+            aside.appendChild(div);
+            return div;
+          })();
+          mount(playerDiv, qcPlayerHtml(d.qc.checks, { cutTimes }));
+          wireQcPlayer(playerDiv, videoEl);
+        }
+      }
     }
   };
   tabsEl.querySelectorAll('button').forEach((b) => {

@@ -225,7 +225,7 @@ export async function mountAiEdit(body, d, refresh, stillShown = () => true) {
         ${sb.storyboard && !sb.storyboard.approvedAt ? html`<button class="btn primary" data-approve type="button" ${unchecked.length || running ? 'disabled' : ''}>Approve storyboard</button>` : ''}
         ${sb.storyboard?.approvedAt ? html`<span class="badge good">approved ${fmtDate(sb.storyboard.approvedAt)}</span>` : ''}
       </div>
-      ${sb.storyboard ? html`<p class="small muted">Made ${fmtDate(sb.storyboard.madeAt)} by ${sb.storyboard.by === 'rules' ? 'the rules (the AI was not available)' : sb.storyboard.by.replace(/^ai:/, '')}. Making it again replaces every point's choice, also the ones you changed.</p>` : ''}
+      ${sb.storyboard ? html`<p class="small muted">Made ${fmtDate(sb.storyboard.madeAt)} by ${sb.storyboard.by === 'rules' ? 'the rules (the AI was not available)' : sb.storyboard.by.replace(/^ai:/, '')}. Making it again replans every point — the ones you changed yourself stay as they are.</p>` : ''}
       ${sb.job?.status === 'failed' ? html`<div class="alert danger small"><span>The last storyboard failed: ${sb.job.error}</span></div>` : ''}
       ${unchecked.length ? html`<div class="alert warn small"><span>Look over ${unchecked.length === 1 ? 'the captured page' : `the ${unchecked.length} captured pages`} before approving: no private person's name, email, phone number or face may be readable (the app hides the ones it finds; it can miss some).</span></div>` : ''}
       ${sb.points.some((p) => p.kind === 'quote') ? html`<p class="small muted">Read each quote card too: it shows a source's words as they are (no private person's name, email or phone number may be in them).</p>` : ''}
@@ -268,7 +268,14 @@ export async function mountAiEdit(body, d, refresh, stillShown = () => true) {
     await mountAiEdit(body, d, refresh, stillShown);
   }, 'Saved: the next storyboard uses it');
   $('[data-make]').onclick = (e) => {
-    if (sb.storyboard && !confirm('Make the storyboard again? Every point gets a new choice, also the ones you changed.')) return;
+    if (sb.storyboard) {
+      const liveIds = new Set(sb.points.map((p) => p.sceneId));
+      const keptCount = (sb.storyboard.scenes ?? []).filter((s) => s.by === 'owner' && liveIds.has(s.sceneId)).length;
+      const msg = keptCount > 0
+        ? `Make the storyboard again? ${keptCount === 1 ? '1 point you changed stays as it is' : `${keptCount} points you changed stay as they are`}. The others get a new choice.`
+        : 'Make the storyboard again? Every point gets a new choice, also the ones you changed.';
+      if (!confirm(msg)) return;
+    }
     act(e.currentTarget, async () => {
       await api('POST', `/api/content/${id}/storyboard`);
       await refresh();

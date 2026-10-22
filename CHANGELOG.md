@@ -5,6 +5,30 @@ The picture tour of the app is in the [README](README.md).
 
 ---
 
+## 22 Oct: faster finishing — review player, transcript editor, hook comparison (Bundle 1)
+
+**Added**
+- **Review player:** every time a QC or critic finding names ("22.70 s to 23.10 s") and every cut is a chip next to
+  the video: a click plays from just before it, so a problem is seen in two seconds instead of by scrubbing.
+- **Transcript editor** ("Fix transcript" beside a video's clips): the waveform, the words in order, click a word to
+  play from it, double-click to correct it (a Hinglish word, a number, "nahi"); saving keeps every time, and when
+  the video uses that recording it is made again so the captions follow. Waveforms come from the app's own ffmpeg (no new library).
+- **Hooks tab** in Studio: the video's three hooks side by side with their read time against the 3-second opening
+  and their hook checks. "Use this hook" changes the opening line of the script and the first line of the Instagram
+  caption (a new version, rendered as after an edit in Script); it says first to record the opening again if he
+  recorded already, and that an approved video loses its approval. A line or caption he wrote himself is never
+  overwritten. From the paired phone it can only be looked at.
+
+**Changed**
+- **"Make it again" keeps his choices:** the storyboard points he changed by hand stay as they are; only the others
+  are chosen again (the button says how many stay).
+- **An AI clip much shorter than its point plays forward then back** (no jump back to its first frame); still short,
+  it is slowed up to 1.6×, or the forward-and-back clip loops (seamless). Never sped up. Clips over 12 s, or too big to
+  hold in memory (a 1080×1920 clip past ~5.5 s), keep the old loop; a reverse that fails is logged and the clip plays
+  the old loop instead of failing the render (the next render tries again).
+- The waveform is read one clip at a time (a phone tapping again cannot start a crowd of FFmpegs); a clip read
+  once is answered from memory.
+
 ## 22 Oct: Comment → DM sets itself up per video
 
 **Added**
