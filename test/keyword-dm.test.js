@@ -327,7 +327,9 @@ test('runKeywordDms: sends a DM for a matching comment with correct headers', as
     assert.ok(msgCall, 'messages endpoint was called');
     assert.equal(msgCall.headers.authorization, 'Bearer testtoken');
     assert.equal(msgCall.body?.recipient?.comment_id, 'cmt1');
-    assert.equal(msgCall.body?.message?.text, 'Here is the link! https://example.com');
+    // A text with one link goes as a button (a link in a message request is not clickable).
+    assert.equal(msgCall.body?.message?.attachment?.payload?.text, 'Here is the link!');
+    assert.equal(msgCall.body?.message?.attachment?.payload?.buttons?.[0]?.url, 'https://example.com');
     // Row should be marked sent
     const rows = db.all("SELECT * FROM keyword_dm_sends WHERE status = 'sent'");
     assert.equal(rows.length, 1);
@@ -1861,4 +1863,63 @@ test('runKeywordDms: code 1 on a DM may have delivered it: that comment is never
     assert.equal(sentTo.filter((id) => id === 'c-first').length, 1, 'never a second DM to that comment');
     assert.equal(db.get('SELECT problem FROM keyword_dm_rules').problem, null, 'one uncertain DM does not hold the rule');
   } finally { db.close(); server.close(); delete process.env.ASM_TEST_IG_GRAPH; }
+});
+
+// ---- the link as a button (22 Oct: a link in a message request is not clickable) ----
+
+test('dmMessage: text with one link becomes a button template; anything else stays plain text', async () => {
+  const { dmMessage } = await import('../src/community/keyword-dm.js');
+  const m = dmMessage('Ye raha link 👇\nhttps://chatgpt.com/?a=1#pricing.\n\n1) login karo');
+  assert.equal(m.button, true);
+  assert.equal(m.message.attachment.payload.template_type, 'button');
+  assert.deepEqual(m.message.attachment.payload.buttons, [{ type: 'web_url', url: 'https://chatgpt.com/?a=1#pricing', title: 'Link kholo 🔗' }]);
+  assert.equal(m.message.attachment.payload.text, 'Ye raha link 👇\n\n1) login karo');
+  assert.deepEqual(dmMessage('https://example.com/7001'), { button: false, message: { text: 'https://example.com/7001' } }, 'a link alone stays text');
+  assert.equal(dmMessage('two https://a.com and https://b.com').button, false, 'two links stay text');
+  assert.equal(dmMessage(`${'x'.repeat(700)} https://a.com`).button, false, 'over 640 characters stays text');
+  assert.equal(dmMessage('no link here').button, false);
+});
+
+async function buttonRun(tag, onMessage) {
+  const bodies = [];
+  const { server, base } = await mockGraph((call, res) => {
+    if (call.path.endsWith('/comments')) return jsonReply(res, { data: [{ id: `c-${tag}`, text: 'plus', username: 'viewer', timestamp: ago(60), from: { id: '91' } }] });
+    if (call.path.endsWith('/messages')) { bodies.push(call.body); return onMessage(call, res, bodies.length); }
+    jsonReply(res, {}, 404);
+  });
+  process.env.ASM_TEST_IG_GRAPH = base;
+  const db = freshDb(`dm-button-${tag}`);
+  try {
+    const { runKeywordDms, saveKeywordRule } = await import('../src/community/keyword-dm.js');
+    const settings = settingsFor(db, { community: { keywordDm: { enabled: true } } });
+    connectInstagram(db);
+    const { contentId } = seedContentAndPost(db);
+    saveKeywordRule(db, { contentId, keywords: [], everyComment: true, message: 'Ye raha link 👇\nhttps://chatgpt.com/?a=1', enabled: true });
+    const secrets = { getJson: async () => ({ access_token: 'tok', expires_at: Date.now() + 86400000 }) };
+    const result = await runKeywordDms({ db, settings, secrets, wait: async () => {} });
+    return { result, bodies, row: db.get('SELECT status, reason FROM keyword_dm_sends') };
+  } finally { db.close(); server.close(); delete process.env.ASM_TEST_IG_GRAPH; }
+}
+
+test('runKeywordDms: a DM with a link goes as a button', async () => {
+  const { result, bodies } = await buttonRun('ok', (call, res) => jsonReply(res, { message_id: 'm1' }));
+  assert.equal(result.sent, 1);
+  assert.equal(bodies.length, 1);
+  assert.equal(bodies[0].message.attachment.payload.buttons[0].url, 'https://chatgpt.com/?a=1');
+});
+
+test('runKeywordDms: Instagram refusing the button gets the same DM as plain text at once', async () => {
+  const { result, bodies } = await buttonRun('refused', (call, res, n) => (n === 1
+    ? jsonReply(res, { error: { message: 'Invalid parameter', code: 100 } }, 400)
+    : jsonReply(res, { message_id: 'm2' })));
+  assert.equal(result.sent, 1);
+  assert.equal(bodies.length, 2);
+  assert.equal(bodies[1].message.text, 'Ye raha link 👇\nhttps://chatgpt.com/?a=1');
+});
+
+test('runKeywordDms: code 1 on the button is not followed by a text copy (it may have arrived)', async () => {
+  const { result, bodies, row } = await buttonRun('code1', (call, res) => jsonReply(res, { error: { message: 'An unknown error has occurred.', code: 1 } }, 500));
+  assert.equal(result.sent, 0);
+  assert.equal(bodies.length, 1);
+  assert.match(row.reason, /^uncertain/);
 });

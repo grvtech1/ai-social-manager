@@ -300,6 +300,26 @@ const FAIL_STREAK_STOP = 3;
 const MENTION = /(^|\s)@[\w.]{2,}/;
 const DAY_MS = 86400_000;
 
+// A link inside a DM that lands in "Message requests" is not clickable until the viewer accepts it (22 Oct), so the
+// DM's one link goes as a button under the text (Instagram's button template: text up to 640 characters).
+const DM_LINK = /https?:\/\/[^\s<>"]+/g;
+export const LINK_BUTTON_TITLE = 'Link kholo 🔗';
+const BUTTON_TEXT_MAX = 640;
+
+/** The private reply for `text`: { button: true, message: button template } when it holds exactly one link and other
+ * words, else { button: false, message: { text } } exactly as written. */
+export function dmMessage(text) {
+  const s = String(text ?? '');
+  const links = s.match(DM_LINK) ?? [];
+  const rest = s.replace(DM_LINK, '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  if (links.length !== 1 || !rest || rest.length > BUTTON_TEXT_MAX) return { button: false, message: { text: s } };
+  const url = links[0].replace(/[.,!?;:)\]]+$/, ''); // "…#pricing." ends a sentence, not the link
+  return {
+    button: true,
+    message: { attachment: { type: 'template', payload: { template_type: 'button', text: rest, buttons: [{ type: 'web_url', url, title: LINK_BUTTON_TITLE }] } } },
+  };
+}
+
 const isAccountError = (err) => err?.name === 'MissingRequirementError' || ACCOUNT_CODES.has(err?.details?.graphCode);
 
 /** Why no DM may go out now (the emergency stop or the publishing pause), else null. */
@@ -548,7 +568,7 @@ async function sendDm(run, rule, post, c, live) {
   run.db.run('INSERT INTO keyword_dm_attempts (id, rule_id, at, outcome) VALUES (?, ?, ?, ?)',
     newId('kda'), rule.id, nowIso(), 'attempt');
   try {
-    const { messageId } = await instagramPrivateReply({ token: run.token, version: run.version, userId: run.accountId, commentId: c.remoteId, text: live.message });
+    const { messageId } = await privateReply(run, c, live.message);
     run.db.run("UPDATE keyword_dm_sends SET status = 'sent', message_id = ?, sent_at = ? WHERE id = ?", messageId, nowIso(), sendId);
     run.totals.sent += 1;
     run.streak = 0;
@@ -564,6 +584,23 @@ async function sendDm(run, rule, post, c, live) {
     failedDm(run, rule, sendId, err);
   }
   if (run.wait && !run.stop) await run.wait(run.limits.gapMs + Math.random() * 500);
+}
+
+/**
+ * The DM itself: the link as a button when the message has one; if Instagram refuses the button (a plain refusal: no
+ * message went), the same text goes at once. A wait, an account problem or code 1 (it may have arrived) is not
+ * followed by a second message: failedDm decides.
+ */
+async function privateReply(run, c, text) {
+  const send = (message) => instagramPrivateReply({ token: run.token, version: run.version, userId: run.accountId, commentId: c.remoteId, message });
+  const { button, message } = dmMessage(text);
+  try {
+    return await send(message);
+  } catch (err) {
+    if (!button || err.retryable || isAccountError(err) || err.details?.graphCode === 1) throw err;
+    run.log(`keyword-dm: Instagram refused the link button (${truncate(err.message, 120)}); sent as plain text`, null, 'warn');
+    return send({ text });
+  }
 }
 
 /** His public reply under the comment. Best effort: a failure only logs, the DM row stays as it is. */

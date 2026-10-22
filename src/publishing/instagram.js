@@ -382,14 +382,15 @@ export async function instagramReply({ token, version, commentId, text }) {
  * The account must have instagram_business_manage_comments.
  * One message per comment; Instagram adds a link to the commented post.
  */
-export async function instagramPrivateReply({ token, version, userId, commentId, text }) {
+export async function instagramPrivateReply({ token, version, userId, commentId, text, message = null }) {
   // Read at call time: keyword-dm.js imports this module statically, so it may use a cached
   // copy; reading the env here lets tests point at a local mock without cache-busting this file.
   const graph = process.env.ASM_TEST_IG_GRAPH ?? 'https://graph.instagram.com';
   const r = await request(`${graph}/${version}/${userId}/messages`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ recipient: { comment_id: commentId }, message: { text } }),
+    // `message` is a whole message (e.g. a button template); else plain text.
+    body: JSON.stringify({ recipient: { comment_id: commentId }, message: message ?? { text } }),
   });
   if (!r.ok) throw graphError(r, 'private reply');
   return { recipientId: r.json?.recipient_id, messageId: r.json?.message_id };
