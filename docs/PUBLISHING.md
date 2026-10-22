@@ -150,6 +150,20 @@ It does not generate recipient IDs, publish the developer app, refresh tokens, o
 “Check now” always performs the read for supported posts, bypassing the automatic 30-minute
 interval, and never sends or changes the rule. Only a real recipient-confirmed DM proves delivery.
 
+**Two Meta apps (since 22 Oct 2026).** Instagram runs on a second, published app with only the Instagram use case
+("Ai Pop_up-IG"); its token is generated in that app (API setup with Instagram login → Generate token) and pasted
+in Publishing → Instagram → *Paste a token*. Never use *Connect with Instagram login* for it (no localhost redirect
+is registered there). Facebook stays on the first app ("Ai Popup"): keep that app and its `facebook_app_id` /
+`facebook_app_secret`. Keep the privacy and data-deletion pages online (grvtech1.github.io/aipop-legal): Meta
+checks them.
+
+**How a DM goes.** A message with text and exactly one link is sent as a button template (the text, then a
+"Link kholo 🔗" button), because a link inside a message request is not clickable until the viewer accepts it; a
+link alone, several links or a text over 640 characters go as plain text, and if Instagram refuses the button the
+same text goes at once. Code 1 ("An unknown error") on a DM may mean it arrived: that comment is marked *uncertain*
+and never retried, the run goes on, and three in a row hold the rule. A "try later" answer is reported (job result,
+log, Community card) and the comment is tried in the next run.
+
 When a Reel has a keyword rule switched on, the app polls its comments and sends an Instagram
 **private reply** (DM) to every commenter whose comment contains the keyword as a whole word
 (e.g. "PLUS", "plus!!", "#plus" match; "surplus" does not). A rule on **every comment** needs no keyword.

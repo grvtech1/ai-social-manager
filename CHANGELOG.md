@@ -5,6 +5,27 @@ The picture tour of the app is in the [README](README.md).
 
 ---
 
+## 22–23 Oct: Comment → DM sends for real (second Meta app), never silently, with the link as a button
+
+**Changed**
+- **The link goes as a button:** a DM with text and one link is sent as that text with a **"Link kholo 🔗"** button
+  under it, because a link inside a message request is not clickable until the viewer accepts the request. If
+  Instagram refuses the button, the same DM goes at once as plain text. [6322c6c]
+
+**Fixed**
+- **Code 1 never blocks the queue:** Instagram answered "An unknown error" (code 1) to one comment's DM on every
+  run from 23:05, so that comment was retried every 5 minutes and no other viewer got a DM. Code 1 may mean the DM
+  arrived, so that comment is now marked *uncertain* and never tried again (one message per person), the run goes
+  on to the next comment, and three in a row hold the rule. [8244f14]
+- **A DM Instagram refuses for now is never silent:** its answer goes to the job result, its log and the
+  Community card (it used to vanish while the comment was retried). [894e95c]
+
+**Setup (outside the code)**
+- Instagram now runs on a second, **published** Meta app ("Ai Pop_up-IG", Instagram use case only): the first app
+  could not be published without business verification, and unpublished it showed the app no viewer comments.
+  Its token is pasted from the Meta dashboard (Publishing → Instagram → *Paste a token*); Facebook stays on the
+  first app. Privacy and data-deletion pages: grvtech1.github.io/aipop-legal. First real DMs: 22 Oct, 23:45.
+
 ## 22 Oct: Comment → DM says when Instagram hides comments
 
 **Added**
