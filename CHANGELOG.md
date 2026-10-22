@@ -5,6 +5,18 @@ The picture tour of the app is in the [README](README.md).
 
 ---
 
+## 22 Oct: Comment → DM says when Instagram hides comments
+
+**Added**
+- **"Instagram reports 5 comments, but returned 0 readable":** when a Reel's comment list comes back empty, the app
+  reads Instagram's own comment count; a positive count with nothing readable shows on the video's Community →
+  Comment → DM card (with its usual cause: the Meta app is not published) instead of looking like "no comments".
+  The rule stays on; "Check now" always reads (nothing is sent). Written by Codex (migration 21).
+
+**Fixed (review)**
+- A Reel with that warning keeps its normal interval (3–30-day-old Reels every 30 minutes) instead of two
+  Instagram calls every 5 minutes; checks of Reels the rule no longer reads are dropped.
+
 ## 22 Oct: faster finishing — review player, transcript editor, hook comparison (Bundle 1)
 
 **Added**

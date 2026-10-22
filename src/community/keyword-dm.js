@@ -395,7 +395,13 @@ async function runRule(run, rule) {
     rule.content_id,
   ).filter((p) => /^\d+$/.test(p.remote_id));
   let checked = parseJson(rule.checked_json, {});
-  let lastChecks = parseJson(rule.last_check_json, {});
+  // The last checks of the Reels this rule still reads (30 days): a gone or older Reel's entry is dropped.
+  const readable = new Set(posts.filter((p) => now.getTime() - new Date(p.published_at ?? p.created_at).getTime() <= 30 * DAY_MS).map((p) => p.remote_id));
+  const storedChecks = parseJson(rule.last_check_json, {});
+  let lastChecks = Object.fromEntries(Object.entries(storedChecks).filter(([id]) => readable.has(id)));
+  if (!dryRun && Object.keys(lastChecks).length !== Object.keys(storedChecks).length) {
+    db.run('UPDATE keyword_dm_rules SET last_check_json = ? WHERE id = ?', JSON.stringify(lastChecks), rule.id);
+  }
   for (const post of posts) {
     if (run.stop || (!dryRun && !budgetLeft(run))) {
       run.stop = true;
@@ -430,6 +436,11 @@ async function runRule(run, rule) {
       } else if (err.retryable) {
         // Instagram asked to wait (or did not answer): the other posts would ask the same account again.
         run.stop = true;
+      } else if (!dryRun) {
+        // The read itself happened (e.g. Instagram counts comments it does not hand over): this Reel keeps its
+        // 30-minute interval like a clean read, instead of two calls every 5 minutes that could trip the rate limit.
+        checked = { ...checked, [post.remote_id]: nowIso() };
+        db.run('UPDATE keyword_dm_rules SET checked_json = ?, updated_at = ? WHERE id = ?', JSON.stringify(checked), nowIso(), rule.id);
       }
     }
     if (!dryRun) db.run('UPDATE keyword_dm_rules SET last_check_json = ? WHERE id = ?', JSON.stringify(lastChecks), rule.id);
@@ -459,7 +470,7 @@ async function runPost(run, rule, post) {
   if (commentsRead === 0 && !run.stop) {
     const reportedCount = await instagramCommentCount({ token: run.token, version: run.version, mediaId: post.remote_id });
     if (reportedCount > 0) throw new AppError('instagram_comments_unavailable',
-      `Instagram reports ${reportedCount} comments, but returned 0 readable comments for this Reel. Automatic DMs cannot be verified. Check comment access in Meta; turning this rule on or refreshing its token does not prove access.`,
+      `Instagram reports ${reportedCount} comments, but returned 0 readable comments for this Reel. Automatic DMs cannot be verified. The usual cause: the Meta app is not published (Development mode shows it only the comments of accounts with a role on the app); publish it at developers.facebook.com. Turning this rule on or refreshing its token does not prove access.`,
       { status: 502, details: { commentsRead: 0, reportedCount } });
   }
   return { commentsRead };

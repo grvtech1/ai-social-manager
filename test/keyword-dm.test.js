@@ -1747,3 +1747,60 @@ test('runKeywordDms: separate Reels send their own links to the same viewer, onc
     assert.equal(dms.length, 2);
   } finally { db.close(); server.close(); delete process.env.ASM_TEST_IG_GRAPH; }
 });
+
+// ---- review fixes on the visibility warning (22 Oct) ----
+
+test('runKeywordDms: an older Reel whose comments Instagram hides still counts as checked (no re-read every run)', async () => {
+  const { server, calls, base } = await mockGraph((call, res) => {
+    if (call.path.endsWith('/comments')) return jsonReply(res, { data: [] });
+    if (call.path.endsWith('/111222333')) return jsonReply(res, { id: '111222333', comments_count: 5 });
+    jsonReply(res, {}, 404);
+  });
+  process.env.ASM_TEST_IG_GRAPH = base;
+  const db = freshDb('hidden-throttle');
+  try {
+    const { runKeywordDms, saveKeywordRule } = await import('../src/community/keyword-dm.js');
+    const settings = settingsFor(db, { community: { keywordDm: { enabled: true } } });
+    connectInstagram(db);
+    const { contentId, remoteId } = seedContentAndPost(db, { publishedAt: ago(5 * 86400) });
+    const rule = saveKeywordRule(db, { contentId, keywords: [], everyComment: true, message: 'the link', enabled: true });
+    const secrets = { getJson: async () => ({ access_token: 'tok', expires_at: Date.now() + 86400000 }) };
+    const first = await runKeywordDms({ db, settings, secrets });
+    assert.equal(first.checkedPosts, 1);
+    assert.equal(first.problems.length, 1);
+    assert.ok(JSON.parse(db.get('SELECT checked_json FROM keyword_dm_rules WHERE id = ?', rule.id).checked_json)[remoteId], 'the read happened: its time is kept');
+    const callsAfterFirst = calls.length;
+    const second = await runKeywordDms({ db, settings, secrets });
+    assert.equal(second.checkedPosts, 0, 'a 5-day-old Reel waits the 30 minutes like any other');
+    assert.equal(calls.length, callsAfterFirst, 'no comments read and no count probe on the next run');
+  } finally { db.close(); server.close(); delete process.env.ASM_TEST_IG_GRAPH; }
+});
+
+test('runKeywordDms: last checks keep only the rule\'s current Reels', async () => {
+  const { server, base } = await mockGraph((call, res) => {
+    if (call.path.endsWith('/comments')) return jsonReply(res, { data: [] });
+    if (call.path.endsWith('/111222333')) return jsonReply(res, { id: '111222333', comments_count: 0 });
+    jsonReply(res, {}, 404);
+  });
+  process.env.ASM_TEST_IG_GRAPH = base;
+  const db = freshDb('last-check-prune');
+  try {
+    const { runKeywordDms, saveKeywordRule } = await import('../src/community/keyword-dm.js');
+    const settings = settingsFor(db, { community: { keywordDm: { enabled: true } } });
+    connectInstagram(db);
+    const { contentId, remoteId } = seedContentAndPost(db);
+    const rule = saveKeywordRule(db, { contentId, keywords: [], everyComment: true, message: 'the link', enabled: true });
+    db.run('UPDATE keyword_dm_rules SET last_check_json = ? WHERE id = ?', JSON.stringify({ 999000999: { at: ago(86400), commentsRead: 0, problem: 'old' } }), rule.id);
+    const secrets = { getJson: async () => ({ access_token: 'tok', expires_at: Date.now() + 86400000 }) };
+    await runKeywordDms({ db, settings, secrets });
+    const kept = JSON.parse(db.get('SELECT last_check_json FROM keyword_dm_rules WHERE id = ?', rule.id).last_check_json);
+    assert.deepEqual(Object.keys(kept), [remoteId]);
+  } finally { db.close(); server.close(); delete process.env.ASM_TEST_IG_GRAPH; }
+});
+
+test('runKeywordDms: the visibility warning names the usual cause (the Meta app not published)', async () => {
+  const { result } = await runWith([], { tag: 'empty-visible-cause', reportedCount: 5, dryRun: true, contentIdFor: true });
+  const problem = result.problems?.[0]?.problem ?? '';
+  assert.match(problem, /reports 5 comments.*0 readable/);
+  assert.match(problem, /not published|Development mode/i);
+});

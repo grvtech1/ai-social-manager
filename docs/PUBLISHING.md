@@ -142,7 +142,10 @@ it is not independent proof of Meta's actual granted access. If the comments lis
 the worker checks the Reel's `comments_count`. A positive total with zero readable comments
 is reported as a visibility warning, not “nobody new”. The latest worker warning stays on the
 video's Community → Comment → DM card and is replaced when a later check succeeds.
-This does not establish whether the cause is app access, filtering, or another Meta condition.
+The count alone does not prove the cause; the usual one is an unpublished Meta app (Development mode
+shows the app only the comments of accounts with a role on it), as on 22 Oct 2026 (5 counted, 0 readable).
+A Reel with this warning keeps its normal interval (3–30-day-old Reels every 30 minutes), so the extra
+count read never runs every 5 minutes; checks of Reels the rule no longer reads are dropped.
 It does not generate recipient IDs, publish the developer app, refresh tokens, or change permissions.
 “Check now” always performs the read for supported posts, bypassing the automatic 30-minute
 interval, and never sends or changes the rule. Only a real recipient-confirmed DM proves delivery.
