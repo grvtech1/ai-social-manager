@@ -5,6 +5,47 @@ The picture tour of the app is in the [README](README.md).
 
 ---
 
+## 23 Oct: Retention editing, wave A: the first 3 seconds, captions that pop, still-stretch checks
+
+Why: his 8 Reels (17–21 Oct) lost 54–82% of viewers in the first 3 seconds. The opening that showed the result kept
+the most; the one that opened with a warning lost the most. Plan: review 131. [98034ae]
+
+**Added**
+- **Captions pop:** the word being said grows to 108% and settles in 80 ms; captions default to 2 words. His saved
+  Setup still says 4 words: Setup → Production → *Max words per caption*.
+- **Cold open** (Setup → Production, auto; per video in Studio → Layout & media): a face-first video opens on a
+  real clip from a later point while he says the hook's first sentence (1–3 s, never longer than the hook). The clip
+  is his screen recording (the end of the part its point shows, where the result is), else a stock clip. It is
+  never an AI clip, a page or a motion card. The clip is up on the first frame, and the opening title comes in as
+  his face comes back.
+- **A soft hit at the first frame** (with *Sound design* on). It has a 260 Hz knock in it, so a phone speaker
+  plays it.
+- **Critic:**
+  - `critic.first_word`: the voice starts after 300 ms.
+  - `critic.first_frame_motion`: a still first second.
+  - `critic.static_stretch`: a still stretch over 4 s, or the first new picture after 4 s. It counts every change
+    the render records (`timings.visualEvents`). Moving footage is not still.
+- **QC on the hook** (also in the Hooks tab, before recording):
+  - `hook.title_words`: the on-screen line is over 5 words.
+  - `hook.opener_style`: advice or a warning first, a version number first or on screen, or 3+ numbers in the
+    opening.
+  - `hook.rehook`: nothing that opens the next part between 6 and 14 s.
+
+  Tried on his 8 published Reels: it flags the two worst openers (82% and 73% skipped) and passes the best
+  (Argon, the police story).
+- **Auto punch-in** (Setup → Production, off): inside a still stretch over 4 s, his face reframes at a sentence
+  start.
+- Each render records which of these it had (`timings.retention`), so its numbers can be read against them.
+
+**Changed**
+- The script writer's hook rules follow his numbers:
+  - show the result first, a story twist, the gain in 5 words, or "aap galat kar rahe ho";
+  - a re-hook at 8–12 s;
+  - a 3–5 word on-screen line.
+
+  Before, it asked for a warning first and allowed up to 9 words on screen.
+- The first face-first render after this update re-encodes (the edit's version changed).
+
 ## 22–23 Oct: Comment → DM sends for real (second Meta app), never silently, with the link as a button
 
 **Changed**
