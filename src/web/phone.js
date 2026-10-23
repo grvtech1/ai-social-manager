@@ -177,12 +177,16 @@ const PHONE_BLOCKED = [
   [/^\/api\/content\/[^/]+\/hooks\/choose$/, 'write'],
   // Cold-open choice: a new version (it cancels an approval): at the laptop.
   [/^\/api\/content\/[^/]+\/cold-open$/, 'write'],
+  // Screen recorder: starting a cursor track or stopping it uses local hardware.
+  [/^\/api\/screen-record(\/|$)/, 'any'],
+  // Screen scans run OCR and encodes on the laptop; a "not private" choice unblurs a detail: both at the laptop.
+  [/^\/api\/assets\/[^/]+\/screen\/(scan|items\/[^/]+)$/, 'write'],
   // Learned rules: confirming or undoing one can change Setup values (like settings above). Feedback itself is fine.
   [/^\/api\/learning\/(seed|rules\/[^/]+\/(confirm|undo))$/, 'write'],
 ];
 
 // Jobs only the laptop may start again (POST /api/jobs/:id/retry): the same reasons as above.
-export const LAPTOP_ONLY_JOBS = new Set(['content.storyboard', 'takes.transcribe', 'takes.from_recording', 'content.edit_chat', 'aiclips.dispatch']);
+export const LAPTOP_ONLY_JOBS = new Set(['content.storyboard', 'takes.transcribe', 'takes.from_recording', 'content.edit_chat', 'aiclips.dispatch', 'screen.analyze']);
 export function phoneBlocked(method, pathname) {
   const write = !['GET', 'HEAD'].includes(method);
   return PHONE_BLOCKED.some(([re, kind]) => re.test(pathname) && (kind === 'any' || (kind === 'write' && write) || (kind === 'delete' && method === 'DELETE')));

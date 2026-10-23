@@ -226,6 +226,17 @@ test('coldOpenFrom: a stock clip from its start; a screen recording from the end
   assert.equal(coldOpenFrom('recording', null, 2), 0, 'no plan: from the start, which the edit shows');
 });
 
+test('coldOpenFrom with a time map: ends where the last action ends, not on a closing spinner', async () => {
+  const { coldOpenFrom } = await import('../src/media/render.js');
+  // Shows file 0–20 s; the result appears at 12–14 s, then a spinner (busy) to the end.
+  const plan = { clipStart: 0, factor: 2.5, duration: 8, timeMap: [{ a: 0, b: 20, s: 2.5, o: 0 }], sourceSpan: 20 };
+  const activity = [[0, 3, 'active'], [3, 12, 'idle'], [12, 14, 'active'], [14, 20, 'busy']];
+  assert.equal(coldOpenFrom('recording', plan, 2, activity), 12, 'the 2 s before the last action ends');
+  // Without the scan's activity (or without a time map) it is as before.
+  assert.equal(coldOpenFrom('recording', plan, 2), 17);
+  assert.equal(coldOpenFrom('recording', { clipStart: 0, factor: 2.5, duration: 8 }, 2, activity), 17);
+});
+
 test('setColdOpen: the choice already saved makes no new version (an approval stays, nothing renders again)', async () => {
   const { setColdOpen } = await import('../src/web/api-cold-open.js');
   const { createContentItem, addVersion, currentVersion } = await import('../src/content/store.js');

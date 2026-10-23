@@ -50,6 +50,7 @@ import { coverJob } from '../media/cover-choice.js';
 import { makePreview } from '../content/preview-job.js';
 import { autoDraftImagePosts, makeImagePost, publishImagePostFacebook, publishImagePostInstagram } from '../imageposts/jobs.js';
 import { AppError } from '../core/errors.js';
+import { analyzeScreenRecording, ensureScreenAnalysis, queueScreenRerender } from '../media/screen-analyze.js';
 
 /** Auto mode: approve and schedule only when every rule passes; otherwise leave for a human. */
 /**
@@ -145,6 +146,16 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null })
       return { ...done, ...(await asRecordedOnError(db, contentId, true, 'the next step could not start', ctx.log, async () => afterTranscribe(db, contentId, done, ctx.log))) };
     },
     'takes.face': ({ contentId }, ctx) => scanTakeFaces({ db, contentId, log: ctx.log, heartbeat: ctx.heartbeat }),
+    // Screen tutorial mode (docs/SCREEN-TUTORIAL.md): scan a screen recording on this PC (private details blurred, a
+    // filmed screen steadied, loading found). After his rescan or a "not private" choice the video renders again.
+    'screen.analyze': async ({ assetId, force = false, reblur = false, rerender = false }, ctx) => {
+      const asset = db.get('SELECT * FROM assets WHERE id = ?', assetId);
+      if (asset?.kind !== 'screen_recording') return { skipped: 'not a screen recording' };
+      const args = { db, asset, settings: getSettings(), log: ctx.log, heartbeat: ctx.heartbeat, signal: ctx.signal };
+      const screen = force || reblur ? await analyzeScreenRecording({ ...args, force, reblur }) : await ensureScreenAnalysis(args);
+      if (rerender) queueScreenRerender(db, assetId);
+      return { status: screen?.privacy?.status ?? null, items: screen?.privacy?.items?.length ?? 0, blurred: screen?.clean?.blurred ?? 0, stabilized: Boolean(screen?.clean?.stabilized) };
+    },
     'takes.plan': async ({ contentId, auto = false }, ctx) => {
       // Asked again before the plan: with the "points" engine it would send the transcripts to the AI.
       if (auto && !routesThroughAiEdit(getSettings(), secrets)) return { renderedAsRecorded: Boolean(renderAsRecorded(db, contentId, SWITCHED_OFF, ctx.log)) };

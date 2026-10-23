@@ -1,4 +1,9 @@
 import { api, act, html, modal, field, esc, toast } from '../lib.js';
+import { screenPanel } from './screen-panel.js';
+import { openScreenRecorder } from './screen-recorder.js';
+
+// Only a browser that can capture a screen shows the recorder (phone browsers cannot; the laptop's Chrome can).
+const canRecordScreen = () => typeof navigator !== 'undefined' && typeof navigator.mediaDevices?.getDisplayMedia === 'function';
 
 const MEDIA_LABELS = ['Real screen recording', 'Real screenshot', 'Illustration', 'AI-generated illustration'];
 // How a screen recording longer than its narration is fitted (see render.js planRecording).
@@ -18,7 +23,7 @@ function visualFields(visual, si) {
     const name = `scene.${si}.visual.${k}`;
     if (Array.isArray(v)) return field({ label: `${k} (one per line)`, name, type: 'textarea', value: v.join('\n'), attrs: 'data-type="lines" rows="3"' });
     if (k === 'label' && visual.type === 'media') return field({ label: 'Label shown on screen', name, type: 'select', value: v, options: MEDIA_LABELS });
-    if (k === 'assetId') return html`<input type="hidden" name="${name}" value="${v}"><p class="small muted">Asset: ${v}</p>`;
+    if (k === 'assetId') return html`<input type="hidden" name="${name}" value="${v}"><p class="small muted">Asset: ${v}</p><div data-sp="${v}"></div>`;
     if (k === 'fit') return field({ label: 'If the recording is longer than the narration', name, type: 'select', value: v ?? '', options: FIT_OPTIONS });
     if (k === 'clipStart') return field({ label: 'Start the recording at (seconds)', name, type: 'number', value: v ?? '', attrs: 'data-type="number" min="0" step="0.5"' });
     return field({ label: k, name, value: v ?? '' });
@@ -73,6 +78,11 @@ export async function openEditor(d, refresh) {
     </form>`;
   const close = modal('Edit script & metadata', body.toString(), {
     onMount: (root) => {
+      // Screen panels for screen-recording assets shown in media scenes.
+      const srIds = new Set(assets.filter((a) => a.kind === 'screen_recording').map((a) => a.id));
+      root.querySelectorAll('[data-sp]').forEach((el) => {
+        if (srIds.has(el.dataset.sp)) screenPanel(el, el.dataset.sp, { onChange: () => {} });
+      });
       const form = root.querySelector('#editor');
       const rawOriginal = form.querySelector('[name=__raw]').value;
       form.onsubmit = (e) => {
@@ -154,9 +164,13 @@ export function openAssetUpload(item, refresh) {
       ${field({ label: 'Narration: this is my own voice, or I have the speaker\'s consent', name: 'voice_consent', type: 'checkbox' })}
       ${field({ label: 'Screen media: I watched it and it shows no names, emails, tokens, tabs, notifications or other private information', name: 'privacy', type: 'checkbox' })}
       <label class="field"><span>File</span><input type="file" name="file" required></label>
+      ${canRecordScreen() ? html`<div class="row"><button class="btn" data-record-screen type="button">Record laptop screen</button><span class="small muted">Captures this PC's screen with cursor tracking for tutorial zoom.</span></div>` : ''}
       <button class="btn primary" type="submit">Upload</button>
     </form>`.toString(), {
     onMount: (root) => {
+      root.querySelector('[data-record-screen]')?.addEventListener('click', () => {
+        openScreenRecorder({ contentId: item.id, onUploaded: () => { close(); refresh(); } });
+      });
       const form = root.querySelector('#upload');
       form.onsubmit = (e) => {
         e.preventDefault();

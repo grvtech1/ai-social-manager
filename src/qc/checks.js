@@ -9,6 +9,7 @@ import { factsToLookFor, proofChecks } from '../scripting/fact-proof.js';
 import { PRIVATE_DETAILS } from '../core/pii.js';
 import { FB_FILE } from '../media/fb-version.js';
 import { isFastStart, audioStats, silences } from '../media/ffmpeg.js';
+import { screenScanCheck } from './screen.js';
 
 const check = (id, group, label, status, detail, fix = null) => ({ id, group, label, status, detail, fix });
 
@@ -375,6 +376,9 @@ export async function renderChecks(render, { settings }) {
   // or a private detail only a person can see still needs his look.
   const unchecked = assets.filter((x) => ['screenshot', 'screen_recording', 'page_still'].includes(x.kind) && !x.privacy_checked);
   out.push(unchecked.length ? check('privacy.media', 'Privacy', 'Screens show no private information', 'fail', `Not yet privacy-checked: ${unchecked.map((x) => x.name).join(', ')}.`, 'Open each one and look for names, emails, tokens, tabs and notifications; then press "I checked it" next to it, just below.') : check('privacy.media', 'Privacy', 'Screens show no private information', 'pass', assets.some((x) => ['screenshot', 'screen_recording', 'page_still'].includes(x.kind)) ? 'All screen media marked as privacy-checked.' : 'No screen captures used.'));
+
+  // Screen tutorial scan: blur status, OCR coverage, render freshness. Never returns 'fail'.
+  out.push(screenScanCheck({ timings, assets }));
 
   // Real web pages: every highlight was found on the captured page (a missing one is simply not shown).
   const pageNotes = timings.pageNotes ?? [];

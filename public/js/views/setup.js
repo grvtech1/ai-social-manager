@@ -1,6 +1,7 @@
 import { api, act, html, mount, field, tabs, readForm, badge, fmtDate, toast } from '../lib.js';
 import { renderPhone } from './phone-setup.js';
 import { mountAiChooser } from './ai-chooser.js';
+import { parseAlwaysBlur } from './screen-panel-text.js';
 
 const get = (obj, path) => path.split('.').reduce((o, k) => o?.[k], obj);
 
@@ -105,6 +106,13 @@ const SECTIONS = {
     ['stock.orientation', 'Stock clip shape to search for', 'select', '', ['portrait', 'square', 'landscape']],
     ['stock.maxClipMB', 'Largest stock clip to download (MB)', 'number'],
   ],
+  screenTutorial: [
+    ['production.screenTutorial.privacyBlur', 'Blur private details on screen recordings', 'checkbox', 'Windows OCR finds emails, phones, OTPs, cards, Aadhaar, PAN, bank numbers, secrets, links and chat lists. Raw text is never stored or sent.'],
+    ['production.screenTutorial.idleSpeedUp', 'Speed through loading and waiting', 'checkbox', 'Still or spinner-only stretches play fast; the action stays at 1×.'],
+    ['production.screenTutorial.idleMaxSpeed', 'Max speed for idle stretches (2–8×)', 'number'],
+    ['production.screenTutorial.stabilize', 'Steady a phone filming the laptop', 'select', 'auto = stabilise when the camera-shake score says it is needed · off = never', ['auto', 'off']],
+    ['production.screenTutorial.followCursor', 'Zoom follows your mouse (laptop recordings made here)', 'checkbox', 'Only the mouse position and clicks are noted while you record (never the keyboard); they stay with the recording to steer its zoom.'],
+  ],
   automation: [
     ['review.humanOnly', 'Human-only: block AI voices and AI avatars in published videos (your voice, your face, your words); AI B-roll such as Veo clips is allowed only when labelled', 'checkbox'],
     ['review.acceptStandardAiDisclosure', 'Standing decision: accept the standard AI-voice disclosure (no AI images, no sponsorship) without asking each time', 'checkbox'],
@@ -132,7 +140,7 @@ const SECTIONS = {
 // Tab groups: each key maps to the SECTIONS keys it contains.
 const GROUPS = {
   creator: ['brand', 'presenter'],
-  production: ['production'],
+  production: ['production', 'screenTutorial'],
   ai: ['ai'],
   publishing: ['publishing', 'automation'],
   advanced: ['strategy', 'community', 'cloud'],
@@ -252,6 +260,14 @@ export async function render(el) {
         <audio id="kokoro-audio" controls hidden></audio></div>
         <div class="card"><h3>Windows voices on this PC</h3>${voices.length ? html`<ul>${voices.map((v) => html`<li><code>${v.name}</code> (${v.culture})</li>`)}</ul>` : html`<p class="muted small">None found.</p>`}<p class="help">Add more under Windows Settings → Time &amp; language → Speech. For Hindi narration install a Hindi voice or upload your own recording.</p></div>`;
     }
+    if (key === 'screenTutorial') {
+      const raw = (fresh.production?.screenTutorial?.alwaysBlur ?? []).join('\n');
+      extra = html`<div class="card"><h3>Always blur these words</h3>
+        <p class="small">Your name, email, number, company — they stay on this PC and are never sent anywhere.</p>
+        <label class="field"><span>Words or phrases (one per line, 2–60 characters each)</span><textarea name="alwaysBlurRaw" rows="4" placeholder="your name&#10;your email&#10;your phone">${raw}</textarea></label>
+        <p class="help muted small" id="st-blur-msg"></p>
+        <button class="btn" data-save-blur type="button">Save always-blur list</button></div>`;
+    }
     if (key === 'presenter') {
       const photos = (await api('GET', '/api/assets')).filter((a) => a.kind === 'presenter_photo');
       const current = photos.find((p) => p.id === fresh.presenter.photoAssetId);
@@ -314,6 +330,14 @@ export async function render(el) {
       }
     }));
     wireTelegram(target, () => sectionView('automation', target));
+    target.querySelector('[data-save-blur]')?.addEventListener('click', (e) => act(e.target, async () => {
+      const rawText = target.querySelector('[name="alwaysBlurRaw"]')?.value ?? '';
+      const { entries, error } = parseAlwaysBlur(rawText);
+      const msg = target.querySelector('#st-blur-msg');
+      if (msg) msg.textContent = error ?? '';
+      await api('PUT', '/api/settings', { production: { screenTutorial: { alwaysBlur: entries } } });
+      window.dispatchEvent(new Event('app:settings-changed'));
+    }, 'Saved'));
     target.querySelector('[data-photo]')?.addEventListener('click', (e) => act(e.target, async () => {
       const f = target.querySelector('[name=presenterPhoto]').files[0];
       if (!f) throw new Error('Choose a photo');

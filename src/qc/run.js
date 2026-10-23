@@ -29,8 +29,11 @@ import { recordDelivery, syncLedger } from '../learning/ledger.js';
  */
 export function withCurrentPrivacy(db, render) {
   const assets = parseJson(render.assets_json, []).map((a) => {
-    const row = a.assetId ? db.get('SELECT privacy_checked FROM assets WHERE id = ?', a.assetId) : null;
-    return row ? { ...a, privacy_checked: Boolean(row.privacy_checked) } : a;
+    const row = a.assetId ? db.get('SELECT privacy_checked, kind, meta_json FROM assets WHERE id = ?', a.assetId) : null;
+    if (!row) return a;
+    const current = { ...a, privacy_checked: Boolean(row.privacy_checked) };
+    // A screen recording's clean copy now (its sha only, no labels): QC tells a render made before the latest scan.
+    return row.kind === 'screen_recording' ? { ...current, screenCleanSha: parseJson(row.meta_json, {})?.screen?.clean?.sha ?? null } : current;
   });
   return { ...render, assets_json: JSON.stringify(assets) };
 }

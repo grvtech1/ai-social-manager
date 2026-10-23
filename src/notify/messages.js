@@ -5,7 +5,9 @@ import { formatLocal } from '../core/util.js';
 const clip = (s, n) => (s.length <= n ? s : `${s.slice(0, n - 1)}…`);
 
 // Checks you can only judge with links or files in front of you are never acknowledged by phone.
-const NEEDS_PC = new Set(['sources.verified', 'sources.fresh', 'assets.privacy', 'content.links']);
+// privacy.screen_scan: a recording not scanned, or shown unblurred, is looked at on the laptop, not waved through
+// from a phone tap.
+const NEEDS_PC = new Set(['sources.verified', 'sources.fresh', 'assets.privacy', 'content.links', 'privacy.screen_scan']);
 const MAX_PHONE_ITEMS = 4;
 
 /**

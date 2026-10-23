@@ -10,6 +10,7 @@ import { hooksCard, wireHooksCard } from './studio-hooks.js';
 import { openFeedback } from './feedback-box.js';
 import { openAiClips } from './ai-clips.js';
 import { nearbyVideos, SPACING_HOURS, zonedMs } from '../publish-spacing.js';
+import { screenPanel } from './screen-panel.js';
 
 const LOCKED_UI = new Set(['approved', 'scheduled', 'uploading', 'published']);
 // The side of a prayog a script was given (src/learning/experiments-live.js), in his words.
@@ -84,7 +85,7 @@ export async function render(el, [selectedId]) {
         ${d.workflow ? html`<ol class="production-steps" aria-label="Video production progress">${d.workflow.map(s => html`<li data-status="${s.status}" ${s.status === 'current' ? raw('aria-current="step"') : ''}><span>${s.label}</span><small>${s.status === 'complete' ? 'Done' : s.status === 'current' ? 'Current' : 'Next'}</small></li>`)}</ol>` : ''}
         ${d.next ? html`<div class="next-step ${tone}"><div><span class="next-label">${label}</span><p>${d.next.text}</p></div>${d.next.action ? html`<button class="btn-cta" data-next="${d.next.action}" type="button">${NEXT_BUTTON[d.next.action] ?? 'Continue'}</button>` : ''}</div>` : item.state_reason ? html`<p class="muted small">${item.state_reason}</p>` : ''}
         ${showQualityWarn ? html`<details class="quality-warn" data-open="quality"><summary class="quality-warn-summary">AI jaisa lag raha hai — record karne se pehle theek karo (${qualityReport.warnings.length})</summary><ul class="quality-warn-list">${qualityReport.warnings.map((w) => html`<li><span class="quality-warn-line">${w.line}</span><span class="quality-warn-arrow"> → </span><span class="quality-warn-fix">${w.fix}</span></li>`)}</ul></details>` : ''}
-        ${d.privacyPending?.length ? html`<div class="alert warn small"><span>Privacy check: ${d.privacyPending.map((a) => html`<a href="${a.url}" target="_blank" rel="noopener">${a.name}</a> <button class="btn sm" data-priv="${a.id}" type="button">I checked it</button> `)}</span></div>` : ''}
+        ${d.privacyPending?.length ? html`<div class="alert warn small"><div><strong>Privacy check</strong> Still look for names, chats and notifications yourself.${d.privacyPending.map((a) => html`<div class="screen-pending-item"><a href="${a.url}" target="_blank" rel="noopener">${a.name}</a><div data-sp="${a.id}"></div><button class="btn sm" data-priv="${a.id}" type="button">I checked it</button></div>`)}</div></div>` : ''}
         ${r?.status === 'failed' && !urls?.video ? html`<div class="alert danger"><span>Render failed: ${r.error}</span></div>` : ''}
         ${busy ? html`<div class="alert info"><span class="row"><span class="spin" aria-hidden="true"></span><span>Working: ${jobs.filter((j) => ['queued', 'running'].includes(j.status)).map((j) => `${j.type} (${j.status}${j.last_event ? `: ${j.last_event}` : ''})`).join(' · ') || item.state}</span></span><span class="muted small">updates by itself</span></div>` : ''}
         ${jobs.filter((j) => j.status === 'failed' || j.status === 'paused').slice(0, 2).map((j) => html`<div class="alert ${j.status === 'paused' ? 'warn' : 'danger'}"><span>${j.type} ${j.status}: ${j.last_error}</span><a class="btn sm" href="#/operations">Jobs</a></div>`)}
@@ -192,6 +193,10 @@ export async function render(el, [selectedId]) {
         await api('POST', `/api/assets/${b.dataset.priv}/privacy-checked`);
         await refresh();
       }, 'Marked as checked: the quality checks run again now');
+    });
+    // Screen panels: one per privacy-pending asset (next to "I checked it").
+    box.querySelectorAll('[data-sp]').forEach((placeholder) => {
+      screenPanel(placeholder, placeholder.dataset.sp, { onChange: refresh });
     });
     if (pkg) drawTabs(box, d, jobs, refresh);
     clearTimeout(timer);

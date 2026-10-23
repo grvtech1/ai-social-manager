@@ -97,6 +97,14 @@
     "sfx": {
       "enabled": true
     },
+    "screenTutorial": {
+      "privacyBlur": true,
+      "alwaysBlur": [],
+      "idleSpeedUp": true,
+      "idleMaxSpeed": 6,
+      "stabilize": "auto",
+      "followCursor": true
+    },
     "autoZoom": true,
     "coldOpen": "auto",
     "autoPunchIn": false

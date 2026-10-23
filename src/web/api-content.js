@@ -1,6 +1,9 @@
 // Research, topics, calendar, studio (content), review actions, assets and export.
 import fs from 'node:fs';
 import path from 'node:path';
+import { ffmpeg as ffmpegRun } from '../media/ffmpeg.js';
+import { stopCursorTrack, cursorEvents } from '../media/cursor-track.js';
+import { removeScreenDerivatives } from '../media/screen-analyze.js';
 import { paths } from '../config.js';
 import { readJson, ok, streamToFile, mediaUrl, sniffMedia as sniff } from './http.js';
 import { checkScriptQuality } from '../qc/script-quality.js';
@@ -36,9 +39,21 @@ import { takeFramesDir } from '../media/take-frames.js';
 import { syncLedger } from '../learning/ledger.js';
 import { keywordDmView } from '../community/keyword-dm.js';
 
+// The laptop recorder's mouse data is kept only when the recording has the main screen's shape (within this share).
+const CURSOR_ASPECT_TOLERANCE = 0.03;
+
+/** An asset's meta for lists: without the screen scan (its items, keys and file paths are read through /screen). */
+function withoutScreenScan(metaJson) {
+  const meta = parseJson(metaJson, null);
+  if (!meta?.screen) return metaJson;
+  const { screen: _scan, ...rest } = meta;
+  return JSON.stringify(rest);
+}
+
 const ASSET_KINDS = {
   screenshot: { exts: ['.png', '.jpg', '.jpeg'], max: 15e6 },
-  screen_recording: { exts: ['.mp4', '.mov'], max: 250e6 },
+  // .webm: recorded by the browser's screen-recorder (remuxed to mp4 on upload).
+  screen_recording: { exts: ['.mp4', '.mov', '.webm'], max: 250e6 },
   // .webm/.ogg: recorded in the browser (Studio → Record voice).
   audio_narration: { exts: ['.wav', '.mp3', '.m4a', '.webm', '.ogg'], max: 60e6 },
   music: { exts: ['.wav', '.mp3', '.m4a'], max: 60e6 },
@@ -305,7 +320,7 @@ export function registerContent(router, ctx) {
   router.get('/api/assets', (req, res, p, url) => {
     const contentId = url.searchParams.get('content_id');
     const rows = contentId ? db.all('SELECT * FROM assets WHERE content_id = ? OR content_id IS NULL ORDER BY created_at DESC', contentId) : db.all('SELECT * FROM assets ORDER BY created_at DESC LIMIT 200');
-    ok(res, rows.map((a) => ({ ...a, url: mediaUrl(paths.data, a.path), platforms: parseJson(a.platforms_allowed_json, []) })));
+    ok(res, rows.map((a) => ({ ...a, meta_json: withoutScreenScan(a.meta_json), url: mediaUrl(paths.data, a.path), platforms: parseJson(a.platforms_allowed_json, []) })));
   });
   router.post('/api/assets', async (req, res, p, url) => {
     const q = Object.fromEntries(url.searchParams);
@@ -351,18 +366,36 @@ export function registerContent(router, ctx) {
         throw err;
       }
     }
-    if (['screen_recording', 'audio_narration', 'music', 'presenter_video', 'avatar_video', 'take_video', 'ai_video'].includes(q.kind)) {
-      let info;
+    // A screen recording made in the browser (the laptop recorder, or any .webm) has no proper duration and may be
+    // VP8/VP9, which an mp4 cannot hold: it becomes a plain H.264 mp4 here, so every later step can read and seek it.
+    // No sound (a screen recording's sound is never used), and an encoder setting that keeps a long recording small.
+    let savedFile = file;
+    if (q.kind === 'screen_recording' && (ext === '.webm' || q.via === 'recorder')) {
+      const mp4Path = path.join(paths.uploads, `${id}.mp4`);
+      const converting = path.join(paths.uploads, `${id}.converting.mp4`);
       try {
-        info = await probe(file);
+        await ffmpegRun(['-i', file, '-an', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', converting], { timeoutMs: 30 * 60_000 });
+        fs.rmSync(file, { force: true });
+        fs.renameSync(converting, mp4Path);
       } catch {
         fs.rmSync(file, { force: true });
+        fs.rmSync(converting, { force: true });
+        throw invalid('The screen recording could not be converted to mp4');
+      }
+      savedFile = mp4Path;
+    }
+    let probeInfo = null;
+    if (['screen_recording', 'audio_narration', 'music', 'presenter_video', 'avatar_video', 'take_video', 'ai_video'].includes(q.kind)) {
+      try {
+        probeInfo = await probe(savedFile);
+      } catch {
+        fs.rmSync(savedFile, { force: true });
         throw invalid('FFmpeg could not read this media file');
       }
       // Browser recordings (webm) often carry no duration; the render re-checks markers then.
-      const seconds = Number(info?.format?.duration);
+      const seconds = Number(probeInfo?.format?.duration);
       if (markers && Number.isFinite(seconds) && markers.at(-1) >= seconds) {
-        fs.rmSync(file, { force: true });
+        fs.rmSync(savedFile, { force: true });
         throw invalid('Scene markers must fall inside the recording');
       }
     }
@@ -370,7 +403,7 @@ export function registerContent(router, ctx) {
     db.run(
       `INSERT INTO assets (id, kind, path, original_name, sha256, origin, license, attribution, usage_rights, rights_note, platforms_allowed_json, voice_consent, illustrative, privacy_checked, content_id, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
-      id, q.kind, file, name, await sha256File(file), GENERATED.has(q.kind) ? 'generated' : 'user_upload', String(q.license ?? '').slice(0, 200), String(q.attribution ?? '').slice(0, 200), q.usage_rights,
+      id, q.kind, savedFile, name, await sha256File(savedFile), GENERATED.has(q.kind) ? 'generated' : 'user_upload', String(q.license ?? '').slice(0, 200), String(q.attribution ?? '').slice(0, 200), q.usage_rights,
       String(q.rights_note ?? '').slice(0, 300), JSON.stringify(platforms), q.voice_consent === '1' ? 1 : 0, GENERATED.has(q.kind) || q.illustrative === '1' ? 1 : 0, q.content_id || null, nowIso()
     );
     if (markers) db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ markers }), id);
@@ -382,6 +415,26 @@ export function registerContent(router, ctx) {
     if (q.kind === 'ai_video') db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ generator: String(q.generator ?? 'Google Veo 3.1').replace(/[^\w .()+-]/g, '').slice(0, 60) }), id);
     // An avatar clip that speaks with your cloned voice (your AI twin): disclosed as a synthetic voice.
     if (q.kind === 'avatar_video' && q.voice === 'clone') db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ ...(markers ? { markers } : {}), voice: 'clone' }), id);
+    // Screen recording with cursor track: stop the sampler and merge position data into meta_json.screen.cursor.
+    // Only a whole screen of the same shape as the PC's main screen gets it: a window, or another monitor, cannot be
+    // matched to the mouse's screen position, and a wrong zoom is worse than none.
+    if (q.kind === 'screen_recording' && q.track) {
+      const trackResult = stopCursorTrack(q.track);
+      const recStart = Number(q.rec_start);
+      const video = probeInfo?.streams?.find((s) => s.codec_type === 'video');
+      const sameShape = video?.width && video?.height && trackResult?.bounds.w > 0 && trackResult.bounds.h > 0
+        && Math.abs((video.width / video.height) / (trackResult.bounds.w / trackResult.bounds.h) - 1) <= CURSOR_ASPECT_TOLERANCE;
+      if (q.surface === 'monitor' && sameShape && Number.isFinite(recStart)) {
+        const probed = Number(probeInfo?.format?.duration);
+        const events = cursorEvents(trackResult, { recStart, duration: Number.isFinite(probed) && probed > 0 ? probed : 60 });
+        const existing = parseJson(db.get('SELECT meta_json FROM assets WHERE id = ?', id)?.meta_json, {});
+        const merged = { ...existing, screen: { ...existing.screen, cursor: { w: video.width, h: video.height, path: events.path, clicks: events.clicks } } };
+        db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify(merged), id);
+      }
+    }
+    // Scanned in the background right away (private details, loading, a filmed screen): the render that uses it later
+    // finds the work done (docs/SCREEN-TUTORIAL.md).
+    if (q.kind === 'screen_recording') enqueue(db, { type: 'screen.analyze', payload: { assetId: id }, idempotencyKey: `screen:${id}`, allowRepeat: true, maxAttempts: 2 });
     const saved = db.get('SELECT * FROM assets WHERE id = ?', id);
     // A camera clip from the Studio's recorder goes through AI Edit by itself when it can (never from the phone: that
     // sends his recording to Kaggle); any other recording uploaded for a video is used straight away (new version + render).
@@ -426,6 +479,8 @@ export function registerContent(router, ctx) {
     // A take's stills for the Takes tab go with it.
     const stills = a.kind === 'take_video' ? takeFramesDir(a.id) : null;
     if (stills) fs.rmSync(stills, { recursive: true, force: true });
+    // A screen recording's blurred/steadied copies go with it.
+    if (a.kind === 'screen_recording') removeScreenDerivatives(a);
     db.run('DELETE FROM assets WHERE id = ?', id);
     ok(res, { deleted: id });
   });

@@ -10,6 +10,7 @@ import { conflict, MissingRequirementError, notFound } from '../core/errors.js';
 import { nowIso, parseJson } from '../core/util.js';
 import { writeTar } from './tar.js';
 import { presenterMode } from '../content/presenter.js';
+import { ensureScreenAnalysis, screenSourcePath } from '../media/screen-analyze.js';
 
 export const BUNDLE_FORMAT = 1;
 export const BUNDLE_FILE = 'bundle.asmjob'; // not a known archive extension, so Kaggle keeps it as one file
@@ -62,6 +63,10 @@ export function cloudSettings(settings) {
   const defaults = defaultSettings();
   for (const key of NOT_FOR_RENDER) s[key] = defaults[key];
   s.production.voice = { ...s.production.voice, piperExe: '', piperModel: '' };
+  // The always-blur words are private: the cloud gets the already-blurred file, not the phrases.
+  if (s.production.screenTutorial) {
+    s.production.screenTutorial = { ...s.production.screenTutorial, alwaysBlur: [] };
+  }
   return s;
 }
 
@@ -105,7 +110,48 @@ export function metaForCloud(metaJson) {
       ? { madeAt: joined.madeAt, engine: joined.engine, tight: joined.tight, speed: joined.speed, segments: joined.segments, cuts: joined.cuts, lines: (joined.lines ?? []).map(({ id, sceneId, start, end }) => ({ id, sceneId, start, end })) }
       : joined;
   }
+  // (c) Screen meta: keep only the fields the cloud render needs; strip labels, blurs, keep and paths.
+  if (meta.screen) {
+    const sc = meta.screen;
+    // No `opts`: it hashes his always-blur words (a guess could be checked against it). `packed`: scanned on the laptop
+    // just before packing, so the cloud takes it as current.
+    const { v, sha, video, activity, camera, cursor } = sc;
+    // Privacy: keep items but strip label, keys; drop blurs entirely.
+    const privacy = sc.privacy
+      ? {
+          status: sc.privacy.status,
+          frames: sc.privacy.frames,
+          items: (sc.privacy.items ?? []).map(({ id, kind, t0, t1, keep }) => ({ id, kind, t0, t1, keep })),
+        }
+      : sc.privacy;
+    // Clean: if a clean file was packed, mark it as shipped and strip the absolute path.
+    let clean = null;
+    if (sc.clean) {
+      const { file: _file, ...cleanRest } = sc.clean;
+      clean = { ...cleanRest, shipped: true };
+    }
+    meta.screen = { v, sha, packed: true, video, activity, camera, cursor, privacy, clean };
+    // Drop keep (the "not private" choices stay on this PC).
+  }
   return JSON.stringify(meta);
+}
+
+/**
+ * A screen recording as the cloud gets it: scanned first (a valid earlier scan is reused), then its clean copy when
+ * there is one, else the original (nothing found to hide, or the scan failed: QC then asks for his eyes).
+ */
+async function screenForCloud(db, settings, row) {
+  await ensureScreenAnalysis({ db, asset: row, settings });
+  const fresh = db.get('SELECT * FROM assets WHERE id = ?', row.id) ?? row;
+  const file = screenSourcePath(fresh, settings);
+  return { asset: { ...fresh, path: file }, cleanPacked: file !== fresh.path };
+}
+
+/** The cloud copy of a recording's meta when its original was packed: no clean copy is claimed as shipped. */
+function withoutCleanCopy(metaJson) {
+  const meta = parseJson(metaJson, null);
+  if (!meta?.screen?.clean) return metaJson;
+  return JSON.stringify({ ...meta, screen: { ...meta.screen, clean: null } });
 }
 
 /**
@@ -122,15 +168,19 @@ export async function buildCloudBundle({ db, settings, contentIds, dir, batchId 
     if (!item) throw notFound(`Content ${contentId}`);
     const version = item.current_version_id ? db.get('SELECT * FROM content_versions WHERE id = ?', item.current_version_id) : null;
     if (!version) throw conflict(`"${item.title}" has no script to render yet`);
-    const assets = renderAssets(db, settings, contentId, JSON.parse(version.package_json)).map((a) => {
+    const assets = [];
+    for (const row of renderAssets(db, settings, contentId, JSON.parse(version.package_json))) {
+      // A screen recording is scanned here, on this PC, before anything is packed: it ships as its clean copy
+      // (private details blurred, a filmed screen steadied), so what was hidden never leaves the laptop.
+      const { asset: a, cleanPacked } = row.kind === 'screen_recording' ? await screenForCloud(db, settings, row) : { asset: row, cleanPacked: false };
       if (!a.path || !fs.existsSync(a.path)) throw new MissingRequirementError(`The file for "${a.original_name ?? a.id}" is missing on this PC`, 'Upload it again in Studio, then render.');
       const ext = path.extname(a.path).toLowerCase();
       // One copy per file, even when several videos of the batch use it.
       const name = `files/${a.id}${ext}`;
       if (!entries.some((e) => e.name === name)) entries.push({ name, file: a.path });
       // Your original file names stay here; the import puts them back into the render's records.
-      return { ...a, path: name, original_name: `${a.id}${ext}`, meta_json: metaForCloud(a.meta_json) };
-    });
+      assets.push({ ...a, path: name, original_name: `${a.id}${ext}`, meta_json: cleanPacked ? metaForCloud(a.meta_json) : withoutCleanCopy(metaForCloud(a.meta_json)) });
+    }
     jobs.push({ contentId, versionId: version.id, item: itemForCloud(item), version: versionForCloud(version), assets });
   }
 

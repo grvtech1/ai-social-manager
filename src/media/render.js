@@ -46,6 +46,7 @@ import { heardCaptionWords } from '../edit/captions.js';
 import { strayFramesIn } from '../qc/cut-frames.js';
 import { coldOpenDuration, resolveColdOpen } from '../content/cold-open.js';
 import { movingWindowsOf, plannedEvents, punchInTimes, sentenceStarts } from './static-stretch.js';
+import { clickBoxesFor, idleNote, idlePlan, recordingTiming, screenAssets, screenKey, screenSources, screenTimings, withScreenSource, zoomBoxes } from './screen-render.js';
 
 const FPS = 30;
 const LOCKED_STATES = new Set(['approved', 'scheduled', 'uploading', 'published']);
@@ -78,7 +79,7 @@ export function transcriptKey(db, pkg, narrationAsset = null) {
   return null;
 }
 
-function renderSettings(settings, narrationAsset, pkg = null, transcript = null) {
+function renderSettings(settings, narrationAsset, pkg = null, transcript = null, screen = null) {
   const p = settings.production;
   const mode = pkg ? presenterMode(pkg) : 'none';
   const voice = CLIP_VOICE.has(mode)
@@ -104,6 +105,8 @@ function renderSettings(settings, narrationAsset, pkg = null, transcript = null)
     captions: p.captions,
     // Only present when off, so existing renders keep their fingerprints.
     ...(p.autoZoom === false ? { autoZoom: false } : {}),
+    // Only present when the video shows a screen recording: each one's clean copy and the switches that edit it.
+    ...(screen ? { screenTutorial: screen } : {}),
     ...(transcript ? { transcript } : {}),
     // Only present when a point shows a real web page, so other renders keep their fingerprints.
     ...(pkg?.scenes?.some((s) => s.broll?.kind === 'page') ? { pageBroll: PAGE_MOTION_VERSION } : {}),
@@ -305,8 +308,8 @@ async function encodeScene({ dir, index, steps, duration, settings, asset, video
     const { x, y, w, h } = videoRect;
     const ew = w - (w % 2);
     const eh = h - (h % 2);
-    const start = recording?.clipStart ?? 0;
-    const speed = recording?.factor ?? 1;
+    // Its part of the file, at one speed or through its time map (loading sped through, the action at 1×).
+    const timing = recordingTiming(recording);
     // The recording fitted in its area on a blurred, darker copy of itself (no empty bars), and,
     // when it has moments of action, zoomed in on each (auto-zoom), on a 2× canvas for detail.
     const views = recording?.zoom ?? [];
@@ -325,7 +328,7 @@ async function encodeScene({ dir, index, steps, duration, settings, asset, video
     const zoomGraph = zoom ? `,${zoomFilter(views, { pw, ph, ox, oy, fw, fh, ow: ew, oh: eh, fps: FPS })}` : '';
     await ffmpeg(
       ['-loop', '1', '-framerate', String(FPS), '-t', duration.toFixed(3), '-i', steps[0].file, '-i', asset.path,
-        '-filter_complex', `[1:v]trim=start=${start.toFixed(3)},setpts=(PTS-STARTPTS)/${speed.toFixed(4)},fps=${FPS},setsar=1,${canvasGraph}${zoomGraph},setsar=1,tpad=stop_mode=clone:stop_duration=${duration.toFixed(3)}[r];[0:v][r]overlay=${x}:${y}:shortest=1,format=yuv420p[v]`,
+        '-filter_complex', `[1:v]${timing},fps=${FPS},setsar=1,${canvasGraph}${zoomGraph},setsar=1,tpad=stop_mode=clone:stop_duration=${duration.toFixed(3)}[r];[0:v][r]overlay=${x}:${y}:shortest=1,format=yuv420p[v]`,
         '-map', '[v]', ...common],
       { cwd: dir, timeoutMs: 20 * 60_000, signal }
     );
@@ -341,14 +344,20 @@ async function encodeScene({ dir, index, steps, duration, settings, asset, video
   return out;
 }
 
-/** Fit a screen recording to its scene: speed up (≤3×), extend the scene, or trim. */
-async function planRecording(asset, visual, sceneDuration) {
+/**
+ * Fit a screen recording to its scene: speed up (≤3×), extend the scene, or trim. Speeding up goes through its
+ * loading and waiting first (`activity`: the scan's still / spinner / action stretches, up to `idleMax`×), so the
+ * action keeps its real speed; one speed for the whole part when there is nothing to compress.
+ */
+async function planRecording(asset, visual, sceneDuration, { activity = null, idleMax = 0 } = {}) {
   const total = await durationOf(asset.path);
   const clipStart = Math.min(Math.max(0, Number(visual.clipStart ?? 0)), Math.max(0, total - 0.5));
   const available = Math.max(0.5, total - clipStart);
   const fit = visual.fit ?? 'speed';
   if (fit === 'extend') return { clipStart, factor: 1, duration: Math.max(sceneDuration, Math.min(available, sceneDuration + 25)), cut: available > sceneDuration + 25 };
   if (fit === 'trim' || available <= sceneDuration) return { clipStart, factor: 1, duration: sceneDuration, cut: available > sceneDuration };
+  const idle = idlePlan({ clipStart, available, duration: sceneDuration, activity, idleMax, activeMax: MAX_SPEEDUP });
+  if (idle) return idle;
   const factor = Math.min(MAX_SPEEDUP, available / sceneDuration);
   return { clipStart, factor, duration: sceneDuration, cut: available / factor > sceneDuration + 0.05, speedUp: factor };
 }
@@ -358,16 +367,20 @@ async function planRecording(asset, visual, sceneDuration) {
  * (for a recording shown in an area of `rect` size). An improvement only: on any failure the
  * recording is shown whole.
  */
-async function zoomForRecording(asset, plan, rect) {
+async function zoomForRecording(asset, plan, rect, { cursor = null } = {}) {
   try {
     const { iw: vw, ih: vh } = await displaySize(asset.path);
     // Made for this frame's shape: shown whole, as framed.
     if (isFramedFor(vw, vh, rect)) return {};
     // A phone recording: while typing, the keys flicker; the text appearing above them is the action.
     const phone = vh > vw * 1.3;
-    const boxes = await changeBoxes(asset.path, { start: plan.clipStart, seconds: plan.duration * plan.factor, preferAbove: phone ? KEYBOARD_TOP : null });
+    const span = plan.sourceSpan ?? plan.duration * plan.factor;
+    const changes = await changeBoxes(asset.path, { start: plan.clipStart, seconds: span, preferAbove: phone ? KEYBOARD_TOP : null });
+    // A laptop recording made in the app knows where he clicked: the zoom goes there first (screen-render.js).
+    const boxes = zoomBoxes(changes, clickBoxesFor(cursor, { clipStart: plan.clipStart, span }), plan);
     const scale = Math.min(rect.w / vw, rect.h / vh);
-    const views = zoomPlan(boxes, { duration: plan.duration, speed: plan.factor, fit: { x: (vw * scale) / rect.w, y: (vh * scale) / rect.h } });
+    // Box times are already on the edited clock when the part has a time map.
+    const views = zoomPlan(boxes, { duration: plan.duration, speed: plan.timeMap ? 1 : plan.factor, fit: { x: (vw * scale) / rect.w, y: (vh * scale) / rect.h } });
     return { vw, vh, zoom: views };
   } catch {
     return {};
@@ -780,7 +793,8 @@ export function canReuseRender(db, settings, contentId) {
   const version = currentVersion(db, contentId);
   if (!version) return false;
   const narrationAsset = db.get("SELECT * FROM assets WHERE content_id = ? AND kind = 'audio_narration' ORDER BY created_at DESC LIMIT 1", contentId);
-  const fingerprint = sha256(canonicalJson(renderFingerprintInput(version.package, renderSettings(settings, narrationAsset, version.package, transcriptKey(db, version.package)))));
+  const screen = screenKey(screenAssets(version.package.scenes.map((s) => clipSourceFor(db, s).asset)), settings);
+  const fingerprint = sha256(canonicalJson(renderFingerprintInput(version.package, renderSettings(settings, narrationAsset, version.package, transcriptKey(db, version.package), screen))));
   const prior = db.get("SELECT video_path FROM renders WHERE content_id = ? AND fingerprint = ? AND status = 'succeeded' ORDER BY created_at DESC LIMIT 1", contentId, fingerprint);
   return Boolean(prior?.video_path && fs.existsSync(prior.video_path));
 }
@@ -864,11 +878,17 @@ const COLD_OPEN_END_MARGIN = 1;
  * Where in its file the cold open's clip starts (seconds): a stock clip from its start; your screen recording at the
  * end of the part this video's edit already shows of it (`plan`: planRecording's fit), where the result is. Never
  * from a part the edit cut away, which no one has seen in a render.
+ * With a time map (loading sped through) and the scan's `activity` (file seconds), the clip ends where the last
+ * action in that part ends: a recording that closes on a spinner opens on the result, not on the spinner.
  */
-export function coldOpenFrom(kind, plan, duration) {
+export function coldOpenFrom(kind, plan, duration, activity = null) {
   if (kind !== 'recording' || !plan) return 0;
   const shownEnd = plan.clipStart + plan.duration * plan.factor;
-  return Math.round(Math.max(plan.clipStart, shownEnd - COLD_OPEN_END_MARGIN - duration) * 1000) / 1000;
+  const lastAction = plan.timeMap && activity?.length
+    ? activity.filter(([a, b, k]) => k === 'active' && b > plan.clipStart && b <= shownEnd - COLD_OPEN_END_MARGIN).at(-1)?.[1] ?? null
+    : null;
+  const end = lastAction ?? shownEnd - COLD_OPEN_END_MARGIN;
+  return Math.round(Math.max(plan.clipStart, end - duration) * 1000) / 1000;
 }
 
 /** A face-first video's moving footage: its split windows (a clip plays in the clip half) and video overlays. */
@@ -937,16 +957,23 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
   const face = layout === 'face' || mixed;
   const split = layout === 'split';
   const perScene = face ? sceneLayouts(db, settings, pkg) : [];
+  // Screen tutorial mode: each screen recording is scanned before anything reads it (private details blurred, a
+  // filmed screen steadied), and every read below takes that clean copy (docs/SCREEN-TUTORIAL.md).
+  const sceneAssets = () => pkg.scenes.map((s) => clipSourceFor(db, s).asset);
+  const screens = await screenSources(db, screenAssets(sceneAssets()), { settings, log, signal: jobSignal() });
+  const sourceOf = (scene) => withScreenSource(clipSourceFor(db, scene), screens);
+  const screenSettings = settings.production.screenTutorial ?? {};
   if (mixed) log(`face-first with split points for demos: point${perScene.filter((l) => l === 'split').length > 1 ? 's' : ''} ${perScene.map((l, i) => (l === 'split' ? i + 1 : null)).filter(Boolean).join(', ')} show ${splitOrderOf(settings, pkg) === 'clipTop' ? 'the demo on top and you below' : 'you on top and the demo below'}`);
   // Cold open: a real (non-AI) clip fills the clip half during the first 1–3 seconds of the hook.
   const coldOpenResolved = face ? resolveColdOpen(pkg, settings) : null;
   const coldOpenScene = coldOpenResolved ? pkg.scenes.find((s) => s.id === coldOpenResolved.sceneId) : null;
-  const coldOpenSrc = coldOpenScene ? clipSourceFor(db, coldOpenScene) : null;
+  const coldOpenSrc = coldOpenScene ? sourceOf(coldOpenScene) : null;
   // Only moving footage whose file is here, of the kind the point says (an AI clip labelled stock in a hand-made
   // package never opens a video untagged): anything else would leave the clip half black.
   const coldOpenActive = Boolean(coldOpenSrc && COLD_OPEN_FILES[coldOpenSrc.kind] === coldOpenSrc.asset?.kind && coldOpenSrc.asset.path && fs.existsSync(coldOpenSrc.asset.path));
   if (coldOpenResolved && !coldOpenActive) log('cold open: skipped, the chosen point has no clip file here (a stock clip or your screen recording)', null, 'warn');
-  const fingerprint = sha256(canonicalJson(renderFingerprintInput(pkg, renderSettings(settings, narrationAsset, pkg, transcriptKey(db, pkg, narrationAsset)))));
+  // The rows are read again here: the scan above may have just made a clean copy.
+  const fingerprint = sha256(canonicalJson(renderFingerprintInput(pkg, renderSettings(settings, narrationAsset, pkg, transcriptKey(db, pkg, narrationAsset), screenKey(screenAssets(sceneAssets()), settings)))));
 
   if (!force && !preview) {
     const reused = reuseRender(db, { contentId, versionId: version.id, fingerprint });
@@ -1051,14 +1078,22 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     // so durations must be final before audio is mixed and the total is known.
     const recordingPlans = {};
     const recordingNotes = [];
+    // Seconds of loading and waiting each screen recording skipped through (QC's privacy.screen_scan line shows it).
+    const idleSaved = {};
+    const idleMax = screenSettings.idleSpeedUp ? screenSettings.idleMaxSpeed : 0;
     for (const [i, scene] of pkg.scenes.entries()) {
-      const src = clipSourceFor(db, scene);
+      const src = sourceOf(scene);
       if (src.asset?.kind !== 'screen_recording') continue;
       const wanted = scene.visual.type === 'media' ? scene.visual : { fit: 'speed' };
       const visual = audio.mode === 'upload' && wanted.fit === 'extend' ? { ...wanted, fit: 'speed' } : wanted;
-      const plan = await planRecording(src.asset, visual, audio.durations[i]);
+      const plan = await planRecording(src.asset, visual, audio.durations[i], { activity: screens.get(src.asset.id)?.meta?.activity ?? null, idleMax });
       recordingPlans[i] = plan;
       audio = { ...audio, durations: audio.durations.map((d, k) => (k === i ? plan.duration : d)) };
+      const idle = idleNote(plan, idleMax);
+      if (idle) {
+        recordingNotes.push({ sceneId: scene.id, note: idle });
+        idleSaved[src.asset.id] = (idleSaved[src.asset.id] ?? 0) + plan.idleSaved;
+      }
       if (plan.speedUp) recordingNotes.push({ sceneId: scene.id, note: `recording sped up ${plan.speedUp.toFixed(1)}×` });
       if (plan.cut) recordingNotes.push({ sceneId: scene.id, note: 'recording is longer than its scene and was cut — trim it, choose "extend", or set a start time' });
     }
@@ -1091,7 +1126,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     const timings = [];
     const tScenes = Date.now();
     for (const [i, scene] of pkg.scenes.entries()) {
-      const src = clipSourceFor(db, scene);
+      const src = sourceOf(scene);
       if (src.asset) usedAssets.push(assetUse(src.asset));
       const duration = audio.durations[i];
       // A split point of a face-first video: its clip half is encoded like a split video's, and
@@ -1267,8 +1302,9 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
           steps.push({ file, start });
         }
         // A screen recording zooms in on each moment of action (a tap, a menu, typing).
+        const cursor = screenSettings.followCursor ? screens.get(asset?.id)?.meta?.cursor ?? null : null;
         const zoomed = asset?.kind === 'screen_recording' && full.videoRect && recordingPlans[i] && settings.production.autoZoom !== false
-          ? { ...recordingPlans[i], ...(await zoomForRecording(asset, recordingPlans[i], full.videoRect)) } : recordingPlans[i];
+          ? { ...recordingPlans[i], ...(await zoomForRecording(asset, recordingPlans[i], full.videoRect, { cursor })) } : recordingPlans[i];
         if (zoomed?.zoom?.length > 1 || zoomed?.zoom?.[0]?.z > 1) log(`point ${i + 1}: your screen recording zooms in on ${zoomed.zoom.filter((v) => v.z > 1).length} moment(s) of action`);
         encodes.push({ dir, index: i, steps, duration, settings, asset, videoRect: full.videoRect, recording: zoomed, canvas: splitHere ? splitF.canvas : canvas, prefix: sceneSplit ? 'clip' : 'seg' });
       }
@@ -1295,7 +1331,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     // The cold open's clip: a stock clip from its start, your screen recording from the end of the part its point
     // shows (where the result is).
     const coldOpenPlan = coldOpenTimings ? recordingPlans[pkg.scenes.findIndex((s) => s.id === coldOpenTimings.sceneId)] : null;
-    const coldOpenClip = (src, duration, clipF, signal) => stage('cold open clip', { dir, index: 'co', asset: src.asset, duration, frame: clipF, tag: null, fit: false, from: coldOpenFrom(src.kind, coldOpenPlan, duration) }, encodeStockClip, 'clip_co.mp4', { signal, log });
+    const coldOpenClip = (src, duration, clipF, signal) => stage('cold open clip', { dir, index: 'co', asset: src.asset, duration, frame: clipF, tag: null, fit: false, from: coldOpenFrom(src.kind, coldOpenPlan, duration, screens.get(src.asset?.id)?.meta?.activity) }, encodeStockClip, 'clip_co.mp4', { signal, log });
     const encodeOne = (e, sig) => safely(() => {
       if (e.ready) return Promise.resolve(e.ready);
       if (e.coldOpen) return coldOpenClip(e.src, e.duration, clipFrame, sig);
@@ -1589,6 +1625,8 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         visualEvents: [...new Set([...plannedEvents({ scenes: timings, cutTimes: audio.cutTimes ?? [], overlays: faceOverlays, windows: splitWindows }), ...autoPunch])].sort((a, b) => a - b),
         movingWindows: face ? faceMoving(splitWindows, faceOverlays) : movingWindowsOf({ scenes: timings }),
         ...(autoPunch.length ? { autoPunchIns: autoPunch } : {}),
+        // Each screen recording's scan: what was blurred, steadied and sped through (QC's privacy.screen_scan).
+        ...(screens.size ? { screen: screenTimings(screens, idleSaved) } : {}),
         // Which retention features this video had (Bundle 2), so its numbers are read against them honestly.
         retention: { captionWords: settings.production.captions.maxWordsPerChunk, popScale: Boolean(settings.production.captions.popScale), coldOpen: Boolean(coldOpenTimings), openingHit: hitTimes.length > 0, autoPunchIns: autoPunch.length },
         presenter: withPresenter ? { mode, assetId: presenterAsset.id, ...(facePlace ? { pushedDownPx: measuredFaceY !== null || lifted ? 0 : facePlace.shift } : {}), ...(measuredFaceY !== null ? { faceY: Math.round(measuredFaceY * 1000) / 1000 } : {}), ...(shape ? { headTopY: Math.round(shape.headTop * 1920) } : {}), ...(mode === 'camera' ? { background: studioUsed ? 'studio' : 'original' } : {}) } : null,

@@ -307,3 +307,18 @@
 /* Cold open row (Layout & media modal) */
 .co-select-row { display: flex; align-items: center; gap: 10px; margin: 4px 0 8px; }
 .co-select-row select { flex: 1; min-width: 0; }
+
+/* ---------- Screen tutorial panel ---------- */
+.screen-panel { margin: 8px 0 4px; }
+.screen-panel-status { margin: 0 0 6px; font-size: var(--text-sm); font-weight: 600; }
+.screen-panel-scanning { color: var(--series); }
+.screen-panel-items { list-style: none; padding: 0; margin: 0 0 8px; display: flex; flex-direction: column; gap: 4px; }
+.screen-panel-item { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; padding: 5px 8px; border-radius: var(--radius-sm); background: var(--surface-2); font-size: var(--text-sm); }
+.screen-panel-kind { font-weight: 700; min-width: 80px; }
+.screen-panel-label { font-family: monospace; font-size: 0.82em; color: var(--text-2); flex: 1; min-width: 120px; overflow-wrap: anywhere; }
+.screen-panel-time { white-space: nowrap; }
+.screen-panel-actions { margin: 6px 0 4px; gap: 6px; }
+.screen-panel-remind { margin: 6px 0 0; }
+/* Privacy-pending entry: link + panel + "I checked it" button stacked */
+.screen-pending-item { margin: 6px 0 0; display: flex; flex-direction: column; gap: 4px; }
+.screen-pending-item > a { font-weight: 600; }

@@ -88,6 +88,16 @@ export const settingsSchema = z.object({
     cleanup: z.object({ enabled: z.boolean() }),
     // A soft whoosh as each card or cutaway comes in (generated here, so no licence is needed).
     sfx: z.object({ enabled: z.boolean() }),
+    // Screen tutorial mode: blur private details, speed through loading/waiting, steady phone footage.
+    screenTutorial: z.object({
+      privacyBlur: z.boolean(),
+      // Each entry: 2–60 characters, trimmed. Stored as the hash only in analysis; never sent to the cloud.
+      alwaysBlur: z.array(z.string().trim().min(2).max(60)).max(20),
+      idleSpeedUp: z.boolean(),
+      idleMaxSpeed: z.number().int().min(2).max(8),
+      stabilize: z.enum(['auto', 'off']),
+      followCursor: z.boolean(),
+    }),
     // Screen recordings zoom in on each moment of action (a tap, a menu, typing).
     autoZoom: z.boolean().default(true),
     // Cold open: show the video's strongest real visual at t = 0 before the face cut.
