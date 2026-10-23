@@ -5,6 +5,58 @@ The picture tour of the app is in the [README](README.md).
 
 ---
 
+## 24 Oct: Screen tutorial mode (Bundle 2, wave C): private details blurred, loading sped through, a filmed screen steadied, the zoom follows his mouse
+
+Why: screen recordings went out exactly as recorded. The ChatGPT Plus video (20 Oct) needed a hand-made script to
+blur his account name, keep a checkout link out of the crop, speed through loading and steady a phone filming the
+laptop. Design and limits: docs/SCREEN-TUTORIAL.md. [b49c955]
+
+**Added**
+- **Private details are blurred**, on this PC only.
+  - Windows OCR reads each screen recording about every half second. It reads a frame only when the screen changed,
+    and every 3 s anyway.
+  - It finds emails, phone numbers, OTPs, cards, Aadhaar/PAN, UPI IDs (real UPI handles), bank numbers, API keys and
+    tokens, secret links, chat-history lists and his own "Always blur" words (Setup → Production → Screen tutorial).
+  - They are hidden by a frosted blur for as long as they are on screen. The frame is shrunk 40× under the blur, so no
+    letter survives.
+  - The render plays this clean copy. The cloud gets only the clean copy, with no labels and no always-blur words.
+  - Only masked labels are stored (`g•••@gmail.com`), never what was read.
+- **Studio → each screen recording has a Screen check panel:**
+  - what was blurred, with "Not private" / "Blur it again" for each
+  - "See the blurred version" and "Scan again"
+- **QC `privacy.screen_scan`** (Privacy): what was blurred, by kind.
+  - It warns when a recording was not scanned (or Windows OCR is missing), when blur is off with details found, or
+    when the scan changed after the render.
+  - It never passes privacy for him: `privacy.media` still waits for his "I checked it".
+- **Loading and waiting are sped through.** A recording longer than its point compresses its still and spinner
+  stretches first (up to 6×, Setup). The action keeps its real speed. A cold open ends on the last action, not on a
+  closing spinner.
+- **A phone filming the laptop is steadied** (vidstab, two passes) when the scan sees camera footage. A screen capture
+  is never touched.
+- **Record laptop screen** (Studio → upload, laptop only).
+  - The browser records the screen while the PC notes the mouse position and clicks. Only the mouse is read, never the
+    keyboard.
+  - On a whole-screen recording the zoom goes to each click, a moment before it.
+  - Browser recordings become a plain mp4 on upload.
+
+**Measured on real footage** (the ChatGPT Plus phone-filmed screen, 79 s):
+- The scan read 158 frames and blurred what it found. It took about 7 minutes with steadying.
+- The address bar's checkout link was too small and blurry for OCR on filmed footage. His look stays required.
+  Recording the laptop screen in the app gives sharp text.
+
+**Fixed while building** (code review, security review, real footage)
+- The scan step that reads frames had been left as a stub that always reported "nothing found". It now really reads
+  them, with a test that runs the real detector.
+- A line with anything private is blurred whole. A blur covers the whole time between two frames read.
+- "Not private" frees one value only. Masks show less (Aadhaar's last 4, never an email's domain, never his words).
+- A scan made before a settings change plays its last blurred copy, never the original, and QC says "scan again".
+- Item ids now match the "Not private" route.
+- The time map honours a point's start time.
+- The scan no longer drops the recorder's mouse data.
+- delogo streaks were replaced by the frosted blur.
+
+---
+
 ## 23 Oct: Retention editing, wave A: the first 3 seconds, captions that pop, still-stretch checks
 
 Why: his 8 Reels (17–21 Oct) lost 54–82% of viewers in the first 3 seconds. The opening that showed the result kept
