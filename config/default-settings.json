@@ -274,6 +274,8 @@
       "autoOnPublish": false,
       "defaultMessage": "Ye raha \"{title}\" wala link 👇\n{link}",
       "defaultEveryComment": true,
+      "followAsk": true,
+      "followLine": "Aisi aur AI tricks ke liye follow kar lo 🙏",
       "captionCta": "Comment karo, link DM mein bhejunga 📩"
     }
   },

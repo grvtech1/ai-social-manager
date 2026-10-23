@@ -160,7 +160,9 @@ checks them.
 **How a DM goes.** A message with text and exactly one link is sent as a button template (the text, then a
 "Link kholo 🔗" button), because a link inside a message request is not clickable until the viewer accepts it; a
 link alone, several links or a text over 640 characters go as plain text, and if Instagram refuses the button the
-same text goes at once. Code 1 ("An unknown error") on a DM may mean it arrived: that comment is marked *uncertain*
+same text goes at once. With the follow ask on (Setup → Advanced, default on) the button DM also carries a
+"Follow karo 🙏" button to the connected account's profile and the follow line under the text; it never holds the
+link back (Meta's spam standard forbids requiring a follow for content). Code 1 ("An unknown error") on a DM may mean it arrived: that comment is marked *uncertain*
 and never retried, the run goes on, and three in a row hold the rule. A "try later" answer is reported (job result,
 log, Community card) and the comment is tried in the next run.
 

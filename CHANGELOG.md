@@ -11,6 +11,10 @@ The picture tour of the app is in the [README](README.md).
 - **The link goes as a button:** a DM with text and one link is sent as that text with a **"Link kholo 🔗"** button
   under it, because a link inside a message request is not clickable until the viewer accepts the request. If
   Instagram refuses the button, the same DM goes at once as plain text. [6322c6c]
+- **Asks to follow, never requires it:** the same DM also carries a **"Follow karo 🙏"** button to his profile (the
+  connected Instagram account) and the line "Aisi aur AI tricks ke liye follow kar lo 🙏" (Setup → Advanced: on/off
+  and the line). Holding the link back until someone follows would break Meta's spam standard, so the link is
+  always in the same DM.
 
 **Fixed**
 - **Code 1 never blocks the queue:** Instagram answered "An unknown error" (code 1) to one comment's DM on every

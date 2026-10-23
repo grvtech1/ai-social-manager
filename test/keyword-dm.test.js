@@ -328,7 +328,7 @@ test('runKeywordDms: sends a DM for a matching comment with correct headers', as
     assert.equal(msgCall.headers.authorization, 'Bearer testtoken');
     assert.equal(msgCall.body?.recipient?.comment_id, 'cmt1');
     // A text with one link goes as a button (a link in a message request is not clickable).
-    assert.equal(msgCall.body?.message?.attachment?.payload?.text, 'Here is the link!');
+    assert.match(msgCall.body?.message?.attachment?.payload?.text ?? '', /^Here is the link!/);
     assert.equal(msgCall.body?.message?.attachment?.payload?.buttons?.[0]?.url, 'https://example.com');
     // Row should be marked sent
     const rows = db.all("SELECT * FROM keyword_dm_sends WHERE status = 'sent'");
@@ -1914,7 +1914,7 @@ test('runKeywordDms: Instagram refusing the button gets the same DM as plain tex
     : jsonReply(res, { message_id: 'm2' })));
   assert.equal(result.sent, 1);
   assert.equal(bodies.length, 2);
-  assert.equal(bodies[1].message.text, 'Ye raha link 👇\nhttps://chatgpt.com/?a=1');
+  assert.ok(bodies[1].message.text.startsWith('Ye raha link 👇\nhttps://chatgpt.com/?a=1'), 'the same DM as plain text (with the follow line when it is on)');
 });
 
 test('runKeywordDms: code 1 on the button is not followed by a text copy (it may have arrived)', async () => {
@@ -1922,4 +1922,48 @@ test('runKeywordDms: code 1 on the button is not followed by a text copy (it may
   assert.equal(result.sent, 0);
   assert.equal(bodies.length, 1);
   assert.match(row.reason, /^uncertain/);
+});
+
+// ---- the follow ask (his call, 22 Oct: ask to follow, never require it — Meta's spam standard) ----
+
+test('dmMessage: the follow ask adds a Follow button to his profile and its line under the text', async () => {
+  const { dmMessage } = await import('../src/community/keyword-dm.js');
+  const follow = { profileUrl: 'https://www.instagram.com/aipop_up/', line: 'Aisi aur AI tricks ke liye follow kar lo 🙏' };
+  const m = dmMessage('Ye raha link 👇\nhttps://chatgpt.com/?a=1', follow);
+  assert.equal(m.message.attachment.payload.text, 'Ye raha link 👇\n\nAisi aur AI tricks ke liye follow kar lo 🙏');
+  assert.deepEqual(m.message.attachment.payload.buttons.map((b) => [b.title, b.url]), [
+    ['Link kholo 🔗', 'https://chatgpt.com/?a=1'], ['Follow karo 🙏', 'https://www.instagram.com/aipop_up/'],
+  ]);
+  const long = dmMessage(`${'x'.repeat(620)} https://a.com`, follow);
+  assert.equal(long.message.attachment.payload.text, 'x'.repeat(620), 'no room for the line: the buttons stay');
+  assert.equal(long.message.attachment.payload.buttons.length, 2);
+});
+
+test('runKeywordDms: the DM asks to follow the connected account; off in Setup it does not', async () => {
+  const sendWith = async (keywordDm) => {
+    const bodies = [];
+    const { server, base } = await mockGraph((call, res) => {
+      if (call.path.endsWith('/comments')) return jsonReply(res, { data: [{ id: 'c-follow', text: 'plus', username: 'viewer', timestamp: ago(60), from: { id: '95' } }] });
+      if (call.path.endsWith('/messages')) { bodies.push(call.body); return jsonReply(res, { message_id: 'mf' }); }
+      jsonReply(res, {}, 404);
+    });
+    process.env.ASM_TEST_IG_GRAPH = base;
+    const db = freshDb(`dm-follow-${keywordDm.followAsk}`);
+    try {
+      const { runKeywordDms, saveKeywordRule } = await import('../src/community/keyword-dm.js');
+      const settings = settingsFor(db, { community: { keywordDm: { enabled: true, ...keywordDm } } });
+      connectInstagram(db, { username: 'aipop_up' });
+      const { contentId } = seedContentAndPost(db);
+      saveKeywordRule(db, { contentId, keywords: [], everyComment: true, message: 'Ye raha link 👇\nhttps://chatgpt.com/?a=1', enabled: true });
+      const secrets = { getJson: async () => ({ access_token: 'tok', expires_at: Date.now() + 86400000 }) };
+      await runKeywordDms({ db, settings, secrets, wait: async () => {} });
+      return bodies[0].message.attachment.payload;
+    } finally { db.close(); server.close(); delete process.env.ASM_TEST_IG_GRAPH; }
+  };
+  const on = await sendWith({});
+  assert.equal(on.buttons[1].url, 'https://www.instagram.com/aipop_up/');
+  assert.match(on.text, /follow kar lo/);
+  const off = await sendWith({ followAsk: false });
+  assert.equal(off.buttons.length, 1);
+  assert.doesNotMatch(off.text, /follow kar lo/);
 });

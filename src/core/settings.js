@@ -224,6 +224,9 @@ export const settingsSchema = z.object({
       defaultMessage: z.string().min(2).max(900),
       // Default every-comment mode for new rules created via the Studio offer card.
       defaultEveryComment: z.boolean(),
+      // The follow ask in each DM with a link: a "Follow karo" button to his profile and this line (asks, never requires).
+      followAsk: z.boolean(),
+      followLine: z.string().max(150),
       // Line appended to the IG caption when a DM offer is saved (empty = disabled).
       captionCta: z.string().max(150),
     }),

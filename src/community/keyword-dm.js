@@ -304,19 +304,36 @@ const DAY_MS = 86400_000;
 // DM's one link goes as a button under the text (Instagram's button template: text up to 640 characters).
 const DM_LINK = /https?:\/\/[^\s<>"]+/g;
 export const LINK_BUTTON_TITLE = 'Link kholo 🔗';
+export const FOLLOW_BUTTON_TITLE = 'Follow karo 🙏';
 const BUTTON_TEXT_MAX = 640;
+const IG_HANDLE = /^[A-Za-z0-9._]{1,30}$/;
+
+/**
+ * The follow ask for the connected account (his call, 22 Oct): a "Follow karo" button to his profile and a line under
+ * the text. It asks, never requires: Meta's spam standard forbids gating content behind a follow, so the link is always
+ * in the same DM. Null when it is off in Setup or the handle is not a plain Instagram username.
+ */
+export function followAsk(kdm, handle) {
+  if (kdm?.followAsk === false || !IG_HANDLE.test(String(handle ?? ''))) return null;
+  return { profileUrl: `https://www.instagram.com/${handle}/`, line: String(kdm?.followLine ?? '').trim() };
+}
 
 /** The private reply for `text`: { button: true, message: button template } when it holds exactly one link and other
- * words, else { button: false, message: { text } } exactly as written. */
-export function dmMessage(text) {
+ * words (plus the follow button and line when `follow` is given), else { button: false, message: { text } } as written. */
+export function dmMessage(text, follow = null) {
   const s = String(text ?? '');
   const links = s.match(DM_LINK) ?? [];
   const rest = s.replace(DM_LINK, '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
   if (links.length !== 1 || !rest || rest.length > BUTTON_TEXT_MAX) return { button: false, message: { text: s } };
   const url = links[0].replace(/[.,!?;:)\]]+$/, ''); // "…#pricing." ends a sentence, not the link
+  const withLine = follow?.line ? `${rest}\n\n${follow.line}` : rest;
+  const buttons = [
+    { type: 'web_url', url, title: LINK_BUTTON_TITLE },
+    ...(follow ? [{ type: 'web_url', url: follow.profileUrl, title: FOLLOW_BUTTON_TITLE }] : []),
+  ];
   return {
     button: true,
-    message: { attachment: { type: 'template', payload: { template_type: 'button', text: rest, buttons: [{ type: 'web_url', url, title: LINK_BUTTON_TITLE }] } } },
+    message: { attachment: { type: 'template', payload: { template_type: 'button', text: withLine.length <= BUTTON_TEXT_MAX ? withLine : rest, buttons } } },
   };
 }
 
@@ -381,6 +398,7 @@ export async function runKeywordDms({ db, secrets, settings, log = () => {}, now
     version: settings.publishing?.instagram?.graphVersion ?? 'v26.0',
     accountId: account.account_id,
     accountName: account.account_name,
+    follow: followAsk(kdm, account.account_name),
     limits: { perRun: kdm.maxPerRun ?? 15, perHour: kdm.maxPerHour ?? 100, perDay: kdm.maxPerDay ?? 300, gapMs: Math.max(1, kdm.gapSeconds ?? 3) * 1000 },
     hourAgo: new Date(now.getTime() - 3600_000).toISOString(),
     dayAgo: new Date(now.getTime() - DAY_MS).toISOString(),
@@ -593,13 +611,13 @@ async function sendDm(run, rule, post, c, live) {
  */
 async function privateReply(run, c, text) {
   const send = (message) => instagramPrivateReply({ token: run.token, version: run.version, userId: run.accountId, commentId: c.remoteId, message });
-  const { button, message } = dmMessage(text);
+  const { button, message } = dmMessage(text, run.follow);
   try {
     return await send(message);
   } catch (err) {
     if (!button || err.retryable || isAccountError(err) || err.details?.graphCode === 1) throw err;
     run.log(`keyword-dm: Instagram refused the link button (${truncate(err.message, 120)}); sent as plain text`, null, 'warn');
-    return send({ text });
+    return send({ text: run.follow?.line ? `${text}\n\n${run.follow.line}` : text });
   }
 }
 

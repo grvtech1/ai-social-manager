@@ -74,6 +74,8 @@ const SECTIONS = {
     ['community.keywordDm.defaultMessage', 'Comment → DM: default DM message ({title} and {link} are replaced when you save an offer)', 'textarea', 'Use {title} for the video title and {link} for the offer link'],
     ['community.keywordDm.defaultEveryComment', 'Comment → DM: every comment triggers the DM (not just keyword comments) when using the offer card', 'checkbox'],
     ['community.keywordDm.captionCta', 'Comment → DM: line added to the Instagram caption when an offer is saved (empty = off)', 'text', 'Max 150 characters; appears just before the hashtag block'],
+    ['community.keywordDm.followAsk', 'Comment → DM: ask to follow — a "Follow karo 🙏" button to your profile under the link (asks, never requires: the link is always in the same DM)', 'checkbox'],
+    ['community.keywordDm.followLine', 'Comment → DM: the follow line under the DM text', 'text', 'Max 150 characters; empty = only the button'],
     ['analytics.snapshotAgesHours', 'Snapshot ages in hours (one per line)', 'lines'], ['analytics.weeklyReportDay', 'Weekly report day', 'select', '', ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']], ['analytics.weeklyReportTime', 'Weekly report time', 'time'],
     ['analytics.minPostsForComparison', 'Minimum posts before comparing groups', 'number'],
     ['backup.keep', 'Backups to keep', 'number'], ['backup.dailyTime', 'Daily backup time', 'time'],
