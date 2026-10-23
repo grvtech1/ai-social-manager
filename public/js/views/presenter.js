@@ -83,7 +83,11 @@ function clipFacePicker(root, existingUrl) {
 }
 
 export async function openPresenter(item, refresh) {
-  const d = await api('GET', `/api/content/${item.id}/presenter`);
+  // The cold-open section is extra: if its request fails, the dialog still opens without it.
+  const [d, co] = await Promise.all([
+    api('GET', `/api/content/${item.id}/presenter`),
+    api('GET', `/api/content/${item.id}/cold-open`).catch(() => null),
+  ]);
   const mode = d.presenter.mode;
   const photo = d.files.photo.find((f) => f.id === (d.presenter.assetId ?? d.defaults.photoAssetId)) ?? d.files.photo[0] ?? null;
   const clipList = mode === 'avatar' ? d.files.avatar : d.files.camera;
@@ -113,6 +117,15 @@ export async function openPresenter(item, refresh) {
       <label class="check field small"><input type="checkbox" name="consent"><span>This is me (or the person shown has given written consent).</span></label>
     </div>
     <button class="btn primary" data-save-presenter type="button">Save presenter</button>
+    ${co ? html`<h3>Cold open</h3>
+    <p class="small muted">The first 1–3 seconds of a face-first video: a real clip from a later point plays in the clip half while you say the hook line, so the viewer sees the result before they can swipe. Your screen recording first (the last seconds its point shows, where the result is), else a stock clip; never an AI clip.</p>
+    ${co.options.length || co.coValue !== 'auto' ? html`<div class="co-select-row">
+      <select data-co-select>
+        <option value="auto" ${co.coValue === 'auto' ? 'selected' : ''}>Auto${co.suggestion ? ` (point ${d.scenes.findIndex((s) => s.id === co.suggestion.sceneId) + 1})` : ' (no clip yet)'}</option>
+        ${co.options.map((opt) => { const idx = d.scenes.findIndex((s) => s.id === opt.sceneId); return html`<option value="${opt.sceneId}" ${co.coValue === opt.sceneId ? 'selected' : ''}>Point ${idx + 1}: ${opt.kind === 'recording' ? 'your screen recording' : 'stock clip'}${idx >= 0 ? ` — ${String(d.scenes[idx].onScreen ?? '').slice(0, 40)}` : ''}</option>`; })}
+        <option value="off" ${co.coValue === 'off' ? 'selected' : ''}>Off</option>
+      </select>
+    </div>` : html`<p class="small muted">No later point has a stock clip or your screen recording yet. Add one below (Per point) and it can open the video.</p>`}` : ''}
     <h3>Per point: what plays besides you</h3>
     <p class="small muted">Face-first videos show a stock or AI clip full screen while you keep talking; split videos show it in the bottom half. AI clips (Google Veo) are always tagged "AI-generated" and labelled on both platforms. A real web page (a news report, the source itself) shows the lines you say highlighted as you say them.</p>
     ${d.stockKey ? html`<button class="btn" data-auto type="button">Auto-pick stock clips for hook &amp; context scenes</button>` : html`<p class="small muted">Free stock clips need a Pexels API key (pexels.com/api → Setup → Secrets).</p>`}
@@ -183,6 +196,15 @@ export async function openPresenter(item, refresh) {
         close();
         await refresh();
       });
+      // Cold-open select: saves immediately when changed.
+      const coSel = root.querySelector('[data-co-select]');
+      coSel?.addEventListener('change', () => act(null, async () => {
+        const val = coSel.value;
+        const sceneId = val === 'off' ? null : val === 'auto' ? 'auto' : val;
+        await api('PUT', `/api/content/${item.id}/cold-open`, { sceneId });
+        close();
+        await refresh();
+      }));
       root.querySelectorAll('[data-clip]').forEach((sel) => {
         sel.onchange = () => {
           const kind = sel.value;

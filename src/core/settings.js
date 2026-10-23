@@ -66,6 +66,8 @@ export const settingsSchema = z.object({
       maxWordsPerChunk: z.number().int().min(1).max(8),
       position: z.enum(['lower', 'middle']),
       highlightWord: z.boolean(),
+      // The spoken word grows to 108 % then eases back in 80 ms (libass \t tag).
+      popScale: z.boolean(),
       // The script's pop-up words and the numbers in the brand's warning colour.
       keyTerms: z.boolean(),
       // Your recordings: show what you actually said (spoken) or the script text (script).
@@ -88,6 +90,12 @@ export const settingsSchema = z.object({
     sfx: z.object({ enabled: z.boolean() }),
     // Screen recordings zoom in on each moment of action (a tap, a menu, typing).
     autoZoom: z.boolean().default(true),
+    // Cold open: show the video's strongest real visual at t = 0 before the face cut.
+    // 'auto' = the app picks the first non-AI clip that shows the payoff; 'off' = no cold open.
+    coldOpen: z.enum(['auto', 'off']),
+    // Auto punch-in: insert a subtle jump cut inside any stretch over 4 s with no visual change.
+    // Off by default (warnings only); turn on after 2–3 videos to judge the effect.
+    autoPunchIn: z.boolean(),
     // deepgram = Deepgram Nova-3 in the cloud (best on his Hinglish takes; the PC's Whisper is the fallback).
     timing: z.object({ method: z.enum(['deepgram', 'whisper', 'estimate']), whisperModel: z.string().max(120).regex(/^[\w.-]+\/[\w.-]+$/, 'owner/model on Hugging Face') }),
     autoDraftDaysAhead: z.number().int().min(0).max(7),

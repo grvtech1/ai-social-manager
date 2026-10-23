@@ -144,6 +144,20 @@ export function expandWords(ws) {
 const LINE_CHARS = 42;
 const joinText = (ws) => ws.map((x) => x.text).join(' ');
 
+/**
+ * ASS tags for the currently spoken word.
+ * With popScale on: scale up to 108 % instantly, then ease back to 100 % in 80 ms — the
+ * viewer's eye catches the word without it feeling jarring. The trailing reset (fscx100/fscy100
+ * plus the normal colour) keeps every word that follows unaffected.
+ * With popScale off: the current single-colour wrap, byte-identical to the pre-pop output.
+ */
+export function activeWordTag(word, active, normal, popScale) {
+  if (popScale) {
+    return `{\\fscx108\\fscy108\\t(0,80,\\fscx100\\fscy100)\\c${active}}${word}{\\fscx100\\fscy100\\c${normal}}`;
+  }
+  return `{\\c${active}}${word}{\\c${normal}}`;
+}
+
 /** Wrap words into lines of ≤ 42 characters (a single longer word gets its own line). */
 const wrapLines = (ws) => ws.reduce((lines, w) => {
   const last = lines.at(-1);
@@ -253,12 +267,13 @@ export function buildAss(cues, { settings, frame, keyTerms = null }) {
     const word = c.wordTimes?.length === all.length
       ? c.wordTimes.map((w, wi) => ({ start: w.start, end: wi + 1 < all.length ? c.wordTimes[wi + 1].start : c.end }))
       : timeChunks(all, c.start, c.end - c.start);
+    const popScale = Boolean(cap.popScale);
     return word.map((w, wi) => {
       let n = -1;
       const textOut = lineWords
         .map((lw) => lw.map((t) => {
           n += 1;
-          return n === wi ? `{\\c${active}}${assEscape(t)}{\\c${normal}}` : shown(t);
+          return n === wi ? activeWordTag(assEscape(t), active, normal, popScale) : shown(t);
         }).join(' '))
         .join('\\N');
       return `Dialogue: 0,${assTime(w.start)},${assTime(w.end)},Caption,,0,0,${mv},,${textOut}`;

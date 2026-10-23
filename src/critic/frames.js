@@ -13,16 +13,38 @@ import { ffmpeg } from '../media/ffmpeg.js';
 export const FPS = 30;
 export const GREY = { w: 72, h: 128 };
 
-/** The small grey frames of `file` at 30 fps, back to back (w×h bytes each). */
-export async function greyFrames(file, { w = GREY.w, h = GREY.h } = {}) {
+/**
+ * The small grey frames of `file` at 30 fps, back to back (w×h bytes each).
+ * Pass `maxSeconds` to decode only the first N seconds (useful for motion checks on the opening).
+ */
+export async function greyFrames(file, { w = GREY.w, h = GREY.h, maxSeconds = null } = {}) {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-critic-'));
   try {
     const raw = path.join(work, 'frames.gray');
-    await ffmpeg(['-y', '-v', 'error', '-i', file, '-an', '-vf', `fps=${FPS},scale=${w}:${h}:flags=area,format=gray`, '-f', 'rawvideo', raw], { timeoutMs: 10 * 60_000 });
+    await ffmpeg(['-y', '-v', 'error', '-i', file, ...(maxSeconds != null ? ['-t', String(maxSeconds)] : []), '-an', '-vf', `fps=${FPS},scale=${w}:${h}:flags=area,format=gray`, '-f', 'rawvideo', raw], { timeoutMs: 10 * 60_000 });
     return fs.readFileSync(raw);
   } finally {
     fs.rmSync(work, { recursive: true, force: true });
   }
+}
+
+/**
+ * The maximum mean absolute difference between consecutive frames in the first `n` frames of
+ * a grey-frame buffer at size `w`×`h` (bytes per frame = w×h). Returns 0 when fewer than 2
+ * frames are available. Used by critic.first_frame_motion to detect a static opening.
+ */
+export function maxInterFrameDiff(d, { w = GREY.w, h = GREY.h, n = FPS } = {}) {
+  const size = w * h;
+  const count = Math.min(n, Math.floor(d.length / size));
+  if (count < 2) return 0;
+  let maxDiff = 0;
+  for (let k = 1; k < count; k++) {
+    let diff = 0;
+    for (let i = 0; i < size; i++) diff += Math.abs(d[k * size + i] - d[(k - 1) * size + i]);
+    const mad = diff / size;
+    if (mad > maxDiff) maxDiff = mad;
+  }
+  return maxDiff;
 }
 
 function frameStats(d, size, k) {

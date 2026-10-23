@@ -20,6 +20,7 @@ import { stockCredit } from '../media/stock.js';
 import { editAiSettings } from '../ai/edit-ai.js';
 import { editPreferences, pointKind, recordDecision } from '../analytics/edit-learning.js';
 import { keptChoices } from './storyboard-keep.js';
+import { coldOpenOptions } from './cold-open.js';
 import { getBrandMemory } from '../core/settings.js';
 import { structuredCall } from '../ai/llm.js';
 import { listModels as liveModels } from '../ai/models.js';
@@ -168,8 +169,21 @@ export async function makeStoryboard({ db, secrets, settings, contentId, jobId =
     }
   }
   const withChoices = choices.reduce(applyChoice, pkg);
+  const withDisc = withDisclosures(withChoices, { stockFootage: stockCredit(db, withChoices), syntheticVideo: usesAiClips(withChoices) });
+  // Cold-open carry-forward: keep the explicit choice if its scene is still eligible after the new
+  // storyboard; drop to auto (remove the field) if the scene was removed or lost its real clip.
+  const newIds = new Set((withDisc.scenes ?? []).map((s) => s.id));
+  const eligibleIds = new Set(coldOpenOptions(withDisc).map((o) => o.sceneId));
+  const keptColdOpen = pkg.coldOpen === undefined
+    ? {}
+    : pkg.coldOpen === null
+      ? { coldOpen: null }
+      : (newIds.has(pkg.coldOpen.sceneId) && eligibleIds.has(pkg.coldOpen.sceneId))
+        ? { coldOpen: pkg.coldOpen }
+        : {};
   const next = {
-    ...withDisclosures(withChoices, { stockFootage: stockCredit(db, withChoices), syntheticVideo: usesAiClips(withChoices) }),
+    ...withDisc,
+    ...keptColdOpen,
     storyboard: { madeAt: nowIso(), by: truncate(plan.by, 120), approvedAt: null, scenes: choices.map((c) => ({ sceneId: c.sceneId, kind: c.kind, by: c.by, why: truncate(c.why, 200), notes: c.notes.slice(0, 8).map((n) => truncate(n, 300)) })) },
   };
   const checked = validatePackage(next);

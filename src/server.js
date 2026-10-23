@@ -39,6 +39,7 @@ import { registerLearning } from './web/api-learning.js';
 import { registerTakes } from './web/api-takes.js';
 import { registerAiClips } from './web/api-aiclips.js';
 import { registerHooks } from './web/api-hooks.js';
+import { registerColdOpen } from './web/api-cold-open.js';
 import { registerWaveform } from './web/api-waveform.js';
 import { createPhoneAccess, createPhoneHost, createServeControl, phoneCookie } from './web/phone.js';
 import { createTelegramService } from './notify/telegram.js';
@@ -157,6 +158,7 @@ async function main() {
   registerAiClips(router, ctx);
   registerLearning(router, ctx);
   registerHooks(router, ctx);
+  registerColdOpen(router, ctx);
   registerWaveform(router, ctx);
   const sessionKey = newSessionKey(paths.data);
   // A test-take check cut short by a stop leaves its files in data/tmp.

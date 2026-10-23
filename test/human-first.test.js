@@ -10,7 +10,7 @@ import { spokenSentenceCues } from '../src/media/captions.js';
 import { missingSpokenFacts } from '../src/media/facts.js';
 import { aiTells } from '../src/qc/human-writing.js';
 import { humanChecks } from '../src/qc/run.js';
-import { hookCheck } from '../src/qc/hook.js';
+import { hookCheck, hookTitleWordsCheck } from '../src/qc/hook.js';
 import { applyPresenter } from '../src/content/presenter.js';
 import { contentChecks } from '../src/qc/checks.js';
 import { packageFromIdea } from '../src/scripting/template.js';
@@ -145,7 +145,10 @@ test('hook formula: talks to the viewer, no name first, an open loop, a short on
   const news = hookCheck(withHook('OpenAI ne naya agent launch kiya. End mein bataunga kyun.', 'OpenAI ka naya agent'));
   assert.match(news.detail, /company or person's name/);
   assert.match(news.detail, /does not talk to the viewer/);
-  assert.match(hookCheck(withHook('Kya aap AI ko card doge? End mein bataunga.', 'Kya aap apna credit card ek AI agent ko de doge aaj?')).detail, /on-screen hook line has 12 words/);
+  // The on-screen line's length is hook.title_words' job (5 words), not the formula's.
+  const longLine = withHook('Kya aap AI ko card doge? End mein bataunga.', 'Kya aap apna credit card ek AI agent ko de doge aaj?');
+  assert.equal(hookCheck(longLine).status, 'pass', hookCheck(longLine).detail);
+  assert.match(hookTitleWordsCheck(longLine).detail, /on-screen hook line has 12 words/);
   assert.equal(hookCheck(withHook('क्या आप AI को कार्ड दोगे? End mein bataunga.')).status, 'pass', 'Devanagari "आप" counts as talking to the viewer');
   assert.equal(hookCheck(withHook('ChatGPT ko har baar apna intro dete ho? End mein trick bataunga.', 'Har baar intro? Band karo')).status, 'pass', 'a tool named inside a question to the viewer ("…dete ho?") is not news');
   assert.match(hookCheck(withHook('Jab bhi ek job create ho jata hai, iske baad kya hota hai? End mein bataunga.', 'Job ke baad kya?')).detail, /does not talk to the viewer/, '"create ho jata hai" is a passive, not "you"');

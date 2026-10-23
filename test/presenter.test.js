@@ -178,7 +178,8 @@ test('split layout: every idea scene fits the clip half; seam captions use real 
   }
   const cues = wordTimedCues(['AI does not', 'read words.'], said([['AI', 0.1, 0.3], ['does', 0.3, 0.5], ['not', 0.5, 0.7], ['read', 0.9, 1.1], ['words.', 1.1, 1.5]]), 2);
   assert.deepEqual(cues.map((c) => [c.start, c.end]), [[0.1, 0.9], [0.9, 2]]);
-  const cap = { ...settings, production: { ...settings.production, captions: { ...settings.production.captions, maxLines: 1 } } };
+  // popScale: false keeps the exact \c colour format this test checks (no \fscx scale tags)
+  const cap = { ...settings, production: { ...settings.production, captions: { ...settings.production.captions, maxLines: 1, popScale: false } } };
   const { ass } = buildAss(cues, { settings: cap, frame });
   assert.match(ass, /Dialogue: 0,0:00:00\.50,0:00:00\.90,Caption,,0,0,0,,AI does \{\\c&H00/, 'the third word lights up exactly when it is said');
   assert.match(ass, new RegExp(`,${1920 - frame.captionBottom},1\\n`), 'captions sit on the seam');

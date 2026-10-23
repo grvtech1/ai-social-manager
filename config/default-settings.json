@@ -60,9 +60,10 @@
       "fontSize": 68,
       "maxCharsPerLine": 24,
       "maxLines": 2,
-      "maxWordsPerChunk": 4,
+      "maxWordsPerChunk": 2,
       "position": "lower",
       "highlightWord": true,
+      "popScale": true,
       "keyTerms": true,
       "source": "spoken"
     },
@@ -96,7 +97,9 @@
     "sfx": {
       "enabled": true
     },
-    "autoZoom": true
+    "autoZoom": true,
+    "coldOpen": "auto",
+    "autoPunchIn": false
   },
   "contentMix": {
     "tutorial": 60,

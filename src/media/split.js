@@ -146,7 +146,7 @@ function featherMaskSvg(w, h) {
     + `<rect width="${w}" height="${h}" fill="#fff"/><rect width="${w}" height="${FACE_FEATHER}" fill="url(#g)"/></svg>`;
 }
 
-const MIN_SHOT = 1.4; // seconds: a punch-in never lasts (or waits) less than this
+export const MIN_SHOT = 1.4; // seconds: a punch-in never lasts (or waits) less than this
 
 /**
  * Where the picture alternates between normal and punched in: every new point and every jump cut
@@ -228,7 +228,8 @@ export function aiFill(clipSeconds, duration) {
  * instead (AI clips: their watermark is never cropped away); such a clip a little shorter than its point plays slower
  * to fill it (aiFill).
  */
-export async function encodeStockClip({ dir, index, asset, duration, frame, tag = null, fit = false, signal, log = () => {} }) {
+/** `from`: where in the clip to start (seconds; the cold open of a screen recording), else its start. */
+export async function encodeStockClip({ dir, index, asset, duration, frame, tag = null, fit = false, from = 0, signal, log = () => {} }) {
   let out = path.join(dir, `clip_${index}.mp4`);
   const w = 1080;
   const h = frame.clipH;
@@ -256,7 +257,9 @@ export async function encodeStockClip({ dir, index, asset, duration, frame, tag 
   const base = `[0:v]${slow}${fit ? fitOverFill(w, h) : coverCrop(w, h, 0.5)},setsar=1,fps=${FPS},scale=out_range=tv${band},format=yuv420p`;
   // An AI clip carries its "AI-generated" tag for as long as it is on screen.
   const graph = tag ? `${base}[c];[1:v]format=rgba[t];[c][t]overlay=${tag.x}:${tag.y},format=yuv420p[v]` : `${base}[v]`;
-  const inputs = [...(fill.loop ? ['-stream_loop', '-1', '-t', (duration + 0.5).toFixed(3)] : []), '-i', clipPath, ...(tag ? ['-i', tag.file] : [])];
+  // Never past what the file holds (a short recording plays from its start and loops, like any clip).
+  const start = Number.isFinite(clipDur) ? Math.max(0, Math.min(from, clipDur - duration)) : 0;
+  const inputs = [...(start > 0 ? ['-ss', start.toFixed(3)] : []), ...(fill.loop ? ['-stream_loop', '-1', '-t', (duration + 0.5).toFixed(3)] : []), '-i', clipPath, ...(tag ? ['-i', tag.file] : [])];
   await ffmpeg([...inputs, '-filter_complex', graph, '-map', '[v]', ...SEG, '-t', duration.toFixed(3), out], { cwd: dir, timeoutMs: 10 * 60_000, signal });
   return out;
 }
@@ -426,7 +429,10 @@ export async function composeFace({ dir, presenterFile, overlays, total, matteFi
     const youY = clipTop ? clipH : 0;
     parts.push(`[${splitInput}:v]setpts=PTS-STARTPTS,split=${windows.length}${windows.map((_, w) => `[sp${w}]`).join('')}`);
     windows.forEach(([a, b], w) => {
-      const e = slideOf(a, b);
+      // A window from the first frame (the cold open) is already open: the clip is what the viewer sees
+      // first, so it only slides out.
+      const rise = a > 0.05;
+      const e = slideOf(a, b, { rise });
       parts.push(`[sp${w}]trim=start=${a.toFixed(3)}:end=${b.toFixed(3)},split=2[st${w}][sb${w}]`);
       parts.push(`[st${w}]crop=1080:${splitPresH}:0:${youY}[you${w}]`);
       parts.push(`[sb${w}]crop=1080:${clipH}:0:${clipTop ? 0 : splitPresH}[half${w}]`);
@@ -436,8 +442,8 @@ export async function composeFace({ dir, presenterFile, overlays, total, matteFi
       }
       const halfY = clipTop ? `-${clipH}*(1-${e})` : `${splitPresH}+${clipH}*(1-${e})`;
       parts.push(`[${label}][half${w}]overlay=x=0:y='${halfY}':eof_action=pass:repeatlast=0[hb${w}]`);
-      const s = slideFor(a, b);
-      parts.push(`[hb${w}][you${w}]overlay=x=0:y=${youY}:enable='between(t\\,${(a + s).toFixed(3)}\\,${(b - s).toFixed(3)})':eof_action=pass:repeatlast=0[sw${w}]`);
+      const s = slideFor(a, b, rise);
+      parts.push(`[hb${w}][you${w}]overlay=x=0:y=${youY}:enable='between(t\\,${(rise ? a + s : a).toFixed(3)}\\,${(b - s).toFixed(3)})':eof_action=pass:repeatlast=0[sw${w}]`);
       label = `sw${w}`;
     });
   }

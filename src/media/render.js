@@ -10,7 +10,7 @@ import { transition } from '../content/states.js';
 import { renderFingerprintInput } from '../content/package-schema.js';
 import { coverFaceSvg, coverSplitSvg, coverSvg, FACE_FULL_AT, faceFrame, facePlacement, floatingCardSvg, hookBoxSvg, layoutFrame, sceneSvg, splitFrame, svgToPng, svgToPngAsync, VIDEO_CANVAS } from './slides.js';
 import { buildAss, captionKeyTerms, chunkNarration, cueFitter, expandWords, lineFitter, mergeShortCues, sentenceCues, spokenSentenceCues, timeChunks, toSrt, toVtt, wordTimedCues } from './captions.js';
-import { composeFace, displaySize, encodeGapClip, encodePresenter, encodeStockClip, INTERMEDIATE_CRF, JUMP_ZOOM, labelTagPng, presenterLook, presenterStill, splitLift, stackSplit, studioLift, aiFill } from './split.js';
+import { composeFace, displaySize, encodeGapClip, encodePresenter, encodeStockClip, INTERMEDIATE_CRF, JUMP_ZOOM, labelTagPng, MIN_SHOT, presenterLook, presenterStill, splitLift, stackSplit, studioLift, aiFill } from './split.js';
 import { bounceForRender } from './bounce.js';
 import { LOOK_VERSION, lookOf } from './look.js';
 import { DEPTH_VERSION, depthClip } from './depth.js';
@@ -44,6 +44,8 @@ import { joinedCuts } from './assemble.js';
 import { dropIntermediates } from './render-files.js';
 import { heardCaptionWords } from '../edit/captions.js';
 import { strayFramesIn } from '../qc/cut-frames.js';
+import { coldOpenDuration, resolveColdOpen } from '../content/cold-open.js';
+import { movingWindowsOf, plannedEvents, punchInTimes, sentenceStarts } from './static-stretch.js';
 
 const FPS = 30;
 const LOCKED_STATES = new Set(['approved', 'scheduled', 'uploading', 'published']);
@@ -89,7 +91,12 @@ function renderSettings(settings, narrationAsset, pkg = null, transcript = null)
     ...(recorded ? { timing: p.timing, tighten: p.tighten, cleanup: p.cleanup } : {}),
     ...(recorded && settings.cloud?.enabled && settings.cloud?.voiceEnhance ? { voiceAi: 'mossformer2-se-48k' } : {}),
     ...(mode !== 'none' ? { split: { presenterHeight: settings.presenter.presenterHeight, splitOrder: settings.presenter.splitOrder, speakingIndicator: settings.presenter.speakingIndicator, jumpZoom: settings.presenter.jumpZoom } } : {}),
-    ...(CLIP_VOICE.has(mode) ? { cameraLayout: settings.presenter.cameraLayout, sfx: p.sfx, editing: EDITING } : {}),
+    ...(CLIP_VOICE.has(mode) ? {
+      cameraLayout: settings.presenter.cameraLayout, sfx: p.sfx, editing: EDITING,
+      // Bundle 2: only present when they change the edit, so other renders keep their fingerprints.
+      ...(p.autoPunchIn ? { autoPunchIn: true } : {}),
+      ...(p.coldOpen === 'off' ? { coldOpen: 'off' } : {}),
+    } : {}),
     ...(CLIP_VOICE.has(mode) && pkg.presenter?.background === 'studio' ? { studioPipeline: STUDIO_PIPELINE_VERSION } : {}),
     // Only present when his look is on, so earlier renders keep their fingerprints (src/media/look.js, depth.js).
     ...(pkg && lookOf(pkg) !== 'original' ? { look: LOOK_VERSION } : {}),
@@ -661,7 +668,18 @@ async function makePop(dir) {
   return file;
 }
 
-async function finalMux({ dir, settings, total, musicAsset, frame = null, sfxTimes = [], popTimes = [], keyTimes = [], clickTimes = [], buzzTimes = [], log = () => {}, preview = false }) {
+/**
+ * A soft hit (~0.18 s) as the opening lands at t = 0: a low thump falling from 110 to about 65 Hz with a short
+ * 260 Hz knock on top, because a phone speaker plays almost nothing under ~200 Hz (an 80 Hz thump alone was
+ * silent there). Made here like the whoosh.
+ */
+async function makeHit(dir) {
+  const file = path.join(dir, 'hit.wav');
+  await ffmpeg(['-f', 'lavfi', '-i', "aevalsrc='0.55*sin(2*PI*(110-120*t)*t)*exp(-22*t)+0.3*sin(2*PI*260*t)*exp(-45*t)':s=48000:d=0.18", '-af', 'afade=t=in:d=0.002,lowpass=f=4000,volume=-11dB', '-ac', '1', '-c:a', 'pcm_s16le', file], { cwd: dir });
+  return file;
+}
+
+async function finalMux({ dir, settings, total, musicAsset, frame = null, sfxTimes = [], popTimes = [], keyTimes = [], clickTimes = [], buzzTimes = [], hitTimes = [], log = () => {}, preview = false }) {
   const out = path.join(dir, 'final.mp4');
   const fontsDir = fontsDirFor(dir);
   const loud = `volume=${await loudnessGain(path.join(dir, 'narration.wav'))}dB`;
@@ -691,6 +709,8 @@ async function finalMux({ dir, settings, total, musicAsset, frame = null, sfxTim
     ...(keyTimes.length ? [{ file: await makeKey(dir), lead: 0, times: keyTimes, tag: 'k' }] : []),
     ...(clickTimes.length ? [{ file: await makeClick(dir), lead: 0, times: clickTimes, tag: 'c' }] : []),
     ...(buzzTimes.length ? [{ file: await makeBuzz(dir), lead: 0, times: buzzTimes, tag: 'b' }] : []),
+    // A soft hit at t=0 when the cold open lands (the clip appears before a word is spoken).
+    ...(hitTimes.length ? [{ file: await makeHit(dir), lead: 0, times: hitTimes, tag: 'h' }] : []),
   ];
   if (sounds.length) {
     const mixIn = [];
@@ -828,9 +848,46 @@ export function chooseLayout(db, settings, pkg) {
 // Visuals that carry something the narration does not say (a prompt to copy, code, a comparison,
 // a real screenshot) stay as cards over your face; the rest become word-timed pop-ups.
 const CARD_VISUALS = new Set(['prompt', 'code', 'compare', 'media']);
+
+/**
+ * Auto punch-in (Setup → production.autoPunchIn, off at first): your face reframes at a sentence start inside
+ * every still stretch over 4 s (static-stretch.js punchInTimes). It rides the punch-in zoom, so it needs that
+ * on, and a photo presenter has no shots to reframe. Returns the times (seconds) to add to the punch boundaries.
+ */
+// The file kind each cold-open clip must have (as presenter-actions.js setSceneClip saves them).
+const COLD_OPEN_FILES = { stock: 'stock_video', recording: 'screen_recording' };
+// The cold open from a screen recording ends this long before the end of what the edit shows of it (the last
+// moments of a recording often show the recorder being stopped).
+const COLD_OPEN_END_MARGIN = 1;
+
+/**
+ * Where in its file the cold open's clip starts (seconds): a stock clip from its start; your screen recording at the
+ * end of the part this video's edit already shows of it (`plan`: planRecording's fit), where the result is. Never
+ * from a part the edit cut away, which no one has seen in a render.
+ */
+export function coldOpenFrom(kind, plan, duration) {
+  if (kind !== 'recording' || !plan) return 0;
+  const shownEnd = plan.clipStart + plan.duration * plan.factor;
+  return Math.round(Math.max(plan.clipStart, shownEnd - COLD_OPEN_END_MARGIN - duration) * 1000) / 1000;
+}
+
+/** A face-first video's moving footage: its split windows (a clip plays in the clip half) and video overlays. */
+const faceMoving = (splitWindows, overlays) => [...splitWindows, ...overlays.filter((o) => o.video).map((o) => [o.start, o.end])]
+  .map(([a, b]) => [Math.round(a * 1000) / 1000, Math.round(b * 1000) / 1000]);
+
+export function autoPunchIns({ settings, mode, events, total, starts, covered = [], moving = [], log = () => {} }) {
+  if (!settings.production.autoPunchIn || mode === 'photo') return [];
+  if (!settings.presenter.jumpZoom) {
+    log('auto punch-in skipped: it needs the punch-in zoom on (Setup → Presenter)', null, 'warn');
+    return [];
+  }
+  const times = punchInTimes(events, total, starts, { covered, moving, minShot: MIN_SHOT });
+  if (times.length) log(`auto punch-in: ${times.length} reframe(s) in still stretches over 4 s (${times.map((x) => `${x.toFixed(1)}s`).join(', ')})`);
+  return times;
+}
 // Change this when the face-first edit (pop-ups, depth, split points, punch-ins) changes, so
 // renders made the old way are not reused for the new look.
-const EDITING = 'popups-depth-mixed-v2-slides';
+const EDITING = 'popups-depth-mixed-v2-slides-cold';
 const HOOK_TITLE_SECONDS = 5; // the opening title behind your head stays this long at most
 
 const assetUse = (a) => ({ kind: a.kind, name: a.original_name, origin: a.origin, license: a.license, attribution: a.attribution, usage_rights: a.usage_rights, assetId: a.id, privacy_checked: Boolean(a.privacy_checked) });
@@ -881,6 +938,14 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
   const split = layout === 'split';
   const perScene = face ? sceneLayouts(db, settings, pkg) : [];
   if (mixed) log(`face-first with split points for demos: point${perScene.filter((l) => l === 'split').length > 1 ? 's' : ''} ${perScene.map((l, i) => (l === 'split' ? i + 1 : null)).filter(Boolean).join(', ')} show ${splitOrderOf(settings, pkg) === 'clipTop' ? 'the demo on top and you below' : 'you on top and the demo below'}`);
+  // Cold open: a real (non-AI) clip fills the clip half during the first 1–3 seconds of the hook.
+  const coldOpenResolved = face ? resolveColdOpen(pkg, settings) : null;
+  const coldOpenScene = coldOpenResolved ? pkg.scenes.find((s) => s.id === coldOpenResolved.sceneId) : null;
+  const coldOpenSrc = coldOpenScene ? clipSourceFor(db, coldOpenScene) : null;
+  // Only moving footage whose file is here, of the kind the point says (an AI clip labelled stock in a hand-made
+  // package never opens a video untagged): anything else would leave the clip half black.
+  const coldOpenActive = Boolean(coldOpenSrc && COLD_OPEN_FILES[coldOpenSrc.kind] === coldOpenSrc.asset?.kind && coldOpenSrc.asset.path && fs.existsSync(coldOpenSrc.asset.path));
+  if (coldOpenResolved && !coldOpenActive) log('cold open: skipped, the chosen point has no clip file here (a stock clip or your screen recording)', null, 'warn');
   const fingerprint = sha256(canonicalJson(renderFingerprintInput(pkg, renderSettings(settings, narrationAsset, pkg, transcriptKey(db, pkg, narrationAsset)))));
 
   if (!force && !preview) {
@@ -958,8 +1023,12 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     const frame = face ? faceFrame(settings) : split ? splitFrame(settings, splitOrderOf(settings, pkg)) : layoutFrame(settings);
     const canvas = split || face ? frame.canvas : VIDEO_CANVAS;
     // Face-first with split points: those points use the split geometry (you on top, demo below).
-    const splitF = mixed ? splitFrame(settings, splitOrderOf(settings, pkg)) : null;
+    // Also needed when a cold open is active in a pure face layout.
+    const splitF = (mixed || coldOpenActive) ? splitFrame(settings, splitOrderOf(settings, pkg)) : null;
     const splitWindows = [];
+    // Resolved when the cold open runs (set inside the scene loop for mixed, after encoding for face).
+    let coldOpenEnd = 0;
+    let coldOpenTimings = null;
     // Word-timed pop-ups and the opening title, planned per point and drawn once your head is placed.
     const beatPlans = [];
     let hookPlan = null;
@@ -968,6 +1037,8 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     // A transcript in the script's own alphabet (English recognised in Latin letters) can time
     // card reveals and captions word by word; Hinglish/Hindi use the script's words instead.
     const transcriptFits = pkg.language === 'en' && latinShare(audio.timing?.heardText) >= 0.8;
+    // A point's words with their times in the video, as the pop-ups use them (where a sentence starts).
+    const wordsOf = (i) => (audio.timing?.scriptWords?.[i] && !transcriptFits ? audio.timing.scriptWords[i] : audio.words?.[i]) ?? null;
     const faceOverlays = [];
     const sa = settings.production.safeArea;
     let aiTagFile = null;
@@ -992,6 +1063,16 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       if (plan.cut) recordingNotes.push({ sceneId: scene.id, note: 'recording is longer than its scene and was cut — trim it, choose "extend", or set a start time' });
     }
     const total = audio.durations.reduce((a, b) => a + b, 0);
+    // The cold open lasts the hook's first sentence (1–3 s), set once here so the clip track, the title and the
+    // sounds agree. A hook under 1 s has none.
+    if (coldOpenActive && pkg.scenes[0]?.role === 'hook') {
+      // To the millisecond, like every other time the edit records.
+      coldOpenEnd = Math.round(coldOpenDuration(pkg.scenes[0].narration, audio.timing?.scriptWords?.[0] ?? audio.words?.[0] ?? null, audio.durations[0]) * 1000) / 1000;
+      if (coldOpenEnd > 0) {
+        coldOpenTimings = { start: 0, end: coldOpenEnd, sceneId: coldOpenScene.id };
+        splitWindows.push([0, coldOpenEnd]);
+      } else log('cold open: skipped, the hook is shorter than 1 s', null, 'warn');
+    }
     await mixAudio({ dir, audio, total });
 
     const slideIssues = [];
@@ -1018,8 +1099,17 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       const splitHere = mixed && perScene[i] === 'split';
       const sceneSplit = split || splitHere;
       if (splitHere) splitWindows.push([t, t + duration]);
-      // Your face full frame in a face-first video with split points: the clip track gets a blank.
-      if (mixed && !splitHere) encodes.push({ gap: true, index: i, duration });
+      // Your face full frame in a face-first video with split points: the clip track gets a blank; the hook's
+      // first seconds hold the cold open's clip instead (and the blank the rest), so every later clip keeps its time.
+      if (mixed && !splitHere) {
+        if (coldOpenTimings && i === 0) {
+          const tail = duration - coldOpenEnd;
+          encodes.push({ coldOpen: true, index: 'co', src: coldOpenSrc, duration: tail > 0.04 ? coldOpenEnd : duration });
+          if (tail > 0.04) encodes.push({ gap: true, index: 'co_tail', duration: tail });
+        } else {
+          encodes.push({ gap: true, index: i, duration });
+        }
+      }
       if (sceneSplit && src.kind === 'stock') {
         if (!src.asset || !fs.existsSync(src.asset.path)) throw conflict(`The stock clip for scene ${i + 1} is missing`, 'Pick another clip in Studio → Layout & media.');
         encodes.push({ stock: true, index: i, asset: src.asset, duration });
@@ -1202,9 +1292,17 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     // `extra` is passed to fn but not included in the cache-key inputs — keeps non-serialisable
     // values like an AbortSignal out of the stage fingerprint while still reaching the encoder.
     const stage = (name, opts, fn, outName, extra = {}) => (preview ? fn({ ...opts, ...extra }) : cachedStage({ name, dir, inputs: opts, out: path.join(dir, outName), log }, () => fn({ ...opts, ...extra })));
-    const encodeOne = (e, sig) => safely(() => (e.ready ? Promise.resolve(e.ready) : e.gap ? encodeGapClip({ dir, index: e.index, duration: e.duration, frame: clipFrame, signal: sig })
-      : e.stock ? stage('stock clip', { dir, index: e.index, asset: e.asset, duration: e.duration, frame: clipFrame, tag: e.ai ? clipTag() : null, fit: Boolean(e.ai) }, encodeStockClip, `clip_${e.index}.mp4`, { signal: sig, log })
-        : stage('scene', e, encodeScene, `${e.prefix ?? 'seg'}_${e.index}.mp4`, { signal: sig })));
+    // The cold open's clip: a stock clip from its start, your screen recording from the end of the part its point
+    // shows (where the result is).
+    const coldOpenPlan = coldOpenTimings ? recordingPlans[pkg.scenes.findIndex((s) => s.id === coldOpenTimings.sceneId)] : null;
+    const coldOpenClip = (src, duration, clipF, signal) => stage('cold open clip', { dir, index: 'co', asset: src.asset, duration, frame: clipF, tag: null, fit: false, from: coldOpenFrom(src.kind, coldOpenPlan, duration) }, encodeStockClip, 'clip_co.mp4', { signal, log });
+    const encodeOne = (e, sig) => safely(() => {
+      if (e.ready) return Promise.resolve(e.ready);
+      if (e.coldOpen) return coldOpenClip(e.src, e.duration, clipFrame, sig);
+      if (e.gap) return encodeGapClip({ dir, index: e.index, duration: e.duration, frame: clipFrame, signal: sig });
+      if (e.stock) return stage('stock clip', { dir, index: e.index, asset: e.asset, duration: e.duration, frame: clipFrame, tag: e.ai ? clipTag() : null, fit: Boolean(e.ai) }, encodeStockClip, `clip_${e.index}.mp4`, { signal: sig, log });
+      return stage('scene', e, encodeScene, `${e.prefix ?? 'seg'}_${e.index}.mp4`, { signal: sig });
+    });
     // The presenter track reads only the presenter part of the script and the clip's path: a changed card or caption
     // keeps it.
     const presenter = (opts) => safely(() => stage('presenter', { ...opts, pkg: { presenter: opts.pkg.presenter }, asset: opts.asset && { path: opts.asset.path } }, encodePresenter, opts.out ?? 'presenter.mp4'));
@@ -1216,6 +1314,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     const popTimes = [...pagePops];
     let shape = null;
     let depthUsed = false;
+    let autoPunch = [];
     // His look (Phase 3): review 104's light polish, measured on this clip, in the presenter's own encode. A
     // measurement that fails leaves the clip as recorded rather than guessing.
     const lookName = withPresenter ? lookOf(pkg) : 'original';
@@ -1255,7 +1354,17 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       // Already moved down in the studio: the frame only follows your face to where it now is. A
       // face measured from your outline is framed from there.
       const place = lifted ? { shift: 0, faceY: lifted.faceY } : measuredFaceY !== null ? { shift: 0, faceY: measuredFaceY } : { shift: facePlace.shift };
-      const shot = { dir, settings, pkg, asset: presenterAsset, total, narrationWav: path.join(dir, 'narration.wav'), frame: { presH: 1920 }, sceneStarts: timings.map((x) => x.start), cutTimes: audio.cutTimes ?? [], faceAt: FACE_FULL_AT, look: encodeLook, ...place };
+      // Auto punch-in fills the still stretches of what is planned so far (the title's span is known before it is drawn).
+      autoPunch = autoPunchIns({
+        settings, mode, total, log,
+        events: plannedEvents({ scenes: timings, cutTimes: audio.cutTimes ?? [], overlays: faceOverlays, pops: beatPlans, windows: splitWindows, title: hookPlan ? { start: coldOpenEnd, end: Math.min(hookPlan.end, HOOK_TITLE_SECONDS) } : null }),
+        starts: sentenceStarts(timings, wordsOf),
+        // A full-frame cutaway hides your face: a reframe under it would never be seen.
+        covered: faceOverlays.filter((o) => o.x === 0 && o.y === 0 && !o.layer && !o.sequence).map((o) => [o.start, o.end]),
+        moving: faceMoving(splitWindows, faceOverlays),
+      });
+      const cutTimes = autoPunch.length ? [...(audio.cutTimes ?? []), ...autoPunch].sort((a, b) => a - b) : audio.cutTimes ?? [];
+      const shot = { dir, settings, pkg, asset: presenterAsset, total, narrationWav: path.join(dir, 'narration.wav'), frame: { presH: 1920 }, sceneStarts: timings.map((x) => x.start), cutTimes, faceAt: FACE_FULL_AT, look: encodeLook, ...place };
       // Your matte goes through exactly the same crop and zooms, so text can sit behind you.
       const [presenterFile, matteFinal] = await withX264Threads(threads, () => together(
         () => presenter({ ...shot, sourceFile }),
@@ -1281,13 +1390,18 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         const overlap = Math.max(10, 44 - zoomLift);
         const title = matteFinal && shape ? depthTitle(hookLine, { w: 1080, colors, maxHeight: headTopY + overlap - (sa.top + 10) }) : null;
         const y = title ? headTopY + overlap - title.h : null;
-        if (title && y >= sa.top + 10) {
+        // The title opens the video, then leaves your face alone (a few seconds, never the whole hook). After a cold
+        // open it comes in as your face comes back (under the clip half it would never be seen); with under a second
+        // of the hook left there is none, and the captions carry the hook.
+        const titleStart = coldOpenEnd;
+        const titleEnd = Math.min(hookPlan.end, HOOK_TITLE_SECONDS);
+        if (coldOpenTimings && hookPlan.end - titleStart < 1) {
+          log('opening title skipped: the cold open fills the hook (the captions carry it)');
+        } else if (title && y >= sa.top + 10) {
           await writeFrames('hook_title', title.frames);
           fs.writeFileSync(path.join(dir, 'hook_title.png'), await svgToPngAsync(title.hold));
-          // The title opens the video, then leaves your face alone (a few seconds, never the whole hook).
-          const titleEnd = Math.min(hookPlan.end, HOOK_TITLE_SECONDS);
-          const popEnd = Math.min(titleEnd, title.frames.length / BEAT_FPS);
-          faceOverlays.push({ sequence: { pattern: 'hook_title_%02d.png' }, x: 0, y, start: 0, end: popEnd, fadeIn: false, layer: 'behind' });
+          const popEnd = Math.min(titleEnd, titleStart + title.frames.length / BEAT_FPS);
+          faceOverlays.push({ sequence: { pattern: 'hook_title_%02d.png' }, x: 0, y, start: titleStart, end: popEnd, fadeIn: false, layer: 'behind' });
           faceOverlays.push({ file: path.join(dir, 'hook_title.png'), x: 0, y, start: popEnd, end: titleEnd, fadeIn: false, layer: 'behind' });
           depthUsed = true;
         } else {
@@ -1295,7 +1409,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
           if (hook.overflow) slideIssues.push({ sceneId: hookPlan.sceneId, issue: 'hook line longer than two lines' });
           const file = path.join(dir, 'hook.png');
           fs.writeFileSync(file, await svgToPngAsync(hook.svg));
-          faceOverlays.push({ file, x: (1080 - hook.w) / 2, y: frame.hookY, start: 0, end: hookPlan.end, fadeIn: false });
+          faceOverlays.push({ file, x: (1080 - hook.w) / 2, y: frame.hookY, start: titleStart, end: hookPlan.end, fadeIn: false });
         }
       }
       // The pop-ups: in the space between the top of the frame and your head.
@@ -1324,18 +1438,28 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
           () => mapLimit(encodes, Math.max(1, Math.min(2, slots - 1)), encodeOne),
         ));
         splitFile = await alone(() => stage('split stack', { dir, presenterFile: strip, clipFiles: clips, settings, frame: splitF, total, out: 'split.mp4' }, stackSplit, 'split.mp4'));
+      } else if (coldOpenTimings) {
+        // A face-first video without split points: a short split picture for the cold open alone (its window was
+        // planned with the cold open's length).
+        const [coClip, coStrip] = await withX264Threads(threads, () => together(
+          () => coldOpenClip(coldOpenSrc, coldOpenEnd, splitF, jobSignal()),
+          () => presenter({ ...shot, sourceFile, frame: splitF, faceAt: splitF.faceAt, shift: 0, total: coldOpenEnd, out: 'presenter_split_co.mp4' }),
+        ));
+        splitFile = await alone(() => stage('cold open split', { dir, presenterFile: coStrip, clipFiles: [coClip], settings, frame: splitF, total: coldOpenEnd, out: 'cold_split.mp4' }, stackSplit, 'cold_split.mp4'));
       }
       // A split point slides in: your frame moves up by this much as its clip half rises.
-      const lift = mixed ? splitLift({ ...sourceSize, faceY: place.faceY ?? pkg.presenter.focusY ?? settings.presenter.focusY, presH: splitF.presH, shift: place.shift ?? 0, fullAt: FACE_FULL_AT, windowAt: splitF.faceAt, order: splitF.order }) : 0;
+      const lift = (mixed || coldOpenTimings) ? splitLift({ ...sourceSize, faceY: place.faceY ?? pkg.presenter.focusY ?? settings.presenter.focusY, presH: splitF.presH, shift: place.shift ?? 0, fullAt: FACE_FULL_AT, windowAt: splitF.faceAt, order: splitF.order }) : 0;
       await alone(() => stage('compose', { dir, presenterFile, overlays: faceOverlays, total, matteFile: depthUsed ? matteFinal : null, splitFile, splitWindows, splitPresH: splitF?.presH, splitLift: lift, splitOrder: splitF?.order ?? 'faceTop' }, composeFace, 'video.mp4'));
       if (lifted) log(`your face sits high in the frame: you were placed ${lifted.lift}px lower in the studio so the cards stay above your eyes`);
       else if (facePlace.shift && measuredFaceY === null) log(`your face sits high in the frame: picture pushed down ${facePlace.shift}px so the cards stay above your eyes`);
-      log(`face-first video encoded: ${mode} clip full frame, ${beatPlans.length} pop-up(s)${depthUsed ? ', opening title behind your head' : ''}${mixed ? `, ${splitWindows.length} split point(s)` : ''} (${total.toFixed(1)}s of video in ${Math.round((Date.now() - tScenes) / 1000)}s)`);
+      log(`face-first video encoded: ${mode} clip full frame, ${beatPlans.length} pop-up(s)${depthUsed ? ', opening title behind your head' : ''}${mixed ? `, ${splitWindows.length} split point(s)` : ''}${coldOpenTimings ? `, cold open ${coldOpenTimings.end.toFixed(1)}s` : ''} (${total.toFixed(1)}s of video in ${Math.round((Date.now() - tScenes) / 1000)}s)`);
     } else if (split) {
       // The presenter strip encodes alongside the clip half; two clip encodes at a time keep
       // memory in check on an 8 GB laptop.
+      // Auto punch-in: your half reframes inside the long still stretches too.
+      autoPunch = autoPunchIns({ settings, mode, total, log, events: plannedEvents({ scenes: timings, cutTimes: audio.cutTimes ?? [] }), starts: sentenceStarts(timings, wordsOf), moving: movingWindowsOf({ scenes: timings }) });
       const [presenterFile, clips] = await withX264Threads(threads, () => together(
-        () => presenter({ dir, settings, pkg, asset: presenterAsset, sourceFile: audio.presenterFile ?? presenterAsset.path, total, narrationWav: path.join(dir, 'narration.wav'), frame, faceAt: frame.faceAt, sceneStarts: timings.map((x) => x.start), look: encodeLook }),
+        () => presenter({ dir, settings, pkg, asset: presenterAsset, sourceFile: audio.presenterFile ?? presenterAsset.path, total, narrationWav: path.join(dir, 'narration.wav'), frame, faceAt: frame.faceAt, sceneStarts: timings.map((x) => x.start), ...(autoPunch.length ? { cutTimes: autoPunch } : {}), look: encodeLook }),
         () => mapLimit(encodes, Math.max(1, Math.min(2, slots - 1)), encodeOne),
       ));
       await alone(() => stage('split stack', { dir, presenterFile, clipFiles: clips, settings, frame, total }, stackSplit, 'video.mp4'));
@@ -1407,7 +1531,9 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       ? [...faceOverlays.filter((o) => o.fadeIn && o.start > 0.3).map((o) => o.start), ...splitWindows.map(([a]) => a).filter((a) => a > 0.3)]
       : timings.slice(1).map((x) => x.start).filter((a) => a > 0.3);
     const sfxTimes = sfxOn ? [...new Set(entrances.map((s) => Math.round(s * 1000) / 1000))].sort((a, b) => a - b) : [];
-    const finalPath = await alone(() => finalMux({ dir, settings, total, musicAsset, frame: capFrame, sfxTimes, popTimes: sfxOn ? popTimes : [], keyTimes: sfxOn ? pageKeys : [], clickTimes: sfxOn ? pageClicks : [], buzzTimes: sfxOn ? pageBuzz : [], log, preview }));
+    // A soft hit at t = 0 as the opening lands: the cold open's clip, or the hook title over your face.
+    const hitTimes = sfxOn && (coldOpenTimings || hookPlan) ? [0] : [];
+    const finalPath = await alone(() => finalMux({ dir, settings, total, musicAsset, frame: capFrame, sfxTimes, popTimes: sfxOn ? popTimes : [], keyTimes: sfxOn ? pageKeys : [], clickTimes: sfxOn ? pageClicks : [], buzzTimes: sfxOn ? pageBuzz : [], hitTimes, log, preview }));
     // The voice alone, kept for the critic (src/critic): the finished sound has whooshes and pops in it.
     if (!preview) {
       await ffmpeg(['-y', '-v', 'error', '-i', 'narration.wav', '-ac', '1', '-ar', '16000', '-c:a', 'flac', VOICE_FILE], { cwd: dir })
@@ -1458,6 +1584,13 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         // How the saved transcript's word times were made (asr/manual/estimated/mixed/unspecified).
         transcriptProvenance: audio.timing?.transcriptProvenance ?? null,
         layout: mixed ? 'mixed' : face ? 'face' : split ? 'split' : 'full', popups: popTimes.length, depthTitle: depthUsed,
+        ...(coldOpenTimings ? { coldOpen: coldOpenTimings } : {}),
+        // Every change of picture this edit made (the critic's still-stretch check reads it), and the auto punch-ins.
+        visualEvents: [...new Set([...plannedEvents({ scenes: timings, cutTimes: audio.cutTimes ?? [], overlays: faceOverlays, windows: splitWindows }), ...autoPunch])].sort((a, b) => a - b),
+        movingWindows: face ? faceMoving(splitWindows, faceOverlays) : movingWindowsOf({ scenes: timings }),
+        ...(autoPunch.length ? { autoPunchIns: autoPunch } : {}),
+        // Which retention features this video had (Bundle 2), so its numbers are read against them honestly.
+        retention: { captionWords: settings.production.captions.maxWordsPerChunk, popScale: Boolean(settings.production.captions.popScale), coldOpen: Boolean(coldOpenTimings), openingHit: hitTimes.length > 0, autoPunchIns: autoPunch.length },
         presenter: withPresenter ? { mode, assetId: presenterAsset.id, ...(facePlace ? { pushedDownPx: measuredFaceY !== null || lifted ? 0 : facePlace.shift } : {}), ...(measuredFaceY !== null ? { faceY: Math.round(measuredFaceY * 1000) / 1000 } : {}), ...(shape ? { headTopY: Math.round(shape.headTop * 1920) } : {}), ...(mode === 'camera' ? { background: studioUsed ? 'studio' : 'original' } : {}) } : null,
         renderSeconds: Math.round((Date.now() - started) / 1000),
       }),

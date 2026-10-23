@@ -19,9 +19,13 @@ look at.
 | `critic.broll` | the page engine's own camera facts per page card (`timings.scenes[].pageFacts`) | a white band beyond 2 px | the camera moving within 0.9 s of the card arriving |
 | `critic.cover` | eye openness on the chosen cover (MediaPipe, `scripts/creator/look/eyes_check.py`) | never | under 0.21 (a blink measured 0.11, open eyes 0.27+) |
 | `critic.story` | a clip joined line by line: every script line in it or left out by him; his voice over each kept line (`src/critic/story.js`) | a line neither in the clip nor left out by him, or changed in the script after the join | a kept line with under 30 % speech |
+| `critic.first_word` | when his voice first speaks in `voice_16k.flac` (the story check's speech gate) | never | after 300 ms |
+| `critic.first_frame_motion` | the largest change between two frames in the first second (270×480 grey) | never | under 5/255: a still opening |
+| `critic.static_stretch` | the gaps between the changes of picture the render recorded (`timings.visualEvents`: points, reveals, jump cuts, overlays and pop-ups in and out, split windows, the title, punch-ins); moving footage (`timings.movingWindows`: split clips, video overlays) is not still (`src/media/static-stretch.js`) | never | a still stretch over 4 s, or the first new picture after 4 s |
 
 The render keeps the voice alone for the critic (`voice_16k.flac` in the render folder), since the finished sound has
-whooshes and pops in it.
+whooshes and pops in it. Renders made before 23 Oct have no `visualEvents`/`movingWindows`; the still-stretch check then
+infers the changes from the points, reveals and cuts, and an edit imported from outside the app (no points) is skipped.
 
 Golden cases: `node scripts/golden/run.mjs` runs the critic on his real videos (pointers in
 `AI-PopUp-work/golden/cases.json`, never in git): 102 must warn on its double exposures and the clipped "ko", 104 must

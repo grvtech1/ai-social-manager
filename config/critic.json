@@ -38,5 +38,18 @@
   "cover": {
     "warnEyesOpen": 0.21,
     "why": "Lid gap over eye width, as the cover picker measures it (scripts/creator/look/thumb_frames.py). On 104 a blink measured 0.11, open eyes 0.27 and its covers 0.30 to 0.34, so a cover under 0.21 warns."
+  },
+  "firstWord": {
+    "warnAfterMs": 300,
+    "why": "His viewers leave in 3 s. A voice that starts more than 300 ms in loses the opening frame: the first words land when the viewer is already deciding whether to stay. The 300 ms target comes from the plan (Part 0, B1) and his worst-performing opener analysis (17–21 Oct reels)."
+  },
+  "firstFrameMotion": {
+    "staticThreshold": 5,
+    "why": "A mean absolute difference under 5/255 per pixel between consecutive frames in the first second means the opening is visually static: a plain talking head, a title card, or a solid colour. His best-performing reel (Argon, 54.5% skip) showed the result immediately. Threshold set to distinguish a moving face/screen from a uniform still."
+  },
+  "staticStretch": {
+    "warnAfterS": 4,
+    "firstChangeWarnS": 4,
+    "why": "His average watch time is 5.6–13.6 s; a 4+ second stretch with no new visual keeps viewers on the same frame long enough to leave. firstChangeWarnS: if the first new visual after t=0 is more than 4 s away, the opener is effectively a still image. Both thresholds from Part 0, B3 and C7 of the plan."
   }
 }

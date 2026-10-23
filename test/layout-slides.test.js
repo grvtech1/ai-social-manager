@@ -81,6 +81,22 @@ test('a split point slides in and out: the clip half rises from the bottom, your
   }
 });
 
+test('a window from the first frame (the cold open) is open at once and only slides out', { skip: !ffmpegVersion() && 'FFmpeg not installed' }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-slide-co-'));
+  try {
+    const { presenterFile, splitFile } = await inputs(dir);
+    const out = await composeFace({ dir, presenterFile, overlays: [], total: 5, splitFile, splitWindows: [[0, 2]], splitPresH: PRES_H, splitLift: 300 });
+    // The real clip is what the viewer sees first (a slide-in showed his full frame for the first frames).
+    assert.ok(near(await rgbAt(out, 0, 540, PRES_H + 30), BLUE), 'the clip half is up on the first frame');
+    assert.ok(near(await rgbAt(out, 0, 540, 300), GREEN), 'and your window with it');
+    assert.ok(near(await rgbAt(out, 2 - SLIDE / 2, 540, 1700), BLUE), 'half way out at its end');
+    assert.ok(near(await rgbAt(out, 2 - SLIDE / 2, 540, 1300), YELLOW), 'your frame coming back');
+    assert.ok(near(await rgbAt(out, 2.5, 540, 300), RED), 'then your full frame');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('back-to-back split points are one window: nothing slides between them', { skip: !ffmpegVersion() && 'FFmpeg not installed' }, async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-slide2-'));
   try {

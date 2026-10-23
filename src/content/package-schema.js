@@ -404,6 +404,9 @@ export const packageSchema = z.object({
   }),
   presenter: presenterSchema.optional(),
   storyboard: storyboardSchema.optional(),
+  // Which body scene opens the video in the first 1–3 seconds (cold open): the clip half shows while
+  // the hook is spoken. null = explicitly off; undefined = auto (use the suggestion); { sceneId } = chosen.
+  coldOpen: z.union([z.object({ sceneId: text(40) }), z.null()]).optional(),
   takePlan: takePlanSchema.optional(),
   timeSensitive: z.boolean(),
   // A monthly recap covers the whole month, so its sources may be up to RECAP_MAX_DAYS old.
@@ -448,6 +451,8 @@ export function renderFingerprintInput(pkg, renderSettings) {
     // Pop-ups come from `beats`, else from the stressed words of the delivery cue; layout per point.
     scenes: pkg.scenes.map((s) => ({ id: s.id, narration: s.narration, visual: s.visual, ...(s.broll ? { broll: s.broll } : {}), ...(s.beats ? { beats: s.beats } : {}), ...(s.layout ? { layout: s.layout } : {}), ...(s.delivery?.cue ? { cue: s.delivery.cue } : {}) })),
     ...(pkg.presenter && pkg.presenter.mode !== 'none' ? { presenter: pkg.presenter } : {}),
+    // A new cold-open choice changes the rendered pixels.
+    ...(pkg.coldOpen !== undefined ? { coldOpen: pkg.coldOpen } : {}),
     cover: pkg.cover,
     disclosures: { illustrativeVisuals: pkg.disclosures.illustrativeVisuals, aiGeneratedVisuals: pkg.disclosures.aiGeneratedVisuals },
     sourcesShown: pkg.sources.map((s) => s.publisher),

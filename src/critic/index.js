@@ -8,8 +8,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { criticConfig } from './config.js';
 import { cutWords, decodePcm, frameLevels, levels } from './audio.js';
-import { detectCuts, doubleExposures, emptyFramesOnCuts, FPS, greyFrames } from './frames.js';
+import { detectCuts, doubleExposures, emptyFramesOnCuts, FPS, greyFrames, maxInterFrameDiff } from './frames.js';
 import { brollFindings } from './broll.js';
+import { visualChangeEvents, staticStretches, firstChange, movingWindowsOf } from '../media/static-stretch.js';
 import { coverEyes } from './cover.js';
 import { storyFindings } from './story.js';
 
@@ -23,6 +24,9 @@ const LABELS = {
   'critic.broll': 'Page cards stay on their page',
   'critic.cover': 'Cover: eyes open',
   'critic.story': 'Every line of the script is in the video',
+  'critic.first_word': 'First word: no long silence before speaking',
+  'critic.first_frame_motion': 'First second: motion or change visible',
+  'critic.static_stretch': 'No long static stretch',
 };
 const LOOK = {
   'critic.loudness': 'Listen on a phone at normal volume: as loud as other videos, and no crackle?',
@@ -30,6 +34,9 @@ const LOOK = {
   'critic.transitions': 'Step through each change of picture frame by frame: two pictures see-through at once, or an empty frame?',
   'critic.cover': 'Look at the cover: are the eyes open and looking into the lens?',
   'critic.story': 'Watch it with the script beside you: is every line there, said where it should be?',
+  'critic.first_word': 'Listen to the first second: is there a long pause before you start speaking?',
+  'critic.first_frame_motion': 'Watch the first second: is anything moving or changing on screen?',
+  'critic.static_stretch': 'Step through the video: is there a long stretch where nothing changes on screen?',
 };
 const check = (id, status, detail, fix = null) => ({ id, group: 'Critic', label: LABELS[id], status, detail, fix });
 const sec = (t) => `${Number(t).toFixed(2)} s`;
@@ -53,6 +60,15 @@ export async function criticChecks({ render, timings = {}, story = null, config 
   if (broll) out.push(broll);
   if (story) out.push(await guard('critic.story', () => storyCheck(file, render, story, config.story ?? {}, t)));
   if (render.cover_path) out.push(await guard('critic.cover', () => coverCheck(render.cover_path, config.cover, t)));
+  // Bundle 2 retention checks (warn only, never fail; each returns null to skip when data is absent).
+  const firstWord = await guard('critic.first_word', () => firstWordCheck(render, config, t));
+  if (firstWord) out.push(firstWord);
+  const firstMotion = await guard('critic.first_frame_motion', () => firstFrameMotionCheck(file, config, t));
+  if (firstMotion) out.push(firstMotion);
+  const total = timings.scenes?.at(-1)?.end ?? 0;
+  // Guarded like the others: a broken timings record makes this one check manual, not the whole critic fail.
+  const stretch = await guard('critic.static_stretch', () => staticStretchCheck(timings, config, total));
+  if (stretch) out.push(stretch);
   log(`critic: ${out.map((c) => `${c.id.replace('critic.', '')} ${c.status}`).join(', ')}`);
   return out;
 }
@@ -142,4 +158,87 @@ async function coverCheck(coverPath, { warnEyesOpen = 0.21 }, t) {
   if (!r.faces) return check('critic.cover', 'pass', 'No face on the cover.');
   if (r.eyes_open < warnEyesOpen) return check('critic.cover', 'warn', `The eyes look half closed on the cover (${r.eyes_open}; open eyes measure about 0.27 or more).`, 'Pick another frame in Studio → Cover, one with the eyes open.');
   return check('critic.cover', 'pass', `Eyes open on the cover (${r.eyes_open}).`);
+}
+
+// --- Bundle 2 retention checks ---
+
+/**
+ * critic.first_word: time of the first speech in the voice file.
+ * Reuses voice_16k.flac and the same speech-gate as the story check.
+ * Returns null (no entry) when the voice file is missing or contains no speech.
+ */
+async function firstWordCheck(render, config, t) {
+  const voicePath = render.dir ? path.join(render.dir, VOICE_FILE) : null;
+  if (!voicePath || !fs.existsSync(voicePath)) return null;
+  const [mono] = await t.decodePcm(voicePath, { rate: 16000, channels: 1 });
+  const speech = frameLevels(mono, 16000, 10);
+  // Speech gate: same approach as storyCheck
+  const sorted = Float64Array.from(speech).sort();
+  const gate = Math.max(-60, (sorted[Math.floor(0.9 * (sorted.length - 1))] ?? -20) - 22);
+  let firstSpeechMs = null;
+  for (let f = 0; f < speech.length; f++) {
+    if (speech[f] >= gate) { firstSpeechMs = f * 10; break; }
+  }
+  if (firstSpeechMs === null) return null; // no speech found (quiet file)
+  const warnAfterMs = config.firstWord?.warnAfterMs ?? 300;
+  if (firstSpeechMs > warnAfterMs) {
+    return check('critic.first_word', 'warn',
+      `The first word starts at ${firstSpeechMs} ms (target: under ${warnAfterMs} ms).`,
+      'Cut the silence at the start of the recording in Studio, or say the first word sooner.');
+  }
+  return check('critic.first_word', 'pass', `First word at ${firstSpeechMs} ms.`);
+}
+
+// Small size for the first-second motion scan; uses less memory than the full-frame decode.
+const MOTION_W = 270;
+const MOTION_H = 480;
+
+/**
+ * critic.first_frame_motion: is the first second of the video static?
+ * Decodes only the first ~1 s at a small size and measures the maximum inter-frame difference.
+ * Returns null when the video file is too small to be a real render (< 1 KB), so the check
+ * only fires on actual video files — not on the stub bytes used in some tests.
+ */
+async function firstFrameMotionCheck(file, config, t) {
+  // Skip files that are clearly not video (stub files used in unit tests)
+  try { if (fs.statSync(file).size < 1024) return null; } catch { return null; }
+  const d = await t.greyFrames(file, { w: MOTION_W, h: MOTION_H, maxSeconds: 1.1 });
+  const maxDiff = maxInterFrameDiff(d, { w: MOTION_W, h: MOTION_H, n: FPS });
+  const threshold = config.firstFrameMotion?.staticThreshold ?? 5;
+  if (maxDiff < threshold) {
+    return check('critic.first_frame_motion', 'warn',
+      `The first second looks static (largest frame change: ${maxDiff.toFixed(1)}/255).`,
+      'Show the result, a moving screen, or his face in the first second; a static frame loses viewers before the first word.');
+  }
+  return check('critic.first_frame_motion', 'pass', `Motion in the first second (largest frame change: ${maxDiff.toFixed(1)}/255).`);
+}
+
+/**
+ * critic.static_stretch: the longest stretch of no visual change in the video.
+ * Returns null when there is no timing data (total duration = 0).
+ * The detail lists the top 3 stretches in "NN.NN s to NN.NN s" format so the review
+ * player's chips can seek to them.
+ */
+function staticStretchCheck(timings, config, total) {
+  if (!total || total <= 0) return null;
+  const events = visualChangeEvents(timings);
+  // Moving footage (a split clip, a page or AI clip playing) is not a still stretch.
+  const stretches = staticStretches(events, total, { moving: movingWindowsOf(timings) });
+  const fc = firstChange(events);
+  const warnAfterS = config.staticStretch?.warnAfterS ?? 4;
+  const firstChangeWarnS = config.staticStretch?.firstChangeWarnS ?? 4;
+  const warns = [];
+  if (stretches[0]?.durationS > warnAfterS) {
+    const top3 = stretches.slice(0, 3).map((s) => `${s.start.toFixed(2)} s to ${s.end.toFixed(2)} s`).join('; ');
+    warns.push(`longest static stretch ${stretches[0].durationS.toFixed(2)} s (${top3})`);
+  }
+  if (fc != null && fc > firstChangeWarnS) {
+    warns.push(`first new visual at ${fc.toFixed(2)} s`);
+  }
+  if (warns.length) {
+    return check('critic.static_stretch', 'warn', warns.join('; ') + '.',
+      'Add a cut, reveal, overlay, or jump cut to break up long static stretches and keep the first new visual within 4 s.');
+  }
+  return check('critic.static_stretch', 'pass',
+    `Longest static stretch: ${stretches[0]?.durationS.toFixed(2) ?? '0.00'} s; first new visual at ${fc != null ? fc.toFixed(2) : 'n/a'} s.`);
 }

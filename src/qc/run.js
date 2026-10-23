@@ -8,7 +8,7 @@ import { newId, nowIso, parseJson } from '../core/util.js';
 import { enqueue } from '../jobs/queue.js';
 import { getBrandMemory } from '../core/settings.js';
 import { aiTells } from './human-writing.js';
-import { hookCheck, hookLengthCheck } from './hook.js';
+import { hookCheck, hookLengthCheck, hookTitleWordsCheck, hookOpenerStyleCheck, hookRehookCheck } from './hook.js';
 import { firstFrameCheck } from './first-frame.js';
 import { titleKeywordCheck } from './title.js';
 import { repeatStoryCheck } from './repeat.js';
@@ -72,6 +72,11 @@ export function humanChecks({ db, settings, pkg, render, recorded }) {
     : { id: 'writing.human', group: 'Human', label: 'Script phrasing check', status: 'pass', detail: 'No configured generic phrases found. Listen to the final delivery to judge whether it sounds natural.', fix: null });
   out.push(hookCheck(pkg));
   out.push(hookLengthCheck(pkg));
+  // Bundle 2: title word count, opener style, and re-hook window checks (warn only)
+  out.push(hookTitleWordsCheck(pkg));
+  out.push(hookOpenerStyleCheck(pkg));
+  const rehook = hookRehookCheck(pkg);
+  if (rehook) out.push(rehook);
   out.push(firstFrameCheck(pkg, settings));
   // Only where YouTube is one of his platforms (the title is cut there).
   if (settings.publishing.platforms.includes('youtube')) out.push(titleKeywordCheck(pkg));

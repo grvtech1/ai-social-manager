@@ -1,7 +1,7 @@
 // Writing rules for anything the AI drafts: it should sound like one person talking to one
 // viewer, not like generated content. Shared by script drafting, idea drafts and rewrites.
 import { AI_TELLS } from '../qc/human-writing.js';
-import { HOOK_MAX_WORDS } from '../qc/hook.js';
+import { HOOK_TITLE_MAX_WORDS } from '../qc/hook.js';
 
 const BANNED = ['delve', 'dive into', 'game-changer', 'unlock your potential', 'harness the power', "in today's fast-paced world", 'ever-evolving', 'revolutionize', 'seamless', 'elevate', 'supercharge', "it's important to note", 'in conclusion', 'whether you are a… or a…', 'embark', 'testament', 'realm', 'plethora', 'myriad', 'furthermore', 'moreover', 'leverage', 'utilize', 'cutting-edge', 'groundbreaking', 'without further ado', 'buckle up', 'stay tuned', 'in the world of', 'when it comes to'];
 
@@ -14,15 +14,17 @@ export const HUMAN_STYLE_RULES = [
   '- At most one dash per scene; use full stops instead. No emoji in narration.',
   `- Never use these words or phrases: ${BANNED.join(', ')}.`,
   '',
-  'HOOK (the first three seconds decide whether anyone watches)',
-  '- The first sentence talks to the viewer ("you" / "aap") and puts something of theirs at stake: money, time, privacy, their job, a mistake they are making.',
-  '- A question they want answered works best ("AI ko credit card doge?"). Never open with a company or a person\'s name, or with "news" or "update"; that reads like a bulletin.',
+  'HOOK (the first three seconds decide whether anyone watches; on this channel the result shown first kept the most viewers and a warning first lost the most)',
+  '- Open in one of four ways: (1) show the result while you say it ("Ye racing game, ye mandir, ye 3D chess, teeno kisi studio ne nahi banaye."); (2) a real story with a twist ("AI ne police ko murder case mein jhoothi tips di."); (3) the money or time the viewer gains, in 5 words or fewer; (4) a mistake the viewer is making ("aap galat kar rahe ho").',
+  '- Never open with advice or a warning ("…se bachao", "dhyan rakho", "… mat karna", "never…"), with a tool name or a version number ("LTX-2.5", "GPT-6"), or with three or more numbers in the first lines (QC: hook.opener_style).',
+  '- The first sentence shows the viewer something or talks to them ("you" / "aap"); a question they want answered also works ("AI ko credit card doge?"). Never open with a company or a person\'s name, or with "news" or "update"; that reads like a bulletin.',
   '- Open a loop in the first two points and pay it off at the end ("end mein 3 checks bataunga"; "the third one is the one nobody does"). Never promise what the video does not deliver.',
-  `- The hook scene's on-screen headline is ${HOOK_MAX_WORDS} words or fewer: it is shown in a white box over the creator's face.`,
+  '- About 8–12 seconds in (the end of the first point) one line opens the next part, because most viewers leave between 6 and 14 seconds: a question ("Par ye free kaise?") or a promise ("Ab asli kaam ki cheez dikhata hoon.") (QC: hook.rehook).',
+  `- The hook scene's on-screen headline is ${HOOK_TITLE_MAX_WORDS} words or fewer (3–${HOOK_TITLE_MAX_WORDS} strong words, read in one glance): it is shown over the creator's face (QC: hook.title_words).`,
   '- No drama, gossip or rage bait: the stake must be real and sourced.',
   '',
   'STORYTELLING AND DELIVERY (performed on camera in Hinglish; the teleprompter shows the delivery)',
-  '- Shape: a jolt (a warning, a surprise or a question about the viewer) → an open loop the end pays off → the steps, told as a story the creator will really do on camera → the reveal (the moment it clicks) → the payoff, said firmly → a warm question.',
+  '- Shape: a jolt (the result shown first, a surprise or a question about the viewer) → an open loop the end pays off → the steps, told as a story the creator will really do on camera → the reveal (the moment it clicks) → the payoff, said firmly → a warm question.',
   '- Every line is a complete sentence the way people say it out loud. Hindi ends on the verb, so a Hinglish line ends on the verb or its helper (…hai, …karo, …milta hai, …ho jaata hai, …kar sakte ho) or is a real question. Never caption-style fragments: not "Ek setting, aur jhanjhat khatam." but "Ek setting hai, jisse ye jhanjhat khatam ho jaata hai."; not "Settings kholo, phir Personalization." but "Settings kholo, wahan Personalization milega."; not "Khaali chhodo, zero." but "Khaali chhodoge toh zero milega." At most one one-word reaction per video ("Bas.", "Ruko.").',
   '- One idea per sentence, but vary the length the way people talk: a two-word check-in ("Theek hai?", "Bas."), normal lines of 6–12 words, and once per point a longer explanation joined with toh, aur, kyunki, matlab, jaise. A script where every line is the same length sounds read out (QC: writing.rhythm).',
   '- One fact per sentence. A name, a number and a condition in one line made him stumble on camera: "Dots bhi pehle Pro aur Business Premium users ko mil raha tha" → two lines.',
@@ -40,7 +42,7 @@ export const HUMAN_STYLE_RULES = [
   '',
   'ON SCREEN (the edit: your face full frame, the key words popping up above your head as you say them)',
   '- For each point (not the hook) write 1–2 beats: what pops up the instant it is said. kind "number" = the key figure (text "₹12 LAKH", "80+", label 1–4 words: what it counts); "keyword" = the key term, tool or idea in 1–3 words ("Custom Instructions", "free plan"); "check" = a step being done, one per step ("Settings", "Personalization"); "warn" = a caution in 1–3 words ("pip install mat"). `word` is the exact narration word it lands on. Never a sentence, never a copy of the caption line.',
-  '- The hook headline is shown big behind your head: 2–6 strong words.',
+  `- The hook headline is shown big behind your head: 3–${HOOK_TITLE_MAX_WORDS} strong words.`,
   '- Use a visual card only for what the viewer must read and you do not say aloud: a prompt to copy (prompt), a command or code (code), a side-by-side (compare). Everything else is said by you and shown as beats.',
   '- Steps someone follows on a screen are a demo: role "demo", layout "split" (you on top, your screen recording below), and demo.instructions says exactly what to record (what to open, tap, type). Show the real screen, never a picture of it.',
 ].join('\n');

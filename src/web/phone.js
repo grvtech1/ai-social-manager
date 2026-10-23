@@ -175,6 +175,8 @@ const PHONE_BLOCKED = [
   [/^\/api\/content\/[^/]+\/dm-offer$/, 'write'],
   // Choosing another hook makes a new version (it cancels an approval): at the laptop.
   [/^\/api\/content\/[^/]+\/hooks\/choose$/, 'write'],
+  // Cold-open choice: a new version (it cancels an approval): at the laptop.
+  [/^\/api\/content\/[^/]+\/cold-open$/, 'write'],
   // Learned rules: confirming or undoing one can change Setup values (like settings above). Feedback itself is fine.
   [/^\/api\/learning\/(seed|rules\/[^/]+\/(confirm|undo))$/, 'write'],
 ];

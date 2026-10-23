@@ -5,8 +5,8 @@ import { fileURLToPath } from 'node:url';
 
 const FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'config', 'critic.json');
 // Every block the checks read. (`story` was missing until 19 Oct 2026, so its limit in critic.json went unread; the
-// code's default happened to match it.)
-export const BLOCKS = Object.freeze(['loudness', 'wordEnds', 'transitions', 'broll', 'story', 'cover']);
+// code's default happened to match it.) Bundle 2 adds firstWord, firstFrameMotion, staticStretch.
+export const BLOCKS = Object.freeze(['loudness', 'wordEnds', 'transitions', 'broll', 'story', 'cover', 'firstWord', 'firstFrameMotion', 'staticStretch']);
 let cached = null;
 
 /** The limits: { loudness, wordEnds, transitions, broll, story, cover }. A missing block is an empty one (the code's defaults). */
