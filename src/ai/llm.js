@@ -7,6 +7,7 @@ import { getOps } from '../core/settings.js';
 import { AppError, MissingRequirementError } from '../core/errors.js';
 import { canonicalJson, nowIso, sha256 } from '../core/util.js';
 import { checkBaseUrlChange } from '../core/local-tools.js';
+import { recordProviderHealth } from './provider-health.js';
 
 // Expected output size per task, used only for the pre-call estimate. Thinking tokens bill as
 // output, so the estimate multiplies by an effort factor.
@@ -78,6 +79,24 @@ export function aiPrimaryPause(db) {
 
 export function clearAiPrimaryPause(db) {
   db.run('DELETE FROM settings WHERE key = ?', PAUSE_KEY);
+}
+
+/** What a provider's last answer says about it, for GET /api/ai/health (src/ai/provider-health.js). */
+function noteHealth(provider, err = null) {
+  if (!err) recordProviderHealth(provider, { status: 'ok' });
+  else if (err.code === 'ai_no_credit') recordProviderHealth(provider, { status: 'no_credit', until: new Date(Date.now() + pauseFor(err)).toISOString() });
+  else if (err.code === 'ai_quota') recordProviderHealth(provider, { status: 'quota', resetAt: err.details?.retryAfter ?? null });
+  else recordProviderHealth(provider, { status: 'error', code: err.code ?? 'unknown' });
+}
+
+/**
+ * When every route is shut until a known time: the main AI has no credit (or its own day is spent) and the free
+ * fallback's day is spent. The script job then waits for that reset (handlers.js deferForQuota) instead of failing.
+ * A main AI that is only busy or rate-limited is not a wall: it may answer in minutes.
+ */
+function quotaWall(mainErr, lastErr) {
+  const until = lastErr?.code === 'ai_quota' ? lastErr.details?.retryAfter : null;
+  return until && ['ai_no_credit', 'ai_quota'].includes(mainErr?.code) ? until : null;
 }
 
 function pausePrimary(db, { provider, model }, err) {
@@ -162,6 +181,7 @@ async function tryFreeFallbacks({ db, secrets, settings, task, system, user, sch
         // Only this fallback's own key is sent to this fallback's URL.
         const apiKey = await secrets.get(fb.secretName);
         const result = await openaiCompatibleStructured({ baseUrl: fb.baseUrl, apiKey, model, system, user, schema });
+        noteHealth(fb.provider);
         recordCost(db, settings, { provider: fb.provider, operation: task, model: result.model ?? model, units: result.usage, estimatedUsd: 0, actualUsd: 0, jobId, contentId });
         if (settings.ai.cacheResponses) {
           db.run('INSERT OR REPLACE INTO ai_cache (key, provider, model, response_json, created_at) VALUES (?, ?, ?, ?, ?)', cacheKey, fb.provider, result.model ?? model, JSON.stringify(result.data), nowIso());
@@ -172,6 +192,7 @@ async function tryFreeFallbacks({ db, secrets, settings, task, system, user, sch
         if (err.usage && (err.usage.inputTokens > 0 || err.usage.outputTokens > 0)) {
           recordCost(db, settings, { provider: fb.provider, operation: task, model: err.responseModel ?? model, units: err.usage, estimatedUsd: 0, actualUsd: 0, jobId, contentId });
         }
+        noteHealth(fb.provider, err);
         lastErr = err;
         failures.push(`${fb.provider} ${model}: ${String(err.message).slice(0, 160)}`);
         // Another model of the same provider can help only when this one is busy, limited or retired.
@@ -182,21 +203,25 @@ async function tryFreeFallbacks({ db, secrets, settings, task, system, user, sch
 
   // The main AI was skipped (paused): what failed now is the fallback, so its code decides retries
   // and what the UI says (a busy Gemini is not "add credit").
+  const wall = quotaWall(originalError, lastErr);
   if (primaryPaused && failures.length) {
     throw new AppError(lastErr?.code ?? 'ai_unavailable', `The free fallback failed — ${failures.join('; ')}. (Main AI skipped meanwhile: ${originalError.message})`,
-      { status: lastErr?.status ?? 503, retryable: Boolean(lastErr?.retryable), hint: 'Try again later if the model is busy, or pick another model in Setup → AI.' });
+      { status: lastErr?.status ?? 503, retryable: Boolean(lastErr?.retryable), details: wall ? { retryAfter: wall } : null, hint: 'Try again later if the model is busy, or pick another model in Setup → AI.' });
   }
   // All fallbacks exhausted: keep the primary error's code (the UI and retries depend on it), but say
   // why the free fallback failed too — "paste your Gemini key" is wrong advice when the key is there.
   // Build and throw a NEW error; never write into a received object.
   if (originalError && failures.length) {
     throw new AppError(
-      originalError.code,
+      wall ? 'ai_quota' : originalError.code,
       `${originalError.message}. The free fallback also failed — ${failures.join('; ')}`,
       {
         status: originalError.status ?? 402,
         retryable: Boolean(originalError.retryable),
-        hint: 'The free key is stored, but its model call failed (reason above). Check Setup → AI → free fallback model, or try again later if the model is busy.',
+        details: wall ? { retryAfter: wall } : null,
+        hint: wall
+          ? 'The main AI has no credit and the free fallback\'s daily quota is spent; the script waits for the reset by itself.'
+          : 'The free key is stored, but its model call failed (reason above). Check Setup → AI → free fallback model, or try again later if the model is busy.',
       }
     );
   }
@@ -270,6 +295,7 @@ export async function structuredCall({ db, secrets, settings, task, system, user
         recordCost(db, settings, { provider, operation: task, model: err.responseModel ?? model, units: err.usage, estimatedUsd: estimate, actualUsd: actual, jobId, contentId });
       } catch { /* rate not configured — skip recording rather than masking the original error */ }
     }
+    noteHealth(provider, err);
     // If the primary is unavailable and free fallbacks are on, try them before surfacing the error.
     if (settings.ai.freeFallbacks && isFallbackTrigger(err)) {
       // Pause only when something else can answer: with no fallback the primary is the only hope.
@@ -278,6 +304,7 @@ export async function structuredCall({ db, secrets, settings, task, system, user
     }
     throw err;
   }
+  noteHealth(provider);
   if (db.get('SELECT 1 FROM settings WHERE key = ?', PAUSE_KEY)) clearAiPrimaryPause(db); // the primary answers again
 
   const rate = llmRates(settings, provider, model);

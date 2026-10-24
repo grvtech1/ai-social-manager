@@ -202,6 +202,47 @@ details[open] .ideas-all-summary::before {
 }
 .ideas-pick-chip.hot { background: var(--warn-bg); color: var(--warn); }
 
+/* ---------- D-B: India availability badge on topic rows ---------- */
+.badge.topic-india-yes {
+  background: var(--good-bg, #d1fae5);
+  color: var(--good, #065f46);
+  font-size: var(--text-xs);
+}
+.badge.topic-india-not {
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+/* ---------- D-B: Content category badge (ai_tool / Gadget / AI news / How-to) ---------- */
+.badge.topic-cat {
+  background: var(--info-bg, #dbeafe);
+  color: var(--info, #1e40af);
+  font-size: var(--text-xs);
+}
+
+/* ---------- D-B: "Galat hai" dismiss chips in the reason modal ---------- */
+.dismiss-chips-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: var(--space-2) 0;
+}
+.dismiss-chip {
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-2);
+  border-radius: var(--radius);
+  cursor: pointer;
+  transition: background .12s, color .12s;
+}
+.dismiss-chip:hover,
+.dismiss-chip:focus-visible {
+  background: var(--accent);
+  color: var(--accent-text, #fff);
+  border-color: var(--accent);
+}
+
 /* ---------- Responsive ---------- */
 @media (max-width: 640px) {
   .ideas-picks-grid {

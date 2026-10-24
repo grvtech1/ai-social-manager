@@ -52,6 +52,61 @@ import { autoDraftImagePosts, makeImagePost, publishImagePostFacebook, publishIm
 import { AppError } from '../core/errors.js';
 import { analyzeScreenRecording, ensureScreenAnalysis, queueScreenRerender } from '../media/screen-analyze.js';
 
+// ── Quota-deferred retry ─────────────────────────────────────────────────────
+
+// IST is UTC+5:30 (no DST). Format the HH:MM part for a human-readable message.
+function toISTHHMM(isoDate) {
+  return new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false,
+  }).format(new Date(isoDate));
+}
+
+/**
+ * Handle an ai_quota error from the content.script handler: set a waiting state_reason on the
+ * content item, enqueue a retry job to run after the quota resets, and return a deferred result.
+ * At most 3 calendar days of quota waits per item — after that, throws so the job fails.
+ *
+ * @param {object} db
+ * @param {string} contentId
+ * @param {{ retryAfter: string, quotaWaits: number, instructions: string|null, chain: boolean }} opts
+ * @returns {{ quotaDeferred: true, retryAfter: string }}
+ */
+export function deferForQuota(db, contentId, { retryAfter, quotaWaits, instructions, chain }) {
+  // After 3 days of quota waits, give up — the user needs to fix their AI setup.
+  if (quotaWaits >= 3) {
+    throw new AppError(
+      'ai_quota_exhausted',
+      'The free AI quota has been spent for 3 days in a row. Check Setup → AI or add credit to the provider account.',
+      { retryable: false }
+    );
+  }
+
+  // Run 5 minutes after the quota resets so Google's counter has settled.
+  const retryAt = new Date(new Date(retryAfter).getTime() + 5 * 60_000).toISOString();
+  const istTime = toISTHHMM(retryAt);
+
+  // Tell the user (and any dashboard watcher) what the video is waiting for.
+  db.run(
+    'UPDATE content_items SET state_reason = ? WHERE id = ?',
+    `Waiting for the free AI quota (resets ${istTime} IST)`,
+    contentId
+  );
+
+  // Idempotency key ties the retry to this content item on this calendar day: prevents duplicate
+  // retry jobs if the handler somehow runs twice before the first retry job fires.
+  const dayKey = retryAfter.slice(0, 10); // YYYY-MM-DD of the quota-reset day
+  enqueue(db, {
+    type: 'content.script',
+    payload: { contentId, instructions, chain, quotaWaits: quotaWaits + 1 },
+    runAfter: retryAt,
+    idempotencyKey: `quota:${contentId}:${dayKey}`,
+    allowRepeat: true,
+    maxAttempts: 1, // one attempt per quota window; the handler re-defers if quota is still spent
+  });
+
+  return { quotaDeferred: true, retryAfter: retryAt };
+}
+
 /** Auto mode: approve and schedule only when every rule passes; otherwise leave for a human. */
 /**
  * The QC checks that keep a video from auto-publishing: every warning, every manual check not acknowledged ahead in
@@ -170,8 +225,18 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null })
     'research.revisit': () => findRevisits(db, getSettings()),
     'research.recap': ({ force = false } = {}) => createMonthlyRecap(db, getSettings(), { force }),
 
-    'content.script': async ({ contentId, instructions = null, chain = true }, ctx) => {
-      const r = await scriptContent({ db, secrets, settings: getSettings(), contentId, jobId: ctx.job.id, log: ctx.log, instructions });
+    'content.script': async ({ contentId, instructions = null, chain = true, quotaWaits = 0 }, ctx) => {
+      let r;
+      try {
+        r = await scriptContent({ db, secrets, settings: getSettings(), contentId, jobId: ctx.job.id, log: ctx.log, instructions });
+      } catch (err) {
+        // Daily free-tier quota spent: schedule a retry after the quota resets instead of failing.
+        // Never approve or publish here — only reschedule and update the item's state reason.
+        if (err.code === 'ai_quota' && err.details?.retryAfter) {
+          return deferForQuota(db, contentId, { retryAfter: err.details.retryAfter, quotaWaits, instructions, chain });
+        }
+        throw err;
+      }
       // A video waiting for your recording (voice, camera or avatar clip) is held, not failed.
       const wait = holdIfWaiting(db, getSettings(), contentId);
       if (wait) {

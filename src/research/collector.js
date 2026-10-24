@@ -8,14 +8,57 @@ import { createYoutubePublic } from './youtube-public.js';
 import { scoreTopic, demandLabel } from './score.js';
 import { listSources } from './sources.js';
 import { jaccard, keywords, newId, nowIso, parseJson } from '../core/util.js';
-import { inScope } from './scope.js';
+import { invalid } from '../core/errors.js';
+import { inScope, BUSINESS, contentCategory, indiaSignal } from './scope.js';
 
 const CLUSTER_SIMILARITY = 0.3;
 const DEMAND_LOOKUPS_PER_RUN = 12;
 const YOUTUBE_LOOKUPS_PER_RUN = 5; // 1 search call + 1 unit each
 
-/** Whether a feed item is kept: an AI feed's always; a general (newspaper tech) feed's when it is about what the channel covers (scope.js). */
-export const keepsItem = (source, item, scope) => !source.topics.includes('general') || inScope(item.title, scope, item.summary);
+/**
+ * Whether a feed item is kept.
+ * D-B fix: BUSINESS gate now applies to ALL feeds — funding, IPO, earnings items are never topics.
+ * howto feeds (XDA, HTG…) always pass so Category 4 content reaches the pipeline.
+ * General (newspaper) feeds require the full scope check.
+ * Dedicated AI/developer feeds pass once they are not business items.
+ */
+export const keepsItem = (source, item, scope) => {
+  const title = String(item.title ?? '');
+  // Business/finance items are never topics regardless of which feed they come from.
+  if (BUSINESS.test(title)) return false;
+  // how-to feeds are always included; their items are tagged workaround by contentCategory.
+  if (source.topics.includes('howto')) return true;
+  // General (newspaper) feeds need full scope check.
+  if (source.topics.includes('general')) return inScope(title, scope, item.summary);
+  // Dedicated AI/developer feeds: item passed the BUSINESS gate above, so keep it.
+  return true;
+};
+
+/**
+ * The 5 categorical dismiss reasons. Stored on dismissed topics; never passed to AI.
+ * Free text from the user must not be accepted as a reason.
+ */
+export const DISMISS_REASONS = Object.freeze(['Off-topic', 'Old news', 'Just PR', 'Wrong facts', 'Not for India']);
+
+/**
+ * Mark a topic dismissed and store the reason chip in demand_json.
+ * @param {object} db
+ * @param {string} id  - topic id
+ * @param {string|null} reason - one of DISMISS_REASONS or null
+ */
+export function dismissTopic(db, id, reason) {
+  if (reason !== null && reason !== undefined && !DISMISS_REASONS.includes(reason)) {
+    throw invalid(`A dismiss reason is one of: ${DISMISS_REASONS.join(', ')}`);
+  }
+  const row = db.get('SELECT demand_json FROM topics WHERE id = ?', id);
+  if (!row) return; // topic not found; caller decides whether to surface an error
+  const demand = parseJson(row.demand_json, {});
+  const updated = { ...demand, dismissReason: reason ?? null };
+  db.run(
+    "UPDATE topics SET status = 'dismissed', demand_json = ?, updated_at = ? WHERE id = ?",
+    JSON.stringify(updated), nowIso(), id
+  );
+}
 
 export function historyKeywords(db) {
   return db.all('SELECT keywords_json FROM topic_history ORDER BY covered_at DESC LIMIT 300').map((r) => parseJson(r.keywords_json, []));
@@ -53,18 +96,44 @@ function upsertTopicsFromEvidence(db, evidenceRows, settings, now) {
   return { created, updated };
 }
 
+/**
+ * Read dismiss counts by publisher+category from explicitly-dismissed topics (last 90 days).
+ * Returns { 'TechCrunch:ai_tech_news': 2, … } — the same key format scoreTopic expects.
+ * Only topics dismissed with a labelled reason (not null) are counted. No migration needed;
+ * the reason and evidence ids live in existing JSON columns.
+ */
+function readDismissCounts(db) {
+  const cutoff = new Date(Date.now() - 90 * 86_400_000).toISOString();
+  // One query: each labelled dismissal with its first evidence's publisher (the publisher scoreTopic keys on).
+  const rows = db.all(
+    `SELECT t.title, e.publisher FROM topics t JOIN evidence e ON e.id = json_extract(CASE WHEN json_valid(t.evidence_ids_json) THEN t.evidence_ids_json END, '$[0]')
+     WHERE t.status = 'dismissed' AND t.updated_at >= ?
+       AND json_extract(CASE WHEN json_valid(t.demand_json) THEN t.demand_json END, '$.dismissReason') IS NOT NULL`,
+    cutoff
+  );
+  const counts = {};
+  for (const row of rows) {
+    if (!row.publisher) continue;
+    const key = `${row.publisher}:${contentCategory(row.title)}`;
+    counts[key] = (counts[key] ?? 0) + 1;
+  }
+  return counts;
+}
+
 export function rescoreTopic(db, topicId, settings, { demand = null, now = new Date() } = {}) {
   const t = db.get('SELECT * FROM topics WHERE id = ?', topicId);
   if (!t) return null;
   const evidence = evidenceByIds(db, parseJson(t.evidence_ids_json, []));
-  const d = demand ?? parseJson(t.demand_json, {});
+  // India (from the evidence's regions and prices) travels with the topic for its badge: "India: ₹X", "not stated".
+  const d = { ...(demand ?? parseJson(t.demand_json, {}) ?? {}), ...indiaSignal(evidence) };
   const questions = db.get("SELECT COUNT(*) AS n FROM comments WHERE category = 'question' AND status != 'ignored' AND text LIKE ?", `%${keywords(t.title)[0] ?? '~~'}%`).n;
   // (Audience questions join what is stored, so a live trend kept there still counts.)
   const demandCtx = d?.available ? d : questions ? { ...d, audienceQuestions: questions } : d;
+  // His "Galat hai" chips (by publisher and category) lower similar topics a little: never more than half.
   const { score, breakdown } = scoreTopic(
     { title: t.title, kind: t.kind },
     evidence,
-    { now, demand: demandCtx, history: historyKeywords(db), excludeTopics: settings.research.excludeTopics, needsDemo: false }
+    { now, demand: demandCtx, history: historyKeywords(db), excludeTopics: settings.research.excludeTopics, needsDemo: false, dismissCounts: readDismissCounts(db) }
   );
   db.run('UPDATE topics SET score = ?, score_breakdown_json = ?, demand_json = ?, label = ?, updated_at = ? WHERE id = ?', score, JSON.stringify(breakdown), JSON.stringify(d ?? {}), demandLabel(demandCtx, settings, now), nowIso(), topicId);
   return score;

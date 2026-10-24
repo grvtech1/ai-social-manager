@@ -8,7 +8,7 @@ import path from 'node:path';
 import { mediaUrl, ok, readJson, serveFile } from './http.js';
 import { takeFrame } from '../media/take-frames.js';
 import { paths } from '../config.js';
-import { addVersion, currentVersion } from '../content/store.js';
+import { addVersion, currentVersion, latestRender } from '../content/store.js';
 import { editablePackage } from '../content/presenter-actions.js';
 import { MAX_TAKES, TAKE_KIND, takeCount, takesOf } from '../content/takes-job.js';
 import { decideLine, pauseScalesOf } from '../content/story-plan.js';
@@ -100,6 +100,16 @@ export function dropRuns(point, drop) {
   return { ...point, added: runs.filter((r) => !drop.some((d) => sameRun(r, d))), drop: runs.filter((r) => drop.some((d) => sameRun(r, d))) };
 }
 
+/**
+ * The aiEdit record from the video's latest succeeded render's timings_json, or null when the
+ * render has none. The Studio AI Edit tab reads this to show a banner when AI Edit was skipped.
+ * Shape: { ran: boolean, reason?: string, step?: string, at?: string } | null
+ */
+export function aiEditOf(db, version) {
+  const render = latestRender(db, version.id);
+  return render ? (parseJson(render.timings_json, {}).aiEdit ?? null) : null;
+}
+
 export function registerTakes(router, ctx) {
   const { db, secrets, getSettings } = ctx;
   const jobOf = (type, id) => db.get('SELECT id, status, last_error, result_json, finished_at, created_at FROM jobs WHERE type = ? AND json_extract(payload_json, \'$.contentId\') = ? ORDER BY created_at DESC LIMIT 1', type, id);
@@ -125,6 +135,9 @@ export function registerTakes(router, ctx) {
       joined: joined ? { assetId: presenter.id, madeAt: joined.madeAt, parts: joined.segments.length, engine: joined.engine ?? 'points', speed: joined.speed ?? 1, pieces: (joined.pieces ?? []).map((p) => ({ lineIds: p.lineIds, parts: p.parts, pauses: p.pauses, hesitations: p.hesitations, cuts: p.cuts, gapAfter: p.gapAfter })), matched: (joined.matched ?? []).map((m) => String(m.what ?? '')).filter(Boolean).slice(0, 30) } : null,
       jobs,
       kaggle: cloudConfigured(getSettings(), secrets),
+      // The latest render's AI Edit outcome: { ran, reason, step, at } or null.
+      // The Studio AI Edit tab reads this to show a banner when AI Edit was skipped.
+      aiEdit: aiEditOf(db, version),
     });
   });
 

@@ -5,6 +5,66 @@ The picture tour of the app is in the [README](README.md).
 
 ---
 
+## 24 Oct: Reliability and news (wave D): scripts wait for the free quota, news without business stories, AI Edit says when it did not run
+
+Why: from the reviews of 24 Oct (AI-PopUp-review 133, 135, 136, 137).
+- 32 of 45 script drafts in 21 days failed: the main AI had no credit and Gemini's free day was spent, so nothing
+  waited for the reset.
+- Funding and earnings stories reached Ideas, and dedicated AI feeds skipped the filter.
+- A Studio recording that AI Edit could not cut rendered "as recorded" without a word on the video.
+
+**Added**
+- **A script waits for the free AI quota instead of failing.**
+  - When the main AI has no credit and Gemini's free day is spent, the draft waits for Gemini's reset (midnight
+    Pacific + 5 min). The video says "Waiting for the free AI quota (resets HH:MM IST)".
+  - It waits at most 3 days, then fails with "check Setup → AI".
+  - A Gemini per-minute limit is waited out inside the call (60 s at most).
+  - Gemini's real daily answer names the window only in its quota id (`…PerDay…`) and often says "retry in 23s": that
+    counts as a spent day, never a minute wait.
+  - A main AI that is only busy is not a reason to wait a day.
+- **`GET /api/ai/health`:** each AI's last answer (ok, quota until, no credit until, error code), the free fallback
+  included. No keys, no prompts. (The Home row comes in wave E.)
+- **8 news feeds** (each returned items on 24 Oct): Gadgets 360 (India prices), XDA, How-To Geek, Android Police,
+  MakeUseOf (tips and workarounds), 9to5Google, 9to5Mac, Microsoft News.
+  - Gadgets 360 is read through its Feedburner copy: gadgets360.com refuses the app's research bot, so a topic resting
+    on it alone waits for his manual source check.
+- **Ideas:**
+  - each topic shows its kind (AI tool, Gadget, AI news, How-to) and India ("India: ₹24,999", "US only").
+  - "Dismiss" asks why, with 5 chips (Off-topic, Old news, Just PR, Wrong facts, Not for India). Only the chip is
+    kept, never typed text, never sent to an AI. Chips on a publisher's topics lower its next similar topic a little,
+    never below half.
+- **QC `edit.ai_skipped`** (warn): a camera video rendered as recorded because AI Edit could not run says why, and which
+  AI Edit button picks it up again. The takes API returns the same record (`aiEdit`) for the Studio banner in wave E.
+- **Ops status `lastBackup`:** the last backup job's outcome (ok, or the problem). The banner comes in wave E.
+- **Script prompt:**
+  - After a show-first hook, scene 2 goes straight to the demo; context waits for scene 3.
+  - The hook text is at most 8 words.
+  - News says whether it is in India and at what ₹ price, or plainly that the sources do not say. Never invented.
+
+**Changed**
+- **The business filter applies to every feed and to AI stories** ("OpenAI raises $30B" is finance, not an AI tool).
+  It blocks money and company forms only: "raises $2B", "shares fell", "board of directors", "CEO steps down", "7%
+  stake", "spectrum auction", "third-quarter". "Raises the bar", "Samsung shares its roadmap" and "Google's CEO shows
+  Gemini" stay.
+- Vendor-only evidence weighs less (−0.25) than independent press. Reputable press starts at medium confidence.
+- QC `hook.formula` no longer asks a show-result opener ("Ye racing game…") to say "aap".
+
+**Fixed**
+- **Instagram's temporary link** tries again (3 times, 10 s apart) when trycloudflare gives cloudflared no tunnel. A
+  cloudflared ended any other way, his Task Manager included, is not started again.
+- **Windows secret store:**
+  - PowerShell slow or stopped (locking, sleeping, waking) is tried again.
+  - A value this Windows account cannot unlock fails at once with "save this key again".
+- **Comment → DM:** a reel whose comments Instagram hides is checked again after 6 h, not every hour (65 warnings for
+  one reel). Any other failed read is tried on the next run.
+- Dropped while building:
+  - The Kaggle licence change: `other` has worked since 4 Oct; the one "valid license" error was from the 34 minutes
+    before it.
+  - An image-post guard that would have left a post already on Facebook never marked posted on Instagram. The publisher
+    already resumes from the saved post id without posting twice (now tested).
+
+---
+
 ## 24 Oct: Screen tutorial mode (Bundle 2, wave C): private details blurred, loading sped through, a filmed screen steadied, the zoom follows his mouse
 
 Why: screen recordings went out exactly as recorded. The ChatGPT Plus video (20 Oct) needed a hand-made script to

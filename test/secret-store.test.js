@@ -53,3 +53,19 @@ test('only known secret names are accepted', () => {
   assert.throws(() => store.has('__proto__'), /Unknown secret/);
   assert.equal(store.has('pexels_api_key'), false);
 });
+
+test('a slow Windows (PowerShell timeout) retries; a value this account cannot unlock says "save it again"', { skip: !windows && 'Windows only' }, async () => {
+  const dir = tempDir('secrets-dpapi-fail');
+  const failWith = (code, message) => createSecretStore({ dir, run: async () => { throw Object.assign(new Error(message), { code }); } });
+  await assert.rejects(failWith('powershell_timeout', 'PowerShell did not finish in time').set('pexels_api_key', VALUE), (err) => {
+    assert.equal(err.code, 'secret_store_failed');
+    return err.retryable === true;
+  });
+  await assert.rejects(failWith('powershell_failed', 'PowerShell failed (exit 1): CryptographicException: Key not valid for use in specified state.').set('pexels_api_key', VALUE), (err) => {
+    assert.equal(err.retryable, false);
+    assert.match(err.hint, /Save this key again/);
+    assert.doesNotMatch(err.message, /Cryptographic|Key not valid/, "PowerShell's words never reach the message");
+    return true;
+  });
+  fs.rmSync(dir, { recursive: true, force: true });
+});

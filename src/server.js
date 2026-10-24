@@ -43,6 +43,7 @@ import { registerColdOpen } from './web/api-cold-open.js';
 import { registerWaveform } from './web/api-waveform.js';
 import { registerScreenRecord } from './web/api-screen-record.js';
 import { registerScreen } from './web/api-screen.js';
+import { registerAiHealth } from './web/api-ai-health.js';
 import { createPhoneAccess, createPhoneHost, createServeControl, phoneCookie } from './web/phone.js';
 import { createTelegramService } from './notify/telegram.js';
 import { randomToken, nowIso } from './core/util.js';
@@ -164,6 +165,7 @@ async function main() {
   registerWaveform(router, ctx);
   registerScreenRecord(router, ctx);
   registerScreen(router, ctx);
+  registerAiHealth(router, ctx);
   const sessionKey = newSessionKey(paths.data);
   // A test-take check cut short by a stop leaves its files in data/tmp.
   try {

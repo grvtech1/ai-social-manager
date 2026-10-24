@@ -32,7 +32,7 @@ export function hookLengthCheck(pkg) {
   const label = 'Hook said in the first 3 seconds';
   return secs <= HOOK_SECONDS + 0.4
     ? { id: 'hook.length', group: 'Hook', label, status: 'pass', detail: `${n} words: about ${secs} s at your pace.`, fix: null }
-    : { id: 'hook.length', group: 'Hook', label, status: 'warn', detail: `The hook has ${n} words: about ${secs} s to say, and the first 3 s decide whether people stay.`, fix: 'Keep the hook to about 8 words; move the rest to the next sentence.' };
+    : { id: 'hook.length', group: 'Hook', label, status: 'warn', detail: `The hook has ${n} words: about ${secs} s to say — over the 8-word limit, and the first 3 s decide whether people stay.`, fix: 'Keep the hook text to at most 8 words; move the open-loop sentence to the narration.' };
 }
 
 /**
@@ -59,6 +59,12 @@ export function hookChecksFor(pkg, index) {
 // ---------------------------------------------------------------------------
 // Bundle 2 retention checks (hook.title_words, hook.opener_style, hook.rehook)
 // ---------------------------------------------------------------------------
+
+// A show-result opener: the hook shows a result before the viewer is directly addressed.
+// Validated by channel data (review-136): "Ye racing game, ye mandir…" held viewers at 54.5 %
+// skip — the best skip rate among real-reach items.  These openers do not need the ADDRESS
+// pattern ("aap/you") because showing a result IS talking to the viewer about what they gain.
+const SHOW_RESULT = /^(ye |yeh |in |ek |teen |teeno |is |dekho )/i;
 
 // Advice or a warning first lost the most viewers (82 % skipped "Apna server aur wallet hack hone
 // se bachaao."): English imperatives at the start, Hinglish warning verbs anywhere in the first
@@ -174,7 +180,12 @@ export function hookCheck(pkg) {
   const early = pkg.scenes.slice(0, 2).map((s) => s.narration).join(' ');
   const line = hookLineOf(pkg) ?? '';
   const misses = [];
-  if (!ADDRESS.test(`${opening} ${line}`)) misses.push('the opening does not talk to the viewer (use "you"/"aap" and what they gain or lose)');
+  // Show-result openers ("Ye racing game, ye mandir…") are validated by channel data as the best
+  // opening style: they do not use "aap"/"you" but they show the viewer a result immediately.
+  // Suppress the ADDRESS warn for them — the loop miss (below) still fires when it is missing.
+  if (!ADDRESS.test(`${opening} ${line}`) && !SHOW_RESULT.test(opening)) {
+    misses.push('the opening does not talk to the viewer (use "you"/"aap" and what they gain or lose)');
+  }
   // A name first reads like news, unless that first sentence is a question to the viewer about it.
   const newsy = (t) => NAME_FIRST.test(t.trim()) && !ADDRESS.test(t.trim().split(/(?<=[?.!।])\s/)[0]);
   if (newsy(opening) || newsy(line)) misses.push('it opens with a company or person\'s name, which reads like news; start with what it means for the viewer');

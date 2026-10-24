@@ -9,7 +9,7 @@ import { readJson, ok, streamToFile, mediaUrl, sniffMedia as sniff } from './htt
 import { checkScriptQuality } from '../qc/script-quality.js';
 import { createSource, deleteSource, listSources, updateSource } from '../research/sources.js';
 import { addEvidenceFromUrl, getEvidence, listEvidence, setEvidenceStatus } from '../research/evidence.js';
-import { rescoreTopic } from '../research/collector.js';
+import { rescoreTopic, dismissTopic } from '../research/collector.js';
 import { getIdea } from '../research/ideas.js';
 import { generateCalendar, listCalendar, updateSlot } from '../planning/calendar.js';
 import { produceFromSlot, produceFromTopic, regenerate } from '../content/produce.js';
@@ -184,8 +184,10 @@ export function registerContent(router, ctx) {
     rescoreTopic(db, id, s);
     ok(res, decodeTopic(db.get('SELECT * FROM topics WHERE id = ?', id)), 201);
   });
-  router.post('/api/topics/:id/dismiss', (req, res, { id }) => {
-    db.run("UPDATE topics SET status = 'dismissed', updated_at = ? WHERE id = ?", nowIso(), id);
+  router.post('/api/topics/:id/dismiss', async (req, res, { id }) => {
+    // Body may carry { reason: 'Just PR' } — one of the 5 categorical chips. Never free text.
+    const body = (await readJson(req).catch(() => null)) ?? {};
+    dismissTopic(db, id, body.reason ?? null);
     ok(res, { dismissed: id });
   });
   router.post('/api/topics/:id/produce', (req, res, { id }) => ok(res, produceFromTopic(db, getSettings(), id), 201));

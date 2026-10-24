@@ -95,6 +95,19 @@ export async function fileRecordingAsTake({ db, contentId, assetId, log = () => 
 }
 
 /**
+ * Which stage of the AI Edit chain could not complete, inferred from the human-readable reason.
+ * Used to label timings_json.aiEdit.step so the QC check and the UI can say exactly what happened.
+ */
+export function inferStep(reason) {
+  if (reason === SWITCHED_OFF) return 'routing';
+  if (/transcri|kaggle/i.test(reason)) return 'transcribe';
+  if (/made a take/i.test(reason)) return 'take';
+  if (/next step|choos/i.test(reason)) return 'plan'; // "the next step" comes after the transcription: choosing
+  if (/join/i.test(reason)) return 'join';
+  return 'unknown';
+}
+
+/**
  * A step of the recording's AI Edit failed or cannot go on by itself: the recording renders as recorded (once per
  * version), with the reason for him. Nothing happens to a video he approved or changed meanwhile.
  */
@@ -112,7 +125,10 @@ export function renderAsRecorded(db, contentId, reason, log = () => {}) {
   if (asked) return null;
   db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', truncate(`Rendered as recorded: ${reason}. AI Edit can still cut it (Studio → AI Edit)`, 300), contentId);
   log(`rendering the recording as recorded: ${reason}`, null, 'warn');
-  return enqueue(db, { type: 'content.render', payload: { contentId, chain: true }, idempotencyKey: `render:${v.id}:as-recorded`, maxAttempts: 2 });
+  // Carry why AI Edit could not run into the render job so renderContent writes it to timings_json
+  // (aiEdit.ran = false, reason, step). The QC check and the Studio banner read it from there.
+  const aiEditSkip = { reason, step: inferStep(reason), at: nowIso() };
+  return enqueue(db, { type: 'content.render', payload: { contentId, chain: true, aiEditSkip }, idempotencyKey: `render:${v.id}:as-recorded`, maxAttempts: 2 });
 }
 
 /** One step of the chain run; when it fails and the chain runs by itself (`auto`), the recording renders as recorded. */

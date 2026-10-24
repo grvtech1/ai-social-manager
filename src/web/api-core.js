@@ -8,7 +8,7 @@ import { LOCAL_ONLY_SETTINGS, checkBaseUrlChange } from '../core/local-tools.js'
 import { workerHealth } from '../jobs/worker.js';
 import { cancelJob, jobEvents, getJob, listJobs, retryJob, enqueue, resumePaused } from '../jobs/queue.js';
 import { loadPricing, spendSummary } from '../core/costs.js';
-import { deleteBackup, listBackups, stageRestore, verifyBackup, validateCopyToDir } from '../ops/backup.js';
+import { deleteBackup, lastBackupOutcome, listBackups, stageRestore, verifyBackup, validateCopyToDir } from '../ops/backup.js';
 import { stageVaultRestore, vaultStatus, verifyVaultSnapshot } from '../ops/vault.js';
 import { KOKORO_VOICES, kokoroModelReady, listSapiVoices, previewKokoro } from '../media/tts.js';
 import { ffmpegVersion } from '../media/ffmpeg.js';
@@ -135,7 +135,10 @@ export function registerCore(router, ctx) {
     const failed = dir ? db.get("SELECT created_at, data_json FROM reports WHERE kind = 'backup_copy_failed' ORDER BY created_at DESC LIMIT 1") : null;
     const madeAt = (vault.newestKnown ?? vault.newest)?.createdAt;
     const lastError = failed && (!madeAt || failed.created_at > madeAt) ? { at: failed.created_at, error: parseJson(failed.data_json, {}).error ?? '' } : null;
-    ok(res, { ops: getOps(db), worker: { ...worker, health: workerHealth({ ...worker, running: worker.running && !getOps(db).paused.worker }) }, lastSchedulerTick: hb?.last_tick_at ?? null, backups: listBackups(), vault: { ...vault, lastError }, sleepGaps: db.all("SELECT at, details_json FROM audit_log WHERE action = 'sleep_gap' ORDER BY id DESC LIMIT 10").map((r) => ({ at: r.at, ...parseJson(r.details_json, {}) })) });
+    // lastBackup: outcome of the most recent completed laptop backup job ({ ok, at } or { ok:false, problem, at }).
+    // Part E builds the banner; this field is the data source.
+    const lastBackup = lastBackupOutcome(db);
+    ok(res, { ops: getOps(db), worker: { ...worker, health: workerHealth({ ...worker, running: worker.running && !getOps(db).paused.worker }) }, lastSchedulerTick: hb?.last_tick_at ?? null, backups: listBackups(), vault: { ...vault, lastError }, lastBackup, sleepGaps: db.all("SELECT at, details_json FROM audit_log WHERE action = 'sleep_gap' ORDER BY id DESC LIMIT 10").map((r) => ({ at: r.at, ...parseJson(r.details_json, {}) })) });
   });
   router.post('/api/ops/emergency-stop', async (req, res) => {
     const { on } = await readJson(req);

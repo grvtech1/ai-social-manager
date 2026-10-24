@@ -97,10 +97,20 @@ export function isOurTunnelProcess(pid, { host, port, readCommandLine = commandL
  * once per acquire; the last release closes it. `listener` is the share listener (ensureOpen, setProbe, clearProbe,
  * sync); active() tells it to stay open while a link is opening or open. available(): cloudflared is on this PC.
  */
+// How many times to attempt opening a quick tunnel before giving up.  The first attempt is
+// attempt 1; if it exits with code 1 (trycloudflare momentarily unreachable) we try once
+// more after a short pause.  Three total is enough for a transient blip without blocking the
+// publish slot for a genuinely broken tunnel.
+export const MAX_TUNNEL_ATTEMPTS = 3;
+// cloudflared's own words when trycloudflare gives it no tunnel ("failed to request quick Tunnel: …", or an answer
+// it could not read): the one stop worth another try.
+const TRYCLOUDFLARE_REFUSED = /failed to (request|read|unmarshal|parse) quick[- ]?tunnel|quick[- ]?tunnel response/i;
+
 export function createQuickTunnel({
   port, host = '127.0.0.1', listener, locate = () => locateCloudflared(), verify = verifyCloudflared, spawnImpl = spawn, probe = probeTunnel,
   log = quietLog, startTimeoutMs = 45_000, probeTimeoutMs = 30_000, maxLifetimeMs = MAX_LIFETIME_MS, pidFile = PID_FILE,
   isOurTunnel = (pid) => isOurTunnelProcess(pid, { host, port }), killPid = (pid) => process.kill(pid),
+  retryDelayMs = 10_000,
 }) {
   if (!listener) throw new Error('createQuickTunnel needs the share listener');
   let child = null;      // the cloudflared running now
@@ -177,7 +187,9 @@ export function createQuickTunnel({
         if (child === c) stop('could not open');
         reject(new IntegrationError(message, { retryable, hint: retryable ? RETRY_HINT : `Nothing was sent to Instagram. Restart the app and try again; if it happens again, find the program using port ${port}.` }));
       };
-      const timer = setTimeout(() => fail(`The temporary link for Instagram did not open within ${Math.round(startTimeoutMs / 1000)} s${tail()}`), startTimeoutMs);
+      // A start-up timeout is not a transient blip that warrants a retry (the process was running but
+      // never became ready), so retryable is explicitly false here.
+      const timer = setTimeout(() => fail(`The temporary link for Instagram did not open within ${Math.round(startTimeoutMs / 1000)} s${tail()}`, false), startTimeoutMs);
       const confirm = async () => {
         if (phase !== 'starting' || !found || !registered) return;
         phase = 'checking';
@@ -216,13 +228,15 @@ export function createQuickTunnel({
       for (const stream of [c.stdout, c.stderr]) if (stream) readline.createInterface({ input: stream }).on('line', onLine);
       c.on('error', (err) => fail(`cloudflared could not start: ${err.message}`));
       // 'close' comes after its output has been read, so the reason is in `recent`.
+      // Worth another try only when cloudflared itself said trycloudflare did not give it a tunnel (a blip on their
+      // side). Any other stop, his Task Manager "End task" included (code 1 too), is surfaced at once.
       c.on('close', (code, signal) => {
         if (phase === 'ready') {
           if (child === c) stop(`cloudflared stopped (${code ?? signal})`);
           return;
         }
         const how = code !== null ? `, code ${code}` : signal ? `, ${signal}` : '';
-        fail(`The temporary link for Instagram could not open (cloudflared stopped${how})${tail()}`);
+        fail(`The temporary link for Instagram could not open (cloudflared stopped${how})${tail()}`, code === 1 && recent.some((l) => TRYCLOUDFLARE_REFUSED.test(l)));
       });
     });
   }
@@ -237,12 +251,22 @@ export function createQuickTunnel({
     if (!(await listener.ensureOpen())) {
       throw new IntegrationError(`The share port ${port} is in use by another program, so no temporary link was opened`, { hint: `Close the program using port ${port}, then press Publish again.` });
     }
-    const check = { token: randomToken(32), body: crypto.randomBytes(32) };
-    listener.setProbe(check.token, check.body);
-    try {
-      return await run(exe, check);
-    } finally {
-      listener.clearProbe();
+    // Retry on a retryable code-1 exit (trycloudflare momentarily unreachable — a short network
+    // blip that self-clears).  Non-retryable failures (wrong program on the port, bad check) are
+    // never retried.  stop() clears the probe on each failed attempt; setProbe resets it for the
+    // next one.  On success the probe stays set until stop() closes the tunnel.
+    for (let attempt = 1; attempt <= MAX_TUNNEL_ATTEMPTS; attempt++) {
+      const check = { token: randomToken(32), body: crypto.randomBytes(32) };
+      listener.setProbe(check.token, check.body);
+      try {
+        return await run(exe, check);
+      } catch (err) {
+        if (!err.retryable || attempt >= MAX_TUNNEL_ATTEMPTS) throw err;
+        log.warn(`temporary link failed on attempt ${attempt} of ${MAX_TUNNEL_ATTEMPTS} (retrying in ${Math.round(retryDelayMs / 1000)} s): ${err.message}`);
+        await sleep(retryDelayMs);
+      } finally {
+        listener.clearProbe(); // the start-up check is over, whichever way it went
+      }
     }
   }
 

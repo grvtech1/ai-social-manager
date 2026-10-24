@@ -41,10 +41,19 @@ const ENTROPY = 'ai-social-manager/v1';
 async function dpapi(run, op, base64) {
   try {
     return await run(dpapiScript(op), { timeoutMs: 20000, input: base64 });
-  } catch {
-    throw new AppError('secret_store_failed', 'The Windows secret store (DPAPI) could not process the value');
+  } catch (err) {
+    // A value this Windows account cannot unlock (another account's, or damaged) or no PowerShell stays that way:
+    // saving the key again helps, retrying never does. PowerShell slow or stopped (Windows locking, sleeping or
+    // waking) is worth another try. PowerShell's own words still never leave this function.
+    const permanent = err?.code === 'powershell_unavailable' || DPAPI_PERMANENT.test(String(err?.message ?? ''));
+    throw new AppError('secret_store_failed', 'The Windows secret store (DPAPI) could not process the value', {
+      retryable: !permanent,
+      hint: permanent ? 'Save this key again in Setup → Secrets.' : 'Windows was busy; the job tries again by itself.',
+    });
   }
 }
+
+const DPAPI_PERMANENT = /CryptographicException|Key not valid for use|data is invalid/i;
 
 function dpapiScript(op) {
   return [

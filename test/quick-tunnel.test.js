@@ -12,7 +12,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { paths } from '../src/config.js';
 import { freshDb } from './helpers.js';
-import { CLOUDFLARED_SHA256, CLOUDFLARED_VERSION, createQuickTunnel, isOurTunnelProcess, locateCloudflared, probeTunnel, tunnelUrlIn } from '../src/publishing/quick-tunnel.js';
+import { CLOUDFLARED_SHA256, CLOUDFLARED_VERSION, MAX_TUNNEL_ATTEMPTS, createQuickTunnel, isOurTunnelProcess, locateCloudflared, probeTunnel, tunnelUrlIn } from '../src/publishing/quick-tunnel.js';
 import { createShareListener } from '../src/publishing/share-listener.js';
 import { createShare, shareUrl } from '../src/publishing/shares.js';
 
@@ -111,11 +111,12 @@ test('one cloudflared serves steps that overlap; the port is held first, the che
 });
 
 test('a link that cannot open fails with cloudflared\'s reason, is stopped, and the next step tries again', async () => {
-  const failing = tunnelWith('exit');
+  // retryDelayMs: 0 avoids the 10s sleep per attempt in tests; each acquire() retries MAX_TUNNEL_ATTEMPTS times.
+  const failing = tunnelWith('exit', { retryDelayMs: 0 });
   await assert.rejects(failing.tunnel.acquire(), (err) => /could not open/i.test(err.message) && /no such host/.test(err.message));
   assert.equal(failing.tunnel.origin(), null);
   await assert.rejects(failing.tunnel.acquire(), /could not open/i);
-  assert.equal(failing.spawned.started.length, 2, 'tried again, not stuck on the old failure');
+  assert.equal(failing.spawned.started.length, 2 * MAX_TUNNEL_ATTEMPTS, 'tried again, not stuck on the old failure');
 
   const silent = tunnelWith('silent', { startTimeoutMs: 400 });
   await assert.rejects(silent.tunnel.acquire(), /did not open/i);

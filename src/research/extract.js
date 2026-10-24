@@ -47,7 +47,10 @@ export function heuristicExtract(item) {
     regions,
     limitations,
     open_questions: open,
-    confidence: type === 'rumor' ? 'low' : item.trust_tier === 'primary' ? 'medium' : 'low',
+    // D-B fix: reputable press (established newsrooms) gets 'medium' by default. 'low' only for
+    // rumours, unverified community posts, and a single vendor-only source when it is not primary.
+    // 'high' requires two independent sources to agree — that is set at the topic level (score.js).
+    confidence: type === 'rumor' ? 'low' : (item.trust_tier === 'primary' || item.trust_tier === 'reputable') ? 'medium' : 'low',
     extraction_method: 'heuristic',
   };
 }

@@ -20,6 +20,11 @@ const MAX_PAGES_PER_POST = 10;
 // Posts up to 3 days old are always checked; 3–30 days are checked every 30 min.
 const ALWAYS_CHECK_MS = 3 * 86400_000;
 const PERIODIC_CHECK_MS = 30 * 60_000;
+// When a reel returns 0 readable comments (instagram_comments_unavailable) we back off for
+// 6 hours regardless of post age, so a Development-mode gap does not flood the job log with
+// identical warns on every hourly run.  A recovered reel (next run within the window finds
+// comments = 0 and count = 0) clears the problem and resumes the normal cadence.
+const ERROR_COOLDOWN_MS = 6 * 3600_000;
 // Instagram takes a DM text of up to 1000 bytes (an emoji or a Hindi letter is 3-4 of them).
 const MESSAGE_MAX_BYTES = 1000;
 // A keyword comment that carries a link is a bot's, not a viewer asking. ("DM me" is exactly what a viewer asking
@@ -450,6 +455,12 @@ async function runRule(run, rule) {
     if (age > 30 * DAY_MS) continue;
     const lastCheck = checked[post.remote_id] ? new Date(checked[post.remote_id]).getTime() : 0;
     if (!dryRun && age > ALWAYS_CHECK_MS && now.getTime() - lastCheck < PERIODIC_CHECK_MS) continue;
+    // A reel that returned 0 readable comments on the last check (instagram_comments_unavailable)
+    // gets a 6-hour cooldown regardless of post age.  Without this, a young reel (<3 days) re-
+    // generates the same warn on every hourly run (65+ times for the same reel: bug report A2).
+    const errorEntry = lastChecks[post.remote_id];
+    // Only that answer waits: a rate limit or a network blip is checked again on the next run.
+    if (!dryRun && errorEntry?.code === 'instagram_comments_unavailable' && now.getTime() - new Date(errorEntry.at).getTime() < ERROR_COOLDOWN_MS) continue;
     run.totals.checkedPosts += 1;
     try {
       const commentResult = await runPost(run, rule, post);
@@ -464,7 +475,7 @@ async function runRule(run, rule) {
       // Surface every fetch failure so the job result and "Check now" dry run show it rather
       // than looking like a clean empty check.
       run.problems.push({ postId: post.remote_id, problem: err.message });
-      if (!dryRun) lastChecks = { ...lastChecks, [post.remote_id]: { at: nowIso(), commentsRead: err.details?.commentsRead ?? null, reportedCount: err.details?.reportedCount ?? null, problem: err.message } };
+      if (!dryRun) lastChecks = { ...lastChecks, [post.remote_id]: { at: nowIso(), commentsRead: err.details?.commentsRead ?? null, reportedCount: err.details?.reportedCount ?? null, problem: err.message, code: err.code ?? null } };
       if (isAccountError(err)) {
         // Token expired or permission revoked: hold the rule exactly as a DM account error does
         // so the Community tab shows it; the comment stays eligible for the next run.

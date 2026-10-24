@@ -304,6 +304,28 @@ export function facebookVersionCheck({ settings, dur, fb, fileExists }) {
   return check('facebook.version', 'Platform', label, 'pass', `${fb.seconds} s for Facebook, every point in; YouTube and Instagram get the whole video.`);
 }
 
+/**
+ * When a camera video was rendered as recorded because AI Edit could not run, the reason survives
+ * in timings_json.aiEdit. This check surfaces it so he always knows before reviewing.
+ * Returns a 'warn' check when ran is false, or null when AI Edit ran (or there is no record).
+ * Exported separately so unit tests can call it without a real video file.
+ */
+export function aiEditSkippedCheck(timings) {
+  if (!timings?.aiEdit || timings.aiEdit.ran !== false) return null;
+  const { reason = 'unknown reason', step = 'routing' } = timings.aiEdit;
+  return check('edit.ai_skipped', 'Video', 'AI Edit ran for this video', 'warn',
+    `AI Edit did not run: ${reason}.`, AI_EDIT_RESUME[step === 'transcribe' && /kaggle/i.test(reason) ? 'kaggle' : step] ?? AI_EDIT_RESUME.routing);
+}
+
+// Where to pick AI Edit up again, by the step that stopped it; the buttons are the ones on Studio → AI Edit.
+const AI_EDIT_RESUME = Object.freeze({
+  kaggle: 'When Kaggle has GPU time again (Operations → Costs) and the cloud is on (Setup → Advanced), open Studio → AI Edit and press Transcribe, then Choose the best takes and Join.',
+  transcribe: 'Open Studio → AI Edit and press Transcribe, then Choose the best takes and Join.',
+  plan: 'Open Studio → AI Edit and press Choose the best takes, then Join.',
+  join: 'Open Studio → AI Edit and press Join and use as the camera clip.',
+  routing: 'To cut it line by line, open Studio → AI Edit: Transcribe, Choose the best takes, Join. Recordings go through AI Edit by themselves only while that switch, the cloud and the lines engine are on (Setup).',
+});
+
 export async function renderChecks(render, { settings }) {
   const out = [];
   if (!render || !render.video_path || !fs.existsSync(render.video_path)) {
@@ -328,6 +350,11 @@ export async function renderChecks(render, { settings }) {
   const dur = Number(probe.format?.duration ?? render.duration_s);
   const p = settings.production;
   out.push(durationCheck(dur, p));
+
+  // AI Edit ran or was skipped: always check before approving so he knows if this video
+  // bypassed the edit pipeline (Kaggle quota, cloud off, or a step that failed).
+  const aiEditWarn = aiEditSkippedCheck(timings);
+  if (aiEditWarn) out.push(aiEditWarn);
 
   const stats = await audioStats(render.video_path);
   if (stats.maxVolumeDb !== null && stats.maxVolumeDb >= 0) out.push(check('audio.clipping', 'Audio', 'No clipping', 'fail', `Peak ${stats.maxVolumeDb} dB.`, 'Re-render; check uploaded narration levels.'));

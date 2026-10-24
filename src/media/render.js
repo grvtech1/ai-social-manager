@@ -951,6 +951,11 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
   const narrationAsset = db.get("SELECT * FROM assets WHERE content_id = ? AND kind = 'audio_narration' ORDER BY created_at DESC LIMIT 1", contentId);
   const mode = presenterMode(pkg);
   const withPresenter = mode !== 'none';
+  // When this render is a fallback because AI Edit could not run, the queued job payload carries
+  // aiEditSkip: { reason, step, at } (set by renderAsRecorded in recording-route.js). Look it up
+  // now so it can be written to timings_json for the QC check and the Studio banner.
+  const jobRow = jobId ? db.get('SELECT payload_json FROM jobs WHERE id = ?', jobId) : null;
+  const aiEditSkip = parseJson(jobRow?.payload_json, {}).aiEditSkip ?? null;
   const layout = chooseLayout(db, settings, pkg);
   // Face-first, alone or with split points for demos; `split`: split throughout.
   const mixed = layout === 'mixed';
@@ -1630,6 +1635,10 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         // Which retention features this video had (Bundle 2), so its numbers are read against them honestly.
         retention: { captionWords: settings.production.captions.maxWordsPerChunk, popScale: Boolean(settings.production.captions.popScale), coldOpen: Boolean(coldOpenTimings), openingHit: hitTimes.length > 0, autoPunchIns: autoPunch.length },
         presenter: withPresenter ? { mode, assetId: presenterAsset.id, ...(facePlace ? { pushedDownPx: measuredFaceY !== null || lifted ? 0 : facePlace.shift } : {}), ...(measuredFaceY !== null ? { faceY: Math.round(measuredFaceY * 1000) / 1000 } : {}), ...(shape ? { headTopY: Math.round(shape.headTop * 1920) } : {}), ...(mode === 'camera' ? { background: studioUsed ? 'studio' : 'original' } : {}) } : null,
+        // Camera renders always record whether AI Edit ran: { ran: false, reason, step, at } when
+        // renderAsRecorded queued this job (aiEditSkip in payload), { ran: true } otherwise.
+        // Non-camera videos (face, split, mixed, none) have no AI Edit path: nothing recorded.
+        ...(mode === 'camera' ? { aiEdit: aiEditSkip ? { ran: false, ...aiEditSkip } : { ran: true } } : {}),
         renderSeconds: Math.round((Date.now() - started) / 1000),
       }),
       audio.provider, JSON.stringify(assets), audio.costUsd, nowIso(), renderId

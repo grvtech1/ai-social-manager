@@ -306,9 +306,10 @@ flowchart TD
     F -->|yes| G["Gemini 3.8 Flash → 3.7 Flash<br/>→ flash-latest → 3.5 Flash<br/>then GitHub Models gpt-4.1-mini"]
     F -->|no| E["Clear error:<br/>no credit vs rate limit"]
     G -->|all fail| E
+    G -->|"main AI has no credit and<br/>Gemini's free day is spent"| W["Script waits for the reset<br/>(midnight Pacific, at most 3 days)"]
 ```
 
-Saving a new key ends the pause at once. Paid AI is capped by the budget ($1 a day, $15 a month, $0.50 a job by
+Saving a new key ends the pause at once. A Gemini per-minute limit is waited out inside the call (60 s at most). Paid AI is capped by the budget ($1 a day, $15 a month, $0.50 a job by
 default), answers are cached, and a provider's `Retry-After` is honoured but capped at one hour.
 
 ---

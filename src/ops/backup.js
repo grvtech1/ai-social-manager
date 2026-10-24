@@ -193,6 +193,22 @@ export function listBackups() {
     .sort((a, b) => b.name.localeCompare(a.name));
 }
 
+/**
+ * The outcome of the most recently completed ops.backup job: { ok, at } on success or
+ * { ok: false, problem, at } on failure.  Returns null when no backup job has ever finished.
+ * Reads only finished jobs (succeeded / failed) so an in-progress backup is not reported.
+ * A failed backup is NEVER reported as ok=true.
+ */
+export function lastBackupOutcome(db) {
+  const job = db.get(
+    "SELECT status, last_error, finished_at, updated_at FROM jobs WHERE type = 'ops.backup' AND status IN ('succeeded', 'failed') ORDER BY updated_at DESC LIMIT 1",
+  );
+  if (!job) return null;
+  const at = job.finished_at ?? job.updated_at;
+  if (job.status === 'succeeded') return { ok: true, at };
+  return { ok: false, problem: job.last_error ?? 'Backup failed', at };
+}
+
 /** Delete one backup on this laptop (his click in Operations → Backups; never done by the app on its own beyond `keep`). */
 export function deleteBackup(name) {
   const { safe, file } = backupFile(name);

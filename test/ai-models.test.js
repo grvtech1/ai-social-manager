@@ -4,6 +4,10 @@ import assert from 'node:assert/strict';
 import { freshDb, settingsFor } from './helpers.js';
 import { clearModelCache, listModels } from '../src/ai/models.js';
 
+// The Anthropic SDK reads ANTHROPIC_BASE_URL; a shell that sets it (Claude Code does) would send the fake calls
+// elsewhere. The app itself never sets it, so the test clears it rather than the app pinning a host.
+delete process.env.ANTHROPIC_BASE_URL;
+
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 const secretsWith = (have) => ({ has: (n) => Object.hasOwn(have, n), get: async (n) => have[n] ?? null });
 
@@ -47,7 +51,9 @@ test('Claude: the Anthropic models list, each with its known price', async () =>
   const r = await listModels({ provider: 'anthropic', secrets: secretsWith({ anthropic_api_key: 'ant-key' }), settings, fetchImpl });
   assert.equal(r.source, 'live');
   assert.deepEqual(r.models.map((m) => m.id).sort(), ['claude-opus-5-5', 'claude-sonnet-5-5']);
+  // The prices are the ones in config/pricing.json.
   assert.deepEqual(r.models.find((m) => m.id === 'claude-opus-5-5').price, { inputPerMTok: 4, outputPerMTok: 20 });
+  assert.deepEqual(r.models.find((m) => m.id === 'claude-sonnet-5-5').price, { inputPerMTok: 2, outputPerMTok: 10 });
 });
 
 test('no key → the app\'s own list, said plainly; a provider error never echoes the key', async () => {

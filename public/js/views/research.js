@@ -5,6 +5,49 @@ import { mountTrending } from './research-trending.js';
 
 const CLAIM_TONE = { confirmed_fact: 'pass', vendor_claim: 'warn', demonstrated_result: 'info', prediction: 'warn', rumor: 'fail', advice: '' };
 
+// The 5 categorical dismiss chips — must match DISMISS_REASONS in collector.js (no free text).
+const DISMISS_CHIPS = ['Off-topic', 'Old news', 'Just PR', 'Wrong facts', 'Not for India'];
+
+// Small india badge from demand_json.india / indiaPrice.
+function indiaBadge(t) {
+  const india = t.demand?.india;
+  if (!india || india === 'not_stated') return html``;
+  if (india === 'not_in_india') return html`<span class="badge topic-india-not">US only</span>`;
+  const price = t.demand?.indiaPrice;
+  return html`<span class="badge topic-india-yes">${price ? `India: ${price}` : 'India ✓'}</span>`;
+}
+
+// Category badge from score_breakdown_json.contentCategory or demand.contentCategory.
+function categoryBadge(t) {
+  const cat = t.demand?.contentCategory ?? t.breakdown?.contentCategory?.value;
+  if (!cat || cat === 'off_scope') return html``;
+  const label = { ai_tool: 'AI tool', tech_gadget: 'Gadget', ai_tech_news: 'AI news', workaround: 'How-to' }[cat] ?? cat;
+  return html`<span class="badge topic-cat">${label}</span>`;
+}
+
+/**
+ * Open the "Galat hai" dismiss modal. Shows 5 reason chips; stores only the chosen chip —
+ * never free text, never passed to any AI. done() is called after dismiss completes.
+ */
+function dismissWithReason(topicId, done) {
+  const close = modal('Kyun dismiss kar rahe ho?', html`
+    <div class="dismiss-chips-grid">
+      ${DISMISS_CHIPS.map((r) => html`<button class="btn sm dismiss-chip" type="button" data-reason="${r}">${r}</button>`)}
+      <button class="btn sm ghost" type="button" data-reason="">Reason nahi batana</button>
+    </div>`.toString(), {
+    onMount: (m) => {
+      m.querySelectorAll('[data-reason]').forEach((btn) => {
+        btn.onclick = () => act(btn, async () => {
+          const reason = btn.dataset.reason || null;
+          await api('POST', `/api/topics/${topicId}/dismiss`, reason ? { reason } : {});
+          close();
+          done();
+        }, 'Topic dismiss ho gaya');
+      });
+    },
+  });
+}
+
 // One plain-language line explaining why the topic matters.
 function whyLine(t) {
   if (t.idea?.takeaway) return t.idea.takeaway;
@@ -177,10 +220,7 @@ async function reloadTopics(el) {
       });
     });
     grid.querySelectorAll('[data-dismiss]').forEach((b) => {
-      b.onclick = () => act(b, async () => {
-        await api('POST', `/api/topics/${b.dataset.dismiss}/dismiss`);
-        reloadTopics(el);
-      });
+      b.onclick = () => dismissWithReason(b.dataset.dismiss, () => reloadTopics(el));
     });
   } else {
     mount(grid, html`<div class="empty">Is hafte koi naya topic nahi. Research chalao ya koi idea dalo.</div>`);
@@ -195,10 +235,7 @@ async function reloadTopics(el) {
     });
   });
   listEl.querySelectorAll('[data-dismiss]').forEach((b) => {
-    b.onclick = () => act(b, async () => {
-      await api('POST', `/api/topics/${b.dataset.dismiss}/dismiss`);
-      reloadTopics(el);
-    });
+    b.onclick = () => dismissWithReason(b.dataset.dismiss, () => reloadTopics(el));
   });
 }
 
@@ -224,7 +261,7 @@ function renderPickCard(t) {
 function renderTopicRow(t) {
   return html`<div class="card">
     <div class="spread">
-      <div><strong>${t.title}</strong><div class="row small">${badge(t.label)} <span class="badge">${t.pillar}</span> <span class="badge">${t.kind === 'evergreen' ? 'evergreen' : 'time-sensitive'}</span> <span class="muted">${t.origin.replace(/_/g, ' ')}${t.expires_at ? ` · expires ${fmtDate(t.expires_at, false)}` : ''}</span></div></div>
+      <div><strong>${t.title}</strong><div class="row small">${badge(t.label)} <span class="badge">${t.pillar}</span> <span class="badge">${t.kind === 'evergreen' ? 'evergreen' : 'time-sensitive'}</span>${categoryBadge(t)} ${indiaBadge(t)} <span class="muted">${t.origin.replace(/_/g, ' ')}${t.expires_at ? ` · expires ${fmtDate(t.expires_at, false)}` : ''}</span></div></div>
       <div class="row"><span class="badge info">score ${t.score.toFixed(2)}</span><button class="btn sm primary" data-produce="${t.id}">Produce</button><button class="btn sm ghost" data-dismiss="${t.id}">Dismiss</button></div></div>
     ${t.idea ? html`<p class="small">${t.idea.question} → <em>${t.idea.takeaway}</em></p>` : ''}
     ${t.evidence.length ? html`<table><tbody>${t.evidence.map((e) => html`<tr><td class="nowrap small">${e.publisher}<div class="muted">${e.trust_tier}${e.is_vendor ? ' · company' : ''}</div></td><td><a href="${e.url}" target="_blank" rel="noopener noreferrer">${e.title}</a><div class="row small">${e.claims.slice(0, 2).map((c) => badge(CLAIM_TONE[c.type] ?? '', c.type.replace(/_/g, ' ')))} <span class="muted">confidence ${e.confidence} · ${e.published_at ? fmtDate(e.published_at) : 'undated'}</span> ${e.status !== 'active' ? badge(e.status) : ''}</div></td></tr>`)}</tbody></table>` : ''}

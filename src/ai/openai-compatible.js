@@ -5,6 +5,81 @@ import { AppError, IntegrationError, MissingRequirementError } from '../core/err
 
 const FREE_HINT = 'Go to Setup → Secrets → paste your free Gemini API key (from aistudio.google.com — no card needed); scripts will use it automatically as a fallback. Or add credit to the provider account.';
 
+// ── Gemini quota helpers ─────────────────────────────────────────────────────
+
+// Gemini's free-tier daily quotas reset at midnight America/Los_Angeles.
+// Returns the next midnight in that timezone as an ISO-8601 string, handling DST
+// by trying both UTC-7 (PDT) and UTC-8 (PST) and verifying with Intl.
+function nextGeminiQuotaReset(now = Date.now()) {
+  const laDate = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Los_Angeles',
+    year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(now);
+  const [y, m, d] = laDate.split('-').map(Number);
+
+  // LA is UTC-7 in summer (PDT) and UTC-8 in winter (PST). Midnight LA falls at
+  // 07:00 UTC (PDT) or 08:00 UTC (PST). Try both and take the one that shows 00:00.
+  for (const offsetH of [7, 8]) {
+    const candidate = Date.UTC(y, m - 1, d + 1, offsetH, 0, 0, 0);
+    const laHour = Number(new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/Los_Angeles', hour: '2-digit', hour12: false,
+    }).format(candidate));
+    if (laHour === 0) return new Date(candidate).toISOString();
+  }
+  // PST offset as a safe fallback (should never be reached for valid dates)
+  return new Date(Date.UTC(y, m - 1, d + 1, 8, 0, 0, 0)).toISOString();
+}
+
+// Parse a Google protobuf duration string like "60s" or "3600s" into seconds.
+function parseDelaySec(str) {
+  if (!str || typeof str !== 'string') return null;
+  const m = str.match(/^(\d+(?:\.\d+)?)s$/);
+  return m ? parseFloat(m[1]) : null;
+}
+
+// Classifies a Gemini 429 parsed error object.
+// Returns { kind: 'per_minute', delayMs } for a short per-minute limit,
+//         { kind: 'daily_quota' } when the day's free quota is spent,
+//         or null for non-Gemini 429s or unclassifiable responses.
+function checkGemini429(parsed, baseUrl) {
+  if (!baseUrl.includes('generativelanguage.googleapis.com')) return null;
+  const details = parsed.details.filter((d) => d && typeof d === 'object');
+  // If there are no Google protobuf details, this is a standard OpenAI-compatible rate-limit
+  // error from Gemini's OpenAI endpoint (e.g. rate_limit_exceeded without quota metadata).
+  // Return null so throwTooMany handles it as ai_rate_limited, not ai_quota.
+  if (!details.length) return null;
+
+  const typed = (name) => details.find((d) => String(d['@type'] ?? '').includes(name));
+  const retryInfo = typed('RetryInfo');
+  const violations = typed('QuotaFailure')?.violations;
+  const list = Array.isArray(violations) ? violations.filter((v) => v && typeof v === 'object') : [];
+  // Google names the window in the quota id, CamelCase: "GenerateRequestsPerDayPerProjectPerModel-FreeTier".
+  const names = (re) => list.some((v) => re.test(`${v.quotaMetric ?? ''} ${v.quotaId ?? ''}`));
+  const delaySec = retryInfo ? parseDelaySec(retryInfo.retryDelay) : null;
+
+  // A spent day wins over a minute limit in the same answer: Google's retryDelay on a daily quota is often a few
+  // seconds, and waiting it out only meets the same wall again.
+  if (names(/per[_-]?day/i)) return { kind: 'daily_quota' };
+  if (names(/per[_-]?minute/i) || (delaySec !== null && delaySec <= 60)) {
+    return { kind: 'per_minute', delayMs: Math.min(MAX_INLINE_WAIT_MS, delaySec !== null ? Math.ceil(delaySec * 1000) : 30_000) };
+  }
+  // A long delay, or a Gemini 429 that names no window: treat as the day spent (safer than retrying).
+  return { kind: 'daily_quota' };
+}
+
+// The longest the app waits inside one call for a per-minute limit; a longer wait goes back to the job queue.
+const MAX_INLINE_WAIT_MS = 60_000;
+
+/** Waits `ms`, or less when the call's own time limit stops it. */
+function abortableDelay(ms, signal) {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    signal?.addEventListener('abort', () => { clearTimeout(timer); resolve(); }, { once: true });
+  });
+}
+
+// ── HTTP helpers ─────────────────────────────────────────────────────────────
+
 /** What a refusing provider said (OpenAI-style { error: { type, code, message } }), never echoing the key. */
 async function refusal(res, apiKey) {
   let error = {};
@@ -17,13 +92,31 @@ async function refusal(res, apiKey) {
   return { type: String(error.type ?? ''), code: String(error.code ?? ''), said };
 }
 
+// Like refusal() but also returns the Google-style details array.
+// Used when we need to parse the 429 body only once for both classification and error throwing.
+async function refusal429(res, apiKey) {
+  let error = {};
+  try {
+    const body = await res.json();
+    error = (Array.isArray(body) ? body[0] : body)?.error ?? {};
+  } catch { /* not JSON */ }
+  const said = String(error.message ?? '').split(apiKey || '\u0000').join('[key]').slice(0, 300);
+  return {
+    type: String(error.type ?? ''),
+    code: String(error.code ?? ''),
+    said,
+    details: Array.isArray(error.details) ? error.details : [],
+  };
+}
+
 /**
  * HTTP 429 means two different things (11 Oct: every script job failed on a bare "HTTP 429" and was
  * retried for nothing): no credit left on the account (retrying never helps) or a rate limit (wait).
+ * Accepts a pre-parsed body when the response has already been read (to avoid reading twice).
  */
-async function throwTooMany(res, baseUrl, apiKey) {
+async function throwTooMany(res, baseUrl, apiKey, parsed = null) {
   const host = new URL(baseUrl).host;
-  const { type, code, said } = await refusal(res, apiKey);
+  const { type, code, said } = parsed ?? (await refusal(res, apiKey));
   if (code === 'insufficient_quota' || type === 'insufficient_quota') {
     throw new AppError('ai_no_credit', `The AI provider (${host}) has no credit left on this account (insufficient_quota)`, { status: 402, hint: FREE_HINT });
   }
@@ -38,26 +131,28 @@ async function throwTooMany(res, baseUrl, apiKey) {
   throw new IntegrationError(`Provider returned HTTP 429${said ? `: ${said}` : ''}`, { retryable: true, status: 429, details: { retryAfterSec }, hint: FREE_HINT });
 }
 
-export async function openaiCompatibleStructured({ baseUrl, apiKey, model, system, user, schema, timeoutMs = 180_000 }) {
+export async function openaiCompatibleStructured({ baseUrl, apiKey, model, system, user, schema, timeoutMs = 180_000, _delayFn = null }) {
   if (!model) throw new MissingRequirementError('No model is set for the OpenAI-compatible provider', 'Set the model name in Setup → AI.');
   const jsonSchema = z.toJSONSchema(schema);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  // Build fetch parameters once so the inline Gemini per-minute retry can reuse them.
+  const fetchUrl = `${baseUrl.replace(/\/$/, '')}/chat/completions`;
+  const fetchBody = JSON.stringify({
+    model,
+    messages: [
+      { role: 'system', content: `${system}\n\nReply with a single JSON object that matches this JSON Schema:\n${JSON.stringify(jsonSchema)}` },
+      { role: 'user', content: user },
+    ],
+    response_format: { type: 'json_object' },
+  });
+  const fetchHeaders = { 'Content-Type': 'application/json', ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}) };
+  const delayFn = _delayFn ?? abortableDelay;
+
   let res;
   try {
-    res = await fetch(`${baseUrl.replace(/\/$/, '')}/chat/completions`, {
-      method: 'POST',
-      signal: controller.signal,
-      headers: { 'Content-Type': 'application/json', ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}) },
-      body: JSON.stringify({
-        model,
-        messages: [
-          { role: 'system', content: `${system}\n\nReply with a single JSON object that matches this JSON Schema:\n${JSON.stringify(jsonSchema)}` },
-          { role: 'user', content: user },
-        ],
-        response_format: { type: 'json_object' },
-      }),
-    });
+    res = await fetch(fetchUrl, { method: 'POST', signal: controller.signal, headers: fetchHeaders, body: fetchBody });
   } catch (err) {
     clearTimeout(timer);
     throw new IntegrationError(`Could not reach ${new URL(baseUrl).host}: ${err?.name === 'AbortError' ? 'timeout' : err?.message}`, { retryable: true });
@@ -65,7 +160,39 @@ export async function openaiCompatibleStructured({ baseUrl, apiKey, model, syste
   // Timer remains active — it will fire and abort any stalled body read below.
   try {
     if (res.status === 401 || res.status === 403) throw new MissingRequirementError('The provider rejected the API key', 'Update it in Setup → Secrets.');
-    if (res.status === 429) await throwTooMany(res, baseUrl, apiKey);
+    if (res.status === 429) {
+      // Read the body once and use it for both Gemini classification and error throwing.
+      const parsed = await refusal429(res, apiKey);
+      const geminiAction = checkGemini429(parsed, baseUrl);
+
+      if (geminiAction?.kind === 'per_minute') {
+        // Short per-minute delay: wait and retry once inline rather than failing the job.
+        await delayFn(geminiAction.delayMs, controller.signal);
+        try {
+          res = await fetch(fetchUrl, { method: 'POST', signal: controller.signal, headers: fetchHeaders, body: fetchBody });
+        } catch (err) {
+          throw new IntegrationError(`Could not reach ${new URL(baseUrl).host}: ${err?.name === 'AbortError' ? 'timeout' : err?.message}`, { retryable: true });
+        }
+        if (res.status === 429) {
+          // Still throttled after the inline retry: throw normally (job queue handles backoff).
+          await throwTooMany(res, baseUrl, apiKey);
+        }
+        if (res.status === 401 || res.status === 403) throw new MissingRequirementError('The provider rejected the API key', 'Update it in Setup → Secrets.');
+        // Any other non-200 falls through to the checks below.
+      } else if (geminiAction?.kind === 'daily_quota') {
+        // Daily free-tier quota spent: tell the caller when to retry (next midnight LA).
+        const host = new URL(baseUrl).host;
+        throw new AppError('ai_quota', `The AI provider (${host}) free daily quota is spent for today`, {
+          status: 429,
+          retryable: true,
+          details: { retryAfter: nextGeminiQuotaReset() },
+          hint: 'The free Gemini quota resets at midnight Pacific time. The script job will retry automatically.',
+        });
+      } else {
+        // Non-Gemini 429 or unclassifiable: use the already-parsed body.
+        await throwTooMany(res, baseUrl, apiKey, parsed);
+      }
+    }
     if (res.status >= 500) {
       const { said } = await refusal(res, apiKey);
       throw new IntegrationError(`Provider returned HTTP ${res.status}${said ? `: ${said}` : ''}`, { retryable: true, status: res.status });

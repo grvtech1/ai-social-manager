@@ -1,5 +1,6 @@
 // Explainable topic score. Each factor is 0..1 with a stated reason; the total is a weighted sum.
 import { clamp, hoursBetween, jaccard, keywords } from '../core/util.js';
+import { contentCategory } from './scope.js';
 
 export const WEIGHTS = Object.freeze({
   audienceRelevance: 0.18,
@@ -97,8 +98,17 @@ export function scoreTopic(topic, evidence, ctx) {
   const hasIndependent = active.some((e) => !e.is_vendor);
   const corroboration = publishers.size >= 2 && hasPrimary && hasIndependent ? 0.2 : publishers.size >= 2 ? 0.1 : 0;
   const rumor = active.some((e) => (e.claims ?? []).some((c) => c.type === 'rumor')) ? -0.4 : 0;
-  f.evidenceStrength = clamp(bestTrust * 0.8 + corroboration + rumor, 0, 1);
-  r.evidenceStrength = `${publishers.size} publisher(s); ${hasPrimary ? 'primary source present' : 'no primary source'}${hasIndependent ? ', independent coverage' : ''}${rumor ? '; contains rumour' : ''}`;
+  // D-B fix: vendor-only evidence gets a 0.25 penalty — a company announcing its own product is
+  // not the same signal as independent press corroborating it. Still counted, just weighted less.
+  const vendorPenalty = hasIndependent ? 0 : -0.25;
+  f.evidenceStrength = clamp(bestTrust * 0.8 + corroboration + rumor + vendorPenalty, 0, 1);
+  r.evidenceStrength = [
+    `${publishers.size} publisher(s)`,
+    hasPrimary ? 'primary source present' : 'no primary source',
+    hasIndependent ? 'independent coverage' : 'vendor-only: no independent coverage',
+    rumor ? 'contains rumour' : null,
+    publishers.size >= 2 ? `sources: ${[...publishers].join(', ')}` : null,
+  ].filter(Boolean).join('; ');
 
   if (topic.kind === 'evergreen') {
     f.freshness = 0.6;
@@ -151,8 +161,23 @@ export function scoreTopic(topic, evidence, ctx) {
   r.shelfLife = topic.kind === 'evergreen' ? 'evergreen' : 'time-sensitive';
 
   const total = Object.entries(WEIGHTS).reduce((sum, [k, w]) => sum + w * (f[k] ?? 0), 0);
+
+  // D-B fix: apply a small penalty for topics whose publisher+category combination has been
+  // dismissed before ("Galat hai" feedback). 0.1 per dismissal, floor at 0.5 of score (never more
+  // than halving). ctx.dismissCounts = { 'Publisher:category': count }.
+  let penalizedTotal = total;
+  if (ctx.dismissCounts && Object.keys(ctx.dismissCounts).length > 0 && active.length > 0) {
+    const primaryPublisher = active[0].publisher ?? '';
+    const category = contentCategory(topic.title);
+    const dismissCount = ctx.dismissCounts[`${primaryPublisher}:${category}`] ?? 0;
+    if (dismissCount > 0) {
+      const factor = Math.max(0.5, 1 - dismissCount * 0.1);
+      penalizedTotal = total * factor;
+    }
+  }
+
   return {
-    score: Math.round(total * 1000) / 1000,
+    score: Math.round(penalizedTotal * 1000) / 1000,
     breakdown: Object.fromEntries(Object.keys(WEIGHTS).map((k) => [k, { value: Math.round((f[k] ?? 0) * 100) / 100, weight: WEIGHTS[k], reason: r[k] }])),
   };
 }

@@ -1688,7 +1688,9 @@ test('runKeywordDms: visibility warning persists per Reel, dry check writes noth
     await runKeywordDms({ db, settings, secrets, dryRun: true, contentId });
     assert.deepEqual(db.get('SELECT * FROM keyword_dm_rules WHERE id = ?', rule.id), before, 'read-only check leaves the entire rule unchanged');
     readable = true;
-    const recovered = await runKeywordDms({ db, settings, secrets });
+    // The 6-hour error cooldown must have expired before the reel is re-checked (fix D-C-4).
+    // Pass now = 7 hours ahead so the cooldown window has clearly passed.
+    const recovered = await runKeywordDms({ db, settings, secrets, now: new Date(Date.now() + 7 * 3600_000) });
     assert.equal(recovered.sent, 1);
     assert.equal(recovered.problems, undefined);
     assert.equal(keywordDmView(db, contentId).commentChecks[0].problem, null);

@@ -21,6 +21,14 @@ import { scriptPromptLines } from '../learning/rules.js';
 
 const LANGUAGE_LABEL = { en: 'clear, simple English', hi: 'simple Hindi in Devanagari script', hinglish: 'natural Hinglish (Hindi-English mix written in Latin script)' };
 
+// Exported for testing. The structure rule is conditional on hook style so it can be
+// verified without running the full AI pipeline.
+export const CRAFT_STRUCTURE_RULE =
+  'Structure: hook → problem/context → demonstration or explanation → takeaway → CTA.' +
+  ' Exception: when the hook shows a result first (show-first style — "Ye X ne banaya hai",' +
+  ' "Ye racing game…"), scene 2 must continue straight into the demo or result — not context.' +
+  ' Context or background, when needed, moves to scene 3 or later.';
+
 const aiVisual = visualSchema.options.filter((o) => o.shape.type.value !== 'media');
 const aiScriptSchema = z.object({
   question: z.string().min(5).max(200),
@@ -78,8 +86,9 @@ function aiPrompts({ settings, memory, series, topic, idea, sources, experiment,
     '- Never claim personal experience, tests you ran or results you saw. Demonstrations are steps the creator will record; do not describe what the result looked like.',
     '- When the evidence does not state availability, price or regions, say it is not stated. Claim type "advice" is for recommendations and needs no source.',
     'CRAFT RULES',
-    '- One audience question, one clear takeaway, exactly one call to action. Structure: hook → problem/context → demonstration or explanation → takeaway → CTA.',
+    `- One audience question, one clear takeaway, exactly one call to action. ${CRAFT_STRUCTURE_RULE}`,
     `- Scene 1 has role "hook" and its narration starts with the recommended hook text, then (optionally) one short open-loop sentence the ending pays off. The last scene has role "cta". Total narration ≈ ${words} words (${target}s at ${effectivePace} words/second).`,
+    '- The hook text field is the spoken hook only — at most 8 words (about 3 seconds). The open-loop sentence ("end mein X bataunga") belongs in the narration, not the hook text field.',
     '- Explain jargon in a short phrase. No filler intros. No hype words (insane, crazy, game-changer, secret, guaranteed), no fake urgency, no hook the video does not pay off.',
     '- On-screen text must be readable on a phone: headlines up to 8 words, bullet items up to 6 words, 2–4 bullets.',
     '- Terminal commands, error messages or code go in a "code" visual (one line each, up to 8; command lines start with "$ ", comments with "# "), never in bullets or a headline.',
