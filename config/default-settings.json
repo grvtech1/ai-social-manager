@@ -64,7 +64,7 @@
       "elevenlabsModel": "eleven_multilingual_v2"
     },
     "captions": {
-      "fontSize": 68,
+      "fontSize": 76,
       "maxCharsPerLine": 24,
       "maxLines": 2,
       "maxWordsPerChunk": 2,

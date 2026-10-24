@@ -120,7 +120,7 @@ const neo = {
   divider: INK,
   fadeFrom: NEO_PAPERS[0], // slides draw on the first paper
   paperFor(seed = 0) {
-    return NEO_PAPERS[Math.abs(Math.trunc(seed)) % NEO_PAPERS.length];
+    return NEO_PAPERS[Math.abs(Math.trunc(Number(seed) || 0)) % NEO_PAPERS.length];
   },
   // The card's paper with a faint ink dot grid that drifts slowly (never perfectly still, never flat).
   backdrop(W, H, t = 0, seed = 0) {

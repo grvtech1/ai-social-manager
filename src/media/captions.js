@@ -11,6 +11,15 @@ export const MIN_CUE = 0.8;
 const MAX_CPS = { estimated: 21, measured: 28 };
 const keyOf = (t) => String(t).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 
+// The caption face (24 Oct: his words read weakly under the bold cards): Inter ExtraBold with a 7 px black outline, a
+// 3 px shadow and 1 px letter spacing, so they read on the light card papers as well as over his face. Devanagari keeps
+// Noto Sans Devanagari Bold. Lines are measured in the same weight, with room left for the letter spacing.
+const CAPTION_WEIGHT = 800;
+const CAPTION_OUTLINE = 7;
+const CAPTION_SHADOW = 3;
+const CAPTION_SPACING = 1;
+const lineRoom = (w) => w * 0.97;
+
 const SENTENCE_END = /[.!?…]["'’)]*$/;
 
 /**
@@ -50,12 +59,12 @@ export function chunkNarration(narration, { maxWords, maxCharsPerLine, maxLines,
 }
 
 /** true when `text` fits the caption area in at most `maxLines` lines (as buildAss wraps it). */
-export const cueFitter = (settings, frame, maxLines) => (text) => !wrapText(text, { size: settings.production.captions.fontSize, weight: 700, maxWidth: frame.w, maxLines }).overflow;
+export const cueFitter = (settings, frame, maxLines) => (text) => !wrapText(text, { size: settings.production.captions.fontSize, weight: CAPTION_WEIGHT, maxWidth: lineRoom(frame.w), maxLines }).overflow;
 
 export function lineFitter(settings, frame) {
   const size = settings.production.captions.fontSize;
-  const max = Math.min(frame.w, settings.production.captions.maxCharsPerLine * size * 0.62);
-  return (text) => measure(text, size, 700) <= max;
+  const max = Math.min(lineRoom(frame.w), settings.production.captions.maxCharsPerLine * size * 0.62);
+  return (text) => measure(text, size, CAPTION_WEIGHT) <= max;
 }
 
 /** Distribute a scene's speech time over chunks by character weight (plus a per-word beat). */
@@ -232,28 +241,30 @@ const assEscape = (t) => String(t).replace(/\\/g, '＼').replace(/[{}]/g, '');
 
 /**
  * Build the ASS file. Each chunk is pre-wrapped with our own measurement so the layout is
- * exactly what QC checked; `keyTerms` (captionKeyTerms()) are coloured in the brand's warning
- * colour, the word being spoken in its accent. Returns {ass, issues} where issues lists chunks
- * that do not fit.
+ * exactly what QC checked; `keyTerms` (captionKeyTerms()) are coloured in the captions' key
+ * colour, the word being spoken in their active colour. Returns {ass, issues} where issues lists
+ * chunks that do not fit.
  */
 export function buildAss(cues, { settings, frame, keyTerms = null }) {
   const cap = settings.production.captions;
   const capColors = cap.colors;
-  const maxWidth = frame.w;
+  const maxWidth = lineRoom(frame.w);
   const issues = [];
   const anyDeva = cues.some((c) => hasDevanagari(c.text));
-  const fontName = anyDeva ? 'Noto Sans Devanagari' : 'Inter';
+  // "Inter ExtraBold" is its own family (not bold); Devanagari's bold face is chosen by the Bold flag.
+  const fontName = anyDeva ? 'Noto Sans Devanagari' : 'Inter ExtraBold';
+  const bold = anyDeva ? -1 : 0;
   const active = assColour(capColors.active);
   const normal = assColour(capColors.text);
   const key = assColour(capColors.key);
   const shown = (t) => (keyTerms?.has(keyOf(t)) ? `{\\c${key}}${assEscape(t)}{\\c${normal}}` : assEscape(t));
   const events = cues.flatMap((c, i) => {
-    const wrapped = wrapText(c.text, { size: cap.fontSize, weight: 700, maxWidth, maxLines: cap.maxLines });
+    const wrapped = wrapText(c.text, { size: cap.fontSize, weight: CAPTION_WEIGHT, maxWidth, maxLines: cap.maxLines });
     if (wrapped.overflow) issues.push({ index: i, text: c.text, reason: 'does not fit the caption area' });
     // Measured speech (your recordings) is allowed to run a little faster than estimated chunks.
     const tooFast = c.text.replace(/\s/g, '').length / Math.max(0.01, c.end - c.start) > (c.wordTimes ? MAX_CPS.measured : MAX_CPS.estimated);
     if (tooFast) issues.push({ index: i, text: c.text, reason: 'on screen too briefly to read comfortably', severity: 'warn' });
-    const widest = Math.max(...wrapped.lines.map((l) => measure(l, cap.fontSize, 700)));
+    const widest = Math.max(...wrapped.lines.map((l) => measure(l, cap.fontSize, CAPTION_WEIGHT)));
     if (widest > maxWidth) issues.push({ index: i, text: c.text, reason: 'wider than the safe area' });
     const lineWords = wrapped.lines.map((l) => words(l));
     const all = lineWords.flat();
@@ -292,7 +303,7 @@ export function buildAss(cues, { settings, frame, keyTerms = null }) {
     '',
     '[V4+ Styles]',
     'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
-    `Style: Caption,${fontName},${cap.fontSize},${assColour(capColors.text)},${assColour(capColors.active)},&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,6,2,2,${marginL},${marginR},${marginV},1`,
+    `Style: Caption,${fontName},${cap.fontSize},${assColour(capColors.text)},${assColour(capColors.active)},&H00000000,&H64000000,${bold},0,0,0,100,100,${CAPTION_SPACING},0,1,${CAPTION_OUTLINE},${CAPTION_SHADOW},2,${marginL},${marginR},${marginV},1`,
     '',
     '[Events]',
     'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',

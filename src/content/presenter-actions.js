@@ -157,8 +157,8 @@ export function setCardStyle(db, settings, contentId, cardStyle) {
   const pkg = editablePackage(db, contentId);
   const now = pkg.cardStyle ?? 'auto';
   if (now === cardStyle) return { unchanged: true, cardStyle };
-  const next = cardStyle === 'auto' ? { ...pkg } : { ...pkg, cardStyle };
-  if (cardStyle === 'auto') delete next.cardStyle;
+  const { cardStyle: _previous, ...withoutChoice } = pkg;
+  const next = cardStyle === 'auto' ? withoutChoice : { ...pkg, cardStyle };
   const checked = validatePackage(next);
   if (!checked.ok) throw invalid(`The card style choice does not fit this script: ${checked.issues.map((i) => i.message).join('; ')}`);
   recordDecision(db, contentId, 'card_style', { from: now, to: cardStyle });

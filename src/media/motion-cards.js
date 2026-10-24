@@ -152,8 +152,9 @@ export async function renderMotionClip({ dir, index, spec, sceneWords = null, du
 }
 
 /** Still frames of a card (`<prefix>_<k>.png` in `dir`) at `times`, for a look before it is saved. */
-export async function renderMotionStills({ dir, prefix, spec, sceneWords = null, duration, frame, style, sources = null, times }) {
-  const card = createMotionCard({ spec, sceneWords, duration, frame, style, sources });
+export async function renderMotionStills({ dir, prefix, spec, sceneWords = null, duration, frame, style, cardSeed = 0, sources = null, times }) {
+  // cardSeed: the point's scene index, as the render passes it, so a Neo-Pop preview shows the paper the video will.
+  const card = createMotionCard({ spec, sceneWords, duration, frame, style, cardSeed, sources });
   const files = [];
   for (const [k, t] of times.entries()) {
     const file = path.join(dir, `${prefix}_${k}.png`);

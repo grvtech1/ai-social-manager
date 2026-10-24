@@ -78,13 +78,13 @@ export function defsSvg(style) {
  */
 export function chipSvgMotion(style, text, sf) {
   const cap = 'SOURCE';
-  const capSize = 17 * sf;
+  const capSize = 20 * sf;
   const spacing = 2 * sf;
-  const capX = 14 * sf;
-  const capW = Math.ceil(capX + measure(cap, capSize, 800) + spacing * cap.length + 12 * sf);
-  const size = 25 * sf;
-  const w = Math.ceil(capW + 14 * sf + measure(text, size, 700) + 22 * sf);
-  const h = Math.ceil(50 * sf);
+  const capX = 16 * sf;
+  const capW = Math.ceil(capX + measure(cap, capSize, 800) + spacing * cap.length + 14 * sf);
+  const size = 30 * sf;
+  const w = Math.ceil(capW + 16 * sf + measure(text, size, 700) + 24 * sf);
+  const h = Math.ceil(58 * sf);
   return {
     svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">`
       + `<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="${n2(h / 2)}" fill="${style.panel}" stroke="${style.accent}" stroke-width="${n2(2.5 * sf)}"/>`
@@ -532,7 +532,7 @@ export function endSvg(card, a, t, notes) {
   // The question is the card's one job: as big as it fits (96 at most), the ask a big pill under it.
   let size = 96 * u;
   let lines = wrapWords(plain, area.w * 0.95, size, 800, 3);
-  const tall = (ls, sz) => ls.length * sz * 1.14 + (spec.cta ? 150 * u : 0) + (sources ? 100 * u : 0) > area.h;
+  const tall = (ls, sz) => ls.length * sz * 1.14 + (spec.cta ? 150 * u : 0) + (sources ? 112 * u : 0) > area.h;
   while ((lines.some((l) => measure(l, size, 800) > area.w * 0.95) || tall(lines, size)) && size > 40 * u) {
     size -= 4 * u;
     lines = wrapWords(plain, area.w * 0.95, size, 800, 3);
@@ -580,17 +580,17 @@ export function endSvg(card, a, t, notes) {
 
   if (sources) {
     // Sources sit in a solid white pill at the bottom — readable on any style's backdrop.
-    const size2 = 40 * u;
-    const srcLines = wrapWords(sources, area.w * 0.86, size2, 600, 2);
+    const size2 = 44 * u;
+    const srcLines = wrapWords(sources, area.w * 0.86, size2, 700, 2);
     const lineH2 = size2 * 1.35;
-    const pillPad = 12 * u;
+    const pillPad = 14 * u;
     const pillH = srcLines.length * lineH2 + 2 * pillPad;
     const pillW = area.w * 0.9;
     const pillX = area.x + (area.w - pillW) / 2;
     const pillY = area.y + area.h - pillH - 14 * u;
     out += group(
       `<rect x="${n2(pillX)}" y="${n2(pillY)}" width="${n2(pillW)}" height="${n2(pillH)}" rx="${n2(pillH / 2)}" fill="${style.panel}"/>`
-      + srcLines.map((l, i) => svgText(cx, pillY + pillPad + (i + 0.78) * lineH2, l, { size: size2, weight: 600, fill: style.inkSoft, anchor: 'middle' })).join(''),
+      + srcLines.map((l, i) => svgText(cx, pillY + pillPad + (i + 0.78) * lineH2, l, { size: size2, weight: 700, fill: style.inkSoft, anchor: 'middle' })).join(''),
       { opacity: prog(t, a.at + 0.6, 0.5) },
     );
   }

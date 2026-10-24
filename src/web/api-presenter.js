@@ -188,7 +188,7 @@ export function registerPresenter(router, ctx) {
     const dir = path.join(paths.media, 'previews', id);
     fs.mkdirSync(dir, { recursive: true });
     // The point as it will be: with this clip on it (its chip falls back to the point's sources).
-    return { settings, pkg: withClip, scene: withClip.scenes[index], full, duration, dir, prefix: `${broll.kind}_${scene.id}_${Date.now()}` };
+    return { settings, pkg: withClip, scene: withClip.scenes[index], index, full, duration, dir, prefix: `${broll.kind}_${scene.id}_${Date.now()}` };
   }
 
   /** The preview's frames as links; older previews of this video are not kept. */
@@ -204,7 +204,7 @@ export function registerPresenter(router, ctx) {
     const plan = previewPlan(id, b, { kind: 'motion', motion: parsed.data });
     const { spec, sources } = motionSpecFor(plan.scene, plan.pkg);
     const d = plan.duration;
-    const sample = await renderMotionStills({ dir: plan.dir, prefix: plan.prefix, spec, duration: d, frame: pageFrameFor(plan.settings, { full: plan.full, order: splitOrderOf(plan.settings, plan.pkg) }), style: styleOfSettings(withCardStyle(plan.settings, plan.pkg)), sources, times: [Math.min(1, d * 0.2), d * 0.55, d - 0.15] });
+    const sample = await renderMotionStills({ dir: plan.dir, prefix: plan.prefix, spec, duration: d, cardSeed: plan.index, frame: pageFrameFor(plan.settings, { full: plan.full, order: splitOrderOf(plan.settings, plan.pkg) }), style: styleOfSettings(withCardStyle(plan.settings, plan.pkg)), sources, times: [Math.min(1, d * 0.2), d * 0.55, d - 0.15] });
     previewReply(res, plan, sample, { notes: sample.notes });
   }
 
