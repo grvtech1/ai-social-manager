@@ -6,6 +6,7 @@
   <meta name="csrf-token" content="__CSRF_TOKEN__">
   <title>AI PopUp</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%235B3DF5'/%3E%3Cpath d='M12 9l11 7-11 7z' fill='white'/%3E%3C/svg%3E">
+  <script src="/js/theme-boot.js"></script>
   <link rel="stylesheet" href="/css/app.css">
 </head>
 <body>
@@ -19,10 +20,14 @@
         <a href="#/posts"     data-view="posts">Posts</a>
         <a href="#/research"  data-view="research">Ideas</a>
         <a href="#/analytics" data-view="analytics">Results</a>
+        <button type="button" class="more-btn" data-view="more"
+                aria-haspopup="dialog" aria-expanded="false" aria-controls="more-menu">More ▾</button>
       </nav>
       <div class="topbar-right">
         <!-- Emergency stop: shown as a red pill when ON -->
         <button id="estop-banner" class="estop-banner" type="button" hidden>Emergency stop ON — release</button>
+        <!-- Theme toggle: Auto → Dark → Light cycle -->
+        <button id="theme-toggle" class="btn-icon theme-cycle" type="button" aria-label="Theme: Auto (follows this device)" title="Theme: Auto (follows this device)">🌓</button>
         <!-- Settings icon -->
         <a href="#/setup" class="btn-icon" data-view="setup" aria-label="Settings">⚙</a>
       </div>
@@ -55,6 +60,22 @@
     <main id="view" class="view" tabindex="-1" aria-live="polite"></main>
   </div>
 
+  <!-- "More" overflow menu (desktop drop-down / phone bottom sheet) -->
+  <div id="more-menu" class="more-menu" role="dialog" aria-label="More pages" aria-modal="true" hidden>
+    <div class="more-menu-backdrop" id="more-menu-backdrop"></div>
+    <nav class="more-menu-panel" aria-label="More pages">
+      <a href="#/overview"   data-view="overview"   class="more-menu-item">Overview</a>
+      <a href="#/calendar"   data-view="calendar"   class="more-menu-item">Calendar</a>
+      <a href="#/publishing" data-view="publishing" class="more-menu-item">Publishing</a>
+      <a href="#/operations" data-view="operations" class="more-menu-item">Operations</a>
+      <a href="#/community"  data-view="community"  class="more-menu-item">Community</a>
+      <a href="#/learning"   data-view="learning"   class="more-menu-item">Reports &amp; learning</a>
+      <!-- The phone has no top bar: Setup and the theme switch live here for it. -->
+      <a href="#/setup"      data-view="setup"      class="more-menu-item more-menu-phone">Setup</a>
+      <button type="button" class="more-menu-item more-menu-phone theme-cycle" aria-label="Theme: Auto (follows this device)">Theme: Auto</button>
+    </nav>
+  </div>
+
   <!-- Bottom tab bar (mobile ≤ 720 px) -->
   <div class="bottombar">
     <nav aria-label="Mobile navigation">
@@ -78,10 +99,11 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
         Results
       </a>
-      <a href="#/setup"     data-view="setup" aria-label="Settings">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4l1.4-1.4M17 7l1.4-1.4"/></svg>
-        Settings
-      </a>
+      <button type="button" class="bottombar-more-btn" data-view="more"
+              aria-haspopup="dialog" aria-expanded="false" aria-controls="more-menu">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="5" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="19" r="1.5" fill="currentColor" stroke="none"/></svg>
+        More
+      </button>
     </nav>
   </div>
 

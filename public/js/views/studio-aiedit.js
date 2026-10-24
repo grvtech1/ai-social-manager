@@ -3,12 +3,13 @@
 // his key lists it) or by the rules, each point changeable with the usual pickers — its approval
 // after the captured pages' privacy look, and the recording card with the shot-by-shot teleprompter.
 // Six numbered sections under one row that shows where each stands and jumps to it.
-import { api, act, html, remount, mount, toast, badge, fmtDate, modal } from '../lib.js';
+import { api, act, html, raw, remount, mount, toast, badge, fmtDate, modal, edgeFade } from '../lib.js';
 import { icon } from '../icons.js';
 import { openPagePicker } from './page-broll.js';
 import { openMotionPicker } from './motion-card.js';
 import { openTeleprompter } from './teleprompter.js';
 import { mountTakes } from './studio-takes.js';
+import { storyView } from './studio-story.js';
 
 const KIND = { face: 'Your face', page: 'Real page', quote: 'Quote card', big: 'Big value', rules: 'Rules list', timeline: 'Timeline', access: 'Access map', end: 'Closing question', own: 'Your recording', stock: 'Stock clip', ai: 'AI clip' };
 const SHOW = { half: 'half screen', full: 'full screen', face: 'your face' };
@@ -69,9 +70,10 @@ function previewStep(p) {
 }
 
 const STEP_IDS = ['facts', 'fb', 'storyboard', 'recording', 'takes', 'preview'];
-const stepChip = (s) => {
+// isActive: this is the first step that needs attention — aria-current marks it for keyboard/screen-reader users.
+const stepChip = (s, isActive = false) => {
   const n = STEP_IDS.indexOf(s.id) + 1;
-  return html`<button type="button" class="ae-step tone-${s.tone || 'none'}" data-jump="ae-${s.id}" data-step="${s.id}" title="Go to ${s.title}"><span class="ae-n">${s.tone === 'good' ? icon('check') : n}</span><span><b>${s.title}</b><small>${s.note}</small></span></button>`;
+  return html`<button type="button" class="ae-step tone-${s.tone || 'none'}" data-jump="ae-${s.id}" data-step="${s.id}" aria-label="Step ${n} of ${STEP_IDS.length}: ${s.title} — ${s.note}"${isActive ? raw(' aria-current="step"') : ''}><span class="ae-n">${s.tone === 'good' ? icon('check') : n}</span><span><b>${s.title}</b><small>${s.note}</small></span></button>`;
 };
 const head = (id, title) => html`<header class="ae-head"><span class="ae-n">${STEP_IDS.indexOf(id) + 1}</span><h3>${title}</h3></header>`;
 
@@ -193,13 +195,16 @@ function openCard(id) {
   });
 }
 
-/** The AI Edit tab for content detail `d`; `stillShown()` is false once he moved to another tab. */
-export async function mountAiEdit(body, d, refresh, stillShown = () => true) {
+/** The AI Edit tab for content detail `d`; `stillShown()` is false once he moved to another tab.
+ *  `preloadedTakes` may be passed from drawTabs when the takes were already fetched to determine
+ *  the default tab — avoids a second round-trip on the first load. */
+export async function mountAiEdit(body, d, refresh, stillShown = () => true, preloadedTakes = null) {
   const id = d.item.id;
   // All three at once, then one paint: no section shows "Loading…" and shrinks the page meanwhile.
+  // When the caller already has fresh takes (first load of this video), use them directly.
   const [sb, takes, prev] = await Promise.all([
     api('GET', `/api/content/${id}/storyboard`),
-    api('GET', `/api/content/${id}/takes`).catch((error) => ({ error })),
+    preloadedTakes ? Promise.resolve(preloadedTakes) : api('GET', `/api/content/${id}/takes`).catch((error) => ({ error })),
     api('GET', `/api/content/${id}/preview`).catch((error) => ({ error })),
   ]);
   if (!stillShown()) return;
@@ -207,8 +212,23 @@ export async function mountAiEdit(body, d, refresh, stillShown = () => true) {
   const unchecked = sb.points.filter((p) => p.page && !p.page.privacyChecked);
   const chatRunning = Boolean(sb.chat && ['queued', 'running'].includes(sb.chat.status));
   const steps = [factsStep(sb), fbStep(sb), storyboardStep(sb, running, unchecked.length), recordingStep(takes), takesStep(takes), previewStep(prev)];
+  // The first step that is not done is the one to act on next — screen readers can jump to it.
+  const activeStepIdx = (() => {
+    const first = steps.findIndex((s) => s.tone !== 'good');
+    return first === -1 ? steps.length - 1 : first;
+  })();
+  // Lines the plan found in no take, still waiting for his OK to leave them out.
+  const storyState = !takes.error && takes.plan?.engine === 'lines' ? storyView(takes) : null;
+  const waitingCount = storyState?.waitingCount ?? 0;
+  // The aiEdit field: set when the latest render was made "as recorded" without AI Edit running.
+  const aiEditSkipped = !takes.error && takes.aiEdit?.ran === false ? takes.aiEdit : null;
   remount(body, html`
-    <nav class="ae-steps" aria-label="AI Edit steps">${steps.map(stepChip)}</nav>
+    <p class="ae-desc">${takes.kaggle !== false
+      ? 'AI Edit cuts your takes line by line into one clean camera clip. Record in Studio, or add your phone\'s files below on this laptop: it transcribes, chooses and joins them by itself.'
+      : html`AI Edit cuts your takes line by line into one clean camera clip: add your phone's files below and press the steps. <span class="ae-cloud-hint">To have it run by itself, turn on Kaggle in Setup → Advanced.</span>`}</p>
+    ${aiEditSkipped ? html`<div class="alert warn ae-skipped" role="alert"><strong>AI Edit did not run for this video: ${aiEditSkipped.reason}.</strong> ${aiEditSkipped.resume}</div>` : ''}
+    ${waitingCount > 0 ? html`<div class="alert warn ae-waiting" role="alert"><strong>${waitingCount === 1 ? '1 line is' : `${waitingCount} lines are`} in no take.</strong> Leave ${waitingCount === 1 ? 'it' : 'them'} out or record again and choose — AI Edit waits before it can join. <button type="button" class="btn sm" data-goto-story>See the lines below</button></div>` : ''}
+    <nav class="ae-steps" aria-label="AI Edit steps">${steps.map((s, i) => stepChip(s, i === activeStepIdx))}</nav>
     <section class="ae-sec" id="ae-facts">${head('facts', 'Facts against the sources')}
       ${factsHtml(sb)}
     </section>
@@ -250,7 +270,13 @@ export async function mountAiEdit(body, d, refresh, stillShown = () => true) {
 
   const $ = (sel) => body.querySelector(sel);
   // A step's chip follows its section when that section redraws on its own (a take switched, a preview made).
-  const setStep = (s) => { const chip = $(`[data-step="${s.id}"]`); if (chip) chip.outerHTML = String(stepChip(s)); };
+  const activeStepId = steps[activeStepIdx]?.id;
+  const setStep = (s) => { const chip = $(`[data-step="${s.id}"]`); if (chip) chip.outerHTML = String(stepChip(s, s.id === activeStepId)); };
+  edgeFade($('.ae-steps'));
+  // "See the lines below" button in the waiting banner: scroll straight to the Takes section.
+  $('[data-goto-story]')?.addEventListener('click', () => {
+    document.getElementById('ae-takes')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
   $('.ae-steps').addEventListener('click', (e) => {
     const b = e.target.closest('[data-jump]');
     const section = b && document.getElementById(b.dataset.jump);

@@ -312,9 +312,13 @@ export function facebookVersionCheck({ settings, dur, fb, fileExists }) {
  */
 export function aiEditSkippedCheck(timings) {
   if (!timings?.aiEdit || timings.aiEdit.ran !== false) return null;
-  const { reason = 'unknown reason', step = 'routing' } = timings.aiEdit;
   return check('edit.ai_skipped', 'Video', 'AI Edit ran for this video', 'warn',
-    `AI Edit did not run: ${reason}.`, AI_EDIT_RESUME[step === 'transcribe' && /kaggle/i.test(reason) ? 'kaggle' : step] ?? AI_EDIT_RESUME.routing);
+    `AI Edit did not run: ${timings.aiEdit.reason ?? 'unknown reason'}.`, aiEditResume(timings.aiEdit));
+}
+
+/** Where to pick AI Edit up again after it did not run ({ reason, step } from timings_json.aiEdit): QC and Studio say the same. */
+export function aiEditResume({ reason = '', step = 'routing' } = {}) {
+  return AI_EDIT_RESUME[step === 'transcribe' && /kaggle/i.test(reason) ? 'kaggle' : step] ?? AI_EDIT_RESUME.routing;
 }
 
 // Where to pick AI Edit up again, by the step that stopped it; the buttons are the ones on Studio → AI Edit.

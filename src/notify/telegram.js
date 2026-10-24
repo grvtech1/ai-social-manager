@@ -154,6 +154,11 @@ export function createTelegramService({ db, secrets, getSettings, log, client = 
     for (const b of db.all("SELECT data_json FROM reports WHERE kind = 'weekly_bundle' AND created_at > ? AND created_at <= ?", since, until)) {
       events.push({ kind: 'bundle', ...parseJson(b.data_json, {}) });
     }
+    // AI Edit stopped while processing an uploaded take: lines he has not decided are in no take.
+    // Not behind notifyOnFailure — this is a decision prompt, not a failure alert.
+    for (const r of db.all("SELECT data_json FROM reports WHERE kind = 'aiedit_waiting' AND created_at > ? AND created_at <= ?", since, until)) {
+      events.push({ kind: 'aiedit_waiting', ...parseJson(r.data_json, {}) });
+    }
     if (n.notifyOnPublish) {
       for (const p of db.all("SELECT p.platform, p.remote_url, c.title FROM posts p JOIN content_items c ON c.id = p.content_id WHERE p.state = 'published' AND p.published_at > ? AND p.published_at <= ? LIMIT 10", since, until)) {
         events.push({ kind: 'published', platform: p.platform, title: p.title, url: p.remote_url });

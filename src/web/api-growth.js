@@ -209,7 +209,8 @@ export function registerGrowth(router, ctx) {
     ok(res, db.get('SELECT * FROM experiments WHERE id = ?', id));
   });
 
-  router.get('/api/reports', (req, res) => ok(res, db.all('SELECT id, kind, period_start, period_end, created_at, data_json FROM reports ORDER BY created_at DESC LIMIT 30')));
+  // "AI Edit waits" rows are only the Telegram alert's once-per-wait marker (recording-route.js), not reports to read.
+  router.get('/api/reports', (req, res) => ok(res, db.all("SELECT id, kind, period_start, period_end, created_at, data_json FROM reports WHERE kind != 'aiedit_waiting' ORDER BY created_at DESC LIMIT 30")));
   router.get('/api/reports/:id', (req, res, { id }) => {
     const r = db.get('SELECT * FROM reports WHERE id = ?', id);
     if (!r) throw notFound('Report');

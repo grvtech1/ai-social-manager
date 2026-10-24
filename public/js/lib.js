@@ -251,6 +251,29 @@ export function tabs(container, names, onSelect, initial = names[0][0]) {
   });
   onSelect(initial);
   keepTabInView(container);
+  edgeFade(container);
+}
+
+const fading = new WeakSet();
+/**
+ * A row that scrolls sideways (tabs, AI Edit steps) fades at its right edge only while something is hidden there:
+ * a fade with nothing behind it would read as a cut-off last item. Sets `has-more`; the CSS draws the fade.
+ * Watching a row twice (it was drawn again) only measures it again.
+ */
+export function edgeFade(row) {
+  if (!row) return;
+  const edge = () => row.classList.toggle('has-more', row.scrollLeft + row.clientWidth < row.scrollWidth - 2);
+  if (!fading.has(row)) {
+    fading.add(row);
+    row.addEventListener('scroll', edge, { passive: true });
+    if (typeof ResizeObserver === 'function') {
+      // A row drawn away (the tab redrew) gets a last size change of nothing: it stops being watched and can be freed.
+      const watch = new ResizeObserver(() => (row.isConnected ? edge() : watch.disconnect()));
+      watch.observe(row);
+    }
+    document.fonts?.ready.then(edge).catch(() => {});
+  }
+  edge();
 }
 
 /** A row of tabs that scrolls sideways (on a phone) shows its active tab; the page itself never moves. */

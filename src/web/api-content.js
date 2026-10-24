@@ -23,7 +23,7 @@ import { getAccount } from '../publishing/oauth.js';
 import { qcAfterPrivacyTick } from '../qc/run.js';
 import { numbersDue } from '../analytics/manual-numbers.js';
 import { holdIfWaiting, onAssetUploaded, recordingNeededFor } from '../content/presenter-actions.js';
-import { routeRecording, routesThroughAiEdit } from '../content/recording-route.js';
+import { queueUploadChain, routeRecording, routesThroughAiEdit, takeUploadStartsChain } from '../content/recording-route.js';
 import { STUDIO_GRADE_NAMES } from '../content/package-schema.js';
 import { transition } from '../content/states.js';
 import { exportPackage } from '../publishing/export.js';
@@ -38,6 +38,10 @@ import { FB_FILE } from '../media/fb-version.js';
 import { takeFramesDir } from '../media/take-frames.js';
 import { syncLedger } from '../learning/ledger.js';
 import { keywordDmView } from '../community/keyword-dm.js';
+import { LINES_ENGINE, undecided } from '../content/story-plan.js';
+
+// The words the Studio list shows while a step of AI Edit is queued or running for a video.
+const AI_EDIT_STEP = Object.freeze({ 'takes.transcribe': 'transcribing', 'takes.plan': 'choosing', 'takes.join': 'joining' });
 
 // The laptop recorder's mouse data is kept only when the recording has the main screen's shape (within this share).
 const CURSOR_ASPECT_TOLERANCE = 0.03;
@@ -207,7 +211,16 @@ export function registerContent(router, ctx) {
   router.post('/api/calendar/:id/produce', (req, res, { id }) => ok(res, produceFromSlot(db, getSettings(), id), 201));
 
   // ---- content / studio ----
-  router.get('/api/content', (req, res, p, url) => ok(res, listContent(db, { state: url.searchParams.get('state') || null })));
+  router.get('/api/content', (req, res, p, url) => {
+    const items = listContent(db, { state: url.searchParams.get('state') || null });
+    // AI Edit at work on a video right now: its row says "AI Edit: transcribing". One query for the whole list; a
+    // running step wins over a queued one.
+    const steps = new Map();
+    for (const j of db.all("SELECT json_extract(payload_json, '$.contentId') AS id, type, status FROM jobs WHERE type IN ('takes.transcribe', 'takes.plan', 'takes.join') AND status IN ('queued', 'running')")) {
+      if (!steps.has(j.id) || j.status === 'running') steps.set(j.id, AI_EDIT_STEP[j.type]);
+    }
+    ok(res, items.map((c) => (steps.has(c.id) ? { ...c, aie_step: steps.get(c.id) } : c)));
+  });
   router.get('/api/content/:id', (req, res, { id }) => {
     const detail = withUrls(contentDetail(db, id));
     const settings = getSettings();
@@ -219,10 +232,13 @@ export function registerContent(router, ctx) {
     const jobs = db.all("SELECT type, status FROM jobs WHERE json_extract(payload_json, '$.contentId') = ? AND status IN ('queued', 'running')", id);
     const due = detail.posts.length ? numbersDue(db, settings, new Date(), { postIds: detail.posts.map((p) => p.id) }) : [];
     const recordingNeeded = recordingNeededFor(db, settings, id, detail.version);
+    // Lines the AI Edit plan found in no take and he has not decided on: the next step says so (story-plan.js undecided).
+    const plan = detail.version?.package?.takePlan;
+    const aiEditWaitingCount = plan?.engine === LINES_ENGINE ? undecided(plan).length : 0;
     const approval = detail.approvals.find(a => a.decision === 'approved' && !a.revoked_at && a.version_id === detail.item.current_version_id && a.render_id === detail.render?.id);
     const acknowledged = new Set(approval?.acknowledged ?? []);
     const reviewRequired = Boolean(detail.item.approved_version_id && (!detail.qc || !approval || detail.qc.render_id !== detail.render?.id || detail.qc.result === 'fail' || detail.qc.checks.some(c => ['warn', 'manual'].includes(c.status) && !acknowledged.has(c.id))));
-    const context = { item: detail.item, version: detail.version, render: detail.render, qc: detail.qc, jobs, posts: detail.posts, due, estimate, mode: settings.publishing.mode, recordingNeeded, accounts: Object.fromEntries(detail.item.targetPlatforms.map(p => [p, getAccount(db, p)])), ops: getOps(db), worker: ctx.worker?.status(), enabledPlatforms: settings.publishing.platforms, reviewRequired };
+    const context = { item: detail.item, version: detail.version, render: detail.render, qc: detail.qc, jobs, posts: detail.posts, due, estimate, mode: settings.publishing.mode, recordingNeeded, aiEditWaitingCount, accounts: Object.fromEntries(detail.item.targetPlatforms.map(p => [p, getAccount(db, p)])), ops: getOps(db), worker: ctx.worker?.status(), enabledPlatforms: settings.publishing.platforms, reviewRequired };
     const next = nextStep(context);
     const workflow = productionWorkflow(context);
     // Screens of the latest render still waiting for your privacy tick (ticked here, on the video).
@@ -443,7 +459,10 @@ export function registerContent(router, ctx) {
     const settings = getSettings();
     const viaRecorder = q.kind === 'presenter_video' && q.via === 'recorder' && !req.viaPhone && routesThroughAiEdit(settings, secrets);
     const applied = (viaRecorder ? routeRecording(db, settings, saved, { focusY, background, studioGrade }) : null) ?? onAssetUploaded(db, settings, saved, { focusY, background, studioGrade });
-    ok(res, { ...saved, applied }, 201);
+    // Takes he adds for a video on the laptop: AI Edit transcribes, chooses and joins them by itself (from the phone
+    // they wait for the laptop, as a Studio recording does).
+    const chain = takeUploadStartsChain(db, settings, secrets, { kind: q.kind, contentId: saved.content_id, viaPhone: req.viaPhone }) ? queueUploadChain(db, saved.content_id, { takeId: saved.id }) : null;
+    ok(res, { ...saved, applied, ...(chain ? { aiEditStarts: chain.run_after } : {}) }, 201);
   }, { raw: true });
   router.post('/api/assets/:id/privacy-checked', (req, res, { id }) => {
     if (!db.get('SELECT id FROM assets WHERE id = ?', id)) throw notFound('Asset');

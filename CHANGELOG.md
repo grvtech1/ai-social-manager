@@ -5,6 +5,53 @@ The picture tour of the app is in the [README](README.md).
 
 ---
 
+## 24 Oct: Usability (wave E): AI Edit comes first and says where it stands, dark mode, a "More" menu, Home shows what waits for him
+
+Why: the reviews of 24 Oct found three problems (AI-PopUp-review 133–135):
+- AI Edit was the second tab, and a video it could not cut said nothing.
+- Calendar, Publishing and Operations were only in a hidden sidebar, and there was no dark mode.
+- 16 scripted videos waited for his recording without showing anywhere, and takes he uploaded needed three presses.
+
+**Added**
+- **Studio → AI Edit**
+  - It is the first tab, opened by default unless the video is ready for review.
+  - One sentence says what it does.
+  - Its six parts are a numbered row that marks the next step.
+  - A banner says when the last render was made as recorded because AI Edit could not run, and which button picks it up (the same words as QC `edit.ai_skipped`).
+  - An alert, and the video's next step, say when lines are in no take and AI Edit waits for his decision.
+  - Under each take button a visible line explains it (tooltips do not show on a phone).
+  - The Studio list shows "AI Edit: transcribing / choosing / joining" while it works.
+- **Takes he adds on the laptop are cut by AI Edit by themselves**, under the same rule as a Studio recording (Setup → AI Edit by itself, the lines engine, the cloud on):
+  - One transcription of the takes added on the laptop starts two minutes after the last file. The Takes tab says when,
+    so he can first mark a part never to use (a call, a mistake), or press "Not now".
+  - A take added during a run gets its own run, and the plan waits for it.
+  - It never joins while lines are missing. A failed step stops and says why on the video; it never renders "as recorded".
+  - From the phone, takes wait for the laptop (that would send his recording to Kaggle). A take the phone added is not
+    sent with the laptop's.
+  - An approved or published video is not cut again.
+  - Once a join starts, "AI Edit waits for you" leaves the video.
+- **Telegram "AI Edit has stopped for <video>: N line(s) need your decision"**, once per wait (Studio recordings too). Only the title and the count are sent.
+- **Home**
+  - "Record karna hai": the scripted videos waiting for his recording (count and the first 5).
+  - A health row: each AI (quota spent and when it resets in IST, no credit, busy) and the last backup.
+  - A banner when the last backup failed, also on Operations.
+- **Dark mode**
+  - It follows the device. The switch in the top bar (Auto → Dark → Light; on the phone under More) is kept in this browser and applied before the first paint, so there is no white flash.
+  - Every colour is a token. The dark text, status colours and button ink pass WCAG AA, checked from app.css by `test/theme-tokens.test.js`.
+- **"More"** in the top bar and the phone's bottom bar: Overview, Calendar, Publishing, Operations, Community, Reports & learning (and, on the phone, Setup and the theme). It is a dialog: Escape and outside clicks close it, Tab stays inside, focus returns.
+- **Loading** shows the page's shape (a skeleton) instead of a bare "Loading…".
+- **Rows that scroll sideways** (tabs, AI Edit's steps) fade at the right edge only while something is hidden there.
+- `scripts/smoke/screens.mjs --dark` takes the screens in dark mode; the route `more-menu` shows the menu open.
+
+**Changed**
+- A script waiting for the free AI quota says "Script waits for the free AI quota (resets …)". "Waiting for …" stays reserved for "waiting for his recording", which Home and the next step read.
+- `GET /api/reports` no longer lists the "AI Edit waits" markers.
+
+**Checked and left as it is**
+- Review 135 B3 ("captions.match blocks phone approval") was not the cause. Phone approval is refused when more than 4 checks need a look (a Hinglish camera video usually has 5–6); captions.match alone does not block it.
+
+---
+
 ## 24 Oct: Reliability and news (wave D): scripts wait for the free quota, news without business stories, AI Edit says when it did not run
 
 Why: from the reviews of 24 Oct (AI-PopUp-review 133, 135, 136, 137).

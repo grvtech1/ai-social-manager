@@ -68,6 +68,12 @@ export async function render(el) {
       const o = await api('GET', '/api/ops');
       const p = o.ops.paused;
       mount(body, html`
+        ${o.lastBackup && o.lastBackup.ok === false ? html`<div class="backup-failed-banner">
+          <div>
+            <strong>Backup fail ho gaya</strong>
+            <p>${o.lastBackup.problem ?? 'Backup could not complete'} &mdash; <a href="#/operations">Operations</a> mein dekho.</p>
+          </div>
+        </div>` : ''}
         <div class="grid g2">
           <div class="card"><h2>Emergency stop</h2><p class="small">Stops all publishing immediately — including uploads in progress (they pause and resume later from where they stopped).</p>
             <button class="btn danger ${o.ops.emergencyStop ? 'on' : ''}" data-estop>${o.ops.emergencyStop ? 'Emergency stop is ON — release' : 'Activate emergency stop'}</button></div>

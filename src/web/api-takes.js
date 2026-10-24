@@ -18,6 +18,7 @@ import { cloudConfigured } from '../cloud/batches.js';
 import { conflict, invalid, notFound } from '../core/errors.js';
 import { parseJson } from '../core/util.js';
 import { recordDecision } from '../analytics/edit-learning.js';
+import { aiEditResume } from '../qc/checks.js';
 
 const MAX_EXCLUDE = 10;
 const SPEEDS = Object.freeze({ min: 1, max: 1.05 });
@@ -103,16 +104,18 @@ export function dropRuns(point, drop) {
 /**
  * The aiEdit record from the video's latest succeeded render's timings_json, or null when the
  * render has none. The Studio AI Edit tab reads this to show a banner when AI Edit was skipped.
- * Shape: { ran: boolean, reason?: string, step?: string, at?: string } | null
+ * Shape: { ran: boolean, reason?: string, step?: string, at?: string, resume?: string } | null; `resume` (when it did
+ * not run) is the same "where to pick it up" text as QC edit.ai_skipped.
  */
 export function aiEditOf(db, version) {
   const render = latestRender(db, version.id);
-  return render ? (parseJson(render.timings_json, {}).aiEdit ?? null) : null;
+  const aiEdit = render ? (parseJson(render.timings_json, {}).aiEdit ?? null) : null;
+  return aiEdit?.ran === false ? { ...aiEdit, resume: aiEditResume(aiEdit) } : aiEdit;
 }
 
 export function registerTakes(router, ctx) {
   const { db, secrets, getSettings } = ctx;
-  const jobOf = (type, id) => db.get('SELECT id, status, last_error, result_json, finished_at, created_at FROM jobs WHERE type = ? AND json_extract(payload_json, \'$.contentId\') = ? ORDER BY created_at DESC LIMIT 1', type, id);
+  const jobOf = (type, id) => db.get('SELECT id, status, last_error, result_json, finished_at, created_at, run_after, payload_json FROM jobs WHERE type = ? AND json_extract(payload_json, \'$.contentId\') = ? ORDER BY created_at DESC LIMIT 1', type, id);
 
   router.get('/api/content/:id/takes', (req, res, { id }) => {
     const version = currentVersion(db, id);
@@ -122,7 +125,9 @@ export function registerTakes(router, ctx) {
     const joined = presenter ? parseJson(presenter.meta_json, {}).joinedFrom ?? null : null;
     const jobs = Object.fromEntries(['takes.from_recording', 'takes.transcribe', 'takes.plan', 'takes.join', 'takes.face'].map((t) => {
       const j = jobOf(t, id);
-      return [t.slice(6), j ? { status: j.status, error: j.last_error, result: parseJson(j.result_json, null), at: j.finished_at ?? j.created_at } : null];
+      // A transcription AI Edit queued by itself (takes added on the laptop) says when it starts, so he can stop it first.
+      const waits = j?.status === 'queued' && parseJson(j.payload_json, {}).chain === true;
+      return [t.slice(6), j ? { status: j.status, error: j.last_error, result: parseJson(j.result_json, null), at: j.finished_at ?? j.created_at, ...(waits ? { id: j.id, startsAt: j.run_after } : {}) } : null];
     }));
     ok(res, {
       takes: takesOf(db, id).map(takeView),

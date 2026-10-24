@@ -99,8 +99,8 @@ export async function openTranscriptEditor(asset) {
         const ctx2d = canvas.getContext('2d');
         const peaks = waveformData.peaks ?? [];
         const theme = getComputedStyle(canvas);
-        const barColour = theme.getPropertyValue('--series').trim() || '#2a78d6';
-        const headColour = theme.getPropertyValue('--bad').trim() || '#b42318';
+        const barColour = theme.getPropertyValue('--series').trim() || getComputedStyle(document.documentElement).getPropertyValue('--series').trim();
+        const headColour = theme.getPropertyValue('--bad').trim() || getComputedStyle(document.documentElement).getPropertyValue('--bad').trim();
         // The clip's own length once it is known (also when the waveform could not be read).
         const total = () => (media && Number.isFinite(media.duration) && media.duration > 0 ? media.duration : Math.max(waveformData.duration ?? 0, 0.001));
 

@@ -28,6 +28,17 @@ import { accountsSummary, checkAccounts, forgetOwner, slotFor } from '../cloud/a
 // The permission to post, per platform (the overview warns when it is held while publishing is off).
 const PUBLISH_SCOPE = Object.freeze({ youtube: YOUTUBE_SCOPES.upload, instagram: 'instagram_business_content_publish', facebook: FACEBOOK_PUBLISH_SCOPE });
 
+/**
+ * Videos waiting for the owner to record: scripted state, state_reason starts "Waiting for".
+ * Returns { count, items } where items is at most 5 entries, each with id, title, state_reason.
+ */
+export function readyToRecord(db) {
+  const all = db.all(
+    "SELECT id, title, state_reason FROM content_items WHERE state = 'scripted' AND state_reason LIKE 'Waiting for%' ORDER BY updated_at ASC",
+  );
+  return { count: all.length, items: all.slice(0, 5) };
+}
+
 export function registerCore(router, ctx) {
   const { db, secrets, getSettings } = ctx;
 
@@ -238,6 +249,7 @@ export function registerCore(router, ctx) {
       onboardingCompleted: s.onboarding.completed,
       assumptions: s.onboarding.assumptions,
       counts,
+      readyToRecord: readyToRecord(db),
       reviewQueue: db.all("SELECT id, title, state, state_reason, updated_at, sample FROM content_items WHERE state IN ('review_required', 'rendered') ORDER BY updated_at DESC LIMIT 10"),
       inProgress: db.all("SELECT id, title, state, updated_at FROM content_items WHERE state IN ('idea', 'researched', 'scripted', 'uploading') ORDER BY updated_at DESC LIMIT 10"),
       todaySlots: db.all('SELECT * FROM calendar_slots WHERE date = ? ORDER BY slot_index', today),
@@ -268,7 +280,7 @@ export function registerCore(router, ctx) {
       { name: 'Phone review (Telegram bot)', direction: 'upload', hosts: ['api.telegram.org'], sends: 'Videos waiting for review, their title, hook and QC summary, alerts, and your button presses. Telegram stores chat history on its servers.', cost: 'Free', active: Boolean(s.notifications.telegram.chatId) },
       { name: 'Rendering (FFmpeg, resvg)', direction: 'local', hosts: [], sends: 'Nothing leaves this PC.', cost: 'Free', active: !cloudConfigured(s, secrets) || s.cloud.fallbackToLaptop },
       { name: 'Cloud rendering (Kaggle)', direction: 'upload', hosts: ['api.kaggle.com', 'storage.googleapis.com'], sends: 'For each video to render: your recordings and the files it uses, its script version, your render settings (not your phone pairing, folders or secrets) and the code of this app, as a private Kaggle dataset; a private notebook renders them on a free GPU and the finished videos are downloaded. Both are deleted from Kaggle when the batch is over (unless Setup says keep). The Kaggle terms apply to what is uploaded.', cost: 'Free (30 GPU hours a week)', active: cloudConfigured(s, secrets) },
-      { name: 'AI Edit: take transcription (Kaggle)', direction: 'upload', hosts: ['api.kaggle.com', 'storage.googleapis.com'], sends: 'When you press Transcribe with the cloud on, or by itself for a recording made in Studio (Setup → AI Edit: "A recording made in Studio goes through AI Edit by itself"; that recording only): the sound only (16 kHz mono, the parts you left out silenced) of a video\'s takes, and its script as Whisper\'s prompt, as a private dataset; the private notebook\'s transcripts are downloaded, then both are deleted and the deletion checked (a run cut short is deleted later). Never the picture.', cost: 'Free (part of the 30 GPU hours a week)', active: cloudConfigured(s, secrets) },
+      { name: 'AI Edit: take transcription (Kaggle)', direction: 'upload', hosts: ['api.kaggle.com', 'storage.googleapis.com'], sends: 'When you press Transcribe with the cloud on, or by itself for a recording made in Studio and for takes you add on this laptop, two minutes after the last file (Setup → AI Edit by itself; "Not now" on the Takes tab stops it; only that recording or those takes): the sound only (16 kHz mono, the parts you left out silenced) of a video\'s takes, and its script as Whisper\'s prompt, as a private dataset; the private notebook\'s transcripts are downloaded, then both are deleted and the deletion checked (a run cut short is deleted later). Never the picture.', cost: 'Free (part of the 30 GPU hours a week)', active: cloudConfigured(s, secrets) },
       { name: 'AI clips (Kaggle)', direction: 'upload', hosts: ['api.kaggle.com', 'storage.googleapis.com'], sends: 'When you press Make clips (Studio → More tools → AI clips): only the shot you approved for each point, with the model and clip sizes, as a private dataset on the Kaggle account for AI clips. Its private notebook downloads WanGP (GitHub) and the open model (Hugging Face) on Kaggle, makes the clips, and they are downloaded here; then both are deleted and the deletion checked. Never your recordings, face, voice or script.', cost: 'Free (part of the 30 GPU hours a week)', active: Boolean(slotFor(s, secrets, 'clips')) },
       { name: 'AI Edit: storyboard, take review, chat (free Gemini)', direction: 'upload', hosts: ['generativelanguage.googleapis.com'], sends: 'The script, its sources\' saved text, the transcripts of your takes (words only, never your face or voice) and your chat requests. On the unpaid tier Google may use what it receives to improve its products and people may read it: nothing private belongs in a script or a request. Not called when the Gemini key has billing on.', cost: 'Free', active: s.aiEdit?.ai !== 'main' && secrets.has('gemini_api_key') && s.ai.gemini?.freeTier !== false },
       { name: 'YouTube public data (search demand, competitor watch)', direction: 'upload', hosts: ['www.googleapis.com'], sends: 'Topic keywords and the competitor channel handles you list, with your API key. No account access.', cost: 'Free (the app caps itself at 60 of the 100 daily search calls and 3,000 of the 10,000 other daily units)', active: secrets.has('youtube_api_key') },

@@ -21,7 +21,7 @@ export function currentPosts(item, posts) {
 }
 const confirmed = p => p.state === 'published';
 
-export function nextStep({ item, render = null, qc = null, jobs = [], posts = [], due = [], estimate = null, mode = 'export_only', recordingNeeded, accounts = null, ops = null, worker = null, enabledPlatforms = null, reviewRequired = false }) {
+export function nextStep({ item, render = null, qc = null, jobs = [], posts = [], due = [], estimate = null, mode = 'export_only', recordingNeeded, accounts = null, ops = null, worker = null, enabledPlatforms = null, reviewRequired = false, aiEditWaitingCount = 0 }) {
   const working = jobs.find(j => ['queued', 'running'].includes(j.status));
   const waiting = recordingNeeded === undefined ? /^Waiting for (.+)$/.exec(item.state_reason ?? '')?.[1] : recordingNeeded;
   if (waiting && !['approved', 'scheduled', 'uploading', 'published', 'cancelled', 'rejected'].includes(item.state) && working?.type !== 'content.script') {
@@ -70,6 +70,11 @@ export function nextStep({ item, render = null, qc = null, jobs = [], posts = []
   if (item.state === 'scheduled' || item.state === 'uploading') return { who: 'you', text: 'Open Publishing to check the scheduled/uploading post. Publication is not confirmed yet.', action: 'posts' };
   if (item.state === 'rendered') return { who: 'you', text: 'The render is ready; run quality checks before reviewing it.', action: 'qc' };
   if (item.state === 'failed') return { who: 'you', text: `Something failed${item.state_reason ? `: ${item.state_reason}` : ''}. Inspect the job error, then retry the required stage.`, action: 'regen' };
+  // Lines that are in no take and have no decision yet block the AI Edit join. Show this before the
+  // generic "create preview" step so he knows exactly why the render is not starting on its own.
+  if (aiEditWaitingCount > 0 && item.state === 'scripted') {
+    return { who: 'you', text: `${plural(aiEditWaitingCount, 'line')} ${aiEditWaitingCount === 1 ? 'is' : 'are'} in no take. Leave ${aiEditWaitingCount === 1 ? 'it' : 'them'} out or record again and choose — AI Edit waits before it joins.`, action: 'aiedit_waiting' };
+  }
   if (item.state === 'scripted') return { who: 'you', text: 'Your script and inputs are ready. Create the preview render.', action: 'render' };
   if (['idea', 'researched'].includes(item.state)) return { who: 'you', text: 'No script job is active. Prepare the script to continue.', action: 'script' };
   return { who: 'done', text: `This video is ${stateLabel(item.state)}.` };

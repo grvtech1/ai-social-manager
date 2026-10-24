@@ -1,0 +1,110 @@
+/* Wave E panels: Ready-to-Record, Health row, Backup banner. Loaded from app.css (@import). */
+/* All colours via CSS custom properties — no hardcoded hex.                                   */
+/* No inline styles — style-src 'self' CSP blocks them.                                        */
+
+/* ---------- Ready to Record panel ---------- */
+.ready-panel {
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-lg);
+  padding: var(--space-3) var(--space-4);
+  margin-bottom: var(--space-4);
+  background: var(--surface-1);
+}
+.ready-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+.ready-panel-title {
+  font-weight: 800;
+  font-size: var(--text-base);
+}
+.ready-panel-count {
+  font-size: var(--text-sm);
+  color: var(--text-2);
+}
+.ready-panel-list {
+  list-style: none;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.ready-panel-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+}
+.ready-panel-item a {
+  font-weight: 600;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ready-panel-item-reason {
+  color: var(--text-2);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+/* ---------- Health row ---------- */
+.health-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: var(--space-3) 0 var(--space-4);
+  align-items: center;
+}
+.health-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: .03em;
+  border: 1px solid transparent;
+}
+.health-chip-ok {
+  background: var(--success-bg, color-mix(in srgb, var(--success, green) 12%, transparent));
+  border-color: var(--success, green);
+  color: var(--success, green);
+}
+.health-chip-warn {
+  background: var(--warn-bg, color-mix(in srgb, var(--warn, orange) 12%, transparent));
+  border-color: var(--warn, orange);
+  color: var(--warn, orange);
+}
+.health-chip-error {
+  background: var(--danger-bg, color-mix(in srgb, var(--danger, crimson) 12%, transparent));
+  border-color: var(--danger, crimson);
+  color: var(--danger, crimson);
+}
+
+/* ---------- Backup banner ---------- */
+.backup-failed-banner {
+  border-left: 4px solid var(--danger, crimson);
+  background: var(--danger-bg, color-mix(in srgb, var(--danger, crimson) 10%, transparent));
+  border-radius: var(--radius-md);
+  padding: var(--space-2) var(--space-3);
+  margin-bottom: var(--space-4);
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+}
+.backup-failed-banner strong {
+  display: block;
+  font-weight: 800;
+  margin-bottom: 2px;
+}
+.backup-failed-banner p {
+  margin: 0;
+  color: var(--text-2);
+}

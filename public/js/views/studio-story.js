@@ -78,6 +78,9 @@ export function storyView(t) {
   const pauses = t.pauses ?? { face: 1, broll: 1 };
   return {
     ready,
+    // How many lines are still blocked (missing and no decision yet): used by the AI Edit tab to
+    // show the "waits for you" alert without re-parsing the plan.
+    waitingCount: waiting.length,
     view: html`<div class="story">
       <p class="small"><strong>Story:</strong> ${kept} of ${plan.lines.length} lines found in your takes${dropped ? `, ${dropped} left out by you` : ''}, ${plan.pieces.length} piece(s) to cut.
         <label class="small">Pace <select data-pace>${PACES.map((p) => html`<option value="${p}" ${Math.abs(p - t.speed) < 1e-6 ? 'selected' : ''}>${p === 1 ? '1x (as recorded)' : `${p}x`}</option>`)}</select></label>

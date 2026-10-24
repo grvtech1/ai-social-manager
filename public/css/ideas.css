@@ -204,8 +204,8 @@ details[open] .ideas-all-summary::before {
 
 /* ---------- D-B: India availability badge on topic rows ---------- */
 .badge.topic-india-yes {
-  background: var(--good-bg, #d1fae5);
-  color: var(--good, #065f46);
+  background: var(--good-bg);
+  color: var(--good);
   font-size: var(--text-xs);
 }
 .badge.topic-india-not {
@@ -216,8 +216,8 @@ details[open] .ideas-all-summary::before {
 
 /* ---------- D-B: Content category badge (ai_tool / Gadget / AI news / How-to) ---------- */
 .badge.topic-cat {
-  background: var(--info-bg, #dbeafe);
-  color: var(--info, #1e40af);
+  background: var(--info-bg);
+  color: var(--info);
   font-size: var(--text-xs);
 }
 
@@ -239,7 +239,7 @@ details[open] .ideas-all-summary::before {
 .dismiss-chip:hover,
 .dismiss-chip:focus-visible {
   background: var(--accent);
-  color: var(--accent-text, #fff);
+  color: var(--on-accent);
   border-color: var(--accent);
 }
 

@@ -135,7 +135,9 @@ test('aiEditOf: reads aiEdit from the latest succeeded render timings_json, null
     "INSERT INTO renders (id, content_id, version_id, status, dir, video_path, duration_s, tts_provider, timings_json, created_at) VALUES (?, ?, ?, 'succeeded', '', '', 30, 'upload', ?, ?)",
     newId('rnd'), contentId, version.id, JSON.stringify({ aiEdit: aiEditSkipped }), nowIso(),
   );
-  assert.deepEqual(aiEditOf(db, version), aiEditSkipped, 'reads aiEdit from latest render');
+  const { aiEditSkippedCheck } = await import('../src/qc/checks.js');
+  assert.deepEqual(aiEditOf(db, version), { ...aiEditSkipped, resume: aiEditSkippedCheck({ aiEdit: aiEditSkipped }).fix },
+    'reads aiEdit from latest render, with the same "pick it up" text as QC');
 
   // A newer render with ran=true replaces the older one.
   db.run(

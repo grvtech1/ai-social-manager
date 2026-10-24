@@ -19,7 +19,7 @@ import { enqueue } from '../jobs/queue.js';
 import { paths } from '../config.js';
 import { assertDiskSpace } from '../ops/prune.js';
 import { invalid } from '../core/errors.js';
-import { newId, nowIso, sha256File, truncate } from '../core/util.js';
+import { newId, nowIso, parseJson, sha256File, truncate } from '../core/util.js';
 
 const LOCKED = new Set(['approved', 'scheduled', 'uploading', 'published']);
 // The longest recording made a take (the recorder's own limit is far below this).
@@ -169,5 +169,119 @@ export function afterPlan(db, contentId, planned, log = () => {}) {
     return { waitingForHim: true };
   }
   enqueue(db, { type: 'takes.join', payload: { contentId, auto: true }, idempotencyKey: `takes.join:${contentId}`, allowRepeat: true, maxAttempts: 1 });
+  return { next: 'takes.join' };
+}
+
+// ── Upload-chain variants (chain: true — no renderAsRecorded fallback) ─────────
+
+// Several files are added one after another: the chain starts this long after the last one, so it hears them all.
+// Two minutes also leave him time to mark a part of a take never to use (a call, a mistake) before its sound goes to
+// Kaggle, or to press "Not now" (Studio → AI Edit → Takes shows when it starts).
+export const UPLOAD_SETTLE_MS = 120_000;
+
+/**
+ * Whether takes he just added for a video go through AI Edit by themselves: the same rule as a Studio recording
+ * (routesThroughAiEdit: the switch, the lines engine and the cloud), and never from the phone: that would send his
+ * recording to Kaggle from a device that is not his laptop (takes.transcribe is a laptop-only job, src/web/phone.js).
+ */
+export function takeUploadStartsChain(db, settings, secrets, { kind, contentId, viaPhone }) {
+  if (kind !== TAKE_KIND || !contentId || viaPhone || !routesThroughAiEdit(settings, secrets)) return false;
+  // An approved or published video is not cut again (the chain would only fail at its first step).
+  const item = db.get('SELECT state FROM content_items WHERE id = ?', contentId);
+  return Boolean(item) && !LOCKED.has(item.state);
+}
+
+const chainKey = (contentId) => `takes.transcribe:chain:${contentId}`;
+
+/** A chain transcription for this video still waiting to run (the follow-up for takes that came during a run). */
+function chainTranscriptionQueued(db, contentId) {
+  return Boolean(db.get("SELECT 1 FROM jobs WHERE type = 'takes.transcribe' AND status = 'queued' AND json_extract(payload_json, '$.contentId') = ? AND json_extract(payload_json, '$.chain') = 1 LIMIT 1", contentId));
+}
+
+/**
+ * Takes added for a video (on the laptop): one transcription that starts UPLOAD_SETTLE_MS after the last file, then the
+ * plan and the join (chain: true, so a failed step stops and says why; it never renders "as recorded"). A take added
+ * while that transcription runs gets a run of its own next (the running one did not see it). Returns the job.
+ */
+export function queueUploadChain(db, contentId, { takeId, now = Date.now() }) {
+  const runAfter = new Date(now + UPLOAD_SETTLE_MS).toISOString();
+  const running = db.get("SELECT 1 FROM jobs WHERE idempotency_key = ? AND status = 'running'", chainKey(contentId));
+  // Only the takes added on this laptop go up: one the phone added waits for his own Transcribe press, as before.
+  const job = enqueue(db, { type: 'takes.transcribe', payload: { contentId, chain: true, only: [takeId] }, runAfter, idempotencyKey: running ? `${chainKey(contentId)}:next` : chainKey(contentId), allowRepeat: true, maxAttempts: 1 });
+  // Another file of the same batch: the waiting run takes it too, and starts after it.
+  if (job.status === 'queued') {
+    const payload = parseJson(db.get('SELECT payload_json FROM jobs WHERE id = ?', job.id).payload_json, {});
+    const only = [...new Set([...(payload.only ?? []), takeId])];
+    db.run("UPDATE jobs SET run_after = ?, payload_json = ?, updated_at = ? WHERE id = ? AND status = 'queued'", runAfter, JSON.stringify({ ...payload, only }), nowIso(), job.id);
+  }
+  return db.get('SELECT * FROM jobs WHERE id = ?', job.id);
+}
+
+/**
+ * Insert an aiedit_waiting report for the next Telegram tick, idempotent per video.
+ * A second call while the video is still waiting has no effect (INSERT OR IGNORE).
+ * @param {object} db
+ * @param {string} contentId
+ * @param {number} count - number of undecided/missing lines
+ */
+export function insertAiEditWaitingReport(db, contentId, count) {
+  const item = db.get('SELECT title FROM content_items WHERE id = ?', contentId);
+  const today = nowIso().slice(0, 10);
+  db.run(
+    'INSERT OR IGNORE INTO reports (id, kind, period_start, period_end, body_md, data_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    `aiedit_waiting:${contentId}`,
+    'aiedit_waiting',
+    today, today, '',
+    JSON.stringify({ contentId, title: item?.title ?? '', missing: count }),
+    nowIso(),
+  );
+}
+
+/**
+ * Remove the aiedit_waiting idempotency lock so a new waiting period can fire a fresh
+ * notification (called when the plan succeeds and the join is queued).
+ */
+export function clearAiEditWaitingReport(db, contentId) {
+  db.run('DELETE FROM reports WHERE id = ?', `aiedit_waiting:${contentId}`);
+  // The video no longer says it waits for him (it would contradict its next step).
+  db.run("UPDATE content_items SET state_reason = NULL WHERE id = ? AND state_reason LIKE 'AI Edit waits for you%'", contentId);
+}
+
+/**
+ * After a take upload's transcription: queue the plan (with chain:true) when Kaggle heard it;
+ * else stop with a state_reason but do NOT render as recorded (the user can retry manually).
+ * Returns { next: 'takes.plan' } or { chainStopped: 'kaggle_failed' }.
+ */
+export function afterTranscribeChain(db, contentId, done, log = () => {}) {
+  // A take that came while this run worked has its own run queued: the plan waits for it, or it would find "missing"
+  // lines that are only in that take (and tell him so on Telegram).
+  if (chainTranscriptionQueued(db, contentId)) return { next: 'takes.transcribe' };
+  if (done.where === 'pc' || done.notKept?.length) {
+    const reason = done.where === 'pc'
+      ? 'Kaggle could not transcribe (Studio → AI Edit → Transcribe to retry)'
+      : 'A take was not kept after transcription (re-upload or press Transcribe to retry)';
+    db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', truncate(reason, 300), contentId);
+    log(`upload chain stopped: ${reason}`, null, 'warn');
+    return { chainStopped: 'kaggle_failed' };
+  }
+  enqueue(db, { type: 'takes.plan', payload: { contentId, chain: true }, idempotencyKey: `takes.plan:chain:${contentId}`, allowRepeat: true, maxAttempts: 1 });
+  return { next: 'takes.plan' };
+}
+
+/**
+ * After a take upload's plan: queue the join (with chain:true) when every line is resolved;
+ * else stop with a state_reason (same wording as afterPlan) but do NOT render as recorded.
+ * Clears any existing aiedit_waiting report when the join is successfully queued.
+ * Returns { next: 'takes.join' } or { waitingForHim: true }.
+ */
+export function afterPlanChain(db, contentId, planned, log = () => {}) {
+  if (planned.missing?.length || planned.undecided) {
+    const lines = planned.undecided ? `${planned.undecided} line(s)` : `point(s) ${planned.missing.join(', ')}`;
+    db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', truncate(`AI Edit waits for you: ${lines} of the script are not in your recording (Studio → AI Edit: keep them out, or record them)`, 300), contentId);
+    log(`upload chain stopped: ${lines} not in any take`);
+    return { waitingForHim: true };
+  }
+  enqueue(db, { type: 'takes.join', payload: { contentId, chain: true }, idempotencyKey: `takes.join:chain:${contentId}`, allowRepeat: true, maxAttempts: 1 });
+  clearAiEditWaitingReport(db, contentId);
   return { next: 'takes.join' };
 }

@@ -1,0 +1,88 @@
+/* === aiedit.css — AI Edit tab visual layer ===
+ * Loaded after studio.css (the design agent adds @import to app.css).
+ * Uses only CSS custom properties from app.css :root — never hex/rgb() literals.
+ * CSP: no inline style= attributes anywhere; JS never sets style strings.
+ */
+
+/* --- Stepper: the six steps in numbered order --- */
+
+/* A laptop shows every step at once, wrapping to a second line where the panel is narrow (six in one line of a
+ * 640 px panel cut "Storyboard" in half). A phone keeps one row that scrolls; its right-edge fade while steps are
+ * hidden is shared with the tab rows (app.css, section 25). */
+.ae-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 2px 0 6px;
+  margin-bottom: 6px;
+}
+.ae-step {
+  flex: 1 1 150px;
+  min-width: 0;
+}
+@media (max-width: 720px) {
+  .ae-steps {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;        /* hides the scrollbar while keeping scroll */
+  }
+  .ae-steps::-webkit-scrollbar { display: none; }
+  .ae-step {
+    flex: 0 0 auto;
+    min-width: 96px;
+    max-width: 140px;
+  }
+}
+
+/* The active step (first one that still needs work) gets an accent outline so
+ * keyboard users and screen readers know where to act next. */
+.ae-step[aria-current="step"] {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* --- Tab description sentence --- */
+
+.ae-desc {
+  font-size: var(--text-sm);
+  color: var(--text-2);
+  margin: 0 0 8px;
+  max-width: 72ch;
+}
+.ae-cloud-hint {
+  /* The cloud-off note is part of the description sentence; slightly muted. */
+  color: var(--muted);
+}
+
+/* --- Fallback / skipped banner (aiEdit.ran === false) --- */
+
+.ae-skipped {
+  margin-bottom: 10px;
+}
+
+/* --- "AI Edit waits" banner --- */
+
+.ae-waiting {
+  margin-bottom: 10px;
+}
+/* The scroll-to-story button sits inline inside the alert text. */
+.ae-waiting .btn {
+  margin-left: 6px;
+  vertical-align: baseline;
+}
+
+/* --- Takes action wrappers (U5: visible hint below each button) --- */
+
+/* Wrap each button+hint so the hint aligns under its own button only. */
+.take-action-wrap {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 2px;
+  vertical-align: top;
+}
+.take-hint {
+  font-size: 11.5px;
+  color: var(--muted);
+  max-width: 22ch;
+  line-height: 1.3;
+}

@@ -1,4 +1,4 @@
-import { api, act, html, raw, mount, remount, badge, fmtDate, ago, money, modal, toast, state, field, esc, keepTabInView, webUrl } from '../lib.js';
+import { api, act, html, raw, mount, remount, badge, fmtDate, ago, money, modal, toast, state, field, esc, keepTabInView, webUrl, edgeFade } from '../lib.js';
 import { icon } from '../icons.js';
 import { openEditor, openAssetUpload } from './studio-editor.js';
 import { openPresenter, openRecorder } from './presenter.js';
@@ -16,7 +16,7 @@ const LOCKED_UI = new Set(['approved', 'scheduled', 'uploading', 'published']);
 // The side of a prayog a script was given (src/learning/experiments-live.js), in his words.
 const EXPERIMENT_SIDES = Object.freeze({ fayda: 'hook "aapka fayda" (pehli line: viewer ko kya milega)', hairani: 'hook "hairani" (pehli line: sabse hairani wala sach)' });
 // The one button of the next step, by what the step needs.
-const NEXT_BUTTON = Object.freeze({ record: 'Record / upload your take', approve: 'Review and approve', fix: 'View required fixes', export: 'Export approved package', publish: 'Publish approved version', manual: 'Record a published link', numbers: 'Enter performance numbers', regen: 'Inspect and retry', qc: 'Run quality checks', render: 'Create preview', script: 'Prepare script', connections: 'Connect publishing accounts', posts: 'Check publication', operations: 'Resume / check worker', setup: 'Review publishing settings', edit: 'Update and re-review' });
+const NEXT_BUTTON = Object.freeze({ record: 'Record / upload your take', approve: 'Review and approve', fix: 'View required fixes', export: 'Export approved package', publish: 'Publish approved version', manual: 'Record a published link', numbers: 'Enter performance numbers', regen: 'Inspect and retry', qc: 'Run quality checks', render: 'Create preview', script: 'Prepare script', connections: 'Connect publishing accounts', posts: 'Check publication', operations: 'Resume / check worker', setup: 'Review publishing settings', edit: 'Update and re-review', aiedit_waiting: 'Decide about the lines in AI Edit' });
 // Who the next step waits for: the panel's colour and its label (anyone else: done).
 const NEXT_WHO = Object.freeze({ you: ['you', 'Your next step'], app: ['app', 'The app is on it'] });
 const FILTERS = Object.freeze([['review_required', 'Ready for your review'], ['approved', 'Approved'], ['scheduled', 'Scheduled'], ['published', 'Published'], ['failed', 'Failed'], ['rejected', 'Rejected'], ['cancelled', 'Cancelled']]);
@@ -33,7 +33,9 @@ export async function render(el, [selectedId]) {
     const listEl = el.querySelector('#content-list');
     if (!listEl) return;
     const scrolled = listEl.scrollTop;
-    mount(listEl, items.length ? html`${items.map((c) => html`<a class="list-item ${c.id === selectedId ? 'active' : ''}" href="#/studio/${c.id}" data-id="${c.id}" ${c.id === selectedId ? raw('aria-current="page"') : ''}><strong>${c.title}</strong><div class="row small">${badge(c.state)}${c.sample ? html`<span class="badge info">sample</span>` : ''}<span class="muted">${ago(c.updated_at)}</span></div></a>`)}` : html`<div class="empty">Nothing here yet. Start from the <a href="#/calendar">Calendar</a> or <a href="#/research">Ideas</a>.</div>`);
+    // c.aie_step is a server-side field that the content list API will add (Wave E server work):
+    // 'transcribing' | 'choosing' | 'joining' when a takes job is queued/running for this video.
+    mount(listEl, items.length ? html`${items.map((c) => html`<a class="list-item ${c.id === selectedId ? 'active' : ''}" href="#/studio/${c.id}" data-id="${c.id}" ${c.id === selectedId ? raw('aria-current="page"') : ''}><strong>${c.title}</strong><div class="row small">${badge(c.state)}${c.sample ? html`<span class="badge info">sample</span>` : ''}${c.aie_step ? html`<span class="badge info aie-progress">AI Edit: ${c.aie_step}</span>` : ''}<span class="muted">${ago(c.updated_at)}</span></div></a>`)}` : html`<div class="empty">Nothing here yet. Start from the <a href="#/calendar">Calendar</a> or <a href="#/research">Ideas</a>.</div>`);
     if (listShown) {
       listEl.scrollTop = scrolled;
       return;
@@ -49,7 +51,10 @@ export async function render(el, [selectedId]) {
       mount(box, html`<div class="empty">Choose a video on the left to see it here.</div>`);
       return;
     }
-    const [d, jobs] = await Promise.all([api('GET', `/api/content/${selectedId}`), api('GET', `/api/content/${selectedId}/jobs`)]);
+    // Fetch takes alongside the content so we can decide the default tab without a second round-trip.
+    // The result is passed to drawTabs which hands it to mountAiEdit on the first show — avoids a
+    // double fetch on load. On refresh (a job finishes) the tab re-fetches fresh data itself.
+    const [d, jobs, prefetchedTakesOnce] = await Promise.all([api('GET', `/api/content/${selectedId}`), api('GET', `/api/content/${selectedId}/jobs`), api('GET', `/api/content/${selectedId}/takes`).catch(() => null)]);
     const { item, version, render: r, qc, urls } = d;
     const pkg = version?.package;
     // Advisory quality report — fetched after detail so we know pkg exists; never blocks.
@@ -184,6 +189,8 @@ export async function render(el, [selectedId]) {
         return act(b, async () => { await api('POST', `/api/content/${item.id}/regenerate`, { stage: action }); await refresh(); }, 'Stage queued');
       }
       if (action === 'fix') { box.querySelector('#detail-tabs [data-tab="qc"]')?.click(); box.querySelector('#detail-body')?.scrollIntoView({ behavior: 'smooth' }); return; }
+      // Open the AI Edit tab — the waits banner there has a button to scroll to the story section.
+      if (action === 'aiedit_waiting') { box.querySelector('#detail-tabs [data-tab="aiedit"]')?.click(); return; }
       if (action === 'approve' && !canApprove) { toast('Run the latest quality checks first.', 'bad'); return; }
       actions[action]?.(b);
     });
@@ -198,7 +205,7 @@ export async function render(el, [selectedId]) {
     box.querySelectorAll('[data-sp]').forEach((placeholder) => {
       screenPanel(placeholder, placeholder.dataset.sp, { onChange: refresh });
     });
-    if (pkg) drawTabs(box, d, jobs, refresh);
+    if (pkg) drawTabs(box, d, jobs, refresh, prefetchedTakesOnce);
     clearTimeout(timer);
     if (busy) timer = setTimeout(() => refresh().catch(() => {}), 5000);
   }
@@ -260,7 +267,8 @@ const activeTab = new Map();
 // started by an earlier redraw or tab never paints over a newer one.
 const tabEpoch = new Map();
 
-function drawTabs(box, d, jobs, refresh) {
+function drawTabs(box, d, jobs, refresh, prefetchedTakes = null) {
+  let preloadUsed = false; // the takes fetched with the page serve the first AI Edit paint only; later ones fetch fresh
   const body = box.querySelector('#detail-body');
   const pkg = d.version.package;
   const timings = d.render?.timings?.scenes ?? [];
@@ -318,8 +326,10 @@ function drawTabs(box, d, jobs, refresh) {
     hooks: null,
   };
   const tabsEl = box.querySelector('#detail-tabs');
-  const names = [['qc', 'Quality checks'], ['aiedit', 'AI Edit'], ['script', 'Script'], ['hooks', 'Hooks'], ['metadata', 'Platform metadata'], ['cover', 'Cover'], ['sources', 'Sources & claims'], ['history', 'History'], ['dm-offer', 'Comment → DM offer']];
+  // AI Edit is first so it is visible before the user scrolls the tab row; QC second.
+  const names = [['aiedit', 'AI Edit'], ['qc', 'Quality checks'], ['script', 'Script'], ['hooks', 'Hooks'], ['metadata', 'Platform metadata'], ['cover', 'Cover'], ['sources', 'Sources & claims'], ['history', 'History'], ['dm-offer', 'Comment → DM offer']];
   tabsEl.innerHTML = names.map(([k, l]) => `<button type="button" role="tab" id="detail-tab-${k}" aria-controls="detail-body" data-tab="${k}">${esc(l)}</button>`).join('');
+  edgeFade(tabsEl);
   const show = (k) => {
     const epoch = (tabEpoch.get(d.item.id) ?? 0) + 1;
     tabEpoch.set(d.item.id, epoch);
@@ -335,7 +345,9 @@ function drawTabs(box, d, jobs, refresh) {
       mountCovers(body, d, jobs, refresh, current)
         .catch((err) => { if (current()) mount(body, html`<div class="alert danger"><span>Covers could not be shown: ${err.message}</span></div>`); });
     } else if (k === 'aiedit') {
-      mountAiEdit(body, d, refresh, current)
+      const preload = preloadUsed ? null : prefetchedTakes;
+      preloadUsed = true;
+      mountAiEdit(body, d, refresh, current, preload)
         .catch((err) => { if (current()) mount(body, html`<div class="alert danger"><span>AI Edit could not be shown: ${err.message}</span></div>`); });
     } else if (k === 'hooks') {
       mount(body, html`<div class="empty">Loading hook options…</div>`);
@@ -379,7 +391,13 @@ function drawTabs(box, d, jobs, refresh) {
       }, 'Confirmed: the quality checks are running again');
     }
   });
-  show(activeTab.get(d.item.id) ?? (d.qc ? 'qc' : 'aiedit'));
+  // Default tab: AI Edit when there is no QC yet, AI Edit did not run on the last render
+  // (aiEdit.ran === false), or the plan is waiting for his decision on lines in no take.
+  // His last explicit choice always wins (activeTab).
+  const aiEditWaiting = !!(prefetchedTakes?.plan?.engine === 'lines' &&
+    prefetchedTakes?.plan?.lines?.some((l) => l.status === 'missing' && !l.decision));
+  const aiEditDefault = !d.qc || prefetchedTakes?.aiEdit?.ran === false || aiEditWaiting;
+  show(activeTab.get(d.item.id) ?? (aiEditDefault ? 'aiedit' : 'qc'));
 }
 
 const TEXT_SAVED = { full: 'the whole page text is saved', cut: 'only the first part of the page text is saved', none: 'no page text is saved: open the link to check it' };

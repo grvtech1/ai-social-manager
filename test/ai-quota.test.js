@@ -293,6 +293,8 @@ test('deferForQuota: updates state_reason and enqueues a retry job', (t) => {
   const row = db.get('SELECT state_reason FROM content_items WHERE id = ?', 'cnt_test_quota_1');
   assert.ok(row?.state_reason, 'state_reason is set');
   assert.match(row.state_reason, /quota/i, 'state_reason mentions quota');
+  // "Waiting for …" means "waiting for his recording" (holdIfWaiting): Home would list it under Ready to record.
+  assert.doesNotMatch(row.state_reason, /^Waiting for/, 'never reads as waiting for his recording');
   assert.match(row.state_reason, /IST/, 'state_reason shows IST time');
 
   // A retry job should have been enqueued

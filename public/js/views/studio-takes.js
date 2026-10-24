@@ -21,10 +21,17 @@ const weakness = (said) => (said ? [
   Number.isFinite(said.shut) && said.shut > 0.25 ? 'eyes half closed' : null,
 ].filter(Boolean) : []);
 
+// A transcription AI Edit queued by itself (takes added on this laptop): when it starts, and a way to stop it first, so a
+// part never to use (a call, a mistake) can be marked before the sound goes to Kaggle.
+function autoStartLine(j) {
+  const at = new Date(j.startsAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return html`<div class="alert info small"><span>AI Edit transcribes the new takes by itself at ${at}, then chooses and joins them. A part never to use (a call, a mistake)? Mark it on the take first, or stop it for now.</span> <button class="btn sm" type="button" data-chain-stop="${j.id}">Not now</button></div>`;
+}
+
 function jobLine(jobs) {
-  const running = Object.entries(jobs).filter(([, j]) => j && ['queued', 'running'].includes(j.status));
+  const running = Object.entries(jobs).filter(([, j]) => j && ['queued', 'running'].includes(j.status) && !j.startsAt);
   const failed = Object.entries(jobs).filter(([, j]) => j?.status === 'failed');
-  return html`${running.map(([k]) => html`<div class="alert info small"><span class="row"><span class="spin" aria-hidden="true"></span><span>${JOB_LABEL[k]}… (it carries on in the background)</span></span></div>`)}
+  return html`${jobs.transcribe?.startsAt ? autoStartLine(jobs.transcribe) : ''}${running.map(([k]) => html`<div class="alert info small"><span class="row"><span class="spin" aria-hidden="true"></span><span>${JOB_LABEL[k]}… (it carries on in the background)</span></span></div>`)}
     ${failed.map(([k, j]) => html`<div class="alert danger small"><span>${JOB_LABEL[k]} failed: ${j.error}</span></div>`)}
     ${jobs.transcribe?.result?.notKept?.length ? html`<div class="alert warn small"><span>Not transcribed: ${jobs.transcribe.result.notKept.join(' · ')}</span></div>` : ''}
     ${jobs.transcribe?.result?.cleanup && !jobs.transcribe.result.cleanup.allVerified ? html`<div class="alert warn small"><span>The Kaggle copy of the sound is not confirmed deleted yet (the app checks again in a few hours): ${jobs.transcribe.result.cleanup.pending.join(' · ')}</span></div>` : ''}`;
@@ -94,9 +101,15 @@ export async function mountTakes(el, d, refresh, data = null, onData = null) {
     ${t.total > t.maxTakes ? html`<div class="alert warn small"><span>This video has ${t.total} takes; the app reads the newest ${t.maxTakes}. Older ones are left out.</span></div>` : ''}
     ${jobLine(t.jobs)}
     <div class="take-actions">
-      <button class="${tone('transcribe')}" data-run="transcribe" type="button" ${!untranscribed || busy ? 'disabled' : ''} title="${t.kaggle ? 'Whisper large-v3 on a free Kaggle T4: only the sound goes up, deleted afterwards' : 'The cloud is off (Setup → Advanced, Kaggle): this PC transcribes (weaker on Hinglish)'}">Transcribe ${untranscribed ? `(${untranscribed})` : ''}${t.kaggle ? ' on Kaggle' : ' on this PC'}</button>
-      <button class="${tone('plan')}" data-run="plan" type="button" ${!transcribed || busy ? 'disabled' : ''}>${t.plan ? 'Choose again' : 'Choose the best takes'}</button>
-      ${t.plan ? html`<button class="${tone('join')}" data-run="join" type="button" ${busy || joinBlocked ? 'disabled' : ''} title="${joinBlocked ? 'Decide about the lines in no take first (below)' : ''}">Join and use as the camera clip</button>` : ''}
+      <div class="take-action-wrap">
+        <button class="${tone('transcribe')}" data-run="transcribe" type="button" ${!untranscribed || busy ? 'disabled' : ''}>Transcribe ${untranscribed ? `(${untranscribed})` : ''}${t.kaggle ? ' on Kaggle' : ' on this PC'}</button>
+        <span class="take-hint">${t.kaggle ? 'Kaggle: Whisper large-v3, only the sound goes up, deleted after' : 'This PC — weaker on Hinglish; turn on Kaggle in Setup → Advanced for best results'}</span>
+      </div>
+      <div class="take-action-wrap">
+        <button class="${tone('plan')}" data-run="plan" type="button" ${!transcribed || busy ? 'disabled' : ''}>${t.plan ? 'Choose again' : 'Choose the best takes'}</button>
+        <span class="take-hint">Picks the best part of each take for every line (no AI, transcripts only)</span>
+      </div>
+      ${t.plan ? html`<div class="take-action-wrap"><button class="${tone('join')}" data-run="join" type="button" ${busy || joinBlocked ? 'disabled' : ''}>Join and use as the camera clip</button><span class="take-hint">${joinBlocked ? 'Decide about the lines below first' : 'Cuts between words, never inside one — this becomes the video\'s camera clip'}</span></div>` : ''}
     </div>
     ${t.joined ? html`<p class="small">${badge('pass', 'joined')} ${t.joined.parts} parts, ${fmtDate(t.joined.madeAt)} — this is the video's camera clip now.</p>${t.joined.matched?.length ? html`<p class="help">Evened out to match the take used most: ${t.joined.matched.join(' · ')}.</p>` : ''}` : ''}
     ${t.plan && !story ? recordAgain(t) : ''}
@@ -118,6 +131,12 @@ export async function mountTakes(el, d, refresh, data = null, onData = null) {
     }
     await again();
   }, 'Takes added');
+  el.querySelectorAll('[data-chain-stop]').forEach((b) => {
+    b.onclick = () => act(b, async () => {
+      await api('POST', `/api/jobs/${b.dataset.chainStop}/cancel`);
+      await refresh();
+    }, 'Stopped: press Transcribe when the takes are ready');
+  });
   el.querySelectorAll('[data-run]').forEach((b) => {
     b.onclick = () => act(b, async () => {
       await api('POST', `/api/content/${id}/takes/${b.dataset.run}`);

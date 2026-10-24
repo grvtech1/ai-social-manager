@@ -66,10 +66,83 @@ function trackBucket(s) {
   return 0;
 }
 
+/** IST time from an ISO string, e.g. "14:30". Returns '' for falsy input. */
+function toIST(iso) {
+  if (!iso) return '';
+  return new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso));
+}
+
+/**
+ * A compact health row: one chip per AI provider + one backup chip.
+ * Returns an empty string when there is no data yet (no AI calls made, no backup run).
+ */
+// The AIs by the names he knows them (the main OpenAI-compatible one by the label he gave it in Setup → AI).
+const AI_NAMES = Object.freeze({ anthropic: 'Claude', gemini: 'Gemini', github_models: 'GitHub Models' });
+const aiName = (id) => (id === 'openai_compatible' ? state.settings?.ai?.openaiCompatible?.label || 'Main AI' : AI_NAMES[id] ?? id);
+
+function healthRow(providers, lastBackup) {
+  const chips = [];
+  for (const p of (providers ?? [])) {
+    const cls = p.status === 'ok' ? 'health-chip-ok' : (p.status === 'error' ? 'health-chip-error' : 'health-chip-warn');
+    const name = aiName(p.name);
+    const label = p.status === 'ok' ? `${name} ok`
+      : p.status === 'quota' ? (p.until ? `${name}: free quota spent, resets ${toIST(p.until)} IST` : `${name}: free quota spent`)
+      : p.status === 'no_credit' ? `${name}: no credit`
+      : p.code === 'ai_rate_limited' ? `${name}: busy, tried again later`
+      : `${name}: last call failed`;
+    chips.push(html`<span class="health-chip ${cls}">${label}</span>`);
+  }
+  // A failed backup has its own banner with the reason; the chip only says it.
+  if (lastBackup) {
+    const cls = lastBackup.ok ? 'health-chip-ok' : 'health-chip-error';
+    const label = lastBackup.ok ? (lastBackup.at ? `Backup ok ${toIST(lastBackup.at)} IST` : 'Backup ok') : 'Backup failed';
+    chips.push(html`<span class="health-chip ${cls}">${label}</span>`);
+  }
+  if (!chips.length) return '';
+  return html`<div class="health-row">${chips}</div>`;
+}
+
+/** Ready-to-record panel: scripted videos waiting for the owner's recording. */
+function readyToRecordPanel(readyToRecord) {
+  const r = readyToRecord ?? {};
+  if (!r.count) return '';
+  const items = (r.items ?? []).slice(0, 5);
+  return html`<div class="ready-panel">
+    <div class="ready-panel-head">
+      <span class="ready-panel-title">&#127909; Record karna hai</span>
+      <span class="ready-panel-count">${r.count} video${r.count > 1 ? 's' : ''} wait kar rahe hain</span>
+    </div>
+    <ul class="ready-panel-list">${items.map((it) => html`
+      <li class="ready-panel-item">
+        <a href="#/studio/${it.id}">${it.title}</a>
+        <span class="ready-panel-item-reason">${it.state_reason}</span>
+      </li>`)}
+    </ul>
+    ${r.count > 5 ? html`<div class="small muted">…aur ${r.count - 5} (<a href="#/studio">sab dekho</a>)</div>` : ''}
+  </div>`;
+}
+
+/** Backup failed banner shown when lastBackup.ok === false. */
+function backupFailedBanner(lastBackup) {
+  if (!lastBackup || lastBackup.ok !== false) return '';
+  return html`<div class="backup-failed-banner">
+    <div>
+      <strong>Backup fail ho gaya</strong>
+      <p>${lastBackup.problem ?? 'Backup could not complete'} &mdash; <a href="#/operations">Operations</a> mein dekho.</p>
+    </div>
+  </div>`;
+}
+
 export async function render(el) {
   async function load() {
-    // Meri videos is extra: if it fails, the rest of Home still shows.
-    const [o, mine, brief] = await Promise.all([api('GET', '/api/overview'), api('GET', '/api/my-videos').catch(() => null), api('GET', '/api/brief').catch(() => null)]);
+    // Meri videos and health data are extra: if they fail, the rest of Home still shows.
+    const [o, mine, brief, healthData, opsData] = await Promise.all([
+      api('GET', '/api/overview'),
+      api('GET', '/api/my-videos').catch(() => null),
+      api('GET', '/api/brief').catch(() => null),
+      api('GET', '/api/ai/health').catch(() => null),
+      api('GET', '/api/ops').catch(() => null),
+    ]);
     const ns = heroStep(o);
     const c = o.counts ?? {};
 
@@ -155,6 +228,15 @@ export async function render(el) {
           </div>
           <div class="hero-thumb-wrap">${heroThumb}</div>
         </div>
+
+        <!-- Health row: AI provider statuses + backup chip (empty = no AI calls yet) -->
+        ${healthRow(healthData?.providers, opsData?.lastBackup)}
+
+        <!-- Backup failed banner (separate from health row: shown even if health row is empty) -->
+        ${backupFailedBanner(opsData?.lastBackup)}
+
+        <!-- Ready to Record panel: scripted videos waiting for the owner's camera/voice -->
+        ${readyToRecordPanel(o.readyToRecord)}
 
         <!-- 5-step track -->
         <div class="prod-track">

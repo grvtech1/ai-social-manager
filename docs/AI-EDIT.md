@@ -123,6 +123,15 @@ in your eyes), are named with what to change (it reads at most the 2 minutes a t
 Record with the phone's own camera app — each shot on its own, two takes each (several attempts in
 one file are fine too) — and add the files under **AI Edit → Takes** (tick that they are you).
 
+**By itself.** Takes you add on this laptop are transcribed, chosen and joined by themselves when Setup's "AI Edit by
+itself", the lines engine and the cloud are on:
+- The transcription starts two minutes after the last file. The Takes tab says when, so you can first mark a part
+  never to use (a call, a mistake), or press **Not now** and use the buttons yourself later.
+- Only the takes added on the laptop go up. Takes added from the phone wait for your Transcribe press on the laptop.
+- A line that is in no take stops it before the join: the video and Telegram say so.
+- A step that fails stops it and says why. It never renders "as recorded" (a Studio recording does).
+- An approved or published video is not cut again.
+
 1. **Transcribe.** With the cloud on (Setup → Cloud, your Kaggle token): Whisper large-v3 on a free Kaggle T4, the
    script as its prompt (so Hinglish comes back as Hindi plus English words), romanised here. Only
    the sound goes up (16 kHz mono, the parts you left out of a take silenced first), as a private
@@ -231,7 +240,8 @@ to what your decisions and numbers taught, so a long brand list never crowds the
 Operations → Data flows lists every one (and says which are on):
 
 - **Take transcription (Kaggle)**, only with the cloud on: the sound of the takes (never the
-  picture) and the script as Whisper's prompt, deleted afterwards and checked. The notebook installs
+  picture) and the script as Whisper's prompt, deleted afterwards and checked. It runs when you press Transcribe or
+  two minutes after you add takes on the laptop (section 5: Not now stops that). The notebook installs
   faster-whisper (kept below version 2) from PyPI on Kaggle's machine: a package published there
   runs next to the sound for the few minutes of the run.
 - **Free Gemini** (storyboard, take review, chat): the script, its sources' saved text, the takes'

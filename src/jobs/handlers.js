@@ -40,7 +40,7 @@ import { createMonthlyRecap } from '../research/recap.js';
 import { applyStockPicks, holdIfWaiting } from '../content/presenter-actions.js';
 import { makeStoryboard } from '../content/storyboard-job.js';
 import { canScanFaces, joinPlannedTakes, planJoins, scanTakeFaces, sweepAsrLeftovers, transcribeTakes } from '../content/takes-job.js';
-import { afterPlan, afterTranscribe, asRecordedOnError, fileRecordingAsTake, renderAsRecorded, routesThroughAiEdit, SWITCHED_OFF } from '../content/recording-route.js';
+import { afterPlan, afterPlanChain, afterTranscribe, afterTranscribeChain, asRecordedOnError, clearAiEditWaitingReport, fileRecordingAsTake, insertAiEditWaitingReport, renderAsRecorded, routesThroughAiEdit, SWITCHED_OFF } from '../content/recording-route.js';
 import { kaggleFor, kaggleForOwner } from '../cloud/accounts.js';
 import { fbVersionJob } from '../content/fb-version-job.js';
 import { chatChange } from '../content/edit-chat.js';
@@ -88,7 +88,8 @@ export function deferForQuota(db, contentId, { retryAfter, quotaWaits, instructi
   // Tell the user (and any dashboard watcher) what the video is waiting for.
   db.run(
     'UPDATE content_items SET state_reason = ? WHERE id = ?',
-    `Waiting for the free AI quota (resets ${istTime} IST)`,
+    // Not "Waiting for …": that prefix means "waiting for his recording" (presenter-actions.js holdIfWaiting).
+    `Script waits for the free AI quota (resets ${istTime} IST)`,
     contentId
   );
 
@@ -187,8 +188,12 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null })
       enqueue(db, { type: 'takes.transcribe', payload: { contentId, auto: true, only: [filed.takeId] }, idempotencyKey: `takes.transcribe:auto:${assetId}`, maxAttempts: 1 });
       return filed;
     }),
-    'takes.transcribe': async ({ contentId, auto = false, again = [], only = null }, ctx) => {
+    'takes.transcribe': async ({ contentId, auto = false, chain = false, again = [], only = null }, ctx) => {
       if (auto && !routesThroughAiEdit(getSettings(), secrets)) return { renderedAsRecorded: Boolean(renderAsRecorded(db, contentId, SWITCHED_OFF, ctx.log)) };
+      if (chain && !routesThroughAiEdit(getSettings(), secrets)) {
+        db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', SWITCHED_OFF.slice(0, 300), contentId);
+        return { chainStopped: 'ai_edit_off' };
+      }
       const done = await asRecordedOnError(db, contentId, auto, 'the transcription failed', ctx.log, () => transcribeTakes({ db, secrets, settings: getSettings(), contentId, again, only, log: ctx.log, heartbeat: ctx.heartbeat }));
       // Then his face through the takes, as its own job: it never holds up the words (queued first, so a plan made by
       // itself next reads it).
@@ -197,8 +202,10 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null })
       } catch (err) {
         ctx.log(`his face through the takes is not measured this time (${String(err.message).slice(0, 160)})`, null, 'warn');
       }
-      if (!auto) return done;
-      return { ...done, ...(await asRecordedOnError(db, contentId, true, 'the next step could not start', ctx.log, async () => afterTranscribe(db, contentId, done, ctx.log))) };
+      if (!auto && !chain) return done;
+      if (auto) return { ...done, ...(await asRecordedOnError(db, contentId, true, 'the next step could not start', ctx.log, async () => afterTranscribe(db, contentId, done, ctx.log))) };
+      // chain: no renderAsRecorded fallback — the job fails and the user retries manually
+      return { ...done, ...afterTranscribeChain(db, contentId, done, ctx.log) };
     },
     'takes.face': ({ contentId }, ctx) => scanTakeFaces({ db, contentId, log: ctx.log, heartbeat: ctx.heartbeat }),
     // Screen tutorial mode (docs/SCREEN-TUTORIAL.md): scan a screen recording on this PC (private details blurred, a
@@ -211,16 +218,42 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null })
       if (rerender) queueScreenRerender(db, assetId);
       return { status: screen?.privacy?.status ?? null, items: screen?.privacy?.items?.length ?? 0, blurred: screen?.clean?.blurred ?? 0, stabilized: Boolean(screen?.clean?.stabilized) };
     },
-    'takes.plan': async ({ contentId, auto = false }, ctx) => {
+    'takes.plan': async ({ contentId, auto = false, chain = false }, ctx) => {
       // Asked again before the plan: with the "points" engine it would send the transcripts to the AI.
       if (auto && !routesThroughAiEdit(getSettings(), secrets)) return { renderedAsRecorded: Boolean(renderAsRecorded(db, contentId, SWITCHED_OFF, ctx.log)) };
+      if (chain && !routesThroughAiEdit(getSettings(), secrets)) {
+        db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', SWITCHED_OFF.slice(0, 300), contentId);
+        return { chainStopped: 'ai_edit_off' };
+      }
       const planned = await asRecordedOnError(db, contentId, auto, 'choosing the lines failed', ctx.log, () => planJoins({ db, secrets, settings: getSettings(), contentId, jobId: ctx.job.id, log: ctx.log }));
-      if (!auto) return planned;
-      return { ...planned, ...(await asRecordedOnError(db, contentId, true, 'the join could not start', ctx.log, async () => afterPlan(db, contentId, planned, ctx.log))) };
+      if (!auto && !chain) return planned;
+      if (auto) {
+        const afterResult = await asRecordedOnError(db, contentId, true, 'the join could not start', ctx.log, async () => afterPlan(db, contentId, planned, ctx.log));
+        if (afterResult.waitingForHim) insertAiEditWaitingReport(db, contentId, planned.undecided || planned.missing?.length || 0);
+        return { ...planned, ...afterResult };
+      }
+      // chain: no renderAsRecorded fallback
+      const afterResult = afterPlanChain(db, contentId, planned, ctx.log);
+      if (afterResult.waitingForHim) insertAiEditWaitingReport(db, contentId, planned.undecided || planned.missing?.length || 0);
+      return { ...planned, ...afterResult };
     },
-    'takes.join': ({ contentId, auto = false }, ctx) => (auto && !routesThroughAiEdit(getSettings(), secrets)
-      ? { renderedAsRecorded: Boolean(renderAsRecorded(db, contentId, SWITCHED_OFF, ctx.log)) }
-      : asRecordedOnError(db, contentId, auto, 'joining the lines failed', ctx.log, () => joinPlannedTakes({ db, settings: getSettings(), contentId, log: ctx.log }))),
+    'takes.join': ({ contentId, auto = false, chain = false }, ctx) => {
+      clearAiEditWaitingReport(db, contentId);
+      if (auto && !routesThroughAiEdit(getSettings(), secrets)) return { renderedAsRecorded: Boolean(renderAsRecorded(db, contentId, SWITCHED_OFF, ctx.log)) };
+      if (chain && !routesThroughAiEdit(getSettings(), secrets)) {
+        db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', SWITCHED_OFF.slice(0, 300), contentId);
+        return { chainStopped: 'ai_edit_off' };
+      }
+      // chain: no renderAsRecorded fallback on error; the video says why it stopped instead.
+      return asRecordedOnError(db, contentId, auto, 'joining the lines failed', ctx.log, async () => {
+        try {
+          return await joinPlannedTakes({ db, settings: getSettings(), contentId, log: ctx.log });
+        } catch (err) {
+          if (chain) db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', `AI Edit could not join the takes: ${String(err?.message ?? err).slice(0, 200)} (Studio → AI Edit → Join to try again)`, contentId);
+          throw err;
+        }
+      });
+    },
     'content.scene': ({ contentId, sceneId, instructions }, ctx) => regenerateScene({ db, secrets, settings: getSettings(), contentId, sceneId, instructions, jobId: ctx.job.id }),
     'research.revisit': () => findRevisits(db, getSettings()),
     'research.recap': ({ force = false } = {}) => createMonthlyRecap(db, getSettings(), { force }),

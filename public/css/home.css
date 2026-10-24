@@ -28,7 +28,7 @@
 .home-cta-row       { margin-top: 26px; display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
 .hero-thumb-inner   { position: relative; border-radius: var(--radius-xl); overflow: hidden; aspect-ratio: 4/5; background: var(--surface-2); flex-shrink: 0; }
 .hero-thumb-placeholder { height: 100%; min-height: 300px; display: grid; place-items: center; font-size: 3rem; color: var(--border); }
-.hero-thumb-badge   { position: absolute; left: 14px; bottom: 14px; background: var(--accent); color: #fff; padding: 7px 14px; border-radius: var(--radius-pill); font-weight: 800; font-size: 12px; letter-spacing: .5px; box-shadow: 0 2px 10px rgba(0, 0, 0, .25); }
+.hero-thumb-badge   { position: absolute; left: 14px; bottom: 14px; background: var(--accent); color: var(--on-accent); padding: 7px 14px; border-radius: var(--radius-pill); font-weight: 800; font-size: 12px; letter-spacing: .5px; box-shadow: 0 2px 10px rgba(0, 0, 0, .25); }
 .hero-thumb-empty   { border-radius: var(--radius-xl); aspect-ratio: 4/5; background: var(--surface-2); flex-shrink: 0; display: grid; place-items: center; font-size: 3rem; color: var(--border); }
 .track-badge        { display: inline-block; padding: 1px 6px; border-radius: 999px; font-size: 10px; font-weight: 700; background: var(--surface-2); color: var(--muted); border: 1px solid var(--border); vertical-align: middle; margin-left: 4px; }
 .home-vids-header   { display: flex; justify-content: space-between; align-items: baseline; margin: var(--space-7) 0 var(--space-4); }

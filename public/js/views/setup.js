@@ -94,7 +94,7 @@ const SECTIONS = {
     ['presenter.jumpZoom', 'Camera clips: punch in slightly on every other point (editor-style)', 'checkbox'],
     ['presenter.cameraLayout', 'Camera clips: layout', 'select', 'face = your face full frame, visuals as floating cards on top, white-box hook line (the format behind the biggest creator reels) · split = you on top, visuals below', ['face', 'split']],
     ['presenter.splitOrder', 'Half screen: who is on top', 'select', 'faceTop = you on top, the clip below · clipTop = the clip on top, clear of the caption and buttons the platforms draw at the bottom, and you below. Each video can choose its own (Studio → AI Edit).', ['faceTop', 'clipTop']],
-    ['aiEdit.fromRecorder', 'A recording made in Studio goes through AI Edit by itself (transcribed on Kaggle, cut line by line, joined, then rendered; a line you did not say waits for you). Off = it renders as recorded', 'checkbox'],
+    ['aiEdit.fromRecorder', 'A recording made in Studio, and takes you add on this laptop, go through AI Edit by themselves (transcribed on Kaggle, cut line by line, joined, then rendered; a line you did not say waits for you). Off = a recording renders as recorded, added takes wait for your buttons', 'checkbox'],
     ['aiEdit.engine', 'Joining your takes', 'select', 'lines = each line of the script from its best telling, cut on your voice: slips, hesitations and long pauses out, a line in no take waits for your OK (review 104\'s method) · points = one part per point (the older way)', ['lines', 'points']],
     ['aiEdit.speed', 'Your pace when takes are joined (1 = as recorded, up to 1.05; each video can choose its own)', 'number'],
     ['aiEdit.pauseScale', 'Pauses kept between your sentences (1 = review 104\'s; 0.9 = 10 % shorter, 1.1 = 10 % longer)', 'number'],
@@ -163,7 +163,7 @@ async function cloudCard() {
 // The brand colours as one row of swatches with their hex codes (six full-width colour bars before).
 function colourGroup(settings, fields) {
   return html`<fieldset class="colour-group"><legend>Brand colours</legend>${fields.map(([path, label]) => {
-    const value = get(settings, path) ?? '#000000';
+    const value = get(settings, path) ?? (getComputedStyle(document.documentElement).getPropertyValue('--text').trim() || '#000000');
     return html`<label class="colour-field"><input type="color" name="${path}" value="${value}"><span><strong>${label.replace(/ colour$/i, '')}</strong><code>${value}</code></span></label>`;
   })}</fieldset>`;
 }

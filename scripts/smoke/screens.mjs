@@ -8,7 +8,8 @@
 //   - the throw-away copy is deleted however the run ends.
 // The screens show his photo, scripts and posts: keep the out folder private.
 // Run from PowerShell (Edge's pipe closes when started from Git Bash):
-//   node scripts/smoke/screens.mjs <out folder> [--routes home,studio,...]
+//   node scripts/smoke/screens.mjs <out folder> [--routes home,studio,...] [--dark | --light]
+// --dark / --light: the device asks for that scheme (prefers-color-scheme; else the PC's own), files end in -dark/-light.
 // Writes <route>-1440.png and <route>-390.png into the out folder and prints what it made, and any
 // page wider than the screen (exit 1 then: a phone would scroll it sideways).
 import fs from 'node:fs';
@@ -21,7 +22,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const app = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const out = path.resolve(process.argv[2] ?? path.join(os.tmpdir(), 'asm-screens'));
 const only = process.argv.includes('--routes') ? process.argv[process.argv.indexOf('--routes') + 1].split(',') : null;
-const live = path.join(app, 'data');
+const scheme = ['dark', 'light'].find((x) => process.argv.includes(`--${x}`)) ?? null;
+// Run from a worktree (.worktrees/<name>) the code is the worktree's, the data the main folder's: ASM_LIVE_DATA_DIR.
+const live = process.env.ASM_LIVE_DATA_DIR ? path.resolve(process.env.ASM_LIVE_DATA_DIR) : path.join(app, 'data');
 const MAX_PICTURE = 8 * 1024 * 1024;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -96,12 +99,13 @@ try {
   const port = 23000 + Math.floor(Math.random() * 400) * 2;
   const base = `http://127.0.0.1:${port}`;
   server = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'src/server.js'], { cwd: app, env: { ...process.env, ASM_PORT: String(port), ASM_SHARE_PORT: String(port + 1), ASM_DATA_DIR: dataDir, ASM_NO_WORKER: '1', ASM_DISABLE_WHISPER: '1', ASM_NO_MODEL_DOWNLOADS: '1' }, stdio: 'ignore' });
-  // [name, route, tab to open first (a [role=tablist] button)]
+  // [name, route, tab to open first (a [role=tablist] button), or 'click:<selector>' to press first]
   const ROUTES = [
     ['home', '#/home'], ['overview', '#/overview'], ['studio', '#/studio'], ...(contentId ? [['studio-item', `#/studio/${contentId}`], ['studio-aiedit', `#/studio/${contentId}`, 'aiedit']] : []),
     ...(reviewId ? [['studio-review', `#/studio/${reviewId}`, 'qc']] : []),
     ['posts', '#/posts'], ...(postId ? [['post-item', `#/posts/${postId}`]] : []), ['calendar', '#/calendar'], ['research', '#/research'], ['publishing', '#/publishing'], ['analytics', '#/analytics'],
     ['community', '#/community'], ['learning', '#/learning'], ['operations', '#/operations'], ['setup', '#/setup'], ['setup-production', '#/setup', 'production'],
+    ['more-menu', '#/home', 'click:[data-view="more"]'],
   ];
   for (let i = 0; i < 80; i += 1) {
     try { if ((await fetch(`${base}/api/health`)).ok) break; } catch { /* starting */ }
@@ -119,15 +123,17 @@ try {
   await send('Runtime.enable');
   await send('Log.enable');
   await send('Page.enable');
+  if (scheme) await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
   await send('Page.navigate', { url: `${base}/launch?k=${key}` });
   await sleep(1500);
   for (const [name, hash, tab] of ROUTES.filter(([n]) => !only || only.includes(n))) {
     for (const [w, h] of [[1440, 900], [390, 844]]) {
       await send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: w < 600 });
-      await send('Page.navigate', { url: `${base}/${hash}` });
+      await send('Page.navigate', { url: `${base}/?w=${w}${hash}` });
       await sleep(1800);
       if (tab) {
-        await send('Runtime.evaluate', { expression: `document.querySelector('[role=tablist] [data-tab="${tab}"], #detail-tabs [data-tab="${tab}"]')?.click()` });
+        const target = tab.startsWith('click:') ? tab.slice(6) : `[role=tablist] [data-tab="${tab}"], #detail-tabs [data-tab="${tab}"]`;
+        await send('Runtime.evaluate', { expression: `document.querySelector(${JSON.stringify(target)})?.click()` });
         await sleep(1800);
       }
       // Lazy pictures below the first screen are loaded as scrolling would.
@@ -141,7 +147,7 @@ try {
       await send('Emulation.setDeviceMetricsOverride', { width: w, height: Math.max(h, result.value), deviceScaleFactor: 1, mobile: w < 600 });
       await sleep(400);
       const shot = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true });
-      const file = path.join(out, `${name}-${w}.png`);
+      const file = path.join(out, `${name}-${w}${scheme ? `-${scheme}` : ''}.png`);
       fs.writeFileSync(file, Buffer.from(shot.data, 'base64'));
       made.push(path.basename(file));
     }
