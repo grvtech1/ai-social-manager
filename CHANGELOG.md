@@ -5,6 +5,49 @@ The picture tour of the app is in the [README](README.md).
 
 ---
 
+## 24 Oct: Three light card styles (wave G): Blue & White, Pink Vivid and Neo-Pop, by topic or per video; bolder captions
+
+Why: the cards were drawn on a dark navy background in the brand colours. He did not want dark backgrounds and
+called the palettes "generic". After three rounds of mockups he picked three complete style systems
+(AI-PopUp-review/138-CARD-STYLES-FINAL.png) and asked for all three. On his real videos' cards he then said the
+captions were the weakest text in the frame.
+
+**Added**
+- **Card styles** (`src/media/card-style.js`). Every drawing goes through the kit, never its own colours: slides,
+  storyboard (motion) cards, page clips, split halves, covers and the Instagram carousel.
+  - **Blue & White:** a blue band over pale paper with a faint dot grid.
+  - **Pink Vivid:** a pink-to-purple gradient.
+  - **Neo-Pop:** bright paper (four colours, one per card), black-outlined panels with a hard shadow, a drifting
+    dot grid.
+  - Only a heading sits on the backdrop. Everything else sits on a panel or a chip, so it reads on a phone
+    (contrast checked in `test/card-style.test.js`).
+- **The style follows the topic's kind:** news and gadgets Blue, AI tools Pink, tips and workarounds Neo-Pop.
+  - Setup → Creator changes the map.
+  - Studio → AI Edit picks another style for one video. That re-renders the video, records a `card_style` decision
+    and is allowed from the phone like the other storyboard choices.
+  - The render fingerprint includes the style, so the render and "can this render be reused" always agree.
+- **Captions have their own colours** (`production.captions.colors`): white words, the spoken word in yellow, the
+  script's key words in cyan, so the moving yellow still shows on a key word.
+- **Bolder captions:** Inter ExtraBold, a 7 px outline and a 3 px shadow. The default size goes from 68 to 76.
+
+**Fixed while restyling**
+- **Headings always on blue:** a white heading laid out below Blue's band (a short slide, a half-screen checklist)
+  stays readable. The band reaches past it.
+- **Old dark background removed:** covers, carousels and the fade between slides no longer use it. Carousel
+  panels and Pink's cover headline had vanished there: resvg drops an element whose filter is not defined.
+- **No text straight on the backdrop:** stat numbers, notes, sources, arrows and the closing ask now sit on panels
+  or chips.
+- **Storyboard cards:**
+  - The timeline is drawn on one panel.
+  - The gap note is placed where it covers no date or label, in darker amber.
+  - The checklist tag is a sticker.
+  - Rows, tiles, titles and the closing question grow to use the card.
+  - The SOURCE chip's label no longer loses its last letter.
+- **Robustness:** a control character in a script line no longer makes a drawing (and so the render) fail.
+- **Studio preview:** a Neo-Pop card's preview shows the paper the video will use.
+
+---
+
 ## 24 Oct: "I like it — publish anyway" (wave F): a red check about taste no longer blocks a video he likes
 
 Why: QC blocked approval on any red check. Some of them are rules of thumb that can be wrong: his best show-first hook
