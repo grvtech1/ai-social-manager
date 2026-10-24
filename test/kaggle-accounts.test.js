@@ -132,7 +132,7 @@ test('Check accounts: each saved token\'s owner (never the token), with the week
     assert.equal(s.weekStart, '2026-10-17T00:00:00.000Z');
     assert.equal(s.budgetMinutes, 1800);
     assert.deepEqual(s.accounts.map((a) => [a.slot, a.configured, a.owner, a.roles, a.minutes]), [
-      [1, true, 'mainacct', ['render', 'transcribe'], 0],
+      [1, true, 'mainacct', ['render', 'transcribe', 'voice'], 0],   // voice (wave H) defaults to slot 1
       [2, true, 'chhotabhai', ['clips'], 60],
       [3, false, null, [], 0],
     ]);
