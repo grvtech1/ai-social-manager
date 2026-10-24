@@ -264,3 +264,28 @@ test('transliterate: Devanagari text with standard Hindi characters passes vocab
   const result = await transliterate(hindiUnits, hindiScenes, { call: fakeCall(hindiResponse) });
   assert.equal(result.length, 1);
 });
+
+// ── Fix 7: each unit is checked against its own words, not the whole scene ────
+
+test('transliterate: a scene split into multiple units passes when each unit tokens match unit words (Fix 7)', async () => {
+  // A scene with 4 sentences → segmentUnits yields 2 units (MAX_SENTENCES = 3).
+  // Bug: the check used sceneWords (all 8 words from the whole scene) for every unit,
+  // so unit-1's 6-word tokens and unit-2's 2-word tokens both mismatch the 8-word expectation.
+  // Fix: each unit is checked against narrationWords(unit.text).
+  const scene = { id: 's1', narration: 'One two. Three four. Five six. Seven eight.' };
+  const units = segmentUnits([scene]);
+  assert.ok(units.length >= 2, `expected ≥2 units, got ${units.length}`);
+
+  // Build token pairs that exactly match each unit's own words (not the full scene).
+  const makeTokens = (text) =>
+    text.split(/\s+/).filter(Boolean).map((w) => ({ dev: w, rom: w }));
+  const response = units.map((u) => ({
+    id: u.id,
+    sceneId: u.sceneId,
+    tokens: makeTokens(u.text),
+  }));
+
+  // With the fix this must not throw.
+  const result = await transliterate(units, [scene], { call: fakeCall(response) });
+  assert.equal(result.length, units.length, 'one result per unit');
+});

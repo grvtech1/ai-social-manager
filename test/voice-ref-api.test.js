@@ -341,3 +341,97 @@ test('GET response never exposes asset file path', async () => {
   assert.ok(!serialised.includes(destPath), 'file path must not appear in GET response');
   assert.ok(!serialised.includes(paths.uploads), 'uploads dir must not appear in GET response');
 });
+
+// ── Fix 10: voice_ref asset hygiene ─────────────────────────────────────────
+
+test('POST /api/settings/voice-ref: new asset has platforms_allowed_json=[] and privacy_checked=0 (Fix 10)', async () => {
+  // A voice reference clip is personal audio — it must NOT be marked for publishing on any platform
+  // and must NOT be privacy-checked (it is never included in a published video).
+  const db = freshDb('voice-ref-privacy');
+  const { router } = await buildRouter(db);
+  fs.mkdirSync(paths.uploads, { recursive: true });
+
+  const req = fakeUploadReq(FAKE_WAV);
+  const res = await handle(router, req, '/api/settings/voice-ref?filename=ref.wav&voice_consent=1&transcript=Ye+meri+awaaz+hai');
+  assert.equal(res._status, 201, `Upload failed: ${res._body}`);
+  const b = body(res);
+
+  const asset = db.get('SELECT * FROM assets WHERE id = ?', b.data.assetId);
+  assert.equal(asset.platforms_allowed_json, '[]', 'voice_ref must not be allowed on any platform');
+  assert.equal(asset.privacy_checked, 0, 'voice_ref must not be marked as privacy_checked');
+});
+
+test('POST /api/settings/voice-ref: replacing existing ref deletes old asset row and file (Fix 10)', async () => {
+  // Uploading a new ref clip must clean up the old one — orphaned audio files accumulate otherwise.
+  const db = freshDb('voice-ref-replace');
+  const { router } = await buildRouter(db);
+  fs.mkdirSync(paths.uploads, { recursive: true });
+
+  // First upload
+  const req1 = fakeUploadReq(FAKE_WAV);
+  const res1 = await handle(router, req1, '/api/settings/voice-ref?filename=old.wav&voice_consent=1&transcript=Old+ref');
+  assert.equal(res1._status, 201, `First upload failed: ${res1._body}`);
+  const oldAssetId = body(res1).data.assetId;
+  const oldRow = db.get('SELECT path FROM assets WHERE id = ?', oldAssetId);
+  assert.ok(oldRow, 'old asset row should exist');
+  // Write a placeholder file so we can verify it is deleted
+  if (!fs.existsSync(oldRow.path)) fs.writeFileSync(oldRow.path, FAKE_WAV);
+
+  // Second upload — should replace the first
+  const req2 = fakeUploadReq(FAKE_WAV);
+  const res2 = await handle(router, req2, '/api/settings/voice-ref?filename=new.wav&voice_consent=1&transcript=New+ref');
+  assert.equal(res2._status, 201, `Second upload failed: ${res2._body}`);
+
+  // Old asset row must be gone from DB
+  const stillInDb = db.get('SELECT id FROM assets WHERE id = ?', oldAssetId);
+  assert.ok(!stillInDb, 'old asset row must be deleted from DB on replace');
+
+  // Old file must be removed from disk
+  assert.ok(!fs.existsSync(oldRow.path), 'old asset file must be deleted from disk on replace');
+});
+
+test('DELETE /api/settings/voice-ref: deletes asset row from DB and file from disk (Fix 10)', async () => {
+  // DELETE must not just clear settings — it must also remove the file to avoid orphaned audio.
+  const db = freshDb('voice-ref-delete-file');
+  const { router } = await buildRouter(db);
+  fs.mkdirSync(paths.uploads, { recursive: true });
+
+  // Upload first
+  const req = fakeUploadReq(FAKE_WAV);
+  const uploadRes = await handle(router, req, '/api/settings/voice-ref?filename=ref.wav&voice_consent=1&transcript=Meri+awaaz');
+  assert.equal(uploadRes._status, 201, `Upload failed: ${uploadRes._body}`);
+  const assetId = body(uploadRes).data.assetId;
+  const assetRow = db.get('SELECT path FROM assets WHERE id = ?', assetId);
+
+  // DELETE
+  const delReq = fakeJsonReq('DELETE');
+  delReq.method = 'DELETE';
+  const delRes = await handle(router, delReq, '/api/settings/voice-ref');
+  assert.equal(delRes._status, 200, `DELETE failed: ${delRes._body}`);
+  assert.equal(body(delRes).data.cleared, true);
+
+  // Asset row must be gone from DB
+  const stillInDb = db.get('SELECT id FROM assets WHERE id = ?', assetId);
+  assert.ok(!stillInDb, 'asset row must be deleted from DB on DELETE');
+
+  // File must be removed from disk
+  assert.ok(!fs.existsSync(assetRow.path), 'asset file must be deleted from disk on DELETE');
+});
+
+test('POST /api/settings/voice-ref: transcript is stored in asset meta_json.refText (Fix 10)', async () => {
+  // dispatchVoiceRun reads meta_json.refText from the asset so the transcript is always
+  // co-located with the clip, not spread across settings and the DB.
+  const db = freshDb('voice-ref-meta-reftext');
+  const { router } = await buildRouter(db);
+  fs.mkdirSync(paths.uploads, { recursive: true });
+
+  const transcript = 'Mera naam Gaurav hai aur main yahan hoon.';
+  const req = fakeUploadReq(FAKE_WAV);
+  const res = await handle(router, req, `/api/settings/voice-ref?filename=ref.wav&voice_consent=1&transcript=${encodeURIComponent(transcript)}`);
+  assert.equal(res._status, 201, `Upload failed: ${res._body}`);
+  const b = body(res);
+
+  const asset = db.get('SELECT meta_json FROM assets WHERE id = ?', b.data.assetId);
+  const meta = JSON.parse(asset.meta_json ?? '{}');
+  assert.equal(meta.refText, transcript, 'transcript must be stored in asset meta_json.refText');
+});

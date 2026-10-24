@@ -171,6 +171,8 @@ const PHONE_BLOCKED = [
   [/^\/api\/content\/[^/]+\/chat$/, 'write'],
   // Asking for AI clips sends the shots to Kaggle (stopping a run is fine from the phone).
   [/^\/api\/content\/[^/]+\/ai-clips$/, 'write'],
+  // Starting "Poori AI video" opens browser pages on the laptop and may send to Kaggle.
+  [/^\/api\/content\/[^/]+\/full-ai$/, 'write'],
   // Comment → DM per video: a link that messages people in his name is set at the laptop only.
   [/^\/api\/content\/[^/]+\/dm-offer$/, 'write'],
   // Choosing another hook makes a new version (it cancels an approval): at the laptop.
@@ -188,7 +190,7 @@ const PHONE_BLOCKED = [
 // Jobs only the laptop may start again (POST /api/jobs/:id/retry): the same reasons as above.
 // voice.* are here because retrying them from the phone would attempt to upload the creator's
 // reference clip (which lives on the laptop's disk only) or run the IndicF5 kernel against it.
-export const LAPTOP_ONLY_JOBS = new Set(['content.storyboard', 'takes.transcribe', 'takes.from_recording', 'content.edit_chat', 'aiclips.dispatch', 'screen.analyze', 'voice.transliterate', 'voice.dispatch', 'voice.poll']);
+export const LAPTOP_ONLY_JOBS = new Set(['content.storyboard', 'takes.transcribe', 'takes.from_recording', 'content.edit_chat', 'aiclips.dispatch', 'screen.analyze', 'voice.transliterate', 'voice.dispatch', 'voice.poll', 'fullai.next']);
 export function phoneBlocked(method, pathname) {
   const write = !['GET', 'HEAD'].includes(method);
   return PHONE_BLOCKED.some(([re, kind]) => re.test(pathname) && (kind === 'any' || (kind === 'write' && write) || (kind === 'delete' && method === 'DELETE')));

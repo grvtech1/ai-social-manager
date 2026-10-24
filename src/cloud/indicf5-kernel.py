@@ -4,14 +4,13 @@
 # Dataset inputs (in /kaggle/input/<dataset-name>/):
 #   ref.wav       — creator's reference clip (10-60 s, his real voice)
 #   units.json    — {"units": [{"id": "u01", "text": "<Devanagari narration>"}]}
-#   run_meta.json — {"runId": "...", "contentId": "...", "versionId": "..."}
+#   run_meta.json — {"runId", "contentId", "versionId", "refText": the transcript of ref.wav (required)}
 #
-# Env vars:
-#   REF_TEXT  — transcript of ref.wav (required)
-#   SEEDS     — comma-separated seeds (default "7,21,42")
-#   NFE       — diffusion steps (default 32)
-#   SPEED     — synthesis speed (default 1.0)
-#   CFG       — classifier-free guidance (default 2.0)
+# Tunables: optional run_meta.json keys, else env vars (Kaggle itself sets none), else the default:
+#   seeds — comma-separated seeds (default "7,21,42")
+#   nfe   — diffusion steps (default 32)
+#   speed — synthesis speed (default 1.0)
+#   cfg   — classifier-free guidance (default 2.0)
 #
 # Outputs (/kaggle/working/out/):
 #   vo.wav            — final assembled narration (48 kHz, mono, PCM16)
@@ -225,7 +224,7 @@ def tighten_audio(x, sr, segs):
 
 try:
     # ── Install dependencies ───────────────────────────────────────────────────
-    sh(f'{sys.executable} -m pip install -q --no-deps git+https://github.com/AI4Bharat/IndicF5.git')
+    sh(f'{sys.executable} -m pip install -q --no-deps git+https://github.com/AI4Bharat/IndicF5.git@13f7c4d627cc10111aea8fe9c0039462cacacdc7')
     sh(f'{sys.executable} -m pip install -q vocos ema_pytorch x_transformers torchdiffeq pydub pypinyin jieba cached_path "transformers<4.50" soundfile')
     rep['steps']['install'] = round(time.time() - t0)
 
@@ -271,35 +270,45 @@ try:
     model = model.to(dev).eval()
     rep['steps']['model'] = round(time.time() - t0)
 
-    # ── Reference clip ─────────────────────────────────────────────────────────
-    ref = find('ref.wav')
-    ref_text = os.environ.get('REF_TEXT', '').strip()
-    if not ref_text:
-        raise RuntimeError('REF_TEXT is required (the transcript of ref.wav)')
-    rep['ref_text'] = ref_text
-
-    ref_audio, ref_text_p = preprocess_ref_audio_text(ref, ref_text)
-
-    # ── Load run inputs ────────────────────────────────────────────────────────
+    # ── Run inputs (run_meta.json carries the transcript: Kaggle sets no env vars) ──
     units = json.load(open(find('units.json'), encoding='utf-8'))['units']
     run_meta = json.load(open(find('run_meta.json'), encoding='utf-8'))
-    seeds = [int(s) for s in os.environ.get('SEEDS', '7,21,42').split(',')]
-    nfe = int(os.environ.get('NFE', '32'))
-    speed = float(os.environ.get('SPEED', '1.0'))
-    cfg = float(os.environ.get('CFG', '2.0'))
+    raw_seeds = run_meta.get('seeds') or os.environ.get('SEEDS', '7,21,42')
+    seeds = [int(s) for s in (raw_seeds if isinstance(raw_seeds, list) else str(raw_seeds).split(','))]
+    nfe = int(run_meta.get('nfe') or os.environ.get('NFE', '32'))
+    speed = float(run_meta.get('speed') or os.environ.get('SPEED', '1.0'))
+    cfg = float(run_meta.get('cfg') or os.environ.get('CFG', '2.0'))
+
+    # ── Reference clip ─────────────────────────────────────────────────────────
+    ref = find('ref.wav')
+    ref_text = str(run_meta.get('refText') or '').strip()
+    if not ref_text:
+        raise RuntimeError('run_meta.json has no refText (the transcript of ref.wav)')
+    rep['ref_text_chars'] = len(ref_text)
+
+    ref_audio, ref_text_p = preprocess_ref_audio_text(ref, ref_text)
     rep['settings'] = {'seeds': seeds, 'nfe': nfe, 'speed': speed, 'cfg': cfg}
 
     # ── Generate takes ─────────────────────────────────────────────────────────
+    # Synthesis text: join the Devanagari ('dev') tokens for each unit.
+    # u['text'] is the Roman/Hinglish original; the model is trained on Devanagari input.
+    def dev_text_for(u):
+        tokens = u.get('tokens', [])
+        if tokens:
+            return ' '.join(t['dev'] for t in tokens)
+        return u['text']   # legacy fallback: no tokens stored
+
     takes = {}
     sr_model = 24000
     from transformers import pipeline as hf_pipeline
     for u in units:
+        synth_text = dev_text_for(u)
         takes[u['id']] = []
         for seed in seeds:
             torch.manual_seed(seed)
             np.random.seed(seed)
             random.seed(seed)
-            audio, sr_model, _ = infer_process(ref_audio, ref_text_p, u['text'], model, vocoder,
+            audio, sr_model, _ = infer_process(ref_audio, ref_text_p, synth_text, model, vocoder,
                                                mel_spec_type='vocos', nfe_step=nfe, cfg_strength=cfg,
                                                speed=speed, device=dev)
             audio = np.asarray(audio, dtype=np.float32)
@@ -311,6 +320,8 @@ try:
     save_report()
 
     # ── ASR scoring (free model) ───────────────────────────────────────────────
+    # Score ASR output against the Devanagari target (tokens.dev) so the character-level
+    # similarity test operates in the same script as what the model actually synthesized.
     del model, vocoder, state, sd
     torch.cuda.empty_cache()
     asr = hf_pipeline('automatic-speech-recognition', model='openai/whisper-large-v3',
@@ -318,7 +329,7 @@ try:
                       device=0 if dev == 'cuda' else -1)
     heard = {}
     for u in units:
-        target = norm(u['text'])
+        target = norm(dev_text_for(u))
         for t in takes[u['id']]:
             text = asr(t['path'], generate_kwargs={'language': 'hindi', 'task': 'transcribe'})['text'].strip()
             t['heard'] = text

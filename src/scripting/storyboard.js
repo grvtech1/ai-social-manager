@@ -232,13 +232,22 @@ export function ruleChoice(ctx, opts) {
   }
   const fig = bigFigure(ctx, opts);
   if (fig) return fig;
-  // AI video mode: try any source sentence as a quote rather than falling back to a blank face.
+  // AI video mode: try a relevant source sentence as a quote rather than falling back to a blank face.
+  // Relevance check: the sentence must share a key term (4+ chars) or a number with the point's narration.
   if (isAiVideo) {
+    const narrationLower = ctx.scene.narration.toLowerCase();
+    const narrationKeyTerms = tokensOf(ctx.scene.narration).filter((t) => t.length >= 4);
+    const narrationNums = numbersIn(ctx.scene.narration).map((n) => n.text);
     for (const src of (opts.pkg.sources ?? [])) {
       const text = sourceText(opts.evidenceById?.[src.evidenceId]);
       if (!text) continue;
       for (const sentence of sentencesOf(text)) {
         if (sentence.length < 10 || sentence.length > QUOTE_MAX) continue;
+        // Only use a sentence that actually relates to what this point says.
+        const sentLower = sentence.toLowerCase();
+        const hasTermOverlap = narrationKeyTerms.some((t) => sentLower.includes(t));
+        const hasNumOverlap = narrationNums.some((n) => sentence.includes(n));
+        if (!hasTermOverlap && !hasNumOverlap) continue;
         const q = checkChoice({ kind: 'quote', by: 'rules', sourceId: src.id, quote: sentence, why: `${src.publisher} says it.` }, ctx, opts);
         if (q.ok) return q.choice;
       }
@@ -411,7 +420,7 @@ export function aiVideoRules(pkg) {
     'A point that describes a literal real-world action: note a one-line AI clip suggestion in its "why" — what we see, literal, never a metaphor (he rejected metaphor B-roll). Start with "AI clip:".',
   ];
   if (pkg.cta?.action === 'comment') {
-    rules.push(`Closing end card: include "cta": "${String(pkg.cta.text ?? '').slice(0, 40)}" in the end motion — this carries the comment keyword ask.`);
+    rules.push(`Closing end card: include "cta": "${untrusted('cta', {}, String(pkg.cta.text ?? '').slice(0, 40))}" in the end motion — this carries the comment keyword ask.`);
   }
   return rules;
 }

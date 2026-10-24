@@ -89,16 +89,30 @@ export function registerVoiceRef(router, ctx) {
       throw invalid('The file content does not match its extension');
     }
 
+    // Delete the previous reference clip (row + file) before inserting the new one.
+    // If no old clip exists this is a no-op.
+    const prevSettings = getSettings();
+    const prevAssetId = prevSettings.production?.voice?.indicf5RefAssetId ?? null;
+    if (prevAssetId) {
+      const prevRow = db.get('SELECT path FROM assets WHERE id = ? AND kind = ?', prevAssetId, 'voice_ref');
+      if (prevRow) {
+        db.run('DELETE FROM assets WHERE id = ?', prevAssetId);
+        fs.rmSync(prevRow.path, { force: true });
+      }
+    }
+
     const sha = await sha256File(file);
     const createdAt = nowIso();
+    // Store the transcript in meta_json so dispatchVoiceRun can read it from the asset directly.
+    const metaJson = JSON.stringify({ refText: transcript });
 
     db.run(
       `INSERT INTO assets (id, kind, path, original_name, sha256, origin, license, attribution,
          usage_rights, rights_note, platforms_allowed_json, voice_consent, illustrative, privacy_checked,
-         content_id, created_at)
+         content_id, created_at, meta_json)
        VALUES (?, 'voice_ref', ?, ?, ?, 'user_upload', NULL, NULL,
-               'owned', NULL, '["youtube","instagram"]', 1, 0, 1, NULL, ?)`,
-      id, file, name, sha, createdAt,
+               'owned', NULL, '[]', 1, 0, 0, NULL, ?, ?)`,
+      id, file, name, sha, createdAt, metaJson,
     );
 
     updateSettings(db, { production: { voice: { indicf5RefAssetId: id, indicf5RefText: transcript } } }, 'owner');
@@ -107,8 +121,17 @@ export function registerVoiceRef(router, ctx) {
   }, { raw: true });
 
   // ── DELETE /api/settings/voice-ref ────────────────────────────────────────
-  // Clear the voice reference from settings (does not delete the asset file).
+  // Clear the voice reference: removes settings, DB row, and file from disk.
   router.del('/api/settings/voice-ref', (_req, res) => {
+    const settings = getSettings();
+    const assetId = settings.production?.voice?.indicf5RefAssetId ?? null;
+    if (assetId) {
+      const row = db.get('SELECT path FROM assets WHERE id = ? AND kind = ?', assetId, 'voice_ref');
+      if (row) {
+        db.run('DELETE FROM assets WHERE id = ?', assetId);
+        fs.rmSync(row.path, { force: true });
+      }
+    }
     updateSettings(db, { production: { voice: { indicf5RefAssetId: null, indicf5RefText: '' } } }, 'owner');
     return ok(res, { cleared: true });
   });

@@ -21,6 +21,7 @@ import { cleanupKaggle } from './kaggle-cleanup.js';
 import { segmentUnits } from '../voice/segment-units.js';
 import { transliterate } from '../voice/transliterate.js';
 import { structuredCall } from '../ai/llm.js';
+import { speechText } from '../media/tts.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -42,6 +43,20 @@ const VOICE_MAX_MINUTES = 60;
 const LATE_MINUTES = 20;
 const NOTHING_MADE = Object.freeze({ resources: [], pending: [], allVerified: true });
 const VOICE_NOTE = 'Private job file of the AI Social Manager app: reference clip and narration units for one voice run. Deleted when done.';
+// GPU-busy: max retries before giving up, and per-retry wait (minutes).
+const MAX_GPU_RETRIES = 5;
+const GPU_RETRY_WAIT_MIN = [2, 5, 10, 20, 30];
+
+/**
+ * sha256 fingerprint of the spoken narration of `scenes` in order.
+ * Uses the same normalisation as speechText() so a voice run made from
+ * any version of the script can be found at render time.
+ */
+function narrationFingerprint(scenes) {
+  return crypto.createHash('sha256')
+    .update(scenes.filter((s) => s.narration).map((s) => speechText(s.narration)).join('\n'))
+    .digest('hex');
+}
 
 const asArray = (v) => (Array.isArray(v) ? v : []);
 const asObject = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
@@ -59,6 +74,25 @@ function decode(row) {
 export const getVoiceRun = (db, id) => decode(db.get('SELECT * FROM voice_runs WHERE id = ?', id));
 
 export const latestVoiceRun = (db, contentId) => decode(db.get('SELECT * FROM voice_runs WHERE content_id = ? ORDER BY created_at DESC LIMIT 1', contentId));
+
+/** The active run for a content item (one of the ACTIVE statuses), or null. */
+export const activeVoiceRun = (db, contentId) => decode(
+  db.get(`SELECT * FROM voice_runs WHERE content_id = ? AND status IN (${ACTIVE.map(() => '?').join(', ')}) ORDER BY created_at DESC LIMIT 1`, contentId, ...ACTIVE),
+);
+
+/**
+ * Cancel a CANCELLABLE run. Queues a voice.poll so settle() can clean up.
+ * Throws conflict when the run is not cancellable (already done/failed/cancelled).
+ */
+export function cancelVoiceRun(db, runId) {
+  const run = getVoiceRun(db, runId);
+  if (!run) throw notFound('Voice run');
+  if (!CANCELLABLE.has(run.status)) throw conflict('This voice run cannot be cancelled — use Studio → Poori AI video → Stop');
+  const moved = advance(db, runId, [...CANCELLABLE], { status: 'cancelled' });
+  if (!moved) throw conflict('This voice run is no longer active');
+  schedulePoll(db, runId, 0);
+  return getVoiceRun(db, runId);
+}
 
 function updateRun(db, id, fields) {
   const cols = Object.keys(fields);
@@ -291,10 +325,16 @@ export async function dispatchVoiceRun({ db, secrets, settings, runId, log = () 
     }
     if (!advance(db, runId, ['uploading'], { status: 'uploading', owner })) return { skipped: 'cancelled' };
 
-    // Get the reference clip path from the asset.
-    const refAsset = run.ref_asset_id ? db.get('SELECT path FROM assets WHERE id = ?', run.ref_asset_id) : null;
+    // Get the reference clip path and transcript from the asset.
+    const refAsset = run.ref_asset_id ? db.get('SELECT path, kind, voice_consent, meta_json FROM assets WHERE id = ?', run.ref_asset_id) : null;
     if (!refAsset) throw new Error('Voice reference clip not found (Setup → Voice → IndicF5 reference clip)');
+    if (refAsset.kind !== 'voice_ref') throw new Error('The saved reference clip has an unexpected kind — upload a new one in Setup → Voice');
+    if (!refAsset.voice_consent) throw new Error('The reference clip does not have voice consent — upload a new one in Setup → Voice');
     if (!fs.existsSync(refAsset.path)) throw new Error('Voice reference clip file is missing on disk');
+
+    // Read the ref transcript: prefer asset meta (Fix 9), fall back to settings.
+    const refMeta = parseJson(refAsset.meta_json, {});
+    const refText = refMeta.refText || settings.production?.voice?.indicf5RefText || '';
 
     const dir = runDir(runId);
     fs.mkdirSync(dir, { recursive: true });
@@ -306,9 +346,10 @@ export async function dispatchVoiceRun({ db, secrets, settings, runId, log = () 
     const unitsFile = path.join(dir, 'units.json');
     fs.writeFileSync(unitsFile, JSON.stringify({ units }, null, 1));
 
-    // Write run_meta.json (no secrets, no paths).
+    // Write run_meta.json: refText goes here, NOT in kernelEnvVars (which kaggle.js ignores).
+    // The kernel reads it with json.load(open(find('run_meta.json')))['refText'].
     const metaFile = path.join(dir, 'run_meta.json');
-    fs.writeFileSync(metaFile, JSON.stringify({ runId: run.id, contentId: run.content_id, versionId: run.version_id }, null, 1));
+    fs.writeFileSync(metaFile, JSON.stringify({ runId: run.id, contentId: run.content_id, versionId: run.version_id, refText }, null, 1));
 
     // Upload files and create dataset.
     const [tokUnits, tokMeta, tokRef] = await Promise.all([
@@ -353,7 +394,6 @@ export async function dispatchVoiceRun({ db, secrets, settings, runId, log = () 
         machineShape: 'NvidiaTeslaT4',
         timeoutSeconds: VOICE_MAX_MINUTES * 60,
         kernelEnvVars: [
-          { key: 'REF_TEXT', value: settings.production?.voice?.indicf5RefText ?? '' },
           { key: 'SEEDS', value: '7,21,42' },
           { key: 'NFE', value: '32' },
           { key: 'SPEED', value: '1.0' },
@@ -362,10 +402,18 @@ export async function dispatchVoiceRun({ db, secrets, settings, runId, log = () 
       });
     } catch (err) {
       if (GPU_BUSY.test(String(err?.message))) {
-        updateRun(db, runId, { poll_errors: 0 });
-        log('both Kaggle GPUs busy; retrying in 2 min');
-        schedulePoll(db, runId, 2 * MINUTE);
-        return { status: run.status, waiting: 'free Kaggle GPU' };
+        // Revert to 'uploading' so the next dispatch attempt can retry saveKernel.
+        advance(db, runId, ['running'], { status: 'uploading' });
+        const retries = (db.get('SELECT poll_errors FROM voice_runs WHERE id = ?', runId)?.poll_errors ?? 0) + 1;
+        updateRun(db, runId, { poll_errors: retries });
+        if (retries >= MAX_GPU_RETRIES) {
+          await failRun({ db, runId, reason: `GPU busy — koi Kaggle GPU free nahi mili ${MAX_GPU_RETRIES} tries ke baad (try again later)`, kaggle, log });
+          return { status: 'failed', reason: 'GPU busy' };
+        }
+        const waitMin = GPU_RETRY_WAIT_MIN[retries - 1] ?? 30;
+        log(`GPU busy (${retries}/${MAX_GPU_RETRIES}), voice.dispatch retry in ${waitMin} min`);
+        enqueue(db, { type: 'voice.dispatch', payload: { runId }, runAfter: later(waitMin * MINUTE), idempotencyKey: `voice.dispatch:${runId}:retry:${retries}`, maxAttempts: 1 });
+        return { status: 'uploading', waiting: 'free Kaggle GPU', retry: retries };
       }
       throw err;
     }
@@ -416,6 +464,17 @@ async function importRun({ db, settings, run, kaggle, log }) {
       return failRun({ db, runId: run.id, reason: 'vo_timeline.json is invalid', kaggle, log });
     }
 
+    // Compute narration fingerprint from the version's scenes so render-time lookup
+    // works even after the storyboard and approval add later versions.
+    let fp = null;
+    try {
+      const vRow = db.get('SELECT package_json FROM content_versions WHERE id = ?', run.version_id);
+      if (vRow) {
+        const vPkg = JSON.parse(vRow.package_json);
+        fp = narrationFingerprint(vPkg.scenes ?? []);
+      }
+    } catch { /* fingerprint is optional — render falls back to missing-narration error */ }
+
     // Store vo.wav as a voice_narration asset.
     const assetId = newId('ast');
     const destPath = path.join(paths.uploads, `${assetId}.wav`);
@@ -427,6 +486,7 @@ async function importRun({ db, settings, run, kaggle, log }) {
       scenes: timeline.scenes,
       words: timeline.words ?? {},
       runId: run.id,
+      ...(fp ? { narrationFingerprint: fp } : {}),
     };
     db.run(
       `INSERT INTO assets (id, kind, path, original_name, sha256, origin, license, attribution,
@@ -440,7 +500,14 @@ async function importRun({ db, settings, run, kaggle, log }) {
     // Enqueue fullai.next.
     enqueue(db, { type: 'fullai.next', payload: { contentId: run.content_id, step: 'voice_done' }, idempotencyKey: `fullai.next:voice_done:${run.content_id}:${run.version_id}`, maxAttempts: 3 });
 
-    const report = parseJson(fs.readFileSync(rptPath, 'utf8').replace(/undefined/g, 'null'), null) ?? {};
+    // report.json is optional — it holds Kaggle stats; the narration is already safe.
+    let report = {};  // eslint-disable-line no-unused-vars
+    try {
+      if (fs.existsSync(rptPath)) {
+        report = parseJson(fs.readFileSync(rptPath, 'utf8').replace(/undefined/g, 'null'), null) ?? {};
+      }
+    } catch { /* report is informational only */ }
+
     finish(db, run, { status: 'done', result: { assetId, scenes: timeline.scenes.length } }, await cleanRun(db, run, kaggle));
 
     log(`Voice run done: ${timeline.scenes.length} scenes, asset ${assetId}`);

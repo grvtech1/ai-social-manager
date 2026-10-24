@@ -13,7 +13,7 @@ const STATUS_BADGE = {
 };
 
 function stepBadge(status) {
-  return `<span class="badge ${STATUS_BADGE[status] ?? ''}">${status}</span>`;
+  return html`<span class="badge ${STATUS_BADGE[status] ?? ''}">${status}</span>`;
 }
 
 function engineCard(e, chosen, onChoose) {
@@ -73,13 +73,13 @@ export function mountFullAi(body, item, refresh, stillShown = () => true) {
     }
     if (!stillShown()) return;
 
-    const { engines, aiClipEngines, elevenlabsCredits, kaggleMeter, humanOnly, status } = data;
+    const { engines, aiClipEngines, elevenlabsCredits, kaggleMeter, humanOnly, status, voiceRun = null } = data;
     const running = status.steps.some((s) => s.status === 'running');
     const anyFailed = status.steps.some((s) => s.status === 'failed');
     const started = status.steps.some((s) => s.status !== 'pending' && s.id !== 'script');
 
-    // Determine a ready engine (first ready one, default to kokoro which needs nothing)
-    const defaultEngine = engines.find((e) => e.ready)?.id ?? 'kokoro';
+    // Default to kokoro — it needs nothing extra. The user must actively choose another engine.
+    const defaultEngine = 'kokoro';
     const formId = `fullai-form-${id}`;
 
     remount(body, html`
@@ -91,8 +91,17 @@ export function mountFullAi(body, item, refresh, stillShown = () => true) {
         <section class="fullai-section" aria-labelledby="fullai-voice-heading">
           <h3 id="fullai-voice-heading">Awaaz chuniye</h3>
           <div class="fullai-engines" id="${formId}-engines" role="radiogroup" aria-label="Awaaz engine">
-            ${engines.map((e) => engineCard(e, defaultEngine)).join('')}
+            ${engines.map((e) => engineCard(e, defaultEngine))}
           </div>
+          ${voiceRun ? html`
+            <div class="fullai-voice-run">
+              <span>Awaaz run: <strong>${voiceRun.status}</strong></span>
+              ${voiceRun.cancellable ? html`
+                <button class="btn sm danger" type="button" data-cancel-run="${voiceRun.id}">Stop</button>
+              ` : ''}
+              ${voiceRun.cleanupPending?.length ? html`<span class="small muted"> · cleanup chal raha hai</span>` : ''}
+              ${voiceRun.error ? html`<span class="small danger fullai-run-error">${voiceRun.error}</span>` : ''}
+            </div>` : ''}
           ${elevenlabsCredits ? html`<p class="small fullai-credits-row">ElevenLabs credits baaki: <strong>${elevenlabsCredits.left}</strong> / ${elevenlabsCredits.limit}${elevenlabsCredits.resetsAt ? ` · reset: ${new Date(elevenlabsCredits.resetsAt).toLocaleDateString('en-IN')}` : ''}</p>` : ''}
         </section>
 
@@ -133,7 +142,12 @@ export function mountFullAi(body, item, refresh, stillShown = () => true) {
     body.querySelector('[data-start]')?.addEventListener('click', (ev) => {
       const btn = ev.currentTarget;
       act(btn, async () => {
-        const voiceEngine = body.querySelector('input[name="fullai-voice"]:checked')?.value ?? defaultEngine;
+        const checkedEngine = body.querySelector('input[name="fullai-voice"]:checked');
+        if (!checkedEngine) {
+          toast('Pehle awaaz chuniye', 'bad');
+          return;
+        }
+        const voiceEngine = checkedEngine.value;
         const clipsRaw = body.querySelector('input[name="fullai-clips"]:checked')?.value ?? 'none';
         const aiClipsEngine = clipsRaw === 'none' ? null : clipsRaw;
         await api('POST', `/api/content/${id}/full-ai`, {
@@ -141,6 +155,16 @@ export function mountFullAi(body, item, refresh, stillShown = () => true) {
           aiClips: { engine: aiClipsEngine },
         });
         toast('Poori AI video shuru ho gaya!');
+        render();
+      });
+    });
+
+    // Cancel voice run button.
+    body.querySelector('[data-cancel-run]')?.addEventListener('click', (ev) => {
+      const btn = ev.currentTarget;
+      const runId = btn.dataset.cancelRun;
+      act(btn, async () => {
+        await api('POST', `/api/voice-runs/${runId}/cancel`);
         render();
       });
     });

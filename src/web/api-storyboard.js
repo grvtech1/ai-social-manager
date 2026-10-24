@@ -99,7 +99,37 @@ export function registerStoryboard(router, ctx) {
     // plain render; onStoryboardApproved decides whether AI clips or a render follow.
     if (pkg?.fullAi?.aiClipsEngine) {
       const result = approveStoryboard(db, getSettings(), id, { skipRender: true });
-      if (!result.already) await onStoryboardApproved(db, getSettings(), secrets, id);
+
+      // Phone: save the approval but do not dispatch AI clips — Kaggle GPU is laptop-only.
+      if (req.viaPhone) {
+        return ok(res, { ...result, message: 'Storyboard approve ho gaya. Laptop par "Shuru karo" dabao.' });
+      }
+
+      if (result.already) {
+        // Retry of an already-approved item: re-run if nothing is currently queued so a previous
+        // partial failure (onStoryboardApproved threw after approveStoryboard saved) can recover.
+        const hasQueued = db.get(
+          "SELECT id FROM jobs WHERE type IN ('content.render','aiclips.dispatch','aiclips.poll') AND json_extract(payload_json, '$.contentId') = ? AND status IN ('queued','running')",
+          id,
+        );
+        if (!hasQueued) await onStoryboardApproved(db, getSettings(), secrets, id);
+        return ok(res, result);
+      }
+
+      try {
+        await onStoryboardApproved(db, getSettings(), secrets, id);
+      } catch (err) {
+        // onStoryboardApproved threw after approveStoryboard already saved the approval.
+        // Queue a plain render as fallback so the video still completes on a retry.
+        const version = currentVersion(db, id);
+        enqueue(db, {
+          type: 'content.render',
+          payload: { contentId: id, chain: true },
+          idempotencyKey: `render:${version?.id ?? id}`,
+          maxAttempts: 2,
+        });
+        return ok(res, { ...result, message: `AI clips shuru nahi ho paye: ${err?.message?.slice(0, 100) ?? 'error'} — plain render queue ho gaya` });
+      }
       return ok(res, result);
     }
     return ok(res, approveStoryboard(db, getSettings(), id));

@@ -1116,17 +1116,294 @@ test('pollVoiceRun: notebook RUNNING but run exceeded max time → failRun with 
   } finally { db.close(); }
 });
 
+// ─── Fix 6: report.json missing → run still done ─────────────────────────────
+
+test('pollVoiceRun: COMPLETE with no report.json → run is done (not failed) (Fix 6)', async () => {
+  const db = freshDb('voice-poll-no-report');
+  try {
+    const settings = settingsFor(db, {
+      'production.voice': { provider: 'indicf5', indicf5RefAssetId: null, indicf5RefText: '' },
+      'cloud.accounts': { render: 1, transcribe: 1, clips: 1, voice: 1 },
+    });
+    const { contentId, versionId } = videoWith(db, settings);
+    const refAssetId = insertVoiceRef(db, contentId);
+    const { runId } = queueVoiceRun(db, settings, voiceToken, { contentId, versionId, refAssetId });
+
+    const owner = 'tester';
+    const nb = `asm-voice-run-${runId.toLowerCase().replace(/_/g, '-')}`;
+    db.run(`UPDATE voice_runs SET status = 'running', owner = ?, kernel_ref = ?, dataset_ref = ?,
+            dataset_seen = 1, notebook_seen = 1, started_at = ?, units_json = ?, kernel_url = ?
+            WHERE id = ?`,
+      owner, `${owner}/${nb}`,
+      `${owner}/asm-voice-${runId.toLowerCase().replace(/_/g, '-')}`,
+      nowIso(),
+      JSON.stringify([{ id: 'u01', sceneId: 'hook', text: 'Test.', tokens: [{ dev: 'Test.', rom: 'Test.' }] }]),
+      `https://www.kaggle.com/code/${owner}/asm-voice-run`,
+      runId);
+
+    const voWav = Buffer.alloc(44 + 100 * 2, 0);
+    voWav.write('RIFF', 0); voWav.writeUInt32LE(voWav.length - 8, 4);
+    voWav.write('WAVE', 8); voWav.write('fmt ', 12); voWav.writeUInt32LE(16, 16);
+    voWav.writeUInt16LE(1, 20); voWav.writeUInt16LE(1, 22); voWav.writeUInt32LE(48000, 24);
+    voWav.writeUInt32LE(96000, 28); voWav.writeUInt16LE(2, 32); voWav.writeUInt16LE(16, 34);
+    voWav.write('data', 36); voWav.writeUInt32LE(200, 40);
+    const timeline = JSON.stringify({ scenes: [{ id: 'hook', start: 0.0, end: 1.5 }], words: {} });
+
+    // No report.json in outputs (kernel didn't write it — the bug path)
+    const kg = fakeKaggle({ owner, statuses: ['COMPLETE'],
+      outputs: { 'vo.wav': voWav, 'vo_timeline.json': Buffer.from(timeline) } });
+    kg.items.add(nb);
+
+    await pollVoiceRun({ db, secrets: voiceToken, settings, runId, log: quiet, client: kg });
+
+    const run = getVoiceRun(db, runId);
+    assert.equal(run.status, 'done', `expected done (report.json optional), got ${run.status}: ${run.error}`);
+    const asset = db.get("SELECT * FROM assets WHERE content_id = ? AND kind = 'voice_narration'", contentId);
+    assert.ok(asset, 'narration asset stored even without report.json');
+  } finally { db.close(); }
+});
+
+// ─── Fix 5: GPU-busy retries with backoff ─────────────────────────────────────
+
+test('dispatchVoiceRun: GPU busy → retries up to MAX; each retry re-enqueues voice.dispatch (Fix 5)', async () => {
+  const db = freshDb('voice-dispatch-gpubusy-retry');
+  try {
+    const settings = settingsFor(db);
+    const { contentId, versionId } = videoWith(db, settings);
+    const refAssetId = insertVoiceRef(db, contentId);
+    const { runId } = queueVoiceRun(db, settings, voiceToken, { contentId, versionId, refAssetId });
+    db.run("UPDATE voice_runs SET status = 'uploading', units_json = ? WHERE id = ?",
+      JSON.stringify([{ id: 'u01', sceneId: 'hook', text: 'Test.', tokens: [{ dev: 'Test.', rom: 'Test.' }] }]),
+      runId);
+
+    const gpuBusy = new Error('GPU session count has been exceeded. Please try again after some time.');
+    const baseKg = fakeKaggle({ owner: 'tester' });
+    const kg = { ...baseKg, saveKernel: async () => { throw gpuBusy; } };
+
+    const result = await dispatchVoiceRun({ db, secrets: voiceToken, settings, runId, log: quiet, client: kg });
+
+    // Run should stay in 'uploading' (not 'running') — will be retried
+    const run = getVoiceRun(db, runId);
+    assert.notEqual(run.status, 'running', 'should not advance to running when GPU busy');
+    assert.notEqual(run.status, 'failed', 'should not fail on first GPU-busy');
+    // A voice.dispatch retry job should be enqueued
+    const retryJob = db.get("SELECT * FROM jobs WHERE type = 'voice.dispatch' AND status = 'queued' ORDER BY created_at DESC LIMIT 1");
+    assert.ok(retryJob, 'retry voice.dispatch enqueued after GPU busy');
+    assert.ok(result.waiting, `expected waiting, got: ${JSON.stringify(result)}`);
+  } finally { db.close(); }
+});
+
+test('dispatchVoiceRun: GPU busy MAX retries exceeded → fails with clear message (Fix 5)', async () => {
+  const db = freshDb('voice-dispatch-gpubusy-maxretry');
+  try {
+    const settings = settingsFor(db);
+    const { contentId, versionId } = videoWith(db, settings);
+    const refAssetId = insertVoiceRef(db, contentId);
+    const { runId } = queueVoiceRun(db, settings, voiceToken, { contentId, versionId, refAssetId });
+    db.run("UPDATE voice_runs SET status = 'uploading', units_json = ?, poll_errors = 99 WHERE id = ?",
+      JSON.stringify([{ id: 'u01', sceneId: 'hook', text: 'Test.', tokens: [{ dev: 'Test.', rom: 'Test.' }] }]),
+      runId);
+
+    const gpuBusy = new Error('GPU session count has been exceeded. Please try again after some time.');
+    const baseKg = fakeKaggle({ owner: 'tester' });
+    const kg = { ...baseKg, saveKernel: async () => { throw gpuBusy; } };
+
+    await dispatchVoiceRun({ db, secrets: voiceToken, settings, runId, log: quiet, client: kg });
+
+    const run = getVoiceRun(db, runId);
+    assert.equal(run.status, 'failed', `expected failed after max GPU retries, got ${run.status}`);
+    assert.match(run.error ?? '', /GPU|free nahi|busy/i);
+  } finally { db.close(); }
+});
+
+// ─── Fix 2: ref transcript goes into run_meta.json (not env var) ──────────────
+
+test('dispatchVoiceRun: refText written to run_meta.json in dataset (not kernelEnvVars) (Fix 2)', async () => {
+  const db = freshDb('voice-dispatch-reftext');
+  try {
+    const settings = settingsFor(db, {
+      'production.voice': { provider: 'indicf5', indicf5RefAssetId: null, indicf5RefText: '' },
+      'cloud.accounts': { render: 1, transcribe: 1, clips: 1, voice: 1 },
+    });
+    const { contentId, versionId } = videoWith(db, settings);
+    const refAssetId = insertVoiceRef(db, contentId);
+
+    // Store refText in the voice_ref asset's meta_json (Fix 9 stores it there)
+    const refTranscript = 'Mera naam Gaurav hai aur main AI sikhata hoon';
+    db.run("UPDATE assets SET meta_json = ? WHERE id = ?",
+      JSON.stringify({ refText: refTranscript }), refAssetId);
+
+    const { runId } = queueVoiceRun(db, settings, voiceToken, { contentId, versionId, refAssetId });
+    db.run("UPDATE voice_runs SET status = 'uploading', units_json = ? WHERE id = ?",
+      JSON.stringify([{ id: 'u01', sceneId: 'hook', text: 'Test.', tokens: [{ dev: 'Test.', rom: 'Test.' }] }]),
+      runId);
+
+    // Capture what was uploaded
+    let capturedRunMeta = null;
+    let capturedKernelEnvVars = null;
+    const baseKg = fakeKaggle({ owner: 'tester', statuses: ['RUNNING'] });
+    const kg = {
+      ...baseKg,
+      uploadFile: async (file, name) => {
+        baseKg.calls.push(['uploadFile', name]);
+        if (name === 'run_meta.json') {
+          capturedRunMeta = JSON.parse(fs.readFileSync(file, 'utf8'));
+        }
+        return `tok-${name}`;
+      },
+      saveKernel: async (k) => {
+        capturedKernelEnvVars = k.kernelEnvVars ?? [];
+        baseKg.calls.push(['saveKernel', k.slug]);
+        baseKg.items.add(k.slug);
+        return { ref: `${k.owner}/${k.slug}` };
+      },
+    };
+
+    await dispatchVoiceRun({ db, secrets: voiceToken, settings, runId, log: quiet, client: kg });
+
+    // run_meta.json must contain refText
+    assert.ok(capturedRunMeta, 'run_meta.json was uploaded');
+    assert.equal(capturedRunMeta.refText, refTranscript, 'refText present in run_meta.json');
+
+    // kernelEnvVars must NOT carry REF_TEXT (kernel reads from dataset)
+    const refTextEnvVar = (capturedKernelEnvVars ?? []).find((v) => v.key === 'REF_TEXT');
+    assert.ok(!refTextEnvVar || !refTextEnvVar.value, 'REF_TEXT must not be in kernelEnvVars');
+  } finally { db.close(); }
+});
+
+// ─── Fix 8: cancelVoiceRun and activeVoiceRun ─────────────────────────────────
+
+test('cancelVoiceRun: CANCELLABLE run → cancelled, voice.poll enqueued (Fix 8)', async () => {
+  const db = freshDb('voice-cancel');
+  try {
+    const settings = settingsFor(db, {
+      'production.voice': { provider: 'indicf5', indicf5RefAssetId: null, indicf5RefText: '' },
+      'cloud.accounts': { render: 1, transcribe: 1, clips: 1, voice: 1 },
+    });
+    const { contentId, versionId } = videoWith(db, settings);
+    const refAssetId = insertVoiceRef(db, contentId);
+    const { runId } = queueVoiceRun(db, settings, voiceToken, { contentId, versionId, refAssetId });
+
+    // Import the new export
+    const { cancelVoiceRun } = await import('../src/cloud/voice-runs.js');
+    cancelVoiceRun(db, runId);
+
+    const run = getVoiceRun(db, runId);
+    assert.equal(run.status, 'cancelled', `expected cancelled, got ${run.status}`);
+
+    const pollJob = db.get("SELECT * FROM jobs WHERE type = 'voice.poll' ORDER BY created_at DESC LIMIT 1");
+    assert.ok(pollJob, 'voice.poll enqueued after cancel');
+  } finally { db.close(); }
+});
+
+test('cancelVoiceRun: already-done run → throws conflict (Fix 8)', async () => {
+  const db = freshDb('voice-cancel-done');
+  try {
+    const settings = settingsFor(db, {
+      'production.voice': { provider: 'indicf5', indicf5RefAssetId: null, indicf5RefText: '' },
+      'cloud.accounts': { render: 1, transcribe: 1, clips: 1, voice: 1 },
+    });
+    const { contentId, versionId } = videoWith(db, settings);
+    const refAssetId = insertVoiceRef(db, contentId);
+    const { runId } = queueVoiceRun(db, settings, voiceToken, { contentId, versionId, refAssetId });
+    db.run("UPDATE voice_runs SET status = 'done', finished_at = ?, cleanup_json = ? WHERE id = ?",
+      nowIso(), JSON.stringify({ allVerified: true, resources: [] }), runId);
+
+    const { cancelVoiceRun } = await import('../src/cloud/voice-runs.js');
+    assert.throws(
+      () => cancelVoiceRun(db, runId),
+      (err) => { assert.equal(err.code, 'conflict'); return true; },
+    );
+  } finally { db.close(); }
+});
+
+test('activeVoiceRun: returns active run, null when none (Fix 8)', async () => {
+  const db = freshDb('voice-active');
+  try {
+    const settings = settingsFor(db, {
+      'production.voice': { provider: 'indicf5', indicf5RefAssetId: null, indicf5RefText: '' },
+      'cloud.accounts': { render: 1, transcribe: 1, clips: 1, voice: 1 },
+    });
+    const { contentId, versionId } = videoWith(db, settings);
+
+    const { activeVoiceRun } = await import('../src/cloud/voice-runs.js');
+    assert.equal(activeVoiceRun(db, contentId), null, 'null when no run');
+
+    const refAssetId = insertVoiceRef(db, contentId);
+    const { runId } = queueVoiceRun(db, settings, voiceToken, { contentId, versionId, refAssetId });
+    const active = activeVoiceRun(db, contentId);
+    assert.ok(active, 'returns run when active');
+    assert.equal(active.id, runId);
+  } finally { db.close(); }
+});
+
+test('endVoiceRuns: active runs are failed + jobs cancelled on restore (Fix 8)', async () => {
+  const db = freshDb('voice-end-restore');
+  try {
+    const settings = settingsFor(db, {
+      'production.voice': { provider: 'indicf5', indicf5RefAssetId: null, indicf5RefText: '' },
+      'cloud.accounts': { render: 1, transcribe: 1, clips: 1, voice: 1 },
+    });
+    const { contentId, versionId } = videoWith(db, settings);
+    const refAssetId = insertVoiceRef(db, contentId);
+    const { runId } = queueVoiceRun(db, settings, voiceToken, { contentId, versionId, refAssetId });
+    db.run("UPDATE voice_runs SET status = 'running', owner = 'tester', started_at = ? WHERE id = ?", nowIso(), runId);
+
+    // Simulate what lockDownRestored does: call endVoiceRuns (it expects the raw DatabaseSync)
+    const { lockDownRestored } = await import('../src/ops/after-restore.js');
+    lockDownRestored(db.raw, 'local');
+
+    const run = getVoiceRun(db, runId);
+    assert.equal(run.status, 'failed', `expected failed after restore, got ${run.status}`);
+    assert.match(run.error ?? '', /restore/i);
+  } finally { db.close(); }
+});
+
 // ─── Python kernel parses ────────────────────────────────────────────────────
+
+const KERNEL_PATH = path.resolve(
+  path.dirname(new URL(import.meta.url).pathname.slice(1).replace(/^\//, '')),
+  '..', 'src', 'cloud', 'indicf5-kernel.py',
+).replace(/\//g, path.sep);
 
 test('indicf5-kernel.py parses as valid Python', async () => {
   const { exec } = await import('node:child_process');
   const { promisify } = await import('node:util');
   const execAsync = promisify(exec);
-  const kernelPath = path.join(path.dirname(new URL(import.meta.url).pathname.slice(1).replace(/^\//, '')), '..', 'src', 'cloud', 'indicf5-kernel.py').replace(/\//g, path.sep);
-  const absolutePath = path.resolve(kernelPath);
   try {
-    await execAsync(`python -c "import ast,sys; ast.parse(open(sys.argv[1],encoding='utf-8').read())" "${absolutePath}"`, { timeout: 30000 });
+    await execAsync(`python -c "import ast,sys; ast.parse(open(sys.argv[1],encoding='utf-8').read())" "${KERNEL_PATH}"`, { timeout: 30000 });
   } catch (err) {
     assert.fail(`indicf5-kernel.py is not valid Python: ${err.message}`);
   }
+});
+
+test("indicf5-kernel.py: synthesis uses Devanagari tokens (t['dev']), not Roman unit text (Fix 3)", () => {
+  // The model is trained on Devanagari input. Sending Roman text produces garbled or muted audio.
+  // The kernel must read each token's 'dev' field and join them to form the synthesis text,
+  // not pass u['text'] (which is the Roman/Hinglish narration).
+  const src = fs.readFileSync(KERNEL_PATH, 'utf8');
+  assert.ok(
+    src.includes("t['dev']") || src.includes('t["dev"]'),
+    "kernel must use t['dev'] (Devanagari) for synthesis — found no reference to t['dev']",
+  );
+  // Guard: the infer_process call must NOT use u['text'] directly as synthesis input
+  const inferLines = src.split('\n').filter((l) => l.includes('infer_process'));
+  assert.ok(inferLines.length > 0, 'kernel must call infer_process');
+  for (const line of inferLines) {
+    assert.ok(
+      !line.includes("u['text']") && !line.includes('u["text"]'),
+      `infer_process must not use u['text'] — found: ${line.trim()}`,
+    );
+  }
+});
+
+test("indicf5-kernel.py: IndicF5 is installed from a pinned commit (Fix 4)", () => {
+  // An unpinned install pulls the latest HEAD, which may break or regress.
+  // The commit 13f7c4d627cc10111aea8fe9c0039462cacacdc7 is the reviewed, validated version.
+  const PINNED = '13f7c4d627cc10111aea8fe9c0039462cacacdc7';
+  const src = fs.readFileSync(KERNEL_PATH, 'utf8');
+  assert.ok(
+    src.includes(PINNED),
+    `kernel must install IndicF5 from pinned commit ${PINNED}`,
+  );
 });

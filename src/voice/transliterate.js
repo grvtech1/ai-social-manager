@@ -98,9 +98,10 @@ export async function transliterate(units, scenes, { call, voiceRefText: _voiceR
       throw new AppError('transliterate_id', `Unit "${llmUnit.id}" was not in the request`);
     }
 
-    // 1. Roman tokens must match the scene's narration words in order (case-insensitive, no punct).
+    // 1. Roman tokens must match this unit's own narration words in order (case-insensitive, no punct).
+    // A scene can be split across multiple units; each unit is only responsible for its own slice.
     const romWords = llmUnit.tokens.map((t) => norm(t.rom));
-    const expected = sceneWords.get(orig.sceneId) ?? narrationWords(orig.text);
+    const expected = narrationWords(orig.text);
 
     if (romWords.length !== expected.length || romWords.some((w, i) => w !== expected[i])) {
       throw new AppError(

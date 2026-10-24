@@ -32,6 +32,7 @@ export function lockDownRestored(snapshot, trust) {
   // here now, so they are asked again (Operations → Costs → Check accounts, or on the next Kaggle run).
   if (snapshot.prepare('DELETE FROM settings WHERE key = ?').run(KAGGLE_OWNERS_KEY).changes) changed.push('Kaggle account names to be checked again');
   changed.push(...endAiClipRuns(snapshot, now));
+  changed.push(...endVoiceRuns(snapshot, now));
   if (!unknown) return changed;
 
   const app = stored('app');
@@ -72,6 +73,22 @@ function endAiClipRuns(snapshot, now) {
   const left = snapshot.prepare("UPDATE ai_clip_runs SET cleanup_json = json_set(cleanup_json, '$.leftToHim', json('true')), updated_at = ? WHERE cleanup_json IS NOT NULL AND json_valid(cleanup_json) AND json_extract(cleanup_json, '$.allVerified') = 0")
     .run(now).changes;
   return ended || left || jobs ? [`AI clips: ${ended + left} run(s) left for you to check on Kaggle by hand, ${jobs} job(s) cancelled`] : [];
+}
+
+/**
+ * Voice runs (src/cloud/voice-runs.js) in a restored copy: whatever was active when the backup was
+ * made is ended so nothing from the copy is sent to Kaggle again.
+ */
+function endVoiceRuns(snapshot, now) {
+  const jobs = snapshot.prepare("UPDATE jobs SET status = 'cancelled', last_error = ?, lease_owner = NULL, lease_expires_at = NULL, finished_at = ?, updated_at = ? WHERE type LIKE 'voice.%' AND status IN ('queued', 'paused', 'running')")
+    .run('Cancelled by a restore', now, now).changes;
+  if (!snapshot.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'voice_runs'").get()) return [];
+  const ended = snapshot.prepare(`UPDATE voice_runs SET status = 'failed', error = ?, cleanup_json = NULL, finished_at = ?, updated_at = ?
+    WHERE status IN ('queued', 'transliterating', 'uploading', 'running', 'downloading') OR (status = 'cancelled' AND cleanup_json IS NULL)`)
+    .run('Ended by a restore. If it had reached Kaggle, delete its job file (asm-voice-…) and notebook (asm-voice-run-…) in Kaggle → Your Work.', now, now).changes;
+  const left = snapshot.prepare("UPDATE voice_runs SET cleanup_json = json_set(cleanup_json, '$.leftToHim', json('true')), updated_at = ? WHERE cleanup_json IS NOT NULL AND json_valid(cleanup_json) AND json_extract(cleanup_json, '$.allVerified') = 0")
+    .run(now).changes;
+  return ended || left || jobs ? [`Voice runs: ${ended + left} run(s) left for you to check on Kaggle by hand, ${jobs} job(s) cancelled`] : [];
 }
 
 /** At start, once the database is open: the restore in the audit log and the app log. Never stops the start. */

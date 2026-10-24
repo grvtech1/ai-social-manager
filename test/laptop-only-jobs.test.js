@@ -22,7 +22,12 @@ test('the routes: making a storyboard or transcribing takes is blocked on the ph
   assert.ok(phoneBlocked('POST', '/api/content/cnt_1/takes/transcribe'));
   assert.ok(!phoneBlocked('GET', '/api/content/cnt_1/storyboard'));
   assert.ok(!phoneBlocked('POST', '/api/content/cnt_1/storyboard/approve'));
-  assert.deepEqual([...LAPTOP_ONLY_JOBS].sort(), ['aiclips.dispatch', 'content.edit_chat', 'content.storyboard', 'screen.analyze', 'takes.from_recording', 'takes.transcribe']);
+  assert.deepEqual([...LAPTOP_ONLY_JOBS].sort(), ['aiclips.dispatch', 'content.edit_chat', 'content.storyboard', 'fullai.next',
+    'screen.analyze', 'takes.from_recording', 'takes.transcribe', 'voice.dispatch', 'voice.poll', 'voice.transliterate']);
+  // Poori AI video sends his voice clip to Kaggle and chains laptop work; looking at it and stopping a voice run are fine.
+  assert.ok(phoneBlocked('POST', '/api/content/cnt_1/full-ai'));
+  assert.ok(!phoneBlocked('GET', '/api/content/cnt_1/full-ai'));
+  assert.ok(!phoneBlocked('POST', '/api/voice-runs/vr_1/cancel'));
   // Screen tutorial mode: a scan, a "Not private" choice and the laptop recorder happen at the laptop; looking does not.
   assert.ok(phoneBlocked('POST', '/api/assets/ast_1/screen/scan'));
   assert.ok(phoneBlocked('POST', '/api/assets/ast_1/screen/items/p1'));

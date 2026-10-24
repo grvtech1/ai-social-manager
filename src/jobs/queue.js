@@ -149,6 +149,9 @@ export function recoverExpiredLeases(db, now = new Date(), { exclude = [] } = {}
 export function cancelJob(db, jobId) {
   const job = db.get('SELECT * FROM jobs WHERE id = ?', jobId);
   if (!job) throw notFound('Job');
+  if (job.type.startsWith('voice.')) {   // cancelling the job alone would leave the run's Kaggle files uncleaned
+    throw conflict('A voice run is stopped from Studio → Poori AI video → Stop, so its Kaggle files get cleaned up');
+  }
   if (!['queued', 'paused', 'failed'].includes(job.status)) throw conflict(`A ${job.status} job cannot be cancelled`);
   db.run("UPDATE jobs SET status = 'cancelled', finished_at = ?, updated_at = ? WHERE id = ?", nowIso(), nowIso(), jobId);
   addEvent(db, jobId, 'info', 'cancelled by user');

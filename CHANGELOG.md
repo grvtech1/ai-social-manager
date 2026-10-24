@@ -32,6 +32,25 @@ Why: he has no time to record every video. He picks the voice model (his own clo
 **Added (H4)**
 - **`src/scripting/storyboard.js`**: `aiVideoRules(pkg)` and `checkAiVideoPlan(scenes, pkg, contexts)`. When `pkg.presenter.mode === 'none'`, the storyboard planner applies AI-video retention rules: opening point first (no title card), a new visual every 2–3 s, sourced claims get a page clip, real-world actions get an AI clip suggestion, closing card carries the comment keyword.
 
+**Fixed after the code + security reviews (before it reached main)**
+- **IndicF5 renders work.**
+  - The narration is found by a fingerprint of its text, not by the newest version (a new version had made every IndicF5 render fail). The cloud bundle now carries it.
+  - The kernel speaks the Devanagari text, installs IndicF5 from a pinned commit, retries when the GPU is busy, and treats `report.json` as optional.
+  - The reference transcript reaches the kernel inside `run_meta.json` in the private dataset (Kaggle sets no env vars). It is never put into code, cloud bundles or the report.
+- **The per-video engine wins everywhere.**
+  - `voiceFor(settings, pkg)` drives render, presenter waits and the Setup "upload" choice.
+  - The render fingerprint includes `pkg.voice`, so changing the voice re-renders.
+- **Stopping and the phone.**
+  - Studio's Stop calls the new `POST /api/voice-runs/:id/cancel`, which cancels the run and queues its Kaggle cleanup. The panel shows the run (`voiceRun`) and says "cleanup chal raha hai" only while something is still pending.
+  - The generic jobs API refuses to cancel `voice.*` jobs.
+  - The phone cannot start Poori AI video with any engine, and `fullai.next` and `voice.*` jobs are laptop-only.
+- **Picker and voice clip.**
+  - The voice picker renders (no double escaping), defaults to Kokoro and refuses to start with nothing chosen.
+  - The voice clip is replaced and deleted with its file, kept out of every platform, and never listed with its path.
+- **Smaller fixes.**
+  - The AI-clips fallback logs why. An approve that throws falls back to a plain render. Idempotency sees voice runs.
+  - The quote fallback needs a real term or number overlap. `cta.text` is wrapped as untrusted. ElevenLabs timings are labelled `elevenlabs_aligned`. Operations names the voice role.
+
 ---
 
 ## 24 Oct: Three light card styles (wave G): Blue & White, Pink Vivid and Neo-Pop, by topic or per video; bolder captions

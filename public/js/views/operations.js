@@ -5,7 +5,7 @@ const stampIso = (s) => `${s.slice(0, 10)}T${s.slice(11, 13)}:${s.slice(14, 16)}
 const gb = (n) => (n / 1e9).toFixed(2);
 
 // Kaggle accounts (src/cloud/accounts.js): each saved token's account, the jobs it does, and this Kaggle week's GPU.
-const ROLE_LABEL = { render: 'Video render', transcribe: 'Takes transcription', clips: 'AI clips' };
+const ROLE_LABEL = { render: 'Video render', transcribe: 'Takes transcription', clips: 'AI clips', voice: 'Awaaz (IndicF5)' };
 const hours = (m) => (m / 60).toFixed(1);
 function kaggleCard(k) {
   const name = (a) => (a.configured ? a.owner ?? 'token saved: press Check' : 'no token');

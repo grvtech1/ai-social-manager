@@ -5,11 +5,20 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { freshDb } from './helpers.js';
 import { paths } from '../src/config.js';
 import { newId, nowIso, sha256File } from '../src/core/util.js';
 import { ffmpeg, ffmpegVersion } from '../src/media/ffmpeg.js';
+import { speechText } from '../src/media/tts.js';
 import { synthesiseIndicF5 } from '../src/media/tts-indicf5.js';
+
+/** Compute the narration fingerprint the same way voice-runs.js and tts-indicf5.js do. */
+function fingerprintScenes(scenes) {
+  return crypto.createHash('sha256')
+    .update(scenes.filter((s) => s.narration).map((s) => speechText(s.narration)).join('\n'))
+    .digest('hex');
+}
 
 const noFfmpeg = !ffmpegVersion() && 'FFmpeg not installed';
 
@@ -29,8 +38,10 @@ async function makeSilentWav(dest, seconds = 10) {
 /**
  * Insert a fake voice_narration asset into the DB and write a real WAV file for it.
  * meta.scenes must cover every test scene; meta.words is optional per scene.
+ * scriptScenes: optional array of { id, narration } — when provided, the narration fingerprint
+ * is stored in meta so fingerprint-based lookup (Fix 1) can find the asset.
  */
-async function insertNarrationAsset(db, { contentId, versionId, scenes, words = {} }) {
+async function insertNarrationAsset(db, { contentId, versionId, scenes, words = {}, scriptScenes = null }) {
   const assetId = newId('ast');
   const destPath = path.join(paths.uploads, `${assetId}.wav`);
   fs.mkdirSync(paths.uploads, { recursive: true });
@@ -38,7 +49,14 @@ async function insertNarrationAsset(db, { contentId, versionId, scenes, words = 
   const totalEnd = Math.max(...scenes.map((s) => s.end ?? 0)) + 1;
   await makeSilentWav(destPath, totalEnd);
   const voSha = await sha256File(destPath);
-  const meta = { versionId, scenes, words, runId: newId('run') };
+  const narrationFingerprint = scriptScenes ? fingerprintScenes(scriptScenes) : null;
+  const meta = {
+    versionId,
+    scenes,
+    words,
+    runId: newId('run'),
+    ...(narrationFingerprint ? { narrationFingerprint } : {}),
+  };
   db.run(
     `INSERT INTO assets (id, kind, path, original_name, sha256, origin, license, attribution,
       usage_rights, rights_note, platforms_allowed_json, voice_consent, illustrative, privacy_checked,
@@ -76,24 +94,27 @@ test('synthesiseIndicF5: throws MissingRequirementError when no voice_narration 
   );
 });
 
-test('synthesiseIndicF5: throws MissingRequirementError when asset belongs to a different version', { skip: noFfmpeg }, async () => {
-  const db = freshDb('tts-indicf5-wrong-version');
+test('synthesiseIndicF5: fingerprinted asset with different narration text → changed error (Fix 1)', { skip: noFfmpeg }, async () => {
+  // A fingerprinted asset exists but was produced for DIFFERENT narration text.
+  // synthesiseIndicF5 must throw the clear "Script badal" error (not "No IndicF5 narration").
+  const db = freshDb('tts-indicf5-fp-mismatch');
   const contentId = newId('cnt');
   const versionId = newId('vsn');
-  const otherVersionId = newId('vsn');  // different version
-  const dir = path.join(paths.media, contentId, 'tts-wrong-vsn');
+  const dir = path.join(paths.media, contentId, 'tts-fp-mismatch');
   fs.mkdirSync(dir, { recursive: true });
 
-  // Insert asset for a different version
+  // Insert asset for "Purana script tha." — fingerprint stored
   await insertNarrationAsset(db, {
     contentId,
-    versionId: otherVersionId,
+    versionId,
+    scriptScenes: [{ id: 's1', narration: 'Purana script tha.' }],
     scenes: [{ id: 's1', start: 0, end: 3 }],
   });
 
+  // Call with different narration text → fingerprint mismatch → 'changed' status
   await assert.rejects(
     () => synthesiseIndicF5({
-      scenes: [{ id: 's1', narration: 'Test narration.' }],
+      scenes: [{ id: 's1', narration: 'Naya script hai.' }],
       dir,
       db,
       contentId,
@@ -101,7 +122,7 @@ test('synthesiseIndicF5: throws MissingRequirementError when asset belongs to a 
     }),
     (err) => {
       assert.equal(err.name, 'MissingRequirementError');
-      assert.match(err.message, /No IndicF5 narration/i);
+      assert.match(err.message, /Script badal|dobara|awaaz/i);
       return true;
     },
   );
@@ -348,6 +369,71 @@ test('synthesiseIndicF5: meta without scenes/words keys — ?? [] and ?? {} defa
     (err) => {
       assert.ok(['IntegrationError', 'AppError'].includes(err.name), `Expected integration error, got: ${err.name}`);
       assert.match(err.message, /s1/i);
+      return true;
+    },
+  );
+});
+
+// ── Fix 1: fingerprint-based lookup ─────────────────────────────────────────
+
+test('synthesiseIndicF5: same narration with newer versionId — asset still found (Fix 1)', { skip: noFfmpeg }, async () => {
+  // The narration was produced in V1. The storyboard + approval bumped the version to V3,
+  // but the narration TEXT is unchanged. Fingerprint must survive the version change.
+  // OLD behaviour: looked up by versionId → v3 ≠ v1 → MissingRequirementError.
+  // NEW behaviour: looks up by narration fingerprint → same text → found.
+  const db = freshDb('tts-indicf5-fp-version-change');
+  const contentId = newId('cnt');
+  const v1 = newId('vsn');
+  const v3 = newId('vsn'); // version bumped after storyboard + approval
+  const dir = path.join(paths.media, contentId, 'tts-fp-version-change');
+  fs.mkdirSync(dir, { recursive: true });
+
+  const narrationScenes = [{ id: 's1', narration: 'Ye ek test hai.' }];
+  const timingScenes = [{ id: 's1', start: 0.0, end: 3.0 }];
+
+  // Insert asset tagged for v1, with narrationFingerprint stored
+  await insertNarrationAsset(db, {
+    contentId,
+    versionId: v1,
+    scriptScenes: narrationScenes,
+    scenes: timingScenes,
+  });
+
+  // Render AT v3 (different version) but SAME narration text → fingerprint must match
+  // Old code: rejects because versionId v3 ≠ v1.  New code: finds by fingerprint.
+  const result = await synthesiseIndicF5({ scenes: narrationScenes, dir, db, contentId, versionId: v3 });
+  assert.equal(result.provider, 'indicf5');
+  assert.equal(result.files.length, 1);
+  assert.equal(result.files[0].sceneId, 's1');
+});
+
+test('synthesiseIndicF5: changed narration → MissingRequirementError with Hindi hint (Fix 1)', { skip: noFfmpeg }, async () => {
+  // A run completed with one narration; then the user edited the script. Render must refuse
+  // to use the old narration and throw a clear, Hindi-friendly message.
+  const db = freshDb('tts-indicf5-fp-changed');
+  const contentId = newId('cnt');
+  const versionId = newId('vsn');
+  const dir = path.join(paths.media, contentId, 'tts-fp-changed');
+  fs.mkdirSync(dir, { recursive: true });
+
+  const originalScenes = [{ id: 's1', narration: 'Pehla script tha.' }];
+  const changedScenes = [{ id: 's1', narration: 'Script badal gaya hai!' }]; // different text
+
+  // Insert asset tagged with original narration fingerprint
+  await insertNarrationAsset(db, {
+    contentId,
+    versionId,
+    scriptScenes: originalScenes,
+    scenes: [{ id: 's1', start: 0.0, end: 3.0 }],
+  });
+
+  // Render with the CHANGED narration → fingerprint mismatch → should throw MissingRequirementError
+  await assert.rejects(
+    () => synthesiseIndicF5({ scenes: changedScenes, dir, db, contentId }),
+    (err) => {
+      assert.equal(err.name, 'MissingRequirementError', `Expected MissingRequirementError, got: ${err.name}: ${err.message}`);
+      // Must be a clear, Hindi-friendly message (not the generic "No IndicF5 narration" message)
+      assert.match(err.message, /Script badal|dobara|awaaz/i, `Expected Hindi hint in: ${err.message}`);
       return true;
     },
   );

@@ -279,15 +279,16 @@ test('startFullAi: throws laptop_only (403) from phone with indicf5', async () =
   } finally { db.raw.close(); }
 });
 
-test('startFullAi: elevenlabs is allowed from phone (no 403)', async () => {
+test('startFullAi: the phone cannot start Poori AI video with any engine, ElevenLabs too (it chains laptop work)', async () => {
   const db = freshDb('full-ai-phone-el');
   try {
     const settings = settingsFor(db, { production: { voice: { elevenlabsVoiceId: 'vid123' } } });
     const { contentId } = scriptedItem(db, settings);
     const { startFullAi } = await import('../src/content/full-ai.js');
-    // Should not throw
-    const r = await startFullAi(db, settings, elevenSecrets, contentId, { voiceEngine: 'elevenlabs', aiClipsEngine: null }, { viaPhone: true });
-    assert.ok(r, 'should succeed from phone with elevenlabs');
+    await assert.rejects(
+      () => startFullAi(db, settings, elevenSecrets, contentId, { voiceEngine: 'elevenlabs', aiClipsEngine: null }, { viaPhone: true }),
+      (e) => { assert.equal(e.code, 'laptop_only'); assert.equal(e.status, 403); return true; },
+    );
   } finally { db.raw.close(); }
 });
 

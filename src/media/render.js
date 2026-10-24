@@ -34,6 +34,7 @@ import { presenterMode } from '../content/presenter.js';
 import { audioStats, durationOf, ffmpeg, probe } from './ffmpeg.js';
 import { encodeSlots, freeCommitMb, retryOnOutOfMemory, withX264Threads, x264Threads } from './memory.js';
 import { normaliseWav, synthesiseScenes } from './tts.js';
+import { voiceFor } from './voice-engines.js';
 
 /**
  * Convert sceneId-keyed TTS words (times from 0 at each scene's file start) to an array indexed
@@ -71,7 +72,8 @@ const FPS = 30;
 const LOCKED_STATES = new Set(['approved', 'scheduled', 'uploading', 'published']);
 
 // A narration recording attached to the item always wins over synthetic voice.
-const usesUpload = (settings, narrationAsset) => settings.production.voice.provider === 'upload' || Boolean(narrationAsset);
+// When the video has its own engine (pkg.voice), that overrides the Setup provider.
+const usesUpload = (settings, narrationAsset, pkg = null) => voiceFor(settings, pkg).provider === 'upload' || Boolean(narrationAsset);
 
 const CLIP_VOICE = new Set(['camera', 'avatar']);
 
@@ -103,7 +105,7 @@ function renderSettings(settings, narrationAsset, pkg = null, transcript = null,
   const mode = pkg ? presenterMode(pkg) : 'none';
   const voice = CLIP_VOICE.has(mode)
     ? { provider: 'presenter_clip' }
-    : usesUpload(settings, narrationAsset) ? { provider: 'upload', sha256: narrationAsset?.sha256 ?? null } : p.voice;
+    : usesUpload(settings, narrationAsset, pkg) ? { provider: 'upload', sha256: narrationAsset?.sha256 ?? null } : voiceFor(settings, pkg);
   const recorded = voice.provider === 'upload' || voice.provider === 'presenter_clip';
   return {
     voice,
@@ -413,7 +415,7 @@ async function zoomForRecording(asset, plan, rect, { cursor = null } = {}) {
 /** Hindi/Hinglish scripts need a voice that can speak them (Kokoro and English Windows voices cannot). */
 function assertVoiceSpeaksLanguage(settings, pkg, narrationAsset) {
   const lang = pkg.language ?? 'en';
-  if (lang === 'en' || usesUpload(settings, narrationAsset) || CLIP_VOICE.has(presenterMode(pkg))) return;
+  if (lang === 'en' || usesUpload(settings, narrationAsset, pkg) || CLIP_VOICE.has(presenterMode(pkg))) return;
   const v = settings.production.voice;
   const hindiSapi = v.provider === 'sapi' && /hindi|kalpana|hemant|swara|madhur|hi-in/i.test(v.sapiVoice ?? '');
   if (v.provider === 'kokoro' || (v.provider === 'sapi' && !hindiSapi) || v.provider === 'piper') {
@@ -445,7 +447,7 @@ async function buildAudio({ db, secrets, settings, pkg, dir, contentId, jobId, n
   const pad = settings.production.scenePadSeconds;
   const mode = presenterMode(pkg);
   const clipVoice = CLIP_VOICE.has(mode);
-  if (clipVoice || usesUpload(settings, narrationAsset)) {
+  if (clipVoice || usesUpload(settings, narrationAsset, pkg)) {
     const source = clipVoice ? presenterAsset : narrationAsset;
     if (!source) {
       throw new MissingRequirementError(
@@ -590,7 +592,7 @@ async function buildAudio({ db, secrets, settings, pkg, dir, contentId, jobId, n
   // uses them for card reveals, page/motion clips, and captions exactly as it uses recording words.
   const words = tts.words ? ttsWordsForRender(tts.words, pkg.scenes.map((s) => s.id), durations) : null;
   // Enable word-timed captions when ElevenLabs returned alignment (same path as a transcribed recording).
-  const timing = words ? { method: 'whisper_aligned', heardText: null, scriptWords: null } : null;
+  const timing = words ? { method: 'elevenlabs_aligned', heardText: null, scriptWords: null } : null;
   return { mode: 'tts', speech, durations, files: tts.files.map((f) => f.file), singleFile: null, provider: tts.provider, voiceLabel: tts.voiceLabel, costUsd: tts.costUsd, ...(words ? { words, timing } : {}) };
 }
 

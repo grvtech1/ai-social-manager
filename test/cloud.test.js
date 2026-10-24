@@ -718,3 +718,26 @@ test('cloud batch: with cloud rendering turned off, a waiting batch renders here
   assert.equal(getBatch(db, batchId).error, 'cloud rendering is turned off');
   assert.deepEqual(r.fallback, [c.contentId]);
 });
+
+// ── Fix 9: cloudSettings strips IndicF5 reference secrets ───────────────────
+
+test('cloudSettings: strips indicf5RefText and indicf5RefAssetId from production.voice (Fix 9)', () => {
+  // indicf5RefText is the creator's reference clip transcript.
+  // indicf5RefAssetId is the asset ID of his reference clip.
+  // Neither must travel to the cloud (Kaggle): the transcript goes in run_meta.json in the
+  // dataset; the reference audio goes only in his own Kaggle dataset.
+  const settings = {
+    production: {
+      voice: {
+        provider: 'indicf5',
+        indicf5RefText: 'Mera naam Gaurav hai.',
+        indicf5RefAssetId: 'ast_abc123',
+        piperExe: '',
+        piperModel: '',
+      },
+    },
+  };
+  const cloud = cloudSettings(settings);
+  assert.ok(!('indicf5RefText' in cloud.production.voice), 'indicf5RefText must be stripped from cloudSettings');
+  assert.ok(!('indicf5RefAssetId' in cloud.production.voice), 'indicf5RefAssetId must be stripped from cloudSettings');
+});

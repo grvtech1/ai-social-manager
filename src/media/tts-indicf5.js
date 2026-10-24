@@ -1,41 +1,71 @@
 // Contract 4 (Wave H2): synthesise narration from a stored voice_narration asset.
 // Called by tts.js when voice.provider === 'indicf5'. The Kaggle kernel has already produced
 // vo.wav + vo_timeline.json; this module slices the full WAV into per-scene files.
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { paths } from '../config.js';
 import { ffmpeg } from './ffmpeg.js';
+import { speechText } from './tts.js';
 import { MissingRequirementError, IntegrationError } from '../core/errors.js';
 
 const VOICE_LABEL = 'IndicF5 (aapki awaaz)';
 
 /**
- * Look up the most recent voice_narration asset for this content + version.
- * Returns the DB row (with meta_json parsed as a JS object) or null.
+ * Compute a stable fingerprint for a set of narration scenes.
+ * Survives storyboard changes and version bumps as long as the TEXT is the same.
+ * Matches the fingerprint stored by voice-runs.js importRun.
  */
-function findNarrationAsset(db, contentId, versionId) {
-  let row;
-  if (versionId) {
-    row = db.get(
-      `SELECT * FROM assets
-       WHERE kind = 'voice_narration'
-         AND content_id = ?
-         AND json_extract(meta_json, '$.versionId') = ?
-       ORDER BY created_at DESC LIMIT 1`,
-      contentId,
-      versionId,
-    );
-  } else {
-    row = db.get(
-      `SELECT * FROM assets
-       WHERE kind = 'voice_narration'
-         AND content_id = ?
-       ORDER BY created_at DESC LIMIT 1`,
-      contentId,
-    );
-  }
-  if (!row) return null;
-  return { ...row, meta: JSON.parse(row.meta_json ?? '{}') };
+function narrationFingerprint(scenes) {
+  return crypto.createHash('sha256')
+    .update(scenes.filter((s) => s.narration).map((s) => speechText(s.narration)).join('\n'))
+    .digest('hex');
+}
+
+/**
+ * Look up the voice_narration asset for this content using the narration fingerprint.
+ *
+ * Returns one of:
+ *   { asset: {...meta parsed}, status: 'found' }   — fingerprint match
+ *   { asset: {...meta parsed}, status: 'legacy' }  — old asset with no fingerprint (backward compat)
+ *   { asset: null,             status: 'changed' } — fingerprinted asset(s) exist but none match
+ *   { asset: null,             status: 'missing' } — no voice_narration assets at all
+ */
+function findNarrationAsset(db, contentId, fingerprint) {
+  // 1. Try fingerprint match (new-style assets from importRun).
+  const byFp = db.get(
+    `SELECT * FROM assets
+     WHERE kind = 'voice_narration'
+       AND content_id = ?
+       AND json_extract(meta_json, '$.narrationFingerprint') = ?
+     ORDER BY created_at DESC LIMIT 1`,
+    contentId,
+    fingerprint,
+  );
+  if (byFp) return { asset: { ...byFp, meta: JSON.parse(byFp.meta_json ?? '{}') }, status: 'found' };
+
+  // 2. Are there fingerprinted assets for this content that didn't match?  → script was changed.
+  const anyFp = db.get(
+    `SELECT id FROM assets
+     WHERE kind = 'voice_narration'
+       AND content_id = ?
+       AND json_extract(meta_json, '$.narrationFingerprint') IS NOT NULL
+     LIMIT 1`,
+    contentId,
+  );
+  if (anyFp) return { asset: null, status: 'changed' };
+
+  // 3. Legacy backward-compat: old assets without a fingerprint (pre-Wave H or manual inserts).
+  const legacy = db.get(
+    `SELECT * FROM assets
+     WHERE kind = 'voice_narration'
+       AND content_id = ?
+     ORDER BY created_at DESC LIMIT 1`,
+    contentId,
+  );
+  if (legacy) return { asset: { ...legacy, meta: JSON.parse(legacy.meta_json ?? '{}') }, status: 'legacy' };
+
+  return { asset: null, status: 'missing' };
 }
 
 /**
@@ -57,25 +87,39 @@ async function sliceWav(src, dest, startSec, endSec) {
 }
 
 /**
- * synthesiseIndicF5({ scenes, dir, db, contentId, versionId })
+ * synthesiseIndicF5({ scenes, dir, db, contentId })
  *
  * Slices the stored voice_narration asset into per-scene WAV files.
+ * Looks up the asset by narration fingerprint (sha256 of speech text), so the same narration
+ * is reused across version bumps (storyboard regen, approval). If the script text changed, it
+ * throws a clear Hindi-friendly error prompting the user to re-run IndicF5.
+ *
+ * The optional `versionId` param is accepted but ignored — kept for call-site backward compat.
  *
  * Returns:
  *   { files: [{ sceneId, file }], provider: 'indicf5', voiceLabel, costUsd: 0, words }
  *
  * Throws:
- *   MissingRequirementError – when no narration asset exists for this version.
- *   IntegrationError         – when a requested scene is not found in the narration metadata.
+ *   MissingRequirementError – no narration asset, or the narration text changed.
+ *   IntegrationError         – the WAV file is missing from disk, or a scene id is absent.
  */
-export async function synthesiseIndicF5({ scenes, dir, db, contentId, versionId }) {
-  const asset = findNarrationAsset(db, contentId, versionId);
-  if (!asset) {
+export async function synthesiseIndicF5({ scenes, dir, db, contentId, versionId: _versionId }) {
+  const fp = narrationFingerprint(scenes);
+  const { asset, status } = findNarrationAsset(db, contentId, fp);
+
+  if (status === 'missing') {
     throw new MissingRequirementError(
       'No IndicF5 narration for this version yet',
       'Start "Poori AI video" in Studio',
     );
   }
+  if (status === 'changed') {
+    throw new MissingRequirementError(
+      'Script badal gaya hai — Poori AI video se awaaz dobara banao',
+      'Studio → Poori AI video',
+    );
+  }
+  // status === 'found' or 'legacy' — asset is non-null
 
   const metaScenes = asset.meta.scenes ?? [];
   const metaWords = asset.meta.words ?? {};

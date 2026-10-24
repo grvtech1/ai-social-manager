@@ -1,6 +1,7 @@
 // "Poori AI video" API (Wave H3, 24 Oct 2026).
-// GET  /api/content/:id/full-ai — options (engines, credits, meter, status)
+// GET  /api/content/:id/full-ai — options (engines, credits, meter, status, the latest voice run)
 // POST /api/content/:id/full-ai — start the pipeline
+// POST /api/voice-runs/:id/cancel — the panel's Stop: cancel the run and queue its Kaggle cleanup
 //
 // Security:
 //   - POST with engine=indicf5 from req.viaPhone → 403 laptop_only (sends reference clip to Kaggle).
@@ -14,6 +15,7 @@ import { elevenlabsCredits } from '../media/elevenlabs.js';
 import { accountsSummary } from '../cloud/accounts.js';
 import { ENGINES as AI_CLIP_ENGINES } from '../cloud/ai-clips-rules.js';
 import { startFullAi, fullAiStatus } from '../content/full-ai.js';
+import { cancelVoiceRun, latestVoiceRun, publicVoiceRun } from '../cloud/voice-runs.js';
 
 const VALID_VOICE_ENGINES = new Set(Object.keys(VOICE_ENGINES));
 
@@ -62,8 +64,15 @@ export function registerFullAi(router, ctx) {
     const meter = kaggleMeter({ db, secrets, settings });
     const humanOnly = Boolean(settings.review?.humanOnly);
     const status = fullAiStatus(db, settings, id);
+    const run = latestVoiceRun(db, id);
+    const voiceRun = run ? publicVoiceRun(run) : null;
 
-    ok(res, { engines, aiClipEngines, elevenlabsCredits: credits, kaggleMeter: meter, humanOnly, status });
+    ok(res, { engines, aiClipEngines, elevenlabsCredits: credits, kaggleMeter: meter, humanOnly, status, voiceRun });
+  });
+
+  // ── POST /api/voice-runs/:id/cancel ──────────────────────────────────────
+  router.post('/api/voice-runs/:id/cancel', (req, res, { id }) => {
+    ok(res, publicVoiceRun(cancelVoiceRun(db, String(id))));
   });
 
   // ── POST /api/content/:id/full-ai ────────────────────────────────────────

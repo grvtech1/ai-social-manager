@@ -262,10 +262,10 @@ export async function synthesiseScenes({ scenes, dir, settings, db, secrets, job
   const voice = voiceFor(settings, pkg);
   // indicf5: delegate to the H2-owned tts-indicf5.js (dynamic import so the file need not exist
   // at startup; the other agent creates it). Its result shape matches ours.
+  // The fingerprint is computed from scenes inside synthesiseIndicF5 — no version lookup needed.
   if (voice.provider === 'indicf5') {
     const { synthesiseIndicF5 } = await import('./tts-indicf5.js');
-    const versionRow = db && contentId ? db.get('SELECT id FROM content_versions WHERE content_id = ? ORDER BY created_at DESC LIMIT 1', contentId) : null;
-    return synthesiseIndicF5({ scenes, dir, db, contentId, versionId: versionRow?.id ?? null });
+    return synthesiseIndicF5({ scenes, dir, db, contentId });
   }
   const jobs = scenes.map((s, i) => ({ sceneId: s.id, text: speechText(s.narration), raw: path.join(dir, `raw_${i}.${voice.provider === 'elevenlabs' ? 'mp3' : 'wav'}`), file: path.join(dir, `voice_${i}.wav`) }));
   let costUsd = 0;

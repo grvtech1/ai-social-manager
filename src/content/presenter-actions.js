@@ -4,6 +4,7 @@
 import { addVersion, currentVersion, getItem } from './store.js';
 import { applyPresenter, presenterMode, setBroll, withDisclosures } from './presenter.js';
 import { PRESENTER_MODES, BROLL_KINDS, LOOK_LABELS, LOOK_NAMES, SPLIT_ORDERS, STUDIO_GRADE_NAMES, motionSchema, pageBrollSchema, validatePackage } from './package-schema.js';
+import { voiceFor } from '../media/voice-engines.js';
 import { findPhrase } from '../media/page-text.js';
 import { findTarget } from '../media/page-typing.js';
 import { evidenceByIds } from '../research/evidence.js';
@@ -26,7 +27,7 @@ export function waitingFor(db, settings, contentId, pkg) {
   const mode = presenterMode(pkg);
   if (CLIP_MODES.has(mode) && !pkg.presenter.assetId) return `your ${mode === 'avatar' ? 'AI avatar' : 'camera'} clip`;
   if (mode === 'photo' && !(pkg.presenter.assetId || settings.presenter.photoAssetId)) return 'your presenter photo (Setup → Presenter)';
-  if (!CLIP_MODES.has(mode) && settings.production.voice.provider === 'upload' && !hasOwnNarration(db, contentId)) return 'your voice recording';
+  if (!CLIP_MODES.has(mode) && voiceFor(settings, pkg).provider === 'upload' && !hasOwnNarration(db, contentId)) return 'your voice recording';
   return null;
 }
 

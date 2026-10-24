@@ -31,9 +31,9 @@ const VOICE_ENGINES_NEEDING_KAGGLE = new Set(['indicf5']);
  * Returns { versionId } for all engines, plus { runId } when IndicF5 is queued.
  */
 export async function startFullAi(db, settings, secrets, contentId, { voiceEngine, aiClipsEngine }, { viaPhone = false } = {}) {
-  // Phone guard: IndicF5 sends the reference clip to Kaggle — laptop only.
-  if (viaPhone && VOICE_ENGINES_NEEDING_KAGGLE.has(voiceEngine)) {
-    throw new AppError('laptop_only', 'IndicF5 sends your reference clip to Kaggle — do this on the laptop', { status: 403 });
+  // Phone guard: "Poori AI video" needs the laptop (browser captures, Kaggle GPU). Block all engines.
+  if (viaPhone) {
+    throw new AppError('laptop_only', 'Poori AI video laptop se shuru karo — phone se nahi', { status: 403 });
   }
 
   // editablePackage checks: item exists + state is not locked.
@@ -46,15 +46,20 @@ export async function startFullAi(db, settings, secrets, contentId, { voiceEngin
     throw invalid(`Voice engine not ready: ${status.missing.join('; ')}`, status.missing);
   }
 
-  // Idempotency: if a full-AI version already exists for this item and a storyboard/voice
-  // job is already queued (same engine, same run), return the same version.
+  // Idempotency: if a full-AI version already exists for this item with the same engines and a
+  // storyboard job or an active voice run is still running, return the same version.
   const current = currentVersion(db, contentId);
   if (current?.package?.fullAi?.voiceEngine === voiceEngine && current?.package?.fullAi?.aiClipsEngine === (aiClipsEngine ?? null)) {
     const existingJob = db.get(
-      "SELECT * FROM jobs WHERE type IN ('content.storyboard', 'voice.transliterate') AND status IN ('queued', 'running') AND json_extract(payload_json, '$.contentId') = ?",
+      "SELECT id FROM jobs WHERE type = 'content.storyboard' AND status IN ('queued', 'running') AND json_extract(payload_json, '$.contentId') = ?",
       contentId,
     );
-    if (existingJob) {
+    // voice.* job payloads carry runId (not contentId), so check the voice_runs table directly.
+    const activeVoiceRun = db.get(
+      "SELECT id FROM voice_runs WHERE content_id = ? AND status IN ('queued','transliterating','uploading','running','downloading')",
+      contentId,
+    );
+    if (existingJob || activeVoiceRun) {
       return { versionId: current.id };
     }
   }
@@ -130,8 +135,10 @@ export async function fullAiNext({ db, secrets, settings, contentId, step, log =
  * Called when a storyboard is approved for a full-AI item.
  * If aiClipsEngine is set and there are points to clip, queues AI clips (which render on import).
  * Otherwise queues a plain render.
+ *
+ * `log` — optional logger function (msg, extra, level); default is a no-op.
  */
-export async function onStoryboardApproved(db, settings, secrets, contentId) {
+export async function onStoryboardApproved(db, settings, secrets, contentId, log = () => {}) {
   const version = currentVersion(db, contentId);
   if (!version) return { queued: null };
   const pkg = version.package;
@@ -155,16 +162,25 @@ export async function onStoryboardApproved(db, settings, secrets, contentId) {
     try {
       const choices = aiClipChoices(db, settings, contentId);
       const points = (choices.points ?? []).filter((p) => p.suggested && !p.blocked);
+      // Silently skip when there are no suggested points — nothing to make is expected.
       if (points.length > 0) {
         queueAiClips(db, settings, secrets, contentId, points.map((p) => ({ sceneId: p.sceneId, shot: p.shot ?? '' })), { engine: aiClipsEngine });
         return { queued: 'aiclips.dispatch' };
       }
-    } catch {
-      // fall through to plain render when AI clips are not available
+    } catch (err) {
+      // A real error (quota, bad engine, code bug): log at warn level and set a visible state_reason.
+      // Then fall through to a plain render so the video still completes.
+      const reason = (err?.message ?? String(err)).slice(0, 200);
+      log(`AI clips nahi bane: ${reason} — video bina AI clips ke render ho raha hai`, null, 'warn');
+      db.run(
+        'UPDATE content_items SET state_reason = ? WHERE id = ?',
+        `AI clips nahi bane: ${reason} — video bina AI clips ke render ho raha hai`,
+        contentId,
+      );
     }
   }
 
-  // No AI clips (engine=null, or no suggestable points): plain render.
+  // No AI clips (engine=null, no suggestable points, or error): plain render.
   enqueue(db, {
     type: 'content.render',
     payload: { contentId, chain: true },
@@ -200,10 +216,8 @@ export function fullAiStatus(db, settings, contentId) {
   );
   const renderJob = latestJobOf('content.render');
   const qcJob = latestJobOf('content.qc');
-  const voiceJob = db.get(
-    "SELECT * FROM jobs WHERE type IN ('voice.transliterate', 'voice.dispatch', 'voice.poll') AND json_extract(payload_json, '$.contentId') = ? ORDER BY created_at DESC LIMIT 1",
-    contentId,
-  );
+  // Note: voice.* job payloads carry runId (not contentId), so voice run status is read
+  // from voice_runs directly (see voiceRunStatus below). No dead job query here.
 
   // Voice run status from voice_runs table.
   let voiceRunStatus = null;

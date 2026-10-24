@@ -472,6 +472,8 @@ export function renderFingerprintInput(pkg, renderSettings) {
     cover: pkg.cover,
     disclosures: { illustrativeVisuals: pkg.disclosures.illustrativeVisuals, aiGeneratedVisuals: pkg.disclosures.aiGeneratedVisuals },
     sourcesShown: pkg.sources.map((s) => s.publisher),
+    // Per-video voice engine changes the audio entirely: different engine = different render.
+    ...(pkg.voice ? { voice: { engine: pkg.voice.engine, ...(pkg.voice.elevenlabsVoiceId ? { elevenlabsVoiceId: pkg.voice.elevenlabsVoiceId } : {}), ...(pkg.voice.elevenlabsModel ? { elevenlabsModel: pkg.voice.elevenlabsModel } : {}) } } : {}),
     renderSettings,
   };
 }
