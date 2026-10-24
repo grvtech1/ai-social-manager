@@ -7,9 +7,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createMotionCard, motionTimes, renderMotionClip, renderMotionStills } from '../src/media/motion-cards.js';
+import { cardStyle } from '../src/media/card-style.js';
 import { probe } from '../src/media/ffmpeg.js';
-
-const COLORS = { background: '#0B1020', surface: '#161E3A', primary: '#7C5CFF', accent: '#22D3EE', text: '#F5F7FF', muted: '#A9B1D6', warning: '#FBBF24', success: '#34D399', danger: '#F87171' };
 const FULL = { w: 1080, h: 1920, safe: { x: 72, y: 280, w: 936, h: 1200 }, bottom: 1460 };
 const SMALL = { w: 540, h: 960, safe: { x: 36, y: 140, w: 468, h: 600 } };
 const RULES = { type: 'rules', title: 'Test ke rules', items: [{ text: 'Login mat karna', word: 'login' }, { text: 'Account mat banana', word: 'account' }, { text: 'Form submit mat karna', word: 'form', missing: true, tag: 'Likha hi nahi tha', tagWord: 'nahi' }] };
@@ -43,13 +42,13 @@ test('motionTimes: access tiles, the hot one turning red after it lands, the war
 });
 
 test('a card draws each part only once it has come in; the end card colours its *word*', () => {
-  const card = createMotionCard({ spec: RULES, sceneWords: SAID, duration: 7, frame: FULL, colors: COLORS });
+  const card = createMotionCard({ spec: RULES, sceneWords: SAID, duration: 7, frame: FULL, style: cardStyle('blue') });
   assert.doesNotMatch(card.svgAt(0.5), /Login mat karna/, 'nothing before its word');
   assert.match(card.svgAt(1.5), /Login mat karna/);
   assert.doesNotMatch(card.svgAt(1.5), /LIKHA HI NAHI THA/);
   assert.match(card.svgAt(5.5), /LIKHA HI NAHI THA/);
-  const end = createMotionCard({ spec: { type: 'end', question: 'Aap AI ko apne *email* ka access doge?', cta: 'Comment mein batao' }, duration: 4, frame: FULL, colors: COLORS, sources: 'Sources: Anthropic report' });
-  assert.match(end.svgAt(3), new RegExp(`<tspan fill="${COLORS.accent}">email</tspan>`));
+  const end = createMotionCard({ spec: { type: 'end', question: 'Aap AI ko apne *email* ka access doge?', cta: 'Comment mein batao' }, duration: 4, frame: FULL, style: cardStyle('blue'), sources: 'Sources: Anthropic report' });
+  assert.match(end.svgAt(3), new RegExp(`<tspan fill="${cardStyle('blue').accent}">email</tspan>`));
   assert.match(end.svgAt(3), /Sources: Anthropic report/);
   assert.deepEqual(end.notes, []);
 });
@@ -63,23 +62,23 @@ test('motionTimes: a big value and the end card come in on their word, else earl
 
 test('what does not fit is reported (QC shows it), and the card still draws', () => {
   const long = { type: 'big', value: 'An extremely long value that cannot fit', kicker: 'x' };
-  const card = createMotionCard({ spec: long, duration: 3, frame: SMALL, colors: COLORS });
+  const card = createMotionCard({ spec: long, duration: 3, frame: SMALL, style: cardStyle('blue') });
   assert.ok(card.notes.some((n) => /too long/.test(n)), JSON.stringify(card.notes));
   assert.equal(card.frameAt(1).length, SMALL.w * SMALL.h * 4);
   // An end card whose words fit across but not down the card is reported too.
   const low = { w: 1080, h: 600, safe: { x: 70, y: 40, w: 940, h: 200 } };
-  const end = createMotionCard({ spec: { type: 'end', question: 'Kya aap apne AI agent ko apna *email*, bank account aur har form de denge?', cta: 'Comment mein batao' }, duration: 3, frame: low, colors: COLORS, sources: 'Sources: Fox · Police' });
+  const end = createMotionCard({ spec: { type: 'end', question: 'Kya aap apne AI agent ko apna *email*, bank account aur har form de denge?', cta: 'Comment mein batao' }, duration: 3, frame: low, style: cardStyle('blue'), sources: 'Sources: Fox · Police' });
   assert.ok(end.notes.some((n) => /too (long|tall)/.test(n)), JSON.stringify(end.notes));
 });
 
 test('renderMotionStills and renderMotionClip: frames at the frame\'s size, the clip at its length', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-motion-'));
   try {
-    const stills = await renderMotionStills({ dir, prefix: 'p', spec: RULES, sceneWords: SAID, duration: 6, frame: SMALL, colors: COLORS, times: [0.2, 5] });
+    const stills = await renderMotionStills({ dir, prefix: 'p', spec: RULES, sceneWords: SAID, duration: 6, frame: SMALL, style: cardStyle('blue'), times: [0.2, 5] });
     assert.equal(stills.files.length, 2);
     const v0 = (await probe(stills.files[0])).streams[0];
     assert.deepEqual([v0.width, v0.height], [540, 960]);
-    const clip = await renderMotionClip({ dir, index: 3, spec: { type: 'big', value: '18 July', kicker: 'Test ke dauran', sub: 'raat ko' }, duration: 1.5, frame: SMALL, colors: COLORS });
+    const clip = await renderMotionClip({ dir, index: 3, spec: { type: 'big', value: '18 July', kicker: 'Test ke dauran', sub: 'raat ko' }, duration: 1.5, frame: SMALL, style: cardStyle('blue') });
     assert.equal(path.basename(clip.file), 'motion_3.mp4');
     const info = await probe(clip.file);
     const v = info.streams.find((s) => s.codec_type === 'video');
@@ -97,7 +96,7 @@ test('a quote card: the sentence comes in, then the highlighter sweeps it line b
   const t = motionTimes({ spec, sceneWords: said, duration: 6 });
   assert.equal(t.at, 1.15);
   assert.ok(t.sweepAt > t.at && t.sweepAt + t.sweep <= 6 - 0.3 + 1e-9, `${t.sweepAt} + ${t.sweep}`);
-  const card = createMotionCard({ spec, sceneWords: said, duration: 6, frame: FULL, colors: COLORS });
+  const card = createMotionCard({ spec, sceneWords: said, duration: 6, frame: FULL, style: cardStyle('blue') });
   assert.ok(!card.svgAt(t.sweepAt - 0.05).includes('clip-path'), 'no highlight before the sweep');
   assert.ok(card.svgAt(t.sweepAt + t.sweep).includes('clip-path="url(#qh0)"'), 'highlighted once it has swept');
   assert.match(card.svgAt(5), /— Philadelphia police/);

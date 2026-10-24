@@ -5,8 +5,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Resvg } from '@resvg/resvg-js';
 import { createPageScene, resolvePageSpec, toScreen } from '../src/media/page-motion.js';
+import { cardStyle } from '../src/media/card-style.js';
 
-const COLORS = { background: '#0B1020', surface: '#161E3A', primary: '#7C5CFF', accent: '#22D3EE', text: '#F5F7FF', muted: '#A9B1D6', warning: '#FBBF24', success: '#34D399', danger: '#F87171' };
+// Blue & White: its accent (the box's border) is a deep blue.
+const STYLE = cardStyle('blue');
 const TIP = 'I may have information regarding this case.';
 const WORDS = [['Submit', 40, 40, 70, 24, 0], ['a', 116, 40, 14, 24, 0], ['tip', 136, 40, 36, 24, 0]];
 const META = {
@@ -29,7 +31,7 @@ const FRAME = { w: 540, h: 960, safe: { x: 36, y: 60, w: 430, h: 780 } };
 
 function scene(spec, duration = 8) {
   const resolved = resolvePageSpec({ meta: META, spec, sceneWords: null, duration });
-  return { resolved, s: createPageScene({ still: still(), meta: META, resolved, frame: FRAME, duration, colors: COLORS }) };
+  return { resolved, s: createPageScene({ still: still(), meta: META, resolved, frame: FRAME, duration, style: STYLE }) };
 }
 
 /** Near-black pixels (typed text, caret) inside a page box on the frame at t. */
@@ -104,7 +106,7 @@ test('without typing or a click the clip is as before: no cursor, no tag, no key
   assert.ok(!s.sounds.some((x) => x.kind === 'key' || x.kind === 'click'));
 });
 
-test('a highlight can be a glowing box (a button or link): drawn round the words in the brand colour, with a pop', () => {
+test('a highlight can be a glowing box (a button or link): drawn round the words in the style\'s accent, with a pop', () => {
   const { resolved, s } = scene({ marks: [{ text: 'Submit a tip', style: 'box' }] }, 4);
   assert.equal(resolved.marks[0].style, 'box');
   assert.ok(s.sounds.some((x) => x.kind === 'pop' && Math.abs(x.t - resolved.marks[0].at) < 1e-9), 'a pop as the box lands');
@@ -112,7 +114,7 @@ test('a highlight can be a glowing box (a button or link): drawn round the words
   const out = s.frameAt(t);
   const cam = s.cameraAt(t);
   const g = s.geometry;
-  // Just above the words' top edge (inside the box's border), the primary violet shows.
+  // Just above the words' top edge (inside the box's border), the accent's blue shows.
   const [x0, y0] = toScreen(cam, g.focus, 40, 40);
   const [x1] = toScreen(cam, g.focus, 172, 40);
   const px = Math.round(g.view.x + (x0 + x1) / 2);

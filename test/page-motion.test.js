@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Resvg } from '@resvg/resvg-js';
 import { camAt, cameraFacts, cardEntry, fitCardToPage, pageGeometry, planCamera, renderPageClip, resolvePageSpec, toScreen } from '../src/media/page-motion.js';
+import { cardStyle } from '../src/media/card-style.js';
 import { probe } from '../src/media/ffmpeg.js';
 import { runBinary, locateFfmpeg } from '../src/media/ffmpeg.js';
 
@@ -272,7 +273,7 @@ test('renderPageClip: renders the clip at its size and length, with the highligh
     const frame = { w: 360, h: 320, safe: { x: 24, y: 30, w: 300, h: 230 } };
     const r = await renderPageClip({
       dir, index: 0, still: { file: stillPng(dir), meta: META }, spec: { marks: [{ text: 'tip was flagged as spam' }], stamps: [{ text: 'Spam', kind: 'ok' }] },
-      sceneWords: null, duration: 1.6, frame, colors: { background: '#0B1020', surface: '#161E3A', primary: '#7C5CFF', accent: '#22D3EE', text: '#F5F7FF', muted: '#A9B1D6', warning: '#FBBF24', success: '#34D399', danger: '#F87171' },
+      sceneWords: null, duration: 1.6, frame, style: cardStyle('blue'),
     });
     const info = await probe(r.file);
     const v = info.streams.find((s) => s.codec_type === 'video');

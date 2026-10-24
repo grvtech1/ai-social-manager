@@ -418,6 +418,8 @@ export const packageSchema = z.object({
     model: z.string().max(60).nullable(),
     at: z.string().max(40),
   }),
+  // Per-video card style override: 'auto' defers to Setup's topic-based map, else the explicit choice.
+  cardStyle: z.enum(['auto', 'blue', 'pink', 'neo']).optional(),
 });
 
 export function validatePackage(pkg) {

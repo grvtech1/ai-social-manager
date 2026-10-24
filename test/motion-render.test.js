@@ -88,9 +88,10 @@ test('renders motion cards for real: a full-screen cutaway over his face and one
   const [cut, split] = [t.scenes[1], t.scenes[2]];
   assert.deepEqual([cut.clip, cut.motion, cut.shot], ['motion', 'rules', 'cutaway']);
   assert.deepEqual([split.clip, split.motion, split.layout], ['motion', 'timeline', 'split']);
-  // The cutaway covers his (orange) face with the dark card; in the split point he stays on top.
+  // The cutaway covers his (orange) face with the card; in the split point he stays on top.
+  // The presenter's orange (D08040) has R-B ≈ 144; any card style has R-B < 80 (white → 0, blue → small).
   const covered = await rgbAt(r.video_path, cut.end - 0.6, 540, 1500);
-  assert.ok(covered[0] < 90 && covered[2] > covered[0] - 10, `the card fills the screen during the cutaway (${covered})`);
+  assert.ok(covered[0] - covered[2] < 80, `the card fills the cutaway (orange would have R-B > 140, got ${covered})`);
   const top = await rgbAt(r.video_path, split.end - 0.6, 540, 200);
   assert.ok(top[0] > 150 && top[2] < 120, `he stays on top in the split point (${top})`);
   assert.equal(t.motionNotes, undefined, 'every line fitted');

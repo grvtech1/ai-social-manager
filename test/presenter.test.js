@@ -327,7 +327,8 @@ test('renders split-screen videos for real: photo + stock clip, and a camera cli
   const probeY = card.y + Math.round(card.h / 2);
   const clipLuma = await lumaAt(r2.video_path, hookScene.end / 2, probeX, probeY);
   const cardLuma = await lumaAt(r2.video_path, point.start + 0.5, probeX, probeY);
-  assert.ok(clipLuma - cardLuma > 25, `the card covers the top while a point is on screen (clip ${clipLuma.toFixed(0)} vs card ${cardLuma.toFixed(0)})`);
+  // The card styles are light (24 Oct), so the card shows as a clear change from the clip, brighter or darker.
+  assert.ok(Math.abs(clipLuma - cardLuma) > 25, `the card covers the top while a point is on screen (clip ${clipLuma.toFixed(0)} vs card ${cardLuma.toFixed(0)})`);
   const hookLuma = await lumaAt(r2.video_path, hookScene.end / 2, 532, faceFrame(settings).hookY + 30);
   assert.ok(hookLuma > 200, `the white hook box is on screen during the hook (${hookLuma.toFixed(0)})`);
   // The cutaway covers the face area too (a card would leave it showing the clip).

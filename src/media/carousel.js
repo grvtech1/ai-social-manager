@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { carouselSlideSvg, svgToPng } from './slides.js';
+import { withCardStyle } from './card-style.js';
 
 const MAX_SLIDES = 10; // Instagram allows 20; shorter carousels are finished more often
 const BODY_CHARS = 170;
@@ -34,7 +35,9 @@ export function carouselSlides(pkg, { assetKind = () => null } = {}) {
 }
 
 /** Write carousel/01.png… plus caption.txt; returns the files and any text that did not fit. */
-export function writeCarousel({ pkg, settings, dir, assetRow = () => null }) {
+export function writeCarousel({ pkg, settings: given, dir, assetRow = () => null }) {
+  // The carousel takes the video's card style (his choice for it, else his Setup map for the topic's kind).
+  const settings = withCardStyle(given, pkg);
   const out = path.join(dir, 'carousel');
   fs.mkdirSync(out, { recursive: true });
   const slides = carouselSlides(pkg, { assetKind: (id) => assetRow(id)?.kind ?? null });

@@ -6,15 +6,15 @@
 // a full-screen cutaway, or in a video without a presenter, the same on the laptop and in the cloud.
 import path from 'node:path';
 import { wordClock } from './page-text.js';
-import { chipSvg } from './page-motion.js';
 import { draw, over } from './page-pixels.js';
 import { encodeFrames, FPS } from './frame-encode.js';
 import { locateFfmpeg, runBinary } from './ffmpeg.js';
-import { accessSvg, backgroundSvg, bigSvg, defsSvg, endSvg, quoteSvg, rulesSvg, timelineSvg } from './motion-svg.js';
+import { accessSvg, backgroundSvg, bigSvg, chipSvgMotion, defsSvg, endSvg, quoteSvg, rulesSvg, timelineSvg } from './motion-svg.js';
+import { styleDefs } from './card-style.js';
 import { AppError } from '../core/errors.js';
 
 // Change when a card's look or timing changes, so renders made the old way are not reused.
-export const MOTION_VERSION = 'motion-cards-v2';
+export const MOTION_VERSION = 'motion-cards-v3';
 const DRAW = { big: bigSvg, rules: rulesSvg, timeline: timelineSvg, access: accessSvg, end: endSvg, quote: quoteSvg };
 // The quote card's highlighter: about this many letters a second, within these bounds.
 const SWEEP = { cps: 14, min: 0.8, max: 2.6 };
@@ -92,35 +92,36 @@ export function motionTimes({ spec, sceneWords = null, duration }) {
 
 /**
  * Everything to draw a card at any time t. frame: { w, h, safe, bottom? } (page-motion.js
- * pageFrameFor), colors: brand colours, sources: the line of sources the end card names.
+ * pageFrameFor), style: from card-style.js cardStyle(), sources: the line the end card names.
+ * cardSeed: the card's position in the video (scene index) so Neo-Pop's four papers rotate.
  * Returns { frameAt(t) → RGBA Buffer, svgAt(t), times, notes: [what did not fit] }.
  */
-export function createMotionCard({ spec, sceneWords = null, duration, frame, colors, sources = null }) {
+export function createMotionCard({ spec, sceneWords = null, duration, frame, style, cardSeed = 0, sources = null }) {
   const drawType = DRAW[spec.type];
   if (!drawType) throw new AppError('invalid', `Unknown motion card "${spec.type}"`);
   const W = frame.w;
   const H = frame.h;
   const sf = W / 1080;
   const bottom = frame.bottom ?? frame.safe.y + frame.safe.h;
-  const chip = spec.chip ? chipSvg(spec.chip, sf, colors) : null;
+  const chip = spec.chip ? chipSvgMotion(style, spec.chip, sf) : null;
   // The source chip sits at the bottom of the content area; the card keeps clear of it.
   const chipRoom = chip ? chip.h + 24 * sf : 0;
   const area = { x: frame.safe.x, y: frame.safe.y, w: frame.safe.w, h: Math.max(200, bottom - frame.safe.y - chipRoom) };
   // Sizes follow the width (text stays readable on a phone); each card fits its own height.
   const u = clamp(area.w / 940, 0.5, 1.25);
   const times = motionTimes({ spec, sceneWords, duration });
-  const card = { area, u, c: colors, spec, sources };
+  const card = { area, u, style, spec, sources };
   const noteSet = new Set();
   // The card over the background (the background is most of the drawing: it moves every 0.25 s).
   const svgAt = (t) => {
     const body = drawType(card, times, t, noteSet);
     const chipLayer = chip ? `<g opacity="${clamp((t - 0.3) / 0.4, 0, 1).toFixed(2)}"><svg x="${Math.round(area.x + area.w / 2 - chip.w / 2)}" y="${Math.round(area.y + area.h + 12 * sf)}" width="${chip.w}" height="${chip.h}">${chip.svg.replace(/^<svg[^>]*>/, '').replace(/<\/svg>$/, '')}</svg></g>` : '';
-    return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">${defsSvg(colors)}${body}${chipLayer}</svg>`;
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">${defsSvg(style)}${styleDefs(style)}${body}${chipLayer}</svg>`;
   };
   let behind = { step: null, rgba: null };
   const backgroundAt = (t) => {
     const step = Math.round(t * 4);
-    if (behind.step !== step) behind = { step, rgba: draw(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">${backgroundSvg(W, H, colors, step / 4)}</svg>`).rgba };
+    if (behind.step !== step) behind = { step, rgba: draw(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">${backgroundSvg(style, W, H, step / 4, cardSeed)}</svg>`).rgba };
     return behind.rgba;
   };
   const frameAt = (t) => {
@@ -138,9 +139,9 @@ export function createMotionCard({ spec, sceneWords = null, duration, frame, col
  * A motion card clip: `motion_<index>.mp4` in `dir`, frame.w×frame.h, `duration` seconds at 30 fps.
  * Returns { file, frames, sounds: [{ t, kind: 'pop'|'buzz' }], notes }.
  */
-export async function renderMotionClip({ dir, index, spec, sceneWords = null, duration, frame, colors, sources = null }) {
+export async function renderMotionClip({ dir, index, spec, sceneWords = null, duration, frame, style, sources = null }) {
   if (frame.w % 2 || frame.h % 2) throw new AppError('invalid', 'A motion card needs an even width and height');
-  const card = createMotionCard({ spec, sceneWords, duration, frame, colors, sources });
+  const card = createMotionCard({ spec, sceneWords, duration, frame, style, cardSeed: index, sources });
   const count = Math.max(1, Math.round(duration * FPS));
   const file = path.join(dir, `motion_${index}.mp4`);
   await encodeFrames({ out: file, w: frame.w, h: frame.h, count, frameAt: card.frameAt });
@@ -148,8 +149,8 @@ export async function renderMotionClip({ dir, index, spec, sceneWords = null, du
 }
 
 /** Still frames of a card (`<prefix>_<k>.png` in `dir`) at `times`, for a look before it is saved. */
-export async function renderMotionStills({ dir, prefix, spec, sceneWords = null, duration, frame, colors, sources = null, times }) {
-  const card = createMotionCard({ spec, sceneWords, duration, frame, colors, sources });
+export async function renderMotionStills({ dir, prefix, spec, sceneWords = null, duration, frame, style, sources = null, times }) {
+  const card = createMotionCard({ spec, sceneWords, duration, frame, style, sources });
   const files = [];
   for (const [k, t] of times.entries()) {
     const file = path.join(dir, `${prefix}_${k}.png`);

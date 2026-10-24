@@ -35,8 +35,12 @@ const blue = {
   panel: '#FFFFFF',
   badges: [{ fill: B2, ink: '#FFFFFF' }, { fill: HIGHLIGHT, ink: '#0E1330' }],
   tag: { fill: HIGHLIGHT, ink: '#0E1330', stroke: null },
-  backdrop(W, H, t = 0) {
-    const bh = Math.round(H * this.band);
+  divider: HIGHLIGHT, // the line between his photo and the text on a split cover
+  fadeFrom: '#F3F5FF', // a slide fades in from this (most of the backdrop is the paper): no dark blink between slides
+  // bandTo: a heading laid out lower than the usual band (slides centre their stack) still sits on blue: the band
+  // reaches at least there.
+  backdrop(W, H, t = 0, seed = 0, { bandTo = 0 } = {}) {
+    const bh = Math.min(H, Math.max(Math.round(H * this.band), Math.round(bandTo)));
     const dot = Math.max(18, Math.round(36 * (W / 1080)));
     const cx = W * (0.92 + 0.02 * Math.sin(t * 0.25));
     const cy = H * (0.06 + 0.015 * Math.cos(t * 0.21));
@@ -45,8 +49,8 @@ const blue = {
       + `<rect width="${W}" height="${H}" fill="${this.paper}"/><rect width="${W}" height="${bh}" fill="url(#cs-bl)"/><rect width="${W}" height="${bh}" fill="url(#cs-dots)"/>`
       + `<circle cx="${n(cx)}" cy="${n(cy)}" r="${n(W * 0.26)}" fill="#FFFFFF" opacity="0.08"/>`;
   },
-  panelSvg({ x, y, w, h, r = 40, u = 1 }) {
-    return `<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}" rx="${n(r * u)}" fill="${this.panel}" filter="url(#cs-shadow)"/>`;
+  panelSvg({ x, y, w, h, r = 40, u = 1, fill = this.panel }) {
+    return `<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}" rx="${n(r * u)}" fill="${fill}" filter="url(#cs-shadow)"/>`;
   },
   shadow: { color: B2, opacity: 0.22 },
 };
@@ -71,6 +75,8 @@ const pink = {
   panel: '#FFFFFF',
   badges: [{ fill: PK, ink: '#FFFFFF' }, { fill: '#7C3AED', ink: '#FFFFFF' }],
   tag: { fill: '#FFFFFF', ink: PK, stroke: null },
+  divider: HIGHLIGHT,
+  fadeFrom: '#D61F9E', // the gradient's middle
   backdrop(W, H, t = 0) {
     const a = 0.02 * Math.sin(t * 0.23);
     return `<defs><linearGradient id="cs-pg" x1="0" y1="0" x2="0.8" y2="1"><stop offset="0" stop-color="${PK}"/><stop offset="0.55" stop-color="#D61F9E"/><stop offset="1" stop-color="#7C3AED"/></linearGradient></defs>`
@@ -78,8 +84,8 @@ const pink = {
       + `<circle cx="${n(W * (0.86 + a))}" cy="${n(H * 0.14)}" r="${n(W * 0.33)}" fill="#FFFFFF" opacity="0.09"/>`
       + `<circle cx="${n(W * (0.09 - a))}" cy="${n(H * 0.88)}" r="${n(W * 0.39)}" fill="#FFFFFF" opacity="0.07"/>`;
   },
-  panelSvg({ x, y, w, h, r = 40, u = 1 }) {
-    return `<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}" rx="${n(r * u)}" fill="${this.panel}" filter="url(#cs-shadow)"/>`;
+  panelSvg({ x, y, w, h, r = 40, u = 1, fill = this.panel }) {
+    return `<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}" rx="${n(r * u)}" fill="${fill}" filter="url(#cs-shadow)"/>`;
   },
   shadow: { color: '#5A0F45', opacity: 0.28 },
 };
@@ -106,6 +112,8 @@ const neo = {
   panel: '#FFFFFF',
   badges: [{ fill: '#FFE14D', ink: INK }, { fill: '#3D5AFE', ink: '#FFFFFF' }, { fill: '#7CF0B5', ink: INK }],
   tag: { fill: '#FF4FA3', ink: INK, stroke: INK },
+  divider: INK,
+  fadeFrom: NEO_PAPERS[0], // slides draw on the first paper
   paperFor(seed = 0) {
     return NEO_PAPERS[Math.abs(Math.trunc(seed)) % NEO_PAPERS.length];
   },
@@ -113,10 +121,10 @@ const neo = {
     return `<rect width="${W}" height="${H}" fill="${this.paperFor(seed)}"/>`;
   },
   // A panel with a chunky black outline and a hard offset shadow: the style's signature.
-  panelSvg({ x, y, w, h, r = 36, u = 1 }) {
+  panelSvg({ x, y, w, h, r = 36, u = 1, fill = this.panel }) {
     const o = n(18 * u);
     return `<rect x="${n(x + o)}" y="${n(y + o)}" width="${n(w)}" height="${n(h)}" rx="${n(r * u)}" fill="${INK}"/>`
-      + `<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}" rx="${n(r * u)}" fill="${this.panel}" stroke="${INK}" stroke-width="${n(8 * u)}"/>`;
+      + `<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}" rx="${n(r * u)}" fill="${fill}" stroke="${INK}" stroke-width="${n(8 * u)}"/>`;
   },
   shadow: null,
 };

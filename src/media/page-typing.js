@@ -243,12 +243,12 @@ export function rippleSvg(sf, k) {
  * The "Re-creation" tag: a pill sized for the browser bar (`barH` screen px), where it never
  * covers the page.
  */
-export function tagSvg(sf, colors, barH) {
+export function tagSvg(sf, style, barH) {
   const h = Math.ceil(barH * 0.7);
   const size = Math.round(h * 0.5);
   const w = Math.ceil(measure(RECREATION_TAG, size, 700) + 26 * sf);
   return {
-    svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="${w}" height="${h}" rx="${h / 2}" fill="${colors.background}" fill-opacity="0.92"/>`
+    svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="${w}" height="${h}" rx="${h / 2}" fill="${style.ink}" fill-opacity="0.85"/>`
       + `<text x="${w / 2}" y="${h / 2 + size * 0.36}" font-family="Inter" font-weight="700" font-size="${size}" fill="#fff" text-anchor="middle">${escXml(RECREATION_TAG)}</text></svg>`,
     w,
     h,

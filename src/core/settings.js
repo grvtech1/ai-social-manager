@@ -29,6 +29,14 @@ export const settingsSchema = z.object({
     }),
     typography: z.object({ latinFont: z.string().max(60), devanagariFont: z.string().max(60) }),
     handles: z.object({ instagram: z.string().max(40), youtube: z.string().max(60) }),
+    // Per-topic card style (scope.js contentCategory); Studio → AI Edit can override per video.
+    cardStyles: z.object({
+      ai_tech_news: z.enum(['blue', 'pink', 'neo']),
+      tech_gadget: z.enum(['blue', 'pink', 'neo']),
+      ai_tool: z.enum(['blue', 'pink', 'neo']),
+      workaround: z.enum(['blue', 'pink', 'neo']),
+      other: z.enum(['blue', 'pink', 'neo']),
+    }).default({ ai_tech_news: 'blue', tech_gadget: 'blue', ai_tool: 'pink', workaround: 'neo', other: 'blue' }),
   }),
   audience: z.object({
     segments: z.array(z.string().max(60)).max(10),
@@ -72,6 +80,10 @@ export const settingsSchema = z.object({
       keyTerms: z.boolean(),
       // Your recordings: show what you actually said (spoken) or the script text (script).
       source: z.enum(['spoken', 'script']),
+      // Burned-in caption colours, their own (not the brand's): white words, the spoken word in yellow, the script's key
+      // words in cyan (another hue, so the moving yellow still shows on a key word).
+      colors: z.object({ text: hex, active: hex, key: hex })
+        .default({ text: '#FFFFFF', active: '#FFD23F', key: '#22D3EE' }),
     }),
     safeArea: z.object({
       top: z.number().int().min(0).max(600),

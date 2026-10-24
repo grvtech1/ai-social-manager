@@ -238,14 +238,14 @@ const assEscape = (t) => String(t).replace(/\\/g, '＼').replace(/[{}]/g, '');
  */
 export function buildAss(cues, { settings, frame, keyTerms = null }) {
   const cap = settings.production.captions;
-  const colors = settings.brand.colors;
+  const capColors = cap.colors;
   const maxWidth = frame.w;
   const issues = [];
   const anyDeva = cues.some((c) => hasDevanagari(c.text));
   const fontName = anyDeva ? 'Noto Sans Devanagari' : 'Inter';
-  const active = assColour(colors.accent);
-  const normal = assColour(colors.text);
-  const key = assColour(colors.warning);
+  const active = assColour(capColors.active);
+  const normal = assColour(capColors.text);
+  const key = assColour(capColors.key);
   const shown = (t) => (keyTerms?.has(keyOf(t)) ? `{\\c${key}}${assEscape(t)}{\\c${normal}}` : assEscape(t));
   const events = cues.flatMap((c, i) => {
     const wrapped = wrapText(c.text, { size: cap.fontSize, weight: 700, maxWidth, maxLines: cap.maxLines });
@@ -292,7 +292,7 @@ export function buildAss(cues, { settings, frame, keyTerms = null }) {
     '',
     '[V4+ Styles]',
     'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
-    `Style: Caption,${fontName},${cap.fontSize},${assColour(colors.text)},${assColour(colors.accent)},&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,6,2,2,${marginL},${marginR},${marginV},1`,
+    `Style: Caption,${fontName},${cap.fontSize},${assColour(capColors.text)},${assColour(capColors.active)},&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,6,2,2,${marginL},${marginR},${marginV},1`,
     '',
     '[Events]',
     'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',

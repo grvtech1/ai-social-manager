@@ -122,6 +122,17 @@ function lookHtml(sb, running) {
     <span class="small muted">light polish = your face a little brighter and warmer, sharper, less noise, the bright wall eased (review 104's look, measured on this clip; nothing generated) · + depth = also your own room softly out of focus behind you, a touch darker, like a camera focused on your face (a few minutes more the first time; the quick look shows the polish only)</span></div>`;
 }
 
+// Card style for this video: auto (Setup's topic map), Blue & White, Pink Vivid or Neo-Pop.
+const CARD_STYLES = [['auto', 'Auto'], ['blue', 'Blue & White'], ['pink', 'Pink Vivid'], ['neo', 'Neo-Pop']];
+const CARD_STYLE_SAID = { auto: 'Card style: auto (from Setup)', blue: 'Card style: Blue & White', pink: 'Card style: Pink Vivid', neo: 'Card style: Neo-Pop' };
+
+function cardStyleHtml(sb, running) {
+  if (!sb.cardStyle) return '';
+  const cs = sb.cardStyle;
+  return html`<div class="ae-row sb-card-style"><span class="lbl">Card style</span><span class="seg" role="group" aria-label="Card style for this video">${CARD_STYLES.map(([k, label]) => html`<button type="button" data-card-style="${k}" aria-pressed="${String(cs.chosen === k)}" ${cs.chosen === k || running ? 'disabled' : ''}>${label}</button>`)}</span>
+    <span class="small muted">${cs.chosen === 'auto' ? `Auto picks ${cs.label} for this topic (Setup → Creator)` : `For this video only; Auto would pick ${cs.autoLabel}`} · changing it renders the video again</span></div>`;
+}
+
 /** Earlier / later / take it out (the hook stays first, a closing call to action last, three points at least). */
 function moveTools(p, running, count, lastIsCta) {
   const fixedEnd = lastIsCta && p.n === count;
@@ -251,6 +262,7 @@ export async function mountAiEdit(body, d, refresh, stillShown = () => true, pre
       ${sb.points.some((p) => p.kind === 'quote') ? html`<p class="small muted">Read each quote card too: it shows a source's words as they are (no private person's name, email or phone number may be in them).</p>` : ''}
       ${splitOrderHtml(sb, running)}
       ${lookHtml(sb, running)}
+      ${cardStyleHtml(sb, running)}
       <div class="sb-list">${sb.points.map((p) => pointHtml(p, running, sb.points.length, sb.points.at(-1)?.role === 'cta'))}</div>
       <div class="ae-chat"><h4>Change it in words</h4>
         <p class="small muted">"point 3 full screen", "point 2 pe sirf mera chehra", "point 4 dobara" work without any AI; for a video joined from your takes, so do "thoda tez karo" / "thoda dheema karo", "pause thode lambe karo" / "chhote karo" (or "face pe ..." / "b-roll pe ..." for one of them), "point 5 ki line 2 hata do" / "point 5 ki aakhri line hata do" / "ye line hata do: “its words”" and "point 5 ki line wapas daalo". Anything else goes to the free Gemini. Only the storyboard and the join change, never what you say.</p>
@@ -343,6 +355,12 @@ export async function mountAiEdit(body, d, refresh, stillShown = () => true, pre
   body.querySelectorAll('[data-look]').forEach((b) => {
     b.onclick = () => act(b, async () => {
       said(await api('PUT', `/api/content/${id}/look`, { look: b.dataset.look }), LOOK_SAID[b.dataset.look] ?? 'Look changed');
+      await refresh();
+    });
+  });
+  body.querySelectorAll('[data-card-style]').forEach((b) => {
+    b.onclick = () => act(b, async () => {
+      said(await api('PUT', `/api/content/${id}/card-style`, { cardStyle: b.dataset.cardStyle }), CARD_STYLE_SAID[b.dataset.cardStyle] ?? 'Card style changed');
       await refresh();
     });
   });

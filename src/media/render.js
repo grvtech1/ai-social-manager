@@ -39,6 +39,7 @@ import { hookLineOf } from '../qc/hook.js';
 import { PAGE_MOTION_VERSION, pageFrameFor, renderPageClip } from './page-motion.js';
 import { VOICE_FILE } from '../critic/index.js';
 import { MOTION_VERSION, renderMotionClip } from './motion-cards.js';
+import { cardStyleId, styleOfSettings, withCardStyle } from './card-style.js';
 import { cachedClip } from './clip-cache.js';
 import { joinedCuts } from './assemble.js';
 import { dropIntermediates } from './render-files.js';
@@ -117,6 +118,9 @@ function renderSettings(settings, narrationAsset, pkg = null, transcript = null,
     pad: p.scenePadSeconds,
     music: p.music,
     colors: settings.brand.colors,
+    // The card style (Blue & White, Pink Vivid, Neo-Pop): another style is another render. Worked out from the video and
+    // his Setup map here, not read from a render's own settings, so canReuseRender reaches the same fingerprint.
+    ...(pkg ? { cardStyle: cardStyleId(settings, pkg) } : {}),
     brand: settings.brand.name,
     handles: settings.brand.handles,
   };
@@ -285,7 +289,8 @@ export function revealTimes(visual, narration, speech, steps, wordTimes = null) 
 
 function motionFilter({ settings, frames, isHook, canvas = VIDEO_CANVAS }) {
   const motion = settings.production.motion;
-  const bg = `0x${settings.brand.colors.background.slice(1)}`;
+  // A slide fades in from its card style's own colour (the old dark brand background blinked between light slides).
+  const bg = `0x${styleOfSettings(settings).fadeFrom.slice(1)}`;
   if (motion === 'dynamic') {
     // Hook "slams" in from 112 % for ~0.27 s, then every scene drifts in slowly (3.5 %).
     const z = isHook
@@ -942,12 +947,16 @@ export function previewPackage(pkg) {
  * reused, durationSeconds }.
  */
 export async function renderContent({ db, secrets, settings: given, contentId, jobId = null, log = () => {}, force = false, preview = false }) {
-  const settings = preview ? previewSettings(given) : given;
+  const base = preview ? previewSettings(given) : given;
   const item = getItem(db, contentId);
   if (LOCKED_STATES.has(item.state)) throw conflict(`Rendering is locked while content is "${item.state}"`, 'Edit the script (creating a new version) to change an approved video.');
   const version = currentVersion(db, contentId);
   if (!version) throw conflict('There is no script to render yet', 'Generate or write the script first.');
   const pkg = preview ? previewPackage(version.package) : version.package;
+  // The card style this video is drawn in (card-style.js: his choice for it, else by its topic), resolved once: every
+  // card, slide and page clip reads it from these settings, and it is part of the render's fingerprint.
+  const settings = withCardStyle(base, pkg);
+  const cardStyleObj = styleOfSettings(settings);
   const narrationAsset = db.get("SELECT * FROM assets WHERE content_id = ? AND kind = 'audio_narration' ORDER BY created_at DESC LIMIT 1", contentId);
   const mode = presenterMode(pkg);
   const withPresenter = mode !== 'none';
@@ -1212,9 +1221,9 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         const words = spoken ? relWords(spoken, t) : null;
         // Made once for these inputs: a re-render after a change elsewhere copies it (src/media/clip-cache.js).
         const clip = await cachedClip({
-          inputs: { kind: 'page', v: PAGE_MOTION_VERSION, still: [src.asset.sha256 ?? null, src.asset.path], spec, words, duration, frame: geometry, colors: settings.brand.colors },
+          inputs: { kind: 'page', v: PAGE_MOTION_VERSION, still: [src.asset.sha256 ?? null, src.asset.path], spec, words, duration, frame: geometry, style: cardStyleObj.id },
           file: path.join(dir, `page_${i}.mp4`),
-          make: () => renderPageClip({ dir, index: i, still: { file: src.asset.path, meta }, spec, sceneWords: words, duration, frame: geometry, colors: settings.brand.colors }),
+          make: () => renderPageClip({ dir, index: i, still: { file: src.asset.path, meta }, spec, sceneWords: words, duration, frame: geometry, style: cardStyleObj }),
         });
         if (clip.missing.length) pageNotes.push({ sceneId: scene.id, missing: clip.missing });
         pagePops.push(...clip.sounds.filter((x) => x.kind === 'pop').map((x) => t + x.t));
@@ -1237,9 +1246,9 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         const { spec, sources } = motionSpecFor(scene, pkg);
         const words = spoken ? relWords(spoken, t) : null;
         const clip = await cachedClip({
-          inputs: { kind: 'motion', v: MOTION_VERSION, spec, sources, words, duration, frame: geometry, colors: settings.brand.colors },
+          inputs: { kind: 'motion', v: MOTION_VERSION, spec, sources, words, duration, frame: geometry, style: cardStyleObj.id },
           file: path.join(dir, `motion_${i}.mp4`),
-          make: () => renderMotionClip({ dir, index: i, spec, sceneWords: words, duration, frame: geometry, colors: settings.brand.colors, sources }),
+          make: () => renderMotionClip({ dir, index: i, spec, sceneWords: words, duration, frame: geometry, style: cardStyleObj, sources }),
         });
         if (clip.notes.length) motionNotes.push({ sceneId: scene.id, notes: clip.notes });
         pagePops.push(...clip.sounds.filter((x) => x.kind === 'pop').map((x) => t + x.t));

@@ -11,10 +11,18 @@ import { recordingCard, recordingCardMarkdown } from '../scripting/recording-car
 import { enqueue } from '../jobs/queue.js';
 import { CHAT_MAX, quickLayout } from '../content/edit-chat.js';
 import { movePoint, removePoint } from '../content/point-order.js';
-import { setLook, setSplitOrder } from '../content/presenter-actions.js';
+import { setCardStyle, setLook, setSplitOrder } from '../content/presenter-actions.js';
+import { cardStyleId, CARD_STYLE_LABELS } from '../media/card-style.js';
 import { latestPreview, previewAllowed } from '../content/preview-job.js';
 import { conflict, invalid } from '../core/errors.js';
 import { parseJson } from '../core/util.js';
+
+/** The video's card style as AI Edit shows it: his choice ('auto' = by the topic's kind), what it draws in, what auto picks. */
+function cardStyleView(settings, pkg) {
+  const resolved = cardStyleId(settings, pkg);
+  const auto = cardStyleId(settings, { ...pkg, cardStyle: 'auto' });
+  return { chosen: pkg.cardStyle ?? 'auto', resolved, label: CARD_STYLE_LABELS[resolved], autoLabel: CARD_STYLE_LABELS[auto] };
+}
 
 /** A point as the AI Edit tab shows it: its scene now (it may have been changed by hand) and the storyboard's reason. */
 function pointView(db, pkg, scene, index) {
@@ -57,6 +65,8 @@ export function registerStoryboard(router, ctx) {
       splitOrder: { now: pkg.presenter?.splitOrder ?? settings.presenter.splitOrder, own: Boolean(pkg.presenter?.splitOrder), presenter: pkg.presenter?.mode ?? 'none' },
       // His camera clip's look (Phase 3): polish or as recorded; only a camera clip in his own room has one.
       look: { now: pkg.presenter?.look ?? 'original', available: pkg.presenter?.mode === 'camera' && pkg.presenter?.background !== 'studio' },
+      // Card style: his choice for the video or auto (Setup's map for the topic's kind), what it draws in, what auto picks.
+      cardStyle: cardStyleView(settings, pkg),
       facts: { claims: claimProof(pkg, byId), dates: dateConflicts(pkg, byId), quotes: quoteCardProof(pkg, byId) },
       claims: pkg.claims.map((c) => ({ id: c.id, text: c.text, type: c.type })),
       fbCut: planFbCut(pkg),
@@ -98,6 +108,11 @@ export function registerStoryboard(router, ctx) {
   router.put('/api/content/:id/look', async (req, res, { id }) => {
     const b = await readJson(req);
     ok(res, setLook(db, getSettings(), id, String(b.look ?? '')));
+  });
+  // Card style for this video: auto (Setup's topic map) or an explicit style (blue / pink / neo).
+  router.put('/api/content/:id/card-style', async (req, res, { id }) => {
+    const b = await readJson(req);
+    ok(res, setCardStyle(db, getSettings(), id, String(b.cardStyle ?? 'auto')));
   });
   router.post('/api/content/:id/points/:sceneId/move', async (req, res, { id, sceneId }) => {
     const b = await readJson(req);

@@ -88,7 +88,8 @@ test('captionKeyTerms and buildAss: the script\'s pop-up words and numbers are c
   assert.deepEqual([...keys].sort(), ['18', 'fake', 'police', 'tip']);
   const settings = structuredClone(defaultSettings());
   const frame = { w: 900, captionBottom: 1500 };
-  const warn = settings.brand.colors.warning;
+  // Caption colours are their own (24 Oct: white words, the spoken word yellow, key words cyan), not the brand colours.
+  const warn = settings.production.captions.colors.key;
   const assKey = `&H00${warn.slice(5, 7)}${warn.slice(3, 5)}${warn.slice(1, 3)}`.toUpperCase();
   const keyed = (word) => `{\\c${assKey}}${word}{\\c`;
   settings.production.captions.highlightWord = false;

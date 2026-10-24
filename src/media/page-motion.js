@@ -16,6 +16,7 @@
 import path from 'node:path';
 import { measure } from './fonts.js';
 import { escXml, layoutFrame, splitFrame } from './slides.js';
+import { chipSvgMotion } from './motion-svg.js';
 import { findPhrase, wordClock } from './page-text.js';
 import { cursorAt, cursorSvg, fieldSvg, planInteraction, pressedAt, ripplesAt, rippleSvg, tagSvg, typedAt } from './page-typing.js';
 import { locateFfmpeg, runBinary } from './ffmpeg.js';
@@ -26,7 +27,9 @@ import { AppError } from '../core/errors.js';
 // Change when the look or the camera changes, so renders made the old way are not reused.
 // v3 (18 Oct): the view stays on the page sideways too, a short page gets a card of its own height, the card
 // arrives opaque and holds ~1 s before the camera's first move.
-export const PAGE_MOTION_VERSION = 'page-motion-v3';
+// v4 (24 Oct): light card styles from card-style.js (Blue & White, Pink Vivid, Neo-Pop) replace the dark theme.
+export const PAGE_MOTION_VERSION = 'page-motion-v4';
+const AMBER = '#F59E0B'; // "missing / was not there" indicator, same semantic as in motion-svg.js
 const ZMAX = 2.4;
 const ZMIN = 0.3;
 const EDGE = 24; // screen px kept clear around a framed line
@@ -348,13 +351,9 @@ export function resolvePageSpec({ meta, spec, sceneWords = null, duration }) {
   return { marks, missing: [...missing, ...interaction.missing], stamps: allStamps, blur, covers, url, chip: spec.chip ?? null, lineH: median(words.map((w) => w[4])), interaction, cameraMarks };
 }
 
-function backgroundSvg(w, h, c) {
-  const grid = Math.round(48 * (w / 1080));
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><defs>`
-    + `<radialGradient id="g1" cx="0.35" cy="0.22" r="0.75"><stop offset="0" stop-color="${c.primary}" stop-opacity="0.30"/><stop offset="1" stop-color="${c.primary}" stop-opacity="0"/></radialGradient>`
-    + `<radialGradient id="g2" cx="0.8" cy="0.9" r="0.7"><stop offset="0" stop-color="${c.accent}" stop-opacity="0.14"/><stop offset="1" stop-color="${c.accent}" stop-opacity="0"/></radialGradient>`
-    + `<pattern id="gr" width="${grid}" height="${grid}" patternUnits="userSpaceOnUse"><path d="M ${grid} 0 L 0 0 0 ${grid}" fill="none" stroke="#fff" stroke-opacity="0.035" stroke-width="1"/></pattern></defs>`
-    + `<rect width="${w}" height="${h}" fill="${c.background}"/><rect width="${w}" height="${h}" fill="url(#g1)"/><rect width="${w}" height="${h}" fill="url(#g2)"/><rect width="${w}" height="${h}" fill="url(#gr)"/></svg>`;
+function backgroundSvg(style, w, h) {
+  // Static backdrop (t=0, seed=0): page clips do not animate the backdrop frame by frame.
+  return style.backdrop(w, h, 0, 0);
 }
 
 function chromeSvg(g, url) {
@@ -379,17 +378,17 @@ function chromeSvg(g, url) {
     + `<rect x="${card.x + 0.5}" y="${card.y + 0.5}" width="${card.w - 1}" height="${card.h - 1}" rx="${card.r}" fill="none" stroke="#fff" stroke-opacity="0.10"/></svg>`;
 }
 
-const STAMP_COLORS = (c) => ({ ok: c.success, no: c.danger, warn: c.warning });
+const STAMP_COLORS = (s) => ({ ok: s.good, no: s.danger, warn: AMBER });
 
 /** A stamp (a check or a cross in a disc, and its label) at `scale`, its mark drawn to `progress`. */
-function stampSvg(s, sf, colors, scale, progress) {
+function stampSvg(s, sf, style, scale, progress) {
   const r = 26 * sf;
   const size = 26 * sf;
   const labelW = measure(s.text, size, 800) + 34 * sf;
   const gap = 10 * sf;
   const w = Math.ceil(2 * r + gap + labelW + 4);
   const h = Math.ceil(2 * r + 4);
-  const color = STAMP_COLORS(colors)[s.kind] ?? colors.success;
+  const color = STAMP_COLORS(style)[s.kind] ?? style.good;
   const cy = h / 2;
   // The check (two strokes), cross (two strokes) or "!" (a stroke and its dot), drawn as the stamp lands.
   const lines = s.kind === 'ok'
@@ -408,7 +407,7 @@ function stampSvg(s, sf, colors, scale, progress) {
 }
 
 /** The glowing box round a w×h screen box, at `scale` (it lands a little big), with `alpha`. */
-function boxSvg(w, h, sf, colors, scale, alpha) {
+function boxSvg(w, h, sf, style, scale, alpha) {
   const pad = 9 * sf;
   const glow = 22 * sf;
   const W = Math.ceil((w + 2 * pad) * scale + 2 * glow);
@@ -418,30 +417,18 @@ function boxSvg(w, h, sf, colors, scale, alpha) {
   const x = (W - bw) / 2;
   const y = (H - bh) / 2;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><g opacity="${alpha.toFixed(3)}">`
-    + `<rect x="${x}" y="${y}" width="${bw}" height="${bh}" rx="${12 * sf}" fill="none" stroke="${colors.primary}" stroke-opacity="0.35" stroke-width="${14 * sf}"/>`
-    + `<rect x="${x}" y="${y}" width="${bw}" height="${bh}" rx="${12 * sf}" fill="none" stroke="${colors.primary}" stroke-width="${4.5 * sf}"/></g></svg>`;
+    + `<rect x="${x}" y="${y}" width="${bw}" height="${bh}" rx="${12 * sf}" fill="none" stroke="${style.accent}" stroke-opacity="0.35" stroke-width="${14 * sf}"/>`
+    + `<rect x="${x}" y="${y}" width="${bw}" height="${bh}" rx="${12 * sf}" fill="none" stroke="${style.accent}" stroke-width="${4.5 * sf}"/></g></svg>`;
 }
 
-export function chipSvg(text, sf, colors) {
-  const cap = 'SOURCE';
-  const capW = measure(cap, 15 * sf, 800) + 2 * 6 * sf;
-  const textW = measure(text, 21 * sf, 700);
-  const w = Math.ceil(capW + textW + 46 * sf);
-  const h = Math.ceil(44 * sf);
-  return {
-    svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="${h / 2}" fill="${colors.background}" fill-opacity="0.86" stroke="#fff" stroke-opacity="0.18"/>`
-      + `<text x="${18 * sf}" y="${h / 2 + 5.5 * sf}" font-family="Inter" font-weight="800" font-size="${15 * sf}" letter-spacing="${2 * sf}" fill="${colors.accent}">${cap}</text>`
-      + `<text x="${18 * sf + capW + 4 * sf}" y="${h / 2 + 7 * sf}" font-family="Inter" font-weight="700" font-size="${21 * sf}" fill="#fff">${escXml(text)}</text></svg>`,
-    w,
-    h,
-  };
-}
+/** A page clip's source chip: the same chip as the motion cards' (on Pink the tag's white cap would not show). */
+export const chipSvg = (text, sf, style) => chipSvgMotion(style, text, sf);
 
 /**
  * Everything needed to draw one frame at any time t. `still`: { rgba, w, h } decoded, `meta` its
  * capture data. Returns { frameAt(t) → Buffer (RGBA), cameraAt(t), geometry, sounds }.
  */
-export function createPageScene({ still, meta, resolved, frame, duration, colors }) {
+export function createPageScene({ still, meta, resolved, frame, duration, style }) {
   const scale = still.w / Math.max(1, meta.css?.w ?? still.w);
   const page = { w: still.w / scale, h: still.h / scale };
   const g = fitCardToPage(pageGeometry(frame), page);
@@ -457,18 +444,18 @@ export function createPageScene({ still, meta, resolved, frame, duration, colors
   // Typing and a click (a re-creation): the field as typed, the pointer, its click rings, the tag.
   const act = resolved.interaction ?? { type: null, click: null, cursor: [], clicks: [], sounds: [] };
   const acting = Boolean(act.type || act.click);
-  const tag = acting ? draw(tagSvg(g.sf, colors, g.card.bar).svg) : null;
+  const tag = acting ? draw(tagSvg(g.sf, style, g.card.bar).svg) : null;
   const pointer = acting ? [draw(cursorSvg(g.sf).svg), draw(cursorSvg(g.sf, true).svg)] : null;
   const rings = new Map();
   // The field changes letter by letter: the last drawing is kept for the frames that look the same.
   let fieldLast = { key: null, sp: null };
   const insets = cornerInsets(g.card.r);
-  const bg = draw(backgroundSvg(W, H, colors)).rgba;
+  const bg = draw(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">${backgroundSvg(style, W, H)}</svg>`).rgba;
   const chrome = draw(chromeSvg(g, resolved.url || 'source'));
   // The steady picture under the page: background with the card on it.
   const steady = Buffer.from(bg);
   over(steady, W, H, chrome.rgba, chrome.w, chrome.h, 0, 0);
-  const chip = resolved.chip ? draw(chipSvg(resolved.chip, g.sf, colors).svg) : null;
+  const chip = resolved.chip ? draw(chipSvg(resolved.chip, g.sf, style).svg) : null;
   const stampCache = new Map();
   const viewClip = (dy) => [g.view.x, Math.max(0, g.view.y + dy), g.view.x + g.view.w, Math.min(H, g.view.y + g.view.h + dy)];
 
@@ -487,7 +474,7 @@ export function createPageScene({ still, meta, resolved, frame, duration, colors
         const k = clamp((t - m.at) / 0.5);
         const [x0, y0] = toScreen(cam, g.focus, Math.min(...m.rects.map((r) => r[0])), Math.min(...m.rects.map((r) => r[1])));
         const [x1, y1] = toScreen(cam, g.focus, Math.max(...m.rects.map((r) => r[0] + r[2])), Math.max(...m.rects.map((r) => r[1] + r[3])));
-        const sp = draw(boxSvg(x1 - x0, y1 - y0, g.sf, colors, lerp(1.25, 1, 1 - (1 - k) ** 3), Math.min(1, k * 2)));
+        const sp = draw(boxSvg(x1 - x0, y1 - y0, g.sf, style, lerp(1.25, 1, 1 - (1 - k) ** 3), Math.min(1, k * 2)));
         over(out, W, H, sp.rgba, sp.w, sp.h, Math.round(g.view.x + (x0 + x1) / 2 - sp.w / 2), Math.round(g.view.y + (y0 + y1) / 2 - sp.h / 2 + dy), 1, clip);
         continue;
       }
@@ -521,7 +508,7 @@ export function createPageScene({ still, meta, resolved, frame, duration, colors
       const key = `${s.text}|${k >= 1 ? 1 : scaleK.toFixed(3)}|${progress.toFixed(2)}`;
       let sp = stampCache.get(key);
       if (!sp) {
-        const svg = stampSvg(s, g.sf, colors, k >= 1 ? 1 : scaleK, progress);
+        const svg = stampSvg(s, g.sf, style, k >= 1 ? 1 : scaleK, progress);
         sp = draw(svg.svg);
         if (k >= 1 && progress >= 1) stampCache.set(key, sp);
       }
@@ -577,11 +564,11 @@ export function createPageScene({ still, meta, resolved, frame, duration, colors
  * sounds: [{ t, kind }], missing: [phrases not on the page], marks, geometry, cameraAt, facts }
  * (facts: cameraFacts plus opaqueEntry, for the critic).
  */
-export async function renderPageClip({ dir, index, still, spec, sceneWords = null, duration, frame, colors }) {
+export async function renderPageClip({ dir, index, still, spec, sceneWords = null, duration, frame, style }) {
   const size = pngSize(still.file);
   const rgba = await decodeRgba(still.file, size);
   const resolved = resolvePageSpec({ meta: still.meta, spec, sceneWords, duration });
-  const scene = createPageScene({ still: { rgba, ...size }, meta: still.meta, resolved, frame, duration, colors });
+  const scene = createPageScene({ still: { rgba, ...size }, meta: still.meta, resolved, frame, duration, style });
   const w = frame.w - (frame.w % 2);
   const h = frame.h - (frame.h % 2);
   if (w !== frame.w || h !== frame.h) throw new AppError('invalid', 'A page clip needs an even width and height');
@@ -595,11 +582,11 @@ export async function renderPageClip({ dir, index, still, spec, sceneWords = nul
  * Still frames of a page clip (PNG files `<prefix>_<k>.png` in `dir`) at `times`, for a look before
  * it is saved: the same drawing as the clip itself. Returns { files, missing, marks }.
  */
-export async function renderPageStills({ dir, prefix, still, spec, sceneWords = null, duration, frame, colors, times }) {
+export async function renderPageStills({ dir, prefix, still, spec, sceneWords = null, duration, frame, style, times }) {
   const size = pngSize(still.file);
   const rgba = await decodeRgba(still.file, size);
   const resolved = resolvePageSpec({ meta: still.meta, spec, sceneWords, duration });
-  const scene = createPageScene({ still: { rgba, ...size }, meta: still.meta, resolved, frame, duration, colors });
+  const scene = createPageScene({ still: { rgba, ...size }, meta: still.meta, resolved, frame, duration, style });
   const files = [];
   for (const [k, t] of times.entries()) {
     const file = path.join(dir, `${prefix}_${k}.png`);

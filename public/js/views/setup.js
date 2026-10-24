@@ -5,14 +5,21 @@ import { parseAlwaysBlur } from './screen-panel-text.js';
 
 const get = (obj, path) => path.split('.').reduce((o, k) => o?.[k], obj);
 
+const CARD_STYLES = [{ value: 'blue', label: 'Blue & White' }, { value: 'pink', label: 'Pink Vivid' }, { value: 'neo', label: 'Neo-Pop' }];
+
 // [path, label, type, help, options]
 const SECTIONS = {
   brand: [
     ['brand.name', 'Brand name'], ['brand.positioning', 'Positioning', 'textarea'], ['brand.promise', 'Brand promise (shown in descriptions)'], ['brand.tone', 'Tone of voice'],
     ['brand.handles.instagram', 'Instagram handle (shown on end cards)'], ['brand.handles.youtube', 'YouTube handle'],
-    ['brand.colors.background', 'Background colour', 'color'], ['brand.colors.surface', 'Card colour', 'color'], ['brand.colors.primary', 'Primary colour', 'color'], ['brand.colors.accent', 'Accent colour', 'color'], ['brand.colors.text', 'Text colour', 'color'], ['brand.colors.muted', 'Muted text colour', 'color'],
+    ['brand.colors.background', 'Background colour', 'color', 'Image posts, the progress bar, the hook line and the pop-up words use these colours. Video cards use the card styles below.'], ['brand.colors.surface', 'Card colour', 'color'], ['brand.colors.primary', 'Primary colour', 'color'], ['brand.colors.accent', 'Accent colour', 'color'], ['brand.colors.text', 'Text colour', 'color'], ['brand.colors.muted', 'Muted text colour', 'color'],
     ['audience.segments', 'Audience segments (one per line)', 'lines'], ['audience.skillLevel', 'Skill level'], ['audience.geography', 'Geography'],
     ['audience.language', 'Content language', 'select', 'Template drafts are English; Hindi/Hinglish needs an AI provider or manual writing.', ['en', 'hi', 'hinglish']],
+    ['brand.cardStyles.ai_tech_news', 'Card style: AI & tech news', 'select', 'Blue & White = clean, blue band and white cards · Pink Vivid = bold pink gradient · Neo-Pop = bright paper, black-outline cards. Studio → AI Edit can pick another for one video.', CARD_STYLES],
+    ['brand.cardStyles.tech_gadget', 'Card style: phones and gadgets', 'select', '', CARD_STYLES],
+    ['brand.cardStyles.ai_tool', 'Card style: AI tools and how-to', 'select', '', CARD_STYLES],
+    ['brand.cardStyles.workaround', 'Card style: tips and workarounds', 'select', '', CARD_STYLES],
+    ['brand.cardStyles.other', 'Card style: everything else', 'select', '', CARD_STYLES],
   ],
   production: [
     ['production.style', 'Style', 'select', '', ['faceless', 'creator_led']],
