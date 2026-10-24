@@ -25,7 +25,7 @@ const SECTIONS = {
     ['production.style', 'Style', 'select', '', ['faceless', 'creator_led']],
     ['production.ideasPerDay', 'Ideas per day', 'number'], ['production.durationTargetSeconds', 'Target duration (s)', 'number'], ['production.durationMinSeconds', 'Minimum duration (s)', 'number'], ['production.durationMaxSeconds', 'Maximum duration (s)', 'number'],
     ['production.wordsPerSecond', 'Narration pace (words / second, for estimates)', 'number'],
-    ['production.voice.provider', 'Voice', 'select', 'kokoro = free local neural voice (recommended, Apache-2.0) · sapi = Windows voice · piper = local neural (install separately) · openai / elevenlabs = paid · upload = your recordings', ['kokoro', 'sapi', 'piper', 'openai', 'elevenlabs', 'upload']],
+    ['production.voice.provider', 'Voice', 'select', 'kokoro = free local neural voice (recommended, Apache-2.0) · sapi = Windows voice · piper = local neural (install separately) · openai / elevenlabs = paid · indicf5 = your cloned Hindi voice (free, Kaggle GPU, ~25 min) · upload = your recordings', ['kokoro', 'sapi', 'piper', 'openai', 'elevenlabs', 'indicf5', 'upload']],
     ['production.voice.kokoroVoice', 'Kokoro voice', 'select', 'af_ / am_ = American female / male · bf_ / bm_ = British. Use “Preview” below.', ['af_heart', 'af_bella', 'af_nicole', 'af_sarah', 'am_michael', 'am_fenrir', 'am_puck', 'bf_emma', 'bm_george', 'bm_fable']],
     ['production.voice.kokoroSpeed', 'Kokoro speed (0.7–1.4; 1.1 suits Shorts)', 'number'],
     ['production.voice.sapiVoice', 'Windows voice name', 'text', 'See the list below.'], ['production.voice.rate', 'Windows voice rate (−5…5)', 'number'],
@@ -260,11 +260,26 @@ export async function render(el) {
     const fresh = (await api('GET', '/api/settings')).settings;
     let extra = '';
     if (key === 'production') {
-      const [voices, kokoro] = await Promise.all([api('GET', '/api/voices').catch(() => []), api('GET', '/api/voices/kokoro').catch(() => ({ voices: [], modelReady: false }))]);
+      const [voices, kokoro, voiceRef] = await Promise.all([
+        api('GET', '/api/voices').catch(() => []),
+        api('GET', '/api/voices/kokoro').catch(() => ({ voices: [], modelReady: false })),
+        api('GET', '/api/settings/voice-ref').catch(() => ({ ready: false, assetId: null, name: null, transcript: '' })),
+      ]);
+      const refStatus = voiceRef.ready
+        ? html`<p class="small success">Clip set: <strong>${voiceRef.name}</strong> (uploaded ${fmtDate(voiceRef.createdAt)}). Transcript: "${voiceRef.transcript}"</p>`
+        : html`<p class="small muted">No reference clip set yet. Upload one below.</p>`;
       extra = html`<div class="card"><h3>Kokoro voices (free, runs on this PC)</h3>
         <p class="small">${kokoro.modelReady ? 'Model installed.' : 'Model not downloaded yet (~325 MB): run scripts\\setup.ps1, or the first preview/render downloads it.'} Licence: Apache-2.0 — commercial use allowed. Disclose it as a synthetic voice (the scripts already do).</p>
         <div class="row">${field({ label: 'Voice', name: 'kv', type: 'select', value: fresh.production.voice.kokoroVoice, options: kokoro.voices.map((v) => ({ value: v.id, label: v.label })) })}${field({ label: 'Speed', name: 'ks', type: 'number', value: fresh.production.voice.kokoroSpeed, attrs: 'step="0.05" min="0.7" max="1.4"' })}<button class="btn" data-preview type="button">Preview</button></div>
         <audio id="kokoro-audio" controls hidden></audio></div>
+        <div class="card"><h3>IndicF5: aapki clone awaaz (free, Kaggle GPU)</h3>
+        <p class="small">Record a 30–60 s sample of your Hindi narration, upload it here with its transcript, then choose <strong>IndicF5</strong> as the voice. The clip goes only to your own Kaggle dataset and never to any AI. Runs only on this laptop (not the phone). Needs a Kaggle account with GPU quota (~25 min per video).</p>
+        ${refStatus}
+        <label class="field"><span>Reference clip (.wav or .mp3, up to 30 MB)</span><input type="file" name="voiceRefFile" accept=".wav,.mp3"></label>
+        <label class="field"><span>Transcript (what you say in the clip, max 500 characters)</span><textarea name="voiceRefTranscript" rows="3" maxlength="500" placeholder="Mera naam Gaurav hai aur aaj main aapko bataunga…">${voiceRef.transcript ?? ''}</textarea></label>
+        <label class="check field small"><input type="checkbox" name="voiceRefConsent"><span>Ye meri awaaz hai (this is my own voice).</span></label>
+        <div class="row"><button class="btn primary" data-voice-ref type="button">Save reference clip</button>${voiceRef.ready ? html`<button class="btn danger" data-voice-ref-clear type="button">Clear</button>` : ''}</div>
+        </div>
         <div class="card"><h3>Windows voices on this PC</h3>${voices.length ? html`<ul>${voices.map((v) => html`<li><code>${v.name}</code> (${v.culture})</li>`)}</ul>` : html`<p class="muted small">None found.</p>`}<p class="help">Add more under Windows Settings → Time &amp; language → Speech. For Hindi narration install a Hindi voice or upload your own recording.</p></div>`;
     }
     if (key === 'screenTutorial') {
@@ -345,6 +360,22 @@ export async function render(el) {
       await api('PUT', '/api/settings', { production: { screenTutorial: { alwaysBlur: entries } } });
       window.dispatchEvent(new Event('app:settings-changed'));
     }, 'Saved'));
+    target.querySelector('[data-voice-ref]')?.addEventListener('click', (e) => act(e.target, async () => {
+      const f = target.querySelector('[name=voiceRefFile]').files[0];
+      if (!f) throw new Error('Choose a .wav or .mp3 file');
+      if (!target.querySelector('[name=voiceRefConsent]').checked) throw new Error('Confirm that this is your own voice');
+      const transcript = (target.querySelector('[name=voiceRefTranscript]')?.value ?? '').trim();
+      if (!transcript) throw new Error('Add the transcript of what you say in the clip');
+      const q = new URLSearchParams({ filename: f.name, voice_consent: '1', transcript });
+      await api('POST', `/api/settings/voice-ref?${q}`, f, { raw: true, headers: { 'Content-Type': f.type || 'audio/wav' } });
+      window.dispatchEvent(new Event('app:settings-changed'));
+      await sectionView('production', target);
+    }, 'Reference clip saved'));
+    target.querySelector('[data-voice-ref-clear]')?.addEventListener('click', (e) => act(e.target, async () => {
+      await api('DELETE', '/api/settings/voice-ref');
+      window.dispatchEvent(new Event('app:settings-changed'));
+      await sectionView('production', target);
+    }, 'Reference clip cleared'));
     target.querySelector('[data-photo]')?.addEventListener('click', (e) => act(e.target, async () => {
       const f = target.querySelector('[name=presenterPhoto]').files[0];
       if (!f) throw new Error('Choose a photo');

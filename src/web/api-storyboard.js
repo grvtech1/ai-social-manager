@@ -4,6 +4,7 @@ import { mediaUrl, ok, readJson } from './http.js';
 import { paths } from '../config.js';
 import { currentVersion } from '../content/store.js';
 import { approveStoryboard } from '../content/storyboard-job.js';
+import { onStoryboardApproved } from '../content/full-ai.js';
 import { evidenceByIds } from '../research/evidence.js';
 import { claimProof, dateConflicts, quoteCardProof } from '../scripting/fact-proof.js';
 import { planFbCut } from '../scripting/fb-cut.js';
@@ -92,7 +93,17 @@ export function registerStoryboard(router, ctx) {
     ok(res, enqueue(db, { type: 'content.edit_chat', payload: { contentId: id, text }, idempotencyKey: `chat:${id}`, allowRepeat: true, maxAttempts: 1 }), 202);
   });
 
-  router.post('/api/content/:id/storyboard/approve', (req, res, { id }) => ok(res, approveStoryboard(db, getSettings(), id)));
+  router.post('/api/content/:id/storyboard/approve', async (req, res, { id }) => {
+    const pkg = currentVersion(db, id)?.package ?? null;
+    // Full-AI items (mode=none + fullAi.aiClipsEngine set): save the approval without queueing a
+    // plain render; onStoryboardApproved decides whether AI clips or a render follow.
+    if (pkg?.fullAi?.aiClipsEngine) {
+      const result = approveStoryboard(db, getSettings(), id, { skipRender: true });
+      if (!result.already) await onStoryboardApproved(db, getSettings(), secrets, id);
+      return ok(res, result);
+    }
+    return ok(res, approveStoryboard(db, getSettings(), id));
+  });
 
   // The storyboard's buttons: where a point plays, a point moved earlier or later, a point taken out.
   router.put('/api/content/:id/storyboard/:sceneId/layout', async (req, res, { id, sceneId }) => {

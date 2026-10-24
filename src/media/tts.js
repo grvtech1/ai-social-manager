@@ -12,6 +12,7 @@ import { loadPricing, assertBudget, recordCost } from '../core/costs.js';
 import { getOps } from '../core/settings.js';
 import { IntegrationError, MissingRequirementError } from '../core/errors.js';
 import { jobSignal } from '../core/job-context.js';
+import { voiceFor } from './voice-engines.js';
 
 // A paid voice request may take a while for a long scene, never forever: its own deadline (headers and body), and the
 // job's cancel, so a stalled answer never holds the one worker.
@@ -34,6 +35,36 @@ export function speechText(narration) {
     .replace(/\bAI\b/g, 'A.I.')
     .replace(/[\u{1F300}-\u{1FAFF}]/gu, '')
     .trim();
+}
+
+/**
+ * Convert an ElevenLabs character-level alignment into word-level times.
+ * alignment: { characters[], character_start_times_seconds[], character_end_times_seconds[] }
+ * Returns [{ text, start, end }] where start/end are in seconds from the start of the scene file.
+ * Words are split on whitespace; a word's start = its first character's start_time,
+ * end = its last character's end_time.
+ */
+export function alignmentToWords(alignment) {
+  const { characters, character_start_times_seconds, character_end_times_seconds } = alignment;
+  const words = [];
+  let wordText = '';
+  let wordStart = 0;
+  for (let i = 0; i < characters.length; i += 1) {
+    const ch = characters[i];
+    if (/\s/.test(ch)) {
+      if (wordText) {
+        words.push({ text: wordText, start: wordStart, end: character_end_times_seconds[i - 1] });
+        wordText = '';
+      }
+    } else {
+      if (!wordText) wordStart = character_start_times_seconds[i];
+      wordText += ch;
+    }
+  }
+  if (wordText) {
+    words.push({ text: wordText, start: wordStart, end: character_end_times_seconds[characters.length - 1] });
+  }
+  return words;
 }
 
 /** Convert any audio file to 48 kHz mono PCM so every scene concatenates cleanly. */
@@ -164,6 +195,8 @@ async function piper(jobs, voice) {
 
 // Exported for direct use in tests; the optional _pricing parameter allows injecting a pricing
 // stub so tests are not blocked by config/pricing.json having null rates.
+// Returns { costUsd, words? } — words is { [sceneId]: [{ text, start, end }] } for ElevenLabs
+// (character alignment converted to word times); undefined for OpenAI and other providers.
 export async function paidTts({ provider, jobs, voice, db, secrets, settings, jobId, contentId, _pricing = null }) {
   const pricing = _pricing ?? loadPricing();
   const chars = jobs.reduce((n, j) => n + j.text.length, 0);
@@ -176,6 +209,7 @@ export async function paidTts({ provider, jobs, voice, db, secrets, settings, jo
   const key = await secrets.get(provider === 'openai' ? 'openai_api_key' : 'elevenlabs_api_key');
   if (!key) throw new MissingRequirementError(`The ${provider} API key is not set`, 'Add it in Setup → Secrets.');
   const model = provider === 'openai' ? voice.openaiModel : voice.elevenlabsModel;
+  const jobWords = {};
   for (const j of jobs) {
     let res;
     if (provider === 'openai') {
@@ -186,37 +220,64 @@ export async function paidTts({ provider, jobs, voice, db, secrets, settings, jo
         signal: ttsRequestSignal(),
       });
     } else {
+      // ElevenLabs: use /with-timestamps so the character alignment can be turned into word times
+      // for card reveals and captions (contract 2, Wave H).
       if (!voice.elevenlabsVoiceId) throw new MissingRequirementError('No ElevenLabs voice ID is set', 'Set it in Setup → Voice.');
-      res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voice.elevenlabsVoiceId)}`, {
+      res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voice.elevenlabsVoiceId)}/with-timestamps`, {
         method: 'POST',
-        headers: { 'xi-api-key': key, 'Content-Type': 'application/json', Accept: 'audio/mpeg' },
+        headers: { 'xi-api-key': key, 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({ text: j.text, model_id: voice.elevenlabsModel }),
         signal: ttsRequestSignal(),
       });
     }
     if (res.status === 401 || res.status === 403) throw new MissingRequirementError(`${provider} rejected the API key`, 'Update it in Setup → Secrets.');
     if (!res.ok) throw new IntegrationError(`${provider} voice returned HTTP ${res.status}`, { retryable: res.status === 429 || res.status >= 500 });
-    fs.writeFileSync(j.raw, Buffer.from(await res.arrayBuffer()));
+    if (provider === 'elevenlabs') {
+      // Response is JSON: { audio_base64, alignment: { characters, character_start_times_seconds, character_end_times_seconds } }
+      const data = await res.json();
+      fs.writeFileSync(j.raw, Buffer.from(data.audio_base64, 'base64'));
+      if (data.alignment?.characters?.length) {
+        jobWords[j.sceneId] = alignmentToWords(data.alignment);
+      }
+    } else {
+      fs.writeFileSync(j.raw, Buffer.from(await res.arrayBuffer()));
+    }
     // Record this scene's cost immediately — if a later scene fails, what was already billed is preserved.
     const sceneChars = j.text.length;
     const sceneEst = provider === 'openai' ? (sceneChars / 1e6) * rate : (sceneChars / 1000) * rate;
     recordCost(db, settings, { provider, operation: 'narration', model, units: { chars: sceneChars }, estimatedUsd: sceneEst, actualUsd: sceneEst, jobId, contentId });
   }
-  return estimate;
+  const words = Object.keys(jobWords).length > 0 ? jobWords : undefined;
+  return { costUsd: estimate, ...(words ? { words } : {}) };
 }
 
 /**
- * Synthesise one WAV per scene. Returns [{sceneId, file}] (48 kHz mono) and the provider used.
+ * Synthesise one WAV per scene. Returns { files, provider, voiceLabel, costUsd, words? }.
+ * files: [{ sceneId, file }] (48 kHz mono WAV). words: { [sceneId]: [{ text, start, end }] }
+ * is present only for ElevenLabs (character alignment → word times, times from start of scene file).
+ * pkg is optional: when present, voiceFor(settings, pkg) is used so a video's own engine wins.
  * For uploaded narration the caller splits one file by text proportion instead.
  */
-export async function synthesiseScenes({ scenes, dir, settings, db, secrets, jobId, contentId }) {
-  const voice = settings.production.voice;
+export async function synthesiseScenes({ scenes, dir, settings, db, secrets, jobId, contentId, pkg = null }) {
+  const voice = voiceFor(settings, pkg);
+  // indicf5: delegate to the H2-owned tts-indicf5.js (dynamic import so the file need not exist
+  // at startup; the other agent creates it). Its result shape matches ours.
+  if (voice.provider === 'indicf5') {
+    const { synthesiseIndicF5 } = await import('./tts-indicf5.js');
+    const versionRow = db && contentId ? db.get('SELECT id FROM content_versions WHERE content_id = ? ORDER BY created_at DESC LIMIT 1', contentId) : null;
+    return synthesiseIndicF5({ scenes, dir, db, contentId, versionId: versionRow?.id ?? null });
+  }
   const jobs = scenes.map((s, i) => ({ sceneId: s.id, text: speechText(s.narration), raw: path.join(dir, `raw_${i}.${voice.provider === 'elevenlabs' ? 'mp3' : 'wav'}`), file: path.join(dir, `voice_${i}.wav`) }));
   let costUsd = 0;
+  let ttsWords;
   if (voice.provider === 'kokoro') await kokoro(jobs, voice);
   else if (voice.provider === 'sapi') await sapi(jobs, voice);
   else if (voice.provider === 'piper') await piper(jobs, voice);
-  else if (voice.provider === 'openai' || voice.provider === 'elevenlabs') costUsd = await paidTts({ provider: voice.provider, jobs, voice, db, secrets, settings, jobId, contentId });
+  else if (voice.provider === 'openai' || voice.provider === 'elevenlabs') {
+    const result = await paidTts({ provider: voice.provider, jobs, voice, db, secrets, settings, jobId, contentId });
+    costUsd = result.costUsd;
+    ttsWords = result.words;
+  }
   else throw new MissingRequirementError('Uploaded narration is handled separately', null);
   for (const j of jobs) {
     if (!fs.existsSync(j.raw) || fs.statSync(j.raw).size < 1000) throw new IntegrationError(`The voice engine produced no audio for scene ${j.sceneId}`);
@@ -224,5 +285,5 @@ export async function synthesiseScenes({ scenes, dir, settings, db, secrets, job
     fs.rmSync(j.raw, { force: true });
   }
   const voiceLabel = voice.provider === 'kokoro' ? `Kokoro: ${voice.kokoroVoice}` : voice.provider === 'sapi' ? `Windows voice: ${voice.sapiVoice}` : voice.provider === 'piper' ? `Piper: ${path.basename(localTools().piperModel)}` : voice.provider === 'openai' ? `OpenAI: ${voice.openaiVoice}` : `ElevenLabs: ${voice.elevenlabsVoiceId}`;
-  return { files: jobs.map((j) => ({ sceneId: j.sceneId, file: j.file })), provider: voice.provider, voiceLabel, costUsd };
+  return { files: jobs.map((j) => ({ sceneId: j.sceneId, file: j.file })), provider: voice.provider, voiceLabel, costUsd, ...(ttsWords ? { words: ttsWords } : {}) };
 }

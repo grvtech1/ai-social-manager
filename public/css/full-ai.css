@@ -1,0 +1,156 @@
+/* Wave H3 — "Poori AI video" panel (studio-fullai.js).
+   Colours: design tokens from app.css :root. No inline style= anywhere.
+   Light and dark themes inherit automatically through token names. */
+
+.fullai-panel {
+  padding: 1rem 0;
+}
+
+.fullai-lead {
+  margin-bottom: 1rem;
+  color: var(--text-secondary);
+}
+
+.fullai-humanonly-warn {
+  margin-bottom: 1rem;
+}
+
+/* ── Section headings ─────────────────────────────────────────────── */
+
+.fullai-section {
+  margin-bottom: 1.5rem;
+}
+
+.fullai-section h3 {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-secondary);
+  margin: 0 0 0.75rem;
+}
+
+/* ── Voice engine cards ───────────────────────────────────────────── */
+
+.fullai-engines {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.fullai-engine-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.6rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+  background: var(--surface);
+  transition: border-color 0.15s;
+}
+
+.fullai-engine-card:hover {
+  border-color: var(--accent);
+}
+
+.fullai-engine-card.selected {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+}
+
+.fullai-engine-card.not-ready {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.fullai-engine-card input[type="radio"] {
+  flex-shrink: 0;
+}
+
+.fullai-engine-name {
+  font-weight: 500;
+  flex: 1 1 auto;
+}
+
+.fullai-engine-meta {
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+}
+
+.fullai-missing {
+  width: 100%;
+  margin: 0.25rem 0 0;
+  padding: 0 0 0 1rem;
+  font-size: var(--text-sm);
+  color: var(--danger);
+  list-style: disc;
+}
+
+/* ── AI clips row ─────────────────────────────────────────────────── */
+
+.fullai-clips-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.fullai-clips-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  cursor: pointer;
+}
+
+.fullai-clips-note {
+  color: var(--text-secondary);
+  display: block;
+  margin-top: 0.15rem;
+}
+
+.fullai-credits-row {
+  margin-top: 0.5rem;
+  color: var(--text-secondary);
+}
+
+/* ── Pipeline steps ───────────────────────────────────────────────── */
+
+.fullai-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.fullai-step {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem 0;
+}
+
+.fullai-step--failed {
+  color: var(--danger);
+}
+
+.fullai-step-error {
+  margin-left: 0.4rem;
+  color: var(--danger);
+}
+
+/* ── Actions ──────────────────────────────────────────────────────── */
+
+.fullai-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-top: 0.5rem;
+}
+
+.fullai-start-btn {
+  min-width: 10rem;
+}

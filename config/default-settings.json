@@ -61,7 +61,9 @@
       "openaiModel": "gpt-4o-mini-tts",
       "openaiVoice": "alloy",
       "elevenlabsVoiceId": "",
-      "elevenlabsModel": "eleven_multilingual_v2"
+      "elevenlabsModel": "eleven_multilingual_v2",
+      "indicf5RefAssetId": null,
+      "indicf5RefText": ""
     },
     "captions": {
       "fontSize": 76,
@@ -402,7 +404,7 @@
     "fallbackToLaptop": true,
     "keepOnKaggle": false,
     "voiceEnhance": false,
-    "accounts": { "render": 1, "transcribe": 1, "clips": 1 },
+    "accounts": { "render": 1, "transcribe": 1, "clips": 1, "voice": 1 },
     "weeklyGpuHours": 30
   },
   "aiClips": {

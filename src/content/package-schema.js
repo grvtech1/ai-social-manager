@@ -420,6 +420,20 @@ export const packageSchema = z.object({
   }),
   // Per-video card style override: 'auto' defers to Setup's topic-based map, else the explicit choice.
   cardStyle: z.enum(['auto', 'blue', 'pink', 'neo']).optional(),
+  // Per-video voice engine: overrides Setup's voice. engine selects the synthesiser; the ElevenLabs
+  // fields override Setup's voice ID and model for this video only. (Contract 1, Wave H.)
+  voice: z.object({
+    engine: z.enum(['elevenlabs', 'indicf5', 'kokoro', 'sapi', 'piper', 'openai']),
+    elevenlabsVoiceId: z.string().max(60).optional(),
+    elevenlabsModel: z.string().max(60).optional(),
+  }).optional(),
+  // "Poori AI video" run record: written once when startFullAi is called (Wave H3). Presence means
+  // this version was started with the full-AI flow; the fields drive fullAiNext and the UI steps.
+  fullAi: z.object({
+    voiceEngine: z.enum(['elevenlabs', 'indicf5', 'kokoro']),
+    aiClipsEngine: z.enum(['ltx', 'h3']).nullable(),
+    startedAt: z.string().max(40),
+  }).optional(),
 });
 
 export function validatePackage(pkg) {

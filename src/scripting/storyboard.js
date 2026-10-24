@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { untrusted, UNTRUSTED_RULE } from '../ai/llm.js';
 import { cueWords, MOTION_ICONS, motionSchema, motionTexts, PAGE_STAMP_KINDS, STORY_KINDS } from '../content/package-schema.js';
 import { normToken, tokensOf } from '../media/page-text.js';
-import { quoteFits, saysWordForWord, sourceText } from '../research/source-words.js';
+import { quoteFits, saysWordForWord, sentencesOf, sourceText } from '../research/source-words.js';
 import { privateDetail } from '../core/pii.js';
 import { truncate } from '../core/util.js';
 import { claimProof, datesIn, numbersIn } from './fact-proof.js';
@@ -184,9 +184,13 @@ export function checkChoice(raw, ctx, opts) {
   const kind = raw.kind;
   const why = truncate(String(raw.why ?? '').replace(/\s+/g, ' ').trim(), WHY_MAX) || null;
   if (!STORY_KINDS.includes(kind)) return { ok: false, issues: [`"${kind}" is not in the catalog`] };
-  if (kind === 'face') return { ok: true, choice: face(ctx, why ?? 'Your face carries this point.', raw.by) };
+  const isAiVideo = opts.pkg?.presenter?.mode === 'none';
+  if (kind === 'face') {
+    if (isAiVideo && ctx.index === 0) return { ok: false, issues: ['AI video — no presenter: the opening point needs a moving visual, not a still frame'] };
+    return { ok: true, choice: face(ctx, why ?? 'Your face carries this point.', raw.by) };
+  }
   const issues = [];
-  if (ctx.index === 0 || ctx.scene.role === 'hook') issues.push('the hook opens on your face');
+  if (!isAiVideo && (ctx.index === 0 || ctx.scene.role === 'hook')) issues.push('the hook opens on your face');
   if (ctx.seconds < MIN_SCENE_SECONDS) issues.push(`a ${ctx.seconds.toFixed(1)} s point is too short to change the screen`);
   if (kind === 'end' && !ctx.last) issues.push('the closing question card is for the last point');
   const base = { sceneId: ctx.scene.id, kind, show: raw.show === 'full' ? 'full' : 'half', why: why ?? `${kind} for this point`, by: raw.by ?? 'ai' };
@@ -213,8 +217,9 @@ export function highlightLine(sentence, found = []) {
  * single sourced figure becomes a big value; else his face.
  */
 export function ruleChoice(ctx, opts) {
-  if (ctx.index === 0 || ctx.scene.role === 'hook') return face(ctx, 'The hook: your face first.');
-  if (ctx.last && ctx.scene.role === 'cta') return face(ctx, 'The closing ask: your face.');
+  const isAiVideo = opts.pkg?.presenter?.mode === 'none';
+  if (!isAiVideo && (ctx.index === 0 || ctx.scene.role === 'hook')) return face(ctx, 'The hook: your face first.');
+  if (!isAiVideo && ctx.last && ctx.scene.role === 'cta') return face(ctx, 'The closing ask: your face.');
   if (ctx.seconds < MIN_SCENE_SECONDS) return face(ctx, 'A short point: your face.');
   for (const p of ctx.proofs.filter((x) => x.quote && x.sourceId)) {
     const line = highlightLine(p.quote, p.found);
@@ -225,7 +230,21 @@ export function ruleChoice(ctx, opts) {
     const quote = checkChoice({ kind: 'quote', by: 'rules', sourceId: p.sourceId, quote: line, why: `${publisher} says it, word for word.` }, ctx, opts);
     if (quote.ok) return quote.choice;
   }
-  return bigFigure(ctx, opts) ?? face(ctx, 'Your words carry this point.');
+  const fig = bigFigure(ctx, opts);
+  if (fig) return fig;
+  // AI video mode: try any source sentence as a quote rather than falling back to a blank face.
+  if (isAiVideo) {
+    for (const src of (opts.pkg.sources ?? [])) {
+      const text = sourceText(opts.evidenceById?.[src.evidenceId]);
+      if (!text) continue;
+      for (const sentence of sentencesOf(text)) {
+        if (sentence.length < 10 || sentence.length > QUOTE_MAX) continue;
+        const q = checkChoice({ kind: 'quote', by: 'rules', sourceId: src.id, quote: sentence, why: `${src.publisher} says it.` }, ctx, opts);
+        if (q.ok) return q.choice;
+      }
+    }
+  }
+  return face(ctx, 'Your words carry this point.');
 }
 
 /** A big-value card of the one sourced figure a point says, or null. */
@@ -283,6 +302,7 @@ export function storyPrompts({ settings, pkg, contexts, evidenceById, preference
     `- Prefer the real page when a source holds the point's fact; never use the same motion card kind twice in a row;${clipTop ? '' : ' most opinion points stay on his face.'} Never put an email address, a phone number or a private person's details on screen.`,
     ...(clipTop ? CLIP_TOP_RULES : []),
     ...(preferences.length ? ['THE CREATOR\'S STANDING PREFERENCES (from his earlier decisions; follow them)', ...preferences.map((p) => `- ${p}`)] : []),
+    ...(() => { const r = aiVideoRules(pkg); return r.length ? ['AI VIDEO RULES (presenter.mode=none — follow these in addition to the catalog rules above)', ...r.map((l) => `- ${l}`)] : []; })(),
   ].join('\n');
   const points = contexts.map((c) => [
     `POINT ${c.index + 1} sceneId=${c.scene.id} role=${c.scene.role} (~${c.seconds.toFixed(1)} s)${ownFootage(c.scene) ? ' — his own screen recording plays here: answer face' : ''}`,
@@ -342,7 +362,11 @@ export async function planStoryboard({ pkg, evidence, call, preferences = [], se
   }
   const given = new Map((ai?.data.scenes ?? []).map((s) => [s.sceneId, s]));
   const looks = contexts.map((ctx) => (ownFootage(ctx.scene) ? { ctx, own: true } : lookAt(ctx, given.get(ctx.scene.id), opts)));
-  const failed = ai ? looks.filter((l) => !l.own && !l.choice) : [];
+  // In AI video mode the AI may have been trained on camera-route rules and will often pick face
+  // for the opening point; that is an expected rejection, handled immediately by the rule-based
+  // fallback, not worth a round-trip second try.
+  const isAiVideo = pkg.presenter?.mode === 'none';
+  const failed = ai ? looks.filter((l) => !l.own && !l.choice && !(isAiVideo && l.ctx.index === 0)) : [];
   let again = new Map();
   if (failed.length) {
     try {
@@ -367,4 +391,63 @@ export async function planStoryboard({ pkg, evidence, call, preferences = [], se
     return { ...fallback, notes: [firstNote, ...retryNote, ...fallback.notes] };
   });
   return { scenes, by: ai ? `ai:${ai.provider}/${ai.model}` : 'rules', usd, aiError, retried: failed.length };
+}
+
+/**
+ * The extra prompt rules that apply when `pkg.presenter.mode === 'none'` (full AI video, no camera
+ * presenter). Returns an empty array for any other mode so the caller can always spread the result.
+ * The rules cover the five retention gaps his own numbers revealed: blank opening, slow visual pace,
+ * sourced facts with no proof on screen, metaphor B-roll, and missing comment keyword.
+ *
+ * @param {object} pkg - The content package.
+ * @returns {string[]} Extra rule strings to append to the storyboard prompt.
+ */
+export function aiVideoRules(pkg) {
+  if (pkg.presenter?.mode !== 'none') return [];
+  const rules = [
+    'AI VIDEO — no presenter face: the opening point (point 1) MUST have a moving visual (a card, a page clip, or a literal AI clip of the action). Never answer "face" for point 1; a still title card at frame 0 loses 54–78 % of viewers in 3 seconds.',
+    'Pace the visuals: a new card or page every 2–3 s. Prefer cards whose items reveal on spoken words (rules, access, timeline). Split a long point into two shorter visual beats when needed.',
+    'Every claim backed by a source: choose "page" to show that source\'s page with the proving lines highlighted as the narration is spoken — proof on screen, not just in the audio.',
+    'A point that describes a literal real-world action: note a one-line AI clip suggestion in its "why" — what we see, literal, never a metaphor (he rejected metaphor B-roll). Start with "AI clip:".',
+  ];
+  if (pkg.cta?.action === 'comment') {
+    rules.push(`Closing end card: include "cta": "${String(pkg.cta.text ?? '').slice(0, 40)}" in the end motion — this carries the comment keyword ask.`);
+  }
+  return rules;
+}
+
+/**
+ * Validate a completed storyboard plan against the AI video retention rules. Returns
+ * `{ issues, warnings }` where issues are hard violations (the plan should be rejected or repaired)
+ * and warnings are soft gaps (logged as notes, not a failure). Call this only when
+ * `pkg.presenter.mode === 'none'`; for other modes the plan is governed by `checkChoice` alone.
+ *
+ * @param {object[]} scenes - The plan's scene choices (each has sceneId, kind, motion?, page?, notes).
+ * @param {object} pkg - The content package.
+ * @param {object[]} contexts - The point contexts from `pointContexts(pkg, evidenceById)`.
+ * @returns {{ issues: string[], warnings: string[] }}
+ */
+export function checkAiVideoPlan(scenes, pkg, contexts) {
+  const issues = [];
+  const warnings = [];
+  // Rule 1 — the opening point must not be a still face frame.
+  const opening = scenes[0];
+  if (opening?.kind === 'face') {
+    issues.push(`Opening point (${opening.sceneId}) is a still frame — it must have a moving visual: a card, page clip or literal AI clip of the action.`);
+  }
+  // Rule 3 — every point with sourced claims should show a page or quote.
+  for (const ctx of contexts) {
+    if (!ctx.sourceIds.length) continue;
+    const sc = scenes.find((s) => s.sceneId === ctx.scene.id);
+    if (!sc || sc.kind === 'page' || sc.kind === 'quote') continue;
+    warnings.push(`Point ${ctx.index + 1} (${ctx.scene.id}): has sourced claims but shows "${sc.kind}" instead of a page clip — proof should be on screen.`);
+  }
+  // Rule 5 — closing end card must carry the CTA text when the package asks for a comment.
+  if (pkg.cta?.action === 'comment') {
+    const last = scenes[scenes.length - 1];
+    if (last?.kind === 'end' && !last.motion?.cta) {
+      warnings.push(`Closing end card (${last.sceneId}) is missing the comment keyword — include "cta" in the end motion card.`);
+    }
+  }
+  return { issues, warnings };
 }

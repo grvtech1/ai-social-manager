@@ -55,7 +55,7 @@ export const settingsSchema = z.object({
     // a 60 s video), "fast" = the encoder speed in Hardware, crf 20 (as before 18 Oct 2026).
     finalQuality: z.enum(['best', 'fast']),
     voice: z.object({
-      provider: z.enum(['kokoro', 'sapi', 'piper', 'openai', 'elevenlabs', 'upload']),
+      provider: z.enum(['kokoro', 'sapi', 'piper', 'openai', 'elevenlabs', 'upload', 'indicf5']),
       kokoroVoice: z.string().regex(/^[a-z]{2}_[a-z]{2,20}$/),
       kokoroSpeed: z.number().min(0.7).max(1.4),
       sapiVoice: z.string().max(80),
@@ -66,6 +66,10 @@ export const settingsSchema = z.object({
       openaiVoice: z.string().max(40),
       elevenlabsVoiceId: z.string().max(60),
       elevenlabsModel: z.string().max(60),
+      // IndicF5: the creator's reference clip asset (kind voice_ref) and its transcript.
+      // Both are nullable; the voice run checks they are set before uploading.
+      indicf5RefAssetId: z.string().regex(/^ast_[0-9a-z]{6,40}$/).nullable(),
+      indicf5RefText: z.string().max(500),
     }),
     captions: z.object({
       fontSize: z.number().int().min(40).max(110),
@@ -371,7 +375,7 @@ export const settingsSchema = z.object({
     // AI noise removal on your own recordings (ClearVoice MossFormer2) before the usual clean-up.
     voiceEnhance: z.boolean(),
     // Which Kaggle account (1–3, Setup → Secrets) each job type uses; a missing token means account 1.
-    accounts: z.object({ render: z.number().int().min(1).max(3), transcribe: z.number().int().min(1).max(3), clips: z.number().int().min(1).max(3) }),
+    accounts: z.object({ render: z.number().int().min(1).max(3), transcribe: z.number().int().min(1).max(3), clips: z.number().int().min(1).max(3), voice: z.number().int().min(1).max(3) }),
     // Kaggle's free GPU per account and week; the meter keeps half an hour back.
     weeklyGpuHours: z.number().int().min(1).max(80),
   }),

@@ -5,6 +5,7 @@ import { openPresenter, openRecorder } from './presenter.js';
 import { openTeleprompter } from './teleprompter.js';
 import { mountCovers } from './studio-covers.js';
 import { mountAiEdit } from './studio-aiedit.js';
+import { mountFullAi } from './studio-fullai.js';
 import { qcPlayerHtml, wireQcPlayer } from './studio-qc-player.js';
 import { hooksCard, wireHooksCard } from './studio-hooks.js';
 import { openFeedback } from './feedback-box.js';
@@ -377,10 +378,14 @@ function drawTabs(box, d, jobs, refresh, prefetchedTakes = null) {
   };
   const tabsEl = box.querySelector('#detail-tabs');
   // AI Edit is first so it is visible before the user scrolls the tab row; QC second.
-  const names = [['aiedit', 'AI Edit'], ['qc', 'Quality checks'], ['script', 'Script'], ['hooks', 'Hooks'], ['metadata', 'Platform metadata'], ['cover', 'Cover'], ['sources', 'Sources & claims'], ['history', 'History'], ['dm-offer', 'Comment → DM offer']];
+  const names = [['aiedit', 'AI Edit'], ['fullai', 'Poori AI video'], ['qc', 'Quality checks'], ['script', 'Script'], ['hooks', 'Hooks'], ['metadata', 'Platform metadata'], ['cover', 'Cover'], ['sources', 'Sources & claims'], ['history', 'History'], ['dm-offer', 'Comment → DM offer']];
   tabsEl.innerHTML = names.map(([k, l]) => `<button type="button" role="tab" id="detail-tab-${k}" aria-controls="detail-body" data-tab="${k}">${esc(l)}</button>`).join('');
   edgeFade(tabsEl);
+  let cleanupTab = null;
   const show = (k) => {
+    // Clear any per-tab cleanup (e.g. the fullai polling interval) when switching tabs.
+    cleanupTab?.();
+    cleanupTab = null;
     const epoch = (tabEpoch.get(d.item.id) ?? 0) + 1;
     tabEpoch.set(d.item.id, epoch);
     const current = () => tabEpoch.get(d.item.id) === epoch;
@@ -399,6 +404,9 @@ function drawTabs(box, d, jobs, refresh, prefetchedTakes = null) {
       preloadUsed = true;
       mountAiEdit(body, d, refresh, current, preload)
         .catch((err) => { if (current()) mount(body, html`<div class="alert danger"><span>AI Edit could not be shown: ${err.message}</span></div>`); });
+    } else if (k === 'fullai') {
+      mount(body, html`<div class="empty">Loading Poori AI video…</div>`);
+      cleanupTab = mountFullAi(body, d.item, refresh, current);
     } else if (k === 'hooks') {
       mount(body, html`<div class="empty">Loading hook options…</div>`);
       api('GET', `/api/content/${d.item.id}/hooks`).then((data) => {

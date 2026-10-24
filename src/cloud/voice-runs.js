@@ -1,0 +1,538 @@
+// IndicF5 voice pipeline on Kaggle (Wave H2, 24 Oct 2026): the creator's reference clip + the
+// script's Devanagari tokens go to his own private Kaggle dataset; a notebook runs IndicF5,
+// picks the best take per unit and assembles the final narration. The outputs (vo.wav and
+// vo_timeline.json) come back as a voice_narration asset; a fullai.next job is then enqueued.
+//
+// Mirrors src/cloud/ai-clips.js exactly in structure: private dataset + notebook, back-off
+// polls, download only the expected outputs, verified cleanup, usage ledger, quota guard.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { paths } from '../config.js';
+import { enqueue } from '../jobs/queue.js';
+import { newId, nowIso, parseJson, sha256File } from '../core/util.js';
+import { AppError, IntegrationError, conflict, notFound } from '../core/errors.js';
+import { insideDir } from '../core/safe-paths.js';
+import { getItem } from '../content/store.js';
+import { KAGGLE_SLUG } from './kaggle.js';
+import { KAGGLE_OWNER, kaggleFor, kaggleForOwner, overBudget, slotFor, recordUsage } from './accounts.js';
+import { cleanupKaggle } from './kaggle-cleanup.js';
+import { segmentUnits } from '../voice/segment-units.js';
+import { transliterate } from '../voice/transliterate.js';
+import { structuredCall } from '../ai/llm.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+
+const SECOND = 1000;
+const MINUTE = 60 * SECOND;
+// An active run is one whose notebook may still be on Kaggle.
+const ACTIVE = Object.freeze(['queued', 'transliterating', 'uploading', 'running', 'downloading']);
+const CANCELLABLE = new Set(['queued', 'transliterating', 'uploading', 'running']);
+const FINISHED = new Set(['done', 'failed', 'cancelled']);
+const MAX_POLL_ERRORS = 10;
+// Kaggle's GPU-busy error.
+const GPU_BUSY = /GPU session count/i;
+// "Not yet created" window for 403s.
+const YOUNG_MS = 10 * MINUTE;
+const START_WAIT_MS = 3 * 60 * MINUTE;
+const CLEANUP_RETRY_MS = 24 * 60 * MINUTE;
+// A voice run may take up to this many minutes (IndicF5 + ASR + assemble).
+const VOICE_MAX_MINUTES = 60;
+const LATE_MINUTES = 20;
+const NOTHING_MADE = Object.freeze({ resources: [], pending: [], allVerified: true });
+const VOICE_NOTE = 'Private job file of the AI Social Manager app: reference clip and narration units for one voice run. Deleted when done.';
+
+const asArray = (v) => (Array.isArray(v) ? v : []);
+const asObject = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
+
+function decode(row) {
+  if (!row) return null;
+  return {
+    ...row,
+    units: asArray(parseJson(row.units_json, [])),
+    result: asObject(parseJson(row.result_json, null)),
+    cleanup: asObject(parseJson(row.cleanup_json, null)),
+  };
+}
+
+export const getVoiceRun = (db, id) => decode(db.get('SELECT * FROM voice_runs WHERE id = ?', id));
+
+export const latestVoiceRun = (db, contentId) => decode(db.get('SELECT * FROM voice_runs WHERE content_id = ? ORDER BY created_at DESC LIMIT 1', contentId));
+
+function updateRun(db, id, fields) {
+  const cols = Object.keys(fields);
+  db.run(`UPDATE voice_runs SET ${cols.map((c) => `${c} = ?`).join(', ')}, updated_at = ? WHERE id = ?`,
+    ...cols.map((c) => fields[c]), nowIso(), id);
+}
+
+/** Move the run on only from one of `from` statuses. True when it moved. */
+function advance(db, id, from, fields) {
+  const cols = Object.keys(fields);
+  return db.run(
+    `UPDATE voice_runs SET ${cols.map((c) => `${c} = ?`).join(', ')}, updated_at = ? WHERE id = ? AND status IN (${from.map(() => '?').join(', ')})`,
+    ...cols.map((c) => fields[c]), nowIso(), id, ...from,
+  ).changes > 0;
+}
+
+// Kaggle names derived from the run id.
+const slugPart = (runId) => String(runId).toLowerCase().replace(/_/g, '-');
+const datasetSlug = (runId) => `asm-voice-${slugPart(runId)}`;
+const notebookSlug = (runId) => `asm-voice-run-${slugPart(runId)}`;
+const later = (ms) => new Date(Date.now() + ms).toISOString();
+
+function ownDataset(run) {
+  const slug = datasetSlug(run.id);
+  return KAGGLE_OWNER.test(String(run.owner ?? '')) && KAGGLE_SLUG.test(slug) && run.dataset_ref === `${run.owner}/${slug}` ? slug : null;
+}
+
+const isOwnNotebookSlug = (slug, runId) => {
+  const base = notebookSlug(runId);
+  return KAGGLE_SLUG.test(String(slug ?? '')) && (slug === base || (slug.startsWith(`${base}-`) && /^\d{1,3}$/.test(slug.slice(base.length + 1))));
+};
+
+function ownNotebook(run) {
+  const [owner, slug, extra] = String(run.kernel_ref ?? '').split('/');
+  return KAGGLE_OWNER.test(String(run.owner ?? '')) && owner === run.owner && extra === undefined && isOwnNotebookSlug(slug, run.id) ? slug : null;
+}
+
+/** data/voice/<run>: job files, downloads, log. */
+function runDir(runId) {
+  const root = path.join(paths.data, 'voice');
+  const dir = path.join(root, String(runId));
+  if (!/^[\w-]{1,60}$/.test(String(runId)) || !insideDir(root, dir)) throw new AppError('invalid', 'This voice run has an unsafe id');
+  return dir;
+}
+
+function schedulePoll(db, runId, ms) {
+  db.tx(() => {
+    const n = (db.get('SELECT polls FROM voice_runs WHERE id = ?', runId)?.polls ?? 0) + 1;
+    db.run('UPDATE voice_runs SET polls = ?, updated_at = ? WHERE id = ?', n, nowIso(), runId);
+    enqueue(db, { type: 'voice.poll', payload: { runId }, runAfter: later(ms), idempotencyKey: `voice.poll:${runId}:${n}`, maxAttempts: 1 });
+  });
+}
+
+const noTokenFor = (owner) => new AppError('kaggle_account_missing', `No saved Kaggle token belongs to ${owner} (Setup → Secrets)`, { retryable: false });
+
+/** What Studio and the full-AI panel show of a run. */
+export function publicVoiceRun(run) {
+  return {
+    id: run.id,
+    status: run.status,
+    step: run.status,
+    error: run.error ?? null,
+    startedAt: run.started_at ?? null,
+    finishedAt: run.finished_at ?? null,
+    kernelUrl: run.kernel_url ?? null,
+    cancellable: CANCELLABLE.has(run.status),
+    cleanupPending: run.cleanup && !run.cleanup.allVerified ? run.cleanup.pending ?? [] : [],
+  };
+}
+
+/** Set the item's state_reason on failure (so Studio shows why the full-AI flow stopped). */
+function failItem(db, contentId, reason) {
+  const short = String(reason ?? 'unknown').slice(0, 500);
+  db.run("UPDATE content_items SET state_reason = ? WHERE id = ?", `Poori AI video: voice failed — ${short}`, contentId);
+}
+
+/** End a run with its status and (on success) its cleanup receipt. */
+function finish(db, run, { status, error = null, result = null }, cleanup) {
+  const at = nowIso();
+  updateRun(db, run.id, {
+    status,
+    error: error ? String(error).slice(0, 2000) : null,
+    ...(result ? { result_json: JSON.stringify(result) } : {}),
+    cleanup_json: JSON.stringify(cleanup),
+    finished_at: at,
+  });
+  if (run.started_at && run.owner) recordUsage(db, { owner: run.owner, kind: 'voice', ref: run.id, startedAt: run.started_at, finishedAt: at });
+  if (!cleanup.allVerified) schedulePoll(db, run.id, (cleanup.young ? 5 : 15) * MINUTE);
+}
+
+async function lookFirst(db, run, kaggle, { dataset, notebook }) {
+  const seen = { dataset: Boolean(run.dataset_seen), notebook: Boolean(run.notebook_seen) };
+  if (dataset && !seen.dataset) {
+    seen.dataset = await kaggle.datasetStatus({ owner: run.owner, slug: dataset }).then(() => true, () => false);
+    if (seen.dataset) updateRun(db, run.id, { dataset_seen: 1 });
+  }
+  if (notebook && !seen.notebook) {
+    seen.notebook = await kaggle.kernelStatus({ owner: run.owner, slug: notebook }).then(() => true, () => false);
+    if (seen.notebook) updateRun(db, run.id, { notebook_seen: 1 });
+  }
+  return seen;
+}
+
+async function cleanRun(db, run, kaggle) {
+  const ds = run.dataset_ref ? ownDataset(run) : null;
+  const nb = run.kernel_ref ? ownNotebook(run) : null;
+  const ignored = [[run.dataset_ref, ds], [run.kernel_ref, nb]].filter(([ref, own]) => ref && !own).map(([ref]) => String(ref).slice(0, 120));
+  const dataset = ds ? { slug: ds, created: true } : null;
+  const notebook = nb ? { slug: nb, created: true } : null;
+  if (!dataset && !notebook) return { at: nowIso(), ...NOTHING_MADE, ...(ignored.length ? { ignored } : {}) };
+  if (!kaggle) {
+    const what = [dataset && `${run.owner}/${ds}`, notebook && `${run.owner}/${nb}`].filter(Boolean).join(' and ');
+    return { at: nowIso(), resources: [], pending: [`No token for ${run.owner}: delete ${what} in Kaggle → Your Work`], allVerified: false };
+  }
+  try {
+    const seen = await lookFirst(db, run, kaggle, { dataset: ds, notebook: nb });
+    const recent = (iso) => Date.now() - Date.parse(iso ?? run.updated_at) < YOUNG_MS;
+    const young = { dataset: !seen.dataset && recent(run.submitted_at), notebook: !seen.notebook && recent(run.started_at ?? run.submitted_at) };
+    const receipt = await cleanupKaggle({ kaggle, owner: run.owner, dataset, notebook, young });
+    return { ...receipt, young: young.dataset || young.notebook, ...(ignored.length ? { ignored } : {}) };
+  } catch (err) {
+    return { at: nowIso(), resources: [], pending: [`Could not check Kaggle (${String(err?.message ?? err).slice(0, 200)}): retrying`], allVerified: false };
+  }
+}
+
+async function failRun({ db, runId, reason, kaggle, log }) {
+  const run = getVoiceRun(db, runId);
+  log(`Voice run failed: ${reason}`, null, 'warn');
+  if (kaggle) {
+    const nb = ownNotebook(run);
+    if (nb) {
+      await kaggle.kernelOutput({ owner: run.owner, slug: nb })
+        .then(({ log: text }) => { if (text) { fs.mkdirSync(runDir(runId), { recursive: true }); fs.writeFileSync(path.join(runDir(runId), 'run.log'), String(text).slice(-1_000_000)); } })
+        .catch(() => {});
+    }
+  }
+  finish(db, run, { status: 'failed', error: reason }, await cleanRun(db, run, kaggle));
+  failItem(db, run.content_id, reason);
+  return { status: 'failed', reason };
+}
+
+// ── Queue ────────────────────────────────────────────────────────────────────
+
+/**
+ * Queue an IndicF5 voice run for a content version.
+ * Returns `{ runId }`.
+ */
+export function queueVoiceRun(db, settings, secrets, { contentId, versionId, refAssetId }) {
+  if (!slotFor(settings, secrets, 'voice')) {
+    throw new AppError('kaggle_token_missing', 'No Kaggle token is saved for voice runs (Setup → Secrets)', { status: 412, hint: 'Save a Kaggle API token in Setup → Secrets.' });
+  }
+  return db.tx(() => {
+    const busy = db.get(`SELECT id FROM voice_runs WHERE content_id = ? AND status IN (${ACTIVE.map(() => '?').join(', ')})`, contentId, ...ACTIVE);
+    if (busy) throw conflict('A voice run for this video is already active', 'Wait for it to finish, or cancel it first.');
+    const id = newId('vr');
+    const now = nowIso();
+    db.run(
+      "INSERT INTO voice_runs (id, content_id, version_id, status, ref_asset_id, units_json, created_at, updated_at) VALUES (?, ?, ?, 'queued', ?, '[]', ?, ?)",
+      id, contentId, versionId, refAssetId ?? null, now, now,
+    );
+    enqueue(db, { type: 'voice.transliterate', payload: { runId: id }, idempotencyKey: `voice.transliterate:${id}`, maxAttempts: 1 });
+    db.audit('owner', 'voice.queue', contentId, { runId: id, versionId });
+    return { runId: id };
+  });
+}
+
+// ── Job: transliterateVoice ──────────────────────────────────────────────────
+
+/**
+ * voice.transliterate: call the LLM to get Devanagari/Roman token pairs for each scene's
+ * narration, validate them, store in units_json, and advance to 'uploading'.
+ * Injectable `call` defaults to the app's structuredCall (for tests).
+ */
+export async function transliterateVoice({ db, secrets, settings, runId, log = () => {}, call = null }) {
+  const run = getVoiceRun(db, runId);
+  if (!run || !['queued', 'transliterating'].includes(run.status)) return { skipped: run?.status ?? 'missing' };
+
+  if (!advance(db, runId, ['queued', 'transliterating'], { status: 'transliterating' })) return { skipped: 'cancelled' };
+
+  try {
+    // Load the current version's package to get scene narrations.
+    const version = db.get('SELECT package_json FROM content_versions WHERE id = ?', run.version_id);
+    if (!version) throw new Error('Content version not found');
+    const pkg = JSON.parse(version.package_json);
+    const scenes = (pkg.scenes ?? []).filter((s) => s.narration);
+
+    // Segment the narration into 2-3-sentence units.
+    const rawUnits = segmentUnits(scenes);
+
+    // Injectable call: tests supply a fake; production uses structuredCall.
+    const callFn = call ?? ((args) => structuredCall({ db, secrets, settings, ...args }));
+
+    // Transliterate units (LLM call + validation).
+    const translatedUnits = await transliterate(rawUnits, scenes, { call: callFn });
+
+    // Store units_json and advance to 'uploading'.
+    if (!advance(db, runId, ['transliterating'], { status: 'uploading', units_json: JSON.stringify(translatedUnits) })) {
+      return { skipped: 'cancelled' };
+    }
+
+    // Enqueue dispatchVoiceRun.
+    enqueue(db, { type: 'voice.dispatch', payload: { runId }, idempotencyKey: `voice.dispatch:${runId}`, maxAttempts: 1 });
+    log(`Voice run transliterated: ${translatedUnits.length} units`);
+    return { runId, units: translatedUnits.length };
+  } catch (err) {
+    await failRun({ db, runId, reason: err.message, kaggle: null, log });
+    return { status: 'failed', reason: err.message };
+  }
+}
+
+// ── Job: dispatchVoiceRun ────────────────────────────────────────────────────
+
+const kernelCode = () => fs.readFileSync(path.join(here, 'indicf5-kernel.py'), 'utf8');
+
+/**
+ * voice.dispatch: upload the reference clip and units file as a private Kaggle dataset,
+ * then start the notebook. Mirrors ai-clips.js dispatchClipRun.
+ */
+export async function dispatchVoiceRun({ db, secrets, settings, runId, log = () => {}, client = null }) {
+  const run = getVoiceRun(db, runId);
+  if (!run || !['uploading'].includes(run.status)) return { skipped: run?.status ?? 'missing' };
+
+  let kaggle = null;
+  try {
+    kaggle = client ?? await kaggleFor({ secrets, settings, role: 'voice' });
+    if (!kaggle) throw noTokenFor('voice account');
+    const owner = await kaggle.whoami();
+    if (overBudget(db, settings, owner)) {
+      throw new AppError('kaggle_quota', `Kaggle account ${owner} has nearly used this week's free GPU`, { retryable: false });
+    }
+    if (!advance(db, runId, ['uploading'], { status: 'uploading', owner })) return { skipped: 'cancelled' };
+
+    // Get the reference clip path from the asset.
+    const refAsset = run.ref_asset_id ? db.get('SELECT path FROM assets WHERE id = ?', run.ref_asset_id) : null;
+    if (!refAsset) throw new Error('Voice reference clip not found (Setup → Voice → IndicF5 reference clip)');
+    if (!fs.existsSync(refAsset.path)) throw new Error('Voice reference clip file is missing on disk');
+
+    const dir = runDir(runId);
+    fs.mkdirSync(dir, { recursive: true });
+
+    const slug = datasetSlug(runId);
+    const units = run.units;
+
+    // Write units.json (with token pairs).
+    const unitsFile = path.join(dir, 'units.json');
+    fs.writeFileSync(unitsFile, JSON.stringify({ units }, null, 1));
+
+    // Write run_meta.json (no secrets, no paths).
+    const metaFile = path.join(dir, 'run_meta.json');
+    fs.writeFileSync(metaFile, JSON.stringify({ runId: run.id, contentId: run.content_id, versionId: run.version_id }, null, 1));
+
+    // Upload files and create dataset.
+    const [tokUnits, tokMeta, tokRef] = await Promise.all([
+      kaggle.uploadFile(unitsFile, 'units.json'),
+      kaggle.uploadFile(metaFile, 'run_meta.json'),
+      kaggle.uploadFile(refAsset.path, 'ref.wav'),
+    ]);
+
+    // Also include vocab.txt (the kernel verifies its SHA-1).
+    const vocabSrc = path.join(here, '..', 'voice', 'indicf5-vocab.txt');
+    const tokVocab = await kaggle.uploadFile(vocabSrc, 'vocab.txt');
+
+    // Record dataset_ref before creating it.
+    updateRun(db, runId, { dataset_ref: `${owner}/${slug}` });
+    await kaggle.createDataset({
+      owner, slug,
+      title: `asm voice ${runId}`.slice(0, 50),
+      fileTokens: [tokUnits, tokMeta, tokRef, tokVocab],
+      description: VOICE_NOTE,
+    });
+
+    // Clean up local copies of the run data (reference clip stays in data/uploads).
+    fs.rmSync(unitsFile, { force: true });
+    fs.rmSync(metaFile, { force: true });
+
+    const at = nowIso();
+    if (!advance(db, runId, ['uploading'], { status: 'running', submitted_at: at })) {
+      updateRun(db, runId, { submitted_at: at });
+      return { skipped: 'cancelled' };
+    }
+
+    // Start the notebook.
+    const nb = notebookSlug(runId);
+    updateRun(db, runId, { kernel_ref: `${owner}/${nb}` });
+    let r;
+    try {
+      r = await kaggle.saveKernel({
+        owner, slug: nb,
+        title: `asm voice run ${slugPart(runId)}`,
+        code: kernelCode(),
+        datasets: [`${owner}/${slug}`],
+        machineShape: 'NvidiaTeslaT4',
+        timeoutSeconds: VOICE_MAX_MINUTES * 60,
+        kernelEnvVars: [
+          { key: 'REF_TEXT', value: settings.production?.voice?.indicf5RefText ?? '' },
+          { key: 'SEEDS', value: '7,21,42' },
+          { key: 'NFE', value: '32' },
+          { key: 'SPEED', value: '1.0' },
+          { key: 'CFG', value: '2.0' },
+        ],
+      });
+    } catch (err) {
+      if (GPU_BUSY.test(String(err?.message))) {
+        updateRun(db, runId, { poll_errors: 0 });
+        log('both Kaggle GPUs busy; retrying in 2 min');
+        schedulePoll(db, runId, 2 * MINUTE);
+        return { status: run.status, waiting: 'free Kaggle GPU' };
+      }
+      throw err;
+    }
+
+    const [refOwner, refSlug] = String(r?.ref ?? '').split('/').filter(Boolean).slice(-2);
+    const kernelRef = refOwner === owner && isOwnNotebookSlug(refSlug, runId) ? `${refOwner}/${refSlug}` : `${owner}/${nb}`;
+    const started = nowIso();
+    if (!advance(db, runId, ['running'], { status: 'running', kernel_ref: kernelRef, kernel_url: `https://www.kaggle.com/code/${kernelRef}`, started_at: started, poll_errors: 0 })) {
+      updateRun(db, runId, { kernel_ref: kernelRef, started_at: started });
+      return { status: 'cancelled' };
+    }
+    schedulePoll(db, runId, 2 * MINUTE);
+    log(`Voice run on Kaggle as ${owner}: https://www.kaggle.com/code/${kernelRef}`);
+    return { runId, owner, status: 'running' };
+  } catch (err) {
+    await failRun({ db, runId, reason: err.message, kaggle, log });
+    throw new IntegrationError(`Voice run could not start: ${err.message}`, { hint: err.hint ?? null });
+  }
+}
+
+// ── Job: pollVoiceRun ────────────────────────────────────────────────────────
+
+/** Download the notebook's output files and store the narration as an asset. */
+async function importRun({ db, settings, run, kaggle, log }) {
+  if (!advance(db, run.id, ['running', 'downloading'], { status: 'downloading' })) return { skipped: getVoiceRun(db, run.id)?.status ?? 'missing' };
+  const dir = runDir(run.id);
+  fs.mkdirSync(dir, { recursive: true });
+  const nb = ownNotebook(run);
+  try {
+    const { files } = await kaggle.kernelOutput({ owner: run.owner, slug: nb });
+    const expected = new Set(['vo.wav', 'vo_timeline.json', 'report.json']);
+    const fileMap = Object.fromEntries((files ?? []).filter((f) => expected.has(f.name)).map((f) => [f.name, f.url]));
+
+    if (!fileMap['vo.wav'] || !fileMap['vo_timeline.json']) {
+      return failRun({ db, runId: run.id, reason: 'kernel did not produce vo.wav or vo_timeline.json', kaggle, log });
+    }
+
+    const voPath = path.join(dir, 'vo.wav');
+    const tlPath = path.join(dir, 'vo_timeline.json');
+    const rptPath = path.join(dir, 'report.json');
+    await kaggle.download(fileMap['vo.wav'], voPath, 200 * 1024 ** 2);
+    await kaggle.download(fileMap['vo_timeline.json'], tlPath, 2 * 1024 ** 2);
+    if (fileMap['report.json']) await kaggle.download(fileMap['report.json'], rptPath, 1 * 1024 ** 2).catch(() => {});
+
+    // Validate the timeline.
+    const timeline = parseJson(fs.readFileSync(tlPath, 'utf8'), null);
+    if (!timeline || !Array.isArray(timeline.scenes)) {
+      return failRun({ db, runId: run.id, reason: 'vo_timeline.json is invalid', kaggle, log });
+    }
+
+    // Store vo.wav as a voice_narration asset.
+    const assetId = newId('ast');
+    const destPath = path.join(paths.uploads, `${assetId}.wav`);
+    fs.mkdirSync(paths.uploads, { recursive: true });
+    fs.renameSync(voPath, destPath);
+    const voSha = await sha256File(destPath);
+    const meta = {
+      versionId: run.version_id,
+      scenes: timeline.scenes,
+      words: timeline.words ?? {},
+      runId: run.id,
+    };
+    db.run(
+      `INSERT INTO assets (id, kind, path, original_name, sha256, origin, license, attribution,
+        usage_rights, rights_note, platforms_allowed_json, voice_consent, illustrative, privacy_checked,
+        content_id, created_at, meta_json)
+       VALUES (?, 'voice_narration', ?, 'vo.wav', ?, 'generated', NULL, NULL,
+               'owned', NULL, '["youtube","instagram"]', 1, 0, 1, ?, ?, ?)`,
+      assetId, destPath, voSha, run.content_id, nowIso(), JSON.stringify(meta),
+    );
+
+    // Enqueue fullai.next.
+    enqueue(db, { type: 'fullai.next', payload: { contentId: run.content_id, step: 'voice_done' }, idempotencyKey: `fullai.next:voice_done:${run.content_id}:${run.version_id}`, maxAttempts: 3 });
+
+    const report = parseJson(fs.readFileSync(rptPath, 'utf8').replace(/undefined/g, 'null'), null) ?? {};
+    finish(db, run, { status: 'done', result: { assetId, scenes: timeline.scenes.length } }, await cleanRun(db, run, kaggle));
+
+    log(`Voice run done: ${timeline.scenes.length} scenes, asset ${assetId}`);
+    return { status: 'done', assetId };
+  } catch (err) {
+    return failRun({ db, runId: run.id, reason: err.message, kaggle, log });
+  } finally {
+    // Clean up temporary downloads.
+    for (const f of ['vo_timeline.json', 'report.json']) {
+      fs.rmSync(path.join(dir, f), { force: true });
+    }
+  }
+}
+
+function notYet(db, run, err, young) {
+  if (err?.code !== 'kaggle_auth' || !young) throw err;
+  schedulePoll(db, run.id, 30 * SECOND);
+  return { status: run.status, waiting: 'Kaggle is still creating it' };
+}
+
+async function watchNotebook({ db, settings, run, kaggle, log }) {
+  const ran = Date.now() - Date.parse(run.started_at ?? run.submitted_at ?? run.created_at);
+  const nb = ownNotebook(run);
+  if (!nb) return failRun({ db, runId: run.id, reason: 'this run names a notebook this app did not make: left alone', kaggle, log });
+  let status;
+  let failureMessage;
+  try {
+    ({ status, failureMessage } = await kaggle.kernelStatus({ owner: run.owner, slug: nb }));
+  } catch (err) {
+    return notYet(db, run, err, ran < YOUNG_MS);
+  }
+  if (!run.notebook_seen) updateRun(db, run.id, { notebook_seen: 1 });
+  if (status === 'COMPLETE') return importRun({ db, settings, run, kaggle, log });
+  if (['ERROR', 'CANCEL_REQUESTED', 'CANCEL_ACKNOWLEDGED'].includes(status)) {
+    const said = failureMessage ? String(failureMessage).replace(/\b(?:https?:\/\/|www\.)\S+/gi, '').replace(/[^\w .,:;()%'-]/g, '').trim().slice(0, 200) : '';
+    return failRun({ db, runId: run.id, reason: `Kaggle run stopped (${status}${said ? `: ${said}` : ''})`, kaggle, log });
+  }
+  if (ran > (VOICE_MAX_MINUTES + LATE_MINUTES) * MINUTE) {
+    return failRun({ db, runId: run.id, reason: `Kaggle took longer than ${VOICE_MAX_MINUTES} minutes`, kaggle, log });
+  }
+  updateRun(db, run.id, { poll_errors: 0 });
+  schedulePoll(db, run.id, 2 * MINUTE);
+  return { status: run.status, waiting: status };
+}
+
+async function settle({ db, secrets, run, log, client }) {
+  const first = run.status === 'cancelled' && !run.cleanup;
+  if (!first && (!run.cleanup || run.cleanup.allVerified || run.cleanup.leftToHim)) return { skipped: run.status };
+  const age = Date.now() - Date.parse(run.finished_at ?? run.updated_at);
+  if (!first && !(age >= 0 && age <= CLEANUP_RETRY_MS)) {
+    throw new AppError('voice_cleanup_pending', `Kaggle still holds files of voice run ${run.id} after a day of retries`, { retryable: false });
+  }
+  const kaggle = client ?? (run.owner ? await kaggleForOwner({ db, secrets, owner: run.owner }) : null);
+  const cleanup = await cleanRun(db, run, kaggle);
+  if (first) finish(db, run, { status: 'cancelled' }, cleanup);
+  else {
+    updateRun(db, run.id, { cleanup_json: JSON.stringify(cleanup) });
+    if (!cleanup.allVerified) schedulePoll(db, run.id, (cleanup.young ? 5 : 15) * MINUTE);
+  }
+  log(cleanup.allVerified ? 'Voice run: Kaggle files deleted (verified)' : `Voice run: clean-up pending: ${cleanup.pending?.join(' | ')}`, null, cleanup.allVerified ? 'info' : 'warn');
+  return { status: run.status, cleanup: cleanup.allVerified ? 'verified' : 'pending' };
+}
+
+async function lostStart({ db, secrets, run, log, client }) {
+  const live = db.get("SELECT id FROM jobs WHERE type IN ('voice.transliterate','voice.dispatch') AND status IN ('queued','running','paused') AND payload_json = ?", JSON.stringify({ runId: run.id }));
+  if (live) return { skipped: 'start is still to come' };
+  const kaggle = client ?? (run.owner ? await kaggleForOwner({ db, secrets, owner: run.owner }) : null);
+  return failRun({ db, runId: run.id, reason: 'start was interrupted (app stopped or restored): ask for the voice run again', kaggle, log });
+}
+
+/**
+ * voice.poll: move the run along (dataset ready → notebook → done → asset stored), or clean up.
+ */
+export async function pollVoiceRun({ db, secrets, settings, runId, log = () => {}, client = null }) {
+  const run = getVoiceRun(db, runId);
+  if (!run) return { skipped: 'missing' };
+  if (FINISHED.has(run.status)) return settle({ db, secrets, run, log, client });
+  if (['queued', 'transliterating', 'uploading'].includes(run.status)) return lostStart({ db, secrets, run, log, client });
+  let kaggle = null;
+  try {
+    kaggle = client ?? await kaggleForOwner({ db, secrets, owner: run.owner });
+    if (!kaggle) return await failRun({ db, runId, reason: noTokenFor(run.owner).message, kaggle: null, log });
+    return await watchNotebook({ db, settings, run, kaggle, log });
+  } catch (err) {
+    const errors = (db.get('SELECT poll_errors FROM voice_runs WHERE id = ?', runId)?.poll_errors ?? 0) + 1;
+    if (err?.code === 'kaggle_auth' || err?.code === 'kaggle_token_missing' || errors >= MAX_POLL_ERRORS) {
+      return failRun({ db, runId, reason: err.message, kaggle, log });
+    }
+    updateRun(db, runId, { poll_errors: errors });
+    advance(db, runId, ['downloading'], { status: 'running' });
+    log(`Kaggle check failed (${errors}/${MAX_POLL_ERRORS}), retrying: ${err.message}`, null, 'warn');
+    schedulePoll(db, runId, 2 * MINUTE);
+    return { retrying: errors };
+  }
+}

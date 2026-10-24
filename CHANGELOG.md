@@ -5,6 +5,35 @@ The picture tour of the app is in the [README](README.md).
 
 ---
 
+## 24 Oct: Poori AI video (wave H): one button turns a scripted item into a finished video — voice, storyboard, AI clips, render, review, all automatic
+
+Why: he has no time to record every video. He picks the voice model (his own cloned voice via ElevenLabs or IndicF5 on Kaggle, or a free Kokoro AI voice) and optional AI B-roll clips, presses Start, and the pipeline runs by itself through each step. Every approved step needs his eye; nothing publishes by itself.
+
+**Added (H1)**
+- **`src/media/voice-engines.js`**: `VOICE_ENGINES` (elevenlabs / indicf5 / kokoro), `voiceFor(settings, pkg)` (returns a new object — nothing is mutated), `engineStatus(engineId, { settings, secrets, pkg })` → `{ ready, missing[] }`, `estimateVoice(engineId, pkg)` → `{ chars, credits?, minutes }`.
+- **`src/media/elevenlabs.js`**: `elevenlabsCredits(secrets)` → `{ used, limit, left, resetsAt } | null`, cached 10 min, never throws to the UI.
+- **`pkg.voice`** in `src/content/package-schema.js`: per-video engine and ElevenLabs fields.
+- TTS and render wiring: ElevenLabs word timings, IndicF5 through a dynamic import.
+
+**Added (H2)**
+- **`src/cloud/voice-runs.js`**: `queueVoiceRun`, `getVoiceRun`, `latestVoiceRun`, `publicVoiceRun`; job functions `transliterateVoice`, `dispatchVoiceRun`, `pollVoiceRun`. On done it stores a `voice_narration` asset and enqueues `fullai.next { step: 'voice_done' }`. On failure it sets `state_reason`.
+- **Migration 23**: `voice_runs` table.
+- **Routes** `GET/POST/DELETE /api/settings/voice-ref` (registered in server.js).
+- `LAPTOP_ONLY_JOBS` includes `voice.transliterate`, `voice.dispatch`, `voice.poll`.
+
+**Added (H3)**
+- **`src/content/full-ai.js`**: `startFullAi(db, settings, secrets, contentId, { voiceEngine, aiClipsEngine }, { viaPhone })` — validates engine readiness, writes one new version (`presenter.mode=none`, `pkg.voice`, `pkg.fullAi`, disclosures, platform labels), then enqueues the voice run (IndicF5) or storyboard job (ElevenLabs/Kokoro). A second call while one is running returns the same version (idempotent). `viaPhone + indicf5` → 403. `fullAiNext({ db, secrets, settings, contentId, step })` — on `voice_done` enqueues the storyboard. `onStoryboardApproved(db, settings, secrets, contentId)` — queues AI clips when `pkg.fullAi.aiClipsEngine` is set and there are suggestable points, otherwise queues a plain render. `fullAiStatus(db, settings, contentId)` → `{ steps[6] }` with id, label, status, error.
+- **`pkg.fullAi`** optional field added to `src/content/package-schema.js`: `{ voiceEngine, aiClipsEngine, startedAt }`.
+- **`src/web/api-full-ai.js`**: `registerFullAi(router, ctx)` — GET returns engines with ready/missing/estimate, AI clip engine choices, ElevenLabs credits, Kaggle GPU meter, humanOnly flag and the six pipeline steps; POST validates enums and calls `startFullAi`.
+- **Handlers** in `src/jobs/handlers.js`: `voice.transliterate`, `voice.dispatch`, `voice.poll` (H2 functions), `fullai.next` (H3 orchestration).
+- **Studio tab "Poori AI video"** (`public/js/views/studio-fullai.js`, `public/css/full-ai.css`): voice engine picker (three radio cards with label, "aapki awaaz" badge, cost, time, missing-requirements list), AI clips choice (None / LTX-2.5 / MiniMax H3), ElevenLabs credits left, Kaggle GPU meter, Human-only warning, Start button, six pipeline steps with live status (polls every 15 s while running, stops when the panel leaves).
+- **`test/full-ai.test.js`**: 23 tests covering POST validations (not-ready → 422, indicf5 queues voice run, elevenlabs/kokoro queue storyboard, version carries presenter-none + pkg.voice + pkg.fullAi + disclosures + platform labels, idempotent second start, phone + indicf5 → 403), fullAiNext voice_done, approval branches, fullAiStatus shape, GET shape, handler wiring, schema round-trip.
+
+**Added (H4)**
+- **`src/scripting/storyboard.js`**: `aiVideoRules(pkg)` and `checkAiVideoPlan(scenes, pkg, contexts)`. When `pkg.presenter.mode === 'none'`, the storyboard planner applies AI-video retention rules: opening point first (no title card), a new visual every 2–3 s, sourced claims get a page clip, real-world actions get an AI clip suggestion, closing card carries the comment keyword.
+
+---
+
 ## 24 Oct: Three light card styles (wave G): Blue & White, Pink Vivid and Neo-Pop, by topic or per video; bolder captions
 
 Why: the cards were drawn on a dark navy background in the brand colours. He did not want dark backgrounds and

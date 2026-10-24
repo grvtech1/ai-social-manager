@@ -34,6 +34,24 @@ import { presenterMode } from '../content/presenter.js';
 import { audioStats, durationOf, ffmpeg, probe } from './ffmpeg.js';
 import { encodeSlots, freeCommitMb, retryOnOutOfMemory, withX264Threads, x264Threads } from './memory.js';
 import { normaliseWav, synthesiseScenes } from './tts.js';
+
+/**
+ * Convert sceneId-keyed TTS words (times from 0 at each scene's file start) to an array indexed
+ * by scene index with absolute video times. The render accesses audio.words[i] with absolute times
+ * and relWords(ws, sceneStart) makes them scene-relative for reveals.
+ * Returns null when ttsWords is null/undefined. A scene with no entry returns null at that index.
+ * Pure function — never mutates the input.
+ */
+export function ttsWordsForRender(ttsWords, sceneIds, durations) {
+  if (!ttsWords) return null;
+  let start = 0;
+  return sceneIds.map((sceneId, i) => {
+    const ws = ttsWords[sceneId];
+    const result = ws ? ws.map((w) => ({ ...w, start: w.start + start, end: w.end + start })) : null;
+    start += durations[i];
+    return result;
+  });
+}
 import { FONT_ASSETS } from './fonts.js';
 import { hookLineOf } from '../qc/hook.js';
 import { PAGE_MOTION_VERSION, pageFrameFor, renderPageClip } from './page-motion.js';
@@ -563,12 +581,17 @@ async function buildAudio({ db, secrets, settings, pkg, dir, contentId, jobId, n
     log(`using ${clipVoice ? `the ${mode} clip's audio` : 'your narration'} (${total.toFixed(1)}s), timing: ${timing.method}${sentenceTiming ? ', sentence timing: pauses' : ''}`);
     return { mode: 'upload', speech: timing.durations, durations: timing.durations, words: timing.words, timing: { ...timing, scriptWords, sentenceTiming, transcriptProvenance: saved?.provenance ?? null }, tightened, cutTimes, cleanup, recording, files: null, singleFile: wav, presenterFile, provider, voiceLabel, costUsd: 0 };
   }
-  const tts = await synthesiseScenes({ scenes: pkg.scenes, dir, settings, db, secrets, jobId, contentId });
+  const tts = await synthesiseScenes({ scenes: pkg.scenes, dir, settings, db, secrets, jobId, contentId, pkg });
   const speech = [];
   for (const f of tts.files) speech.push(await durationOf(f.file));
   const durations = speech.map((s, i) => Math.max(1.2, s + (i === 0 ? pad / 2 : pad)));
   log(`narration synthesised (${tts.voiceLabel}): ${speech.reduce((a, b) => a + b, 0).toFixed(1)}s of speech`);
-  return { mode: 'tts', speech, durations, files: tts.files.map((f) => f.file), singleFile: null, provider: tts.provider, voiceLabel: tts.voiceLabel, costUsd: tts.costUsd };
+  // Convert 0-based scene word times (ElevenLabs alignment) to absolute video times so the render
+  // uses them for card reveals, page/motion clips, and captions exactly as it uses recording words.
+  const words = tts.words ? ttsWordsForRender(tts.words, pkg.scenes.map((s) => s.id), durations) : null;
+  // Enable word-timed captions when ElevenLabs returned alignment (same path as a transcribed recording).
+  const timing = words ? { method: 'whisper_aligned', heardText: null, scriptWords: null } : null;
+  return { mode: 'tts', speech, durations, files: tts.files.map((f) => f.file), singleFile: null, provider: tts.provider, voiceLabel: tts.voiceLabel, costUsd: tts.costUsd, ...(words ? { words, timing } : {}) };
 }
 
 async function mixAudio({ dir, audio, total }) {

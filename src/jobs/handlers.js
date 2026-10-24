@@ -51,6 +51,8 @@ import { makePreview } from '../content/preview-job.js';
 import { autoDraftImagePosts, makeImagePost, publishImagePostFacebook, publishImagePostInstagram } from '../imageposts/jobs.js';
 import { AppError } from '../core/errors.js';
 import { analyzeScreenRecording, ensureScreenAnalysis, queueScreenRerender } from '../media/screen-analyze.js';
+import { transliterateVoice, dispatchVoiceRun, pollVoiceRun } from '../cloud/voice-runs.js';
+import { fullAiNext } from '../content/full-ai.js';
 
 // ── Quota-deferred retry ─────────────────────────────────────────────────────
 
@@ -307,6 +309,12 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null })
     // Free AI B-roll clips on Kaggle (src/cloud/ai-clips.js): the shots go up, then the run is followed to its end.
     'aiclips.dispatch': ({ runId }, ctx) => dispatchClipRun({ db, secrets, settings: getSettings(), runId, log: ctx.log }),
     'aiclips.poll': ({ runId }, ctx) => pollClipRun({ db, secrets, settings: getSettings(), runId, log: ctx.log }),
+
+    // "Poori AI video" (Wave H): IndicF5 voice run on Kaggle (H2), then orchestration (H3).
+    'voice.transliterate': ({ runId }, ctx) => transliterateVoice({ db, secrets, settings: getSettings(), runId, log: ctx.log }),
+    'voice.dispatch': ({ runId }, ctx) => dispatchVoiceRun({ db, secrets, settings: getSettings(), runId, log: ctx.log }),
+    'voice.poll': ({ runId }, ctx) => pollVoiceRun({ db, secrets, settings: getSettings(), runId, log: ctx.log }),
+    'fullai.next': ({ contentId, step }, ctx) => fullAiNext({ db, secrets, settings: getSettings(), contentId, step, log: ctx.log }),
 
     'content.qc': async ({ contentId }, ctx) => {
       const settings = getSettings();

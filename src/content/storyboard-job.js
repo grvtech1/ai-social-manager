@@ -200,8 +200,12 @@ export async function makeStoryboard({ db, secrets, settings, contentId, jobId =
 /**
  * He approves the storyboard: every captured page must have had his privacy look. The approval is
  * a new version; it renders now when his recording is there, else it waits for it.
+ *
+ * `skipRender: true` saves the approved version without queueing a render — used by the full-AI
+ * flow, where `onStoryboardApproved` (full-ai.js) decides whether to queue AI clips or a plain
+ * render after this returns.
  */
-export function approveStoryboard(db, settings, contentId) {
+export function approveStoryboard(db, settings, contentId, { skipRender = false } = {}) {
   const pkg = editablePackage(db, contentId);
   if (!pkg.storyboard) throw invalid('There is no storyboard yet: make one first');
   if (pkg.storyboard.approvedAt) return { already: true };
@@ -211,5 +215,10 @@ export function approveStoryboard(db, settings, contentId) {
   const leaky = pkg.scenes.findIndex((s) => s.broll?.kind === 'motion' && privateDetail(JSON.stringify(s.broll.motion)));
   if (leaky >= 0) throw invalid(`Point ${leaky + 1}'s card shows a ${privateDetail(JSON.stringify(pkg.scenes[leaky].broll.motion))}: change it first`);
   recordDecision(db, contentId, 'storyboard.approve', { kinds: pkg.scenes.map(pointKind), changedByHim: pkg.storyboard.scenes.filter((s) => s.by === 'owner' || s.kind !== pointKind(pkg.scenes.find((x) => x.id === s.sceneId))).length });
-  return saveAndRender(db, settings, contentId, { ...pkg, storyboard: { ...pkg.storyboard, approvedAt: nowIso() } }, 'Storyboard approved');
+  const next = { ...pkg, storyboard: { ...pkg.storyboard, approvedAt: nowIso() } };
+  if (skipRender) {
+    const v = addVersion(db, contentId, next, { createdBy: 'owner', note: 'Storyboard approved', actor: 'owner' });
+    return { versionNo: v.version_no };
+  }
+  return saveAndRender(db, settings, contentId, next, 'Storyboard approved');
 }

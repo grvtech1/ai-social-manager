@@ -888,4 +888,41 @@ ALTER TABLE keyword_dm_rules ADD COLUMN auto_enabled_at TEXT;
     // the learning ledger, cloud bundles or Telegram (see src/qc/override.js and src/learning/ledger.js).
     sql: `ALTER TABLE approvals ADD COLUMN overrides_json TEXT NOT NULL DEFAULT '[]';`,
   },
+  {
+    version: 23,
+    name: 'IndicF5 voice runs (Wave H2: free cloned voice on Kaggle)',
+    // One run of the IndicF5 voice pipeline for a content version (src/cloud/voice-runs.js):
+    // the creator's reference clip goes to his own Kaggle dataset; a private notebook runs
+    // IndicF5, picks the best take per unit and joins them; vo.wav and vo_timeline.json come back.
+    // ref_asset_id: the voice_ref asset whose clip was uploaded (laptop-only job type).
+    // units_json: transliterated units (Devanagari + Roman token pairs per unit), set after transliterateVoice.
+    sql: `
+CREATE TABLE voice_runs (
+  id TEXT PRIMARY KEY,
+  content_id TEXT NOT NULL,
+  version_id TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('queued', 'transliterating', 'uploading', 'running', 'downloading', 'done', 'failed', 'cancelled')),
+  ref_asset_id TEXT,
+  units_json TEXT NOT NULL DEFAULT '[]',
+  owner TEXT,
+  dataset_ref TEXT,
+  kernel_ref TEXT,
+  kernel_url TEXT,
+  dataset_seen INTEGER NOT NULL DEFAULT 0,
+  notebook_seen INTEGER NOT NULL DEFAULT 0,
+  polls INTEGER NOT NULL DEFAULT 0,
+  poll_errors INTEGER NOT NULL DEFAULT 0,
+  error TEXT,
+  result_json TEXT,
+  cleanup_json TEXT,
+  created_at TEXT NOT NULL,
+  submitted_at TEXT,
+  started_at TEXT,
+  finished_at TEXT,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX idx_voice_runs_content ON voice_runs(content_id, created_at);
+CREATE INDEX idx_voice_runs_status ON voice_runs(status);
+`,
+  },
 ];

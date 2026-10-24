@@ -9,7 +9,7 @@ import { newId, nowIso, parseJson } from '../core/util.js';
 import { createKaggleClient } from './kaggle.js';
 
 export const ACCOUNT_SLOTS = Object.freeze({ 1: 'kaggle_api_token', 2: 'kaggle_api_token_2', 3: 'kaggle_api_token_3' });
-export const ROLES = Object.freeze(['render', 'transcribe', 'clips']);
+export const ROLES = Object.freeze(['render', 'transcribe', 'clips', 'voice']);
 // Kept back from the weekly budget, so a run that starts near the limit can still finish.
 const RESERVE_MINUTES = 30;
 // The remembered Kaggle username of each slot's token (settings table). Cleared by a restore: secrets never travel with backups.

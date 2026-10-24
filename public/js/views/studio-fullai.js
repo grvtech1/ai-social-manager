@@ -1,0 +1,162 @@
+// Studio → "Poori AI video": voice engine picker, AI clips option, status steps.
+// Mounted as a tab panel in Studio for scripted items alongside AI Edit.
+// CSP: no inline styles, no inline handlers. html`` escapes all data; raw() never wraps data.
+import { api, act, html, remount, mount, toast } from '../lib.js';
+
+const POLL_MS = 15000;
+
+const STATUS_BADGE = {
+  done: 'good',
+  running: 'busy',
+  failed: 'danger',
+  pending: '',
+};
+
+function stepBadge(status) {
+  return `<span class="badge ${STATUS_BADGE[status] ?? ''}">${status}</span>`;
+}
+
+function engineCard(e, chosen, onChoose) {
+  const checked = chosen === e.id;
+  const id = `fullai-engine-${e.id}`;
+  const ownBadge = e.ownVoice ? html`<span class="badge good">aapki awaaz</span> ` : '';
+  const costText = e.estimate.credits != null
+    ? `~${e.estimate.credits} credits`
+    : 'free';
+  const timeText = e.estimate.minutes > 0 ? `~${e.estimate.minutes} min` : 'instant';
+  const missingHtml = e.missing.length
+    ? html`<ul class="fullai-missing">${e.missing.map((m) => html`<li>${m}</li>`)}</ul>`
+    : '';
+  return html`
+    <label class="fullai-engine-card ${checked ? 'selected' : ''} ${e.ready ? '' : 'not-ready'}">
+      <input type="radio" name="fullai-voice" value="${e.id}" ${checked ? 'checked' : ''} ${e.ready ? '' : 'disabled'}>
+      <span class="fullai-engine-name">${e.label}</span>
+      ${ownBadge}<span class="fullai-engine-meta">${costText} · ${timeText}</span>
+      ${missingHtml}
+    </label>`;
+}
+
+function stepsHtml(steps) {
+  return html`
+    <ol class="fullai-steps">
+      ${steps.map((s) => html`
+        <li class="fullai-step fullai-step--${s.status}">
+          ${stepBadge(s.status)} <span>${s.label}</span>
+          ${s.error ? html`<span class="fullai-step-error small">${s.error}</span>` : ''}
+        </li>`)}
+    </ol>`;
+}
+
+export function mountFullAi(body, item, refresh, stillShown = () => true) {
+  const id = item.id;
+  let pollTimer = null;
+
+  function stopPolling() {
+    if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
+  }
+
+  function scheduleNextPoll(render) {
+    stopPolling();
+    pollTimer = setTimeout(() => {
+      if (!stillShown()) { stopPolling(); return; }
+      render();
+    }, POLL_MS);
+  }
+
+  async function render() {
+    let data;
+    try {
+      data = await api('GET', `/api/content/${id}/full-ai`);
+    } catch (err) {
+      if (stillShown()) mount(body, html`<div class="alert danger"><span>Poori AI video data nahi aayi: ${err.message}</span></div>`);
+      return;
+    }
+    if (!stillShown()) return;
+
+    const { engines, aiClipEngines, elevenlabsCredits, kaggleMeter, humanOnly, status } = data;
+    const running = status.steps.some((s) => s.status === 'running');
+    const anyFailed = status.steps.some((s) => s.status === 'failed');
+    const started = status.steps.some((s) => s.status !== 'pending' && s.id !== 'script');
+
+    // Determine a ready engine (first ready one, default to kokoro which needs nothing)
+    const defaultEngine = engines.find((e) => e.ready)?.id ?? 'kokoro';
+    const formId = `fullai-form-${id}`;
+
+    remount(body, html`
+      <div class="fullai-panel">
+        <p class="fullai-lead">Poori AI video: script se seedha video — awaaz choose karo, AI clips optional, baaki sab automatic.</p>
+
+        ${humanOnly ? html`<div class="alert warn fullai-humanonly-warn" role="alert"><strong>Human-only mode ON hai:</strong> QC ek AI-awaaz video ko rok dega jab tak aap Setup → Publishing mein Human-only band nahi karte.</div>` : ''}
+
+        <section class="fullai-section" aria-labelledby="fullai-voice-heading">
+          <h3 id="fullai-voice-heading">Awaaz chuniye</h3>
+          <div class="fullai-engines" id="${formId}-engines" role="radiogroup" aria-label="Awaaz engine">
+            ${engines.map((e) => engineCard(e, defaultEngine)).join('')}
+          </div>
+          ${elevenlabsCredits ? html`<p class="small fullai-credits-row">ElevenLabs credits baaki: <strong>${elevenlabsCredits.left}</strong> / ${elevenlabsCredits.limit}${elevenlabsCredits.resetsAt ? ` · reset: ${new Date(elevenlabsCredits.resetsAt).toLocaleDateString('en-IN')}` : ''}</p>` : ''}
+        </section>
+
+        <section class="fullai-section" aria-labelledby="fullai-clips-heading">
+          <h3 id="fullai-clips-heading">AI clips (optional)</h3>
+          <div class="fullai-clips-row" role="radiogroup" aria-label="AI clips engine">
+            <label class="fullai-clips-option">
+              <input type="radio" name="fullai-clips" value="none" checked> Koi AI clips nahi
+            </label>
+            ${aiClipEngines.map((e) => html`
+              <label class="fullai-clips-option">
+                <input type="radio" name="fullai-clips" value="${e.id}"> ${e.label}
+                ${e.note ? html`<span class="fullai-clips-note small">${e.note}</span>` : ''}
+              </label>`)}
+          </div>
+          <p class="small muted">Kaggle GPU meter: <strong>${kaggleMeter.minutesUsed ?? 0}</strong> / ${kaggleMeter.budgetMinutes ?? 30} min this week${kaggleMeter.owner ? ` (${kaggleMeter.owner})` : ''}.</p>
+        </section>
+
+        ${started ? html`
+          <section class="fullai-section fullai-status-section" aria-labelledby="fullai-status-heading">
+            <h3 id="fullai-status-heading">Steps</h3>
+            ${stepsHtml(status.steps)}
+          </section>` : ''}
+
+        <div class="fullai-actions">
+          <button class="btn primary fullai-start-btn" type="button" data-start
+            ${running ? 'disabled' : ''}>
+            ${running
+              ? html`<span class="spin" aria-hidden="true"></span> Chal raha hai…`
+              : started ? 'Dobara shuru karo' : 'Shuru karo'}
+          </button>
+          ${running ? html`<span class="small muted">Automatically updates every 15 s.</span>` : ''}
+          ${anyFailed ? html`<span class="badge danger small">Kuch fail hua — ek step check karo</span>` : ''}
+        </div>
+      </div>`);
+
+    // Wire the start button.
+    body.querySelector('[data-start]')?.addEventListener('click', (ev) => {
+      const btn = ev.currentTarget;
+      act(btn, async () => {
+        const voiceEngine = body.querySelector('input[name="fullai-voice"]:checked')?.value ?? defaultEngine;
+        const clipsRaw = body.querySelector('input[name="fullai-clips"]:checked')?.value ?? 'none';
+        const aiClipsEngine = clipsRaw === 'none' ? null : clipsRaw;
+        await api('POST', `/api/content/${id}/full-ai`, {
+          voice: { engine: voiceEngine },
+          aiClips: { engine: aiClipsEngine },
+        });
+        toast('Poori AI video shuru ho gaya!');
+        render();
+      });
+    });
+
+    // Poll while running.
+    if (running) {
+      scheduleNextPoll(render);
+    } else {
+      stopPolling();
+    }
+  }
+
+  render().catch((err) => {
+    if (stillShown()) mount(body, html`<div class="alert danger"><span>Panel load nahi hua: ${err.message}</span></div>`);
+  });
+
+  // Cleanup: stop polling when the panel is replaced.
+  return stopPolling;
+}
