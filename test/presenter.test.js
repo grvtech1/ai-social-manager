@@ -336,7 +336,8 @@ test('renders split-screen videos for real: photo + stock clip, and a camera cli
   assert.equal(cut.shot, 'cutaway');
   const faceArea = await lumaAt(r2.video_path, (cut.start + cut.end) / 2, 20, 1100);
   const faceAreaOnCard = await lumaAt(r2.video_path, point.start + 0.5, 20, 1100);
-  assert.ok(faceAreaOnCard - faceArea > 25, `the cutaway fills the screen (face area ${faceArea.toFixed(0)} vs ${faceAreaOnCard.toFixed(0)} under a card)`);
+  // Light card styles (24 Oct): the cutaway's slide is a clear change from the clip there, brighter or darker.
+  assert.ok(Math.abs(faceAreaOnCard - faceArea) > 25, `the cutaway fills the screen (face area ${faceArea.toFixed(0)} vs ${faceAreaOnCard.toFixed(0)} under a card)`);
   assert.ok(t2.sfx >= 2, `a whoosh as each card or cutaway comes in (${t2.sfx})`);
   // The AI clip plays full screen with its "AI-generated" tag (darker than the clip around it).
   const ai2 = t2.scenes[3];

@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ffmpeg, probe } from './ffmpeg.js';
-import { FACE_FEATHER, svgToPng } from './slides.js';
+import { escXml, FACE_FEATHER, svgToPng } from './slides.js';
 import { lookFilter, measureLook } from './look.js';
 import { bounceForRender, MAX_BOUNCE_S } from './bounce.js';
 import { styleOfSettings } from './card-style.js';
@@ -26,7 +26,7 @@ const hex = (c) => `0x${c.slice(1)}`;
 export function labelTagPng(dir, settings, label, name) {
   const style = styleOfSettings(settings);
   const w = Math.round(label.length * 17 + 64);
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="60"><rect width="${w}" height="60" rx="30" fill="${style.ink}" fill-opacity="0.72"/><text x="${w / 2}" y="40" font-family="Inter" font-size="28" font-weight="700" fill="#ffffff" text-anchor="middle">${label}</text></svg>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="60"><rect width="${w}" height="60" rx="30" fill="${style.ink}" fill-opacity="0.72"/><text x="${w / 2}" y="40" font-family="Inter" font-size="28" font-weight="700" fill="#ffffff" text-anchor="middle">${escXml(label)}</text></svg>`;
   const file = path.join(dir, name);
   fs.writeFileSync(file, svgToPng(svg));
   return { file, w, h: 60 };

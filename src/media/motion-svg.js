@@ -58,8 +58,8 @@ export function wrapWords(text, maxW, size, weight = 800, maxLines = 3) {
  * (re-rasterised every 0.25 s in motion-cards.js). `seed` lets Neo-Pop rotate through its four
  * papers across scenes of a video — pass the card's index; Blue and Pink ignore it.
  */
-export function backgroundSvg(style, W, H, t, seed = 0) {
-  return style.backdrop(W, H, t, seed);
+export function backgroundSvg(style, W, H, t, seed = 0, opts = {}) {
+  return style.backdrop(W, H, t, seed, opts);
 }
 
 /** The gradients the cards use (timeline fill, agent, coloured glows): all from the style kit. */
@@ -159,21 +159,40 @@ export function bigSvg(card, a, t, notes) {
  * The rules as listed: each row is a white panel; a banned rule has a danger-coloured disc with an
  * animated cross; a missing one has an AMBER dashed border and a '?' mark; its AMBER tag shakes in.
  */
+/**
+ * Where the rules card's parts go (its drawing and Blue's band use the same numbers). Rows grow to fill most of the
+ * card, so two rules read as boldly as five read tidily; never taller than the card allows.
+ */
+function rulesLayout(card) {
+  const { area, u, spec } = card;
+  const titleSize = 64 * u;
+  const gap = 20 * u;
+  const n = spec.items.length;
+  const fits = (area.h - titleSize - 40 * u) / n - gap;
+  const fill = (area.h * 0.8 - titleSize - 34 * u) / n - gap;
+  const rowH = Math.min(fits, clamp(fill, 104 * u, 150 * u));
+  const totalH = titleSize + 34 * u + n * (rowH + gap) - gap;
+  const top = area.y + Math.max(0, (area.h - totalH) / 2);
+  return { titleSize, gap, rowH, top, titleBottom: top + titleSize * 1.25 };
+}
+
+/** How far down a card's heading on the backdrop reaches (0: it has none): Blue's band must reach past it. */
+export function headBottomOf(card) {
+  if (card.spec.type === 'rules') return rulesLayout(card).titleBottom;
+  if (card.spec.type === 'access') return card.area.y + 64 * card.u * 1.25;
+  return 0;
+}
+
 export function rulesSvg(card, a, t, notes) {
   const { area, u, style, spec } = card;
-  const titleSize = 56 * u;
-  const gap = 18 * u;
-  const itemCount = spec.items.length;
-  const rowH = Math.min(104 * u, (area.h - titleSize - 40 * u) / itemCount - gap);
-  const font = Math.max(44 * u, Math.min(56 * u, rowH * 0.54));
-  const disc = Math.min(72 * u, rowH * 0.7);
-  const pad = 28 * u;
-  const totalH = titleSize + 30 * u + itemCount * (rowH + gap) - gap;
-  const top = area.y + Math.max(0, (area.h - totalH) / 2);
+  const { titleSize, gap, rowH, top } = rulesLayout(card);
+  const font = Math.max(44 * u, Math.min(68 * u, rowH * 0.54));
+  const disc = Math.min(84 * u, rowH * 0.7);
+  const pad = 30 * u;
 
-  // Title sits in the upper band area, on the backdrop.
+  // Title on the backdrop (Blue's band reaches past it: headBottomOf).
   let out = group(
-    withHeadingFilter(style, svgText(area.x, top + titleSize, spec.title.toUpperCase(), { size: titleSize, fill: style.onBackdrop, spacing: 6 * u })),
+    withHeadingFilter(style, svgText(area.x, top + titleSize, spec.title.toUpperCase(), { size: titleSize, fill: style.onBackdrop, spacing: 4 * u })),
     { opacity: prog(t, 0, 0.3) },
   );
 
@@ -182,10 +201,10 @@ export function rulesSvg(card, a, t, notes) {
   let stickers = '';
   spec.items.forEach((it, i) => {
     const ia = a.items[i];
-    const y = top + titleSize + 30 * u + i * (rowH + gap);
+    const y = top + titleSize + 34 * u + i * (rowH + gap);
     const k = prog(t, ia.at, 0.45);
     if (k <= 0) return;
-    const tag = it.tag ? fitSize(it.tag.toUpperCase(), area.w * 0.6 - 36 * u, 34 * u, 24 * u, 800) : null;
+    const tag = it.tag ? fitSize(it.tag.toUpperCase(), area.w * 0.6 - 36 * u, clamp(font * 0.6, 30 * u, 40 * u), 24 * u, 800) : null;
     const tagW = tag ? measure(it.tag.toUpperCase(), tag.size, 800) + 36 * u : 0;
     const textW = area.w - pad * 2 - disc - 22 * u;
     const fit = fitSize(it.text, textW, font, Math.min(24 * u, font), 800);
@@ -205,8 +224,8 @@ export function rulesSvg(card, a, t, notes) {
     } else {
       // Banned item: danger-coloured disc with an animated white cross.
       row += `<circle cx="${n2(ix)}" cy="${n2(iy)}" r="${n2(disc / 2)}" fill="${style.danger}"/>`
-        + strokeTo(ix - disc * 0.2, iy - disc * 0.2, ix + disc * 0.2, iy + disc * 0.2, clamp(draw * 2), '#ffffff', 5 * u)
-        + strokeTo(ix + disc * 0.2, iy - disc * 0.2, ix - disc * 0.2, iy + disc * 0.2, clamp(draw * 2 - 1), '#ffffff', 5 * u);
+        + strokeTo(ix - disc * 0.2, iy - disc * 0.2, ix + disc * 0.2, iy + disc * 0.2, clamp(draw * 2), '#ffffff', disc * 0.075)
+        + strokeTo(ix + disc * 0.2, iy - disc * 0.2, ix - disc * 0.2, iy + disc * 0.2, clamp(draw * 2 - 1), '#ffffff', disc * 0.075);
     }
     row += svgText(area.x + pad + disc + 22 * u, iy + fit.size * 0.35, it.text, { size: fit.size, fill: style.ink });
 
@@ -352,25 +371,27 @@ const TILE_SPOTS = {
  */
 export function accessSvg(card, a, t, notes) {
   const { area, u, style, spec } = card;
-  const titleSize = 56 * u;
+  const titleSize = 64 * u;
   const title = fitSize(spec.title.toUpperCase(), area.w, titleSize, 16 * u, 800);
   if (!title.fits) notes.add('the access title is too long');
 
-  // Title in the band area on the backdrop.
+  // Title at the top, on the backdrop (Blue's band reaches past it: headBottomOf).
   let out = group(
-    withHeadingFilter(style, svgText(area.x + area.w / 2, area.y + title.size, spec.title.toUpperCase(), { size: title.size, fill: style.onBackdrop, anchor: 'middle', spacing: 5 * u })),
+    withHeadingFilter(style, svgText(area.x + area.w / 2, area.y + title.size, spec.title.toUpperCase(), { size: title.size, fill: style.onBackdrop, anchor: 'middle', spacing: 4 * u })),
     { opacity: prog(t, 0, 0.3) },
   );
 
-  const warnH = spec.warn ? 80 * u : 0;
+  const warnH = spec.warn ? 90 * u : 0;
   const cx = area.x + area.w / 2;
-  const room = area.h - title.size - 30 * u - (spec.warn ? 80 * u : 0);
-  const fitK = Math.min(1, room / (2 * 200 * u + 60 * u));
-  const tileW = 280 * u * fitK;
-  const tileH = 200 * u * fitK;
+  const room = area.h - title.size - 30 * u - warnH;
+  // Up to three things get bigger tiles (and a bigger agent): the card is as bold as it has room for.
+  const few = spec.items.length <= 3;
+  const fitK = Math.min(1, room / (2 * (few ? 230 : 200) * u + 60 * u));
+  const tileW = (few ? 320 : 280) * u * fitK;
+  const tileH = (few ? 230 : 200) * u * fitK;
   const hw = Math.min(area.w / 2 - tileW / 2, 340 * u);
-  const hh = Math.min((area.h - title.size - 30 * u - warnH) / 2 - tileH / 2, 240 * u);
-  const agent = 180 * u * fitK;
+  const hh = Math.min(room / 2 - tileH / 2, 250 * u);
+  const agent = (few ? 200 : 180) * u * fitK;
   const spots = TILE_SPOTS[spec.items.length] ?? TILE_SPOTS[6];
   // The layout's own box is centred (one tile under the agent and two above it is not symmetric about the agent).
   const fys = [0, ...spots.map(([, fy]) => fy)];
@@ -387,7 +408,7 @@ export function accessSvg(card, a, t, notes) {
     const k = prog(t, ia.at, 0.45);
     if (k <= 0) return;
     const hot = ia.hotAt !== null && t >= ia.hotAt;
-    const label = fitSize(it.label, tileW - 24 * u, 44 * u, 28 * u, 800);
+    const label = fitSize(it.label, tileW - 24 * u, (few ? 48 : 44) * u * fitK, 28 * u, 800);
     if (!label.fits) notes.add(`"${it.label}" is too long for its tile`);
 
     // Hot tiles: danger fill with white text; normal tiles: white panel with accent icon.
@@ -396,10 +417,10 @@ export function accessSvg(card, a, t, notes) {
         + style.panelSvg({ x: x - tileW / 2, y: y - tileH / 2, w: tileW, h: tileH, r: 26, u, fill: style.danger })
       : style.panelSvg({ x: x - tileW / 2, y: y - tileH / 2, w: tileW, h: tileH, r: 26, u });
 
-    const iconSize = Math.min(56 * u, tileH * 0.28);
+    const iconSize = Math.min(72 * u, tileH * 0.3);
     const tile = tileBg
-      + icon(it.icon, x - iconSize / 2, y - tileH / 2 + tileH * 0.14, iconSize, hot ? '#ffffff' : style.accent, 2)
-      + svgText(x, y + tileH / 2 - 26 * u, it.label, { size: label.size, fill: hot ? '#ffffff' : style.ink, anchor: 'middle' });
+      + icon(it.icon, x - iconSize / 2, y - tileH / 2 + tileH * 0.14, iconSize, hot ? '#ffffff' : style.accent, 2.4)
+      + svgText(x, y + tileH / 2 - tileH * 0.13, it.label, { size: label.size, fill: hot ? '#ffffff' : style.ink, anchor: 'middle' });
 
     out += group(tile, { opacity: clamp(k * 2), scale: lerp(0.5, 1, easeBack(k)) * bump(t, ia.hotAt), cx: x, cy: y });
   });
@@ -407,7 +428,7 @@ export function accessSvg(card, a, t, notes) {
   // The agent: accent gradient square, pulsing gently; 'AI' in white over the gradient.
   const ka = prog(t, 0, 0.5);
   const pulse = 1 + 0.03 * Math.sin(t * 3);
-  const aiSize = Math.max(56 * u, agent * 0.32);
+  const aiSize = Math.max(56 * u * fitK, agent * 0.34);
   out += group(
     `<circle cx="${n2(cx)}" cy="${n2(cy)}" r="${n2(agent * 0.95)}" fill="url(#glowP)"/>`
     + `<rect x="${n2(cx - agent / 2)}" y="${n2(cy - agent / 2)}" width="${n2(agent)}" height="${n2(agent)}" rx="${n2(40 * u)}" fill="url(#agent)"/>`
@@ -418,15 +439,15 @@ export function accessSvg(card, a, t, notes) {
   if (spec.warn && a.warnAt !== null) {
     const kw = prog(t, a.warnAt, 0.45);
     if (kw > 0) {
-      const wSize = 34 * u;
-      const fit = fitSize(spec.warn.text, area.w - 120 * u, wSize, 20 * u, 800);
-      const w = measure(spec.warn.text, fit.size, 800) + 100 * u;
+      const wSize = 40 * u;
+      const fit = fitSize(spec.warn.text, area.w - 130 * u, wSize, 22 * u, 800);
+      const w = measure(spec.warn.text, fit.size, 800) + 112 * u;
       const wy = area.y + area.h - warnH / 2;
       out += group(
-        `<rect x="${n2(cx - w / 2 - 30 * u)}" y="${n2(wy - 40 * u)}" width="${n2(w + 60 * u)}" height="${n2(80 * u)}" fill="url(#glowR)"/>`
-        + `<rect x="${n2(cx - w / 2)}" y="${n2(wy - 30 * u)}" width="${n2(w)}" height="${n2(60 * u)}" rx="${n2(30 * u)}" fill="${style.danger}"/>`
-        + icon('triangle-alert', cx - w / 2 + 22 * u, wy - 16 * u, 32 * u, '#ffffff', 2.4)
-        + svgText(cx - w / 2 + 70 * u, wy + fit.size * 0.36, spec.warn.text, { size: fit.size, fill: '#ffffff' }),
+        `<rect x="${n2(cx - w / 2 - 30 * u)}" y="${n2(wy - 45 * u)}" width="${n2(w + 60 * u)}" height="${n2(90 * u)}" fill="url(#glowR)"/>`
+        + `<rect x="${n2(cx - w / 2)}" y="${n2(wy - 34 * u)}" width="${n2(w)}" height="${n2(68 * u)}" rx="${n2(34 * u)}" fill="${style.danger}"/>`
+        + icon('triangle-alert', cx - w / 2 + 24 * u, wy - 19 * u, 38 * u, '#ffffff', 2.4)
+        + svgText(cx - w / 2 + 78 * u, wy + fit.size * 0.36, spec.warn.text, { size: fit.size, fill: '#ffffff' }),
         { opacity: kw, scale: lerp(0.5, 1, easeBack(kw)), cx, cy: wy },
       );
     }
@@ -508,9 +529,10 @@ export function endSvg(card, a, t, notes) {
   const { area, u, style, spec, sources } = card;
   const cx = area.x + area.w / 2;
   const plain = spec.question.replace(/\*/g, '');
-  let size = 84 * u;
+  // The question is the card's one job: as big as it fits (96 at most), the ask a big pill under it.
+  let size = 96 * u;
   let lines = wrapWords(plain, area.w * 0.95, size, 800, 3);
-  const tall = (ls, sz) => ls.length * sz * 1.14 + (spec.cta ? 124 * u : 0) + (sources ? 100 * u : 0) > area.h;
+  const tall = (ls, sz) => ls.length * sz * 1.14 + (spec.cta ? 150 * u : 0) + (sources ? 100 * u : 0) > area.h;
   while ((lines.some((l) => measure(l, size, 800) > area.w * 0.95) || tall(lines, size)) && size > 40 * u) {
     size -= 4 * u;
     lines = wrapWords(plain, area.w * 0.95, size, 800, 3);
@@ -520,13 +542,14 @@ export function endSvg(card, a, t, notes) {
 
   const emph = new Set([...spec.question.matchAll(/\*([^*]+)\*/g)].flatMap((m) => m[1].toLowerCase().split(/\s+/)));
   const lineH = size * 1.14;
-  const ctaSize = 44 * u;
+  const ctaSize = 52 * u;
+  const ctaH = ctaSize + 40 * u;
   const questionH = lines.length * lineH;
-  const blockH = questionH + (spec.cta ? 44 * u + ctaSize + 36 * u : 0);
+  const blockH = questionH + (spec.cta ? 52 * u + ctaH : 0);
   let y = area.y + Math.max(0, (area.h - blockH) * 0.42);
 
   // Question on a white panel.
-  const panelPad = 24 * u;
+  const panelPad = 34 * u;
   const panelX = area.x + area.w * 0.03;
   const panelW = area.w * 0.94;
   const panelY = y - panelPad;
@@ -544,12 +567,12 @@ export function endSvg(card, a, t, notes) {
 
   if (spec.cta) {
     const fit = fitSize(spec.cta, area.w * 0.8, ctaSize, 24 * u, 800);
-    const w = measure(spec.cta, fit.size, 800) + 72 * u;
-    const ctaCy = y + 44 * u + (ctaSize + 36 * u) / 2;
+    const w = measure(spec.cta, fit.size, 800) + 80 * u;
+    const ctaCy = y + 52 * u + ctaH / 2;
     const pulse = bump(t, a.at + 0.9, 0.5) * (1 + 0.025 * Math.sin(t * 5));
     out += group(
       `<rect x="${n2(cx - w * 0.6)}" y="${n2(ctaCy - ctaSize * 1.1)}" width="${n2(w * 1.2)}" height="${n2(ctaSize * 2.2)}" fill="url(#glowP)"/>`
-      + `<rect x="${n2(cx - w / 2)}" y="${n2(ctaCy - (ctaSize + 36 * u) / 2)}" width="${n2(w)}" height="${n2(ctaSize + 36 * u)}" rx="${n2((ctaSize + 36 * u) / 2)}" fill="${style.accent}"/>`
+      + `<rect x="${n2(cx - w / 2)}" y="${n2(ctaCy - ctaH / 2)}" width="${n2(w)}" height="${n2(ctaH)}" rx="${n2(ctaH / 2)}" fill="${style.accent}"/>`
       + svgText(cx, ctaCy + fit.size * 0.36, spec.cta, { size: fit.size, fill: '#ffffff', anchor: 'middle' }),
       { opacity: prog(t, a.at + 0.3, 0.4), scale: pulse, cx, cy: ctaCy },
     );

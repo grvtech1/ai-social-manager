@@ -83,6 +83,15 @@ test("Blue: a white heading laid out below the usual band still has blue under i
   assert.ok(bandOf(svg) > lastBaseline + 20, `the band ends at ${bandOf(svg)}, the heading's last line at ${lastBaseline}`);
 });
 
+test('a control character in a script line is dropped from the drawing (resvg refuses an SVG with one: the render failed)', async () => {
+  const { svgToPngAsync } = await import('../src/media/slides.js');
+  const visual = { type: 'bullets', heading: 'Teen \u0001kaam', items: ['Login\u0008 mat karna', 'Card\u000B details', 'Har￿ step'] };
+  const { svg } = sceneSvg({ visual, settings: styled('neo'), sourceLine: 'Source:\u001F blog' });
+  assert.ok(!/[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿]/.test(svg), 'no XML-illegal character left');
+  assert.ok(Buffer.isBuffer(await svgToPngAsync(svg)), 'it draws');
+  assert.equal(cardStyle('constructor').id, 'blue', 'an id that is an object member falls back to Blue');
+});
+
 test('the source chip: its SOURCE label fits inside the coloured cap, letter spacing counted (motion and page chips)', () => {
   for (const id of CARD_STYLE_IDS) {
     const style = cardStyle(id);

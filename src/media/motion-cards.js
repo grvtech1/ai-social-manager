@@ -9,7 +9,7 @@ import { wordClock } from './page-text.js';
 import { draw, over } from './page-pixels.js';
 import { encodeFrames, FPS } from './frame-encode.js';
 import { locateFfmpeg, runBinary } from './ffmpeg.js';
-import { accessSvg, backgroundSvg, bigSvg, chipSvgMotion, defsSvg, endSvg, quoteSvg, rulesSvg, timelineSvg } from './motion-svg.js';
+import { accessSvg, backgroundSvg, bigSvg, chipSvgMotion, defsSvg, endSvg, headBottomOf, quoteSvg, rulesSvg, timelineSvg } from './motion-svg.js';
 import { styleDefs } from './card-style.js';
 import { AppError } from '../core/errors.js';
 
@@ -111,6 +111,9 @@ export function createMotionCard({ spec, sceneWords = null, duration, frame, sty
   const u = clamp(area.w / 940, 0.5, 1.25);
   const times = motionTimes({ spec, sceneWords, duration });
   const card = { area, u, style, spec, sources };
+  // A heading on the backdrop (rules, access) keeps Blue's band under it wherever the layout puts it.
+  const head = headBottomOf(card);
+  const bandTo = head ? head + 44 * sf : 0;
   const noteSet = new Set();
   // The card over the background (the background is most of the drawing: it moves every 0.25 s).
   const svgAt = (t) => {
@@ -121,7 +124,7 @@ export function createMotionCard({ spec, sceneWords = null, duration, frame, sty
   let behind = { step: null, rgba: null };
   const backgroundAt = (t) => {
     const step = Math.round(t * 4);
-    if (behind.step !== step) behind = { step, rgba: draw(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">${backgroundSvg(style, W, H, step / 4, cardSeed)}</svg>`).rgba };
+    if (behind.step !== step) behind = { step, rgba: draw(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">${backgroundSvg(style, W, H, step / 4, cardSeed, { bandTo })}</svg>`).rgba };
     return behind.rgba;
   };
   const frameAt = (t) => {

@@ -44,9 +44,14 @@ const blue = {
     const dot = Math.max(18, Math.round(36 * (W / 1080)));
     const cx = W * (0.92 + 0.02 * Math.sin(t * 0.25));
     const cy = H * (0.06 + 0.015 * Math.cos(t * 0.21));
+    // The paper is not left flat: a faint blue dot grid, and a soft shadow under the band's edge.
     return `<defs><linearGradient id="cs-bl" x1="0" y1="0" x2="0.4" y2="1"><stop offset="0" stop-color="${B1}"/><stop offset="1" stop-color="${B2}"/></linearGradient>`
-      + `<pattern id="cs-dots" width="${dot}" height="${dot}" patternUnits="userSpaceOnUse"><circle cx="${n(dot / 9)}" cy="${n(dot / 9)}" r="${n(dot / 12)}" fill="#FFFFFF" opacity="0.13"/></pattern></defs>`
-      + `<rect width="${W}" height="${H}" fill="${this.paper}"/><rect width="${W}" height="${bh}" fill="url(#cs-bl)"/><rect width="${W}" height="${bh}" fill="url(#cs-dots)"/>`
+      + `<pattern id="cs-dots" width="${dot}" height="${dot}" patternUnits="userSpaceOnUse"><circle cx="${n(dot / 9)}" cy="${n(dot / 9)}" r="${n(dot / 12)}" fill="#FFFFFF" opacity="0.13"/></pattern>`
+      + `<pattern id="cs-pdots" width="${dot}" height="${dot}" patternUnits="userSpaceOnUse"><circle cx="${n(dot / 2)}" cy="${n(dot / 2)}" r="${n(dot / 14)}" fill="${B1}" opacity="0.16"/></pattern>`
+      + `<linearGradient id="cs-bs" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${B2}" stop-opacity="0.16"/><stop offset="1" stop-color="${B2}" stop-opacity="0"/></linearGradient></defs>`
+      + `<rect width="${W}" height="${H}" fill="${this.paper}"/><rect y="${bh}" width="${W}" height="${H - bh}" fill="url(#cs-pdots)"/>`
+      + `<rect y="${bh}" width="${W}" height="${n(H * 0.035)}" fill="url(#cs-bs)"/>`
+      + `<rect width="${W}" height="${bh}" fill="url(#cs-bl)"/><rect width="${W}" height="${bh}" fill="url(#cs-dots)"/>`
       + `<circle cx="${n(cx)}" cy="${n(cy)}" r="${n(W * 0.26)}" fill="#FFFFFF" opacity="0.08"/>`;
   },
   panelSvg({ x, y, w, h, r = 40, u = 1, fill = this.panel }) {
@@ -117,8 +122,11 @@ const neo = {
   paperFor(seed = 0) {
     return NEO_PAPERS[Math.abs(Math.trunc(seed)) % NEO_PAPERS.length];
   },
+  // The card's paper with a faint ink dot grid that drifts slowly (never perfectly still, never flat).
   backdrop(W, H, t = 0, seed = 0) {
-    return `<rect width="${W}" height="${H}" fill="${this.paperFor(seed)}"/>`;
+    const dot = Math.max(16, Math.round(34 * (W / 1080)));
+    return `<defs><pattern id="cs-ndots" width="${dot}" height="${dot}" patternUnits="userSpaceOnUse" patternTransform="translate(${n((t * 6) % dot)} 0)"><circle cx="${n(dot / 2)}" cy="${n(dot / 2)}" r="${n(dot / 13)}" fill="${INK}" opacity="0.09"/></pattern></defs>`
+      + `<rect width="${W}" height="${H}" fill="${this.paperFor(seed)}"/><rect width="${W}" height="${H}" fill="url(#cs-ndots)"/>`;
   },
   // A panel with a chunky black outline and a hard offset shadow: the style's signature.
   panelSvg({ x, y, w, h, r = 36, u = 1, fill = this.panel }) {
@@ -157,7 +165,7 @@ export function tagSvg(style, { x, y, w, h, u = 1 }) {
 }
 
 /** The style object for an id ('blue' when the id is unknown). */
-export const cardStyle = (id) => STYLES[id] ?? STYLES.blue;
+export const cardStyle = (id) => (Object.hasOwn(STYLES, id) ? STYLES[id] : STYLES.blue);
 
 /**
  * Which style a video's cards take: his choice for the video (Studio → AI Edit, `pkg.cardStyle`), else the style his

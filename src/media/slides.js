@@ -20,7 +20,10 @@ const CODE_MIN_SIZE = 24;
 const TERMINAL = { bg: '#0d1117', command: '#e6edf3', output: '#9da7b3', comment: '#8b949e', dots: ['#ff5f56', '#ffbd2e', '#27c93f'] };
 const MAX_PROMPT_STEPS = 6;
 
-const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+// Characters XML does not allow (most control characters, U+FFFE/U+FFFF) are dropped: one in a script line would make
+// resvg refuse the whole drawing, and the render would fail.
+const XML_ILLEGAL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿]/g;
+const esc = (s) => String(s ?? '').replace(XML_ILLEGAL, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 export function layoutFrame(settings) {
   const sa = settings.production.safeArea;
