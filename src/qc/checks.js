@@ -222,7 +222,7 @@ export function contentChecks(pkg, { settings, evidence = [], now = new Date() }
     out.push(check('disclosure.ai', 'Platform', 'AI and sponsorship disclosures', 'pass', 'Your own voice, no AI imagery, no sponsorship: nothing to disclose, both AI labels off.'));
   } else out.push(settings.review?.acceptStandardAiDisclosure && standard
     ? check('disclosure.ai', 'Platform', 'AI and sponsorship disclosures', 'pass', `${disclosureDetail} Accepted by your standing decision (Setup → Publishing).`)
-    : check('disclosure.ai', 'Platform', 'AI and sponsorship disclosures', 'manual', disclosureDetail, 'Confirm both settings are right for this video (edit them in the metadata editor).'));
+    : check('disclosure.ai', 'Platform', 'AI and sponsorship disclosures', 'manual', disclosureDetail, 'Confirm both settings are right for this video (edit them in the metadata editor). To stop seeing this for the standard AI-voice case, turn on "Standing decision: accept the standard AI-voice disclosure (no AI images, no sponsorship) without asking each time" in Setup → Publishing.'));
   return out;
 }
 

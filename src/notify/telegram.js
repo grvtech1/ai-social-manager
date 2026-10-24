@@ -284,7 +284,7 @@ export function createTelegramService({ db, secrets, getSettings, log, client = 
     }
     try {
       const d = contentDetail(db, row.content_id);
-      if (!reviewCaption(d).phoneApprovable) return answer('Some checks need the dashboard — approve on the PC.');
+      if (!reviewCaption(d).phoneApprovable) return answer("Some checks need the dashboard — approve in the app (on the laptop or in the phone's browser).");
       const acknowledged = qc.checks.filter((c) => c.status === 'warn' || c.status === 'manual').map((c) => c.id);
       // Spend every button for this version first, so a crash mid-approval can never leave a
       // live Reject button on an approved video. If approval fails, /queue sends fresh ones.

@@ -5,6 +5,36 @@ The picture tour of the app is in the [README](README.md).
 
 ---
 
+## 24 Oct: "I like it — publish anyway" (wave F): a red check about taste no longer blocks a video he likes
+
+Why: QC blocked approval on any red check. Some of them are rules of thumb that can be wrong: his best show-first hook
+was flagged by an older hook rule. So a video he liked had to be changed to please a check, or posted outside the app
+(no AI label, captions, Comment → DM or numbers).
+
+**Added**
+- **Publish anyway, for taste checks only.**
+  - On a red check, Studio → Quality checks offers **"I like it — publish anyway"**, with one line of why (3–300
+    characters).
+  - It covers 10 checks: hook opens the video, takeaway, one CTA, series length, captions fit, on-screen text fits,
+    clipping, finished-sound loudness, a white band beside a page, and script lines missing from the video.
+  - Every other red check must be fixed: privacy, rights, sources and claims, fake experience, the promised demo (a
+    claimed live test with no recording of it), the AI label, placeholders, platform limits and a broken file. A report
+    marked failed with no failing check blocks too. Any check added later also starts out blocked (`src/qc/override.js`).
+  - An override covers that exact finding: the same check failing another way later (more missing lines) asks again.
+  - The reason needs 3 letters or digits. It is kept in the approval, in the app's database and its backups, and never
+    goes to any AI, the learning ledger, Telegram, cloud renders or the logs. The audit log keeps which checks were
+    overridden and from which device (laptop or phone).
+  - The approve, export, publish and review gates all honour it. Auto mode and the Telegram one-tap approve never do.
+  - Each check shows how many times he has overridden it, so a rule he keeps overriding can be loosened.
+
+**Changed**
+- Telegram says "approve in the app (on the laptop or in the phone's browser)", not "on the PC": the phone's
+  browser approves too.
+- QC `disclosure.ai`, when it asks: its fix names the standing decision in Setup → Publishing that stops it asking
+  in the standard case (AI voice only).
+
+---
+
 ## 24 Oct: Usability (wave E): AI Edit comes first and says where it stands, dark mode, a "More" menu, Home shows what waits for him
 
 Why: the reviews of 24 Oct found three problems (AI-PopUp-review 133–135):

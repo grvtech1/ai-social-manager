@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { paths } from '../config.js';
 import { activeApproval, getItem, getVersion, latestQc, verifyIntegrity } from '../content/store.js';
+import { qcCleared } from '../qc/override.js';
 import { conflict } from '../core/errors.js';
 import { formatLocal, localDate, newId, nowIso, parseJson, slugify } from '../core/util.js';
 import { writeCarousel } from '../media/carousel.js';
@@ -98,8 +99,9 @@ export async function exportPackage({ db, settings, contentId, actor = 'owner', 
     throw conflict('The approved content no longer matches what was reviewed', 'Review the current version again.');
   }
   const qc = latestQc(db, approval.version_id);
-  const acknowledged = new Set(parseJson(approval.acknowledged_json, []));
-  if (!qc || qc.render_id !== render.id || qc.result === 'fail' || qc.checks.some(c => ['warn', 'manual'].includes(c.status) && !acknowledged.has(c.id))) {
+  const acknowledged = parseJson(approval.acknowledged_json, []);
+  const overrides = parseJson(approval.overrides_json, []);
+  if (!qc || qc.render_id !== render.id || !qcCleared(qc, { acknowledged, overrides }).ok) {
     throw conflict('Current quality requirements need a new review before export', 'Edit/save a new version, preview it and acknowledge its current quality checks.');
   }
   // The cover goes out exactly as approved: if it was changed after approval, refuse the export the

@@ -881,4 +881,11 @@ ALTER TABLE keyword_dm_rules ADD COLUMN auto_enabled_at TEXT;
     name: 'comment to DM: retain the latest comment-read result per Reel',
     sql: `ALTER TABLE keyword_dm_rules ADD COLUMN last_check_json TEXT NOT NULL DEFAULT '{}';`,
   },
+  {
+    version: 22,
+    name: 'approvals: store per-check override reasons (Wave F QC override)',
+    // Each override is { id, reason }; reasons are stored here only — they never reach any AI,
+    // the learning ledger, cloud bundles or Telegram (see src/qc/override.js and src/learning/ledger.js).
+    sql: `ALTER TABLE approvals ADD COLUMN overrides_json TEXT NOT NULL DEFAULT '[]';`,
+  },
 ];

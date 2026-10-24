@@ -37,6 +37,7 @@ import { parseTranscript } from '../media/transcript.js';
 import { FB_FILE } from '../media/fb-version.js';
 import { takeFramesDir } from '../media/take-frames.js';
 import { syncLedger } from '../learning/ledger.js';
+import { OVERRIDABLE, qcCleared } from '../qc/override.js';
 import { keywordDmView } from '../community/keyword-dm.js';
 import { LINES_ENGINE, undecided } from '../content/story-plan.js';
 
@@ -236,8 +237,23 @@ export function registerContent(router, ctx) {
     const plan = detail.version?.package?.takePlan;
     const aiEditWaitingCount = plan?.engine === LINES_ENGINE ? undecided(plan).length : 0;
     const approval = detail.approvals.find(a => a.decision === 'approved' && !a.revoked_at && a.version_id === detail.item.current_version_id && a.render_id === detail.render?.id);
-    const acknowledged = new Set(approval?.acknowledged ?? []);
-    const reviewRequired = Boolean(detail.item.approved_version_id && (!detail.qc || !approval || detail.qc.render_id !== detail.render?.id || detail.qc.result === 'fail' || detail.qc.checks.some(c => ['warn', 'manual'].includes(c.status) && !acknowledged.has(c.id))));
+    const acknowledged = approval?.acknowledged ?? [];
+    const overrides = approval?.overrides ?? [];
+    const reviewRequired = Boolean(detail.item.approved_version_id && (!detail.qc || !approval || detail.qc.render_id !== detail.render?.id || !qcCleared(detail.qc, { acknowledged, overrides }).ok));
+    // Ids of the current QC's failing checks that he can override with a named reason.
+    const qcOverridable = detail.qc
+      ? detail.qc.checks.filter((c) => c.status === 'fail' && OVERRIDABLE.has(c.id)).map((c) => c.id)
+      : [];
+    // How many past approvals (for this item) overrode each overridable id — shown in the UI as
+    // "You overrode this N times before" so a frequently overridden rule can be loosened later.
+    const overrideCounts = {};
+    if (qcOverridable.length) {
+      for (const a of detail.approvals) {
+        for (const o of (a.overrides ?? [])) {
+          if (qcOverridable.includes(o.id)) overrideCounts[o.id] = (overrideCounts[o.id] ?? 0) + 1;
+        }
+      }
+    }
     const context = { item: detail.item, version: detail.version, render: detail.render, qc: detail.qc, jobs, posts: detail.posts, due, estimate, mode: settings.publishing.mode, recordingNeeded, aiEditWaitingCount, accounts: Object.fromEntries(detail.item.targetPlatforms.map(p => [p, getAccount(db, p)])), ops: getOps(db), worker: ctx.worker?.status(), enabledPlatforms: settings.publishing.platforms, reviewRequired };
     const next = nextStep(context);
     const workflow = productionWorkflow(context);
@@ -245,7 +261,7 @@ export function registerContent(router, ctx) {
     const privacyPending = (detail.render?.assets ?? []).filter((a) => ['screenshot', 'screen_recording', 'page_still'].includes(a.kind) && a.assetId)
       .map((a) => db.get('SELECT id, original_name, path, privacy_checked FROM assets WHERE id = ?', a.assetId)).filter((a) => a && !a.privacy_checked)
       .map((a) => ({ id: a.id, name: a.original_name, url: mediaUrl(paths.data, a.path) }));
-    ok(res, { ...detail, estimate, unfinished, next, workflow, recordingNeeded, reviewRequired, privacyPending, sourceChecks: sourceChecks(db, detail.version?.package), dmOffer: dmOfferOf(db, id) });
+    ok(res, { ...detail, estimate, unfinished, next, workflow, recordingNeeded, reviewRequired, qcOverridable, overrideCounts, privacyPending, sourceChecks: sourceChecks(db, detail.version?.package), dmOffer: dmOfferOf(db, id) });
   });
   router.get('/api/content/:id/jobs', (req, res, { id }) => ok(res, db.all(
     `SELECT j.id, j.type, j.status, j.attempts, j.max_attempts, j.last_error, j.created_at, j.updated_at,
@@ -281,7 +297,12 @@ export function registerContent(router, ctx) {
   };
   router.post('/api/content/:id/approve', async (req, res, { id }) => {
     const b = await readJson(req);
-    const approval = await approve(db, id, { versionId: b.versionId, acknowledged: Array.isArray(b.acknowledged) ? b.acknowledged : [], reviewer: 'owner', note: b.note ? String(b.note).slice(0, 500) : null, minutesSpent: b.minutesSpent });
+    // Overrides are [{id, reason}]; capped at 20 entries (there are only 11 overridable check ids).
+    // Override reasons are his private feedback and must never reach any AI, the learning ledger,
+    // cloud bundles or Telegram — they are stored in overrides_json and read back only by the gates
+    // (export.js, publisher.js) and the UI (studio.js). See src/qc/override.js for the allowlist.
+    const rawOverrides = Array.isArray(b.overrides) ? b.overrides.slice(0, 20) : [];
+    const approval = await approve(db, id, { versionId: b.versionId, acknowledged: Array.isArray(b.acknowledged) ? b.acknowledged : [], overrides: rawOverrides, reviewer: 'owner', device: req.viaPhone ? 'phone' : 'laptop', note: b.note ? String(b.note).slice(0, 500) : null, minutesSpent: b.minutesSpent });
     // Standing decisions: the owner chose not to be asked again for this voice / standard AI label.
     const remember = Array.isArray(b.remember) ? b.remember : [];
     if (remember.length) {

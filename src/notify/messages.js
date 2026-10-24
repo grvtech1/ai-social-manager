@@ -28,7 +28,7 @@ export function reviewCaption(d) {
     `QC: ${qc.result} — ${count('fail')} fail · ${count('warn')} warn · ${count('manual')} manual`,
   ];
   const tail = ['', `YouTube title: ${e(clip(pkg.platforms.youtube.title, 100))}`];
-  const pcNote = ['', `⚠️ ${needs.length} item(s) need the dashboard (links, files or details) — approve on the PC.`];
+  const pcNote = ['', `⚠️ ${needs.length} item(s) need the dashboard (links, files or details) — approve in the app (on the laptop or in the phone's browser).`];
   const listed = needs.length ? ['', 'Approving acknowledges:', ...needs.map((c) => `• <b>${e(c.label)}</b> — ${e(c.detail ?? '')}`)] : [];
   const phoneOk = needs.length <= MAX_PHONE_ITEMS && !needs.some((c) => NEEDS_PC.has(c.id));
   const full = [...head, ...listed, ...tail].join('\n');

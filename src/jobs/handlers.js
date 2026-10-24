@@ -118,7 +118,7 @@ export function checksNeedingHuman(checks, preAcknowledged = []) {
   return checks.filter((c) => c.status === 'warn' || c.muted || (c.status === 'manual' && !preAcknowledged.includes(c.id)));
 }
 
-async function maybeAutoApprove({ db, settings, contentId, log }) {
+export async function maybeAutoApprove({ db, settings, contentId, log }) {
   const auto = settings.publishing.auto;
   if (settings.publishing.mode !== 'auto' || !auto.enabled) return null;
   const item = getItem(db, contentId);

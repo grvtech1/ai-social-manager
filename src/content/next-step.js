@@ -1,4 +1,5 @@
 // One concrete action, based on current inputs, jobs and target-platform results.
+import { OVERRIDABLE } from '../qc/override.js';
 const STATE_LABELS = Object.freeze({ idea: 'idea', researched: 'idea researched', scripted: 'script ready', rendered: 'rendered', review_required: 'ready for your review', approved: 'approved', scheduled: 'scheduled', uploading: 'uploading', published: 'published', rejected: 'rejected', failed: 'failed', cancelled: 'cancelled', expired: 'expired' });
 export const stateLabel = state => STATE_LABELS[state] ?? String(state ?? '').replace(/_/g, ' ');
 const PLATFORMS = { youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook' };
@@ -45,8 +46,18 @@ export function nextStep({ item, render = null, qc = null, jobs = [], posts = []
   }
   if (item.state === 'review_required') {
     if (!qc || (render && qc.render_id !== render.id)) return { who: 'you', text: 'Quality checks have not finished on this render. Run them before approval.', action: 'qc' };
-    const fail = qc.checks.find(c => c.status === 'fail');
-    if (fail) return { who: 'you', text: `Fix first: ${fail.label}. ${fail.detail} ${fail.fix ?? ''}`.trim(), action: 'fix' };
+    const fails = qc.checks.filter(c => c.status === 'fail');
+    if (fails.length) {
+      // Fails split into two groups: those that must be fixed (safety / platform / file-integrity rules)
+      // and those that are taste-based and can be published anyway with a named reason.
+      const mustFix = fails.filter(f => !OVERRIDABLE.has(f.id));
+      if (mustFix.length) {
+        const f = mustFix[0];
+        return { who: 'you', text: `Fix first: ${f.label}. ${f.detail} ${f.fix ?? ''}`.trim(), action: 'fix' };
+      }
+      // Every fail is overridable — he can fix them or approve with "Publish anyway" and a reason.
+      return { who: 'you', text: `${plural(fails.length, 'check')} ${fails.length === 1 ? 'needs' : 'need'} attention. Fix the issue, or open Quality checks and choose "I like it — publish anyway" with a one-line reason.`, action: 'approve' };
+    }
     if (qc.result === 'fail') return { who: 'you', text: 'This quality report has a blocking result. Inspect Quality checks and rerun them to obtain the specific findings before approval.', action: 'qc' };
     const open = qc.checks.filter(c => c.status === 'warn' || c.status === 'manual').length;
     return { who: 'you', text: open ? `Watch the video, tick the ${plural(open, 'check')} and approve.` : 'Watch the video and approve.', action: 'approve' };

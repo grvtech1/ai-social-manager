@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { activeApproval, getItem, getVersion, latestQc, verifyIntegrity } from '../content/store.js';
+import { qcCleared } from '../qc/override.js';
 import { transition, canTransition } from '../content/states.js';
 import { enqueue, RECONCILE_MAX_ATTEMPTS } from '../jobs/queue.js';
 import { getOps } from '../core/settings.js';
@@ -636,8 +637,9 @@ export async function publishPost({ db, secrets, settings, postId, job, log = ()
     const current = getItem(db, post.content_id);
     if (activeApproval(db, post.content_id)?.id !== approval.id || current.current_version_id !== post.version_id) throw conflict('The approval changed during verification', 'Review the current version again.');
     const qc = latestQc(db, post.version_id);
-    const acknowledged = new Set(parseJson(approval.acknowledged_json, []));
-    if (!qc || qc.render_id !== render.id || qc.result === 'fail' || qc.checks.some((c) => ['warn', 'manual'].includes(c.status) && !acknowledged.has(c.id))) {
+    const acknowledged = parseJson(approval.acknowledged_json, []);
+    const overrides = parseJson(approval.overrides_json, []);
+    if (!qc || qc.render_id !== render.id || !qcCleared(qc, { acknowledged, overrides }).ok) {
       const msg = 'Held: the latest quality checks are missing, failed or need a new acknowledgement.';
       db.tx(() => {
         db.run("UPDATE approvals SET revoked_at = ?, revoked_reason = 'quality checks changed before publishing' WHERE id = ?", nowIso(), approval.id);

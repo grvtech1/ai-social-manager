@@ -1,0 +1,113 @@
+/* Wave F — QC override: taste-based fails that can be published anyway with a reason.
+   Colours reference the design tokens from app.css :root. No inline style= anywhere.
+   Light and dark themes inherit automatically through the token names. */
+
+/* ── per-check "I like it – publish anyway" trigger ── */
+
+/* Container wrapping each overridable fail row in the QC tab */
+.qc-override-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+/* The "I like it — publish anyway" button sits below the check row */
+.btn-override-trigger {
+  align-self: flex-start;
+  font-size: var(--text-sm);
+  padding: 0.2rem 0.6rem;
+  border: 1px solid var(--warn-line);
+  border-radius: 4px;
+  background: var(--warn-bg);
+  color: var(--warn);
+  cursor: pointer;
+  margin-top: 0.1rem;
+}
+.btn-override-trigger:hover {
+  background: var(--warn-line);
+}
+.btn-override-trigger:focus-visible {
+  outline: 2px solid var(--focus-ring-color);
+  outline-offset: 2px;
+}
+
+/* Reason input panel, hidden until the button is clicked */
+.override-reason-panel {
+  display: none;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.5rem;
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-line);
+  border-radius: 4px;
+  margin-top: 0.25rem;
+}
+.override-reason-panel.open {
+  display: flex;
+}
+
+.override-reason-panel label {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--warn);
+}
+
+.override-reason-panel input[type="text"] {
+  width: 100%;
+  font-size: var(--text-sm);
+  padding: 0.3rem 0.5rem;
+  border: 1px solid var(--warn-line);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text);
+  box-sizing: border-box;
+}
+.override-reason-panel input[type="text"]:focus {
+  outline: 2px solid var(--focus-ring-color);
+  border-color: var(--warn);
+}
+
+/* Past-override counter */
+.override-past-count {
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+
+/* Filled override: the reason text shown in the QC check list */
+.override-filled {
+  font-size: var(--text-sm);
+  color: var(--warn);
+  padding: 0.2rem 0.4rem;
+  background: var(--warn-bg);
+  border-radius: 3px;
+  border-left: 2px solid var(--warn-line);
+  margin-top: 0.15rem;
+}
+
+/* ── Approve dialog: overridden checks summary ── */
+
+/* Row for each check that will be overridden, shown inside the approve modal */
+.override-summary-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding: 0.4rem 0.5rem;
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-line);
+  border-radius: 4px;
+  font-size: var(--text-sm);
+}
+.override-summary-item strong {
+  color: var(--warn);
+}
+.override-summary-reason {
+  color: var(--text-2);
+  font-style: italic;
+}
+
+/* Non-overridable fail note inside the approve dialog (must-fix, no button) */
+.qc-must-fix-note {
+  font-size: var(--text-sm);
+  color: var(--bad);
+  margin-top: 0.2rem;
+}

@@ -7,6 +7,7 @@ import { transition } from './states.js';
 import { validatePackage } from './package-schema.js';
 import { withCreatorReview } from '../qc/creator-review.js';
 import { withCurrentHumanPolicy } from '../qc/human-policy.js';
+import { OVERRIDABLE, UNEXPLAINED_FAIL, validateOverrides, blockingFails } from '../qc/override.js';
 import { getSettings } from '../core/settings.js';
 import { chosenCoverSha } from '../media/cover-choice.js';
 
@@ -131,7 +132,7 @@ export function contentDetail(db, id) {
     versions,
     render: render ? { ...render, timings: parseJson(render.timings_json), probe: parseJson(render.probe_json), assets: parseJson(render.assets_json, []) } : null,
     qc: version ? latestQc(db, version.id) : null,
-    approvals: db.all('SELECT * FROM approvals WHERE content_id = ? ORDER BY created_at DESC', id).map((a) => ({ ...a, acknowledged: parseJson(a.acknowledged_json, []) })),
+    approvals: db.all('SELECT * FROM approvals WHERE content_id = ? ORDER BY created_at DESC', id).map((a) => ({ ...a, acknowledged: parseJson(a.acknowledged_json, []), overrides: parseJson(a.overrides_json, []) })),
     // upload_session_json holds resumable-upload URLs that accept bytes without auth: never expose.
     posts: db.all('SELECT * FROM posts WHERE content_id = ? ORDER BY created_at DESC', id).map(({ upload_session_json: _s, ...p }) => p),
     exports: db.all('SELECT id, version_id, dir_path, created_at FROM exports WHERE content_id = ? ORDER BY created_at DESC', id),
@@ -154,7 +155,7 @@ export async function verifyIntegrity(db, versionId, render) {
   return version;
 }
 
-export async function approve(db, contentId, { versionId, acknowledged = [], reviewer = 'owner', note = null, minutesSpent = null }) {
+export async function approve(db, contentId, { versionId, acknowledged = [], overrides = [], reviewer = 'owner', note = null, minutesSpent = null, device = 'laptop' }) {
   const item = getItem(db, contentId);
   if (item.state !== 'review_required') throw conflict(`Only items in review can be approved (this one is "${item.state}")`);
   if (item.current_version_id !== versionId) throw conflict('A newer version exists. Review the current version.');
@@ -163,7 +164,20 @@ export async function approve(db, contentId, { versionId, acknowledged = [], rev
   await verifyIntegrity(db, versionId, render);
   const qc = latestQc(db, versionId);
   if (!qc || qc.render_id !== render.id) throw conflict('Quality checks have not run on the latest render', 'Run QC first.');
-  if (qc.result === 'fail') throw conflict('Quality checks have blocking failures', 'Fix the failed checks, then re-run QC.');
+  // Validate overrides first (throws 422 if any override entry is malformed or non-overridable).
+  const normOverrides = validateOverrides(qc, overrides);
+  // Any fail not covered by a named override is still blocking.
+  const blocking = blockingFails(qc, normOverrides);
+  if (blocking.length) {
+    // Both kinds named at once, so one round of fixes is enough.
+    const mustFix = blocking.filter((id) => !OVERRIDABLE.has(id));
+    const needReason = blocking.filter((id) => OVERRIDABLE.has(id));
+    const hint = [
+      mustFix.length ? `Fix first (cannot be overridden): ${mustFix.map((id) => (id === UNEXPLAINED_FAIL ? 'the report is marked failed with no failing check, so run Quality checks again' : id)).join(', ')}.` : null,
+      needReason.length ? `${mustFix.length ? 'Also give' : 'Give'} a reason for each with "I like it — publish anyway": ${needReason.join(', ')}.` : null,
+    ].filter(Boolean).join(' ');
+    throw conflict(`Quality checks have blocking failures: ${blocking.join(', ')}`, hint);
+  }
   const ack = new Set(acknowledged);
   const missing = qc.checks.filter((c) => (c.status === 'warn' || c.status === 'manual') && !ack.has(c.id)).map((c) => c.id);
   if (missing.length) throw invalid('Every warning and manual check must be acknowledged before approval', missing);
@@ -176,16 +190,24 @@ export async function approve(db, contentId, { versionId, acknowledged = [], rev
     if (current.state !== 'review_required' || current.current_version_id !== versionId || fresh?.id !== render.id || fresh.cover_choice_json !== render.cover_choice_json) {
       throw conflict('The content, render or cover changed while approval was being checked', 'Review the current version and render again.');
     }
+    // The overrides and ticks were checked against this QC report: one that ran again meanwhile is reviewed first.
+    if (latestQc(db, versionId)?.id !== qc.id) throw conflict('Quality checks ran again while approval was being checked', 'Review the new quality checks.');
     const id = newId('apr');
     db.run(
-      `INSERT INTO approvals (id, content_id, version_id, render_id, content_hash, video_sha256, cover_sha256, decision, reviewer, note, acknowledged_json, minutes_spent, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'approved', ?, ?, ?, ?, ?)`,
+      `INSERT INTO approvals (id, content_id, version_id, render_id, content_hash, video_sha256, cover_sha256, decision, reviewer, note, acknowledged_json, overrides_json, minutes_spent, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'approved', ?, ?, ?, ?, ?, ?)`,
       id, contentId, versionId, render.id, version.content_hash, render.video_sha256, coverSha, reviewer, note, JSON.stringify([...ack]),
+      JSON.stringify(normOverrides),
       Number.isFinite(Number(minutesSpent)) && Number(minutesSpent) > 0 ? Math.min(600, Math.round(Number(minutesSpent))) : null, nowIso()
     );
     db.run('UPDATE content_items SET approved_version_id = ?, updated_at = ? WHERE id = ?', versionId, nowIso(), contentId);
     transition(db, contentId, 'approved', { reason: `Approved v${version.version_no}`, actor: reviewer });
     db.audit(reviewer, 'content.approve', contentId, { versionId, hash: version.content_hash, video: render.video_sha256, cover: coverSha });
+    // A separate audit event lists which check ids were overridden (reasons are in the approval row only,
+    // never in logs, AI prompts, the learning ledger, cloud bundles or Telegram).
+    if (normOverrides.length) {
+      db.audit(reviewer, 'qc.override', contentId, { versionId, renderId: render.id, checks: normOverrides.map((o) => o.id), device });
+    }
     return db.get('SELECT * FROM approvals WHERE id = ?', id);
   });
 }
