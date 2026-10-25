@@ -129,15 +129,42 @@ export function factPackPrompt(pack) {
   return { rules, facts: lines.join('\n') };
 }
 
-/** What a package keeps of its fact pack: the confirmed facts with their cards, the counts, disputes and refused links. */
+const cut = (s, n) => (String(s ?? '').length > n ? `${String(s).slice(0, n - 1)}…` : String(s ?? ''));
+
+/**
+ * What a package keeps of its fact pack: the confirmed facts with their cards and backing quotes (so QC can check an
+ * edited script again), the counts, disputes and refused links.
+ */
 export function compactPack(pack) {
   return {
     checkedAt: pack.checkedAt,
     independentSources: pack.independentSources,
-    facts: usableFacts(pack).map(({ id, quote, url, source, date, card, sources, disputed, disputedValues, sayInstead }) => ({ id, quote, url, source, date, card, sources, disputed, disputedValues, sayInstead })),
+    facts: usableFacts(pack).map(({ id, quote, url, source, date, card, sources, disputed, disputedValues, sayInstead, alsoIn }) => ({
+      id, quote, url, source, date, card, sources, usable: true, disputed, disputedValues, sayInstead, alsoIn: alsoIn.map((a) => ({ source: a.source, quote: a.quote })),
+    })),
     singleSource: (pack.facts ?? []).filter((f) => f.singleSource).length,
     rejected: (pack.rejected ?? []).length,
-    doNotUse: (pack.doNotUse ?? []).map(({ url, reason }) => ({ url, reason })),
-    numberDisagreements: (pack.numberDisagreements ?? []).map(({ context, values, useInstead }) => ({ context, values, useInstead })),
+    doNotUse: (pack.doNotUse ?? []).map(({ url, reason }) => ({ url, reason: cut(reason, 400) })),
+    numberDisagreements: (pack.numberDisagreements ?? []).map(({ context, values, useInstead }) => ({ context: cut(context, 200), values, useInstead: cut(useInstead, 400) })),
+  };
+}
+
+/** A package with its fact pack, the script check's result and a source card for every claim. */
+export function withFactPack(pkg, pack) {
+  const check = checkScriptFacts(pkg, pack);
+  return { ...pkg, factPack: compactPack(pack), factCheck: { ok: check.ok, problems: check.problems.slice(0, 40).map((p) => cut(p.text, 400)) }, sourceCards: check.cards.slice(0, 40) };
+}
+
+/** QC check for a news script: everything it says is in its fact pack (null for a script without one). */
+export function factPackCheck(pkg) {
+  if (!pkg.factPack) return null;
+  const res = checkScriptFacts(pkg, pkg.factPack);
+  const base = { id: 'facts.pack', group: 'Accuracy', label: 'Only fact-pack facts' };
+  if (res.ok) return { ...base, status: 'pass', detail: `Every number and claim is a confirmed fact (${pkg.factPack.facts.length} confirmed, ${pkg.factPack.independentSources} independent sources).`, fix: null };
+  return {
+    ...base,
+    status: 'fail',
+    detail: res.problems.slice(0, 4).map((p) => p.text).join('; ') + (res.problems.length > 4 ? `; and ${res.problems.length - 4} more` : ''),
+    fix: 'Say it without that number (the fact pack gives the wording, such as "critical" or "zyaadatar"), or cut the line. A claim must quote a confirmed fact word for word.',
   };
 }
