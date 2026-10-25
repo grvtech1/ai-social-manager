@@ -15,6 +15,19 @@ test('braces in prose before the object do not hide it', () => {
   assert.deepEqual(extractJsonObject('Use the {title} field. {"title":"real"}'), { title: 'real' });
 });
 
+test('a stray, never-closed brace in prose before the object does not swallow it', () => {
+  assert.deepEqual(extractJsonObject('Oops { not closed. {"title":"real"}'), { title: 'real' });
+  assert.deepEqual(extractJsonObject('Note {x and {y} then {"title":"real"}'), { title: 'real' });
+});
+
+test('a cut-off answer never yields a fragment of itself (an inner object could pass the schema by accident)', () => {
+  assert.equal(extractJsonObject('{"items":[{"title":"x"}],"tit'), null);
+  assert.equal(extractJsonObject('{"title":"A","more":{"title":"B"}'), null);
+  assert.equal(extractJsonObject('Here: {"scenes":[{"title":"x"},{"title":"y"'), null);
+  // A closed but broken object is not mined for a valid inner one either.
+  assert.equal(extractJsonObject('{"items":[{"title":"x"}] oops}'), null);
+});
+
 test('braces and quotes inside strings are not structure', () => {
   assert.deepEqual(extractJsonObject('note: {x} stray }\n{"title":"a } b { c","q":"say \\"hi\\" }"}'), { title: 'a } b { c', q: 'say "hi" }' });
 });

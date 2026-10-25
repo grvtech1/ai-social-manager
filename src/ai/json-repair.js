@@ -43,27 +43,48 @@ function dropTrailingCommas(text) {
 
 const parseRepaired = (text) => parseObject(text) ?? parseObject(dropTrailingCommas(text));
 
-/** Each balanced top-level {...} span in the text, in order (string-aware: braces in strings are not structure). */
-function* objectSpans(text) {
+const MAX_STARTS = 64; // '{' positions tried as an object start
+
+/** The balanced {...} span that opens at `start`, string-aware (braces in strings are not structure), or null. */
+function spanFrom(text, start) {
   let depth = 0;
-  let start = -1;
   let inString = false;
   let escaped = false;
-  for (let i = 0; i < text.length; i += 1) {
+  for (let i = start; i < text.length; i += 1) {
     const ch = text[i];
     if (inString) {
       if (escaped) escaped = false;
       else if (ch === '\\') escaped = true;
       else if (ch === '"') inString = false;
-      continue;
-    }
-    if (ch === '"' && depth > 0) inString = true;
-    else if (ch === '{') {
-      if (depth === 0) start = i;
-      depth += 1;
-    } else if (ch === '}' && depth > 0) {
+    } else if (ch === '"') inString = true;
+    else if (ch === '{') depth += 1;
+    else if (ch === '}') {
       depth -= 1;
-      if (depth === 0) yield text.slice(start, i + 1);
+      if (depth === 0) return text.slice(start, i + 1);
+    }
+  }
+  return null;
+}
+
+// '{' then a key or '}': where a JSON object starts (prose braces like "{title}" or "{ oops" do not look like this).
+const looksLikeObjectStart = (text, at) => /^\{\s*["}]/.test(text.slice(at, at + 64));
+
+/**
+ * Candidate objects, in order: each balanced span, then the next '{' after it (never one inside it: a broken object is
+ * not mined for an inner one). A never-closed prose brace is stepped over; a never-closed object start means a cut-off
+ * answer, and nothing after it is offered, so a fragment of it can never pass for the answer.
+ */
+function* objectSpans(text) {
+  let start = text.indexOf('{');
+  for (let n = 0; start >= 0 && n < MAX_STARTS; n += 1) {
+    const span = spanFrom(text, start);
+    if (span) {
+      yield span;
+      start = text.indexOf('{', start + span.length);
+    } else if (looksLikeObjectStart(text, start)) {
+      return;
+    } else {
+      start = text.indexOf('{', start + 1);
     }
   }
 }
