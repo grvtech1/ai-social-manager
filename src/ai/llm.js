@@ -226,7 +226,8 @@ async function tryLeg(leg, call) {
     try {
       // Only this leg's own key is sent, and only to this leg's own host.
       const apiKey = await secrets.get(leg.secretName);
-      const result = await openaiCompatibleStructured({ baseUrl: leg.baseUrl, apiKey, model, system, user, schema, timeoutMs: Math.min(leg.timeoutMs, left), jsonMode: leg.jsonMode });
+      // The budget left now (reading the key took a moment too).
+      const result = await openaiCompatibleStructured({ baseUrl: leg.baseUrl, apiKey, model, system, user, schema, timeoutMs: Math.max(1, legTimeLeft(leg, startedAt, clock())), jsonMode: leg.jsonMode });
       recordSuccess(leg.id);
       noteHealth(leg.id);
       // Free legs are $0 (OpenRouter ":free" ids, AgentRouter's credits are not money), so assertBudget never blocks them.
@@ -316,11 +317,12 @@ async function tryFreeFallbacks({ originalError, primaryPaused = false, first = 
 
 /**
  * A per-task pick's outcome: one row in ai_task_calls (the Setup → AI scoreboard counts a busy pick as its failure) and,
- * when another AI answered, a Hinglish note in the job ("OpenRouter busy tha (503), is baar Gemini se bana"). A cached
- * answer is not a call. Returns the note (or null).
+ * when another AI answered, a Hinglish note in the job ("OpenRouter busy tha (503), is baar Gemini se bana"). Returns
+ * the note (or null).
  */
 function notePick(call, { first, pickLeg, pickTry, answer, ms }) {
-  if (answer?.cached) return null;
+  // The pick's own cached answer is not a call; a fallback's cached answer still means the pick failed.
+  if (answer?.cached && answer.provider === first) return null;
   const { db, task, jobId } = call;
   const pick = providerById(first);
   const out = legOutcome({ pick, pickLeg, pickTry, answer, unavailable: pickLeg ? null : unavailableKind(pick, call) });

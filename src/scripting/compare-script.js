@@ -56,14 +56,18 @@ export function scriptCandidate({ db, settings, inputs, data, provider, model })
   const check = validatePackage(withDelivery(finishPackage(db, settings, inputs.draft, raw)));
   if (!check.ok) throw new Error(`package valid nahi: ${check.issues.slice(0, 2).map((i) => `${i.path}: ${i.message}`).join('; ')}`);
   const f = scriptFindings(check.value, { wordsPerSecond: wordsPerSecondOf(db, settings), hinglish: inputs.draft.language === 'hinglish' });
-  return { ...f, output: { preview: preview(check.value), payload: raw } };
+  // The checked, finished package is what his pick stores: what he judged is what the version says.
+  return { ...f, output: { preview: preview(check.value), payload: check.value } };
 }
 
-/** His pick: the video's new version (addVersion), then the render (or the wait for his recording), as a new script. */
+/**
+ * His pick: the video's new version (addVersion) exactly as checked in the compare, then the render (or the wait for his
+ * recording), as a new script.
+ */
 export function applyScriptPick({ db, settings, run, entry }) {
   const ctx = draftContext(db, settings, run.content_id);
   const others = run.entries.filter((e) => e.label !== entry.label && e.outcome === 'ok').map((e) => e.label);
-  const version = addVersion(db, run.content_id, finishPackage(db, settings, ctx, entry.output.payload), {
+  const version = addVersion(db, run.content_id, entry.output.payload, {
     createdBy: `ai:${entry.provider}/${entry.model}`,
     note: `AI muqabla: ${entry.label} chuna (bina naam dekhe${others.length ? `; ${others.join(', ')} bhi the` : ''})`,
     actor: 'owner',

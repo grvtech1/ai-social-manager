@@ -188,3 +188,15 @@ test('when every leg fails, the error names each one (not only the last)', async
   });
   assert.equal(db.get('SELECT outcome FROM ai_task_calls ORDER BY id DESC LIMIT 1').outcome, 'failed');
 });
+
+test('a busy pick is still logged as its failure when the fallback answers from the cache', async (t) => {
+  const db = freshDb();
+  const settings = settingsFor(db, { ai: { cacheResponses: true, taskProviders: { ideas: 'openrouter' } } });
+  t.mock.method(globalThis, 'fetch', routedFetch([['openrouter.ai', busy], ['generativelanguage.googleapis.com', ok()]]));
+  await call(db, settings, { task: 'ideas', privacyClass: 'public' }); // Gemini answers, its answer is cached
+  resetAllCircuits();
+  const res = await call(db, settings, { task: 'ideas', privacyClass: 'public' });
+  assert.equal(res.cached, true);
+  const rows = db.all('SELECT outcome FROM ai_task_calls ORDER BY id').map((r) => r.outcome);
+  assert.deepEqual(rows, ['fell_back', 'fell_back']);
+});
