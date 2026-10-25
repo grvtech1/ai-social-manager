@@ -33,6 +33,7 @@ import { youtubeDaily } from '../research/youtube-daily.js';
 import { collectTrending } from '../research/trending.js';
 import { createYoutubePublic } from '../research/youtube-public.js';
 import { refillIdeas } from '../research/idea-refill.js';
+import { runCompareJob } from './compare-job.js';
 import { updateLearning } from '../analytics/learning-loop.js';
 import { findRevisits } from '../research/revisit.js';
 import { regenerateScene } from '../scripting/variants.js';
@@ -173,6 +174,8 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null })
       return collectTrending({ db, settings, yt, log: ctx.log });
     },
     'ideas.refill': ({ force = false } = {}, ctx) => refillIdeas({ db, secrets, settings: getSettings(), log: ctx.log, force, jobId: ctx.job.id }),
+    // AI muqabla: the same prompt to 2 free AIs, results blind until his pick (src/jobs/compare-job.js).
+    'ai.compare': ({ runId }, ctx) => runCompareJob({ db, secrets, settings: getSettings(), runId, log: ctx.log, jobId: ctx.job.id }),
     'learning.update': () => updateLearning(db, getSettings()),
     'content.stock_autopick': async ({ contentId }, ctx) => {
       const settings = getSettings();

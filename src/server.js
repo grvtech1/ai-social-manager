@@ -44,6 +44,7 @@ import { registerWaveform } from './web/api-waveform.js';
 import { registerScreenRecord } from './web/api-screen-record.js';
 import { registerScreen } from './web/api-screen.js';
 import { registerAiHealth } from './web/api-ai-health.js';
+import { registerAiCompare } from './web/api-ai-compare.js';
 import { registerVoiceRef } from './web/api-voice-ref.js';
 import { registerFullAi } from './web/api-full-ai.js';
 import { createPhoneAccess, createPhoneHost, createServeControl, phoneCookie } from './web/phone.js';
@@ -168,6 +169,7 @@ async function main() {
   registerScreenRecord(router, ctx);
   registerScreen(router, ctx);
   registerAiHealth(router, ctx);
+  registerAiCompare(router, ctx);
   registerVoiceRef(router, ctx);
   registerFullAi(router, ctx);
   const sessionKey = newSessionKey(paths.data);

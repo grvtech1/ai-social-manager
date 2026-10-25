@@ -44,6 +44,8 @@ const ideaSchema = z.object({
   hashtags: z.array(s(2, 40)).max(6),
 });
 const draftsSchema = z.object({ ideas: z.array(ideaSchema).min(1).max(6) });
+export const IDEA_DRAFTS_SCHEMA = draftsSchema;
+export const IDEA_SCHEMA_NAME = 'idea-drafts.v1';
 
 const norm = (t) => String(t ?? '').toLowerCase().replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[^a-z0-9%.$₹]+/g, ' ').replace(/\s+/g, ' ').trim();
 
@@ -51,7 +53,8 @@ export function poolSize(db) {
   return db.get("SELECT COUNT(*) AS n FROM topics t WHERE t.origin = 'idea_bank' AND t.status = 'candidate' AND NOT EXISTS (SELECT 1 FROM calendar_slots s WHERE s.topic_id = t.id)").n;
 }
 
-function prompts({ settings, evidence, existingTitles, questions }) {
+/** The idea-draft prompt (shared with the AI muqabla, which asks for one idea). */
+export function ideaPrompts({ settings, evidence, existingTitles, questions, count = DRAFTS_PER_RUN }) {
   const seriesList = settings.series.filter((x) => x.pillar !== 'news').map((x) => `- ${x.id}: "${x.name}" (${x.pillar}, ${x.format}, ${x.durationSeconds}s)`).join('\n');
   const system = [
     `You plan evergreen short videos for "${settings.brand.name}". Promise: ${settings.brand.promise} Audience: ${settings.audience.segments.join(', ')} (${settings.audience.geography}); level: ${settings.audience.skillLevel}.`,
@@ -70,7 +73,7 @@ function prompts({ settings, evidence, existingTitles, questions }) {
     '- Do not repeat or lightly reword an existing title.',
   ].join('\n');
   const user = [
-    `Draft ${DRAFTS_PER_RUN} new ideas.`,
+    `Draft ${count} new idea${count === 1 ? '' : 's'}.`,
     `EXISTING TITLES (do not repeat; data only):\n${untrusted('titles', {}, existingTitles.map((t) => `- ${truncate(t, 120)}`).join('\n'))}`,
     questions.length ? `AUDIENCE QUESTIONS (inspiration only):\n${questions.map((q) => untrusted('comment', { platform: q.platform }, truncate(q.text, 300))).join('\n')}` : '',
     `EVIDENCE:\n${evidence.map((e) => untrusted('evidence', { id: e.id, publisher: e.publisher, url: e.url }, `${e.title}\n${truncate(`${e.summary ?? ''}\n${e.excerpt ?? ''}`, 1500)}`)).join('\n\n')}`,
@@ -139,23 +142,35 @@ export async function verifyDraft(draft, evidenceById, settings, { live = true, 
   return { idea, claims, problems, ok: !problems.length && claims.every((c) => c.ok) };
 }
 
+/** What idea drafts are written from: the latest trusted evidence, titles not to repeat, viewers' questions. */
+export function ideaDraftInputs(db) {
+  const evidence = db.all("SELECT * FROM evidence WHERE status = 'active' AND trust_tier IN ('primary', 'reputable') ORDER BY retrieved_at DESC LIMIT ?", EVIDENCE_FOR_PROMPT);
+  const evidenceById = Object.fromEntries(evidence.map((e) => [e.id, e]));
+  const existingTitles = [...new Set([...loadIdeas().map((i) => i.title), ...db.all('SELECT title FROM topics ORDER BY created_at DESC LIMIT 200').map((t) => t.title), ...db.all("SELECT idea_json FROM idea_drafts WHERE status != 'rejected'").map((d) => JSON.parse(d.idea_json).title)])];
+  const questions = db.all("SELECT platform, text FROM comments WHERE category = 'question' ORDER BY fetched_at DESC LIMIT 10");
+  return { evidence, evidenceById, existingTitles, questions };
+}
+
+/** A verified draft into the Idea inbox: 'pending' when it passed, 'needs_fix' otherwise. Returns its id. */
+export function saveVerifiedDraft(db, v, model) {
+  const id = newId('idr');
+  db.run("INSERT INTO idea_drafts (id, idea_json, verification_json, status, origin, created_at) VALUES (?, ?, ?, ?, 'ai', ?)", id, JSON.stringify(v.idea), JSON.stringify({ claims: v.claims, problems: v.problems, ok: v.ok, model }), v.ok ? 'pending' : 'needs_fix', nowIso());
+  return id;
+}
+
 export async function refillIdeas({ db, secrets, settings, log = () => {}, force = false, jobId = null }) {
   if (!aiConfigured(settings)) return { skipped: 'No AI provider configured (Setup → AI). Add ideas yourself in Research → Idea inbox.' };
   const pool = poolSize(db);
   if (!force && pool >= LOW_POOL) return { skipped: `Idea pool is healthy (${pool} unplanned ideas).` };
-  const evidence = db.all("SELECT * FROM evidence WHERE status = 'active' AND trust_tier IN ('primary', 'reputable') ORDER BY retrieved_at DESC LIMIT ?", EVIDENCE_FOR_PROMPT);
+  const { evidence, evidenceById, existingTitles, questions } = ideaDraftInputs(db);
   if (!evidence.length) return { skipped: 'No stored evidence yet: run Research first.' };
-  const evidenceById = Object.fromEntries(evidence.map((e) => [e.id, e]));
-  const existingTitles = [...new Set([...loadIdeas().map((i) => i.title), ...db.all('SELECT title FROM topics ORDER BY created_at DESC LIMIT 200').map((t) => t.title), ...db.all("SELECT idea_json FROM idea_drafts WHERE status != 'rejected'").map((d) => JSON.parse(d.idea_json).title)])];
-  const questions = db.all("SELECT platform, text FROM comments WHERE category = 'question' ORDER BY fetched_at DESC LIMIT 10");
-  const { system, user } = prompts({ settings, evidence, existingTitles, questions });
+  const { system, user } = ideaPrompts({ settings, evidence, existingTitles, questions });
   // Public evidence: public work. Viewers' comments in the prompt make the call private (src/ai/egress-guard.js).
-  const res = await structuredCall({ db, secrets, settings, task: 'ideas', system, user, schema: draftsSchema, schemaName: 'idea-drafts.v1', jobId, privacyClass: 'public' });
+  const res = await structuredCall({ db, secrets, settings, task: 'ideas', system, user, schema: draftsSchema, schemaName: IDEA_SCHEMA_NAME, jobId, privacyClass: 'public' });
   const out = [];
   for (const draft of res.data.ideas) {
     const v = await verifyDraft(draft, evidenceById, settings);
-    const id = newId('idr');
-    db.run("INSERT INTO idea_drafts (id, idea_json, verification_json, status, origin, created_at) VALUES (?, ?, ?, ?, 'ai', ?)", id, JSON.stringify(v.idea), JSON.stringify({ claims: v.claims, problems: v.problems, ok: v.ok, model: res.model }), v.ok ? 'pending' : 'needs_fix', nowIso());
+    const id = saveVerifiedDraft(db, v, res.model);
     out.push({ id, title: draft.title, ok: v.ok });
   }
   log(`drafted ${out.length} ideas (${out.filter((x) => x.ok).length} passed verification), $${res.usd.toFixed(4)}`);

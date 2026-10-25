@@ -33,7 +33,8 @@ export const CRAFT_STRUCTURE_RULE =
   ' Context or background, when needed, moves to scene 3 or later.';
 
 const aiVisual = visualSchema.options.filter((o) => o.shape.type.value !== 'media');
-const aiScriptSchema = z.object({
+export const SCRIPT_SCHEMA_NAME = 'script.v1';
+export const aiScriptSchema = z.object({
   question: z.string().min(5).max(200),
   problem: z.string().min(5).max(200),
   takeaway: z.string().min(5).max(200),
@@ -232,42 +233,80 @@ function withNewsChecks(report, pkg, wordsPerSecond) {
   return { ...report, warnings: [...(report.warnings ?? []), ...facts, ...rules], factCheck: pkg.factCheck ?? null };
 }
 
-export async function scriptContent({ db, secrets, settings, contentId, jobId = null, log = () => {}, instructions = null, actor = 'system' }) {
+/** What a script draft of this video starts from (reads only): the item, its topic, the slot's experiment, the idea. */
+export function draftContext(db, settings, contentId) {
   const item = getItem(db, contentId);
   const topic = item.topic_id ? db.get('SELECT * FROM topics WHERE id = ?', item.topic_id) : null;
   const slot = item.slot_id ? db.get('SELECT experiment_json FROM calendar_slots WHERE id = ?', item.slot_id) : null;
-  const experiment = parseJson(slot?.experiment_json, null);
-  const idea = topic?.idea_id ? getIdea(topic.idea_id) : null;
-  const evidenceIds = parseJson(topic?.evidence_ids_json, []);
   const seriesId = topic?.series ?? item.series ?? 'ai-in-30';
-  const series = settings.series.find((s) => s.id === seriesId) ?? null;
-  const timeSensitive = topic?.kind === 'time_sensitive';
-  const preferredHookAngle = getLearningState(db)?.preferredHookAngle ?? null;
-  const language = item.language || settings.audience.language;
+  return {
+    item, topic, seriesId,
+    experiment: parseJson(slot?.experiment_json, null),
+    idea: topic?.idea_id ? getIdea(topic.idea_id) : null,
+    evidenceIds: parseJson(topic?.evidence_ids_json, []),
+    series: settings.series.find((s) => s.id === seriesId) ?? null,
+    timeSensitive: topic?.kind === 'time_sensitive',
+    preferredHookAngle: getLearningState(db)?.preferredHookAngle ?? null,
+    language: item.language || settings.audience.language,
+  };
+}
+
+/**
+ * An AI draft's inputs: its sources (fetched and summarised first; a news story's checked against its fact pack), the
+ * experiment it joins and the prompt. Shared by scriptContent and the AI muqabla (src/scripting/compare-script.js).
+ */
+export async function prepareAiDraft({ db, secrets, settings, ctx, jobId = null, log = () => {}, instructions = null }) {
+  const { item, topic, idea, evidenceIds, experiment, seriesId, series, preferredHookAngle, language } = ctx;
+  if (evidenceIds.length) await deepenEvidence({ db, secrets, settings, evidenceIds, log, jobId });
+  const found = evidenceByIds(db, evidenceIds).filter((e) => e.status !== 'retracted');
+  // A news story's script states only fact-pack facts, and a link that did not load (or is not the article) is never
+  // one of its sources (25 Oct 2026: a research agent made up 5 of 7 links for one story).
+  // If the pack cannot be built at all, no link of the story is checked, so none is used.
+  const news = isNewsStory(topic) && found.length > 0;
+  const pack = news ? await newsFactPack(topic, found, log) : null;
+  const refused = new Set((pack?.doNotUse ?? []).map((d) => linkKey(d.url)));
+  const evidence = !news ? found : pack ? found.filter((e) => !refused.has(linkKey(e.url))) : [];
+  const sources = buildSources({ idea, evidence });
+  const memory = getBrandMemory(db);
+  // A calendar slot's experiment, else the running one this video joins (src/learning/experiments-live.js): only an
+  // AI draft follows its instruction, so a template draft joins none.
+  const live = experiment ? null : assignExperiment(db, item.id);
+  const joined = experiment ?? (live ? { id: live.id, variable: live.variable, variant: live.variant } : null);
+  const { system, user } = aiPrompts({ settings, memory, series, topic: topic ?? { title: item.title, series: seriesId, pillar: item.pillar }, idea, sources, experiment: joined, experimentInstruction: live?.instruction ?? null, learnedRules: scriptPromptLines(db), instructions, preferredHookAngle, language, wordsPerSecond: measuredPace(db)?.wordsPerSecond ?? null, factPack: pack ? { ...factPackPrompt(pack), checked: pack.checkedAt, independentSources: pack.independentSources } : null });
+  return { ...ctx, sources, pack, joined, system, user };
+}
+
+/** The package an AI answer ({ data, provider, model }) makes from a prepared draft, before finishPackage. */
+export function packageFromAnswer(draft, settings, res) {
+  const { item, topic, series, sources, joined, timeSensitive, language, pack } = draft;
+  const pkg = assembleAiPackage({ data: res.data, settings, topic: topic ?? { title: item.title, pillar: item.pillar ?? 'tutorial' }, series, sources, provider: res.provider, model: res.model, experiment: joined, timeSensitive, language });
+  return pack ? withFactPack(pkg, pack) : pkg;
+}
+
+/** What every new script gets just before it is stored: the recap mark, this video's presenter, the next-video teaser. */
+export function finishPackage(db, settings, { item, topic }, pkg) {
+  const marked = topic?.origin === 'recap' ? { ...pkg, recap: true } : pkg;
+  return withNextTeaser(db, item, withPresenterChoice(db, settings, item, marked));
+}
+
+/** The advisory quality report of a script: his script checks; a news script's fact-pack check and script rules too. */
+export function scriptQualityReport(pkg, { hinglish, wordsPerSecond }) {
+  const report = checkScriptQuality(pkg, { hinglish });
+  return pkg.factPack ? withNewsChecks(report, pkg, wordsPerSecond) : report;
+}
+
+export async function scriptContent({ db, secrets, settings, contentId, jobId = null, log = () => {}, instructions = null, actor = 'system' }) {
+  const ctx = draftContext(db, settings, contentId);
+  const { item, topic, experiment, idea, evidenceIds, seriesId, preferredHookAngle, language } = ctx;
 
   let pkg;
   let createdBy;
   if (aiConfigured(settings, secrets)) {
-    if (evidenceIds.length) await deepenEvidence({ db, secrets, settings, evidenceIds, log, jobId });
-    const found = evidenceByIds(db, evidenceIds).filter((e) => e.status !== 'retracted');
-    // A news story's script states only fact-pack facts, and a link that did not load (or is not the article) is never
-    // one of its sources (25 Oct 2026: a research agent made up 5 of 7 links for one story).
-    // If the pack cannot be built at all, no link of the story is checked, so none is used.
-    const news = isNewsStory(topic) && found.length > 0;
-    const pack = news ? await newsFactPack(topic, found, log) : null;
-    const refused = new Set((pack?.doNotUse ?? []).map((d) => linkKey(d.url)));
-    const evidence = !news ? found : pack ? found.filter((e) => !refused.has(linkKey(e.url))) : [];
-    const sources = buildSources({ idea, evidence });
-    const memory = getBrandMemory(db);
-    // A calendar slot's experiment, else the running one this video joins (src/learning/experiments-live.js): only an
-    // AI draft follows its instruction, so a template draft joins none.
-    const live = experiment ? null : assignExperiment(db, contentId);
-    const joined = experiment ?? (live ? { id: live.id, variable: live.variable, variant: live.variant } : null);
-    const { system, user } = aiPrompts({ settings, memory, series, topic: topic ?? { title: item.title, series: seriesId, pillar: item.pillar }, idea, sources, experiment: joined, experimentInstruction: live?.instruction ?? null, learnedRules: scriptPromptLines(db), instructions, preferredHookAngle, language, wordsPerSecond: measuredPace(db)?.wordsPerSecond ?? null, factPack: pack ? { ...factPackPrompt(pack), checked: pack.checkedAt, independentSources: pack.independentSources } : null });
+    const draft = await prepareAiDraft({ db, secrets, settings, ctx, jobId, log, instructions });
+    const { system, user } = draft;
     // A draft from public facts is public work; his EDITOR REQUEST in the prompt makes it private (src/ai/egress-guard.js).
-    const res = await structuredCall({ db, secrets, settings, task: 'script', system, user, schema: aiScriptSchema, schemaName: 'script.v1', jobId, contentId, privacyClass: 'public' });
-    pkg = assembleAiPackage({ data: res.data, settings, topic: topic ?? { title: item.title, pillar: item.pillar ?? 'tutorial' }, series, sources, provider: res.provider, model: res.model, experiment: joined, timeSensitive, language });
-    if (pack) pkg = withFactPack(pkg, pack);
+    const res = await structuredCall({ db, secrets, settings, task: 'script', system, user, schema: aiScriptSchema, schemaName: SCRIPT_SCHEMA_NAME, jobId, contentId, privacyClass: 'public' });
+    pkg = packageFromAnswer(draft, settings, res);
     createdBy = `ai:${res.provider}/${res.model}`;
     log(`script drafted by ${createdBy}${res.cached ? ' (cached)' : ''}, $${res.usd.toFixed(4)}`);
   } else if (language !== 'en') {
@@ -286,9 +325,7 @@ export async function scriptContent({ db, secrets, settings, contentId, jobId = 
     createdBy = 'manual';
     log('no AI provider and no source material: created an [EDIT] skeleton for manual writing', null, 'warn');
   }
-  if (topic?.origin === 'recap') pkg = { ...pkg, recap: true };
-  pkg = withPresenterChoice(db, settings, item, pkg);
-  const version = addVersion(db, contentId, withNextTeaser(db, item, pkg), { createdBy, note: instructions ? `Regenerated: ${truncate(instructions, 120)}` : 'Script drafted', actor });
+  const version = addVersion(db, contentId, finishPackage(db, settings, ctx, pkg), { createdBy, note: instructions ? `Regenerated: ${truncate(instructions, 120)}` : 'Script drafted', actor });
   if (topic) db.run("UPDATE topics SET status = 'selected', updated_at = ? WHERE id = ?", nowIso(), topic.id);
 
   // Advisory quality report: never throws or blocks — a QC error is silently defaulted.

@@ -97,5 +97,5 @@ test('fewer than two eligible AIs: the compare is refused with the reason', () =
 
 test('a task without a compare is refused', () => {
   const settings = settingsFor(freshDb());
-  assert.throws(() => comparePlan({ settings, secrets: fakeSecrets(ALL), task: 'edit_chat', privacyClass: 'public' }), (err) => err.status === 400);
+  assert.throws(() => comparePlan({ settings, secrets: fakeSecrets(ALL), task: 'edit_chat', privacyClass: 'public' }), (err) => err.status === 422);
 });

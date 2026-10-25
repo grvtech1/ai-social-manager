@@ -188,8 +188,8 @@ test('"koi achha nahi" is a verdict too; a failed or unknown label cannot be pic
     { label: 'B', provider: 'openrouter', model: 'o:free', outcome: 'failed', jsonStatus: 'failed', ms: 1, findings: null, factProblems: null, checks: [], output: null, error: 'HTTP 503 busy' },
   ]);
   assert.equal(runView(db, runId).entries[1].error, 'HTTP 503 busy');
-  assert.throws(() => decideRun(db, runId, { label: 'B' }), (err) => err.status === 400);
-  assert.throws(() => decideRun(db, runId, { label: 'Z' }), (err) => err.status === 400);
+  assert.throws(() => decideRun(db, runId, { label: 'B' }), (err) => err.status === 422);
+  assert.throws(() => decideRun(db, runId, { label: 'Z' }), (err) => err.status === 422);
   decideRun(db, runId, { label: null });
   const v = runView(db, runId);
   assert.equal(v.verdict, 'none');

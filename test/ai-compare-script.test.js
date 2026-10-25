@@ -118,7 +118,7 @@ test('every AI failing marks the run failed with each reason (nothing to pick)',
   assert.ok(v.entries.every((e) => e.outcome === 'failed'));
   assert.match(v.entries[0].error, /503/);
   assert.match(v.entries[1].error, /400/);
-  assert.throws(() => pickCompare({ db, settings, runId, label: 'A' }), (err) => err.status === 400);
+  assert.throws(() => pickCompare({ db, settings, runId, label: 'A' }), (err) => err.status === 422);
   pickCompare({ db, settings, runId, label: 'none' });
 });
 

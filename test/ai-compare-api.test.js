@@ -87,7 +87,7 @@ test('a pick must be A, B, C or "none" as plain text; anything else is refused',
   const ctx = setup(t);
   const runId = await startAndRun(ctx);
   for (const body of [{ label: 'a' }, { label: 1 }, { label: ['A'] }, { label: 'none please' }, {}]) {
-    await assert.rejects(ctx.routes['POST:/api/ai/compare/:runId/pick'](bodyReq(body), fakeRes().res, { runId }), (err) => err.status === 400, JSON.stringify(body));
+    await assert.rejects(ctx.routes['POST:/api/ai/compare/:runId/pick'](bodyReq(body), fakeRes().res, { runId }), (err) => err.status === 422, JSON.stringify(body));
   }
 });
 
@@ -100,7 +100,7 @@ test('start and pick are laptop-only; the phone may look', async (t) => {
 
 test('only the script and ideas compares can be started; a missing video is 404', async (t) => {
   const ctx = setup(t);
-  await assert.rejects(ctx.routes['POST:/api/ai/compare'](bodyReq({ task: 'comments' }), fakeRes().res, {}), (err) => err.status === 400);
+  await assert.rejects(ctx.routes['POST:/api/ai/compare'](bodyReq({ task: 'comments' }), fakeRes().res, {}), (err) => err.status === 422);
   await assert.rejects(ctx.routes['POST:/api/ai/compare'](bodyReq({ task: 'script', contentId: 'cnt_nope' }), fakeRes().res, {}), (err) => err.status === 404);
 });
 
