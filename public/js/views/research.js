@@ -1,6 +1,6 @@
 import { api, act, html, mount, badge, fmtDate, ago, field, readForm, tabs, modal, state } from '../lib.js';
 import { competitorView, inboxView } from './research-extra.js';
-import { pickWeeklyTopics, whyChips, whyUp } from '../picks.js';
+import { bigStoryLane, pickWeeklyTopics, whyChips, whyUp } from '../picks.js';
 import { factPackRows } from '../factpack-view.js';
 import { mountTrending } from './research-trending.js';
 
@@ -225,10 +225,13 @@ async function reloadTopics(el) {
 
   summary.textContent = `Sab topics (${allTopics.length})`;
 
-  // Render weekly picks.
-  const picks = pickWeeklyTopics(allTopics, new Date());
-  if (picks.length) {
-    mount(grid, html`${picks.map((t) => renderPickCard(t))}`);
+  // The big-story lane first (a personal-AI-agent launch 3+ trusted outlets covered: shown whatever its rank), then
+  // the week's picks without those stories.
+  const lane = bigStoryLane(allTopics);
+  const laneIds = new Set(lane.map((t) => t.id));
+  const picks = pickWeeklyTopics(allTopics.filter((t) => !laneIds.has(t.id)), new Date());
+  if (picks.length || lane.length) {
+    mount(grid, html`${lane.length ? html`<p class="ideas-lane-heading"><strong>🔔 Badi khabar</strong> <span class="muted small">rank kuch bhi ho, ye yahan dikhegi</span></p>` : ''}${lane.map((t) => renderPickCard(t))}${picks.map((t) => renderPickCard(t))}`);
     grid.querySelectorAll('[data-produce]').forEach((b) => {
       b.onclick = () => act(b, async () => {
         const r = await api('POST', `/api/topics/${b.dataset.produce}/produce`);

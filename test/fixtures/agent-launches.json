@@ -1,0 +1,31 @@
+{
+  "about": "Three personal-AI-agent launches the app collected but never surfaced (Meta Muse, OpenAI Dots, Anthropic Claude Duet), reported 25 Oct 2026. Titles marked live:true are the ones in the live database (as the coordinator listed them, read-only); the other titles, the outlets and the times are synthetic stand-ins around them (Claude Duet's outlets and days are the live ones: TechCrunch and The Economic Times on 22 Oct, Gadgets 360 on 24 Oct). Since 28 Sep the live top-10 cutoff is 0.706.",
+  "now": "2026-10-24T20:00:00Z",
+  "liveTop10Cutoff": 0.706,
+  "evidence": [
+    { "story": "muse", "live": false, "title": "Meta launches Muse, a personal AI agent, on Android and iPhone", "publisher": "Meta", "trust_tier": "primary", "is_vendor": true, "published_at": "2026-10-20T13:00:00Z" },
+    { "story": "muse", "live": true, "title": "Meta's Muse launches on iPad just a month after its mobile debut", "publisher": "TechCrunch", "trust_tier": "reputable", "published_at": "2026-10-20T15:00:00Z" },
+    { "story": "muse", "live": false, "title": "Muse, Meta's new AI agent, wants to run your errands", "publisher": "CNBC", "trust_tier": "reputable", "published_at": "2026-10-20T20:00:00Z" },
+    { "story": "muse", "live": true, "title": "Meta releases Muse Wonder AI models to challenge Anthropic and OpenAI", "publisher": "Reuters", "trust_tier": "reputable", "published_at": "2026-10-21T09:00:00Z" },
+    { "story": "muse", "live": true, "title": "Welcome Muse Spark Open: open-weight frontier multimodal models", "publisher": "Hugging Face", "trust_tier": "reputable", "published_at": "2026-10-21T10:00:00Z" },
+    { "story": "muse", "live": true, "title": "All the latest news on Meta's cute, creepy Muse AI agent", "publisher": "The Verge", "trust_tier": "reputable", "published_at": "2026-10-21T12:00:00Z" },
+    { "story": "muse", "live": false, "title": "Hands-on with Meta's Muse: the AI agent that books, buys and posts for you", "publisher": "Engadget", "trust_tier": "reputable", "published_at": "2026-10-21T16:00:00Z" },
+    { "story": "muse", "live": false, "title": "Meta's Muse crosses 10 million downloads in its first month", "publisher": "Gadgets 360", "trust_tier": "reputable", "published_at": "2026-10-22T08:00:00Z" },
+    { "story": "muse", "live": false, "title": "Meta's Muse isn't available in India yet, here's why", "publisher": "The Economic Times", "trust_tier": "reputable", "published_at": "2026-10-23T06:00:00Z" },
+    { "story": "muse", "live": true, "title": "Meta pauses Muse sharing after researchers find AI chats on the web", "publisher": "Wired", "trust_tier": "reputable", "published_at": "2026-10-23T18:00:00Z" },
+
+    { "story": "dots", "live": true, "title": "Introducing dots", "publisher": "OpenAI", "trust_tier": "primary", "is_vendor": true, "published_at": "2026-10-21T17:00:00Z" },
+    { "story": "dots", "live": true, "title": "OpenAI launches Dots that keep working without user prompts, plus other DevDay updates", "publisher": "TechCrunch", "trust_tier": "reputable", "published_at": "2026-10-21T18:00:00Z" },
+    { "story": "dots", "live": false, "title": "OpenAI's Dots are ChatGPT agents that keep running in the background", "publisher": "The Verge", "trust_tier": "reputable", "published_at": "2026-10-21T21:00:00Z" },
+    { "story": "dots", "live": false, "title": "OpenAI DevDay: Dots, new models and a cheaper API", "publisher": "Ars Technica", "trust_tier": "reputable", "published_at": "2026-10-22T07:00:00Z" },
+    { "story": "dots", "live": false, "title": "What are OpenAI Dots? The always-on ChatGPT agents, explained", "publisher": "Mint", "trust_tier": "reputable", "published_at": "2026-10-22T11:00:00Z" },
+
+    { "story": "duet", "live": true, "title": "Anthropic unveils Claude Duet AI agent app", "publisher": "TechCrunch", "trust_tier": "reputable", "published_at": "2026-10-22T16:00:00Z" },
+    { "story": "duet", "live": false, "title": "Anthropic launches Claude Duet, an AI agent that works alongside you", "publisher": "The Economic Times", "trust_tier": "reputable", "published_at": "2026-10-22T18:30:00Z" },
+    { "story": "duet", "live": false, "title": "Claude Duet hands-on: Anthropic's new AI agent app", "publisher": "Gadgets 360", "trust_tier": "reputable", "published_at": "2026-10-24T09:00:00Z" },
+
+    { "story": null, "live": false, "title": "How to use ChatGPT voice mode on WhatsApp: a step-by-step guide", "publisher": "Mint", "trust_tier": "reputable", "published_at": "2026-10-24T10:00:00Z" },
+    { "story": null, "live": false, "title": "Google Photos adds a free AI editing tool for Android phones", "publisher": "Google", "trust_tier": "primary", "is_vendor": true, "published_at": "2026-10-24T08:00:00Z" },
+    { "story": null, "live": false, "title": "Microsoft Copilot gets a free study mode for students in India", "publisher": "The Verge", "trust_tier": "reputable", "published_at": "2026-10-23T12:00:00Z" }
+  ]
+}

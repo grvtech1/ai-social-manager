@@ -9,7 +9,7 @@ import { readJson, ok, streamToFile, mediaUrl, sniffMedia as sniff } from './htt
 import { checkScriptQuality } from '../qc/script-quality.js';
 import { createSource, deleteSource, listSources, updateSource } from '../research/sources.js';
 import { addEvidenceFromUrl, getEvidence, listEvidence, setEvidenceStatus } from '../research/evidence.js';
-import { rescoreTopic, dismissTopic } from '../research/collector.js';
+import { rescoreTopic, dismissTopic, markBigStoriesSeen } from '../research/collector.js';
 import { topicFactPack } from '../research/fact-pack.js';
 import { getIdea } from '../research/ideas.js';
 import { generateCalendar, listCalendar, updateSlot } from '../planning/calendar.js';
@@ -174,6 +174,8 @@ export function registerContent(router, ctx) {
   router.get('/api/topics', (req, res, p, url) => {
     const status = url.searchParams.get('status') || 'candidate';
     const rows = db.all('SELECT * FROM topics WHERE status = ? ORDER BY score DESC LIMIT 200', status).map(decodeTopic);
+    // The Ideas page lists these: a big story he has now seen may expire as usual from here on.
+    markBigStoriesSeen(db, rows.filter((t) => t.status === 'candidate' && t.demand?.bigStory && !t.demand.bigStory.seenAt).map((t) => t.id));
     ok(res, rows.map((t) => ({ ...t, idea: t.idea_id ? getIdea(t.idea_id) : null, evidence: t.evidenceIds.slice(0, 6).map((id) => db.get('SELECT id, publisher, title, url, published_at, trust_tier, is_vendor, confidence, status, claims_json FROM evidence WHERE id = ?', id)).filter(Boolean).map((e) => ({ ...e, claims: parseJson(e.claims_json, []) })) })));
   });
   router.post('/api/topics', async (req, res) => {
