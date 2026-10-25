@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>BleepingComputer</title>
+    <link>https://www.bleepingcomputer.com</link>
+    <description>Technology news and support</description>
+    <item>
+      <title>Capcom confirms data breach affecting 11.7 million accounts</title>
+      <link>https://www.bleepingcomputer.com/news/security/capcom-confirms-data-breach-affecting-117-million-accounts/</link>
+      <pubDate>Thu, 22 Oct 2026 16:22:45 +0000</pubDate>
+      <description>Capcom has confirmed a data breach that exposed 11.77 million customer records including names, emails, dates of birth and encrypted passwords from its online gaming services.</description>
+    </item>
+    <item>
+      <title>PHP2Shell: Emergency patches released for two critical CVEs found by AI</title>
+      <link>https://www.bleepingcomputer.com/news/security/php2shell-emergency-patches-two-critical-cves/</link>
+      <pubDate>Tue, 21 Oct 2026 09:00:00 +0000</pubDate>
+      <description>PHP maintainers released emergency patches for CVE-2026-109618 and CVE-2026-109619, two critical vulnerabilities discovered using AI tools by researchers at California Institute and Wiz. Up to 70 percent of websites run PHP.</description>
+    </item>
+  </channel>
+</rss>
