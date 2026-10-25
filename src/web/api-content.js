@@ -10,8 +10,7 @@ import { checkScriptQuality } from '../qc/script-quality.js';
 import { createSource, deleteSource, listSources, updateSource } from '../research/sources.js';
 import { addEvidenceFromUrl, getEvidence, listEvidence, setEvidenceStatus } from '../research/evidence.js';
 import { rescoreTopic, dismissTopic } from '../research/collector.js';
-import { buildFactPack } from '../research/fact-pack.js';
-import { safeFetch } from '../research/fetch.js';
+import { topicFactPack } from '../research/fact-pack.js';
 import { getIdea } from '../research/ideas.js';
 import { generateCalendar, listCalendar, updateSlot } from '../planning/calendar.js';
 import { produceFromSlot, produceFromTopic, regenerate } from '../content/produce.js';
@@ -199,16 +198,12 @@ export function registerContent(router, ctx) {
   });
   router.post('/api/topics/:id/produce', (req, res, { id }) => ok(res, produceFromTopic(db, getSettings(), id), 201));
 
-  // Fact pack: fetch all evidence URLs, extract quote-level facts, flag single-source claims
-  // and number disagreements. Shows before scripting so the creator can review sources.
+  // Fact pack (src/research/fact-pack.js): every evidence link loaded with the page reader; facts word for word from
+  // the pages that loaded, usable only when two independent sources say them; failed or made-up links with the reason;
+  // numbers the sources disagree on. The Ideas card shows it before "Video banao".
   router.get('/api/topics/:id/factpack', async (req, res, { id }) => {
-    const t = db.get('SELECT id, title, evidence_ids_json FROM topics WHERE id = ?', id);
-    if (!t) throw notFound('Topic');
-    const evidenceIds = parseJson(t.evidence_ids_json, []).slice(0, 12);
-    const evidence = evidenceIds
-      .map((eid) => db.get('SELECT id, url, publisher, title, published_at, trust_tier FROM evidence WHERE id = ?', eid))
-      .filter(Boolean);
-    const pack = await buildFactPack(t.title, evidence, { fetch: (url) => safeFetch(url, { timeoutMs: 10000 }) });
+    const pack = await topicFactPack(db, id);
+    if (!pack) throw notFound('Topic');
     ok(res, pack);
   });
 
