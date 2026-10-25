@@ -14,6 +14,7 @@ import { titleKeywordCheck } from './title.js';
 import { repeatStoryCheck } from './repeat.js';
 import { rhythmCheck, spokenCheck } from './spoken.js';
 import { demoCheck } from './demo.js';
+import { factPackCheck } from '../scripting/fact-script.js';
 import { creatorReviewChecks } from './creator-review.js';
 import { lookOf } from '../media/look.js';
 import { LOOK_LABELS } from '../content/package-schema.js';
@@ -89,6 +90,9 @@ export function humanChecks({ db, settings, pkg, render, recorded }) {
   if (rhythmed) out.push(rhythmed);
   const demo = demoCheck(pkg);
   if (demo) out.push(demo);
+  // A news script states only its fact pack's confirmed facts, and no number the sources disagree on.
+  const facts = factPackCheck(pkg);
+  if (facts) out.push(facts);
   const timings = parseJson(render.timings_json, {}) ?? {};
   if (timings.missingFacts?.length) {
     out.push({ id: 'facts.spoken', group: 'Accuracy', label: 'Sourced numbers said correctly', status: 'warn', detail: timings.missingFacts.map((m) => `scene ${m.scene + 1}: ${m.numbers.join(', ')} not heard`).join('; '), fix: 'Re-record that point saying the number exactly as the source gives it.' });
