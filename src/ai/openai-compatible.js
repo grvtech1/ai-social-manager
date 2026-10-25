@@ -2,6 +2,7 @@
 // (OpenAI, OpenRouter, Groq, or a local Ollama/LM Studio server).
 import { z } from 'zod';
 import { AppError, IntegrationError, MissingRequirementError } from '../core/errors.js';
+import { extractJsonObject } from './json-repair.js';
 
 const FREE_HINT = 'Go to Setup → Secrets → paste your free Gemini API key (from aistudio.google.com — no card needed); scripts will use it automatically as a fallback. Or add credit to the provider account.';
 
@@ -80,6 +81,15 @@ function abortableDelay(ms, signal) {
 
 // ── HTTP helpers ─────────────────────────────────────────────────────────────
 
+// Tokens that look like an API key (OpenAI/OpenRouter/relay "sk-…", Google "AIza…", GitHub tokens).
+const KEY_LIKE = /^(sk-|rk-|AIza|gh[pousr]_|github_pat_)/;
+
+/** The text with the key removed: whole, any 8+ character piece of it (a provider may echo part), or key-like tokens. */
+function redactKey(text, apiKey) {
+  const whole = apiKey ? String(text ?? '').split(apiKey).join('[key]') : String(text ?? '');
+  return whole.replace(/[A-Za-z0-9_-]{8,}/g, (tok) => ((apiKey && apiKey.includes(tok)) || KEY_LIKE.test(tok) ? '[key]' : tok));
+}
+
 /** What a refusing provider said (OpenAI-style { error: { type, code, message } }), never echoing the key. */
 async function refusal(res, apiKey) {
   let error = {};
@@ -88,7 +98,7 @@ async function refusal(res, apiKey) {
     // Google's OpenAI-compatible endpoint wraps errors in an array: [{ "error": { ... } }].
     error = (Array.isArray(body) ? body[0] : body)?.error ?? {};
   } catch { /* not JSON */ }
-  const said = String(error.message ?? '').split(apiKey || '\u0000').join('[key]').slice(0, 300);
+  const said = redactKey(error.message ?? '', apiKey).slice(0, 300);
   return { type: String(error.type ?? ''), code: String(error.code ?? ''), said };
 }
 
@@ -100,7 +110,7 @@ async function refusal429(res, apiKey) {
     const body = await res.json();
     error = (Array.isArray(body) ? body[0] : body)?.error ?? {};
   } catch { /* not JSON */ }
-  const said = String(error.message ?? '').split(apiKey || '\u0000').join('[key]').slice(0, 300);
+  const said = redactKey(error.message ?? '', apiKey).slice(0, 300);
   return {
     type: String(error.type ?? ''),
     code: String(error.code ?? ''),
@@ -131,7 +141,11 @@ async function throwTooMany(res, baseUrl, apiKey, parsed = null) {
   throw new IntegrationError(`Provider returned HTTP 429${said ? `: ${said}` : ''}`, { retryable: true, status: 429, details: { retryAfterSec }, hint: FREE_HINT });
 }
 
-export async function openaiCompatibleStructured({ baseUrl, apiKey, model, system, user, schema, timeoutMs = 180_000, _delayFn = null }) {
+/**
+ * jsonMode: send response_format {type: json_object}. Off for providers where not every model supports it (the
+ * schema is in the prompt either way, and the answer goes through the JSON repair step).
+ */
+export async function openaiCompatibleStructured({ baseUrl, apiKey, model, system, user, schema, timeoutMs = 180_000, jsonMode = true, _delayFn = null }) {
   if (!model) throw new MissingRequirementError('No model is set for the OpenAI-compatible provider', 'Set the model name in Setup → AI.');
   const jsonSchema = z.toJSONSchema(schema);
   const controller = new AbortController();
@@ -145,7 +159,7 @@ export async function openaiCompatibleStructured({ baseUrl, apiKey, model, syste
       { role: 'system', content: `${system}\n\nReply with a single JSON object that matches this JSON Schema:\n${JSON.stringify(jsonSchema)}` },
       { role: 'user', content: user },
     ],
-    response_format: { type: 'json_object' },
+    ...(jsonMode ? { response_format: { type: 'json_object' } } : {}),
   });
   const fetchHeaders = { 'Content-Type': 'application/json', ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}) };
   const delayFn = _delayFn ?? abortableDelay;
@@ -155,7 +169,7 @@ export async function openaiCompatibleStructured({ baseUrl, apiKey, model, syste
     res = await fetch(fetchUrl, { method: 'POST', signal: controller.signal, headers: fetchHeaders, body: fetchBody });
   } catch (err) {
     clearTimeout(timer);
-    throw new IntegrationError(`Could not reach ${new URL(baseUrl).host}: ${err?.name === 'AbortError' ? 'timeout' : err?.message}`, { retryable: true });
+    throw new IntegrationError(`Could not reach ${new URL(baseUrl).host}: ${err?.name === 'AbortError' ? 'timeout' : redactKey(err?.message, apiKey)}`, { retryable: true });
   }
   // Timer remains active — it will fire and abort any stalled body read below.
   try {
@@ -171,7 +185,7 @@ export async function openaiCompatibleStructured({ baseUrl, apiKey, model, syste
         try {
           res = await fetch(fetchUrl, { method: 'POST', signal: controller.signal, headers: fetchHeaders, body: fetchBody });
         } catch (err) {
-          throw new IntegrationError(`Could not reach ${new URL(baseUrl).host}: ${err?.name === 'AbortError' ? 'timeout' : err?.message}`, { retryable: true });
+          throw new IntegrationError(`Could not reach ${new URL(baseUrl).host}: ${err?.name === 'AbortError' ? 'timeout' : redactKey(err?.message, apiKey)}`, { retryable: true });
         }
         if (res.status === 429) {
           // Still throttled after the inline retry: throw normally (job queue handles backoff).
@@ -225,10 +239,9 @@ export async function openaiCompatibleStructured({ baseUrl, apiKey, model, syste
     }
     const usage = { inputTokens: body.usage?.prompt_tokens ?? 0, outputTokens: body.usage?.completion_tokens ?? 0 };
     const text = body?.choices?.[0]?.message?.content ?? '';
-    let json;
-    try {
-      json = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
-    } catch {
+    // Fences, prose, {placeholders} and trailing commas around the object are repaired (src/ai/json-repair.js).
+    const json = extractJsonObject(text);
+    if (json === null) {
       const parseErr = new AppError('ai_bad_output', 'The AI response was not valid JSON', { retryable: true });
       // The provider billed these tokens even though the answer was unusable: record them.
       parseErr.usage = usage;
