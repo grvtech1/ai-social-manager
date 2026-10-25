@@ -3,45 +3,36 @@
 // Two strategies:
 //   Designed  (cover_choice_json.t is null/absent): the PNG is copied directly.
 //   Frame-based (t is set): extract a thumbnail at the same timestamp from the new video,
-//     compute a 64-bit dHash on both, and accept if Hamming distance < DHASH_THRESHOLD.
-//     Falls back to no carry-over (the app's own auto-cover stays) if no match.
+//     compute a 56-bit dHash on both, and accept if Hamming distance < DHASH_THRESHOLD.
+//     Falls back to NO carry-over (the app's own auto-cover stays) if extraction fails or
+//     the frames differ too much — fail closed, never guess.
 //
 // The new render's approval is NOT touched; he still needs to approve before publishing.
 import fs from 'node:fs';
 import path from 'node:path';
+import { tmpdir } from 'node:os';
 import { paths } from '../config.js';
 import { insideDir } from '../core/safe-paths.js';
 import { nowIso, parseJson } from '../core/util.js';
 import { ffmpeg } from './ffmpeg.js';
-import { RUN_NAME, COVER_ID, COVER_LOOKS } from './covers.js';
+import { RUN_NAME, COVER_ID, COVER_LOOKS, newRunDir } from './covers.js';
+import { realFileIn } from './cover-choice.js';
 
 // Hamming distance below this = "same enough" frame.
 const DHASH_THRESHOLD = 20;
-/** Make a RUN_NAME-compliant folder name for carried covers (timestamp-based). */
-function carriedRunName() {
-  return new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z').slice(0, 16) + 'Z';
-}
 
 /** A path is safe only if it is an existing regular file inside `root`. Returns the real path or null. */
 function safeFile(root, file) {
-  try {
-    if (typeof file !== 'string' || !path.isAbsolute(file)) return null;
-    const real = fs.realpathSync(file);
-    const realRoot = fs.realpathSync(root);
-    if (!insideDir(realRoot, real)) return null;
-    const st = fs.statSync(real);
-    return st.isFile() ? real : null;
-  } catch {
-    return null;
-  }
+  return realFileIn(root, file);
 }
 
 /**
  * Extract a single 8×8 greyscale thumbnail from `videoPath` at `t` seconds.
  * Returns a 64-element Uint8Array of pixel intensities, or null on any error.
+ * The temp frame is written to os.tmpdir() so it cannot be a symlink into the media tree.
  */
 async function thumbnailAt(videoPath, t, { ffmpegFn = ffmpeg } = {}) {
-  const tmp = `${videoPath}.dh${process.pid}-${Date.now()}.png`;
+  const tmp = path.join(tmpdir(), `dh${process.pid}-${Date.now()}.raw`);
   try {
     await ffmpegFn([
       '-protocol_whitelist', 'file',
@@ -65,7 +56,8 @@ async function thumbnailAt(videoPath, t, { ffmpegFn = ffmpeg } = {}) {
 }
 
 /**
- * dHash: 64-bit hash as BigInt. Compares each pixel to the one to its right.
+ * dHash: 56-bit hash as BigInt (8 rows × 7 column-pair comparisons).
+ * Compares each pixel to the one to its right.
  * Input: Uint8Array(64) for an 8×8 image.
  */
 function dhash(pixels) {
@@ -121,37 +113,42 @@ export async function carryOverCover(db, contentId, newRenderId, { ffmpegFn = ff
     return { carried: false };
   }
 
-  // Verify the old cover file still exists.
+  // Safety: verify prev.dir is inside paths.media before passing paths to FFmpeg.
+  if (!prev.dir || !insideDir(paths.media, prev.dir)) return { carried: false };
+  if (!newRender.dir || !insideDir(paths.media, newRender.dir)) return { carried: false };
+
+  // Verify the old cover file still exists and is inside the media tree.
   const oldFile = safeFile(path.join(prev.dir, 'covers'), path.join(prev.dir, 'covers', choice.run, `cover-${choice.id}-${choice.look}.png`));
   if (!oldFile) return { carried: false };
-
-  // Target directory for the carried cover.
-  if (!newRender.dir || !insideDir(paths.media, newRender.dir)) return { carried: false };
-  const runName = carriedRunName();
-  const carriedDir = path.join(newRender.dir, 'covers', runName);
-  fs.mkdirSync(carriedDir, { recursive: true });
-  const destFile = path.join(carriedDir, `cover-${choice.id}-${choice.look}.png`);
 
   const frameTime = typeof choice.t === 'number' && choice.t >= 0 ? choice.t : null;
 
   if (frameTime !== null) {
-    // Frame-based: try dHash comparison first.
+    // Resolve video paths through realFileIn before handing to FFmpeg.
+    const oldVideo = realFileIn(paths.media, prev.video_path);
+    const newVideo = realFileIn(paths.media, newRender.video_path);
+    if (!oldVideo || !newVideo) return { carried: false };
+
     const [oldPixels, newPixels] = await Promise.all([
-      thumbnailAt(prev.video_path, frameTime, { ffmpegFn }),
-      thumbnailAt(newRender.video_path, frameTime, { ffmpegFn }),
+      thumbnailAt(oldVideo, frameTime, { ffmpegFn }),
+      thumbnailAt(newVideo, frameTime, { ffmpegFn }),
     ]);
 
-    if (oldPixels && newPixels) {
-      const dist = hammingDistance(dhash(oldPixels), dhash(newPixels));
-      if (dist >= DHASH_THRESHOLD) {
-        // Frames differ too much — the video structure changed; don't carry over.
-        return { carried: false, noMatch: true };
-      }
+    // Fail closed: if extraction failed for either frame, do not carry over.
+    if (!oldPixels || !newPixels) return { carried: false };
+
+    const dist = hammingDistance(dhash(oldPixels), dhash(newPixels));
+    if (dist >= DHASH_THRESHOLD) {
+      // Frames differ too much — the video structure changed; don't carry over.
+      return { carried: false, noMatch: true };
     }
-    // If thumbnail extraction failed, proceed with copy (best-effort).
   }
 
-  // Copy the PNG to the new render's carries dir (atomic write: tmp → rename).
+  // Target directory for the carried cover — use newRunDir so the name passes RUN_NAME.
+  const { name: runName, dir: carriedDir } = newRunDir(newRender.dir);
+  const destFile = path.join(carriedDir, `cover-${choice.id}-${choice.look}.png`);
+
+  // Copy the PNG to the new render's covers dir (atomic write: tmp → rename).
   const tmp = `${destFile}.${process.pid}-${Date.now()}.part`;
   try {
     fs.copyFileSync(oldFile, tmp);
@@ -160,12 +157,28 @@ export async function carryOverCover(db, contentId, newRenderId, { ffmpegFn = ff
     fs.rmSync(tmp, { force: true });
   }
 
-  // Record the carry-over on the new render row.
+  // Record the carry-over on the new render row only when no cover was set in the ~20 s
+  // FFmpeg window between succeeded and this async call (render.js does not await this).
   const newChoice = { ...choice, run: runName, carriedFrom: prev.id, carriedAt: nowIso() };
-  db.run(
-    'UPDATE renders SET cover_choice_json = ?, cover_path = ?, cover_carried_from = ? WHERE id = ?',
-    JSON.stringify(newChoice), destFile, prev.id, newRenderId,
+  const update = db.run(
+    'UPDATE renders SET cover_choice_json = ?, cover_carried_from = ? WHERE id = ? AND cover_choice_json IS NULL',
+    JSON.stringify(newChoice), prev.id, newRenderId,
   );
+  if (!update?.changes) {
+    // A cover was picked during the window — discard our copy.
+    fs.rmSync(carriedDir, { recursive: true, force: true });
+    return { carried: false };
+  }
+
+  // Set cover_path from what chosenCover() would find (validates the run name and file).
+  const { chosenCover } = await import('./cover-choice.js');
+  const refreshed = db.get('SELECT * FROM renders WHERE id = ?', newRenderId);
+  const chosen = chosenCover(refreshed);
+  if (chosen) {
+    db.run('UPDATE renders SET cover_path = ? WHERE id = ?', chosen.file, newRenderId);
+  }
+
+  db.audit('system', 'cover.carry', newRenderId, { fromRenderId: prev.id, method: frameTime !== null ? 'frame' : 'copy', run: runName });
 
   return {
     carried: true,
