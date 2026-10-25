@@ -8,34 +8,21 @@ import { AppError, MissingRequirementError } from '../core/errors.js';
 import { canonicalJson, nowIso, sha256 } from '../core/util.js';
 import { checkBaseUrlChange } from '../core/local-tools.js';
 import { recordProviderHealth } from './provider-health.js';
+import { DEFAULT_FALLBACK_CHAIN, assertFreeModel, providerById } from './provider-registry.js';
+import { isProviderFault, recordFailure, recordSuccess, shouldSkip } from './circuit-breaker.js';
+import {
+  PRIVACY, assertMainAiHost, assertNoFeedbackText, assertProviderAllowed, assertProviderHost, providerAllows, resolvePrivacyClass,
+} from './egress-guard.js';
 
 // Expected output size per task, used only for the pre-call estimate. Thinking tokens bill as
 // output, so the estimate multiplies by an effort factor.
 const EXPECTED_OUTPUT = { extract: 1500, script: 4500, comments: 1200, ideas: 6000, variant: 4500, scene: 1200, default: 2000 };
 const EFFORT_FACTOR = { low: 1.3, medium: 2, high: 3, xhigh: 4, max: 5 };
 
-// Free providers tried in order when the primary is unavailable. Each is used only if its secret
-// is present; a provider's key is never sent to another provider's URL.
-// Gemini models step down when one is busy (503), rate-limited or retired (404): Google retired
-// gemini-2.5-flash for new keys (12 Oct), and the newest Flash is often "high demand" at first.
-const FREE_FALLBACK_DEFS = Object.freeze([
-  {
-    provider: 'gemini',
-    secretName: 'gemini_api_key',
-    baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/',
-    defaultModel: 'gemini-3.8-flash',
-    // Older models answer when the newest are overloaded (12 Oct: 3.8, 3.7 and flash-latest all 503, 3.5 fine).
-    backupModels: ['gemini-3.7-flash', 'gemini-flash-latest', 'gemini-3.5-flash'],
-    modelKey: 'gemini',
-  },
-  {
-    provider: 'github_models',
-    secretName: 'github_models_token',
-    baseUrl: 'https://models.github.ai/inference',
-    defaultModel: 'openai/gpt-4.1-mini',
-    modelKey: 'github',
-  },
-]);
+// The free legs (src/ai/provider-registry.js) are tried in Settings → AI's fallback order when the main AI cannot
+// answer, or first when a task has its own pick. Each is used only if its secret is present, its key goes only to its
+// own host, a public-only relay (AgentRouter) only gets public calls, and every leg is $0 in the cost ledger (OpenRouter
+// sends only ":free" ids). Within a leg, models step down when one is busy (503), rate-limited or retired (404).
 
 /** Which errors from the primary provider should trigger a free-fallback attempt. */
 function isFallbackTrigger(err) {
@@ -105,27 +92,51 @@ function pausePrimary(db, { provider, model }, err) {
     PAUSE_KEY, JSON.stringify(pause), nowIso());
 }
 
-/** Free fallbacks whose secrets are currently stored, in order. */
-function availableFallbacks(settings, secrets) {
+/** The free legs this call may use, in order: the task's own pick first (`first`), then the fallback order. */
+function legOrder(settings, first) {
+  const chain = settings.ai.fallbackChain ?? DEFAULT_FALLBACK_CHAIN;
+  return first ? [first, ...chain.filter((id) => id !== first)] : chain;
+}
+
+/**
+ * Free legs whose secrets are stored and that may get this call's privacy class, in order. A call with no class is
+ * private: a public-only relay is never in its list.
+ */
+function availableFallbacks(settings, secrets, { privacyClass = PRIVACY.PRIVATE, first = null } = {}) {
   if (!settings.ai.freeFallbacks) return [];
   // `fallbackOnly` (set by a task's own settings, e.g. AI Edit: Gemini only) narrows the list.
   const only = settings.ai.fallbackOnly ?? null;
-  return FREE_FALLBACK_DEFS
-    .filter((fb) => !only || only.includes(fb.provider))
-    .filter((fb) => secrets.has(fb.secretName))
+  return legOrder(settings, first)
+    .map(providerById)
+    .filter(Boolean)
+    .filter((p) => !only || only.includes(p.id))
+    .filter((p) => secrets.has(p.secretName))
     // A Gemini key with freeTier: false is a billed key — using it as a free fallback would
     // record ₹0 while charging real money. Leave it out; the main Gemini path handles billing.
-    .filter((fb) => fb.provider !== 'gemini' || settings.ai.gemini?.freeTier !== false)
-    .map((fb) => ({ ...fb, model: settings.ai.fallbackModels?.[fb.modelKey] ?? fb.defaultModel }));
+    .filter((p) => p.id !== 'gemini' || settings.ai.gemini?.freeTier !== false)
+    .filter((p) => providerAllows(p, privacyClass))
+    .map((p) => ({ ...p, model: settings.ai.fallbackModels?.[p.modelKey] ?? p.defaultModel }));
+}
+
+/** Stored-key legs that were left out only because this call is private (for a clear refusal). */
+function legsRefusedForPrivacy(settings, secrets, first) {
+  return legOrder(settings, first).map(providerById).filter((p) => p && secrets.has(p.secretName) && !providerAllows(p, PRIVACY.PRIVATE));
+}
+
+/** The task's own free leg from Settings → AI (null = auto: the main AI, then the fallback order). */
+function taskPick(settings, task) {
+  const pick = settings.ai.taskProviders?.[task];
+  return settings.ai.freeFallbacks && pick && pick !== 'auto' ? pick : null;
 }
 
 /**
  * True when an AI call can be made — either via the configured primary provider, or via a free
  * fallback whose secret is stored (secrets is optional; omit when secrets are unavailable).
+ * A public-only relay counts only for a caller that says its call is public.
  */
-export function aiConfigured(settings, secrets = null) {
+export function aiConfigured(settings, secrets = null, { privacyClass = PRIVACY.PRIVATE } = {}) {
   if (['anthropic', 'openai_compatible', 'gemini'].includes(settings.ai.provider)) return true;
-  if (secrets && availableFallbacks(settings, secrets).length > 0) return true;
+  if (secrets && availableFallbacks(settings, secrets, { privacyClass }).length > 0) return true;
   return false;
 }
 
@@ -144,63 +155,112 @@ export function estimateCallUsd(settings, { system, user, task, effort }) {
   return llmCost(rate, estimateTokens(system) + estimateTokens(user), out);
 }
 
+function cachedAnswer({ db, settings, schema, task, jobId, contentId }, leg, model, cacheKey) {
+  if (!settings.ai.cacheResponses) return null;
+  const hit = db.get('SELECT response_json FROM ai_cache WHERE key = ?', cacheKey);
+  const parsed = hit ? schema.safeParse(JSON.parse(hit.response_json)) : null;
+  if (!parsed?.success) return null;
+  recordCost(db, settings, { provider: leg.id, operation: `${task} (cached)`, model, estimatedUsd: 0, actualUsd: 0, jobId, contentId, cached: true });
+  return { data: parsed.data, provider: leg.id, model, cached: true, usd: 0 };
+}
+
 /**
- * Try each available free fallback in order. Returns the first successful result, recording cost
- * at rate 0. If all fallbacks fail (or none are configured), rethrows originalError unchanged so
- * the primary provider's friendly message reaches the UI.
+ * One free leg: its chosen model, then its backups (only for busy / limited / retired models). Returns
+ * { answer } or { failures, notes, lastErr }: failures are request errors, notes are calls the app itself did not make
+ * (an open circuit, a paid model id). A leg whose requests failed for a provider fault counts once in its circuit.
  */
-async function tryFreeFallbacks({ db, secrets, settings, task, system, user, schema, schemaName, jobId, contentId, originalError, primaryPaused = false }) {
-  const fallbacks = availableFallbacks(settings, secrets);
+async function tryLeg(leg, call) {
+  const { db, secrets, settings, task, system, user, schema, schemaName, jobId, contentId, privacyClass } = call;
+  if (shouldSkip(leg.id)) return { failures: [], notes: [`${leg.id}: skipped for now (it failed several times in the last minutes; it is asked again after a 15-minute pause)`], lastErr: null };
+  // Belt and braces (the leg list is already filtered): the privacy class and the host, before the key is read.
+  assertProviderAllowed(leg, privacyClass);
+  assertProviderHost(leg, `${leg.baseUrl.replace(/\/$/, '')}/chat/completions`);
+  const failures = [];
+  const notes = [];
+  let lastErr = null;
+  let fault = false;
+  for (const model of [...new Set([leg.model, ...leg.backupModels])]) {
+    try {
+      assertFreeModel(leg, model); // OpenRouter: a paid id is never sent ($0 rule)
+    } catch (err) {
+      notes.push(`${leg.id}: ${err.message}`);
+      lastErr = err;
+      continue;
+    }
+    // Each model has its own cache bucket (provider+model are part of the key).
+    const cacheKey = sha256(canonicalJson({ provider: leg.id, model, system, user, schemaName }));
+    const cached = cachedAnswer(call, leg, model, cacheKey);
+    if (cached) return { answer: cached };
+    try {
+      // Only this leg's own key is sent, and only to this leg's own host.
+      const apiKey = await secrets.get(leg.secretName);
+      const result = await openaiCompatibleStructured({ baseUrl: leg.baseUrl, apiKey, model, system, user, schema, timeoutMs: leg.timeoutMs, jsonMode: leg.jsonMode });
+      recordSuccess(leg.id);
+      noteHealth(leg.id);
+      // Free legs are $0 (OpenRouter ":free" ids, AgentRouter's credits are not money), so assertBudget never blocks them.
+      recordCost(db, settings, { provider: leg.id, operation: task, model: result.model ?? model, units: result.usage, estimatedUsd: 0, actualUsd: 0, jobId, contentId });
+      if (settings.ai.cacheResponses) {
+        db.run('INSERT OR REPLACE INTO ai_cache (key, provider, model, response_json, created_at) VALUES (?, ?, ?, ?, ?)', cacheKey, leg.id, result.model ?? model, JSON.stringify(result.data), nowIso());
+      }
+      return { answer: { data: result.data, provider: leg.id, model: result.model ?? model, cached: false, usd: 0 } };
+    } catch (err) {
+      // Provider reported usage before failing (e.g. bad schema match): record the cost so it is not lost.
+      if (err.usage && (err.usage.inputTokens > 0 || err.usage.outputTokens > 0)) {
+        recordCost(db, settings, { provider: leg.id, operation: task, model: err.responseModel ?? model, units: err.usage, estimatedUsd: 0, actualUsd: 0, jobId, contentId });
+      }
+      fault = fault || isProviderFault(err);
+      noteHealth(leg.id, err);
+      lastErr = err;
+      failures.push(`${leg.id} ${model}: ${String(err.message).slice(0, 160)}`);
+      // Another model of the same provider can help only when this one is busy, limited or retired.
+      if (!(err.status === 404 || err.retryable || err.code === 'ai_rate_limited')) break;
+    }
+  }
+  if (fault) recordFailure(leg.id);
+  return { failures, notes, lastErr };
+}
+
+/** No leg may take this call: say why (a private call and only a public-only relay's key), or that none is set up. */
+function noLegError(settings, secrets, { first, privacyClass }) {
+  const refused = privacyClass === PRIVACY.PRIVATE ? legsRefusedForPrivacy(settings, secrets, first) : [];
+  if (refused.length) {
+    return new AppError('egress_blocked',
+      `${refused.map((p) => p.label).join(', ')} only gets public work, and this AI call is private: it was not sent, and no other free AI key is stored`,
+      { status: 412, hint: 'Setup → Secrets: add the free Gemini or OpenRouter key for private work (comments, your requests, AI Edit).' });
+  }
+  return new MissingRequirementError(
+    'No AI provider is configured',
+    'Choose Anthropic or an OpenAI-compatible provider in Setup → AI, or paste a free Gemini API key (from aistudio.google.com) in Setup → Secrets.'
+  );
+}
+
+/**
+ * Try each available free leg in order (the task's own pick first). Returns the first successful result, recording
+ * cost at rate 0. If all fail (or none are configured), rethrows originalError so the primary provider's friendly
+ * message reaches the UI.
+ */
+async function tryFreeFallbacks({ originalError, primaryPaused = false, first = null, ...call }) {
+  const { settings, secrets, privacyClass } = call;
+  const fallbacks = availableFallbacks(settings, secrets, { privacyClass, first });
   if (!fallbacks.length) {
     if (originalError) throw originalError;
-    throw new MissingRequirementError(
-      'No AI provider is configured',
-      'Choose Anthropic or an OpenAI-compatible provider in Setup → AI, or paste a free Gemini API key (from aistudio.google.com) in Setup → Secrets.'
-    );
+    throw noLegError(settings, secrets, { first, privacyClass });
   }
 
   let lastErr = originalError;
   const failures = [];
-  for (const fb of fallbacks) {
-    // The chosen model first, then this provider's backups (only for busy / limited / retired models).
-    for (const model of [...new Set([fb.model, ...(fb.backupModels ?? [])])]) {
-      // Each model has its own cache bucket (provider+model are part of the key).
-      const cacheKey = sha256(canonicalJson({ provider: fb.provider, model, system, user, schemaName }));
-      if (settings.ai.cacheResponses) {
-        const hit = db.get('SELECT response_json FROM ai_cache WHERE key = ?', cacheKey);
-        if (hit) {
-          const parsed = schema.safeParse(JSON.parse(hit.response_json));
-          if (parsed.success) {
-            recordCost(db, settings, { provider: fb.provider, operation: `${task} (cached)`, model, estimatedUsd: 0, actualUsd: 0, jobId, contentId, cached: true });
-            return { data: parsed.data, provider: fb.provider, model, cached: true, usd: 0 };
-          }
-        }
-      }
-
-      try {
-        // Only this fallback's own key is sent to this fallback's URL.
-        const apiKey = await secrets.get(fb.secretName);
-        const result = await openaiCompatibleStructured({ baseUrl: fb.baseUrl, apiKey, model, system, user, schema });
-        noteHealth(fb.provider);
-        recordCost(db, settings, { provider: fb.provider, operation: task, model: result.model ?? model, units: result.usage, estimatedUsd: 0, actualUsd: 0, jobId, contentId });
-        if (settings.ai.cacheResponses) {
-          db.run('INSERT OR REPLACE INTO ai_cache (key, provider, model, response_json, created_at) VALUES (?, ?, ?, ?, ?)', cacheKey, fb.provider, result.model ?? model, JSON.stringify(result.data), nowIso());
-        }
-        return { data: result.data, provider: fb.provider, model: result.model ?? model, cached: false, usd: 0 };
-      } catch (err) {
-        // Provider reported usage before failing (e.g. bad schema match): record the cost so it is not lost.
-        if (err.usage && (err.usage.inputTokens > 0 || err.usage.outputTokens > 0)) {
-          recordCost(db, settings, { provider: fb.provider, operation: task, model: err.responseModel ?? model, units: err.usage, estimatedUsd: 0, actualUsd: 0, jobId, contentId });
-        }
-        noteHealth(fb.provider, err);
-        lastErr = err;
-        failures.push(`${fb.provider} ${model}: ${String(err.message).slice(0, 160)}`);
-        // Another model of the same provider can help only when this one is busy, limited or retired.
-        if (!(err.status === 404 || err.retryable || err.code === 'ai_rate_limited')) break;
-      }
-    }
+  const notes = [];
+  for (const leg of fallbacks) {
+    const tried = await tryLeg(leg, call);
+    if (tried.answer) return tried.answer;
+    failures.push(...tried.failures);
+    notes.push(...tried.notes);
+    lastErr = tried.lastErr ?? lastErr;
   }
+  return throwAllFailed({ originalError, primaryPaused, lastErr, failures: [...notes, ...failures], appMadeNotes: notes.length > 0 });
+}
 
+function throwAllFailed({ originalError, primaryPaused, lastErr, failures, appMadeNotes }) {
   // The main AI was skipped (paused): what failed now is the fallback, so its code decides retries
   // and what the UI says (a busy Gemini is not "add credit").
   const wall = quotaWall(originalError, lastErr);
@@ -225,25 +285,63 @@ async function tryFreeFallbacks({ db, secrets, settings, task, system, user, sch
       }
     );
   }
-  throw originalError ?? lastErr;
+  if (originalError) throw originalError;
+  // Every leg was skipped or refused before a request: nothing else describes what happened.
+  if (!lastErr) throw new AppError('ai_unavailable', `No free AI could answer — ${failures.join('; ')}`, { status: 503, retryable: true, hint: 'Try again in a few minutes.' });
+  // A skipped leg or a refused model is not in the last request's error: add them, keeping its code for retries.
+  if (appMadeNotes) {
+    throw new AppError(lastErr.code ?? 'ai_unavailable', `${lastErr.message} — every free AI failed: ${failures.join('; ')}`,
+      { status: lastErr.status ?? 503, retryable: Boolean(lastErr.retryable), details: lastErr.details ?? null, hint: lastErr.hint ?? null });
+  }
+  throw lastErr;
+}
+
+/** The main AI's own request (Anthropic, Gemini as the main AI, or an OpenAI-compatible server). */
+async function askMainAi({ provider, model, effort, secrets, settings, system, user, schema }) {
+  if (provider === 'anthropic') {
+    const apiKey = await secrets.get('anthropic_api_key');
+    if (!apiKey) throw new MissingRequirementError('The Anthropic API key is not set', 'Add it in Setup → Secrets (stored encrypted with Windows DPAPI).');
+    const a = settings.ai.anthropic;
+    return anthropicStructured({ apiKey, model: a.model, effort, maxTokens: a.maxTokens, system, user, schema, fallbacks: a.fallbacks });
+  }
+  if (provider === 'gemini') {
+    const apiKey = await secrets.get('gemini_api_key');
+    if (!apiKey) throw new MissingRequirementError('The Gemini API key is not set', 'Add it in Setup → Secrets (from aistudio.google.com → Get API key).');
+    return openaiCompatibleStructured({ baseUrl: GEMINI_OPENAI_BASE, apiKey, model, system, user, schema });
+  }
+  const o = settings.ai.openaiCompatible;
+  checkBaseUrlChange(o.baseUrl);                             // the stored host is checked before the key leaves this PC
+  const apiKey = await secrets.get('openai_api_key');
+  return openaiCompatibleStructured({ baseUrl: o.baseUrl, apiKey, model: o.model, system, user, schema });
 }
 
 /**
  * Run a structured AI call under the configured provider.
  * If the primary provider has no credit, is rate-limited, or is unreachable, the call is retried
- * automatically on each free fallback whose secret is stored (Gemini, GitHub Models).
+ * automatically on each free leg whose secret is stored, in Settings → AI's fallback order. A task with its own pick
+ * in Settings → AI goes to that free leg first (then the order) and skips the main AI.
+ * privacyClass: 'public' only for a prompt built from public facts (src/ai/egress-guard.js); anything else is private,
+ * and a private call never reaches a public-only relay (AgentRouter).
  * @returns {{data, provider, model, cached, usd}}
  */
-export async function structuredCall({ db, secrets, settings, task, system, user, schema, schemaName, effort = null, jobId = null, contentId = null }) {
+export async function structuredCall({ db, secrets, settings, task, system, user, schema, schemaName, effort = null, jobId = null, contentId = null, privacyClass = null }) {
+  // Feedback text never goes to any AI; then the call's privacy class decides which free legs may get it.
+  assertNoFeedbackText(system, user);
+  const call = { db, secrets, settings, task, system, user, schema, schemaName, jobId, contentId, privacyClass: resolvePrivacyClass({ task, privacyClass, system, user }) };
   const { provider, model } = describeProvider(settings);
+
+  const pick = taskPick(settings, task);
+  if (pick) return tryFreeFallbacks({ ...call, originalError: null, first: pick });
 
   // No primary provider: go straight to free fallbacks (if enabled).
   if (provider === 'template') {
     if (!settings.ai.freeFallbacks) {
       throw new MissingRequirementError('No AI provider is configured', 'Choose Anthropic or an OpenAI-compatible provider in Setup → AI, or use template drafts.');
     }
-    return tryFreeFallbacks({ db, secrets, settings, task, system, user, schema, schemaName, jobId, contentId, originalError: null });
+    return tryFreeFallbacks({ ...call, originalError: null });
   }
+  // The main AI gets private work too, so it may never be a public-only relay (not even one set in local-tools.json).
+  if (provider === 'openai_compatible') assertMainAiHost(settings.ai.openaiCompatible.baseUrl);
 
   const useEffort = effort ?? settings.ai.anthropic.effort;
   const cacheKey = sha256(canonicalJson({ provider, model, effort: useEffort, system, user, schemaName }));
@@ -261,9 +359,9 @@ export async function structuredCall({ db, secrets, settings, task, system, user
 
   // Paused primary (same provider and model) and a free fallback to answer: skip the primary.
   const pause = aiPrimaryPause(db);
-  if (pause && pause.provider === provider && pause.model === model && settings.ai.freeFallbacks && availableFallbacks(settings, secrets).length) {
+  if (pause && pause.provider === provider && pause.model === model && settings.ai.freeFallbacks && availableFallbacks(settings, secrets, { privacyClass: call.privacyClass }).length) {
     const paused = new AppError(pause.code ?? 'ai_unavailable', `${pause.reason} (${model} is skipped until ${pause.until}; the free fallback writes meanwhile)`, { status: pause.status ?? 503 });
-    return tryFreeFallbacks({ db, secrets, settings, task, system, user, schema, schemaName, jobId, contentId, originalError: paused, primaryPaused: true });
+    return tryFreeFallbacks({ ...call, originalError: paused, primaryPaused: true });
   }
 
   const estimate = estimateCallUsd(settings, { system, user, task, effort: useEffort });
@@ -271,21 +369,7 @@ export async function structuredCall({ db, secrets, settings, task, system, user
 
   let result;
   try {
-    if (provider === 'anthropic') {
-      const apiKey = await secrets.get('anthropic_api_key');
-      if (!apiKey) throw new MissingRequirementError('The Anthropic API key is not set', 'Add it in Setup → Secrets (stored encrypted with Windows DPAPI).');
-      const a = settings.ai.anthropic;
-      result = await anthropicStructured({ apiKey, model: a.model, effort: useEffort, maxTokens: a.maxTokens, system, user, schema, fallbacks: a.fallbacks });
-    } else if (provider === 'gemini') {
-      const apiKey = await secrets.get('gemini_api_key');
-      if (!apiKey) throw new MissingRequirementError('The Gemini API key is not set', 'Add it in Setup → Secrets (from aistudio.google.com → Get API key).');
-      result = await openaiCompatibleStructured({ baseUrl: GEMINI_OPENAI_BASE, apiKey, model, system, user, schema });
-    } else {
-      const o = settings.ai.openaiCompatible;
-      checkBaseUrlChange(o.baseUrl);                             // the stored host is checked before the key leaves this PC
-      const apiKey = await secrets.get('openai_api_key');
-      result = await openaiCompatibleStructured({ baseUrl: o.baseUrl, apiKey, model: o.model, system, user, schema });
-    }
+    result = await askMainAi({ provider, model, effort: useEffort, secrets, settings, system, user, schema });
   } catch (err) {
     // Provider reported usage before failing (e.g. bad schema match): record the cost so it is not lost.
     if (err.usage && (err.usage.inputTokens > 0 || err.usage.outputTokens > 0)) {
@@ -299,8 +383,8 @@ export async function structuredCall({ db, secrets, settings, task, system, user
     // If the primary is unavailable and free fallbacks are on, try them before surfacing the error.
     if (settings.ai.freeFallbacks && isFallbackTrigger(err)) {
       // Pause only when something else can answer: with no fallback the primary is the only hope.
-      if (availableFallbacks(settings, secrets).length) pausePrimary(db, { provider, model }, err);
-      return tryFreeFallbacks({ db, secrets, settings, task, system, user, schema, schemaName, jobId, contentId, originalError: err });
+      if (availableFallbacks(settings, secrets, { privacyClass: call.privacyClass }).length) pausePrimary(db, { provider, model }, err);
+      return tryFreeFallbacks({ ...call, originalError: err });
     }
     throw err;
   }

@@ -7,11 +7,14 @@ import { ensureDataDirs, paths } from '../src/config.js';
 import { openDatabase } from '../src/db/database.js';
 import { defaultSettings, updateSettings, getSettings } from '../src/core/settings.js';
 import { newId, nowIso, sha256File } from '../src/core/util.js';
+import { resetAllCircuits } from '../src/ai/circuit-breaker.js';
 
 export function freshDb(name = 'app') {
   if (!process.env.ASM_DATA_DIR || path.resolve(paths.data) !== path.resolve(process.env.ASM_DATA_DIR)) {
     throw new Error('Tests must use a throw-away data folder: run them with npm test, or import ./helpers.js before any src module');
   }
+  // The AI circuit breakers live in memory for the whole test process: a fresh database starts with them closed.
+  resetAllCircuits();
   ensureDataDirs();
   const file = path.join(paths.data, `${name}-${Date.now()}-${Math.random().toString(36).slice(2)}.db`);
   return openDatabase(file);
