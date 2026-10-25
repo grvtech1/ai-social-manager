@@ -337,8 +337,9 @@ export async function writeImagePostSpec({ db, secrets, settings, post, callAi =
   let last = null;
   let usable = null;                  // a valid answer that misses value: kept when the second one is not valid
   for (let attempt = 1; attempt <= 2; attempt += 1) {
+    // Public work (news sources, a theme); his OWNER REQUEST in the prompt makes it private (src/ai/egress-guard.js).
     const res = await callAi({
-      db, secrets, settings: aiSettings, task: 'imagepost', system: base.system, user, effort: 'medium', jobId,
+      db, secrets, settings: aiSettings, task: 'imagepost', system: base.system, user, effort: 'medium', jobId, privacyClass: 'public',
       schema: templated(post) ? aiSchemaFor(post.template) : aiSchema,
       schemaName: templated(post) ? `image-post.${post.template}.v2` : 'image-post.v2',
     });

@@ -222,7 +222,8 @@ export async function scriptContent({ db, secrets, settings, contentId, jobId = 
     const live = experiment ? null : assignExperiment(db, contentId);
     const joined = experiment ?? (live ? { id: live.id, variable: live.variable, variant: live.variant } : null);
     const { system, user } = aiPrompts({ settings, memory, series, topic: topic ?? { title: item.title, series: seriesId, pillar: item.pillar }, idea, sources, experiment: joined, experimentInstruction: live?.instruction ?? null, learnedRules: scriptPromptLines(db), instructions, preferredHookAngle, language, wordsPerSecond: measuredPace(db)?.wordsPerSecond ?? null });
-    const res = await structuredCall({ db, secrets, settings, task: 'script', system, user, schema: aiScriptSchema, schemaName: 'script.v1', jobId, contentId });
+    // A draft from public facts is public work; his EDITOR REQUEST in the prompt makes it private (src/ai/egress-guard.js).
+    const res = await structuredCall({ db, secrets, settings, task: 'script', system, user, schema: aiScriptSchema, schemaName: 'script.v1', jobId, contentId, privacyClass: 'public' });
     pkg = assembleAiPackage({ data: res.data, settings, topic: topic ?? { title: item.title, pillar: item.pillar ?? 'tutorial' }, series, sources, provider: res.provider, model: res.model, experiment: joined, timeSensitive, language });
     createdBy = `ai:${res.provider}/${res.model}`;
     log(`script drafted by ${createdBy}${res.cached ? ' (cached)' : ''}, $${res.usd.toFixed(4)}`);
