@@ -156,6 +156,53 @@ test('migration 25: rules keep every row and their sends, a rule may name an ima
   }
 });
 
+test('migration runner: a table rebuild that would break a foreign key is rolled back, keys are on again either way', async () => {
+  const { migrate } = await import('../src/db/database.js');
+  const raw = new DatabaseSync(':memory:');
+  raw.exec('PRAGMA foreign_keys = ON;');
+  const base = [{ version: 1, name: 'parent and child', sql: `CREATE TABLE parent (id TEXT PRIMARY KEY, v TEXT);
+    CREATE TABLE child (id TEXT PRIMARY KEY, parent_id TEXT NOT NULL REFERENCES parent(id));
+    INSERT INTO parent VALUES ('p1', 'a'); INSERT INTO child VALUES ('c1', 'p1');` }];
+  migrate(raw, base);
+  // Rebuilding the parent without its row would leave the child pointing nowhere: refused, nothing changes.
+  const lossy = { version: 2, name: 'lossy rebuild', foreignKeyCheck: ['child'], sql: `CREATE TABLE parent_new (id TEXT PRIMARY KEY, v TEXT);
+    DROP TABLE parent; ALTER TABLE parent_new RENAME TO parent;` };
+  assert.throws(() => migrate(raw, [...base, lossy]), /Migration 2 \(lossy rebuild\) failed: 1 row\(s\) of child lost their foreign key/);
+  assert.equal(raw.prepare("SELECT v FROM parent WHERE id = 'p1'").get().v, 'a', 'rolled back');
+  assert.equal(raw.prepare('SELECT version FROM schema_migrations WHERE version = 2').get(), undefined);
+  assert.equal(raw.prepare('PRAGMA foreign_keys').get().foreign_keys, 1);
+  // The same rebuild copying its rows goes through.
+  const kept = { ...lossy, name: 'rebuild', sql: `CREATE TABLE parent_new (id TEXT PRIMARY KEY, v TEXT NOT NULL DEFAULT '');
+    INSERT INTO parent_new SELECT id, v FROM parent; DROP TABLE parent; ALTER TABLE parent_new RENAME TO parent;` };
+  migrate(raw, [...base, kept]);
+  assert.ok(raw.prepare('SELECT version FROM schema_migrations WHERE version = 2').get());
+  assert.equal(raw.prepare('PRAGMA foreign_keys').get().foreign_keys, 1);
+  assert.throws(() => raw.exec("INSERT INTO child VALUES ('c2', 'nope')"), /FOREIGN KEY/);
+  raw.close();
+});
+
+test('migration 25: a DM log row that already lost its rule (written with keys off) does not stop the app from starting', async () => {
+  const { migrations } = await import('../src/db/migrations.js');
+  const { openDatabase } = await import('../src/db/database.js');
+  const file = path.join(paths.data, `kdm-m25-orphan-${Date.now()}-${Math.random().toString(36).slice(2)}.db`);
+  // Foreign keys off on this connection (SQLite's own default), as in a script outside the app.
+  const raw = new DatabaseSync(file, { enableForeignKeyConstraints: false });
+  raw.exec('CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, name TEXT, applied_at TEXT)');
+  for (const m of migrations.filter((x) => x.version <= 24)) {
+    raw.exec(m.sql);
+    raw.prepare('INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)').run(m.version, m.name, nowIso());
+  }
+  raw.prepare(`INSERT INTO keyword_dm_sends (id, rule_id, post_id, media_id, comment_id, commenter_id, commenter_username, status, created_at) VALUES ('kds_old', 'kdr_gone', 'p', 'm', 'cmt_old', '1', 'u', 'sent', ?)`).run(nowIso());
+  raw.close();
+  const db = openDatabase(file);
+  try {
+    assert.ok(db.get('SELECT version FROM schema_migrations WHERE version = 25'));
+    assert.equal(db.get('SELECT COUNT(*) AS n FROM keyword_dm_sends').n, 1, 'kept as it was');
+  } finally {
+    db.close();
+  }
+});
+
 // ---------- saveKeywordRule ----------
 
 test('saveKeywordRule: a carousel (image post) rule saves with the same checks as a video\'s', async () => {
