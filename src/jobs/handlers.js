@@ -399,8 +399,7 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null })
         ...pruneDbTables(db, { olderThanDays: s.backup.dbPruneAfterDays }),
         keywordDms: pruneKeywordDmSends(db),
       };
-      const settings = getSettings();
-      if (!cloudConfigured(settings, secrets, 'transcribe')) return pruned;
+      if (!cloudConfigured(s, secrets, 'transcribe')) return pruned;
       // Kaggle transcriptions cut short: their leftovers are deleted and checked here too, each with the token of the
       // account it ran on (a Kaggle problem never fails the prune).
       try {

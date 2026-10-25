@@ -118,17 +118,26 @@ export function pruneLogsAndExports({ db = null, now = new Date(), dryRun = fals
 export const MIN_FREE_BYTES = Number(process.env.ASM_MIN_FREE_BYTES) > 0 ? Number(process.env.ASM_MIN_FREE_BYTES) : 3e9;
 
 /**
- * Prune high-volume log tables (job_events, ai_cache, audit_log) older than `olderThanDays`.
- * Backups are never touched. Returns row counts deleted per table.
+ * Prune high-volume, non-security tables (job_events, ai_cache, health_alerts) older than
+ * `olderThanDays`. The audit_log is never pruned in bulk because it contains the security trail
+ * (backup.verified, secret.*, account.*, telegram.*, restore.*, settings.update, keyword_dm.*,
+ * cover.*, asset.privacy_*) that backup retention and restore-drill logic depends on.
+ * Writes a db.pruned audit row and wraps all deletes in one transaction.
+ * Returns row counts deleted per table.
  */
 export function pruneDbTables(db, { olderThanDays, now = new Date() } = {}) {
   const cutoff = new Date(now.getTime() - olderThanDays * 86_400_000).toISOString();
   const del = (table, col) => db.run(`DELETE FROM ${table} WHERE ${col} < ?`, cutoff).changes ?? 0;
-  return {
-    jobEvents: del('job_events', 'at'),
-    aiCache: del('ai_cache', 'created_at'),
-    auditLog: del('audit_log', 'at'),
-  };
+  let jobEvents = 0;
+  let aiCache = 0;
+  let healthAlerts = 0;
+  db.tx(() => {
+    jobEvents = del('job_events', 'at');
+    aiCache = del('ai_cache', 'created_at');
+    healthAlerts = del('health_alerts', 'sent_at');
+  });
+  db.audit('system', 'db.pruned', null, { olderThanDays, jobEvents, aiCache, healthAlerts, cutoff });
+  return { jobEvents, aiCache, healthAlerts };
 }
 
 /** Refuse to start a render on a nearly full disk (it would fail half-way and could stop SQLite writing). */
