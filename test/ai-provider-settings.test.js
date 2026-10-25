@@ -16,10 +16,16 @@ test('defaults: Gemini first, then OpenRouter; every task picks Gemini by name (
   assert.equal(ai.provider, 'template', 'the main AI default is unchanged');
 });
 
-test('the fallback order can be changed and AgentRouter added to it', () => {
+test('the fallback order can be changed; "agentrouter" in it is dropped (off for the app: its terms forbid content work)', () => {
   const db = freshDb();
-  const s = settingsFor(db, { ai: { fallbackChain: ['openrouter', 'gemini', 'agentrouter'] } });
-  assert.deepEqual(s.ai.fallbackChain, ['openrouter', 'gemini', 'agentrouter']);
+  assert.deepEqual(settingsFor(db, { ai: { fallbackChain: ['openrouter', 'gemini'] } }).ai.fallbackChain, ['openrouter', 'gemini']);
+  assert.deepEqual(settingsFor(db, { ai: { fallbackChain: ['openrouter', 'agentrouter', 'gemini'] } }).ai.fallbackChain, ['openrouter', 'gemini']);
+});
+
+test('a stored order of only AgentRouter reads as the default order', () => {
+  const db = freshDb();
+  db.run("INSERT INTO settings (key, value_json, updated_at) VALUES ('app', ?, ?)", JSON.stringify({ ai: { fallbackChain: ['agentrouter'] } }), nowIso());
+  assert.deepEqual(getSettings(db).ai.fallbackChain, ['gemini', 'openrouter']);
 });
 
 test('the fallback order refuses unknown ids, repeats and an empty list', () => {
@@ -29,15 +35,21 @@ test('the fallback order refuses unknown ids, repeats and an empty list', () => 
   }
 });
 
-test('a public task may pick AgentRouter; a private task may not', () => {
+test('old settings: a stored "agentrouter" pick reads as Gemini (public and private tasks), and is dropped from the order', () => {
   const db = freshDb();
-  const s = settingsFor(db, { ai: { taskProviders: { script: 'agentrouter', ideas: 'openrouter', extract: 'agentrouter', imagepost: 'gemini' } } });
-  assert.equal(s.ai.taskProviders.script, 'agentrouter');
-  assert.equal(s.ai.taskProviders.ideas, 'openrouter');
-  for (const task of ['comments', 'scene']) {
-    assert.throws(() => updateSettings(db, { ai: { taskProviders: { [task]: 'agentrouter' } } }), (err) => err.status === 422, task);
-  }
-  assert.equal(settingsFor(db, { ai: { taskProviders: { comments: 'openrouter' } } }).ai.taskProviders.comments, 'openrouter');
+  const stored = { ai: { fallbackChain: ['agentrouter', 'gemini', 'openrouter'], taskProviders: { script: 'agentrouter', ideas: 'agentrouter', extract: 'openrouter', imagepost: 'agentrouter' } } };
+  db.run("INSERT INTO settings (key, value_json, updated_at) VALUES ('app', ?, ?)", JSON.stringify(stored), nowIso());
+  const s = getSettings(db);
+  assert.deepEqual(s.ai.taskProviders, { ...GEMINI_EVERYWHERE, extract: 'openrouter' });
+  assert.deepEqual(s.ai.fallbackChain, ['gemini', 'openrouter']);
+});
+
+test('OpenRouter can be picked for any task, private ones too', () => {
+  const db = freshDb();
+  const s = settingsFor(db, { ai: { taskProviders: { script: 'openrouter', comments: 'openrouter', scene: 'openrouter' } } });
+  assert.equal(s.ai.taskProviders.script, 'openrouter');
+  assert.equal(s.ai.taskProviders.comments, 'openrouter');
+  assert.equal(s.ai.taskProviders.scene, 'openrouter');
 });
 
 test('a paid OpenRouter model id is refused when saved', () => {

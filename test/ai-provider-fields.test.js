@@ -1,9 +1,9 @@
 // Settings → AI fields for the free legs (public/js/views/ai-provider-fields.js): pure data, no DOM.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AI_PROVIDER_FIELDS, TASK_WHERE } from '../public/js/views/ai-provider-fields.js';
+import { AGENTROUTER_OFF, AI_PROVIDER_FIELDS, TASK_WHERE } from '../public/js/views/ai-provider-fields.js';
 import { defaultSettings, settingsSchema } from '../src/core/settings.js';
-import { TASK_PICKS } from '../src/ai/provider-registry.js';
+import { TASK_PICKS, providerById } from '../src/ai/provider-registry.js';
 
 const get = (obj, path) => path.split('.').reduce((o, k) => o?.[k], obj);
 const byPath = Object.fromEntries(AI_PROVIDER_FIELDS.map((f) => [f[0], f]));
@@ -14,15 +14,16 @@ test('every field points at a real setting', () => {
   for (const [path] of AI_PROVIDER_FIELDS) assert.notEqual(get(defaults, path), undefined, path);
 });
 
-test('the fallback order, both leg models and every task are in Settings → AI', () => {
-  for (const path of ['ai.freeFallbacks', 'ai.fallbackChain', 'ai.fallbackModels.openrouter', 'ai.fallbackModels.agentrouter',
+test('the fallback order, the OpenRouter model and every task are in Settings → AI; no AgentRouter model field', () => {
+  for (const path of ['ai.freeFallbacks', 'ai.fallbackChain', 'ai.fallbackModels.openrouter',
     'ai.taskProviders.ideas', 'ai.taskProviders.extract', 'ai.taskProviders.script', 'ai.taskProviders.imagepost', 'ai.taskProviders.scene', 'ai.taskProviders.comments']) {
     assert.ok(byPath[path], `missing field ${path}`);
   }
   assert.equal(byPath['ai.fallbackChain'][2], 'lines');
+  assert.equal(byPath['ai.fallbackModels.agentrouter'], undefined, 'AgentRouter is off for the app');
 });
 
-test('the task choices are the real AIs by name (no "auto"), Gemini first; AgentRouter only for public tasks', () => {
+test('the task choices are the real AIs by name (no "auto"): Gemini first, then OpenRouter; never AgentRouter', () => {
   const tasks = Object.keys(settingsSchema.shape.ai.shape.taskProviders.shape);
   assert.deepEqual(tasks.sort(), ['comments', 'extract', 'ideas', 'imagepost', 'scene', 'script']);
   for (const task of tasks) {
@@ -30,22 +31,13 @@ test('the task choices are the real AIs by name (no "auto"), Gemini first; Agent
     assert.equal(f[2], 'select');
     const allowed = ['scene', 'comments'].includes(task) ? TASK_PICKS.private : TASK_PICKS.public;
     assert.deepEqual([...values(f)], [...allowed], task);
-    assert.equal(values(f).includes('auto'), false, `${task}: no hidden auto`);
-    assert.equal(values(f)[0], 'gemini', `${task}: Gemini is the first (default) choice`);
+    assert.deepEqual([...values(f)], ['gemini', 'openrouter'], task);
+    assert.match(f[4][0].label, /default/);
   }
-  assert.equal(values(byPath['ai.taskProviders.comments']).includes('agentrouter'), false);
-  assert.equal(values(byPath['ai.taskProviders.scene']).includes('agentrouter'), false);
 });
 
 test('beside each task, one Hinglish line says where in the app it shows up', () => {
-  const where = {
-    ideas: /Ideas → Idea inbox/,
-    extract: /Ideas → Evidence/,
-    script: /Studio/,
-    imagepost: /Posts/,
-    scene: /Rewrite with AI/,
-    comments: /Community/,
-  };
+  const where = { ideas: /Ideas → Idea inbox/, extract: /Ideas → Evidence/, script: /Studio/, imagepost: /Posts/, scene: /Rewrite with AI/, comments: /Community/ };
   for (const [task, re] of Object.entries(where)) {
     assert.match(TASK_WHERE[task], /^Kahan: /, task);
     assert.match(TASK_WHERE[task], re, task);
@@ -54,13 +46,14 @@ test('beside each task, one Hinglish line says where in the app it shows up', ()
   assert.ok(Object.isFrozen(TASK_WHERE));
 });
 
-test('the Hinglish labels say AgentRouter is a third-party relay and data goes through its server', () => {
-  const option = byPath['ai.taskProviders.script'][4].find((o) => o.value === 'agentrouter');
-  assert.match(option.label, /third-party relay/);
-  assert.match(option.label, /data unke server se hoke jaata hai/);
-  assert.match(option.label, /sirf public/);
-  assert.match(option.label, /Hindi\/Hinglish/, 'their FAQ: text outside CN/EN/FR/DE/RU may be refused');
-  assert.match(byPath['ai.fallbackChain'][3], /data unke server se hoke jaata hai/);
+test('the help says a busy pick falls back and the job says who wrote it', () => {
+  assert.match(byPath['ai.taskProviders.script'][3], /busy/);
+  assert.match(byPath['ai.taskProviders.script'][3], /kisne banaya/);
+});
+
+test('AgentRouter is shown only as a muted "band" line, in his words', () => {
+  assert.equal(AGENTROUTER_OFF, 'AgentRouter: sirf coding tools (Claude Code/Codex) ke liye — unki terms content banane ke liye mana karti hain, isliye app mein band');
+  assert.equal(providerById('agentrouter').offReason, AGENTROUTER_OFF);
   assert.match(byPath['ai.fallbackModels.openrouter'][1], /:free/);
 });
 

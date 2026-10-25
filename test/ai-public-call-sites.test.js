@@ -1,72 +1,68 @@
-// The call sites he named as public work say so (privacyClass 'public'), so AgentRouter may get them; their private
-// variants (his request, viewers' comments) still never reach it. fetch is mocked: no network.
+// The call sites he named as public work say so (privacyClass 'public'), and their private variants (his request,
+// viewers' comments) resolve as private from the prompt they really send. No leg the app calls today is public-only
+// (AgentRouter is off: src/ai/provider-registry.js), so the class is checked directly; a future public-only leg relies on
+// it. fetch is mocked: no network.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { freshDb, settingsFor } from './helpers.js';
 import { newId, nowIso } from '../src/core/util.js';
-import { aiExtract } from '../src/research/extract.js';
 import { refillIdeas } from '../src/research/idea-refill.js';
 import { scriptContent } from '../src/scripting/generate.js';
 import { createContentItem } from '../src/content/store.js';
 import { prepareImagePost, writeImagePostSpec } from '../src/imageposts/generate.js';
+import { resolvePrivacyClass } from '../src/ai/egress-guard.js';
 import { json, routedFetch, fakeSecrets } from './ai-leg-helpers.js';
 
 const notJson = () => json(200, { model: 'x', choices: [{ message: { content: 'not json' } }], usage: { prompt_tokens: 1, completion_tokens: 1 } });
-const askedAgentRouter = (fetch) => fetch.requests.some((r) => r.host === 'agentrouter.org');
+// A paid main AI, as in the old tests: refillIdeas needs a main AI to start; the default Gemini pick answers instead.
 const MAIN = { provider: 'openai_compatible', openaiCompatible: { label: 't', baseUrl: 'http://127.0.0.1:9973/v1', model: 'm', inputPerMTok: 0, outputPerMTok: 0 }, cacheResponses: false };
+const source = (file) => readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8');
+/** The class the app gives the prompt it really sent (Gemini's request body), for a call site that says 'public'. */
+const sentClass = (fetch, task) => {
+  const body = fetch.requests.at(-1).body;
+  return resolvePrivacyClass({ task, privacyClass: 'public', system: body.messages[0].content, user: body.messages[1].content });
+};
 
-test('research extraction (a news source summary) is public: it may go to AgentRouter', async (t) => {
-  const db = freshDb();
-  const settings = settingsFor(db, { ai: { cacheResponses: false, fallbackChain: ['agentrouter'] } });
-  const fetch = routedFetch([['agentrouter.org', notJson]]);
-  t.mock.method(globalThis, 'fetch', fetch);
-  const item = { publisher: 'OpenAI', is_vendor: 1, trust_tier: 'primary', published_at: nowIso(), url: 'https://openai.com/x', title: 'X', summary: 's', excerpt: 'e' };
-  await assert.rejects(aiExtract({ db, secrets: fakeSecrets(['agentrouter_api_key']), settings, item, jobId: null }), (err) => err.code === 'ai_bad_output');
-  assert.equal(askedAgentRouter(fetch), true);
+test('the four public call sites declare privacyClass "public" (research summary, idea drafts, script, image post)', () => {
+  for (const [file, task] of [['research/extract.js', 'extract'], ['research/idea-refill.js', 'ideas'], ['scripting/generate.js', 'script'], ['imageposts/generate.js', 'imagepost']]) {
+    const call = source(file).split('\n').find((line) => line.includes(`task: '${task}'`));
+    assert.ok(call, `${file}: the ${task} call`);
+    assert.match(call, /privacyClass: 'public'/, file);
+  }
 });
 
 function seedEvidence(db) {
   db.run("INSERT INTO evidence (id, url, publisher, title, summary, retrieved_at, status, trust_tier, claims_json) VALUES (?, 'https://openai.com/a', 'OpenAI', 'A launch', 'summary', ?, 'active', 'primary', '[]')", newId('ev'), nowIso());
 }
 
-test('idea drafts from public evidence are public', async (t) => {
+test('idea drafts from public evidence are public; with viewers\' comments in the prompt they are private', async (t) => {
   const db = freshDb();
   seedEvidence(db);
-  const settings = settingsFor(db, { ai: { ...MAIN, taskProviders: { ideas: 'agentrouter' } } });
-  const fetch = routedFetch([['agentrouter.org', notJson]]);
+  const settings = settingsFor(db, { ai: MAIN });
+  const fetch = routedFetch([['generativelanguage.googleapis.com', notJson]]);
   t.mock.method(globalThis, 'fetch', fetch);
-  await assert.rejects(refillIdeas({ db, secrets: fakeSecrets(['agentrouter_api_key']), settings, force: true }));
-  assert.equal(askedAgentRouter(fetch), true);
-});
+  await assert.rejects(refillIdeas({ db, secrets: fakeSecrets(['gemini_api_key']), settings, force: true }));
+  assert.equal(sentClass(fetch, 'ideas'), 'public');
 
-test('idea drafts that quote viewers\' comments are private: never AgentRouter', async (t) => {
-  const db = freshDb();
-  seedEvidence(db);
   db.run(`INSERT INTO comments (id, platform, post_id, remote_comment_id, author, text, published_at, fetched_at, category, status, source, draft_reply)
     VALUES (?, 'youtube', 'p1', 'rc1', 'viewer', 'agents kaise kaam karte hain?', ?, ?, 'question', 'new', 'api', NULL)`, newId('cm'), nowIso(), nowIso());
-  const settings = settingsFor(db, { ai: { ...MAIN, taskProviders: { ideas: 'agentrouter' } } });
-  const fetch = routedFetch([['agentrouter.org', notJson]]);
-  t.mock.method(globalThis, 'fetch', fetch);
-  await assert.rejects(refillIdeas({ db, secrets: fakeSecrets(['agentrouter_api_key']), settings, force: true }), (err) => err.code === 'egress_blocked');
-  assert.equal(askedAgentRouter(fetch), false);
+  await assert.rejects(refillIdeas({ db, secrets: fakeSecrets(['gemini_api_key']), settings, force: true }));
+  assert.equal(sentClass(fetch, 'ideas'), 'private');
 });
 
 test('a script draft from public facts is public; with his own request it is private', async (t) => {
   const db = freshDb();
-  const settings = settingsFor(db, { ai: { cacheResponses: false, taskProviders: { script: 'agentrouter' } } });
-  const secrets = fakeSecrets(['gemini_api_key', 'agentrouter_api_key']);
-  const fetch = routedFetch([['agentrouter.org', notJson], ['generativelanguage.googleapis.com', notJson]]);
+  const settings = settingsFor(db, { ai: { cacheResponses: false } });
+  const secrets = fakeSecrets(['gemini_api_key']);
+  const fetch = routedFetch([['generativelanguage.googleapis.com', notJson]]);
   t.mock.method(globalThis, 'fetch', fetch);
-
   const item = createContentItem(db, { title: 'What is RAG', series: 'ai-in-30', pillar: 'tutorial' });
   await assert.rejects(scriptContent({ db, secrets, settings, contentId: item.id }));
-  assert.equal(askedAgentRouter(fetch), true, 'the plain script draft went to AgentRouter');
-
-  fetch.requests.length = 0;
+  assert.equal(sentClass(fetch, 'script'), 'public');
   const mine = createContentItem(db, { title: 'What is RAG 2', series: 'ai-in-30', pillar: 'tutorial' });
   await assert.rejects(scriptContent({ db, secrets, settings, contentId: mine.id, instructions: 'mention my course' }));
-  assert.equal(askedAgentRouter(fetch), false, 'his request keeps it away from AgentRouter');
-  assert.equal(fetch.requests.some((r) => r.host === 'generativelanguage.googleapis.com'), true, 'Gemini got it instead');
+  assert.equal(sentClass(fetch, 'script'), 'private');
 });
 
 const workAnswer = {

@@ -1,29 +1,40 @@
-// Settings → AI: the free legs (order, models) and the per-task provider pick. Pure data ([path, label, type, help,
-// options], the shape setup.js renders), so tests can check it without a browser. The values match
-// src/core/settings.js (ai.fallbackChain, ai.fallbackModels, ai.taskProviders).
-const RELAY = 'AgentRouter: third-party relay, data unke server se hoke jaata hai (sirf public kaam)';
+// Settings → AI: the free legs (order, model) and the per-task AI, each with where it shows up in the app. Pure data
+// ([path, label, type, help, options], the shape setup.js renders), so tests can check it without a browser. The values
+// match src/core/settings.js (ai.fallbackChain, ai.fallbackModels, ai.taskProviders) and TASK_PICKS in
+// src/ai/provider-registry.js: the AIs by name, Gemini first, no hidden "auto".
 
-const PUBLIC_CHOICES = Object.freeze([
-  { value: 'auto', label: 'Auto: main AI, phir free order (Gemini default)' },
-  { value: 'gemini', label: 'Gemini (free key)' },
+// AgentRouter stays off for the app (its Terms of Use, clause I.7, forbid content work; src/ai/provider-registry.js).
+export const AGENTROUTER_OFF = 'AgentRouter: sirf coding tools (Claude Code/Codex) ke liye — unki terms content banane ke liye mana karti hain, isliye app mein band';
+
+const CHOICES = Object.freeze([
+  { value: 'gemini', label: 'Gemini (free key) — default' },
   { value: 'openrouter', label: 'OpenRouter (sirf free models, $0)' },
-  { value: 'agentrouter', label: RELAY },
 ]);
-const PRIVATE_CHOICES = Object.freeze(PUBLIC_CHOICES.filter((c) => c.value !== 'agentrouter'));
 
-const PICK_HELP = 'Auto = jaisa abhi. Koi free AI chuno to yeh kaam pehle usi se hoga, phir free order se; main AI is kaam ke liye nahi lagega.';
-const PRIVATE_HELP = 'Private kaam (aapka request / viewers ke comments): AgentRouter ko kabhi nahi jaata.';
+/** Where each task's AI answer shows up in the app (checked against the call sites on 25 Oct). */
+export const TASK_WHERE = Object.freeze({
+  ideas: 'Kahan: Ideas → Idea inbox ke naye idea drafts (har Monday pool kam ho to apne aap, ya "Draft ideas now" se).',
+  extract: 'Kahan: script likhne se pehle har source page ka summary aur facts (Ideas → Evidence mein dikhte hain).',
+  script: 'Kahan: Studio mein video ka script: scenes, 3 hooks, title, description, caption (naya script, Regenerate → New script, Hinglish version).',
+  imagepost: 'Kahan: Posts tab mein image post (carousel) ke slides aur caption.',
+  scene: 'Kahan: Studio → Script tab mein kisi scene ka "Rewrite with AI…" (aapke kehne par ek scene dobara).',
+  comments: 'Kahan: Community mein comment ka "Draft reply".',
+});
+
+const PICK_HELP = 'Yahi AI pehle; woh busy ho (503, timeout, limit) to free order ka agla AI likhta hai aur job mein likha aata hai kisne banaya.';
+const PRIVATE_HELP = 'Private kaam (aapka request / viewers ke comments).';
+
+const task = (key, label, extra) => [`ai.taskProviders.${key}`, label, 'select', `${TASK_WHERE[key]} ${PICK_HELP}${extra ? ` ${extra}` : ''}`, CHOICES];
 
 export const AI_PROVIDER_FIELDS = Object.freeze([
-  ['ai.freeFallbacks', 'Free fallbacks: Gemini / OpenRouter (free)', 'checkbox', 'Main AI jawab na de to free AI neeche ke order mein try hote hain. Off = sirf main AI (task picks bhi off).'],
-  ['ai.fallbackChain', 'Free AI ka order (ek line mein ek: gemini, openrouter, agentrouter)', 'lines',
-    'Upar wala pehle. agentrouter likhoge to woh sirf public kaam mein aayega: third-party relay hai, data unke server se hoke jaata hai. github_models purana hai.'],
+  ['ai.freeFallbacks', 'Free AI: Gemini / OpenRouter (free)', 'checkbox', 'Off = sirf main AI (neeche ke kaam bhi main AI se, aur AI muqabla band).'],
+  ['ai.fallbackChain', 'Free AI ka order (ek line mein ek: gemini, openrouter)', 'lines',
+    'Upar wala pehle. Koi kaam busy ho to isi order mein agla AI. github_models purana hai. agentrouter likhoge to hat jaayega (app mein band).'],
   ['ai.fallbackModels.openrouter', 'OpenRouter model (sirf ":free" wale ids)', 'text', 'Jaise nvidia/nemotron-3-ultra-550b-a55b:free ya google/gemma-4-31b-it:free. Paid id save nahi hoga.'],
-  ['ai.fallbackModels.agentrouter', 'AgentRouter model', 'text', 'AgentRouter console ki list se, naam bilkul wahi (jaise gpt-6.1-sol). Galat naam = 503.'],
-  ['ai.taskProviders.ideas', 'Kaam ke hisaab se AI: idea drafts (news/idea research)', 'select', PICK_HELP, PUBLIC_CHOICES],
-  ['ai.taskProviders.extract', 'Kaam ke hisaab se AI: source summary (research)', 'select', PICK_HELP, PUBLIC_CHOICES],
-  ['ai.taskProviders.script', 'Kaam ke hisaab se AI: script draft (hooks, title, description, B-roll words)', 'select', PICK_HELP, PUBLIC_CHOICES],
-  ['ai.taskProviders.imagepost', 'Kaam ke hisaab se AI: image posts', 'select', PICK_HELP, PUBLIC_CHOICES],
-  ['ai.taskProviders.scene', 'Kaam ke hisaab se AI: scene rewrite (aapka request)', 'select', PRIVATE_HELP, PRIVATE_CHOICES],
-  ['ai.taskProviders.comments', 'Kaam ke hisaab se AI: comment replies', 'select', PRIVATE_HELP, PRIVATE_CHOICES],
+  task('ideas', 'Idea drafts: kaunsa AI'),
+  task('extract', 'Source summary: kaunsa AI'),
+  task('script', 'Video script: kaunsa AI'),
+  task('imagepost', 'Image posts: kaunsa AI'),
+  task('scene', 'Scene rewrite: kaunsa AI', PRIVATE_HELP),
+  task('comments', 'Comment replies: kaunsa AI', PRIVATE_HELP),
 ].map((f) => Object.freeze(f)));

@@ -216,7 +216,9 @@ const geminiOk = () => new Response(
 );
 
 const mockSecrets = (have = {}) => ({ has: (n) => Object.hasOwn(have, n), get: async (n) => have[n] ?? null });
-const callArgs = (db, settings, secrets) => ({ db, secrets, settings, task: 'script', system: 'sys', user: 'usr', schema, schemaName: 'quota.test.v1' });
+// The main AI → free fallback path is for tasks without a per-task pick in Settings → AI ('variant': same size estimate as a
+// script). A per-task pick (script, ideas, ...) skips the main AI: test/ai-task-routing.test.js.
+const callArgs = (db, settings, secrets) => ({ db, secrets, settings, task: 'variant', system: 'sys', user: 'usr', schema, schemaName: 'quota.test.v1' });
 
 test('OpenAI insufficient_quota → the main AI is paused; the second call goes straight to Gemini', async (t) => {
   const db = freshDb();

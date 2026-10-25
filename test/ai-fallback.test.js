@@ -59,8 +59,10 @@ const OPENAI_PRIMARY = {
   },
 };
 
+// The main AI → free fallback path is for tasks without a per-task pick in Settings → AI ('variant': same size estimate as a
+// script). A per-task pick (script, ideas, ...) skips the main AI: test/ai-task-routing.test.js.
 const callArgs = (db, settings, secrets) => ({
-  db, secrets, settings, task: 'script', system: 'sys', user: 'usr', schema, schemaName: 'fallback.test.v1',
+  db, secrets, settings, task: 'variant', system: 'sys', user: 'usr', schema, schemaName: 'fallback.test.v1',
 });
 
 // ── Tests ────────────────────────────────────────────────────────────────────

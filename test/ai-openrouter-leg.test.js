@@ -10,7 +10,9 @@ import { KEYS, json, ok, busy, noCredit, routedFetch, fakeSecrets } from './ai-l
 
 const schema = z.object({ title: z.string() });
 const PRIMARY = { ai: { provider: 'openai_compatible', openaiCompatible: { label: 't', baseUrl: 'http://127.0.0.1:9971/v1', model: 'm', inputPerMTok: 0, outputPerMTok: 0 }, cacheResponses: false } };
-const args = (db, settings, secrets, over = {}) => ({ db, secrets, settings, task: 'script', system: 'sys', user: 'usr', schema, schemaName: 'leg.test.v1', ...over });
+// The main AI → free fallback path is for tasks without a per-task pick in Settings → AI ('variant': same size estimate as a
+// script). A per-task pick (script, ideas, ...) skips the main AI: test/ai-task-routing.test.js.
+const args = (db, settings, secrets, over = {}) => ({ db, secrets, settings, task: 'variant', system: 'sys', user: 'usr', schema, schemaName: 'leg.test.v1', ...over });
 
 test.beforeEach(() => resetAllCircuits());
 

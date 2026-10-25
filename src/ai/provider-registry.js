@@ -14,6 +14,11 @@
 //     not one of its listed coding clients (its FAQ: unsupported clients may get 401 or the "probation" group).
 //     Its FAQ also says only CN/EN/FR/DE/RU text is accepted ("400 content blocked"), credits cannot be bought, and
 //     Claude/GPT run on a daily pool ("402 Budget pool quota has been exhausted").
+//   AgentRouter, 25 Oct later: its Terms of Use (agentrouter.org/docs/terms.html, clause I.7) call anything outside its
+//     developer/coding purpose improper use, naming "batch-generating SEO articles, marketing copy, or content-farm-style
+//     text" (quota cut or account closed); the app's live call was refused (401/403), and docs/codex.html no longer lists
+//     gpt-6.1-sol. So the entry stays (old settings and the Secrets slot still name it) but appUse is false: the app never
+//     calls it, it is not a per-task choice and not in a compare.
 import { AppError } from '../core/errors.js';
 
 const freezeEntry = (p) => Object.freeze({ ...p, backupModels: Object.freeze([...(p.backupModels ?? [])]) });
@@ -22,10 +27,13 @@ const freezeEntry = (p) => Object.freeze({ ...p, backupModels: Object.freeze([..
  * privacy: 'any' = may get any AI task the app sends; 'public_only' = only calls whose privacy class is 'public'
  * (src/ai/egress-guard.js). relay: a third party that passes every prompt on to someone else's model.
  * jsonMode: send response_format {type: json_object}; false = the JSON comes from the prompt and the repair step.
+ * name: the short name in his notes ("OpenRouter busy tha"). appUse: false = never called by the app (offReason says
+ * why, in Hinglish, for Setup → AI).
  */
 export const PROVIDERS = Object.freeze([
   {
     id: 'gemini',
+    name: 'Gemini',
     label: 'Gemini (free key)',
     labelHi: 'Gemini (free key): default',
     secretName: 'gemini_api_key',
@@ -40,9 +48,11 @@ export const PROVIDERS = Object.freeze([
     freeModelsOnly: false,
     privacy: 'any',
     relay: false,
+    appUse: true,
   },
   {
     id: 'openrouter',
+    name: 'OpenRouter',
     label: 'OpenRouter (free models only)',
     labelHi: 'OpenRouter: sirf ":free" models, $0',
     secretName: 'openrouter_api_key',
@@ -56,9 +66,11 @@ export const PROVIDERS = Object.freeze([
     freeModelsOnly: true,
     privacy: 'any',
     relay: false,
+    appUse: true,
   },
   {
     id: 'agentrouter',
+    name: 'AgentRouter',
     label: 'AgentRouter (third-party relay, public work only)',
     labelHi: 'AgentRouter: third-party relay, data unke server se hoke jaata hai. Sirf public kaam.',
     secretName: 'agentrouter_api_key',
@@ -72,10 +84,13 @@ export const PROVIDERS = Object.freeze([
     freeModelsOnly: false,
     privacy: 'public_only',
     relay: true,
+    appUse: false,
+    offReason: 'AgentRouter: sirf coding tools (Claude Code/Codex) ke liye — unki terms content banane ke liye mana karti hain, isliye app mein band',
   },
   {
     // Retired leg (no new keys since 30 Jul): only used when he puts it in the fallback order himself.
     id: 'github_models',
+    name: 'GitHub Models',
     label: 'GitHub Models (old)',
     labelHi: 'GitHub Models (purana)',
     secretName: 'github_models_token',
@@ -89,6 +104,7 @@ export const PROVIDERS = Object.freeze([
     freeModelsOnly: false,
     privacy: 'any',
     relay: false,
+    appUse: true,
   },
 ].map(freezeEntry));
 
@@ -96,6 +112,33 @@ export const PROVIDER_IDS = Object.freeze(PROVIDERS.map((p) => p.id));
 
 /** The free legs tried after the main AI, in order, when Settings → AI has no order of its own. */
 export const DEFAULT_FALLBACK_CHAIN = Object.freeze(['gemini', 'openrouter']);
+
+/** Whether the app may call this provider at all (AgentRouter: no, see above). */
+export const isAppLeg = (id) => PROVIDERS.some((p) => p.id === id && p.appUse !== false);
+
+/**
+ * The per-task choices in Settings → AI (and the AIs a compare may use), by name: Gemini first (the default).
+ * Private work (his request, viewers' comments) has the same list: both legs may get any task.
+ */
+export const TASK_PICKS = Object.freeze({
+  public: Object.freeze(['gemini', 'openrouter']),
+  private: Object.freeze(['gemini', 'openrouter']),
+});
+
+// Stored before 26 Oct: 'auto' (the main AI, then the free order) and 'agentrouter' (now off) both read as Gemini.
+const READS_AS_GEMINI = Object.freeze(['auto', 'agentrouter']);
+
+/** A stored per-task pick as the app reads it today (an unknown value is left for the settings check to refuse). */
+export function readTaskPick(value) {
+  return READS_AS_GEMINI.includes(value) ? 'gemini' : value;
+}
+
+/** A stored fallback order without the legs the app no longer calls; left empty by that = the default order. */
+export function readFallbackChain(ids) {
+  if (!Array.isArray(ids)) return ids;
+  const kept = ids.filter((id) => typeof id !== 'string' || !PROVIDERS.some((p) => p.id === id && p.appUse === false));
+  return kept.length || !ids.length ? kept : [...DEFAULT_FALLBACK_CHAIN];
+}
 
 export function providerById(id) {
   return PROVIDERS.find((p) => p.id === id) ?? null;

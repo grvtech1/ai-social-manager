@@ -8,7 +8,9 @@ import { AppError, MissingRequirementError } from '../core/errors.js';
 import { canonicalJson, nowIso, sha256 } from '../core/util.js';
 import { checkBaseUrlChange } from '../core/local-tools.js';
 import { recordProviderHealth } from './provider-health.js';
-import { DEFAULT_FALLBACK_CHAIN, PROVIDERS, assertFreeModel, providerById } from './provider-registry.js';
+import { DEFAULT_FALLBACK_CHAIN, PROVIDERS, assertFreeModel, isAppLeg, providerById, readTaskPick } from './provider-registry.js';
+import { addEvent } from '../jobs/queue.js';
+import { legOutcome, pickNote, unavailableKind } from './pick-note.js';
 import { isProviderFault, recordFailure, recordSuccess, resetCircuit, shouldSkip } from './circuit-breaker.js';
 import {
   PRIVACY, assertMainAiHost, assertNoFeedbackText, assertProviderAllowed, assertProviderHost, providerAllows, resolvePrivacyClass,
@@ -109,6 +111,7 @@ function availableFallbacks(settings, secrets, { privacyClass = PRIVACY.PRIVATE,
   return legOrder(settings, first)
     .map(providerById)
     .filter(Boolean)
+    .filter((p) => isAppLeg(p.id)) // AgentRouter: off for the app (its terms forbid content work)
     .filter((p) => !only || only.includes(p.id))
     .filter((p) => secrets.has(p.secretName))
     // A Gemini key with freeTier: false is a billed key — using it as a free fallback would
@@ -120,7 +123,7 @@ function availableFallbacks(settings, secrets, { privacyClass = PRIVACY.PRIVATE,
 
 /** Stored-key legs that were left out only because this call is private (for a clear refusal). */
 function legsRefusedForPrivacy(settings, secrets, first) {
-  return legOrder(settings, first).map(providerById).filter((p) => p && secrets.has(p.secretName) && !providerAllows(p, PRIVACY.PRIVATE));
+  return legOrder(settings, first).map(providerById).filter((p) => p && isAppLeg(p.id) && secrets.has(p.secretName) && !providerAllows(p, PRIVACY.PRIVATE));
 }
 
 /** A key was saved (secrets API): the free leg that uses it is asked again at once, even if its circuit was open. */
@@ -128,10 +131,16 @@ export function forgetLegFailures(secretName) {
   PROVIDERS.filter((p) => p.secretName === secretName).forEach((p) => resetCircuit(p.id));
 }
 
-/** The task's own free leg from Settings → AI (null = auto: the main AI, then the fallback order). */
+/**
+ * The task's own free leg from Settings → AI, or null for the main AI's path (then the fallback order): a task with no
+ * pick, free AI switched off, or a Gemini pick while Gemini is the main AI (its own path keeps the pause, the budget
+ * check and the script's wait for the quota reset). A stored "auto" reads as Gemini.
+ */
 function taskPick(settings, task) {
-  const pick = settings.ai.taskProviders?.[task];
-  return settings.ai.freeFallbacks && pick && pick !== 'auto' ? pick : null;
+  const pick = readTaskPick(settings.ai.taskProviders?.[task]);
+  if (!settings.ai.freeFallbacks || !pick) return null;
+  if (pick === 'gemini' && settings.ai.provider === 'gemini') return null;
+  return pick;
 }
 
 /**
@@ -169,17 +178,30 @@ function cachedAnswer({ db, settings, schema, task, jobId, contentId }, leg, mod
   return { data: parsed.data, provider: leg.id, model, cached: true, usd: 0 };
 }
 
+// A leg's own timeout is its whole budget, across its backup models too (25 Oct: three busy OpenRouter models at 150 s
+// each held the ideas job for 7+ minutes). A model is not started with less than this left.
+export const LEG_MIN_MODEL_MS = 15_000;
+
+/** What is left of a leg's time budget (its timeoutMs) at `at`, for a leg started at `startedAt`. */
+export function legTimeLeft(leg, startedAt, at) {
+  return Math.max(0, leg.timeoutMs - (at - startedAt));
+}
+
 /**
- * One free leg: its chosen model, then its backups (only for busy / limited / retired models). Returns
- * { answer } or { failures, notes, lastErr }: failures are request errors, notes are calls the app itself did not make
- * (an open circuit, a paid model id). A leg whose requests failed for a provider fault counts once in its circuit.
+ * One free leg: its chosen model, then its backups (only for busy / limited / retired models), all within the leg's own
+ * timeout. Returns { answer } or { failures, notes, lastErr, skipped }: failures are request errors, notes are calls the
+ * app itself did not make (an open circuit, a paid model id, time used up); skipped = the circuit was open. A leg whose
+ * requests failed for a provider fault counts once in its circuit.
  */
 async function tryLeg(leg, call) {
   const { db, secrets, settings, task, system, user, schema, schemaName, jobId, contentId, privacyClass } = call;
-  if (shouldSkip(leg.id)) return { failures: [], notes: [`${leg.id}: skipped for now (it failed several times in the last minutes; it is asked again after a 15-minute pause)`], lastErr: null };
+  const operation = call.costOperation ?? task;
+  if (shouldSkip(leg.id)) return { failures: [], notes: [`${leg.id}: skipped for now (it failed several times in the last minutes; it is asked again after a 15-minute pause)`], lastErr: null, skipped: true };
   // Belt and braces (the leg list is already filtered): the privacy class and the host, before the key is read.
   assertProviderAllowed(leg, privacyClass);
   assertProviderHost(leg, `${leg.baseUrl.replace(/\/$/, '')}/chat/completions`);
+  const clock = call.now ?? Date.now;
+  const startedAt = clock();
   const failures = [];
   const notes = [];
   let lastErr = null;
@@ -196,22 +218,27 @@ async function tryLeg(leg, call) {
     const cacheKey = sha256(canonicalJson({ provider: leg.id, model, system, user, schemaName }));
     const cached = cachedAnswer(call, leg, model, cacheKey);
     if (cached) return { answer: cached };
+    const left = legTimeLeft(leg, startedAt, clock());
+    if (left < LEG_MIN_MODEL_MS) {
+      notes.push(`${leg.id}: no time left for ${model} (the leg's ${Math.round(leg.timeoutMs / 1000)} s were used by its earlier models)`);
+      break;
+    }
     try {
       // Only this leg's own key is sent, and only to this leg's own host.
       const apiKey = await secrets.get(leg.secretName);
-      const result = await openaiCompatibleStructured({ baseUrl: leg.baseUrl, apiKey, model, system, user, schema, timeoutMs: leg.timeoutMs, jsonMode: leg.jsonMode });
+      const result = await openaiCompatibleStructured({ baseUrl: leg.baseUrl, apiKey, model, system, user, schema, timeoutMs: Math.min(leg.timeoutMs, left), jsonMode: leg.jsonMode });
       recordSuccess(leg.id);
       noteHealth(leg.id);
       // Free legs are $0 (OpenRouter ":free" ids, AgentRouter's credits are not money), so assertBudget never blocks them.
-      recordCost(db, settings, { provider: leg.id, operation: task, model: result.model ?? model, units: result.usage, estimatedUsd: 0, actualUsd: 0, jobId, contentId });
+      recordCost(db, settings, { provider: leg.id, operation, model: result.model ?? model, units: result.usage, estimatedUsd: 0, actualUsd: 0, jobId, contentId });
       if (settings.ai.cacheResponses) {
         db.run('INSERT OR REPLACE INTO ai_cache (key, provider, model, response_json, created_at) VALUES (?, ?, ?, ?, ?)', cacheKey, leg.id, result.model ?? model, JSON.stringify(result.data), nowIso());
       }
-      return { answer: { data: result.data, provider: leg.id, model: result.model ?? model, cached: false, usd: 0 } };
+      return { answer: { data: result.data, provider: leg.id, model: result.model ?? model, cached: false, usd: 0, jsonRepaired: result.repaired === true } };
     } catch (err) {
       // Provider reported usage before failing (e.g. bad schema match): record the cost so it is not lost.
       if (err.usage && (err.usage.inputTokens > 0 || err.usage.outputTokens > 0)) {
-        recordCost(db, settings, { provider: leg.id, operation: task, model: err.responseModel ?? model, units: err.usage, estimatedUsd: 0, actualUsd: 0, jobId, contentId });
+        recordCost(db, settings, { provider: leg.id, operation, model: err.responseModel ?? model, units: err.usage, estimatedUsd: 0, actualUsd: 0, jobId, contentId });
       }
       fault = fault || isProviderFault(err);
       noteHealth(leg.id, err);
@@ -222,7 +249,7 @@ async function tryLeg(leg, call) {
     }
   }
   if (fault) recordFailure(leg.id);
-  return { failures, notes, lastErr };
+  return { failures, notes, lastErr, skipped: false };
 }
 
 /** No leg may take this call: say why (a private call and only a public-only relay's key), or that none is set up. */
@@ -232,6 +259,14 @@ function noLegError(settings, secrets, { first, privacyClass }) {
     return new AppError('egress_blocked',
       `${refused.map((p) => p.label).join(', ')} only gets public work, and this AI call is private: it was not sent, and no other free AI key is stored`,
       { status: 412, hint: 'Setup → Secrets: add the free Gemini or OpenRouter key for private work (comments, your requests, AI Edit).' });
+  }
+  // A key stored for a leg the app no longer calls (AgentRouter: its terms forbid content work) is not an AI.
+  const off = PROVIDERS.filter((p) => !isAppLeg(p.id) && secrets?.has?.(p.secretName));
+  if (off.length) {
+    return new MissingRequirementError(
+      `${off.map((p) => p.name).join(', ')} is off for the app (its terms forbid content work), and no other free AI key is stored`,
+      'Setup → Secrets: add the free Gemini key (aistudio.google.com) or an OpenRouter key (free models only).'
+    );
   }
   return new MissingRequirementError(
     'No AI provider is configured',
@@ -247,7 +282,9 @@ function noLegError(settings, secrets, { first, privacyClass }) {
 async function tryFreeFallbacks({ originalError, primaryPaused = false, first = null, ...call }) {
   const { settings, secrets, privacyClass } = call;
   const fallbacks = availableFallbacks(settings, secrets, { privacyClass, first });
+  const pickLeg = first ? fallbacks.find((p) => p.id === first) ?? null : null;
   if (!fallbacks.length) {
+    if (first) notePick(call, { first, pickLeg, pickTry: null, answer: null, ms: null });
     if (originalError) throw originalError;
     throw noLegError(settings, secrets, { first, privacyClass });
   }
@@ -255,17 +292,46 @@ async function tryFreeFallbacks({ originalError, primaryPaused = false, first = 
   let lastErr = originalError;
   const failures = [];
   const notes = [];
+  let pickTry = null;
+  let pickMs = null;
   for (const leg of fallbacks) {
+    const clock = call.now ?? Date.now;
+    const startedAt = clock();
     const tried = await tryLeg(leg, call);
-    if (tried.answer) return tried.answer;
+    if (leg === pickLeg) {
+      pickTry = tried;
+      pickMs = clock() - startedAt;
+    }
+    if (tried.answer) {
+      if (!first) return tried.answer;
+      return { ...tried.answer, picked: first, note: notePick(call, { first, pickLeg, pickTry, answer: tried.answer, ms: pickMs }) };
+    }
     failures.push(...tried.failures);
     notes.push(...tried.notes);
     lastErr = tried.lastErr ?? lastErr;
   }
-  return throwAllFailed({ originalError, primaryPaused, lastErr, failures: [...notes, ...failures], appMadeNotes: notes.length > 0 });
+  if (first) notePick(call, { first, pickLeg, pickTry, answer: null, ms: pickMs });
+  return throwAllFailed({ originalError, primaryPaused, lastErr, failures: [...notes, ...failures], appMadeNotes: notes.length > 0, picked: Boolean(first) });
 }
 
-function throwAllFailed({ originalError, primaryPaused, lastErr, failures, appMadeNotes }) {
+/**
+ * A per-task pick's outcome: one row in ai_task_calls (the Setup → AI scoreboard counts a busy pick as its failure) and,
+ * when another AI answered, a Hinglish note in the job ("OpenRouter busy tha (503), is baar Gemini se bana"). A cached
+ * answer is not a call. Returns the note (or null).
+ */
+function notePick(call, { first, pickLeg, pickTry, answer, ms }) {
+  if (answer?.cached) return null;
+  const { db, task, jobId } = call;
+  const pick = providerById(first);
+  const out = legOutcome({ pick, pickLeg, pickTry, answer, unavailable: pickLeg ? null : unavailableKind(pick, call) });
+  db.run('INSERT INTO ai_task_calls (task, picked, answered, outcome, reason, ms, at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    task, first, answer?.provider ?? null, out.outcome, out.reason, ms, nowIso());
+  const note = pickNote({ pick, answer: answer ? providerById(answer.provider) : null, outcome: out });
+  if (note && jobId) addEvent(db, jobId, 'warn', note);
+  return note;
+}
+
+function throwAllFailed({ originalError, primaryPaused, lastErr, failures, appMadeNotes, picked = false }) {
   // The main AI was skipped (paused): what failed now is the fallback, so its code decides retries
   // and what the UI says (a busy Gemini is not "add credit").
   const wall = quotaWall(originalError, lastErr);
@@ -293,8 +359,9 @@ function throwAllFailed({ originalError, primaryPaused, lastErr, failures, appMa
   if (originalError) throw originalError;
   // Every leg was skipped or refused before a request: nothing else describes what happened.
   if (!lastErr) throw new AppError('ai_unavailable', `No free AI could answer — ${failures.join('; ')}`, { status: 503, retryable: true, hint: 'Try again in a few minutes.' });
-  // A skipped leg or a refused model is not in the last request's error: add them, keeping its code for retries.
-  if (appMadeNotes) {
+  // A skipped leg or a refused model is not in the last request's error: add them, keeping its code for retries. A
+  // per-task pick and its fallbacks all failing names each leg (25 Oct: only the last 503 reached him).
+  if (appMadeNotes || (picked && failures.length > 1)) {
     throw new AppError(lastErr.code ?? 'ai_unavailable', `${lastErr.message} — every free AI failed: ${failures.join('; ')}`,
       { status: lastErr.status ?? 503, retryable: Boolean(lastErr.retryable), details: lastErr.details ?? null, hint: lastErr.hint ?? null });
   }
@@ -327,12 +394,14 @@ async function askMainAi({ provider, model, effort, secrets, settings, system, u
  * in Settings → AI goes to that free leg first (then the order) and skips the main AI.
  * privacyClass: 'public' only for a prompt built from public facts (src/ai/egress-guard.js); anything else is private,
  * and a private call never reaches a public-only relay (AgentRouter).
- * @returns {{data, provider, model, cached, usd}}
+ * A busy pick falls back to the rest of the order; the answer then says who answered, `picked` and his `note`.
+ * `now` is the clock for a leg's time budget (tests pass a fake one).
+ * @returns {{data, provider, model, cached, usd, jsonRepaired?, picked?, note?}}
  */
-export async function structuredCall({ db, secrets, settings, task, system, user, schema, schemaName, effort = null, jobId = null, contentId = null, privacyClass = null }) {
+export async function structuredCall({ db, secrets, settings, task, system, user, schema, schemaName, effort = null, jobId = null, contentId = null, privacyClass = null, now = Date.now }) {
   // Feedback text never goes to any AI; then the call's privacy class decides which free legs may get it.
   assertNoFeedbackText(system, user);
-  const call = { db, secrets, settings, task, system, user, schema, schemaName, jobId, contentId, privacyClass: resolvePrivacyClass({ task, privacyClass, system, user }) };
+  const call = { db, secrets, settings, task, system, user, schema, schemaName, jobId, contentId, now, privacyClass: resolvePrivacyClass({ task, privacyClass, system, user }) };
   const { provider, model } = describeProvider(settings);
 
   const pick = taskPick(settings, task);
@@ -403,6 +472,24 @@ export async function structuredCall({ db, secrets, settings, task, system, user
     db.run('INSERT OR REPLACE INTO ai_cache (key, provider, model, response_json, created_at) VALUES (?, ?, ?, ?, ?)', cacheKey, provider, result.model, JSON.stringify(result.data), nowIso());
   }
   return { data: result.data, provider, model: result.model, cached: false, usd: actual };
+}
+
+/**
+ * One named free AI for an "AI muqabla" result (src/ai/compare.js): its chosen model only (one call, so the plan's
+ * call count holds), never the cache (a cached answer is not a fresh result), never another AI. The same guards as
+ * every call: no feedback text, the privacy class, its own host, free models only, $0 in the ledger (`operation`).
+ * Throws the leg's error, or ai_leg_busy when its circuit is open (a compare shows that as "busy", not a loss).
+ */
+export async function askOneLeg(providerId, { db, secrets, settings, task, system, user, schema, schemaName, jobId = null, contentId = null, privacyClass = null, now = Date.now, operation = null }) {
+  assertNoFeedbackText(system, user);
+  const cls = resolvePrivacyClass({ task, privacyClass, system, user });
+  const leg = availableFallbacks(settings, secrets, { privacyClass: cls, first: providerId }).find((p) => p.id === providerId);
+  if (!leg) throw new AppError('ai_leg_unavailable', `${providerById(providerId)?.name ?? providerId} cannot take this call (no key, private work, or off for the app)`, { status: 412 });
+  const call = { db, secrets, settings: { ...settings, ai: { ...settings.ai, cacheResponses: false } }, task, system, user, schema, schemaName, jobId, contentId, privacyClass: cls, now, costOperation: operation };
+  const tried = await tryLeg({ ...leg, backupModels: [] }, call);
+  if (tried.answer) return tried.answer;
+  if (tried.lastErr) throw tried.lastErr;
+  throw new AppError('ai_leg_busy', tried.notes.join('; ') || `${leg.name} is busy`, { status: 503, retryable: true });
 }
 
 /** Wrap untrusted text so it can never close the wrapper or pose as instructions. */

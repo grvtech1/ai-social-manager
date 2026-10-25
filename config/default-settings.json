@@ -279,12 +279,12 @@
     },
     "fallbackChain": ["gemini", "openrouter"],
     "taskProviders": {
-      "ideas": "auto",
-      "extract": "auto",
-      "script": "auto",
-      "imagepost": "auto",
-      "scene": "auto",
-      "comments": "auto"
+      "ideas": "gemini",
+      "extract": "gemini",
+      "script": "gemini",
+      "imagepost": "gemini",
+      "scene": "gemini",
+      "comments": "gemini"
     }
   },
   "budget": {

@@ -4,7 +4,17 @@ import { z } from 'zod';
 import { AppError, IntegrationError, MissingRequirementError } from '../core/errors.js';
 import { extractJsonObject } from './json-repair.js';
 
-const FREE_HINT = 'Go to Setup → Secrets → paste your free Gemini API key (from aistudio.google.com — no card needed); scripts will use it automatically as a fallback. Or add credit to the provider account.';
+/** True when the whole answer is one JSON object as sent (no fence, prose or trailing comma to repair). */
+function isCleanJsonObject(text) {
+  try {
+    const v = JSON.parse(String(text).trim());
+    return v !== null && typeof v === 'object' && !Array.isArray(v);
+  } catch {
+    return false;
+  }
+}
+
+const FREE_HINT ='Go to Setup → Secrets → paste your free Gemini API key (from aistudio.google.com — no card needed); scripts will use it automatically as a fallback. Or add credit to the provider account.';
 
 // ── Gemini quota helpers ─────────────────────────────────────────────────────
 
@@ -260,6 +270,8 @@ export async function openaiCompatibleStructured({ baseUrl, apiKey, model, syste
       data: parsed.data,
       model: body.model ?? model,
       usage,
+      // false = the answer was one clean JSON object; true = it parsed only after the repair step (AI muqabla shows it).
+      repaired: !isCleanJsonObject(text),
     };
   } finally {
     clearTimeout(timer);

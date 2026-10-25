@@ -976,4 +976,61 @@ DROP TABLE keyword_dm_rules;
 ALTER TABLE keyword_dm_rules_new RENAME TO keyword_dm_rules;
 `,
   },
+  {
+    // Number 26 may be renumbered at merge (other branches may add migrations too); it only has to come after 25.
+    version: 26,
+    name: 'AI muqabla: compare runs, their blind results, and each per-task pick\'s outcome',
+    sql: `
+-- One "AI muqabla": the same prompt to 2–3 free AIs (src/ai/compare.js). Nothing he types is stored: his verdict is a
+-- label (A/B/C) or "none". context_json holds what the job needs (content id, skipped AIs), never prompt text.
+CREATE TABLE ai_compare_runs (
+  id TEXT PRIMARY KEY,
+  task TEXT NOT NULL,
+  content_id TEXT,
+  privacy_class TEXT NOT NULL DEFAULT 'private',
+  status TEXT NOT NULL CHECK (status IN ('queued', 'running', 'ready', 'failed', 'decided')),
+  job_id TEXT,
+  verdict TEXT CHECK (verdict IN ('picked', 'none')),
+  picked_label TEXT,
+  result_ref TEXT,
+  context_json TEXT NOT NULL DEFAULT '{}',
+  error TEXT,
+  created_at TEXT NOT NULL,
+  finished_at TEXT,
+  decided_at TEXT
+);
+CREATE INDEX idx_ai_compare_runs_task ON ai_compare_runs(task, created_at);
+CREATE INDEX idx_ai_compare_runs_content ON ai_compare_runs(content_id, created_at);
+
+-- One result per AI in a run, blind (label) until the verdict. output_json keeps the draft for reference.
+CREATE TABLE ai_compare_entries (
+  run_id TEXT NOT NULL REFERENCES ai_compare_runs(id),
+  label TEXT NOT NULL CHECK (label IN ('A', 'B', 'C')),
+  provider TEXT NOT NULL,
+  model TEXT,
+  outcome TEXT NOT NULL CHECK (outcome IN ('ok', 'failed', 'busy')),
+  json_status TEXT CHECK (json_status IN ('clean', 'repaired', 'failed')),
+  ms INTEGER,
+  findings INTEGER,
+  fact_problems INTEGER,
+  checks_json TEXT NOT NULL DEFAULT '[]',
+  output_json TEXT,
+  error TEXT,
+  PRIMARY KEY (run_id, label)
+);
+
+-- Daily use: what each per-task pick did (ok / fell_back / failed / skipped), so a busy pick counts as its failure.
+CREATE TABLE ai_task_calls (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  task TEXT NOT NULL,
+  picked TEXT NOT NULL,
+  answered TEXT,
+  outcome TEXT NOT NULL CHECK (outcome IN ('ok', 'fell_back', 'failed', 'skipped')),
+  reason TEXT,
+  ms INTEGER,
+  at TEXT NOT NULL
+);
+CREATE INDEX idx_ai_task_calls_pick ON ai_task_calls(task, picked, at);
+`,
+  },
 ];

@@ -68,14 +68,15 @@ test('when the picked leg fails, the rest of the fallback order answers (still n
   assert.equal(hosts(fetch).includes('127.0.0.1'), false);
 });
 
-test('a public task picked for AgentRouter goes to AgentRouter', async (t) => {
+test('AgentRouter is never asked by the app: a stored "agentrouter" pick (even passed raw) goes to Gemini', async (t) => {
   const db = freshDb();
-  const settings = settingsFor(db, { ai: { ...MAIN, taskProviders: { script: 'agentrouter' } } });
-  const fetch = routedFetch([['agentrouter.org', ok()]]);
+  const base = settingsFor(db, { ai: { ...MAIN, taskProviders: { script: 'agentrouter' } } });
+  assert.equal(base.ai.taskProviders.script, 'gemini', 'read through the settings: Gemini');
+  const raw = { ...base, ai: { ...base.ai, fallbackChain: ['agentrouter', 'gemini'], taskProviders: { ...base.ai.taskProviders, script: 'agentrouter' } } };
+  const fetch = routedFetch([['agentrouter.org', ok()], ['generativelanguage.googleapis.com', ok()]]);
   t.mock.method(globalThis, 'fetch', fetch);
-  const res = await call(db, settings, { task: 'script', privacyClass: 'public' });
-  assert.equal(res.provider, 'agentrouter');
-  assert.deepEqual(hosts(fetch), ['agentrouter.org']);
+  for (const settings of [base, raw]) assert.equal((await call(db, settings, { task: 'script', privacyClass: 'public' })).provider, 'gemini');
+  assert.equal(hosts(fetch).includes('agentrouter.org'), false);
 });
 
 test('the pick for one task does not change another task', async (t) => {
