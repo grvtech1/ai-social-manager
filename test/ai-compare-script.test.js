@@ -21,7 +21,6 @@ function web() {
   return routedFetch([
     ['generativelanguage.googleapis.com', reply('gemini-3.8-flash', JSON.stringify(SCRIPT))],
     ['openrouter.ai', reply('nvidia/nemotron-3-ultra-550b-a55b:free', `\`\`\`json\n${JSON.stringify({ ...SCRIPT, youtube: { ...SCRIPT.youtube, title: 'PHP mein do bade chhed: abhi update karo' } })}\n\`\`\``)],
-    ['agentrouter.org', () => json(400, { error: { message: 'content blocked' } })],
   ]);
 }
 
@@ -39,7 +38,7 @@ test('starting a script compare makes a queued run and one background job (lapto
   const fetch = web();
   t.mock.method(globalThis, 'fetch', fetch);
   const { runId, job, plan } = startCompare({ db, secrets, settings, task: 'script', contentId: item.id });
-  assert.equal(plan.calls, 3);
+  assert.equal(plan.calls, 2);
   assert.equal(job.type, 'ai.compare');
   assert.equal(job.payload.runId, runId);
   assert.equal(runView(db, runId).status, 'queued');
@@ -53,7 +52,7 @@ test('the compare job: blind drafts with JSON, time and script-check findings; n
   await runCompareJob({ db, secrets, settings, runId, order: keep });
   const v = runView(db, runId);
   assert.equal(v.status, 'ready');
-  assert.deepEqual(v.entries.map((e) => [e.label, e.outcome]), [['A', 'ok'], ['B', 'ok'], ['C', 'failed']]);
+  assert.deepEqual(v.entries.map((e) => [e.label, e.outcome]), [['A', 'ok'], ['B', 'ok']]);
   assert.equal(v.entries[0].jsonStatus, 'clean');
   assert.equal(v.entries[1].jsonStatus, 'repaired');
   for (const e of v.entries.slice(0, 2)) {
@@ -62,7 +61,6 @@ test('the compare job: blind drafts with JSON, time and script-check findings; n
     assert.ok(e.preview.title && e.preview.hook && e.preview.hooks.length === 3 && e.preview.lines.length >= 4);
   }
   assert.equal(v.entries[1].preview.title, 'PHP mein do bade chhed: abhi update karo', 'title / hooks are compared too');
-  assert.match(v.entries[2].error, /400/);
   assert.equal(db.get('SELECT COUNT(*) AS n FROM content_versions WHERE content_id = ?', item.id).n, 0);
 });
 
@@ -80,7 +78,7 @@ test('his pick becomes the video\'s new version (addVersion), the render is queu
   assert.equal(db.get("SELECT COUNT(*) AS n FROM jobs WHERE type = 'content.render'").n, 1);
   const shown = out.view;
   assert.equal(shown.status, 'decided');
-  assert.deepEqual(shown.entries.map((e) => e.provider), ['gemini', 'openrouter', 'agentrouter']);
+  assert.deepEqual(shown.entries.map((e) => e.provider), ['gemini', 'openrouter']);
   assert.equal(shown.entries[1].model, 'nvidia/nemotron-3-ultra-550b-a55b:free');
   // The drafts he did not pick stay for reference.
   assert.ok(getRun(db, runId).entries.find((e) => e.label === 'A').output.payload.scenes.length >= 4);
@@ -112,12 +110,14 @@ test('a compare that cannot run (fewer than 2 free AIs) is refused before a run 
 
 test('every AI failing marks the run failed with each reason (nothing to pick)', async (t) => {
   const { db, settings, item, secrets } = setup();
-  t.mock.method(globalThis, 'fetch', routedFetch([['googleapis.com', () => json(503, { error: { message: 'busy' } })], ['openrouter.ai', () => json(503, { error: { message: 'busy' } })], ['agentrouter.org', () => json(503, { error: { message: 'busy' } })]]));
+  t.mock.method(globalThis, 'fetch', routedFetch([['googleapis.com', () => json(503, { error: { message: 'busy' } })], ['openrouter.ai', () => json(400, { error: { message: 'bad request' } })]]));
   const { runId } = startCompare({ db, secrets, settings, task: 'script', contentId: item.id });
   await runCompareJob({ db, secrets, settings, runId, order: keep });
   const v = runView(db, runId);
   assert.equal(v.status, 'ready');
   assert.ok(v.entries.every((e) => e.outcome === 'failed'));
+  assert.match(v.entries[0].error, /503/);
+  assert.match(v.entries[1].error, /400/);
   assert.throws(() => pickCompare({ db, settings, runId, label: 'A' }), (err) => err.status === 400);
   pickCompare({ db, settings, runId, label: 'none' });
 });

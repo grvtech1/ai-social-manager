@@ -45,15 +45,22 @@ async function startAndRun(ctx) {
   return r.out.body.data.runId;
 }
 
-test('plan: which AIs, how many calls, "key nahi hai" for a missing key, $0', async (t) => {
-  const { item, routes } = setup(t);
+test('plan: which AIs, how many calls, $0; a missing key is "key nahi hai"', async (t) => {
+  const { db, settings, item, routes } = setup(t);
   const r = fakeRes();
   await routes['GET:/api/ai/compare/plan']({}, r.res, {}, url(`/api/ai/compare/plan?task=script&contentId=${item.id}`));
   const plan = r.out.body.data;
   assert.equal(plan.canRun, true);
   assert.equal(plan.calls, 2);
   assert.equal(plan.usd, 0);
-  assert.equal(plan.providers.find((p) => p.id === 'agentrouter').why, 'key nahi hai');
+  assert.deepEqual(plan.providers.map((p) => p.id), ['gemini', 'openrouter']);
+
+  const { router, routes: geminiOnly } = makeRouter();
+  registerAiCompare(router, { db, secrets: fakeSecrets(['gemini_api_key']), getSettings: () => settings, log: { info: () => {}, warn: () => {}, error: () => {} } });
+  const g = fakeRes();
+  await geminiOnly['GET:/api/ai/compare/plan']({}, g.res, {}, url(`/api/ai/compare/plan?task=script&contentId=${item.id}`));
+  assert.equal(g.out.body.data.canRun, false);
+  assert.equal(g.out.body.data.providers.find((p) => p.id === 'openrouter').why, 'key nahi hai');
 });
 
 test('start → blind run → pick (a click: only the label is read) → revealed', async (t) => {

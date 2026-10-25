@@ -51,20 +51,19 @@ test('one idea draft from each AI, checked like the inbox checks drafts; the pic
   const fetch = routedFetch([
     ['generativelanguage.googleapis.com', reply('gemini-3.8-flash', { ideas: [idea(ev, 'Gemini se PDF summary')] })],
     ['openrouter.ai', reply('nvidia/nemotron-3-ultra-550b-a55b:free', { ideas: [idea(ev, 'PDF ko 1 minute mein samjho', 'this quote is not in the evidence at all, made up here')] })],
-    ['agentrouter.org', reply('gpt-6.1-sol', { ideas: [idea(ev, 'Free AI se PDF notes')] })],
   ]);
   t.mock.method(globalThis, 'fetch', fetch);
   const secrets = fakeSecrets(ALL);
   const plan = comparePlanFor({ db, secrets, settings, task: 'ideas' });
   assert.equal(plan.privacyClass, 'public');
-  assert.equal(plan.calls, 3);
+  assert.equal(plan.calls, 2);
   const { runId } = startCompare({ db, secrets, settings, task: 'ideas' });
   await runCompareJob({ db, secrets, settings, runId, order: keep, fetcher: livePage });
   const prompts = new Set(fetch.requests.map((r) => r.body.messages.at(-1).content));
   assert.equal(prompts.size, 1);
   assert.match([...prompts][0], /Draft 1 new idea\./);
   const v = runView(db, runId);
-  assert.deepEqual(v.entries.map((e) => e.outcome), ['ok', 'ok', 'ok']);
+  assert.deepEqual(v.entries.map((e) => e.outcome), ['ok', 'ok']);
   assert.equal(v.entries[0].findings, 0, 'quote found on the stored text and the live page');
   assert.ok(v.entries[1].findings >= 1, 'a made-up quote is a finding');
   assert.ok(v.entries[1].checks.some((c) => /quote/.test(c)));
@@ -81,20 +80,19 @@ test('one idea draft from each AI, checked like the inbox checks drafts; the pic
   assert.equal(out.view.entries[0].provider, 'gemini');
 });
 
-test('an ideas prompt that quotes viewers\' questions is private: AgentRouter is left out of the plan and the run', async (t) => {
+test('an ideas prompt that quotes viewers\' questions is private; the compare still runs on Gemini and OpenRouter', async (t) => {
   const db = freshDb();
   const settings = settingsFor(db, { ai: { cacheResponses: false } });
   const ev = seed(db, { question: true });
   const fetch = routedFetch([
     ['generativelanguage.googleapis.com', reply('gemini-3.8-flash', { ideas: [idea(ev, 'A')] })],
     ['openrouter.ai', reply('nvidia/nemotron-3-ultra-550b-a55b:free', { ideas: [idea(ev, 'B')] })],
-    ['agentrouter.org', reply('gpt-6.1-sol', { ideas: [idea(ev, 'C')] })],
   ]);
   t.mock.method(globalThis, 'fetch', fetch);
   const secrets = fakeSecrets(ALL);
   const plan = comparePlanFor({ db, secrets, settings, task: 'ideas' });
   assert.equal(plan.privacyClass, 'private');
-  assert.equal(plan.providers.find((p) => p.id === 'agentrouter').whyCode, 'private');
+  assert.equal(plan.canRun, true);
   const { runId } = startCompare({ db, secrets, settings, task: 'ideas' });
   await runCompareJob({ db, secrets, settings, runId, order: keep, fetcher: livePage });
   assert.equal(fetch.requests.some((r) => r.host === 'agentrouter.org'), false);

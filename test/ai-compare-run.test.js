@@ -12,6 +12,7 @@ import { json, ok, routedFetch, fakeSecrets } from './ai-leg-helpers.js';
 
 const schema = z.object({ title: z.string() });
 const ALL = ['gemini_api_key', 'openrouter_api_key', 'agentrouter_api_key'];
+const asked = (fetch, host) => fetch.requests.some((r) => r.host === host);
 const keep = (list) => list; // a fixed order instead of the shuffle
 const answer = (model, content) => () => json(200, { model, choices: [{ message: { content } }], usage: { prompt_tokens: 5, completion_tokens: 3 } });
 const fenced = (model) => answer(model, 'Here you go:\n```json\n{"title":"fenced"}\n```');
@@ -20,7 +21,7 @@ function routes() {
   return routedFetch([
     ['generativelanguage.googleapis.com', ok('gemini-3.8-flash', '{"title":"from gemini"}')],
     ['openrouter.ai', fenced('nvidia/nemotron-3-ultra-550b-a55b:free')],
-    ['agentrouter.org', ok('gpt-6.1-sol', '{"title":"from agentrouter"}')],
+    ['agentrouter.org', ok('gpt-6.1-sol', '{"title":"from agentrouter"}')], // never asked: off for the app
   ]);
 }
 
@@ -40,22 +41,22 @@ test('the same prompt goes once to each eligible AI; the result says valid JSON 
   const now = () => { clock += 1_500; return clock; };
   const { entries, privacyClass } = await runCompareCalls(args(db, settings, { now }));
   assert.equal(privacyClass, 'public');
-  assert.deepEqual(fetch.requests.map((r) => r.host).sort(), ['agentrouter.org', 'generativelanguage.googleapis.com', 'openrouter.ai']);
+  assert.deepEqual(fetch.requests.map((r) => r.host).sort(), ['generativelanguage.googleapis.com', 'openrouter.ai'], 'never AgentRouter (off for the app)');
   const users = new Set(fetch.requests.map((r) => r.body.messages.at(-1).content));
   assert.equal(users.size, 1, 'one prompt for all');
-  assert.deepEqual(entries.map((e) => e.label), ['A', 'B', 'C']);
+  assert.deepEqual(entries.map((e) => e.label), ['A', 'B']);
   const by = Object.fromEntries(entries.map((e) => [e.provider, e]));
   assert.equal(by.gemini.jsonStatus, 'clean');
   assert.equal(by.openrouter.jsonStatus, 'repaired');
   assert.equal(by.openrouter.data.title, 'fenced');
-  assert.equal(by.agentrouter.model, 'gpt-6.1-sol');
+  assert.equal(by.openrouter.model, 'nvidia/nemotron-3-ultra-550b-a55b:free');
   for (const e of entries) {
     assert.equal(e.outcome, 'ok');
     assert.ok(Number.isInteger(e.ms) && e.ms > 0, 'time taken');
   }
   // Free legs are $0 in the cost ledger, marked as a compare.
   const costs = db.all('SELECT provider, operation, actual_usd FROM cost_ledger');
-  assert.equal(costs.length, 3);
+  assert.equal(costs.length, 2);
   assert.ok(costs.every((c) => c.actual_usd === 0 && c.operation === 'script (muqabla)'));
 });
 
@@ -65,7 +66,6 @@ test('one model per AI (exactly N calls), no fallback to another AI, and the cac
   const fetch = routedFetch([
     ['generativelanguage.googleapis.com', ok('gemini-3.8-flash')],
     ['openrouter.ai', () => json(503, { error: { message: 'busy' } })],
-    ['agentrouter.org', ok('gpt-6.1-sol')],
   ]);
   t.mock.method(globalThis, 'fetch', fetch);
   const first = await runCompareCalls(args(db, settings));
@@ -77,15 +77,23 @@ test('one model per AI (exactly N calls), no fallback to another AI, and the cac
   assert.equal(fetch.requests.filter((r) => r.host === 'generativelanguage.googleapis.com').length, 2, 'a cached answer is never shown as a result');
 });
 
-test('an AI whose circuit is open is skipped as "busy" (no request), not counted as a loss', async (t) => {
+test('an AI whose circuit opened after the plan is shown as "busy" (no request), not counted as a failure', async (t) => {
   const db = freshDb();
   const settings = settingsFor(db, { ai: { cacheResponses: false } });
-  for (let i = 0; i < 3; i += 1) recordFailure('agentrouter');
   const fetch = routes();
   t.mock.method(globalThis, 'fetch', fetch);
-  const { entries } = await runCompareCalls(args(db, settings));
-  assert.equal(fetch.requests.some((r) => r.host === 'agentrouter.org'), false);
-  assert.deepEqual(entries.map((e) => e.provider), ['gemini', 'openrouter']);
+  const { entries, skipped } = await runCompareCalls(args(db, settings, { beforeCalls: () => { for (let i = 0; i < 3; i += 1) recordFailure('openrouter'); } }));
+  assert.equal(asked(fetch, 'openrouter.ai'), false);
+  assert.equal(entries.find((e) => e.provider === 'openrouter').outcome, 'busy');
+  assert.deepEqual(skipped, []);
+});
+
+test('an AI whose circuit is open before the run is left out and listed as skipped ("busy / abhi band")', async (t) => {
+  const db = freshDb();
+  const settings = settingsFor(db, { ai: { cacheResponses: false } });
+  for (let i = 0; i < 3; i += 1) recordFailure('openrouter');
+  t.mock.method(globalThis, 'fetch', routes());
+  await assert.rejects(runCompareCalls(args(db, settings)), (err) => err.code === 'compare_too_few' && /busy \/ abhi band/.test(err.message));
 });
 
 test('a valid answer that does not match the structure is a failed JSON result', async (t) => {
@@ -94,7 +102,6 @@ test('a valid answer that does not match the structure is a failed JSON result',
   t.mock.method(globalThis, 'fetch', routedFetch([
     ['generativelanguage.googleapis.com', ok('gemini-3.8-flash', '{"title":"ok"}')],
     ['openrouter.ai', answer('nvidia/nemotron-3-ultra-550b-a55b:free', 'no json here at all')],
-    ['agentrouter.org', ok('gpt-6.1-sol')],
   ]));
   const { entries } = await runCompareCalls(args(db, settings));
   const bad = entries.find((e) => e.provider === 'openrouter');
@@ -102,7 +109,7 @@ test('a valid answer that does not match the structure is a failed JSON result',
   assert.equal(bad.jsonStatus, 'failed');
 });
 
-test('PRIVACY: a prompt with his own request or a viewer\'s comment never reaches AgentRouter, whatever the caller says', async (t) => {
+test('PRIVACY: a prompt with his own request or a viewer\'s comment is private; it still only goes to Gemini and OpenRouter', async (t) => {
   for (const user of ['EDITOR REQUEST (from the channel owner): make it funny', 'Q: <untrusted_comment platform="youtube">\nkya ye free hai?\n</untrusted_comment>']) {
     const db = freshDb();
     const settings = settingsFor(db, { ai: { cacheResponses: false } });
@@ -110,13 +117,13 @@ test('PRIVACY: a prompt with his own request or a viewer\'s comment never reache
     t.mock.method(globalThis, 'fetch', fetch);
     const { entries, privacyClass } = await runCompareCalls(args(db, settings, { user }));
     assert.equal(privacyClass, 'private');
-    assert.equal(fetch.requests.some((r) => r.host === 'agentrouter.org'), false, user);
-    assert.equal(entries.some((e) => e.provider === 'agentrouter'), false);
+    assert.equal(asked(fetch, 'agentrouter.org'), false, user);
+    assert.deepEqual(entries.map((e) => e.provider).sort(), ['gemini', 'openrouter']);
     t.mock.restoreAll();
   }
 });
 
-test('PRIVACY: comments and scene compares never reach AgentRouter (Gemini and OpenRouter only)', async (t) => {
+test('PRIVACY: comments and scene compares use Gemini and OpenRouter only', async (t) => {
   for (const task of ['comments', 'scene']) {
     const db = freshDb();
     const settings = settingsFor(db, { ai: { cacheResponses: false } });
@@ -124,7 +131,7 @@ test('PRIVACY: comments and scene compares never reach AgentRouter (Gemini and O
     t.mock.method(globalThis, 'fetch', fetch);
     const { entries } = await runCompareCalls(args(db, settings, { task, privacyClass: 'public' }));
     assert.deepEqual(entries.map((e) => e.provider).sort(), ['gemini', 'openrouter'], task);
-    assert.equal(fetch.requests.some((r) => r.host === 'agentrouter.org'), false, task);
+    assert.equal(asked(fetch, 'agentrouter.org'), false, task);
     t.mock.restoreAll();
   }
 });
@@ -138,13 +145,13 @@ test('PRIVACY: feedback text is refused before any request', async (t) => {
   assert.equal(fetch.requests.length, 0);
 });
 
-test('only one AI left after the privacy check: the compare is refused before any request', async (t) => {
+test('only one AI has its key: the compare is refused before any request ("key nahi hai")', async (t) => {
   const db = freshDb();
   const settings = settingsFor(db, { ai: { cacheResponses: false } });
   const fetch = routes();
   t.mock.method(globalThis, 'fetch', fetch);
   const secrets = fakeSecrets(['gemini_api_key', 'agentrouter_api_key']);
-  await assert.rejects(runCompareCalls(args(db, settings, { secrets, user: 'EDITOR REQUEST (from the channel owner): x' })), (err) => err.code === 'compare_too_few');
+  await assert.rejects(runCompareCalls(args(db, settings, { secrets })), (err) => err.code === 'compare_too_few' && /key nahi hai/.test(err.message));
   assert.equal(fetch.requests.length, 0);
 });
 
@@ -155,22 +162,20 @@ test('the stored run is blind (A / B / C, no AI names) until he picks; then each
   saveRunResults(db, runId, [
     { label: 'A', provider: 'openrouter', model: 'nvidia/nemotron-3-ultra-550b-a55b:free', outcome: 'ok', jsonStatus: 'repaired', ms: 41_000, findings: 2, factProblems: 0, checks: ['x'], output: { preview: { title: 'T1' }, payload: { a: 1 } } },
     { label: 'B', provider: 'gemini', model: 'gemini-3.8-flash', outcome: 'ok', jsonStatus: 'clean', ms: 12_000, findings: 0, factProblems: 0, checks: [], output: { preview: { title: 'T2' }, payload: { b: 1 } } },
-    { label: 'C', provider: 'agentrouter', model: 'gpt-6.1-sol', outcome: 'failed', jsonStatus: null, ms: 3_000, findings: null, factProblems: null, checks: [], output: null, error: 'HTTP 400 content blocked' },
   ]);
   const blind = runView(db, runId);
   assert.equal(blind.status, 'ready');
   const text = JSON.stringify(blind);
-  for (const name of ['gemini', 'openrouter', 'agentrouter', 'nemotron', 'gpt-6.1']) assert.equal(text.toLowerCase().includes(name), false, `blind view leaks ${name}`);
-  assert.deepEqual(blind.entries.map((e) => e.label), ['A', 'B', 'C']);
+  for (const name of ['gemini', 'openrouter', 'nemotron']) assert.equal(text.toLowerCase().includes(name), false, `blind view leaks ${name}`);
+  assert.deepEqual(blind.entries.map((e) => e.label), ['A', 'B']);
   assert.equal(blind.entries[0].preview.title, 'T1');
   assert.equal(blind.entries[0].payload, undefined, 'the full result stays on the server');
-  assert.equal(blind.entries[2].error, 'HTTP 400 content blocked');
 
   decideRun(db, runId, { label: 'B', resultRef: 'ver_1' });
   const shown = runView(db, runId);
   assert.equal(shown.status, 'decided');
   assert.equal(shown.pickedLabel, 'B');
-  assert.deepEqual(shown.entries.map((e) => [e.label, e.provider, e.model]), [['A', 'openrouter', 'nvidia/nemotron-3-ultra-550b-a55b:free'], ['B', 'gemini', 'gemini-3.8-flash'], ['C', 'agentrouter', 'gpt-6.1-sol']]);
+  assert.deepEqual(shown.entries.map((e) => [e.label, e.provider, e.model]), [['A', 'openrouter', 'nvidia/nemotron-3-ultra-550b-a55b:free'], ['B', 'gemini', 'gemini-3.8-flash']]);
   assert.match(shown.entries[1].providerLabel, /Gemini/);
   assert.throws(() => decideRun(db, runId, { label: 'A' }), (err) => err.status === 409, 'a run is decided once');
 });
@@ -180,8 +185,9 @@ test('"koi achha nahi" is a verdict too; a failed or unknown label cannot be pic
   const runId = createRun(db, { task: 'ideas', contentId: null, privacyClass: 'public', context: {} });
   saveRunResults(db, runId, [
     { label: 'A', provider: 'gemini', model: 'g', outcome: 'ok', jsonStatus: 'clean', ms: 1, findings: 0, factProblems: null, checks: [], output: { preview: {}, payload: {} } },
-    { label: 'B', provider: 'openrouter', model: 'o:free', outcome: 'failed', jsonStatus: 'failed', ms: 1, findings: null, factProblems: null, checks: [], output: null, error: 'x' },
+    { label: 'B', provider: 'openrouter', model: 'o:free', outcome: 'failed', jsonStatus: 'failed', ms: 1, findings: null, factProblems: null, checks: [], output: null, error: 'HTTP 503 busy' },
   ]);
+  assert.equal(runView(db, runId).entries[1].error, 'HTTP 503 busy');
   assert.throws(() => decideRun(db, runId, { label: 'B' }), (err) => err.status === 400);
   assert.throws(() => decideRun(db, runId, { label: 'Z' }), (err) => err.status === 400);
   decideRun(db, runId, { label: null });
