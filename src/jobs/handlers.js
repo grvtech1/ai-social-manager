@@ -28,7 +28,7 @@ import { produceFromSlot } from '../content/produce.js';
 import { addDaysToDateStr, localDate, newId, nowIso, parseJson, sleep, zonedTimeToUtc } from '../core/util.js';
 import { evidenceByIds, namedAfterPage, titleIsOwners } from '../research/evidence.js';
 import { buildWeeklyBundle } from '../publishing/bundle.js';
-import { pruneLogsAndExports, pruneRenders } from '../ops/prune.js';
+import { pruneLogsAndExports, pruneRenders, pruneDbTables } from '../ops/prune.js';
 import { youtubeDaily } from '../research/youtube-daily.js';
 import { collectTrending } from '../research/trending.js';
 import { createYoutubePublic } from '../research/youtube-public.js';
@@ -392,7 +392,13 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null })
       return { ...made, drill };
     },
     'ops.prune': async (p, ctx) => {
-      const pruned = { ...pruneRenders(db, { olderThanDays: getSettings().backup.pruneRendersAfterDays }), ...pruneLogsAndExports({ db }), keywordDms: pruneKeywordDmSends(db) };
+      const s = getSettings();
+      const pruned = {
+        ...pruneRenders(db, { olderThanDays: s.backup.pruneRendersAfterDays }),
+        ...pruneLogsAndExports({ db }),
+        ...pruneDbTables(db, { olderThanDays: s.backup.dbPruneAfterDays }),
+        keywordDms: pruneKeywordDmSends(db),
+      };
       const settings = getSettings();
       if (!cloudConfigured(settings, secrets, 'transcribe')) return pruned;
       // Kaggle transcriptions cut short: their leftovers are deleted and checked here too, each with the token of the

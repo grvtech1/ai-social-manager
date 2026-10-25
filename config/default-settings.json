@@ -318,7 +318,8 @@
     "keep": 10,
     "dailyTime": "02:30",
     "copyToDir": "",
-    "pruneRendersAfterDays": 14
+    "pruneRendersAfterDays": 14,
+    "dbPruneAfterDays": 90
   },
   "onboarding": {
     "completed": false,

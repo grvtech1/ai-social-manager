@@ -279,6 +279,7 @@ export const settingsSchema = z.object({
     // so nothing ever opens it.
     copyToDir: z.string().max(260).refine((v) => v === '' || (/^[a-zA-Z]:[\\/]/.test(v) && !/^[\\/]{2}/.test(v)), 'The backup folder must be a full path on a drive letter (e.g. G:\\My Drive), not a network share'),
     pruneRendersAfterDays: z.number().int().min(3).max(365),
+    dbPruneAfterDays: z.number().int().min(30).max(365),
   }),
   // Standing review decisions: accepted once instead of ticking them on every video.
   review: z.object({

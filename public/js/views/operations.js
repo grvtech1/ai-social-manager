@@ -93,6 +93,10 @@ export async function render(el) {
             <div class="backup-items">${o.backups.map((b) => html`<div class="backup-item"><div class="small"><b title="${b.name}">${fmtDate(b.createdAt)}</b> ${b.databaseOnly ? html`<span class="badge info">database only</span>` : html`<span class="badge">with recordings</span>`} <span class="muted nowrap">${size(b.size)}</span></div>
               <div class="row"><button class="btn sm ghost" data-verify="${b.name}">Test restore</button> <button class="btn sm ghost" data-restore="${b.name}">Restore…</button> <button class="btn sm ghost" data-delete="${b.name}" data-full="${b.databaseOnly ? '' : '1'}">Delete…</button></div></div>`)}</div>
             <p class="help">Test restore unpacks a backup to one side and checks its database and recordings; your live data is not touched.${o.vault.configured ? ' With the backup folder on, new backups here hold the database only (your recordings are in the vault, once each); older full backups stay until you delete them.' : ''}</p></div>
+        </div>
+        <div class="card"><h2>Database housekeeping</h2>
+          <p class="small">Removes old rows from job logs, AI cache and the audit trail (older than ${state.settings?.backup?.dbPruneAfterDays ?? 90} days). The scheduler runs this automatically; use the button to check counts now.</p>
+          <button class="btn sm" data-db-prune>Clean up now</button> <span id="db-prune-result" class="small muted"></span>
         </div>`);
       body.querySelector('[data-estop]').onclick = (e) => act(e.target, async () => {
         await api('POST', '/api/ops/emergency-stop', { on: !o.ops.emergencyStop });
@@ -152,6 +156,16 @@ export async function render(el) {
           toast(r.note);
         });
       });
+      body.querySelector('[data-db-prune]')?.addEventListener('click', (e) => act(e.target, async () => {
+        const r = await api('POST', '/api/jobs/run/ops.prune');
+        const done = await waitForJob(r.id);
+        const res = done.result ?? {};
+        const row = (n, v) => v > 0 ? `${n}: ${v}` : null;
+        const parts = [row('job_events', res.jobEvents), row('ai_cache', res.aiCache), row('audit_log', res.auditLog)].filter(Boolean);
+        const msg = parts.length ? `Pruned: ${parts.join(' · ')}` : 'Nothing to prune yet';
+        body.querySelector('#db-prune-result').textContent = msg;
+        return { note: msg };
+      }));
     },
     async jobs() {
       const jobs = await api('GET', '/api/jobs');

@@ -117,6 +117,20 @@ export function pruneLogsAndExports({ db = null, now = new Date(), dryRun = fals
 // The backup vault keeps to the same floor while Google Drive holds its new files on this laptop (vault.js).
 export const MIN_FREE_BYTES = Number(process.env.ASM_MIN_FREE_BYTES) > 0 ? Number(process.env.ASM_MIN_FREE_BYTES) : 3e9;
 
+/**
+ * Prune high-volume log tables (job_events, ai_cache, audit_log) older than `olderThanDays`.
+ * Backups are never touched. Returns row counts deleted per table.
+ */
+export function pruneDbTables(db, { olderThanDays, now = new Date() } = {}) {
+  const cutoff = new Date(now.getTime() - olderThanDays * 86_400_000).toISOString();
+  const del = (table, col) => db.run(`DELETE FROM ${table} WHERE ${col} < ?`, cutoff).changes ?? 0;
+  return {
+    jobEvents: del('job_events', 'at'),
+    aiCache: del('ai_cache', 'created_at'),
+    auditLog: del('audit_log', 'at'),
+  };
+}
+
 /** Refuse to start a render on a nearly full disk (it would fail half-way and could stop SQLite writing). */
 export function assertDiskSpace(dir, { statfs = fs.statfsSync, minBytes = MIN_FREE_BYTES } = {}) {
   let free;
