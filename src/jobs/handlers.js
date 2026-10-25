@@ -403,7 +403,7 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null })
       // Kaggle transcriptions cut short: their leftovers are deleted and checked here too, each with the token of the
       // account it ran on (a Kaggle problem never fails the prune).
       try {
-        const kaggle = await kaggleFor({ secrets, settings, role: 'transcribe', timeoutMs: 120_000 });
+        const kaggle = await kaggleFor({ secrets, settings: s, role: 'transcribe', timeoutMs: 120_000 });
         const clientForOwner = (who) => kaggleForOwner({ db, secrets, owner: who, timeoutMs: 120_000 });
         return { ...pruned, asrLeftovers: await sweepAsrLeftovers({ db, kaggle, log: ctx.log, clientForOwner }) };
       } catch (err) {
