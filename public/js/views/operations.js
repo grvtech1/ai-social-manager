@@ -95,8 +95,8 @@ export async function render(el) {
             <p class="help">Test restore unpacks a backup to one side and checks its database and recordings; your live data is not touched.${o.vault.configured ? ' With the backup folder on, new backups here hold the database only (your recordings are in the vault, once each); older full backups stay until you delete them.' : ''}</p></div>
         </div>
         <div class="card"><h2>Database housekeeping</h2>
-          <p class="small">Removes old rows from job logs, AI cache and the audit trail (older than ${state.settings?.backup?.dbPruneAfterDays ?? 90} days). The scheduler runs this automatically; use the button to check counts now.</p>
-          <button class="btn sm" data-db-prune>Clean up now</button> <span id="db-prune-result" class="small muted"></span>
+          <p class="small">Deletes old rows from job logs and AI cache (older than ${state.settings?.backup?.dbPruneAfterDays ?? 90} days). The scheduler runs this automatically. The button deletes immediately — the audit trail (backups, secrets, account events) is never pruned.</p>
+          <button class="btn sm" data-db-prune>Delete old rows now</button> <span id="db-prune-result" class="small muted"></span>
         </div>`);
       body.querySelector('[data-estop]').onclick = (e) => act(e.target, async () => {
         await api('POST', '/api/ops/emergency-stop', { on: !o.ops.emergencyStop });

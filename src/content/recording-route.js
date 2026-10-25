@@ -244,7 +244,10 @@ export function insertAiEditWaitingReport(db, contentId, count) {
  * notification (called when the plan succeeds and the join is queued).
  */
 export function clearAiEditWaitingReport(db, contentId) {
-  db.run("DELETE FROM reports WHERE id LIKE ?", `aiedit_waiting:${contentId}:%`);
+  // Use a range predicate instead of LIKE because _ is a SQL wildcard and contentId contains underscores.
+  db.run("DELETE FROM reports WHERE id >= ? AND id < ?",
+    `aiedit_waiting:${contentId}:`,
+    `aiedit_waiting:${contentId};`); // ';' (ASCII 59) is one above ':' (58) — covers all timestamp suffixes
   // The video no longer says it waits for him (it would contradict its next step).
   db.run("UPDATE content_items SET state_reason = NULL WHERE id = ? AND state_reason LIKE 'AI Edit waits for you%'", contentId);
 }
