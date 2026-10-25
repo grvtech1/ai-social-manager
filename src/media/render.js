@@ -28,6 +28,7 @@ import { savedTranscript } from './transcript.js';
 import { alignScenes, mergePauses } from './sentence-timing.js';
 import { applyCuts, isFiller, keptSeconds, planCuts, remapTime } from './tighten.js';
 import { detectPauses, fitWordsToPauses, recordingLevels } from './silence.js';
+import { carryOverCover } from './cover-carryover.js';
 import { cleanVoice } from './voice-clean.js';
 import { missingSpokenFacts, unheardCta } from './facts.js';
 import { presenterMode } from '../content/presenter.js';
@@ -1680,6 +1681,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     if (!preview) {
       const fresh = getItem(db, contentId);
       if (fresh.state !== 'rendered') transition(db, contentId, 'rendered', { reason: `Rendered v${version.version_no}` });
+      carryOverCover(db, contentId, renderId).catch((err) => log(`cover carry-over skipped: ${String(err.message).slice(0, 160)}`, null, 'warn'));
     }
     log(`${preview ? 'preview' : 'rendered'} ${path.basename(finalPath)} in ${Math.round((Date.now() - started) / 1000)}s`);
     return { renderId, reused: false, durationSeconds: total };

@@ -925,4 +925,20 @@ CREATE INDEX idx_voice_runs_content ON voice_runs(content_id, created_at);
 CREATE INDEX idx_voice_runs_status ON voice_runs(status);
 `,
   },
+  {
+    version: 24,
+    name: 'wave-i: cover carry-over field + health alerts table',
+    sql: `
+-- Wave I item 2: which previous render a cover was inherited from (NULL = not carried over).
+ALTER TABLE renders ADD COLUMN cover_carried_from TEXT;
+
+-- Wave I item 3: one row per source per day; INSERT OR IGNORE prevents repeat Telegram pings.
+CREATE TABLE health_alerts (
+  id      TEXT NOT NULL PRIMARY KEY,  -- 'health:{source}:{YYYY-MM-DD}'
+  source  TEXT NOT NULL,
+  status  TEXT NOT NULL,
+  sent_at TEXT NOT NULL
+);
+`,
+  },
 ];

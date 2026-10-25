@@ -31,9 +31,14 @@ export function registerCovers(router, ctx) {
 
   router.get('/api/renders/:id/covers', (req, res, { id }) => {
     const { dir, runs, chosen } = coverRuns(db, id);
+    const carriedFromId = db.get('SELECT cover_carried_from FROM renders WHERE id = ?', id)?.cover_carried_from ?? null;
+    const carriedFromVersion = carriedFromId
+      ? (db.get('SELECT v.version_no FROM renders r JOIN versions v ON v.id = r.version_id WHERE r.id = ?', carriedFromId)?.version_no ?? null)
+      : null;
     ok(res, {
       renderId: id,
       chosen: chosen ? { run: chosen.run, id: chosen.id, look: chosen.look, line: chosen.line, chosenAt: chosen.chosenAt, url: fileUrl(dir, chosen.run, chosen.file) } : null,
+      carriedFrom: carriedFromId ? { renderId: carriedFromId, versionNo: carriedFromVersion } : null,
       runs: runs.map((r) => ({
         run: r.run, line: r.line, badge: r.badge, prop: r.prop, take: r.take, avatar: Boolean(r.avatar), createdAt: r.createdAt,
         from: r.from ?? null,
