@@ -149,7 +149,8 @@ export async function refillIdeas({ db, secrets, settings, log = () => {}, force
   const existingTitles = [...new Set([...loadIdeas().map((i) => i.title), ...db.all('SELECT title FROM topics ORDER BY created_at DESC LIMIT 200').map((t) => t.title), ...db.all("SELECT idea_json FROM idea_drafts WHERE status != 'rejected'").map((d) => JSON.parse(d.idea_json).title)])];
   const questions = db.all("SELECT platform, text FROM comments WHERE category = 'question' ORDER BY fetched_at DESC LIMIT 10");
   const { system, user } = prompts({ settings, evidence, existingTitles, questions });
-  const res = await structuredCall({ db, secrets, settings, task: 'ideas', system, user, schema: draftsSchema, schemaName: 'idea-drafts.v1', jobId });
+  // Public evidence: public work. Viewers' comments in the prompt make the call private (src/ai/egress-guard.js).
+  const res = await structuredCall({ db, secrets, settings, task: 'ideas', system, user, schema: draftsSchema, schemaName: 'idea-drafts.v1', jobId, privacyClass: 'public' });
   const out = [];
   for (const draft of res.data.ideas) {
     const v = await verifyDraft(draft, evidenceById, settings);

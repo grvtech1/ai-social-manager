@@ -84,7 +84,8 @@ export async function aiExtract({ db, secrets, settings, item, jobId }) {
     `Published: ${item.published_at ?? 'unknown'}`,
     untrusted('source', { url: item.url, publisher: item.publisher }, `TITLE: ${item.title}\n\n${item.summary ?? ''}\n\n${truncate(item.excerpt ?? '', 5000)}`),
   ].join('\n\n');
-  const res = await structuredCall({ db, secrets, settings, task: 'extract', system, user, schema: extractionSchema, schemaName: 'extraction.v1', effort: settings.ai.anthropic.extractionEffort, jobId });
+  // A public source page: public work (src/ai/egress-guard.js), so a public-only relay may summarise it.
+  const res = await structuredCall({ db, secrets, settings, task: 'extract', system, user, schema: extractionSchema, schemaName: 'extraction.v1', effort: settings.ai.anthropic.extractionEffort, jobId, privacyClass: 'public' });
   const d = res.data;
   return {
     claims: d.claims.map((c) => ({ ...c, basis: 'ai extraction' })),

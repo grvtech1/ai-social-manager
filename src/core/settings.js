@@ -4,10 +4,14 @@ import { readJsonConfig } from '../config.js';
 import { TEMPLATE_IDS } from '../imageposts/templates/rules.js';
 import { nowIso } from './util.js';
 import { invalid } from './errors.js';
+import { PROVIDER_IDS, isFreeModelId } from '../ai/provider-registry.js';
 
 const hex = z.string().regex(/^#[0-9A-Fa-f]{6}$/, 'Use a #RRGGBB colour');
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:MM (24h)');
 const platform = z.enum(['youtube', 'instagram', 'facebook']);
+const modelId = z.string().min(1).max(80).regex(/^[\w.:/-]+$/, 'A model id has no spaces');
+const publicTaskProvider = z.enum(['auto', 'gemini', 'openrouter', 'agentrouter']);
+const privateTaskProvider = z.enum(['auto', 'gemini', 'openrouter']);
 
 const seriesSchema = z.object({
   id: z.string().regex(/^[a-z0-9-]{2,40}$/),
@@ -228,6 +232,23 @@ export const settingsSchema = z.object({
     fallbackModels: z.object({
       gemini: z.string().max(80),
       github: z.string().max(80),
+      // OpenRouter is free-only: a paid id is refused here and again before every call (provider-registry.js).
+      openrouter: z.string().max(120).refine(isFreeModelId, 'OpenRouter: only free model ids ending in ":free" ($0)'),
+      agentrouter: modelId,
+    }),
+    // The free legs after the main AI, in this order (src/ai/provider-registry.js ids). AgentRouter in it only
+    // ever answers public work (src/ai/egress-guard.js).
+    fallbackChain: z.array(z.enum(PROVIDER_IDS)).min(1).max(PROVIDER_IDS.length)
+      .refine((ids) => new Set(ids).size === ids.length, 'Each provider once'),
+    // Per task: 'auto' = the main AI, then the fallback order; a provider id = that free leg first, then the order
+    // (the main AI is not used). AgentRouter (a third-party relay) can be picked only for public tasks.
+    taskProviders: z.object({
+      ideas: publicTaskProvider,
+      extract: publicTaskProvider,
+      script: publicTaskProvider,
+      imagepost: publicTaskProvider,
+      scene: privateTaskProvider,
+      comments: privateTaskProvider,
     }),
   }),
   budget: z.object({

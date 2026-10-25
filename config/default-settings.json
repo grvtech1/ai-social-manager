@@ -273,7 +273,18 @@
     "freeFallbacks": true,
     "fallbackModels": {
       "gemini": "gemini-3.8-flash",
-      "github": "openai/gpt-4.1-mini"
+      "github": "openai/gpt-4.1-mini",
+      "openrouter": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "agentrouter": "gpt-6.1-sol"
+    },
+    "fallbackChain": ["gemini", "openrouter"],
+    "taskProviders": {
+      "ideas": "auto",
+      "extract": "auto",
+      "script": "auto",
+      "imagepost": "auto",
+      "scene": "auto",
+      "comments": "auto"
     }
   },
   "budget": {

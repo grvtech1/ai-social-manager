@@ -18,7 +18,7 @@ import { getAccount } from '../publishing/oauth.js';
 import { YOUTUBE_SCOPES } from '../publishing/youtube.js';
 import { FACEBOOK_PUBLISH_SCOPE } from '../publishing/facebook.js';
 import { SECRET_DEFS } from '../core/secrets.js';
-import { aiPrimaryPause, clearAiPrimaryPause, describeProvider } from '../ai/llm.js';
+import { aiPrimaryPause, clearAiPrimaryPause, describeProvider, forgetLegFailures } from '../ai/llm.js';
 import { clearModelCache, listModels } from '../ai/models.js';
 import { AppError, invalid } from '../core/errors.js';
 import { LAPTOP_ONLY_JOBS } from './phone.js';
@@ -86,6 +86,7 @@ export function registerCore(router, ctx) {
     await secrets.set(name, body.value);
     db.audit('owner', 'secret.set', name);
     forgetOwner(db, name); // a Kaggle token: its account is asked again
+    forgetLegFailures(name); // a free AI leg's key (Gemini, OpenRouter, AgentRouter): asked again at once
     if (AI_KEYS.has(name)) {
       clearAiPrimaryPause(db); // a new key: ask the main AI again at once
       clearModelCache(); // and list what the new key can use
