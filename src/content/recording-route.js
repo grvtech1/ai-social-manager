@@ -226,13 +226,15 @@ export function queueUploadChain(db, contentId, { takeId, now = Date.now() }) {
  */
 export function insertAiEditWaitingReport(db, contentId, count) {
   const item = db.get('SELECT title FROM content_items WHERE id = ?', contentId);
+  const version = currentVersion(db, contentId);
+  const versionId = version?.id ?? 'v0';
   const today = nowIso().slice(0, 10);
   db.run(
     'INSERT OR IGNORE INTO reports (id, kind, period_start, period_end, body_md, data_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    `aiedit_waiting:${contentId}`,
+    `aiedit_waiting:${contentId}:${versionId}`,
     'aiedit_waiting',
     today, today, '',
-    JSON.stringify({ contentId, title: item?.title ?? '', missing: count }),
+    JSON.stringify({ contentId, versionId, title: item?.title ?? '', missing: count }),
     nowIso(),
   );
 }
@@ -242,7 +244,7 @@ export function insertAiEditWaitingReport(db, contentId, count) {
  * notification (called when the plan succeeds and the join is queued).
  */
 export function clearAiEditWaitingReport(db, contentId) {
-  db.run('DELETE FROM reports WHERE id = ?', `aiedit_waiting:${contentId}`);
+  db.run("DELETE FROM reports WHERE id LIKE ?", `aiedit_waiting:${contentId}:%`);
   // The video no longer says it waits for him (it would contradict its next step).
   db.run("UPDATE content_items SET state_reason = NULL WHERE id = ? AND state_reason LIKE 'AI Edit waits for you%'", contentId);
 }
