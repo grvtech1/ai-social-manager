@@ -2,12 +2,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { freshDb, settingsFor } from './helpers.js';
-import { defaultSettings, updateSettings } from '../src/core/settings.js';
+import { defaultSettings, getSettings, updateSettings } from '../src/core/settings.js';
+import { nowIso } from '../src/core/util.js';
 
-test('defaults: Gemini first, then OpenRouter; every task on auto; free OpenRouter model', () => {
+const GEMINI_EVERYWHERE = { ideas: 'gemini', extract: 'gemini', script: 'gemini', imagepost: 'gemini', scene: 'gemini', comments: 'gemini' };
+
+test('defaults: Gemini first, then OpenRouter; every task picks Gemini by name (no hidden auto); free OpenRouter model', () => {
   const ai = defaultSettings().ai;
   assert.deepEqual(ai.fallbackChain, ['gemini', 'openrouter']);
-  assert.deepEqual(ai.taskProviders, { ideas: 'auto', extract: 'auto', script: 'auto', imagepost: 'auto', scene: 'auto', comments: 'auto' });
+  assert.deepEqual(ai.taskProviders, GEMINI_EVERYWHERE);
   assert.equal(ai.fallbackModels.openrouter, 'nvidia/nemotron-3-ultra-550b-a55b:free');
   assert.equal(ai.fallbackModels.agentrouter, 'gpt-6.1-sol');
   assert.equal(ai.provider, 'template', 'the main AI default is unchanged');
@@ -51,4 +54,22 @@ test('an AgentRouter model name must be a plain id', () => {
   const db = freshDb();
   assert.throws(() => updateSettings(db, { ai: { fallbackModels: { agentrouter: 'gpt 6 ../x' } } }), (err) => err.status === 422);
   assert.equal(settingsFor(db, { ai: { fallbackModels: { agentrouter: 'gpt-5.6-sol' } } }).ai.fallbackModels.agentrouter, 'gpt-5.6-sol');
+});
+
+test('a stored "auto" (saved before 26 Oct) is read as Gemini, and the other stored picks stay as they were', () => {
+  const db = freshDb();
+  const stored = { ai: { taskProviders: { ideas: 'auto', extract: 'auto', script: 'openrouter', imagepost: 'auto', scene: 'auto', comments: 'auto' } } };
+  db.run("INSERT INTO settings (key, value_json, updated_at) VALUES ('app', ?, ?)", JSON.stringify(stored), nowIso());
+  const s = getSettings(db);
+  assert.deepEqual(s.ai.taskProviders, { ...GEMINI_EVERYWHERE, script: 'openrouter' });
+  // A save after that writes the explicit name, never "auto" again.
+  const next = updateSettings(db, { ai: { taskProviders: { ideas: 'openrouter' } } });
+  assert.equal(next.ai.taskProviders.extract, 'gemini');
+  assert.equal(JSON.parse(db.get("SELECT value_json FROM settings WHERE key = 'app'").value_json).ai.taskProviders.extract, 'gemini');
+});
+
+test('"auto" sent by an old page is still accepted (read as Gemini); an unknown pick is refused', () => {
+  const db = freshDb();
+  assert.equal(settingsFor(db, { ai: { taskProviders: { comments: 'auto' } } }).ai.taskProviders.comments, 'gemini');
+  assert.throws(() => updateSettings(db, { ai: { taskProviders: { script: 'main' } } }), (err) => err.status === 422);
 });
