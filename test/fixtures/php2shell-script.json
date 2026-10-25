@@ -1,0 +1,56 @@
+{
+  "question": "Meri PHP website pe ye naya chhed kitna khatarnaak hai?",
+  "problem": "PHP ke do critical chhed se koi bhi bina login website ke server pe apna code chala sakta hai",
+  "takeaway": "Aaj hi PHP update karo, ya hosting wale se poocho",
+  "hooks": [
+    { "text": "Aapki PHP website mein khatarnaak chhed hai", "angle": "news", "rationale": "Viewer ki apni website aur uska khatra, pehli line mein." },
+    { "text": "PHP update kiya? Aaj hi karna hai", "angle": "mistake", "rationale": "Jo update bhool gaye, unki galti pakadta hai." },
+    { "text": "Zyaadatar websites ka ek hi chhed", "angle": "contrast", "rationale": "Kitna bada hai, bina number ke." }
+  ],
+  "recommendedHook": 0,
+  "hookRationale": "Viewer ki apni situation aur problem pehli line mein, payoff doosri line mein.",
+  "scenes": [
+    {
+      "id": "hook", "role": "hook",
+      "narration": "Aapki website PHP pe chalti hai, toh usmein ek khatarnaak chhed hai. Kya karna hai, wo end mein bataunga.",
+      "visual": { "type": "title", "kicker": "PHP alert", "headline": "Aapki PHP website mein chhed" },
+      "claimIds": []
+    },
+    {
+      "id": "s1", "role": "context",
+      "narration": "PHP ne khud do critical chhed maane hain. Inse koi bhi bina login kiye aapke server pe apna code chala sakta hai.",
+      "visual": { "type": "title", "kicker": "1. Hua kya", "headline": "Do critical chhed", "sub": "Bina login, server pe code" },
+      "claimIds": ["c1"]
+    },
+    {
+      "id": "s2", "role": "explanation",
+      "narration": "Aur zyaadatar websites PHP pe hi chalti hain. PHP 5.4 ke baad ka lagbhag har version isme phansa hai. Matlab khatra bada hai.",
+      "visual": { "type": "title", "kicker": "2. Kitna bada", "headline": "Zyaadatar websites PHP pe" },
+      "claimIds": ["c2", "c4"]
+    },
+    {
+      "id": "s3", "role": "takeaway",
+      "narration": "Toh aap kya karo? Agar aap website chalate ho, toh aaj hi PHP update karo. Version 8.5.12, 8.4.27, 8.3.36 ya 8.2.35 lagao. Khud nahi kar sakte, toh hosting wale se pooch lo.",
+      "visual": { "type": "bullets", "heading": "3. Aap kya karo", "items": ["Aaj hi PHP update karo", "8.5.12 / 8.4.27 / 8.3.36 / 8.2.35", "Hosting wale se poocho"] },
+      "claimIds": ["c3"]
+    },
+    {
+      "id": "cta", "role": "cta",
+      "narration": "Aise alerts time pe chahiye, toh follow kar lo.",
+      "visual": { "type": "cta", "headline": "Follow for security alerts" },
+      "claimIds": []
+    }
+  ],
+  "claims": [
+    { "id": "c1", "text": "This is a security release fixing two critical vulnerabilities (CVE-2026-109618, CVE-2026-109619) that can allow unauthenticated remote code execution.", "type": "confirmed_fact", "sourceIds": ["s2"] },
+    { "id": "c2", "text": "The vulnerabilities are estimated to affect nearly 70% of websites.", "type": "confirmed_fact", "sourceIds": ["s4"] },
+    { "id": "c3", "text": "Update to PHP 8.5.12, 8.4.27, 8.3.36 or 8.2.35.", "type": "confirmed_fact", "sourceIds": ["s2"] },
+    { "id": "c4", "text": "Nearly every PHP version is affected by at least one of these issues, including releases dating back to PHP 5.4.", "type": "confirmed_fact", "sourceIds": ["s3"] }
+  ],
+  "demo": { "required": false, "instructions": [] },
+  "cta": { "text": "Aise alerts time pe chahiye, toh follow kar lo.", "action": "follow" },
+  "cover": { "text": "PHP mein khatarnaak chhed" },
+  "youtube": { "title": "PHP ka critical chhed: aaj hi update karo", "description": "PHP ne do critical chhed maane hain. Website chalate ho toh aaj hi PHP update karo.", "tags": ["PHP", "security", "website"] },
+  "instagram": { "caption": "PHP website hai? Aaj hi update karo, ya hosting wale se poocho.", "hashtags": ["#PHP", "#CyberSecurity"] },
+  "disclosureNotes": []
+}
