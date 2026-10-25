@@ -33,6 +33,9 @@ export const SECRET_DEFS = Object.freeze({
   kaggle_api_token_3: { label: 'Kaggle API token, account 3 (optional)', hint: 'Another Kaggle account whose owner allowed you. Choose its jobs in Operations → Costs → Kaggle accounts.', group: 'Cloud rendering' },
 });
 
+/** The secret names for all Kaggle accounts (primary + two optionals). */
+export const KAGGLE_SECRET_NAMES = Object.freeze(['kaggle_api_token', 'kaggle_api_token_2', 'kaggle_api_token_3']);
+
 const ENTROPY = 'ai-social-manager/v1';
 
 // The value travels as stdin data to a fixed script: never on the command line, and never

@@ -1,6 +1,7 @@
 // Text for phone notifications (Telegram HTML). Pure functions over database rows.
 import { tgEscape as e, CAPTION_MAX, TEXT_MAX } from './telegram-api.js';
 import { formatLocal } from '../core/util.js';
+import { PORT } from '../config.js';
 
 const clip = (s, n) => (s.length <= n ? s : `${s.slice(0, n - 1)}…`);
 
@@ -64,7 +65,7 @@ export function alertText(events) {
       lines.push(`📊 <b>Numbers bharne ka time</b> (${ev.items.length}):\n${rows.join('\n')}${more}\nApp → ${e(ev.items[0].where)} (Studio / Insights se dekh kar).`);
     }
     if (ev.kind === 'published')lines.push(`✅ Published on ${ev.platform}: <b>${e(ev.title)}</b>${ev.url ? `\n${e(ev.url)}` : ''}`);
-    if (ev.kind === 'aiedit_waiting') lines.push(`🔴 AI Edit has stopped for <b>${e(ev.title)}</b>: ${Number(ev.missing) || 0} line(s) need your decision. <a href="http://localhost:8787/#/studio/${e(ev.contentId ?? '')}">Studio → AI Edit kholein</a>`);
+    if (ev.kind === 'aiedit_waiting') lines.push(`🔴 AI Edit has stopped for <b>${e(ev.title)}</b>: ${Number(ev.missing) || 0} line(s) need your decision. <a href="http://localhost:${PORT}/#/studio/${e(ev.contentId ?? '')}">Studio → AI Edit kholein</a>`);
     // "Aaj ka plan" (src/planning/brief.js): one line per part, so a long one loses its last parts, not all of it.
     if (ev.kind === 'daily_brief' && ev.brief?.sections?.length) {
       lines.push(`☀️ <b>Aaj ka plan</b> (${e(ev.brief.date ?? '')})`);

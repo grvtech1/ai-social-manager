@@ -1,5 +1,6 @@
 // Item 4: ops pulse — per-job-type success/failure rates, error fingerprints, Telegram dedup.
 import { nowIso } from '../core/util.js';
+import { tgEscape } from '../notify/telegram-api.js';
 
 const ALERT_FAIL_RATE = 0.30;
 const ALERT_MIN_RUNS = 5;
@@ -38,19 +39,24 @@ export function pulseAlerts(pulse) {
 }
 
 /**
- * Send Telegram alerts for flagged job types, at most once per type per day.
+ * Send Telegram alerts for flagged job types, at most once per type per day (local time).
  * Dedup key: pulse:{type}:{YYYY-MM-DD} in health_alerts table.
+ * The row is written only AFTER the send succeeds; a failed send lets the next tick retry.
  */
 export async function sendPulseAlerts(db, alerts, sendFn) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD local
   for (const a of alerts) {
     const id = `pulse:${a.type}:${today}`;
     if (db.get('SELECT id FROM health_alerts WHERE id = ?', id)) continue;
-    db.run(
-      'INSERT OR IGNORE INTO health_alerts (id, source, status, sent_at) VALUES (?, ?, ?, ?)',
-      id, a.type, 'red', nowIso(),
-    );
     const pct = Math.round((a.failed / a.total) * 100);
-    await sendFn(`🔴 <b>${a.type}</b>: ${pct}% fail rate (${a.failed}/${a.total} in 24h). Check Operations → Ops Pulse.`).catch(() => {});
+    try {
+      await sendFn(`🔴 <b>${tgEscape(a.type)}</b>: ${pct}% fail rate (${a.failed}/${a.total} in 24h). Check Operations → Ops Pulse.`);
+      db.run(
+        'INSERT OR IGNORE INTO health_alerts (id, source, status, sent_at) VALUES (?, ?, ?, ?)',
+        id, a.type, 'red', nowIso(),
+      );
+    } catch {
+      // Retry on next tick — do not log per-tick to avoid flooding the log.
+    }
   }
 }

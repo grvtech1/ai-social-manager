@@ -76,3 +76,17 @@ test('sendPulseAlerts: empty alerts list sends nothing', async () => {
   await sendPulseAlerts(db, [], fakeSend);
   assert.equal(calls.length, 0);
 });
+
+// --- Finding 2: dedup row written AFTER send ---
+
+test('sendPulseAlerts: send failure leaves no dedup row; next call retries', async () => {
+  const db = freshDb();
+  let callCount = 0;
+  const failingSend = async () => { callCount += 1; throw new Error('network hiccup'); };
+  const alerts = [{ type: 'content.render', total: 10, succeeded: 6, failed: 4 }];
+
+  await sendPulseAlerts(db, alerts, failingSend);
+  await sendPulseAlerts(db, alerts, failingSend);
+
+  assert.equal(callCount, 2, 'should retry on failure (no dedup row left after failed send)');
+});

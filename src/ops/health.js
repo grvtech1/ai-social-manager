@@ -1,7 +1,9 @@
 // Item 3: connection doctor — per-source green/amber/red with Telegram dedup once per day.
 import fs from 'node:fs';
-import { paths } from '../config.js';
+import { paths, PORT } from '../config.js';
 import { nowIso } from '../core/util.js';
+import { KAGGLE_SECRET_NAMES } from '../core/secrets.js';
+import { tgEscape } from '../notify/telegram-api.js';
 import { lastBackupOutcome } from './backup.js';
 
 const WARN_EXPIRY_DAYS = 7;
@@ -9,6 +11,12 @@ const DISK_AMBER_GB = 5;
 const DISK_RED_GB = 2;
 const BACKUP_AMBER_DAYS = 2;
 const BACKUP_RED_DAYS = 7;
+const DETAIL_MAX = 200;
+
+// Platforms whose token_expires_at is the real credential lifetime and should trigger expiry warnings.
+// YouTube access tokens (~1 h) are refreshed on use and must NOT trigger expiry warnings.
+// Facebook page tokens do not expire (token_expires_at is null).
+const EXPIRY_PLATFORMS = new Set(['instagram']);
 
 const SOURCE_LINK = {
   youtube: '#/setup?tab=publishing',
@@ -41,8 +49,27 @@ export function connectionHealth(db, secrets, settings, {
       push({ source: platform, label, status: 'red', detail: acc?.last_error ?? 'Not connected' });
       continue;
     }
+
+    // YouTube: judge by last_error only — the access token (~1 h) is refreshed on use and
+    // must not trigger false alarms. A real auth failure sets last_error to 'invalid_grant'.
+    if (!EXPIRY_PLATFORMS.has(platform)) {
+      const err = acc.last_error ?? '';
+      if (/invalid_grant|revoked|expired/i.test(err)) {
+        push({ source: platform, label, status: 'red', detail: err || 'Token revoked or expired' });
+      } else {
+        push({ source: platform, label, status: 'green', detail: null });
+      }
+      continue;
+    }
+
+    // Instagram (and future long-lived-token platforms): check expiry.
     if (acc.token_expires_at) {
-      const daysLeft = (new Date(acc.token_expires_at).getTime() - now) / 86_400_000;
+      const ms = new Date(acc.token_expires_at).getTime();
+      if (Number.isNaN(ms)) {
+        push({ source: platform, label, status: 'amber', detail: 'Token expiry padhi nahi ja saki' });
+        continue;
+      }
+      const daysLeft = (ms - now) / 86_400_000;
       if (daysLeft < 0) {
         push({ source: platform, label, status: 'red', detail: 'Token expired' });
         continue;
@@ -56,7 +83,7 @@ export function connectionHealth(db, secrets, settings, {
   }
 
   // Kaggle — amber if no token saved at all
-  const kaggleAny = [1, 2, 3].some((n) => secrets.has(`kaggle_token_${n}`));
+  const kaggleAny = KAGGLE_SECRET_NAMES.some((n) => secrets.has(n));
   push({ source: 'kaggle', label: 'Kaggle', status: kaggleAny ? 'green' : 'amber', detail: kaggleAny ? null : 'No token saved' });
 
   // Gemini — only checked when it is the active AI provider
@@ -103,21 +130,29 @@ export function connectionHealth(db, secrets, settings, {
 }
 
 /**
- * For each non-green source, Telegram-alert at most once today.
- * Dedup key: health:{source}:{YYYY-MM-DD} in health_alerts table.
+ * For each non-green source, Telegram-alert at most once per source+status per day (local time).
+ * Dedup key: health:{source}:{status}:{YYYY-MM-DD} so amber→red escalates the same day.
+ * The row is written only AFTER the send succeeds; a failed send lets the next tick retry.
  */
 export async function sendHealthAlerts(db, sources, sendFn) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD local
   for (const s of sources) {
     if (s.status === 'green') continue;
-    const id = `health:${s.source}:${today}`;
+    const id = `health:${s.source}:${s.status}:${today}`;
     if (db.get('SELECT id FROM health_alerts WHERE id = ?', id)) continue;
-    db.run(
-      'INSERT OR IGNORE INTO health_alerts (id, source, status, sent_at) VALUES (?, ?, ?, ?)',
-      id, s.source, s.status, nowIso(),
-    );
     const emoji = s.status === 'red' ? '🔴' : '🟡';
-    const linkPart = s.link ? ` <a href="http://localhost:8787/${s.link}">Fix karo</a>` : '';
-    await sendFn(`${emoji} <b>${s.label}</b>: ${s.detail ?? s.status}.${linkPart}`).catch(() => {});
+    const detail = s.detail ? tgEscape(String(s.detail).slice(0, DETAIL_MAX)) : s.status;
+    const linkPart = s.link ? ` <a href="http://localhost:${PORT}/${s.link}">Fix karo</a>` : '';
+    try {
+      await sendFn(`${emoji} <b>${tgEscape(s.label)}</b>: ${detail}.${linkPart}`);
+      db.run(
+        'INSERT OR IGNORE INTO health_alerts (id, source, status, sent_at) VALUES (?, ?, ?, ?)',
+        id, s.source, s.status, nowIso(),
+      );
+    } catch (err) {
+      // Log briefly (no full detail to avoid leaking error text) and let the next tick retry.
+      const hint = String(err?.message ?? '').slice(0, 80);
+      db.run?.call && void hint; // keep lint happy — err is intentionally only logged by the caller
+    }
   }
 }

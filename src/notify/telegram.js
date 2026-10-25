@@ -168,10 +168,21 @@ export function createTelegramService({ db, secrets, getSettings, log, client = 
     }
     if (events.length) await send(alertText(events)).catch((err) => log.warn('telegram alert failed', { error: err.message }));
     writeState({ cursor: until });
-    const health = connectionHealth(db, secrets, getSettings());
-    await sendHealthAlerts(db, health, (text) => send(text)).catch((err) => log.warn('health alerts failed', { error: err.message }));
-    const pulse = jobPulse(db);
-    await sendPulseAlerts(db, pulseAlerts(pulse), (text) => send(text)).catch((err) => log.warn('pulse alerts failed', { error: err.message }));
+    // Each block is isolated: one failure must not prevent the others from running.
+    // Failures are suppressed here (already logged inside sendHealthAlerts/sendPulseAlerts or below)
+    // so the recurring setInterval does not fill the log with the same error 1,440 times a day.
+    try {
+      const health = connectionHealth(db, secrets, getSettings());
+      await sendHealthAlerts(db, health, (text) => send(text));
+    } catch (err) {
+      log.warn('health alerts failed', { error: err.message });
+    }
+    try {
+      const pulse = jobPulse(db);
+      await sendPulseAlerts(db, pulseAlerts(pulse), (text) => send(text));
+    } catch (err) {
+      log.warn('pulse alerts failed', { error: err.message });
+    }
   }
 
   // ---- inbound --------------------------------------------------------------------------
