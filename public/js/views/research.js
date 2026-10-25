@@ -1,6 +1,7 @@
 import { api, act, html, mount, badge, fmtDate, ago, field, readForm, tabs, modal, state } from '../lib.js';
 import { competitorView, inboxView } from './research-extra.js';
-import { pickWeeklyTopics, whyChips } from '../picks.js';
+import { pickWeeklyTopics, whyChips, whyUp } from '../picks.js';
+import { factPackRows } from '../factpack-view.js';
 import { mountTrending } from './research-trending.js';
 
 const CLAIM_TONE = { confirmed_fact: 'pass', vendor_claim: 'warn', demonstrated_result: 'info', prediction: 'warn', rumor: 'fail', advice: '' };
@@ -246,23 +247,14 @@ async function reloadTopics(el) {
         const topicId = body?.dataset.factpackId;
         if (!topicId || !body) return;
         api('GET', `/api/topics/${topicId}/factpack`).then((pack) => {
-          const lines = [];
-          if (pack.numberDisagreements?.length) {
-            for (const d of pack.numberDisagreements) lines.push(html`<p class="alert warn small">⚠ ${d.context}: ${d.values.join(' vs ')} — ${d.useInstead}</p>`);
-          }
-          if (pack.doNotUse?.length) {
-            for (const d of pack.doNotUse) lines.push(html`<p class="small muted">🚫 ${d.url} — ${d.reason}</p>`);
-          }
-          if (pack.sources?.length) {
-            lines.push(html`<p class="small"><strong>Sources checked:</strong> ${pack.sources.map((s) => `${s.publisher} (${s.date ? s.date.slice(0, 10) : 'undated'})`).join(', ')}</p>`);
-          }
-          if (pack.facts?.length) {
-            const confirmed = pack.facts.filter((f) => !f.singleSource);
-            const single = pack.facts.filter((f) => f.singleSource);
-            if (confirmed.length) lines.push(html`<p class="small"><strong>${confirmed.length} multi-source facts</strong> (independently verified)</p>`);
-            if (single.length) lines.push(html`<p class="small muted">${single.length} single-source fact(s) — double-check before using</p>`);
-          }
-          mount(body, lines.length ? html`<div>${lines}</div>` : html`<p class="muted small">Evidence URLs load nahi hui (paywalled ya offline).</p>`);
+          const rows = factPackRows(pack);
+          mount(body, html`<div>
+            <p class="small"><strong>${rows.summary}</strong></p>
+            ${rows.disputes.map((d) => html`<p class="alert warn small">⚠ ${d.context}: ${d.values.join(' vs ')}. Script mein bolo: ${d.useInstead}</p>`)}
+            ${rows.confirmed.length ? html`<ol class="small ideas-factpack-facts">${rows.confirmed.map((f) => html`<li>"${f.quote}" <span class="muted">— ${f.card}${f.also ? ` (+ ${f.also}${f.match === 'similar words' ? ', milte-julte shabd' : ''})` : ''}</span>${f.disputed ? html` <span class="badge warn">number mat bolo: ${f.sayInstead}</span>` : ''}</li>`)}</ol>`
+              : html`<p class="muted small">Koi fact 2 independent sources se confirm nahi hua: script mein koi fact nahi jayega, sirf advice.</p>`}
+            ${rows.doNotUse.map((d) => html`<p class="small muted">🚫 ${d.url} — ${d.reason}</p>`)}
+          </div>`);
         }).catch((err) => mount(body, html`<p class="alert danger small">${err.message}</p>`));
       });
     });
@@ -294,11 +286,12 @@ function renderPickCard(t) {
         <strong class="ideas-pick-title">${t.title}</strong>
         ${chips.length ? html`<div class="ideas-pick-chips">${chips.map((c) => html`<span class="ideas-pick-chip${c.hot ? ' hot' : ''}">${c.text}</span>`)}</div>` : ''}
         ${cluster}
+        <p class="small ideas-pick-whyup">${whyUp(t)}</p>
         ${why ? html`<p class="ideas-pick-why">${why}</p>` : ''}
         ${srcs ? html`<p class="ideas-pick-sources">${srcs}</p>` : ''}
       </div>
       <details class="ideas-factpack-details">
-        <summary class="small ideas-factpack-summary">Fact check karo (sources check)</summary>
+        <summary class="small ideas-factpack-summary">Fact pack: script se pehle dekho (sources check)</summary>
         <div class="ideas-factpack-body" data-factpack-id="${t.id}"><p class="muted small">Load ho raha hai…</p></div>
       </details>
       <div class="ideas-pick-actions">
@@ -313,6 +306,7 @@ function renderTopicRow(t) {
     <div class="spread">
       <div><strong>${t.title}</strong><div class="row small">${badge(t.label)} <span class="badge">${t.pillar}</span> <span class="badge">${t.kind === 'evergreen' ? 'evergreen' : 'time-sensitive'}</span>${categoryBadge(t)} ${indiaBadge(t)} ${clusterBadge(t)} <span class="muted">${t.origin.replace(/_/g, ' ')}${t.expires_at ? ` · expires ${fmtDate(t.expires_at, false)}` : ''}</span></div></div>
       <div class="row"><span class="badge info">score ${t.score.toFixed(2)}</span><button class="btn sm primary" data-produce="${t.id}">Produce</button><button class="btn sm ghost" data-dismiss="${t.id}">Dismiss</button></div></div>
+    <p class="small muted">${whyUp(t)}</p>
     ${t.idea ? html`<p class="small">${t.idea.question} → <em>${t.idea.takeaway}</em></p>` : ''}
     ${t.evidence.length ? html`<table><tbody>${t.evidence.map((e) => html`<tr><td class="nowrap small">${e.publisher}<div class="muted">${e.trust_tier}${e.is_vendor ? ' · company' : ''}</div></td><td><a href="${e.url}" target="_blank" rel="noopener noreferrer">${e.title}</a><div class="row small">${e.claims.slice(0, 2).map((c) => badge(CLAIM_TONE[c.type] ?? '', c.type.replace(/_/g, ' ')))} <span class="muted">confidence ${e.confidence} · ${e.published_at ? fmtDate(e.published_at) : 'undated'}</span> ${e.status !== 'active' ? badge(e.status) : ''}</div></td></tr>`)}</tbody></table>` : ''}
     <details><summary class="small">Ye score kyun?</summary><table><tbody>${Object.entries(t.breakdown).map(([k, f]) => html`<tr><td class="small nowrap">${k.replace(/([A-Z])/g, ' $1').toLowerCase()}</td><td class="num small">${f.value.toFixed(2)} × ${f.weight}</td><td><div class="score-bar"><span data-w="${f.value * 100}"></span></div></td><td class="small">${f.reason}</td></tr>`)}</tbody></table></details>
