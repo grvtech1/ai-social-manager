@@ -3,6 +3,7 @@
 // is posted by hand (YouTube has no API for image posts) and marked here.
 import { api, act, html, raw, mount, toast, fmtDate, ago, modal, field, readForm, showError } from '../lib.js';
 import { eventLines, messageLines, parseEvents, parseMessages } from './slide-lines.js';
+import { dmCard, dmWhyOff, wireDmCards } from './dm-rule.js';
 
 const KINDS = Object.freeze({
   news: { label: 'AI & Tech News', help: 'Fresh, trusted AI and tech news from your research, with sources' },
@@ -415,7 +416,29 @@ function detailView(d) {
         ${d.ytUrl || d.ytPostedAt ? html`<div class="alert good"><span>Posted on YouTube${safeUrl(d.ytUrl) ? html`: <a href="${d.ytUrl}" target="_blank" rel="noopener noreferrer">${d.ytUrl}</a>` : ''}</span></div>` : html`
           <p class="small">YouTube has no API for image posts, so this one is by hand: <a href="https://studio.youtube.com" target="_blank" rel="noopener noreferrer">YouTube Studio</a> → <strong>Create</strong> (top right) → <strong>Create post</strong> → add the slide pictures → paste the caption → Post. Then mark it here.</p>
           <form class="row posted-form" data-platform="youtube">${field({ label: 'YouTube post link (optional)', name: 'url', value: '' })}<button class="btn" type="submit">Mark posted on YouTube</button></form>`}
-      </div>` : ''}`;
+      </div>` : ''}
+
+    ${hasDmBox(d) ? html`<div data-dm-box></div>` : ''}`;
+}
+
+/** A post that may get a Comment → DM rule (set before or after it is on Instagram, like a video's). */
+const hasDmBox = (d) => Boolean(d.spec) && !['generating', 'failed', 'rejected'].includes(d.state);
+
+/** The same Comment → DM box a video has in Community, for this post's Instagram carousel. */
+async function drawDmBox(el, id, title) {
+  const box = el.querySelector('[data-dm-box]');
+  if (!box) return;
+  try {
+    const dm = await api('GET', `/api/content/${encodeURIComponent(id)}/keyword-dm`);
+    const why = dmWhyOff(dm);
+    mount(box, html`<h2>Comment → DM <span class="small muted">· Instagram only</span></h2>
+      <p class="small muted">Whoever comments the keyword under this carousel gets your DM: one per comment, within 7 days of it, once per person. It starts once the app has published the carousel: one marked posted by hand has no Instagram id, so its comments cannot be read.</p>
+      ${why ? html`<div class="alert warn">${why}</div>` : ''}
+      ${dmCard({ ...dm, id, title }, { noun: 'post' })}`);
+    wireDmCards(box, () => drawDmBox(el, id, title), { noun: 'post' });
+  } catch (err) {
+    mount(box, html`<div class="alert danger"><span>Comment → DM: ${err.message}</span></div>`);
+  }
 }
 
 async function drawDetail(el, id, refresh) {
@@ -428,6 +451,7 @@ async function drawDetail(el, id, refresh) {
     return;
   }
   mount(el, detailView(d));
+  drawDmBox(el, id, d.title);
   if (d.job) timer = setTimeout(() => drawDetail(el, id, refresh), 5000);
   const thumbs = el.querySelectorAll('[data-thumb]');
   wireCarousels(el, (i) => thumbs.forEach((t, j) => t.classList.toggle('on', j === i)));
