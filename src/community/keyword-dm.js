@@ -1,6 +1,7 @@
-// Comment → DM: when someone comments a keyword under a Reel (e.g. "plus"), they get
+// Comment → DM: when someone comments a keyword under a Reel (e.g. "plus") or under an image post's carousel, they get
 // his message as an Instagram private reply (DM). One DM per comment, only within 7 days,
 // Instagram only. He switches each rule on/off; nothing sends until he does.
+// A rule's content_id is a video's content_items.id or an image post's image_posts.id (ip_…, migration 25).
 import { instagramCommentCount, instagramCommentsPage, instagramPrivateReply, instagramReply, instagramToken } from '../publishing/instagram.js';
 import { getAccount } from '../publishing/oauth.js';
 import { getOps, getSettings } from '../core/settings.js';
@@ -78,16 +79,34 @@ export function matchesKeyword(text, keywords) {
   return false;
 }
 
+// --- rule targets: a video or an image post ---
+
+/** True when `id` names a video (content item) or an image post: what a rule's content_id may hold. */
+export function isRuleTarget(db, id) {
+  return Boolean(db.get('SELECT id FROM content_items WHERE id = ?', id) ?? db.get('SELECT id FROM image_posts WHERE id = ?', id));
+}
+
+/**
+ * An image post's Instagram carousel in the shape of a posts row ({ id, remote_id, published_at, created_at }), or
+ * none: only once it is published there (ig_posted_at) with the media id the publish step saved (ig_state_json). A
+ * carousel marked posted by hand has no media id, so its comments cannot be read.
+ */
+function carouselMedia(db, id) {
+  const row = db.get('SELECT id, ig_state_json, ig_posted_at, created_at FROM image_posts WHERE id = ?', id);
+  const mediaId = String(parseJson(row?.ig_state_json, {})?.mediaId ?? '');
+  if (!row?.ig_posted_at || !/^\d+$/.test(mediaId)) return [];
+  return [{ id: row.id, remote_id: mediaId, published_at: row.ig_posted_at, created_at: row.created_at }];
+}
+
 // --- saveKeywordRule ---
 
 /**
- * Upsert the one rule for this content item (UNIQUE(content_id, 'instagram')).
+ * Upsert the one rule for this video or image post (UNIQUE(content_id, 'instagram')).
  * Validates keywords, message length, and publicReply length.
  * Clears any existing `problem` (he fixed it by saving again).
  */
 export function saveKeywordRule(db, { contentId, keywords, message, publicReply = null, enabled = false, everyComment = false, offerLink = undefined }) {
-  const item = db.get('SELECT id FROM content_items WHERE id = ?', contentId);
-  if (!item) throw notFound('Content item');
+  if (!isRuleTarget(db, contentId)) throw notFound('Content item or image post');
   // "Every comment": any comment gets the DM, so keywords are optional (kept if he gave some).
   const every = everyComment === true;
   const kws = every && (!Array.isArray(keywords) || keywords.length === 0) ? [] : normalizeKeywords(keywords);
@@ -265,7 +284,7 @@ export function maybeAutoEnableRule(db, settings, contentId) {
 
 // --- keywordDmView ---
 
-/** Rule, send counts by status, last 20 sends, and this item's published Instagram posts. */
+/** Rule, send counts by status, last 20 sends, and this video's (or image post's carousel) published Instagram posts. */
 export function keywordDmView(db, contentId) {
   const rule = db.get('SELECT * FROM keyword_dm_rules WHERE content_id = ? AND platform = ?', contentId, 'instagram');
   const counts = rule ? Object.fromEntries(
@@ -275,10 +294,13 @@ export function keywordDmView(db, contentId) {
     "SELECT commenter_username, sent_at, created_at, status, reason FROM keyword_dm_sends WHERE rule_id = ? ORDER BY created_at DESC LIMIT 20",
     rule.id
   ) : [];
-  const posts = db.all(
-    "SELECT id, remote_id, published_at FROM posts WHERE content_id = ? AND platform = 'instagram' AND state = 'published' AND remote_id IS NOT NULL",
-    contentId
-  );
+  const posts = [
+    ...db.all(
+      "SELECT id, remote_id, published_at FROM posts WHERE content_id = ? AND platform = 'instagram' AND state = 'published' AND remote_id IS NOT NULL",
+      contentId
+    ),
+    ...carouselMedia(db, contentId).map(({ id, remote_id, published_at }) => ({ id, remote_id, published_at })),
+  ];
   const postIds = new Set(posts.map((p) => p.remote_id));
   const commentChecks = Object.entries(parseJson(rule?.last_check_json, {}))
     .filter(([id]) => postIds.has(id)).map(([postId, check]) => ({ postId, ...check }));
@@ -430,13 +452,19 @@ function budgetLeft(run) {
   return totals.attempts < limits.perRun && attemptsSince(db, run.hourAgo) < limits.perHour && attemptsSince(db, run.dayAgo) < limits.perDay;
 }
 
-/** One rule: its published Instagram posts, newest first (with the budget short, the post people comment on now). */
+/**
+ * One rule: its published Instagram posts, newest first (with the budget short, the post people comment on now). A
+ * video's are its posts rows; an image post's is its carousel, read exactly like a Reel (same caps, dedup and rules).
+ */
 async function runRule(run, rule) {
   const { db, now, dryRun } = run;
-  const posts = db.all(
-    "SELECT * FROM posts WHERE content_id = ? AND platform = 'instagram' AND state = 'published' AND remote_id IS NOT NULL ORDER BY published_at DESC, created_at DESC",
-    rule.content_id,
-  ).filter((p) => /^\d+$/.test(p.remote_id));
+  const posts = [
+    ...db.all(
+      "SELECT * FROM posts WHERE content_id = ? AND platform = 'instagram' AND state = 'published' AND remote_id IS NOT NULL ORDER BY published_at DESC, created_at DESC",
+      rule.content_id,
+    ),
+    ...carouselMedia(db, rule.content_id),
+  ].filter((p) => /^\d+$/.test(p.remote_id));
   let checked = parseJson(rule.checked_json, {});
   // The last checks of the Reels this rule still reads (30 days): a gone or older Reel's entry is dropped.
   const readable = new Set(posts.filter((p) => now.getTime() - new Date(p.published_at ?? p.created_at).getTime() <= 30 * DAY_MS).map((p) => p.remote_id));
@@ -519,7 +547,7 @@ async function runPost(run, rule, post) {
   if (commentsRead === 0 && !run.stop) {
     const reportedCount = await instagramCommentCount({ token: run.token, version: run.version, mediaId: post.remote_id });
     if (reportedCount > 0) throw new AppError('instagram_comments_unavailable',
-      `Instagram reports ${reportedCount} comments, but returned 0 readable comments for this Reel. Automatic DMs cannot be verified. The usual cause: the Meta app is not published (Development mode shows it only the comments of accounts with a role on the app); publish it at developers.facebook.com. Turning this rule on or refreshing its token does not prove access.`,
+      `Instagram reports ${reportedCount} comments, but returned 0 readable comments for this post. Automatic DMs cannot be verified. The usual cause: the Meta app is not published (Development mode shows it only the comments of accounts with a role on the app); publish it at developers.facebook.com. Turning this rule on or refreshing its token does not prove access.`,
       { status: 502, details: { commentsRead: 0, reportedCount } });
   }
   return { commentsRead };

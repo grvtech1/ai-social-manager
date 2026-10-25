@@ -19,14 +19,25 @@ function migrate(db) {
   const applied = new Set(db.prepare('SELECT version FROM schema_migrations').all().map((r) => r.version));
   for (const m of migrations) {
     if (applied.has(m.version)) continue;
+    // A migration that rebuilds a table names the tables whose foreign keys it must leave intact (`foreignKeyCheck`):
+    // SQLite's procedure turns foreign keys off around the transaction (the pragma does nothing inside one) and checks
+    // those tables before the commit, so a DROP TABLE never trips (or cascades through) the keys pointing at it.
+    const rebuild = Array.isArray(m.foreignKeyCheck);
+    if (rebuild) db.exec('PRAGMA foreign_keys = OFF;');
     db.exec('BEGIN IMMEDIATE');
     try {
       db.exec(m.sql);
+      for (const table of rebuild ? m.foreignKeyCheck : []) {
+        const broken = db.prepare(`PRAGMA foreign_key_check(${table})`).all();
+        if (broken.length) throw new Error(`${broken.length} row(s) of ${table} lost their foreign key (first: ${JSON.stringify(broken[0])})`);
+      }
       db.prepare('INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)').run(m.version, m.name, nowIso());
       db.exec('COMMIT');
     } catch (err) {
       db.exec('ROLLBACK');
       throw new Error(`Migration ${m.version} (${m.name}) failed: ${err.message}`);
+    } finally {
+      if (rebuild) db.exec('PRAGMA foreign_keys = ON;');
     }
   }
 }

@@ -310,7 +310,7 @@ test('GET and PUT /api/content/:id/keyword-dm take an image post id (and say "no
     assert.equal(view.posts[0].remote_id, '17900000000000005');
     assert.equal(typeof view.canSend, 'boolean');
 
-    await assert.rejects(() => routes['GET:/api/content/:id/keyword-dm']({}, captureRes().res, { id: 'ip_missing' }), (err) => err.status === 404);
+    await assert.rejects(async () => routes['GET:/api/content/:id/keyword-dm']({}, captureRes().res, { id: 'ip_missing' }), (err) => err.status === 404);
   } finally {
     db.close();
   }
