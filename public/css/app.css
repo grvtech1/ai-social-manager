@@ -680,6 +680,14 @@ label.field.check > span .help { margin-top: 2px; }
 .grid > label.field.check { align-self: start; margin-top: 22px; }
 .grid > .span-all { grid-column: 1 / -1; }
 .idea-card { border: 2px solid var(--grid); border-radius: var(--radius); padding: 10px 12px; margin-bottom: 10px; }
+/* AI muqabla (public/js/views/ai-compare.js): two blind results side by side, the picked one marked. */
+.compare-providers { list-style: none; padding: 0; margin: 0 0 8px; display: grid; gap: 6px; }
+.compare-card { border: 2px solid var(--grid); margin: 0; }
+.compare-card.picked { border-color: var(--accent); background: var(--accent-bg); }
+.compare-who { font-weight: 400; font-size: .9em; color: var(--muted); }
+.compare-facts { margin: 4px 0 8px; padding-left: 18px; }
+.compare-line { margin: 4px 0; }
+.compare-off { margin: 8px 0; }
 
 /* ---------- 12. Tabs ---------- */
 /* One row that scrolls sideways on a phone (no tabs wrapping into three rows); the line under the

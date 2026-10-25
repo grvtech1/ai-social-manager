@@ -12,6 +12,7 @@ import { openFeedback } from './feedback-box.js';
 import { openAiClips } from './ai-clips.js';
 import { nearbyVideos, SPACING_HOURS, zonedMs } from '../publish-spacing.js';
 import { screenPanel } from './screen-panel.js';
+import { openAiCompare } from './ai-compare.js';
 
 const LOCKED_UI = new Set(['approved', 'scheduled', 'uploading', 'published']);
 // The side of a prayog a script was given (src/learning/experiments-live.js), in his words.
@@ -108,6 +109,7 @@ export async function render(el, [selectedId]) {
             ${approved && mode !== 'export_only' && d.next?.action !== 'publish' ? html`<button class="btn" data-act="publish">Publish…</button>` : ''}
             ${approved && d.next?.action !== 'manual' ? html`<button class="btn" data-act="manual">Record manual post</button>` : ''}
             ${pkg ? html`<button class="btn" data-act="regen">Regenerate…</button>` : ''}
+            ${!['uploading', 'published', 'cancelled'].includes(item.state) ? html`<button class="btn" data-act="compare" title="Ek hi script Gemini aur OpenRouter dono se, naam chhupa ke: jo behtar lage woh chuno">AI muqabla…</button>` : ''}
             ${['review_required', 'rendered', 'scripted', 'approved', 'scheduled'].includes(item.state) ? html`<button class="btn" data-act="reject">Reject</button>` : ''}
             <button class="btn" data-act="reschedule">Reschedule</button>
             ${pkg && !LOCKED_UI.has(item.state) ? html`<button class="btn" data-act="record">Record voice / camera</button><button class="btn" data-act="prompter" title="One line at a time at the top of the screen, right under your camera">Teleprompter</button>` : ''}
@@ -147,6 +149,7 @@ export async function render(el, [selectedId]) {
       approve: () => openApprove(d),
       edit: () => openEditor(d, refresh),
       regen: () => openRegen(item, refresh),
+      compare: (b) => act(b, () => openAiCompare({ task: 'script', contentId: item.id, onPicked: () => refresh() })),
       reject: () => openReject(item, refresh),
       feedback: () => openFeedback(item),
       reschedule: () => openReschedule(item, refresh),

@@ -1,0 +1,83 @@
+// The "AI muqabla" window and scoreboard (public/js/views/ai-compare.js): only the HTML they draw is checked, no browser.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+// UI helpers only read the CSRF meta tag at import.
+const oldDocument = globalThis.document;
+globalThis.document = { querySelector: () => null };
+const { planHtml, resultCardHtml, runHtml, scoreboardHtml } = await import('../public/js/views/ai-compare.js');
+if (oldDocument === undefined) delete globalThis.document;
+else globalThis.document = oldDocument;
+
+const preview = { title: 'PHP ke do chhed', hook: 'Aapki site khatre mein?', hooks: ['Aapki site khatre mein?', 'Do chhed, ek update', 'PHP wale suno'], lines: ['Line one.', 'Line two.'], cover: 'PHP alert' };
+const blind = {
+  id: 'cmp_1', task: 'script', status: 'ready', verdict: null, pickedLabel: null, skipped: [],
+  entries: [
+    { label: 'A', outcome: 'ok', jsonStatus: 'clean', ms: 12_300, findings: 2, factProblems: 1, checks: ['x → y', 'p → q'], preview, error: null },
+    { label: 'B', outcome: 'failed', jsonStatus: null, ms: 150_000, findings: null, factProblems: null, checks: [], preview: null, error: 'busy (HTTP 503)' },
+  ],
+};
+
+test('blind results: letters only, the facts next to each (JSON, time, checks, fact pack), a pick button per usable result', () => {
+  const out = String(runHtml(blind));
+  assert.match(out, /Naam chhupe hain/);
+  assert.match(out, /JSON: pehli baar sahi/);
+  assert.match(out, /Time: 12 s/);
+  assert.match(out, /Checks: 2 findings/);
+  assert.match(out, /fact pack se bahar: 1/);
+  assert.match(out, /Fail: busy \(HTTP 503\)/);
+  assert.match(out, /data-pick="A"/);
+  assert.doesNotMatch(out, /data-pick="B"/, 'a failed result cannot be picked');
+  assert.match(out, /data-pick="none"/);
+  assert.match(out, /Koi achha nahi/);
+  assert.doesNotMatch(out, /Gemini|OpenRouter/);
+});
+
+test('his pick is a click only: the window has no place to type', () => {
+  const out = String(runHtml(blind));
+  assert.doesNotMatch(out, /<textarea|<input/);
+  const src = readFileSync(new URL('../public/js/views/ai-compare.js', import.meta.url), 'utf8');
+  assert.match(src, /\{ label: b\.dataset\.pick \}/, 'the pick request carries the label only');
+});
+
+test('after the pick: each result shows its AI and model, the pick is marked, no more pick buttons', () => {
+  const decided = { ...blind, status: 'decided', verdict: 'picked', pickedLabel: 'A', entries: [
+    { ...blind.entries[0], provider: 'openrouter', model: 'nvidia/nemotron-3-ultra-550b-a55b:free', providerLabel: 'OpenRouter' },
+    { ...blind.entries[1], provider: 'gemini', model: 'gemini-3.8-flash', providerLabel: 'Gemini' },
+  ] };
+  const out = String(runHtml(decided));
+  assert.match(out, /= OpenRouter · <code>nvidia\/nemotron-3-ultra-550b-a55b:free<\/code>/);
+  assert.match(out, /= Gemini · <code>gemini-3\.8-flash<\/code>/);
+  assert.match(out, /aapki pasand/);
+  assert.doesNotMatch(out, /data-pick=/);
+  assert.match(out, /data-again/);
+});
+
+test('a busy result says so and is not a failure', () => {
+  const out = String(resultCardHtml({ label: 'B', outcome: 'busy', ms: 1, checks: [] }));
+  assert.match(out, /busy \/ abhi band/);
+  assert.doesNotMatch(out, /Fail:/);
+});
+
+test('the plan: who takes part, "key nahi hai" for a missing key, the call count and $0; a refused plan says why', () => {
+  const plan = {
+    canRun: false, calls: 1, why: 'Muqable ke liye kam se kam 2 free AI chahiye — OpenRouter: key nahi hai', summary: '1 muqabla = 1 AI calls (Gemini 1), sab free: $0.',
+    providers: [{ id: 'gemini', name: 'Gemini', model: 'gemini-3.8-flash', eligible: true }, { id: 'openrouter', name: 'OpenRouter', model: 'x:free', eligible: false, why: 'key nahi hai' }],
+  };
+  const out = String(planHtml(plan));
+  assert.match(out, /key nahi hai/);
+  assert.match(out, /\$0/);
+  assert.match(out, /kam se kam 2/);
+});
+
+test('the scoreboard: the recommendation and a row per AI', () => {
+  const board = { minForAdvice: 3, tasks: [{ task: 'script', label: 'Script', compares: 3, recommendation: 'Script ke liye abhi OpenRouter 2/3 jeeta.', providers: [
+    { provider: 'openrouter', label: 'OpenRouter', wins: 2, losses: 0, none: 1, busy: 0, failures: 1, failRate: 0.25, avgMs: 26_667, avgFindings: 0.7, compares: 3, dailyCalls: 1, dailyFailures: 1 },
+  ] }, { task: 'ideas', label: 'Ideas', compares: 0, recommendation: 'Ideas: abhi data kam hai (0/3 muqable).', providers: [] }] };
+  const out = String(scoreboardHtml(board));
+  assert.match(out, /Script ke liye abhi OpenRouter 2\/3 jeeta\./);
+  assert.match(out, /abhi data kam hai/);
+  assert.match(out, /25% \(1\/4\)/);
+  assert.match(out, /27 s/);
+});

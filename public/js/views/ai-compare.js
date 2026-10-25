@@ -1,0 +1,136 @@
+// "AI muqabla": the same task to both free AIs (Gemini, OpenRouter), the results side by side with the AI's name hidden
+// (A / B) until he clicks the best one or "Koi achha nahi". Opened from Studio → More tools (a video's script) and Ideas →
+// Idea inbox (one idea draft); the scoreboard sits in Setup → AI. His pick is a click only: nothing typed is sent.
+// Server: src/web/api-ai-compare.js. The *Html functions are pure (tests render them without a browser).
+import { api, act, html, mount, modal, showError } from '../lib.js';
+
+const POLL_MS = 3000;
+const TASK_TEXT = Object.freeze({ script: 'is video ka script (hooks, title bhi)', ideas: 'ek naya idea draft' });
+const JSON_TEXT = Object.freeze({ clean: 'JSON: pehli baar sahi', repaired: 'JSON: repair ke baad sahi', failed: 'JSON: nahi bana' });
+
+const secs = (ms) => (Number.isFinite(ms) ? `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0)} s` : '—');
+
+/** Before it runs: who takes part (and why not), the calls, $0. */
+export function planHtml(plan) {
+  return html`<ul class="compare-providers">${plan.providers.map((p) => html`<li>${p.eligible ? html`<span class="badge good">shamil</span>` : html`<span class="badge">nahi</span>`}
+    <strong>${p.name}</strong> <code>${p.model}</code>${p.eligible ? '' : html` <span class="muted small">— ${p.why}</span>`}</li>`)}</ul>
+    <p class="small">${plan.summary}</p>
+    ${plan.canRun ? '' : html`<div class="alert warn small"><span>${plan.why}</span></div>`}`;
+}
+
+/** The facts next to one result: JSON, time, the app's own checks (and "fact pack se bahar" for a news script). */
+function factsHtml(e) {
+  if (e.outcome === 'busy') return html`<li>busy / abhi band (gina nahi jaata)</li>`;
+  if (e.outcome !== 'ok') return html`<li>Fail: ${e.error ?? 'kuch nahi bana'}</li><li>Time: ${secs(e.ms)}</li>`;
+  return html`<li>${JSON_TEXT[e.jsonStatus] ?? 'JSON: —'}</li><li>Time: ${secs(e.ms)}</li>
+    <li>Checks: ${e.findings ?? 0} finding${e.findings === 1 ? '' : 's'}${Number.isFinite(e.factProblems) ? html` · fact pack se bahar: ${e.factProblems}` : ''}</li>`;
+}
+
+/** One result card: blind (just its letter) until the verdict; then its AI and model. */
+export function resultCardHtml(e, { decided = false, picked = false } = {}) {
+  const p = e.outcome === 'ok' ? e.preview : null;
+  return html`<div class="card compare-card${picked ? ' picked' : ''}">
+    <div class="spread"><h3>${e.label}${decided && e.providerLabel ? html` <span class="compare-who">= ${e.providerLabel} · <code>${e.model ?? ''}</code></span>` : ''}</h3>${picked ? html`<span class="badge good">aapki pasand</span>` : ''}</div>
+    <ul class="compare-facts small">${factsHtml(e)}</ul>
+    ${p ? html`<p><strong>${p.title}</strong></p>
+      <p class="small">Hook: “${p.hook}”</p>
+      ${p.question ? html`<p class="small">${p.question} → <em>${p.takeaway ?? ''}</em></p>` : ''}
+      <details><summary class="small">Teeno hooks aur saari lines</summary>
+        <ol class="small">${(p.hooks ?? []).map((h) => html`<li>${h}</li>`)}</ol>
+        ${(p.lines ?? []).map((l) => html`<p class="small compare-line">${l}</p>`)}
+        ${p.cover ? html`<p class="help">Cover: ${p.cover}</p>` : ''}</details>
+      ${e.checks?.length ? html`<details><summary class="small">Checks ki list (${e.checks.length})</summary><ul class="small">${e.checks.map((c) => html`<li>${c}</li>`)}</ul></details>` : ''}
+      ${decided ? '' : html`<button class="btn primary" type="button" data-pick="${e.label}">${e.label} sabse achha</button>`}` : ''}
+  </div>`;
+}
+
+/** A run: still writing, failed, his choice to make (blind), or decided (names shown). */
+export function runHtml(view) {
+  if (view.status === 'queued' || view.status === 'running') {
+    return html`<div class="alert info"><span class="row"><span class="spin" aria-hidden="true"></span><span>Muqabla chal raha hai: dono AI likh rahe hain (1–3 min). Yeh window band karoge to bhi chalta rahega.</span></span></div>`;
+  }
+  if (view.status === 'failed') return html`<div class="alert danger"><span>Muqabla fail hua: ${view.error ?? ''}</span></div>`;
+  const decided = view.status === 'decided';
+  const anyOk = view.entries.some((e) => e.outcome === 'ok');
+  return html`<p class="small">${decided
+    ? (view.verdict === 'none' ? 'Faisla: koi achha nahi (kuch nahi badla). Ab naam dikh rahe hain.' : `Faisla: ${view.pickedLabel} chuna. Ab naam dikh rahe hain.`)
+    : 'Naam chhupe hain (A / B): result dekho, brand nahi. Chunte hi naam dikh jaayenge.'}</p>
+    ${view.skipped?.length ? html`<p class="help">Is baar nahi: ${view.skipped.map((s) => `${s.name} (${s.why})`).join(', ')}</p>` : ''}
+    <div class="grid g2 compare-grid">${view.entries.map((e) => resultCardHtml(e, { decided, picked: decided && view.pickedLabel === e.label }))}</div>
+    ${decided ? html`<div class="row"><button class="btn" type="button" data-again>Naya muqabla</button></div>`
+    : html`<div class="row"><button class="btn" type="button" data-pick="none">Koi achha nahi</button>${anyOk ? '' : html`<span class="muted small">Dono fail hue: "Koi achha nahi" dabao, phir baad mein naya muqabla.</span>`}</div>`}`;
+}
+
+const pickedToast = (task, out) => {
+  if (out.view.verdict === 'none') return 'Theek hai: kuch nahi badla. Scoreboard mein gina gaya.';
+  if (task === 'ideas') return 'Idea inbox mein draft aa gaya: wahan Approve karo.';
+  return `Naya version v${out.versionNo} bana${out.waitingFor ? ` (render: ${out.waitingFor} ke baad)` : ', render shuru'}.`;
+};
+
+/** The compare window for `task` ('script' with its contentId, or 'ideas'). onPicked runs after his pick. */
+export async function openAiCompare({ task, contentId = null, onPicked = null }) {
+  const q = new URLSearchParams({ task, ...(contentId ? { contentId } : {}) });
+  const [plan, runs] = await Promise.all([api('GET', `/api/ai/compare/plan?${q}`), api('GET', `/api/ai/compare/runs?${q}`)]);
+  const open = runs.find((r) => ['queued', 'running', 'ready'].includes(r.status));
+  let timer = null;
+  modal('AI muqabla: kaunsa AI behtar likhta hai?', html`<p class="small">Ek hi prompt se ${TASK_TEXT[task] ?? task} dono free AI likhte hain. Aap result dekh kar chuno; JSON, time aur app ke checks har result ke saath. Aapka chuna hua normal raste jaata hai, baaki reference ke liye rakhe rehte hain.</p><div data-slot></div>`.toString(), {
+    wide: true,
+    onClose: () => clearTimeout(timer),
+    onMount: (body) => {
+      const slot = body.querySelector('[data-slot]');
+      const showPlan = async (fresh = plan) => {
+        mount(slot, html`${planHtml(fresh)}<div class="row"><button class="btn primary" type="button" data-start ${fresh.canRun ? '' : 'disabled'}>Muqabla shuru karo (${fresh.calls} calls, $0)</button></div>`);
+        slot.querySelector('[data-start]').onclick = (e) => act(e.target, async () => {
+          const r = await api('POST', '/api/ai/compare', { task, contentId });
+          await showRun(r.runId);
+        });
+      };
+      const paint = (view) => {
+        mount(slot, runHtml(view));
+        slot.querySelector('[data-again]')?.addEventListener('click', (e) => act(e.target, async () => showPlan(await api('GET', `/api/ai/compare/plan?${q}`))));
+        slot.querySelectorAll('[data-pick]').forEach((b) => {
+          b.onclick = () => act(b, async () => {
+            // A click only: the label is the whole request.
+            const out = await api('POST', `/api/ai/compare/${encodeURIComponent(view.id)}/pick`, { label: b.dataset.pick });
+            paint(out.view);
+            onPicked?.(out);
+            return out;
+          }, (out) => pickedToast(task, out));
+        });
+      };
+      const showRun = async (runId) => {
+        if (!slot.isConnected) return;
+        const view = await api('GET', `/api/ai/compare/${encodeURIComponent(runId)}`);
+        clearTimeout(timer);
+        paint(view);
+        if (view.status === 'queued' || view.status === 'running') timer = setTimeout(() => showRun(runId).catch(showError), POLL_MS);
+      };
+      (open ? showRun(open.id) : showPlan()).catch(showError);
+    },
+  });
+}
+
+const failText = (p) => {
+  const tries = p.compares + p.dailyCalls;
+  if (!tries) return '—';
+  return `${Math.round((p.failRate ?? 0) * 100)}% (${p.failures}/${tries})${p.busy ? ` · busy ${p.busy}` : ''}`;
+};
+
+/** Setup → AI: per task and AI, from his picks and from daily use (a busy pick that fell back counts as its fail). */
+export function scoreboardHtml(board) {
+  return html`<div class="card compare-board"><h3>AI muqabla: scoreboard</h3>
+    <p class="small">Studio → More tools → <strong>AI muqabla</strong> (script, hooks, title) aur Ideas → Idea inbox → <strong>AI muqabla: 1 idea</strong>. Ek hi kaam dono free AI se, naam chhupa ke; aap jo chunte ho woh yahan gina jaata hai. Salah ${board.minForAdvice} muqablon ke baad.</p>
+    ${board.tasks.map((t) => html`<h4>${t.label}</h4><p class="small"><strong>${t.recommendation}</strong></p>
+      ${t.providers.length ? html`<div class="table-wrap"><table><thead><tr><th>AI</th><th>Jeeta</th><th>Haara</th><th>Koi achha nahi</th><th>Avg time</th><th>Fail (muqabla + roz)</th><th>Avg findings</th></tr></thead><tbody>
+        ${t.providers.map((p) => html`<tr><td>${p.label}</td><td>${p.wins}</td><td>${p.losses}</td><td>${p.none}</td><td>${secs(p.avgMs)}</td><td>${failText(p)}</td><td>${p.avgFindings ?? '—'}</td></tr>`)}
+      </tbody></table></div>` : ''}`)}
+  </div>`;
+}
+
+export async function scoreboardCard() {
+  try {
+    return scoreboardHtml(await api('GET', '/api/ai/compare/scoreboard'));
+  } catch (err) {
+    return html`<div class="card"><p class="small muted">AI muqabla scoreboard abhi nahi khula: ${err.message}</p></div>`;
+  }
+}

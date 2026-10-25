@@ -1,5 +1,6 @@
 // Research → Idea inbox and Competitor watch tabs.
 import { api, act, html, mount, badge, fmtDate, modal, num } from '../lib.js';
+import { openAiCompare } from './ai-compare.js';
 
 export async function inboxView(body) {
   const d = await api('GET', '/api/ideas/drafts');
@@ -7,7 +8,7 @@ export async function inboxView(body) {
     <div class="card"><div class="spread"><div><h2>Idea inbox</h2>
       <p class="small">Every Monday, when fewer than 10 unplanned ideas remain, the AI drafts new ones <strong>only from evidence the research run stored</strong>. Each factual claim must quote that evidence word for word; the quote is matched against the stored text and re-checked on the live page. Nothing reaches the calendar until you approve it.</p>
       <p class="small muted">Unplanned ideas: <strong>${d.pool}</strong> · your approved ideas: ${d.custom}</p></div>
-      <div class="row"><button class="btn primary" data-refill type="button">Draft ideas now</button><button class="btn" data-manual type="button">Add an idea (JSON)</button></div></div></div>
+      <div class="row"><button class="btn primary" data-refill type="button">Draft ideas now</button><button class="btn" data-manual type="button">Add an idea (JSON)</button><button class="btn" data-compare type="button" title="Ek idea Gemini aur OpenRouter dono se, naam chhupa ke: jo behtar lage woh inbox mein">AI muqabla: 1 idea</button></div></div></div>
     ${d.drafts.length ? d.drafts.map((x) => html`<div class="card idea-card">
       <div class="spread"><div><strong>${x.idea.title}</strong> ${badge(x.status === 'pending' ? 'pass' : 'warn', x.status === 'pending' ? 'verified' : 'needs fixing')} <span class="badge">${x.idea.series}</span> <span class="muted small">${fmtDate(x.created_at)}</span></div>
         <div class="row">${x.status === 'pending' ? html`<button class="btn sm primary" data-approve="${x.id}" type="button">Approve</button>` : ''}<button class="btn sm" data-edit="${x.id}" type="button">Edit &amp; re-check</button><button class="btn sm ghost" data-reject="${x.id}" type="button">Reject</button></div></div>
@@ -19,6 +20,7 @@ export async function inboxView(body) {
   const redraw = () => inboxView(body);
   body.querySelector('[data-refill]').onclick = (e) => act(e.target, () => api('POST', '/api/ideas/refill'), 'Drafting in the background — refresh this tab in a minute.');
   body.querySelector('[data-manual]').onclick = () => ideaEditor(null, null, redraw);
+  body.querySelector('[data-compare]').onclick = (e) => act(e.target, () => openAiCompare({ task: 'ideas', onPicked: () => redraw() }));
   body.querySelectorAll('[data-approve]').forEach((b) => {
     b.onclick = () => act(b, async () => {
       await api('POST', `/api/ideas/drafts/${b.dataset.approve}/approve`);

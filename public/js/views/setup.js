@@ -2,7 +2,8 @@ import { api, act, html, mount, field, tabs, readForm, badge, fmtDate, toast } f
 import { renderPhone } from './phone-setup.js';
 import { mountAiChooser } from './ai-chooser.js';
 import { parseAlwaysBlur } from './screen-panel-text.js';
-import { AI_PROVIDER_FIELDS } from './ai-provider-fields.js';
+import { AGENTROUTER_OFF, AI_PROVIDER_FIELDS } from './ai-provider-fields.js';
+import { scoreboardCard } from './ai-compare.js';
 
 const get = (obj, path) => path.split('.').reduce((o, k) => o?.[k], obj);
 
@@ -317,6 +318,8 @@ export async function render(el, _rest, params = {}) {
       if (fresh.ai.freeFallbacks && !has('gemini_api_key') && !has('openrouter_api_key') && !has('github_models_token')) {
         extra = html`<div class="card settings-warn"><p><strong>Free fallbacks is on but no key is stored.</strong> Secrets tab mein jao aur <strong>Gemini API key</strong> ya <strong>OpenRouter key</strong> daalo — tab hi free fallback kaam karega.</p></div>`;
       }
+      // AgentRouter stays a muted line: off for the app (its terms forbid content work). Then the AI muqabla scoreboard.
+      extra = html`${extra}<p class="muted small compare-off">${AGENTROUTER_OFF}</p>${await scoreboardCard()}`;
     }
     mount(target, html`${key === 'ai' ? html`<div id="ai-chooser-slot"></div>` : ''}<form id="settings-form" class="card"><div class="grid g2">${controlsFor(fresh, SECTIONS[key])}</div><button class="btn primary" type="submit">Save</button></form>${extra}`);
     target.querySelectorAll('.colour-field input').forEach((input) => {
