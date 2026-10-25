@@ -132,3 +132,19 @@ test('script findings reuse the app\'s checks; a news script also counts "facts 
   assert.ok(news.findings >= 2);
   assert.ok(news.checks.some((c) => /fact pack/.test(c)));
 });
+
+test('the compare job names its video, so the Studio shows it as working on that video', () => {
+  const { db, settings, item, secrets } = setup();
+  const { job } = startCompare({ db, secrets, settings, task: 'script', contentId: item.id });
+  assert.equal(job.payload.contentId, item.id);
+});
+
+test('a compare whose job died (worker stopped, job failed) shows as failed, not "chal raha hai" for ever', () => {
+  const { db, settings, item, secrets } = setup();
+  const { runId, job } = startCompare({ db, secrets, settings, task: 'script', contentId: item.id });
+  db.run("UPDATE jobs SET status = 'failed', last_error = 'Interrupted mid-run' WHERE id = ?", job.id);
+  const v = runView(db, runId);
+  assert.equal(v.status, 'failed');
+  assert.match(v.error, /Interrupted/);
+  assert.throws(() => pickCompare({ db, settings, runId, label: 'none' }), (err) => err.status === 409);
+});

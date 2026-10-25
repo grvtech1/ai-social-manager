@@ -51,10 +51,22 @@ const decodeEntry = (e) => ({
   findings: e.findings, factProblems: e.fact_problems, checks: parseJson(e.checks_json, []), output: parseJson(e.output_json, null), error: e.error,
 });
 
+/**
+ * A queued or running compare whose job has already stopped (the worker was stopped mid-run, or the job was cancelled)
+ * will never finish: it reads as failed with the job's reason, so the page does not wait for ever.
+ */
+function withJobOutcome(db, run) {
+  if (!['queued', 'running'].includes(run.status) || !run.job_id) return run;
+  const job = db.get('SELECT status, last_error FROM jobs WHERE id = ?', run.job_id);
+  if (!job || !['failed', 'cancelled'].includes(job.status)) return run;
+  return { ...run, status: 'failed', error: run.error ?? job.last_error ?? `the compare job was ${job.status}` };
+}
+
 /** The whole run, results with their AI and full output (server side only). */
 export function getRun(db, runId) {
-  const run = db.get('SELECT * FROM ai_compare_runs WHERE id = ?', runId);
-  if (!run) return null;
+  const row = db.get('SELECT * FROM ai_compare_runs WHERE id = ?', runId);
+  if (!row) return null;
+  const run = withJobOutcome(db, row);
   const entries = db.all('SELECT * FROM ai_compare_entries WHERE run_id = ? ORDER BY label', runId).map(decodeEntry);
   return { ...run, context: parseJson(run.context_json, {}), entries };
 }
@@ -99,9 +111,9 @@ export function decideRun(db, runId, { label, resultRef = null }) {
 /** The latest runs of a task (and video), newest first, for "pichla muqabla dekho". */
 export function recentRuns(db, { task, contentId = null, limit = 5 }) {
   const rows = contentId
-    ? db.all('SELECT id, task, status, verdict, created_at FROM ai_compare_runs WHERE task = ? AND content_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?', task, contentId, limit)
-    : db.all('SELECT id, task, status, verdict, created_at FROM ai_compare_runs WHERE task = ? ORDER BY created_at DESC, rowid DESC LIMIT ?', task, limit);
-  return rows.map((r) => ({ id: r.id, task: r.task, status: r.status, verdict: r.verdict, createdAt: r.created_at }));
+    ? db.all('SELECT id, task, status, verdict, job_id, error, created_at FROM ai_compare_runs WHERE task = ? AND content_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?', task, contentId, limit)
+    : db.all('SELECT id, task, status, verdict, job_id, error, created_at FROM ai_compare_runs WHERE task = ? ORDER BY created_at DESC, rowid DESC LIMIT ?', task, limit);
+  return rows.map((row) => withJobOutcome(db, row)).map((r) => ({ id: r.id, task: r.task, status: r.status, verdict: r.verdict, createdAt: r.created_at }));
 }
 
 const mean = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);

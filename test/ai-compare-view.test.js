@@ -81,3 +81,9 @@ test('the scoreboard: the recommendation and a row per AI', () => {
   assert.match(out, /25% \(1\/4\)/);
   assert.match(out, /27 s/);
 });
+
+test('a failed run offers a new compare', () => {
+  const out = String(runHtml({ id: 'cmp_2', status: 'failed', error: 'Interrupted mid-run', entries: [] }));
+  assert.match(out, /Muqabla fail hua: Interrupted mid-run/);
+  assert.match(out, /data-again/);
+});

@@ -35,7 +35,8 @@ export function startCompare({ db, secrets, settings, task, contentId = null }) 
   if (!plan.canRun) throw conflict(plan.why, 'Setup → Secrets: Gemini aur OpenRouter dono ki free key chahiye; Setup → AI: Free AI on.');
   return db.tx(() => {
     const runId = createRun(db, { task, contentId: plan.contentId, privacyClass: plan.privacyClass, context: {} });
-    const job = enqueue(db, { type: 'ai.compare', payload: { runId }, idempotencyKey: `compare:${runId}`, maxAttempts: 1 });
+    // contentId: the Studio lists a video's jobs by it ("Working: ai.compare"), and cancelling the video reaches it too.
+    const job = enqueue(db, { type: 'ai.compare', payload: { runId, ...(plan.contentId ? { contentId: plan.contentId } : {}) }, idempotencyKey: `compare:${runId}`, maxAttempts: 1 });
     setRunJob(db, runId, job.id);
     return { runId, job, plan };
   });

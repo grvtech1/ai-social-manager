@@ -49,7 +49,7 @@ export function runHtml(view) {
   if (view.status === 'queued' || view.status === 'running') {
     return html`<div class="alert info"><span class="row"><span class="spin" aria-hidden="true"></span><span>Muqabla chal raha hai: dono AI likh rahe hain (1–3 min). Yeh window band karoge to bhi chalta rahega.</span></span></div>`;
   }
-  if (view.status === 'failed') return html`<div class="alert danger"><span>Muqabla fail hua: ${view.error ?? ''}</span></div>`;
+  if (view.status === 'failed') return html`<div class="alert danger"><span>Muqabla fail hua: ${view.error ?? ''}</span></div><div class="row"><button class="btn" type="button" data-again>Naya muqabla</button></div>`;
   const decided = view.status === 'decided';
   const anyOk = view.entries.some((e) => e.outcome === 'ok');
   return html`<p class="small">${decided
