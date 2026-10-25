@@ -21,8 +21,23 @@ function indiaBadge(t) {
 function categoryBadge(t) {
   const cat = t.demand?.contentCategory ?? t.breakdown?.contentCategory?.value;
   if (!cat || cat === 'off_scope') return html``;
-  const label = { ai_tool: 'AI tool', tech_gadget: 'Gadget', ai_tech_news: 'AI news', workaround: 'How-to' }[cat] ?? cat;
+  const label = { ai_tool: 'AI tool', tech_gadget: 'Gadget', ai_tech_news: 'AI news', workaround: 'How-to', security_incident: '🔒 Security' }[cat] ?? cat;
   return html`<span class="badge topic-cat">${label}</span>`;
+}
+
+// Cluster badge: shows "4 outlets · HN 1,200 pts · AI angle" when story is big enough.
+function clusterBadge(t) {
+  const cluster = t.demand?.cluster;
+  if (!cluster) return html``;
+  const publishers = Array.isArray(cluster.publishers) ? cluster.publishers.length : 0;
+  const hnPoints = Number(cluster.hnPoints ?? 0);
+  if (publishers < 2 && hnPoints < 500) return html``;
+  const parts = [];
+  if (publishers >= 2) parts.push(`${publishers} outlets`);
+  if (hnPoints >= 500) parts.push(`HN ${hnPoints.toLocaleString('en-IN')} pts`);
+  if (/\b(ai|chatgpt|gemini|claude|llm|gpt|openai|anthropic|deepseek|model)\b/i.test(t.title ?? '')) parts.push('AI angle');
+  const label = parts.join(' · ');
+  return label ? html`<span class="badge info cluster-badge" title="Badi khabar signal: ${label}">🔔 ${label}</span>` : html``;
 }
 
 /**
@@ -222,6 +237,35 @@ async function reloadTopics(el) {
     grid.querySelectorAll('[data-dismiss]').forEach((b) => {
       b.onclick = () => dismissWithReason(b.dataset.dismiss, () => reloadTopics(el));
     });
+    // Fact pack panel: load on first expand (one request per open).
+    grid.querySelectorAll('.ideas-factpack-details').forEach((det) => {
+      det.addEventListener('toggle', function onToggle() {
+        if (!this.open) return;
+        this.removeEventListener('toggle', onToggle); // load once
+        const body = this.querySelector('.ideas-factpack-body');
+        const topicId = body?.dataset.factpackId;
+        if (!topicId || !body) return;
+        api('GET', `/api/topics/${topicId}/factpack`).then((pack) => {
+          const lines = [];
+          if (pack.numberDisagreements?.length) {
+            for (const d of pack.numberDisagreements) lines.push(html`<p class="alert warn small">⚠ ${d.context}: ${d.values.join(' vs ')} — ${d.useInstead}</p>`);
+          }
+          if (pack.doNotUse?.length) {
+            for (const d of pack.doNotUse) lines.push(html`<p class="small muted">🚫 ${d.url} — ${d.reason}</p>`);
+          }
+          if (pack.sources?.length) {
+            lines.push(html`<p class="small"><strong>Sources checked:</strong> ${pack.sources.map((s) => `${s.publisher} (${s.date ? s.date.slice(0, 10) : 'undated'})`).join(', ')}</p>`);
+          }
+          if (pack.facts?.length) {
+            const confirmed = pack.facts.filter((f) => !f.singleSource);
+            const single = pack.facts.filter((f) => f.singleSource);
+            if (confirmed.length) lines.push(html`<p class="small"><strong>${confirmed.length} multi-source facts</strong> (independently verified)</p>`);
+            if (single.length) lines.push(html`<p class="small muted">${single.length} single-source fact(s) — double-check before using</p>`);
+          }
+          mount(body, lines.length ? html`<div>${lines}</div>` : html`<p class="muted small">Evidence URLs load nahi hui (paywalled ya offline).</p>`);
+        }).catch((err) => mount(body, html`<p class="alert danger small">${err.message}</p>`));
+      });
+    });
   } else {
     mount(grid, html`<div class="empty">Is hafte koi naya topic nahi. Research chalao ya koi idea dalo.</div>`);
   }
@@ -243,14 +287,20 @@ function renderPickCard(t) {
   const chips = whyChips(t);
   const why = t.idea?.takeaway ?? (chips.length ? '' : whyLine(t));
   const srcs = sourcesLine(t);
+  const cluster = clusterBadge(t);
   return html`
     <div class="ideas-pick-card">
       <div class="ideas-pick-top">
         <strong class="ideas-pick-title">${t.title}</strong>
         ${chips.length ? html`<div class="ideas-pick-chips">${chips.map((c) => html`<span class="ideas-pick-chip${c.hot ? ' hot' : ''}">${c.text}</span>`)}</div>` : ''}
+        ${cluster}
         ${why ? html`<p class="ideas-pick-why">${why}</p>` : ''}
         ${srcs ? html`<p class="ideas-pick-sources">${srcs}</p>` : ''}
       </div>
+      <details class="ideas-factpack-details">
+        <summary class="small ideas-factpack-summary">Fact check karo (sources check)</summary>
+        <div class="ideas-factpack-body" data-factpack-id="${t.id}"><p class="muted small">Load ho raha hai…</p></div>
+      </details>
       <div class="ideas-pick-actions">
         <button class="btn primary" type="button" data-produce="${t.id}">Video banao →</button>
         <button class="btn ghost" type="button" data-dismiss="${t.id}">Hatao</button>
@@ -261,7 +311,7 @@ function renderPickCard(t) {
 function renderTopicRow(t) {
   return html`<div class="card">
     <div class="spread">
-      <div><strong>${t.title}</strong><div class="row small">${badge(t.label)} <span class="badge">${t.pillar}</span> <span class="badge">${t.kind === 'evergreen' ? 'evergreen' : 'time-sensitive'}</span>${categoryBadge(t)} ${indiaBadge(t)} <span class="muted">${t.origin.replace(/_/g, ' ')}${t.expires_at ? ` · expires ${fmtDate(t.expires_at, false)}` : ''}</span></div></div>
+      <div><strong>${t.title}</strong><div class="row small">${badge(t.label)} <span class="badge">${t.pillar}</span> <span class="badge">${t.kind === 'evergreen' ? 'evergreen' : 'time-sensitive'}</span>${categoryBadge(t)} ${indiaBadge(t)} ${clusterBadge(t)} <span class="muted">${t.origin.replace(/_/g, ' ')}${t.expires_at ? ` · expires ${fmtDate(t.expires_at, false)}` : ''}</span></div></div>
       <div class="row"><span class="badge info">score ${t.score.toFixed(2)}</span><button class="btn sm primary" data-produce="${t.id}">Produce</button><button class="btn sm ghost" data-dismiss="${t.id}">Dismiss</button></div></div>
     ${t.idea ? html`<p class="small">${t.idea.question} → <em>${t.idea.takeaway}</em></p>` : ''}
     ${t.evidence.length ? html`<table><tbody>${t.evidence.map((e) => html`<tr><td class="nowrap small">${e.publisher}<div class="muted">${e.trust_tier}${e.is_vendor ? ' · company' : ''}</div></td><td><a href="${e.url}" target="_blank" rel="noopener noreferrer">${e.title}</a><div class="row small">${e.claims.slice(0, 2).map((c) => badge(CLAIM_TONE[c.type] ?? '', c.type.replace(/_/g, ' ')))} <span class="muted">confidence ${e.confidence} · ${e.published_at ? fmtDate(e.published_at) : 'undated'}</span> ${e.status !== 'active' ? badge(e.status) : ''}</div></td></tr>`)}</tbody></table>` : ''}
