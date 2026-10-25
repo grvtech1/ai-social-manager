@@ -10,6 +10,7 @@ import { cancelJob, jobEvents, getJob, listJobs, retryJob, enqueue, resumePaused
 import { loadPricing, spendSummary } from '../core/costs.js';
 import { deleteBackup, lastBackupOutcome, listBackups, stageRestore, verifyBackup, validateCopyToDir } from '../ops/backup.js';
 import { connectionHealth } from '../ops/health.js';
+import { jobPulse } from '../ops/pulse.js';
 import { stageVaultRestore, vaultStatus, verifyVaultSnapshot } from '../ops/vault.js';
 import { KOKORO_VOICES, kokoroModelReady, listSapiVoices, previewKokoro } from '../media/tts.js';
 import { ffmpegVersion } from '../media/ffmpeg.js';
@@ -203,6 +204,7 @@ export function registerCore(router, ctx) {
     setTimeout(() => ctx.shutdown('api'), 100);
   });
   router.get('/api/ops/health', (req, res) => ok(res, { sources: connectionHealth(db, secrets, getSettings()) }));
+  router.get('/api/ops/pulse', (req, res) => ok(res, jobPulse(db)));
 
   router.get('/api/logs', (req, res, p, url) => {
     const date = url.searchParams.get('date') ?? new Date().toISOString().slice(0, 10);

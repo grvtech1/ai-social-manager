@@ -225,6 +225,28 @@ export async function render(el) {
       const logs = await api('GET', '/api/logs');
       mount(body, html`<p class="small muted">Today's structured log (newest first, secrets redacted). Files: data/logs/app-YYYY-MM-DD.jsonl</p><table><tbody>${logs.map((l) => html`<tr><td class="small nowrap">${fmtDate(l.ts)}</td><td>${badge(l.level === 'error' ? 'fail' : l.level === 'warn' ? 'warn' : '', l.level)}</td><td class="small">${l.msg}${l.data ? html`<div class="help">${JSON.stringify(l.data).slice(0, 300)}</div>` : ''}</td></tr>`)}</tbody></table>`);
     },
+    async pulse() {
+      const d = await api('GET', '/api/ops/pulse');
+      const pct = (t) => t.total ? `${Math.round((t.failed / t.total) * 100)}%` : '—';
+      const flag = (t) => t.total >= 5 && t.failed / t.total >= 0.30;
+      mount(body, html`
+        <div class="card">
+          <h2>Ops Pulse — last 24 h</h2>
+          ${d.types24h.length ? html`<table><thead><tr><th>Job type</th><th class="num">Total</th><th class="num">OK</th><th class="num">Failed</th><th class="num">Fail %</th></tr></thead><tbody>
+            ${d.types24h.map((t) => html`<tr class="${flag(t) ? 'row-warn' : ''}"><td>${t.type}</td><td class="num">${t.total}</td><td class="num">${t.succeeded}</td><td class="num">${t.failed}</td><td class="num">${pct(t)}</td></tr>`)}
+          </tbody></table>` : html`<p class="muted small">No completed jobs in the last 24 h.</p>`}
+          ${d.errorGroups.length ? html`<h3>Error fingerprints (24 h)</h3>
+            <table><thead><tr><th>Type</th><th>Error</th><th class="num">Count</th></tr></thead><tbody>
+              ${d.errorGroups.map((g) => html`<tr><td>${g.type}</td><td class="small">${g.last_error ?? '(no message)'}</td><td class="num">${g.count}</td></tr>`)}
+            </tbody></table>` : ''}
+        </div>
+        <div class="card">
+          <h2>Last 7 days</h2>
+          ${d.types7d.length ? html`<table><thead><tr><th>Job type</th><th class="num">Total</th><th class="num">OK</th><th class="num">Failed</th><th class="num">Fail %</th></tr></thead><tbody>
+            ${d.types7d.map((t) => html`<tr><td>${t.type}</td><td class="num">${t.total}</td><td class="num">${t.succeeded}</td><td class="num">${t.failed}</td><td class="num">${pct(t)}</td></tr>`)}
+          </tbody></table>` : html`<p class="muted small">No completed jobs in the last 7 days.</p>`}
+        </div>`);
+    },
     async doctor() {
       const d = await api('GET', '/api/ops/health');
       const ICON = { green: '🟢', amber: '🟡', red: '🔴' };
@@ -242,5 +264,5 @@ export async function render(el) {
       body.querySelector('[data-refresh]').onclick = () => views.doctor();
     },
   };
-  tabs(el.querySelector('#o-tabs'), [['controls', 'Controls & backups'], ['jobs', 'Jobs'], ['costs', 'Costs'], ['dataflows', 'Data flows'], ['assets', 'Assets & rights'], ['logs', 'Logs'], ['doctor', 'Connection Doctor']], (k) => views[k]().catch((e) => mount(body, html`<div class="alert danger">${e.message}</div>`)));
+  tabs(el.querySelector('#o-tabs'), [['controls', 'Controls & backups'], ['jobs', 'Jobs'], ['costs', 'Costs'], ['dataflows', 'Data flows'], ['assets', 'Assets & rights'], ['logs', 'Logs'], ['pulse', 'Ops Pulse'], ['doctor', 'Connection Doctor']], (k) => views[k]().catch((e) => mount(body, html`<div class="alert danger">${e.message}</div>`)));
 }
