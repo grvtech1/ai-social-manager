@@ -10,6 +10,8 @@ import { checkScriptQuality } from '../qc/script-quality.js';
 import { createSource, deleteSource, listSources, updateSource } from '../research/sources.js';
 import { addEvidenceFromUrl, getEvidence, listEvidence, setEvidenceStatus } from '../research/evidence.js';
 import { rescoreTopic, dismissTopic } from '../research/collector.js';
+import { buildFactPack } from '../research/fact-pack.js';
+import { safeFetch } from '../research/fetch.js';
 import { getIdea } from '../research/ideas.js';
 import { generateCalendar, listCalendar, updateSlot } from '../planning/calendar.js';
 import { produceFromSlot, produceFromTopic, regenerate } from '../content/produce.js';
@@ -196,6 +198,19 @@ export function registerContent(router, ctx) {
     ok(res, { dismissed: id });
   });
   router.post('/api/topics/:id/produce', (req, res, { id }) => ok(res, produceFromTopic(db, getSettings(), id), 201));
+
+  // Fact pack: fetch all evidence URLs, extract quote-level facts, flag single-source claims
+  // and number disagreements. Shows before scripting so the creator can review sources.
+  router.get('/api/topics/:id/factpack', async (req, res, { id }) => {
+    const t = db.get('SELECT id, title, evidence_ids_json FROM topics WHERE id = ?', id);
+    if (!t) throw notFound('Topic');
+    const evidenceIds = parseJson(t.evidence_ids_json, []).slice(0, 12);
+    const evidence = evidenceIds
+      .map((eid) => db.get('SELECT id, url, publisher, title, published_at, trust_tier FROM evidence WHERE id = ?', eid))
+      .filter(Boolean);
+    const pack = await buildFactPack(t.title, evidence, { fetch: (url) => safeFetch(url, { timeoutMs: 10000 }) });
+    ok(res, pack);
+  });
 
   // ---- calendar ----
   router.get('/api/calendar', (req, res, p, url) => {

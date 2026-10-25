@@ -10,6 +10,7 @@ import { listSources } from './sources.js';
 import { jaccard, keywords, newId, nowIso, parseJson } from '../core/util.js';
 import { invalid } from '../core/errors.js';
 import { inScope, BUSINESS, contentCategory, indiaSignal } from './scope.js';
+import { fetchHnTopStories, hnItemsToFeedItems, populateClusterSignals } from './radar.js';
 
 const CLUSTER_SIMILARITY = 0.3;
 const DEMAND_LOOKUPS_PER_RUN = 12;
@@ -222,9 +223,29 @@ export async function runResearch({ db, secrets = null, settings, log = () => {}
       }
     }
 
+    // HN top stories: free discovery using the official Firebase API (no key required).
+    // Only AI/tech items pass keepsItem; deduped against existing evidence by URL.
+    try {
+      const hnStories = await fetchHnTopStories(safeFetch, { count: 20 });
+      const hnSource = { topics: ['community'], trust_tier: 'community', is_vendor: false };
+      for (const item of hnItemsToFeedItems(hnStories)) {
+        if (!keepsItem(hnSource, item, settings.research.scope)) continue;
+        if (Date.parse(item.publishedAt) < cutoff) continue;
+        if (db.get('SELECT id FROM evidence WHERE url = ?', item.link)) continue;
+        const record = { source_id: null, url: item.link, publisher: 'Hacker News', title: item.title, summary: item.summary, published_at: item.publishedAt, retrieved_at: nowIso(), trust_tier: 'community', is_vendor: false };
+        fresh.push(insertEvidence(db, record, heuristicExtract(record)));
+        stats.newEvidence += 1;
+      }
+    } catch (err) {
+      log(`HN top stories discovery failed: ${err.message}`, null, 'warn');
+    }
+
     const { created, updated } = upsertTopicsFromEvidence(db, fresh, settings, now);
     stats.topicsCreated = created;
     stats.topicsUpdated = updated;
+
+    // news-radar: populate demand_json.cluster.publishers from evidence for all candidate topics.
+    populateClusterSignals(db);
 
     const expired = db.run("UPDATE topics SET status = 'expired', updated_at = ? WHERE kind = 'time_sensitive' AND status = 'candidate' AND expires_at < ?", nowIso(), now.toISOString());
     stats.expired = Number(expired.changes ?? 0);
@@ -255,6 +276,12 @@ export async function runResearch({ db, secrets = null, settings, log = () => {}
         try {
           const demand = await hnDemand(t.title, { now });
           rescoreTopic(db, t.id, settings, { demand, now });
+          // news-radar: merge HN points into cluster so detectBigStories can find this topic.
+          if (demand.available && (demand.points ?? 0) > 0) {
+            const row = db.get('SELECT demand_json FROM topics WHERE id = ?', t.id);
+            const d = parseJson(row?.demand_json, {});
+            db.run('UPDATE topics SET demand_json = ? WHERE id = ?', JSON.stringify({ ...d, cluster: { ...(d.cluster ?? {}), hnPoints: demand.points } }), t.id);
+          }
           stats.demandChecks += 1;
         } catch (err) {
           log(`demand lookup failed for "${t.title}": ${err.message}`, null, 'warn');

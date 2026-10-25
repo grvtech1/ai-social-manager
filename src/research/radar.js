@@ -93,3 +93,68 @@ export function hnItemsToFeedItems(hnStories) {
       : new Date().toISOString(),
   }));
 }
+
+/**
+ * Fetch the current top stories from the official Hacker News Firebase API (no key needed).
+ * Returns at most `count` story items (type='story' with an external url).
+ * Returns [] on any network error — HN discovery is best-effort.
+ *
+ * @param {Function} fetchFn  - safeFetch-compatible: (url, opts) → { ok, status, text }
+ * @param {{ count?: number, timeoutMs?: number }} opts
+ * @returns {Promise<Array<{ id, title, url, score, time, by }>>}
+ */
+export async function fetchHnTopStories(fetchFn, { count = 20, timeoutMs = 12000 } = {}) {
+  try {
+    const listRes = await fetchFn('https://hacker-news.firebaseio.com/v0/topstories.json', { accept: 'application/json', timeoutMs });
+    if (!listRes.ok) return [];
+    let ids;
+    try { ids = JSON.parse(listRes.text); } catch { return []; }
+    if (!Array.isArray(ids)) return [];
+    const top = ids.slice(0, Math.min(count, 30)); // never fetch more than 30 per run
+    const items = [];
+    for (const id of top) {
+      try {
+        const res = await fetchFn(`https://hacker-news.firebaseio.com/v0/item/${id}.json`, { accept: 'application/json', timeoutMs: 6000 });
+        if (!res.ok) continue;
+        const item = JSON.parse(res.text);
+        if (item?.type === 'story' && item.url) {
+          items.push({ id: item.id, title: String(item.title ?? ''), url: item.url, score: Number(item.score ?? 0), time: Number(item.time ?? 0), by: String(item.by ?? '') });
+        }
+      } catch { /* skip individual item failures */ }
+    }
+    return items;
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Populate demand_json.cluster.publishers for all candidate time-sensitive topics.
+ * Reads each topic's evidence rows, collects unique publisher names, and writes them
+ * into demand_json.cluster.publishers — merging with any existing cluster data (e.g. hnPoints
+ * written by the HN demand lookup in runResearch).
+ *
+ * Call this after all evidence inserts AND all rescore passes in runResearch so every
+ * publisher that contributed to the story is counted.
+ *
+ * Safe to call multiple times: idempotent.
+ *
+ * @param {object} db — open database handle
+ */
+export function populateClusterSignals(db) {
+  const topics = db.all(
+    "SELECT id, evidence_ids_json, demand_json FROM topics WHERE kind = 'time_sensitive' AND status = 'candidate'"
+  );
+  for (const t of topics) {
+    const evidenceIds = parseJson(t.evidence_ids_json, []);
+    if (!evidenceIds.length) continue;
+    const placeholders = evidenceIds.map(() => '?').join(',');
+    const rows = db.all(`SELECT publisher FROM evidence WHERE id IN (${placeholders})`, ...evidenceIds);
+    const publishers = [...new Set(rows.map((r) => r.publisher).filter(Boolean))];
+    if (!publishers.length) continue;
+    const demand = parseJson(t.demand_json, {});
+    // Merge publishers into existing cluster, preserving hnPoints and anything else.
+    const cluster = { ...(demand.cluster ?? {}), publishers };
+    db.run('UPDATE topics SET demand_json = ? WHERE id = ?', JSON.stringify({ ...demand, cluster }), t.id);
+  }
+}
