@@ -179,11 +179,11 @@ function makeFakeClient() {
   };
 }
 
-/** The text of the last sendMessage call made to the fake client. */
-function lastSentText(client) {
-  const sent = client.calls.filter((c) => c.method === 'sendMessage');
-  assert.ok(sent.length > 0, 'at least one sendMessage was made');
-  return sent[sent.length - 1].params.text;
+/** The failed-job batch, independently of Doctor and Pulse messages sent in the same tick. */
+function jobFailureText(client) {
+  const sent = client.calls.filter((c) => c.method === 'sendMessage' && c.params.text.includes('task.'));
+  assert.equal(sent.length, 1, 'exactly one batch contains the failed jobs from this test');
+  return sent[0].params.text;
 }
 
 test('checkAlerts: 15 failed jobs in one window are all accounted for in the sent text', async () => {
@@ -231,7 +231,7 @@ test('checkAlerts: 15 failed jobs in one window are all accounted for in the sen
 
   service.stop();
 
-  const text = lastSentText(client);
+  const text = jobFailureText(client);
 
   // The total count of 15 must be reflected: either all 15 listed, or 8 + "7 more" summary.
   // The jobs array has 15 entries; after the fix we show 8 individually and add a "7 more" line.
@@ -272,7 +272,7 @@ test('checkAlerts: fewer than 9 failed jobs are all shown individually (no overf
   await service.checkAlerts();
   service.stop();
 
-  const text = lastSentText(client);
+  const text = jobFailureText(client);
   const jobLines = (text.match(/⚠️/g) ?? []).length;
   assert.equal(jobLines, 5, '5 individual lines, no overflow summary');
   assert.doesNotMatch(text, /more failed/i, 'no overflow summary when all fit');
