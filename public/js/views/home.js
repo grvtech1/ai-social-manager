@@ -77,7 +77,7 @@ function toIST(iso) {
  * Returns an empty string when there is no data yet (no AI calls made, no backup run).
  */
 // The AIs by the names he knows them (the main OpenAI-compatible one by the label he gave it in Setup → AI).
-const AI_NAMES = Object.freeze({ anthropic: 'Claude', gemini: 'Gemini', github_models: 'GitHub Models' });
+const AI_NAMES = Object.freeze({ anthropic: 'Claude', gemini: 'Gemini', github_models: 'GitHub Models', openrouter: 'OpenRouter (free)', agentrouter: 'AgentRouter (relay)' });
 const aiName = (id) => (id === 'openai_compatible' ? state.settings?.ai?.openaiCompatible?.label || 'Main AI' : AI_NAMES[id] ?? id);
 
 function healthRow(providers, lastBackup) {

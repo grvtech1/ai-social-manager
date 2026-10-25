@@ -2,6 +2,7 @@ import { api, act, html, mount, field, tabs, readForm, badge, fmtDate, toast } f
 import { renderPhone } from './phone-setup.js';
 import { mountAiChooser } from './ai-chooser.js';
 import { parseAlwaysBlur } from './screen-panel-text.js';
+import { AI_PROVIDER_FIELDS } from './ai-provider-fields.js';
 
 const get = (obj, path) => path.split('.').reduce((o, k) => o?.[k], obj);
 
@@ -74,7 +75,7 @@ const SECTIONS = {
     ['ai.gemini.freeTier', 'Gemini key free tier hai (Google billing off): $0 gina jayega', 'checkbox', 'Billing on kiya ho to tick hatao aur rates daalo: tab tak app Gemini (main AI) se call nahi karegi.'],
     ['ai.gemini.inputPerMTok', 'Gemini (main AI, billing on): input $ / million tokens', 'number'], ['ai.gemini.outputPerMTok', 'Gemini (main AI, billing on): output $ / million tokens', 'number'],
     ['ai.cacheResponses', 'Cache identical AI requests', 'checkbox'],
-    ['ai.freeFallbacks', 'Free fallbacks: Gemini / GitHub Models', 'checkbox', 'Main AI ka credit khatam ho to free Gemini / GitHub Models use karo — key Secrets mein daalo'],
+    ...AI_PROVIDER_FIELDS,
     ['budget.dailyUsd', 'Daily spending limit (USD)', 'number'], ['budget.monthlyUsd', 'Monthly spending limit (USD)', 'number'], ['budget.perJobMaxUsd', 'Per-job cap (USD)', 'number'],
   ],
   community: [
@@ -311,10 +312,10 @@ export async function render(el, _rest, params = {}) {
     }
     if (key === 'ai') {
       const sList = await api('GET', '/api/secrets').catch(() => []);
-      const hasGemini = sList.find((s) => s.name === 'gemini_api_key')?.configured;
-      const hasGithub = sList.find((s) => s.name === 'github_models_token')?.configured;
-      if (fresh.ai.freeFallbacks && !hasGemini && !hasGithub) {
-        extra = html`<div class="card settings-warn"><p><strong>Free fallbacks is on but no key is stored.</strong> Secrets tab mein jao aur <strong>Gemini API key</strong> ya <strong>GitHub Models token</strong> daalo — tab hi free fallback kaam karega.</p></div>`;
+      const has = (name) => Boolean(sList.find((s) => s.name === name)?.configured);
+      // AgentRouter alone is not enough: it only takes public work, so private tasks would have no free AI.
+      if (fresh.ai.freeFallbacks && !has('gemini_api_key') && !has('openrouter_api_key') && !has('github_models_token')) {
+        extra = html`<div class="card settings-warn"><p><strong>Free fallbacks is on but no key is stored.</strong> Secrets tab mein jao aur <strong>Gemini API key</strong> ya <strong>OpenRouter key</strong> daalo — tab hi free fallback kaam karega.</p></div>`;
       }
     }
     mount(target, html`${key === 'ai' ? html`<div id="ai-chooser-slot"></div>` : ''}<form id="settings-form" class="card"><div class="grid g2">${controlsFor(fresh, SECTIONS[key])}</div><button class="btn primary" type="submit">Save</button></form>${extra}`);
