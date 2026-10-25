@@ -14,19 +14,38 @@ export function openDatabase(file) {
   return wrap(db);
 }
 
-function migrate(db) {
+/** Apply the migrations not applied yet, each in its own transaction (exported for tests; `list` defaults to the app's). */
+export function migrate(db, list = migrations) {
   db.exec('CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, name TEXT, applied_at TEXT)');
   const applied = new Set(db.prepare('SELECT version FROM schema_migrations').all().map((r) => r.version));
-  for (const m of migrations) {
+  for (const m of list) {
     if (applied.has(m.version)) continue;
-    db.exec('BEGIN IMMEDIATE');
+    // A migration that rebuilds a table names the tables whose foreign keys it must leave intact (`foreignKeyCheck`):
+    // SQLite's procedure turns foreign keys off around the transaction (the pragma does nothing inside one) and checks
+    // those tables before the commit, so a DROP TABLE never trips (or cascades through) the keys pointing at it.
+    // Only rows the migration itself broke stop it: one already broken before (written with keys off) never blocks
+    // the app from starting.
+    const rebuild = Array.isArray(m.foreignKeyCheck);
+    const brokenRows = (table) => db.prepare(`PRAGMA foreign_key_check(${table})`).all();
+    if (rebuild) db.exec('PRAGMA foreign_keys = OFF;');
     try {
-      db.exec(m.sql);
-      db.prepare('INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)').run(m.version, m.name, nowIso());
-      db.exec('COMMIT');
-    } catch (err) {
-      db.exec('ROLLBACK');
-      throw new Error(`Migration ${m.version} (${m.name}) failed: ${err.message}`);
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        const before = rebuild ? m.foreignKeyCheck.map((table) => brokenRows(table).length) : [];
+        db.exec(m.sql);
+        for (const [i, table] of (rebuild ? m.foreignKeyCheck : []).entries()) {
+          const broken = brokenRows(table);
+          if (broken.length > before[i]) throw new Error(`${broken.length - before[i]} row(s) of ${table} lost their foreign key (first: ${JSON.stringify(broken[0])})`);
+        }
+        db.prepare('INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)').run(m.version, m.name, nowIso());
+        db.exec('COMMIT');
+      } catch (err) {
+        db.exec('ROLLBACK');
+        throw new Error(`Migration ${m.version} (${m.name}) failed: ${err.message}`);
+      }
+    } finally {
+      // Back on even when BEGIN itself failed (the database was busy): the connection never keeps them off.
+      if (rebuild) db.exec('PRAGMA foreign_keys = ON;');
     }
   }
 }

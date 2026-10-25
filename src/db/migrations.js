@@ -941,4 +941,39 @@ CREATE TABLE health_alerts (
 );
 `,
   },
+  {
+    // Number 25 may be renumbered at merge (other branches may add migrations too); it only has to come after 24.
+    version: 25,
+    name: 'comment → DM: a rule may target an image post (Instagram carousel)',
+    // SQLite cannot drop a foreign key in place, so the table is rebuilt (its 12-step procedure): foreign keys are off
+    // while it runs, and the tables named here are checked before it commits (database.js).
+    foreignKeyCheck: ['keyword_dm_rules', 'keyword_dm_sends'],
+    sql: `
+-- content_id is now a video's content_items.id or an image post's image_posts.id (ip_…): the same one rule per target
+-- and platform. No foreign key: it may name either table (saveKeywordRule checks the target exists; neither table's
+-- rows are ever deleted). Every column and row stays as it was; keyword_dm_sends keeps its key to keyword_dm_rules(id).
+CREATE TABLE keyword_dm_rules_new (
+  id TEXT PRIMARY KEY,
+  content_id TEXT NOT NULL,
+  platform TEXT NOT NULL DEFAULT 'instagram',
+  keywords_json TEXT NOT NULL,
+  message TEXT NOT NULL,
+  public_reply TEXT,
+  enabled INTEGER NOT NULL DEFAULT 0,
+  problem TEXT,
+  checked_json TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  every_comment INTEGER NOT NULL DEFAULT 0,
+  offer_link TEXT,
+  auto_enabled_at TEXT,
+  last_check_json TEXT NOT NULL DEFAULT '{}',
+  UNIQUE(content_id, platform)
+);
+INSERT INTO keyword_dm_rules_new (id, content_id, platform, keywords_json, message, public_reply, enabled, problem, checked_json, created_at, updated_at, every_comment, offer_link, auto_enabled_at, last_check_json)
+  SELECT id, content_id, platform, keywords_json, message, public_reply, enabled, problem, checked_json, created_at, updated_at, every_comment, offer_link, auto_enabled_at, last_check_json FROM keyword_dm_rules;
+DROP TABLE keyword_dm_rules;
+ALTER TABLE keyword_dm_rules_new RENAME TO keyword_dm_rules;
+`,
+  },
 ];

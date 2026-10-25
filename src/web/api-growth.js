@@ -21,7 +21,7 @@ import { dailyBrief } from '../planning/brief.js';
 import { createYoutubePublic } from '../research/youtube-public.js';
 import { getItem } from '../content/store.js';
 import { createCorrection, draftReply, importComments, topicFromComment, updateComment } from '../community/comments.js';
-import { keywordDmList, keywordDmView, normalizeKeywords, runKeywordDms, saveDmOffer, saveKeywordRule } from '../community/keyword-dm.js';
+import { isRuleTarget, keywordDmList, keywordDmView, normalizeKeywords, runKeywordDms, saveDmOffer, saveKeywordRule } from '../community/keyword-dm.js';
 import { AppError, conflict, invalid, notFound } from '../core/errors.js';
 import { parseJson, zonedTimeToUtc } from '../core/util.js';
 
@@ -241,6 +241,7 @@ export function registerGrowth(router, ctx) {
   router.post('/api/comments/:id/topic', (req, res, { id }) => ok(res, topicFromComment(db, getSettings(), id), 201));
 
   // ---- keyword DM rules ----
+  // :id is a video's content id or an image post's id (ip_…: its Instagram carousel).
   // GET  /api/content/:id/keyword-dm   — view rule, counts, last sends, published posts
   // PUT  /api/content/:id/keyword-dm   — save rule (keywords, message, publicReply, enabled)
   // POST /api/content/:id/keyword-dm/check — dry run (no sending)
@@ -257,8 +258,7 @@ export function registerGrowth(router, ctx) {
   };
   router.get('/api/keyword-dm', (req, res) => ok(res, { ...dmReadiness(), videos: keywordDmList(db) }));
   router.get('/api/content/:id/keyword-dm', (req, res, { id }) => {
-    const item = db.get('SELECT id FROM content_items WHERE id = ?', id);
-    if (!item) throw notFound('Content item');
+    if (!isRuleTarget(db, id)) throw notFound('Content item or image post');
     ok(res, { ...keywordDmView(db, id), ...dmReadiness() });
   });
   router.put('/api/content/:id/keyword-dm', async (req, res, { id }) => {
