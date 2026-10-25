@@ -9,7 +9,8 @@ import { readJson, ok, streamToFile, mediaUrl, sniffMedia as sniff } from './htt
 import { checkScriptQuality } from '../qc/script-quality.js';
 import { createSource, deleteSource, listSources, updateSource } from '../research/sources.js';
 import { addEvidenceFromUrl, getEvidence, listEvidence, setEvidenceStatus } from '../research/evidence.js';
-import { rescoreTopic, dismissTopic } from '../research/collector.js';
+import { rescoreTopic, dismissTopic, markBigStoriesSeen } from '../research/collector.js';
+import { topicFactPack } from '../research/fact-pack.js';
 import { getIdea } from '../research/ideas.js';
 import { generateCalendar, listCalendar, updateSlot } from '../planning/calendar.js';
 import { produceFromSlot, produceFromTopic, regenerate } from '../content/produce.js';
@@ -173,6 +174,8 @@ export function registerContent(router, ctx) {
   router.get('/api/topics', (req, res, p, url) => {
     const status = url.searchParams.get('status') || 'candidate';
     const rows = db.all('SELECT * FROM topics WHERE status = ? ORDER BY score DESC LIMIT 200', status).map(decodeTopic);
+    // The Ideas page lists these: a big story he has now seen may expire as usual from here on.
+    markBigStoriesSeen(db, rows.filter((t) => t.status === 'candidate' && t.demand?.bigStory && !t.demand.bigStory.seenAt).map((t) => t.id));
     ok(res, rows.map((t) => ({ ...t, idea: t.idea_id ? getIdea(t.idea_id) : null, evidence: t.evidenceIds.slice(0, 6).map((id) => db.get('SELECT id, publisher, title, url, published_at, trust_tier, is_vendor, confidence, status, claims_json FROM evidence WHERE id = ?', id)).filter(Boolean).map((e) => ({ ...e, claims: parseJson(e.claims_json, []) })) })));
   });
   router.post('/api/topics', async (req, res) => {
@@ -196,6 +199,15 @@ export function registerContent(router, ctx) {
     ok(res, { dismissed: id });
   });
   router.post('/api/topics/:id/produce', (req, res, { id }) => ok(res, produceFromTopic(db, getSettings(), id), 201));
+
+  // Fact pack (src/research/fact-pack.js): every evidence link loaded with the page reader; facts word for word from
+  // the pages that loaded, usable only when two independent sources say them; failed or made-up links with the reason;
+  // numbers the sources disagree on. The Ideas card shows it before "Video banao".
+  router.get('/api/topics/:id/factpack', async (req, res, { id }) => {
+    const pack = await topicFactPack(db, id);
+    if (!pack) throw notFound('Topic');
+    ok(res, pack);
+  });
 
   // ---- calendar ----
   router.get('/api/calendar', (req, res, p, url) => {

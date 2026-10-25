@@ -18,6 +18,9 @@ import { checkScriptQuality } from '../qc/script-quality.js';
 import { hookTemplateHint } from './hooks.js';
 import { assignExperiment } from '../learning/experiments-live.js';
 import { scriptPromptLines } from '../learning/rules.js';
+import { buildFactPack, linkKey, usableFacts } from '../research/fact-pack.js';
+import { factPackPrompt, withFactPack } from './fact-script.js';
+import { scriptRules } from '../qc/script-rules.js';
 
 const LANGUAGE_LABEL = { en: 'clear, simple English', hi: 'simple Hindi in Devanagari script', hinglish: 'natural Hinglish (Hindi-English mix written in Latin script)' };
 
@@ -68,7 +71,7 @@ function buildSources({ idea, evidence }) {
   return (idea?.sources ?? []).map((s) => ({ id: s.id, url: s.url, publisher: s.publisher, title: s.title, publishedAt: null, retrievedAt: s.verified ? `${s.verified}T00:00:00.000Z` : null, evidenceId: null, verifiedAt: s.verified ?? null }));
 }
 
-function aiPrompts({ settings, memory, series, topic, idea, sources, experiment, experimentInstruction = null, learnedRules = [], instructions, preferredHookAngle = null, language = settings.audience.language, wordsPerSecond = null }) {
+function aiPrompts({ settings, memory, series, topic, idea, sources, experiment, experimentInstruction = null, learnedRules = [], instructions, preferredHookAngle = null, language = settings.audience.language, wordsPerSecond = null, factPack = null }) {
   const p = settings.production;
   const target = Math.min(series?.durationSeconds ?? p.durationTargetSeconds, p.durationMaxSeconds);
   // Sized at the pace you really speak (measured from your videos), else the Setup pace.
@@ -85,6 +88,7 @@ function aiPrompts({ settings, memory, series, topic, idea, sources, experiment,
     '- Attribute company claims in narration ("OpenAI says…", "according to Google…"). Mark predictions as predictions. Leave rumours out unless the topic is the rumour itself, and then call it unconfirmed.',
     '- Never claim personal experience, tests you ran or results you saw. Demonstrations are steps the creator will record; do not describe what the result looked like.',
     '- When the evidence does not state availability, price or regions, say it is not stated. Claim type "advice" is for recommendations and needs no source.',
+    ...(factPack ? [factPack.rules] : []),
     'CRAFT RULES',
     `- One audience question, one clear takeaway, exactly one call to action. ${CRAFT_STRUCTURE_RULE}`,
     `- Scene 1 has role "hook" and its narration starts with the recommended hook text, then (optionally) one short open-loop sentence the ending pays off. The last scene has role "cta". Total narration ≈ ${words} words (${target}s at ${effectivePace} words/second).`,
@@ -127,6 +131,7 @@ function aiPrompts({ settings, memory, series, topic, idea, sources, experiment,
     preferredHookAngle && experiment?.variable !== 'hook_angle' ? `CHANNEL RESULTS so far favour "${preferredHookAngle}" hooks: recommend that angle unless it clearly does not fit this topic.` : '',
     memoryLines.length ? `BRAND MEMORY:\n${memoryLines.join('\n')}` : '',
     instructions ? `EDITOR REQUEST (from the channel owner): ${truncate(instructions, 600)}` : '',
+    factPack ? `FACT PACK (the only facts this script may state):\n${untrusted('factpack', { checked: factPack.checked, sources: factPack.independentSources }, factPack.facts)}` : '',
     sources.length ? `SOURCES:\n${sourceBlocks.join('\n\n')}` : 'SOURCES: none. Use only "advice" claims; make no factual claims.',
   ].filter(Boolean).join('\n\n');
   return { system, user };
@@ -197,6 +202,36 @@ function withPresenterChoice(db, settings, item, pkg) {
   return applyPresenter(pkg, { mode, assetId, focusY: prev?.focusY ?? settings.presenter.focusY, layout: prev?.layout, background, ...(look ? { look } : {}) }, { ownVoice });
 }
 
+// A news story: time-sensitive, from research or a link he added (not an idea-bank outline, not a monthly recap).
+const isNewsStory = (topic) => topic?.kind === 'time_sensitive' && !topic.idea_id && topic.origin !== 'recap';
+const hostOf = (url) => {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return String(url).slice(0, 40);
+  }
+};
+
+/** The story's fact pack, built from its evidence links just before the script (null, with a warning, if it fails). */
+async function newsFactPack(topic, evidence, log) {
+  try {
+    const pack = await buildFactPack(topic.title, evidence);
+    const refused = pack.doNotUse.length ? ` (${pack.doNotUse.map((d) => hostOf(d.url)).join(', ')})` : '';
+    log(`fact pack: ${usableFacts(pack).length} confirmed fact(s) from ${pack.independentSources} independent source(s); ${pack.doNotUse.length} link(s) not used${refused}`);
+    return pack;
+  } catch (err) {
+    log(`fact pack could not be built (${err.message}): no link of this story is checked, so the script gets no sources (advice only)`, null, 'warn');
+    return null;
+  }
+}
+
+/** The quality report of a news script, with what the fact check and his script rules found (advice; QC enforces facts). */
+function withNewsChecks(report, pkg, wordsPerSecond) {
+  const facts = (pkg.factCheck?.problems ?? []).map((p) => ({ line: p, phrase: 'fact pack', fix: 'Say it without that number (use the fact pack\'s wording), or cut the line: a news script states only confirmed facts.' }));
+  const rules = pkg.language === 'hinglish' ? scriptRules(pkg, { wordsPerSecond }).map((f) => ({ line: f.detail, phrase: f.rule, fix: 'His script rules: line 1 his situation + problem, payoff in ~5 s, chapters on screen, verb endings, varied lines, aap, no set formulas.' })) : [];
+  return { ...report, warnings: [...(report.warnings ?? []), ...facts, ...rules], factCheck: pkg.factCheck ?? null };
+}
+
 export async function scriptContent({ db, secrets, settings, contentId, jobId = null, log = () => {}, instructions = null, actor = 'system' }) {
   const item = getItem(db, contentId);
   const topic = item.topic_id ? db.get('SELECT * FROM topics WHERE id = ?', item.topic_id) : null;
@@ -214,17 +249,25 @@ export async function scriptContent({ db, secrets, settings, contentId, jobId = 
   let createdBy;
   if (aiConfigured(settings, secrets)) {
     if (evidenceIds.length) await deepenEvidence({ db, secrets, settings, evidenceIds, log, jobId });
-    const evidence = evidenceByIds(db, evidenceIds).filter((e) => e.status !== 'retracted');
+    const found = evidenceByIds(db, evidenceIds).filter((e) => e.status !== 'retracted');
+    // A news story's script states only fact-pack facts, and a link that did not load (or is not the article) is never
+    // one of its sources (25 Oct 2026: a research agent made up 5 of 7 links for one story).
+    // If the pack cannot be built at all, no link of the story is checked, so none is used.
+    const news = isNewsStory(topic) && found.length > 0;
+    const pack = news ? await newsFactPack(topic, found, log) : null;
+    const refused = new Set((pack?.doNotUse ?? []).map((d) => linkKey(d.url)));
+    const evidence = !news ? found : pack ? found.filter((e) => !refused.has(linkKey(e.url))) : [];
     const sources = buildSources({ idea, evidence });
     const memory = getBrandMemory(db);
     // A calendar slot's experiment, else the running one this video joins (src/learning/experiments-live.js): only an
     // AI draft follows its instruction, so a template draft joins none.
     const live = experiment ? null : assignExperiment(db, contentId);
     const joined = experiment ?? (live ? { id: live.id, variable: live.variable, variant: live.variant } : null);
-    const { system, user } = aiPrompts({ settings, memory, series, topic: topic ?? { title: item.title, series: seriesId, pillar: item.pillar }, idea, sources, experiment: joined, experimentInstruction: live?.instruction ?? null, learnedRules: scriptPromptLines(db), instructions, preferredHookAngle, language, wordsPerSecond: measuredPace(db)?.wordsPerSecond ?? null });
+    const { system, user } = aiPrompts({ settings, memory, series, topic: topic ?? { title: item.title, series: seriesId, pillar: item.pillar }, idea, sources, experiment: joined, experimentInstruction: live?.instruction ?? null, learnedRules: scriptPromptLines(db), instructions, preferredHookAngle, language, wordsPerSecond: measuredPace(db)?.wordsPerSecond ?? null, factPack: pack ? { ...factPackPrompt(pack), checked: pack.checkedAt, independentSources: pack.independentSources } : null });
     // A draft from public facts is public work; his EDITOR REQUEST in the prompt makes it private (src/ai/egress-guard.js).
     const res = await structuredCall({ db, secrets, settings, task: 'script', system, user, schema: aiScriptSchema, schemaName: 'script.v1', jobId, contentId, privacyClass: 'public' });
     pkg = assembleAiPackage({ data: res.data, settings, topic: topic ?? { title: item.title, pillar: item.pillar ?? 'tutorial' }, series, sources, provider: res.provider, model: res.model, experiment: joined, timeSensitive, language });
+    if (pack) pkg = withFactPack(pkg, pack);
     createdBy = `ai:${res.provider}/${res.model}`;
     log(`script drafted by ${createdBy}${res.cached ? ' (cached)' : ''}, $${res.usd.toFixed(4)}`);
   } else if (language !== 'en') {
@@ -256,6 +299,7 @@ export async function scriptContent({ db, secrets, settings, contentId, jobId = 
     log(`script quality check error (advisory, ignored): ${err.message}`, null, 'warn');
     qualityReport = { score: 1, warnings: [] };
   }
+  if (version.package.factPack) qualityReport = withNewsChecks(qualityReport, version.package, measuredPace(db)?.wordsPerSecond ?? settings.production.wordsPerSecond);
 
   // qualityReport is returned in the job result (persisted in jobs.result_json by the queue)
   // and is available to the Videos page via the job API.

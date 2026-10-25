@@ -10,6 +10,8 @@ import { listSources } from './sources.js';
 import { jaccard, keywords, newId, nowIso, parseJson } from '../core/util.js';
 import { invalid } from '../core/errors.js';
 import { inScope, BUSINESS, contentCategory, indiaSignal } from './scope.js';
+import { fetchHnTopStories, hnItemsToFeedItems, populateClusterSignals } from './radar.js';
+import { productOf, storyOf } from './story.js';
 
 const CLUSTER_SIMILARITY = 0.3;
 const DEMAND_LOOKUPS_PER_RUN = 12;
@@ -30,7 +32,10 @@ export const keepsItem = (source, item, scope) => {
   if (source.topics.includes('howto')) return true;
   // General (newspaper) feeds need full scope check.
   if (source.topics.includes('general')) return inScope(title, scope, item.summary);
-  // Dedicated AI/developer feeds: item passed the BUSINESS gate above, so keep it.
+  // Dedicated AI/developer/security feeds: item passed the BUSINESS gate above, so keep it.
+  // Security-topic feeds (topics: ["security"]) always reach here — they are not "general"
+  // (which requires inScope) and not "howto". Every non-business item from Krebs, THN,
+  // BleepingComputer, Ars Security passes; the BUSINESS gate at line 28 is the only filter.
   return true;
 };
 
@@ -64,36 +69,114 @@ export function historyKeywords(db) {
   return db.all('SELECT keywords_json FROM topic_history ORDER BY covered_at DESC LIMIT 300').map((r) => parseJson(r.keywords_json, []));
 }
 
-function upsertTopicsFromEvidence(db, evidenceRows, settings, now) {
+// A story (one product: Muse, Dots, Claude Duet) gathers its follow-ups for two weeks; a title match, for four days.
+const STORY_DAYS = 14;
+const TITLE_DAYS = 4;
+// An unseen big story is kept past its expiry, but not for ever.
+const UNSEEN_BIG_STORY_DAYS = 30;
+
+const expiryOf = (ev, settings, now) => new Date((ev.published_at ? new Date(ev.published_at) : now).getTime() + settings.research.newsMaxAgeDays * 86_400_000).toISOString();
+
+/** The story key of an open topic: the one its rescoring stored, else its title's product. */
+const topicKey = (t) => parseJson(t.demand_json, {})?.story?.key ?? productOf(t.title)?.key ?? null;
+
+/**
+ * Put new evidence into topics. An article joins the open story about the same product (25 Oct 2026: Muse, Dots and
+ * Claude Duet were one topic per article, worded too differently to match), else a topic whose title it matches,
+ * else it starts a topic. A follow-up keeps its story alive: the story expires with its newest article.
+ */
+export function upsertTopicsFromEvidence(db, evidenceRows, settings, now) {
+  const since = (days) => new Date(now.getTime() - days * 86_400_000).toISOString();
   const recentTopics = db
-    .all("SELECT id, title, evidence_ids_json FROM topics WHERE kind = 'time_sensitive' AND status IN ('candidate', 'selected') AND created_at >= ?", new Date(now.getTime() - 4 * 86_400_000).toISOString())
-    .map((t) => ({ ...t, kw: keywords(t.title), ids: parseJson(t.evidence_ids_json, []) }));
+    .all("SELECT id, title, evidence_ids_json, demand_json, expires_at, created_at FROM topics WHERE kind = 'time_sensitive' AND status IN ('candidate', 'selected') AND created_at >= ?", since(STORY_DAYS))
+    .map((t) => ({ ...t, kw: keywords(t.title), ids: parseJson(t.evidence_ids_json, []), key: topicKey(t) }));
   let created = 0;
   let updated = 0;
   const order = { primary: 0, reputable: 1, community: 2 };
   for (const ev of [...evidenceRows].sort((a, b) => order[a.trust_tier] - order[b.trust_tier])) {
     const kw = keywords(ev.title);
-    const match = recentTopics.find((t) => jaccard(kw, t.kw) >= CLUSTER_SIMILARITY);
+    const known = new Set(recentTopics.map((t) => t.key).filter(Boolean));
+    const key = productOf(ev.title, { publisher: ev.publisher, known })?.key ?? null;
+    const match = (key && recentTopics.find((t) => t.key === key)) || recentTopics.find((t) => t.created_at >= since(TITLE_DAYS) && jaccard(kw, t.kw) >= CLUSTER_SIMILARITY);
     if (match) {
       if (!match.ids.includes(ev.id)) {
         match.ids = [...match.ids, ev.id];
-        db.run('UPDATE topics SET evidence_ids_json = ?, updated_at = ? WHERE id = ?', JSON.stringify(match.ids), nowIso(), match.id);
+        const expires = [match.expires_at, expiryOf(ev, settings, now)].filter(Boolean).sort().at(-1);
+        match.expires_at = expires;
+        db.run('UPDATE topics SET evidence_ids_json = ?, expires_at = ?, updated_at = ? WHERE id = ?', JSON.stringify(match.ids), expires, nowIso(), match.id);
         updated += 1;
       }
+      if (!match.key && key) match.key = key;
       continue;
     }
     const id = newId('top');
-    const published = ev.published_at ? new Date(ev.published_at) : now;
-    const expires = new Date(published.getTime() + settings.research.newsMaxAgeDays * 86_400_000).toISOString();
+    const expires = expiryOf(ev, settings, now);
     db.run(
       `INSERT INTO topics (id, title, pillar, series, audience, problem, kind, status, evidence_ids_json, cluster_key, origin, expires_at, created_at, updated_at)
        VALUES (?, ?, 'news', 'ai-news', ?, ?, 'time_sensitive', 'candidate', ?, ?, 'research', ?, ?, ?)`,
       id, ev.title, settings.audience.segments.join(', '), 'What changed, and does it matter to me?', JSON.stringify([ev.id]), `ev:${ev.id}`, expires, nowIso(), nowIso()
     );
-    recentTopics.push({ id, title: ev.title, kw, ids: [ev.id] });
+    recentTopics.push({ id, title: ev.title, kw, ids: [ev.id], key, expires_at: expires, created_at: nowIso() });
     created += 1;
   }
   return { created, updated };
+}
+
+/**
+ * Merge open topics about one product into one story (the live database had ~25 Muse topics, one per article): the
+ * topic already picked for a video, else the one with the most articles, keeps them all; the others become 'merged'
+ * (demand_json.mergedInto). Returns how many were merged.
+ */
+export function mergeStoryFamilies(db, now = new Date()) {
+  const open = db.all("SELECT * FROM topics WHERE kind = 'time_sensitive' AND status IN ('candidate', 'selected') AND created_at >= ?", new Date(now.getTime() - STORY_DAYS * 86_400_000).toISOString());
+  const byKey = new Map();
+  for (const t of open) {
+    const ids = parseJson(t.evidence_ids_json, []);
+    const evidence = evidenceByIds(db, ids);
+    const key = storyOf(evidence.length ? evidence : [{ title: t.title }]).key;
+    if (key) byKey.set(key, [...(byKey.get(key) ?? []), { ...t, ids }]);
+  }
+  let merged = 0;
+  for (const group of byKey.values()) {
+    if (group.length < 2) continue;
+    const [keeper, ...rest] = [...group].sort((a, b) => (b.status === 'selected') - (a.status === 'selected') || b.ids.length - a.ids.length || a.created_at.localeCompare(b.created_at));
+    const others = rest.filter((t) => t.status === 'candidate');
+    if (!others.length) continue;
+    const ids = [...new Set([...keeper.ids, ...others.flatMap((t) => t.ids)])];
+    const expires = [keeper.expires_at, ...others.map((t) => t.expires_at)].filter(Boolean).sort().at(-1) ?? null;
+    db.tx(() => {
+      db.run('UPDATE topics SET evidence_ids_json = ?, expires_at = ?, updated_at = ? WHERE id = ?', JSON.stringify(ids), expires, nowIso(), keeper.id);
+      for (const t of others) {
+        db.run("UPDATE topics SET status = 'merged', demand_json = ?, updated_at = ? WHERE id = ?", JSON.stringify({ ...parseJson(t.demand_json, {}), mergedInto: keeper.id }), nowIso(), t.id);
+      }
+    });
+    merged += others.length;
+  }
+  return merged;
+}
+
+/**
+ * Expire time-sensitive topics past their date, except a big story he has not seen yet (kept up to 30 days more):
+ * 25 Oct 2026, the Dots and Muse launches expired before he ever saw them.
+ */
+export function expireTopics(db, now = new Date()) {
+  const demand = "CASE WHEN json_valid(demand_json) THEN demand_json END";
+  const res = db.run(
+    `UPDATE topics SET status = 'expired', updated_at = ? WHERE kind = 'time_sensitive' AND status = 'candidate' AND expires_at < ?
+       AND NOT (json_extract(${demand}, '$.bigStory.lane') IS NOT NULL AND json_extract(${demand}, '$.bigStory.seenAt') IS NULL AND expires_at >= ?)`,
+    nowIso(), now.toISOString(), new Date(now.getTime() - UNSEEN_BIG_STORY_DAYS * 86_400_000).toISOString()
+  );
+  return Number(res.changes ?? 0);
+}
+
+/** Note that he has seen these big stories (the Ideas page listed them): from now on they expire as usual. */
+export function markBigStoriesSeen(db, ids, now = new Date()) {
+  for (const id of ids) {
+    const t = db.get('SELECT demand_json FROM topics WHERE id = ?', id);
+    const d = parseJson(t?.demand_json, {}) ?? {};
+    if (!d.bigStory || d.bigStory.seenAt) continue;
+    db.run('UPDATE topics SET demand_json = ? WHERE id = ?', JSON.stringify({ ...d, bigStory: { ...d.bigStory, seenAt: now.toISOString() } }), id);
+  }
 }
 
 /**
@@ -125,7 +208,14 @@ export function rescoreTopic(db, topicId, settings, { demand = null, now = new D
   if (!t) return null;
   const evidence = evidenceByIds(db, parseJson(t.evidence_ids_json, []));
   // India (from the evidence's regions and prices) travels with the topic for its badge: "India: ₹X", "not stated".
-  const d = { ...(demand ?? parseJson(t.demand_json, {}) ?? {}), ...indiaSignal(evidence) };
+  // A demand lookup replaces the demand it had; what research keeps there (the outlets, when he saw a big story) stays.
+  const stored = parseJson(t.demand_json, {}) ?? {};
+  const kept = demand && stored.cluster && !demand.cluster ? { cluster: stored.cluster } : {};
+  // The story it is part of, worked out again from its articles every time (see src/research/story.js).
+  const story = t.kind === 'time_sensitive' ? storyOf(evidence) : null;
+  const bigStory = story?.bigStory ? { ...story.bigStory, seenAt: stored.bigStory?.seenAt ?? null } : null;
+  const { bigStory: _was, ...rest } = { ...(demand ?? stored), ...kept };
+  const d = { ...rest, ...indiaSignal(evidence), ...(story?.key ? { story: { key: story.key, label: story.label, company: story.company, events: story.events, theme: story.theme, trustedOutlets: story.trustedOutlets, articles: story.articles } } : {}), ...(bigStory ? { bigStory } : {}) };
   const questions = db.get("SELECT COUNT(*) AS n FROM comments WHERE category = 'question' AND status != 'ignored' AND text LIKE ?", `%${keywords(t.title)[0] ?? '~~'}%`).n;
   // (Audience questions join what is stored, so a live trend kept there still counts.)
   const demandCtx = d?.available ? d : questions ? { ...d, audienceQuestions: questions } : d;
@@ -133,7 +223,7 @@ export function rescoreTopic(db, topicId, settings, { demand = null, now = new D
   const { score, breakdown } = scoreTopic(
     { title: t.title, kind: t.kind },
     evidence,
-    { now, demand: demandCtx, history: historyKeywords(db), excludeTopics: settings.research.excludeTopics, needsDemo: false, dismissCounts: readDismissCounts(db) }
+    { now, demand: demandCtx, history: historyKeywords(db), excludeTopics: settings.research.excludeTopics, needsDemo: false, dismissCounts: readDismissCounts(db), bigStory }
   );
   db.run('UPDATE topics SET score = ?, score_breakdown_json = ?, demand_json = ?, label = ?, updated_at = ? WHERE id = ?', score, JSON.stringify(breakdown), JSON.stringify(d ?? {}), demandLabel(demandCtx, settings, now), nowIso(), topicId);
   return score;
@@ -219,12 +309,33 @@ export async function runResearch({ db, secrets = null, settings, log = () => {}
       }
     }
 
+    // HN top stories: free discovery using the official Firebase API (no key required).
+    // Only AI/tech items pass keepsItem; deduped against existing evidence by URL.
+    try {
+      const hnStories = await fetchHnTopStories(safeFetch, { count: 20 });
+      const hnSource = { topics: ['community'], trust_tier: 'community', is_vendor: false };
+      for (const item of hnItemsToFeedItems(hnStories)) {
+        if (!keepsItem(hnSource, item, settings.research.scope)) continue;
+        if (Date.parse(item.publishedAt) < cutoff) continue;
+        if (db.get('SELECT id FROM evidence WHERE url = ?', item.link)) continue;
+        const record = { source_id: null, url: item.link, publisher: 'Hacker News', title: item.title, summary: item.summary, published_at: item.publishedAt, retrieved_at: nowIso(), trust_tier: 'community', is_vendor: false };
+        fresh.push(insertEvidence(db, record, heuristicExtract(record)));
+        stats.newEvidence += 1;
+      }
+    } catch (err) {
+      log(`HN top stories discovery failed: ${err.message}`, null, 'warn');
+    }
+
     const { created, updated } = upsertTopicsFromEvidence(db, fresh, settings, now);
     stats.topicsCreated = created;
     stats.topicsUpdated = updated;
+    // Topics split by title before stories existed (or by two runs) join their story.
+    stats.topicsMerged = mergeStoryFamilies(db, now);
 
-    const expired = db.run("UPDATE topics SET status = 'expired', updated_at = ? WHERE kind = 'time_sensitive' AND status = 'candidate' AND expires_at < ?", nowIso(), now.toISOString());
-    stats.expired = Number(expired.changes ?? 0);
+    // news-radar: populate demand_json.cluster.publishers from evidence for all candidate topics.
+    populateClusterSignals(db);
+
+    stats.expired = expireTopics(db, now);
 
     // Score everything once without demand, then spend the limited demand lookups on the best.
     const open = db.all("SELECT id, title FROM topics WHERE kind = 'time_sensitive' AND status = 'candidate'");
@@ -252,6 +363,12 @@ export async function runResearch({ db, secrets = null, settings, log = () => {}
         try {
           const demand = await hnDemand(t.title, { now });
           rescoreTopic(db, t.id, settings, { demand, now });
+          // news-radar: merge HN points into cluster so detectBigStories can find this topic.
+          if (demand.available && (demand.points ?? 0) > 0) {
+            const row = db.get('SELECT demand_json FROM topics WHERE id = ?', t.id);
+            const d = parseJson(row?.demand_json, {});
+            db.run('UPDATE topics SET demand_json = ? WHERE id = ?', JSON.stringify({ ...d, cluster: { ...(d.cluster ?? {}), hnPoints: demand.points } }), t.id);
+          }
           stats.demandChecks += 1;
         } catch (err) {
           log(`demand lookup failed for "${t.title}": ${err.message}`, null, 'warn');

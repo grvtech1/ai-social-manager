@@ -246,6 +246,25 @@ export function registerCore(router, ctx) {
     if (failed) alerts.push({ level: 'warn', text: `${failed} job(s) failed in the last 24 h.`, action: 'operations' });
     const spend = spendSummary(db, s.publishing.timezone);
     if (spend.today > s.budget.dailyUsd * 0.8) alerts.push({ level: 'warn', text: `Daily AI spend at $${spend.today.toFixed(2)} of $${s.budget.dailyUsd}.`, action: 'operations' });
+    // news-radar: alert when a "badi khabar" (3+ outlets or 500+ HN pts) is no longer in Ideas.
+    // Covers stories that expired or were auto-dismissed in the last 7 days.
+    // TODO Wave I: also send to Telegram (src/notify) when that branch merges.
+    try {
+      const cutoff7d = new Date(Date.now() - 7 * 86_400_000).toISOString();
+      const hiddenBig = db.all(
+        `SELECT id, title, demand_json FROM topics
+         WHERE kind = 'time_sensitive' AND status NOT IN ('candidate', 'selected', 'merged')
+           AND updated_at >= ?`,
+        cutoff7d
+      ).filter((t) => {
+        const cluster = parseJson(t.demand_json, {}).cluster ?? {};
+        return (Array.isArray(cluster.publishers) ? cluster.publishers.length : 0) >= 3
+          || Number(cluster.hnPoints ?? 0) >= 500;
+      });
+      for (const t of hiddenBig.slice(0, 3)) {
+        alerts.push({ level: 'warn', text: `Badi khabar Ideas mein nahi thi: "${t.title.slice(0, 60)}"`, action: 'research' });
+      }
+    } catch { /* best-effort — never crash the home endpoint */ }
     ok(res, {
       brand: s.brand.name,
       mode: s.publishing.mode,

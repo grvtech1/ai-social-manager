@@ -1,6 +1,7 @@
 import { api, act, html, mount, badge, fmtDate, ago, field, readForm, tabs, modal, state } from '../lib.js';
 import { competitorView, inboxView } from './research-extra.js';
-import { pickWeeklyTopics, whyChips } from '../picks.js';
+import { bigStoryLane, pickWeeklyTopics, whyChips, whyUp } from '../picks.js';
+import { factPackRows } from '../factpack-view.js';
 import { mountTrending } from './research-trending.js';
 
 const CLAIM_TONE = { confirmed_fact: 'pass', vendor_claim: 'warn', demonstrated_result: 'info', prediction: 'warn', rumor: 'fail', advice: '' };
@@ -21,8 +22,23 @@ function indiaBadge(t) {
 function categoryBadge(t) {
   const cat = t.demand?.contentCategory ?? t.breakdown?.contentCategory?.value;
   if (!cat || cat === 'off_scope') return html``;
-  const label = { ai_tool: 'AI tool', tech_gadget: 'Gadget', ai_tech_news: 'AI news', workaround: 'How-to' }[cat] ?? cat;
+  const label = { ai_tool: 'AI tool', tech_gadget: 'Gadget', ai_tech_news: 'AI news', workaround: 'How-to', security_incident: '🔒 Security' }[cat] ?? cat;
   return html`<span class="badge topic-cat">${label}</span>`;
+}
+
+// Cluster badge: shows "4 outlets · HN 1,200 pts · AI angle" when story is big enough.
+function clusterBadge(t) {
+  const cluster = t.demand?.cluster;
+  if (!cluster) return html``;
+  const publishers = Array.isArray(cluster.publishers) ? cluster.publishers.length : 0;
+  const hnPoints = Number(cluster.hnPoints ?? 0);
+  if (publishers < 2 && hnPoints < 500) return html``;
+  const parts = [];
+  if (publishers >= 2) parts.push(`${publishers} outlets`);
+  if (hnPoints >= 500) parts.push(`HN ${hnPoints.toLocaleString('en-IN')} pts`);
+  if (/\b(ai|chatgpt|gemini|claude|llm|gpt|openai|anthropic|deepseek|model)\b/i.test(t.title ?? '')) parts.push('AI angle');
+  const label = parts.join(' · ');
+  return label ? html`<span class="badge info cluster-badge" title="Badi khabar signal: ${label}">🔔 ${label}</span>` : html``;
 }
 
 /**
@@ -209,10 +225,13 @@ async function reloadTopics(el) {
 
   summary.textContent = `Sab topics (${allTopics.length})`;
 
-  // Render weekly picks.
-  const picks = pickWeeklyTopics(allTopics, new Date());
-  if (picks.length) {
-    mount(grid, html`${picks.map((t) => renderPickCard(t))}`);
+  // The big-story lane first (a personal-AI-agent launch 3+ trusted outlets covered: shown whatever its rank), then
+  // the week's picks without those stories.
+  const lane = bigStoryLane(allTopics);
+  const laneIds = new Set(lane.map((t) => t.id));
+  const picks = pickWeeklyTopics(allTopics.filter((t) => !laneIds.has(t.id)), new Date());
+  if (picks.length || lane.length) {
+    mount(grid, html`${lane.length ? html`<p class="ideas-lane-heading"><strong>🔔 Badi khabar</strong> <span class="muted small">rank kuch bhi ho, ye yahan dikhegi</span></p>` : ''}${lane.map((t) => renderPickCard(t))}${picks.map((t) => renderPickCard(t))}`);
     grid.querySelectorAll('[data-produce]').forEach((b) => {
       b.onclick = () => act(b, async () => {
         const r = await api('POST', `/api/topics/${b.dataset.produce}/produce`);
@@ -221,6 +240,26 @@ async function reloadTopics(el) {
     });
     grid.querySelectorAll('[data-dismiss]').forEach((b) => {
       b.onclick = () => dismissWithReason(b.dataset.dismiss, () => reloadTopics(el));
+    });
+    // Fact pack panel: load on first expand (one request per open).
+    grid.querySelectorAll('.ideas-factpack-details').forEach((det) => {
+      det.addEventListener('toggle', function onToggle() {
+        if (!this.open) return;
+        this.removeEventListener('toggle', onToggle); // load once
+        const body = this.querySelector('.ideas-factpack-body');
+        const topicId = body?.dataset.factpackId;
+        if (!topicId || !body) return;
+        api('GET', `/api/topics/${topicId}/factpack`).then((pack) => {
+          const rows = factPackRows(pack);
+          mount(body, html`<div>
+            <p class="small"><strong>${rows.summary}</strong></p>
+            ${rows.disputes.map((d) => html`<p class="alert warn small">⚠ ${d.context}: ${d.values.join(' vs ')}. Script mein bolo: ${d.useInstead}</p>`)}
+            ${rows.confirmed.length ? html`<ol class="small ideas-factpack-facts">${rows.confirmed.map((f) => html`<li>"${f.quote}" <span class="muted">— ${f.card}${f.also ? ` (+ ${f.also}${f.match === 'similar words' ? ', milte-julte shabd' : ''})` : ''}</span>${f.disputed ? html` <span class="badge warn">number mat bolo: ${f.sayInstead}</span>` : ''}</li>`)}</ol>`
+              : html`<p class="muted small">Koi fact 2 independent sources se confirm nahi hua: script mein koi fact nahi jayega, sirf advice.</p>`}
+            ${rows.doNotUse.map((d) => html`<p class="small muted">🚫 ${d.url} — ${d.reason}</p>`)}
+          </div>`);
+        }).catch((err) => mount(body, html`<p class="alert danger small">${err.message}</p>`));
+      });
     });
   } else {
     mount(grid, html`<div class="empty">Is hafte koi naya topic nahi. Research chalao ya koi idea dalo.</div>`);
@@ -243,14 +282,21 @@ function renderPickCard(t) {
   const chips = whyChips(t);
   const why = t.idea?.takeaway ?? (chips.length ? '' : whyLine(t));
   const srcs = sourcesLine(t);
+  const cluster = clusterBadge(t);
   return html`
     <div class="ideas-pick-card">
       <div class="ideas-pick-top">
         <strong class="ideas-pick-title">${t.title}</strong>
         ${chips.length ? html`<div class="ideas-pick-chips">${chips.map((c) => html`<span class="ideas-pick-chip${c.hot ? ' hot' : ''}">${c.text}</span>`)}</div>` : ''}
+        ${cluster}
+        <p class="small ideas-pick-whyup">${whyUp(t)}</p>
         ${why ? html`<p class="ideas-pick-why">${why}</p>` : ''}
         ${srcs ? html`<p class="ideas-pick-sources">${srcs}</p>` : ''}
       </div>
+      <details class="ideas-factpack-details">
+        <summary class="small ideas-factpack-summary">Fact pack: script se pehle dekho (sources check)</summary>
+        <div class="ideas-factpack-body" data-factpack-id="${t.id}"><p class="muted small">Load ho raha hai…</p></div>
+      </details>
       <div class="ideas-pick-actions">
         <button class="btn primary" type="button" data-produce="${t.id}">Video banao →</button>
         <button class="btn ghost" type="button" data-dismiss="${t.id}">Hatao</button>
@@ -261,8 +307,9 @@ function renderPickCard(t) {
 function renderTopicRow(t) {
   return html`<div class="card">
     <div class="spread">
-      <div><strong>${t.title}</strong><div class="row small">${badge(t.label)} <span class="badge">${t.pillar}</span> <span class="badge">${t.kind === 'evergreen' ? 'evergreen' : 'time-sensitive'}</span>${categoryBadge(t)} ${indiaBadge(t)} <span class="muted">${t.origin.replace(/_/g, ' ')}${t.expires_at ? ` · expires ${fmtDate(t.expires_at, false)}` : ''}</span></div></div>
+      <div><strong>${t.title}</strong><div class="row small">${badge(t.label)} <span class="badge">${t.pillar}</span> <span class="badge">${t.kind === 'evergreen' ? 'evergreen' : 'time-sensitive'}</span>${categoryBadge(t)} ${indiaBadge(t)} ${clusterBadge(t)} <span class="muted">${t.origin.replace(/_/g, ' ')}${t.expires_at ? ` · expires ${fmtDate(t.expires_at, false)}` : ''}</span></div></div>
       <div class="row"><span class="badge info">score ${t.score.toFixed(2)}</span><button class="btn sm primary" data-produce="${t.id}">Produce</button><button class="btn sm ghost" data-dismiss="${t.id}">Dismiss</button></div></div>
+    <p class="small muted">${whyUp(t)}</p>
     ${t.idea ? html`<p class="small">${t.idea.question} → <em>${t.idea.takeaway}</em></p>` : ''}
     ${t.evidence.length ? html`<table><tbody>${t.evidence.map((e) => html`<tr><td class="nowrap small">${e.publisher}<div class="muted">${e.trust_tier}${e.is_vendor ? ' · company' : ''}</div></td><td><a href="${e.url}" target="_blank" rel="noopener noreferrer">${e.title}</a><div class="row small">${e.claims.slice(0, 2).map((c) => badge(CLAIM_TONE[c.type] ?? '', c.type.replace(/_/g, ' ')))} <span class="muted">confidence ${e.confidence} · ${e.published_at ? fmtDate(e.published_at) : 'undated'}</span> ${e.status !== 'active' ? badge(e.status) : ''}</div></td></tr>`)}</tbody></table>` : ''}
     <details><summary class="small">Ye score kyun?</summary><table><tbody>${Object.entries(t.breakdown).map(([k, f]) => html`<tr><td class="small nowrap">${k.replace(/([A-Z])/g, ' $1').toLowerCase()}</td><td class="num small">${f.value.toFixed(2)} × ${f.weight}</td><td><div class="score-bar"><span data-w="${f.value * 100}"></span></div></td><td class="small">${f.reason}</td></tr>`)}</tbody></table></details>

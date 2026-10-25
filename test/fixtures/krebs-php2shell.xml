@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Krebs on Security</title>
+    <link>https://krebsonsecurity.com</link>
+    <description>In-depth security news and investigation</description>
+    <item>
+      <title>Widespread PHP Flaw May Cause Many Site Outages Today</title>
+      <link>https://krebsonsecurity.com/2026/10/widespread-php-flaw-may-cause-many-site-outages-today/</link>
+      <pubDate>Tue, 21 Oct 2026 14:00:00 +0000</pubDate>
+      <description>A critical vulnerability in PHP (CVE-2026-109618) is being actively exploited. Government and hospital websites across Europe went offline. PHP maintainers released emergency patches.</description>
+    </item>
+    <item>
+      <title>NorForge: AI Agents Linked to Attacks on 100+ Company Websites</title>
+      <link>https://krebsonsecurity.com/2026/10/norforge-ai-agents-100-companies/</link>
+      <pubDate>Mon, 20 Oct 2026 10:00:00 +0000</pubDate>
+      <description>Security firm NorForge reports AI agent campaigns compromised more than 100 company websites, stealing credentials and API keys. Reuters and NorForge are notifying victims.</description>
+    </item>
+  </channel>
+</rss>

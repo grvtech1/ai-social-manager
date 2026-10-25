@@ -1,6 +1,7 @@
 // Explainable topic score. Each factor is 0..1 with a stated reason; the total is a weighted sum.
 import { clamp, hoursBetween, jaccard, keywords } from '../core/util.js';
 import { contentCategory } from './scope.js';
+import { clusterLabel } from './radar.js';
 
 export const WEIGHTS = Object.freeze({
   audienceRelevance: 0.18,
@@ -102,13 +103,18 @@ export function scoreTopic(topic, evidence, ctx) {
   // not the same signal as independent press corroborating it. Still counted, just weighted less.
   const vendorPenalty = hasIndependent ? 0 : -0.25;
   f.evidenceStrength = clamp(bestTrust * 0.8 + corroboration + rumor + vendorPenalty, 0, 1);
+  // news-radar (25 Oct): show cluster label ("4 outlets · HN 900 pts") when demand_json.cluster is set.
+  const cluster = ctx.demand?.cluster;
+  const clusterBadge = cluster
+    ? ` [${clusterLabel(Array.isArray(cluster.publishers) ? cluster.publishers.length : publishers.size, Number(cluster.hnPoints ?? 0))}]`
+    : '';
   r.evidenceStrength = [
     `${publishers.size} publisher(s)`,
     hasPrimary ? 'primary source present' : 'no primary source',
     hasIndependent ? 'independent coverage' : 'vendor-only: no independent coverage',
     rumor ? 'contains rumour' : null,
     publishers.size >= 2 ? `sources: ${[...publishers].join(', ')}` : null,
-  ].filter(Boolean).join('; ');
+  ].filter(Boolean).join('; ') + clusterBadge;
 
   if (topic.kind === 'evergreen') {
     f.freshness = 0.6;
@@ -176,11 +182,24 @@ export function scoreTopic(topic, evidence, ctx) {
     }
   }
 
-  return {
-    score: Math.round(penalizedTotal * 1000) / 1000,
-    breakdown: Object.fromEntries(Object.keys(WEIGHTS).map((k) => [k, { value: Math.round((f[k] ?? 0) * 100) / 100, weight: WEIGHTS[k], reason: r[k] }])),
-  };
+  // Coverage (25 Oct 2026): a story many trusted outlets report outranks any single article (Muse, with 25 articles,
+  // sat under one-article topics). Each independent trusted outlet past the first adds 0.05, up to 0.25. A big story
+  // (src/research/story.js: a personal-AI-agent launch, 3+ trusted outlets in 48 h) is at least BIG_STORY_SCORE.
+  const trustedOutlets = new Set(active.filter((e) => (e.trust_tier === 'primary' || e.trust_tier === 'reputable') && !e.is_vendor).map((e) => e.publisher)).size;
+  const coverage = clamp(COVERAGE_STEP * (trustedOutlets - 1), 0, COVERAGE_MAX);
+  const big = ctx.bigStory ?? null;
+  const final = clamp(Math.max(penalizedTotal + coverage, big ? BIG_STORY_SCORE : 0), 0, 1);
+  const breakdown = Object.fromEntries(Object.keys(WEIGHTS).map((k) => [k, { value: Math.round((f[k] ?? 0) * 100) / 100, weight: WEIGHTS[k], reason: r[k] }]));
+  if (coverage > 0 || big) {
+    const lane = big ? `; badi khabar lane (${big.lane}): ${big.outlets} trusted outlets within 48 h, score at least ${BIG_STORY_SCORE}` : '';
+    breakdown.coverage = { value: Math.round(coverage * 100) / 100, weight: 1, reason: `${trustedOutlets} trusted outlets reported it (+${coverage.toFixed(2)})${lane}` };
+  }
+  return { score: Math.round(final * 1000) / 1000, breakdown };
 }
+
+export const COVERAGE_STEP = 0.05;
+export const COVERAGE_MAX = 0.25;
+export const BIG_STORY_SCORE = 0.75;
 
 export function demandLabel(demand, settings, now = new Date()) {
   if (trendIsFresh(demand?.trend, now)) return 'trending';

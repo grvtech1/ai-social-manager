@@ -345,6 +345,22 @@ export const claimSchema = z.object({
   sourceIds: z.array(z.string()).max(4),
 });
 
+// A news script's fact pack as a version keeps it: the confirmed facts (each with the quotes that back it), how many
+// were one-source only, the numbers in dispute and the links that were refused.
+const factPackSchema = z.object({
+  checkedAt: z.string().max(40),
+  independentSources: z.number().int().min(0).max(50),
+  facts: z.array(z.object({
+    id: text(12), quote: text(1200), url: z.string().max(2000), source: text(200), date: z.string().max(40).nullable(), card: text(240),
+    sources: z.number().int().min(1).max(50), usable: z.literal(true), disputed: z.boolean(), disputedValues: z.array(z.string().max(40)).max(20),
+    sayInstead: z.string().max(300).nullable(), alsoIn: z.array(z.object({ source: text(200), quote: text(1200) })).max(12),
+  })).max(60),
+  singleSource: z.number().int().min(0),
+  rejected: z.number().int().min(0),
+  doNotUse: z.array(z.object({ url: z.string().max(2000), reason: z.string().max(400) })).max(30),
+  numberDisagreements: z.array(z.object({ context: z.string().max(200), values: z.array(z.string().max(40)).max(20), useInstead: z.string().max(400) })).max(20),
+});
+
 export const packageSchema = z.object({
   schemaVersion: z.literal(1),
   topic: z.object({
@@ -434,6 +450,13 @@ export const packageSchema = z.object({
     aiClipsEngine: z.enum(['ltx', 'h3']).nullable(),
     startedAt: z.string().max(40),
   }).optional(),
+  // News radar (25 Oct 2026): the fact pack a news script was written from (src/research/fact-pack.js, kept compact by
+  // src/scripting/fact-script.js), what the script check found then, and the source card (name + date) of each claim.
+  factPack: factPackSchema.optional(),
+  factCheck: z.object({ ok: z.boolean(), problems: z.array(z.string().max(400)).max(40) }).optional(),
+  sourceCards: z.array(z.object({
+    sceneId: text(40), claimId: text(12), factId: text(12), source: text(200), date: z.string().max(40).nullable(), label: text(240), url: z.string().max(2000),
+  })).max(40).optional(),
 });
 
 export function validatePackage(pkg) {
