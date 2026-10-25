@@ -88,9 +88,23 @@ async function loadAll(evidence, fetchPage, story) {
     } catch (err) {
       return doNotUse.push({ url: ev.url, publisher: ev.publisher ?? null, reason: `Could not load: ${err.message}` });
     }
-    const reason = rejectReason(page) ?? pageProblem(ev, page, story);
+    // The address the page ended at, read against the link (a relative one is a path on the same site).
+    let finalUrl = null;
+    try {
+      finalUrl = new URL(page.finalUrl || ev.url, ev.url).toString();
+    } catch {
+      // not an address at all
+    }
+    if (!finalUrl || !isHttpUrl(finalUrl)) return doNotUse.push({ url: ev.url, publisher: ev.publisher ?? null, reason: `The page answered with an address that is not a web link ("${String(page.finalUrl).slice(0, 60)}")` });
+    const read = { ...page, finalUrl };
+    let reason;
+    try {
+      reason = rejectReason(read) ?? pageProblem(ev, read, story);
+    } catch (err) {
+      reason = `Could not be checked: ${err.message}`;
+    }
     if (reason) return doNotUse.push({ url: ev.url, publisher: ev.publisher ?? null, reason });
-    return loaded.push({ ev, page });
+    return loaded.push({ ev, page: read });
   };
   for (let i = 0; i < evidence.length; i += FETCH_AT_ONCE) await Promise.all(evidence.slice(i, i + FETCH_AT_ONCE).map(one));
   const order = new Map(evidence.map((e, i) => [e.url, i]));
@@ -134,8 +148,9 @@ function verifyClaims(claims, sources, doNotUse) {
   const rejected = [];
   for (const claim of claims) {
     const quote = String(claim.quote ?? '').replace(/\s+/g, ' ').trim();
-    const src = sources.find((s) => s.url === claim.url);
-    const failed = doNotUse.find((d) => d.url === claim.url);
+    const url = linkKey(claim.url);
+    const src = sources.find((s) => s.url === url);
+    const failed = doNotUse.find((d) => d.url === url);
     if (!src) rejected.push({ url: claim.url, quote, reason: failed ? `Its page could not be loaded (${failed.reason})` : 'Its page was not fetched' });
     else if (tokensOf(quote).length < 3) rejected.push({ url: claim.url, quote, reason: 'Too short to stand as a quote (3 words or more)' });
     else if (!saysWordForWord(src.text, quote)) rejected.push({ url: claim.url, quote, reason: 'It is not on the page word for word' });
@@ -268,7 +283,7 @@ export async function buildFactPack(topic, evidence, { fetchPage = realFetchPage
   const story = { terms: termsOf(topic), ids: identifiersIn(topic) };
   const seen = new Set();
   const wanted = [...evidence, ...claims.filter((c) => c.url).map((c) => ({ url: c.url, publisher: c.source ?? null, title: '' }))]
-    .map((e) => ({ ...e, url: String(e.url ?? '').replace(/#.*$/, '') }))
+    .map((e) => ({ ...e, url: linkKey(e.url) }))
     .filter((e) => (seen.has(e.url) ? false : seen.add(e.url)))
     .slice(0, MAX_SOURCES);
   const { loaded, doNotUse } = await loadAll(wanted, fetchPage, story);
@@ -306,6 +321,11 @@ export async function buildFactPack(topic, evidence, { fetchPage = realFetchPage
     facts,
     numberDisagreements,
   };
+}
+
+/** A link as the fact pack reads and lists it: without its #fragment (the same page). */
+export function linkKey(url) {
+  return String(url ?? '').replace(/#.*$/, '');
 }
 
 /** The facts a script may state: confirmed by two independent sources. */

@@ -147,6 +147,20 @@ test('links that fail go to doNotUse with the reason, and never into sources or 
   assert.equal(pack.sources.length, 2);
 });
 
+test('a page that answers with an odd final address is refused; the rest of the pack is still built', async () => {
+  const { fetchPage } = pagesAt({
+    'https://krebs.example/php': { text: KREBS },
+    'https://wiz.example/php': { text: WIZ },
+    'https://odd.example/php2shell': { text: KREBS, finalUrl: 'https://' },
+    'https://rel.example/php2shell': { text: WIZ, finalUrl: '/php2shell' },
+  });
+  const evidence = [ev('https://krebs.example/php', 'Krebs on Security'), ev('https://wiz.example/php', 'Wiz'), ev('https://odd.example/php2shell', 'Odd'), ev('https://rel.example/php2shell#top', 'Rel')];
+  const pack = await buildFactPack(TOPIC, evidence, { fetchPage });
+  assert.match(pack.doNotUse.find((d) => d.url === 'https://odd.example/php2shell')?.reason ?? '', /address/i);
+  assert.ok(pack.sources.some((s) => s.url === 'https://rel.example/php2shell'), 'a relative final address is read against the link');
+  assert.ok(usableFacts(pack).length >= 1);
+});
+
 test('a page that is not the article it was cited as goes to doNotUse', async () => {
   const { fetchPage } = pagesAt({
     'https://krebs.example/php': { text: KREBS, title: 'Widespread PHP Flaw May Cause Many Site Outages Today' },
