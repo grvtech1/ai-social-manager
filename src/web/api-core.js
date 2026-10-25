@@ -252,7 +252,7 @@ export function registerCore(router, ctx) {
       const cutoff7d = new Date(Date.now() - 7 * 86_400_000).toISOString();
       const hiddenBig = db.all(
         `SELECT id, title, demand_json FROM topics
-         WHERE kind = 'time_sensitive' AND status NOT IN ('candidate', 'selected')
+         WHERE kind = 'time_sensitive' AND status NOT IN ('candidate', 'selected', 'merged')
            AND updated_at >= ?`,
         cutoff7d
       ).filter((t) => {

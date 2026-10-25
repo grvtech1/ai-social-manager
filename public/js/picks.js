@@ -100,6 +100,12 @@ export function whyChips(t, now = Date.now()) {
  */
 export function whyUp(t, now = Date.now()) {
   const parts = [];
+  const story = t.demand?.story;
+  if (story?.label && (story.articles ?? 0) >= 2) {
+    const events = Object.keys(story.events ?? {}).filter((e) => e !== 'update');
+    parts.push(`${story.label}: ${story.articles} articles${events.length ? ` (${events.join(', ')})` : ''}`);
+  }
+  if (t.demand?.bigStory) parts.push(`badi khabar: ${t.demand.bigStory.lane}, ${t.demand.bigStory.outlets} trusted outlets in 48 h`);
   const cluster = t.demand?.cluster ?? {};
   const outlets = Array.isArray(cluster.publishers) ? cluster.publishers.length : new Set((t.evidence ?? []).map((e) => e.publisher)).size;
   if (outlets >= 3) parts.push(`${outlets} alag outlets ne cover kiya (badi khabar)`);
@@ -119,6 +125,16 @@ export function whyUp(t, now = Date.now()) {
   }
   if (!parts.length) parts.push(`score ${Number(t.score ?? 0).toFixed(2)}`);
   return `Kyun upar hai: ${parts.slice(0, 4).join(' · ')}`;
+}
+
+/**
+ * The big-story lane (25 Oct): stories the research marked big (a personal-AI-agent launch covered by 3+ trusted
+ * outlets in 48 h). They show on Ideas whatever their rank, most-covered first.
+ */
+export function bigStoryLane(topics) {
+  return topics
+    .filter((t) => t.demand?.bigStory && (!t.status || t.status === 'candidate'))
+    .sort((a, b) => (b.demand.bigStory.outlets ?? 0) - (a.demand.bigStory.outlets ?? 0) || (b.score ?? 0) - (a.score ?? 0));
 }
 
 // Outlets known to report carefully, by their web address: a link on one starts as "reputable" (he can change it in

@@ -182,11 +182,24 @@ export function scoreTopic(topic, evidence, ctx) {
     }
   }
 
-  return {
-    score: Math.round(penalizedTotal * 1000) / 1000,
-    breakdown: Object.fromEntries(Object.keys(WEIGHTS).map((k) => [k, { value: Math.round((f[k] ?? 0) * 100) / 100, weight: WEIGHTS[k], reason: r[k] }])),
-  };
+  // Coverage (25 Oct 2026): a story many trusted outlets report outranks any single article (Muse, with 25 articles,
+  // sat under one-article topics). Each independent trusted outlet past the first adds 0.05, up to 0.25. A big story
+  // (src/research/story.js: a personal-AI-agent launch, 3+ trusted outlets in 48 h) is at least BIG_STORY_SCORE.
+  const trustedOutlets = new Set(active.filter((e) => (e.trust_tier === 'primary' || e.trust_tier === 'reputable') && !e.is_vendor).map((e) => e.publisher)).size;
+  const coverage = clamp(COVERAGE_STEP * (trustedOutlets - 1), 0, COVERAGE_MAX);
+  const big = ctx.bigStory ?? null;
+  const final = clamp(Math.max(penalizedTotal + coverage, big ? BIG_STORY_SCORE : 0), 0, 1);
+  const breakdown = Object.fromEntries(Object.keys(WEIGHTS).map((k) => [k, { value: Math.round((f[k] ?? 0) * 100) / 100, weight: WEIGHTS[k], reason: r[k] }]));
+  if (coverage > 0 || big) {
+    const lane = big ? `; badi khabar lane (${big.lane}): ${big.outlets} trusted outlets within 48 h, score at least ${BIG_STORY_SCORE}` : '';
+    breakdown.coverage = { value: Math.round(coverage * 100) / 100, weight: 1, reason: `${trustedOutlets} trusted outlets reported it (+${coverage.toFixed(2)})${lane}` };
+  }
+  return { score: Math.round(final * 1000) / 1000, breakdown };
 }
+
+export const COVERAGE_STEP = 0.05;
+export const COVERAGE_MAX = 0.25;
+export const BIG_STORY_SCORE = 0.75;
 
 export function demandLabel(demand, settings, now = new Date()) {
   if (trendIsFresh(demand?.trend, now)) return 'trending';
