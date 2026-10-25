@@ -22,7 +22,8 @@
     "perMillionChars": null
   },
   "elevenlabs": {
-    "perThousandChars": null
+    "perThousandChars": 0.22,
+    "_note": "His Creator-plan credits (~110,000 in Oct 2026; $22 per 100k chars): the rate only lets the spending limit count use, the voice is made from his prepaid credits. Set 25 Oct 2026 on his OK."
   },
   "image_generation": {
     "perImage": 0.041,
