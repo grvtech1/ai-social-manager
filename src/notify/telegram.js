@@ -18,6 +18,7 @@ import { nowIso, parseJson, randomToken } from '../core/util.js';
 import { safeEqual } from '../web/session.js';
 import { addFeedback } from '../learning/ledger.js';
 import { TAGS } from '../learning/registry.js';
+import { connectionHealth, sendHealthAlerts } from '../ops/health.js';
 
 const STATE_KEY = 'telegram_state';
 const PAIRING_MS = 10 * 60_000;
@@ -166,6 +167,8 @@ export function createTelegramService({ db, secrets, getSettings, log, client = 
     }
     if (events.length) await send(alertText(events)).catch((err) => log.warn('telegram alert failed', { error: err.message }));
     writeState({ cursor: until });
+    const health = connectionHealth(db, secrets, getSettings());
+    await sendHealthAlerts(db, health, (text) => send(text)).catch((err) => log.warn('health alerts failed', { error: err.message }));
   }
 
   // ---- inbound --------------------------------------------------------------------------

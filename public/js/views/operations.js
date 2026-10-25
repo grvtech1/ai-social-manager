@@ -225,6 +225,22 @@ export async function render(el) {
       const logs = await api('GET', '/api/logs');
       mount(body, html`<p class="small muted">Today's structured log (newest first, secrets redacted). Files: data/logs/app-YYYY-MM-DD.jsonl</p><table><tbody>${logs.map((l) => html`<tr><td class="small nowrap">${fmtDate(l.ts)}</td><td>${badge(l.level === 'error' ? 'fail' : l.level === 'warn' ? 'warn' : '', l.level)}</td><td class="small">${l.msg}${l.data ? html`<div class="help">${JSON.stringify(l.data).slice(0, 300)}</div>` : ''}</td></tr>`)}</tbody></table>`);
     },
+    async doctor() {
+      const d = await api('GET', '/api/ops/health');
+      const ICON = { green: '🟢', amber: '🟡', red: '🔴' };
+      mount(body, html`<div class="card">
+        <div class="spread"><h2>Connection Doctor</h2><button class="btn sm" data-refresh>Refresh</button></div>
+        <p class="small">Live check of accounts, tokens and disk. Telegram gets one alert per issue per day (Operations → Connection Doctor).</p>
+        <table><thead><tr><th>Source</th><th>Status</th><th>Detail</th></tr></thead><tbody>
+          ${d.sources.map((s) => html`<tr>
+            <td><strong>${s.label}</strong></td>
+            <td>${ICON[s.status] ?? '?'} ${s.status}</td>
+            <td class="small ${s.status === 'red' ? 'text-danger' : s.status === 'amber' ? 'text-warn' : 'muted'}">${s.detail ?? '—'}</td>
+          </tr>`)}
+        </tbody></table>
+      </div>`);
+      body.querySelector('[data-refresh]').onclick = () => views.doctor();
+    },
   };
-  tabs(el.querySelector('#o-tabs'), [['controls', 'Controls & backups'], ['jobs', 'Jobs'], ['costs', 'Costs'], ['dataflows', 'Data flows'], ['assets', 'Assets & rights'], ['logs', 'Logs']], (k) => views[k]().catch((e) => mount(body, html`<div class="alert danger">${e.message}</div>`)));
+  tabs(el.querySelector('#o-tabs'), [['controls', 'Controls & backups'], ['jobs', 'Jobs'], ['costs', 'Costs'], ['dataflows', 'Data flows'], ['assets', 'Assets & rights'], ['logs', 'Logs'], ['doctor', 'Connection Doctor']], (k) => views[k]().catch((e) => mount(body, html`<div class="alert danger">${e.message}</div>`)));
 }
