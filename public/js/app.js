@@ -117,7 +117,10 @@ function setActiveNav(view) {
 
 async function route() {
   const gen = routeGuard.next();
-  const [name, ...rest] = (location.hash.replace(/^#\/?/, '') || 'home').split('/');
+  const rawHash = location.hash.replace(/^#\/?/, '') || 'home';
+  const [rawPath, rawQs = ''] = rawHash.split('?');
+  const [name, ...rest] = rawPath.split('/');
+  const params = Object.fromEntries(new URLSearchParams(rawQs));
   const view = VIEWS.includes(name) ? name : 'home';
   setActiveNav(view);
   document.title = `${TITLES[view]} · AI PopUp`;
@@ -136,7 +139,7 @@ async function route() {
   try {
     const mod = await import(`./views/${view}.js`);
     if (!routeGuard.isCurrent(gen)) return;
-    const rendered = (await mod.render(viewEl, rest)) ?? null;
+    const rendered = (await mod.render(viewEl, rest, params)) ?? null;
     if (!routeGuard.isCurrent(gen)) { rendered?.destroy?.(); return; }
     current = rendered;
   } catch (err) {

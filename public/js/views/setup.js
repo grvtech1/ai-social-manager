@@ -201,7 +201,7 @@ function collect(form) {
   return data;
 }
 
-export async function render(el) {
+export async function render(el, _rest, params = {}) {
   const s = await api('GET', '/api/settings');
   mount(el, html`
     <!-- Settings sub-nav: quick links to related views + Emergency stop -->
@@ -466,12 +466,20 @@ export async function render(el) {
     };
   }
 
+  const TAB_KEYS = new Set(['creator', 'production', 'ai', 'publishing', 'advanced', 'secrets', 'memory', 'phone']);
+  const initTab = TAB_KEYS.has(params.tab) ? params.tab : 'creator';
   tabs(el.querySelector('#s-tabs'), [['creator', 'Creator'], ['production', 'Production'], ['ai', 'AI'], ['publishing', 'Publishing'], ['advanced', 'Advanced'], ['secrets', 'Secrets'], ['memory', 'Brand memory'], ['phone', 'Phone (no cable)']], (k) => {
     let run;
     if (k === 'secrets') run = secretsView;
     else if (k === 'memory') run = memoryView;
     else if (k === 'phone') run = () => renderPhone(body);
     else { const keys = GROUPS[k] || [k]; run = keys.length === 1 ? () => sectionView(keys[0]) : () => renderGroup(keys); }
-    run().catch((e) => mount(body, html`<div class="alert danger">${e.message}</div>`));
-  });
+    run().then(() => {
+      if (params.section) {
+        const sec = params.section.toLowerCase();
+        const target = [...body.querySelectorAll('label')].find((l) => l.textContent.trim().toLowerCase().startsWith(sec));
+        target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }).catch((e) => mount(body, html`<div class="alert danger">${e.message}</div>`));
+  }, initTab);
 }
