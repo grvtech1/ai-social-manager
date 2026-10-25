@@ -56,16 +56,15 @@ export function connectionHealth(db, secrets, settings, {
   }
 
   // Kaggle — amber if no token saved at all
-  const secretNames = new Set(secrets.list().map((s) => s.name));
-  const kaggleAny = [1, 2, 3].some((n) => secretNames.has(`kaggle_token_${n}`));
+  const kaggleAny = [1, 2, 3].some((n) => secrets.has(`kaggle_token_${n}`));
   push({ source: 'kaggle', label: 'Kaggle', status: kaggleAny ? 'green' : 'amber', detail: kaggleAny ? null : 'No token saved' });
 
   // Gemini — only checked when it is the active AI provider
   if (settings?.ai?.provider === 'gemini') {
     push({
       source: 'gemini', label: 'Gemini',
-      status: secretNames.has('gemini_api_key') ? 'green' : 'red',
-      detail: secretNames.has('gemini_api_key') ? null : 'API key missing',
+      status: secrets.has('gemini_api_key') ? 'green' : 'red',
+      detail: secrets.has('gemini_api_key') ? null : 'API key missing',
     });
   }
 
@@ -75,8 +74,8 @@ export function connectionHealth(db, secrets, settings, {
     const keyName = voiceProvider === 'openai' ? 'openai_api_key' : 'elevenlabs_api_key';
     push({
       source: 'voice', label: 'Voice',
-      status: secretNames.has(keyName) ? 'green' : 'red',
-      detail: secretNames.has(keyName) ? null : `${voiceProvider} API key missing`,
+      status: secrets.has(keyName) ? 'green' : 'red',
+      detail: secrets.has(keyName) ? null : `${voiceProvider} API key missing`,
     });
   }
 
