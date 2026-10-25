@@ -30,7 +30,10 @@ export const keepsItem = (source, item, scope) => {
   if (source.topics.includes('howto')) return true;
   // General (newspaper) feeds need full scope check.
   if (source.topics.includes('general')) return inScope(title, scope, item.summary);
-  // Dedicated AI/developer feeds: item passed the BUSINESS gate above, so keep it.
+  // Dedicated AI/developer/security feeds: item passed the BUSINESS gate above, so keep it.
+  // Security-topic feeds (topics: ["security"]) always reach here — they are not "general"
+  // (which requires inScope) and not "howto". Every non-business item from Krebs, THN,
+  // BleepingComputer, Ars Security passes; the BUSINESS gate at line 28 is the only filter.
   return true;
 };
 

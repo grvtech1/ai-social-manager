@@ -22,6 +22,18 @@ const sections = fs.readFileSync(file, 'utf8').split(/^## /m).map((s, i) => {
   return { title: i === 0 ? '(top)' : first.trim(), lines: (numbered.length ? numbered : i === 0 ? [] : plain).map(clean).filter(Boolean) };
 }).filter((s) => s.lines.length);
 
+// news-radar fix (25 Oct): a plain file (no ## headings, no numbered lines) used to silently exit 0
+// because the top section always got empty lines (i === 0 ? [] : plain). Guard added here so the
+// script never quietly "passes" a file it never actually checked.
+if (!sections.length) {
+  process.stderr.write(
+    'script-check: no checkable sections found.\n' +
+    '  Add numbered lines (1. …) or ## headings with text so the script can be checked.\n' +
+    '  A plain file with no numbered lines cannot be verified.\n'
+  );
+  process.exit(1);
+}
+
 let findings = 0;
 for (const { title, lines } of sections) {
   const pkg = { language: 'hinglish', scenes: [{ narration: lines.join(' ') }] };

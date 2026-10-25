@@ -1,6 +1,7 @@
 // Explainable topic score. Each factor is 0..1 with a stated reason; the total is a weighted sum.
 import { clamp, hoursBetween, jaccard, keywords } from '../core/util.js';
 import { contentCategory } from './scope.js';
+import { clusterLabel } from './radar.js';
 
 export const WEIGHTS = Object.freeze({
   audienceRelevance: 0.18,
@@ -102,13 +103,18 @@ export function scoreTopic(topic, evidence, ctx) {
   // not the same signal as independent press corroborating it. Still counted, just weighted less.
   const vendorPenalty = hasIndependent ? 0 : -0.25;
   f.evidenceStrength = clamp(bestTrust * 0.8 + corroboration + rumor + vendorPenalty, 0, 1);
+  // news-radar (25 Oct): show cluster label ("4 outlets · HN 900 pts") when demand_json.cluster is set.
+  const cluster = ctx.demand?.cluster;
+  const clusterBadge = cluster
+    ? ` [${clusterLabel(Array.isArray(cluster.publishers) ? cluster.publishers.length : publishers.size, Number(cluster.hnPoints ?? 0))}]`
+    : '';
   r.evidenceStrength = [
     `${publishers.size} publisher(s)`,
     hasPrimary ? 'primary source present' : 'no primary source',
     hasIndependent ? 'independent coverage' : 'vendor-only: no independent coverage',
     rumor ? 'contains rumour' : null,
     publishers.size >= 2 ? `sources: ${[...publishers].join(', ')}` : null,
-  ].filter(Boolean).join('; ');
+  ].filter(Boolean).join('; ') + clusterBadge;
 
   if (topic.kind === 'evergreen') {
     f.freshness = 0.6;

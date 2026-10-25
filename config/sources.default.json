@@ -28,6 +28,10 @@
     { "name": "MakeUseOf", "kind": "rss", "url": "https://www.makeuseof.com/feed/", "publisher": "MakeUseOf", "trust_tier": "reputable", "is_vendor": false, "topics": ["howto"], "enabled": true, "added": "2026-10-24" },
     { "name": "9to5Google", "kind": "rss", "url": "https://9to5google.com/feed/", "publisher": "9to5Google", "trust_tier": "reputable", "is_vendor": false, "topics": ["ai", "general"], "enabled": true, "added": "2026-10-24" },
     { "name": "9to5Mac", "kind": "rss", "url": "https://9to5mac.com/feed/", "publisher": "9to5Mac", "trust_tier": "reputable", "is_vendor": false, "topics": ["ai", "general"], "enabled": true, "added": "2026-10-24" },
-    { "name": "Microsoft News", "kind": "rss", "url": "https://news.microsoft.com/feed/", "publisher": "Microsoft", "trust_tier": "primary", "is_vendor": true, "topics": ["ai"], "enabled": true, "added": "2026-10-24" }
+    { "name": "Microsoft News", "kind": "rss", "url": "https://news.microsoft.com/feed/", "publisher": "Microsoft", "trust_tier": "primary", "is_vendor": true, "topics": ["ai"], "enabled": true, "added": "2026-10-24" },
+    { "name": "Krebs on Security", "kind": "rss", "url": "https://krebsonsecurity.com/feed/", "publisher": "Krebs on Security", "trust_tier": "reputable", "is_vendor": false, "topics": ["security"], "enabled": true, "added": "2026-10-25" },
+    { "name": "The Hacker News", "kind": "rss", "url": "https://feeds.feedburner.com/TheHackersNews", "publisher": "The Hacker News", "trust_tier": "reputable", "is_vendor": false, "topics": ["security"], "enabled": true, "added": "2026-10-25" },
+    { "name": "BleepingComputer", "kind": "rss", "url": "https://www.bleepingcomputer.com/feed/", "publisher": "Bleeping Computer", "trust_tier": "reputable", "is_vendor": false, "topics": ["security"], "enabled": true, "added": "2026-10-25" },
+    { "name": "Ars Technica — Security", "kind": "rss", "url": "https://feeds.arstechnica.com/arstechnica/security", "publisher": "Ars Technica", "trust_tier": "reputable", "is_vendor": false, "topics": ["security"], "enabled": true, "added": "2026-10-25" }
   ]
 }
