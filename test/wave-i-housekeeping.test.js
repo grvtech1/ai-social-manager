@@ -1,4 +1,5 @@
-// Wave I item 7: housekeeping — prune job_events / ai_cache / audit_log older than setting.
+// Wave I item 7: housekeeping — prune job_events / ai_cache / health_alerts older than setting.
+// Note: audit_log is no longer pruned (finding 5 fix — it holds the security trail).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { freshDb } from './helpers.js';
@@ -43,15 +44,18 @@ test('pruneDbTables: removes ai_cache older than cutoff', () => {
   assert.equal(db.all('SELECT key FROM ai_cache').length, 1, 'recent cache should remain');
 });
 
-test('pruneDbTables: removes audit_log entries older than cutoff', () => {
+// audit_log is never pruned (it holds the security trail; finding 5).
+test('pruneDbTables: does NOT remove audit_log entries', () => {
   const db = freshDb();
   insertOldAuditLog(db, 'old.action', 100);
   insertOldAuditLog(db, 'recent.action', 5);
+  const beforeCount = db.all('SELECT id FROM audit_log').length;
 
-  const result = pruneDbTables(db, { olderThanDays: 90 });
+  pruneDbTables(db, { olderThanDays: 90 });
 
-  assert.equal(result.auditLog, 1, 'should delete 1 old audit_log row');
-  assert.equal(db.all('SELECT action FROM audit_log').length, 1, 'recent audit_log should remain');
+  // db.pruned row is added; the two manually inserted rows must survive.
+  const after = db.all("SELECT action FROM audit_log WHERE action != 'db.pruned'");
+  assert.equal(after.length, beforeCount, 'audit_log rows must NOT be deleted by pruneDbTables');
 });
 
 test('pruneDbTables: returns zero counts when nothing to prune', () => {
@@ -64,7 +68,7 @@ test('pruneDbTables: returns zero counts when nothing to prune', () => {
 
   assert.equal(result.jobEvents, 0);
   assert.equal(result.aiCache, 0);
-  assert.equal(result.auditLog, 0);
+  assert.equal(result.healthAlerts, 0);
 });
 
 test('pruneDbTables: never touches cost_ledger or other non-log tables', () => {
