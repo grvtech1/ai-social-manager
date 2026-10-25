@@ -6,7 +6,10 @@ import { connectionHealth, sendHealthAlerts } from '../src/ops/health.js';
 import { alertText } from '../src/notify/messages.js';
 import { nowIso } from '../src/core/util.js';
 
-const fakeSecrets = (names = []) => ({ list: () => names.map((n) => ({ name: n })) });
+const fakeSecrets = (names = []) => ({
+  list: () => names.map((n) => ({ name: n })),
+  has: (name) => names.includes(name),
+});
 const fakeStatfs = (freeGb) => () => ({ bavail: Math.round(freeGb * 1e9), bsize: 1 });
 const fakeLastBackup = (result) => () => result;
 
