@@ -55,6 +55,19 @@ test('AgentRouter: a third-party relay on agentrouter.org, public work only, Hin
   assert.equal(p.jsonMode, false, 'structured output support is not confirmed: prompt + repair only');
 });
 
+test('OpenRouter and AgentRouter allow a long script: at least 2 minutes per model, at most 3', () => {
+  // A script expects ~4,500 output tokens (llm.js EXPECTED_OUTPUT); free models often stream 40-60 tokens a second.
+  for (const id of ['openrouter', 'agentrouter']) {
+    const { timeoutMs } = providerById(id);
+    assert.ok(timeoutMs >= 120_000 && timeoutMs <= 180_000, `${id}: ${timeoutMs}`);
+  }
+});
+
+test('the dashboard allowlist for the main AI never contains the relay (it gets private work)', async () => {
+  const { ALLOWED_BASE_URL_HOSTS } = await import('../src/core/local-tools.js');
+  for (const host of ['agentrouter.org', 'api.agentrouter.org', 'ps.air-outer.com']) assert.equal(ALLOWED_BASE_URL_HOSTS.includes(host), false, host);
+});
+
 test('providerById returns null for an unknown id', () => {
   assert.equal(providerById('nope'), null);
   assert.equal(providerById(undefined), null);
