@@ -8,6 +8,7 @@
 //     the frames differ too much — fail closed, never guess.
 //
 // The new render's approval is NOT touched; he still needs to approve before publishing.
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
@@ -32,7 +33,9 @@ function safeFile(root, file) {
  * The temp frame is written to os.tmpdir() so it cannot be a symlink into the media tree.
  */
 async function thumbnailAt(videoPath, t, { ffmpegFn = ffmpeg } = {}) {
-  const tmp = path.join(tmpdir(), `dh${process.pid}-${Date.now()}.raw`);
+  // Unique per call: the old and new frames are extracted in parallel, and a shared name (pid + millisecond) let
+  // one call overwrite or delete the other's frame, so two different videos could compare as the same frame.
+  const tmp = path.join(tmpdir(), `dh-${process.pid}-${randomUUID()}.raw`);
   try {
     await ffmpegFn([
       '-protocol_whitelist', 'file',
