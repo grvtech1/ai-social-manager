@@ -8,8 +8,8 @@ import { AppError, MissingRequirementError } from '../core/errors.js';
 import { canonicalJson, nowIso, sha256 } from '../core/util.js';
 import { checkBaseUrlChange } from '../core/local-tools.js';
 import { recordProviderHealth } from './provider-health.js';
-import { DEFAULT_FALLBACK_CHAIN, assertFreeModel, providerById } from './provider-registry.js';
-import { isProviderFault, recordFailure, recordSuccess, shouldSkip } from './circuit-breaker.js';
+import { DEFAULT_FALLBACK_CHAIN, PROVIDERS, assertFreeModel, providerById } from './provider-registry.js';
+import { isProviderFault, recordFailure, recordSuccess, resetCircuit, shouldSkip } from './circuit-breaker.js';
 import {
   PRIVACY, assertMainAiHost, assertNoFeedbackText, assertProviderAllowed, assertProviderHost, providerAllows, resolvePrivacyClass,
 } from './egress-guard.js';
@@ -121,6 +121,11 @@ function availableFallbacks(settings, secrets, { privacyClass = PRIVACY.PRIVATE,
 /** Stored-key legs that were left out only because this call is private (for a clear refusal). */
 function legsRefusedForPrivacy(settings, secrets, first) {
   return legOrder(settings, first).map(providerById).filter((p) => p && secrets.has(p.secretName) && !providerAllows(p, PRIVACY.PRIVATE));
+}
+
+/** A key was saved (secrets API): the free leg that uses it is asked again at once, even if its circuit was open. */
+export function forgetLegFailures(secretName) {
+  PROVIDERS.filter((p) => p.secretName === secretName).forEach((p) => resetCircuit(p.id));
 }
 
 /** The task's own free leg from Settings → AI (null = auto: the main AI, then the fallback order). */

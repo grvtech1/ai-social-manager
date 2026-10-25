@@ -3,9 +3,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
 import { freshDb, settingsFor } from './helpers.js';
-import { structuredCall } from '../src/ai/llm.js';
+import { structuredCall, forgetLegFailures } from '../src/ai/llm.js';
 import { spendSummary } from '../src/core/costs.js';
-import { resetAllCircuits, circuitStatus } from '../src/ai/circuit-breaker.js';
+import { resetAllCircuits, circuitStatus, recordFailure } from '../src/ai/circuit-breaker.js';
 import { KEYS, json, ok, busy, noCredit, routedFetch, fakeSecrets } from './ai-leg-helpers.js';
 
 const schema = z.object({ title: z.string() });
@@ -179,4 +179,13 @@ test('keys echoed back by failing providers never reach the final error', async 
     assert.match(err.message, /openrouter/);
     return true;
   });
+});
+
+test('saving a new key closes that leg\'s circuit only, so it is asked again at once', () => {
+  for (let i = 0; i < 3; i += 1) { recordFailure('openrouter'); recordFailure('gemini'); }
+  assert.equal(circuitStatus('openrouter'), 'open');
+  forgetLegFailures('openrouter_api_key');
+  assert.equal(circuitStatus('openrouter'), 'closed');
+  assert.equal(circuitStatus('gemini'), 'open', 'another leg keeps its state');
+  forgetLegFailures('elevenlabs_api_key'); // not an AI leg: nothing happens
 });
