@@ -104,7 +104,7 @@ test('the alert tick sends it to the paired chat while Telegram is on', async ()
 });
 
 test('not paired, or Telegram off: nothing is sent and nothing is marked (it goes once he turns it on)', async () => {
-  for (const telegram of [{ enabled: true, chatId: null }, { enabled: false, chatId: '77777' }]) {
+  for (const telegram of [{ enabled: true, chatId: '' }, { enabled: false, chatId: '77777' }]) {
     const db = freshDb();
     updateSettings(db, { notifications: { telegram } }, 'test');
     const settings = settingsFor(db);

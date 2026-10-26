@@ -20,6 +20,7 @@ import { addFeedback } from '../learning/ledger.js';
 import { TAGS } from '../learning/registry.js';
 import { connectionHealth, sendHealthAlerts } from '../ops/health.js';
 import { jobPulse, pulseAlerts, sendPulseAlerts } from '../ops/pulse.js';
+import { sendBigStoryAlerts } from './big-story.js';
 
 const STATE_KEY = 'telegram_state';
 const PAIRING_MS = 10 * 60_000;
@@ -182,6 +183,12 @@ export function createTelegramService({ db, secrets, getSettings, log, client = 
       await sendPulseAlerts(db, pulseAlerts(pulse), (text) => send(text));
     } catch (err) {
       log.warn('pulse alerts failed', { error: err.message });
+    }
+    // A story that just entered the Ideas "Badi khabar" lane: one message per story (src/notify/big-story.js).
+    try {
+      await sendBigStoryAlerts(db, (text) => send(text), { log });
+    } catch (err) {
+      log.warn('badi khabar alerts failed', { error: err.message });
     }
   }
 

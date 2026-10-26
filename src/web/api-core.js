@@ -248,7 +248,7 @@ export function registerCore(router, ctx) {
     if (spend.today > s.budget.dailyUsd * 0.8) alerts.push({ level: 'warn', text: `Daily AI spend at $${spend.today.toFixed(2)} of $${s.budget.dailyUsd}.`, action: 'operations' });
     // news-radar: alert when a "badi khabar" (3+ outlets or 500+ HN pts) is no longer in Ideas.
     // Covers stories that expired or were auto-dismissed in the last 7 days.
-    // TODO Wave I: also send to Telegram (src/notify) when that branch merges.
+    // Telegram: the phone already got one message when the story entered the Ideas lane (src/notify/big-story.js).
     try {
       const cutoff7d = new Date(Date.now() - 7 * 86_400_000).toISOString();
       const hiddenBig = db.all(
