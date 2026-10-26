@@ -15,9 +15,9 @@ const keyOf = (t) => String(t).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 // 3 px shadow and 1 px letter spacing, so they read on the light card papers as well as over his face. Devanagari keeps
 // Noto Sans Devanagari Bold. Lines are measured in the same weight, with room left for the letter spacing.
 const CAPTION_WEIGHT = 800;
-const CAPTION_OUTLINE = 7;
-const CAPTION_SHADOW = 3;
-const CAPTION_SPACING = 1;
+export const CAPTION_OUTLINE = 7;
+export const CAPTION_SHADOW = 3;
+export const CAPTION_SPACING = 1;
 const lineRoom = (w) => w * 0.97;
 
 const SENTENCE_END = /[.!?…]["'’)]*$/;
@@ -231,13 +231,13 @@ export function sentenceCues(sceneTimings) {
   return cues;
 }
 
-const assTime = (s) => {
+export const assTime = (s) => {
   const cs = Math.max(0, Math.round(s * 100));
   return `${Math.floor(cs / 360000)}:${String(Math.floor((cs % 360000) / 6000)).padStart(2, '0')}:${String(Math.floor((cs % 6000) / 100)).padStart(2, '0')}.${String(cs % 100).padStart(2, '0')}`;
 };
 
-const assColour = (hex, alpha = '00') => `&H${alpha}${hex.slice(5, 7)}${hex.slice(3, 5)}${hex.slice(1, 3)}`.toUpperCase();
-const assEscape = (t) => String(t).replace(/\\/g, '＼').replace(/[{}]/g, '');
+export const assColour = (hex, alpha = '00') => `&H${alpha}${hex.slice(5, 7)}${hex.slice(3, 5)}${hex.slice(1, 3)}`.toUpperCase();
+export const assEscape = (t) => String(t).replace(/\\/g, '＼').replace(/[{}]/g, '');
 
 /**
  * Build the ASS file. Each chunk is pre-wrapped with our own measurement so the layout is

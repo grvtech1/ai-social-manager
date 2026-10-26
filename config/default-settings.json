@@ -79,6 +79,14 @@
         "text": "#FFFFFF",
         "active": "#FFD23F",
         "key": "#22D3EE"
+      },
+      "style": "chunk",
+      "kinetic": {
+        "variant": "phrase",
+        "previewNext": true,
+        "accent": "cardStyle",
+        "popMs": 120,
+        "serifScale": 1.15
       }
     },
     "safeArea": {
@@ -277,7 +285,10 @@
       "openrouter": "nvidia/nemotron-3-ultra-550b-a55b:free",
       "agentrouter": "gpt-6.1-sol"
     },
-    "fallbackChain": ["gemini", "openrouter"],
+    "fallbackChain": [
+      "gemini",
+      "openrouter"
+    ],
     "taskProviders": {
       "ideas": "gemini",
       "extract": "gemini",
@@ -416,7 +427,12 @@
     "fallbackToLaptop": true,
     "keepOnKaggle": false,
     "voiceEnhance": false,
-    "accounts": { "render": 1, "transcribe": 1, "clips": 1, "voice": 1 },
+    "accounts": {
+      "render": 1,
+      "transcribe": 1,
+      "clips": 1,
+      "voice": 1
+    },
     "weeklyGpuHours": 30
   },
   "aiClips": {
