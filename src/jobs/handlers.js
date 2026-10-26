@@ -45,7 +45,6 @@ import { afterPlan, afterPlanChain, afterTranscribe, afterTranscribeChain, asRec
 import { kaggleFor, kaggleForOwner } from '../cloud/accounts.js';
 import { fbVersionJob } from '../content/fb-version-job.js';
 import { chatChange } from '../content/edit-chat.js';
-import { REEL_MAX_SECONDS } from '../publishing/facebook.js';
 import { autoPickStock } from '../media/stock.js';
 import { coverJob } from '../media/cover-choice.js';
 import { makePreview } from '../content/preview-job.js';
@@ -54,6 +53,7 @@ import { AppError } from '../core/errors.js';
 import { analyzeScreenRecording, ensureScreenAnalysis, queueScreenRerender } from '../media/screen-analyze.js';
 import { transliterateVoice, dispatchVoiceRun, pollVoiceRun } from '../cloud/voice-runs.js';
 import { fullAiNext } from '../content/full-ai.js';
+import { afterRenderFiled } from '../content/after-render.js';
 
 // ── Quota-deferred retry ─────────────────────────────────────────────────────
 
@@ -109,6 +109,36 @@ export function deferForQuota(db, contentId, { retryAfter, quotaWaits, instructi
   });
 
   return { quotaDeferred: true, retryAfter: retryAt };
+}
+
+/**
+ * Re-enqueue a job after a retryable error (503, timeout, transient AI failure) with a 10-minute
+ * delay. At most 3 retries — after that, throws with a Hinglish message so the job fails.
+ * Idempotency: each attempt uses `${idempotencyBase}:retry:${retryCount + 1}`.
+ *
+ * @param {object} db
+ * @param {string} jobType - the job type to re-enqueue (e.g. 'ideas.refill')
+ * @param {{ retryCount: number, idempotencyBase: string, payload?: object }} opts
+ * @returns {{ retryDeferred: true }}
+ */
+export function deferForRetry(db, jobType, { retryCount, idempotencyBase, payload = {} }) {
+  const MAX_RETRIES = 3;
+  if (retryCount >= MAX_RETRIES) {
+    throw new AppError(
+      'retry_exhausted',
+      `${jobType} 3 baar try karke bhi fail hua (503/timeout). Thodi der baad dobara chalega ya aap manually "Run now" kar sakte hain.`,
+      { retryable: false }
+    );
+  }
+  const retryAt = new Date(Date.now() + 10 * 60_000).toISOString();
+  enqueue(db, {
+    type: jobType,
+    payload: { ...payload, retryCount: retryCount + 1 },
+    runAfter: retryAt,
+    idempotencyKey: `${idempotencyBase}:retry:${retryCount + 1}`,
+    maxAttempts: 1,
+  });
+  return { retryDeferred: true };
 }
 
 /** Auto mode: approve and schedule only when every rule passes; otherwise leave for a human. */
@@ -173,7 +203,27 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null })
       const yt = secrets?.has('youtube_api_key') ? createYoutubePublic({ db, apiKey: await secrets.get('youtube_api_key'), timeZone: settings.publishing.timezone }) : null;
       return collectTrending({ db, settings, yt, log: ctx.log });
     },
-    'ideas.refill': ({ force = false } = {}, ctx) => refillIdeas({ db, secrets, settings: getSettings(), log: ctx.log, force, jobId: ctx.job.id }),
+    // A7: ideas.refill waits like content.script: ai_quota → defer until quota resets;
+    // retryable 503/timeout → re-enqueue with 10-min delay (at most 3 times), then fail.
+    'ideas.refill': async ({ force = false, retryCount = 0 } = {}, ctx) => {
+      try {
+        return await refillIdeas({ db, secrets, settings: getSettings(), log: ctx.log, force, jobId: ctx.job.id });
+      } catch (err) {
+        if (err.code === 'ai_quota' && err.details?.retryAfter) {
+          if (retryCount >= 3) throw new AppError('ai_quota_exhausted', 'Ideas ke liye AI quota 3 din se busy hai. Setup → AI check karo ya provider mein credit daalo.', { retryable: false });
+          const retryAt = new Date(new Date(err.details.retryAfter).getTime() + 5 * 60_000).toISOString();
+          const dayKey = err.details.retryAfter.slice(0, 10);
+          enqueue(db, { type: 'ideas.refill', payload: { retryCount: retryCount + 1 }, runAfter: retryAt, idempotencyKey: `ideas.refill:quota:${dayKey}`, maxAttempts: 1 });
+          ctx.log(`Ideas refill waits for AI quota (resets ${dayKey})`);
+          return { quotaDeferred: true, retryAfter: retryAt };
+        }
+        if (err.retryable || err.status === 503) {
+          ctx.log(`Ideas refill fail (${err.message?.slice(0, 80)}); dobara try hoga 10 min mein`);
+          return deferForRetry(db, 'ideas.refill', { retryCount, idempotencyBase: `ideas.refill:${ctx.job.id}`, payload: { force } });
+        }
+        throw err;
+      }
+    },
     // AI muqabla: the same prompt to 2 free AIs, results blind until his pick (src/jobs/compare-job.js).
     'ai.compare': ({ runId }, ctx) => runCompareJob({ db, secrets, settings: getSettings(), runId, log: ctx.log, jobId: ctx.job.id }),
     'learning.update': () => updateLearning(db, getSettings()),
@@ -297,8 +347,8 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null })
         return { cloud: true, batchId };
       }
       const r = await renderContent({ db, secrets, settings, contentId, jobId: ctx.job.id, log: ctx.log, force });
-      // A video longer than a Facebook Reel gets its Facebook version first; QC then sees it.
-      if (Number(db.get('SELECT duration_s FROM renders WHERE id = ?', r.renderId)?.duration_s) > REEL_MAX_SECONDS) enqueue(db, { type: 'content.fb_version', payload: { renderId: r.renderId }, idempotencyKey: `fb:${r.renderId}`, maxAttempts: 2 });
+      // Shared post-render steps (FB version when > 90 s): identical to cloud import path.
+      await afterRenderFiled(db, r.renderId, { settings, log: ctx.log });
       if (chain) enqueue(db, { type: 'content.qc', payload: { contentId }, idempotencyKey: `qc:${r.renderId}`, maxAttempts: 2 });
       return r;
     },

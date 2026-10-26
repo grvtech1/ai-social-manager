@@ -6,7 +6,7 @@ import { consumeOAuthState, createOAuthState, getAccount, pkcePair } from '../pu
 import { youtubeAuthUrl, youtubeDisconnect, youtubeExchangeCode, requestedScopes } from '../publishing/youtube.js';
 import { instagramAuthUrl, instagramConnectWithToken, instagramDisconnect, instagramExchangeCode, instagramScopes } from '../publishing/instagram.js';
 import { facebookConnectWithToken, facebookDisconnect, facebookScopes } from '../publishing/facebook.js';
-import { applyPostCover, cancelPost, needsManualCheck, postCoverInfo, recordManualPost, retryPost, schedulePublishing } from '../publishing/publisher.js';
+import { applyPostCover, cancelPost, needsManualCheck, postCoverInfo, recordManualPost, resetTrialReelIneligible, retryPost, schedulePublishing } from '../publishing/publisher.js';
 import { enqueue, RECONCILE_MAX_ATTEMPTS } from '../jobs/queue.js';
 import { analyzeExperiment, createExperiment, dashboardSummary, upsertLearning, weeklyReport } from '../analytics/learning.js';
 import { importMetricsCsv, retentionCurve } from '../analytics/collect.js';
@@ -70,6 +70,11 @@ export function registerGrowth(router, ctx) {
     const account = await facebookConnectWithToken({ db, secrets, settings: getSettings(), token: b.token, pageId });
     db.audit('owner', 'account.connect', 'facebook', { account: account.account_name });
     ok(res, account);
+  });
+  router.post('/api/accounts/instagram/reset-trial-ineligible', (req, res) => {
+    resetTrialReelIneligible(db);
+    db.audit('owner', 'account.reset_trial_ineligible', 'instagram', {});
+    ok(res, { ok: true });
   });
   router.post('/api/accounts/:platform/disconnect', async (req, res, { platform }) => {
     if (platform === 'youtube') ok(res, await youtubeDisconnect({ db, secrets }));

@@ -82,12 +82,31 @@ function pruneRuns(render, from, log) {
 }
 
 /**
+ * For full-AI videos (presenter mode 'none'): the render's own final video becomes the cover
+ * source — frames of the finished video + the title, through the same makeCovers pipeline.
+ * Camera and avatar presenter paths are unchanged.
+ * Exported for unit tests.
+ */
+export function sourceForCover(db, render) {
+  const pkg = parseJson(db.get('SELECT package_json FROM content_versions WHERE id = ?', render.version_id)?.package_json, null);
+  const mode = pkg ? presenterMode(pkg) : 'none';
+  if (TAKE_KINDS[mode]) {
+    // camera or avatar — use the original clip (may throw if the file is missing)
+    return takeFor(db, render);
+  }
+  // Full-AI video: use the render's own video path. The render must exist and be a real file.
+  const videoPath = realFileIn(paths.media, render.video_path);
+  if (!videoPath) throw conflict('The render video is missing; render again before making covers.', 'Render the video first.');
+  return { take: videoPath, name: path.basename(videoPath), avatar: false, fullAi: true };
+}
+
+/**
  * Job content.covers: a new run folder of candidates for one render, from his original clip, or (`from`, a run
  * name) new words on the frames of that earlier run in seconds. A failed run leaves no half-made folder.
  */
 export async function coverJob({ db, renderId, request, from = null, log = () => {}, run = null, statfs = fs.statfsSync }) {
   const render = renderFor(db, renderId);
-  const source = from ? null : takeFor(db, render);
+  const source = from ? null : sourceForCover(db, render);
   try {
     const s = statfs(render.dir);
     if (s.bavail * s.bsize < MIN_FREE_BYTES) throw new AppError('disk_low', 'Less than 1.5 GB free on this PC', { hint: 'Free some disk space, then make the covers again.' });

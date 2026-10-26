@@ -9,7 +9,7 @@ import { getOps } from '../core/settings.js';
 import { AppError, IntegrationError, MissingRequirementError, conflict, invalid, notFound } from '../core/errors.js';
 import { keywords, localDate, newId, nowIso, parseJson, sha256File } from '../core/util.js';
 import { recheckEvidence } from '../research/evidence.js';
-import { getAccount } from './oauth.js';
+import { getAccount, saveAccount } from './oauth.js';
 import { youtubeAccessToken, youtubeFindRecentUpload, youtubeResource, youtubeSetThumbnail, youtubeUpload, youtubeVideoStatus, YOUTUBE_SCOPES } from './youtube.js';
 import { instagramContainerStatus, instagramFindRecent, instagramMedia, instagramPublish, instagramToken } from './instagram.js';
 import { FACEBOOK_PUBLISH_SCOPE, REEL_MAX_SECONDS, facebookFindRecentReel, facebookPublishReel, facebookReelStatus, facebookSetReelCover, facebookToken } from './facebook.js';
@@ -43,6 +43,27 @@ export const trialOf = (post) => {
   return TRIAL_STRATEGIES.includes(t) ? t : null;
 };
 const PLATFORM_NAMES = Object.freeze({ youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook' });
+
+/**
+ * After Instagram refuses a Trial Reel (account does not yet meet the follower requirement),
+ * persist the ineligibility on the account so the publish dialog stops offering Trial Reel.
+ * Merges immutably into the existing details so no prior detail is lost.
+ */
+export function recordTrialReelIneligible(db) {
+  const account = getAccount(db, 'instagram');
+  const merged = { ...account.details, trialReelIneligible: true, trialReelIneligibleAt: nowIso() };
+  saveAccount(db, 'instagram', { details: merged });
+}
+
+/**
+ * Clear the Trial Reel ineligibility flag so the publish dialog offers Trial Reel again.
+ * Merges immutably: all other details fields are preserved.
+ */
+export function resetTrialReelIneligible(db) {
+  const account = getAccount(db, 'instagram');
+  const { trialReelIneligible: _removed, trialReelIneligibleAt: _removedAt, ...rest } = account.details ?? {};
+  saveAccount(db, 'instagram', { details: rest });
+}
 
 /**
  * What a post past its slot does (Setup → Publishing): published within the grace minutes, or later only under
@@ -725,6 +746,13 @@ export async function publishPost({ db, secrets, settings, postId, job, log = ()
         enqueue(db, { type: 'publish.reconcile', payload: { postId }, runAfter: new Date(Date.now() + 60_000).toISOString(), maxAttempts: RECONCILE_MAX_ATTEMPTS, idempotencyKey: `reconcile:${postId}:${attemptNo}` });
       });
       return { reconciling: true };
+    }
+    // A Trial Reel Instagram refused for this account: remember it so the publish dialog stops
+    // offering Trial Reel. Only for the trialRefused detail — rate-limit, token and network
+    // errors are not a sign that the account is permanently ineligible. A refused post is never
+    // retried as a normal Reel automatically (retryable is false, so willRetry is false above).
+    if (err.details?.trialRefused && post.platform === 'instagram') {
+      try { recordTrialReelIneligible(db); } catch { /* non-fatal: the post outcome is already set */ }
     }
     if (willRetry) {
       setPost(db, postId, { state: 'scheduled', last_error: `${err.message} (retrying)` });
