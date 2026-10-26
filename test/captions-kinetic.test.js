@@ -225,6 +225,20 @@ test("defaultSettings: captions.kinetic defaults exist and have correct types", 
   assert.ok(k.popMs > 0, 'popMs must be positive');
 });
 
+test("settings: kinetic accent takes only 'cardStyle' or a #RRGGBB colour", async () => {
+  const { validateSettings } = await import('../src/core/settings.js');
+  const withAccent = (accent) => {
+    const s = structuredClone(defaultSettings());
+    s.production.captions.kinetic = { ...s.production.captions.kinetic, accent };
+    return s;
+  };
+  assert.equal(validateSettings(withAccent('cardStyle')).production.captions.kinetic.accent, 'cardStyle');
+  assert.equal(validateSettings(withAccent('#1C36D6')).production.captions.kinetic.accent, '#1C36D6');
+  for (const bad of ['blue', '#FF002', 'red; }', '#GGGGGG']) {
+    assert.throws(() => validateSettings(withAccent(bad)), (err) => /invalid/i.test(err.message), `accepted ${bad}`);
+  }
+});
+
 test("loadSettings: captions.style defaults to 'chunk' on a fresh DB", () => {
   const db = freshDb('kinetic-defaults');
   const { settings } = loadSettings(db);
