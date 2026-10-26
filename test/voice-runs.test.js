@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { freshDb, settingsFor } from './helpers.js';
 import { paths } from '../src/config.js';
@@ -1365,6 +1366,31 @@ const KERNEL_PATH = path.resolve(
   path.dirname(new URL(import.meta.url).pathname.slice(1).replace(/^\//, '')),
   '..', 'src', 'cloud', 'indicf5-kernel.py',
 ).replace(/\//g, path.sep);
+
+test('indicf5-kernel.py: the narration loudness step survives a take with speech runs of different lengths (no ragged np.array)', async (t) => {
+  const { execFile } = await import('node:child_process');
+  const { promisify } = await import('node:util');
+  const run = promisify(execFile);
+  const src = fs.readFileSync(KERNEL_PATH, 'utf8');
+  // The old step built np.array([...]) from slices of different lengths, which numpy ≥ 1.24 refuses after all the GPU work.
+  assert.ok(!/np\.array\(\[x\[int\(a \* sr\)/.test(src), 'the ragged np.array of speech slices must be gone');
+  const fn = src.match(/^def speech_rms\([\s\S]*?(?=^\S)/m)?.[0];
+  assert.ok(fn, 'speech_rms() must be a top-level function in the kernel');
+  try {
+    await run('python', ['-c', 'import numpy'], { timeout: 30000 });
+  } catch {
+    t.skip('numpy is not installed on this machine');
+    return;
+  }
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rms-'));
+  const file = path.join(dir, 'check.py');
+  fs.writeFileSync(file, `import numpy as np\n${fn}\nx = np.linspace(-0.5, 0.5, 24000).astype(np.float32)\nsegs = [(0.0, 0.10), (0.20, 0.55), (0.70, 0.71)]\nprint(round(float(speech_rms(x, 24000, segs)), 6))\nprint(round(float(speech_rms(x, 24000, [])), 6))\n`);
+  const { stdout } = await run('python', [file], { timeout: 30000 });
+  fs.rmSync(dir, { recursive: true, force: true });
+  const [many, none] = stdout.trim().split(/\r?\n/).map(Number);
+  assert.ok(many > 0.01 && many < 1, `rms of the speech runs, got ${many}`);
+  assert.equal(none, 0.001, 'no speech: the same 1e-3 floor as before');
+});
 
 test('indicf5-kernel.py parses as valid Python', async () => {
   const { exec } = await import('node:child_process');

@@ -184,6 +184,17 @@ def assign_tokens(tokens, segs):
     return out
 
 
+def speech_rms(x, sr, segs):
+    """RMS of the speech runs only (1e-3 when there is none). The runs differ in length, so they are joined
+    with np.concatenate; building np.array from them fails on numpy >= 1.24 after all the GPU work is done."""
+    runs = [x[int(a * sr):int(b * sr)] for a, b in segs]
+    runs = [r for r in runs if len(r) > 0]
+    if not runs:
+        return 1e-3
+    flat = np.concatenate(runs)
+    return float(np.sqrt(np.mean(flat ** 2)))
+
+
 def tighten_audio(x, sr, segs):
     """Keep LEAD_KEEP before first seg, cap inner pauses at PAUSE_MAX, 60 ms after last."""
     pieces = []
@@ -371,12 +382,7 @@ try:
         word_edges = assign_tokens(tokens, segs)
         y, tmap = tighten_audio(x, sr, segs)
         # Loudness normalise: speech RMS to -24 dBFS.
-        speech_mask = np.array([x[int(a * sr):int(b * sr)] for a, b in segs])
-        if len(speech_mask) > 0:
-            flat = np.concatenate([seg for seg in speech_mask if len(seg) > 0]) if any(len(seg) > 0 for seg in speech_mask) else np.zeros(1)
-            rms = np.sqrt(np.mean(flat ** 2)) if len(flat) > 0 else 1e-3
-        else:
-            rms = 1e-3
+        rms = speech_rms(x, sr, segs)
         gain = (10 ** (-24 / 20)) / max(rms, 1e-6)
         y = y * gain
 

@@ -265,6 +265,25 @@ test('transliterate: Devanagari text with standard Hindi characters passes vocab
   assert.equal(result.length, 1);
 });
 
+// ── Order and coverage: the AI cannot repeat, drop or reorder narration units ────
+
+test('transliterate: a unit sent twice with another left out (same count) is refused', async () => {
+  const units = segmentUnits(SCENES_EN);
+  const twice = [GOOD_RESPONSE[0], GOOD_RESPONSE[0]];
+  await assert.rejects(
+    () => transliterate(units, SCENES_EN, { call: fakeCall(twice) }),
+    (err) => err.code === 'transliterate_duplicate' && /u01/.test(err.message),
+  );
+});
+
+test('transliterate: units returned in reverse order come back in the script order', async () => {
+  const units = segmentUnits(SCENES_EN);
+  const reversed = [GOOD_RESPONSE[1], GOOD_RESPONSE[0]];
+  const result = await transliterate(units, SCENES_EN, { call: fakeCall(reversed) });
+  assert.deepEqual(result.map((u) => u.id), units.map((u) => u.id));
+  assert.deepEqual(result.map((u) => u.tokens[0].rom), ['AI', 'Ek']);
+});
+
 // ── Fix 7: each unit is checked against its own words, not the whole scene ────
 
 test('transliterate: a scene split into multiple units passes when each unit tokens match unit words (Fix 7)', async () => {
