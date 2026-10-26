@@ -59,10 +59,14 @@ function graphError(r, what) {
 function trialRefusal(err, trial) {
   if (!trial || err.retryable || err.details?.needsVideoUrl || err.code === 'missing_requirement') return err;
   return new IntegrationError(`Instagram did not take this video as a Trial Reel: ${err.message}`.slice(0, 400), {
-    retryable: false, status: err.status, details: { ...err.details, trialRefused: true },
+    retryable: false, status: err.status,
+    details: { ...err.details, trialRefused: true, trialReelIneligibleReason: err.message.slice(0, 200) },
     hint: 'If your account has no Trial Reels yet, publish it again as a normal Reel (Publish → Instagram: normal Reel).',
   });
 }
+
+/** Exported for unit testing only. */
+export const _trialRefusalForTest = trialRefusal;
 
 async function appCreds(secrets) {
   const id = await secrets.get('meta_app_id');

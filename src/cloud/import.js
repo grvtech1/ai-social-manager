@@ -12,7 +12,7 @@ import { nowIso, parseJson, sha256File } from '../core/util.js';
 import { IntegrationError } from '../core/errors.js';
 import { probe } from '../media/ffmpeg.js';
 import { presenterMode } from '../content/presenter.js';
-import { afterRenderFiled } from '../content/after-render.js';
+import { afterRenderFiledSafe } from '../content/after-render.js';
 
 const LOCKED = new Set(['approved', 'scheduled', 'uploading', 'published']);
 const OWN_VOICE = new Set(['upload', 'camera', 'avatar']);
@@ -179,13 +179,14 @@ export async function importCloudResults({ db, settings, outDir, sent, batchId, 
         enqueue(db, { type: 'content.qc', payload: { contentId: job.contentId }, idempotencyKey: `qc:${renderId}`, maxAttempts: 2 });
         return 'imported';
       });
-      // The Facebook version of a long video is enqueued after the transaction succeeds (afterRenderFiled is async).
-      if (outcome === 'imported') await afterRenderFiled(db, renderId, { settings, log });
     } catch (err) {
       fs.rmSync(dir, { recursive: true, force: true });
       outcomes.push({ contentId: job.contentId, status: 'failed', error: `could not file the render: ${err.message}` });
       continue;
     }
+    // afterRenderFiledSafe is isolated: a failing enqueue logs a warning and never deletes
+    // the committed render's directory (it is outside the try/catch that calls rmSync).
+    if (outcome === 'imported') await afterRenderFiledSafe(db, renderId, { settings, log });
     if (outcome === 'stale') log(`${job.contentId}: imported, but the script changed meanwhile — render the new version`);
     if (outcome !== 'imported') {
       outcomes.push({ contentId: job.contentId, status: outcome, renderId });
