@@ -9,6 +9,19 @@ import { invalid } from '../core/errors.js';
 
 /** The open models (WanGP names) and what is known of them on Kaggle's free T4 (spike 20 Oct 2026, review 125). */
 export const ENGINES = Object.freeze({
+  wan: Object.freeze({
+    key: 'wan',
+    model: 'ti2v_2_2',
+    label: 'Wan2.2 5B (Apache-2.0, experimental, 480p)',
+    generator: 'Wan2.2 5B (AI-generated on Kaggle)',
+    license: 'Apache-2.0',
+    trial: true,
+    // Existing 20 Oct WanGP profile-4 T4 spike: 81 frames, 480x832, 909 s including model load.
+    // 81 / 24 = 3.375 seconds (the old filename said 5s). Round UP; not a new quality benchmark.
+    note: 'Experimental: a previous free-T4 test made 3.375 s at 480p in about 15 min with WanGP offloading. Plan about 25 min per 5-second clip plus setup. Motion, hands and realism need a new shot review; 720p is not offered.',
+    secsPerFrame: Object.freeze({ 480: 12 }),
+    maxClass: 480,
+  }),
   ltx: Object.freeze({
     key: 'ltx',
     model: 'ltx2_25_22B_distilled',

@@ -245,6 +245,26 @@ test('calendar → produce queues the script/render/QC chain; missing credential
   assert.ok(flows.flows.some((f) => f.name.startsWith('Rendering') && f.hosts.length === 0));
 });
 
+test('local production data-flow labels match selected runtime and do not claim cloud uploads', async () => {
+  const previous = (await (await get('/api/settings')).json()).data.settings;
+  try {
+    const saved = await put('/api/settings', { ai: { provider: 'local' }, aiEdit: { ai: 'local' }, production: { timing: { method: 'faster-whisper' } } });
+    assert.equal(saved.status, 200, JSON.stringify(await saved.json()));
+    const { flows } = (await (await get('/api/dataflows')).json()).data;
+    const draft = flows.find((f) => f.name === 'AI drafting (local)');
+    assert.equal(draft.direction, 'local');
+    assert.deepEqual(draft.hosts, []);
+    assert.match(draft.cost, /Free/);
+    assert.equal(flows.find((f) => f.name.includes('offline faster-whisper')).active, true);
+    assert.equal(flows.find((f) => f.name === 'AI Edit: take transcription (Kaggle)').active, false);
+    assert.equal(flows.find((f) => f.name === 'AI Edit: storyboard, take review, chat (free Gemini)').active, false);
+    assert.equal(flows.find((f) => f.name === 'Speech timing model (one-time download)').active, false);
+    assert.equal(flows.find((f) => f.name === 'AI Edit: storyboard, take review, chat (local AI)').active, true);
+  } finally {
+    await put('/api/settings', { ai: { provider: previous.ai.provider }, aiEdit: { ai: previous.aiEdit.ai }, production: { timing: { method: previous.production.timing.method } } });
+  }
+});
+
 test('editing a script that waits for your recording keeps it waiting (no render that would fail)', async () => {
   assert.equal((await put('/api/settings', { production: { voice: { provider: 'upload' } } })).status, 200);
   const slots = (await (await get('/api/calendar')).json()).data;

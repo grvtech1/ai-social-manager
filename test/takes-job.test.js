@@ -79,6 +79,25 @@ test('transcribeTakes: Kaggle words romanised and saved with each take; looks me
   assert.equal(calls.length, 1);
 });
 
+test('selected offline speech keeps takes on this PC even with Kaggle enabled, and allows an explicit retry', { skip: !ffmpegVersion() && 'FFmpeg not installed' }, async () => {
+  const { db, settings, item, takes } = await setup();
+  const offline = settingsFor(db, { production: { timing: { method: 'faster-whisper' } }, cloud: { enabled: true } });
+  const secrets = { has() { throw new Error('offline mode must not inspect Kaggle credentials'); } };
+  const neverCloud = async () => { throw new Error('offline mode must not upload'); };
+  let heard = 0;
+  const hear = async () => {
+    heard++;
+    return { engine: 'faster-whisper-cpu-int8', clock: 'file', words: [{ text: 'Aapka', start: 0.2, end: 0.6 }, { text: 'data', start: 0.7, end: 1.1 }] };
+  };
+  const run = await transcribeTakes({ db, settings: offline, secrets, contentId: item.id, kaggleClient: {}, asr: neverCloud, hear, measure: async () => ({ seconds: 0, stretches: [] }) });
+  assert.deepEqual([run.where, run.transcribed, run.cleanup], ['local', 2, null]);
+  assert.equal(savedTranscript(takesOf(db, item.id)[0]).provenance.source, 'faster-whisper-cpu-int8');
+  await transcribeTakes({ db, settings: offline, secrets, contentId: item.id, again: [takes[0].id], kaggleClient: {}, asr: neverCloud, hear, measure: async () => ({ seconds: 0, stretches: [] }) });
+  assert.equal(heard, 3, 'only the take explicitly selected for another transcription');
+  assert.equal(settings.production.timing.method, 'whisper', 'initial settings object is unchanged');
+  db.close();
+});
+
 test('planJoins and joinPlannedTakes: the AI review is checked, the plan saved; the parts joined into the camera clip with its words', { skip: !ffmpegVersion() && 'FFmpeg not installed' }, async () => {
   const { db, settings, item, takes } = await setup();
   await transcribeTakes({ db, secrets: { has: () => false }, settings, contentId: item.id, kaggleClient: {}, asr: async () => ({ results: KAGGLE_RESULTS(takes), cleanup: null }) });

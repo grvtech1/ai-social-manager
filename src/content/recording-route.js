@@ -14,6 +14,7 @@ import { editablePackage, hasOwnNarration, newCameraLook } from './presenter-act
 import { takesOf, TAKE_KIND } from './takes-job.js';
 import { LINES_ENGINE } from './story-plan.js';
 import { cloudConfigured } from '../cloud/batches.js';
+import { fasterWhisperFiles } from '../media/asr-faster-whisper.js';
 import { ffmpeg, probe } from '../media/ffmpeg.js';
 import { enqueue } from '../jobs/queue.js';
 import { paths } from '../config.js';
@@ -25,11 +26,12 @@ const LOCKED = new Set(['approved', 'scheduled', 'uploading', 'published']);
 // The longest recording made a take (the recorder's own limit is far below this).
 const CONVERT_TIMEOUT_MS = 30 * 60_000;
 export const SWITCHED_OFF = 'AI Edit by itself was switched off meanwhile (or the cloud, or the lines engine)';
-export const ROUTE_NOTE = 'Your Studio recording: AI Edit cuts it line by line (transcribing on Kaggle, then choosing and joining); the join renders';
+export const ROUTE_NOTE = 'Your Studio recording: AI Edit cuts it line by line (transcribing, then choosing and joining); the join renders';
 
 /** Whether a recording from the Studio's recorder goes through AI Edit by itself (see the top of this file). */
 export function routesThroughAiEdit(settings, secrets) {
-  return settings.aiEdit?.fromRecorder !== false && (settings.aiEdit?.engine ?? LINES_ENGINE) === LINES_ENGINE && cloudConfigured(settings, secrets, 'transcribe');
+  const speechReady = settings.production.timing?.method === 'faster-whisper' ? fasterWhisperFiles() : cloudConfigured(settings, secrets, 'transcribe');
+  return settings.aiEdit?.fromRecorder !== false && (settings.aiEdit?.engine ?? LINES_ENGINE) === LINES_ENGINE && speechReady;
 }
 
 /**

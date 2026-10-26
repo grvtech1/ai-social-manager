@@ -101,7 +101,8 @@ export async function hearOnPc({ take, pkg, settings, log, hearing = hearRecordi
     await ffmpeg(soundArgs(take.path, wav, take.meta.exclude), { timeoutMs: 10 * 60_000 });
     const keyterms = [...new Set(pkg.scenes.flatMap((s) => s.narration.match(/\b[A-Z][\w.-]{2,}\b/g) ?? []))].slice(0, 50);
     // The takes' sound stays on this PC here, whatever the caption timing uses (Setup may name Deepgram).
-    const local = { ...settings, production: { ...settings.production, timing: { ...settings.production.timing, method: 'whisper' } } };
+    const method = settings.production.timing?.method === 'faster-whisper' ? 'faster-whisper' : 'whisper';
+    const local = { ...settings, production: { ...settings.production, timing: { ...settings.production.timing, method } } };
     const { heard } = await hearing({ wav, language: pkg.language, settings: local, secrets: null, keyterms, log });
     return heard?.words?.length ? { words: heard.words.map((w) => ({ text: romaniseToken(String(w.text).trim()).replace(/[<>]/g, '').slice(0, 40), start: w.start, end: w.end })).filter((w) => /[\p{L}\p{N}]/u.test(w.text)), engine: heard.engine ?? 'this PC (Whisper)', clock: TRANSCRIPT_CLOCK } : null;
   } finally {
@@ -181,7 +182,8 @@ export async function transcribeTakes({ db, secrets, settings, contentId, again 
   // His recordings' sound goes to Kaggle only when he turned the cloud on himself (Setup → Advanced, Kaggle), on the
   // account he chose for transcriptions (Operations → Costs); an account whose week is nearly used sends it to this PC.
   let overQuota = null;
-  if (kaggleClient || cloudConfigured(settings, secrets, 'transcribe')) {
+  const offline = settings.production.timing?.method === 'faster-whisper';
+  if (!offline && (kaggleClient || cloudConfigured(settings, secrets, 'transcribe'))) {
     const kaggle = kaggleClient ?? await kaggleFor({ secrets, settings, role: 'transcribe', timeoutMs: 120_000 });
     const clientForOwner = kaggleClient ? null : (who) => kaggleForOwner({ db, secrets, owner: who, timeoutMs: 120_000 });
     // Asked once: the leftovers sweep and the weekly meter both need the account this client is.
@@ -205,17 +207,24 @@ export async function transcribeTakes({ db, secrets, settings, contentId, again 
       return { transcribed, where: 'kaggle', cleanup: cleanup ? { allVerified: cleanup.allVerified, pending: cleanup.pending } : null, notKept, unheard };
     }
   }
-  if (overQuota) log(`Kaggle account ${overQuota} has nearly used this week's GPU: the takes are transcribed on this PC with Whisper (weaker on Hinglish). Pick another account for transcriptions in Operations → Costs → Kaggle accounts.`, null, 'warn');
+  if (offline) log('offline faster-whisper selected: takes stay on this PC; CPU int8, no Kaggle or cloud fallback');
+  else if (overQuota) log(`Kaggle account ${overQuota} has nearly used this week's GPU: the takes are transcribed on this PC with Whisper (weaker on Hinglish). Pick another account for transcriptions in Operations → Costs → Kaggle accounts.`, null, 'warn');
   else log('the cloud is off (Setup → Advanced, Kaggle): the takes are transcribed on this PC with Whisper (weaker on Hinglish)', null, 'warn');
   let transcribed = 0;
   // A take heard again keeps its Kaggle transcript rather than get this PC's weaker one.
-  for (const take of todo.filter((t) => !savedTranscript(t))) {
+  for (const take of todo.filter((t) => offline || !savedTranscript(t))) {
     const heard = await hear({ take, pkg, settings, log });
     heartbeat();
     transcribed += keep(take, { source: truncate(heard?.engine ?? 'this PC (Whisper)', 120), method: 'asr', ...(heard?.clock ? { clock: heard.clock } : {}), words: heard?.words ?? [] });
   }
   const unheard = await markUnheard(db, contentId, ids, { log, measure });
-  return { transcribed, where: 'pc', cleanup: null, notKept, unheard };
+  return { transcribed, where: offline ? 'local' : 'pc', cleanup: null, notKept, unheard };
+}
+
+/** Preserve the recognizer provenance when local/cloud takes are joined. */
+function joinedSource(takes, ids, suffix) {
+  const sources = [...new Set([...ids].map((id) => savedTranscript(takes[id])?.provenance.source).filter(Boolean))];
+  return truncate(`${sources.join(' + ') || 'Saved speech transcripts'}, ${suffix}`, 120);
 }
 
 // The longest a take's face scan reads, and how long it may run: a take's own length (20 minutes at most).
@@ -351,7 +360,7 @@ export async function joinPlannedTakes({ db, settings, contentId, log = () => {}
   const joined = await joinTakes({ segments: segments.map((s) => ({ file: takes[s.takeId].path, in: s.in, out: s.out })), out, preset: settings.hardware.x264Preset, levels, log });
   const matched = matchedTakes(joined.matched, takes);
   log(`joined ${segments.length} part(s) from ${new Set(segments.map((s) => s.takeId)).size} take(s): ${joined.seconds} s${matched.length ? `; matched to the main take: ${matched.map((m) => m.what).join('; ')}` : ''}`);
-  const transcript = parseTranscript({ source: `${ASR_SOURCE}, joined from the takes`, method: 'asr', clock: TRANSCRIPT_CLOCK, words: joinedWords(segments) }, { duration: joined.seconds + 0.5 });
+  const transcript = parseTranscript({ source: joinedSource(takes, segments.map((s) => s.takeId), 'joined from the takes'), method: 'asr', clock: TRANSCRIPT_CLOCK, words: joinedWords(segments) }, { duration: joined.seconds + 0.5 });
   const meta = { transcript, joinedFrom: { madeAt: nowIso(), segments: segments.map((s) => ({ sceneId: s.sceneId, takeId: s.takeId, in: s.in, out: s.out })), matched } };
   await saveJoined(db, { id, out, parts: segments.length, contentId, meta });
   const applied = setPresenter(db, settings, contentId, { mode: 'camera', assetId: id });
@@ -389,7 +398,7 @@ async function joinLines({ db, settings, contentId, pkg, log }) {
   const rules = settingRulesIn(db, 'aiEdit');
   if (rules.length) log(`edit shaped by your rule(s): ${rules.map((r) => r.key).join(', ')}`);
   log(`joined ${edit.segments.length} part(s) of ${story.pieces.length} piece(s) from ${new Set(edit.segments.map((s) => s.takeId)).size} take(s): ${joined.seconds} s${edit.speed !== 1 ? ` at ${edit.speed}x` : ''}${joined.batches > 1 ? ` (${joined.batches} batches)` : ''}${cuts.length ? `; cut out: ${cuts.map((c) => `"${c}"`).join(', ')}` : ''}${matched.length ? `; matched to the main take: ${matched.map((m) => m.what).join('; ')}` : ''}`);
-  const transcript = parseTranscript({ source: `${ASR_SOURCE}, joined line by line`, method: 'asr', clock: TRANSCRIPT_CLOCK, words: edit.words.filter((w) => w.text.trim()).map((w) => ({ text: w.text.slice(0, 40), start: w.start, end: w.end })) }, { duration: joined.seconds + 0.5 });
+  const transcript = parseTranscript({ source: joinedSource(takeRows, edit.segments.map((s) => s.takeId), 'joined line by line'), method: 'asr', clock: TRANSCRIPT_CLOCK, words: edit.words.filter((w) => w.text.trim()).map((w) => ({ text: w.text.slice(0, 40), start: w.start, end: w.end })) }, { duration: joined.seconds + 0.5 });
   const markers = edit.markers.length === pkg.scenes.length - 1 && edit.markers.length <= MAX_MARKERS ? edit.markers : null;
   const meta = {
     transcript,

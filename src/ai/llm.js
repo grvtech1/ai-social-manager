@@ -1,5 +1,6 @@
 // Provider-neutral entry point for structured AI calls: cache → budget gate → call → cost record.
 import { anthropicStructured } from './anthropic.js';
+import { localAiOrigin, localStructured } from './local.js';
 import { openaiCompatibleStructured } from './openai-compatible.js';
 import { GEMINI_OPENAI_BASE } from './models.js';
 import { assertBudget, estimateTokens, llmCost, llmRates, recordCost } from '../core/costs.js';
@@ -149,12 +150,14 @@ function taskPick(settings, task) {
  * A public-only relay counts only for a caller that says its call is public.
  */
 export function aiConfigured(settings, secrets = null, { privacyClass = PRIVACY.PRIVATE } = {}) {
+  if (settings.ai.provider === 'local') return Boolean(settings.ai.local?.model);
   if (['anthropic', 'openai_compatible', 'gemini'].includes(settings.ai.provider)) return true;
   if (secrets && availableFallbacks(settings, secrets, { privacyClass }).length > 0) return true;
   return false;
 }
 
 export function describeProvider(settings) {
+  if (settings.ai.provider === 'local') return { provider: 'local', model: settings.ai.local?.model ?? null };
   if (settings.ai.provider === 'anthropic') return { provider: 'anthropic', model: settings.ai.anthropic.model };
   if (settings.ai.provider === 'openai_compatible') return { provider: 'openai_compatible', model: settings.ai.openaiCompatible.model };
   if (settings.ai.provider === 'gemini') return { provider: 'gemini', model: settings.ai.gemini.model };
@@ -405,6 +408,22 @@ export async function structuredCall({ db, secrets, settings, task, system, user
   assertNoFeedbackText(system, user);
   const call = { db, secrets, settings, task, system, user, schema, schemaName, jobId, contentId, now, privacyClass: resolvePrivacyClass({ task, privacyClass, system, user }) };
   const { provider, model } = describeProvider(settings);
+
+  // Explicit local mode takes priority over per-task cloud picks and fallback chains.
+  // There is no catch-and-forward path: failure stays on this PC.
+  if (provider === 'local') {
+    const origin = localAiOrigin(settings.ai.local.baseUrl);
+    const cacheKey = sha256(canonicalJson({ provider, origin, model, system, user, schemaName, local: settings.ai.local }));
+    const cached = cachedAnswer(call, { id: provider }, model, cacheKey);
+    if (cached) return cached;
+    let result;
+    try { result = await localStructured({ settings, model, system, user, schema }); }
+    catch (err) { noteHealth(provider, err); throw err; }
+    noteHealth(provider);
+    recordCost(db, settings, { provider, operation: task, model, units: result.usage, estimatedUsd: 0, actualUsd: 0, jobId, contentId });
+    if (settings.ai.cacheResponses) db.run('INSERT OR REPLACE INTO ai_cache (key, provider, model, response_json, created_at) VALUES (?, ?, ?, ?, ?)', cacheKey, provider, model, JSON.stringify(result.data), nowIso());
+    return { data: result.data, provider, model, cached: false, usd: 0 };
+  }
 
   const pick = taskPick(settings, task);
   if (pick) return tryFreeFallbacks({ ...call, originalError: null, first: pick });

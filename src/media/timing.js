@@ -46,7 +46,7 @@ export async function hearRecording({ wav, language, settings, log = () => {}, t
     // Hinglish/Hindi: transcribe as Hindi. Left to auto-detect, Whisper tends to TRANSLATE into
     // English, and translated word times do not follow the real speech.
     const whisperLanguage = { en: 'english', hi: 'hindi', hinglish: 'hindi' }[language] ?? null;
-    const heard = await transcribe(wav, { language: whisperLanguage, model });
+    const heard = await transcribe(wav, { language: whisperLanguage, model, ...(settings.production.timing?.method === 'faster-whisper' ? { engine: 'faster-whisper' } : {}) });
     log(`speech recognised: ${heard.words.length} words (${Math.round((Date.now() - t0) / 1000)}s)`);
     return { heard, note: null };
   } catch (err) {
