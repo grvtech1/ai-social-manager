@@ -94,9 +94,11 @@ export function sourceForCover(db, render) {
     // camera or avatar — use the original clip (may throw if the file is missing)
     return takeFor(db, render);
   }
-  // Full-AI video: use the render's own video path. The render must exist and be a real file.
-  const videoPath = realFileIn(paths.media, render.video_path);
-  if (!videoPath) throw conflict('The render video is missing; render again before making covers.', 'Render the video first.');
+  // Full-AI video: use the render's own video path.
+  // Pinned to render.dir (not just paths.media) to prevent path-traversal via a tampered render row.
+  // Also requires a video extension: cover frames can only come from a video file.
+  const videoPath = realFileIn(render.dir, render.video_path);
+  if (!videoPath || !TAKE_TYPES.test(videoPath)) throw conflict('The render video is missing or is not a video file; render again before making covers.', 'Render the video first.');
   return { take: videoPath, name: path.basename(videoPath), avatar: false, fullAi: true };
 }
 

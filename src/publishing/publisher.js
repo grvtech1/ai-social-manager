@@ -752,7 +752,7 @@ export async function publishPost({ db, secrets, settings, postId, job, log = ()
     // errors are not a sign that the account is permanently ineligible. A refused post is never
     // retried as a normal Reel automatically (retryable is false, so willRetry is false above).
     if (err.details?.trialRefused && post.platform === 'instagram') {
-      try { recordTrialReelIneligible(db); } catch { /* non-fatal: the post outcome is already set */ }
+      try { recordTrialReelIneligible(db); } catch (flagErr) { log(`[warn] Could not record Trial Reel ineligibility for post ${postId}: ${flagErr.message}`); }
     }
     if (willRetry) {
       setPost(db, postId, { state: 'scheduled', last_error: `${err.message} (retrying)` });

@@ -25,3 +25,15 @@ export async function afterRenderFiled(db, renderId, { settings, log = () => {} 
     log(`FB version enqueued for render ${renderId} (${durationS.toFixed(1)} s > ${REEL_MAX_SECONDS} s)`);
   }
 }
+
+/**
+ * Isolated caller: catches any error from afterRenderFiled and logs a warning.
+ * Never propagates — a failing enqueue must not delete a committed render's files.
+ */
+export async function afterRenderFiledSafe(db, renderId, { settings, log = () => {} }) {
+  try {
+    await afterRenderFiled(db, renderId, { settings, log });
+  } catch (err) {
+    log(`[warn] afterRenderFiled failed for render ${renderId}: ${err.message}`);
+  }
+}

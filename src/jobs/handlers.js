@@ -213,7 +213,8 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null })
           if (retryCount >= 3) throw new AppError('ai_quota_exhausted', 'Ideas ke liye AI quota 3 din se busy hai. Setup → AI check karo ya provider mein credit daalo.', { retryable: false });
           const retryAt = new Date(new Date(err.details.retryAfter).getTime() + 5 * 60_000).toISOString();
           const dayKey = err.details.retryAfter.slice(0, 10);
-          enqueue(db, { type: 'ideas.refill', payload: { retryCount: retryCount + 1 }, runAfter: retryAt, idempotencyKey: `ideas.refill:quota:${dayKey}`, maxAttempts: 1 });
+          // Keep `force` so a manual "Refill now" stays manual; distinct key prevents merging with auto-scheduled refills.
+          enqueue(db, { type: 'ideas.refill', payload: { retryCount: retryCount + 1, force }, runAfter: retryAt, idempotencyKey: `ideas.refill:quota:${dayKey}:${force ? 'force' : 'auto'}`, maxAttempts: 1 });
           ctx.log(`Ideas refill waits for AI quota (resets ${dayKey})`);
           return { quotaDeferred: true, retryAfter: retryAt };
         }
