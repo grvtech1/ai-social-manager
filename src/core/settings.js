@@ -103,7 +103,7 @@ export const settingsSchema = z.object({
         variant: z.enum(['word', 'phrase']).default('phrase'),
         previewNext: z.boolean().default(true),
         // 'cardStyle' resolves the accent from the video's card style (blue/pink/neo); else an explicit hex.
-        accent: z.string().max(20).default('cardStyle'),
+        accent: z.union([z.literal('cardStyle'), hex]).default('cardStyle'),
         // Duration of the entrance scale-pop animation in milliseconds.
         popMs: z.number().int().min(50).max(500).default(120),
         // Instrument Serif renders visually smaller than Inter ExtraBold at the same font size.
