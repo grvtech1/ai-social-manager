@@ -369,5 +369,5 @@
   .shotsheet { gap: 12px; }
   .shotsheet-hook { font-size: 1.4rem; }
   .shotsheet-narration { font-size: 0.95rem; }
-  body:has(.shotsheet) { background: #fff; color: #000; }
+  body:has(.shotsheet) { background: white; color: black; } /* paper, not the theme: keywords keep theme tokens for screens */
 }
