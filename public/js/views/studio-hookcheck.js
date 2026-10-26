@@ -1,0 +1,44 @@
+// A2: Hook gate before recording — shown on the Script tab.
+// Calls GET /api/content/:id/hookcheck (pure server-side checks, no AI/network).
+// Warn only; never blocks.  One-line mount: mountHookCheck(el, contentId)
+import { api, html, mount } from '../lib.js';
+
+const STATUS_ICON = { pass: '✓', warn: '⚠' };
+
+/**
+ * Mount the hook-gate panel into `el`.
+ * Fetches the 3 Hinglish verdicts for the content item's current package and
+ * renders them as a compact advisory card.  Warn only — never prevents the
+ * next step.
+ *
+ * @param {Element} el         Container element to render into
+ * @param {string}  contentId  The content item id
+ */
+export async function mountHookCheck(el, contentId) {
+  try {
+    const { verdicts } = await api('GET', `/api/content/${contentId}/hookcheck`);
+    if (!verdicts?.length) return;
+    const allPass = verdicts.every((v) => v.status === 'pass');
+    mount(el, html`
+      <details class="hookcheck-card ${allPass ? 'pass' : 'warn'}" ${allPass ? '' : 'open'}>
+        <summary class="hookcheck-summary">
+          Hook check — record karne se pehle
+          ${allPass
+            ? html`<span class="badge good">sab theek</span>`
+            : html`<span class="badge warn">${verdicts.filter((v) => v.status === 'warn').length} dhyan do</span>`}
+        </summary>
+        <ul class="hookcheck-list">
+          ${verdicts.map((v) => html`
+            <li class="hookcheck-item hookcheck-${v.status}">
+              <span class="hookcheck-icon" aria-hidden="true">${STATUS_ICON[v.status] ?? '?'}</span>
+              <span class="hookcheck-question">${v.question}</span>
+              ${v.hint ? html`<div class="hookcheck-hint">${v.hint}</div>` : ''}
+            </li>
+          `)}
+        </ul>
+      </details>
+    `);
+  } catch {
+    // Advisory only — a fetch failure is silently ignored so the Script tab still loads.
+  }
+}

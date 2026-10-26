@@ -13,6 +13,7 @@ import { openAiClips } from './ai-clips.js';
 import { nearbyVideos, SPACING_HOURS, zonedMs } from '../publish-spacing.js';
 import { screenPanel } from './screen-panel.js';
 import { openAiCompare, sceneAskField } from './ai-compare.js';
+import { mountHookCheck } from './studio-hookcheck.js';
 
 const LOCKED_UI = new Set(['approved', 'scheduled', 'uploading', 'published']);
 // The side of a prayog a script was given (src/learning/experiments-live.js), in his words.
@@ -341,6 +342,7 @@ function drawTabs(box, d, jobs, refresh, prefetchedTakes = null) {
       ${passed.length ? html`<details class="qc-passed" data-open="qc-passed"><summary>${passed.length} passed check${passed.length === 1 ? '' : 's'}</summary>${passed.map(qcRow)}</details>` : ''}`;
     },
     script: () => html`
+      <div class="hookcheck-wrap"></div>
       <p><strong>Question:</strong> ${pkg.topic.question}<br><strong>Takeaway:</strong> ${pkg.topic.takeaway}<br><span class="muted small">Audience: ${pkg.topic.audience} · Series: ${pkg.topic.series} · ${pkg.generation.method}${pkg.generation.model ? ` (${pkg.generation.model})` : ''}</span></p>
       <h3>Hook options</h3>
       <ol>${pkg.hooks.map((h, i) => html`<li>${i === pkg.recommendedHook ? html`<strong>${h.text}</strong> <span class="badge good">recommended</span>` : h.text} <span class="badge">${h.angle}</span><div class="help">${h.rationale}</div></li>`)}</ol>
@@ -419,6 +421,7 @@ function drawTabs(box, d, jobs, refresh, prefetchedTakes = null) {
       }).catch((err) => { if (current()) mount(body, html`<div class="alert danger"><span>Hook options could not be loaded: ${err.message}</span></div>`); });
     } else {
       remount(body, views[k]());
+      if (k === 'script') mountHookCheck(body.querySelector('.hookcheck-wrap'), d.item.id);
       if (k === 'dm-offer') mountDmOfferForm(body, d.item.id, refresh);
       if (k === 'qc') {
         // Wire override toggle buttons: "I like it — publish anyway" reveals the reason panel.

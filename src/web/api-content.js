@@ -7,6 +7,7 @@ import { removeScreenDerivatives } from '../media/screen-analyze.js';
 import { paths } from '../config.js';
 import { readJson, ok, streamToFile, mediaUrl, sniffMedia as sniff } from './http.js';
 import { checkScriptQuality } from '../qc/script-quality.js';
+import { scriptHookVerdicts } from '../qc/hook-gate.js';
 import { createSource, deleteSource, listSources, updateSource } from '../research/sources.js';
 import { addEvidenceFromUrl, getEvidence, listEvidence, setEvidenceStatus } from '../research/evidence.js';
 import { rescoreTopic, dismissTopic, markBigStoriesSeen } from '../research/collector.js';
@@ -365,6 +366,19 @@ export function registerContent(router, ctx) {
     if (!ver) return ok(res, { score: 1, warnings: [] });
     const pkg = JSON.parse(ver.package_json);
     ok(res, checkScriptQuality(pkg, { hinglish: item.language === 'hinglish' }));
+  });
+
+  // Hook gate: read-only advisory verdicts for the current version's package.
+  // Three Hinglish questions run at the Script stage before recording (warn only).
+  router.get('/api/content/:id/hookcheck', (req, res, { id }) => {
+    const item = getItem(db, id);
+    const ver = item.current_version_id
+      ? db.get('SELECT package_json FROM content_versions WHERE id = ? AND content_id = ?', item.current_version_id, id)
+      : null;
+    if (!ver) return ok(res, { verdicts: [] });
+    const pkg = JSON.parse(ver.package_json);
+    const settings = getSettings();
+    ok(res, { verdicts: scriptHookVerdicts(pkg, settings) });
   });
 
   // ---- assets ----
