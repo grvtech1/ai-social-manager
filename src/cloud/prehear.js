@@ -1,4 +1,5 @@
-// Before a cloud render: his own recording (the camera or avatar clip, or his voice upload) heard on this PC by
+// Before a cloud render: offline faster-whisper runs on this PC when explicitly selected; otherwise
+// his own recording (the camera or avatar clip, or his voice upload) is heard on this PC by
 // Deepgram, when Setup times captions with it and its key is saved, and the words kept with the recording. The cloud
 // machine gets no keys (they stay on this PC), so without this it times scenes and captions with the small Whisper
 // model, which cannot follow Hinglish (20 Oct 2026: 12–36 % of the script heard; the captions were the script spread
@@ -16,6 +17,8 @@ import { durationOf } from '../media/ffmpeg.js';
 import { normaliseWav } from '../media/tts.js';
 import { parseTranscript, savedTranscript } from '../media/transcript.js';
 import { parseJson, truncate } from '../core/util.js';
+import { transcribeFasterWhisper } from '../media/asr-faster-whisper.js';
+import { romaniseToken } from '../media/romanise.js';
 
 const DEEPGRAM_KEY = 'deepgram_api_key';
 const CLIP_MODES = new Set(['camera', 'avatar']);
@@ -46,15 +49,17 @@ export function transcriptWords(words) {
 }
 
 /** One recording heard and its transcript saved. Returns the number of words kept. */
-async function hearOne({ db, secrets, rec, pkg, deepgram }) {
+async function hearOne({ db, secrets, rec, pkg, deepgram, offline, offlineAsr }) {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-prehear-'));
   try {
     // The same sound the render times from (src/media/render.js buildAudio): its words land on the render's clock.
     const wav = path.join(work, 'recording.wav');
     await normaliseWav(rec.path, wav);
     const duration = await durationOf(wav);
-    const heard = await deepgram(wav, { apiKey: await secrets.get(DEEPGRAM_KEY), keyterms: keytermsFrom(pkg.scenes) });
-    const words = transcriptWords(heard.words ?? []);
+    const heard = offline
+      ? await offlineAsr(wav, { language: pkg.language === 'en' ? 'english' : 'hindi' })
+      : await deepgram(wav, { apiKey: await secrets.get(DEEPGRAM_KEY), keyterms: keytermsFrom(pkg.scenes) });
+    const words = transcriptWords((heard.words ?? []).map((w) => offline ? { ...w, text: romaniseToken(w.text) } : w));
     if (!words.length) return 0;
     const transcript = parseTranscript({ source: truncate(`${heard.engine}, heard on this PC before the cloud render`, 120), method: 'asr', words }, { duration });
     // Read again just before writing: anything saved with the recording meanwhile stays.
@@ -72,9 +77,10 @@ async function hearOne({ db, secrets, rec, pkg, deepgram }) {
  * Hear, on this PC, the recordings of the videos about to render in the cloud (see the top of this file).
  * Returns { heard: [contentId], skipped: reason | null }. `deepgram` is for the tests.
  */
-export async function hearForCloud({ db, secrets, settings, contentIds, log = () => {}, deepgram = transcribeDeepgram }) {
-  if (settings.production?.timing?.method !== 'deepgram') return { heard: [], skipped: 'caption timing is not set to Deepgram' };
-  if (!secrets?.has?.(DEEPGRAM_KEY)) return { heard: [], skipped: 'no Deepgram key in Secrets' };
+export async function hearForCloud({ db, secrets, settings, contentIds, log = () => {}, deepgram = transcribeDeepgram, offlineAsr = transcribeFasterWhisper }) {
+  const offline = settings.production?.timing?.method === 'faster-whisper';
+  if (!offline && settings.production?.timing?.method !== 'deepgram') return { heard: [], skipped: 'caption timing is not set to Deepgram or offline faster-whisper' };
+  if (!offline && !secrets?.has?.(DEEPGRAM_KEY)) return { heard: [], skipped: 'no Deepgram key in Secrets' };
   const heard = [];
   for (const contentId of contentIds) {
     const version = currentVersion(db, contentId);
@@ -82,10 +88,10 @@ export async function hearForCloud({ db, secrets, settings, contentIds, log = ()
     if (!rec?.path || !fs.existsSync(rec.path) || savedTranscript(rec)) continue;
     try {
       const t0 = Date.now();
-      const n = await hearOne({ db, secrets, rec, pkg: version.package, deepgram });
+      const n = await hearOne({ db, secrets, rec, pkg: version.package, deepgram, offline, offlineAsr });
       if (n) {
         heard.push(contentId);
-        log(`${rec.original_name ?? rec.id}: ${n} words heard on this PC by Deepgram (${Math.round((Date.now() - t0) / 1000)} s) for the cloud render's captions`);
+        log(`${rec.original_name ?? rec.id}: ${n} words heard on this PC by ${offline ? 'offline faster-whisper' : 'Deepgram'} (${Math.round((Date.now() - t0) / 1000)} s) for the cloud render's captions`);
       }
     } catch (err) {
       // The cloud then times this recording itself, as before.

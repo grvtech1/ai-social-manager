@@ -20,10 +20,10 @@ const KEYS = { has: (n) => n === 'deepgram_api_key' || n === 'kaggle_api_token',
 const NO_DEEPGRAM = { has: (n) => n === 'kaggle_api_token', get: async () => 'KGAT_test' };
 
 /** A video with a 3-second voice upload (a real WAV: the PC measures it before hearing it). */
-function videoWithNarration(db, settings) {
+function videoWithNarration(db, settings, language = 'en') {
   const idea = getIdea('counter-arguments');
   const item = createContentItem(db, { title: idea.title, series: idea.series, pillar: idea.pillar });
-  addVersion(db, item.id, packageFromIdea(idea, settings), { createdBy: 'template' });
+  addVersion(db, item.id, { ...packageFromIdea(idea, settings), language }, { createdBy: 'template' });
   const id = newId('ast');
   const file = path.join(paths.uploads, `${id}.wav`);
   fs.mkdirSync(paths.uploads, { recursive: true });
@@ -76,6 +76,32 @@ test('hearForCloud: the recording is heard once on this PC and its words kept wi
   const again = await hearForCloud({ db, secrets: KEYS, settings, contentIds: [c.contentId], deepgram: fakeDeepgram(calls) });
   assert.deepEqual(again.heard, []);
   assert.equal(calls.length, 1);
+});
+
+test('offline speech is heard before cloud rendering with no speech-service key or upload', { skip: needs }, async () => {
+  const db = freshDb('offline-prehear');
+  try {
+    const settings = settingsFor(db, { audience: { language: 'hinglish' }, production: { timing: { method: 'faster-whisper' } } });
+    const c = videoWithNarration(db, settings, 'hinglish');
+    let calls = 0;
+    const offlineAsr = async (wav, opts) => {
+      calls++;
+      assert.equal(fs.existsSync(wav), true);
+      assert.equal(opts.language, 'hindi');
+      return { engine: 'faster-whisper-cpu-int8', clock: 'file', words: [{ text: 'नमस्ते', start: 0.2, end: 0.6 }, { text: 'ChatGPT', start: 0.8, end: 1.3 }] };
+    };
+    const secrets = { has() { throw new Error('no keys'); }, get() { throw new Error('no keys'); } };
+    const logs = [];
+    const r = await hearForCloud({ db, settings, secrets, contentIds: [c.contentId], offlineAsr, deepgram: () => { throw new Error('no cloud ASR'); }, log: (m) => logs.push(m) });
+    assert.deepEqual(r.heard, [c.contentId], logs.join('\n'));
+    const transcript = savedTranscript(db.get('SELECT * FROM assets WHERE id = ?', c.assetId));
+    assert.equal(transcript.words[0].text, 'namaste');
+    assert.equal(transcript.words[0].start, 0.2);
+    assert.equal(transcript.clock, null, 'the temporary normalized WAV clock is not mislabeled as the original camera file clock');
+    assert.match(transcript.provenance.source, /faster-whisper-cpu-int8/);
+    await hearForCloud({ db, settings, secrets, contentIds: [c.contentId], offlineAsr });
+    assert.equal(calls, 1, 'later cloud renders use the saved transcript');
+  } finally { db.close(); }
 });
 
 test('hearForCloud: nothing is sent unless Setup times captions with Deepgram and its key is saved', { skip: needs }, async () => {

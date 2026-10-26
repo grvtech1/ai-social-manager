@@ -73,6 +73,11 @@ const SECTIONS = {
     ['ai.anthropic.fallbacks', 'Server-side refusal fallback', 'checkbox'], ['ai.anthropic.maxTokens', 'Max output tokens', 'number'],
     ['ai.openaiCompatible.label', 'OpenAI-compatible: label'], ['ai.openaiCompatible.baseUrl', 'OpenAI base URL (https://api.openai.com/v1, or OpenRouter / a local http://127.0.0.1:11434/v1)'],
     ['ai.openaiCompatible.inputPerMTok', 'OpenAI: input $ / million tokens', 'number'], ['ai.openaiCompatible.outputPerMTok', 'OpenAI: output $ / million tokens', 'number'],
+    ['ai.local.baseUrl', 'Local Ollama address', 'text', 'Loopback only, e.g. http://127.0.0.1:11434. No API key, model pull or cloud fallback.'],
+    ['ai.local.contextTokens', 'Local AI context (tokens, up to 8192)', 'number', 'Larger context uses more RAM. Overlong tasks are refused rather than silently losing sources.'],
+    ['ai.local.maxOutputTokens', 'Local AI answer limit (tokens)', 'number'],
+    ['ai.local.threads', 'Local AI CPU threads (1–4)', 'number'],
+    ['ai.local.timeoutSeconds', 'Local AI time limit (seconds)', 'number'],
     ['ai.gemini.freeTier', 'Gemini key free tier hai (Google billing off): $0 gina jayega', 'checkbox', 'Billing on kiya ho to tick hatao aur rates daalo: tab tak app Gemini (main AI) se call nahi karegi.'],
     ['ai.gemini.inputPerMTok', 'Gemini (main AI, billing on): input $ / million tokens', 'number'], ['ai.gemini.outputPerMTok', 'Gemini (main AI, billing on): output $ / million tokens', 'number'],
     ['ai.cacheResponses', 'Cache identical AI requests', 'checkbox'],
@@ -103,7 +108,7 @@ const SECTIONS = {
     ['presenter.jumpZoom', 'Camera clips: punch in slightly on every other point (editor-style)', 'checkbox'],
     ['presenter.cameraLayout', 'Camera clips: layout', 'select', 'face = your face full frame, visuals as floating cards on top, white-box hook line (the format behind the biggest creator reels) · split = you on top, visuals below', ['face', 'split']],
     ['presenter.splitOrder', 'Half screen: who is on top', 'select', 'faceTop = you on top, the clip below · clipTop = the clip on top, clear of the caption and buttons the platforms draw at the bottom, and you below. Each video can choose its own (Studio → AI Edit).', ['faceTop', 'clipTop']],
-    ['aiEdit.fromRecorder', 'A recording made in Studio, and takes you add on this laptop, go through AI Edit by themselves (transcribed on Kaggle, cut line by line, joined, then rendered; a line you did not say waits for you). Off = a recording renders as recorded, added takes wait for your buttons', 'checkbox'],
+    ['aiEdit.fromRecorder', 'Studio recordings and laptop takes go through AI Edit by themselves (offline faster-whisper when selected and configured, otherwise Kaggle; cut line by line, joined, then rendered; a line you did not say waits for you). Off = render as recorded, added takes wait for your buttons', 'checkbox'],
     ['aiEdit.engine', 'Joining your takes', 'select', 'lines = each line of the script from its best telling, cut on your voice: slips, hesitations and long pauses out, a line in no take waits for your OK (review 104\'s method) · points = one part per point (the older way)', ['lines', 'points']],
     ['aiEdit.speed', 'Your pace when takes are joined (1 = as recorded, up to 1.05; each video can choose its own)', 'number'],
     ['aiEdit.pauseScale', 'Pauses kept between your sentences (1 = review 104\'s; 0.9 = 10 % shorter, 1.1 = 10 % longer)', 'number'],
@@ -111,7 +116,7 @@ const SECTIONS = {
     ['aiEdit.pointGapSeconds', 'Pause where a new point starts (s)', 'number'],
     ['presenter.background', 'Camera clips: background (default for new videos)', 'select', 'original = the room as recorded · studio = you are cut out (a small local model, nothing uploaded) and placed in a designed studio with a light colour grade; your video and voice stay real, and the descriptions say the background was added', ['original', 'studio']],
     ['presenter.look', 'Camera clips in your room: look (default for new videos)', 'select', 'polish = review 104\'s light polish, measured on each clip: your face a little brighter and warmer, sharper, less noise, the bright wall eased; nothing generated, your face stays real · depth = the same polish, and your own room softly out of focus behind you, a touch darker (you are cut out by the same small local model as the studio; a few minutes more per video, the first time) · original = as recorded. Each video can change it (Studio → AI Edit → Look)', ['polish', 'depth', 'original']],
-    ['production.timing.method', 'Timing for your recordings', 'select', 'deepgram = Deepgram Nova-3 in the cloud, best for Hinglish (your audio goes to Deepgram, opted out of training; needs the key in Secrets; falls back to whisper) · whisper = on-device speech recognition (~80 MB model, needs free memory) · estimate = by word count', ['deepgram', 'whisper', 'estimate']],
+    ['production.timing.method', 'Timing for your recordings', 'select', 'faster-whisper = offline CPU int8 using separately installed local files (no upload/download) · whisper = existing on-device ONNX model · deepgram = cloud speech recognition, needs a key · estimate = word count, requires manual timing review', ['faster-whisper', 'deepgram', 'whisper', 'estimate']],
     ['stock.orientation', 'Stock clip shape to search for', 'select', '', ['portrait', 'square', 'landscape']],
     ['stock.maxClipMB', 'Largest stock clip to download (MB)', 'number'],
   ],
@@ -138,7 +143,7 @@ const SECTIONS = {
     ['cloud.voiceEnhance', 'AI voice clean-up in cloud renders: removes room noise from your own recordings (ClearVoice MossFormer2; your voice is not regenerated or changed)', 'checkbox'],
     ['cloud.fallbackToLaptop', 'If Kaggle fails, render on this PC instead (keeps the daily video on time)', 'checkbox'],
     ['cloud.keepOnKaggle', 'Keep the job file and notebook on Kaggle after a batch (off = deleted from Kaggle, recommended)', 'checkbox'],
-    ['aiClips.engine', 'AI clips: open model (Studio → More tools → AI clips)', 'select', 'ltx = LTX-2.5, tested on the free T4 · h3 = MiniMax H3, better in public rankings, on trial until its test run on a free T4', ['ltx', 'h3']],
+    ['aiClips.engine', 'AI clips: model (Studio → More tools → AI clips)', 'select', 'ltx = LTX-2.5, open weights · h3 = MiniMax H3, open weights, 480p only · wan = Wan2.2 5B, Apache-2.0, experimental 480p on T4 with offloading; about 25 min per 5-second clip plus setup. Review a short shot before a full video.', ['ltx', 'h3', 'wan']],
     ['aiClips.portraitSize', 'AI clips: size of a full-screen (9:16) clip', 'select', '720x1280 = sharper, about 10 min of GPU per 5-second clip · 480x832 = about 6 min', ['720x1280', '480x832']],
     ['aiClips.landscapeSize', 'AI clips: size of a half-screen clip (made square to fill the window)', 'select', '1280x720 = sharper (960x960) · 832x480 = faster (640x640)', ['1280x720', '832x480']],
     ['aiClips.maxPerRun', 'AI clips: most clips in one run (1–12)', 'number'],
@@ -319,7 +324,11 @@ export async function render(el, _rest, params = {}) {
         extra = html`<div class="card settings-warn"><p><strong>Free fallbacks is on but no key is stored.</strong> Secrets tab mein jao aur <strong>Gemini API key</strong> ya <strong>OpenRouter key</strong> daalo — tab hi free fallback kaam karega.</p></div>`;
       }
       // AgentRouter stays a muted line: off for the app (its terms forbid content work). Then the AI muqabla scoreboard.
-      extra = html`${extra}<p class="muted small compare-off">${AGENTROUTER_OFF}</p>${await scoreboardCard()}`;
+      const tools = await api('GET', '/api/production/tools').catch(() => null);
+      extra = html`${extra}<div class="card"><h3>Free production tools on this PC</h3>
+        <p class="small">Readiness only. This check does not install, download, generate or upload anything.</p>
+        ${tools ? html`<p><strong>Local AI:</strong> ${tools.localAi.ready ? 'available' : 'setup needed'} — ${tools.localAi.note}</p><p><strong>Offline speech timing:</strong> ${tools.speech.ready ? 'available' : 'setup needed'} — ${tools.speech.note}</p><p><strong>FFmpeg:</strong> ${tools.ffmpeg.ready ? 'available' : 'setup needed'} — ${tools.ffmpeg.note}</p>` : html`<p class="muted">Readiness check unavailable.</p>`}
+        <p class="help">Setup and model licences: docs/FREE-PRODUCTION.md in this project. AI Edit → Local AI uses the local model saved above; it does not change your publishing review settings.</p></div><p class="muted small compare-off">${AGENTROUTER_OFF}</p>${await scoreboardCard()}`;
     }
     mount(target, html`${key === 'ai' ? html`<div id="ai-chooser-slot"></div>` : ''}<form id="settings-form" class="card"><div class="grid g2">${controlsFor(fresh, SECTIONS[key])}</div><button class="btn primary" type="submit">Save</button></form>${extra}`);
     target.querySelectorAll('.colour-field input').forEach((input) => {

@@ -305,6 +305,7 @@ export function storyPrompts({ settings, pkg, contexts, evidenceById, preference
     ...SHAPES.map((s) => `  ${s}`),
     '  big = one value said strongly (a date, an amount); rules = a list a source gives, the one that was missing marked "missing": true; timeline = dated events in order; access = what people hand a tool or an AI agent, the risky one "hot" (his opinion points); end = the closing question, last point only. Name a card\'s source with "sourceId"; the app writes the source label itself.',
     'RULES',
+    '- Design for a curious viewer: show the concrete incident or useful result early, then the mechanism, then a usable action. Do not make every point a title or quote card. Motion must reveal evidence or an action; decorative camera moves do not count as real footage. Never present a reconstruction as an actual screen recording.',
     '- Exactly one entry per point, in the given order, with its "sceneId". "why": one short plain sentence for the creator.',
     '- "word" fields are words he SAYS in that point (copied from its narration). Leave a word out rather than guess.',
     `- "show": "half" (${clipTop ? 'the scene on top, his face below' : 'his face on top, the scene below'}; the default) or "full" (the scene over his face while his voice goes on) — full for at most a third of the points.`,

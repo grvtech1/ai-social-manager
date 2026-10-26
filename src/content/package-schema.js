@@ -447,7 +447,7 @@ export const packageSchema = z.object({
   // this version was started with the full-AI flow; the fields drive fullAiNext and the UI steps.
   fullAi: z.object({
     voiceEngine: z.enum(['elevenlabs', 'indicf5', 'kokoro']),
-    aiClipsEngine: z.enum(['ltx', 'h3']).nullable(),
+    aiClipsEngine: z.enum(['ltx', 'h3', 'wan']).nullable(),
     startedAt: z.string().max(40),
   }).optional(),
   // News radar (25 Oct 2026): the fact pack a news script was written from (src/research/fact-pack.js, kept compact by

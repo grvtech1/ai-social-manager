@@ -103,7 +103,7 @@ export async function mountTakes(el, d, refresh, data = null, onData = null) {
     <div class="take-actions">
       <div class="take-action-wrap">
         <button class="${tone('transcribe')}" data-run="transcribe" type="button" ${!untranscribed || busy ? 'disabled' : ''}>Transcribe ${untranscribed ? `(${untranscribed})` : ''}${t.kaggle ? ' on Kaggle' : ' on this PC'}</button>
-        <span class="take-hint">${t.kaggle ? 'Kaggle: Whisper large-v3, only the sound goes up, deleted after' : 'This PC — weaker on Hinglish; turn on Kaggle in Setup → Advanced for best results'}</span>
+        <span class="take-hint">${t.offlineSpeech ? 'Offline faster-whisper: CPU int8; no upload or download. Needs installed local files; check Hindi/English words by ear.' : t.kaggle ? 'Kaggle: Whisper large-v3, only the sound goes up, deleted after' : 'This PC — weaker on Hinglish; turn on Kaggle in Setup → Advanced for best results'}</span>
       </div>
       <div class="take-action-wrap">
         <button class="${tone('plan')}" data-run="plan" type="button" ${!transcribed || busy ? 'disabled' : ''}>${t.plan ? 'Choose again' : 'Choose the best takes'}</button>

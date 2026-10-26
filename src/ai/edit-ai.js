@@ -24,6 +24,9 @@ const noAi = (settings) => ({ ...settings, ai: { ...settings.ai, provider: 'temp
  * a billed key (none: true — no AI is called, the rules decide); 'main': the main AI of Setup → AI.
  */
 export async function editAiSettings({ settings, secrets, listModels = liveModels }) {
+  if (settings.aiEdit?.ai === 'local') {
+    return { settings: { ...settings, ai: { ...settings.ai, provider: 'local', freeFallbacks: false } }, model: settings.ai.local?.model ?? null, argon: false, source: 'local AI on this PC (no cloud fallback)' };
+  }
   if (settings.aiEdit?.ai === 'main') return { settings, model: null, argon: false, source: 'main AI' };
   if (!secrets?.has?.('gemini_api_key')) return { settings: noAi(settings), model: null, argon: false, none: true, source: 'rules only (no Gemini key in Setup → Secrets)' };
   if (settings.ai.gemini?.freeTier === false) return { settings: noAi(settings), model: null, argon: false, none: true, source: 'rules only (your Gemini key has billing on: choose "Main AI" to use it)' };

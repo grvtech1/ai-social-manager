@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { paths } from '../config.js';
 import { ffmpeg } from './ffmpeg.js';
 import { IntegrationError } from '../core/errors.js';
+import { transcribeFasterWhisper } from './asr-faster-whisper.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_WHISPER_MODEL = 'onnx-community/whisper-base_timestamped';
@@ -59,7 +60,8 @@ function runWorker(input, timeoutMs) {
 }
 
 /** Transcribe a WAV/any audio file to words with start/end seconds. */
-export async function transcribeWords(audioFile, { language = null, model = DEFAULT_WHISPER_MODEL, timeoutMs = 15 * 60_000 } = {}) {
+export async function transcribeWords(audioFile, { language = null, model = DEFAULT_WHISPER_MODEL, timeoutMs = 15 * 60_000, engine = 'whisper' } = {}) {
+  if (engine === 'faster-whisper') return transcribeFasterWhisper(audioFile, { language, timeoutMs });
   const raw = `${audioFile}.f32`;
   await ffmpeg(['-i', audioFile, '-ac', '1', '-ar', '16000', '-f', 'f32le', raw], { timeoutMs: 120_000 });
   try {

@@ -139,7 +139,8 @@ export function registerTakes(router, ctx) {
       lines: pkg.scenes.map((s, i) => ({ n: i + 1, sceneId: s.id, role: s.role, narration: s.narration })),
       joined: joined ? { assetId: presenter.id, madeAt: joined.madeAt, parts: joined.segments.length, engine: joined.engine ?? 'points', speed: joined.speed ?? 1, pieces: (joined.pieces ?? []).map((p) => ({ lineIds: p.lineIds, parts: p.parts, pauses: p.pauses, hesitations: p.hesitations, cuts: p.cuts, gapAfter: p.gapAfter })), matched: (joined.matched ?? []).map((m) => String(m.what ?? '')).filter(Boolean).slice(0, 30) } : null,
       jobs,
-      kaggle: cloudConfigured(getSettings(), secrets),
+      kaggle: getSettings().production.timing.method !== 'faster-whisper' && cloudConfigured(getSettings(), secrets),
+      offlineSpeech: getSettings().production.timing.method === 'faster-whisper',
       // The latest render's AI Edit outcome: { ran, reason, step, at } or null.
       // The Studio AI Edit tab reads this to show a banner when AI Edit was skipped.
       aiEdit: aiEditOf(db, version),

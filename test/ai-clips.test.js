@@ -540,6 +540,42 @@ test('the notebook takes what the app sends: every engine\'s model name (capital
   for (let s = 3; s <= 8; s += 1) assert.ok(framesFor(s) >= 17 && framesFor(s) <= 257 && (framesFor(s) - 1) % 8 === 0, `${s} s`);
 });
 
+test('Wan2.2 is an explicit Apache-2.0 experimental option with conservative 480p budgets', async () => {
+  const { clipMinutes, clipPlan } = await import('../src/cloud/ai-clips-rules.js');
+  const db = freshDb('wan-experimental');
+  try {
+    const settings = settingsFor(db, { aiClips: { engine: 'wan' } });
+    assert.equal(ENGINES.wan.license, 'Apache-2.0');
+    assert.equal(ENGINES.wan.trial, true);
+    assert.equal(ENGINES.wan.model, 'ti2v_2_2');
+    assert.ok(clipMinutes(ENGINES.wan, { shape: 'portrait', resolution: '480x832', frames: 81 }) * 60 >= 909, 'never understate the measured historical 81-frame runtime');
+    const pkg = { presenter: { mode: 'none' } };
+    const scene = { id: 's2', role: 'context', narration: 'Ek haath laptop par mouse ka button click karta hai.' };
+    assert.equal(clipPlan({ scene, pkg, settings, engine: ENGINES.wan }).resolution, '480x832');
+    const { contentId } = videoWith(db, settings);
+    assert.ok(aiClipChoices(db, settings, contentId).engines.some((e) => e.key === 'wan' && e.trial && e.license === 'Apache-2.0'));
+  } finally { db.close(); }
+});
+
+test('an explicit Wan2.2 request uses the pinned notebook contract and keeps the default engine unchanged', async () => {
+  const db = freshDb('wan-dispatch');
+  try {
+    const settings = settingsFor(db);
+    const { contentId } = videoWith(db, settings);
+    const run = queueAiClips(db, settings, clipsToken, contentId, shots('s1'), { engine: 'wan' });
+    assert.equal(run.tasks[0].resolution, '480x832');
+    assert.equal(settings.aiClips.engine, 'ltx');
+    const kaggle = fakeKaggle();
+    await step(dispatchClipRun, db, settings, run.id, kaggle);
+    const job = JSON.parse(kaggle.uploads[0].text);
+    assert.equal(job.model, 'ti2v_2_2');
+    assert.equal(job.wangpCommit, WANGP_COMMIT);
+    assert.equal(job.tasks[0].resolution, '480x832');
+    assert.ok(job.tasks.every((t) => (t.frames - 1) % 8 === 0));
+    assert.match(job.tasks[0].prompt, /Photorealistic/);
+  } finally { db.close(); }
+});
+
 test('MiniMax H3 makes 480p only (timed on the free T4, 20 Oct 2026): its sizes and its minutes follow', async () => {
   const { ENGINES, clipMinutes, clipPlan, sizeFor } = await import('../src/cloud/ai-clips-rules.js');
   const db = freshDb();

@@ -249,6 +249,14 @@
   },
   "ai": {
     "provider": "template",
+    "local": {
+      "baseUrl": "http://127.0.0.1:11434",
+      "model": "",
+      "contextTokens": 8192,
+      "maxOutputTokens": 3072,
+      "threads": 2,
+      "timeoutSeconds": 300
+    },
     "anthropic": {
       "model": "claude-opus-5-5",
       "effort": "medium",

@@ -5,6 +5,7 @@ import { TEMPLATE_IDS } from '../imageposts/templates/rules.js';
 import { nowIso } from './util.js';
 import { invalid } from './errors.js';
 import { PROVIDER_IDS, TASK_PICKS, isFreeModelId, readFallbackChain, readTaskPick } from '../ai/provider-registry.js';
+import { localAiOrigin } from '../ai/local.js';
 
 const hex = z.string().regex(/^#[0-9A-Fa-f]{6}$/, 'Use a #RRGGBB colour');
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:MM (24h)');
@@ -129,7 +130,7 @@ export const settingsSchema = z.object({
     // Off by default (warnings only); turn on after 2–3 videos to judge the effect.
     autoPunchIn: z.boolean(),
     // deepgram = Deepgram Nova-3 in the cloud (best on his Hinglish takes; the PC's Whisper is the fallback).
-    timing: z.object({ method: z.enum(['deepgram', 'whisper', 'estimate']), whisperModel: z.string().max(120).regex(/^[\w.-]+\/[\w.-]+$/, 'owner/model on Hugging Face') }),
+    timing: z.object({ method: z.enum(['deepgram', 'whisper', 'faster-whisper', 'estimate']), whisperModel: z.string().max(120).regex(/^[\w.-]+\/[\w.-]+$/, 'owner/model on Hugging Face') }),
     autoDraftDaysAhead: z.number().int().min(0).max(7),
     // Stop queuing new scripts when this many are already waiting for a camera recording.
     // 0 = never auto-draft. Range 0–20 so a day's backlog is the practical maximum.
@@ -202,7 +203,15 @@ export const settingsSchema = z.object({
     prioritySourceIds: z.array(z.string()).max(50),
   }),
   ai: z.object({
-    provider: z.enum(['template', 'anthropic', 'openai_compatible', 'gemini']),
+    provider: z.enum(['template', 'anthropic', 'openai_compatible', 'gemini', 'local']),
+    local: z.object({
+      baseUrl: z.string().max(100).refine((v) => { try { localAiOrigin(v); return true; } catch { return false; } }, 'Use a plain loopback http origin'),
+      model: z.string().max(120).regex(/^[\w./:-]*$/, 'Use an installed model id'),
+      contextTokens: z.number().int().min(2048).max(8192),
+      maxOutputTokens: z.number().int().min(256).max(3072),
+      threads: z.number().int().min(1).max(4),
+      timeoutSeconds: z.number().int().min(15).max(600),
+    }),
     anthropic: z.object({
       model: z.string().min(3).max(60),
       effort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']),
@@ -346,7 +355,7 @@ export const settingsSchema = z.object({
   // AI Edit (storyboard, chat changes, caption spelling): 'free' = the free Gemini only (Gemini 4 Argon
   // once his key's live model list shows it, src/ai/edit-ai.js); 'main' = the main AI of Setup → AI (may be paid).
   aiEdit: z.object({
-    ai: z.enum(['free', 'main']),
+    ai: z.enum(['free', 'main', 'local']),
     // How his takes become one clip: "lines" = each script line's best telling, cut on his voice (review 104's
     // method: slips, hesitations and long pauses out); "points" = one part per point (the older way).
     engine: z.enum(['lines', 'points']),
@@ -407,7 +416,7 @@ export const settingsSchema = z.object({
   // Free AI B-roll clips (Studio → More tools → AI clips), made by an open model on the Kaggle account for AI clips:
   // which model, the clip sizes (720p: about 10 min of GPU per 5-second clip; 480p: about 6), and one run's limits.
   aiClips: z.object({
-    engine: z.enum(['ltx', 'h3']),
+    engine: z.enum(['ltx', 'h3', 'wan']),
     portraitSize: z.enum(['480x832', '720x1280']),
     landscapeSize: z.enum(['832x480', '1280x720']),
     maxPerRun: z.number().int().min(1).max(12),

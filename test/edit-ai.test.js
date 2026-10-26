@@ -45,3 +45,12 @@ test('main mode: the main AI of Setup → AI, as he chose', async () => {
   assert.equal(r.settings.ai.provider, 'openai_compatible');
   assert.equal(r.source, 'main AI');
 });
+
+test('local edit mode overrides the main cloud AI without requesting keys or a provider list', async () => {
+  const settings = { ...SETTINGS, ai: { ...SETTINGS.ai, local: { model: 'local-small:2b' } }, aiEdit: { ai: 'local' } };
+  const r = await editAiSettings({ settings, secrets: { has() { throw new Error('no keys'); } }, listModels: async () => { throw new Error('no cloud list'); } });
+  assert.equal(r.settings.ai.provider, 'local');
+  assert.equal(r.settings.ai.freeFallbacks, false);
+  assert.equal(r.model, 'local-small:2b');
+  assert.equal(settings.ai.provider, 'openai_compatible');
+});

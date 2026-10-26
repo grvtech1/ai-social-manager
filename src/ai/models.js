@@ -6,6 +6,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { invalid } from '../core/errors.js';
 import { checkBaseUrlChange } from '../core/local-tools.js';
 import { loadPricing } from '../core/costs.js';
+import { listLocalModels } from './local.js';
 
 export const GEMINI_OPENAI_BASE = 'https://generativelanguage.googleapis.com/v1beta/openai';
 const GEMINI_MODELS_URL = 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000';
@@ -73,6 +74,7 @@ function priceOf(provider, id, settings) {
  * `fetchImpl` is for tests; `refresh` skips the 15-minute cache.
  */
 export async function listModels({ provider, secrets, settings, refresh = false, fetchImpl = globalThis.fetch }) {
+  if (provider === 'local') return listLocalModels(settings, { fetchImpl });
   if (!Object.hasOwn(SECRET, provider)) throw invalid('provider must be openai, gemini or anthropic');
   const keySet = Boolean(secrets.has?.(SECRET[provider]));
   const shape = (ids, source, note) => ({ provider, keySet, source, note, models: [...new Set(ids)].sort(newestFirst).map((id) => ({ id, price: priceOf(provider, id, settings) })) });
