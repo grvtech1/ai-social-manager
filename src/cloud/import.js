@@ -12,7 +12,7 @@ import { nowIso, parseJson, sha256File } from '../core/util.js';
 import { IntegrationError } from '../core/errors.js';
 import { probe } from '../media/ffmpeg.js';
 import { presenterMode } from '../content/presenter.js';
-import { REEL_MAX_SECONDS } from '../publishing/facebook.js';
+import { afterRenderFiled } from '../content/after-render.js';
 
 const LOCKED = new Set(['approved', 'scheduled', 'uploading', 'published']);
 const OWN_VOICE = new Set(['upload', 'camera', 'avatar']);
@@ -176,11 +176,11 @@ export async function importCloudResults({ db, settings, outDir, sent, batchId, 
         if (item.current_version_id !== job.versionId) return 'stale';
         if (LOCKED.has(item.state)) return 'locked';
         if (item.state !== 'rendered') transition(db, job.contentId, 'rendered', { reason: 'Rendered in the cloud (Kaggle)' });
-        // The Facebook version of a long video is cut here on the laptop (a few minutes), before QC.
-        if (r.render.durationS > REEL_MAX_SECONDS) enqueue(db, { type: 'content.fb_version', payload: { renderId }, idempotencyKey: `fb:${renderId}`, maxAttempts: 2 });
         enqueue(db, { type: 'content.qc', payload: { contentId: job.contentId }, idempotencyKey: `qc:${renderId}`, maxAttempts: 2 });
         return 'imported';
       });
+      // The Facebook version of a long video is enqueued after the transaction succeeds (afterRenderFiled is async).
+      if (outcome === 'imported') await afterRenderFiled(db, renderId, { settings, log });
     } catch (err) {
       fs.rmSync(dir, { recursive: true, force: true });
       outcomes.push({ contentId: job.contentId, status: 'failed', error: `could not file the render: ${err.message}` });

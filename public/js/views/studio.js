@@ -605,17 +605,34 @@ function openPublish(item, refresh) {
   const close = modal('Publish approved version', html`
     <p class="small">Uses the official APIs with the connected accounts. Every safety gate (approval hash, emergency stop, freshness re-check) runs again at publish time. The computer must be on at the scheduled time.</p>
     ${platforms.map((p) => html`<label class="check field"><input type="checkbox" name="pf" value="${p}" checked><span>${PLATFORM_LABEL[p] ?? p}</span></label>`)}
-    ${platforms.includes('instagram') ? field({ label: 'Instagram: Reel or Trial Reel', name: 'igTrial', type: 'select', value: '', options: [
-      { value: '', label: 'Normal Reel (your followers and new people)' },
-      { value: 'SS_PERFORMANCE', label: 'Trial Reel: new people first, Instagram shows it to your followers if it does well' },
-      { value: 'MANUAL', label: 'Trial Reel: new people first, you share it with your followers yourself (Instagram app)' },
-    ], help: 'A Trial Reel tests a video with non-followers before your followers see it. If your account does not have Trial Reels yet, Instagram refuses it and the app says so.' }) : ''}
+    ${platforms.includes('instagram') ? html`<div data-trial-reel></div>` : ''}
     ${enabled.includes('facebook') ? '' : html`<p class="small muted">Facebook Page: turn it on in Setup → Publishing → Platforms to send this video there too.</p>`}
     <label class="check field"><input type="checkbox" name="now"><span>Publish now (otherwise at the date/time below)</span></label>
     <div class="grid g2">${field({ label: 'Date', name: 'date', type: 'date', value: cur.date })}${field({ label: `Time (${state.tz})`, name: 'time', type: 'time', value: cur.time })}</div>
     <div data-spacing></div>
     <button class="btn primary" data-go type="button">Schedule</button>`.toString(), {
     onMount: (body) => {
+      // Trial Reel select: populated after we know whether the account is ineligible.
+      const trialSlot = body.querySelector('[data-trial-reel]');
+      if (trialSlot) {
+        api('GET', '/api/accounts').then((acc) => {
+          const ineligible = acc.instagram?.details?.trialReelIneligible;
+          mount(trialSlot, ineligible
+            ? html`${field({ label: 'Instagram: Reel type', name: 'igTrial', type: 'select', value: '', options: [{ value: '', label: 'Normal Reel (your followers and new people)' }], help: 'Trial Reel phir try karne ke liye Publishing page par jaake "Trial Reel phir se try karo" dabao.' })}`
+            : html`${field({ label: 'Instagram: Reel or Trial Reel', name: 'igTrial', type: 'select', value: '', options: [
+                { value: '', label: 'Normal Reel (your followers and new people)' },
+                { value: 'SS_PERFORMANCE', label: 'Trial Reel: new people first, Instagram shows it to your followers if it does well' },
+                { value: 'MANUAL', label: 'Trial Reel: new people first, you share it with your followers yourself (Instagram app)' },
+              ], help: 'A Trial Reel tests a video with non-followers before your followers see it. If your account does not have Trial Reels yet, Instagram refuses it and the app says so.' })}`);
+        }).catch(() => {
+          // Non-fatal: render full options on network failure
+          mount(trialSlot, html`${field({ label: 'Instagram: Reel or Trial Reel', name: 'igTrial', type: 'select', value: '', options: [
+            { value: '', label: 'Normal Reel (your followers and new people)' },
+            { value: 'SS_PERFORMANCE', label: 'Trial Reel: new people first, Instagram shows it to your followers if it does well' },
+            { value: 'MANUAL', label: 'Trial Reel: new people first, you share it with your followers yourself (Instagram app)' },
+          ], help: 'A Trial Reel tests a video with non-followers before your followers see it. If your account does not have Trial Reels yet, Instagram refuses it and the app says so.' })}`);
+        });
+      }
       // One video a day: the other videos posted or going out close to the chosen time (a nudge; he decides).
       let posts = [];
       const nudge = () => {
