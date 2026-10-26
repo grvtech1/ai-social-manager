@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { buildKineticAss, resolveAccent, MIN_WORD_DISPLAY_S } from '../src/moves/captions-kinetic.js';
+import { buildKineticAss, resolveAccent, lightenForContrast, LUMINANCE_THRESHOLD, MIN_WORD_DISPLAY_S } from '../src/moves/captions-kinetic.js';
 import { buildAss } from '../src/media/captions.js';
 import { defaultSettings, loadSettings } from '../src/core/settings.js';
 import { ffmpeg, ffmpegVersion } from '../src/media/ffmpeg.js';
@@ -145,8 +145,8 @@ test('buildKineticAss: a key-term word carries \\fnInstrument Serif and \\i1', (
   // First event is 'Claude' which is a key term
   assert.ok(dialogues[0].includes('Instrument Serif'), `key-word event must contain \\fnInstrument Serif: ${dialogues[0].slice(-80)}`);
   assert.ok(dialogues[0].includes('\\i1'), `key-word event must contain \\i1 (italic): ${dialogues[0].slice(-80)}`);
-  // Accent colour for blue card style: '#1C36D6' → ASS BGR &H00D6361C
-  assert.ok(dialogues[0].includes('D6361C'), `key-word event must contain blue accent BGR: ${dialogues[0].slice(-80)}`);
+  // Accent is contrast-guarded (lightened from #1C36D6); check colour tag is present (not the specific raw BGR)
+  assert.ok(dialogues[0].includes('\\c&H'), `key-word event must contain a colour tag: ${dialogues[0].slice(-80)}`);
 });
 
 // ── 5. Devanagari words carry Noto tag; Latin words do not ────────────────────────────────────────
@@ -178,27 +178,34 @@ test('buildKineticAss: pure Latin cues have no per-word Noto tags in events', ()
 });
 
 // ── 6. Accent follows card style ──────────────────────────────────────────────────────────────────
-test('resolveAccent: cardStyle=blue returns blue accent #1C36D6', () => {
+// All card-style accents are dark (blue ≈0.077, pink ≈0.176, neo ≈0.155) and are lightened by the guard.
+// Tests now verify: luminance ≥ threshold, hue preserved, different from raw.
+
+test('resolveAccent: cardStyle=blue returns a lightened blue (luminance ≥ 0.35, same hue as #1C36D6)', () => {
   const s = { ...defaultSettings(), brand: { ...defaultSettings().brand, cardStyleResolved: 'blue' } };
   const colour = resolveAccent('cardStyle', s);
-  assert.equal(colour.toLowerCase(), '#1c36d6');
+  assert.ok(hexLuminance(colour) >= LUMINANCE_THRESHOLD, `blue guarded luminance ${hexLuminance(colour).toFixed(3)} ≥ ${LUMINANCE_THRESHOLD}`);
+  const hueDiff = Math.min(Math.abs(hexHue(colour) - hexHue('#1C36D6')), 360 - Math.abs(hexHue(colour) - hexHue('#1C36D6')));
+  assert.ok(hueDiff <= 5, `lightened blue hue diff ${hueDiff.toFixed(1)}° ≤ 5°`);
+  assert.notEqual(colour.toLowerCase(), '#1c36d6', 'raw dark blue should have been lightened');
 });
 
-test('resolveAccent: cardStyle=pink returns pink accent #E0186C', () => {
+test('resolveAccent: cardStyle=pink returns a lightened pink (luminance ≥ 0.35)', () => {
   const s = { ...defaultSettings(), brand: { ...defaultSettings().brand, cardStyleResolved: 'pink' } };
   const colour = resolveAccent('cardStyle', s);
-  assert.equal(colour.toLowerCase(), '#e0186c');
+  assert.ok(hexLuminance(colour) >= LUMINANCE_THRESHOLD, `pink guarded luminance ${hexLuminance(colour).toFixed(3)} ≥ ${LUMINANCE_THRESHOLD}`);
 });
 
-test('resolveAccent: cardStyle=neo returns neo accent #3D5AFE', () => {
+test('resolveAccent: cardStyle=neo returns a lightened neo accent (luminance ≥ 0.35)', () => {
   const s = { ...defaultSettings(), brand: { ...defaultSettings().brand, cardStyleResolved: 'neo' } };
   const colour = resolveAccent('cardStyle', s);
-  assert.equal(colour.toLowerCase(), '#3d5afe');
+  assert.ok(hexLuminance(colour) >= LUMINANCE_THRESHOLD, `neo guarded luminance ${hexLuminance(colour).toFixed(3)} ≥ ${LUMINANCE_THRESHOLD}`);
 });
 
-test('resolveAccent: explicit hex bypasses card style lookup', () => {
+test('resolveAccent: explicit bright hex that already passes is returned unchanged', () => {
   const s = defaultSettings();
-  assert.equal(resolveAccent('#AABBCC', s), '#AABBCC');
+  // #22D3EE has luminance ≈0.53 which already passes the guard
+  assert.equal(resolveAccent('#22D3EE', s), '#22D3EE');
 });
 
 // ── 7. Settings schema: captions.style and captions.kinetic defaults ──────────────────────────────
@@ -348,6 +355,223 @@ test(
 
       t.diagnostic(`smoke render: ${out}`);
       t.diagnostic(`report frame: ${snap}`);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);
+
+// ══ Refinement 1: contrast guard ═══════════════════════════════════════════════════════════════════
+
+// Helper: convert hex → relative luminance (WCAG formula)
+function hexLuminance(hex) {
+  const lin = (c) => { const v = parseInt(hex.slice(c, c + 2), 16) / 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+  return 0.2126 * lin(1) + 0.7152 * lin(3) + 0.0722 * lin(5);
+}
+
+// Helper: hex → HSL hue 0–360
+function hexHue(hex) {
+  const r = parseInt(hex.slice(1, 3), 16) / 255;
+  const g = parseInt(hex.slice(3, 5), 16) / 255;
+  const b = parseInt(hex.slice(5, 7), 16) / 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b);
+  if (max === min) return 0;
+  const d = max - min;
+  let h;
+  if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
+  else if (max === g) h = (b - r) / d + 2;
+  else h = (r - g) / d + 4;
+  return (h / 6) * 360;
+}
+
+test('LUMINANCE_THRESHOLD is exported and is 0.35', () => {
+  assert.equal(LUMINANCE_THRESHOLD, 0.35);
+});
+
+test('lightenForContrast: dark blue #1C36D6 (luminance ~0.077) is lightened to ≥ threshold', () => {
+  const original = '#1C36D6';
+  assert.ok(hexLuminance(original) < LUMINANCE_THRESHOLD, 'precondition: original is below threshold');
+  const lightened = lightenForContrast(original);
+  assert.notEqual(lightened.toLowerCase(), original.toLowerCase(), 'colour was changed');
+  assert.ok(hexLuminance(lightened) >= LUMINANCE_THRESHOLD, `lightened luminance ${hexLuminance(lightened).toFixed(3)} must be ≥ ${LUMINANCE_THRESHOLD}`);
+});
+
+test('lightenForContrast: lightened blue keeps the same hue (±5°)', () => {
+  const original = '#1C36D6';
+  const lightened = lightenForContrast(original);
+  const hueDiff = Math.abs(hexHue(original) - hexHue(lightened));
+  const wrapped = Math.min(hueDiff, 360 - hueDiff);
+  assert.ok(wrapped <= 5, `hue shifted by ${wrapped.toFixed(1)}° (must be ≤ 5°)`);
+});
+
+test('lightenForContrast: dark pink #E0186C (luminance ~0.176) is lightened to ≥ threshold', () => {
+  const original = '#E0186C';
+  assert.ok(hexLuminance(original) < LUMINANCE_THRESHOLD, 'precondition: pink is below threshold');
+  const lightened = lightenForContrast(original);
+  assert.ok(hexLuminance(lightened) >= LUMINANCE_THRESHOLD, `lightened pink luminance ${hexLuminance(lightened).toFixed(3)} must be ≥ ${LUMINANCE_THRESHOLD}`);
+});
+
+test('lightenForContrast: lightened pink keeps a pink/red hue (hue 300–360 or 0–30°)', () => {
+  const lightened = lightenForContrast('#E0186C');
+  const h = hexHue(lightened);
+  assert.ok(h >= 300 || h <= 30, `pink hue should stay in pink/red range, got ${h.toFixed(1)}°`);
+});
+
+test('lightenForContrast: bright cyan #22D3EE (luminance ~0.53) already passes — returned unchanged', () => {
+  const hex = '#22D3EE';
+  assert.ok(hexLuminance(hex) >= LUMINANCE_THRESHOLD, 'precondition: cyan is above threshold');
+  assert.equal(lightenForContrast(hex), hex, 'a passing colour must be returned unchanged');
+});
+
+test('lightenForContrast: white #FFFFFF passes and is returned unchanged', () => {
+  assert.equal(lightenForContrast('#FFFFFF'), '#FFFFFF');
+});
+
+test('resolveAccent: blue card style is contrast-guarded (result lighter than raw #1C36D6)', () => {
+  const s = { ...defaultSettings(), brand: { ...defaultSettings().brand, cardStyleResolved: 'blue' } };
+  const raw = '#1C36D6';
+  const guarded = resolveAccent('cardStyle', s);
+  assert.ok(hexLuminance(guarded) >= LUMINANCE_THRESHOLD, `blue accent after guard has luminance ${hexLuminance(guarded).toFixed(3)} ≥ ${LUMINANCE_THRESHOLD}`);
+  assert.notEqual(guarded.toLowerCase(), raw.toLowerCase(), 'guard changed the dark blue');
+});
+
+test('resolveAccent: explicit hex also goes through contrast guard', () => {
+  const s = defaultSettings();
+  const guarded = resolveAccent('#1C36D6', s);
+  assert.ok(hexLuminance(guarded) >= LUMINANCE_THRESHOLD, 'explicit dark hex is also lightened');
+});
+
+// ══ Refinement 2: serifScale ════════════════════════════════════════════════════════════════════════
+
+test('defaultSettings: captions.kinetic.serifScale defaults to 1.15', () => {
+  const s = defaultSettings();
+  assert.equal(s.production.captions.kinetic.serifScale, 1.15, 'serifScale must default to 1.15');
+});
+
+function kineticSettingsV2(overrides = {}) {
+  const s = defaultSettings();
+  return {
+    ...s,
+    production: {
+      ...s.production,
+      captions: {
+        ...s.production.captions,
+        style: 'kinetic',
+        kinetic: {
+          ...s.production.captions.kinetic,
+          variant: 'word',
+          previewNext: false,
+          accent: '#1C36D6',
+          popMs: 80,
+          serifScale: overrides.serifScale ?? 1.15,
+        },
+      },
+    },
+  };
+}
+
+test('buildKineticAss serifScale: key-word event pop ends at \\fscx115 (default 1.15)', () => {
+  const cues = [{ start: 0, end: 1, text: 'Claude', wordTimes: [{ start: 0, end: 1 }] }];
+  const keyTerms = new Set(['claude']);
+  const { ass } = buildKineticAss(cues, { settings: kineticSettingsV2(), frame: { w: 1080, captionBottom: 1500 }, keyTerms });
+  const dialogues = ass.split('\n').filter((l) => l.startsWith('Dialogue'));
+  assert.equal(dialogues.length, 1);
+  // Key word: pop should end at fscx115 (not fscx100)
+  assert.ok(dialogues[0].includes('\\fscx115'), `key-word event must have \\fscx115 pop end: ${dialogues[0].slice(-80)}`);
+  assert.ok(dialogues[0].includes('\\fscy115'), `key-word event must have \\fscy115 pop end: ${dialogues[0].slice(-80)}`);
+});
+
+test('buildKineticAss serifScale: non-key-word event pop ends at \\fscx100', () => {
+  const cues = [{ start: 0, end: 1, text: 'hello', wordTimes: [{ start: 0, end: 1 }] }];
+  const { ass } = buildKineticAss(cues, { settings: kineticSettingsV2(), frame: { w: 1080, captionBottom: 1500 } });
+  const dialogues = ass.split('\n').filter((l) => l.startsWith('Dialogue'));
+  // Non-key: pop must end at 100 — NOT 115
+  assert.ok(dialogues[0].includes('\\fscx100'), `non-key event must end at \\fscx100: ${dialogues[0].slice(-80)}`);
+  assert.ok(!dialogues[0].includes('\\fscx115'), `non-key event must NOT have \\fscx115: ${dialogues[0].slice(-80)}`);
+});
+
+test('buildKineticAss serifScale: custom serifScale 1.3 → \\fscx130 for key word', () => {
+  const cues = [{ start: 0, end: 1, text: 'Claude', wordTimes: [{ start: 0, end: 1 }] }];
+  const keyTerms = new Set(['claude']);
+  const { ass } = buildKineticAss(cues, { settings: kineticSettingsV2({ serifScale: 1.3 }), frame: { w: 1080, captionBottom: 1500 }, keyTerms });
+  const dialogues = ass.split('\n').filter((l) => l.startsWith('Dialogue'));
+  assert.ok(dialogues[0].includes('\\fscx130'), `serifScale 1.3 → \\fscx130: ${dialogues[0].slice(-80)}`);
+});
+
+test('buildKineticAss serifScale: an oversized key word on a tight frame appears in issues', () => {
+  // Very narrow frame — any word at serifScale will overflow
+  const tightFrame = { w: 60, captionBottom: 1500 };
+  const cues = [{ start: 0, end: 1, text: 'Claude', wordTimes: [{ start: 0, end: 1 }] }];
+  const keyTerms = new Set(['claude']);
+  const { issues } = buildKineticAss(cues, { settings: kineticSettingsV2(), frame: tightFrame, keyTerms });
+  assert.ok(issues.length > 0, `oversized key word should produce an issue on a 60-px frame; got ${JSON.stringify(issues)}`);
+  assert.ok(issues[0].reason.includes('safe area'), `issue reason should mention safe area: ${issues[0].reason}`);
+});
+
+// ══ Refinement smoke: v2 frame — blue + pink + neo accents on grey background ═══════════════════════
+
+test(
+  'smoke v2: blue/pink/neo guarded accents render visible text on a mid-grey background (3 clips)',
+  { skip: !ffmpegVersion() && 'FFmpeg not installed' },
+  async (t) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-kin2-'));
+    try {
+      const SNAP2 = path.join(SCRATCHPAD, 'kinetic-smoke-frame-v2.png');
+      const FRAME = { w: 1080, captionBottom: 1500 };
+
+      const fontsDir = path.join(dir, 'fonts');
+      fs.mkdirSync(fontsDir);
+      for (const f of fs.readdirSync(paths.fonts).filter((n) => n.endsWith('.ttf'))) {
+        fs.copyFileSync(path.join(paths.fonts, f), path.join(fontsDir, f));
+      }
+
+      // Build one 1-second clip per card style; key word uses the guarded accent
+      const clips = [];
+      for (const [label, styleId] of [['BLUE', 'blue'], ['PINK', 'pink'], ['NEO', 'neo']]) {
+        const s = { ...defaultSettings(), brand: { ...defaultSettings().brand, cardStyleResolved: styleId } };
+        const settings = {
+          ...s,
+          production: {
+            ...s.production,
+            captions: {
+              ...s.production.captions,
+              style: 'kinetic',
+              kinetic: { variant: 'word', previewNext: false, accent: 'cardStyle', popMs: 80, serifScale: 1.15 },
+            },
+          },
+        };
+        const cues = [{ start: 0, end: 1, text: label, wordTimes: [{ start: 0, end: 1 }] }];
+        const keyTerms = new Set([label.toLowerCase()]);
+        const { ass } = buildKineticAss(cues, { settings, frame: FRAME, keyTerms });
+
+        const assFile = path.join(dir, `${styleId}.ass`);
+        fs.writeFileSync(assFile, ass, 'utf8');
+        const clipOut = path.join(dir, `${styleId}.mp4`);
+        // mid-grey background (0x808080 = 50% grey; 'gray' also works but hex is unambiguous)
+        await ffmpeg([
+          '-f', 'lavfi', '-i', 'color=c=0x808080:s=1080x400:r=25:d=1',
+          '-vf', `subtitles=filename=${styleId}.ass:fontsdir=fonts`,
+          '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-t', '1', clipOut,
+        ], { cwd: dir, timeoutMs: 30_000 });
+        assert.ok(fs.statSync(clipOut).size > 0, `${label} clip rendered`);
+        clips.push(clipOut);
+      }
+
+      // Concatenate 3 clips vertically using vstack into one composite strip
+      const concat = path.join(dir, 'concat.mp4');
+      await ffmpeg([
+        '-i', clips[0], '-i', clips[1], '-i', clips[2],
+        '-filter_complex', '[0:v][1:v][2:v]vstack=inputs=3[v]', '-map', '[v]',
+        '-c:v', 'libx264', '-pix_fmt', 'yuv420p', concat,
+      ], { cwd: dir, timeoutMs: 30_000 });
+
+      // Extract mid-frame PNG
+      const framePng = path.join(dir, 'v2frame.png');
+      await ffmpeg(['-ss', '0.5', '-i', concat, '-vframes', '1', framePng], { cwd: dir, timeoutMs: 15_000 });
+      assert.ok(fs.statSync(framePng).size > 3000, 'v2 composite frame is non-trivial');
+
+      try { if (fs.existsSync(SCRATCHPAD)) fs.copyFileSync(framePng, SNAP2); } catch { /* ok */ }
+      t.diagnostic(`v2 report frame: ${SNAP2}`);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
