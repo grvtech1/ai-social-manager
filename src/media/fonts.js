@@ -16,12 +16,14 @@ export const FONT_FILES = Object.freeze({
   'deva-700': 'NotoSansDevanagari_700Bold.ttf',
   'mono-400': 'RobotoMono_400Regular.ttf',
   'mono-700': 'RobotoMono_700Bold.ttf',
+  'serif-400i': 'InstrumentSerif_400Italic.ttf',
 });
 
 export const FONT_ASSETS = Object.freeze([
   { name: 'Inter', license: 'SIL Open Font License 1.1', file: 'OFL-Inter.txt', attribution: 'Inter by Rasmus Andersson (via @expo-google-fonts/inter)' },
   { name: 'Noto Sans Devanagari', license: 'SIL Open Font License 1.1', file: 'OFL-NotoSansDevanagari.txt', attribution: 'Noto Sans Devanagari by Google (via @expo-google-fonts/noto-sans-devanagari)' },
   { name: 'Roboto Mono', license: 'Apache License 2.0', file: 'LICENSE-RobotoMono-Apache-2.0.txt', attribution: 'Roboto Mono, Copyright 2015 The Roboto Mono Project Authors (github.com/googlefonts/robotomono)' },
+  { name: 'Instrument Serif', license: 'SIL Open Font License 1.1', file: 'OFL-InstrumentSerif.txt', attribution: 'Instrument Serif by Nadine Chahine / Instrument (github.com/Instrument/instrument-serif)' },
 ]);
 
 export function fontPaths() {

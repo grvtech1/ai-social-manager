@@ -94,6 +94,19 @@ export const settingsSchema = z.object({
       // words in cyan (another hue, so the moving yellow still shows on a key word).
       colors: z.object({ text: hex, active: hex, key: hex })
         .default({ text: '#FFFFFF', active: '#FFD23F', key: '#22D3EE' }),
+      // chunk = multi-word chunks (classic); kinetic = one word per event with pop-in and accent serif.
+      // Default 'chunk' so all existing renders are byte-identical until he switches.
+      style: z.enum(['chunk', 'kinetic']).default('chunk'),
+      // Kinetic caption options (only used when style = 'kinetic').
+      kinetic: z.object({
+        // word = one active word only; phrase = active word + next word in grey (adilet style).
+        variant: z.enum(['word', 'phrase']).default('phrase'),
+        previewNext: z.boolean().default(true),
+        // 'cardStyle' resolves the accent from the video's card style (blue/pink/neo); else an explicit hex.
+        accent: z.string().max(20).default('cardStyle'),
+        // Duration of the entrance scale-pop animation in milliseconds.
+        popMs: z.number().int().min(50).max(500).default(120),
+      }).default({ variant: 'phrase', previewNext: true, accent: 'cardStyle', popMs: 120 }),
     }),
     safeArea: z.object({
       top: z.number().int().min(0).max(600),
