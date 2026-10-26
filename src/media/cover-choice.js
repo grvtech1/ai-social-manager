@@ -90,10 +90,9 @@ function pruneRuns(render, from, log) {
 export function sourceForCover(db, render) {
   const pkg = parseJson(db.get('SELECT package_json FROM content_versions WHERE id = ?', render.version_id)?.package_json, null);
   const mode = pkg ? presenterMode(pkg) : 'none';
-  if (TAKE_KINDS[mode]) {
-    // camera or avatar — use the original clip (may throw if the file is missing)
-    return takeFor(db, render);
-  }
+  // Camera or avatar: the original clip (throws when it is missing). Any other mode than a full-AI video ('none'),
+  // e.g. a photo-only presenter, still has no clip of him to make covers from, as before.
+  if (TAKE_KINDS[mode] || mode !== 'none') return takeFor(db, render);
   // Full-AI video: use the render's own video path.
   // Pinned to render.dir (not just paths.media) to prevent path-traversal via a tampered render row.
   // Also requires a video extension: cover frames can only come from a video file.
