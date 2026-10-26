@@ -39,6 +39,7 @@ export async function mountHookCheck(el, contentId) {
       </details>
     `);
   } catch {
-    // Advisory only — a fetch failure is silently ignored so the Script tab still loads.
+    // Show a small muted hint — never block the Script tab.
+    mount(el, html`<p class="hookcheck-error muted small">Hook check abhi nahi chal paya — script save karke dobara kholo.</p>`);
   }
 }

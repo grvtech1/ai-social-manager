@@ -1,42 +1,41 @@
 // A3: Shot sheet per script — pure function, no network, no mutation.
 // Produces a printable, phone-readable shot order from the approved package:
 //   hook line first (big) → face note → each scene in order → CTA keyword.
-// All string values are HTML-escaped so the output is safe to inject into an
-// HTML page (print view or modal).
+//
+// IMPORTANT: all string values are returned RAW (plain text, not HTML-escaped).
+// The view layer (studio-shotsheet.js) uses the html`` template tag which
+// escapes them at render time.  Escaping here would cause double-encoding.
 import { hookLineOf } from '../qc/hook.js';
-
-// Minimal HTML escaping — keeps the function dependency-free.
-const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ESC[c]);
 
 /**
  * Build a printable shot sheet from the content package.  Pure function.
+ * Returns raw (unescaped) strings; the view's html`` tag handles escaping.
  *
  * @param {object} pkg  Content package (read-only)
  * @returns {{
- *   hookLine:  string,                  // HTML-escaped hook headline (the "big" line)
- *   faceNote:  string,                  // Hinglish face/recording reminder
+ *   hookLine:  string,           // raw hook headline
+ *   faceNote:  string,           // Hinglish face/recording reminder (static)
  *   items: Array<{
  *     sceneId:    string,
  *     role:       string,
- *     narration:  string,               // HTML-escaped spoken line(s)
- *     screenStep: string|null,          // HTML-escaped broll kind hint, or null
+ *     narration:  string,        // raw spoken line(s)
+ *     screenStep: string|null,   // raw broll kind hint, or null
  *   }>,
- *   cta: string,                        // HTML-escaped CTA text (comment keyword)
+ *   cta: string,                 // raw CTA text (comment keyword)
  * }}
  */
 export function buildShotSheet(pkg) {
-  const hookLine = esc(hookLineOf(pkg) ?? pkg.hooks?.[pkg.recommendedHook ?? 0]?.text ?? '');
+  const hookLine = String(hookLineOf(pkg) ?? pkg.hooks?.[pkg.recommendedHook ?? 0]?.text ?? '');
   const faceNote = 'Chehra close-up mein rakho';
 
   const items = (pkg.scenes ?? []).map((scene) => ({
     sceneId:    scene.id ?? '',
     role:       scene.role ?? '',
-    narration:  esc(scene.narration ?? ''),
-    screenStep: scene.broll?.kind ? esc(`[${scene.broll.kind}]`) : null,
+    narration:  String(scene.narration ?? ''),
+    screenStep: scene.broll?.kind ? `[${scene.broll.kind}]` : null,
   }));
 
-  const cta = esc(pkg.cta?.text ?? '');
+  const cta = String(pkg.cta?.text ?? '');
 
   return Object.freeze({ hookLine, faceNote, items: Object.freeze(items), cta });
 }

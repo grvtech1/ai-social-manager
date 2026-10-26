@@ -322,3 +322,51 @@
 /* Privacy-pending entry: link + panel + "I checked it" button stacked */
 .screen-pending-item { margin: 6px 0 0; display: flex; flex-direction: column; gap: 4px; }
 .screen-pending-item > a { font-weight: 600; }
+
+/* ── A2: Hook gate card (Script tab, before recording) ───────────────────────── */
+.hookcheck-card { margin: 0 0 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); overflow: hidden; }
+.hookcheck-card.pass { border-color: var(--good-line); background: var(--good-bg); }
+.hookcheck-card.warn { border-color: var(--warn-line); background: var(--warn-bg); }
+.hookcheck-summary { padding: 8px 12px; cursor: pointer; font-size: var(--text-sm); font-weight: 600; display: flex; align-items: center; gap: 8px; color: var(--text); list-style: none; }
+.hookcheck-summary::-webkit-details-marker { display: none; }
+.hookcheck-list { list-style: none; padding: 0 12px 10px; margin: 0; display: grid; gap: 6px; }
+.hookcheck-item { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 4px 6px; align-items: start; font-size: var(--text-sm); }
+.hookcheck-icon { font-size: 0.8em; margin-top: 2px; line-height: 1.6; text-align: center; }
+.hookcheck-pass .hookcheck-icon { color: var(--good); }
+.hookcheck-warn .hookcheck-icon { color: var(--warn); }
+.hookcheck-question { font-weight: 600; color: var(--text); }
+.hookcheck-hint { grid-column: 2; color: var(--text-2); font-size: var(--text-xs); margin-top: 2px; }
+.hookcheck-error { margin: 6px 12px; }
+
+/* ── A3: Shot sheet modal (phone-readable recording guide) ────────────────────── */
+.shotsheet { display: flex; flex-direction: column; gap: 16px; }
+.shotsheet-header { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px 16px; background: var(--surface-2); }
+.shotsheet-face-note { margin: 0 0 8px; font-size: var(--text-sm); color: var(--text-2); font-style: italic; }
+.shotsheet-hook { font-size: var(--text-xl); font-weight: 800; color: var(--text); line-height: 1.25; letter-spacing: -0.02em; }
+.shotsheet-scenes { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
+.shotsheet-scene { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px 14px; background: var(--surface); }
+.shotsheet-role { display: inline-block; margin-bottom: 4px; font-size: var(--text-xs); font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+.shotsheet-narration { margin: 0; font-size: var(--text-base); color: var(--text); line-height: 1.55; }
+.shotsheet-screen { display: inline-block; margin-top: 6px; padding: 2px 8px; border-radius: var(--radius-pill); background: var(--info-bg); color: var(--info); font-size: var(--text-xs); font-family: monospace; }
+.shotsheet-cta { padding: 10px 14px; border: 1px solid var(--accent-line); border-radius: var(--radius-sm); background: var(--accent-bg); color: var(--text); font-size: var(--text-sm); }
+.shotsheet-print-hint { margin: 4px 0 0; }
+
+/* Phone: full-width columns, readable font at 390 px */
+@media (max-width: 480px) {
+  .shotsheet-hook { font-size: var(--text-lg); }
+  .shotsheet-scene { padding: 8px 12px; }
+}
+
+/* Print: show only the shot sheet, hide all app chrome */
+@media print {
+  .shell, .topbar, .sidebar, .bottombar, .more-menu,
+  .shotsheet-print-hint, .modal-backdrop > *:not(.modal),
+  .back-link, .detail-head .next-step, .detail-head .production-tools,
+  .tabs, #detail-tabs, .hookcheck-card, .quality-warn { display: none !important; }
+  .modal { box-shadow: none; border: none; padding: 0; border-radius: 0; max-height: none; }
+  .modal-backdrop { position: static; background: none; padding: 0; display: block; }
+  .shotsheet { gap: 12px; }
+  .shotsheet-hook { font-size: 1.4rem; }
+  .shotsheet-narration { font-size: 0.95rem; }
+  body { background: #fff; color: #000; }
+}

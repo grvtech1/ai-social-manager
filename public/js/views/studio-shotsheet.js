@@ -1,7 +1,7 @@
 // A3: Shot sheet per script — phone-readable recording guide.
 // Route: #/studio/<id>/shots  (modal with a print stylesheet link).
 // CSP: external CSS only — no inline styles or handlers.
-import { api, html, raw, mount, modal } from '../lib.js';
+import { api, html, mount, modal, toast } from '../lib.js';
 
 // Role labels in short Hinglish for the shot sheet.
 const ROLE_LABEL = {
@@ -19,29 +19,36 @@ const ROLE_LABEL = {
  * A "Print" link uses window.print() (no inline handler — wired below).
  */
 export async function openShotSheet(contentId) {
-  const { sheet } = await api('GET', `/api/content/${contentId}/shotsheet`);
+  let sheet;
+  try {
+    ({ sheet } = await api('GET', `/api/content/${contentId}/shotsheet`));
+  } catch {
+    toast('Shot sheet nahi khul paya — dobara koshish karo.');
+    return;
+  }
   if (!sheet) {
     modal('Shot sheet', html`<p class="muted">Script taiyaar nahi hua abhi.</p>`);
     return;
   }
 
+  // Note: sheet values are raw strings — the html`` tag escapes them (no raw() wrapping).
   const content = html`
     <div class="shotsheet" id="shotsheet-content">
       <div class="shotsheet-header">
         <p class="shotsheet-face-note">${sheet.faceNote}</p>
-        <div class="shotsheet-hook">${raw(sheet.hookLine)}</div>
+        <div class="shotsheet-hook">${sheet.hookLine}</div>
       </div>
       <ol class="shotsheet-scenes">
         ${sheet.items.map((item) => html`
           <li class="shotsheet-scene" data-role="${item.role}">
             <span class="shotsheet-role">${ROLE_LABEL[item.role] ?? item.role}</span>
-            <p class="shotsheet-narration">${raw(item.narration)}</p>
-            ${item.screenStep ? html`<span class="shotsheet-screen">${raw(item.screenStep)}</span>` : ''}
+            <p class="shotsheet-narration">${item.narration}</p>
+            ${item.screenStep ? html`<span class="shotsheet-screen">${item.screenStep}</span>` : ''}
           </li>
         `)}
       </ol>
       <div class="shotsheet-cta">
-        <strong>CTA:</strong> ${raw(sheet.cta)}
+        <strong>CTA:</strong> ${sheet.cta}
       </div>
       <p class="shotsheet-print-hint">
         <button class="btn" id="shotsheet-print-btn" type="button">Print / save as PDF</button>

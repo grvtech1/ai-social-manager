@@ -130,7 +130,12 @@ test('buildShotSheet: items include sceneId and role', () => {
 
 // ── Tests: HTML escaping ───────────────────────────────────────────────────────
 
-test('buildShotSheet: escapes HTML in narration', () => {
+// Escaping contract (updated): buildShotSheet returns RAW (unescaped) strings.
+// The view's html`` tag escapes at render time.  Pre-escaping in the builder
+// would cause double-encoding (&amp; → &amp;amp;) when the html tag runs.
+// See test/m1-ux-css-escape.test.js for the full escaping correctness suite.
+
+test('buildShotSheet: narration is returned raw — not HTML-escaped by the builder', () => {
   const pkg = minPkg({
     scenes: [
       {
@@ -144,11 +149,12 @@ test('buildShotSheet: escapes HTML in narration', () => {
     ],
   });
   const sheet = buildShotSheet(pkg);
-  assert.ok(!sheet.items[0].narration.includes('<script>'),   'raw <script> must be escaped');
-  assert.ok(sheet.items[0].narration.includes('&lt;script&gt;'), 'must HTML-escape < and >');
+  // Builder returns raw: the literal angle bracket must be present, not escaped
+  assert.ok(sheet.items[0].narration.includes('<script>'), 'narration must be raw (not pre-escaped)');
+  assert.ok(!sheet.items[0].narration.includes('&lt;'), 'builder must not HTML-escape narration');
 });
 
-test('buildShotSheet: escapes HTML in hookLine', () => {
+test('buildShotSheet: hookLine is returned raw — not HTML-escaped by the builder', () => {
   const pkg = minPkg({
     cover: { text: '<b>Hook</b> line' },
     scenes: [
@@ -156,7 +162,6 @@ test('buildShotSheet: escapes HTML in hookLine', () => {
         id: 's1',
         role: 'hook',
         narration: 'Hook text here.',
-        // No title visual so hookLineOf falls back to cover.text
         visual: { type: 'bullets', heading: 'x', items: ['y'] },
         broll: null,
         claimIds: [],
@@ -164,17 +169,18 @@ test('buildShotSheet: escapes HTML in hookLine', () => {
     ],
   });
   const sheet = buildShotSheet(pkg);
-  assert.ok(!sheet.hookLine.includes('<b>'),   'raw <b> in hookLine must be escaped');
+  // Raw string — the view's html tag escapes it
+  assert.ok(sheet.hookLine.includes('<b>'), 'hookLine must be raw (not pre-escaped)');
 });
 
-test('buildShotSheet: escapes HTML in CTA text', () => {
+test('buildShotSheet: CTA is returned raw — not HTML-escaped by the builder', () => {
   const pkg = minPkg({
     cta: { text: 'Comment mein "data & tips" likho', action: 'comment' },
   });
   const sheet = buildShotSheet(pkg);
-  // & must become &amp; when HTML-escaped
-  assert.ok(!sheet.cta.includes(' & '), 'raw & in CTA must be escaped to &amp;');
-  assert.ok(sheet.cta.includes('&amp;'), 'cta should have &amp; for the & character');
+  // Raw string — contains literal & and "
+  assert.ok(sheet.cta.includes(' & '),   'cta must contain raw & (not pre-escaped)');
+  assert.ok(!sheet.cta.includes('&amp;'), 'builder must not pre-escape & in cta');
 });
 
 // ── Tests: screen steps ────────────────────────────────────────────────────────
