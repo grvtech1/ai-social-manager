@@ -13,14 +13,16 @@ import { openAiClips } from './ai-clips.js';
 import { nearbyVideos, SPACING_HOURS, zonedMs } from '../publish-spacing.js';
 import { screenPanel } from './screen-panel.js';
 import { openAiCompare, sceneAskField } from './ai-compare.js';
+import { mountHookCheck } from './studio-hookcheck.js';
+import { mountShotSheetButton } from './studio-shotsheet.js';
 
 const LOCKED_UI = new Set(['approved', 'scheduled', 'uploading', 'published']);
 // The side of a prayog a script was given (src/learning/experiments-live.js), in his words.
 const EXPERIMENT_SIDES = Object.freeze({ fayda: 'hook "aapka fayda" (pehli line: viewer ko kya milega)', hairani: 'hook "hairani" (pehli line: sabse hairani wala sach)' });
-// The one button of the next step, by what the step needs.
-const NEXT_BUTTON = Object.freeze({ record: 'Record / upload your take', approve: 'Review and approve', fix: 'View required fixes', export: 'Export approved package', publish: 'Publish approved version', manual: 'Record a published link', numbers: 'Enter performance numbers', regen: 'Inspect and retry', qc: 'Run quality checks', render: 'Create preview', script: 'Prepare script', connections: 'Connect publishing accounts', posts: 'Check publication', operations: 'Resume / check worker', setup: 'Review publishing settings', edit: 'Update and re-review', aiedit_waiting: 'Decide about the lines in AI Edit' });
+// The one button of the next step, by what the step needs (short Hinglish).
+const NEXT_BUTTON = Object.freeze({ record: 'Recording upload karo', approve: 'Dekho aur approve karo', fix: 'Zaroori fix dekho', export: 'Package export karo', publish: 'Publish karo', manual: 'Posted link daalo', numbers: 'Performance numbers daalo', regen: 'Dubara banao', qc: 'Quality check chalao', render: 'Preview banao', script: 'Script taiyaar karo', connections: 'Accounts connect karo', posts: 'Post dekho', operations: 'Worker check karo', setup: 'Publishing settings dekho', edit: 'Script update karo', aiedit_waiting: 'AI Edit ki lines par faisla karo' });
 // Who the next step waits for: the panel's colour and its label (anyone else: done).
-const NEXT_WHO = Object.freeze({ you: ['you', 'Your next step'], app: ['app', 'The app is on it'] });
+const NEXT_WHO = Object.freeze({ you: ['you', 'Agla kaam'], app: ['app', 'App par hai'] });
 const FILTERS = Object.freeze([['review_required', 'Ready for your review'], ['approved', 'Approved'], ['scheduled', 'Scheduled'], ['published', 'Published'], ['failed', 'Failed'], ['rejected', 'Rejected'], ['cancelled', 'Cancelled']]);
 
 export async function render(el, [selectedId]) {
@@ -97,11 +99,11 @@ export async function render(el, [selectedId]) {
         ${d.workflow ? html`<ol class="production-steps" aria-label="Video production progress">${d.workflow.map(s => html`<li data-status="${s.status}" ${s.status === 'current' ? raw('aria-current="step"') : ''}><span>${s.label}</span><small>${s.status === 'complete' ? 'Done' : s.status === 'current' ? 'Current' : 'Next'}</small></li>`)}</ol>` : ''}
         ${d.next ? html`<div class="next-step ${tone}"><div><span class="next-label">${label}</span><p>${d.next.text}</p></div>${d.next.action ? html`<button class="btn-cta" data-next="${d.next.action}" type="button">${NEXT_BUTTON[d.next.action] ?? 'Continue'}</button>` : ''}</div>` : item.state_reason ? html`<p class="muted small">${item.state_reason}</p>` : ''}
         ${showQualityWarn ? html`<details class="quality-warn" data-open="quality"><summary class="quality-warn-summary">AI jaisa lag raha hai — record karne se pehle theek karo (${qualityReport.warnings.length})</summary><ul class="quality-warn-list">${qualityReport.warnings.map((w) => html`<li><span class="quality-warn-line">${w.line}</span><span class="quality-warn-arrow"> → </span><span class="quality-warn-fix">${w.fix}</span></li>`)}</ul></details>` : ''}
-        ${d.privacyPending?.length ? html`<div class="alert warn small"><div><strong>Privacy check</strong> Still look for names, chats and notifications yourself.${d.privacyPending.map((a) => html`<div class="screen-pending-item"><a href="${a.url}" target="_blank" rel="noopener">${a.name}</a><div data-sp="${a.id}"></div><button class="btn sm" data-priv="${a.id}" type="button">I checked it</button></div>`)}</div></div>` : ''}
+        ${d.privacyPending?.length ? html`<div class="alert warn small"><div><strong>Privacy check</strong> Khud check karo: naam, chats ya notifications to nahi dikh rahe?${d.privacyPending.map((a) => html`<div class="screen-pending-item"><a href="${a.url}" target="_blank" rel="noopener">${a.name}</a><div data-sp="${a.id}"></div><button class="btn sm" data-priv="${a.id}" type="button">Maine dekh liya</button></div>`)}</div></div>` : ''}
         ${r?.status === 'failed' && !urls?.video ? html`<div class="alert danger"><span>Render failed: ${r.error}</span></div>` : ''}
         ${busy ? html`<div class="alert info"><span class="row"><span class="spin" aria-hidden="true"></span><span>Working: ${jobs.filter((j) => ['queued', 'running'].includes(j.status)).map((j) => `${j.type} (${j.status}${j.last_event ? `: ${j.last_event}` : ''})`).join(' · ') || item.state}</span></span><span class="muted small">updates by itself</span></div>` : ''}
         ${jobs.filter((j) => j.status === 'failed' || j.status === 'paused').slice(0, 2).map((j) => html`<div class="alert ${j.status === 'paused' ? 'warn' : 'danger'}"><span>${j.type} ${j.status}: ${j.last_error}</span><a class="btn sm" href="#/operations">Jobs</a></div>`)}
-        <details class="production-tools" data-open="tools"><summary>More tools</summary><div class="row">
+        <details class="production-tools" data-open="tools"><summary>Aur options</summary><div class="row">
             ${pkg && !['uploading', 'published'].includes(item.state) && d.next?.action !== 'edit' ? html`<button class="btn" data-act="edit">Edit script</button>` : ''}
             ${pkg && !LOCKED_UI.has(item.state) ? html`<button class="btn" data-act="presenter">Layout &amp; media</button>` : ''}
             ${pkg ? html`<button class="btn" data-act="aiclips" title="Free AI B-roll for some points, made on your Kaggle account">AI clips (free)…</button>` : ''}
@@ -341,6 +343,8 @@ function drawTabs(box, d, jobs, refresh, prefetchedTakes = null) {
       ${passed.length ? html`<details class="qc-passed" data-open="qc-passed"><summary>${passed.length} passed check${passed.length === 1 ? '' : 's'}</summary>${passed.map(qcRow)}</details>` : ''}`;
     },
     script: () => html`
+      <div class="hookcheck-wrap"></div>
+      <div class="shotsheet-btn-wrap"></div>
       <p><strong>Question:</strong> ${pkg.topic.question}<br><strong>Takeaway:</strong> ${pkg.topic.takeaway}<br><span class="muted small">Audience: ${pkg.topic.audience} · Series: ${pkg.topic.series} · ${pkg.generation.method}${pkg.generation.model ? ` (${pkg.generation.model})` : ''}</span></p>
       <h3>Hook options</h3>
       <ol>${pkg.hooks.map((h, i) => html`<li>${i === pkg.recommendedHook ? html`<strong>${h.text}</strong> <span class="badge good">recommended</span>` : h.text} <span class="badge">${h.angle}</span><div class="help">${h.rationale}</div></li>`)}</ol>
@@ -381,7 +385,7 @@ function drawTabs(box, d, jobs, refresh, prefetchedTakes = null) {
   };
   const tabsEl = box.querySelector('#detail-tabs');
   // AI Edit is first so it is visible before the user scrolls the tab row; QC second.
-  const names = [['aiedit', 'AI Edit'], ['fullai', 'Poori AI video'], ['qc', 'Quality checks'], ['script', 'Script'], ['hooks', 'Hooks'], ['metadata', 'Platform metadata'], ['cover', 'Cover'], ['sources', 'Sources & claims'], ['history', 'History'], ['dm-offer', 'Comment → DM offer']];
+  const names = [['aiedit', 'AI Edit'], ['fullai', 'Full AI'], ['qc', 'Checks'], ['script', 'Script'], ['hooks', 'Hooks'], ['metadata', 'Platforms'], ['cover', 'Cover'], ['sources', 'Sources'], ['history', 'History'], ['dm-offer', 'DM setup']];
   tabsEl.innerHTML = names.map(([k, l]) => `<button type="button" role="tab" id="detail-tab-${k}" aria-controls="detail-body" data-tab="${k}">${esc(l)}</button>`).join('');
   edgeFade(tabsEl);
   let cleanupTab = null;
@@ -419,6 +423,10 @@ function drawTabs(box, d, jobs, refresh, prefetchedTakes = null) {
       }).catch((err) => { if (current()) mount(body, html`<div class="alert danger"><span>Hook options could not be loaded: ${err.message}</span></div>`); });
     } else {
       remount(body, views[k]());
+      if (k === 'script') {
+        mountHookCheck(body.querySelector('.hookcheck-wrap'), d.item.id);
+        mountShotSheetButton(body.querySelector('.shotsheet-btn-wrap'), d.item.id);
+      }
       if (k === 'dm-offer') mountDmOfferForm(body, d.item.id, refresh);
       if (k === 'qc') {
         // Wire override toggle buttons: "I like it — publish anyway" reveals the reason panel.

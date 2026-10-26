@@ -21,7 +21,7 @@ const NAV_MAP = {
 };
 
 // The browser tab names the page, as the menu does.
-const TITLES = { home: 'Home', overview: 'Overview', studio: 'Videos', posts: 'Posts', calendar: 'Calendar', research: 'Ideas', publishing: 'Publishing', analytics: 'Results', community: 'Community', learning: 'Reports & learning', operations: 'Operations', setup: 'Settings' };
+const TITLES = { home: 'Home', overview: 'Overview', studio: 'Videos', posts: 'Posts', calendar: 'Calendar', research: 'Ideas', publishing: 'Connections', analytics: 'Results', community: 'Comment DM rules', learning: 'Reports & learning', operations: 'Operations', setup: 'Settings' };
 
 const viewEl = document.getElementById('view');
 let current = null;

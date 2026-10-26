@@ -47,4 +47,4 @@ for (const ideaId of SAMPLES) {
   console.log(`    ${copy}`);
 }
 db.close();
-console.log('\nOpen the dashboard → Studio & review to see the three samples, their QC reports and sources.');
+console.log('\nOpen the dashboard → Videos to see the three samples, their QC reports and sources.');
