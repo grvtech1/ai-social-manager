@@ -201,8 +201,27 @@ const STATE_TONE = {
   paused: 'warn', connected: 'good', disconnected: '', expired_token: 'bad', missed: 'warn', held_for_review: 'warn', needs_reconciliation: 'warn', uploaded_private: 'warn', uploaded_unlisted: 'info', processing_remote: 'warn', scheduled_remote: 'info', exported: 'info',
   trending: 'good', editorial_recommendation: '', audience_requested: 'info', active: 'good', changed: 'warn', retracted: 'bad', disputed: 'warn',
 };
-// Plain names for the states a person reads (the rest show their name without underscores).
-const STATE_LABEL = { researched: 'idea researched', scripted: 'script ready', review_required: 'ready for your review' };
+// Hinglish labels for video/post states (the rest show the raw name without underscores).
+const STATE_LABEL = {
+  idea: 'Idea',
+  researched: 'Research taiyaar',
+  scripted: 'Script taiyaar',
+  rendered: 'Edit ho gaya',
+  review_required: 'Review karo',
+  ready_for_review: 'Review ke liye taiyaar',
+  approved: 'Approved',
+  scheduled: 'Scheduled',
+  uploading: 'Upload ho raha hai',
+  published: 'Published',
+  rejected: 'Reject ho gaya',
+  failed: 'Fail ho gaya',
+  cancelled: 'Cancel ho gaya',
+  queued: 'Queue mein hai',
+  running: 'Chal raha hai',
+  succeeded: 'Ho gaya',
+  paused: 'Ruka hua hai',
+  expired: 'Expired',
+};
 export const badge = (s, label = null) => html`<span class="badge ${STATE_TONE[s] ?? ''}">${label ?? STATE_LABEL[s] ?? String(s ?? '—').replace(/_/g, ' ')}</span>`;
 
 export function field({ label, name, value = '', type = 'text', help = '', options = null, attrs = '' }) {
