@@ -67,6 +67,9 @@ test('studio.css: @media print block exists and hides app chrome', () => {
     printBlock.includes('display: none') || printBlock.includes('display:none'),
     '@media print block should hide elements (display: none)',
   );
+  // Only while the shot sheet is open: printing any other page or modal stays as the browser does it.
+  assert.ok(printBlock.includes('body:has(.shotsheet)') && printBlock.includes('.modal-backdrop:has(.shotsheet)'), 'print rules must be scoped to the shot sheet');
+  assert.ok(!/^\s*\.modal-backdrop\s*\{/m.test(printBlock) && !/^\s*body\s*\{/m.test(printBlock), 'no unscoped .modal-backdrop or body rule in the print block');
 });
 
 test('studio.css: .shotsheet-scene list is readable at 390 px (no fixed width wider than 390px)', () => {

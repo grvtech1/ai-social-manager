@@ -357,16 +357,17 @@
   .shotsheet-scene { padding: 8px 12px; }
 }
 
-/* Print: show only the shot sheet, hide all app chrome */
+/* Print: only while the shot sheet is open (body:has(.shotsheet)), show just the sheet and hide all app chrome.
+   Printing any other page or modal is left as the browser does it. */
 @media print {
-  .shell, .topbar, .sidebar, .bottombar, .more-menu,
-  .shotsheet-print-hint, .modal-backdrop > *:not(.modal),
-  .back-link, .detail-head .next-step, .detail-head .production-tools,
-  .tabs, #detail-tabs, .hookcheck-card, .quality-warn { display: none !important; }
-  .modal { box-shadow: none; border: none; padding: 0; border-radius: 0; max-height: none; }
-  .modal-backdrop { position: static; background: none; padding: 0; display: block; }
+  body:has(.shotsheet) :is(.shell, .topbar, .sidebar, .bottombar, .more-menu,
+    .shotsheet-print-hint, .back-link, .detail-head .next-step, .detail-head .production-tools,
+    .tabs, #detail-tabs, .hookcheck-card, .quality-warn) { display: none !important; }
+  .modal-backdrop:has(.shotsheet) > *:not(.modal) { display: none !important; }
+  .modal-backdrop:has(.shotsheet) { position: static; background: none; padding: 0; display: block; }
+  .modal:has(.shotsheet) { box-shadow: none; border: none; padding: 0; border-radius: 0; max-height: none; }
   .shotsheet { gap: 12px; }
   .shotsheet-hook { font-size: 1.4rem; }
   .shotsheet-narration { font-size: 0.95rem; }
-  body { background: #fff; color: #000; }
+  body:has(.shotsheet) { background: #fff; color: #000; }
 }

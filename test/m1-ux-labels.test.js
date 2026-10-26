@@ -224,3 +224,8 @@ test('app.js TITLES: analytics uses "Results" to match the top bar', () => {
   assert.ok(appSrc.includes("analytics: 'Results'"), 'TITLES.analytics should be "Results" to match top bar');
   assert.ok(!appSrc.includes("analytics: 'Stats'"),  'TITLES.analytics should not say "Stats" (top bar says Results)');
 });
+
+test('app.js TITLES: the renamed pages carry their new names in the browser tab too', () => {
+  assert.ok(appSrc.includes("publishing: 'Connections'"), 'TITLES.publishing should be "Connections"');
+  assert.ok(appSrc.includes("community: 'Comment DM rules'"), 'TITLES.community should be "Comment DM rules"');
+});
