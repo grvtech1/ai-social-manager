@@ -8,6 +8,7 @@ import { paths } from '../config.js';
 import { readJson, ok, streamToFile, mediaUrl, sniffMedia as sniff } from './http.js';
 import { checkScriptQuality } from '../qc/script-quality.js';
 import { scriptHookVerdicts } from '../qc/hook-gate.js';
+import { buildShotSheet } from '../content/shot-sheet.js';
 import { createSource, deleteSource, listSources, updateSource } from '../research/sources.js';
 import { addEvidenceFromUrl, getEvidence, listEvidence, setEvidenceStatus } from '../research/evidence.js';
 import { rescoreTopic, dismissTopic, markBigStoriesSeen } from '../research/collector.js';
@@ -379,6 +380,17 @@ export function registerContent(router, ctx) {
     const pkg = JSON.parse(ver.package_json);
     const settings = getSettings();
     ok(res, { verdicts: scriptHookVerdicts(pkg, settings) });
+  });
+
+  // Shot sheet: printable recording guide from the current package (hook → scenes → CTA).
+  router.get('/api/content/:id/shotsheet', (req, res, { id }) => {
+    const item = getItem(db, id);
+    const ver = item.current_version_id
+      ? db.get('SELECT package_json FROM content_versions WHERE id = ? AND content_id = ?', item.current_version_id, id)
+      : null;
+    if (!ver) return ok(res, { sheet: null });
+    const pkg = JSON.parse(ver.package_json);
+    ok(res, { sheet: buildShotSheet(pkg) });
   });
 
   // ---- assets ----
