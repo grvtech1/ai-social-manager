@@ -100,7 +100,7 @@ test('"koi achha nahi" leaves the comment as it was', async (t) => {
   assert.equal(commentRow(db, comment.id).draft_reply, 'meri apni line');
 });
 
-test('refused before a run: no comment, an unknown one, a flagged one, one already sent', () => {
+test('refused before a run: no comment, an unknown one, a flagged one, one sending, one already sent', () => {
   const { db, settings, secrets, comment } = setup();
   const start = (target) => () => startCompare({ db, secrets, settings, task: 'comments', target });
   assert.throws(start(null), (err) => err.status === 422);
@@ -108,6 +108,8 @@ test('refused before a run: no comment, an unknown one, a flagged one, one alrea
   importComments(db, { platform: 'youtube', text: 'check my channel www.spam.example' });
   const spam = db.get("SELECT id FROM comments WHERE category = 'spam'");
   assert.throws(start(spam.id), (err) => err.status === 409);
+  db.run("UPDATE comments SET status = 'sending', draft_reply = 'ja raha hai' WHERE id = ?", comment.id);
+  assert.throws(start(comment.id), (err) => err.status === 409);
   db.run("UPDATE comments SET status = 'sent', draft_reply = 'ja chuka' WHERE id = ?", comment.id);
   assert.throws(start(comment.id), (err) => err.status === 409);
   assert.equal(db.get('SELECT COUNT(*) AS n FROM ai_compare_runs').n, 0);

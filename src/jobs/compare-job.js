@@ -44,9 +44,9 @@ export function comparePlanFor({ db, secrets, settings, task, contentId = null, 
  */
 export function startCompare({ db, secrets, settings, task, contentId = null, target = null, instructions = null }) {
   const plan = comparePlanFor({ db, secrets, settings, task, contentId, target });
+  if (!plan.canRun) throw conflict(plan.why, 'Setup → Secrets: Gemini aur OpenRouter dono ki free key chahiye; Setup → AI: Free AI on.');
   const adapter = adapterFor(task);
   const context = adapter.context ? adapter.context({ db, contentId: plan.contentId, target, instructions }) : {};
-  if (!plan.canRun) throw conflict(plan.why, 'Setup → Secrets: Gemini aur OpenRouter dono ki free key chahiye; Setup → AI: Free AI on.');
   return db.tx(() => {
     const runId = createRun(db, { task, contentId: plan.contentId, privacyClass: plan.privacyClass, context });
     // contentId: the Studio lists a video's jobs by it, so the video shows "Working: ai.compare" while it runs.

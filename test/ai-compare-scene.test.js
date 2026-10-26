@@ -132,6 +132,15 @@ test('refused before a run is made: no instruction, the hook or CTA, an unknown 
   assert.equal(db.get('SELECT COUNT(*) AS n FROM ai_compare_runs').n, 0);
 });
 
+test('no free keys: the key reason (409) comes first, even before a missing instruction', async () => {
+  const { db, settings, item } = await setup();
+  const none = fakeSecrets([]);
+  const start = (instructions) => () => startCompare({ db, secrets: none, settings, task: 'scene', contentId: item.id, target: 's1', instructions });
+  assert.throws(start(undefined), (err) => err.status === 409);
+  assert.throws(start(ASK), (err) => err.status === 409);
+  assert.equal(db.get('SELECT COUNT(*) AS n FROM ai_compare_runs').n, 0);
+});
+
 test('a pick after the script changed is refused (nothing applied); "koi achha nahi" still closes it', async (t) => {
   const { db, settings, secrets, item, version } = await setup();
   t.mock.method(globalThis, 'fetch', web());

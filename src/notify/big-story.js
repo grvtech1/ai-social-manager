@@ -52,7 +52,7 @@ export async function sendBigStoryAlerts(db, sendFn, { log } = {}) {
       db.run("UPDATE health_alerts SET status = 'sent', sent_at = ? WHERE id = ?", nowIso(), id);
       sent += 1;
     } catch (err) {
-      db.run("UPDATE health_alerts SET status = 'failed' WHERE id = ?", id);
+      try { db.run("UPDATE health_alerts SET status = 'failed' WHERE id = ?", id); } catch { /* best effort: the claimed row already stops a resend */ }
       log?.warn?.('badi khabar Telegram alert failed (not retried; the story is in Ideas)', { story: story.key, error: String(err?.message ?? err).slice(0, 200) });
     }
   }
