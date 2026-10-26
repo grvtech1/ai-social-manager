@@ -60,7 +60,9 @@ export async function openAiClips(item, refresh) {
       const ticked = () => [...m.querySelectorAll('[data-point]')].filter((c) => c.checked).map((c) => c.dataset.point);
       const update = () => {
         const e = engines[engineSel.value];
-        m.querySelector('[data-engine-note]').textContent = e.trial ? 'On trial: not tested on the free T4 yet. The first run shows whether it fits; it may stop with "out of memory".' : `${e.note ? `${e.note} ` : ''}Licence: ${e.license}.`;
+        // An engine with its own note (e.g. Wan, which has a measured T4 result) shows that note.
+        // The generic on-trial text is only for engines that have trial:true but no measured note yet.
+        m.querySelector('[data-engine-note]').textContent = (e.trial && !e.note) ? 'On trial: not tested on the free T4 yet. The first run shows whether it fits; it may stop with "out of memory".' : `${e.note ? `${e.note} ` : ''}Licence: ${e.license}.`;
         const ids = ticked();
         const minutes = d.setupMinutes + ids.reduce((sum, id) => sum + (d.points.find((p) => p.sceneId === id)?.minutesByEngine?.[e.key] ?? 0), 0);
         m.querySelector('[data-estimate]').textContent = ids.length

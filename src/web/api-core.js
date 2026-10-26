@@ -43,15 +43,43 @@ export function readyToRecord(db) {
   return { count: all.length, items: all.slice(0, 5) };
 }
 
+// ── /api/production/tools cache ───────────────────────────────────────────────
+// The phone can call this endpoint on every screen load, and each call previously
+// spawned a Python readiness check and a loopback Ollama fetch.  Cache the result
+// for TOOLS_TTL_MS and allow only one in-flight check at a time.
+const TOOLS_TTL_MS = 60_000;
+let _toolsCache = null;  // { result, expiresAt } | null
+let _toolsInFlight = null; // Promise<result> | null
+
+/** Exposed for tests only — resets both the cached value and any in-flight check. */
+export function resetToolsCache() { _toolsCache = null; _toolsInFlight = null; }
+
+/**
+ * Returns the tools readiness result, hitting the cache when fresh.
+ * `getModels` and `getStatus` are injectable so tests can supply fast mocks
+ * instead of waiting for a 3-second Ollama timeout.
+ */
+export async function fetchToolsResult(getSettings, { getModels = listLocalModels, getStatus = fasterWhisperStatus } = {}) {
+  if (_toolsCache && Date.now() < _toolsCache.expiresAt) return _toolsCache.result;
+  if (_toolsInFlight) return _toolsInFlight;
+  _toolsInFlight = (async () => {
+    const [localAi, speech] = await Promise.all([getModels(getSettings()), getStatus()]);
+    const result = { localAi, speech, ffmpeg: { ready: Boolean(ffmpegVersion()), note: 'Existing local renderer: cuts, captions, source highlights, motion graphics and audio cleanup.' } };
+    _toolsCache = { result, expiresAt: Date.now() + TOOLS_TTL_MS };
+    return result;
+  })().finally(() => { _toolsInFlight = null; });
+  return _toolsInFlight;
+}
+
 export function registerCore(router, ctx) {
   const { db, secrets, getSettings } = ctx;
 
   router.get('/api/health', (req, res) => ok(res, { status: 'ok', time: new Date().toISOString(), worker: ctx.worker.status(), ffmpeg: ffmpegVersion() }));
 
   // Readiness only: never pulls a model, starts inference or launches a cloud run.
+  // Cached for TOOLS_TTL_MS; at most one in-flight check at a time (phone can call this on every load).
   router.get('/api/production/tools', async (req, res) => {
-    const [localAi, speech] = await Promise.all([listLocalModels(getSettings()), fasterWhisperStatus()]);
-    ok(res, { localAi, speech, ffmpeg: { ready: Boolean(ffmpegVersion()), note: 'Existing local renderer: cuts, captions, source highlights, motion graphics and audio cleanup.' } });
+    ok(res, await fetchToolsResult(getSettings));
   });
 
   // `problems`: stored values that no longer validated and were replaced by their defaults (shown in Setup).

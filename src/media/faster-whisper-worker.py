@@ -39,7 +39,7 @@ def main():
         for word in segment.words or []:
             if word.word.strip():
                 words.append({'text': word.word.strip(), 'start': word.start, 'end': word.end})
-    print(json.dumps({'text': ' '.join(text), 'words': words, 'seconds': info.duration}, ensure_ascii=False))
+    print(json.dumps({'text': ' '.join(text), 'words': words, 'seconds': info.duration}, ensure_ascii=True))
 
 
 try:
