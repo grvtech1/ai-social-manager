@@ -54,7 +54,7 @@ function modelBox(choice, list, current) {
       </div>
     </div>
     ${missing ? html`<div class="alert warn"><div><strong>${current}</strong> available model list mein nahi hai. List se koi model chuno aur Save karo.</div></div>` : ''}
-    ${choice.id === 'local' ? html`<p class="help">Small quantized models fit this laptop better. They draft structure; facts, Hinglish delivery and visuals still need review. Downloads need separate approval. Disable Ollama cloud features for an entirely offline setup.</p>` : ''}
+    ${choice.id === 'local' ? html`<p class="help">Local AI sirf scripts, ideas, research aur AI Edit storyboard planning ke liye use hota hai — aur wahi kaam local par rehta hai. Image posts ka AI, AI Edit ka apna model choice, aur AI muqabla apni-apni setting rakhte hain; woh is selection se affect nahi hote. Small quantized models fit this laptop better. Downloads need separate approval. Disable Ollama cloud features for an entirely offline setup.</p>` : ''}
     ${choice.id === 'openai' ? html`<p class="help">OpenAI ke rates neeche "Input/Output $ / million tokens" mein daalo (openai.com/api/pricing se). 0 par app paid call nahi karti.</p>` : ''}
     ${!list.keySet ? html`<p class="help">Is provider ki API key abhi saved nahi: Settings → Secrets mein daalo, phir "List dobara lao".</p>` : ''}`;
 }

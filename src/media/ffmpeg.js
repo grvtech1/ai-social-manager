@@ -92,6 +92,12 @@ export function runBinary(bin, args, { cwd, timeoutMs = 10 * 60_000, input = nul
     // A child that exits before it reads its input closes the pipe (EPIPE): the exit code says what happened, and an
     // unheard pipe error would otherwise end the whole app.
     child.stdin.on('error', () => {});
+    // setEncoding('utf8') tells Node's StringDecoder to buffer incomplete multi-byte sequences across
+    // chunk boundaries, so a Devanagari or other non-ASCII character that is split across two 64 KB
+    // data events is re-assembled correctly instead of becoming U+FFFD replacement characters.
+    // All callers that rely on stdout (ffprobe JSON, Python ASR worker JSON) expect UTF-8 text.
+    // Callers that write binary output to a file already avoid stdout (see waveform-peaks.js).
+    child.stdout.setEncoding('utf8');
     let stdout = '';
     let stderr = '';
     // On a timeout the promise settles once the process has exited, so its files can be removed

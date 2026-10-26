@@ -7,8 +7,12 @@ import path from 'node:path';
 import { paths } from '../config.js';
 import { AppError, MissingRequirementError } from './errors.js';
 
-/** Settings paths that the dashboard may not change (PUT /api/settings refuses a new value). */
-export const LOCAL_ONLY_SETTINGS = Object.freeze([['production', 'voice', 'piperExe'], ['production', 'voice', 'piperModel'], ['publishing', 'instagram', 'publicBaseUrl']]);
+/**
+ * Settings paths that the dashboard may not change (PUT /api/settings refuses a new value).
+ * ai.local.baseUrl is included so a stolen session cannot redirect the local AI to an
+ * attacker-controlled server (analogous to the piperExe and publicBaseUrl restrictions).
+ */
+export const LOCAL_ONLY_SETTINGS = Object.freeze([['production', 'voice', 'piperExe'], ['production', 'voice', 'piperModel'], ['publishing', 'instagram', 'publicBaseUrl'], ['ai', 'local', 'baseUrl']]);
 
 /** The programs (Piper, Python, cloudflared) and addresses named in data/local-tools.json ('' when the file does not name them). */
 export function localTools() {

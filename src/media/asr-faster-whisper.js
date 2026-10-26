@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { paths } from '../config.js';
 import { IntegrationError, MissingRequirementError } from '../core/errors.js';
-import { runBinary } from './ffmpeg.js';
+import { probe, runBinary } from './ffmpeg.js';
 
 const worker = fileURLToPath(new URL('./faster-whisper-worker.py', import.meta.url));
 const MODEL_FILES = ['model.bin', 'config.json', 'tokenizer.json'];
@@ -33,23 +33,74 @@ export async function fasterWhisperStatus({ tools = fasterWhisperTools(), run = 
   } catch { return { ready: false, note: 'The configured Python cannot find faster-whisper. Install it in that environment after approving the download.' }; }
 }
 
+/**
+ * Validate and clean a raw word-timestamp result from the Python worker.
+ *
+ * Clamping policy (see docs/FREE-PRODUCTION.md review, finding 2):
+ * - Words with non-string / empty text, non-finite timestamps, or end > seconds+0.1
+ *   are DROPPED and counted toward the invalid total.
+ * - Zero-length words (end ≤ start, after any clamping) are DROPPED.
+ * - Overlapping words (start < previous end) have their start CLAMPED to previous end;
+ *   if clamping makes them zero-length they are then dropped.
+ * - The whole result is rejected only when > 20 % of the input words are dropped
+ *   (INVALID_WORD_THRESHOLD).  Clamped-but-kept words are not counted as invalid.
+ *
+ * A transcript containing U+FFFD is rejected: it means the JSON was decoded with
+ * split-chunk UTF-8 (runBinary must use setEncoding('utf8')).
+ */
+const INVALID_WORD_THRESHOLD = 0.20;
+
 export function checkedWhisperResult(out) {
   if (!out || typeof out.text !== 'string' || out.text.length > 300000 || !Array.isArray(out.words) || !out.words.length || out.words.length > 12000
     || !Number.isFinite(out.seconds) || out.seconds <= 0 || out.seconds > 3600) throw new IntegrationError('Offline Whisper returned no usable word timestamps');
+  if (out.text.includes('�')) throw new IntegrationError('Offline Whisper transcript contains corrupted characters (U+FFFD): the JSON was decoded with a split multi-byte sequence; check that runBinary uses setEncoding(\'utf8\')');
+  const total = out.words.length;
+  let dropped = 0;
   let previous = 0;
+  const kept = [];
   for (const word of out.words) {
-    if (typeof word.text !== 'string' || !word.text.trim() || word.text.length > 500 || !Number.isFinite(word.start) || !Number.isFinite(word.end)
-      || word.start < previous || word.end <= word.start || word.end > out.seconds + 0.1) throw new IntegrationError('Offline Whisper returned invalid word timestamps');
+    // Truly invalid: bad text, non-finite timestamps, or end beyond the audio duration.
+    if (typeof word.text !== 'string' || !word.text.trim() || word.text.length > 500
+      || !Number.isFinite(word.start) || !Number.isFinite(word.end)
+      || word.end > out.seconds + 0.1) { dropped++; continue; }
+    // Clamp an overlapping start to the previous word's end (a small overlap is a rounding
+    // artefact, not a sign that the audio is wrong; never move the clock backwards).
+    const start = Math.max(word.start, previous);
+    // Zero-length after clamping (or originally zero-length) → drop.
+    if (word.end <= start) { dropped++; continue; }
+    kept.push({ text: word.text.trim(), start, end: word.end });
     previous = word.end;
   }
-  return { text: out.text, words: out.words.map(({ text, start, end }) => ({ text: text.trim(), start, end })), engine: 'faster-whisper-cpu-int8', clock: 'file' };
+  if (dropped / total > INVALID_WORD_THRESHOLD) {
+    throw new IntegrationError(`Offline Whisper returned too many invalid timestamps: ${dropped} of ${total} words dropped (threshold ${Math.round(INVALID_WORD_THRESHOLD * 100)}%)`);
+  }
+  if (!kept.length) throw new IntegrationError('Offline Whisper returned no valid word timestamps after filtering');
+  return { text: out.text, words: kept, engine: 'faster-whisper-cpu-int8', clock: 'file' };
 }
 
-export async function transcribeFasterWhisper(audioFile, { language = null, timeoutMs = 15 * 60_000, tools = fasterWhisperTools(), run = runBinary } = {}) {
+const MIN_TIMEOUT_MS = 15 * 60_000; // 15 minutes
+
+/**
+ * Transcribe an audio file with the offline faster-whisper worker.
+ *
+ * Timeout: `timeoutMs` is a lower bound; if the audio file can be probed and its
+ * duration exceeds what 1.5× would cover, the timeout is extended to
+ * max(timeoutMs, ceil(1.5 × durationSeconds × 1000)).  This scales naturally for
+ * long recordings without requiring the caller to know the duration.
+ * `probeAudio` is injectable so tests can supply a mock without running ffprobe.
+ */
+export async function transcribeFasterWhisper(audioFile, { language = null, timeoutMs = MIN_TIMEOUT_MS, tools = fasterWhisperTools(), run = runBinary, probeAudio = probe } = {}) {
   if (!fasterWhisperFiles(tools)) throw new MissingRequirementError('Offline Whisper needs its Python and local model files', 'See docs/FREE-PRODUCTION.md. Nothing is downloaded automatically.');
   if (!path.isAbsolute(audioFile) || !fs.statSync(audioFile).isFile()) throw new IntegrationError('Offline Whisper needs a local audio file');
+  // Scale timeout with media duration so a long recording does not hit the fixed 15-min cap.
+  let resolvedTimeout = timeoutMs;
+  try {
+    const info = await probeAudio(audioFile);
+    const durationS = Number(info?.format?.duration ?? 0);
+    if (durationS > 0) resolvedTimeout = Math.max(timeoutMs, Math.ceil(1.5 * durationS * 1000));
+  } catch { /* ffprobe unavailable or not a recognised media file: keep the caller's timeout */ }
   const languageCode = { hindi: 'hi', hinglish: 'hi', hi: 'hi', english: 'en', en: 'en' }[language] ?? null;
-  const { stdout } = await run(tools.python, ['-I', '-X', 'utf8', worker], { timeoutMs, input: JSON.stringify({ audioFile, modelDir: tools.modelDir, language: languageCode, threads: 2 }) });
+  const { stdout } = await run(tools.python, ['-I', '-X', 'utf8', worker], { timeoutMs: resolvedTimeout, input: JSON.stringify({ audioFile, modelDir: tools.modelDir, language: languageCode, threads: 2 }) });
   let out;
   try { out = JSON.parse(stdout); } catch { throw new IntegrationError('Offline Whisper did not return usable transcription'); }
   return checkedWhisperResult(out);

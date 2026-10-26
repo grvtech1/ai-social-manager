@@ -21,7 +21,7 @@ test('the Piper paths come only from data/local-tools.json', () => {
   } finally {
     fs.rmSync(file, { force: true });
   }
-  assert.deepEqual(LOCAL_ONLY_SETTINGS.map((k) => k.join('.')), ['production.voice.piperExe', 'production.voice.piperModel', 'publishing.instagram.publicBaseUrl']);
+  assert.deepEqual(LOCAL_ONLY_SETTINGS.map((k) => k.join('.')), ['production.voice.piperExe', 'production.voice.piperModel', 'publishing.instagram.publicBaseUrl', 'ai.local.baseUrl']);
 });
 
 // ---- Fix 3: AI baseUrl allow-list (guards against SSRF via a stolen session) ----

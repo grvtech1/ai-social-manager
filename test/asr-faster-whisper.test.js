@@ -69,7 +69,21 @@ test('CPU offline recognition passes Hindi and local paths; returned times keep 
 
 test('empty, backwards, non-finite and out-of-duration speech output is rejected', () => {
   assert.equal(checkedWhisperResult(result).words.length, 4, 'positive control');
-  for (const bad of [{ ...result, words: [] }, { ...result, words: [{ text: 'a', start: -1, end: 1 }] }, { ...result, words: [{ text: 'a', start: 2, end: 1 }] }, { ...result, words: [{ text: 'a', start: NaN, end: 1 }] }, { ...result, words: [{ text: 'a', start: 0, end: 20 }] }, { ...result, words: [{ text: 'a', start: 0, end: 1 }, { text: 'b', start: 0.8, end: 2 }] }]) assert.throws(() => checkedWhisperResult(bad), /Offline Whisper/);
+  // These must still throw: no words at all, truly zero-length (end < start), non-finite times,
+  // end beyond the audio duration, and > 20 % dropped (100 % in each single-word case here).
+  for (const bad of [
+    { ...result, words: [] },
+    { ...result, words: [{ text: 'a', start: 2, end: 1 }] },        // zero-length (end < start)
+    { ...result, words: [{ text: 'a', start: NaN, end: 1 }] },      // non-finite start
+    { ...result, words: [{ text: 'a', start: 0, end: 20 }] },       // end > seconds + 0.1
+  ]) assert.throws(() => checkedWhisperResult(bad), /Offline Whisper/);
+  // start < 0 is CLAMPED to 0 (rounding artefact), not rejected.
+  const negStart = checkedWhisperResult({ ...result, words: [{ text: 'a', start: -0.05, end: 0.5 }] });
+  assert.equal(negStart.words[0].start, 0, 'negative start clamped to 0');
+  // An overlapping start is CLAMPED to the previous end, not rejected.
+  const overlap = checkedWhisperResult({ ...result, words: [{ text: 'a', start: 0, end: 1 }, { text: 'b', start: 0.8, end: 2 }] });
+  assert.equal(overlap.words.length, 2, 'overlapping word is kept after clamping');
+  assert.equal(overlap.words[1].start, 1, 'overlapping start clamped to previous end');
 });
 
 test('recording timing routes selected offline engine and keeps failure visible for manual review', async () => {

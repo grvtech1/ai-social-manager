@@ -39,8 +39,9 @@ import { getBrandMemory } from '../core/settings.js';
 import { structuredCall } from '../ai/llm.js';
 import { paths } from '../config.js';
 import { assertDiskSpace } from '../ops/prune.js';
-import { invalid } from '../core/errors.js';
+import { invalid, MissingRequirementError } from '../core/errors.js';
 import { newId, nowIso, parseJson, sha256File, truncate } from '../core/util.js';
+import { fasterWhisperFiles } from '../media/asr-faster-whisper.js';
 
 export const TAKE_KIND = 'take_video';
 export const MAX_TAKES = 30;
@@ -95,13 +96,22 @@ const setMeta = (db, take, patch) => db.run('UPDATE assets SET meta_json = ? WHE
 
 /** A take's words heard on this PC (romanised), or null: Whisper here, never another service. `hearing` is for the tests. */
 export async function hearOnPc({ take, pkg, settings, log, hearing = hearRecording }) {
+  // Determine the ASR method first — before the (expensive) WAV conversion.
+  // If faster-whisper is selected but not installed, fail immediately rather than wasting
+  // a full FFmpeg audio-extraction pass first.
+  const method = settings.production.timing?.method === 'faster-whisper' ? 'faster-whisper' : 'whisper';
+  if (method === 'faster-whisper' && !fasterWhisperFiles()) {
+    throw new MissingRequirementError(
+      'Offline Whisper needs its Python and local model files',
+      'See docs/FREE-PRODUCTION.md for setup instructions. Nothing is downloaded automatically.',
+    );
+  }
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-take-'));
   try {
     const wav = path.join(work, 'take.wav');
     await ffmpeg(soundArgs(take.path, wav, take.meta.exclude), { timeoutMs: 10 * 60_000 });
     const keyterms = [...new Set(pkg.scenes.flatMap((s) => s.narration.match(/\b[A-Z][\w.-]{2,}\b/g) ?? []))].slice(0, 50);
     // The takes' sound stays on this PC here, whatever the caption timing uses (Setup may name Deepgram).
-    const method = settings.production.timing?.method === 'faster-whisper' ? 'faster-whisper' : 'whisper';
     const local = { ...settings, production: { ...settings.production, timing: { ...settings.production.timing, method } } };
     const { heard } = await hearing({ wav, language: pkg.language, settings: local, secrets: null, keyterms, log });
     return heard?.words?.length ? { words: heard.words.map((w) => ({ text: romaniseToken(String(w.text).trim()).replace(/[<>]/g, '').slice(0, 40), start: w.start, end: w.end })).filter((w) => /[\p{L}\p{N}]/u.test(w.text)), engine: heard.engine ?? 'this PC (Whisper)', clock: TRANSCRIPT_CLOCK } : null;
