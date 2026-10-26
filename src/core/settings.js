@@ -106,7 +106,10 @@ export const settingsSchema = z.object({
         accent: z.string().max(20).default('cardStyle'),
         // Duration of the entrance scale-pop animation in milliseconds.
         popMs: z.number().int().min(50).max(500).default(120),
-      }).default({ variant: 'phrase', previewNext: true, accent: 'cardStyle', popMs: 120 }),
+        // Instrument Serif renders visually smaller than Inter ExtraBold at the same font size.
+        // serifScale is applied to the key-word pop end scale: \fscx115 at default 1.15.
+        serifScale: z.number().min(0.8).max(2.0).default(1.15),
+      }).default({ variant: 'phrase', previewNext: true, accent: 'cardStyle', popMs: 120, serifScale: 1.15 }),
     }),
     safeArea: z.object({
       top: z.number().int().min(0).max(600),

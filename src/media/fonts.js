@@ -53,6 +53,20 @@ export function measure(text, size, weight = 700) {
   return units * size;
 }
 
+/**
+ * Measure text width using Instrument Serif Italic glyph advances.
+ * Used by buildKineticAss to check key-word overflow at serifScale.
+ */
+export function measureSerif(text, size) {
+  const f = font('serif-400i');
+  let units = 0;
+  for (const ch of String(text)) {
+    const glyph = f.charToGlyph(ch);
+    units += (glyph?.advanceWidth ?? f.unitsPerEm * 0.6) / f.unitsPerEm;
+  }
+  return units * size;
+}
+
 /** Greedy word wrap. Returns lines plus whether the text could not fit in maxLines. */
 export function wrapText(text, { size, weight = 700, maxWidth, maxLines = 99 }) {
   const paragraphs = String(text ?? '').split('\n');

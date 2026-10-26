@@ -85,7 +85,8 @@
         "variant": "phrase",
         "previewNext": true,
         "accent": "cardStyle",
-        "popMs": 120
+        "popMs": 120,
+        "serifScale": 1.15
       }
     },
     "safeArea": {
