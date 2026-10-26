@@ -87,3 +87,63 @@ test('a failed run offers a new compare', () => {
   assert.match(out, /Muqabla fail hua: Interrupted mid-run/);
   assert.match(out, /data-again/);
 });
+
+// Scene and comment compares (Studio → Script tab, Community).
+const sceneRun = {
+  id: 'cmp_3', task: 'scene', status: 'ready', verdict: null, pickedLabel: null, skipped: [],
+  subject: { kind: 'scene', sceneNo: 2, before: 'PHP ne khud do chhed maane hain.', ask: 'Ek college ka example do' },
+  entries: [
+    { label: 'A', outcome: 'ok', jsonStatus: 'clean', ms: 4_200, findings: 1, factProblems: null, checks: ['delve → look at'], preview: { narration: 'Socho aapka college portal PHP pe hai.', visualType: 'bullets', visualText: 'Kya hua', bullets: ['Do chhed', 'Bina login'] }, error: null },
+    { label: 'B', outcome: 'ok', jsonStatus: 'repaired', ms: 9_000, findings: 0, factProblems: null, checks: [], preview: { narration: 'PHP ke do chhed, ek update.', visualType: 'title', visualText: 'Do chhed', bullets: [] }, error: null },
+  ],
+};
+const commentRun = {
+  id: 'cmp_4', task: 'comments', status: 'ready', verdict: null, pickedLabel: null, skipped: [],
+  subject: { kind: 'comment', text: 'Kya yeh PHP 8.1 pe bhi lagta hai?', author: 'ravi' },
+  entries: [
+    { label: 'A', outcome: 'ok', jsonStatus: 'clean', ms: 2_000, findings: 0, factProblems: null, checks: [], preview: { reply: 'Haan, 8.1 bhi purana hai.' }, error: null },
+    { label: 'B', outcome: 'ok', jsonStatus: 'repaired', ms: 3_000, findings: 1, factProblems: null, checks: ['Reply mein [check] hai'], preview: { reply: 'Accha sawaal! [check]' }, error: null },
+  ],
+};
+
+test('a scene compare: which scene and his instruction on top, each card the new lines and what is on screen, blind', () => {
+  const out = String(runHtml(sceneRun));
+  assert.match(out, /Scene 2/);
+  assert.match(out, /Ek college ka example do/);
+  assert.match(out, /PHP ne khud do chhed maane hain\./);
+  assert.match(out, /Socho aapka college portal PHP pe hai\./);
+  assert.match(out, /Do chhed<\/li>/);
+  assert.match(out, /JSON: repair ke baad sahi/);
+  assert.match(out, /data-pick="A"/);
+  assert.match(out, /data-pick="none"/);
+  assert.doesNotMatch(out, /Gemini|OpenRouter|Teeno hooks/);
+  assert.doesNotMatch(out, /<textarea|<input/);
+});
+
+test('a comment compare: the comment on top, both reply drafts blind, a pick per draft', () => {
+  const out = String(runHtml(commentRun));
+  assert.match(out, /Kya yeh PHP 8\.1 pe bhi lagta hai\?/);
+  assert.match(out, /Haan, 8\.1 bhi purana hai\./);
+  assert.match(out, /Accha sawaal! \[check\]/);
+  assert.match(out, /data-pick="B"/);
+  assert.doesNotMatch(out, /Gemini|OpenRouter|Teeno hooks/);
+  assert.doesNotMatch(out, /<textarea|<input/);
+});
+
+test('the plan shows its third-party line when there is one', () => {
+  const plan = { canRun: true, calls: 2, why: null, summary: '1 muqabla = 2 AI calls (Gemini 1 · OpenRouter 1), sab free: $0.', notice: 'OpenRouter ke free models third-party service hain.', providers: [] };
+  assert.match(String(planHtml(plan)), /OpenRouter ke free models third-party service hain\./);
+  assert.doesNotMatch(String(planHtml({ ...plan, notice: null })), /third-party/);
+});
+
+test('Studio and Community: "AI muqabla…" sits beside "Rewrite with AI…" and "Draft reply"; one instruction box for both scene windows', () => {
+  const studio = readFileSync(new URL('../public/js/views/studio.js', import.meta.url), 'utf8');
+  assert.match(studio, /data-rewrite="\$\{s\.id\}" type="button">Rewrite with AI…<\/button><button class="btn sm ghost" data-compare-scene="\$\{s\.id\}" type="button"[^>]*>AI muqabla…<\/button>/);
+  assert.match(studio, /openAiCompare\(\{ task: 'scene'/);
+  assert.match(studio, /sceneAskField\(\)/, 'the rewrite window uses the shared instruction box');
+  const compare = readFileSync(new URL('../public/js/views/ai-compare.js', import.meta.url), 'utf8');
+  assert.match(compare, /export function sceneAskField/);
+  const community = readFileSync(new URL('../public/js/views/community.js', import.meta.url), 'utf8');
+  assert.match(community, /data-gen="\$\{c\.id\}">Draft reply<\/button><button class="btn sm" data-compare="\$\{c\.id\}"[^>]*>AI muqabla…<\/button>/);
+  assert.match(community, /openAiCompare\(\{ task: 'comments'/);
+});

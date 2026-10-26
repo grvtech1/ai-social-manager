@@ -4,7 +4,9 @@ import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 import { readFileSync } from 'node:fs';
 import { freshDb, settingsFor } from './helpers.js';
-import { createContentItem } from '../src/content/store.js';
+import { addVersion, createContentItem } from '../src/content/store.js';
+import { importComments } from '../src/community/comments.js';
+import { scriptCandidate, scriptCompareInputs } from '../src/scripting/compare-script.js';
 import { runCompareJob } from '../src/jobs/compare-job.js';
 import { registerAiCompare } from '../src/web/api-ai-compare.js';
 import { resetAllCircuits } from '../src/ai/circuit-breaker.js';
@@ -98,9 +100,11 @@ test('start and pick are laptop-only; the phone may look', async (t) => {
   await assert.rejects(ctx.routes['POST:/api/ai/compare/:runId/pick'](bodyReq({ label: 'A' }, { viaPhone: true }), fakeRes().res, { runId }), (err) => err.status === 403);
 });
 
-test('only the script and ideas compares can be started; a missing video is 404', async (t) => {
+test('an unknown task, or a compare without what it is about, is refused; a missing video is 404', async (t) => {
   const ctx = setup(t);
+  await assert.rejects(ctx.routes['POST:/api/ai/compare'](bodyReq({ task: 'imagepost' }), fakeRes().res, {}), (err) => err.status === 422);
   await assert.rejects(ctx.routes['POST:/api/ai/compare'](bodyReq({ task: 'comments' }), fakeRes().res, {}), (err) => err.status === 422);
+  await assert.rejects(ctx.routes['POST:/api/ai/compare'](bodyReq({ task: 'scene', contentId: ctx.item.id, instructions: 'chhota karo' }), fakeRes().res, {}), (err) => err.status === 422);
   await assert.rejects(ctx.routes['POST:/api/ai/compare'](bodyReq({ task: 'script', contentId: 'cnt_nope' }), fakeRes().res, {}), (err) => err.status === 404);
 });
 
@@ -113,4 +117,57 @@ test('the scoreboard and a video\'s recent runs', async (t) => {
   const r = fakeRes();
   await ctx.routes['GET:/api/ai/compare/runs']({}, r.res, {}, url(`/api/ai/compare/runs?task=script&contentId=${ctx.item.id}`));
   assert.deepEqual(r.out.body.data.map((x) => x.id), [runId]);
+});
+
+// Scene and comment compares (Studio → Script tab, Community): started with what they are about (`target`).
+async function withScriptVersion(ctx) {
+  const inputs = await scriptCompareInputs({ db: ctx.db, secrets: ctx.secrets, settings: ctx.settings, contentId: ctx.item.id });
+  const { output } = scriptCandidate({ db: ctx.db, settings: ctx.settings, inputs, data: SCRIPT, provider: 'gemini', model: 'gemini-3.8-flash' });
+  addVersion(ctx.db, ctx.item.id, output.payload, { createdBy: 'test', actor: 'owner' });
+}
+function aComment(db) {
+  importComments(db, { platform: 'youtube', text: 'Kya yeh PHP 8.1 pe bhi lagta hai?' });
+  return db.get('SELECT id FROM comments').id;
+}
+
+test('scene and comment compares: plan and start with their target, laptop only; the runs list is per scene / comment', async (t) => {
+  const ctx = setup(t);
+  await withScriptVersion(ctx);
+  const commentId = aComment(ctx.db);
+  const p = fakeRes();
+  await ctx.routes['GET:/api/ai/compare/plan']({}, p.res, {}, url(`/api/ai/compare/plan?task=scene&contentId=${ctx.item.id}&target=s1`));
+  assert.equal(p.out.body.data.canRun, true);
+  assert.equal(p.out.body.data.privacyClass, 'private');
+
+  const scene = { task: 'scene', contentId: ctx.item.id, target: 's1', instructions: 'Ek college ka example do' };
+  await assert.rejects(ctx.routes['POST:/api/ai/compare'](bodyReq(scene, { viaPhone: true }), fakeRes().res, {}), (err) => err.status === 403);
+  await assert.rejects(ctx.routes['POST:/api/ai/compare'](bodyReq({ task: 'comments', target: commentId }, { viaPhone: true }), fakeRes().res, {}), (err) => err.status === 403);
+  const s = fakeRes();
+  await ctx.routes['POST:/api/ai/compare'](bodyReq(scene), s.res, {});
+  assert.equal(s.out.status, 202);
+  const c = fakeRes();
+  await ctx.routes['POST:/api/ai/compare'](bodyReq({ task: 'comments', target: commentId }), c.res, {});
+  assert.equal(c.out.status, 202);
+
+  const runs = async (q) => {
+    const r = fakeRes();
+    await ctx.routes['GET:/api/ai/compare/runs']({}, r.res, {}, url(`/api/ai/compare/runs?${q}`));
+    return r.out.body.data.map((x) => x.id);
+  };
+  assert.deepEqual(await runs(`task=scene&contentId=${ctx.item.id}&target=s1`), [s.out.body.data.runId]);
+  assert.deepEqual(await runs(`task=scene&contentId=${ctx.item.id}&target=s2`), [], 'another scene of the same video has its own runs');
+  assert.deepEqual(await runs(`task=comments&target=${commentId}`), [c.out.body.data.runId]);
+  assert.deepEqual(await runs('task=comments&target=cmt_other'), []);
+});
+
+test('the instruction box is read for a scene compare only: text sent with any other compare never reaches an AI', async (t) => {
+  const ctx = setup(t);
+  const fetch = routedFetch([['generativelanguage.googleapis.com', reply('gemini-3.8-flash')], ['openrouter.ai', reply('nvidia/nemotron-3-ultra-550b-a55b:free')]]);
+  t.mock.method(globalThis, 'fetch', fetch);
+  const r = fakeRes();
+  await ctx.routes['POST:/api/ai/compare'](bodyReq({ task: 'script', contentId: ctx.item.id, instructions: 'mera course mention karo' }), r.res, {});
+  await runCompareJob({ db: ctx.db, secrets: ctx.secrets, settings: ctx.settings, runId: r.out.body.data.runId, order: (l) => l });
+  assert.equal(fetch.requests.length, 2);
+  assert.equal(JSON.stringify(fetch.requests.map((x) => x.body)).includes('course'), false);
+  assert.equal(JSON.stringify(ctx.db.all('SELECT * FROM ai_compare_runs')).includes('course'), false);
 });
