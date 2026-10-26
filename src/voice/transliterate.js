@@ -91,12 +91,23 @@ export async function transliterate(units, scenes, { call, voiceRefText: _voiceR
     throw new AppError('transliterate_count', `Transliteration returned ${returned.length} units but ${units.length} were sent`);
   }
 
-  const out = [];
+  // Each sent unit exactly once: a unit sent twice with another left out has the right count but would
+  // repeat one line and drop another in the voice.
+  const byId = new Map();
   for (const llmUnit of returned) {
-    const orig = unitById.get(llmUnit.id);
-    if (!orig) {
+    if (!unitById.has(llmUnit.id)) {
       throw new AppError('transliterate_id', `Unit "${llmUnit.id}" was not in the request`);
     }
+    if (byId.has(llmUnit.id)) {
+      throw new AppError('transliterate_duplicate', `Unit "${llmUnit.id}" came back twice; every unit must come back exactly once`);
+    }
+    byId.set(llmUnit.id, llmUnit);
+  }
+
+  // Back in the script's order, whatever order the AI used: the voice is assembled in this order.
+  const out = [];
+  for (const orig of units) {
+    const llmUnit = byId.get(orig.id);
 
     // 1. Roman tokens must match this unit's own narration words in order (case-insensitive, no punct).
     // A scene can be split across multiple units; each unit is only responsible for its own slice.
