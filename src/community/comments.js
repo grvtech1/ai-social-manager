@@ -83,28 +83,47 @@ const TEMPLATES = {
   other: 'Thanks for watching!',
 };
 
-const replySchema = z.object({ reply: z.string().min(2).max(500), needsHumanFacts: z.boolean() });
+export const replySchema = z.object({ reply: z.string().min(2).max(500), needsHumanFacts: z.boolean() });
+export const REPLY_SCHEMA_NAME = 'reply.v1';
 // The permission each platform needs to post a reply (reading YouTube comments needs none of these).
 const REPLY_SCOPE = Object.freeze({ youtube: YOUTUBE_SCOPES.comments, instagram: 'instagram_business_manage_comments' });
 
-export async function draftReply({ db, secrets, settings, commentId, jobId = null }) {
+/** A comment a reply may be drafted for (not a flagged one). Shared by "Draft reply" and its AI muqabla. */
+export function replyableComment(db, commentId) {
   const c = db.get('SELECT * FROM comments WHERE id = ?', commentId);
   if (!c) throw notFound('Comment');
   if (['spam', 'sensitive'].includes(c.category)) throw conflict('Flagged comments are not auto-drafted', 'Review it yourself; hide or ignore spam in the platform app.');
+  return c;
+}
+
+/** The one reply prompt (the normal "Draft reply" and its AI muqabla send exactly this). */
+export function replyPrompt(db, settings, c) {
+  const post = c.post_id ? db.get('SELECT v.package_json FROM posts p JOIN content_versions v ON v.id = p.version_id WHERE p.id = ?', c.post_id) : null;
+  const pkg = parseJson(post?.package_json, null);
+  return {
+    system: [`You draft short, kind, accurate replies for "${settings.brand.name}". Tone: ${settings.brand.tone}.`, UNTRUSTED_RULE, 'Only state facts present in the video summary. If the answer needs facts you do not have, write a placeholder like [check] and set needsHumanFacts. Never argue, never promise, no links, no hashtags.'].join('\n'),
+    user: [pkg ? untrusted('video', { kind: 'published video summary' }, `TITLE: ${pkg.topic.title}\nTAKEAWAY: ${pkg.topic.takeaway}\nCLAIMS: ${pkg.claims.map((x) => x.text).join(' | ')}`) : 'VIDEO: unknown', untrusted('comment', { category: c.category }, c.text)].join('\n\n'),
+  };
+}
+
+/** A reply draft into the comment, waiting for his approval (never sent from here). */
+export function saveReplyDraft(db, commentId, reply) {
+  db.run("UPDATE comments SET draft_reply = ?, status = 'drafted' WHERE id = ?", reply, commentId);
+}
+
+export async function draftReply({ db, secrets, settings, commentId, jobId = null }) {
+  const c = replyableComment(db, commentId);
   let reply = TEMPLATES[c.category] ?? TEMPLATES.other;
   let method = 'template';
   if (aiConfigured(settings) && !getOps(db).paused.paidGeneration) {
-    const post = c.post_id ? db.get('SELECT v.package_json FROM posts p JOIN content_versions v ON v.id = p.version_id WHERE p.id = ?', c.post_id) : null;
-    const pkg = parseJson(post?.package_json, null);
     const res = await structuredCall({
-      db, secrets, settings, task: 'comments', schemaName: 'reply.v1', schema: replySchema, effort: 'low', jobId,
-      system: [`You draft short, kind, accurate replies for "${settings.brand.name}". Tone: ${settings.brand.tone}.`, UNTRUSTED_RULE, 'Only state facts present in the video summary. If the answer needs facts you do not have, write a placeholder like [check] and set needsHumanFacts. Never argue, never promise, no links, no hashtags.'].join('\n'),
-      user: [pkg ? untrusted('video', { kind: 'published video summary' }, `TITLE: ${pkg.topic.title}\nTAKEAWAY: ${pkg.topic.takeaway}\nCLAIMS: ${pkg.claims.map((x) => x.text).join(' | ')}`) : 'VIDEO: unknown', untrusted('comment', { category: c.category }, c.text)].join('\n\n'),
+      db, secrets, settings, task: 'comments', schemaName: REPLY_SCHEMA_NAME, schema: replySchema, effort: 'low', jobId,
+      ...replyPrompt(db, settings, c),
     });
     reply = res.data.reply;
     method = `ai:${res.provider}`;
   }
-  db.run("UPDATE comments SET draft_reply = ?, status = 'drafted' WHERE id = ?", reply, commentId);
+  saveReplyDraft(db, commentId, reply);
   return { reply, method };
 }
 

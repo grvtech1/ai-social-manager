@@ -68,13 +68,17 @@ export function compareCandidates({ settings, secrets, task, privacyClass, now =
   });
 }
 
+// Before private work (a scene rewrite with his request, a viewer's comment) goes to OpenRouter: it is someone else's
+// service, so the plan says so in one line.
+const THIRD_PARTY = 'OpenRouter ke free models third-party service hain: yeh text unke server se hoke model tak jaata hai.';
+
 const tooFewText = (providers) =>
   `Muqable ke liye kam se kam 2 free AI chahiye — ${providers.filter((p) => !p.eligible).map((p) => `${p.name}: ${p.why}`).join('; ')}`;
 
 /**
  * What one compare would do, shown before it runs: the contestants, the number of AI calls (and how many come out of
  * Gemini's free daily quota), $0, and whether it can run. extraCalls: calls the task makes once before the compare
- * (a script's source summaries).
+ * (a script's source summaries). notice: the third-party line, for private work that would go to OpenRouter.
  */
 export function comparePlan({ settings, secrets, task, privacyClass, extraCalls = 0 }) {
   const providers = compareCandidates({ settings, secrets, task, privacyClass });
@@ -87,7 +91,9 @@ export function comparePlan({ settings, secrets, task, privacyClass, extraCalls 
     geminiCalls ? `Gemini ke free daily quota se ${geminiCalls} call.` : '',
     extraCalls ? `Script se pehle sources ka summary: +${extraCalls} call (Source summary wale AI se, jaise naye script mein).` : '',
   ].filter(Boolean).join(' ');
-  return { task, privacyClass: classFor(task, privacyClass), providers, calls: eligible.length, geminiCalls, extraCalls, usd: 0, canRun, why, summary };
+  const cls = classFor(task, privacyClass);
+  const notice = cls === PRIVACY.PRIVATE && eligible.some((p) => p.id === 'openrouter') ? THIRD_PARTY : null;
+  return { task, privacyClass: cls, providers, calls: eligible.length, geminiCalls, extraCalls, usd: 0, canRun, why, summary, notice };
 }
 
 /** A new array in random order (crypto), so label A is not always the same AI. */

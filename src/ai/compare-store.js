@@ -79,7 +79,7 @@ export function runView(db, runId) {
   return {
     id: run.id, task: run.task, contentId: run.content_id, status: run.status, privacyClass: run.privacy_class, verdict: run.verdict,
     pickedLabel: run.picked_label, resultRef: run.result_ref, error: run.error, createdAt: run.created_at, decidedAt: run.decided_at,
-    skipped: run.context.skipped ?? [],
+    skipped: run.context.skipped ?? [], target: run.context.target ?? null, subject: run.context.subject ?? null,
     entries: run.entries.map((e) => ({
       label: e.label, outcome: e.outcome, jsonStatus: e.jsonStatus, ms: e.ms, findings: e.findings, factProblems: e.factProblems,
       checks: e.checks, preview: e.output?.preview ?? null, error: e.error,
@@ -108,11 +108,13 @@ export function decideRun(db, runId, { label, resultRef = null }) {
     label === null ? 'none' : 'picked', label, resultRef, nowIso(), runId);
 }
 
-/** The latest runs of a task (and video), newest first, for "pichla muqabla dekho". */
-export function recentRuns(db, { task, contentId = null, limit = 5 }) {
-  const rows = contentId
-    ? db.all('SELECT id, task, status, verdict, job_id, error, created_at FROM ai_compare_runs WHERE task = ? AND content_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?', task, contentId, limit)
-    : db.all('SELECT id, task, status, verdict, job_id, error, created_at FROM ai_compare_runs WHERE task = ? ORDER BY created_at DESC, rowid DESC LIMIT ?', task, limit);
+/** The latest runs of a task (and video, and scene / comment: target), newest first, for "pichla muqabla dekho". */
+export function recentRuns(db, { task, contentId = null, target = null, limit = 5 }) {
+  const where = ['task = ?'];
+  const args = [task];
+  if (contentId) { where.push('content_id = ?'); args.push(contentId); }
+  if (target) { where.push("json_extract(CASE WHEN json_valid(context_json) THEN context_json END, '$.target') = ?"); args.push(target); }
+  const rows = db.all(`SELECT id, task, status, verdict, job_id, error, created_at FROM ai_compare_runs WHERE ${where.join(' AND ')} ORDER BY created_at DESC, rowid DESC LIMIT ?`, ...args, limit);
   return rows.map((row) => withJobOutcome(db, row)).map((r) => ({ id: r.id, task: r.task, status: r.status, verdict: r.verdict, createdAt: r.created_at }));
 }
 

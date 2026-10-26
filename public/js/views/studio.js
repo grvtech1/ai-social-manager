@@ -12,7 +12,7 @@ import { openFeedback } from './feedback-box.js';
 import { openAiClips } from './ai-clips.js';
 import { nearbyVideos, SPACING_HOURS, zonedMs } from '../publish-spacing.js';
 import { screenPanel } from './screen-panel.js';
-import { openAiCompare } from './ai-compare.js';
+import { openAiCompare, sceneAskField } from './ai-compare.js';
 
 const LOCKED_UI = new Set(['approved', 'scheduled', 'uploading', 'published']);
 // The side of a prayog a script was given (src/learning/experiments-live.js), in his words.
@@ -350,7 +350,7 @@ function drawTabs(box, d, jobs, refresh, prefetchedTakes = null) {
       ${d.estimate ? html`<p class="small"><span class="badge ${d.estimate.fits ? 'good' : 'warn'}">${d.estimate.words} words ≈ ${d.estimate.seconds} s</span> · ${d.estimate.wordsPerSecond} words/s (${d.estimate.basis ?? 'approximate drafting pace'}) · target ${d.estimate.min}–${d.estimate.max} s. This is an estimate; check it while rehearsing.${d.estimate.advice ? html` <strong>${d.estimate.advice}</strong>` : ''}</p>` : ''}
       ${d.unfinished?.length ? html`<div class="alert warn small"><strong>${d.unfinished.length} line${d.unfinished.length > 1 ? 's' : ''} will sound unfinished when you say them.</strong> Hindi ends on the verb: finish each with …hai, …karo, …milega, or ask it as a question. Too long? Cut a point, not the grammar.<ul>${d.unfinished.slice(0, 6).map((l) => html`<li>Scene ${l.scene}: "${l.sentence}" ${l.reason}</li>`)}</ul></div>` : ''}
       <div class="table-wrap"><table><thead><tr><th>#</th><th>Time</th><th>Role</th><th>Narration</th><th>On screen</th></tr></thead><tbody>
-      ${pkg.scenes.map((s, i) => html`<tr><td>${i + 1}</td><td class="nowrap small">${timings[i] ? `${timings[i].start.toFixed(1)}–${timings[i].end.toFixed(1)}s` : `~${Math.round(s.narration.split(/\s+/).length / (d.estimate?.wordsPerSecond ?? state.settings?.production.wordsPerSecond ?? 2.5))}s est.`}</td><td>${s.role}</td><td>${s.narration}${s.claimIds.length ? html`<div class="help">claims: ${s.claimIds.join(', ')}</div>` : ''}${!['hook', 'cta'].includes(s.role) && s.visual.type !== 'media' && !['uploading', 'published'].includes(d.item.state) ? html`<div><button class="btn sm ghost" data-rewrite="${s.id}" type="button">Rewrite with AI…</button></div>` : ''}</td><td class="small"><span class="badge">${s.visual.type}</span> ${s.visual.headline ?? s.visual.heading ?? s.visual.value ?? s.visual.label ?? ''}</td></tr>`)}
+      ${pkg.scenes.map((s, i) => html`<tr><td>${i + 1}</td><td class="nowrap small">${timings[i] ? `${timings[i].start.toFixed(1)}–${timings[i].end.toFixed(1)}s` : `~${Math.round(s.narration.split(/\s+/).length / (d.estimate?.wordsPerSecond ?? state.settings?.production.wordsPerSecond ?? 2.5))}s est.`}</td><td>${s.role}</td><td>${s.narration}${s.claimIds.length ? html`<div class="help">claims: ${s.claimIds.join(', ')}</div>` : ''}${!['hook', 'cta'].includes(s.role) && s.visual.type !== 'media' && !['uploading', 'published'].includes(d.item.state) ? html`<div><button class="btn sm ghost" data-rewrite="${s.id}" type="button">Rewrite with AI…</button><button class="btn sm ghost" data-compare-scene="${s.id}" type="button" title="Yahi baat Gemini aur OpenRouter dono se, naam chhupa ke: jo scene behtar lage woh chuno">AI muqabla…</button></div>` : ''}</td><td class="small"><span class="badge">${s.visual.type}</span> ${s.visual.headline ?? s.visual.heading ?? s.visual.value ?? s.visual.label ?? ''}</td></tr>`)}
       </tbody></table></div>
       ${pkg.demo.instructions.length ? html`<h3>Demonstration to record${pkg.demo.required ? ' (required)' : ''}</h3><ul>${pkg.demo.instructions.map((x) => html`<li>${x}</li>`)}</ul>` : ''}
       <p><strong>Cover:</strong> ${pkg.cover.text} · <strong>CTA:</strong> ${pkg.cta.text}</p>`,
@@ -464,6 +464,9 @@ function drawTabs(box, d, jobs, refresh, prefetchedTakes = null) {
   body.addEventListener('click', (e) => {
     const b = e.target.closest('[data-rewrite]');
     if (b) openRewrite(d, b.dataset.rewrite, refresh);
+    // The same scene to both free AIs with his instruction (blind); his pick becomes the new version, as a rewrite.
+    const m = e.target.closest('[data-compare-scene]');
+    if (m) act(m, () => openAiCompare({ task: 'scene', contentId: d.item.id, target: m.dataset.compareScene, onPicked: () => refresh() }));
     const c = e.target.closest('[data-confirm-source]');
     if (c) {
       act(c, async () => {
@@ -495,7 +498,7 @@ function sourceCheck(c, itemState) {
 function openRewrite(d, sceneId, refresh) {
   const n = d.version.package.scenes.findIndex((s) => s.id === sceneId) + 1;
   const close = modal(`Rewrite scene ${n} with AI`, html`<p class="small">Only this scene changes (narration and on-screen visual); its sourced claims stay the same. A new version is created and re-rendered, then QC runs again. Needs an AI provider.</p>
-    ${field({ label: 'What should change?', name: 'instructions', type: 'textarea', help: 'e.g. "Use an example from a college assignment" or "Make the bullets shorter".' })}
+    ${sceneAskField()}
     <button class="btn primary" data-go type="button">Rewrite</button>`.toString(), {
     onMount: (m) => {
       m.querySelector('[data-go]').onclick = (e) => act(e.target, async () => {

@@ -1,5 +1,6 @@
 import { api, act, html, mount, badge, fmtDate, tabs, field, readForm, modal, state } from '../lib.js';
 import { dmCard, dmWhyOff, wireDmCards } from './dm-rule.js';
+import { openAiCompare } from './ai-compare.js';
 
 const CAT_TONE = { question: 'info', correction: 'warn', spam: 'fail', sensitive: 'fail', praise: 'pass', other: '' };
 
@@ -31,7 +32,7 @@ export async function render(el) {
         <p>${c.text}</p>
         ${['spam', 'sensitive'].includes(c.category) ? html`<p class="small muted">Flagged — review it yourself in the platform app (hide, report or ignore). No reply is drafted.</p>` : html`
           <textarea data-draft="${c.id}" rows="2" placeholder="Draft a reply…">${c.draft_reply ?? ''}</textarea>
-          <div class="row"><button class="btn sm" data-gen="${c.id}">Draft reply</button><button class="btn sm" data-approve="${c.id}">Approve draft</button>${c.status === 'approved' ? html`<button class="btn sm primary" data-send="${c.id}" ${c.source === 'api' ? '' : 'disabled'} title="${c.source === 'api' ? 'Send through the API' : 'Imported comments must be answered in the app'}">Send</button>` : ''}${c.status === 'sent' ? html`<span class="badge good">sent</span>` : ''}</div>`}
+          <div class="row"><button class="btn sm" data-gen="${c.id}">Draft reply</button>${['sending', 'sent'].includes(c.status) ? '' : html`<button class="btn sm" data-compare="${c.id}" title="Reply Gemini aur OpenRouter dono se, naam chhupa ke: chuna hua sirf draft mein aata hai, bheja nahi jaata">AI muqabla…</button>`}<button class="btn sm" data-approve="${c.id}">Approve draft</button>${c.status === 'approved' ? html`<button class="btn sm primary" data-send="${c.id}" ${c.source === 'api' ? '' : 'disabled'} title="${c.source === 'api' ? 'Send through the API' : 'Imported comments must be answered in the app'}">Send</button>` : ''}${c.status === 'sent' ? html`<span class="badge good">sent</span>` : ''}</div>`}
       </div>`)}` : html`<div class="empty">No comments yet.</div>`);
       const on = (attr, fn) => body.querySelectorAll(`[${attr}]`).forEach((b) => {
         b.onclick = () => act(b, () => fn(b.getAttribute(attr)).then(() => views.comments()));
@@ -41,6 +42,10 @@ export async function render(el) {
       on('data-send', (id) => api('POST', `/api/comments/${id}/send`));
       on('data-ignore', (id) => api('PUT', `/api/comments/${id}`, { status: 'ignored' }));
       on('data-topic', (id) => api('POST', `/api/comments/${id}/topic`));
+      // Both free AIs draft this reply, blind; his pick only fills the draft above (Approve and Send stay his).
+      body.querySelectorAll('[data-compare]').forEach((b) => {
+        b.onclick = () => act(b, () => openAiCompare({ task: 'comments', target: b.dataset.compare, onPicked: () => views.comments() }));
+      });
       body.querySelectorAll('[data-correct]').forEach((b) => {
         b.onclick = () => openCorrection(list.find((c) => c.id === b.dataset.correct)?.text ?? '', () => views.corrections());
       });

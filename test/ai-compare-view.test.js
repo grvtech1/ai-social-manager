@@ -144,6 +144,7 @@ test('Studio and Community: "AI muqabla…" sits beside "Rewrite with AI…" and
   const compare = readFileSync(new URL('../public/js/views/ai-compare.js', import.meta.url), 'utf8');
   assert.match(compare, /export function sceneAskField/);
   const community = readFileSync(new URL('../public/js/views/community.js', import.meta.url), 'utf8');
-  assert.match(community, /data-gen="\$\{c\.id\}">Draft reply<\/button><button class="btn sm" data-compare="\$\{c\.id\}"[^>]*>AI muqabla…<\/button>/);
+  // Right after "Draft reply" (hidden once the reply went out: a pick could not change it any more).
+  assert.match(community, /data-gen="\$\{c\.id\}">Draft reply<\/button>\$\{\['sending', 'sent'\]\.includes\(c\.status\) \? '' : html`<button class="btn sm" data-compare="\$\{c\.id\}"[^>]*>AI muqabla…<\/button>/);
   assert.match(community, /openAiCompare\(\{ task: 'comments'/);
 });
