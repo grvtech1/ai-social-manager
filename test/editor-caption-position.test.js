@@ -88,7 +88,9 @@ test('dragging into the face or platform area clamps the complete block below th
     const top = location.y - Math.ceil(size * 1.3 + CAPTION_OUTLINE * 2 + CAPTION_SHADOW);
     assert.ok(top >= frame.faceBottom + 28 - 0.1);
     assert.ok(location.y <= 1920 - s.production.safeArea.bottom);
-    assert.throws(() => build([CUE], { settings: s, frame: { ...FRAME, faceBottom: 1600 } }), /No readable caption band/);
+    const fallback = build([CUE], { settings: s, frame: { ...FRAME, faceBottom: 1600 } });
+    assert.ok(fallback.headerHeight > 0, 'an unreadable lower band reserves a header instead of failing');
+    assert.ok(fallback.fallbacks.every(item => item.mode === 'header' && item.bottom < fallback.headerHeight));
   }
 });
 
@@ -110,7 +112,8 @@ test('split-scene seam placement wins over global vertical canvas movement', () 
   for (const build of builds) {
     const { ass } = build([{ ...CUE, marginV: 750 }], { settings: s, frame: FRAME });
     assert.deepEqual(pos(events(ass)[0]), { x: 648, y: 1170 });
-    assert.throws(() => build([{ ...CUE, marginV: 750, faceBottom: 1140 }], { settings: s, frame: FRAME }), /No readable caption band/, 'an unsafe seam is refused rather than moved over the face');
+    const fallback = build([{ ...CUE, marginV: 750, faceBottom: 1140 }], { settings: s, frame: FRAME });
+    assert.ok(fallback.headerHeight > 0, 'an unsafe seam reserves a global header rather than moving over the face');
   }
 });
 

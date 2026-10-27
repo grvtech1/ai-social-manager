@@ -4,7 +4,7 @@ import { measure, wrapText, hasDevanagari } from './fonts.js';
 import { W, H } from './slides.js';
 
 // Invalidates masters made before measured face clearance and scaled glyph-block fitting.
-export const CAPTION_LAYOUT_VERSION = 2;
+export const CAPTION_LAYOUT_VERSION = 3;
 
 const words = (t) => String(t).split(/\s+/).filter(Boolean);
 // A caption shorter than this cannot be read ("Theek hai?" flashing by): it is joined to a neighbour.
@@ -258,15 +258,16 @@ export const assEscape = (t) => String(t).replace(/\\/g, '＼').replace(/[{}]/g,
 /**
  * Place the complete glyph block below a measured neck/chin, in output pixels. The render
  * supplies faceBottom after its crop/zoom; source-space coordinates must never be guessed here.
- * A cue's own placement wins (mixed split/full-frame scenes use different bands). If even the
- * minimum readable block cannot fit, fail rather than encode captions across the creator's face.
+ * A cue's own placement wins (mixed split/full-frame scenes use different bands). When the
+ * lower band cannot hold readable text, use a measured above-head band or reserve a header.
+ * The latter must be applied to the complete picture by the final compositor.
  */
-export function captionPlacement(cue, { settings, frame, fontSize, lineCount = 1, scale = 1, widthAtSize = null }) {
+export function captionPlacement(cue, { settings, frame, fontSize, lineCount = 1, scale = 1, widthAtSize = null, headerHeight = 0 }) {
   const explicit = Number.isFinite(cue?.marginV) && cue.marginV > 0 ? H - cue.marginV : frame.captionBottom;
   const faceBottom = cue?.faceBottom ?? frame.faceBottom;
   const requested = Number.isFinite(fontSize) ? fontSize : settings.production.captions.fontSize;
   const position = captionCanvasPosition(settings);
-  if (!Number.isFinite(faceBottom) && !position) return { marginV: Math.round(H - explicit), fontSize: requested, adjusted: false, positioned: false };
+  if (!Number.isFinite(faceBottom) && !position && !headerHeight) return { marginV: Math.round(H - explicit), fontSize: requested, adjusted: false, positioned: false };
   if (Number.isFinite(faceBottom) && (faceBottom < 0 || faceBottom >= H)) throw new Error('The measured face boundary is outside the output frame');
   if (position && requested < 24) throw new Error('Caption scale makes the text smaller than 24 output pixels; increase the size or scale');
   const safeTop = settings.production.safeArea.top;
@@ -275,27 +276,48 @@ export function captionPlacement(cue, { settings, frame, fontSize, lineCount = 1
   const bottomLimit = position && seamLocked ? Math.min(safeBottom, explicit) : safeBottom;
   const gap = 18 + CAPTION_OUTLINE + CAPTION_SHADOW;
   const lowerBoundary = Number.isFinite(faceBottom) ? Math.max(safeTop, faceBottom + gap) : safeTop;
-  const available = bottomLimit - lowerBoundary;
   const factor = Math.max(1, lineCount) * 1.3 * Math.max(1, scale);
-  const fitsSize = Math.floor((available - CAPTION_OUTLINE * 2 - CAPTION_SHADOW) / factor);
-  let size = Math.min(requested, fitsSize);
   const safeLeft = settings.production.safeArea.left;
   const safeRight = W - settings.production.safeArea.right;
   const edge = CAPTION_OUTLINE + CAPTION_SHADOW;
-  // Measure the final chosen font, including kinetic scale/preview and letter spacing.
-  // Do not pretend the pre-shrink width is the actual text box.
-  if (position && widthAtSize) while (size > 0 && widthAtSize(size) + edge * 2 > safeRight - safeLeft) size -= 1;
-  if (size < Math.min(48, requested)) throw new Error('No readable caption band fits below the measured face: reframe the presenter or use a full-screen cutaway');
-  const height = Math.ceil(size * factor + CAPTION_OUTLINE * 2 + CAPTION_SHADOW);
-  // Per-scene seam captions keep their vertical slot when the global canvas position changes.
-  // It is unsafe to move a split point's caption into its presenter half by accident.
-  const wantedBottom = position && !seamLocked ? position.y * H : explicit;
-  const bottom = Math.min(bottomLimit, Math.max(wantedBottom, lowerBoundary + height));
-  const width = widthAtSize ? widthAtSize(size) : frame.w;
-  const halfWidth = Math.min(safeRight - safeLeft, width + edge * 2) / 2;
-  const wantedX = position ? position.x * W : (safeLeft + safeRight) / 2;
-  const x = Math.min(safeRight - halfWidth, Math.max(safeLeft + halfWidth, wantedX));
-  return { marginV: Math.round(H - bottom), fontSize: size, adjusted: bottom !== explicit || size !== requested, positioned: Boolean(position), x: Math.round(x * 10) / 10, bottom: Math.round(bottom * 10) / 10, width, height, seamLocked };
+  const fitBand = (top, limit, wantedBottom, fallback = null, reserved = 0) => {
+    let size = Math.min(requested, Math.floor((limit - top - CAPTION_OUTLINE * 2 - CAPTION_SHADOW) / factor));
+    // Fallback bands are concrete positioned blocks, with the same real glyph measurement
+    // as a canvas position. Never move a too-wide block outside the safe edges.
+    if ((position || fallback) && widthAtSize) while (size > 0 && widthAtSize(size) + edge * 2 > safeRight - safeLeft) size -= 1;
+    if (size < Math.min(48, requested)) return null;
+    const height = Math.ceil(size * factor + CAPTION_OUTLINE * 2 + CAPTION_SHADOW);
+    const bottom = Math.min(limit, Math.max(wantedBottom, top + height));
+    const width = widthAtSize ? widthAtSize(size) : frame.w;
+    const halfWidth = Math.min(safeRight - safeLeft, width + edge * 2) / 2;
+    const wantedX = position ? position.x * W : (safeLeft + safeRight) / 2;
+    const x = Math.min(safeRight - halfWidth, Math.max(safeLeft + halfWidth, wantedX));
+    return { marginV: Math.round(H - bottom), fontSize: size, adjusted: bottom !== explicit || size !== requested, positioned: Boolean(position || fallback), x: Math.round(x * 10) / 10, bottom: Math.round(bottom * 10) / 10, width, height, seamLocked, ...(fallback ? { fallback, headerHeight: reserved, bandTop: top, bandBottom: limit } : {}) };
+  };
+  const reserveForBlock = () => Math.min(H - 320, Math.ceil((safeTop + Math.ceil(requested * factor + CAPTION_OUTLINE * 2 + CAPTION_SHADOW) + gap + 24) / 2) * 2);
+  if (headerHeight) {
+    // Another cue may have requested the initial header with fewer lines or a smaller
+    // kinetic scale. Promote the shared header to the largest requested readable block.
+    const reserved = Math.max(headerHeight, reserveForBlock());
+    const placed = fitBand(safeTop, reserved - gap, reserved - gap, 'header', reserved);
+    if (!placed) throw new Error('The configured caption safe area cannot hold readable text in the reserved header');
+    return placed;
+  }
+  // Keep safe seams and creator positions when they fit. In particular, a normal split
+  // caption does not jump into its presenter half because another band is available.
+  const below = fitBand(lowerBoundary, bottomLimit, position && !seamLocked ? position.y * H : explicit);
+  if (below) return below;
+  const faceTop = cue?.faceTop ?? frame.faceTop;
+  if (!seamLocked && !(cue?.upperBandOccupied ?? frame.upperBandOccupied) && Number.isFinite(faceTop) && faceTop >= 0 && faceTop < faceBottom) {
+    const above = fitBand(safeTop, faceTop - gap, faceTop - gap, 'above-head');
+    if (above) return above;
+  }
+  // No reliable empty band: contain the whole composition under a readable caption header.
+  // The builders promote this to ALL cues, so none retain pre-transform face coordinates.
+  const reserved = reserveForBlock();
+  const placed = fitBand(safeTop, reserved - gap, reserved - gap, 'header', reserved);
+  if (!placed) throw new Error('The configured caption safe area cannot hold readable text in the reserved header');
+  return placed;
 }
 
 export const captionPositionTag = (placement) => placement.positioned ? `{\\an2\\pos(${placement.x},${placement.bottom})}` : '';
@@ -306,12 +328,13 @@ export const captionPositionTag = (placement) => placement.positioned ? `{\\an2\
  * colour, the word being spoken in their active colour. Returns {ass, issues} where issues lists
  * chunks that do not fit.
  */
-export function buildAss(cues, { settings, frame, keyTerms = null }) {
+export function buildAss(cues, { settings, frame, keyTerms = null, headerHeight = 0 }) {
   const cap = settings.production.captions;
   const capColors = cap.colors;
   const fontSize = captionFontSize(settings);
   const maxWidth = captionLineWidth(settings, frame);
   const issues = [];
+  const fallbacks = [];
   const anyDeva = cues.some((c) => hasDevanagari(c.text));
   // "Inter ExtraBold" is its own family (not bold); Devanagari's bold face is chosen by the Bold flag.
   const fontName = anyDeva ? 'Noto Sans Devanagari' : 'Inter ExtraBold';
@@ -334,7 +357,8 @@ export function buildAss(cues, { settings, frame, keyTerms = null }) {
     // A caption may sit at its own height (a split point in a face-first video: on the seam); 0 = the style's.
     const visualScale = cap.popScale ? 1.08 : 1;
     const widthAtSize = size => Math.max(...wrapped.lines.map(line => (measure(line, size, CAPTION_WEIGHT) + Math.max(0, line.length - 1) * CAPTION_SPACING) * visualScale));
-    const placement = captionPlacement(c, { settings, frame, fontSize, lineCount: wrapped.lines.length, scale: visualScale, widthAtSize });
+    const placement = captionPlacement(c, { settings, frame, fontSize, lineCount: wrapped.lines.length, scale: visualScale, widthAtSize, headerHeight });
+    if (placement.fallback) fallbacks.push({ index: i, mode: placement.fallback, headerHeight: placement.headerHeight, top: placement.bottom - placement.height, bottom: placement.bottom, fontSize: placement.fontSize });
     const mv = Number.isFinite(c.marginV) || placement.adjusted ? placement.marginV : 0;
     const sizeTag = `${captionPositionTag(placement)}${placement.fontSize !== fontSize ? `{\\fs${placement.fontSize}}` : ''}`;
     if (!cap.highlightWord || all.length < 2) {
@@ -357,6 +381,8 @@ export function buildAss(cues, { settings, frame, keyTerms = null }) {
       return `Dialogue: 0,${assTime(w.start)},${assTime(w.end)},Caption,,0,0,${mv},,${sizeTag}${textOut}`;
     });
   });
+  const requiredHeader = Math.max(headerHeight, ...fallbacks.map(f => f.headerHeight || 0));
+  if (requiredHeader > headerHeight) return buildAss(cues, { settings, frame, keyTerms, headerHeight: requiredHeader });
   const marginV = H - frame.captionBottom; // split screens: the caption sits on the seam
   const marginL = settings.production.safeArea.left;
   const marginR = settings.production.safeArea.right;
@@ -377,5 +403,5 @@ export function buildAss(cues, { settings, frame, keyTerms = null }) {
     ...events,
     '',
   ].join('\n');
-  return { ass, issues };
+  return { ass, issues, headerHeight, fallbacks };
 }

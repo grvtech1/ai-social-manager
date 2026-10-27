@@ -743,7 +743,21 @@ async function makeHit(dir) {
   return file;
 }
 
-async function finalMux({ dir, settings, total, musicAsset, frame = null, sfxTimes = [], popTimes = [], keyTimes = [], clickTimes = [], buzzTimes = [], hitTimes = [], log = () => {}, preview = false }) {
+/** An upper caption band must not replace or cover an existing timed title/card/pop-up. */
+export function captionUpperBandOccupied(cue, overlays = []) {
+  // Bounds of a rendered card/title are not all known here. Conservatively reserve the
+  // upper band for any overlapping decoration rather than place captions over its words.
+  return overlays.some(overlay => overlay.start < cue.end && overlay.end > cue.start);
+}
+
+/** Preserve the complete composed picture below the caption header, including source chips and watermarks. */
+export function captionHeaderFilter(headerHeight = 0) {
+  if (!headerHeight) return '';
+  if (!Number.isInteger(headerHeight) || headerHeight < 0 || headerHeight > 1600) throw invalid('The caption header must leave room for the complete picture');
+  return `scale=w=1080:h=${1920-headerHeight}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad=w=1080:h=1920:x=(ow-iw)/2:y=${headerHeight}:color=0xF4F1EB,setsar=1`;
+}
+
+async function finalMux({ dir, settings, total, musicAsset, frame = null, sfxTimes = [], popTimes = [], keyTimes = [], clickTimes = [], buzzTimes = [], hitTimes = [], log = () => {}, preview = false, captionHeaderHeight = 0 }) {
   const out = path.join(dir, 'final.mp4');
   const fontsDir = fontsDirFor(dir);
   const loud = `volume=${await loudnessGain(path.join(dir, 'narration.wav'))}dB`;
@@ -801,7 +815,7 @@ async function finalMux({ dir, settings, total, musicAsset, frame = null, sfxTim
   });
   log(`final sound ${level.lufs ?? 'n/a'} LUFS${level.gainDb ? ` (mix corrected ${level.gainDb > 0 ? '+' : ''}${level.gainDb} dB)` : ''}`);
   const encode = ['-i', 'video.mp4', '-i', path.basename(level.file),
-    '-filter_complex', `${videoIn}subtitles=filename=captions.ass:fontsdir=${fontsDir}${preview ? `,scale=${PREVIEW.w}:${PREVIEW.h}` : ''}[v]`,
+    '-filter_complex', `${videoIn}${captionHeaderHeight ? `${captionHeaderFilter(captionHeaderHeight)},` : ''}subtitles=filename=captions.ass:fontsdir=${fontsDir}${preview ? `,scale=${PREVIEW.w}:${PREVIEW.h}` : ''}[v]`,
     '-map', '[v]', '-map', '1:a',
     '-c:v', 'libx264', '-preset', finalEncoder(settings, preview).preset, '-crf', String(finalEncoder(settings, preview).crf), '-profile:v', 'high', '-level:v', '4.1', '-pix_fmt', 'yuv420p',
     '-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709',
@@ -1578,7 +1592,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     // Captions: one line on the seam for split screens; real word times for your recordings.
     const capSettings = split ? { ...settings, production: { ...settings.production, captions: { ...settings.production.captions, maxLines: frame.captionMaxLines } } } : settings;
     const c = capSettings.production.captions;
-    const captionClearance = face ? { status: shape ? 'measured' : 'unknown', ...(shape ? { faceBottom: Math.round(shape.neck * 1920) } : {}) } : null;
+    let captionClearance = face ? { status: shape ? 'measured' : 'unknown', ...(shape ? { faceTop: Math.round(shape.headTop * 1920), faceBottom: Math.round(shape.neck * 1920) } : {}) } : null;
     if (captionClearance?.status === 'unknown') log('captions: face clearance could not be measured; check every face-frame caption in the exact render', null, 'warn');
     // Face-first: captions sit low over your chest, like a full-screen video.
     const capFrame = face ? layoutFrame(settings) : frame;
@@ -1620,14 +1634,19 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       const last = timings.findIndex((sc) => cue.end > sc.start && cue.end <= sc.end + 0.001);
       if(pkg.editSettings?.captions?.cues && mixed && index !== last)throw invalid('A custom caption crosses a layout change. Split it at the scene boundary.');
       if(mixed && perScene[index] === 'split')return {...cue,marginV:1920-splitF.captionBottom};
-      return shape && !(mixed && perScene[index] === 'split') ? { ...cue,faceBottom:Math.round(shape.neck*1920) } : cue;
+      return shape && !(mixed && perScene[index] === 'split') ? { ...cue,faceTop:Math.round(shape.headTop*1920),faceBottom:Math.round(shape.neck*1920),upperBandOccupied:captionUpperBandOccupied(cue,faceOverlays) } : cue;
     });
     // Speaking freely is fine — but numbers from a source must be said as the source says them.
     const missingFacts = spoken ? missingSpokenFacts(pkg, spoken) : [];
     const ctaUnheard = spoken ? unheardCta(pkg, spoken) : null;
     // moves hook: kinetic captions
     const capKt = settings.production.captions.keyTerms ? captionKeyTerms(pkg) : null;
-    const { ass, issues: captionIssues } = c.style === 'kinetic' ? buildKineticAss(cues, { settings: capSettings, frame: capFrame, keyTerms: capKt, accent: resolveKineticAccent(c.kinetic?.accent ?? 'cardStyle', capSettings, pkg) }) : buildAss(cues, { settings: capSettings, frame: capFrame, keyTerms: capKt });
+    const { ass, issues: captionIssues, headerHeight: captionHeaderHeight, fallbacks: captionFallbacks } = c.style === 'kinetic' ? buildKineticAss(cues, { settings: capSettings, frame: capFrame, keyTerms: capKt, accent: resolveKineticAccent(c.kinetic?.accent ?? 'cardStyle', capSettings, pkg) }) : buildAss(cues, { settings: capSettings, frame: capFrame, keyTerms: capKt });
+    if (captionFallbacks.length) {
+      const modes = [...new Set(captionFallbacks.map(f => f.mode))];
+      captionClearance = { ...(captionClearance ?? { status: 'unknown' }), fallbacks: modes, headerHeight: captionHeaderHeight };
+      log(`captions: ${modes.join(', ')} fallback${captionHeaderHeight ? ` (${captionHeaderHeight}px reserved header; whole picture preserved)` : ''}; review this placement on the exact render`, null, 'warn');
+    }
     fs.writeFileSync(path.join(dir, 'captions.ass'), ass, 'utf8');
     // SRT/VTT: sentence-level cues on the same clock as the burned-in captions.
     const exportCues = pkg.editSettings?.captions?.cues ? cues : spoken ? spokenSentenceCues(spoken) : timings.flatMap((sc, i) => (audio.timing?.scriptWords?.[i] ? spokenSentenceCues([audio.timing.scriptWords[i]]) : sentenceCues([sc])));
@@ -1647,7 +1666,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     const sfxTimes = sfxOn ? [...new Set(entrances.map((s) => Math.round(s * 1000) / 1000))].sort((a, b) => a - b) : [];
     // A soft hit at t = 0 as the opening lands: the cold open's clip, or the hook title over your face.
     const hitTimes = sfxOn && (coldOpenTimings || hookPlan) ? [0] : [];
-    const finalPath = await alone(() => finalMux({ dir, settings, total, musicAsset, frame: capFrame, sfxTimes, popTimes: sfxOn ? popTimes : [], keyTimes: sfxOn ? pageKeys : [], clickTimes: sfxOn ? pageClicks : [], buzzTimes: sfxOn ? pageBuzz : [], hitTimes, log, preview }));
+    const finalPath = await alone(() => finalMux({ dir, settings, total, musicAsset, frame: capFrame, sfxTimes, popTimes: sfxOn ? popTimes : [], keyTimes: sfxOn ? pageKeys : [], clickTimes: sfxOn ? pageClicks : [], buzzTimes: sfxOn ? pageBuzz : [], hitTimes, log, preview, captionHeaderHeight }));
     // The voice alone, kept for the critic (src/critic): the finished sound has whooshes and pops in it.
     if (!preview) {
       await ffmpeg(['-y', '-v', 'error', '-i', 'narration.wav', '-ac', '1', '-ar', '16000', '-c:a', 'flac', VOICE_FILE], { cwd: dir })

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { paths } from '../config.js';
 import { conflict, MissingRequirementError } from '../core/errors.js';
 import { getOps } from '../core/settings.js';
-import { localDate } from '../core/util.js';
+import { localDate, nowIso } from '../core/util.js';
 import { enqueue } from '../jobs/queue.js';
 import { getAccount } from '../publishing/oauth.js';
 import { instagramPublishCarousel, instagramToken } from '../publishing/instagram.js';
@@ -91,6 +91,17 @@ export function instagramReadiness(db, settings, { origin = tunnelOrigin(), tunn
 // because a second run would start from the same saved progress and could publish a second carousel.
 const inFlight = new Set();
 
+// One Publish press makes one attempt. Rate limits retain progress for his explicit resume;
+// transport uncertainty is never enough evidence to start another external publish by itself.
+function rememberPublishFailure(db, postId, platform, err) {
+  const resume = err.retryable
+    ? err.details?.uncertain || err.details?.alreadyPublished
+      ? ` Automatic retry is off. Check ${platform} before resuming this post.`
+      : ' Automatic retry is off. Wait, then press Publish to resume the saved progress.'
+    : '';
+  db.run('UPDATE image_posts SET last_error = ?, updated_at = ? WHERE id = ?', `${err.message}${resume}`.slice(0, 2000), nowIso(), postId);
+}
+
 /** Publish an approved post to Instagram as a carousel, resuming any earlier attempt. */
 export async function publishImagePostInstagram(args) {
   if (inFlight.has(args.postId)) throw conflict('This post is already being published', 'Wait for it to finish.');
@@ -147,6 +158,7 @@ async function publishOnce({ db, secrets, settings, postId, origin = tunnelOrigi
   } catch (err) {
     // Instagram may already show it (published, not found yet): it stays locked until he checks and marks it.
     if (locks && !err.details?.alreadyPublished) endPublishing(db, postId);
+    rememberPublishFailure(db, postId, 'Instagram', err);
     throw err;
   } finally {
     try {
@@ -227,6 +239,7 @@ async function publishFacebookOnce({ db, secrets, settings, postId, log = () => 
   } catch (err) {
     // Whatever Facebook already has is saved (fb_state): editing stays blocked once the post itself went out.
     if (locks) endPublishing(db, postId);
+    rememberPublishFailure(db, postId, 'Facebook', err);
     throw err;
   } finally {
     if (!posted) log('Facebook publishing did not finish; press Publish again to resume where it stopped');

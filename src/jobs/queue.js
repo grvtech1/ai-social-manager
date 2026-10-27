@@ -89,6 +89,8 @@ export function fail(db, jobId, error, { retryable = false, paused = false } = {
     }
     // A timeout/network error does not prove that an external side effect failed. These
     // jobs must use their platform-specific reconciliation path, even if attempts remain.
+    // publish.post creates classified follow-up retries atomically in its handler. Image
+    // publishing remains one attempt per Publish press, with saved progress for manual resume.
     if (retryable && !NON_IDEMPOTENT.has(job.type) && job.attempts < job.max_attempts) {
       // Never earlier than the provider asked (Retry-After on a rate limit).
       const waitMs = Math.max(backoffMs(job.attempts), (Number(error?.details?.retryAfterSec) || 0) * 1000);
@@ -123,7 +125,18 @@ export function recoverExpiredLeases(db, now = new Date(), { exclude = [] } = {}
   const stale = db.all("SELECT * FROM jobs WHERE status = 'running' AND lease_expires_at < ?", now.toISOString()).filter((j) => !live.has(j.id));
   const needsReconciliation = [];
   let stopped = 0;
+  let handedOff = 0;
   for (const job of stale) {
+    const handoff = savedPublishRetry(db, job);
+    if (handoff) {
+      // The handler committed its known-safe retry, then the worker died before complete().
+      // Its follow-up may already be running: never create a second reconciliation path.
+      db.run("UPDATE jobs SET status = 'succeeded', last_error = NULL, lease_owner = NULL, lease_expires_at = NULL, finished_at = ?, updated_at = ? WHERE id = ?",
+        now.toISOString(), now.toISOString(), job.id);
+      addEvent(db, job.id, 'info', `interrupted after classified retry handoff — follow-up ${handoff.id} owns the remaining work`);
+      handedOff++;
+      continue;
+    }
     if (!NON_IDEMPOTENT.has(job.type) && job.attempts > Math.max(1, job.max_attempts)) {
       db.run(
         "UPDATE jobs SET status = 'failed', last_error = ?, lease_owner = NULL, lease_expires_at = NULL, finished_at = ?, updated_at = ? WHERE id = ?",
@@ -149,7 +162,21 @@ export function recoverExpiredLeases(db, now = new Date(), { exclude = [] } = {}
       addEvent(db, job.id, 'warn', 'interrupted (lease expired) — re-queued');
     }
   }
-  return { requeued: stale.length - needsReconciliation.length - stopped, stopped, needsReconciliation };
+  return { requeued: stale.length - needsReconciliation.length - stopped - handedOff, stopped, needsReconciliation };
+}
+
+/** A marker, linked follow-up and finished retry attempt are written by the publisher in one transaction. */
+function savedPublishRetry(db, job) {
+  if (job.type !== 'publish.post') return null;
+  const payload = parseJson(job.payload_json, {});
+  const marker = parseJson(job.result_json, {})?.publishRetryHandoff;
+  if (marker?.version !== 1 || !payload.postId || marker.postId !== payload.postId || !Number.isSafeInteger(marker.attemptNo) || marker.attemptNo < 1 || !marker.nextJobId) return null;
+  const next = db.get("SELECT * FROM jobs WHERE id = ? AND type = 'publish.post' AND idempotency_key = ?", marker.nextJobId, `publish:${payload.postId}:retry:${marker.attemptNo}`);
+  if (!next || next.id === job.id) return null;
+  const follow = parseJson(next.payload_json, {});
+  if (follow.retryOfJobId !== job.id || follow.postId !== payload.postId) return null;
+  const attempt = db.get('SELECT outcome, finished_at FROM publish_attempts WHERE post_id = ? AND attempt_no = ?', payload.postId, marker.attemptNo);
+  return attempt?.outcome === 'retry' && attempt.finished_at ? next : null;
 }
 
 export function cancelJob(db, jobId) {

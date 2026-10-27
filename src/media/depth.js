@@ -95,9 +95,12 @@ export async function composeDepth({ dir, video, matte, out, look, edge = 'norma
   const t = timed ? ['-t', seconds.toFixed(3)] : [];
   // ~4.7 s of work per second of clip on the laptop: room for three times that, never under 30 minutes.
   const timeoutMs = Math.max(30 * 60_000, timed ? Math.round(seconds * 15_000) : 0);
-  await ffmpeg(['-i', video, '-i', matte, '-filter_complex', depthGraph({ W, H, edge: edges[edge] ?? edges.normal, look, keepMatte: Boolean(matteOut) }), '-map', '[v]', '-map', '0:a?',
-    '-c:v', 'libx264', '-preset', 'superfast', '-crf', String(INTERMEDIATE_CRF), '-pix_fmt', 'yuv420p', '-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-c:a', 'copy', '-shortest', ...t, out,
-    ...(matteOut ? ['-map', '[mo]', '-an', '-c:v', 'libx264', '-preset', 'superfast', '-crf', '10', '-pix_fmt', 'gray', ...t, matteOut] : [])], { cwd: dir, timeoutMs });
+  // This stage runs before the presenter's normal encoder budget and also writes a matte.
+  // Unbounded decoder/filter/two-encoder pools can exhaust the laptop's commit memory even
+  // with only one job running. Keep the same full-size recipe and CRFs with bounded pools.
+  await ffmpeg(['-threads', '2', '-i', video, '-threads', '2', '-i', matte, '-filter_complex_threads', '2', '-filter_complex', depthGraph({ W, H, edge: edges[edge] ?? edges.normal, look, keepMatte: Boolean(matteOut) }), '-map', '[v]', '-map', '0:a?',
+    '-c:v', 'libx264', '-threads', '2', '-preset', 'superfast', '-crf', String(INTERMEDIATE_CRF), '-pix_fmt', 'yuv420p', '-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-c:a', 'copy', '-shortest', ...t, out,
+    ...(matteOut ? ['-map', '[mo]', '-an', '-c:v', 'libx264', '-threads', '2', '-preset', 'superfast', '-crf', '10', '-pix_fmt', 'gray', ...t, matteOut] : [])], { cwd: dir, timeoutMs });
   return out;
 }
 

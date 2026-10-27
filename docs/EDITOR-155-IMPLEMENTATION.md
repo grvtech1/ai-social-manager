@@ -12,6 +12,7 @@ Studio has **Edit room**, **Shots**, and **Formats & delivery** tabs alongside t
 - Splits that would lose a spoken anchor, source choice, fixed caption clock or animated card timing are refused. Sentence/source-reuse notices persist in the package and must be reviewed.
 - Caption text, line breaks and times use the applied narration clock. Both caption builders consume position/size settings and preserve measured face clearance and split seams. Unknown face bounds still need visual review.
 - Silhouette measurements require a visible head-to-neck-to-shoulder transition. Empty rows and cropped rectangular masks cannot become measured anatomy. Unknown clearance adds a manual exact-render check; caption and studio cache versions invalidate prior guessed placement.
+- An unavailable lower caption band uses measured free space above the head, or a reserved header containing the whole picture below it. All cues share a required header; titles/pop-ups cannot silently share the upper caption band. Fallback framing remains a creator check.
 - Motion cards expose actual scene-local rendered pixels and a safe-area drag/resize canvas. Presenter pixels, source chips and generator watermarks are outside the movable card body. Keyframes use scene-local seconds and explicit easing.
 - Timeline blocks, caption/voice/music/event lanes, frame stepping and optional source waveform support inspection. Estimates are labelled until an applied render supplies timing. Source waveform timing cannot stand in for an unapplied draft clock.
 - The original-source waveform is explicitly reference-only: it does not seek an edited render or draw a misleading render playhead. Reset asks before discarding unapplied edits and their undo history.
@@ -45,15 +46,17 @@ Alternate 9:16, 1:1 and 16:9 deliveries contain the complete master on a light b
 
 Safety fixes add creator judgments to faceless videos, truthful queued/needs-review/skipped states, explicit unavailable-visual handling, Facebook image-post crash protection, per-video paid-voice preview guards and render-cache invalidation for cutaways.
 
+Review 157 adds publisher-owned atomic follow-up retries for classified video errors and protects the crash-after-handoff boundary. Image posts intentionally resume manually after rate limits. Detailed policy, regression evidence and local real-take caption diagnostics are recorded in `REVIEW-157-RESOLUTION.md`.
+
 ## Verification and release
 
 Focused tests cover persistence, CAS conflicts, rollback, no gesture renders, source selection, relinking, caption pixels, shot planning, mocked provider calls/recovery, synthetic voice/MP4 import and local assembly. A real headless browser exercises edit/undo/reopen/Apply and import binding at desktop/mobile sizes. The full suite is run through `node scripts/check-production-editor.mjs`, which invokes `npm test` and retains a bounded summary plus a local log.
 
-A consistent read-only snapshot of the live migration-26 database migrated to 27 in an isolated folder. All 47 current projects opened as drafts without errors. A real copied project passed command autosave, undo/redo and close/reopen, with no new versions, jobs or approvals. This checks stored-project compatibility, not the full media-render/export acceptance gate. The depth-versus-polish render pixel comparison and the browser flow passed after the regression fixes. The first full-suite run exposed four failures (one render defect and three stale expectations); the final rerun is pending.
+A consistent read-only snapshot of the live migration-26 database migrated to 27 in an isolated folder. All 47 current projects opened as drafts without errors. A real copied project passed command autosave, undo/redo and close/reopen, with no new versions, jobs or approvals. This checks stored-project compatibility, not the full media-render/export acceptance gate. The depth-versus-polish render pixel comparison and browser flow passed. Final G1: 3,047 tests, 3,046 passed, zero failed and one opt-in live-web capture test skipped. Two real source takes also produced eight short caption-fallback diagnostics with unchanged original hashes; the packet remains needs-review.
 
 Remaining roadmap work must not be reported as shipped:
 
-- Real-creator-media scratch verification and the creator's exact-render delivery/visual/payoff judgments.
+- The full real-project edit → Apply → preview → final render → approved export acceptance, beyond the completed DB compatibility and short source-take caption diagnostics; the creator's exact-render delivery/visual/payoff judgments.
 - A canonical reviewed-master filing path for the new whole-frame shot assembly, and presenter split assembly through that shot project.
 - A final-composition draft-range renderer, richer independent track/clip editing, filmstrip/proxy caching and per-output crop/caption layout authoring.
 - Pronunciation glossary and bounded one-line voice regeneration, explicit voice mixer controls and broader reusable effects/templates.

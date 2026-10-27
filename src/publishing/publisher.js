@@ -4,7 +4,7 @@ import path from 'node:path';
 import { activeApproval, getItem, getVersion, latestQc, verifyIntegrity } from '../content/store.js';
 import { qcCleared } from '../qc/override.js';
 import { transition, canTransition } from '../content/states.js';
-import { enqueue, RECONCILE_MAX_ATTEMPTS } from '../jobs/queue.js';
+import { enqueue, backoffMs, RECONCILE_MAX_ATTEMPTS } from '../jobs/queue.js';
 import { getOps } from '../core/settings.js';
 import { AppError, IntegrationError, MissingRequirementError, conflict, invalid, notFound } from '../core/errors.js';
 import { keywords, localDate, newId, nowIso, parseJson, sha256File } from '../core/util.js';
@@ -755,8 +755,32 @@ export async function publishPost({ db, secrets, settings, postId, job, log = ()
       try { recordTrialReelIneligible(db); } catch (flagErr) { log(`[warn] Could not record Trial Reel ineligibility for post ${postId}: ${flagErr.message}`); }
     }
     if (willRetry) {
-      setPost(db, postId, { state: 'scheduled', last_error: `${err.message} (retrying)` });
-      finishAttempt('retry', err.message);
+      // The generic queue must not replay an ambiguous external side effect. This handler
+      // already separated uncertain/notSent outcomes above, so it owns this known retry.
+      // Save the waiting state and its follow-up together: a crash cannot strand the post.
+      const remaining = job.max_attempts - job.attempts;
+      const now = Date.now();
+      const retryAfter = Number(err.details?.retryAfterSec);
+      // Ignore malformed hints instead of throwing while handling the original error.
+      // Four-digit ISO years also retain the queue's chronological string ordering.
+      const providerWaitMs = Number.isFinite(retryAfter) && retryAfter > 0 && retryAfter <= (Date.UTC(9999, 11, 31) - now) / 1000
+        ? retryAfter * 1000 : 0;
+      const waitMs = Math.max(backoffMs(attemptNo), providerWaitMs);
+      const retryAt = new Date(now + waitMs).toISOString();
+      let next;
+      db.tx(() => {
+        setPost(db, postId, { state: 'scheduled', last_error: `${err.message} (retrying)`, recovery_hint: `Saved progress resumes at ${retryAt}.` });
+        finishAttempt('retry', err.message);
+        const live = db.get("SELECT COUNT(*) AS n FROM posts WHERE content_id = ? AND state = 'published'", post.content_id).n;
+        moveContent(db, post.content_id, live ? 'published' : 'scheduled', `Waiting to retry ${post.platform}: ${err.message.slice(0, 120)}`);
+        next = enqueue(db, { type: 'publish.post', payload: { postId, retryOfJobId: job.id }, runAfter: retryAt, maxAttempts: remaining,
+          priority: 10, idempotencyKey: `publish:${postId}:retry:${attemptNo}` });
+        const marked = db.run("UPDATE jobs SET result_json = ?, updated_at = ? WHERE id = ? AND type = 'publish.post' AND status = 'running'",
+          JSON.stringify({ publishRetryHandoff: { version: 1, postId, attemptNo, nextJobId: next.id } }), nowIso(), job.id);
+        if (Number(marked.changes) !== 1) throw conflict('The publishing job changed before its retry was saved', 'Check the post and job history before resuming.');
+      });
+      log(`${post.platform}: waiting to retry at ${retryAt}`, null, 'warn');
+      return { retrying: true, retryAt, jobId: next.id };
     } else {
       setPost(db, postId, { state: 'failed', last_error: err.message, recovery_hint: err.hint ?? 'See the job history; fix the cause and press Retry.' });
       finishAttempt('failed', err.message);

@@ -1,6 +1,6 @@
 // M1 Lane B — kinetic captions: one Dialogue event per heard word with a pop-in animation,
 // per-word Devanagari font switch, key-word accent italic serif, and a grey "next word" preview.
-// Contract: buildKineticAss(cues, opts) → { ass, issues }  — same shape as buildAss().
+// Contract: buildKineticAss(cues, opts) → { ass, issues, headerHeight, fallbacks } — same shape as buildAss().
 import { W, H } from '../media/slides.js';
 import { hasDevanagari, measure, measureSerif } from '../media/fonts.js';
 import { assTime, assColour, assEscape, buildAss, captionFontSize, captionLineWidth, captionPlacement, captionPositionTag, CAPTION_OUTLINE, CAPTION_SHADOW, CAPTION_SPACING } from '../media/captions.js';
@@ -122,13 +122,13 @@ function flattenWords(cues) {
       for (let i = 0; i < ws.length; i++) {
         const start = cue.wordTimes[i].start;
         const end = i + 1 < ws.length ? cue.wordTimes[i + 1].start : cue.end;
-        out.push({ text: ws[i], start, end, cueIndex, marginV: cue.marginV, faceBottom: cue.faceBottom });
+        out.push({ text: ws[i], start, end, cueIndex, marginV: cue.marginV, faceBottom: cue.faceBottom, faceTop: cue.faceTop, upperBandOccupied: cue.upperBandOccupied });
       }
     } else {
       // Estimated: divide cue time evenly over words
       const step = (cue.end - cue.start) / ws.length;
       for (let i = 0; i < ws.length; i++) {
-        out.push({ text: ws[i], start: cue.start + i * step, end: cue.start + (i + 1) * step, cueIndex, marginV: cue.marginV, faceBottom: cue.faceBottom });
+        out.push({ text: ws[i], start: cue.start + i * step, end: cue.start + (i + 1) * step, cueIndex, marginV: cue.marginV, faceBottom: cue.faceBottom, faceTop: cue.faceTop, upperBandOccupied: cue.upperBandOccupied });
       }
     }
   }
@@ -206,7 +206,7 @@ function wordEventText(wordText, nextWordText, { isKey, isDeva, accentBgr, popMs
 /**
  * Build a complete ASS subtitle file for kinetic captions.
  * One Dialogue event per heard word; merges words whose display window < 0.18 s.
- * Same contract as buildAss(): returns { ass: string, issues: Array }.
+ * Same contract as buildAss(), including any shared header and per-cue fallback diagnostics.
  *
  * @param {Array}  cues           - Caption cues (same shape as those passed to buildAss)
  * @param {object} opts
@@ -216,7 +216,7 @@ function wordEventText(wordText, nextWordText, { isKey, isDeva, accentBgr, popMs
  * @param {string} [opts.accent]  - Pre-resolved hex accent; if omitted, resolved from settings + guard
  * @param {Array}  [opts.emphasis] - Extra words to treat as key terms (default [])
  */
-export function buildKineticAss(cues, { settings, frame, keyTerms = null, accent, emphasis = [] }) {
+export function buildKineticAss(cues, { settings, frame, keyTerms = null, accent, emphasis = [], headerHeight = 0 }) {
   const cap = settings.production.captions;
   const kin = cap.kinetic ?? {};
   const variant = kin.variant ?? 'phrase';
@@ -229,12 +229,14 @@ export function buildKineticAss(cues, { settings, frame, keyTerms = null, accent
   const marginL = settings.production.safeArea.left;
   const marginR = settings.production.safeArea.right;
   const issues = [];
+  const fallbacks = [];
   // A creator-authored line break requests a readable block. Keep that layout (and its
   // word highlight) instead of flattening it into kinetic single-word events. The separate
   // style preserves its chosen font size alongside the larger automatic kinetic words.
   const explicitLines = cues.filter(cue => /[\r\n]/.test(cue.text));
-  const manual = explicitLines.length ? buildAss(explicitLines, { settings, frame, keyTerms }) : null;
+  const manual = explicitLines.length ? buildAss(explicitLines, { settings, frame, keyTerms, headerHeight }) : null;
   if (manual) issues.push(...manual.issues);
+  if (manual) fallbacks.push(...manual.fallbacks.map(f => ({ ...f, index: cues.indexOf(explicitLines[f.index]) })));
 
   // Resolve and guard accent colour
   const accentHex = accent != null ? lightenForContrast(accent) : resolveAccent(kin.accent ?? 'cardStyle', settings);
@@ -247,7 +249,7 @@ export function buildKineticAss(cues, { settings, frame, keyTerms = null, accent
   };
 
   // Flatten all words from all cues, then merge short display windows
-  const rawWords = flattenWords(cues.filter(cue => !/[\r\n]/.test(cue.text)));
+  const rawWords = cues.flatMap((cue, cueIndex) => /[\r\n]/.test(cue.text) ? [] : flattenWords([cue]).map(word => ({ ...word, cueIndex })));
   const events = mergeShortWords(rawWords);
 
   // Caption style header — same font logic as buildAss (whole-file Noto when all Devanagari)
@@ -274,7 +276,8 @@ export function buildKineticAss(cues, { settings, frame, keyTerms = null, accent
     const requestedWidth = widthAtSize(fontSize);
     const fittedSize = Math.min(fontSize, Math.floor(fontSize * maxWidth / Math.max(1, requestedWidth)));
     if (fittedSize < Math.min(48, fontSize)) issues.push({ text: w.text, reason: 'kinetic phrase width cannot fit the safe area at a readable size; use a shorter caption chunk' });
-    const placement = captionPlacement(w, { settings, frame, fontSize: Math.max(1, fittedSize), scale: keyWord && !devaWord ? serifScale : 1, widthAtSize });
+    const placement = captionPlacement(w, { settings, frame, fontSize: Math.max(1, fittedSize), scale: keyWord && !devaWord ? serifScale : 1, widthAtSize, headerHeight });
+    if (placement.fallback) fallbacks.push({ index: w.cueIndex, mode: placement.fallback, headerHeight: placement.headerHeight, top: placement.bottom - placement.height, bottom: placement.bottom, fontSize: placement.fontSize });
     const text = wordEventText(w.text, preview, {
       isKey: keyWord,
       isDeva: devaWord,
@@ -289,6 +292,8 @@ export function buildKineticAss(cues, { settings, frame, keyTerms = null, accent
     return `Dialogue: 0,${assTime(w.start)},${assTime(w.end)},Caption,,0,0,${placement.marginV},,${sized}`;
   });
 
+  const requiredHeader = Math.max(headerHeight, manual?.headerHeight || 0, ...fallbacks.map(f => f.headerHeight || 0));
+  if (requiredHeader > headerHeight) return buildKineticAss(cues, { settings, frame, keyTerms, accent, emphasis, headerHeight: requiredHeader });
   const ass = [
     '[Script Info]',
     'ScriptType: v4.00+',
@@ -309,5 +314,5 @@ export function buildKineticAss(cues, { settings, frame, keyTerms = null, accent
     '',
   ].join('\n');
 
-  return { ass, issues };
+  return { ass, issues, headerHeight, fallbacks };
 }

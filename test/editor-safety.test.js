@@ -110,7 +110,7 @@ test('a retryable network error cannot replay an externally consequential job', 
   } finally { db.close(); }
 });
 
-test('caption blocks fit below measured face bounds and refuse an impossible band', () => {
+test('caption blocks fit below measured face bounds and reserve a header when the lower band is unavailable', () => {
   const db = freshDb();
   try {
     const settings = settingsFor(db);
@@ -119,7 +119,11 @@ test('caption blocks fit below measured face bounds and refuse an impossible ban
     const top = 1920 - placement.marginV - Math.ceil(placement.fontSize * 2 * 1.3 + CAPTION_OUTLINE * 2 + CAPTION_SHADOW);
     assert.ok(top >= frame.faceBottom + 28);
     assert.ok(1920 - placement.marginV <= 1920 - settings.production.safeArea.bottom);
-    assert.throws(() => captionPlacement({}, { settings, frame: { ...frame, faceBottom: 1600 }, fontSize: 76 }), /No readable caption band/);
+    const fallback = captionPlacement({}, { settings, frame: { ...frame, faceBottom: 1600 }, fontSize: 76 });
+    assert.equal(fallback.fallback, 'header');
+    assert.ok(fallback.fontSize >= 48);
+    assert.ok(fallback.headerHeight > 0 && fallback.headerHeight < 1920);
+    assert.ok(fallback.bottom < fallback.headerHeight);
     const chunk = buildAss([{ text: 'Clear words', start: 0, end: 2, faceBottom: 1250 }], { settings, frame });
     assert.ok(chunk.ass.includes('Dialogue:'));
   } finally { db.close(); }
