@@ -34,11 +34,11 @@ const sameWords = (a, b) => tokensOf(a).join(' ') === tokensOf(b).join(' ');
  * out, 'dropped' when a take holds it). `points` (one per scene: the take its first kept line is in) keeps the older
  * views working.
  */
-export function storyPlan({ scenes, takes, decisions = {} }) {
+export function storyPlan({ scenes, takes, decisions = {}, choices = [] }) {
   const lines = scriptLines({ scenes });
   const drop = new Set(Object.entries(decisions).filter(([, d]) => d === 'drop').map(([id]) => id));
   const leave = new Set(Object.entries(decisions).filter(([, d]) => d === 'leave').map(([id]) => id));
-  const story = chooseStoryFromTranscripts(lines, takes.map((t) => ({ id: t.id, words: t.words, exclude: (t.exclude ?? []).map((x) => ({ from: x.from, to: x.to })) })), tokensOf, { drop, leave });
+  const story = chooseStoryFromTranscripts(lines, takes.map((t) => ({ id: t.id, words: t.words, exclude: (t.exclude ?? []).map((x) => ({ from: x.from, to: x.to })) })), tokensOf, { drop, leave, choices });
   const planLines = story.lines.map((l) => ({
     ...asTake(l),
     ...(l.coverage !== undefined ? { coverage: r3(l.coverage) } : {}),
@@ -142,11 +142,16 @@ export async function planStoryJoin({ db, settings, pkg, takeRows, transcriptOf,
   if (words > MAX_STORY_WORDS) throw invalid(`The takes hold ${words} words; the app reads at most ${MAX_STORY_WORDS}: leave out takes you will not use`);
   const shifts = {};
   for (const { t, tr } of usable) shifts[t.id] = await shiftOf(t, tr);
+  // Draft exclusions are already on the saved transcript's clock. Legacy asset exclusions
+  // are on the source file's clock; convert each only once.
+  const editorExcludes = Object.fromEntries((pkg.takePlan?.takeExcludes ?? []).map((x) => [x.takeId,x.ranges]));
+  const exclusions = (t) => [...(t.meta.exclude ?? []).map((x) => ({from:x.from-shifts[t.id],to:x.to-shifts[t.id]})),...(editorExcludes[t.id] ?? [])];
   // He left parts out on the take's own clock; the transcript may run a little early (an older transcript).
   const story = storyPlan({
     scenes: pkg.scenes,
-    takes: usable.map(({ t, tr }) => ({ id: t.id, words: tr.words, exclude: (t.meta.exclude ?? []).map((x) => ({ from: x.from - shifts[t.id], to: x.to - shifts[t.id] })) })),
+    takes: usable.map(({ t, tr }) => ({ id: t.id, words: tr.words, exclude: exclusions(t) })),
     decisions: decisionsOf(pkg.takePlan, pkg.scenes),
+    choices: pkg.takePlan?.lineChoices ?? [],
   });
   const waiting = undecided(story);
   if (waiting.length) {
@@ -163,7 +168,7 @@ export async function planStoryJoin({ db, settings, pkg, takeRows, transcriptOf,
   const takes = {};
   for (const id of used) {
     const { t, tr } = usable.find((x) => x.t.id === id);
-    takes[id] = { words: tr.words, offset: shifts[id], levels: await levelsOf(t.path, { exclude: t.meta.exclude ?? [], seconds: t.meta.takeLook?.seconds ?? null }) };
+    takes[id] = { words: tr.words, offset: shifts[id], levels: await levelsOf(t.path, { exclude: exclusions(t).map((x) => ({from:x.from+shifts[id],to:x.to+shifts[id]})), seconds: t.meta.takeLook?.seconds ?? null }) };
     log(`take ${t.original_name}: sound measured${shifts[id] ? `, its words moved ${shifts[id].toFixed(3)} s onto the picture's clock` : ''}`);
   }
   const modes = pauseModes(db, settings, pkg);

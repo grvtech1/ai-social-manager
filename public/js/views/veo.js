@@ -29,7 +29,7 @@ export function openVeoClip(item, d, scene, done) {
     <p class="small"><strong>Point ${n}</strong> <span class="badge">${scene.role}</span> ${scene.onScreen}<span class="help">${scene.narration}</span></p>
     <ol class="small">
       <li>Copy the prompt. Make it one concrete shot if you like ("hands slide a credit card towards a laptop at a café table…").</li>
-      <li>Open Flow → ${d.veo.settings} → paste → generate. (Or the Gemini app: Veo 3.1 Fast, 3 a day.)</li>
+      <li>Open Flow. ${d.veo.settings}. Paste the prompt and check the account's current allowance before generating.</li>
       <li>Download the MP4 and add it below. It plays in the half under your face while you keep talking, tagged "AI-generated".</li>
     </ol>
     <label class="field"><span>Prompt for Veo</span><textarea name="prompt" rows="14">${scene.veoPrompt}</textarea></label>

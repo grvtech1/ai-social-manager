@@ -21,7 +21,7 @@ function addMinutes(hhmm, minutes) {
   return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
 }
 
-export function createScheduler({ db, getSettings, log, liveJobs = () => [] }) {
+export function createScheduler({ db, getSettings, log, liveJobs = () => [],onRecovered = null }) {
   let timer = null;
   let lastOpsState = null;
   let lastCatchUp = 0;
@@ -44,6 +44,7 @@ export function createScheduler({ db, getSettings, log, liveJobs = () => [] }) {
 
       // The job the worker is running is alive, even if the PC slept past its lease.
       const { needsReconciliation, requeued, stopped } = recoverExpiredLeases(db, now, { exclude: liveJobs() });
+      if(onRecovered)Promise.resolve(onRecovered(needsReconciliation)).catch((err)=>log.warn('Veo recovery needs attention',{error:String(err.message).slice(0,200)}));
       if (stopped) log.warn(`stopped ${stopped} job(s) that kept being interrupted (start them from the job when ready)`);
       for (const job of needsReconciliation) {
         if (job.type === 'publish.post') {

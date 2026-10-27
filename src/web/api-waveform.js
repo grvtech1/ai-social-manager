@@ -6,7 +6,7 @@ import { ok } from './http.js';
 import { sharedPeaks } from '../media/waveform-peaks.js';
 
 // Mirror the same three kinds that POST /api/assets/:id/transcript accepts (api-content.js).
-const TRANSCRIPT_KINDS = new Set(['presenter_video', 'avatar_video', 'audio_narration']);
+const TRANSCRIPT_KINDS = new Set(['presenter_video', 'avatar_video', 'audio_narration','voice_narration']);
 
 /**
  * Register GET /api/assets/:id/waveform.

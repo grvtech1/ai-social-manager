@@ -22,6 +22,7 @@ import { segmentUnits } from '../voice/segment-units.js';
 import { transliterate } from '../voice/transliterate.js';
 import { structuredCall } from '../ai/llm.js';
 import { speechText } from '../media/tts.js';
+import { importVoiceCandidates,verifyCandidateNarration } from '../content/voice-candidates.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -376,7 +377,7 @@ export async function dispatchVoiceRun({ db, secrets, settings, runId, log = () 
     fs.rmSync(metaFile, { force: true });
 
     const at = nowIso();
-    if (!advance(db, runId, ['uploading'], { status: 'running', submitted_at: at })) {
+    if (!advance(db, runId, ['uploading'], { status: 'running', submitted_at: at, result_json:JSON.stringify({expectedCandidateManifestVersion:1}) })) {
       updateRun(db, runId, { submitted_at: at });
       return { skipped: 'cancelled' };
     }
@@ -442,12 +443,15 @@ async function importRun({ db, settings, run, kaggle, log }) {
   const dir = runDir(run.id);
   fs.mkdirSync(dir, { recursive: true });
   const nb = ownNotebook(run);
+  let candidateOutputs = run.result?.expectedCandidateManifestVersion===1;
   try {
     const { files } = await kaggle.kernelOutput({ owner: run.owner, slug: nb });
+    candidateOutputs ||= (files ?? []).some(f => f.name === 'voice_candidates.json');
     const expected = new Set(['vo.wav', 'vo_timeline.json', 'report.json']);
     const fileMap = Object.fromEntries((files ?? []).filter((f) => expected.has(f.name)).map((f) => [f.name, f.url]));
 
     if (!fileMap['vo.wav'] || !fileMap['vo_timeline.json']) {
+      if (candidateOutputs) throw new Error('Kernel candidate outputs exist but the joined narration or timeline is missing');
       return failRun({ db, runId: run.id, reason: 'kernel did not produce vo.wav or vo_timeline.json', kaggle, log });
     }
 
@@ -457,12 +461,21 @@ async function importRun({ db, settings, run, kaggle, log }) {
     await kaggle.download(fileMap['vo.wav'], voPath, 200 * 1024 ** 2);
     await kaggle.download(fileMap['vo_timeline.json'], tlPath, 2 * 1024 ** 2);
     if (fileMap['report.json']) await kaggle.download(fileMap['report.json'], rptPath, 1 * 1024 ** 2).catch(() => {});
+    if (fs.existsSync(rptPath) && parseJson(fs.readFileSync(rptPath,'utf8'),{})?.candidateManifestVersion === 1) {
+      candidateOutputs = true;
+      if (!(files ?? []).some(f=>f.name==='voice_candidates.json')) throw new Error('The candidate manifest is missing from a run that promised preserved takes');
+    }
+    if (candidateOutputs && !(files ?? []).some(f=>f.name==='voice_candidates.json')) throw new Error('The promised candidate manifest was not recovered; retain this private run');
 
     // Validate the timeline.
     const timeline = parseJson(fs.readFileSync(tlPath, 'utf8'), null);
     if (!timeline || !Array.isArray(timeline.scenes)) {
+      if (candidateOutputs) throw new Error('vo_timeline.json is invalid; retain candidate outputs for recovery');
       return failRun({ db, runId: run.id, reason: 'vo_timeline.json is invalid', kaggle, log });
     }
+    // Preserve and verify every bounded line candidate before private cloud output cleanup.
+    const voiceCandidates = await importVoiceCandidates({db,run,files:files ?? [],kaggle,dir});
+    if (voiceCandidates) verifyCandidateNarration(db,voPath,timeline,voiceCandidates);
 
     // Compute narration fingerprint from the version's scenes so render-time lookup
     // works even after the storyboard and approval add later versions.
@@ -486,6 +499,7 @@ async function importRun({ db, settings, run, kaggle, log }) {
       scenes: timeline.scenes,
       words: timeline.words ?? {},
       runId: run.id,
+      ...(voiceCandidates ? { voiceCandidates } : {}),
       ...(fp ? { narrationFingerprint: fp } : {}),
     };
     db.run(
@@ -513,6 +527,14 @@ async function importRun({ db, settings, run, kaggle, log }) {
     log(`Voice run done: ${timeline.scenes.length} scenes, asset ${assetId}`);
     return { status: 'done', assetId };
   } catch (err) {
+    if (candidateOutputs) {
+      const reason = `Voice output recovery needs attention: ${String(err.message).slice(0,500)}. Private run retained; no cleanup was attempted.`;
+      updateRun(db,run.id,{status:'failed',error:reason,finished_at:nowIso(),cleanup_json:JSON.stringify({allVerified:false,retainedForRecovery:true,pending:['Private candidate outputs retained until every local file is verified.']})});
+      if (run.started_at && run.owner) recordUsage(db,{owner:run.owner,kind:'voice',ref:run.id,startedAt:run.started_at,finishedAt:nowIso()});
+      failItem(db,run.content_id,reason);
+      log(reason,null,'warn');
+      return {status:'failed',retainedForRecovery:true};
+    }
     return failRun({ db, runId: run.id, reason: err.message, kaggle, log });
   } finally {
     // Clean up temporary downloads.
@@ -554,6 +576,7 @@ async function watchNotebook({ db, settings, run, kaggle, log }) {
 }
 
 async function settle({ db, secrets, run, log, client }) {
+  if (run.cleanup?.retainedForRecovery) return { skipped:run.status,retainedForRecovery:true };
   const first = run.status === 'cancelled' && !run.cleanup;
   if (!first && (!run.cleanup || run.cleanup.allVerified || run.cleanup.leftToHim)) return { skipped: run.status };
   const age = Date.now() - Date.parse(run.finished_at ?? run.updated_at);

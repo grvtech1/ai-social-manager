@@ -8,6 +8,8 @@ import { paths } from '../config.js';
 import { ffmpeg } from './ffmpeg.js';
 import { speechText } from './tts.js';
 import { MissingRequirementError, IntegrationError } from '../core/errors.js';
+import {parseJson,sha256File} from '../core/util.js';
+import {ownedMediaFile} from '../content/editor-preview.js';
 
 const VOICE_LABEL = 'IndicF5 (aapki awaaz)';
 
@@ -103,9 +105,16 @@ async function sliceWav(src, dest, startSec, endSec) {
  *   MissingRequirementError – no narration asset, or the narration text changed.
  *   IntegrationError         – the WAV file is missing from disk, or a scene id is absent.
  */
-export async function synthesiseIndicF5({ scenes, dir, db, contentId, versionId: _versionId }) {
+export async function synthesiseIndicF5({ scenes, dir, db, contentId, versionId: _versionId,narrationAssetId = null }) {
   const fp = narrationFingerprint(scenes);
-  const { asset, status } = findNarrationAsset(db, contentId, fp);
+  let found;
+  if(narrationAssetId){
+    const row=db.get("SELECT * FROM assets WHERE id=? AND content_id=? AND kind='voice_narration'",narrationAssetId,contentId);
+    const meta=parseJson(row?.meta_json,null);
+    if(!row||!meta||meta.narrationFingerprint!==fp||!ownedMediaFile(row.path)||await sha256File(row.path)!==row.sha256)throw new MissingRequirementError('The selected narration changed or no longer matches this script','Choose a valid voice candidate for this exact version.');
+    found={asset:{...row,meta},status:'found'};
+  }else found=findNarrationAsset(db,contentId,fp);
+  const { asset, status } = found;
 
   if (status === 'missing') {
     throw new MissingRequirementError(
@@ -149,7 +158,7 @@ export async function synthesiseIndicF5({ scenes, dir, db, contentId, versionId:
     await sliceWav(srcWav, dest, entry.start, entry.end);
     files.push({ sceneId: scene.id, file: dest });
     if (metaWords[scene.id] !== undefined) {
-      words[scene.id] = metaWords[scene.id];
+      words[scene.id] = metaWords[scene.id].map((word)=>({...word,start:Math.max(0,word.start-entry.start),end:Math.min(entry.end-entry.start,word.end-entry.start)})).filter((word)=>word.end>word.start);
     }
   }
 
@@ -159,5 +168,8 @@ export async function synthesiseIndicF5({ scenes, dir, db, contentId, versionId:
     voiceLabel: VOICE_LABEL,
     costUsd: 0,
     words,
+    continuousFile:srcWav,
+    sceneTiming:metaScenes,
+    continuousWords:metaWords,
   };
 }

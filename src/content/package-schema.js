@@ -31,6 +31,7 @@ export const visualSchema = z.discriminatedUnion('type', [
     // Screen recordings: speed up to fit the narration (≤3×), extend the scene, or trim.
     fit: z.enum(['speed', 'extend', 'trim']).optional(),
     clipStart: z.number().min(0).max(3600).optional(),
+    clipEnd: z.number().min(0).max(3600).optional(),
   }),
   z.object({ type: z.literal('cta'), headline: text(80), sub: opt(80) }),
   // Terminal commands and their output in a monospace font ("$ " lines are commands, "# " comments).
@@ -175,6 +176,9 @@ export const takePlanSchema = z.object({
   pauseScale: z.number().min(0.6).max(1.4).optional(),
   // ...and over his face or over B-roll on their own (each omitted = pauseScale).
   pauseScales: z.object({ face: z.number().min(0.6).max(1.4).optional(), broll: z.number().min(0.6).max(1.4).optional() }).strict().optional(),
+  // Editor decisions belong to this package, never to an original take's asset metadata.
+  takeExcludes: z.array(z.object({ takeId: text(60), ranges: z.array(z.object({ from: z.number().min(0).max(36000), to: z.number().min(0).max(36000) }).strict().refine(r => r.to > r.from, 'An exclusion must end after it starts')).max(100) }).strict()).max(30).optional(),
+  lineChoices: z.array(z.object({ lineId: text(60), takeId: text(60), start: z.number().min(0).max(36000), end: z.number().min(0).max(36000) }).strict().refine(r => r.end > r.start, 'A line choice must end after it starts')).max(200).optional(),
   lines: z.array(storyLineSchema).max(200).optional(),
   pieces: z.array(z.object({ takeId: z.string().max(60), start: z.number().min(0), end: z.number().min(0), lineIds: z.array(z.string().max(60)).max(100), cutouts: z.array(cutoutSchema).max(30) })).max(120).optional(),
   leftOut: z.array(z.object({ lineId: z.string().max(60), takeId: z.string().max(60), start: z.number().min(0), end: z.number().min(0), why: z.string().max(60) })).max(200).optional(),
@@ -208,11 +212,15 @@ export function motionWords(m) {
 export const brollSchema = z.object({
   kind: z.enum(BROLL_KINDS),
   assetId: z.string().max(60).optional(),
+  clipStart: z.number().min(0).max(3600).optional(),
+  clipEnd: z.number().min(0).max(3600).optional(),
   // AI clips: the prompt the clip was made from (provenance).
   prompt: z.string().max(AI_PROMPT_MAX).optional(),
   page: pageBrollSchema.optional(),
   motion: motionSchema.optional(),
 }).superRefine((b, ctx) => {
+  if (b.clipEnd !== undefined && b.clipEnd <= (b.clipStart ?? 0)) ctx.addIssue({code:'custom',path:['clipEnd'],message:'A source clip must end after it starts'});
+  if ((b.clipStart !== undefined || b.clipEnd !== undefined) && !['stock','recording','ai'].includes(b.kind)) ctx.addIssue({code:'custom',path:['clipStart'],message:'Only source video clips have in/out points'});
   if (b.kind === 'motion' && !b.motion) ctx.addIssue({ code: 'custom', path: ['motion'], message: 'A motion card needs what it shows' });
   if (b.kind !== 'page') return;
   if (!b.assetId) ctx.addIssue({ code: 'custom', path: ['assetId'], message: 'A page clip needs its captured page' });
@@ -256,6 +264,7 @@ export const sceneSchema = z.object({
     tone: z.string().trim().max(40).optional(),
   }).optional(),
 }).superRefine((scene, ctx) => {
+  if (scene.visual.type === 'media' && scene.visual.clipEnd !== undefined && scene.visual.clipEnd <= (scene.visual.clipStart ?? 0)) ctx.addIssue({code:'custom',path:['visual','clipEnd'],message:'A source clip must end after it starts'});
   if (scene.delivery?.cue && cueWords(scene.delivery.cue) !== cueWords(scene.narration)) {
     ctx.addIssue({ code: 'custom', path: ['delivery', 'cue'], message: 'The delivery cue must say exactly the narration (only / // and *stress* marks added)' });
   }
@@ -436,10 +445,26 @@ export const packageSchema = z.object({
   }),
   // Per-video card style override: 'auto' defers to Setup's topic-based map, else the explicit choice.
   cardStyle: z.enum(['auto', 'blue', 'pink', 'neo']).optional(),
+  editNotes: z.array(z.object({code:z.enum(['split_sentence','reused_visual','split_source']),sceneId:text(12),message:text(300)}).strict()).max(50).optional(),
+  // Per-project controls used by the editor. Settings outside this allowlist never enter a draft.
+  editSettings: z.object({
+    captions: z.object({
+      style: z.enum(['chunk', 'kinetic']).optional(),
+      fontSize: z.number().int().min(24).max(100).optional(),
+      maxWordsPerChunk: z.number().int().min(1).max(12).optional(),
+      maxLines: z.number().int().min(1).max(3).optional(),
+      position: z.object({x:z.number().min(0).max(1),y:z.number().min(0).max(1),scale:z.number().min(0.5).max(1.5)}).strict().optional(),
+      cues: z.array(z.object({ id: opt(60), start: z.number().min(0).max(36000), end: z.number().min(0).max(36000), text: text(400) }).strict().refine(c => c.end > c.start, 'A caption must end after it starts')).max(2000).optional(),
+    }).strict().optional(),
+    music: z.object({ enabled: z.boolean().optional(), assetId: z.string().max(60).nullable().optional(), volumeDb: z.number().min(-60).max(0).optional(), fadeIn: z.number().min(0).max(10).optional(), fadeOut: z.number().min(0).max(10).optional(), mute: z.boolean().optional() }).strict().optional(),
+    sfx: z.object({ enabled: z.boolean().optional(), volumeDb: z.number().min(-60).max(0).optional(), fadeIn: z.number().min(0).max(10).optional(), fadeOut: z.number().min(0).max(10).optional(), mute: z.boolean().optional() }).strict().optional(),
+    transforms:z.array(z.object({sceneId:text(12),x:z.number().min(0).max(1),y:z.number().min(0).max(1),scale:z.number().min(0.5).max(1.5),opacity:z.number().min(0.2).max(1),keyframes:z.array(z.object({at:z.number().min(0).max(3600),x:z.number().min(0).max(1),y:z.number().min(0).max(1),scale:z.number().min(0.5).max(1.5),opacity:z.number().min(0.2).max(1),easing:z.enum(['linear','ease-in','ease-out','ease-in-out'])}).strict()).max(30)}).strict()).max(10).optional(),
+  }).strict().optional(),
   // Per-video voice engine: overrides Setup's voice. engine selects the synthesiser; the ElevenLabs
   // fields override Setup's voice ID and model for this video only. (Contract 1, Wave H.)
   voice: z.object({
     engine: z.enum(['elevenlabs', 'indicf5', 'kokoro', 'sapi', 'piper', 'openai']),
+    narrationAssetId: z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/).optional(),
     elevenlabsVoiceId: z.string().max(60).optional(),
     elevenlabsModel: z.string().max(60).optional(),
   }).optional(),
@@ -478,6 +503,20 @@ export function validatePackage(pkg) {
     for (const cid of s.claimIds) if (!claimIds.has(cid)) issues.push({ path: `scenes.${s.id}`, message: `references unknown claim ${cid}` });
   }
   if (p.scenes[0].role !== 'hook') issues.push({ path: 'scenes.0', message: 'the first scene must be the hook' });
+  const cues = p.editSettings?.captions?.cues ?? [];
+  if (cues.some((cue, i) => i && cue.start < cues[i - 1].end)) issues.push({path:'editSettings.captions.cues',message:'caption cues must be ordered without overlap'});
+  for (const [key,idKey] of [['takeExcludes','takeId'],['lineChoices','lineId']]) {
+    const ids = (p.takePlan?.[key] ?? []).map(x => x[idKey]);
+    if (new Set(ids).size !== ids.length) issues.push({path:`takePlan.${key}`,message:`duplicate ${idKey}`});
+  }
+  const knownLines = new Set((p.takePlan?.lines ?? []).map(l => l.id));
+  if ((p.takePlan?.lineChoices ?? []).some(c => !knownLines.has(c.lineId))) issues.push({path:'takePlan.lineChoices',message:'a line choice must belong to the current take plan'});
+  const transforms=p.editSettings?.transforms ?? [];
+  if (new Set(transforms.map(t=>t.sceneId)).size !== transforms.length) issues.push({path:'editSettings.transforms',message:'duplicate scene transform'});
+  for (const transform of transforms) {
+    if (p.scenes.find(s=>s.id===transform.sceneId)?.broll?.kind !== 'motion') issues.push({path:'editSettings.transforms',message:'only a motion card body may be transformed'});
+    if (transform.keyframes.some((k,i)=>i && k.at <= transform.keyframes[i-1].at)) issues.push({path:'editSettings.transforms',message:'keyframes must have unique, increasing scene-local times'});
+  }
   return issues.length ? { ok: false, issues } : { ok: true, value: p };
 }
 
@@ -488,7 +527,7 @@ export function renderFingerprintInput(pkg, renderSettings) {
     // Presenter and clip choices only enter the fingerprint when used, so existing full-screen
     // renders stay reusable.
     // Pop-ups come from `beats`, else from the stressed words of the delivery cue; layout per point.
-    scenes: pkg.scenes.map((s) => ({ id: s.id, narration: s.narration, visual: s.visual, ...(s.broll ? { broll: s.broll } : {}), ...(s.beats ? { beats: s.beats } : {}), ...(s.layout ? { layout: s.layout } : {}), ...(s.delivery?.cue ? { cue: s.delivery.cue } : {}) })),
+    scenes: pkg.scenes.map((s) => ({ id: s.id, narration: s.narration, visual: s.visual, ...(s.broll ? { broll: s.broll } : {}), ...(s.beats ? { beats: s.beats } : {}), ...(s.layout ? { layout: s.layout } : {}), ...(s.shot === 'cutaway' ? { shot:s.shot } : {}), ...(s.delivery?.cue ? { cue: s.delivery.cue } : {}) })),
     ...(pkg.presenter && pkg.presenter.mode !== 'none' ? { presenter: pkg.presenter } : {}),
     // A new cold-open choice changes the rendered pixels.
     ...(pkg.coldOpen !== undefined ? { coldOpen: pkg.coldOpen } : {}),
@@ -496,7 +535,8 @@ export function renderFingerprintInput(pkg, renderSettings) {
     disclosures: { illustrativeVisuals: pkg.disclosures.illustrativeVisuals, aiGeneratedVisuals: pkg.disclosures.aiGeneratedVisuals },
     sourcesShown: pkg.sources.map((s) => s.publisher),
     // Per-video voice engine changes the audio entirely: different engine = different render.
-    ...(pkg.voice ? { voice: { engine: pkg.voice.engine, ...(pkg.voice.elevenlabsVoiceId ? { elevenlabsVoiceId: pkg.voice.elevenlabsVoiceId } : {}), ...(pkg.voice.elevenlabsModel ? { elevenlabsModel: pkg.voice.elevenlabsModel } : {}) } } : {}),
+    ...(pkg.voice ? { voice: { engine: pkg.voice.engine, ...(pkg.voice.narrationAssetId ? {narrationAssetId:pkg.voice.narrationAssetId} : {}), ...(pkg.voice.elevenlabsVoiceId ? { elevenlabsVoiceId: pkg.voice.elevenlabsVoiceId } : {}), ...(pkg.voice.elevenlabsModel ? { elevenlabsModel: pkg.voice.elevenlabsModel } : {}) } } : {}),
+    ...(pkg.editSettings ? { editSettings: pkg.editSettings } : {}),
     renderSettings,
   };
 }

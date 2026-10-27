@@ -10,7 +10,7 @@
 //   - Contract 7 (H4): storyboard applies AI-video rules automatically when presenter.mode='none'.
 //
 // Immutable: every function returns new objects; nothing is mutated in place.
-import { addVersion, currentVersion, getItem } from './store.js';
+import { addVersion, currentVersion, getItem, latestRender } from './store.js';
 import { editablePackage } from './presenter-actions.js';
 import { withDisclosures } from './presenter.js';
 import { engineStatus } from '../media/voice-engines.js';
@@ -18,7 +18,7 @@ import { queueVoiceRun } from '../cloud/voice-runs.js';
 import { queueAiClips, aiClipChoices } from '../cloud/ai-clips.js';
 import { enqueue } from '../jobs/queue.js';
 import { AppError, invalid, notFound } from '../core/errors.js';
-import { nowIso } from '../core/util.js';
+import { nowIso, parseJson } from '../core/util.js';
 
 const VOICE_ENGINES_NEEDING_KAGGLE = new Set(['indicf5']);
 
@@ -59,7 +59,9 @@ export async function startFullAi(db, settings, secrets, contentId, { voiceEngin
       "SELECT id FROM voice_runs WHERE content_id = ? AND status IN ('queued','transliterating','uploading','running','downloading')",
       contentId,
     );
-    if (existingJob || activeVoiceRun) {
+    const activeClipRun = db.get("SELECT id FROM ai_clip_runs WHERE content_id = ? AND status IN ('queued','uploading','processing','running','importing')", contentId);
+    const activeRender = db.get("SELECT id FROM jobs WHERE type = 'content.render' AND status IN ('queued','running') AND json_extract(payload_json, '$.contentId') = ?", contentId);
+    if (existingJob || activeVoiceRun || activeClipRun || activeRender) {
       return { versionId: current.id };
     }
   }
@@ -162,25 +164,28 @@ export async function onStoryboardApproved(db, settings, secrets, contentId, log
     try {
       const choices = aiClipChoices(db, settings, contentId);
       const points = (choices.points ?? []).filter((p) => p.suggested && !p.blocked);
-      // Silently skip when there are no suggested points — nothing to make is expected.
       if (points.length > 0) {
         queueAiClips(db, settings, secrets, contentId, points.map((p) => ({ sceneId: p.sceneId, shot: p.shot ?? '' })), { engine: aiClipsEngine });
         return { queued: 'aiclips.dispatch' };
       }
+      const reason = 'AI clips selected, but the storyboard has no eligible illustrative shot. Choose a literal shot, import a clip, or explicitly choose no AI clips.';
+      db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', reason, contentId);
+      return { queued: null, waitingFor: 'visuals', error: reason };
     } catch (err) {
-      // A real error (quota, bad engine, code bug): log at warn level and set a visible state_reason.
-      // Then fall through to a plain render so the video still completes.
+      // Preserve the requested production route. A failed clip request is not permission to
+      // replace the promised visual with an ordinary card and claim the pipeline finished.
       const reason = (err?.message ?? String(err)).slice(0, 200);
-      log(`AI clips nahi bane: ${reason} — video bina AI clips ke render ho raha hai`, null, 'warn');
+      log(`AI clips need attention: ${reason}`, null, 'warn');
       db.run(
         'UPDATE content_items SET state_reason = ? WHERE id = ?',
-        `AI clips nahi bane: ${reason} — video bina AI clips ke render ho raha hai`,
+        `AI clips need attention: ${reason}. Choose how to continue in the storyboard.`,
         contentId,
       );
+      return { queued: null, waitingFor: 'visuals', error: reason };
     }
   }
 
-  // No AI clips (engine=null, no suggestable points, or error): plain render.
+  // The creator explicitly chose no AI clips.
   enqueue(db, {
     type: 'content.render',
     payload: { contentId, chain: true },
@@ -192,7 +197,8 @@ export async function onStoryboardApproved(db, settings, secrets, contentId, log
 
 /**
  * The six pipeline steps for the "Poori AI video" UI.
- * Each step has: id, label, status ('pending'|'running'|'done'|'failed'), error (string|null).
+ * "Done" means a technical step has output, never that a creator approved it.
+ * Waiting for a judgment, cancellation, and an unused optional step stay distinct.
  */
 export function fullAiStatus(db, settings, contentId) {
   const item = getItem(db, contentId);
@@ -202,18 +208,19 @@ export function fullAiStatus(db, settings, contentId) {
 
   // Helper: find latest job of a type for this content item.
   const latestJobOf = (type) => db.get(
-    "SELECT * FROM jobs WHERE type = ? AND json_extract(payload_json, '$.contentId') = ? ORDER BY created_at DESC LIMIT 1",
-    type, contentId,
+    "SELECT * FROM jobs WHERE type = ? AND json_extract(payload_json, '$.contentId') = ? AND created_at >= ? ORDER BY created_at DESC, rowid DESC LIMIT 1",
+    type, contentId, fa?.startedAt ?? version?.created_at ?? '',
   );
 
   const scriptDone = Boolean(version);
   const storyboardJob = latestJobOf('content.storyboard');
   const storyboardMade = Boolean(pkg?.storyboard?.madeAt);
   const storyboardApproved = Boolean(pkg?.storyboard?.approvedAt);
-  const aiClipsJob = db.get(
-    "SELECT * FROM jobs WHERE type IN ('aiclips.dispatch', 'aiclips.poll') AND json_extract(payload_json, '$.contentId') = ? ORDER BY created_at DESC LIMIT 1",
-    contentId,
+  const clipRun = db.get(
+    'SELECT * FROM ai_clip_runs WHERE content_id = ? AND created_at >= ? ORDER BY created_at DESC, rowid DESC LIMIT 1',
+    contentId, fa?.startedAt ?? version?.created_at ?? '',
   );
+  const render = version ? latestRender(db, version.id) : null;
   const renderJob = latestJobOf('content.render');
   const qcJob = latestJobOf('content.qc');
   // Note: voice.* job payloads carry runId (not contentId), so voice run status is read
@@ -222,7 +229,7 @@ export function fullAiStatus(db, settings, contentId) {
   // Voice run status from voice_runs table.
   let voiceRunStatus = null;
   if (fa?.voiceEngine === 'indicf5') {
-    const run = db.get('SELECT status FROM voice_runs WHERE content_id = ? ORDER BY created_at DESC LIMIT 1', contentId);
+    const run = db.get('SELECT status FROM voice_runs WHERE content_id = ? AND created_at >= ? ORDER BY created_at DESC, rowid DESC LIMIT 1', contentId, fa.startedAt);
     voiceRunStatus = run?.status ?? null;
   }
 
@@ -231,10 +238,13 @@ export function fullAiStatus(db, settings, contentId) {
     if (job.status === 'succeeded') return 'done';
     if (job.status === 'failed') return 'failed';
     if (job.status === 'running') return 'running';
+    if (job.status === 'cancelled') return 'cancelled';
+    if (job.status === 'paused') return 'needs-review';
+    if (job.status === 'queued') return 'queued';
     return 'pending';
   };
 
-  const jobError = (job) => (job?.status === 'failed' ? job.last_error ?? 'Job failed' : null);
+  const jobError = (job) => (['failed', 'paused'].includes(job?.status) ? job.last_error ?? 'Job needs attention' : null);
 
   // Voice step:
   let voiceStatus;
@@ -244,20 +254,22 @@ export function fullAiStatus(db, settings, contentId) {
   } else if (fa.voiceEngine === 'indicf5') {
     if (voiceRunStatus === 'done') voiceStatus = 'done';
     else if (voiceRunStatus === 'failed') { voiceStatus = 'failed'; voiceError = item.state_reason ?? 'Voice failed'; }
+    else if (voiceRunStatus === 'cancelled') voiceStatus = 'cancelled';
+    else if (voiceRunStatus === 'queued') voiceStatus = 'queued';
     else if (voiceRunStatus) voiceStatus = 'running';
     else voiceStatus = 'pending';
   } else {
     // ElevenLabs/Kokoro: voice is synthesised at render time, not a separate step.
-    voiceStatus = fa ? 'done' : 'pending';
+    voiceStatus = render ? 'done' : renderJob?.status === 'running' ? 'running' : renderJob?.status === 'queued' ? 'queued' : 'pending';
   }
 
   // Storyboard step: two sub-phases (made + approved).
   let storyboardStatus;
   let storyboardError = null;
   if (storyboardApproved) storyboardStatus = 'done';
-  else if (storyboardMade) storyboardStatus = 'running'; // waiting for his approval
+  else if (storyboardMade) storyboardStatus = 'needs-review';
   else if (storyboardJob?.status === 'failed') { storyboardStatus = 'failed'; storyboardError = jobError(storyboardJob); }
-  else if (storyboardJob?.status === 'running' || storyboardJob?.status === 'queued') storyboardStatus = 'running';
+  else if (storyboardJob?.status === 'running' || storyboardJob?.status === 'queued') storyboardStatus = storyboardJob.status;
   else storyboardStatus = 'pending';
 
   // AI clips step.
@@ -265,24 +277,36 @@ export function fullAiStatus(db, settings, contentId) {
   let aiClipsStatus;
   let aiClipsError = null;
   if (!aiClipsEngine) {
-    aiClipsStatus = 'done'; // not used — mark done so it does not block
+    aiClipsStatus = fa ? 'skipped' : 'pending';
   } else {
-    const s = jobStatus(aiClipsJob);
-    if (s === 'failed') { aiClipsStatus = 'failed'; aiClipsError = jobError(aiClipsJob); }
-    else aiClipsStatus = s;
+    const result = parseJson(clipRun?.result_json, {});
+    if (clipRun?.status === 'failed') { aiClipsStatus = 'failed'; aiClipsError = clipRun.error ?? 'AI clips failed'; }
+    else if (clipRun?.status === 'cancelled') aiClipsStatus = 'cancelled';
+    else if (clipRun?.status === 'done') {
+      const attached = result.attached ?? [];
+      aiClipsStatus = attached.length && !(result.failed?.length || result.skipped?.length) ? 'done' : 'needs-review';
+      if (aiClipsStatus === 'needs-review') aiClipsError = 'Some requested visuals were not attached. Review the clip run before rendering.';
+    } else if (clipRun?.status === 'queued') aiClipsStatus = 'queued';
+    else if (clipRun) aiClipsStatus = 'running';
+    else {
+      aiClipsStatus = storyboardApproved ? 'needs-review' : 'pending';
+      if (storyboardApproved) aiClipsError = item.state_reason ?? 'Choose or import the requested AI shots, or explicitly choose no AI clips.';
+    }
   }
 
   // Render step.
-  const renderStatus = jobStatus(renderJob);
+  const renderStatus = render ? 'done' : renderJob?.status === 'succeeded' ? 'pending' : jobStatus(renderJob);
   const renderError = jobError(renderJob);
 
   // Review step.
   let reviewStatus;
-  if (['review_required', 'approved', 'scheduled', 'uploading', 'published'].includes(item.state)) reviewStatus = 'done';
+  if (render && item.approved_version_id === version.id && ['approved', 'scheduled', 'uploading', 'published'].includes(item.state)) reviewStatus = 'done';
+  else if (render && ['review_required', 'rendered'].includes(item.state)) reviewStatus = 'needs-review';
   else if (qcJob?.status === 'running' || qcJob?.status === 'queued') reviewStatus = 'running';
   else reviewStatus = 'pending';
 
   return {
+    started: Boolean(fa),
     steps: [
       { id: 'script', label: 'Script likhna', status: scriptDone ? 'done' : 'pending', error: null },
       { id: 'voice', label: 'Awaaz banana', status: voiceStatus, error: voiceError },

@@ -26,10 +26,23 @@ function avatarChecks(pkg) {
   ];
 }
 
+// A faceless explainer still needs a human to judge the narration, visuals and payoff.
+// ASR matching and a completed render cannot stand in for these judgments.
+function narrationChecks(pkg, render) {
+  const cloned = Boolean(pkg?.disclosures?.aiTwin || pkg?.presenter?.clonedVoice || pkg?.voice?.engine === 'indicf5' || render?.tts_provider === 'indicf5');
+  return [
+    ...(cloned ? [{ id: 'creator.voice', group: 'Creator review', label: 'The cloned narration sounds like you', status: 'manual', detail: 'Listen to this exact render beside your voice reference. Confirm your accent, pronunciation, natural questions and pauses; reject a robotic or changed voice. Transcript agreement is only a diagnostic.', fix: 'Replace the failing narration lines and review the new render.' }] : []),
+    { id: 'creator.delivery', group: 'Creator review', label: 'Narration is natural and the explanation stays interesting', status: 'manual', detail: 'Watch the whole final video with sound. Listen for complete words, natural pauses, clear Hindi and English pronunciation, and a story that explains what happened before giving advice. A voice model finishing does not certify delivery.', fix: 'Rewrite the unclear lines or replace the weak voice takes, then review the new render.' },
+    { ...VISUALS, label: 'Visuals and captions explain the story at phone size', detail: 'Read every source, screen and caption at phone size. Confirm the visual shows what is being explained, captions match the heard words, and generated illustrations are labelled and never presented as real proof.' },
+    PAYOFF,
+  ];
+}
+
 export function creatorReviewChecks(pkg, render) {
   if (!render) return [];
   if (render.tts_provider === 'camera' || pkg?.presenter?.mode === 'camera') return cameraChecks();
   if (render.tts_provider === 'avatar' || pkg?.presenter?.mode === 'avatar') return avatarChecks(pkg);
+  if (pkg?.presenter?.mode === 'none' || pkg?.fullAi || ['indicf5', 'kokoro', 'elevenlabs', 'piper'].includes(render.tts_provider)) return narrationChecks(pkg, render);
   return [];
 }
 

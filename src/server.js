@@ -47,6 +47,14 @@ import { registerAiHealth } from './web/api-ai-health.js';
 import { registerAiCompare } from './web/api-ai-compare.js';
 import { registerVoiceRef } from './web/api-voice-ref.js';
 import { registerFullAi } from './web/api-full-ai.js';
+import { registerEditor } from './web/api-editor.js';
+import { registerEditorResources } from './web/api-editor-resources.js';
+import { registerVeo } from './web/api-veo.js';
+import { createVeoRuntime } from './cloud/veo/runtime.js';
+import { registerVoiceCandidates } from './web/api-voice-candidates.js';
+import { registerShotProject } from './web/api-shot-project.js';
+import { registerEditorMotion } from './web/api-editor-motion.js';
+import { registerEditorDelivery } from './web/api-editor-delivery.js';
 import { createPhoneAccess, createPhoneHost, createServeControl, phoneCookie } from './web/phone.js';
 import { createTelegramService } from './notify/telegram.js';
 import { randomToken, nowIso } from './core/util.js';
@@ -78,6 +86,8 @@ async function main() {
   const db = openDatabase(paths.db);
   recordRestore(db, restored, log);
   const settingsNow = () => getSettings(db);
+  // No account configuration/token callback is supplied until an authorized setup is implemented.
+  const veoRuntime = createVeoRuntime({db,getSettings:settingsNow});
   const secrets = createSecretStore({ dir: paths.secrets, log });
 
   seedSources(db, (m) => log.warn(m));
@@ -95,6 +105,7 @@ async function main() {
 
   // Recover anything interrupted by a crash, shutdown or sleep before taking new work.
   const recovered = recoverExpiredLeases(db, new Date(Date.now() + 10 * 60_000));
+  await veoRuntime.recover({queueJobs:recovered.needsReconciliation,poll:false});
   for (const job of recovered.needsReconciliation) {
     if (job.type === 'publish.post') {
       db.run("UPDATE posts SET state = 'needs_reconciliation', last_error = 'Interrupted mid-publish (app stopped)', updated_at = ? WHERE id = ? AND state = 'uploading'", nowIso(), job.payload.postId);
@@ -114,9 +125,9 @@ async function main() {
   const shareListener = createShareListener({ db, port: SHARE_PORT, host: HOST, mediaDir: paths.media, log, keepOpen: () => Boolean(quickTunnel?.active()) });
   quickTunnel = createQuickTunnel({ port: SHARE_PORT, host: HOST, listener: shareListener, log: log.child('tunnel') });
   quickTunnel.cleanupStale();
-  const handlers = createHandlers({ db, secrets, getSettings: settingsNow, quickTunnel });
+  const handlers = createHandlers({ db, secrets, getSettings: settingsNow, quickTunnel,veoRuntime });
   const worker = createWorker({ db, handlers, log: log.child('worker') });
-  const scheduler = createScheduler({ db, getSettings: settingsNow, log: log.child('scheduler'), liveJobs: () => worker.liveJobIds() });
+  const scheduler = createScheduler({ db, getSettings: settingsNow, log: log.child('scheduler'), liveJobs: () => worker.liveJobIds(),onRecovered:(jobs)=>veoRuntime.recover({queueJobs:jobs,poll:false}) });
   const telegram = createTelegramService({ db, secrets, getSettings: settingsNow, log: log.child('telegram') });
 
   const csrfToken = randomToken(32);
@@ -129,7 +140,7 @@ async function main() {
   let server;
   let shuttingDown = false;
   const ctx = {
-    db, secrets, getSettings: settingsNow, log, worker, scheduler, telegram, port: PORT, phoneHost, phoneAccess, serveControl, shareListener, quickTunnel,
+    db, secrets, getSettings: settingsNow, log, worker, scheduler, telegram, port: PORT, phoneHost, phoneAccess, serveControl, shareListener, quickTunnel,veoRuntime,
     shutdown: async (why) => {
       if (shuttingDown) return;
       shuttingDown = true;
@@ -172,6 +183,13 @@ async function main() {
   registerAiCompare(router, ctx);
   registerVoiceRef(router, ctx);
   registerFullAi(router, ctx);
+  registerEditor(router, ctx);
+  registerEditorResources(router, ctx);
+  registerVeo(router, ctx);
+  registerVoiceCandidates(router,ctx);
+  registerShotProject(router,ctx);
+  registerEditorMotion(router,ctx);
+  registerEditorDelivery(router,ctx);
   const sessionKey = newSessionKey(paths.data);
   // A test-take check cut short by a stop leaves its files in data/tmp.
   try {

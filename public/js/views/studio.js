@@ -15,6 +15,9 @@ import { screenPanel } from './screen-panel.js';
 import { openAiCompare, sceneAskField } from './ai-compare.js';
 import { mountHookCheck } from './studio-hookcheck.js';
 import { mountShotSheetButton } from './studio-shotsheet.js';
+import { mountEditRoom } from './studio-editroom.js';
+import { mountShots } from './studio-shots.js';
+import { mountDelivery } from './studio-delivery.js';
 
 const LOCKED_UI = new Set(['approved', 'scheduled', 'uploading', 'published']);
 // The side of a prayog a script was given (src/learning/experiments-live.js), in his words.
@@ -385,7 +388,7 @@ function drawTabs(box, d, jobs, refresh, prefetchedTakes = null) {
   };
   const tabsEl = box.querySelector('#detail-tabs');
   // AI Edit is first so it is visible before the user scrolls the tab row; QC second.
-  const names = [['aiedit', 'AI Edit'], ['fullai', 'Full AI'], ['qc', 'Checks'], ['script', 'Script'], ['hooks', 'Hooks'], ['metadata', 'Platforms'], ['cover', 'Cover'], ['sources', 'Sources'], ['history', 'History'], ['dm-offer', 'DM setup']];
+  const names = [['editroom', 'Edit room'], ['shots', 'Shots'], ['delivery','Formats & delivery'], ['aiedit', 'AI Edit'], ['fullai', 'Full AI'], ['qc', 'Checks'], ['script', 'Script'], ['hooks', 'Hooks'], ['metadata', 'Platforms'], ['cover', 'Cover'], ['sources', 'Sources'], ['history', 'History'], ['dm-offer', 'DM setup']];
   tabsEl.innerHTML = names.map(([k, l]) => `<button type="button" role="tab" id="detail-tab-${k}" aria-controls="detail-body" data-tab="${k}">${esc(l)}</button>`).join('');
   edgeFade(tabsEl);
   let cleanupTab = null;
@@ -406,6 +409,17 @@ function drawTabs(box, d, jobs, refresh, prefetchedTakes = null) {
     if (k === 'cover') {
       mountCovers(body, d, jobs, refresh, current)
         .catch((err) => { if (current()) mount(body, html`<div class="alert danger"><span>Covers could not be shown: ${err.message}</span></div>`); });
+    } else if(k==='delivery'){
+      mount(body,html`<div class="empty">Loading formats and delivery…</div>`);
+      mountDelivery(body,d,refresh,current).then(cleanup=>{if(current())cleanupTab=cleanup;else cleanup?.();}).catch(err=>{if(current())mount(body,html`<div class="alert danger">Delivery could not load: ${err.message}</div>`);});
+    } else if (k === 'shots') {
+      mount(body,html`<div class="empty">Loading saved shots…</div>`);
+      mountShots(body,d,refresh,current).then((cleanup)=>{if(current())cleanupTab=cleanup;else cleanup?.();})
+        .catch((err)=>{if(current())mount(body,html`<div class="alert danger">Shots could not load: ${err.message}</div>`);});
+    } else if (k === 'editroom') {
+      mount(body, html`<div class="empty">Loading saved edit draft…</div>`);
+      mountEditRoom(body, d, refresh, current).then((cleanup) => { if (current()) cleanupTab = cleanup; else cleanup?.(); })
+        .catch((err) => { if (current()) mount(body, html`<div class="alert danger">Editor could not load: ${err.message}</div>`); });
     } else if (k === 'aiedit') {
       const preload = preloadUsed ? null : prefetchedTakes;
       preloadUsed = true;

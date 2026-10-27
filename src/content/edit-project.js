@@ -1,0 +1,263 @@
+// Pure, validated editor commands. A gesture changes a draft only: no queue, disk or network work.
+import { z } from 'zod';
+import { decideLine } from './story-plan.js';
+import { packageSchema, validatePackage } from './package-schema.js';
+import { canonicalJson } from '../core/util.js';
+import { invalid, notFound } from '../core/errors.js';
+import { chooseStoryFromTranscripts } from '../edit/choose.js';
+import { tokensOf } from '../edit/tokens.js';
+import { clipSource, duplicatePoint, splitPoint } from './edit-timeline.js';
+
+const sid = z.string().min(1).max(60);
+const number = z.number().finite();
+const range = z.object({ from: number.min(0).max(36000), to: number.min(0).max(36000) }).strict().refine(r => r.to > r.from, 'An excluded range ends after it starts');
+const settings = packageSchema.shape.editSettings.unwrap().shape;
+const captions = settings.captions.unwrap().extend({ cues: settings.captions.unwrap().shape.cues.nullable() });
+const meaningful = (schema) => schema.refine(o => Object.keys(o).length > 1, 'Name a control to change');
+export const editorCommandSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('point.move'), sceneId: sid, toIndex: z.number().int().min(0).max(9) }).strict(),
+  z.object({ type: z.literal('point.remove'), sceneId: sid }).strict(),
+  z.object({ type: z.literal('point.split'), sceneId: sid, wordIndex: z.number().int().min(1).max(400) }).strict(),
+  z.object({ type: z.literal('point.duplicate'), sceneId: sid }).strict(),
+  z.object({ type: z.literal('scene.clip'), sceneId: sid, clipStart: number.min(0).max(3600), clipEnd: number.min(0).max(3600).optional() }).strict(),
+  z.object({ type: z.literal('line.decision'), lineId: sid, decision: z.enum(['drop', 'leave']).nullable() }).strict(),
+  z.object({ type: z.literal('take.switch'), sceneId: sid, takeId: sid, start: number.min(0), end: number.min(0) }).strict(),
+  z.object({ type: z.literal('line.take'), lineId: sid, takeId: sid, firstWord: z.number().int().min(0).max(12000), lastWord: z.number().int().min(0).max(12000) }).strict(),
+  z.object({ type: z.literal('take.exclude'), takeId: sid, ranges: z.array(range).max(100).optional(), firstWord: z.number().int().min(0).max(12000).optional(), lastWord: z.number().int().min(0).max(12000).optional() }).strict(),
+  z.object({ type: z.literal('pace.set'), speed: number.min(1).max(1.05) }).strict(),
+  meaningful(z.object({ type: z.literal('pauses.set'), face: number.min(0.6).max(1.4).optional(), broll: number.min(0.6).max(1.4).optional() }).strict()),
+  z.object({ type: z.literal('scene.layout'), sceneId: sid, layout: z.enum(['face', 'split', 'cutaway']) }).strict(),
+  z.object({ type: z.literal('style.set'), cardStyle: z.enum(['auto', 'blue', 'pink', 'neo']) }).strict(),
+  meaningful(captions.extend({ type: z.literal('captions.set') }).strict()),
+  z.object({type:z.literal('caption.position'),x:number.min(0).max(1),y:number.min(0).max(1),scale:number.min(0.5).max(1.5).optional()}).strict(),
+  z.object({type:z.literal('motion.control'),sceneId:sid,x:number.min(0).max(1).optional(),y:number.min(0).max(1).optional(),scale:number.min(0.5).max(1.5).optional(),opacity:number.min(0.2).max(1).optional(),keyframes:settings.transforms.unwrap().element.shape.keyframes.optional()}).strict().refine(o=>Object.keys(o).length>2,'Name a card control to change'),
+  meaningful(settings.music.unwrap().extend({ type: z.literal('music.set') }).strict()),
+  meaningful(settings.sfx.unwrap().extend({ type: z.literal('sfx.set') }).strict()),
+  z.object({ type: z.literal('preset.apply'), editSettings: packageSchema.shape.editSettings.unwrap(), cardStyle: z.enum(['auto', 'blue', 'pink', 'neo']).optional() }).strict(),
+  z.object({ type: z.literal('asset.relink'), assetId: sid, replacementAssetId: sid }).strict(),
+]);
+
+export const sameProject = (a, b) => canonicalJson(a) === canonicalJson(b);
+export function checkedPackage(pkg) {
+  const checked = validatePackage(pkg);
+  if (!checked.ok) throw invalid('This edit would make the project invalid', checked.issues);
+  return checked.value;
+}
+export function createEditProject(pkg) { const value=checkedPackage(structuredClone(pkg)); return {package:value,...(value.editNotes?.length?{notices:value.editNotes.map(n=>n.message)}:{})}; }
+export function parseEditorCommand(command) {
+  const parsed = editorCommandSchema.safeParse(command);
+  if (!parsed.success) throw invalid('The editor command is invalid', parsed.error.issues.map(i => ({ path: i.path.join('.'), message: i.message })));
+  return parsed.data;
+}
+
+function point(pkg, id) {
+  const i = pkg.scenes.findIndex(s => s.id === id);
+  if (i < 0) throw notFound('Point');
+  return { scene: pkg.scenes[i], index: i };
+}
+function plan(pkg) {
+  if (!pkg.takePlan) throw invalid('Choose the takes first before changing their lines or pace');
+  return pkg.takePlan;
+}
+function followScenes(pkg) {
+  const ids = new Set(pkg.scenes.map(s => s.id));
+  if (pkg.storyboard) {
+    pkg.storyboard.scenes = pkg.scenes.flatMap(s => pkg.storyboard.scenes.filter(x => x.sceneId === s.id));
+    pkg.storyboard.approvedAt = null;
+  }
+  if (pkg.coldOpen && !ids.has(pkg.coldOpen.sceneId)) pkg.coldOpen = null;
+  if (pkg.sourceCards) pkg.sourceCards = pkg.sourceCards.filter(c => ids.has(c.sceneId));
+  if(pkg.editSettings?.transforms)pkg.editSettings.transforms=pkg.editSettings.transforms.filter(t=>ids.has(t.sceneId));
+  if(pkg.editNotes)pkg.editNotes=pkg.editNotes.filter(n=>ids.has(n.sceneId));
+  if (!pkg.takePlan) return;
+  const p = pkg.takePlan;
+  p.points = pkg.scenes.flatMap(s => p.points.filter(x => x.sceneId === s.id));
+  if (p.lines) {
+    p.lines = pkg.scenes.flatMap(s => p.lines.filter(x => x.sceneId === s.id));
+    const lineIds = new Set(p.lines.map(l => l.id));
+    p.pieces = []; // The next join rebuilds neighbouring cuts from the selected source words.
+    if (p.leftOut) p.leftOut = p.leftOut.filter(l => lineIds.has(l.lineId));
+    if (p.lineChoices) p.lineChoices = p.lineChoices.filter(l => lineIds.has(l.lineId));
+  }
+}
+
+/** context.takeWords validates an exclusion against saved source words; context.takeLimit bounds typed ranges. */
+export function applyEditorCommand(project, input, context = {}) {
+  const command = parseEditorCommand(input);
+  const next = structuredClone(project);
+  const pkg = next.package;
+  switch (command.type) {
+    case 'point.move': {
+      if(pkg.editSettings?.captions?.cues?.length)throw invalid('Reset custom caption timings before changing the point order');
+      const { index } = point(pkg, command.sceneId);
+      if (command.toIndex >= pkg.scenes.length) throw invalid('Move the point inside this project');
+      if (index === command.toIndex) break;
+      if (index === 0 || command.toIndex === 0) throw invalid('The hook stays first');
+      if (pkg.scenes.at(-1).role === 'cta' && (index === pkg.scenes.length - 1 || command.toIndex === pkg.scenes.length - 1)) throw invalid('The call to action stays last');
+      const [scene] = pkg.scenes.splice(index, 1);
+      pkg.scenes.splice(command.toIndex, 0, scene);
+      followScenes(pkg);
+      break;
+    }
+    case 'point.remove': {
+      if(pkg.editSettings?.captions?.cues?.length)throw invalid('Reset custom caption timings before removing a point');
+      const { index } = point(pkg, command.sceneId);
+      if (index === 0) throw invalid('The hook stays first');
+      if (pkg.scenes.length <= 3) throw invalid('A project keeps at least three points');
+      pkg.scenes.splice(index, 1);
+      const used = new Set(pkg.scenes.flatMap(s => s.claimIds));
+      pkg.claims = pkg.claims.filter(c => used.has(c.id));
+      followScenes(pkg);
+      break;
+    }
+    case 'point.split': splitPoint(pkg,command.sceneId,command.wordIndex,context); break;
+    case 'point.duplicate': duplicatePoint(pkg,command.sceneId); break;
+    case 'scene.clip': {
+      const {assetId,target}=clipSource(pkg,command.sceneId);
+      if(context.verifiedClip !== assetId || !(context.clipLimit>0))throw invalid('Measure this source clip before setting its in/out points');
+      const end=command.clipEnd ?? context.clipLimit;
+      if(command.clipStart>=end || end>context.clipLimit+0.001)throw invalid('The clip in/out points must be inside its measured duration');
+      target.clipStart=command.clipStart;
+      if(command.clipEnd===undefined)delete target.clipEnd;
+      else target.clipEnd=command.clipEnd;
+      if(pkg.storyboard)pkg.storyboard.approvedAt=null;
+      break;
+    }
+    case 'line.decision': pkg.takePlan = decideLine(plan(pkg), command.lineId, command.decision); break;
+    case 'take.switch': {
+      const p = plan(pkg);
+      const target = p.points.find(x => x.sceneId === command.sceneId);
+      if (!target) throw notFound('Take point');
+      const choices = [{ takeId: target.takeId, start: target.start, end: target.end, score: target.score, added: [...target.added, ...target.drop], ...(target.said ? { said: target.said } : {}) }, ...target.alternatives];
+      const chosen = choices.find(c => c.takeId === command.takeId && Math.abs(c.start - command.start) < 0.001 && Math.abs(c.end - command.end) < 0.001);
+      if (!chosen || chosen.end <= chosen.start) throw invalid('Choose one of this point\'s measured takes');
+      if (p.engine === 'lines') throw invalid('This project chooses takes line by line; use a measured line candidate instead of a whole-point switch');
+      const { said: _old, ...rest } = target;
+      const replacement = { ...rest, takeId: chosen.takeId, start: chosen.start, end: chosen.end, score: chosen.score, why: 'Chosen in the editor', added: chosen.added, drop: [], alternatives: choices.filter(c => c !== chosen), ...(chosen.said ? { said: chosen.said } : {}) };
+      p.points = p.points.map(x => x === target ? replacement : x);
+      break;
+    }
+    case 'line.take': {
+      const p = plan(pkg);
+      if (p.engine !== 'lines') throw invalid('This project uses point-level take choices');
+      const target = p.lines?.find(l => l.id === command.lineId);
+      if (!target) throw notFound('Line');
+      const words = context.takeWords;
+      if (!Array.isArray(words) || command.lastWord < command.firstWord || !words[command.firstWord] || !words[command.lastWord]) throw invalid('Choose a measured range of source words for this line');
+      const selected = words.slice(command.firstWord, command.lastWord + 1);
+      if (selected.some(w => w.est)) throw invalid('A line choice needs measured words, not estimated timing');
+      const candidate = chooseStoryFromTranscripts([{...target,tokens:tokensOf(target.text)}],[{id:command.takeId,words:selected}],tokensOf).lines[0];
+      if (candidate?.status !== 'kept' || !(candidate.end > candidate.start)) throw invalid('These source words do not contain this line; choose its complete telling');
+      p.lineChoices = [...(p.lineChoices ?? []).filter(c => c.lineId !== target.id),{lineId:target.id,takeId:command.takeId,start:candidate.start,end:candidate.end}];
+      p.lines = p.lines.map(l => l.id === target.id ? {...l,takeId:command.takeId,start:candidate.start,end:candidate.end,coverage:candidate.coverage,why:'Chosen in the editor',...(l.status === 'missing' ? {status:'kept'} : {})} : l);
+      p.pieces = [];
+      const first = p.lines.find(l => l.sceneId === target.sceneId && l.status === 'kept');
+      if (first) p.points = p.points.map(pt => pt.sceneId === target.sceneId ? {...pt,takeId:first.takeId,start:first.start,end:first.end} : pt);
+      break;
+    }
+    case 'take.exclude': {
+      const p = plan(pkg);
+      if(p.engine !== 'lines')throw invalid('Plan the takes line by line before excluding source words; point-based joins cannot apply word exclusions');
+      let ranges = command.ranges;
+      if (ranges !== undefined && (command.firstWord !== undefined || command.lastWord !== undefined)) throw invalid('Choose word indices or typed ranges, not both');
+      if (ranges === undefined) {
+        const words = context.takeWords;
+        if (!Array.isArray(words) || command.firstWord === undefined || command.lastWord === undefined || command.lastWord < command.firstWord || !words[command.firstWord] || !words[command.lastWord]) throw invalid('Choose a complete range of measured source words');
+        const prior = p.takeExcludes?.find(x => x.takeId === command.takeId)?.ranges ?? [];
+        ranges = [...prior, { from: words[command.firstWord].start, to: words[command.lastWord].end }];
+      }
+      if (ranges.length > 100 || ranges.some(r => !(r.to > r.from) || r.to > (context.takeLimit ?? 0) + 0.001)) throw invalid('An excluded range must be inside the measured take');
+      const sorted = ranges.map(r => ({ ...r })).sort((a,b) => a.from - b.from);
+      const merged = [];
+      for (const r of sorted) {
+        const last = merged.at(-1);
+        if (last && r.from <= last.to) last.to = Math.max(last.to, r.to);
+        else merged.push(r);
+      }
+      p.takeExcludes = [...(p.takeExcludes ?? []).filter(x => x.takeId !== command.takeId), { takeId: command.takeId, ranges: merged }];
+      break;
+    }
+    case 'pace.set': plan(pkg).speed = command.speed; break;
+    case 'pauses.set': {
+      const p = plan(pkg);
+      p.pauseScales = { ...p.pauseScales, ...(command.face !== undefined ? { face: command.face } : {}), ...(command.broll !== undefined ? { broll: command.broll } : {}) };
+      break;
+    }
+    case 'scene.layout': {
+      const { scene, index } = point(pkg, command.sceneId);
+      if (index === 0 && command.layout !== 'face') throw invalid('The opening keeps your face clear');
+      if (command.layout !== 'face' && !scene.broll && scene.visual.type !== 'media') throw invalid('Choose the point\'s clip, screen or motion card first');
+      scene.layout = command.layout === 'split' ? 'split' : 'face';
+      scene.shot = command.layout === 'cutaway' ? 'cutaway' : 'face';
+      if (pkg.storyboard) pkg.storyboard.approvedAt = null;
+      break;
+    }
+    case 'style.set': pkg.cardStyle = command.cardStyle; break;
+    case 'captions.set': {
+      const { type: _type, cues, ...patch } = command;
+      pkg.editSettings ??= {};
+      const previous = pkg.editSettings.captions ?? {};
+      const value = { ...previous, ...patch };
+      if (cues === null) delete value.cues;
+      else if (cues !== undefined) value.cues = cues;
+      const ordered = value.cues ?? [];
+      if (ordered.some((c,i) => i > 0 && c.start < ordered[i - 1].end)) throw invalid('Caption cues must be ordered without overlap');
+      pkg.editSettings.captions = value;
+      break;
+    }
+    case 'caption.position': {
+      pkg.editSettings ??={};
+      pkg.editSettings.captions ??={};
+      pkg.editSettings.captions.position={x:command.x,y:command.y,scale:command.scale ?? pkg.editSettings.captions.position?.scale ?? 1};
+      break;
+    }
+    case 'motion.control': {
+      const {scene}=point(pkg,command.sceneId);
+      if(scene.broll?.kind!=='motion')throw invalid('Only a motion card body can move; the presenter, evidence and watermarks stay protected');
+      pkg.editSettings ??={};
+      const controls=pkg.editSettings.transforms ?? [];
+      const previous=controls.find(c=>c.sceneId===command.sceneId) ?? {sceneId:command.sceneId,x:0.5,y:0.5,scale:1,opacity:1,keyframes:[]};
+      const {type:_type,...patch}=command;
+      pkg.editSettings.transforms=[...controls.filter(c=>c.sceneId!==command.sceneId),{...previous,...patch}];
+      if(pkg.storyboard)pkg.storyboard.approvedAt=null;
+      break;
+    }
+    case 'music.set': {
+      const { type: _type, ...patch } = command;
+      pkg.editSettings ??= {};
+      pkg.editSettings.music = { ...pkg.editSettings.music, ...patch, ...(Object.hasOwn(patch, 'assetId') && patch.enabled === undefined ? { enabled: Boolean(patch.assetId) } : {}) };
+      break;
+    }
+    case 'sfx.set': {
+      const { type: _type, ...patch } = command;
+      pkg.editSettings ??= {};
+      pkg.editSettings.sfx = { ...pkg.editSettings.sfx, ...patch };
+      break;
+    }
+    case 'preset.apply': {
+      if (command.editSettings.captions?.cues !== undefined) throw invalid('A reusable preset does not include this video\'s caption timings');
+      if(command.editSettings.transforms !== undefined)throw invalid('A reusable preset does not include this video\'s scene transforms');
+      pkg.editSettings = {...pkg.editSettings,...Object.fromEntries(['captions','music','sfx'].filter(k => pkg.editSettings?.[k] || command.editSettings[k]).map(k => [k,{...pkg.editSettings?.[k],...command.editSettings[k]}]))};
+      if (command.cardStyle !== undefined) pkg.cardStyle = command.cardStyle;
+      break;
+    }
+    case 'asset.relink': {
+      if (context.verifiedReplacement !== command.replacementAssetId) throw invalid('Verify the replacement media before relinking it');
+      let replaced = 0;
+      const replace = value => {
+        if (!value || typeof value !== 'object') return;
+        for (const [key,child] of Object.entries(value)) {
+          if (['assetId','takeId','narrationAssetId'].includes(key) && child === command.assetId) { value[key] = command.replacementAssetId; replaced += 1; }
+          else if (child && typeof child === 'object') replace(child);
+        }
+      };
+      replace(pkg);
+      if (!replaced) throw invalid('This project does not use that missing asset');
+      break;
+    }
+  }
+  next.package = checkedPackage(pkg);
+  if(next.package.editNotes?.length)next.notices=next.package.editNotes.map(n=>n.message);
+  else delete next.notices;
+  return { project: next, command };
+}

@@ -6,7 +6,7 @@
 // that could pass for real.
 import { presenterMode } from './presenter.js';
 
-export const VEO_SETTINGS = 'Veo 3.1 (Fast for everyday shots, Quality for the opening), the aspect the prompt names (16:9 for the half under your face, 9:16 for full screen), 8 seconds, 1080p';
+export const VEO_SETTINGS = 'Choose an available Veo model and check its current credits in Flow before generating. Use the aspect the prompt names (16:9 for the clip half, 9:16 for full screen); this prompt describes an 8-second shot. Keep the opening and real demonstrations on your own footage or screen';
 
 // Where the clip plays decides its shape. The clip half under your face is wider than tall, so a
 // landscape clip fills most of it. AI clips are shown whole there (never cropped, so the Veo

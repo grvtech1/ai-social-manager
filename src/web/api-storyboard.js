@@ -114,25 +114,16 @@ export function registerStoryboard(router, ctx) {
           "SELECT id FROM jobs WHERE type IN ('content.render','aiclips.dispatch','aiclips.poll') AND json_extract(payload_json, '$.contentId') = ? AND status IN ('queued','running')",
           id,
         );
-        if (!hasQueued) await onStoryboardApproved(db, getSettings(), secrets, id);
-        return ok(res, result);
+        const dispatched = !hasQueued ? await onStoryboardApproved(db, getSettings(), secrets, id) : {};
+        return ok(res, { ...result,...dispatched });
       }
 
       try {
-        await onStoryboardApproved(db, getSettings(), secrets, id);
+        const dispatched = await onStoryboardApproved(db, getSettings(), secrets, id);
+        return ok(res, { ...result,...dispatched });
       } catch (err) {
-        // onStoryboardApproved threw after approveStoryboard already saved the approval.
-        // Queue a plain render as fallback so the video still completes on a retry.
-        const version = currentVersion(db, id);
-        enqueue(db, {
-          type: 'content.render',
-          payload: { contentId: id, chain: true },
-          idempotencyKey: `render:${version?.id ?? id}`,
-          maxAttempts: 2,
-        });
-        return ok(res, { ...result, message: `AI clips shuru nahi ho paye: ${err?.message?.slice(0, 100) ?? 'error'} — plain render queue ho gaya` });
+        return ok(res, { ...result,queued:null,waitingFor:'visuals',message:`AI clips could not start: ${String(err?.message ?? 'unknown error').slice(0,150)}. Select replacement visuals or retry.` });
       }
-      return ok(res, result);
     }
     return ok(res, approveStoryboard(db, getSettings(), id));
   });

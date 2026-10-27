@@ -2,8 +2,8 @@
 // per-word Devanagari font switch, key-word accent italic serif, and a grey "next word" preview.
 // Contract: buildKineticAss(cues, opts) → { ass, issues }  — same shape as buildAss().
 import { W, H } from '../media/slides.js';
-import { hasDevanagari, measureSerif } from '../media/fonts.js';
-import { assTime, assColour, assEscape, CAPTION_OUTLINE, CAPTION_SHADOW, CAPTION_SPACING } from '../media/captions.js';
+import { hasDevanagari, measure, measureSerif } from '../media/fonts.js';
+import { assTime, assColour, assEscape, buildAss, captionFontSize, captionLineWidth, captionPlacement, captionPositionTag, CAPTION_OUTLINE, CAPTION_SHADOW, CAPTION_SPACING } from '../media/captions.js';
 import { cardStyleId, cardStyle } from '../media/card-style.js';
 
 // Words shorter than this (display window, start → next-word-start) merge into the next event.
@@ -90,7 +90,6 @@ export function lightenForContrast(hex) {
 const splitWords = (t) => String(t ?? '').split(/\s+/).filter(Boolean);
 const keyNorm = (t) => String(t).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 const isNumber = (t) => /\p{N}/u.test(t);
-const lineRoom = (w) => w * 0.97;
 
 /**
  * Resolve the accent colour for a kinetic render, then apply the contrast guard.
@@ -116,20 +115,20 @@ export function resolveAccent(accent, settings, pkg = null) {
  */
 function flattenWords(cues) {
   const out = [];
-  for (const cue of cues) {
+  for (const [cueIndex, cue] of cues.entries()) {
     const ws = splitWords(cue.text);
     if (!ws.length) continue;
     if (cue.wordTimes && cue.wordTimes.length === ws.length) {
       for (let i = 0; i < ws.length; i++) {
         const start = cue.wordTimes[i].start;
         const end = i + 1 < ws.length ? cue.wordTimes[i + 1].start : cue.end;
-        out.push({ text: ws[i], start, end });
+        out.push({ text: ws[i], start, end, cueIndex, marginV: cue.marginV, faceBottom: cue.faceBottom });
       }
     } else {
       // Estimated: divide cue time evenly over words
       const step = (cue.end - cue.start) / ws.length;
       for (let i = 0; i < ws.length; i++) {
-        out.push({ text: ws[i], start: cue.start + i * step, end: cue.start + (i + 1) * step });
+        out.push({ text: ws[i], start: cue.start + i * step, end: cue.start + (i + 1) * step, cueIndex, marginV: cue.marginV, faceBottom: cue.faceBottom });
       }
     }
   }
@@ -148,10 +147,16 @@ function mergeShortWords(words, minDur = MIN_WORD_DISPLAY_S) {
   let current = null;
 
   for (const w of words) {
+    // Never carry a word over a scene cut or across a long silent gap. A split scene and a
+    // face scene have different bands, and each keeps the timing of what was actually heard.
+    if (current && (current.cueIndex !== w.cueIndex || w.start - current.end > 0.1)) {
+      result.push(current);
+      current = null;
+    }
     if (!current) {
-      current = { text: w.text, start: w.start, end: w.end };
+      current = { ...w };
     } else {
-      current = { text: `${current.text} ${w.text}`, start: current.start, end: w.end };
+      current = { ...current, text: `${current.text} ${w.text}`, end: w.end };
     }
     if (current.end - current.start >= minDur) {
       result.push(current);
@@ -161,7 +166,7 @@ function mergeShortWords(words, minDur = MIN_WORD_DISPLAY_S) {
 
   // Flush the last group — if still short, merge into the previous event
   if (current) {
-    if (result.length) {
+    if (result.length && result.at(-1).cueIndex === current.cueIndex && current.start - result.at(-1).end <= 0.1) {
       const prev = result.at(-1);
       result[result.length - 1] = { ...prev, text: `${prev.text} ${current.text}`, end: current.end };
     } else {
@@ -224,6 +229,12 @@ export function buildKineticAss(cues, { settings, frame, keyTerms = null, accent
   const marginL = settings.production.safeArea.left;
   const marginR = settings.production.safeArea.right;
   const issues = [];
+  // A creator-authored line break requests a readable block. Keep that layout (and its
+  // word highlight) instead of flattening it into kinetic single-word events. The separate
+  // style preserves its chosen font size alongside the larger automatic kinetic words.
+  const explicitLines = cues.filter(cue => /[\r\n]/.test(cue.text));
+  const manual = explicitLines.length ? buildAss(explicitLines, { settings, frame, keyTerms }) : null;
+  if (manual) issues.push(...manual.issues);
 
   // Resolve and guard accent colour
   const accentHex = accent != null ? lightenForContrast(accent) : resolveAccent(kin.accent ?? 'cardStyle', settings);
@@ -236,7 +247,7 @@ export function buildKineticAss(cues, { settings, frame, keyTerms = null, accent
   };
 
   // Flatten all words from all cues, then merge short display windows
-  const rawWords = flattenWords(cues);
+  const rawWords = flattenWords(cues.filter(cue => !/[\r\n]/.test(cue.text)));
   const events = mergeShortWords(rawWords);
 
   // Caption style header — same font logic as buildAss (whole-file Noto when all Devanagari)
@@ -245,26 +256,26 @@ export function buildKineticAss(cues, { settings, frame, keyTerms = null, accent
   const bold = anyDeva ? -1 : 0;
   const textColour = assColour(cap.colors?.text ?? '#FFFFFF');
   const activeColour = assColour(cap.colors?.active ?? '#FFD23F');
-  const fontSize = cap.fontSize ?? 76;
-  const maxWidth = lineRoom(frame.w);
+  // One/two-word captions have room to read larger than a multi-word chunk. Their final
+  // event is still fitted to the safe width and the measured face band below.
+  const fontSize = captionFontSize(settings, 1.2);
+  const maxWidth = captionLineWidth(settings, frame);
 
   const dialogueLines = events.map((w, idx) => {
-    const nextWord = events[idx + 1] ?? null;
+    const next = events[idx + 1] ?? null;
+    const nextWord = next?.cueIndex === w.cueIndex ? next : null;
     const firstToken = splitWords(w.text)[0] ?? w.text;
     const keyWord = isKeyFn(firstToken);
     const devaWord = hasDevanagari(firstToken);
     const endScale = keyWord && !devaWord ? endScaleKey : endScaleNorm;
 
-    // Width overflow check for key words at their scaled size (Instrument Serif metrics)
-    if (keyWord && !devaWord) {
-      const effectiveSize = fontSize * serifScale;
-      const wordWidth = measureSerif(w.text, effectiveSize);
-      if (wordWidth > maxWidth) {
-        issues.push({ text: w.text, reason: `key word width ${Math.round(wordWidth)} px exceeds safe area ${Math.round(maxWidth)} px at serifScale ${serifScale}` });
-      }
-    }
-
-    const text = wordEventText(w.text, nextWord?.text ?? null, {
+    const preview = variant === 'phrase' && kin.previewNext !== false ? nextWord?.text ?? null : null;
+    const widthAtSize = size => (keyWord && !devaWord ? measureSerif(w.text, size * serifScale) : measure(w.text, size, 800)) + (preview ? measure(` ${preview}`, size, 800) : 0) + Math.max(0, w.text.length + (preview?.length ?? -1)) * CAPTION_SPACING;
+    const requestedWidth = widthAtSize(fontSize);
+    const fittedSize = Math.min(fontSize, Math.floor(fontSize * maxWidth / Math.max(1, requestedWidth)));
+    if (fittedSize < Math.min(48, fontSize)) issues.push({ text: w.text, reason: 'kinetic phrase width cannot fit the safe area at a readable size; use a shorter caption chunk' });
+    const placement = captionPlacement(w, { settings, frame, fontSize: Math.max(1, fittedSize), scale: keyWord && !devaWord ? serifScale : 1, widthAtSize });
+    const text = wordEventText(w.text, preview, {
       isKey: keyWord,
       isDeva: devaWord,
       accentBgr,
@@ -272,7 +283,10 @@ export function buildKineticAss(cues, { settings, frame, keyTerms = null, accent
       variant,
       endScale,
     });
-    return `Dialogue: 0,${assTime(w.start)},${assTime(w.end)},Caption,,0,0,${marginV},,${text}`;
+    // The reset inside wordEventText also resets size before a grey preview. Apply the fitted
+    // size again to that preview, so a long phrase cannot escape its measured width.
+    const sized = `${captionPositionTag(placement)}{\\fs${placement.fontSize}}${text}`.replace(/\{\\r\}/g, `{\\r\\fs${placement.fontSize}}`);
+    return `Dialogue: 0,${assTime(w.start)},${assTime(w.end)},Caption,,0,0,${placement.marginV},,${sized}`;
   });
 
   const ass = [
@@ -286,10 +300,12 @@ export function buildKineticAss(cues, { settings, frame, keyTerms = null, accent
     '[V4+ Styles]',
     'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
     `Style: Caption,${fontName},${fontSize},${textColour},${activeColour},&H00000000,&H64000000,${bold},0,0,0,100,100,${CAPTION_SPACING},0,1,${CAPTION_OUTLINE},${CAPTION_SHADOW},2,${marginL},${marginR},${marginV},1`,
+    ...(manual ? manual.ass.split('\n').filter(line => line.startsWith('Style: Caption,')).map(line => line.replace('Style: Caption,', 'Style: CaptionManual,')) : []),
     '',
     '[Events]',
     'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
     ...dialogueLines,
+    ...(manual ? manual.ass.split('\n').filter(line => line.startsWith('Dialogue:')).map(line => line.replace(',Caption,', ',CaptionManual,')) : []),
     '',
   ].join('\n');
 

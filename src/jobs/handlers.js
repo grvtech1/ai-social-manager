@@ -48,6 +48,8 @@ import { chatChange } from '../content/edit-chat.js';
 import { autoPickStock } from '../media/stock.js';
 import { coverJob } from '../media/cover-choice.js';
 import { makePreview } from '../content/preview-job.js';
+import { renderEditorRange } from '../content/editor-preview.js';
+import { renderEditorDelivery } from '../content/editor-delivery.js';
 import { autoDraftImagePosts, makeImagePost, publishImagePostFacebook, publishImagePostInstagram } from '../imageposts/jobs.js';
 import { AppError } from '../core/errors.js';
 import { analyzeScreenRecording, ensureScreenAnalysis, queueScreenRerender } from '../media/screen-analyze.js';
@@ -192,8 +194,9 @@ export async function maybeAutoApprove({ db, settings, contentId, log }) {
 }
 
 // quickTunnel: the temporary public link Instagram fetches carousel pictures and chosen covers through (src/publishing/quick-tunnel.js).
-export function createHandlers({ db, secrets, getSettings, quickTunnel = null }) {
+export function createHandlers({ db, secrets, getSettings, quickTunnel = null,veoRuntime = null }) {
   return {
+    ...(veoRuntime?.handlers??{}),
     noop: (p) => p,
     'research.run': (p, ctx) => runResearch({ db, secrets, settings: getSettings(), log: ctx.log }),
     'research.youtube': (p, ctx) => youtubeDaily({ db, secrets, settings: getSettings(), log: ctx.log }),
@@ -293,7 +296,7 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null })
       if (afterResult.waitingForHim) insertAiEditWaitingReport(db, contentId, planned.undecided || planned.missing?.length || 0);
       return { ...planned, ...afterResult };
     },
-    'takes.join': ({ contentId, auto = false, chain = false }, ctx) => {
+    'takes.join': ({ contentId, auto = false, chain = false, editorVersionId = null }, ctx) => {
       clearAiEditWaitingReport(db, contentId);
       if (auto && !routesThroughAiEdit(getSettings(), secrets)) return { renderedAsRecorded: Boolean(renderAsRecorded(db, contentId, SWITCHED_OFF, ctx.log)) };
       if (chain && !routesThroughAiEdit(getSettings(), secrets)) {
@@ -303,7 +306,7 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null })
       // chain: no renderAsRecorded fallback on error; the video says why it stopped instead.
       return asRecordedOnError(db, contentId, auto, 'joining the lines failed', ctx.log, async () => {
         try {
-          return await joinPlannedTakes({ db, settings: getSettings(), contentId, log: ctx.log });
+          return await joinPlannedTakes({ db, settings: getSettings(), contentId, editorVersionId, log: ctx.log });
         } catch (err) {
           if (chain) db.run('UPDATE content_items SET state_reason = ? WHERE id = ?', `AI Edit could not join the takes: ${String(err?.message ?? err).slice(0, 200)} (Studio → AI Edit → Join to try again)`, contentId);
           throw err;
@@ -338,6 +341,8 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null })
 
     // A quick look at the video (540×960, fast), always on this PC; never approved or published.
     'content.preview': ({ contentId }, ctx) => makePreview({ db, secrets, settings: getSettings(), contentId, jobId: ctx.job.id, log: ctx.log }),
+    'editor.range': (payload) => renderEditorRange({db,...payload}),
+    'editor.delivery': (payload) => renderEditorDelivery({db,...payload}),
     'content.render': async ({ contentId, force = false, chain = true, local = false }, ctx) => {
       const settings = getSettings();
       // Cloud rendering (Setup): the render joins the next Kaggle batch; QC starts when it comes back.

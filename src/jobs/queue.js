@@ -4,7 +4,7 @@ import { newId, nowIso, parseJson } from '../core/util.js';
 import { notFound, conflict } from '../core/errors.js';
 
 /** Job types whose side effects are external and must never be blindly retried after a crash. */
-export const NON_IDEMPOTENT = new Set(['publish.post', 'community.send_reply', 'imagepost.publish']);
+export const NON_IDEMPOTENT = new Set(['publish.post', 'community.send_reply', 'imagepost.publish', 'imagepost.publish_facebook','veo.submit']);
 
 const BACKOFF_BASE_MS = 30_000;
 const BACKOFF_CAP_MS = 60 * 60_000;
@@ -87,7 +87,9 @@ export function fail(db, jobId, error, { retryable = false, paused = false } = {
       addEvent(db, jobId, 'warn', `paused: ${message}${hint}`);
       return getJob(db, jobId);
     }
-    if (retryable && job.attempts < job.max_attempts) {
+    // A timeout/network error does not prove that an external side effect failed. These
+    // jobs must use their platform-specific reconciliation path, even if attempts remain.
+    if (retryable && !NON_IDEMPOTENT.has(job.type) && job.attempts < job.max_attempts) {
       // Never earlier than the provider asked (Retry-After on a rate limit).
       const waitMs = Math.max(backoffMs(job.attempts), (Number(error?.details?.retryAfterSec) || 0) * 1000);
       const runAfter = new Date(now.getTime() + waitMs).toISOString();
@@ -137,6 +139,10 @@ export function recoverExpiredLeases(db, now = new Date(), { exclude = [] } = {}
         now.toISOString(), now.toISOString(), job.id
       );
       addEvent(db, job.id, 'warn', 'interrupted (lease expired) — sent to reconciliation, not retried');
+      if (job.type === 'imagepost.publish_facebook') {
+        const payload = parseJson(job.payload_json, {});
+        db.run('UPDATE image_posts SET last_error = ?, updated_at = ? WHERE id = ?', 'Facebook publishing was interrupted; inspect the remote post before resuming. Jobs will not replay it automatically.', now.toISOString(), payload.postId ?? null);
+      }
       needsReconciliation.push(decode(job));
     } else {
       db.run("UPDATE jobs SET status = 'queued', run_after = ?, lease_owner = NULL, lease_expires_at = NULL, updated_at = ? WHERE id = ?", now.toISOString(), now.toISOString(), job.id);
@@ -149,6 +155,7 @@ export function recoverExpiredLeases(db, now = new Date(), { exclude = [] } = {}
 export function cancelJob(db, jobId) {
   const job = db.get('SELECT * FROM jobs WHERE id = ?', jobId);
   if (!job) throw notFound('Job');
+  if(job.type.startsWith('veo.'))throw conflict('Stop Veo work from the video’s Veo controls so the remote operation and cost reservation stay accounted for');
   if (job.type.startsWith('voice.')) {   // cancelling the job alone would leave the run's Kaggle files uncleaned
     throw conflict('A voice run is stopped from Studio → Poori AI video → Stop, so its Kaggle files get cleaned up');
   }

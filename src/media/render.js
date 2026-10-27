@@ -4,7 +4,7 @@ import path from 'node:path';
 import { paths } from '../config.js';
 import { assertDiskSpace } from '../ops/prune.js';
 import { canonicalJson, newId, nowIso, parseJson, sha256, sha256File } from '../core/util.js';
-import { conflict, MissingRequirementError } from '../core/errors.js';
+import { conflict, invalid, MissingRequirementError } from '../core/errors.js';
 import { currentVersion, getItem } from '../content/store.js';
 import { transition } from '../content/states.js';
 import { renderFingerprintInput } from '../content/package-schema.js';
@@ -21,6 +21,9 @@ import { studioClip, studioMatteOf, studioPlacement, studioStats, STUDIO_PIPELIN
 import { activeArea, cropToArea } from './active-area.js';
 import { BEAT_FPS, beatFrames, depthTitle, placeBeats, sceneBeats } from './beats.js';
 import { silhouette } from './silhouette.js';
+import { withEditSettings, editedCaptionCues, audioFades } from './edit-settings.js';
+import { editorSourcePackage } from '../content/editor-source.js';
+import { boundedClipAsset } from './editor-clips.js';
 import { changeBoxes, isFramedFor, KEYBOARD_TOP, zoomFilter, zoomPlan } from './autozoom.js';
 import { darkLevel } from './haze.js';
 import { applyScriptWords, hearRecording, markersFromPauses, timeFromHeard } from './timing.js';
@@ -378,15 +381,17 @@ async function encodeScene({ dir, index, steps, duration, settings, asset, video
  */
 async function planRecording(asset, visual, sceneDuration, { activity = null, idleMax = 0 } = {}) {
   const total = await durationOf(asset.path);
-  const clipStart = Math.min(Math.max(0, Number(visual.clipStart ?? 0)), Math.max(0, total - 0.5));
-  const available = Math.max(0.5, total - clipStart);
+  if(visual.clipEnd !== undefined && (!Number.isFinite(visual.clipEnd)||visual.clipEnd<=Number(visual.clipStart??0)||visual.clipEnd>total+0.05))throw invalid('The clip selection is outside the source recording');
+  const clipStart = Math.min(Math.max(0,Number(visual.clipStart??0)),Math.max(0,total-0.001));
+  const available = Math.max(0.05, Math.min(total,visual.clipEnd??total) - clipStart);
+  const bounded = visual.clipEnd!==undefined ? {sourceSpan:available} : {};
   const fit = visual.fit ?? 'speed';
-  if (fit === 'extend') return { clipStart, factor: 1, duration: Math.max(sceneDuration, Math.min(available, sceneDuration + 25)), cut: available > sceneDuration + 25 };
-  if (fit === 'trim' || available <= sceneDuration) return { clipStart, factor: 1, duration: sceneDuration, cut: available > sceneDuration };
+  if (fit === 'extend') return { ...bounded,clipStart, factor: 1, duration: Math.max(sceneDuration, Math.min(available, sceneDuration + 25)), cut: available > sceneDuration + 25 };
+  if (fit === 'trim' || available <= sceneDuration) return { ...bounded,clipStart, factor: 1, duration: sceneDuration, cut: available > sceneDuration };
   const idle = idlePlan({ clipStart, available, duration: sceneDuration, activity, idleMax, activeMax: MAX_SPEEDUP });
   if (idle) return idle;
   const factor = Math.min(MAX_SPEEDUP, available / sceneDuration);
-  return { clipStart, factor, duration: sceneDuration, cut: available / factor > sceneDuration + 0.05, speedUp: factor };
+  return { ...bounded,clipStart, factor, duration: sceneDuration, cut: available / factor > sceneDuration + 0.05, speedUp: factor };
 }
 
 /**
@@ -586,6 +591,19 @@ async function buildAudio({ db, secrets, settings, pkg, dir, contentId, jobId, n
     return { mode: 'upload', speech: timing.durations, durations: timing.durations, words: timing.words, timing: { ...timing, scriptWords, sentenceTiming, transcriptProvenance: saved?.provenance ?? null }, tightened, cutTimes, cleanup, recording, files: null, singleFile: wav, presenterFile, provider, voiceLabel, costUsd: 0 };
   }
   const tts = await synthesiseScenes({ scenes: pkg.scenes, dir, settings, db, secrets, jobId, contentId, pkg });
+  if(tts.continuousFile){
+    const actual=await durationOf(tts.continuousFile);
+    let previous=0;
+    const durations=pkg.scenes.map((scene,i)=>{
+      const entry=tts.sceneTiming.find((s)=>s.id===scene.id);
+      const next=tts.sceneTiming.find((s)=>s.id===pkg.scenes[i+1]?.id);
+      const end=next?.start??actual;
+      if(!entry||entry.start<previous-0.001||!Number.isFinite(end)||end<=previous||end>actual+0.05)throw invalid('The stored continuous narration has invalid scene timing');
+      const duration=end-previous;previous=end;return duration;
+    });
+    const words=pkg.scenes.map((scene)=>tts.continuousWords?.[scene.id]??[]);
+    return {mode:'tts',speech:durations,durations,files:null,singleFile:tts.continuousFile,provider:tts.provider,voiceLabel:tts.voiceLabel,costUsd:0,words,timing:{method:'indicf5_proportional',heardText:null,scriptWords:null}};
+  }
   const speech = [];
   for (const f of tts.files) speech.push(await durationOf(f.file));
   const durations = speech.map((s, i) => Math.max(1.2, s + (i === 0 ? pad / 2 : pad)));
@@ -744,7 +762,7 @@ async function finalMux({ dir, settings, total, musicAsset, frame = null, sfxTim
   if (musicAsset) {
     inputs.push('-stream_loop', '-1', '-i', musicAsset.path);
     const vol = settings.production.music.volumeDb;
-    audioGraph = `[1:a]aresample=48000,${VOICE_STEREO},asplit=2[vo][sc];[2:a]aresample=48000,volume=${vol}dB[m];[m][sc]sidechaincompress=threshold=0.02:ratio=8:attack=20:release=400[duck];[vo][duck]amix=inputs=2:duration=first:normalize=0,${loud}[pre]`;
+    audioGraph = `[1:a]aresample=48000,${VOICE_STEREO},asplit=2[vo][sc];[2:a]aresample=48000,volume=${vol}dB${audioFades(settings.production.music,total)}[m];[m][sc]sidechaincompress=threshold=0.02:ratio=8:attack=20:release=400[duck];[vo][duck]amix=inputs=2:duration=first:normalize=0,${loud}[pre]`;
   }
   // Each whoosh starts a little before its card lands, so it peaks as the card appears; a pop
   // lands with its word.
@@ -763,8 +781,8 @@ async function finalMux({ dir, settings, total, musicAsset, frame = null, sfxTim
       const input = inputs.filter((x) => x === '-i').length;
       inputs.push('-i', path.basename(snd.file));
       const delays = snd.times.map((s) => Math.max(0, Math.round((s - snd.lead) * 1000)));
-      audioGraph += `;[${input}:a]aresample=48000,asplit=${delays.length}${delays.map((_, k) => `[${snd.tag}${k}]`).join('')}`;
-      audioGraph += delays.map((ms, k) => `;[${snd.tag}${k}]adelay=delays=${ms}:all=1[${snd.tag}d${k}]`).join('');
+      audioGraph += `;[${input}:a]aresample=48000,volume=${settings.production.sfx?.volumeDb ?? 0}dB,asplit=${delays.length}${delays.map((_, k) => `[${snd.tag}${k}]`).join('')}`;
+      audioGraph += delays.map((ms, k) => `;[${snd.tag}${k}]adelay=delays=${ms}:all=1${audioFades(settings.production.sfx,total)}[${snd.tag}d${k}]`).join('');
       mixIn.push(...delays.map((_, k) => `[${snd.tag}d${k}]`));
     }
     audioGraph += `;[pre]${mixIn.join('')}amix=inputs=${mixIn.length + 1}:duration=first:normalize=0,${LIMITER}[a]`;
@@ -824,9 +842,13 @@ function reuseRender(db, { contentId, versionId, fingerprint }) {
 export function canReuseRender(db, settings, contentId) {
   const version = currentVersion(db, contentId);
   if (!version) return false;
+  let pkg;
+  try{pkg=editorSourcePackage(db,version);}catch{return false;}
+  const styled=withCardStyle(settings,pkg);
+  settings=withEditSettings({...styled,production:{...styled.production,voice:voiceFor(styled,pkg)}},pkg);
   const narrationAsset = db.get("SELECT * FROM assets WHERE content_id = ? AND kind = 'audio_narration' ORDER BY created_at DESC LIMIT 1", contentId);
-  const screen = screenKey(screenAssets(version.package.scenes.map((s) => clipSourceFor(db, s).asset)), settings);
-  const fingerprint = sha256(canonicalJson(renderFingerprintInput(version.package, renderSettings(settings, narrationAsset, version.package, transcriptKey(db, version.package), screen))));
+  const screen = screenKey(screenAssets(pkg.scenes.map((s) => clipSourceFor(db, s).asset)), settings);
+  const fingerprint = sha256(canonicalJson(renderFingerprintInput(pkg, renderSettings(settings, narrationAsset, pkg, transcriptKey(db, pkg), screen))));
   const prior = db.get("SELECT video_path FROM renders WHERE content_id = ? AND fingerprint = ? AND status = 'succeeded' ORDER BY created_at DESC LIMIT 1", contentId, fingerprint);
   return Boolean(prior?.video_path && fs.existsSync(prior.video_path));
 }
@@ -979,10 +1001,12 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
   if (LOCKED_STATES.has(item.state)) throw conflict(`Rendering is locked while content is "${item.state}"`, 'Edit the script (creating a new version) to change an approved video.');
   const version = currentVersion(db, contentId);
   if (!version) throw conflict('There is no script to render yet', 'Generate or write the script first.');
-  const pkg = preview ? previewPackage(version.package) : version.package;
+  const sourcePackage = editorSourcePackage(db,version);
+  const pkg = preview ? previewPackage(sourcePackage) : sourcePackage;
   // The card style this video is drawn in (card-style.js: his choice for it, else by its topic), resolved once: every
   // card, slide and page clip reads it from these settings, and it is part of the render's fingerprint.
-  const settings = withCardStyle(base, pkg);
+  const styled=withCardStyle(base,pkg);
+  const settings = withEditSettings({...styled,production:{...styled.production,voice:voiceFor(styled,pkg)}},pkg);
   const cardStyleObj = styleOfSettings(settings);
   const narrationAsset = db.get("SELECT * FROM assets WHERE content_id = ? AND kind = 'audio_narration' ORDER BY created_at DESC LIMIT 1", contentId);
   const mode = presenterMode(pkg);
@@ -1125,8 +1149,8 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     for (const [i, scene] of pkg.scenes.entries()) {
       const src = sourceOf(scene);
       if (src.asset?.kind !== 'screen_recording') continue;
-      const wanted = scene.visual.type === 'media' ? scene.visual : { fit: 'speed' };
-      const visual = audio.mode === 'upload' && wanted.fit === 'extend' ? { ...wanted, fit: 'speed' } : wanted;
+      const wanted = scene.visual.type === 'media' ? scene.visual : { fit:'speed',clipStart:scene.broll?.clipStart,clipEnd:scene.broll?.clipEnd };
+      const visual = audio.singleFile && wanted.fit === 'extend' ? { ...wanted, fit: 'speed' } : wanted;
       const plan = await planRecording(src.asset, visual, audio.durations[i], { activity: screens.get(src.asset.id)?.meta?.activity ?? null, idleMax });
       recordingPlans[i] = plan;
       audio = { ...audio, durations: audio.durations.map((d, k) => (k === i ? plan.duration : d)) };
@@ -1168,6 +1192,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     const tScenes = Date.now();
     for (const [i, scene] of pkg.scenes.entries()) {
       const src = sourceOf(scene);
+      if(['stock','ai'].includes(src.kind) && src.asset)src.asset=await boundedClipAsset(src.asset,scene.broll,{dir,index:i,log});
       if (src.asset) usedAssets.push(assetUse(src.asset));
       const duration = audio.durations[i];
       // A split point of a face-first video: its clip half is encoded like a split video's, and
@@ -1273,9 +1298,9 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         const { spec, sources } = motionSpecFor(scene, pkg);
         const words = spoken ? relWords(spoken, t) : null;
         const clip = await cachedClip({
-          inputs: { kind: 'motion', v: MOTION_VERSION, spec, sources, words, duration, frame: geometry, style: cardStyleObj.id },
+          inputs: { kind: 'motion', v: MOTION_VERSION, spec, sources, words, duration, frame: geometry, style: cardStyleObj.id,control:pkg.editSettings?.transforms?.find((c)=>c.sceneId===scene.id) },
           file: path.join(dir, `motion_${i}.mp4`),
-          make: () => renderMotionClip({ dir, index: i, spec, sceneWords: words, duration, frame: geometry, style: cardStyleObj, sources }),
+          make: () => renderMotionClip({ dir, index: i, spec, sceneWords: words, duration, frame: geometry, style: cardStyleObj, sources, control:pkg.editSettings?.transforms?.find((c)=>c.sceneId===scene.id) }),
         });
         if (clip.notes.length) motionNotes.push({ sceneId: scene.id, notes: clip.notes });
         pagePops.push(...clip.sounds.filter((x) => x.kind === 'pop').map((x) => t + x.t));
@@ -1377,7 +1402,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       if (e.ready) return Promise.resolve(e.ready);
       if (e.coldOpen) return coldOpenClip(e.src, e.duration, clipFrame, sig);
       if (e.gap) return encodeGapClip({ dir, index: e.index, duration: e.duration, frame: clipFrame, signal: sig });
-      if (e.stock) return stage('stock clip', { dir, index: e.index, asset: e.asset, duration: e.duration, frame: clipFrame, tag: e.ai ? clipTag() : null, fit: Boolean(e.ai) }, encodeStockClip, `clip_${e.index}.mp4`, { signal: sig, log });
+      if (e.stock) return stage('stock clip', { dir, index: e.index, asset: e.asset, duration: e.duration, from:e.from??0,to:e.to,frame: clipFrame, tag: e.ai ? clipTag() : null, fit: Boolean(e.ai) }, encodeStockClip, `clip_${e.index}.mp4`, { signal: sig, log });
       return stage('scene', e, encodeScene, `${e.prefix ?? 'seg'}_${e.index}.mp4`, { signal: sig });
     });
     // The presenter track reads only the presenter part of the script and the clip's path: a changed card or caption
@@ -1568,7 +1593,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     // Split points of a face-first video: one line on the seam, like a split video.
     const seamSettings = mixed ? { ...settings, production: { ...settings.production, captions: { ...settings.production.captions, maxLines: splitF.captionMaxLines } } } : null;
     const fitsSeam = mixed ? lineFitter(seamSettings, splitF) : null;
-    const cues = timings.flatMap((sc, i) => {
+    let cues = timings.flatMap((sc, i) => {
       const onSeam = mixed && perScene[i] === 'split';
       const fit = onSeam ? { maxLines: splitF.captionMaxLines, fitsLine: fitsSeam } : { maxLines: c.maxLines, fitsLine };
       // A caption too short to read joins a neighbour of its point, when the two fit together.
@@ -1585,7 +1610,14 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       const sw = audio.timing?.scriptWords?.[i];
       const chunks = chunkNarration(heardCaptions && sw ? sw.map((w) => w.text).join(' ') : sc.narration, { maxWords: c.maxWordsPerChunk, maxCharsPerLine: c.maxCharsPerLine, ...fit });
       if (sw) return at(wordTimedCues(chunks, sw, sc.end));
-      return at(audio.words && audio.timing?.method === 'whisper_aligned' ? wordTimedCues(chunks, audio.words[i], sc.end) : timeChunks(chunks, sc.start, sc.speech));
+      return at(audio.words?.[i]?.length ? wordTimedCues(chunks, audio.words[i], sc.end) : timeChunks(chunks, sc.start, sc.speech));
+    });
+    cues = editedCaptionCues(cues,pkg,total).map((cue) => {
+      const index = timings.findIndex((sc) => cue.start >= sc.start && cue.start < sc.end);
+      const last = timings.findIndex((sc) => cue.end > sc.start && cue.end <= sc.end + 0.001);
+      if(pkg.editSettings?.captions?.cues && mixed && index !== last)throw invalid('A custom caption crosses a layout change. Split it at the scene boundary.');
+      if(mixed && perScene[index] === 'split')return {...cue,marginV:1920-splitF.captionBottom};
+      return shape && !(mixed && perScene[index] === 'split') ? { ...cue,faceBottom:Math.round(shape.neck*1920) } : cue;
     });
     // Speaking freely is fine — but numbers from a source must be said as the source says them.
     const missingFacts = spoken ? missingSpokenFacts(pkg, spoken) : [];
@@ -1595,7 +1627,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     const { ass, issues: captionIssues } = c.style === 'kinetic' ? buildKineticAss(cues, { settings: capSettings, frame: capFrame, keyTerms: capKt, accent: resolveKineticAccent(c.kinetic?.accent ?? 'cardStyle', capSettings, pkg) }) : buildAss(cues, { settings: capSettings, frame: capFrame, keyTerms: capKt });
     fs.writeFileSync(path.join(dir, 'captions.ass'), ass, 'utf8');
     // SRT/VTT: sentence-level cues on the same clock as the burned-in captions.
-    const exportCues = spoken ? spokenSentenceCues(spoken) : timings.flatMap((sc, i) => (audio.timing?.scriptWords?.[i] ? spokenSentenceCues([audio.timing.scriptWords[i]]) : sentenceCues([sc])));
+    const exportCues = pkg.editSettings?.captions?.cues ? cues : spoken ? spokenSentenceCues(spoken) : timings.flatMap((sc, i) => (audio.timing?.scriptWords?.[i] ? spokenSentenceCues([audio.timing.scriptWords[i]]) : sentenceCues([sc])));
     fs.writeFileSync(path.join(dir, 'captions.srt'), toSrt(exportCues), 'utf8');
     fs.writeFileSync(path.join(dir, 'captions.vtt'), toVtt(exportCues), 'utf8');
 

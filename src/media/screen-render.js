@@ -97,7 +97,7 @@ export function recordingTiming(recording) {
   const start = (recording?.clipStart ?? 0).toFixed(3);
   const map = mapOf(recording);
   if (map) return `trim=start=${start}:duration=${map.sourceSpan.toFixed(3)},setpts=PTS-STARTPTS,setpts='${setptsExpr(map)}/TB'`;
-  return `trim=start=${start},setpts=(PTS-STARTPTS)/${(recording?.factor ?? 1).toFixed(4)}`;
+  return `trim=start=${start}${recording?.sourceSpan!==undefined ? `:duration=${recording.sourceSpan.toFixed(3)}` : ''},setpts=(PTS-STARTPTS)/${(recording?.factor ?? 1).toFixed(4)}`;
 }
 
 /** His clicks (and resting points) inside the part a plan shows, as zoom boxes timed from the part's start. */

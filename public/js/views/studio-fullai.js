@@ -10,6 +10,10 @@ const STATUS_BADGE = {
   running: 'busy',
   failed: 'danger',
   pending: '',
+  queued: '',
+  'needs-review': 'warn',
+  skipped: '',
+  cancelled: 'warn',
 };
 
 function stepBadge(status) {
@@ -43,6 +47,7 @@ function stepsHtml(steps) {
         <li class="fullai-step fullai-step--${s.status}">
           ${stepBadge(s.status)} <span>${s.label}</span>
           ${s.error ? html`<span class="fullai-step-error small">${s.error}</span>` : ''}
+          ${s.detail ? html`<span class="small muted">${s.detail}</span>` : ''}
         </li>`)}
     </ol>`;
 }
@@ -74,9 +79,9 @@ export function mountFullAi(body, item, refresh, stillShown = () => true) {
     if (!stillShown()) return;
 
     const { engines, aiClipEngines, elevenlabsCredits, kaggleMeter, humanOnly, status, voiceRun = null } = data;
-    const running = status.steps.some((s) => s.status === 'running');
+    const running = status.steps.some((s) => ['running','queued'].includes(s.status));
     const anyFailed = status.steps.some((s) => s.status === 'failed');
-    const started = status.steps.some((s) => s.status !== 'pending' && s.id !== 'script');
+    const started = Boolean(status.started);
 
     // Default to kokoro — it needs nothing extra. The user must actively choose another engine.
     const defaultEngine = 'kokoro';

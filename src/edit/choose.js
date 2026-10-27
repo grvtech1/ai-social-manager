@@ -160,7 +160,7 @@ function byItsPlace(line, prev, next, words) {
  * drop: ids of lines he left out although a take holds them — never chosen ('dropped', with where its best telling
  * is, to play it), so a piece around one is cut in two and its words are never joined.
  */
-export function chooseStory(lines, takes, { drop = new Set(), leave = new Set() } = {}) {
+export function chooseStory(lines, takes, { drop = new Set(), leave = new Set(), choices = [] } = {}) {
   const wordsOf = new Map(takes.map((t) => [t.id, t.words]));
   const excluded = (take, s, e) => (take.exclude ?? []).some((x) => s < x.to && e > x.from);
   // Every telling of every line, with its score; a later telling of a line in the same take ranks as a retake.
@@ -176,7 +176,12 @@ export function chooseStory(lines, takes, { drop = new Set(), leave = new Set() 
     return tellings.map((t) => ({ ...t, score: scoreOf(t, line, wordsOf.get(t.take)) }));
   });
   const usable = candidates.map((c) => c.filter((t) => t.coverage >= ELIGIBLE));
-  const eligible = usable.map((c, i) => (drop.has(lines[i].id) ? [] : c));
+  const selected = new Map(choices.map((choice) => [choice.lineId,choice]));
+  const eligible = usable.map((c, i) => {
+    if (drop.has(lines[i].id)) return [];
+    const choice = selected.get(lines[i].id);
+    return choice ? c.filter((t) => t.take === choice.takeId && t.start >= choice.start - 0.001 && t.end <= choice.end + 0.001) : c;
+  });
   // Best path over the lines: each line's telling score, plus a bonus for staying in one take in order.
   const link = (a, b) => {
     if (!a || !b || a.take !== b.take) return 0;
@@ -209,7 +214,7 @@ export function chooseStory(lines, takes, { drop = new Set(), leave = new Set() 
     pick = from;
   }
   lines.forEach((line, i) => {
-    if (chosen[i] || drop.has(line.id) || leave.has(line.id) || i === 0 || i === lines.length - 1) return;
+    if (chosen[i] || selected.has(line.id) || drop.has(line.id) || leave.has(line.id) || i === 0 || i === lines.length - 1) return;
     chosen[i] = byItsPlace(line, chosen[i - 1], chosen[i + 1], wordsOf.get(chosen[i - 1]?.take) ?? []);
   });
   const taken = new Map(takes.map((tk) => [tk.id, new Set()]));

@@ -1,0 +1,287 @@
+// Persistent local drafts. Every change uses compare-and-swap; versions/jobs change only on Apply.
+import { applyEditorCommand, createEditProject, parseEditorCommand, sameProject } from './edit-project.js';
+import fs from 'node:fs';
+import { addVersion, currentVersion, getItem, getVersion } from './store.js';
+import { waitingFor } from './presenter-actions.js';
+import { editorSourcePackage } from './editor-source.js';
+import { editorSource } from './editor-source.js';
+import { savedTranscript } from '../media/transcript.js';
+import { enqueue } from '../jobs/queue.js';
+import { canonicalJson, nowIso, parseJson, sha256File } from '../core/util.js';
+import { paths } from '../config.js';
+import { insideDir } from '../core/safe-paths.js';
+import { clipSource } from './edit-timeline.js';
+import { probe } from '../media/ffmpeg.js';
+import { conflict, invalid, notFound } from '../core/errors.js';
+
+const MAX_HISTORY = 60;
+const MAX_DRAFT_BYTES = 8 * 1024 * 1024;
+const MUTATING_JOBS = new Set(['content.render', 'content.preview', 'content.regenerate', 'takes.join', 'takes.plan', 'takes.from_recording', 'content.storyboard']);
+function json(value) { return JSON.stringify(value); }
+function readRow(db, id) { return db.get('SELECT * FROM edit_drafts WHERE content_id = ?', id); }
+
+function decode(row, version) {
+  let project, base, commands;
+  try {
+    project = JSON.parse(row.project_json);
+    base = JSON.parse(row.base_json);
+    commands = JSON.parse(row.commands_json);
+    if (!project?.package || !base?.package || !Array.isArray(commands) || !Number.isSafeInteger(row.rev) || !Number.isSafeInteger(row.cursor) || row.cursor < 0 || row.cursor > commands.length || commands.length > MAX_HISTORY) throw new Error('invalid draft');
+    for (const entry of commands) {
+      if (!entry?.before?.package || !entry?.after?.package || typeof entry.at !== 'string') throw new Error('invalid history');
+      parseEditorCommand(entry.command);
+    }
+  } catch {
+    const error=conflict('This saved draft cannot be read', 'Reset the draft to the current saved version. Your saved versions and original media are unchanged.');
+    error.details={rev:row.rev,resettable:Number.isSafeInteger(row.rev)};
+    throw error;
+  }
+  return {
+    rev: row.rev, baseVersionId: row.base_version_id, project,
+    canUndo: row.cursor > 0, canRedo: row.cursor < commands.length,
+    dirty: !sameProject(project, base), stale: row.base_version_id !== version?.id,
+    updatedAt: row.updated_at,
+    history: commands.map((c,i) => ({ type: c.command.type, at: c.at, applied: i < row.cursor })),
+  };
+}
+
+function requireVersion(db, id) {
+  const version = currentVersion(db, id);
+  if (!version) throw conflict('Create the script before opening its editor');
+  return version;
+}
+function createRow(db, id, version) {
+  const project = createEditProject(version.package);
+  const at = nowIso();
+  db.run('INSERT INTO edit_drafts (content_id, base_version_id, rev, project_json, base_json, commands_json, cursor, updated_at) VALUES (?, ?, 0, ?, ?, ?, 0, ?)', id, version.id, json(project), json(project), '[]', at);
+  return readRow(db, id);
+}
+
+export function getEditorDraft(db, id) {
+  return db.tx(() => {
+    const version = requireVersion(db, id);
+    return decode(readRow(db, id) ?? createRow(db, id, version), version);
+  });
+}
+
+function checkedRow(db, id, rev, { allowStale = false, allowDamaged = false } = {}) {
+  if (!Number.isSafeInteger(rev) || rev < 0) throw invalid('Send the revision of the draft you opened');
+  const version = requireVersion(db, id);
+  const row = readRow(db, id);
+  if (!row) throw conflict('Open the editor draft first');
+  if (row.rev !== rev) throw conflict('This draft changed in another window', 'Reload the draft before editing again. Your saved work has not been overwritten.');
+  if (!allowStale && row.base_version_id !== version.id) throw conflict('A newer saved version is available', 'Reset this draft to the new version, or keep it open while you inspect your saved history.');
+  if (!allowDamaged) decode(row, version);
+  return { row, version };
+}
+
+function persist(db, id, row, project, commands, cursor, extra = {}) {
+  const encoded = { project: json(project), commands: json(commands) };
+  if (Buffer.byteLength(encoded.project) + Buffer.byteLength(encoded.commands) > MAX_DRAFT_BYTES) throw invalid('This draft history is full', 'Apply this draft before making more edits.');
+  const result = db.run('UPDATE edit_drafts SET rev = rev + 1, project_json = ?, commands_json = ?, cursor = ?, updated_at = ?, base_version_id = ?, base_json = ? WHERE content_id = ? AND rev = ?', encoded.project, encoded.commands, cursor, nowIso(), extra.baseVersionId ?? row.base_version_id, extra.baseJson ?? row.base_json, id, row.rev);
+  if (Number(result.changes) !== 1) throw conflict('This draft changed in another window');
+  return decode(readRow(db, id), requireVersion(db, id));
+}
+
+function ownedTake(db, contentId, takeId) {
+  const row = db.get("SELECT * FROM assets WHERE id = ? AND content_id = ? AND kind = 'take_video'", takeId, contentId);
+  if (!row) throw notFound('A take of this video');
+  return { ...row, meta: parseJson(row.meta_json, {}) };
+}
+function commandContext(db, id, command, prepared, project) {
+  if(command.type==='point.split') {
+    return {takeSources:db.all("SELECT * FROM assets WHERE content_id = ? AND kind = 'take_video' LIMIT 30",id).map(row=>({id:row.id,words:savedTranscript(row)?.words ?? []}))};
+  }
+  if(command.type==='scene.clip') {
+    const source=clipAsset(db,id,project.package,command.sceneId);
+    const stat=fs.statSync(source.path);
+    if(prepared?.verifiedClip!==source.id || prepared.size!==stat.size || prepared.mtimeMs!==stat.mtimeMs)throw invalid('Measure the unchanged source clip before setting its in/out points');
+    return prepared;
+  }
+  if (command.type === 'asset.relink') {
+    const {replacement} = relinkAssets(db,id,command);
+    const stat=fs.statSync(replacement.path);
+    if (prepared?.verifiedReplacement !== replacement.id || prepared.size !== stat.size || prepared.mtimeMs !== stat.mtimeMs) throw invalid('Verify the unchanged replacement file before relinking it');
+    return prepared;
+  }
+  if (command.type.startsWith('take.') || command.type === 'line.take') {
+    const take = ownedTake(db, id, command.takeId);
+    const transcript = savedTranscript(take);
+    return { takeWords: transcript?.words ?? [], takeLimit: take.meta.takeLook?.seconds ?? transcript?.words.at(-1)?.end ?? 0 };
+  }
+  return {};
+}
+function assertMusic(db, id, music) {
+  if (!music?.assetId) return;
+  const asset = db.get("SELECT id FROM assets WHERE id = ? AND kind = 'music' AND (content_id = ? OR content_id IS NULL)", music.assetId, id);
+  if (!asset) throw invalid('Choose a music asset from this video or your shared library');
+}
+function assertMovableRecording(db, id, pkg) {
+  const mode = pkg.presenter?.mode ?? 'none';
+  if (['camera','avatar'].includes(mode) && pkg.presenter?.assetId) {
+    const asset = db.get('SELECT meta_json FROM assets WHERE id = ?', pkg.presenter.assetId);
+    if (!pkg.takePlan || !parseJson(asset?.meta_json, {}).joinedFrom) throw conflict('This recording says the points in its recorded order', 'Use takes to change its order; the editor will never move the picture without the matching voice.');
+  } else if (db.get("SELECT id FROM assets WHERE content_id = ? AND kind = 'audio_narration' LIMIT 1", id)) {
+    throw conflict('Your recorded narration has a fixed order', 'Use takes or a newly approved narration before rearranging its spoken points.');
+  }
+}
+
+export function commandEditorDraft(db, id, rev, input, prepared = {}) {
+  const command = parseEditorCommand(input);
+  return db.tx(() => {
+    const { row } = checkedRow(db, id, rev);
+    const project = JSON.parse(row.project_json);
+    if (['point.move','point.remove','point.split','point.duplicate'].includes(command.type)) assertMovableRecording(db, id, project.package);
+    if (command.type === 'music.set') assertMusic(db, id, command);
+    if (command.type === 'preset.apply') assertMusic(db,id,command.editSettings.music);
+    const result = applyEditorCommand(project, command, commandContext(db, id, command, prepared,project));
+    if (sameProject(project, result.project)) return decode(row, requireVersion(db, id));
+    let commands = JSON.parse(row.commands_json).slice(0, row.cursor);
+    commands.push({ command: result.command, before: project, after: result.project, at: nowIso() });
+    if (commands.length > MAX_HISTORY) commands = commands.slice(-MAX_HISTORY);
+    const draft = persist(db, id, row, result.project, commands, commands.length);
+    db.audit('owner', 'editor.command', id, { type: command.type, rev: draft.rev });
+    return draft;
+  });
+}
+
+function relinkAssets(db,id,command) {
+  const original=db.get('SELECT * FROM assets WHERE id = ?',command.assetId);
+  const replacement=db.get('SELECT * FROM assets WHERE id = ?',command.replacementAssetId);
+  const belongs=a => a && (a.content_id === id || (a.kind === 'music' && a.content_id === null));
+  if (!belongs(original) || !belongs(replacement) || original.id === replacement.id || original.kind !== replacement.kind) throw invalid('Relink to the same kind of media owned by this project');
+  if (!/^[a-f0-9]{64}$/i.test(original.sha256 ?? '') || original.sha256 !== replacement.sha256) throw invalid('The replacement must match the original media hash exactly');
+  if (fs.existsSync(original.path)) throw invalid('The original file is available; relink only missing media');
+  if (!replacement.path || !fs.existsSync(replacement.path) || !insideDir(paths.data,fs.realpathSync(replacement.path)) || !fs.statSync(replacement.path).isFile()) throw invalid('Choose an available replacement imported into the app');
+  return {original,replacement};
+}
+
+/** Only the server can construct the prevalidated marker: posted markers are rejected by the route schema. */
+export async function prepareEditorCommand(db,id,input,{probeMedia=probe}={}) {
+  const command=parseEditorCommand(input);
+  if(command.type==='scene.clip') {
+    const source=clipAsset(db,id,getEditorDraft(db,id).project.package,command.sceneId);
+    const before=fs.statSync(source.path);
+    const duration=Number((await probeMedia(source.path)).format?.duration);
+    const after=fs.statSync(source.path);
+    if(!Number.isFinite(duration) || duration<=0 || before.size!==after.size || before.mtimeMs!==after.mtimeMs)throw invalid('This clip\'s duration could not be measured reliably');
+    return {verifiedClip:source.id,clipLimit:duration,size:after.size,mtimeMs:after.mtimeMs};
+  }
+  if (command.type !== 'asset.relink') return {};
+  const {replacement}=relinkAssets(db,id,command);
+  const before=fs.statSync(replacement.path);
+  const hash=await sha256File(replacement.path);
+  const after=fs.statSync(replacement.path);
+  if (hash !== replacement.sha256 || before.size !== after.size || before.mtimeMs !== after.mtimeMs) throw invalid('The replacement file changed or does not match its saved hash');
+  return {verifiedReplacement:replacement.id,size:after.size,mtimeMs:after.mtimeMs};
+}
+
+function clipAsset(db,id,pkg,sceneId) {
+  const {assetId}=clipSource(pkg,sceneId);
+  const asset=db.get('SELECT * FROM assets WHERE id = ?',assetId);
+  if(!asset || !['ai_video','stock_video','screen_recording','presenter_video','avatar_video'].includes(asset.kind) || (asset.content_id!==id && asset.content_id!==null))throw invalid('Choose a source video belonging to this project');
+  if(!asset.path || !fs.existsSync(asset.path) || !insideDir(paths.data,fs.realpathSync(asset.path)) || !fs.statSync(asset.path).isFile())throw invalid('Relink the missing source video before trimming it');
+  return asset;
+}
+
+function travel(db, id, rev, direction) {
+  return db.tx(() => {
+    const { row, version } = checkedRow(db, id, rev);
+    const commands = JSON.parse(row.commands_json);
+    const cursor = row.cursor + direction;
+    if (cursor < 0 || cursor > commands.length) return decode(row, version);
+    const project = direction < 0 ? commands[cursor].before : commands[cursor - 1].after;
+    const draft = persist(db, id, row, project, commands, cursor);
+    db.audit('owner', direction < 0 ? 'editor.undo' : 'editor.redo', id, { rev: draft.rev });
+    return draft;
+  });
+}
+export const undoEditorDraft = (db,id,rev) => travel(db,id,rev,-1);
+export const redoEditorDraft = (db,id,rev) => travel(db,id,rev,1);
+
+export function resetEditorDraft(db, id, rev) {
+  return db.tx(() => {
+    const { row, version } = checkedRow(db, id, rev, { allowStale: true, allowDamaged: true });
+    const project = createEditProject(version.package);
+    const draft = persist(db,id,row,project,[],0,{ baseVersionId: version.id, baseJson: json(project) });
+    db.audit('owner','editor.reset',id,{ rev:draft.rev });
+    return draft;
+  });
+}
+
+function assertNoMutatingJob(db,id) {
+  const jobs = db.all("SELECT type, payload_json FROM jobs WHERE status IN ('queued','running','paused')");
+  if (jobs.some(j => MUTATING_JOBS.has(j.type) && parseJson(j.payload_json,{}).contentId === id)) throw conflict('This video still has an edit or render in progress', 'Wait for that job to finish before applying this draft. Your draft stays saved.');
+}
+function assertEditableState(db,id) {
+  const item = getItem(db,id);
+  if (['uploading','published','cancelled'].includes(item.state)) throw conflict(`This video is ${item.state}`, 'Create a separate editable video instead of replacing this publication.');
+}
+function enqueueApplied(db, settings, id, previous, version,{forceJoin=false}={}) {
+  const pkg = version.package;
+  const takeChanged = canonicalJson(previous.takePlan ?? null) !== canonicalJson(pkg.takePlan ?? null)
+    || canonicalJson(previous.scenes.map(s => ({ id:s.id, narration:s.narration, layout:s.layout, shot:s.shot }))) !== canonicalJson(pkg.scenes.map(s => ({ id:s.id, narration:s.narration, layout:s.layout, shot:s.shot })));
+  const presenter = pkg.presenter?.assetId ? db.get('SELECT meta_json FROM assets WHERE id = ?', pkg.presenter.assetId) : null;
+  const mustJoin = Boolean(pkg.takePlan && (takeChanged||forceJoin) && (parseJson(presenter?.meta_json,{}).joinedFrom || pkg.takePlan.points.some(p => p.takeId)));
+  if (mustJoin) return { job: enqueue(db,{ type:'takes.join',payload:{contentId:id,editorVersionId:version.id}, idempotencyKey:`editor-join:${version.id}`,maxAttempts:1 }), rejoining:true };
+  const wait = waitingFor(db,settings,id,pkg);
+  if (wait) {
+    db.run('UPDATE content_items SET state_reason = ? WHERE id = ?',`Waiting for ${wait}`,id);
+    return { job:null,waitingFor:wait };
+  }
+  return { job: enqueue(db,{ type:'content.preview',payload:{contentId:id},idempotencyKey:`editor-preview:${version.id}`,maxAttempts:1 }) };
+}
+
+export function applyEditorDraft(db,settings,id,rev) {
+  return db.tx(() => {
+    const { row, version:previous } = checkedRow(db,id,rev);
+    const draft = decode(row,previous);
+    if (!draft.dirty) return { draft,version:previous,job:null,unchanged:true };
+    assertEditableState(db,id);
+    assertNoMutatingJob(db,id);
+    assertMusic(db,id,draft.project.package.editSettings?.music);
+    const nextPackage = draft.project.package;
+    // A previous editor join is derived media for its immutable version. Carry it into the next
+    // package when the owner changed only visual/audio controls, never their selected take plan.
+    const previousNeedsJoin=Boolean(db.get("SELECT id FROM jobs WHERE type='takes.join' AND json_extract(payload_json,'$.editorVersionId')=? LIMIT 1",previous.id));
+    const forceJoin=previousNeedsJoin&&!editorSource(db,id,previous.id);
+    const effectivePrevious = forceJoin ? previous.package : editorSourcePackage(db, previous);
+    const carrySource = canonicalJson(nextPackage.presenter ?? null) === canonicalJson(previous.package.presenter ?? null)
+      && canonicalJson(nextPackage.takePlan ?? null) === canonicalJson(previous.package.takePlan ?? null)
+      && canonicalJson(nextPackage.scenes.map(s => ({id:s.id,narration:s.narration}))) === canonicalJson(previous.package.scenes.map(s => ({id:s.id,narration:s.narration})));
+    const version = addVersion(db,id,carrySource ? {...nextPackage,presenter:effectivePrevious.presenter} : nextPackage,{ createdBy:'owner',note:'Editor draft applied',actor:'owner' });
+    const queued = enqueueApplied(db,settings,id,previous.package,version,{forceJoin});
+    const project = createEditProject(version.package);
+    const saved = persist(db,id,row,project,[],0,{baseVersionId:version.id,baseJson:json(project)});
+    db.audit('owner','editor.apply',id,{rev:saved.rev,versionId:version.id});
+    return { draft:saved,version,...queued };
+  });
+}
+
+export function restoreEditorVersion(db,settings,id,rev,versionId) {
+  return db.tx(() => {
+    const { row,version:previous } = checkedRow(db,id,rev);
+    assertEditableState(db,id);
+    assertNoMutatingJob(db,id);
+    if (decode(row,previous).dirty) throw conflict('Apply or reset your saved draft before restoring a version');
+    const source = getVersion(db,versionId);
+    if (source.content_id !== id) throw notFound('A saved version of this video');
+    const sourceNeedsJoin=Boolean(db.get("SELECT id FROM jobs WHERE type='takes.join' AND json_extract(payload_json,'$.editorVersionId')=? LIMIT 1",source.id));
+    const forceJoin=sourceNeedsJoin&&!editorSource(db,id,source.id);
+    const version = addVersion(db,id,forceJoin?source.package:editorSourcePackage(db,source),{createdBy:'owner',note:`Restored version ${source.version_no}`,actor:'owner'});
+    const queued = enqueueApplied(db,settings,id,previous.package,version,{forceJoin});
+    const project = createEditProject(version.package);
+    const draft = persist(db,id,row,project,[],0,{baseVersionId:version.id,baseJson:json(project)});
+    db.audit('owner','editor.restore',id,{sourceVersionId:source.id,versionId:version.id});
+    return {draft,version,...queued};
+  });
+}
+
+/** Public source word choices contain no filesystem paths and cannot refer to another video's take. */
+export function editorTakeWords(db,id) {
+  return db.all("SELECT * FROM assets WHERE content_id = ? AND kind = 'take_video' ORDER BY created_at, id LIMIT 30",id).map(row => {
+    const take = {...row,meta:parseJson(row.meta_json,{})};
+    const transcript = savedTranscript(take);
+    return {id:row.id,name:row.original_name,seconds:take.meta.takeLook?.seconds ?? null,clock:transcript?.clock ?? 'audio',words:(transcript?.words ?? []).slice(0,12000).map((w,index) => ({index,text:w.text,start:w.start,end:w.end}))};
+  });
+}

@@ -142,7 +142,7 @@ test('synthesiseIndicF5: slices WAV per scene and returns correct shape', { skip
   ];
   const metaWords = {
     s1: [{ text: 'Hai', start: 0.1, end: 0.5 }, { text: 'aaj', start: 0.6, end: 0.9 }],
-    s2: [{ text: 'Kal', start: 0.0, end: 0.4 }],
+    s2: [{ text: 'Kal', start: 3.5, end: 3.9 }],
     s3: [],
   };
   await insertNarrationAsset(db, { contentId, versionId, scenes: metaScenes, words: metaWords });
@@ -170,10 +170,12 @@ test('synthesiseIndicF5: slices WAV per scene and returns correct shape', { skip
     assert.ok(file.endsWith('.wav'), `Expected .wav extension: ${file}`);
   }
 
-  // Words are passed through per scene
+  // Stored words use the continuous source clock. Slices expose scene-relative words.
   assert.ok(result.words, 'words field should be present');
   assert.deepEqual(result.words.s1, metaWords.s1);
-  assert.deepEqual(result.words.s2, metaWords.s2);
+  assert.equal(result.words.s2[0].start,0);
+  assert.ok(Math.abs(result.words.s2[0].end-0.4)<1e-9);
+  assert.deepEqual(result.continuousWords,metaWords);
   assert.deepEqual(result.words.s3, metaWords.s3);
 });
 

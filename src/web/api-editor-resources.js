@@ -1,0 +1,30 @@
+import {ok,readJson} from './http.js';
+import {editorMedia,listEditorPresets,saveEditorPreset,packageEditorProject} from '../content/editor-library.js';
+import {invalid} from '../core/errors.js';
+import {editorCaptions} from '../content/editor-preview.js';
+import {currentVersion,latestRender} from '../content/store.js';
+import {enqueue} from '../jobs/queue.js';
+import {sha256} from '../core/util.js';
+
+export function registerEditorResources(router,{db}) {
+  router.get('/api/editor/media',(req,res,params,url) => {
+    const query = url ?? new URL(req.url,'http://127.0.0.1');
+    ok(res,editorMedia(db,{contentId:query.searchParams.get('contentId'),query:query.searchParams.get('q') ?? '',kind:query.searchParams.get('kind')}));
+  });
+  router.get('/api/editor/presets',(req,res) => ok(res,listEditorPresets(db)));
+  router.get('/api/content/:id/editor/captions',(req,res,{id})=>ok(res,editorCaptions(db,id)));
+  router.post('/api/content/:id/editor/range',async(req,res,{id})=>{
+    const b=await readJson(req,4096);
+    const version=currentVersion(db,id);
+    if(!version || version.id!==b.versionId || !Number.isFinite(b.from)||!Number.isFinite(b.to)||b.from<0||b.to<=b.from||b.to-b.from>30)throw invalid('Choose up to 30 seconds of the current full render');
+    const render=latestRender(db,version.id);
+    if(!render||b.to>render.duration_s+0.001)throw invalid('Make the current full render before requesting a range sample');
+    ok(res,{job:enqueue(db,{type:'editor.range',payload:{contentId:id,versionId:version.id,renderId:render.id,videoSha256:render.video_sha256,from:b.from,to:b.to},idempotencyKey:`editor-range:${render.id}:${render.video_sha256}:${sha256(JSON.stringify([b.from,b.to]))}`,maxAttempts:1})});
+  });
+  router.post('/api/editor/presets',async(req,res) => ok(res,saveEditorPreset(db,await readJson(req,32768))));
+  router.post('/api/content/:id/editor/package',async(req,res,{id}) => {
+    const b=await readJson(req,4096);
+    if (Object.keys(b).some(k=>!['includeMedia','versionId'].includes(k)) || b.includeMedia !== undefined && typeof b.includeMedia !== 'boolean') throw invalid('Choose whether to include the used media');
+    ok(res,await packageEditorProject(db,id,b));
+  });
+}

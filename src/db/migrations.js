@@ -1033,4 +1033,41 @@ CREATE TABLE ai_task_calls (
 CREATE INDEX idx_ai_task_calls_pick ON ai_task_calls(task, picked, at);
 `,
   },
+  {
+    // Recheck the number at merge if another branch added a migration meanwhile.
+    version: 27,
+    name: 'production editor: persistent drafts, personal presets and Veo operation ledger',
+    sql: `
+CREATE TABLE edit_drafts (
+  content_id TEXT PRIMARY KEY REFERENCES content_items(id),
+  base_version_id TEXT NOT NULL REFERENCES content_versions(id),
+  rev INTEGER NOT NULL DEFAULT 0,
+  project_json TEXT NOT NULL,
+  base_json TEXT NOT NULL,
+  commands_json TEXT NOT NULL DEFAULT '[]',
+  cursor INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE editor_presets (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  settings_json TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE shot_projects (
+  content_id TEXT PRIMARY KEY REFERENCES content_items(id),
+  version_id TEXT NOT NULL REFERENCES content_versions(id),
+  rev INTEGER NOT NULL DEFAULT 0,
+  plan_json TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE veo_state (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  rev INTEGER NOT NULL DEFAULT 0,
+  state_json TEXT NOT NULL DEFAULT '{"attempts":{},"spentMicros":0}'
+);
+INSERT INTO veo_state (id, rev, state_json) VALUES (1, 0, '{"attempts":{},"spentMicros":0}');
+`,
+  },
 ];

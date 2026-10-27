@@ -17,6 +17,8 @@
 #   vo_timeline.json  — {"scenes": [{"id","start","end"}], "words": {"<sceneId>": [{"text","start","end"}]}}
 #   report.json       — run metadata, timing, outcome
 #   run.log           — human-readable log
+#   voice_candidates.json — exact unit/seed/file/hash/word-clock manifest (technical output)
+#   candidate_u01_1.wav … — up to three prepared PCM48k takes per unit, preserved for audition
 
 import difflib
 import glob
@@ -286,6 +288,10 @@ try:
     run_meta = json.load(open(find('run_meta.json'), encoding='utf-8'))
     raw_seeds = run_meta.get('seeds') or os.environ.get('SEEDS', '7,21,42')
     seeds = [int(s) for s in (raw_seeds if isinstance(raw_seeds, list) else str(raw_seeds).split(','))]
+    if not 1 <= len(seeds) <= 3 or len(set(seeds)) != len(seeds):
+        raise RuntimeError('preserve at most three distinct candidate seeds per unit')
+    if not units or len(units) > 120 or len({u['id'] for u in units}) != len(units) or any(not re.fullmatch(r'u\d{2,3}', u['id']) for u in units):
+        raise RuntimeError('invalid bounded narration units')
     nfe = int(run_meta.get('nfe') or os.environ.get('NFE', '32'))
     speed = float(run_meta.get('speed') or os.environ.get('SPEED', '1.0'))
     cfg = float(run_meta.get('cfg') or os.environ.get('CFG', '2.0'))
@@ -349,7 +355,7 @@ try:
         median_dur = durs[len(durs) // 2]
         best_score = max(t['score'] for t in takes[u['id']])
         near = [t for t in takes[u['id']] if t['score'] >= best_score - 0.12]
-        # Among near-best scores pick the one closest to the median duration (liveliness proxy).
+        # This is a technical default only. ASR/duration cannot approve natural delivery.
         pick = min(near, key=lambda t: abs(t['dur'] - median_dur))
         shutil.copyfile(pick['path'], f'{OUT}/{u["id"]}.wav')
         heard[u['id']] = {'text': u['text'], 'best_seed': pick['seed'],
@@ -368,25 +374,56 @@ try:
     scene_timeline = {}   # sceneId → {start, end}
     words_timeline = {}   # sceneId → [{text, start, end}]
     prev_scene_id = None
+    candidates_manifest = {'schemaVersion': 1, 'runId': run_meta.get('runId'),
+                           'rules': 'indicf5-tightened-v1', 'units': []}
+    # The clock and the audio both contain the same 120 ms lead (previously only the
+    # timeline had that lead, putting every cue 120 ms behind the file).
+    audio_pieces = [np.zeros(int(0.12 * 48000), dtype=np.float32)]
 
     for u in units_full:
-        # Load the best take for this unit.
-        wav_path = f'{OUT}/{u["id"]}.wav'
-        if not os.path.exists(wav_path):
-            raise RuntimeError(f'best take not found: {wav_path}')
-        x, sr = load_wav(wav_path)
-        db_vals = env_db(x, sr)
-        thr = db_vals.max() - 32
-        segs = speech_segments(db_vals, thr)
         tokens = u.get('tokens', [{'dev': w, 'rom': w} for w in u['text'].split()])
-        word_edges = assign_tokens(tokens, segs)
-        y, tmap = tighten_audio(x, sr, segs)
-        # Loudness normalise: speech RMS to -24 dBFS.
-        rms = speech_rms(x, sr, segs)
-        gain = (10 ** (-24 / 20)) / max(rms, 1e-6)
-        y = y * gain
-
         scene_id = u.get('sceneId', u['id'])
+        unit_entry = {'id': u['id'], 'sceneId': scene_id, 'text': u['text'],
+                      'textFingerprint': hashlib.sha256((scene_id + '\n' + u['id'] + '\n' + unicodedata.normalize('NFC', u['text'])).encode('utf-8')).hexdigest(),
+                      'defaultSeed': heard[u['id']]['best_seed'], 'candidates': []}
+        selected_audio, selected_words = None, None
+        for index, take in enumerate(takes[u['id']]):
+            x, sr = load_wav(take['path'])
+            db_vals = env_db(x, sr)
+            segs = speech_segments(db_vals, db_vals.max() - 32)
+            word_edges = assign_tokens(tokens, segs)
+            y, tmap = tighten_audio(x, sr, segs)
+            y *= (10 ** (-24 / 20)) / max(speech_rms(x, sr, segs), 1e-6)
+            peak = np.abs(y).max()
+            if peak > 0.89:
+                y *= 0.89 / peak
+            filename = f'candidate_{u["id"]}_{index + 1}.wav'
+            candidate_path = f'{OUT}/{filename}'
+            temporary = f'{OUT}/candidate_work.wav'
+            sf.write(temporary, y, sr, subtype='PCM_16')
+            subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', temporary,
+                            '-ar', '48000', '-ac', '1', '-c:a', 'pcm_s16le', candidate_path], check=True)
+            clean_audio, clean_sr = load_wav(candidate_path)
+            duration = len(clean_audio) / clean_sr
+            relative_words = []
+            for tok, edges in zip(tokens, word_edges):
+                if edges is None:
+                    raise RuntimeError(f'missing token timing for {u["id"]}')
+                relative_words.append({'text': tok.get('rom', tok.get('dev', '')),
+                                       'start': round(min(duration, tmap(edges[0])), 3),
+                                       'end': round(min(duration, tmap(edges[1])), 3)})
+            candidate = {'file': filename, 'seed': take['seed'], 'bytes': os.path.getsize(candidate_path),
+                         'sha256': hashlib.sha256(open(candidate_path, 'rb').read()).hexdigest(),
+                         'seconds': duration, 'words': relative_words, 'model': 'AI4Bharat/IndicF5',
+                         'weightsSha256': WEIGHTS_SHA256, 'asrScore': take['score'], 'heard': take['heard'],
+                         'needsReview': True}
+            unit_entry['candidates'].append(candidate)
+            if take['seed'] == unit_entry['defaultSeed']:
+                selected_audio, selected_words = clean_audio, relative_words
+        if selected_audio is None:
+            raise RuntimeError(f'missing default candidate for {u["id"]}')
+        candidates_manifest['units'].append(unit_entry)
+        y, sr = selected_audio, 48000
         gap = 0.0
         if prev_scene_id is None:
             pass
@@ -399,15 +436,9 @@ try:
         cursor += gap
 
         u_start = cursor
-        # Word times: remap through tmap.
-        scene_words = []
-        for tok, edges in zip(tokens, word_edges):
-            if edges is None:
-                continue
-            ws, we = tmap(edges[0]), tmap(edges[1])
-            scene_words.append({'text': tok.get('rom', tok.get('dev', '')),
-                                 'start': round(u_start + ws, 3),
-                                 'end': round(u_start + we, 3)})
+        # Preserved candidates and the assembled narration use the same audio/word clock.
+        scene_words = [{'text': word['text'], 'start': round(u_start + word['start'], 3),
+                        'end': round(u_start + word['end'], 3)} for word in selected_words]
 
         # Update scene-level timeline.
         if scene_id not in scene_timeline:
@@ -422,17 +453,16 @@ try:
         cursor = u_start + len(y) / sr
         prev_scene_id = scene_id
 
-    voice = np.concatenate(audio_pieces) if audio_pieces else np.zeros(int(0.5 * 24000), dtype=np.float32)
-    peak = np.abs(voice).max()
-    if peak > 0.89:
-        voice *= 0.89 / peak
+    voice = np.concatenate(audio_pieces) if audio_pieces else np.zeros(int(0.5 * 48000), dtype=np.float32)
+    # Every candidate is already loudness-normalised and peak-limited. Preserve those
+    # exact PCM samples so the local importer can prove this join contains each default.
 
-    # Write 48 kHz mono via ffmpeg (from 24 kHz raw).
-    raw_24k = f'{OUT}/vo_24k_raw.wav'
-    sf.write(raw_24k, voice, sr_model)
-    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', raw_24k,
-                    '-aresample', 'resampler=swr', '-ar', '48000', '-ac', '1', '-c:a', 'pcm_s16le',
-                    f'{OUT}/vo.wav'], check=True)
+    sf.write(f'{OUT}/vo.wav', voice, 48000, subtype='PCM_16')
+    json.dump(candidates_manifest, open(f'{OUT}/voice_candidates.json', 'w', encoding='utf-8'),
+              indent=1, ensure_ascii=False)
+    rep['candidateManifestVersion'] = 1
+    if os.path.exists(f'{OUT}/candidate_work.wav'):
+        os.remove(f'{OUT}/candidate_work.wav')
 
     # Write vo_timeline.json.
     scenes_out = [{'id': sid, 'start': round(v['start'], 3), 'end': round(v['end'], 3)}

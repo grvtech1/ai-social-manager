@@ -20,6 +20,19 @@ export const CAPTION_SHADOW = 3;
 export const CAPTION_SPACING = 1;
 const lineRoom = (w) => w * 0.97;
 
+// Editor canvas controls use final-output coordinates, independent of proxy resolution.
+// x is the text block's centre; y is its bottom. Scale changes the font before wrapping.
+export function captionCanvasPosition(settings) {
+  const position = settings.production.captions.position;
+  // Setup's legacy named band remains supported. Only an editor object opts into coordinates.
+  if (position === undefined || position === 'lower' || position === 'middle') return null;
+  if (!position || !Number.isFinite(position.x) || position.x < 0 || position.x > 1 || !Number.isFinite(position.y) || position.y < 0 || position.y > 1 || !Number.isFinite(position.scale) || position.scale < 0.5 || position.scale > 1.5) throw new Error('Caption position needs x/y from 0 to 1 and scale from 0.5 to 1.5');
+  return position;
+}
+
+export const captionFontSize = (settings, multiplier = 1) => Math.round(settings.production.captions.fontSize * multiplier * (captionCanvasPosition(settings)?.scale ?? 1));
+export const captionLineWidth = (settings, frame) => Math.min(lineRoom(frame.w), captionCanvasPosition(settings) ? W - settings.production.safeArea.left - settings.production.safeArea.right - 2 * (CAPTION_OUTLINE + CAPTION_SHADOW) : Infinity);
+
 const SENTENCE_END = /[.!?…]["'’)]*$/;
 
 /**
@@ -59,11 +72,11 @@ export function chunkNarration(narration, { maxWords, maxCharsPerLine, maxLines,
 }
 
 /** true when `text` fits the caption area in at most `maxLines` lines (as buildAss wraps it). */
-export const cueFitter = (settings, frame, maxLines) => (text) => !wrapText(text, { size: settings.production.captions.fontSize, weight: CAPTION_WEIGHT, maxWidth: lineRoom(frame.w), maxLines }).overflow;
+export const cueFitter = (settings, frame, maxLines) => (text) => !wrapText(text, { size: captionFontSize(settings), weight: CAPTION_WEIGHT, maxWidth: captionLineWidth(settings, frame), maxLines }).overflow;
 
 export function lineFitter(settings, frame) {
-  const size = settings.production.captions.fontSize;
-  const max = Math.min(lineRoom(frame.w), settings.production.captions.maxCharsPerLine * size * 0.62);
+  const size = captionFontSize(settings);
+  const max = Math.min(captionLineWidth(settings, frame), settings.production.captions.maxCharsPerLine * size * 0.62);
   return (text) => measure(text, size, CAPTION_WEIGHT) <= max;
 }
 
@@ -240,6 +253,51 @@ export const assColour = (hex, alpha = '00') => `&H${alpha}${hex.slice(5, 7)}${h
 export const assEscape = (t) => String(t).replace(/\\/g, '＼').replace(/[{}]/g, '');
 
 /**
+ * Place the complete glyph block below a measured neck/chin, in output pixels. The render
+ * supplies faceBottom after its crop/zoom; source-space coordinates must never be guessed here.
+ * A cue's own placement wins (mixed split/full-frame scenes use different bands). If even the
+ * minimum readable block cannot fit, fail rather than encode captions across the creator's face.
+ */
+export function captionPlacement(cue, { settings, frame, fontSize, lineCount = 1, scale = 1, widthAtSize = null }) {
+  const explicit = Number.isFinite(cue?.marginV) && cue.marginV > 0 ? H - cue.marginV : frame.captionBottom;
+  const faceBottom = cue?.faceBottom ?? frame.faceBottom;
+  const requested = Number.isFinite(fontSize) ? fontSize : settings.production.captions.fontSize;
+  const position = captionCanvasPosition(settings);
+  if (!Number.isFinite(faceBottom) && !position) return { marginV: Math.round(H - explicit), fontSize: requested, adjusted: false, positioned: false };
+  if (Number.isFinite(faceBottom) && (faceBottom < 0 || faceBottom >= H)) throw new Error('The measured face boundary is outside the output frame');
+  if (position && requested < 24) throw new Error('Caption scale makes the text smaller than 24 output pixels; increase the size or scale');
+  const safeTop = settings.production.safeArea.top;
+  const safeBottom = H - settings.production.safeArea.bottom;
+  const seamLocked = Number.isFinite(cue?.marginV) && cue.marginV > 0;
+  const bottomLimit = position && seamLocked ? Math.min(safeBottom, explicit) : safeBottom;
+  const gap = 18 + CAPTION_OUTLINE + CAPTION_SHADOW;
+  const lowerBoundary = Number.isFinite(faceBottom) ? Math.max(safeTop, faceBottom + gap) : safeTop;
+  const available = bottomLimit - lowerBoundary;
+  const factor = Math.max(1, lineCount) * 1.3 * Math.max(1, scale);
+  const fitsSize = Math.floor((available - CAPTION_OUTLINE * 2 - CAPTION_SHADOW) / factor);
+  let size = Math.min(requested, fitsSize);
+  const safeLeft = settings.production.safeArea.left;
+  const safeRight = W - settings.production.safeArea.right;
+  const edge = CAPTION_OUTLINE + CAPTION_SHADOW;
+  // Measure the final chosen font, including kinetic scale/preview and letter spacing.
+  // Do not pretend the pre-shrink width is the actual text box.
+  if (position && widthAtSize) while (size > 0 && widthAtSize(size) + edge * 2 > safeRight - safeLeft) size -= 1;
+  if (size < Math.min(48, requested)) throw new Error('No readable caption band fits below the measured face: reframe the presenter or use a full-screen cutaway');
+  const height = Math.ceil(size * factor + CAPTION_OUTLINE * 2 + CAPTION_SHADOW);
+  // Per-scene seam captions keep their vertical slot when the global canvas position changes.
+  // It is unsafe to move a split point's caption into its presenter half by accident.
+  const wantedBottom = position && !seamLocked ? position.y * H : explicit;
+  const bottom = Math.min(bottomLimit, Math.max(wantedBottom, lowerBoundary + height));
+  const width = widthAtSize ? widthAtSize(size) : frame.w;
+  const halfWidth = Math.min(safeRight - safeLeft, width + edge * 2) / 2;
+  const wantedX = position ? position.x * W : (safeLeft + safeRight) / 2;
+  const x = Math.min(safeRight - halfWidth, Math.max(safeLeft + halfWidth, wantedX));
+  return { marginV: Math.round(H - bottom), fontSize: size, adjusted: bottom !== explicit || size !== requested, positioned: Boolean(position), x: Math.round(x * 10) / 10, bottom: Math.round(bottom * 10) / 10, width, height, seamLocked };
+}
+
+export const captionPositionTag = (placement) => placement.positioned ? `{\\an2\\pos(${placement.x},${placement.bottom})}` : '';
+
+/**
  * Build the ASS file. Each chunk is pre-wrapped with our own measurement so the layout is
  * exactly what QC checked; `keyTerms` (captionKeyTerms()) are coloured in the captions' key
  * colour, the word being spoken in their active colour. Returns {ass, issues} where issues lists
@@ -248,7 +306,8 @@ export const assEscape = (t) => String(t).replace(/\\/g, '＼').replace(/[{}]/g,
 export function buildAss(cues, { settings, frame, keyTerms = null }) {
   const cap = settings.production.captions;
   const capColors = cap.colors;
-  const maxWidth = lineRoom(frame.w);
+  const fontSize = captionFontSize(settings);
+  const maxWidth = captionLineWidth(settings, frame);
   const issues = [];
   const anyDeva = cues.some((c) => hasDevanagari(c.text));
   // "Inter ExtraBold" is its own family (not bold); Devanagari's bold face is chosen by the Bold flag.
@@ -259,19 +318,24 @@ export function buildAss(cues, { settings, frame, keyTerms = null }) {
   const key = assColour(capColors.key);
   const shown = (t) => (keyTerms?.has(keyOf(t)) ? `{\\c${key}}${assEscape(t)}{\\c${normal}}` : assEscape(t));
   const events = cues.flatMap((c, i) => {
-    const wrapped = wrapText(c.text, { size: cap.fontSize, weight: CAPTION_WEIGHT, maxWidth, maxLines: cap.maxLines });
+    const wrapped = wrapText(c.text, { size: fontSize, weight: CAPTION_WEIGHT, maxWidth, maxLines: cap.maxLines });
+    if (/[\r\n]/.test(c.text) && String(c.text).split(/\r?\n/).some(line => !line.trim())) issues.push({ index: i, text: c.text, reason: 'an explicit caption line is empty; remove the extra line break' });
     if (wrapped.overflow) issues.push({ index: i, text: c.text, reason: 'does not fit the caption area' });
     // Measured speech (your recordings) is allowed to run a little faster than estimated chunks.
     const tooFast = c.text.replace(/\s/g, '').length / Math.max(0.01, c.end - c.start) > (c.wordTimes ? MAX_CPS.measured : MAX_CPS.estimated);
     if (tooFast) issues.push({ index: i, text: c.text, reason: 'on screen too briefly to read comfortably', severity: 'warn' });
-    const widest = Math.max(...wrapped.lines.map((l) => measure(l, cap.fontSize, CAPTION_WEIGHT)));
+    const widest = Math.max(...wrapped.lines.map((l) => measure(l, fontSize, CAPTION_WEIGHT)));
     if (widest > maxWidth) issues.push({ index: i, text: c.text, reason: 'wider than the safe area' });
     const lineWords = wrapped.lines.map((l) => words(l));
     const all = lineWords.flat();
     // A caption may sit at its own height (a split point in a face-first video: on the seam); 0 = the style's.
-    const mv = Number.isFinite(c.marginV) ? Math.round(c.marginV) : 0;
+    const visualScale = cap.popScale ? 1.08 : 1;
+    const widthAtSize = size => Math.max(...wrapped.lines.map(line => (measure(line, size, CAPTION_WEIGHT) + Math.max(0, line.length - 1) * CAPTION_SPACING) * visualScale));
+    const placement = captionPlacement(c, { settings, frame, fontSize, lineCount: wrapped.lines.length, scale: visualScale, widthAtSize });
+    const mv = Number.isFinite(c.marginV) || placement.adjusted ? placement.marginV : 0;
+    const sizeTag = `${captionPositionTag(placement)}${placement.fontSize !== fontSize ? `{\\fs${placement.fontSize}}` : ''}`;
     if (!cap.highlightWord || all.length < 2) {
-      return [`Dialogue: 0,${assTime(c.start)},${assTime(c.end)},Caption,,0,0,${mv},,${lineWords.map((lw) => lw.map(shown).join(' ')).join('\\N')}`];
+      return [`Dialogue: 0,${assTime(c.start)},${assTime(c.end)},Caption,,0,0,${mv},,${sizeTag}${lineWords.map((lw) => lw.map(shown).join(' ')).join('\\N')}`];
     }
     // One event per spoken word: the same text, with the current word in the accent colour.
     // Real word times when the voice was measured (your recordings); otherwise estimated.
@@ -287,7 +351,7 @@ export function buildAss(cues, { settings, frame, keyTerms = null }) {
           return n === wi ? activeWordTag(assEscape(t), active, normal, popScale) : shown(t);
         }).join(' '))
         .join('\\N');
-      return `Dialogue: 0,${assTime(w.start)},${assTime(w.end)},Caption,,0,0,${mv},,${textOut}`;
+      return `Dialogue: 0,${assTime(w.start)},${assTime(w.end)},Caption,,0,0,${mv},,${sizeTag}${textOut}`;
     });
   });
   const marginV = H - frame.captionBottom; // split screens: the caption sits on the seam
@@ -303,7 +367,7 @@ export function buildAss(cues, { settings, frame, keyTerms = null }) {
     '',
     '[V4+ Styles]',
     'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
-    `Style: Caption,${fontName},${cap.fontSize},${assColour(capColors.text)},${assColour(capColors.active)},&H00000000,&H64000000,${bold},0,0,0,100,100,${CAPTION_SPACING},0,1,${CAPTION_OUTLINE},${CAPTION_SHADOW},2,${marginL},${marginR},${marginV},1`,
+    `Style: Caption,${fontName},${fontSize},${assColour(capColors.text)},${assColour(capColors.active)},&H00000000,&H64000000,${bold},0,0,0,100,100,${CAPTION_SPACING},0,1,${CAPTION_OUTLINE},${CAPTION_SHADOW},2,${marginL},${marginR},${marginV},1`,
     '',
     '[Events]',
     'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',

@@ -22,7 +22,7 @@ test('camera review is explicit, render-bound and does not certify expressions f
   assert.equal(withCreatorReview(qc, pkg, { id: 'r2', tts_provider: 'camera' }), qc);
   assert.equal(withCreatorReview(qc, pkg, { id: 'r1', tts_provider: 'camera' }).result, 'warn');
   assert.equal(withCreatorReview({ ...qc, result: 'fail' }, pkg, { id: 'r1', tts_provider: 'camera' }).result, 'fail', 'an unexplained blocking result stays blocked');
-  assert.deepEqual(creatorReviewChecks({ presenter: { mode: 'none' } }, { tts_provider: 'upload' }), []);
+  assert.deepEqual(creatorReviewChecks({ presenter: { mode: 'none' } }, { tts_provider: 'upload' }).map(c => c.id), ['creator.delivery', 'creator.visuals', 'creator.payoff']);
 });
 test('legacy or forged passing camera QC cannot bypass the current creator review', async () => {
   const db = freshDb();
@@ -106,8 +106,8 @@ test('current Human-only preference blocks legacy synthetic approval, export and
   const v = addVersion(db, item.id, packageFromIdea(getIdea('token-basics'), settings), { createdBy: 'test' });
   const { renderId } = await fakeRenderAndQc(db, item.id, v.id, { qcResult: 'pass', checks: [] });
   db.run("UPDATE renders SET tts_provider = 'kokoro' WHERE id = ?", renderId);
-  assert.equal(latestQc(db, v.id).result, 'pass', 'control: synthetic narration allowed with the preference off');
-  await approve(db, item.id, { versionId: v.id });
+  assert.equal(latestQc(db, v.id).result, 'warn', 'synthetic narration still needs creator judgments with Human-only off');
+  await approve(db, item.id, { versionId: v.id, acknowledged: latestQc(db, v.id).checks.filter(c => c.status === 'manual').map(c => c.id) });
   updateSettings(db, { review: { humanOnly: true } }, 'test');
   assert.equal(latestQc(db, v.id).checks.find(c => c.id === 'human.only').status, 'fail');
   await assert.rejects(exportPackage({ db, settings, contentId: item.id }), /Current quality requirements/);
@@ -119,6 +119,6 @@ test('current Human-only preference blocks legacy synthetic approval, export and
   assert.equal(db.get('SELECT state FROM posts WHERE id = ?', postId).state, 'held_for_review');
   await assert.rejects(approve(db, item.id, { versionId: v.id }), /blocking failures/);
   updateSettings(db, { review: { humanOnly: false } }, 'test');
-  assert.equal(latestQc(db, v.id).result, 'pass', 'control: changing the preference back removes only that current-policy block');
+  assert.equal(latestQc(db, v.id).result, 'warn', 'changing the preference back removes only the policy block, not creator review');
   db.close();
 });

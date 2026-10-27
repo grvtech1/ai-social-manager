@@ -24,7 +24,7 @@ test('migration 26 adds the compare tables', () => {
   assert.match(m.sql, /ai_compare_runs/);
   assert.match(m.sql, /ai_compare_entries/);
   assert.match(m.sql, /ai_task_calls/);
-  assert.equal(Math.max(...migrations.map((x) => x.version)), 26);
+  // Later feature migrations may follow 26; its compare tables must remain available.
   const db = freshDb();
   assert.ok(db.get("SELECT name FROM sqlite_master WHERE name = 'ai_compare_runs'"));
 });

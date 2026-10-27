@@ -12,6 +12,7 @@ import { locateFfmpeg, runBinary } from './ffmpeg.js';
 import { accessSvg, backgroundSvg, bigSvg, chipSvgMotion, defsSvg, endSvg, headBottomOf, quoteSvg, rulesSvg, timelineSvg } from './motion-svg.js';
 import { styleDefs } from './card-style.js';
 import { AppError } from '../core/errors.js';
+import { controlledMotionSvg, motionControlAt } from './editor-motion.js';
 
 // Change when a card's look or timing changes, so renders made the old way are not reused.
 export const MOTION_VERSION = 'motion-cards-v3';
@@ -96,7 +97,8 @@ export function motionTimes({ spec, sceneWords = null, duration }) {
  * cardSeed: the card's position in the video (scene index) so Neo-Pop's four papers rotate.
  * Returns { frameAt(t) → RGBA Buffer, svgAt(t), times, notes: [what did not fit] }.
  */
-export function createMotionCard({ spec, sceneWords = null, duration, frame, style, cardSeed = 0, sources = null }) {
+export function createMotionCard({ spec, sceneWords = null, duration, frame, style, cardSeed = 0, sources = null, control = null }) {
+  if(control)motionControlAt(control,0,duration);
   const drawType = DRAW[spec.type];
   if (!drawType) throw new AppError('invalid', `Unknown motion card "${spec.type}"`);
   const W = frame.w;
@@ -117,7 +119,7 @@ export function createMotionCard({ spec, sceneWords = null, duration, frame, sty
   const noteSet = new Set();
   // The card over the background (the background is most of the drawing: it moves every 0.25 s).
   const svgAt = (t) => {
-    const body = drawType(card, times, t, noteSet);
+    const body = controlledMotionSvg(drawType(card, times, t, noteSet),control,t,duration,area);
     const chipLayer = chip ? `<g opacity="${clamp((t - 0.3) / 0.4, 0, 1).toFixed(2)}"><svg x="${Math.round(area.x + area.w / 2 - chip.w / 2)}" y="${Math.round(area.y + area.h + 12 * sf)}" width="${chip.w}" height="${chip.h}">${chip.svg.replace(/^<svg[^>]*>/, '').replace(/<\/svg>$/, '')}</svg></g>` : '';
     return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">${defsSvg(style)}${styleDefs(style)}${body}${chipLayer}</svg>`;
   };
@@ -135,16 +137,16 @@ export function createMotionCard({ spec, sceneWords = null, duration, frame, sty
   };
   // What does not fit shows once the card has drawn everything.
   svgAt(Math.max(0, duration - 0.05));
-  return { frameAt, svgAt, times, notes: [...noteSet] };
+  return { frameAt, svgAt, times, area,notes: [...noteSet] };
 }
 
 /**
  * A motion card clip: `motion_<index>.mp4` in `dir`, frame.w×frame.h, `duration` seconds at 30 fps.
  * Returns { file, frames, sounds: [{ t, kind: 'pop'|'buzz' }], notes }.
  */
-export async function renderMotionClip({ dir, index, spec, sceneWords = null, duration, frame, style, sources = null }) {
+export async function renderMotionClip({ dir, index, spec, sceneWords = null, duration, frame, style, sources = null, control = null }) {
   if (frame.w % 2 || frame.h % 2) throw new AppError('invalid', 'A motion card needs an even width and height');
-  const card = createMotionCard({ spec, sceneWords, duration, frame, style, cardSeed: index, sources });
+  const card = createMotionCard({ spec, sceneWords, duration, frame, style, cardSeed: index, sources, control });
   const count = Math.max(1, Math.round(duration * FPS));
   const file = path.join(dir, `motion_${index}.mp4`);
   await encodeFrames({ out: file, w: frame.w, h: frame.h, count, frameAt: card.frameAt });
@@ -152,9 +154,9 @@ export async function renderMotionClip({ dir, index, spec, sceneWords = null, du
 }
 
 /** Still frames of a card (`<prefix>_<k>.png` in `dir`) at `times`, for a look before it is saved. */
-export async function renderMotionStills({ dir, prefix, spec, sceneWords = null, duration, frame, style, cardSeed = 0, sources = null, times }) {
+export async function renderMotionStills({ dir, prefix, spec, sceneWords = null, duration, frame, style, cardSeed = 0, sources = null, control = null, times }) {
   // cardSeed: the point's scene index, as the render passes it, so a Neo-Pop preview shows the paper the video will.
-  const card = createMotionCard({ spec, sceneWords, duration, frame, style, cardSeed, sources });
+  const card = createMotionCard({ spec, sceneWords, duration, frame, style, cardSeed, sources, control });
   const files = [];
   for (const [k, t] of times.entries()) {
     const file = path.join(dir, `${prefix}_${k}.png`);

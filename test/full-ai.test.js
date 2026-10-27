@@ -310,7 +310,7 @@ test('fullAiNext(voice_done): enqueues storyboard job', async () => {
 
 // ─── approval branch: AI clips ────────────────────────────────────────────────
 
-test('approveStoryboard via api-storyboard: for a fullAi+ltx item, queues AI clips not plain render', async () => {
+test('approveStoryboard via api-storyboard: selected AI clips with no eligible shots wait for a visual decision', async () => {
   // We test the logic directly in full-ai.js (onStoryboardApproved), not through HTTP.
   const db = freshDb('full-ai-approve-clips');
   try {
@@ -334,11 +334,12 @@ test('approveStoryboard via api-storyboard: for a fullAi+ltx item, queues AI cli
     addVersion(db, contentId, fullAiPkg, { createdBy: 'fullai', note: 'Full AI version' });
 
     const { onStoryboardApproved } = await import('../src/content/full-ai.js');
-    await onStoryboardApproved(db, settings, noSecrets, contentId);
-    // Either AI clips or plain render is queued; with ltx chosen but no shots it falls back to render.
+    const result = await onStoryboardApproved(db, settings, noSecrets, contentId);
     const aiJob = db.get("SELECT * FROM jobs WHERE type = 'aiclips.dispatch' ORDER BY created_at DESC LIMIT 1");
     const renderJob = db.get("SELECT * FROM jobs WHERE type = 'content.render' ORDER BY created_at DESC LIMIT 1");
-    assert.ok(aiJob || renderJob, 'either AI clips or render job should be queued');
+    assert.equal(result.waitingFor, 'visuals');
+    assert.equal(aiJob, null);
+    assert.equal(renderJob, null, 'missing requested visuals never silently become a plain render');
   } finally { db.raw.close(); }
 });
 
@@ -440,10 +441,10 @@ test('POST storyboard/approve route: full-AI item + aiClipsEngine=ltx — no ren
 
     // storyboard approved
     assert.ok(currentVersion(db, contentId).package.storyboard?.approvedAt, 'storyboard.approvedAt must be set');
-    // onStoryboardApproved decides: no shots → falls back to render
+    // No eligible shots: keep the requested visual route visible for his decision.
     const renderJob = lastJob(db, 'content.render');
-    assert.ok(renderJob, 'onStoryboardApproved must queue a render (no AI-clip shots in fixture)');
-    assert.equal(db.all("SELECT * FROM jobs WHERE type = 'content.render'").length, 1, 'exactly one render job, not two');
+    assert.equal(renderJob, null);
+    assert.equal(db.all("SELECT * FROM jobs WHERE type = 'content.render'").length, 0);
   } finally { db.raw.close(); }
 });
 

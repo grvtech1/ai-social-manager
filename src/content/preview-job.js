@@ -10,6 +10,8 @@ import { conflict } from '../core/errors.js';
 import { renderContent } from '../media/render.js';
 import { insideDir } from '../core/safe-paths.js';
 import { parseJson } from '../core/util.js';
+import { currentVersion } from './store.js';
+import { voiceFor } from '../media/voice-engines.js';
 
 // Voices that cost money per use: a preview would pay for them again.
 const PAID_VOICES = new Set(['openai', 'elevenlabs']);
@@ -26,8 +28,8 @@ function dropPreviews(db, contentId, rows) {
 }
 
 /** A preview never pays for a voice again, and never sends the sound out for caption timing. */
-export function previewAllowed(settings) {
-  if (PAID_VOICES.has(settings.production.voice.provider)) {
+export function previewAllowed(settings, pkg = null) {
+  if (PAID_VOICES.has(voiceFor(settings,pkg).provider)) {
     throw conflict('A preview would pay for the voice again', 'Render the video as usual, or choose a free voice (your own recording, Kokoro, Piper or the Windows voice) in Setup → Production & voice.');
   }
 }
@@ -40,7 +42,7 @@ const previewTiming = (settings) => (settings.production.timing?.method === 'dee
  * `render`: for the tests. Returns { renderId, seconds }.
  */
 export async function makePreview({ db, secrets, settings, contentId, jobId = null, log = () => {}, render = renderContent }) {
-  previewAllowed(settings);
+  previewAllowed(settings,currentVersion(db,contentId)?.package);
   // A preview that failed or was cut short goes first; the last good one stays until the new one is made.
   dropPreviews(db, contentId, db.all("SELECT id, dir FROM renders WHERE content_id = ? AND status IN ('previewing', 'preview_failed')", contentId));
   const old = db.all("SELECT id, dir FROM renders WHERE content_id = ? AND status = 'preview'", contentId);

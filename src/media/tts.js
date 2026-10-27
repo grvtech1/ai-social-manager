@@ -265,7 +265,7 @@ export async function synthesiseScenes({ scenes, dir, settings, db, secrets, job
   // The fingerprint is computed from scenes inside synthesiseIndicF5 — no version lookup needed.
   if (voice.provider === 'indicf5') {
     const { synthesiseIndicF5 } = await import('./tts-indicf5.js');
-    return synthesiseIndicF5({ scenes, dir, db, contentId });
+    return synthesiseIndicF5({ scenes, dir, db, contentId,narrationAssetId:pkg?.voice?.narrationAssetId });
   }
   const jobs = scenes.map((s, i) => ({ sceneId: s.id, text: speechText(s.narration), raw: path.join(dir, `raw_${i}.${voice.provider === 'elevenlabs' ? 'mp3' : 'wav'}`), file: path.join(dir, `voice_${i}.wav`) }));
   let costUsd = 0;
