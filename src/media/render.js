@@ -9,7 +9,7 @@ import { currentVersion, getItem } from '../content/store.js';
 import { transition } from '../content/states.js';
 import { renderFingerprintInput } from '../content/package-schema.js';
 import { coverFaceSvg, coverSplitSvg, coverSvg, FACE_FULL_AT, faceFrame, facePlacement, floatingCardSvg, hookBoxSvg, layoutFrame, sceneSvg, splitFrame, svgToPng, svgToPngAsync, VIDEO_CANVAS } from './slides.js';
-import { buildAss, captionKeyTerms, chunkNarration, cueFitter, expandWords, lineFitter, mergeShortCues, sentenceCues, spokenSentenceCues, timeChunks, toSrt, toVtt, wordTimedCues } from './captions.js';
+import { buildAss, CAPTION_LAYOUT_VERSION, captionKeyTerms, chunkNarration, cueFitter, expandWords, lineFitter, mergeShortCues, sentenceCues, spokenSentenceCues, timeChunks, toSrt, toVtt, wordTimedCues } from './captions.js';
 import { buildKineticAss, resolveAccent as resolveKineticAccent } from '../moves/captions-kinetic.js';
 import { composeFace, displaySize, encodeGapClip, encodePresenter, encodeStockClip, INTERMEDIATE_CRF, JUMP_ZOOM, labelTagPng, MIN_SHOT, presenterLook, presenterStill, splitLift, stackSplit, studioLift, aiFill } from './split.js';
 import { bounceForRender } from './bounce.js';
@@ -129,6 +129,7 @@ function renderSettings(settings, narrationAsset, pkg = null, transcript = null,
     ...(pkg && lookOf(pkg) !== 'original' ? { look: LOOK_VERSION } : {}),
     ...(pkg && lookOf(pkg) === 'depth' ? { depth: DEPTH_VERSION } : {}),
     captions: p.captions,
+    captionLayout: CAPTION_LAYOUT_VERSION,
     // Only present when off, so existing renders keep their fingerprints.
     ...(p.autoZoom === false ? { autoZoom: false } : {}),
     // Only present when the video shows a screen recording: each one's clean copy and the switches that edit it.
@@ -1577,6 +1578,8 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     // Captions: one line on the seam for split screens; real word times for your recordings.
     const capSettings = split ? { ...settings, production: { ...settings.production, captions: { ...settings.production.captions, maxLines: frame.captionMaxLines } } } : settings;
     const c = capSettings.production.captions;
+    const captionClearance = face ? { status: shape ? 'measured' : 'unknown', ...(shape ? { faceBottom: Math.round(shape.neck * 1920) } : {}) } : null;
+    if (captionClearance?.status === 'unknown') log('captions: face clearance could not be measured; check every face-frame caption in the exact render', null, 'warn');
     // Face-first: captions sit low over your chest, like a full-screen video.
     const capFrame = face ? layoutFrame(settings) : frame;
     const fitsLine = lineFitter(capSettings, capFrame);
@@ -1684,7 +1687,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       `UPDATE renders SET status = ?, video_path = ?, video_sha256 = ?, cover_path = ?, srt_path = ?, vtt_path = ?, ass_path = ?, duration_s = ?, probe_json = ?, timings_json = ?, tts_provider = ?, assets_json = ?, cost_usd = ?, finished_at = ? WHERE id = ?`,
       preview ? 'preview' : 'succeeded', finalPath, videoSha, coverPath, path.join(dir, 'captions.srt'), path.join(dir, 'captions.vtt'), path.join(dir, 'captions.ass'), total, JSON.stringify(probeJson),
       JSON.stringify({
-        scenes: timings, captionCues: cues.length, slideIssues, captionIssues, recordingNotes, timingMethod, sentenceTiming: audio.timing?.sentenceTiming ?? null,
+        scenes: timings, captionCues: cues.length, captionClearance, slideIssues, captionIssues, recordingNotes, timingMethod, sentenceTiming: audio.timing?.sentenceTiming ?? null,
         timingCoverage: audio.timing?.coverage ?? null, timingNote: audio.timing?.note ?? null, unheardScenes: audio.timing?.unheardScenes ?? [],
         // Sentence timing from pauses: the points whose part of the recording holds no speech at all.
         unspokenScenes: audio.timing?.sentenceTiming === 'pauses' ? audio.timing.scriptWords.map((w, i) => (w ? -1 : i)).filter((i) => i >= 0) : [],

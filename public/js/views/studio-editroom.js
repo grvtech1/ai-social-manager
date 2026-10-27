@@ -89,7 +89,7 @@ export async function mountEditRoom(el, detail, refresh, stillShown = () => true
     const lines = (pkg.takePlan?.lines ?? []).filter((l) => l.sceneId === chosen);
     const cues=edits.captions?.cues??cueData.cues??[];
     const point = pkg.takePlan?.points?.find((p) => p.sceneId === chosen);
-    const waveformAssetId=pkg.voice?.narrationAssetId??pkg.presenter?.assetId??media.find(a=>a.kind==='audio_narration')?.id;
+    const waveformAssetId=pkg.voice?.narrationAssetId??pkg.presenter?.assetId;
     mount(el, html`<section class="edit-room" aria-label="Video editor">
       <div class="edit-toolbar"><div><strong>Edit room</strong><span class="badge ${draft.dirty ? 'warn' : 'good'}">${busy ? 'Saving…' : draft.dirty ? 'Draft saved' : 'Applied'}</span><span class="muted small">revision ${draft.rev}</span></div>
         <div class="row"><button class="btn sm" data-undo type="button" ${busy || !draft.canUndo ? 'disabled' : ''}>Undo</button><button class="btn sm" data-redo type="button" ${busy || !draft.canRedo ? 'disabled' : ''}>Redo</button><button class="btn btn-cta" data-apply type="button" ${busy || !draft.dirty || draft.stale ? 'disabled' : ''}>Apply &amp; preview</button></div>
@@ -131,7 +131,10 @@ export async function mountEditRoom(el, detail, refresh, stillShown = () => true
     bind('[data-undo]', 'click', () => mutate('undo'));
     bind('[data-redo]', 'click', () => mutate('redo'));
     bind('[data-apply]', 'click', () => mutate('apply'));
-    bind('[data-reset]', 'click', () => mutate('reset'));
+    bind('[data-reset]', 'click', () => {
+      if (draft.dirty && !window.confirm('Discard all unapplied draft changes and their undo history? The applied version and original media stay intact.')) return;
+      mutate('reset');
+    });
     bind('[data-restore]', 'click', (e) => mutate('restore', { versionId: e.currentTarget.dataset.restore }));
     bind('[data-view]', 'click', (e) => { tab = e.currentTarget.dataset.view; paint(); });
     bind('[data-scene]', 'click', (e) => { chosen = e.currentTarget.dataset.scene; paint(); });

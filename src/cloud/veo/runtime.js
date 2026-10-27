@@ -314,7 +314,9 @@ export function createVeoRuntime({ db, getSettings, getConfiguration, getAccessT
     // A derivative is explicit: an arbitrary shot plan cannot acquire the existing version's approval.
     const key = sha256(canonicalJson(snapshot));
     return { status: 'queued', kind: 'needs-review-derivative', masterFiled: false,
-      job: enqueue(db, { type: 'veo.assemble', payload: { contentId, snapshot }, maxAttempts: 1, idempotencyKey: `veo-assembly:${contentId}:${key}` }) };
+      // A finished job cannot attest that its local file still exists. A new local attempt
+      // verifies the cache before encoding; queued/running/paused attempts remain single-flight.
+      job: enqueue(db, { type: 'veo.assemble', payload: { contentId, snapshot }, maxAttempts: 1, idempotencyKey: `veo-assembly:${contentId}:${key}`, allowRepeat: true }) };
   };
   runtime.handlers = {
     'veo.submit': async ({ contentId, attemptId, waits = 0 }, ctx = {}) => {
@@ -366,13 +368,29 @@ export function createVeoRuntime({ db, getSettings, getConfiguration, getAccessT
       const { version, plan } = checkedAssembly(contentId, snapshot);
       if (version.content_hash !== snapshot.versionHash) throw conflict('The script changed before assembly started');
       const digest = sha256(canonicalJson(snapshot));
-      const assetId = `ast_veoassembly_${digest.slice(0, 32)}`;
-      const existing = db.get('SELECT * FROM assets WHERE id = ? AND content_id = ?', assetId, contentId);
-      if (existing) {
-        if (!ownedFile(existing.path) || await sha256File(existing.path) !== existing.sha256) throw conflict('The assembled derivative is missing or changed on disk', 'Relink the intact derivative or make a new assembly snapshot.');
-        return { assetId, status: 'needs-review', kind: 'needs-review-derivative', masterFiled: false, url: mediaUrl(paths.data, existing.path) };
+      const legacyAssetId = `ast_veoassembly_${digest.slice(0, 32)}`;
+      const cached = db.all(`SELECT * FROM assets WHERE content_id = ? AND kind = 'edited_video'
+        AND (id = ? OR CASE WHEN json_valid(meta_json) THEN json_extract(meta_json, '$.assembly.snapshotDigest') END = ?)
+        ORDER BY created_at DESC, rowid DESC LIMIT 30`, contentId, legacyAssetId, digest);
+      for (const existing of cached) {
+        const meta = parseJson(existing.meta_json, {});
+        let reusable = false;
+        try {
+          reusable = meta.needsReview === true && meta.masterFiled === false && meta.assembly?.versionId === version.id
+            && ownedFile(existing.path) && await sha256File(existing.path) === existing.sha256;
+        } catch {
+          // A removed or unreadable derivative is unavailable. Retain its row and files as
+          // evidence; a recovery creates a separate asset and never overwrites that attempt.
+        }
+        if (!reusable) continue;
+        versionFor(contentId, version.id);
+        return { assetId: existing.id, status: 'needs-review', kind: 'needs-review-derivative', masterFiled: false, url: mediaUrl(paths.data, existing.path),
+          srtUrl: ownedFile(meta.assembly.srtPath) ? mediaUrl(paths.data, meta.assembly.srtPath) : null,
+          vttUrl: ownedFile(meta.assembly.vttPath) ? mediaUrl(paths.data, meta.assembly.vttPath) : null };
       }
-      const outputDir = path.join(paths.media, contentId, `veo-assembly-${digest.slice(0, 24)}-${cryptoSuffix()}`);
+      const attemptId = cryptoSuffix();
+      const assetId = `${legacyAssetId}_${attemptId}`;
+      const outputDir = path.join(paths.media, contentId, `veo-assembly-${digest.slice(0, 24)}-${attemptId}`);
       const result = await assemble({ plan, resolveAsset: async (id) => assetFor(db, contentId, id,null,id===snapshot.music?.assetId), outputDir,
         settings: snapshot.settings, captions: snapshot.captions, music: snapshot.music, narrationGain: snapshot.narrationGain, log: ctx.log ?? (() => {}) });
       if (result.status !== 'needs-review' || !ownedFile(result.videoPath) || !insideDir(outputDir, result.videoPath)
@@ -380,11 +398,11 @@ export function createVeoRuntime({ db, getSettings, getConfiguration, getAccessT
       versionFor(contentId, version.id);
       db.tx(() => {
         versionFor(contentId, version.id);
-        if (!db.get('SELECT id FROM assets WHERE id = ?', assetId)) db.run(`INSERT INTO assets (id,kind,path,original_name,sha256,origin,license,usage_rights,rights_note,platforms_allowed_json,voice_consent,illustrative,privacy_checked,content_id,created_at,meta_json)
+        db.run(`INSERT INTO assets (id,kind,path,original_name,sha256,origin,license,usage_rights,rights_note,platforms_allowed_json,voice_consent,illustrative,privacy_checked,content_id,created_at,meta_json)
           VALUES (?,'edited_video',?,?,?,'local-assembly','Source rights preserved; review required','unknown',?,?,0,?,0,?,?,?)`,
         assetId, result.videoPath, 'shot-assembly-needs-review.mp4', result.sha256, 'Diagnostic derivative; not the approved master', JSON.stringify(getItem(db, contentId).targetPlatforms),
         plan.shots.some((s) => s.candidates.find((c) => c.id === s.candidateId)?.origin === 'generated') ? 1 : 0,
-        contentId, nowIso(), JSON.stringify({ assembly: { versionId: version.id, fingerprint: result.fingerprint, manifestPath: result.manifestPath, srtPath: result.srtPath, vttPath: result.vttPath }, needsReview: true, masterFiled: false }));
+        contentId, nowIso(), JSON.stringify({ assembly: { versionId: version.id, snapshotDigest: digest, fingerprint: result.fingerprint, manifestPath: result.manifestPath, srtPath: result.srtPath, vttPath: result.vttPath }, needsReview: true, masterFiled: false }));
       });
       return { assetId, status: 'needs-review', kind: 'needs-review-derivative', masterFiled: false, url: mediaUrl(paths.data, result.videoPath),
         srtUrl: ownedFile(result.srtPath) ? mediaUrl(paths.data, result.srtPath) : null, vttUrl: ownedFile(result.vttPath) ? mediaUrl(paths.data, result.vttPath) : null };

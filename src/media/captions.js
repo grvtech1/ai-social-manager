@@ -3,6 +3,9 @@
 import { measure, wrapText, hasDevanagari } from './fonts.js';
 import { W, H } from './slides.js';
 
+// Invalidates masters made before measured face clearance and scaled glyph-block fitting.
+export const CAPTION_LAYOUT_VERSION = 2;
+
 const words = (t) => String(t).split(/\s+/).filter(Boolean);
 // A caption shorter than this cannot be read ("Theek hai?" flashing by): it is joined to a neighbour.
 export const MIN_CUE = 0.8;

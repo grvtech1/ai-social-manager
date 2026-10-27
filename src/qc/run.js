@@ -16,6 +16,7 @@ import { rhythmCheck, spokenCheck } from './spoken.js';
 import { demoCheck } from './demo.js';
 import { factPackCheck } from '../scripting/fact-script.js';
 import { creatorReviewChecks } from './creator-review.js';
+import { captionClearanceCheck } from './caption-clearance.js';
 import { lookOf } from '../media/look.js';
 import { LOOK_LABELS } from '../content/package-schema.js';
 import { humanOnlyCheck, ownRecordedVoice } from './human-policy.js';
@@ -94,6 +95,8 @@ export function humanChecks({ db, settings, pkg, render, recorded }) {
   const facts = factPackCheck(pkg);
   if (facts) out.push(facts);
   const timings = parseJson(render.timings_json, {}) ?? {};
+  const clearance = captionClearanceCheck(timings);
+  if (clearance) out.push(clearance);
   if (timings.missingFacts?.length) {
     out.push({ id: 'facts.spoken', group: 'Accuracy', label: 'Sourced numbers said correctly', status: 'warn', detail: timings.missingFacts.map((m) => `scene ${m.scene + 1}: ${m.numbers.join(', ')} not heard`).join('; '), fix: 'Re-record that point saying the number exactly as the source gives it.' });
   }

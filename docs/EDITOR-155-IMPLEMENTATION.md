@@ -11,8 +11,10 @@ Studio has **Edit room**, **Shots**, and **Formats & delivery** tabs alongside t
 - Reorder/remove/split/duplicate points, make line decisions, choose a measured line telling, exclude source words, adjust layout/cards/captions/music/SFX, restore a saved version, and relink a missing file to an identical verified hash.
 - Splits that would lose a spoken anchor, source choice, fixed caption clock or animated card timing are refused. Sentence/source-reuse notices persist in the package and must be reviewed.
 - Caption text, line breaks and times use the applied narration clock. Both caption builders consume position/size settings and preserve measured face clearance and split seams. Unknown face bounds still need visual review.
+- Silhouette measurements require a visible head-to-neck-to-shoulder transition. Empty rows and cropped rectangular masks cannot become measured anatomy. Unknown clearance adds a manual exact-render check; caption and studio cache versions invalidate prior guessed placement.
 - Motion cards expose actual scene-local rendered pixels and a safe-area drag/resize canvas. Presenter pixels, source chips and generator watermarks are outside the movable card body. Keyframes use scene-local seconds and explicit easing.
 - Timeline blocks, caption/voice/music/event lanes, frame stepping and optional source waveform support inspection. Estimates are labelled until an applied render supplies timing. Source waveform timing cannot stand in for an unapplied draft clock.
+- The original-source waveform is explicitly reference-only: it does not seek an edited render or draw a misleading render playhead. Reset asks before discarding unapplied edits and their undo history.
 - Source media remain immutable. Portable packages list only referenced assets, hashes, rights and missing files, with optional copies; credentials, approvals and unrelated files are excluded.
 
 The quick preview retains the existing reduced-resolution/room fallback behavior and is labelled accordingly. The accurate range sample is cut from an already completed full render; it is not a fast draft-range composition engine.
@@ -25,6 +27,7 @@ The quick preview retains the existing reduced-resolution/room fallback behavior
 - The Shots tab uses an existing measured continuous narration. A story scene can contain several independently selected shots, including a 6+4-second selection for a 10-second interval. Missing/short footage blocks assembly rather than stretching the voice or silently inserting filler.
 - Real opening/demo/proof footage is protected from generated substitution. Asset provenance is checked at the runtime boundary as well as in the picker.
 - Local multi-shot assembly produces a labelled **needs-review derivative**. It does not borrow a prior approval, file itself as the canonical master, or trigger publication. The pilot uses whole-frame shots; presenter split composition continues through the existing renderer.
+- Active assemblies stay singleflight. A new request after a terminal attempt verifies the cached MP4; failed attempts or missing/corrupt derivatives can rebuild into separate owned files while preserving prior evidence.
 
 ## Optional Veo adapter
 
@@ -45,6 +48,8 @@ Safety fixes add creator judgments to faceless videos, truthful queued/needs-rev
 ## Verification and release
 
 Focused tests cover persistence, CAS conflicts, rollback, no gesture renders, source selection, relinking, caption pixels, shot planning, mocked provider calls/recovery, synthetic voice/MP4 import and local assembly. A real headless browser exercises edit/undo/reopen/Apply and import binding at desktop/mobile sizes. The full suite is run through `node scripts/check-production-editor.mjs`, which invokes `npm test` and retains a bounded summary plus a local log.
+
+A consistent read-only snapshot of the live migration-26 database migrated to 27 in an isolated folder. All 47 current projects opened as drafts without errors. A real copied project passed command autosave, undo/redo and close/reopen, with no new versions, jobs or approvals. This checks stored-project compatibility, not the full media-render/export acceptance gate. The depth-versus-polish render pixel comparison and the browser flow passed after the regression fixes. The first full-suite run exposed four failures (one render defect and three stale expectations); the final rerun is pending.
 
 Remaining roadmap work must not be reported as shipped:
 

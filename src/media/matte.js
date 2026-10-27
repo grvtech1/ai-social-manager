@@ -30,7 +30,7 @@ const FPS = 30;
 // looks like in a way the cache key's other parts do not already capture.
 // v4: a face-first video moves you down inside the studio (the room fills the top of the picture).
 // v5: the finished matte is kept beside the clip (text can then sit behind you).
-export const STUDIO_PIPELINE_VERSION = 'studio-sdr-709-v5';
+export const STUDIO_PIPELINE_VERSION = 'studio-sdr-709-v6'; // invalidate guessed neck/face measurements in cached composites
 export const STUDIO_GRADES = Object.freeze({
   neutral: 'null',
   crisp: 'eq=contrast=1.035:saturation=1.025,unsharp=5:5:0.25',

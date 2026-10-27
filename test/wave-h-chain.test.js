@@ -168,7 +168,7 @@ test('Fix 3: onStoryboardApproved logs AI clips error at warn level', async () =
   } finally { db.raw.close(); }
 });
 
-test('Fix 3: onStoryboardApproved catch logs and sets state_reason when queueAiClips throws', async () => {
+test('AI clip setup failure keeps selected visuals pending and records the reason', async () => {
   const db = freshDb('wh-fix3-statereason');
   try {
     const settings = settingsFor(db);
@@ -183,22 +183,17 @@ test('Fix 3: onStoryboardApproved catch logs and sets state_reason when queueAiC
     const warns = [];
     const logFn = (msg, _x, level) => { warns.push({ msg: String(msg), level }); };
 
-    // Use a secrets mock that throws when queueAiClips is called so the catch fires.
-    // We achieve this by injecting a broken secrets object so queueAiClips (which calls
-    // secrets) throws. But in the fixture aiClipChoices returns empty points, so the
-    // catch path is never reached. Instead we test that the new `log` parameter is
-    // accepted and the function signature is correct.
     const { onStoryboardApproved } = await import('../src/content/full-ai.js');
-    // aiClipChoices throws in this fixture (item is not in the expected state for AI clips),
-    // so the catch path fires: state_reason is set and a plain render is queued instead.
+    // The AI clip setup fails in this fixture. The selected visual requirement remains
+    // authoritative: the app must wait rather than silently render without those clips.
     const result = await onStoryboardApproved(db, settings, noSecrets, contentId, logFn);
-    assert.equal(result.queued, 'content.render', 'catch path must fall through to plain render');
+    assert.equal(result.queued, null);
+    assert.equal(result.waitingFor, 'visuals');
+    assert.equal(db.get("SELECT COUNT(*) AS n FROM jobs WHERE type='content.render'").n, 0);
     // state_reason MUST contain the error message from the catch block
     const item = db.get('SELECT state_reason FROM content_items WHERE id = ?', contentId);
-    assert.ok(
-      item?.state_reason?.includes('AI clips nahi bane'),
-      `catch path must set state_reason; got: ${item?.state_reason}`,
-    );
+    assert.match(item.state_reason, /AI clips need attention: No Kaggle token/);
+    assert.ok(warns.some(entry => entry.level === 'warn' && /AI clips need attention/.test(entry.msg)));
   } finally { db.raw.close(); }
 });
 
@@ -293,7 +288,7 @@ test('Fix 4: fullAiStatus does not have dead voiceJob query (uses voice_runs tab
 // ── Fix 5: approve route recovery ────────────────────────────────────────────
 // These tests use approveStoryboard + onStoryboardApproved directly (route logic extracted).
 
-test('Fix 5: retry of already-approved fullAI item with nothing queued calls onStoryboardApproved', async () => {
+test('retry of already-approved fullAI item preserves unavailable visual requirements', async () => {
   const db = freshDb('wh-fix5-retry');
   try {
     const settings = settingsFor(db);
@@ -317,16 +312,16 @@ test('Fix 5: retry of already-approved fullAI item with nothing queued calls onS
     );
     assert.equal(hasQueued, null, 'nothing queued yet');
 
-    // Call onStoryboardApproved — it should queue something
-    await onStoryboardApproved(db, settings, noSecrets, contentId);
+    // Retrying an approved storyboard rechecks its requirements; it cannot drop missing clips.
+    const retry = await onStoryboardApproved(db, settings, noSecrets, contentId);
     const renderJob = db.get("SELECT * FROM jobs WHERE type = 'content.render' ORDER BY created_at DESC LIMIT 1");
-    assert.ok(renderJob, 'after fix5 retry: a render job must be queued');
+    assert.equal(renderJob, null);
+    assert.equal(retry.waitingFor, 'visuals');
+    assert.equal(retry.queued, null);
   } finally { db.raw.close(); }
 });
 
-test('Fix 5: onStoryboardApproved error fallback queues plain render', async () => {
-  // Simulate the catch path: onStoryboardApproved is called but queueAiClips throws.
-  // We test the fallback by checking that a render job is queued even after the error.
+test('explicit no-AI-clip route queues a plain render', async () => {
   const db = freshDb('wh-fix5-fallback');
   try {
     const settings = settingsFor(db);
@@ -338,9 +333,9 @@ test('Fix 5: onStoryboardApproved error fallback queues plain render', async () 
 
     const { onStoryboardApproved } = await import('../src/content/full-ai.js');
     const result = await onStoryboardApproved(db, settings, noSecrets, contentId);
-    assert.ok(result.queued, 'fallback must queue something');
+    assert.equal(result.queued, 'content.render');
     const renderJob = db.get("SELECT * FROM jobs WHERE type = 'content.render' ORDER BY created_at DESC LIMIT 1");
-    assert.ok(renderJob, 'a render job must be queued as fallback');
+    assert.ok(renderJob, 'the explicit route queues its render');
   } finally { db.raw.close(); }
 });
 

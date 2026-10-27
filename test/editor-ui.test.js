@@ -69,6 +69,39 @@ test('real editor saves, undoes, reopens and applies at desktop and phone widths
   const imported=await evalJs(`(async()=>{const original=window.fetch;let target=null;window.fetch=async(url,options)=>{if(String(url).startsWith('/api/assets?')){target=String(url);return new Response(JSON.stringify({ok:true,data:{id:'fixture_upload'},error:null}),{headers:{'Content-Type':'application/json'}});}return original(url,options);};const form=document.querySelector('#upload');const data=new DataTransfer();data.items.add(new File(['fake image'],'fixture.png',{type:'image/png'}));form.querySelector('[name=kind]').value='generated_image';form.querySelector('[name=file]').files=data.files;form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));for(let i=0;i<50&&!target;i++)await new Promise(r=>setTimeout(r,20));window.fetch=original;return target;})()`);
   assert.equal(new URL(imported,'http://127.0.0.1').searchParams.get('content_id'),item.id);
   await wait('!document.querySelector("#upload")');
+  // A cancelled Reset preserves autosaved work; an accepted Reset is explicit and queues nothing.
+  const resetRev=db.get('SELECT rev FROM edit_drafts WHERE content_id=?',item.id).rev;
+  await evalJs(`window.resetCalls=0;window.confirmCalls=0;window.beforeResetFetch=window.fetch;window.fetch=(url,options)=>{if(String(url).endsWith('/editor/reset')&&options?.method==='POST')window.resetCalls++;return window.beforeResetFetch(url,options);};window.confirm=()=>{window.confirmCalls++;return false;};document.querySelector('[data-reset]').click();`);
+  assert.equal(await evalJs('window.confirmCalls'),1);
+  assert.equal(await evalJs('window.resetCalls'),0);
+  assert.equal(db.get('SELECT rev FROM edit_drafts WHERE content_id=?',item.id).rev,resetRev);
+  await evalJs('window.confirm=()=>{window.confirmCalls++;return true;};document.querySelector("[data-reset]").click()');
+  await wait('document.querySelector("[data-apply]").disabled && document.body.innerText.includes("Applied")');
+  assert.equal(await evalJs('window.confirmCalls'),2);
+  assert.equal(await evalJs('window.resetCalls'),1);
+  await evalJs('window.fetch=window.beforeResetFetch');
+  assert.equal(db.get('SELECT COUNT(*) AS n FROM jobs').n,0);
+  assert.equal(db.get('SELECT COUNT(*) AS n FROM content_versions').n,1);
+  await evalJs('document.querySelector("[data-view=story]").click();document.querySelector("[data-scene=p3]").click();document.querySelector("[data-move=\\"-1\\"]").click()');
+  await wait('!document.querySelector("[data-apply]").disabled');
+  // The raw source waveform cannot seek an edited render even when their version matches.
+  const waveformCheck=await evalJs(`(async()=>{
+    const {timelineTracks,wireTimelineTracks}=await import('/js/views/studio-editroom-tracks.js');
+    const {mount}=await import('/js/lib.js');
+    const host=document.createElement('div');document.body.append(host);
+    mount(host,timelineTracks({segments:[{start:0,end:10}],cues:[],music:{},sfx:{},timings:{},measured:true,waveformAssetId:'raw_source'}));
+    const player={duration:10,currentTime:4,pause(){}};
+    const original=window.fetch;
+    window.fetch=async(url,options)=>String(url).includes('/raw_source/waveform')?new Response(JSON.stringify({ok:true,data:{peaks:[0.2,0.9,0.1],duration:50}}),{headers:{'Content-Type':'application/json'}}):original(url,options);
+    const cleanup=wireTimelineTracks(host,player,{measured:true});host.querySelector('[data-load-waveform]').click();
+    for(let i=0;i<50&&host.querySelector('canvas').hidden;i++)await new Promise(r=>setTimeout(r,20));
+    const canvas=host.querySelector('canvas');canvas.dispatchEvent(new MouseEvent('click',{clientX:200,bubbles:true}));
+    const result={loaded:!canvas.hidden,time:player.currentTime,note:host.querySelector('[data-waveform-note]').textContent};
+    cleanup();host.remove();window.fetch=original;return result;
+  })()`);
+  assert.equal(waveformCheck.loaded,true);
+  assert.equal(waveformCheck.time,4);
+  assert.match(waveformCheck.note,/clock may differ/);
   const evidence=process.env.ASM_UI_EVIDENCE_DIR??path.join(paths.tmp,'editor-ui');fs.mkdirSync(evidence,{recursive:true});
   for(const width of [1440,390]){
     await cdp.send('Emulation.setDeviceMetricsOverride',{width,height:1000,deviceScaleFactor:1,mobile:width<600},sessionId);

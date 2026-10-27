@@ -223,6 +223,7 @@ test('a depth video renders: the same face as with the light polish (never polis
     assert.equal(depth.status, 'succeeded');
     assert.ok(lines.some((l) => /depth: .*frames cut out, your room softly out of focus/.test(l)), lines.join('\n'));
     assert.equal(JSON.parse(depth.timings_json).look.depth, DEPTH_VERSION, 'noted with the look (covers take the polish from it)');
+    assert.equal(JSON.parse(depth.timings_json).captionClearance.status, 'unknown', 'the rectangular stand-in matte cannot measure anatomy');
     assert.equal(JSON.parse(rendered.polish.render.timings_json).look.depth, undefined);
     const v = (await probe(depth.video_path)).streams.find((s) => s.codec_type === 'video');
     assert.deepEqual([v.width, v.height], [1080, 1920]);

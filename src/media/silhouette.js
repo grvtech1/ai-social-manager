@@ -24,17 +24,23 @@ export function frameShape(rows) {
   // frame and its shoulders widen slowly, so simpler rules land on the crown or the eyes.)
   let peak = top;
   let neck = -1;
+  let shoulders = false;
   for (let i = top + 1; i < n; i += 1) {
+    // The bottom of a cut-out is not a neck. A cropped torso or an uncertain matte can
+    // end without showing any anatomy; do not turn empty rows into a measurement.
+    if (rows[i] < MIN_ROW) break;
     if (neck < 0) {
       if (rows[i] > rows[peak]) peak = i;
       else if (rows[i] <= rows[peak] * NARROWED) neck = i;
     } else if (rows[i] < rows[neck]) {
       neck = i;
     } else if (rows[i] >= rows[neck] * SHOULDERS) {
+      shoulders = true;
       break;
     }
   }
-  const neckY = neck > top ? neck : Math.min(n - 1, top + Math.round(n * 0.3));
+  if (neck <= top || !shoulders) return null;
+  const neckY = neck;
   return { headTop: top / n, neck: neckY / n, faceY: (top + (neckY - top) * FACE_FROM_TOP) / n };
 }
 
