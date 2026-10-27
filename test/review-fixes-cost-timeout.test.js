@@ -171,3 +171,4 @@ test('#18: a paid voice request has its own deadline and stops when the job is c
   job.abort(new Error('job cancelled'));
   assert.ok(inJob.aborted, "the job's cancel aborts the request");
 });
+import './helpers.js';

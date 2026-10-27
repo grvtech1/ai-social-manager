@@ -3,11 +3,20 @@
 import './env.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
+import { after } from 'node:test';
 import { ensureDataDirs, paths } from '../src/config.js';
 import { openDatabase } from '../src/db/database.js';
 import { defaultSettings, updateSettings, getSettings } from '../src/core/settings.js';
 import { newId, nowIso, sha256File } from '../src/core/util.js';
 import { resetAllCircuits } from '../src/ai/circuit-breaker.js';
+
+// Release native SQLite/WAL handles before env.mjs removes this test file's scratch folder.
+// On Windows, leaving a handle open until process teardown forces every removal retry to fail.
+const fixtureDatabases = new Set();
+after(() => {
+  for (const db of fixtureDatabases) if (db.raw.isOpen) db.close();
+  fixtureDatabases.clear();
+});
 
 export function freshDb(name = 'app') {
   if (!process.env.ASM_DATA_DIR || path.resolve(paths.data) !== path.resolve(process.env.ASM_DATA_DIR)) {
@@ -17,7 +26,9 @@ export function freshDb(name = 'app') {
   resetAllCircuits();
   ensureDataDirs();
   const file = path.join(paths.data, `${name}-${Date.now()}-${Math.random().toString(36).slice(2)}.db`);
-  return openDatabase(file);
+  const db = openDatabase(file);
+  fixtureDatabases.add(db);
+  return db;
 }
 
 export function settingsFor(db, patch = {}) {

@@ -88,3 +88,4 @@ test('durationCheck: his own target is named as his choice, apart from what the 
   assert.equal(durationCheck(2, p).status, 'fail');
   assert.equal(durationCheck(181, p).status, 'fail');
 });
+import './helpers.js';

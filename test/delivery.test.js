@@ -81,3 +81,4 @@ test('every saved version carries directions that match its lines (an edited lin
   const v2 = currentVersion(db, item.id).package;
   assert.equal(cueWords(v2.scenes[1].delivery.cue), cueWords(v2.scenes[1].narration));
 });
+import './helpers.js';
