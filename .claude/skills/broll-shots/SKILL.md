@@ -13,8 +13,14 @@ He rejected the first AI clips (a toggle switch, a chai stall, dominoes): "not r
 - **Yes** → B-roll, in this order of preference:
   1. A real screen recording of the thing.
   2. A real moment he can film himself (his phone, his notes, his desk).
-  3. A stock clip (Pexels, free) that shows the same action literally.
-  4. An AI clip of the literal action.
+  3. A stock clip (Pexels, free) that shows the same action literally (picture only; credit "Footage: Pexels" in the
+     caption).
+  4. An AI clip of the literal action:
+     - made in Flow (Veo, below);
+     - or the app's own AI clips: LTX-2.x through WanGP on a free Kaggle T4 (Studio → AI clips). The LTX-2.x
+       Community Licence is free below $10 M annual revenue.
+- **A reel about an AI model or product:** show only the maker's **official demo** footage (short excerpt, credited)
+  or the real product on his screen. Never an illustration that pretends to be the product. Self-made audio only.
 - **No, or it would be a metaphor** → no B-roll: his face full frame, with word pop-ups (keyword, number, checklist). That is the default, and it is fine.
 - Never on a demo point (the real screen is shown there). Never on the hook or the CTA (his face connects).
 - At most about half the points get B-roll; his face carries the video.

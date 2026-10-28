@@ -12,25 +12,36 @@ This is a local YouTube Shorts / Instagram Reels app for the channel @aipop_up (
 - Renders use the local laptop or a Kaggle T4 (free quota, see `docs/CLOUD.md`). Check the worker/queue state in the app (Operations) instead of assuming an earlier outage.
 - To try a render without touching real data, render a copy of the database with `ASM_DATA_DIR` pointing at a scratch folder.
 
-## Current policy (7 Oct 2026): the one source of truth
+## Current policy (updated 28 Oct 2026): the one source of truth
 Skills follow this section. Dated incidents and old settings are evidence in `knowledge/production-history.md`, not rules.
 
-### Two routes
-- **Camera route:** his real recording, real voice. Skills: `take-cleanup`, `screen-demo-prep`, `video-review`.
-- **Avatar route (authorised 7 Oct 2026):** a reusable synthetic presenter from his own reference recordings: real face motion from the reference kit, AI lip-sync, his cloned voice. Skill: `ai-twin-video`.
-  - His time is limited: a new full take per episode is **not** the default. Real recording is his choice for later, or the fallback when a measured limitation blocks a line and he chooses it.
-  - Reference-conditioned synthesis is not a "trained" avatar: say "trained" only if a model was actually fine-tuned.
-- Both routes use the same gates, labels and approval.
+### Routes
+- **Camera route** (his real face and voice; his preference): skills `take-cleanup`, `screen-demo-prep`,
+  `video-review`. Screen tutorials are this route with a screen recording.
+- **Full-AI reel:** his cloned voice (IndicF5 on free Kaggle, reference `ref_plus.wav` + the all-Devanagari
+  `ref_plus_dev.txt`) with drawn/animated visuals and no face.
+  - Skill `aipop-reel` (shared with Codex in `Documents\AI-PopUp-work\skills\aipop-reel`).
+  - The voice is never sped up or pitch-shifted.
+- **Avatar route: PARKED** (28 Oct). The HOM Stage 2 avatar was rejected, and the best engine costs ~$7–8 a video
+  (₹0 rule). Use it only when he asks. Skill `ai-twin-video`. Reference-conditioned synthesis is not a "trained"
+  avatar: say "trained" only if a model was actually fine-tuned.
+- **He picks the route per video.** All routes use the same gates, labels and approval.
 
 ### Spending, downloads and uploads
 - **No new spending:** no paid APIs, no new subscriptions or trials, no GPU rental. Never start a trial or plan implicitly.
 - **Entitlements he already has** may be used for their purpose:
-  - Google AI Pro: Flow/Veo credits on 2 accounts.
-  - The Adobe Creative Cloud trial he started on 6 Oct (Firefly backdrops). Cancelling before it bills is his decision; remind him.
-  - The free Kaggle GPU quota.
+  - Google AI Pro: Flow/Veo credits on 2 accounts. Direct Veo API generation is off (Google Cloud billing; needs a
+    separate authorization).
+  - The free Kaggle GPU quota on his own account (grvpal1); his brothers' accounts only on his word, never rotated
+    automatically.
+  - ElevenLabs Creator credits: not used unless he says so (his 18 Oct rule).
+  - The Adobe Creative Cloud trial (6 Oct): ask him before any use.
 - **Ask first, once per bounded operation:** new downloads, dependencies or models; cloud runs; any upload of his media. State the need, the source and licence, size and runtime, retention and cleanup, time and cost, then wait for his go.
   - His consent to use his own face and voice is given: do not ask for it again.
-  - Laptop limits: 8 GB RAM, Intel i5, no NVIDIA GPU. Ask before Docker.
+  - Laptop limits: 16 GB RAM, Intel i5, no NVIDIA GPU. Ask before Docker.
+    - One heavy job at a time (render, full test suite, big encode).
+    - Renders fail with out-of-memory when the commit charge nears its ~23.8 GB limit, so close other apps first.
+    - Keep ≥ 10 GB free on C:.
 - **No permission needed:** local inspection, relevant edits and mocked tests.
 - Never publish, and never upload his media to a new external service or a public dataset/notebook, without his yes in chat.
 
@@ -82,7 +93,14 @@ Skills follow this section. Dated incidents and old settings are evidence in `kn
 
 ## Confirmed creator preferences
 These are from the creator's own words; add only confirmed ones.
-- **Scripts.** Spoken Hinglish. Every line ends on the verb (…hai, …karo, …milega) and is 6–14 words. Cut a point, never the grammar. QC check: `writing.spoken`.
+- **Scripts.** Spoken Hinglish that must "not sound AI content at all" (9 Oct). Every line ends on the verb (…hai,
+  …karo, …milega).
+  - Line lengths vary: short check-ins, normal lines and one longer explanation per point. Spread ≥ 0.35; the old
+    fixed "6–14 words" rule made scripts sound read out.
+  - Cut a point, never the grammar. QC checks: `writing.spoken`, `writing.rhythm`, `writing.human`.
+  - **Connect first** (24 Oct): the first line names the viewer's situation and problem; the payoff comes within
+    ~5 s; chapters give a visible thread.
+  - **No length cap** (20 Oct: "jo better ho wo karo").
 - **Screen content.** Do not show text that just repeats the narration. Show the real thing: screen recordings, numbers, steps.
 - **Layout.** Face full frame for talking. Split for tutorials and proof, with a full-screen cutaway when text would be too small.
   - Each point: his face, half screen or full screen (Studio → AI Edit). Each video: on a half screen, his face on top or the clip on top (18 Oct 2026, his choice per video; Setup holds the default).
@@ -90,8 +108,12 @@ These are from the creator's own words; add only confirmed ones.
 - **AI B-roll (2026-10-06).** A realistic AI clip in the lower half, matching what he is saying on that point, with his face on top.
   - It must be LITERAL. No literal shot means no B-roll: his face with word pop-ups. See the `broll-shots` skill.
   - Clips are made in Veo with a 16:9 prompt (`src/content/veo-prompt.js`), always tagged "AI-generated", shown whole (the Veo watermark stays).
-  - Never used on a demo point; demos show the real screen.
-- **Face and lips.** Never covered by graphics. Captions sit below the lower lip.
+    The app can also make AI clips with LTX-2.x on a free Kaggle T4. Real Pexels footage (picture only, credited)
+    comes before AI clips.
+  - Never used on a demo point; demos show the real screen. A reel about an AI product shows only official demo
+    footage or the real product.
+- **Face and lips.** Never covered by graphics. Captions go below the face; when no readable band fits, above the
+  head, else in a reserved header band (28 Oct, `captions.js`). The last two are a manual QC check.
 - **Look.** His real face; AI-generated looks did not resemble him.
 - **Production direction (2026-10-07, his words; the target for every upcoming video):**
   - Hand gestures only where they naturally support the explanation.
@@ -101,14 +123,20 @@ These are from the creator's own words; add only confirmed ones.
 
 ## How to make a video (skills and tools)
 - Skills in `.claude/skills/`:
-  - `aipop-video`: the whole flow, both routes
+  - `aipop-video`: the whole flow, every route
   - `hinglish-script`
   - `take-cleanup` (camera route)
   - `screen-demo-prep`
   - `broll-shots`
   - `video-review`
-  - `ai-twin-video` (avatar route)
+  - `ai-twin-video` (avatar route, parked)
+- Shared skills in `Documents\AI-PopUp-work\skills\`:
+  - `aipop-reel`: full-AI reels, from the voice takes to the finished file
+  - `gaurav-avatar`
+- Claude's global skill `master-video-studio` (`~/.claude/skills`): file-based cuts, loudness, and the technical QA
+  gate (`visual_qa.py`) used by `video-review`.
 - Tools in `scripts/creator/`:
+  - `script-check.mjs`: checks a script file (`## title` + numbered lines) for AI-sounding formulas, rhythm and unfinished lines
   - `inspect.mjs`: first look at footage on Kaggle (people in frame, private screens); 1 frame a second, verdicts FLAGGED / NEEDS-REVIEW / NO-FLAGS-IN-SAMPLED-FRAMES
   - `transcribe.mjs`: Whisper large-v3 on Kaggle
   - `words.mjs`: romanised transcript on the cut clock
@@ -121,6 +149,10 @@ These are from the creator's own words; add only confirmed ones.
 
 ## Editing defaults
 Implemented in `src/media/`.
+- **Edit room** (Studio, since 28 Oct, migration 27):
+  - Every edit is a draft command (autosave, undo/redo that survive a reopen).
+  - Apply = one new version + one preview render; restore = a new version from an old one.
+  - Gestures never render. `docs/EDITOR-155-IMPLEMENTATION.md`.
 - **Pop-ups.** Word-timed (`beats.js`), placed above the head as measured from the matte (`silhouette.js`).
 - **Opening title.** Set behind the head for at most 5 s, so the last line must stay readable.
 - **Punch-in zooms.** On new points and jump cuts (`split.js` `punchBoundaries`), never more often than every 1.4 s. 12 %, centred on the face (`jumpZoom`).

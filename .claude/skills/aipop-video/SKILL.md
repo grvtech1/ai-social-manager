@@ -1,6 +1,6 @@
 ---
 name: aipop-video
-description: Make one @aipop_up Short/Reel end to end in the local app — topic, Hinglish script, camera or avatar route, take clean-up or avatar run, B-roll, render, review, his approval, export. Use whenever the creator wants a new video made, a recording or his avatar turned into a video, or asks "what next" on a video in progress.
+description: Make one @aipop_up Short/Reel end to end in the local app — topic, Hinglish script, camera route or full-AI reel (avatar route parked), take clean-up or voice run, B-roll, render, review, his approval, export. Use whenever the creator wants a new video made, a recording or his avatar turned into a video, or asks "what next" on a video in progress.
 ---
 
 # One AI PopUp video, end to end
@@ -8,22 +8,30 @@ description: Make one @aipop_up Short/Reel end to end in the local app — topic
 He judges by eye on his phone. Finish real videos; do not build features. Policy (routes, spending, uploads, labels, approval, previews) is in `CLAUDE.md` → "Current policy"; read it first.
 
 ## Choose the route (ask only if he has not said)
-- **Avatar route** (default while his recording time is short): his reusable synthetic presenter, from the reference kit. Skill `ai-twin-video`. No new recording is needed.
-- **Camera route:** he records this script. Skills `take-cleanup`, `screen-demo-prep`.
-- Never switch him to recording just because the avatar is hard. Say what failed, name the line, and let him choose.
+- **Camera route** (his real face and voice; his preference): he records this script. Skills `take-cleanup`,
+  `screen-demo-prep`. Screen tutorials are this route with a screen recording (Studio's screen tutorial path).
+- **Full-AI reel** (his cloned voice, IndicF5 + drawn/animated visuals, no face): skill `aipop-reel`
+  (`AI-PopUp-work/skills/aipop-reel`). Labels: AI voice on screen and on both platforms. For that video, Human-only
+  is his switch.
+- **Avatar route: PARKED.**
+  - The HOM Stage 2 avatar was rejected.
+  - The good engine (InfiniteTalk) costs ~$7–8 a video, against the ₹0 rule.
+  - Use it only when he asks for it. Skill `ai-twin-video`.
+- When a route fails, say what failed and name the line. He chooses the next step.
 
 ## The flow
 
 | # | Step | Skill / tool | His part |
 |---|---|---|---|
 | 1 | Topic + facts with sources | the app's research and topics | Picks one of 3 |
-| 2 | Spoken Hinglish script | `hinglish-script` | Reads it aloud once and flags lines that feel unnatural |
+| 2 | Spoken Hinglish script: connect-first hook, payoff in ~5 s, chapters, sourced facts | `hinglish-script` | Reads it aloud once and flags lines that feel unnatural |
 | 3a | Camera: recording brief, then take clean-up | below, `take-cleanup` | Records |
-| 3b | Avatar: references, voice, lip-sync run, finishing | `ai-twin-video` | Says go for each cloud run |
+| 3b | Full-AI reel: voice takes on Kaggle, pick, build, stage, render | `aipop-reel` | Runs the Kaggle launch command; listens to the voice |
 | 4 | Screen recording or real web pages for demo points | `screen-demo-prep`, `page-bands.cjs` | Records the screen (camera route) |
 | 5 | B-roll, only where literal | `broll-shots` | Makes clips in Flow (optional) |
-| 6 | Render, then diagnostics and fixes of what is clearly broken | `video-review` | — |
-| 7 | Needs-review preview packet, his judgments in Studio, then export | the app's Studio → Approve | Watches with sound, ticks his checks, says yes |
+| 6 | Edit in Studio → **Edit room** (drafts, undo/redo, autosave, split/reorder/remove, Apply → preview, restore; since 28 Oct) | the app | Edits by hand if he wants |
+| 7 | Render, then diagnostics and fixes of what is clearly broken | `video-review` (incl. the 1-min technical gate) | — |
+| 8 | Needs-review preview packet, his judgments in Studio, then export | the app's Studio → Approve | Watches with sound, ticks his checks, says yes |
 
 ## Recording brief (camera route; send with the script, short Hinglish)
 - Phone camera app: portrait, 1080p, 30 fps (fixed frame rate if offered). Not Phone Link or a webcam (black bars, low resolution).
@@ -38,7 +46,12 @@ He judges by eye on his phone. Finish real videos; do not build features. Policy
 - **Background:** his real room (`presenter.background: 'original'`). The studio is a candidate edit: it needs the edge checks, and the original room is the fallback.
 - **Layout:** face full frame for talking. Split (face on top, real screen below) for demos, with a full-screen demo cutaway when text is too small.
 - **B-roll:** only if it literally shows what is being said. Never metaphors. Otherwise his face with word pop-ups.
-- **Captions:** the words actually spoken. Estimated caption timing stays a manual check until he confirms it.
+- **Captions:**
+  - The words actually spoken. Estimated caption timing stays a manual check until he confirms it.
+  - Never over his face: below the face, else above the head, else a header band (28 Oct).
+  - Kinetic one-word captions exist but are OFF until he approves them on a real take.
+- **Length:** no cap; the first 15 s decide retention (the steep drop is at ~3–16 s).
+- **Voice:** never sped up or pitch-shifted, real or cloned.
 
 ## Waiting is not working
 - Cloud renders and runs take minutes to an hour: ranges, not promises. Start them, and keep going on the next script or brief.

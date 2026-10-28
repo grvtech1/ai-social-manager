@@ -20,6 +20,30 @@ node scripts/creator/review.mjs --video <render>/final.mp4 --source <real take o
 - `recording-vs-render.png`: side by side at full size. Look at it.
 - `captions.txt`: every cue with its time.
 
+## 1b. Technical gate (every route, 1 min, no install)
+```
+python C:\Users\Gaurav\.claude\skills\master-video-studio\scripts\visual_qa.py <final.mp4> --work <work>\qa --target-lufs -14 [--cuts <cuts.txt>]
+```
+- **Fails** (fix before he sees it):
+  - A/V duration drift > 0.1 s;
+  - a black run inside the video;
+  - a frozen picture ≥ 2 s (a still with no motion, or a bad join);
+  - a missing audio or video stream.
+- **Warnings to judge:**
+  - loudness more than 1 LU off -14 LUFS (his published reels sit at -13.9);
+  - true peak above -1 dBTP;
+  - frozen runs of 0.8–2 s.
+- **Look at `qa-contact-sheet.png`** (green box = platform safe zone, vertical x 90–990, y 220–1520) and at
+  `qa-boundaries.png` (the frame before and after every cut). Look for:
+  - text outside the box;
+  - a flash or jump at a join;
+  - a sideways or cropped face.
+- Full-AI reels also need:
+  - the engine's 1-fps sheet plus the tail frames;
+  - the voice re-transcribed and compared with the script, word by word;
+  - the voice timeline: after any timeline change, rebuild `audio/mix.wav` before finalize (a 0.05 s cue drift
+    slipped through on RAG v4).
+
 ## 2. Look at the sheet, point by point
 - For each point, the right visual sits under the words it belongs to: compare the scene timings with the caption cues.
 - Captions:
@@ -31,6 +55,11 @@ node scripts/creator/review.mjs --video <render>/final.mp4 --source <real take o
 - Nothing ever covers his lips (7 Oct 2026: captions sat on his mouth in punched-in shots).
   - Measure the mouth y with MediaPipe in every face scene, punch-ins included.
   - Pass: the mouth is at least 100 px above the caption line.
+  - Since 28 Oct (`captions.js`, `CAPTION_LAYOUT_VERSION` 3) captions go below the face, else above the head, else
+    into a reserved header band (the video shrinks under it). The QC item `caption-clearance` is manual for the last
+    two placements. Check on the frames that:
+    - an above-head caption does not sit on his hair (review 158 saw it touching);
+    - a header layout looks acceptable to him.
   - If two takes are joined, their face position must match within ±5 px; align the later take before rendering.
 - Screen points: open a full-size split frame for each.
   - Every line is whole, no word cut at the sides, the highlight is on the words he says.

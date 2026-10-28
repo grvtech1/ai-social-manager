@@ -5,6 +5,13 @@ description: Make an @aipop_up video on the avatar route — Gaurav's reusable s
 
 # Avatar route, end to end
 
+> **PARKED (28 Oct 2026).** Use this route only when he asks for it by name.
+> - The HOM Stage 2 avatar (run-11) was rejected.
+> - The best engine (InfiniteTalk) costs ~$7–8 a video, which breaks the ₹0 rule.
+> - The next step, if he revives it, is a still-base recording + a 5–10 s test clip first (memory `hom-stage2-avatar`).
+>
+> His current routes are the camera route and full-AI reels (skill `aipop-reel`).
+
 Policy (spending, uploads, labels, approval, previews) is in `CLAUDE.md` → "Current policy". This skill is the mechanics. Old takes, numbers and incidents are in `knowledge/production-history.md`: evidence only, never defaults.
 
 What this route can and cannot do (say it plainly when asked):
