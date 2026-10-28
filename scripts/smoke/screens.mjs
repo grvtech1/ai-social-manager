@@ -103,6 +103,8 @@ try {
   const ROUTES = [
     ['home', '#/home'], ['overview', '#/overview'], ['studio', '#/studio'], ...(contentId ? [['studio-item', `#/studio/${contentId}`], ['studio-aiedit', `#/studio/${contentId}`, 'aiedit']] : []),
     ...(reviewId ? [['studio-review', `#/studio/${reviewId}`, 'qc']] : []),
+    // the full-screen editor (28 Oct): its first step, and the Captions step with the highlight styles
+    ...(contentId ? [['editor', `#/editor/${contentId}`], ['editor-captions', `#/editor/${contentId}`, 'click:#ew-tab-captions']] : []),
     ['posts', '#/posts'], ...(postId ? [['post-item', `#/posts/${postId}`]] : []), ['calendar', '#/calendar'], ['research', '#/research'], ['publishing', '#/publishing'], ['analytics', '#/analytics'],
     ['community', '#/community'], ['learning', '#/learning'], ['operations', '#/operations'], ['setup', '#/setup'], ['setup-production', '#/setup', 'production'],
     ['more-menu', '#/home', 'click:[data-view="more"]'],
