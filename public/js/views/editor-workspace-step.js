@@ -1,0 +1,251 @@
+// The six steps of the full-screen editor (#/editor/<id>). Each step reuses the panel the video page already had —
+// Edit room, hooks, covers, formats — so there is one way to do each job. Captions and Sounds are small panels that
+// send the Edit room's own commands to the same draft: nothing renders until Apply.
+import { api, html, mount, remount, toast, state } from '../lib.js';
+import { timelineOf } from '../editor-model.js';
+import { timelineTracks, wireTimelineTracks } from './studio-editroom-tracks.js';
+import { mountEditRoom } from './studio-editroom.js';
+import { hooksCard, wireHooksCard } from './studio-hooks.js';
+import { mountCovers } from './studio-covers.js';
+import { mountDelivery } from './studio-delivery.js';
+
+export const STEPS = [
+  { key: 'cut', label: 'Cut', hint: 'Points, takes, order' },
+  { key: 'captions', label: 'Captions', hint: 'Style and size' },
+  { key: 'hook', label: 'Hook', hint: 'The first 3 seconds' },
+  { key: 'sounds', label: 'Sounds', hint: 'Music and effects' },
+  { key: 'cover', label: 'Cover', hint: 'Thumbnail' },
+  { key: 'export', label: 'Export', hint: 'Formats and files' },
+];
+
+// Caption layout = style (+ kinetic variant); highlight = how the spoken word stands out (src/media/captions.js).
+const LAYOUTS = [
+  ['chunk', 'Readable chunks', 'A few words at a time'],
+  ['kinetic-word', 'One word', 'One word at a time, it pops'],
+  ['kinetic-phrase', 'Phrase', 'The word said + the next one in grey'],
+];
+const HIGHLIGHTS = [
+  ['colour', 'Coloured word', 'The word said turns yellow'],
+  ['highlighter', 'Highlighter', 'A marker box behind it'],
+  ['box', 'Word box', 'A dark box follows each word'],
+  ['underline', 'Underline', 'A line under the word'],
+  ['none', 'None', 'Plain captions'],
+];
+const endpoint = (id, action = '') => `/api/content/${encodeURIComponent(id)}/editor${action ? `/${action}` : ''}`;
+const selected = (a, b) => (a === b ? 'selected' : '');
+
+/** One draft command; a 409 means someone else changed the draft, so the caller reloads instead of replaying. */
+async function sendCommand(id, draft, command) {
+  try {
+    return { draft: await api('POST', endpoint(id, 'command'), { rev: draft.rev, command }), error: '' };
+  } catch (err) {
+    if (err.status !== 409) return { draft, error: `${err.message}${err.hint ? ` ${err.hint}` : ''}` };
+    return { draft: await api('GET', endpoint(id)).catch(() => draft), error: 'The draft changed elsewhere; the latest saved draft is loaded. Check it, then try again.' };
+  }
+}
+
+/** The draft's timeline under a step's controls, played against the step's own preview video. */
+function trackStrip(d, draft, cues) {
+  const pkg = draft.project.package;
+  const edits = pkg.editSettings ?? {};
+  const measured = !draft.dirty && d.render?.version_id === draft.baseVersionId;
+  return {
+    measured,
+    markup: timelineTracks({
+      segments: timelineOf(pkg, d.render?.timings, { measured }), cues,
+      music: { ...state.settings?.production?.music, ...edits.music }, sfx: { ...state.settings?.production?.sfx, ...edits.sfx },
+      timings: d.render?.timings, measured, waveformAssetId: pkg.voice?.narrationAssetId ?? pkg.presenter?.assetId,
+    }),
+  };
+}
+
+/** A small draft-backed panel: loads the draft, paints `body(draft)`, wires `bind(el, run)`; run(command) saves it. */
+async function mountDraftPanel(el, ctx, { title, help, body, bind, withTrack = true, afterSave = null }) {
+  const { d, current, onDraft } = ctx;
+  const id = d.item.id;
+  let draft = await api('GET', endpoint(id));
+  const cueData = withTrack ? await api('GET', `/api/content/${encodeURIComponent(id)}/editor/captions`).catch(() => ({ cues: [] })) : null;
+  let busy = false;
+  let error = '';
+  let cleanupTrack = null;
+  const alive = () => current();
+  const run = async (command) => {
+    if (busy || !alive()) return;
+    busy = true;
+    paint();
+    const result = await sendCommand(id, draft, command);
+    draft = result.draft;
+    error = result.error;
+    busy = false;
+    if (!alive()) return;
+    if (!error) toast('Saved to the draft. Apply to see it in the video.');
+    onDraft?.(draft);
+    if (!error && afterSave) { await afterSave(); return; }
+    paint();
+  };
+  function paint() {
+    if (!alive()) return;
+    cleanupTrack?.();
+    cleanupTrack = null;
+    const strip = withTrack ? trackStrip(d, draft, draft.project.package.editSettings?.captions?.cues ?? cueData.cues ?? []) : null;
+    remount(el, html`<div class="ew-step-card">
+      <h2>${title}</h2><p class="help">${help}</p>
+      ${error ? html`<div class="alert danger" role="alert">${error}</div>` : ''}
+      <fieldset class="ew-controls" ${busy ? 'disabled' : ''}>${body(draft)}</fieldset>
+      ${strip ? html`<div class="ew-track">${strip.markup}</div>` : ''}
+    </div>`);
+    bind(el, run, draft);
+    if (strip) cleanupTrack = wireTimelineTracks(el.querySelector('.ew-track'), ctx.previewVideo(), { measured: strip.measured, current: alive });
+  }
+  if (alive()) onDraft?.(draft);
+  paint();
+  return () => { cleanupTrack?.(); };
+}
+
+function captionsStep(el, ctx) {
+  return mountDraftPanel(el, ctx, {
+    title: 'Captions',
+    help: 'Word timing comes from the voice. Choose how the words appear; the change goes to the draft.',
+    body: (draft) => {
+      const setup = state.settings?.production?.captions ?? {};
+      const c = { ...setup, ...draft.project.package.editSettings?.captions };
+      const variant = c.kinetic?.variant ?? setup.kinetic?.variant ?? 'phrase';
+      const layout = (c.style ?? 'chunk') === 'kinetic' ? `kinetic-${variant}` : 'chunk';
+      const highlight = c.highlightStyle ?? 'colour';
+      return html`
+        <h3 class="ew-sub">Layout</h3>
+        <div class="ew-choice" role="radiogroup" aria-label="Caption layout">
+          ${LAYOUTS.map(([v, l, h]) => html`
+            <label class="ew-option ${layout === v ? 'on' : ''}"><input type="radio" name="ew-cap-layout" value="${v}" data-cap-layout ${layout === v ? 'checked' : ''}><strong>${l}</strong><span class="help">${h}</span></label>`)}
+        </div>
+        <h3 class="ew-sub">Highlight</h3>
+        ${layout === 'chunk' ? html`<div class="ew-choice ew-choice-5" role="radiogroup" aria-label="How the spoken word stands out">
+          ${HIGHLIGHTS.map(([v, l, h]) => html`
+            <label class="ew-option ${highlight === v ? 'on' : ''}"><input type="radio" name="ew-cap-hl" value="${v}" data-cap-hl ${highlight === v ? 'checked' : ''}><span class="ew-hl-sample" data-hl="${v}" aria-hidden="true">Skim <b>in</b> 6</span><strong>${l}</strong><span class="help">${h}</span></label>`)}
+        </div>` : html`<p class="help">Kinetic captions show the spoken word with a pop and key words in the accent serif.</p>`}
+        <label>Caption size<input data-cap-size type="number" min="24" max="100" value="${c.fontSize ?? 62}"></label>`;
+    },
+    bind: (el, run) => {
+      el.querySelectorAll('[data-cap-layout]').forEach((r) => r.addEventListener('change', (e) => {
+        const v = e.currentTarget.value;
+        run(v === 'chunk' ? { type: 'captions.set', style: 'chunk' } : { type: 'captions.set', style: 'kinetic', kinetic: { variant: v.slice('kinetic-'.length) } });
+      }));
+      el.querySelectorAll('[data-cap-hl]').forEach((r) => r.addEventListener('change', (e) => run({ type: 'captions.set', highlightStyle: e.currentTarget.value })));
+      el.querySelector('[data-cap-size]')?.addEventListener('change', (e) => run({ type: 'captions.set', fontSize: Number(e.currentTarget.value) }));
+    },
+  });
+}
+
+async function soundsStep(el, ctx) {
+  const media = await api('GET', `/api/editor/media?contentId=${encodeURIComponent(ctx.d.item.id)}`).catch(() => []);
+  return mountDraftPanel(el, ctx, {
+    title: 'Sounds',
+    help: html`Music dips by itself whenever you speak (ducking is always on); sound effects mark the cuts. Levels are in dB (0 = full).
+      Voice clean-up: ${state.settings?.production?.cleanup?.enabled ? 'on' : 'off'} · AI noise removal: ${state.settings?.cloud?.voiceEnhance ? 'on' : 'off'} (<a href="#/setup">Settings</a>).`,
+    body: (draft) => {
+      const edits = draft.project.package.editSettings ?? {};
+      const music = { ...state.settings?.production?.music, ...edits.music };
+      const sfx = { ...state.settings?.production?.sfx, ...edits.sfx };
+      return html`
+        <label>Music<select data-music><option value="">No music</option>${media.filter((a) => a.kind === 'music' && !a.missing).map((a) => html`<option value="${a.id}" ${selected(a.id, music.assetId)}>${a.name}</option>`)}</select></label>
+        <div class="ew-grid">
+          <label>Music level (dB)<input data-music-level type="number" min="-60" max="0" value="${music.volumeDb ?? -24}"></label>
+          <label>Fade in (s)<input data-music-in type="number" min="0" max="10" step="0.1" value="${music.fadeIn ?? 0}"></label>
+          <label>Fade out (s)<input data-music-out type="number" min="0" max="10" step="0.1" value="${music.fadeOut ?? 0}"></label>
+        </div>
+        <label class="check"><input data-sfx type="checkbox" ${sfx.enabled === true ? 'checked' : ''}>Sound effects on cuts</label>
+        <label>Effects level (dB)<input data-sfx-level type="number" min="-60" max="0" value="${sfx.volumeDb ?? 0}"></label>
+        <button class="btn" type="button" data-audio-save>Save sounds</button>`;
+    },
+    bind: (el, run) => {
+      el.querySelector('[data-audio-save]')?.addEventListener('click', async () => {
+        // read every field first: the first command repaints the panel from the draft
+        const value = (s) => el.querySelector(s).value;
+        const music = { type: 'music.set', assetId: value('[data-music]') || null, volumeDb: Number(value('[data-music-level]')), fadeIn: Number(value('[data-music-in]')), fadeOut: Number(value('[data-music-out]')) };
+        const sfx = { type: 'sfx.set', enabled: el.querySelector('[data-sfx]').checked, volumeDb: Number(value('[data-sfx-level]')) };
+        await run(music);
+        await run(sfx);
+      });
+    },
+  });
+}
+
+/** Cut = a Pauses card (his own recordings only) above the Edit room. A pause change reloads the step, so the Edit
+ *  room starts from the new draft revision instead of meeting a conflict on its next command. */
+async function cutStep(el, ctx) {
+  mount(el, html`<div class="ew-cut-tools"></div><div class="ew-cut-room"></div>`);
+  const draft = await api('GET', endpoint(ctx.d.item.id));
+  let cleanupTools = () => {};
+  if (draft.project.package.takePlan) {
+    const tighten = state.settings?.production?.tighten;
+    cleanupTools = await mountDraftPanel(el.querySelector('.ew-cut-tools'), ctx, {
+      title: 'Pauses',
+      help: html`Gaps between your sentences, longer or shorter. Your voice is never sped up. Jump cuts in Settings: ${tighten?.enabled ? `on, longest pause ${tighten.maxPause} s` : 'off'} (<a href="#/setup">change</a>).`,
+      withTrack: false,
+      afterSave: ctx.refresh,
+      body: (d) => {
+        const scales = d.project.package.takePlan?.pauseScales ?? {};
+        const base = d.project.package.takePlan?.pauseScale ?? 1;
+        const slider = (key, label) => html`<label>${label} <output data-pause-out="${key}">x${(scales[key] ?? base).toFixed(2)}</output>
+          <input data-pause="${key}" type="range" min="0.6" max="1.4" step="0.05" value="${scales[key] ?? base}" aria-describedby="ew-pause-help"></label>`;
+        return html`${slider('face', 'Over your face')}${slider('broll', 'Over B-roll')}
+          <p class="help" id="ew-pause-help">x0.6 = tighter, x1.0 = as learned, x1.4 = looser.</p>
+          <button class="btn" type="button" data-pause-save>Save pauses</button>`;
+      },
+      bind: (panel, run) => {
+        panel.querySelectorAll('[data-pause]').forEach((s) => s.addEventListener('input', (e) => { panel.querySelector(`[data-pause-out="${e.currentTarget.dataset.pause}"]`).textContent = `x${Number(e.currentTarget.value).toFixed(2)}`; }));
+        panel.querySelector('[data-pause-save]')?.addEventListener('click', () => run({ type: 'pauses.set', face: Number(panel.querySelector('[data-pause=face]').value), broll: Number(panel.querySelector('[data-pause=broll]').value) }));
+      },
+    });
+  }
+  const cleanupRoom = (await mountEditRoom(el.querySelector('.ew-cut-room'), ctx.d, ctx.refresh, ctx.current)) ?? (() => {});
+  return () => { cleanupTools?.(); cleanupRoom(); };
+}
+
+async function hookStep(el, { d, refresh, current }) {
+  mount(el, html`<div class="empty">Loading hook options…</div>`);
+  const data = await api('GET', `/api/content/${encodeURIComponent(d.item.id)}/hooks`);
+  if (!current()) return () => {};
+  remount(el, html`<div class="ew-step-card"><h2>Hook</h2><p class="help">The first 3 seconds decide if people stay. Pick the opening line.</p>${hooksCard(d.item, data)}</div>`);
+  wireHooksCard(el, d.item, refresh);
+  return () => {};
+}
+
+async function exportStep(el, { d, refresh, current }) {
+  const approved = ['approved', 'scheduled', 'published', 'failed'].includes(d.item.state) && d.item.approved_version_id && !d.reviewRequired;
+  remount(el, html`<div class="ew-step-card"><h2>Export</h2>
+    <p class="help">${approved ? 'Make the upload package, or other sizes below.' : 'Approve the video on its page first; the package is made from the approved version.'}</p>
+    ${approved ? html`<button class="btn primary" type="button" data-ew-export>Export package</button><pre class="ew-export-dir" hidden></pre>` : html`<a class="btn" href="#/studio/${d.item.id}">Go to approval</a>`}
+    <div class="ew-delivery"></div></div>`);
+  el.querySelector('[data-ew-export]')?.addEventListener('click', async (e) => {
+    e.currentTarget.disabled = true;
+    try {
+      const x = await api('POST', `/api/content/${encodeURIComponent(d.item.id)}/export`);
+      const pre = el.querySelector('.ew-export-dir');
+      pre.textContent = x.dir;
+      pre.hidden = false;
+      toast('Export ready (exported, not published).');
+    } catch (err) { toast(err.message, 'bad'); } finally { if (current()) e.currentTarget.disabled = false; }
+  });
+  const delivery = el.querySelector('.ew-delivery');
+  try {
+    return (await mountDelivery(delivery, d, refresh, current)) ?? (() => {});
+  } catch (err) {
+    // the export part above still works when the formats panel cannot load
+    if (current()) mount(delivery, html`<div class="alert warn small">Other sizes could not load: ${err.message}</div>`);
+    return () => {};
+  }
+}
+
+/** Mount one step into `panel`; resolves to its cleanup function. */
+export async function mountStep(key, panel, ctx) {
+  switch (key) {
+    case 'cut': return cutStep(panel, ctx);
+    case 'captions': return captionsStep(panel, ctx);
+    case 'hook': return hookStep(panel, ctx);
+    case 'sounds': return soundsStep(panel, ctx);
+    case 'cover': return (await mountCovers(panel, ctx.d, ctx.jobs, ctx.refresh, ctx.current)) ?? (() => {});
+    case 'export': return exportStep(panel, ctx);
+    default: throw new Error(`Unknown editor step: ${key}`);
+  }
+}

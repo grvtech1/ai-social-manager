@@ -85,6 +85,9 @@ export const settingsSchema = z.object({
       maxWordsPerChunk: z.number().int().min(1).max(8),
       position: z.enum(['lower', 'middle']),
       highlightWord: z.boolean(),
+      // How the spoken word stands out (28 Oct 2026, editor Captions step): colour = the active colour (as before),
+      // underline, highlighter = a marker box behind it with dark text, box = a dark box with white text, none.
+      highlightStyle: z.enum(['colour', 'underline', 'highlighter', 'box', 'none']).default('colour'),
       // The spoken word grows to 108 % then eases back in 80 ms (libass \t tag).
       popScale: z.boolean(),
       // The script's pop-up words and the numbers in the brand's warning colour.

@@ -1,0 +1,185 @@
+// Full-screen editor, #/editor/<id> (28 Oct 2026, his ask: the editing tabs "bahar hona chahiye, andar hai"):
+// a step rail (Cut → Captions → Hook → Sounds → Cover → Export), the step in the centre, the 9:16 preview on the
+// right, Back/Next below. Steps reuse the video page's own panels (editor-workspace-step.js); the non-editing tabs
+// (Checks, Script, Sources, Platforms, History, DM setup) stay on the video page. Only Apply queues a render.
+import { api, html, mount, raw, esc, toast, badge } from '../lib.js';
+import { STEPS, mountStep } from './editor-workspace-step.js';
+
+const activeStep = new Map();          // contentId → last step, so coming back opens where he left
+// Applying a draft makes a new version, which revokes an approval and cancels a schedule: ask twice there.
+const GUARDED = new Set(['approved', 'scheduled']);
+const endpoint = (id, action = '') => `/api/content/${encodeURIComponent(id)}/editor${action ? `/${action}` : ''}`;
+
+export async function render(el, [id]) {
+  if (!id) {
+    mount(el, html`<div class="empty">Choose a video first: <a href="#/studio">Videos</a></div>`);
+    return null;
+  }
+  const load = async () => {
+    const [d, jobs] = await Promise.all([api('GET', `/api/content/${encodeURIComponent(id)}`), api('GET', `/api/content/${encodeURIComponent(id)}/jobs`)]);
+    return { d, jobs };
+  };
+  return mountWorkspace(el, { id, load });
+}
+
+/** The workspace itself; `load` returns { d, jobs } (the video page's detail), so tests can mount it on a fixture. */
+export async function mountWorkspace(el, { id, load }) {
+  let data = await load();
+  let disposed = false;
+  let cleanupStep = null;
+  let epoch = 0;
+  let draftState = null;               // { dirty, rev } from the last draft a step saw
+  const step = () => activeStep.get(id) ?? STEPS[0].key;
+  const index = () => STEPS.findIndex((s) => s.key === step());
+
+  function shell() {
+    const { item, version } = data.d;
+    mount(el, html`<div class="ew" data-ew-step="${step()}">
+      <header class="ew-top">
+        <a class="ew-back" href="#/studio/${item.id}" aria-label="Back to the video page">← Video</a>
+        <div class="ew-title"><strong>${item.title}</strong><span class="row small">${badge(item.state)}${version ? html`<span class="muted">v${version.version_no}</span>` : ''}</span></div>
+        <span class="ew-count" aria-live="polite"></span>
+        <span class="ew-draft small muted" aria-live="polite"></span>
+        <button class="btn primary" type="button" data-ew-apply disabled>Apply draft</button>
+      </header>
+      ${GUARDED.has(item.state) ? html`<div class="alert warn ew-guard" role="note"><span><strong>Ye video ${item.state === 'scheduled' ? 'scheduled' : 'approved'} hai.</strong> Badlaav draft mein save honge. Apply karne se naya version banega aur approval${item.state === 'scheduled' ? ' aur schedule' : ''} hat jayega.</span></div>` : ''}
+      <div class="ew-body">
+        <nav class="ew-steps" role="tablist" aria-label="Editor steps" aria-orientation="vertical">
+          ${STEPS.map((s, i) => html`<button type="button" role="tab" id="ew-tab-${s.key}" data-step="${s.key}" aria-controls="ew-panel"><span class="ew-num" aria-hidden="true">${i + 1}</span><span class="ew-step-text"><strong>${s.label}</strong><small>${s.hint}</small></span></button>`)}
+        </nav>
+        <section class="ew-panel" id="ew-panel" role="tabpanel" tabindex="-1"></section>
+        <aside class="ew-preview" aria-label="Video preview"></aside>
+      </div>
+      <footer class="ew-foot"><button class="btn" type="button" data-ew-prev></button><button class="btn primary" type="button" data-ew-next></button></footer>
+    </div>`);
+    const tabs = el.querySelector('.ew-steps');
+    tabs.addEventListener('click', (e) => { const b = e.target.closest('[data-step]'); if (b) go(b.dataset.step); });
+    tabs.addEventListener('keydown', (e) => {
+      const keys = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 };
+      if (!(e.key in keys) && e.key !== 'Home' && e.key !== 'End') return;
+      e.preventDefault();
+      const next = e.key === 'Home' ? STEPS[0].key : e.key === 'End' ? STEPS.at(-1).key : STEPS[(index() + keys[e.key] + STEPS.length) % STEPS.length].key;
+      go(next);
+      el.querySelector(`#ew-tab-${next}`)?.focus();
+    });
+    el.querySelector('[data-ew-prev]').addEventListener('click', () => { if (index() > 0) go(STEPS[index() - 1].key); });
+    el.querySelector('[data-ew-next]').addEventListener('click', () => { if (index() < STEPS.length - 1) go(STEPS[index() + 1].key); });
+    el.querySelector('[data-ew-apply]').addEventListener('click', apply);
+  }
+
+  function preview() {
+    const { urls } = data.d;
+    const box = el.querySelector('.ew-preview');
+    mount(box, urls?.video
+      ? html`<div class="phone"><video controls playsinline preload="metadata" src="${urls.video}" ${urls.cover ? raw(`poster="${esc(urls.cover)}"`) : ''}></video></div><p class="help">The last applied version. Apply the draft to see your changes.</p>`
+      : html`<div class="empty">No video yet. Apply the draft (or render on the video page) to see it here.</div>`);
+  }
+
+  function chrome() {
+    const i = index();
+    const s = STEPS[i];
+    el.querySelector('.ew').dataset.ewStep = s.key;
+    el.querySelectorAll('.ew-steps [data-step]').forEach((b) => {
+      const on = b.dataset.step === s.key;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-selected', String(on));
+      b.tabIndex = on ? 0 : -1;
+    });
+    el.querySelector('.ew-panel').setAttribute('aria-labelledby', `ew-tab-${s.key}`);
+    el.querySelector('.ew-count').textContent = `Step ${i + 1} of ${STEPS.length} · ${s.label}`;
+    const prev = el.querySelector('[data-ew-prev]');
+    const next = el.querySelector('[data-ew-next]');
+    prev.hidden = i === 0;
+    prev.textContent = i > 0 ? `← ${STEPS[i - 1].label}` : '';
+    next.hidden = i === STEPS.length - 1;
+    next.textContent = i < STEPS.length - 1 ? `Next: ${STEPS[i + 1].label} →` : '';
+    draftChip();
+  }
+
+  function draftChip() {
+    const chip = el.querySelector('.ew-draft');
+    const applyBtn = el.querySelector('[data-ew-apply]');
+    if (!chip) return;
+    chip.textContent = draftState ? (draftState.dirty ? 'Draft has changes' : 'Draft applied') : '';
+    applyBtn.disabled = !draftState?.dirty;
+  }
+
+  async function showStep() {
+    const mine = ++epoch;
+    cleanupStep?.();
+    cleanupStep = null;
+    const panel = el.querySelector('.ew-panel');
+    mount(panel, html`<div class="empty">Loading ${STEPS[index()].label.toLowerCase()}…</div>`);
+    const current = () => !disposed && mine === epoch;
+    try {
+      const cleanup = await mountStep(step(), panel, {
+        d: data.d, jobs: data.jobs, refresh, current,
+        previewVideo: () => el.querySelector('.ew-preview video'),
+        onDraft: (draft) => { draftState = { dirty: Boolean(draft.dirty), rev: draft.rev }; if (current()) draftChip(); },
+      });
+      if (current()) cleanupStep = cleanup; else cleanup?.();
+    } catch (err) {
+      if (current()) mount(panel, html`<div class="alert danger" role="alert">${STEPS[index()].label} could not load: ${err.message}</div>`);
+    }
+    if (!draftState && current()) {
+      // The steps that do not read the draft still show whether one is waiting to be applied.
+      api('GET', endpoint(id)).then((draft) => { if (current()) { draftState = { dirty: Boolean(draft.dirty), rev: draft.rev }; draftChip(); } }).catch(() => {});
+    }
+  }
+
+  function go(key) {
+    if (key === step() || disposed) return;
+    activeStep.set(id, key);
+    chrome();
+    showStep();
+  }
+
+  async function apply(e) {
+    const btn = e.currentTarget;
+    if (GUARDED.has(data.d.item.state) && btn.dataset.confirm !== '1') {
+      btn.dataset.confirm = '1';
+      btn.textContent = data.d.item.state === 'scheduled' ? 'Apply: schedule hatega' : 'Apply: approval hategi';
+      btn.classList.add('danger');
+      return;
+    }
+    delete btn.dataset.confirm;
+    btn.disabled = true;
+    let applied = false;
+    try {
+      const draft = await api('GET', endpoint(id));
+      const result = await api('POST', endpoint(id, 'apply'), { rev: draft.rev });
+      applied = true;
+      toast(result.waitingFor ? `Draft applied. Waiting for ${result.waitingFor}.` : 'Draft applied. The new version renders now; review it on the video page.');
+      draftState = null;
+      await refresh();
+    } catch (err) {
+      if (applied) {
+        // the apply went through; only the reload failed — nothing is left to apply, so the button stays off
+        toast('Draft applied, but this page could not reload. Open the video page to see the new version.', 'bad');
+        return;
+      }
+      toast(`${err.message}${err.hint ? ` ${err.hint}` : ''}`, 'bad');
+      btn.textContent = 'Apply draft';
+      btn.classList.remove('danger');
+      draftChip();
+    }
+  }
+
+  async function refresh() {
+    if (disposed) return;
+    data = await load();
+    if (disposed) return;
+    cleanupStep?.();
+    cleanupStep = null;
+    shell();                           // the state may have changed (approval revoked, new version): redraw the header too
+    preview();
+    chrome();
+    await showStep();
+  }
+
+  shell();
+  preview();
+  chrome();
+  await showStep();
+  return { destroy() { disposed = true; epoch++; cleanupStep?.(); el.querySelector('.ew-preview video')?.pause(); } };
+}

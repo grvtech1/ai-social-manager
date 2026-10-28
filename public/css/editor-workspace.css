@@ -1,0 +1,80 @@
+/* Full-screen editor (#/editor/<id>, public/js/views/editor-workspace.js): steps on the left, the step in the
+   centre, the 9:16 preview on the right, Back/Next below. On the phone the steps become a scrolling bar on top. */
+.detail-editor-btn { display: inline-flex; margin: 8px 0 4px; }
+
+.ew { display: flex; flex-direction: column; gap: 12px; min-height: calc(100vh - 120px); }
+
+.ew-top { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 14px; background: var(--surface);
+  border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.ew-back { font-weight: 600; text-decoration: none; color: var(--text); }
+.ew-title { display: flex; flex-direction: column; min-width: 0; flex: 1 1 220px; }
+.ew-title strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ew-count { font-weight: 600; color: var(--accent); }
+.ew-guard { margin: 0; }
+
+.ew-body { display: grid; grid-template-columns: 220px minmax(0, 1fr) 320px; gap: 12px; align-items: start; flex: 1; }
+/* Cut is the Edit room, which brings its own player and timeline: give it the preview column too */
+.ew[data-ew-step="cut"] .ew-body { grid-template-columns: 220px minmax(0, 1fr); }
+.ew[data-ew-step="cut"] .ew-preview { display: none; }
+
+.ew-steps { display: flex; flex-direction: column; gap: 6px; position: sticky; top: 12px; }
+.ew-steps button { display: flex; gap: 10px; align-items: center; width: 100%; padding: 10px 12px; text-align: left;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); color: var(--text); cursor: pointer; }
+.ew-steps button:hover { border-color: var(--accent-line); }
+.ew-steps button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ew-steps button.active { background: var(--accent-bg); border-color: var(--accent); }
+.ew-num { flex: 0 0 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-weight: 700;
+  background: var(--surface-2); border: 1px solid var(--border); }
+.ew-steps button.active .ew-num { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.ew-step-text { display: flex; flex-direction: column; min-width: 0; }
+.ew-step-text small { color: var(--muted); }
+
+.ew-panel { min-width: 0; }
+.ew-panel:focus { outline: none; }
+.ew-step-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 16px; }
+.ew-step-card h2 { margin: 0 0 4px; }
+.ew-controls { border: 0; padding: 0; margin: 12px 0 0; display: flex; flex-direction: column; gap: 12px; }
+.ew-controls:disabled { opacity: 0.6; }
+.ew-choice { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.ew-option { display: flex; flex-direction: column; gap: 4px; padding: 12px; border: 1px solid var(--border);
+  border-radius: var(--radius); cursor: pointer; }
+.ew-option.on { border-color: var(--accent); background: var(--accent-bg); }
+.ew-option input { position: absolute; opacity: 0; pointer-events: none; }
+.ew-option:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ew-sub { margin: 8px 0 0; font-size: 0.95rem; }
+.ew-choice-5 { grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); }
+/* A tiny look-alike of each highlight style (the real one is drawn by libass in the render) */
+.ew-hl-sample { display: block; padding: 8px; border-radius: var(--radius-sm); background: #1d2430; color: #fff;
+  font-weight: 800; text-align: center; }
+.ew-hl-sample b { font-weight: 800; padding: 0 3px; }
+.ew-hl-sample[data-hl="colour"] b { color: #FFD23F; }
+.ew-hl-sample[data-hl="highlighter"] b { background: #FFD23F; color: #111; }
+.ew-hl-sample[data-hl="box"] b { background: rgba(0, 0, 0, 0.8); outline: 1px solid #444; }
+.ew-hl-sample[data-hl="underline"] b { color: #FFD23F; text-decoration: underline; text-decoration-thickness: 3px; }
+.ew-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
+.ew-track { margin-top: 16px; overflow-x: auto; }
+.ew-export-dir { white-space: pre-wrap; word-break: break-all; }
+.ew-delivery { margin-top: 16px; }
+
+.ew-preview { position: sticky; top: 12px; display: flex; flex-direction: column; gap: 8px; }
+.ew-preview .phone { max-width: 300px; margin: 0 auto; }
+.ew-preview video { width: 100%; border-radius: var(--radius-lg); background: #000; }
+
+.ew-foot { display: flex; justify-content: space-between; gap: 12px; position: sticky; bottom: 0; padding: 10px 0;
+  background: var(--bg); border-top: 1px solid var(--border); }
+.ew-foot [hidden] { display: none; }
+.ew-foot [data-ew-next] { margin-left: auto; }
+
+@media (max-width: 1100px) {
+  .ew-body { grid-template-columns: 200px minmax(0, 1fr); }
+  .ew-preview { grid-column: 2; position: static; }
+}
+/* Phone: steps become a scrolling bar on top, the preview goes under the step */
+@media (max-width: 760px) {
+  .ew-body, .ew[data-ew-step="cut"] .ew-body { grid-template-columns: minmax(0, 1fr); }
+  .ew-steps { flex-direction: row; overflow-x: auto; position: static; scroll-snap-type: x mandatory; padding-bottom: 4px; }
+  .ew-steps button { flex: 0 0 auto; width: auto; scroll-snap-align: start; }
+  .ew-step-text small { display: none; }
+  .ew-preview { grid-column: 1; }
+  .ew-title { flex-basis: 100%; }
+}

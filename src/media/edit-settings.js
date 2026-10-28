@@ -9,6 +9,8 @@ export function withEditSettings(settings, pkg) {
     if (!edits[key]) continue;
     const { cues: _cues, mute, ...override } = edits[key];
     production[key] = { ...production[key], ...override, ...(mute ? { enabled: false } : {}) };
+    // a video's kinetic variant changes only that option; Setup's accent, pop and scale stay
+    if (key === 'captions' && override.kinetic) production.captions.kinetic = { ...settings.production.captions?.kinetic, ...override.kinetic };
   }
   return { ...settings, production };
 }

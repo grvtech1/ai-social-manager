@@ -183,6 +183,28 @@ export function activeWordTag(word, active, normal, popScale) {
   return `{\\c${active}}${word}{\\c${normal}}`;
 }
 
+// Highlight styles that draw a box use their own ASS style (BorderStyle 3 = opaque box, padded by Outline), switched
+// in with \r for the spoken word and back with {\r}. \r also resets the font size, so the event's size is repeated.
+const BOX_STYLES = { highlighter: 'Highlight', box: 'WordBox' };
+const BOX_PAD = 10;
+
+/** The spoken word, marked the way captions.highlightStyle says (colour = activeWordTag, unchanged). */
+export function highlightTag(style, word, { active, normal, popScale, fontSize = null }) {
+  const pop = popScale ? '\\fscx108\\fscy108\\t(0,80,\\fscx100\\fscy100)' : '';
+  const fs = fontSize ? `\\fs${fontSize}` : '';
+  if (style === 'underline') return `{${pop}\\u1\\c${active}}${word}{\\u0${popScale ? '\\fscx100\\fscy100' : ''}\\c${normal}}`;
+  if (Object.hasOwn(BOX_STYLES, style)) return `{\\r${BOX_STYLES[style]}${fs}${pop}}${word}{\\r${fs ? `}{${fs}` : ''}}`;
+  return activeWordTag(word, active, normal, popScale);
+}
+
+/** The ASS style lines a highlight style needs besides Caption (none for colour, underline and none). */
+function highlightStyleLines(style, { fontName, fontSize, bold, active, marginL, marginR, marginV }) {
+  const common = (name, text, box) => `Style: ${name},${fontName},${fontSize},${text},${text},${box},&H00000000,${bold},0,0,0,100,100,${CAPTION_SPACING},0,3,${BOX_PAD},0,2,${marginL},${marginR},${marginV},1`;
+  if (style === 'highlighter') return [common('Highlight', '&H00111111', active)];            // dark text on the marker colour
+  if (style === 'box') return [common('WordBox', '&H00FFFFFF', '&H33000000')];               // white text on an 80 % dark box
+  return [];
+}
+
 /** Wrap words into lines of ≤ 42 characters (a single longer word gets its own line). */
 const wrapLines = (ws) => ws.reduce((lines, w) => {
   const last = lines.at(-1);
@@ -342,6 +364,7 @@ export function buildAss(cues, { settings, frame, keyTerms = null, headerHeight 
   const active = assColour(capColors.active);
   const normal = assColour(capColors.text);
   const key = assColour(capColors.key);
+  const highlight = cap.highlightStyle ?? 'colour';
   const shown = (t) => (keyTerms?.has(keyOf(t)) ? `{\\c${key}}${assEscape(t)}{\\c${normal}}` : assEscape(t));
   const events = cues.flatMap((c, i) => {
     const wrapped = wrapText(c.text, { size: fontSize, weight: CAPTION_WEIGHT, maxWidth, maxLines: cap.maxLines });
@@ -361,7 +384,7 @@ export function buildAss(cues, { settings, frame, keyTerms = null, headerHeight 
     if (placement.fallback) fallbacks.push({ index: i, mode: placement.fallback, headerHeight: placement.headerHeight, top: placement.bottom - placement.height, bottom: placement.bottom, fontSize: placement.fontSize });
     const mv = Number.isFinite(c.marginV) || placement.adjusted ? placement.marginV : 0;
     const sizeTag = `${captionPositionTag(placement)}${placement.fontSize !== fontSize ? `{\\fs${placement.fontSize}}` : ''}`;
-    if (!cap.highlightWord || all.length < 2) {
+    if (!cap.highlightWord || highlight === 'none' || all.length < 2) {
       return [`Dialogue: 0,${assTime(c.start)},${assTime(c.end)},Caption,,0,0,${mv},,${sizeTag}${lineWords.map((lw) => lw.map(shown).join(' ')).join('\\N')}`];
     }
     // One event per spoken word: the same text, with the current word in the accent colour.
@@ -375,7 +398,7 @@ export function buildAss(cues, { settings, frame, keyTerms = null, headerHeight 
       const textOut = lineWords
         .map((lw) => lw.map((t) => {
           n += 1;
-          return n === wi ? activeWordTag(assEscape(t), active, normal, popScale) : shown(t);
+          return n === wi ? highlightTag(highlight, assEscape(t), { active, normal, popScale, fontSize: placement.fontSize !== fontSize ? placement.fontSize : null }) : shown(t);
         }).join(' '))
         .join('\\N');
       return `Dialogue: 0,${assTime(w.start)},${assTime(w.end)},Caption,,0,0,${mv},,${sizeTag}${textOut}`;
@@ -397,6 +420,7 @@ export function buildAss(cues, { settings, frame, keyTerms = null, headerHeight 
     '[V4+ Styles]',
     'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
     `Style: Caption,${fontName},${fontSize},${assColour(capColors.text)},${assColour(capColors.active)},&H00000000,&H64000000,${bold},0,0,0,100,100,${CAPTION_SPACING},0,1,${CAPTION_OUTLINE},${CAPTION_SHADOW},2,${marginL},${marginR},${marginV},1`,
+    ...highlightStyleLines(highlight, { fontName, fontSize, bold, active, marginL, marginR, marginV }),
     '',
     '[Events]',
     'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',

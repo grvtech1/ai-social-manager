@@ -2,13 +2,14 @@ import { api, act, state, toast } from './lib.js';
 import { makeRouteGuard } from './route-guard.js';
 
 // All routable views, including new home
-const VIEWS = ['home', 'overview', 'studio', 'posts', 'calendar', 'research', 'publishing', 'analytics', 'community', 'learning', 'operations', 'setup'];
+const VIEWS = ['home', 'overview', 'studio', 'editor', 'posts', 'calendar', 'research', 'publishing', 'analytics', 'community', 'learning', 'operations', 'setup'];
 
 // Which top-bar nav link is "active" for each routed view
 const NAV_MAP = {
   home: 'home',
   overview: 'more',        // hidden pages live under "More"
   studio: 'studio',
+  editor: 'studio',        // the full-screen editor belongs to Videos
   posts: 'posts',           // image posts (Instagram carousel / YouTube image post)
   calendar: 'more',        // hidden pages live under "More"
   research: 'research',
@@ -21,7 +22,7 @@ const NAV_MAP = {
 };
 
 // The browser tab names the page, as the menu does.
-const TITLES = { home: 'Home', overview: 'Overview', studio: 'Videos', posts: 'Posts', calendar: 'Calendar', research: 'Ideas', publishing: 'Connections', analytics: 'Results', community: 'Comment DM rules', learning: 'Reports & learning', operations: 'Operations', setup: 'Settings' };
+const TITLES = { home: 'Home', overview: 'Overview', studio: 'Videos', editor: 'Edit video', posts: 'Posts', calendar: 'Calendar', research: 'Ideas', publishing: 'Connections', analytics: 'Results', community: 'Comment DM rules', learning: 'Reports & learning', operations: 'Operations', setup: 'Settings' };
 
 const viewEl = document.getElementById('view');
 let current = null;

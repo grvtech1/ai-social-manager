@@ -72,6 +72,7 @@
       "maxWordsPerChunk": 2,
       "position": "lower",
       "highlightWord": true,
+      "highlightStyle": "colour",
       "popScale": true,
       "keyTerms": true,
       "source": "spoken",
