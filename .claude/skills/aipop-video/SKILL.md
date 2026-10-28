@@ -5,7 +5,7 @@ description: Make one @aipop_up Short/Reel end to end in the local app — topic
 
 # One AI PopUp video, end to end
 
-He judges by eye on his phone. Finish real videos; do not build features. Policy (routes, spending, uploads, labels, approval, previews) is in `CLAUDE.md` → "Current policy"; read it first.
+He judges by eye on his phone. Finish real videos; do not build features. Policy (routes, spending, uploads, labels, approval, previews) is in `CLAUDE.md` → "Current policy"; read it first. The map of every video skill (layers, flow per route, local rules over upstream skills such as HyperFrames) is `Documents\AI-PopUp-work\skills\README.md`.
 
 ## Choose the route (ask only if he has not said)
 - **Camera route** (his real face and voice; his preference): he records this script. Skills `take-cleanup`,

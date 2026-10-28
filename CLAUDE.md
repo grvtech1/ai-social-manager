@@ -122,6 +122,8 @@ These are from the creator's own words; add only confirmed ones.
   - Never traded away: his real face, voice and natural expressions; facial detail, clothing, lighting, colour, audio clarity, readable demos, pacing and storytelling. Each video teaches something useful.
 
 ## How to make a video (skills and tools)
+- **Start with the skills map:** `Documents\AI-PopUp-work\skills\README.md`. It covers which skill does what, the
+  flow per route, and the local rules that override every skill, including upstream ones like HyperFrames.
 - Skills in `.claude/skills/`:
   - `aipop-video`: the whole flow, every route
   - `hinglish-script`
