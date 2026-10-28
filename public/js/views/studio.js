@@ -3,11 +3,9 @@ import { icon } from '../icons.js';
 import { openEditor, openAssetUpload } from './studio-editor.js';
 import { openPresenter, openRecorder } from './presenter.js';
 import { openTeleprompter } from './teleprompter.js';
-import { mountCovers } from './studio-covers.js';
 import { mountAiEdit } from './studio-aiedit.js';
 import { mountFullAi } from './studio-fullai.js';
 import { qcPlayerHtml, wireQcPlayer } from './studio-qc-player.js';
-import { hooksCard, wireHooksCard } from './studio-hooks.js';
 import { openFeedback } from './feedback-box.js';
 import { openAiClips } from './ai-clips.js';
 import { nearbyVideos, SPACING_HOURS, zonedMs } from '../publish-spacing.js';
@@ -15,9 +13,8 @@ import { screenPanel } from './screen-panel.js';
 import { openAiCompare, sceneAskField } from './ai-compare.js';
 import { mountHookCheck } from './studio-hookcheck.js';
 import { mountShotSheetButton } from './studio-shotsheet.js';
-import { mountEditRoom } from './studio-editroom.js';
 import { mountShots } from './studio-shots.js';
-import { mountDelivery } from './studio-delivery.js';
+import { editorEntryCard, wireEditorEntry } from './studio-editor-entry.js';
 
 const LOCKED_UI = new Set(['approved', 'scheduled', 'uploading', 'published']);
 // The side of a prayog a script was given (src/learning/experiments-live.js), in his words.
@@ -89,7 +86,8 @@ export async function render(el, [selectedId]) {
     // While the tab's content loads again (every few seconds while a job runs) the old content stays in
     // place, so the page keeps its height and never jumps back up.
     // (Only this video's own content: another video is always a new page, and its buttons act on it.)
-    const oldBody = box.dataset.item === item.id ? box.querySelector('#detail-body') : null;
+    const redraw = box.dataset.item === item.id;
+    const oldBody = redraw ? box.querySelector('#detail-body') : null;
     const kept = oldBody ? [...oldBody.childNodes] : [];
     // A box he is typing in keeps the cursor while its old copy waits (moving it out of the page blurs it).
     const typing = oldBody?.contains(document.activeElement) ? document.activeElement : null;
@@ -98,7 +96,6 @@ export async function render(el, [selectedId]) {
       <div class="card detail-head">
         <a class="back-link" href="#/studio">${icon('back')} All videos</a>
         <h2 class="detail-h">${item.title}</h2>
-        ${pkg && !['uploading', 'published'].includes(item.state) ? html`<a class="btn primary detail-editor-btn" href="#/editor/${item.id}">Editor kholo: Cut, Captions, Hook, Sounds, Cover, Export</a>` : ''}
         <div class="row small detail-meta">${badge(item.state)}${version ? html`<span class="badge">v${version.version_no} · ${version.created_by}</span>` : ''}${item.sample ? html`<span class="badge info">${item.sample_label ?? 'Sample content'}</span>` : ''}<span class="muted">cost so far ${money(d.costs)}</span>${item.scheduled_at ? html`<span class="muted">· planned ${fmtDate(item.scheduled_at)} (${state.tz})</span>` : ''}${pkg && !urls?.video && r?.status !== 'failed' ? html`<span class="muted">· not rendered yet</span>` : ''}</div>
         ${d.workflow ? html`<ol class="production-steps" aria-label="Video production progress">${d.workflow.map(s => html`<li data-status="${s.status}" ${s.status === 'current' ? raw('aria-current="step"') : ''}><span>${s.label}</span><small>${s.status === 'complete' ? 'Done' : s.status === 'current' ? 'Current' : 'Next'}</small></li>`)}</ol>` : ''}
         ${d.next ? html`<div class="next-step ${tone}"><div><span class="next-label">${label}</span><p>${d.next.text}</p></div>${d.next.action ? html`<button class="btn-cta" data-next="${d.next.action}" type="button">${NEXT_BUTTON[d.next.action] ?? 'Continue'}</button>` : ''}</div>` : item.state_reason ? html`<p class="muted small">${item.state_reason}</p>` : ''}
@@ -125,6 +122,7 @@ export async function render(el, [selectedId]) {
             ${!['published', 'uploading', 'cancelled'].includes(item.state) ? html`<button class="btn ghost" data-act="cancel">Cancel item</button>` : ''}
           </div></details>
       </div>
+      ${pkg ? editorEntryCard(item) : ''}
       ${pkg ? html`
       <div class="review ${hasMedia ? '' : 'no-media'}">
         <div class="card review-main">
@@ -141,6 +139,7 @@ export async function render(el, [selectedId]) {
       </div>` : html`<div class="empty">${busy ? 'The script is being drafted…' : 'No script yet. Use Prepare script to continue.'}</div>`}
     `);
     box.dataset.item = item.id;
+    wireEditorEntry(box, item, () => box.dataset.item === item.id, { fresh: !redraw });
     if (kept.length) box.querySelector('#detail-body')?.append(...kept);
     if (typing?.isConnected) {
       typing.focus({ preventScroll: true });
@@ -239,7 +238,7 @@ export async function render(el, [selectedId]) {
       ${d.urls?.video ? html`<div class="phone approval-preview"><video controls preload="metadata" src="${d.urls.video}"></video></div>` : ''}
       ${d.render?.cover_choice_json && d.urls?.cover
         ? html`<div class="approve-cover"><img src="${d.urls.cover}" alt="The cover you chose"><p class="small"><strong>Your cover is approved with the video.</strong> It goes to YouTube and Instagram as it is; changing it later holds publishing until you approve again.</p></div>`
-        : html`<p class="small muted">No cover chosen (Cover tab): YouTube and Instagram show a frame of the video.</p>`}
+        : html`<p class="small muted">No cover chosen (Editor → Cover): YouTube and Instagram show a frame of the video.</p>`}
       ${failsMustFix.length ? html`<div class="alert danger"><strong>${failsMustFix.length} check${failsMustFix.length === 1 ? '' : 's'} must be fixed — not overridable (privacy, rights, platform rule or broken file)</strong><ul>${failsMustFix.map((c) => html`<li>${c.label}: ${c.fix ?? c.detail}</li>`)}</ul></div>` : ''}
       ${failsCanOverride.length ? html`<p><strong>Publishing anyway — give a one-line reason for each flagged check:</strong></p><p class="small muted">These are your notes, stored with the approval, never sent to any AI.</p>${failsCanOverride.map((c) => { const n = pastCount(c.id); const pre = pendingOverrides.get(`${d.qc?.id}:${c.id}`) ?? ''; return html`<div class="override-summary-item"><strong>${c.label}</strong>${n > 0 ? html` <span class="override-past-count">You overrode this ${n} time${n === 1 ? '' : 's'} before</span>` : ''}<input type="text" data-override-id="${c.id}" maxlength="300" placeholder="One-line reason (required, 3–300 chars)" value="${pre}"></div>`; })}` : ''}
       ${needs.length ? html`<p><strong>Acknowledge each item:</strong></p>${needs.map((c) => html`<label class="check field"><input type="checkbox" data-ack="${c.id}"><span><strong>${c.label}</strong> ${badge(c.status)}<div class="small">${c.detail}</div>${c.fix ? html`<div class="help">${c.fix}</div>` : ''}</span></label>${rememberable[c.id] ? html`<label class="check field small indent"><input type="checkbox" data-remember="${c.id}"><span>${rememberable[c.id]} <span class="muted">(change later in Setup → Publishing)</span></span></label>` : ''}`)}` : html`<div class="alert good">All checks passed or overridden.</div>`}
@@ -384,12 +383,11 @@ function drawTabs(box, d, jobs, refresh, prefetchedTakes = null) {
       <h3>Exports</h3>${d.exports.length ? html`<ul>${d.exports.map((x) => html`<li class="small"><code>${x.dir_path}</code> · ${fmtDate(x.created_at)}</li>`)}</ul>` : html`<p class="muted small">None.</p>`}
       <h3>State history</h3><table><tbody>${d.transitions.map((t) => html`<tr><td class="small nowrap">${fmtDate(t.at)}</td><td>${t.from_state ?? '—'} → <strong>${t.to_state}</strong></td><td class="small">${t.reason ?? ''}</td><td class="small muted">${t.actor}</td></tr>`)}</tbody></table>`,
     'dm-offer': () => dmOfferCard(d.item, d.dmOffer),
-    // hooks tab: async load so slow QC check runs don't block the rest of the detail panel
-    hooks: null,
   };
   const tabsEl = box.querySelector('#detail-tabs');
-  // AI Edit is first so it is visible before the user scrolls the tab row; QC second.
-  const names = [['editroom', 'Edit room'], ['shots', 'Shots'], ['delivery','Formats & delivery'], ['aiedit', 'AI Edit'], ['fullai', 'Full AI'], ['qc', 'Checks'], ['script', 'Script'], ['hooks', 'Hooks'], ['metadata', 'Platforms'], ['cover', 'Cover'], ['sources', 'Sources'], ['history', 'History'], ['dm-offer', 'DM setup']];
+  // The editing panels (Edit room, Formats & delivery, Cover, Hooks) live in the full-screen editor since 28 Oct
+  // (#/editor/<id>, the Editor card above); the page keeps making, checking and publishing.
+  const names = [['aiedit', 'AI Edit'], ['fullai', 'Full AI'], ['shots', 'Shots'], ['qc', 'Checks'], ['script', 'Script'], ['metadata', 'Platforms'], ['sources', 'Sources'], ['history', 'History'], ['dm-offer', 'DM setup']];
   tabsEl.innerHTML = names.map(([k, l]) => `<button type="button" role="tab" id="detail-tab-${k}" aria-controls="detail-body" data-tab="${k}">${esc(l)}</button>`).join('');
   edgeFade(tabsEl);
   let cleanupTab = null;
@@ -407,20 +405,10 @@ function drawTabs(box, d, jobs, refresh, prefetchedTakes = null) {
     });
     body.setAttribute('aria-labelledby', `detail-tab-${k}`);
     keepTabInView(tabsEl);
-    if (k === 'cover') {
-      mountCovers(body, d, jobs, refresh, current)
-        .catch((err) => { if (current()) mount(body, html`<div class="alert danger"><span>Covers could not be shown: ${err.message}</span></div>`); });
-    } else if(k==='delivery'){
-      mount(body,html`<div class="empty">Loading formats and delivery…</div>`);
-      mountDelivery(body,d,refresh,current).then(cleanup=>{if(current())cleanupTab=cleanup;else cleanup?.();}).catch(err=>{if(current())mount(body,html`<div class="alert danger">Delivery could not load: ${err.message}</div>`);});
-    } else if (k === 'shots') {
+    if (k === 'shots') {
       mount(body,html`<div class="empty">Loading saved shots…</div>`);
       mountShots(body,d,refresh,current).then((cleanup)=>{if(current())cleanupTab=cleanup;else cleanup?.();})
         .catch((err)=>{if(current())mount(body,html`<div class="alert danger">Shots could not load: ${err.message}</div>`);});
-    } else if (k === 'editroom') {
-      mount(body, html`<div class="empty">Loading saved edit draft…</div>`);
-      mountEditRoom(body, d, refresh, current).then((cleanup) => { if (current()) cleanupTab = cleanup; else cleanup?.(); })
-        .catch((err) => { if (current()) mount(body, html`<div class="alert danger">Editor could not load: ${err.message}</div>`); });
     } else if (k === 'aiedit') {
       const preload = preloadUsed ? null : prefetchedTakes;
       preloadUsed = true;
@@ -429,13 +417,6 @@ function drawTabs(box, d, jobs, refresh, prefetchedTakes = null) {
     } else if (k === 'fullai') {
       mount(body, html`<div class="empty">Loading Poori AI video…</div>`);
       cleanupTab = mountFullAi(body, d.item, refresh, current);
-    } else if (k === 'hooks') {
-      mount(body, html`<div class="empty">Loading hook options…</div>`);
-      api('GET', `/api/content/${d.item.id}/hooks`).then((data) => {
-        if (!current()) return;
-        remount(body, hooksCard(d.item, data));
-        wireHooksCard(body, d.item, refresh);
-      }).catch((err) => { if (current()) mount(body, html`<div class="alert danger"><span>Hook options could not be loaded: ${err.message}</span></div>`); });
     } else {
       remount(body, views[k]());
       if (k === 'script') {
@@ -504,7 +485,9 @@ function drawTabs(box, d, jobs, refresh, prefetchedTakes = null) {
   const aiEditWaiting = !!(prefetchedTakes?.plan?.engine === 'lines' &&
     prefetchedTakes?.plan?.lines?.some((l) => l.status === 'missing' && !l.decision));
   const aiEditDefault = !d.qc || prefetchedTakes?.aiEdit?.ran === false || aiEditWaiting;
-  show(activeTab.get(d.item.id) ?? (aiEditDefault ? 'aiedit' : 'qc'));
+  // A tab remembered from before 28 Oct (Cover, Hooks, …) now lives in the editor: fall back to the default.
+  const saved = activeTab.get(d.item.id);
+  show(names.some(([k]) => k === saved) ? saved : (aiEditDefault ? 'aiedit' : 'qc'));
 }
 
 const TEXT_SAVED = { full: 'the whole page text is saved', cut: 'only the first part of the page text is saved', none: 'no page text is saved: open the link to check it' };

@@ -2,19 +2,23 @@
 // a step rail (Cut → Captions → Hook → Sounds → Cover → Export), the step in the centre, the 9:16 preview on the
 // right, Back/Next below. Steps reuse the video page's own panels (editor-workspace-step.js); the non-editing tabs
 // (Checks, Script, Sources, Platforms, History, DM setup) stay on the video page. Only Apply queues a render.
-import { api, html, mount, raw, esc, toast, badge } from '../lib.js';
+import { api, html, mount, raw, esc, toast, badge, edgeFade, keepTabInView } from '../lib.js';
 import { STEPS, mountStep } from './editor-workspace-step.js';
 
 const activeStep = new Map();          // contentId → last step, so coming back opens where he left
 // Applying a draft makes a new version, which revokes an approval and cancels a schedule: ask twice there.
 const GUARDED = new Set(['approved', 'scheduled']);
+// The server refuses to apply over these (edit-drafts.js assertEditableState): the editor opens to look, not to apply.
+const LOCKED = { published: 'publish ho chuki hai', uploading: 'abhi upload ho rahi hai', cancelled: 'cancel ho chuki hai' };
 const endpoint = (id, action = '') => `/api/content/${encodeURIComponent(id)}/editor${action ? `/${action}` : ''}`;
 
-export async function render(el, [id]) {
+export async function render(el, [id], params = {}) {
   if (!id) {
     mount(el, html`<div class="empty">Choose a video first: <a href="#/studio">Videos</a></div>`);
     return null;
   }
+  // #/editor/<id>?step=captions opens that step (the video page's step chips link here)
+  if (STEPS.some((s) => s.key === params.step)) activeStep.set(id, params.step);
   const load = async () => {
     const [d, jobs] = await Promise.all([api('GET', `/api/content/${encodeURIComponent(id)}`), api('GET', `/api/content/${encodeURIComponent(id)}/jobs`)]);
     return { d, jobs };
@@ -39,10 +43,11 @@ export async function mountWorkspace(el, { id, load }) {
         <a class="ew-back" href="#/studio/${item.id}" aria-label="Back to the video page">← Video</a>
         <div class="ew-title"><strong>${item.title}</strong><span class="row small">${badge(item.state)}${version ? html`<span class="muted">v${version.version_no}</span>` : ''}</span></div>
         <span class="ew-count" aria-live="polite"></span>
-        <span class="ew-draft small muted" aria-live="polite"></span>
+        <span class="ew-draft small" aria-live="polite"></span>
         <button class="btn primary" type="button" data-ew-apply disabled>Apply draft</button>
       </header>
       ${GUARDED.has(item.state) ? html`<div class="alert warn ew-guard" role="note"><span><strong>Ye video ${item.state === 'scheduled' ? 'scheduled' : 'approved'} hai.</strong> Badlaav draft mein save honge. Apply karne se naya version banega aur approval${item.state === 'scheduled' ? ' aur schedule' : ''} hat jayega.</span></div>` : ''}
+      ${LOCKED[item.state] ? html`<div class="alert info ew-guard" role="note"><span><strong>Ye video ${LOCKED[item.state]}.</strong> Isliye yahan sirf dekh sakte ho: apply nahi hoga aur live post nahi badlegi. Badlaav chahiye to nayi editable video banao.</span></div>` : ''}
       <div class="ew-body">
         <nav class="ew-steps" role="tablist" aria-label="Editor steps" aria-orientation="vertical">
           ${STEPS.map((s, i) => html`<button type="button" role="tab" id="ew-tab-${s.key}" data-step="${s.key}" aria-controls="ew-panel"><span class="ew-num" aria-hidden="true">${i + 1}</span><span class="ew-step-text"><strong>${s.label}</strong><small>${s.hint}</small></span></button>`)}
@@ -65,6 +70,7 @@ export async function mountWorkspace(el, { id, load }) {
     el.querySelector('[data-ew-prev]').addEventListener('click', () => { if (index() > 0) go(STEPS[index() - 1].key); });
     el.querySelector('[data-ew-next]').addEventListener('click', () => { if (index() < STEPS.length - 1) go(STEPS[index() + 1].key); });
     el.querySelector('[data-ew-apply]').addEventListener('click', apply);
+    edgeFade(tabs);                    // the phone's sideways step bar fades where more steps wait
   }
 
   function preview() {
@@ -93,6 +99,7 @@ export async function mountWorkspace(el, { id, load }) {
     prev.textContent = i > 0 ? `← ${STEPS[i - 1].label}` : '';
     next.hidden = i === STEPS.length - 1;
     next.textContent = i < STEPS.length - 1 ? `Next: ${STEPS[i + 1].label} →` : '';
+    keepTabInView(el.querySelector('.ew-steps'));
     draftChip();
   }
 
@@ -100,8 +107,16 @@ export async function mountWorkspace(el, { id, load }) {
     const chip = el.querySelector('.ew-draft');
     const applyBtn = el.querySelector('[data-ew-apply]');
     if (!chip) return;
-    chip.textContent = draftState ? (draftState.dirty ? 'Draft has changes' : 'Draft applied') : '';
-    applyBtn.disabled = !draftState?.dirty;
+    const locked = Boolean(LOCKED[data.d.item.state]);
+    // stale: the applied version changed under this draft; the server refuses it until the draft is reset (Cut step)
+    const [text, tone] = !draftState || locked ? ['', '']
+      : draftState.stale ? ['Draft purana hai: Cut mein reset karo', 'warn']
+        : draftState.dirty ? ['Badlaav save hain: Apply baaki', 'pending']
+          : ['✓ Sab apply ho chuka', 'done'];
+    chip.textContent = text;
+    chip.dataset.tone = tone;
+    applyBtn.disabled = locked || !draftState?.dirty || Boolean(draftState?.stale);
+    applyBtn.hidden = locked;
   }
 
   async function showStep() {
@@ -115,7 +130,7 @@ export async function mountWorkspace(el, { id, load }) {
       const cleanup = await mountStep(step(), panel, {
         d: data.d, jobs: data.jobs, refresh, current,
         previewVideo: () => el.querySelector('.ew-preview video'),
-        onDraft: (draft) => { draftState = { dirty: Boolean(draft.dirty), rev: draft.rev }; if (current()) draftChip(); },
+        onDraft: (draft) => { draftState = { dirty: Boolean(draft.dirty), stale: Boolean(draft.stale), rev: draft.rev }; if (current()) draftChip(); },
       });
       if (current()) cleanupStep = cleanup; else cleanup?.();
     } catch (err) {
@@ -123,7 +138,7 @@ export async function mountWorkspace(el, { id, load }) {
     }
     if (!draftState && current()) {
       // The steps that do not read the draft still show whether one is waiting to be applied.
-      api('GET', endpoint(id)).then((draft) => { if (current()) { draftState = { dirty: Boolean(draft.dirty), rev: draft.rev }; draftChip(); } }).catch(() => {});
+      api('GET', endpoint(id)).then((draft) => { if (current()) { draftState = { dirty: Boolean(draft.dirty), stale: Boolean(draft.stale), rev: draft.rev }; draftChip(); } }).catch(() => {});
     }
   }
 

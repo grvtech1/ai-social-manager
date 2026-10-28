@@ -1,7 +1,7 @@
 // The six steps of the full-screen editor (#/editor/<id>). Each step reuses the panel the video page already had —
 // Edit room, hooks, covers, formats — so there is one way to do each job. Captions and Sounds are small panels that
 // send the Edit room's own commands to the same draft: nothing renders until Apply.
-import { api, html, mount, remount, toast, state } from '../lib.js';
+import { api, html, raw, mount, remount, toast, state } from '../lib.js';
 import { timelineOf } from '../editor-model.js';
 import { timelineTracks, wireTimelineTracks } from './studio-editroom-tracks.js';
 import { mountEditRoom } from './studio-editroom.js';
@@ -198,7 +198,7 @@ async function cutStep(el, ctx) {
       },
     });
   }
-  const cleanupRoom = (await mountEditRoom(el.querySelector('.ew-cut-room'), ctx.d, ctx.refresh, ctx.current)) ?? (() => {});
+  const cleanupRoom = (await mountEditRoom(el.querySelector('.ew-cut-room'), ctx.d, ctx.refresh, ctx.current, { embedded: true, onDraft: ctx.onDraft })) ?? (() => {});
   return () => { cleanupTools?.(); cleanupRoom(); };
 }
 
@@ -206,7 +206,7 @@ async function hookStep(el, { d, refresh, current }) {
   mount(el, html`<div class="empty">Loading hook options…</div>`);
   const data = await api('GET', `/api/content/${encodeURIComponent(d.item.id)}/hooks`);
   if (!current()) return () => {};
-  remount(el, html`<div class="ew-step-card"><h2>Hook</h2><p class="help">The first 3 seconds decide if people stay. Pick the opening line.</p>${hooksCard(d.item, data)}</div>`);
+  remount(el, html`<div class="ew-step-card"><h2>Hook</h2><p class="help">The first 3 seconds decide if people stay. Pick the opening line.</p>${raw(hooksCard(d.item, data))}</div>`);  // hooksCard returns built markup as a string
   wireHooksCard(el, d.item, refresh);
   return () => {};
 }
@@ -237,6 +237,12 @@ async function exportStep(el, { d, refresh, current }) {
   }
 }
 
+/** Cover = the video page's covers panel inside the same step card as the other steps. */
+async function coverStep(el, { d, jobs, refresh, current }) {
+  mount(el, html`<div class="ew-step-card"><h2>Cover</h2><div class="ew-cover"></div></div>`);
+  return (await mountCovers(el.querySelector('.ew-cover'), d, jobs, refresh, current)) ?? (() => {});
+}
+
 /** Mount one step into `panel`; resolves to its cleanup function. */
 export async function mountStep(key, panel, ctx) {
   switch (key) {
@@ -244,7 +250,7 @@ export async function mountStep(key, panel, ctx) {
     case 'captions': return captionsStep(panel, ctx);
     case 'hook': return hookStep(panel, ctx);
     case 'sounds': return soundsStep(panel, ctx);
-    case 'cover': return (await mountCovers(panel, ctx.d, ctx.jobs, ctx.refresh, ctx.current)) ?? (() => {});
+    case 'cover': return coverStep(panel, ctx);
     case 'export': return exportStep(panel, ctx);
     default: throw new Error(`Unknown editor step: ${key}`);
   }

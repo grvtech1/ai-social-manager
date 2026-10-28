@@ -11,7 +11,9 @@ const selected = (a, b) => a === b ? 'selected' : '';
 
 // One command at a time. The server owns revision conflicts and durable history.
 // No input/drag event can enqueue a render: only the explicit Apply action does.
-export async function mountEditRoom(el, detail, refresh, stillShown = () => true) {
+// `embedded` (the full-screen editor's Cut step): the editor's header owns Apply, so the room shows none and
+// reports every draft it paints through `onDraft`.
+export async function mountEditRoom(el, detail, refresh, stillShown = () => true, { embedded = false, onDraft = null } = {}) {
   const id = detail.item.id;
   let draft;
   try{draft=await api('GET',endpoint(id));}catch(err){
@@ -37,6 +39,7 @@ export async function mountEditRoom(el, detail, refresh, stillShown = () => true
   let motionEpoch=0;
   let cleanupTracks=null;
   let preview = await api('GET', `/api/content/${id}/preview`).catch(() => null);
+  let reportedDraft = null;
   const alive = () => !disposed && stillShown();
 
   async function mutate(action, body = {}) {
@@ -75,6 +78,9 @@ export async function mountEditRoom(el, detail, refresh, stillShown = () => true
     cleanupMotion?.();cleanupMotion=null;
     cleanupTracks?.();cleanupTracks=null;
     const thisMotion=++motionEpoch;
+    // tell the editor header only when the draft itself changed, not on every scene click or seek
+    const draftKey = `${draft.rev}|${draft.dirty}|${draft.stale}`;
+    if (draftKey !== reportedDraft) { reportedDraft = draftKey; onDraft?.(draft); }
     const pkg = draft.project.package;
     if (!pkg.scenes.some((s) => s.id === chosen)) chosen = pkg.scenes[0]?.id;
     const scene = pkg.scenes.find((s) => s.id === chosen);
@@ -92,9 +98,9 @@ export async function mountEditRoom(el, detail, refresh, stillShown = () => true
     const waveformAssetId=pkg.voice?.narrationAssetId??pkg.presenter?.assetId;
     mount(el, html`<section class="edit-room" aria-label="Video editor">
       <div class="edit-toolbar"><div><strong>Edit room</strong><span class="badge ${draft.dirty ? 'warn' : 'good'}">${busy ? 'Saving…' : draft.dirty ? 'Draft saved' : 'Applied'}</span><span class="muted small">revision ${draft.rev}</span></div>
-        <div class="row"><button class="btn sm" data-undo type="button" ${busy || !draft.canUndo ? 'disabled' : ''}>Undo</button><button class="btn sm" data-redo type="button" ${busy || !draft.canRedo ? 'disabled' : ''}>Redo</button><button class="btn btn-cta" data-apply type="button" ${busy || !draft.dirty || draft.stale ? 'disabled' : ''}>Apply &amp; preview</button></div>
+        <div class="row"><button class="btn sm" data-undo type="button" ${busy || !draft.canUndo ? 'disabled' : ''}>Undo</button><button class="btn sm" data-redo type="button" ${busy || !draft.canRedo ? 'disabled' : ''}>Redo</button>${embedded ? '' : html`<button class="btn btn-cta" data-apply type="button" ${busy || !draft.dirty || draft.stale ? 'disabled' : ''}>Apply &amp; preview</button>`}</div>
       </div>
-      <p class="help">Changes autosave without rendering. Apply makes one new version. The player shows the latest applied render.</p>
+      <p class="help">Changes autosave without rendering. Apply ${embedded ? '(in the editor header) ' : ''}makes one new version. The player shows the latest applied render.</p>
       ${draft.stale ? html`<div class="alert warn">Another editor changed the applied version. Keep this draft for comparison, or reset it to that version.</div>` : ''}
       ${error ? html`<div class="alert danger" role="alert">${error}</div>` : ''}
       <div class="edit-workspace">

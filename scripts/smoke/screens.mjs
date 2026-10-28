@@ -75,7 +75,9 @@ function snapshot(dataDir) {
       db.prepare(`UPDATE ${table} SET ${col} = replace(${col}, ?, ?) WHERE ${col} LIKE ?`).run(live, dataDir, `${live}%`);
     }
     return {
-      contentId: db.prepare("SELECT id FROM content_items WHERE state NOT IN ('cancelled') ORDER BY updated_at DESC LIMIT 1").get()?.id ?? null,
+      // ASM_SCREENS_CONTENT=<id> picks the video for the studio/editor screens (e.g. one still editable)
+      contentId: (process.env.ASM_SCREENS_CONTENT ? db.prepare('SELECT id FROM content_items WHERE id = ?').get(process.env.ASM_SCREENS_CONTENT)?.id : null)
+        ?? db.prepare("SELECT id FROM content_items WHERE state NOT IN ('cancelled') ORDER BY updated_at DESC LIMIT 1").get()?.id ?? null,
       // A video waiting for his review: rendered and checked (the player and the QC tab).
       reviewId: db.prepare("SELECT id FROM content_items WHERE state = 'review_required' ORDER BY updated_at DESC LIMIT 1").get()?.id ?? null,
       postId: db.prepare("SELECT id FROM image_posts WHERE slides_json != '[]' ORDER BY created_at DESC LIMIT 1").get()?.id ?? null,
@@ -103,8 +105,8 @@ try {
   const ROUTES = [
     ['home', '#/home'], ['overview', '#/overview'], ['studio', '#/studio'], ...(contentId ? [['studio-item', `#/studio/${contentId}`], ['studio-aiedit', `#/studio/${contentId}`, 'aiedit']] : []),
     ...(reviewId ? [['studio-review', `#/studio/${reviewId}`, 'qc']] : []),
-    // the full-screen editor (28 Oct): its first step, and the Captions step with the highlight styles
-    ...(contentId ? [['editor', `#/editor/${contentId}`], ['editor-captions', `#/editor/${contentId}`, 'click:#ew-tab-captions']] : []),
+    // the full-screen editor (28 Oct): every step, opened the way the video page's step chips open it (?step=)
+    ...(contentId ? ['cut', 'captions', 'hook', 'sounds', 'cover', 'export'].map((s) => [s === 'cut' ? 'editor' : `editor-${s}`, `#/editor/${contentId}?step=${s}`]) : []),
     ['posts', '#/posts'], ...(postId ? [['post-item', `#/posts/${postId}`]] : []), ['calendar', '#/calendar'], ['research', '#/research'], ['publishing', '#/publishing'], ['analytics', '#/analytics'],
     ['community', '#/community'], ['learning', '#/learning'], ['operations', '#/operations'], ['setup', '#/setup'], ['setup-production', '#/setup', 'production'],
     ['more-menu', '#/home', 'click:[data-view="more"]'],

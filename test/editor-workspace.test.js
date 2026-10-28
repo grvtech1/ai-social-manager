@@ -82,6 +82,9 @@ test('full-screen editor: six steps, draft-only changes, step memory, Apply guar
   await evalJs('document.querySelector("#ew-tab-captions").focus();document.querySelector(".ew-steps").dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowDown",bubbles:true}))');
   await wait('document.querySelector(".ew-steps .active").dataset.step==="hook"');
   await wait('document.querySelector(".ew-panel").textContent.includes("No hook options")');
+  // the hook card is real markup, never its escaped source shown as text (28 Oct bug: hooksCard returns a string)
+  assert.equal(await evalJs('Boolean(document.querySelector(".ew-panel .ew-step-card .empty, .ew-panel .ew-step-card .hooks-card"))'),true);
+  assert.doesNotMatch(await evalJs('document.querySelector(".ew-panel").textContent'),/<div|class=/);
   await evalJs('window.remount()');
   await wait('window.editorReady&&document.querySelector(".ew-steps .active")?.dataset.step==="hook"');
 

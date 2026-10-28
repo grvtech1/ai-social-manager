@@ -1,25 +1,84 @@
 /* Full-screen editor (#/editor/<id>, public/js/views/editor-workspace.js): steps on the left, the step in the
    centre, the 9:16 preview on the right, Back/Next below. On the phone the steps become a scrolling bar on top. */
-.detail-editor-btn { display: inline-flex; margin: 8px 0 4px; }
+/* ---------- The Editor card on the video page (studio-editor-entry.js): the way in, one chip per step ---------- */
+.editor-entry { display: flex; flex-direction: column; gap: 14px; padding: 18px 20px; border-color: var(--accent-line);
+  background: linear-gradient(135deg, var(--accent-bg), var(--surface) 62%); }
+.editor-entry.locked { border-color: var(--border); background: var(--surface-2); }
+.ee-head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.ee-icon { flex: 0 0 44px; height: 44px; border-radius: 12px; display: grid; place-items: center;
+  background: var(--accent); color: var(--accent-ink); }
+.ee-icon svg { width: 22px; height: 22px; }
+.editor-entry.locked .ee-icon { background: var(--surface); color: var(--muted); border: 1px solid var(--border); }
+.ee-intro { flex: 1 1 220px; min-width: 0; }
+.ee-intro h3 { margin: 0 0 2px; font-size: 1.15rem; letter-spacing: -0.01em; }
+.ee-intro .help { margin: 0; max-width: 62ch; }
+.ee-draft:empty { display: none; }
+.ee-draft.pending { padding: 5px 12px; border-radius: var(--radius-pill); background: var(--surface); border: 1px solid var(--accent);
+  color: var(--accent); font-weight: 700; }
+.ee-open { flex: 0 0 auto; }
+/* 3 × 2 (never a 5 + 1 leftover), 2 per row on a phone */
+.ee-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.ee-step { display: flex; gap: 10px; align-items: center; height: 100%; padding: 12px; border: 1px solid var(--border);
+  border-radius: var(--radius); background: var(--surface); color: var(--text); text-decoration: none;
+  transition: border-color .15s, box-shadow .15s, transform .15s; }
+a.ee-step:hover { border-color: var(--accent); box-shadow: var(--shadow); transform: translateY(-1px); }
+a.ee-step:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ee-step[aria-disabled="true"] { background: transparent; color: var(--muted); }
+.ee-num { flex: 0 0 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-weight: 700;
+  font-size: 0.85rem; background: var(--accent-bg); color: var(--accent); border: 1px solid var(--accent-line);
+  transition: background .15s, color .15s; }
+.ee-step[aria-disabled="true"] .ee-num { background: var(--surface); color: var(--muted); border-color: var(--border); }
+a.ee-step:hover .ee-num { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.ee-text { display: flex; flex-direction: column; min-width: 0; }
+.ee-text small { color: var(--muted); }
+.ee-guard { margin: 0; }
+@media (max-width: 560px) {
+  .editor-entry { padding: 16px; }
+  .ee-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ee-draft { order: 3; }
+  .ee-open { order: 4; width: 100%; justify-content: center; }
+}
+/* The video page's tabs: with the editing tabs gone, all nine fit one row on a laptop */
+#detail-tabs button { padding-inline: 9px; }
 
-.ew { display: flex; flex-direction: column; gap: 12px; min-height: calc(100vh - 120px); }
+/* ---------- The full-screen editor ---------- */
+.ew { --ew-sticky: calc(var(--topbar-h) + 8px); display: flex; flex-direction: column; gap: 12px; min-height: calc(100vh - 120px); }
 
-.ew-top { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 14px; background: var(--surface);
-  border: 1px solid var(--border); border-radius: var(--radius-lg); }
-.ew-back { font-weight: 600; text-decoration: none; color: var(--text); }
-.ew-title { display: flex; flex-direction: column; min-width: 0; flex: 1 1 220px; }
-.ew-title strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ew-count { font-weight: 600; color: var(--accent); }
+.ew-top { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 12px 10px 16px; background: var(--surface);
+  border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow); }
+.ew-back { display: inline-flex; align-items: center; padding: 6px 10px; border-radius: var(--radius-pill); font-weight: 700;
+  text-decoration: none; color: var(--text); background: var(--surface-2); }
+.ew-back:hover { background: var(--accent-bg); color: var(--accent); }
+.ew-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 220px; }
+.ew-title strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1.05rem; }
+.ew-count { font-weight: 700; font-size: var(--text-sm); color: var(--muted); }
+.ew-draft { padding: 5px 12px; border-radius: var(--radius-pill); font-weight: 700; white-space: nowrap; }
+.ew-draft:empty { display: none; }
+.ew-draft[data-tone="pending"] { background: var(--accent-bg); color: var(--accent); border: 1px solid var(--accent-line); }
+.ew-draft[data-tone="done"] { background: var(--good-bg); color: var(--good); }
+.ew-draft[data-tone="warn"] { background: var(--warn-bg); color: var(--warn); }
+/* Nothing to apply: the button steps back instead of a heavy grey block */
+.ew-top [data-ew-apply]:disabled { background: transparent; color: var(--muted); border-color: var(--border); opacity: 1; }
 .ew-guard { margin: 0; }
+/* On a laptop the header stays under the top bar, so Apply is always one click away on the long Cut step */
+@media (min-width: 1101px) {
+  /* one line only (a long title ellipsizes), so its height stays fixed and the +80 px offsets below hold */
+  .ew-top { position: sticky; top: var(--ew-sticky); z-index: 20; flex-wrap: nowrap; }
+  .ew-top > :not(.ew-title) { flex-shrink: 0; }
+}
 
 .ew-body { display: grid; grid-template-columns: 220px minmax(0, 1fr) 320px; gap: 12px; align-items: start; flex: 1; }
 /* Cut is the Edit room, which brings its own player and timeline: give it the preview column too */
 .ew[data-ew-step="cut"] .ew-body { grid-template-columns: 220px minmax(0, 1fr); }
 .ew[data-ew-step="cut"] .ew-preview { display: none; }
 
-.ew-steps { display: flex; flex-direction: column; gap: 6px; position: sticky; top: 12px; }
+/* below the top bar and the editor header (66 px tall on a laptop, one line) */
+.ew-steps { display: flex; flex-direction: column; gap: 6px; position: sticky; top: calc(var(--ew-sticky) + 80px); }
 .ew-steps button { display: flex; gap: 10px; align-items: center; width: 100%; padding: 10px 12px; text-align: left;
-  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); color: var(--text); cursor: pointer; }
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); color: var(--text); cursor: pointer;
+  transition: border-color .15s, background .15s; }
+.ew-steps.has-more { -webkit-mask-image: linear-gradient(90deg, black calc(100% - 40px), transparent);
+  mask-image: linear-gradient(90deg, black calc(100% - 40px), transparent); }
 .ew-steps button:hover { border-color: var(--accent-line); }
 .ew-steps button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ew-steps button.active { background: var(--accent-bg); border-color: var(--accent); }
@@ -31,14 +90,18 @@
 
 .ew-panel { min-width: 0; }
 .ew-panel:focus { outline: none; }
-.ew-step-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 16px; }
-.ew-step-card h2 { margin: 0 0 4px; }
-.ew-controls { border: 0; padding: 0; margin: 12px 0 0; display: flex; flex-direction: column; gap: 12px; }
+.ew-step-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 20px; }
+.ew-step-card + .ew-step-card, .ew-cut-tools:not(:empty) { margin-bottom: 12px; }
+.ew-step-card h2 { margin: 0 0 4px; font-size: 1.3rem; letter-spacing: -0.01em; }
+.ew-step-card > .help { margin-top: 0; max-width: 70ch; }
+.ew-controls { border: 0; padding: 0; margin: 16px 0 0; display: flex; flex-direction: column; gap: 14px; }
 .ew-controls:disabled { opacity: 0.6; }
+.ew-controls > .btn { align-self: flex-start; min-width: 160px; justify-content: center; }
 .ew-choice { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
 .ew-option { display: flex; flex-direction: column; gap: 4px; padding: 12px; border: 1px solid var(--border);
-  border-radius: var(--radius); cursor: pointer; }
-.ew-option.on { border-color: var(--accent); background: var(--accent-bg); }
+  border-radius: var(--radius); cursor: pointer; transition: border-color .15s, background .15s, box-shadow .15s; }
+.ew-option:hover { border-color: var(--accent-line); }
+.ew-option.on { border-color: var(--accent); background: var(--accent-bg); box-shadow: inset 0 0 0 1px var(--accent); }
 .ew-option input { position: absolute; opacity: 0; pointer-events: none; }
 .ew-option:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ew-sub { margin: 8px 0 0; font-size: 0.95rem; }
@@ -55,26 +118,48 @@
 .ew-track { margin-top: 16px; overflow-x: auto; }
 .ew-export-dir { white-space: pre-wrap; word-break: break-all; }
 .ew-delivery { margin-top: 16px; }
+/* Cover step: the long "how covers are made" note sits under Make covers, not squeezed beside it */
+.ew-cover [data-make] { margin-top: 4px; }
+.ew-cover [data-make] + .help { display: block; margin: 6px 0 12px; max-width: 70ch; }
 
-.ew-preview { position: sticky; top: 12px; display: flex; flex-direction: column; gap: 8px; }
-.ew-preview .phone { max-width: 300px; margin: 0 auto; }
-.ew-preview video { width: 100%; border-radius: var(--radius-lg); background: #000; }
+.ew-preview { position: sticky; top: calc(var(--ew-sticky) + 80px); display: flex; flex-direction: column; gap: 8px;
+  padding: 12px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.ew-preview .phone { max-width: 296px; margin: 0 auto; }
+.ew-preview video { width: 100%; border-radius: var(--radius); background: #000; }
+.ew-preview .help { margin: 0; text-align: center; }
 
-.ew-foot { display: flex; justify-content: space-between; gap: 12px; position: sticky; bottom: 0; padding: 10px 0;
+.ew-foot { display: flex; justify-content: space-between; gap: 12px; position: sticky; bottom: 0; z-index: 10; padding: 12px 0;
   background: var(--bg); border-top: 1px solid var(--border); }
 .ew-foot [hidden] { display: none; }
 .ew-foot [data-ew-next] { margin-left: auto; }
 
 @media (max-width: 1100px) {
   .ew-body { grid-template-columns: 200px minmax(0, 1fr); }
+  .ew-steps { top: var(--ew-sticky); }
   .ew-preview { grid-column: 2; position: static; }
 }
 /* Phone: steps become a scrolling bar on top, the preview goes under the step */
 @media (max-width: 760px) {
   .ew-body, .ew[data-ew-step="cut"] .ew-body { grid-template-columns: minmax(0, 1fr); }
-  .ew-steps { flex-direction: row; overflow-x: auto; position: static; scroll-snap-type: x mandatory; padding-bottom: 4px; }
-  .ew-steps button { flex: 0 0 auto; width: auto; scroll-snap-align: start; }
+  .ew-steps { flex-direction: row; overflow-x: auto; position: static; scroll-snap-type: x proximity; padding-bottom: 4px;
+    scrollbar-width: none; }
+  .ew-steps::-webkit-scrollbar { display: none; }
+  .ew-steps button { flex: 0 0 auto; width: auto; scroll-snap-align: start; padding: 8px 12px 8px 8px; }
   .ew-step-text small { display: none; }
   .ew-preview { grid-column: 1; }
-  .ew-title { flex-basis: 100%; }
+  .ew-top { padding: 12px; gap: 8px 10px; }
+  .ew-title { flex-basis: 100%; order: 2; }
+  .ew-back { order: 1; }
+  .ew-count { display: none; }       /* the step bar right below shows the step */
+  .ew-draft { order: 4; }
+  .ew-top [data-ew-apply] { order: 5; margin-left: auto; }
+  .ew-step-card { padding: 16px; }
+}
+/* The phone's bottom tab bar (70 px, app.css) covers the page's last strip: Back/Next sit just above it */
+@media (max-width: 720px) {
+  .ew-foot { bottom: calc(70px + env(safe-area-inset-bottom, 0px)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ee-step, .ee-num, .ew-steps button, .ew-option { transition: none; }
+  a.ee-step:hover { transform: none; }
 }
