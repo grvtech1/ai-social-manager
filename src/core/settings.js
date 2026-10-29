@@ -77,6 +77,10 @@ export const settingsSchema = z.object({
       // Both are nullable; the voice run checks they are set before uploading.
       indicf5RefAssetId: z.string().regex(/^ast_[0-9a-z]{6,40}$/).nullable(),
       indicf5RefText: z.string().max(500),
+      // 29 Oct 2026: pick the clearest take by heard words + fluency instead of the
+      // kernel's ASR score alone (src/content/voice-pick.js). OFF by default: when false
+      // the stored candidateSet is byte-identical to today.
+      smartPick: z.boolean(),
     }),
     captions: z.object({
       fontSize: z.number().int().min(40).max(110),

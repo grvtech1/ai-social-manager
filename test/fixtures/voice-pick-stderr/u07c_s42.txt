@@ -1,0 +1,9 @@
+  Duration: 00:00:05.07, bitrate: 384 kb/s
+[Parsed_silencedetect_0 @ 0000017bbfe8de00] silence_start: 0
+[Parsed_silencedetect_0 @ 0000017bbfe8de00] silence_end: 0.560417 | silence_duration: 0.560417
+[Parsed_silencedetect_0 @ 0000017bbfe8de00] silence_start: 1.388042
+[Parsed_silencedetect_0 @ 0000017bbfe8de00] silence_end: 1.812708 | silence_duration: 0.424667
+[Parsed_silencedetect_0 @ 0000017bbfe8de00] silence_start: 2.837833
+[Parsed_silencedetect_0 @ 0000017bbfe8de00] silence_end: 3.263125 | silence_duration: 0.425292
+[Parsed_silencedetect_0 @ 0000017bbfe8de00] silence_start: 4.737583
+[Parsed_silencedetect_0 @ 0000017bbfe8de00] silence_end: 5.066667 | silence_duration: 0.329083

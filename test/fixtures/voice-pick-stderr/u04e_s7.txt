@@ -1,0 +1,7 @@
+  Duration: 00:00:06.28, bitrate: 384 kb/s
+[Parsed_silencedetect_0 @ 00000292534bb9c0] silence_start: 0
+[Parsed_silencedetect_0 @ 00000292534bb9c0] silence_end: 1.0175 | silence_duration: 1.0175
+[Parsed_silencedetect_0 @ 00000292534bb9c0] silence_start: 2.69775
+[Parsed_silencedetect_0 @ 00000292534bb9c0] silence_end: 2.9765 | silence_duration: 0.27875
+[Parsed_silencedetect_0 @ 00000292534bb9c0] silence_start: 5.80175
+[Parsed_silencedetect_0 @ 00000292534bb9c0] silence_end: 6.282667 | silence_duration: 0.480917
