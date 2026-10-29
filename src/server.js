@@ -56,6 +56,7 @@ import { registerShotProject } from './web/api-shot-project.js';
 import { registerEditorMotion } from './web/api-editor-motion.js';
 import { registerEditorDelivery } from './web/api-editor-delivery.js';
 import { registerFbVersion } from './web/api-fb-version.js';
+import { registerMoves } from './web/api-moves.js';
 import { createPhoneAccess, createPhoneHost, createServeControl, phoneCookie } from './web/phone.js';
 import { createTelegramService } from './notify/telegram.js';
 import { randomToken, nowIso } from './core/util.js';
@@ -192,6 +193,7 @@ async function main() {
   registerEditorMotion(router,ctx);
   registerEditorDelivery(router,ctx);
   registerFbVersion(router, ctx);
+  registerMoves(router, ctx); // Slice 8: /moves/* static + /api/content/:id/moves routes
   const sessionKey = newSessionKey(paths.data);
   // A test-take check cut short by a stop leaves its files in data/tmp.
   try {
