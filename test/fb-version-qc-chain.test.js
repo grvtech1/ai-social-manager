@@ -16,10 +16,18 @@ async function insertFakeRenderWithVersion(db, settings, { durationS = 95 } = {}
   const item = createContentItem(db, { title: idea.title, series: idea.series, pillar: idea.pillar, language: 'hinglish' });
   const v = addVersion(db, item.id, packageFromIdea(idea, settings), { createdBy: 'test' });
   const renderId = newId('rnd');
+  // A real app render always has timings_json.scenes populated (unlike an imported render which
+  // files with scenes: []). The fixture was missing this, causing the import-fix path to intercept
+  // these tests after 29 Oct 2026 when the job began deriving timings for empty-scenes renders.
+  const fakeScenes = [
+    { sceneId: 'hook', start: 0, end: 12 },
+    { sceneId: 'ctx', start: 12, end: 55 },
+    { sceneId: 'cta', start: 55, end: durationS },
+  ];
   db.run(
-    `INSERT INTO renders (id, content_id, version_id, status, dir, video_path, duration_s, tts_provider, created_at, finished_at)
-     VALUES (?, ?, ?, 'succeeded', '/fake', '/fake/final.mp4', ?, 'upload', datetime('now'), datetime('now'))`,
-    renderId, item.id, v.id, durationS,
+    `INSERT INTO renders (id, content_id, version_id, status, dir, video_path, duration_s, tts_provider, timings_json, created_at, finished_at)
+     VALUES (?, ?, ?, 'succeeded', '/fake', '/fake/final.mp4', ?, 'upload', ?, datetime('now'), datetime('now'))`,
+    renderId, item.id, v.id, durationS, JSON.stringify({ scenes: fakeScenes }),
   );
   return { contentId: item.id, versionId: v.id, renderId };
 }
