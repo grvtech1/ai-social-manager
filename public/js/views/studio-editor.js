@@ -82,7 +82,7 @@ export async function openEditor(d, refresh) {
           </div>
           <button class="btn" type="button" id="range-preview-btn">Preview range (draft-range-render)</button>
           <p class="small" id="range-preview-status" hidden></p>
-          <video id="range-preview-video" controls playsinline preload="metadata" hidden style="width:100%;max-width:320px;margin-top:8px" aria-label="Range preview (draft composition)"></video>
+          <video id="range-preview-video" controls playsinline preload="metadata" hidden class="range-preview-video range-preview-video--modal" aria-label="Range preview (draft composition)"></video>
         </div>
       </details>
       ${field({ label: 'Change note', name: 'note', value: 'Edited in the studio' })}

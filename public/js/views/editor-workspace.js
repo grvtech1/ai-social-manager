@@ -28,7 +28,7 @@ function pollRangeJob(box, jobId) {
       if (!j) { rangeStatus(box, 'Preview tayaar hai — page reload karo.'); return; }
       if (j.status === 'succeeded' && j.result?.url) {
         const result = box.querySelector('[data-range-result]');
-        if (result) mount(result, html`<video controls playsinline preload="metadata" src="${j.result.url}" style="width:100%;margin-top:8px" aria-label="Range preview (draft scenes)"></video>`);
+        if (result) mount(result, html`<video controls playsinline preload="metadata" src="${j.result.url}" class="range-preview-video" aria-label="Range preview (draft scenes)"></video>`);
         rangeStatus(box, `Hissa tayaar: scenes ${(j.result.sceneFrom ?? 0) + 1}–${(j.result.sceneTo ?? 0) + 1} ✓`);
         box.querySelector('[data-range-go]')?.removeAttribute('disabled');
         // terminal state — no further setTimeout
