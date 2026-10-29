@@ -26,7 +26,8 @@ export function nextStep({ item, render = null, qc = null, jobs = [], posts = []
   const working = jobs.find(j => ['queued', 'running'].includes(j.status));
   const waiting = recordingNeeded === undefined ? /^Waiting for (.+)$/.exec(item.state_reason ?? '')?.[1] : recordingNeeded;
   if (waiting && !['approved', 'scheduled', 'uploading', 'published', 'cancelled', 'rejected'].includes(item.state) && working?.type !== 'content.script') {
-    const what = waiting.replace(/^your /, '');
+    const bare = waiting.replace(/^your /, '');
+    const what = bare.charAt(0).toUpperCase() + bare.slice(1);
     const length = estimate ? ` Script lagbhag ${estimate.seconds} s ki hai; pauses ke liye waqt rakho.` : '';
     return { who: 'you', text: `${what} record karo — "Record voice / camera" button (ya "Layout & media" me upload karo).${length}`, action: 'record' };
   }
