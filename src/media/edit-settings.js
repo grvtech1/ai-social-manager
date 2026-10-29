@@ -36,7 +36,21 @@ export function editedCaptionCues(cues, pkg, duration) {
 
   // Slice 4 (M2): apply per-cue time and text overrides on top of whichever cues array was resolved.
   // applyCaptionOverride returns the same reference when captionOverride is empty (byte-identical).
-  return applyCaptionOverride(result, captionOverride);
+  if (!captionOverride?.length) return result;
+  const applied = applyCaptionOverride(result, captionOverride);
+  // Render-time validation: override times must be inside the video, and must not cross the
+  // boundary of a neighbouring cue in the resolved list.
+  const map = new Map(captionOverride.map((o) => [o.cueIndex, o]));
+  for (const [idx, o] of map.entries()) {
+    const startS = o.startMs / 1000;
+    const endS = o.endMs / 1000;
+    if (endS > duration + 0.001) throw invalid(`Caption override ${idx + 1} extends beyond the video length — it must stay inside this render`);
+    const prev = result[idx - 1];
+    if (prev && startS < prev.end - 0.001) throw invalid(`Caption override ${idx + 1} overlaps the adjacent caption before it — adjust the neighbouring cue times first`);
+    const next = result[idx + 1];
+    if (next && endS > next.start + 0.001) throw invalid(`Caption override ${idx + 1} overlaps the adjacent caption after it — adjust the neighbouring cue times first`);
+  }
+  return applied;
 }
 
 export function audioFades(track, duration) {

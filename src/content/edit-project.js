@@ -252,6 +252,9 @@ export function applyEditorCommand(project, input, context = {}) {
     case 'caption.override': {
       // Slice 4 (M2): store one override entry per cueIndex; replace any existing entry for the
       // same index. Validate that the resulting time ranges do not overlap across all overrides.
+      // Minimum cue length: 800 ms (matches MIN_CUE = 0.8 s in src/media/captions.js).
+      const MIN_CAPTION_MS = 800;
+      if (command.endMs - command.startMs < MIN_CAPTION_MS) throw invalid(`A caption must be at least ${MIN_CAPTION_MS / 1000} seconds long so it can be read comfortably (MIN_CUE = 0.8 s)`);
       pkg.editSettings ??= {};
       const current = pkg.editSettings.captionOverride ?? [];
       const { type: _type, ...entry } = command;

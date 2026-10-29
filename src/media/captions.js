@@ -296,8 +296,10 @@ export function applyCaptionOverride(cues, overrides) {
   return cues.map((cue, i) => {
     const o = map.get(i);
     if (!o) return cue;
-    const safeText = String(o.text).replace(/[\r\n]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
-    return { ...cue, start: o.startMs / 1000, end: o.endMs / 1000, text: safeText };
+    // Normalise newlines first, then apply the same ASS escaping buildAss uses per word so that
+    // override text can never inject ASS override tags ({...}) or control sequences (\N, \h, etc.).
+    const normalised = String(o.text).replace(/[\r\n]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
+    return { ...cue, start: o.startMs / 1000, end: o.endMs / 1000, text: assEscape(normalised) };
   });
 }
 

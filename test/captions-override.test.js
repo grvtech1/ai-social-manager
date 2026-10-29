@@ -6,8 +6,16 @@
 //   3. Face-guard QC reads placements from overridden cues (assResult.placements from buildAss).
 //   4. Validation: endMs > startMs, no time overlap between overrides, no raw newlines in text.
 //   5. 0 renders queued during a cue-edit gesture (commandEditorDraft never enqueues jobs).
+//
+// Gap tests (coordinator round 2):
+//   G2. ASS escaping: { } and \ are sanitised using assEscape before the cue is passed to buildAss.
+//   G3. Validation: minimum length (≥ MIN_CUE), inside video duration, no neighbour overlap.
+//   G4. Live-DB acceptance: VACUUM INTO temp dir, real video, real cues, before/after Dialogue lines.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
 import './helpers.js';
 import { defaultSettings, freshDb, settingsFor } from './helpers.js';
 import { addVersion, createContentItem } from '../src/content/store.js';
@@ -15,7 +23,7 @@ import { packageFromIdea } from '../src/scripting/template.js';
 import { getIdea } from '../src/research/ideas.js';
 import { nowIso } from '../src/core/util.js';
 import { commandEditorDraft, getEditorDraft, undoEditorDraft, redoEditorDraft } from '../src/content/edit-drafts.js';
-import { applyCaptionOverride, buildAss } from '../src/media/captions.js';
+import { applyCaptionOverride, buildAss, assEscape, MIN_CUE } from '../src/media/captions.js';
 import { buildKineticAss } from '../src/moves/captions-kinetic.js';
 import { editedCaptionCues } from '../src/media/edit-settings.js';
 
@@ -366,3 +374,197 @@ test('acceptance — edit cue 3 endMs −200ms → ASS event ends 200ms earlier'
   assert.ok(!afterCue3.includes('0:00:09.40'), 'old end time absent');
   console.log('AFTER  cue 3:', afterCue3);
 });
+
+// ── G2: ASS escaping ─────────────────────────────────────────────────────────
+
+test('G2: applyCaptionOverride — strips { } and replaces \\ with fullwidth ＼ (assEscape reused)', () => {
+  const cues = [
+    { start: 0, end: 3, text: 'Original A' },
+    { start: 3, end: 6, text: 'Original B' },
+  ];
+
+  // a{\fs200}b — { and } start/close an ASS override tag; the backslash starts the tag name
+  // JS string 'a{\\fs200}b' = actual characters a { \ f s 2 0 0 } b
+  const r1 = applyCaptionOverride(cues, [{ cueIndex: 0, startMs: 0, endMs: 3000, text: 'a{\\fs200}b' }]);
+  assert.ok(!r1[0].text.includes('{'), '{ stripped to prevent ASS tag injection');
+  assert.ok(!r1[0].text.includes('}'), '} stripped');
+  assert.ok(!r1[0].text.includes('\\'), 'ASCII backslash replaced');
+  // assEscape replaces \ with ＼ (U+FF3C fullwidth reverse solidus) then strips { }
+  assert.equal(r1[0].text, assEscape('a{\\fs200}b'), 'result matches assEscape applied directly');
+
+  // x\Ny — \N is the ASS hard newline tag; must not survive
+  // JS string 'x\\Ny' = actual characters x \ N y
+  const r2 = applyCaptionOverride(cues, [{ cueIndex: 1, startMs: 3000, endMs: 6000, text: 'x\\Ny' }]);
+  assert.ok(!r2[1].text.includes('\\'), 'backslash in \\N replaced (prevents ASS newline injection)');
+  assert.equal(r2[1].text, assEscape('x\\Ny'), 'result matches assEscape applied directly');
+});
+
+test('G2: buildAss event uses the pre-escaped text — { } and \\ cannot appear in Dialogue lines', () => {
+  const settings = defaultSettings();
+  settings.production.captions.highlightWord = false;
+  const frame = { w: 900, captionBottom: 1500 };
+  const cues = [{ start: 0, end: 3, text: 'Safe text' }];
+
+  const pkg = { editSettings: { captionOverride: [{ cueIndex: 0, startMs: 0, endMs: 3000, text: 'Hack{\\an8}attempt' }] } };
+  const overriddenCues = editedCaptionCues(cues, pkg, 10);
+  const result = buildAss(overriddenCues, { settings, frame }).ass;
+  const events = result.split('\n').filter(l => l.startsWith('Dialogue:'));
+
+  assert.ok(!events.some(l => l.includes('{\\an8}')), 'ASS override tag injection blocked');
+  assert.ok(!events.some(l => l.includes('\\')), 'no raw backslash in Dialogue lines');
+});
+
+// ── G3: Validation — minimum length, video duration, neighbour overlap ────────
+
+test('G3: caption.override command — shorter than MIN_CUE (0.8 s = 800 ms) rejected', () => {
+  const { db, item } = fixture();
+  const d = getEditorDraft(db, item.id);
+  assert.throws(
+    () => commandEditorDraft(db, item.id, d.rev, { type: 'caption.override', cueIndex: 0, startMs: 0, endMs: 500, text: 'Too short' }),
+    /short|minimum|read|MIN_CUE|0\.8/i,
+    'caption shorter than MIN_CUE (800ms) rejected'
+  );
+  // Exactly MIN_CUE: 800ms is allowed
+  const d2 = getEditorDraft(db, item.id);
+  assert.doesNotThrow(() => commandEditorDraft(db, item.id, d2.rev, { type: 'caption.override', cueIndex: 0, startMs: 0, endMs: 800, text: 'Exactly MIN_CUE' }));
+});
+
+test('G3: editedCaptionCues — override outside video duration rejected', () => {
+  const cues = [{ start: 0, end: 2, text: 'Cue A' }];
+  // endMs 15000ms = 15s, but duration is 10s
+  const pkg = { editSettings: { captionOverride: [{ cueIndex: 0, startMs: 0, endMs: 15000, text: 'Beyond duration' }] } };
+  assert.throws(
+    () => editedCaptionCues(cues, pkg, 10),
+    /duration|inside|render|video length/i,
+    'override extending beyond video duration rejected at render time'
+  );
+});
+
+test('G3: editedCaptionCues — override overlapping the previous cue rejected', () => {
+  const cues = [
+    { start: 0,   end: 2.0, text: 'First' },
+    { start: 2.0, end: 5.0, text: 'Second to override' },
+    { start: 5.0, end: 8.0, text: 'Third' },
+  ];
+  // Override cue 1: start is before cue 0 ends (overlap with predecessor)
+  const pkg = { editSettings: { captionOverride: [{ cueIndex: 1, startMs: 1500, endMs: 4000, text: 'Overlaps prev' }] } };
+  assert.throws(
+    () => editedCaptionCues(cues, pkg, 10),
+    /overlap|neighbour|neighbor|adjoining|adjacent/i,
+    'override starting before its predecessor ends is rejected'
+  );
+});
+
+test('G3: editedCaptionCues — override overlapping the next cue rejected', () => {
+  const cues = [
+    { start: 0,   end: 2.0, text: 'First' },
+    { start: 2.0, end: 5.0, text: 'Second to override' },
+    { start: 5.0, end: 8.0, text: 'Third' },
+  ];
+  // Override cue 1: end extends into cue 2's territory
+  const pkg = { editSettings: { captionOverride: [{ cueIndex: 1, startMs: 2000, endMs: 6000, text: 'Overlaps next' }] } };
+  assert.throws(
+    () => editedCaptionCues(cues, pkg, 10),
+    /overlap|neighbour|neighbor|adjoining|adjacent/i,
+    'override ending after its successor starts is rejected'
+  );
+});
+
+test('G3: editedCaptionCues — valid override that narrows a cue is accepted', () => {
+  const cues = [
+    { start: 0,   end: 2.0, text: 'First' },
+    { start: 2.0, end: 5.0, text: 'Second' },
+    { start: 5.0, end: 8.0, text: 'Third' },
+  ];
+  const pkg = { editSettings: { captionOverride: [{ cueIndex: 1, startMs: 2100, endMs: 4800, text: 'Narrowed' }] } };
+  let result;
+  assert.doesNotThrow(() => { result = editedCaptionCues(cues, pkg, 10); });
+  assert.equal(result[1].text, 'Narrowed');
+  assert.equal(result[1].start, 2.1);
+  assert.equal(result[1].end, 4.8);
+});
+
+// ── G4: Live-DB acceptance test ───────────────────────────────────────────────
+
+test('G4: real video from live DB — apply override, show before/after Dialogue lines', async (t) => {
+  const LIVE_DB = path.join('C:', 'Users', 'Gaurav', 'Documents', 'ai-social-manager', 'data', 'app.db');
+  if (!fs.existsSync(LIVE_DB)) { t.skip('live DB not found'); return; }
+
+  // VACUUM INTO the env.mjs temp dir so we never touch the live file
+  const tmpDir = process.env.ASM_TEST_RUN_DIR ?? os.tmpdir();
+  const copyPath = path.join(tmpDir, `live-db-copy-${Date.now()}.db`);
+
+  // Open the live DB read-only and VACUUM INTO the temp copy
+  const { DatabaseSync } = await import('node:sqlite');
+  const liveDb = new DatabaseSync(LIVE_DB, { open: true, readOnly: true });
+  liveDb.exec(`VACUUM INTO '${copyPath.replace(/\\/g, '/')}'`);
+  liveDb.close();
+
+  // Open the copy for reading
+  const copyDb = new DatabaseSync(copyPath, { open: true });
+
+  try {
+    // Find a recent video that has a successful render with an SRT file
+    const row = copyDb.prepare(
+      `SELECT ci.id, ci.title, r.srt_path, r.duration_s
+       FROM content_items ci
+       JOIN renders r ON r.content_id = ci.id AND r.status = 'succeeded' AND r.srt_path IS NOT NULL
+       WHERE r.srt_path != '' AND r.duration_s > 5
+       ORDER BY r.finished_at DESC LIMIT 1`
+    ).get();
+
+    if (!row || !fs.existsSync(row.srt_path)) {
+      console.log('G4: no suitable render found — skipping live-DB check');
+      return;
+    }
+
+    console.log(`G4: using video "${row.title?.slice(0, 50)}" (duration ${row.duration_s?.toFixed(1)}s)`);
+
+    // Read and parse the SRT to get real cues
+    const { parseCaptionFile } = await import('../src/content/editor-preview.js');
+    const srt = fs.readFileSync(row.srt_path, 'utf8');
+    const cues = parseCaptionFile(srt);
+    assert.ok(cues.length >= 4, `need at least 4 cues, got ${cues.length}`);
+    console.log(`G4: ${cues.length} cues parsed from SRT`);
+
+    // Target cue index 3 (fourth cue, 0-based)
+    const target = cues[3];
+    const duration = row.duration_s;
+    const { buildAss: buildA } = await import('../src/media/captions.js');
+    const { defaultSettings: ds } = await import('./helpers.js');
+    const settings = ds();
+    settings.production.captions.highlightWord = false;
+    const frame = { w: 1080, captionBottom: 1920 };
+
+    // BEFORE: build without override
+    const beforeAss = buildA(cues, { settings, frame }).ass;
+    const beforeEvents = beforeAss.split('\n').filter(l => l.startsWith('Dialogue:'));
+    const beforeCue3 = beforeEvents.find(l => l.startsWith(`Dialogue: 0,${assTime(target.start)}`));
+    assert.ok(beforeCue3, 'cue 3 found in before ASS');
+    console.log(`G4 BEFORE cue 3: ${beforeCue3.slice(0, 120)}`);
+
+    // AFTER: override cue 3 — shorten end by 200ms
+    const newEndMs = Math.round((target.end - 0.2) * 1000);
+    assert.ok(newEndMs - Math.round(target.start * 1000) >= 800, 'shortened cue still ≥ MIN_CUE');
+    const pkg = { editSettings: { captionOverride: [{ cueIndex: 3, startMs: Math.round(target.start * 1000), endMs: newEndMs, text: target.text.replace(/\n/g, ' ').trim() }] } };
+    const overriddenCues = editedCaptionCues(cues, pkg, duration);
+    assert.equal(overriddenCues[3].end, newEndMs / 1000, 'override applied correctly');
+
+    const afterAss = buildA(overriddenCues, { settings, frame }).ass;
+    const afterEvents = afterAss.split('\n').filter(l => l.startsWith('Dialogue:'));
+    const afterCue3 = afterEvents.find(l => l.startsWith(`Dialogue: 0,${assTime(target.start)}`));
+    assert.ok(afterCue3, 'cue 3 found in after ASS');
+    assert.ok(!afterCue3.includes(assTime(target.end)), 'old end time absent from after output');
+    console.log(`G4 AFTER  cue 3: ${afterCue3.slice(0, 120)}`);
+
+  } finally {
+    copyDb.close();
+    try { fs.unlinkSync(copyPath); } catch {}
+  }
+});
+
+// helper for G4
+function assTime(s) {
+  const cs = Math.max(0, Math.round(s * 100));
+  return `${Math.floor(cs / 360000)}:${String(Math.floor((cs % 360000) / 6000)).padStart(2, '0')}:${String(Math.floor((cs % 6000) / 100)).padStart(2, '0')}.${String(cs % 100).padStart(2, '0')}`;
+}
