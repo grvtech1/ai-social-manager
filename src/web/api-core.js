@@ -20,7 +20,7 @@ import { FACEBOOK_PUBLISH_SCOPE } from '../publishing/facebook.js';
 import { SECRET_DEFS } from '../core/secrets.js';
 import { aiPrimaryPause, clearAiPrimaryPause, describeProvider, forgetLegFailures } from '../ai/llm.js';
 import { clearModelCache, listModels } from '../ai/models.js';
-import { AppError, invalid } from '../core/errors.js';
+import { AppError, invalid, conflict } from '../core/errors.js';
 import { LAPTOP_ONLY_JOBS } from './phone.js';
 import { localDate, parseJson } from '../core/util.js';
 import { redact } from '../core/logger.js';
@@ -28,6 +28,7 @@ import { checkKaggle, cloudConfigured, listBatches } from '../cloud/batches.js';
 import { accountsSummary, checkAccounts, forgetOwner, slotFor } from '../cloud/accounts.js';
 import { listLocalModels } from '../ai/local.js';
 import { fasterWhisperStatus } from '../media/asr-faster-whisper.js';
+import { validateReelsPaths, reelsProjectsRoot } from './reels-paths.js';
 
 // The permission to post, per platform (the overview warns when it is held while publishing is off).
 const PUBLISH_SCOPE = Object.freeze({ youtube: YOUTUBE_SCOPES.upload, instagram: 'instagram_business_content_publish', facebook: FACEBOOK_PUBLISH_SCOPE });
@@ -174,6 +175,48 @@ export function registerCore(router, ctx) {
     const allowed = ['research.run', 'report.weekly', 'ops.backup', 'ops.prune', 'accounts.refresh', 'community.fetch', 'experiments.analyze', 'planning.autodraft', 'export.weekly_bundle', 'research.youtube', 'research.revisit', 'research.recap', 'learning.update'];
     if (!allowed.includes(type)) throw invalid('This job cannot be started manually');
     ok(res, enqueue(db, { type, idempotencyKey: `manual:${type}:${Date.now()}` }));
+  });
+
+  // Queue a full-AI reel render job (P3/155 H3, 29 Oct 2026).
+  // Body: { projectDir: string, voiceFile: string, specFile: string }.
+  // The job runs locally (laptop-only, heavy); never publishes anything.
+  // All three paths are validated with realpathSync before being stored in the job payload.
+  router.post('/api/reels/render', async (req, res) => {
+    if (req.viaPhone) throw invalid('Queue the reel render on the laptop — it uses local files and the laptop GPU/CPU');
+    const body = await readJson(req, 10_000);
+    const { projectDir, voiceFile, specFile, contentId } = body ?? {};
+    if (!projectDir || typeof projectDir !== 'string') throw invalid('projectDir must be a non-empty string path');
+    if (!voiceFile || typeof voiceFile !== 'string') throw invalid('voiceFile must be a non-empty string path');
+    if (!specFile || typeof specFile !== 'string') throw invalid('specFile must be a non-empty string path');
+    // contentId is optional: when supplied, the render is filed on that existing item.
+    // M1: contentId comes only from the POST body; spec.contentId is never trusted.
+    if (contentId !== undefined && typeof contentId !== 'string') throw invalid('contentId must be a string when provided');
+    // validateReelsPaths resolves all paths, checks they are under the allowed root,
+    // verifies extensions, and throws invalid() (422) for any violation without echoing
+    // full system paths in the error message.
+    const safe = validateReelsPaths(projectDir, voiceFile, specFile, reelsProjectsRoot());
+    // F: Refuse duplicate — a reels.render job for the same resolved projectDir is already
+    // queued or running.  Check before enqueue (job start also checks as belt-and-suspenders).
+    const dupeJob = db.get(
+      "SELECT id FROM jobs WHERE type = 'reels.render' AND status IN ('queued', 'running') AND json_extract(payload_json, '$.projectDir') = ?",
+      safe.projectDir
+    );
+    if (dupeJob) {
+      throw conflict(`A reels.render job for this project is already queued or running (job ${dupeJob.id}) — cancel it first or wait for it to finish`);
+    }
+    const job = enqueue(db, {
+      type: 'reels.render',
+      payload: {
+        projectDir: safe.projectDir,
+        voiceFile: safe.voiceFile,
+        specFile: safe.specFile,
+        ...(contentId ? { contentId } : {}),
+      },
+      // Not idempotent: each press is a new render run (the project may have been rebuilt).
+      maxAttempts: 1,
+      priority: 1,  // above background work, below interactive operations
+    });
+    ok(res, { job }, 202);
   });
 
   router.get('/api/ops', async (req, res) => {

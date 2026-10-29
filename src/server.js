@@ -55,6 +55,7 @@ import { registerVoiceCandidates } from './web/api-voice-candidates.js';
 import { registerShotProject } from './web/api-shot-project.js';
 import { registerEditorMotion } from './web/api-editor-motion.js';
 import { registerEditorDelivery } from './web/api-editor-delivery.js';
+import { registerFbVersion } from './web/api-fb-version.js';
 import { createPhoneAccess, createPhoneHost, createServeControl, phoneCookie } from './web/phone.js';
 import { createTelegramService } from './notify/telegram.js';
 import { randomToken, nowIso } from './core/util.js';
@@ -190,6 +191,7 @@ async function main() {
   registerShotProject(router,ctx);
   registerEditorMotion(router,ctx);
   registerEditorDelivery(router,ctx);
+  registerFbVersion(router, ctx);
   const sessionKey = newSessionKey(paths.data);
   // A test-take check cut short by a stop leaves its files in data/tmp.
   try {
