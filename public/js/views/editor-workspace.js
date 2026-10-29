@@ -83,6 +83,7 @@ export async function mountWorkspace(el, { id, load }) {
   let cleanupStep = null;
   let epoch = 0;
   let draftState = null;               // { dirty, rev } from the last draft a step saw
+  let recoveryShown = false;           // Slice 6 (M2): show crash-recovery banner at most once per workspace open
   const step = () => activeStep.get(id) ?? STEPS[0].key;
   const index = () => STEPS.findIndex((s) => s.key === step());
 
@@ -98,6 +99,11 @@ export async function mountWorkspace(el, { id, load }) {
       </header>
       ${GUARDED.has(item.state) ? html`<div class="alert warn ew-guard" role="note"><span><strong>Ye video ${item.state === 'scheduled' ? 'scheduled' : 'approved'} hai.</strong> Badlaav draft mein save honge. Apply karne se naya version banega aur approval${item.state === 'scheduled' ? ' aur schedule' : ''} hat jayega.</span></div>` : ''}
       ${LOCKED[item.state] ? html`<div class="alert info ew-guard" role="note"><span><strong>Ye video ${LOCKED[item.state]}.</strong> Isliye yahan sirf dekh sakte ho: apply nahi hoga aur live post nahi badlegi. Badlaav chahiye to nayi editable video banao.</span></div>` : ''}
+      <div class="alert info ew-guard" role="note" data-ew-recovery hidden>
+        <span>Pichhla adhoora edit mila — wahin se shuru karo?</span>
+        <button class="btn sm" type="button" data-ew-recovery-keep>Haan, jaari rakho</button>
+        <button class="btn sm" type="button" data-ew-recovery-discard>Purana hatao</button>
+      </div>
       <div class="ew-body">
         <nav class="ew-steps" role="tablist" aria-label="Editor steps" aria-orientation="vertical">
           ${STEPS.map((s, i) => html`<button type="button" role="tab" id="ew-tab-${s.key}" data-step="${s.key}" aria-controls="ew-panel"><span class="ew-num" aria-hidden="true">${i + 1}</span><span class="ew-step-text"><strong>${s.label}</strong><small>${s.hint}</small></span></button>`)}
@@ -120,7 +126,48 @@ export async function mountWorkspace(el, { id, load }) {
     el.querySelector('[data-ew-prev]').addEventListener('click', () => { if (index() > 0) go(STEPS[index() - 1].key); });
     el.querySelector('[data-ew-next]').addEventListener('click', () => { if (index() < STEPS.length - 1) go(STEPS[index() + 1].key); });
     el.querySelector('[data-ew-apply]').addEventListener('click', apply);
+    // Slice 6 (M2): "Haan, jaari rakho" dismisses the crash-recovery banner.
+    el.querySelector('[data-ew-recovery-keep]')?.addEventListener('click', () => {
+      el.querySelector('[data-ew-recovery]')?.setAttribute('hidden', '');
+    });
+    // Slice 6 (M2): "Purana hatao" resets the draft to the last applied version (two-click confirm pattern).
+    el.querySelector('[data-ew-recovery-discard]')?.addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      if (btn.dataset.confirm !== '1') {
+        btn.dataset.confirm = '1';
+        btn.textContent = 'Pakka? Sab badlaav mit jayenge';
+        btn.classList.add('danger');
+        return;
+      }
+      delete btn.dataset.confirm;
+      btn.disabled = true;
+      try {
+        const draft = await api('GET', endpoint(id));
+        await api('POST', endpoint(id, 'reset'), { rev: draft.rev });
+        toast('Draft reset ho gaya — ab base version se shuru karo.');
+        el.querySelector('[data-ew-recovery]')?.setAttribute('hidden', '');
+        draftState = null;
+        await refresh();
+      } catch (err) {
+        toast(`Reset nahi hua: ${err.message}`, 'bad');
+        btn.disabled = false;
+        btn.textContent = 'Purana hatao';
+        btn.classList.remove('danger');
+      }
+    });
     edgeFade(tabs);                    // the phone's sideways step bar fades where more steps wait
+  }
+
+  // Slice 6 (M2): show the crash-recovery banner once when the editor opens and finds a dirty draft
+  // whose updated_at is older than 10 minutes — the same rule as recoverDrafts() in edit-drafts.js.
+  // A draft the user is actively editing (updated_at is recent) never triggers the banner.
+  function showRecoveryBannerOnce(draft) {
+    if (recoveryShown || !draft?.dirty) return;
+    const cutoff = Date.now() - 10 * 60 * 1000;
+    if (!draft.updatedAt || new Date(draft.updatedAt).getTime() >= cutoff) return;
+    recoveryShown = true;
+    const banner = el.querySelector('[data-ew-recovery]');
+    if (banner) banner.removeAttribute('hidden');
   }
 
   function preview() {
@@ -197,7 +244,7 @@ export async function mountWorkspace(el, { id, load }) {
       const cleanup = await mountStep(step(), panel, {
         d: data.d, jobs: data.jobs, refresh, current,
         previewVideo: () => el.querySelector('.ew-preview video'),
-        onDraft: (draft) => { draftState = { dirty: Boolean(draft.dirty), stale: Boolean(draft.stale), rev: draft.rev }; if (current()) draftChip(); },
+        onDraft: (draft) => { draftState = { dirty: Boolean(draft.dirty), stale: Boolean(draft.stale), rev: draft.rev }; if (current()) { showRecoveryBannerOnce(draft); draftChip(); } },
       });
       if (current()) cleanupStep = cleanup; else cleanup?.();
     } catch (err) {
@@ -205,7 +252,7 @@ export async function mountWorkspace(el, { id, load }) {
     }
     if (!draftState && current()) {
       // The steps that do not read the draft still show whether one is waiting to be applied.
-      api('GET', endpoint(id)).then((draft) => { if (current()) { draftState = { dirty: Boolean(draft.dirty), stale: Boolean(draft.stale), rev: draft.rev }; draftChip(); } }).catch(() => {});
+      api('GET', endpoint(id)).then((draft) => { if (current()) { draftState = { dirty: Boolean(draft.dirty), stale: Boolean(draft.stale), rev: draft.rev }; showRecoveryBannerOnce(draft); draftChip(); } }).catch(() => {});
     }
   }
 

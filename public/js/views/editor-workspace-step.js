@@ -288,13 +288,17 @@ async function soundsStep(el, ctx) {
       const edits = draft.project.package.editSettings ?? {};
       const music = { ...state.settings?.production?.music, ...edits.music };
       const sfx = { ...state.settings?.production?.sfx, ...edits.sfx };
+      // Slice 6 (M2): mute checkboxes silence tracks for this video only (voice never affected).
+      // Fades: 0–5 s, step 0.5 s, clamped to duration/2 at render time (audioFades in edit-settings.js).
       return html`
         <label>Music<select data-music><option value="">No music</option>${media.filter((a) => a.kind === 'music' && !a.missing).map((a) => html`<option value="${a.id}" ${selected(a.id, music.assetId)}>${a.name}</option>`)}</select></label>
+        <label class="check"><input data-music-mute type="checkbox" ${music.mute ? 'checked' : ''}>Music band karo (awaaz aur effects waise hi rahenge)</label>
         <div class="ew-grid">
           <label>Music level (dB)<input data-music-level type="number" min="-60" max="0" value="${music.volumeDb ?? -24}"></label>
-          <label>Fade in (s)<input data-music-in type="number" min="0" max="10" step="0.1" value="${music.fadeIn ?? 0}"></label>
-          <label>Fade out (s)<input data-music-out type="number" min="0" max="10" step="0.1" value="${music.fadeOut ?? 0}"></label>
+          <label>Fade in (s)<input data-music-in type="number" min="0" max="5" step="0.5" value="${music.fadeIn ?? 0}"></label>
+          <label>Fade out (s)<input data-music-out type="number" min="0" max="5" step="0.5" value="${music.fadeOut ?? 0}"></label>
         </div>
+        <label class="check"><input data-sfx-mute type="checkbox" ${sfx.mute ? 'checked' : ''}>SFX band karo</label>
         <label class="check"><input data-sfx type="checkbox" ${sfx.enabled === true ? 'checked' : ''}>Sound effects on cuts</label>
         <label>Effects level (dB)<input data-sfx-level type="number" min="-60" max="0" value="${sfx.volumeDb ?? 0}"></label>
         <button class="btn" type="button" data-audio-save>Save sounds</button>
@@ -304,8 +308,9 @@ async function soundsStep(el, ctx) {
       el.querySelector('[data-audio-save]')?.addEventListener('click', async () => {
         // read every field first: the first command repaints the panel from the draft
         const value = (s) => el.querySelector(s).value;
-        const music = { type: 'music.set', assetId: value('[data-music]') || null, volumeDb: Number(value('[data-music-level]')), fadeIn: Number(value('[data-music-in]')), fadeOut: Number(value('[data-music-out]')) };
-        const sfx = { type: 'sfx.set', enabled: el.querySelector('[data-sfx]').checked, volumeDb: Number(value('[data-sfx-level]')) };
+        // Slice 6 (M2): include mute + fades; voice track is never touched by these flags.
+        const music = { type: 'music.set', assetId: value('[data-music]') || null, volumeDb: Number(value('[data-music-level]')), fadeIn: Number(value('[data-music-in]')), fadeOut: Number(value('[data-music-out]')), mute: el.querySelector('[data-music-mute]').checked };
+        const sfx = { type: 'sfx.set', enabled: el.querySelector('[data-sfx]').checked, volumeDb: Number(value('[data-sfx-level]')), mute: el.querySelector('[data-sfx-mute]').checked };
         await run(music);
         await run(sfx);
       });
