@@ -170,7 +170,22 @@ export function commandEditorDraft(db, id, rev, input, prepared = {}) {
     commands.push({ command: result.command, before: project, after: result.project, at: nowIso() });
     if (commands.length > MAX_HISTORY) commands = commands.slice(-MAX_HISTORY);
     const draft = persist(db, id, row, result.project, commands, commands.length);
-    db.audit('owner', 'editor.command', id, { type: command.type, rev: draft.rev });
+    // [slice3-relink] For asset.relink: include both asset ids and sha256 hashes in the audit
+    // log so every replacement is traceable without inspecting raw package JSON.
+    if (command.type === 'asset.relink') {
+      const orig = db.get('SELECT sha256 FROM assets WHERE id = ?', command.assetId);
+      const repl = db.get('SELECT sha256 FROM assets WHERE id = ?', command.replacementAssetId);
+      db.audit('owner', 'editor.command', id, {
+        type: command.type,
+        rev: draft.rev,
+        assetId: command.assetId,
+        replacementAssetId: command.replacementAssetId,
+        originalSha256: orig?.sha256 ?? null,
+        replacementSha256: repl?.sha256 ?? null,
+      });
+    } else {
+      db.audit('owner', 'editor.command', id, { type: command.type, rev: draft.rev });
+    }
     return draft;
   });
 }
@@ -180,7 +195,9 @@ function relinkAssets(db,id,command) {
   const replacement=db.get('SELECT * FROM assets WHERE id = ?',command.replacementAssetId);
   const belongs=a => a && (a.content_id === id || (a.kind === 'music' && a.content_id === null));
   if (!belongs(original) || !belongs(replacement) || original.id === replacement.id || original.kind !== replacement.kind) throw invalid('Relink to the same kind of media owned by this project');
-  if (!/^[a-f0-9]{64}$/i.test(original.sha256 ?? '') || original.sha256 !== replacement.sha256) throw invalid('The replacement must match the original media hash exactly');
+  // [slice3-relink] Sha256 cross-match removed: replacement need not have the same hash
+  // as the original. Kind match + duration tolerance (prepareEditorCommand) + file-
+  // integrity check (hash matches the replacement's own DB record) are the new gate.
   if (fs.existsSync(original.path)) throw invalid('The original file is available; relink only missing media');
   if (!replacement.path || !fs.existsSync(replacement.path) || !insideDir(paths.data,fs.realpathSync(replacement.path)) || !fs.statSync(replacement.path).isFile()) throw invalid('Choose an available replacement imported into the app');
   return {original,replacement};
@@ -198,11 +215,23 @@ export async function prepareEditorCommand(db,id,input,{probeMedia=probe}={}) {
     return {verifiedClip:source.id,clipLimit:duration,size:after.size,mtimeMs:after.mtimeMs};
   }
   if (command.type !== 'asset.relink') return {};
-  const {replacement}=relinkAssets(db,id,command);
+  const {original,replacement}=relinkAssets(db,id,command);
   const before=fs.statSync(replacement.path);
   const hash=await sha256File(replacement.path);
   const after=fs.statSync(replacement.path);
   if (hash !== replacement.sha256 || before.size !== after.size || before.mtimeMs !== after.mtimeMs) throw invalid('The replacement file changed or does not match its saved hash');
+  // [slice3-relink] Duration tolerance: if the original stored a durationS in meta_json
+  // and the replacement can be probed, the durations must be within ±15 % (min 2 s).
+  // Gracefully degrades when original has no stored duration or probing fails.
+  const originalMeta=parseJson(original.meta_json,{});
+  if(Number.isFinite(originalMeta.durationS) && originalMeta.durationS>0) {
+    let repDuration=null;
+    try{repDuration=Number((await probeMedia(replacement.path)).format?.duration);}catch{/* probe failed — skip duration check */}
+    if(Number.isFinite(repDuration) && repDuration>0) {
+      const tolerance=Math.max(2,originalMeta.durationS*0.15);
+      if(Math.abs(repDuration-originalMeta.durationS)>tolerance) throw invalid(`Replacement duration (${repDuration.toFixed(1)} s) differs too much from the original (${originalMeta.durationS.toFixed(1)} s); choose a clip of similar length`);
+    }
+  }
   return {verifiedReplacement:replacement.id,size:after.size,mtimeMs:after.mtimeMs};
 }
 

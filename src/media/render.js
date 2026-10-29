@@ -1124,7 +1124,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       // Face-first: your face height is measured from your outline, then you are moved down as needed.
       const autoLift = size ? (faceY) => studioLift(facePlacement({ ...size, faceY }), size.ih, faceY).lift : null;
       const photo = pkg.presenter.backdrop?.assetId ? assetRow(db, pkg.presenter.backdrop.assetId) : null;
-      if (pkg.presenter.backdrop?.assetId && !(photo && fs.existsSync(photo.path))) throw conflict('The studio photo for this video is missing', 'Upload it again in Studio → Layout & media.');
+      if (pkg.presenter.backdrop?.assetId && !(photo && fs.existsSync(photo.path))) throw conflict('The studio photo for this video is missing', 'Edit room → Media mein relink karo (same-kind replacement upload karo).'); // [slice3-relink]
       const studio = await studioClip({ dir, video, settings, grade: pkg.presenter.studioGrade ?? 'neutral', autoLift, backdropFile: photo?.path ?? null, log });
       if (studio) {
         audio = { ...audio, presenterFile: studio };
@@ -1243,7 +1243,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         }
       }
       if (sceneSplit && src.kind === 'stock') {
-        if (!src.asset || !fs.existsSync(src.asset.path)) throw conflict(`The stock clip for scene ${i + 1} is missing`, 'Pick another clip in Studio → Layout & media.');
+        if (!src.asset || !fs.existsSync(src.asset.path)) throw conflict(`The stock clip for scene ${i + 1} is missing`, 'Edit room → Media mein relink karo (same-kind replacement upload karo).'); // [slice3-relink]
         encodes.push({ stock: true, index: i, asset: src.asset, duration });
         timings.push({ sceneId: scene.id, role: scene.role, start: t, end: t + duration, speech: audio.speech[i], narration: scene.narration, reveals: [0], clip: 'stock', ...(face ? { layout: perScene[i] } : {}) });
         t += duration;
@@ -1253,7 +1253,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       // point asks for your face layout, or with no presenter), with its "AI-generated" tag.
       // Your face still opens a face-first video.
       if (src.kind === 'ai') {
-        if (!src.asset || !fs.existsSync(src.asset.path)) throw conflict(`The AI clip for scene ${i + 1} is missing`, 'Upload it again in Studio → Layout & media.');
+        if (!src.asset || !fs.existsSync(src.asset.path)) throw conflict(`The AI clip for scene ${i + 1} is missing`, 'Edit room → Media mein relink karo (same-kind replacement upload karo).'); // [slice3-relink]
         if (face && i === 0 && scene.role === 'hook') {
           slideIssues.push({ sceneId: scene.id, issue: 'AI clip on the opening point is not shown: your face opens a face-first video' });
         } else {
@@ -1294,7 +1294,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       // (or a split video), full screen as a cutaway in a face-first video, the whole frame with no
       // presenter. Your face always opens a face-first video, so a hook point keeps its visual.
       if (src.kind === 'page' && !(face && !splitHere && i === 0 && scene.role === 'hook')) {
-        if (!src.asset || !fs.existsSync(src.asset.path)) throw conflict(`The captured page for scene ${i + 1} is missing`, 'Capture it again in Studio → Layout & media → Real web page.');
+        if (!src.asset || !fs.existsSync(src.asset.path)) throw conflict(`The captured page for scene ${i + 1} is missing`, 'Edit room → Media mein relink karo ya page dobara capture karo.'); // [slice3-relink]
         const meta = parseJson(src.asset.meta_json, null);
         if (!meta?.words) throw conflict(`The captured page for scene ${i + 1} has no words to highlight`, 'Capture it again in Studio → Layout & media → Real web page.');
         const spoken = audio.timing?.scriptWords?.[i] && !transcriptFits ? audio.timing.scriptWords[i] : audio.words?.[i] ?? null;

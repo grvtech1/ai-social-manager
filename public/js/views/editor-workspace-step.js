@@ -8,6 +8,8 @@ import { mountEditRoom } from './studio-editroom.js';
 import { hooksCard, wireHooksCard } from './studio-hooks.js';
 import { mountCovers } from './studio-covers.js';
 import { mountDelivery } from './studio-delivery.js';
+// Slice 3 (M2): on-canvas overlay for the full-screen editor preview.
+import { mountCanvasOverlay } from './editor-canvas-overlay.js';
 
 export const STEPS = [
   { key: 'cut', label: 'Cut', hint: 'Points, takes, order' },
@@ -105,8 +107,15 @@ async function mountDraftPanel(el, ctx, { title, help, body, bind, withTrack = t
   return () => { cleanupTrack?.(); };
 }
 
-function captionsStep(el, ctx) {
-  return mountDraftPanel(el, ctx, {
+// Slice 3 (M2): canvas overlay state shared between mountDraftPanel bind calls and the
+// overlay itself. mountDraftPanel calls bind() on every paint; the overlay captures run
+// and draft via closures so it always uses the latest without being re-mounted.
+async function captionsStep(el, ctx) {
+  // Refs updated on every bind() call so the overlay always reads the latest draft/run.
+  let _run = null;
+  let _draft = null;
+
+  const panelCleanup = await mountDraftPanel(el, ctx, {
     title: 'Captions',
     help: 'Word timing comes from the voice. Choose how the words appear; the change goes to the draft.',
     body: (draft, cueData) => {
@@ -159,6 +168,7 @@ function captionsStep(el, ctx) {
         ${cueSection}`;
     },
     bind: (el, run, draft, cueData) => {
+      _run = run; _draft = draft; // keep refs for the overlay
       el.querySelectorAll('[data-cap-layout]').forEach((r) => r.addEventListener('change', (e) => {
         const v = e.currentTarget.value;
         run(v === 'chunk' ? { type: 'captions.set', style: 'chunk' } : { type: 'captions.set', style: 'kinetic', kinetic: { variant: v.slice('kinetic-'.length) } });
@@ -198,6 +208,23 @@ function captionsStep(el, ctx) {
       }));
     },
   });
+
+  // Slice 3 (M2): mount on-canvas overlay over the preview video.
+  // The overlay reads the draft and sends caption.position via the refs updated on each bind().
+  let cleanupOverlay = null;
+  const previewEl = ctx.previewVideo()?.parentElement;
+  if (previewEl) {
+    cleanupOverlay = mountCanvasOverlay(previewEl, {
+      getDraft: () => _draft,
+      getSceneId: () => null,           // captions step: global caption, not per-scene
+      onCommand: (cmd) => _run?.(cmd),  // sends through the draft — no queued render
+    });
+  }
+
+  return () => {
+    panelCleanup?.();
+    cleanupOverlay?.();
+  };
 }
 
 // Slice 5 (29 Oct 2026): voice audition row — one per narration unit.
