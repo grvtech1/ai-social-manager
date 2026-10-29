@@ -11,7 +11,7 @@ import { jaccard, keywords, newId, nowIso, parseJson } from '../core/util.js';
 import { invalid } from '../core/errors.js';
 import { inScope, BUSINESS, contentCategory, indiaSignal } from './scope.js';
 import { fetchHnTopStories, hnItemsToFeedItems, populateClusterSignals } from './radar.js';
-import { productOf, storyOf } from './story.js';
+import { isStoryKey, productOf, storyOf } from './story.js';
 
 const CLUSTER_SIMILARITY = 0.3;
 const DEMAND_LOOKUPS_PER_RUN = 12;
@@ -77,8 +77,14 @@ const UNSEEN_BIG_STORY_DAYS = 30;
 
 const expiryOf = (ev, settings, now) => new Date((ev.published_at ? new Date(ev.published_at) : now).getTime() + settings.research.newsMaxAgeDays * 86_400_000).toISOString();
 
+/** A stored story key that still names a product ("now" and "system" were stored before 29 Oct and no longer do). */
+const storedKey = (t) => {
+  const key = parseJson(t.demand_json, {})?.story?.key ?? null;
+  return isStoryKey(key) ? key : null;
+};
 /** The story key of an open topic: the one its rescoring stored, else its title's product. */
-const topicKey = (t) => parseJson(t.demand_json, {})?.story?.key ?? productOf(t.title)?.key ?? null;
+const topicKey = (t) => storedKey(t) ?? productOf(t.title)?.key ?? null;
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
  * Put new evidence into topics. An article joins the open story about the same product (25 Oct 2026: Muse, Dots and
@@ -109,8 +115,21 @@ export function upsertTopicsFromEvidence(db, evidenceRows, settings, now) {
       if (!match.key && key) match.key = key;
       continue;
     }
-    const id = newId('top');
     const expires = expiryOf(ev, settings, now);
+    // An article put back by repairStoryMembers may have started a topic once. A topic merged into the wrong story comes
+    // back as a candidate; one he dismissed, or that expired or was used, stays as it is (and is never made twice).
+    const before = db.get('SELECT id, status, demand_json FROM topics WHERE cluster_key = ?', `ev:${ev.id}`);
+    if (before) {
+      if (before.status === 'merged') {
+        const { mergedInto: _gone, ...demand } = parseJson(before.demand_json, {});
+        db.run("UPDATE topics SET status = 'candidate', evidence_ids_json = ?, demand_json = ?, expires_at = ?, updated_at = ? WHERE id = ?",
+          JSON.stringify([ev.id]), JSON.stringify(demand), expires, nowIso(), before.id);
+        recentTopics.push({ id: before.id, title: ev.title, kw, ids: [ev.id], key, expires_at: expires, created_at: nowIso() });
+        updated += 1;
+      }
+      continue;
+    }
+    const id = newId('top');
     db.run(
       `INSERT INTO topics (id, title, pillar, series, audience, problem, kind, status, evidence_ids_json, cluster_key, origin, expires_at, created_at, updated_at)
        VALUES (?, ?, 'news', 'ai-news', ?, ?, 'time_sensitive', 'candidate', ?, ?, 'research', ?, ?, ?)`,
@@ -120,6 +139,41 @@ export function upsertTopicsFromEvidence(db, evidenceRows, settings, now) {
     created += 1;
   }
   return { created, updated };
+}
+
+/**
+ * Give every open topic back only its own articles (29 Oct 2026: generic story keys, "now" and "system", had pulled 24
+ * unrelated articles into one topic, which then outranked Genie 4 and Gemini 4 Carbon). An article belongs to a topic
+ * when it started the topic, names the topic's product, or has a title like the topic's (the same tests that let it
+ * join). The others leave and are put into topics again: their own story, a matching topic, or a new one. Candidates
+ * only: a topic picked for a video keeps its list. Returns { moved, topics }.
+ */
+export function repairStoryMembers(db, settings, now = new Date()) {
+  const open = db.all("SELECT * FROM topics WHERE kind = 'time_sensitive' AND status = 'candidate' AND created_at >= ?", new Date(now.getTime() - STORY_DAYS * 86_400_000).toISOString());
+  const loose = [];
+  let topics = 0;
+  for (const t of open) {
+    const ids = parseJson(t.evidence_ids_json, []);
+    if (ids.length < 2) continue;
+    const founder = String(t.cluster_key ?? '').startsWith('ev:') ? t.cluster_key.slice(3) : ids[0];
+    const keys = [...new Set([productOf(t.title)?.key, storedKey(t)].filter(Boolean))];
+    const named = keys.map((k) => new RegExp(`(?:^|[^\\p{L}\\p{N}])${escapeRe(k)}(?:$|[^\\p{L}\\p{N}])`, 'iu'));
+    const kw = keywords(t.title);
+    const belongs = (e) => e.id === founder
+      || keys.some((k) => productOf(e.title, { publisher: e.publisher, known: new Set([k]) })?.key === k)
+      || named.some((re) => re.test(String(e.title ?? '')))
+      || jaccard(keywords(e.title), kw) >= CLUSTER_SIMILARITY;
+    const evidence = evidenceByIds(db, ids);
+    const leave = evidence.filter((e) => !belongs(e));
+    // Nothing to move, or nothing would stay: leave it. An id whose article row is gone stays as it was.
+    if (!leave.length || leave.length === evidence.length) continue;
+    const gone = new Set(leave.map((e) => e.id));
+    db.run('UPDATE topics SET evidence_ids_json = ?, updated_at = ? WHERE id = ?', JSON.stringify(ids.filter((id) => !gone.has(id))), nowIso(), t.id);
+    loose.push(...leave);
+    topics += 1;
+  }
+  if (loose.length) upsertTopicsFromEvidence(db, loose, settings, now);
+  return { moved: loose.length, topics };
 }
 
 /**
@@ -214,7 +268,8 @@ export function rescoreTopic(db, topicId, settings, { demand = null, now = new D
   // The story it is part of, worked out again from its articles every time (see src/research/story.js).
   const story = t.kind === 'time_sensitive' ? storyOf(evidence) : null;
   const bigStory = story?.bigStory ? { ...story.bigStory, seenAt: stored.bigStory?.seenAt ?? null } : null;
-  const { bigStory: _was, ...rest } = { ...(demand ?? stored), ...kept };
+  // The story is always the one worked out now: a stale one ("github", "work" before 29 Oct) never stays behind.
+  const { bigStory: _was, story: _old, ...rest } = { ...(demand ?? stored), ...kept };
   const d = { ...rest, ...indiaSignal(evidence), ...(story?.key ? { story: { key: story.key, label: story.label, company: story.company, events: story.events, theme: story.theme, trustedOutlets: story.trustedOutlets, articles: story.articles } } : {}), ...(bigStory ? { bigStory } : {}) };
   const questions = db.get("SELECT COUNT(*) AS n FROM comments WHERE category = 'question' AND status != 'ignored' AND text LIKE ?", `%${keywords(t.title)[0] ?? '~~'}%`).n;
   // (Audience questions join what is stored, so a live trend kept there still counts.)
@@ -329,6 +384,8 @@ export async function runResearch({ db, secrets = null, settings, log = () => {}
     const { created, updated } = upsertTopicsFromEvidence(db, fresh, settings, now);
     stats.topicsCreated = created;
     stats.topicsUpdated = updated;
+    // Articles that joined the wrong topic (a generic story key, before 29 Oct) go back to their own.
+    stats.topicsRepaired = repairStoryMembers(db, settings, now).moved;
     // Topics split by title before stories existed (or by two runs) join their story.
     stats.topicsMerged = mergeStoryFamilies(db, now);
 

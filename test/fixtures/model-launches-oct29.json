@@ -1,0 +1,1119 @@
+{
+ "now": "2026-10-29T03:15:00.000Z",
+ "note": "Live research evidence 20-29 Oct 2026 (titles, publishers, trust tiers, dates; summaries cut to 160 chars). Genie 4 (27 Oct) and Gemini 4 Carbon (28 Oct) were captured but ranked under week-old items; a Google System Updates article raised a false big-story alert.",
+ "evidence": [
+  {
+   "group": "top_0mvrkl9po5c141e9ec2",
+   "title": "Genie 4: A new generation of world simulation",
+   "publisher": "Google DeepMind",
+   "trust_tier": "primary",
+   "is_vendor": true,
+   "published_at": "2026-10-27T16:01:38.000Z",
+   "summary": "Genie 4: our new world model unlocking unprecedented realism in real-time simulation."
+  },
+  {
+   "group": "top_0mvrkl9t077f260f65e",
+   "title": "DeepMind unveils Genie 4 world model promising more realistic physics and humans",
+   "publisher": "Ars Technica",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-27T16:00:22.000Z",
+   "summary": "Last year, Google DeepMind sent gaming stocks tumbling with the reveal of its Genie 3 world model. Since then, world models have become a major focus of AI labs"
+  },
+  {
+   "group": "top_0mvrkl9t077f260f65e",
+   "title": "Google’s Genie 4 world model adds audio, more realistic worlds, and real-time steering",
+   "publisher": "TechCrunch",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-27T16:30:57.000Z",
+   "summary": "Genie 4 can maintain a consistent scene for up to two minutes, double Genie 3's limit, and offers better physics and more humanlike characters."
+  },
+  {
+   "group": "top_0mvrkl9t077f260f65e",
+   "title": "What is Genie 4, Google’s new world model that can simulate humans, physics, and sound?",
+   "publisher": "The Indian Express",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-28T11:21:12.000Z",
+   "summary": ""
+  },
+  {
+   "group": "top_0mvsysqk51731ae0d3c",
+   "title": "Google’s next Genie AI model generates more realistic experiences",
+   "publisher": "The Verge",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-27T16:00:00.000Z",
+   "summary": "Google announced today its Genie 4 world model for generating interactive experiences using AI. The company says the model has four main updates: It allows for "
+  },
+  {
+   "group": "top_0mvsysqaj4d251065f0",
+   "title": "Gemini 4 Carbon: Our next frontier model",
+   "publisher": "Google DeepMind",
+   "trust_tier": "primary",
+   "is_vendor": true,
+   "published_at": "2026-10-28T17:00:58.000Z",
+   "summary": ""
+  },
+  {
+   "group": "top_0mvsysqaj4d251065f0",
+   "title": "Google announces Gemini 4 Carbon with ‘significant gains across coding and agentic tasks’",
+   "publisher": "9to5Google",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-28T17:08:32.000Z",
+   "summary": "Following the launch of Argon two weeks ago, Google today announced Gemini 4 Carbon as its next frontier model.\n more…"
+  },
+  {
+   "group": "top_0mvsysqaj4d251065f0",
+   "title": "Google announces Gemini 4 Carbon, its latest frontier AI model that you can't use",
+   "publisher": "Ars Technica",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-28T18:47:27.000Z",
+   "summary": "It's almost like Google's got something to prove after taking a break from releasing new frontier AI models earlier this year. Just two weeks after rolling out "
+  },
+  {
+   "group": "top_0mvsysqaj4d251065f0",
+   "title": "Gemini 4 Carbon",
+   "publisher": "Hacker News",
+   "trust_tier": "community",
+   "is_vendor": false,
+   "published_at": "2026-10-28T17:01:23.000Z",
+   "summary": "HN score: 830 pts · by acossta — Gemini 4 Carbon"
+  },
+  {
+   "group": "top_0mvq1h513165a9a7e38",
+   "title": "What’s new in Android’s October 2026 Google System Updates [U]",
+   "publisher": "9to5Google",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-26T20:15:00.000Z",
+   "summary": "The monthly “Google System Release Notes” primarily detail what’s new in Play services, Play Store, and Play system update across Android phones/tablets, Wear O"
+  },
+  {
+   "group": "top_0mvq1h513165a9a7e38",
+   "title": "Apple addressed at least 329 unique security vulnerabilities across today’s system updates",
+   "publisher": "9to5Mac",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-26T20:56:15.000Z",
+   "summary": "Apple has updated its security releases page with details of the vulnerabilities addressed in today’s updates to iOS, iPadOS, macOS, watchOS, tvOS, visionOS, an"
+  },
+  {
+   "group": "top_0mvq1h513165a9a7e38",
+   "title": "Get 22% off the LG S6FTR soundbar system and finally hear the dialogue in your favorite movies",
+   "publisher": "How-To Geek",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-26T20:47:15.000Z",
+   "summary": "New TVs cost hundreds or thousands of dollars, but you'll often struggle to hear dialogue because of the tiny speakers. That's why it's worth spending a bit mor"
+  },
+  {
+   "group": "top_0mvq1h513165a9a7e38",
+   "title": "Central Bank of India alleges hackers siphoned off Rs 13.97 crore through financial messaging system",
+   "publisher": "MediaNama",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-26T09:48:32.000Z",
+   "summary": "The Central Bank of India has filed a complaint with the Mumbai police alleging that 187 unauthorised transfers moved Rs. 13.97 crore from its settlement accoun"
+  },
+  {
+   "group": "top_0mvq1h513165a9a7e38",
+   "title": "Legora is building the agentic operating system for legal work",
+   "publisher": "OpenAI",
+   "trust_tier": "primary",
+   "is_vendor": true,
+   "published_at": "2026-10-28T09:30:00.000Z",
+   "summary": "See how Legora uses OpenAI models, ChatGPT, and Codex to accelerate legal workflows, expand contract analysis, and free lawyers to focus on higher-value work."
+  },
+  {
+   "group": "top_0mvlr4ruy9d8296f509",
+   "title": "Now Google says it might use your Gmail and Google Photos data to target ads",
+   "publisher": "The Verge",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-23T16:52:55.000Z",
+   "summary": "Google has updated its privacy policy in a way that could mean you'll start seeing targeted ads based on your personal data if you're using personalized AI feat"
+  },
+  {
+   "group": "top_0mvlr4ruy9d8296f509",
+   "title": "Google will target ads based on Gmail, Photos data if Personal Intelligence is enabled",
+   "publisher": "9to5Google",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-23T19:45:00.000Z",
+   "summary": "If you’re an Android user, you’ve probably trusted Google with mountains of your own personal data over the last couple of decades. Now, a new privacy policy up"
+  },
+  {
+   "group": "top_0mvlr4ruy9d8296f509",
+   "title": "Instagram tests ‘Features’ long-form videos, but missing YouTube’s ad share for now",
+   "publisher": "9to5Google",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-26T17:25:00.000Z",
+   "summary": "Instagram is launching “Features” as its first real dive into long-form video content in what could be a real rival to YouTube, though Instagram is, for now, mi"
+  },
+  {
+   "group": "top_0mvlr4ruy9d8296f509",
+   "title": "Tesla gave up the EV crown. Now it wants to win the autonomy race.",
+   "publisher": "Ars Technica",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-26T14:30:27.000Z",
+   "summary": "Elon Musk’s “flying” Roadster jumped and flipped through the air this month in a stunt that went viral around the world. But his bigger bet is on changing the w"
+  },
+  {
+   "group": "top_0mvlr4ruy9d8296f509",
+   "title": "I made my jailbroken Kindle update Goodreads automatically and now my reading stats are always up to date",
+   "publisher": "How-To Geek",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-26T22:30:15.000Z",
+   "summary": "Many newer Kindle models allow you to link your Kindle and Goodreads accounts so that the reading progress on your Kindle shows up in Goodreads. This was never "
+  },
+  {
+   "group": "top_0mvlr4ruy9d8296f509",
+   "title": "Google can now use your Gmail, Drive and Photos data to personalise ads, but there’s a catch",
+   "publisher": "MediaNama",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-26T07:13:18.000Z",
+   "summary": "Access Google’s Privacy Policy here.\n On October 16, Google updated its privacy policy to permit ad personalisation using data from Gmail, Google Drive, and Goo"
+  },
+  {
+   "group": "top_0mvlr4ruy9d8296f509",
+   "title": "I tried 3 Claude Code mods, and now waiting for it to finish is actually fun",
+   "publisher": "XDA Developers",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-26T20:00:21.000Z",
+   "summary": "I've been using Claude Code since its early days, and if there's one thing I've learned from my experience between now and then, it's that there's almost always"
+  },
+  {
+   "group": "top_0mvlr4ruy9d8296f509",
+   "title": "iOS 27.2 now available: Here’s everything new for iPhone",
+   "publisher": "9to5Mac",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-27T20:45:46.000Z",
+   "summary": "iOS 27.2 is now available to everyone after six weeks of beta testing. The update was released on Monday, bringing multiple new iPhone features. Here’s everythi"
+  },
+  {
+   "group": "top_0mvlr4ruy9d8296f509",
+   "title": "This $500 discount on the Galaxy S26 Ultra is the only deal that matters right now",
+   "publisher": "Android Police",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-27T23:01:12.000Z",
+   "summary": "The Galaxy S26 Ultra launched back in January 2026, but it hasn't been forgotten. While the hardware has been great, the software is what's really pushing this "
+  },
+  {
+   "group": "top_0mvlr4ruy9d8296f509",
+   "title": "The Motorola Razr Plus might be the most underrated foldable of 2026, and now it’s free at T-Mobile",
+   "publisher": "Android Police",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-27T17:12:54.000Z",
+   "summary": "TL;DR: This T-Mobile deal could land you a free Motorola Razr Plus (2026) when you add a line with an eligible unlimited plan."
+  },
+  {
+   "group": "top_0mvlr4ruy9d8296f509",
+   "title": "These 5 legendary console games now have unofficial Android ports",
+   "publisher": "How-To Geek",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-27T20:30:15.000Z",
+   "summary": "Remember when gaming meant blowing into cartridges, mastering tricky platforming levels, and staying up late to finish just one more stage? Some of the greatest"
+  },
+  {
+   "group": "top_0mvlr4ruy9d8296f509",
+   "title": "Nintendo Switch games can now run on Mac thanks to a Wine-like tool, and 85 titles are already compatible",
+   "publisher": "XDA Developers",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-27T21:47:20.000Z",
+   "summary": "We've already seen a few Switch games make their way to Mac unofficially, notably The Legend of Zelda: Tears of the Kingdom. Several of these early projects are"
+  },
+  {
+   "group": "top_0mvlr4ruy9d8296f509",
+   "title": "Russia now requires Apple to store user communications and hand them over if requested",
+   "publisher": "9to5Mac",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-29T01:24:17.000Z",
+   "summary": "As Bloomberg reported today, Apple and Microsoft are now subject to Russian regulations requiring companies to store users’ communications and provide them to s"
+  },
+  {
+   "group": "top_0mvlr4ruy9d8296f509",
+   "title": "New MacBook Pro, iPad mini, and more now available for pre-order on Amazon",
+   "publisher": "9to5Mac",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-28T22:12:39.000Z",
+   "summary": "Apple this week unveiled a range of new products, including a new iPad mini, M6 updates for the iMac and MacBook Pro, and the first-ever MacBook Pro with a touc"
+  },
+  {
+   "group": "top_0mvlr4ruy9d8296f509",
+   "title": "You can now buy your own pair of Android XR smart glasses",
+   "publisher": "Android Police",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-29T00:33:13.000Z",
+   "summary": "XREAL took the stage today to announce that its new AURA smart glasses will be on sale at a limited launch price of $1099. To be quite honest, that price is qui"
+  },
+  {
+   "group": "top_0mvlr4ruy9d8296f509",
+   "title": "Mint Mobile's new family plans now save you up to $40/month",
+   "publisher": "Android Police",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-28T21:23:42.000Z",
+   "summary": "If you want cheap and reliable mobile service, Mint Mobile is the way to go. The brand has delivered excellent coverage for a decade, backed by T-Mobile's 5G ne"
+  },
+  {
+   "group": "top_0mvlr4ruy9d8296f509",
+   "title": "Last year’s Google Pixel 10 Pro is now cheaper than the Pixel 11 at Amazon",
+   "publisher": "Android Police",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-28T15:17:18.000Z",
+   "summary": "Smartphones are getting more and more expensive, but if you don’t mind going with a slightly older device, you may be shocked at the number of great deals that "
+  },
+  {
+   "group": "top_0mvlr4ruy9d8296f509",
+   "title": "Hackers now scanning systems for recently-patched Oracle flaw",
+   "publisher": "Bleeping Computer",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-28T12:19:57.000Z",
+   "summary": "Attackers have begun probing the Internet for systems unpatched against a recently disclosed critical Oracle E-Business Suite (EBS) vulnerability. [...]"
+  },
+  {
+   "group": "top_0mvlr4ruy9d8296f509",
+   "title": "CISA warns of hackers now exploiting critical Node2Shell flaw",
+   "publisher": "Bleeping Computer",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-28T10:46:23.000Z",
+   "summary": "On Tuesday, the US Cybersecurity and Infrastructure Security Agency (CISA) confirmed that hackers have begun exploiting a critical Brotli vulnerability known as"
+  },
+  {
+   "group": "top_0mvlr4ruy9d8296f509",
+   "title": "Third-Party Android App Stores Can Now Enrol in Google's Registered App Stores Programme",
+   "publisher": "Gadgets 360",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-28T14:20:47.000Z",
+   "summary": "Google opens registration for third-party Android app stores. Third-party app store developers can now enrol in the Registered App Store programme. The Register"
+  },
+  {
+   "group": "top_0mvlr4ruy9d8296f509",
+   "title": "ChatGPT Can Now Access iCloud Mail and Calendar as OpenAI Introduces New Plugins",
+   "publisher": "Gadgets 360",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-28T11:15:50.000Z",
+   "summary": "OpenAI, on Tuesday, announced that it has introduced the iCloud Mail and iCloud Calendar plugins for ChatGPT. OpenAI said that the new plugins for Apple users c"
+  },
+  {
+   "group": "top_0mvlr4ruy9d8296f509",
+   "title": "I do almost every annoying PDF job locally in my browser now",
+   "publisher": "MakeUseOf",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-28T15:45:18.000Z",
+   "summary": "I usually realize I have a PDF problem when I’m already in the middle of something else. A few days ago, I had three one-page PDFs that needed to become one fil"
+  },
+  {
+   "group": "top_0mvlr4ruy9d8296f509",
+   "title": "Chrome’s enhanced autofill can now pull info from Gmail to help you fill out forms",
+   "publisher": "The Verge",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-28T17:00:00.000Z",
+   "summary": "Following improvements made to Chrome's enhanced autofill last year that included your name, passport number, email address, and physical addresses sourced from"
+  },
+  {
+   "group": "top_0mvlr4ruy9d8296f509",
+   "title": "This PowerToys feature lets me move windows without touching the title bar, and now I can't go back",
+   "publisher": "XDA Developers",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-28T19:30:22.000Z",
+   "summary": "Whether you're a Windows, Mac, or Linux user, you probably don't even think about the way you move windows around. After all, we've been doing it pretty much th"
+  },
+  {
+   "group": "top_0mvn6l36vad1a167f7e",
+   "title": "Apple @ Work: The browser is the biggest gap in your AI governance strategy",
+   "publisher": "9to5Mac",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-24T13:00:00.000Z",
+   "summary": "Apple @ Work is exclusively brought to you by Mosyle, the only Apple Unified Platform. Mosyle is the only solution that integrates in a single professional grad"
+  },
+  {
+   "group": "top_0mvn6l36vad1a167f7e",
+   "title": "ChatGPT’s expanding world of work",
+   "publisher": "OpenAI",
+   "trust_tier": "primary",
+   "is_vendor": true,
+   "published_at": "2026-10-26T10:00:00.000Z",
+   "summary": "Explore OpenAI Signals data on 165 work activities across nearly 100 countries, revealing how people use ChatGPT for work and how usage changes over time."
+  },
+  {
+   "group": "top_0mvn6l36vad1a167f7e",
+   "title": "Put your AI agents to work with these 5 killer tasks",
+   "publisher": "The Indian Express",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-26T04:11:20.000Z",
+   "summary": ""
+  },
+  {
+   "group": "top_0mvn6l36vad1a167f7e",
+   "title": "I replaced three cloud subscriptions with my own server, and Tailscale makes it work anywhere",
+   "publisher": "XDA Developers",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-26T21:30:20.000Z",
+   "summary": "Saving money is one of the big reasons people can get into self-hosting, though whether that actually works out really depends on what you're doing with your se"
+  },
+  {
+   "group": "top_0mvn6l36vad1a167f7e",
+   "title": "Android Find Hub app reveals how ‘Left Behind’ and ‘Ring your phone’ alerts work on Pixel Tag",
+   "publisher": "9to5Google",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-27T14:40:00.000Z",
+   "summary": "We’re just weeks away from the launch of Google’s first Android Find Hub tracker, the Pixel Tag, and that’s also going to bring new options to the Find Hub app,"
+  },
+  {
+   "group": "top_0mvn6l36vad1a167f7e",
+   "title": "Windows has two settings that bring your work back after a restart, and both are off by default",
+   "publisher": "MakeUseOf",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-27T15:45:17.000Z",
+   "summary": "I'd turned off every startup app, yet Windows could still reopen the apps I'd been using before a restart. I found this out after enabling a setting that was of"
+  },
+  {
+   "group": "top_0mvn6l36vad1a167f7e",
+   "title": "Microsoft Authenticator Flaw Let Permissionless Android Apps Steal Work Account Tokens",
+   "publisher": "The Hacker News",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-27T12:09:50.000Z",
+   "summary": "Microsoft has fixed a flaw in its Authenticator app for Android that let a malicious app with no permissions pose as a trusted Microsoft app, such as Teams, and"
+  },
+  {
+   "group": "top_0mvg1dgsgb18b91a457",
+   "title": "How to continue a GitHub Copilot app session in VS Code",
+   "publisher": "GitHub",
+   "trust_tier": "primary",
+   "is_vendor": true,
+   "published_at": "2026-10-19T18:47:22.000Z",
+   "summary": "The agent has finished the bulk of your change. Now you want to inspect one implementation detail, adjust a few lines by hand, and run the project locally befor"
+  },
+  {
+   "group": "top_0mvg1dgsgb18b91a457",
+   "title": "Gheist Uses Stolen GitHub Tokens to Steal Private Repository Secrets via Actions Logs",
+   "publisher": "The Hacker News",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-26T07:49:46.000Z",
+   "summary": "An automated campaign is using stolen GitHub tokens to plant workflows that print a repository's secrets into its GitHub Actions logs, which the attackers then "
+  },
+  {
+   "group": "top_0mvg1dgsgb18b91a457",
+   "title": "GitHub to developers: Copilot Fusion promises frontier-level AI coding at half the cost",
+   "publisher": "The Indian Express",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-28T20:39:30.000Z",
+   "summary": ""
+  },
+  {
+   "group": "top_0mviw9crhb11b244eb9",
+   "title": "PHP Armageddon: OpenAI, Google’s Wiz find ancient holes, panicking the internet",
+   "publisher": "TechCrunch",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-21T17:59:12.000Z",
+   "summary": "This is the kind of security issue that was found and prevented by AI, but is also a high risk because of AI."
+  },
+  {
+   "group": "top_0mviw9crhb11b244eb9",
+   "title": "Inside Critical PHP Vulnerabilities That Have 70% Of The Internet At Risk",
+   "publisher": "Inc42",
+   "trust_tier": "community",
+   "is_vendor": false,
+   "published_at": "2026-10-21T21:29:50.000Z",
+   "summary": "A pair of critical vulnerabilities in PHP, the open-source programming language that powers much of the modern web, has forced governments and companies across "
+  },
+  {
+   "group": "top_0mviw9crhb11b244eb9",
+   "title": "What is the PHP security vulnerability: The AI-found bug that made governments take websites offline",
+   "publisher": "The Economic Times",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-22T14:28:30.000Z",
+   "summary": ""
+  },
+  {
+   "group": "top_0mviw9crhb11b244eb9",
+   "title": "Explained: What is PHP? Why govt websites went dark? International advisory issued as AI exposes serious cyber glitch",
+   "publisher": "Mint",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-22T09:21:14.000Z",
+   "summary": "PHP has triggered international advisories and forced websites offline worldwide, marking a new phase in cybersecurity in which increasingly powerful AI can unc"
+  },
+  {
+   "group": "top_0mviw9crhb11b244eb9",
+   "title": "Widespread PHP Flaw May Cause Many Site Outages Today",
+   "publisher": "Krebs on Security",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-21T15:26:07.000Z",
+   "summary": "Expect to see quite a few websites serving error pages today: Nearly 70 percent of websites need to update their core software to fix a pair of vulnerabilities "
+  },
+  {
+   "group": "top_0mviw9crhb11b244eb9",
+   "title": "PHP Issues Second Windows Security Update in Five Days to Fix Brotli Code Execution Flaw",
+   "publisher": "The Hacker News",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-26T17:45:57.000Z",
+   "summary": "PHP has rebuilt its official Windows packages for PHP 8.2 through 8.5 to fix CVE-2026-111497, a flaw in the Brotli compression library that the packages include"
+  },
+  {
+   "group": "top_0mviw9crhb11b244eb9",
+   "title": "Is PHP Running on Your ColdFusion Server? How to Check, and Remove It",
+   "publisher": "Hacker News",
+   "trust_tier": "community",
+   "is_vendor": false,
+   "published_at": "2026-10-26T22:27:17.000Z",
+   "summary": "HN score: 22 pts · by rmason — Is PHP Running on Your ColdFusion Server? How to Check, and Remove It"
+  },
+  {
+   "group": "top_0mvg1dgsr34b3ca045d",
+   "title": "iPhone Duo vs iPhone 18 Pro/Pro Max: Check price, camera features, battery and display differences",
+   "publisher": "Mint",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-19T15:05:44.000Z",
+   "summary": "The iPhone Duo sold out within minutes of preorders opening, with online orders facing waits until January 2027. Compared with the iPhone 18 Pro Max, it offers "
+  },
+  {
+   "group": "top_0mvg1dgsr34b3ca045d",
+   "title": "Just 6,000 units, ₹50,000 extra: why Apple’s iPhone Duo could be hard to get",
+   "publisher": "Mint",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-20T04:00:57.000Z",
+   "summary": "With just 6,000 units expected in India in its first week, Apple’s ₹2.99 lakh foldable iPhone is commanding grey-market premiums of up to ₹50,000, driven by sca"
+  },
+  {
+   "group": "top_0mvg1dgsr34b3ca045d",
+   "title": "6 things to know before you buy the iPhone Duo",
+   "publisher": "The Indian Express",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-22T03:30:19.000Z",
+   "summary": ""
+  },
+  {
+   "group": "top_0mvg1dgsr34b3ca045d",
+   "title": "Apple bets iPhone Duo can remake foldable market as sales begin",
+   "publisher": "The Economic Times",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-23T13:21:29.000Z",
+   "summary": "Its reception could prove an early test for new Apple CEO John Ternus, the former hardware chief who unveiled iPhone Duo barely a week after taking charge in Se"
+  },
+  {
+   "group": "top_0mvg1dgsr34b3ca045d",
+   "title": "iPhone Duo shortage in India: Why buyers are paying up to ₹1 lakh extra for Apple's foldable",
+   "publisher": "Mint",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-23T06:23:19.000Z",
+   "summary": "Apple’s first foldable, the iPhone Duo, is in short supply in India, with retailers reportedly charging ₹70,000 to ₹1 lakh over its ₹2,99,900 price. Retailers s"
+  },
+  {
+   "group": "top_0mvg1dgsr34b3ca045d",
+   "title": "The iPhone Duo should have been an iPad",
+   "publisher": "The Verge",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-23T17:00:18.000Z",
+   "summary": "We gave the iPhone Duo a 7 /10. But that wasn't always the score we planned, and it might not be the right score forever. Such are the challenges of reviewing -"
+  },
+  {
+   "group": "top_0mvg1dgsr34b3ca045d",
+   "title": "iPhone Duo one day later: Here’s why its quirks don’t make it any less incredible",
+   "publisher": "9to5Mac",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-24T17:47:49.000Z",
+   "summary": "Yesterday, I picked up my iPhone Duo at Apple Fifth Avenue, and it’s been a wonder to use. Of course, the phone isn’t perfect, but after my first day of usage, "
+  },
+  {
+   "group": "top_0mvg1dgsr34b3ca045d",
+   "title": "iPhone Duo has hidden trick that solves a common complaint",
+   "publisher": "9to5Mac",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-23T19:43:08.000Z",
+   "summary": "iPhone Duo is officially out in the wild, and users keep discovering new details about the device. The latest: there’s a hidden trick that makes opening Control"
+  },
+  {
+   "group": "top_0mvg1dgsr34b3ca045d",
+   "title": "Forget iPhone Duo: Ashwini Vaishnaw sets October 2028 deadline for India’s own smartphone brand",
+   "publisher": "Mint",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-24T09:53:52.000Z",
+   "summary": "Union IT Minister Ashwini Vaishnaw has set October 23, 2028, as the target for India to develop its own smartphones with domestic design, manufacturing and inte"
+  },
+  {
+   "group": "top_0mvg1dgsr34b3ca045d",
+   "title": "Gone in 300 seconds! ₹3 lakh iPhone Duo foldable phone sells out on Blinkit; Is Apple's monthly lease worth it?",
+   "publisher": "Mint",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-24T03:46:46.000Z",
+   "summary": "Apple’s first foldable smartphone, the iPhone Duo, sold out on Blinkit within five minutes of going on sale in Delhi-NCR on October 23, 2026, with prices starti"
+  },
+  {
+   "group": "top_0mvg1dgsr34b3ca045d",
+   "title": "From iPhone Duo to Mac, Craft shows what a native productivity app can do",
+   "publisher": "9to5Mac",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-26T20:26:07.000Z",
+   "summary": "It’s been a busy fall for Apple. iOS and macOS 27 arrived in September, iPhone Duo went on sale just a few days ago, and more Mac announcements are expected lat"
+  },
+  {
+   "group": "top_0mvg1dgsr34b3ca045d",
+   "title": "iPhone Duo just got two new features in iOS 27.2",
+   "publisher": "9to5Mac",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-26T19:18:19.000Z",
+   "summary": "iOS 27.2 is officially here, with additions that include upgraded Siri AI powers and new features for Messages, Apple TV, and more. And if you’re an iPhone Duo "
+  },
+  {
+   "group": "top_0mvg1dgsr34b3ca045d",
+   "title": "Less than 20 folds, one cracked screen: iPhone Duo buyers raise durability concerns",
+   "publisher": "Mint",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-25T07:43:32.000Z",
+   "summary": "Apple iPhone Duo buyers have reported cracked inner screens near the hinge within hours of use, with one user claiming the display broke after fewer than 20 fol"
+  },
+  {
+   "group": "top_0mvg1dgsr34b3ca045d",
+   "title": "Apple iPhone Duo buyers report cracked screens, hinge issues: What are the possible causes?",
+   "publisher": "The Indian Express",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-26T10:04:18.000Z",
+   "summary": ""
+  },
+  {
+   "group": "top_0mvg1dgsr34b3ca045d",
+   "title": "Facing screen-breaking issues on iPhone Duo? Apple says ‘We are aware ’ — What users can do now",
+   "publisher": "Mint",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-27T04:43:47.000Z",
+   "summary": "Apple has acknowledged an inner-display issue affecting a small number of iPhone Duo units after users reported cracks along the fold within hours or days of us"
+  },
+  {
+   "group": "top_0mvg1dgsr34b3ca045d",
+   "title": "iPhone Duo could capture nearly 30% of foldable market in 2027, per report",
+   "publisher": "9to5Mac",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-28T22:40:45.000Z",
+   "summary": "In a report released today, TrendForce says that with strong demand for the iPhone Duo out of the gate, Apple is poised to capture nearly 30% of the global fold"
+  },
+  {
+   "group": "top_0mvrkl9uza7291d45b1",
+   "title": "I hate smart home appliances, so I built these Home Assistant automations instead",
+   "publisher": "How-To Geek",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-28T00:00:15.000Z",
+   "summary": "Overpriced home appliances with lackluster smarts are a pet peeve of mine. I’d never upgrade a perfectly functioning fridge or dishwasher just to get access to "
+  },
+  {
+   "group": "top_0mvrkl9uza7291d45b1",
+   "title": "What Anthropic’s AI-worm warning means for smart home devices",
+   "publisher": "MakeUseOf",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-27T17:00:17.000Z",
+   "summary": "People are worried enough about AI. People might not realize that AI is learning constantly and pretty soon it could take over your devices at home. That's the "
+  },
+  {
+   "group": "top_0mvrkl9uza7291d45b1",
+   "title": "Amazon’s latest Echo smart displays and speakers reinforce Google Home’s lost lead",
+   "publisher": "9to5Google",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-28T16:10:00.000Z",
+   "summary": "Amazon just launched a new lineup of Echo smart speakers and a new smart display, all while Google Home’s lineup remains pretty quiet.\n more…"
+  },
+  {
+   "group": "top_0mvrkl9uza7291d45b1",
+   "title": "XPipe makes managing a home lab feel like it should",
+   "publisher": "MakeUseOf",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-28T19:00:16.000Z",
+   "summary": "I love my home server setup, but daily use involves some friction, context switching, and mental overhead that I prefer to avoid. For instance, I may need to re"
+  },
+  {
+   "group": "top_0mvrkl9uza7291d45b1",
+   "title": "Voice control is the worst way to start a smart home, but it's how nearly everyone starts",
+   "publisher": "XDA Developers",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-28T21:30:20.000Z",
+   "summary": "For a lot of people, the typical smart home journey begins with a holiday sale smart speaker, like an Echo Dot or a Google Nest Mini, plugged into a kitchen cou"
+  },
+  {
+   "group": "top_0mvrkl9uza7291d45b1",
+   "title": "Remote access feels like the “final boss” of running a home lab, but NetBird made it a few clicks",
+   "publisher": "XDA Developers",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-28T21:00:21.000Z",
+   "summary": "Starting up a home lab is a very rewarding endeavor locally, but most setups hit the same wall around the same time. You get your Jellyfin instance up and runni"
+  },
+  {
+   "group": "top_0mvn6l36p77463f11c4",
+   "title": "Deals: Pixel Watch 5 up to $150 off, Pixel 11 Pro Fold $420 off, Lenovo Tab Plus Gen 2, Ring’s 2026 Doorbell at $45, more",
+   "publisher": "9to5Google",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-23T15:54:03.000Z",
+   "summary": "Alongside the ongoing 50% price drop on the new new Amazon Fire TV Stick 4K and the LG 55-inch OLED evo AI C6 4K Smart TV at $1,000 off the launch price, today’"
+  },
+  {
+   "group": "top_0mvn6l36p77463f11c4",
+   "title": "Monday’s Android app deals and freebies: War of Mine, Siralim Ultimate, 20 Minutes Till Dawn, more",
+   "publisher": "9to5Google",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-26T18:45:36.000Z",
+   "summary": "Today’s best Google Play app and game deals are ready, including This War of Mine, Siralim Ultimate, The Last Warlord, Anodyne, 20 Minutes Till Dawn:Premium, TL"
+  },
+  {
+   "group": "top_0mvn6l36p77463f11c4",
+   "title": "Don't bother with other Pixel 11 Pro deals, when you can get it here for $774",
+   "publisher": "Android Police",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-26T20:35:45.000Z",
+   "summary": "The Pixel 11 Pro is an easy phone to love. The hardware is fantastic, the software is always evolving, and the support is unmatched. It gets nearly everything r"
+  },
+  {
+   "group": "top_0mvn6l36p77463f11c4",
+   "title": "Amazon Great Indian Festival Reloaded Sale: Best Deals on Gaming Smartphones",
+   "publisher": "Gadgets 360",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-26T13:29:55.000Z",
+   "summary": "The Amazon Great Indian Festival Reloaded Sale is offering discounts on several smartphones. Customers can purchase select handsets at reduced prices during the"
+  },
+  {
+   "group": "top_0mvn6l36p77463f11c4",
+   "title": "Amazon Great Indian Festival Reloaded Sale 2026: Best Deals on Smart TVs",
+   "publisher": "Gadgets 360",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-26T11:54:18.000Z",
+   "summary": "Amazon Great Indian Festival Reloaded Sale is offering various smart TV models at discounted prices. On top of direct price cuts, you can get an additional cash"
+  },
+  {
+   "group": "top_0mvn6l36p77463f11c4",
+   "title": "Today’s best Android app deals and freebies: Out There, Tokaido, Eight-Minute Empire, more",
+   "publisher": "9to5Google",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-27T18:46:10.000Z",
+   "summary": "Today’s best Google Play app and game deals are ready, including Out There: Ω Edition, Tokaido, Eight-Minute Empire, Tales of Mecha: Rising, Front Armies [RTS],"
+  },
+  {
+   "group": "top_0mvn6l36p77463f11c4",
+   "title": "Deals: Galaxy Z Fold 8/Ultra up to $570+ off, CMF Watch 3 Pro for $59, buds from $20, more",
+   "publisher": "9to5Google",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-27T15:48:36.000Z",
+   "summary": "Today’s 9to5Toys Lunch Break is headlined by Galaxy Z Fold 8/Ultra at $200 off with Buds 4 Pro at just $25 (or you can go open-box at up to $570 off). Alongside"
+  },
+  {
+   "group": "top_0mvn6l36p77463f11c4",
+   "title": "Mid-week Android app deals and freebies: Subnautica, Lara Croft GO, Fishfolk, more",
+   "publisher": "9to5Google",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-28T19:42:03.000Z",
+   "summary": "Today’s best Google Play app and game deals are ready, including Subnautica: Below Zero, Lara Croft GO, Fishfolk Voyage, Sauna of the DEAD, Railways – Train Sim"
+  },
+  {
+   "group": "top_0mvrkl9vfca5a0ae433",
+   "title": "Google's greatest AI app isn't Gemini, it's this VS Code replacement nobody talks about",
+   "publisher": "How-To Geek",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-27T21:00:15.000Z",
+   "summary": "Google’s Antigravity is an AI-first coding environment built on the bones of VS Code. It gets less attention than Gemini, yet it may be the company’s most inter"
+  },
+  {
+   "group": "top_0mvrkl9vfca5a0ae433",
+   "title": "I explored 5 code editors beyond VS Code, and one was clearly ahead",
+   "publisher": "XDA Developers",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-27T23:01:21.000Z",
+   "summary": "VS Code has become my go-to recommendation for coding, but I started wondering what I might be missing by sticking with the same editor. There are plenty of alt"
+  },
+  {
+   "group": "top_0mvrkl9vfca5a0ae433",
+   "title": "I am learning to write code with help from Gemini Notebook as my personal programming tutor",
+   "publisher": "Android Police",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-28T23:00:10.000Z",
+   "summary": "I can't talk about my neurodivergence enough. It affects my quality of life, especially how I learn new skills."
+  },
+  {
+   "group": "top_0mvrkl9vfca5a0ae433",
+   "title": "The ‘Vulnpocalypse’ is coming for the internet’s aging code, says Wiz’s CTO",
+   "publisher": "TechCrunch",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-28T18:50:39.000Z",
+   "summary": "The PHP scare may have faded from your feed, but the cleanup is far from over. Last week, two critical bugs in the open source language behind roughly 70% of we"
+  },
+  {
+   "group": "top_0mvrkl9vfca5a0ae433",
+   "title": "American Organizations Under Attack: Skyw4lker Device Code Phishing Campaign Exposed",
+   "publisher": "The Hacker News",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-28T10:30:00.000Z",
+   "summary": "Modern phishing campaigns can compromise American businesses without relying on traditional credential theft. Attackers can abuse legitimate cloud services, aut"
+  },
+  {
+   "group": "top_0mvg1dgst4bab4ac429",
+   "title": "Best smartphones under ₹45,000: Top picks from OnePlus, Vivo, Samsung, Motorola and Nothing",
+   "publisher": "Mint",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-19T13:31:44.000Z",
+   "summary": "With smartphone prices rising, the article highlights mid-range options available for around ₹45,000 in India, comparing models from OnePlus, Motorola, Vivo, No"
+  },
+  {
+   "group": "top_0mvg1dgst4bab4ac429",
+   "title": "OnePlus Buds Clip Features, Colours Revealed Ahead of Expected Global Launch",
+   "publisher": "Gadgets 360",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-23T12:20:51.000Z",
+   "summary": "OnePlus has revealed more details about its upcoming Buds Clip, including their audio hardware, connectivity features and battery life. The open-ear earbuds fea"
+  },
+  {
+   "group": "top_0mvg1dgst4bab4ac429",
+   "title": "OnePlus Diwali Sale 2026: Nord 6, OnePlus 15, Nord CE6 Lite get discounts; check offers on phones, earbuds and tablets",
+   "publisher": "Mint",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-24T15:30:49.000Z",
+   "summary": "OnePlus Diwali Sale 2026 offers discounts on smartphones, tablets and audio products. The OnePlus Nord 6 starts at ₹42,999 and OnePlus 15 at ₹81,999 with bank o"
+  },
+  {
+   "group": "top_0mvg1dgst4bab4ac429",
+   "title": "OnePlus rolling out ColorOS to OnePlus 13, others as Android 17 update expands",
+   "publisher": "9to5Google",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-27T14:00:00.000Z",
+   "summary": "OnePlus 13 is the latest OnePlus device to ditch OxygenOS for ColorOS as the brand’s Android 17 update rolls out more broadly.\n more…"
+  },
+  {
+   "group": "top_0mvg1dgst4bab4ac429",
+   "title": "OnePlus Ace 7 Confirmed to Feature Snapdragon 8 Elite Gen 5 V Series Chip, 9,000mAh Battery",
+   "publisher": "Gadgets 360",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-28T10:37:05.000Z",
+   "summary": "OnePlus Ace 7 will run on Qualcomm's Snapdragon 8 Elite Gen 5 V Series chipset. The OnePlus Ace 7 Pro is confirmed to feature the Snapdragon 8 Elite Gen 5 proce"
+  },
+  {
+   "group": "top_0mvq1h51f48f5c8d97f",
+   "title": "I’ve been using Android’s iPad Mini OLED for months, and it’s the better tiny tablet",
+   "publisher": "9to5Google",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-26T19:30:00.000Z",
+   "summary": "Apple has just released a new iPad Mini with an OLED display and it looks great, but I’ve spent the past few months with Android’s equivalent in the Redmagic As"
+  },
+  {
+   "group": "top_0mvq1h51f48f5c8d97f",
+   "title": "iPad Mini (2026) Launched in India With OLED Screen, A20 Pro Chip: Price, Specifications",
+   "publisher": "Gadgets 360",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-26T14:06:37.000Z",
+   "summary": "Apple launched the iPad mini (2026) in India and global markets on Monday. The tablet has debuted mere days before the ‘Pro and Tell’ event, where the Cupertino"
+  },
+  {
+   "group": "top_0mvq1h51f48f5c8d97f",
+   "title": "Apple introduces OLED iPad mini with A20 Pro, India price starts at Rs 82,900",
+   "publisher": "The Indian Express",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-26T21:28:42.000Z",
+   "summary": ""
+  },
+  {
+   "group": "top_0mvq1h51f48f5c8d97f",
+   "title": "MacBook Pro (2026) Launched in India With 14-Inch OLED Display, Apple’s M6 Chip: Price, Specifications",
+   "publisher": "Gadgets 360",
+   "trust_tier": "reputable",
+   "is_vendor": false,
+   "published_at": "2026-10-27T14:06:48.000Z",
+   "summary": "Apple has launched the new MacBook Pro (2026) in India, bringing multiple upgrades to the flagship laptop lineup. The new MacBook Pro (2026) is currently availa"
+  }
+ ],
+ "topics": [
+  {
+   "id": "top_0mvrkl9po5c141e9ec2",
+   "title": "Genie 4: A new generation of world simulation",
+   "status": "candidate",
+   "created_at": "2026-10-28T03:43:53.964Z",
+   "evidence": [
+    "Genie 4: A new generation of world simulation|Google DeepMind"
+   ]
+  },
+  {
+   "id": "top_0mvrkl9t077f260f65e",
+   "title": "DeepMind unveils Genie 4 world model promising more realistic physics and humans",
+   "status": "candidate",
+   "created_at": "2026-10-28T03:43:54.084Z",
+   "evidence": [
+    "DeepMind unveils Genie 4 world model promising more realistic physics and humans|Ars Technica",
+    "Google’s Genie 4 world model adds audio, more realistic worlds, and real-time steering|TechCrunch",
+    "What is Genie 4, Google’s new world model that can simulate humans, physics, and sound?|The Indian Express",
+    "Google’s next Genie AI model generates more realistic experiences|The Verge"
+   ]
+  },
+  {
+   "id": "top_0mvsysqaj4d251065f0",
+   "title": "Gemini 4 Carbon: Our next frontier model",
+   "status": "candidate",
+   "created_at": "2026-10-29T03:09:22.843Z",
+   "evidence": [
+    "Gemini 4 Carbon: Our next frontier model|Google DeepMind",
+    "Google announces Gemini 4 Carbon with ‘significant gains across coding and agentic tasks’|9to5Google",
+    "Google announces Gemini 4 Carbon, its latest frontier AI model that you can't use|Ars Technica",
+    "Gemini 4 Carbon|Hacker News"
+   ]
+  },
+  {
+   "id": "top_0mvsysqk51731ae0d3c",
+   "title": "Google’s next Genie AI model generates more realistic experiences",
+   "status": "merged",
+   "created_at": "2026-10-29T03:09:23.189Z",
+   "evidence": [
+    "Google’s next Genie AI model generates more realistic experiences|The Verge"
+   ]
+  },
+  {
+   "id": "top_0mvq1h513165a9a7e38",
+   "title": "What’s new in Android’s October 2026 Google System Updates [U]",
+   "status": "candidate",
+   "created_at": "2026-10-27T02:01:02.392Z",
+   "evidence": [
+    "What’s new in Android’s October 2026 Google System Updates [U]|9to5Google",
+    "Apple addressed at least 329 unique security vulnerabilities across today’s system updates|9to5Mac",
+    "Get 22% off the LG S6FTR soundbar system and finally hear the dialogue in your favorite movies|How-To Geek",
+    "Central Bank of India alleges hackers siphoned off Rs 13.97 crore through financial messaging system|MediaNama",
+    "Legora is building the agentic operating system for legal work|OpenAI"
+   ]
+  },
+  {
+   "id": "top_0mvlr4ruy9d8296f509",
+   "title": "Now Google says it might use your Gmail and Google Photos data to target ads",
+   "status": "candidate",
+   "created_at": "2026-10-24T02:00:24.586Z",
+   "evidence": [
+    "Now Google says it might use your Gmail and Google Photos data to target ads|The Verge",
+    "Google will target ads based on Gmail, Photos data if Personal Intelligence is enabled|9to5Google",
+    "Instagram tests ‘Features’ long-form videos, but missing YouTube’s ad share for now|9to5Google",
+    "Tesla gave up the EV crown. Now it wants to win the autonomy race.|Ars Technica",
+    "I made my jailbroken Kindle update Goodreads automatically and now my reading stats are always up to date|How-To Geek",
+    "Google can now use your Gmail, Drive and Photos data to personalise ads, but there’s a catch|MediaNama",
+    "I tried 3 Claude Code mods, and now waiting for it to finish is actually fun|XDA Developers",
+    "iOS 27.2 now available: Here’s everything new for iPhone|9to5Mac",
+    "This $500 discount on the Galaxy S26 Ultra is the only deal that matters right now|Android Police",
+    "The Motorola Razr Plus might be the most underrated foldable of 2026, and now it’s free at T-Mobile|Android Police",
+    "These 5 legendary console games now have unofficial Android ports|How-To Geek",
+    "Nintendo Switch games can now run on Mac thanks to a Wine-like tool, and 85 titles are already compatible|XDA Developers",
+    "Russia now requires Apple to store user communications and hand them over if requested|9to5Mac",
+    "New MacBook Pro, iPad mini, and more now available for pre-order on Amazon|9to5Mac",
+    "You can now buy your own pair of Android XR smart glasses|Android Police",
+    "Mint Mobile's new family plans now save you up to $40/month|Android Police",
+    "Last year’s Google Pixel 10 Pro is now cheaper than the Pixel 11 at Amazon|Android Police",
+    "Hackers now scanning systems for recently-patched Oracle flaw|Bleeping Computer",
+    "CISA warns of hackers now exploiting critical Node2Shell flaw|Bleeping Computer",
+    "Third-Party Android App Stores Can Now Enrol in Google's Registered App Stores Programme|Gadgets 360",
+    "ChatGPT Can Now Access iCloud Mail and Calendar as OpenAI Introduces New Plugins|Gadgets 360",
+    "I do almost every annoying PDF job locally in my browser now|MakeUseOf",
+    "Chrome’s enhanced autofill can now pull info from Gmail to help you fill out forms|The Verge",
+    "This PowerToys feature lets me move windows without touching the title bar, and now I can't go back|XDA Developers"
+   ]
+  },
+  {
+   "id": "top_0mvn6l36vad1a167f7e",
+   "title": "Apple @ Work: The browser is the biggest gap in your AI governance strategy",
+   "status": "candidate",
+   "created_at": "2026-10-25T02:00:46.183Z",
+   "evidence": [
+    "Apple @ Work: The browser is the biggest gap in your AI governance strategy|9to5Mac",
+    "ChatGPT’s expanding world of work|OpenAI",
+    "Put your AI agents to work with these 5 killer tasks|The Indian Express",
+    "I replaced three cloud subscriptions with my own server, and Tailscale makes it work anywhere|XDA Developers",
+    "Android Find Hub app reveals how ‘Left Behind’ and ‘Ring your phone’ alerts work on Pixel Tag|9to5Google",
+    "Windows has two settings that bring your work back after a restart, and both are off by default|MakeUseOf",
+    "Microsoft Authenticator Flaw Let Permissionless Android Apps Steal Work Account Tokens|The Hacker News"
+   ]
+  },
+  {
+   "id": "top_0mvg1dgsgb18b91a457",
+   "title": "How to continue a GitHub Copilot app session in VS Code",
+   "status": "candidate",
+   "created_at": "2026-10-20T02:00:29.248Z",
+   "evidence": [
+    "How to continue a GitHub Copilot app session in VS Code|GitHub",
+    "Gheist Uses Stolen GitHub Tokens to Steal Private Repository Secrets via Actions Logs|The Hacker News",
+    "GitHub to developers: Copilot Fusion promises frontier-level AI coding at half the cost|The Indian Express"
+   ]
+  },
+  {
+   "id": "top_0mviw9crhb11b244eb9",
+   "title": "PHP Armageddon: OpenAI, Google’s Wiz find ancient holes, panicking the internet",
+   "status": "candidate",
+   "created_at": "2026-10-22T02:00:37.853Z",
+   "evidence": [
+    "PHP Armageddon: OpenAI, Google’s Wiz find ancient holes, panicking the internet|TechCrunch",
+    "Inside Critical PHP Vulnerabilities That Have 70% Of The Internet At Risk|Inc42",
+    "What is the PHP security vulnerability: The AI-found bug that made governments take websites offline|The Economic Times",
+    "Explained: What is PHP? Why govt websites went dark? International advisory issued as AI exposes serious cyber glitch|Mint",
+    "Widespread PHP Flaw May Cause Many Site Outages Today|Krebs on Security",
+    "PHP Issues Second Windows Security Update in Five Days to Fix Brotli Code Execution Flaw|The Hacker News",
+    "Is PHP Running on Your ColdFusion Server? How to Check, and Remove It|Hacker News"
+   ]
+  },
+  {
+   "id": "top_0mvg1dgsr34b3ca045d",
+   "title": "iPhone Duo vs iPhone 18 Pro/Pro Max: Check price, camera features, battery and display differences",
+   "status": "candidate",
+   "created_at": "2026-10-20T02:00:29.259Z",
+   "evidence": [
+    "iPhone Duo vs iPhone 18 Pro/Pro Max: Check price, camera features, battery and display differences|Mint",
+    "Just 6,000 units, ₹50,000 extra: why Apple’s iPhone Duo could be hard to get|Mint",
+    "6 things to know before you buy the iPhone Duo|The Indian Express",
+    "Apple bets iPhone Duo can remake foldable market as sales begin|The Economic Times",
+    "iPhone Duo shortage in India: Why buyers are paying up to ₹1 lakh extra for Apple's foldable|Mint",
+    "The iPhone Duo should have been an iPad|The Verge",
+    "iPhone Duo one day later: Here’s why its quirks don’t make it any less incredible|9to5Mac",
+    "iPhone Duo has hidden trick that solves a common complaint|9to5Mac",
+    "Forget iPhone Duo: Ashwini Vaishnaw sets October 2028 deadline for India’s own smartphone brand|Mint",
+    "Gone in 300 seconds! ₹3 lakh iPhone Duo foldable phone sells out on Blinkit; Is Apple's monthly lease worth it?|Mint",
+    "From iPhone Duo to Mac, Craft shows what a native productivity app can do|9to5Mac",
+    "iPhone Duo just got two new features in iOS 27.2|9to5Mac",
+    "Less than 20 folds, one cracked screen: iPhone Duo buyers raise durability concerns|Mint",
+    "Apple iPhone Duo buyers report cracked screens, hinge issues: What are the possible causes?|The Indian Express",
+    "Facing screen-breaking issues on iPhone Duo? Apple says ‘We are aware ’ — What users can do now|Mint",
+    "iPhone Duo could capture nearly 30% of foldable market in 2027, per report|9to5Mac"
+   ]
+  },
+  {
+   "id": "top_0mvrkl9uza7291d45b1",
+   "title": "I hate smart home appliances, so I built these Home Assistant automations instead",
+   "status": "candidate",
+   "created_at": "2026-10-28T03:43:54.155Z",
+   "evidence": [
+    "I hate smart home appliances, so I built these Home Assistant automations instead|How-To Geek",
+    "What Anthropic’s AI-worm warning means for smart home devices|MakeUseOf",
+    "Amazon’s latest Echo smart displays and speakers reinforce Google Home’s lost lead|9to5Google",
+    "XPipe makes managing a home lab feel like it should|MakeUseOf",
+    "Voice control is the worst way to start a smart home, but it's how nearly everyone starts|XDA Developers",
+    "Remote access feels like the “final boss” of running a home lab, but NetBird made it a few clicks|XDA Developers"
+   ]
+  },
+  {
+   "id": "top_0mvn6l36p77463f11c4",
+   "title": "Deals: Pixel Watch 5 up to $150 off, Pixel 11 Pro Fold $420 off, Lenovo Tab Plus Gen 2, Ring’s 2026 Doorbell at $45, more",
+   "status": "candidate",
+   "created_at": "2026-10-25T02:00:46.177Z",
+   "evidence": [
+    "Deals: Pixel Watch 5 up to $150 off, Pixel 11 Pro Fold $420 off, Lenovo Tab Plus Gen 2, Ring’s 2026 Doorbell at $45, more|9to5Google",
+    "Monday’s Android app deals and freebies: War of Mine, Siralim Ultimate, 20 Minutes Till Dawn, more|9to5Google",
+    "Don't bother with other Pixel 11 Pro deals, when you can get it here for $774|Android Police",
+    "Amazon Great Indian Festival Reloaded Sale: Best Deals on Gaming Smartphones|Gadgets 360",
+    "Amazon Great Indian Festival Reloaded Sale 2026: Best Deals on Smart TVs|Gadgets 360",
+    "Today’s best Android app deals and freebies: Out There, Tokaido, Eight-Minute Empire, more|9to5Google",
+    "Deals: Galaxy Z Fold 8/Ultra up to $570+ off, CMF Watch 3 Pro for $59, buds from $20, more|9to5Google",
+    "Mid-week Android app deals and freebies: Subnautica, Lara Croft GO, Fishfolk, more|9to5Google"
+   ]
+  },
+  {
+   "id": "top_0mvrkl9vfca5a0ae433",
+   "title": "Google's greatest AI app isn't Gemini, it's this VS Code replacement nobody talks about",
+   "status": "candidate",
+   "created_at": "2026-10-28T03:43:54.171Z",
+   "evidence": [
+    "Google's greatest AI app isn't Gemini, it's this VS Code replacement nobody talks about|How-To Geek",
+    "I explored 5 code editors beyond VS Code, and one was clearly ahead|XDA Developers",
+    "I am learning to write code with help from Gemini Notebook as my personal programming tutor|Android Police",
+    "The ‘Vulnpocalypse’ is coming for the internet’s aging code, says Wiz’s CTO|TechCrunch",
+    "American Organizations Under Attack: Skyw4lker Device Code Phishing Campaign Exposed|The Hacker News"
+   ]
+  },
+  {
+   "id": "top_0mvg1dgst4bab4ac429",
+   "title": "Best smartphones under ₹45,000: Top picks from OnePlus, Vivo, Samsung, Motorola and Nothing",
+   "status": "candidate",
+   "created_at": "2026-10-20T02:00:29.261Z",
+   "evidence": [
+    "Best smartphones under ₹45,000: Top picks from OnePlus, Vivo, Samsung, Motorola and Nothing|Mint",
+    "OnePlus Buds Clip Features, Colours Revealed Ahead of Expected Global Launch|Gadgets 360",
+    "OnePlus Diwali Sale 2026: Nord 6, OnePlus 15, Nord CE6 Lite get discounts; check offers on phones, earbuds and tablets|Mint",
+    "OnePlus rolling out ColorOS to OnePlus 13, others as Android 17 update expands|9to5Google",
+    "OnePlus Ace 7 Confirmed to Feature Snapdragon 8 Elite Gen 5 V Series Chip, 9,000mAh Battery|Gadgets 360"
+   ]
+  },
+  {
+   "id": "top_0mvq1h51f48f5c8d97f",
+   "title": "I’ve been using Android’s iPad Mini OLED for months, and it’s the better tiny tablet",
+   "status": "candidate",
+   "created_at": "2026-10-27T02:01:02.403Z",
+   "evidence": [
+    "I’ve been using Android’s iPad Mini OLED for months, and it’s the better tiny tablet|9to5Google",
+    "iPad Mini (2026) Launched in India With OLED Screen, A20 Pro Chip: Price, Specifications|Gadgets 360",
+    "Apple introduces OLED iPad mini with A20 Pro, India price starts at Rs 82,900|The Indian Express",
+    "MacBook Pro (2026) Launched in India With 14-Inch OLED Display, Apple’s M6 Chip: Price, Specifications|Gadgets 360"
+   ]
+  }
+ ]
+}

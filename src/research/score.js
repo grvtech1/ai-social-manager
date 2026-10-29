@@ -35,6 +35,15 @@ const RESEARCH_HEAVY = /\b(paper|arxiv|theorem|preprint|architecture|training ru
 // deploys … to ChatGPT"), "cities" ("Jio 5G in 50 more cities"), one "government" ("Government warns of a WhatsApp
 // scam"), "broadcast" ("Instagram broadcast channels"), and "operations" or "infrastructure" alone.
 const ENTERPRISE = /\b(enterprises?|b2b|industr(y|ies|ial)|manufactur\w*|telcos|broadcasters?|public service|governments|smart cit(y|ies)|municipal\w*|urban|supply chain|logistics|data platforms?|(ai|cloud|data|it|network) infrastructure|sovereign|workloads?)\b/i;
+// Deals and discount round-ups are shopping, not news (29 Oct 2026: "Deals: Pixel Watch 5 up to $150 off" sat at #9).
+const DEALS = /\b(?:deals?|discounts?|\d+% off|[$₹]\s?[\d,]+\s+off|price cut|coupons?|freebies|sale\b)/i;
+// News ages (29 Oct 2026): freshness weighs 0.12, so a 10-day-old how-to kept 0.91 and sat above Genie 4 and Gemini 4
+// Carbon. A time-sensitive topic keeps its full score for its first day, then halves every three days, down to 30%.
+export const NEWS_FULL_HOURS = 24;
+export const NEWS_HALF_LIFE_HOURS = 72;
+export const NEWS_FLOOR = 0.3;
+/** How much of its score a news topic keeps at this age (hours since its newest source). */
+export const newsRecency = (ageH) => (ageH <= NEWS_FULL_HOURS ? 1 : clamp(0.5 ** ((ageH - NEWS_FULL_HOURS) / NEWS_HALF_LIFE_HOURS), NEWS_FLOOR, 1));
 // A trend counts as demand this long after it was last seen (trending.js refreshes it four times a day).
 export const TREND_FRESH_HOURS = 36;
 
@@ -80,12 +89,14 @@ export function scoreTopic(topic, evidence, ctx) {
     const usHw = US_ONLY_HW.test(topic.title) ? -0.35 : 0;
     const india = INDIA_TERMS.test(text) ? 0.25 : 0;
     const b2b = ENTERPRISE.test(topic.title) ? -0.3 : 0;
-    f.audienceRelevance = clamp(0.4 + learner + howTo + low + research + usHw + india + b2b, 0, 1);
+    const deals = DEALS.test(topic.title) ? -0.3 : 0;
+    f.audienceRelevance = clamp(0.4 + learner + howTo + low + research + usHw + india + b2b + deals, 0, 1);
     r.audienceRelevance = [
       learner && 'mentions tools learners use',
       howTo && 'practical how-to',
       low && 'industry/corporate/political news (less useful to learners)',
       b2b && 'business/enterprise news (less useful to viewers)',
+      deals && 'a deals/discount post (shopping, not news)',
       research && 'research-heavy',
       usHw && 'US-only hardware/platform (less useful to Indian learners)',
       india && 'India-relevant topic (+)',
@@ -148,9 +159,9 @@ export function scoreTopic(topic, evidence, ctx) {
     f.demand = Math.max(f.demand, t.value);
   }
 
-  const actionable = HOW_TO.test(topic.title) ? 1 : USEFUL.test(text) && !LOW_RELEVANCE.test(topic.title) ? 0.75 : 0.35;
+  const actionable = DEALS.test(topic.title) ? 0.35 : HOW_TO.test(topic.title) ? 1 : USEFUL.test(text) && !LOW_RELEVANCE.test(topic.title) ? 0.75 : 0.35;
   f.practicalUsefulness = actionable;
-  r.practicalUsefulness = actionable === 1 ? 'a how-to viewers can follow' : actionable > 0.5 ? 'something viewers can act on' : 'informational';
+  r.practicalUsefulness = actionable === 1 ? 'a how-to viewers can follow' : actionable > 0.5 ? 'something viewers can act on' : DEALS.test(topic.title) ? 'a shopping deal' : 'informational';
 
   f.visualPotential = VISUAL.test(text) ? 0.8 : 0.4;
   r.visualPotential = VISUAL.test(text) ? 'can be shown on screen' : 'mostly abstract; needs diagrams';
@@ -187,19 +198,30 @@ export function scoreTopic(topic, evidence, ctx) {
   // (src/research/story.js: a personal-AI-agent launch, 3+ trusted outlets in 48 h) is at least BIG_STORY_SCORE.
   const trustedOutlets = new Set(active.filter((e) => (e.trust_tier === 'primary' || e.trust_tier === 'reputable') && !e.is_vendor).map((e) => e.publisher)).size;
   const coverage = clamp(COVERAGE_STEP * (trustedOutlets - 1), 0, COVERAGE_MAX);
+  // News ages (see newsRecency); evergreen ideas do not.
+  const newestNews = topic.kind === 'evergreen' ? null : active.map((e) => e.published_at).filter(Boolean).sort().pop() ?? null;
+  const ageH = newestNews ? hoursBetween(newestNews, now) : null;
+  const recency = ageH === null ? 1 : newsRecency(ageH);
+  // A big story is at least BIG_STORY_SCORE while it is news: up to three days after its busiest window ends.
   const big = ctx.bigStory ?? null;
-  const final = clamp(Math.max(penalizedTotal + coverage, big ? BIG_STORY_SCORE : 0), 0, 1);
+  const bigFresh = big && (!big.to || hoursBetween(big.to, now) <= BIG_STORY_FRESH_HOURS);
+  const final = clamp(Math.max((penalizedTotal + coverage) * recency, bigFresh ? BIG_STORY_SCORE : 0), 0, 1);
   const breakdown = Object.fromEntries(Object.keys(WEIGHTS).map((k) => [k, { value: Math.round((f[k] ?? 0) * 100) / 100, weight: WEIGHTS[k], reason: r[k] }]));
   if (coverage > 0 || big) {
-    const lane = big ? `; badi khabar lane (${big.lane}): ${big.outlets} trusted outlets within 48 h, score at least ${BIG_STORY_SCORE}` : '';
+    const lane = big ? `; badi khabar lane (${big.lane}): ${big.outlets} trusted outlets within 48 h${bigFresh ? `, score at least ${BIG_STORY_SCORE}` : ''}` : '';
     breakdown.coverage = { value: Math.round(coverage * 100) / 100, weight: 1, reason: `${trustedOutlets} trusted outlets reported it (+${coverage.toFixed(2)})${lane}` };
+  }
+  if (recency < 1) {
+    breakdown.recency = { value: Math.round(recency * 100) / 100, weight: 1, reason: `newest source ${Math.round(ageH)}h old: news past its first day counts less (x${recency.toFixed(2)})` };
   }
   return { score: Math.round(final * 1000) / 1000, breakdown };
 }
 
 export const COVERAGE_STEP = 0.05;
 export const COVERAGE_MAX = 0.25;
-export const BIG_STORY_SCORE = 0.75;
+// 29 Oct 2026: 0.75 left Gemini 4 Carbon, a badi-khabar story, tenth among the picks; it is the biggest news there is.
+export const BIG_STORY_SCORE = 0.85;
+export const BIG_STORY_FRESH_HOURS = 72;
 
 export function demandLabel(demand, settings, now = new Date()) {
   if (trendIsFresh(demand?.trend, now)) return 'trending';

@@ -128,8 +128,9 @@ export function whyUp(t, now = Date.now()) {
 }
 
 /**
- * The big-story lane (25 Oct): stories the research marked big (a personal-AI-agent launch covered by 3+ trusted
- * outlets in 48 h). They show on Ideas whatever their rank, most-covered first.
+ * The big-story lane (25 Oct): stories the research marked big (a personal-AI-agent launch, or since 29 Oct a big
+ * lab's AI-model launch, covered by 3+ trusted outlets in 48 h). They show on Ideas whatever their rank, most-covered
+ * first.
  */
 export function bigStoryLane(topics) {
   return topics

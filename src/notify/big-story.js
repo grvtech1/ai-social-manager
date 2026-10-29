@@ -1,5 +1,6 @@
 // Telegram "badi khabar": one message when a story enters the Ideas big-story lane (src/research/story.js bigStory: a
-// personal-AI-agent launch that 3+ trusted outlets covered within 48 h; the lane is public/js/picks.js bigStoryLane).
+// personal-AI-agent launch, or since 29 Oct a big lab's AI-model launch, that 3+ trusted outlets covered within 48 h;
+// the lane is public/js/picks.js bigStoryLane).
 // 25 Oct 2026: the Dots and Muse launches expired before he ever saw them, so the phone says it the first time.
 //   - which: candidate topics with demand.bigStory that he has not seen yet (bigStory.seenAt: the Ideas page listed it);
 //   - once per story: the dedup row `bigstory:{story key}` in health_alerts (the Doctor / pulse pattern), claimed BEFORE
