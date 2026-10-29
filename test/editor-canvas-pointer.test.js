@@ -25,6 +25,12 @@ const PAGE = '<!doctype html><html><head><meta name="csrf-token" content="fixtur
 const FIXTURE = `
 import { mountCanvasOverlay } from '/js/views/editor-canvas-overlay.js';
 
+// CSP violation tracking — any inline-style violation from overlay code must show up here.
+window.cspViolations = [];
+document.addEventListener('securitypolicyviolation', (e) => {
+  window.cspViolations.push({ directive: e.violatedDirective, source: e.sourceFile, line: e.lineNumber, sample: e.sample });
+});
+
 const container = document.createElement('div');
 container.id = 'ov-container';
 container.style.cssText = 'position:relative;width:300px;height:534px;margin:50px auto;background:#111;';
@@ -199,4 +205,12 @@ test('browser: canvas overlay pointer drag — 0 commands on move, 1 on up, clam
   const afterCardTap = await evalJs('window.overlayCommands.length');
   assert.equal(afterCardTap, 1,
     'card tap after caption drag must NOT fire motion.control (card lastPoint must stay null)');
+
+  // 7. CSP: the overlay must not trigger any style-src violations.
+  //    The app CSP is style-src 'self' — inline style attributes in HTML (e.g. via innerHTML)
+  //    are blocked. CSSOM writes (element.style.left = …) are always allowed.
+  //    Any violation here means the overlay set a style="" attribute via innerHTML or setAttribute.
+  const violations = JSON.parse(await evalJs('JSON.stringify(window.cspViolations)'));
+  assert.equal(violations.length, 0,
+    `Expected 0 CSP violations but got ${violations.length}: ${JSON.stringify(violations)}`);
 });

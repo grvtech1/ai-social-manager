@@ -121,19 +121,16 @@ function makeHandle(label, className, onCommit) {
  * @returns {function} cleanup
  */
 export function mountCanvasOverlay(containerEl, { getDraft, getSceneId, onCommand }) {
+  // All static styles come from CSS classes (editor-workspace.css .eco-*).
+  // Dynamic values (left/top/display) are written through the CSSOM only — never via
+  // setAttribute('style', …) or innerHTML with style="" attributes, which the app's
+  // style-src 'self' CSP blocks.
+
   const overlay = document.createElement('div');
   overlay.className = 'eco-overlay';
   overlay.setAttribute('aria-label', 'Position handles');
-  overlay.style.cssText = 'position:absolute;inset:0;pointer-events:none;overflow:hidden;';
-  containerEl.style.position = 'relative';
+  containerEl.style.position = 'relative'; // CSSOM write — allowed under style-src 'self'
   containerEl.appendChild(overlay);
-
-  // ── Numeric readout panel ──
-  const panel = document.createElement('div');
-  panel.className = 'eco-panel';
-  panel.setAttribute('aria-label', 'Position values');
-  panel.style.cssText = 'position:absolute;bottom:8px;left:8px;background:rgba(0,0,0,0.7);color:#fff;padding:6px 10px;border-radius:6px;font-size:12px;pointer-events:auto;display:none;gap:8px;flex-direction:column;z-index:2;';
-  overlay.appendChild(panel);
 
   // ── Caption handle ──
   function getCaptionState() {
@@ -146,7 +143,6 @@ export function mountCanvasOverlay(containerEl, { getDraft, getSceneId, onComman
     const scale = getCaptionState().scale ?? 1;
     onCommand({ type: 'caption.position', x, y, scale });
   });
-  caption.el.style.cssText = 'position:absolute;width:120px;height:40px;transform:translate(-50%,-100%);cursor:move;background:rgba(10,140,103,0.85);border:2px solid #0a8c67;border-radius:6px;color:#fff;font-size:11px;pointer-events:auto;';
   caption.el.textContent = 'Caption';
   overlay.appendChild(caption.el);
 
@@ -167,23 +163,50 @@ export function mountCanvasOverlay(containerEl, { getDraft, getSceneId, onComman
     const { x, y } = snapToCenter(...Object.values(clampSafeArea(np.x, np.y)));
     onCommand({ type: 'motion.control', sceneId: s.sceneId, x, y, scale: s.scale });
   });
-  card.el.style.cssText = 'position:absolute;width:80px;height:80px;transform:translate(-50%,-50%);cursor:move;background:rgba(10,140,103,0.55);border:2px dashed #0a8c67;border-radius:50%;color:#fff;font-size:11px;pointer-events:auto;display:none;';
   card.el.textContent = 'Card';
+  card.el.style.display = 'none'; // CSSOM write — hidden until a motion scene is active
   overlay.appendChild(card.el);
 
-  // ── Scale inputs ──
+  // ── Numeric controls panel ──
+  // Placed as a SIBLING of the overlay container (appended to containerEl, not to overlay)
+  // so it appears below the video frame and never covers the player's controls.
+  const panel = document.createElement('div');
+  panel.className = 'eco-panel';
+  panel.setAttribute('aria-label', 'Position values');
+  panel.style.display = 'none'; // CSSOM write — shown once paint() runs
+
+  // Build scale rows without any inline style attributes (all styling from CSS classes).
   const scaleRow = document.createElement('div');
-  scaleRow.style.cssText = 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;';
-  scaleRow.innerHTML = '<label style="display:flex;gap:4px;align-items:center;color:#fff;font-size:11px;">Caption scale<input class="eco-cap-scale" type="number" min="0.5" max="1.5" step="0.05" style="width:52px;"></label><label style="display:flex;gap:4px;align-items:center;color:#fff;font-size:11px;" class="eco-card-scale-label">Card scale<input class="eco-card-scale" type="number" min="0.5" max="1.5" step="0.05" style="width:52px;"></label>';
+  scaleRow.className = 'eco-scale-row';
+
+  const capLabel = document.createElement('label');
+  capLabel.className = 'eco-scale-label';
+  capLabel.appendChild(document.createTextNode('Caption scale'));
+  const capInput = document.createElement('input');
+  capInput.className = 'eco-cap-scale eco-scale-input';
+  capInput.type = 'number'; capInput.min = '0.5'; capInput.max = '1.5'; capInput.step = '0.05';
+  capLabel.appendChild(capInput);
+  scaleRow.appendChild(capLabel);
+
+  const cardScaleLabel = document.createElement('label');
+  cardScaleLabel.className = 'eco-scale-label eco-card-scale-label';
+  cardScaleLabel.appendChild(document.createTextNode('Card scale'));
+  const cardScaleInput = document.createElement('input');
+  cardScaleInput.className = 'eco-card-scale eco-scale-input';
+  cardScaleInput.type = 'number'; cardScaleInput.min = '0.5'; cardScaleInput.max = '1.5'; cardScaleInput.step = '0.05';
+  cardScaleLabel.appendChild(cardScaleInput);
+  scaleRow.appendChild(cardScaleLabel);
+
   panel.appendChild(scaleRow);
+  containerEl.appendChild(panel); // outside the overlay — below the video frame
 
   function updatePanel() {
     const cs = getCaptionState();
     const ks = getCardState();
-    panel.style.display = 'flex';
+    panel.style.display = 'flex'; // CSSOM write
     panel.querySelector('.eco-cap-scale').value = (cs.scale ?? 1).toFixed(2);
     const cardLabel = panel.querySelector('.eco-card-scale-label');
-    cardLabel.style.display = ks ? '' : 'none';
+    cardLabel.style.display = ks ? '' : 'none'; // CSSOM write
     if (ks) panel.querySelector('.eco-card-scale').value = (ks.scale ?? 1).toFixed(2);
   }
 
@@ -247,34 +270,31 @@ export function mountCanvasOverlay(containerEl, { getDraft, getSceneId, onComman
   // ── Layout / repaint ──
   function paint() {
     const v = containerEl.querySelector('video');
-    if (!v || !v.offsetWidth) return;
-    // Use a dummy pointer event bounding-box for initial placement
-    const vr = v.getBoundingClientRect();
     const cr = containerEl.getBoundingClientRect();
-    const ratio = v.videoWidth && v.videoHeight ? v.videoWidth / v.videoHeight : 9 / 16;
-    const w = Math.min(vr.width, vr.height * ratio);
+    // Use the video's bounding rect when available; fall back to container so the handle
+    // is placed at the draft's real position even before loadedmetadata fires.
+    const vr = v ? v.getBoundingClientRect() : null;
+    const displayW = vr?.width || cr.width;
+    const displayH = vr?.height || cr.height;
+    if (!displayW) return; // truly un-rendered — wait for resize
+    const ratio = (v?.videoWidth && v?.videoHeight) ? v.videoWidth / v.videoHeight : 9 / 16;
+    const w = Math.min(displayW, displayH * ratio);
     const h = w / ratio;
-    const videoRect = {
-      x: vr.left - cr.left + (vr.width - w) / 2,
-      y: vr.top - cr.top + (vr.height - h) / 2,
-      w, h, left: cr.left, top: cr.top,
-    };
+    const ox = vr ? (vr.left - cr.left + (vr.width - w) / 2) : (displayW - w) / 2;
+    const oy = vr ? (vr.top  - cr.top  + (vr.height - h) / 2) : (displayH - h) / 2;
+    const videoRect = { x: ox, y: oy, w, h, left: cr.left, top: cr.top };
 
     const cs = getCaptionState();
-    positionHandle(caption.el, cs, videoRect);
-    caption.el.style.display = '';
+    positionHandle(caption.el, cs, videoRect); // positions at draft's caption.position
+    caption.el.style.display = ''; // CSSOM write
 
     const ks = getCardState();
-    if (ks) {
-      positionHandle(card.el, ks, videoRect);
-      card.el.style.display = '';
-    } else {
-      card.el.style.display = 'none';
-    }
+    card.el.style.display = ks ? '' : 'none'; // CSSOM writes
+    if (ks) positionHandle(card.el, ks, videoRect);
     updatePanel();
   }
 
-  // Re-paint on resize and after video metadata loads
+  // Re-paint on resize and after video metadata loads (refines aspect-ratio-based placement).
   const onResize = () => paint();
   window.addEventListener('resize', onResize);
   const v = containerEl.querySelector('video');
@@ -284,5 +304,6 @@ export function mountCanvasOverlay(containerEl, { getDraft, getSceneId, onComman
   return () => {
     window.removeEventListener('resize', onResize);
     if (overlay.parentNode === containerEl) containerEl.removeChild(overlay);
+    if (panel.parentNode === containerEl) containerEl.removeChild(panel);
   };
 }
