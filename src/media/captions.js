@@ -278,6 +278,30 @@ export const assColour = (hex, alpha = '00') => `&H${alpha}${hex.slice(5, 7)}${h
 export const assEscape = (t) => String(t).replace(/\\/g, '＼').replace(/[{}]/g, '');
 
 /**
+ * Slice 4 (M2): Apply per-cue time and text overrides to a cues array.
+ * Each entry in `overrides` identifies a cue by its zero-based index and replaces its
+ * start/end (milliseconds → seconds) and text. Raw newlines become spaces so they cannot
+ * break the ASS Dialogue line format.
+ *
+ * Contract:
+ *   - When overrides is falsy or empty the original cues array reference is returned unchanged,
+ *     so buildAss/buildKineticAss output is byte-identical to a no-override call.
+ *   - Out-of-range cueIndex values are silently ignored (the computed cue count is not known
+ *     at the command layer; validation happens at render time inside editedCaptionCues).
+ *   - Never mutates the input array or any cue object (immutability rule).
+ */
+export function applyCaptionOverride(cues, overrides) {
+  if (!overrides?.length) return cues;
+  const map = new Map(overrides.map((o) => [o.cueIndex, o]));
+  return cues.map((cue, i) => {
+    const o = map.get(i);
+    if (!o) return cue;
+    const safeText = String(o.text).replace(/[\r\n]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
+    return { ...cue, start: o.startMs / 1000, end: o.endMs / 1000, text: safeText };
+  });
+}
+
+/**
  * Place the complete glyph block below a measured neck/chin, in output pixels. The render
  * supplies faceBottom after its crop/zoom; source-space coordinates must never be guessed here.
  * A cue's own placement wins (mixed split/full-frame scenes use different bands). When the

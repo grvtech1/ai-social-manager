@@ -1,5 +1,6 @@
 // Validated per-project overrides; Setup remains a reusable default, never mutated by an edit.
 import { invalid } from '../core/errors.js';
+import { applyCaptionOverride } from './captions.js';
 
 export function withEditSettings(settings, pkg) {
   const edits = pkg?.editSettings;
@@ -16,14 +17,26 @@ export function withEditSettings(settings, pkg) {
 }
 
 export function editedCaptionCues(cues, pkg, duration) {
-  const override = pkg?.editSettings?.captions?.cues;
-  if (!override) return cues;
-  let previous = 0;
-  return override.map((cue, i) => {
-    if (!Number.isFinite(cue.start) || !Number.isFinite(cue.end) || cue.start < previous || cue.end <= cue.start || cue.end > duration + 0.001 || typeof cue.text !== 'string' || !cue.text.trim()) throw invalid(`Caption ${i + 1} must have readable text and ordered times inside this render`);
-    previous = cue.end;
-    return { start: cue.start, end: cue.end, text: cue.text.trim() };
-  });
+  const customCues = pkg?.editSettings?.captions?.cues;
+  const captionOverride = pkg?.editSettings?.captionOverride;
+
+  // When neither custom cues nor override is present, return the original array reference so
+  // buildAss/buildKineticAss output is byte-identical (hard rule: no override → no diff).
+  if (!customCues && !captionOverride?.length) return cues;
+
+  let result = cues;
+  if (customCues) {
+    let previous = 0;
+    result = customCues.map((cue, i) => {
+      if (!Number.isFinite(cue.start) || !Number.isFinite(cue.end) || cue.start < previous || cue.end <= cue.start || cue.end > duration + 0.001 || typeof cue.text !== 'string' || !cue.text.trim()) throw invalid(`Caption ${i + 1} must have readable text and ordered times inside this render`);
+      previous = cue.end;
+      return { start: cue.start, end: cue.end, text: cue.text.trim() };
+    });
+  }
+
+  // Slice 4 (M2): apply per-cue time and text overrides on top of whichever cues array was resolved.
+  // applyCaptionOverride returns the same reference when captionOverride is empty (byte-identical).
+  return applyCaptionOverride(result, captionOverride);
 }
 
 export function audioFades(track, duration) {
