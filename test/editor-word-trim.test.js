@@ -366,3 +366,97 @@ test('trim.atWord line safety: succeeds with confirmDropLine:true when a line wo
     { takeId: 'ast_take', ranges: [{ from: 0.5, to: 5 }] },
   ]);
 });
+
+// ── Issue 1 (code review): immutable merge ────────────────────────────────────
+// The merge loop must not call `last.to = ...` on an object already pushed to `merged`.
+// The fix replaces in-place mutation with `merged[merged.length-1] = { ...last, to: ... }`.
+// Regression check: two overlapping trims on the same take must collapse into one range.
+
+test('trim.atWord merge is immutable: overlapping trims collapse to a single range', () => {
+  // First trim: word[4] side='end' → range [2.5, 5].
+  // Second trim: word[1] side='end' → new range [1.0, 5]. Overlaps [2.5, 5] → merged [1.0, 5].
+  // This test passes both before and after the immutability refactor (no behavioral change).
+  // It guards against regressions in the merge logic after the refactor.
+  const { version } = fixture();
+  const project = createEditProject(version.package);
+  const { project: p2 } = applyEditorCommand(
+    project,
+    { type: 'trim.atWord', sceneIndex: 1, wordIndex: 4, side: 'end' },
+    { trimTakeId: 'ast_take', trimWords: WORDS, trimPointStart: 0, trimPointEnd: 5 }
+  );
+  // Second trim: word[1] (World, end=1.0) side='end' → [1.0, 5]. Lines for p2:
+  //   p2:1 [0, 0.5]: NOT covered. p2:2 [0.5, 1.0]: 0.5 >= 1.0-eps? No → NOT covered.
+  const { project: p3 } = applyEditorCommand(
+    p2,
+    { type: 'trim.atWord', sceneIndex: 1, wordIndex: 1, side: 'end' },
+    { trimTakeId: 'ast_take', trimWords: WORDS, trimPointStart: 0, trimPointEnd: 5 }
+  );
+  assert.deepEqual(p3.package.takePlan.takeExcludes, [
+    { takeId: 'ast_take', ranges: [{ from: 1.0, to: 5 }] },
+  ], 'overlapping trims should merge to [1.0, 5], not produce two separate ranges');
+});
+
+// ── Issue 2 (code review): union-covering-a-line requires confirmDropLine ──────
+// The OLD guard checks only the NEW range. If the union of prior + new ranges
+// fully covers a line that neither alone covered, the guard fires only after the fix.
+
+// RED: before fix, no exception is thrown because the new range [0, 1.1] alone does NOT
+// cover line [0.5, 1.5]. Only the MERGED result [0, 5] does. The test fails → RED.
+test('trim.atWord line safety: two trims whose union covers a line require confirmDropLine (code review RED)', () => {
+  // Set up: scene p2 has a single line spanning [0.5, 1.5].
+  // This line straddles the boundary of the two trim ranges so neither alone covers it.
+  const { version } = fixture();
+  const pkg = structuredClone(version.package);
+  // Replace both p2 lines with a single line [0.5, 1.5].
+  pkg.takePlan.lines = pkg.takePlan.lines.map(l =>
+    l.sceneId === 'p2' ? (l.id === 'p2:1' ? { ...l, start: 0.5, end: 1.5 } : null) : l
+  ).filter(Boolean);
+
+  // First trim: word[1] (World, end=1.0) side='end' → prior range [1.0, 5].
+  //   Line [0.5, 1.5]: l.start=0.5 < 1.0-eps → NOT covered by first trim → no guard fires.
+  const project1 = createEditProject(pkg);
+  const { project: project2 } = applyEditorCommand(
+    project1,
+    { type: 'trim.atWord', sceneIndex: 1, wordIndex: 1, side: 'end' },
+    { trimTakeId: 'ast_take', trimWords: WORDS, trimPointStart: 0, trimPointEnd: 5 }
+  );
+
+  // Second trim: word[2] (this, start=1.1) side='start' → new range [0, 1.1].
+  //   New range alone: l.end=1.5 > 1.1+eps → line [0.5, 1.5] NOT covered by new range alone.
+  //   After merge: [0,1.1] ∪ [1.0,5] → overlap → [0,5] → line [0.5,1.5] IS covered.
+  //   Before fix: no exception (guard checks [0,1.1] alone) → test FAILS = RED.
+  //   After fix:  exception thrown (guard checks merged [0,5])  → test PASSES = GREEN.
+  assert.throws(
+    () => applyEditorCommand(
+      project2,
+      { type: 'trim.atWord', sceneIndex: 1, wordIndex: 2, side: 'start' },
+      { trimTakeId: 'ast_take', trimWords: WORDS, trimPointStart: 0, trimPointEnd: 5 }
+    ),
+    /line|story/i,
+    'merged [0,5] covers line [0.5,1.5] — second trim must refuse without confirmDropLine'
+  );
+});
+
+// GREEN companion: with confirmDropLine: true the union trim is applied.
+test('trim.atWord line safety: union-covered line accepted with confirmDropLine:true', () => {
+  const { version } = fixture();
+  const pkg = structuredClone(version.package);
+  pkg.takePlan.lines = pkg.takePlan.lines.map(l =>
+    l.sceneId === 'p2' ? (l.id === 'p2:1' ? { ...l, start: 0.5, end: 1.5 } : null) : l
+  ).filter(Boolean);
+  const project1 = createEditProject(pkg);
+  const { project: project2 } = applyEditorCommand(
+    project1,
+    { type: 'trim.atWord', sceneIndex: 1, wordIndex: 1, side: 'end' },
+    { trimTakeId: 'ast_take', trimWords: WORDS, trimPointStart: 0, trimPointEnd: 5 }
+  );
+  const { project: project3 } = applyEditorCommand(
+    project2,
+    { type: 'trim.atWord', sceneIndex: 1, wordIndex: 2, side: 'start', confirmDropLine: true },
+    { trimTakeId: 'ast_take', trimWords: WORDS, trimPointStart: 0, trimPointEnd: 5 }
+  );
+  // [0,1.1] ∪ [1.0,5] → [0,5]
+  assert.deepEqual(project3.package.takePlan.takeExcludes, [
+    { takeId: 'ast_take', ranges: [{ from: 0, to: 5 }] },
+  ]);
+});

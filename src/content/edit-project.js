@@ -277,24 +277,31 @@ export function applyEditorCommand(project, input, context = {}) {
       const from = command.side === 'end' ? word.end : trimPointStart;
       const to   = command.side === 'end' ? trimPointEnd : word.start;
       if (!(to > from)) throw invalid('The trim range is empty; choose a different word or side');
-      // [slice2-word-trim] Issue 2: refuse to silently drop a whole story line.
-      if (p.lines) {
-        const droppedLines = p.lines.filter(l =>
-          l.sceneId === scene.id && l.status === 'kept' &&
-          l.start >= from - eps && l.end <= to + eps
-        );
-        if (droppedLines.length > 0 && !command.confirmDropLine) {
-          const names = droppedLines.map(l => `"${l.text.slice(0, 40)}"`).join(', ');
-          throw invalid(`Yeh trim ek poori story line hata degi: ${names}. Aage badhna ho to confirmDropLine: true bhejo.`);
-        }
-      }
+      // [slice2-word-trim] Merge first, then check lines against the FINAL merged set.
+      // Issue 1 fix: replace `last.to = ...` (mutation of pushed object) with a new object.
       const prior  = p.takeExcludes?.find(x => x.takeId === trimTakeId)?.ranges ?? [];
       const sorted = [...prior, { from, to }].map(r => ({ ...r })).sort((a, b) => a.from - b.from);
       const merged = [];
       for (const r of sorted) {
         const last = merged.at(-1);
-        if (last && r.from <= last.to) last.to = Math.max(last.to, r.to);
-        else merged.push({ ...r });
+        if (last && r.from <= last.to) {
+          // Issue 1: create a new object instead of mutating the already-pushed last.
+          merged[merged.length - 1] = { ...last, to: Math.max(last.to, r.to) };
+        } else {
+          merged.push({ ...r });
+        }
+      }
+      // Issue 2 fix: check every kept line for the scene against the FINAL merged exclude set,
+      // not just the new range. Two trims whose union covers a line must also require confirmDropLine.
+      if (p.lines) {
+        const droppedLines = p.lines.filter(l =>
+          l.sceneId === scene.id && l.status === 'kept' &&
+          merged.some(r => l.start >= r.from - eps && l.end <= r.to + eps)
+        );
+        if (droppedLines.length > 0 && !command.confirmDropLine) {
+          const names = droppedLines.map(l => `"${l.text.slice(0, 40)}"`).join(', ');
+          throw invalid(`Yeh trim ek poori story line hata degi: ${names}. Aage badhna ho to confirmDropLine: true bhejo.`);
+        }
       }
       p.takeExcludes = [...(p.takeExcludes ?? []).filter(x => x.takeId !== trimTakeId), { takeId: trimTakeId, ranges: merged }];
       break;
