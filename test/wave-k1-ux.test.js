@@ -230,3 +230,55 @@ test('C12: community.js top paragraph mentions Comment → DM and clarifies the 
     'community.js top paragraph should hint at the DM setup tab on the video page',
   );
 });
+
+// ── Follow-up 1: Aur active state + a11y roles ────────────────────────────────
+
+test('FU1: Aur button uses aria-haspopup="menu" (not "listbox")', () => {
+  assert.ok(
+    studioSrc.includes('aria-haspopup="menu"'),
+    'Aur button should have aria-haspopup="menu"',
+  );
+  assert.ok(
+    !studioSrc.includes('aria-haspopup="listbox"'),
+    'Aur button still has aria-haspopup="listbox" — should be "menu"',
+  );
+});
+
+test('FU1: Aur dropdown container has role="menu" (not "listbox")', () => {
+  assert.ok(
+    studioSrc.includes('role="menu"'),
+    'Aur dropdown container should have role="menu"',
+  );
+  assert.ok(
+    !studioSrc.includes('role="listbox"'),
+    'Aur dropdown container still has role="listbox" — should be "menu"',
+  );
+});
+
+test('FU1: Aur dropdown items have role="menuitem" (not "option")', () => {
+  assert.ok(
+    studioSrc.includes('role="menuitem"'),
+    'Aur dropdown items should have role="menuitem"',
+  );
+  assert.ok(
+    !studioSrc.includes('role="option"'),
+    'Aur dropdown items still have role="option" — should be "menuitem"',
+  );
+});
+
+test('FU1: show() updates Aur button text when an overflow tab is selected', () => {
+  // When an overflow tab is selected, show() must update the Aur button's text to show the tab name.
+  // This requires logic that: finds the overflow tab label and sets aurBtn textContent.
+  assert.ok(
+    /aurBtn\.textContent|aurBtn\s*&&\s*.*text|aurBtn\.innerHTML/.test(studioSrc),
+    'show() must update aurBtn.textContent when an overflow tab is active',
+  );
+});
+
+test('FU1: show() adds active class to Aur button when overflow tab selected', () => {
+  // The Aur button must gain the "active" class when the selected tab is from overflow.
+  assert.ok(
+    /aurBtn.*classList|classList.*aurBtn/.test(studioSrc),
+    'show() must toggle active class on aurBtn for overflow tab selection',
+  );
+});

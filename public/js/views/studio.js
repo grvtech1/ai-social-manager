@@ -420,9 +420,9 @@ function drawTabs(box, d, jobs, refresh, prefetchedTakes = null) {
   tabsEl.innerHTML =
     visible.map(([k, l]) => `<button type="button" role="tab" id="detail-tab-${k}" aria-controls="detail-body" data-tab="${k}">${esc(l)}</button>`).join('') +
     (overflow.length
-      ? `<button type="button" class="aur-btn" aria-haspopup="listbox" aria-expanded="false" data-aur-btn>Aur &#9660;</button>` +
-        `<div class="aur-dropdown" hidden role="listbox" aria-label="Aur tabs">` +
-          overflow.map(([k, l]) => `<button type="button" role="option" data-tab="${k}" data-aur-tab>${esc(l)}</button>`).join('') +
+      ? `<button type="button" class="aur-btn" aria-haspopup="menu" aria-expanded="false" data-aur-btn>Aur &#9660;</button>` +
+        `<div class="aur-dropdown" hidden role="menu" aria-label="Aur tabs">` +
+          overflow.map(([k, l]) => `<button type="button" role="menuitem" data-tab="${k}" data-aur-tab>${esc(l)}</button>`).join('') +
         `</div>`
       : '');
   edgeFade(tabsEl);
@@ -440,6 +440,18 @@ function drawTabs(box, d, jobs, refresh, prefetchedTakes = null) {
       b.setAttribute('aria-selected', String(b.dataset.tab === k));
     });
     body.setAttribute('aria-labelledby', `detail-tab-${k}`);
+    // FU1: Aur button reflects which overflow tab is active (creator always sees where he is).
+    const aurBtn = tabsEl.querySelector('[data-aur-btn]');
+    if (aurBtn) {
+      const overflowEntry = overflow.find(([key]) => key === k);
+      if (overflowEntry) {
+        aurBtn.textContent = `${overflowEntry[1]} ▼`;
+        aurBtn.classList.add('active');
+      } else {
+        aurBtn.textContent = 'Aur ▼';
+        aurBtn.classList.remove('active');
+      }
+    }
     keepTabInView(tabsEl);
     if (k === 'shots') {
       mount(body,html`<div class="empty">Loading saved shots…</div>`);
