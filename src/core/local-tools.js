@@ -12,7 +12,17 @@ import { AppError, MissingRequirementError } from './errors.js';
  * ai.local.baseUrl is included so a stolen session cannot redirect the local AI to an
  * attacker-controlled server (analogous to the piperExe and publicBaseUrl restrictions).
  */
-export const LOCAL_ONLY_SETTINGS = Object.freeze([['production', 'voice', 'piperExe'], ['production', 'voice', 'piperModel'], ['publishing', 'instagram', 'publicBaseUrl'], ['ai', 'local', 'baseUrl']]);
+export const LOCAL_ONLY_SETTINGS = Object.freeze([
+  ['production', 'voice', 'piperExe'],
+  ['production', 'voice', 'piperModel'],
+  ['publishing', 'instagram', 'publicBaseUrl'],
+  ['ai', 'local', 'baseUrl'],
+  // Animated presenter rig and lip-sync tool: programs the app runs on this PC.
+  // A stolen dashboard session must not be able to point the app at arbitrary executables.
+  // Set these in data/local-tools.json (animatedRigDir, animatedRhubarbPath), never via HTTP.
+  ['presenter', 'animated', 'rigDir'],
+  ['presenter', 'animated', 'rhubarbPath'],
+]);
 
 /** The programs (Piper, Python, cloudflared) and addresses named in data/local-tools.json ('' when the file does not name them). */
 export function localTools() {
@@ -23,7 +33,16 @@ export function localTools() {
     file = {}; // no file, or not valid JSON: Piper is not set up
   }
   const pick = (k) => (typeof file?.[k] === 'string' ? file[k].trim() : '');
-  return { piperExe: pick('piperExe'), piperModel: pick('piperModel'), publicBaseUrl: pick('publicBaseUrl'), pythonExe: pick('pythonExe'), cloudflaredExe: pick('cloudflaredExe') };
+  return {
+    piperExe: pick('piperExe'),
+    piperModel: pick('piperModel'),
+    publicBaseUrl: pick('publicBaseUrl'),
+    pythonExe: pick('pythonExe'),
+    cloudflaredExe: pick('cloudflaredExe'),
+    // Animated presenter: rig directory and Rhubarb lip-sync tool (laptop-only programs).
+    animatedRigDir: pick('animatedRigDir'),
+    animatedRhubarbPath: pick('animatedRhubarbPath'),
+  };
 }
 
 /** The Python (with MediaPipe and OpenCV) that picks cover frames and refines cut-outs, named on this PC only. */

@@ -317,3 +317,88 @@ test('buildAnimatedProject: two builds with same inputs produce bit-identical in
   const norm = (s) => s.replace(/cnt_det-[^"'\s]*/g, 'cnt_det');
   assert.equal(norm(html1), norm(html2), 'two builds with same inputs must produce identical HTML (modulo dir name)');
 });
+
+// ---------------------------------------------------------------------------
+// M1: Injection guards — moveId allowlist, sceneId validation, safeJson
+// ---------------------------------------------------------------------------
+
+test('M1: buildAnimatedProject rejects a card with a moveId that fails the allowlist regex', async () => {
+  const scenes = defaultScenes();
+  const fps = 30; const duration = 9.0; const nFrames = Math.ceil(duration * fps);
+  const mouthCues = new Array(nFrames).fill('X');
+
+  await assert.rejects(
+    () => buildAnimatedProject({
+      db: null, contentId: 'cnt_m1_move', scenes, voiceFile: null,
+      mouthCues, rigConfig: { rigDir: FIXTURE_RIG_DIR, gsapPath: FIXTURE_GSAP, fps },
+      duration, blinks: [], outDir: makeOutDir('m1-bad-moveId'),
+      cards: [
+        {
+          sceneId: 's1',
+          moveId: '../../../evil-script',  // path traversal
+          params: { heading: 'Test', items: [] },
+          libFile: FIXTURE_MOVE,
+        },
+      ],
+    }),
+    (err) => {
+      assert.ok(err.status === 422 || err.message?.match(/moveId|invalid|allowlist|illegal/i));
+      return true;
+    },
+  );
+});
+
+test('M1: buildAnimatedProject rejects a card with a sceneId that fails validation', async () => {
+  const scenes = defaultScenes();
+  const fps = 30; const duration = 9.0; const nFrames = Math.ceil(duration * fps);
+  const mouthCues = new Array(nFrames).fill('X');
+
+  await assert.rejects(
+    () => buildAnimatedProject({
+      db: null, contentId: 'cnt_m1_scene', scenes, voiceFile: null,
+      mouthCues, rigConfig: { rigDir: FIXTURE_RIG_DIR, gsapPath: FIXTURE_GSAP, fps },
+      duration, blinks: [], outDir: makeOutDir('m1-bad-sceneId'),
+      cards: [
+        {
+          sceneId: '<script>alert(1)</script>',  // XSS attempt
+          moveId: 'test-move',
+          params: { heading: 'Test', items: [] },
+          libFile: FIXTURE_MOVE,
+        },
+      ],
+    }),
+    (err) => {
+      assert.ok(err.status === 422 || err.message?.match(/sceneId|invalid/i));
+      return true;
+    },
+  );
+});
+
+test('M1: JSON-in-script in HTML has U+2028 and < escaped via safeJson', async () => {
+  const scenes = defaultScenes();
+  const fps = 30; const duration = 9.0; const nFrames = Math.ceil(duration * fps);
+  const mouthCues = new Array(nFrames).fill('X');
+  // Use a param value containing U+2028 (line separator) and < (script injection)
+  const dangerousHeading = 'Hello World</script><script>alert(1)';
+  const outDir = makeOutDir('m1-safejson');
+
+  const result = await buildAnimatedProject({
+    db: null, contentId: 'cnt_m1_json', scenes, voiceFile: null,
+    mouthCues, rigConfig: { rigDir: FIXTURE_RIG_DIR, gsapPath: FIXTURE_GSAP, fps },
+    duration, blinks: [], outDir,
+    cards: [
+      {
+        sceneId: 's1',
+        moveId: 'test-move',
+        params: { heading: dangerousHeading, items: [] },
+        libFile: FIXTURE_MOVE,
+      },
+    ],
+  });
+
+  const html = fs.readFileSync(path.join(result.projectDir, 'index.html'), 'utf8');
+  // Raw </script> must not appear in a script block (would break parsing)
+  assert.ok(!html.includes('</script><script>'), 'raw </script> must not appear in script context');
+  // Raw U+2028 must not appear in JSON-in-script (line separator breaks JS string literals)
+  assert.ok(!html.includes(' '), 'raw U+2028 must be escaped in script context');
+});

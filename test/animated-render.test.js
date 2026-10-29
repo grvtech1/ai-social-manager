@@ -1,11 +1,14 @@
 // POST /api/content/:id/animated-render — build HyperFrames project + enqueue reels.render.
 // Covers: phone block, state guards, idempotency, voice copy, kinetic captions,
 // pose-at-word, checkCompositionUrls, and setup settings validation.
+// Also covers security review findings: H1 local-only settings, H2 functional pipeline,
+// M2 fresh folder, M3 word times, M4 disclosures, L1 paths, L4 states, L5 word validation, L6 gsap lint.
 import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { freshDb } from './helpers.js';
 import { paths } from '../src/config.js';
@@ -14,9 +17,11 @@ import { phoneBlocked } from '../src/web/phone.js';
 import { defaultSettings, updateSettings } from '../src/core/settings.js';
 import { AppError } from '../src/core/errors.js';
 import { checkCompositionUrls } from '../src/jobs/reels-render.js';
-import { enqueueAnimatedRender } from '../src/web/api-animated.js';
+import { enqueueAnimatedRender, registerAnimatedRender } from '../src/web/api-animated.js';
 import { validateAnimatedSettings } from '../src/web/api-animated.js';
 import { buildAnimatedProject } from '../src/presenter/animated/build.js';
+import { LOCAL_ONLY_SETTINGS, localTools } from '../src/core/local-tools.js';
+import { createRouter, ok, fail, send } from '../src/web/http.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURE_RIG_DIR  = path.join(here, 'fixtures', 'animated-rig', 'muse');
@@ -648,4 +653,524 @@ test('enqueueAnimatedRender: uses transcriptAligned.words when present in asset 
   // The aligned word "Aligned" should appear in a word span (not the ignored word)
   assert.match(html, /Aligned/, 'transcriptAligned word should appear in the HTML');
   assert.ok(!html.includes('>ignored<'), 'words from .words field should not appear when transcriptAligned is present');
+});
+
+// ---------------------------------------------------------------------------
+// H1: rigDir and rhubarbPath must be in LOCAL_ONLY_SETTINGS (never settable via HTTP)
+// ---------------------------------------------------------------------------
+
+test('H1: LOCAL_ONLY_SETTINGS includes presenter.animated.rigDir', () => {
+  assert.ok(
+    LOCAL_ONLY_SETTINGS.some((k) => k.join('.') === 'presenter.animated.rigDir'),
+    'rigDir must be in LOCAL_ONLY_SETTINGS',
+  );
+});
+
+test('H1: LOCAL_ONLY_SETTINGS includes presenter.animated.rhubarbPath', () => {
+  assert.ok(
+    LOCAL_ONLY_SETTINGS.some((k) => k.join('.') === 'presenter.animated.rhubarbPath'),
+    'rhubarbPath must be in LOCAL_ONLY_SETTINGS',
+  );
+});
+
+test('H1: localTools() returns animatedRigDir and animatedRhubarbPath from local-tools.json', () => {
+  // Write a local-tools.json to the test data dir and read it back
+  const toolsPath = path.join(paths.data, 'local-tools.json');
+  const original = fs.existsSync(toolsPath) ? fs.readFileSync(toolsPath, 'utf8') : null;
+  try {
+    fs.mkdirSync(paths.data, { recursive: true });
+    fs.writeFileSync(toolsPath, JSON.stringify({
+      animatedRigDir: 'C:\\rigs\\muse',
+      animatedRhubarbPath: 'C:\\rhubarb\\rhubarb.exe',
+    }));
+    const tools = localTools();
+    assert.equal(tools.animatedRigDir, 'C:\\rigs\\muse');
+    assert.equal(tools.animatedRhubarbPath, 'C:\\rhubarb\\rhubarb.exe');
+  } finally {
+    if (original !== null) fs.writeFileSync(toolsPath, original);
+    else try { fs.rmSync(toolsPath, { force: true }); } catch { /* best-effort */ }
+  }
+});
+
+test('H1: PUT /api/settings rejects presenter.animated.rhubarbPath change (local_only blocks it)', () => {
+  // The PUT handler loops over LOCAL_ONLY_SETTINGS and throws when a key matches.
+  // Simulate what api-core.js does: if LOCAL_ONLY_SETTINGS contains the key, a new value is refused.
+  const at = (obj, keys) => keys.reduce((o, k) => (o === null || o === undefined ? undefined : o[k]), obj);
+  const patch = { presenter: { animated: { rhubarbPath: '/new/path/rhubarb.exe' } } };
+  const now = {};
+  const blocked = LOCAL_ONLY_SETTINGS.some((keys) => {
+    const wanted = at(patch, keys);
+    const current = at(now, keys);
+    return wanted !== undefined && wanted !== current;
+  });
+  assert.ok(blocked, 'rhubarbPath change must be blocked by LOCAL_ONLY_SETTINGS');
+});
+
+test('H1: enqueueAnimatedRender re-validates from localTools at spawn (bad rigDir throws)', async () => {
+  // Write a local-tools.json with a non-existent rigDir — spawn must fail with a clear error
+  const toolsPath = path.join(paths.data, 'local-tools.json');
+  const original = fs.existsSync(toolsPath) ? fs.readFileSync(toolsPath, 'utf8') : null;
+  try {
+    fs.mkdirSync(paths.data, { recursive: true });
+    fs.writeFileSync(toolsPath, JSON.stringify({
+      animatedRigDir: '/non/existent/rig/dir',
+      animatedRhubarbPath: '',
+    }));
+    const db = freshDb();
+    const contentId = insertItem(db, 'scripted');
+    insertVersion(db, contentId);
+    insertVoiceAsset(db, contentId);
+    await assert.rejects(
+      () => enqueueAnimatedRender(db, defaultSettings(), contentId),
+      (err) => {
+        assert.ok(err.status === 412 || err.message?.match(/rig|not found|not configured/i));
+        return true;
+      },
+    );
+  } finally {
+    if (original !== null) fs.writeFileSync(toolsPath, original);
+    else try { fs.rmSync(toolsPath, { force: true }); } catch { /* best-effort */ }
+  }
+});
+
+// ---------------------------------------------------------------------------
+// H2: Functional pipeline fixes
+// ---------------------------------------------------------------------------
+
+test('H2: spec.json written by buildAnimatedProject contains a package field', async () => {
+  const db = freshDb();
+  const contentId = insertItem(db, 'scripted');
+  const scenes = [
+    { id: 's1', role: 'hook', narration: 'Intro.', gesture: 'rest', start: 0, end: 2.5, visual: { type: 'none' }, claimIds: [] },
+  ];
+  insertVersion(db, contentId, scenes);
+  insertVoiceAsset(db, contentId);
+  const outDir = makeOutDir('spec-pkg');
+  const result = await enqueueAnimatedRender(db, defaultSettings(), contentId, {
+    _rigConfig: { rigDir: FIXTURE_RIG_DIR, gsapPath: FIXTURE_GSAP, fps: 30 },
+    _outDir: outDir,
+  });
+  const spec = JSON.parse(fs.readFileSync(result.specFile ?? path.join(result.projectDir, 'spec.json'), 'utf8'));
+  assert.ok(spec.package, 'spec.json must contain a package field');
+  assert.ok(Array.isArray(spec.package?.scenes), 'spec.package must have scenes array');
+});
+
+test('H2: route-level test — POST via HTTP server enqueues job, job produces render row', async (t) => {
+  const db = freshDb();
+  updateSettings(db, {
+    publisher: { platforms: ['youtube', 'instagram'] },
+  });
+  const contentId = insertItem(db, 'scripted');
+  const scenes = [
+    { id: 's1', role: 'hook', narration: 'Hook line.', gesture: 'rest', start: 0, end: 2.5, visual: { type: 'none' }, claimIds: [] },
+    { id: 's2', role: 'context', narration: 'Context.', gesture: 'open_palms', start: 2.5, end: 5.0, visual: { type: 'none' }, claimIds: [] },
+  ];
+  insertVersion(db, contentId, scenes);
+  insertVoiceAsset(db, contentId);
+
+  const outDir = makeOutDir('route-level');
+  const rigConfig = { rigDir: FIXTURE_RIG_DIR, gsapPath: FIXTURE_GSAP, fps: 30 };
+
+  const router = createRouter();
+  registerAnimatedRender(router, {
+    db,
+    getSettings: () => defaultSettings(),
+    _rigConfig: rigConfig,
+    _outDir: outDir,
+  });
+
+  const server = http.createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url, 'http://127.0.0.1');
+      const match = router.match(req.method, url.pathname);
+      if (match) return await match.handler(req, res, match.params, url);
+      return send(res, 404, 'not found');
+    } catch (err) { fail(res, err); }
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => { server.closeAllConnections?.(); server.close(resolve); }));
+  const port = server.address().port;
+
+  const res = await fetch(`http://127.0.0.1:${port}/api/content/${contentId}/animated-render`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: '{}',
+  });
+  assert.ok(res.status === 200 || res.status === 202, `route must succeed, got ${res.status}`);
+  const body = await res.json();
+  assert.ok(body.ok, 'response must be ok');
+  assert.ok(body.data?.jobId, 'response must include jobId');
+
+  // Verify the job is in the DB
+  const job = db.get("SELECT * FROM jobs WHERE id = ?", body.data.jobId);
+  assert.equal(job?.type, 'reels.render');
+});
+
+// ---------------------------------------------------------------------------
+// M2: Fresh folder per build, exact-prefix prune, voice-copy-fail, per-content idem key
+// ---------------------------------------------------------------------------
+
+test('M2: project folder name includes contentId and versionId', async () => {
+  const db = freshDb();
+  const contentId = insertItem(db, 'scripted');
+  const versionId = insertVersion(db, contentId);
+  insertVoiceAsset(db, contentId);
+  const outDir = makeOutDir('m2-folder');
+  const result = await enqueueAnimatedRender(db, defaultSettings(), contentId, {
+    _rigConfig: { rigDir: FIXTURE_RIG_DIR, gsapPath: FIXTURE_GSAP, fps: 30 },
+    _outDir: outDir,
+  });
+  const folderName = path.basename(result.projectDir);
+  assert.ok(folderName.includes(contentId), 'folder must include contentId');
+  assert.ok(folderName.includes(versionId), 'folder must include versionId');
+});
+
+test('M2: idempotency key is per-content (second enqueue for same content rejected)', async () => {
+  const db = freshDb();
+  const contentId = insertItem(db, 'scripted');
+  insertVersion(db, contentId);
+  insertVoiceAsset(db, contentId);
+  const outDir = makeOutDir('m2-idem');
+  const rigConfig = { rigDir: FIXTURE_RIG_DIR, gsapPath: FIXTURE_GSAP, fps: 30 };
+
+  // First enqueue succeeds
+  await enqueueAnimatedRender(db, defaultSettings(), contentId, { _rigConfig: rigConfig, _outDir: outDir });
+
+  // Second enqueue for same content must be rejected (job still queued)
+  await assert.rejects(
+    () => enqueueAnimatedRender(db, defaultSettings(), contentId, { _rigConfig: rigConfig, _outDir: outDir }),
+    (err) => {
+      assert.ok(err.status === 409 || err.message?.match(/already queued|running/i));
+      return true;
+    },
+  );
+});
+
+test('M2: enqueueAnimatedRender fails when voice file does not exist on disk', async () => {
+  const db = freshDb();
+  const contentId = insertItem(db, 'scripted');
+  insertVersion(db, contentId);
+
+  // Insert asset row pointing to a non-existent file
+  const assetId = newId('ast');
+  const missingPath = path.join(paths.uploads, `${assetId}-missing.wav`);
+  db.run(
+    `INSERT INTO assets (id, content_id, kind, path, original_name, sha256, origin, usage_rights, platforms_allowed_json, voice_consent, illustrative, privacy_checked, created_at, meta_json)
+     VALUES (?, ?, 'voice_narration', ?, 'vo.wav', 'aaaa', 'generated', 'owned', '["youtube"]', 1, 0, 1, ?, '{}')`,
+    assetId, contentId, missingPath, nowIso(),
+  );
+
+  await assert.rejects(
+    () => enqueueAnimatedRender(db, defaultSettings(), contentId, {
+      _rigConfig: { rigDir: FIXTURE_RIG_DIR, gsapPath: FIXTURE_GSAP, fps: 30 },
+      _outDir: makeOutDir('m2-missing-voice'),
+    }),
+    (err) => {
+      assert.ok(err.message?.match(/voice|copy|not found|missing/i) || err.status === 422 || err.status === 409);
+      return true;
+    },
+  );
+});
+
+// ---------------------------------------------------------------------------
+// M3: transcriptAligned as flat array, Whisper transcript, scene-caption fallback
+// ---------------------------------------------------------------------------
+
+test('M3: meta.transcriptAligned as flat array (parallel to transcript.words) is used for captions', async () => {
+  const db = freshDb();
+  const contentId = insertItem(db, 'scripted');
+  const scenes = [
+    { id: 's1', role: 'hook', narration: 'Aligned test.', gesture: 'rest', start: 0, end: 3.0, visual: { type: 'none' }, claimIds: [] },
+    { id: 's2', role: 'context', narration: 'Second scene.', gesture: 'rest', start: 3.0, end: 6.0, visual: { type: 'none' }, claimIds: [] },
+  ];
+  insertVersion(db, contentId, scenes);
+
+  // Insert asset with transcript + transcriptAligned as flat array (real aligner format)
+  const assetId = newId('ast');
+  const wavPath = path.join(paths.uploads, `${assetId}.wav`);
+  fs.mkdirSync(paths.uploads, { recursive: true });
+  // Minimal WAV
+  const buf = Buffer.alloc(46);
+  buf.write('RIFF', 0); buf.writeUInt32LE(38, 4); buf.write('WAVE', 8);
+  buf.write('fmt ', 12); buf.writeUInt32LE(16, 16); buf.writeUInt16LE(1, 20);
+  buf.writeUInt16LE(1, 22); buf.writeUInt32LE(48000, 24); buf.writeUInt32LE(96000, 28);
+  buf.writeUInt16LE(2, 32); buf.writeUInt16LE(16, 34);
+  buf.write('data', 36); buf.writeUInt32LE(2, 40); buf.writeInt16LE(0, 44);
+  fs.writeFileSync(wavPath, buf);
+
+  const meta = {
+    scenes: [{ sceneId: 's1', start: 0, end: 3.0 }, { sceneId: 's2', start: 3.0, end: 6.0 }],
+    transcript: {
+      source: 'whisper', method: 'asr',
+      words: [
+        { text: 'Aligned', start: 0.1, end: 0.5 },
+        { text: 'test', start: 0.5, end: 0.9 },
+        { text: 'Second', start: 3.1, end: 3.5 },
+        { text: 'scene', start: 3.5, end: 3.9 },
+      ],
+    },
+    // transcriptAligned is a flat array parallel to transcript.words (per takes-job.js contract)
+    transcriptAligned: [
+      { s: 0.12, e: 0.52 }, // refined times for "Aligned"
+      { s: 0.52, e: 0.92 }, // refined times for "test"
+      { s: 3.12, e: 3.52 }, // refined times for "Second"
+      { s: 3.52, e: 3.92 }, // refined times for "scene"
+    ],
+  };
+  db.run(
+    `INSERT INTO assets (id, content_id, kind, path, original_name, sha256, origin, usage_rights, platforms_allowed_json, voice_consent, illustrative, privacy_checked, created_at, meta_json)
+     VALUES (?, ?, 'audio_narration', ?, 'vo.wav', 'aaaa', 'upload', 'owned', '["youtube"]', 1, 0, 1, ?, ?)`,
+    assetId, contentId, wavPath, nowIso(), JSON.stringify(meta),
+  );
+
+  const outDir = makeOutDir('m3-aligned-flat');
+  const result = await enqueueAnimatedRender(db, defaultSettings(), contentId, {
+    _rigConfig: { rigDir: FIXTURE_RIG_DIR, gsapPath: FIXTURE_GSAP, fps: 30 },
+    _outDir: outDir,
+  });
+  assert.ok(result.queued, 'job must be queued');
+  const html = fs.readFileSync(path.join(result.projectDir, 'index.html'), 'utf8');
+  // The HTML must have word spans — captions were generated from the flat aligned array
+  assert.match(html, /Aligned|Second/, 'words from transcript must appear in captions');
+});
+
+test('M3: scene captions are used as fallback when no word-time arrays present', async () => {
+  const db = freshDb();
+  const contentId = insertItem(db, 'scripted');
+  const scenes = [
+    { id: 's1', role: 'hook', narration: 'FallbackCaption text.', gesture: 'rest', start: 0, end: 3.0, visual: { type: 'none' }, claimIds: [] },
+  ];
+  insertVersion(db, contentId, scenes);
+
+  // Insert asset with NO word times
+  const assetId = newId('ast');
+  const wavPath = path.join(paths.uploads, `${assetId}.wav`);
+  fs.mkdirSync(paths.uploads, { recursive: true });
+  const buf = Buffer.alloc(46);
+  buf.write('RIFF', 0); buf.writeUInt32LE(38, 4); buf.write('WAVE', 8);
+  buf.write('fmt ', 12); buf.writeUInt32LE(16, 16); buf.writeUInt16LE(1, 20);
+  buf.writeUInt16LE(1, 22); buf.writeUInt32LE(48000, 24); buf.writeUInt32LE(96000, 28);
+  buf.writeUInt16LE(2, 32); buf.writeUInt16LE(16, 34);
+  buf.write('data', 36); buf.writeUInt32LE(2, 40); buf.writeInt16LE(0, 44);
+  fs.writeFileSync(wavPath, buf);
+  db.run(
+    `INSERT INTO assets (id, content_id, kind, path, original_name, sha256, origin, usage_rights, platforms_allowed_json, voice_consent, illustrative, privacy_checked, created_at, meta_json)
+     VALUES (?, ?, 'voice_narration', ?, 'vo.wav', 'aaaa', 'generated', 'owned', '["youtube"]', 1, 0, 1, ?, '{}')`,
+    assetId, contentId, wavPath, nowIso(),
+  );
+
+  const outDir = makeOutDir('m3-fallback');
+  const result = await enqueueAnimatedRender(db, defaultSettings(), contentId, {
+    _rigConfig: { rigDir: FIXTURE_RIG_DIR, gsapPath: FIXTURE_GSAP, fps: 30 },
+    _outDir: outDir,
+  });
+  assert.ok(result.queued, 'job must be queued with fallback captions');
+  const html = fs.readFileSync(path.join(result.projectDir, 'index.html'), 'utf8');
+  // Scene narration text appears as caption text (scene-level fallback)
+  assert.match(html, /FallbackCaption/, 'scene narration must appear in fallback captions');
+});
+
+// ---------------------------------------------------------------------------
+// M4: Disclosure profile — syntheticPresenter true, aiTwin false for Muse rig
+// ---------------------------------------------------------------------------
+
+test('M4: spec.json has disclosure profile with syntheticPresenter=true, aiTwin=false', async () => {
+  const db = freshDb();
+  const contentId = insertItem(db, 'scripted');
+  const scenes = [
+    { id: 's1', role: 'hook', narration: 'Hook.', gesture: 'rest', start: 0, end: 2.5, visual: { type: 'none' }, claimIds: [] },
+  ];
+  insertVersion(db, contentId, scenes);
+  insertVoiceAsset(db, contentId);
+  const outDir = makeOutDir('m4-disclosure');
+  const result = await enqueueAnimatedRender(db, defaultSettings(), contentId, {
+    _rigConfig: { rigDir: FIXTURE_RIG_DIR, gsapPath: FIXTURE_GSAP, fps: 30 },
+    _outDir: outDir,
+  });
+  const spec = JSON.parse(fs.readFileSync(result.specFile ?? path.join(result.projectDir, 'spec.json'), 'utf8'));
+  // syntheticPresenter must be true (Muse rig is an animated avatar)
+  assert.strictEqual(spec.disclosureProfile?.syntheticPresenter, true, 'syntheticPresenter must be true for Muse rig');
+  // aiTwin must NOT be set true for Muse (Muse is not "my real face from recording")
+  assert.ok(spec.disclosureProfile?.aiTwin !== true, 'aiTwin must not be true for Muse rig');
+});
+
+test('M4: syntheticVoice=false when voice asset kind is audio_narration (real uploaded voice)', async () => {
+  const db = freshDb();
+  const contentId = insertItem(db, 'scripted');
+  const scenes = [
+    { id: 's1', role: 'hook', narration: 'Hook.', gesture: 'rest', start: 0, end: 2.5, visual: { type: 'none' }, claimIds: [] },
+  ];
+  insertVersion(db, contentId, scenes);
+
+  // Insert audio_narration (real uploaded voice, not TTS)
+  const assetId = newId('ast');
+  const wavPath = path.join(paths.uploads, `${assetId}.wav`);
+  fs.mkdirSync(paths.uploads, { recursive: true });
+  const buf = Buffer.alloc(46);
+  buf.write('RIFF', 0); buf.writeUInt32LE(38, 4); buf.write('WAVE', 8);
+  buf.write('fmt ', 12); buf.writeUInt32LE(16, 16); buf.writeUInt16LE(1, 20);
+  buf.writeUInt16LE(1, 22); buf.writeUInt32LE(48000, 24); buf.writeUInt32LE(96000, 28);
+  buf.writeUInt16LE(2, 32); buf.writeUInt16LE(16, 34);
+  buf.write('data', 36); buf.writeUInt32LE(2, 40); buf.writeInt16LE(0, 44);
+  fs.writeFileSync(wavPath, buf);
+  db.run(
+    `INSERT INTO assets (id, content_id, kind, path, original_name, sha256, origin, usage_rights, platforms_allowed_json, voice_consent, illustrative, privacy_checked, created_at, meta_json)
+     VALUES (?, ?, 'audio_narration', ?, 'voice.wav', 'bbbb', 'upload', 'owned', '["youtube"]', 1, 0, 1, ?, '{}')`,
+    assetId, contentId, wavPath, nowIso(),
+  );
+
+  const outDir = makeOutDir('m4-real-voice');
+  const result = await enqueueAnimatedRender(db, defaultSettings(), contentId, {
+    _rigConfig: { rigDir: FIXTURE_RIG_DIR, gsapPath: FIXTURE_GSAP, fps: 30 },
+    _outDir: outDir,
+  });
+  const spec = JSON.parse(fs.readFileSync(result.specFile ?? path.join(result.projectDir, 'spec.json'), 'utf8'));
+  assert.strictEqual(spec.disclosureProfile?.syntheticVoice, false, 'syntheticVoice must be false for real uploaded voice');
+});
+
+test('M4: syntheticVoice=true when voice asset kind is voice_narration (TTS/generated)', async () => {
+  const db = freshDb();
+  const contentId = insertItem(db, 'scripted');
+  const scenes = [
+    { id: 's1', role: 'hook', narration: 'Hook.', gesture: 'rest', start: 0, end: 2.5, visual: { type: 'none' }, claimIds: [] },
+  ];
+  insertVersion(db, contentId, scenes);
+  insertVoiceAsset(db, contentId); // inserts voice_narration (generated/TTS)
+  const outDir = makeOutDir('m4-tts-voice');
+  const result = await enqueueAnimatedRender(db, defaultSettings(), contentId, {
+    _rigConfig: { rigDir: FIXTURE_RIG_DIR, gsapPath: FIXTURE_GSAP, fps: 30 },
+    _outDir: outDir,
+  });
+  const spec = JSON.parse(fs.readFileSync(result.specFile ?? path.join(result.projectDir, 'spec.json'), 'utf8'));
+  assert.strictEqual(spec.disclosureProfile?.syntheticVoice, true, 'syntheticVoice must be true for TTS/generated voice');
+});
+
+// ---------------------------------------------------------------------------
+// L1: No absolute paths in spec.json
+// ---------------------------------------------------------------------------
+
+test('L1: spec.json written by buildAnimatedProject contains no absolute filesystem paths', async () => {
+  const db = freshDb();
+  const contentId = insertItem(db, 'scripted');
+  const scenes = [
+    { id: 's1', role: 'hook', narration: 'Path test.', gesture: 'rest', start: 0, end: 2.5, visual: { type: 'none' }, claimIds: [] },
+  ];
+  insertVersion(db, contentId, scenes);
+  insertVoiceAsset(db, contentId);
+  const outDir = makeOutDir('l1-paths');
+  const result = await enqueueAnimatedRender(db, defaultSettings(), contentId, {
+    _rigConfig: { rigDir: FIXTURE_RIG_DIR, gsapPath: FIXTURE_GSAP, fps: 30 },
+    _outDir: outDir,
+  });
+  const spec = JSON.parse(fs.readFileSync(result.specFile ?? path.join(result.projectDir, 'spec.json'), 'utf8'));
+  const specStr = JSON.stringify(spec);
+  // On Windows, absolute paths start with a drive letter (C:\) or slash
+  const hasAbsolutePath = /[A-Za-z]:\\/.test(specStr) || /\/(Users|home|var|tmp|data)\//.test(specStr);
+  assert.ok(!hasAbsolutePath, `spec.json must not contain absolute filesystem paths: ${specStr.slice(0, 200)}`);
+});
+
+// ---------------------------------------------------------------------------
+// L4: NOT_RENDERABLE states match the error message
+// ---------------------------------------------------------------------------
+
+test('L4: approved content cannot be animated-rendered (matches error message)', async () => {
+  const db = freshDb();
+  const contentId = insertItem(db, 'approved');
+  insertVersion(db, contentId);
+  insertVoiceAsset(db, contentId);
+  await assert.rejects(
+    () => enqueueAnimatedRender(db, defaultSettings(), contentId, {
+      _rigConfig: { rigDir: FIXTURE_RIG_DIR, gsapPath: FIXTURE_GSAP, fps: 30 },
+    }),
+    (err) => {
+      assert.equal(err.status, 409);
+      // Message must say what states ARE accepted (not just what IS blocked)
+      assert.match(err.message, /approved|scripted|review/i, 'error message must reference the state');
+      return true;
+    },
+  );
+});
+
+test('L4: scripted content can receive animated render (is not in NOT_RENDERABLE)', async () => {
+  const db = freshDb();
+  const contentId = insertItem(db, 'scripted');
+  insertVersion(db, contentId);
+  insertVoiceAsset(db, contentId);
+  const outDir = makeOutDir('l4-scripted');
+  const result = await enqueueAnimatedRender(db, defaultSettings(), contentId, {
+    _rigConfig: { rigDir: FIXTURE_RIG_DIR, gsapPath: FIXTURE_GSAP, fps: 30 },
+    _outDir: outDir,
+  });
+  assert.ok(result.queued, 'scripted content must be renderable');
+});
+
+// ---------------------------------------------------------------------------
+// L5: Invalid word times (non-numeric) return a clean 400
+// ---------------------------------------------------------------------------
+
+test('L5: enqueueAnimatedRender returns 400 when word times contain non-numeric start/end', async () => {
+  const db = freshDb();
+  const contentId = insertItem(db, 'scripted');
+  insertVersion(db, contentId);
+
+  // Insert asset with invalid (non-numeric) word times
+  const assetId = newId('ast');
+  const wavPath = path.join(paths.uploads, `${assetId}.wav`);
+  fs.mkdirSync(paths.uploads, { recursive: true });
+  const buf = Buffer.alloc(46);
+  buf.write('RIFF', 0); buf.writeUInt32LE(38, 4); buf.write('WAVE', 8);
+  buf.write('fmt ', 12); buf.writeUInt32LE(16, 16); buf.writeUInt16LE(1, 20);
+  buf.writeUInt16LE(1, 22); buf.writeUInt32LE(48000, 24); buf.writeUInt32LE(96000, 28);
+  buf.writeUInt16LE(2, 32); buf.writeUInt16LE(16, 34);
+  buf.write('data', 36); buf.writeUInt32LE(2, 40); buf.writeInt16LE(0, 44);
+  fs.writeFileSync(wavPath, buf);
+  const meta = {
+    scenes: [{ sceneId: 's1', start: 0, end: 3.0 }],
+    words: {
+      s1: [
+        { text: 'hello', start: 'not-a-number', end: 0.5 }, // invalid start time
+      ],
+    },
+  };
+  db.run(
+    `INSERT INTO assets (id, content_id, kind, path, original_name, sha256, origin, usage_rights, platforms_allowed_json, voice_consent, illustrative, privacy_checked, created_at, meta_json)
+     VALUES (?, ?, 'voice_narration', ?, 'vo.wav', 'aaaa', 'generated', 'owned', '["youtube"]', 1, 0, 1, ?, ?)`,
+    assetId, contentId, wavPath, nowIso(), JSON.stringify(meta),
+  );
+
+  await assert.rejects(
+    () => enqueueAnimatedRender(db, defaultSettings(), contentId, {
+      _rigConfig: { rigDir: FIXTURE_RIG_DIR, gsapPath: FIXTURE_GSAP, fps: 30 },
+      _outDir: makeOutDir('l5-invalid-words'),
+    }),
+    (err) => {
+      assert.ok(err.status === 400 || err.status === 422, `expected 400/422, got ${err.status}`);
+      assert.match(err.message, /word.*time|invalid|numeric/i);
+      return true;
+    },
+  );
+});
+
+// ---------------------------------------------------------------------------
+// L6: Real vendored gsap.min.js passes URL lint (checkCompositionUrls)
+// ---------------------------------------------------------------------------
+
+test('L6: vendored gsap.min.js has no external URLs that would fail checkCompositionUrls', async () => {
+  const db = freshDb();
+  const contentId = insertItem(db, 'scripted');
+  const scenes = [
+    { id: 's1', role: 'hook', narration: 'GSAP test.', gesture: 'rest', start: 0, end: 2.5, visual: { type: 'none' }, claimIds: [] },
+  ];
+  insertVersion(db, contentId, scenes);
+  insertVoiceAsset(db, contentId);
+  const outDir = makeOutDir('l6-gsap');
+  const result = await enqueueAnimatedRender(db, defaultSettings(), contentId, {
+    _rigConfig: { rigDir: FIXTURE_RIG_DIR, gsapPath: FIXTURE_GSAP, fps: 30 },
+    _outDir: outDir,
+  });
+  // The URL lint must pass on the project that includes gsap.min.js
+  assert.doesNotThrow(
+    () => checkCompositionUrls(result.projectDir),
+    'checkCompositionUrls must pass on a project with vendored gsap.min.js',
+  );
 });

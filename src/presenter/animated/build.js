@@ -3,10 +3,11 @@
 // generator that takes pre-computed inputs and writes a self-contained HyperFrames project.
 //
 // Does NOT import from feat/reels-runner.
-// TODO: wire result into reels.render job (src/jobs/reels-render.js) once that branch merges.
 //
 // Usage:
-//   buildAnimatedProject({ db, contentId, scenes, voiceFile, mouthCues, rigConfig, duration, blinks, outDir })
+//   buildAnimatedProject({ db, contentId, versionId, ts, scenes, voiceFile, mouthCues,
+//                          rigConfig, duration, blinks, outDir, wordTimes, poseTriggers,
+//                          cards, package, disclosureProfile })
 //   → { projectDir, voiceFile: copiedWavPath|null, specFile }
 //
 // selectPose is exported for unit tests.
@@ -15,6 +16,12 @@ import path from 'node:path';
 import { paths } from '../../config.js';
 import { AppError } from '../../core/errors.js';
 import { isUncPath } from '../path-validate.js';
+
+// M1: moveId allowlist — only lower-case letters, digits and hyphens, max 40 chars.
+const MOVE_ID_RE = /^[a-z0-9-]{1,40}$/;
+
+// M1: sceneId allowlist — matches the package schema's scene id pattern.
+const SCENE_ID_RE = /^[a-z0-9-]{1,12}$/;
 
 // Mouth shape index (muse-rig.js SHAPES = ['X','A','B','C','D','E','F','G','H'])
 const SHAPE_INDEX = { X: 0, A: 1, B: 2, C: 3, D: 4, E: 5, F: 6, G: 7, H: 8 };
@@ -66,10 +73,27 @@ function seededBlinks(duration) {
 }
 
 // ---------------------------------------------------------------------------
-// HTML escaping (immutable, no side effects)
+// HTML and JSON-in-script escaping (immutable, no side effects)
 // ---------------------------------------------------------------------------
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+/**
+ * M1: Serialize a value to a JSON string safe to embed in a <script> block.
+ * Escapes:
+ *   < (prevents </script> injection)
+ *   U+2028 LINE SEPARATOR (breaks JS string literals)
+ *   U+2029 PARAGRAPH SEPARATOR (breaks JS string literals)
+ *
+ * @param {unknown} value
+ * @returns {string}
+ */
+function safeJson(value) {
+  return JSON.stringify(value)
+    .replace(/</g, '\\u003c')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}
 
 // ---------------------------------------------------------------------------
 // Word-level caption chunking — used when wordTimes is provided (P5)
@@ -135,9 +159,10 @@ function buildWordChunks(wordTimes, duration) {
  *   Each entry: { sceneId, moveId, params, start, end }.
  *   When non-null and non-empty, generates card hosts + `<script type="module">` driver.
  */
-function generateHtml({ museRig, rigJs, duration, fps, poses, mouthIndices, blinks, scenes, wordTimes, cards }) {
+function generateHtml({ museRig, rigJs, duration, fps, poses, mouthIndices, blinks, scenes, wordTimes, cards, voFileName = 'vo.wav' }) {
   const DURATION = Number(duration.toFixed(2));
-  const data = JSON.stringify({ fps, poses, mouth: mouthIndices, blinks, rig: museRig, base: 'assets/muse/' });
+  // M1: Use safeJson for all JSON-in-script blocks to prevent </script> injection and U+2028/2029 issues.
+  const data = safeJson({ fps, poses, mouth: mouthIndices, blinks, rig: museRig, base: 'assets/muse/' });
 
   // Muse position from rig canvas metadata
   const left = 540 - Math.round((800 - museRig.canvas.master_origin[0]) * museRig.canvas.scale);
@@ -161,7 +186,7 @@ function generateHtml({ museRig, rigJs, duration, fps, poses, mouthIndices, blin
     capsBodyHtml = `<div id="caps" class="clip" data-start="0" data-duration="${DURATION}" data-track-index="4" data-layout-allow-overlap>${chunkHtml}</div>`;
 
     captionsInitJs = `
-  const CHUNKS = ${JSON.stringify(chunks)};
+  const CHUNKS = ${safeJson(chunks)};
   const chunkEls = CHUNKS.map(function(_, i) { return document.getElementById('ch' + i); });
   function captions(t) {
     CHUNKS.forEach(function(c, i) {
@@ -196,9 +221,9 @@ function generateHtml({ museRig, rigJs, duration, fps, poses, mouthIndices, blin
     capsBodyHtml = `<div id="caps" class="clip" data-start="0" data-duration="${DURATION}" data-track-index="4" data-layout-allow-overlap>${captionHtml}</div>`;
 
     captionsInitJs = `
-  const capEls = ${JSON.stringify(captionChunks.map((c, i) => i))}.map(function(i) { return document.getElementById('cap' + i); });
+  const capEls = ${safeJson(captionChunks.map((_, i) => i))}.map(function(i) { return document.getElementById('cap' + i); });
   function captions(t) {
-    ${JSON.stringify(captionChunks)}.forEach(function(c, i) {
+    ${safeJson(captionChunks)}.forEach(function(c, i) {
       capEls[i].style.display = (t >= c.start && t < c.end) ? 'block' : 'none';
     });
   }`;
@@ -242,22 +267,28 @@ function generateHtml({ museRig, rigJs, duration, fps, poses, mouthIndices, blin
       return `"${id}":${varName}`;
     }).join(',');
 
-    const cardsJson = JSON.stringify(cards.map((c) => ({
+    // M1: Use safeJson for CARDS_DATA (may contain user-controlled params)
+    const cardsJson = safeJson(cards.map((c) => ({
       sceneId: c.sceneId,
       moveId: c.moveId,
       params: c.params,
       start: c.start,
       end: c.end,
     })));
+    // M1: Use safeJson for move ID keys in CARD_MOVES object (moveId is already allowlisted)
+    const cardMovesEntriesSafe = uniqueMoveIds.map((id) => {
+      const varName = `move_${id.replace(/[^A-Za-z0-9]/g, '_')}`;
+      return `${safeJson(id)}:${varName}`;
+    }).join(',');
 
     cardDriverScript = `
 <script type="module">
 ${importLines}
-var CARD_MOVES = {${cardMovesEntries}};
+var CARD_MOVES = {${cardMovesEntriesSafe}};
 var CARDS_DATA = ${cardsJson};
 var _cardEls = {};
 CARDS_DATA.forEach(function(c) { _cardEls[c.sceneId] = document.getElementById('card_' + c.sceneId); });
-var CARD_STYLE = {"primary":"#1C36D6","ink":"#161616","paper":"#F2EFE8"};
+var CARD_STYLE = ${safeJson({ primary: '#1C36D6', ink: '#161616', paper: '#F2EFE8' })};
 window._updateCards = function(t) {
   CARDS_DATA.forEach(function(c) {
     var el = _cardEls[c.sceneId];
@@ -298,7 +329,7 @@ window._updateCards = function(t) {
 <div id="ai-close" class="ailabel clip" data-start="${Math.max(0, DURATION - 3).toFixed(2)}" data-duration="3" data-track-index="10">AI VOICE · AI ANIMATION</div>
 ${capsBodyHtml}${cardHostsHtml ? `\n${cardHostsHtml}` : ''}
 <div id="presenter-host" class="clip" data-start="0" data-duration="${DURATION}" data-track-index="5"><div id="muse"></div></div>
-<audio id="vo" class="clip" src="assets/vo.wav" data-start="0" data-duration="${DURATION}" data-track-index="20"></audio>
+<audio id="vo" class="clip" src="assets/${voFileName}" data-start="0" data-duration="${DURATION}" data-track-index="20"></audio>
 </div>
 <script>${updateCardsDecl}
   const DATA = ${data};
@@ -349,6 +380,8 @@ ${capsBodyHtml}${cardHostsHtml ? `\n${cardHostsHtml}` : ''}
 export async function buildAnimatedProject({
   db: _db,
   contentId,
+  versionId = null,   // M2: fresh folder naming includes versionId
+  ts = null,          // M2: fresh folder naming includes timestamp
   scenes,
   voiceFile,
   mouthCues,
@@ -359,6 +392,8 @@ export async function buildAnimatedProject({
   wordTimes = null,
   poseTriggers = null,
   cards = null,
+  package: pkg = null,           // H2: written to spec.json so reels-render can validate the package
+  disclosureProfile = null,      // M4: written to spec.json for reels-render
 }) {
   // Validate contentId at entry — must be URL-safe and bounded
   if (!/^[A-Za-z0-9_-]{1,80}$/.test(String(contentId ?? ''))) {
@@ -369,13 +404,33 @@ export async function buildAnimatedProject({
     );
   }
 
+  // M1: Validate card fields before any I/O
+  if (Array.isArray(cards) && cards.length > 0) {
+    for (const card of cards) {
+      if (!MOVE_ID_RE.test(String(card.moveId ?? ''))) {
+        throw new AppError(
+          'animated_presenter_config',
+          `Invalid moveId '${String(card.moveId).slice(0, 40)}' — must match /^[a-z0-9-]{1,40}$/`,
+          { status: 422 },
+        );
+      }
+      if (!SCENE_ID_RE.test(String(card.sceneId ?? ''))) {
+        throw new AppError(
+          'animated_presenter_config',
+          `Invalid sceneId '${String(card.sceneId).slice(0, 40)}' — must match /^[a-z0-9-]{1,12}$/`,
+          { status: 422 },
+        );
+      }
+    }
+  }
+
   const { rigDir, gsapPath, fps = 30 } = rigConfig;
 
   // Validate rig configuration
   const rigJsonPath = assertRigConfig({ rigDir, gsapPath });
   const rigJsPath = path.join(path.dirname(rigDir), 'muse-rig.js');
   if (!fs.existsSync(rigJsPath)) {
-    throw new AppError('animated_presenter_config', `muse-rig.js not found at ${rigJsPath}`, { status: 412 });
+    throw new AppError('animated_presenter_config', `muse-rig.js not found at ${path.basename(rigJsPath)}`, { status: 412 });
   }
 
   const museRig = JSON.parse(fs.readFileSync(rigJsonPath, 'utf8'));
@@ -422,10 +477,14 @@ export async function buildAnimatedProject({
   // Convert shape strings to rig SHAPES indices
   const mouthIndices = mouthCues.map((s) => SHAPE_INDEX[s] ?? 0);
 
-  // Prepare output directory
+  // M2: Fresh folder per build — <contentId>-<versionId>-<ts> so each invocation
+  // lands in a unique directory and old builds can be pruned with an exact prefix match.
+  const folderName = (versionId && ts)
+    ? `${contentId}-${versionId}-${ts}`
+    : `${contentId}-animated`;
   const projectDir = outDir
-    ? path.join(outDir, `proj-${contentId}`)
-    : path.join(paths.tmp, 'projects', `${contentId}-animated`);
+    ? path.join(outDir, folderName)
+    : path.join(paths.tmp, 'projects', folderName);
   fs.mkdirSync(path.join(projectDir, 'assets', 'vendor'), { recursive: true });
   fs.mkdirSync(path.join(projectDir, 'assets', 'muse'), { recursive: true });
 
@@ -438,11 +497,14 @@ export async function buildAnimatedProject({
     }
   }
 
-  // Copy voice WAV if provided
-  let copiedWavPath = null;
+  // Copy voice file if provided — M3: keep real extension (not hardcoded .wav)
+  let copiedVoicePath = null;
+  let voFileName = 'vo.wav'; // default for HTML audio element src
   if (voiceFile && fs.existsSync(voiceFile)) {
-    copiedWavPath = path.join(projectDir, 'assets', 'vo.wav');
-    fs.copyFileSync(voiceFile, copiedWavPath);
+    const voExt = path.extname(voiceFile) || '.wav';
+    voFileName = `vo${voExt}`;
+    copiedVoicePath = path.join(projectDir, 'assets', voFileName);
+    fs.copyFileSync(voiceFile, copiedVoicePath);
   }
 
   // Copy move lib files and build resolved card data for HTML generation
@@ -476,6 +538,7 @@ export async function buildAnimatedProject({
     scenes,
     wordTimes,
     cards: resolvedCards,
+    voFileName,
   });
   fs.writeFileSync(path.join(projectDir, 'index.html'), html);
 
@@ -504,9 +567,12 @@ export async function buildAnimatedProject({
     }, null, 2));
   }
 
-  // Write spec.json (for P3's reels.render job — TODO: wire into reels.render)
+  // Write spec.json (for reels.render job).
+  // L1: no absolute filesystem paths (rigDir is removed).
+  // H2: package is included so reels-render can validate the content package.
+  // M4: disclosureProfile is included so reels-render applies correct disclosures.
   const specFile = path.join(projectDir, 'spec.json');
-  fs.writeFileSync(specFile, JSON.stringify({
+  const specObj = {
     contentId,
     duration: Number(duration.toFixed(2)),
     fps,
@@ -514,8 +580,10 @@ export async function buildAnimatedProject({
     blinks,
     mouthFrames: mouthIndices.length,
     sceneCount: scenes.length,
-    rigDir,
-  }, null, 2));
+  };
+  if (pkg != null) specObj.package = pkg;
+  if (disclosureProfile != null) specObj.disclosureProfile = disclosureProfile;
+  fs.writeFileSync(specFile, JSON.stringify(specObj, null, 2));
 
-  return { projectDir, voiceFile: copiedWavPath, specFile };
+  return { projectDir, voiceFile: copiedVoicePath, specFile };
 }

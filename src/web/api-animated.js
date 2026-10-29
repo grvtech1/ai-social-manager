@@ -1,14 +1,15 @@
 // POST /api/content/:id/animated-render (P5, 29 Oct 2026)
 //   Build a HyperFrames animated presenter project for this content item and enqueue
-//   a reels.render job. Laptop-only (phone.js PHONE_BLOCKED). Idempotent per content+version.
+//   a reels.render job. Laptop-only (phone.js PHONE_BLOCKED). Idempotent per content.
 //   Never publishes; item lands in 'rendered' after the job succeeds.
 //
-// GET /api/settings → PUT /api/settings: validated rigDir + rhubarbPath fields (validateAnimatedSettings).
+// rigDir and rhubarbPath are LOCAL_ONLY_SETTINGS (src/core/local-tools.js):
+//   set them in data/local-tools.json (animatedRigDir, animatedRhubarbPath), never over HTTP.
 import fs from 'node:fs';
 import path from 'node:path';
 import { paths } from '../config.js';
-import { AppError, conflict, notFound } from '../core/errors.js';
-import { parseJson } from '../core/util.js';
+import { AppError, conflict, notFound, invalid } from '../core/errors.js';
+import { parseJson, nowIso } from '../core/util.js';
 import { getItem, currentVersion } from '../content/store.js';
 import { enqueue } from '../jobs/queue.js';
 import { getMouthCues } from '../presenter/lipsync.js';
@@ -16,17 +17,29 @@ import { buildAnimatedProject } from '../presenter/animated/build.js';
 import { validateReelsPaths } from '../web/reels-paths.js';
 import { isUncPath, validatePresenterFilePath } from '../presenter/path-validate.js';
 import { insideDir } from '../core/safe-paths.js';
+import { localTools } from '../core/local-tools.js';
 import { ok } from './http.js';
 
-// States that cannot receive a new animated render (mid-publish or already approved).
-const NOT_RENDERABLE = new Set(['approved', 'scheduled', 'published', 'uploading', 'cancelled']);
+// States that CAN receive a new animated render.
+// Only scripted and review_required content — mid-publish or published states are blocked.
+const RENDERABLE_STATES = new Set(['scripted', 'review_required']);
+
+/**
+ * The animated projects root — a sub-folder of paths.tmp dedicated to animated presenter
+ * projects. Both validateReelsPaths and the enqueue function use this exact path so there
+ * is only one root, eliminating the H2 root mismatch.
+ */
+export function animatedProjectsRoot() {
+  return path.join(paths.tmp, 'animated-projects');
+}
 
 // ---------------------------------------------------------------------------
 // validateAnimatedSettings — called from PUT /api/settings before saving
 // ---------------------------------------------------------------------------
 
 /**
- * Validate the animated presenter path fields before they are stored.
+ * Validate the animated presenter path fields read from data/local-tools.json.
+ * Called at spawn time (not over HTTP — rigDir/rhubarbPath are LOCAL_ONLY_SETTINGS).
  * Both empty = feature off = valid.
  * Throws AppError (status 412) on any invalid path.
  *
@@ -54,14 +67,14 @@ export function validateAnimatedSettings({ rigDir, rhubarbPath }) {
     if (!fs.existsSync(rigDir)) {
       throw new AppError(
         'animated_presenter_config',
-        `rigDir not found: ${rigDir}`,
+        `rigDir not found: ${path.basename(rigDir)}`,
         { status: 412 },
       );
     }
     if (!fs.statSync(rigDir).isDirectory()) {
       throw new AppError(
         'animated_presenter_config',
-        `rigDir is not a directory: ${rigDir}`,
+        `rigDir is not a directory: ${path.basename(rigDir)}`,
         { status: 412 },
       );
     }
@@ -78,23 +91,26 @@ export function validateAnimatedSettings({ rigDir, rhubarbPath }) {
 // ---------------------------------------------------------------------------
 
 /**
- * Remove old animated project directories for contentId (canonical location only).
- * Best-effort: errors are silently swallowed.
+ * Remove old animated project directories for contentId under the animated-projects root.
+ * Uses an exact prefix match `${contentId}-` (with trailing separator) to avoid matching
+ * other content IDs that share a prefix. Best-effort: errors are silently swallowed.
  *
  * @param {string} contentId
  * @param {string} currentProjectDir  The directory just built (always kept)
  * @param {number} keep               How many total to keep (default 2)
  */
 function pruneAnimatedProjects(contentId, currentProjectDir, keep = 2) {
-  const projectsDir = path.join(paths.tmp, 'projects');
+  const projectsDir = animatedProjectsRoot();
   if (!fs.existsSync(projectsDir)) return;
+  // Exact prefix: contentId + hyphen separator (prevents cnt_abc matching cnt_abcde).
+  const prefix = `${contentId}-`;
   let entries;
   try {
     entries = fs.readdirSync(projectsDir)
       .map((name) => path.join(projectsDir, name))
       .filter((p) => {
         const base = path.basename(p);
-        return (base.startsWith(`${contentId}-animated`) || base.startsWith(`proj-${contentId}`))
+        return base.startsWith(prefix)
           && p !== currentProjectDir
           && fs.existsSync(p);
       })
@@ -114,15 +130,18 @@ function pruneAnimatedProjects(contentId, currentProjectDir, keep = 2) {
 // ---------------------------------------------------------------------------
 
 /**
- * Build a rigConfig object from stored presenter.animated settings.
- * Returns null when rigDir is not configured.
+ * Build a rigConfig object from data/local-tools.json (H1: not from HTTP-settable settings).
+ * Validates the paths at spawn time before returning.
+ * Returns null when animatedRigDir is not configured in local-tools.json.
  */
-function buildRigConfig(settings) {
-  const anim = settings?.presenter?.animated;
-  if (!anim?.rigDir) return null;
+function buildRigConfig(_settings) {
+  const { animatedRigDir: rigDir, animatedRhubarbPath: rhubarbPath } = localTools();
+  if (!rigDir) return null;
+  // Validate at spawn time (re-validate even if settings exist from an earlier session)
+  validateAnimatedSettings({ rigDir, rhubarbPath: rhubarbPath || '' });
   // gsap.min.js lives next to the rig folder (parent of rigDir)
-  const gsapPath = path.join(path.dirname(anim.rigDir), 'gsap.min.js');
-  return { rigDir: anim.rigDir, gsapPath, rhubarbPath: anim.rhubarbPath ?? '', fps: 30 };
+  const gsapPath = path.join(path.dirname(rigDir), 'gsap.min.js');
+  return { rigDir, gsapPath, rhubarbPath: rhubarbPath || '', fps: 30 };
 }
 
 // ---------------------------------------------------------------------------
@@ -134,24 +153,25 @@ function buildRigConfig(settings) {
  * enqueue a `reels.render` job.
  *
  * Injectable options (for tests):
- *   _rigConfig  — override rig config (skips buildRigConfig from settings)
- *   _outDir     — parent directory for the project (default: paths.tmp)
+ *   _rigConfig    — override rig config (skips buildRigConfig from local-tools.json)
+ *   _outDir       — parent directory for the project (default: animatedProjectsRoot())
  *   _getMouthCues — replace the lipsync call
  *
- * Returns { queued: true, jobId, projectDir }.
+ * Returns { queued: true, jobId, projectDir, specFile }.
  * Throws conflict (409) for bad states, idempotency, or missing voice.
  * Throws AppError (412) when the rig is not configured.
+ * Throws AppError (400) when word times contain non-numeric values (L5).
  */
 export async function enqueueAnimatedRender(db, settings, contentId, {
   _rigConfig = null,
   _outDir = null,
   _getMouthCues: getMouthCuesFn = getMouthCues,
 } = {}) {
-  // 1. Load content item and guard its state
+  // 1. Load content item and guard its state (L4: only RENDERABLE_STATES are accepted)
   const item = getItem(db, contentId);
-  if (NOT_RENDERABLE.has(item.state)) {
+  if (!RENDERABLE_STATES.has(item.state)) {
     throw conflict(
-      `Cannot build animated render: content is '${item.state}'. Only scripted or review content can be rendered.`,
+      `Cannot build animated render: content is '${item.state}'. Only scripted and review_required content can be rendered.`,
       'Change the content state before requesting a render.',
     );
   }
@@ -160,8 +180,8 @@ export async function enqueueAnimatedRender(db, settings, contentId, {
   const version = currentVersion(db, contentId);
   if (!version) throw notFound('Content version');
 
-  // 3. Idempotency: one running/queued job per content+version
-  const idemKey = `animated:render:${contentId}:${version.id}`;
+  // 3. Idempotency: one running/queued job per content (M2: not per version)
+  const idemKey = `animated:render:${contentId}`;
   const existingJob = db.get(
     "SELECT id, status FROM jobs WHERE idempotency_key = ? AND status IN ('queued', 'running', 'paused')",
     idemKey,
@@ -173,12 +193,12 @@ export async function enqueueAnimatedRender(db, settings, contentId, {
     );
   }
 
-  // 4. Resolve rig config (injectable or from settings)
+  // 4. Resolve rig config (injectable or from local-tools.json via H1 pattern)
   const rigConfig = _rigConfig ?? buildRigConfig(settings);
   if (!rigConfig || !rigConfig.rigDir) {
     throw new AppError(
       'animated_presenter_config',
-      'Animated presenter rig is not configured. Set presenter.animated.rigDir in Settings.',
+      'Animated presenter rig is not configured. Set animatedRigDir in data\\local-tools.json.',
       { status: 412 },
     );
   }
@@ -199,8 +219,16 @@ export async function enqueueAnimatedRender(db, settings, contentId, {
     );
   }
 
-  // Validate that the voice file is inside an app-owned folder before copying
+  // M2: fail fast if the voice file doesn't exist on disk (never fall back to an old vo.wav)
   const voicePath = voiceAsset.path;
+  if (!fs.existsSync(voicePath)) {
+    throw conflict(
+      'Voice narration file not found on disk — regenerate the voice and try again.',
+      'The voice asset exists in the database but its file is missing from disk.',
+    );
+  }
+
+  // L2: Validate that the voice file is inside an app-owned folder (lstat before copying)
   if (!insideDir(paths.uploads, voicePath) && !insideDir(paths.media, voicePath)) {
     throw new AppError(
       'animated_presenter_config',
@@ -211,9 +239,78 @@ export async function enqueueAnimatedRender(db, settings, contentId, {
 
   // 6. Extract word times and scene timings from asset meta_json
   const meta = parseJson(voiceAsset.meta_json, {});
-  // Priority: transcriptAligned (Hindi CTC aligner output) → meta.words (per-scene)
-  const rawWords = meta.transcriptAligned?.words ?? meta.words ?? {};
-  const wordTimes = Object.entries(rawWords).map(([sceneId, words]) => ({ sceneId, words }));
+
+  // M3: Handle multiple word-time formats in priority order (transcriptAligned > meta.words > transcript):
+  //   (a) meta.transcriptAligned.words — dict { sceneId: [{text,start,end}] } (takes priority over meta.words)
+  //   (b) meta.transcriptAligned — flat array parallel to transcript.words (real aligner flat format)
+  //   (c) meta.words — dict { sceneId: [{text,start,end}] } from voice_narration pipeline
+  //   (d) meta.transcript.words — Whisper flat array (uploaded real voice)
+  let wordTimes = null;
+
+  if (meta.transcriptAligned) {
+    if (Array.isArray(meta.transcriptAligned) && Array.isArray(meta.transcript?.words)) {
+      // Format (b): flat aligned array parallel to transcript.words — group by scene timing
+      const sceneTimingsAligned = Array.isArray(meta.scenes) ? meta.scenes : [];
+      wordTimes = groupWordsByScene(
+        meta.transcript.words.map((w, i) => {
+          const al = meta.transcriptAligned[i];
+          return {
+            text: w.text,
+            start: (al?.s != null && isFinite(al.s)) ? al.s : w.start,
+            end: (al?.e != null && isFinite(al.e)) ? al.e : w.end,
+          };
+        }),
+        sceneTimingsAligned,
+      );
+    } else if (
+      meta.transcriptAligned.words
+      && typeof meta.transcriptAligned.words === 'object'
+      && !Array.isArray(meta.transcriptAligned.words)
+    ) {
+      // Format (a): transcriptAligned.words is a per-scene dict (same format as meta.words)
+      const alignedEntries = Object.entries(meta.transcriptAligned.words);
+      for (const [sceneId, words] of alignedEntries) {
+        if (!Array.isArray(words)) continue;
+        for (const w of words) {
+          if (typeof w.start !== 'number' || !isFinite(w.start)
+            || typeof w.end !== 'number' || !isFinite(w.end)) {
+            throw invalid(
+              `Word time for scene '${sceneId}' has non-numeric start/end — check the voice asset`,
+            );
+          }
+        }
+      }
+      wordTimes = alignedEntries.map(([sceneId, words]) => ({ sceneId, words }));
+    }
+    // If transcriptAligned is present but in an unrecognised format, fall through to meta.words.
+  }
+
+  if (!wordTimes && meta.words && typeof meta.words === 'object' && !Array.isArray(meta.words)) {
+    // Format (c): per-scene dict from meta.words — validate numerics before using (L5)
+    const entries = Object.entries(meta.words);
+    for (const [sceneId, words] of entries) {
+      if (!Array.isArray(words)) continue;
+      for (const w of words) {
+        if (typeof w.start !== 'number' || !isFinite(w.start)
+          || typeof w.end !== 'number' || !isFinite(w.end)) {
+          throw invalid(
+            `Word time for scene '${sceneId}' has non-numeric start/end — check the voice asset`,
+          );
+        }
+      }
+    }
+    wordTimes = entries.map(([sceneId, words]) => ({ sceneId, words }));
+  } else if (!wordTimes && Array.isArray(meta.transcript?.words)) {
+    // Format (d): Whisper flat array — group by scene timing
+    const sceneTimingsRaw3 = Array.isArray(meta.scenes) ? meta.scenes : [];
+    for (const w of meta.transcript.words) {
+      if (typeof w.start !== 'number' || !isFinite(w.start)
+        || typeof w.end !== 'number' || !isFinite(w.end)) {
+        throw invalid('Transcript word time is non-numeric — check the voice asset');
+      }
+    }
+    wordTimes = groupWordsByScene(meta.transcript.words, sceneTimingsRaw3);
+  }
 
   // 7. Get scenes from version package; apply scene timings stored in asset meta
   const scenes = version.package?.scenes ?? [];
@@ -223,8 +320,18 @@ export async function enqueueAnimatedRender(db, settings, contentId, {
     return timing ? { ...sc, start: timing.start, end: timing.end } : sc;
   });
 
-  // 8. Compute total duration from last scene end (fallback: 30 s)
-  const duration = scenesWithTiming.reduce((max, sc) => Math.max(max, sc.end ?? 0), 0) || 30;
+  // 8. M3: Compute total duration — probe the voice file when ffprobe is available, else from scenes
+  let duration = scenesWithTiming.reduce((max, sc) => Math.max(max, sc.end ?? 0), 0);
+  if (!duration) {
+    try {
+      const { durationOf } = await import('../media/ffmpeg.js');
+      const probed = await durationOf(voicePath);
+      if (probed > 0) duration = probed;
+    } catch {
+      // ffprobe not available: fall back to scene-based duration
+    }
+    if (!duration) duration = 30; // last-resort fallback
+  }
 
   // 9. Generate mouth cues (neutral when rhubarbPath is empty)
   const fps = rigConfig.fps ?? 30;
@@ -238,30 +345,48 @@ export async function enqueueAnimatedRender(db, settings, contentId, {
     nFrames,
   });
 
-  // 10. Build the HyperFrames project
-  const outDir = _outDir ?? null;
+  // 10. M4: Determine disclosure profile based on voice kind
+  // voice_narration = TTS/generated (syntheticVoice: true)
+  // audio_narration = real uploaded voice (syntheticVoice: false)
+  const syntheticVoice = voiceAsset.kind === 'voice_narration';
+  const disclosureProfile = {
+    syntheticPresenter: true,  // Muse rig is an animated avatar — always true
+    aiTwin: false,             // Muse is NOT "my real face" — never true for Muse rig
+    syntheticVoice,
+  };
+
+  // 11. M2: Fresh project folder per build — <contentId>-<versionId>-<ts>
+  const ts = Date.now();
+  const projectsRoot = _outDir ?? animatedProjectsRoot();
+  fs.mkdirSync(projectsRoot, { recursive: true });
+
   const buildResult = await buildAnimatedProject({
     db,
     contentId,
+    versionId: version.id,
+    ts,
     scenes: scenesWithTiming,
     voiceFile: voicePath,
     mouthCues,
     rigConfig,
     duration,
     blinks: null,
-    outDir,
-    wordTimes: wordTimes.length ? wordTimes : null,
-    poseTriggers: null,  // reserved for M2 scene cards
+    outDir: projectsRoot,
+    wordTimes: wordTimes?.length ? wordTimes : null,
+    poseTriggers: null,
+    package: version.package ?? null,
+    disclosureProfile,
   });
 
-  // 11. Determine the voice file inside the project (what reels.render will use)
+  // 12. Determine the voice file inside the project (what reels.render will use)
   const projectVoiceFile = buildResult.voiceFile
     ?? path.join(buildResult.projectDir, 'assets', 'vo.wav');
 
-  // 12. Validate all three paths are inside paths.tmp (the allowed root for animated projects)
-  validateReelsPaths(buildResult.projectDir, projectVoiceFile, buildResult.specFile, paths.tmp);
+  // 13. Validate all three paths are inside animatedProjectsRoot (the canonical root for both
+  //     validateReelsPaths at enqueue time and the job re-validation at run time — H2 fix).
+  validateReelsPaths(buildResult.projectDir, projectVoiceFile, buildResult.specFile, projectsRoot);
 
-  // 13. Enqueue reels.render job
+  // 14. Enqueue reels.render job (idempotency key is per-content, not per-version — M2)
   const job = enqueue(db, {
     type: 'reels.render',
     payload: {
@@ -275,10 +400,32 @@ export async function enqueueAnimatedRender(db, settings, contentId, {
     maxAttempts: 2,
   });
 
-  // 14. Prune old project dirs (keep last 2 per content in canonical location)
+  // 15. Prune old project dirs (keep last 2 per content in animatedProjectsRoot)
   pruneAnimatedProjects(contentId, buildResult.projectDir, 2);
 
-  return { queued: true, jobId: job.id, projectDir: buildResult.projectDir };
+  return { queued: true, jobId: job.id, projectDir: buildResult.projectDir, specFile: buildResult.specFile };
+}
+
+/**
+ * Group a flat array of word objects into per-scene groups based on scene timing windows.
+ * A word belongs to the scene whose window contains its start time.
+ *
+ * @param {Array<{text:string,start:number,end:number}>} words
+ * @param {Array<{sceneId:string,start:number,end:number}>} sceneTimings
+ * @returns {Array<{sceneId:string,words:Array<{text:string,start:number,end:number}>}>}
+ */
+function groupWordsByScene(words, sceneTimings) {
+  if (!sceneTimings.length) return [];
+  const result = sceneTimings.map((sc) => ({ sceneId: sc.sceneId, words: [] }));
+  for (const w of words) {
+    // Assign to the scene whose window contains this word's start time
+    const sceneIndex = sceneTimings.findIndex((sc, i) => {
+      const next = sceneTimings[i + 1];
+      return w.start >= sc.start && (next ? w.start < next.start : true);
+    });
+    if (sceneIndex >= 0) result[sceneIndex].words.push(w);
+  }
+  return result.filter((r) => r.words.length > 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -286,11 +433,16 @@ export async function enqueueAnimatedRender(db, settings, contentId, {
 // ---------------------------------------------------------------------------
 
 export function registerAnimatedRender(router, ctx) {
-  const { db, settings } = ctx;
+  // ctx exposes getSettings (not settings()) — H2 fix.
+  // _rigConfig and _outDir in ctx allow test injection without touching the HTTP layer.
+  const { db, getSettings, _rigConfig = null, _outDir = null } = ctx;
 
   // Laptop-only: phone.js PHONE_BLOCKED keeps phones out; inline check is defence-in-depth.
   router.post('/api/content/:id/animated-render', async (req, res, params) => {
     if (req.viaPhone) throw new AppError('laptop_only', 'Do this on the laptop.', { status: 403 });
-    ok(res, await enqueueAnimatedRender(db, settings(), params.id), 202);
+    ok(res, await enqueueAnimatedRender(db, getSettings(), params.id, {
+      _rigConfig,
+      _outDir,
+    }), 202);
   });
 }

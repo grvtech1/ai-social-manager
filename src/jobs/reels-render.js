@@ -469,13 +469,15 @@ export async function reelsRenderJob({
   if (!check.ok) {
     throw new AppError('reels_spec_invalid', `Import spec package is invalid: ${check.issues.slice(0, 3).map((i) => `${i.path}: ${i.message}`).join('; ')}`, { retryable: false });
   }
-  // M2 R3: Force AI disclosures with accurate text for a HyperFrames reel (AI animation + cloned voice).
-  // aiTwin:true — generates "my real face from an earlier recording, with lip movements made by AI,
-  //   speaking an AI clone of my own voice" — accurate for HyperFrames (NOT "AI video clips").
-  // syntheticPresenter:true — sets youtube.containsSyntheticMedia = true (platform flag required).
-  // syntheticVoice:true — sets instagram.isAiGenerated = true; kept for existing disclosure contract.
-  // When aiTwin is set, disclosureLines() shows only the aiTwin text (overrides syntheticVoice/Presenter text).
-  const disclosedPkg = withDisclosures(deliveredPkg, { aiTwin: true, syntheticPresenter: true, syntheticVoice: true });
+  // M4: Honor spec.disclosureProfile when present; fall back to legacy HyperFrames defaults.
+  // spec.disclosureProfile is written by enqueueAnimatedRender and controls:
+  //   syntheticPresenter — animated/avatar presenter (sets youtube.containsSyntheticMedia)
+  //   aiTwin            — true only when the avatar is the creator's own recorded face
+  //   syntheticVoice    — true for TTS/cloned voice, false for a real uploaded recording
+  //
+  // Legacy default (no profile in spec): use aiTwin:true for older HyperFrames projects.
+  const disclosureProfile = spec.disclosureProfile ?? { aiTwin: true, syntheticPresenter: true, syntheticVoice: true };
+  const disclosedPkg = withDisclosures(deliveredPkg, disclosureProfile);
   signal?.throwIfAborted();
 
   // M1: Guard using contentId from job payload (spec.contentId is never trusted).
