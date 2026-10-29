@@ -399,33 +399,20 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null,ve
     // Slice 5 (29 Oct 2026): join manually-picked IndicF5 candidate WAVs, then enqueue preview.
     // The current version's pickedSeeds (set by voice.pick editor commands) are resolved here;
     // selectVoiceCandidates creates a new version with narrationAssetId and clears pickedSeeds.
+    // Issue 2 fix (30 Oct 2026): idempotency check at the top — if a previous run already stripped
+    // pickedSeeds (committed the tx) but crashed before returning, the retry must not create V3.
+    // manualSeed is now stamped inside selectVoiceCandidates' tx; no post-tx write-back needed.
     'voice.candidates.join': async ({ contentId }, ctx) => {
+      const version = currentVersion(db, contentId);
+      const picks = version?.package?.voice?.pickedSeeds ?? [];
+      if (!picks.length) {
+        ctx.log('voice.candidates.join: no pickedSeeds on current version — already resolved, skipping');
+        return { skipped: 'done' };
+      }
       const selections = readCandidates(db, contentId);
       if (!selections) { ctx.log('voice.candidates.join: no matching candidate set — skipping'); return { skipped: 'no_candidates' }; }
       ctx.log(`voice.candidates.join: joining ${selections.length} units for ${contentId}`);
-      const version = currentVersion(db, contentId);
       const result = await selectVoiceCandidates({ db, contentId, versionId: version.id, selections });
-      // Mark picked units with manualSeed in the stored candidateSet so P2 (smartPick) respects
-      // the human choice on any future re-import.  Only seeds that differ from defaultSeed are marked.
-      const picks = version.package.voice?.pickedSeeds ?? [];
-      if (picks.length) {
-        const newNarration = db.get('SELECT meta_json FROM assets WHERE id = ?', result.assetId);
-        if (newNarration) {
-          const meta = parseJson(newNarration.meta_json, {});
-          if (meta.voiceCandidates?.units) {
-            const updatedUnits = meta.voiceCandidates.units.map(u => {
-              const pick = picks.find(p => p.unitId === u.id);
-              if (!pick) return u;
-              const candidate = u.candidates.find(c => c.seed === pick.seed);
-              if (!candidate || candidate.seed === u.defaultSeed) return u;
-              return { ...u, manualSeed: pick.seed };
-            });
-            db.run('UPDATE assets SET meta_json = ? WHERE id = ?',
-              JSON.stringify({ ...meta, voiceCandidates: { ...meta.voiceCandidates, units: updatedUnits } }),
-              result.assetId);
-          }
-        }
-      }
       ctx.log(`voice.candidates.join: done; assetId=${result.assetId}`);
       return result;
     },

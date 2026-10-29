@@ -12,9 +12,10 @@ import { packageFromIdea } from '../src/scripting/template.js';
 import { segmentUnits } from '../src/voice/segment-units.js';
 import { newId, nowIso, sha256 } from '../src/core/util.js';
 import {
-  pcmWavHeader, pcmWav, importVoiceCandidates, listVoiceCandidates,
+  pcmWavHeader, pcmWav, importVoiceCandidates, listVoiceCandidates, selectVoiceCandidates,
   readCandidates, INDICF5_WEIGHTS_SHA256, unitTextFingerprint, voiceTextFingerprint,
 } from '../src/content/voice-candidates.js';
+import { editorJoinReady } from '../src/content/editor-source.js';
 import {
   commandEditorDraft, getEditorDraft, undoEditorDraft, redoEditorDraft,
   resetEditorDraft, applyEditorDraft,
@@ -285,6 +286,141 @@ test('voice.pick on a video with no voice engine throws invalid', async () => {
       /voice engine/i,
     );
   } finally { db.close(); }
+});
+
+// ── Issue 1 (HIGH): editorJoinReady must chain voice.candidates.join when pickedSeeds present ──
+
+test('editorJoinReady with pickedSeeds enqueues voice.candidates.join not content.preview', async () => {
+  const f = await fixture();
+  try {
+    const unit = f.candidateSet.units[0];
+    // Apply a voice.pick → creates version with pickedSeeds, enqueues voice.candidates.join
+    let d = getEditorDraft(f.db, f.item.id);
+    d = commandEditorDraft(f.db, f.item.id, d.rev, { type: 'voice.pick', unitId: unit.id, seed: 21 });
+    applyEditorDraft(f.db, settingsFor(f.db), f.item.id, d.rev);
+    // Clear queued jobs — test editorJoinReady in isolation
+    f.db.run('DELETE FROM jobs');
+
+    const cv = currentVersion(f.db, f.item.id);
+    assert.ok(cv.package.voice?.pickedSeeds?.length > 0, 'current version has pickedSeeds');
+
+    // Insert a fake presenter_video asset (simulates completed takes.join)
+    const fakeAssetId = newId('ast');
+    const fakePath = path.join(paths.uploads, `${fakeAssetId}.mp4`);
+    fs.writeFileSync(fakePath, Buffer.alloc(4));
+    try {
+      f.db.run(
+        "INSERT INTO assets (id,kind,path,original_name,sha256,origin,usage_rights,voice_consent,illustrative,privacy_checked,content_id,created_at,meta_json,platforms_allowed_json) VALUES (?,'presenter_video',?,'joined.mp4','aabbccdd','generated','owned',0,0,1,?,?,?,'[]')",
+        fakeAssetId, fakePath, f.item.id, nowIso(),
+        JSON.stringify({ editorVersionId: cv.id, joinedFrom: [{ takeId: 't1', start: 0, end: 1 }] }),
+      );
+
+      editorJoinReady(f.db, f.item.id, cv.id, fakeAssetId);
+
+      const vcj = f.db.get("SELECT * FROM jobs WHERE type='voice.candidates.join'");
+      const preview = f.db.get("SELECT * FROM jobs WHERE type='content.preview'");
+      assert.ok(vcj, 'voice.candidates.join enqueued when pickedSeeds present');
+      assert.ok(!preview, 'content.preview NOT enqueued directly when pickedSeeds present');
+    } finally { fs.rmSync(fakePath, { force: true }); }
+  } finally { f.db.close(); }
+});
+
+test('editorJoinReady without pickedSeeds enqueues content.preview (regression guard)', async () => {
+  const f = await fixture();
+  try {
+    const cv = currentVersion(f.db, f.item.id);
+    assert.ok(!cv.package.voice?.pickedSeeds?.length, 'current version has no pickedSeeds');
+
+    const fakeAssetId = newId('ast');
+    const fakePath = path.join(paths.uploads, `${fakeAssetId}.mp4`);
+    fs.writeFileSync(fakePath, Buffer.alloc(4));
+    try {
+      f.db.run(
+        "INSERT INTO assets (id,kind,path,original_name,sha256,origin,usage_rights,voice_consent,illustrative,privacy_checked,content_id,created_at,meta_json,platforms_allowed_json) VALUES (?,'presenter_video',?,'joined.mp4','aabbccdd','generated','owned',0,0,1,?,?,?,'[]')",
+        fakeAssetId, fakePath, f.item.id, nowIso(),
+        JSON.stringify({ editorVersionId: cv.id, joinedFrom: [{ takeId: 't1', start: 0, end: 1 }] }),
+      );
+
+      editorJoinReady(f.db, f.item.id, cv.id, fakeAssetId);
+
+      const preview = f.db.get("SELECT * FROM jobs WHERE type='content.preview'");
+      const vcj = f.db.get("SELECT * FROM jobs WHERE type='voice.candidates.join'");
+      assert.ok(preview, 'content.preview enqueued when no pickedSeeds');
+      assert.ok(!vcj, 'voice.candidates.join NOT enqueued when no pickedSeeds');
+    } finally { fs.rmSync(fakePath, { force: true }); }
+  } finally { f.db.close(); }
+});
+
+// ── Issue 2 (MEDIUM): manualSeed must be written inside the selectVoiceCandidates tx ──
+
+test('readCandidates returns null when version has no pickedSeeds — idempotency gate', async () => {
+  const f = await fixture();
+  try {
+    // Version starts with no pickedSeeds but HAS a valid candidateSet in the DB
+    const cv = currentVersion(f.db, f.item.id);
+    assert.ok(!cv.package.voice?.pickedSeeds?.length, 'no pickedSeeds on starting version');
+    assert.equal(
+      readCandidates(f.db, f.item.id),
+      null,
+      'readCandidates returns null when no pickedSeeds (prevents V3 on handler retry)',
+    );
+  } finally { f.db.close(); }
+});
+
+test('selectVoiceCandidates writes manualSeed inside tx for non-default picks', async () => {
+  const f = await fixture();
+  try {
+    const unit = f.candidateSet.units[0];
+    const pickedSeed = 21; // non-default (defaultSeed=7)
+    let d = getEditorDraft(f.db, f.item.id);
+    d = commandEditorDraft(f.db, f.item.id, d.rev, { type: 'voice.pick', unitId: unit.id, seed: pickedSeed });
+    applyEditorDraft(f.db, settingsFor(f.db), f.item.id, d.rev);
+
+    const v1 = currentVersion(f.db, f.item.id);
+    const selections = readCandidates(f.db, f.item.id);
+    assert.ok(selections, 'selections available for v1 which has pickedSeeds');
+    const result = await selectVoiceCandidates({ db: f.db, contentId: f.item.id, versionId: v1.id, selections });
+
+    // manualSeed must be in the narration asset meta (written inside tx, not by handler)
+    const narration = f.db.get('SELECT meta_json FROM assets WHERE id = ?', result.assetId);
+    const meta = JSON.parse(narration.meta_json);
+    const unitMeta = meta.voiceCandidates.units.find(u => u.id === unit.id);
+    assert.equal(unitMeta.manualSeed, pickedSeed, 'manualSeed stored in asset inside the tx');
+
+    // Units without a non-default pick must NOT have manualSeed
+    const others = meta.voiceCandidates.units.filter(u => u.id !== unit.id);
+    assert.ok(others.every(u => !u.manualSeed), 'unpicked units have no manualSeed');
+  } finally { f.db.close(); }
+});
+
+// ── Issue 3 (LOW): stale picks warning ──
+
+test('listVoiceCandidates includes stalePicks and staleWarning when picks exist but script changed', async () => {
+  const f = await fixture();
+  try {
+    const unit = f.candidateSet.units[0];
+    // Apply a voice.pick so version has pickedSeeds
+    let d = getEditorDraft(f.db, f.item.id);
+    d = commandEditorDraft(f.db, f.item.id, d.rev, { type: 'voice.pick', unitId: unit.id, seed: 21 });
+    applyEditorDraft(f.db, settingsFor(f.db), f.item.id, d.rev);
+
+    // Manually create a new version whose narration no longer matches the candidateSet fingerprint,
+    // while keeping pickedSeeds — this simulates a script edit after voice picks were made.
+    const cv = currentVersion(f.db, f.item.id);
+    const stalePkg = {
+      ...cv.package,
+      scenes: cv.package.scenes.map((s, i) =>
+        i === 0 ? { ...s, narration: s.narration + ' (naye shabd add kiye)' } : s,
+      ),
+    };
+    addVersion(f.db, f.item.id, stalePkg, { createdBy: 'test' });
+
+    const result = listVoiceCandidates(f.db, f.item.id);
+    assert.equal(result.available, false, 'not available (fingerprint mismatch after script edit)');
+    assert.equal(result.stalePicks, true, 'stalePicks flag set when picks exist but candidates are stale');
+    assert.ok(typeof result.staleWarning === 'string', 'staleWarning is a string');
+    assert.ok(/purane ho gaye/i.test(result.staleWarning), 'Hinglish warning present in staleWarning');
+  } finally { f.db.close(); }
 });
 
 test('routes registered by registerVoiceCandidates are exactly the GET list and POST select', () => {

@@ -140,6 +140,13 @@ function captionsStep(el, ctx) {
 // Served through the existing owned-media URL that listVoiceCandidates returns.
 function voiceAuditionPanel(vc, draft) {
   if (!vc?.available) {
+    // Issue 3 fix (30 Oct 2026): if the server flags stalePicks, the user edited the script after
+    // making voice picks.  The picks are unresolvable until a new voice run is imported.
+    if (vc?.stalePicks) {
+      return html`<div class="alert warn ew-va-stale" role="alert" data-va-stale>
+        <strong>Voice takes purane ho gaye</strong> — script badli, naye takes banao.
+      </div>`;
+    }
     return vc ? html`<p class="help ew-va-empty">Is video ke liye koi awaaz candidate nahi mila. Ek nayi run ke baad yahan aayenge.</p>` : '';
   }
   const picks = draft.project.package.voice?.pickedSeeds ?? [];
