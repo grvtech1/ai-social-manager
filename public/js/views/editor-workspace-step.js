@@ -120,8 +120,11 @@ function captionsStep(el, ctx) {
       // or from the latest render's SRT (loaded as cueData passed in from mountDraftPanel). The
       // overrides table shows the current draft state — a set override shows its edited time.
       const cues = draft.project.package.editSettings?.captions?.cues ?? cueData?.cues ?? [];
+      const staleWarning = cueData?.source === 'stale-render'
+        ? html`<p class="help ew-cue-stale">Ye timings purane render se hain — naya render banao, phir edit karo.</p>`
+        : '';
       const cueSection = cues.length
-        ? html`<div class="ew-cue-list" aria-label="Caption cue timings">
+        ? html`${staleWarning}<div class="ew-cue-list" aria-label="Caption cue timings">
             ${cues.map((_, i) => html`
               <div class="ew-cue-row" data-cue-idx="${i}">
                 <span class="ew-cue-num">${i + 1}</span>
@@ -141,7 +144,7 @@ function captionsStep(el, ctx) {
                 <button class="btn" type="button" data-cue-save="${i}">Lagao</button>
               </div>`)}
           </div>`
-        : html`<p class="help ew-cue-empty">Caption timings milenge jab video render ho. Pehle Apply karo aur render karo.</p>`;
+        : html`<p class="help ew-cue-empty">Caption timings milenge jab render hoga. Pehle render karo.</p>`;
 
       return html`
         <h3 class="ew-sub">Layout</h3>

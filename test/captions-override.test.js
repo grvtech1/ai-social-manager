@@ -14,6 +14,8 @@
 //   G4. Live-DB acceptance: scripts/acceptance/caption-override-live.mjs (run by hand, not in suite).
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import './helpers.js';
 import { defaultSettings, freshDb, settingsFor } from './helpers.js';
 import { addVersion, createContentItem } from '../src/content/store.js';
@@ -24,6 +26,9 @@ import { applyEditorCommand } from '../src/content/edit-project.js';
 import { applyCaptionOverride, buildAss, assEscape, MIN_CUE } from '../src/media/captions.js';
 import { buildKineticAss } from '../src/moves/captions-kinetic.js';
 import { editedCaptionCues } from '../src/media/edit-settings.js';
+import { editorCaptions } from '../src/content/editor-preview.js';
+import { paths } from '../src/config.js';
+import { newId, nowIso } from '../src/core/util.js';
 
 // ── fixtures ──────────────────────────────────────────────────────────────────
 
@@ -805,4 +810,55 @@ test('MEDIUM: editedCaptionCues — two overrides each valid by original-neighbo
   } finally {
     console.warn = origWarn;
   }
+});
+
+// ── stale-render: editorCaptions returns older-version render cues ─────────────
+
+test('editorCaptions — render on older version returns source:stale-render with cues', () => {
+  // Create content with v1, insert a succeeded render with SRT on v1, then add v2 (making v2 current).
+  // editorCaptions must find the v1 render across the version boundary and return source:'stale-render'.
+  const db = freshDb('editorCaptions-stale');
+  const settings = settingsFor(db, { production: { voice: { provider: 'sapi' } } });
+  const item = createContentItem(db, { title: 'Stale render fixture', series: 'ai-in-30', pillar: 'tutorial' });
+  const source = packageFromIdea(getIdea('token-basics'), settings);
+  const scenes = ['hook', 'context', 'explanation'].map((role, i) => ({
+    ...source.scenes[0], id: `s${i + 1}`, role,
+    narration: `Point ${i + 1} is here.`, claimIds: [], beats: [], delivery: undefined,
+  }));
+  const pkg = { ...source, scenes, claims: [], presenter: { mode: 'none', assetId: null, focusY: 0.4 } };
+
+  // Apply v1
+  const v1 = addVersion(db, item.id, pkg, { createdBy: 'test' });
+
+  // Write a real SRT file inside paths.media so ownedMediaFile passes
+  const srtDir = path.join(paths.media, item.id, newId('rnd'));
+  fs.mkdirSync(srtDir, { recursive: true });
+  const srtFile = path.join(srtDir, 'captions.srt');
+  fs.writeFileSync(
+    srtFile,
+    '1\n00:00:00,000 --> 00:00:02,000\nFirst caption\n\n2\n00:00:02,500 --> 00:00:05,000\nSecond caption\n',
+  );
+
+  // Insert a succeeded render for v1 pointing to the SRT
+  db.run(
+    "INSERT INTO renders (id, content_id, version_id, status, video_path, srt_path, duration_s, created_at) VALUES (?, ?, ?, 'succeeded', ?, ?, ?, ?)",
+    newId('rnd'), item.id, v1.id, path.join(srtDir, 'final.mp4'), srtFile, 5, nowIso(),
+  );
+
+  // Apply v2 — the render is now on an older version
+  const v2 = addVersion(db, item.id, { ...pkg }, { createdBy: 'test' });
+  assert.notEqual(v1.id, v2.id, 'v2 must be a different version');
+
+  const result = editorCaptions(db, item.id);
+  assert.equal(result.source, 'stale-render', 'source must be stale-render when render belongs to an older version');
+  assert.ok(result.cues.length > 0, 'cues from the older render are returned for read-only display');
+  assert.equal(result.cues[0].text, 'First caption', 'first cue text matches SRT content');
+});
+
+test('editorCaptions — no render at all returns source:not-rendered with empty cues', () => {
+  // fixture() has a version but no render for any version
+  const { db, item } = fixture();
+  const result = editorCaptions(db, item.id);
+  assert.equal(result.source, 'not-rendered', 'source is not-rendered when no render exists at all');
+  assert.equal(result.cues.length, 0, 'empty cues when no render exists');
 });
