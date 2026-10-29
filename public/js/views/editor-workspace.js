@@ -51,7 +51,8 @@ export async function mountWorkspace(el, { id, load }) {
       ${LOCKED[item.state] ? html`<div class="alert info ew-guard" role="note"><span><strong>Ye video ${LOCKED[item.state]}.</strong> Isliye yahan sirf dekh sakte ho: apply nahi hoga aur live post nahi badlegi. Badlaav chahiye to nayi editable video banao.</span></div>` : ''}
       <div class="alert info ew-guard" role="note" data-ew-recovery hidden>
         <span>Pichhla adhoora edit mila — wahin se shuru karo?</span>
-        <button class="btn sm" type="button" data-ew-recovery-dismiss>Theek hai</button>
+        <button class="btn sm" type="button" data-ew-recovery-keep>Haan, jaari rakho</button>
+        <button class="btn sm" type="button" data-ew-recovery-discard>Purana hatao</button>
       </div>
       <div class="ew-body">
         <nav class="ew-steps" role="tablist" aria-label="Editor steps" aria-orientation="vertical">
@@ -75,17 +76,45 @@ export async function mountWorkspace(el, { id, load }) {
     el.querySelector('[data-ew-prev]').addEventListener('click', () => { if (index() > 0) go(STEPS[index() - 1].key); });
     el.querySelector('[data-ew-next]').addEventListener('click', () => { if (index() < STEPS.length - 1) go(STEPS[index() + 1].key); });
     el.querySelector('[data-ew-apply]').addEventListener('click', apply);
-    // Slice 6 (M2): dismiss button hides the crash-recovery banner.
-    el.querySelector('[data-ew-recovery-dismiss]')?.addEventListener('click', () => {
+    // Slice 6 (M2): "Haan, jaari rakho" dismisses the crash-recovery banner.
+    el.querySelector('[data-ew-recovery-keep]')?.addEventListener('click', () => {
       el.querySelector('[data-ew-recovery]')?.setAttribute('hidden', '');
+    });
+    // Slice 6 (M2): "Purana hatao" resets the draft to the last applied version (two-click confirm pattern).
+    el.querySelector('[data-ew-recovery-discard]')?.addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      if (btn.dataset.confirm !== '1') {
+        btn.dataset.confirm = '1';
+        btn.textContent = 'Pakka? Sab badlaav mit jayenge';
+        btn.classList.add('danger');
+        return;
+      }
+      delete btn.dataset.confirm;
+      btn.disabled = true;
+      try {
+        const draft = await api('GET', endpoint(id));
+        await api('POST', endpoint(id, 'reset'), { rev: draft.rev });
+        toast('Draft reset ho gaya — ab base version se shuru karo.');
+        el.querySelector('[data-ew-recovery]')?.setAttribute('hidden', '');
+        draftState = null;
+        await refresh();
+      } catch (err) {
+        toast(`Reset nahi hua: ${err.message}`, 'bad');
+        btn.disabled = false;
+        btn.textContent = 'Purana hatao';
+        btn.classList.remove('danger');
+      }
     });
     edgeFade(tabs);                    // the phone's sideways step bar fades where more steps wait
   }
 
-  // Slice 6 (M2): show the crash-recovery banner once when an unsaved draft is detected on entry.
-  // Only shown the first time per workspace open; subsequent dirtying (normal editing) does not re-show it.
+  // Slice 6 (M2): show the crash-recovery banner once when the editor opens and finds a dirty draft
+  // whose updated_at is older than 10 minutes — the same rule as recoverDrafts() in edit-drafts.js.
+  // A draft the user is actively editing (updated_at is recent) never triggers the banner.
   function showRecoveryBannerOnce(draft) {
     if (recoveryShown || !draft?.dirty) return;
+    const cutoff = Date.now() - 10 * 60 * 1000;
+    if (!draft.updatedAt || new Date(draft.updatedAt).getTime() >= cutoff) return;
     recoveryShown = true;
     const banner = el.querySelector('[data-ew-recovery]');
     if (banner) banner.removeAttribute('hidden');
