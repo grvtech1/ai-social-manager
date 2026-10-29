@@ -163,3 +163,46 @@ a.ee-step:hover .ee-num { background: var(--accent); color: var(--accent-ink); b
   .ee-step, .ee-num, .ew-steps button, .ew-option { transition: none; }
   a.ee-step:hover { transform: none; }
 }
+
+/* ---------- Slice 5 (M2): voice audition panel in Sounds step ---------- */
+.ew-va { display: flex; flex-direction: column; gap: 16px; margin-top: 8px; }
+.ew-va-empty { margin-top: 8px; }
+.ew-va-row { border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+.ew-va-text { margin: 0; font-size: 0.95rem; font-weight: 500; color: var(--text); }
+.ew-va-cands { display: flex; flex-direction: column; gap: 8px; }
+.ew-va-cand { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 10px;
+  border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2);
+  transition: border-color .15s, background .15s; }
+.ew-va-cand.on { border-color: var(--accent); background: var(--accent-bg); }
+.ew-va-audio { height: 32px; flex: 1 1 180px; min-width: 120px; max-width: 280px; accent-color: var(--accent); }
+.ew-va-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.ew-va-ai { font-size: var(--text-sm); color: var(--good); background: var(--good-bg); padding: 2px 8px;
+  border-radius: var(--radius-pill); white-space: nowrap; }
+.btn.small { padding: 5px 12px; font-size: var(--text-sm); }
+.btn.small.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+/* Range preview video (Slice 1). Styles live here, not in style="" attributes: the app's CSP is style-src 'self'. */
+.range-preview-video { width: 100%; margin-top: 8px; }
+.range-preview-video--modal { max-width: 320px; }
+@media (max-width: 760px) {
+  .ew-va-cand { flex-direction: column; align-items: stretch; }
+  .ew-va-audio { max-width: 100%; }
+}
+
+/* ---------- Slice 3 (M2): on-canvas overlay handles (editor-canvas-overlay.js) ---------- */
+/* All static styles live here. Dynamic values (left/top/display) are set via CSSOM only.   */
+.eco-overlay { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+
+/* Numeric controls panel — sits as a flex row OUTSIDE the video frame, below the preview.  */
+.eco-panel {
+  display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
+  padding: 8px 10px; background: var(--surface-2);
+  border: 1px solid var(--border); border-radius: var(--radius); font-size: var(--text-sm);
+}
+.eco-scale-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.eco-scale-label { display: flex; gap: 4px; align-items: center; }
+.eco-scale-input { width: 52px; }
+
+/* Drag handles — left/top are set by JS via CSSOM after each paint().                       */
+.eco-handle { position: absolute; cursor: move; pointer-events: auto; color: #fff; font-size: 11px; border: 2px solid #0a8c67; }
+.eco-caption { width: 120px; height: 40px; transform: translate(-50%, -100%); background: rgba(10,140,103,0.85); border-radius: 6px; }
+.eco-card    { width: 80px;  height: 80px;  transform: translate(-50%, -50%);  background: rgba(10,140,103,0.55); border-style: dashed; border-radius: 50%; }

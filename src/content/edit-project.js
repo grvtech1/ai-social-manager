@@ -7,6 +7,7 @@ import { invalid, notFound } from '../core/errors.js';
 import { chooseStoryFromTranscripts } from '../edit/choose.js';
 import { tokensOf } from '../edit/tokens.js';
 import { clipSource, duplicatePoint, splitPoint } from './edit-timeline.js';
+import { normalizeAnchor } from '../media/captions.js';
 
 const sid = z.string().min(1).max(60);
 const number = z.number().finite();
@@ -35,6 +36,19 @@ export const editorCommandSchema = z.discriminatedUnion('type', [
   meaningful(settings.sfx.unwrap().extend({ type: z.literal('sfx.set') }).strict()),
   z.object({ type: z.literal('preset.apply'), editSettings: packageSchema.shape.editSettings.unwrap(), cardStyle: z.enum(['auto', 'blue', 'pink', 'neo']).optional() }).strict(),
   z.object({ type: z.literal('asset.relink'), assetId: sid, replacementAssetId: sid }).strict(),
+  // Slice 4 (M2): per-cue time and text edit. Times in milliseconds (avoids float rounding in the UI).
+  z.object({
+    type: z.literal('caption.override'),
+    cueIndex: z.number().int().min(0).max(1999),
+    startMs: z.number().int().min(0).max(36000000),
+    endMs: z.number().int().min(1).max(36000000),
+    text: z.string().trim().min(1).max(400).refine(t => !/[\r\n]/.test(t), 'Caption text cannot contain line breaks'),
+  }).strict().refine((o) => o.endMs > o.startMs, 'A caption override must end after it starts'),
+  // Slice 5 (29 Oct 2026): pick a specific IndicF5 candidate seed for a narration unit.
+  // Stored in pkg.voice.pickedSeeds until Apply + voice.candidates.join resolves it.
+  z.object({ type: z.literal('voice.pick'), unitId: sid, seed: z.number().int().min(0).max(2147483647) }).strict(),
+  // [slice2-word-trim] M2 Slice 2 — trim a scene at a word boundary (additive; no migration).
+  z.object({ type: z.literal('trim.atWord'), sceneIndex: z.number().int().min(0).max(200), wordIndex: z.number().int().min(0).max(12000), side: z.enum(['start', 'end']), confirmDropLine: z.boolean().optional() }).strict(),
 ]);
 
 export const sameProject = (a, b) => canonicalJson(a) === canonicalJson(b);
@@ -241,6 +255,64 @@ export function applyEditorCommand(project, input, context = {}) {
       if (command.cardStyle !== undefined) pkg.cardStyle = command.cardStyle;
       break;
     }
+    case 'caption.override': {
+      // Slice 4 (M2): store one override entry per cueIndex; replace any existing entry for the
+      // same index. Validate that the resulting time ranges do not overlap across all overrides.
+      // Minimum cue length: 800 ms (matches MIN_CUE = 0.8 s in src/media/captions.js).
+      const MIN_CAPTION_MS = 800;
+      if (command.endMs - command.startMs < MIN_CAPTION_MS) throw invalid(`A caption must be at least ${MIN_CAPTION_MS / 1000} seconds long so it can be read comfortably (MIN_CUE = 0.8 s)`);
+      // Gap 2 (M2 Slice 4): refuse the command when no render exists yet. editorCaptions returns
+      // source:'not-rendered' when neither editSettings.captions.cues nor a render SRT is available.
+      // The UI shows cue rows only after a render, so this state means the creator has not yet
+      // rendered — they must render first to get real cue positions to edit.
+      if (context.captionSource === 'not-rendered') throw invalid('Pehle ek render banao, phir caption edit karo');
+      // Early-rejection: neighbour overlap and out-of-video checks when cues are available.
+      // context.cues comes from commandContext → editorCaptions; context.duration from latestRender.
+      if (context?.cues?.length) {
+        const i = command.cueIndex;
+        const startS = command.startMs / 1000;
+        const endS = command.endMs / 1000;
+        const prev = context.cues[i - 1];
+        if (prev && startS < prev.end - 0.001) {
+          const gap = (prev.end - startS).toFixed(1);
+          throw invalid(`Ye caption pichhle caption se takra raha hai (${gap} s overlap). Pehle wala caption ${prev.end.toFixed(2)} s par khatam hota hai — iski shuru ${prev.end.toFixed(2)} s ke baad rakho.`);
+        }
+        const nextCue = context.cues[i + 1];
+        if (nextCue && endS > nextCue.start + 0.001) {
+          const gap = (endS - nextCue.start).toFixed(1);
+          throw invalid(`Ye caption agle caption se takra raha hai (${gap} s overlap). Agla caption ${nextCue.start.toFixed(2)} s par shuru hota hai — iski khatam ${nextCue.start.toFixed(2)} s se pehle rakho.`);
+        }
+        if (context.duration != null && endS > context.duration + 0.001) {
+          throw invalid(`Ye caption video ki length se aage ja raha hai — video ${context.duration.toFixed(2)} s tak chalti hai, override ${endS.toFixed(2)} s par khatam hoti hai.`);
+        }
+      }
+      pkg.editSettings ??= {};
+      const current = pkg.editSettings.captionOverride ?? [];
+      const { type: _type, ...entry } = command;
+      // Attach anchor fields so the override can be matched by text after cue regeneration.
+      // sourceCue is available only when commandContext supplied cues (editorCaptions succeeded).
+      const sourceCue = context?.cues?.[command.cueIndex];
+      if (sourceCue) {
+        entry.anchorText = normalizeAnchor(sourceCue.text);
+        entry.anchorStartMs = Math.round(sourceCue.start * 1000);
+      }
+      const filtered = current.filter((o) => o.cueIndex !== command.cueIndex);
+      const next = [...filtered, entry];
+      // Sort by startMs and check for time overlap between any two overrides.
+      const sorted = [...next].sort((a, b) => a.startMs - b.startMs);
+      for (let i = 1; i < sorted.length; i++) {
+        if (sorted[i].startMs < sorted[i - 1].endMs) throw invalid('Caption overrides must not overlap in time; adjust the surrounding overrides first');
+      }
+      pkg.editSettings.captionOverride = next;
+      break;
+    }
+    case 'voice.pick': {
+      // Requires an explicit voice engine — prevents silent state on a sapi/kokoro video.
+      if (!pkg.voice) throw invalid('Configure a voice engine before picking candidates');
+      const prior = (pkg.voice.pickedSeeds ?? []).filter(p => p.unitId !== command.unitId);
+      pkg.voice = { ...pkg.voice, pickedSeeds: [...prior, { unitId: command.unitId, seed: command.seed }] };
+      break;
+    }
     case 'asset.relink': {
       if (context.verifiedReplacement !== command.replacementAssetId) throw invalid('Verify the replacement media before relinking it');
       let replaced = 0;
@@ -253,6 +325,55 @@ export function applyEditorCommand(project, input, context = {}) {
       };
       replace(pkg);
       if (!replaced) throw invalid('This project does not use that missing asset');
+      break;
+    }
+    // [slice2-word-trim] M2 Slice 2 — word-boundary trim using the existing takeExcludes mechanism.
+    case 'trim.atWord': {
+      const p = plan(pkg);
+      if (p.engine !== 'lines') throw invalid('Plan the takes line by line before trimming at a word boundary');
+      const scene = pkg.scenes[command.sceneIndex];
+      if (!scene) throw notFound('Scene');
+      const pt = p.points.find(x => x.sceneId === scene.id);
+      if (!pt) throw notFound('Take point for this scene');
+      const { trimTakeId, trimWords, trimPointStart, trimPointEnd } = context;
+      if (!trimTakeId || !Array.isArray(trimWords)) throw invalid('Load the scene\'s take words before trimming at a word boundary');
+      const word = trimWords[command.wordIndex];
+      if (!word) throw invalid('Choose a word within this scene\'s transcript');
+      // [slice2-word-trim] Issue 1: validate the word is within the scene's window in the transcript clock.
+      const eps = 0.001;
+      if (word.start < pt.start - eps || word.end > pt.end + eps) {
+        throw invalid('Choose a word within this scene\'s window of the take (word is outside the scene window in the transcript clock)');
+      }
+      const from = command.side === 'end' ? word.end : trimPointStart;
+      const to   = command.side === 'end' ? trimPointEnd : word.start;
+      if (!(to > from)) throw invalid('The trim range is empty; choose a different word or side');
+      // [slice2-word-trim] Merge first, then check lines against the FINAL merged set.
+      // Issue 1 fix: replace `last.to = ...` (mutation of pushed object) with a new object.
+      const prior  = p.takeExcludes?.find(x => x.takeId === trimTakeId)?.ranges ?? [];
+      const sorted = [...prior, { from, to }].map(r => ({ ...r })).sort((a, b) => a.from - b.from);
+      const merged = [];
+      for (const r of sorted) {
+        const last = merged.at(-1);
+        if (last && r.from <= last.to) {
+          // Issue 1: create a new object instead of mutating the already-pushed last.
+          merged[merged.length - 1] = { ...last, to: Math.max(last.to, r.to) };
+        } else {
+          merged.push({ ...r });
+        }
+      }
+      // Issue 2 fix: check every kept line for the scene against the FINAL merged exclude set,
+      // not just the new range. Two trims whose union covers a line must also require confirmDropLine.
+      if (p.lines) {
+        const droppedLines = p.lines.filter(l =>
+          l.sceneId === scene.id && l.status === 'kept' &&
+          merged.some(r => l.start >= r.from - eps && l.end <= r.to + eps)
+        );
+        if (droppedLines.length > 0 && !command.confirmDropLine) {
+          const names = droppedLines.map(l => `"${l.text.slice(0, 40)}"`).join(', ');
+          throw invalid(`Yeh trim ek poori story line hata degi: ${names}. Aage badhna ho to confirmDropLine: true bhejo.`);
+        }
+      }
+      p.takeExcludes = [...(p.takeExcludes ?? []).filter(x => x.takeId !== trimTakeId), { takeId: trimTakeId, ranges: merged }];
       break;
     }
   }

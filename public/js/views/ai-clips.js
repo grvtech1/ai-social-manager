@@ -1,4 +1,4 @@
-// Studio → More tools → AI clips: free AI B-roll made by an open model on the Kaggle account for AI clips
+// Studio → Aur options → AI clips: free AI B-roll made by an open model on the Kaggle account for AI clips
 // (src/cloud/ai-clips.js). Tick the points, write what each one shows, and Kaggle makes the clips; they come back as
 // AI-generated clips of their points in one new version (always labelled). The opening, demos and points with a real
 // clip are never offered.
@@ -78,7 +78,7 @@ export async function openAiClips(item, refresh) {
         await api('POST', `/api/content/${item.id}/ai-clips`, { points, engine: engineSel.value });
         close();
         await refresh();
-      }, 'Sent to Kaggle: the clips arrive by themselves (Studio → More tools → AI clips shows the run)');
+      }, 'Sent to Kaggle: the clips arrive by themselves (Studio → Aur options → AI clips shows the run)');
       m.querySelectorAll('[data-cancel]').forEach((b) => {
         b.onclick = () => act(b, async () => {
           await api('POST', `/api/ai-clips/${encodeURIComponent(b.dataset.cancel)}/cancel`);

@@ -8,6 +8,8 @@ import { mountEditRoom } from './studio-editroom.js';
 import { hooksCard, wireHooksCard } from './studio-hooks.js';
 import { mountCovers } from './studio-covers.js';
 import { mountDelivery } from './studio-delivery.js';
+// Slice 3 (M2): on-canvas overlay for the full-screen editor preview.
+import { mountCanvasOverlay } from './editor-canvas-overlay.js';
 
 export const STEPS = [
   { key: 'cut', label: 'Cut', hint: 'Points, takes, order' },
@@ -59,7 +61,10 @@ function trackStrip(d, draft, cues) {
   };
 }
 
-/** A small draft-backed panel: loads the draft, paints `body(draft)`, wires `bind(el, run)`; run(command) saves it. */
+/** A small draft-backed panel: loads the draft, paints `body(draft, cueData)`, wires `bind(el, run, draft, cueData)`; run(command) saves it.
+ * cueData is { cues, source } from the captions endpoint, passed to body and bind so they can render cue rows
+ * without reaching into mountDraftPanel's closure (body/bind are defined outside this function).
+ */
 async function mountDraftPanel(el, ctx, { title, help, body, bind, withTrack = true, afterSave = null }) {
   const { d, current, onDraft } = ctx;
   const id = d.item.id;
@@ -91,10 +96,10 @@ async function mountDraftPanel(el, ctx, { title, help, body, bind, withTrack = t
     remount(el, html`<div class="ew-step-card">
       <h2>${title}</h2><p class="help">${help}</p>
       ${error ? html`<div class="alert danger" role="alert">${error}</div>` : ''}
-      <fieldset class="ew-controls" ${busy ? 'disabled' : ''}>${body(draft)}</fieldset>
+      <fieldset class="ew-controls" ${busy ? 'disabled' : ''}>${body(draft, cueData)}</fieldset>
       ${strip ? html`<div class="ew-track">${strip.markup}</div>` : ''}
     </div>`);
-    bind(el, run, draft);
+    bind(el, run, draft, cueData);
     if (strip) cleanupTrack = wireTimelineTracks(el.querySelector('.ew-track'), ctx.previewVideo(), { measured: strip.measured, current: alive });
   }
   if (alive()) onDraft?.(draft);
@@ -102,16 +107,54 @@ async function mountDraftPanel(el, ctx, { title, help, body, bind, withTrack = t
   return () => { cleanupTrack?.(); };
 }
 
-function captionsStep(el, ctx) {
-  return mountDraftPanel(el, ctx, {
+// Slice 3 (M2): canvas overlay state shared between mountDraftPanel bind calls and the
+// overlay itself. mountDraftPanel calls bind() on every paint; the overlay captures run
+// and draft via closures so it always uses the latest without being re-mounted.
+async function captionsStep(el, ctx) {
+  // Refs updated on every bind() call so the overlay always reads the latest draft/run.
+  let _run = null;
+  let _draft = null;
+
+  const panelCleanup = await mountDraftPanel(el, ctx, {
     title: 'Captions',
     help: 'Word timing comes from the voice. Choose how the words appear; the change goes to the draft.',
-    body: (draft) => {
+    body: (draft, cueData) => {
       const setup = state.settings?.production?.captions ?? {};
       const c = { ...setup, ...draft.project.package.editSettings?.captions };
       const variant = c.kinetic?.variant ?? setup.kinetic?.variant ?? 'phrase';
       const layout = (c.style ?? 'chunk') === 'kinetic' ? `kinetic-${variant}` : 'chunk';
       const highlight = c.highlightStyle ?? 'colour';
+
+      // Slice 4 (M2): caption timing editor. Cues come from the custom cues set via captions.set,
+      // or from the latest render's SRT (loaded as cueData passed in from mountDraftPanel). The
+      // overrides table shows the current draft state — a set override shows its edited time.
+      const cues = draft.project.package.editSettings?.captions?.cues ?? cueData?.cues ?? [];
+      const staleWarning = cueData?.source === 'stale-render'
+        ? html`<p class="help ew-cue-stale">Ye timings purane render se hain — naya render banao, phir edit karo.</p>`
+        : '';
+      const cueSection = cues.length
+        ? html`${staleWarning}<div class="ew-cue-list" aria-label="Caption cue timings">
+            ${cues.map((_, i) => html`
+              <div class="ew-cue-row" data-cue-idx="${i}">
+                <span class="ew-cue-num">${i + 1}</span>
+                <span class="ew-cue-times">
+                  <label>Shuru (s)
+                    <button class="ew-nudge" type="button" data-nudge="s-" data-idx="${i}" aria-label="Shuru −0.1s">−</button>
+                    <input class="ew-cue-t" type="number" step="0.1" min="0" max="36000" data-cue-s="${i}" aria-label="Shuru second">
+                    <button class="ew-nudge" type="button" data-nudge="s+" data-idx="${i}" aria-label="Shuru +0.1s">+</button>
+                  </label>
+                  <label>Khatam (s)
+                    <button class="ew-nudge" type="button" data-nudge="e-" data-idx="${i}" aria-label="Khatam −0.1s">−</button>
+                    <input class="ew-cue-t" type="number" step="0.1" min="0" max="36000" data-cue-e="${i}" aria-label="Khatam second">
+                    <button class="ew-nudge" type="button" data-nudge="e+" data-idx="${i}" aria-label="Khatam +0.1s">+</button>
+                  </label>
+                </span>
+                <input class="ew-cue-txt" type="text" maxlength="400" data-cue-t="${i}" aria-label="Caption text">
+                <button class="btn" type="button" data-cue-save="${i}">Lagao</button>
+              </div>`)}
+          </div>`
+        : html`<p class="help ew-cue-empty">Caption timings milenge jab render hoga. Pehle render karo.</p>`;
+
       return html`
         <h3 class="ew-sub">Layout</h3>
         <div class="ew-choice" role="radiogroup" aria-label="Caption layout">
@@ -123,21 +166,123 @@ function captionsStep(el, ctx) {
           ${HIGHLIGHTS.map(([v, l, h]) => html`
             <label class="ew-option ${highlight === v ? 'on' : ''}"><input type="radio" name="ew-cap-hl" value="${v}" data-cap-hl ${highlight === v ? 'checked' : ''}><span class="ew-hl-sample" data-hl="${v}" aria-hidden="true">Skim <b>in</b> 6</span><strong>${l}</strong><span class="help">${h}</span></label>`)}
         </div>` : html`<p class="help">Kinetic captions show the spoken word with a pop and key words in the accent serif.</p>`}
-        <label>Caption size<input data-cap-size type="number" min="24" max="100" value="${c.fontSize ?? 62}"></label>`;
+        <label>Caption size<input data-cap-size type="number" min="24" max="100" value="${c.fontSize ?? 62}"></label>
+        <h3 class="ew-sub">Caption timings</h3>
+        ${cueSection}`;
     },
-    bind: (el, run) => {
+    bind: (el, run, draft, cueData) => {
+      _run = run; _draft = draft; // keep refs for the overlay
       el.querySelectorAll('[data-cap-layout]').forEach((r) => r.addEventListener('change', (e) => {
         const v = e.currentTarget.value;
         run(v === 'chunk' ? { type: 'captions.set', style: 'chunk' } : { type: 'captions.set', style: 'kinetic', kinetic: { variant: v.slice('kinetic-'.length) } });
       }));
       el.querySelectorAll('[data-cap-hl]').forEach((r) => r.addEventListener('change', (e) => run({ type: 'captions.set', highlightStyle: e.currentTarget.value })));
       el.querySelector('[data-cap-size]')?.addEventListener('change', (e) => run({ type: 'captions.set', fontSize: Number(e.currentTarget.value) }));
+
+      // Slice 4: populate cue row values (text set via .value, never via HTML, to avoid injection).
+      const cues = draft.project.package.editSettings?.captions?.cues ?? cueData?.cues ?? [];
+      const overrides = draft.project.package.editSettings?.captionOverride ?? [];
+      cues.forEach((cue, i) => {
+        const ov = overrides.find((o) => o.cueIndex === i);
+        const sEl = el.querySelector(`[data-cue-s="${i}"]`);
+        const eEl = el.querySelector(`[data-cue-e="${i}"]`);
+        const tEl = el.querySelector(`[data-cue-t="${i}"]`);
+        if (sEl) sEl.value = (ov ? ov.startMs / 1000 : cue.start).toFixed(1);
+        if (eEl) eEl.value = (ov ? ov.endMs / 1000 : cue.end).toFixed(1);
+        if (tEl) tEl.value = ov ? ov.text : (cue.text ?? '');
+      });
+      // ±0.1 s nudge buttons
+      el.querySelectorAll('[data-nudge]').forEach((btn) => btn.addEventListener('click', () => {
+        const i = btn.dataset.idx;
+        const code = btn.dataset.nudge;       // 's-', 's+', 'e-', 'e+'
+        const inp = el.querySelector(code.startsWith('s') ? `[data-cue-s="${i}"]` : `[data-cue-e="${i}"]`);
+        if (inp) inp.value = Math.max(0, Number(inp.value) + (code.endsWith('+') ? 0.1 : -0.1)).toFixed(1);
+      }));
+      // Save buttons: send caption.override command through the draft API
+      el.querySelectorAll('[data-cue-save]').forEach((btn) => btn.addEventListener('click', () => {
+        const i = Number(btn.dataset.cueSave);
+        const sEl = el.querySelector(`[data-cue-s="${i}"]`);
+        const eEl = el.querySelector(`[data-cue-e="${i}"]`);
+        const tEl = el.querySelector(`[data-cue-t="${i}"]`);
+        if (!sEl || !eEl || !tEl) return;
+        const text = tEl.value.trim();
+        if (!text) return;
+        run({ type: 'caption.override', cueIndex: i, startMs: Math.round(Number(sEl.value) * 1000), endMs: Math.round(Number(eEl.value) * 1000), text });
+      }));
     },
   });
+
+  // Slice 3 (M2): mount on-canvas overlay over the preview video.
+  // The overlay reads the draft and sends caption.position via the refs updated on each bind().
+  let cleanupOverlay = null;
+  const previewEl = ctx.previewVideo()?.parentElement;
+  if (previewEl) {
+    cleanupOverlay = mountCanvasOverlay(previewEl, {
+      getDraft: () => _draft,
+      getSceneId: () => null,           // captions step: global caption, not per-scene
+      onCommand: (cmd) => _run?.(cmd),  // sends through the draft — no queued render
+    });
+  }
+
+  return () => {
+    panelCleanup?.();
+    cleanupOverlay?.();
+  };
+}
+
+// Slice 5 (29 Oct 2026): voice audition row — one per narration unit.
+// Served through the existing owned-media URL that listVoiceCandidates returns.
+function voiceAuditionPanel(vc, draft) {
+  if (!vc?.available) {
+    // Issue 3 fix (30 Oct 2026): if the server flags stalePicks, the user edited the script after
+    // making voice picks.  The picks are unresolvable until a new voice run is imported.
+    if (vc?.stalePicks) {
+      return html`<div class="alert warn ew-va-stale" role="alert" data-va-stale>
+        <strong>Voice takes purane ho gaye</strong> — script badli, naye takes banao.
+      </div>`;
+    }
+    return vc ? html`<p class="help ew-va-empty">Is video ke liye koi awaaz candidate nahi mila. Ek nayi run ke baad yahan aayenge.</p>` : '';
+  }
+  const picks = draft.project.package.voice?.pickedSeeds ?? [];
+  const pickedSeed = (unit) => picks.find((p) => p.unitId === unit.id)?.seed ?? null;
+  const effectiveId = (unit) => {
+    const ps = pickedSeed(unit);
+    if (ps != null) return unit.candidates.find((c) => c.seed === ps)?.id ?? unit.selectedCandidateId;
+    return unit.selectedCandidateId;
+  };
+  return html`
+    <h3 class="ew-sub" id="ew-va-heading">Awaaz — ek take chuno</h3>
+    <p class="help">Har line ke liye audio suno, phir "Ye wala" dabao. Apply ke baad nayi narration join hogi.</p>
+    <div class="ew-va" aria-labelledby="ew-va-heading">${vc.units.map((unit) => {
+      const active = effectiveId(unit);
+      const ps = pickedSeed(unit);
+      return html`<div class="ew-va-row" data-va-unit="${unit.id}">
+        <p class="ew-va-text">${unit.text}</p>
+        <div class="ew-va-cands">${unit.candidates.map((c, i) => {
+          const on = c.id === active;
+          const isSmartPick = unit.smartPickSeed != null && c.seed === unit.smartPickSeed;
+          const isManualDifferent = isSmartPick && ps != null && ps !== unit.smartPickSeed;
+          return html`<div class="ew-va-cand${on ? ' on' : ''}" data-va-cand="${c.id}">
+            ${c.url ? html`<audio class="ew-va-audio" src="${c.url}" preload="none" controls aria-label="Take ${i + 1}"></audio>` : html`<span class="help">File nahi mili</span>`}
+            <div class="ew-va-actions">
+              <button class="btn small${on ? ' primary' : ''}" type="button"
+                data-va-pick data-pick-unit="${unit.id}" data-pick-seed="${c.seed}"
+                aria-pressed="${on ? 'true' : 'false'}"
+                ${!c.url ? 'disabled' : ''}>${on ? 'Ye wala ✓' : 'Ye wala'}</button>
+              ${isSmartPick && !isManualDifferent ? html`<span class="ew-va-ai" title="P2 ki pasand bhi yahi hai">AI pasand</span>` : ''}
+            </div>
+          </div>`;
+        })}</div>
+      </div>`;
+    })}</div>`;
 }
 
 async function soundsStep(el, ctx) {
-  const media = await api('GET', `/api/editor/media?contentId=${encodeURIComponent(ctx.d.item.id)}`).catch(() => []);
+  const id = ctx.d.item.id;
+  const [media, vc] = await Promise.all([
+    api('GET', `/api/editor/media?contentId=${encodeURIComponent(id)}`).catch(() => []),
+    api('GET', `/api/content/${encodeURIComponent(id)}/voice-candidates`).catch(() => null),
+  ]);
   return mountDraftPanel(el, ctx, {
     title: 'Sounds',
     help: html`Music dips by itself whenever you speak (ducking is always on); sound effects mark the cuts. Levels are in dB (0 = full).
@@ -146,25 +291,37 @@ async function soundsStep(el, ctx) {
       const edits = draft.project.package.editSettings ?? {};
       const music = { ...state.settings?.production?.music, ...edits.music };
       const sfx = { ...state.settings?.production?.sfx, ...edits.sfx };
+      // Slice 6 (M2): mute checkboxes silence tracks for this video only (voice never affected).
+      // Fades: 0–5 s, step 0.5 s, clamped to duration/2 at render time (audioFades in edit-settings.js).
       return html`
         <label>Music<select data-music><option value="">No music</option>${media.filter((a) => a.kind === 'music' && !a.missing).map((a) => html`<option value="${a.id}" ${selected(a.id, music.assetId)}>${a.name}</option>`)}</select></label>
+        <label class="check"><input data-music-mute type="checkbox" ${music.mute ? 'checked' : ''}>Music band karo (awaaz aur effects waise hi rahenge)</label>
         <div class="ew-grid">
           <label>Music level (dB)<input data-music-level type="number" min="-60" max="0" value="${music.volumeDb ?? -24}"></label>
-          <label>Fade in (s)<input data-music-in type="number" min="0" max="10" step="0.1" value="${music.fadeIn ?? 0}"></label>
-          <label>Fade out (s)<input data-music-out type="number" min="0" max="10" step="0.1" value="${music.fadeOut ?? 0}"></label>
+          <label>Fade in (s)<input data-music-in type="number" min="0" max="5" step="0.5" value="${music.fadeIn ?? 0}"></label>
+          <label>Fade out (s)<input data-music-out type="number" min="0" max="5" step="0.5" value="${music.fadeOut ?? 0}"></label>
         </div>
+        <label class="check"><input data-sfx-mute type="checkbox" ${sfx.mute ? 'checked' : ''}>SFX band karo</label>
         <label class="check"><input data-sfx type="checkbox" ${sfx.enabled === true ? 'checked' : ''}>Sound effects on cuts</label>
         <label>Effects level (dB)<input data-sfx-level type="number" min="-60" max="0" value="${sfx.volumeDb ?? 0}"></label>
-        <button class="btn" type="button" data-audio-save>Save sounds</button>`;
+        <button class="btn" type="button" data-audio-save>Save sounds</button>
+        ${voiceAuditionPanel(vc, draft)}`;
     },
     bind: (el, run) => {
       el.querySelector('[data-audio-save]')?.addEventListener('click', async () => {
         // read every field first: the first command repaints the panel from the draft
         const value = (s) => el.querySelector(s).value;
-        const music = { type: 'music.set', assetId: value('[data-music]') || null, volumeDb: Number(value('[data-music-level]')), fadeIn: Number(value('[data-music-in]')), fadeOut: Number(value('[data-music-out]')) };
-        const sfx = { type: 'sfx.set', enabled: el.querySelector('[data-sfx]').checked, volumeDb: Number(value('[data-sfx-level]')) };
+        // Slice 6 (M2): include mute + fades; voice track is never touched by these flags.
+        const music = { type: 'music.set', assetId: value('[data-music]') || null, volumeDb: Number(value('[data-music-level]')), fadeIn: Number(value('[data-music-in]')), fadeOut: Number(value('[data-music-out]')), mute: el.querySelector('[data-music-mute]').checked };
+        const sfx = { type: 'sfx.set', enabled: el.querySelector('[data-sfx]').checked, volumeDb: Number(value('[data-sfx-level]')), mute: el.querySelector('[data-sfx-mute]').checked };
         await run(music);
         await run(sfx);
+      });
+      // Slice 5: "Ye wala" buttons send voice.pick commands through the draft.
+      el.querySelectorAll('[data-va-pick]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          run({ type: 'voice.pick', unitId: btn.dataset.pickUnit, seed: Number(btn.dataset.pickSeed) });
+        });
       });
     },
   });

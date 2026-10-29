@@ -73,16 +73,56 @@ export async function openEditor(d, refresh) {
       <details><summary><strong>Advanced: raw JSON</strong> <span class="small muted">(if you change this box, it replaces everything above)</span></summary>
         <textarea name="__raw" rows="14" spellcheck="false">${JSON.stringify(pkg, null, 2)}</textarea>
       </details>
+      <details><summary><strong>Preview scene range</strong> <span class="small muted">(accurate render of selected scenes at preview size — no approval)</span></summary>
+        <div class="card" id="range-preview-panel">
+          <p class="small muted">Select a range of scenes and click Preview to render only those scenes from your current draft. This is an accurate composition, not a crop. It never counts as approval.</p>
+          <div class="grid g2">
+            <label class="field"><span>From scene</span><select id="range-from">${pkg.scenes.map((s, i) => `<option value="${i}">Scene ${i + 1} · ${s.role}</option>`).join('')}</select></label>
+            <label class="field"><span>To scene</span><select id="range-to">${pkg.scenes.map((s, i) => `<option value="${i}" ${i === pkg.scenes.length - 1 ? 'selected' : ''}>Scene ${i + 1} · ${s.role}</option>`).join('')}</select></label>
+          </div>
+          <button class="btn" type="button" id="range-preview-btn">Preview range (draft-range-render)</button>
+          <p class="small" id="range-preview-status" hidden></p>
+          <video id="range-preview-video" controls playsinline preload="metadata" hidden class="range-preview-video range-preview-video--modal" aria-label="Range preview (draft composition)"></video>
+        </div>
+      </details>
       ${field({ label: 'Change note', name: 'note', value: 'Edited in the studio' })}
       <button class="btn primary" type="submit">Save new version</button>
     </form>`;
+  let pollTimer = null; // timer ID for the studio-editor range-preview poll
   const close = modal('Edit script & metadata', body.toString(), {
+    onClose: () => { clearTimeout(pollTimer); pollTimer = null; },
     onMount: (root) => {
       // Screen panels for screen-recording assets shown in media scenes.
       const srIds = new Set(assets.filter((a) => a.kind === 'screen_recording').map((a) => a.id));
       root.querySelectorAll('[data-sp]').forEach((el) => {
         if (srIds.has(el.dataset.sp)) screenPanel(el, el.dataset.sp, { onChange: () => {} });
       });
+      // Range preview: dropdowns change state only (0 renders); button-click is the explicit action
+      const rangeBtn = root.querySelector('#range-preview-btn');
+      if (rangeBtn) {
+        rangeBtn.onclick = () => act(rangeBtn, async () => {
+          clearTimeout(pollTimer); pollTimer = null; // cancel any stale poll from a previous click
+          const sceneFrom = Number(root.querySelector('#range-from').value);
+          const sceneTo = Number(root.querySelector('#range-to').value);
+          if (sceneTo < sceneFrom) throw new Error('To scene must be ≥ From scene');
+          const status = root.querySelector('#range-preview-status');
+          const video = root.querySelector('#range-preview-video');
+          status.textContent = 'Queuing range preview…'; status.hidden = false; video.hidden = true;
+          const r = await api('POST', `/api/content/${d.item.id}/editor/range-draft`, { versionId: d.version.id, sceneFrom, sceneTo });
+          status.textContent = `Job queued (id: ${r.job?.id}). The render will appear here when ready.`;
+          // Poll until the job reaches a terminal state; timer is cleared by onClose if the modal is dismissed
+          const poll = async () => {
+            try {
+              const j = await api('GET', `/api/jobs/${r.job.id}`).catch(() => null);
+              if (!j) { status.textContent = 'Range preview ready (reload the studio to see it).'; return; }
+              if (j.status === 'succeeded' && j.result?.url) { video.src = j.result.url; video.hidden = false; status.textContent = `draft-range-render ✓ scenes ${sceneFrom + 1}–${sceneTo + 1}`; /* terminal — no more setTimeout */ }
+              else if (['failed', 'cancelled'].includes(j.status)) { status.textContent = `Range preview failed: ${j.error ?? 'unknown error'}`; /* terminal — no more setTimeout */ }
+              else { pollTimer = setTimeout(poll, 2000); }
+            } catch { status.textContent = 'Range preview ready (reload the studio to see it).'; }
+          };
+          pollTimer = setTimeout(poll, 2000);
+        });
+      }
       const form = root.querySelector('#editor');
       const rawOriginal = form.querySelector('[name=__raw]').value;
       form.onsubmit = (e) => {

@@ -30,8 +30,19 @@ export function editorCaptions(db,contentId) {
   if(!version)throw invalid('Apply a project first');
   if(version.package.editSettings?.captions?.cues)return {versionId:version.id,cues:version.package.editSettings.captions.cues,source:'project'};
   const render=latestRender(db,version.id);
-  if(!render || !ownedMediaFile(render.srt_path) || fs.statSync(render.srt_path).size>2e6)return {versionId:version.id,cues:[],source:'not-rendered'};
-  return {versionId:version.id,cues:parseCaptionFile(fs.readFileSync(render.srt_path,'utf8')),source:'render'};
+  if(render && ownedMediaFile(render.srt_path) && fs.statSync(render.srt_path).size<=2e6) {
+    return {versionId:version.id,cues:parseCaptionFile(fs.readFileSync(render.srt_path,'utf8')),source:'render'};
+  }
+  // No current-version render: look for a succeeded render on any older version for this content.
+  // Returns the cues read-only so the creator can see the timings while they prepare a new render.
+  const staleRender=db.get(
+    'SELECT r.* FROM renders r JOIN content_versions cv ON r.version_id=cv.id WHERE cv.content_id=? AND r.status=? AND r.version_id!=? ORDER BY r.created_at DESC, r.rowid DESC LIMIT 1',
+    contentId,'succeeded',version.id,
+  );
+  if(staleRender && ownedMediaFile(staleRender.srt_path) && fs.statSync(staleRender.srt_path).size<=2e6) {
+    return {versionId:version.id,cues:parseCaptionFile(fs.readFileSync(staleRender.srt_path,'utf8')),source:'stale-render'};
+  }
+  return {versionId:version.id,cues:[],source:'not-rendered'};
 }
 export async function renderEditorRange({db,contentId,versionId,renderId=null,videoSha256=null,from,to,run=ffmpeg,inspect=probe}) {
   const version=currentVersion(db,contentId);

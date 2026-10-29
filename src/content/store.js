@@ -101,6 +101,12 @@ export function listContent(db, { state = null, limit = 200 } = {}) {
   return rows.map((r) => ({ ...r, targetPlatforms: parseJson(r.target_platforms_json, []) }));
 }
 
+/** All render statuses that are temporary preview artefacts — never the video's canonical render. */
+export const PREVIEW_STATUSES = Object.freeze([
+  'preview', 'previewing', 'preview_failed',
+  'range_preview', 'range_previewing', 'range_preview_failed',
+]);
+
 export function latestRender(db, versionId, status = 'succeeded') {
   return db.get('SELECT * FROM renders WHERE version_id = ? AND status = ? ORDER BY created_at DESC, rowid DESC LIMIT 1', versionId, status);
 }
@@ -125,7 +131,13 @@ export function contentDetail(db, id) {
   const item = getItem(db, id);
   const versions = db.all('SELECT id, version_no, content_hash, created_by, change_note, created_at FROM content_versions WHERE content_id = ? ORDER BY version_no DESC', id);
   const version = item.current_version_id ? getVersion(db, item.current_version_id) : null;
-  const render = version ? latestRender(db, version.id) ?? db.get("SELECT * FROM renders WHERE version_id = ? AND status NOT IN ('preview', 'previewing', 'preview_failed') ORDER BY created_at DESC LIMIT 1", version.id) : null;
+  const render = version
+    ? latestRender(db, version.id)
+      ?? db.get(
+        `SELECT * FROM renders WHERE version_id = ? AND status NOT IN (${PREVIEW_STATUSES.map(() => '?').join(',')}) ORDER BY created_at DESC LIMIT 1`,
+        version.id, ...PREVIEW_STATUSES,
+      )
+    : null;
   return {
     item,
     version,

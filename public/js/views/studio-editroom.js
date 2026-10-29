@@ -5,6 +5,8 @@ import { extraControls,wireExtraControls,mediaCard } from './studio-editroom-con
 import { canvasControls,wireCanvasControls } from './studio-editroom-canvas.js';
 import { mountMotionCanvas } from './studio-motion-canvas.js';
 import {timelineTracks,wireTimelineTracks} from './studio-editroom-tracks.js';
+// [slice2-word-trim] M2 Slice 2 — snap helper for word-boundary trim handles.
+import { nearestBoundary } from '../editor/word-trim.js';
 
 const endpoint = (id, action = '') => `/api/content/${encodeURIComponent(id)}/editor${action ? `/${action}` : ''}`;
 const selected = (a, b) => a === b ? 'selected' : '';
@@ -119,7 +121,32 @@ export async function mountEditRoom(el, detail, refresh, stillShown = () => true
           <label>Layout<select data-layout ${busy ? 'disabled' : ''}>${[['face','Face'],['split','Face + visual'],['cutaway','Full-screen visual']].map(([v,l]) => html`<option value="${v}" ${selected(v, scene.shot === 'cutaway' ? 'cutaway' : scene.layout ?? 'face')}>${l}</option>`)}</select></label>
           ${point && pkg.takePlan?.engine!=='lines' ? html`<label>Take<select data-take ${busy ? 'disabled' : ''}>${[point,...point.alternatives ?? []].map((p,i) => html`<option value="${i}">${p.takeId ?? 'No take'} · ${p.start?.toFixed(2)}–${p.end?.toFixed(2)}s ${i === 0 ? '(current)' : ''}</option>`)}</select></label>` : ''}
           ${lines.map((l) => html`<div class="edit-line"><span>${l.text}</span><span class="help">${l.status}</span><button class="btn sm" type="button" data-line="${l.id}" data-decision="${l.decision ? 'keep' : l.status === 'missing' ? 'leave' : 'drop'}" ${busy ? 'disabled' : ''}>${l.decision ? 'Put back' : 'Leave out'}</button></div>`)}
-          <details><summary>Trim a take by words</summary><p class="help">Uses the take transcript clock. Originals stay intact.</p><label>Take<select data-trim-take>${media.filter((a) => a.kind === 'take_video').map((a) => html`<option value="${a.id}">${a.name}</option>`)}</select></label><label>First word index (0-based)<input data-word-first type="number" min="0" step="1" value="0"></label><label>Last word index (inclusive)<input data-word-last type="number" min="0" step="1" value="0"></label><button class="btn sm" data-trim type="button" ${busy ? 'disabled' : ''}>Exclude these words</button></details>
+          ${/* [slice2-word-trim] M2 Slice 2 — word-boundary trim UI */ (() => {
+            if (!point) return '';
+            const trimTake = takes.find(t => t.id === point.takeId);
+            if (!trimTake) return '';
+            const eps = 0.001;
+            const sceneWords = trimTake.words.filter(w => w.start >= point.start - eps && w.end <= point.end + eps);
+            const excl = pkg.takePlan?.takeExcludes?.find(x => x.takeId === trimTake.id)?.ranges ?? [];
+            // Snap boundaries: scene window edges + existing exclude range edges (all in ms for nearestBoundary).
+            const snapMs = [point.start * 1000, point.end * 1000, ...excl.flatMap(r => [r.from * 1000, r.to * 1000])];
+            return html`<details><summary>Kaato — word se trim karo</summary>
+              <p class="help">Is scene ke take ke words. Kisi word ko click karo trim karne ke liye. Undo se wapas laao.</p>
+              ${sceneWords.length
+                ? sceneWords.map(w => {
+                    const excluded = excl.some(r => w.start >= r.from - eps && w.end <= r.to + eps);
+                    const snap = nearestBoundary(w.start * 1000, snapMs) != null || nearestBoundary(w.end * 1000, snapMs) != null;
+                    return html`<div class="word-trim-item${excluded ? ' excluded' : ''}">
+                      <span>${w.text}</span><span class="small muted"> ${w.start.toFixed(2)}–${w.end.toFixed(2)}s${snap ? ' ·' : ''}</span>
+                      <div class="row">
+                        <button class="btn sm" data-trim-word-start="${w.index}" type="button" ${busy ? 'disabled' : ''}>Yahan se kaato (shuru)</button>
+                        <button class="btn sm" data-trim-word-end="${w.index}" type="button" ${busy ? 'disabled' : ''}>Yahan tak kaato (ant)</button>
+                      </div>
+                    </div>`;
+                  })
+                : html`<p class="help">Is scene mein transcript words nahi mile.</p>`}
+            </details>`;
+          })()}
           ` : ''}
           <details open><summary>Captions &amp; look</summary><label>Caption style<select data-caption-style><option value="chunk" ${selected(captions.style ?? 'chunk','chunk')}>Readable chunks</option><option value="kinetic" ${selected(captions.style,'kinetic')}>Kinetic emphasis</option></select></label><label>Caption size<input data-caption-size type="number" min="24" max="100" value="${captions.fontSize ?? 62}"></label><label>Card style<select data-card-style>${['auto','blue','pink','neo'].map((s) => html`<option value="${s}" ${selected(s,pkg.cardStyle ?? 'auto')}>${s}</option>`)}</select></label></details>
           <details><summary>Music &amp; sound</summary><label>Music<select data-music><option value="">No music</option>${media.filter((a) => a.kind === 'music' && !a.missing).map((a) => html`<option value="${a.id}" ${selected(a.id,music.assetId)}>${a.name}</option>`)}</select></label><label>Music level (dB)<input data-music-level type="number" min="-60" max="0" value="${music.volumeDb ?? -24}"></label><label>Music fade in (s)<input data-music-in type="number" min="0" max="10" step="0.1" value="${music.fadeIn ?? 0}"></label><label>Music fade out (s)<input data-music-out type="number" min="0" max="10" step="0.1" value="${music.fadeOut ?? 0}"></label><label class="check"><input data-sfx type="checkbox" ${sfx.enabled === true ? 'checked' : ''}>Sound effects</label><label>SFX level (dB)<input data-sfx-level type="number" min="-60" max="0" value="${sfx.volumeDb ?? 0}"></label><button class="btn sm" data-audio-save type="button" ${busy ? 'disabled' : ''}>Save audio settings</button></details>
@@ -152,7 +179,19 @@ export async function mountEditRoom(el, detail, refresh, stillShown = () => true
     bind('[data-caption-style]', 'change', (e) => command({ type: 'captions.set', style: e.currentTarget.value }));
     bind('[data-caption-size]', 'change', (e) => command({ type: 'captions.set', fontSize: Number(e.currentTarget.value) }));
     bind('[data-card-style]', 'change', (e) => command({ type: 'style.set', cardStyle: e.currentTarget.value }));
-    bind('[data-trim]', 'click', () => command({ type: 'take.exclude', takeId: el.querySelector('[data-trim-take]').value, firstWord: Number(el.querySelector('[data-word-first]').value), lastWord: Number(el.querySelector('[data-word-last]').value) }));
+    // [slice2-word-trim] M2 Slice 2 — word-boundary trim; confirm if a story line would be dropped.
+    async function trimAtWord(wordIndex, side) {
+      const sceneIndex = pkg.scenes.indexOf(scene);
+      await command({ type: 'trim.atWord', sceneIndex, wordIndex, side });
+      if (error && /poori story line|confirmDropLine/i.test(error)) {
+        const msg = error.replace(/confirmDropLine.*$/i, '').trim();
+        if (window.confirm(`${msg}\n\nLine hataane ke liye OK dabao.`)) {
+          await command({ type: 'trim.atWord', sceneIndex, wordIndex, side, confirmDropLine: true });
+        }
+      }
+    }
+    bind('[data-trim-word-start]', 'click', (e) => trimAtWord(Number(e.currentTarget.dataset.trimWordStart), 'start'));
+    bind('[data-trim-word-end]', 'click', (e) => trimAtWord(Number(e.currentTarget.dataset.trimWordEnd), 'end'));
     bind('[data-audio-save]', 'click', async () => {
       const value = (selector) => el.querySelector(selector).value;
       const musicCommand = { type:'music.set',assetId:value('[data-music]') || null,volumeDb:Number(value('[data-music-level]')),fadeIn:Number(value('[data-music-in]')),fadeOut:Number(value('[data-music-out]')) };
