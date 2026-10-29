@@ -13,6 +13,8 @@ import { segmentUnits } from '../voice/segment-units.js';
 import { speechText } from '../media/tts.js';
 import { probe } from '../media/ffmpeg.js';
 import { mediaUrl } from '../web/http.js';
+import { getSettings } from '../core/settings.js';
+import { pickTake, candidatePauses } from './voice-pick.js';
 
 export const MAX_VOICE_UNITS = 120;
 export const MAX_CANDIDATE_BYTES = 12 * 1024 ** 2;
@@ -101,7 +103,7 @@ export function validateCandidateManifest(value,run) {
 }
 
 /** Called only for output-list entries of this run, before its private cloud files are deleted. */
-export async function importVoiceCandidates({db,run,files,kaggle,dir,inspect=probe}) {
+export async function importVoiceCandidates({db,run,files,kaggle,dir,inspect=probe,pausesDetect=candidatePauses}) {
   const manifests=files.filter(f=>f.name==='voice_candidates.json');
   if(!manifests.length)return null; // Older completed runs cannot acquire candidates retroactively.
   if(manifests.length!==1)throw invalid('Duplicate voice candidate manifest');
@@ -130,6 +132,20 @@ export async function importVoiceCandidates({db,run,files,kaggle,dir,inspect=pro
         candidates.push({...candidate,assetId});
       }
       stored.push({...unit,candidates});
+    }
+    // 29 Oct 2026: when smartPick is ON, re-pick the defaultSeed using heard words +
+    // fluency (inner pauses from silencedetect) instead of the kernel's ASR score alone.
+    // OFF (default) = stored data is byte-identical to what the kernel set.
+    if(getSettings(db).production.voice.smartPick){
+      for(const unit of stored){
+        const withPauses=await Promise.all(unit.candidates.map(async c=>{
+          const file=path.join(paths.uploads,`${c.assetId}.wav`);
+          const{count,longest}=await pausesDetect(file);
+          return{seed:c.seed,asrScore:c.asrScore??0,heard:c.heard??'',pauses:count,longest};
+        }));
+        const{seed}=pickTake({id:unit.id,text:unit.text},withPauses);
+        unit.defaultSeed=seed;
+      }
     }
     const source=stored.map(unit=>({...unit,candidates:unit.candidates.map(candidate=>({...candidate,id:candidate.assetId}))}));
     db.tx(()=>{

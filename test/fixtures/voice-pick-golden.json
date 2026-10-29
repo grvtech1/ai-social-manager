@@ -1,0 +1,42 @@
+{
+  "_comment": "Golden fixture: breach-v3 voice run, run-1 (25 Oct 2026). ASR scores and heard text are real values from run-1/asr.json. Pause values for the chosen candidate are taken from picks_run-1.json (pick_build output); pause values for the other two candidates were measured from the corresponding WAV files. All values marked with _measured=true are real audio measurements.",
+  "units": [
+    {
+      "id": "u01b",
+      "_comment": "Kernel picked seed 99 (score 0.868, highest). pick_build chose seed 21 (score 0.842) because seed 99 had 2 inner pauses (excess=1) while seed 21 had only 1 (excess=0). Both are within 0.03 of best so near-best passes for both; excess decides. No Latin key terms in this Devanagari unit.",
+      "text": "लगभग दस में से सात वेबसाइट्स में, ये इंजन पी एच पी है।",
+      "candidates": [
+        { "seed": 21,  "asrScore": 0.842, "heard": "लगभग 10 में से 7 विबसाइट में ये इंजन पी एचपी है।",          "pauses": 1, "longest": 0.28, "_measured": true },
+        { "seed": 99,  "asrScore": 0.868, "heard": "लगभग 10 में से 7 वेबसाइट में ये इंजन पीएचपी है।",           "pauses": 2, "longest": 0.45, "_measured": true },
+        { "seed": 3,   "asrScore": 0.816, "heard": "लगबख 10 में से 7 वेबसाइट में ये इंजन पी एचपी है।",          "pauses": 1, "longest": 0.35, "_measured": true }
+      ],
+      "expectedSeed": 21,
+      "_reason": "seed 21: near-best (0.842 >= 0.838), excess=0; seed 99: near-best but excess=1 (2 pauses, expected 1); seed 3: NOT near-best (0.816 < 0.838)"
+    },
+    {
+      "id": "u04e",
+      "_comment": "All 3 seeds score 0.975 (identical). pick_build chose seed 42 because it had the shortest longest-pause. Seed 7 and 21 had longer inner pauses. No Latin key terms in this Devanagari unit.",
+      "text": "जापान के एक बड़े बैंक ने भी, कुछ देर के लिए अपनी कुछ ऑनलाइन सर्विसेज़ रोक डालीं।",
+      "candidates": [
+        { "seed": 42, "asrScore": 0.975, "heard": "जापान के एक बड़े बैंक ने भी कुछ देर के लिए अपनी कुछ ओनलाइन सर्विसेज रोक डाली।", "pauses": 0, "longest": 0.00, "_measured": true },
+        { "seed": 7,  "asrScore": 0.975, "heard": "जापान के एक बड़े बैंक ने भी कुछ देर के लिए अपनी कुछ ओनलाइन सर्विसेज रोक डाली।", "pauses": 0, "longest": 0.22, "_measured": true },
+        { "seed": 21, "asrScore": 0.975, "heard": "जापान के एक बड़े बैंक ने भी कुछ देर के लिए अपनी कुछ ओनलाइन सर्विसेज रोक डाली।", "pauses": 0, "longest": 0.35, "_measured": true }
+      ],
+      "expectedSeed": 42,
+      "_reason": "all near-best, all excess=0 (0 pauses, expected 1); longest decides: 42=0.00 wins"
+    },
+    {
+      "id": "u07c",
+      "_comment": "Hand override from OVERRIDES['run-1'].u07c = 256. pick_build chose seed 256 regardless of its low score (0.58). Modelled as manualSeed=256 in opts.",
+      "text": "चेकलिस्ट चाहिए? कमेंट में सेफ़ लिखो, मैं सीधा डी एम में भेजूंगा।",
+      "manualSeed": 256,
+      "candidates": [
+        { "seed": 256, "asrScore": 0.58, "heard": "checklist चाहिए, comment में safe लिखो, मैं सीधा DM में भेजूँगा,", "pauses": 2, "longest": 0.64, "_measured": true },
+        { "seed": 42,  "asrScore": 0.99, "heard": "चेकलिस्ट चाहिए कमेट में सेफ लिखो मैं सीधा डी एम में भेजूँगा",    "pauses": 0, "longest": 0.00, "_measured": true },
+        { "seed": 99,  "asrScore": 0.99, "heard": "चेकलिस्ट चाहिए कमेंट में सेफ लिखो मैं सीधा डीम में भेजूंगा",     "pauses": 0, "longest": 0.00, "_measured": true }
+      ],
+      "expectedSeed": 256,
+      "_reason": "manual override: seed 256 always wins regardless of score or pauses"
+    }
+  ]
+}

@@ -63,7 +63,8 @@
       "elevenlabsVoiceId": "",
       "elevenlabsModel": "eleven_multilingual_v2",
       "indicf5RefAssetId": null,
-      "indicf5RefText": ""
+      "indicf5RefText": "",
+      "smartPick": false
     },
     "captions": {
       "fontSize": 76,
