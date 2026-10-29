@@ -1,0 +1,241 @@
+// Move: checklist — items tick in one by one, each with an entrance and a checkmark draw.
+// Inspired by Vibha's "Notes" card ticking effects. Up to 6 items.
+// Browser + Node safe: no Date / Math.random / fetch / @keyframes / animation: / foreignObject.
+import { clamp, lerp, prog, easeOut, easeBack } from '../shared/ease.js';
+import { measure } from '../shared/metrics.js';
+
+const n2 = (v) => Math.round(v * 100) / 100;
+const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+const MAX_ITEMS = 6;
+const ENTRANCE_DUR = 0.3;  // each item entrance
+const ITEM_STAGGER = 0.45; // time between item entrances
+const TICK_LAG = 0.2;      // tick draws this long after the item appears
+const EXIT_DUR = 0.2;
+const W = 680;
+const PAD_V = 36;
+const HEADER_H = 56;
+const CARD_R = 36;
+
+// Layout constants for item rows
+const PAD_LEFT = 28;        // pad from card left edge
+const DISC_R = 20;          // circle radius for tick
+const TEXT_X = PAD_LEFT + DISC_R * 2 + 16; // 84 — where item text starts
+const MAX_ITEM_W = W - TEXT_X - 16;         // 580 — max pixel width for item text
+const ROW_H_1L = 80;        // row height for a single-line item
+const ROW_H_2L = 112;       // row height for a two-line item
+const MIN_TEXT_SIZE = 30;   // smallest font before other measures
+const TEXT_WEIGHT = 700;
+
+/**
+ * Wrap `text` to at most 2 lines so each line fits within `maxW` pixels.
+ * If the remainder of the text won't fit on line 2, it is ellipsized with '…'.
+ * Returns a 1- or 2-element array of unescaped strings.
+ */
+function wrapItem(text, maxW, size, weight) {
+  const words = text.split(' ');
+
+  // Build line 1 greedily
+  let line1 = '';
+  let i = 0;
+  for (; i < words.length; i++) {
+    const trial = line1 ? `${line1} ${words[i]}` : words[i];
+    if (measure(trial, size, weight) <= maxW) {
+      line1 = trial;
+    } else {
+      break; // words[i] starts line 2
+    }
+  }
+
+  // Handle degenerate case: first word alone exceeds maxW
+  if (i === 0 && words.length > 0) {
+    line1 = words[0];
+    i = 1;
+  }
+
+  if (i >= words.length) return [line1]; // everything fits on line 1
+
+  const rest = words.slice(i);
+  const line2Full = rest.join(' ');
+
+  if (measure(line2Full, size, weight) <= maxW) {
+    return [line1, line2Full]; // fits without ellipsis
+  }
+
+  // Line 2 overflows: fill as many words as possible while still leaving room for '…'
+  let l2 = '';
+  for (const w of rest) {
+    const trial = l2 ? `${l2} ${w}` : w;
+    if (measure(`${trial}…`, size, weight) <= maxW) {
+      l2 = trial;
+    } else {
+      break;
+    }
+  }
+
+  // Rare: even the first word + '…' exceeds maxW — character-truncate
+  if (!l2) {
+    let ch = rest[0] ?? '';
+    while (ch.length > 0 && measure(`${ch}…`, size, weight) > maxW) {
+      ch = ch.slice(0, -1);
+    }
+    l2 = ch;
+  }
+
+  return [line1, `${l2}…`];
+}
+
+/**
+ * Compute item rows with word-wrapping, reducing textSize if needed.
+ * Returns { rows: [{ item, lines: string[] }], textSize, h }.
+ */
+function computeLayout(items) {
+  const slice = items.slice(0, MAX_ITEMS);
+  let textSize = 32;
+
+  let rows = slice.map(item => ({
+    item,
+    lines: wrapItem(item, MAX_ITEM_W, textSize, TEXT_WEIGHT),
+  }));
+
+  // Reduce font to MIN_TEXT_SIZE if the total card height would be unreasonably tall.
+  // Currently ROW_H_2L is fixed, so height is bounded by MAX_ITEMS * ROW_H_2L + PAD_V*2 + HEADER_H.
+  // This loop is a future-proof safety valve.
+  const h = () => PAD_V * 2 + HEADER_H
+    + rows.reduce((s, r) => s + (r.lines.length > 1 ? ROW_H_2L : ROW_H_1L), 0);
+
+  const MAX_H = PAD_V * 2 + HEADER_H + MAX_ITEMS * ROW_H_2L;
+  while (h() > MAX_H && textSize > MIN_TEXT_SIZE) {
+    textSize -= 2;
+    rows = slice.map(item => ({
+      item,
+      lines: wrapItem(item, MAX_ITEM_W, textSize, TEXT_WEIGHT),
+    }));
+  }
+
+  return { rows, textSize, h: h() };
+}
+
+export const move = {
+  id: 'checklist',
+  version: 1,
+  defaults: Object.freeze({ items: [] }),
+
+  validate(params) {
+    const { items } = params ?? {};
+    if (!Array.isArray(items)) return { ok: false, reason: 'items must be an array' };
+    if (items.length === 0) return { ok: false, reason: 'items must not be empty' };
+    if (items.length > MAX_ITEMS) return { ok: false, reason: `at most ${MAX_ITEMS} items` };
+    return { ok: true };
+  },
+
+  size(params) {
+    const items = (params?.items ?? []).slice(0, MAX_ITEMS);
+    if (items.length === 0) return { w: W, h: PAD_V * 2 + HEADER_H + ROW_H_1L };
+    const { h } = computeLayout(items);
+    return { w: W, h };
+  },
+
+  frame(t, d, params, style) {
+    const { items } = { ...move.defaults, ...params };
+    const { rows, textSize, h: H } = computeLayout(items);
+    const accent = style.accent ?? '#3A5BFF';
+    const ink = style.ink ?? '#0E1330';
+    const inkSoft = style.inkSoft ?? '#3B4266';
+    const panelFill = style.panel ?? '#FFFFFF';
+    const good = style.good ?? '#15803D';
+
+    const n = rows.length;
+    const lastItemAt = (n - 1) * ITEM_STAGGER;
+    const exitStart = Math.max(d - EXIT_DUR, lastItemAt + ENTRANCE_DUR + 0.1);
+    const exitK = prog(t, exitStart, EXIT_DUR);
+    const containerOpacity = n2(1 - exitK);
+
+    const shadow = style.shadow;
+    const shadowFilter = shadow
+      ? `<filter id="cl-sh" x="-8%" y="-8%" width="116%" height="130%"><feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="${shadow.color}" flood-opacity="${shadow.opacity}"/></filter>`
+      : '';
+    const filterAttr = shadow ? ' filter="url(#cl-sh)"' : '';
+
+    // clipPath: clips ALL card content to the card's rounded rect.
+    const clipDef = `<clipPath id="cl-clip"><rect x="0" y="0" width="${W}" height="${H}" rx="${CARD_R}"/></clipPath>`;
+
+    const headerSize = 30;
+    const lineH = textSize * 1.25; // inter-line distance for 2-line items
+
+    // Container panel
+    let out = `<rect x="0" y="0" width="${W}" height="${H}" rx="${CARD_R}" fill="${panelFill}"${filterAttr}/>`;
+    out += `<rect x="0" y="0" width="${W}" height="8" rx="4" fill="${accent}"/>`;
+
+    const headerK = prog(t, 0, ENTRANCE_DUR);
+    if (headerK > 0) {
+      out += `<text x="${PAD_LEFT}" y="${PAD_V + headerSize * 0.85}" font-family="Inter" font-weight="700" font-size="${headerSize}" fill="${accent}" opacity="${n2(easeOut(headerK))}" letter-spacing="2">CHECKLIST</text>`;
+    }
+
+    let rowY = PAD_V + HEADER_H;
+
+    rows.forEach(({ item, lines }, i) => {
+      const is2Line = lines.length > 1;
+      const rowH = is2Line ? ROW_H_2L : ROW_H_1L;
+
+      const itemAt = i * ITEM_STAGGER;
+      const k = prog(t, itemAt, ENTRANCE_DUR);
+      if (k > 0) {
+        const itemOpacity = n2(easeOut(k));
+        const slideX = n2((1 - easeOut(k)) * -60);
+        const cy = rowY + rowH / 2;
+
+        // Disc and tick
+        const tickAt = itemAt + TICK_LAG;
+        const tickK = prog(t, tickAt, 0.25);
+        const ticked = tickK >= 1;
+        const discFill = ticked ? good : 'none';
+        const discStroke = ticked ? good : accent;
+        const discEl = `<circle cx="${PAD_LEFT + DISC_R}" cy="${cy}" r="${DISC_R}" fill="${discFill}" stroke="${discStroke}" stroke-width="3"/>`;
+
+        let tickEl = '';
+        if (tickK > 0) {
+          const tickLen = 54;
+          const drawn = n2(tickLen * easeOut(tickK));
+          const x0 = PAD_LEFT + DISC_R - 10, y0 = cy + 2;
+          const xm = PAD_LEFT + DISC_R - 2, ym = cy + 10;
+          const x1 = PAD_LEFT + DISC_R + 12, y1 = cy - 8;
+          tickEl = `<path d="M ${x0} ${y0} L ${xm} ${ym} L ${x1} ${y1}" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="${drawn} ${tickLen}"/>`;
+        }
+
+        const textColor = ticked ? inkSoft : ink;
+        let textEl;
+        if (is2Line) {
+          // Two-line item: baselines symmetric around cy
+          const b1 = n2(cy - lineH * 0.5 + textSize * 0.36);
+          const b2 = n2(cy + lineH * 0.5 + textSize * 0.36);
+          textEl = `<text x="${TEXT_X}" font-family="Inter" font-weight="${TEXT_WEIGHT}" font-size="${textSize}" fill="${textColor}">`
+            + `<tspan x="${TEXT_X}" y="${b1}">${esc(lines[0])}</tspan>`
+            + `<tspan x="${TEXT_X}" y="${b2}">${esc(lines[1])}</tspan>`
+            + `</text>`;
+        } else {
+          const baselineY = n2(cy + textSize * 0.36);
+          textEl = `<text x="${TEXT_X}" y="${baselineY}" font-family="Inter" font-weight="${TEXT_WEIGHT}" font-size="${textSize}" fill="${textColor}">${esc(lines[0])}</text>`;
+        }
+
+        out += `<g opacity="${itemOpacity}" transform="translate(${slideX},0)">${discEl}${tickEl}${textEl}</g>`;
+      }
+
+      rowY += rowH;
+    });
+
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">`
+      + `<defs>${clipDef}${shadowFilter}</defs>`
+      + `<g opacity="${containerOpacity}">`
+      + `<g clip-path="url(#cl-clip)">${out}</g>`
+      + `</g>`
+      + `</svg>`;
+  },
+
+  spans(d, params) {
+    const n = Math.min((params?.items ?? []).length, MAX_ITEMS);
+    const lastItemAt = (n - 1) * ITEM_STAGGER;
+    const tickEnd = lastItemAt + ENTRANCE_DUR + TICK_LAG + 0.3;
+    return [[0, tickEnd]];
+  },
+};
