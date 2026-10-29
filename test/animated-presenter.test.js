@@ -12,12 +12,20 @@ import { buildAnimatedProject, selectPose } from '../src/presenter/animated/buil
 import { AppError } from '../src/core/errors.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const RIG_DIR = 'C:/Users/Gaurav/Documents/AI-PopUp-work/presenter/rig/muse';
 
-// Minimal rig config for tests that do not need real assets
-const fakeRigConfig = (rigDir = RIG_DIR) => ({
+// Synthetic fixture rig — minimal 1×1 PNG assets, no external deps
+const FIXTURE_RIG_DIR = path.join(here, 'fixtures', 'animated-rig', 'muse');
+const FIXTURE_GSAP = path.join(here, 'fixtures', 'animated-rig', 'gsap.min.js');
+
+// Real rig (optional) — present only on the creator's machine
+const REAL_RIG_DIR = 'C:/Users/Gaurav/Documents/AI-PopUp-work/presenter/rig/muse';
+const REAL_GSAP = 'C:/Users/Gaurav/Documents/AI-PopUp-work/spikes/hyperframes-c0/proj/assets/vendor/gsap.min.js';
+const hasRealRig = fs.existsSync(REAL_RIG_DIR) && fs.existsSync(REAL_GSAP);
+
+// Default config uses the synthetic fixture so tests are self-contained
+const fakeRigConfig = (rigDir = FIXTURE_RIG_DIR) => ({
   rigDir,
-  gsapPath: 'C:/Users/Gaurav/Documents/AI-PopUp-work/spikes/hyperframes-c0/proj/assets/vendor/gsap.min.js',
+  gsapPath: FIXTURE_GSAP,
   fps: 30,
 });
 
@@ -213,6 +221,81 @@ test('buildAnimatedProject: AI VOICE · AI ANIMATION label chip is present', asy
   });
   const html = fs.readFileSync(path.join(result.projectDir, 'index.html'), 'utf8');
   assert.match(html, /AI VOICE.*AI ANIMATION|AI ANIMATION.*AI VOICE/, 'AI label chip is present in the HTML');
+});
+
+// ---------------------------------------------------------------------------
+// Optional real-rig smoke test — skipped when the creator's machine is absent
+// ---------------------------------------------------------------------------
+
+test(
+  'buildAnimatedProject (real rig): project index.html is generated with full Muse assets',
+  { skip: hasRealRig ? false : 'real rig not present on this machine' },
+  async () => {
+    const outDir = makeOutDir('realrig');
+    const result = await buildAnimatedProject({
+      db: null,
+      contentId: 'cnt_real_rig',
+      scenes: SAMPLE_SCENES,
+      voiceFile: null,
+      mouthCues: MOUTH_CUES,
+      rigConfig: { rigDir: REAL_RIG_DIR, gsapPath: REAL_GSAP, fps: 30 },
+      duration: DURATION,
+      blinks: BLINKS,
+      outDir,
+    });
+    assert.ok(fs.existsSync(result.projectDir), 'project directory created');
+    const html = fs.readFileSync(path.join(result.projectDir, 'index.html'), 'utf8');
+    assert.match(html, /AI VOICE.*AI ANIMATION|AI ANIMATION.*AI VOICE/, 'AI label present');
+  },
+);
+
+// ---------------------------------------------------------------------------
+// contentId validation
+// ---------------------------------------------------------------------------
+
+test('buildAnimatedProject: invalid contentId (spaces/special chars) throws AppError 422', async () => {
+  const outDir = makeOutDir('invalidid');
+  await assert.rejects(
+    () => buildAnimatedProject({
+      db: null,
+      contentId: 'has spaces!!',
+      scenes: SAMPLE_SCENES,
+      voiceFile: null,
+      mouthCues: MOUTH_CUES,
+      rigConfig: fakeRigConfig(),
+      duration: DURATION,
+      blinks: BLINKS,
+      outDir,
+    }),
+    (err) => {
+      assert.ok(err instanceof AppError, 'throws AppError');
+      assert.equal(err.status, 422, 'status is 422');
+      assert.match(err.message, /contentId/i, 'message mentions contentId');
+      return true;
+    },
+  );
+});
+
+test('buildAnimatedProject: contentId too long throws AppError 422', async () => {
+  const outDir = makeOutDir('longid');
+  await assert.rejects(
+    () => buildAnimatedProject({
+      db: null,
+      contentId: 'a'.repeat(81),
+      scenes: SAMPLE_SCENES,
+      voiceFile: null,
+      mouthCues: MOUTH_CUES,
+      rigConfig: fakeRigConfig(),
+      duration: DURATION,
+      blinks: BLINKS,
+      outDir,
+    }),
+    (err) => {
+      assert.ok(err instanceof AppError);
+      assert.equal(err.status, 422);
+      return true;
+    },
+  );
 });
 
 // ---------------------------------------------------------------------------

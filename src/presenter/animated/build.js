@@ -14,17 +14,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { paths } from '../../config.js';
 import { AppError } from '../../core/errors.js';
+import { isUncPath } from '../path-validate.js';
 
 // Mouth shape index (muse-rig.js SHAPES = ['X','A','B','C','D','E','F','G','H'])
 const SHAPE_INDEX = { X: 0, A: 1, B: 2, C: 3, D: 4, E: 5, F: 6, G: 7, H: 8 };
 
 // ---------------------------------------------------------------------------
-// Validation helpers
+// Validation helpers (isUncPath imported from ../path-validate.js)
 // ---------------------------------------------------------------------------
-
-function isUncPath(p) {
-  return typeof p === 'string' && p.startsWith('\\\\');
-}
 
 function assertRigConfig({ rigDir, gsapPath }) {
   if (!rigDir) throw new AppError('animated_presenter_config', 'Animated presenter rig directory is not configured. Set presenter.animated.rigDir.', { status: 412 });
@@ -176,6 +173,15 @@ export async function buildAnimatedProject({
   blinks: blinkOverride = null,
   outDir,
 }) {
+  // Validate contentId at entry — must be URL-safe and bounded
+  if (!/^[A-Za-z0-9_-]{1,80}$/.test(String(contentId ?? ''))) {
+    throw new AppError(
+      'animated_presenter_config',
+      `contentId must match /^[A-Za-z0-9_-]{1,80}$/, got: ${String(contentId).slice(0, 30)}`,
+      { status: 422 },
+    );
+  }
+
   const { rigDir, gsapPath, fps = 30 } = rigConfig;
 
   // Validate rig configuration

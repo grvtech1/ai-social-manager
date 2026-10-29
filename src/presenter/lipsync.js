@@ -8,7 +8,9 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { validatePresenterFilePath } from './path-validate.js';
+import { AppError } from '../core/errors.js';
 
 // ---------------------------------------------------------------------------
 // Phoneme → mouth shape tables (from fuse.mjs)
@@ -158,11 +160,34 @@ export function fuseMouth({ align, rhubarb, levels, fps, nFrames, minScore = 0.0
 // ---------------------------------------------------------------------------
 
 /**
- * Run Rhubarb on a WAV file and return the parsed mouthCues array.
- * Uses --recognizer phonetic. Rejects if Rhubarb returns non-zero or the output
- * is not valid JSON. Respects the abort signal if provided.
+ * Kill a process tree on Windows via taskkill /T /F; falls back to child.kill() on other platforms.
+ * Best-effort: errors are silently swallowed.
  */
-export function runRhubarb({ voiceFile, rhubarbPath, signal = null }) {
+function killTree(child) {
+  try {
+    const sysroot = process.env.SystemRoot ?? 'C:\\Windows';
+    const taskkill = path.join(sysroot, 'System32', 'taskkill.exe');
+    spawnSync(taskkill, ['/T', '/F', '/PID', String(child.pid)], { stdio: 'ignore' });
+  } catch {
+    /* ignore taskkill failure */
+  }
+  try { child.kill(); } catch { /* ignore */ }
+}
+
+/**
+ * Run Rhubarb on a WAV file and return the parsed mouthCues array.
+ * Uses --recognizer phonetic. Rejects if Rhubarb returns non-zero, the output
+ * is not valid JSON, or the process does not complete within _timeoutMs.
+ *
+ * @param {object} opts
+ * @param {string}   opts.voiceFile      Absolute path to the voice WAV
+ * @param {string}   opts.rhubarbPath    Absolute path to rhubarb.exe
+ * @param {AbortSignal} [opts.signal]    Optional abort signal
+ * @param {Function} [opts._spawn]       Injectable spawn factory (for tests)
+ * @param {number}   [opts._timeoutMs]   Override timeout in ms (default 120 000)
+ * @returns {Promise<Array>}             Parsed mouthCues array
+ */
+export function runRhubarb({ voiceFile, rhubarbPath, signal = null, _spawn: spawnFn = spawn, _timeoutMs = null }) {
   return new Promise((resolve, reject) => {
     const tmp = path.join(os.tmpdir(), `rhubarb-${process.pid}-${Date.now()}.json`);
     const args = [
@@ -171,31 +196,63 @@ export function runRhubarb({ voiceFile, rhubarbPath, signal = null }) {
       '-o', tmp,
       voiceFile,
     ];
-    const child = spawn(rhubarbPath, args, { stdio: ['ignore', 'pipe', 'pipe'], shell: false });
+    const child = spawnFn(rhubarbPath, args, { stdio: ['ignore', 'pipe', 'pipe'], shell: false });
+
+    const timeoutMs = _timeoutMs ?? 120_000;
+
+    // settled prevents double-resolve/reject after timeout, abort, close, or error all fire
+    let settled = false;
+    const settle = (fn) => { if (settled) return; settled = true; clearTimeout(timer); fn(); };
+
+    const timer = setTimeout(() => {
+      settle(() => {
+        killTree(child);
+        fs.rmSync(tmp, { force: true });
+        reject(new AppError(
+          'animated_presenter_rhubarb_timeout',
+          `Rhubarb timed out after ${timeoutMs / 1000}s`,
+          { status: 504 },
+        ));
+      });
+    }, timeoutMs);
+
     if (signal) {
-      signal.addEventListener('abort', () => { try { child.kill(); } catch { /* ignore */ } });
+      signal.addEventListener('abort', () => {
+        settle(() => {
+          killTree(child);
+          fs.rmSync(tmp, { force: true });
+          const err = new Error('Rhubarb was aborted');
+          err.code = 'ABORT_ERR';
+          reject(err);
+        });
+      });
     }
+
     const stderr = [];
     child.stderr.on('data', (d) => stderr.push(d));
     child.on('close', (code) => {
-      if (code !== 0) {
-        const msg = Buffer.concat(stderr).toString('utf8').slice(0, 400);
+      settle(() => {
+        if (code !== 0) {
+          const msg = Buffer.concat(stderr).toString('utf8').slice(0, 400);
+          fs.rmSync(tmp, { force: true });
+          return reject(new Error(`Rhubarb exited with ${code}: ${msg}`));
+        }
+        let data;
+        try {
+          data = JSON.parse(fs.readFileSync(tmp, 'utf8'));
+        } catch (err) {
+          fs.rmSync(tmp, { force: true });
+          return reject(new Error(`Rhubarb output was not valid JSON: ${err.message}`));
+        }
         fs.rmSync(tmp, { force: true });
-        return reject(new Error(`Rhubarb exited with ${code}: ${msg}`));
-      }
-      let data;
-      try {
-        data = JSON.parse(fs.readFileSync(tmp, 'utf8'));
-      } catch (err) {
-        fs.rmSync(tmp, { force: true });
-        return reject(new Error(`Rhubarb output was not valid JSON: ${err.message}`));
-      }
-      fs.rmSync(tmp, { force: true });
-      resolve(data.mouthCues);
+        resolve(data.mouthCues);
+      });
     });
     child.on('error', (err) => {
-      fs.rmSync(tmp, { force: true });
-      reject(err);
+      settle(() => {
+        fs.rmSync(tmp, { force: true });
+        reject(err);
+      });
     });
   });
 }
@@ -233,14 +290,20 @@ export async function getMouthCues({
   const neutral = () => ({ shapes: new Array(nFrames).fill('X'), stats: {}, source: 'neutral' });
 
   if (!rhubarbPath) {
-    log('Rhubarb is not configured (rhubarbPath is empty) — using neutral mouth. Set presenter.animated.rhubarbPath in local-tools.json to enable lip sync.');
+    log('Rhubarb is not configured (rhubarbPath is empty) — using neutral mouth. Set presenter.animated.rhubarbPath in Settings to enable lip sync.');
     return neutral();
   }
+
+  // Validate path before spawning — bad path is a configuration error, not a graceful degrade.
+  // validatePresenterFilePath throws AppError for non-empty invalid paths; returns false only for ''.
+  validatePresenterFilePath(rhubarbPath, 'Rhubarb executable');
 
   let cues;
   try {
     cues = await runRhubarb({ voiceFile, rhubarbPath, signal });
   } catch (err) {
+    // AppErrors (e.g. timeout from Issue 1) propagate; generic spawn/process errors degrade to neutral.
+    if (err instanceof AppError) throw err;
     log(`Rhubarb failed (${err.message}) — using neutral mouth for this render.`);
     return neutral();
   }

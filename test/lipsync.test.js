@@ -5,8 +5,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { EventEmitter } from 'node:events';
 import { fileURLToPath } from 'node:url';
-import { fuseMouth, getMouthCues } from '../src/presenter/lipsync.js';
+import { fuseMouth, getMouthCues, runRhubarb } from '../src/presenter/lipsync.js';
+import { AppError } from '../src/core/errors.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURE = path.join(here, 'fixtures', 'rhubarb-breach-v3-1.json');
@@ -133,13 +135,56 @@ test('getMouthCues: missing Rhubarb path → all X (neutral), no crash, warns', 
   assert.ok(shapes.every((s) => s === 'X'), 'all shapes are neutral X');
   assert.equal(source, 'neutral');
   assert.ok(warnings.some((w) => /rhubarb/i.test(w)), 'a warning mentions Rhubarb');
+  assert.ok(!warnings.some((w) => /local-tools\.json/i.test(w)), 'warning must not mention local-tools.json (config lives in Settings)');
 });
 
-test('getMouthCues: non-existent Rhubarb exe → neutral mouth without crashing', async () => {
+test('getMouthCues: non-existent rhubarbPath → AppError (bad path must not silently neutralize)', async () => {
   const nFrames = 60;
-  const { shapes } = await getMouthCues({
+  await assert.rejects(
+    () => getMouthCues({
+      voiceFile: '/nonexistent/voice.wav',
+      rhubarbPath: '/nonexistent/rhubarb.exe',
+      align: { units: [] },
+      levels: loud(nFrames),
+      fps: FPS,
+      nFrames,
+      log: () => {},
+    }),
+    (err) => {
+      assert.ok(err instanceof AppError, `expected AppError, got ${err.constructor?.name}: ${err.message}`);
+      assert.match(err.message, /not found|rhubarb/i, 'error mentions missing path');
+      return true;
+    },
+  );
+});
+
+test('getMouthCues: UNC rhubarbPath → AppError', async () => {
+  const nFrames = 60;
+  await assert.rejects(
+    () => getMouthCues({
+      voiceFile: '/nonexistent/voice.wav',
+      rhubarbPath: '\\\\server\\share\\rhubarb.exe',
+      align: { units: [] },
+      levels: loud(nFrames),
+      fps: FPS,
+      nFrames,
+      log: () => {},
+    }),
+    (err) => {
+      assert.ok(err instanceof AppError);
+      assert.match(err.message, /UNC/i, 'error mentions UNC');
+      return true;
+    },
+  );
+});
+
+test('getMouthCues: rhubarbPath exists but process fails (graceful degrade → neutral)', async () => {
+  // Node.js binary exists on disk and is a file — but it is not Rhubarb,
+  // so it will exit non-zero; getMouthCues should degrade to neutral.
+  const nFrames = 60;
+  const { shapes, source } = await getMouthCues({
     voiceFile: '/nonexistent/voice.wav',
-    rhubarbPath: '/nonexistent/rhubarb',
+    rhubarbPath: process.execPath,
     align: { units: [] },
     levels: loud(nFrames),
     fps: FPS,
@@ -147,7 +192,62 @@ test('getMouthCues: non-existent Rhubarb exe → neutral mouth without crashing'
     log: () => {},
   });
   assert.equal(shapes.length, nFrames);
-  assert.ok(shapes.every((s) => s === 'X'));
+  assert.ok(shapes.every((s) => s === 'X'), 'all shapes are neutral X');
+  assert.equal(source, 'neutral');
+});
+
+// ---------------------------------------------------------------------------
+// runRhubarb timeout — Issue 1 HIGH
+// ---------------------------------------------------------------------------
+
+test('runRhubarb: hangs past _timeoutMs → rejects with AppError (timeout)', async () => {
+  // Fake spawn: returns a child-like EventEmitter that never emits 'close'.
+  const fakeSpawn = (_exe, _args, _opts) => {
+    const child = new EventEmitter();
+    child.pid = 0;
+    child.stderr = new EventEmitter();
+    child.kill = () => {};
+    return child;
+  };
+
+  await assert.rejects(
+    () => runRhubarb({
+      voiceFile: '/fake/voice.wav',
+      rhubarbPath: '/fake/rhubarb.exe',
+      _spawn: fakeSpawn,
+      _timeoutMs: 60,   // 60 ms — fast for tests
+    }),
+    (err) => {
+      assert.ok(err instanceof AppError, `expected AppError, got ${err?.constructor?.name}: ${err?.message}`);
+      assert.match(err.message, /timed out/i, 'message says timed out');
+      return true;
+    },
+  );
+});
+
+test('runRhubarb: respects abort signal — rejects before timeout fires', async () => {
+  const fakeSpawn = (_exe, _args, _opts) => {
+    const child = new EventEmitter();
+    child.pid = 0;
+    child.stderr = new EventEmitter();
+    child.kill = () => {};
+    return child;
+  };
+
+  const ac = new AbortController();
+  const p = runRhubarb({
+    voiceFile: '/fake/voice.wav',
+    rhubarbPath: '/fake/rhubarb.exe',
+    signal: ac.signal,
+    _spawn: fakeSpawn,
+    _timeoutMs: 5000,  // long timeout; abort fires first
+  });
+  ac.abort();
+  // Aborting causes the promise to reject with code ABORT_ERR (not a timeout)
+  await assert.rejects(p, (err) => {
+    assert.equal(err.code, 'ABORT_ERR', 'rejected with ABORT_ERR code');
+    return true;
+  });
 });
 
 test('getMouthCues: deterministic — two calls with same inputs produce identical shapes', async () => {
