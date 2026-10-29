@@ -8,6 +8,9 @@ import { ffmpeg, probe } from './ffmpeg.js';
 
 const GRID_W = 96;
 const SOLID = 128; // matte value (0–255) counted as you
+// Single source of truth for the sampling rate: the fps= filter and the per-frame
+// timestamp calculation both derive from this constant so they can never drift apart.
+export const SAMPLE_FPS = 2;
 const MIN_ROW = 0.03; // a row with less than 3 % of you is above your head
 const FACE_FROM_TOP = 0.58; // the face centre (nose) sits ~58 % of the way from head top to neck
 const NARROWED = 0.9; // past the widest part of the head once a row is 10 % narrower
@@ -50,9 +53,31 @@ const median = (xs) => {
 };
 
 /**
+ * The widest face band (highest headTop / lowest neck) of per-frame samples whose timestamp
+ * falls inside [start, end). When no sample lands in that window, falls back to the nearest.
+ * Returns { faceTop, faceBottom } in output pixels (0..height-1), or null when samples is
+ * empty/falsy. margin (default 20 px) widens each edge to account for small movements.
+ * 29 Oct 2026: per-cue face extent for caption placement when faceTrack is on.
+ */
+export function faceExtentForCue(samples, start, end, height, margin = 20) {
+  if (!samples?.length) return null;
+  const inside = samples.filter((s) => s.t >= start && s.t < end);
+  const use = inside.length
+    ? inside
+    : [samples.reduce((best, s) => Math.abs(s.t - (start + end) / 2) < Math.abs(best.t - (start + end) / 2) ? s : best, samples[0])];
+  const minHeadTop = Math.min(...use.map((s) => s.headTop));
+  const maxNeck = Math.max(...use.map((s) => s.neck));
+  return {
+    faceTop: Math.max(0, Math.round(minHeadTop * height) - margin),
+    faceBottom: Math.min(height - 1, Math.round(maxNeck * height) + margin),
+  };
+}
+
+/**
  * Your shape in a matte video, from frames sampled over its first `seconds`: { headTop, neck,
  * faceY } as fractions of the height (medians, so a hand or a turn does not move it), or null
- * when too few frames show a person.
+ * when too few frames show a person. Also returns `samples`: all valid per-frame shapes with
+ * their timestamp `t` (seconds), for per-cue face extent when faceTrack is on.
  */
 export async function silhouette(matteFile, { dir, seconds = 10 } = {}) {
   const v = (await probe(matteFile)).streams.find((s) => s.codec_type === 'video');
@@ -60,22 +85,29 @@ export async function silhouette(matteFile, { dir, seconds = 10 } = {}) {
   const h = Math.max(2, Math.round((GRID_W * v.height) / v.width / 2) * 2);
   const raw = path.join(dir, `silhouette_${process.pid}_${Date.now()}.gray`);
   try {
-    await ffmpeg(['-v', 'error', '-t', String(seconds), '-i', matteFile, '-an', '-vf', `fps=2,scale=${GRID_W}:${h}:flags=area,format=gray`, '-f', 'rawvideo', raw], { timeoutMs: 2 * 60_000 });
+    await ffmpeg(['-v', 'error', '-t', String(seconds), '-i', matteFile, '-an', '-vf', `fps=${SAMPLE_FPS},scale=${GRID_W}:${h}:flags=area,format=gray`, '-f', 'rawvideo', raw], { timeoutMs: 2 * 60_000 });
     const data = fs.readFileSync(raw);
     const size = GRID_W * h;
     const shapes = [];
+    // 29 Oct 2026: also collect per-sample shapes with timestamps for faceExtentForCue
+    const samples = [];
     for (let f = 0; f + size <= data.length; f += size) {
+      const frameIdx = f / size;
+      const t = frameIdx / SAMPLE_FPS; // derived from SAMPLE_FPS to stay consistent with the filter
       const rows = Array.from({ length: h }, (_, y) => {
         let on = 0;
         for (let x = 0; x < GRID_W; x += 1) if (data[f + y * GRID_W + x] >= SOLID) on += 1;
         return on / GRID_W;
       });
       const shape = frameShape(rows);
-      if (shape) shapes.push(shape);
+      if (shape) {
+        shapes.push(shape);
+        samples.push({ t, headTop: shape.headTop, neck: shape.neck, faceY: shape.faceY });
+      }
     }
     if (shapes.length < 2) return null;
     const round = (x) => Math.round(x * 1000) / 1000;
-    return { headTop: round(median(shapes.map((s) => s.headTop))), neck: round(median(shapes.map((s) => s.neck))), faceY: round(median(shapes.map((s) => s.faceY))), frames: shapes.length };
+    return { headTop: round(median(shapes.map((s) => s.headTop))), neck: round(median(shapes.map((s) => s.neck))), faceY: round(median(shapes.map((s) => s.faceY))), frames: shapes.length, samples };
   } finally {
     fs.rmSync(raw, { force: true });
   }

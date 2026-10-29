@@ -289,7 +289,12 @@ export function captionPlacement(cue, { settings, frame, fontSize, lineCount = 1
   const faceBottom = cue?.faceBottom ?? frame.faceBottom;
   const requested = Number.isFinite(fontSize) ? fontSize : settings.production.captions.fontSize;
   const position = captionCanvasPosition(settings);
-  if (!Number.isFinite(faceBottom) && !position && !headerHeight) return { marginV: Math.round(H - explicit), fontSize: requested, adjusted: false, positioned: false };
+  if (!Number.isFinite(faceBottom) && !position && !headerHeight) {
+    // Simple placement (no face, no canvas position, no header): derive bottom/height from the
+    // same formula fitBand uses so callers (placements array, QC check) always get finite values.
+    const simpleHeight = Math.ceil(requested * Math.max(1, lineCount) * 1.3 * Math.max(1, scale) + CAPTION_OUTLINE * 2 + CAPTION_SHADOW);
+    return { marginV: Math.round(H - explicit), fontSize: requested, adjusted: false, positioned: false, bottom: explicit, height: simpleHeight };
+  }
   if (Number.isFinite(faceBottom) && (faceBottom < 0 || faceBottom >= H)) throw new Error('The measured face boundary is outside the output frame');
   if (position && requested < 24) throw new Error('Caption scale makes the text smaller than 24 output pixels; increase the size or scale');
   const safeTop = settings.production.safeArea.top;
@@ -357,6 +362,9 @@ export function buildAss(cues, { settings, frame, keyTerms = null, headerHeight 
   const maxWidth = captionLineWidth(settings, frame);
   const issues = [];
   const fallbacks = [];
+  // 29 Oct 2026 fix: per-cue placement boxes returned so QC reads the rendered placement
+  // (including any promoted headerHeight) instead of re-calling captionPlacement separately.
+  const placements = [];
   const anyDeva = cues.some((c) => hasDevanagari(c.text));
   // "Inter ExtraBold" is its own family (not bold); Devanagari's bold face is chosen by the Bold flag.
   const fontName = anyDeva ? 'Noto Sans Devanagari' : 'Inter ExtraBold';
@@ -382,6 +390,7 @@ export function buildAss(cues, { settings, frame, keyTerms = null, headerHeight 
     const widthAtSize = size => Math.max(...wrapped.lines.map(line => (measure(line, size, CAPTION_WEIGHT) + Math.max(0, line.length - 1) * CAPTION_SPACING) * visualScale));
     const placement = captionPlacement(c, { settings, frame, fontSize, lineCount: wrapped.lines.length, scale: visualScale, widthAtSize, headerHeight });
     if (placement.fallback) fallbacks.push({ index: i, mode: placement.fallback, headerHeight: placement.headerHeight, top: placement.bottom - placement.height, bottom: placement.bottom, fontSize: placement.fontSize });
+    placements.push({ index: i, bottom: placement.bottom, height: placement.height, faceTop: c.faceTop, faceBottom: c.faceBottom });
     const mv = Number.isFinite(c.marginV) || placement.adjusted ? placement.marginV : 0;
     const sizeTag = `${captionPositionTag(placement)}${placement.fontSize !== fontSize ? `{\\fs${placement.fontSize}}` : ''}`;
     if (!cap.highlightWord || highlight === 'none' || all.length < 2) {
@@ -427,5 +436,5 @@ export function buildAss(cues, { settings, frame, keyTerms = null, headerHeight 
     ...events,
     '',
   ].join('\n');
-  return { ass, issues, headerHeight, fallbacks };
+  return { ass, issues, headerHeight, fallbacks, placements };
 }

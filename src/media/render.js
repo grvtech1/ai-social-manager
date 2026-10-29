@@ -20,7 +20,7 @@ import { jobSignal } from '../core/job-context.js';
 import { studioClip, studioMatteOf, studioPlacement, studioStats, STUDIO_PIPELINE_VERSION } from './matte.js';
 import { activeArea, cropToArea } from './active-area.js';
 import { BEAT_FPS, beatFrames, depthTitle, placeBeats, sceneBeats } from './beats.js';
-import { silhouette } from './silhouette.js';
+import { faceExtentForCue, silhouette } from './silhouette.js';
 import { withEditSettings, editedCaptionCues, audioFades } from './edit-settings.js';
 import { editorSourcePackage } from '../content/editor-source.js';
 import { boundedClipAsset } from './editor-clips.js';
@@ -105,7 +105,8 @@ export function transcriptKey(db, pkg, narrationAsset = null) {
   return null;
 }
 
-function renderSettings(settings, narrationAsset, pkg = null, transcript = null, screen = null) {
+// Exported for fingerprint unit tests; not part of the public render API.
+export function renderSettings(settings, narrationAsset, pkg = null, transcript = null, screen = null) {
   const p = settings.production;
   const mode = pkg ? presenterMode(pkg) : 'none';
   const voice = CLIP_VOICE.has(mode)
@@ -128,8 +129,11 @@ function renderSettings(settings, narrationAsset, pkg = null, transcript = null,
     // Only present when his look is on, so earlier renders keep their fingerprints (src/media/look.js, depth.js).
     ...(pkg && lookOf(pkg) !== 'original' ? { look: LOOK_VERSION } : {}),
     ...(pkg && lookOf(pkg) === 'depth' ? { depth: DEPTH_VERSION } : {}),
-    captions: p.captions,
+    // 29 Oct 2026: faceTrack is stripped from the captions fingerprint key and added as its own
+    // top-level key only when on, so all existing renders keep their byte-identical fingerprints.
+    captions: (({ faceTrack: _ft, ...rest }) => rest)(p.captions),
     captionLayout: CAPTION_LAYOUT_VERSION,
+    ...(p.captions.faceTrack ? { captionFaceTrack: true } : {}),
     // Only present when off, so existing renders keep their fingerprints.
     ...(p.autoZoom === false ? { autoZoom: false } : {}),
     // Only present when the video shows a screen recording: each one's clean copy and the switches that edit it.
@@ -1491,7 +1495,10 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         }) : Promise.resolve(null)),
       ));
       // Where your head is in the finished frame: pop-ups stay above it, the title tucks behind it.
-      shape = matteFinal ? await silhouette(matteFinal, { dir, seconds: Math.min(30, total) }).catch(() => null) : null;
+      // 29 Oct 2026: faceTrack samples the whole clip so per-cue extents cover the full video;
+      // with faceTrack off the 30 s cap is unchanged and no samples are used downstream.
+      const silSeconds = settings.production.captions.faceTrack ? total : Math.min(30, total);
+      shape = matteFinal ? await silhouette(matteFinal, { dir, seconds: silSeconds }).catch(() => null) : null;
       const headTopY = shape ? Math.round(shape.headTop * 1920) : Math.round(FACE_FULL_AT * 1920 - 330);
       const neckY = shape ? Math.round(shape.neck * 1920) : headTopY + 560;
       const colors = settings.brand.colors;
@@ -1634,18 +1641,47 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       const last = timings.findIndex((sc) => cue.end > sc.start && cue.end <= sc.end + 0.001);
       if(pkg.editSettings?.captions?.cues && mixed && index !== last)throw invalid('A custom caption crosses a layout change. Split it at the scene boundary.');
       if(mixed && perScene[index] === 'split')return {...cue,marginV:1920-splitF.captionBottom};
-      return shape && !(mixed && perScene[index] === 'split') ? { ...cue,faceTop:Math.round(shape.headTop*1920),faceBottom:Math.round(shape.neck*1920),upperBandOccupied:captionUpperBandOccupied(cue,faceOverlays) } : cue;
+      if (!shape || (mixed && perScene[index] === 'split')) return cue;
+      // 29 Oct 2026: faceTrack – per-cue extent replaces the global 30 s median so captions
+      // clear the face even when the creator moves or tilts their head mid-clip. Full-frame only;
+      // split seams are already handled above. Falls back to global shape when samples are absent.
+      const cueExtent = settings.production.captions.faceTrack && shape.samples
+        ? faceExtentForCue(shape.samples, cue.start, cue.end, 1920)
+        : null;
+      return { ...cue,
+        faceTop: cueExtent?.faceTop ?? Math.round(shape.headTop * 1920),
+        faceBottom: cueExtent?.faceBottom ?? Math.round(shape.neck * 1920),
+        upperBandOccupied: captionUpperBandOccupied(cue, faceOverlays),
+      };
     });
     // Speaking freely is fine — but numbers from a source must be said as the source says them.
     const missingFacts = spoken ? missingSpokenFacts(pkg, spoken) : [];
     const ctaUnheard = spoken ? unheardCta(pkg, spoken) : null;
     // moves hook: kinetic captions
     const capKt = settings.production.captions.keyTerms ? captionKeyTerms(pkg) : null;
-    const { ass, issues: captionIssues, headerHeight: captionHeaderHeight, fallbacks: captionFallbacks } = c.style === 'kinetic' ? buildKineticAss(cues, { settings: capSettings, frame: capFrame, keyTerms: capKt, accent: resolveKineticAccent(c.kinetic?.accent ?? 'cardStyle', capSettings, pkg) }) : buildAss(cues, { settings: capSettings, frame: capFrame, keyTerms: capKt });
+    // Capture the full build result so the QC overlap check below can read the actual
+    // per-cue placements (including any promoted headerHeight) without re-calling captionPlacement.
+    const assResult = c.style === 'kinetic' ? buildKineticAss(cues, { settings: capSettings, frame: capFrame, keyTerms: capKt, accent: resolveKineticAccent(c.kinetic?.accent ?? 'cardStyle', capSettings, pkg) }) : buildAss(cues, { settings: capSettings, frame: capFrame, keyTerms: capKt });
+    const { ass, issues: captionIssues, headerHeight: captionHeaderHeight, fallbacks: captionFallbacks } = assResult;
     if (captionFallbacks.length) {
       const modes = [...new Set(captionFallbacks.map(f => f.mode))];
       captionClearance = { ...(captionClearance ?? { status: 'unknown' }), fallbacks: modes, headerHeight: captionHeaderHeight };
       log(`captions: ${modes.join(', ')} fallback${captionHeaderHeight ? ` (${captionHeaderHeight}px reserved header; whole picture preserved)` : ''}; review this placement on the exact render`, null, 'warn');
+    }
+    // 29 Oct 2026: faceTrack QC – read the rendered placement boxes from assResult.placements so
+    // the headerHeight that was actually used is exactly what the QC checks. Re-calling
+    // captionPlacement without the promoted headerHeight could check a different band and give
+    // a false fail (header clear of face) or a false pass (header crossing the face band).
+    if (settings.production.captions.faceTrack && shape?.samples) {
+      const overlapping = (assResult.placements ?? []).filter((p) => {
+        if (!Number.isFinite(p.faceTop) || !Number.isFinite(p.faceBottom)) return false;
+        const captionTop = p.bottom - p.height;
+        return captionTop < p.faceBottom && p.bottom > p.faceTop;
+      });
+      if (overlapping.length) {
+        captionClearance = { ...(captionClearance ?? { status: 'measured' }), overlapping };
+        log(`captions: ${overlapping.length} cue(s) overlap the face band after per-cue placement; QC will require review`, null, 'warn');
+      }
     }
     fs.writeFileSync(path.join(dir, 'captions.ass'), ass, 'utf8');
     // SRT/VTT: sentence-level cues on the same clock as the burned-in captions.

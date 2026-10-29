@@ -88,7 +88,8 @@
         "accent": "cardStyle",
         "popMs": 120,
         "serifScale": 1.15
-      }
+      },
+      "faceTrack": false
     },
     "safeArea": {
       "top": 220,
