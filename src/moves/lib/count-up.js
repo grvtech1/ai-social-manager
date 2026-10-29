@@ -2,6 +2,7 @@
 // Browser + Node safe: no Date / Math.random / fetch / @keyframes / animation: / foreignObject.
 // Fonts: Inter (all weights), serif-400i (Instrument Serif Italic) — bundled in src/media/fonts.js.
 import { clamp, lerp, prog, easeOut, easeBack } from '../shared/ease.js';
+import { measure } from '../../media/fonts.js';
 
 // ── Devanagari digit map ──────────────────────────────────────────────────────
 const DEVA = { '०': 0, '१': 1, '२': 2, '३': 3, '४': 4, '५': 5, '६': 6, '७': 7, '८': 8, '९': 9 };
@@ -89,17 +90,38 @@ const EXIT_DUR = 0.2;
 // Width and height of the overlay card (1080×1920 canvas pixels).
 const W = 420;
 const H = 220;
+// Maximum text width with 16 px padding each side.
+const MAX_TEXT_W = W - 32;
+
+/** Compute the final displayed label string (widest it can ever get). */
+function finalLabelStr(params) {
+  const { to, unit = null } = params;
+  if (unit === 'hazaar') return formatIndian(to / 1_000, 'hazaar');
+  if (unit === 'lakh') return formatIndian(to / 100_000, 'lakh');
+  if (unit === 'crore') return formatIndian(to / 10_000_000, 'crore');
+  if (unit === '%') return formatIndian(to, '%');
+  if (unit === '₹') return formatIndian(to, '₹');
+  return formatIndian(to);
+}
+
+/** Find the largest font size (step-2) that fits `label` within MAX_TEXT_W. */
+function fittedSize(label, defaultSize) {
+  let sz = defaultSize;
+  while (sz > 20 && measure(label, sz, 800) > MAX_TEXT_W) {
+    sz -= 2;
+  }
+  return sz;
+}
 
 /** Compute the displayed value string at local time t. */
 function displayValue(t, d, params) {
   const { from = 0, to, unit } = params;
-  // Count runs from ENTRANCE_DUR to (d - EXIT_DUR); before that shows `from`, after shows `to`.
-  const countStart = ENTRANCE_DUR;
-  const countEnd = Math.max(countStart + 0.05, d - EXIT_DUR);
-  const k = easeOut(prog(t, countStart, countEnd - countStart));
+  // Count ends well before the exit: finishes at ~30 % of the clip's hold time.
+  const countEnd = ENTRANCE_DUR + (d - ENTRANCE_DUR - EXIT_DUR) * 0.3;
+  const k = easeOut(clamp((t - ENTRANCE_DUR) / Math.max(countEnd - ENTRANCE_DUR, 0.01)));
   const raw = lerp(from, to, k);
 
-  if (unit === 'hazaar') return formatIndian(raw / 1000, 'hazaar');
+  if (unit === 'hazaar') return formatIndian(raw / 1_000, 'hazaar');
   if (unit === 'lakh') return formatIndian(raw / 100_000, 'lakh');
   if (unit === 'crore') return formatIndian(raw / 10_000_000, 'crore');
   if (unit === '%') return formatIndian(raw, '%');
@@ -129,7 +151,7 @@ export const move = {
   /**
    * Pure SVG frame at local time t (0..d).
    * Entrance: scale from 0.5 with easeBack over ENTRANCE_DUR.
-   * Count: number ticks up during the hold.
+   * Count: number ticks up during the hold, finishes at ~30 % through the clip.
    * Exit: fade out over EXIT_DUR at the end.
    */
   frame(t, d, params, style) {
@@ -148,13 +170,14 @@ export const move = {
 
     const label = displayValue(t, d, resolved);
 
-    // The card: a white panel with accent border, the number in large ink type,
-    // the unit (if any) in a smaller accent serif label below.
+    // Auto-fit: find the largest font size where the final label fits in the card.
+    const finLabel = finalLabelStr(resolved);
+    const defaultNumSize = unit ? 96 : 108;
+    const numSize = fittedSize(finLabel, defaultNumSize);
+
     const cx = W / 2;
     const cy = H / 2;
     const r = 36;
-    const numSize = unit ? 96 : 108;
-    const unitSize = 42;
     const panelFill = style.panel ?? '#FFFFFF';
     const ink = style.ink ?? '#0E1330';
     const accent = style.accent ?? '#3A5BFF';
@@ -165,21 +188,22 @@ export const move = {
       : '';
     const filterAttr = shadow ? ' filter="url(#cu-sh)"' : '';
 
-    // Panel
-    let panel = `<rect x="3" y="3" width="${W - 6}" height="${H - 6}" rx="${r}" fill="${panelFill}"${filterAttr}/>`;
-    // Accent top stripe
-    panel += `<rect x="3" y="3" width="${W - 6}" height="8" rx="${r}" fill="${accent}"/>`;
-    // Accent outline
-    panel += `<rect x="3" y="3" width="${W - 6}" height="${H - 6}" rx="${r}" fill="none" stroke="${accent}" stroke-width="3"/>`;
+    // clipPath ensures the accent stripe and all content stay within the card's rounded corners.
+    const clipDef = `<clipPath id="cu-clip"><rect x="0" y="0" width="${W}" height="${H}" rx="${r}"/></clipPath>`;
 
-    // Number text
-    const numY = unit ? cy - 10 : cy + numSize * 0.36;
+    // Card panel, accent stripe (rx=4 avoids squashed-ellipse at 8 px height), and outline.
+    const panelEl = `<rect x="0" y="0" width="${W}" height="${H}" rx="${r}" fill="${panelFill}"${filterAttr}/>`
+      + `<rect x="0" y="0" width="${W}" height="8" rx="4" fill="${accent}"/>`
+      + `<rect x="0" y="0" width="${W}" height="${H}" rx="${r}" fill="none" stroke="${accent}" stroke-width="3"/>`;
+
+    // Number text, vertically centred.
+    const numY = cy + numSize * 0.36;
     const numEl = `<text x="${cx}" y="${numY}" font-family="Inter" font-weight="800" font-size="${numSize}" fill="${ink}" text-anchor="middle">${esc(label)}</text>`;
 
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">`
-      + `<defs>${shadowFilter}</defs>`
-      + `<g opacity="${finalOpacity}" transform="translate(${cx},${cy}) scale(${n2(sc)}) translate(${-cx},${-cy})">`
-      + panel
+      + `<defs>${clipDef}${shadowFilter}</defs>`
+      + `<g clip-path="url(#cu-clip)" opacity="${finalOpacity}" transform="translate(${cx},${cy}) scale(${n2(sc)}) translate(${-cx},${-cy})">`
+      + panelEl
       + numEl
       + `</g>`
       + `</svg>`;
@@ -188,7 +212,7 @@ export const move = {
 
   /** Local-time spans where the frame changes (entrance + count animation). */
   spans(d, _params) {
-    const countEnd = Math.max(ENTRANCE_DUR + 0.05, d - EXIT_DUR);
+    const countEnd = ENTRANCE_DUR + (d - ENTRANCE_DUR - EXIT_DUR) * 0.3;
     return [[0, countEnd]];
   },
 };

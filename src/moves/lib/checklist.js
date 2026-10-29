@@ -16,6 +16,7 @@ const W = 680;
 const ROW_H = 80;
 const PAD_V = 36;
 const HEADER_H = 56;
+const CARD_R = 36;
 
 function height(n) {
   return PAD_V * 2 + HEADER_H + n * ROW_H;
@@ -62,14 +63,18 @@ export const move = {
       : '';
     const filterAttr = shadow ? ' filter="url(#cl-sh)"' : '';
 
+    // clipPath: clips ALL card content (including the top accent bar) to the card's
+    // rounded rect, preventing the straight-edged bar from leaking past the rounded corners.
+    const clipDef = `<clipPath id="cl-clip"><rect x="0" y="0" width="${W}" height="${H}" rx="${CARD_R}"/></clipPath>`;
+
     const headerSize = 30;
     const textSize = 32;
     const discR = 20;
     const pad = 28;
 
     // Container panel (the whole card)
-    let out = `<rect x="0" y="0" width="${W}" height="${H}" rx="36" fill="${panelFill}"${filterAttr}/>`;
-    // Accent top bar
+    let out = `<rect x="0" y="0" width="${W}" height="${H}" rx="${CARD_R}" fill="${panelFill}"${filterAttr}/>`;
+    // Accent top bar: rx=4 prevents ellipse effect; clipped by the outer clipPath at corners.
     out += `<rect x="0" y="0" width="${W}" height="8" rx="4" fill="${accent}"/>`;
     // Header "Checklist" label
     const headerK = prog(t, 0, ENTRANCE_DUR);
@@ -108,7 +113,7 @@ export const move = {
         tickEl = `<path d="M ${x0} ${y0} L ${xm} ${ym} L ${x1} ${y1}" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="${drawn} ${tickLen}"/>`;
       }
 
-      // Item text
+      // Item text (clipped to card — long items are clipped rather than overflowing)
       const textX = pad + discR * 2 + 16;
       const textEl = `<text x="${textX}" y="${cy + textSize * 0.36}" font-family="Inter" font-weight="700" font-size="${textSize}" fill="${ticked ? inkSoft : ink}">${esc(item)}</text>`;
 
@@ -116,8 +121,10 @@ export const move = {
     });
 
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">`
-      + `<defs>${shadowFilter}</defs>`
-      + `<g opacity="${containerOpacity}">${out}</g>`
+      + `<defs>${clipDef}${shadowFilter}</defs>`
+      + `<g opacity="${containerOpacity}">`
+      + `<g clip-path="url(#cl-clip)">${out}</g>`
+      + `</g>`
       + `</svg>`;
     return svg;
   },

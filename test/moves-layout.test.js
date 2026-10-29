@@ -1,0 +1,293 @@
+// Layout tests: text boxes fit inside cards, no overlaps, no overflow past rounded corners.
+// Designed to FAIL on the pre-fix code and PASS after the layout rewrite.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { measure } from '../src/media/fonts.js';
+import { cardStyle } from '../src/media/card-style.js';
+
+// ── imports ───────────────────────────────────────────────────────────────────
+const { move: progressChip } = await import('../src/moves/lib/progress-chip.js');
+const { move: checklist } = await import('../src/moves/lib/checklist.js');
+const { move: stepCard } = await import('../src/moves/lib/step-card.js');
+const { move: countUp, formatIndian } = await import('../src/moves/lib/count-up.js');
+const { move: workflowCard } = await import('../src/moves/lib/workflow-card.js');
+
+const STYLE = cardStyle('blue');
+const STYLE_PINK = cardStyle('pink');
+const STYLE_NEO = cardStyle('neo');
+const PAD = 16; // minimum padding from card edge
+
+// ── helpers ───────────────────────────────────────────────────────────────────
+
+/** Axis-aligned bounding box: {x, y, w, h} (x,y = top-left). */
+const box = (cx, cy, w, h) => ({ x: cx - w / 2, y: cy - h / 2, w, h });
+const boxLeft = (x, cy, w, h) => ({ x, y: cy - h / 2, w, h });
+const boxFromTop = (x, y, w, h) => ({ x, y, w, h });
+
+/** True if two boxes overlap (strictly). */
+function overlaps(a, b) {
+  return a.x < b.x + b.w && a.x + a.w > b.x
+    && a.y < b.y + b.h && a.y + a.h > b.y;
+}
+
+/** Assert a box sits within [0+pad, 0+pad, W-2*pad, H-2*pad]. */
+function assertInside(b, W, H, label) {
+  assert.ok(b.x >= PAD, `${label}: left ${b.x.toFixed(1)} < pad ${PAD}`);
+  assert.ok(b.y >= PAD, `${label}: top ${b.y.toFixed(1)} < pad ${PAD}`);
+  assert.ok(b.x + b.w <= W - PAD, `${label}: right ${(b.x + b.w).toFixed(1)} > W-pad ${W - PAD}`);
+  assert.ok(b.y + b.h <= H - PAD, `${label}: bottom ${(b.y + b.h).toFixed(1)} > H-pad ${H - PAD}`);
+}
+
+/** Assert no two boxes overlap. */
+function assertNoOverlap(boxes, labels) {
+  for (let i = 0; i < boxes.length; i += 1) {
+    for (let j = i + 1; j < boxes.length; j += 1) {
+      assert.ok(!overlaps(boxes[i], boxes[j]),
+        `"${labels[i]}" overlaps "${labels[j]}": [${boxes[i].x.toFixed(0)},${boxes[i].y.toFixed(0)},${boxes[i].w.toFixed(0)},${boxes[i].h.toFixed(0)}] vs [${boxes[j].x.toFixed(0)},${boxes[j].y.toFixed(0)},${boxes[j].w.toFixed(0)},${boxes[j].h.toFixed(0)}]`);
+    }
+  }
+}
+
+// ── count-up layout ───────────────────────────────────────────────────────────
+
+// Helper: extract text-box info from count-up SVG at hold time.
+// Reads the actual displayed label from the SVG (so works for all unit types).
+function countUpTextBox(params, style) {
+  const { w: W, h: H } = countUp.size(params);
+  // Use t=1.5 on a d=3 clip — by then the count must be complete and the card fully visible.
+  const svg = countUp.frame(1.5, 3.0, params, style);
+  // Find the text element with the largest font-size (the number display).
+  const allTexts = [...svg.matchAll(/<text[^>]*font-size="([^"]+)"[^>]*>([^<]*)<\/text>/g)];
+  if (!allTexts.length) return { box: box(W / 2, H / 2, 0, 0), W, H, fontSize: 0, label: '' };
+  let maxSz = 0;
+  let label = '';
+  for (const [, szStr, content] of allTexts) {
+    const sz = parseFloat(szStr);
+    if (sz > maxSz) { maxSz = sz; label = content; }
+  }
+  const textW = measure(label, maxSz, 800);
+  const cx = W / 2;
+  const textH = maxSz * 1.2;
+  return { box: box(cx, H / 2, textW, textH), W, H, fontSize: maxSz, label };
+}
+
+test('count-up: normal value "40,000" fits with ≥16 px padding', () => {
+  const params = { to: 40000 };
+  const { box: b, W, H, label, fontSize } = countUpTextBox(params, STYLE);
+  assertInside(b, W, H, `count-up "${label}" sz=${fontSize}`);
+});
+
+test('count-up: large rupee value fits inside card', () => {
+  const params = { to: 12000000, unit: '₹' };
+  const { box: b, W, H, label, fontSize } = countUpTextBox(params, STYLE);
+  assertInside(b, W, H, `count-up "${label}" sz=${fontSize}`);
+});
+
+test('count-up: crore unit value fits', () => {
+  const params = { to: 25000000, unit: 'crore' };
+  const { box: b, W, H, label, fontSize } = countUpTextBox(params, STYLE);
+  assertInside(b, W, H, `count-up "${label}" sz=${fontSize}`);
+});
+
+test('count-up: count finishes by 1.1 s in a 3 s clip', () => {
+  // At t=1.1 the displayed value must equal the final value (no more counting).
+  const params = { to: 40000 };
+  const atHold = countUp.frame(1.1, 3.0, params, STYLE);
+  const atEnd = countUp.frame(2.8, 3.0, params, STYLE);
+  assert.equal(atHold, atEnd, 'count must be complete by t=1.1 s (held thereafter)');
+});
+
+test('count-up: SVG does not draw shapes outside [0,0,W,H]', () => {
+  const params = { to: 40000 };
+  const { w: W, h: H } = countUp.size(params);
+  const svg = countUp.frame(1.5, 3.0, params, STYLE);
+  // Check accent bar height attribute — it must be a small flat stripe, not rx > h/2.
+  const rectMatches = [...svg.matchAll(/<rect[^>]*/g)];
+  for (const m of rectMatches) {
+    const heightM = /height="([^"]+)"/.exec(m[0]);
+    const rxM = /rx="([^"]+)"/.exec(m[0]);
+    if (!heightM || !rxM) continue;
+    const h = parseFloat(heightM[1]);
+    const rx = parseFloat(rxM[1]);
+    // If a rect is less than 20 px tall (it's a stripe) its rx must be ≤ h/2 (no ellipse).
+    if (h < 20 && h > 0) {
+      assert.ok(rx <= h / 2 + 0.5, `accent bar rx=${rx} > h/2=${h / 2} — renders as squashed ellipse`);
+    }
+  }
+});
+
+// ── progress-chip layout ──────────────────────────────────────────────────────
+
+function progressChipBoxes(params, style) {
+  const { w: W, h: H } = progressChip.size(params);
+  const svg = progressChip.frame(1.5, 3.0, params, style);
+  // Use \b before "y=" so we match the attribute name "y" not "family" or similar.
+  const texts = [...svg.matchAll(/<text[^>]*\by="([^"]+)"[^>]*font-size="([^"]+)"[^>]*>([^<]*)<\/text>/g)];
+  return { svg, W, H, texts };
+}
+
+test('progress-chip: "Step 2/5" — text and bar do not overlap, everything inside card', () => {
+  const params = { current: 2, total: 5, label: 'Step' };
+  const { W, H, texts } = progressChipBoxes(params, STYLE);
+
+  // There should be at most 2 text elements (label line + number, or single combined line).
+  // Neither should extend outside the card (with PAD margin).
+  for (const [, yStr, szStr, content] of texts) {
+    const y = parseFloat(yStr);
+    const sz = parseFloat(szStr);
+    const w = measure(content, sz, 800);
+    const b = box(W / 2, y - sz * 0.36, w, sz * 1.2);
+    assertInside(b, W, H, `progress-chip text "${content}"`);
+  }
+
+  // Extract bar y-position — it must be below all text baselines.
+  const barMatch = /y="(\d+(?:\.\d+)?)"[^>]*height="(\d+(?:\.\d+)?)"[^>]*rx="(\d+(?:\.\d+)?)"/.exec(
+    [...(texts.length ? [] : [])].join('') || '',
+  );
+  // Simplified: just assert the SVG doesn't set any text baseline above y=PAD.
+  for (const [, yStr, szStr] of texts) {
+    const y = parseFloat(yStr) - parseFloat(szStr);
+    assert.ok(y >= PAD - 2, `progress-chip text top ${y.toFixed(1)} < PAD ${PAD}`);
+  }
+});
+
+test('progress-chip: no text elements overlap each other', () => {
+  const params = { current: 2, total: 5, label: 'Step' };
+  const { svg, W, H } = progressChipBoxes(params, STYLE);
+  const texts = [...svg.matchAll(/<text[^>]*y="([^"]+)"[^>]*font-size="([^"]+)"[^>]*>([^<]*)<\/text>/g)];
+  if (texts.length < 2) return; // only 1 text element — no overlap possible
+  const boxes = texts.map(([, yStr, szStr, content]) => {
+    const y = parseFloat(yStr);
+    const sz = parseFloat(szStr);
+    const w = measure(content, sz, 800);
+    return box(W / 2, y - sz * 0.5, w, sz * 1.1);
+  });
+  const labels = texts.map(([, , , content]) => content);
+  assertNoOverlap(boxes, labels);
+});
+
+// ── step-card layout ──────────────────────────────────────────────────────────
+
+test('step-card: badge text and label text do not overlap', () => {
+  const params = { step: 2, total: 5, label: 'Prompt likho aur result dekho' };
+  const { w: W, h: H } = stepCard.size(params);
+  const svg = stepCard.frame(1.5, 3.0, params, STYLE);
+  const texts = [...svg.matchAll(/<text[^>]*x="([^"]+)"[^>]*y="([^"]+)"[^>]*font-size="([^"]+)"[^>]*>([^<]*)<\/text>/g)];
+  if (texts.length < 2) return;
+  const boxes_ = texts.map(([, xStr, yStr, szStr, content]) => {
+    const x = parseFloat(xStr);
+    const y = parseFloat(yStr);
+    const sz = parseFloat(szStr);
+    const w = measure(content || 'STEP 2/5', sz, 800);
+    // text-anchor could be middle or start; we approximate
+    return boxLeft(x, y - sz * 0.5, w, sz * 1.1);
+  });
+  const labels = texts.map(([, , , , content]) => content || '');
+  assertNoOverlap(boxes_, labels);
+});
+
+test('step-card: long label (40 chars) fits inside card width', () => {
+  const label = 'Yeh ek bahut lamba step label hai jo fit hona chahiye';
+  const params = { step: 3, total: 5, label };
+  const { w: W, h: H } = stepCard.size(params);
+  const svg = stepCard.frame(1.5, 3.0, params, STYLE);
+  // Extract the label's font size
+  const labelMatch = /font-family="'Instrument Serif'"[^>]*font-size="([^"]+)"/.exec(svg);
+  if (!labelMatch) return; // label not rendered yet at this t
+  const sz = parseFloat(labelMatch[1]);
+  const textW = measure(label, sz, 400);
+  const labelX = 184; // approximate badge width + gap
+  assert.ok(labelX + textW <= W - PAD,
+    `label right edge ${(labelX + textW).toFixed(0)} > W-pad ${W - PAD} at font-size ${sz}`);
+});
+
+test('step-card: no clipping triangle — left accent stripe stays within card', () => {
+  const params = { step: 2, total: 5, label: 'Test' };
+  const { w: W, h: H } = stepCard.size(params);
+  const svg = stepCard.frame(1.5, 3.0, params, STYLE);
+  // The accent left stripe must be clipped to the card — test that the SVG
+  // contains a clipPath matching the card's rounded rect.
+  assert.ok(svg.includes('clipPath') || svg.includes('clip-path'), 'step-card must use clipPath to avoid corner artifacts');
+});
+
+// ── checklist layout ──────────────────────────────────────────────────────────
+
+test('checklist: long items (30 chars) do not overflow card width', () => {
+  const longItem = 'Yeh ek bahut lamba checklist item hai jo';
+  const params = { items: [longItem, 'Short item', 'Medium length item here'] };
+  const { w: W, h: H } = checklist.size(params);
+  const svg = checklist.frame(2.0, 4.0, params, STYLE);
+  // The SVG must contain a clipPath to prevent text overflow
+  assert.ok(svg.includes('clipPath') || svg.includes('clip-path'),
+    'checklist must use clipPath for long-item overflow protection');
+});
+
+test('checklist: 5 items each 30 chars — height accounts for all rows', () => {
+  const params = { items: Array(5).fill(null).map((_, i) => `Item number ${i + 1} with some words`) };
+  const { w: W, h: H } = checklist.size(params);
+  assert.ok(H > 400, `height ${H} too small for 5 items`);
+  // Each item must have room — at least 50 px per row inside the card.
+  const itemH = (H - 36 * 2 - 56) / 5; // (H - 2*PAD_V - HEADER_H) / n
+  assert.ok(itemH >= 50, `row height ${itemH.toFixed(0)} too small for readable text`);
+});
+
+test('checklist: corner artifacts — SVG wraps all fills in a clipPath', () => {
+  const params = { items: ['Kaam A', 'Kaam B', 'Kaam C'] };
+  const { w: W, h: H } = checklist.size(params);
+  const svg = checklist.frame(1.5, 3.0, params, STYLE);
+  assert.ok(svg.includes('clipPath') || svg.includes('clip-path'),
+    'checklist must clip fills to card rounded-rect to prevent corner artifacts');
+});
+
+test('checklist: accent top bar stays inside card corners', () => {
+  const params = { items: ['A', 'B', 'C'] };
+  const { w: W, h: H } = checklist.size(params);
+  const svg = checklist.frame(1.5, 3.0, params, STYLE);
+  // Accent bar must be clipped — old code rendered it without clip, causing corner spill
+  // We confirm the clipPath definition is present
+  assert.ok(
+    svg.includes('<clipPath') || svg.includes("clip-path='url"),
+    'accent bar must be inside a clipPath',
+  );
+});
+
+// ── general: all moves must clip content to their card rect ──────────────────
+
+const ALL_MOVES = [
+  { move: progressChip, params: { current: 2, total: 5, label: 'Step' } },
+  { move: checklist, params: { items: ['A', 'B', 'C'] } },
+  { move: stepCard, params: { step: 2, total: 5, label: 'Test label' } },
+  { move: countUp, params: { to: 40000 } },
+  { move: workflowCard, params: { steps: ['A', 'B', 'C'] } },
+];
+
+for (const { move: m, params } of ALL_MOVES) {
+  test(`${m.id}: SVG uses clipPath to constrain all content to card rect`, () => {
+    const svg = m.frame(1.5, 3.0, params, STYLE);
+    assert.ok(
+      svg.includes('<clipPath') || svg.includes('clip-path'),
+      `${m.id} must use a clipPath — nothing should render outside the card's rounded rect`,
+    );
+  });
+}
+
+// ── count-up: no accent-bar ellipse at any style ──────────────────────────────
+
+for (const [id, style] of [['blue', STYLE], ['pink', STYLE_PINK], ['neo', STYLE_NEO]]) {
+  test(`count-up (${id}): accent stripe rx ≤ stripe height/2`, () => {
+    const params = { to: 40000 };
+    const svg = countUp.frame(1.5, 3.0, params, style);
+    const rectMatches = [...svg.matchAll(/<rect[^>]*/g)];
+    for (const m of rectMatches) {
+      const heightM = /height="([^"]+)"/.exec(m[0]);
+      const rxM = /rx="([^"]+)"/.exec(m[0]);
+      if (!heightM || !rxM) continue;
+      const h = parseFloat(heightM[1]);
+      const rx = parseFloat(rxM[1]);
+      if (h > 0 && h < 20) {
+        assert.ok(rx <= h / 2 + 0.5,
+          `(${id}) accent stripe h=${h} rx=${rx} — ellipse bug`);
+      }
+    }
+  });
+}

@@ -1,4 +1,5 @@
 // Generate PNG contact sheets: each move at 3 times side by side.
+// Generates normal + stress params for blue / pink / neo styles.
 // Run: node --disable-warning=ExperimentalWarning scripts/gen-moves-sheets.mjs
 import fs from 'node:fs';
 import path from 'node:path';
@@ -14,19 +15,51 @@ import { fontPaths } from '../src/media/fonts.js';
 const OUT = 'C:/Users/Gaurav/Documents/AI-PopUp-review/175-weekend-integration/moves-sheet';
 fs.mkdirSync(OUT, { recursive: true });
 
-const STYLE_BLUE = cardStyle('blue');
-const STYLE_PINK = cardStyle('pink');
-const STYLE_NEO  = cardStyle('neo');
-const DURATION   = 3.0;
+const STYLES = [
+  { id: 'blue', style: cardStyle('blue') },
+  { id: 'pink', style: cardStyle('pink') },
+  { id: 'neo',  style: cardStyle('neo') },
+];
+const DURATION = 3.0;
 
-const SPECS = [
-  { move: progressChip, params: { current: 2, total: 5, label: 'Step' },                   style: STYLE_BLUE },
-  { move: checklist,    params: { items: ['Login mat karo', 'Card details mat dena', 'Har step check karo'] }, style: STYLE_PINK },
-  { move: stepCard,     params: { step: 2, total: 5, label: 'Prompt likho' },               style: STYLE_NEO  },
-  { move: countUp,      params: { to: 40000 },                                              style: STYLE_BLUE },
-  { move: workflowCard, params: { steps: ['Idea', 'Script', 'Publish'] },                   style: STYLE_BLUE },
+// ── params: normal + stress ───────────────────────────────────────────────────
+const MOVE_SPECS = [
+  {
+    move: progressChip,
+    normal: { current: 2, total: 5, label: 'Step' },
+    stress: { current: 5, total: 10, label: 'Step' },
+  },
+  {
+    move: checklist,
+    normal: { items: ['Login mat karo', 'Card details mat dena', 'Har step check karo'] },
+    stress: {
+      items: [
+        'Pehla kaam: Apna Google account open karo',
+        'Doosra kaam: Settings mein jaao phir click karo',
+        'Teesra kaam: Privacy section dhundo seedha',
+        'Chautha kaam: Permissions review karo ek baar',
+        'Paanch: Save karo aur bahar aao dhyan se',
+      ],
+    },
+  },
+  {
+    move: stepCard,
+    normal: { step: 2, total: 5, label: 'Prompt likho' },
+    stress: { step: 3, total: 5, label: 'Yeh ek bahut lamba step label hai jo fit hona chahiye' },
+  },
+  {
+    move: countUp,
+    normal: { to: 40000 },
+    stress: { to: 12000000, unit: '₹' },
+  },
+  {
+    move: workflowCard,
+    normal: { steps: ['Idea', 'Script', 'Publish'] },
+    stress: { steps: ['Research karo', 'Script likhna', 'Video record', 'Edit aur cut'] },
+  },
 ];
 
+// ── render helpers ────────────────────────────────────────────────────────────
 const RESVG_OPTS = () => ({
   fitTo: { mode: 'original' },
   font: { fontFiles: fontPaths(), loadSystemFonts: false, defaultFontFamily: 'Inter' },
@@ -34,8 +67,7 @@ const RESVG_OPTS = () => ({
 const svgToPng = (svg) => new Resvg(svg, RESVG_OPTS()).render().asPng();
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-function makeSheet(spec) {
-  const { move: m, params, style } = spec;
+function makeSheet(m, params, style, filename) {
   const d = DURATION;
   const times = [0.0, d * 0.5, d * 0.95];
   const labels = [`t=0s`, `t=${(d * 0.5).toFixed(1)}s`, `t=${(d * 0.95).toFixed(2)}s`];
@@ -50,13 +82,11 @@ function makeSheet(spec) {
   const sheetW = frameW * 3 + GAP * 2 + PAD * 2;
   const sheetH = frameH + TOP_H + BOT_H + PAD * 2;
 
-  // Render frames to PNG first (sync)
   const pngs = times.map((t) => svgToPng(m.frame(t, d, params, style)));
 
-  // Build composite SVG with embedded PNG data URIs
   let svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${sheetW}" height="${sheetH}">`;
   svg += `<rect width="${sheetW}" height="${sheetH}" fill="#DDE1EA" rx="14"/>`;
-  svg += `<text x="${sheetW / 2}" y="${PAD + 28}" font-family="Inter" font-weight="800" font-size="22" fill="#1A1F36" text-anchor="middle">${esc(m.id)}</text>`;
+  svg += `<text x="${sheetW / 2}" y="${PAD + 28}" font-family="Inter" font-weight="800" font-size="22" fill="#1A1F36" text-anchor="middle">${esc(m.id)} — ${esc(filename.replace(`${m.id}-`, '').replace('.png', ''))}</text>`;
 
   pngs.forEach((png, i) => {
     const x = PAD + i * (frameW + GAP);
@@ -68,19 +98,26 @@ function makeSheet(spec) {
   });
 
   svg += '</svg>';
-
   const sheet = svgToPng(svg);
-  const outPath = path.join(OUT, `${m.id}.png`);
+  const outPath = path.join(OUT, filename);
   fs.writeFileSync(outPath, sheet);
-  console.log(`  ${m.id}.png  ${sheet.length} bytes  (${frameW}×${frameH} per frame)`);
+  console.log(`  ${filename}  ${sheet.length} bytes  (${frameW}×${frameH} per frame)`);
 }
 
-console.log('Generating contact sheets...');
-for (const spec of SPECS) {
-  try {
-    makeSheet(spec);
-  } catch (err) {
-    console.error(`  ${spec.move.id}: FAILED: ${err.message}`);
+console.log('Generating contact sheets (normal + stress, 3 styles)...');
+let total = 0;
+for (const { move: m, normal, stress } of MOVE_SPECS) {
+  for (const { id: styleId, style } of STYLES) {
+    for (const [label, params] of [['normal', normal], ['stress', stress]]) {
+      const filename = `${m.id}-${styleId}-${label}.png`;
+      try {
+        makeSheet(m, params, style, filename);
+        total += 1;
+      } catch (err) {
+        console.error(`  ${filename}: FAILED: ${err.message}`);
+        console.error(err.stack);
+      }
+    }
   }
 }
-console.log('Done. Output:', OUT);
+console.log(`Done. ${total} sheets → ${OUT}`);

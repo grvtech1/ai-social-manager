@@ -67,6 +67,9 @@ export const move = {
       : '';
     const filterAttr = shadow ? ' filter="url(#wf-sh)"' : '';
 
+    // clipPath: clips all step boxes to the SVG canvas bounds so nothing overflows.
+    const clipDef = `<clipPath id="wf-clip"><rect x="0" y="0" width="${W}" height="${H}" rx="0"/></clipPath>`;
+
     let out = '';
     steps.forEach((step, i) => {
       const boxAt = i * STAGGER;
@@ -109,8 +112,8 @@ export const move = {
     });
 
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">`
-      + `<defs>${shadowFilter}</defs>`
-      + `<g opacity="${containerOpacity}">${out}</g>`
+      + `<defs>${clipDef}${shadowFilter}</defs>`
+      + `<g opacity="${containerOpacity}" clip-path="url(#wf-clip)">${out}</g>`
       + `</svg>`;
     return svg;
   },

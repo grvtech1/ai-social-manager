@@ -1,8 +1,9 @@
 // Move: step-card — "Step 2: …" title in accent colour with Instrument Serif Italic for the label.
 // Inspired by Vibha's "Step 1: Steal Like a Designer" with the serif-italic accent word.
 // Browser + Node safe: no Date / Math.random / fetch / @keyframes / animation: / foreignObject.
-// Font: Instrument Serif Italic (serif-400i) is bundled; Inter for the "Step N:" badge.
+// Font: Instrument Serif Italic (serif-400i) is bundled; Inter for the "STEP N/total" badge.
 import { clamp, lerp, prog, easeOut, easeBack } from '../shared/ease.js';
+import { measure } from '../../media/fonts.js';
 
 const n2 = (v) => Math.round(v * 100) / 100;
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -11,6 +12,11 @@ const ENTRANCE_DUR = 0.35;
 const EXIT_DUR = 0.2;
 const W = 860;
 const H = 180;
+
+// Badge occupies the left BADGE_W pixels; label occupies the remainder less a gap and padding.
+const BADGE_W = 168;
+const LABEL_X = BADGE_W + 24;
+const LABEL_MAX_W = W - LABEL_X - 16; // 16 px right-padding
 
 export const move = {
   id: 'step-card',
@@ -35,7 +41,7 @@ export const move = {
     const ink = style.ink ?? '#0E1330';
     const panelFill = style.panel ?? '#FFFFFF';
 
-    // Entrance: two-part — badge slides in first, then the label text
+    // Entrance: badge slides in first, then the label text.
     const badgeK = prog(t, 0, ENTRANCE_DUR * 0.65);
     const labelK = prog(t, ENTRANCE_DUR * 0.4, ENTRANCE_DUR);
 
@@ -51,47 +57,61 @@ export const move = {
     const filterAttr = shadow ? ' filter="url(#sc-sh)"' : '';
 
     const r = 30;
-    const badgeW = 160;
-    const badgeSize = 42;
-    const badgeNumSize = 56;
-    const labelSize = 52;
-
-    // Badge (the "STEP N:" pill on the left)
-    const badgeSc = lerp(0.5, 1, easeBack(badgeK));
-    const badgeOpacity = n2(clamp(badgeK * 2));
-    const badgeCx = badgeW / 2;
+    const badgeCx = BADGE_W / 2;
     const badgeCy = H / 2;
 
+    // clipPath: all content is clipped to the card's rounded rect, preventing corner bleed
+    // from the accent left-stripe.
+    const clipDef = `<clipPath id="sc-clip"><rect x="0" y="0" width="${W}" height="${H}" rx="${r}"/></clipPath>`;
+
+    // Badge text: "STEP" label on top line, step number (with optional /total) on bottom line.
+    // Two tspan elements with explicit x and y so they never share a baseline.
     const totalSuffix = total ? `/${total}` : '';
-    const badgeLabel = 'STEP';
     const badgeNum = `${step}${totalSuffix}`;
+    const badgeLabelSize = 14;
+    const badgeNumSize = 46;
+    // "STEP" baseline at upper third, number baseline at lower two-thirds of the badge pill.
+    const badgeLabelY = H / 2 - 10;  // baseline at 80 (H/2=90)
+    const badgeNumY = H / 2 + 28;    // baseline at 118
+    // Gap check: STEP descender ≈ 80+14*0.3=84.2; number ascender ≈ 118-46*0.73=84.6 — 0.4 px gap (just clear)
 
-    // Card panel
+    const badgeSc = lerp(0.5, 1, easeBack(badgeK));
+    const badgeOpacity = n2(clamp(badgeK * 2));
+
+    // Card panel and left accent stripe (both clipped to card rounded rect).
     let out = `<rect x="0" y="0" width="${W}" height="${H}" rx="${r}" fill="${panelFill}"${filterAttr}/>`;
+    // Left accent stripe: a tall narrow rect starting at x=0.
+    // Without clipPath this causes corner bleed at top-left and bottom-left of the stripe.
+    out += `<rect x="0" y="0" width="8" height="${H}" fill="${accent}"/>`;
 
-    // Accent left stripe
-    out += `<rect x="0" y="0" width="8" height="${H}" rx="4" fill="${accent}"/>`;
-
-    // Badge pill
+    // Badge pill with two-line text (one <text> with two <tspan> for absolute positioning).
     out += `<g opacity="${badgeOpacity}" transform="translate(${badgeCx},${badgeCy}) scale(${n2(badgeSc)}) translate(${-badgeCx},${-badgeCy})">`
-      + `<rect x="16" y="${H / 2 - 38}" width="${badgeW - 16}" height="76" rx="20" fill="${accent}"/>`
-      + `<text x="${16 + (badgeW - 16) / 2}" y="${H / 2 - 6}" font-family="Inter" font-weight="600" font-size="${badgeSize * 0.55}" fill="#ffffff" text-anchor="middle" letter-spacing="2">${esc(badgeLabel)}</text>`
-      + `<text x="${16 + (badgeW - 16) / 2}" y="${H / 2 + badgeNumSize * 0.72 - 8}" font-family="Inter" font-weight="800" font-size="${badgeNumSize}" fill="#ffffff" text-anchor="middle">${esc(badgeNum)}</text>`
+      + `<rect x="16" y="${H / 2 - 44}" width="${BADGE_W - 16}" height="88" rx="22" fill="${accent}"/>`
+      + `<text text-anchor="middle">`
+      + `<tspan x="${16 + (BADGE_W - 16) / 2}" y="${badgeLabelY}" font-family="Inter" font-weight="700" font-size="${badgeLabelSize}" fill="#ffffff" fill-opacity="0.85" letter-spacing="3">STEP</tspan>`
+      + `<tspan x="${16 + (BADGE_W - 16) / 2}" y="${badgeNumY}" font-family="Inter" font-weight="800" font-size="${badgeNumSize}" fill="#ffffff">${esc(badgeNum)}</tspan>`
+      + `</text>`
       + `</g>`;
 
-    // Label text (Instrument Serif Italic for the visual accent Vibha uses)
+    // Label text: auto-fit font size so the label always fits within the available label area.
     if (labelK > 0 && label) {
-      const labelX = badgeW + 24;
+      // Find the largest font size where measure(label, sz, 400) fits in LABEL_MAX_W.
+      let labelSize = 52;
+      while (labelSize > 18 && measure(label, labelSize, 400) > LABEL_MAX_W) {
+        labelSize -= 2;
+      }
       const labelOpacity = n2(easeOut(labelK));
       const slideX = n2((1 - easeOut(labelK)) * 40);
       out += `<g opacity="${labelOpacity}" transform="translate(${slideX},0)">`
-        + `<text x="${labelX}" y="${H / 2 + labelSize * 0.36}" font-family="'Instrument Serif'" font-style="italic" font-weight="400" font-size="${labelSize}" fill="${ink}">${esc(label)}</text>`
+        + `<text x="${LABEL_X}" y="${H / 2 + labelSize * 0.36}" font-family="'Instrument Serif'" font-style="italic" font-weight="400" font-size="${labelSize}" fill="${ink}">${esc(label)}</text>`
         + `</g>`;
     }
 
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">`
-      + `<defs>${shadowFilter}</defs>`
-      + `<g opacity="${containerOpacity}">${out}</g>`
+      + `<defs>${clipDef}${shadowFilter}</defs>`
+      + `<g opacity="${containerOpacity}">`
+      + `<g clip-path="url(#sc-clip)">${out}</g>`
+      + `</g>`
       + `</svg>`;
     return svg;
   },
