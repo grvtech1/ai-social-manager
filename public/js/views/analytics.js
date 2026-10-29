@@ -1,5 +1,6 @@
 import { api, act, ago, html, mount, badge, fmtDate, num, money, tabs, modal, field, readForm, toast } from '../lib.js';
 import { barChart, lineChart } from '../charts.js';
+import { render as renderLearning } from './learning.js';
 
 const pct = (v) => (Number.isFinite(v) ? `${v.toFixed(1)}%` : '—');
 // "Views kyun?" cells: a number the platform did not give is a dash, never a guess.
@@ -7,8 +8,9 @@ const pctOr = (v) => (Number.isFinite(v) ? `${Math.round(v)}%` : '—');
 const secondsOr = (v) => (Number.isFinite(v) ? `${v.toFixed(1)} s` : '—');
 const countOr = (v) => (Number.isFinite(v) ? num(v) : '—');
 
-export async function render(el) {
-  mount(el, html`<div class="view-head"><div><h1>Results</h1><p class="muted">Raw observations are stored separately from calculated metrics. YouTube, Instagram and Facebook define "views" differently, so they are never added together or compared directly. Missing metrics are shown as unavailable — never estimated.</p></div></div><div class="tabs" id="a-tabs"></div><div id="a-body"></div>`);
+export async function render(el, rest = [], params = {}) {
+  // C10: outer Numbers / Learning tabs. #/learning redirects here with ?tab=learning.
+  mount(el, html`<div class="view-head"><div><h1>Stats</h1><p class="muted">Raw observations are stored separately from calculated metrics. YouTube, Instagram and Facebook define "views" differently, so they are never added together or compared directly. Missing metrics are shown as unavailable — never estimated.</p></div></div><div class="tabs" id="a-outer-tabs"></div><div id="a-numbers"><div class="tabs" id="a-tabs"></div><div id="a-body"></div></div><div id="a-learning" hidden></div>`);
   const body = el.querySelector('#a-body');
   let summary = null;
   const views = {
@@ -237,6 +239,20 @@ export async function render(el) {
   // Open on the check-ins when some are waiting: those numbers are what the learning runs on.
   const waiting = await api('GET', '/api/analytics/due').then((d) => d.length).catch(() => 0);
   tabs(el.querySelector('#a-tabs'), [['due', waiting ? `Numbers due (${waiting})` : 'Numbers due'], ['why', 'Views kyun?'], ['overview', 'Dashboard'], ['links', 'Published links'], ['experiments', 'Experiments'], ['import', 'Import & definitions']], (k) => views[k]().catch((e) => mount(body, html`<div class="alert danger">${e.message}</div>`)), waiting ? 'due' : 'why');
+  // Outer Numbers / Learning toggle. params.tab=learning arrives from the #/learning redirect.
+  const initialOuter = params?.tab === 'learning' ? 'learning' : 'numbers';
+  tabs(el.querySelector('#a-outer-tabs'), [['numbers', 'Numbers'], ['learning', 'Learning']], async (k) => {
+    const numbersDiv = el.querySelector('#a-numbers');
+    const learningDiv = el.querySelector('#a-learning');
+    if (k === 'learning') {
+      numbersDiv.hidden = true;
+      learningDiv.hidden = false;
+      await renderLearning(learningDiv).catch((e) => mount(learningDiv, html`<div class="alert danger">${e.message}</div>`));
+    } else {
+      numbersDiv.hidden = false;
+      learningDiv.hidden = true;
+    }
+  }, initialOuter);
 }
 
 // YouTube Shorts: "stayed to watch" (higher is better); Instagram: skip rate (lower is better).

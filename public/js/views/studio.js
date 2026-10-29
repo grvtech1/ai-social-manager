@@ -97,30 +97,44 @@ export async function render(el, [selectedId]) {
         <a class="back-link" href="#/studio">${icon('back')} All videos</a>
         <h2 class="detail-h">${item.title}</h2>
         <div class="row small detail-meta">${badge(item.state)}${version ? html`<span class="badge">v${version.version_no} · ${version.created_by}</span>` : ''}${item.sample ? html`<span class="badge info">${item.sample_label ?? 'Sample content'}</span>` : ''}<span class="muted">cost so far ${money(d.costs)}</span>${item.scheduled_at ? html`<span class="muted">· planned ${fmtDate(item.scheduled_at)} (${state.tz})</span>` : ''}${pkg && !urls?.video && r?.status !== 'failed' ? html`<span class="muted">· not rendered yet</span>` : ''}</div>
-        ${d.workflow ? html`<ol class="production-steps" aria-label="Video production progress">${d.workflow.map(s => html`<li data-status="${s.status}" ${s.status === 'current' ? raw('aria-current="step"') : ''}><span>${s.label}</span><small>${s.status === 'complete' ? 'Done' : s.status === 'current' ? 'Current' : 'Next'}</small></li>`)}</ol>` : ''}
-        ${d.next ? html`<div class="next-step ${tone}"><div><span class="next-label">${label}</span><p>${d.next.text}</p></div>${d.next.action ? html`<button class="btn-cta" data-next="${d.next.action}" type="button">${NEXT_BUTTON[d.next.action] ?? 'Continue'}</button>` : ''}</div>` : item.state_reason ? html`<p class="muted small">${item.state_reason}</p>` : ''}
+${d.next ? html`<div class="next-step ${tone}"><div><span class="next-label">${label}</span><p>${d.next.text}</p></div>${d.next.action ? html`<button class="btn-cta" data-next="${d.next.action}" type="button">${NEXT_BUTTON[d.next.action] ?? 'Continue'}</button>` : ''}</div>` : item.state_reason ? html`<p class="muted small">${item.state_reason}</p>` : ''}
         ${showQualityWarn ? html`<details class="quality-warn" data-open="quality"><summary class="quality-warn-summary">AI jaisa lag raha hai — record karne se pehle theek karo (${qualityReport.warnings.length})</summary><ul class="quality-warn-list">${qualityReport.warnings.map((w) => html`<li><span class="quality-warn-line">${w.line}</span><span class="quality-warn-arrow"> → </span><span class="quality-warn-fix">${w.fix}</span></li>`)}</ul></details>` : ''}
         ${d.privacyPending?.length ? html`<div class="alert warn small"><div><strong>Privacy check</strong> Khud check karo: naam, chats ya notifications to nahi dikh rahe?${d.privacyPending.map((a) => html`<div class="screen-pending-item"><a href="${a.url}" target="_blank" rel="noopener">${a.name}</a><div data-sp="${a.id}"></div><button class="btn sm" data-priv="${a.id}" type="button">Maine dekh liya</button></div>`)}</div></div>` : ''}
         ${r?.status === 'failed' && !urls?.video ? html`<div class="alert danger"><span>Render failed: ${r.error}</span></div>` : ''}
         ${busy ? html`<div class="alert info"><span class="row"><span class="spin" aria-hidden="true"></span><span>Working: ${jobs.filter((j) => ['queued', 'running'].includes(j.status)).map((j) => `${j.type} (${j.status}${j.last_event ? `: ${j.last_event}` : ''})`).join(' · ') || item.state}</span></span><span class="muted small">updates by itself</span></div>` : ''}
         ${jobs.filter((j) => j.status === 'failed' || j.status === 'paused').slice(0, 2).map((j) => html`<div class="alert ${j.status === 'paused' ? 'warn' : 'danger'}"><span>${j.type} ${j.status}: ${j.last_error}</span><a class="btn sm" href="#/operations">Jobs</a></div>`)}
-        <details class="production-tools" data-open="tools"><summary>Aur options</summary><div class="row">
-            ${pkg && !['uploading', 'published'].includes(item.state) && d.next?.action !== 'edit' ? html`<button class="btn" data-act="edit">Edit script</button>` : ''}
-            ${pkg && !LOCKED_UI.has(item.state) ? html`<button class="btn" data-act="presenter">Layout &amp; media</button>` : ''}
-            ${pkg ? html`<button class="btn" data-act="aiclips" title="Free AI B-roll for some points, made on your Kaggle account">AI clips (free)…</button>` : ''}
-            ${approved && d.next?.action !== 'export' ? html`<button class="btn" data-act="export">Export package</button>` : ''}
-            ${approved && mode !== 'export_only' && d.next?.action !== 'publish' ? html`<button class="btn" data-act="publish">Publish…</button>` : ''}
-            ${approved && d.next?.action !== 'manual' ? html`<button class="btn" data-act="manual">Record manual post</button>` : ''}
-            ${pkg ? html`<button class="btn" data-act="regen">Regenerate…</button>` : ''}
-            ${!['uploading', 'published', 'cancelled'].includes(item.state) ? html`<button class="btn" data-act="compare" title="Ek hi script Gemini aur OpenRouter dono se, naam chhupa ke: jo behtar lage woh chuno">AI muqabla…</button>` : ''}
-            ${['review_required', 'rendered', 'scripted', 'approved', 'scheduled'].includes(item.state) ? html`<button class="btn" data-act="reject">Reject</button>` : ''}
-            <button class="btn" data-act="reschedule">Reschedule</button>
-            ${pkg && !LOCKED_UI.has(item.state) ? html`<button class="btn" data-act="record">Record voice / camera</button><button class="btn" data-act="prompter" title="One line at a time at the top of the screen, right under your camera">Teleprompter</button>` : ''}
-            <button class="btn" data-act="upload">Add narration / media</button>
-            <button class="btn" data-act="image">AI image…</button>
-            ${pkg && (item.language ?? 'en') === 'en' ? html`<button class="btn" data-act="variant">Hinglish version</button>` : ''}
-            ${!['published', 'uploading', 'cancelled'].includes(item.state) ? html`<button class="btn ghost" data-act="cancel">Cancel item</button>` : ''}
-          </div></details>
+        <details class="production-tools" data-open="tools"><summary>Aur options</summary>
+          <div class="production-group">
+            <span class="production-group-label">Video banao</span>
+            <div class="row">
+              ${pkg && !LOCKED_UI.has(item.state) ? html`<button class="btn" data-act="record">Record voice / camera</button><button class="btn" data-act="prompter" title="One line at a time at the top of the screen, right under your camera">Teleprompter</button>` : ''}
+              <button class="btn" data-act="upload">Add narration / media</button>
+              ${pkg && !LOCKED_UI.has(item.state) ? html`<button class="btn" data-act="presenter">Layout &amp; media</button>` : ''}
+              ${pkg ? html`<button class="btn" data-act="aiclips" title="Free AI B-roll for some points, made on your Kaggle account">AI clips (free)…</button>` : ''}
+            </div>
+          </div>
+          <div class="production-group">
+            <span class="production-group-label">Script</span>
+            <div class="row">
+              ${pkg && !['uploading', 'published'].includes(item.state) && d.next?.action !== 'edit' ? html`<button class="btn" data-act="edit">Edit script</button>` : ''}
+              ${pkg ? html`<button class="btn" data-act="regen">Regenerate…</button>` : ''}
+              ${!['uploading', 'published', 'cancelled'].includes(item.state) ? html`<button class="btn" data-act="compare" title="Ek hi script Gemini aur OpenRouter dono se, naam chhupa ke: jo behtar lage woh chuno">AI muqabla…</button>` : ''}
+              <button class="btn" data-act="image">AI image…</button>
+              ${pkg && (item.language ?? 'en') === 'en' ? html`<button class="btn" data-act="variant">Hinglish version</button>` : ''}
+            </div>
+          </div>
+          <div class="production-group">
+            <span class="production-group-label">Status</span>
+            <div class="row">
+              ${approved && d.next?.action !== 'export' ? html`<button class="btn" data-act="export">Export package</button>` : ''}
+              ${approved && mode !== 'export_only' && d.next?.action !== 'publish' ? html`<button class="btn" data-act="publish">Publish…</button>` : ''}
+              ${approved && d.next?.action !== 'manual' ? html`<button class="btn" data-act="manual">Record manual post</button>` : ''}
+              <button class="btn" data-act="reschedule">Reschedule</button>
+              ${['review_required', 'rendered', 'scripted', 'approved', 'scheduled'].includes(item.state) ? html`<button class="btn" data-act="reject">Reject</button>` : ''}
+              ${!['published', 'uploading', 'cancelled'].includes(item.state) ? html`<button class="btn ghost" data-act="cancel">Cancel item</button>` : ''}
+            </div>
+          </div>
+        </details>
       </div>
       ${pkg ? editorEntryCard(item) : ''}
       ${pkg ? html`
@@ -396,8 +410,21 @@ function drawTabs(box, d, jobs, refresh, prefetchedTakes = null) {
   const tabsEl = box.querySelector('#detail-tabs');
   // The editing panels (Edit room, Formats & delivery, Cover, Hooks) live in the full-screen editor since 28 Oct
   // (#/editor/<id>, the Editor card above); the page keeps making, checking and publishing.
-  const names = [['aiedit', 'AI Edit'], ['fullai', 'Full AI'], ['shots', 'Shots'], ['qc', 'Checks'], ['script', 'Script'], ['metadata', 'Platforms'], ['sources', 'Sources'], ['history', 'History'], ['dm-offer', 'DM setup']];
-  tabsEl.innerHTML = names.map(([k, l]) => `<button type="button" role="tab" id="detail-tab-${k}" aria-controls="detail-body" data-tab="${k}">${esc(l)}</button>`).join('');
+  // C7: fullai moved to position 5 (after script) so the 4 phone-visible tabs are the everyday ones.
+  const MAX_VISIBLE = 4;
+  const names = [['aiedit', 'AI Edit'], ['shots', 'Shots'], ['qc', 'Checks'], ['script', 'Script'], ['fullai', 'Full AI'], ['metadata', 'Platforms'], ['sources', 'Sources'], ['history', 'History'], ['dm-offer', 'DM setup']];
+  const visible = names.slice(0, MAX_VISIBLE);
+  const overflow = names.slice(MAX_VISIBLE);
+  // C1: render first 4 tabs + "Aur ▾" button for the overflow set.
+  tabsEl.style.position = 'relative';
+  tabsEl.innerHTML =
+    visible.map(([k, l]) => `<button type="button" role="tab" id="detail-tab-${k}" aria-controls="detail-body" data-tab="${k}">${esc(l)}</button>`).join('') +
+    (overflow.length
+      ? `<button type="button" class="aur-btn" aria-haspopup="menu" aria-expanded="false" data-aur-btn>Aur &#9660;</button>` +
+        `<div class="aur-dropdown" hidden role="menu" aria-label="Aur tabs">` +
+          overflow.map(([k, l]) => `<button type="button" role="menuitem" data-tab="${k}" data-aur-tab>${esc(l)}</button>`).join('') +
+        `</div>`
+      : '');
   edgeFade(tabsEl);
   let cleanupTab = null;
   const show = (k) => {
@@ -413,6 +440,18 @@ function drawTabs(box, d, jobs, refresh, prefetchedTakes = null) {
       b.setAttribute('aria-selected', String(b.dataset.tab === k));
     });
     body.setAttribute('aria-labelledby', `detail-tab-${k}`);
+    // FU1: Aur button reflects which overflow tab is active (creator always sees where he is).
+    const aurBtn = tabsEl.querySelector('[data-aur-btn]');
+    if (aurBtn) {
+      const overflowEntry = overflow.find(([key]) => key === k);
+      if (overflowEntry) {
+        aurBtn.textContent = `${overflowEntry[1]} ▼`;
+        aurBtn.classList.add('active');
+      } else {
+        aurBtn.textContent = 'Aur ▼';
+        aurBtn.classList.remove('active');
+      }
+    }
     keepTabInView(tabsEl);
     if (k === 'shots') {
       mount(body,html`<div class="empty">Loading saved shots…</div>`);
@@ -471,8 +510,40 @@ function drawTabs(box, d, jobs, refresh, prefetchedTakes = null) {
       }
     }
   };
-  tabsEl.querySelectorAll('button').forEach((b) => {
-    b.onclick = () => show(b.dataset.tab);
+  // C1: Aur dropdown keyboard + click wiring.
+  const aurBtn = tabsEl.querySelector('[data-aur-btn]');
+  const aurDropdown = tabsEl.querySelector('.aur-dropdown');
+  const closeAur = () => {
+    if (!aurDropdown) return;
+    aurDropdown.hidden = true;
+    aurBtn?.setAttribute('aria-expanded', 'false');
+  };
+  if (aurBtn && aurDropdown) {
+    aurBtn.onclick = (e) => {
+      e.stopPropagation();
+      const isOpen = !aurDropdown.hidden;
+      if (isOpen) {
+        closeAur();
+      } else {
+        aurDropdown.hidden = false;
+        aurBtn.setAttribute('aria-expanded', 'true');
+        aurDropdown.querySelector('button')?.focus();
+      }
+    };
+    // Esc closes and returns focus to the Aur button.
+    aurDropdown.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { closeAur(); aurBtn.focus(); }
+    });
+    // Close when clicking outside the tab bar.
+    const onDocClick = (e) => {
+      if (!tabsEl.isConnected) { document.removeEventListener('click', onDocClick); return; }
+      if (!tabsEl.contains(e.target)) closeAur();
+    };
+    document.addEventListener('click', onDocClick);
+  }
+  // Wire all tab buttons (both visible and overflow) plus close dropdown on selection.
+  tabsEl.querySelectorAll('button[data-tab]').forEach((b) => {
+    b.onclick = () => { show(b.dataset.tab); closeAur(); };
   });
   body.addEventListener('click', (e) => {
     const b = e.target.closest('[data-rewrite]');
@@ -729,7 +800,7 @@ function dmOfferCard(item, dmOffer) {
       <form class="dm-offer-form" id="dm-offer-form" data-id="${item.id}">
         <label class="field"><span>Offer link (https://…)</span><input name="link" type="url" value="${offerLink}" placeholder="https://example.com/offer" required></label>
         <label class="field"><span>Custom message (leave empty to use the default template from Setup)</span><textarea name="message" rows="4" placeholder="Leave empty to use the default (Setup → Advanced → Comment → DM)"></textarea></label>
-        <div class="row"><button class="btn primary" type="submit" id="dm-offer-save">Save offer</button><a class="btn sm ghost" href="#/community" title="Manage the rule, keywords and toggles in Community → Comment → DM">Manage rule →</a></div>
+        <div class="row"><button class="btn primary" type="submit" id="dm-offer-save">Save offer</button><a class="btn sm ghost" href="#/community" title="Community mein sab DM rules, keywords aur toggles dekho">Sab rules dekho →</a></div>
       </form>
     </div>`;
 }

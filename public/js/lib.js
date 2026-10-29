@@ -209,7 +209,7 @@ const STATE_LABEL = {
   rendered: 'Edit ho gaya',
   review_required: 'Review karo',
   ready_for_review: 'Review ke liye taiyaar',
-  approved: 'Approved',
+  approved: 'Post karo',
   scheduled: 'Scheduled',
   uploading: 'Upload ho raha hai',
   published: 'Published',
