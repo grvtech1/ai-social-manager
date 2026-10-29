@@ -58,6 +58,8 @@ import { fullAiNext } from '../content/full-ai.js';
 import { afterRenderFiled } from '../content/after-render.js';
 import { reelsRenderJob } from './reels-render.js';
 import { validateReelsPaths, reelsProjectsRoot } from '../web/reels-paths.js';
+// Slice 5 (29 Oct 2026): voice audition picker — join selected candidate WAVs then preview.
+import { readCandidates, selectVoiceCandidates } from '../content/voice-candidates.js';
 
 // ── Quota-deferred retry ─────────────────────────────────────────────────────
 
@@ -394,6 +396,39 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null,ve
     'voice.transliterate': ({ runId }, ctx) => transliterateVoice({ db, secrets, settings: getSettings(), runId, log: ctx.log }),
     'voice.dispatch': ({ runId }, ctx) => dispatchVoiceRun({ db, secrets, settings: getSettings(), runId, log: ctx.log }),
     'voice.poll': ({ runId }, ctx) => pollVoiceRun({ db, secrets, settings: getSettings(), runId, log: ctx.log }),
+    // Slice 5 (29 Oct 2026): join manually-picked IndicF5 candidate WAVs, then enqueue preview.
+    // The current version's pickedSeeds (set by voice.pick editor commands) are resolved here;
+    // selectVoiceCandidates creates a new version with narrationAssetId and clears pickedSeeds.
+    'voice.candidates.join': async ({ contentId }, ctx) => {
+      const selections = readCandidates(db, contentId);
+      if (!selections) { ctx.log('voice.candidates.join: no matching candidate set — skipping'); return { skipped: 'no_candidates' }; }
+      ctx.log(`voice.candidates.join: joining ${selections.length} units for ${contentId}`);
+      const version = currentVersion(db, contentId);
+      const result = await selectVoiceCandidates({ db, contentId, versionId: version.id, selections });
+      // Mark picked units with manualSeed in the stored candidateSet so P2 (smartPick) respects
+      // the human choice on any future re-import.  Only seeds that differ from defaultSeed are marked.
+      const picks = version.package.voice?.pickedSeeds ?? [];
+      if (picks.length) {
+        const newNarration = db.get('SELECT meta_json FROM assets WHERE id = ?', result.assetId);
+        if (newNarration) {
+          const meta = parseJson(newNarration.meta_json, {});
+          if (meta.voiceCandidates?.units) {
+            const updatedUnits = meta.voiceCandidates.units.map(u => {
+              const pick = picks.find(p => p.unitId === u.id);
+              if (!pick) return u;
+              const candidate = u.candidates.find(c => c.seed === pick.seed);
+              if (!candidate || candidate.seed === u.defaultSeed) return u;
+              return { ...u, manualSeed: pick.seed };
+            });
+            db.run('UPDATE assets SET meta_json = ? WHERE id = ?',
+              JSON.stringify({ ...meta, voiceCandidates: { ...meta.voiceCandidates, units: updatedUnits } }),
+              result.assetId);
+          }
+        }
+      }
+      ctx.log(`voice.candidates.join: done; assetId=${result.assetId}`);
+      return result;
+    },
     'fullai.next': ({ contentId, step }, ctx) => fullAiNext({ db, secrets, settings: getSettings(), contentId, step, log: ctx.log }),
 
     'content.qc': async ({ contentId }, ctx) => {

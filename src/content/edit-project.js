@@ -43,6 +43,9 @@ export const editorCommandSchema = z.discriminatedUnion('type', [
     endMs: z.number().int().min(1).max(36000000),
     text: z.string().trim().min(1).max(400).refine(t => !/[\r\n]/.test(t), 'Caption text cannot contain line breaks'),
   }).strict().refine((o) => o.endMs > o.startMs, 'A caption override must end after it starts'),
+  // Slice 5 (29 Oct 2026): pick a specific IndicF5 candidate seed for a narration unit.
+  // Stored in pkg.voice.pickedSeeds until Apply + voice.candidates.join resolves it.
+  z.object({ type: z.literal('voice.pick'), unitId: sid, seed: z.number().int().min(0).max(2147483647) }).strict(),
 ]);
 
 export const sameProject = (a, b) => canonicalJson(a) === canonicalJson(b);
@@ -286,6 +289,13 @@ export function applyEditorCommand(project, input, context = {}) {
         if (sorted[i].startMs < sorted[i - 1].endMs) throw invalid('Caption overrides must not overlap in time; adjust the surrounding overrides first');
       }
       pkg.editSettings.captionOverride = next;
+      break;
+    }
+    case 'voice.pick': {
+      // Requires an explicit voice engine — prevents silent state on a sapi/kokoro video.
+      if (!pkg.voice) throw invalid('Configure a voice engine before picking candidates');
+      const prior = (pkg.voice.pickedSeeds ?? []).filter(p => p.unitId !== command.unitId);
+      pkg.voice = { ...pkg.voice, pickedSeeds: [...prior, { unitId: command.unitId, seed: command.seed }] };
       break;
     }
     case 'asset.relink': {
