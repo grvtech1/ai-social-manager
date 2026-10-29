@@ -2,7 +2,17 @@ import {api,html,toast,state} from '../lib.js';
 
 function keyframeRow(k={at:0,x:0.5,y:0.5,scale:1,opacity:1,easing:'linear'}){return html`<fieldset class="edit-keyframe" data-keyframe><legend>Keyframe</legend><label>Time (s)<input data-key-at type="number" min="0" step="0.05" value="${k.at}"></label><label>X (%)<input data-key-x type="number" min="0" max="100" value="${k.x*100}"></label><label>Y (%)<input data-key-y type="number" min="0" max="100" value="${k.y*100}"></label><label>Size (%)<input data-key-scale type="number" min="50" max="150" value="${k.scale*100}"></label><label>Opacity (%)<input data-key-opacity type="number" min="20" max="100" value="${k.opacity*100}"></label><label>Movement<select data-key-easing>${[['linear','Even speed'],['ease-in','Ease in'],['ease-out','Ease out'],['ease-in-out','Ease in & out']].map(([v,l])=>html`<option value="${v}" ${k.easing===v?'selected':''}>${l}</option>`)}</select></label><button class="btn sm" type="button" data-key-remove>Remove keyframe</button></fieldset>`;}
 
-export function mediaCard(a,media){const matches=media.filter(b=>!b.missing&&b.id!==a.id&&b.kind===a.kind&&b.sha256===a.sha256);return html`<div class="edit-asset" data-search="${`${a.name} ${a.kind} ${a.license}`.toLowerCase()}"><strong>${a.name}</strong><span class="help">${a.kind} · ${a.license??'rights need checking'}${a.missing?' · missing file':''}</span>${a.url&&!a.missing?html`<a class="small" href="${a.url}" target="_blank" rel="noopener">Inspect original</a>`:''}${a.missing?matches.length?html`<label>Verified matching file<select data-relink-target="${a.id}">${matches.map(b=>html`<option value="${b.id}">${b.name}</option>`)}</select></label><button class="btn sm" type="button" data-relink="${a.id}">Relink this file</button>`:html`<span class="help">Import the same original file to relink it. A replacement must have the identical file hash.</span>`:''}</div>`;}
+// [slice3-relink] Slice 3 (M2): mediaCard now shows "File nahi mili — dobara jodo" for any
+// missing asset. Any same-kind available file is offered as a replacement (not just sha256 matches).
+// Duration tolerance is checked server-side in prepareEditorCommand/relinkAssets.
+export function mediaCard(a,media){
+  const candidates=media.filter(b=>!b.missing&&b.id!==a.id&&b.kind===a.kind);
+  const relinkUI=a.missing?candidates.length
+    ?html`<p class="help warn">File nahi mili — dobara jodo</p><label>Replacement file (same kind)<select data-relink-target="${a.id}"><option value="">— chunno —</option>${candidates.map(b=>html`<option value="${b.id}">${b.name}</option>`)}</select></label><button class="btn sm" type="button" data-relink="${a.id}">Relink</button>`
+    :html`<p class="help warn">File nahi mili — dobara jodo</p><span class="help">Pehle usi tarah ka file import karo (Media → Import), phir relink karo.</span>`
+  :'';
+  return html`<div class="edit-asset" data-search="${`${a.name} ${a.kind} ${a.license}`.toLowerCase()}"><strong>${a.name}</strong><span class="help">${a.kind} · ${a.license??'rights need checking'}${a.missing?' · missing file':''}</span>${a.url&&!a.missing?html`<a class="small" href="${a.url}" target="_blank" rel="noopener">Inspect original</a>`:''}${relinkUI}</div>`;
+}
 
 export function extraControls({draft,scene,cues,presets,busy,takes,voiceData}) {
   const pkg=draft.project.package,cap={...state.settings?.production?.captions,...pkg.editSettings?.captions};

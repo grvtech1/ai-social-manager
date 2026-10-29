@@ -485,7 +485,11 @@ export function registerContent(router, ctx) {
       id, q.kind, savedFile, name, await sha256File(savedFile), GENERATED.has(q.kind) ? 'generated' : 'user_upload', String(q.license ?? '').slice(0, 200), String(q.attribution ?? '').slice(0, 200), q.usage_rights,
       String(q.rights_note ?? '').slice(0, 300), JSON.stringify(platforms), q.voice_consent === '1' ? 1 : 0, GENERATED.has(q.kind) || q.illustrative === '1' ? 1 : 0, q.content_id || null, nowIso()
     );
-    if (markers) db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ markers }), id);
+    // [slice3-relink] Store duration so the relink verify can check duration tolerance
+    // even when the original file is no longer on disk at relink time.
+    const probedSeconds = probeInfo ? Number(probeInfo.format?.duration) : null;
+    if (markers) db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ markers, ...(Number.isFinite(probedSeconds) && probedSeconds > 0 ? { durationS: probedSeconds } : {}) }), id);
+    else if (Number.isFinite(probedSeconds) && probedSeconds > 0) db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ durationS: probedSeconds }), id);
     // A cut-out made from an AI-generated or AI-edited photo (ai_made=1) is labelled "AI photo" wherever it is shown big.
     if (face) {
       const aiMade = q.ai_made === '1';
