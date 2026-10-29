@@ -56,6 +56,7 @@ import { analyzeScreenRecording, ensureScreenAnalysis, queueScreenRerender } fro
 import { transliterateVoice, dispatchVoiceRun, pollVoiceRun } from '../cloud/voice-runs.js';
 import { fullAiNext } from '../content/full-ai.js';
 import { afterRenderFiled } from '../content/after-render.js';
+import { reelsRenderJob } from './reels-render.js';
 
 // ── Quota-deferred retry ─────────────────────────────────────────────────────
 
@@ -358,6 +359,17 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null,ve
       if (chain) enqueue(db, { type: 'content.qc', payload: { contentId }, idempotencyKey: `qc:${r.renderId}`, maxAttempts: 2 });
       return r;
     },
+
+    // Full-AI reel render (P3/155 H3, 29 Oct 2026): HyperFrames project → finalize → file for review.
+    // Never published automatically; never scheduled; queued only via POST /api/reels/render.
+    'reels.render': (payload, ctx) => reelsRenderJob({
+      db, settings: getSettings(),
+      projectDir: payload.projectDir,
+      voiceFile: payload.voiceFile,
+      specFile: payload.specFile,
+      log: ctx.log,
+      signal: ctx.signal,
+    }),
 
     // AI Edit, stage 6: a change he asked for in words ("point 3 full screen").
     'content.edit_chat': ({ contentId, text }, ctx) => chatChange({ db, secrets, settings: getSettings(), contentId, text, jobId: ctx.job.id, log: ctx.log }),

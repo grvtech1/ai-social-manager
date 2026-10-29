@@ -176,6 +176,26 @@ export function registerCore(router, ctx) {
     ok(res, enqueue(db, { type, idempotencyKey: `manual:${type}:${Date.now()}` }));
   });
 
+  // Queue a full-AI reel render job (P3/155 H3, 29 Oct 2026).
+  // Body: { projectDir: string, voiceFile: string, specFile: string }.
+  // The job runs locally (laptop-only, heavy); never publishes anything.
+  router.post('/api/reels/render', async (req, res) => {
+    if (req.viaPhone) throw invalid('Queue the reel render on the laptop — it uses local files and the laptop GPU/CPU');
+    const body = await readJson(req, 10_000);
+    const { projectDir, voiceFile, specFile } = body ?? {};
+    if (!projectDir || typeof projectDir !== 'string') throw invalid('projectDir must be a non-empty string path');
+    if (!voiceFile || typeof voiceFile !== 'string') throw invalid('voiceFile must be a non-empty string path');
+    if (!specFile || typeof specFile !== 'string') throw invalid('specFile must be a non-empty string path');
+    const job = enqueue(db, {
+      type: 'reels.render',
+      payload: { projectDir, voiceFile, specFile },
+      // Not idempotent: each press is a new render run (the project may have been rebuilt).
+      maxAttempts: 1,
+      priority: 1,  // above background work, below interactive operations
+    });
+    ok(res, { job }, 202);
+  });
+
   router.get('/api/ops', async (req, res) => {
     const hb = db.get('SELECT last_tick_at FROM heartbeats WHERE id = 1');
     const worker = ctx.worker.status();
