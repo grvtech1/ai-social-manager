@@ -184,3 +184,22 @@ a.ee-step:hover .ee-num { background: var(--accent); color: var(--accent-ink); b
   .ew-va-cand { flex-direction: column; align-items: stretch; }
   .ew-va-audio { max-width: 100%; }
 }
+
+/* ---------- Slice 3 (M2): on-canvas overlay handles (editor-canvas-overlay.js) ---------- */
+/* All static styles live here. Dynamic values (left/top/display) are set via CSSOM only.   */
+.eco-overlay { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+
+/* Numeric controls panel — sits as a flex row OUTSIDE the video frame, below the preview.  */
+.eco-panel {
+  display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
+  padding: 8px 10px; background: var(--surface-2);
+  border: 1px solid var(--border); border-radius: var(--radius); font-size: var(--text-sm);
+}
+.eco-scale-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.eco-scale-label { display: flex; gap: 4px; align-items: center; }
+.eco-scale-input { width: 52px; }
+
+/* Drag handles — left/top are set by JS via CSSOM after each paint().                       */
+.eco-handle { position: absolute; cursor: move; pointer-events: auto; color: #fff; font-size: 11px; border: 2px solid #0a8c67; }
+.eco-caption { width: 120px; height: 40px; transform: translate(-50%, -100%); background: rgba(10,140,103,0.85); border-radius: 6px; }
+.eco-card    { width: 80px;  height: 80px;  transform: translate(-50%, -50%);  background: rgba(10,140,103,0.55); border-style: dashed; border-radius: 50%; }
