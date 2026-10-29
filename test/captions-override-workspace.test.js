@@ -124,4 +124,15 @@ test('captions step: cue rows render, nudge ±0.1 s, Lagao saves caption.overrid
   // 6. No render job or new version was created — all changes are draft-only
   assert.equal(db.get('SELECT COUNT(*) AS n FROM jobs').n, 0, 'no render job queued');
   assert.equal(db.get('SELECT COUNT(*) AS n FROM content_versions').n, 1, 'still one version — command went to the draft');
+
+  // 7. Neighbour overlap: set cue-0 end to 3.7 s (cue-1 starts at 3.5 s) and click Lagao.
+  //    After step-5's success the panel repaints and the end input shows 3.0 (saved override).
+  //    Directly set it to 3.7 (past cue-1 start); the command is rejected and the Hinglish
+  //    error message appears inside .alert.danger in the panel.
+  await wait('!document.querySelector(".ew-controls[disabled]")');  // wait for repaint to finish
+  await evalJs("document.querySelector('[data-cue-e=\"0\"]').value = '3.7'");
+  await evalJs("document.querySelector('[data-cue-save=\"0\"]').click()");
+  await wait('document.querySelector(".alert.danger")');
+  const errorText = await evalJs('document.querySelector(".alert.danger").textContent');
+  assert.match(errorText, /takra|overlap/i, 'Hinglish error message shown in panel for neighbour overlap');
 });

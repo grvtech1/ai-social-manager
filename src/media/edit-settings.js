@@ -35,22 +35,32 @@ export function editedCaptionCues(cues, pkg, duration) {
   }
 
   // Slice 4 (M2): apply per-cue time and text overrides on top of whichever cues array was resolved.
-  // applyCaptionOverride returns the same reference when captionOverride is empty (byte-identical).
+  // applyCaptionOverride returns the same reference when the valid list is empty (byte-identical).
   if (!captionOverride?.length) return result;
-  const applied = applyCaptionOverride(result, captionOverride);
-  // Render-time validation: override times must be inside the video, and must not cross the
-  // boundary of a neighbouring cue in the resolved list.
-  const map = new Map(captionOverride.map((o) => [o.cueIndex, o]));
-  for (const [idx, o] of map.entries()) {
+  // Render-time safety net: skip any override that is now spatially invalid (e.g. an override
+  // saved before the command-time checks were added, or an imported package). Log a QC warning
+  // instead of failing the whole render so the creator gets a video even with a stale override.
+  const valid = captionOverride.filter((o) => {
+    const idx = o.cueIndex;
     const startS = o.startMs / 1000;
     const endS = o.endMs / 1000;
-    if (endS > duration + 0.001) throw invalid(`Caption override ${idx + 1} extends beyond the video length — it must stay inside this render`);
+    if (endS > duration + 0.001) {
+      console.warn(`[QC] captionOverride cueIndex=${idx} skipped — endMs ${o.endMs} ms (${endS.toFixed(3)} s) exceeds video duration ${duration.toFixed(3)} s`);
+      return false;
+    }
     const prev = result[idx - 1];
-    if (prev && startS < prev.end - 0.001) throw invalid(`Caption override ${idx + 1} overlaps the adjacent caption before it — adjust the neighbouring cue times first`);
+    if (prev && startS < prev.end - 0.001) {
+      console.warn(`[QC] captionOverride cueIndex=${idx} skipped — overlaps previous cue (prev.end=${prev.end.toFixed(3)} s, override.start=${startS.toFixed(3)} s)`);
+      return false;
+    }
     const next = result[idx + 1];
-    if (next && endS > next.start + 0.001) throw invalid(`Caption override ${idx + 1} overlaps the adjacent caption after it — adjust the neighbouring cue times first`);
-  }
-  return applied;
+    if (next && endS > next.start + 0.001) {
+      console.warn(`[QC] captionOverride cueIndex=${idx} skipped — overlaps next cue (next.start=${next.start.toFixed(3)} s, override.end=${endS.toFixed(3)} s)`);
+      return false;
+    }
+    return true;
+  });
+  return applyCaptionOverride(result, valid);
 }
 
 export function audioFades(track, duration) {

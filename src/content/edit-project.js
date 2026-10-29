@@ -255,6 +255,26 @@ export function applyEditorCommand(project, input, context = {}) {
       // Minimum cue length: 800 ms (matches MIN_CUE = 0.8 s in src/media/captions.js).
       const MIN_CAPTION_MS = 800;
       if (command.endMs - command.startMs < MIN_CAPTION_MS) throw invalid(`A caption must be at least ${MIN_CAPTION_MS / 1000} seconds long so it can be read comfortably (MIN_CUE = 0.8 s)`);
+      // Early-rejection: neighbour overlap and out-of-video checks when cues are available.
+      // context.cues comes from commandContext → editorCaptions; context.duration from latestRender.
+      if (context?.cues?.length) {
+        const i = command.cueIndex;
+        const startS = command.startMs / 1000;
+        const endS = command.endMs / 1000;
+        const prev = context.cues[i - 1];
+        if (prev && startS < prev.end - 0.001) {
+          const gap = (prev.end - startS).toFixed(1);
+          throw invalid(`Ye caption pichhle caption se takra raha hai (${gap} s overlap). Pehle wala caption ${prev.end.toFixed(2)} s par khatam hota hai — iski shuru ${prev.end.toFixed(2)} s ke baad rakho.`);
+        }
+        const nextCue = context.cues[i + 1];
+        if (nextCue && endS > nextCue.start + 0.001) {
+          const gap = (endS - nextCue.start).toFixed(1);
+          throw invalid(`Ye caption agle caption se takra raha hai (${gap} s overlap). Agla caption ${nextCue.start.toFixed(2)} s par shuru hota hai — iski khatam ${nextCue.start.toFixed(2)} s se pehle rakho.`);
+        }
+        if (context.duration != null && endS > context.duration + 0.001) {
+          throw invalid(`Ye caption video ki length se aage ja raha hai — video ${context.duration.toFixed(2)} s tak chalti hai, override ${endS.toFixed(2)} s par khatam hoti hai.`);
+        }
+      }
       pkg.editSettings ??= {};
       const current = pkg.editSettings.captionOverride ?? [];
       const { type: _type, ...entry } = command;

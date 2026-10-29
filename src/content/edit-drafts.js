@@ -1,7 +1,8 @@
 // Persistent local drafts. Every change uses compare-and-swap; versions/jobs change only on Apply.
 import { applyEditorCommand, createEditProject, parseEditorCommand, sameProject } from './edit-project.js';
 import fs from 'node:fs';
-import { addVersion, currentVersion, getItem, getVersion } from './store.js';
+import { addVersion, currentVersion, getItem, getVersion, latestRender } from './store.js';
+import { editorCaptions } from './editor-preview.js';
 import { waitingFor } from './presenter-actions.js';
 import { editorSourcePackage } from './editor-source.js';
 import { editorSource } from './editor-source.js';
@@ -108,6 +109,19 @@ function commandContext(db, id, command, prepared, project) {
     const take = ownedTake(db, id, command.takeId);
     const transcript = savedTranscript(take);
     return { takeWords: transcript?.words ?? [], takeLimit: take.meta.takeLook?.seconds ?? transcript?.words.at(-1)?.end ?? 0 };
+  }
+  if (command.type === 'caption.override') {
+    // Slice 4 (M2): supply the computed cues and video duration so applyEditorCommand can reject
+    // neighbour-cue overlaps and out-of-video times at command time rather than at render time.
+    // Gracefully degrades when no render exists yet — those checks are still enforced at render
+    // time (as a safety net that skips rather than fails the render).
+    try {
+      const cueResult = editorCaptions(db, id);
+      const render = latestRender(db, cueResult.versionId);
+      return { cues: cueResult.cues, duration: render?.duration_s ?? null };
+    } catch {
+      return {};   // no cues available — command-time spatial checks will be skipped
+    }
   }
   return {};
 }
