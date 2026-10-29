@@ -31,7 +31,7 @@ import { keytermsFrom } from './asr-deepgram.js';
 import { savedTranscript } from './transcript.js';
 import { applyTranscriptAligned } from '../cloud/align-hindi.js';
 import { alignScenes, mergePauses } from './sentence-timing.js';
-import { renderMoveOverlays } from '../moves/index.js'; // moves hook
+import { renderMoveOverlays, approvedTimelineKey } from '../moves/index.js'; // moves hook
 import { applyCuts, isFiller, keptSeconds, planCuts, remapTime } from './tighten.js';
 import { detectPauses, fitWordsToPauses, recordingLevels } from './silence.js';
 import { carryOverCover } from './cover-carryover.js';
@@ -108,7 +108,7 @@ export function transcriptKey(db, pkg, narrationAsset = null) {
 }
 
 // Exported for fingerprint unit tests; not part of the public render API.
-export function renderSettings(settings, narrationAsset, pkg = null, transcript = null, screen = null) {
+export function renderSettings(settings, narrationAsset, pkg = null, transcript = null, screen = null, moveTimeline = null) {
   const p = settings.production;
   const mode = pkg ? presenterMode(pkg) : 'none';
   const voice = CLIP_VOICE.has(mode)
@@ -158,6 +158,8 @@ export function renderSettings(settings, narrationAsset, pkg = null, transcript 
     ...(pkg ? { cardStyle: cardStyleId(settings, pkg) } : {}),
     brand: settings.brand.name,
     handles: settings.brand.handles,
+    // Only present when there is an approved move timeline: absent key never changes existing fingerprints.
+    ...(moveTimeline ? { moveTimeline } : {}),
   };
 }
 
@@ -879,7 +881,7 @@ export function canReuseRender(db, settings, contentId) {
   settings=withEditSettings({...styled,production:{...styled.production,voice:voiceFor(styled,pkg)}},pkg);
   const narrationAsset = db.get("SELECT * FROM assets WHERE content_id = ? AND kind = 'audio_narration' ORDER BY created_at DESC LIMIT 1", contentId);
   const screen = screenKey(screenAssets(pkg.scenes.map((s) => clipSourceFor(db, s).asset)), settings);
-  const fingerprint = sha256(canonicalJson(renderFingerprintInput(pkg, renderSettings(settings, narrationAsset, pkg, transcriptKey(db, pkg), screen))));
+  const fingerprint = sha256(canonicalJson(renderFingerprintInput(pkg, renderSettings(settings, narrationAsset, pkg, transcriptKey(db, pkg), screen, approvedTimelineKey(db, version.id)))));
   const prior = db.get("SELECT video_path FROM renders WHERE content_id = ? AND fingerprint = ? AND status = 'succeeded' ORDER BY created_at DESC LIMIT 1", contentId, fingerprint);
   return Boolean(prior?.video_path && fs.existsSync(prior.video_path));
 }
@@ -1069,7 +1071,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
   const coldOpenActive = Boolean(coldOpenSrc && COLD_OPEN_FILES[coldOpenSrc.kind] === coldOpenSrc.asset?.kind && coldOpenSrc.asset.path && fs.existsSync(coldOpenSrc.asset.path));
   if (coldOpenResolved && !coldOpenActive) log('cold open: skipped, the chosen point has no clip file here (a stock clip or your screen recording)', null, 'warn');
   // The rows are read again here: the scan above may have just made a clean copy.
-  const fingerprint = sha256(canonicalJson(renderFingerprintInput(pkg, renderSettings(settings, narrationAsset, pkg, transcriptKey(db, pkg, narrationAsset), screenKey(screenAssets(sceneAssets()), settings)))));
+  const fingerprint = sha256(canonicalJson(renderFingerprintInput(pkg, renderSettings(settings, narrationAsset, pkg, transcriptKey(db, pkg, narrationAsset), screenKey(screenAssets(sceneAssets()), settings), approvedTimelineKey(db, version.id)))));
 
   if (!force && !preview) {
     const reused = reuseRender(db, { contentId, versionId: version.id, fingerprint });
