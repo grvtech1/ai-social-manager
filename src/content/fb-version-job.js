@@ -3,7 +3,7 @@
 // the quality checks, which then say whether Facebook has a version that fits.
 import fs from 'node:fs';
 import { getVersion, activeApproval } from './store.js';
-import { parseCaptionFile } from './editor-preview.js';
+import { parseCaptionFile, ownedMediaFile } from './editor-preview.js';
 import { makeFbVersion } from '../media/fb-version.js';
 import { alignScript } from '../media/align.js';
 import { REEL_MAX_SECONDS } from '../publishing/facebook.js';
@@ -48,7 +48,9 @@ export async function fbVersionJob({ db, settings, renderId, log = () => {}, _ma
   let derivedTimings = false;
   if (!(timings.scenes ?? []).length) {
     const captionPath = render.srt_path || render.vtt_path;
-    if (!captionPath || !fs.existsSync(captionPath)) {
+    // Require the caption file to live inside the owned media tree (paths.media or paths.uploads)
+    // so an attacker who can write render rows cannot point srt_path at an arbitrary file.
+    if (!ownedMediaFile(captionPath)) {
       return { skipped: 'no scene timings and no caption file to derive them from' };
     }
     const cues = parseCaptionFile(fs.readFileSync(captionPath, 'utf8'));
@@ -59,13 +61,17 @@ export async function fbVersionJob({ db, settings, renderId, log = () => {}, _ma
     if (!pkgScenes.length) {
       return { skipped: 'no scene timings and no scenes in the package to align against' };
     }
-    const { scenes: aligned } = alignScript(pkgScenes, cuesIntoWords(cues), render.duration_s);
-    if (!aligned.length) {
-      return { skipped: 'no scene timings and scenes could not be matched from captions' };
+    // alignScript always emits pkgScenes.length entries (interpolating unmatched tokens), so
+    // !aligned.length is unreachable. Guard on coverage instead: < 0.1 means fewer than 10% of
+    // script words were heard in the captions — almost certainly a different language or a
+    // completely silent/mis-timed track.
+    const aligned = alignScript(pkgScenes, cuesIntoWords(cues), render.duration_s);
+    if (aligned.coverage < 0.1) {
+      return { skipped: 'no scene timings and captions do not match the script (coverage too low — may be a different language)' };
     }
     effectiveTimings = {
       ...timings,
-      scenes: aligned.map((s, i) => ({ sceneId: pkgScenes[i].id, start: s.start, end: s.end })),
+      scenes: aligned.scenes.map((s, i) => ({ sceneId: pkgScenes[i].id, start: s.start, end: s.end })),
     };
     derivedTimings = true;
   }

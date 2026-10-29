@@ -7,6 +7,16 @@ import { freshDb, settingsFor } from './helpers.js';
 import { newId, nowIso } from '../src/core/util.js';
 import { fbVersionJob } from '../src/content/fb-version-job.js';
 
+// A real app render always has timings_json.scenes populated (unlike an imported render which
+// files with scenes: []). Exported so the idempotency test can build the same shape on reset
+// without duplicating the literal — using {} would cause the second run to hit the no-caption-file
+// skip instead of the idempotency key (the bug this test guards against).
+export const FAKE_SCENES = Object.freeze([
+  { sceneId: 'hook', start: 0, end: 12 },
+  { sceneId: 'ctx', start: 12, end: 55 },
+  { sceneId: 'cta', start: 55, end: 95 },
+]);
+
 async function insertFakeRenderWithVersion(db, settings, { durationS = 95 } = {}) {
   const { createContentItem, addVersion } = await import('../src/content/store.js');
   const { packageFromIdea } = await import('../src/scripting/template.js');
@@ -16,18 +26,11 @@ async function insertFakeRenderWithVersion(db, settings, { durationS = 95 } = {}
   const item = createContentItem(db, { title: idea.title, series: idea.series, pillar: idea.pillar, language: 'hinglish' });
   const v = addVersion(db, item.id, packageFromIdea(idea, settings), { createdBy: 'test' });
   const renderId = newId('rnd');
-  // A real app render always has timings_json.scenes populated (unlike an imported render which
-  // files with scenes: []). The fixture was missing this, causing the import-fix path to intercept
-  // these tests after 29 Oct 2026 when the job began deriving timings for empty-scenes renders.
-  const fakeScenes = [
-    { sceneId: 'hook', start: 0, end: 12 },
-    { sceneId: 'ctx', start: 12, end: 55 },
-    { sceneId: 'cta', start: 55, end: durationS },
-  ];
+  const scenes = FAKE_SCENES.map((s) => (s.sceneId === 'cta' ? { ...s, end: durationS } : s));
   db.run(
     `INSERT INTO renders (id, content_id, version_id, status, dir, video_path, duration_s, tts_provider, timings_json, created_at, finished_at)
      VALUES (?, ?, ?, 'succeeded', '/fake', '/fake/final.mp4', ?, 'upload', ?, datetime('now'), datetime('now'))`,
-    renderId, item.id, v.id, durationS, JSON.stringify({ scenes: fakeScenes }),
+    renderId, item.id, v.id, durationS, JSON.stringify({ scenes }),
   );
   return { contentId: item.id, versionId: v.id, renderId };
 }
@@ -78,12 +81,19 @@ test('fbVersionJob: qc idempotency key prevents duplicate qc jobs on re-run', as
   const settings = settingsFor(db, { publishing: { platforms: ['facebook'] } });
   const { renderId } = await insertFakeRenderWithVersion(db, settings, { durationS: 95 });
 
-  // First run makes the cut and enqueues qc
-  await fbVersionJob({ db, settings, renderId, _makeFbVersion: async () => ({ ...FAKE_MADE }) });
-  // Second run would re-make the cut but qc idempotency key must prevent a second job
-  db.run('UPDATE renders SET timings_json = ? WHERE id = ?', JSON.stringify({}), renderId); // reset timings so fbVersionJob runs again
-  await fbVersionJob({ db, settings, renderId, _makeFbVersion: async () => ({ ...FAKE_MADE }) });
+  let makeCallCount = 0;
+  const fakeMakeWithCount = async () => { makeCallCount += 1; return { ...FAKE_MADE }; };
 
+  // First run makes the cut and enqueues qc
+  await fbVersionJob({ db, settings, renderId, _makeFbVersion: fakeMakeWithCount });
+  // Reset timings_json to scenes-only (no fbVersion) so fbVersionJob re-runs the cut.
+  // Must keep scenes non-empty: resetting to {} would hit the no-caption-file skip and
+  // never reach the idempotency key, making the test pass for the wrong reason.
+  db.run('UPDATE renders SET timings_json = ? WHERE id = ?', JSON.stringify({ scenes: [...FAKE_SCENES] }), renderId);
+  await fbVersionJob({ db, settings, renderId, _makeFbVersion: fakeMakeWithCount });
+
+  // Both runs must reach _makeFbVersion; otherwise the idempotency key is never exercised.
+  assert.equal(makeCallCount, 2, '_makeFbVersion must be called on both runs for idempotency to be meaningful');
   const qcJobs = db.all("SELECT id FROM jobs WHERE type = 'content.qc' AND idempotency_key LIKE 'qc:fb:%'");
   assert.equal(qcJobs.length, 1, 'idempotency key must prevent duplicate qc jobs');
 });
