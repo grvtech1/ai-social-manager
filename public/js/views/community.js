@@ -5,7 +5,7 @@ import { openAiCompare } from './ai-compare.js';
 const CAT_TONE = { question: 'info', correction: 'warn', spam: 'fail', sensitive: 'fail', praise: 'pass', other: '' };
 
 export async function render(el) {
-  mount(el, html`<div class="view-head"><div><h1>Community</h1><p class="muted">Replies are drafted for your approval, no arguing. The only messages sent by themselves are the Comment → DM ones of a video (or an image post, on its page in Posts) whose rule you switched on. Spam and sensitive comments are flagged for you. Questions can become topics; corrections are prepared for review.</p></div>
+  mount(el, html`<div class="view-head"><div><h1>Community</h1><p class="muted">Comments aur DM rules dono yahan hain. Replies aapki approval ke baad jaate hain. Comment → DM: video ke DM setup tab mein link set karo, yahan keyword aur toggle manage karo. Spam aur sensitive comments flag ho jaate hain; questions topic ban sakte hain.</p></div>
     <div class="row"><button class="btn" data-fetch>Fetch comments now</button><button class="btn" data-import>Paste comments</button></div></div>
     <div class="tabs" id="c-tabs"></div><div id="c-body"></div>`);
   const body = el.querySelector('#c-body');

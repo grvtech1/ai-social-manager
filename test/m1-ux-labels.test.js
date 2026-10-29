@@ -218,11 +218,12 @@ test('More menu: "Community" → "Comment DM rules"', () => {
   );
 });
 
-// ── A8.9: app.js TITLES consistency — analytics uses "Results" (top-bar name) ─
+// ── A8.9: app.js TITLES consistency — analytics uses "Stats" (Wave K-1 rename) ─
+// Wave K-1 renamed "Results" → "Stats" in both the top bar and TITLES (C5 + C10).
 
-test('app.js TITLES: analytics uses "Results" to match the top bar', () => {
-  assert.ok(appSrc.includes("analytics: 'Results'"), 'TITLES.analytics should be "Results" to match top bar');
-  assert.ok(!appSrc.includes("analytics: 'Stats'"),  'TITLES.analytics should not say "Stats" (top bar says Results)');
+test('app.js TITLES: analytics uses "Stats" to match the renamed top-bar link', () => {
+  assert.ok(appSrc.includes("analytics: 'Stats'"), 'TITLES.analytics should be "Stats" (Wave K-1 renamed Results → Stats)');
+  assert.ok(!appSrc.includes("analytics: 'Results'"), 'TITLES.analytics still says "Results" — update to "Stats"');
 });
 
 test('app.js TITLES: the renamed pages carry their new names in the browser tab too', () => {

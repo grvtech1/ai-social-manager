@@ -1,5 +1,5 @@
 // "AI muqabla": the same task to both free AIs (Gemini, OpenRouter), the results side by side with the AI's name hidden
-// (A / B) until he clicks the best one or "Koi achha nahi". Opened from Studio → More tools (a video's script), Ideas →
+// (A / B) until he clicks the best one or "Koi achha nahi". Opened from Studio → Aur options (a video's script), Ideas →
 // Idea inbox (one idea draft), Studio → Script tab beside a scene's "Rewrite with AI…" (that scene, with his rewrite
 // instruction: the same box as the rewrite) and Community beside "Draft reply" (that comment's reply draft); the
 // scoreboard sits in Setup → AI. His pick is a click only: nothing typed is sent with it.
@@ -163,7 +163,7 @@ const failText = (p) => {
 /** Setup → AI: per task and AI, from his picks and from daily use (a busy pick that fell back counts as its fail). */
 export function scoreboardHtml(board) {
   return html`<div class="card compare-board"><h3>AI muqabla: scoreboard</h3>
-    <p class="small">Studio → More tools → <strong>AI muqabla</strong> (script, hooks, title), Ideas → Idea inbox → <strong>AI muqabla: 1 idea</strong>, Studio → Script tab mein scene ka <strong>AI muqabla…</strong> aur Community mein comment ka <strong>AI muqabla…</strong>. Ek hi kaam dono free AI se, naam chhupa ke; aap jo chunte ho woh yahan gina jaata hai. Salah ${board.minForAdvice} muqablon ke baad.</p>
+    <p class="small">Studio → Aur options → <strong>AI muqabla</strong> (script, hooks, title), Ideas → Idea inbox → <strong>AI muqabla: 1 idea</strong>, Studio → Script tab mein scene ka <strong>AI muqabla…</strong> aur Community mein comment ka <strong>AI muqabla…</strong>. Ek hi kaam dono free AI se, naam chhupa ke; aap jo chunte ho woh yahan gina jaata hai. Salah ${board.minForAdvice} muqablon ke baad.</p>
     ${board.tasks.map((t) => html`<h4>${t.label}</h4><p class="small"><strong>${t.recommendation}</strong></p>
       ${t.providers.length ? html`<div class="table-wrap"><table><thead><tr><th>AI</th><th>Jeeta</th><th>Haara</th><th>Koi achha nahi</th><th>Avg time</th><th>Fail (muqabla + roz)</th><th>Avg findings</th></tr></thead><tbody>
         ${t.providers.map((p) => html`<tr><td>${p.label}</td><td>${p.wins}</td><td>${p.losses}</td><td>${p.none}</td><td>${secs(p.avgMs)}</td><td>${failText(p)}</td><td>${p.avgFindings ?? '—'}</td></tr>`)}
