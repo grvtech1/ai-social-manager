@@ -23,7 +23,7 @@ const EXPERIMENT_SIDES = Object.freeze({ fayda: 'hook "aapka fayda" (pehli line:
 const NEXT_BUTTON = Object.freeze({ record: 'Recording upload karo', approve: 'Dekho aur approve karo', fix: 'Zaroori fix dekho', export: 'Package export karo', publish: 'Publish karo', manual: 'Posted link daalo', numbers: 'Performance numbers daalo', regen: 'Dubara banao', qc: 'Quality check chalao', render: 'Preview banao', script: 'Script taiyaar karo', connections: 'Accounts connect karo', posts: 'Post dekho', operations: 'Worker check karo', setup: 'Publishing settings dekho', edit: 'Script update karo', aiedit_waiting: 'AI Edit ki lines par faisla karo' });
 // Who the next step waits for: the panel's colour and its label (anyone else: done).
 const NEXT_WHO = Object.freeze({ you: ['you', 'Agla kaam'], app: ['app', 'App par hai'] });
-const FILTERS = Object.freeze([['review_required', 'Ready for your review'], ['approved', 'Approved'], ['scheduled', 'Scheduled'], ['published', 'Published'], ['failed', 'Failed'], ['rejected', 'Rejected'], ['cancelled', 'Cancelled']]);
+const FILTERS = Object.freeze([['review_required', 'Ready for your review'], ['approved', 'Post karo'], ['scheduled', 'Scheduled'], ['published', 'Published'], ['failed', 'Failed'], ['rejected', 'Rejected'], ['cancelled', 'Cancelled']]);
 
 export async function render(el, [selectedId]) {
   let filter = '';
@@ -326,6 +326,9 @@ const pendingOverrides = new Map();
 // Each tab shown gets a new number per item, across redraws: the Cover tab loads its covers first, and a load
 // started by an earlier redraw or tab never paints over a newer one.
 const tabEpoch = new Map();
+// Fix 3: one AbortController for the Aur outside-click listener. Aborted at the start of each drawTabs
+// call so only ever one document-level handler is alive, even during fast auto-refresh cycles.
+let aurClickController = null;
 
 function drawTabs(box, d, jobs, refresh, prefetchedTakes = null) {
   let preloadUsed = false; // the takes fetched with the page serve the first AI Edit paint only; later ones fetch fresh
@@ -510,7 +513,10 @@ function drawTabs(box, d, jobs, refresh, prefetchedTakes = null) {
       }
     }
   };
-  // C1: Aur dropdown keyboard + click wiring.
+  // Fix 3: abort any previous drawTabs outside-click listener before registering a new one.
+  aurClickController?.abort();
+  aurClickController = new AbortController();
+  // C1 + Fix 2: Aur dropdown keyboard + click wiring (ARIA menu-button pattern).
   const aurBtn = tabsEl.querySelector('[data-aur-btn]');
   const aurDropdown = tabsEl.querySelector('.aur-dropdown');
   const closeAur = () => {
@@ -518,28 +524,37 @@ function drawTabs(box, d, jobs, refresh, prefetchedTakes = null) {
     aurDropdown.hidden = true;
     aurBtn?.setAttribute('aria-expanded', 'false');
   };
+  const openAur = () => {
+    if (!aurDropdown) return;
+    aurDropdown.hidden = false;
+    aurBtn.setAttribute('aria-expanded', 'true');
+    aurDropdown.querySelector('button[role="menuitem"]')?.focus();
+  };
   if (aurBtn && aurDropdown) {
     aurBtn.onclick = (e) => {
       e.stopPropagation();
-      const isOpen = !aurDropdown.hidden;
-      if (isOpen) {
-        closeAur();
-      } else {
-        aurDropdown.hidden = false;
-        aurBtn.setAttribute('aria-expanded', 'true');
-        aurDropdown.querySelector('button')?.focus();
-      }
+      if (!aurDropdown.hidden) { closeAur(); } else { openAur(); }
     };
-    // Esc closes and returns focus to the Aur button.
-    aurDropdown.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') { closeAur(); aurBtn.focus(); }
+    // Fix 2: ArrowDown on the Aur button opens the menu and focuses the first item.
+    aurBtn.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown') { e.preventDefault(); openAur(); }
     });
-    // Close when clicking outside the tab bar.
-    const onDocClick = (e) => {
-      if (!tabsEl.isConnected) { document.removeEventListener('click', onDocClick); return; }
-      if (!tabsEl.contains(e.target)) closeAur();
-    };
-    document.addEventListener('click', onDocClick);
+    // Fix 2: Full ARIA menu-button keyboard navigation inside the dropdown.
+    aurDropdown.addEventListener('keydown', (e) => {
+      const items = [...aurDropdown.querySelectorAll('button[role="menuitem"]')];
+      const idx = items.indexOf(document.activeElement);
+      if (e.key === 'Escape') { e.preventDefault(); closeAur(); aurBtn.focus(); return; }
+      if (e.key === 'ArrowDown') { e.preventDefault(); items[(idx + 1) % items.length]?.focus(); return; }
+      if (e.key === 'ArrowUp') { e.preventDefault(); items[(idx - 1 + items.length) % items.length]?.focus(); return; }
+      if (e.key === 'Home') { e.preventDefault(); items[0]?.focus(); return; }
+      if (e.key === 'End') { e.preventDefault(); items[items.length - 1]?.focus(); return; }
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); document.activeElement?.click(); return; }
+      if (e.key === 'Tab') { closeAur(); /* no preventDefault — let focus move naturally */ }
+    });
+    // Fix 3: pass { signal } so the listener is auto-removed when aurClickController is aborted.
+    document.addEventListener('click', (e) => {
+      if (!tabsEl.isConnected || !tabsEl.contains(e.target)) closeAur();
+    }, { signal: aurClickController.signal });
   }
   // Wire all tab buttons (both visible and overflow) plus close dropdown on selection.
   tabsEl.querySelectorAll('button[data-tab]').forEach((b) => {

@@ -27,16 +27,21 @@ const PAGE = '<!doctype html><html><head>'
 
 // Fixture: directly renders the studio view (no app.js routing).
 // Embeds ITEM_ID as a string literal at server time.
+// Exposes window.rerender() for re-render tests (used by listener-count assertion).
 function makeStudioFixture(itemId) {
   return "import {render} from '/js/views/studio.js';"
     + "import {state,api} from '/js/lib.js';"
-    + "async function init(){"
+    + "async function doRender(){"
     + "const s=await api('GET','/api/settings');"
     + "state.settings=s.settings;"
     + "state.tz=s.settings.publishing.timezone;"
     + "await render(document.getElementById('view'),['" + itemId + "']);"
     + "window.studioReady=true;}"
-    + "init().catch(err=>{window.studioError=String(err.message);console.error(err);});";
+    + "window.rerender=async()=>{"
+    + "window.studioReady=false;"
+    + "await render(document.getElementById('view'),['" + itemId + "']);"
+    + "window.studioReady=true;};"
+    + "doRender().catch(err=>{window.studioError=String(err.message);console.error(err);});";
 }
 
 test(
@@ -157,6 +162,96 @@ test(
     const aurTextReset = await evalJs(`document.querySelector('[data-aur-btn]').textContent`);
     assert.ok(aurTextReset.includes('Aur'), `After switching to visible tab, Aur button text should reset; got "${aurTextReset}"`);
     assert.equal(await evalJs(`document.querySelector('[data-aur-btn]').classList.contains('active')`), false, 'Aur button should not be active after visible tab is selected');
+
+    // ── Fix 2: Arrow-key navigation (ARIA menu-button pattern) ────────────────
+    // Helper: dispatch a KeyboardEvent on the currently focused element (bubbles to aurDropdown).
+    const key = (k) => evalJs(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'${k}',bubbles:true,cancelable:true}))`);
+
+    // 6. ArrowDown on the Aur button opens the menu and focuses the first item.
+    await evalJs(`document.querySelector('[data-aur-btn]').focus()`);
+    await key('ArrowDown');
+    await wait(`!document.querySelector('.aur-dropdown').hidden`);
+    assert.equal(
+      await evalJs(`document.activeElement === document.querySelector('.aur-dropdown button[role="menuitem"]:first-child')`),
+      true, 'ArrowDown on Aur button should open dropdown and focus first menuitem',
+    );
+
+    // 7. ArrowDown inside dropdown moves focus to next item.
+    await key('ArrowDown');
+    assert.equal(
+      await evalJs(`document.activeElement === document.querySelectorAll('.aur-dropdown button[role="menuitem"]')[1]`),
+      true, 'ArrowDown should move focus to second menuitem',
+    );
+
+    // 8. End key jumps to the last item.
+    await key('End');
+    assert.equal(
+      await evalJs(`document.activeElement === document.querySelector('.aur-dropdown button[role="menuitem"]:last-child')`),
+      true, 'End key should focus last menuitem',
+    );
+
+    // 9. ArrowDown on the last item wraps to the first.
+    await key('ArrowDown');
+    assert.equal(
+      await evalJs(`document.activeElement === document.querySelector('.aur-dropdown button[role="menuitem"]:first-child')`),
+      true, 'ArrowDown on last item should wrap to first menuitem',
+    );
+
+    // 10. Home key jumps to the first item from anywhere.
+    await key('ArrowDown'); // move to second first
+    await key('Home');
+    assert.equal(
+      await evalJs(`document.activeElement === document.querySelector('.aur-dropdown button[role="menuitem"]:first-child')`),
+      true, 'Home key should focus first menuitem',
+    );
+
+    // 11. ArrowUp on the first item wraps to the last.
+    await key('ArrowUp');
+    assert.equal(
+      await evalJs(`document.activeElement === document.querySelector('.aur-dropdown button[role="menuitem"]:last-child')`),
+      true, 'ArrowUp on first item should wrap to last menuitem',
+    );
+
+    // 12. Enter activates the focused item (closes dropdown, selects tab).
+    await key('Home'); // focus first overflow tab
+    const enterTargetKey = await evalJs(`document.activeElement?.dataset?.tab`);
+    await key('Enter');
+    await wait(`document.querySelector('.aur-dropdown').hidden`);
+    const aurAfterEnter = await evalJs(`document.querySelector('[data-aur-btn]').textContent`);
+    assert.ok(
+      !aurAfterEnter.startsWith('Aur ▼') || enterTargetKey === null,
+      `Enter should activate the focused item and update Aur button; got "${aurAfterEnter}"`,
+    );
+
+    // 13. Tab closes the dropdown without preventing default Tab behaviour.
+    await evalJs(`document.querySelector('[data-aur-btn]').click()`);
+    await wait(`!document.querySelector('.aur-dropdown').hidden`);
+    // Tab keydown on a focused item inside the dropdown.
+    await key('Tab');
+    await wait(`document.querySelector('.aur-dropdown').hidden`);
+    assert.equal(await evalJs(`document.querySelector('.aur-dropdown').hidden`), true, 'Tab should close the Aur dropdown');
+
+    // ── Fix 3: AbortController spy — re-renders must not pile up listeners ────
+    // Spy on AbortController.prototype.abort before triggering re-renders.
+    // Each drawTabs call aborts the previous controller; N renders → N-1 aborts.
+    await evalJs(`
+      window._abortCount = 0;
+      const _origAbort = AbortController.prototype.abort;
+      AbortController.prototype.abort = function(...a) {
+        window._abortCount++;
+        return _origAbort.apply(this, a);
+      };
+    `);
+    // Trigger 2 more renders (total 3 including the initial one).
+    await evalJs(`window.rerender()`);
+    await wait(`window.studioReady`);
+    await wait(`document.querySelector('[data-aur-btn]') !== null`);
+    await evalJs(`window.rerender()`);
+    await wait(`window.studioReady`);
+    await wait(`document.querySelector('[data-aur-btn]') !== null`);
+    // After 3 renders: expect exactly 2 aborts (renders 2 and 3 each abort the previous controller).
+    const abortCount = await evalJs(`window._abortCount`);
+    assert.ok(abortCount >= 2, `Expected ≥2 AbortController aborts after 3 renders (got ${abortCount}); listener pile-up if 0`);
   },
 );
 
