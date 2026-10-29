@@ -14,31 +14,48 @@ function rangeStatus(box, text, isError = false) {
   s.dataset.tone = isError ? 'error' : 'pending';
 }
 
+/** Start polling job `jobId`; returns a `cancel()` function that stops the loop immediately. */
 function pollRangeJob(box, jobId) {
+  let cancelled = false;
+  let timerId = null;
+  const cancel = () => { cancelled = true; clearTimeout(timerId); timerId = null; };
   const attempt = async () => {
+    if (cancelled) return;
+    timerId = null;
     try {
       const j = await api('GET', `/api/jobs/${jobId}`).catch(() => null);
+      if (cancelled) return;
       if (!j) { rangeStatus(box, 'Preview tayaar hai — page reload karo.'); return; }
       if (j.status === 'succeeded' && j.result?.url) {
         const result = box.querySelector('[data-range-result]');
         if (result) mount(result, html`<video controls playsinline preload="metadata" src="${j.result.url}" style="width:100%;margin-top:8px" aria-label="Range preview (draft scenes)"></video>`);
         rangeStatus(box, `Hissa tayaar: scenes ${(j.result.sceneFrom ?? 0) + 1}–${(j.result.sceneTo ?? 0) + 1} ✓`);
         box.querySelector('[data-range-go]')?.removeAttribute('disabled');
+        // terminal state — no further setTimeout
       } else if (['failed', 'cancelled'].includes(j.status)) {
         rangeStatus(box, `Range preview fail hua: ${j.error ?? 'kuch problem aayi'}`, true);
         box.querySelector('[data-range-go]')?.removeAttribute('disabled');
+        // terminal state — no further setTimeout
       } else {
-        setTimeout(attempt, 2000);
+        timerId = setTimeout(attempt, 2000);
       }
-    } catch { rangeStatus(box, 'Preview status nahi mila — page reload karo.'); }
+    } catch { if (!cancelled) rangeStatus(box, 'Preview status nahi mila — page reload karo.'); }
   };
-  setTimeout(attempt, 2000);
+  timerId = setTimeout(attempt, 2000);
+  return cancel;
 }
 
+/**
+ * Wire the range preview button in `box`.
+ * Returns a `cancelAll()` function that cancels any active poll — call it on unmount or remount.
+ */
 function wireRangePreview(box, { id, versionId }) {
+  let activePollCancel = null;
+  const cancelAll = () => { activePollCancel?.(); activePollCancel = null; };
   const btn = box.querySelector('[data-range-go]');
-  if (!btn) return;
+  if (!btn) return cancelAll;
   btn.addEventListener('click', async () => {
+    cancelAll(); // cancel any previous poll if user clicks the button again
     const from = Number(box.querySelector('[data-range-from]').value);
     const to = Number(box.querySelector('[data-range-to]').value);
     if (to < from) { rangeStatus(box, '"Tak" scene "Se" se pehle nahi ho sakta', true); return; }
@@ -47,12 +64,13 @@ function wireRangePreview(box, { id, versionId }) {
     try {
       const r = await api('POST', `/api/content/${encodeURIComponent(id)}/editor/range-draft`, { versionId, sceneFrom: from, sceneTo: to });
       rangeStatus(box, 'Render chal raha hai…');
-      if (r.job?.id) pollRangeJob(box, r.job.id);
+      if (r.job?.id) activePollCancel = pollRangeJob(box, r.job.id);
     } catch (err) {
       rangeStatus(box, `Fail hua: ${err.message}${err.hint ? ` — ${err.hint}` : ''}`, true);
       btn.disabled = false;
     }
   });
+  return cancelAll;
 }
 
 const activeStep = new Map();          // contentId → last step, so coming back opens where he left
@@ -81,6 +99,7 @@ export async function mountWorkspace(el, { id, load }) {
   let data = await load();
   let disposed = false;
   let cleanupStep = null;
+  let cancelRangePoll = null;          // cancel fn for the active range-preview poll (or null)
   let epoch = 0;
   let draftState = null;               // { dirty, rev } from the last draft a step saw
   let recoveryShown = false;           // Slice 6 (M2): show crash-recovery banner at most once per workspace open
@@ -192,7 +211,8 @@ export async function mountWorkspace(el, { id, load }) {
           <div data-range-result></div>
         </div>` : ''}
     `);
-    wireRangePreview(box, { id, versionId: version?.id });
+    cancelRangePoll?.(); // cancel any active poll before wiring the new preview pane
+    cancelRangePoll = wireRangePreview(box, { id, versionId: version?.id });
   }
 
   function chrome() {
@@ -310,5 +330,5 @@ export async function mountWorkspace(el, { id, load }) {
   preview();
   chrome();
   await showStep();
-  return { destroy() { disposed = true; epoch++; cleanupStep?.(); el.querySelector('.ew-preview video')?.pause(); } };
+  return { destroy() { disposed = true; epoch++; cleanupStep?.(); cancelRangePoll?.(); cancelRangePoll = null; el.querySelector('.ew-preview video')?.pause(); } };
 }
