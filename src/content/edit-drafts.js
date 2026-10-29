@@ -295,6 +295,21 @@ export function restoreEditorVersion(db,settings,id,rev,versionId) {
   });
 }
 
+/**
+ * Slice 6 (M2): scan for drafts that had unsaved changes when the server stopped.
+ * Returns drafts with cursor > 0 that have not been touched in the last 10 minutes,
+ * so an active editing session (recent writes) is never mistaken for a crash remnant.
+ * Call this once at server startup before the job queue begins.
+ */
+export function recoverDrafts(db) {
+  const cutoff = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+  const rows = db.all(
+    'SELECT content_id, updated_at, rev FROM edit_drafts WHERE cursor > 0 AND updated_at < ?',
+    cutoff,
+  );
+  return rows.map((r) => ({ contentId: r.content_id, updatedAt: r.updated_at, rev: r.rev }));
+}
+
 /** Public source word choices contain no filesystem paths and cannot refer to another video's take. */
 export function editorTakeWords(db,id) {
   return db.all("SELECT * FROM assets WHERE content_id = ? AND kind = 'take_video' ORDER BY created_at, id LIMIT 30",id).map(row => {

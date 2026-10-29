@@ -254,8 +254,11 @@ async function soundsStep(el, ctx) {
       const edits = draft.project.package.editSettings ?? {};
       const music = { ...state.settings?.production?.music, ...edits.music };
       const sfx = { ...state.settings?.production?.sfx, ...edits.sfx };
+      // Slice 6 (M2): mute checkbox silences music track for this video only (voice never affected).
+      // Solo is preview-only: it never removes his voice from an export.
       return html`
         <label>Music<select data-music><option value="">No music</option>${media.filter((a) => a.kind === 'music' && !a.missing).map((a) => html`<option value="${a.id}" ${selected(a.id, music.assetId)}>${a.name}</option>`)}</select></label>
+        <label class="check"><input data-music-mute type="checkbox" ${music.mute ? 'checked' : ''}>Mute music (voice and effects unchanged)</label>
         <div class="ew-grid">
           <label>Music level (dB)<input data-music-level type="number" min="-60" max="0" value="${music.volumeDb ?? -24}"></label>
           <label>Fade in (s)<input data-music-in type="number" min="0" max="10" step="0.1" value="${music.fadeIn ?? 0}"></label>
@@ -270,7 +273,8 @@ async function soundsStep(el, ctx) {
       el.querySelector('[data-audio-save]')?.addEventListener('click', async () => {
         // read every field first: the first command repaints the panel from the draft
         const value = (s) => el.querySelector(s).value;
-        const music = { type: 'music.set', assetId: value('[data-music]') || null, volumeDb: Number(value('[data-music-level]')), fadeIn: Number(value('[data-music-in]')), fadeOut: Number(value('[data-music-out]')) };
+        // Slice 6 (M2): include mute + fades; voice track is never touched by these flags.
+        const music = { type: 'music.set', assetId: value('[data-music]') || null, volumeDb: Number(value('[data-music-level]')), fadeIn: Number(value('[data-music-in]')), fadeOut: Number(value('[data-music-out]')), mute: el.querySelector('[data-music-mute]').checked };
         const sfx = { type: 'sfx.set', enabled: el.querySelector('[data-sfx]').checked, volumeDb: Number(value('[data-sfx-level]')) };
         await run(music);
         await run(sfx);

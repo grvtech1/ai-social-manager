@@ -788,11 +788,13 @@ async function finalMux({ dir, settings, total, musicAsset, frame = null, sfxTim
     ? `${norm},drawbox=x=0:y=${barY}:w=iw:h=8:color=white@0.16:t=fill[pb0];color=c=0x${accent}:s=1080x8:r=${FPS}[pbc];[pb0][pbc]overlay=x='-w+w*t/${total.toFixed(3)}':y=${barY}:shortest=1[pb1];[pb1]`
     : `${norm},`;
   // Voice (+ music) at the measured gain → whooshes at their own level → the peak limiter.
+  // [slice6-audio] music.mute=true → musicAsset is null (withEditSettings sets enabled:false, line ~1703) → voice-only path.
+  // [slice6-audio] music.fadeIn/fadeOut → audioFades() appends afade filters; voice track never touched.
   let audioGraph = `[1:a]aresample=48000,${VOICE_STEREO},${loud}[pre]`;
   if (musicAsset) {
     inputs.push('-stream_loop', '-1', '-i', musicAsset.path);
     const vol = settings.production.music.volumeDb;
-    audioGraph = `[1:a]aresample=48000,${VOICE_STEREO},asplit=2[vo][sc];[2:a]aresample=48000,volume=${vol}dB${audioFades(settings.production.music,total)}[m];[m][sc]sidechaincompress=threshold=0.02:ratio=8:attack=20:release=400[duck];[vo][duck]amix=inputs=2:duration=first:normalize=0,${loud}[pre]`;
+    audioGraph = `[1:a]aresample=48000,${VOICE_STEREO},asplit=2[vo][sc];[2:a]aresample=48000,volume=${vol}dB${audioFades(settings.production.music,total)}[m];[m][sc]sidechaincompress=threshold=0.02:ratio=8:attack=20:release=400[duck];[vo][duck]amix=inputs=2:duration=first:normalize=0,${loud}[pre]`; // [slice6-audio]
   }
   // Each whoosh starts a little before its card lands, so it peaks as the card appears; a pop
   // lands with its word.
@@ -811,8 +813,8 @@ async function finalMux({ dir, settings, total, musicAsset, frame = null, sfxTim
       const input = inputs.filter((x) => x === '-i').length;
       inputs.push('-i', path.basename(snd.file));
       const delays = snd.times.map((s) => Math.max(0, Math.round((s - snd.lead) * 1000)));
-      audioGraph += `;[${input}:a]aresample=48000,volume=${settings.production.sfx?.volumeDb ?? 0}dB,asplit=${delays.length}${delays.map((_, k) => `[${snd.tag}${k}]`).join('')}`;
-      audioGraph += delays.map((ms, k) => `;[${snd.tag}${k}]adelay=delays=${ms}:all=1${audioFades(settings.production.sfx,total)}[${snd.tag}d${k}]`).join('');
+      audioGraph += `;[${input}:a]aresample=48000,volume=${settings.production.sfx?.volumeDb ?? 0}dB,asplit=${delays.length}${delays.map((_, k) => `[${snd.tag}${k}]`).join('')}`; // [slice6-audio] sfx volume; sfx.mute=true → sfxOn=false → no sounds array → loop never entered
+      audioGraph += delays.map((ms, k) => `;[${snd.tag}${k}]adelay=delays=${ms}:all=1${audioFades(settings.production.sfx,total)}[${snd.tag}d${k}]`).join(''); // [slice6-audio] sfx fade
       mixIn.push(...delays.map((_, k) => `[${snd.tag}d${k}]`));
     }
     audioGraph += `;[pre]${mixIn.join('')}amix=inputs=${mixIn.length + 1}:duration=first:normalize=0,${LIMITER}[a]`;
