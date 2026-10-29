@@ -24,13 +24,17 @@ const inspect = async file => ({ streams: [{ codec_type: 'audio', codec_name: 'p
 
 // Build a manifest where defaultSeed=7 for all units, candidates=[7,21].
 // Seed 7 is at index 0, seed 21 at index 1.
-function manifestFor(run) {
+// When manualSeeds is provided, the first unit gets that manualSeed.
+function manifestFor(run, { manualSeeds = {} } = {}) {
   const outputs = {};
-  const units = run.units.map(unit => ({
-    ...unit,
-    textFingerprint: unitTextFingerprint(unit),
-    defaultSeed: 7,
-    candidates: [7, 21].map((seed, index) => {
+  const units = run.units.map(unit => {
+    const base = {
+      ...unit,
+      textFingerprint: unitTextFingerprint(unit),
+      defaultSeed: 7,
+    };
+    if (manualSeeds[unit.id] !== undefined) base.manualSeed = manualSeeds[unit.id];
+    return { ...base, candidates: [7, 21].map((seed, index) => {
       const file = `candidate_${unit.id}_${index + 1}.wav`;
       const audio = wav(index ? 2000 : 1000);
       outputs[file] = audio;
@@ -47,21 +51,21 @@ function manifestFor(run) {
         heard: 'diagnostic only',
         needsReview: true,
       };
-    }),
-  }));
+    }) };
+  });
   const manifest = { schemaVersion: 1, runId: run.id, rules: 'indicf5-tightened-v1', units };
   outputs['voice_candidates.json'] = Buffer.from(JSON.stringify(manifest));
   return { manifest, outputs };
 }
 
-async function fixture(db, smartPick) {
+async function fixture(db, smartPick, { manualSeeds = {} } = {}) {
   settingsFor(db, { review: { humanOnly: false }, production: { voice: { smartPick } } });
   const item = createContentItem(db, { title: 'Smart pick test', series: 'ai-in-30', pillar: 'tutorial' });
   const pkg = packageFromIdea(getIdea('agents-explained'), settingsFor(db));
   pkg.presenter = { mode: 'none' }; pkg.voice = { engine: 'indicf5' }; pkg.disclosures.syntheticVoice = true;
   const version = addVersion(db, item.id, pkg, { createdBy: 'test' });
   const run = { id: newId('vcr'), content_id: item.id, version_id: version.id, units: segmentUnits(pkg.scenes) };
-  const { outputs } = manifestFor(run);
+  const { outputs } = manifestFor(run, { manualSeeds });
   const dir = path.join(paths.tmp, run.id);
   fs.mkdirSync(dir, { recursive: true });
   const files = Object.keys(outputs).map(name => ({ name, url: `https://storage.googleapis.com/fixture/${name}` }));
@@ -129,5 +133,40 @@ test('importVoiceCandidates: smartPick ON + OFF produce identical manifests exce
     assert.ok(diffs.length > 0, 'smartPick ON should change at least one defaultSeed');
   } finally {
     dbOn.close(); dbOff.close();
+  }
+});
+
+// ── Bug #1: manualSeed in manifest preserves kernel's choice when smartPick is ON ──
+// When a unit in the manifest has manualSeed set, importVoiceCandidates must NOT
+// override its defaultSeed with pickTake's algorithmic result — even when smartPick=ON.
+
+test('importVoiceCandidates: smartPick ON + unit with manualSeed keeps the manual seed (7)', async () => {
+  // We set manualSeed=7 on the FIRST unit in the manifest. The mock pausesDetect
+  // returns pauses=2 for seed 7 and pauses=0 for seed 21 — so the algorithm would
+  // normally pick seed 21. But because manualSeed=7 is set, pickTake must be skipped
+  // for that unit and defaultSeed must remain 7.
+  const db = freshDb();
+  try {
+    const run = (() => {
+      // Get unit ids the same way fixture() does, before importing
+      const pkg = packageFromIdea(getIdea('agents-explained'), settingsFor(db));
+      pkg.presenter = { mode: 'none' }; pkg.voice = { engine: 'indicf5' };
+      const units = segmentUnits(pkg.scenes);
+      return units;
+    })();
+    // Mark the first unit with manualSeed=7
+    const firstId = run[0]?.id;
+    assert.ok(firstId, 'fixture must have at least one unit');
+    const manualSeeds = { [firstId]: 7 };
+
+    const { candidateSet } = await fixture(db, true, { manualSeeds });
+
+    const manualUnit = candidateSet.units.find(u => u.id === firstId);
+    assert.ok(manualUnit, 'first unit must be in candidateSet');
+    assert.equal(manualUnit.defaultSeed, 7,
+      `unit ${firstId} has manualSeed=7 in manifest — smartPick must not override it ` +
+      `(got defaultSeed=${manualUnit.defaultSeed})`);
+  } finally {
+    db.close();
   }
 });

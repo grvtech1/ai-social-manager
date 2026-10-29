@@ -14,7 +14,7 @@ import { speechText } from '../media/tts.js';
 import { probe } from '../media/ffmpeg.js';
 import { mediaUrl } from '../web/http.js';
 import { getSettings } from '../core/settings.js';
-import { pickTake, candidatePauses } from './voice-pick.js';
+import { pickTake, candidatePauses, pausesLimiter } from './voice-pick.js';
 
 export const MAX_VOICE_UNITS = 120;
 export const MAX_CANDIDATE_BYTES = 12 * 1024 ** 2;
@@ -97,6 +97,12 @@ export function validateCandidateManifest(value,run) {
       filenames.add(candidate.file);seeds.add(candidate.seed);total+=candidate.bytes;
     });
     if(!unit.candidates.some(c=>c.seed===unit.defaultSeed))throw invalid('Each narration unit needs one default candidate');
+    // 29 Oct 2026 Bug #1: optional manualSeed marks a kernel-level override for
+    // this unit.  When present it must be a valid seed that exists in candidates.
+    if(unit.manualSeed!=null){
+      if(!Number.isSafeInteger(unit.manualSeed)||unit.manualSeed<0||unit.manualSeed>2147483647)throw invalid('manualSeed must be a valid seed integer');
+      if(!unit.candidates.some(c=>c.seed===unit.manualSeed))throw invalid('manualSeed must be one of the candidate seeds');
+    }
   });
   if(total>MAX_TOTAL_BYTES)throw invalid('The narration candidate set exceeds the import size limit');
   return value;
@@ -136,15 +142,29 @@ export async function importVoiceCandidates({db,run,files,kaggle,dir,inspect=pro
     // 29 Oct 2026: when smartPick is ON, re-pick the defaultSeed using heard words +
     // fluency (inner pauses from silencedetect) instead of the kernel's ASR score alone.
     // OFF (default) = stored data is byte-identical to what the kernel set.
+    //
+    // Bug #1 fix: if the manifest marked a kernel-level manual choice (manualSeed ≠ null),
+    // skip pickTake entirely for that unit — never override a human decision.
+    // Bug #5 fix: if pickTake returns seed:null (manualSeed not found in candidates),
+    // keep the existing defaultSeed and log a warning.
+    // Bug #6 fix: wrap pausesDetect in pausesLimiter (max 3 concurrent ffmpeg calls).
     if(getSettings(db).production.voice.smartPick){
       for(const unit of stored){
-        const withPauses=await Promise.all(unit.candidates.map(async c=>{
+        if(unit.manualSeed!=null)continue;  // kernel-level manual override — skip
+        const withPauses=await Promise.all(unit.candidates.map(c=>pausesLimiter(async()=>{
           const file=path.join(paths.uploads,`${c.assetId}.wav`);
           const{count,longest}=await pausesDetect(file);
           return{seed:c.seed,asrScore:c.asrScore??0,heard:c.heard??'',pauses:count,longest};
-        }));
+        })));
         const{seed}=pickTake({id:unit.id,text:unit.text},withPauses);
-        unit.defaultSeed=seed;
+        if(seed===null){
+          // pickTake returned null: manualSeed was given but not in candidates.
+          // Keep existing defaultSeed; this should not happen in practice since
+          // validateCandidateManifest already enforces manualSeed ∈ candidates.
+          console.warn(`[voice-pick] unit ${unit.id}: pickTake returned null seed; keeping defaultSeed=${unit.defaultSeed}`);
+        } else {
+          unit.defaultSeed=seed;
+        }
       }
     }
     const source=stored.map(unit=>({...unit,candidates:unit.candidates.map(candidate=>({...candidate,id:candidate.assetId}))}));

@@ -1,36 +1,46 @@
-// Golden test: reproduce pick_build.mjs decisions on breach-v3 run-1 fixture data.
-// 29 Oct 2026.
+// Golden test: reproduce pick_build.mjs decisions on breach-v3 run-1.
+// Bug #4 fix (29 Oct 2026): pauses are derived from REAL ffmpeg silencedetect
+// stderr captured from the actual WAV files.  The fixture JSON holds only ASR
+// scores and heard text; it no longer carries synthetic pause values.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { pickTake } from '../src/content/voice-pick.js';
+import { parseSilencedetect, pickTake } from '../src/content/voice-pick.js';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const fixture = JSON.parse(readFileSync(path.join(here, 'fixtures', 'voice-pick-golden.json'), 'utf8'));
+const here      = path.dirname(fileURLToPath(import.meta.url));
+const fixtureDir = path.join(here, 'fixtures');
+const stderrDir  = path.join(fixtureDir, 'voice-pick-stderr');
+const fixture    = JSON.parse(readFileSync(path.join(fixtureDir, 'voice-pick-golden.json'), 'utf8'));
 
-let passed = 0;
-const total = fixture.units.length;
+/** Load the real silencedetect stderr for one candidate and parse it. */
+function realPauses(unitId, seed) {
+  const txt = readFileSync(path.join(stderrDir, `${unitId}_s${seed}.txt`), 'utf8');
+  const m   = /Duration:\s+(\d+):(\d+):([\d.]+)/.exec(txt);
+  const total = m ? Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]) : 0;
+  return parseSilencedetect(txt, total);
+}
 
 for (const unit of fixture.units) {
-  test(`golden: ${unit.id} → seed ${unit.expectedSeed} (${unit._reason ?? 'see fixture'})`, () => {
+  test(`golden/real-stderr: ${unit.id} → seed ${unit.expectedSeed}`, () => {
+    // Build candidates with pauses derived from actual WAV silencedetect output.
+    const candidates = unit.candidates.map(c => {
+      const { count, longest } = realPauses(unit.id, c.seed);
+      return { seed: c.seed, asrScore: c.asrScore, heard: c.heard, pauses: count, longest };
+    });
+
     const { seed, reason } = pickTake(
       { id: unit.id, text: unit.text },
-      unit.candidates.map(({ seed, asrScore, heard, pauses, longest }) => ({ seed, asrScore, heard, pauses, longest })),
+      candidates,
       { manualSeed: unit.manualSeed }
     );
+
     assert.equal(seed, unit.expectedSeed,
-      `pickTake chose seed ${seed} (reason: "${reason}") but expected seed ${unit.expectedSeed}`);
-    passed++;
+      `pickTake chose seed ${seed} ("${reason}") but expected seed ${unit.expectedSeed}`);
   });
 }
 
-test(`golden: agreement count (informational — not a pass/fail gate)`, () => {
-  // This test always passes; the count is reported in the test name via the loop above.
-  assert.equal(total, fixture.units.length);
-  // The real count is tracked by passed++ in each loop iteration.
-  // With Node's parallel test execution each loop test runs independently.
-  // The final report will list "x of y units" from the loop test names.
-  assert.ok(total >= 3, 'fixture must have at least 3 golden units');
+test('golden: fixture has at least 3 units', () => {
+  assert.ok(fixture.units.length >= 3, 'fixture must have at least 3 golden units');
 });

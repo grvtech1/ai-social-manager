@@ -62,18 +62,107 @@ test('parseSilencedetect: only inner pauses counted when lead + inner + trail al
   assert.deepEqual(result, { count: 2, longest: 0.60 });
 });
 
-test('parseSilencedetect: last silence_duration is missing → duration treated as 0', () => {
-  // Occasionally ffmpeg emits silence_start without silence_end/duration when file ends
-  const stderr = `
-    Duration: 00:00:04.00
-    silence_start: 1.50
-    silence_start: 3.90
-    silence_end: 4.20 | silence_duration: 0.30
-  `;
+test('parseSilencedetect: orphaned trailing silence_start (no silence_end) is silently ignored', () => {
+  // When the audio file ends while a silence is in progress, ffmpeg emits the
+  // silence_start but never emits the matching silence_end.
+  // The inner silence (1.50–1.90) is properly closed and must be counted.
+  // The trailing silence_start at 3.90 has no end — it is simply ignored.
+  const stderr = [
+    '  Duration: 00:00:04.00, bitrate: 384 kb/s',
+    '[silencedetect] silence_start: 0.05',
+    '[silencedetect] silence_end: 0.25 | silence_duration: 0.20',    // lead, excluded
+    '[silencedetect] silence_start: 1.50',
+    '[silencedetect] silence_end: 1.90 | silence_duration: 0.40',    // inner ✓
+    '[silencedetect] silence_start: 3.90',                           // trailing, never closed
+  ].join('\n');
   const result = parseSilencedetect(stderr, 4.0);
-  // first: start=1.50, dur=0 (no lens[0]) → inner (1.50 > 0.35, 1.50+0=1.50 < 3.55) → count
-  // second: start=3.90, end=3.90+0.30=4.20 > 3.55 → trail → excluded
-  assert.equal(result.count, 1);
+  // inner: s=1.50, d=0.40, end=1.90 < 4.0-0.45=3.55 → included
+  // trailing start at 3.90: no end → ignored
+  assert.deepEqual(result, { count: 1, longest: 0.40 });
+});
+
+// ── Bug #2: leading silence (silence_end without preceding silence_start) ────
+// When audio starts already in silence, ffmpeg can emit silence_end without
+// a preceding silence_start. The old index-based pairing shifts every duration
+// by one, giving the first inner pause the leading silence's (larger) duration.
+
+test('parseSilencedetect: leading silence (no silence_start) does not shift duration pairing', () => {
+  // Constructed stderr: a leading silence_end without any silence_start (orphan end),
+  // followed by two genuine inner pauses.
+  // Old (index-based) code would:
+  //   starts=[2.00, 4.00, 7.70], lens=[0.60, 0.25, 0.30, 0.40]
+  //   → inner pair 0: s=2.00, d=0.60 (WRONG — 0.60 is the leading silence's dur)
+  //   → inner pair 1: s=4.00, d=0.25 (WRONG — shifted by one)
+  //   → longest=0.60 (wrong)
+  // New (sequential) code:
+  //   skips the orphan end, correctly pairs start→end for each silence
+  //   → inner1: s=2.00, d=0.25; inner2: s=4.00, d=0.30
+  //   → longest=0.30 (correct)
+  const stderr = [
+    '  Duration: 00:00:08.00, bitrate: 384 kb/s',
+    // No silence_start before this end (leading, audio started mid-silence)
+    '[silencedetect] silence_end: 0.40 | silence_duration: 0.60',
+    '[silencedetect] silence_start: 2.00',
+    '[silencedetect] silence_end: 2.25 | silence_duration: 0.25',
+    '[silencedetect] silence_start: 4.00',
+    '[silencedetect] silence_end: 4.30 | silence_duration: 0.30',
+    '[silencedetect] silence_start: 7.70',
+    '[silencedetect] silence_end: 8.10 | silence_duration: 0.40',
+  ].join('\n');
+  const result = parseSilencedetect(stderr, 8.0);
+  // inner1: s=2.00, d=2.25-2.00=0.25; end=2.25 < 8.0-0.45=7.55 → inner ✓
+  // inner2: s=4.00, d=4.30-4.00=0.30; end=4.30 < 7.55 → inner ✓
+  // trailing: s=7.70, end=8.10 > 7.55 → not inner
+  assert.deepEqual(result, { count: 2, longest: 0.30 },
+    'old index-based code gives longest=0.60 (shifted by leading silence); correct answer is 0.30');
+});
+
+// ── Bug #3: missing Duration → null pauses (unknown is worse than measured 0) ─
+
+test('parseSilencedetect: totalSeconds <= 0 returns null count and longest', () => {
+  // totalSeconds=0 means Duration was not found in stderr — pauses are unknown.
+  // Must return null so the caller can distinguish "no pauses" from "unknown".
+  const result = parseSilencedetect('silence_start: 2.00\nsilence_end: 2.50 | silence_duration: 0.50\n', 0);
+  assert.deepEqual(result, { count: null, longest: null },
+    'missing Duration must give null (unknown), not 0 (measured zero)');
+});
+
+// ── Bug #3 in pickTake: null pauses loses to measured pauses ─────────────────
+
+test('pickTake: candidate with null pauses never beats one with measured zero pauses', () => {
+  // Null means "unknown" (no Duration line in stderr) — must not be treated as 0.
+  // It should sort AFTER any candidate whose pauses are actually measured.
+  // Both candidates must be near-best so the nearBest criterion does not decide
+  // first; only the pauses criterion should separate them.
+  const result = pickTake(
+    { id: 'u01', text: 'test text,' },   // expected commas=1
+    [
+      { seed: 7,  asrScore: 0.95, heard: 'test text', pauses: null, longest: null },  // unknown, near-best
+      { seed: 21, asrScore: 0.94, heard: 'test text', pauses: 0,    longest: 0    },  // measured, near-best (0.94 >= 0.95-0.03=0.92)
+    ]
+  );
+  assert.equal(result.seed, 21,
+    'measured 0-pause candidate must beat unknown even with slightly lower score (both near-best)');
+});
+
+// ── Bug #5: manualSeed not in candidates → null seed (never fall through) ────
+
+test('pickTake: manualSeed not in candidates → returns null seed (not the algorithm result)', () => {
+  // The EXISTING test expected the algorithm to run when manualSeed is not found.
+  // That was the bug. After the fix: return {seed: null} so the caller keeps the
+  // current defaultSeed rather than overriding it with an algorithmic pick.
+  const result = pickTake(
+    { id: 'u01', text: 'test text here' },
+    [
+      { seed: 7,  asrScore: 0.95, heard: 'test text here', pauses: 0, longest: 0 },
+      { seed: 21, asrScore: 0.80, heard: 'test text here', pauses: 0, longest: 0 },
+    ],
+    { manualSeed: 999 }   // 999 is not in candidates
+  );
+  assert.equal(result.seed, null,
+    'must return null seed when manualSeed is given but not found');
+  assert.match(String(result.reason), /999|not found|not in/i,
+    'reason must reference the missing seed');
 });
 
 // ── keyTermsFor ───────────────────────────────────────────────────────────────
@@ -153,18 +242,20 @@ test('pickTake: manual override wins even when score is lowest', () => {
   assert.match(result.reason, /manual/i);
 });
 
-test('pickTake: manual override for non-existent seed falls through to algorithm', () => {
-  // manualSeed=999 not in candidates → algorithm runs
+// NOTE: This test was updated for Bug #5. The old behaviour (fall through to
+// algorithm) was wrong. manualSeed not found must return seed:null so the caller
+// keeps the existing defaultSeed. See also the explicit Bug #5 test below.
+test('pickTake: manualSeed is found → returns that seed (sanity check)', () => {
   const result = pickTake(
     { id: 'u01', text: 'test text here' },
     [
       c(7,  0.95, 'test text here', 0, 0),
       c(21, 0.80, 'test text here', 0, 0),
     ],
-    { manualSeed: 999 }
+    { manualSeed: 7 }
   );
-  // Algorithm picks seed 7 (higher score, both near-best)
   assert.equal(result.seed, 7);
+  assert.match(result.reason, /manual/i);
 });
 
 test('pickTake: candidate that heard all Latin key terms beats higher-scored one that missed them', () => {
