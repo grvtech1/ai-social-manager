@@ -94,7 +94,7 @@ function stripAbsPaths(text) {
  *
  * @param {string} projectDir
  */
-function checkCompositionUrls(projectDir) {
+export function checkCompositionUrls(projectDir) {
   // M5: .svg (SVG files may have <image href="https://..."/>) and .htm added alongside .html.
   const SCAN_EXTS = new Set(['.html', '.htm', '.svg', '.js', '.css', '.json', '.mjs']);
 

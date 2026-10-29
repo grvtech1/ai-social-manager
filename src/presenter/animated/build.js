@@ -72,34 +72,137 @@ function seededBlinks(duration) {
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 // ---------------------------------------------------------------------------
+// Word-level caption chunking — used when wordTimes is provided (P5)
+// ---------------------------------------------------------------------------
+
+/**
+ * Build kinetic caption chunks from per-scene word time arrays.
+ * Each chunk is at most 6 words; also breaks at sentence-ending punctuation after ≥ 2 words.
+ *
+ * @param {Array<{sceneId:string,words:Array<{text:string,start:number,end:number}>}>} wordTimes
+ * @param {number} duration  Total video duration (s) — used as the `to` of the last chunk
+ * @returns {Array<{from:number,to:number,words:Array<[string,number,0]>}>}
+ */
+function buildWordChunks(wordTimes, duration) {
+  // Flatten all words across scenes (maintain scene order)
+  const allWords = [];
+  for (const { words } of wordTimes) {
+    if (Array.isArray(words)) {
+      for (const w of words) allWords.push(w);
+    }
+  }
+  if (!allWords.length) return [];
+
+  const rawChunks = [];
+  let cur = [];
+  for (let i = 0; i < allWords.length; i++) {
+    cur.push(allWords[i]);
+    const last = i === allWords.length - 1;
+    // Break at end, at sentence boundary (punctuation + min 2 words), or chunk size limit
+    const breakHere = last
+      || (cur.length >= 2 && /[.!?।,]$/.test(cur[cur.length - 1].text))
+      || cur.length >= 6;
+    if (breakHere) {
+      rawChunks.push(cur);
+      cur = [];
+    }
+  }
+  if (cur.length) rawChunks.push(cur);
+
+  return rawChunks.map((c, i) => ({
+    from: Number(Math.max(0, c[0].start - 0.08).toFixed(2)),
+    to: i + 1 < rawChunks.length
+      ? Number(Math.max(0, rawChunks[i + 1][0].start - 0.08).toFixed(2))
+      : Number(duration.toFixed(2)),
+    // Each word entry: [htmlEscapedText, startTime, 0]
+    words: c.map((w) => [esc(w.text), Number(w.start.toFixed(3)), 0]),
+  }));
+}
+
+// ---------------------------------------------------------------------------
 // HTML generator — pure function of inputs
 // ---------------------------------------------------------------------------
 
-function generateHtml({ museRig, rigJs, duration, fps, poses, mouthIndices, blinks, scenes }) {
+/**
+ * Generate the HyperFrames composition HTML.
+ * When `wordTimes` is provided, generates kinetic word-level captions (said/next reveal).
+ * Otherwise falls back to simple per-scene caption divs.
+ */
+function generateHtml({ museRig, rigJs, duration, fps, poses, mouthIndices, blinks, scenes, wordTimes }) {
   const DURATION = Number(duration.toFixed(2));
   const data = JSON.stringify({ fps, poses, mouth: mouthIndices, blinks, rig: museRig, base: 'assets/muse/' });
-
-  // Caption chunks from scenes (simple per-scene display, no word timing)
-  const captionChunks = scenes.map((sc, i) => {
-    const start = Number((sc.start ?? (i / scenes.length * duration)).toFixed(2));
-    const end = Number((sc.end ?? ((i + 1) / scenes.length * duration)).toFixed(2));
-    return { start, end, text: esc(sc.narration ?? '') };
-  });
 
   // Muse position from rig canvas metadata
   const left = 540 - Math.round((800 - museRig.canvas.master_origin[0]) * museRig.canvas.scale);
   const top = 1920 - museRig.canvas.h;
 
-  const captionHtml = captionChunks.map((c, i) =>
-    `<div id="cap${i}" class="caption clip" data-start="${c.start}" data-duration="${(c.end - c.start).toFixed(2)}" data-track-index="4">${c.text}</div>`,
-  ).join('\n');
+  // ── Caption block (kinetic word-reveal or scene-level fallback) ───────────
+  let captionCss, capsBodyHtml, captionsInitJs;
+
+  if (wordTimes && wordTimes.length) {
+    // P5: kinetic word-level reveal with said / next CSS classes
+    const chunks = buildWordChunks(wordTimes, duration);
+    const chunkHtml = chunks.map((c, i) =>
+      `<div id="ch${i}" class="chunk">${c.words.map(([text], j) => `<span id="w${i}_${j}">${text}</span>`).join('')}</div>`,
+    ).join('\n');
+
+    captionCss = `.chunk { position:absolute; left:0; top:0; width:900px; font-weight:900; font-size:64px; line-height:1.12; letter-spacing:-0.01em; display:none; }
+  .chunk span { display:inline-block; margin-right:12px; visibility:hidden; }
+  .chunk span.said { visibility:visible; color:var(--ink); }
+  .chunk span.next { visibility:visible; color:var(--grey); }`;
+
+    capsBodyHtml = `<div id="caps" class="clip" data-start="0" data-duration="${DURATION}" data-track-index="4" data-layout-allow-overlap>${chunkHtml}</div>`;
+
+    captionsInitJs = `
+  const CHUNKS = ${JSON.stringify(chunks)};
+  const chunkEls = CHUNKS.map(function(_, i) { return document.getElementById('ch' + i); });
+  function captions(t) {
+    CHUNKS.forEach(function(c, i) {
+      var on = t >= c.from && t < c.to;
+      chunkEls[i].style.display = on ? 'block' : 'none';
+      if (!on) return;
+      var nextShown = false;
+      c.words.forEach(function(w, j) {
+        var span = document.getElementById('w' + i + '_' + j);
+        var said = t >= w[1];
+        span.classList.toggle('said', said);
+        var next = !said && !nextShown;
+        span.classList.toggle('next', next);
+        if (next) nextShown = true;
+      });
+    });
+  }`;
+  } else {
+    // Fallback: simple per-scene captions (no word times available)
+    const captionChunks = scenes.map((sc, i) => {
+      const start = Number((sc.start ?? (i / scenes.length * duration)).toFixed(2));
+      const end = Number((sc.end ?? ((i + 1) / scenes.length * duration)).toFixed(2));
+      return { start, end, text: esc(sc.narration ?? '') };
+    });
+
+    const captionHtml = captionChunks.map((c, i) =>
+      `<div id="cap${i}" class="caption clip" data-start="${c.start}" data-duration="${(c.end - c.start).toFixed(2)}" data-track-index="4">${c.text}</div>`,
+    ).join('\n');
+
+    captionCss = `.caption { position:absolute; left:0; top:0; width:900px; font-weight:900; font-size:64px; line-height:1.12; letter-spacing:-0.01em; display:none; }`;
+
+    capsBodyHtml = `<div id="caps" class="clip" data-start="0" data-duration="${DURATION}" data-track-index="4" data-layout-allow-overlap>${captionHtml}</div>`;
+
+    captionsInitJs = `
+  const capEls = ${JSON.stringify(captionChunks.map((c, i) => i))}.map(function(i) { return document.getElementById('cap' + i); });
+  function captions(t) {
+    ${JSON.stringify(captionChunks)}.forEach(function(c, i) {
+      capEls[i].style.display = (t >= c.start && t < c.end) ? 'block' : 'none';
+    });
+  }`;
+  }
 
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=1080, height=1920" />
-<!-- Generated by src/presenter/animated/build.js (P4). Edit the content package and rebuild; do not hand-edit. -->
+<!-- Generated by src/presenter/animated/build.js (P4/P5). Edit the content package and rebuild; do not hand-edit. -->
 <script src="assets/vendor/gsap.min.js"></script>
 <script src="assets/${path.basename(rigJs)}"></script>
 <style>
@@ -108,7 +211,7 @@ function generateHtml({ museRig, rigJs, duration, fps, poses, mouthIndices, blin
   html, body { width:1080px; height:1920px; overflow:hidden; background:var(--paper); }
   #root { position:relative; width:1080px; height:1920px; background:var(--paper); font-family:"Inter"; color:var(--ink); overflow:hidden; }
   #caps { position:absolute; left:90px; top:276px; width:900px; height:190px; }
-  .caption { position:absolute; left:0; top:0; width:900px; font-weight:900; font-size:64px; line-height:1.12; letter-spacing:-0.01em; display:none; }
+  ${captionCss}
   #muse { position:absolute; left:${left}px; top:${top}px; }
   .ailabel { position:absolute; left:90px; top:174px; padding:7px 18px; border-radius:999px; background:var(--ink); color:#fff; font-family:"JetBrains Mono"; font-size:24px; letter-spacing:0.08em; }
 </style>
@@ -118,22 +221,16 @@ function generateHtml({ museRig, rigJs, duration, fps, poses, mouthIndices, blin
 <!-- AI label (AI voice / AI character are labelled): first 4.6 s and the last 3 s -->
 <div id="ai-open" class="ailabel clip" data-start="0" data-duration="4.6" data-track-index="10">AI VOICE · AI ANIMATION</div>
 <div id="ai-close" class="ailabel clip" data-start="${Math.max(0, DURATION - 3).toFixed(2)}" data-duration="3" data-track-index="10">AI VOICE · AI ANIMATION</div>
-<div id="caps" class="clip" data-start="0" data-duration="${DURATION}" data-track-index="4" data-layout-allow-overlap>${captionHtml}</div>
+${capsBodyHtml}
 <div id="presenter-host" class="clip" data-start="0" data-duration="${DURATION}" data-track-index="5"><div id="muse"></div></div>
 <audio id="vo" class="clip" src="assets/vo.wav" data-start="0" data-duration="${DURATION}" data-track-index="20"></audio>
 </div>
 <script>
   const DATA = ${data};
   MuseRig.mount(document.getElementById('muse'), DATA);
-  const tl = gsap.timeline({ paused: true });
-  const capEls = ${JSON.stringify(captionChunks.map((c, i) => i))}.map((i) => document.getElementById('cap' + i));
-  function captions(t) {
-    ${JSON.stringify(captionChunks)}.forEach((c, i) => {
-      capEls[i].style.display = (t >= c.start && t < c.end) ? 'block' : 'none';
-    });
-  }
+  const tl = gsap.timeline({ paused: true });${captionsInitJs}
   const clock = { v: 0 };
-  tl.to(clock, { v: 1, duration: ${DURATION}, ease: 'none', onUpdate: () => { const t = tl.time(); MuseRig.render(t); captions(t); } }, 0);
+  tl.to(clock, { v: 1, duration: ${DURATION}, ease: 'none', onUpdate: function() { var t = tl.time(); MuseRig.render(t); captions(t); } }, 0);
   window.__timelines['main'] = tl;
   tl.seek(0);
   MuseRig.render(0); captions(0);
@@ -151,7 +248,7 @@ function generateHtml({ museRig, rigJs, duration, fps, poses, mouthIndices, blin
  * Generate a self-contained HyperFrames project for the animated presenter.
  *
  * @param {object}   opts
- * @param {object}   opts.db          Database handle (not used yet; reserved for TODO wiring)
+ * @param {object}   opts.db          Database handle (passed through; not directly used here)
  * @param {string}   opts.contentId   Content item ID (used for directory naming)
  * @param {object[]} opts.scenes      Array of { id, narration, gesture, start?, end? }
  * @param {string|null} opts.voiceFile Absolute path to the voice WAV (null = no audio in project)
@@ -160,10 +257,18 @@ function generateHtml({ museRig, rigJs, duration, fps, poses, mouthIndices, blin
  * @param {number}   opts.duration    Total duration in seconds
  * @param {number[]|null} [opts.blinks] Blink start times; if null, generates seeded blinks
  * @param {string}   [opts.outDir]    Override output directory (default: data/tmp/projects/<id>)
+ * @param {Array|null} [opts.wordTimes]
+ *   Per-scene word time arrays: [{ sceneId, words: [{text, start, end}] }].
+ *   When provided, generates kinetic word-reveal captions (said/next CSS classes).
+ *   When absent, falls back to simple per-scene caption divs.
+ * @param {Array|null} [opts.poseTriggers]
+ *   Word-level pose changes: [{ sceneId, word, pose }].
+ *   The presenter switches to `pose` when `word` is spoken in `sceneId`.
+ *   Requires `wordTimes` to be provided (triggers are silently skipped without it).
  * @returns {Promise<{ projectDir: string, voiceFile: string|null, specFile: string }>}
  */
 export async function buildAnimatedProject({
-  db: _db,         // reserved for TODO: reels.render wiring
+  db: _db,
   contentId,
   scenes,
   voiceFile,
@@ -172,6 +277,8 @@ export async function buildAnimatedProject({
   duration,
   blinks: blinkOverride = null,
   outDir,
+  wordTimes = null,
+  poseTriggers = null,
 }) {
   // Validate contentId at entry — must be URL-safe and bounded
   if (!/^[A-Za-z0-9_-]{1,80}$/.test(String(contentId ?? ''))) {
@@ -209,6 +316,23 @@ export async function buildAnimatedProject({
     if (cutPoses.has(poseName)) poseName = 'open_palms';
     posesTimeline.push([Number(Math.max(0.05, start - 0.12).toFixed(3)), poseName]);
   }
+
+  // P5: Word-level pose triggers — insert a pose change 0.15 s before the matched word
+  if (poseTriggers && wordTimes) {
+    const normalize = (s) => String(s).replace(/[^A-Za-z0-9]/g, '').toLowerCase();
+    for (const trigger of poseTriggers) {
+      const wtScene = wordTimes.find((wt) => wt.sceneId === trigger.sceneId);
+      if (!wtScene) continue;
+      const w = wtScene.words.find((wd) => normalize(wd.text) === normalize(trigger.word));
+      if (!w) continue;
+      let triggerPose = selectPose(trigger.pose, availablePoses);
+      if (cutPoses.has(triggerPose)) triggerPose = selectPose('open_palms', availablePoses);
+      posesTimeline.push([Number(Math.max(0, w.start - 0.15).toFixed(3)), triggerPose]);
+    }
+    // Re-sort by time after inserting mid-scene entries
+    posesTimeline.sort(([a], [b]) => a - b);
+  }
+
   // Final wave after last scene
   const lastEnd = scenes.at(-1)?.end ?? duration;
   posesTimeline.push([Number(Math.max(0, lastEnd + 0.3).toFixed(2)), 'wave']);
@@ -251,6 +375,7 @@ export async function buildAnimatedProject({
     mouthIndices,
     blinks,
     scenes,
+    wordTimes,
   });
   fs.writeFileSync(path.join(projectDir, 'index.html'), html);
 
