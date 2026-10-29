@@ -80,7 +80,8 @@ test('applyCaptionOverride — override cue 2 replaces start, end and text; othe
     { start: 2, end: 5, text: 'Second cue' },
     { start: 5, end: 9, text: 'Third cue' },
   ];
-  const overrides = [{ cueIndex: 2, startMs: 5200, endMs: 8800, text: 'Replaced third' }];
+  // anchorText = normalizeAnchor('Third cue'); anchorStartMs = 5000
+  const overrides = [{ cueIndex: 2, startMs: 5200, endMs: 8800, text: 'Replaced third', anchorText: 'third cue', anchorStartMs: 5000 }];
   const result = applyCaptionOverride(cues, overrides);
 
   assert.equal(result.length, 3);
@@ -105,7 +106,8 @@ test('applyCaptionOverride — out-of-range cueIndex is silently ignored', () =>
 
 test('applyCaptionOverride — newlines in override text become spaces (ASS safety)', () => {
   const cues = [{ start: 0, end: 2, text: 'Original' }];
-  const overrides = [{ cueIndex: 0, startMs: 0, endMs: 2000, text: 'Line one\nLine two\r\nLine three' }];
+  // anchorText = normalizeAnchor('Original') = 'original'; anchorStartMs = 0
+  const overrides = [{ cueIndex: 0, startMs: 0, endMs: 2000, text: 'Line one\nLine two\r\nLine three', anchorText: 'original', anchorStartMs: 0 }];
   const result = applyCaptionOverride(cues, overrides);
   assert.ok(!result[0].text.includes('\n'), 'no raw LF in result');
   assert.ok(!result[0].text.includes('\r'), 'no raw CR in result');
@@ -118,9 +120,10 @@ test('applyCaptionOverride — multiple overrides apply independently', () => {
     { start: 2, end: 4, text: 'B' },
     { start: 4, end: 6, text: 'C' },
   ];
+  // anchorText = normalizeAnchor of source cue text; anchorStartMs = source start in ms
   const overrides = [
-    { cueIndex: 0, startMs: 100, endMs: 1900, text: 'A-new' },
-    { cueIndex: 2, startMs: 4100, endMs: 5900, text: 'C-new' },
+    { cueIndex: 0, startMs: 100, endMs: 1900, text: 'A-new', anchorText: 'a', anchorStartMs: 0 },
+    { cueIndex: 2, startMs: 4100, endMs: 5900, text: 'C-new', anchorText: 'c', anchorStartMs: 4000 },
   ];
   const result = applyCaptionOverride(cues, overrides);
   assert.equal(result[0].text, 'A-new');
@@ -145,7 +148,8 @@ test('editedCaptionCues — captionOverride applied to computed cues by index', 
   ];
   const pkg = {
     editSettings: {
-      captionOverride: [{ cueIndex: 1, startMs: 2200, endMs: 4800, text: 'Body edited' }],
+      // anchorText = normalizeAnchor('Body') = 'body'; anchorStartMs = 2000
+      captionOverride: [{ cueIndex: 1, startMs: 2200, endMs: 4800, text: 'Body edited', anchorText: 'body', anchorStartMs: 2000 }],
     },
   };
   const result = editedCaptionCues(cues, pkg, 10);
@@ -169,7 +173,8 @@ test('editedCaptionCues — customCues (captions.set) combined with captionOverr
           { start: 2, end: 5, text: 'Custom B' },
         ],
       },
-      captionOverride: [{ cueIndex: 0, startMs: 200, endMs: 1800, text: 'Override A' }],
+      // anchorText = normalizeAnchor('Custom A') = 'custom a'; anchorStartMs = 0
+      captionOverride: [{ cueIndex: 0, startMs: 200, endMs: 1800, text: 'Override A', anchorText: 'custom a', anchorStartMs: 0 }],
     },
   };
   const result = editedCaptionCues(computed, pkg, 10);
@@ -402,7 +407,8 @@ test('G2: applyCaptionOverride — strips { } and replaces \\ with fullwidth ＼
 
   // a{\fs200}b — { and } start/close an ASS override tag; the backslash starts the tag name
   // JS string 'a{\\fs200}b' = actual characters a { \ f s 2 0 0 } b
-  const r1 = applyCaptionOverride(cues, [{ cueIndex: 0, startMs: 0, endMs: 3000, text: 'a{\\fs200}b' }]);
+  // anchorText = normalizeAnchor('Original A') = 'original a'
+  const r1 = applyCaptionOverride(cues, [{ cueIndex: 0, startMs: 0, endMs: 3000, text: 'a{\\fs200}b', anchorText: 'original a', anchorStartMs: 0 }]);
   assert.ok(!r1[0].text.includes('{'), '{ stripped to prevent ASS tag injection');
   assert.ok(!r1[0].text.includes('}'), '} stripped');
   assert.ok(!r1[0].text.includes('\\'), 'ASCII backslash replaced');
@@ -411,7 +417,8 @@ test('G2: applyCaptionOverride — strips { } and replaces \\ with fullwidth ＼
 
   // x\Ny — \N is the ASS hard newline tag; must not survive
   // JS string 'x\\Ny' = actual characters x \ N y
-  const r2 = applyCaptionOverride(cues, [{ cueIndex: 1, startMs: 3000, endMs: 6000, text: 'x\\Ny' }]);
+  // anchorText = normalizeAnchor('Original B') = 'original b'
+  const r2 = applyCaptionOverride(cues, [{ cueIndex: 1, startMs: 3000, endMs: 6000, text: 'x\\Ny', anchorText: 'original b', anchorStartMs: 3000 }]);
   assert.ok(!r2[1].text.includes('\\'), 'backslash in \\N replaced (prevents ASS newline injection)');
   assert.equal(r2[1].text, assEscape('x\\Ny'), 'result matches assEscape applied directly');
 });
@@ -565,7 +572,8 @@ test('G3: editedCaptionCues — valid override that narrows a cue is accepted', 
     { start: 2.0, end: 5.0, text: 'Second' },
     { start: 5.0, end: 8.0, text: 'Third' },
   ];
-  const pkg = { editSettings: { captionOverride: [{ cueIndex: 1, startMs: 2100, endMs: 4800, text: 'Narrowed' }] } };
+  // anchorText = normalizeAnchor('Second') = 'second'; anchorStartMs = 2000
+  const pkg = { editSettings: { captionOverride: [{ cueIndex: 1, startMs: 2100, endMs: 4800, text: 'Narrowed', anchorText: 'second', anchorStartMs: 2000 }] } };
   let result;
   assert.doesNotThrow(() => { result = editedCaptionCues(cues, pkg, 10); });
   assert.equal(result[1].text, 'Narrowed');
@@ -574,3 +582,152 @@ test('G3: editedCaptionCues — valid override that narrows a cue is accepted', 
 });
 
 // G4 live-DB acceptance: scripts/acceptance/caption-override-live.mjs (run by hand — not in test suite).
+
+// ── CRITICAL: anchor-based matching ──────────────────────────────────────────
+
+test('CRITICAL: applyCaptionOverride — anchor finds cue at new index after cues are split (index shift)', () => {
+  // Before regeneration: 'Second important cue' was at index 1.
+  // After regeneration: a new cue inserted at index 1; 'Second important cue' shifted to index 2.
+  const recomputedCues = [
+    { start: 0, end: 2, text: 'First cue' },
+    { start: 2, end: 4, text: 'New inserted cue' },       // index 1 — NOT the overridden cue
+    { start: 4, end: 7, text: 'Second important cue' },   // index 2 — was index 1 before regeneration
+    { start: 7, end: 10, text: 'Third cue' },
+  ];
+  // Override was saved when 'Second important cue' was at index 1 (now at index 2).
+  const override = {
+    cueIndex: 1,
+    startMs: 4200,
+    endMs: 6800,
+    text: 'Second important cue',
+    anchorText: 'second important cue',  // normalize('Second important cue')
+    anchorStartMs: 2000,                 // original start was 2000 ms
+  };
+
+  const result = applyCaptionOverride(recomputedCues, [override]);
+
+  // Must apply at index 2 (anchor text match), NOT at stored cueIndex 1.
+  assert.equal(result[2].start, 4.2, 'override applied at matched cue (index 2) — NOT at stored index 1');
+  assert.equal(result[2].end, 6.8);
+  assert.strictEqual(result[1], recomputedCues[1], 'cue at stored index 1 must not be overridden');
+  assert.strictEqual(result[0], recomputedCues[0]);
+  assert.strictEqual(result[3], recomputedCues[3]);
+});
+
+test('CRITICAL: applyCaptionOverride — stale anchor (no match) emits Hinglish QC warning and skips', () => {
+  const cues = [
+    { start: 0, end: 3, text: 'Completely new narration' },
+    { start: 3, end: 7, text: 'Different text entirely' },
+  ];
+  // anchorText no longer present in any cue
+  const override = {
+    cueIndex: 0,
+    startMs: 500,
+    endMs: 2500,
+    text: 'Old override text',
+    anchorText: 'old source cue text not in current narration',
+    anchorStartMs: 0,
+  };
+
+  const warnings = [];
+  const origWarn = console.warn;
+  console.warn = (...args) => warnings.push(args.join(' '));
+  try {
+    const result = applyCaptionOverride(cues, [override]);
+    assert.strictEqual(result, cues, 'same cue reference returned when anchor not found (all overrides skipped)');
+    assert.ok(
+      warnings.some((w) => /purana|script|awaaz|dobara/i.test(w)),
+      'Hinglish QC warning emitted for stale anchor',
+    );
+  } finally {
+    console.warn = origWarn;
+  }
+});
+
+test('CRITICAL: applyCaptionOverride — old override (no anchor) skipped when text at index has changed', () => {
+  // Simulates: override was saved for cue whose text was 'Original narration',
+  // then cues were regenerated and index 0 now holds 'New cue after regeneration'.
+  const cues = [
+    { start: 0, end: 3, text: 'New cue after regeneration' },
+    { start: 3, end: 7, text: 'Another cue' },
+  ];
+  // Old-format override (no anchorText): override text 'Old display text' ≠ cues[0].text
+  const oldOverride = { cueIndex: 0, startMs: 200, endMs: 2800, text: 'Old display text' };
+
+  const warnings = [];
+  const origWarn = console.warn;
+  console.warn = (...args) => warnings.push(args.join(' '));
+  try {
+    const result = applyCaptionOverride(cues, [oldOverride]);
+    assert.strictEqual(result, cues, 'stale old override skipped — same cue array reference returned');
+    assert.ok(
+      warnings.some((w) => /purana|script|awaaz|dobara/i.test(w)),
+      'QC warning emitted for stale old override',
+    );
+  } finally {
+    console.warn = origWarn;
+  }
+});
+
+test('CRITICAL: caption.override command — stores anchorText and anchorStartMs from context.cues', () => {
+  const { db, item } = fixture();
+  const project = getEditorDraft(db, item.id).project;
+  const cues = [
+    { start: 0.0, end: 2.5, text: 'Namaskar dosto' },
+    { start: 2.5, end: 5.0, text: 'Aaj ki baat karte hain' },
+    { start: 5.0, end: 8.0, text: 'Yahan ek step hai' },
+  ];
+  // Timing-only change — override text equals source text
+  const result = applyEditorCommand(project, {
+    type: 'caption.override',
+    cueIndex: 1,
+    startMs: 2600,
+    endMs: 4900,
+    text: 'Aaj ki baat karte hain',
+  }, { cues, duration: 10 });
+
+  const stored = result.project.package.editSettings?.captionOverride?.[0];
+  assert.ok(stored, 'override stored in editSettings.captionOverride');
+  assert.equal(stored.anchorText, 'aaj ki baat karte hain', 'anchorText = normalized source cue text');
+  assert.equal(stored.anchorStartMs, 2500, 'anchorStartMs = source cue start converted to ms');
+});
+
+// ── MEDIUM: post-application final-list overlap check ─────────────────────────
+
+test('MEDIUM: editedCaptionCues — two overrides each valid by original-neighbour check but overlap in final list → later dropped with QC warning', () => {
+  // Gap between cue 1 (ends 4) and cue 2 (starts 7). Both overrides fill into the gap:
+  //   Override A (cue 1): extends end to 6.0 s  → OK vs original cue 2 start=7 ✓
+  //   Override B (cue 2): moves start to 5.0 s  → OK vs original cue 1 end=4 ✓
+  // After both applied: cue 1 ends at 6, cue 2 starts at 5 → 6 > 5 → OVERLAP → drop override B.
+  const cues = [
+    { start: 0, end: 2, text: 'First' },
+    { start: 2, end: 4, text: 'Second' },
+    { start: 7, end: 10, text: 'Third' },   // gap 4→7
+  ];
+  const pkg = {
+    editSettings: {
+      captionOverride: [
+        { cueIndex: 1, startMs: 2000, endMs: 6000, text: 'Second', anchorText: 'second', anchorStartMs: 2000 },
+        { cueIndex: 2, startMs: 5000, endMs: 9000, text: 'Third', anchorText: 'third', anchorStartMs: 7000 },
+      ],
+    },
+  };
+
+  const warnings = [];
+  const origWarn = console.warn;
+  console.warn = (...args) => warnings.push(args.join(' '));
+  try {
+    const result = editedCaptionCues(cues, pkg, 12);
+    // Override A (cue 1): applied (end=6)
+    assert.equal(result[1].end, 6, 'override A applied — end extended to 6 s');
+    // Override B (cue 2): dropped because final cue 1 ends at 6 > cue 2 new start 5
+    assert.equal(result[2].start, 7, 'override B dropped — reverted to original start 7 s');
+    assert.equal(result[2].end, 10, 'override B dropped — reverted to original end 10 s');
+    assert.ok(
+      warnings.some((w) => /overlap|QC/i.test(w)),
+      'QC warning emitted for post-application overlap',
+    );
+  } finally {
+    console.warn = origWarn;
+  }
+});

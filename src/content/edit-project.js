@@ -7,6 +7,7 @@ import { invalid, notFound } from '../core/errors.js';
 import { chooseStoryFromTranscripts } from '../edit/choose.js';
 import { tokensOf } from '../edit/tokens.js';
 import { clipSource, duplicatePoint, splitPoint } from './edit-timeline.js';
+import { normalizeAnchor } from '../media/captions.js';
 
 const sid = z.string().min(1).max(60);
 const number = z.number().finite();
@@ -278,6 +279,13 @@ export function applyEditorCommand(project, input, context = {}) {
       pkg.editSettings ??= {};
       const current = pkg.editSettings.captionOverride ?? [];
       const { type: _type, ...entry } = command;
+      // Attach anchor fields so the override can be matched by text after cue regeneration.
+      // sourceCue is available only when commandContext supplied cues (editorCaptions succeeded).
+      const sourceCue = context?.cues?.[command.cueIndex];
+      if (sourceCue) {
+        entry.anchorText = normalizeAnchor(sourceCue.text);
+        entry.anchorStartMs = Math.round(sourceCue.start * 1000);
+      }
       const filtered = current.filter((o) => o.cueIndex !== command.cueIndex);
       const next = [...filtered, entry];
       // Sort by startMs and check for time overlap between any two overrides.

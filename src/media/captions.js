@@ -278,26 +278,72 @@ export const assColour = (hex, alpha = '00') => `&H${alpha}${hex.slice(5, 7)}${h
 export const assEscape = (t) => String(t).replace(/\\/g, '＼').replace(/[{}]/g, '');
 
 /**
+ * Normalise a cue's text for use as an anchor: lowercase, collapse whitespace, trim, cap at 80 chars.
+ * Used both when storing an override (to record the source cue's identity) and when matching
+ * (to find the same cue after cue regeneration shifted indexes).
+ */
+export const normalizeAnchor = (text) =>
+  String(text).toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 80);
+
+/**
  * Slice 4 (M2): Apply per-cue time and text overrides to a cues array.
- * Each entry in `overrides` identifies a cue by its zero-based index and replaces its
- * start/end (milliseconds → seconds) and text. Raw newlines become spaces so they cannot
- * break the ASS Dialogue line format.
+ *
+ * Matching strategy (resilient to cue regeneration):
+ *   - NEW format (anchorText present): find the cue whose normalised text equals anchorText.
+ *     If several match, pick the one whose start is nearest to anchorStartMs.
+ *     If none match, skip with a Hinglish QC warning — the script or voice changed.
+ *   - OLD format (no anchorText): fall back to index-based matching, but only apply if the
+ *     cue at cueIndex still has the same normalised text as the override text (timing-only
+ *     change). If the text at that index differs, the cue has shifted — skip with QC warning.
  *
  * Contract:
  *   - When overrides is falsy or empty the original cues array reference is returned unchanged,
  *     so buildAss/buildKineticAss output is byte-identical to a no-override call.
- *   - Out-of-range cueIndex values are silently ignored (the computed cue count is not known
- *     at the command layer; validation happens at render time inside editedCaptionCues).
  *   - Never mutates the input array or any cue object (immutability rule).
  */
 export function applyCaptionOverride(cues, overrides) {
   if (!overrides?.length) return cues;
-  const map = new Map(overrides.map((o) => [o.cueIndex, o]));
+
+  const STALE_MSG = 'Caption edit purana ho gaya — script/awaaz badli, edit dobara karo';
+  // Map from resolved cue index → override entry
+  const matched = new Map();
+
+  for (const o of overrides) {
+    if (o.anchorText) {
+      // New format: match by anchor text, tie-break by distance from anchorStartMs.
+      const candidates = [];
+      for (let i = 0; i < cues.length; i++) {
+        if (normalizeAnchor(cues[i].text) === o.anchorText) {
+          candidates.push({ i, dist: Math.abs(Math.round(cues[i].start * 1000) - (o.anchorStartMs ?? 0)) });
+        }
+      }
+      if (!candidates.length) {
+        console.warn(`[QC] ${STALE_MSG} (anchor "${o.anchorText.slice(0, 30)}")`);
+        continue;
+      }
+      candidates.sort((a, b) => a.dist - b.dist);
+      matched.set(candidates[0].i, o);
+    } else {
+      // Old format (no anchor): apply only if the text at cueIndex still matches the override text
+      // (i.e., it was a timing-only change when saved and the cue hasn't shifted since).
+      const sourceCue = cues[o.cueIndex];
+      if (!sourceCue) {
+        console.warn(`[QC] ${STALE_MSG} (cueIndex ${o.cueIndex} out of range)`);
+        continue;
+      }
+      if (normalizeAnchor(sourceCue.text) !== normalizeAnchor(o.text)) {
+        console.warn(`[QC] ${STALE_MSG} (cueIndex ${o.cueIndex})`);
+        continue;
+      }
+      matched.set(o.cueIndex, o);
+    }
+  }
+
+  if (!matched.size) return cues;
   return cues.map((cue, i) => {
-    const o = map.get(i);
+    const o = matched.get(i);
     if (!o) return cue;
-    // Normalise newlines first, then apply the same ASS escaping buildAss uses per word so that
-    // override text can never inject ASS override tags ({...}) or control sequences (\N, \h, etc.).
+    // Normalise newlines then apply ASS escaping so override text cannot inject tags or control sequences.
     const normalised = String(o.text).replace(/[\r\n]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
     return { ...cue, start: o.startMs / 1000, end: o.endMs / 1000, text: assEscape(normalised) };
   });
