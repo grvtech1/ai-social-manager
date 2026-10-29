@@ -9,7 +9,7 @@ const qc = (checks, result = 'warn') => ({ result, render_id: 'rnd_1', checks })
 test('waiting for a recording: you record, with the expected length', () => {
   const s = nextStep({ item: item('scripted', { state_reason: 'Waiting for your camera clip' }), estimate: { seconds: 48, fits: true } });
   assert.equal(s.who, 'you');
-  assert.match(s.text, /camera clip/);
+  assert.match(s.text, /^Camera clip record karo/);
   assert.match(s.text, /48 s/);
   assert.equal(s.action, 'record');
 });
