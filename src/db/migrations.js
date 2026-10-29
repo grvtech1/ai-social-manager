@@ -1070,4 +1070,27 @@ CREATE TABLE veo_state (
 INSERT INTO veo_state (id, rev, state_json) VALUES (1, 0, '{"attempts":{},"spentMicros":0}');
 `,
   },
+  {
+    // Recheck the number at merge if another branch added a migration meanwhile.
+    version: 28,
+    name: 'moves engine: move_timelines for word-anchored on-screen motion effects',
+    sql: `
+-- One approved timeline per video version: director → rules → layout → render.
+-- moves_json holds the array of move instances (word-anchored, params, placement).
+-- checks_json holds per-instance rule outcomes (literal match, number match, face-free, pacing).
+CREATE TABLE move_timelines (
+  id TEXT PRIMARY KEY,
+  content_id TEXT NOT NULL,
+  version_id TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('draft', 'approved', 'rejected')),
+  director TEXT NOT NULL DEFAULT 'baseline',
+  moves_json TEXT NOT NULL DEFAULT '[]',
+  checks_json TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX idx_move_timelines_version ON move_timelines(version_id, status, created_at);
+CREATE INDEX idx_move_timelines_content ON move_timelines(content_id, created_at);
+`,
+  },
 ];

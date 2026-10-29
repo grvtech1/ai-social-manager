@@ -31,6 +31,7 @@ import { keytermsFrom } from './asr-deepgram.js';
 import { savedTranscript } from './transcript.js';
 import { applyTranscriptAligned } from '../cloud/align-hindi.js';
 import { alignScenes, mergePauses } from './sentence-timing.js';
+import { renderMoveOverlays } from '../moves/index.js'; // moves hook
 import { applyCuts, isFiller, keptSeconds, planCuts, remapTime } from './tighten.js';
 import { detectPauses, fitWordsToPauses, recordingLevels } from './silence.js';
 import { carryOverCover } from './cover-carryover.js';
@@ -1565,6 +1566,9 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         if (p.beat.kind === 'check') stacks.set(p.scene, [...stack, p.beat.text]);
         popTimes.push(p.start);
       }
+      // moves hook
+      const moveOvs = await renderMoveOverlays(db, version.id, dir, shape, null, cardStyleObj);
+      for (const o of moveOvs) faceOverlays.push(o);
       // Split points: you on top and the demo below, played over your full-frame clip for their time.
       let splitFile = null;
       if (mixed) {
@@ -1711,6 +1715,8 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       ? [...faceOverlays.filter((o) => o.fadeIn && o.start > 0.3).map((o) => o.start), ...splitWindows.map(([a]) => a).filter((a) => a > 0.3)]
       : timings.slice(1).map((x) => x.start).filter((a) => a > 0.3);
     const sfxTimes = sfxOn ? [...new Set(entrances.map((s) => Math.round(s * 1000) / 1000))].sort((a, b) => a - b) : [];
+    // moves hook
+    if (sfxOn) for (const t of faceOverlays.filter((o) => o.moveId).map((o) => Math.round(o.start * 1000) / 1000)) sfxTimes.push(t);
     // A soft hit at t = 0 as the opening lands: the cold open's clip, or the hook title over your face.
     const hitTimes = sfxOn && (coldOpenTimings || hookPlan) ? [0] : [];
     const finalPath = await alone(() => finalMux({ dir, settings, total, musicAsset, frame: capFrame, sfxTimes, popTimes: sfxOn ? popTimes : [], keyTimes: sfxOn ? pageKeys : [], clickTimes: sfxOn ? pageClicks : [], buzzTimes: sfxOn ? pageBuzz : [], hitTimes, log, preview, captionHeaderHeight }));
@@ -1766,7 +1772,8 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         layout: mixed ? 'mixed' : face ? 'face' : split ? 'split' : 'full', popups: popTimes.length, depthTitle: depthUsed,
         ...(coldOpenTimings ? { coldOpen: coldOpenTimings } : {}),
         // Every change of picture this edit made (the critic's still-stretch check reads it), and the auto punch-ins.
-        visualEvents: [...new Set([...plannedEvents({ scenes: timings, cutTimes: audio.cutTimes ?? [], overlays: faceOverlays, windows: splitWindows }), ...autoPunch])].sort((a, b) => a - b),
+        // moves hook
+        visualEvents: [...new Set([...plannedEvents({ scenes: timings, cutTimes: audio.cutTimes ?? [], overlays: faceOverlays, windows: splitWindows }), ...autoPunch, ...faceOverlays.filter((o) => o.moveId).map((o) => Math.round(o.start * 1000) / 1000)])].sort((a, b) => a - b),
         movingWindows: face ? faceMoving(splitWindows, faceOverlays) : movingWindowsOf({ scenes: timings }),
         ...(autoPunch.length ? { autoPunchIns: autoPunch } : {}),
         // Each screen recording's scan: what was blurred, steadied and sped through (QC's privacy.screen_scan).
