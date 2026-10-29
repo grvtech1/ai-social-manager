@@ -469,6 +469,9 @@ export const packageSchema = z.object({
     narrationAssetId: z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/).optional(),
     elevenlabsVoiceId: z.string().max(60).optional(),
     elevenlabsModel: z.string().max(60).optional(),
+    // Slice 5 (29 Oct 2026): editor voice.pick commands store manual seed choices here until
+    // Apply + voice.candidates.join resolves them into a narrationAssetId.  Cleared by the job.
+    pickedSeeds: z.array(z.object({ unitId: z.string().min(1).max(60), seed: z.number().int().min(0).max(2147483647) }).strict()).max(120).optional(),
   }).optional(),
   // "Poori AI video" run record: written once when startFullAi is called (Wave H3). Presence means
   // this version was started with the full-AI flow; the fields drive fullAiNext and the UI steps.

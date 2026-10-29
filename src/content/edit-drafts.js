@@ -16,7 +16,7 @@ import { conflict, invalid, notFound } from '../core/errors.js';
 
 const MAX_HISTORY = 60;
 const MAX_DRAFT_BYTES = 8 * 1024 * 1024;
-const MUTATING_JOBS = new Set(['content.render', 'content.preview', 'content.regenerate', 'takes.join', 'takes.plan', 'takes.from_recording', 'content.storyboard']);
+const MUTATING_JOBS = new Set(['content.render', 'content.preview', 'content.regenerate', 'takes.join', 'takes.plan', 'takes.from_recording', 'content.storyboard', 'voice.candidates.join']);
 function json(value) { return JSON.stringify(value); }
 function readRow(db, id) { return db.get('SELECT * FROM edit_drafts WHERE content_id = ?', id); }
 
@@ -224,6 +224,10 @@ function enqueueApplied(db, settings, id, previous, version,{forceJoin=false}={}
   const presenter = pkg.presenter?.assetId ? db.get('SELECT meta_json FROM assets WHERE id = ?', pkg.presenter.assetId) : null;
   const mustJoin = Boolean(pkg.takePlan && (takeChanged||forceJoin) && (parseJson(presenter?.meta_json,{}).joinedFrom || pkg.takePlan.points.some(p => p.takeId)));
   if (mustJoin) return { job: enqueue(db,{ type:'takes.join',payload:{contentId:id,editorVersionId:version.id}, idempotencyKey:`editor-join:${version.id}`,maxAttempts:1 }), rejoining:true };
+  // Slice 5 (29 Oct 2026): manual voice seed picks need a WAV join before preview.
+  // Takes-join wins over voice-join if both are somehow needed (different media types).
+  const hasPicks = (pkg.voice?.pickedSeeds?.length ?? 0) > 0;
+  if (hasPicks) return { job: enqueue(db,{ type:'voice.candidates.join',payload:{contentId:id},idempotencyKey:`voice-picks:${version.id}`,maxAttempts:2 }), voiceJoin:true };
   const wait = waitingFor(db,settings,id,pkg);
   if (wait) {
     db.run('UPDATE content_items SET state_reason = ? WHERE id = ?',`Waiting for ${wait}`,id);

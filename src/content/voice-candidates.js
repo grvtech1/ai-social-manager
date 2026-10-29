@@ -202,6 +202,30 @@ export function listVoiceCandidates(db,contentId) {
   return {versionId:version.id,fingerprint,runId:candidateSet.runId,available:true,units:candidateSet.units.map(unit=>({id:unit.id,sceneId:unit.sceneId,text:unit.text,selectedCandidateId:selected.get(unit.id)??unit.candidates.find(c=>c.seed===unit.defaultSeed)?.id,candidates:unit.candidates.map(c=>{const asset=db.get('SELECT * FROM assets WHERE id=? AND content_id=? AND kind=?',c.id,contentId,'voice_candidate');return {id:c.id,url:asset&&safeFile(asset.path)?mediaUrl(paths.data,asset.path):null,seconds:c.seconds,seed:c.seed,model:c.model,sourceSha256:c.sha256,diagnostics:{asrScore:Number.isFinite(c.asrScore)?c.asrScore:null,heard:typeof c.heard==='string'?c.heard.slice(0,2000):null},needsReview:true};})}))};
 }
 
+/**
+ * Slice 5 (29 Oct 2026): Translate the current version's pickedSeeds into
+ * [{unitId, candidateId, seed}] selections ready for selectVoiceCandidates.
+ * Returns null when no matching candidate set exists for the current script.
+ * Unpicked units fall back to defaultSeed; a missing defaultSeed candidate falls
+ * back to the first available candidate for that unit.
+ */
+export function readCandidates(db, contentId) {
+  const version = currentVersion(db, contentId);
+  if (!version) return null;
+  const { source, candidateSet } = candidateSource(db, contentId, version);
+  if (!source || !candidateSet) return null;
+  const pickedSeeds = version.package.voice?.pickedSeeds ?? [];
+  return candidateSet.units.map(unit => {
+    const pick = pickedSeeds.find(p => p.unitId === unit.id);
+    const seed = pick != null ? pick.seed : unit.defaultSeed;
+    const candidate =
+      unit.candidates.find(c => c.seed === seed) ??
+      unit.candidates.find(c => c.seed === unit.defaultSeed) ??
+      unit.candidates[0];
+    return { unitId: unit.id, candidateId: candidate.id, seed: candidate.seed };
+  });
+}
+
 /** PCM joins reuse the kernel's already tightened/normalised candidates. No synthesis occurs. */
 export async function selectVoiceCandidates({db,contentId,versionId,selections}) {
   const version=currentVersion(db,contentId);
@@ -251,7 +275,9 @@ export async function selectVoiceCandidates({db,contentId,versionId,selections})
       const active=db.all("SELECT type,payload_json FROM jobs WHERE status IN ('queued','running','paused')");
       if(active.some(j=>['content.render','content.preview','takes.join','content.storyboard','content.regenerate'].includes(j.type)&&parseJson(j.payload_json,{}).contentId===contentId))throw conflict('Wait for the current edit/render before choosing narration');
       if(db.get("SELECT id FROM voice_runs WHERE content_id=? AND status IN ('queued','transliterating','uploading','running','downloading')",contentId))throw conflict('Wait for the active voice run before choosing preserved narration');
-      const nextPackage=withDisclosures({...version.package,voice:{...version.package.voice,engine:'indicf5',narrationAssetId:assetId}},{syntheticVoice:true});
+      // Slice 5: strip editor pick markers — they are resolved into narrationAssetId here.
+      const {pickedSeeds:_picks,...voiceRest}=version.package.voice??{};
+      const nextPackage=withDisclosures({...version.package,voice:{...voiceRest,engine:'indicf5',narrationAssetId:assetId}},{syntheticVoice:true});
       const next=addVersion(db,contentId,nextPackage,{createdBy:'owner',note:'Selected preserved narration candidates',actor:'owner'});
       if(next.package.voice.narrationAssetId!==assetId)throw conflict('The narration selection binding is not supported by this app version');
       resetEditorDraft(db,contentId,draft.rev);

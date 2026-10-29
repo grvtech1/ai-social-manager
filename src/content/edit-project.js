@@ -35,6 +35,9 @@ export const editorCommandSchema = z.discriminatedUnion('type', [
   meaningful(settings.sfx.unwrap().extend({ type: z.literal('sfx.set') }).strict()),
   z.object({ type: z.literal('preset.apply'), editSettings: packageSchema.shape.editSettings.unwrap(), cardStyle: z.enum(['auto', 'blue', 'pink', 'neo']).optional() }).strict(),
   z.object({ type: z.literal('asset.relink'), assetId: sid, replacementAssetId: sid }).strict(),
+  // Slice 5 (29 Oct 2026): pick a specific IndicF5 candidate seed for a narration unit.
+  // Stored in pkg.voice.pickedSeeds until Apply + voice.candidates.join resolves it.
+  z.object({ type: z.literal('voice.pick'), unitId: sid, seed: z.number().int().min(0).max(2147483647) }).strict(),
 ]);
 
 export const sameProject = (a, b) => canonicalJson(a) === canonicalJson(b);
@@ -239,6 +242,13 @@ export function applyEditorCommand(project, input, context = {}) {
       if(command.editSettings.transforms !== undefined)throw invalid('A reusable preset does not include this video\'s scene transforms');
       pkg.editSettings = {...pkg.editSettings,...Object.fromEntries(['captions','music','sfx'].filter(k => pkg.editSettings?.[k] || command.editSettings[k]).map(k => [k,{...pkg.editSettings?.[k],...command.editSettings[k]}]))};
       if (command.cardStyle !== undefined) pkg.cardStyle = command.cardStyle;
+      break;
+    }
+    case 'voice.pick': {
+      // Requires an explicit voice engine — prevents silent state on a sapi/kokoro video.
+      if (!pkg.voice) throw invalid('Configure a voice engine before picking candidates');
+      const prior = (pkg.voice.pickedSeeds ?? []).filter(p => p.unitId !== command.unitId);
+      pkg.voice = { ...pkg.voice, pickedSeeds: [...prior, { unitId: command.unitId, seed: command.seed }] };
       break;
     }
     case 'asset.relink': {
