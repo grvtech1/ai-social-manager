@@ -30,14 +30,17 @@ function cuesIntoWords(cues) {
   });
 }
 
-export async function fbVersionJob({ db, settings, renderId, log = () => {}, _makeFbVersion = makeFbVersion }) {
+export async function fbVersionJob({ db, settings, renderId, manual = false, log = () => {}, _makeFbVersion = makeFbVersion }) {
   const render = db.get('SELECT * FROM renders WHERE id = ?', renderId);
   if (!render || render.status !== 'succeeded') return { skipped: 'no finished render' };
   if (!needsFbVersion(settings, render.duration_s)) return { skipped: 'it fits a Facebook Reel, or Facebook is not used' };
   // Do not re-make the Facebook cut for a render that is already approved — the approval covers the
   // current version of the video and re-making any part of it would silently change approved content.
+  // Exception: manual=true (triggered from the video page for imported renders) may proceed; the main
+  // video file, its sha and the approval row stay untouched, and the resulting cut gets needsReview so
+  // the publisher waits for his explicit OK before it goes to Facebook.
   const approval = activeApproval(db, render.content_id);
-  if (approval && approval.render_id === renderId) return { skipped: 'render already approved' };
+  if (approval && approval.render_id === renderId && !manual) return { skipped: 'render already approved' };
   const timings = parseJson(render.timings_json, {});
   const version = getVersion(db, render.version_id);
 
@@ -83,7 +86,11 @@ export async function fbVersionJob({ db, settings, renderId, log = () => {}, _ma
 
   // Caption-derived scene boundaries are approximated (spoken words, not recorded scene edges) so
   // cuts may fall mid-shot; flag this version so he can check the joins before approving.
-  const fbVersion = derivedTimings ? { ...made, needsReview: true } : made;
+  // manual=true: always mark for review and record that it was made on top of an approved render, so
+  // the publisher refuses until he explicitly confirms the cut looks good (/fb-version/ok).
+  const fbVersion = (derivedTimings || manual)
+    ? { ...made, needsReview: true, ...(manual ? { manual: true, reviewedAt: null } : {}) }
+    : made;
 
   db.run('UPDATE renders SET timings_json = ? WHERE id = ?', JSON.stringify({ ...timings, fbVersion }), renderId);
   log(`Facebook version: ${fbVersion.seconds} s${fbVersion.dropped.length ? ` (left out: ${fbVersion.dropped.length} point(s))` : ''}${derivedTimings ? ' [timings from captions — needs review]' : ''}`);

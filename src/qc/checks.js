@@ -304,6 +304,9 @@ export function facebookVersionCheck({ settings, dur, fb, fileExists }) {
   // 29 Oct 2026: cuts built from caption-derived scene boundaries (imported videos) may fall
   // mid-shot — the joins were not planned at real scene edges. He must watch before approving.
   if (fb.needsReview) {
+    if (fb.reviewedAt) {
+      return check('facebook.version', 'Platform', label, 'pass', `${fb.seconds} s for Facebook, every point in; reviewed and confirmed by creator.`);
+    }
     return check('facebook.version', 'Platform', label, 'warn',
       `Facebook cut ke scene joins captions se andaaze se bane hain — joins dekh lo (${fb.seconds} s, every point in).`,
       'Facebook version chalao aur cuts theek lag rahe ho toh tick karo; warna video 90 s ya usse chhoti banao.');

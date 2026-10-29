@@ -69,8 +69,10 @@ test('fb-version route: enqueues content.fb_version with correct payload and ide
 
   const jobs = db.all("SELECT type, payload_json, idempotency_key, max_attempts FROM jobs WHERE type = 'content.fb_version'");
   assert.equal(jobs.length, 1);
-  assert.equal(JSON.parse(jobs[0].payload_json).renderId, renderId);
-  assert.equal(jobs[0].idempotency_key, `fb:${renderId}`);
+  const payload = JSON.parse(jobs[0].payload_json);
+  assert.equal(payload.renderId, renderId);
+  assert.equal(payload.manual, true);
+  assert.equal(jobs[0].idempotency_key, `fb:${renderId}:manual`);
   assert.equal(jobs[0].max_attempts, 2);
 });
 

@@ -28,6 +28,23 @@ import { maybeAutoEnableRule } from '../community/keyword-dm.js';
 // renders that pre-date afterRenderFiled). Exported so tests can pin the exact text.
 export const publisherFbHint = "Facebook version abhi nahi bana — video page par 'Facebook version banao' dabao (imported video ko dobara render karne ki zaroorat nahi).";
 
+// Hint shown when the FB cut exists but is awaiting the creator's review (needsReview && !reviewedAt).
+export const publisherFbReviewHint = "Facebook cut dekh kar 'Facebook cut theek hai' dabao — tab Facebook par publish hoga.";
+
+/**
+ * Guard called inside publishFacebook before the upload. Throws MissingRequirementError when the
+ * FB cut is not yet confirmed by the creator (needsReview && !reviewedAt).
+ * Exported for unit tests; callers pass the parsed fbVersion and whether the file exists.
+ */
+export function publishFacebookGuard({ fb, fileExists }) {
+  if (fb && fileExists && fb.needsReview && !fb.reviewedAt) {
+    throw new MissingRequirementError(
+      'Facebook version bana hai lekin creator ne abhi confirm nahi kiya',
+      publisherFbReviewHint,
+    );
+  }
+}
+
 export class PausedError extends AppError {
   constructor(message, hint) {
     super('paused', message, { status: 423, hint });
@@ -543,6 +560,8 @@ async function publishFacebook({ db, secrets, settings, post, pkg, render, cover
   const fb = render.duration_s > REEL_MAX_SECONDS ? parseJson(render.timings_json, {}).fbVersion ?? null : null;
   const fbFile = fb ? path.join(render.dir, FB_FILE) : null;
   if (render.duration_s > REEL_MAX_SECONDS && !(fbFile && fs.existsSync(fbFile))) throw new MissingRequirementError(`This video is ${Math.round(render.duration_s)} s, longer than a Facebook Reel (${REEL_MAX_SECONDS} s), and its Facebook version is not made yet`, publisherFbHint);
+  // A needsReview cut (caption-derived timings or manual trigger) must be confirmed before publishing.
+  publishFacebookGuard({ fb, fileExists: Boolean(fbFile && fs.existsSync(fbFile)) });
   const version = settings.publishing.facebook.graphVersion;
   const result = await facebookPublishReel({
     token: t.page_token, pageId: t.page_id, version, filePath: fbFile ?? render.video_path,

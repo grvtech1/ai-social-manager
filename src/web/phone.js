@@ -181,6 +181,8 @@ const PHONE_BLOCKED = [
   [/^\/api\/content\/[^/]+\/cold-open$/, 'write'],
   // Making the Facebook cut runs ffmpeg here; imported renders can only be fixed on the laptop.
   [/^\/api\/content\/[^/]+\/fb-version$/, 'write'],
+  // Confirming the FB cut is an editorial decision that unlocks Facebook publishing: laptop-only.
+  [/^\/api\/content\/[^/]+\/fb-version\/ok$/, 'write'],
   // Screen recorder: starting a cursor track or stopping it uses local hardware.
   [/^\/api\/screen-record(\/|$)/, 'any'],
   // Screen scans run OCR and encodes on the laptop; a "not private" choice unblurs a detail: both at the laptop.

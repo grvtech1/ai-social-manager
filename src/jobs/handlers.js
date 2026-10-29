@@ -361,7 +361,7 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null,ve
 
     // AI Edit, stage 6: a change he asked for in words ("point 3 full screen").
     'content.edit_chat': ({ contentId, text }, ctx) => chatChange({ db, secrets, settings: getSettings(), contentId, text, jobId: ctx.job.id, log: ctx.log }),
-    'content.fb_version': ({ renderId }, ctx) => fbVersionJob({ db, settings: getSettings(), renderId, log: ctx.log }),
+    'content.fb_version': ({ renderId, manual }, ctx) => fbVersionJob({ db, settings: getSettings(), renderId, manual: Boolean(manual), log: ctx.log }),
 
     'cloud.dispatch': ({ batchId }, ctx) => dispatchBatch({ db, secrets, settings: getSettings(), batchId, log: ctx.log }),
     'cloud.poll': ({ batchId }, ctx) => pollBatch({ db, secrets, settings: getSettings(), batchId, log: ctx.log }),

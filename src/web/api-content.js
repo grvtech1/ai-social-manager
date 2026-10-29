@@ -116,6 +116,8 @@ function withUrls(detail) {
       video: mediaUrl(dataDir, r.video_path), cover: mediaUrl(dataDir, r.cover_path), srt: mediaUrl(dataDir, r.srt_path), vtt: mediaUrl(dataDir, r.vtt_path),
       // The Facebook version of a video longer than a Reel (made after the render).
       fb: parseJson(r.timings_json, {}).fbVersion && r.dir && fs.existsSync(path.join(r.dir, FB_FILE)) ? mediaUrl(dataDir, path.join(r.dir, FB_FILE)) : null,
+      // Whether the FB cut needs the creator to watch and confirm before publishing.
+      fbNeedsReview: (() => { const fv = parseJson(r.timings_json, {}).fbVersion; return Boolean(fv?.needsReview && !fv?.reviewedAt); })(),
       scenes: r.dir && fs.existsSync(r.dir) ? fs.readdirSync(r.dir).filter((f) => /^scene_\d+\.png$/.test(f)).sort((a, b) => Number(a.match(/\d+/)[0]) - Number(b.match(/\d+/)[0])).map((f) => mediaUrl(dataDir, path.join(r.dir, f))) : [],
     } : null,
   };
