@@ -1025,14 +1025,15 @@ export function previewPackage(pkg) {
  * never approved, published, checked, reused, nor changing the video's state). Returns { renderId,
  * reused, durationSeconds }.
  */
-export async function renderContent({ db, secrets, settings: given, contentId, jobId = null, log = () => {}, force = false, preview = false }) {
+export async function renderContent({ db, secrets, settings: given, contentId, jobId = null, log = () => {}, force = false, preview = false, sceneRange = null, packageHint = null }) {
+  const isRange = sceneRange !== null; // [slice1-range] range preview: subset of scenes, stage cache on
   const base = preview ? previewSettings(given) : given;
   const item = getItem(db, contentId);
   if (LOCKED_STATES.has(item.state)) throw conflict(`Rendering is locked while content is "${item.state}"`, 'Edit the script (creating a new version) to change an approved video.');
   const version = currentVersion(db, contentId);
   if (!version) throw conflict('There is no script to render yet', 'Generate or write the script first.');
-  const sourcePackage = editorSourcePackage(db,version);
-  const pkg = preview ? previewPackage(sourcePackage) : sourcePackage;
+  const sourcePackage = packageHint ?? editorSourcePackage(db, version); // [slice1-range] draft package for range renders
+  const pkg = (() => { const base = preview ? previewPackage(sourcePackage) : sourcePackage; return isRange ? { ...base, scenes: base.scenes.slice(sceneRange.from, sceneRange.to + 1) } : base; })(); // [slice1-range] filter scenes; fingerprint unchanged for full renders (isRange=false)
   // The card style this video is drawn in (card-style.js: his choice for it, else by its topic), resolved once: every
   // card, slide and page clip reads it from these settings, and it is part of the render's fingerprint.
   const styled=withCardStyle(base,pkg);
@@ -1090,7 +1091,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
   const renderId = newId('rnd');
   const dir = path.join(paths.media, contentId, renderId);
   fs.mkdirSync(dir, { recursive: true });
-  db.run('INSERT INTO renders (id, content_id, version_id, status, fingerprint, dir, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', renderId, contentId, version.id, preview ? 'previewing' : 'running', fingerprint, dir, nowIso());
+  db.run('INSERT INTO renders (id, content_id, version_id, status, fingerprint, dir, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', renderId, contentId, version.id, isRange ? 'range_previewing' : preview ? 'previewing' : 'running', fingerprint, dir, nowIso()); // [slice1-range]
   const started = Date.now();
   try {
     assertVoiceSpeaksLanguage(settings, pkg, narrationAsset);
@@ -1423,7 +1424,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     // a crash, copies what did not change. Each stage is handed exactly what its key holds. A quick look keeps none.
     // `extra` is passed to fn but not included in the cache-key inputs — keeps non-serialisable
     // values like an AbortSignal out of the stage fingerprint while still reaching the encoder.
-    const stage = (name, opts, fn, outName, extra = {}) => (preview ? fn({ ...opts, ...extra }) : cachedStage({ name, dir, inputs: opts, out: path.join(dir, outName), log }, () => fn({ ...opts, ...extra })));
+    const stage = (name, opts, fn, outName, extra = {}) => (preview && !isRange ? fn({ ...opts, ...extra }) : cachedStage({ name, dir, inputs: opts, out: path.join(dir, outName), log }, () => fn({ ...opts, ...extra }))); // [slice1-range] range preview uses stage cache
     // The cold open's clip: a stock clip from its start, your screen recording from the end of the part its point
     // shows (where the result is).
     const coldOpenPlan = coldOpenTimings ? recordingPlans[pkg.scenes.findIndex((s) => s.id === coldOpenTimings.sceneId)] : null;
@@ -1751,7 +1752,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     const timingMethod = audio.mode !== 'upload' ? 'measured_per_scene_audio' : { whisper_aligned: 'measured_word_timestamps', markers: 'scene_markers' }[audio.timing?.method] ?? 'estimated_from_word_count';
     db.run(
       `UPDATE renders SET status = ?, video_path = ?, video_sha256 = ?, cover_path = ?, srt_path = ?, vtt_path = ?, ass_path = ?, duration_s = ?, probe_json = ?, timings_json = ?, tts_provider = ?, assets_json = ?, cost_usd = ?, finished_at = ? WHERE id = ?`,
-      preview ? 'preview' : 'succeeded', finalPath, videoSha, coverPath, path.join(dir, 'captions.srt'), path.join(dir, 'captions.vtt'), path.join(dir, 'captions.ass'), total, JSON.stringify(probeJson),
+      isRange ? 'range_preview' : preview ? 'preview' : 'succeeded', finalPath, videoSha, coverPath, path.join(dir, 'captions.srt'), path.join(dir, 'captions.vtt'), path.join(dir, 'captions.ass'), total, JSON.stringify(probeJson), // [slice1-range]
       JSON.stringify({
         scenes: timings, captionCues: cues.length, captionClearance, slideIssues, captionIssues, recordingNotes, timingMethod, sentenceTiming: audio.timing?.sentenceTiming ?? null,
         timingCoverage: audio.timing?.coverage ?? null, timingNote: audio.timing?.note ?? null, unheardScenes: audio.timing?.unheardScenes ?? [],
@@ -1790,7 +1791,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     log(`${preview ? 'preview' : 'rendered'} ${path.basename(finalPath)} in ${Math.round((Date.now() - started) / 1000)}s`);
     return { renderId, reused: false, durationSeconds: total };
   } catch (err) {
-    db.run('UPDATE renders SET status = ?, error = ?, finished_at = ? WHERE id = ?', preview ? 'preview_failed' : 'failed', String(err.message).slice(0, 1000), nowIso(), renderId);
+    db.run('UPDATE renders SET status = ?, error = ?, finished_at = ? WHERE id = ?', isRange ? 'range_preview_failed' : preview ? 'preview_failed' : 'failed', String(err.message).slice(0, 1000), nowIso(), renderId); // [slice1-range]
     // A failed render's working files are of no use (hundreds of MB on a full disk); its small text files stay.
     try {
       dropIntermediates(dir, { keepText: true });
