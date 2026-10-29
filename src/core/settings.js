@@ -101,6 +101,12 @@ export const settingsSchema = z.object({
       // chunk = multi-word chunks (classic); kinetic = one word per event with pop-in and accent serif.
       // Default 'chunk' so all existing renders are byte-identical until he switches.
       style: z.enum(['chunk', 'kinetic']).default('chunk'),
+      // 29 Oct 2026: Hindi CTC forced alignment — sharper caption word times for Devanagari words.
+      // alignedTimes: false by default so all existing renders stay byte-identical (fingerprint unchanged).
+      // alignerSource: '' = alignment off; 'slug' = resolved to '<run-owner>/slug' at transcription time;
+      //   'owner/slug' = used as given. Points to the notebook that holds ai4bharat/indicwav2vec-hindi weights.
+      alignedTimes: z.boolean().default(false),
+      alignerSource: z.string().max(120).regex(/^$|^[a-z0-9][a-z0-9-]{2,49}(\/[a-z0-9][a-z0-9-]{2,49})?$/, 'Use owner/slug, a bare Kaggle slug, or empty string').default(''),
       // Kinetic caption options (only used when style = 'kinetic').
       kinetic: z.object({
         // word = one active word only; phrase = active word + next word in grey (adilet style).

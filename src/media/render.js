@@ -29,6 +29,7 @@ import { darkLevel } from './haze.js';
 import { applyScriptWords, hearRecording, markersFromPauses, timeFromHeard } from './timing.js';
 import { keytermsFrom } from './asr-deepgram.js';
 import { savedTranscript } from './transcript.js';
+import { applyTranscriptAligned } from '../cloud/align-hindi.js';
 import { alignScenes, mergePauses } from './sentence-timing.js';
 import { applyCuts, isFiller, keptSeconds, planCuts, remapTime } from './tighten.js';
 import { detectPauses, fitWordsToPauses, recordingLevels } from './silence.js';
@@ -129,11 +130,14 @@ export function renderSettings(settings, narrationAsset, pkg = null, transcript 
     // Only present when his look is on, so earlier renders keep their fingerprints (src/media/look.js, depth.js).
     ...(pkg && lookOf(pkg) !== 'original' ? { look: LOOK_VERSION } : {}),
     ...(pkg && lookOf(pkg) === 'depth' ? { depth: DEPTH_VERSION } : {}),
-    // 29 Oct 2026: faceTrack is stripped from the captions fingerprint key and added as its own
-    // top-level key only when on, so all existing renders keep their byte-identical fingerprints.
-    captions: (({ faceTrack: _ft, ...rest }) => rest)(p.captions),
+    // 29 Oct 2026: faceTrack, alignedTimes and alignerSource are stripped from the captions fingerprint key; each
+    // adds its own top-level key only when on, so all existing renders keep their byte-identical fingerprints.
+    // (alignerSource only steers the transcription run, never the render.)
+    // eslint-disable-next-line no-unused-vars
+    captions: (({ faceTrack: _ft, alignedTimes: _at, alignerSource: _as, ...rest }) => rest)(p.captions),
     captionLayout: CAPTION_LAYOUT_VERSION,
     ...(p.captions.faceTrack ? { captionFaceTrack: true } : {}),
+    ...(p.captions.alignedTimes ? { captionAlignedTimes: true } : {}),
     // Only present when off, so existing renders keep their fingerprints.
     ...(p.autoZoom === false ? { autoZoom: false } : {}),
     // Only present when the video shows a screen recording: each one's clean copy and the switches that edit it.
@@ -502,6 +506,13 @@ async function buildAudio({ db, secrets, settings, pkg, dir, contentId, jobId, n
     if (saved) log(`timing from the transcript saved with your recording (${saved.words.length} words)`);
     const hearing = saved ? { heard: saved, note: null } : await hearRecording({ wav: srcWav, language: pkg.language, settings, log, secrets, keyterms: keytermsFrom(pkg.scenes) });
     let heard = hearing.heard;
+    // 29 Oct 2026: substitute CTC-aligned word times for Devanagari words when the setting is ON.
+    // Applied before fitWordsToPauses so aligned times participate in the full timing pipeline
+    // (including pause snapping and scene splitting) and end up correctly in audio.words[i].
+    if (settings.production.captions.alignedTimes && heard && source) {
+      const transcriptAligned = parseJson(source.meta_json, null)?.transcriptAligned ?? null;
+      if (transcriptAligned) heard = { ...heard, words: applyTranscriptAligned(heard.words, transcriptAligned) };
+    }
     if (heard && pauses.length) heard = { ...heard, words: fitWordsToPauses(heard.words, pauses) };
     // Spoke freely without "next point" markers? Split scenes at your pauses between points.
     if (!markers && heard) {

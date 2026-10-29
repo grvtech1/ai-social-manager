@@ -145,8 +145,11 @@ export function createKaggleClient({ token, fetchImpl = fetch, base = KAGGLE_API
       return call('datasets.DatasetApiService', 'DeleteDataset', { ownerSlug: owner, datasetSlug: slug });
     },
 
-    /** Save a script notebook and start running it (every save is a new version that runs at once). */
-    async saveKernel({ owner, slug, title, code, datasets, machineShape, timeoutSeconds }) {
+    /** Save a script notebook and start running it (every save is a new version that runs at once).
+     *  kernelSources: optional ['owner/slug', …] list of notebook outputs to attach as inputs
+     *  (kernelDataSources in the Kaggle API). Omit or pass nothing → empty list, byte-identical
+     *  to the old behaviour. 29 Oct 2026: used to attach the Hindi aligner weights notebook. */
+    async saveKernel({ owner, slug, title, code, datasets, kernelSources, machineShape, timeoutSeconds }) {
       if (!KAGGLE_SLUG.test(slug)) throw new AppError('invalid', `Bad notebook name ${slug}`);
       return call('kernels.KernelsApiService', 'SaveKernel', {
         slug: `${owner}/${slug}`,
@@ -160,7 +163,7 @@ export function createKaggleClient({ token, fetchImpl = fetch, base = KAGGLE_API
         enableInternet: true,
         machineShape: machineShape || undefined,
         datasetDataSources: datasets,
-        kernelDataSources: [],
+        kernelDataSources: kernelSources && kernelSources.length ? kernelSources : [],
         competitionDataSources: [],
         modelDataSources: [],
         categoryIds: [],
