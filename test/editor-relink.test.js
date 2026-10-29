@@ -1,19 +1,19 @@
 // Slice 3 (M2): relink verify and render-side behaviour.
 // Tests: wrong type rejected, wrong duration rejected, correct accepted, render uses replacement,
-// fingerprint unchanged when nothing changed.
+// fingerprint unchanged when nothing changed. Safety: draft-only, approval revoked, audit sha256.
 import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { freshDb, settingsFor } from './helpers.js';
-import { createContentItem, addVersion } from '../src/content/store.js';
+import { createContentItem, addVersion, currentVersion } from '../src/content/store.js';
 import { packageFromIdea } from '../src/scripting/template.js';
 import { getIdea } from '../src/research/ideas.js';
-import { commandEditorDraft, getEditorDraft, prepareEditorCommand } from '../src/content/edit-drafts.js';
+import { commandEditorDraft, getEditorDraft, prepareEditorCommand, applyEditorDraft } from '../src/content/edit-drafts.js';
 import { applyEditorCommand } from '../src/content/edit-project.js';
 import { paths } from '../src/config.js';
-import { sha256File } from '../src/core/util.js';
+import { sha256File, newId } from '../src/core/util.js';
 import { renderFingerprintInput } from '../src/content/package-schema.js';
 import { renderSettings } from '../src/media/render.js';
 
@@ -177,4 +177,145 @@ test('asset.relink changes the render fingerprint (new assetId → different ren
   const fpBefore = JSON.stringify(renderFingerprintInput(pkg, renderSettings(settings, null, pkg, null, null)));
   const fpAfter = JSON.stringify(renderFingerprintInput(result.project.package, renderSettings(settings, null, result.project.package, null, null)));
   assert.notEqual(fpBefore, fpAfter, 'fingerprint must change after relinking (different asset → different render)');
+});
+
+// ── Task 1 safety tests ────────────────────────────────────────────────────
+
+test('relink safety (a): commandEditorDraft only mutates the draft — stored version package is unchanged', async () => {
+  const db = freshDb('relink-draft-only');
+  const item = createContentItem(db, { title: 'Relink draft only', series: 'ai-in-30', pillar: 'tutorial' });
+  const base = packageFromIdea(getIdea('token-basics'), buildSettings(db));
+  const scenes = base.scenes.map((s, i) => i === 0 ? { ...s, broll: { kind: 'ai', assetId: 'ast_orig_do' } } : s);
+  const pkg = { ...base, scenes };
+  addVersion(db, item.id, pkg, { createdBy: 'test' });
+
+  fs.mkdirSync(paths.uploads, { recursive: true });
+  const repFile = path.join(paths.uploads, 'relink-draft-only.mp4');
+  fs.writeFileSync(repFile, 'fake bytes draft-only test');
+  const repHash = await sha256File(repFile);
+  insertAsset(db, 'ast_orig_do', item.id, 'ai_video', path.join(paths.uploads, 'missing_do.mp4'), 'deadbeef_do');
+  insertAsset(db, 'ast_rep_do', item.id, 'ai_video', repFile, repHash);
+
+  const draft0 = getEditorDraft(db, item.id);
+  const command = { type: 'asset.relink', assetId: 'ast_orig_do', replacementAssetId: 'ast_rep_do' };
+  const prepared = await prepareEditorCommand(db, item.id, command, {
+    probeMedia: async () => ({ format: { duration: '10' } }),
+  });
+  const draft1 = commandEditorDraft(db, item.id, draft0.rev, command, prepared);
+
+  assert.ok(draft1.dirty, 'draft must be dirty after relink command');
+
+  // The stored version's package must NOT contain the replacement assetId yet.
+  const stored = currentVersion(db, item.id);
+  const storedJson = JSON.stringify(stored.package);
+  assert.ok(storedJson.includes('ast_orig_do'), 'stored version must still reference the original assetId');
+  assert.ok(!storedJson.includes('ast_rep_do'), 'stored version must NOT reference the replacement until Apply is called');
+});
+
+test('relink safety (b): applying a relink draft creates a new version and revokes any existing approval', async () => {
+  const db = freshDb('relink-revoke-approval');
+  const settings = buildSettings(db);
+  const item = createContentItem(db, { title: 'Relink approval revoke', series: 'ai-in-30', pillar: 'tutorial' });
+  const base = packageFromIdea(getIdea('token-basics'), settings);
+  const scenes = base.scenes.map((s, i) => i === 0 ? { ...s, broll: { kind: 'ai', assetId: 'ast_orig_rv' } } : s);
+  const pkg = { ...base, scenes };
+  addVersion(db, item.id, pkg, { createdBy: 'test' });
+  const v1 = currentVersion(db, item.id);
+
+  // Directly plant an approval so the item looks approved (skips full QC pipeline).
+  const aprId = newId('apr');
+  db.run(
+    "INSERT INTO approvals (id, content_id, version_id, render_id, content_hash, video_sha256, cover_sha256, decision, reviewer, note, acknowledged_json, overrides_json, minutes_spent, created_at) VALUES (?, ?, ?, null, 'hash', 'sha', null, 'approved', 'test', null, '[]', '[]', null, datetime('now'))",
+    aprId, item.id, v1.id,
+  );
+  db.run('UPDATE content_items SET approved_version_id = ?, state = ? WHERE id = ?', v1.id, 'approved', item.id);
+
+  // Confirm the item is in approved state before editing.
+  const beforeItem = db.get('SELECT * FROM content_items WHERE id = ?', item.id);
+  assert.equal(beforeItem.approved_version_id, v1.id, 'item should be approved before relink');
+
+  // Build a relink draft and apply it.
+  fs.mkdirSync(paths.uploads, { recursive: true });
+  const repFile = path.join(paths.uploads, 'relink-revoke.mp4');
+  fs.writeFileSync(repFile, 'fake bytes revoke test');
+  const repHash = await sha256File(repFile);
+  insertAsset(db, 'ast_orig_rv', item.id, 'ai_video', path.join(paths.uploads, 'missing_rv.mp4'), 'deadbeef_rv');
+  insertAsset(db, 'ast_rep_rv', item.id, 'ai_video', repFile, repHash);
+
+  const draft0 = getEditorDraft(db, item.id);
+  const command = { type: 'asset.relink', assetId: 'ast_orig_rv', replacementAssetId: 'ast_rep_rv' };
+  const prepared = await prepareEditorCommand(db, item.id, command, {
+    probeMedia: async () => ({ format: { duration: '10' } }),
+  });
+  const draft1 = commandEditorDraft(db, item.id, draft0.rev, command, prepared);
+  applyEditorDraft(db, settings, item.id, draft1.rev);
+
+  // After apply: approval must be revoked and a new version must exist.
+  const afterItem = db.get('SELECT * FROM content_items WHERE id = ?', item.id);
+  assert.equal(afterItem.approved_version_id, null, 'approval must be revoked after apply');
+
+  const v2 = currentVersion(db, item.id);
+  assert.notEqual(v2.id, v1.id, 'a new version must have been created on apply');
+  assert.ok(v2.version_no > v1.version_no, 'new version number must be higher');
+
+  const revokedApr = db.get("SELECT revoked_at FROM approvals WHERE id = ?", aprId);
+  assert.ok(revokedApr.revoked_at, 'the approval row must have a revoked_at timestamp');
+});
+
+test('relink safety (c): audit log entry for asset.relink includes both sha256 values and asset ids', async () => {
+  const db = freshDb('relink-audit-sha');
+  const item = createContentItem(db, { title: 'Relink audit sha', series: 'ai-in-30', pillar: 'tutorial' });
+  const base = packageFromIdea(getIdea('token-basics'), buildSettings(db));
+  // Put the missing assetId into the package so applyEditorCommand can find it to replace.
+  const scenes = base.scenes.map((s, i) => i === 0 ? { ...s, broll: { kind: 'ai', assetId: 'ast_orig_audit' } } : s);
+  addVersion(db, item.id, { ...base, scenes }, { createdBy: 'test' });
+
+  fs.mkdirSync(paths.uploads, { recursive: true });
+  const repFile = path.join(paths.uploads, 'relink-audit-sha.mp4');
+  fs.writeFileSync(repFile, 'fake bytes audit sha test');
+  const repHash = await sha256File(repFile);
+  const origHash = 'deadbeef_audit';
+  insertAsset(db, 'ast_orig_audit', item.id, 'ai_video', path.join(paths.uploads, 'missing_audit.mp4'), origHash);
+  insertAsset(db, 'ast_rep_audit', item.id, 'ai_video', repFile, repHash);
+
+  const draft0 = getEditorDraft(db, item.id);
+  const command = { type: 'asset.relink', assetId: 'ast_orig_audit', replacementAssetId: 'ast_rep_audit' };
+  const prepared = await prepareEditorCommand(db, item.id, command, {
+    probeMedia: async () => ({ format: { duration: '10' } }),
+  });
+  commandEditorDraft(db, item.id, draft0.rev, command, prepared);
+
+  const log = db.get("SELECT details_json FROM audit_log WHERE action = 'editor.command' ORDER BY id DESC LIMIT 1");
+  assert.ok(log, 'audit_log must have an editor.command entry');
+  const details = JSON.parse(log.details_json);
+  assert.equal(details.type, 'asset.relink', 'audit detail must record command type');
+  assert.equal(details.assetId, 'ast_orig_audit', 'audit detail must include original assetId');
+  assert.equal(details.replacementAssetId, 'ast_rep_audit', 'audit detail must include replacement assetId');
+  assert.equal(details.originalSha256, origHash, 'audit detail must include original asset sha256');
+  assert.equal(details.replacementSha256, repHash, 'audit detail must include replacement asset sha256');
+});
+
+test('relink safety (d): rejects a replacement asset owned by a different content item', async () => {
+  const db = freshDb('relink-cross-item');
+  const item1 = createContentItem(db, { title: 'Item 1', series: 'ai-in-30', pillar: 'tutorial' });
+  const item2 = createContentItem(db, { title: 'Item 2', series: 'ai-in-30', pillar: 'tutorial' });
+  const base = packageFromIdea(getIdea('token-basics'), buildSettings(db));
+  addVersion(db, item1.id, base, { createdBy: 'test' });
+  addVersion(db, item2.id, base, { createdBy: 'test' });
+
+  fs.mkdirSync(paths.uploads, { recursive: true });
+  const repFile = path.join(paths.uploads, 'relink-cross.mp4');
+  fs.writeFileSync(repFile, 'fake bytes cross-item test');
+  const repHash = await sha256File(repFile);
+
+  // Original is missing and belongs to item1; replacement belongs to item2 (cross-item!).
+  insertAsset(db, 'ast_orig_cross', item1.id, 'ai_video', path.join(paths.uploads, 'missing_cross.mp4'), 'deadbeef_cross');
+  insertAsset(db, 'ast_rep_cross', item2.id, 'ai_video', repFile, repHash);
+
+  const command = { type: 'asset.relink', assetId: 'ast_orig_cross', replacementAssetId: 'ast_rep_cross' };
+  await assert.rejects(
+    prepareEditorCommand(db, item1.id, command),
+    /same kind.*owned|owned.*same kind|owned by this project|same kind of media owned/i,
+    'replacement from a different content item must be rejected',
+  );
 });

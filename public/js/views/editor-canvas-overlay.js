@@ -9,6 +9,12 @@ export const SAFE_MAX = 0.95;
 /** Snap radius around the centre axis (0.5) in normalised units. */
 export const SNAP_DELTA = 0.02;
 
+// ── Hinglish aria-labels (match the editor UI language; Task 3) ─────────────
+/** aria-label for the caption drag handle — short Hinglish matching the editor. */
+export const CAPTION_HANDLE_LABEL = 'Caption ki jagah';
+/** aria-label for the card drag handle — short Hinglish matching the editor. */
+export const CARD_HANDLE_LABEL = 'Card ki jagah';
+
 // ── Pure helpers (exported for unit tests) ──────────────────────────────────
 
 /** Clamp (x, y) into [SAFE_MIN, SAFE_MAX]. Returns a new object. */
@@ -76,7 +82,7 @@ function makeHandle(label, className, onCommit) {
 
   el.addEventListener('pointerdown', (e) => {
     active = e.pointerId;
-    el.setPointerCapture(active);
+    try { el.setPointerCapture(active); } catch { /* synthetic events (tests) may not support capture */ }
     el.setAttribute('aria-grabbed', 'true');
     e.preventDefault();
   });
@@ -135,7 +141,7 @@ export function mountCanvasOverlay(containerEl, { getDraft, getSceneId, onComman
     return d?.project?.package?.editSettings?.captions?.position ?? { x: 0.5, y: 0.76, scale: 1 };
   }
 
-  const caption = makeHandle('Caption position — drag to move', 'eco-caption', (np) => {
+  const caption = makeHandle(CAPTION_HANDLE_LABEL, 'eco-caption', (np) => {
     const { x, y } = snapToCenter(...Object.values(clampSafeArea(np.x, np.y)));
     const scale = getCaptionState().scale ?? 1;
     onCommand({ type: 'caption.position', x, y, scale });
@@ -155,7 +161,7 @@ export function mountCanvasOverlay(containerEl, { getDraft, getSceneId, onComman
     return ctrl ?? { x: 0.5, y: 0.5, scale: 1, sceneId };
   }
 
-  const card = makeHandle('Card position — drag to move', 'eco-card', (np) => {
+  const card = makeHandle(CARD_HANDLE_LABEL, 'eco-card', (np) => {
     const s = getCardState();
     if (!s) return;
     const { x, y } = snapToCenter(...Object.values(clampSafeArea(np.x, np.y)));

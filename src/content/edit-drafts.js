@@ -154,7 +154,22 @@ export function commandEditorDraft(db, id, rev, input, prepared = {}) {
     commands.push({ command: result.command, before: project, after: result.project, at: nowIso() });
     if (commands.length > MAX_HISTORY) commands = commands.slice(-MAX_HISTORY);
     const draft = persist(db, id, row, result.project, commands, commands.length);
-    db.audit('owner', 'editor.command', id, { type: command.type, rev: draft.rev });
+    // [slice3-relink] For asset.relink: include both asset ids and sha256 hashes in the audit
+    // log so every replacement is traceable without inspecting raw package JSON.
+    if (command.type === 'asset.relink') {
+      const orig = db.get('SELECT sha256 FROM assets WHERE id = ?', command.assetId);
+      const repl = db.get('SELECT sha256 FROM assets WHERE id = ?', command.replacementAssetId);
+      db.audit('owner', 'editor.command', id, {
+        type: command.type,
+        rev: draft.rev,
+        assetId: command.assetId,
+        replacementAssetId: command.replacementAssetId,
+        originalSha256: orig?.sha256 ?? null,
+        replacementSha256: repl?.sha256 ?? null,
+      });
+    } else {
+      db.audit('owner', 'editor.command', id, { type: command.type, rev: draft.rev });
+    }
     return draft;
   });
 }

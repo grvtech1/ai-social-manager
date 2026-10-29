@@ -1,9 +1,9 @@
 // Slice 3 (M2): on-canvas caption and card position/resize overlay for the full-screen editor.
-// Tests the pure math helpers (clampSafeArea, snapToCenter) without a browser.
+// Tests the pure math helpers (clampSafeArea, snapToCenter) and Hinglish aria-label constants.
 import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { clampSafeArea, snapToCenter, SAFE_MIN, SAFE_MAX, SNAP_DELTA } from '../public/js/views/editor-canvas-overlay.js';
+import { clampSafeArea, snapToCenter, SAFE_MIN, SAFE_MAX, SNAP_DELTA, CAPTION_HANDLE_LABEL, CARD_HANDLE_LABEL } from '../public/js/views/editor-canvas-overlay.js';
 
 test('SAFE_MIN and SAFE_MAX are inward of 0 and 1', () => {
   assert.ok(SAFE_MIN > 0 && SAFE_MIN < 0.1, `SAFE_MIN (${SAFE_MIN}) should be a small positive number`);
@@ -83,4 +83,16 @@ test('motion.control command object has correct shape after clamp+snap', () => {
   assert.ok(cmd.x <= SAFE_MAX, 'x must not exceed SAFE_MAX');
   assert.equal(cmd.y, 0.5, 'y exactly 0.5 snaps');
   assert.equal(cmd.sceneId, 'sc_test1');
+});
+
+// ── Hinglish aria-label tests (Task 3) ────────────────────────────────────
+
+test('CAPTION_HANDLE_LABEL is the Hinglish short label "Caption ki jagah"', () => {
+  assert.equal(CAPTION_HANDLE_LABEL, 'Caption ki jagah',
+    'Caption handle aria-label must match the Hinglish label used in the editor UI');
+});
+
+test('CARD_HANDLE_LABEL is the Hinglish short label "Card ki jagah"', () => {
+  assert.equal(CARD_HANDLE_LABEL, 'Card ki jagah',
+    'Card handle aria-label must match the Hinglish label used in the editor UI');
 });
