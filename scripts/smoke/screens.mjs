@@ -71,7 +71,8 @@ function snapshot(dataDir) {
       for (const s of Array.isArray(slides) ? slides : []) for (const rel of [s?.jpg, s?.png]) if (typeof rel === 'string') copyPicture(path.join(live, 'media', rel), dataDir, realLive);
     }
     // The copy points at the throw-away folder: paths under the live data folder are rewritten.
-    for (const [table, col] of [['renders', 'video_path'], ['renders', 'cover_path'], ['renders', 'dir'], ['assets', 'path']]) {
+    // srt_path must be included so ownedMediaFile passes its ownership check against the temp media dir.
+    for (const [table, col] of [['renders', 'video_path'], ['renders', 'cover_path'], ['renders', 'dir'], ['renders', 'srt_path'], ['assets', 'path']]) {
       db.prepare(`UPDATE ${table} SET ${col} = replace(${col}, ?, ?) WHERE ${col} LIKE ?`).run(live, dataDir, `${live}%`);
     }
     return {
