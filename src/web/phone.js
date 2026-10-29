@@ -179,6 +179,8 @@ const PHONE_BLOCKED = [
   [/^\/api\/content\/[^/]+\/hooks\/choose$/, 'write'],
   // Cold-open choice: a new version (it cancels an approval): at the laptop.
   [/^\/api\/content\/[^/]+\/cold-open$/, 'write'],
+  // Making the Facebook cut runs ffmpeg here; imported renders can only be fixed on the laptop.
+  [/^\/api\/content\/[^/]+\/fb-version$/, 'write'],
   // Screen recorder: starting a cursor track or stopping it uses local hardware.
   [/^\/api\/screen-record(\/|$)/, 'any'],
   // Screen scans run OCR and encodes on the laptop; a "not private" choice unblurs a detail: both at the laptop.

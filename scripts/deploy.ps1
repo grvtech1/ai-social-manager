@@ -1,0 +1,171 @@
+<#
+.SYNOPSIS  One-command deploy: stop app, snapshot DB, fast-forward main, restart, verify health.
+.PARAMETER Branch  The branch whose commits are merged into main.
+.PARAMETER Label   Snapshot label (default: branch name with non-alphanumerics replaced by '-').
+.EXAMPLE
+  powershell -ExecutionPolicy Bypass -File .\scripts\deploy.ps1 -Branch feat/my-feature
+#>
+param(
+  [Parameter(Mandatory=$true)]  [string] $Branch,
+  [Parameter(Mandatory=$false)] [string] $Label = ''
+)
+
+$ErrorActionPreference = 'Stop'
+
+# --- 1. Resolve root and set working directory --------------------------------
+$Root = Split-Path -Parent $PSScriptRoot
+Set-Location $Root
+
+# Dot-source common helpers ($Port, $BaseUrl, Test-AppRunning, etc.)
+. "$PSScriptRoot\common.ps1"
+
+# --- 2. Pre-checks ------------------------------------------------------------
+
+# Current branch must be main.
+$currentBranch = git rev-parse --abbrev-ref HEAD 2>&1
+if ($LASTEXITCODE -ne 0) {
+  Write-Error "Could not read current branch: $currentBranch"
+  exit 1
+}
+if ($currentBranch -ne 'main') {
+  Write-Error "You are on branch '$currentBranch', not 'main'. Switch to main before deploying."
+  exit 1
+}
+
+# Working tree must be clean (tracked files only).
+$dirty = git status --porcelain --untracked-files=no 2>&1
+if ($LASTEXITCODE -ne 0) {
+  Write-Error "git status failed: $dirty"
+  exit 1
+}
+if ($dirty) {
+  Write-Error "Working tree is not clean. Commit or stash your changes before deploying:`n$dirty"
+  exit 1
+}
+
+# Branch must exist (either local or as a remote-tracking ref).
+git rev-parse --verify "refs/heads/$Branch" 2>&1 | Out-Null
+$branchExists = ($LASTEXITCODE -eq 0)
+if (-not $branchExists) {
+  git rev-parse --verify "refs/remotes/origin/$Branch" 2>&1 | Out-Null
+  $branchExists = ($LASTEXITCODE -eq 0)
+}
+if (-not $branchExists) {
+  Write-Error "Branch '$Branch' does not exist locally or as origin/$Branch."
+  exit 1
+}
+
+# Branch must be a fast-forward from main (main must be an ancestor of branch).
+git merge-base --is-ancestor main $Branch 2>&1 | Out-Null
+if ($LASTEXITCODE -ne 0) {
+  Write-Error "Branch '$Branch' is not a fast-forward from main (main is not an ancestor). Rebase first."
+  exit 1
+}
+
+# Show what will go in.
+Write-Host ""
+Write-Host "=== Commits that will be merged into main ==="
+git log --oneline "main..$Branch"
+if ($LASTEXITCODE -ne 0) {
+  Write-Error "git log failed."
+  exit 1
+}
+Write-Host "============================================="
+Write-Host ""
+
+$oldMainSha = git rev-parse --short main 2>&1
+if ($LASTEXITCODE -ne 0) {
+  Write-Error "Could not resolve main SHA: $oldMainSha"
+  exit 1
+}
+
+# --- 3. Stop app --------------------------------------------------------------
+Write-Host "Stopping the app..."
+& "$PSScriptRoot\stop.ps1"
+if ($LASTEXITCODE -ne 0) {
+  Write-Warning "stop.ps1 exited $LASTEXITCODE (continuing; the process may already have been stopped)."
+}
+
+# --- 4. Pre-deploy DB snapshot ------------------------------------------------
+
+# Default label: branch name with non-alphanumeric runs replaced by '-'.
+if (-not $Label) {
+  $Label = $Branch -replace '[^A-Za-z0-9]+', '-'
+}
+
+$snapshotScript = Join-Path (Split-Path -Parent $Root) 'AI-PopUp-work\rechecks\predeploy-db-snapshot.mjs'
+
+$snapshotPath = $null
+if (-not (Test-Path $snapshotScript)) {
+  Write-Warning "Snapshot script not found at $snapshotScript -- skipping snapshot."
+} else {
+  Write-Host "Taking DB snapshot (label: $Label)..."
+  $snapshotOut = node $snapshotScript $Label 2>&1
+  if ($LASTEXITCODE -ne 0) {
+    Write-Warning "Snapshot failed (exit $LASTEXITCODE): $snapshotOut"
+    Write-Host "Restarting the app (snapshot failed -- merge aborted)..."
+    Start-ScheduledTask 'AI Social Manager'
+    Write-Error "Deploy aborted: DB snapshot failed. The app has been restarted."
+    exit 1
+  }
+  # The script prints a JSON line; extract the 'out' path from it.
+  try {
+    $snapshotJson = $snapshotOut | Where-Object { $_ -match '^\{' } | Select-Object -First 1
+    if ($snapshotJson) {
+      $snapshotPath = ($snapshotJson | ConvertFrom-Json).out
+    }
+  } catch {
+    $snapshotPath = $null
+  }
+  Write-Host "Snapshot OK: $snapshotPath"
+}
+
+# --- 5. Merge -----------------------------------------------------------------
+Write-Host "Merging $Branch into main (fast-forward only)..."
+git merge --ff-only $Branch 2>&1
+if ($LASTEXITCODE -ne 0) {
+  Write-Host "Restarting the app (merge failed)..."
+  Start-ScheduledTask 'AI Social Manager'
+  Write-Error "Deploy aborted: git merge --ff-only $Branch failed. The app has been restarted."
+  exit 1
+}
+
+$newMainSha = git rev-parse --short main 2>&1
+if ($LASTEXITCODE -ne 0) {
+  $newMainSha = '(unknown)'
+}
+
+# --- 6. Start app and poll health ---------------------------------------------
+Write-Host "Starting the app..."
+Start-ScheduledTask 'AI Social Manager'
+
+Write-Host "Waiting for health check ($BaseUrl/api/health) -- up to 90 s..."
+$deadline = (Get-Date).AddSeconds(90)
+$healthy = $false
+while ((Get-Date) -lt $deadline) {
+  if (Test-AppRunning) {
+    $healthy = $true
+    break
+  }
+  Start-Sleep -Milliseconds 500
+}
+
+# --- 7. Summary ---------------------------------------------------------------
+Write-Host ""
+Write-Host "=== Deploy summary ==="
+Write-Host "  Branch merged : $Branch"
+Write-Host "  main before   : $oldMainSha"
+Write-Host "  main after    : $newMainSha"
+if ($snapshotPath) {
+  Write-Host "  Snapshot      : $snapshotPath"
+} else {
+  Write-Host "  Snapshot      : (skipped)"
+}
+if ($healthy) {
+  Write-Host "  Health        : OK"
+  Write-Host "====================="
+} else {
+  Write-Host "  Health        : FAIL (app did not respond within 90 s)"
+  Write-Host "====================="
+  exit 1
+}

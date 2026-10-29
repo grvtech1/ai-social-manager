@@ -24,6 +24,10 @@ import { parsePostUrl } from './post-url.js';
 import { scheduleSnapshots } from '../analytics/snapshots.js';
 import { maybeAutoEnableRule } from '../community/keyword-dm.js';
 
+// Hint shown when a Facebook publish fails because the FB cut was never made (e.g. imported
+// renders that pre-date afterRenderFiled). Exported so tests can pin the exact text.
+export const publisherFbHint = "Facebook version abhi nahi bana — video page par 'Facebook version banao' dabao (imported video ko dobara render karne ki zaroorat nahi).";
+
 export class PausedError extends AppError {
   constructor(message, hint) {
     super('paused', message, { status: 423, hint });
@@ -538,7 +542,7 @@ async function publishFacebook({ db, secrets, settings, post, pkg, render, cover
   // A video longer than a Facebook Reel goes as its Facebook version (made after the render).
   const fb = render.duration_s > REEL_MAX_SECONDS ? parseJson(render.timings_json, {}).fbVersion ?? null : null;
   const fbFile = fb ? path.join(render.dir, FB_FILE) : null;
-  if (render.duration_s > REEL_MAX_SECONDS && !(fbFile && fs.existsSync(fbFile))) throw new MissingRequirementError(`This video is ${Math.round(render.duration_s)} s, longer than a Facebook Reel (${REEL_MAX_SECONDS} s), and its Facebook version is not made yet`, 'Add facebook to Setup → Publishing → Platforms and render again: the Facebook version is made after the render.');
+  if (render.duration_s > REEL_MAX_SECONDS && !(fbFile && fs.existsSync(fbFile))) throw new MissingRequirementError(`This video is ${Math.round(render.duration_s)} s, longer than a Facebook Reel (${REEL_MAX_SECONDS} s), and its Facebook version is not made yet`, publisherFbHint);
   const version = settings.publishing.facebook.graphVersion;
   const result = await facebookPublishReel({
     token: t.page_token, pageId: t.page_id, version, filePath: fbFile ?? render.video_path,

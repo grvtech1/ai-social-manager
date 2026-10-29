@@ -133,7 +133,7 @@ export async function render(el, [selectedId]) {
           ${urls.video ? html`<div class="phone"><video controls playsinline preload="metadata" src="${urls.video}" ${urls.cover ? raw(`poster="${esc(urls.cover)}"`) : ''}>${urls.vtt ? html`<track kind="captions" src="${urls.vtt}" srclang="en" label="Captions">` : ''}</video></div>
             <p class="media-meta">${r.duration_s?.toFixed(1)} s · ${r.tts_provider} · rendered ${fmtDate(r.finished_at)}${r.reused_from ? ' (reused)' : ''}</p>
             <div class="media-links">${[[urls.video, 'MP4'], [urls.fb, 'Facebook version'], [urls.srt, 'SRT'], [urls.vtt, 'VTT'], [urls.cover, 'Cover']].filter(([url]) => url).map(([url, name]) => html`<a href="${url}" download>${name}</a>`)}</div>
-            <div class="row"><button class="btn sm" data-act="feedback" type="button" title="Your words about this video, kept in the app for learning (never sent to any AI)">💬 Feedback</button></div>` : ''}
+            <div class="row">${r.duration_s > 90 && !urls.fb ? html`<button class="btn sm" data-act="fbversion" type="button" title="Facebook ke liye 90 s ka cut banao — render dobara nahi karna">Facebook version banao</button>` : ''}<button class="btn sm" data-act="feedback" type="button" title="Your words about this video, kept in the app for learning (never sent to any AI)">💬 Feedback</button></div>` : ''}
           ${urls.scenes?.length ? html`<h3>Scenes</h3><div class="scene-strip">${urls.scenes.map((u, i) => html`<a href="${u}" target="_blank" rel="noopener"><img src="${u}" alt="Scene ${i + 1}" loading="lazy"></a>`)}</div>` : ''}
         </aside>` : ''}
       </div>` : html`<div class="empty">${busy ? 'The script is being drafted…' : 'No script yet. Use Prepare script to continue.'}</div>`}
@@ -151,6 +151,10 @@ export async function render(el, [selectedId]) {
     }
 
     const actions = {
+      fbversion: (b) => act(b, () => api('POST', `/api/content/${item.id}/fb-version`).then(() => {
+        toast("Facebook version ban raha hai — thodi der mein QC mein dikhega", 'ok');
+        return refresh();
+      })),
       approve: () => openApprove(d),
       edit: () => openEditor(d, refresh),
       regen: () => openRegen(item, refresh),
