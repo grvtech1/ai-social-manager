@@ -16,8 +16,16 @@ export function editorSourcePackage(db, version) {
   return source ? { ...version.package, presenter: { ...version.package.presenter, mode:'camera',assetId:source.id } } : version.package;
 }
 export function editorJoinReady(db, contentId, versionId, assetId) {
-  if (currentVersion(db, contentId)?.id !== versionId) throw conflict('The edit changed while its takes were joining', 'Apply the current draft again; the earlier joined media stays as a candidate.');
+  const cv = currentVersion(db, contentId);
+  if (cv?.id !== versionId) throw conflict('The edit changed while its takes were joining', 'Apply the current draft again; the earlier joined media stays as a candidate.');
   const asset = editorSource(db, contentId, versionId);
   if (!asset || asset.id !== assetId) throw conflict('The editor join has no complete derived media');
-  return enqueue(db, { type:'content.preview',payload:{contentId},idempotencyKey:`editor-preview:${versionId}`,maxAttempts:1 });
+  // Issue 1 fix (30 Oct 2026): if the new current version still carries pickedSeeds, the voice WAVs
+  // have not been joined yet — chain voice.candidates.join (which enqueues content.preview on completion).
+  // Without this, takes.join finishes but the manual picks are ignored and the old narration is kept.
+  const hasPicks = (cv.package?.voice?.pickedSeeds?.length ?? 0) > 0;
+  if (hasPicks) {
+    return enqueue(db, { type: 'voice.candidates.join', payload: { contentId }, idempotencyKey: `voice-picks:${versionId}`, maxAttempts: 2 });
+  }
+  return enqueue(db, { type: 'content.preview', payload: { contentId }, idempotencyKey: `editor-preview:${versionId}`, maxAttempts: 1 });
 }

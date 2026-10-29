@@ -214,3 +214,96 @@ test('voice audition panel: pick fires draft command, undo restores no-pick stat
     const picksAfterUndo2 = getEditorDraft(db, item.id).project.package.voice?.pickedSeeds ?? [];
     assert.equal(picksAfterUndo2.length, 0, 'second undo: all explicit picks cleared');
   });
+
+// Issue 3 (LOW): Sounds step shows the Hinglish stale-picks warning when the server returns
+// stalePicks:true (script was edited after voice picks were made).
+test('voice audition panel: stale warning shown when script changed after voice picks',
+  { skip: !locateBrowser(), timeout: 120_000 },
+  async (t) => {
+    const db = freshDb('voice-stale-browser');
+    const settings = settingsFor(db, { production: { voice: { provider: 'indicf5' } } });
+    const item = createContentItem(db, { title: 'Stale picks fixture', series: 'ai-in-30', pillar: 'tutorial' });
+    const source = packageFromIdea(getIdea('token-basics'), settings);
+    addVersion(db, item.id, {
+      ...source,
+      presenter: { mode: 'none', assetId: null, focusY: 0.4 },
+      voice: { engine: 'indicf5' },
+    }, { createdBy: 'test' });
+
+    // VC response where picks are stale — available:false + stalePicks:true
+    const staleVc = {
+      available: false,
+      versionId: currentVersion(db, item.id).id,
+      runId: null,
+      units: [],
+      reason: 'No preserved candidates match this exact narration.',
+      stalePicks: true,
+      staleWarning: 'Voice takes purane ho gaye — script badli, naye takes banao',
+    };
+
+    const router = createRouter();
+    registerEditor(router, { db, getSettings: () => settings });
+    registerEditorResources(router, { db });
+
+    const detail = () => ({
+      item: db.get('SELECT * FROM content_items WHERE id=?', item.id),
+      version: currentVersion(db, item.id),
+      versions: db.all('SELECT * FROM content_versions WHERE content_id=? ORDER BY version_no DESC', item.id),
+      render: null,
+      urls: null,
+    });
+
+    router.get('/api/fixture', (req, res) => ok(res, { detail: detail(), settings }));
+    router.get('/api/content/:id', (req, res) => ok(res, detail()));
+    router.get('/api/content/:id/jobs', (req, res) => ok(res, []));
+    router.get('/api/content/:id/preview', (req, res) => ok(res, { preview: null, job: null }));
+    router.get('/api/content/:id/hooks', (req, res) => ok(res, []));
+    router.get('/api/content/:id/voice-candidates', (req, res) => ok(res, staleVc));
+    router.get('/api/content/:id/editor/captions', (req, res) => ok(res, { cues: [] }));
+
+    const server = http.createServer(async (req, res) => {
+      try {
+        const url = new URL(req.url, 'http://127.0.0.1');
+        const match = router.match(req.method, url.pathname);
+        if (match) return await match.handler(req, res, match.params, url);
+        if (url.pathname === '/') return send(res, 200, PAGE, { 'content-type': 'text/html; charset=utf-8' });
+        if (url.pathname === '/fixture.js') return send(res, 200, FIXTURE, { 'content-type': 'text/javascript; charset=utf-8' });
+        const file = path.resolve(paths.public, `.${url.pathname}`);
+        if (!file.startsWith(paths.public + path.sep)) return send(res, 404, 'not found');
+        return serveFile(req, res, file, paths.public);
+      } catch (err) { fail(res, err); }
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }));
+
+    const browser = await launchBrowser({ width: 1440, height: 1000 });
+    t.after(() => browser.close());
+    const cdp = browser.cdp;
+    const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
+    const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
+    const evalJs = async (expression) => {
+      const r = await cdp.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }, sessionId);
+      if (r.exceptionDetails) throw new Error(r.exceptionDetails.text + ': ' + r.exceptionDetails.exception?.description);
+      return r.result.value;
+    };
+    const wait = async (expression) => {
+      for (let i = 0; i < 100; i++) {
+        if (await evalJs(expression)) return;
+        await new Promise(r => setTimeout(r, 100));
+      }
+      throw new Error(`Timed out: ${expression};\n${await evalJs('document.body.innerText.slice(0,400)')}`);
+    };
+    await cdp.send('Page.enable', {}, sessionId);
+    await cdp.send('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/` }, sessionId);
+    await wait('window.fixtureReady');
+
+    await evalJs(`window.openEditor('sounds')`);
+    await wait(`document.querySelector('.ew')?.dataset.ewStep === 'sounds'`);
+
+    // The stale warning element must be visible; the pick panel must NOT appear
+    await wait(`document.querySelector('[data-va-stale]') !== null`);
+    const warningText = await evalJs(`document.querySelector('[data-va-stale]').textContent`);
+    assert.ok(/purane ho gaye/i.test(warningText), 'Hinglish stale warning visible in Sounds step');
+    const pickBtns = await evalJs(`document.querySelectorAll('[data-va-pick]').length`);
+    assert.equal(pickBtns, 0, 'no pick buttons when stale (would be for the wrong script)');
+  });
