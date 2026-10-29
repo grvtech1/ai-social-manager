@@ -28,6 +28,7 @@ import { checkKaggle, cloudConfigured, listBatches } from '../cloud/batches.js';
 import { accountsSummary, checkAccounts, forgetOwner, slotFor } from '../cloud/accounts.js';
 import { listLocalModels } from '../ai/local.js';
 import { fasterWhisperStatus } from '../media/asr-faster-whisper.js';
+import { validateReelsPaths, reelsProjectsRoot } from './reels-paths.js';
 
 // The permission to post, per platform (the overview warns when it is held while publishing is off).
 const PUBLISH_SCOPE = Object.freeze({ youtube: YOUTUBE_SCOPES.upload, instagram: 'instagram_business_content_publish', facebook: FACEBOOK_PUBLISH_SCOPE });
@@ -179,6 +180,7 @@ export function registerCore(router, ctx) {
   // Queue a full-AI reel render job (P3/155 H3, 29 Oct 2026).
   // Body: { projectDir: string, voiceFile: string, specFile: string }.
   // The job runs locally (laptop-only, heavy); never publishes anything.
+  // All three paths are validated with realpathSync before being stored in the job payload.
   router.post('/api/reels/render', async (req, res) => {
     if (req.viaPhone) throw invalid('Queue the reel render on the laptop — it uses local files and the laptop GPU/CPU');
     const body = await readJson(req, 10_000);
@@ -186,9 +188,13 @@ export function registerCore(router, ctx) {
     if (!projectDir || typeof projectDir !== 'string') throw invalid('projectDir must be a non-empty string path');
     if (!voiceFile || typeof voiceFile !== 'string') throw invalid('voiceFile must be a non-empty string path');
     if (!specFile || typeof specFile !== 'string') throw invalid('specFile must be a non-empty string path');
+    // validateReelsPaths resolves all paths, checks they are under the allowed root,
+    // verifies extensions, and throws invalid() (422) for any violation without echoing
+    // full system paths in the error message.
+    const safe = validateReelsPaths(projectDir, voiceFile, specFile, reelsProjectsRoot());
     const job = enqueue(db, {
       type: 'reels.render',
-      payload: { projectDir, voiceFile, specFile },
+      payload: { projectDir: safe.projectDir, voiceFile: safe.voiceFile, specFile: safe.specFile },
       // Not idempotent: each press is a new render run (the project may have been rebuilt).
       maxAttempts: 1,
       priority: 1,  // above background work, below interactive operations

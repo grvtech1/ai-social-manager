@@ -320,6 +320,60 @@ test('reelsRenderJob: filed item stays in rendered state — not published, no p
   }
 );
 
+// ── Fix 3: cross-drive filing ─────────────────────────────────────────────────
+
+test('reelsRenderJob: EXDEV on renameSync → falls back to cpSync+rmSync and still files the render',
+  { skip: !ffmpegVersion() && 'FFmpeg not installed' },
+  async () => {
+    const { reelsRenderJob } = await import('../src/jobs/reels-render.js');
+    const db = freshDb();
+    const settings = settingsFor(db, { publishing: { platforms: ['youtube', 'instagram'] } });
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-reels-exdev-'));
+    try {
+      const projectDir = path.join(dir, 'proj');
+      fs.mkdirSync(path.join(projectDir, 'assets'), { recursive: true });
+      const voiceWav = await monoWav(path.join(projectDir, 'assets'), 'vo.wav');
+      const spec = await minimalSpec(db, settings);
+      const specFile = path.join(dir, 'spec.json');
+      fs.writeFileSync(specFile, JSON.stringify(spec));
+
+      // Inject a renameSync that throws EXDEV once, simulating a cross-drive move.
+      let renames = 0;
+      const _renameSync = (src, dst) => {
+        if (++renames === 1) {
+          const err = Object.assign(new Error('cross-device link not permitted'), { code: 'EXDEV' });
+          throw err;
+        }
+        fs.renameSync(src, dst);
+      };
+
+      const result = await runInJob(() =>
+        reelsRenderJob({
+          db, settings,
+          projectDir, voiceFile: voiceWav, specFile,
+          renderer: fakeRenderer,
+          log: () => {},
+          _renameSync,
+        })
+      );
+
+      // The fake renameSync MUST have been called (proves injection is wired)
+      assert.ok(renames >= 1, '_renameSync injection was not used — EXDEV path was never triggered');
+
+      // Despite EXDEV on the first rename, the render must be filed
+      const render = db.get('SELECT * FROM renders WHERE id = ?', result.renderId);
+      assert.ok(render, 'render row must exist after EXDEV fallback');
+      assert.equal(render.status, 'succeeded');
+      assert.ok(fs.existsSync(render.video_path), 'video file must exist at its stored path');
+
+      const item = db.get('SELECT state FROM content_items WHERE id = ?', result.contentId);
+      assert.equal(item.state, 'rendered', 'item must reach rendered state');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+);
+
 test('reelsRenderJob: filing a new version of an existing content item transitions state back through scripted to rendered',
   { skip: !ffmpegVersion() && 'FFmpeg not installed' },
   async () => {

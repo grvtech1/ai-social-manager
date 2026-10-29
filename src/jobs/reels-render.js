@@ -33,23 +33,43 @@ const HF_OUT_SUBPATH = path.join('out', 'render.mp4');
 const HF_TELEMETRY_ENV = { DO_NOT_TRACK: '1', HYPERFRAMES_NO_TELEMETRY: '1' };
 
 /**
+ * Returns true when the npm exec stderr/message indicates the package is not in the local
+ * cache (ENOTCACHED) or could not be found (E404 in --offline mode).
+ * @param {string} text  - combined stderr + any error message
+ */
+function isRendererMissing(text) {
+  // npm exec --offline exits with ENOTCACHED when the package is absent from the local cache.
+  // Some npm versions also emit E404 for a missing package (which in --offline mode means the
+  // same thing: not cached).  We only ever reach this function when --offline was passed, so
+  // any E404 or ENOTCACHED for a registry fetch is a "not installed" signal.
+  return /ENOTCACHED|code ENOTCACHED/.test(text)
+    || /\bE404\b|404 Not Found/i.test(text);
+}
+
+/**
  * Production HyperFrames renderer.
- * Runs `npx --yes hyperframes@0.8.210 render <projectDir> --workers 2` without shell:true.
- * If the package is not in the local npm cache npx will fail — the caller sees the error.
+ * Runs `npm exec --offline --yes -- hyperframes@0.8.210 render <projectDir> --workers 2`
+ * without shell:true. `--offline` prevents any network fetch; if the package is not in the
+ * local npm cache the job fails immediately with AppError('renderer_missing') so the
+ * creator can install the package manually before retrying.
  *
  * @param {string} projectDir
- * @param {{ signal?: AbortSignal, log?: function }} [opts]
+ * @param {{ signal?: AbortSignal, log?: function, _spawn?: function }} [opts]
+ *   _spawn is injectable for unit tests (default = node:child_process spawn).
  * @returns {Promise<{ outFile: string }>}
  */
-export function runHyperFrames(projectDir, { signal, log = () => {} } = {}) {
+export function runHyperFrames(projectDir, { signal, log = () => {}, _spawn = spawn } = {}) {
   const outFile = path.join(projectDir, HF_OUT_SUBPATH);
   fs.mkdirSync(path.dirname(outFile), { recursive: true });
   signal?.throwIfAborted();
   return new Promise((resolve, reject) => {
     // Never shell:true; structured args only.
-    const child = spawn(
-      'npx',
-      ['--yes', 'hyperframes@0.8.210', 'render', projectDir, '--workers', '2'],
+    // --offline: no network — fails fast with ENOTCACHED if not in local cache.
+    // --yes:     skip interactive install prompt (redundant with --offline, but defensive).
+    // --:        separator so npm exec does not parse HF flags as its own.
+    const child = _spawn(
+      'npm',
+      ['exec', '--offline', '--yes', '--', 'hyperframes@0.8.210', 'render', projectDir, '--workers', '2'],
       { env: { ...process.env, ...HF_TELEMETRY_ENV }, windowsHide: true }
     );
     child.stdin.on('error', () => {});
@@ -64,19 +84,25 @@ export function runHyperFrames(projectDir, { signal, log = () => {} } = {}) {
     child.on('error', (e) => {
       signal?.removeEventListener('abort', abort);
       if (child.pid) { stderr = `${stderr}\n${e.message}`.slice(-20000); return; }
+      // npm/npx binary not on PATH.
       reject(new MissingRequirementError(
-        `Could not start npx for HyperFrames: ${e.message}`,
-        'Run `npx hyperframes@0.8.210 --version` once to cache the package, or set PATH correctly.'
+        `Could not start npm exec for HyperFrames: ${e.message}`,
+        'Make sure Node.js / npm is on PATH, then run `npm exec -- hyperframes@0.8.210 --version` once to cache the package.'
       ));
     });
     child.on('close', (code) => {
       signal?.removeEventListener('abort', abort);
       if (aborted) { reject(signal.reason); return; }
       if (code !== 0) {
-        const hint = stderr.includes('not found') || stderr.includes('404') || stderr.includes('no such package')
-          ? 'Run `npx hyperframes@0.8.210 --version` once to cache the package, then retry.'
-          : undefined;
-        reject(new AppError('hf_render_failed', `hyperframes@0.8.210 exited ${code}: ${stderr.slice(-600)}`, { retryable: false, hint }));
+        // Package not in the local npm cache (--offline mode prevents download).
+        if (isRendererMissing(stderr)) {
+          reject(new AppError('renderer_missing',
+            `hyperframes@0.8.210 is not in the local npm cache. Run once on the laptop: npm install --global hyperframes@0.8.210`,
+            { retryable: false, hint: 'Run `npm install --global hyperframes@0.8.210` on the laptop to cache the package, then retry the job.' }
+          ));
+          return;
+        }
+        reject(new AppError('hf_render_failed', `hyperframes@0.8.210 exited ${code}: ${stderr.slice(-600)}`, { retryable: false }));
         return;
       }
       if (!fs.existsSync(outFile)) {
@@ -111,6 +137,8 @@ export async function reelsRenderJob({
   renderer = runHyperFrames,
   log = () => {},
   signal = jobSignal(),
+  /** Injectable for tests: throw EXDEV to exercise the cpSync fallback. */
+  _renameSync = fs.renameSync,
 } = {}) {
   signal?.throwIfAborted();
 
@@ -230,8 +258,29 @@ export async function reelsRenderJob({
 
       const dir = path.join(paths.media, item.id, renderId);
       fs.mkdirSync(path.dirname(dir), { recursive: true });
-      // Move staging folder into final location atomically (same drive).
-      fs.renameSync(stagingDir, dir);
+      // Move staging folder to its final location.
+      // On Windows the data dir and os.tmpdir() can be on different drives; catch EXDEV
+      // and fall back to a copy-then-delete so the DB rows always point at a valid path.
+      try {
+        _renameSync(stagingDir, dir);
+      } catch (renameErr) {
+        if (renameErr.code !== 'EXDEV') throw renameErr;
+        // Cross-device: copy every file, verify nothing was truncated, then remove staging.
+        fs.cpSync(stagingDir, dir, { recursive: true, force: false });
+        // Verify the copy succeeded by comparing total sizes.
+        const sizeOf = (d) => fs.readdirSync(d, { recursive: true })
+          .reduce((sum, f) => {
+            try { return sum + fs.statSync(path.join(d, f)).size; } catch { return sum; }
+          }, 0);
+        const srcSize = sizeOf(stagingDir);
+        const dstSize = sizeOf(dir);
+        if (dstSize !== srcSize) {
+          throw new AppError('reels_file_failed',
+            `Cross-drive copy verification failed: src ${srcSize} bytes, dst ${dstSize} bytes`,
+            { retryable: false });
+        }
+        fs.rmSync(stagingDir, { recursive: true, force: true });
+      }
 
       const at = nowIso();
       db.run(
