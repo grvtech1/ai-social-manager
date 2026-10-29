@@ -8,6 +8,9 @@ import { ffmpeg, probe } from './ffmpeg.js';
 
 const GRID_W = 96;
 const SOLID = 128; // matte value (0–255) counted as you
+// Single source of truth for the sampling rate: the fps= filter and the per-frame
+// timestamp calculation both derive from this constant so they can never drift apart.
+export const SAMPLE_FPS = 2;
 const MIN_ROW = 0.03; // a row with less than 3 % of you is above your head
 const FACE_FROM_TOP = 0.58; // the face centre (nose) sits ~58 % of the way from head top to neck
 const NARROWED = 0.9; // past the widest part of the head once a row is 10 % narrower
@@ -82,7 +85,7 @@ export async function silhouette(matteFile, { dir, seconds = 10 } = {}) {
   const h = Math.max(2, Math.round((GRID_W * v.height) / v.width / 2) * 2);
   const raw = path.join(dir, `silhouette_${process.pid}_${Date.now()}.gray`);
   try {
-    await ffmpeg(['-v', 'error', '-t', String(seconds), '-i', matteFile, '-an', '-vf', `fps=2,scale=${GRID_W}:${h}:flags=area,format=gray`, '-f', 'rawvideo', raw], { timeoutMs: 2 * 60_000 });
+    await ffmpeg(['-v', 'error', '-t', String(seconds), '-i', matteFile, '-an', '-vf', `fps=${SAMPLE_FPS},scale=${GRID_W}:${h}:flags=area,format=gray`, '-f', 'rawvideo', raw], { timeoutMs: 2 * 60_000 });
     const data = fs.readFileSync(raw);
     const size = GRID_W * h;
     const shapes = [];
@@ -90,7 +93,7 @@ export async function silhouette(matteFile, { dir, seconds = 10 } = {}) {
     const samples = [];
     for (let f = 0; f + size <= data.length; f += size) {
       const frameIdx = f / size;
-      const t = frameIdx * 0.5; // sampling rate is 2 fps → each frame is 0.5 s apart
+      const t = frameIdx / SAMPLE_FPS; // derived from SAMPLE_FPS to stay consistent with the filter
       const rows = Array.from({ length: h }, (_, y) => {
         let on = 0;
         for (let x = 0; x < GRID_W; x += 1) if (data[f + y * GRID_W + x] >= SOLID) on += 1;

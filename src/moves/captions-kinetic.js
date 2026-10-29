@@ -230,6 +230,10 @@ export function buildKineticAss(cues, { settings, frame, keyTerms = null, accent
   const marginR = settings.production.safeArea.right;
   const issues = [];
   const fallbacks = [];
+  // 29 Oct 2026 fix: per-cue placements so render.js QC reads the rendered geometry.
+  // Kinetic events are per-word; we track the first word of each cue as the cue's box.
+  const placements = [];
+  const seenCues = new Set();
   // A creator-authored line break requests a readable block. Keep that layout (and its
   // word highlight) instead of flattening it into kinetic single-word events. The separate
   // style preserves its chosen font size alongside the larger automatic kinetic words.
@@ -237,6 +241,8 @@ export function buildKineticAss(cues, { settings, frame, keyTerms = null, accent
   const manual = explicitLines.length ? buildAss(explicitLines, { settings, frame, keyTerms, headerHeight }) : null;
   if (manual) issues.push(...manual.issues);
   if (manual) fallbacks.push(...manual.fallbacks.map(f => ({ ...f, index: cues.indexOf(explicitLines[f.index]) })));
+  // Include manual cues' placements (they come from buildAss which already collects them).
+  if (manual?.placements) placements.push(...manual.placements.map(p => ({ ...p, index: cues.indexOf(explicitLines[p.index]) })));
 
   // Resolve and guard accent colour
   const accentHex = accent != null ? lightenForContrast(accent) : resolveAccent(kin.accent ?? 'cardStyle', settings);
@@ -278,6 +284,8 @@ export function buildKineticAss(cues, { settings, frame, keyTerms = null, accent
     if (fittedSize < Math.min(48, fontSize)) issues.push({ text: w.text, reason: 'kinetic phrase width cannot fit the safe area at a readable size; use a shorter caption chunk' });
     const placement = captionPlacement(w, { settings, frame, fontSize: Math.max(1, fittedSize), scale: keyWord && !devaWord ? serifScale : 1, widthAtSize, headerHeight });
     if (placement.fallback) fallbacks.push({ index: w.cueIndex, mode: placement.fallback, headerHeight: placement.headerHeight, top: placement.bottom - placement.height, bottom: placement.bottom, fontSize: placement.fontSize });
+    // Record the first word's placement for each cue as the cue-level box for QC overlap check.
+    if (!seenCues.has(w.cueIndex)) { seenCues.add(w.cueIndex); placements.push({ index: w.cueIndex, bottom: placement.bottom, height: placement.height, faceTop: w.faceTop, faceBottom: w.faceBottom }); }
     const text = wordEventText(w.text, preview, {
       isKey: keyWord,
       isDeva: devaWord,
@@ -314,5 +322,5 @@ export function buildKineticAss(cues, { settings, frame, keyTerms = null, accent
     '',
   ].join('\n');
 
-  return { ass, issues, headerHeight, fallbacks };
+  return { ass, issues, headerHeight, fallbacks, placements };
 }

@@ -9,7 +9,7 @@ import { currentVersion, getItem } from '../content/store.js';
 import { transition } from '../content/states.js';
 import { renderFingerprintInput } from '../content/package-schema.js';
 import { coverFaceSvg, coverSplitSvg, coverSvg, FACE_FULL_AT, faceFrame, facePlacement, floatingCardSvg, hookBoxSvg, layoutFrame, sceneSvg, splitFrame, svgToPng, svgToPngAsync, VIDEO_CANVAS } from './slides.js';
-import { buildAss, CAPTION_LAYOUT_VERSION, captionFontSize, captionKeyTerms, captionPlacement, chunkNarration, cueFitter, expandWords, lineFitter, mergeShortCues, sentenceCues, spokenSentenceCues, timeChunks, toSrt, toVtt, wordTimedCues } from './captions.js';
+import { buildAss, CAPTION_LAYOUT_VERSION, captionKeyTerms, chunkNarration, cueFitter, expandWords, lineFitter, mergeShortCues, sentenceCues, spokenSentenceCues, timeChunks, toSrt, toVtt, wordTimedCues } from './captions.js';
 import { buildKineticAss, resolveAccent as resolveKineticAccent } from '../moves/captions-kinetic.js';
 import { composeFace, displaySize, encodeGapClip, encodePresenter, encodeStockClip, INTERMEDIATE_CRF, JUMP_ZOOM, labelTagPng, MIN_SHOT, presenterLook, presenterStill, splitLift, stackSplit, studioLift, aiFill } from './split.js';
 import { bounceForRender } from './bounce.js';
@@ -1659,30 +1659,25 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     const ctaUnheard = spoken ? unheardCta(pkg, spoken) : null;
     // moves hook: kinetic captions
     const capKt = settings.production.captions.keyTerms ? captionKeyTerms(pkg) : null;
-    const { ass, issues: captionIssues, headerHeight: captionHeaderHeight, fallbacks: captionFallbacks } = c.style === 'kinetic' ? buildKineticAss(cues, { settings: capSettings, frame: capFrame, keyTerms: capKt, accent: resolveKineticAccent(c.kinetic?.accent ?? 'cardStyle', capSettings, pkg) }) : buildAss(cues, { settings: capSettings, frame: capFrame, keyTerms: capKt });
+    // Capture the full build result so the QC overlap check below can read the actual
+    // per-cue placements (including any promoted headerHeight) without re-calling captionPlacement.
+    const assResult = c.style === 'kinetic' ? buildKineticAss(cues, { settings: capSettings, frame: capFrame, keyTerms: capKt, accent: resolveKineticAccent(c.kinetic?.accent ?? 'cardStyle', capSettings, pkg) }) : buildAss(cues, { settings: capSettings, frame: capFrame, keyTerms: capKt });
+    const { ass, issues: captionIssues, headerHeight: captionHeaderHeight, fallbacks: captionFallbacks } = assResult;
     if (captionFallbacks.length) {
       const modes = [...new Set(captionFallbacks.map(f => f.mode))];
       captionClearance = { ...(captionClearance ?? { status: 'unknown' }), fallbacks: modes, headerHeight: captionHeaderHeight };
       log(`captions: ${modes.join(', ')} fallback${captionHeaderHeight ? ` (${captionHeaderHeight}px reserved header; whole picture preserved)` : ''}; review this placement on the exact render`, null, 'warn');
     }
-    // 29 Oct 2026: faceTrack QC – verify each cue's actual placement doesn't overlap the
-    // face/lips band it was given. A true overlap means the safe area is too tight or the face
-    // moved further than the per-cue extent predicted; stored in captionClearance.overlapping
-    // so captionClearanceCheck can report it as a hard fail in the QC run.
+    // 29 Oct 2026: faceTrack QC – read the rendered placement boxes from assResult.placements so
+    // the headerHeight that was actually used is exactly what the QC checks. Re-calling
+    // captionPlacement without the promoted headerHeight could check a different band and give
+    // a false fail (header clear of face) or a false pass (header crossing the face band).
     if (settings.production.captions.faceTrack && shape?.samples) {
-      const capFontSizePx = captionFontSize(capSettings);
-      const overlapping = [];
-      for (const cue of cues) {
-        if (!Number.isFinite(cue.faceTop) || !Number.isFinite(cue.faceBottom)) continue;
-        try {
-          const lineCount = Math.max(1, (cue.text?.match(/\n/g)?.length ?? 0) + 1);
-          const p = captionPlacement(cue, { settings: capSettings, frame: capFrame, fontSize: capFontSizePx, lineCount });
-          const captionTop = p.bottom - p.height;
-          if (captionTop < cue.faceBottom && p.bottom > cue.faceTop) {
-            overlapping.push({ start: cue.start, end: cue.end, captionTop, captionBottom: p.bottom, faceTop: cue.faceTop, faceBottom: cue.faceBottom });
-          }
-        } catch { /* placement outside frame or bad coordinates – skip this cue */ }
-      }
+      const overlapping = (assResult.placements ?? []).filter((p) => {
+        if (!Number.isFinite(p.faceTop) || !Number.isFinite(p.faceBottom)) return false;
+        const captionTop = p.bottom - p.height;
+        return captionTop < p.faceBottom && p.bottom > p.faceTop;
+      });
       if (overlapping.length) {
         captionClearance = { ...(captionClearance ?? { status: 'measured' }), overlapping };
         log(`captions: ${overlapping.length} cue(s) overlap the face band after per-cue placement; QC will require review`, null, 'warn');
