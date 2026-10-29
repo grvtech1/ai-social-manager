@@ -78,7 +78,7 @@ test('Editor card: step links, draft chip, approved warning, published lock, ?st
   await evalJs(`window.card('rendered')`);
   const links=await evalJs(`[...document.querySelectorAll('.editor-entry a.ee-step')].map(a=>a.getAttribute('href'))`);
   const id=encodeURIComponent(item.id);
-  assert.deepEqual(links,['cut','captions','hook','sounds','cover','export'].map(s=>`#/editor/${id}?step=${s}`));
+  assert.deepEqual(links,['cut','captions','hook','sounds','cover','export','effects'].map(s=>`#/editor/${id}?step=${s}`));
   assert.equal(await evalJs(`document.querySelector('.ee-open').getAttribute('href')`),`#/editor/${id}`);
   assert.equal(await evalJs(`document.querySelector('[data-ee-draft]').textContent`),'','no draft change yet, so no chip');
 
@@ -95,13 +95,13 @@ test('Editor card: step links, draft chip, approved warning, published lock, ?st
 
   // 3. approved: still editable, with the approval warning
   await evalJs(`window.card('approved')`);
-  assert.equal(await evalJs(`document.querySelectorAll('.editor-entry a.ee-step').length`),6);
+  assert.equal(await evalJs(`document.querySelectorAll('.editor-entry a.ee-step').length`),7);
   assert.match(await evalJs(`document.querySelector('.ee-guard').textContent`),/approval hat jayega/);
 
   // 4. published: the card says why, and nothing links into the editor
   await evalJs(`window.card('published')`);
   assert.equal(await evalJs(`document.querySelectorAll('.editor-entry a').length`),0);
-  assert.equal(await evalJs(`document.querySelectorAll('.editor-entry [aria-disabled="true"]').length`),6);
+  assert.equal(await evalJs(`document.querySelectorAll('.editor-entry [aria-disabled="true"]').length`),7);
   assert.match(await evalJs(`document.querySelector('.editor-entry .help').textContent`),/publish ho chuki/);
 
   // 5. the chip's ?step= opens that step in the real editor route

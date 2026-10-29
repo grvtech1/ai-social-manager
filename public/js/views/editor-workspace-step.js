@@ -1,6 +1,7 @@
 // The six steps of the full-screen editor (#/editor/<id>). Each step reuses the panel the video page already had —
 // Edit room, hooks, covers, formats — so there is one way to do each job. Captions and Sounds are small panels that
 // send the Edit room's own commands to the same draft: nothing renders until Apply.
+// Slice 8 (M2): a 7th step "Effects" (Hinglish: "Effects") manages move_timelines and shows the live preview overlay.
 import { api, html, raw, mount, remount, toast, state } from '../lib.js';
 import { timelineOf } from '../editor-model.js';
 import { timelineTracks, wireTimelineTracks } from './studio-editroom-tracks.js';
@@ -18,6 +19,7 @@ export const STEPS = [
   { key: 'sounds', label: 'Sounds', hint: 'Music and effects' },
   { key: 'cover', label: 'Cover', hint: 'Thumbnail' },
   { key: 'export', label: 'Export', hint: 'Formats and files' },
+  { key: 'effects', label: 'Effects', hint: 'Move overlays' },
 ];
 
 // Caption layout = style (+ kinetic variant); highlight = how the spoken word stands out (src/media/captions.js).
@@ -440,6 +442,232 @@ async function coverStep(el, { d, jobs, refresh, current }) {
   return (await mountCovers(el.querySelector('.ew-cover'), d, jobs, refresh, current)) ?? (() => {});
 }
 
+// ── Slice 8: Effects step ────────────────────────────────────────────────────
+// Hinglish labels: "AI se sujhao" = Suggest via AI, "Approve" = Approve.
+// Moves are stored in move_timelines (separate from the package draft), so this step does NOT go
+// through the editor command / undo-redo layer.  The "dirty" indicator in the step header tracks
+// whether local edits differ from the last persisted timeline row.
+
+/** Build a params form from a move's defaults schema. */
+function paramsForm(moveId, defaults, current) {
+  if (!defaults || typeof defaults !== 'object') return '';
+  return Object.entries(defaults).map(([key, def]) => {
+    const val = current?.[key] ?? def.default;
+    if (def.type === 'select') {
+      const opts = (def.options ?? []).map((o) => html`<option value="${o}" ${val === o ? 'selected' : ''}>${o}</option>`);
+      return html`<label class="ew-move-param">${def.label ?? key}<select data-param-key="${key}" data-param-move="${moveId}">${opts}</select></label>`;
+    }
+    if (def.type === 'number') {
+      return html`<label class="ew-move-param">${def.label ?? key}<input type="number" min="${def.min ?? ''}" max="${def.max ?? ''}" value="${val}" data-param-key="${key}" data-param-move="${moveId}"></label>`;
+    }
+    return html`<label class="ew-move-param">${def.label ?? key}<input type="text" value="${val}" data-param-key="${key}" data-param-move="${moveId}"></label>`;
+  }).join('');
+}
+
+/** Render the list of moves with keep/drop toggle, anchor nudge, params form, and action buttons. */
+function movesListMarkup(moves, moduleCache) {
+  if (!moves.length) {
+    return html`<p class="help ew-effects-empty">Abhi koi move nahi hai. "AI se sujhao" dabao ya khud add karo.</p>`;
+  }
+  return moves.map((m, i) => {
+    const mod = moduleCache?.[m.move];
+    const kept = m.status !== 'drop';
+    return html`<div class="ew-move-row ${kept ? 'keep' : 'drop'}" data-move-uid="${m.uid}">
+      <div class="ew-move-header">
+        <span class="ew-move-name">${m.move}</span>
+        <span class="ew-move-phrase">"${m.anchor?.phrase ?? ''}"</span>
+        <span class="ew-move-word">word ${m.anchor?.wordIdx ?? 0}</span>
+        <button class="btn small" type="button" data-nudge="-1" data-uid="${m.uid}" title="Pichla word">←</button>
+        <button class="btn small" type="button" data-nudge="1" data-uid="${m.uid}" title="Agla word">→</button>
+        <button class="btn small ${kept ? 'primary' : ''}" type="button" data-toggle-keep data-uid="${m.uid}">${kept ? 'Rakho ✓' : 'Hata do'}</button>
+      </div>
+      ${mod?.defaults ? html`<div class="ew-move-params">${raw(paramsForm(m.uid, mod.defaults, m.params))}</div>` : ''}
+    </div>`;
+  }).join('');
+}
+
+async function effectsStep(el, ctx) {
+  const id = ctx.d.item.id;
+  const ep = (action) => `/api/content/${encodeURIComponent(id)}/moves${action ? `/${action}` : ''}`;
+
+  let timeline = null;
+  let localMoves = [];
+  let busy = false;
+  let errorMsg = '';
+  let moduleCache = {};   // move.id → move module (for param defaults)
+  let previewCleanup = null;
+  let alive = true;
+  ctx.current?.() === undefined || (alive = true);
+
+  const isAlive = () => {
+    try { return ctx.current ? ctx.current() : true; } catch { return false; }
+  };
+
+  async function loadTimeline() {
+    timeline = await api('GET', ep(''));
+    localMoves = JSON.parse(JSON.stringify(timeline.moves ?? []));
+    // Pre-load modules for param forms — fire and forget, form shows even without defaults.
+    for (const m of localMoves) {
+      if (!moduleCache[m.move]) {
+        try {
+          const mod = await import(`/moves/lib/${m.move}.js`);
+          moduleCache[m.move] = mod.move;
+        } catch { /* module not installed yet (Slice 7 pending) */ }
+      }
+    }
+  }
+
+  async function paint() {
+    if (!isAlive()) return;
+    const dirty = JSON.stringify(localMoves) !== JSON.stringify(timeline?.moves ?? []);
+    remount(el, html`<div class="ew-step-card ew-effects">
+      <h2>Effects<span class="ew-effects-dirty" ${dirty ? '' : 'hidden'}> · unsaved changes</span></h2>
+      <p class="help">Har move ek word se anchor hota hai. "Keep" = render mein aayega, "Drop" = chhod do.</p>
+      ${errorMsg ? html`<div class="alert danger" role="alert">${errorMsg}</div>` : ''}
+      <div class="ew-moves-list" ${busy ? 'aria-busy="true"' : ''}>
+        ${raw(movesListMarkup(localMoves, moduleCache))}
+      </div>
+      <div class="ew-effects-actions">
+        <button class="btn" type="button" data-effects-suggest ${busy ? 'disabled' : ''}>AI se sujhao</button>
+        <button class="btn primary" type="button" data-effects-save ${busy || !dirty ? 'disabled' : ''}>Bachao</button>
+        <button class="btn" type="button" data-effects-approve ${busy ? 'disabled' : ''}>Approve</button>
+        <span class="ew-effects-status small muted">${timeline?.status === 'approved' ? 'Approved ✓' : timeline?.moves?.length ? 'Draft' : ''}</span>
+      </div>
+    </div>`);
+    wireEffects(el);
+    // Mount or refresh the preview overlay on the editor's video element.
+    const video = el.closest('.ew')?.querySelector('.ew-preview video');
+    if (video && !previewCleanup) {
+      try {
+        const { mountPreviewOverlay } = await import('/js/moves/preview.js');
+        previewCleanup = mountPreviewOverlay(video, () => localMoves);
+      } catch { /* preview module not yet loaded */ }
+    } else if (previewCleanup) {
+      // Signal the overlay to refresh its move list within < 100 ms.
+      previewCleanup?.refresh?.();
+    }
+  }
+
+  function wireEffects(root) {
+    // Keep/drop toggle.
+    root.querySelectorAll('[data-toggle-keep]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const uid = btn.dataset.uid;
+        localMoves = localMoves.map((m) => m.uid === uid ? { ...m, status: m.status === 'drop' ? 'keep' : 'drop' } : m);
+        paint();
+      });
+    });
+
+    // Nudge word index (prev/next).
+    root.querySelectorAll('[data-nudge]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const uid = btn.dataset.uid;
+        const delta = Number(btn.dataset.nudge);
+        localMoves = localMoves.map((m) => {
+          if (m.uid !== uid) return m;
+          const next = Math.max(0, (m.anchor?.wordIdx ?? 0) + delta);
+          return { ...m, anchor: { ...m.anchor, wordIdx: next } };
+        });
+        paint();
+      });
+    });
+
+    // Param change (number / text / select): update localMoves, refresh the dirty indicator,
+    // and signal the preview overlay — all within < 100 ms.
+    root.querySelectorAll('[data-param-key]').forEach((inp) => {
+      inp.addEventListener('input', () => {
+        const uid = inp.dataset.paramMove;
+        const key = inp.dataset.paramKey;
+        const rawVal = inp.type === 'number' ? Number(inp.value) : inp.value;
+        localMoves = localMoves.map((m) => {
+          if (m.uid !== uid) return m;
+          return { ...m, params: { ...m.params, [key]: rawVal } };
+        });
+        // Re-render to show the dirty indicator and the updated params.
+        paint();
+        // Also signal the preview overlay to redraw immediately.
+        previewCleanup?.refresh?.();
+      });
+    });
+
+    // Save.
+    root.querySelector('[data-effects-save]')?.addEventListener('click', async () => {
+      if (busy) return;
+      busy = true;
+      errorMsg = '';
+      paint();
+      try {
+        const result = await api('POST', ep('save'), { versionId: ctx.d.version?.id, moves: localMoves });
+        timeline = result;
+        localMoves = JSON.parse(JSON.stringify(result.moves ?? []));
+        toast('Effects saved to draft. Apply karo render ke liye.');
+      } catch (err) {
+        errorMsg = err.message;
+      } finally {
+        busy = false;
+        if (isAlive()) paint();
+      }
+    });
+
+    // Suggest.
+    root.querySelector('[data-effects-suggest]')?.addEventListener('click', async () => {
+      if (busy) return;
+      busy = true;
+      errorMsg = '';
+      paint();
+      try {
+        const result = await api('POST', ep('suggest'), { versionId: ctx.d.version?.id });
+        if (result.suggestions?.length) {
+          localMoves = result.suggestions;
+          toast('Suggestions aa gayi. Check karo aur "Bachao" dabao.');
+        } else {
+          toast('Koi suggestion nahi mila is script ke liye.');
+        }
+      } catch (err) {
+        // 501 = director not installed yet; show a friendly note, not an error.
+        if (err.status === 501) {
+          errorMsg = 'Director module abhi install nahi hua (Slice 7 baad mein aayega).';
+        } else {
+          errorMsg = err.message;
+        }
+      } finally {
+        busy = false;
+        if (isAlive()) paint();
+      }
+    });
+
+    // Approve.
+    root.querySelector('[data-effects-approve]')?.addEventListener('click', async () => {
+      if (busy) return;
+      busy = true;
+      errorMsg = '';
+      paint();
+      try {
+        const result = await api('POST', ep('approve'), { versionId: ctx.d.version?.id });
+        timeline = result;
+        toast('Effects approved. Apply ke baad render mein aayenge.');
+      } catch (err) {
+        errorMsg = err.message;
+      } finally {
+        busy = false;
+        if (isAlive()) paint();
+      }
+    });
+  }
+
+  try {
+    await loadTimeline();
+    await paint();
+  } catch (err) {
+    if (isAlive()) mount(el, html`<div class="alert danger">Effects load nahi hue: ${err.message}</div>`);
+  }
+
+  return () => {
+    alive = false;
+    previewCleanup?.();
+  };
+}
+
 /** Mount one step into `panel`; resolves to its cleanup function. */
 export async function mountStep(key, panel, ctx) {
   switch (key) {
@@ -449,6 +677,7 @@ export async function mountStep(key, panel, ctx) {
     case 'sounds': return soundsStep(panel, ctx);
     case 'cover': return coverStep(panel, ctx);
     case 'export': return exportStep(panel, ctx);
+    case 'effects': return effectsStep(panel, ctx);
     default: throw new Error(`Unknown editor step: ${key}`);
   }
 }
