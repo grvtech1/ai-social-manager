@@ -127,8 +127,15 @@ function buildWordChunks(wordTimes, duration) {
  * Generate the HyperFrames composition HTML.
  * When `wordTimes` is provided, generates kinetic word-level captions (said/next reveal).
  * Otherwise falls back to simple per-scene caption divs.
+ * When `cards` is provided, adds card host elements and a module driver for scene cards.
+ *
+ * @param {object} opts
+ * @param {Array<{sceneId,moveId,params,start,end}>|null} [opts.cards]
+ *   Resolved card data (start/end already pulled from scenes by the caller).
+ *   Each entry: { sceneId, moveId, params, start, end }.
+ *   When non-null and non-empty, generates card hosts + `<script type="module">` driver.
  */
-function generateHtml({ museRig, rigJs, duration, fps, poses, mouthIndices, blinks, scenes, wordTimes }) {
+function generateHtml({ museRig, rigJs, duration, fps, poses, mouthIndices, blinks, scenes, wordTimes, cards }) {
   const DURATION = Number(duration.toFixed(2));
   const data = JSON.stringify({ fps, poses, mouth: mouthIndices, blinks, rig: museRig, base: 'assets/muse/' });
 
@@ -197,6 +204,74 @@ function generateHtml({ museRig, rigJs, duration, fps, poses, mouthIndices, blin
   }`;
   }
 
+  // ── Scene cards block (P4 scene cards) ───────────────────────────────────
+  // When cards are present, inject host elements + a module driver that calls
+  // move.frame(t, d, params, style) and swaps the SVG into each host on every frame.
+  // Uses window._updateCards so a non-module main script can hook into it safely.
+  const hasCards = Array.isArray(cards) && cards.length > 0;
+
+  let cardCss = '';
+  let cardHostsHtml = '';
+  let updateCardsDecl = '';
+  let updateCardsCall = '';
+  let cardDriverScript = '';
+
+  if (hasCards) {
+    cardCss = `.card-host { position:absolute; left:90px; top:520px; width:900px; pointer-events:none; }`;
+
+    cardHostsHtml = cards.map((c) =>
+      `<div id="card_${c.sceneId}" class="card-host" style="display:none;"></div>`,
+    ).join('\n');
+
+    // var in a non-module script creates window._updateCards (accessible from module scripts)
+    updateCardsDecl = '\n  var _updateCards = null;';
+    updateCardsCall = ' if (window._updateCards) window._updateCards(t);';
+
+    // Build the ES module driver:
+    //   - one import per unique move ID (file is at assets/moves/<moveId>.js)
+    //   - CARDS_DATA JSON embeds sceneId, moveId, params, start, end (no local paths)
+    //   - assigns window._updateCards so the non-module onUpdate can call it
+    const uniqueMoveIds = [...new Set(cards.map((c) => c.moveId))];
+    const importLines = uniqueMoveIds.map((id) => {
+      const varName = `move_${id.replace(/[^A-Za-z0-9]/g, '_')}`;
+      return `import { move as ${varName} } from './assets/moves/${id}.js';`;
+    }).join('\n');
+
+    const cardMovesEntries = uniqueMoveIds.map((id) => {
+      const varName = `move_${id.replace(/[^A-Za-z0-9]/g, '_')}`;
+      return `"${id}":${varName}`;
+    }).join(',');
+
+    const cardsJson = JSON.stringify(cards.map((c) => ({
+      sceneId: c.sceneId,
+      moveId: c.moveId,
+      params: c.params,
+      start: c.start,
+      end: c.end,
+    })));
+
+    cardDriverScript = `
+<script type="module">
+${importLines}
+var CARD_MOVES = {${cardMovesEntries}};
+var CARDS_DATA = ${cardsJson};
+var _cardEls = {};
+CARDS_DATA.forEach(function(c) { _cardEls[c.sceneId] = document.getElementById('card_' + c.sceneId); });
+var CARD_STYLE = {"primary":"#1C36D6","ink":"#161616","paper":"#F2EFE8"};
+window._updateCards = function(t) {
+  CARDS_DATA.forEach(function(c) {
+    var el = _cardEls[c.sceneId];
+    if (!el) return;
+    var on = t >= c.start && t < c.end;
+    el.style.display = on ? 'block' : 'none';
+    if (!on) return;
+    var m = CARD_MOVES[c.moveId];
+    if (m) el.innerHTML = m.frame(t - c.start, c.end - c.start, c.params, CARD_STYLE);
+  });
+};
+</script>`;
+  }
+
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -211,7 +286,7 @@ function generateHtml({ museRig, rigJs, duration, fps, poses, mouthIndices, blin
   html, body { width:1080px; height:1920px; overflow:hidden; background:var(--paper); }
   #root { position:relative; width:1080px; height:1920px; background:var(--paper); font-family:"Inter"; color:var(--ink); overflow:hidden; }
   #caps { position:absolute; left:90px; top:276px; width:900px; height:190px; }
-  ${captionCss}
+  ${captionCss}${cardCss ? `\n  ${cardCss}` : ''}
   #muse { position:absolute; left:${left}px; top:${top}px; }
   .ailabel { position:absolute; left:90px; top:174px; padding:7px 18px; border-radius:999px; background:var(--ink); color:#fff; font-family:"JetBrains Mono"; font-size:24px; letter-spacing:0.08em; }
 </style>
@@ -221,20 +296,20 @@ function generateHtml({ museRig, rigJs, duration, fps, poses, mouthIndices, blin
 <!-- AI label (AI voice / AI character are labelled): first 4.6 s and the last 3 s -->
 <div id="ai-open" class="ailabel clip" data-start="0" data-duration="4.6" data-track-index="10">AI VOICE · AI ANIMATION</div>
 <div id="ai-close" class="ailabel clip" data-start="${Math.max(0, DURATION - 3).toFixed(2)}" data-duration="3" data-track-index="10">AI VOICE · AI ANIMATION</div>
-${capsBodyHtml}
+${capsBodyHtml}${cardHostsHtml ? `\n${cardHostsHtml}` : ''}
 <div id="presenter-host" class="clip" data-start="0" data-duration="${DURATION}" data-track-index="5"><div id="muse"></div></div>
 <audio id="vo" class="clip" src="assets/vo.wav" data-start="0" data-duration="${DURATION}" data-track-index="20"></audio>
 </div>
-<script>
+<script>${updateCardsDecl}
   const DATA = ${data};
   MuseRig.mount(document.getElementById('muse'), DATA);
   const tl = gsap.timeline({ paused: true });${captionsInitJs}
   const clock = { v: 0 };
-  tl.to(clock, { v: 1, duration: ${DURATION}, ease: 'none', onUpdate: function() { var t = tl.time(); MuseRig.render(t); captions(t); } }, 0);
+  tl.to(clock, { v: 1, duration: ${DURATION}, ease: 'none', onUpdate: function() { var t = tl.time(); MuseRig.render(t); captions(t);${updateCardsCall} } }, 0);
   window.__timelines['main'] = tl;
   tl.seek(0);
   MuseRig.render(0); captions(0);
-</script>
+</script>${cardDriverScript}
 </body>
 </html>
 `;
@@ -265,6 +340,10 @@ ${capsBodyHtml}
  *   Word-level pose changes: [{ sceneId, word, pose }].
  *   The presenter switches to `pose` when `word` is spoken in `sceneId`.
  *   Requires `wordTimes` to be provided (triggers are silently skipped without it).
+ * @param {Array|null} [opts.cards]
+ *   Scene card assignments: [{ sceneId, moveId, params, libFile }].
+ *   `libFile` is an absolute path to the move's ES module (copied to assets/moves/<moveId>.js).
+ *   When null or empty, no cards are generated (backward-compatible).
  * @returns {Promise<{ projectDir: string, voiceFile: string|null, specFile: string }>}
  */
 export async function buildAnimatedProject({
@@ -279,6 +358,7 @@ export async function buildAnimatedProject({
   outDir,
   wordTimes = null,
   poseTriggers = null,
+  cards = null,
 }) {
   // Validate contentId at entry — must be URL-safe and bounded
   if (!/^[A-Za-z0-9_-]{1,80}$/.test(String(contentId ?? ''))) {
@@ -365,6 +445,25 @@ export async function buildAnimatedProject({
     fs.copyFileSync(voiceFile, copiedWavPath);
   }
 
+  // Copy move lib files and build resolved card data for HTML generation
+  const resolvedCards = (Array.isArray(cards) && cards.length > 0) ? cards.map((card) => {
+    // Copy the move ES module into assets/moves/<moveId>.js
+    if (card.libFile && fs.existsSync(card.libFile)) {
+      const movesDir = path.join(projectDir, 'assets', 'moves');
+      fs.mkdirSync(movesDir, { recursive: true });
+      fs.copyFileSync(card.libFile, path.join(movesDir, `${card.moveId}.js`));
+    }
+    // Resolve start/end from the matching scene (fall back to 0/duration)
+    const sc = scenes.find((s) => s.id === card.sceneId);
+    return {
+      sceneId: card.sceneId,
+      moveId: card.moveId,
+      params: card.params,
+      start: Number((sc?.start ?? 0).toFixed(3)),
+      end: Number((sc?.end ?? duration).toFixed(3)),
+    };
+  }) : null;
+
   // Write HTML
   const html = generateHtml({
     museRig,
@@ -376,6 +475,7 @@ export async function buildAnimatedProject({
     blinks,
     scenes,
     wordTimes,
+    cards: resolvedCards,
   });
   fs.writeFileSync(path.join(projectDir, 'index.html'), html);
 
