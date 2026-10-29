@@ -299,6 +299,44 @@ test('fb-version/ok route: POST is phone-blocked', () => {
   );
 });
 
+// ── markFbVersionOk: QC re-enqueue ───────────────────────────────────────────
+
+function setupForOk(db) {
+  const { contentId, versionId } = insertContent(db);
+  const renderDir = path.join(paths.data, `render-${newId('d')}`);
+  fs.mkdirSync(renderDir, { recursive: true });
+  fs.writeFileSync(path.join(renderDir, FB_FILE), 'fake fb cut');
+  const timings = { ...SCENE_TIMINGS, fbVersion: { file: FB_FILE, seconds: 60, needsReview: true, manual: true, reviewedAt: null } };
+  const { renderId } = insertSucceededRender(db, { contentId, versionId, dir: renderDir, timingsJson: JSON.stringify(timings) });
+  db.run('UPDATE content_items SET current_version_id = ? WHERE id = ?', versionId, contentId);
+  return { contentId, versionId, renderId };
+}
+
+test('markFbVersionOk: enqueues content.qc with idempotency key qc:fb:<renderId>:reviewed', () => {
+  const db = freshDb();
+  const { contentId, renderId } = setupForOk(db);
+
+  markFbVersionOk(db, contentId);
+
+  const jobs = db.all("SELECT type, payload_json, idempotency_key, max_attempts FROM jobs WHERE type = 'content.qc'");
+  assert.equal(jobs.length, 1);
+  assert.equal(JSON.parse(jobs[0].payload_json).contentId, contentId);
+  assert.equal(jobs[0].idempotency_key, `qc:fb:${renderId}:reviewed`);
+  assert.equal(jobs[0].max_attempts, 2);
+});
+
+test('markFbVersionOk: QC enqueue is idempotent on double call', () => {
+  const db = freshDb();
+  const { contentId } = setupForOk(db);
+
+  markFbVersionOk(db, contentId);
+  // Second call should 409 (already reviewed) but the key must still exist once only.
+  try { markFbVersionOk(db, contentId); } catch { /* expected 409 */ }
+
+  const jobs = db.all("SELECT id FROM jobs WHERE type = 'content.qc' AND idempotency_key LIKE 'qc:fb:%:reviewed'");
+  assert.equal(jobs.length, 1, 'idempotency key must prevent a second QC job');
+});
+
 // ── QC: facebookVersionCheck passes once reviewedAt is set ───────────────────
 
 test('facebookVersionCheck: warns when needsReview=true and reviewedAt=null', () => {

@@ -96,6 +96,13 @@ export function markFbVersionOk(db, contentId) {
     render.id,
   );
   db.audit('owner', 'content.fb_version_ok', contentId, { renderId: render.id });
+  // Re-run QC so the stored report flips from warn (needsReview unreviewed) to pass.
+  enqueue(db, {
+    type: 'content.qc',
+    payload: { contentId },
+    idempotencyKey: `qc:fb:${render.id}:reviewed`,
+    maxAttempts: 2,
+  });
   return { ok: true, renderId: render.id, reviewedAt: updated.reviewedAt };
 }
 

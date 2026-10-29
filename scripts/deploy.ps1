@@ -43,6 +43,13 @@ if ($dirty) {
   exit 1
 }
 
+# Validate branch name format before touching git at all.
+git check-ref-format --branch $Branch 2>&1 | Out-Null
+if ($LASTEXITCODE -ne 0) {
+  Write-Error "Invalid branch name: '$Branch'. Provide a valid git ref name."
+  exit 1
+}
+
 # Branch must exist (either local or as a remote-tracking ref).
 git rev-parse --verify "refs/heads/$Branch" 2>&1 | Out-Null
 $branchExists = ($LASTEXITCODE -eq 0)
@@ -65,7 +72,7 @@ if ($LASTEXITCODE -ne 0) {
 # Show what will go in.
 Write-Host ""
 Write-Host "=== Commits that will be merged into main ==="
-git log --oneline "main..$Branch"
+git log --oneline "main..$Branch" --
 if ($LASTEXITCODE -ne 0) {
   Write-Error "git log failed."
   exit 1
@@ -104,7 +111,7 @@ if (-not (Test-Path $snapshotScript)) {
   if ($LASTEXITCODE -ne 0) {
     Write-Warning "Snapshot failed (exit $LASTEXITCODE): $snapshotOut"
     Write-Host "Restarting the app (snapshot failed -- merge aborted)..."
-    Start-ScheduledTask 'AI Social Manager'
+    try { Start-ScheduledTask 'AI Social Manager' } catch { Write-Warning "Start-ScheduledTask failed: $_" }
     Write-Error "Deploy aborted: DB snapshot failed. The app has been restarted."
     exit 1
   }
@@ -125,7 +132,7 @@ Write-Host "Merging $Branch into main (fast-forward only)..."
 git merge --ff-only $Branch 2>&1
 if ($LASTEXITCODE -ne 0) {
   Write-Host "Restarting the app (merge failed)..."
-  Start-ScheduledTask 'AI Social Manager'
+  try { Start-ScheduledTask 'AI Social Manager' } catch { Write-Warning "Start-ScheduledTask failed: $_" }
   Write-Error "Deploy aborted: git merge --ff-only $Branch failed. The app has been restarted."
   exit 1
 }
