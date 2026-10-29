@@ -35,6 +35,8 @@ export const editorCommandSchema = z.discriminatedUnion('type', [
   meaningful(settings.sfx.unwrap().extend({ type: z.literal('sfx.set') }).strict()),
   z.object({ type: z.literal('preset.apply'), editSettings: packageSchema.shape.editSettings.unwrap(), cardStyle: z.enum(['auto', 'blue', 'pink', 'neo']).optional() }).strict(),
   z.object({ type: z.literal('asset.relink'), assetId: sid, replacementAssetId: sid }).strict(),
+  // [slice2-word-trim] M2 Slice 2 — trim a scene at a word boundary (additive; no migration).
+  z.object({ type: z.literal('trim.atWord'), sceneIndex: z.number().int().min(0).max(200), wordIndex: z.number().int().min(0).max(12000), side: z.enum(['start', 'end']) }).strict(),
 ]);
 
 export const sameProject = (a, b) => canonicalJson(a) === canonicalJson(b);
@@ -253,6 +255,32 @@ export function applyEditorCommand(project, input, context = {}) {
       };
       replace(pkg);
       if (!replaced) throw invalid('This project does not use that missing asset');
+      break;
+    }
+    // [slice2-word-trim] M2 Slice 2 — word-boundary trim using the existing takeExcludes mechanism.
+    case 'trim.atWord': {
+      const p = plan(pkg);
+      if (p.engine !== 'lines') throw invalid('Plan the takes line by line before trimming at a word boundary');
+      const scene = pkg.scenes[command.sceneIndex];
+      if (!scene) throw notFound('Scene');
+      const pt = p.points.find(x => x.sceneId === scene.id);
+      if (!pt) throw notFound('Take point for this scene');
+      const { trimTakeId, trimWords, trimPointStart, trimPointEnd } = context;
+      if (!trimTakeId || !Array.isArray(trimWords)) throw invalid('Load the scene\'s take words before trimming at a word boundary');
+      const word = trimWords[command.wordIndex];
+      if (!word) throw invalid('Choose a word within this scene\'s transcript');
+      const from = command.side === 'end' ? word.end : trimPointStart;
+      const to   = command.side === 'end' ? trimPointEnd : word.start;
+      if (!(to > from)) throw invalid('The trim range is empty; choose a different word or side');
+      const prior  = p.takeExcludes?.find(x => x.takeId === trimTakeId)?.ranges ?? [];
+      const sorted = [...prior, { from, to }].map(r => ({ ...r })).sort((a, b) => a.from - b.from);
+      const merged = [];
+      for (const r of sorted) {
+        const last = merged.at(-1);
+        if (last && r.from <= last.to) last.to = Math.max(last.to, r.to);
+        else merged.push({ ...r });
+      }
+      p.takeExcludes = [...(p.takeExcludes ?? []).filter(x => x.takeId !== trimTakeId), { takeId: trimTakeId, ranges: merged }];
       break;
     }
   }
