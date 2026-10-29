@@ -88,7 +88,9 @@ export async function openEditor(d, refresh) {
       ${field({ label: 'Change note', name: 'note', value: 'Edited in the studio' })}
       <button class="btn primary" type="submit">Save new version</button>
     </form>`;
+  let pollTimer = null; // timer ID for the studio-editor range-preview poll
   const close = modal('Edit script & metadata', body.toString(), {
+    onClose: () => { clearTimeout(pollTimer); pollTimer = null; },
     onMount: (root) => {
       // Screen panels for screen-recording assets shown in media scenes.
       const srIds = new Set(assets.filter((a) => a.kind === 'screen_recording').map((a) => a.id));
@@ -99,6 +101,7 @@ export async function openEditor(d, refresh) {
       const rangeBtn = root.querySelector('#range-preview-btn');
       if (rangeBtn) {
         rangeBtn.onclick = () => act(rangeBtn, async () => {
+          clearTimeout(pollTimer); pollTimer = null; // cancel any stale poll from a previous click
           const sceneFrom = Number(root.querySelector('#range-from').value);
           const sceneTo = Number(root.querySelector('#range-to').value);
           if (sceneTo < sceneFrom) throw new Error('To scene must be ≥ From scene');
@@ -107,17 +110,17 @@ export async function openEditor(d, refresh) {
           status.textContent = 'Queuing range preview…'; status.hidden = false; video.hidden = true;
           const r = await api('POST', `/api/content/${d.item.id}/editor/range-draft`, { versionId: d.version.id, sceneFrom, sceneTo });
           status.textContent = `Job queued (id: ${r.job?.id}). The render will appear here when ready.`;
-          // Poll once (preview jobs are fast on laptop; show result when done)
+          // Poll until the job reaches a terminal state; timer is cleared by onClose if the modal is dismissed
           const poll = async () => {
             try {
               const j = await api('GET', `/api/jobs/${r.job.id}`).catch(() => null);
               if (!j) { status.textContent = 'Range preview ready (reload the studio to see it).'; return; }
-              if (j.status === 'succeeded' && j.result?.url) { video.src = j.result.url; video.hidden = false; status.textContent = `draft-range-render ✓ scenes ${sceneFrom + 1}–${sceneTo + 1}`; }
-              else if (['failed', 'cancelled'].includes(j.status)) { status.textContent = `Range preview failed: ${j.error ?? 'unknown error'}`; }
-              else { setTimeout(poll, 2000); }
+              if (j.status === 'succeeded' && j.result?.url) { video.src = j.result.url; video.hidden = false; status.textContent = `draft-range-render ✓ scenes ${sceneFrom + 1}–${sceneTo + 1}`; /* terminal — no more setTimeout */ }
+              else if (['failed', 'cancelled'].includes(j.status)) { status.textContent = `Range preview failed: ${j.error ?? 'unknown error'}`; /* terminal — no more setTimeout */ }
+              else { pollTimer = setTimeout(poll, 2000); }
             } catch { status.textContent = 'Range preview ready (reload the studio to see it).'; }
           };
-          setTimeout(poll, 2000);
+          pollTimer = setTimeout(poll, 2000);
         });
       }
       const form = root.querySelector('#editor');

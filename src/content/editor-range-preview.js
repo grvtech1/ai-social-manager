@@ -125,6 +125,22 @@ function dropRangePreviews(db, contentId, exceptId) {
 }
 
 /**
+ * Drop only the transient (in-progress and failed) range preview rows at the start of a new
+ * render attempt.  The last-good `range_preview` row is intentionally preserved so the UI
+ * can continue serving it while the new render is in flight.
+ * Called at the START of renderEditorRangeDraft, before renderContent.
+ */
+export function dropInProgressRangePreviews(db, contentId) {
+  for (const status of ['range_previewing', 'range_preview_failed']) {
+    const rows = db.all(
+      'SELECT id, dir FROM renders WHERE content_id = ? AND status = ?',
+      contentId, status,
+    );
+    for (const r of rows) removeRow(db, contentId, r);
+  }
+}
+
+/**
  * Never speed up or pitch-shift.  Cloud ASR (deepgram) must never run for a range preview —
  * it would charge money for a throwaway render.  If a stored transcript exists on the asset
  * it takes precedence automatically in buildAudio; when it doesn't, use estimated_from_word_count
@@ -167,9 +183,12 @@ export async function renderEditorRangeDraft({ db, contentId, versionId, sceneFr
     contentId,
   );
 
-  // Drop stale (in-progress, failed) range previews before starting.
-  dropRangePreviews(db, contentId, null);
-  // Remember the previous good range preview so we can delete it once the new one succeeds.
+  // Drop only in-progress and failed range previews before starting.
+  // The last-good range_preview row is preserved here so the UI keeps serving it
+  // while the new render is in flight.  It is deleted only after renderContent succeeds.
+  dropInProgressRangePreviews(db, contentId);
+  // Capture the existing good preview now (before renderContent creates the new one)
+  // so we can delete it once the new one succeeds.
   const prevGood = db.all(
     "SELECT id, dir FROM renders WHERE content_id = ? AND status = 'range_preview'",
     contentId,
