@@ -20,7 +20,7 @@ import { FACEBOOK_PUBLISH_SCOPE } from '../publishing/facebook.js';
 import { SECRET_DEFS } from '../core/secrets.js';
 import { aiPrimaryPause, clearAiPrimaryPause, describeProvider, forgetLegFailures } from '../ai/llm.js';
 import { clearModelCache, listModels } from '../ai/models.js';
-import { AppError, invalid } from '../core/errors.js';
+import { AppError, invalid, conflict } from '../core/errors.js';
 import { LAPTOP_ONLY_JOBS } from './phone.js';
 import { localDate, parseJson } from '../core/util.js';
 import { redact } from '../core/logger.js';
@@ -195,6 +195,15 @@ export function registerCore(router, ctx) {
     // verifies extensions, and throws invalid() (422) for any violation without echoing
     // full system paths in the error message.
     const safe = validateReelsPaths(projectDir, voiceFile, specFile, reelsProjectsRoot());
+    // F: Refuse duplicate — a reels.render job for the same resolved projectDir is already
+    // queued or running.  Check before enqueue (job start also checks as belt-and-suspenders).
+    const dupeJob = db.get(
+      "SELECT id FROM jobs WHERE type = 'reels.render' AND status IN ('queued', 'running') AND json_extract(payload_json, '$.projectDir') = ?",
+      safe.projectDir
+    );
+    if (dupeJob) {
+      throw conflict(`A reels.render job for this project is already queued or running (job ${dupeJob.id}) — cancel it first or wait for it to finish`);
+    }
     const job = enqueue(db, {
       type: 'reels.render',
       payload: {

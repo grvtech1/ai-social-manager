@@ -186,6 +186,8 @@ test('reelsRenderJob: happy path — fake renderer → render row filed, version
           renderer: fakeRenderer,
           log: () => {},
           signal: new AbortController().signal,
+          _validatePaths: (d, v, s) => ({ projectDir: d, voiceFile: v, specFile: s }),
+          _snapshotProject: (src) => src,
         })
       );
 
@@ -245,6 +247,8 @@ test('reelsRenderJob: abort signal aborts the renderer and the job rejects', asy
         renderer: hangingRenderer,
         log: () => {},
         signal: ctrl.signal,
+        _validatePaths: (d, v, s) => ({ projectDir: d, voiceFile: v, specFile: s }),
+        _snapshotProject: (src) => src,
       })
     );
     // Abort immediately after starting
@@ -278,6 +282,8 @@ test('reelsRenderJob: renderer package not cached → job rejects with clear mes
         specFile,
         renderer: missingPackageRenderer,
         log: () => {},
+        _validatePaths: (d, v, s) => ({ projectDir: d, voiceFile: v, specFile: s }),
+        _snapshotProject: (src) => src,
       })),
       /cache|not found|hyperframes/i,
     );
@@ -303,7 +309,11 @@ test('reelsRenderJob: filed item stays in rendered state — not published, no p
       fs.writeFileSync(specFile, JSON.stringify(spec));
 
       const result = await runInJob(() =>
-        reelsRenderJob({ db, settings, projectDir, voiceFile: voiceWav, specFile, renderer: fakeRenderer, log: () => {} })
+        reelsRenderJob({
+          db, settings, projectDir, voiceFile: voiceWav, specFile, renderer: fakeRenderer, log: () => {},
+          _validatePaths: (d, v, s) => ({ projectDir: d, voiceFile: v, specFile: s }),
+          _snapshotProject: (src) => src,
+        })
       );
 
       const item = db.get('SELECT state FROM content_items WHERE id = ?', result.contentId);
@@ -354,6 +364,8 @@ test('reelsRenderJob: EXDEV on renameSync → falls back to cpSync+rmSync and st
           renderer: fakeRenderer,
           log: () => {},
           _renameSync,
+          _validatePaths: (d, v, s) => ({ projectDir: d, voiceFile: v, specFile: s }),
+          _snapshotProject: (src) => src,
         })
       );
 
@@ -397,7 +409,11 @@ test('reelsRenderJob: filing a new version of an existing content item transitio
       fs.writeFileSync(specFile, JSON.stringify(spec));
 
       const result = await runInJob(() =>
-        reelsRenderJob({ db, settings, projectDir, voiceFile: voiceWav, specFile, renderer: fakeRenderer, log: () => {}, contentId: existing.id })
+        reelsRenderJob({
+          db, settings, projectDir, voiceFile: voiceWav, specFile, renderer: fakeRenderer, log: () => {}, contentId: existing.id,
+          _validatePaths: (d, v, s) => ({ projectDir: d, voiceFile: v, specFile: s }),
+          _snapshotProject: (src) => src,
+        })
       );
       assert.equal(result.contentId, existing.id, 'must file on the existing item');
       const item = db.get('SELECT state FROM content_items WHERE id = ?', existing.id);

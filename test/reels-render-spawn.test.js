@@ -219,8 +219,11 @@ test('L6: abort on win32 uses taskkill /T /F /PID (process tree kill)', async ()
     const stderr = new EventEmitter(); stderr.setEncoding = () => {};
     Object.assign(child, { stdout, stderr, pid: fakePid });
     child.kill = (sig) => { killArgs.push({ type: 'signal', sig }); };
-    // Record taskkill spawns
-    if (cmd === 'taskkill') { killArgs.push({ type: 'taskkill', args }); return child; }
+    // Record taskkill spawns (match on path ending with taskkill.exe or bare 'taskkill')
+    if (typeof cmd === 'string' && /taskkill/i.test(cmd)) {
+      killArgs.push({ type: 'taskkill', cmd, args });
+      return child;
+    }
     // Never resolves (hang until abort)
     return child;
   };
@@ -240,6 +243,81 @@ test('L6: abort on win32 uses taskkill /T /F /PID (process tree kill)', async ()
     assert.ok(taskkill.args.includes('/F'), 'taskkill must include /F (force)');
     assert.ok(taskkill.args.includes(String(fakePid)),
       `taskkill must include the child PID ${fakePid}`);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ─── G: absolute taskkill path ──────────────────────────────────────────────
+
+test('G: taskkill on win32 uses absolute path ending with taskkill.exe', async () => {
+  if (process.platform !== 'win32') return;
+  const { runHyperFrames } = await import('../src/jobs/reels-render.js');
+  let taskkillCmd = null;
+
+  const _spawn = (cmd, args, opts) => {
+    const child = new EventEmitter();
+    child.stdin = { on: () => {}, destroy: () => {} };
+    const stdout = new EventEmitter(); stdout.setEncoding = () => {};
+    const stderr = new EventEmitter(); stderr.setEncoding = () => {};
+    Object.assign(child, { stdout, stderr, pid: 99 });
+    child.kill = () => {};
+    if (typeof cmd === 'string' && /taskkill/i.test(cmd)) {
+      taskkillCmd = cmd;
+      return child;
+    }
+    // Never resolves (hang until abort)
+    return child;
+  };
+
+  const ctrl = new AbortController();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-hf-g-'));
+  try {
+    const jobPromise = runHyperFrames(dir, { _spawn, signal: ctrl.signal });
+    await new Promise(r => setImmediate(r));
+    ctrl.abort(Object.assign(new Error('cancelled'), { code: 'job_timeout' }));
+    await assert.rejects(() => jobPromise);
+    assert.ok(taskkillCmd !== null, 'taskkill must be called on win32 abort');
+    // G: must be an absolute path, not just 'taskkill'
+    assert.ok(path.isAbsolute(taskkillCmd),
+      `taskkill cmd must be an absolute path, got: ${taskkillCmd}`);
+    assert.ok(taskkillCmd.toLowerCase().endsWith('taskkill.exe'),
+      `taskkill path must end with taskkill.exe, got: ${taskkillCmd}`);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ─── E: stripAbsPaths with spaces in path ───────────────────────────────────
+
+test('E: stripAbsPaths strips paths with spaces — no path fragment leaks after the space', async () => {
+  const { runHyperFrames } = await import('../src/jobs/reels-render.js');
+
+  // A path where the directory segment after the space is 'mentor' and 'my-project'.
+  // The old regex stops at the space; those segments survive and leak path structure.
+  const pathWithSpace = 'C:\\Users\\Gaurav\\Documents\\Deops mentor\\my-project\\scene.json';
+  const _spawn = fakeSpawnFactory({
+    exitCode: 1,
+    stderr: `Error reading file ${pathWithSpace}: ENOENT`,
+  });
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-hf-e-'));
+  try {
+    await assert.rejects(
+      () => runHyperFrames(dir, { _spawn }),
+      (err) => {
+        assert.equal(err.code, 'hf_render_failed');
+        // After fix: whole path from drive letter to end-of-line or quote is replaced.
+        // None of these path segments must appear in the error message.
+        assert.ok(!err.message.includes('Deops mentor'),
+          `'Deops mentor' directory name must be stripped, got: ${err.message}`);
+        assert.ok(!err.message.includes('my-project'),
+          `'my-project' path segment must be stripped, got: ${err.message}`);
+        assert.ok(!err.message.includes('scene.json'),
+          `'scene.json' filename must be stripped, got: ${err.message}`);
+        return true;
+      }
+    );
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

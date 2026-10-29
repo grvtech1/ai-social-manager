@@ -72,6 +72,12 @@ async function minimalSpec(db, settings) {
   };
 }
 
+/** Passthrough validator — for tests that only care about non-path behaviour */
+const _PASSTHROUGH_VALIDATOR = (d, v, s) => ({ projectDir: d, voiceFile: v, specFile: s });
+
+/** Passthrough snapshot — no copy; use projectDir as-is */
+const _PASSTHROUGH_SNAP = (src) => src;
+
 async function runHappyPath(extraSpec = {}, jobOpts = {}) {
   const { reelsRenderJob } = await import('../src/jobs/reels-render.js');
   const db = freshDb();
@@ -90,6 +96,8 @@ async function runHappyPath(extraSpec = {}, jobOpts = {}) {
         projectDir, voiceFile: voiceWav, specFile,
         renderer: fakeRenderer,
         log: () => {},
+        _validatePaths: _PASSTHROUGH_VALIDATOR,
+        _snapshotProject: _PASSTHROUGH_SNAP,
         ...jobOpts,
       })
     );
@@ -160,7 +168,11 @@ test('H1: captions.srt placed in projectDir is auto-detected and filed',
       const specFile = path.join(dir, 'spec.json');
       fs.writeFileSync(specFile, JSON.stringify(spec));
       const result = await runInJob(() =>
-        reelsRenderJob({ db, settings, projectDir, voiceFile: voiceWav, specFile, renderer: fakeRenderer, log: () => {} })
+        reelsRenderJob({
+          db, settings, projectDir, voiceFile: voiceWav, specFile, renderer: fakeRenderer, log: () => {},
+          _validatePaths: _PASSTHROUGH_VALIDATOR,
+          _snapshotProject: _PASSTHROUGH_SNAP,
+        })
       );
       const render = db.get('SELECT srt_path FROM renders WHERE id = ?', result.renderId);
       assert.ok(render.srt_path?.endsWith('captions.srt'),
@@ -198,6 +210,8 @@ test('M1: spec.contentId is ignored — contentId comes only from job payload, n
           db, settings, projectDir, voiceFile: voiceWav, specFile,
           renderer: fakeRenderer,
           // Do NOT pass contentId in opts — job must create a new item (not use spec.contentId)
+          _validatePaths: _PASSTHROUGH_VALIDATOR,
+          _snapshotProject: _PASSTHROUGH_SNAP,
         })
       );
       // The result must be on a NEW item, not the decoy
@@ -233,6 +247,8 @@ test('M1: approved content item targeted via contentId payload → 409 conflict'
             db, settings, projectDir, voiceFile: path.join(projectDir, 'assets', 'vo.wav'), specFile,
             renderer: fakeRenderer,
             contentId: item.id,  // passed via payload
+            _validatePaths: _PASSTHROUGH_VALIDATOR,
+            _snapshotProject: _PASSTHROUGH_SNAP,
           })
         ),
         (err) => {
@@ -271,6 +287,8 @@ test('M1: scheduled content item targeted via contentId payload → 409 conflict
           projectDir, voiceFile: path.join(projectDir, 'assets', 'vo.wav'), specFile,
           renderer: fakeRenderer,
           contentId: item.id,
+          _validatePaths: _PASSTHROUGH_VALIDATOR,
+          _snapshotProject: _PASSTHROUGH_SNAP,
         })
       ),
       (err) => {
@@ -306,7 +324,11 @@ test('M2: syntheticVoice is forced true and isAiGenerated set in stored package 
       const specFile = path.join(dir, 'spec.json');
       fs.writeFileSync(specFile, JSON.stringify(spec));
       const result = await runInJob(() =>
-        reelsRenderJob({ db, settings, projectDir, voiceFile: voiceWav, specFile, renderer: fakeRenderer, log: () => {} })
+        reelsRenderJob({
+          db, settings, projectDir, voiceFile: voiceWav, specFile, renderer: fakeRenderer, log: () => {},
+          _validatePaths: _PASSTHROUGH_VALIDATOR,
+          _snapshotProject: _PASSTHROUGH_SNAP,
+        })
       );
       // Check the stored package in the content version
       const version = db.get('SELECT package_json FROM content_versions WHERE id = ?', result.versionId);
@@ -370,6 +392,12 @@ test('M3: validateReelsPaths is re-called inside reelsRenderJob (injectable _val
 
 // ─── L7: spec size cap ───────────────────────────────────────────────────────
 
+/** Passthrough validator — for tests that only care about non-path behaviour */
+const PASSTHROUGH_VALIDATOR = (d, v, s) => ({ projectDir: d, voiceFile: v, specFile: s });
+
+/** Passthrough snapshot — no copy; use projectDir as-is */
+const PASSTHROUGH_SNAP = (src) => src;
+
 test('L7: spec file larger than 1 MB → AppError before rendering', async () => {
   const { reelsRenderJob } = await import('../src/jobs/reels-render.js');
   const db = freshDb();
@@ -388,6 +416,8 @@ test('L7: spec file larger than 1 MB → AppError before rendering', async () =>
           db, settings,
           projectDir, voiceFile: path.join(projectDir, 'assets', 'vo.wav'), specFile,
           renderer: async () => { throw new Error('should not reach renderer'); },
+          _validatePaths: PASSTHROUGH_VALIDATOR,
+          _snapshotProject: PASSTHROUGH_SNAP,
         })
       ),
       (err) => {
@@ -408,3 +438,132 @@ test('L7: PHONE_BLOCKED includes /api/reels/render route', async () => {
     'POST /api/reels/render must be blocked from the phone');
   // GET (e.g. preflight) should not be blocked by this rule
 });
+
+// ─── M2 Round 2: youtube.containsSyntheticMedia must also be forced ──────────
+
+test('M2 R2: youtube.containsSyntheticMedia is forced true in stored package',
+  { skip: !ffmpegVersion() && 'FFmpeg not installed' },
+  async () => {
+    let dir;
+    try {
+      const { reelsRenderJob } = await import('../src/jobs/reels-render.js');
+      const db = freshDb();
+      const settings = settingsFor(db, { publishing: { platforms: ['youtube', 'instagram'] } });
+      dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-m2yt-'));
+      const projectDir = path.join(dir, 'proj');
+      fs.mkdirSync(path.join(projectDir, 'assets'), { recursive: true });
+      const voiceWav = await monoWav(path.join(projectDir, 'assets'), 'vo.wav');
+      const spec = await minimalSpec(db, settings);
+      const specFile = path.join(dir, 'spec.json');
+      fs.writeFileSync(specFile, JSON.stringify(spec));
+      const result = await runInJob(() =>
+        reelsRenderJob({
+          db, settings, projectDir, voiceFile: voiceWav, specFile,
+          renderer: fakeRenderer, log: () => {},
+          _validatePaths: PASSTHROUGH_VALIDATOR,
+          _snapshotProject: PASSTHROUGH_SNAP,
+        })
+      );
+      const version = db.get('SELECT package_json FROM content_versions WHERE id = ?', result.versionId);
+      const pkg = JSON.parse(version.package_json);
+      assert.equal(pkg.platforms?.youtube?.containsSyntheticMedia, true,
+        `youtube.containsSyntheticMedia must be true; got ${pkg.platforms?.youtube?.containsSyntheticMedia}`);
+    } finally {
+      if (dir) fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+);
+
+// ─── F: duplicate job 409 ────────────────────────────────────────────────────
+
+test('F: reelsRenderJob throws 409 conflict when another reels.render job is already running for the same projectDir',
+  async () => {
+    const { reelsRenderJob } = await import('../src/jobs/reels-render.js');
+    const db = freshDb();
+    const settings = settingsFor(db);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-f-dup-'));
+    try {
+      const projectDir = path.join(dir, 'proj');
+      fs.mkdirSync(path.join(projectDir, 'assets'), { recursive: true });
+      fs.writeFileSync(path.join(projectDir, 'assets', 'vo.wav'), Buffer.alloc(44));
+      const spec = await minimalSpec(db, settings);
+      const specFile = path.join(dir, 'spec.json');
+      fs.writeFileSync(specFile, JSON.stringify(spec));
+
+      // Insert a fake running job for the same resolved projectDir
+      const now = new Date().toISOString();
+      db.run(
+        `INSERT INTO jobs (id, type, payload_json, status, priority, attempts, max_attempts, run_after, created_at, updated_at)
+         VALUES ('job_already_running', 'reels.render', ?, 'running', 1, 1, 1, ?, ?, ?)`,
+        JSON.stringify({ projectDir }), now, now, now
+      );
+
+      await assert.rejects(
+        () => runInJob(() =>
+          reelsRenderJob({
+            db, settings,
+            projectDir, voiceFile: path.join(projectDir, 'assets', 'vo.wav'), specFile,
+            renderer: async () => { throw new Error('must not reach renderer'); },
+            _validatePaths: PASSTHROUGH_VALIDATOR,
+            _snapshotProject: PASSTHROUGH_SNAP,
+            jobId: 'job_this_one',
+          })
+        ),
+        (err) => {
+          assert.ok(err.status === 409 || err.code === 'conflict',
+            `expected 409/conflict for duplicate job, got ${err.code} ${err.status}: ${err.message}`);
+          return true;
+        }
+      );
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+);
+
+test('F: reelsRenderJob allows a second job when first is already succeeded (not running/queued)',
+  async () => {
+    const { reelsRenderJob } = await import('../src/jobs/reels-render.js');
+    const db = freshDb();
+    const settings = settingsFor(db);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-f-ok-'));
+    try {
+      const projectDir = path.join(dir, 'proj');
+      fs.mkdirSync(path.join(projectDir, 'assets'), { recursive: true });
+      fs.writeFileSync(path.join(projectDir, 'assets', 'vo.wav'), Buffer.alloc(44));
+      const spec = await minimalSpec(db, settings);
+      const specFile = path.join(dir, 'spec.json');
+      fs.writeFileSync(specFile, JSON.stringify(spec));
+
+      // Insert a fake SUCCEEDED job for the same projectDir (not running/queued)
+      const now = new Date().toISOString();
+      db.run(
+        `INSERT INTO jobs (id, type, payload_json, status, priority, attempts, max_attempts, run_after, created_at, updated_at)
+         VALUES ('job_done', 'reels.render', ?, 'succeeded', 1, 1, 1, ?, ?, ?)`,
+        JSON.stringify({ projectDir }), now, now, now
+      );
+
+      // Should NOT throw 409 — the job that ran is already finished
+      await assert.rejects(
+        () => runInJob(() =>
+          reelsRenderJob({
+            db, settings,
+            projectDir, voiceFile: path.join(projectDir, 'assets', 'vo.wav'), specFile,
+            renderer: async () => { throw new Error('expected failure after spec validation'); },
+            _validatePaths: PASSTHROUGH_VALIDATOR,
+            _snapshotProject: PASSTHROUGH_SNAP,
+            jobId: 'job_new',
+          })
+        ),
+        (err) => {
+          // Should fail for a non-conflict reason (package validation, not duplicate job)
+          assert.notEqual(err.code, 'conflict',
+            `must NOT reject with conflict for a succeeded job; got ${err.code}: ${err.message}`);
+          return true;
+        }
+      );
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+);

@@ -11,7 +11,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { paths } from '../config.js';
 import { canonicalJson, newId, nowIso, sha256, sha256File } from '../core/util.js';
-import { AppError, MissingRequirementError } from '../core/errors.js';
+import { AppError, MissingRequirementError, conflict } from '../core/errors.js';
 import { probe } from '../media/ffmpeg.js';
 import { ffmpeg } from '../media/ffmpeg.js';
 import { finalizeHfAudio } from '../media/hf-loudness.js';
@@ -66,28 +66,164 @@ function isRendererMissing(text) {
 /**
  * Strip Windows and Unix absolute paths from a string so they never appear in error messages.
  * Replaces drive-letter paths (C:\... or C:/...) with <path>.
+ * E: Regex stops at end-of-line or next quote/backtick, NOT at spaces, so paths with
+ * spaces in directory names are fully stripped (e.g. C:\Users\Gaurav\Documents\Deops mentor\x).
+ * Also strips UNC paths (\\server\share\...).
  */
 function stripAbsPaths(text) {
-  return text.replace(/[A-Za-z]:[/\\][\w./\\-]+/g, '<path>');
+  return text
+    // Drive-letter paths: stop at EOL or the next quote/backtick/paren (not at spaces)
+    .replace(/[A-Za-z]:[/\\][^\n"'`)]*/g, '<path>')
+    // UNC paths: \\server\share\...
+    .replace(/\\\\[^\n"'`)]*/g, '<path>');
 }
 
 /**
- * Scan composition files for http(s) URL references.
- * A composition that phones home defeats the offline rendering requirement.
+ * Scan composition files for external URL references at fetch positions.
+ *
+ * LINT-ONLY: This is a static lint over the snapshot, not a sandbox. It catches
+ * accidental external fetch references (src=, href=, url(), @import, fetch(), etc.)
+ * that would cause the renderer to phone home, defeating offline rendering.
+ * His review of every video is the real control.
+ *
+ * Allowlisted (NOT flagged):
+ *   - xmlns and xmlns:ns attributes (XML namespace declarations, never fetched)
+ *   - http://www.w3.org/... URIs in any string context (W3C namespace URIs)
+ *   - Top-level JSON "$schema" key values (JSON Schema refs, never fetched)
+ *   - URL strings in JS variable assignments / code comments (not fetch positions)
+ *
  * @param {string} projectDir
  */
 function checkCompositionUrls(projectDir) {
-  for (const name of ['index.html', 'hyperframes.json']) {
-    const p = path.join(projectDir, name);
-    if (!fs.existsSync(p)) continue;
-    const text = fs.readFileSync(p, 'utf8');
-    if (/https?:\/\//i.test(text)) {
-      throw new AppError('reels_http_ref',
-        `Composition "${name}" contains an http(s) URL — composition must be fully local`,
-        { retryable: false }
-      );
+  const SCAN_EXTS = new Set(['.html', '.js', '.css', '.json', '.mjs']);
+
+  function scanDir(dir) {
+    if (!fs.existsSync(dir)) return;
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isDirectory()) {
+        if (entry.name === 'node_modules' || entry.name === 'out') continue;
+        scanDir(path.join(dir, entry.name));
+      } else if (entry.isFile() && SCAN_EXTS.has(path.extname(entry.name).toLowerCase())) {
+        const filePath = path.join(dir, entry.name);
+        let raw;
+        try { raw = fs.readFileSync(filePath, 'utf8'); } catch { continue; }
+
+        // Strip allowed patterns before checking:
+        // 1. xmlns attributes: xmlns="..." or xmlns:ns="..."  (XML namespace declarations)
+        // 2. W3C namespace URIs in string literals (never fetched by a browser/renderer)
+        // 3. Top-level "$schema" key values in JSON (JSON Schema refs, never fetched)
+        const stripped = raw
+          .replace(/\bxmlns(?::\w+)?\s*=\s*"[^"]*"/g, 'xmlns=""')
+          .replace(/(['"])https?:\/\/(?:www\.)?w3\.org\/[^'"]*\1/g, '""')
+          .replace(/"(?:\$schema)"\s*:\s*"[^"]*"/g, '"$schema":""');
+
+        // Check for external URLs only at real fetch positions:
+        //   src="http...", href="http..." — HTML attributes (xmlns already stripped)
+        //   url(http...) or url("http...") — CSS url()
+        //   "url": "http..." — JSON asset URL key (HyperFrames fetches this at render time)
+        //   @import "http..." — CSS @import
+        //   fetch("http..."), import("http..."), new URL("http...") — JS
+        const FETCH_POS = /(?:(?:src|href)\s*=\s*["']https?:\/\/|url\s*\(\s*["']?https?:\/\/|"url"\s*:\s*"https?:\/\/|@import\s+["']https?:\/\/|fetch\s*\(\s*["']https?:\/\/|import\s*\(\s*["']https?:\/\/|new\s+URL\s*\(\s*["']https?:\/\/)/i;
+
+        if (FETCH_POS.test(stripped)) {
+          throw new AppError('reels_http_ref',
+            `Composition "${entry.name}" has an external URL at a fetch position — composition must be fully local`,
+            { retryable: false }
+          );
+        }
+      }
     }
   }
+
+  scanDir(projectDir);
+}
+
+// Cap values for snapshotProject.
+const SNAPSHOT_SIZE_CAP = 500 * 1024 * 1024; // 500 MB
+const SNAPSHOT_FILE_CAP = 10_000;
+// Directories to skip when snapshotting (output artefacts, installed packages).
+const SNAPSHOT_SKIP_DIRS = new Set(['out', 'node_modules']);
+
+/**
+ * Copy a HyperFrames project into a fresh staging directory under destBase.
+ * Refuses symlinks, junctions, reparse points, hardlinks (nlink > 1),
+ * device files and any other entry that is not a plain regular file or directory.
+ * Skips out/ and node_modules/.
+ * Caps total size at 500 MB and file count at 10 000.
+ *
+ * Returns the path of the staging directory.
+ *
+ * A: Snapshot before any fs read on spec/voice/srt so TOCTOU swaps (e.g. junction
+ * swapped in after enqueue) are caught.
+ *
+ * @param {string} resolvedProjectDir  - real absolute path to the project
+ * @param {string} destBase            - parent dir for the staging copy (data/tmp)
+ * @returns {string} snapDir
+ */
+export function snapshotProject(resolvedProjectDir, destBase) {
+  let totalSize = 0;
+  let fileCount = 0;
+
+  const snapDir = path.join(destBase, `snap-${newId('snap')}`);
+  fs.mkdirSync(snapDir, { recursive: true });
+
+  function walk(src, dst) {
+    // withFileTypes: true — Dirent.isSymbolicLink() catches both symlinks AND junctions
+    // on Node.js 20+ Windows (junctions are a Windows-only reparse point that the
+    // POSIX layer maps to symlinks in the Dirent API).
+    for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
+      const srcPath = path.join(src, entry.name);
+      const dstPath = path.join(dst, entry.name);
+
+      if (entry.isSymbolicLink()) {
+        throw new AppError('reels_unsafe_project',
+          `Project contains a symbolic link or junction: ${entry.name}`,
+          { retryable: false });
+      }
+
+      if (entry.isDirectory()) {
+        if (SNAPSHOT_SKIP_DIRS.has(entry.name)) continue;
+        fs.mkdirSync(dstPath, { recursive: true });
+        walk(srcPath, dstPath);
+        continue;
+      }
+
+      if (!entry.isFile()) {
+        // Reject device files, named pipes, sockets, etc.
+        throw new AppError('reels_unsafe_project',
+          `Project contains an unsafe entry (not a regular file or directory): ${entry.name}`,
+          { retryable: false });
+      }
+
+      // Check for hardlinks: nlink > 1 means multiple directory entries share the same inode.
+      // On NTFS, normal files have nlink === 1; hardlinks raise it to 2+.
+      const stat = fs.lstatSync(srcPath);
+      if (stat.nlink > 1) {
+        throw new AppError('reels_unsafe_project',
+          `Project contains a hardlinked file: ${entry.name}`,
+          { retryable: false });
+      }
+
+      totalSize += stat.size;
+      fileCount += 1;
+
+      if (totalSize > SNAPSHOT_SIZE_CAP) {
+        throw new AppError('reels_project_too_large',
+          `Project exceeds the 500 MB snapshot size cap`,
+          { retryable: false });
+      }
+      if (fileCount > SNAPSHOT_FILE_CAP) {
+        throw new AppError('reels_project_too_large',
+          `Project exceeds the ${SNAPSHOT_FILE_CAP} file count cap`,
+          { retryable: false });
+      }
+
+      fs.copyFileSync(srcPath, dstPath);
+    }
+  }
+
+  walk(resolvedProjectDir, snapDir);
+  return snapDir;
 }
 
 /**
@@ -132,10 +268,12 @@ export function runHyperFrames(projectDir, { signal, log = () => {}, _spawn = sp
     // don't continue rendering in the background after cancellation.
     // Reject the Promise immediately after sending the kill so callers are not blocked
     // waiting for the OS to fully reap the process (the 'close' event may lag).
+    // G: Use an absolute path for taskkill so it works even when System32 is not on PATH.
+    const taskkillExe = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe');
     const abort = () => {
       aborted = true;
       if (process.platform === 'win32' && child.pid) {
-        _spawn('taskkill', ['/T', '/F', '/PID', String(child.pid)], { windowsHide: true });
+        _spawn(taskkillExe, ['/T', '/F', '/PID', String(child.pid)], { windowsHide: true });
       } else {
         child.kill('SIGKILL');
       }
@@ -196,8 +334,13 @@ export function runHyperFrames(projectDir, { signal, log = () => {}, _spawn = sp
  * @param {Function} [opts.log]       - Job log fn (message, data?, level?)
  * @param {AbortSignal} [opts.signal] - Cancellation signal (from the job worker)
  * @param {Function} [opts._renameSync] - Injectable for EXDEV fallback test
- * @param {Function} [opts._validatePaths] - M3: Injectable path re-validator (default no-op;
- *   production handlers pass validateReelsPaths so TOCTOU is caught at execution time too)
+ * @param {Function} [opts._validatePaths] - M3/A: Injectable path re-validator.
+ *   FAILS CLOSED: default throws — jobs must always be dispatched via the route handler
+ *   which injects validateReelsPaths. Tests inject a passthrough.
+ *   Must return { projectDir, voiceFile, specFile } with resolved absolute paths.
+ * @param {Function} [opts._snapshotProject] - A: Injectable project snapshot fn.
+ *   Default = real snapshotProject (copy + safety checks). Tests inject a passthrough.
+ * @param {string|null} [opts.jobId] - F: Job's own DB id (to exclude self from duplicate check).
  * @returns {Promise<{ contentId, versionId, renderId }>}
  */
 export async function reelsRenderJob({
@@ -212,24 +355,75 @@ export async function reelsRenderJob({
   signal = jobSignal(),
   /** Injectable for tests: throw EXDEV to exercise the cpSync fallback. */
   _renameSync = fs.renameSync,
-  /** Injectable for tests: confirm re-validation is invoked inside the job. */
-  _validatePaths = () => {},
+  /**
+   * Injectable path re-validator (M3/A). FAILS CLOSED: no default → throws.
+   * Production handlers.js passes validateReelsPaths(d, v, s, reelsProjectsRoot()).
+   * Must return { projectDir, voiceFile, specFile } with resolved absolute paths.
+   */
+  _validatePaths = () => {
+    throw new AppError('reels_no_validator',
+      '_validatePaths is required: this job must be dispatched via the route handler which injects validateReelsPaths',
+      { retryable: false });
+  },
+  /**
+   * Injectable project snapshot fn (A). Default = real snapshotProject.
+   * Tests inject a passthrough: (src) => src.
+   */
+  _snapshotProject = snapshotProject,
+  /** F: Job's own DB id (excluded from duplicate-running check). */
+  jobId = null,
 } = {}) {
   signal?.throwIfAborted();
 
+  // ── 0. Validate + snapshot (M3/A: TOCTOU guard + safe copy before any fs read) ────
+  // M3: Re-validate paths inside the job. Default FAILS CLOSED — no injected validator throws.
+  // A: snapshotProject copies the project into data/tmp, refusing symlinks, junctions,
+  //    hardlinks, device files, and oversized projects.  From this point ONLY the snapshot
+  //    is used for spec, voice, captions.srt and the renderer input.
+  const validated = _validatePaths(projectDir, voiceFile, specFile);
+  const resolvedProject = validated.projectDir;
+  const resolvedVoice   = validated.voiceFile;
+  const resolvedSpec    = validated.specFile;
+
+  const snapDir = _snapshotProject(resolvedProject, paths.tmp);
+
+  // Map validated paths to their snapshot equivalents.
+  // PASSTHROUGH_SNAP returns the original dir so path.relative still works even when
+  // specFile or voiceFile are outside projectDir (test-only scenario).
+  const snapSpec  = path.join(snapDir, path.relative(resolvedProject, resolvedSpec));
+  const snapVoice = path.join(snapDir, path.relative(resolvedProject, resolvedVoice));
+
+  // F: Duplicate job guard (belt-and-suspenders; route already checks before enqueue).
+  // Uses the RESOLVED projectDir from the validator so the comparison is canonical.
+  if (jobId) {
+    const dupe = db.get(
+      "SELECT id FROM jobs WHERE type = 'reels.render' AND status IN ('queued', 'running') AND json_extract(payload_json, '$.projectDir') = ? AND id != ?",
+      resolvedProject, jobId
+    );
+    if (dupe) {
+      throw conflict(`A reels.render job for this project is already running (job ${dupe.id}) — wait for it to finish or cancel it first`);
+    }
+  }
+
   // ── 1. Read + validate spec ─────────────────────────────────────────────────
-  if (!fs.existsSync(specFile)) {
-    throw new AppError('reels_spec_missing', `Spec file not found: ${path.basename(specFile)}`, { retryable: false });
+  if (!fs.existsSync(snapSpec)) {
+    throw new AppError('reels_spec_missing', `Spec file not found: ${path.basename(snapSpec)}`, { retryable: false });
   }
   // L7: Reject oversized spec files before parsing (1 MB cap).
-  const specBytes = fs.statSync(specFile).size;
+  const specBytes = fs.statSync(snapSpec).size;
   if (specBytes > 1_048_576) {
     throw new AppError('reels_spec_too_large',
       `Spec file exceeds 1 MB (${specBytes} bytes) — reduce the package size`,
       { retryable: false }
     );
   }
-  const spec = JSON.parse(fs.readFileSync(specFile, 'utf8'));
+  // A: Wrap JSON.parse so a malformed spec never leaks its content into the error message.
+  let spec;
+  try {
+    spec = JSON.parse(fs.readFileSync(snapSpec, 'utf8'));
+  } catch {
+    throw new AppError('reels_spec_invalid', 'spec is not valid JSON', { retryable: false });
+  }
   // spec.contentId is intentionally ignored (M1) — contentId comes from the POST body only
   const pkg = { ...spec.package, generation: { ...spec.package?.generation, at: spec.package?.generation?.at ?? nowIso() } };
   const deliveredPkg = withDelivery(pkg);
@@ -237,14 +431,11 @@ export async function reelsRenderJob({
   if (!check.ok) {
     throw new AppError('reels_spec_invalid', `Import spec package is invalid: ${check.issues.slice(0, 3).map((i) => `${i.path}: ${i.message}`).join('; ')}`, { retryable: false });
   }
-  // M2: Force AI disclosures — syntheticVoice is always true for reels.render.
-  // withDisclosures also sets instagram.isAiGenerated and rewrites description/caption blocks.
-  const disclosedPkg = withDisclosures(deliveredPkg, { syntheticVoice: true });
+  // M2: Force AI disclosures — syntheticVoice AND syntheticVideo are always true for reels.render.
+  // syntheticVoice: withDisclosures sets instagram.isAiGenerated and rewrites disclosure text.
+  // syntheticVideo: withDisclosures sets youtube.containsSyntheticMedia = true.
+  const disclosedPkg = withDisclosures(deliveredPkg, { syntheticVoice: true, syntheticVideo: true });
   signal?.throwIfAborted();
-
-  // M3: Re-validate paths inside the job (TOCTOU guard).
-  // Production handlers pass validateReelsPaths(d, v, s, reelsProjectsRoot()) here.
-  _validatePaths(projectDir, voiceFile, specFile);
 
   // M1: Guard using contentId from job payload (spec.contentId is never trusted).
   if (contentId) {
@@ -256,8 +447,9 @@ export async function reelsRenderJob({
   }
 
   // ── 2. Render ───────────────────────────────────────────────────────────────
-  log(`reels.render: running HyperFrames renderer on ${path.basename(projectDir)}`);
-  const { outFile: rawRender } = await renderer(projectDir, { signal, log });
+  // A: Pass snapDir to the renderer — it works on the snapshot copy, not the original.
+  log(`reels.render: running HyperFrames renderer on ${path.basename(snapDir)}`);
+  const { outFile: rawRender } = await renderer(snapDir, { signal, log });
   signal?.throwIfAborted();
   log(`reels.render: raw render → ${path.basename(rawRender)}`);
 
@@ -267,7 +459,8 @@ export async function reelsRenderJob({
   const finalMp4 = path.join(stagingDir, 'final.mp4');
   try {
     log('reels.render: finalizing loudness (HF mono → stereo -3.01 dB pan)');
-    const { lufs } = await finalizeHfAudio(rawRender, voiceFile, finalMp4, { signal });
+    // A: Use snapVoice (the snapshot copy of the voice file) for loudness finalization.
+    const { lufs } = await finalizeHfAudio(rawRender, snapVoice, finalMp4, { signal });
     log(`reels.render: finalized loudness = ${lufs} LUFS`);
     signal?.throwIfAborted();
 
@@ -289,11 +482,12 @@ export async function reelsRenderJob({
     const probeJson = JSON.stringify(probed);
     signal?.throwIfAborted();
 
-    // ── 6. Copy SRT if present in projectDir (H1: fixed path, spec.srt is ignored) ──
+    // ── 6. Copy SRT if present in snapDir (H1: fixed path, spec.srt is ignored) ──
     // The only safe SRT is one that HyperFrames wrote alongside the composition;
     // spec.srt is an arbitrary caller-supplied path and is never used.
+    // A: Check in the snapshot dir (not the original) so TOCTOU is closed.
     let hasSrt = false;
-    const fixedSrtPath = path.join(projectDir, 'captions.srt');
+    const fixedSrtPath = path.join(snapDir, 'captions.srt');
     if (fs.existsSync(fixedSrtPath)) {
       fs.copyFileSync(fixedSrtPath, path.join(stagingDir, 'captions.srt'));
       hasSrt = true;

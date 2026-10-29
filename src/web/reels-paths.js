@@ -26,11 +26,23 @@ export function reelsProjectsRoot() {
  * Reject UNC (\\server\share) and Windows extended (\\?\) path prefixes before
  * any filesystem call.  These bypass drive-letter canonicalisation and can escape
  * path-prefix checks entirely.
+ *
+ * D: Also reject any path where path.win32.resolve(p) starts with '\\' (UNC prefix).
+ * This catches mixed-slash variants that bypass the literal string check — e.g.
+ * a path submitted with mixed separators that Windows resolves as a UNC share,
+ * or a relative path in a UNC working directory.
+ *
  * @param {string} p - raw path from caller
  */
 function rejectSpecialPaths(p) {
-  if (typeof p === 'string' && (p.startsWith('\\\\') || p.startsWith('//'))) {
+  if (typeof p !== 'string') return;
+  if (p.startsWith('\\\\') || p.startsWith('//')) {
     throw invalid('UNC and extended (\\\\?\\) paths are not allowed');
+  }
+  // D: Catch mixed-slash or relative UNC paths by resolving with win32 rules.
+  // path.win32.resolve is always available regardless of the OS (it is a pure function).
+  if (path.win32.resolve(p).startsWith('\\\\')) {
+    throw invalid('UNC paths are not allowed (mixed-slash form detected)');
   }
 }
 

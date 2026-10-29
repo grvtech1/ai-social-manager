@@ -370,8 +370,12 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null,ve
       specFile: payload.specFile,
       // M1: contentId comes from the POST body (stored in payload), never from the spec file.
       contentId: payload.contentId,
-      // M3: Re-validate paths inside the job execution to catch TOCTOU between enqueue and run.
+      // M3/A: Re-validate paths + snapshot inside the job to close the TOCTOU window.
+      // The validator returns { projectDir, voiceFile, specFile } with resolved absolute paths.
       _validatePaths: (d, v, s) => validateReelsPaths(d, v, s, reelsProjectsRoot()),
+      // A: _snapshotProject defaults to the real snapshotProject in reels-render.js
+      // F: Pass job id so the duplicate-running check can exclude self
+      jobId: ctx.job.id,
       log: ctx.log,
       signal: ctx.signal,
     }),

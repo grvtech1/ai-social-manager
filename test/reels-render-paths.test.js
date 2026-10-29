@@ -237,6 +237,42 @@ test('L4: \\\\?\\ extended path in projectDir → rejected before realpath', asy
   }
 });
 
+// ── D: mixed-slash UNC paths (path.win32.resolve catches them) ───────────────
+
+test('D: mixed-slash UNC "\/srv/share" is rejected before realpath', async () => {
+  const { validateReelsPaths } = await imp();
+  const { root, voice, spec } = makeTree();
+  try {
+    assert.throws(
+      () => validateReelsPaths('\\/srv/share/proj', voice, spec, root),
+      (err) => {
+        assert.ok(err.status >= 400 && err.status < 500, `expected 4xx, got ${err.status}`);
+        return true;
+      },
+      'mixed-slash UNC must be rejected'
+    );
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('D: mixed-slash UNC "/\\\\srv\\\\share" is rejected before realpath', async () => {
+  const { validateReelsPaths } = await imp();
+  const { root, voice, spec } = makeTree();
+  try {
+    assert.throws(
+      () => validateReelsPaths('/\\\\srv\\share', voice, spec, root),
+      (err) => {
+        assert.ok(err.status >= 400 && err.status < 500, `expected 4xx, got ${err.status}`);
+        return true;
+      },
+      'mixed-slash /\\\\ UNC must be rejected'
+    );
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('L4: projectDir equal to root (not a strict child) → rejected', async () => {
   const { validateReelsPaths } = await imp();
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-paths-strictchild-'));
