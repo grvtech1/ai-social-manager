@@ -41,6 +41,72 @@ function assertRigConfig({ rigDir, gsapPath }) {
   return rigJsonPath;
 }
 
+/**
+ * L2: Assert a file is safe to copy into the project.
+ * Refuses:
+ *   - symbolic links and Windows directory junctions  (lstat.isSymbolicLink())
+ *   - hard links with nlink > 1
+ *   - files whose fs.realpathSync() resolves outside every supplied allowed root
+ *
+ * @param {string}   src          Absolute path to the source file.
+ * @param {string[]} allowedRoots Absolute directory paths; realpath must resolve inside one.
+ *                                Pass [] to skip the realpath-vs-root check.
+ * @param {string}   label        Human-readable label used in error messages.
+ */
+function assertSafeCopy(src, allowedRoots, label) {
+  let lstat;
+  try {
+    lstat = fs.lstatSync(src);
+  } catch {
+    throw new AppError(
+      'animated_presenter_config',
+      `${label}: file not found (${path.basename(src)})`,
+      { status: 422 },
+    );
+  }
+  if (lstat.isSymbolicLink()) {
+    throw new AppError(
+      'animated_presenter_config',
+      `${label}: ${path.basename(src)} is a symbolic link or junction — only regular files are allowed`,
+      { status: 422 },
+    );
+  }
+  if (lstat.nlink > 1) {
+    throw new AppError(
+      'animated_presenter_config',
+      `${label}: ${path.basename(src)} has multiple hard links (nlink=${lstat.nlink}) — only files with a single link are allowed`,
+      { status: 422 },
+    );
+  }
+  if (allowedRoots.length > 0) {
+    let real;
+    try {
+      real = fs.realpathSync(src);
+    } catch {
+      throw new AppError(
+        'animated_presenter_config',
+        `${label}: cannot resolve realpath of ${path.basename(src)}`,
+        { status: 422 },
+      );
+    }
+    // Case-insensitive comparison for Windows filesystems
+    const realNorm = real.toLowerCase();
+    const inside = allowedRoots.some((root) => {
+      const base = path.resolve(root).toLowerCase();
+      return realNorm === base
+        || realNorm.startsWith(base + path.sep)
+        || realNorm.startsWith(base + '/');
+    });
+    if (!inside) {
+      throw new AppError(
+        'animated_presenter_config',
+        `${label}: ${path.basename(src)} resolves outside the allowed directories`,
+        { status: 422 },
+      );
+    }
+  }
+}
+
 // ---------------------------------------------------------------------------
 // selectPose — pure, no I/O
 // ---------------------------------------------------------------------------
@@ -488,12 +554,20 @@ export async function buildAnimatedProject({
   fs.mkdirSync(path.join(projectDir, 'assets', 'vendor'), { recursive: true });
   fs.mkdirSync(path.join(projectDir, 'assets', 'muse'), { recursive: true });
 
-  // Copy rig assets (no http URLs, all local files)
+  // L2: resolve rig parent dir once (both gsap and muse-rig.js must live there)
+  const rigParentReal = path.resolve(path.dirname(rigDir));
+  const rigDirReal    = path.resolve(rigDir);
+
+  // Copy rig assets (no http URLs, all local files) — lstat check before each copy
+  assertSafeCopy(gsapPath, [rigParentReal], 'gsap.min.js');
   fs.copyFileSync(gsapPath, path.join(projectDir, 'assets', 'vendor', 'gsap.min.js'));
+  assertSafeCopy(rigJsPath, [rigParentReal], 'muse-rig.js');
   fs.copyFileSync(rigJsPath, path.join(projectDir, 'assets', path.basename(rigJsPath)));
   for (const f of fs.readdirSync(rigDir)) {
     if (f.endsWith('.png')) {
-      fs.copyFileSync(path.join(rigDir, f), path.join(projectDir, 'assets', 'muse', f));
+      const src = path.join(rigDir, f);
+      assertSafeCopy(src, [rigDirReal], `rig PNG ${f}`);
+      fs.copyFileSync(src, path.join(projectDir, 'assets', 'muse', f));
     }
   }
 
@@ -501,6 +575,7 @@ export async function buildAnimatedProject({
   let copiedVoicePath = null;
   let voFileName = 'vo.wav'; // default for HTML audio element src
   if (voiceFile && fs.existsSync(voiceFile)) {
+    assertSafeCopy(voiceFile, [paths.uploads, paths.media], 'voice file');
     const voExt = path.extname(voiceFile) || '.wav';
     voFileName = `vo${voExt}`;
     copiedVoicePath = path.join(projectDir, 'assets', voFileName);
@@ -511,6 +586,7 @@ export async function buildAnimatedProject({
   const resolvedCards = (Array.isArray(cards) && cards.length > 0) ? cards.map((card) => {
     // Copy the move ES module into assets/moves/<moveId>.js
     if (card.libFile && fs.existsSync(card.libFile)) {
+      assertSafeCopy(card.libFile, [], `move module ${card.moveId}`);
       const movesDir = path.join(projectDir, 'assets', 'moves');
       fs.mkdirSync(movesDir, { recursive: true });
       fs.copyFileSync(card.libFile, path.join(movesDir, `${card.moveId}.js`));

@@ -1174,3 +1174,131 @@ test('L6: vendored gsap.min.js has no external URLs that would fail checkComposi
     'checkCompositionUrls must pass on a project with vendored gsap.min.js',
   );
 });
+
+// ---------------------------------------------------------------------------
+// L2: lstat before copy — refuse symlinks, junctions and hard links (nlink>1)
+// ---------------------------------------------------------------------------
+
+test('L2: rig PNG with nlink>1 (hard link) is rejected before copy', async () => {
+  const outDir = makeOutDir('l2-hardlink-rig');
+
+  // build.js looks for muse-rig.js at path.dirname(rigDir) and gsapPath is explicit.
+  // Mirror the full fixture layout so all root checks pass for non-hardlinked files:
+  //   tempParent/muse-rig.js
+  //   tempParent/gsap.min.js        ← gsapPath
+  //   tempParent/muse/<PNGs + json> ← tempRigDir
+  const fixtureParentDir = path.dirname(FIXTURE_RIG_DIR);  // .../fixtures/animated-rig
+  const tempParentDir = path.join(paths.tmp, `l2-parent-${Date.now()}`);
+  const tempRigDir = path.join(tempParentDir, 'muse');
+  fs.mkdirSync(tempRigDir, { recursive: true });
+  fs.copyFileSync(
+    path.join(fixtureParentDir, 'muse-rig.js'),
+    path.join(tempParentDir, 'muse-rig.js'),
+  );
+  const tempGsap = path.join(tempParentDir, 'gsap.min.js');
+  fs.copyFileSync(FIXTURE_GSAP, tempGsap);
+  for (const f of fs.readdirSync(FIXTURE_RIG_DIR)) {
+    fs.copyFileSync(path.join(FIXTURE_RIG_DIR, f), path.join(tempRigDir, f));
+  }
+
+  // Hard-link a PNG from outside into the rig dir (nlink becomes 2)
+  const srcPng = path.join(paths.tmp, `l2-src-${Date.now()}.png`);
+  fs.writeFileSync(srcPng, Buffer.from('PNG\r\n\x1a\n'));
+  const hardLinked = path.join(tempRigDir, 'hard-linked.png');
+  fs.linkSync(srcPng, hardLinked);
+
+  const scenes = defaultScenes();
+  const duration = 5.0;
+  const mouthCues = new Array(Math.ceil(duration * 30)).fill('X');
+
+  try {
+    await assert.rejects(
+      () => buildAnimatedProject({
+        db: null,
+        contentId: 'cnt_l2_png',
+        scenes,
+        voiceFile: null,
+        mouthCues,
+        rigConfig: { rigDir: tempRigDir, gsapPath: tempGsap, fps: 30 },
+        duration,
+        blinks: [],
+        outDir,
+      }),
+      (err) => {
+        assert.ok(
+          /hard.?link|nlink|symlink|symbolic|junction/i.test(err.message),
+          `expected hard-link error, got: ${err.message}`,
+        );
+        return true;
+      },
+    );
+  } finally {
+    try { fs.rmSync(tempParentDir, { recursive: true, force: true }); } catch { /* best-effort */ }
+    try { fs.unlinkSync(srcPng); } catch { /* best-effort */ }
+  }
+});
+
+test('L2: voice file accessed via junction (realpath outside allowed roots) is rejected', async () => {
+  const db = freshDb();
+  const contentId = insertItem(db, 'scripted');
+  insertVersion(db, contentId);
+
+  // Real voice file lives outside paths.uploads (in paths.tmp)
+  const realDir = path.join(paths.tmp, `l2-real-${Date.now()}`);
+  fs.mkdirSync(realDir, { recursive: true });
+  const realVoice = path.join(realDir, `voice-${Date.now()}.wav`);
+  const wavBuf = Buffer.alloc(46);
+  wavBuf.write('RIFF', 0); wavBuf.writeUInt32LE(38, 4); wavBuf.write('WAVE', 8);
+  wavBuf.write('fmt ', 12); wavBuf.writeUInt32LE(16, 16); wavBuf.writeUInt16LE(1, 20);
+  wavBuf.writeUInt16LE(1, 22); wavBuf.writeUInt32LE(48000, 24); wavBuf.writeUInt32LE(96000, 28);
+  wavBuf.writeUInt16LE(2, 32); wavBuf.writeUInt16LE(16, 34);
+  wavBuf.write('data', 36); wavBuf.writeUInt32LE(2, 40); wavBuf.writeInt16LE(0, 44);
+  fs.writeFileSync(realVoice, wavBuf);
+
+  // Create a junction (or symlink) inside paths.uploads pointing to realDir
+  fs.mkdirSync(paths.uploads, { recursive: true });
+  const junctionPath = path.join(paths.uploads, `l2-j-${Date.now()}`);
+  let linkCreated = false;
+  try {
+    // 'junction' type is a Windows directory junction (no admin needed)
+    fs.symlinkSync(realDir, junctionPath, 'junction');
+    linkCreated = true;
+  } catch {
+    // Some CI systems can't create junctions; skip
+  }
+
+  if (!linkCreated) {
+    // Skip — can't create the required filesystem construct on this system
+    try { fs.rmSync(realDir, { recursive: true, force: true }); } catch { /* best-effort */ }
+    return;
+  }
+
+  // The voice path appears to be inside uploads (via the junction)
+  const voiceViaJunction = path.join(junctionPath, path.basename(realVoice));
+  const assetId = newId('ast');
+  db.run(
+    `INSERT INTO assets (id, content_id, kind, path, original_name, sha256, origin, usage_rights,
+       platforms_allowed_json, voice_consent, illustrative, privacy_checked, created_at, meta_json)
+     VALUES (?, ?, 'voice_narration', ?, 'vo.wav', 'aaaa', 'generated', 'owned', '["youtube"]', 1, 0, 1, ?, '{}')`,
+    assetId, contentId, voiceViaJunction, nowIso(),
+  );
+
+  try {
+    await assert.rejects(
+      () => enqueueAnimatedRender(db, defaultSettings(), contentId, {
+        _rigConfig: { rigDir: FIXTURE_RIG_DIR, gsapPath: FIXTURE_GSAP, fps: 30 },
+        _outDir: makeOutDir('l2-junction'),
+      }),
+      (err) => {
+        assert.ok(
+          /outside|symlink|junction|realpath|allowed/i.test(err.message),
+          `expected realpath/junction error, got: ${err.message}`,
+        );
+        return true;
+      },
+    );
+  } finally {
+    try { fs.rmSync(junctionPath, { recursive: true, force: true }); } catch { /* best-effort */ }
+    try { fs.rmSync(realDir, { recursive: true, force: true }); } catch { /* best-effort */ }
+  }
+});
