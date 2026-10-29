@@ -12,10 +12,10 @@
 import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import http from 'node:http';
+import { renderAsync } from '@resvg/resvg-js';
 import { freshDb, settingsFor } from './helpers.js';
 import { createContentItem, addVersion, currentVersion } from '../src/content/store.js';
 import { packageFromIdea } from '../src/scripting/template.js';
@@ -26,6 +26,7 @@ import { registerEditor } from '../src/web/api-editor.js';
 import { registerEditorResources } from '../src/web/api-editor-resources.js';
 import { registerMoves } from '../src/web/api-moves.js';
 import { paths } from '../src/config.js';
+import { fontPaths } from '../src/media/fonts.js';
 import { launchBrowser, locateBrowser } from '../src/media/cdp.js';
 
 // ── Table helper ──────────────────────────────────────────────────────────────
@@ -296,13 +297,178 @@ test('Effects step: overlay canvas has non-transparent pixels when a move is act
   }
 );
 
-// ── TODO after engine merge ───────────────────────────────────────────────────
-test('Effects preview pixel-match vs render PNG (SKIPPED — needs Slice 7 engine merge)',
-  { skip: 'TODO: requires src/moves/engine-svg.js from Slice 7; re-enable after merge' },
-  async () => {
-    // Pixel-match test: open a video with a known render PNG, seek to 5 time points inside a
-    // move, capture the overlay canvas via CDP Runtime.evaluate + getImageData, compare to the
-    // corresponding render PNG pixels.  Threshold: ≥ 99% pixels within 2/255 of the render PNG.
-    // This test verifies that the browser preview is faithful to the actual rendered output.
+// ── Pixel-match: preview canvas vs Resvg engine output ───────────────────────
+//
+// Uses pixel-match-move — a geometry-only fixture (axis-aligned rects, no text, no curves).
+// Axis-aligned rects produce zero anti-aliased edge pixels, so Resvg and Chrome must agree
+// on every pixel within 2/255.  Resvg returns premultiplied RGBA; canvas getImageData returns
+// straight (un-premultiplied) RGBA — the comparison converts Resvg output before diffing.
+test('Effects preview pixel-match vs render PNG',
+  { skip: !locateBrowser(), timeout: 120000 },
+  async (t) => {
+    const fixtureDir = path.join(paths.root, 'test', 'fixtures', 'moves');
+    const browserFixturePath = path.join(fixtureDir, 'pixel-match-browser-fixture.js');
+    const movePath = path.join(fixtureDir, 'pixel-match-move.js');
+
+    // 1. Load the pixel-match-move and generate Resvg reference renders.
+    const { move: pmMove } = await import(pathToFileURL(movePath).href);
+    const RESVG_OPTS = {
+      fitTo: { mode: 'original' },
+      font: { fontFiles: fontPaths(), loadSystemFonts: false, defaultFontFamily: 'Inter' },
+    };
+
+    const DURATION = 2;
+    // 5 time points: fade-in (alpha<1), three fully-opaque, fade-out (alpha<1).
+    // Fade points verify alpha compositing; opaque points verify colour accuracy.
+    const TIMES = [0.10, 0.20, 1.00, 1.70, 1.90];
+    const { w: CHIP_W, h: CHIP_H } = pmMove.size({}); // 192 x 80
+
+    const refs = [];
+    for (const ts of TIMES) {
+      const svg = pmMove.frame(ts, DURATION, {}, {});
+      const rendered = await renderAsync(svg, RESVG_OPTS);
+      assert.equal(rendered.width, CHIP_W, `Resvg PNG width mismatch at t=${ts}`);
+      assert.equal(rendered.height, CHIP_H, `Resvg PNG height mismatch at t=${ts}`);
+      refs.push({ ts, pixels: rendered.pixels }); // Buffer, premultiplied RGBA
+    }
+
+    // 2. Minimal HTTP server: public assets + pixel-match-move + browser fixture.
+    const PAGE_PM =
+      '<!doctype html><html><head>' +
+      '<meta charset="utf-8">' +
+      '<link rel="stylesheet" href="/css/app.css">' +
+      '</head><body>' +
+      '<script type="module" src="/fixture.js"></script>' +
+      '</body></html>';
+
+    const server = http.createServer(async (req, res) => {
+      try {
+        const url = new URL(req.url, 'http://127.0.0.1');
+        if (url.pathname === '/') {
+          return send(res, 200, PAGE_PM, { 'Content-Type': 'text/html; charset=utf-8' });
+        }
+        if (url.pathname === '/fixture.js') {
+          return serveFile(req, res, browserFixturePath, fixtureDir);
+        }
+        if (url.pathname === '/moves/lib/pixel-match-move.js') {
+          return serveFile(req, res, movePath, fixtureDir);
+        }
+        const file = path.resolve(paths.public, `.${url.pathname}`);
+        if (!file.startsWith(paths.public + path.sep)) {
+          return send(res, 404, 'not found', { 'Content-Type': 'text/plain' });
+        }
+        return serveFile(req, res, file, paths.public);
+      } catch (err) { fail(res, err); }
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }));
+
+    // 3. Launch browser, navigate, run setup.
+    const browser = await launchBrowser({ width: 1440, height: 900 });
+    t.after(() => browser.close());
+    const cdp = browser.cdp;
+    const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
+    const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
+
+    const evalJs = async (expression) => {
+      const r = await cdp.send(
+        'Runtime.evaluate',
+        { expression, returnByValue: true, awaitPromise: true },
+        sessionId,
+      );
+      if (r.exceptionDetails) {
+        throw new Error(
+          `JS exception: ${r.exceptionDetails.text}: ` +
+          (r.exceptionDetails.exception?.description ?? ''),
+        );
+      }
+      return r.result.value;
+    };
+    const wait = async (expression, timeoutMs = 15000) => {
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline) {
+        if (await evalJs(expression)) return;
+        await new Promise(r => setTimeout(r, 150));
+      }
+      const ctx = await evalJs('window.pixelMatchError ?? document.body.innerText.slice(0,300)');
+      throw new Error(`Timed out waiting for: ${expression}\nPage: ${ctx}`);
+    };
+
+    await cdp.send('Page.enable', {}, sessionId);
+    await cdp.send('Page.navigate',
+      { url: `http://127.0.0.1:${server.address().port}/` }, sessionId);
+
+    // Errors inside the fixture are stored in pixelMatchError so wait() can report them.
+    await evalJs(
+      'window.pixelMatchSetup().catch(e => { window.pixelMatchError = e.stack; })',
+    );
+    await wait('window.pixelMatchReady', 30000);
+
+    // 4. Capture and compare pixels at each time point.
+    const THRESHOLD = 2;          // max per-channel difference (2/255)
+    const MIN_MATCH_RATIO = 0.99; // >=99% pixels must be within threshold
+
+    for (const ref of refs) {
+      const browserPixels = await evalJs(`window.captureAt(${ref.ts})`);
+
+      assert.ok(
+        Array.isArray(browserPixels),
+        `captureAt(${ref.ts}) must return an Array (got ${typeof browserPixels})`,
+      );
+      assert.equal(
+        browserPixels.length, CHIP_W * CHIP_H * 4,
+        `pixel array length at t=${ref.ts}: expected ${CHIP_W * CHIP_H * 4}, ` +
+        `got ${browserPixels.length}`,
+      );
+
+      // Resvg stores premultiplied alpha; canvas getImageData returns straight alpha.
+      // Convert Resvg premult -> straight: R_str = round(R_premult * 255 / A).
+      // Both engines (Resvg, Chrome/Skia) use the same round-half-up formula, so for
+      // flat-filled axis-aligned rects the converted values agree within 1/255.
+      let passing = 0;
+      const total = CHIP_W * CHIP_H;
+      const failures = []; // first few failing pixels for diagnostics
+
+      for (let p = 0; p < total; p++) {
+        const i = p * 4;
+        const rA = ref.pixels[i + 3];
+        const rR = rA > 0 ? Math.round(ref.pixels[i + 0] * 255 / rA) : 0;
+        const rG = rA > 0 ? Math.round(ref.pixels[i + 1] * 255 / rA) : 0;
+        const rB = rA > 0 ? Math.round(ref.pixels[i + 2] * 255 / rA) : 0;
+
+        const bR = browserPixels[i + 0];
+        const bG = browserPixels[i + 1];
+        const bB = browserPixels[i + 2];
+        const bA = browserPixels[i + 3];
+
+        const maxDiff = Math.max(
+          Math.abs(rR - bR),
+          Math.abs(rG - bG),
+          Math.abs(rB - bB),
+          Math.abs(rA - bA),
+        );
+
+        if (maxDiff <= THRESHOLD) {
+          passing++;
+        } else if (failures.length < 6) {
+          const x = p % CHIP_W;
+          const y = Math.floor(p / CHIP_W);
+          failures.push(
+            `(${x},${y}) ref=[${rR},${rG},${rB},${rA}] ` +
+            `browser=[${bR},${bG},${bB},${bA}] diff=${maxDiff}`,
+          );
+        }
+      }
+
+      const ratio = passing / total;
+      assert.ok(
+        ratio >= MIN_MATCH_RATIO,
+        `t=${ref.ts}: pixel-match ${(ratio * 100).toFixed(2)}% < ` +
+        `${MIN_MATCH_RATIO * 100}% (${total - passing}/${total} pixels exceed ` +
+        `${THRESHOLD}/255). First failures: ${failures.join('; ')}`,
+      );
+    }
+
+    await evalJs('window.pixelMatchCleanup()');
   }
 );
