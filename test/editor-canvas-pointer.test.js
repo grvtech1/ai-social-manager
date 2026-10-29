@@ -37,10 +37,13 @@ container.appendChild(video);
 
 window.overlayCommands = [];
 window.fakeDraft = { project: { package: { editSettings: { captions: { position: { x: 0.5, y: 0.76, scale: 1 } } } } } };
+// fakeSceneId is null initially so getCardState() returns null and the card stays hidden.
+// Tests can set window.fakeSceneId = 'sc_motion' and dispatch a resize to activate the card.
+window.fakeSceneId = null;
 
 mountCanvasOverlay(container, {
   getDraft: () => window.fakeDraft,
-  getSceneId: () => null,
+  getSceneId: () => window.fakeSceneId,
   onCommand: (cmd) => window.overlayCommands.push(cmd),
 });
 window.fixtureReady = true;
@@ -152,4 +155,48 @@ test('browser: canvas overlay pointer drag — 0 commands on move, 1 on up, clam
   // 5. No render jobs must have been queued at any point (the overlay never triggers a render).
   const renderJobs = db.all("SELECT type FROM jobs WHERE type IN ('content.render','content.preview')");
   assert.equal(renderJobs.length, 0, '0 render jobs queued during the entire gesture sequence');
+
+  // 6. Fix 2: onDrag must only update the ACTIVE handle's lastPoint.
+  //    Bug: onDrag set lastPoint on BOTH handles, so a card tap after a caption drag
+  //    would commit the caption's drag position as a motion.control command.
+  //    Activate the card handle by giving the draft a motion scene and firing a resize.
+  await evalJs(`
+    window.fakeDraft = {
+      project: {
+        package: {
+          editSettings: {
+            captions: { position: { x: 0.5, y: 0.76, scale: 1 } },
+            transforms: [{ sceneId: 'sc_motion_test', x: 0.5, y: 0.5, scale: 1 }],
+          },
+          scenes: [{ id: 'sc_motion_test', broll: { kind: 'motion', assetId: 'a1' } }],
+        },
+      },
+    };
+    window.fakeSceneId = 'sc_motion_test';
+    window.dispatchEvent(new Event('resize'));
+  `);
+  await wait(`document.querySelector('.eco-card')?.style.display !== 'none'`);
+  await evalJs('window.overlayCommands = []');
+
+  // Drag the caption handle to a new position — this must NOT poison the card's lastPoint.
+  const cap2 = JSON.parse(await evalJs(`JSON.stringify(document.querySelector('.eco-caption').getBoundingClientRect())`));
+  const c2x = Math.round(cap2.left + cap2.width / 2);
+  const c2y = Math.round(cap2.top + cap2.height / 2);
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: c2x, y: c2y, button: 'left', clickCount: 1, buttons: 1 }, sessionId);
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: c2x + 25, y: c2y + 25, button: 'left', buttons: 1 }, sessionId);
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: c2x + 25, y: c2y + 25, button: 'left', clickCount: 1, buttons: 0 }, sessionId);
+  await wait('window.overlayCommands.length === 1'); // caption.position from the drag above
+
+  // Now tap the card handle (pointerdown + immediate pointerup, no move).
+  // With the bug: onDrag already set card.lastPoint from the caption drag → fires motion.control.
+  // With the fix: card.lastPoint is null (never set for card) → no commit.
+  const card2 = JSON.parse(await evalJs(`JSON.stringify(document.querySelector('.eco-card').getBoundingClientRect())`));
+  const k2x = Math.round(card2.left + card2.width / 2);
+  const k2y = Math.round(card2.top + card2.height / 2);
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: k2x, y: k2y, button: 'left', clickCount: 1, buttons: 1 }, sessionId);
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: k2x, y: k2y, button: 'left', clickCount: 1, buttons: 0 }, sessionId);
+  await new Promise((r) => setTimeout(r, 300)); // allow any spurious command to arrive
+  const afterCardTap = await evalJs('window.overlayCommands.length');
+  assert.equal(afterCardTap, 1,
+    'card tap after caption drag must NOT fire motion.control (card lastPoint must stay null)');
 });

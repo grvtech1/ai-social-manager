@@ -230,11 +230,17 @@ export function mountCanvasOverlay(containerEl, { getDraft, getSceneId, onComman
     if (!result) return;
     const { x, y, videoRect } = result;
     const clamped = clampSafeArea(x, y);
-    caption.setLastPoint(clamped);
-    card.setLastPoint(clamped);
-    const target = e.target?.closest('.eco-caption');
-    if (target) positionHandle(caption.el, clamped, videoRect);
-    else positionHandle(card.el, clamped, videoRect);
+    // Only update the handle that is actually being dragged (the element that dispatched
+    // eco-drag). Setting lastPoint on the other handle would cause it to commit the wrong
+    // position on a later tap (pointerdown + pointerup without any move).
+    const isCaptionDrag = rawEvent.target?.closest('.eco-caption');
+    if (isCaptionDrag) {
+      caption.setLastPoint(clamped);
+      positionHandle(caption.el, clamped, videoRect);
+    } else {
+      card.setLastPoint(clamped);
+      positionHandle(card.el, clamped, videoRect);
+    }
   }
   overlay.addEventListener('eco-drag', onDrag);
 
