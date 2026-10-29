@@ -13,16 +13,44 @@ import { mediaUrl } from '../web/http.js';
 import { insideDir } from '../core/safe-paths.js';
 import { voiceFor } from '../media/voice-engines.js';
 
-const PAID_VOICES = new Set(['openai', 'elevenlabs']);
+/**
+ * Cloud/paid voice providers — a range preview must NEVER call these unless a
+ * reusable narration asset already exists.  IndicF5 enqueues Kaggle jobs; ElevenLabs
+ * and OpenAI charge money.  Only sapi and other free-local engines are safe with no asset.
+ */
+export const CLOUD_TTS_ENGINES = Object.freeze(new Set(['elevenlabs', 'openai', 'indicf5']));
 
-/** Guard: paid voices would re-charge; free voices and his own recording are fine. */
-function rangePreviewAllowed(settings, pkg) {
-  if (PAID_VOICES.has(voiceFor(settings, pkg).provider)) {
+/**
+ * Throw a Hinglish user-facing error if this content would need to re-synthesise narration
+ * via a paid/cloud engine.  If a `audio_narration` or `voice_narration` asset already
+ * exists on the item, `renderContent` will reuse it automatically (usesUpload path).
+ */
+export function assertNarrationReusable(db, contentId, settings, pkg) {
+  const provider = voiceFor(settings, pkg).provider;
+  if (!CLOUD_TTS_ENGINES.has(provider)) return; // free / local — always safe
+  const asset = db.get(
+    "SELECT id FROM assets WHERE content_id = ? AND kind IN ('audio_narration','voice_narration') ORDER BY created_at DESC LIMIT 1",
+    contentId,
+  );
+  if (!asset) {
     throw conflict(
-      'A range preview would pay for the voice again',
-      'Choose a free voice (your own recording, Kokoro, Piper or the Windows voice) in Setup → Production & voice.',
+      'Pehle ek baar poora render banao, phir hissa preview hoga',
+      'Studio mein poori AI video ya poora render chalao taki narration asset ban sake.',
     );
   }
+}
+
+/**
+ * When captions timing is set to "deepgram" (cloud ASR) but no stored transcript exists,
+ * the range render uses word-count estimation.  Return a Hinglish note so the UI can tell
+ * the user that timing will be exact in the full render.
+ */
+export function computeCaptionTimingNote(settings, narrationAsset) {
+  if (settings?.production?.timing?.method !== 'deepgram') return null;
+  let meta = null;
+  try { meta = narrationAsset?.meta_json ? JSON.parse(narrationAsset.meta_json) : null; } catch {}
+  if (meta?.transcript) return null;
+  return 'Captions ka time andaaza hai — final render mein exact hoga';
 }
 
 /** Return the render's own folder path when it is ours, else null (guards against crafted DB rows). */
@@ -81,7 +109,15 @@ export async function renderEditorRangeDraft({ db, contentId, versionId, sceneFr
     throw invalid(`Choose a scene range within 0–${sceneCount - 1} (${sceneCount} scenes)`);
   }
 
-  rangePreviewAllowed(settings, draftPackage);
+  // Guard: refuse early if a paid/cloud voice would need to re-synthesise narration.
+  // reuse existing narration asset if any, and throw Hinglish refusal if none.
+  assertNarrationReusable(db, contentId, settings, draftPackage);
+
+  // Look up narration asset once (before render) so we can compute the caption timing note.
+  const narrationAsset = db.get(
+    "SELECT * FROM assets WHERE content_id = ? AND kind = 'audio_narration' ORDER BY created_at DESC LIMIT 1",
+    contentId,
+  );
 
   // Drop stale (in-progress, failed) range previews before starting.
   dropRangePreviews(db, contentId, null);
@@ -117,6 +153,9 @@ export async function renderEditorRangeDraft({ db, contentId, versionId, sceneFr
       durationSeconds: result.durationSeconds,
       url: row?.video_path ? mediaUrl(paths.data, row.video_path) : null,
       renderId: result.renderId,
+      // Pass original settings (before rangeSettings()) — deepgram was switched to
+      // estimated_from_word_count for the render, so captions are approximate.
+      captionNote: computeCaptionTimingNote(settings, narrationAsset),
     };
   } catch (err) {
     // Working files for a failed range preview go now; the row (with the error) stays until retried.
