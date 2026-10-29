@@ -517,13 +517,17 @@ test('M2 R3: disclosure text says AI animation and cloned voice, NOT "video clip
       assert.ok(!allText.includes('video clips are AI-generated'),
         `disclosure text must not say "video clips are AI-generated" (syntheticVideo text is wrong for HyperFrames); found in: ${allText.slice(0, 300)}`);
 
-      // Must describe AI animation and cloned voice (aiTwin text covers both)
-      const hasAiAnimation = /lip movements made by AI|AI twin|AI.{0,30}animation/i.test(allText);
-      const hasClonedVoice = /AI clone|cloned voice|clone of my own voice/i.test(allText);
+      // Must describe AI-animated avatar and synthetic voice (syntheticPresenter + syntheticVoice).
+      // aiTwin text ("my real face from an earlier recording") is wrong for Muse/P3 reels — the
+      // Muse rig is not the creator's own face, so aiTwin must NOT appear.
+      const hasAiAnimation = /AI.{0,30}animated|AI.{0,30}animation/i.test(allText);
+      const hasSyntheticVoice = /synthetic.*voice|text-to-speech/i.test(allText);
+      assert.ok(!allText.includes('AI twin'),
+        `disclosure text must NOT say "AI twin" for Muse reels; got: ${allText.slice(0, 300)}`);
       assert.ok(hasAiAnimation,
-        `disclosure text must mention AI animation (lip movements made by AI / AI twin); got: ${allText.slice(0, 300)}`);
-      assert.ok(hasClonedVoice,
-        `disclosure text must mention AI cloned voice; got: ${allText.slice(0, 300)}`);
+        `disclosure text must mention AI-animated avatar (syntheticPresenter text); got: ${allText.slice(0, 300)}`);
+      assert.ok(hasSyntheticVoice,
+        `disclosure text must mention synthetic/TTS voice (syntheticVoice text); got: ${allText.slice(0, 300)}`);
     } finally {
       if (dir) fs.rmSync(dir, { recursive: true, force: true });
     }

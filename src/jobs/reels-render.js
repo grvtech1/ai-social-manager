@@ -469,14 +469,17 @@ export async function reelsRenderJob({
   if (!check.ok) {
     throw new AppError('reels_spec_invalid', `Import spec package is invalid: ${check.issues.slice(0, 3).map((i) => `${i.path}: ${i.message}`).join('; ')}`, { retryable: false });
   }
-  // M4: Honor spec.disclosureProfile when present; fall back to legacy HyperFrames defaults.
+  // M4: Honor spec.disclosureProfile when present; fall back to correct Muse/P3 defaults.
   // spec.disclosureProfile is written by enqueueAnimatedRender and controls:
   //   syntheticPresenter — animated/avatar presenter (sets youtube.containsSyntheticMedia)
   //   aiTwin            — true only when the avatar is the creator's own recorded face
   //   syntheticVoice    — true for TTS/cloned voice, false for a real uploaded recording
+  //   animated          — internal flag; marks this as an animated rig render (no disclosure text)
   //
-  // Legacy default (no profile in spec): use aiTwin:true for older HyperFrames projects.
-  const disclosureProfile = spec.disclosureProfile ?? { aiTwin: true, syntheticPresenter: true, syntheticVoice: true };
+  // Legacy default (no profile in spec): syntheticPresenter + syntheticVoice.
+  // aiTwin ("my real face from an earlier recording") is NOT the default because the Muse rig
+  // is an animated avatar — not the creator's real face.
+  const disclosureProfile = spec.disclosureProfile ?? { syntheticPresenter: true, syntheticVoice: true, animated: true };
   const disclosedPkg = withDisclosures(deliveredPkg, disclosureProfile);
   signal?.throwIfAborted();
 
