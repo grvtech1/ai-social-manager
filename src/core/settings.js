@@ -425,6 +425,13 @@ export const settingsSchema = z.object({
     // A new camera video in his own room: review 104's light polish, the same with the room softly out of focus
     // (depth, slower), or as recorded (each video may change it).
     look: z.enum(['polish', 'depth', 'original']),
+    // Animated presenter (P4/P5): Muse rig assets and Rhubarb lip-sync tool, both on this PC.
+    // '' means the feature is off; both paths are validated at use, not at startup.
+    // Set via data/local-tools.json pattern (absolute paths, not UNC).
+    animated: z.object({
+      rigDir: z.string().max(500),
+      rhubarbPath: z.string().max(500),
+    }),
   }),
   // Stock clips for the clip half (Pexels: free licence, needs a free API key).
   stock: z.object({ provider: z.enum(['pexels']), orientation: z.enum(['portrait', 'landscape', 'square']), maxClipMB: z.number().int().min(5).max(200) }),
