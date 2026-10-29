@@ -23,9 +23,10 @@ function dirSize(dir) {
  * Returns how many.
  */
 export function markInterruptedRenders(db, { now = new Date() } = {}) {
-  const stale = db.all("SELECT id, dir, status FROM renders WHERE status IN ('running', 'previewing')");
+  const stale = db.all("SELECT id, dir, status FROM renders WHERE status IN ('running', 'previewing', 'range_previewing')");
   for (const r of stale) {
-    db.run('UPDATE renders SET status = ?, error = ?, finished_at = ? WHERE id = ?', r.status === 'previewing' ? 'preview_failed' : 'failed', 'Interrupted: the app stopped while it rendered', now.toISOString(), r.id);
+    const failedStatus = r.status === 'previewing' ? 'preview_failed' : r.status === 'range_previewing' ? 'range_preview_failed' : 'failed';
+    db.run('UPDATE renders SET status = ?, error = ?, finished_at = ? WHERE id = ?', failedStatus, 'Interrupted: the app stopped while it rendered', now.toISOString(), r.id);
     try {
       dropIntermediates(r.dir, { keepText: true });
     } catch {
@@ -39,14 +40,16 @@ export function pruneRenders(db, { olderThanDays, now = new Date(), dryRun = fal
   const cutoff = new Date(now.getTime() - olderThanDays * 86_400_000).toISOString();
   const inUse = new Set(
     db.all(
-      `SELECT r.dir FROM renders r JOIN content_items c ON c.current_version_id = r.version_id WHERE c.state != 'cancelled'
+      `SELECT r.dir FROM renders r JOIN content_items c ON c.current_version_id = r.version_id
+          WHERE c.state != 'cancelled'
+            AND r.status NOT IN ('preview','previewing','preview_failed','range_preview','range_previewing','range_preview_failed')
        UNION SELECT r.dir FROM renders r JOIN approvals a ON a.render_id = r.id WHERE a.revoked_at IS NULL
        UNION SELECT r.dir FROM renders r JOIN approvals a ON a.render_id = r.id JOIN posts p ON p.approval_id = a.id
-       UNION SELECT dir FROM renders WHERE created_at >= ? OR status = 'running'`,
+       UNION SELECT dir FROM renders WHERE created_at >= ? OR status IN ('running', 'range_previewing')`,
       cutoff
     ).map((r) => path.resolve(r.dir))
   );
-  const candidates = db.all("SELECT id, dir FROM renders WHERE created_at < ? AND status IN ('succeeded', 'failed', 'preview', 'previewing', 'preview_failed') AND dir IS NOT NULL", cutoff);
+  const candidates = db.all("SELECT id, dir FROM renders WHERE created_at < ? AND status IN ('succeeded', 'failed', 'preview', 'previewing', 'preview_failed', 'range_preview', 'range_previewing', 'range_preview_failed') AND dir IS NOT NULL", cutoff);
   const base = path.resolve(paths.media) + path.sep;
   let freedBytes = 0;
   const removed = [];

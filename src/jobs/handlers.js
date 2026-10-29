@@ -49,6 +49,7 @@ import { autoPickStock } from '../media/stock.js';
 import { coverJob } from '../media/cover-choice.js';
 import { makePreview } from '../content/preview-job.js';
 import { renderEditorRange } from '../content/editor-preview.js';
+import { renderEditorRangeDraft } from '../content/editor-range-preview.js';
 import { renderEditorDelivery } from '../content/editor-delivery.js';
 import { autoDraftImagePosts, makeImagePost, publishImagePostFacebook, publishImagePostInstagram } from '../imageposts/jobs.js';
 import { AppError } from '../core/errors.js';
@@ -346,6 +347,7 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null,ve
     // A quick look at the video (540×960, fast), always on this PC; never approved or published.
     'content.preview': ({ contentId }, ctx) => makePreview({ db, secrets, settings: getSettings(), contentId, jobId: ctx.job.id, log: ctx.log }),
     'editor.range': (payload) => renderEditorRange({db,...payload}),
+    'editor.range-draft': (payload, ctx) => renderEditorRangeDraft({ db, secrets, settings: getSettings(), log: ctx.log, ...payload }),
     'editor.delivery': (payload) => renderEditorDelivery({db,...payload}),
     'content.render': async ({ contentId, force = false, chain = true, local = false }, ctx) => {
       const settings = getSettings();

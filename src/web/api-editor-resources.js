@@ -5,6 +5,7 @@ import {editorCaptions} from '../content/editor-preview.js';
 import {currentVersion,latestRender} from '../content/store.js';
 import {enqueue} from '../jobs/queue.js';
 import {sha256} from '../core/util.js';
+import {getEditorDraft} from '../content/edit-drafts.js';
 
 export function registerEditorResources(router,{db}) {
   router.get('/api/editor/media',(req,res,params,url) => {
@@ -20,6 +21,15 @@ export function registerEditorResources(router,{db}) {
     const render=latestRender(db,version.id);
     if(!render||b.to>render.duration_s+0.001)throw invalid('Make the current full render before requesting a range sample');
     ok(res,{job:enqueue(db,{type:'editor.range',payload:{contentId:id,versionId:version.id,renderId:render.id,videoSha256:render.video_sha256,from:b.from,to:b.to},idempotencyKey:`editor-range:${render.id}:${render.video_sha256}:${sha256(JSON.stringify([b.from,b.to]))}`,maxAttempts:1})});
+  });
+  router.post('/api/content/:id/editor/range-draft', async (req, res, { id }) => {
+    const b = await readJson(req, 4096);
+    const version = currentVersion(db, id);
+    if (!version || version.id !== b.versionId) throw invalid('Send the current versionId');
+    const sceneCount = getEditorDraft(db, id).project.package.scenes.length;
+    if (!Number.isInteger(b.sceneFrom) || !Number.isInteger(b.sceneTo) || b.sceneFrom < 0 || b.sceneTo < b.sceneFrom || b.sceneTo >= sceneCount) throw invalid(`Choose a scene range within 0–${sceneCount - 1}`);
+    const idem = `range-draft:${version.id}:${b.sceneFrom}:${b.sceneTo}`;
+    ok(res, { job: enqueue(db, { type: 'editor.range-draft', payload: { contentId: id, versionId: version.id, sceneFrom: b.sceneFrom, sceneTo: b.sceneTo }, idempotencyKey: idem, maxAttempts: 1 }) });
   });
   router.post('/api/editor/presets',async(req,res) => ok(res,saveEditorPreset(db,await readJson(req,32768))));
   router.post('/api/content/:id/editor/package',async(req,res,{id}) => {
