@@ -10,8 +10,12 @@ import { paths } from '../config.js';
 import { AppError, MissingRequirementError } from '../core/errors.js';
 
 /** The browser to run: ASM_BROWSER when set, else Edge, else Chrome/Chromium; null when there is none. */
-export function locateBrowser({ env = process.env, platform = process.platform, exists = fs.existsSync } = {}) {
-  if (env.ASM_BROWSER && exists(env.ASM_BROWSER)) return env.ASM_BROWSER;
+export function locateBrowser(opts = {}) {
+  return browserCandidates(opts)[0] ?? null;
+}
+
+/** Every installed browser, in the order to try: ASM_BROWSER when set, Edge, Chrome/Chromium (each once). */
+export function browserCandidates({ env = process.env, platform = process.platform, exists = fs.existsSync } = {}) {
   const pf86 = env['ProgramFiles(x86)'];
   const pf = env.ProgramFiles;
   const local = env.LOCALAPPDATA;
@@ -26,8 +30,11 @@ export function locateBrowser({ env = process.env, platform = process.platform, 
     : platform === 'darwin'
       ? ['/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Chromium.app/Contents/MacOS/Chromium']
       : ['/usr/bin/microsoft-edge', '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser', '/snap/bin/chromium'];
-  return candidates.filter(Boolean).find((p) => exists(p)) ?? null;
+  return [...new Set([env.ASM_BROWSER, ...candidates].filter((p) => p && exists(p)))];
 }
+
+// The browser that last started (29 Oct 2026: Edge 156.0.4314.50 closed as it started on his laptop; Chrome worked).
+let lastWorking = null;
 
 /**
  * DevTools over the browser's pipe (--remote-debugging-pipe): each message is JSON followed by a
@@ -206,8 +213,27 @@ export function clearBrowserLeftovers({ dir = paths.tmp, olderThanMs = 10 * 60_0
  * on 127.0.0.1 (capture-proxy.js), this PC's own addresses included; no direct UDP (WebRTC).
  * `close()` ends the browser and deletes the profile; always call it (in a finally).
  */
-export async function launchBrowser({ bin = locateBrowser(), width = 900, height = 1000, proxyPort = null, startTimeoutMs = 20_000 } = {}) {
-  if (!bin) throw new MissingRequirementError('No browser to capture web pages with', 'Install Microsoft Edge or Google Chrome (or set ASM_BROWSER to the browser\'s path).');
+export async function launchBrowser({ bin = null, candidates = null, ...opts } = {}) {
+  // One that closes as it starts (a broken update) is skipped: the next installed browser is tried, and the one that
+  // worked is tried first next time.
+  const found = bin ? [bin] : candidates ?? browserCandidates();
+  const list = lastWorking && found.includes(lastWorking) ? [lastWorking, ...found.filter((b) => b !== lastWorking)] : found;
+  if (!list.length) throw new MissingRequirementError('No browser to capture web pages with', 'Install Microsoft Edge or Google Chrome (or set ASM_BROWSER to the browser\'s path).');
+  const failures = [];
+  for (const b of list) {
+    try {
+      const browser = await launchOne(b, opts);
+      lastWorking = b;
+      return browser;
+    } catch (err) {
+      if (err.code !== 'browser_failed') throw err;
+      failures.push(`${path.basename(b)}: ${err.message}`);
+    }
+  }
+  throw new AppError('browser_failed', `No browser started (${list.length} browser${list.length > 1 ? 's' : ''} tried: ${failures.join('; ')})`, { status: 502 });
+}
+
+async function launchOne(bin, { width = 900, height = 1000, proxyPort = null, startTimeoutMs = 20_000 } = {}) {
   fs.mkdirSync(paths.tmp, { recursive: true });
   const profile = fs.mkdtempSync(path.join(paths.tmp, PROFILE_PREFIX));
   const args = [
@@ -242,6 +268,7 @@ export async function launchBrowser({ bin = locateBrowser(), width = 900, height
     cdp.timeoutMs = 30_000;
     return {
       cdp,
+      bin,
       async close() {
         await cdp.send('Browser.close').catch(() => {});
         cdp.close();
