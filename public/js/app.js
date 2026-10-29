@@ -2,7 +2,7 @@ import { api, act, state, toast } from './lib.js';
 import { makeRouteGuard } from './route-guard.js';
 
 // All routable views, including new home
-const VIEWS = ['home', 'overview', 'studio', 'editor', 'posts', 'calendar', 'research', 'publishing', 'analytics', 'community', 'learning', 'operations', 'setup'];
+const VIEWS = ['home', 'overview', 'studio', 'editor', 'posts', 'calendar', 'research', 'publishing', 'analytics', 'community', 'operations', 'setup'];
 
 // Which top-bar nav link is "active" for each routed view
 const NAV_MAP = {
@@ -16,13 +16,13 @@ const NAV_MAP = {
   publishing: 'more',      // hidden pages live under "More"
   analytics: 'analytics',
   community: 'more',       // hidden pages live under "More"
-  learning: 'more',        // hidden pages live under "More"
+  learning: 'analytics',   // #/learning redirects into the analytics Learning tab
   operations: 'more',      // hidden pages live under "More"
   setup: 'setup',
 };
 
 // The browser tab names the page, as the menu does.
-const TITLES = { home: 'Home', overview: 'Overview', studio: 'Videos', editor: 'Edit video', posts: 'Posts', calendar: 'Calendar', research: 'Ideas', publishing: 'Connections', analytics: 'Results', community: 'Comment DM rules', learning: 'Reports & learning', operations: 'Operations', setup: 'Settings' };
+const TITLES = { home: 'Home', overview: 'Overview', studio: 'Videos', editor: 'Edit video', posts: 'Posts', calendar: 'Calendar', research: 'Ideas', publishing: 'Connections', analytics: 'Stats', community: 'Comment DM rules', learning: 'Stats', operations: 'Operations', setup: 'Settings' };
 
 const viewEl = document.getElementById('view');
 let current = null;
@@ -121,6 +121,11 @@ async function route() {
   const rawHash = location.hash.replace(/^#\/?/, '') || 'home';
   const [rawPath, rawQs = ''] = rawHash.split('?');
   const [name, ...rest] = rawPath.split('/');
+  // #/learning folds into analytics — redirect old links so bookmarks still work.
+  if (name === 'learning') {
+    location.replace('#/analytics?tab=learning');
+    return;
+  }
   const params = Object.fromEntries(new URLSearchParams(rawQs));
   const view = VIEWS.includes(name) ? name : 'home';
   setActiveNav(view);

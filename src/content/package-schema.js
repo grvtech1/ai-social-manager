@@ -461,6 +461,19 @@ export const packageSchema = z.object({
     music: z.object({ enabled: z.boolean().optional(), assetId: z.string().max(60).nullable().optional(), volumeDb: z.number().min(-60).max(0).optional(), fadeIn: z.number().min(0).max(10).optional(), fadeOut: z.number().min(0).max(10).optional(), mute: z.boolean().optional() }).strict().optional(),
     sfx: z.object({ enabled: z.boolean().optional(), volumeDb: z.number().min(-60).max(0).optional(), fadeIn: z.number().min(0).max(10).optional(), fadeOut: z.number().min(0).max(10).optional(), mute: z.boolean().optional() }).strict().optional(),
     transforms:z.array(z.object({sceneId:text(12),x:z.number().min(0).max(1),y:z.number().min(0).max(1),scale:z.number().min(0.5).max(1.5),opacity:z.number().min(0.2).max(1),keyframes:z.array(z.object({at:z.number().min(0).max(3600),x:z.number().min(0).max(1),y:z.number().min(0).max(1),scale:z.number().min(0.5).max(1.5),opacity:z.number().min(0.2).max(1),easing:z.enum(['linear','ease-in','ease-out','ease-in-out'])}).strict()).max(30)}).strict()).max(10).optional(),
+    // Slice 4 (M2): per-cue time and text edits. Each entry overrides one dynamically-computed cue
+    // by its zero-based index. Times are milliseconds so the UI avoids float rounding. Raw newlines
+    // are forbidden: they break the ASS event line format.
+    captionOverride: z.array(z.object({
+      cueIndex: z.number().int().min(0).max(1999),
+      startMs: z.number().int().min(0).max(36000000),
+      endMs: z.number().int().min(1).max(36000000),
+      text: text(400).refine(t => !/[\r\n]/.test(t), 'Caption override text cannot contain line breaks'),
+      // Anchor fields (stored by the editor at command time; absent on overrides saved before this feature).
+      // applyCaptionOverride uses these for resilient matching after cue regeneration (script/voice change).
+      anchorText: z.string().max(80).optional(),
+      anchorStartMs: z.number().int().min(0).max(36000000).optional(),
+    }).strict().refine(o => o.endMs > o.startMs, 'A caption override must end after it starts')).max(2000).optional(),
   }).strict().optional(),
   // Per-video voice engine: overrides Setup's voice. engine selects the synthesiser; the ElevenLabs
   // fields override Setup's voice ID and model for this video only. (Contract 1, Wave H.)
@@ -469,6 +482,9 @@ export const packageSchema = z.object({
     narrationAssetId: z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/).optional(),
     elevenlabsVoiceId: z.string().max(60).optional(),
     elevenlabsModel: z.string().max(60).optional(),
+    // Slice 5 (29 Oct 2026): editor voice.pick commands store manual seed choices here until
+    // Apply + voice.candidates.join resolves them into a narrationAssetId.  Cleared by the job.
+    pickedSeeds: z.array(z.object({ unitId: z.string().min(1).max(60), seed: z.number().int().min(0).max(2147483647) }).strict()).max(120).optional(),
   }).optional(),
   // "Poori AI video" run record: written once when startFullAi is called (Wave H3). Presence means
   // this version was started with the full-AI flow; the fields drive fullAiNext and the UI steps.

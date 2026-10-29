@@ -197,9 +197,51 @@ export function listVoiceCandidates(db,contentId) {
   if(!version)throw invalid('Create the script first');
   if(version.package.presenter?.mode && version.package.presenter.mode!=='none')return {versionId:version.id,available:false,units:[],runId:null,fingerprint:voiceTextFingerprint(version.package.scenes),reason:'This video uses its presenter recording. Preserved narration choices are available on the faceless voice route.'};
   const {fingerprint,source,meta,candidateSet}=candidateSource(db,contentId,version);
-  if(!source)return {versionId:version.id,fingerprint,runId:null,available:false,units:[],reason:'No preserved candidates match this exact narration. Older runs contain only the joined voice.'};
+  if(!source){
+    // Issue 3 fix (30 Oct 2026): if the version still has pickedSeeds but no matching candidateSet,
+    // the script was edited after the picks were made.  Surface a Hinglish warning so the editor can
+    // see the problem in the Sounds step and re-run voice generation.
+    const stalePicks=(version.package.voice?.pickedSeeds?.length??0)>0;
+    return {versionId:version.id,fingerprint,runId:null,available:false,units:[],
+      reason:'No preserved candidates match this exact narration. Older runs contain only the joined voice.',
+      ...(stalePicks?{stalePicks:true,staleWarning:'Voice takes purane ho gaye — script badli, naye takes banao'}:{})};
+  }
   const selected=new Map((meta.voiceSelections??[]).map(s=>[s.unitId,s.candidateId]));
-  return {versionId:version.id,fingerprint,runId:candidateSet.runId,available:true,units:candidateSet.units.map(unit=>({id:unit.id,sceneId:unit.sceneId,text:unit.text,selectedCandidateId:selected.get(unit.id)??unit.candidates.find(c=>c.seed===unit.defaultSeed)?.id,candidates:unit.candidates.map(c=>{const asset=db.get('SELECT * FROM assets WHERE id=? AND content_id=? AND kind=?',c.id,contentId,'voice_candidate');return {id:c.id,url:asset&&safeFile(asset.path)?mediaUrl(paths.data,asset.path):null,seconds:c.seconds,seed:c.seed,model:c.model,sourceSha256:c.sha256,diagnostics:{asrScore:Number.isFinite(c.asrScore)?c.asrScore:null,heard:typeof c.heard==='string'?c.heard.slice(0,2000):null},needsReview:true};})}))};
+  return {versionId:version.id,fingerprint,runId:candidateSet.runId,available:true,units:candidateSet.units.map(unit=>{
+    // Slice 5: smart pick hint — best seed by ASR score + key-term coverage (no pause data stored).
+    // Omitted when asrScore unavailable; shown in the UI only when it differs from the user's pick.
+    let smartPickSeed=null;
+    try{const hints=unit.candidates.map(c=>({seed:c.seed,asrScore:c.asrScore??0,heard:c.heard??'',pauses:0,longest:0}));const{seed}=pickTake({id:unit.id,text:unit.text},hints);smartPickSeed=seed;}catch{/* omit */}
+    return {id:unit.id,sceneId:unit.sceneId,text:unit.text,smartPickSeed,selectedCandidateId:selected.get(unit.id)??unit.candidates.find(c=>c.seed===unit.defaultSeed)?.id,candidates:unit.candidates.map(c=>{const asset=db.get('SELECT * FROM assets WHERE id=? AND content_id=? AND kind=?',c.id,contentId,'voice_candidate');return {id:c.id,url:asset&&safeFile(asset.path)?mediaUrl(paths.data,asset.path):null,seconds:c.seconds,seed:c.seed,model:c.model,sourceSha256:c.sha256,diagnostics:{asrScore:Number.isFinite(c.asrScore)?c.asrScore:null,heard:typeof c.heard==='string'?c.heard.slice(0,2000):null},needsReview:true};})};
+  })};
+}
+
+/**
+ * Slice 5 (29 Oct 2026): Translate the current version's pickedSeeds into
+ * [{unitId, candidateId, seed}] selections ready for selectVoiceCandidates.
+ * Returns null when no matching candidate set exists for the current script.
+ * Unpicked units fall back to defaultSeed; a missing defaultSeed candidate falls
+ * back to the first available candidate for that unit.
+ */
+export function readCandidates(db, contentId) {
+  const version = currentVersion(db, contentId);
+  if (!version) return null;
+  const { source, candidateSet } = candidateSource(db, contentId, version);
+  if (!source || !candidateSet) return null;
+  const pickedSeeds = version.package.voice?.pickedSeeds ?? [];
+  // Issue 2 fix (30 Oct 2026): if the version has no picks the join is already resolved (or was never
+  // needed). Returning null lets the handler's !selections guard skip silently, preventing V3 on retry.
+  if (!pickedSeeds.length) return null;
+  return candidateSet.units.map(unit => {
+    const pick = pickedSeeds.find(p => p.unitId === unit.id);
+    const seed = pick != null ? pick.seed : unit.defaultSeed;
+    const candidate =
+      unit.candidates.find(c => c.seed === seed) ??
+      unit.candidates.find(c => c.seed === unit.defaultSeed) ??
+      unit.candidates[0];
+    // Return only unitId + candidateId — selectVoiceCandidates rejects extra keys.
+    return { unitId: unit.id, candidateId: candidate.id };
+  });
 }
 
 /** PCM joins reuse the kernel's already tightened/normalised candidates. No synthesis occurs. */
@@ -251,11 +293,24 @@ export async function selectVoiceCandidates({db,contentId,versionId,selections})
       const active=db.all("SELECT type,payload_json FROM jobs WHERE status IN ('queued','running','paused')");
       if(active.some(j=>['content.render','content.preview','takes.join','content.storyboard','content.regenerate'].includes(j.type)&&parseJson(j.payload_json,{}).contentId===contentId))throw conflict('Wait for the current edit/render before choosing narration');
       if(db.get("SELECT id FROM voice_runs WHERE content_id=? AND status IN ('queued','transliterating','uploading','running','downloading')",contentId))throw conflict('Wait for the active voice run before choosing preserved narration');
-      const nextPackage=withDisclosures({...version.package,voice:{...version.package.voice,engine:'indicf5',narrationAssetId:assetId}},{syntheticVoice:true});
+      // Slice 5: strip editor pick markers — they are resolved into narrationAssetId here.
+      const {pickedSeeds:_picks,...voiceRest}=version.package.voice??{};
+      const nextPackage=withDisclosures({...version.package,voice:{...voiceRest,engine:'indicf5',narrationAssetId:assetId}},{syntheticVoice:true});
       const next=addVersion(db,contentId,nextPackage,{createdBy:'owner',note:'Selected preserved narration candidates',actor:'owner'});
       if(next.package.voice.narrationAssetId!==assetId)throw conflict('The narration selection binding is not supported by this app version');
       resetEditorDraft(db,contentId,draft.rev);
-      db.run("INSERT INTO assets (id,kind,path,original_name,sha256,origin,usage_rights,voice_consent,illustrative,privacy_checked,content_id,created_at,meta_json,platforms_allowed_json) VALUES (?,'voice_narration',?,'selected-narration.wav',?,'generated','owned',1,0,1,?,?,?,'[\"youtube\",\"instagram\",\"facebook\"]')",assetId,dest,digest,contentId,nowIso(),JSON.stringify({versionId:next.id,narrationFingerprint:fingerprint,scenes:timeline,words,runId:candidateSet.runId,voiceCandidates:candidateSet,voiceSelections:accepted,needsReview:true}));
+      // Issue 2 fix (30 Oct 2026): stamp manualSeed INSIDE the tx so it is atomic with the INSERT.
+      // If the handler crashes after commit but before the old out-of-tx write-back, the picks are
+      // already in the asset and a retry (idempotency gate: no pickedSeeds on V2) is a safe no-op.
+      const resolvedPicks=version.package.voice?.pickedSeeds??[];
+      const candidateSetForAsset=resolvedPicks.length?{...candidateSet,units:candidateSet.units.map(u=>{
+        const pick=resolvedPicks.find(p=>p.unitId===u.id);
+        if(!pick)return u;
+        const cand=u.candidates.find(c=>c.seed===pick.seed);
+        if(!cand||cand.seed===u.defaultSeed)return u;
+        return{...u,manualSeed:pick.seed};
+      })}:candidateSet;
+      db.run("INSERT INTO assets (id,kind,path,original_name,sha256,origin,usage_rights,voice_consent,illustrative,privacy_checked,content_id,created_at,meta_json,platforms_allowed_json) VALUES (?,'voice_narration',?,'selected-narration.wav',?,'generated','owned',1,0,1,?,?,?,'[\"youtube\",\"instagram\",\"facebook\"]')",assetId,dest,digest,contentId,nowIso(),JSON.stringify({versionId:next.id,narrationFingerprint:fingerprint,scenes:timeline,words,runId:candidateSetForAsset.runId,voiceCandidates:candidateSetForAsset,voiceSelections:accepted,needsReview:true}));
       const job=enqueue(db,{type:'content.preview',payload:{contentId},idempotencyKey:`voice-candidates-preview:${next.id}`,maxAttempts:1});
       db.audit('owner','voice.candidates.select',contentId,{versionId:next.id,assetId,selections:accepted});
       return {versionId:next.id,assetId,jobId:job.id,needsReview:true};

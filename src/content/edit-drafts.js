@@ -1,11 +1,14 @@
 // Persistent local drafts. Every change uses compare-and-swap; versions/jobs change only on Apply.
 import { applyEditorCommand, createEditProject, parseEditorCommand, sameProject } from './edit-project.js';
 import fs from 'node:fs';
-import { addVersion, currentVersion, getItem, getVersion } from './store.js';
+import { addVersion, currentVersion, getItem, getVersion, latestRender } from './store.js';
+import { editorCaptions } from './editor-preview.js';
 import { waitingFor } from './presenter-actions.js';
 import { editorSourcePackage } from './editor-source.js';
 import { editorSource } from './editor-source.js';
 import { savedTranscript } from '../media/transcript.js';
+import { getSettings } from '../core/settings.js';
+import { applyTranscriptAligned } from '../cloud/align-hindi.js';
 import { enqueue } from '../jobs/queue.js';
 import { canonicalJson, nowIso, parseJson, sha256File } from '../core/util.js';
 import { paths } from '../config.js';
@@ -16,7 +19,7 @@ import { conflict, invalid, notFound } from '../core/errors.js';
 
 const MAX_HISTORY = 60;
 const MAX_DRAFT_BYTES = 8 * 1024 * 1024;
-const MUTATING_JOBS = new Set(['content.render', 'content.preview', 'content.regenerate', 'takes.join', 'takes.plan', 'takes.from_recording', 'content.storyboard']);
+const MUTATING_JOBS = new Set(['content.render', 'content.preview', 'content.regenerate', 'takes.join', 'takes.plan', 'takes.from_recording', 'content.storyboard', 'voice.candidates.join']);
 function json(value) { return JSON.stringify(value); }
 function readRow(db, id) { return db.get('SELECT * FROM edit_drafts WHERE content_id = ?', id); }
 
@@ -109,6 +112,33 @@ function commandContext(db, id, command, prepared, project) {
     const transcript = savedTranscript(take);
     return { takeWords: transcript?.words ?? [], takeLimit: take.meta.takeLook?.seconds ?? transcript?.words.at(-1)?.end ?? 0 };
   }
+  if (command.type === 'caption.override') {
+    // Slice 4 (M2): supply the computed cues and video duration so applyEditorCommand can reject
+    // neighbour-cue overlaps and out-of-video times at command time rather than at render time.
+    // Gracefully degrades when no render exists yet — those checks are still enforced at render
+    // time (as a safety net that skips rather than fails the render).
+    try {
+      const cueResult = editorCaptions(db, id);
+      const render = latestRender(db, cueResult.versionId);
+      return { cues: cueResult.cues, duration: render?.duration_s ?? null, captionSource: cueResult.source };
+    } catch {
+      return {};   // no cues available — command-time spatial checks will be skipped
+    }
+  }
+  // [slice2-word-trim] M2 Slice 2 — load take words for trim.atWord from the scene's point.
+  if (command.type === 'trim.atWord') {
+    const scene = project.package.scenes?.[command.sceneIndex];
+    if (!scene) return {};
+    const pt = project.package.takePlan?.points?.find(p => p.sceneId === scene.id);
+    if (!pt) return {};
+    const take = ownedTake(db, id, pt.takeId);
+    const transcript = savedTranscript(take);
+    const rawWords = transcript?.words ?? [];
+    const useAligned = Boolean(getSettings(db).production?.captions?.alignedTimes);
+    const aligned = useAligned ? (take.meta.transcriptAligned ?? null) : null;
+    const trimWords = aligned ? applyTranscriptAligned(rawWords, aligned) : rawWords;
+    return { trimTakeId: pt.takeId, trimWords, trimPointStart: pt.start, trimPointEnd: pt.end };
+  }
   return {};
 }
 function assertMusic(db, id, music) {
@@ -140,7 +170,22 @@ export function commandEditorDraft(db, id, rev, input, prepared = {}) {
     commands.push({ command: result.command, before: project, after: result.project, at: nowIso() });
     if (commands.length > MAX_HISTORY) commands = commands.slice(-MAX_HISTORY);
     const draft = persist(db, id, row, result.project, commands, commands.length);
-    db.audit('owner', 'editor.command', id, { type: command.type, rev: draft.rev });
+    // [slice3-relink] For asset.relink: include both asset ids and sha256 hashes in the audit
+    // log so every replacement is traceable without inspecting raw package JSON.
+    if (command.type === 'asset.relink') {
+      const orig = db.get('SELECT sha256 FROM assets WHERE id = ?', command.assetId);
+      const repl = db.get('SELECT sha256 FROM assets WHERE id = ?', command.replacementAssetId);
+      db.audit('owner', 'editor.command', id, {
+        type: command.type,
+        rev: draft.rev,
+        assetId: command.assetId,
+        replacementAssetId: command.replacementAssetId,
+        originalSha256: orig?.sha256 ?? null,
+        replacementSha256: repl?.sha256 ?? null,
+      });
+    } else {
+      db.audit('owner', 'editor.command', id, { type: command.type, rev: draft.rev });
+    }
     return draft;
   });
 }
@@ -150,7 +195,9 @@ function relinkAssets(db,id,command) {
   const replacement=db.get('SELECT * FROM assets WHERE id = ?',command.replacementAssetId);
   const belongs=a => a && (a.content_id === id || (a.kind === 'music' && a.content_id === null));
   if (!belongs(original) || !belongs(replacement) || original.id === replacement.id || original.kind !== replacement.kind) throw invalid('Relink to the same kind of media owned by this project');
-  if (!/^[a-f0-9]{64}$/i.test(original.sha256 ?? '') || original.sha256 !== replacement.sha256) throw invalid('The replacement must match the original media hash exactly');
+  // [slice3-relink] Sha256 cross-match removed: replacement need not have the same hash
+  // as the original. Kind match + duration tolerance (prepareEditorCommand) + file-
+  // integrity check (hash matches the replacement's own DB record) are the new gate.
   if (fs.existsSync(original.path)) throw invalid('The original file is available; relink only missing media');
   if (!replacement.path || !fs.existsSync(replacement.path) || !insideDir(paths.data,fs.realpathSync(replacement.path)) || !fs.statSync(replacement.path).isFile()) throw invalid('Choose an available replacement imported into the app');
   return {original,replacement};
@@ -168,11 +215,23 @@ export async function prepareEditorCommand(db,id,input,{probeMedia=probe}={}) {
     return {verifiedClip:source.id,clipLimit:duration,size:after.size,mtimeMs:after.mtimeMs};
   }
   if (command.type !== 'asset.relink') return {};
-  const {replacement}=relinkAssets(db,id,command);
+  const {original,replacement}=relinkAssets(db,id,command);
   const before=fs.statSync(replacement.path);
   const hash=await sha256File(replacement.path);
   const after=fs.statSync(replacement.path);
   if (hash !== replacement.sha256 || before.size !== after.size || before.mtimeMs !== after.mtimeMs) throw invalid('The replacement file changed or does not match its saved hash');
+  // [slice3-relink] Duration tolerance: if the original stored a durationS in meta_json
+  // and the replacement can be probed, the durations must be within ±15 % (min 2 s).
+  // Gracefully degrades when original has no stored duration or probing fails.
+  const originalMeta=parseJson(original.meta_json,{});
+  if(Number.isFinite(originalMeta.durationS) && originalMeta.durationS>0) {
+    let repDuration=null;
+    try{repDuration=Number((await probeMedia(replacement.path)).format?.duration);}catch{/* probe failed — skip duration check */}
+    if(Number.isFinite(repDuration) && repDuration>0) {
+      const tolerance=Math.max(2,originalMeta.durationS*0.15);
+      if(Math.abs(repDuration-originalMeta.durationS)>tolerance) throw invalid(`Replacement duration (${repDuration.toFixed(1)} s) differs too much from the original (${originalMeta.durationS.toFixed(1)} s); choose a clip of similar length`);
+    }
+  }
   return {verifiedReplacement:replacement.id,size:after.size,mtimeMs:after.mtimeMs};
 }
 
@@ -224,6 +283,10 @@ function enqueueApplied(db, settings, id, previous, version,{forceJoin=false}={}
   const presenter = pkg.presenter?.assetId ? db.get('SELECT meta_json FROM assets WHERE id = ?', pkg.presenter.assetId) : null;
   const mustJoin = Boolean(pkg.takePlan && (takeChanged||forceJoin) && (parseJson(presenter?.meta_json,{}).joinedFrom || pkg.takePlan.points.some(p => p.takeId)));
   if (mustJoin) return { job: enqueue(db,{ type:'takes.join',payload:{contentId:id,editorVersionId:version.id}, idempotencyKey:`editor-join:${version.id}`,maxAttempts:1 }), rejoining:true };
+  // Slice 5 (29 Oct 2026): manual voice seed picks need a WAV join before preview.
+  // Takes-join wins over voice-join if both are somehow needed (different media types).
+  const hasPicks = (pkg.voice?.pickedSeeds?.length ?? 0) > 0;
+  if (hasPicks) return { job: enqueue(db,{ type:'voice.candidates.join',payload:{contentId:id},idempotencyKey:`voice-picks:${version.id}`,maxAttempts:2 }), voiceJoin:true };
   const wait = waitingFor(db,settings,id,pkg);
   if (wait) {
     db.run('UPDATE content_items SET state_reason = ? WHERE id = ?',`Waiting for ${wait}`,id);
@@ -275,6 +338,21 @@ export function restoreEditorVersion(db,settings,id,rev,versionId) {
     db.audit('owner','editor.restore',id,{sourceVersionId:source.id,versionId:version.id});
     return {draft,version,...queued};
   });
+}
+
+/**
+ * Slice 6 (M2): scan for drafts that had unsaved changes when the server stopped.
+ * Returns drafts with cursor > 0 that have not been touched in the last 10 minutes,
+ * so an active editing session (recent writes) is never mistaken for a crash remnant.
+ * Call this once at server startup before the job queue begins.
+ */
+export function recoverDrafts(db) {
+  const cutoff = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+  const rows = db.all(
+    'SELECT content_id, updated_at, rev FROM edit_drafts WHERE cursor > 0 AND updated_at < ?',
+    cutoff,
+  );
+  return rows.map((r) => ({ contentId: r.content_id, updatedAt: r.updated_at, rev: r.rev }));
 }
 
 /** Public source word choices contain no filesystem paths and cannot refer to another video's take. */

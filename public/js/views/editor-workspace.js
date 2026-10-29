@@ -5,6 +5,74 @@
 import { api, html, mount, raw, esc, toast, badge, edgeFade, keepTabInView } from '../lib.js';
 import { STEPS, mountStep } from './editor-workspace-step.js';
 
+// ── Range preview helpers (F4: moved from studio-editor modal to the workspace) ──────────────
+
+function rangeStatus(box, text, isError = false) {
+  const s = box.querySelector('[data-range-status]');
+  if (!s) return;
+  s.textContent = text;
+  s.dataset.tone = isError ? 'error' : 'pending';
+}
+
+/** Start polling job `jobId`; returns a `cancel()` function that stops the loop immediately. */
+function pollRangeJob(box, jobId) {
+  let cancelled = false;
+  let timerId = null;
+  const cancel = () => { cancelled = true; clearTimeout(timerId); timerId = null; };
+  const attempt = async () => {
+    if (cancelled) return;
+    timerId = null;
+    try {
+      const j = await api('GET', `/api/jobs/${jobId}`).catch(() => null);
+      if (cancelled) return;
+      if (!j) { rangeStatus(box, 'Preview tayaar hai — page reload karo.'); return; }
+      if (j.status === 'succeeded' && j.result?.url) {
+        const result = box.querySelector('[data-range-result]');
+        if (result) mount(result, html`<video controls playsinline preload="metadata" src="${j.result.url}" class="range-preview-video" aria-label="Range preview (draft scenes)"></video>`);
+        rangeStatus(box, `Hissa tayaar: scenes ${(j.result.sceneFrom ?? 0) + 1}–${(j.result.sceneTo ?? 0) + 1} ✓`);
+        box.querySelector('[data-range-go]')?.removeAttribute('disabled');
+        // terminal state — no further setTimeout
+      } else if (['failed', 'cancelled'].includes(j.status)) {
+        rangeStatus(box, `Range preview fail hua: ${j.error ?? 'kuch problem aayi'}`, true);
+        box.querySelector('[data-range-go]')?.removeAttribute('disabled');
+        // terminal state — no further setTimeout
+      } else {
+        timerId = setTimeout(attempt, 2000);
+      }
+    } catch { if (!cancelled) rangeStatus(box, 'Preview status nahi mila — page reload karo.'); }
+  };
+  timerId = setTimeout(attempt, 2000);
+  return cancel;
+}
+
+/**
+ * Wire the range preview button in `box`.
+ * Returns a `cancelAll()` function that cancels any active poll — call it on unmount or remount.
+ */
+function wireRangePreview(box, { id, versionId }) {
+  let activePollCancel = null;
+  const cancelAll = () => { activePollCancel?.(); activePollCancel = null; };
+  const btn = box.querySelector('[data-range-go]');
+  if (!btn) return cancelAll;
+  btn.addEventListener('click', async () => {
+    cancelAll(); // cancel any previous poll if user clicks the button again
+    const from = Number(box.querySelector('[data-range-from]').value);
+    const to = Number(box.querySelector('[data-range-to]').value);
+    if (to < from) { rangeStatus(box, '"Tak" scene "Se" se pehle nahi ho sakta', true); return; }
+    btn.disabled = true;
+    rangeStatus(box, 'Queue ho raha hai…');
+    try {
+      const r = await api('POST', `/api/content/${encodeURIComponent(id)}/editor/range-draft`, { versionId, sceneFrom: from, sceneTo: to });
+      rangeStatus(box, 'Render chal raha hai…');
+      if (r.job?.id) activePollCancel = pollRangeJob(box, r.job.id);
+    } catch (err) {
+      rangeStatus(box, `Fail hua: ${err.message}${err.hint ? ` — ${err.hint}` : ''}`, true);
+      btn.disabled = false;
+    }
+  });
+  return cancelAll;
+}
+
 const activeStep = new Map();          // contentId → last step, so coming back opens where he left
 // Applying a draft makes a new version, which revokes an approval and cancels a schedule: ask twice there.
 const GUARDED = new Set(['approved', 'scheduled']);
@@ -31,8 +99,10 @@ export async function mountWorkspace(el, { id, load }) {
   let data = await load();
   let disposed = false;
   let cleanupStep = null;
+  let cancelRangePoll = null;          // cancel fn for the active range-preview poll (or null)
   let epoch = 0;
   let draftState = null;               // { dirty, rev } from the last draft a step saw
+  let recoveryShown = false;           // Slice 6 (M2): show crash-recovery banner at most once per workspace open
   const step = () => activeStep.get(id) ?? STEPS[0].key;
   const index = () => STEPS.findIndex((s) => s.key === step());
 
@@ -48,6 +118,11 @@ export async function mountWorkspace(el, { id, load }) {
       </header>
       ${GUARDED.has(item.state) ? html`<div class="alert warn ew-guard" role="note"><span><strong>Ye video ${item.state === 'scheduled' ? 'scheduled' : 'approved'} hai.</strong> Badlaav draft mein save honge. Apply karne se naya version banega aur approval${item.state === 'scheduled' ? ' aur schedule' : ''} hat jayega.</span></div>` : ''}
       ${LOCKED[item.state] ? html`<div class="alert info ew-guard" role="note"><span><strong>Ye video ${LOCKED[item.state]}.</strong> Isliye yahan sirf dekh sakte ho: apply nahi hoga aur live post nahi badlegi. Badlaav chahiye to nayi editable video banao.</span></div>` : ''}
+      <div class="alert info ew-guard" role="note" data-ew-recovery hidden>
+        <span>Pichhla adhoora edit mila — wahin se shuru karo?</span>
+        <button class="btn sm" type="button" data-ew-recovery-keep>Haan, jaari rakho</button>
+        <button class="btn sm" type="button" data-ew-recovery-discard>Purana hatao</button>
+      </div>
       <div class="ew-body">
         <nav class="ew-steps" role="tablist" aria-label="Editor steps" aria-orientation="vertical">
           ${STEPS.map((s, i) => html`<button type="button" role="tab" id="ew-tab-${s.key}" data-step="${s.key}" aria-controls="ew-panel"><span class="ew-num" aria-hidden="true">${i + 1}</span><span class="ew-step-text"><strong>${s.label}</strong><small>${s.hint}</small></span></button>`)}
@@ -70,15 +145,74 @@ export async function mountWorkspace(el, { id, load }) {
     el.querySelector('[data-ew-prev]').addEventListener('click', () => { if (index() > 0) go(STEPS[index() - 1].key); });
     el.querySelector('[data-ew-next]').addEventListener('click', () => { if (index() < STEPS.length - 1) go(STEPS[index() + 1].key); });
     el.querySelector('[data-ew-apply]').addEventListener('click', apply);
+    // Slice 6 (M2): "Haan, jaari rakho" dismisses the crash-recovery banner.
+    el.querySelector('[data-ew-recovery-keep]')?.addEventListener('click', () => {
+      el.querySelector('[data-ew-recovery]')?.setAttribute('hidden', '');
+    });
+    // Slice 6 (M2): "Purana hatao" resets the draft to the last applied version (two-click confirm pattern).
+    el.querySelector('[data-ew-recovery-discard]')?.addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      if (btn.dataset.confirm !== '1') {
+        btn.dataset.confirm = '1';
+        btn.textContent = 'Pakka? Sab badlaav mit jayenge';
+        btn.classList.add('danger');
+        return;
+      }
+      delete btn.dataset.confirm;
+      btn.disabled = true;
+      try {
+        const draft = await api('GET', endpoint(id));
+        await api('POST', endpoint(id, 'reset'), { rev: draft.rev });
+        toast('Draft reset ho gaya — ab base version se shuru karo.');
+        el.querySelector('[data-ew-recovery]')?.setAttribute('hidden', '');
+        draftState = null;
+        await refresh();
+      } catch (err) {
+        toast(`Reset nahi hua: ${err.message}`, 'bad');
+        btn.disabled = false;
+        btn.textContent = 'Purana hatao';
+        btn.classList.remove('danger');
+      }
+    });
     edgeFade(tabs);                    // the phone's sideways step bar fades where more steps wait
   }
 
+  // Slice 6 (M2): show the crash-recovery banner once when the editor opens and finds a dirty draft
+  // whose updated_at is older than 10 minutes — the same rule as recoverDrafts() in edit-drafts.js.
+  // A draft the user is actively editing (updated_at is recent) never triggers the banner.
+  function showRecoveryBannerOnce(draft) {
+    if (recoveryShown || !draft?.dirty) return;
+    const cutoff = Date.now() - 10 * 60 * 1000;
+    if (!draft.updatedAt || new Date(draft.updatedAt).getTime() >= cutoff) return;
+    recoveryShown = true;
+    const banner = el.querySelector('[data-ew-recovery]');
+    if (banner) banner.removeAttribute('hidden');
+  }
+
   function preview() {
-    const { urls } = data.d;
+    const { urls, version } = data.d;
     const box = el.querySelector('.ew-preview');
-    mount(box, urls?.video
-      ? html`<div class="phone"><video controls playsinline preload="metadata" src="${urls.video}" ${urls.cover ? raw(`poster="${esc(urls.cover)}"`) : ''}></video></div><p class="help">The last applied version. Apply the draft to see your changes.</p>`
-      : html`<div class="empty">No video yet. Apply the draft (or render on the video page) to see it here.</div>`);
+    const scenes = version?.package?.scenes ?? [];
+    const fromOpts = raw(scenes.map((s, i) => `<option value="${i}">${esc(`Scene ${i + 1} · ${s.role ?? s.id}`)}</option>`).join(''));
+    const toOpts = raw(scenes.map((s, i) => `<option value="${i}"${i === scenes.length - 1 ? ' selected' : ''}>${esc(`Scene ${i + 1} · ${s.role ?? s.id}`)}</option>`).join(''));
+    mount(box, html`
+      ${urls?.video
+        ? html`<div class="phone"><video controls playsinline preload="metadata" src="${urls.video}" ${urls.cover ? raw(`poster="${esc(urls.cover)}"`) : ''}></video></div><p class="help">Last applied version. Draft apply karne ke baad changes dikhenге.</p>`
+        : html`<div class="empty">Abhi koi video nahi. Draft apply karo (ya video page pe render karo) — phir yahan dikhegi.</div>`}
+      ${scenes.length >= 1 ? html`
+        <div class="ew-range">
+          <p class="small muted">Hissa preview karo (apply se pehle dekho)</p>
+          <div class="ew-range-row">
+            <label class="field small"><span>Se</span><select data-range-from>${fromOpts}</select></label>
+            <label class="field small"><span>Tak</span><select data-range-to>${toOpts}</select></label>
+          </div>
+          <button class="btn small" type="button" data-range-go>Ye hissa preview karo</button>
+          <span class="ew-range-status small" data-range-status aria-live="polite"></span>
+          <div data-range-result></div>
+        </div>` : ''}
+    `);
+    cancelRangePoll?.(); // cancel any active poll before wiring the new preview pane
+    cancelRangePoll = wireRangePreview(box, { id, versionId: version?.id });
   }
 
   function chrome() {
@@ -130,7 +264,7 @@ export async function mountWorkspace(el, { id, load }) {
       const cleanup = await mountStep(step(), panel, {
         d: data.d, jobs: data.jobs, refresh, current,
         previewVideo: () => el.querySelector('.ew-preview video'),
-        onDraft: (draft) => { draftState = { dirty: Boolean(draft.dirty), stale: Boolean(draft.stale), rev: draft.rev }; if (current()) draftChip(); },
+        onDraft: (draft) => { draftState = { dirty: Boolean(draft.dirty), stale: Boolean(draft.stale), rev: draft.rev }; if (current()) { showRecoveryBannerOnce(draft); draftChip(); } },
       });
       if (current()) cleanupStep = cleanup; else cleanup?.();
     } catch (err) {
@@ -138,7 +272,7 @@ export async function mountWorkspace(el, { id, load }) {
     }
     if (!draftState && current()) {
       // The steps that do not read the draft still show whether one is waiting to be applied.
-      api('GET', endpoint(id)).then((draft) => { if (current()) { draftState = { dirty: Boolean(draft.dirty), stale: Boolean(draft.stale), rev: draft.rev }; draftChip(); } }).catch(() => {});
+      api('GET', endpoint(id)).then((draft) => { if (current()) { draftState = { dirty: Boolean(draft.dirty), stale: Boolean(draft.stale), rev: draft.rev }; showRecoveryBannerOnce(draft); draftChip(); } }).catch(() => {});
     }
   }
 
@@ -196,5 +330,5 @@ export async function mountWorkspace(el, { id, load }) {
   preview();
   chrome();
   await showStep();
-  return { destroy() { disposed = true; epoch++; cleanupStep?.(); el.querySelector('.ew-preview video')?.pause(); } };
+  return { destroy() { disposed = true; epoch++; cleanupStep?.(); cancelRangePoll?.(); cancelRangePoll = null; el.querySelector('.ew-preview video')?.pause(); } };
 }

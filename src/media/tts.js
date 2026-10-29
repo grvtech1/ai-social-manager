@@ -10,7 +10,7 @@ import { runPowerShell, psQuote } from '../core/powershell.js';
 import { ffmpeg, runBinary } from './ffmpeg.js';
 import { loadPricing, assertBudget, recordCost } from '../core/costs.js';
 import { getOps } from '../core/settings.js';
-import { IntegrationError, MissingRequirementError } from '../core/errors.js';
+import { conflict, IntegrationError, MissingRequirementError } from '../core/errors.js';
 import { jobSignal } from '../core/job-context.js';
 import { voiceFor } from './voice-engines.js';
 
@@ -258,8 +258,21 @@ export async function paidTts({ provider, jobs, voice, db, secrets, settings, jo
  * pkg is optional: when present, voiceFor(settings, pkg) is used so a video's own engine wins.
  * For uploaded narration the caller splits one file by text proportion instead.
  */
-export async function synthesiseScenes({ scenes, dir, settings, db, secrets, jobId, contentId, pkg = null }) {
+// [slice1-range] Cloud/paid providers that must NEVER re-synthesise narration for a range render.
+const CLOUD_TTS_PROVIDERS = new Set(['elevenlabs', 'openai', 'indicf5']); // [slice1-range]
+
+export async function synthesiseScenes({ scenes, dir, settings, db, secrets, jobId, contentId, pkg = null, isRange = false }) {
   const voice = voiceFor(settings, pkg);
+  // [slice1-range] Hard guard: belt-and-suspenders — a range preview must never re-synthesise
+  // via a paid/cloud provider.  ElevenLabs/OpenAI are normally bypassed by the usesUpload path
+  // in buildAudio (narrationAsset exists); IndicF5 always reaches here.  This guard catches any
+  // code path that somehow slips past assertNarrationTextUnchanged in editor-range-preview.js.
+  if (isRange && CLOUD_TTS_PROVIDERS.has(voice.provider)) { // [slice1-range]
+    throw conflict(
+      'Naya voice banane ke liye poora render chahiye — range preview mein paid/Kaggle TTS nahi chalta.',
+      'Apply your draft first and run a full render, then use range preview.',
+    ); // [slice1-range]
+  }
   // indicf5: delegate to the H2-owned tts-indicf5.js (dynamic import so the file need not exist
   // at startup; the other agent creates it). Its result shape matches ours.
   // The fingerprint is computed from scenes inside synthesiseIndicF5 — no version lookup needed.

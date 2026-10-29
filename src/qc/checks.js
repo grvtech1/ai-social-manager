@@ -294,7 +294,7 @@ export function facebookVersionCheck({ settings, dur, fb, fileExists }) {
   if (!settings.publishing.platforms.includes('facebook') || !(dur > 90)) return null;
   const label = 'A Facebook version that fits a Reel';
   if (!(fb && fb.seconds <= 90 && fileExists)) {
-    return check('facebook.version', 'Platform', label, 'warn', `The video is ${dur.toFixed(0)} s; Facebook Reels take 90 s at most and no Facebook version was made.`, 'Dobara render karo (Facebook version render ke baad banta hai), ya Facebook par manually post karo.');
+    return check('facebook.version', 'Platform', label, 'warn', `The video is ${dur.toFixed(0)} s; Facebook Reels take 90 s at most and no Facebook version was made.`, "Video ke panel mein 'Facebook version banao' dabao (dobara render ki zaroorat nahi), cut dekh kar 'Facebook cut theek hai' dabao; ya Facebook par manually post karo.");
   }
   if (fb.dropped?.length) {
     const points = fb.droppedPoints ?? fb.dropped.map((sceneId) => ({ sceneId, point: null, seconds: null, words: '' }));

@@ -459,7 +459,7 @@ export function withJoinCuts(cutTimes, segments, cutSegs = null, cuts = null) {
  * audio of your camera / avatar clip) are timed from the words you actually said; synthetic
  * voices are measured per scene.
  */
-async function buildAudio({ db, secrets, settings, pkg, dir, contentId, jobId, narrationAsset, presenterAsset, log }) {
+async function buildAudio({ db, secrets, settings, pkg, dir, contentId, jobId, narrationAsset, presenterAsset, log, isRange = false }) { // [slice1-range]
   const pad = settings.production.scenePadSeconds;
   const mode = presenterMode(pkg);
   const clipVoice = CLIP_VOICE.has(mode);
@@ -606,7 +606,7 @@ async function buildAudio({ db, secrets, settings, pkg, dir, contentId, jobId, n
     log(`using ${clipVoice ? `the ${mode} clip's audio` : 'your narration'} (${total.toFixed(1)}s), timing: ${timing.method}${sentenceTiming ? ', sentence timing: pauses' : ''}`);
     return { mode: 'upload', speech: timing.durations, durations: timing.durations, words: timing.words, timing: { ...timing, scriptWords, sentenceTiming, transcriptProvenance: saved?.provenance ?? null }, tightened, cutTimes, cleanup, recording, files: null, singleFile: wav, presenterFile, provider, voiceLabel, costUsd: 0 };
   }
-  const tts = await synthesiseScenes({ scenes: pkg.scenes, dir, settings, db, secrets, jobId, contentId, pkg });
+  const tts = await synthesiseScenes({ scenes: pkg.scenes, dir, settings, db, secrets, jobId, contentId, pkg, isRange }); // [slice1-range]
   if(tts.continuousFile){
     const actual=await durationOf(tts.continuousFile);
     let previous=0;
@@ -788,11 +788,13 @@ async function finalMux({ dir, settings, total, musicAsset, frame = null, sfxTim
     ? `${norm},drawbox=x=0:y=${barY}:w=iw:h=8:color=white@0.16:t=fill[pb0];color=c=0x${accent}:s=1080x8:r=${FPS}[pbc];[pb0][pbc]overlay=x='-w+w*t/${total.toFixed(3)}':y=${barY}:shortest=1[pb1];[pb1]`
     : `${norm},`;
   // Voice (+ music) at the measured gain → whooshes at their own level → the peak limiter.
+  // [slice6-audio] music.mute=true → musicAsset is null (withEditSettings sets enabled:false, line ~1703) → voice-only path.
+  // [slice6-audio] music.fadeIn/fadeOut → audioFades() appends afade filters; voice track never touched.
   let audioGraph = `[1:a]aresample=48000,${VOICE_STEREO},${loud}[pre]`;
   if (musicAsset) {
     inputs.push('-stream_loop', '-1', '-i', musicAsset.path);
     const vol = settings.production.music.volumeDb;
-    audioGraph = `[1:a]aresample=48000,${VOICE_STEREO},asplit=2[vo][sc];[2:a]aresample=48000,volume=${vol}dB${audioFades(settings.production.music,total)}[m];[m][sc]sidechaincompress=threshold=0.02:ratio=8:attack=20:release=400[duck];[vo][duck]amix=inputs=2:duration=first:normalize=0,${loud}[pre]`;
+    audioGraph = `[1:a]aresample=48000,${VOICE_STEREO},asplit=2[vo][sc];[2:a]aresample=48000,volume=${vol}dB${audioFades(settings.production.music,total)}[m];[m][sc]sidechaincompress=threshold=0.02:ratio=8:attack=20:release=400[duck];[vo][duck]amix=inputs=2:duration=first:normalize=0,${loud}[pre]`; // [slice6-audio]
   }
   // Each whoosh starts a little before its card lands, so it peaks as the card appears; a pop
   // lands with its word.
@@ -811,8 +813,8 @@ async function finalMux({ dir, settings, total, musicAsset, frame = null, sfxTim
       const input = inputs.filter((x) => x === '-i').length;
       inputs.push('-i', path.basename(snd.file));
       const delays = snd.times.map((s) => Math.max(0, Math.round((s - snd.lead) * 1000)));
-      audioGraph += `;[${input}:a]aresample=48000,volume=${settings.production.sfx?.volumeDb ?? 0}dB,asplit=${delays.length}${delays.map((_, k) => `[${snd.tag}${k}]`).join('')}`;
-      audioGraph += delays.map((ms, k) => `;[${snd.tag}${k}]adelay=delays=${ms}:all=1${audioFades(settings.production.sfx,total)}[${snd.tag}d${k}]`).join('');
+      audioGraph += `;[${input}:a]aresample=48000,volume=${settings.production.sfx?.volumeDb ?? 0}dB,asplit=${delays.length}${delays.map((_, k) => `[${snd.tag}${k}]`).join('')}`; // [slice6-audio] sfx volume; sfx.mute=true → sfxOn=false → no sounds array → loop never entered
+      audioGraph += delays.map((ms, k) => `;[${snd.tag}${k}]adelay=delays=${ms}:all=1${audioFades(settings.production.sfx,total)}[${snd.tag}d${k}]`).join(''); // [slice6-audio] sfx fade
       mixIn.push(...delays.map((_, k) => `[${snd.tag}d${k}]`));
     }
     audioGraph += `;[pre]${mixIn.join('')}amix=inputs=${mixIn.length + 1}:duration=first:normalize=0,${LIMITER}[a]`;
@@ -1025,14 +1027,15 @@ export function previewPackage(pkg) {
  * never approved, published, checked, reused, nor changing the video's state). Returns { renderId,
  * reused, durationSeconds }.
  */
-export async function renderContent({ db, secrets, settings: given, contentId, jobId = null, log = () => {}, force = false, preview = false }) {
+export async function renderContent({ db, secrets, settings: given, contentId, jobId = null, log = () => {}, force = false, preview = false, sceneRange = null, packageHint = null }) {
+  const isRange = sceneRange !== null; // [slice1-range] range preview: subset of scenes, stage cache on
   const base = preview ? previewSettings(given) : given;
   const item = getItem(db, contentId);
-  if (LOCKED_STATES.has(item.state)) throw conflict(`Rendering is locked while content is "${item.state}"`, 'Edit the script (creating a new version) to change an approved video.');
+  if (LOCKED_STATES.has(item.state) && !isRange) throw conflict(`Rendering is locked while content is "${item.state}"`, 'Edit the script (creating a new version) to change an approved video.'); // [slice1-range] range preview never changes version/approval — allow all editor-accessible states
   const version = currentVersion(db, contentId);
   if (!version) throw conflict('There is no script to render yet', 'Generate or write the script first.');
-  const sourcePackage = editorSourcePackage(db,version);
-  const pkg = preview ? previewPackage(sourcePackage) : sourcePackage;
+  const sourcePackage = packageHint ?? editorSourcePackage(db, version); // [slice1-range] draft package for range renders
+  const pkg = (() => { const base = preview ? previewPackage(sourcePackage) : sourcePackage; return isRange ? { ...base, scenes: base.scenes.slice(sceneRange.from, sceneRange.to + 1) } : base; })(); // [slice1-range] filter scenes; fingerprint unchanged for full renders (isRange=false)
   // The card style this video is drawn in (card-style.js: his choice for it, else by its topic), resolved once: every
   // card, slide and page clip reads it from these settings, and it is part of the render's fingerprint.
   const styled=withCardStyle(base,pkg);
@@ -1090,7 +1093,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
   const renderId = newId('rnd');
   const dir = path.join(paths.media, contentId, renderId);
   fs.mkdirSync(dir, { recursive: true });
-  db.run('INSERT INTO renders (id, content_id, version_id, status, fingerprint, dir, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', renderId, contentId, version.id, preview ? 'previewing' : 'running', fingerprint, dir, nowIso());
+  db.run('INSERT INTO renders (id, content_id, version_id, status, fingerprint, dir, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', renderId, contentId, version.id, isRange ? 'range_previewing' : preview ? 'previewing' : 'running', fingerprint, dir, nowIso()); // [slice1-range]
   const started = Date.now();
   try {
     assertVoiceSpeaksLanguage(settings, pkg, narrationAsset);
@@ -1105,7 +1108,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         log(`black bars removed: your picture is ${bars.w}×${bars.h} inside a ${bars.iw}×${bars.ih} frame (a phone used as a webcam adds them; the phone's camera app records the full picture)`);
       }
     }
-    let audio = await buildAudio({ db, secrets, settings, pkg, dir, contentId, jobId, narrationAsset, presenterAsset, log });
+    let audio = await buildAudio({ db, secrets, settings, pkg, dir, contentId, jobId, narrationAsset, presenterAsset, log, isRange }); // [slice1-range]
     // Your camera clip in the designed studio: you cut out (locally), the room replaced; video and voice as recorded.
     let studioUsed = false;
     let studioFile = null;
@@ -1123,7 +1126,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       // Face-first: your face height is measured from your outline, then you are moved down as needed.
       const autoLift = size ? (faceY) => studioLift(facePlacement({ ...size, faceY }), size.ih, faceY).lift : null;
       const photo = pkg.presenter.backdrop?.assetId ? assetRow(db, pkg.presenter.backdrop.assetId) : null;
-      if (pkg.presenter.backdrop?.assetId && !(photo && fs.existsSync(photo.path))) throw conflict('The studio photo for this video is missing', 'Upload it again in Studio → Layout & media.');
+      if (pkg.presenter.backdrop?.assetId && !(photo && fs.existsSync(photo.path))) throw conflict('The studio photo for this video is missing', 'Edit room → Media mein relink karo (same-kind replacement upload karo).'); // [slice3-relink]
       const studio = await studioClip({ dir, video, settings, grade: pkg.presenter.studioGrade ?? 'neutral', autoLift, backdropFile: photo?.path ?? null, log });
       if (studio) {
         audio = { ...audio, presenterFile: studio };
@@ -1242,7 +1245,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         }
       }
       if (sceneSplit && src.kind === 'stock') {
-        if (!src.asset || !fs.existsSync(src.asset.path)) throw conflict(`The stock clip for scene ${i + 1} is missing`, 'Pick another clip in Studio → Layout & media.');
+        if (!src.asset || !fs.existsSync(src.asset.path)) throw conflict(`The stock clip for scene ${i + 1} is missing`, 'Edit room → Media mein relink karo (same-kind replacement upload karo).'); // [slice3-relink]
         encodes.push({ stock: true, index: i, asset: src.asset, duration });
         timings.push({ sceneId: scene.id, role: scene.role, start: t, end: t + duration, speech: audio.speech[i], narration: scene.narration, reveals: [0], clip: 'stock', ...(face ? { layout: perScene[i] } : {}) });
         t += duration;
@@ -1252,7 +1255,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       // point asks for your face layout, or with no presenter), with its "AI-generated" tag.
       // Your face still opens a face-first video.
       if (src.kind === 'ai') {
-        if (!src.asset || !fs.existsSync(src.asset.path)) throw conflict(`The AI clip for scene ${i + 1} is missing`, 'Upload it again in Studio → Layout & media.');
+        if (!src.asset || !fs.existsSync(src.asset.path)) throw conflict(`The AI clip for scene ${i + 1} is missing`, 'Edit room → Media mein relink karo (same-kind replacement upload karo).'); // [slice3-relink]
         if (face && i === 0 && scene.role === 'hook') {
           slideIssues.push({ sceneId: scene.id, issue: 'AI clip on the opening point is not shown: your face opens a face-first video' });
         } else {
@@ -1293,7 +1296,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       // (or a split video), full screen as a cutaway in a face-first video, the whole frame with no
       // presenter. Your face always opens a face-first video, so a hook point keeps its visual.
       if (src.kind === 'page' && !(face && !splitHere && i === 0 && scene.role === 'hook')) {
-        if (!src.asset || !fs.existsSync(src.asset.path)) throw conflict(`The captured page for scene ${i + 1} is missing`, 'Capture it again in Studio → Layout & media → Real web page.');
+        if (!src.asset || !fs.existsSync(src.asset.path)) throw conflict(`The captured page for scene ${i + 1} is missing`, 'Edit room → Media mein relink karo ya page dobara capture karo.'); // [slice3-relink]
         const meta = parseJson(src.asset.meta_json, null);
         if (!meta?.words) throw conflict(`The captured page for scene ${i + 1} has no words to highlight`, 'Capture it again in Studio → Layout & media → Real web page.');
         const spoken = audio.timing?.scriptWords?.[i] && !transcriptFits ? audio.timing.scriptWords[i] : audio.words?.[i] ?? null;
@@ -1423,7 +1426,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     // a crash, copies what did not change. Each stage is handed exactly what its key holds. A quick look keeps none.
     // `extra` is passed to fn but not included in the cache-key inputs — keeps non-serialisable
     // values like an AbortSignal out of the stage fingerprint while still reaching the encoder.
-    const stage = (name, opts, fn, outName, extra = {}) => (preview ? fn({ ...opts, ...extra }) : cachedStage({ name, dir, inputs: opts, out: path.join(dir, outName), log }, () => fn({ ...opts, ...extra })));
+    const stage = (name, opts, fn, outName, extra = {}) => (preview && !isRange ? fn({ ...opts, ...extra }) : cachedStage({ name, dir, inputs: opts, out: path.join(dir, outName), log }, () => fn({ ...opts, ...extra }))); // [slice1-range] range preview uses stage cache
     // The cold open's clip: a stock clip from its start, your screen recording from the end of the part its point
     // shows (where the result is).
     const coldOpenPlan = coldOpenTimings ? recordingPlans[pkg.scenes.findIndex((s) => s.id === coldOpenTimings.sceneId)] : null;
@@ -1647,7 +1650,8 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       if (sw) return at(wordTimedCues(chunks, sw, sc.end));
       return at(audio.words?.[i]?.length ? wordTimedCues(chunks, audio.words[i], sc.end) : timeChunks(chunks, sc.start, sc.speech));
     });
-    cues = editedCaptionCues(cues,pkg,total).map((cue) => {
+    const overrideIssues = [];
+    cues = editedCaptionCues(cues,pkg,total,overrideIssues).map((cue) => {
       const index = timings.findIndex((sc) => cue.start >= sc.start && cue.start < sc.end);
       const last = timings.findIndex((sc) => cue.end > sc.start && cue.end <= sc.end + 0.001);
       if(pkg.editSettings?.captions?.cues && mixed && index !== last)throw invalid('A custom caption crosses a layout change. Split it at the scene boundary.');
@@ -1673,7 +1677,8 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     // Capture the full build result so the QC overlap check below can read the actual
     // per-cue placements (including any promoted headerHeight) without re-calling captionPlacement.
     const assResult = c.style === 'kinetic' ? buildKineticAss(cues, { settings: capSettings, frame: capFrame, keyTerms: capKt, accent: resolveKineticAccent(c.kinetic?.accent ?? 'cardStyle', capSettings, pkg) }) : buildAss(cues, { settings: capSettings, frame: capFrame, keyTerms: capKt });
-    const { ass, issues: captionIssues, headerHeight: captionHeaderHeight, fallbacks: captionFallbacks } = assResult;
+    const { ass, issues: assIssues, headerHeight: captionHeaderHeight, fallbacks: captionFallbacks } = assResult;
+    const captionIssues = [...overrideIssues, ...assIssues];
     if (captionFallbacks.length) {
       const modes = [...new Set(captionFallbacks.map(f => f.mode))];
       captionClearance = { ...(captionClearance ?? { status: 'unknown' }), fallbacks: modes, headerHeight: captionHeaderHeight };
@@ -1751,7 +1756,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     const timingMethod = audio.mode !== 'upload' ? 'measured_per_scene_audio' : { whisper_aligned: 'measured_word_timestamps', markers: 'scene_markers' }[audio.timing?.method] ?? 'estimated_from_word_count';
     db.run(
       `UPDATE renders SET status = ?, video_path = ?, video_sha256 = ?, cover_path = ?, srt_path = ?, vtt_path = ?, ass_path = ?, duration_s = ?, probe_json = ?, timings_json = ?, tts_provider = ?, assets_json = ?, cost_usd = ?, finished_at = ? WHERE id = ?`,
-      preview ? 'preview' : 'succeeded', finalPath, videoSha, coverPath, path.join(dir, 'captions.srt'), path.join(dir, 'captions.vtt'), path.join(dir, 'captions.ass'), total, JSON.stringify(probeJson),
+      isRange ? 'range_preview' : preview ? 'preview' : 'succeeded', finalPath, videoSha, coverPath, path.join(dir, 'captions.srt'), path.join(dir, 'captions.vtt'), path.join(dir, 'captions.ass'), total, JSON.stringify(probeJson), // [slice1-range]
       JSON.stringify({
         scenes: timings, captionCues: cues.length, captionClearance, slideIssues, captionIssues, recordingNotes, timingMethod, sentenceTiming: audio.timing?.sentenceTiming ?? null,
         timingCoverage: audio.timing?.coverage ?? null, timingNote: audio.timing?.note ?? null, unheardScenes: audio.timing?.unheardScenes ?? [],
@@ -1790,7 +1795,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     log(`${preview ? 'preview' : 'rendered'} ${path.basename(finalPath)} in ${Math.round((Date.now() - started) / 1000)}s`);
     return { renderId, reused: false, durationSeconds: total };
   } catch (err) {
-    db.run('UPDATE renders SET status = ?, error = ?, finished_at = ? WHERE id = ?', preview ? 'preview_failed' : 'failed', String(err.message).slice(0, 1000), nowIso(), renderId);
+    db.run('UPDATE renders SET status = ?, error = ?, finished_at = ? WHERE id = ?', isRange ? 'range_preview_failed' : preview ? 'preview_failed' : 'failed', String(err.message).slice(0, 1000), nowIso(), renderId); // [slice1-range]
     // A failed render's working files are of no use (hundreds of MB on a full disk); its small text files stay.
     try {
       dropIntermediates(dir, { keepText: true });

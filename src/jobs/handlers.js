@@ -49,6 +49,7 @@ import { autoPickStock } from '../media/stock.js';
 import { coverJob } from '../media/cover-choice.js';
 import { makePreview } from '../content/preview-job.js';
 import { renderEditorRange } from '../content/editor-preview.js';
+import { renderEditorRangeDraft } from '../content/editor-range-preview.js';
 import { renderEditorDelivery } from '../content/editor-delivery.js';
 import { autoDraftImagePosts, makeImagePost, publishImagePostFacebook, publishImagePostInstagram } from '../imageposts/jobs.js';
 import { AppError } from '../core/errors.js';
@@ -58,6 +59,8 @@ import { fullAiNext } from '../content/full-ai.js';
 import { afterRenderFiled } from '../content/after-render.js';
 import { reelsRenderJob } from './reels-render.js';
 import { validateReelsPaths, reelsProjectsRoot } from '../web/reels-paths.js';
+// Slice 5 (29 Oct 2026): voice audition picker — join selected candidate WAVs then preview.
+import { readCandidates, selectVoiceCandidates } from '../content/voice-candidates.js';
 
 // ── Quota-deferred retry ─────────────────────────────────────────────────────
 
@@ -344,6 +347,7 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null,ve
     // A quick look at the video (540×960, fast), always on this PC; never approved or published.
     'content.preview': ({ contentId }, ctx) => makePreview({ db, secrets, settings: getSettings(), contentId, jobId: ctx.job.id, log: ctx.log }),
     'editor.range': (payload) => renderEditorRange({db,...payload}),
+    'editor.range-draft': (payload, ctx) => renderEditorRangeDraft({ db, secrets, settings: getSettings(), log: ctx.log, ...payload }),
     'editor.delivery': (payload) => renderEditorDelivery({db,...payload}),
     'content.render': async ({ contentId, force = false, chain = true, local = false }, ctx) => {
       const settings = getSettings();
@@ -394,6 +398,26 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null,ve
     'voice.transliterate': ({ runId }, ctx) => transliterateVoice({ db, secrets, settings: getSettings(), runId, log: ctx.log }),
     'voice.dispatch': ({ runId }, ctx) => dispatchVoiceRun({ db, secrets, settings: getSettings(), runId, log: ctx.log }),
     'voice.poll': ({ runId }, ctx) => pollVoiceRun({ db, secrets, settings: getSettings(), runId, log: ctx.log }),
+    // Slice 5 (29 Oct 2026): join manually-picked IndicF5 candidate WAVs, then enqueue preview.
+    // The current version's pickedSeeds (set by voice.pick editor commands) are resolved here;
+    // selectVoiceCandidates creates a new version with narrationAssetId and clears pickedSeeds.
+    // Issue 2 fix (30 Oct 2026): idempotency check at the top — if a previous run already stripped
+    // pickedSeeds (committed the tx) but crashed before returning, the retry must not create V3.
+    // manualSeed is now stamped inside selectVoiceCandidates' tx; no post-tx write-back needed.
+    'voice.candidates.join': async ({ contentId }, ctx) => {
+      const version = currentVersion(db, contentId);
+      const picks = version?.package?.voice?.pickedSeeds ?? [];
+      if (!picks.length) {
+        ctx.log('voice.candidates.join: no pickedSeeds on current version — already resolved, skipping');
+        return { skipped: 'done' };
+      }
+      const selections = readCandidates(db, contentId);
+      if (!selections) { ctx.log('voice.candidates.join: no matching candidate set — skipping'); return { skipped: 'no_candidates' }; }
+      ctx.log(`voice.candidates.join: joining ${selections.length} units for ${contentId}`);
+      const result = await selectVoiceCandidates({ db, contentId, versionId: version.id, selections });
+      ctx.log(`voice.candidates.join: done; assetId=${result.assetId}`);
+      return result;
+    },
     'fullai.next': ({ contentId, step }, ctx) => fullAiNext({ db, secrets, settings: getSettings(), contentId, step, log: ctx.log }),
 
     'content.qc': async ({ contentId }, ctx) => {
