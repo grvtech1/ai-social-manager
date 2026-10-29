@@ -26,6 +26,7 @@ import { notFound, invalid } from '../core/errors.js';
 import { AppError } from '../core/errors.js';
 import { newId, nowIso } from '../core/util.js';
 import { currentVersion } from '../content/store.js';
+import { savedTranscript } from '../media/transcript.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(here, '..', '..');
@@ -78,6 +79,63 @@ async function loadMove(id, resolveMove) {
   } catch {
     return null;
   }
+}
+
+/**
+ * Build scenes-with-words for the director.
+ * Prefers real ASR timing from the latest narration asset; falls back to a synthetic
+ * word list built from each scene's narration text (0.5 s per word, incremental).
+ * The director uses word text for detection; start/end times are overridden at render
+ * time by resolveWordAnchors when the real transcript is available.
+ *
+ * @param {import('../db/database.js').Database} db
+ * @param {string} contentId
+ * @param {Array} pkgScenes
+ * @returns {{ scenes: Array, transcript: Array }}
+ */
+function buildDirectorInput(db, contentId, pkgScenes) {
+  // Try to load the saved transcript from the latest narration asset.
+  const asset = db.get(
+    "SELECT meta_json FROM assets WHERE content_id = ? AND kind = 'audio_narration' ORDER BY created_at DESC LIMIT 1",
+    contentId,
+  );
+  const saved = savedTranscript(asset);
+
+  if (saved?.words?.length) {
+    // Use ASR words — assign global idx, then split by scenes using narration length heuristic.
+    const flatWords = saved.words.map((w, i) => ({ ...w, idx: i }));
+    // Distribute words across scenes by proportion of narration length.
+    const sceneLengths = pkgScenes.map((s) => (s.narration ?? s.text ?? '').trim().split(/\s+/).filter(Boolean).length);
+    const totalWords = sceneLengths.reduce((a, b) => a + b, 0) || 1;
+    let cursor = 0;
+    const scenes = pkgScenes.map((s, i) => {
+      const proportion = sceneLengths[i] / totalWords;
+      const count = i === pkgScenes.length - 1
+        ? flatWords.length - cursor
+        : Math.round(proportion * flatWords.length);
+      const sw = flatWords.slice(cursor, cursor + count);
+      cursor += sw.length;
+      return { text: s.narration ?? s.text ?? '', words: sw };
+    });
+    return { scenes, transcript: flatWords };
+  }
+
+  // No saved transcript — build synthetic words from narration text.
+  let globalIdx = 0;
+  const transcript = [];
+  const scenes = pkgScenes.map((s) => {
+    const text = s.narration ?? s.text ?? '';
+    const tokens = text.trim().split(/\s+/).filter(Boolean);
+    const sw = tokens.map((token, k) => {
+      const start = globalIdx * 0.5;
+      const w = { text: token, start, end: start + 0.4, idx: globalIdx };
+      globalIdx += 1;
+      transcript.push(w);
+      return { ...w };
+    });
+    return { text, words: sw };
+  });
+  return { scenes, transcript };
 }
 
 /** Count all narration words across all scenes to bound anchor validation. */
@@ -154,21 +212,28 @@ export function registerMoves(router, ctx = {}) {
     if (!item) throw notFound('Content item');
     const version = currentVersion(db, id);
     if (!version) throw notFound('Version');
-    // Try to load the director; if not installed yet return a clear 501.
-    let propose = null;
-    try {
-      const directorFile = path.join(ROOT, 'src', 'moves', 'director', 'rules.js');
-      const dirMod = await import(pathToFileURL(directorFile).href);
-      propose = dirMod.propose ?? null;
-    } catch {
-      propose = null;
+    // Load the director (proposeInstances) — slice 7b is now merged.
+    const directorFile = path.join(ROOT, 'src', 'moves', 'director', 'rules.js');
+    const dirMod = await import(pathToFileURL(directorFile).href);
+    const proposeInstances = dirMod.proposeInstances;
+    if (typeof proposeInstances !== 'function') {
+      throw new Error('Director module is missing proposeInstances export — check src/moves/director/rules.js');
     }
-    if (!propose) {
-      send(res, 501, { ok: false, data: null, error: { code: 'not_implemented', message: 'Director not installed yet — Slice 7 must merge first' } });
-      return;
+    await readJson(req, 64 * 1024); // drain body (versionId; not needed server-side)
+    // Build director input: scenes-with-words + flat transcript.
+    const pkgScenes = version.package?.scenes ?? [];
+    const { scenes, transcript } = buildDirectorInput(db, id, pkgScenes);
+    const proposals = proposeInstances(scenes, transcript);
+    // Validate each proposal against its move module; drop invalid ones silently.
+    const suggestions = [];
+    for (const p of proposals) {
+      const mod = await loadMove(p.move, resolveMove);
+      if (mod) {
+        const result = mod.validate(p.params ?? {});
+        if (!result.ok) continue; // drop invalid proposal
+      }
+      suggestions.push(p);
     }
-    const body = await readJson(req, 64 * 1024);
-    const suggestions = await propose(version.package, body ?? {});
     ok(res, { suggestions, timeline: getTimeline(db, id, version.id) });
   });
 
@@ -199,7 +264,7 @@ export function registerMoves(router, ctx = {}) {
     } else {
       db.run(
         'INSERT INTO move_timelines (id, content_id, version_id, status, director, moves_json, checks_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        newId('mvt'), id, versionId, 'draft', null, JSON.stringify(moves), '[]', now, now
+        newId('mvt'), id, versionId, 'draft', 'baseline', JSON.stringify(moves), '[]', now, now
       );
     }
     ok(res, getTimeline(db, id, versionId));
@@ -224,7 +289,7 @@ export function registerMoves(router, ctx = {}) {
       // Approve with an empty list — caller should save first, but allow empty approval.
       db.run(
         'INSERT INTO move_timelines (id, content_id, version_id, status, director, moves_json, checks_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        newId('mvt'), id, versionId, 'approved', null, '[]', '[]', now, now
+        newId('mvt'), id, versionId, 'approved', 'baseline', '[]', '[]', now, now
       );
     }
     ok(res, getTimeline(db, id, versionId));

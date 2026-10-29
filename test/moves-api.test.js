@@ -235,7 +235,10 @@ test('POST /api/content/:id/moves/approve: 0 renders queued, 0 new versions', as
   assert.equal(versionCount, 1, 'approve must not create a new content version');
 });
 
-test('POST /api/content/:id/moves/suggest returns 501 when director is not installed', async (t) => {
+test('POST /api/content/:id/moves/suggest returns proposals from the baseline director', async (t) => {
+  // Director (proposeInstances) is now wired — it analyses the narration text and returns
+  // move proposals.  The fixture has scenes with "Point N. The second part goes here."
+  // which contain no numbers/ordinals, so we verify the endpoint returns 200 with an array.
   const { db, item, version } = fixture();
   const server = makeServer(db);
   await new Promise(r => server.listen(0, '127.0.0.1', r));
@@ -243,9 +246,7 @@ test('POST /api/content/:id/moves/suggest returns 501 when director is not insta
 
   const id = encodeURIComponent(item.id);
   const r = await request(server, 'POST', `/api/content/${id}/moves/suggest`, { versionId: version.id });
-  // 501 when director/rules.js doesn't exist, 200 when it does.
-  assert.ok([200, 501].includes(r.status), `expected 200 or 501, got ${r.status}`);
-  if (r.status === 501) {
-    assert.match(r.json.error.message, /director/i);
-  }
+  assert.equal(r.status, 200, `suggest should return 200 (got ${r.status}): ${JSON.stringify(r.json)}`);
+  assert.ok(Array.isArray(r.json.data.suggestions), 'suggestions must be an array');
+  assert.ok(r.json.data.timeline !== undefined, 'timeline must be present in response');
 });
