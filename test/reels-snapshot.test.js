@@ -380,6 +380,167 @@ test('B: xmlns="http://www.w3.org/2000/svg" in html is NOT flagged', async () =>
   }
 });
 
+// ─── M5: .svg file with external URL is flagged ─────────────────────────────
+
+test('M5: .svg file containing external src= URL is flagged as reels_http_ref', async () => {
+  const { runHyperFrames } = await import('../src/jobs/reels-render.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-m5-svg-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'presenter.svg'),
+      '<svg xmlns="http://www.w3.org/2000/svg"><image href="https://cdn.example.com/sprite.png"/></svg>');
+    await assert.rejects(
+      () => runHyperFrames(dir),
+      (err) => {
+        assert.equal(err.code, 'reels_http_ref', `svg with external URL must be flagged, got: ${err.code}: ${err.message}`);
+        return true;
+      }
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ─── M5: .htm file is scanned ────────────────────────────────────────────────
+
+test('M5: .htm file containing external src= URL is flagged as reels_http_ref', async () => {
+  const { runHyperFrames } = await import('../src/jobs/reels-render.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-m5-htm-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'slide.htm'),
+      '<html><body><img src="https://cdn.example.com/img.jpg"></body></html>');
+    await assert.rejects(
+      () => runHyperFrames(dir),
+      (err) => {
+        assert.equal(err.code, 'reels_http_ref', `.htm file must be scanned; got: ${err.code}: ${err.message}`);
+        return true;
+      }
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ─── M5: unquoted src=https:// is flagged ────────────────────────────────────
+
+test('M5: unquoted src=https:// in HTML is flagged as reels_http_ref', async () => {
+  const { runHyperFrames } = await import('../src/jobs/reels-render.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-m5-unq-'));
+  try {
+    // HTML5 allows unquoted attribute values; must still be caught
+    fs.writeFileSync(path.join(dir, 'index.html'),
+      '<html><body><script src=https://cdn.example.com/lib.js></script></body></html>');
+    await assert.rejects(
+      () => runHyperFrames(dir),
+      (err) => {
+        assert.equal(err.code, 'reels_http_ref', `unquoted src=https must be flagged, got: ${err.code}: ${err.message}`);
+        return true;
+      }
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ─── M5: protocol-relative src="//host" is flagged ───────────────────────────
+
+test('M5: protocol-relative src="//cdn.example.com/..." in HTML is flagged as reels_http_ref', async () => {
+  const { runHyperFrames } = await import('../src/jobs/reels-render.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-m5-prel-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'index.html'),
+      '<html><body><script src="//cdn.example.com/lib.js"></script></body></html>');
+    await assert.rejects(
+      () => runHyperFrames(dir),
+      (err) => {
+        assert.equal(err.code, 'reels_http_ref', `protocol-relative src= must be flagged, got: ${err.code}: ${err.message}`);
+        return true;
+      }
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ─── M5: static import from https:// is flagged ──────────────────────────────
+
+test('M5: static import...from "https://..." in JS is flagged as reels_http_ref', async () => {
+  const { runHyperFrames } = await import('../src/jobs/reels-render.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-m5-simport-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'main.js'),
+      'import lib from "https://cdn.example.com/lib.js";\nconsole.log(lib);');
+    await assert.rejects(
+      () => runHyperFrames(dir),
+      (err) => {
+        assert.equal(err.code, 'reels_http_ref', `static import from https must be flagged, got: ${err.code}: ${err.message}`);
+        return true;
+      }
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ─── M5: sendBeacon with https URL is flagged ────────────────────────────────
+
+test('M5: navigator.sendBeacon("https://...") in JS is flagged as reels_http_ref', async () => {
+  const { runHyperFrames } = await import('../src/jobs/reels-render.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-m5-beacon-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'analytics.js'),
+      'navigator.sendBeacon("https://analytics.example.com/collect", JSON.stringify(data));');
+    await assert.rejects(
+      () => runHyperFrames(dir),
+      (err) => {
+        assert.equal(err.code, 'reels_http_ref', `sendBeacon with https URL must be flagged, got: ${err.code}: ${err.message}`);
+        return true;
+      }
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ─── M5: XMLHttpRequest .open() with https URL is flagged ────────────────────
+
+test('M5: XMLHttpRequest .open("GET", "https://...") in JS is flagged as reels_http_ref', async () => {
+  const { runHyperFrames } = await import('../src/jobs/reels-render.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-m5-xhr-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'request.js'),
+      'const xhr = new XMLHttpRequest();\nxhr.open("GET", "https://api.example.com/data");\nxhr.send();');
+    await assert.rejects(
+      () => runHyperFrames(dir),
+      (err) => {
+        assert.equal(err.code, 'reels_http_ref', `XHR .open with https URL must be flagged, got: ${err.code}: ${err.message}`);
+        return true;
+      }
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ─── M5: WebSocket with wss:// URL is flagged ────────────────────────────────
+
+test('M5: new WebSocket("wss://...") in JS is flagged as reels_http_ref', async () => {
+  const { runHyperFrames } = await import('../src/jobs/reels-render.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-m5-ws-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'socket.js'),
+      'const ws = new WebSocket("wss://ws.example.com/socket");\nws.onmessage = (e) => console.log(e.data);');
+    await assert.rejects(
+      () => runHyperFrames(dir),
+      (err) => {
+        assert.equal(err.code, 'reels_http_ref', `new WebSocket with wss URL must be flagged, got: ${err.code}: ${err.message}`);
+        return true;
+      }
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 // ─── B: $schema in JSON is NOT flagged ──────────────────────────────────────
 
 test('B: "$schema" key in JSON config is NOT flagged', async () => {

@@ -474,6 +474,62 @@ test('M2 R2: youtube.containsSyntheticMedia is forced true in stored package',
   }
 );
 
+// ─── M2 Round 3: disclosure text must describe AI animation + cloned voice ───
+
+test('M2 R3: disclosure text says AI animation and cloned voice, NOT "video clips are AI-generated"',
+  { skip: !ffmpegVersion() && 'FFmpeg not installed' },
+  async () => {
+    let dir;
+    try {
+      const { reelsRenderJob } = await import('../src/jobs/reels-render.js');
+      const db = freshDb();
+      const settings = settingsFor(db, { publishing: { platforms: ['youtube', 'instagram'] } });
+      dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-m2r3-'));
+      const projectDir = path.join(dir, 'proj');
+      fs.mkdirSync(path.join(projectDir, 'assets'), { recursive: true });
+      const voiceWav = await monoWav(path.join(projectDir, 'assets'), 'vo.wav');
+      const spec = await minimalSpec(db, settings);
+      const specFile = path.join(dir, 'spec.json');
+      fs.writeFileSync(specFile, JSON.stringify(spec));
+      const result = await runInJob(() =>
+        reelsRenderJob({
+          db, settings, projectDir, voiceFile: voiceWav, specFile,
+          renderer: fakeRenderer, log: () => {},
+          _validatePaths: PASSTHROUGH_VALIDATOR,
+          _snapshotProject: PASSTHROUGH_SNAP,
+        })
+      );
+      const version = db.get('SELECT package_json FROM content_versions WHERE id = ?', result.versionId);
+      const pkg = JSON.parse(version.package_json);
+
+      // Platform flags must still be on
+      assert.equal(pkg.platforms?.youtube?.containsSyntheticMedia, true,
+        'youtube.containsSyntheticMedia must remain true');
+      assert.equal(pkg.platforms?.instagram?.isAiGenerated, true,
+        'instagram.isAiGenerated must remain true');
+
+      // Collect all disclosure text
+      const ytDesc = pkg.platforms?.youtube?.description ?? '';
+      const igCaption = pkg.platforms?.instagram?.caption ?? '';
+      const allText = ytDesc + '\n' + igCaption;
+
+      // Must NOT say "video clips are AI-generated" (syntheticVideo text — wrong for HyperFrames)
+      assert.ok(!allText.includes('video clips are AI-generated'),
+        `disclosure text must not say "video clips are AI-generated" (syntheticVideo text is wrong for HyperFrames); found in: ${allText.slice(0, 300)}`);
+
+      // Must describe AI animation and cloned voice (aiTwin text covers both)
+      const hasAiAnimation = /lip movements made by AI|AI twin|AI.{0,30}animation/i.test(allText);
+      const hasClonedVoice = /AI clone|cloned voice|clone of my own voice/i.test(allText);
+      assert.ok(hasAiAnimation,
+        `disclosure text must mention AI animation (lip movements made by AI / AI twin); got: ${allText.slice(0, 300)}`);
+      assert.ok(hasClonedVoice,
+        `disclosure text must mention AI cloned voice; got: ${allText.slice(0, 300)}`);
+    } finally {
+      if (dir) fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+);
+
 // ─── F: duplicate job 409 ────────────────────────────────────────────────────
 
 test('F: reelsRenderJob throws 409 conflict when another reels.render job is already running for the same projectDir',

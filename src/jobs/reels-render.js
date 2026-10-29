@@ -95,7 +95,8 @@ function stripAbsPaths(text) {
  * @param {string} projectDir
  */
 function checkCompositionUrls(projectDir) {
-  const SCAN_EXTS = new Set(['.html', '.js', '.css', '.json', '.mjs']);
+  // M5: .svg (SVG files may have <image href="https://..."/>) and .htm added alongside .html.
+  const SCAN_EXTS = new Set(['.html', '.htm', '.svg', '.js', '.css', '.json', '.mjs']);
 
   function scanDir(dir) {
     if (!fs.existsSync(dir)) return;
@@ -117,13 +118,15 @@ function checkCompositionUrls(projectDir) {
           .replace(/(['"])https?:\/\/(?:www\.)?w3\.org\/[^'"]*\1/g, '""')
           .replace(/"(?:\$schema)"\s*:\s*"[^"]*"/g, '"$schema":""');
 
-        // Check for external URLs only at real fetch positions:
-        //   src="http...", href="http..." — HTML attributes (xmlns already stripped)
-        //   url(http...) or url("http...") — CSS url()
-        //   "url": "http..." — JSON asset URL key (HyperFrames fetches this at render time)
-        //   @import "http..." — CSS @import
-        //   fetch("http..."), import("http..."), new URL("http...") — JS
-        const FETCH_POS = /(?:(?:src|href)\s*=\s*["']https?:\/\/|url\s*\(\s*["']?https?:\/\/|"url"\s*:\s*"https?:\/\/|@import\s+["']https?:\/\/|fetch\s*\(\s*["']https?:\/\/|import\s*\(\s*["']https?:\/\/|new\s+URL\s*\(\s*["']https?:\/\/)/i;
+        // Check for external URLs only at real fetch positions.
+        // Patterns (M5 additions marked):
+        //   src=/href= — quoted or unquoted https, or protocol-relative //host (M5: unquoted + prel)
+        //   url() — CSS, https or protocol-relative //host (M5: prel)
+        //   "url": "http..." — JSON asset URL key (HyperFrames fetches at render time)
+        //   @import, fetch(), dynamic import(), new URL() — existing patterns
+        //   import...from "https://..." — static ES module import (M5)
+        //   sendBeacon(), XHR .open("METHOD","https://"), new WebSocket("wss://") — exfiltration (M5)
+        const FETCH_POS = /(?:(?:src|href)\s*=\s*["']?https?:\/\/|(?:src|href)\s*=\s*["']?\/\/[^/\s"'>]|url\s*\(\s*["']?https?:\/\/|url\s*\(\s*["']?\/\/[^/\s"')\n]|"url"\s*:\s*"https?:\/\/|@import\s+["']https?:\/\/|fetch\s*\(\s*["']https?:\/\/|import\s*\(\s*["']https?:\/\/|\bimport\s+[^'";\n]*from\s+["']https?:\/\/|new\s+URL\s*\(\s*["']https?:\/\/|\bsendBeacon\s*\(\s*["']https?:\/\/|\.open\s*\(\s*["'][A-Za-z]{3,7}["']\s*,\s*["']https?:\/\/|\bnew\s+WebSocket\s*\(\s*["'](?:wss?|https?):\/\/)/i;
 
         if (FETCH_POS.test(stripped)) {
           throw new AppError('reels_http_ref',
@@ -160,7 +163,13 @@ const SNAPSHOT_SKIP_DIRS = new Set(['out', 'node_modules']);
  * @param {string} destBase            - parent dir for the staging copy (data/tmp)
  * @returns {string} snapDir
  */
-export function snapshotProject(resolvedProjectDir, destBase) {
+/**
+ * @param {string} resolvedProjectDir
+ * @param {string} destBase
+ * @param {{ _lstat?: Function }} [opts]
+ *   _lstat: injectable lstat for TOCTOU testing (default = fs.lstatSync).
+ */
+export function snapshotProject(resolvedProjectDir, destBase, { _lstat = fs.lstatSync } = {}) {
   let totalSize = 0;
   let fileCount = 0;
 
@@ -183,8 +192,16 @@ export function snapshotProject(resolvedProjectDir, destBase) {
 
       if (entry.isDirectory()) {
         if (SNAPSHOT_SKIP_DIRS.has(entry.name)) continue;
+        // T2: lstat the directory before AND after recursing so a swap is caught.
+        const dirStat1 = _lstat(srcPath);
         fs.mkdirSync(dstPath, { recursive: true });
         walk(srcPath, dstPath);
+        const dirStat2 = _lstat(srcPath);
+        if (dirStat2.ino !== dirStat1.ino || dirStat2.dev !== dirStat1.dev) {
+          throw new AppError('reels_unsafe_project',
+            `Directory changed during snapshot (possible TOCTOU swap): ${entry.name}`,
+            { retryable: false });
+        }
         continue;
       }
 
@@ -195,16 +212,17 @@ export function snapshotProject(resolvedProjectDir, destBase) {
           { retryable: false });
       }
 
+      // T2: lstat before copy (stat1) — check for hardlinks and capture baseline identity.
+      const stat1 = _lstat(srcPath);
       // Check for hardlinks: nlink > 1 means multiple directory entries share the same inode.
       // On NTFS, normal files have nlink === 1; hardlinks raise it to 2+.
-      const stat = fs.lstatSync(srcPath);
-      if (stat.nlink > 1) {
+      if (stat1.nlink > 1) {
         throw new AppError('reels_unsafe_project',
           `Project contains a hardlinked file: ${entry.name}`,
           { retryable: false });
       }
 
-      totalSize += stat.size;
+      totalSize += stat1.size;
       fileCount += 1;
 
       if (totalSize > SNAPSHOT_SIZE_CAP) {
@@ -219,10 +237,25 @@ export function snapshotProject(resolvedProjectDir, destBase) {
       }
 
       fs.copyFileSync(srcPath, dstPath);
+
+      // T2: lstat after copy (stat2) — detect a TOCTOU swap between readdir and copy.
+      // If ino, dev, or size changed, or if the path is now a symlink, the project is unsafe.
+      const stat2 = _lstat(srcPath);
+      if (stat2.ino !== stat1.ino || stat2.dev !== stat1.dev || stat2.size !== stat1.size || stat2.isSymbolicLink()) {
+        throw new AppError('reels_unsafe_project',
+          `File changed during snapshot (possible TOCTOU swap): ${entry.name}`,
+          { retryable: false });
+      }
     }
   }
 
-  walk(resolvedProjectDir, snapDir);
+  // T1d: self-clean the partial snapshot on any error so disk is not littered.
+  try {
+    walk(resolvedProjectDir, snapDir);
+  } catch (err) {
+    try { fs.rmSync(snapDir, { recursive: true, force: true, maxRetries: 3 }); } catch { /* best effort */ }
+    throw err;
+  }
   return snapDir;
 }
 
@@ -375,26 +408,17 @@ export async function reelsRenderJob({
 } = {}) {
   signal?.throwIfAborted();
 
-  // ── 0. Validate + snapshot (M3/A: TOCTOU guard + safe copy before any fs read) ────
-  // M3: Re-validate paths inside the job. Default FAILS CLOSED — no injected validator throws.
-  // A: snapshotProject copies the project into data/tmp, refusing symlinks, junctions,
-  //    hardlinks, device files, and oversized projects.  From this point ONLY the snapshot
-  //    is used for spec, voice, captions.srt and the renderer input.
+  // ── 0a. Validate paths (M3/A: re-validate inside the job, fail-closed) ──────
+  // Default FAILS CLOSED — no injected validator throws.
+  // Returns resolved absolute paths used for all subsequent reads.
   const validated = _validatePaths(projectDir, voiceFile, specFile);
   const resolvedProject = validated.projectDir;
   const resolvedVoice   = validated.voiceFile;
   const resolvedSpec    = validated.specFile;
 
-  const snapDir = _snapshotProject(resolvedProject, paths.tmp);
-
-  // Map validated paths to their snapshot equivalents.
-  // PASSTHROUGH_SNAP returns the original dir so path.relative still works even when
-  // specFile or voiceFile are outside projectDir (test-only scenario).
-  const snapSpec  = path.join(snapDir, path.relative(resolvedProject, resolvedSpec));
-  const snapVoice = path.join(snapDir, path.relative(resolvedProject, resolvedVoice));
-
-  // F: Duplicate job guard (belt-and-suspenders; route already checks before enqueue).
-  // Uses the RESOLVED projectDir from the validator so the comparison is canonical.
+  // ── 0b. Duplicate job guard — BEFORE snapshot so a refused job copies nothing ─
+  // T1e: This check runs BEFORE _snapshotProject so a 409-rejected job never creates a snapDir.
+  // Belt-and-suspenders: route already checks before enqueue; this catches races.
   if (jobId) {
     const dupe = db.get(
       "SELECT id FROM jobs WHERE type = 'reels.render' AND status IN ('queued', 'running') AND json_extract(payload_json, '$.projectDir') = ? AND id != ?",
@@ -405,6 +429,20 @@ export async function reelsRenderJob({
     }
   }
 
+  // ── 0c. Snapshot (A: safe copy, refuses symlinks/junctions/hardlinks/oversized) ─
+  // snapshotProject self-cleans on throw (T1d). The snapDir is our sandbox from here.
+  const snapDir = _snapshotProject(resolvedProject, paths.tmp);
+  // snapIsNew: false when _snapshotProject is a passthrough returning resolvedProject itself.
+  // We only clean up when we created a real new directory (avoid deleting the original project).
+  const snapIsNew = snapDir !== resolvedProject;
+
+  // Map validated paths to their snapshot equivalents.
+  // PASSTHROUGH_SNAP returns the original dir so path.relative still works even when
+  // specFile or voiceFile are outside projectDir (test-only scenario).
+  const snapSpec  = path.join(snapDir, path.relative(resolvedProject, resolvedSpec));
+  const snapVoice = path.join(snapDir, path.relative(resolvedProject, resolvedVoice));
+
+  try {
   // ── 1. Read + validate spec ─────────────────────────────────────────────────
   if (!fs.existsSync(snapSpec)) {
     throw new AppError('reels_spec_missing', `Spec file not found: ${path.basename(snapSpec)}`, { retryable: false });
@@ -431,10 +469,13 @@ export async function reelsRenderJob({
   if (!check.ok) {
     throw new AppError('reels_spec_invalid', `Import spec package is invalid: ${check.issues.slice(0, 3).map((i) => `${i.path}: ${i.message}`).join('; ')}`, { retryable: false });
   }
-  // M2: Force AI disclosures — syntheticVoice AND syntheticVideo are always true for reels.render.
-  // syntheticVoice: withDisclosures sets instagram.isAiGenerated and rewrites disclosure text.
-  // syntheticVideo: withDisclosures sets youtube.containsSyntheticMedia = true.
-  const disclosedPkg = withDisclosures(deliveredPkg, { syntheticVoice: true, syntheticVideo: true });
+  // M2 R3: Force AI disclosures with accurate text for a HyperFrames reel (AI animation + cloned voice).
+  // aiTwin:true — generates "my real face from an earlier recording, with lip movements made by AI,
+  //   speaking an AI clone of my own voice" — accurate for HyperFrames (NOT "AI video clips").
+  // syntheticPresenter:true — sets youtube.containsSyntheticMedia = true (platform flag required).
+  // syntheticVoice:true — sets instagram.isAiGenerated = true; kept for existing disclosure contract.
+  // When aiTwin is set, disclosureLines() shows only the aiTwin text (overrides syntheticVoice/Presenter text).
+  const disclosedPkg = withDisclosures(deliveredPkg, { aiTwin: true, syntheticPresenter: true, syntheticVoice: true });
   signal?.throwIfAborted();
 
   // M1: Guard using contentId from job payload (spec.contentId is never trusted).
@@ -617,5 +658,14 @@ export async function reelsRenderJob({
     // Clean up staging dir if the transaction never moved it into place.
     try { if (fs.existsSync(stagingDir)) fs.rmSync(stagingDir, { recursive: true, force: true }); } catch { /* best effort */ }
     throw err;
+  }
+  } finally {
+    // T1a/T1b/T1c: Always clean the snapshot directory after the job completes.
+    // This runs on success, failure, and abort — preventing disk leaks from abandoned snapshots.
+    // snapIsNew is false when _snapshotProject is a passthrough returning resolvedProject itself;
+    // in that case we must NOT delete the original project directory.
+    if (snapIsNew) {
+      try { fs.rmSync(snapDir, { recursive: true, force: true, maxRetries: 3 }); } catch { /* best effort */ }
+    }
   }
 }
