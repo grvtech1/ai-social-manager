@@ -56,6 +56,8 @@ import { analyzeScreenRecording, ensureScreenAnalysis, queueScreenRerender } fro
 import { transliterateVoice, dispatchVoiceRun, pollVoiceRun } from '../cloud/voice-runs.js';
 import { fullAiNext } from '../content/full-ai.js';
 import { afterRenderFiled } from '../content/after-render.js';
+import { reelsRenderJob } from './reels-render.js';
+import { validateReelsPaths, reelsProjectsRoot } from '../web/reels-paths.js';
 
 // ── Quota-deferred retry ─────────────────────────────────────────────────────
 
@@ -358,6 +360,25 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null,ve
       if (chain) enqueue(db, { type: 'content.qc', payload: { contentId }, idempotencyKey: `qc:${r.renderId}`, maxAttempts: 2 });
       return r;
     },
+
+    // Full-AI reel render (P3/155 H3, 29 Oct 2026): HyperFrames project → finalize → file for review.
+    // Never published automatically; never scheduled; queued only via POST /api/reels/render.
+    'reels.render': (payload, ctx) => reelsRenderJob({
+      db, settings: getSettings(),
+      projectDir: payload.projectDir,
+      voiceFile: payload.voiceFile,
+      specFile: payload.specFile,
+      // M1: contentId comes from the POST body (stored in payload), never from the spec file.
+      contentId: payload.contentId,
+      // M3/A: Re-validate paths + snapshot inside the job to close the TOCTOU window.
+      // The validator returns { projectDir, voiceFile, specFile } with resolved absolute paths.
+      _validatePaths: (d, v, s) => validateReelsPaths(d, v, s, reelsProjectsRoot()),
+      // A: _snapshotProject defaults to the real snapshotProject in reels-render.js
+      // F: Pass job id so the duplicate-running check can exclude self
+      jobId: ctx.job.id,
+      log: ctx.log,
+      signal: ctx.signal,
+    }),
 
     // AI Edit, stage 6: a change he asked for in words ("point 3 full screen").
     'content.edit_chat': ({ contentId, text }, ctx) => chatChange({ db, secrets, settings: getSettings(), contentId, text, jobId: ctx.job.id, log: ctx.log }),
