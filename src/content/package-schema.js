@@ -469,6 +469,10 @@ export const packageSchema = z.object({
       startMs: z.number().int().min(0).max(36000000),
       endMs: z.number().int().min(1).max(36000000),
       text: text(400).refine(t => !/[\r\n]/.test(t), 'Caption override text cannot contain line breaks'),
+      // Anchor fields (stored by the editor at command time; absent on overrides saved before this feature).
+      // applyCaptionOverride uses these for resilient matching after cue regeneration (script/voice change).
+      anchorText: z.string().max(80).optional(),
+      anchorStartMs: z.number().int().min(0).max(36000000).optional(),
     }).strict().refine(o => o.endMs > o.startMs, 'A caption override must end after it starts')).max(2000).optional(),
   }).strict().optional(),
   // Per-video voice engine: overrides Setup's voice. engine selects the synthesiser; the ElevenLabs

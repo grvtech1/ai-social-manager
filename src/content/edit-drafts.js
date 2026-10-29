@@ -120,7 +120,7 @@ function commandContext(db, id, command, prepared, project) {
     try {
       const cueResult = editorCaptions(db, id);
       const render = latestRender(db, cueResult.versionId);
-      return { cues: cueResult.cues, duration: render?.duration_s ?? null };
+      return { cues: cueResult.cues, duration: render?.duration_s ?? null, captionSource: cueResult.source };
     } catch {
       return {};   // no cues available — command-time spatial checks will be skipped
     }

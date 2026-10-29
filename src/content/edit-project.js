@@ -7,6 +7,7 @@ import { invalid, notFound } from '../core/errors.js';
 import { chooseStoryFromTranscripts } from '../edit/choose.js';
 import { tokensOf } from '../edit/tokens.js';
 import { clipSource, duplicatePoint, splitPoint } from './edit-timeline.js';
+import { normalizeAnchor } from '../media/captions.js';
 
 const sid = z.string().min(1).max(60);
 const number = z.number().finite();
@@ -260,6 +261,11 @@ export function applyEditorCommand(project, input, context = {}) {
       // Minimum cue length: 800 ms (matches MIN_CUE = 0.8 s in src/media/captions.js).
       const MIN_CAPTION_MS = 800;
       if (command.endMs - command.startMs < MIN_CAPTION_MS) throw invalid(`A caption must be at least ${MIN_CAPTION_MS / 1000} seconds long so it can be read comfortably (MIN_CUE = 0.8 s)`);
+      // Gap 2 (M2 Slice 4): refuse the command when no render exists yet. editorCaptions returns
+      // source:'not-rendered' when neither editSettings.captions.cues nor a render SRT is available.
+      // The UI shows cue rows only after a render, so this state means the creator has not yet
+      // rendered — they must render first to get real cue positions to edit.
+      if (context.captionSource === 'not-rendered') throw invalid('Pehle ek render banao, phir caption edit karo');
       // Early-rejection: neighbour overlap and out-of-video checks when cues are available.
       // context.cues comes from commandContext → editorCaptions; context.duration from latestRender.
       if (context?.cues?.length) {
@@ -283,6 +289,13 @@ export function applyEditorCommand(project, input, context = {}) {
       pkg.editSettings ??= {};
       const current = pkg.editSettings.captionOverride ?? [];
       const { type: _type, ...entry } = command;
+      // Attach anchor fields so the override can be matched by text after cue regeneration.
+      // sourceCue is available only when commandContext supplied cues (editorCaptions succeeded).
+      const sourceCue = context?.cues?.[command.cueIndex];
+      if (sourceCue) {
+        entry.anchorText = normalizeAnchor(sourceCue.text);
+        entry.anchorStartMs = Math.round(sourceCue.start * 1000);
+      }
       const filtered = current.filter((o) => o.cueIndex !== command.cueIndex);
       const next = [...filtered, entry];
       // Sort by startMs and check for time overlap between any two overrides.

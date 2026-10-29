@@ -16,7 +16,7 @@ export function withEditSettings(settings, pkg) {
   return { ...settings, production };
 }
 
-export function editedCaptionCues(cues, pkg, duration) {
+export function editedCaptionCues(cues, pkg, duration, issues = null) {
   const customCues = pkg?.editSettings?.captions?.cues;
   const captionOverride = pkg?.editSettings?.captionOverride;
 
@@ -60,7 +60,36 @@ export function editedCaptionCues(cues, pkg, duration) {
     }
     return true;
   });
-  return applyCaptionOverride(result, valid);
+  const applied = applyCaptionOverride(result, valid, issues);
+  if (applied === result) return result;
+
+  // MEDIUM: after anchor matching some overrides may have resolved to different positions.
+  // Check the FINAL cue list for pairwise adjacent overlaps. If two applied cues overlap,
+  // revert the override on the later cue (higher index) and emit a QC warning.
+  let final = applied;
+  for (let i = 0; i < final.length - 1; i++) {
+    if (final[i].end > final[i + 1].start + 0.001) {
+      // Prefer to revert the later cue's override; if the later cue was NOT overridden,
+      // revert the earlier one instead (should be rare — safety-net normally catches it).
+      const laterOverridden = final[i + 1] !== result[i + 1];
+      const idx = laterOverridden ? i + 1 : i;
+      console.warn(
+        `[QC] captionOverride cueIndex=${idx} skipped — overlaps with adjacent applied override` +
+        ` (applied[${i}].end=${final[i].end.toFixed(3)} s > applied[${i + 1}].start=${final[i + 1].start.toFixed(3)} s)`,
+      );
+      // Find the override that was applied at this position so we can display its stored cueIndex.
+      const dropped = valid.find((o) => {
+        const c = final[idx];
+        return Math.abs(c.start - o.startMs / 1000) < 0.001 && Math.abs(c.end - o.endMs / 1000) < 0.001;
+      });
+      const displayNum = dropped ? dropped.cueIndex + 1 : idx + 1;
+      issues?.push({ text: `Caption edit #${displayNum} lagaya nahi — doosre caption se takraya`, severity: 'warn', reason: `post-application overlap at position ${idx}` });
+      const copy = [...final];
+      copy[idx] = result[idx];
+      final = copy;
+    }
+  }
+  return final;
 }
 
 export function audioFades(track, duration) {

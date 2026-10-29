@@ -1647,7 +1647,8 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       if (sw) return at(wordTimedCues(chunks, sw, sc.end));
       return at(audio.words?.[i]?.length ? wordTimedCues(chunks, audio.words[i], sc.end) : timeChunks(chunks, sc.start, sc.speech));
     });
-    cues = editedCaptionCues(cues,pkg,total).map((cue) => {
+    const overrideIssues = [];
+    cues = editedCaptionCues(cues,pkg,total,overrideIssues).map((cue) => {
       const index = timings.findIndex((sc) => cue.start >= sc.start && cue.start < sc.end);
       const last = timings.findIndex((sc) => cue.end > sc.start && cue.end <= sc.end + 0.001);
       if(pkg.editSettings?.captions?.cues && mixed && index !== last)throw invalid('A custom caption crosses a layout change. Split it at the scene boundary.');
@@ -1673,7 +1674,8 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     // Capture the full build result so the QC overlap check below can read the actual
     // per-cue placements (including any promoted headerHeight) without re-calling captionPlacement.
     const assResult = c.style === 'kinetic' ? buildKineticAss(cues, { settings: capSettings, frame: capFrame, keyTerms: capKt, accent: resolveKineticAccent(c.kinetic?.accent ?? 'cardStyle', capSettings, pkg) }) : buildAss(cues, { settings: capSettings, frame: capFrame, keyTerms: capKt });
-    const { ass, issues: captionIssues, headerHeight: captionHeaderHeight, fallbacks: captionFallbacks } = assResult;
+    const { ass, issues: assIssues, headerHeight: captionHeaderHeight, fallbacks: captionFallbacks } = assResult;
+    const captionIssues = [...overrideIssues, ...assIssues];
     if (captionFallbacks.length) {
       const modes = [...new Set(captionFallbacks.map(f => f.mode))];
       captionClearance = { ...(captionClearance ?? { status: 'unknown' }), fallbacks: modes, headerHeight: captionHeaderHeight };
