@@ -192,10 +192,67 @@ test('validateReelsPaths: empty projectsRoot → AppError 400 (route disabled)',
       () => validateReelsPaths(proj, voice, spec, ''),
       (err) => {
         assert.ok(err.status >= 400 && err.status < 500, `expected 4xx, got ${err.status}`);
-        // Must not leak the root or any real path in the message
         assert.ok(!err.message.includes(root), 'must not echo paths');
         return true;
       }
+    );
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// ── L4: UNC / \\?\ paths rejected before realpath ────────────────────────────
+
+test('L4: UNC path (\\\\server\\share) in projectDir → rejected before realpath', async () => {
+  const { validateReelsPaths } = await imp();
+  const { root, voice, spec } = makeTree();
+  try {
+    assert.throws(
+      () => validateReelsPaths('\\\\server\\share\\proj', voice, spec, root),
+      (err) => {
+        assert.ok(err.status >= 400 && err.status < 500, `expected 4xx, got ${err.status}`);
+        return true;
+      },
+      'UNC path must be rejected'
+    );
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('L4: \\\\?\\ extended path in projectDir → rejected before realpath', async () => {
+  const { validateReelsPaths } = await imp();
+  const { root, voice, spec } = makeTree();
+  try {
+    assert.throws(
+      () => validateReelsPaths('\\\\?\\C:\\proj', voice, spec, root),
+      (err) => {
+        assert.ok(err.status >= 400 && err.status < 500, `expected 4xx, got ${err.status}`);
+        return true;
+      },
+      '\\\\?\\ extended path must be rejected'
+    );
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('L4: projectDir equal to root (not a strict child) → rejected', async () => {
+  const { validateReelsPaths } = await imp();
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-paths-strictchild-'));
+  // Create voice.wav and spec.json directly inside root (same level as root itself)
+  const voice = path.join(root, 'v.wav'); fs.writeFileSync(voice, Buffer.alloc(44));
+  const spec  = path.join(root, 's.json'); fs.writeFileSync(spec, '{}');
+  try {
+    // root as projectDir means projectDir === root, not a child of it
+    assert.throws(
+      () => validateReelsPaths(root, voice, spec, root),
+      (err) => {
+        assert.ok(err.status >= 400 && err.status < 500,
+          `expected 4xx for projectDir === root, got ${err.status}`);
+        return true;
+      },
+      'projectDir must be a strict child of root, not root itself'
     );
   } finally {
     fs.rmSync(root, { recursive: true, force: true });

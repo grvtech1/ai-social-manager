@@ -185,6 +185,8 @@ const PHONE_BLOCKED = [
   [/^\/api\/assets\/[^/]+\/screen\/(scan|items\/[^/]+)$/, 'write'],
   // Learned rules: confirming or undoing one can change Setup values (like settings above). Feedback itself is fine.
   [/^\/api\/learning\/(seed|rules\/[^/]+\/(confirm|undo))$/, 'write'],
+  // L7: Reel render accesses local project/voice files and runs HyperFrames — laptop only.
+  [/^\/api\/reels\/render$/, 'any'],
 ];
 
 // Jobs only the laptop may start again (POST /api/jobs/:id/retry): the same reasons as above.

@@ -57,6 +57,7 @@ import { transliterateVoice, dispatchVoiceRun, pollVoiceRun } from '../cloud/voi
 import { fullAiNext } from '../content/full-ai.js';
 import { afterRenderFiled } from '../content/after-render.js';
 import { reelsRenderJob } from './reels-render.js';
+import { validateReelsPaths, reelsProjectsRoot } from '../web/reels-paths.js';
 
 // ── Quota-deferred retry ─────────────────────────────────────────────────────
 
@@ -367,6 +368,10 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null,ve
       projectDir: payload.projectDir,
       voiceFile: payload.voiceFile,
       specFile: payload.specFile,
+      // M1: contentId comes from the POST body (stored in payload), never from the spec file.
+      contentId: payload.contentId,
+      // M3: Re-validate paths inside the job execution to catch TOCTOU between enqueue and run.
+      _validatePaths: (d, v, s) => validateReelsPaths(d, v, s, reelsProjectsRoot()),
       log: ctx.log,
       signal: ctx.signal,
     }),

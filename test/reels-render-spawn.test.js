@@ -1,5 +1,4 @@
-// TDD Fix 1: runHyperFrames must use `npm exec --offline` (never `npx --yes` alone).
-// Uses the injectable _spawn option added to runHyperFrames for testability.
+// TDD: runHyperFrames spawn safety (Fix 1 + M4/M5/L1/L3/L5/L6 security fixes).
 // Run: node --disable-warning=ExperimentalWarning --import ./test/env.mjs --test test/reels-render-spawn.test.js
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,6 +7,9 @@ import './helpers.js';
 import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+
+const npmCliPath = path.join(path.dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js');
 
 // ── fake spawn factory ────────────────────────────────────────────────────────
 
@@ -35,30 +37,209 @@ function fakeSpawnFactory({ exitCode = 1, stderr = '' } = {}, captured = {}) {
 
 // ── tests ─────────────────────────────────────────────────────────────────────
 
-test('runHyperFrames: spawns npm exec --offline (never npx --yes without --offline)', async () => {
+test('M4: runHyperFrames uses process.execPath (not npm) so it never gives ENOENT on win32', async () => {
   const { runHyperFrames } = await import('../src/jobs/reels-render.js');
   const captured = {};
   const _spawn = fakeSpawnFactory({ exitCode: 0, stderr: '' }, captured);
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-hf-argv-'));
   try {
-    // Exit 0 but no out/render.mp4 → rejects with hf_render_failed.
-    // We only assert on the spawn call args.
     await assert.rejects(() => runHyperFrames(dir, { _spawn }));
 
-    assert.equal(captured.cmd, 'npm', `spawn command must be npm, got: ${captured.cmd}`);
+    // M4: must use process.execPath (node binary), NOT 'npm' which gives ENOENT on win32
+    assert.equal(captured.cmd, process.execPath,
+      `spawn command must be process.execPath, got: ${captured.cmd}`);
     assert.ok(Array.isArray(captured.args), 'args must be an array');
-    assert.ok(captured.args.includes('exec'), 'args must include "exec" (npm exec subcommand)');
+    // First arg must be the npm-cli.js path
+    assert.ok(captured.args[0]?.endsWith('npm-cli.js'),
+      `first arg must be npm-cli.js, got: ${captured.args[0]}`);
+    assert.ok(captured.args.includes('exec'), 'args must include exec subcommand');
     assert.ok(captured.args.includes('--offline'), '--offline must be in args');
-    // Old unsafe pattern: --yes without --offline must never appear
-    const hasYes = captured.args.includes('--yes');
-    const hasOffline = captured.args.includes('--offline');
-    if (hasYes) {
-      assert.ok(hasOffline, '--yes must not appear without --offline in the same invocation');
-    }
-    assert.ok(captured.args.some(a => a === '--'),
-      'must use -- separator between npm flags and package args');
+    assert.ok(captured.args.some(a => a === '--'), 'must use -- separator');
     assert.ok(captured.args.includes('hyperframes@0.8.210'), 'must pin exact package version');
+    // Must NOT have shell:true or cmd /c
+    assert.ok(!captured.spawnOpts?.shell, 'shell must not be true');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('M4 win32 smoke: process.execPath + npm-cli.js runs hyperframes --version without ENOENT',
+  { skip: !fs.existsSync(npmCliPath) && 'npm-cli.js not found (non-standard Node install)' },
+  () => {
+    // Check if hyperframes is in the npm cache by running --offline
+    let out;
+    try {
+      out = execFileSync(process.execPath,
+        [npmCliPath, 'exec', '--offline', '--yes', '--', 'hyperframes@0.8.210', '--version'],
+        { timeout: 15_000, encoding: 'utf8' }
+      );
+    } catch (e) {
+      const stderr = e.stderr ?? '';
+      if (/ENOTCACHED|E404|not in cache/i.test(stderr)) {
+        // Skip: package not in local cache on this machine
+        return;
+      }
+      throw new assert.AssertionError({
+        message: `hyperframes --version failed: ${e.message}\nstderr: ${stderr.slice(0, 400)}`,
+      });
+    }
+    assert.match(out.trim(), /^\d+\.\d+\.\d+$/, `expected semver from --version, got: ${out.trim()}`);
+  }
+);
+
+test('M5: env passed to spawn includes HF network-lockdown vars', async () => {
+  const { runHyperFrames } = await import('../src/jobs/reels-render.js');
+  const captured = {};
+  const _spawn = fakeSpawnFactory({ exitCode: 0 }, captured);
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-hf-env-'));
+  try {
+    await assert.rejects(() => runHyperFrames(dir, { _spawn }));
+    const env = captured.spawnOpts?.env ?? {};
+    assert.equal(env.HYPERFRAMES_NO_UPDATE_CHECK, '1', 'HYPERFRAMES_NO_UPDATE_CHECK must be 1');
+    assert.equal(env.HYPERFRAMES_NO_AUTO_INSTALL, '1', 'HYPERFRAMES_NO_AUTO_INSTALL must be 1');
+    assert.equal(env.HYPERFRAMES_NO_OPTIONAL_INSTALL, '1', 'HYPERFRAMES_NO_OPTIONAL_INSTALL must be 1');
+    assert.equal(env.npm_config_offline, 'true', 'npm_config_offline must be true');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('M5: composition with http:// URL in index.html → AppError reels_http_ref', async () => {
+  const { runHyperFrames } = await import('../src/jobs/reels-render.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-hf-http-'));
+  try {
+    // Write an index.html that contains an http:// reference
+    fs.writeFileSync(path.join(dir, 'index.html'),
+      '<html><body><img src="http://example.com/image.png"></body></html>');
+    await assert.rejects(
+      () => runHyperFrames(dir),
+      (err) => {
+        assert.equal(err.code, 'reels_http_ref',
+          `http:// URL in composition must give reels_http_ref, got ${err.code}: ${err.message}`);
+        return true;
+      }
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('M5: composition with https:// URL in hyperframes.json → AppError reels_http_ref', async () => {
+  const { runHyperFrames } = await import('../src/jobs/reels-render.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-hf-https-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'hyperframes.json'),
+      JSON.stringify({ assets: [{ url: 'https://cdn.example.com/font.woff2' }] }));
+    await assert.rejects(
+      () => runHyperFrames(dir),
+      (err) => {
+        assert.equal(err.code, 'reels_http_ref',
+          `https:// URL in hyperframes.json must give reels_http_ref, got ${err.code}`);
+        return true;
+      }
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('L1: spawn cwd is NOT projectDir', async () => {
+  const { runHyperFrames } = await import('../src/jobs/reels-render.js');
+  const captured = {};
+  const _spawn = fakeSpawnFactory({ exitCode: 0 }, captured);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-hf-cwd-'));
+  try {
+    await assert.rejects(() => runHyperFrames(dir, { _spawn }));
+    const cwd = captured.spawnOpts?.cwd;
+    assert.ok(cwd !== dir,
+      `spawn cwd must NOT be projectDir to prevent planted scripts from running; got: ${cwd}`);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('L3: absolute paths stripped from hf_render_failed error message', async () => {
+  const { runHyperFrames } = await import('../src/jobs/reels-render.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-hf-l3-'));
+  const absPath = dir.replace(/\\/g, '/');
+  const _spawn = fakeSpawnFactory({
+    exitCode: 1,
+    stderr: `Error reading file ${absPath}/scene.json: ENOENT`,
+  });
+  try {
+    await assert.rejects(
+      () => runHyperFrames(dir, { _spawn }),
+      (err) => {
+        assert.equal(err.code, 'hf_render_failed');
+        // The full absolute path must not appear in the message
+        assert.ok(!err.message.includes(absPath),
+          `absolute path must be stripped from error message: ${err.message}`);
+        return true;
+      }
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('L5: generic 404 not about hyperframes does NOT trigger renderer_missing', async () => {
+  const { runHyperFrames } = await import('../src/jobs/reels-render.js');
+  const _spawn = fakeSpawnFactory({
+    exitCode: 1,
+    stderr: 'npm error code E404\nE404 Not Found - GET https://registry.npmjs.org/some-other-package - Not found',
+  });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-hf-l5-'));
+  try {
+    await assert.rejects(
+      () => runHyperFrames(dir, { _spawn }),
+      (err) => {
+        assert.notEqual(err.code, 'renderer_missing',
+          `E404 for a different package must NOT map to renderer_missing; got ${err.code}`);
+        assert.equal(err.code, 'hf_render_failed');
+        return true;
+      }
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('L6: abort on win32 uses taskkill /T /F /PID (process tree kill)', async () => {
+  if (process.platform !== 'win32') return; // only meaningful on win32
+  const { runHyperFrames } = await import('../src/jobs/reels-render.js');
+  const killArgs = [];
+  let fakePid = 12345;
+
+  const _spawn = (cmd, args, opts) => {
+    const child = new EventEmitter();
+    child.stdin = { on: () => {}, destroy: () => {} };
+    const stdout = new EventEmitter(); stdout.setEncoding = () => {};
+    const stderr = new EventEmitter(); stderr.setEncoding = () => {};
+    Object.assign(child, { stdout, stderr, pid: fakePid });
+    child.kill = (sig) => { killArgs.push({ type: 'signal', sig }); };
+    // Record taskkill spawns
+    if (cmd === 'taskkill') { killArgs.push({ type: 'taskkill', args }); return child; }
+    // Never resolves (hang until abort)
+    return child;
+  };
+
+  const ctrl = new AbortController();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-hf-l6-'));
+  try {
+    const jobPromise = runHyperFrames(dir, { _spawn, signal: ctrl.signal });
+    // Let spawn fire, then abort
+    await new Promise(r => setImmediate(r));
+    ctrl.abort(Object.assign(new Error('cancelled'), { code: 'job_timeout' }));
+    await assert.rejects(() => jobPromise);
+    // On win32, must have used taskkill /T /F /PID instead of kill('SIGKILL')
+    const taskkill = killArgs.find(k => k.type === 'taskkill');
+    assert.ok(taskkill, `win32 abort must use taskkill; kill calls: ${JSON.stringify(killArgs)}`);
+    assert.ok(taskkill.args.includes('/T'), 'taskkill must include /T (process tree)');
+    assert.ok(taskkill.args.includes('/F'), 'taskkill must include /F (force)');
+    assert.ok(taskkill.args.includes(String(fakePid)),
+      `taskkill must include the child PID ${fakePid}`);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

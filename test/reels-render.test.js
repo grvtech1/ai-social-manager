@@ -391,12 +391,13 @@ test('reelsRenderJob: filing a new version of an existing content item transitio
       fs.mkdirSync(path.join(projectDir, 'assets'), { recursive: true });
       const voiceWav = await monoWav(path.join(projectDir, 'assets'), 'vo.wav');
       const spec = await minimalSpec(db, settings);
-      spec.contentId = existing.id;
+      // M1 security fix: contentId comes from the job payload (opts), NOT from spec.contentId.
+      // spec.contentId would be ignored; pass it as a job option.
       const specFile = path.join(dir, 'spec.json');
       fs.writeFileSync(specFile, JSON.stringify(spec));
 
       const result = await runInJob(() =>
-        reelsRenderJob({ db, settings, projectDir, voiceFile: voiceWav, specFile, renderer: fakeRenderer, log: () => {} })
+        reelsRenderJob({ db, settings, projectDir, voiceFile: voiceWav, specFile, renderer: fakeRenderer, log: () => {}, contentId: existing.id })
       );
       assert.equal(result.contentId, existing.id, 'must file on the existing item');
       const item = db.get('SELECT state FROM content_items WHERE id = ?', existing.id);

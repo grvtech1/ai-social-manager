@@ -184,17 +184,25 @@ export function registerCore(router, ctx) {
   router.post('/api/reels/render', async (req, res) => {
     if (req.viaPhone) throw invalid('Queue the reel render on the laptop — it uses local files and the laptop GPU/CPU');
     const body = await readJson(req, 10_000);
-    const { projectDir, voiceFile, specFile } = body ?? {};
+    const { projectDir, voiceFile, specFile, contentId } = body ?? {};
     if (!projectDir || typeof projectDir !== 'string') throw invalid('projectDir must be a non-empty string path');
     if (!voiceFile || typeof voiceFile !== 'string') throw invalid('voiceFile must be a non-empty string path');
     if (!specFile || typeof specFile !== 'string') throw invalid('specFile must be a non-empty string path');
+    // contentId is optional: when supplied, the render is filed on that existing item.
+    // M1: contentId comes only from the POST body; spec.contentId is never trusted.
+    if (contentId !== undefined && typeof contentId !== 'string') throw invalid('contentId must be a string when provided');
     // validateReelsPaths resolves all paths, checks they are under the allowed root,
     // verifies extensions, and throws invalid() (422) for any violation without echoing
     // full system paths in the error message.
     const safe = validateReelsPaths(projectDir, voiceFile, specFile, reelsProjectsRoot());
     const job = enqueue(db, {
       type: 'reels.render',
-      payload: { projectDir: safe.projectDir, voiceFile: safe.voiceFile, specFile: safe.specFile },
+      payload: {
+        projectDir: safe.projectDir,
+        voiceFile: safe.voiceFile,
+        specFile: safe.specFile,
+        ...(contentId ? { contentId } : {}),
+      },
       // Not idempotent: each press is a new render run (the project may have been rebuilt).
       maxAttempts: 1,
       priority: 1,  // above background work, below interactive operations
