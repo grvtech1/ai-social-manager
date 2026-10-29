@@ -7,6 +7,8 @@ import { waitingFor } from './presenter-actions.js';
 import { editorSourcePackage } from './editor-source.js';
 import { editorSource } from './editor-source.js';
 import { savedTranscript } from '../media/transcript.js';
+import { getSettings } from '../core/settings.js';
+import { applyTranscriptAligned } from '../cloud/align-hindi.js';
 import { enqueue } from '../jobs/queue.js';
 import { canonicalJson, nowIso, parseJson, sha256File } from '../core/util.js';
 import { paths } from '../config.js';
@@ -122,6 +124,20 @@ function commandContext(db, id, command, prepared, project) {
     } catch {
       return {};   // no cues available — command-time spatial checks will be skipped
     }
+  }
+  // [slice2-word-trim] M2 Slice 2 — load take words for trim.atWord from the scene's point.
+  if (command.type === 'trim.atWord') {
+    const scene = project.package.scenes?.[command.sceneIndex];
+    if (!scene) return {};
+    const pt = project.package.takePlan?.points?.find(p => p.sceneId === scene.id);
+    if (!pt) return {};
+    const take = ownedTake(db, id, pt.takeId);
+    const transcript = savedTranscript(take);
+    const rawWords = transcript?.words ?? [];
+    const useAligned = Boolean(getSettings(db).production?.captions?.alignedTimes);
+    const aligned = useAligned ? (take.meta.transcriptAligned ?? null) : null;
+    const trimWords = aligned ? applyTranscriptAligned(rawWords, aligned) : rawWords;
+    return { trimTakeId: pt.takeId, trimWords, trimPointStart: pt.start, trimPointEnd: pt.end };
   }
   return {};
 }
