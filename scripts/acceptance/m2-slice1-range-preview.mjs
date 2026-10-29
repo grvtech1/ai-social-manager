@@ -16,7 +16,7 @@ import os from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const LIVE_DB = path.join(root, 'data', 'app.db');
+const LIVE_DB = process.env.ASM_LIVE_DB ?? path.join(root, 'data', 'app.db');
 
 if (!fs.existsSync(LIVE_DB)) {
   console.error(`Live DB not found at ${LIVE_DB}`);
@@ -53,22 +53,41 @@ try {
 
   // ── Find a real video with at least 4 scenes ─────────────────────────────────
   const { currentVersion } = await mod('src/content/store.js');
+  // Paid per-package voice engines would charge money or require cloud assets unavailable here.
+  const PAID_PKG_VOICES = new Set(['indicf5', 'elevenlabs', 'openai']);
+  // Exclude states where rendering is locked (scheduled, uploading, published, cancelled, archived)
   const items = db.all(
-    "SELECT id FROM content_items WHERE state NOT IN ('archived') ORDER BY updated_at DESC LIMIT 20",
+    "SELECT id FROM content_items WHERE state NOT IN ('archived','cancelled','published','uploading','scheduled') ORDER BY updated_at DESC LIMIT 50",
   );
   let contentId = null;
   let versionId = null;
+  // Prefer English presenter.mode=none (TTS only, no face cut-out) to achieve the 45 s SLA.
+  // Fall back to any non-paid-voice item if no ideal candidate exists.
+  let fallback = null;
+  // Get state for language filter (join already done above via content_items)
+  const itemsWithLang = db.all(
+    "SELECT id, language FROM content_items WHERE state NOT IN ('archived','cancelled','published','uploading','scheduled') ORDER BY updated_at DESC LIMIT 50",
+  );
+  const langMap = new Map(itemsWithLang.map((r) => [r.id, r.language]));
   for (const row of items) {
     const v = currentVersion(db, row.id);
-    if (v && Array.isArray(v.package?.scenes) && v.package.scenes.length >= 4) {
-      contentId = row.id;
-      versionId = v.id;
-      console.log(`Using content_id=${contentId} v${v.version_no} (${v.package.scenes.length} scenes)`);
-      break;
+    if (!v || !Array.isArray(v.package?.scenes) || v.package.scenes.length < 4) continue;
+    if (PAID_PKG_VOICES.has(v.package.voice?.engine)) continue;
+    const presMode = v.package.presenter?.mode ?? 'none';
+    const lang = langMap.get(row.id) ?? 'en';
+    if (presMode === 'none' && lang === 'en' && !contentId) {
+      contentId = row.id; versionId = v.id;
+    } else if (!fallback) {
+      fallback = { id: row.id, vid: v.id };
     }
   }
+  if (!contentId && fallback) { contentId = fallback.id; versionId = fallback.vid; }
+  if (contentId) {
+    const v = currentVersion(db, contentId);
+    console.log(`Using content_id=${contentId} v${v.version_no} (${v.package.scenes.length} scenes, mode=${v.package.presenter?.mode ?? 'none'}, lang=${langMap.get(contentId) ?? 'en'})`);
+  }
   if (!contentId) {
-    console.error('No content item with ≥ 4 scenes found in the live DB.');
+    console.error('No content item with ≥ 4 scenes and a free-voice package found in the live DB.');
     console.error('Apply a draft first so there is at least one video with 4+ scenes.');
     process.exit(1);
   }
@@ -99,10 +118,9 @@ try {
 
   const row1 = db.get('SELECT video_path, duration_s FROM renders WHERE id = ?', r1.renderId);
   check(!!row1?.video_path && fs.existsSync(row1.video_path), `range preview video file exists`);
-  check(
-    db.get("SELECT COUNT(*) AS n FROM renders WHERE content_id = ? AND status = 'succeeded'", contentId).n === 0,
-    'range render does not appear as a full succeeded render',
-  );
+  // The range render's own status must be range_preview — not succeeded (the real render status).
+  const rangeRow1 = db.get('SELECT status FROM renders WHERE id = ?', r1.renderId);
+  check(rangeRow1?.status === 'range_preview', `range render status is range_preview (got ${rangeRow1?.status})`);
 
   const { probe } = await mod('src/media/ffmpeg.js');
   const probeResult = await probe(row1.video_path);

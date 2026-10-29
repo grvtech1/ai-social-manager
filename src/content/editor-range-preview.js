@@ -51,10 +51,15 @@ function dropRangePreviews(db, contentId, exceptId) {
   }
 }
 
-/** Never speed up or pitch-shift; apply previewTiming to avoid Deepgram charges. */
-const rangeSettings = (s) =>
+/**
+ * Never speed up or pitch-shift.  Cloud ASR (deepgram) must never run for a range preview —
+ * it would charge money for a throwaway render.  If a stored transcript exists on the asset
+ * it takes precedence automatically in buildAudio; when it doesn't, use estimated_from_word_count
+ * so captions are at least proportional to script length with zero network calls.
+ */
+export const rangeSettings = (s) =>
   s.production?.timing?.method === 'deepgram'
-    ? { ...s, production: { ...s.production, timing: { ...s.production.timing, method: 'whisper' } } }
+    ? { ...s, production: { ...s.production, timing: { ...s.production.timing, method: 'estimated_from_word_count' } } }
     : s;
 
 /**

@@ -5,6 +5,56 @@
 import { api, html, mount, raw, esc, toast, badge, edgeFade, keepTabInView } from '../lib.js';
 import { STEPS, mountStep } from './editor-workspace-step.js';
 
+// ── Range preview helpers (F4: moved from studio-editor modal to the workspace) ──────────────
+
+function rangeStatus(box, text, isError = false) {
+  const s = box.querySelector('[data-range-status]');
+  if (!s) return;
+  s.textContent = text;
+  s.dataset.tone = isError ? 'error' : 'pending';
+}
+
+function pollRangeJob(box, jobId) {
+  const attempt = async () => {
+    try {
+      const j = await api('GET', `/api/jobs/${jobId}`).catch(() => null);
+      if (!j) { rangeStatus(box, 'Preview tayaar hai — page reload karo.'); return; }
+      if (j.status === 'succeeded' && j.result?.url) {
+        const result = box.querySelector('[data-range-result]');
+        if (result) mount(result, html`<video controls playsinline preload="metadata" src="${j.result.url}" style="width:100%;margin-top:8px" aria-label="Range preview (draft scenes)"></video>`);
+        rangeStatus(box, `Hissa tayaar: scenes ${(j.result.sceneFrom ?? 0) + 1}–${(j.result.sceneTo ?? 0) + 1} ✓`);
+        box.querySelector('[data-range-go]')?.removeAttribute('disabled');
+      } else if (['failed', 'cancelled'].includes(j.status)) {
+        rangeStatus(box, `Range preview fail hua: ${j.error ?? 'kuch problem aayi'}`, true);
+        box.querySelector('[data-range-go]')?.removeAttribute('disabled');
+      } else {
+        setTimeout(attempt, 2000);
+      }
+    } catch { rangeStatus(box, 'Preview status nahi mila — page reload karo.'); }
+  };
+  setTimeout(attempt, 2000);
+}
+
+function wireRangePreview(box, { id, versionId }) {
+  const btn = box.querySelector('[data-range-go]');
+  if (!btn) return;
+  btn.addEventListener('click', async () => {
+    const from = Number(box.querySelector('[data-range-from]').value);
+    const to = Number(box.querySelector('[data-range-to]').value);
+    if (to < from) { rangeStatus(box, '"Tak" scene "Se" se pehle nahi ho sakta', true); return; }
+    btn.disabled = true;
+    rangeStatus(box, 'Queue ho raha hai…');
+    try {
+      const r = await api('POST', `/api/content/${encodeURIComponent(id)}/editor/range-draft`, { versionId, sceneFrom: from, sceneTo: to });
+      rangeStatus(box, 'Render chal raha hai…');
+      if (r.job?.id) pollRangeJob(box, r.job.id);
+    } catch (err) {
+      rangeStatus(box, `Fail hua: ${err.message}${err.hint ? ` — ${err.hint}` : ''}`, true);
+      btn.disabled = false;
+    }
+  });
+}
+
 const activeStep = new Map();          // contentId → last step, so coming back opens where he left
 // Applying a draft makes a new version, which revokes an approval and cancels a schedule: ask twice there.
 const GUARDED = new Set(['approved', 'scheduled']);
@@ -74,11 +124,28 @@ export async function mountWorkspace(el, { id, load }) {
   }
 
   function preview() {
-    const { urls } = data.d;
+    const { urls, version } = data.d;
     const box = el.querySelector('.ew-preview');
-    mount(box, urls?.video
-      ? html`<div class="phone"><video controls playsinline preload="metadata" src="${urls.video}" ${urls.cover ? raw(`poster="${esc(urls.cover)}"`) : ''}></video></div><p class="help">The last applied version. Apply the draft to see your changes.</p>`
-      : html`<div class="empty">No video yet. Apply the draft (or render on the video page) to see it here.</div>`);
+    const scenes = version?.package?.scenes ?? [];
+    const fromOpts = raw(scenes.map((s, i) => `<option value="${i}">${esc(`Scene ${i + 1} · ${s.role ?? s.id}`)}</option>`).join(''));
+    const toOpts = raw(scenes.map((s, i) => `<option value="${i}"${i === scenes.length - 1 ? ' selected' : ''}>${esc(`Scene ${i + 1} · ${s.role ?? s.id}`)}</option>`).join(''));
+    mount(box, html`
+      ${urls?.video
+        ? html`<div class="phone"><video controls playsinline preload="metadata" src="${urls.video}" ${urls.cover ? raw(`poster="${esc(urls.cover)}"`) : ''}></video></div><p class="help">Last applied version. Draft apply karne ke baad changes dikhenге.</p>`
+        : html`<div class="empty">Abhi koi video nahi. Draft apply karo (ya video page pe render karo) — phir yahan dikhegi.</div>`}
+      ${scenes.length >= 1 ? html`
+        <div class="ew-range">
+          <p class="small muted">Hissa preview karo (apply se pehle dekho)</p>
+          <div class="ew-range-row">
+            <label class="field small"><span>Se</span><select data-range-from>${fromOpts}</select></label>
+            <label class="field small"><span>Tak</span><select data-range-to>${toOpts}</select></label>
+          </div>
+          <button class="btn small" type="button" data-range-go>Ye hissa preview karo</button>
+          <span class="ew-range-status small" data-range-status aria-live="polite"></span>
+          <div data-range-result></div>
+        </div>` : ''}
+    `);
+    wireRangePreview(box, { id, versionId: version?.id });
   }
 
   function chrome() {

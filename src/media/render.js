@@ -1029,7 +1029,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
   const isRange = sceneRange !== null; // [slice1-range] range preview: subset of scenes, stage cache on
   const base = preview ? previewSettings(given) : given;
   const item = getItem(db, contentId);
-  if (LOCKED_STATES.has(item.state)) throw conflict(`Rendering is locked while content is "${item.state}"`, 'Edit the script (creating a new version) to change an approved video.');
+  if (LOCKED_STATES.has(item.state) && !isRange) throw conflict(`Rendering is locked while content is "${item.state}"`, 'Edit the script (creating a new version) to change an approved video.'); // [slice1-range] range preview never changes version/approval — allow all editor-accessible states
   const version = currentVersion(db, contentId);
   if (!version) throw conflict('There is no script to render yet', 'Generate or write the script first.');
   const sourcePackage = packageHint ?? editorSourcePackage(db, version); // [slice1-range] draft package for range renders
