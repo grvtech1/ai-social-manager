@@ -459,7 +459,7 @@ export function withJoinCuts(cutTimes, segments, cutSegs = null, cuts = null) {
  * audio of your camera / avatar clip) are timed from the words you actually said; synthetic
  * voices are measured per scene.
  */
-async function buildAudio({ db, secrets, settings, pkg, dir, contentId, jobId, narrationAsset, presenterAsset, log }) {
+async function buildAudio({ db, secrets, settings, pkg, dir, contentId, jobId, narrationAsset, presenterAsset, log, isRange = false }) { // [slice1-range]
   const pad = settings.production.scenePadSeconds;
   const mode = presenterMode(pkg);
   const clipVoice = CLIP_VOICE.has(mode);
@@ -606,7 +606,7 @@ async function buildAudio({ db, secrets, settings, pkg, dir, contentId, jobId, n
     log(`using ${clipVoice ? `the ${mode} clip's audio` : 'your narration'} (${total.toFixed(1)}s), timing: ${timing.method}${sentenceTiming ? ', sentence timing: pauses' : ''}`);
     return { mode: 'upload', speech: timing.durations, durations: timing.durations, words: timing.words, timing: { ...timing, scriptWords, sentenceTiming, transcriptProvenance: saved?.provenance ?? null }, tightened, cutTimes, cleanup, recording, files: null, singleFile: wav, presenterFile, provider, voiceLabel, costUsd: 0 };
   }
-  const tts = await synthesiseScenes({ scenes: pkg.scenes, dir, settings, db, secrets, jobId, contentId, pkg });
+  const tts = await synthesiseScenes({ scenes: pkg.scenes, dir, settings, db, secrets, jobId, contentId, pkg, isRange }); // [slice1-range]
   if(tts.continuousFile){
     const actual=await durationOf(tts.continuousFile);
     let previous=0;
@@ -1106,7 +1106,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         log(`black bars removed: your picture is ${bars.w}×${bars.h} inside a ${bars.iw}×${bars.ih} frame (a phone used as a webcam adds them; the phone's camera app records the full picture)`);
       }
     }
-    let audio = await buildAudio({ db, secrets, settings, pkg, dir, contentId, jobId, narrationAsset, presenterAsset, log });
+    let audio = await buildAudio({ db, secrets, settings, pkg, dir, contentId, jobId, narrationAsset, presenterAsset, log, isRange }); // [slice1-range]
     // Your camera clip in the designed studio: you cut out (locally), the room replaced; video and voice as recorded.
     let studioUsed = false;
     let studioFile = null;

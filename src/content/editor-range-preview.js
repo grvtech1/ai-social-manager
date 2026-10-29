@@ -41,6 +41,51 @@ export function assertNarrationReusable(db, contentId, settings, pkg) {
 }
 
 /**
+ * Refuse BEFORE entering the render pipeline if:
+ *   a) provider is IndicF5 — synthesiseIndicF5 fingerprints ALL scenes; a range subset
+ *      always produces a fingerprint mismatch against the full-video voice_narration asset.
+ *      There is no safe way to reuse a Kaggle-produced narration for a scene subset.
+ *   b) provider is ElevenLabs/OpenAI AND narration text changed in the selected range —
+ *      the stored audio_narration no longer matches the draft; showing mismatched audio
+ *      would mislead the creator even though usesUpload would silently reuse the old file.
+ *
+ * Must be called AFTER assertNarrationReusable (asset-existence check) and BEFORE renderContent.
+ * versionPkg: the committed version's package (what the narration asset was generated from).
+ * draftPkg: the draft-applied package (what the user will see in the preview).
+ */
+export function assertNarrationTextUnchanged(versionPkg, draftPkg, settings, pkg, sceneFrom, sceneTo) {
+  const provider = voiceFor(settings, pkg).provider;
+  if (!CLOUD_TTS_ENGINES.has(provider)) return; // free/local — always safe
+
+  // IndicF5: narration fingerprint is computed over ALL scenes in synthesiseIndicF5.
+  // A range-render passes only [sceneFrom..sceneTo] → fingerprint never matches the
+  // full-video voice_narration asset → always fails with status='changed'.
+  // Refuse early with the same "run a full render first" message. // [slice1-range]
+  if (provider === 'indicf5') {
+    throw conflict(
+      'Pehle ek baar poora render banao, phir hissa preview hoga',
+      'IndicF5 voice fingerprint covers the whole video; a scene-range subset cannot match.',
+    ); // [slice1-range]
+  }
+
+  // ElevenLabs/OpenAI: if narration text changed in any scene in the range, the stored
+  // audio_narration is stale.  Showing mismatched audio is misleading and a future full
+  // render would charge money anyway — refuse now with a clear Hinglish message.
+  const vScenes = versionPkg?.scenes ?? [];
+  const dScenes = draftPkg?.scenes ?? [];
+  for (let i = sceneFrom; i <= sceneTo; i++) {
+    const vText = (vScenes[i]?.narration ?? '').trim();
+    const dText = (dScenes[i]?.narration ?? '').trim();
+    if (vText !== dText) {
+      throw conflict(
+        'Awaaz ka text badla hai — naya voice banane ke liye poora render chahiye (paid/Kaggle). Preview purani awaaz par nahi ban sakta.',
+        'Apply the draft first and run a full render to regenerate the narration, then use range preview.',
+      );
+    }
+  }
+}
+
+/**
  * When captions timing is set to "deepgram" (cloud ASR) but no stored transcript exists,
  * the range render uses word-count estimation.  Return a Hinglish note so the UI can tell
  * the user that timing will be exact in the full render.
@@ -109,9 +154,12 @@ export async function renderEditorRangeDraft({ db, contentId, versionId, sceneFr
     throw invalid(`Choose a scene range within 0–${sceneCount - 1} (${sceneCount} scenes)`);
   }
 
-  // Guard: refuse early if a paid/cloud voice would need to re-synthesise narration.
+  // Guard 1: refuse early if a paid/cloud voice would need to re-synthesise narration.
   // reuse existing narration asset if any, and throw Hinglish refusal if none.
   assertNarrationReusable(db, contentId, settings, draftPackage);
+  // Guard 2: refuse if the draft's narration text changed vs the committed version, or if
+  // provider is IndicF5 (fingerprint mismatch for range subsets — always refuse). // [slice1-range]
+  assertNarrationTextUnchanged(version.package, draftPackage, settings, draftPackage, sceneFrom, sceneTo);
 
   // Look up narration asset once (before render) so we can compute the caption timing note.
   const narrationAsset = db.get(
