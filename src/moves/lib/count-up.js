@@ -2,7 +2,7 @@
 // Browser + Node safe: no Date / Math.random / fetch / @keyframes / animation: / foreignObject.
 // Fonts: Inter (all weights), serif-400i (Instrument Serif Italic) — bundled in src/media/fonts.js.
 import { clamp, lerp, prog, easeOut, easeBack } from '../shared/ease.js';
-import { measure } from '../../media/fonts.js';
+import { measure } from '../shared/metrics.js';
 
 // ── Devanagari digit map ──────────────────────────────────────────────────────
 const DEVA = { '०': 0, '१': 1, '२': 2, '३': 3, '४': 4, '५': 5, '६': 6, '७': 7, '८': 8, '९': 9 };

@@ -2,7 +2,7 @@
 // Inspired by Vibha's "Notes" card ticking effects. Up to 6 items.
 // Browser + Node safe: no Date / Math.random / fetch / @keyframes / animation: / foreignObject.
 import { clamp, lerp, prog, easeOut, easeBack } from '../shared/ease.js';
-import { measure } from '../../media/fonts.js';
+import { measure } from '../shared/metrics.js';
 
 const n2 = (v) => Math.round(v * 100) / 100;
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
