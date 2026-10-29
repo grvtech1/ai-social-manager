@@ -2,7 +2,8 @@
 // Designed to FAIL on the pre-fix code and PASS after the layout rewrite.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { measure } from '../src/media/fonts.js';
+import { measure, fontPaths } from '../src/media/fonts.js';
+import { Resvg } from '@resvg/resvg-js';
 import { cardStyle } from '../src/media/card-style.js';
 
 // ── imports ───────────────────────────────────────────────────────────────────
@@ -212,14 +213,38 @@ test('step-card: no clipping triangle — left accent stripe stays within card',
 
 // ── checklist layout ──────────────────────────────────────────────────────────
 
-test('checklist: long items (30 chars) do not overflow card width', () => {
-  const longItem = 'Yeh ek bahut lamba checklist item hai jo';
+test('checklist: item texts do not overflow card width — measure-based', () => {
+  // Previous version only checked for clipPath presence — wrong.
+  // A clipPath clips the visual output but the text element is still placed past the edge,
+  // so the SVG hard-clips mid-word. We must measure each rendered text element directly.
+  //
+  // Root cause of the earlier wrong test:
+  //   - It measured nothing (no measure() call at all).
+  //   - Even if it had, the wrong x-offset: textX = pad(28) + discR(20)*2 + gap(16) = 84,
+  //     not W/2 or 0.
+  //   - Wrong weight: checklist items are font-weight="700", not 800.
+  //
+  const longItem = 'Pehla kaam: Apna Google account open karo absolutely';
   const params = { items: [longItem, 'Short item', 'Medium length item here'] };
-  const { w: W, h: H } = checklist.size(params);
+  const { w: W } = checklist.size(params);
   const svg = checklist.frame(2.0, 4.0, params, STYLE);
-  // The SVG must contain a clipPath to prevent text overflow
-  assert.ok(svg.includes('clipPath') || svg.includes('clip-path'),
-    'checklist must use clipPath for long-item overflow protection');
+
+  // textX = pad(28) + discR(20)*2 + gap(16) = 84
+  const TEXT_X = 84;
+  const MAX_ITEM_W = W - TEXT_X - 16; // 680 - 84 - 16 = 580
+
+  // Extract every <text> element's font-size and content; check each fits within MAX_ITEM_W.
+  // This catches both single-line items and wrapped lines — every rendered text element must fit.
+  const textMatches = [...svg.matchAll(/<text\b[^>]*font-size="([^"]+)"[^>]*>([^<]+)<\/text>/g)];
+  assert.ok(textMatches.length > 0, 'expected text elements in checklist SVG');
+
+  for (const [, szStr, content] of textMatches) {
+    const sz = parseFloat(szStr);
+    // All item and header texts use weight 700.
+    const w = measure(content, sz, 700);
+    assert.ok(w <= MAX_ITEM_W,
+      `text "${content.substring(0, 28)}…" measured ${w.toFixed(0)} px > max ${MAX_ITEM_W} px (textX=${TEXT_X}, W=${W}, sz=${sz})`);
+  }
 });
 
 test('checklist: 5 items each 30 chars — height accounts for all rows', () => {
@@ -268,6 +293,118 @@ for (const { move: m, params } of ALL_MOVES) {
       svg.includes('<clipPath') || svg.includes('clip-path'),
       `${m.id} must use a clipPath — nothing should render outside the card's rounded rect`,
     );
+  });
+}
+
+// ── count-up: no accent-bar ellipse at any style ──────────────────────────────
+
+// ── pixel tests: ink-coloured pixels must not appear within 16 px of either edge ─────
+
+/**
+ * Render an SVG to a pixel buffer using Resvg (same renderer used for final PNGs).
+ * Returns { pixels: Uint8Array, width, height } where pixels is RGBA, 4 bytes per pixel.
+ */
+function renderToPixelBuffer(svg) {
+  const opts = {
+    fitTo: { mode: 'original' },
+    font: { fontFiles: fontPaths(), loadSystemFonts: false, defaultFontFamily: 'Inter' },
+  };
+  const r = new Resvg(svg, opts).render();
+  return { pixels: r.pixels, width: r.width, height: r.height };
+}
+
+/**
+ * Find the first "ink-coloured" pixel in a horizontal band [x0, x1) starting at yMin.
+ *
+ * Resvg returns PREMULTIPLIED RGBA: stored R = actual_R × A/255.
+ * We un-premultiply before testing so that semi-transparent decorative accent pixels
+ * (high actual-B ≥ 200) are not confused with dark ink text.
+ *
+ * Ink criterion (applied to UN-PREMULTIPLIED values):
+ *   actual_R < 80 AND actual_G < 80 AND actual_B < 160.
+ *   Captures ink #0E1330 (14,19,48) and inkSoft #3B4266 (59,66,102).
+ *   Excludes accent blue #1C36D6 actual (28,53,214) — B=214 ≥ 160 → safe.
+ *   Excludes white anti-aliased card-corner edges — actual R≈255 ≥ 80 → safe.
+ *
+ * yMin defaults to 10 to skip the 8 px accent bar stripe at the top of cards.
+ */
+function findInkPixelInXRange(pixels, width, height, x0, x1, yMin = 10) {
+  for (let y = yMin; y < height; y++) {
+    for (let x = x0; x < Math.min(x1, width); x++) {
+      const idx = (y * width + x) * 4;
+      const rp = pixels[idx];
+      const gp = pixels[idx + 1];
+      const bp = pixels[idx + 2];
+      const a = pixels[idx + 3];
+      if (a < 64) continue; // near-transparent / shadow noise — skip
+      // Un-premultiply to recover the actual colour
+      const r = Math.round(rp * 255 / a);
+      const g = Math.round(gp * 255 / a);
+      const b = Math.round(bp * 255 / a);
+      if (r < 80 && g < 80 && b < 160) {
+        return { found: true, x, y, r, g, b };
+      }
+    }
+  }
+  return { found: false };
+}
+
+// Stress params: same set used for contact sheets.
+// No per-move yMin needed — un-premultiplied ink criterion correctly ignores accent/border
+// pixels (actual B≈214 ≥ 160) and anti-aliased white corners (actual R≈255 ≥ 80).
+// yMin=10 skips just the 8 px accent bar stripe at the very top of each card.
+const PIXEL_STRESS = [
+  {
+    move: progressChip,
+    params: { current: 5, total: 10, label: 'Step' },
+  },
+  {
+    move: checklist,
+    params: {
+      items: [
+        'Pehla kaam: Apna Google account open karo',
+        'Doosra kaam: Settings mein jaao phir click karo',
+        'Teesra kaam: Privacy section dhundo seedha',
+        'Chautha kaam: Permissions review karo ek baar',
+        'Paanch: Save karo aur bahar aao dhyan se',
+      ],
+    },
+  },
+  {
+    move: stepCard,
+    params: { step: 3, total: 5, label: 'Yeh ek bahut lamba step label hai jo fit hona chahiye' },
+  },
+  {
+    move: countUp,
+    params: { to: 12000000, unit: '₹' },
+  },
+  {
+    move: workflowCard,
+    params: { steps: ['Research karo', 'Script likhna', 'Video record', 'Edit aur cut'] },
+  },
+];
+
+const EDGE = 16; // pixels from edge to check
+
+for (const { move: m, params } of PIXEL_STRESS) {
+  test(`${m.id}: no ink pixels within ${EDGE}px of RIGHT edge — stress params (pixel test)`, () => {
+    const svg = m.frame(1.5, 3.0, params, STYLE);
+    const { pixels, width, height } = renderToPixelBuffer(svg);
+    const result = findInkPixelInXRange(pixels, width, height, width - EDGE, width);
+    assert.ok(!result.found,
+      `${m.id}: ink pixel at (${result.x ?? '?'},${result.y ?? '?'}) `
+      + `rgb(${result.r ?? '?'},${result.g ?? '?'},${result.b ?? '?'}) `
+      + `within ${EDGE}px of right edge — text overflows`);
+  });
+
+  test(`${m.id}: no ink pixels within ${EDGE}px of LEFT edge — stress params (pixel test)`, () => {
+    const svg = m.frame(1.5, 3.0, params, STYLE);
+    const { pixels, width, height } = renderToPixelBuffer(svg);
+    const result = findInkPixelInXRange(pixels, width, height, 0, EDGE);
+    assert.ok(!result.found,
+      `${m.id}: ink pixel at (${result.x ?? '?'},${result.y ?? '?'}) `
+      + `rgb(${result.r ?? '?'},${result.g ?? '?'},${result.b ?? '?'}) `
+      + `within ${EDGE}px of left edge — text overflows`);
   });
 }
 
