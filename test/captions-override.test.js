@@ -280,7 +280,13 @@ test('buildAss placements reflect overridden cue timing for face-guard QC', () =
 // ── integration: caption.override editor command ─────────────────────────────
 
 test('caption.override command stores override in editSettings.captionOverride', () => {
-  const { db, item } = fixture();
+  // cueIndex=3: prev=cues[2].end=3.5 < 4.0; no cues[4] → neighbour checks pass
+  const { db, item } = fixtureWithCues([
+    { start: 0, end: 1, text: 'A' },
+    { start: 1.5, end: 2.5, text: 'B' },
+    { start: 3, end: 3.5, text: 'C' },
+    { start: 4.5, end: 6.5, text: 'D' },
+  ]);
   let d = getEditorDraft(db, item.id);
   d = commandEditorDraft(db, item.id, d.rev, {
     type: 'caption.override',
@@ -299,7 +305,12 @@ test('caption.override command stores override in editSettings.captionOverride',
 });
 
 test('caption.override command — same cueIndex replaces previous override (idempotent)', () => {
-  const { db, item } = fixture();
+  // cueIndex=2: prev=cues[1].end=2.0; no cues[3] → both overrides (2000-4000 and 2100-3900) pass checks
+  const { db, item } = fixtureWithCues([
+    { start: 0, end: 1, text: 'A' },
+    { start: 1.5, end: 2.0, text: 'B' },
+    { start: 2.5, end: 3.5, text: 'C' },
+  ]);
   let d = getEditorDraft(db, item.id);
   d = commandEditorDraft(db, item.id, d.rev, { type: 'caption.override', cueIndex: 2, startMs: 2000, endMs: 4000, text: 'First' });
   d = commandEditorDraft(db, item.id, d.rev, { type: 'caption.override', cueIndex: 2, startMs: 2100, endMs: 3900, text: 'Second' });
@@ -310,7 +321,11 @@ test('caption.override command — same cueIndex replaces previous override (ide
 });
 
 test('caption.override command — undo removes the override, redo restores it', () => {
-  const { db, item } = fixture();
+  // cueIndex=0: no prev; cues[1].start=2.5 > 2.0 → endMs=2000 passes next check
+  const { db, item } = fixtureWithCues([
+    { start: 0, end: 1, text: 'A' },
+    { start: 2.5, end: 4, text: 'B' },
+  ]);
   let d = getEditorDraft(db, item.id);
   d = commandEditorDraft(db, item.id, d.rev, { type: 'caption.override', cueIndex: 0, startMs: 100, endMs: 2000, text: 'New text' });
   assert.ok(d.project.package.editSettings?.captionOverride?.length > 0, 'override stored');
@@ -339,7 +354,13 @@ test('caption.override command — endMs <= startMs is rejected with clear error
 });
 
 test('caption.override command — overlapping time ranges with existing override rejected', () => {
-  const { db, item } = fixture();
+  // cueIndex=0: no prev; cues[1].start=3.5 > 3.0 → endMs=3000 passes next-cue check
+  // cueIndex=1: prev=cues[0].end=0.9 < 2.0; no cues[2] → neighbour checks pass individually
+  // BUT sorted overrides [1000,3000] and [2000,4000] → 2000<3000 → TIME OVERLAP → rejected
+  const { db, item } = fixtureWithCues([
+    { start: 0, end: 0.9, text: 'A' },
+    { start: 3.5, end: 5, text: 'B' },
+  ]);
   let d = getEditorDraft(db, item.id);
   // cueIndex 0: 1000–3000ms
   d = commandEditorDraft(db, item.id, d.rev, { type: 'caption.override', cueIndex: 0, startMs: 1000, endMs: 3000, text: 'First' });
@@ -352,7 +373,11 @@ test('caption.override command — overlapping time ranges with existing overrid
 });
 
 test('0 renders queued during caption.override gesture', () => {
-  const { db, item } = fixture();
+  // cueIndex=0: no prev; cues[1].start=3.0 > 2.5 → endMs=2500 passes next-cue check
+  const { db, item } = fixtureWithCues([
+    { start: 0, end: 1, text: 'A' },
+    { start: 3, end: 5, text: 'B' },
+  ]);
   let d = getEditorDraft(db, item.id);
   d = commandEditorDraft(db, item.id, d.rev, { type: 'caption.override', cueIndex: 0, startMs: 0, endMs: 2500, text: 'Gesture text' });
   const jobCount = db.get('SELECT COUNT(*) AS n FROM jobs').n;
@@ -441,7 +466,13 @@ test('G2: buildAss event uses the pre-escaped text — { } and \\ cannot appear 
 // ── G3: Validation — minimum length, video duration, neighbour overlap ────────
 
 test('G3: caption.override command — shorter than MIN_CUE (0.8 s = 800 ms) rejected', () => {
-  const { db, item } = fixture();
+  // Use fixtureWithCues so the 'doesNotThrow' path (exactly 800ms) is not blocked by the
+  // no-render guard (Gap 2) — the MIN_CUE check fires before captionSource for the throws case.
+  // cueIndex=0: no prev; cues[1].start=1.0 > 0.8 → endMs=800 passes next-cue check
+  const { db, item } = fixtureWithCues([
+    { start: 0, end: 0.5, text: 'A' },
+    { start: 1.0, end: 2.0, text: 'B' },
+  ]);
   const d = getEditorDraft(db, item.id);
   assert.throws(
     () => commandEditorDraft(db, item.id, d.rev, { type: 'caption.override', cueIndex: 0, startMs: 0, endMs: 500, text: 'Too short' }),
@@ -582,6 +613,50 @@ test('G3: editedCaptionCues — valid override that narrows a cue is accepted', 
 });
 
 // G4 live-DB acceptance: scripts/acceptance/caption-override-live.mjs (run by hand — not in test suite).
+
+// ── Gap 1 (RED): stale-anchor skip must surface in provided issues array ────────
+
+test('Gap 1: editedCaptionCues — stale anchor populates provided issues array with severity warn (Hinglish)', () => {
+  const cues = [
+    { start: 0, end: 2, text: 'Current cue A' },
+    { start: 2, end: 5, text: 'Current cue B' },
+  ];
+  // anchorText no longer present in any cue — stale
+  const pkg = {
+    editSettings: {
+      captionOverride: [{
+        cueIndex: 0, startMs: 200, endMs: 1800, text: 'Old override text',
+        anchorText: 'old source text that no longer exists in narration',
+        anchorStartMs: 0,
+      }],
+    },
+  };
+  const issues = [];
+  const result = editedCaptionCues(cues, pkg, 10, issues);
+  assert.strictEqual(result, cues, 'stale override skipped — original cue reference returned');
+  assert.equal(issues.length, 1, 'exactly one issue pushed for the stale override');
+  assert.equal(issues[0].severity, 'warn');
+  assert.match(
+    `${issues[0].text ?? ''} ${issues[0].reason ?? ''}`,
+    /lagaya nahi|purana|dobara/i,
+    'Hinglish skip message in issue text or reason',
+  );
+});
+
+// ── Gap 2 (RED): caption.override must be refused when no render exists ─────────
+
+test('Gap 2: caption.override command — refused with Hinglish error when no render exists yet', () => {
+  // fixture() has no custom cues and no render → editorCaptions returns source:'not-rendered'
+  const { db, item } = fixture();
+  const d = getEditorDraft(db, item.id);
+  assert.throws(
+    () => commandEditorDraft(db, item.id, d.rev, {
+      type: 'caption.override', cueIndex: 0, startMs: 500, endMs: 2500, text: 'Some caption',
+    }),
+    (err) => { assert.match(err.message, /pehle.*render|render.*banao/i); return true; },
+    'rejected with Hinglish error when captionSource is not-rendered',
+  );
+});
 
 // ── CRITICAL: anchor-based matching ──────────────────────────────────────────
 

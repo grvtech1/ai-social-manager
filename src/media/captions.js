@@ -301,7 +301,7 @@ export const normalizeAnchor = (text) =>
  *     so buildAss/buildKineticAss output is byte-identical to a no-override call.
  *   - Never mutates the input array or any cue object (immutability rule).
  */
-export function applyCaptionOverride(cues, overrides) {
+export function applyCaptionOverride(cues, overrides, issues = null) {
   if (!overrides?.length) return cues;
 
   const STALE_MSG = 'Caption edit purana ho gaya — script/awaaz badli, edit dobara karo';
@@ -319,6 +319,7 @@ export function applyCaptionOverride(cues, overrides) {
       }
       if (!candidates.length) {
         console.warn(`[QC] ${STALE_MSG} (anchor "${o.anchorText.slice(0, 30)}")`);
+        issues?.push({ text: `Caption edit #${o.cueIndex + 1} lagaya nahi — script/awaaz badli, edit dobara karo`, severity: 'warn', reason: `anchor "${o.anchorText.slice(0, 30)}" not found` });
         continue;
       }
       candidates.sort((a, b) => a.dist - b.dist);
@@ -329,10 +330,12 @@ export function applyCaptionOverride(cues, overrides) {
       const sourceCue = cues[o.cueIndex];
       if (!sourceCue) {
         console.warn(`[QC] ${STALE_MSG} (cueIndex ${o.cueIndex} out of range)`);
+        issues?.push({ text: `Caption edit #${o.cueIndex + 1} lagaya nahi — script/awaaz badli, edit dobara karo`, severity: 'warn', reason: `cueIndex ${o.cueIndex} out of range` });
         continue;
       }
       if (normalizeAnchor(sourceCue.text) !== normalizeAnchor(o.text)) {
         console.warn(`[QC] ${STALE_MSG} (cueIndex ${o.cueIndex})`);
+        issues?.push({ text: `Caption edit #${o.cueIndex + 1} lagaya nahi — script/awaaz badli, edit dobara karo`, severity: 'warn', reason: `text at cueIndex ${o.cueIndex} changed` });
         continue;
       }
       matched.set(o.cueIndex, o);
