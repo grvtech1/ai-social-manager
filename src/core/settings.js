@@ -114,6 +114,10 @@ export const settingsSchema = z.object({
         // serifScale is applied to the key-word pop end scale: \fscx115 at default 1.15.
         serifScale: z.number().min(0.8).max(2.0).default(1.15),
       }).default({ variant: 'phrase', previewNext: true, accent: 'cardStyle', popMs: 120, serifScale: 1.15 }),
+      // 29 Oct 2026: per-cue face tracking – sample the matte over the whole clip and give each
+      // cue the face extent measured during its own window, not a single global median. Off by
+      // default so all existing renders keep their byte-identical fingerprints until opted in.
+      faceTrack: z.boolean().default(false),
     }),
     safeArea: z.object({
       top: z.number().int().min(0).max(600),
