@@ -282,3 +282,80 @@ test('FU1: show() adds active class to Aur button when overflow tab selected', (
     'show() must toggle active class on aurBtn for overflow tab selection',
   );
 });
+
+// ── Fix 1: FILTERS label for 'approved' must match the badge ─────────────────
+
+test('Fix1: FILTERS["approved"] label is "Post karo" (matches STATE_LABEL badge)', () => {
+  // The dropdown option for filtering by approved must match what the badge shows.
+  assert.ok(
+    studioSrc.includes("'approved', 'Post karo'"),
+    'FILTERS should have [\'approved\', \'Post karo\'] to match the STATE_LABEL badge',
+  );
+  assert.ok(
+    !studioSrc.includes("'approved', 'Approved'"),
+    'FILTERS still has [\'approved\', \'Approved\'] — must change to "Post karo"',
+  );
+});
+
+// ── Fix 2: Aur dropdown arrow-key navigation ──────────────────────────────────
+
+test('Fix2: Aur dropdown handles ArrowDown key (moves focus to next item)', () => {
+  assert.ok(
+    studioSrc.includes("'ArrowDown'"),
+    'Aur dropdown keydown handler must handle ArrowDown',
+  );
+});
+
+test('Fix2: Aur dropdown handles ArrowUp key (moves focus to prev item)', () => {
+  assert.ok(
+    studioSrc.includes("'ArrowUp'"),
+    'Aur dropdown keydown handler must handle ArrowUp',
+  );
+});
+
+test('Fix2: Aur dropdown handles Home/End keys', () => {
+  assert.ok(
+    studioSrc.includes("'Home'") && studioSrc.includes("'End'"),
+    'Aur dropdown keydown handler must handle Home and End',
+  );
+});
+
+test('Fix2: Aur dropdown handles Tab key (closes menu, lets focus move on)', () => {
+  assert.ok(
+    studioSrc.includes("'Tab'"),
+    'Aur dropdown keydown handler must handle Tab to close the menu',
+  );
+});
+
+test('Fix2: Aur button handles ArrowDown to open dropdown and focus first item', () => {
+  // The Aur button itself must have a keydown handler for ArrowDown to open the menu.
+  assert.ok(
+    /aurBtn.*keydown|aurBtn.*addEventListener.*keydown|keydown.*aurBtn/.test(studioSrc),
+    'aurBtn must have a keydown handler for ArrowDown open-and-focus behaviour',
+  );
+});
+
+// ── Fix 3: AbortController prevents document-click listener build-up ──────────
+
+test('Fix3: drawTabs uses AbortController to prevent document-click listener pile-up', () => {
+  assert.ok(
+    studioSrc.includes('AbortController'),
+    'drawTabs must use AbortController to clean up the document click listener on re-render',
+  );
+});
+
+test('Fix3: document.addEventListener for Aur outside-click uses { signal } option', () => {
+  assert.ok(
+    /addEventListener\s*\(\s*'click'[\s\S]{0,120}signal/.test(studioSrc),
+    'document.addEventListener for Aur outside-click must pass { signal } to auto-remove on abort',
+  );
+});
+
+// ── Fix 4: app.js VIEWS must not contain 'learning' ──────────────────────────
+
+test('Fix4: app.js VIEWS array does not contain "learning" (redirect handles it before lookup)', () => {
+  assert.ok(
+    !/'learning'/.test(appSrc.match(/const VIEWS\s*=\s*\[([^\]]+)\]/)?.[1] ?? ''),
+    'VIEWS in app.js should not include "learning" — the early-return redirect handles it before the lookup',
+  );
+});

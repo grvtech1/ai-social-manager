@@ -2,7 +2,7 @@ import { api, act, state, toast } from './lib.js';
 import { makeRouteGuard } from './route-guard.js';
 
 // All routable views, including new home
-const VIEWS = ['home', 'overview', 'studio', 'editor', 'posts', 'calendar', 'research', 'publishing', 'analytics', 'community', 'learning', 'operations', 'setup'];
+const VIEWS = ['home', 'overview', 'studio', 'editor', 'posts', 'calendar', 'research', 'publishing', 'analytics', 'community', 'operations', 'setup'];
 
 // Which top-bar nav link is "active" for each routed view
 const NAV_MAP = {
