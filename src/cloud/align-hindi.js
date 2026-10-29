@@ -167,8 +167,8 @@ def _align_take(words, audio, proc, model, device, blank):
             if r is None:
                 results.append(None)
             else:
-                rel_s, rel_e, _ = r
-                results.append({'s': round(a + rel_s, 3), 'e': round(a + rel_e, 3)})
+                rel_s, rel_e, score = r
+                results.append({'s': round(a + rel_s, 3), 'e': round(a + rel_e, 3), 'p': score})
         except Exception:
             results.append(None)
     return results
@@ -195,9 +195,9 @@ def _load_aligner():
     if not hits:
         return None, 'model not attached (COMMIT.txt not found in /kaggle/input)'
     model_dir = _aos.path.dirname(hits[0])
-    commit = open(hits[0], encoding='utf-8').read().strip()
-    print(f'aligner: model at {model_dir}, COMMIT={commit}', flush=True)
     try:
+        commit = open(hits[0], encoding='utf-8').read().strip()
+        print(f'aligner: model at {model_dir}, COMMIT={commit}', flush=True)
         import torch as _t
         from transformers import Wav2Vec2ForCTC as _W2V, Wav2Vec2Processor as _P
         # weights_only safe unpickling is enforced in torch >= 2.6; refuse older torch so
@@ -216,7 +216,12 @@ def _load_aligner():
         print(f'aligner: model load failed — {msg}', flush=True)
         return None, f'model load failed: {str(_e)[:200]}'
 
-_aligner_state, _aligner_skip_reason = _load_aligner()
+try:
+    _aligner_state, _aligner_skip_reason = _load_aligner()
+except Exception as _aload_exc:
+    _aligner_state = None
+    _aligner_skip_reason = f'_load_aligner raised: {str(_aload_exc)[:200]}'
+    print(f'aligner: unexpected error in _load_aligner — {_aligner_skip_reason}', flush=True)
 
 for _af in sorted(_aglob.glob('/kaggle/input/**/*.flac', recursive=True)):
     _aname = _aos.path.splitext(_aos.path.basename(_af))[0]
@@ -239,7 +244,7 @@ for _af in sorted(_aglob.glob('/kaggle/input/**/*.flac', recursive=True)):
             _aaudio = _rp(_aaudio, 16000, _asr).astype('float32')
         _aaligned = _align_take(_ares['hindi']['words'], _aaudio, _aproc, _amodel, _adevice, _ablank)
         _aaligned_n = sum(1 for x in _aaligned if x is not None)
-        _scores = [_ares['hindi']['words'][k].get('p', 1.0) for k, x in enumerate(_aaligned) if x is not None]
+        _scores = [x['p'] for x in _aaligned if x is not None and 'p' in x]
         _amean = round(float(_anp.mean(_scores)), 3) if _scores else None
         _ares['hindi']['aligned'] = _aaligned
         _ares['hindi']['alignment_stats'] = {

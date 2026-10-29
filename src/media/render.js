@@ -106,7 +106,8 @@ export function transcriptKey(db, pkg, narrationAsset = null) {
   return null;
 }
 
-function renderSettings(settings, narrationAsset, pkg = null, transcript = null, screen = null) {
+// Exported for fingerprint unit tests.
+export function renderSettings(settings, narrationAsset, pkg = null, transcript = null, screen = null) {
   const p = settings.production;
   const mode = pkg ? presenterMode(pkg) : 'none';
   const voice = CLIP_VOICE.has(mode)

@@ -24,6 +24,25 @@ import { freshDb, settingsFor } from './helpers.js';
 import { getSettings, updateSettings } from '../src/core/settings.js';
 import { sha256, canonicalJson } from '../src/core/util.js';
 
+/** Find a Python 3 interpreter on PATH (python / py -3 / python3). Returns its path or null. */
+function pathPython() {
+  const candidates = [
+    ['python', ['-c', 'import sys; print(sys.executable)']],
+    ['py', ['-3', '-c', 'import sys; print(sys.executable)']],
+    ['python3', ['-c', 'import sys; print(sys.executable)']],
+  ];
+  for (const [cmd, args] of candidates) {
+    try {
+      const r = spawnSync(cmd, args, { encoding: 'utf8', timeout: 5000 });
+      if (r.status === 0 && r.stdout.trim()) return r.stdout.trim();
+    } catch { /* not on PATH */ }
+  }
+  return null;
+}
+
+// SYNTAX_PY: PATH-based discovery first (any Python 3 works for syntax check — no numpy needed).
+const SYNTAX_PY = pathPython() ?? facePython() ?? null;
+
 // ── Slug validation ─────────────────────────────────────────────────────────
 
 test('validateAlignerSource: empty string is always valid (alignment off)', () => {
@@ -221,9 +240,8 @@ test('kernelCode: with alignerSource → alignment code appended after Whisper l
   assert.match(code, /large-v3/, 'Whisper model still present');
 });
 
-test('kernelCode with alignerSource is valid Python syntax', { skip: !facePython() && 'no local Python' }, () => {
-  const PY = facePython();
-  const r = spawnSync(PY, ['-c', 'import ast, sys; ast.parse(sys.stdin.read())'], {
+test('kernelCode with alignerSource is valid Python syntax', { skip: !SYNTAX_PY && 'no local Python' }, () => {
+  const r = spawnSync(SYNTAX_PY, ['-c', 'import ast, sys; ast.parse(sys.stdin.read())'], {
     input: kernelCode('namaste', 'grvpal1/indicwav2vec-hindi-weights'), encoding: 'utf8',
   });
   assert.equal(r.status, 0, r.stderr);
@@ -329,29 +347,75 @@ test('settings schema accepts alignedTimes and alignerSource with correct defaul
   db.close();
 });
 
-test('render fingerprint: alignedTimes OFF and alignerSource do not appear in renderSettings captions', async () => {
-  const { renderSettings: _rs } = await import('../src/media/render.js');
-  // We test the exported function or via the fingerprint path.
-  // Since renderSettings is not exported, test via fingerprint equality:
-  // a settings object with alignedTimes:false should produce the same captions entry as one without it.
+test('render fingerprint: alignedTimes OFF and alignerSource do not affect the hash; ON adds captionAlignedTimes', async () => {
+  // renderSettings must be exported (same pattern as feat/caption-face-guard).
+  const mod = await import('../src/media/render.js');
+  const rs = mod.renderSettings;
+  assert.ok(typeof rs === 'function', 'renderSettings must be exported — add `export` to function renderSettings');
+
   const db = freshDb();
-  const s1 = settingsFor(db);
-  // s1 has alignedTimes: false and alignerSource: '' (defaults)
-  // Verify captions object going into renderSettings does NOT contain these keys when off.
-  // We do this by checking the hash of the settings->renderSettings path is stable across
-  // a fresh DB (new fields don't appear because they're stripped in renderSettings).
-  const captionsNoAlign = { ...s1.production.captions };
-  delete captionsNoAlign.alignedTimes;
-  delete captionsNoAlign.alignerSource;
-  const captionsWithDefaults = s1.production.captions;
-  // Both should produce the same SHA256 via canonicalJson (because renderSettings strips them)
-  // Test via exported fingerprint input function from package-schema.js
-  // For now, verify the shape directly through settings:
-  assert.equal(captionsNoAlign.alignedTimes, undefined);
-  assert.equal(captionsWithDefaults.alignedTimes, false);
-  // They differ as raw objects — the key test is in the render fingerprint, which strips them.
-  // That is verified in the integration path; here we just confirm settings round-trips.
+  const sDefault = getSettings(db);
+  // sDefault carries alignedTimes:false and alignerSource:'' (schema defaults).
+
+  // Simulate pre-feature settings: identical captions but without the two new keys.
+  // renderSettings must produce the same hash for both — proving the IIFE destructure strips them.
+  const sPreFeature = {
+    ...sDefault,
+    production: {
+      ...sDefault.production,
+      captions: (() => {
+        const { alignedTimes: _at, alignerSource: _as, ...rest } = sDefault.production.captions;
+        return rest;
+      })(),
+    },
+  };
+
+  const rsDefault = rs(sDefault, null);
+  const rsPreFeature = rs(sPreFeature, null);
+
+  // (a) captions field identical — new keys are stripped by the IIFE destructuring in renderSettings.
+  //     Removing the destructure (using `captions: p.captions` directly) makes this assertion fail.
+  assert.deepEqual(
+    rsDefault.captions, rsPreFeature.captions,
+    'new fields must be stripped from renderSettings captions when alignedTimes is off',
+  );
+  // (b) full fingerprint hash identical
+  assert.equal(
+    sha256(canonicalJson(rsDefault)),
+    sha256(canonicalJson(rsPreFeature)),
+    'render fingerprint must be unchanged when alignedTimes:false — existing renders must not be invalidated',
+  );
+  // (c) alignedTimes:true adds captionAlignedTimes key and changes the hash
+  const sOn = {
+    ...sDefault,
+    production: { ...sDefault.production, captions: { ...sDefault.production.captions, alignedTimes: true } },
+  };
+  const rsOn = rs(sOn, null);
+  assert.equal(rsOn.captionAlignedTimes, true, 'captionAlignedTimes:true must appear in fingerprint when alignedTimes is ON');
+  assert.notEqual(
+    sha256(canonicalJson(rsOn)),
+    sha256(canonicalJson(rsDefault)),
+    'fingerprint must change when alignedTimes:true so re-renders are not skipped',
+  );
+
   db.close();
+});
+
+test('kernelCode: top-level _load_aligner() call is wrapped in try/except (kernel never exits non-zero post-Whisper)', () => {
+  const code = kernelCode('test', 'grvpal1/indicwav2vec-hindi-weights');
+  // The top-level _load_aligner() call must sit inside a try block so that any uncaught
+  // exception there cannot make the kernel exit non-zero after Whisper has already written
+  // its per-take JSON files.
+  assert.match(
+    code,
+    /try:\n\s+_aligner_state, _aligner_skip_reason = _load_aligner\(\)/,
+    '_load_aligner() must be called inside a try block',
+  );
+  assert.match(
+    code,
+    /except Exception as _aload_exc:/,
+    'outer except must catch any exception from _load_aligner',
+  );
 });
 
 // ── Python: tokens_for and viterbi in numpy ───────────────────────────────────
