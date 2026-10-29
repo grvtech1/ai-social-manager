@@ -491,13 +491,23 @@ export function registerContent(router, ctx) {
     if (markers) db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ markers, ...(Number.isFinite(probedSeconds) && probedSeconds > 0 ? { durationS: probedSeconds } : {}) }), id);
     else if (Number.isFinite(probedSeconds) && probedSeconds > 0) db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ durationS: probedSeconds }), id);
     // A cut-out made from an AI-generated or AI-edited photo (ai_made=1) is labelled "AI photo" wherever it is shown big.
+    // Read-merge-write so durationS (set above) survives the face UPDATE.
     if (face) {
       const aiMade = q.ai_made === '1';
-      db.run('UPDATE assets SET meta_json = ?, origin = ?, illustrative = ? WHERE id = ?', JSON.stringify({ face, aiMade }), aiMade ? 'generated' : 'user_upload', aiMade ? 1 : 0, id);
+      const existingForFace = parseJson(db.get('SELECT meta_json FROM assets WHERE id = ?', id)?.meta_json, {});
+      db.run('UPDATE assets SET meta_json = ?, origin = ?, illustrative = ? WHERE id = ?', JSON.stringify({ ...existingForFace, face, aiMade }), aiMade ? 'generated' : 'user_upload', aiMade ? 1 : 0, id);
     }
-    if (q.kind === 'ai_video') db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ generator: String(q.generator ?? 'Google Veo 3.1').replace(/[^\w .()+-]/g, '').slice(0, 60) }), id);
+    // Read-merge-write so durationS survives the generator UPDATE.
+    if (q.kind === 'ai_video') {
+      const existingForGen = parseJson(db.get('SELECT meta_json FROM assets WHERE id = ?', id)?.meta_json, {});
+      db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ ...existingForGen, generator: String(q.generator ?? 'Google Veo 3.1').replace(/[^\w .()+-]/g, '').slice(0, 60) }), id);
+    }
     // An avatar clip that speaks with your cloned voice (your AI twin): disclosed as a synthetic voice.
-    if (q.kind === 'avatar_video' && q.voice === 'clone') db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ ...(markers ? { markers } : {}), voice: 'clone' }), id);
+    // Read-merge-write so durationS survives the clone-voice UPDATE.
+    if (q.kind === 'avatar_video' && q.voice === 'clone') {
+      const existingForClone = parseJson(db.get('SELECT meta_json FROM assets WHERE id = ?', id)?.meta_json, {});
+      db.run('UPDATE assets SET meta_json = ? WHERE id = ?', JSON.stringify({ ...existingForClone, ...(markers ? { markers } : {}), voice: 'clone' }), id);
+    }
     // Screen recording with cursor track: stop the sampler and merge position data into meta_json.screen.cursor.
     // Only a whole screen of the same shape as the PC's main screen gets it: a window, or another monitor, cannot be
     // matched to the mouse's screen position, and a wrong zoom is worse than none.

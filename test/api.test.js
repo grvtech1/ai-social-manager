@@ -337,7 +337,9 @@ test('AI clips from Veo: upload needs the rules confirmation; prompts and the Fl
   assert.equal(saved.status, 201);
   const asset = (await saved.json()).data;
   assert.deepEqual([asset.origin, asset.illustrative], ['generated', 1]);
-  assert.deepEqual(JSON.parse(asset.meta_json), { generator: 'Google Veo 3.1 script' }, 'the generator name is cleaned');
+  const meta = JSON.parse(asset.meta_json);
+  assert.equal(meta.generator, 'Google Veo 3.1 script', 'the generator name is cleaned');
+  assert.ok(typeof meta.durationS === 'number' && meta.durationS > 0, `durationS must be stored from probe, got ${meta.durationS}`);
   const studio = (await (await get(`/api/content/${item.id}/presenter`)).json()).data;
   assert.match(studio.scenes[1].veoPrompt, /(Vertical 9:16|Landscape 16:9)/);
   assert.match(studio.veo.flowUrl, /^https:\/\/labs\.google\//);
@@ -359,7 +361,9 @@ test('talking-point markers on a recording are validated at the server', async (
   const ok = await up('0.5,1.25');
   assert.equal(ok.status, 201);
   const saved = (await ok.json()).data;
-  assert.deepEqual(JSON.parse(saved.meta_json), { markers: [0.5, 1.25] });
+  const savedMeta = JSON.parse(saved.meta_json);
+  assert.deepEqual(savedMeta.markers, [0.5, 1.25], 'markers must be stored');
+  assert.ok(typeof savedMeta.durationS === 'number' && savedMeta.durationS > 0, `durationS must also be stored alongside markers, got ${JSON.stringify(savedMeta)}`);
 });
 
 test('a test take is checked before the real one: advice back, nothing saved, no render', { skip: !ffmpegVersion() && 'FFmpeg not installed' }, async () => {
