@@ -36,7 +36,7 @@ export const editorCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('preset.apply'), editSettings: packageSchema.shape.editSettings.unwrap(), cardStyle: z.enum(['auto', 'blue', 'pink', 'neo']).optional() }).strict(),
   z.object({ type: z.literal('asset.relink'), assetId: sid, replacementAssetId: sid }).strict(),
   // [slice2-word-trim] M2 Slice 2 — trim a scene at a word boundary (additive; no migration).
-  z.object({ type: z.literal('trim.atWord'), sceneIndex: z.number().int().min(0).max(200), wordIndex: z.number().int().min(0).max(12000), side: z.enum(['start', 'end']) }).strict(),
+  z.object({ type: z.literal('trim.atWord'), sceneIndex: z.number().int().min(0).max(200), wordIndex: z.number().int().min(0).max(12000), side: z.enum(['start', 'end']), confirmDropLine: z.boolean().optional() }).strict(),
 ]);
 
 export const sameProject = (a, b) => canonicalJson(a) === canonicalJson(b);
@@ -269,9 +269,25 @@ export function applyEditorCommand(project, input, context = {}) {
       if (!trimTakeId || !Array.isArray(trimWords)) throw invalid('Load the scene\'s take words before trimming at a word boundary');
       const word = trimWords[command.wordIndex];
       if (!word) throw invalid('Choose a word within this scene\'s transcript');
+      // [slice2-word-trim] Issue 1: validate the word is within the scene's window in the transcript clock.
+      const eps = 0.001;
+      if (word.start < pt.start - eps || word.end > pt.end + eps) {
+        throw invalid('Choose a word within this scene\'s window of the take (word is outside the scene window in the transcript clock)');
+      }
       const from = command.side === 'end' ? word.end : trimPointStart;
       const to   = command.side === 'end' ? trimPointEnd : word.start;
       if (!(to > from)) throw invalid('The trim range is empty; choose a different word or side');
+      // [slice2-word-trim] Issue 2: refuse to silently drop a whole story line.
+      if (p.lines) {
+        const droppedLines = p.lines.filter(l =>
+          l.sceneId === scene.id && l.status === 'kept' &&
+          l.start >= from - eps && l.end <= to + eps
+        );
+        if (droppedLines.length > 0 && !command.confirmDropLine) {
+          const names = droppedLines.map(l => `"${l.text.slice(0, 40)}"`).join(', ');
+          throw invalid(`Yeh trim ek poori story line hata degi: ${names}. Aage badhna ho to confirmDropLine: true bhejo.`);
+        }
+      }
       const prior  = p.takeExcludes?.find(x => x.takeId === trimTakeId)?.ranges ?? [];
       const sorted = [...prior, { from, to }].map(r => ({ ...r })).sort((a, b) => a.from - b.from);
       const merged = [];

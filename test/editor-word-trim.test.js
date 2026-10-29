@@ -14,6 +14,19 @@ import { commandEditorDraft, getEditorDraft, undoEditorDraft, redoEditorDraft } 
 import { nowIso, canonicalJson } from '../src/core/util.js';
 import { updateSettings } from '../src/core/settings.js';
 
+// Seven-word transcript for the non-zero-offset fixture.
+// Scene 0 occupies the take at [0, 2.0]; scene 1 occupies [2.0, 4.0].
+// Words 0-2 are BEFORE scene 1's window — using any of them for a trim on scene 1 is a clock bug.
+const OFFSET_WORDS = [
+  { text: 'zero',   start: 0.0, end: 0.5 },  // index 0 — before scene 1's window
+  { text: 'one',    start: 0.6, end: 1.0 },  // index 1 — before scene 1's window
+  { text: 'two',    start: 1.1, end: 1.8 },  // index 2 — before scene 1's window
+  { text: 'three',  start: 2.0, end: 2.5 },  // index 3 — scene 1 starts here
+  { text: 'four',   start: 2.6, end: 3.0 },  // index 4 — in scene 1
+  { text: 'five',   start: 3.1, end: 3.5 },  // index 5 — in scene 1
+  { text: 'six',    start: 3.6, end: 4.0 },  // index 6 — scene 1 ends here
+];
+
 // Six-word transcript with predictable times. Word 4 = 'great' at [2.0, 2.5].
 const WORDS = [
   { text: 'Hello', start: 0.0, end: 0.5 },
@@ -94,11 +107,12 @@ test('trim.atWord side:end produces exclude from word boundary to scene end', ()
   ]);
 });
 
-test('trim.atWord side:start produces exclude from scene start to word boundary', () => {
+test('trim.atWord side:start produces exclude from scene start to word boundary (confirmDropLine required because range covers line p2:1)', () => {
   const { db, item } = fixture();
   let d = getEditorDraft(db, item.id);
+  // Range [0, 0.6] fully covers line p2:1 [0, 0.5] → confirmDropLine: true is required.
   d = commandEditorDraft(db, item.id, d.rev, {
-    type: 'trim.atWord', sceneIndex: 1, wordIndex: 1, side: 'start',
+    type: 'trim.atWord', sceneIndex: 1, wordIndex: 1, side: 'start', confirmDropLine: true,
   });
   assert.deepEqual(d.project.package.takePlan.takeExcludes, [
     { takeId: 'ast_take', ranges: [{ from: 0, to: 0.6 }] },
@@ -225,4 +239,130 @@ test('pure applyEditorCommand throws when context is missing (no trimTakeId)', (
     () => applyEditorCommand(project, { type: 'trim.atWord', sceneIndex: 1, wordIndex: 4, side: 'end' }, {}),
     /take words/i
   );
+});
+
+// ── Issue 1: clock safety ─────────────────────────────────────────────────────
+// The take transcript is one continuous clock (e.g. 0–30 s).
+// Each scene uses a WINDOW [pt.start, pt.end] inside that clock.
+// wordIndex refers to the GLOBAL words array.
+// Before the fix: a word at t=0.3 could be used to trim scene 1 whose window starts
+// at t=2.0, producing an exclude range [0.3, 4.0] that starts BEFORE the scene.
+
+function offsetFixture() {
+  // Uses OFFSET_WORDS: words 0-2 are in the take before scene 1 ([0, 2.0] window),
+  // words 3-6 are inside scene 1 ([2.0, 4.0] window).
+  const db = freshDb('word-trim-offset');
+  const settings = settingsFor(db);
+  const item = createContentItem(db, { title: 'Offset test', series: 'ai-in-30', pillar: 'tutorial' });
+  const source = packageFromIdea(getIdea('token-basics'), settings);
+  // Package schema requires >=3 scenes.
+  const scenes = ['hook', 'context', 'explanation'].map((role, i) => ({
+    ...source.scenes[0],
+    id: `op${i + 1}`,
+    role,
+    narration: `Offset scene ${i + 1} text here. And the second line.`,
+    claimIds: [],
+    beats: [],
+    delivery: undefined,
+  }));
+  const pkg = { ...source, scenes, claims: [], presenter: { mode: 'none', assetId: null, focusY: 0.4 } };
+
+  const meta = {
+    takeLook: { seconds: 4 },
+    transcript: { source: 'test', method: 'asr', clock: 'file', words: OFFSET_WORDS },
+  };
+  db.run(
+    'INSERT INTO assets (id,kind,path,original_name,sha256,origin,usage_rights,content_id,created_at,meta_json) VALUES (?,?,?,?,?,?,?,?,?,?)',
+    'ast_offset', 'take_video', 'take.mp4', 'take.mp4', 'def456hash', 'user_upload', 'owned', item.id, nowIso(), JSON.stringify(meta)
+  );
+
+  const takePlan = {
+    engine: 'lines',
+    madeAt: nowIso(),
+    by: 'fixture',
+    // Scene 0 (op1): window [0, 2.0] in transcript clock.
+    // Scene 1 (op2): window [2.0, 4.0] in transcript clock.
+    // Scene 2 (op3): window [4.0, 5.0] — reuses the same take for schema validity.
+    points: [
+      { sceneId: 'op1', takeId: 'ast_offset', start: 0, end: 2.0, score: 1, why: 'fixture', added: [], drop: [], alternatives: [] },
+      { sceneId: 'op2', takeId: 'ast_offset', start: 2.0, end: 4.0, score: 1, why: 'fixture', added: [], drop: [], alternatives: [] },
+      { sceneId: 'op3', takeId: 'ast_offset', start: 4.0, end: 5.0, score: 1, why: 'fixture', added: [], drop: [], alternatives: [] },
+    ],
+    lines: [
+      // op1 lines inside [0, 2.0]
+      { id: 'op1:1', sceneId: 'op1', text: 'Offset scene 1 text here.', status: 'kept', takeId: 'ast_offset', start: 0.0, end: 1.0, coverage: 1, why: 'fixture' },
+      { id: 'op1:2', sceneId: 'op1', text: 'And the second line.', status: 'kept', takeId: 'ast_offset', start: 1.0, end: 2.0, coverage: 1, why: 'fixture' },
+      // op2 lines inside [2.0, 4.0]
+      { id: 'op2:1', sceneId: 'op2', text: 'Offset scene 2 text here.', status: 'kept', takeId: 'ast_offset', start: 2.0, end: 2.7, coverage: 1, why: 'fixture' },
+      { id: 'op2:2', sceneId: 'op2', text: 'And the second line.', status: 'kept', takeId: 'ast_offset', start: 2.8, end: 3.6, coverage: 1, why: 'fixture' },
+      // op3 lines inside [4.0, 5.0]
+      { id: 'op3:1', sceneId: 'op3', text: 'Offset scene 3 text here.', status: 'kept', takeId: 'ast_offset', start: 4.0, end: 4.5, coverage: 1, why: 'fixture' },
+      { id: 'op3:2', sceneId: 'op3', text: 'And the second line.', status: 'kept', takeId: 'ast_offset', start: 4.5, end: 5.0, coverage: 1, why: 'fixture' },
+    ],
+    pieces: [],
+  };
+  pkg.takePlan = takePlan;
+  const version = addVersion(db, item.id, pkg, { createdBy: 'test' });
+  return { db, settings, item, version };
+}
+
+// RED: before fix, word[0] is outside scene 1's [2.0, 4.0] window yet no error is thrown.
+// After fix, this must throw because the word is not within [pt.start, pt.end].
+test('trim.atWord clock safety: rejects word that is before the scene window (fails before fix)', () => {
+  const { db, item } = offsetFixture();
+  const d = getEditorDraft(db, item.id);
+  // word[0] is at [0.0, 0.5] — BEFORE scene 1's window [2.0, 4.0].
+  assert.throws(
+    () => commandEditorDraft(db, item.id, d.rev, {
+      type: 'trim.atWord', sceneIndex: 1, wordIndex: 0, side: 'end',
+    }),
+    /scene.*window|window.*scene|word.*scene|outside/i,
+    'should reject: word is not within the scene window'
+  );
+});
+
+// GREEN (after fix): a word truly inside the scene window produces the correct range.
+test('trim.atWord clock safety: uses correct transcript clock for scene at non-zero offset', () => {
+  const { db, item } = offsetFixture();
+  let d = getEditorDraft(db, item.id);
+  // word[4] = { text: 'four', start: 2.6, end: 3.0 } — within scene 1's [2.0, 4.0].
+  // side='end': from=word.end=3.0, to=pt.end=4.0 → exclude [3.0, 4.0].
+  d = commandEditorDraft(db, item.id, d.rev, {
+    type: 'trim.atWord', sceneIndex: 1, wordIndex: 4, side: 'end',
+  });
+  assert.deepEqual(d.project.package.takePlan.takeExcludes, [
+    { takeId: 'ast_offset', ranges: [{ from: 3.0, to: 4.0 }] },
+  ]);
+});
+
+// ── Issue 2: line safety ──────────────────────────────────────────────────────
+// If the exclude range would remove ALL words of a story line, the command must
+// refuse with a clear Hinglish message unless confirmDropLine: true is passed.
+
+// RED: before fix, this silently drops line p2:2 instead of throwing.
+// word[0] side='end': from=word[0].end=0.5, to=pt.end=5 → drops line p2:2 [0.5, 1.0].
+test('trim.atWord line safety: refuses when trim would silently drop a story line (fails before fix)', () => {
+  const { db, item } = fixture();
+  const d = getEditorDraft(db, item.id);
+  assert.throws(
+    () => commandEditorDraft(db, item.id, d.rev, {
+      type: 'trim.atWord', sceneIndex: 1, wordIndex: 0, side: 'end',
+    }),
+    /line|kaato|story/i,
+    'should refuse to silently drop a story line'
+  );
+});
+
+// GREEN (after fix): with confirmDropLine: true the trim is applied.
+test('trim.atWord line safety: succeeds with confirmDropLine:true when a line would be dropped', () => {
+  const { db, item } = fixture();
+  let d = getEditorDraft(db, item.id);
+  // word[0] end=0.5, side='end': range [0.5, 5] drops line p2:2 [0.5, 1.0].
+  // confirmDropLine: true authorises the drop.
+  d = commandEditorDraft(db, item.id, d.rev, {
+    type: 'trim.atWord', sceneIndex: 1, wordIndex: 0, side: 'end', confirmDropLine: true,
+  });
+  assert.deepEqual(d.project.package.takePlan.takeExcludes, [
+    { takeId: 'ast_take', ranges: [{ from: 0.5, to: 5 }] },
+  ]);
 });
