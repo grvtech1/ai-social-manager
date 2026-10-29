@@ -59,7 +59,10 @@ function trackStrip(d, draft, cues) {
   };
 }
 
-/** A small draft-backed panel: loads the draft, paints `body(draft)`, wires `bind(el, run)`; run(command) saves it. */
+/** A small draft-backed panel: loads the draft, paints `body(draft, cueData)`, wires `bind(el, run, draft, cueData)`; run(command) saves it.
+ * cueData is { cues, source } from the captions endpoint, passed to body and bind so they can render cue rows
+ * without reaching into mountDraftPanel's closure (body/bind are defined outside this function).
+ */
 async function mountDraftPanel(el, ctx, { title, help, body, bind, withTrack = true, afterSave = null }) {
   const { d, current, onDraft } = ctx;
   const id = d.item.id;
@@ -91,10 +94,10 @@ async function mountDraftPanel(el, ctx, { title, help, body, bind, withTrack = t
     remount(el, html`<div class="ew-step-card">
       <h2>${title}</h2><p class="help">${help}</p>
       ${error ? html`<div class="alert danger" role="alert">${error}</div>` : ''}
-      <fieldset class="ew-controls" ${busy ? 'disabled' : ''}>${body(draft)}</fieldset>
+      <fieldset class="ew-controls" ${busy ? 'disabled' : ''}>${body(draft, cueData)}</fieldset>
       ${strip ? html`<div class="ew-track">${strip.markup}</div>` : ''}
     </div>`);
-    bind(el, run, draft);
+    bind(el, run, draft, cueData);
     if (strip) cleanupTrack = wireTimelineTracks(el.querySelector('.ew-track'), ctx.previewVideo(), { measured: strip.measured, current: alive });
   }
   if (alive()) onDraft?.(draft);
@@ -106,12 +109,40 @@ function captionsStep(el, ctx) {
   return mountDraftPanel(el, ctx, {
     title: 'Captions',
     help: 'Word timing comes from the voice. Choose how the words appear; the change goes to the draft.',
-    body: (draft) => {
+    body: (draft, cueData) => {
       const setup = state.settings?.production?.captions ?? {};
       const c = { ...setup, ...draft.project.package.editSettings?.captions };
       const variant = c.kinetic?.variant ?? setup.kinetic?.variant ?? 'phrase';
       const layout = (c.style ?? 'chunk') === 'kinetic' ? `kinetic-${variant}` : 'chunk';
       const highlight = c.highlightStyle ?? 'colour';
+
+      // Slice 4 (M2): caption timing editor. Cues come from the custom cues set via captions.set,
+      // or from the latest render's SRT (loaded as cueData passed in from mountDraftPanel). The
+      // overrides table shows the current draft state — a set override shows its edited time.
+      const cues = draft.project.package.editSettings?.captions?.cues ?? cueData?.cues ?? [];
+      const cueSection = cues.length
+        ? html`<div class="ew-cue-list" aria-label="Caption cue timings">
+            ${cues.map((_, i) => html`
+              <div class="ew-cue-row" data-cue-idx="${i}">
+                <span class="ew-cue-num">${i + 1}</span>
+                <span class="ew-cue-times">
+                  <label>Shuru (s)
+                    <button class="ew-nudge" type="button" data-nudge="s-" data-idx="${i}" aria-label="Shuru −0.1s">−</button>
+                    <input class="ew-cue-t" type="number" step="0.1" min="0" max="36000" data-cue-s="${i}" aria-label="Shuru second">
+                    <button class="ew-nudge" type="button" data-nudge="s+" data-idx="${i}" aria-label="Shuru +0.1s">+</button>
+                  </label>
+                  <label>Khatam (s)
+                    <button class="ew-nudge" type="button" data-nudge="e-" data-idx="${i}" aria-label="Khatam −0.1s">−</button>
+                    <input class="ew-cue-t" type="number" step="0.1" min="0" max="36000" data-cue-e="${i}" aria-label="Khatam second">
+                    <button class="ew-nudge" type="button" data-nudge="e+" data-idx="${i}" aria-label="Khatam +0.1s">+</button>
+                  </label>
+                </span>
+                <input class="ew-cue-txt" type="text" maxlength="400" data-cue-t="${i}" aria-label="Caption text">
+                <button class="btn" type="button" data-cue-save="${i}">Lagao</button>
+              </div>`)}
+          </div>`
+        : html`<p class="help ew-cue-empty">Caption timings milenge jab video render ho. Pehle Apply karo aur render karo.</p>`;
+
       return html`
         <h3 class="ew-sub">Layout</h3>
         <div class="ew-choice" role="radiogroup" aria-label="Caption layout">
@@ -123,15 +154,48 @@ function captionsStep(el, ctx) {
           ${HIGHLIGHTS.map(([v, l, h]) => html`
             <label class="ew-option ${highlight === v ? 'on' : ''}"><input type="radio" name="ew-cap-hl" value="${v}" data-cap-hl ${highlight === v ? 'checked' : ''}><span class="ew-hl-sample" data-hl="${v}" aria-hidden="true">Skim <b>in</b> 6</span><strong>${l}</strong><span class="help">${h}</span></label>`)}
         </div>` : html`<p class="help">Kinetic captions show the spoken word with a pop and key words in the accent serif.</p>`}
-        <label>Caption size<input data-cap-size type="number" min="24" max="100" value="${c.fontSize ?? 62}"></label>`;
+        <label>Caption size<input data-cap-size type="number" min="24" max="100" value="${c.fontSize ?? 62}"></label>
+        <h3 class="ew-sub">Caption timings</h3>
+        ${cueSection}`;
     },
-    bind: (el, run) => {
+    bind: (el, run, draft, cueData) => {
       el.querySelectorAll('[data-cap-layout]').forEach((r) => r.addEventListener('change', (e) => {
         const v = e.currentTarget.value;
         run(v === 'chunk' ? { type: 'captions.set', style: 'chunk' } : { type: 'captions.set', style: 'kinetic', kinetic: { variant: v.slice('kinetic-'.length) } });
       }));
       el.querySelectorAll('[data-cap-hl]').forEach((r) => r.addEventListener('change', (e) => run({ type: 'captions.set', highlightStyle: e.currentTarget.value })));
       el.querySelector('[data-cap-size]')?.addEventListener('change', (e) => run({ type: 'captions.set', fontSize: Number(e.currentTarget.value) }));
+
+      // Slice 4: populate cue row values (text set via .value, never via HTML, to avoid injection).
+      const cues = draft.project.package.editSettings?.captions?.cues ?? cueData?.cues ?? [];
+      const overrides = draft.project.package.editSettings?.captionOverride ?? [];
+      cues.forEach((cue, i) => {
+        const ov = overrides.find((o) => o.cueIndex === i);
+        const sEl = el.querySelector(`[data-cue-s="${i}"]`);
+        const eEl = el.querySelector(`[data-cue-e="${i}"]`);
+        const tEl = el.querySelector(`[data-cue-t="${i}"]`);
+        if (sEl) sEl.value = (ov ? ov.startMs / 1000 : cue.start).toFixed(1);
+        if (eEl) eEl.value = (ov ? ov.endMs / 1000 : cue.end).toFixed(1);
+        if (tEl) tEl.value = ov ? ov.text : (cue.text ?? '');
+      });
+      // ±0.1 s nudge buttons
+      el.querySelectorAll('[data-nudge]').forEach((btn) => btn.addEventListener('click', () => {
+        const i = btn.dataset.idx;
+        const code = btn.dataset.nudge;       // 's-', 's+', 'e-', 'e+'
+        const inp = el.querySelector(code.startsWith('s') ? `[data-cue-s="${i}"]` : `[data-cue-e="${i}"]`);
+        if (inp) inp.value = Math.max(0, Number(inp.value) + (code.endsWith('+') ? 0.1 : -0.1)).toFixed(1);
+      }));
+      // Save buttons: send caption.override command through the draft API
+      el.querySelectorAll('[data-cue-save]').forEach((btn) => btn.addEventListener('click', () => {
+        const i = Number(btn.dataset.cueSave);
+        const sEl = el.querySelector(`[data-cue-s="${i}"]`);
+        const eEl = el.querySelector(`[data-cue-e="${i}"]`);
+        const tEl = el.querySelector(`[data-cue-t="${i}"]`);
+        if (!sEl || !eEl || !tEl) return;
+        const text = tEl.value.trim();
+        if (!text) return;
+        run({ type: 'caption.override', cueIndex: i, startMs: Math.round(Number(sEl.value) * 1000), endMs: Math.round(Number(eEl.value) * 1000), text });
+      }));
     },
   });
 }

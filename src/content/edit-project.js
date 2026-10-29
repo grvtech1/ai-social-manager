@@ -35,6 +35,14 @@ export const editorCommandSchema = z.discriminatedUnion('type', [
   meaningful(settings.sfx.unwrap().extend({ type: z.literal('sfx.set') }).strict()),
   z.object({ type: z.literal('preset.apply'), editSettings: packageSchema.shape.editSettings.unwrap(), cardStyle: z.enum(['auto', 'blue', 'pink', 'neo']).optional() }).strict(),
   z.object({ type: z.literal('asset.relink'), assetId: sid, replacementAssetId: sid }).strict(),
+  // Slice 4 (M2): per-cue time and text edit. Times in milliseconds (avoids float rounding in the UI).
+  z.object({
+    type: z.literal('caption.override'),
+    cueIndex: z.number().int().min(0).max(1999),
+    startMs: z.number().int().min(0).max(36000000),
+    endMs: z.number().int().min(1).max(36000000),
+    text: z.string().trim().min(1).max(400).refine(t => !/[\r\n]/.test(t), 'Caption text cannot contain line breaks'),
+  }).strict().refine((o) => o.endMs > o.startMs, 'A caption override must end after it starts'),
 ]);
 
 export const sameProject = (a, b) => canonicalJson(a) === canonicalJson(b);
@@ -239,6 +247,45 @@ export function applyEditorCommand(project, input, context = {}) {
       if(command.editSettings.transforms !== undefined)throw invalid('A reusable preset does not include this video\'s scene transforms');
       pkg.editSettings = {...pkg.editSettings,...Object.fromEntries(['captions','music','sfx'].filter(k => pkg.editSettings?.[k] || command.editSettings[k]).map(k => [k,{...pkg.editSettings?.[k],...command.editSettings[k]}]))};
       if (command.cardStyle !== undefined) pkg.cardStyle = command.cardStyle;
+      break;
+    }
+    case 'caption.override': {
+      // Slice 4 (M2): store one override entry per cueIndex; replace any existing entry for the
+      // same index. Validate that the resulting time ranges do not overlap across all overrides.
+      // Minimum cue length: 800 ms (matches MIN_CUE = 0.8 s in src/media/captions.js).
+      const MIN_CAPTION_MS = 800;
+      if (command.endMs - command.startMs < MIN_CAPTION_MS) throw invalid(`A caption must be at least ${MIN_CAPTION_MS / 1000} seconds long so it can be read comfortably (MIN_CUE = 0.8 s)`);
+      // Early-rejection: neighbour overlap and out-of-video checks when cues are available.
+      // context.cues comes from commandContext → editorCaptions; context.duration from latestRender.
+      if (context?.cues?.length) {
+        const i = command.cueIndex;
+        const startS = command.startMs / 1000;
+        const endS = command.endMs / 1000;
+        const prev = context.cues[i - 1];
+        if (prev && startS < prev.end - 0.001) {
+          const gap = (prev.end - startS).toFixed(1);
+          throw invalid(`Ye caption pichhle caption se takra raha hai (${gap} s overlap). Pehle wala caption ${prev.end.toFixed(2)} s par khatam hota hai — iski shuru ${prev.end.toFixed(2)} s ke baad rakho.`);
+        }
+        const nextCue = context.cues[i + 1];
+        if (nextCue && endS > nextCue.start + 0.001) {
+          const gap = (endS - nextCue.start).toFixed(1);
+          throw invalid(`Ye caption agle caption se takra raha hai (${gap} s overlap). Agla caption ${nextCue.start.toFixed(2)} s par shuru hota hai — iski khatam ${nextCue.start.toFixed(2)} s se pehle rakho.`);
+        }
+        if (context.duration != null && endS > context.duration + 0.001) {
+          throw invalid(`Ye caption video ki length se aage ja raha hai — video ${context.duration.toFixed(2)} s tak chalti hai, override ${endS.toFixed(2)} s par khatam hoti hai.`);
+        }
+      }
+      pkg.editSettings ??= {};
+      const current = pkg.editSettings.captionOverride ?? [];
+      const { type: _type, ...entry } = command;
+      const filtered = current.filter((o) => o.cueIndex !== command.cueIndex);
+      const next = [...filtered, entry];
+      // Sort by startMs and check for time overlap between any two overrides.
+      const sorted = [...next].sort((a, b) => a.startMs - b.startMs);
+      for (let i = 1; i < sorted.length; i++) {
+        if (sorted[i].startMs < sorted[i - 1].endMs) throw invalid('Caption overrides must not overlap in time; adjust the surrounding overrides first');
+      }
+      pkg.editSettings.captionOverride = next;
       break;
     }
     case 'asset.relink': {
