@@ -54,7 +54,7 @@ export function nextStep({ item, render = null, qc = null, jobs = [], posts = []
       const mustFix = fails.filter(f => !OVERRIDABLE.has(f.id));
       if (mustFix.length) {
         const f = mustFix[0];
-        return { who: 'you', text: `Fix first: ${f.label}. ${f.detail} ${f.fix ?? ''}`.trim(), action: 'fix' };
+        return { who: 'you', text: `Pehle ye theek karo: ${f.label}. ${f.detail} ${f.fix ?? ''}`.trim(), action: 'fix' };
       }
       // Every fail is overridable — he can fix them or approve with "Publish anyway" and a reason.
       return { who: 'you', text: `${plural(fails.length, 'check')} me issue hai. Fix karo, ya Quality checks me "I like it — publish anyway" choose karo ek reason ke saath.`, action: 'approve' };
