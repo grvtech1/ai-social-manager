@@ -180,6 +180,9 @@ a.ee-step:hover .ee-num { background: var(--accent); color: var(--accent-ink); b
   border-radius: var(--radius-pill); white-space: nowrap; }
 .btn.small { padding: 5px 12px; font-size: var(--text-sm); }
 .btn.small.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+/* Range preview video (Slice 1). Styles live here, not in style="" attributes: the app's CSP is style-src 'self'. */
+.range-preview-video { width: 100%; margin-top: 8px; }
+.range-preview-video--modal { max-width: 320px; }
 @media (max-width: 760px) {
   .ew-va-cand { flex-direction: column; align-items: stretch; }
   .ew-va-audio { max-width: 100%; }
