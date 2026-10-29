@@ -201,13 +201,15 @@ test('readCandidates returns selections honouring pickedSeeds over defaultSeed',
     assert.ok(Array.isArray(selections), 'readCandidates returns an array');
     const sel = selections.find(s => s.unitId === unit.id);
     assert.ok(sel, 'picked unit is present');
-    assert.equal(sel.seed, pickedSeed, 'picked seed wins over defaultSeed');
+    // readCandidates returns only {unitId, candidateId} — no extra seed key
+    assert.deepEqual(Object.keys(sel).sort(), ['candidateId', 'unitId'], 'selection contains only unitId and candidateId');
     const expected = f.candidateSet.units[0].candidates.find(c => c.seed === pickedSeed);
-    assert.equal(sel.candidateId, expected.id, 'candidateId matches the picked seed');
-    // unpicked units use defaultSeed
+    assert.equal(sel.candidateId, expected.id, 'candidateId maps to the picked seed (seed wins over defaultSeed)');
+    // unpicked units fall back to their defaultSeed's candidateId
     for (const other of selections.filter(s => s.unitId !== unit.id)) {
       const uData = f.candidateSet.units.find(u => u.id === other.unitId);
-      assert.equal(other.seed, uData.defaultSeed, 'unpicked unit uses defaultSeed');
+      const defaultCand = uData.candidates.find(c => c.seed === uData.defaultSeed);
+      assert.equal(other.candidateId, defaultCand.id, 'unpicked unit uses defaultSeed candidate');
     }
   } finally { f.db.close(); }
 });

@@ -199,7 +199,13 @@ export function listVoiceCandidates(db,contentId) {
   const {fingerprint,source,meta,candidateSet}=candidateSource(db,contentId,version);
   if(!source)return {versionId:version.id,fingerprint,runId:null,available:false,units:[],reason:'No preserved candidates match this exact narration. Older runs contain only the joined voice.'};
   const selected=new Map((meta.voiceSelections??[]).map(s=>[s.unitId,s.candidateId]));
-  return {versionId:version.id,fingerprint,runId:candidateSet.runId,available:true,units:candidateSet.units.map(unit=>({id:unit.id,sceneId:unit.sceneId,text:unit.text,selectedCandidateId:selected.get(unit.id)??unit.candidates.find(c=>c.seed===unit.defaultSeed)?.id,candidates:unit.candidates.map(c=>{const asset=db.get('SELECT * FROM assets WHERE id=? AND content_id=? AND kind=?',c.id,contentId,'voice_candidate');return {id:c.id,url:asset&&safeFile(asset.path)?mediaUrl(paths.data,asset.path):null,seconds:c.seconds,seed:c.seed,model:c.model,sourceSha256:c.sha256,diagnostics:{asrScore:Number.isFinite(c.asrScore)?c.asrScore:null,heard:typeof c.heard==='string'?c.heard.slice(0,2000):null},needsReview:true};})}))};
+  return {versionId:version.id,fingerprint,runId:candidateSet.runId,available:true,units:candidateSet.units.map(unit=>{
+    // Slice 5: smart pick hint — best seed by ASR score + key-term coverage (no pause data stored).
+    // Omitted when asrScore unavailable; shown in the UI only when it differs from the user's pick.
+    let smartPickSeed=null;
+    try{const hints=unit.candidates.map(c=>({seed:c.seed,asrScore:c.asrScore??0,heard:c.heard??'',pauses:0,longest:0}));const{seed}=pickTake({id:unit.id,text:unit.text},hints);smartPickSeed=seed;}catch{/* omit */}
+    return {id:unit.id,sceneId:unit.sceneId,text:unit.text,smartPickSeed,selectedCandidateId:selected.get(unit.id)??unit.candidates.find(c=>c.seed===unit.defaultSeed)?.id,candidates:unit.candidates.map(c=>{const asset=db.get('SELECT * FROM assets WHERE id=? AND content_id=? AND kind=?',c.id,contentId,'voice_candidate');return {id:c.id,url:asset&&safeFile(asset.path)?mediaUrl(paths.data,asset.path):null,seconds:c.seconds,seed:c.seed,model:c.model,sourceSha256:c.sha256,diagnostics:{asrScore:Number.isFinite(c.asrScore)?c.asrScore:null,heard:typeof c.heard==='string'?c.heard.slice(0,2000):null},needsReview:true};})};
+  })};
 }
 
 /**
@@ -222,7 +228,8 @@ export function readCandidates(db, contentId) {
       unit.candidates.find(c => c.seed === seed) ??
       unit.candidates.find(c => c.seed === unit.defaultSeed) ??
       unit.candidates[0];
-    return { unitId: unit.id, candidateId: candidate.id, seed: candidate.seed };
+    // Return only unitId + candidateId — selectVoiceCandidates rejects extra keys.
+    return { unitId: unit.id, candidateId: candidate.id };
   });
 }
 

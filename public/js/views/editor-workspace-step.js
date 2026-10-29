@@ -136,8 +136,52 @@ function captionsStep(el, ctx) {
   });
 }
 
+// Slice 5 (29 Oct 2026): voice audition row — one per narration unit.
+// Served through the existing owned-media URL that listVoiceCandidates returns.
+function voiceAuditionPanel(vc, draft) {
+  if (!vc?.available) {
+    return vc ? html`<p class="help ew-va-empty">Is video ke liye koi awaaz candidate nahi mila. Ek nayi run ke baad yahan aayenge.</p>` : '';
+  }
+  const picks = draft.project.package.voice?.pickedSeeds ?? [];
+  const pickedSeed = (unit) => picks.find((p) => p.unitId === unit.id)?.seed ?? null;
+  const effectiveId = (unit) => {
+    const ps = pickedSeed(unit);
+    if (ps != null) return unit.candidates.find((c) => c.seed === ps)?.id ?? unit.selectedCandidateId;
+    return unit.selectedCandidateId;
+  };
+  return html`
+    <h3 class="ew-sub" id="ew-va-heading">Awaaz — ek take chuno</h3>
+    <p class="help">Har line ke liye audio suno, phir "Ye wala" dabao. Apply ke baad nayi narration join hogi.</p>
+    <div class="ew-va" aria-labelledby="ew-va-heading">${vc.units.map((unit) => {
+      const active = effectiveId(unit);
+      const ps = pickedSeed(unit);
+      return html`<div class="ew-va-row" data-va-unit="${unit.id}">
+        <p class="ew-va-text">${unit.text}</p>
+        <div class="ew-va-cands">${unit.candidates.map((c, i) => {
+          const on = c.id === active;
+          const isSmartPick = unit.smartPickSeed != null && c.seed === unit.smartPickSeed;
+          const isManualDifferent = isSmartPick && ps != null && ps !== unit.smartPickSeed;
+          return html`<div class="ew-va-cand${on ? ' on' : ''}" data-va-cand="${c.id}">
+            ${c.url ? html`<audio class="ew-va-audio" src="${c.url}" preload="none" controls aria-label="Take ${i + 1}"></audio>` : html`<span class="help">File nahi mili</span>`}
+            <div class="ew-va-actions">
+              <button class="btn small${on ? ' primary' : ''}" type="button"
+                data-va-pick data-pick-unit="${unit.id}" data-pick-seed="${c.seed}"
+                aria-pressed="${on ? 'true' : 'false'}"
+                ${!c.url ? 'disabled' : ''}>${on ? 'Ye wala ✓' : 'Ye wala'}</button>
+              ${isSmartPick && !isManualDifferent ? html`<span class="ew-va-ai" title="P2 ki pasand bhi yahi hai">AI pasand</span>` : ''}
+            </div>
+          </div>`;
+        })}</div>
+      </div>`;
+    })}</div>`;
+}
+
 async function soundsStep(el, ctx) {
-  const media = await api('GET', `/api/editor/media?contentId=${encodeURIComponent(ctx.d.item.id)}`).catch(() => []);
+  const id = ctx.d.item.id;
+  const [media, vc] = await Promise.all([
+    api('GET', `/api/editor/media?contentId=${encodeURIComponent(id)}`).catch(() => []),
+    api('GET', `/api/content/${encodeURIComponent(id)}/voice-candidates`).catch(() => null),
+  ]);
   return mountDraftPanel(el, ctx, {
     title: 'Sounds',
     help: html`Music dips by itself whenever you speak (ducking is always on); sound effects mark the cuts. Levels are in dB (0 = full).
@@ -155,7 +199,8 @@ async function soundsStep(el, ctx) {
         </div>
         <label class="check"><input data-sfx type="checkbox" ${sfx.enabled === true ? 'checked' : ''}>Sound effects on cuts</label>
         <label>Effects level (dB)<input data-sfx-level type="number" min="-60" max="0" value="${sfx.volumeDb ?? 0}"></label>
-        <button class="btn" type="button" data-audio-save>Save sounds</button>`;
+        <button class="btn" type="button" data-audio-save>Save sounds</button>
+        ${voiceAuditionPanel(vc, draft)}`;
     },
     bind: (el, run) => {
       el.querySelector('[data-audio-save]')?.addEventListener('click', async () => {
@@ -165,6 +210,12 @@ async function soundsStep(el, ctx) {
         const sfx = { type: 'sfx.set', enabled: el.querySelector('[data-sfx]').checked, volumeDb: Number(value('[data-sfx-level]')) };
         await run(music);
         await run(sfx);
+      });
+      // Slice 5: "Ye wala" buttons send voice.pick commands through the draft.
+      el.querySelectorAll('[data-va-pick]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          run({ type: 'voice.pick', unitId: btn.dataset.pickUnit, seed: Number(btn.dataset.pickSeed) });
+        });
       });
     },
   });
