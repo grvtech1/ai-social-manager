@@ -13,6 +13,9 @@ import { ffmpeg } from '../media/ffmpeg.js';
 import { romaniseToken } from '../media/romanise.js';
 import { AppError } from '../core/errors.js';
 import { cleanupKaggle } from './kaggle-cleanup.js';
+import { alignedTimesOf, alignDriverPy, resolveAlignerSource } from './align-hindi.js';
+// Re-export so takes-job.js has one import point for all ASR helpers (29 Oct 2026).
+export { alignedTimesOf };
 
 export const ASR_SOURCE = 'Whisper large-v3 (Kaggle), romanised automatically';
 const PROMPT_MAX = 600;
@@ -64,7 +67,9 @@ def fill_gaps(audio, words, lang, prompt, hear):
 
 // faster-whisper reads the audio decoded here (its own decoder clashes with Kaggle's PyAV); no
 // previous-text conditioning, which keeps it from looping on Hinglish. Kept within one major version.
-export const kernelCode = (prompt) => `
+// 29 Oct 2026: optional alignerSource ('owner/slug') appends CTC alignment code after the Whisper
+// loop; each take's JSON is written by Whisper first so a crash in alignment never loses it.
+export const kernelCode = (prompt, alignerSource = null) => `
 import glob, json, os, subprocess, sys
 subprocess.run([sys.executable, '-m', 'pip', 'install', '-q', 'faster-whisper>=1.1,<2'], check=True)
 from faster_whisper import WhisperModel
@@ -97,7 +102,8 @@ for f in files:
         res[key] = {'text': ' '.join(text), 'words': words, 'filled': filled}
     json.dump(res, open(f'/kaggle/working/out/{name}.json', 'w', encoding='utf-8'), ensure_ascii=False)
     print(name, 'done', len(res['hindi']['words']), 'filled', res['hindi']['filled'], flush=True)
-`;
+${alignerSource ? alignDriverPy(alignerSource) : ''}`;
+
 
 /** The speech-gap mending alone, for the tests (it needs numpy as `np`). */
 export const gapCode = () => GAP_CODE;
@@ -144,7 +150,9 @@ export function romanisedWords(result) {
  * called before anything is made on Kaggle and `untrack(note)` once it is confirmed deleted. Returns
  * { results: { [name]: { hindi, english } }, cleanup } — the receipt of the deletion.
  */
-export async function transcribeOnKaggle({ kaggle, files, prompt = '', log = () => {}, heartbeat = () => {}, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), pollMs = 10_000, maxPolls = 180, track = () => {}, untrack = () => {} }) {
+// 29 Oct 2026: alignerSource — optional 'owner/slug' or bare 'slug' (resolved to owner/slug) of the
+// notebook whose output holds the Hindi aligner model weights. Empty/null = alignment skipped.
+export async function transcribeOnKaggle({ kaggle, files, prompt = '', alignerSource = null, log = () => {}, heartbeat = () => {}, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), pollMs = 10_000, maxPolls = 180, track = () => {}, untrack = () => {} }) {
   if (!files.length) return { results: {}, cleanup: null };
   if (files.some((f) => !/^[\w-]{1,80}$/.test(f.name))) throw new AppError('invalid', 'A take name for the transcript is not safe');
   const owner = await kaggle.whoami();
@@ -185,8 +193,12 @@ export async function transcribeOnKaggle({ kaggle, files, prompt = '', log = () 
       }
     }
     if (!dataset.ready) throw new AppError('kaggle_failed', 'The Kaggle dataset never became ready');
+    // Resolve alignerSource to 'owner/slug' for the kernel source attachment.
+    // A bare slug is prefixed with this run's owner; a missing notebook shows no COMMIT.txt
+    // and the kernel skips alignment gracefully — never a transcription failure.
+    const resolvedAligner = alignerSource ? resolveAlignerSource(alignerSource, owner) : null;
     notebook.created = true;
-    await kaggle.saveKernel({ owner, slug: notebook.slug, title: `asm asr run ${stamp}`, code: kernelCode(promptOf(prompt)), datasets: [`${owner}/${dataset.slug}`], machineShape: 'NvidiaTeslaT4', timeoutSeconds: 3600 }).catch((err) => {
+    await kaggle.saveKernel({ owner, slug: notebook.slug, title: `asm asr run ${stamp}`, code: kernelCode(promptOf(prompt), resolvedAligner), datasets: [`${owner}/${dataset.slug}`], ...(resolvedAligner ? { kernelSources: [resolvedAligner] } : {}), machineShape: 'NvidiaTeslaT4', timeoutSeconds: 3600 }).catch((err) => {
       if (!err?.retryable) notebook.created = false;
       throw err;
     });

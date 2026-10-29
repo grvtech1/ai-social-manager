@@ -82,6 +82,8 @@
         "key": "#22D3EE"
       },
       "style": "chunk",
+      "alignedTimes": false,
+      "alignerSource": "",
       "kinetic": {
         "variant": "phrase",
         "previewNext": true,

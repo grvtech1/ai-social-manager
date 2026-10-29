@@ -25,7 +25,7 @@ import { joinTakes } from '../media/assemble.js';
 import { hearRecording } from '../media/timing.js';
 import { romaniseToken } from '../media/romanise.js';
 import { ffmpeg, probe } from '../media/ffmpeg.js';
-import { ASR_SOURCE, TRANSCRIPT_CLOCK, romanisedWords, soundArgs, transcribeOnKaggle } from '../cloud/asr-kaggle.js';
+import { ASR_SOURCE, TRANSCRIPT_CLOCK, alignedTimesOf, romanisedWords, soundArgs, transcribeOnKaggle } from '../cloud/asr-kaggle.js';
 import { LINES_ENGINE, MAX_STORY_WORDS, decisionsOf, planStoryJoin, storyPlan, undecided } from './story-plan.js';
 import { transcriptShift } from '../edit/levels.js';
 import { UNHEARD_ALERT_SECONDS, unheardSpeech } from '../edit/unheard.js';
@@ -125,15 +125,22 @@ export async function hearOnPc({ take, pkg, settings, log, hearing = hearRecordi
  * Keep a transcript with a take (checked like any transcript: in order, inside the take — a word
  * heard past the picture's end is cut to it). Returns { kept: words } or { problem } (the other
  * takes go on).
+ * 29 Oct 2026: optional `aligned` is a parallel array to transcript.words with CTC-aligned {s,e}
+ * or null per word; filtered and saved alongside the transcript as `transcriptAligned` so the
+ * render can use it when production.captions.alignedTimes is on.
  */
-function saveTranscript(db, take, transcript) {
+function saveTranscript(db, take, transcript, aligned = null) {
   const duration = take.meta.takeLook?.seconds ?? Infinity;
-  const words = transcript.words.filter((w) => w.start < duration).map((w) => ({ ...w, end: Math.min(w.end, duration) }));
+  // Filter words and aligned times together to keep their 1:1 correspondence.
+  const pairs = transcript.words.map((w, k) => ({ w, al: aligned?.[k] ?? null }));
+  const kept = pairs.filter(({ w }) => w.start < duration).map(({ w, al }) => ({ w: { ...w, end: Math.min(w.end, duration) }, al }));
+  const words = kept.map(({ w }) => w);
+  const filteredAligned = aligned ? kept.map(({ al }) => al) : null;
   if (!words.length) return { problem: 'no words were heard inside the take' };
   if (words.length > MAX_TRANSCRIPT_WORDS) return { problem: `too long for the app (${words.length} words; at most ${MAX_TRANSCRIPT_WORDS}, about 20 minutes): split it into shorter takes` };
   try {
     const t = parseTranscript({ ...transcript, words }, { duration });
-    setMeta(db, take, { transcript: t });
+    setMeta(db, take, { transcript: t, ...(filteredAligned ? { transcriptAligned: filteredAligned } : {}) });
     return { kept: t.words.length };
   } catch (err) {
     return { problem: `the transcript did not pass the checks (${truncate(err.message, 160)})` };
@@ -182,8 +189,9 @@ export async function transcribeTakes({ db, secrets, settings, contentId, again 
   if (!todo.length) return { transcribed: 0, where: null, cleanup: null, notKept: [], unheard: [] };
   const ids = new Set(todo.map((t) => t.id));
   const notKept = [];
-  const keep = (take, transcript) => {
-    const r = transcript.words.length ? saveTranscript(db, take, transcript) : { problem: 'no words were heard' };
+  // 29 Oct 2026: aligned is a parallel array to transcript.words with CTC-aligned times or null.
+  const keep = (take, transcript, aligned = null) => {
+    const r = transcript.words.length ? saveTranscript(db, take, transcript, aligned) : { problem: 'no words were heard' };
     if (r.problem) {
       notKept.push(truncate(`${take.original_name}: ${r.problem}`, 240));
       log(`take ${take.original_name}: ${r.problem}`, null, 'warn');
@@ -204,16 +212,23 @@ export async function transcribeTakes({ db, secrets, settings, contentId, again 
     else {
       const startedAt = nowIso();
       const prompt = pkg.scenes.map((s) => s.narration).join(' ');
+      // 29 Oct 2026: pass alignerSource so the kernel attaches the Hindi aligner weights notebook.
+      // A bare slug is resolved inside transcribeOnKaggle against the run's whoami() owner.
+      const alignerSource = settings.production.captions.alignerSource || null;
       let ran;
       try {
-        ran = await asr({ kaggle, files: todo.map((t) => ({ name: t.id, path: t.path, exclude: t.meta.exclude ?? [] })), prompt, log, heartbeat, track: trackNote(db), untrack: untrackNote(db) });
+        ran = await asr({ kaggle, files: todo.map((t) => ({ name: t.id, path: t.path, exclude: t.meta.exclude ?? [] })), prompt, alignerSource, log, heartbeat, track: trackNote(db), untrack: untrackNote(db) });
       } finally {
         // A run that failed used the GPU too: the weekly meter counts it either way.
         if (owner) recordUsage(db, { owner, kind: 'transcribe', ref: contentId, startedAt, finishedAt: nowIso() });
       }
       const { results, cleanup } = ran;
       let transcribed = 0;
-      for (const take of todo) transcribed += keep(take, { source: ASR_SOURCE, method: 'asr', clock: TRANSCRIPT_CLOCK, words: romanisedWords(results[take.id]) });
+      for (const take of todo) {
+        const res = results[take.id];
+        // aligned is parallel to romanisedWords(res); null per word when alignment was skipped/failed.
+        transcribed += keep(take, { source: ASR_SOURCE, method: 'asr', clock: TRANSCRIPT_CLOCK, words: romanisedWords(res) }, alignedTimesOf(res));
+      }
       const unheard = await markUnheard(db, contentId, ids, { log, measure });
       return { transcribed, where: 'kaggle', cleanup: cleanup ? { allVerified: cleanup.allVerified, pending: cleanup.pending } : null, notKept, unheard };
     }
