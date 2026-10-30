@@ -145,6 +145,87 @@ test('buildMovesWordList: transcript words have sequential idx', () => {
   });
 });
 
+// ── render's moveWords priority (Issue 1b) ─────────────────────────────────────
+
+test('buildMovesWordList: render moveWords take highest priority over asset transcript', () => {
+  const { db, item, scenes } = makeFixture('wl-render-priority');
+
+  // Insert a presenter_video transcript with early times
+  const assetWords = [{ text: 'Asset', start: 5.0, end: 5.4 }, { text: 'word', start: 5.4, end: 5.8 }];
+  insertAsset(db, item.id, 'presenter_video', transcriptMeta(assetWords));
+
+  // Add a succeeded render for this version with moveWords at different (post-edit) times
+  const renderMoveWords = [
+    { text: 'Pehla', start: 0.2, end: 0.55, idx: 0 },
+    { text: 'step', start: 0.6, end: 0.95, idx: 1 },
+    { text: 'hai', start: 1.0, end: 1.2, idx: 2 },
+  ];
+  const versionRow = db.get("SELECT id FROM content_versions WHERE content_id = ? ORDER BY created_at DESC LIMIT 1", item.id);
+  db.run(
+    `INSERT INTO renders (id,content_id,version_id,status,fingerprint,timings_json,tts_provider,created_at,finished_at)
+     VALUES (?,?,?,?,?,?,?,?,?)`,
+    newId('rnd'), item.id, versionRow.id, 'succeeded', 'fp1',
+    JSON.stringify({ moveWords: renderMoveWords }), 'upload', nowIso(), nowIso(),
+  );
+
+  const result = buildMovesWordList(db, item.id, scenes, { versionId: versionRow.id });
+
+  assert.equal(result.synthetic, false, 'render moveWords → not synthetic');
+  // Must use render's moveWords, not asset transcript (start 5.0)
+  assert.ok(
+    result.transcript[0].start < 1.0,
+    `render moveWords must take priority: first word start should be ~0.2 (render), not 5.0 (asset). Got ${result.transcript[0].start}`,
+  );
+  // Text must match render's words, not asset's
+  assert.equal(result.transcript[0].text, 'Pehla',
+    `first word text must be "Pehla" (render), not "Asset". Got "${result.transcript[0].text}"`);
+});
+
+test('buildMovesWordList: falls back to asset transcript when no render exists', () => {
+  const { db, item, scenes } = makeFixture('wl-fallback-no-render');
+
+  const assetWords = [{ text: 'Asset', start: 5.0, end: 5.4 }, { text: 'word', start: 5.4, end: 5.8 }];
+  insertAsset(db, item.id, 'presenter_video', transcriptMeta(assetWords));
+
+  const versionRow = db.get("SELECT id FROM content_versions WHERE content_id = ? ORDER BY created_at DESC LIMIT 1", item.id);
+  const result = buildMovesWordList(db, item.id, scenes, { versionId: versionRow.id });
+
+  assert.equal(result.synthetic, false);
+  // No render → uses asset transcript → start ~5.0
+  assert.ok(result.transcript[0].start >= 5.0,
+    `should use asset transcript when no render: first word start should be ~5.0, got ${result.transcript[0].start}`);
+});
+
+test('buildMovesWordList: render without moveWords falls back to asset transcript', () => {
+  const { db, item, scenes } = makeFixture('wl-render-no-movewords');
+
+  const assetWords = [{ text: 'Asset', start: 5.0, end: 5.4 }, { text: 'word', start: 5.4, end: 5.8 }];
+  insertAsset(db, item.id, 'presenter_video', transcriptMeta(assetWords));
+
+  const versionRow = db.get("SELECT id FROM content_versions WHERE content_id = ? ORDER BY created_at DESC LIMIT 1", item.id);
+  // Render exists but has no moveWords in timings_json
+  db.run(
+    `INSERT INTO renders (id,content_id,version_id,status,fingerprint,timings_json,tts_provider,created_at,finished_at)
+     VALUES (?,?,?,?,?,?,?,?,?)`,
+    newId('rnd'), item.id, versionRow.id, 'succeeded', 'fp2',
+    JSON.stringify({ scenes: [] }), 'upload', nowIso(), nowIso(),
+  );
+
+  const result = buildMovesWordList(db, item.id, scenes, { versionId: versionRow.id });
+
+  assert.equal(result.synthetic, false);
+  assert.ok(result.transcript[0].start >= 5.0,
+    `render without moveWords must fall back to asset: got ${result.transcript[0].start}`);
+});
+
+test('buildMovesWordList: synthetic=true when no render AND no transcript (first render path)', () => {
+  const { db, item, scenes } = makeFixture('wl-first-render');
+  // No asset, no render
+  const versionRow = db.get("SELECT id FROM content_versions WHERE content_id = ? ORDER BY created_at DESC LIMIT 1", item.id);
+  const result = buildMovesWordList(db, item.id, scenes, { versionId: versionRow.id });
+  assert.equal(result.synthetic, true, 'no render, no transcript → synthetic');
+});
+
 test('buildMovesWordList: scenes have correct words with real times', () => {
   const { db, item, scenes } = makeFixture('wl-scenes');
 

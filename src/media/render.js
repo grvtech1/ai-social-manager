@@ -1484,6 +1484,9 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     }
     // The polish is already in a depth clip: the presenter encodes then take it as it is.
     const encodeLook = depthRoom ? null : look?.filter ?? null;
+    // Hoisted so timings_json (below) can always reference them regardless of render path.
+    let moveSpoken = null;
+    let moveQcWarning = null;
     if (face) {
       // Your clip full frame (face a little below centre), then the cards, pop-ups and hook line.
       const sourceFile = audio.presenterFile ?? presenterAsset.path;
@@ -1575,7 +1578,7 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       // resolveWordAnchors can map anchor.wordIdx back to a real video time.
       // idx advances even for scenes with no word data so it stays in sync with the
       // sequential idx that buildMovesWordList (director side) uses.
-      const moveSpoken = (() => {
+      moveSpoken = (() => {
         let idx = 0;
         const words = [];
         for (let i = 0; i < pkg.scenes.length; i++) {
@@ -1588,7 +1591,9 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         }
         return words.length > 0 ? { words } : null;
       })();
-      const moveOvs = await renderMoveOverlays(db, version.id, dir, shape, moveSpoken, cardStyleObj);
+      const _moveResult = await renderMoveOverlays(db, version.id, dir, shape, moveSpoken, cardStyleObj);
+      const moveOvs = _moveResult.overlays;
+      moveQcWarning = _moveResult.moveQcWarning;
       for (const o of moveOvs) faceOverlays.push(o);
       // Split points: you on top and the demo below, played over your full-frame clip for their time.
       let splitFile = null;
@@ -1795,7 +1800,9 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         layout: mixed ? 'mixed' : face ? 'face' : split ? 'split' : 'full', popups: popTimes.length, depthTitle: depthUsed,
         ...(coldOpenTimings ? { coldOpen: coldOpenTimings } : {}),
         // Every change of picture this edit made (the critic's still-stretch check reads it), and the auto punch-ins.
-        // moves hook
+        // moves hook — store exact word list so the director can read post-edit times on the next run.
+        ...(moveSpoken?.words?.length ? { moveWords: moveSpoken.words.map(({ idx, text, start, end }) => ({ idx, text, start, end })) } : {}),
+        ...(moveQcWarning ? { moveQcWarning } : {}),
         visualEvents: [...new Set([...plannedEvents({ scenes: timings, cutTimes: audio.cutTimes ?? [], overlays: faceOverlays, windows: splitWindows }), ...autoPunch, ...faceOverlays.filter((o) => o.moveId).map((o) => Math.round(o.start * 1000) / 1000)])].sort((a, b) => a - b),
         movingWindows: face ? faceMoving(splitWindows, faceOverlays) : movingWindowsOf({ scenes: timings }),
         ...(autoPunch.length ? { autoPunchIns: autoPunch } : {}),

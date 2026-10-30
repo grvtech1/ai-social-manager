@@ -84,16 +84,18 @@ async function loadMove(id, resolveMove) {
 /**
  * Build scenes-with-words for the director.
  * Delegates to buildMovesWordList so both the director and the render hook use the
- * same word list with consistent idx values. Reads audio_narration first, then
- * presenter_video (camera recording), then falls back to synthetic timing.
+ * same word list with consistent idx values.
+ * Priority: render's timings_json.moveWords (post-edit) → audio_narration transcript →
+ * presenter_video transcript → synthetic (with warning "Pehle ek render banao").
  *
  * @param {import('../db/database.js').Database} db
  * @param {string} contentId
  * @param {Array} pkgScenes
+ * @param {string} [versionId]
  * @returns {{ scenes: Array, transcript: Array, synthetic: boolean }}
  */
-function buildDirectorInput(db, contentId, pkgScenes) {
-  return buildMovesWordList(db, contentId, pkgScenes);
+function buildDirectorInput(db, contentId, pkgScenes, versionId) {
+  return buildMovesWordList(db, contentId, pkgScenes, { versionId });
 }
 
 /** Count all narration words across all scenes to bound anchor validation. */
@@ -180,7 +182,7 @@ export function registerMoves(router, ctx = {}) {
     await readJson(req, 64 * 1024); // drain body (versionId; not needed server-side)
     // Build director input: scenes-with-words + flat transcript.
     const pkgScenes = version.package?.scenes ?? [];
-    const { scenes, transcript } = buildDirectorInput(db, id, pkgScenes);
+    const { scenes, transcript, synthetic } = buildDirectorInput(db, id, pkgScenes, version.id);
     const proposals = proposeInstances(scenes, transcript);
     // Validate each proposal against its move module; drop invalid ones silently.
     const suggestions = [];
@@ -192,7 +194,11 @@ export function registerMoves(router, ctx = {}) {
       }
       suggestions.push(p);
     }
-    ok(res, { suggestions, timeline: getTimeline(db, id, version.id) });
+    // Warn in the response when times are estimates (no render yet for this version).
+    const wordWarning = synthetic
+      ? 'Pehle ek render banao — times andaaze se hain'
+      : null;
+    ok(res, { suggestions, timeline: getTimeline(db, id, version.id), ...(wordWarning ? { wordWarning } : {}) });
   });
 
   // ── POST /api/content/:id/moves/save — laptop-only ─────────────────────────

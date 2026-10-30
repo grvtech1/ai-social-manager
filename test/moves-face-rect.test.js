@@ -107,7 +107,7 @@ test('renderMoveOverlays with shape.samples: overlay does not overlap per-cue fa
   const fs = await import('node:fs');
   const dir = fs.default.mkdtempSync(paths.tmp + '/mv-frt-');
   try {
-    const overlays = await renderMoveOverlays(db, 'v-face', dir, shape, null, {});
+    const { overlays } = await renderMoveOverlays(db, 'v-face', dir, shape, null, {});
     assert.ok(overlays.length <= 1, 'should have 0 or 1 overlay (may drop if all zones blocked)');
     if (overlays.length > 0) {
       const ov = overlays[0];

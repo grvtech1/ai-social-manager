@@ -91,7 +91,9 @@ export function faceRectForMove(shape, start, end) {
 
 /**
  * Load the approved move_timeline for this version and return composeFace overlays.
- * Returns [] (no overlays) when there is no approved timeline — render stays byte-identical.
+ * Returns { overlays: [], moveQcWarning: null } when there is no approved timeline — render
+ * stays byte-identical. Returns { overlays: [], moveQcWarning: <Hinglish string> } when
+ * word-anchored moves need spoken timing that is not available — render still finishes.
  *
  * @param {import('../db/database.js').Database} db
  * @param {string} versionId
@@ -99,7 +101,7 @@ export function faceRectForMove(shape, start, end) {
  * @param {{ headTop: number, neck: number, samples?: Array } | null} shape presenter silhouette (fraction of 1920)
  * @param {{ words?: Array<{idx,text,start,end}> } | null} spoken resolved transcript
  * @param {object} [style] card style tokens (from styleOfSettings)
- * @returns {Promise<Array>} overlays for faceOverlays in render.js
+ * @returns {Promise<{ overlays: Array, moveQcWarning: string | null }>}
  */
 export async function renderMoveOverlays(db, versionId, dir, shape, spoken, style = {}) {
   // Guard: table may not exist in tests that skip migrations — treat as no row.
@@ -110,30 +112,31 @@ export async function renderMoveOverlays(db, versionId, dir, shape, spoken, styl
       versionId,
     );
   } catch {
-    return []; // move_timelines table not yet created
+    return { overlays: [], moveQcWarning: null }; // move_timelines table not yet created
   }
-  if (!row) return []; // no approved timeline → byte-identical render
+  if (!row) return { overlays: [], moveQcWarning: null }; // no approved timeline → byte-identical render
 
   let moves;
-  try { moves = JSON.parse(row.moves_json || '[]'); } catch { return []; }
-  if (!Array.isArray(moves) || moves.length === 0) return [];
+  try { moves = JSON.parse(row.moves_json || '[]'); } catch { return { overlays: [], moveQcWarning: null }; }
+  if (!Array.isArray(moves) || moves.length === 0) return { overlays: [], moveQcWarning: null };
 
-  // QC guard: word-anchored moves (anchor.wordIdx, no top-level start/end) need a spoken
+  // Soft-fail guard: word-anchored moves (anchor.wordIdx, no top-level start/end) need a spoken
   // word timeline to resolve timing. Without it resolveWordAnchors returns moves unchanged,
-  // start/end stay undefined, d=NaN, frameCount=NaN, and the for-loop never runs → zero
-  // frames drawn, nothing shown. Throw early so the caller passes the caption word timeline.
+  // start/end stay undefined, d=NaN, frameCount=NaN — zero frames drawn, nothing shown.
+  // We skip all moves with a Hinglish warning rather than throwing, so the render finishes.
   const needsSpoken = moves.some(
     (m) => typeof m.anchor?.wordIdx === 'number' && !Number.isFinite(m.start),
   );
   if (needsSpoken && !spoken?.words?.length) {
-    throw new Error(
-      'moves:no_spoken_words — word-anchored moves need a transcript; ' +
-      'pass the caption word timeline as the spoken argument to renderMoveOverlays',
-    );
+    return {
+      overlays: [],
+      moveQcWarning: 'Effects lagaye nahi — words ka timeline nahi mila (render ke baad dubara try karo)',
+    };
   }
 
-  // Resolve word-anchor times
-  const resolved = resolveWordAnchors(moves, spoken);
+  // Resolve word-anchor times; collect per-move warnings for skipped moves.
+  const reanchorWarnings = [];
+  const resolved = resolveWordAnchors(moves, spoken, reanchorWarnings);
 
   const instances = [];
   const dropped = [];
@@ -181,27 +184,83 @@ export async function renderMoveOverlays(db, versionId, dir, shape, spoken, styl
       moveId: inst.uid,
     });
   }
-  return overlays;
+
+  // Build a single combined warning: re-anchor warnings (phrase not found) take priority.
+  const moveQcWarning = reanchorWarnings.length > 0
+    ? reanchorWarnings.join('; ')
+    : null;
+
+  return { overlays, moveQcWarning };
 }
 
 // ── internals ──────────────────────────────────────────────────────────────
 
+/** Normalise a single word for phrase matching: lower-case, strip trailing punctuation. */
+function normaliseWord(text) {
+  return (text ?? '').trim().toLowerCase().replace(/[.,!?;:'"()]+$/, '');
+}
+
 /**
- * Resolve word-anchor { wordIdx, phrase } to start/end seconds using spoken words when available,
- * falling back to the times stored on each move item.
+ * Resolve word-anchor { wordIdx, phrase } to start/end seconds using spoken words.
+ * Falls back to the times stored on each move item when no spoken list is available.
+ *
+ * Issue 1(c): If the word at anchor.wordIdx no longer matches the phrase's first word
+ * (because a word was trimmed between renders), we search within ±REANCHOR_RADIUS words.
+ * If the phrase is found nearby, we re-anchor silently. If it cannot be found at all,
+ * we skip the move and push a Hinglish warning into `warnings`.
+ *
+ * @param {Array} moves
+ * @param {{ words: Array } | null} spoken
+ * @param {string[]} warnings — mutable array; re-anchor failures are pushed here
  */
-function resolveWordAnchors(moves, spoken) {
+function resolveWordAnchors(moves, spoken, warnings = []) {
   if (!spoken?.words?.length) return moves;
-  return moves.map((item) => {
+
+  const REANCHOR_RADIUS = 5; // search up to 5 words either side of old index
+
+  const resolved = moves.map((item) => {
     const anchor = item.anchor;
     if (!anchor || typeof anchor.wordIdx !== 'number') return item;
-    const word = spoken.words[anchor.wordIdx];
+
+    const expectedFirstWord = normaliseWord((anchor.phrase ?? '').split(/\s+/)[0]);
+
+    let wordIdx = anchor.wordIdx;
+
+    // (c) Validate phrase match at the stored index
+    if (expectedFirstWord) {
+      const wordAtIdx = spoken.words[wordIdx];
+      if (wordAtIdx && normaliseWord(wordAtIdx.text) !== expectedFirstWord) {
+        // Mismatch — search nearby for the phrase's first word
+        const lo = Math.max(0, wordIdx - REANCHOR_RADIUS);
+        const hi = Math.min(spoken.words.length - 1, wordIdx + REANCHOR_RADIUS);
+        let found = -1;
+        for (let i = lo; i <= hi; i++) {
+          if (normaliseWord(spoken.words[i].text) === expectedFirstWord) {
+            found = i;
+            break;
+          }
+        }
+        if (found >= 0) {
+          wordIdx = found; // silently re-anchor
+        } else {
+          // Phrase not found anywhere nearby — skip move with a Hinglish warning
+          warnings.push(
+            `"${anchor.phrase}" nahi mila — effect skip kiya (purana wordIdx ${anchor.wordIdx}, transcript mein "${expectedFirstWord}" nahi mila)`,
+          );
+          return null; // dropped from resolved list
+        }
+      }
+    }
+
+    const word = spoken.words[wordIdx];
     if (!word) return item;
     // Prefer aligned times (present after Whisper/Deepgram), else Whisper times
     const start = word.alignedStart ?? word.start ?? item.start;
-    const endIdx = anchor.endWordIdx ?? anchor.wordIdx;
+    const endIdx = anchor.endWordIdx ?? wordIdx;
     const endWord = spoken.words[endIdx];
     const end = endWord ? (endWord.alignedEnd ?? endWord.end ?? item.end) : item.end;
     return { ...item, start, end };
   });
+
+  return resolved.filter(Boolean); // drop nulls (skipped moves)
 }

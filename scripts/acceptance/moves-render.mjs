@@ -72,7 +72,7 @@ console.log('  Fixture move: count-up-fixture v1');
 console.log('  Timeline: 1 approved instance (count-up, 0.5–2.0s, zone=top)');
 
 const t0 = Date.now();
-const overlays = await renderMoveOverlays(db, 'v-acc', renderDir, null, null, {});
+const { overlays } = await renderMoveOverlays(db, 'v-acc', renderDir, null, null, {});
 const elapsed = Date.now() - t0;
 
 console.log(`\n  Overlays returned: ${overlays.length}`);
@@ -107,7 +107,7 @@ if (symlinks > 0) {
 // Second call: cache hit — should be fast (no frames redrawn)
 const t1 = Date.now();
 const renderDir2 = fs.mkdtempSync(path.join(paths.tmp, 'acc2-'));
-const overlays2 = await renderMoveOverlays(db, 'v-acc', renderDir2, null, null, {});
+const { overlays: overlays2 } = await renderMoveOverlays(db, 'v-acc', renderDir2, null, null, {});
 const elapsed2 = Date.now() - t1;
 const frames2 = fs.readdirSync(renderDir2).filter((n) => pattern.test(n));
 console.log(`\n  First render (cache cold): ${elapsed}ms, ${linked.length} frames`);
@@ -115,7 +115,7 @@ console.log(`  Second render (cache hit):  ${elapsed2}ms, ${frames2.length} fram
 console.log(`  Cache speedup: ${elapsed > 0 ? (elapsed / Math.max(1, elapsed2)).toFixed(1) : 'N/A'}x`);
 
 // Without move_timelines row: returns [] (byte-identical)
-const overlaysNone = await renderMoveOverlays(db, 'v-no-timeline', renderDir2, null, null, {});
+const { overlays: overlaysNone } = await renderMoveOverlays(db, 'v-no-timeline', renderDir2, null, null, {});
 if (overlaysNone.length !== 0) {
   console.error('  FAIL: expected [] for missing timeline, got', overlaysNone.length);
   process.exit(1);

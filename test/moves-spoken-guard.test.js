@@ -1,6 +1,6 @@
-// QC guard: renderMoveOverlays must throw when an approved timeline has word-anchored
-// moves (anchor.wordIdx, no top-level start/end) but spoken is null.
-// Without the guard the function silently draws nothing — frameCount=NaN, loop never runs.
+// QC guard: renderMoveOverlays must NOT throw when word-anchored moves have no spoken
+// timeline — instead it returns { overlays: [], moveQcWarning: <Hinglish string> }.
+// A throw would fail the whole video render; a soft-fail lets the render finish.
 import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -43,8 +43,6 @@ function makeVersion(db) {
   return { item, version };
 }
 
-// A word-anchored move: has anchor.wordIdx but NO top-level start/end.
-// This is what the director generates; timing comes from resolveWordAnchors + spoken.
 function wordAnchoredMove() {
   return {
     uid: newId('mv'),
@@ -55,11 +53,11 @@ function wordAnchoredMove() {
     place: { zone: 'top', layer: 0 },
     status: 'keep',
     rules: [],
-    // deliberately NO start / end — director leaves timing to resolveWordAnchors
+    // deliberately NO start / end
   };
 }
 
-test('renderMoveOverlays: throws when approved timeline has word-anchored moves but spoken is null', async () => {
+test('renderMoveOverlays: soft-fails with Hinglish warning when word-anchored moves but spoken is null', async () => {
   const db = freshDb('spoken-guard');
   ensureMoveTimelines(db);
   const { item, version } = makeVersion(db);
@@ -73,27 +71,27 @@ test('renderMoveOverlays: throws when approved timeline has word-anchored moves 
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-test-'));
   try {
-    await assert.rejects(
-      () => renderMoveOverlays(db, version.id, dir, null, null, {}),
-      /no_spoken_words/,
-      'must throw moves:no_spoken_words when word-anchored moves have no spoken timeline',
+    const result = await renderMoveOverlays(db, version.id, dir, null, null, {});
+    // Must NOT throw — render must not fail because of missing spoken
+    assert.ok(result && typeof result === 'object', 'must return an object, not throw');
+    assert.ok(Array.isArray(result.overlays), 'result.overlays must be an array');
+    assert.deepEqual(result.overlays, [], 'no overlays when spoken is null');
+    assert.match(
+      result.moveQcWarning ?? '',
+      /Effects lagaye nahi/,
+      'moveQcWarning must contain Hinglish "Effects lagaye nahi"',
     );
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test('renderMoveOverlays: does NOT throw when moves have explicit start/end (no spoken needed)', async () => {
+test('renderMoveOverlays: does NOT warn when moves have explicit start/end (spoken not needed)', async () => {
   const db = freshDb('spoken-guard-ok');
   ensureMoveTimelines(db);
   const { item, version } = makeVersion(db);
 
-  // Move with both anchor.wordIdx AND explicit start/end — spoken not required
-  const moveWithTimes = {
-    ...wordAnchoredMove(),
-    start: 0.5,
-    end: 3.0,
-  };
+  const moveWithTimes = { ...wordAnchoredMove(), start: 0.5, end: 3.0 };
   db.run(
     `INSERT INTO move_timelines (id,content_id,version_id,status,director,moves_json,checks_json,created_at,updated_at)
      VALUES (?,?,?,?,?,?,?,?,?)`,
@@ -103,24 +101,25 @@ test('renderMoveOverlays: does NOT throw when moves have explicit start/end (no 
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-ok-'));
   try {
-    // Should not throw — start/end are explicit, no word timing needed
-    const overlays = await renderMoveOverlays(db, version.id, dir, null, null, {});
-    assert.ok(Array.isArray(overlays), 'should return overlays array without throwing');
+    const result = await renderMoveOverlays(db, version.id, dir, null, null, {});
+    assert.ok(Array.isArray(result.overlays), 'result.overlays must be an array');
+    assert.equal(result.moveQcWarning, null, 'no warning when explicit start/end');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test('renderMoveOverlays: no approved timeline → returns [] without throwing', async () => {
+test('renderMoveOverlays: no approved timeline → { overlays: [], moveQcWarning: null }', async () => {
   const db = freshDb('spoken-guard-none');
   ensureMoveTimelines(db);
   const { version } = makeVersion(db);
-  // no row inserted
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-none-'));
   try {
-    const overlays = await renderMoveOverlays(db, version.id, dir, null, null, {});
-    assert.deepEqual(overlays, []);
+    const result = await renderMoveOverlays(db, version.id, dir, null, null, {});
+    assert.ok(Array.isArray(result.overlays), 'result.overlays must be an array');
+    assert.deepEqual(result.overlays, []);
+    assert.equal(result.moveQcWarning, null);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

@@ -22,7 +22,7 @@ test('move hash changes when version increments (stageKey fingerprint changes)',
 test('renderMoveOverlays returns [] when no approved timeline row exists (fingerprint byte-identical)', async () => {
   const db = freshDb();
   // move_timelines table exists (migration 28) but no row → must return []
-  const overlays = await renderMoveOverlays(db, 'version-id-xyz', '/tmp/fake-dir', null, null);
+  const { overlays } = await renderMoveOverlays(db, 'version-id-xyz', '/tmp/fake-dir', null, null);
   assert.deepEqual(overlays, [], 'No timeline → [] → render is byte-identical');
 });
 
@@ -33,7 +33,7 @@ test('renderMoveOverlays returns [] when timeline exists but status is not "appr
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     newId('mt'), 'c1', 'v1', 'draft', 'baseline', '[]', '{}', nowIso(), nowIso(),
   );
-  const overlays = await renderMoveOverlays(db, 'v1', '/tmp/fake-dir', null, null);
+  const { overlays } = await renderMoveOverlays(db, 'v1', '/tmp/fake-dir', null, null);
   assert.deepEqual(overlays, [], 'draft timeline → [] → render is byte-identical');
 });
 
@@ -44,6 +44,6 @@ test('renderMoveOverlays returns [] when timeline is approved but moves_json is 
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     newId('mt'), 'c1', 'v2', 'approved', 'baseline', '[]', '{}', nowIso(), nowIso(),
   );
-  const overlays = await renderMoveOverlays(db, 'v2', '/tmp/fake-dir', null, null);
+  const { overlays } = await renderMoveOverlays(db, 'v2', '/tmp/fake-dir', null, null);
   assert.deepEqual(overlays, [], 'approved but empty moves → []');
 });
