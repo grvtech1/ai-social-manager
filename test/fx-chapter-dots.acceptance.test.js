@@ -288,6 +288,76 @@ test('M10 advance: at t = ADVANCE_STAGGER + ENTRANCE_DUR + 0.01 with current=2, 
     `with current=2 at t=${t.toFixed(3)} (after advance complete), pill-shaped dot must be present`);
 });
 
+test('M10 advance: previous dot (dot 1) shrinks during advance — width decreases from PILL_W to DOT_DIAMETER', () => {
+  // Spec: "previous dot shrinks over 8f Settle easing".
+  // At t=0 (advance start): previous dot is at full PILL_W (40px) width.
+  // At t = ENTRANCE_DUR/2 (mid-settle): previous dot must be clearly narrower than PILL_W.
+  // At t = SETTLE_DUR + 0.01 (settle done): previous dot must be back to DOT_DIAMETER (16px).
+  assert.ok(move, 'chapter-dots.js must export { move }');
+
+  // Helper: extract rect widths in [15, 45] that have fill-opacity="0.4" (previous-dot style).
+  // Handles any attribute order by parsing each full rect element.
+  function prevDotWidths(svg) {
+    return [...svg.matchAll(/<rect\b([^/]*)\/>/g)]
+      .filter(m => m[1].includes('fill-opacity="0.4"'))
+      .map(m => parseFloat(/\bwidth="([0-9.]+)"/.exec(m[1])?.[1] ?? '0'))
+      .filter(w => w >= DOT_DIAMETER - 1 && w <= PILL_W + 5);
+  }
+
+  // t=0: previous dot must be at PILL_W (not yet shrunk).
+  const fStart = move.frame(0, 2.0, { current: 2, total: 5 }, blueTokens);
+  const wStart = prevDotWidths(fStart);
+  assert.ok(wStart.length >= 1,
+    `at t=0 (advance start) must have a fill-opacity=0.4 rect (previous dot) with width in [15,45]`);
+  assert.ok(wStart.some(w => w >= PILL_W - 0.5),
+    `previous dot at t=0 must have width near ${PILL_W}px; got [${wStart.join(', ')}]`);
+
+  // t = ENTRANCE_DUR / 2 (mid-advance): previous dot must have shrunk below PILL_W.
+  const fMid = move.frame(ENTRANCE_DUR / 2, 2.0, { current: 2, total: 5 }, blueTokens);
+  const wMid = prevDotWidths(fMid);
+  assert.ok(wMid.some(w => w < PILL_W),
+    `previous dot at t=ENTRANCE_DUR/2 must be narrower than PILL_W=${PILL_W}; got [${wMid.join(', ')}]`);
+
+  // t = SETTLE_DUR + 0.01 (settle complete): previous dot must be near DOT_DIAMETER.
+  const fEnd = move.frame(ENTRANCE_DUR + 0.01, 2.0, { current: 2, total: 5 }, blueTokens);
+  const wEnd = prevDotWidths(fEnd);
+  // Previous dot is fully settled — it renders as a <circle> (not a rect with fill-opacity).
+  // Accept: no fill-opacity=0.4 rect in that range, or rect width ≈ DOT_DIAMETER.
+  const settledToCircle = wEnd.length === 0;
+  const settledToSmall  = wEnd.some(w => w <= DOT_DIAMETER + 1);
+  assert.ok(settledToCircle || settledToSmall,
+    `previous dot must be back to DOT_DIAMETER=${DOT_DIAMETER}px after settle; got widths [${wEnd.join(', ')}]`);
+});
+
+test('M10 advance: 2f stagger — new dot starts expanding after old starts shrinking', () => {
+  // At t=0: new dot (current=2) has not yet started expanding — width must equal DOT_DIAMETER (16px).
+  // At t=ADVANCE_STAGGER + ENTRANCE_DUR/2: new dot must be clearly expanding (width > DOT_DIAMETER).
+  // Identify the active dot by its accent fill colour; parse attr order-agnostically.
+  assert.ok(move, 'chapter-dots.js must export { move }');
+
+  function activeDotWidths(svg, accent) {
+    return [...svg.matchAll(/<rect\b([^/]*)\/>/g)]
+      .filter(m => m[1].includes(`fill="${accent}"`) && !m[1].includes('fill-opacity'))
+      .map(m => parseFloat(/\bwidth="([0-9.]+)"/.exec(m[1])?.[1] ?? '0'))
+      .filter(w => w >= DOT_DIAMETER - 1 && w <= PILL_W + 5);
+  }
+
+  const ACCENT = blueTokens.accent;
+
+  // t=0: new dot (active, expanding from stagger) must be at DOT_DIAMETER (not yet started).
+  const fBefore = move.frame(0, 2.0, { current: 2, total: 5 }, blueTokens);
+  const wBefore = activeDotWidths(fBefore, ACCENT);
+  assert.ok(wBefore.some(w => w <= DOT_DIAMETER + 1),
+    `new dot width at t=0 must be ~DOT_DIAMETER (${DOT_DIAMETER}px) before stagger starts; got [${wBefore.join(', ')}]`);
+
+  // At t = ADVANCE_STAGGER + ENTRANCE_DUR/2 (halfway through new dot expansion):
+  // new dot must be clearly wider than DOT_DIAMETER (expanding).
+  const fAfter = move.frame(ADVANCE_STAGGER + ENTRANCE_DUR / 2, 2.0, { current: 2, total: 5 }, blueTokens);
+  const wAfter = activeDotWidths(fAfter, ACCENT);
+  assert.ok(wAfter.some(w => w > DOT_DIAMETER + 2),
+    `new dot at t=STAGGER+ENTRANCE/2 must be expanding (width > DOT_DIAMETER=${DOT_DIAMETER}); got [${wAfter.join(', ')}]`);
+});
+
 // ── Section 7: Completion firework (spec: 4 particles, 4px circles, 30px out) ─
 
 test('M10 firework: 4 small particle circles present when current=total at t = ENTRANCE_DUR + SPARK_DELAY + 0.01', () => {
