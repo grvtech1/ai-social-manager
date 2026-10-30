@@ -2,14 +2,15 @@
 // Inspired by Vibha's workflow diagram "FROM IDEA TO PRODUCT VIDEO".
 // Browser + Node safe: no Date / Math.random / fetch / @keyframes / animation: / foreignObject.
 // 2–6 steps; steps appear left-to-right; arrows between them draw in after each step lands.
-import { clamp, lerp, prog, easeOut, easeBack } from '../shared/ease.js';
+import { clamp, lerp, prog, easeOut } from '../shared/ease.js';
+import { pop, settle, DURATIONS, DEPTH } from '../shared/motion.js';
 
 const n2 = (v) => Math.round(v * 100) / 100;
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 const MIN_STEPS = 2;
 const MAX_STEPS = 6;
-const ENTRANCE_DUR = 0.3;
+const ENTRANCE_DUR = DURATIONS.short; // 10f at 30fps (catalogue: short token)
 const STAGGER = 0.4;
 const ARROW_LAG = 0.15;
 const EXIT_DUR = 0.2;
@@ -65,8 +66,10 @@ export const move = {
     const containerOpacity = n2(1 - exitK);
 
     const shadow = style.shadow;
+    // Layer 3 (Main card): use DEPTH.mainCard.shadow geometry (dy=16, stdDeviation=24)
+    const ds = DEPTH.mainCard.shadow;
     const shadowFilter = shadow
-      ? `<filter id="wf-sh" x="-8%" y="-20%" width="116%" height="150%"><feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="${shadow.color}" flood-opacity="${shadow.opacity}"/></filter>`
+      ? `<filter id="wf-sh" x="-20%" y="-40%" width="140%" height="200%"><feDropShadow dx="${ds.dx}" dy="${ds.dy}" stdDeviation="${ds.stdDeviation}" flood-color="${shadow.color}" flood-opacity="${shadow.opacity}"/></filter>`
       : '';
     const filterAttr = shadow ? ' filter="url(#wf-sh)"' : '';
 
@@ -82,8 +85,9 @@ export const move = {
       const boxX = i * (bW + arrowW);
       const cx = boxX + bW / 2;
       const cy = topY + BOX_H / 2;
-      const sc = lerp(0.6, 1, easeBack(k));
-      const opacity = n2(easeOut(k));
+      // Catalogue: Pop per box (card/badge entrances)
+      const sc = lerp(0.6, 1, pop(k));
+      const opacity = n2(settle(k));
 
       // Gradient colour shifts from accent to accent2 across the steps
       const ratio = n === 1 ? 0 : i / (n - 1);
@@ -102,7 +106,8 @@ export const move = {
         if (ak > 0) {
           const ax = boxX + bW;
           const ay = topY + BOX_H / 2;
-          const arrowOpacity = n2(easeOut(ak));
+          // Catalogue: Settle on arrows (clean slide into position)
+          const arrowOpacity = n2(settle(ak));
           // Arrow: a right-pointing chevron
           const aLen = arrowW - 8;
           const aHead = 14;

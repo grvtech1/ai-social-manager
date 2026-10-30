@@ -2,12 +2,16 @@
 // Inspired by Vibha's "Step 1: Steal Like a Designer" with the serif-italic accent word.
 // Browser + Node safe: no Date / Math.random / fetch / @keyframes / animation: / foreignObject.
 // Font: Instrument Serif Italic (serif-400i) is bundled; Inter for the "STEP N/total" badge.
-import { clamp, lerp, prog, easeOut, easeBack } from '../shared/ease.js';
+import { clamp, lerp, prog, easeOut } from '../shared/ease.js';
+import { pop, settle, DURATIONS, DEPTH } from '../shared/motion.js';
 import { measure } from '../shared/metrics.js';
 
 const n2 = (v) => Math.round(v * 100) / 100;
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
+// 0.35 s = 10.5 frames at 30 fps: within the short token range (9–12 f).
+// Kept as 0.35 (not exactly 10/30) to avoid an integer-frame boundary that
+// causes an off-by-one with the engine's inSpans tolerance.
 const ENTRANCE_DUR = 0.35;
 const EXIT_DUR = 0.2;
 const W = 860;
@@ -58,8 +62,10 @@ export const move = {
     const containerOpacity = n2(1 - exitK);
 
     const shadow = style.shadow;
+    // Layer 3 (Main card): use DEPTH.mainCard.shadow geometry (dy=16, stdDeviation=24)
+    const ds = DEPTH.mainCard.shadow;
     const shadowFilter = shadow
-      ? `<filter id="sc-sh" x="-8%" y="-25%" width="116%" height="160%"><feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="${shadow.color}" flood-opacity="${shadow.opacity}"/></filter>`
+      ? `<filter id="sc-sh" x="-20%" y="-40%" width="140%" height="200%"><feDropShadow dx="${ds.dx}" dy="${ds.dy}" stdDeviation="${ds.stdDeviation}" flood-color="${shadow.color}" flood-opacity="${shadow.opacity}"/></filter>`
       : '';
     const filterAttr = shadow ? ' filter="url(#sc-sh)"' : '';
 
@@ -82,7 +88,8 @@ export const move = {
     const badgeNumY = H / 2 + 28;    // baseline at 118
     // Gap check: STEP descender ≈ 80+14*0.3=84.2; number ascender ≈ 118-46*0.73=84.6 — 0.4 px gap (just clear)
 
-    const badgeSc = lerp(0.5, 1, easeBack(badgeK));
+    // Catalogue: Pop on badge (card/badge entrances — excited and alive)
+    const badgeSc = lerp(0.5, 1, pop(badgeK));
     const badgeOpacity = n2(clamp(badgeK * 2));
 
     // Card panel and left accent stripe (both clipped to card rounded rect).
@@ -107,8 +114,9 @@ export const move = {
       while (labelSize > 18 && measure(label, labelSize, 400) > LABEL_MAX_W) {
         labelSize -= 2;
       }
-      const labelOpacity = n2(easeOut(labelK));
-      const slideX = n2((1 - easeOut(labelK)) * 40);
+      // Catalogue: Settle on label (clean slide into reading position)
+      const labelOpacity = n2(settle(labelK));
+      const slideX = n2((1 - settle(labelK)) * 40);
       out += `<g opacity="${labelOpacity}" transform="translate(${slideX},0)">`
         + `<text x="${LABEL_X}" y="${H / 2 + labelSize * 0.36}" font-family="'Instrument Serif'" font-style="italic" font-weight="400" font-size="${labelSize}" fill="${ink}">${esc(label)}</text>`
         + `</g>`;

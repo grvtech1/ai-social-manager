@@ -1,12 +1,13 @@
 // Move: progress-chip — "2/5" style step counter with a fill bar.
 // Inspired by Vibha's "02/24" orange pill at top-left that creates the "23 more to see" open loop.
 // Browser + Node safe: no Date / Math.random / fetch / @keyframes / animation: / foreignObject.
-import { clamp, lerp, prog, easeBack } from '../shared/ease.js';
+import { clamp, lerp, prog } from '../shared/ease.js';
+import { pop, DURATIONS, DEPTH } from '../shared/motion.js';
 
 const n2 = (v) => Math.round(v * 100) / 100;
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-const ENTRANCE_DUR = 0.3;
+const ENTRANCE_DUR = DURATIONS.short; // 10f at 30fps (catalogue: short duration token)
 const EXIT_DUR = 0.2;
 const W = 280;
 const H = 88;
@@ -42,9 +43,9 @@ export const move = {
     const accent = style.accent ?? '#3A5BFF';
     const panel = style.panel ?? '#FFFFFF';
 
-    // Entrance spring
+    // Entrance: pop easing (catalogue: Pop on entrance, Layer 4 Accent)
     const entK = prog(t, 0, ENTRANCE_DUR);
-    const sc = lerp(0.4, 1, easeBack(entK));
+    const sc = lerp(0.4, 1, pop(entK));
     const opacity = n2(clamp(entK * 3));
 
     // Exit fade
@@ -56,15 +57,17 @@ export const move = {
     const cy = H / 2;
     const r = H / 2;
 
-    // Fill bar: grows during entrance.
+    // Fill bar: grows during entrance using pop easing.
     const fraction = current / total;
     const barY = H - BAR_PAD - BAR_H;
     const barMaxW = W - BAR_PAD * 2;
-    const barFillW = n2(barMaxW * fraction * easeBack(entK));
+    const barFillW = n2(barMaxW * fraction * pop(entK));
 
     const shadow = style.shadow;
+    // Layer 4 (Accent): use DEPTH.accent.shadow geometry (dy=8, stdDeviation=12)
+    const ds = DEPTH.accent.shadow;
     const shadowFilter = shadow
-      ? `<filter id="pc-sh" x="-15%" y="-30%" width="130%" height="160%"><feDropShadow dx="0" dy="8" stdDeviation="12" flood-color="${shadow.color}" flood-opacity="${shadow.opacity}"/></filter>`
+      ? `<filter id="pc-sh" x="-15%" y="-30%" width="130%" height="160%"><feDropShadow dx="${ds.dx}" dy="${ds.dy}" stdDeviation="${ds.stdDeviation}" flood-color="${shadow.color}" flood-opacity="${shadow.opacity}"/></filter>`
       : '';
     const filterAttr = shadow ? ' filter="url(#pc-sh)"' : '';
 

@@ -1,14 +1,15 @@
 // Move: checklist — items tick in one by one, each with an entrance and a checkmark draw.
 // Inspired by Vibha's "Notes" card ticking effects. Up to 6 items.
 // Browser + Node safe: no Date / Math.random / fetch / @keyframes / animation: / foreignObject.
-import { clamp, lerp, prog, easeOut, easeBack } from '../shared/ease.js';
+import { clamp, lerp, prog, easeOut } from '../shared/ease.js';
+import { settle, snap, DURATIONS, DEPTH } from '../shared/motion.js';
 import { measure } from '../shared/metrics.js';
 
 const n2 = (v) => Math.round(v * 100) / 100;
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 const MAX_ITEMS = 6;
-const ENTRANCE_DUR = 0.3;  // each item entrance
+const ENTRANCE_DUR = DURATIONS.short; // each item entrance (catalogue: short token, 10f)
 const ITEM_STAGGER = 0.45; // time between item entrances
 const TICK_LAG = 0.2;      // tick draws this long after the item appears
 const EXIT_DUR = 0.2;
@@ -155,8 +156,10 @@ export const move = {
     const containerOpacity = n2(1 - exitK);
 
     const shadow = style.shadow;
+    // Layer 3 (Main card): use DEPTH.mainCard.shadow geometry (dy=16, stdDeviation=24)
+    const ds = DEPTH.mainCard.shadow;
     const shadowFilter = shadow
-      ? `<filter id="cl-sh" x="-8%" y="-8%" width="116%" height="130%"><feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="${shadow.color}" flood-opacity="${shadow.opacity}"/></filter>`
+      ? `<filter id="cl-sh" x="-20%" y="-40%" width="140%" height="200%"><feDropShadow dx="${ds.dx}" dy="${ds.dy}" stdDeviation="${ds.stdDeviation}" flood-color="${shadow.color}" flood-opacity="${shadow.opacity}"/></filter>`
       : '';
     const filterAttr = shadow ? ' filter="url(#cl-sh)"' : '';
 
@@ -172,7 +175,8 @@ export const move = {
 
     const headerK = prog(t, 0, ENTRANCE_DUR);
     if (headerK > 0) {
-      out += `<text x="${PAD_LEFT}" y="${PAD_V + headerSize * 0.85}" font-family="Inter" font-weight="700" font-size="${headerSize}" fill="${accent}" opacity="${n2(easeOut(headerK))}" letter-spacing="2">CHECKLIST</text>`;
+      // Catalogue: Settle on card entrance
+      out += `<text x="${PAD_LEFT}" y="${PAD_V + headerSize * 0.85}" font-family="Inter" font-weight="700" font-size="${headerSize}" fill="${accent}" opacity="${n2(settle(headerK))}" letter-spacing="2">CHECKLIST</text>`;
     }
 
     let rowY = PAD_V + HEADER_H;
@@ -184,8 +188,9 @@ export const move = {
       const itemAt = i * ITEM_STAGGER;
       const k = prog(t, itemAt, ENTRANCE_DUR);
       if (k > 0) {
-        const itemOpacity = n2(easeOut(k));
-        const slideX = n2((1 - easeOut(k)) * -60);
+        // Catalogue: Settle on card items (clean slide into reading position)
+        const itemOpacity = n2(settle(k));
+        const slideX = n2((1 - settle(k)) * -60);
         const cy = rowY + rowH / 2;
 
         // Disc and tick
@@ -198,8 +203,9 @@ export const move = {
 
         let tickEl = '';
         if (tickK > 0) {
+          // Catalogue: Snap per tick (fast arrival, no overshoot)
           const tickLen = 54;
-          const drawn = n2(tickLen * easeOut(tickK));
+          const drawn = n2(tickLen * snap(tickK));
           const x0 = PAD_LEFT + DISC_R - 10, y0 = cy + 2;
           const xm = PAD_LEFT + DISC_R - 2, ym = cy + 10;
           const x1 = PAD_LEFT + DISC_R + 12, y1 = cy - 8;

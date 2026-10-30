@@ -1,7 +1,8 @@
 // Move: count-up — a number counting to its final value with Indian grouping and an optional unit.
 // Browser + Node safe: no Date / Math.random / fetch / @keyframes / animation: / foreignObject.
 // Fonts: Inter (all weights), serif-400i (Instrument Serif Italic) — bundled in src/media/fonts.js.
-import { clamp, lerp, prog, easeOut, easeBack } from '../shared/ease.js';
+import { clamp, lerp, prog, easeOut } from '../shared/ease.js';
+import { pop, DURATIONS, DEPTH } from '../shared/motion.js';
 import { measure } from '../shared/metrics.js';
 
 // ── Devanagari digit map ──────────────────────────────────────────────────────
@@ -84,8 +85,8 @@ const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').
 // ── defaults ─────────────────────────────────────────────────────────────────
 const DEFAULTS = Object.freeze({ from: 0, to: 0, unit: null });
 
-// Entrance: 0.3 s; exit: last 0.2 s of duration.
-const ENTRANCE_DUR = 0.3;
+// Entrance: short duration token (10f at 30fps); exit: last 0.2 s of duration.
+const ENTRANCE_DUR = DURATIONS.short;
 const EXIT_DUR = 0.2;
 // Width and height of the overlay card (1080×1920 canvas pixels).
 const W = 420;
@@ -163,9 +164,9 @@ export const move = {
     const { unit = null } = params ?? {};
     const resolved = { ...DEFAULTS, ...params };
 
-    // Entrance spring
+    // Entrance: pop easing (catalogue: easeBack on card → Pop, Layer 3 Main card)
     const entK = prog(t, 0, ENTRANCE_DUR);
-    const sc = lerp(0.5, 1, easeBack(entK));
+    const sc = lerp(0.5, 1, pop(entK));
     const opacity = clamp(entK * 2); // fade in quickly
 
     // Exit fade
@@ -188,8 +189,10 @@ export const move = {
     const accent = style.accent ?? '#3A5BFF';
     const shadow = style.shadow;
 
+    // Layer 3 (Main card): use DEPTH.mainCard.shadow geometry (dy=16, stdDeviation=24)
+    const ds = DEPTH.mainCard.shadow;
     const shadowFilter = shadow
-      ? `<filter id="cu-sh" x="-15%" y="-30%" width="130%" height="160%"><feDropShadow dx="0" dy="12" stdDeviation="16" flood-color="${shadow.color}" flood-opacity="${shadow.opacity}"/></filter>`
+      ? `<filter id="cu-sh" x="-20%" y="-40%" width="140%" height="200%"><feDropShadow dx="${ds.dx}" dy="${ds.dy}" stdDeviation="${ds.stdDeviation}" flood-color="${shadow.color}" flood-opacity="${shadow.opacity}"/></filter>`
       : '';
     const filterAttr = shadow ? ' filter="url(#cu-sh)"' : '';
 
