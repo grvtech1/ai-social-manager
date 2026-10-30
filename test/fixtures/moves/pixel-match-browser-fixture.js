@@ -89,10 +89,19 @@ window.captureAt = async function (t) {
   if (!_overlay || !_video) return null;
   _video.currentTime = t;
   _overlay.refresh();
-  // Wait two draw cycles: the first resolves while the draw is still compositing;
-  // the second guarantees the canvas pixels correspond to the requested time.
-  await _overlay.nextDraw();
-  await _overlay.nextDraw();
+  // Wait for up to 10 draw cycles.  The concurrency guard in preview.js ensures each
+  // cycle is a complete, non-overlapping draw; waiting for at least 2 complete draws
+  // (after a refresh) ensures the canvas pixels correspond to the requested time.
+  for (let i = 0; i < 10; i++) {
+    await _overlay.nextDraw();
+    const c = _container.querySelector('canvas[aria-hidden="true"]');
+    if (!c) continue;
+    const ctx = c.getContext('2d');
+    const d = ctx.getImageData(CHIP_DX, CHIP_DY, 1, 1).data;
+    // On the first nextDraw after refresh(), clearRect has cleared the canvas.
+    // A non-zero alpha means a draw with actual content completed — sample at that point.
+    if (i >= 1 && d[3] > 0) break;
+  }
 
   const c = _container.querySelector('canvas[aria-hidden="true"]');
   if (!c) return null;

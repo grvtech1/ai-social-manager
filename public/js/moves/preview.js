@@ -111,6 +111,7 @@ export function mountPreviewOverlay(video, getMoves) {
   let rafId = null;
   let disposed = false;
   let needsRedraw = false;
+  let drawing = false; // guard against concurrent async drawFrame calls
   const ctx2d = canvas.getContext('2d');
 
   // nextDraw() resolves after the next complete render cycle.
@@ -139,63 +140,73 @@ export function mountPreviewOverlay(video, getMoves) {
 
   async function drawFrame() {
     if (disposed) return;
-    needsRedraw = false;
-
-    const moves = getMoves?.() ?? [];
-    const keptMoves = moves.filter((m) => m.status !== 'drop');
-
-    syncCanvasSize();
-    ctx2d.clearRect(0, 0, canvas.width, canvas.height);
-
-    if (!keptMoves.length || video.paused && video.currentTime === 0) {
-      scheduleNextFrame();
-      notifyDrawComplete();
+    // Guard: prevent concurrent async draws.  A new rAF can fire while the previous
+    // drawFrame is awaiting drawSvg; without this guard, two calls can overlap their
+    // drawImage calls and accumulate alpha (source-over stacking), making semi-transparent
+    // moves appear fully opaque.
+    if (drawing) {
+      scheduleNextFrame(); // retry on the next frame
       return;
     }
+    drawing = true;
+    needsRedraw = false;
 
-    const videoTime = video.currentTime;
-    const layout = await ensureLayout();
-    const canvasW = canvas.width / (window.devicePixelRatio || 1);
-    const canvasH = canvas.height / (window.devicePixelRatio || 1);
+    try {
+      const moves = getMoves?.() ?? [];
+      const keptMoves = moves.filter((m) => m.status !== 'drop');
 
-    for (const m of keptMoves) {
-      const mod = await getMoveModule(m.move);
-      if (!mod) continue;
-      // Anchor word time: use start/end from anchor if available, else estimate from video duration.
-      const anchorStart = m.anchor?.startTime ?? (videoTime > 0 ? Math.max(0, videoTime - 0.5) : 0);
-      const duration = m.anchor?.duration ?? 2;
-      const localT = videoTime - anchorStart;
-      if (localT < 0 || localT > duration) continue;
+      syncCanvasSize();
+      ctx2d.clearRect(0, 0, canvas.width, canvas.height);
 
-      let svgStr;
-      try {
-        svgStr = mod.frame(localT, duration, m.params ?? {}, { accent: m.style?.accent ?? '#1C36D6' });
-      } catch {
-        continue;
-      }
-      if (!svgStr) continue;
-
-      // Resolve position from zone or the engine layout module.
-      let pos;
-      if (layout && typeof layout.placeMove === 'function') {
-        try { pos = layout.placeMove(m, canvasW, canvasH); } catch { pos = null; }
-      }
-      if (!pos) {
-        const zone = zonePos(m.place?.zone ?? 'top');
-        const boxPx = mod.size?.(m.params ?? {}) ?? { w: 200, h: 80 };
-        // Scale from 1080×1920 to display canvas.
-        const scaleX = canvasW / FRAME_W;
-        const scaleY = canvasH / FRAME_H;
-        pos = { x: zone.x, y: zone.y, w: Math.round(boxPx.w * scaleX), h: Math.round(boxPx.h * scaleY) };
+      if (!keptMoves.length || video.paused && video.currentTime === 0) {
+        return; // notifyDrawComplete called in finally
       }
 
-      try {
-        await drawSvg(ctx2d, svgStr, { ...pos, canvasW, canvasH });
-      } catch { /* SVG draw failed (malformed SVG); skip this move */ }
+      const videoTime = video.currentTime;
+      const layout = await ensureLayout();
+      const canvasW = canvas.width / (window.devicePixelRatio || 1);
+      const canvasH = canvas.height / (window.devicePixelRatio || 1);
+
+      for (const m of keptMoves) {
+        const mod = await getMoveModule(m.move);
+        if (!mod) continue;
+        // Anchor word time: use start/end from anchor if available, else estimate from video duration.
+        const anchorStart = m.anchor?.startTime ?? (videoTime > 0 ? Math.max(0, videoTime - 0.5) : 0);
+        const duration = m.anchor?.duration ?? 2;
+        const localT = videoTime - anchorStart;
+        if (localT < 0 || localT > duration) continue;
+
+        let svgStr;
+        try {
+          svgStr = mod.frame(localT, duration, m.params ?? {}, { accent: m.style?.accent ?? '#1C36D6' });
+        } catch {
+          continue;
+        }
+        if (!svgStr) continue;
+
+        // Resolve position from zone or the engine layout module.
+        let pos;
+        if (layout && typeof layout.placeMove === 'function') {
+          try { pos = layout.placeMove(m, canvasW, canvasH); } catch { pos = null; }
+        }
+        if (!pos) {
+          const zone = zonePos(m.place?.zone ?? 'top');
+          const boxPx = mod.size?.(m.params ?? {}) ?? { w: 200, h: 80 };
+          // Scale from 1080×1920 to display canvas.
+          const scaleX = canvasW / FRAME_W;
+          const scaleY = canvasH / FRAME_H;
+          pos = { x: zone.x, y: zone.y, w: Math.round(boxPx.w * scaleX), h: Math.round(boxPx.h * scaleY) };
+        }
+
+        try {
+          await drawSvg(ctx2d, svgStr, { ...pos, canvasW, canvasH });
+        } catch { /* SVG draw failed (malformed SVG); skip this move */ }
+      }
+    } finally {
+      drawing = false;
+      scheduleNextFrame();
+      notifyDrawComplete();
     }
-
-    scheduleNextFrame();
-    notifyDrawComplete();
   }
 
   function scheduleNextFrame() {

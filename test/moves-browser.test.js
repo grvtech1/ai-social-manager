@@ -70,7 +70,7 @@ function fixture() {
   };
   db.run(
     'INSERT INTO move_timelines (id, content_id, version_id, status, director, moves_json, checks_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    newId('mvt'), item.id, version.id, 'draft', null, JSON.stringify([moveEntry]), '[]', nowIso(), nowIso()
+    newId('mvt'), item.id, version.id, 'draft', 'baseline', JSON.stringify([moveEntry]), '[]', nowIso(), nowIso()
   );
   return { db, item, version, settings, moveEntry };
 }
@@ -398,6 +398,8 @@ test('Effects preview pixel-match vs render PNG',
     await cdp.send('Page.navigate',
       { url: `http://127.0.0.1:${server.address().port}/` }, sessionId);
 
+    // Wait for the fixture module to finish loading before calling its exported function.
+    await wait('typeof window.pixelMatchSetup === "function"', 15000);
     // Errors inside the fixture are stored in pixelMatchError so wait() can report them.
     await evalJs(
       'window.pixelMatchSetup().catch(e => { window.pixelMatchError = e.stack; })',
