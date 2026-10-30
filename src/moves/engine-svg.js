@@ -26,8 +26,27 @@ function inSpans(t, spans) {
 }
 
 /**
+ * Compute the number of frames renderMoveFrames will write for `instance`.
+ * Deterministic: span frames + 1 hold frame (if the module has any spans).
+ * Used by composeFace to add tpad on both cache-hit and cache-miss paths.
+ */
+export function countMoveFrames(instance) {
+  const mod = getMove(instance.move, instance.version);
+  const d = instance.end - instance.start;
+  const params = { ...mod.defaults, ...instance.params };
+  const spans = instance.spans ?? mod.spans(d, params);
+  const spanFrames = spans.reduce((sum, [a, b]) => sum + Math.ceil((b - a) * MOVES_FPS), 0);
+  return spanFrames > 0 ? spanFrames + 1 : 1; // at least 1 frame
+}
+
+/**
  * Render a move instance to a PNG sequence in `dir`.
- * Files are named `mv_<hash>_%04d.png` (0-padded 4-digit frame index).
+ * Files are named `mv_<hash>_%04d.png` (0-padded, consecutive frame index).
+ *
+ * M3: Only frames inside `instance.spans` are rendered; after the last span ends
+ * ONE hold frame (a copy of the last rendered PNG) is appended.  composeFace then
+ * adds `tpad=stop_mode=clone:stop_duration=X` to hold that final frame for the
+ * remaining duration — so a 20 s overlay writes ~12 PNGs instead of 600.
  *
  * @param {{uid, move, version, hash, params, spans, start, end}} instance resolved move instance
  * @param {string} dir render directory to write frames into
@@ -44,6 +63,7 @@ export async function renderMoveFrames(instance, dir, style) {
   const files = [];
   let framesDrawn = 0;
   let lastPng = null;
+  let outIdx = 0; // consecutive output frame index
 
   for (let i = 0; i < frameCount; i++) {
     const t = i / MOVES_FPS;
@@ -51,14 +71,19 @@ export async function renderMoveFrames(instance, dir, style) {
       const svg = mod.frame(t, d, params, style);
       lastPng = await svgToPngAsync(svg);
       framesDrawn++;
+      const name = `mv_${instance.hash}_${String(outIdx).padStart(4, '0')}.png`;
+      fs.writeFileSync(path.join(dir, name), lastPng);
+      files.push(path.join(dir, name));
+      outIdx++;
     }
-    // Hold last frame even when not in a span (lastPng must be non-null)
-    if (lastPng !== null) {
-      const name = `mv_${instance.hash}_${String(i).padStart(4, '0')}.png`;
-      const file = path.join(dir, name);
-      fs.writeFileSync(file, lastPng);
-      files.push(file);
-    }
+  }
+
+  // ONE hold frame after the last animation span.
+  // composeFace extends playback to overlay.end via tpad=stop_mode=clone.
+  if (lastPng !== null) {
+    const name = `mv_${instance.hash}_${String(outIdx).padStart(4, '0')}.png`;
+    fs.writeFileSync(path.join(dir, name), lastPng);
+    files.push(path.join(dir, name));
   }
 
   return { files, framesDrawn };

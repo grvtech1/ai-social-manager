@@ -190,6 +190,11 @@ test('real-director e2e: suggest→save-as-is→approve→render (no hand-writte
 
   assert.ok(result && typeof result === 'object', 'renderMoveOverlays must return an object');
   assert.ok(Array.isArray(result.overlays), 'result.overlays must be an array');
+  // (b-pre) director suggestions must actually produce overlays — not silently empty
+  assert.ok(
+    result.overlays.length > 0,
+    `(b) renderMoveOverlays must produce at least one overlay from director suggestions; got 0 (moveQcWarning=${result.moveQcWarning ?? 'null'})`,
+  );
 
   // (b) every kept overlay must last ≥ 1.5 s
   const kept = movesWithDrop.filter((m) => m.status !== 'drop');
@@ -282,6 +287,47 @@ test('renderMoveOverlays: status=drop produces no overlay', async (t) => {
   const result = await renderMoveOverlays(db, version.id, dir, null, spoken, {});
   assert.deepEqual(result.overlays, [],
     `(c) status='drop' move must produce no overlay; got ${result.overlays.length}`);
+});
+
+// ── H4 render: out-of-range wordIdx produces a QC warning, not a throw ────────
+
+test('H4 render: renderMoveOverlays produces moveQcWarning for out-of-range wordIdx', async (t) => {
+  const { db, item, version, transcriptWords } = makeFixture('h4-qc-warn');
+
+  // Move anchored at wordIdx=999 (well beyond the word list)
+  const moves = [{
+    uid: newId('mv'),
+    move: 'step-card',
+    moveVersion: 1,
+    anchor: { wordIdx: 999, phrase: 'missing' },
+    params: { step: 1, total: 3, label: 'H4' },
+    place: { zone: 'top', layer: 0 },
+    status: 'keep',
+    duration: 2.5,
+    rules: [],
+  }];
+  db.run(
+    `INSERT INTO move_timelines (id,content_id,version_id,status,director,moves_json,checks_json,created_at,updated_at)
+     VALUES (?,?,?,?,?,?,?,?,?)`,
+    newId('mt'), item.id, version.id, 'approved', 'baseline',
+    JSON.stringify(moves), '[]', nowIso(), nowIso(),
+  );
+
+  const spoken = { words: transcriptWords.map((w, i) => ({ ...w, idx: i })) };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'h4-qcw-'));
+  t.after(() => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch {} });
+
+  const result = await renderMoveOverlays(db, version.id, dir, null, spoken, {});
+  assert.equal(result.overlays.length, 0, 'H4: overlay must be skipped when wordIdx is out of range');
+  assert.ok(
+    typeof result.moveQcWarning === 'string' && result.moveQcWarning.length > 0,
+    `H4: moveQcWarning must be set when a move is dropped for bad wordIdx; got: ${result.moveQcWarning}`,
+  );
+  // The warning must include a Hinglish drop indicator
+  assert.ok(
+    result.moveQcWarning.includes('lagaya nahi') || result.moveQcWarning.includes('nahi mila'),
+    `H4: warning must include Hinglish drop indicator; got: "${result.moveQcWarning}"`,
+  );
 });
 
 // ── (d) isolated: H4 — bad wordIdx (out of array bounds) must not throw ──────

@@ -590,6 +590,12 @@ async function effectsStep(el, ctx) {
         } else {
           toast('Koi suggestion nahi mila is script ke liye.');
         }
+        // M7: wordWarning is set when times are synthetic (no render yet).
+        // Show it so the user knows the positions are estimates.
+        if (result.wordWarning) {
+          errorMsg = result.wordWarning;
+          paint();
+        }
       } catch (err) {
         // 501 = director not installed yet; show a friendly note, not an error.
         if (err.status === 501) {

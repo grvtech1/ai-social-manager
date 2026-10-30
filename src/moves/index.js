@@ -18,7 +18,7 @@
 // Cap: 30 overlays max (ffmpeg input limit; see compose.js).
 import { getMove, registry } from './registry.js';
 import { moveHash, cacheHit, storeFrames, hardLinkFrames } from './cache.js';
-import { renderMoveFrames, MOVES_FPS } from './engine-svg.js';
+import { renderMoveFrames, countMoveFrames, MOVES_FPS } from './engine-svg.js';
 import { composeMoveOverlays } from './compose.js';
 import { pickZone } from './layout.js';
 import { faceExtentForCue } from '../media/silhouette.js';
@@ -172,14 +172,21 @@ export async function renderMoveOverlays(db, versionId, dir, shape, spoken, styl
       dropped.push(`${item.uid}: move not registered`);
     }
   }
-  if (dropped.length) {
-    // Non-fatal: caller (render.js log) can note these
-  }
+  // M5: include every dropped reason in moveQcWarning so the QC layer (checks.js) surfaces it.
+  // Format: "Effect #N lagaya nahi — <reason>" (Hinglish, one per line in the warning string).
+  const dropWarnings = dropped.map((reason, idx) => {
+    const num = idx + 1;
+    return `Effect #${num} lagaya nahi — ${reason}`;
+  });
 
   // Render frames (or use cache) and build overlay list
   const overlays = [];
   for (const inst of instances) {
     const pattern = `mv_${inst.hash}_%04d.png`;
+    // M3: countMoveFrames gives the number of PNGs renderMoveFrames writes
+    // (span frames + 1 hold).  composeFace uses this to add tpad so the
+    // shorter sequence holds to overlay.end without writing 600 PNG hold frames.
+    const frames = countMoveFrames(inst);
     if (!cacheHit(inst.hash)) {
       const { files } = await renderMoveFrames(inst, dir, style);
       if (files.length > 0) storeFrames(inst.hash, dir, pattern);
@@ -187,7 +194,7 @@ export async function renderMoveOverlays(db, versionId, dir, shape, spoken, styl
       hardLinkFrames(inst.hash, dir, pattern);
     }
     overlays.push({
-      sequence: { pattern },
+      sequence: { pattern, frames },
       x: inst.box.x,
       y: inst.box.y,
       start: inst.start,
@@ -198,9 +205,10 @@ export async function renderMoveOverlays(db, versionId, dir, shape, spoken, styl
     });
   }
 
-  // Build a single combined warning: re-anchor warnings (phrase not found) take priority.
-  const moveQcWarning = reanchorWarnings.length > 0
-    ? reanchorWarnings.join('; ')
+  // Build a single combined warning: re-anchor warnings (phrase not found) + drop reasons.
+  const allWarnings = [...reanchorWarnings, ...dropWarnings];
+  const moveQcWarning = allWarnings.length > 0
+    ? allWarnings.join('; ')
     : null;
 
   return { overlays, moveQcWarning };

@@ -251,3 +251,27 @@ test('POST /api/content/:id/moves/suggest returns proposals from the baseline di
   assert.ok(Array.isArray(r.json.data.suggestions), 'suggestions must be an array');
   assert.ok(r.json.data.timeline !== undefined, 'timeline must be present in response');
 });
+
+test('M7: suggest returns wordWarning when no render exists (synthetic word timings)', async (t) => {
+  // When suggest is called before the first render, word timings are derived from narration
+  // text (synthetic). The response must include wordWarning so the Effects step UI can show
+  // a "Pehle ek render banao" notice.
+  const { db, item, version } = fixture();
+  const server = makeServer(db);
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  t.after(() => new Promise(r => { server.closeAllConnections(); server.close(r); }));
+
+  // No render in the renders table → buildMovesWordList will use synthetic timings → wordWarning
+  const id = encodeURIComponent(item.id);
+  const r = await request(server, 'POST', `/api/content/${id}/moves/suggest`, { versionId: version.id });
+  assert.equal(r.status, 200, `suggest must return 200; got ${r.status}`);
+  // wordWarning must be present and mention "render" so the UI can guide the user.
+  assert.ok(
+    typeof r.json.data.wordWarning === 'string' && r.json.data.wordWarning.length > 0,
+    `M7: suggest must return wordWarning when times are synthetic (no render yet); got: ${JSON.stringify(r.json.data.wordWarning)}`,
+  );
+  assert.ok(
+    r.json.data.wordWarning.includes('render') || r.json.data.wordWarning.includes('Render'),
+    `M7: wordWarning must mention "render"; got: "${r.json.data.wordWarning}"`,
+  );
+});

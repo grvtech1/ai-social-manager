@@ -30,7 +30,7 @@ export const move = {
   version: 1,
   defaults: Object.freeze({ steps: [] }),
   paramsSchema: Object.freeze({
-    steps: { type: 'text', label: 'Steps (comma-separated)', default: '' },
+    steps: { type: 'list', label: 'Steps (comma-separated)', default: [] },
   }),
 
   validate(params) {

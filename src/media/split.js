@@ -408,7 +408,18 @@ export async function composeFace({ dir, presenterFile, overlays, total, matteFi
         ? `[${first + i}:v]${o.slow && o.slow !== 1 ? `setpts=${o.slow}*PTS,` : ''}${fitOverFill(1080, 1920, i)},setsar=1,fps=${FPS},scale=out_range=tv,format=yuva420p,trim=duration=${(o.end - o.start).toFixed(3)},setpts=PTS-STARTPTS+${o.start.toFixed(3)}/TB`
         : `[${first + i}:v]${o.slow && o.slow !== 1 ? `setpts=${o.slow}*PTS,` : ''}scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=${FPS},scale=out_range=tv,format=yuva420p,trim=duration=${(o.end - o.start).toFixed(3)},setpts=PTS-STARTPTS+${o.start.toFixed(3)}/TB`
       : o.sequence
-        ? `[${first + i}:v]format=rgba,setpts=N/${FPS}/TB+${o.start.toFixed(3)}/TB`
+        ? (() => {
+            // M3: renderMoveFrames writes only span frames + 1 hold frame.
+            // tpad=stop_mode=clone holds the last frame for the remaining duration.
+            const writtenDur = o.sequence.frames != null
+              ? o.sequence.frames / FPS
+              : (o.end - o.start);
+            const holdSec = Math.max(0, (o.end - o.start) - writtenDur);
+            const tpadFilter = holdSec > 0.001
+              ? `tpad=stop_mode=clone:stop_duration=${holdSec.toFixed(3)},`
+              : '';
+            return `[${first + i}:v]format=rgba,${tpadFilter}setpts=N/${FPS}/TB+${o.start.toFixed(3)}/TB`;
+          })()
         : `[${first + i}:v]format=rgba,loop=loop=${n - 1}:size=1:start=0,setpts=N/${FPS}/TB+${o.start.toFixed(3)}/TB`;
     parts.push(`${source}${fade}[o${i}]`);
     const y = o.slide ? `'${Math.round(o.y)}+1920*(1-${slideOf(o.start, o.end, ends[i])})'` : Math.round(o.y);

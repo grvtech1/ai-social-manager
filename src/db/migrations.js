@@ -1097,9 +1097,14 @@ CREATE INDEX idx_move_timelines_content ON move_timelines(content_id, created_at
     version: 29,
     name: 'moves: UNIQUE(content_id, version_id) on move_timelines',
     sql: `
--- L4: one timeline row per (content, version) — prevents duplicate rows from
--- race conditions or retries. The save/approve handlers already do UPDATE-or-INSERT
--- but a DB-level constraint is the correct safety net.
+-- L4: deduplicate before adding the unique index so existing databases with
+-- duplicate rows do not fail the migration.  Keep the NEWEST row per pair.
+DELETE FROM move_timelines WHERE id NOT IN (
+  SELECT id FROM (
+    SELECT id, ROW_NUMBER() OVER (PARTITION BY content_id, version_id ORDER BY updated_at DESC) rn
+    FROM move_timelines
+  ) sub WHERE rn = 1
+);
 CREATE UNIQUE INDEX idx_move_timelines_unique ON move_timelines(content_id, version_id);
 `,
   },

@@ -27,6 +27,8 @@ import { AppError } from '../core/errors.js';
 import { newId, nowIso } from '../core/util.js';
 import { currentVersion } from '../content/store.js';
 import { buildMovesWordList } from '../moves/word-list.js';
+import { chooseLayout } from '../media/render.js';
+import { editorSourcePackage } from '../content/editor-source.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(here, '..', '..');
@@ -100,6 +102,54 @@ function buildDirectorInput(db, contentId, pkgScenes, versionId) {
 
 // M1: move id format — only lowercase letters, digits, hyphens; must start with a letter.
 const MOVE_ID_RE = /^[a-z][a-z0-9-]*$/;
+
+/**
+ * M2: coerce params based on the module's paramsSchema so the editor can send
+ * - list fields as a comma-separated string  → split to trimmed, non-empty array
+ * - blank number fields as 0 (Number('') = 0) → replace with the schema default
+ *
+ * Returns a new params object (immutable: never mutates the input).
+ */
+function coerceParams(params, schema) {
+  if (!schema || !params) return params ?? {};
+  const result = { ...params };
+  for (const [key, desc] of Object.entries(schema)) {
+    if (desc.type === 'list' && typeof result[key] === 'string') {
+      result[key] = result[key].split(',').map((s) => s.trim()).filter(Boolean);
+    } else if (
+      desc.type === 'number' &&
+      result[key] === 0 &&
+      desc.min != null && desc.min > 0
+    ) {
+      // blank number field: 0 is below min (means the user cleared the input)
+      result[key] = desc.default ?? null;
+    }
+  }
+  return result;
+}
+
+/**
+ * Coerce all move params via their module's paramsSchema before validation.
+ * Returns a new array of move objects with coerced params (immutable).
+ */
+async function coerceMoves(moves, resolveMove) {
+  const result = [];
+  for (const m of moves) {
+    let coerced = m;
+    if (m.move && MOVE_ID_RE.test(m.move)) {
+      try {
+        const mod = await loadMove(m.move, resolveMove);
+        if (mod?.paramsSchema) {
+          coerced = { ...m, params: coerceParams(m.params ?? {}, mod.paramsSchema) };
+        }
+      } catch {
+        // unknown move: leave as-is; validateMoves will reject it properly
+      }
+    }
+    result.push(coerced);
+  }
+  return result;
+}
 
 /** Validate all moves: load each module, call validate(params), check anchor in range. */
 async function validateMoves(moves, version, resolveMove, db, contentId, versionId) {
@@ -274,21 +324,27 @@ export function registerMoves(router, ctx = {}) {
     if (keepMoves.length > MAX_MOVES_PER_TIMELINE) {
       throw invalid(`Too many moves (${keepMoves.length}); maximum is ${MAX_MOVES_PER_TIMELINE} per timeline`);
     }
+    // M2: coerce params via paramsSchema (list strings → arrays, blank numbers → defaults)
+    // before validation so the editor's text-input format is accepted.
+    const coercedMoves = await coerceMoves(keepMoves, resolveMove);
+    // M3: strip server-computed timing fields the client may echo back — they are derived
+    // from render word timings and must not be persisted (would cause fingerprint churn).
+    const cleanMoves = coercedMoves.map(({ start: _s, end: _e, resolvedStart: _rs, resolvedEnd: _re, ...rest }) => rest);
     // Parse package from the version row.
     const pkg = JSON.parse(version.package_json ?? '{}');
     const versionForValidation = { package: pkg };
-    await validateMoves(keepMoves, versionForValidation, resolveMove, db, id, versionId);
+    await validateMoves(cleanMoves, versionForValidation, resolveMove, db, id, versionId);
     const now = nowIso();
     const existing = db.get('SELECT id FROM move_timelines WHERE content_id = ? AND version_id = ?', id, versionId);
     if (existing) {
       db.run(
         'UPDATE move_timelines SET moves_json = ?, status = ?, updated_at = ? WHERE content_id = ? AND version_id = ?',
-        JSON.stringify(keepMoves), 'draft', now, id, versionId
+        JSON.stringify(cleanMoves), 'draft', now, id, versionId
       );
     } else {
       db.run(
         'INSERT INTO move_timelines (id, content_id, version_id, status, director, moves_json, checks_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        newId('mvt'), id, versionId, 'draft', 'baseline', JSON.stringify(keepMoves), '[]', now, now
+        newId('mvt'), id, versionId, 'draft', 'baseline', JSON.stringify(cleanMoves), '[]', now, now
       );
     }
     ok(res, getTimeline(db, id, versionId));
@@ -306,15 +362,25 @@ export function registerMoves(router, ctx = {}) {
     const version = db.get('SELECT * FROM content_versions WHERE id = ? AND content_id = ?', versionId, id);
     if (!version) throw notFound('Version');
 
-    // M6: moves only render in face layout — refuse approve for non-face presenter modes.
-    // split/none/photo layouts have no overlay chain that can carry move frames.
+    // M6: moves only render in face layout — refuse approve for non-face layouts.
+    // Use chooseLayout (same function render.js uses) so the decision is identical.
+    // chooseLayout considers presenter mode AND per-scene layout overrides; the
+    // simple pkg.presenter.layout check missed per-scene overrides.
     const pkg = JSON.parse(version.package_json ?? '{}');
-    const presenterMode = pkg.presenter?.mode ?? 'none';
-    const presenterLayout = pkg.presenter?.layout ?? 'face'; // default layout is face
-    const faceOk = (presenterMode === 'camera' || presenterMode === 'avatar') && presenterLayout === 'face';
+    const settings = getSettings();
+    // editorSourcePackage needs version.package (parsed); raw DB row has package_json.
+    // Fall back to pkg if it throws (e.g. in-flight takes.join).
+    let effectivePkg;
+    try {
+      effectivePkg = editorSourcePackage(db, { ...version, package: pkg });
+    } catch {
+      effectivePkg = pkg;
+    }
+    const layout = chooseLayout(db, settings, effectivePkg ?? pkg);
+    const faceOk = layout === 'face' || layout === 'mixed';
     if (!faceOk) {
       throw invalid(
-        `Move effects require face layout. Current presenter: mode="${presenterMode}", layout="${presenterLayout}". ` +
+        `Move effects require face layout. Computed layout is "${layout}". ` +
         'Change Presenter to face layout in Setup before approving effects.',
       );
     }
