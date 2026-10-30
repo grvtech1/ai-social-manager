@@ -1,4 +1,4 @@
-// Move: progress-chip v4 — "2/5" step counter with fill bar, slot-machine digits,
+// Move: progress-chip v5 — "2/5" step counter with fill bar, slot-machine digits,
 // gold flash + particle burst on final step, and top-left scale exit.
 //
 // v3 upgrades (fx/progress-chip → release/motion-b1 batch-1):
@@ -11,6 +11,10 @@
 // v4 burst fix (release/motion-b1 batch-1 coordinator review):
 //   E: particles now launch from chip OUTER EDGE (not centre), travel 40–60px outside
 //      outline, r=4 (8px diameter); BURST_MARGIN=60 added to canvas so nothing clips
+//
+// v5 exit fix (fix/motion-b1-review):
+//   M3: exit scale now starts from the hold scale (1.0) instead of 0.8, eliminating
+//       the 1-frame pop at the hold→exit boundary. Scale eases 1.0→0 continuously.
 //
 // Browser + Node safe: no Date / Math.random / fetch / @keyframes / animation: / foreignObject.
 // Pure: same (t, d, params, style) always produces the same SVG string.
@@ -61,7 +65,7 @@ function pillEdgeDist(angle) {
 
 export const move = {
   id: 'progress-chip',
-  version: 4,
+  version: 5,
   defaults: Object.freeze({ current: 1, total: 1, label: '' }),
   paramsSchema: Object.freeze({
     current: { type: 'number', label: 'Current step', default: 1, min: 1 },
@@ -108,10 +112,12 @@ export const move = {
     const scEntrance = lerp(0.4, 1, pop(entK));    // overshoots ~1.07 at mid-entrance
     const entOpacity = clamp(entK * 3);             // fast fade-in over first third
 
-    // ── Exit: scale 0.8 → 0 + translateX 0 → −60 px, 8f easeIn ─────────────
+    // ── Exit: scale 1.0 → 0 + translateX 0 → −60 px, 8f easeIn ─────────────
+    // v5 fix (M3): scale starts from 1.0 (the hold scale), not 0.8, so the
+    // transition is continuous with no 1-frame pop at the hold→exit boundary.
     const exitStart = Math.max(d - EXIT_DUR, ENTRANCE_DUR);
     const exitK     = clamp((t - exitStart) / EXIT_DUR);
-    const exitEase  = exitK * exitK;                // quadratic easeIn → scale < 0.7 at mid-exit
+    const exitEase  = exitK * exitK;                // quadratic easeIn → scale ~0.75 at mid-exit
     const isInExit  = t >= exitStart;
 
     // Chip centre in SVG space is offset by BURST_MARGIN on both axes.
@@ -120,7 +126,7 @@ export const move = {
 
     let finalScale, finalOpacity, chipTX;
     if (isInExit) {
-      finalScale   = n2(0.8 * (1 - exitEase));                   // 0.8 → 0
+      finalScale   = n2(1 - exitEase);                            // 1.0 → 0 (continuous from hold)
       finalOpacity = n2(1 - exitEase);                            // 1 → 0
       chipTX       = n2(chipCentreX + EXIT_DX * exitEase);       // 200 → 140
     } else {

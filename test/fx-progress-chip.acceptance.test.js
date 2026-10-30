@@ -403,21 +403,22 @@ test('M06 E07 v4: at burst peak, at least one particle >= 40px outside chip rect
   );
 });
 
-// ── Section F: exit animation — top-left slide (RED) ─────────────────────────
-// Spec: "Exit: chip slides to top-left corner and vanishes (scale 0.8→0,
-//        translateX -60px, 8f easeIn)."
-// Current: only opacity fade + tiny deltaY slide-down.
+// ── Section F: exit animation — top-left slide ────────────────────────────────
+// Spec (v5): "Exit: chip slides to top-left corner and vanishes (scale 1.0→0,
+//             translateX -60px, 8f easeIn)."
+// v5 fix (M3): scale starts at 1.0 (not 0.8) for a continuous hold→exit transition.
 
-test('M06 F01: chip scale < 0.5 during exit (spec: scale 0.8→0)', () => {
+test('M06 F01: chip scale decreases during exit (spec: scale 1.0→0 easeIn)', () => {
   const params = { current: 2, total: 5, label: 'Step' };
   // EXIT_DUR = 8f = 0.267s; at mid-exit: CLIP_D - EXIT_DUR/2 = 3.0 - 0.133 = 2.867s
+  // exitK ≈ 0.5, exitEase = 0.25, scale = 1*(1-0.25) = 0.75 — below the hold scale of 1.0
   const tExitMid = CLIP_D - EXIT_DUR / 2;
   const svg = progressChip.frame(tExitMid, CLIP_D, params, blueTokens);
   const sc = extractScale(svg);
   assert.ok(sc !== null, 'outer <g> must carry a scale transform during exit');
-  assert.ok(sc < 0.7,
-    `exit: scale must be < 0.7 at mid-exit (spec: 0.8→0 easeIn); ` +
-    `got ${sc} — current code does not scale during exit`);
+  assert.ok(sc < 0.9,
+    `exit: scale must be < 0.9 at mid-exit (spec: 1.0→0 easeIn, ~0.75 expected); ` +
+    `got ${sc}`);
 });
 
 test('M06 F02: chip x-position shifts left during exit (spec: translateX -60px)', () => {
@@ -624,4 +625,23 @@ test('M06 H02: renderMoveFrames produces non-trivial PNG frames for a progress-c
     const fs2 = await import('node:fs');
     fs2.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// ── M3: exit scale continuity — no 1-frame pop at hold→exit boundary ──────────
+// Bug: at exitStart the scale jumps from 1.0 (hold) to 0.8 (exit start) — a 0.2 pop.
+// Fix: exit scale starts from 1.0 (the hold scale) and eases to 0 continuously.
+test('M06 M3: scale change between last hold frame and first exit frame is < 0.05', () => {
+  const d = CLIP_D;
+  // exitStart mirrors the implementation: Math.max(d - EXIT_DUR, ENTRANCE_DUR)
+  const exitStart = Math.max(d - EXIT_DUR, ENTRANCE_DUR);
+  const tHold = exitStart - (1 / FPS);   // one frame before exit
+  const tExit = exitStart + (1 / FPS);   // one frame into exit
+  const svgHold = progressChip.frame(tHold, d, { current: 2, total: 5, label: 'Step' }, blueTokens);
+  const svgExit = progressChip.frame(tExit, d, { current: 2, total: 5, label: 'Step' }, blueTokens);
+  const scHold = extractScale(svgHold);
+  const scExit = extractScale(svgExit);
+  assert.ok(scHold !== null && scExit !== null, 'both frames must have a scale attribute');
+  const delta = Math.abs(scHold - scExit);
+  assert.ok(delta < 0.05,
+    `scale jump at hold→exit must be < 0.05 (smooth exit); hold=${scHold} exit=${scExit} delta=${delta.toFixed(3)}`);
 });
