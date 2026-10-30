@@ -1,4 +1,4 @@
-// Generate final review strips for FX BATCH-1 (count-up v3, progress-chip v3, chapter-dots v1).
+// Generate final review strips for FX BATCH-1 (count-up v3, progress-chip v4, chapter-dots v2).
 // Output: C:/Users/Gaurav/Documents/AI-PopUp-review/179-FX-BATCH-1/final/
 // Background: grey #7a7a7a for all frames; each frame labelled with its time.
 // Deletes the 6 stale copies that existed before the M05/M06/M10 fixes.
@@ -189,7 +189,7 @@ function save(filename, stripSvg) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// PROGRESS-CHIP v3
+// PROGRESS-CHIP v4
 // ─────────────────────────────────────────────────────────────────────────────
 {
   const FPS          = 30;
@@ -256,7 +256,7 @@ function save(filename, stripSvg) {
     const finalRow = { label: '5/5 gold+burst', frames: [...goldFrames, ...burst12, ...postFrames] };
 
     const stripSvg = makeStrip(
-      `progress-chip v3 — ${id} | neo shadow must stay dark during gold flash`,
+      `progress-chip v4 — ${id} | particles from chip edge, 40–60px outside outline`,
       [
         { label: 'slot 3/5', frames: slotFrames },
         finalRow,
@@ -267,7 +267,7 @@ function save(filename, stripSvg) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// CHAPTER-DOTS v1
+// CHAPTER-DOTS v2
 // ─────────────────────────────────────────────────────────────────────────────
 {
   const FPS            = 30;
@@ -279,17 +279,15 @@ function save(filename, stripSvg) {
   const SPARK_FADE     = 8  / FPS;  // 0.267s
   const EXIT_DUR       = 0.2;
 
-  // Advance 2→3 (current=3, total=5)
-  // expandStart = ADVANCE_STAG (since current > 1)
-  // expandEnd   = ADVANCE_STAG + ENTRANCE_DUR
-  const expandStart = ADVANCE_STAG;
-  const expandMid   = expandStart + ENTRANCE_DUR / 2;
-  const expandEnd   = expandStart + ENTRANCE_DUR;
-  const exitMid     = CLIP_D - EXIT_DUR / 2;
+  // v2 advance timing: prev shrink starts at ENTRANCE_DUR; new dot at ENTRANCE_DUR + ADVANCE_STAG
+  const prevShrinkStart = ENTRANCE_DUR;
+  const expandStart     = ENTRANCE_DUR + ADVANCE_STAG;
+  const expandMid       = expandStart + ENTRANCE_DUR / 2;
+  const expandEnd       = expandStart + ENTRANCE_DUR;
+  const exitMid         = CLIP_D - EXIT_DUR / 2;
 
-  // Final dot (current=5, total=5)
-  // sparkStart = ADVANCE_STAG + ENTRANCE_DUR + SPARK_DELAY
-  const sparkStart  = ADVANCE_STAG + ENTRANCE_DUR + SPARK_DELAY;
+  // v2 spark timing: sparkStart = expandEnd + SPARK_DELAY
+  const sparkStart  = expandEnd + SPARK_DELAY;
   const sparkMid    = sparkStart + SPARK_FADE / 2;
   const sparkEnd    = sparkStart + SPARK_FADE;
 
@@ -297,16 +295,16 @@ function save(filename, stripSvg) {
     const p3  = { current: 3, total: 5 };
     const sz3 = chapterDots.size(p3, tokens);
 
-    // Advance 2→3: 8 frames showing shrink+pop+stagger
+    // Advance 2→3: 8 frames — card entrance first, then stagger after it settles (v2)
     const advanceMoments = [
-      { t: 0,              caption: 't=0 prev=pill start' },
-      { t: 1 / FPS,        caption: `t=1f prev shrinks` },
-      { t: ADVANCE_STAG,   caption: `t=2f new starts` },
-      { t: ADVANCE_STAG + 2/FPS, caption: `t=4f both moving` },
-      { t: expandMid,      caption: `t=${expandMid.toFixed(3)}s mid` },
-      { t: expandEnd,      caption: `t=${expandEnd.toFixed(3)}s settled` },
-      { t: 1.0,            caption: 't=1.0s hold' },
-      { t: exitMid,        caption: `t=${exitMid.toFixed(3)}s exit` },
+      { t: 0,                    caption: 't=0 card entrance' },
+      { t: ENTRANCE_DUR / 2,     caption: `t=${(ENTRANCE_DUR/2).toFixed(3)}s mid-entrance` },
+      { t: prevShrinkStart,      caption: `t=${prevShrinkStart.toFixed(3)}s prev shrinks` },
+      { t: expandStart,          caption: `t=${expandStart.toFixed(3)}s new starts` },
+      { t: expandMid,            caption: `t=${expandMid.toFixed(3)}s mid-expand` },
+      { t: expandEnd,            caption: `t=${expandEnd.toFixed(3)}s settled` },
+      { t: 1.5,                  caption: 't=1.5s hold' },
+      { t: exitMid,              caption: `t=${exitMid.toFixed(3)}s exit` },
     ].map(({ t, caption }) => ({
       svg:     chapterDots.frame(t, CLIP_D, p3, tokens),
       size:    sz3,
@@ -318,11 +316,11 @@ function save(filename, stripSvg) {
     const sz5 = chapterDots.size(p5, tokens);
     const burstMoments = [
       { t: 0,           caption: 't=0 entrance' },
-      { t: ADVANCE_STAG + ENTRANCE_DUR / 2, caption: `t=${(ADVANCE_STAG+ENTRANCE_DUR/2).toFixed(3)}s expanding` },
+      { t: expandStart + ENTRANCE_DUR / 2, caption: `t=${(expandStart+ENTRANCE_DUR/2).toFixed(3)}s expanding` },
       { t: sparkStart,  caption: `t=${sparkStart.toFixed(3)}s spark↑` },
       { t: sparkMid,    caption: `t=${sparkMid.toFixed(3)}s mid-spark` },
       { t: sparkEnd,    caption: `t=${sparkEnd.toFixed(3)}s spark↓` },
-      { t: 1.5,         caption: 't=1.5s hold' },
+      { t: 2.0,         caption: 't=2.0s hold' },
       { t: exitMid,     caption: `t=${exitMid.toFixed(3)}s exit` },
     ].map(({ t, caption }) => ({
       svg:     chapterDots.frame(t, CLIP_D, p5, tokens),
@@ -331,7 +329,7 @@ function save(filename, stripSvg) {
     }));
 
     const stripSvg = makeStrip(
-      `chapter-dots v1 — ${id} | advance 2→3 stagger + final-dot burst`,
+      `chapter-dots v2 — ${id} | advance after card settles + 8px spark outside card`,
       [
         { label: 'advance 3/5', frames: advanceMoments },
         { label: 'final 5/5',   frames: burstMoments },

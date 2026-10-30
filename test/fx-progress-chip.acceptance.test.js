@@ -328,6 +328,81 @@ test('M06 E04: particle circles move outward from centre over burst window (not 
     `particles must move outward from centre (cx=${cx}); got cx values: [${cxValues.join(', ')}]`);
 });
 
+// ── Section E: v4 burst geometry (RED on v3) ─────────────────────────────────
+// Spec (v4 upgrade): particles launch from the chip OUTER EDGE, not the centre;
+// travel 40–60px outside the outline; canvas includes BURST_MARGIN so nothing clips.
+
+test('M06 E05 v4: size() canvas includes burst margin — width > W+50 for all styles', () => {
+  // v4 adds BURST_MARGIN on all 4 sides so particles travel outside the chip outline.
+  // size().w must be > W+50 = 330px (v3 produces only 280 for blue — fails).
+  for (const [name, tokens] of [['blue', blueTokens], ['pink', pinkTokens], ['neo', neoTokens]]) {
+    const sz = progressChip.size({ current: 2, total: 5 }, tokens);
+    assert.ok(
+      sz.w > W + 50,
+      `${name}: canvas width (${sz.w}) must be > W+50=${W + 50} to contain burst margin; ` +
+      `v4 adds BURST_MARGIN=60 on each side — v3 produces only ${W} here`,
+    );
+  }
+});
+
+test('M06 E06 v4: at burst start, at least one particle centre is outside the chip face', () => {
+  // v4: particles launch from the chip outer edge (not from the centre).
+  // At t = pStart + 1f, all circles should be at or beyond the chip edge.
+  // v3: particles start at (cx=140, cy=44) = chip centre — distance = 0 → always inside.
+  const params = { current: 5, total: 5, label: 'Step' };
+  const tStart = ENTRANCE_DUR + 1 / FPS;
+  const svg = progressChip.frame(tStart, CLIP_D, params, blueTokens);
+  const circles = [...svg.matchAll(/<circle\b[^>]*cx="([0-9.-]+)"[^>]*cy="([0-9.-]+)"[^>]*\/>/g)];
+  assert.ok(circles.length >= 5, `must have >= 5 circles at burst start; got ${circles.length}`);
+  // Chip centre in SVG space: BM = (sz.w - W) / 2 (recover burst margin from canvas width).
+  const sz = progressChip.size(params, blueTokens);
+  const BM    = (sz.w - W) / 2;
+  const chipCX = BM + W / 2;   // chip centre x in SVG
+  const chipCY = BM + H / 2;   // chip centre y in SVG
+  const chipRMin = H / 2;      // 44px — smallest chip semi-axis (height radius)
+  const anyOutside = circles.some((m) => {
+    const dx = parseFloat(m[1]) - chipCX;
+    const dy = parseFloat(m[2]) - chipCY;
+    return Math.sqrt(dx * dx + dy * dy) > chipRMin;
+  });
+  assert.ok(
+    anyOutside,
+    `at burst start (t=${tStart.toFixed(3)}), at least one particle must be at or beyond ` +
+    `the chip edge (dist from centre > ${chipRMin}px); ` +
+    `v3 places all at chip centre (dist=0)`,
+  );
+});
+
+test('M06 E07 v4: at burst peak, at least one particle >= 40px outside chip rect', () => {
+  // v4: particles travel 40–60px outside the chip outline.
+  // At near-peak (t = pStart + PARTICLE_DUR*0.9), some circle must be >= 40px
+  // beyond the chip bounding rect [BM, BM+W] × [BM, BM+H].
+  // v3: max travel = 28px from chip CENTRE; chip semi-height = 44px;
+  //     particles never even reach the chip edge → never 40px outside.
+  const params = { current: 5, total: 5, label: 'Step' };
+  const tPeak = ENTRANCE_DUR + PARTICLE_DUR * 0.9;
+  const svg = progressChip.frame(tPeak, CLIP_D, params, blueTokens);
+  const sz = progressChip.size(params, blueTokens);
+  const BM = (sz.w - W) / 2;
+  const chipLeft = BM, chipRight = BM + W, chipTop = BM, chipBottom = BM + H;
+  const circles = [...svg.matchAll(/<circle\b[^>]*cx="([0-9.-]+)"[^>]*cy="([0-9.-]+)"[^>]*\/>/g)];
+  assert.ok(circles.length >= 1, `need >= 1 circle at burst peak; got ${circles.length}`);
+  const anyFarOutside = circles.some((m) => {
+    const px = parseFloat(m[1]), py = parseFloat(m[2]);
+    const outsideRight  = px - chipRight;
+    const outsideTop    = chipTop - py;
+    const outsideBottom = py - chipBottom;
+    const outsideLeft   = chipLeft - px;
+    return Math.max(outsideLeft, outsideRight, outsideTop, outsideBottom) >= 40;
+  });
+  assert.ok(
+    anyFarOutside,
+    `at burst peak (t=${tPeak.toFixed(3)}), at least one particle must be >= 40px ` +
+    `outside chip rect; v3 max travel = 28px from centre (chip semi-height = 44px) — ` +
+    `never reaches the edge, let alone 40px outside`,
+  );
+});
+
 // ── Section F: exit animation — top-left slide (RED) ─────────────────────────
 // Spec: "Exit: chip slides to top-left corner and vanishes (scale 0.8→0,
 //        translateX -60px, 8f easeIn)."
@@ -350,12 +425,15 @@ test('M06 F02: chip x-position shifts left during exit (spec: translateX -60px)'
   const tExitMid = CLIP_D - EXIT_DUR / 2;
   const svg = progressChip.frame(tExitMid, CLIP_D, params, blueTokens);
   const tx = extractFirstTranslateX(svg);
-  // During the hold phase the first translate is at cx=140 (or near it).
-  // During exit, translateX decreases (moves left).
-  // At mid-exit with easeIn(0.5)=0.125: offset = -60*0.125 = -7.5 → tx ≈ 132.5
-  assert.ok(tx < CX - 2,
-    `exit: chip must shift left (translateX ${tx.toFixed(1)} must be < cx-2=${CX - 2}); ` +
-    `current code keeps translate fixed at cx=${CX} during exit`);
+  // v4: rest translate = BURST_MARGIN + cx = 200. During exit, translateX decreases
+  // by up to -60px (EXIT_DX). At mid-exit (exitEase ≈ 0.25): tx ≈ 200 - 15 = 185.
+  // Check: tx < (BURST_MARGIN + CX) - 2 = 198 (clearly moving left from rest).
+  // BURST_MARGIN is defined just below in this file (G03/G04 section); constant is
+  // accessible at test-callback execution time.
+  const restX = 60 + CX;   // 200 — v4 rest position (BURST_MARGIN + CX)
+  assert.ok(tx < restX - 2,
+    `exit: chip must shift left (translateX ${tx.toFixed(1)} must be < restX-2=${restX - 2}); ` +
+    `v4 rest position is ${restX} (BURST_MARGIN+CX); chip must move left from there`);
 });
 
 test('M06 F03: spans() last span end reaches within 0.1s of clip duration', () => {
@@ -394,17 +472,26 @@ test('M06 G02: text font-size >= TYPE_SCALE.minimum (28 px) for all 3 styles', (
   }
 });
 
-test('M06 G03: chip base dimensions are 280×88 (spec: Pill 280×88, rx=44)', () => {
-  // size() for blue/pink returns base dimensions (no neo pad).
+// BURST_MARGIN = 60 added in v4 so particles can travel outside chip without clipping.
+const BURST_MARGIN = 60;
+
+test('M06 G03: v4 chip canvas is W+2×BURST_MARGIN × H+2×BURST_MARGIN for blue/pink (burst margin included)', () => {
+  // v4: size() adds BURST_MARGIN=60 on all 4 sides.
+  // blue/pink: no panelPad → w = 280+120=400, h = 88+120=208.
   const szBlue = progressChip.size({ current: 2, total: 5 }, blueTokens);
-  assert.strictEqual(szBlue.w, W, `blue width must be ${W}; got ${szBlue.w}`);
-  assert.strictEqual(szBlue.h, H, `blue height must be ${H}; got ${szBlue.h}`);
+  assert.strictEqual(szBlue.w, W + 2 * BURST_MARGIN,
+    `blue width must be ${W + 2 * BURST_MARGIN}; got ${szBlue.w}`);
+  assert.strictEqual(szBlue.h, H + 2 * BURST_MARGIN,
+    `blue height must be ${H + 2 * BURST_MARGIN}; got ${szBlue.h}`);
 });
 
-test('M06 G04: neo size adds 18px panelPad (hard-offset shadow room)', () => {
+test('M06 G04: v4 neo size adds 18px panelPad on top of burst margin', () => {
+  // v4 neo: w = 280+120+18=418, h = 88+120+18=226.
   const szNeo = progressChip.size({ current: 2, total: 5 }, neoTokens);
-  assert.strictEqual(szNeo.w, W + 18, `neo width must be ${W + 18}; got ${szNeo.w}`);
-  assert.strictEqual(szNeo.h, H + 18, `neo height must be ${H + 18}; got ${szNeo.h}`);
+  assert.strictEqual(szNeo.w, W + 2 * BURST_MARGIN + 18,
+    `neo width must be ${W + 2 * BURST_MARGIN + 18}; got ${szNeo.w}`);
+  assert.strictEqual(szNeo.h, H + 2 * BURST_MARGIN + 18,
+    `neo height must be ${H + 2 * BURST_MARGIN + 18}; got ${szNeo.h}`);
 });
 
 test('M06 G05: chip fits within FACE_ZONES.card height on 1080×1920 canvas', () => {

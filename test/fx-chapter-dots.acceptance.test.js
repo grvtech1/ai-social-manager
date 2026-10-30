@@ -136,13 +136,18 @@ test('M10 move exports validate, size, frame, spans as functions', () => {
 
 // ── Section 2: size() ─────────────────────────────────────────────────────────
 
-test('M10 size({total:5}) returns {w:200, h:48} (spec: 200×48 for 5 dots)', () => {
+// SPARK_MARGIN added in v2 so spark particles can exit card boundary without clipping.
+const SPARK_MARGIN = 40;
+
+test('M10 size({total:5}) returns {w:280, h:128} for blue (v2: SPARK_MARGIN=40 on all 4 sides)', () => {
+  // v2: size() adds SPARK_MARGIN=40 on each side.
+  // w = 200 + 2×40 = 280, h = 48 + 2×40 = 128.
   assert.ok(move, 'chapter-dots.js must export { move }');
   const sz = move.size({ ...move.defaults, current: 1, total: 5 }, blueTokens);
-  assert.strictEqual(sz.w, CANVAS_W_5,
-    `size.w for 5 dots must be ${CANVAS_W_5}; got ${sz.w}`);
-  assert.strictEqual(sz.h, CANVAS_H,
-    `size.h must be ${CANVAS_H}; got ${sz.h}`);
+  assert.strictEqual(sz.w, CANVAS_W_5 + 2 * SPARK_MARGIN,
+    `size.w for 5 dots must be ${CANVAS_W_5 + 2 * SPARK_MARGIN} (incl. spark margin); got ${sz.w}`);
+  assert.strictEqual(sz.h, CANVAS_H + 2 * SPARK_MARGIN,
+    `size.h must be ${CANVAS_H + 2 * SPARK_MARGIN} (incl. spark margin); got ${sz.h}`);
 });
 
 test('M10 size({total:3}) returns smaller width than size({total:5}) (scales with N)', () => {
@@ -277,12 +282,11 @@ test('M10 active dot reaches full pill width by t = ENTRANCE_DUR + 0.01 (8f Pop 
     `active dot must have width near ${PILL_W}px at t=${t.toFixed(3)}; found widths: [${allWidths(f).join(', ')}]`);
 });
 
-test('M10 advance: at t = ADVANCE_STAGGER + ENTRANCE_DUR + 0.01 with current=2, pill present at full width', () => {
-  // Spec: "new dot expands (8f Pop, starting 2f after previous starts shrinking)"
-  // With current=2: dot 1 starts shrinking at t=0, dot 2 starts expanding at t=2/30.
-  // At t = 2/30 + ENTRANCE_DUR, dot 2 must be fully expanded.
+test('M10 advance: at t = ENTRANCE_DUR + ADVANCE_STAGGER + ENTRANCE_DUR + 0.01 with current=2, pill present at full width', () => {
+  // v2: advance starts after card settles (ENTRANCE_DUR). New dot starts expanding at
+  // t = ENTRANCE_DUR + ADVANCE_STAGGER, fully expanded at t = ENTRANCE_DUR + ADVANCE_STAGGER + ENTRANCE_DUR.
   assert.ok(move, 'chapter-dots.js must export { move }');
-  const t = ADVANCE_STAGGER + ENTRANCE_DUR + 0.01;
+  const t = ENTRANCE_DUR + ADVANCE_STAGGER + ENTRANCE_DUR + 0.01;
   const f = move.frame(t, 2.0, { current: 2, total: 5 }, blueTokens);
   assert.ok(hasPillShape(f),
     `with current=2 at t=${t.toFixed(3)} (after advance complete), pill-shaped dot must be present`);
@@ -312,14 +316,15 @@ test('M10 advance: previous dot (dot 1) shrinks during advance — width decreas
   assert.ok(wStart.some(w => w >= PILL_W - 0.5),
     `previous dot at t=0 must have width near ${PILL_W}px; got [${wStart.join(', ')}]`);
 
-  // t = ENTRANCE_DUR / 2 (mid-advance): previous dot must have shrunk below PILL_W.
-  const fMid = move.frame(ENTRANCE_DUR / 2, 2.0, { current: 2, total: 5 }, blueTokens);
+  // t = ENTRANCE_DUR + SETTLE_DUR/2 (mid-advance, v2): previous dot must have shrunk below PILL_W.
+  // v2: prev shrink starts at ENTRANCE_DUR, so ENTRANCE_DUR + SETTLE_DUR/2 is mid-settle.
+  const fMid = move.frame(ENTRANCE_DUR + SETTLE_DUR / 2, 2.0, { current: 2, total: 5 }, blueTokens);
   const wMid = prevDotWidths(fMid);
   assert.ok(wMid.some(w => w < PILL_W),
-    `previous dot at t=ENTRANCE_DUR/2 must be narrower than PILL_W=${PILL_W}; got [${wMid.join(', ')}]`);
+    `previous dot at t=ENTRANCE_DUR+SETTLE_DUR/2 must be narrower than PILL_W=${PILL_W}; got [${wMid.join(', ')}]`);
 
-  // t = SETTLE_DUR + 0.01 (settle complete): previous dot must be near DOT_DIAMETER.
-  const fEnd = move.frame(ENTRANCE_DUR + 0.01, 2.0, { current: 2, total: 5 }, blueTokens);
+  // t = ENTRANCE_DUR + SETTLE_DUR + 0.01 (settle complete): previous dot must be near DOT_DIAMETER.
+  const fEnd = move.frame(ENTRANCE_DUR + ENTRANCE_DUR + 0.01, 2.0, { current: 2, total: 5 }, blueTokens);
   const wEnd = prevDotWidths(fEnd);
   // Previous dot is fully settled — it renders as a <circle> (not a rect with fill-opacity).
   // Accept: no fill-opacity=0.4 rect in that range, or rect width ≈ DOT_DIAMETER.
@@ -350,12 +355,13 @@ test('M10 advance: 2f stagger — new dot starts expanding after old starts shri
   assert.ok(wBefore.some(w => w <= DOT_DIAMETER + 1),
     `new dot width at t=0 must be ~DOT_DIAMETER (${DOT_DIAMETER}px) before stagger starts; got [${wBefore.join(', ')}]`);
 
-  // At t = ADVANCE_STAGGER + ENTRANCE_DUR/2 (halfway through new dot expansion):
+  // At t = ENTRANCE_DUR + ADVANCE_STAGGER + ENTRANCE_DUR/2 (halfway through new dot expansion):
   // new dot must be clearly wider than DOT_DIAMETER (expanding).
-  const fAfter = move.frame(ADVANCE_STAGGER + ENTRANCE_DUR / 2, 2.0, { current: 2, total: 5 }, blueTokens);
+  // v2: new dot starts at ENTRANCE_DUR + ADVANCE_STAGGER, so ENTRANCE_DUR/2 into that is mid-expansion.
+  const fAfter = move.frame(ENTRANCE_DUR + ADVANCE_STAGGER + ENTRANCE_DUR / 2, 2.0, { current: 2, total: 5 }, blueTokens);
   const wAfter = activeDotWidths(fAfter, ACCENT);
   assert.ok(wAfter.some(w => w > DOT_DIAMETER + 2),
-    `new dot at t=STAGGER+ENTRANCE/2 must be expanding (width > DOT_DIAMETER=${DOT_DIAMETER}); got [${wAfter.join(', ')}]`);
+    `new dot at t=ENTRANCE+STAGGER+ENTRANCE/2 must be expanding (width > DOT_DIAMETER=${DOT_DIAMETER}); got [${wAfter.join(', ')}]`);
 });
 
 // ── Section 7: Completion firework (spec: 4 particles, 4px circles, 30px out) ─
@@ -377,16 +383,18 @@ test('M10 firework: 4 small particle circles present when current=total at t = E
     ` total circles=${totalCircles}, small-r circles=${smallR.length}`);
 });
 
-test('M10 firework: 4 particles present with current=total=5 at t = ADVANCE_STAGGER + ENTRANCE_DUR + SPARK_DELAY + 0.01', () => {
-  // With current=5 (advance from dot 4→5): dot 5 fully expanded at t = ADVANCE_STAGGER + ENTRANCE_DUR.
+test('M10 firework: 4 particles present with current=total=5 at t = ENTRANCE_DUR + ADVANCE_STAGGER + ENTRANCE_DUR + SPARK_DELAY + 0.01', () => {
+  // v2: dot 5 starts expanding at t = ENTRANCE_DUR + ADVANCE_STAGGER,
+  // fully expanded at t = ENTRANCE_DUR + ADVANCE_STAGGER + ENTRANCE_DUR.
+  // Spark fires at ENTRANCE_DUR + ADVANCE_STAGGER + ENTRANCE_DUR + SPARK_DELAY.
   assert.ok(move, 'chapter-dots.js must export { move }');
-  const sparkT = ADVANCE_STAGGER + ENTRANCE_DUR + SPARK_DELAY + 0.01;
+  const sparkT = ENTRANCE_DUR + ADVANCE_STAGGER + ENTRANCE_DUR + SPARK_DELAY + 0.01;
   const f = move.frame(sparkT, 3.0, { current: 5, total: 5 }, blueTokens);
   const totalCircles = circleCount(f);
-  const smallR = allRadii(f).filter(r => r >= 1 && r <= 4);
-  assert.ok(totalCircles >= 9 || smallR.length >= 4,
+  const sparkR = allRadii(f).filter(r => r >= 4 && r <= 6); // v2: r=4 (8px diam)
+  assert.ok(totalCircles >= 9 || sparkR.length >= 4,
     `firework with current=total=5 must produce >= 4 particles at t=${sparkT.toFixed(3)};` +
-    ` total circles=${totalCircles}, small-r circles=${smallR.length}`);
+    ` total circles=${totalCircles}, spark-r circles=${sparkR.length}`);
 });
 
 test('M10 no firework when current < total', () => {
@@ -516,29 +524,30 @@ test('M10 chapter-dots.js all imports are relative (purity: no absolute imports 
 
 // ── Section 11: FACE_ZONES compliance (quality bar: never cover face zone) ───
 
-test('M10 canvas placed at y=24 stays within caption zone (y=0–160)', () => {
+test('M10 card content placed at y=24 stays within caption zone (y=0–160)', () => {
   // Spec: "Position: y=24 (top edge), x-centered at 540"
-  // Spec canvas height = 48px → element spans y=24 to y=72 — well within caption zone [0, 160].
+  // Card CONTENT is CANVAS_H=48px → ends at y=72 (well within caption zone [0, 160]).
+  // The SVG canvas is taller (includes SPARK_MARGIN) but the card content area is 48px.
+  // The zone check is against the card content size, not the full SVG.
   assert.ok(move, 'chapter-dots.js must export { move }');
-  const { h } = move.size({ current: 1, total: 5 }, blueTokens);
-  const elementBottom = 24 + h;
+  const contentBottom = 24 + CANVAS_H;   // 24 + 48 = 72
   assert.ok(
-    elementBottom <= FACE_ZONES.caption.y + (FACE_ZONES.card.y - FACE_ZONES.caption.y),
-    `chapter-dots at y=24 ends at y=${elementBottom}; must be <= ${FACE_ZONES.card.y} (caption zone end)`,
+    contentBottom <= FACE_ZONES.caption.y + (FACE_ZONES.card.y - FACE_ZONES.caption.y),
+    `chapter-dots card content at y=24 ends at y=${contentBottom}; must be <= ${FACE_ZONES.card.y} (caption zone end)`,
   );
 });
 
 // ── Section 12: Content hugging (quality bar: inner empty area < 45%) ────────
 
-test('M10 dot row fills > 55% of canvas width for N=5 (content hugging)', () => {
+test('M10 dot row fills > 55% of card content width for N=5 (content hugging)', () => {
   // Dot row for 5 dots: 5×16 + 4×12 = 128px.
-  // Canvas 200px → fill ratio = 128/200 = 64% > 55% → empty horizontal area = 36% < 45%.
+  // Card content canvas = 200px → fill ratio = 128/200 = 64% > 55%.
+  // (SPARK_MARGIN is particle overflow space, not content area — compare against inner width.)
   assert.ok(move, 'chapter-dots.js must export { move }');
-  const { w } = move.size({ current: 1, total: 5 }, blueTokens);
   const rowW = dotRowWidth(5);
-  const fillRatio = rowW / w;
+  const fillRatio = rowW / CANVAS_W_5;   // 128/200 = 0.64 — SPARK_MARGIN not part of content
   assert.ok(fillRatio > 0.55,
-    `dot row (${rowW}px) must fill > 55% of canvas width (${w}px); ratio=${fillRatio.toFixed(2)}`);
+    `dot row (${rowW}px) must fill > 55% of card content width (${CANVAS_W_5}px); ratio=${fillRatio.toFixed(2)}`);
 });
 
 // ── Section 13: Determinism (quality bar: same params → byte-identical frames) ─
@@ -558,6 +567,84 @@ test('M10 frame() with firework is deterministic', () => {
   const f2 = move.frame(sparkT, 3.0, { current: 1, total: 1 }, blueTokens);
   assert.strictEqual(f1, f2,
     'frame() including firework particles must be deterministic (no Math.random)');
+});
+
+// ── Section 16: v2 advance timing + spark size (RED on v1) ───────────────────
+// Coordinator finding: advance starts at t=1f–4f while card is still fading in;
+// spark particles are tiny (4px diameter, barely visible).
+// v2 fix: advance waits until card entrance settles (DURATIONS.short); spark r=4.
+
+const SPARK_MARGIN_EXPECTED = 40; // pixels added on all 4 sides for spark overflow
+
+test('M10 v2 advance: prev dot still at PILL_W at t = ENTRANCE_DUR/2 (before card settles) [RED on v1]', () => {
+  // v2: prev dot shrink starts at t = ENTRANCE_DUR, so at t = ENTRANCE_DUR/2
+  // (mid-entrance) the advance has not yet started — prev dot must still be full PILL_W.
+  // v1: advance starts at t=0; at ENTRANCE_DUR/2, prev dot has already shrunk below PILL_W.
+  assert.ok(move, 'chapter-dots.js must export { move }');
+  function prevDotWidths(svg) {
+    return [...svg.matchAll(/<rect\b([^/]*)\/>/g)]
+      .filter(m => m[1].includes('fill-opacity="0.4"'))
+      .map(m => parseFloat(/\bwidth="([0-9.]+)"/.exec(m[1])?.[1] ?? '0'))
+      .filter(w => w >= DOT_DIAMETER - 1 && w <= PILL_W + 5);
+  }
+  const t = ENTRANCE_DUR / 2;
+  const f = move.frame(t, 2.0, { current: 2, total: 5 }, blueTokens);
+  const ws = prevDotWidths(f);
+  assert.ok(
+    ws.some(w => w >= PILL_W - 0.5),
+    `v2: prev dot must still be at PILL_W=${PILL_W} at t=${t.toFixed(3)} (advance not started yet); ` +
+    `v1 starts advance at t=0 so prev dot has already shrunk at this point — got widths [${ws.join(', ')}]`,
+  );
+});
+
+test('M10 v2 spark: particle radius >= 4 (diameter >= 8px) [RED on v1]', () => {
+  // v2: spark particles must be >= 8px diameter (r >= 4).
+  // v1: r=2 (diameter=4px, barely visible).
+  assert.ok(move, 'chapter-dots.js must export { move }');
+  const sparkT = ENTRANCE_DUR + SPARK_DELAY + 0.01;
+  const f = move.frame(sparkT, 3.0, { current: 1, total: 1 }, blueTokens);
+  const radii = allRadii(f);
+  const sparkR = radii.filter(r => r >= 1 && r <= 10); // rule out dot radius (8px)
+  assert.ok(
+    sparkR.some(r => r >= 4),
+    `v2: spark particles must have r >= 4 (diameter >= 8px); ` +
+    `v1 uses r=2 (4px diameter) — got radii: [${radii.join(', ')}]`,
+  );
+});
+
+test('M10 v2 spark: particle centre cy outside card content bounds at mid-spark [RED on v1]', () => {
+  // v2: spark canvas has SPARK_MARGIN on all sides so particles can travel outside
+  // the card. At mid-spark (sparkK ≈ 0.5), at least one particle cy in SVG space
+  // must be < SPARK_MARGIN (i.e., above the card content area top).
+  // v1: max travel = 30px from centre (card centre y=24); cy min ≈ 24-21 = 3.
+  //     With no margin (SVG origin = card top = 0), cy=3 is >= 0 = SM. Never truly "outside" SVG.
+  assert.ok(move, 'chapter-dots.js must export { move }');
+  const sparkMid = ENTRANCE_DUR + SPARK_DELAY + SPARK_FADE / 2;
+  const f = move.frame(sparkMid, 3.0, { current: 1, total: 1 }, blueTokens);
+  const sz = move.size({ current: 1, total: 1 }, blueTokens);
+  // SPARK_MARGIN = (sz.h - CANVAS_H) / 2 in v2; in v1 sz.h = CANVAS_H so SM = 0.
+  const SM = (sz.h - CANVAS_H) / 2;
+  const circles = [...f.matchAll(/<circle\b[^>]*cx="([0-9.-]+)"[^>]*cy="([0-9.-]+)"[^>]*\/>/g)];
+  // In v2, the SVG spark circles outside the clip have cy values < SM (above card top).
+  const anyAboveCard = circles.some(m => parseFloat(m[2]) < SM);
+  assert.ok(
+    anyAboveCard,
+    `v2: at mid-spark (t=${sparkMid.toFixed(3)}), some particle cy must be < SM=${SM} ` +
+    `(above card top in SVG); v1 has no margin (SM=0, all circles inside card) — ` +
+    `circles: [${circles.map(m => m[2]).join(', ')}]`,
+  );
+});
+
+test('M10 v2 canvas: size().h > CANVAS_H (spark margin added) [RED on v1]', () => {
+  // v2: size().h = CANVAS_H + 2*SPARK_MARGIN > CANVAS_H (48px).
+  // v1: size().h = CANVAS_H = 48 exactly.
+  assert.ok(move, 'chapter-dots.js must export { move }');
+  const sz = move.size({ current: 1, total: 5 }, blueTokens);
+  assert.ok(
+    sz.h > CANVAS_H,
+    `v2: size().h (${sz.h}) must be > CANVAS_H (${CANVAS_H}); ` +
+    `v1 returns exactly CANVAS_H — spark margin not yet added`,
+  );
 });
 
 // ── Section 14: Neo card style (quality bar: works in all 3 styles) ──────────
@@ -623,7 +710,7 @@ test('M10 real path: approved chapter-dots timeline → renderMoveOverlays → o
   const movesJson = JSON.stringify([{
     uid:         'cd-rp-1',
     move:        'chapter-dots',
-    moveVersion: 1,
+    moveVersion: move.version,
     params:      { current: 2, total: 5 },
     place:       { zone: 'top', layer: 'above' },
     start:       0.5,

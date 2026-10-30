@@ -1,4 +1,4 @@
-// Move: progress-chip v3 — "2/5" step counter with fill bar, slot-machine digits,
+// Move: progress-chip v4 — "2/5" step counter with fill bar, slot-machine digits,
 // gold flash + particle burst on final step, and top-left scale exit.
 //
 // v3 upgrades (fx/progress-chip → release/motion-b1 batch-1):
@@ -7,6 +7,10 @@
 //   D: gold flash #F59E0B for 8f when current === total
 //   E: 5-particle SVG <circle> burst for 12f on final step
 //   F: exit — scale 0.8→0 + translateX −60px over 8f easeIn (not just fade)
+//
+// v4 burst fix (release/motion-b1 batch-1 coordinator review):
+//   E: particles now launch from chip OUTER EDGE (not centre), travel 40–60px outside
+//      outline, r=4 (8px diameter); BURST_MARGIN=60 added to canvas so nothing clips
 //
 // Browser + Node safe: no Date / Math.random / fetch / @keyframes / animation: / foreignObject.
 // Pure: same (t, d, params, style) always produces the same SVG string.
@@ -37,14 +41,27 @@ const BAR_MAX_W = W - BAR_PAD * 2;      // 256 px
 // ── Color constants ────────────────────────────────────────────────────────────
 const GOLD_COLOUR = '#F59E0B';
 
-// ── Particle angles: 5 evenly-spaced radii (computed once at module load) ──────
-const _P_ANGLES = Object.freeze([0, 1, 2, 3, 4].map((i) => (2 * Math.PI * i) / 5));
+// ── Burst margin: padding on all 4 sides so particles exiting the chip are not clipped ──
+const BURST_MARGIN = 60;      // 60 px each side — accommodates 50 px travel beyond chip edge
+
+// ── Particle angles: 5-angle fan from straight-up to straight-down through right side ──
+// Angles: -π/2 (top) → -π/4 (upper-right) → 0 (right) → π/4 (lower-right) → π/2 (bottom).
+// All angles point outward from chip centre; none overlap the label text zone.
+const _P_ANGLES = Object.freeze([-Math.PI / 2, -Math.PI / 4, 0, Math.PI / 4, Math.PI / 2]);
+
+// ── Pill edge distance: distance from chip centre to pill boundary at a given angle ──
+// Uses the ellipse intersection formula for a pill with semi-axes a=W/2, b=H/2.
+function pillEdgeDist(angle) {
+  const a = W / 2, b = H / 2;
+  const cosA = Math.cos(angle), sinA = Math.sin(angle);
+  return (a * b) / Math.sqrt((b * cosA) ** 2 + (a * sinA) ** 2);
+}
 
 // ── Exported move ──────────────────────────────────────────────────────────────
 
 export const move = {
   id: 'progress-chip',
-  version: 3,
+  version: 4,
   defaults: Object.freeze({ current: 1, total: 1, label: '' }),
   paramsSchema: Object.freeze({
     current: { type: 'number', label: 'Current step', default: 1, min: 1 },
@@ -60,10 +77,13 @@ export const move = {
     return { ok: true };
   },
 
-  /** Width × height in canvas pixels.  Neo adds 18 px panelPad on both axes. */
+  /** Width × height in canvas pixels.
+   *  Includes BURST_MARGIN on all 4 sides so particles travelling 40–60px outside
+   *  the chip outline are never clipped.  Neo adds panelPad (18px) on top of that.
+   */
   size(_params, tokens = null) {
     const pad = panelPad(tokens);
-    return { w: W + pad, h: H + pad };
+    return { w: W + 2 * BURST_MARGIN + pad, h: H + 2 * BURST_MARGIN + pad };
   },
 
   /**
@@ -94,15 +114,19 @@ export const move = {
     const exitEase  = exitK * exitK;                // quadratic easeIn → scale < 0.7 at mid-exit
     const isInExit  = t >= exitStart;
 
+    // Chip centre in SVG space is offset by BURST_MARGIN on both axes.
+    const chipCentreX = BURST_MARGIN + cx;   // 200 at rest
+    const chipCentreY = BURST_MARGIN + cy;   // 104 at rest
+
     let finalScale, finalOpacity, chipTX;
     if (isInExit) {
-      finalScale   = n2(0.8 * (1 - exitEase));     // 0.8 → 0
-      finalOpacity = n2(1 - exitEase);              // 1 → 0
-      chipTX       = n2(cx + EXIT_DX * exitEase);  // cx → cx−60
+      finalScale   = n2(0.8 * (1 - exitEase));                   // 0.8 → 0
+      finalOpacity = n2(1 - exitEase);                            // 1 → 0
+      chipTX       = n2(chipCentreX + EXIT_DX * exitEase);       // 200 → 140
     } else {
       finalScale   = n2(scEntrance);
       finalOpacity = n2(entOpacity);
-      chipTX       = n2(cx);
+      chipTX       = n2(chipCentreX);
     }
 
     // ── Bar fill: easeOut cubic — stays within [0, fraction×BAR_MAX_W] ───────
@@ -124,8 +148,8 @@ export const move = {
 
     // ── Panel helpers ──────────────────────────────────────────────────────────
     const pad       = panelPad(style);
-    const svgW      = W + pad;
-    const svgH      = H + pad;
+    const svgW      = W + 2 * BURST_MARGIN + pad;
+    const svgH      = H + 2 * BURST_MARGIN + pad;
     const filterDef = panelFilterDef(style, 'pc-sh', style?.accentShadow ?? DEPTH.accent.shadow);
     const { beforeClip, background } = panelElements(
       style, { x: 0, y: 0, w: W, h: H, r, seed: current, filterId: 'pc-sh' },
@@ -180,22 +204,28 @@ export const move = {
       textSvg = `<text x="${cx}" y="${numY}" font-family="Inter" font-weight="800" font-size="${numSize}" fill="${textFill}" text-anchor="middle">${numTxt}</text>`;
     }
 
-    // ── Particles: 5 SVG <circle> elements moving outward for 12f ────────────
+    // ── Particles: 5 SVG <circle> elements launching from chip edge for 12f ──
+    // Each particle starts at the pill's outer boundary (pillEdgeDist) and travels
+    // 50px further outward using easeOut, fading from opacity=1 to 0.
+    // Positions are in chip-local coordinates; the outer transform maps them to SVG space.
+    // All 5 angle points produce circles within the BURST_MARGIN canvas boundary.
     let particlesSvg = '';
     if (inBurst) {
       for (let i = 0; i < 5; i++) {
         const angle  = _P_ANGLES[i];
-        const dist   = burstK * 28;                        // moves outward up to 28 px
-        const px     = n2(cx + dist * Math.cos(angle));
+        const edgeR  = pillEdgeDist(angle);                         // chip boundary at this angle
+        const dist   = edgeR + 50 * easeOut(burstK);               // launch from edge + 50px
+        const px     = n2(cx + dist * Math.cos(angle));            // chip-local coords
         const py     = n2(cy + dist * Math.sin(angle));
-        const pr     = n2(Math.max(0.5, 4 * (1 - burstK)));  // radius shrinks to 0
-        const popOp  = n2(1 - burstK);                    // opacity fades to 0
-        particlesSvg += `<circle cx="${px}" cy="${py}" r="${pr}" fill="${accent}" opacity="${popOp}"/>`;
+        const popOp  = n2(1 - burstK);                             // opacity fades to 0
+        particlesSvg += `<circle cx="${px}" cy="${py}" r="4" fill="${accent}" opacity="${popOp}"/>`;
       }
     }
 
-    // ── Outer group: centred scale + horizontal exit shift ───────────────────
-    const ty = n2(cy);
+    // ── Outer group: centred on (chipCentreX, chipCentreY) in SVG space ─────
+    // Chip-local origin (0,0) maps to SVG (BURST_MARGIN, BURST_MARGIN), so the
+    // chip is centred within the canvas and particles have room to travel outside.
+    const ty = n2(chipCentreY);
     return `<svg xmlns="http://www.w3.org/2000/svg" width="${svgW}" height="${svgH}">`
       + `<defs>${clipDef}${filterDef}</defs>`
       + `<g opacity="${finalOpacity}" transform="translate(${chipTX},${ty}) scale(${finalScale}) translate(${n2(-cx)},${n2(-cy)})">`
