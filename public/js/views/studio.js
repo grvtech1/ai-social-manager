@@ -63,8 +63,14 @@ export async function render(el, [selectedId]) {
     const pkg = version?.package;
     // Advisory quality report — fetched after detail so we know pkg exists; never blocks.
     let qualityReport = null;
+    let animatedRigConfigured = false;
     if (pkg) {
-      qualityReport = await api('GET', `/api/content/${selectedId}/script-quality`).catch(() => null);
+      [qualityReport] = await Promise.all([
+        api('GET', `/api/content/${selectedId}/script-quality`).catch(() => null),
+        pkg.presenter?.mode === 'animated'
+          ? api('GET', '/api/presenter/animated/status').then((s) => { animatedRigConfigured = Boolean(s.configured); }).catch(() => {})
+          : Promise.resolve(),
+      ]);
     }
     const atScriptOrRecordStage = pkg && (
       item.state === 'scripted' ||
@@ -111,6 +117,7 @@ ${d.next ? html`<div class="next-step ${tone}"><div><span class="next-label">${l
               <button class="btn" data-act="upload">Add narration / media</button>
               ${pkg && !LOCKED_UI.has(item.state) ? html`<button class="btn" data-act="presenter">Layout &amp; media</button>` : ''}
               ${pkg ? html`<button class="btn" data-act="aiclips" title="Free AI B-roll for some points, made on your Kaggle account">AI clips (free)…</button>` : ''}
+              ${pkg?.presenter?.mode === 'animated' && animatedRigConfigured && !LOCKED_UI.has(item.state) ? html`<button class="btn" data-act="animated-render" title="Muse animated avatar render — lip-synced, rig se banata hai">Animated video banao</button>` : ''}
             </div>
           </div>
           <div class="production-group">
@@ -190,6 +197,11 @@ ${d.next ? html`<div class="next-step ${tone}"><div><span class="next-label">${l
       upload: () => openAssetUpload(item, refresh),
       presenter: () => openPresenter(item, refresh),
       aiclips: () => openAiClips(item, refresh),
+      'animated-render': (b) => act(b, async () => {
+        const result = await api('POST', `/api/content/${item.id}/animated-render`, {});
+        toast(`Animated render queued (job ${result.jobId})`, 'good');
+        await refresh();
+      }, 'Animated render queued'),
       record: () => openRecorder(item, pkg, refresh),
       prompter: () => openTeleprompter(pkg),
       image: () => openImageGen(item, refresh),

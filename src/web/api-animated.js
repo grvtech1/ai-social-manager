@@ -437,6 +437,20 @@ export function registerAnimatedRender(router, ctx) {
   // _rigConfig and _outDir in ctx allow test injection without touching the HTTP layer.
   const { db, getSettings, _rigConfig = null, _outDir = null } = ctx;
 
+  // GET /api/presenter/animated/status
+  // Returns the animated presenter configuration state (read-only paths from local-tools.json).
+  // Used by the Setup UI to show read-only rig / rhubarb path cards without exposing full paths.
+  router.get('/api/presenter/animated/status', (_req, res) => {
+    const tools = localTools();
+    const rigDir = tools.animatedRigDir || null;
+    const rhubarbPath = tools.animatedRhubarbPath || null;
+    ok(res, {
+      configured: Boolean(rigDir),
+      rigDir: rigDir ? path.basename(rigDir) : null,
+      rhubarbPath: rhubarbPath ? path.basename(rhubarbPath) : null,
+    });
+  });
+
   // Laptop-only: phone.js PHONE_BLOCKED keeps phones out; inline check is defence-in-depth.
   router.post('/api/content/:id/animated-render', async (req, res, params) => {
     if (req.viaPhone) throw new AppError('laptop_only', 'Do this on the laptop.', { status: 403 });

@@ -406,7 +406,7 @@ export const settingsSchema = z.object({
   }),
   // Presenter (split screen): your photo or camera clip on top, the clip half below.
   presenter: z.object({
-    defaultMode: z.enum(['none', 'photo', 'camera', 'avatar']),
+    defaultMode: z.enum(['none', 'photo', 'camera', 'avatar', 'animated']),
     photoAssetId: z.string().max(60),
     focusY: z.number().min(0).max(1),
     // Share of the 1920-px height used by the presenter (the clip half gets the rest).

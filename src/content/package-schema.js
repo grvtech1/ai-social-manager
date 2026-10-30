@@ -300,7 +300,7 @@ export function cueWords(text) {
 
 // Presenter in the top half: none (full-screen visuals), your photo (+ your recorded voice),
 // your camera recording, or an AI avatar clip made from your photo (always labelled as AI).
-export const PRESENTER_MODES = ['none', 'photo', 'camera', 'avatar'];
+export const PRESENTER_MODES = ['none', 'photo', 'camera', 'avatar', 'animated'];
 // Colour profiles for a camera clip in the studio; "clear" measures and removes lens haze.
 export const STUDIO_GRADE_NAMES = ['neutral', 'crisp', 'warm', 'clear'];
 // His camera clip in his own room: the light polish he approved on review 104 (src/media/look.js), the same with his
