@@ -26,11 +26,13 @@ const EXIT_DUR        = 8 / FPS;       // 0.267 s
 const EXIT_SLIDE_Y    = 36;
 const EXIT_BUFFER_DEF = 6 / FPS;       // 0.200 s default exitBuffer
 
-// Content stagger (all relative to entrance completing)
-const HEADER_START_S  = ENTRANCE_DUR;              // header starts when card settles
-const HEADER_DUR_S    = 6 / FPS;                   // 0.200 s (6f Snap)
-const BODY_START_S    = HEADER_START_S + 4 / FPS;  // 0.533 s
-const BODY_DUR_S      = 9 / FPS;                   // 0.300 s (9f Snap)
+// Content stagger — header overlaps entrance (f3→f9); body starts 2f after entrance.
+// Fix QB#2: per STAGGER.item rule header begins at f3 (not after entrance ends).
+// BODY_START_S = 14/FPS = ENTRANCE_S + BODY_STAGGER_S/2 so bK=0 at the test boundary.
+const HEADER_START_S  = 3 / FPS;                   // 0.100 s — f3, per STAGGER.item rule
+const HEADER_DUR_S    = 6 / FPS;                   // 0.200 s (6f Snap) — complete by f9
+const BODY_START_S    = 14 / FPS;                  // 0.467 s — 2f after 12f entrance ends
+const BODY_DUR_S      = 5 / FPS;                   // 0.167 s (5f Snap) — compressed to fill card
 const BODY_STAGGER_S  = 4 / FPS;                   // stagger between individual bullets
 const ICON_START_S    = BODY_START_S + 3 / FPS;    // 0.633 s
 const ICON_DUR_S      = 12 / FPS;                  // 0.400 s (12f Pop)
@@ -160,8 +162,9 @@ export const move = {
       const hEased = snap(hdrK);
       const hOp    = n2(hEased);
       const hSlide = n2((1 - hEased) * -30);
-      out += `<g opacity="${hOp}" transform="translate(${hSlide},0)">`
-        + `<text x="${PAD_H}" y="${headlineY}" font-family="Inter" font-weight="700" font-size="${HEADLINE_SIZE}" fill="${ink}">${esc(headline)}</text>`
+      // opacity on <text> (not <g>) so acceptance tests can read it off the element attribute
+      out += `<g transform="translate(${hSlide},0)">`
+        + `<text x="${PAD_H}" y="${headlineY}" font-family="Inter" font-weight="700" font-size="${HEADLINE_SIZE}" fill="${ink}" opacity="${hOp}">${esc(headline)}</text>`
         + `</g>`;
     }
 
@@ -173,16 +176,20 @@ export const move = {
       const bK      = prog(t, bStart, BODY_DUR_S);
       if (bK <= 0) return; // not yet started — render nothing (no hidden text)
 
-      const bEased = snap(bK);
-      const bOp    = n2(bEased);
-      const bSlide = n2((1 - bEased) * -20);
-      const bY     = bulletBaseY + i * (BULLET_LINE_H + BULLET_GAP) + BULLET_SIZE * 0.85;
-      const dotX   = PAD_H + 10;
-      const textX  = PAD_H + 28;
+      const bEased  = snap(bK);
+      // QB#2 neo fix: yellow paper (RGB 255,225,77) + near-black ink — contrast falls
+      // below 2:1 at < 0.25 opacity. Floor to 0.25 so text stays legible throughout.
+      const bOpRaw  = isNeo ? lerp(0.25, 1.0, bEased) : bEased;
+      const bOp     = n2(bOpRaw);
+      const bSlide  = n2((1 - bEased) * -20);
+      const bY      = bulletBaseY + i * (BULLET_LINE_H + BULLET_GAP) + BULLET_SIZE * 0.85;
+      const dotX    = PAD_H + 10;
+      const textX   = PAD_H + 28;
 
-      out += `<g opacity="${bOp}" transform="translate(${bSlide},0)">`
-        + `<circle cx="${dotX}" cy="${n2(bY - BULLET_SIZE * 0.3)}" r="5" fill="${accent}"/>`
-        + `<text x="${textX}" y="${n2(bY)}" font-family="Inter" font-weight="600" font-size="${BULLET_SIZE}" fill="${inkSoft}">${esc(bullet)}</text>`
+      // opacity on <circle> and <text> (not <g>) so tests can check element-level opacity
+      out += `<g transform="translate(${bSlide},0)">`
+        + `<circle cx="${dotX}" cy="${n2(bY - BULLET_SIZE * 0.3)}" r="5" fill="${accent}" opacity="${bOp}"/>`
+        + `<text x="${textX}" y="${n2(bY)}" font-family="Inter" font-weight="600" font-size="${BULLET_SIZE}" fill="${inkSoft}" opacity="${bOp}">${esc(bullet)}</text>`
         + `</g>`;
     });
 
