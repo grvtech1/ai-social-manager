@@ -1,7 +1,7 @@
-// Move: progress-chip — "2/5" step counter with fill bar, slot-machine digits,
+// Move: progress-chip v3 — "2/5" step counter with fill bar, slot-machine digits,
 // gold flash + particle burst on final step, and top-left scale exit.
 //
-// M06 upgrade (fx/progress-chip branch):
+// v3 upgrades (fx/progress-chip → release/motion-b1 batch-1):
 //   B: bar fill uses easeOut cubic (no overshoot)
 //   C: slot-machine scroll — old number slides up (6f easeIn), new from below (6f settle)
 //   D: gold flash #F59E0B for 8f when current === total
@@ -44,7 +44,7 @@ const _P_ANGLES = Object.freeze([0, 1, 2, 3, 4].map((i) => (2 * Math.PI * i) / 5
 
 export const move = {
   id: 'progress-chip',
-  version: 2,
+  version: 3,
   defaults: Object.freeze({ current: 1, total: 1, label: '' }),
   paramsSchema: Object.freeze({
     current: { type: 'number', label: 'Current step', default: 1, min: 1 },

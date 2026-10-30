@@ -638,8 +638,8 @@ test('step-card — label text fills ≥ 55% of card inner width', () => {
 
 // ── C1: version checks (updated for batch-1 bumps) ───────────────────────────
 
-test('C1: progress-chip.version is 2', () => {
-  assert.strictEqual(progressChip.version, 2);
+test('C1: progress-chip.version is 3', () => {
+  assert.strictEqual(progressChip.version, 3);
 });
 
 test('C1: count-up.version is 3', () => {
@@ -841,7 +841,7 @@ test('RC1(c): registry.getLatest returns the highest registered version for all 
   // count-up and progress-chip are version 3 after batch-1; others remain version 2.
   const expectedVersions = {
     'count-up':      3,
-    'progress-chip': 2,  // will become 3 after fx/progress-chip merge
+    'progress-chip': 3,
     'checklist':     2,
     'step-card':     2,
     'workflow-card':  2,
