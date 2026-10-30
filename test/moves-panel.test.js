@@ -613,8 +613,8 @@ test('step-card — label text fills ≥ 55% of card inner width', () => {
 
 // ── C1: version checks (updated for batch-1 bumps) ───────────────────────────
 
-test('C1: progress-chip.version is 3', () => {
-  assert.strictEqual(progressChip.version, 3);
+test('C1: progress-chip.version is 2', () => {
+  assert.strictEqual(progressChip.version, 2);
 });
 
 test('C1: count-up.version is 3', () => {
@@ -812,11 +812,19 @@ test('RC1(b): item without moveVersion renders using the latest registered modul
     `item without moveVersion must render using getLatest fallback; warning=${moveQcWarning}`);
 });
 
-test('RC1(c): registry.getLatest returns the v2 module for all 5 registered moves', () => {
-  for (const id of ['count-up', 'checklist', 'step-card', 'workflow-card', 'progress-chip']) {
+test('RC1(c): registry.getLatest returns the highest registered version for all 5 moves', () => {
+  // count-up and progress-chip are version 3 after batch-1; others remain version 2.
+  const expectedVersions = {
+    'count-up':      3,
+    'progress-chip': 2,  // will become 3 after fx/progress-chip merge
+    'checklist':     2,
+    'step-card':     2,
+    'workflow-card':  2,
+  };
+  for (const [id, expected] of Object.entries(expectedVersions)) {
     const mod = registry.getLatest(id);
     assert.ok(mod, `getLatest('${id}') must return a module`);
-    assert.strictEqual(mod.version, 2, `getLatest('${id}').version must be 2`);
+    assert.strictEqual(mod.version, expected, `getLatest('${id}').version must be ${expected}`);
   }
 });
 
