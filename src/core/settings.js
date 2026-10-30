@@ -62,7 +62,7 @@ export const settingsSchema = z.object({
     // a 60 s video), "fast" = the encoder speed in Hardware, crf 20 (as before 18 Oct 2026).
     finalQuality: z.enum(['best', 'fast']),
     voice: z.object({
-      provider: z.enum(['kokoro', 'sapi', 'piper', 'openai', 'elevenlabs', 'upload', 'indicf5']),
+      provider: z.enum(['kokoro', 'sapi', 'piper', 'openai', 'elevenlabs', 'upload', 'indicf5', 'voxcpm2']),
       kokoroVoice: z.string().regex(/^[a-z]{2}_[a-z]{2,20}$/),
       kokoroSpeed: z.number().min(0.7).max(1.4),
       sapiVoice: z.string().max(80),

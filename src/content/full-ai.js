@@ -20,7 +20,7 @@ import { enqueue } from '../jobs/queue.js';
 import { AppError, invalid, notFound } from '../core/errors.js';
 import { nowIso, parseJson } from '../core/util.js';
 
-const VOICE_ENGINES_NEEDING_KAGGLE = new Set(['indicf5']);
+const VOICE_ENGINES_NEEDING_KAGGLE = new Set(['indicf5', 'voxcpm2']);
 
 /**
  * Start the "Poori AI video" pipeline for a scripted item.
@@ -88,13 +88,14 @@ export async function startFullAi(db, settings, secrets, contentId, { voiceEngin
   });
 
   // Enqueue the chain.
-  if (voiceEngine === 'indicf5') {
-    // IndicF5 path: queue the voice run first; storyboard is queued by fullAiNext on voice_done.
+  if (VOICE_ENGINES_NEEDING_KAGGLE.has(voiceEngine)) {
+    // IndicF5 / VoxCPM2 path: queue the voice run first; storyboard is queued by fullAiNext on voice_done.
     const refAssetId = settings.production.voice.indicf5RefAssetId ?? null;
     const { runId } = queueVoiceRun(db, settings, secrets, {
       contentId,
       versionId: version.id,
       refAssetId,
+      engine: voiceEngine,
     });
     return { versionId: version.id, runId };
   }

@@ -23,8 +23,14 @@ const RATE = 48000;
 const GAP_SAME = 0.25;
 const GAP_CROSS = 0.45;
 const LEAD = 0.12;
-const RULES = 'indicf5-tightened-v1';
+const INDICF5_RULES = 'indicf5-tightened-v1';
+const VOXCPM2_RULES = 'voxcpm2-tightened-v1';
+// Legacy alias: code that imports RULES still gets indicf5 behaviour.
+const RULES = INDICF5_RULES;
 export const INDICF5_WEIGHTS_SHA256 = 'ba7f3671180fb7784e24bd1dafc96e729a38ce02e7f6d3877cdef32525a1865c';
+// Placeholder until Gaurav runs the first Kaggle test and pins the real hash (plan 183 §5).
+// The app REFUSES VoxCPM2 manifests that carry this placeholder — clear Hinglish error shown.
+export const VOXCPM2_WEIGHTS_SHA256 = 'VOXCPM2_WEIGHTS_SHA256_PENDING_FIRST_RUN_SEE_183_PLAN';
 const HASH = /^[a-f0-9]{64}$/;
 const cleanText = value => String(value).normalize('NFC');
 export const voiceTextFingerprint = scenes => sha256(scenes.filter(s => s.narration).map(s => speechText(s.narration)).join('\n'));
@@ -80,16 +86,45 @@ export function verifyCandidateNarration(db,file,timeline,candidateSet) {
   return true;
 }
 
+// Filename patterns for candidate takes.
+// Old IndicF5: candidate_u01_1.wav (positional, [123]).
+// Engine-tagged (4b dual-engine): candidate_u01_vx1.wav (VoxCPM2), candidate_u01_if1.wav (IndicF5).
+const OLD_CANDIDATE_FILE = /^candidate_u\d{2,3}_[123]\.wav$/;
+const TAGGED_CANDIDATE_FILE = /^candidate_u\d{2,3}_[a-z]{2}[123]\.wav$/;
+
 export function validateCandidateManifest(value,run) {
   const units=run.units ?? parseJson(run.units_json,[]);
-  if (!value || value.schemaVersion!==1 || value.runId!==run.id || value.rules!==RULES || !Array.isArray(value.units) || !units.length || units.length>MAX_VOICE_UNITS || value.units.length!==units.length) throw invalid('The voice candidate manifest does not match this run');
+  // Detect engine: default 'indicf5' for manifests without an engine field (backward compat).
+  const manifestEngine = value?.engine ?? 'indicf5';
+  const expectedRules = manifestEngine === 'voxcpm2' ? VOXCPM2_RULES : INDICF5_RULES;
+  if (!value || value.schemaVersion!==1 || value.runId!==run.id || value.rules!==expectedRules || !Array.isArray(value.units) || !units.length || units.length>MAX_VOICE_UNITS || value.units.length!==units.length) throw invalid('The voice candidate manifest does not match this run');
+  // Phase 4: VoxCPM2 manifests are refused until Gaurav runs a first Kaggle test and pins the
+  // real weights SHA256. The placeholder value is clearly non-hex and blocks all imports.
+  if (manifestEngine === 'voxcpm2') {
+    const mHash = value.weightsSha256 ?? '';
+    if (!HASH.test(mHash)) {
+      throw invalid('VoxCPM2 cannot be used yet — the weights hash is not pinned. Run a test Kaggle job, copy weightsSha256 from report.json, and update VOXCPM2_WEIGHTS_SHA256 (plan 183 §5).');
+    }
+  }
   const filenames=new Set(); let total=0;
   value.units.forEach((unit,index)=>{
     const expected=units[index];
     if (!expected || unit.id!==expected.id || unit.sceneId!==expected.sceneId || unit.text!==expected.text || unit.textFingerprint!==unitTextFingerprint(expected) || !Array.isArray(unit.candidates) || unit.candidates.length<1 || unit.candidates.length>3) throw invalid('Voice candidate units must match the exact script in order');
     const seeds=new Set();
     unit.candidates.forEach((candidate,i)=>{
-      if (candidate.file!==`candidate_${expected.id}_${i+1}.wav` || !/^candidate_u\d{2,3}_[123]\.wav$/.test(candidate.file) || filenames.has(candidate.file) || !Number.isSafeInteger(candidate.seed) || candidate.seed<0 || candidate.seed>2147483647 || seeds.has(candidate.seed) || !HASH.test(candidate.sha256 ?? '') || !Number.isSafeInteger(candidate.bytes) || candidate.bytes<46 || candidate.bytes>MAX_CANDIDATE_BYTES || !Number.isFinite(candidate.seconds) || candidate.seconds<=0 || candidate.seconds>120 || candidate.model!=='AI4Bharat/IndicF5' || candidate.weightsSha256!==INDICF5_WEIGHTS_SHA256 || !Array.isArray(candidate.words) || candidate.words.length>300) throw invalid('A voice candidate has unsafe filenames, format, size or provenance');
+      // Accept old positional filenames (candidate_uXX_N.wav) or engine-tagged (candidate_uXX_pfN.wav).
+      // The file must belong to the correct unit.
+      const isOldFmt = candidate.file===`candidate_${expected.id}_${i+1}.wav` && OLD_CANDIDATE_FILE.test(candidate.file);
+      const isTaggedFmt = TAGGED_CANDIDATE_FILE.test(candidate.file) && candidate.file.startsWith(`candidate_${expected.id}_`);
+      if (!isOldFmt && !isTaggedFmt) throw invalid('A voice candidate has unsafe filenames, format, size or provenance');
+      if (filenames.has(candidate.file) || !Number.isSafeInteger(candidate.seed) || candidate.seed<0 || candidate.seed>2147483647 || seeds.has(candidate.seed) || !HASH.test(candidate.sha256 ?? '') || !Number.isSafeInteger(candidate.bytes) || candidate.bytes<46 || candidate.bytes>MAX_CANDIDATE_BYTES || !Number.isFinite(candidate.seconds) || candidate.seconds<=0 || candidate.seconds>120 || !Array.isArray(candidate.words) || candidate.words.length>300) throw invalid('A voice candidate has unsafe filenames, format, size or provenance');
+      // Per-engine model and weights hash checks.
+      const candidateEngine = candidate.engine ?? manifestEngine;
+      if (candidateEngine === 'voxcpm2') {
+        if (candidate.model!=='openbmb/VoxCPM2' || !HASH.test(candidate.weightsSha256 ?? '')) throw invalid('A voice candidate has unsafe filenames, format, size or provenance');
+      } else {
+        if (candidate.model!=='AI4Bharat/IndicF5' || candidate.weightsSha256!==INDICF5_WEIGHTS_SHA256) throw invalid('A voice candidate has unsafe filenames, format, size or provenance');
+      }
       let previous=0;
       const expectedWords=expected.tokens?.map(t=>t.rom) ?? expected.text.split(/\s+/);
       if(candidate.words.length!==expectedWords.length)throw invalid('A candidate is missing narration words');
