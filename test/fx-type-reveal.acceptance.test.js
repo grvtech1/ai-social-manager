@@ -814,3 +814,71 @@ test(
     );
   },
 );
+
+// ── Section 13: neo style (HIGH fix) ─────────────────────────────────────────
+// RED until: frame() uses panelElements() for neo to produce 8px black outline
+//            + hard-offset shadow rect with fill="#111111".
+
+/** True if SVG has an 8px black (#111111) outline on a rect (neo outline). */
+function hasNeoBlackOutline(svg) {
+  return /stroke="#111111"[^>]*stroke-width="8"/.test(svg)
+    || /stroke-width="8"[^>]*stroke="#111111"/.test(svg);
+}
+
+/** True if SVG has the neo hard-offset shadow (a rect with fill="#111111"). */
+function hasNeoOffsetShadow(svg) {
+  return /fill="#111111"/.test(svg);
+}
+
+test('M08 neo style: SVG at mid-hold has 8px black (#111111) outline (panelElements neo)', () => {
+  // Spec: "Use styleTokens/shared panel helpers. Test neo SVG has stroke-width='8'."
+  // The neo panel background rect must have stroke="#111111" stroke-width="8".
+  assert.ok(move, 'type-reveal.js must export { move }');
+  const params = { ...move.defaults, ...SIMPLE_PARAMS };
+  const f = move.frame(W2_DONE_S + 0.1, CLIP_DUR, params, neoTokens);
+  assert.ok(
+    hasNeoBlackOutline(f),
+    'neo SVG must contain stroke="#111111" stroke-width="8" (panel outline via panelElements); ' +
+    'currently no panel is drawn for any style',
+  );
+});
+
+test('M08 neo style: SVG at mid-hold has hard-offset shadow rect (fill="#111111")', () => {
+  // Spec: neo panel includes a hard-offset shadow rect (fill="#111111") behind the main panel.
+  // This is the beforeClip rect produced by panelElements for outline-offset style.
+  assert.ok(move, 'type-reveal.js must export { move }');
+  const params = { ...move.defaults, ...SIMPLE_PARAMS };
+  const f = move.frame(W2_DONE_S + 0.1, CLIP_DUR, params, neoTokens);
+  assert.ok(
+    hasNeoOffsetShadow(f),
+    'neo SVG must contain a rect with fill="#111111" (hard-offset shadow from panelElements); ' +
+    'currently no panel is drawn for any style',
+  );
+});
+
+test('M08 neo style: size() returns CANVAS_W + 18 for neo (panel pad added)', () => {
+  // Neo panel adds an 18px pad (panelPad = 18) so the offset shadow is not cropped.
+  assert.ok(move, 'type-reveal.js must export { move }');
+  const sz = move.size(SIMPLE_PARAMS, neoTokens);
+  assert.strictEqual(sz.w, CANVAS_W + 18,
+    `size().w for neo must be CANVAS_W + 18 = ${CANVAS_W + 18}; got ${sz.w}`);
+  assert.strictEqual(sz.h, CANVAS_H + 18,
+    `size().h for neo must be CANVAS_H + 18 = ${CANVAS_H + 18}; got ${sz.h}`);
+});
+
+// ── Section 14: smear gone the next frame (MEDIUM coverage) ──────────────────
+// The implementation is already correct; these tests add the missing coverage.
+
+test('M08 smear (feGaussianBlur) absent at frame 1 (t=1/FPS) — smear is exactly 1 frame', () => {
+  // Spec: "1-frame smear … gone the next frame."
+  // At frame 0 (t=0) the smear fires for word1 char 0. At frame 1 (t=1/FPS) no new
+  // character appears, so the smear must be absent.
+  assert.ok(move, 'type-reveal.js must export { move }');
+  const params = { ...move.defaults, ...SIMPLE_PARAMS };
+  const f = move.frame(1 / FPS, CLIP_DUR, params, blueTokens);
+  assert.ok(
+    !hasGaussianBlur(f),
+    'feGaussianBlur must NOT be present at t=1/FPS (frame 1) — smear fires for exactly 1 frame, ' +
+    'then the next frame renders sharply; spec: "gone by frame 2"',
+  );
+});

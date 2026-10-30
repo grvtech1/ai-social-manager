@@ -1,4 +1,4 @@
-// Move: type-reveal v1 — letter-by-letter typewriter title (word1 white + word2 accent) with cursor.
+// Move: type-reveal v2 — letter-by-letter typewriter title (word1 white + word2 accent) with cursor.
 // Spec M08: 1080×300 full-canvas title strip, 144px Inter 800 for both words,
 //           3f/char word1 (white), 2f/char word2 (accent from tokens or accentColor param),
 //           blinking cursor 8×80px (3f on / 3f off from frame 0),
@@ -10,6 +10,7 @@
 // Relative imports only (inside src/moves/lib or src/moves/shared).
 
 import { cardFrameState, DURATIONS } from '../shared/motion.js';
+import { panelPad, panelElements } from '../shared/panel.js';
 import { measure } from '../shared/metrics.js';
 
 // ── Canvas / spec constants ───────────────────────────────────────────────────
@@ -58,7 +59,7 @@ function typingTimings(word1, word2) {
 // ── Move export ───────────────────────────────────────────────────────────────
 export const move = {
   id:      'type-reveal',
-  version: 1,
+  version: 2,
   defaults: DEFAULTS,
   paramsSchema: Object.freeze({
     word1:       { type: 'text',  label: 'Word 1 (white keyword)',     default: 'ONE'    },
@@ -80,9 +81,10 @@ export const move = {
   },
 
   // ── size ──────────────────────────────────────────────────────────────────────
-  // Spec: full-canvas 1080×300, no panel pad — not a floating card.
-  size(_params = null, _tokens = null) {
-    return { w: CANVAS_W, h: CANVAS_H };
+  // Base canvas 1080×300; neo adds panelPad=18 for the offset shadow to have room.
+  size(_params = null, tokens = null) {
+    const pad = panelPad(tokens);
+    return { w: CANVAS_W + pad, h: CANVAS_H + pad };
   },
 
   // ── frame ─────────────────────────────────────────────────────────────────────
@@ -226,14 +228,33 @@ export const move = {
 
     textGroup += '</g>';
 
+    // ── Neo panel (outline-offset only) ──────────────────────────────────────
+    // Soft/gradient styles render the text on a transparent background (composited
+    // over video). Neo needs a visible backing panel with 8px black outline and
+    // hard-offset shadow so the neo card-style identity is clear.
+    const pad = panelPad(tokens);
+    const svgW = CANVAS_W + pad;
+    const svgH = CANVAS_H + pad;
+    let panelBeforeClip = '';
+    let panelBackground = '';
+    if (tokens?.panelKind === 'outline-offset') {
+      const { beforeClip, background } = panelElements(tokens, {
+        x: 0, y: 0, w: CANVAS_W, h: CANVAS_H, r: 0, seed: 0, filterId: 'tr-p',
+      });
+      panelBeforeClip = beforeClip;
+      panelBackground = background;
+    }
+
     // ── Assemble SVG ──────────────────────────────────────────────────────────
     const cx = n2(CANVAS_W / 2);
     const cy = n2(CANVAS_H / 2);
     const cyShifted = n2(cy + exitDeltaY);
 
-    return `<svg xmlns="http://www.w3.org/2000/svg" width="${CANVAS_W}" height="${CANVAS_H}">`
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${svgW}" height="${svgH}">`
       + `<defs>${smearDef}</defs>`
+      + panelBeforeClip
       + `<g opacity="${opacity}" transform="translate(${cx},${cyShifted}) scale(${n2(scale)}) translate(${n2(-cx)},${n2(-cy)})">`
+      + panelBackground
       + textGroup
       + cursorEl
       + `</g>`
