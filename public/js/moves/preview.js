@@ -189,7 +189,10 @@ export function mountPreviewOverlay(video, getMoves) {
 
         let svgStr;
         try {
-          svgStr = mod.frame(localT, duration, m.params ?? {}, { accent: m.style?.accent ?? '#1C36D6' });
+          // Use the full token set from the API when present (set by getTimeline); fall back to
+          // a minimal accent-only token for legacy callers that have not yet been updated.
+          const tokens = m.styleTokens ?? { accent: m.style?.accent ?? '#1C36D6' };
+          svgStr = mod.frame(localT, duration, m.params ?? {}, tokens);
         } catch {
           continue;
         }

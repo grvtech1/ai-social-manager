@@ -4,6 +4,7 @@
 // 2–6 steps; steps appear left-to-right; arrows between them draw in after each step lands.
 import { clamp, lerp, prog, easeOut } from '../shared/ease.js';
 import { pop, settle, DURATIONS, DEPTH } from '../shared/motion.js';
+import { panelPad, panelFilterDef, panelElements } from '../shared/panel.js';
 
 const n2 = (v) => Math.round(v * 100) / 100;
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -42,8 +43,9 @@ export const move = {
     return { ok: true };
   },
 
-  size(params) {
-    return { w: W, h: H };
+  size(params, tokens = null) {
+    const pad = panelPad(tokens);
+    return { w: W + pad, h: H + pad };
   },
 
   frame(t, d, params, style) {
@@ -65,18 +67,21 @@ export const move = {
     const exitK = prog(t, exitStart, EXIT_DUR);
     const containerOpacity = n2(1 - exitK);
 
-    const shadow = style.shadow;
-    // Layer 3 (Main card): use DEPTH.mainCard.shadow geometry (dy=16, stdDeviation=24)
-    const ds = DEPTH.mainCard.shadow;
-    const shadowFilter = shadow
-      ? `<filter id="wf-sh" x="-20%" y="-40%" width="140%" height="200%"><feDropShadow dx="${ds.dx}" dy="${ds.dy}" stdDeviation="${ds.stdDeviation}" flood-color="${shadow.color}" flood-opacity="${shadow.opacity}"/></filter>`
-      : '';
-    const filterAttr = shadow ? ' filter="url(#wf-sh)"' : '';
+    // Panel helpers: card background (for all styles) + shadow filter.
+    const pad = panelPad(style);
+    const svgW = W + pad;
+    const svgH = H + pad;
+    const filterDef = panelFilterDef(style, 'wf-sh');
+    const { beforeClip, background } = panelElements(style, { x: 0, y: 0, w: W, h: H, r: 0, seed: 0, filterId: 'wf-sh' });
 
     // clipPath: clips all step boxes to the SVG canvas bounds so nothing overflows.
     const clipDef = `<clipPath id="wf-clip"><rect x="0" y="0" width="${W}" height="${H}" rx="0"/></clipPath>`;
 
-    let out = '';
+    // Card background: transparent for blue/pink (no separate card panel needed — boxes ARE the card)
+    // but for neo we add a seeded paper panel behind the boxes.
+    const cardBg = style?.panelKind === 'outline-offset' ? background : '';
+
+    let out = cardBg;
     steps.forEach((step, i) => {
       const boxAt = i * STAGGER;
       const k = prog(t, boxAt, ENTRANCE_DUR);
@@ -95,7 +100,7 @@ export const move = {
       const fill = i === 0 ? accent : (i === n - 1 ? accent2 : accent);
 
       out += `<g opacity="${opacity}" transform="translate(${cx},${cy}) scale(${n2(sc)}) translate(${-cx},${-cy})">`
-        + `<rect x="${boxX}" y="${topY}" width="${bW}" height="${BOX_H}" rx="${BOX_R}" fill="${fill}"${filterAttr}/>`
+        + `<rect x="${boxX}" y="${topY}" width="${bW}" height="${BOX_H}" rx="${BOX_R}" fill="${fill}"/>`
         + `<text x="${cx}" y="${cy + textSize * 0.38}" font-family="Inter" font-weight="700" font-size="${textSize}" fill="#ffffff" text-anchor="middle">${esc(step)}</text>`
         + `</g>`;
 
@@ -119,9 +124,12 @@ export const move = {
       }
     });
 
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">`
-      + `<defs>${clipDef}${shadowFilter}</defs>`
-      + `<g opacity="${containerOpacity}" clip-path="url(#wf-clip)">${out}</g>`
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${svgW}" height="${svgH}">`
+      + `<defs>${clipDef}${filterDef}</defs>`
+      + `<g opacity="${containerOpacity}">`
+      + beforeClip
+      + `<g clip-path="url(#wf-clip)">${out}</g>`
+      + `</g>`
       + `</svg>`;
     return svg;
   },

@@ -3,6 +3,7 @@
 // Fonts: Inter (all weights), serif-400i (Instrument Serif Italic) — bundled in src/media/fonts.js.
 import { clamp, lerp, prog, easeOut } from '../shared/ease.js';
 import { pop, DURATIONS, DEPTH } from '../shared/motion.js';
+import { panelPad, panelFilterDef, panelElements } from '../shared/panel.js';
 import { measure } from '../shared/metrics.js';
 
 // ── Devanagari digit map ──────────────────────────────────────────────────────
@@ -149,9 +150,13 @@ export const move = {
     return { ok: true };
   },
 
-  /** Size of the overlay card in 1080×1920 canvas pixels. */
-  size(_params) {
-    return { w: W, h: H };
+  /** Size of the overlay card in 1080×1920 canvas pixels.
+   *  @param {object} _params
+   *  @param {object|null} [tokens]  Token set from styleTokens(); neo adds 18 px for offset shadow.
+   */
+  size(_params, tokens = null) {
+    const pad = panelPad(tokens);
+    return { w: W + pad, h: H + pad };
   },
 
   /**
@@ -181,38 +186,45 @@ export const move = {
     const defaultNumSize = unit ? 96 : 108;
     const numSize = fittedSize(finLabel, defaultNumSize);
 
-    const cx = W / 2;
-    const cy = H / 2;
     const r = 36;
-    const panelFill = style.panel ?? '#FFFFFF';
     const ink = style.ink ?? '#0E1330';
     const accent = style.accent ?? '#3A5BFF';
-    const shadow = style.shadow;
+    const isNeo = style?.panelKind === 'outline-offset';
 
-    // Layer 3 (Main card): use DEPTH.mainCard.shadow geometry (dy=16, stdDeviation=24)
-    const ds = DEPTH.mainCard.shadow;
-    const shadowFilter = shadow
-      ? `<filter id="cu-sh" x="-20%" y="-40%" width="140%" height="200%"><feDropShadow dx="${ds.dx}" dy="${ds.dy}" stdDeviation="${ds.stdDeviation}" flood-color="${shadow.color}" flood-opacity="${shadow.opacity}"/></filter>`
-      : '';
-    const filterAttr = shadow ? ' filter="url(#cu-sh)"' : '';
+    // Panel helpers: derive SVG elements from the token set.
+    const pad = panelPad(style);
+    const svgW = W + pad;
+    const svgH = H + pad;
+    const cx = W / 2;
+    const cy = H / 2;
+
+    // Layer 3 (Main card): shadow filter (empty string for neo — it uses a hard offset rect).
+    const filterDef = panelFilterDef(style, 'cu-sh');
+    const { beforeClip, background } = panelElements(style, { x: 0, y: 0, w: W, h: H, r, seed: 0, filterId: 'cu-sh' });
 
     // clipPath ensures the accent stripe and all content stay within the card's rounded corners.
     const clipDef = `<clipPath id="cu-clip"><rect x="0" y="0" width="${W}" height="${H}" rx="${r}"/></clipPath>`;
 
-    // Card panel, accent stripe (rx=4 avoids squashed-ellipse at 8 px height), and outline.
-    const panelEl = `<rect x="0" y="0" width="${W}" height="${H}" rx="${r}" fill="${panelFill}"${filterAttr}/>`
-      + `<rect x="0" y="0" width="${W}" height="8" rx="4" fill="${accent}"/>`
-      + `<rect x="0" y="0" width="${W}" height="${H}" rx="${r}" fill="none" stroke="${accent}" stroke-width="3"/>`;
+    // Accent stripe and optional thin outline (skip thin outline for neo — 8px black one is already drawn).
+    const stripe = `<rect x="0" y="0" width="${W}" height="8" rx="4" fill="${accent}"/>`;
+    const border = isNeo ? '' : `<rect x="0" y="0" width="${W}" height="${H}" rx="${r}" fill="none" stroke="${accent}" stroke-width="3"/>`;
 
     // Number text, vertically centred.
     const numY = cy + numSize * 0.36;
     const numEl = `<text x="${cx}" y="${numY}" font-family="Inter" font-weight="800" font-size="${numSize}" fill="${ink}" text-anchor="middle">${esc(label)}</text>`;
 
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">`
-      + `<defs>${clipDef}${shadowFilter}</defs>`
-      + `<g clip-path="url(#cu-clip)" opacity="${finalOpacity}" transform="translate(${cx},${cy}) scale(${n2(sc)}) translate(${-cx},${-cy})">`
-      + panelEl
+    // Structure: outer group (opacity + scale transform) contains beforeClip (neo offset shadow
+    // rect, drawn outside the clip) then inner clip group (panel + stripe + content).
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${svgW}" height="${svgH}">`
+      + `<defs>${clipDef}${filterDef}</defs>`
+      + `<g opacity="${finalOpacity}" transform="translate(${cx},${cy}) scale(${n2(sc)}) translate(${-cx},${-cy})">`
+      + beforeClip
+      + `<g clip-path="url(#cu-clip)">`
+      + background
+      + stripe
+      + border
       + numEl
+      + `</g>`
       + `</g>`
       + `</svg>`;
     return svg;

@@ -10,15 +10,16 @@ import { move as stepCard } from '../src/moves/lib/step-card.js';
 import { move as countUp } from '../src/moves/lib/count-up.js';
 import { move as workflowCard } from '../src/moves/lib/workflow-card.js';
 import { cardStyle } from '../src/media/card-style.js';
+import { styleTokens } from '../src/moves/shared/motion.js';
 import { fontPaths } from '../src/media/fonts.js';
 
-const OUT = 'C:/Users/Gaurav/Documents/AI-PopUp-review/175-weekend-integration/moves-sheet';
+const OUT = 'C:/Users/Gaurav/Documents/AI-PopUp-review/178-EFFECTS-CATALOGUE/moves-v2';
 fs.mkdirSync(OUT, { recursive: true });
 
 const STYLES = [
-  { id: 'blue', style: cardStyle('blue') },
-  { id: 'pink', style: cardStyle('pink') },
-  { id: 'neo',  style: cardStyle('neo') },
+  { id: 'blue', tokens: styleTokens(cardStyle('blue')) },
+  { id: 'pink', tokens: styleTokens(cardStyle('pink')) },
+  { id: 'neo',  tokens: styleTokens(cardStyle('neo')) },
 ];
 const DURATION = 3.0;
 
@@ -67,11 +68,11 @@ const RESVG_OPTS = () => ({
 const svgToPng = (svg) => new Resvg(svg, RESVG_OPTS()).render().asPng();
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-function makeSheet(m, params, style, filename) {
+function makeSheet(m, params, tokens, filename) {
   const d = DURATION;
   const times = [0.0, d * 0.5, d * 0.95];
   const labels = [`t=0s`, `t=${(d * 0.5).toFixed(1)}s`, `t=${(d * 0.95).toFixed(2)}s`];
-  const size = m.size(params);
+  const size = m.size(params, tokens);
 
   const GAP = 20;
   const TOP_H = 44;
@@ -82,7 +83,7 @@ function makeSheet(m, params, style, filename) {
   const sheetW = frameW * 3 + GAP * 2 + PAD * 2;
   const sheetH = frameH + TOP_H + BOT_H + PAD * 2;
 
-  const pngs = times.map((t) => svgToPng(m.frame(t, d, params, style)));
+  const pngs = times.map((t) => svgToPng(m.frame(t, d, params, tokens)));
 
   let svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${sheetW}" height="${sheetH}">`;
   svg += `<rect width="${sheetW}" height="${sheetH}" fill="#DDE1EA" rx="14"/>`;
@@ -107,11 +108,11 @@ function makeSheet(m, params, style, filename) {
 console.log('Generating contact sheets (normal + stress, 3 styles)...');
 let total = 0;
 for (const { move: m, normal, stress } of MOVE_SPECS) {
-  for (const { id: styleId, style } of STYLES) {
+  for (const { id: styleId, tokens } of STYLES) {
     for (const [label, params] of [['normal', normal], ['stress', stress]]) {
       const filename = `${m.id}-${styleId}-${label}.png`;
       try {
-        makeSheet(m, params, style, filename);
+        makeSheet(m, params, tokens, filename);
         total += 1;
       } catch (err) {
         console.error(`  ${filename}: FAILED: ${err.message}`);

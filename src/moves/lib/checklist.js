@@ -3,6 +3,7 @@
 // Browser + Node safe: no Date / Math.random / fetch / @keyframes / animation: / foreignObject.
 import { clamp, lerp, prog, easeOut } from '../shared/ease.js';
 import { settle, snap, DURATIONS, DEPTH } from '../shared/motion.js';
+import { panelPad, panelFilterDef, panelElements } from '../shared/panel.js';
 import { measure } from '../shared/metrics.js';
 
 const n2 = (v) => Math.round(v * 100) / 100;
@@ -133,11 +134,12 @@ export const move = {
     return { ok: true };
   },
 
-  size(params) {
+  size(params, tokens = null) {
     const items = (params?.items ?? []).slice(0, MAX_ITEMS);
-    if (items.length === 0) return { w: W, h: PAD_V * 2 + HEADER_H + ROW_H_1L };
+    const pad = panelPad(tokens);
+    if (items.length === 0) return { w: W + pad, h: PAD_V * 2 + HEADER_H + ROW_H_1L + pad };
     const { h } = computeLayout(items);
-    return { w: W, h };
+    return { w: W + pad, h: h + pad };
   },
 
   frame(t, d, params, style) {
@@ -155,13 +157,11 @@ export const move = {
     const exitK = prog(t, exitStart, EXIT_DUR);
     const containerOpacity = n2(1 - exitK);
 
-    const shadow = style.shadow;
-    // Layer 3 (Main card): use DEPTH.mainCard.shadow geometry (dy=16, stdDeviation=24)
-    const ds = DEPTH.mainCard.shadow;
-    const shadowFilter = shadow
-      ? `<filter id="cl-sh" x="-20%" y="-40%" width="140%" height="200%"><feDropShadow dx="${ds.dx}" dy="${ds.dy}" stdDeviation="${ds.stdDeviation}" flood-color="${shadow.color}" flood-opacity="${shadow.opacity}"/></filter>`
-      : '';
-    const filterAttr = shadow ? ' filter="url(#cl-sh)"' : '';
+    const isNeo = style?.panelKind === 'outline-offset';
+
+    // Panel helpers: shadow filter + card background elements.
+    const filterDef = panelFilterDef(style, 'cl-sh');
+    const { beforeClip, background } = panelElements(style, { x: 0, y: 0, w: W, h: H, r: CARD_R, seed: 0, filterId: 'cl-sh' });
 
     // clipPath: clips ALL card content to the card's rounded rect.
     const clipDef = `<clipPath id="cl-clip"><rect x="0" y="0" width="${W}" height="${H}" rx="${CARD_R}"/></clipPath>`;
@@ -169,8 +169,8 @@ export const move = {
     const headerSize = 30;
     const lineH = textSize * 1.25; // inter-line distance for 2-line items
 
-    // Container panel
-    let out = `<rect x="0" y="0" width="${W}" height="${H}" rx="${CARD_R}" fill="${panelFill}"${filterAttr}/>`;
+    // Container panel background + accent stripe.
+    let out = background;
     out += `<rect x="0" y="0" width="${W}" height="8" rx="4" fill="${accent}"/>`;
 
     const headerK = prog(t, 0, ENTRANCE_DUR);
@@ -233,9 +233,14 @@ export const move = {
       rowY += rowH;
     });
 
-    return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">`
-      + `<defs>${clipDef}${shadowFilter}</defs>`
+    const pad  = panelPad(style);
+    const svgW = W + pad;
+    const svgH = H + pad;
+
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${svgW}" height="${svgH}">`
+      + `<defs>${clipDef}${filterDef}</defs>`
       + `<g opacity="${containerOpacity}">`
+      + beforeClip
       + `<g clip-path="url(#cl-clip)">${out}</g>`
       + `</g>`
       + `</svg>`;

@@ -407,33 +407,73 @@ export const SFX = Object.freeze({
 // ── Card-style integration ────────────────────────────────────────────────────
 
 /**
- * Merge a cardStyle object with motion layer tokens.
- * Re-exports the card's colour palette alongside depth-shadow recommendations
- * so every move has a single source for both visual language systems.
+ * Derive the panel rendering kind from a card-style object.
+ * - neo has `papers` (a multi-colour array) and no shadow → 'outline-offset'
+ * - pink has `headingFilter` (a filter reference) → 'gradient'
+ * - blue (default) → 'soft'
+ */
+function _panelKind(cs) {
+  if (Array.isArray(cs.papers)) return 'outline-offset'; // neo
+  if (cs.headingFilter)          return 'gradient';       // pink
+  return 'soft';                                          // blue
+}
+
+/**
+ * Build a fully-serializable token bundle from a card-style object.
  *
- * This function reads colour values from cardStyle but never mutates it.
- * It does NOT duplicate the colour definitions — they come directly from
- * src/media/card-style.js at render time.
+ * The result contains ONLY plain values (strings, numbers, arrays, plain
+ * objects) — no functions, so it can be JSON.stringify'd and sent to the
+ * browser without modification.
+ *
+ * New fields added for Phase A.2 (panel fidelity):
+ *   panelKind   — 'soft' | 'gradient' | 'outline-offset'
+ *   papers      — colour array (4 for neo, 1 for blue/pink)
+ *   outlineWidth — pixels of black outline stroke (8 for neo, 0 otherwise)
+ *   offsetSize   — pixels of hard offset shadow (18 for neo, 0 otherwise)
+ *   badges       — [{fill, ink}] colour-rotated badge palette
+ *   highlight    — shared yellow highlight colour (#FFD23F)
  *
  * @param {object} cs  A card style object from cardStyle(id) in card-style.js.
- * @returns {object}   Frozen token bundle.
+ * @returns {object}   Frozen token bundle (no functions).
  */
 export function styleTokens(cs) {
+  const kind = _panelKind(cs);
+  const isNeo = kind === 'outline-offset';
+
+  // Serialise badges to plain objects (they are already plain in card-style.js but freeze them).
+  const badges = (cs.badges ?? []).map((b) => Object.freeze({ fill: b.fill, ink: b.ink }));
+
   return Object.freeze({
-    // Colours from card-style.js (not duplicated here)
-    accent:  cs.accent,
-    accent2: cs.accent2,
-    ink:     cs.ink,
-    inkSoft: cs.inkSoft,
-    panel:   cs.panel,
-    good:    cs.good,
-    danger:  cs.danger,
-    // Card-style's own shadow (colour varies per style)
-    shadow:         cs.shadow ?? null,
-    // Recommended depth-layer shadows (geometry from DEPTH tokens, colour from style or fallback)
+    // ── Rendering kind (drives panel.js) ──────────────────────────────────────
+    panelKind: kind,
+
+    // ── Colour palette ────────────────────────────────────────────────────────
+    accent:    cs.accent,
+    accent2:   cs.accent2,
+    ink:       cs.ink,
+    inkSoft:   cs.inkSoft,
+    panel:     cs.panel,
+    good:      cs.good,
+    danger:    cs.danger,
+    highlight: cs.highlight,
+
+    // ── Paper list (neo: 4 bright papers; blue/pink: [panel colour]) ──────────
+    papers: isNeo ? Object.freeze([...cs.papers]) : Object.freeze([cs.panel]),
+
+    // ── Neo outline + offset (0 for blue/pink) ────────────────────────────────
+    outlineWidth: isNeo ? 8  : 0,
+    offsetSize:   isNeo ? 18 : 0,
+
+    // ── Badge fills ───────────────────────────────────────────────────────────
+    badges: Object.freeze(badges),
+
+    // ── Card-style's own shadow (colour varies per style; null for neo) ───────
+    shadow: cs.shadow ?? null,
+
+    // ── Depth-layer shadows (geometry from DEPTH, colour merged from style) ───
     mainCardShadow: cs.shadow != null
       ? Object.freeze({ ...DEPTH.mainCard.shadow, color: cs.shadow.color, opacity: cs.shadow.opacity })
       : DEPTH.mainCard.shadow,
-    accentShadow:   DEPTH.accent.shadow,
+    accentShadow: DEPTH.accent.shadow,
   });
 }

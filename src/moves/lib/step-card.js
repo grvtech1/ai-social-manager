@@ -4,6 +4,7 @@
 // Font: Instrument Serif Italic (serif-400i) is bundled; Inter for the "STEP N/total" badge.
 import { clamp, lerp, prog, easeOut } from '../shared/ease.js';
 import { pop, settle, DURATIONS, DEPTH } from '../shared/motion.js';
+import { panelPad, panelFilterDef, panelElements } from '../shared/panel.js';
 import { measure } from '../shared/metrics.js';
 
 const n2 = (v) => Math.round(v * 100) / 100;
@@ -42,8 +43,9 @@ export const move = {
     return { ok: true };
   },
 
-  size(_params) {
-    return { w: W, h: H };
+  size(_params, tokens = null) {
+    const pad = panelPad(tokens);
+    return { w: W + pad, h: H + pad };
   },
 
   frame(t, d, params, style) {
@@ -61,42 +63,38 @@ export const move = {
     const exitK = prog(t, exitStart, EXIT_DUR);
     const containerOpacity = n2(1 - exitK);
 
-    const shadow = style.shadow;
-    // Layer 3 (Main card): use DEPTH.mainCard.shadow geometry (dy=16, stdDeviation=24)
-    const ds = DEPTH.mainCard.shadow;
-    const shadowFilter = shadow
-      ? `<filter id="sc-sh" x="-20%" y="-40%" width="140%" height="200%"><feDropShadow dx="${ds.dx}" dy="${ds.dy}" stdDeviation="${ds.stdDeviation}" flood-color="${shadow.color}" flood-opacity="${shadow.opacity}"/></filter>`
-      : '';
-    const filterAttr = shadow ? ' filter="url(#sc-sh)"' : '';
-
+    const isNeo = style?.panelKind === 'outline-offset';
     const r = 30;
     const badgeCx = BADGE_W / 2;
     const badgeCy = H / 2;
+
+    // Panel helpers.
+    const pad = panelPad(style);
+    const svgW = W + pad;
+    const svgH = H + pad;
+    const filterDef = panelFilterDef(style, 'sc-sh');
+    const { beforeClip, background } = panelElements(style, { x: 0, y: 0, w: W, h: H, r, seed: step, filterId: 'sc-sh' });
 
     // clipPath: all content is clipped to the card's rounded rect, preventing corner bleed
     // from the accent left-stripe.
     const clipDef = `<clipPath id="sc-clip"><rect x="0" y="0" width="${W}" height="${H}" rx="${r}"/></clipPath>`;
 
     // Badge text: "STEP" label on top line, step number (with optional /total) on bottom line.
-    // Two tspan elements with explicit x and y so they never share a baseline.
     const totalSuffix = total ? `/${total}` : '';
     const badgeNum = `${step}${totalSuffix}`;
     const badgeLabelSize = 14;
     const badgeNumSize = 46;
-    // "STEP" baseline at upper third, number baseline at lower two-thirds of the badge pill.
-    const badgeLabelY = H / 2 - 10;  // baseline at 80 (H/2=90)
-    const badgeNumY = H / 2 + 28;    // baseline at 118
-    // Gap check: STEP descender ≈ 80+14*0.3=84.2; number ascender ≈ 118-46*0.73=84.6 — 0.4 px gap (just clear)
+    const badgeLabelY = H / 2 - 10;
+    const badgeNumY = H / 2 + 28;
 
     // Catalogue: Pop on badge (card/badge entrances — excited and alive)
     const badgeSc = lerp(0.5, 1, pop(badgeK));
     const badgeOpacity = n2(clamp(badgeK * 2));
 
-    // Card panel and left accent stripe (both clipped to card rounded rect).
-    let out = `<rect x="0" y="0" width="${W}" height="${H}" rx="${r}" fill="${panelFill}"${filterAttr}/>`;
-    // Left accent stripe: a tall narrow rect starting at x=0.
-    // Without clipPath this causes corner bleed at top-left and bottom-left of the stripe.
-    out += `<rect x="0" y="0" width="8" height="${H}" fill="${accent}"/>`;
+    // Card panel + left accent stripe (clipped to card rounded rect).
+    let out = background;
+    // Left accent stripe: skip thin stripe for neo — the 8px outline is the signature border.
+    out += isNeo ? '' : `<rect x="0" y="0" width="8" height="${H}" fill="${accent}"/>`;
 
     // Badge pill with two-line text (one <text> with two <tspan> for absolute positioning).
     out += `<g opacity="${badgeOpacity}" transform="translate(${badgeCx},${badgeCy}) scale(${n2(badgeSc)}) translate(${-badgeCx},${-badgeCy})">`
@@ -122,9 +120,10 @@ export const move = {
         + `</g>`;
     }
 
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">`
-      + `<defs>${clipDef}${shadowFilter}</defs>`
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${svgW}" height="${svgH}">`
+      + `<defs>${clipDef}${filterDef}</defs>`
       + `<g opacity="${containerOpacity}">`
+      + beforeClip
       + `<g clip-path="url(#sc-clip)">${out}</g>`
       + `</g>`
       + `</svg>`;

@@ -3,6 +3,7 @@
 // Browser + Node safe: no Date / Math.random / fetch / @keyframes / animation: / foreignObject.
 import { clamp, lerp, prog } from '../shared/ease.js';
 import { pop, DURATIONS, DEPTH } from '../shared/motion.js';
+import { panelPad, panelFilterDef, panelElements } from '../shared/panel.js';
 
 const n2 = (v) => Math.round(v * 100) / 100;
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -34,8 +35,9 @@ export const move = {
     return { ok: true };
   },
 
-  size(_params) {
-    return { w: W, h: H };
+  size(_params, tokens = null) {
+    const pad = panelPad(tokens);
+    return { w: W + pad, h: H + pad };
   },
 
   frame(t, d, params, style) {
@@ -56,6 +58,7 @@ export const move = {
     const cx = W / 2;
     const cy = H / 2;
     const r = H / 2;
+    const isNeo = style?.panelKind === 'outline-offset';
 
     // Fill bar: grows during entrance using pop easing.
     const fraction = current / total;
@@ -63,40 +66,49 @@ export const move = {
     const barMaxW = W - BAR_PAD * 2;
     const barFillW = n2(barMaxW * fraction * pop(entK));
 
-    const shadow = style.shadow;
+    // Panel helpers: shadow filter (Layer 4 / accent geometry) + panel elements.
+    const pad = panelPad(style);
+    const svgW = W + pad;
+    const svgH = H + pad;
     // Layer 4 (Accent): use DEPTH.accent.shadow geometry (dy=8, stdDeviation=12)
-    const ds = DEPTH.accent.shadow;
-    const shadowFilter = shadow
-      ? `<filter id="pc-sh" x="-15%" y="-30%" width="130%" height="160%"><feDropShadow dx="${ds.dx}" dy="${ds.dy}" stdDeviation="${ds.stdDeviation}" flood-color="${shadow.color}" flood-opacity="${shadow.opacity}"/></filter>`
-      : '';
-    const filterAttr = shadow ? ' filter="url(#pc-sh)"' : '';
+    const filterDef = panelFilterDef(style, 'pc-sh', style?.accentShadow ?? DEPTH.accent.shadow);
+    const { beforeClip, background } = panelElements(style, { x: 0, y: 0, w: W, h: H, r, seed: current, filterId: 'pc-sh' });
 
     // clipPath: constrains the pill background and bar to the pill's own rounded rect.
     const clipDef = `<clipPath id="pc-clip"><rect x="0" y="0" width="${W}" height="${H}" rx="${r}"/></clipPath>`;
 
     // Single-line display: "Step 2/5" (label + fraction) or just "2/5".
-    // Combining them removes the label/number vertical overlap bug entirely.
     const numText = label ? `${label} ${current}/${total}` : `${current}/${total}`;
-    // Font size: kept conservative so the text stays inside the chip with TEXT_PAD padding.
     const numSize = 34;
 
+    // Text colour: black ink on neo paper, white on accent background.
+    const textFill = isNeo ? (style.ink ?? '#111111') : (style.panel ?? '#FFFFFF');
+
     // Text vertical centre: midpoint of the 16 px top margin and the bar top edge.
-    // barY = H - BAR_PAD - BAR_H = 88 - 12 - 8 = 68
-    // textCy = (16 + 68) / 2 = 42 → text top = 42-20.4=21.6 (≥16 ✓), bottom=62.4 (≤barY ✓)
     const textCy = (16 + barY) / 2;
     const numY = textCy + numSize * 0.36;
 
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">`
-      + `<defs>${clipDef}${shadowFilter}</defs>`
-      + `<g clip-path="url(#pc-clip)" opacity="${finalOpacity}" transform="translate(${cx},${cy}) scale(${n2(sc)}) translate(${-cx},${-cy})">`
-      // Pill background
-      + `<rect x="0" y="0" width="${W}" height="${H}" rx="${r}" fill="${accent}"${filterAttr}/>`
-      // Fill bar track
-      + `<rect x="${BAR_PAD}" y="${barY}" width="${barMaxW}" height="${BAR_H}" rx="${BAR_H / 2}" fill="#ffffff" fill-opacity="0.25"/>`
+    // For neo: pill face = seeded bright paper + 8px black outline (from panelElements).
+    //          Fill bar is accent-coloured. Text is ink (black on paper = readable).
+    // For blue/pink: pill face = solid accent colour. Fill bar and text overlay are white.
+    const chipBg = isNeo
+      ? background
+      : `<rect x="0" y="0" width="${W}" height="${H}" rx="${r}" fill="${accent}"/>`;
+    const barTrackFill = '#ffffff';
+    const barFill      = isNeo ? accent : '#ffffff';
+
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${svgW}" height="${svgH}">`
+      + `<defs>${clipDef}${filterDef}</defs>`
+      + `<g opacity="${finalOpacity}" transform="translate(${cx},${cy}) scale(${n2(sc)}) translate(${-cx},${-cy})">`
+      + beforeClip
+      + `<g clip-path="url(#pc-clip)">`
+      + chipBg
+      // Fill bar track (white, 25 % opacity)
+      + `<rect x="${BAR_PAD}" y="${barY}" width="${barMaxW}" height="${BAR_H}" rx="${BAR_H / 2}" fill="${barTrackFill}" fill-opacity="0.25"/>`
       // Fill bar fill
-      + (barFillW > 0 ? `<rect x="${BAR_PAD}" y="${barY}" width="${barFillW}" height="${BAR_H}" rx="${BAR_H / 2}" fill="#ffffff"/>` : '')
-      // Combined label + fraction on a single line
-      + `<text x="${cx}" y="${numY}" font-family="Inter" font-weight="800" font-size="${numSize}" fill="${panel}" text-anchor="middle">${esc(numText)}</text>`
+      + (barFillW > 0 ? `<rect x="${BAR_PAD}" y="${barY}" width="${barFillW}" height="${BAR_H}" rx="${BAR_H / 2}" fill="${barFill}"/>` : '')
+      + `<text x="${cx}" y="${numY}" font-family="Inter" font-weight="800" font-size="${numSize}" fill="${textFill}" text-anchor="middle">${esc(numText)}</text>`
+      + `</g>`
       + `</g>`
       + `</svg>`;
     return svg;

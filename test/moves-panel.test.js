@@ -1,0 +1,401 @@
+// Phase A.2: card-style signature fidelity — TDD (RED before GREEN).
+// Run: node --disable-warning=ExperimentalWarning --import ./test/env.mjs --test --test-concurrency=1 test/moves-panel.test.js
+//
+// This file tests FIVE things:
+//   1. styleTokens() in motion.js is extended to a fully-serializable token set
+//      (panelKind, papers, outlineWidth, offsetSize, badges, highlight).
+//   2. src/moves/shared/panel.js exposes panelPad, panelFilterDef, panelElements.
+//   3. Every move draws its card through the panel helper so each style has a
+//      recognisable signature in every frame.
+//   4. size() accepts optional tokens and grows 18 px in each dimension for neo.
+//   5. preview.js uses the full token set (not a bare accent colour).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(here, '..');
+
+// ── imports ───────────────────────────────────────────────────────────────────
+
+const { styleTokens, DEPTH } = await import('../src/moves/shared/motion.js');
+const { cardStyle }          = await import('../src/media/card-style.js');
+
+// Panel helper — not yet written; these imports will throw until panel.js exists.
+let panelPad, panelFilterDef, panelElements;
+try {
+  ({ panelPad, panelFilterDef, panelElements } = await import('../src/moves/shared/panel.js'));
+} catch { /* panel.js not yet created — tests below will fail */ }
+
+// Move modules
+const { move: progressChip } = await import('../src/moves/lib/progress-chip.js');
+const { move: countUp }      = await import('../src/moves/lib/count-up.js');
+const { move: checklist }    = await import('../src/moves/lib/checklist.js');
+const { move: stepCard }     = await import('../src/moves/lib/step-card.js');
+const { move: workflowCard } = await import('../src/moves/lib/workflow-card.js');
+
+// Build token sets for all three styles.
+const blueTokens = styleTokens(cardStyle('blue'));
+const pinkTokens = styleTokens(cardStyle('pink'));
+const neoTokens  = styleTokens(cardStyle('neo'));
+
+// ── Section 1: styleTokens() extended fields ──────────────────────────────────
+
+test('styleTokens blue — panelKind is "soft"', () => {
+  assert.strictEqual(blueTokens.panelKind, 'soft');
+});
+
+test('styleTokens pink — panelKind is "gradient"', () => {
+  assert.strictEqual(pinkTokens.panelKind, 'gradient');
+});
+
+test('styleTokens neo — panelKind is "outline-offset"', () => {
+  assert.strictEqual(neoTokens.panelKind, 'outline-offset');
+});
+
+test('styleTokens neo — papers is the 4-colour array', () => {
+  assert.deepStrictEqual(neoTokens.papers, ['#FFE14D', '#B8F5D2', '#FFC9E1', '#C7DBFF']);
+});
+
+test('styleTokens blue — papers is a 1-element array with the panel colour', () => {
+  assert.ok(Array.isArray(blueTokens.papers), 'papers must be an array');
+  assert.strictEqual(blueTokens.papers.length, 1);
+});
+
+test('styleTokens pink — papers is a 1-element array with the panel colour', () => {
+  assert.ok(Array.isArray(pinkTokens.papers), 'papers must be an array');
+  assert.strictEqual(pinkTokens.papers.length, 1);
+});
+
+test('styleTokens neo — outlineWidth is 8', () => {
+  assert.strictEqual(neoTokens.outlineWidth, 8);
+});
+
+test('styleTokens neo — offsetSize is 18', () => {
+  assert.strictEqual(neoTokens.offsetSize, 18);
+});
+
+test('styleTokens blue — outlineWidth is 0', () => {
+  assert.strictEqual(blueTokens.outlineWidth, 0);
+});
+
+test('styleTokens blue — offsetSize is 0', () => {
+  assert.strictEqual(blueTokens.offsetSize, 0);
+});
+
+test('styleTokens pink — outlineWidth is 0 and offsetSize is 0', () => {
+  assert.strictEqual(pinkTokens.outlineWidth, 0);
+  assert.strictEqual(pinkTokens.offsetSize, 0);
+});
+
+test('styleTokens — highlight is #FFD23F for all three styles', () => {
+  assert.strictEqual(blueTokens.highlight, '#FFD23F');
+  assert.strictEqual(pinkTokens.highlight, '#FFD23F');
+  assert.strictEqual(neoTokens.highlight,  '#FFD23F');
+});
+
+test('styleTokens — badges is a non-empty array for all three styles', () => {
+  assert.ok(Array.isArray(blueTokens.badges) && blueTokens.badges.length > 0);
+  assert.ok(Array.isArray(pinkTokens.badges) && pinkTokens.badges.length > 0);
+  assert.ok(Array.isArray(neoTokens.badges)  && neoTokens.badges.length  > 0);
+});
+
+test('styleTokens neo — badges[0].fill is #FFE14D (yellow)', () => {
+  assert.strictEqual(neoTokens.badges[0].fill, '#FFE14D');
+});
+
+test('styleTokens — result is frozen and contains no functions', () => {
+  assert.ok(Object.isFrozen(blueTokens), 'blue token set must be frozen');
+  assert.ok(Object.isFrozen(pinkTokens), 'pink token set must be frozen');
+  assert.ok(Object.isFrozen(neoTokens),  'neo token set must be frozen');
+  for (const tokens of [blueTokens, pinkTokens, neoTokens]) {
+    for (const v of Object.values(tokens)) {
+      assert.notStrictEqual(typeof v, 'function', 'token values must not be functions');
+    }
+  }
+});
+
+// ── Section 2: panel.js helper module ────────────────────────────────────────
+
+test('panel.js — panelPad() returns 0 for null', () => {
+  assert.ok(panelPad, 'panel.js must export panelPad');
+  assert.strictEqual(panelPad(null), 0);
+});
+
+test('panel.js — panelPad() returns 0 for soft/gradient', () => {
+  assert.strictEqual(panelPad(blueTokens), 0);
+  assert.strictEqual(panelPad(pinkTokens), 0);
+});
+
+test('panel.js — panelPad() returns 18 for outline-offset (neo)', () => {
+  assert.strictEqual(panelPad(neoTokens), 18);
+});
+
+test('panel.js — panelFilterDef() returns empty string for neo', () => {
+  assert.ok(panelFilterDef, 'panel.js must export panelFilterDef');
+  assert.strictEqual(panelFilterDef(neoTokens, 'x-sh'), '');
+});
+
+test('panel.js — panelFilterDef() returns a filter with correct blue shadow colour', () => {
+  const def = panelFilterDef(blueTokens, 'cu-sh');
+  assert.ok(def.includes('<filter id="cu-sh"'), 'must produce a filter element with the given id');
+  assert.ok(def.includes('feDropShadow'), 'must use feDropShadow');
+  assert.ok(def.includes('#1C36D6'), 'blue filter must embed blue shadow colour');
+});
+
+test('panel.js — panelFilterDef() returns a filter with pink shadow colour', () => {
+  const def = panelFilterDef(pinkTokens, 'pc-sh');
+  assert.ok(def.includes('#5A0F45'), 'pink filter must embed pink shadow colour');
+});
+
+test('panel.js — panelElements() neo: beforeClip is the black offset shadow rect', () => {
+  assert.ok(panelElements, 'panel.js must export panelElements');
+  const { beforeClip } = panelElements(neoTokens, { x: 0, y: 0, w: 420, h: 220, r: 36, seed: 0 });
+  assert.ok(beforeClip.length > 0, 'neo beforeClip must be non-empty');
+  assert.ok(beforeClip.includes('fill="#111111"'), 'neo beforeClip must be black (#111111)');
+  assert.ok(beforeClip.includes('x="18"'), 'neo offset rect must be at x=18');
+  assert.ok(beforeClip.includes('y="18"'), 'neo offset rect must be at y=18');
+});
+
+test('panel.js — panelElements() neo seed 0 uses yellow paper #FFE14D', () => {
+  const { background } = panelElements(neoTokens, { x: 0, y: 0, w: 420, h: 220, r: 36, seed: 0 });
+  assert.ok(background.includes('#FFE14D'), 'seed-0 panel must use yellow paper');
+  assert.ok(background.includes('stroke="#111111"'), 'neo panel must have black outline');
+  assert.ok(background.includes('stroke-width="8"'), 'neo panel must have 8px outline');
+});
+
+test('panel.js — panelElements() neo seed 1 uses mint paper #B8F5D2', () => {
+  const { background } = panelElements(neoTokens, { x: 0, y: 0, w: 420, h: 220, r: 36, seed: 1 });
+  assert.ok(background.includes('#B8F5D2'), 'seed-1 panel must use mint paper');
+});
+
+test('panel.js — panelElements() blue beforeClip is empty', () => {
+  const { beforeClip } = panelElements(blueTokens, { x: 0, y: 0, w: 420, h: 220, r: 36, filterId: 't-sh' });
+  assert.strictEqual(beforeClip, '');
+});
+
+test('panel.js — panelElements() blue background uses filter and white fill', () => {
+  const { background } = panelElements(blueTokens, { x: 0, y: 0, w: 420, h: 220, r: 36, filterId: 't-sh' });
+  assert.ok(background.includes('filter="url(#t-sh)"'), 'blue background must reference shadow filter');
+  assert.ok(background.includes('fill="#FFFFFF"'), 'blue background must use white fill');
+});
+
+// ── Section 3: move frame signatures per style ────────────────────────────────
+//
+// After the refactor, each move draws its panel through panel.js.
+//
+//   neo   — frame must contain: black offset shadow rect + seeded paper fill + stroke-width="8"
+//   pink  — frame must contain: pink flood-color (#5A0F45 in feDropShadow)
+//   blue  — frame must contain: blue flood-color (#1C36D6 in feDropShadow)
+
+function settled(moveObj, tokens, extraParams = {}) {
+  return moveObj.frame(0.5, 2.0, { ...moveObj.defaults, ...extraParams }, tokens);
+}
+
+// ── 3a: count-up ─────────────────────────────────────────────────────────────
+
+test('count-up neo — frame contains black offset shadow rect', () => {
+  const f = settled(countUp, neoTokens, { from: 0, to: 100 });
+  assert.ok(f.includes('fill="#111111"'), 'neo count-up must have black offset shadow rect');
+});
+
+test('count-up neo — frame uses seeded paper (not white) as primary panel rect', () => {
+  const f = settled(countUp, neoTokens, { from: 0, to: 100 });
+  // After refactor: primary panel has a bright paper colour (one of the 4 neo papers).
+  // Old code: <rect ... fill="#FFFFFF" rx="36"> was the only panel rect.
+  // New code: primary panel is seeded paper; white must NOT appear as panel bg.
+  const hasNeoPaper = neoTokens.papers.some((p) => f.includes(`fill="${p}"`));
+  assert.ok(hasNeoPaper, 'neo count-up must use a seeded paper colour for the panel');
+});
+
+test('count-up neo — frame has stroke-width="8" for black outline', () => {
+  const f = settled(countUp, neoTokens, { from: 0, to: 100 });
+  assert.ok(f.includes('stroke-width="8"'), 'neo count-up must have 8px black outline');
+});
+
+test('count-up pink — frame contains pink shadow flood-color #5A0F45', () => {
+  const f = settled(countUp, pinkTokens, { from: 0, to: 100 });
+  assert.ok(f.includes('#5A0F45'), 'pink count-up must embed pink shadow colour');
+});
+
+test('count-up blue — frame contains blue shadow flood-color #1C36D6', () => {
+  const f = settled(countUp, blueTokens, { from: 0, to: 100 });
+  assert.ok(f.includes('#1C36D6'), 'blue count-up must embed blue shadow colour');
+});
+
+// ── 3b: progress-chip ─────────────────────────────────────────────────────────
+// progress-chip is accent-coloured (pill shape); neo still gets the hard offset rect.
+
+test('progress-chip neo — frame contains black offset shadow rect', () => {
+  const f = settled(progressChip, neoTokens, { current: 2, total: 5 });
+  assert.ok(f.includes('fill="#111111"'), 'neo progress-chip must have black offset element');
+});
+
+test('progress-chip neo — frame has stroke-width="8"', () => {
+  const f = settled(progressChip, neoTokens, { current: 2, total: 5 });
+  assert.ok(f.includes('stroke-width="8"'), 'neo progress-chip must have 8px outline');
+});
+
+test('progress-chip pink — frame contains pink shadow colour #5A0F45', () => {
+  const f = settled(progressChip, pinkTokens, { current: 2, total: 5 });
+  assert.ok(f.includes('#5A0F45'), 'pink progress-chip must reference pink shadow colour');
+});
+
+test('progress-chip blue — frame contains blue shadow colour #1C36D6', () => {
+  const f = settled(progressChip, blueTokens, { current: 2, total: 5 });
+  assert.ok(f.includes('#1C36D6'), 'blue progress-chip must reference blue shadow colour');
+});
+
+// ── 3c: checklist ─────────────────────────────────────────────────────────────
+
+test('checklist neo — frame contains black offset shadow rect', () => {
+  const f = settled(checklist, neoTokens, { items: ['Step 1', 'Step 2'], done: 1 });
+  assert.ok(f.includes('fill="#111111"'), 'neo checklist must have black offset shadow rect');
+});
+
+test('checklist neo — frame has stroke-width="8"', () => {
+  const f = settled(checklist, neoTokens, { items: ['Step 1', 'Step 2'], done: 1 });
+  assert.ok(f.includes('stroke-width="8"'), 'neo checklist must have 8px outline');
+});
+
+test('checklist pink — frame contains pink shadow colour #5A0F45', () => {
+  const f = settled(checklist, pinkTokens, { items: ['Step 1', 'Step 2'], done: 1 });
+  assert.ok(f.includes('#5A0F45'), 'pink checklist must reference pink shadow colour');
+});
+
+test('checklist blue — frame contains blue shadow colour #1C36D6', () => {
+  const f = settled(checklist, blueTokens, { items: ['Step 1', 'Step 2'], done: 1 });
+  assert.ok(f.includes('#1C36D6'), 'blue checklist must reference blue shadow colour');
+});
+
+// ── 3d: step-card ─────────────────────────────────────────────────────────────
+
+test('step-card neo — frame contains black offset shadow rect', () => {
+  const f = settled(stepCard, neoTokens, { step: 1, total: 3, title: 'Open app', body: 'Tap it' });
+  assert.ok(f.includes('fill="#111111"'), 'neo step-card must have black offset shadow rect');
+});
+
+test('step-card neo — frame has stroke-width="8"', () => {
+  const f = settled(stepCard, neoTokens, { step: 1, total: 3, title: 'Open app', body: 'Tap it' });
+  assert.ok(f.includes('stroke-width="8"'), 'neo step-card must have 8px outline');
+});
+
+test('step-card pink — frame contains pink shadow colour #5A0F45', () => {
+  const f = settled(stepCard, pinkTokens, { step: 1, total: 3, title: 'Open app', body: 'Tap it' });
+  assert.ok(f.includes('#5A0F45'), 'pink step-card must reference pink shadow colour');
+});
+
+test('step-card blue — frame contains blue shadow colour #1C36D6', () => {
+  const f = settled(stepCard, blueTokens, { step: 1, total: 3, title: 'Open app', body: 'Tap it' });
+  assert.ok(f.includes('#1C36D6'), 'blue step-card must reference blue shadow colour');
+});
+
+// ── 3e: workflow-card ─────────────────────────────────────────────────────────
+
+test('workflow-card neo — frame contains black offset shadow rect', () => {
+  const f = settled(workflowCard, neoTokens, { steps: ['Input', 'Process', 'Output'] });
+  assert.ok(f.includes('fill="#111111"'), 'neo workflow-card must have black offset shadow rect');
+});
+
+test('workflow-card neo — frame has stroke-width="8"', () => {
+  const f = settled(workflowCard, neoTokens, { steps: ['Input', 'Process', 'Output'] });
+  assert.ok(f.includes('stroke-width="8"'), 'neo workflow-card must have 8px outline');
+});
+
+test('workflow-card pink — frame contains pink shadow colour #5A0F45', () => {
+  const f = settled(workflowCard, pinkTokens, { steps: ['Input', 'Process', 'Output'] });
+  assert.ok(f.includes('#5A0F45'), 'pink workflow-card must reference pink shadow colour');
+});
+
+test('workflow-card blue — frame contains blue shadow colour #1C36D6', () => {
+  const f = settled(workflowCard, blueTokens, { steps: ['Input', 'Process', 'Output'] });
+  assert.ok(f.includes('#1C36D6'), 'blue workflow-card must reference blue shadow colour');
+});
+
+// ── Section 4: size() accounts for neo offset shadow ─────────────────────────
+
+function assertNeoSizeBigger(moveObj, extraParams = {}) {
+  const blueSize = moveObj.size({ ...moveObj.defaults, ...extraParams }, blueTokens);
+  const neoSize  = moveObj.size({ ...moveObj.defaults, ...extraParams }, neoTokens);
+  assert.strictEqual(neoSize.w, blueSize.w + 18, `${moveObj.id} neo width = blue + 18`);
+  assert.strictEqual(neoSize.h, blueSize.h + 18, `${moveObj.id} neo height = blue + 18`);
+}
+
+test('progress-chip size() — neo is 18px wider and taller than blue', () => {
+  assertNeoSizeBigger(progressChip, { current: 1, total: 5 });
+});
+
+test('count-up size() — neo is 18px wider and taller than blue', () => {
+  assertNeoSizeBigger(countUp, { from: 0, to: 100 });
+});
+
+test('checklist size() — neo is 18px wider and taller than blue', () => {
+  assertNeoSizeBigger(checklist, { items: ['A', 'B'] });
+});
+
+test('step-card size() — neo is 18px wider and taller than blue', () => {
+  assertNeoSizeBigger(stepCard, { step: 1, total: 3, title: 'T', body: 'B' });
+});
+
+test('workflow-card size() — neo is 18px wider and taller than blue', () => {
+  assertNeoSizeBigger(workflowCard, { steps: ['A', 'B'] });
+});
+
+test('size() — null tokens returns base dimensions (backwards compat)', () => {
+  const base     = countUp.size({ from: 0, to: 100 });
+  const withNull = countUp.size({ from: 0, to: 100 }, null);
+  assert.strictEqual(withNull.w, base.w);
+  assert.strictEqual(withNull.h, base.h);
+});
+
+// ── Section 5: neo SVG canvas dimensions match size() ─────────────────────────
+
+test('count-up neo — SVG width attribute equals size() neo width', () => {
+  const { w } = countUp.size({ from: 0, to: 100 }, neoTokens);
+  const f = settled(countUp, neoTokens, { from: 0, to: 100 });
+  const match = f.match(/<svg[^>]+width="(\d+)"/);
+  assert.ok(match, 'SVG must have a width attribute');
+  assert.strictEqual(Number(match[1]), w, `SVG width must be ${w} for neo`);
+});
+
+test('count-up blue — SVG width attribute equals size() blue width', () => {
+  const { w } = countUp.size({ from: 0, to: 100 }, blueTokens);
+  const f = settled(countUp, blueTokens, { from: 0, to: 100 });
+  const match = f.match(/<svg[^>]+width="(\d+)"/);
+  assert.ok(match, 'SVG must have a width attribute');
+  assert.strictEqual(Number(match[1]), w, `SVG width must be ${w} for blue`);
+});
+
+// ── Section 6: backwards compat — raw cardStyle object still works ─────────────
+
+test('count-up — frame does not throw with a raw cardStyle object', () => {
+  const rawStyle = cardStyle('blue');
+  let f;
+  assert.doesNotThrow(() => {
+    f = countUp.frame(0.5, 2.0, { from: 0, to: 100 }, rawStyle);
+  });
+  assert.ok(f && f.startsWith('<svg'), 'frame must return an SVG string');
+});
+
+test('count-up — size() still works with 1-arg legacy call', () => {
+  const sz = countUp.size({ from: 0, to: 100 });
+  assert.ok(sz.w > 0 && sz.h > 0);
+});
+
+// ── Section 7: preview.js source — uses token set, not hard-coded accent ──────
+
+test('preview.js — does not use the old hard-coded #1C36D6 accent fallback', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'public/js/moves/preview.js'), 'utf8');
+  const oldPattern = /mod\.frame\([^)]*accent[^)]*#?1C36D6/;
+  assert.ok(!oldPattern.test(src), 'preview.js must not use the hard-coded #1C36D6 accent fallback');
+});
+
+test('preview.js — passes a token set (styleTokens / tokens) to mod.frame()', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'public/js/moves/preview.js'), 'utf8');
+  assert.ok(
+    src.includes('styleTokens') || src.includes('tokens'),
+    'preview.js must reference styleTokens or tokens when calling mod.frame()',
+  );
+});
