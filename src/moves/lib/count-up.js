@@ -108,8 +108,8 @@ const PULSE_HALF   = 0.15;            // ±0.15 s half-width around each 2-s mar
 // Width and height of the overlay card (1080×1920 canvas pixels).
 const W = 420;
 const H = 220;
-// Maximum text width with 16 px padding each side.
-const MAX_TEXT_W = W - 32;
+// Maximum text width with 32 px padding each side (spec: number must not touch card edges).
+const MAX_TEXT_W = W - 64;
 
 // ── defaults ─────────────────────────────────────────────────────────────────
 const DEFAULTS = Object.freeze({ from: 0, to: 0, unit: null });

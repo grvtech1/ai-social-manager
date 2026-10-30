@@ -22,7 +22,8 @@ import http from 'node:http';
 import { cardStyle } from '../src/media/card-style.js';
 import { styleTokens, TYPE_SCALE, FACE_ZONES } from '../src/moves/shared/motion.js';
 import { svgToPngAsync } from '../src/media/slides.js';
-import { move as countUp } from '../src/moves/lib/count-up.js';
+import { move as countUp, formatIndian } from '../src/moves/lib/count-up.js';
+import { measure } from '../src/moves/shared/metrics.js';
 import { freshDb, settingsFor } from './helpers.js';
 import { createContentItem, addVersion } from '../src/content/store.js';
 import { packageFromIdea } from '../src/scripting/template.js';
@@ -830,4 +831,79 @@ test('M05 quality-bar — beats ref: exit is animated (not a hard-cut in the SVG
   const op = outerOpacity(svgMidExit);
   assert.ok(op !== null && op < 0.9,
     `outer opacity must be fading during exit window (< 0.9); got ${op}`);
+});
+
+// ── Section: v3 padding + long-number fixes ────────────────────────────────────
+// RED until MAX_TEXT_W = W - 64 (32 px per side instead of 16).
+
+/**
+ * Extract the opacity of the accent stripe rect (height="8").
+ * Returns 1.0 when no explicit opacity attribute is set (default).
+ */
+function stripeOpacityAttr(svg) {
+  const m = svg.match(/<rect\b[^>]*\bheight="8"[^>]*>/);
+  if (!m) return null;
+  const om = m[0].match(/\bopacity="([^"]+)"/);
+  return om ? parseFloat(om[1]) : 1.0;
+}
+
+test('M05 v3 fix: "40,000" fits with >= 32 px inner padding each side (not 16)', () => {
+  // At hold time the number is at its final label "40,000" at full font size.
+  const d = 4.0;
+  const svg = countUp.frame(2.5, d, { to: 40000 }, BLUE);
+  const fontSize = numFontSize(svg);
+  const label = numText(svg) || formatIndian(40000);
+  const textW = measure(label, fontSize, 800);
+  assert.ok(
+    textW <= CARD_W - 64,
+    `"40,000" text width (${textW.toFixed(1)}px) must fit in ${CARD_W - 64}px (32px each side); ` +
+    `font was ${fontSize}px. Fix: change MAX_TEXT_W = W - 64 in count-up.js.`,
+  );
+});
+
+test('M05 v3 fix: "2,40,000" auto-shrinks and still fits within 32 px margins', () => {
+  const d = 4.0;
+  const svg = countUp.frame(2.5, d, { to: 240000 }, BLUE);
+  const fontSize = numFontSize(svg);
+  assert.ok(fontSize < 128, `"2,40,000" must shrink below 128px; got ${fontSize}`);
+  const label = numText(svg) || formatIndian(240000);
+  const textW = measure(label, fontSize, 800);
+  assert.ok(
+    textW <= CARD_W - 64,
+    `"2,40,000" text width (${textW.toFixed(1)}px) must fit in ${CARD_W - 64}px; font ${fontSize}px`,
+  );
+});
+
+test('M05 v3 fix: "₹6,911" fits within 32 px inner padding', () => {
+  const d = 4.0;
+  const svg = countUp.frame(2.5, d, { to: 6911, unit: '₹' }, BLUE);
+  const fontSize = numFontSize(svg);
+  const label = numText(svg) || formatIndian(6911, '₹');
+  const textW = measure(label, fontSize, 800);
+  assert.ok(
+    textW <= CARD_W - 64,
+    `"₹6,911" text width (${textW.toFixed(1)}px) must fit in ${CARD_W - 64}px; font ${fontSize}px`,
+  );
+});
+
+test('M05 v3 fix: hold-pulse stripe opacity dips at t=2.0 s (pulse center) vs t=1.5 s (off-pulse)', () => {
+  // Spec: stripe pulses briefly every ~2 s during hold to signal the effect is live.
+  // PULSE_PERIOD=2.0, PULSE_HALF=0.15 → pulse window is [1.85, 2.15].
+  // At t=1.5 s the stripe should be at full opacity (1.0).
+  // At t=2.0 s (pulse center) stripe opacity should be at its minimum (0.35).
+  const d = 5.0;
+  const svgAt1_5 = countUp.frame(1.5, d, { to: 40000 }, BLUE);
+  const svgAt2_0 = countUp.frame(2.0, d, { to: 40000 }, BLUE);
+  const op1_5 = stripeOpacityAttr(svgAt1_5);
+  const op2_0 = stripeOpacityAttr(svgAt2_0);
+  assert.ok(op1_5 !== null, 'stripe must exist at t=1.5');
+  assert.ok(op2_0 !== null, 'stripe must exist at t=2.0');
+  assert.ok(
+    op2_0 < op1_5,
+    `stripe at t=2.0 (${op2_0}) must be dimmer than at t=1.5 (${op1_5}); pulse not firing at 2 s mark`,
+  );
+  assert.ok(
+    op2_0 <= 0.5,
+    `stripe opacity at pulse center (t=2.0) must be ≤ 0.5; got ${op2_0}`,
+  );
 });
