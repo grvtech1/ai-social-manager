@@ -10,6 +10,7 @@ import { move as stepCard } from '../src/moves/lib/step-card.js';
 import { move as countUp } from '../src/moves/lib/count-up.js';
 import { move as workflowCard } from '../src/moves/lib/workflow-card.js';
 import { move as chapterDots } from '../src/moves/lib/chapter-dots.js';
+import { move as infoCard } from '../src/moves/lib/info-card.js';
 import { cardStyle } from '../src/media/card-style.js';
 import { styleTokens } from '../src/moves/shared/motion.js';
 import { fontPaths } from '../src/media/fonts.js';
@@ -63,6 +64,18 @@ const MOVE_SPECS = [
     move: chapterDots,
     normal: { current: 2, total: 5 },
     stress: { current: 5, total: 5 },
+  },
+  {
+    move: infoCard,
+    normal: { headline: 'ChatGPT', bullets: ['Ek AI chatbot hai', 'OpenAI ne banaya'] },
+    stress: {
+      headline: 'Kubernetes',
+      bullets: [
+        'Container orchestration platform hai',
+        'Google ne open-source kiya 2014 mein',
+        'Production mein pods aur services manage karta hai',
+      ],
+    },
   },
 ];
 

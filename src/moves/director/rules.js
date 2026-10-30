@@ -324,6 +324,51 @@ export function proposeInstances(scenes, transcript) {
     }
   }
 
+  // ── pass 4b: info-card (tool/feature + "ek" + description) ─────────────────
+  // Pattern: "[TOOL NAME (1–2 words)] ek [DESCRIPTION words] hai"
+  // Fires ONLY on the "ek" copula marker — never for plain numbers or ordinals.
+  for (const scene of scenes) {
+    const sw = scene.words ?? [];
+    for (let i = 0; i < sw.length; i += 1) {
+      if (clean(sw[i].text) !== 'ek') continue;
+
+      // Look back 1–2 words for the tool name (not a number, not an ordinal, not a stop word)
+      const BACK_STOP = new Set(['hai', 'hain', 'tha', 'aur', 'phir', 'step', 'chapter', 'mein', 'ka', 'ki', 'ke', 'se', 'ko']);
+      const toolWords = [];
+      for (let j = i - 1; j >= Math.max(0, i - 2); j -= 1) {
+        const tw = clean(sw[j].text);
+        if (BACK_STOP.has(tw)) break;
+        const numVal = parseHinglish(tw);
+        if (numVal !== null && isFinite(numVal)) break; // preceded by a number → skip
+        if (ORDINAL_WORD[tw] !== undefined) break;      // preceded by ordinal → skip
+        toolWords.unshift(sw[j].text);
+      }
+      if (toolWords.length === 0) continue;
+
+      // Look forward for description words until "hai" / "hain" / "tha" or end
+      const DESC_STOP = new Set(['hai', 'hain', 'tha', 'ho', 'the']);
+      const descWords = [];
+      for (let j = i + 1; j < Math.min(i + 8, sw.length); j += 1) {
+        const tw = clean(sw[j].text);
+        if (DESC_STOP.has(tw)) break;
+        descWords.push(sw[j].text);
+      }
+      if (descWords.length === 0) continue;
+
+      const headline   = toolWords.join(' ');
+      const bulletText = descWords.join(' ');
+      // Anchor at the first word of the tool name
+      const anchorIdx  = sw[i - toolWords.length] ? sw[i - toolWords.length].idx : sw[i].idx;
+
+      proposals.push({
+        move:   'info-card',
+        anchor: { wordIdx: anchorIdx, phrase: headline },
+        params: { headline, bullets: [bulletText] },
+        duration: DEFAULT_DURATION,
+      });
+    }
+  }
+
   // ── pass 5: fill totals for progress-chip / step-card / chapter-dots ────────
   // Uses _fillTotals (immutable map) — returns a new array with new objects.
   proposals = _fillTotals(proposals);

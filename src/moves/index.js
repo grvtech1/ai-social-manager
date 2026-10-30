@@ -35,8 +35,9 @@ import { move as stepCard } from './lib/step-card.js';
 import { move as countUp } from './lib/count-up.js';
 import { move as workflowCard } from './lib/workflow-card.js';
 import { move as chapterDots } from './lib/chapter-dots.js';
+import { move as infoCard } from './lib/info-card.js';
 
-for (const mod of [progressChip, checklist, stepCard, countUp, workflowCard, chapterDots]) {
+for (const mod of [progressChip, checklist, stepCard, countUp, workflowCard, chapterDots, infoCard]) {
   if (!registry.list().some((m) => m.id === mod.id && m.version === mod.version)) {
     registry.register(mod);
   }
