@@ -59,7 +59,10 @@ const FTITLE = 18;
 function makeStrip(title, rows, bg = BG) {
   const maxFrameH = Math.max(...rows.flatMap((r) => r.frames.map((f) => f.size.h)));
   const maxCols   = Math.max(...rows.map((r) => r.frames.length));
-  const fw        = rows[0].frames[0].size.w;
+  // Use the widest frame as the uniform slot width so neo cards (860+18=878px) never
+  // overflow the composite canvas. Using only the first frame's width (fw=860) left
+  // the neo panel's 18px hard-offset shadow and trailing glyph clipped in the SBS sheet.
+  const fw        = Math.max(...rows.flatMap((r) => r.frames.map((f) => f.size.w)));
   const sheetW    = maxCols * (fw + GAP) - GAP + PAD * 2;
   const rowH      = LROW + maxFrameH + BOT;
   const sheetH    = FTITLE + PAD + rows.length * rowH + PAD;
@@ -78,7 +81,7 @@ function makeStrip(title, rows, bg = BG) {
     svg += `>${esc(label)}</text>`;
 
     frames.forEach(({ svg: fSvg, size, caption }, fIdx) => {
-      const fx = PAD + 12 + fIdx * (size.w + GAP);
+      const fx = PAD + 12 + fIdx * (fw + GAP);
       const fy = rowY + LROW;
       svg += `<rect x="${fx}" y="${fy}" width="${size.w}" height="${size.h}" fill="${bg}"/>`;
       const png = svgToPng(fSvg);
