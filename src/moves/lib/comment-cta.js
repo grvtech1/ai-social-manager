@@ -13,7 +13,7 @@
 // Browser + Node safe: no Date / Math.random / fetch / @keyframes / animation: / foreignObject.
 // Pure: same inputs always produce the same outputs. Relative imports only.
 
-import { clamp, lerp, prog } from '../shared/ease.js';
+import { clamp, lerp, prog, easeIn } from '../shared/ease.js';
 import { pop, settle, DURATIONS } from '../shared/motion.js';
 import { panelPad, panelFilterDef, panelElements } from '../shared/panel.js';
 
@@ -33,13 +33,18 @@ const SHIMMER_PERIOD   = 1.5;                 // s between sweeps
 const STAMP_SCALE_IN   = 1.4;
 const STAMP_ROTATE_DEG = 6;
 
+// Exit phase split: first EXIT_EXPAND_F frames expand 1.0→1.1, remaining collapse 1.1→0.
+const EXIT_F           = 8;
+const EXIT_EXPAND_F    = 2;
+const EXIT_EXPAND_FRAC = EXIT_EXPAND_F / EXIT_F;  // 0.25
+
 const CARD_W    = 860;
 const CARD_H    = 220;
 const CORNER_R  = 32;
 
 const KEYWORD_FONT    = 96;
 const BODY_FONT       = 88;
-const SECONDARY_FONT  = 36;
+const SECONDARY_FONT  = 34;  // spec: 32–34 px canvas; 28 px was too close to TYPE_SCALE minimum
 
 const DEFAULT_CTA_LINE = 'Niche comment karo zaroor';
 
@@ -102,11 +107,25 @@ export const move = {
     const rot     = lerp(STAMP_ROTATE_DEG, 0, popK);   // 6° → 0°
     const entOpac = clamp(entK * 3);                    // fast fade: 0 → 1 over first ~0.11 s
 
-    // ── exit stamp-down ──────────────────────────────────────────────────
+    // ── exit stamp-down (scale 1.0→1.1→0 over 8f) ───────────────────────
+    // Phase 1 (frames 0–2, exitK 0→0.25): card expands 1.0→1.1 linearly.
+    // Phase 2 (frames 2–8, exitK 0.25→1.0): card collapses 1.1→0 with easeIn.
     const exitStart = Math.max(d - EXIT_DUR, ENTRANCE_DUR);
     const exitK     = prog(t, exitStart, EXIT_DUR);
 
-    const finalScale   = n2(exitK > 0 ? lerp(1.0, 0, exitK) : sc);
+    let finalScale;
+    if (exitK > 0) {
+      if (exitK <= EXIT_EXPAND_FRAC) {
+        // Phase 1: linear expansion 1.0 → 1.1
+        finalScale = n2(lerp(1.0, 1.1, exitK / EXIT_EXPAND_FRAC));
+      } else {
+        // Phase 2: easeIn collapse 1.1 → 0
+        const collapseK = (exitK - EXIT_EXPAND_FRAC) / (1 - EXIT_EXPAND_FRAC);
+        finalScale = n2(lerp(1.1, 0, easeIn(collapseK)));
+      }
+    } else {
+      finalScale = n2(sc);
+    }
     const finalOpacity = n2(entOpac * (1 - exitK));
     const svgRotate    = n2(exitK > 0 ? 0 : rot);
 
