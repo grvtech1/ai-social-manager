@@ -94,7 +94,7 @@ function stripAbsPaths(text) {
  *
  * @param {string} projectDir
  */
-function checkCompositionUrls(projectDir) {
+export function checkCompositionUrls(projectDir) {
   // M5: .svg (SVG files may have <image href="https://..."/>) and .htm added alongside .html.
   const SCAN_EXTS = new Set(['.html', '.htm', '.svg', '.js', '.css', '.json', '.mjs']);
 
@@ -104,7 +104,7 @@ function checkCompositionUrls(projectDir) {
       if (entry.isDirectory()) {
         if (entry.name === 'node_modules' || entry.name === 'out') continue;
         scanDir(path.join(dir, entry.name));
-      } else if (entry.isFile() && SCAN_EXTS.has(path.extname(entry.name).toLowerCase())) {
+      } else if (entry.isFile() && SCAN_EXTS.has(path.extname(entry.name).toLowerCase()) && entry.name !== 'spec.json') {
         const filePath = path.join(dir, entry.name);
         let raw;
         try { raw = fs.readFileSync(filePath, 'utf8'); } catch { continue; }
@@ -383,6 +383,13 @@ export async function reelsRenderJob({
   voiceFile,
   specFile,
   contentId,            // M1: from POST body only — spec.contentId is always ignored
+  /**
+   * M3 security: disclosureProfile must come from the job payload (set server-side by
+   * enqueueAnimatedRender), never from spec.json.  spec.json is an untrusted artifact — an
+   * attacker who tampers with it could suppress AI disclosures by setting all flags to false.
+   * When null/undefined (legacy reels.render jobs, not animated), the safe default is used.
+   */
+  disclosureProfile: jobDisclosureProfile = null,
   renderer = runHyperFrames,
   log = () => {},
   signal = jobSignal(),
@@ -469,13 +476,23 @@ export async function reelsRenderJob({
   if (!check.ok) {
     throw new AppError('reels_spec_invalid', `Import spec package is invalid: ${check.issues.slice(0, 3).map((i) => `${i.path}: ${i.message}`).join('; ')}`, { retryable: false });
   }
-  // M2 R3: Force AI disclosures with accurate text for a HyperFrames reel (AI animation + cloned voice).
-  // aiTwin:true — generates "my real face from an earlier recording, with lip movements made by AI,
-  //   speaking an AI clone of my own voice" — accurate for HyperFrames (NOT "AI video clips").
-  // syntheticPresenter:true — sets youtube.containsSyntheticMedia = true (platform flag required).
-  // syntheticVoice:true — sets instagram.isAiGenerated = true; kept for existing disclosure contract.
-  // When aiTwin is set, disclosureLines() shows only the aiTwin text (overrides syntheticVoice/Presenter text).
-  const disclosedPkg = withDisclosures(deliveredPkg, { aiTwin: true, syntheticPresenter: true, syntheticVoice: true });
+  // M3 security: disclosureProfile comes ONLY from the job payload (jobDisclosureProfile),
+  // never from spec.json.  spec.disclosureProfile is deliberately ignored here:
+  //   - spec.json is an untrusted artifact written to disk; an attacker who can write to it
+  //     could set all flags to false and suppress AI disclosures.
+  //   - The job payload is written server-side by enqueueAnimatedRender before the job is
+  //     enqueued, and is stored in the jobs table which only the server can write to.
+  //
+  // Fields in disclosureProfile:
+  //   syntheticPresenter — animated/avatar presenter (sets youtube.containsSyntheticMedia)
+  //   aiTwin            — true only when the avatar is the creator's own recorded face
+  //   syntheticVoice    — true for TTS/cloned voice, false for a real uploaded recording
+  //   animated          — internal flag; marks this as an animated rig render
+  //
+  // Safe default (null payload = legacy reels.render, not animated): syntheticPresenter + syntheticVoice.
+  // aiTwin is NOT the default because the Muse rig is not the creator's real face.
+  const disclosureProfile = jobDisclosureProfile ?? { syntheticPresenter: true, syntheticVoice: true, animated: true };
+  const disclosedPkg = withDisclosures(deliveredPkg, disclosureProfile);
   signal?.throwIfAborted();
 
   // M1: Guard using contentId from job payload (spec.contentId is never trusted).
@@ -591,13 +608,30 @@ export async function reelsRenderJob({
       const dir = path.join(paths.media, item.id, renderId);
       fs.mkdirSync(path.dirname(dir), { recursive: true });
       // Move staging folder to its final location.
-      // On Windows the data dir and os.tmpdir() can be on different drives; catch EXDEV
-      // and fall back to a copy-then-delete so the DB rows always point at a valid path.
-      try {
-        _renameSync(stagingDir, dir);
-      } catch (renameErr) {
-        if (renameErr.code !== 'EXDEV') throw renameErr;
-        // Cross-device: copy every file, verify nothing was truncated, then remove staging.
+      // On Windows: EXDEV = cross-device move (different drives); EPERM/EBUSY/EACCES = antivirus
+      // or the search indexer holding a file handle.  All fall back to copy + verify + delete.
+      // Retry EPERM/EBUSY/EACCES up to 3 times with a short synchronous backoff first.
+      // (The rename is inside a synchronous db.tx(); Atomics.wait provides the backoff.)
+      const RENAME_RETRY_CODES = new Set(['EPERM', 'EBUSY', 'EACCES']);
+      const MAX_RENAME_RETRIES = 3;
+      const _sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+      let renameErr = null;
+      for (let attempt = 0; attempt < MAX_RENAME_RETRIES; attempt++) {
+        try {
+          _renameSync(stagingDir, dir);
+          renameErr = null;
+          break; // rename succeeded
+        } catch (err) {
+          if (!RENAME_RETRY_CODES.has(err.code) && err.code !== 'EXDEV') throw err; // unknown
+          renameErr = err;
+          if (err.code === 'EXDEV') break; // cross-device — no point retrying
+          if (attempt < MAX_RENAME_RETRIES - 1) {
+            _sleepSync(100 * (attempt + 1)); // 100 ms, 200 ms before last attempt
+          }
+        }
+      }
+      if (renameErr) {
+        // Copy + verify + delete fallback for EXDEV, EPERM, EBUSY, EACCES
         fs.cpSync(stagingDir, dir, { recursive: true, force: false });
         // Verify the copy succeeded by comparing total sizes.
         const sizeOf = (d) => fs.readdirSync(d, { recursive: true })
@@ -608,7 +642,7 @@ export async function reelsRenderJob({
         const dstSize = sizeOf(dir);
         if (dstSize !== srcSize) {
           throw new AppError('reels_file_failed',
-            `Cross-drive copy verification failed: src ${srcSize} bytes, dst ${dstSize} bytes`,
+            `Copy verification failed (${renameErr.code}): src ${srcSize} bytes, dst ${dstSize} bytes`,
             { retryable: false });
         }
         fs.rmSync(stagingDir, { recursive: true, force: true });

@@ -92,6 +92,9 @@ export function sourceForCover(db, render) {
   const mode = pkg ? presenterMode(pkg) : 'none';
   // Camera or avatar: the original clip (throws when it is missing). Any other mode than a full-AI video ('none'),
   // e.g. a photo-only presenter, still has no clip of him to make covers from, as before.
+  // 'animated' mode: covers are not supported through this path — the animated render pipeline
+  // handles everything.  Reaching here means the caller used the wrong route.
+  if (mode === 'animated') throw conflict('Animated videos do not use the cover maker — the animated render pipeline handles the final video directly.', 'Use the animated video workflow.');
   if (TAKE_KINDS[mode] || mode !== 'none') return takeFor(db, render);
   // Full-AI video: use the render's own video path.
   // Pinned to render.dir (not just paths.media) to prevent path-traversal via a tampered render row.

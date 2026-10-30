@@ -86,6 +86,9 @@ function assetOfKind(db, id, kinds) {
 
 export function setPresenter(db, settings, contentId, { mode, assetId = null, focusY = null, background = null, studioGrade = null, backdropAssetId = null }) {
   if (!PRESENTER_MODES.includes(mode)) throw invalid('Choose none, photo, camera or avatar');
+  // 'animated' is in PRESENTER_MODES (package-schema.js) but is set by the animated-render pipeline,
+  // not by this presenter-settings action.  PRESENTER_KIND['animated'] is undefined, so guard early.
+  if (mode === 'animated') throw conflict('Animated presenter is managed by the animated video builder — use the animated render workflow.', 'To set up the animated presenter, go to Studio → Animated video.');
   if (background !== null && background !== undefined && !['original', 'studio'].includes(background)) throw invalid('Background must be original or studio');
   if (studioGrade !== null && !STUDIO_GRADE_NAMES.includes(studioGrade)) throw invalid('Choose a valid studio colour profile');
   if (assetId) assetOfKind(db, assetId, [PRESENTER_KIND[mode]]);

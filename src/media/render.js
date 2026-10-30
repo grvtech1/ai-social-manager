@@ -1073,6 +1073,9 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
   const cardStyleObj = styleOfSettings(settings);
   const narrationAsset = db.get("SELECT * FROM assets WHERE content_id = ? AND kind = 'audio_narration' ORDER BY created_at DESC LIMIT 1", contentId);
   const mode = presenterMode(pkg);
+  // Item 6: animated presenter videos use the animated-render pipeline, not this render path.
+  // Reaching this function with mode='animated' means the caller used the wrong route.
+  if (mode === 'animated') throw conflict('Ye animated video hai', 'Animated video banao use karo');
   const withPresenter = mode !== 'none';
   // When this render is a fallback because AI Edit could not run, the queued job payload carries
   // aiEditSkip: { reason, step, at } (set by renderAsRecorded in recording-route.js). Look it up

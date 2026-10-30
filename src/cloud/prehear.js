@@ -34,6 +34,10 @@ const CLIP_KIND = Object.freeze({ camera: 'presenter_video', avatar: 'avatar_vid
  */
 export function recordingFor(db, contentId, pkg) {
   const mode = presenterMode(pkg);
+  // CLIP_MODES = Set(['camera', 'avatar']): 'animated' and 'none' are not clip modes.
+  // For animated presenter, the voice_narration/audio_narration asset provides prehear audio
+  // (same as the 'none' full-AI path below).  CLIP_KIND['animated'] would be undefined but
+  // is never accessed because CLIP_MODES.has('animated') is false.
   if (CLIP_MODES.has(mode)) {
     const rec = pkg.presenter?.assetId ? db.get('SELECT * FROM assets WHERE id = ?', pkg.presenter.assetId) : null;
     return rec && rec.kind === CLIP_KIND[mode] && rec.content_id === contentId ? rec : null;

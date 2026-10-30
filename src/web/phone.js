@@ -193,6 +193,8 @@ const PHONE_BLOCKED = [
   [/^\/api\/reels\/render$/, 'any'],
   // Slice 8: move save/approve/suggest change editorial timelines — laptop-only writes.
   [/^\/api\/content\/[^/]+\/moves\/(save|approve|suggest)$/, 'write'],
+  // Animated presenter build + HyperFrames render: reads local rig files, copies WAV, runs reels.render — laptop only.
+  [/^\/api\/content\/[^/]+\/animated-render$/, 'any'],
 ];
 
 // Jobs only the laptop may start again (POST /api/jobs/:id/retry): the same reasons as above.

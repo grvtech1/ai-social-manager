@@ -424,7 +424,11 @@
     "cameraLayout": "face",
     "splitOrder": "faceTop",
     "background": "original",
-    "look": "polish"
+    "look": "polish",
+    "animated": {
+      "rigDir": "",
+      "rhubarbPath": ""
+    }
   },
   "stock": {
     "provider": "pexels",

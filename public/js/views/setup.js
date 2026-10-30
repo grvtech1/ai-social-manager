@@ -106,7 +106,7 @@ const SECTIONS = {
     ['backup.pruneRendersAfterDays', 'Delete working files of old renders after (days; approved/published videos and exports are kept)', 'number'],
   ],
   presenter: [
-    ['presenter.defaultMode', 'Presenter for new videos', 'select', 'none = full-screen visuals · photo = your photo + your recorded voice · camera = you record each video on your phone · avatar = an AI clip made from your photo (labelled as AI)', ['none', 'photo', 'camera', 'avatar']],
+    ['presenter.defaultMode', 'Presenter for new videos', 'select', 'none = full-screen visuals · photo = your photo + your recorded voice · camera = you record each video on your phone · avatar = an AI clip made from your photo (labelled as AI) · animated = Muse animated avatar presenter (lip-synced, rig configured in local-tools.json)', ['none', 'photo', 'camera', 'avatar', 'animated']],
     ['presenter.focusY', 'Where your face centre is in the photo (0 = top, 1 = bottom)', 'number'],
     ['presenter.presenterHeight', 'Presenter height in px (of 1920; the clip half gets the rest)', 'number'],
     ['presenter.speakingIndicator', 'Show a live voice waveform under your photo', 'checkbox'],
@@ -305,12 +305,18 @@ export async function render(el, _rest, params = {}) {
     if (key === 'presenter') {
       const photos = (await api('GET', '/api/assets')).filter((a) => a.kind === 'presenter_photo');
       const current = photos.find((p) => p.id === fresh.presenter.photoAssetId);
+      const animatedStatus = await api('GET', '/api/presenter/animated/status').catch(() => ({ configured: false, rigDir: null, rhubarbPath: null }));
       extra = html`<div class="card"><h3>Your presenter photo</h3>
         <p class="small">Front-facing, even light, plain background, head and shoulders, at least 1080 px wide. Used for "My photo" videos and as the cover face. It stays on this PC, but it appears in your videos and covers — which also go to Telegram if phone review is on — and in backups (including the backup folder, such as your Google Drive, if you set one).</p>
         ${current ? html`<div class="face-pick"><img src="${current.url}" alt="Your presenter photo"></div>` : html`<p class="muted small">No photo yet.</p>`}
         <label class="field"><span>Upload a photo (.jpg/.png)</span><input type="file" name="presenterPhoto" accept=".png,.jpg,.jpeg"></label>
         <label class="check field small"><input type="checkbox" name="presenterConsent"><span>This is me.</span></label>
-        <button class="btn primary" data-photo type="button">Save photo</button></div>`;
+        <button class="btn primary" data-photo type="button">Save photo</button></div>
+      <div class="card" id="animated-rig-card"><h3>Animated presenter rig</h3>
+        <p class="small">Muse animated avatar — rig directory aur Rhubarb lipsync binary. Ye paths <code>data\\local-tools.json</code> mein set karo (Settings se nahi hote). Baad mein Studio mein "Animated video banao" button aayega.</p>
+        <div class="field"><span class="field-label">Rig directory</span><p class="muted small" id="animated-rig-dir">${animatedStatus.rigDir ? animatedStatus.rigDir : 'Not configured — set animatedRigDir in data\\local-tools.json'}</p></div>
+        <div class="field"><span class="field-label">Rhubarb path</span><p class="muted small" id="animated-rhubarb-path">${animatedStatus.rhubarbPath ? animatedStatus.rhubarbPath : 'Not configured (neutral mouth only) — set animatedRhubarbPath in data\\local-tools.json'}</p></div>
+        ${animatedStatus.configured ? html`<p class="small success-text">Rig configured. Studio mein type = animated set karo to "Animated video banao" button milega.</p>` : ''}</div>`;
     }
     if (key === 'automation') {
       extra = await telegramCard();
