@@ -69,6 +69,46 @@ export function approvedTimelineKey(db, versionId) {
 }
 
 /**
+ * M6 render-time: returns the approved-timeline fingerprint ONLY when the render layout would
+ * actually draw moves (face or mixed).  Returns null for non-face layouts so the render
+ * fingerprint changes when the presenter layout is switched after approval, triggering a
+ * re-render that shows the correct QC warning instead of silently skipping moves.
+ *
+ * @param {import('../db/database.js').Database} db
+ * @param {string} versionId
+ * @param {boolean} isFace — true when chooseLayout === 'face' || 'mixed' for this render
+ * @returns {string | null}
+ */
+export function layoutAwareApprovedKey(db, versionId, isFace) {
+  if (!isFace) return null;
+  return approvedTimelineKey(db, versionId);
+}
+
+/**
+ * M6 render-time: when there is an approved move timeline but the current render layout is
+ * non-face, returns a Hinglish QC warning string.  Used by render.js to surface the issue in
+ * the rendered video's timings_json.moveQcWarning.
+ *
+ * Returns null when no approved timeline exists (no moves to warn about).
+ *
+ * @param {import('../db/database.js').Database} db
+ * @param {string} versionId
+ * @returns {string | null}
+ */
+export function nonFaceMoveWarning(db, versionId) {
+  try {
+    const row = db.get(
+      "SELECT id FROM move_timelines WHERE version_id = ? AND status = 'approved' LIMIT 1",
+      versionId,
+    );
+    if (row) return 'Effects sirf face layout mein lagte hain — layout badla hai';
+  } catch {
+    // table not yet created — no warning
+  }
+  return null;
+}
+
+/**
  * Returns the face rectangle for a move window.
  * Uses per-cue silhouette samples (faceExtentForCue) when available;
  * falls back to static headTop/neck fractions; returns null for faceless video.

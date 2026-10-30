@@ -31,7 +31,7 @@ import { keytermsFrom } from './asr-deepgram.js';
 import { savedTranscript } from './transcript.js';
 import { applyTranscriptAligned } from '../cloud/align-hindi.js';
 import { alignScenes, mergePauses } from './sentence-timing.js';
-import { renderMoveOverlays, approvedTimelineKey } from '../moves/index.js'; // moves hook
+import { renderMoveOverlays, approvedTimelineKey, layoutAwareApprovedKey, nonFaceMoveWarning } from '../moves/index.js'; // moves hook
 import { applyCuts, isFiller, keptSeconds, planCuts, remapTime } from './tighten.js';
 import { detectPauses, fitWordsToPauses, recordingLevels } from './silence.js';
 import { carryOverCover } from './cover-carryover.js';
@@ -1101,7 +1101,11 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
   const coldOpenActive = Boolean(coldOpenSrc && COLD_OPEN_FILES[coldOpenSrc.kind] === coldOpenSrc.asset?.kind && coldOpenSrc.asset.path && fs.existsSync(coldOpenSrc.asset.path));
   if (coldOpenResolved && !coldOpenActive) log('cold open: skipped, the chosen point has no clip file here (a stock clip or your screen recording)', null, 'warn');
   // The rows are read again here: the scan above may have just made a clean copy.
-  const fingerprint = sha256(canonicalJson(renderFingerprintInput(pkg, renderSettings(settings, narrationAsset, pkg, transcriptKey(db, pkg, narrationAsset), screenKey(screenAssets(sceneAssets()), settings), approvedTimelineKey(db, version.id)))));
+  // M6 render-time: fingerprint includes approved timeline key ONLY for face/mixed layouts.
+  // When layout switches to split/full after approval, the key becomes null (same as
+  // "no approved timeline") so the render fingerprint changes and a fresh render is triggered,
+  // which will show the Hinglish QC warning via nonFaceMoveWarning below.
+  const fingerprint = sha256(canonicalJson(renderFingerprintInput(pkg, renderSettings(settings, narrationAsset, pkg, transcriptKey(db, pkg, narrationAsset), screenKey(screenAssets(sceneAssets()), settings), layoutAwareApprovedKey(db, version.id, face)))));
 
   if (!force && !preview) {
     const reused = reuseRender(db, { contentId, versionId: version.id, fingerprint });
@@ -1516,6 +1520,12 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     // wordsOf and pkg.scenes are available here regardless of layout type.
     const moveSpoken = buildMoveSpoken(pkg.scenes, wordsOf);
     let moveQcWarning = null;
+    // M6 render-time: if layout changed to non-face after moves were approved, warn.
+    // The fingerprint already uses null for non-face (so the render re-runs), and this
+    // warning is stored in timings_json.moveQcWarning so the Studio QC banner shows it.
+    if (!face) {
+      moveQcWarning = nonFaceMoveWarning(db, version.id);
+    }
     if (face) {
       // Your clip full frame (face a little below centre), then the cards, pop-ups and hook line.
       const sourceFile = audio.presenterFile ?? presenterAsset.path;
