@@ -39,6 +39,7 @@ import { findRevisits } from '../research/revisit.js';
 import { regenerateScene } from '../scripting/variants.js';
 import { createMonthlyRecap } from '../research/recap.js';
 import { applyStockPicks, holdIfWaiting } from '../content/presenter-actions.js';
+import { presenterMode } from '../content/presenter.js';
 import { makeStoryboard } from '../content/storyboard-job.js';
 import { canScanFaces, joinPlannedTakes, planJoins, scanTakeFaces, sweepAsrLeftovers, transcribeTakes } from '../content/takes-job.js';
 import { afterPlan, afterPlanChain, afterTranscribe, afterTranscribeChain, asRecordedOnError, clearAiEditWaitingReport, fileRecordingAsTake, insertAiEditWaitingReport, renderAsRecorded, routesThroughAiEdit, SWITCHED_OFF } from '../content/recording-route.js';
@@ -200,7 +201,7 @@ export async function maybeAutoApprove({ db, settings, contentId, log }) {
 }
 
 // quickTunnel: the temporary public link Instagram fetches carousel pictures and chosen covers through (src/publishing/quick-tunnel.js).
-export function createHandlers({ db, secrets, getSettings, quickTunnel = null,veoRuntime = null }) {
+export function createHandlers({ db, secrets, getSettings, quickTunnel = null, veoRuntime = null, _renderer = null }) {
   return {
     ...(veoRuntime?.handlers??{}),
     noop: (p) => p,
@@ -341,7 +342,16 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null,ve
         ctx.log(`script ready — waiting for ${wait} before rendering`);
         return { ...r, waitingFor: wait };
       }
-      if (chain) enqueue(db, { type: 'content.render', payload: { contentId, chain: true }, idempotencyKey: `render:${r.versionId}`, maxAttempts: 2 });
+      // Item 2(b): animated packages must not be auto-rendered via content.render —
+      // the animated render pipeline is triggered separately (Studio → Animated video).
+      if (chain) {
+        const scripted = currentVersion(db, contentId);
+        if (presenterMode(scripted?.package) === 'animated') {
+          ctx.log('Script tayar — Animated video banao se banao (Studio → Animated video)');
+        } else {
+          enqueue(db, { type: 'content.render', payload: { contentId, chain: true }, idempotencyKey: `render:${r.versionId}`, maxAttempts: 2 });
+        }
+      }
       return r;
     },
 
@@ -352,6 +362,14 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null,ve
     'editor.delivery': (payload) => renderEditorDelivery({db,...payload}),
     'content.render': async ({ contentId, force = false, chain = true, local = false }, ctx) => {
       const settings = getSettings();
+      // Item 2(a): animated packages use the animated render pipeline (Studio → Animated video).
+      // Skip silently so no Kaggle upload is triggered. The animated render job is enqueued
+      // separately by POST /api/content/:id/animated-render.
+      const currentPkg = currentVersion(db, contentId)?.package;
+      if (presenterMode(currentPkg) === 'animated') {
+        ctx.log('Animated presenter hai — animated render workflow se banao (Studio → Animated video)');
+        return { skipped: 'animated' };
+      }
       // Cloud rendering (Setup): the render joins the next Kaggle batch; QC starts when it comes back.
       // A metadata-only edit still reuses the last render here at once.
       if (!local && cloudConfigured(settings, secrets) && (force || !canReuseRender(db, settings, contentId))) {
@@ -386,6 +404,8 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null,ve
       ),
       // A: _snapshotProject defaults to the real snapshotProject in reels-render.js
       // F: Pass job id so the duplicate-running check can exclude self
+      // _renderer: injectable for tests — null means use the real runHyperFrames renderer
+      ...(_renderer !== null ? { renderer: _renderer } : {}),
       jobId: ctx.job.id,
       log: ctx.log,
       signal: ctx.signal,

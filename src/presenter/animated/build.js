@@ -42,13 +42,14 @@ const SHAPE_INDEX = { X: 0, A: 1, B: 2, C: 3, D: 4, E: 5, F: 6, G: 7, H: 8 };
 // ---------------------------------------------------------------------------
 
 function assertRigConfig({ rigDir, gsapPath }) {
+  const PATH_HINT = 'data\\local-tools.json mein set karo';
   if (!rigDir) throw new AppError('animated_presenter_config', 'Animated presenter rig directory is not configured. Set presenter.animated.rigDir.', { status: 412 });
   if (isUncPath(rigDir)) throw new AppError('animated_presenter_config', 'Rig directory must not be a UNC path.', { status: 412 });
-  if (!fs.existsSync(rigDir)) throw new AppError('animated_presenter_config', `Rig directory not found: ${rigDir}`, { status: 412 });
-  if (!fs.statSync(rigDir).isDirectory()) throw new AppError('animated_presenter_config', `Rig path is not a directory: ${rigDir}`, { status: 412 });
+  if (!fs.existsSync(rigDir)) throw new AppError('animated_presenter_config', `Rig directory not found: ${path.basename(rigDir)} — ${PATH_HINT}`, { status: 412 });
+  if (!fs.statSync(rigDir).isDirectory()) throw new AppError('animated_presenter_config', `Rig path is not a directory: ${path.basename(rigDir)} — ${PATH_HINT}`, { status: 412 });
   const rigJsonPath = path.join(rigDir, 'muse-rig.json');
-  if (!fs.existsSync(rigJsonPath)) throw new AppError('animated_presenter_config', `muse-rig.json not found in ${rigDir}`, { status: 412 });
-  if (!gsapPath || !fs.existsSync(gsapPath)) throw new AppError('animated_presenter_config', `gsap.min.js not found at ${gsapPath}. Set gsapPath in the rig config.`, { status: 412 });
+  if (!fs.existsSync(rigJsonPath)) throw new AppError('animated_presenter_config', `muse-rig.json not found in rig dir: ${path.basename(rigDir)} — ${PATH_HINT}`, { status: 412 });
+  if (!gsapPath || !fs.existsSync(gsapPath)) throw new AppError('animated_presenter_config', `gsap.min.js not found: ${path.basename(gsapPath ?? '')} — ${PATH_HINT}`, { status: 412 });
   return rigJsonPath;
 }
 

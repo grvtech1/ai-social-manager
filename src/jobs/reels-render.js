@@ -104,7 +104,7 @@ export function checkCompositionUrls(projectDir) {
       if (entry.isDirectory()) {
         if (entry.name === 'node_modules' || entry.name === 'out') continue;
         scanDir(path.join(dir, entry.name));
-      } else if (entry.isFile() && SCAN_EXTS.has(path.extname(entry.name).toLowerCase())) {
+      } else if (entry.isFile() && SCAN_EXTS.has(path.extname(entry.name).toLowerCase()) && entry.name !== 'spec.json') {
         const filePath = path.join(dir, entry.name);
         let raw;
         try { raw = fs.readFileSync(filePath, 'utf8'); } catch { continue; }
@@ -608,13 +608,30 @@ export async function reelsRenderJob({
       const dir = path.join(paths.media, item.id, renderId);
       fs.mkdirSync(path.dirname(dir), { recursive: true });
       // Move staging folder to its final location.
-      // On Windows the data dir and os.tmpdir() can be on different drives; catch EXDEV
-      // and fall back to a copy-then-delete so the DB rows always point at a valid path.
-      try {
-        _renameSync(stagingDir, dir);
-      } catch (renameErr) {
-        if (renameErr.code !== 'EXDEV') throw renameErr;
-        // Cross-device: copy every file, verify nothing was truncated, then remove staging.
+      // On Windows: EXDEV = cross-device move (different drives); EPERM/EBUSY/EACCES = antivirus
+      // or the search indexer holding a file handle.  All fall back to copy + verify + delete.
+      // Retry EPERM/EBUSY/EACCES up to 3 times with a short synchronous backoff first.
+      // (The rename is inside a synchronous db.tx(); Atomics.wait provides the backoff.)
+      const RENAME_RETRY_CODES = new Set(['EPERM', 'EBUSY', 'EACCES']);
+      const MAX_RENAME_RETRIES = 3;
+      const _sleepSync = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+      let renameErr = null;
+      for (let attempt = 0; attempt < MAX_RENAME_RETRIES; attempt++) {
+        try {
+          _renameSync(stagingDir, dir);
+          renameErr = null;
+          break; // rename succeeded
+        } catch (err) {
+          if (!RENAME_RETRY_CODES.has(err.code) && err.code !== 'EXDEV') throw err; // unknown
+          renameErr = err;
+          if (err.code === 'EXDEV') break; // cross-device — no point retrying
+          if (attempt < MAX_RENAME_RETRIES - 1) {
+            _sleepSync(100 * (attempt + 1)); // 100 ms, 200 ms before last attempt
+          }
+        }
+      }
+      if (renameErr) {
+        // Copy + verify + delete fallback for EXDEV, EPERM, EBUSY, EACCES
         fs.cpSync(stagingDir, dir, { recursive: true, force: false });
         // Verify the copy succeeded by comparing total sizes.
         const sizeOf = (d) => fs.readdirSync(d, { recursive: true })
@@ -625,7 +642,7 @@ export async function reelsRenderJob({
         const dstSize = sizeOf(dir);
         if (dstSize !== srcSize) {
           throw new AppError('reels_file_failed',
-            `Cross-drive copy verification failed: src ${srcSize} bytes, dst ${dstSize} bytes`,
+            `Copy verification failed (${renameErr.code}): src ${srcSize} bytes, dst ${dstSize} bytes`,
             { retryable: false });
         }
         fs.rmSync(stagingDir, { recursive: true, force: true });

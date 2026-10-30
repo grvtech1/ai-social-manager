@@ -19,6 +19,7 @@ import { AppError } from '../src/core/errors.js';
 import { checkCompositionUrls } from '../src/jobs/reels-render.js';
 import { enqueueAnimatedRender, registerAnimatedRender } from '../src/web/api-animated.js';
 import { validateAnimatedSettings } from '../src/web/api-animated.js';
+import { validatePresenterFilePath } from '../src/presenter/path-validate.js';
 import { buildAnimatedProject } from '../src/presenter/animated/build.js';
 import { LOCAL_ONLY_SETTINGS, localTools } from '../src/core/local-tools.js';
 import { createRouter, ok, fail, send } from '../src/web/http.js';
@@ -1408,27 +1409,27 @@ test('L1: 202 response body does not expose projectDir or specFile', async (t) =
 });
 
 // ---------------------------------------------------------------------------
-// Item 1 (H2 enhanced): route-level test runs the handler and files a render row
+// Item 1 (H2 enhanced): real handler test via createHandlers — fake only renderer
 // ---------------------------------------------------------------------------
 
-test('H2: handler runs with fakeRenderer and files a render row in state succeeded',
-  { timeout: 60_000 },
-  async () => {
-    let ffmpegAvailable = false;
-    try {
-      const { ffmpegVersion } = await import('../src/media/ffmpeg.js');
-      ffmpegAvailable = Boolean(ffmpegVersion());
-    } catch { /* not installed */ }
-    if (!ffmpegAvailable) return; // skip without FFmpeg
+test('H2: createHandlers reels.render handler files a render row with AI flags (animated root)',
+  { timeout: 90_000 },
+  async (t) => {
+    const { ffmpegVersion } = await import('../src/media/ffmpeg.js');
+    if (!ffmpegVersion()) {
+      t.skip('FFmpeg not installed');
+      return;
+    }
 
-    const { reelsRenderJob } = await import('../src/jobs/reels-render.js');
     const { ffmpeg } = await import('../src/media/ffmpeg.js');
     const { withJobContext } = await import('../src/core/job-context.js');
     const { packageFromIdea } = await import('../src/scripting/template.js');
     const { getIdea } = await import('../src/research/ideas.js');
+    const { createHandlers } = await import('../src/jobs/handlers.js');
+    const { animatedProjectsRoot } = await import('../src/web/api-animated.js');
 
-    // A fake renderer that creates a real MP4 (required by reelsRenderJob finalize step)
-    async function fakeRenderH2(projectDir) {
+    // Fake renderer: produces a real MP4 from the vo.wav already in the project
+    async function fakeRenderer(projectDir) {
       const outDir2 = path.join(projectDir, 'out');
       fs.mkdirSync(outDir2, { recursive: true });
       const outFile = path.join(outDir2, 'render.mp4');
@@ -1447,10 +1448,9 @@ test('H2: handler runs with fakeRenderer and files a render row in state succeed
     }
 
     const db = freshDb();
-    updateSettings(db, { publisher: { platforms: ['youtube', 'instagram'] } });
+    updateSettings(db, { publishing: { platforms: ['youtube', 'instagram'] } });
     const contentId = insertItem(db, 'scripted');
 
-    // Full package from idea (passes validatePackage inside reelsRenderJob)
     const idea = getIdea('agents-explained');
     const pkg = packageFromIdea(idea, defaultSettings());
     const vId = newId('ver');
@@ -1461,60 +1461,87 @@ test('H2: handler runs with fakeRenderer and files a render row in state succeed
     );
     db.run('UPDATE content_items SET current_version_id = ? WHERE id = ?', vId, contentId);
 
-    // Voice asset — needs a real WAV so fakeRenderH2's ffmpeg produces a valid MP4
+    // Voice WAV: proper duration + loudness so the finalize step accepts it
     const fps = 30;
     const sceneDur = 2.5;
     const sceneTimings = pkg.scenes.map((s, i) => ({ sceneId: s.id, start: i * sceneDur, end: (i + 1) * sceneDur }));
     const totalDur = pkg.scenes.length * sceneDur;
     const nFrames = Math.ceil(totalDur * fps);
-    const assetId2 = newId('ast');
-    const wavPath2 = path.join(paths.uploads, `${assetId2}.wav`);
+    const assetId = newId('ast');
+    const wavPath = path.join(paths.uploads, `${assetId}.wav`);
     fs.mkdirSync(paths.uploads, { recursive: true });
-    // Use ffmpeg to create a proper WAV (a 1-sample stub produces a 0-duration MP4 which breaks finalize)
     const ctrl3 = new AbortController();
     const scope3 = { signal: ctrl3.signal, active: true, ownsLease: () => true };
     await withJobContext(scope3, () =>
       ffmpeg(['-y', '-f', 'lavfi', '-i', `sine=frequency=440:sample_rate=48000:d=${totalDur}`,
-        '-af', 'loudnorm=I=-14:TP=-1:LRA=11', '-ac', '1', '-c:a', 'pcm_s16le', wavPath2], { timeoutMs: 20_000 })
+        '-af', 'loudnorm=I=-14:TP=-1:LRA=11', '-ac', '1', '-c:a', 'pcm_s16le', wavPath],
+        { timeoutMs: 20_000 })
     );
     db.run(
       `INSERT INTO assets (id, content_id, kind, path, original_name, sha256, origin, usage_rights, platforms_allowed_json, voice_consent, illustrative, privacy_checked, created_at, meta_json)
        VALUES (?, ?, 'voice_narration', ?, 'vo.wav', 'aaaa', 'generated', 'owned', '["youtube"]', 1, 0, 1, ?, ?)`,
-      assetId2, contentId, wavPath2, nowIso(), JSON.stringify({ scenes: sceneTimings }),
+      assetId, contentId, wavPath, nowIso(), JSON.stringify({ scenes: sceneTimings }),
     );
 
-    // Enqueue with a fake mouth-cue generator (neutral X for all frames)
-    const result = await enqueueAnimatedRender(db, defaultSettings(), contentId, {
+    // Enqueue via API (real build path, real payload written to DB)
+    const enqueueResult = await enqueueAnimatedRender(db, defaultSettings(), contentId, {
       _rigConfig: { rigDir: FIXTURE_RIG_DIR, gsapPath: FIXTURE_GSAP, fps },
       _getMouthCues: async () => ({ shapes: new Array(nFrames).fill('X') }),
     });
-    assert.ok(result.jobId, 'job must be enqueued');
+    assert.ok(enqueueResult.jobId, 'job must be enqueued');
 
-    // Get job payload from DB (projectDir/voiceFile/specFile not in return after L1 fix)
-    const jobRow = db.get('SELECT payload_json FROM jobs WHERE id = ?', result.jobId);
+    const jobRow = db.get('SELECT payload_json FROM jobs WHERE id = ?', enqueueResult.jobId);
     const payload = JSON.parse(jobRow.payload_json);
 
-    // Run the handler directly with fakeRenderer + passthrough paths (path validation tested elsewhere)
+    // Assert: payload.root === 'animated' → animatedProjectsRoot() is used
+    assert.equal(payload.root, 'animated', 'payload.root must be "animated"');
+    const animRoot = animatedProjectsRoot();
+    assert.ok(
+      payload.projectDir.startsWith(animRoot),
+      `projectDir ${payload.projectDir} must be inside animatedProjectsRoot() ${animRoot}`,
+    );
+
+    // Run the REAL handler via createHandlers — fake only the renderer
+    const noopSecrets = { has: () => false, get: async () => null };
+    const handlers = createHandlers({
+      db,
+      secrets: noopSecrets,
+      getSettings: () => defaultSettings(),
+      _renderer: fakeRenderer,
+    });
+
     const ctrl = new AbortController();
+    const handlerCtx = {
+      log: () => {},
+      job: { id: enqueueResult.jobId },
+      heartbeat: () => {},
+      signal: ctrl.signal,
+    };
+
     const scope = { signal: ctrl.signal, active: true, ownsLease: () => true };
     const handlerResult = await withJobContext(scope, () =>
-      reelsRenderJob({
-        db,
-        settings: defaultSettings(),
-        projectDir: payload.projectDir,
-        voiceFile: payload.voiceFile,
-        specFile: payload.specFile,
-        contentId: payload.contentId,
-        renderer: fakeRenderH2,
-        _validatePaths: (d, v, s) => ({ projectDir: d, voiceFile: v, specFile: s }),
-        _snapshotProject: (src) => src,
-        log: () => {},
-        signal: ctrl.signal,
-      })
+      handlers['reels.render'](payload, handlerCtx)
     );
+
     assert.ok(handlerResult.renderId, 'handler must file a renderId');
+
+    // Assert render row is in succeeded state
     const renderRow = db.get('SELECT status FROM renders WHERE id = ?', handlerResult.renderId);
     assert.equal(renderRow?.status, 'succeeded', `render row must be "succeeded", got "${renderRow?.status}"`);
+
+    // Assert stored package has AI disclosure flags
+    const verRow = db.get('SELECT package_json FROM content_versions WHERE id = ?', renderRow ? db.get('SELECT version_id FROM renders WHERE id = ?', handlerResult.renderId)?.version_id : null);
+    const storedPkg = JSON.parse(verRow?.package_json ?? '{}');
+    assert.strictEqual(
+      storedPkg.platforms?.youtube?.containsSyntheticMedia,
+      true,
+      'stored package must have containsSyntheticMedia=true (AI disclosure)',
+    );
+    assert.strictEqual(
+      storedPkg.platforms?.instagram?.isAiGenerated,
+      true,
+      'stored package must have instagram.isAiGenerated=true',
+    );
   },
 );
 
@@ -1613,4 +1640,180 @@ test('M1: card libFile outside the allowed moves/lib directory is rejected', asy
   } finally {
     fs.rmSync(outsideDir, { recursive: true, force: true });
   }
+});
+
+// ---------------------------------------------------------------------------
+// Item 2(a): content.render handler skips animated packages before queueCloudRender
+// ---------------------------------------------------------------------------
+
+test('Item 2(a): content.render skips animated package — returns { skipped:"animated" } without cloud or local render', async () => {
+  const { createHandlers } = await import('../src/jobs/handlers.js');
+  const db = freshDb();
+  const contentId = insertItem(db, 'scripted');
+  // Version with presenter.mode = 'animated'
+  const vId = newId('ver');
+  db.run(
+    `INSERT INTO content_versions (id, content_id, version_no, package_json, content_hash, created_by, created_at)
+     VALUES (?, ?, 1, ?, 'h1', 'test', ?)`,
+    vId, contentId, JSON.stringify({ presenter: { mode: 'animated' }, scenes: [], platforms: {} }), nowIso(),
+  );
+  db.run('UPDATE content_items SET current_version_id = ? WHERE id = ?', vId, contentId);
+
+  const logs = [];
+  const handlers = createHandlers({
+    db,
+    secrets: { has: () => false, get: async () => null },
+    getSettings: () => defaultSettings(),
+  });
+  const ctx = {
+    log: (...args) => logs.push(args),
+    job: { id: 'j-render-a' }, heartbeat: () => {}, signal: new AbortController().signal,
+  };
+  // RED: currently throws conflict 'Ye animated video hai' from renderContent
+  // GREEN: returns { skipped: 'animated' } cleanly without hitting renderContent/queueCloudRender
+  const result = await handlers['content.render']({ contentId, chain: false }, ctx);
+  assert.equal(result?.skipped, 'animated', 'content.render must return { skipped:"animated" } for animated packages');
+  assert.ok(
+    !logs.some(([m]) => /cloud|batch|kaggle/i.test(String(m))),
+    'must not emit cloud/batch log — animated guard must fire before queueCloudRender',
+  );
+  // No downstream jobs queued
+  assert.equal(db.all("SELECT id FROM jobs WHERE type = 'content.qc'").length, 0);
+});
+
+// ---------------------------------------------------------------------------
+// Item 2(b): content.script chain skips content.render enqueue for animated packages
+// ---------------------------------------------------------------------------
+
+test('Item 2(b): content.script (template path, no AI) does not enqueue content.render for animated defaultMode', async () => {
+  // scriptContent has a non-AI path: when no AI is configured and a topic.idea_id exists,
+  // it uses packageFromIdea. If defaultMode='animated' the resulting package has mode='animated'.
+  // The chain step (chain=true) should then skip the content.render enqueue.
+  const { createHandlers } = await import('../src/jobs/handlers.js');
+  const db = freshDb();
+
+  // Topic with idea_id so scriptContent uses packageFromIdea (no AI needed)
+  const topicId = newId('top');
+  db.run(
+    `INSERT INTO topics (id, title, pillar, kind, origin, idea_id, created_at, updated_at)
+     VALUES (?, 'Agents explained', 'tutorial', 'editorial', 'idea_bank', 'agents-explained', ?, ?)`,
+    topicId, nowIso(), nowIso(),
+  );
+  const contentId = newId('cnt');
+  db.run(
+    `INSERT INTO content_items (id, title, language, state, topic_id, target_platforms_json, created_at, updated_at)
+     VALUES (?, 'Agents explained', 'en', 'idea', ?, '["youtube"]', ?, ?)`,
+    contentId, topicId, nowIso(), nowIso(),
+  );
+
+  const animatedSettings = {
+    ...defaultSettings(),
+    presenter: { ...defaultSettings().presenter, defaultMode: 'animated' },
+  };
+  const handlers = createHandlers({
+    db,
+    secrets: { has: () => false, get: async () => null }, // no AI key → template path
+    getSettings: () => animatedSettings,
+  });
+  const logs = [];
+  const ctx = {
+    log: (...a) => logs.push(a),
+    job: { id: 'j-script-b' }, heartbeat: () => {}, signal: new AbortController().signal,
+  };
+
+  const before = db.all("SELECT id FROM jobs WHERE type = 'content.render'").length;
+  // chain=true: without guard, content.script would enqueue content.render after scripting
+  await handlers['content.script']({ contentId, chain: true }, ctx);
+  const after = db.all("SELECT id FROM jobs WHERE type = 'content.render'").length;
+
+  // RED: currently enqueues content.render (guard is absent)
+  // GREEN: guard fires, no enqueue, Hinglish note logged
+  assert.equal(after, before, 'content.script must NOT enqueue content.render for animated packages');
+  assert.ok(
+    logs.some(([m]) => /animated/i.test(String(m))),
+    'content.script must log a note about animated workflow skip',
+  );
+});
+
+// ---------------------------------------------------------------------------
+// L1: Path stripping — error messages must show basenames, not full paths
+// ---------------------------------------------------------------------------
+
+test('L1 validatePresenterFilePath: non-existent path shows basename not full path + hint', () => {
+  const fullPath = 'C:/Users/Gaurav/Documents/AI-PopUp-work/tools/rhubarb.exe';
+  assert.throws(
+    () => validatePresenterFilePath(fullPath, 'rhubarbPath'),
+    (err) => {
+      assert.ok(err instanceof AppError, 'AppError thrown');
+      // Must contain the basename
+      assert.match(err.message, /rhubarb\.exe/, 'basename in message');
+      // Must NOT contain the directory part of the full path
+      assert.ok(!err.message.includes('AI-PopUp-work'), 'full path not in message');
+      // Must contain the hint
+      assert.match(err.message, /local-tools\.json/, 'hint present in message');
+      return true;
+    },
+  );
+});
+
+test('L1 validatePresenterFilePath: not-a-file path shows basename not full path + hint', () => {
+  const fullPath = 'C:/Users/Gaurav/Documents/AI-PopUp-work/tools';
+  // A directory exists, so existsSync passes but isFile fails
+  // Use FIXTURE_RIG_DIR which is a real directory
+  assert.throws(
+    () => validatePresenterFilePath(FIXTURE_RIG_DIR, 'gsapPath'),
+    (err) => {
+      assert.ok(err instanceof AppError, 'AppError thrown');
+      // FIXTURE_RIG_DIR ends in 'muse' — basename of the path
+      assert.ok(err.message.includes('muse'), 'basename in message');
+      // Must NOT contain the parent directory components
+      assert.ok(!err.message.includes('fixtures'), 'parent dir not in message');
+      // Must contain the hint
+      assert.match(err.message, /local-tools\.json/, 'hint present in message');
+      return true;
+    },
+  );
+});
+
+test('L1 validateAnimatedSettings: relative rigDir shows basename not full path + hint', () => {
+  assert.throws(
+    () => validateAnimatedSettings({ rigDir: 'relative/path/to/my-rig', rhubarbPath: '' }),
+    (err) => {
+      assert.ok(err instanceof AppError);
+      // basename of 'relative/path/to/my-rig' is 'my-rig'
+      assert.match(err.message, /my-rig/, 'basename in message');
+      // full path not in message
+      assert.ok(!err.message.includes('relative/path/to'), 'full relative path not in message');
+      // hint
+      assert.match(err.message, /local-tools\.json/, 'hint present in message');
+      return true;
+    },
+  );
+});
+
+test('L1 buildAnimatedProject: non-existent rigDir error shows basename not full path + hint', async () => {
+  const fakePath = 'C:/Users/Gaurav/Documents/AI-PopUp-work/presenter/nonexistent-rig';
+  let err;
+  try {
+    await buildAnimatedProject({
+      db: null,
+      contentId: 'cnt_l1test',
+      scenes: [],
+      voiceFile: null,
+      mouthCues: [],
+      rigConfig: { rigDir: fakePath, gsapPath: FIXTURE_GSAP, fps: 30 },
+      duration: 1,
+      blinks: [],
+      outDir: paths.tmp,
+    });
+  } catch (e) {
+    err = e;
+  }
+  assert.ok(err instanceof AppError, 'AppError thrown');
+  // basename is 'nonexistent-rig'
+  assert.match(err.message, /nonexistent-rig/, 'basename in message');
+  // full path not in message
+  assert.ok(!err.message.includes('AI-PopUp-work'), 'full path not in message');
+  // hint
+  assert.match(err.message, /local-tools\.json/, 'hint present in message');
 });

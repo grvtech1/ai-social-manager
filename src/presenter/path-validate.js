@@ -24,33 +24,35 @@ export function isUncPath(p) {
  * @param {string} label    Human-readable label used in error messages (e.g. 'Rhubarb executable')
  * @returns {boolean}       true = valid, false = empty (feature off)
  */
+const PATH_HINT = 'data\\local-tools.json mein set karo';
+
 export function validatePresenterFilePath(p, label) {
   if (p === '') return false;
   if (isUncPath(p)) {
     throw new AppError(
       'animated_presenter_config',
-      `${label} must not be a UNC path: ${p}`,
+      `${label} must not be a UNC path: ${path.basename(p)} — ${PATH_HINT}`,
       { status: 412 },
     );
   }
   if (!path.isAbsolute(p)) {
     throw new AppError(
       'animated_presenter_config',
-      `${label} must be an absolute path, got: ${p}`,
+      `${label} must be an absolute path, got: ${path.basename(p)} — ${PATH_HINT}`,
       { status: 412 },
     );
   }
   if (!fs.existsSync(p)) {
     throw new AppError(
       'animated_presenter_config',
-      `${label} not found: ${p}`,
+      `${label} not found: ${path.basename(p)} — ${PATH_HINT}`,
       { status: 412 },
     );
   }
   if (!fs.statSync(p).isFile()) {
     throw new AppError(
       'animated_presenter_config',
-      `${label} is not a file: ${p}`,
+      `${label} is not a file: ${path.basename(p)} — ${PATH_HINT}`,
       { status: 412 },
     );
   }
