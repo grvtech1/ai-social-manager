@@ -299,6 +299,49 @@ test('buildAnimatedProject: contentId too long throws AppError 422', async () =>
 });
 
 // ---------------------------------------------------------------------------
+// M4: AI label text follows the disclosure profile (Item 5)
+// ---------------------------------------------------------------------------
+
+test('M4: label is "AI ANIMATION" only (no AI VOICE) when syntheticVoice=false', async () => {
+  const outDir = makeOutDir('m4-label-real-voice');
+  const result = await buildAnimatedProject({
+    db: null,
+    contentId: 'cnt_m4_realvoice',
+    scenes: SAMPLE_SCENES,
+    voiceFile: null,
+    mouthCues: MOUTH_CUES,
+    rigConfig: fakeRigConfig(),
+    duration: DURATION,
+    blinks: BLINKS,
+    outDir,
+    disclosureProfile: { syntheticPresenter: true, aiTwin: false, syntheticVoice: false },
+  });
+  const html = fs.readFileSync(path.join(result.projectDir, 'index.html'), 'utf8');
+  // Must NOT contain "AI VOICE" when syntheticVoice is false
+  assert.ok(!html.includes('AI VOICE'), 'label must not say "AI VOICE" when syntheticVoice=false');
+  // Must still contain "AI ANIMATION"
+  assert.match(html, /AI ANIMATION/, 'label must still say "AI ANIMATION"');
+});
+
+test('M4: label is "AI VOICE · AI ANIMATION" when syntheticVoice=true', async () => {
+  const outDir = makeOutDir('m4-label-tts');
+  const result = await buildAnimatedProject({
+    db: null,
+    contentId: 'cnt_m4_tts',
+    scenes: SAMPLE_SCENES,
+    voiceFile: null,
+    mouthCues: MOUTH_CUES,
+    rigConfig: fakeRigConfig(),
+    duration: DURATION,
+    blinks: BLINKS,
+    outDir,
+    disclosureProfile: { syntheticPresenter: true, aiTwin: false, syntheticVoice: true },
+  });
+  const html = fs.readFileSync(path.join(result.projectDir, 'index.html'), 'utf8');
+  assert.match(html, /AI VOICE.*AI ANIMATION|AI ANIMATION.*AI VOICE/, 'label must say "AI VOICE · AI ANIMATION" when syntheticVoice=true');
+});
+
+// ---------------------------------------------------------------------------
 // Settings: presenter.animated defaults keep everything off
 // ---------------------------------------------------------------------------
 

@@ -13,9 +13,20 @@
 // selectPose is exported for unit tests.
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { paths } from '../../config.js';
 import { AppError } from '../../core/errors.js';
 import { isUncPath } from '../path-validate.js';
+import { ffmpeg } from '../../media/ffmpeg.js';
+
+// M1: Move modules must live in src/moves/lib (injectable for tests via _movesLibDir).
+// This allowlists the only directory the app author controls.  innerHTML = m.frame(...) is
+// safe for these modules because: (a) they only reach assertSafeCopy when they resolve inside
+// the allowlisted src/moves/lib directory — an attacker cannot path-traverse to a different
+// module; (b) the frame() function is authored by the app developer and consumed by the HyperFrames
+// player (a fully offline, sandboxed renderer) — there is no DOM surface a visitor can reach.
+const _HERE = path.dirname(fileURLToPath(import.meta.url));
+const DEFAULT_MOVES_LIB_DIR = path.resolve(_HERE, '../../moves/lib');
 
 // M1: moveId allowlist — only lower-case letters, digits and hyphens, max 40 chars.
 const MOVE_ID_RE = /^[a-z0-9-]{1,40}$/;
@@ -225,7 +236,7 @@ function buildWordChunks(wordTimes, duration) {
  *   Each entry: { sceneId, moveId, params, start, end }.
  *   When non-null and non-empty, generates card hosts + `<script type="module">` driver.
  */
-function generateHtml({ museRig, rigJs, duration, fps, poses, mouthIndices, blinks, scenes, wordTimes, cards, voFileName = 'vo.wav' }) {
+function generateHtml({ museRig, rigJs, duration, fps, poses, mouthIndices, blinks, scenes, wordTimes, cards, voFileName = 'vo.wav', syntheticVoice = true }) {
   const DURATION = Number(duration.toFixed(2));
   // M1: Use safeJson for all JSON-in-script blocks to prevent </script> injection and U+2028/2029 issues.
   const data = safeJson({ fps, poses, mouth: mouthIndices, blinks, rig: museRig, base: 'assets/muse/' });
@@ -390,9 +401,12 @@ window._updateCards = function(t) {
 </head>
 <body>
 <div id="root" data-composition-id="main" data-start="0" data-duration="${DURATION}" data-width="1080" data-height="1920">
-<!-- AI label (AI voice / AI character are labelled): first 4.6 s and the last 3 s -->
-<div id="ai-open" class="ailabel clip" data-start="0" data-duration="4.6" data-track-index="10">AI VOICE · AI ANIMATION</div>
-<div id="ai-close" class="ailabel clip" data-start="${Math.max(0, DURATION - 3).toFixed(2)}" data-duration="3" data-track-index="10">AI VOICE · AI ANIMATION</div>
+<!-- Disclosure label: shown at start and end; text depends on syntheticVoice flag (see build.js) -->
+${(() => {
+    const label = syntheticVoice ? 'AI VOICE · AI ANIMATION' : 'AI ANIMATION';
+    return `<div id="ai-open" class="ailabel clip" data-start="0" data-duration="4.6" data-track-index="10">${label}</div>
+<div id="ai-close" class="ailabel clip" data-start="${Math.max(0, DURATION - 3).toFixed(2)}" data-duration="3" data-track-index="10">${label}</div>`;
+  })()}
 ${capsBodyHtml}${cardHostsHtml ? `\n${cardHostsHtml}` : ''}
 <div id="presenter-host" class="clip" data-start="0" data-duration="${DURATION}" data-track-index="5"><div id="muse"></div></div>
 <audio id="vo" class="clip" src="assets/${voFileName}" data-start="0" data-duration="${DURATION}" data-track-index="20"></audio>
@@ -460,6 +474,7 @@ export async function buildAnimatedProject({
   cards = null,
   package: pkg = null,           // H2: written to spec.json so reels-render can validate the package
   disclosureProfile = null,      // M4: written to spec.json for reels-render
+  _movesLibDir = null,           // M1: injectable for tests (default: src/moves/lib)
 }) {
   // Validate contentId at entry — must be URL-safe and bounded
   if (!/^[A-Za-z0-9_-]{1,80}$/.test(String(contentId ?? ''))) {
@@ -554,12 +569,13 @@ export async function buildAnimatedProject({
   fs.mkdirSync(path.join(projectDir, 'assets', 'vendor'), { recursive: true });
   fs.mkdirSync(path.join(projectDir, 'assets', 'muse'), { recursive: true });
 
-  // L2: resolve rig parent dir once (both gsap and muse-rig.js must live there)
+  // L2: resolve rig parent dir once (muse-rig.js must live there); gsap may live anywhere.
   const rigParentReal = path.resolve(path.dirname(rigDir));
   const rigDirReal    = path.resolve(rigDir);
 
   // Copy rig assets (no http URLs, all local files) — lstat check before each copy
-  assertSafeCopy(gsapPath, [rigParentReal], 'gsap.min.js');
+  // gsap.min.js is allowed to sit in its own vendor directory (may differ from the rig's parent).
+  assertSafeCopy(gsapPath, [path.resolve(path.dirname(gsapPath))], 'gsap.min.js');
   fs.copyFileSync(gsapPath, path.join(projectDir, 'assets', 'vendor', 'gsap.min.js'));
   assertSafeCopy(rigJsPath, [rigParentReal], 'muse-rig.js');
   fs.copyFileSync(rigJsPath, path.join(projectDir, 'assets', path.basename(rigJsPath)));
@@ -571,22 +587,42 @@ export async function buildAnimatedProject({
     }
   }
 
-  // Copy voice file if provided — M3: keep real extension (not hardcoded .wav)
+  // Copy voice file if provided.
+  // M3: non-WAV narration (mp3/m4a/webm/ogg) is converted to PCM WAV so the project always
+  // contains vo.wav and validateReelsPaths / reels.render can use it without an extra decode step.
   let copiedVoicePath = null;
-  let voFileName = 'vo.wav'; // default for HTML audio element src
+  const voFileName = 'vo.wav'; // always wav after potential conversion
   if (voiceFile && fs.existsSync(voiceFile)) {
     assertSafeCopy(voiceFile, [paths.uploads, paths.media], 'voice file');
-    const voExt = path.extname(voiceFile) || '.wav';
-    voFileName = `vo${voExt}`;
     copiedVoicePath = path.join(projectDir, 'assets', voFileName);
-    fs.copyFileSync(voiceFile, copiedVoicePath);
+    const voExt = (path.extname(voiceFile) || '').toLowerCase();
+    if (voExt === '.wav') {
+      fs.copyFileSync(voiceFile, copiedVoicePath);
+    } else {
+      // Convert to PCM WAV (16-bit, 48 kHz, mono) so the project is self-contained
+      await ffmpeg(['-y', '-i', voiceFile, '-c:a', 'pcm_s16le', '-ar', '48000', '-ac', '1', copiedVoicePath]);
+    }
+  }
+
+  // M1: Resolve the moves/lib allowed root once (injectable for tests).
+  // libFile must resolve inside src/moves/lib so only author-controlled modules are copied.
+  const movesLibDir = _movesLibDir ?? DEFAULT_MOVES_LIB_DIR;
+  let movesLibReal;
+  try {
+    movesLibReal = fs.realpathSync(movesLibDir);
+  } catch {
+    // Directory does not exist yet (fresh clone): use the canonical path without resolving
+    movesLibReal = path.resolve(movesLibDir);
   }
 
   // Copy move lib files and build resolved card data for HTML generation
   const resolvedCards = (Array.isArray(cards) && cards.length > 0) ? cards.map((card) => {
     // Copy the move ES module into assets/moves/<moveId>.js
     if (card.libFile && fs.existsSync(card.libFile)) {
-      assertSafeCopy(card.libFile, [], `move module ${card.moveId}`);
+      // M1: Only modules that resolve inside src/moves/lib are allowed.
+      // innerHTML = m.frame(...) is safe because frame() comes only from this allowlisted directory
+      // and the HyperFrames renderer is a fully offline, sandboxed player with no visitor DOM surface.
+      assertSafeCopy(card.libFile, [movesLibReal], `move module ${card.moveId}`);
       const movesDir = path.join(projectDir, 'assets', 'moves');
       fs.mkdirSync(movesDir, { recursive: true });
       fs.copyFileSync(card.libFile, path.join(movesDir, `${card.moveId}.js`));
@@ -615,6 +651,9 @@ export async function buildAnimatedProject({
     wordTimes,
     cards: resolvedCards,
     voFileName,
+    // M4: label shows "AI VOICE · AI ANIMATION" for TTS/cloned, "AI ANIMATION" for real uploaded voice.
+    // Default true (conservative) when no disclosureProfile is supplied.
+    syntheticVoice: disclosureProfile?.syntheticVoice ?? true,
   });
   fs.writeFileSync(path.join(projectDir, 'index.html'), html);
 

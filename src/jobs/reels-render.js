@@ -383,6 +383,13 @@ export async function reelsRenderJob({
   voiceFile,
   specFile,
   contentId,            // M1: from POST body only — spec.contentId is always ignored
+  /**
+   * M3 security: disclosureProfile must come from the job payload (set server-side by
+   * enqueueAnimatedRender), never from spec.json.  spec.json is an untrusted artifact — an
+   * attacker who tampers with it could suppress AI disclosures by setting all flags to false.
+   * When null/undefined (legacy reels.render jobs, not animated), the safe default is used.
+   */
+  disclosureProfile: jobDisclosureProfile = null,
   renderer = runHyperFrames,
   log = () => {},
   signal = jobSignal(),
@@ -469,17 +476,22 @@ export async function reelsRenderJob({
   if (!check.ok) {
     throw new AppError('reels_spec_invalid', `Import spec package is invalid: ${check.issues.slice(0, 3).map((i) => `${i.path}: ${i.message}`).join('; ')}`, { retryable: false });
   }
-  // M4: Honor spec.disclosureProfile when present; fall back to correct Muse/P3 defaults.
-  // spec.disclosureProfile is written by enqueueAnimatedRender and controls:
+  // M3 security: disclosureProfile comes ONLY from the job payload (jobDisclosureProfile),
+  // never from spec.json.  spec.disclosureProfile is deliberately ignored here:
+  //   - spec.json is an untrusted artifact written to disk; an attacker who can write to it
+  //     could set all flags to false and suppress AI disclosures.
+  //   - The job payload is written server-side by enqueueAnimatedRender before the job is
+  //     enqueued, and is stored in the jobs table which only the server can write to.
+  //
+  // Fields in disclosureProfile:
   //   syntheticPresenter — animated/avatar presenter (sets youtube.containsSyntheticMedia)
   //   aiTwin            — true only when the avatar is the creator's own recorded face
   //   syntheticVoice    — true for TTS/cloned voice, false for a real uploaded recording
-  //   animated          — internal flag; marks this as an animated rig render (no disclosure text)
+  //   animated          — internal flag; marks this as an animated rig render
   //
-  // Legacy default (no profile in spec): syntheticPresenter + syntheticVoice.
-  // aiTwin ("my real face from an earlier recording") is NOT the default because the Muse rig
-  // is an animated avatar — not the creator's real face.
-  const disclosureProfile = spec.disclosureProfile ?? { syntheticPresenter: true, syntheticVoice: true, animated: true };
+  // Safe default (null payload = legacy reels.render, not animated): syntheticPresenter + syntheticVoice.
+  // aiTwin is NOT the default because the Muse rig is not the creator's real face.
+  const disclosureProfile = jobDisclosureProfile ?? { syntheticPresenter: true, syntheticVoice: true, animated: true };
   const disclosedPkg = withDisclosures(deliveredPkg, disclosureProfile);
   signal?.throwIfAborted();
 

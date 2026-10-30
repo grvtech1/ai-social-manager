@@ -59,6 +59,7 @@ import { fullAiNext } from '../content/full-ai.js';
 import { afterRenderFiled } from '../content/after-render.js';
 import { reelsRenderJob } from './reels-render.js';
 import { validateReelsPaths, reelsProjectsRoot } from '../web/reels-paths.js';
+import { animatedProjectsRoot } from '../web/api-animated.js';
 // Slice 5 (29 Oct 2026): voice audition picker — join selected candidate WAVs then preview.
 import { readCandidates, selectVoiceCandidates } from '../content/voice-candidates.js';
 
@@ -374,9 +375,15 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null,ve
       specFile: payload.specFile,
       // M1: contentId comes from the POST body (stored in payload), never from the spec file.
       contentId: payload.contentId,
-      // M3/A: Re-validate paths + snapshot inside the job to close the TOCTOU window.
-      // The validator returns { projectDir, voiceFile, specFile } with resolved absolute paths.
-      _validatePaths: (d, v, s) => validateReelsPaths(d, v, s, reelsProjectsRoot()),
+      // M3 security: disclosureProfile from the job payload (server-side, trusted), never spec.json.
+      disclosureProfile: payload.disclosureProfile ?? null,
+      // H2: animated projects live in animatedProjectsRoot(), not reelsProjectsRoot().
+      // payload.root === 'animated' is set by enqueueAnimatedRender; all other reels.render
+      // jobs continue to use reelsProjectsRoot() (unchanged from before).
+      _validatePaths: (d, v, s) => validateReelsPaths(
+        d, v, s,
+        payload.root === 'animated' ? animatedProjectsRoot() : reelsProjectsRoot(),
+      ),
       // A: _snapshotProject defaults to the real snapshotProject in reels-render.js
       // F: Pass job id so the duplicate-running check can exclude self
       jobId: ctx.job.id,

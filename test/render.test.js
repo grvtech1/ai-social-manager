@@ -10,6 +10,36 @@ import { renderContent } from '../src/media/render.js';
 import { runQc } from '../src/qc/run.js';
 import { ffmpegVersion, probe, isFastStart } from '../src/media/ffmpeg.js';
 
+// ---------------------------------------------------------------------------
+// Item 6: renderContent raises conflict for animated-mode packages
+// ---------------------------------------------------------------------------
+
+test('renderContent: package with presenter.mode="animated" raises conflict (wrong path)', async () => {
+  const db = freshDb();
+  const settings = settingsFor(db, { review: { humanOnly: false } });
+  const idea = getIdea('counter-arguments');
+  const item = createContentItem(db, { title: idea.title, series: idea.series, pillar: idea.pillar });
+  // Build a package with mode='animated' via spread — minimal override
+  const basePkg = packageFromIdea(idea, settings);
+  const animatedPkg = { ...basePkg, presenter: { ...(basePkg.presenter ?? {}), mode: 'animated' } };
+  addVersion(db, item.id, animatedPkg, { createdBy: 'test' });
+  await assert.rejects(
+    () => renderContent({ db, secrets: null, settings, contentId: item.id }),
+    (err) => {
+      assert.ok(
+        err.code === 'conflict' || err.status === 409,
+        `expected conflict(409) for animated mode, got code="${err.code}" status=${err.status}: ${err.message}`,
+      );
+      // Error must be user-friendly (Hinglish or clear English) and not expose internal paths
+      assert.ok(
+        /animated/i.test(err.message),
+        `error message must mention "animated", got: ${err.message}`,
+      );
+      return true;
+    },
+  );
+});
+
 test('renders a 1080×1920 H.264/AAC master with captions and passes automatic QC', { skip: !ffmpegVersion() && 'FFmpeg not installed', timeout: 420_000 }, async () => {
   const db = freshDb();
   // A Windows voice is synthetic, so Human-only (default on) is switched off for this test.

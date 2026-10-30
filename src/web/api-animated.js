@@ -135,12 +135,14 @@ function pruneAnimatedProjects(contentId, currentProjectDir, keep = 2) {
  * Returns null when animatedRigDir is not configured in local-tools.json.
  */
 function buildRigConfig(_settings) {
-  const { animatedRigDir: rigDir, animatedRhubarbPath: rhubarbPath } = localTools();
+  const { animatedRigDir: rigDir, animatedRhubarbPath: rhubarbPath, animatedGsapPath } = localTools();
   if (!rigDir) return null;
   // Validate at spawn time (re-validate even if settings exist from an earlier session)
   validateAnimatedSettings({ rigDir, rhubarbPath: rhubarbPath || '' });
-  // gsap.min.js lives next to the rig folder (parent of rigDir)
-  const gsapPath = path.join(path.dirname(rigDir), 'gsap.min.js');
+  // gsap.min.js: use the explicitly configured path when set (it may live in a separate vendor
+  // directory such as spikes/hyperframes-c0/proj/assets/vendor).  Fall back to the sibling-of-rig
+  // convention only when animatedGsapPath is not set in data/local-tools.json.
+  const gsapPath = animatedGsapPath || path.join(path.dirname(rigDir), 'gsap.min.js');
   return { rigDir, gsapPath, rhubarbPath: rhubarbPath || '', fps: 30 };
 }
 
@@ -395,6 +397,11 @@ export async function enqueueAnimatedRender(db, settings, contentId, {
       projectDir: buildResult.projectDir,
       voiceFile: projectVoiceFile,
       specFile: buildResult.specFile,
+      // H2: signal to handlers.js to validate paths against animatedProjectsRoot() not reelsProjectsRoot()
+      root: 'animated',
+      // M3 security: disclosureProfile in the payload is the trusted source; reels-render.js ignores
+      // any disclosureProfile written to spec.json (untrusted artifact on disk).
+      disclosureProfile,
     },
     idempotencyKey: idemKey,
     maxAttempts: 2,
@@ -444,19 +451,20 @@ export function registerAnimatedRender(router, ctx) {
     const tools = localTools();
     const rigDir = tools.animatedRigDir || null;
     const rhubarbPath = tools.animatedRhubarbPath || null;
+    const gsapPath = tools.animatedGsapPath || null;
     ok(res, {
       configured: Boolean(rigDir),
       rigDir: rigDir ? path.basename(rigDir) : null,
       rhubarbPath: rhubarbPath ? path.basename(rhubarbPath) : null,
+      gsapPath: gsapPath ? path.basename(gsapPath) : null,
     });
   });
 
   // Laptop-only: phone.js PHONE_BLOCKED keeps phones out; inline check is defence-in-depth.
   router.post('/api/content/:id/animated-render', async (req, res, params) => {
     if (req.viaPhone) throw new AppError('laptop_only', 'Do this on the laptop.', { status: 403 });
-    ok(res, await enqueueAnimatedRender(db, getSettings(), params.id, {
-      _rigConfig,
-      _outDir,
-    }), 202);
+    const r = await enqueueAnimatedRender(db, getSettings(), params.id, { _rigConfig, _outDir });
+    // L1: strip absolute filesystem paths from the HTTP response; they are in the job payload (DB only).
+    ok(res, { queued: r.queued, jobId: r.jobId }, 202);
   });
 }

@@ -627,3 +627,30 @@ test('F: reelsRenderJob allows a second job when first is already succeeded (not
     }
   }
 );
+
+// ---------------------------------------------------------------------------
+// Item 3 (M3 security): disclosureProfile from spec.json is IGNORED — must
+// come from the job payload only.  An attacker who writes a tampered spec with
+// all-false flags must NOT be able to suppress the AI disclosure.
+// ---------------------------------------------------------------------------
+
+test('M3 security: all-false disclosureProfile in spec.json does not suppress disclosure',
+  { skip: !ffmpegVersion() && 'FFmpeg not installed' },
+  async () => {
+    // runHappyPath passes spec.disclosureProfile = all-false but passes no disclosureProfile
+    // to the job itself.  After the fix, the job ignores spec.disclosureProfile and uses the
+    // hardened default (syntheticPresenter=true).
+    const { result, db } = await runHappyPath({
+      disclosureProfile: { syntheticPresenter: false, aiTwin: false, syntheticVoice: false, animated: false },
+    });
+    // The disclosed package is stored in content_versions (the renders table has no package_json column).
+    const renderRow = db.get('SELECT version_id FROM renders WHERE id = ?', result.renderId);
+    const version = db.get('SELECT package_json FROM content_versions WHERE id = ?', renderRow?.version_id);
+    const pkg = JSON.parse(version?.package_json ?? '{}');
+    assert.strictEqual(
+      pkg.platforms?.youtube?.containsSyntheticMedia,
+      true,
+      'containsSyntheticMedia must be true regardless of all-false flags in spec.json — disclosureProfile must come from job payload, not spec',
+    );
+  },
+);

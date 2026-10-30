@@ -19,9 +19,13 @@ export const LOCAL_ONLY_SETTINGS = Object.freeze([
   ['ai', 'local', 'baseUrl'],
   // Animated presenter rig and lip-sync tool: programs the app runs on this PC.
   // A stolen dashboard session must not be able to point the app at arbitrary executables.
-  // Set these in data/local-tools.json (animatedRigDir, animatedRhubarbPath), never via HTTP.
+  // Set these in data/local-tools.json (animatedRigDir, animatedRhubarbPath, animatedGsapPath), never via HTTP.
   ['presenter', 'animated', 'rigDir'],
   ['presenter', 'animated', 'rhubarbPath'],
+  // gsap.min.js may live in a separate vendor directory (e.g. a different spike project).
+  // Configuring it locally prevents a stolen session from redirecting the asset copy to an
+  // arbitrary path outside the app's own vendor tree.
+  ['presenter', 'animated', 'gsapPath'],
 ]);
 
 /** The programs (Piper, Python, cloudflared) and addresses named in data/local-tools.json ('' when the file does not name them). */
@@ -39,9 +43,11 @@ export function localTools() {
     publicBaseUrl: pick('publicBaseUrl'),
     pythonExe: pick('pythonExe'),
     cloudflaredExe: pick('cloudflaredExe'),
-    // Animated presenter: rig directory and Rhubarb lip-sync tool (laptop-only programs).
+    // Animated presenter: rig directory, Rhubarb lip-sync tool, and vendored gsap (laptop-only paths).
+    // gsapPath is optional — when empty, buildRigConfig falls back to the sibling-of-rigDir convention.
     animatedRigDir: pick('animatedRigDir'),
     animatedRhubarbPath: pick('animatedRhubarbPath'),
+    animatedGsapPath: pick('animatedGsapPath'),
   };
 }
 

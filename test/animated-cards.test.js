@@ -12,9 +12,11 @@ import { checkCompositionUrls } from '../src/jobs/reels-render.js';
 import { buildAnimatedProject } from '../src/presenter/animated/build.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const FIXTURE_RIG_DIR = path.join(here, 'fixtures', 'animated-rig', 'muse');
-const FIXTURE_GSAP    = path.join(here, 'fixtures', 'animated-rig', 'gsap.min.js');
-const FIXTURE_MOVE    = path.join(here, 'fixtures', 'moves', 'lib', 'test-move.js');
+const FIXTURE_RIG_DIR   = path.join(here, 'fixtures', 'animated-rig', 'muse');
+const FIXTURE_GSAP      = path.join(here, 'fixtures', 'animated-rig', 'gsap.min.js');
+const FIXTURE_MOVE      = path.join(here, 'fixtures', 'moves', 'lib', 'test-move.js');
+// M1: tests use a fixture moves/lib directory — inject it so assertSafeCopy allows it.
+const FIXTURE_MOVES_LIB = path.join(here, 'fixtures', 'moves', 'lib');
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -144,7 +146,7 @@ test('buildAnimatedProject: card host elements are created for scenes with cards
   const result = await buildAnimatedProject({
     db: null, contentId: 'cnt_cards_test', scenes, voiceFile: null,
     mouthCues, rigConfig: { rigDir: FIXTURE_RIG_DIR, gsapPath: FIXTURE_GSAP, fps },
-    duration, blinks: [], outDir, cards,
+    duration, blinks: [], outDir, cards, _movesLibDir: FIXTURE_MOVES_LIB,
   });
 
   const html = fs.readFileSync(path.join(result.projectDir, 'index.html'), 'utf8');
@@ -165,7 +167,7 @@ test('buildAnimatedProject: CARDS_DATA embedded in HTML has correct start/end pe
   const result = await buildAnimatedProject({
     db: null, contentId: 'cnt_cards_timing', scenes, voiceFile: null,
     mouthCues, rigConfig: { rigDir: FIXTURE_RIG_DIR, gsapPath: FIXTURE_GSAP, fps },
-    duration, blinks: [], outDir, cards,
+    duration, blinks: [], outDir, cards, _movesLibDir: FIXTURE_MOVES_LIB,
   });
 
   const html = fs.readFileSync(path.join(result.projectDir, 'index.html'), 'utf8');
@@ -197,7 +199,7 @@ test('buildAnimatedProject: move lib file is copied into assets/moves/', async (
   const result = await buildAnimatedProject({
     db: null, contentId: 'cnt_cards_libcopy', scenes, voiceFile: null,
     mouthCues, rigConfig: { rigDir: FIXTURE_RIG_DIR, gsapPath: FIXTURE_GSAP, fps },
-    duration, blinks: [], outDir, cards,
+    duration, blinks: [], outDir, cards, _movesLibDir: FIXTURE_MOVES_LIB,
   });
 
   const movedFile = path.join(result.projectDir, 'assets', 'moves', 'test-move.js');
@@ -217,7 +219,7 @@ test('buildAnimatedProject: HTML contains module driver script importing the mov
   const result = await buildAnimatedProject({
     db: null, contentId: 'cnt_cards_driver', scenes, voiceFile: null,
     mouthCues, rigConfig: { rigDir: FIXTURE_RIG_DIR, gsapPath: FIXTURE_GSAP, fps },
-    duration, blinks: [], outDir, cards,
+    duration, blinks: [], outDir, cards, _movesLibDir: FIXTURE_MOVES_LIB,
   });
 
   const html = fs.readFileSync(path.join(result.projectDir, 'index.html'), 'utf8');
@@ -239,7 +241,7 @@ test('buildAnimatedProject: main script calls _updateCards in onUpdate when card
   const result = await buildAnimatedProject({
     db: null, contentId: 'cnt_cards_hook', scenes, voiceFile: null,
     mouthCues, rigConfig: { rigDir: FIXTURE_RIG_DIR, gsapPath: FIXTURE_GSAP, fps },
-    duration, blinks: [], outDir, cards,
+    duration, blinks: [], outDir, cards, _movesLibDir: FIXTURE_MOVES_LIB,
   });
 
   const html = fs.readFileSync(path.join(result.projectDir, 'index.html'), 'utf8');
@@ -259,7 +261,7 @@ test('buildAnimatedProject: project with cards passes checkCompositionUrls (no e
   const result = await buildAnimatedProject({
     db: null, contentId: 'cnt_cards_urlcheck', scenes, voiceFile: null,
     mouthCues, rigConfig: { rigDir: FIXTURE_RIG_DIR, gsapPath: FIXTURE_GSAP, fps },
-    duration, blinks: [], outDir, cards,
+    duration, blinks: [], outDir, cards, _movesLibDir: FIXTURE_MOVES_LIB,
   });
 
   // Must not throw — no external URLs in any composition file
@@ -304,7 +306,7 @@ test('buildAnimatedProject: two builds with same inputs produce bit-identical in
   const baseOpts = {
     db: null, contentId: 'cnt_det', scenes, voiceFile: null,
     mouthCues, rigConfig: { rigDir: FIXTURE_RIG_DIR, gsapPath: FIXTURE_GSAP, fps },
-    duration, blinks: [], cards,
+    duration, blinks: [], cards, _movesLibDir: FIXTURE_MOVES_LIB,
   };
 
   const r1 = await buildAnimatedProject({ ...baseOpts, outDir: makeOutDir('det1') });
@@ -386,6 +388,7 @@ test('M1: JSON-in-script in HTML has U+2028 and < escaped via safeJson', async (
     db: null, contentId: 'cnt_m1_json', scenes, voiceFile: null,
     mouthCues, rigConfig: { rigDir: FIXTURE_RIG_DIR, gsapPath: FIXTURE_GSAP, fps },
     duration, blinks: [], outDir,
+    _movesLibDir: FIXTURE_MOVES_LIB,
     cards: [
       {
         sceneId: 's1',

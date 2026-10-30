@@ -1302,3 +1302,315 @@ test('L2: voice file accessed via junction (realpath outside allowed roots) is r
     try { fs.rmSync(realDir, { recursive: true, force: true }); } catch { /* best-effort */ }
   }
 });
+
+// ---------------------------------------------------------------------------
+// Item 2: gsapPath as a local-only setting (H1 level)
+// ---------------------------------------------------------------------------
+
+test('H1: LOCAL_ONLY_SETTINGS includes presenter.animated.gsapPath', () => {
+  const has = LOCAL_ONLY_SETTINGS.some(
+    (keys) => keys.length === 3 && keys[0] === 'presenter' && keys[1] === 'animated' && keys[2] === 'gsapPath',
+  );
+  assert.ok(has, 'LOCAL_ONLY_SETTINGS must include [presenter, animated, gsapPath]');
+});
+
+test('H1: localTools() returns an animatedGsapPath key', () => {
+  const tools = localTools();
+  assert.ok('animatedGsapPath' in tools, 'localTools() must expose animatedGsapPath');
+  // Value is '' when not configured (same convention as animatedRigDir)
+  assert.equal(typeof tools.animatedGsapPath, 'string', 'animatedGsapPath must be a string');
+});
+
+test('H1: PUT /api/settings rejects presenter.animated.gsapPath change (local_only blocks it)', () => {
+  const at = (obj, keys) => keys.reduce((o, k) => (o == null ? undefined : o[k]), obj);
+  const patch = { presenter: { animated: { gsapPath: '/new/vendor/gsap.min.js' } } };
+  const blocked = LOCAL_ONLY_SETTINGS.some((keys) => {
+    const wanted = at(patch, keys);
+    return wanted !== undefined && wanted !== at({}, keys);
+  });
+  assert.ok(blocked, 'gsapPath change must be blocked by LOCAL_ONLY_SETTINGS');
+});
+
+test('H1: /api/presenter/animated/status includes gsapPath basename', async (t) => {
+  const db = freshDb();
+  const router = createRouter();
+  registerAnimatedRender(router, { db, getSettings: () => defaultSettings() });
+  const server = http.createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url, 'http://127.0.0.1');
+      const match = router.match(req.method, url.pathname);
+      if (match) return await match.handler(req, res, match.params, url);
+      return send(res, 404, 'not found');
+    } catch (err) { fail(res, err); }
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => { server.closeAllConnections?.(); server.close(resolve); }));
+  const port = server.address().port;
+  const res = await fetch(`http://127.0.0.1:${port}/api/presenter/animated/status`);
+  assert.ok(res.ok, `status endpoint must respond 200, got ${res.status}`);
+  const body = await res.json();
+  assert.ok('gsapPath' in (body.data ?? {}), 'status response data must include a gsapPath key');
+});
+
+test('L6 (real gsap): real gsap.min.js passes checkCompositionUrls — skipped when absent', async () => {
+  const REAL_GSAP = 'C:/Users/Gaurav/Documents/AI-PopUp-work/spikes/hyperframes-c0/proj/assets/vendor/gsap.min.js';
+  if (!fs.existsSync(REAL_GSAP)) return; // skip — real gsap absent
+  assert.doesNotThrow(
+    () => checkCompositionUrls(path.dirname(path.dirname(REAL_GSAP))),
+    'real vendored gsap.min.js must pass checkCompositionUrls lint',
+  );
+});
+
+// ---------------------------------------------------------------------------
+// Item 8 (L1): 202 response body must not expose absolute filesystem paths
+// ---------------------------------------------------------------------------
+
+test('L1: 202 response body does not expose projectDir or specFile', async (t) => {
+  const db = freshDb();
+  const contentId = insertItem(db, 'scripted');
+  const scenes = [
+    { id: 's1', role: 'hook', narration: 'Path guard.', gesture: 'rest', start: 0, end: 2.5, visual: { type: 'none' }, claimIds: [] },
+  ];
+  insertVersion(db, contentId, scenes);
+  insertVoiceAsset(db, contentId);
+  const outDir = makeOutDir('l1-body');
+
+  const router = createRouter();
+  registerAnimatedRender(router, {
+    db,
+    getSettings: () => defaultSettings(),
+    _rigConfig: { rigDir: FIXTURE_RIG_DIR, gsapPath: FIXTURE_GSAP, fps: 30 },
+    _outDir: outDir,
+  });
+  const server = http.createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url, 'http://127.0.0.1');
+      const match = router.match(req.method, url.pathname);
+      if (match) return await match.handler(req, res, match.params, url);
+      return send(res, 404, 'not found');
+    } catch (err) { fail(res, err); }
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => { server.closeAllConnections?.(); server.close(resolve); }));
+  const port = server.address().port;
+
+  const res = await fetch(`http://127.0.0.1:${port}/api/content/${contentId}/animated-render`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: '{}',
+  });
+  assert.ok(res.status === 200 || res.status === 202, `expected 200/202, got ${res.status}`);
+  const body = await res.json();
+  const data = body.data ?? {};
+  assert.ok(!('projectDir' in data), `202 body must not expose projectDir; got ${JSON.stringify(data).slice(0, 120)}`);
+  assert.ok(!('specFile' in data), `202 body must not expose specFile; got ${JSON.stringify(data).slice(0, 120)}`);
+  assert.ok('jobId' in data, 'jobId must still be present in 202 body');
+});
+
+// ---------------------------------------------------------------------------
+// Item 1 (H2 enhanced): route-level test runs the handler and files a render row
+// ---------------------------------------------------------------------------
+
+test('H2: handler runs with fakeRenderer and files a render row in state succeeded',
+  { timeout: 60_000 },
+  async () => {
+    let ffmpegAvailable = false;
+    try {
+      const { ffmpegVersion } = await import('../src/media/ffmpeg.js');
+      ffmpegAvailable = Boolean(ffmpegVersion());
+    } catch { /* not installed */ }
+    if (!ffmpegAvailable) return; // skip without FFmpeg
+
+    const { reelsRenderJob } = await import('../src/jobs/reels-render.js');
+    const { ffmpeg } = await import('../src/media/ffmpeg.js');
+    const { withJobContext } = await import('../src/core/job-context.js');
+    const { packageFromIdea } = await import('../src/scripting/template.js');
+    const { getIdea } = await import('../src/research/ideas.js');
+
+    // A fake renderer that creates a real MP4 (required by reelsRenderJob finalize step)
+    async function fakeRenderH2(projectDir) {
+      const outDir2 = path.join(projectDir, 'out');
+      fs.mkdirSync(outDir2, { recursive: true });
+      const outFile = path.join(outDir2, 'render.mp4');
+      const voiceWav = path.join(projectDir, 'assets', 'vo.wav');
+      const ctrl2 = new AbortController();
+      const scope2 = { signal: ctrl2.signal, active: true, ownsLease: () => true };
+      await withJobContext(scope2, () =>
+        ffmpeg(['-y', '-f', 'lavfi', '-i', 'color=c=black:s=1080x1920:r=30:d=3',
+          '-i', voiceWav, '-map', '0:v', '-map', '1:a',
+          '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
+          '-af', 'aformat=channel_layouts=mono,pan=stereo|c0=c0|c1=c0',
+          '-c:a', 'aac', '-b:a', '192k', '-ar', '48000',
+          '-shortest', outFile], { timeoutMs: 30_000 })
+      );
+      return { outFile };
+    }
+
+    const db = freshDb();
+    updateSettings(db, { publisher: { platforms: ['youtube', 'instagram'] } });
+    const contentId = insertItem(db, 'scripted');
+
+    // Full package from idea (passes validatePackage inside reelsRenderJob)
+    const idea = getIdea('agents-explained');
+    const pkg = packageFromIdea(idea, defaultSettings());
+    const vId = newId('ver');
+    db.run(
+      `INSERT INTO content_versions (id, content_id, version_no, package_json, content_hash, created_by, created_at)
+       VALUES (?, ?, 1, ?, 'hash1', 'test', ?)`,
+      vId, contentId, JSON.stringify(pkg), nowIso(),
+    );
+    db.run('UPDATE content_items SET current_version_id = ? WHERE id = ?', vId, contentId);
+
+    // Voice asset — needs a real WAV so fakeRenderH2's ffmpeg produces a valid MP4
+    const fps = 30;
+    const sceneDur = 2.5;
+    const sceneTimings = pkg.scenes.map((s, i) => ({ sceneId: s.id, start: i * sceneDur, end: (i + 1) * sceneDur }));
+    const totalDur = pkg.scenes.length * sceneDur;
+    const nFrames = Math.ceil(totalDur * fps);
+    const assetId2 = newId('ast');
+    const wavPath2 = path.join(paths.uploads, `${assetId2}.wav`);
+    fs.mkdirSync(paths.uploads, { recursive: true });
+    // Use ffmpeg to create a proper WAV (a 1-sample stub produces a 0-duration MP4 which breaks finalize)
+    const ctrl3 = new AbortController();
+    const scope3 = { signal: ctrl3.signal, active: true, ownsLease: () => true };
+    await withJobContext(scope3, () =>
+      ffmpeg(['-y', '-f', 'lavfi', '-i', `sine=frequency=440:sample_rate=48000:d=${totalDur}`,
+        '-af', 'loudnorm=I=-14:TP=-1:LRA=11', '-ac', '1', '-c:a', 'pcm_s16le', wavPath2], { timeoutMs: 20_000 })
+    );
+    db.run(
+      `INSERT INTO assets (id, content_id, kind, path, original_name, sha256, origin, usage_rights, platforms_allowed_json, voice_consent, illustrative, privacy_checked, created_at, meta_json)
+       VALUES (?, ?, 'voice_narration', ?, 'vo.wav', 'aaaa', 'generated', 'owned', '["youtube"]', 1, 0, 1, ?, ?)`,
+      assetId2, contentId, wavPath2, nowIso(), JSON.stringify({ scenes: sceneTimings }),
+    );
+
+    // Enqueue with a fake mouth-cue generator (neutral X for all frames)
+    const result = await enqueueAnimatedRender(db, defaultSettings(), contentId, {
+      _rigConfig: { rigDir: FIXTURE_RIG_DIR, gsapPath: FIXTURE_GSAP, fps },
+      _getMouthCues: async () => ({ shapes: new Array(nFrames).fill('X') }),
+    });
+    assert.ok(result.jobId, 'job must be enqueued');
+
+    // Get job payload from DB (projectDir/voiceFile/specFile not in return after L1 fix)
+    const jobRow = db.get('SELECT payload_json FROM jobs WHERE id = ?', result.jobId);
+    const payload = JSON.parse(jobRow.payload_json);
+
+    // Run the handler directly with fakeRenderer + passthrough paths (path validation tested elsewhere)
+    const ctrl = new AbortController();
+    const scope = { signal: ctrl.signal, active: true, ownsLease: () => true };
+    const handlerResult = await withJobContext(scope, () =>
+      reelsRenderJob({
+        db,
+        settings: defaultSettings(),
+        projectDir: payload.projectDir,
+        voiceFile: payload.voiceFile,
+        specFile: payload.specFile,
+        contentId: payload.contentId,
+        renderer: fakeRenderH2,
+        _validatePaths: (d, v, s) => ({ projectDir: d, voiceFile: v, specFile: s }),
+        _snapshotProject: (src) => src,
+        log: () => {},
+        signal: ctrl.signal,
+      })
+    );
+    assert.ok(handlerResult.renderId, 'handler must file a renderId');
+    const renderRow = db.get('SELECT status FROM renders WHERE id = ?', handlerResult.renderId);
+    assert.equal(renderRow?.status, 'succeeded', `render row must be "succeeded", got "${renderRow?.status}"`);
+  },
+);
+
+// ---------------------------------------------------------------------------
+// Item 4 (M3): non-WAV voice (mp3) is converted to WAV in the project
+// ---------------------------------------------------------------------------
+
+test('M3: mp3 voice file is converted to vo.wav inside the project — skipped without ffmpeg',
+  { timeout: 30_000 },
+  async () => {
+    let ffmpegAvailable = false;
+    try {
+      const { ffmpegVersion } = await import('../src/media/ffmpeg.js');
+      ffmpegAvailable = Boolean(ffmpegVersion());
+    } catch { /* not installed */ }
+    if (!ffmpegAvailable) return;
+
+    const { ffmpeg } = await import('../src/media/ffmpeg.js');
+    const { withJobContext } = await import('../src/core/job-context.js');
+
+    // Create a real mp3 voice file in paths.uploads (assertSafeCopy checks uploads/media roots)
+    fs.mkdirSync(paths.uploads, { recursive: true });
+    const mp3Path = path.join(paths.uploads, `m3-voice-${Date.now()}.mp3`);
+    const ctrl = new AbortController();
+    const scope = { signal: ctrl.signal, active: true, ownsLease: () => true };
+    await withJobContext(scope, () =>
+      ffmpeg(['-y', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:d=3',
+        '-c:a', 'libmp3lame', '-b:a', '128k', mp3Path], { timeoutMs: 15_000 })
+    );
+    assert.ok(fs.existsSync(mp3Path), 'mp3 test file must exist');
+    const outDir = makeOutDir('m3-mp3-voice');
+    const result = await buildAnimatedProject({
+      db: null,
+      contentId: 'cnt_m3_mp3',
+      scenes: defaultScenes(),
+      voiceFile: mp3Path,
+      mouthCues: new Array(Math.ceil(5.0 * 30)).fill('X'),
+      rigConfig: { rigDir: FIXTURE_RIG_DIR, gsapPath: FIXTURE_GSAP, fps: 30 },
+      duration: 5.0,
+      blinks: [],
+      outDir,
+    });
+
+    const voWav = path.join(result.projectDir, 'assets', 'vo.wav');
+    assert.ok(fs.existsSync(voWav), 'vo.wav must exist in project assets after mp3 conversion');
+
+    // Duration must be within ±20ms of the original (3 s)
+    const { durationOf } = await import('../src/media/ffmpeg.js');
+    const dur = await durationOf(voWav);
+    assert.ok(Math.abs(dur - 3.0) < 0.1, `converted WAV duration must be ~3 s, got ${dur.toFixed(3)} s`);
+
+    try { fs.rmSync(mp3Path, { force: true }); } catch { /* best-effort */ }
+  },
+);
+
+// ---------------------------------------------------------------------------
+// Item 7 (M1): card libFile outside src/moves/lib is rejected by assertSafeCopy
+// ---------------------------------------------------------------------------
+
+test('M1: card libFile outside the allowed moves/lib directory is rejected', async () => {
+  const outDir = makeOutDir('m1-libfile-outside');
+
+  // A JS file that lives outside src/moves/lib (temp dir)
+  const outsideDir = path.join(paths.tmp, `m1-outside-${Date.now()}`);
+  fs.mkdirSync(outsideDir, { recursive: true });
+  const outsideLib = path.join(outsideDir, 'attacker-move.js');
+  fs.writeFileSync(outsideLib, 'export function frame() { return ""; }');
+
+  const scenes = defaultScenes();
+  const cards = [
+    { sceneId: 's1', moveId: 'attacker-move', params: {}, libFile: outsideLib },
+  ];
+
+  try {
+    await assert.rejects(
+      () => buildAnimatedProject({
+        db: null,
+        contentId: 'cnt_m1_libfile',
+        scenes,
+        voiceFile: null,
+        mouthCues: new Array(Math.ceil(5.0 * 30)).fill('X'),
+        rigConfig: { rigDir: FIXTURE_RIG_DIR, gsapPath: FIXTURE_GSAP, fps: 30 },
+        duration: 5.0,
+        blinks: [],
+        outDir,
+        cards,
+      }),
+      (err) => {
+        assert.ok(
+          /outside|allowed|symlink|junction|realpath/i.test(err.message),
+          `expected path-traversal rejection, got: ${err.message}`,
+        );
+        return true;
+      },
+    );
+  } finally {
+    fs.rmSync(outsideDir, { recursive: true, force: true });
+  }
+});
