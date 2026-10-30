@@ -487,12 +487,19 @@ test('count-up — at t=0 card is near-transparent (opacity ~0)', () => {
     `opacity at t=0 must be near 0; got ${opacity}`);
 });
 
-test('count-up — at t=0 card scale starts at 0.9 (not 0.5)', () => {
+// M05 v2: entrance scale starts at 0.5 — this is an INTENTIONAL override of the
+// shared card-panel standard (0.85–0.92) documented in the add-a-move checklist.
+// Rationale: count-up uses a dramatic "zoom-in from half-size" entrance so the hero
+// number feels like it pops into existence; the standard gentle-pop (0.9) is too
+// subtle for a full-screen metric reveal.  The override is canonical for M05 only;
+// all other moves must still satisfy the 0.85–0.92 standard.
+// Acceptance test 'M05 spec — entrance: outer scale at t=0 is 0.5 ± 0.1' is the authoritative check.
+test('count-up — at t=0 card scale starts at 0.5 (v2 spec)', () => {
   const f = countUp.frame(0, 2.0, { from: 0, to: 100 }, blueTokens);
   const sc = extractScale(f);
   assert.ok(sc !== null, 'outer <g> must have a scale transform');
-  assert.ok(sc >= 0.85 && sc <= 0.92,
-    `scale at t=0 must be ~0.9 (between 0.85 and 0.92); got ${sc}`);
+  assert.ok(sc >= 0.4 && sc <= 0.6,
+    `scale at t=0 must be ≈0.5 (between 0.4 and 0.6); got ${sc}`);
 });
 
 test('count-up — fully opaque by t = DURATIONS.short + 2 frames', () => {
@@ -604,14 +611,14 @@ test('step-card — label text fills ≥ 55% of card inner width', () => {
 
 // ── Section: Phase A.5 bug fixes (RED→GREEN TDD) ─────────────────────────────
 
-// ── C1: All 5 moves must have version 2 ──────────────────────────────────────
+// ── C1: version checks (updated for batch-1 bumps) ───────────────────────────
 
-test('C1: progress-chip.version is 2', () => {
-  assert.strictEqual(progressChip.version, 2);
+test('C1: progress-chip.version is 3', () => {
+  assert.strictEqual(progressChip.version, 3);
 });
 
-test('C1: count-up.version is 2', () => {
-  assert.strictEqual(countUp.version, 2);
+test('C1: count-up.version is 3', () => {
+  assert.strictEqual(countUp.version, 3);
 });
 
 test('C1: checklist.version is 2', () => {
