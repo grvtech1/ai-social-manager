@@ -2,7 +2,7 @@
 // Inspired by Vibha's "Notes" card ticking effects. Up to 6 items.
 // Browser + Node safe: no Date / Math.random / fetch / @keyframes / animation: / foreignObject.
 import { clamp, lerp, prog, easeOut } from '../shared/ease.js';
-import { settle, snap, DURATIONS, DEPTH } from '../shared/motion.js';
+import { settle, snap, DURATIONS, DEPTH, cardFrameState } from '../shared/motion.js';
 import { panelPad, panelFilterDef, panelElements } from '../shared/panel.js';
 import { measure } from '../shared/metrics.js';
 
@@ -10,13 +10,13 @@ const n2 = (v) => Math.round(v * 100) / 100;
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 const MAX_ITEMS = 6;
-const ENTRANCE_DUR = DURATIONS.short; // each item entrance (catalogue: short token, 10f)
-const ITEM_STAGGER = 0.45; // time between item entrances
+const ENTRANCE_DUR = DURATIONS.short; // card panel entrance (catalogue: short token, 10f)
+const ITEM_STAGGER = 0.45; // time between item entrances (STAGGER.item × ~4)
 const TICK_LAG = 0.2;      // tick draws this long after the item appears
 const EXIT_DUR = 0.2;
 const W = 680;
-const PAD_V = 36;
-const HEADER_H = 56;
+const PAD_V = 20;           // vertical padding (was 36 — tighter to hug content)
+const HEADER_H = 44;        // header row height (was 56)
 const CARD_R = 36;
 
 // Layout constants for item rows
@@ -24,9 +24,8 @@ const PAD_LEFT = 28;        // pad from card left edge
 const DISC_R = 20;          // circle radius for tick
 const TEXT_X = PAD_LEFT + DISC_R * 2 + 16; // 84 — where item text starts
 const MAX_ITEM_W = W - TEXT_X - 16;         // 580 — max pixel width for item text
-const ROW_H_1L = 80;        // row height for a single-line item
-const ROW_H_2L = 112;       // row height for a two-line item
-const MIN_TEXT_SIZE = 30;   // smallest font before other measures
+// Row heights scale with text size; computed in computeLayout.
+const MIN_TEXT_SIZE = 36;   // smallest legible size (≥ TYPE_SCALE.minimum=28; keep 36 for lists)
 const TEXT_WEIGHT = 700;
 
 /**
@@ -87,35 +86,38 @@ function wrapItem(text, maxW, size, weight) {
   return [line1, `${l2}…`];
 }
 
+/** Row height for single-line item at a given textSize. */
+const rowH1L = (sz) => sz + 32;   // text height + 32px breathing room
+/** Row height for two-line item at a given textSize. */
+const rowH2L = (sz) => sz * 2 + 40; // two text lines + 40px breathing room
+
 /**
- * Compute item rows with word-wrapping, reducing textSize if needed.
+ * Compute item rows with word-wrapping, reducing textSize if needed so the
+ * card fits within the FACE_ZONES card zone height (540 px).
  * Returns { rows: [{ item, lines: string[] }], textSize, h }.
  */
 function computeLayout(items) {
   const slice = items.slice(0, MAX_ITEMS);
-  let textSize = 32;
+  // Start large; scale down until card fits within the face-zone card height.
+  let textSize = 52;
 
-  let rows = slice.map(item => ({
+  const buildRows = (sz) => slice.map(item => ({
     item,
-    lines: wrapItem(item, MAX_ITEM_W, textSize, TEXT_WEIGHT),
+    lines: wrapItem(item, MAX_ITEM_W, sz, TEXT_WEIGHT),
   }));
 
-  // Reduce font to MIN_TEXT_SIZE if the total card height would be unreasonably tall.
-  // Currently ROW_H_2L is fixed, so height is bounded by MAX_ITEMS * ROW_H_2L + PAD_V*2 + HEADER_H.
-  // This loop is a future-proof safety valve.
-  const h = () => PAD_V * 2 + HEADER_H
-    + rows.reduce((s, r) => s + (r.lines.length > 1 ? ROW_H_2L : ROW_H_1L), 0);
+  const cardH = (rows, sz) => PAD_V * 2 + HEADER_H
+    + rows.reduce((s, r) => s + (r.lines.length > 1 ? rowH2L(sz) : rowH1L(sz)), 0);
 
-  const MAX_H = PAD_V * 2 + HEADER_H + MAX_ITEMS * ROW_H_2L;
-  while (h() > MAX_H && textSize > MIN_TEXT_SIZE) {
+  // Max height: FACE_ZONES.card.h = 540 px
+  const MAX_H = 540;
+  let rows = buildRows(textSize);
+  while (cardH(rows, textSize) > MAX_H && textSize > MIN_TEXT_SIZE) {
     textSize -= 2;
-    rows = slice.map(item => ({
-      item,
-      lines: wrapItem(item, MAX_ITEM_W, textSize, TEXT_WEIGHT),
-    }));
+    rows = buildRows(textSize);
   }
 
-  return { rows, textSize, h: h() };
+  return { rows, textSize, h: cardH(rows, textSize) };
 }
 
 export const move = {
@@ -148,14 +150,13 @@ export const move = {
     const accent = style.accent ?? '#3A5BFF';
     const ink = style.ink ?? '#0E1330';
     const inkSoft = style.inkSoft ?? '#3B4266';
-    const panelFill = style.panel ?? '#FFFFFF';
     const good = style.good ?? '#15803D';
 
     const n = rows.length;
-    const lastItemAt = (n - 1) * ITEM_STAGGER;
-    const exitStart = Math.max(d - EXIT_DUR, lastItemAt + ENTRANCE_DUR + 0.1);
-    const exitK = prog(t, exitStart, EXIT_DUR);
-    const containerOpacity = n2(1 - exitK);
+
+    // Card-panel entrance: scale 0.9→pop→1.0, opacity 0→1; exit: fade + 6px slide.
+    // The card entrance duration covers the header + first item; items stagger in after.
+    const { opacity: panelOpacity, scale: sc, exitDeltaY } = cardFrameState(t, d, ENTRANCE_DUR, EXIT_DUR);
 
     const isNeo = style?.panelKind === 'outline-offset';
 
@@ -187,8 +188,11 @@ export const move = {
 
     rows.forEach(({ item, lines }, i) => {
       const is2Line = lines.length > 1;
-      const rowH = is2Line ? ROW_H_2L : ROW_H_1L;
+      // Dynamic row heights based on textSize (hug content).
+      const rowH = is2Line ? rowH2L(textSize) : rowH1L(textSize);
+      const lineH = textSize * 1.25;
 
+      // Items stagger in after the card panel entrance (STAGGER.item offset each).
       const itemAt = i * ITEM_STAGGER;
       const k = prog(t, itemAt, ENTRANCE_DUR);
       if (k > 0) {
@@ -240,10 +244,13 @@ export const move = {
     const pad  = panelPad(style);
     const svgW = W + pad;
     const svgH = H + pad;
+    // Scale pivot at card centre (cx, cy). exitDeltaY adds 6px slide on exit.
+    const cx = W / 2;
+    const cy = H / 2;
 
     return `<svg xmlns="http://www.w3.org/2000/svg" width="${svgW}" height="${svgH}">`
       + `<defs>${clipDef}${filterDef}</defs>`
-      + `<g opacity="${containerOpacity}">`
+      + `<g opacity="${panelOpacity}" transform="translate(${n2(cx)},${n2(cy + exitDeltaY)}) scale(${n2(sc)}) translate(${n2(-cx)},${n2(-cy)})">`
       + beforeClip
       + `<g clip-path="url(#cl-clip)">${out}</g>`
       + `</g>`

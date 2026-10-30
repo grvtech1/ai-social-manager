@@ -3,7 +3,7 @@
 // Browser + Node safe: no Date / Math.random / fetch / @keyframes / animation: / foreignObject.
 // Font: Instrument Serif Italic (serif-400i) is bundled; Inter for the "STEP N/total" badge.
 import { clamp, lerp, prog, easeOut } from '../shared/ease.js';
-import { pop, settle, DURATIONS, DEPTH } from '../shared/motion.js';
+import { pop, settle, DURATIONS, DEPTH, cardFrameState } from '../shared/motion.js';
 import { panelPad, panelFilterDef, panelElements } from '../shared/panel.js';
 import { measure } from '../shared/metrics.js';
 
@@ -11,17 +11,35 @@ const n2 = (v) => Math.round(v * 100) / 100;
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 // 0.35 s = 10.5 frames at 30 fps: within the short token range (9–12 f).
-// Kept as 0.35 (not exactly 10/30) to avoid an integer-frame boundary that
-// causes an off-by-one with the engine's inSpans tolerance.
 const ENTRANCE_DUR = 0.35;
 const EXIT_DUR = 0.2;
-const W = 860;
 const H = 180;
+const CARD_MAX_W = 1080; // FACE_ZONES.card.w
 
-// Badge occupies the left BADGE_W pixels; label occupies the remainder less a gap and padding.
+// Badge occupies the left BADGE_W pixels; label occupies the remainder.
 const BADGE_W = 168;
-const LABEL_X = BADGE_W + 24;
-const LABEL_MAX_W = W - LABEL_X - 16; // 16 px right-padding
+const LABEL_GAP = 24;   // gap between badge right edge and label text
+const RIGHT_PAD = 16;   // padding on the right edge
+
+/**
+ * Compute the card width from the label text so the card hugs its content.
+ * Starts at 56px label font, scales down to 28px (TYPE_SCALE.minimum).
+ * Returns { w, labelSize, labelW }.
+ */
+function computeStepW(params) {
+  const { label = '' } = params ?? {};
+  // Auto-fit label font: start large, shrink until it fits within a 500px label area.
+  const MAX_LABEL_AREA = CARD_MAX_W - BADGE_W - LABEL_GAP - RIGHT_PAD;
+  let labelSize = 56;
+  while (labelSize > 28 && label && measure(label, labelSize, 400) > MAX_LABEL_AREA) {
+    labelSize -= 2;
+  }
+  const labelW = label ? measure(label, labelSize, 400) : 120; // min 120 for no/short label
+  // Card width: badge + gap + label text + right padding, clamped to canvas width.
+  const rawW = Math.min(BADGE_W + LABEL_GAP + labelW + RIGHT_PAD + 32, CARD_MAX_W);
+  const w = Math.ceil(Math.max(rawW, BADGE_W + 200));
+  return { w, labelSize, labelW };
+}
 
 export const move = {
   id: 'step-card',
@@ -43,25 +61,28 @@ export const move = {
     return { ok: true };
   },
 
-  size(_params, tokens = null) {
+  size(params, tokens = null) {
     const pad = panelPad(tokens);
-    return { w: W + pad, h: H + pad };
+    const { w } = computeStepW(params);
+    return { w: w + pad, h: H + pad };
   },
 
   frame(t, d, params, style) {
     const { step, total = null, label = '' } = { ...move.defaults, ...params };
     const accent = style.accent ?? '#3A5BFF';
     const ink = style.ink ?? '#0E1330';
-    const panelFill = style.panel ?? '#FFFFFF';
 
-    // Entrance: badge slides in first, then the label text.
+    // Dynamic card width based on label text.
+    const { w: W, labelSize, labelW: _lw } = computeStepW(params);
+    const LABEL_X = BADGE_W + LABEL_GAP;
+    const LABEL_MAX_W = W - LABEL_X - RIGHT_PAD;
+
+    // Card-panel entrance: scale 0.9→pop→1.0 + opacity 0→1; exit: fade + 6px slide.
+    const { opacity: panelOpacity, scale: sc, exitDeltaY } = cardFrameState(t, d, ENTRANCE_DUR, EXIT_DUR);
+
+    // Badge contents stagger in after card panel starts (STAGGER.item after card).
     const badgeK = prog(t, 0, ENTRANCE_DUR * 0.65);
     const labelK = prog(t, ENTRANCE_DUR * 0.4, ENTRANCE_DUR);
-
-    // Exit fade
-    const exitStart = Math.max(d - EXIT_DUR, ENTRANCE_DUR + 0.05);
-    const exitK = prog(t, exitStart, EXIT_DUR);
-    const containerOpacity = n2(1 - exitK);
 
     const isNeo = style?.panelKind === 'outline-offset';
     const r = 30;
@@ -75,8 +96,7 @@ export const move = {
     const filterDef = panelFilterDef(style, 'sc-sh');
     const { beforeClip, background } = panelElements(style, { x: 0, y: 0, w: W, h: H, r, seed: step, filterId: 'sc-sh' });
 
-    // clipPath: all content is clipped to the card's rounded rect, preventing corner bleed
-    // from the accent left-stripe.
+    // clipPath: all content is clipped to the card's rounded rect, preventing corner bleed.
     const clipDef = `<clipPath id="sc-clip"><rect x="0" y="0" width="${W}" height="${H}" rx="${r}"/></clipPath>`;
 
     // Badge text: "STEP" label on top line, step number (with optional /total) on bottom line.
@@ -105,13 +125,8 @@ export const move = {
       + `</text>`
       + `</g>`;
 
-    // Label text: auto-fit font size so the label always fits within the available label area.
+    // Label text: use pre-computed labelSize from computeStepW (already fitted to card width).
     if (labelK > 0 && label) {
-      // Find the largest font size where measure(label, sz, 400) fits in LABEL_MAX_W.
-      let labelSize = 52;
-      while (labelSize > 18 && measure(label, labelSize, 400) > LABEL_MAX_W) {
-        labelSize -= 2;
-      }
       // Catalogue: Settle on label (clean slide into reading position)
       const labelOpacity = n2(settle(labelK));
       const slideX = n2((1 - settle(labelK)) * 40);
@@ -120,9 +135,12 @@ export const move = {
         + `</g>`;
     }
 
+    // Scale pivot at card centre; exitDeltaY adds 6px slide on exit.
+    const cx = W / 2;
+    const cy = H / 2;
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${svgW}" height="${svgH}">`
       + `<defs>${clipDef}${filterDef}</defs>`
-      + `<g opacity="${containerOpacity}">`
+      + `<g opacity="${panelOpacity}" transform="translate(${n2(cx)},${n2(cy + exitDeltaY)}) scale(${n2(sc)}) translate(${n2(-cx)},${n2(-cy)})">`
       + beforeClip
       + `<g clip-path="url(#sc-clip)">${out}</g>`
       + `</g>`

@@ -61,11 +61,12 @@ export const move = {
     const topY = (H - BOX_H) / 2;
     const textSize = Math.max(22, Math.min(36, Math.floor(bW * 0.34)));
 
-    // Exit
+    // Exit: fade + 6px slide-down (matches card-panel standard across all moves).
     const lastBoxAt = (n - 1) * STAGGER;
     const exitStart = Math.max(d - EXIT_DUR, lastBoxAt + ENTRANCE_DUR + 0.15);
     const exitK = prog(t, exitStart, EXIT_DUR);
     const containerOpacity = n2(1 - exitK);
+    const exitDeltaY = n2(exitK * exitK * 6);
 
     // Panel helpers: card background (for all styles) + shadow filter.
     const pad = panelPad(style);
@@ -124,9 +125,12 @@ export const move = {
       }
     });
 
+    // 6px slide-down on exit: add exitDeltaY to the outer-group translate-Y.
+    const cx = W / 2;
+    const cy = H / 2;
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${svgW}" height="${svgH}">`
       + `<defs>${clipDef}${filterDef}</defs>`
-      + `<g opacity="${containerOpacity}">`
+      + `<g opacity="${containerOpacity}" transform="translate(${n2(cx)},${n2(cy + exitDeltaY)}) scale(1) translate(${n2(-cx)},${n2(-cy)})">`
       + beforeClip
       + `<g clip-path="url(#wf-clip)">${out}</g>`
       + `</g>`

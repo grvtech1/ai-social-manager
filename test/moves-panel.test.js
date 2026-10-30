@@ -35,6 +35,7 @@ const { move: countUp }      = await import('../src/moves/lib/count-up.js');
 const { move: checklist }    = await import('../src/moves/lib/checklist.js');
 const { move: stepCard }     = await import('../src/moves/lib/step-card.js');
 const { move: workflowCard } = await import('../src/moves/lib/workflow-card.js');
+const { measure: meas }      = await import('../src/moves/shared/metrics.js');
 
 // Build token sets for all three styles.
 const blueTokens = styleTokens(cardStyle('blue'));
@@ -503,3 +504,86 @@ test('count-up exit — outer group Y translate is larger during exit than durin
   assert.ok(parseFloat(yExit) > parseFloat(yHold) + 3,
     `exit translateY (${yExit}) must be > holdY (${yHold}) + 3 for the 6px slide-down`);
 });
+
+// ── Section 10: Phase A.4 — panel entrance on all moves ───────────────────────
+
+// Issue 1: checklist and step-card must have popIn panel entrance (opacity 0 at t=0, scale ~0.9)
+
+test('checklist — at t=0 outer group is near-transparent (opacity < 0.05)', () => {
+  const f = checklist.frame(0, 2.0, { items: ['A'] }, blueTokens);
+  const op = extractOpacity(f);
+  assert.ok(op !== null, 'outer <g> must have an opacity attribute');
+  assert.ok(op < 0.05, `checklist opacity at t=0 must be < 0.05; got ${op}`);
+});
+
+test('step-card — at t=0 outer group is near-transparent (opacity < 0.05)', () => {
+  const f = stepCard.frame(0, 2.0, { step: 1, label: 'Test' }, blueTokens);
+  const op = extractOpacity(f);
+  assert.ok(op !== null, 'outer <g> must have an opacity attribute');
+  assert.ok(op < 0.05, `step-card opacity at t=0 must be < 0.05; got ${op}`);
+});
+
+test('checklist — at t=0 outer group has scale ~0.9 (popIn entrance)', () => {
+  const f = checklist.frame(0, 2.0, { items: ['A'] }, blueTokens);
+  const sc = extractScale(f);
+  assert.ok(sc !== null, 'outer <g> must have a scale transform');
+  assert.ok(sc >= 0.85 && sc <= 0.92,
+    `checklist scale at t=0 must be ~0.9 (0.85–0.92); got ${sc}`);
+});
+
+test('step-card — at t=0 outer group has scale ~0.9 (popIn entrance)', () => {
+  const f = stepCard.frame(0, 2.0, { step: 1, label: 'Test' }, blueTokens);
+  const sc = extractScale(f);
+  assert.ok(sc !== null, 'outer <g> must have a scale transform');
+  assert.ok(sc >= 0.85 && sc <= 0.92,
+    `step-card scale at t=0 must be ~0.9 (0.85–0.92); got ${sc}`);
+});
+
+test('workflow-card exit — outer group Y translate is larger during exit than during hold', () => {
+  const d = 2.0;
+  const holdT = d * 0.5;
+  const exitT = d - 0.05;
+  const params = { steps: ['A', 'B', 'C'] };
+  const fHold = workflowCard.frame(holdT, d, params, blueTokens);
+  const fExit = workflowCard.frame(exitT, d, params, blueTokens);
+  const yHold = fHold.match(/<g\s[^>]*opacity="[^"]*"\s+transform="translate\([0-9.-]+,([0-9.-]+)\)/)?.[1];
+  const yExit = fExit.match(/<g\s[^>]*opacity="[^"]*"\s+transform="translate\([0-9.-]+,([0-9.-]+)\)/)?.[1];
+  assert.ok(yHold != null && yExit != null,
+    `outer <g> must have transform in both frames; hold=${yHold} exit=${yExit}`);
+  assert.ok(parseFloat(yExit) > parseFloat(yHold) + 3,
+    `workflow-card exit translateY (${yExit}) must be > hold (${yHold}) + 3 for slide-down`);
+});
+
+// Issue 2: card size must hug content
+
+test('checklist — text font-size in SVG is ≥ 42px (legible, not tiny)', () => {
+  const f = checklist.frame(0.5, 2.0, { items: ['Login mat karo', 'Card details mat dena'] }, blueTokens);
+  // Find the item text font-size (not the header or disc)
+  const fontSizes = [...f.matchAll(/font-size="(\d+)"/g)].map(m => parseInt(m[1]));
+  const maxSize = Math.max(...fontSizes);
+  assert.ok(maxSize >= 42,
+    `checklist text font-size must be ≥ 42; found sizes: ${fontSizes.join(', ')}`);
+});
+
+test('step-card — size().w for short label is ≤ 600 (tight, not fixed 860)', () => {
+  const sz = stepCard.size({ step: 2, total: 5, label: 'Prompt likho' }, blueTokens);
+  assert.ok(sz.w <= 600,
+    `step-card width for short label should be ≤ 600; got ${sz.w} (fixed 860 detected)`);
+});
+
+test('step-card — label text fills ≥ 55% of card inner width', () => {
+  const params = { step: 2, total: 5, label: 'Prompt likho' };
+  const sz = stepCard.size(params, blueTokens);
+  // BADGE_W=168, gap=24, right-pad=16
+  const innerW = sz.w - 168 - 24 - 16;
+  // measure label at the font that the move would auto-fit to (start 56, shrink)
+  let labelSize = 56;
+  while (labelSize > 28 && meas('Prompt likho', labelSize, 400) > innerW) {
+    labelSize -= 2;
+  }
+  const labelW = meas('Prompt likho', labelSize, 400);
+  const ratio = labelW / innerW;
+  assert.ok(ratio >= 0.55,
+    `label text (${labelW}px) must fill ≥ 55% of inner width (${innerW}px); ratio=${ratio.toFixed(2)}`);
+});
+

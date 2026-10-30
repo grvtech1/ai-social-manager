@@ -273,6 +273,39 @@ export function stamp(t) {
   });
 }
 
+// ── Shared card panel entrance / exit state ───────────────────────────────────
+
+const _n2 = (v) => Math.round(v * 100) / 100;
+
+/**
+ * Compute the outer-group animation state for any card-panel move.
+ * Encodes the @aipop_up standard:
+ *   Entrance — scale 0.9 → pop overshoot → 1.0 + opacity 0→1 over `entranceDur`.
+ *   Exit     — opacity 1→0 + 6px slide-down over `exitDur` starting at the end.
+ *
+ * Usage in frame():
+ *   const { opacity, scale, exitDeltaY } = cardFrameState(t, d, ENTRANCE_DUR, EXIT_DUR);
+ *   <g opacity="${opacity}" transform="translate(cx, cy+exitDeltaY) scale(scale) translate(-cx,-cy)">
+ *
+ * @param {number} t           Local time in seconds.
+ * @param {number} d           Total clip duration in seconds.
+ * @param {number} entranceDur Entrance duration (use DURATIONS.short for card panels).
+ * @param {number} exitDur     Exit duration (e.g. 0.2 for cards).
+ * @returns {{ opacity: number, scale: number, exitDeltaY: number }}
+ */
+export function cardFrameState(t, d, entranceDur, exitDur) {
+  const entK         = clamp(t / entranceDur);
+  const sc           = lerp(0.9, 1, pop(entK));
+  const panelOpacity = clamp(entK * 3);
+  const exitStart    = Math.max(d - exitDur, entranceDur);
+  const exitK        = clamp((t - exitStart) / exitDur);
+  return Object.freeze({
+    opacity:    _n2(panelOpacity * (1 - exitK)),
+    scale:      sc,
+    exitDeltaY: _n2(exitK * exitK * 6),
+  });
+}
+
 // ── Exit vocabulary ───────────────────────────────────────────────────────────
 
 /**
