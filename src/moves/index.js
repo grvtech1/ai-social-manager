@@ -66,7 +66,29 @@ export function approvedTimelineKey(db, versionId) {
   // L5b: content-based fingerprint — only hash the actual moves and director, not id/timestamp.
   // Identical content re-saved at different times produces the same key so renders are not
   // invalidated unnecessarily when only the DB row metadata changes.
-  return sha256(canonicalJson({ moves: row.moves_json, director: row.director }));
+  //
+  // M-a: also include the RESOLVED module version for every non-dropped move so that a
+  // version bump (v1 → v2) changes this fingerprint. reuseRender uses the fingerprint to
+  // decide whether to return a cached video; without the module version the old video would
+  // be served even though the new module produces different SVG frames.
+  let moves = [];
+  try { moves = JSON.parse(row.moves_json || '[]'); } catch {}
+  const moduleVersions = moves
+    .filter((m) => m.status !== 'drop')
+    .map((m) => {
+      let resolvedVersion;
+      // Try the exact saved version first (fastest path).
+      if (m.moveVersion != null) {
+        try { resolvedVersion = getMove(m.move, m.moveVersion).version; } catch { /* not registered */ }
+      }
+      // Fall back to the latest registered version (forward-compat after a version bump).
+      if (resolvedVersion == null) {
+        resolvedVersion = registry.getLatest(m.move)?.version ?? null;
+      }
+      return `${m.move}@${resolvedVersion ?? 'unknown'}`;
+    })
+    .sort();
+  return sha256(canonicalJson({ moves: row.moves_json, director: row.director, moduleVersions }));
 }
 
 /**

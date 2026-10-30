@@ -355,7 +355,11 @@ export function registerMoves(router, ctx = {}) {
     const stampedMoves = await Promise.all(coercedMoves.map(async (m) => {
       const mod = await loadMove(m.move, resolveMove);
       const { styleTokens: _st, ...rest } = m;
-      return mod ? { ...rest, moveVersion: mod.version } : rest;
+      if (mod) return { ...rest, moveVersion: mod.version };
+      // L-a: unknown move — drop any client-supplied moveVersion so stale data is
+      // never persisted even if validation is relaxed in the future.
+      const { moveVersion: _mv, ...restNoMv } = rest;
+      return restNoMv;
     }));
     const cleanMoves = stampedMoves.map(({ start: _s, end: _e, resolvedStart: _rs, resolvedEnd: _re, ...rest }) => rest);
     // Parse package from the version row.

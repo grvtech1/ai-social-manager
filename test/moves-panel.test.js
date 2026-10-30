@@ -32,6 +32,11 @@ const { MOVES_FPS }            = await import('../src/moves/engine-svg.js');
 const { registry }             = await import('../src/moves/registry.js');
 const { newId, nowIso }        = await import('../src/core/util.js');
 const { paths, ensureDataDirs } = await import('../src/config.js');
+const { renderMoveFrames }     = await import('../src/moves/engine-svg.js');
+const { cacheHit, storeFrames } = await import('../src/moves/cache.js');
+
+let noResvg = false;
+try { await import('@resvg/resvg-js'); } catch { noResvg = true; }
 
 // Panel helper — not yet written; these imports will throw until panel.js exists.
 let panelPad, panelFilterDef, panelElements;
@@ -774,7 +779,7 @@ async function runRcOverlays(db, versionId, movesJson, style) {
   }
 }
 
-test('RC1(a): item with moveVersion=1 renders with the current v2 module (no "not registered" error)', async () => {
+test('RC1(a): item with moveVersion=1 renders with the current v2 module (no "not registered" error)', { skip: noResvg }, async () => {
   const db = makeRcDb('rc1a');
   const moves = JSON.stringify([{
     uid: 'mv1', move: 'count-up', moveVersion: 1,
@@ -787,7 +792,7 @@ test('RC1(a): item with moveVersion=1 renders with the current v2 module (no "no
     `moveVersion=1 must render with v2 module (not be dropped); warning=${moveQcWarning}`);
 });
 
-test('RC1(b): item without moveVersion renders using the latest registered module', async () => {
+test('RC1(b): item without moveVersion renders using the latest registered module', { skip: noResvg }, async () => {
   const db = makeRcDb('rc1b');
   const moves = JSON.stringify([{
     uid: 'mv2', move: 'count-up', // no moveVersion field
@@ -822,7 +827,7 @@ test('RC1(d): unknown move id → dropped with Hinglish warning, no throw', asyn
     'unknown move must produce a moveQcWarning drop reason');
 });
 
-test('RC1(e): approved v1 timeline in migrated DB renders after version bump (no re-approval needed)', async () => {
+test('RC1(e): approved v1 timeline in migrated DB renders after version bump (no re-approval needed)', { skip: noResvg }, async () => {
   // Simulate a pre-existing approved timeline with moveVersion=1 (saved before bump).
   const db = makeRcDb('rc1e');
   const moves = JSON.stringify([{
@@ -837,3 +842,83 @@ test('RC1(e): approved v1 timeline in migrated DB renders after version bump (no
     `approved v1 timeline must render after bump (no re-approval needed); warning=${moveQcWarning}`);
 });
 
+
+// ── M-b: renderMoveOverlays uses tokens (not raw style) for the resvg call ───
+//
+// The H1 behavior test pre-seeds the cache so renderMoveFrames is never called.
+// This test uses an EMPTY cache so resvg actually runs and we can verify the
+// SVG it receives has stroke-width="8" (the neo hard outline).
+// It will FAIL if index.js passes raw `style` instead of `tokens` to renderMoveFrames
+// because raw style has no panelKind and panel.js will produce no neo outline.
+
+test('M-b: renderMoveOverlays with empty cache and neo style writes PNGs with stroke-width="8" in SVG',
+  { skip: noResvg },
+  async (t) => {
+    ensureDataDirs();
+
+    // Spy: replace countUp.frame temporarily to capture every SVG handed to resvg.
+    // Must be restored in finally to avoid polluting subsequent tests.
+    const capturedSvgs = [];
+    const origFrame = countUp.frame;
+    countUp.frame = function (...args) {
+      const svg = origFrame.apply(this, args);
+      capturedSvgs.push(svg);
+      return svg;
+    };
+
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mv-mb2-'));
+    t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+    try {
+      // Build the approved timeline row: count-up with neo card style.
+      const dbMb = freshDb('mb');
+      dbMb.exec(`CREATE TABLE IF NOT EXISTS move_timelines (
+        id TEXT PRIMARY KEY, content_id TEXT NOT NULL, version_id TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'draft', director TEXT,
+        moves_json TEXT NOT NULL DEFAULT '[]', checks_json TEXT NOT NULL DEFAULT '[]',
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+      )`);
+      const params = { from: 0, to: 77, label: '' };
+      const mergedParams = { ...countUp.defaults, ...params };
+      const dur = 2.5;
+      const mbMoves = JSON.stringify([{
+        uid: 'mb2', move: 'count-up', moveVersion: countUp.version,
+        anchor: { wordIdx: 0, phrase: 'Test' }, params,
+        place: { zone: 'top', layer: 0 }, status: 'keep', duration: dur, rules: [],
+        start: 0, end: dur,
+      }]);
+      dbMb.run(`INSERT INTO move_timelines VALUES (?,?,?,?,?,?,?,?,?)`,
+        newId('mt'), 'c-mb', 'v-mb', 'approved', 'baseline', mbMoves, '[]', nowIso(), nowIso(),
+      );
+
+      // Delete cache entry for this hash so renderMoveFrames actually runs resvg.
+      const mbSize = countUp.size(mergedParams, neoTokens);
+      const mbHash = moveHash(countUp.id, countUp.version, mergedParams, mbSize, MOVES_FPS, neoTokens, dur);
+      const cacheDir = moveCacheDir(mbHash);
+      if (fs.existsSync(cacheDir)) fs.rmSync(cacheDir, { recursive: true, force: true });
+
+      const spoken = { words: [{ idx: 0, text: 'Test', start: 0, end: 0.4 }] };
+
+      // Pass the full neo card-style object (same as render.js passes from cardStyleObj).
+      // index.js must convert it to tokens via styleTokens().
+      // If it passes raw style to renderMoveFrames, panelKind is absent → no stroke-width='8'.
+      const { cardStyle: cardStyleFn } = await import('../src/media/card-style.js');
+      const neoRawStyle = cardStyleFn('neo');
+      const result = await renderMoveOverlays(dbMb, 'v-mb', tmpDir, null, spoken, neoRawStyle);
+
+      assert.ok(result.overlays.length > 0,
+        `renderMoveOverlays must produce overlays; moveQcWarning=${result.moveQcWarning}`);
+      assert.ok(capturedSvgs.length > 0,
+        'frame() must be called when cache is empty (resvg path exercised)');
+      // Core M-b assertion: SVG must contain neo hard-outline stroke-width="8".
+      // Fails if renderMoveFrames received raw style instead of styleTokens(style).
+      assert.ok(
+        capturedSvgs.some((svg) => svg.includes('stroke-width="8"')),
+        `SVG handed to resvg must contain stroke-width="8" (neo outline). ` +
+        `Got SVG start: ${capturedSvgs[0]?.slice(0, 300)}`,
+      );
+    } finally {
+      countUp.frame = origFrame;
+    }
+  },
+);
