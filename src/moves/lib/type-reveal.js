@@ -114,15 +114,19 @@ export const move = {
     // ── 1-frame smear: active exactly on character appearance frames ───────────
     // word1 appearances at frames 0, W1_FPL, 2*W1_FPL, …
     // word2 appearances at frames w1Frames, w1Frames+W2_FPL, …
-    let isSmearFrame = false;
+    // Track which word's new char is smeared so the filter targets only that
+    // individual <text> element (not the whole group).
+    let isSmearWord1 = false;
+    let isSmearWord2 = false;
     for (let i = 0; i < word1.length; i++) {
-      if (frame === i * W1_FPL) { isSmearFrame = true; break; }
+      if (frame === i * W1_FPL) { isSmearWord1 = true; break; }
     }
-    if (!isSmearFrame) {
+    if (!isSmearWord1) {
       for (let i = 0; i < word2.length; i++) {
-        if (frame === w1Frames + i * W2_FPL) { isSmearFrame = true; break; }
+        if (frame === w1Frames + i * W2_FPL) { isSmearWord2 = true; break; }
       }
     }
+    const isSmearFrame = isSmearWord1 || isSmearWord2;
 
     // ── Text layout: full-width centred in 1080px canvas ──────────────────────
     const spaceWidth  = measure(' ', FONT_SIZE, 800);
@@ -172,17 +176,51 @@ export const move = {
         + `<feGaussianBlur in="SourceGraphic" stdDeviation="3 0"/></filter>`
       : '';
 
-    // ── Text group (with optional smear filter) ───────────────────────────────
-    const word1Text  = word1.slice(0, n1);
-    const word2Text  = word2.slice(0, n2Chars);
-    const filterAttr = isSmearFrame ? ' filter="url(#tr-smear)"' : '';
+    // ── Text group: smear applied to just the new char's <text> element ───────
+    // On a smear frame the newly-appeared character gets filter="url(#tr-smear)";
+    // all already-visible characters render without a filter so they stay sharp.
+    // On non-smear frames all text renders in one element per word as before.
+    const word1Text = word1.slice(0, n1);
+    const word2Text = word2.slice(0, n2Chars);
+    const FA = `font-family="Inter" font-weight="800" font-size="${FONT_SIZE}" text-anchor="start"`;
 
-    const textGroup = `<g${filterAttr}>`
-      + `<text x="${startX}" y="${TEXT_Y}" font-family="Inter" font-weight="800" font-size="${FONT_SIZE}" fill="#FFFFFF" text-anchor="start">${esc(word1Text)}</text>`
-      + (word2Text
-          ? `<text x="${word2StartX}" y="${TEXT_Y}" font-family="Inter" font-weight="800" font-size="${FONT_SIZE}" fill="${accent}" text-anchor="start">${esc(word2Text)}</text>`
-          : '')
-      + `</g>`;
+    let textGroup = '<g>';
+
+    if (isSmearWord1 && n1 > 0) {
+      // Previously revealed word1 chars (0 … n1-2): sharp, no filter.
+      const prevW1 = word1.slice(0, n1 - 1);
+      const newC1  = word1[n1 - 1];
+      const newCX1 = n2(startX + measure(prevW1, FONT_SIZE, 800));
+      if (prevW1) {
+        textGroup += `<text x="${startX}" y="${TEXT_Y}" ${FA} fill="#FFFFFF">${esc(prevW1)}</text>`;
+      }
+      // New word1 char: blurred for this one frame.
+      textGroup += `<text x="${newCX1}" y="${TEXT_Y}" ${FA} fill="#FFFFFF" filter="url(#tr-smear)">${esc(newC1)}</text>`;
+      // word2 has not started yet when smearing word1, but guard defensively.
+      if (word2Text) {
+        textGroup += `<text x="${word2StartX}" y="${TEXT_Y}" ${FA} fill="${accent}">${esc(word2Text)}</text>`;
+      }
+    } else if (isSmearWord2 && n2Chars > 0) {
+      // Full word1: sharp (typing complete).
+      textGroup += `<text x="${startX}" y="${TEXT_Y}" ${FA} fill="#FFFFFF">${esc(word1Text)}</text>`;
+      // Previously revealed word2 chars (0 … n2Chars-2): sharp.
+      const prevW2 = word2.slice(0, n2Chars - 1);
+      const newC2  = word2[n2Chars - 1];
+      const newCX2 = n2(word2StartX + measure(prevW2, FONT_SIZE, 800));
+      if (prevW2) {
+        textGroup += `<text x="${word2StartX}" y="${TEXT_Y}" ${FA} fill="${accent}">${esc(prevW2)}</text>`;
+      }
+      // New word2 char: blurred for this one frame.
+      textGroup += `<text x="${newCX2}" y="${TEXT_Y}" ${FA} fill="${accent}" filter="url(#tr-smear)">${esc(newC2)}</text>`;
+    } else {
+      // Non-smear frame: render each word as a single <text> element.
+      textGroup += `<text x="${startX}" y="${TEXT_Y}" ${FA} fill="#FFFFFF">${esc(word1Text)}</text>`;
+      if (word2Text) {
+        textGroup += `<text x="${word2StartX}" y="${TEXT_Y}" ${FA} fill="${accent}">${esc(word2Text)}</text>`;
+      }
+    }
+
+    textGroup += '</g>';
 
     // ── Assemble SVG ──────────────────────────────────────────────────────────
     const cx = n2(CANVAS_W / 2);
@@ -200,18 +238,40 @@ export const move = {
 
   // ── spans ─────────────────────────────────────────────────────────────────────
   // Returns [start, end] pairs covering all animation activity:
-  //   [0, fadeEndS]      — typing + blink + cursor fade (one span covering everything)
-  //   [exitStart, d]     — outer group exit fade
+  //   [0, fadeEndS]                    — typing + blink + cursor fade
+  //   per-char smear spans [tA, tA+2f] — blur frame + following sharp frame,
+  //                                      so the renderer captures both distinct
+  //                                      render outputs for every character arrival
+  //   [exitStart, d]                   — outer group exit fade
   //
-  // Longer words → larger fadeEndS → greater total span coverage (test requirement).
+  // Longer words → larger fadeEndS and more charSpans → greater total coverage.
   spans(d, params) {
     const word1 = (params?.word1) || DEFAULTS.word1;
     const word2 = (params?.word2) || DEFAULTS.word2;
-    const { fadeEndFrame } = typingTimings(word1, word2);
-    const fadeEndS   = Math.min(fadeEndFrame / FPS, d);
-    const exitStart  = Math.max(d - EXIT_DUR, ENTRANCE_DUR);
+    const { w1Frames, fadeEndFrame } = typingTimings(word1, word2);
+    const fadeEndS  = Math.min(fadeEndFrame / FPS, d);
+    const exitStart = Math.max(d - EXIT_DUR, ENTRANCE_DUR);
+
+    // Per-character smear spans: each char appear frame + the next frame.
+    // These lie inside [0, fadeEndS] but are listed explicitly so a renderer
+    // that samples spans knows to render both the blurred and sharp state.
+    const charSpans = [];
+    for (let i = 0; i < word1.length; i++) {
+      const f  = i * W1_FPL;
+      const tA = f / FPS;
+      const tB = Math.min((f + 2) / FPS, fadeEndS);
+      if (tB > tA) charSpans.push([tA, tB]);
+    }
+    for (let i = 0; i < word2.length; i++) {
+      const f  = w1Frames + i * W2_FPL;
+      const tA = f / FPS;
+      const tB = Math.min((f + 2) / FPS, fadeEndS);
+      if (tB > tA) charSpans.push([tA, tB]);
+    }
+
     return [
       [0, fadeEndS],
+      ...charSpans,
       [exitStart, d],
     ];
   },
