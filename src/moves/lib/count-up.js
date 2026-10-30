@@ -260,7 +260,11 @@ export const move = {
 
     // Auto-fit: find the largest font size where the final label fits in the card.
     const finLabel = finalLabelStr(resolved);
-    const defaultNumSize = unit ? 96 : 108;
+    // CATALOGUE.md M05 spec: "Number font: 128px for 1–5 digits".
+    // With unit the number sits beside a unit label, so we allow a 12px concession
+    // (112px) to give the label room; fittedSize auto-shrinks further only when
+    // the rendered string genuinely overflows MAX_TEXT_W (388px).
+    const defaultNumSize = unit ? 112 : 128;
     const numSize = fittedSize(finLabel, defaultNumSize);
 
     const r = 36;

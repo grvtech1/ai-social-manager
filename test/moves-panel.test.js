@@ -472,8 +472,13 @@ test('count-up — at t=0 card is near-transparent (opacity ~0)', () => {
     `opacity at t=0 must be near 0; got ${opacity}`);
 });
 
-// M05 v2: entrance scale starts at 0.5 (spec change from v1's 0.9).
-// Acceptance test 'M05 spec — entrance: outer scale at t=0 is 0.5 ± 0.1' is the canonical check.
+// M05 v2: entrance scale starts at 0.5 — this is an INTENTIONAL override of the
+// shared card-panel standard (0.85–0.92) documented in the add-a-move checklist.
+// Rationale: count-up uses a dramatic "zoom-in from half-size" entrance so the hero
+// number feels like it pops into existence; the standard gentle-pop (0.9) is too
+// subtle for a full-screen metric reveal.  The override is canonical for M05 only;
+// all other moves must still satisfy the 0.85–0.92 standard.
+// Acceptance test 'M05 spec — entrance: outer scale at t=0 is 0.5 ± 0.1' is the authoritative check.
 test('count-up — at t=0 card scale starts at 0.5 (v2 spec)', () => {
   const f = countUp.frame(0, 2.0, { from: 0, to: 100 }, blueTokens);
   const sc = extractScale(f);

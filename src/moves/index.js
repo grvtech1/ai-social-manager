@@ -205,11 +205,15 @@ export async function renderMoveOverlays(db, versionId, dir, shape, spoken, styl
       continue;
     }
     try {
-      // Resolve moveVersion=null (old timelines pre-v2) to 1.9 for count-up so
-      // the cache hash uses the sentinel version and never hits old v1 cache entries.
+      // Resolve moveVersion=null OR explicit moveVersion=1 for count-up to the v2
+      // sentinel 1.9 so both old timelines (null) and timelines that stored version=1
+      // explicitly before v2 shipped find a registered entry.  getMove('count-up', 1)
+      // has no entry, so without this remap those timelines silently drop the overlay.
       // All other moves fall back to version 1 as before.
-      const resolvedVersion = item.moveVersion
-        ?? (item.move === 'count-up' ? 1.9 : 1);
+      const resolvedVersion =
+        (item.move === 'count-up' && (item.moveVersion == null || item.moveVersion === 1))
+          ? 1.9
+          : (item.moveVersion ?? 1);
       const mod = getMove(item.move, resolvedVersion);
       const params = { ...mod.defaults, ...item.params };
       const valid = mod.validate(params);
