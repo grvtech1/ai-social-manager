@@ -91,6 +91,10 @@ export const move = {
     const word2       = (params?.word2)       || DEFAULTS.word2;
     const accentColor = params?.accentColor   ?? null;
     const accent      = accentColor ?? tokens?.accent ?? '#FF6B00';
+    // Neo differentiator: cursor uses the accent colour so it is visually distinct
+    // from the white cursor in blue/pink styles. Neo has no backing panel so this is
+    // the one element that signals its card-style identity without adding a panel.
+    const cursorFill  = tokens?.panelKind === 'outline-offset' ? accent : '#FFFFFF';
 
     // Outer group entrance / exit (opacity < 0.15 at t=0, settles by DURATIONS.short).
     const { opacity, scale, exitDeltaY } = cardFrameState(t, d, ENTRANCE_DUR, EXIT_DUR);
@@ -154,17 +158,17 @@ export const move = {
     if (frame < fadeStartFrame) {
       if (cursorOn) {
         // ON phase — no explicit opacity attribute so cursorVisible() finds it.
-        cursorEl = `<rect x="${cursorX}" y="${CURSOR_Y}" width="${CURSOR_W_PX}" height="${CURSOR_H_PX}" fill="#FFFFFF"/>`;
+        cursorEl = `<rect x="${cursorX}" y="${CURSOR_Y}" width="${CURSOR_W_PX}" height="${CURSOR_H_PX}" fill="${cursorFill}"/>`;
       } else {
         // OFF phase — opacity="0"; rect is still present in SVG string so it
         // differs from the post-fade state (no rect) for the exit-animates test.
-        cursorEl = `<rect x="${cursorX}" y="${CURSOR_Y}" width="${CURSOR_W_PX}" height="${CURSOR_H_PX}" fill="#FFFFFF" opacity="0"/>`;
+        cursorEl = `<rect x="${cursorX}" y="${CURSOR_Y}" width="${CURSOR_W_PX}" height="${CURSOR_H_PX}" fill="${cursorFill}" opacity="0"/>`;
       }
     } else if (frame < fadeEndFrame) {
       const fadeK  = (frame - fadeStartFrame) / CURSOR_FADE_F;
       const fadeOp = n2(Math.max(0, 1 - fadeK));
       if (fadeOp > 0.005) {
-        cursorEl = `<rect x="${cursorX}" y="${CURSOR_Y}" width="${CURSOR_W_PX}" height="${CURSOR_H_PX}" fill="#FFFFFF" opacity="${fadeOp}"/>`;
+        cursorEl = `<rect x="${cursorX}" y="${CURSOR_Y}" width="${CURSOR_W_PX}" height="${CURSOR_H_PX}" fill="${cursorFill}" opacity="${fadeOp}"/>`;
       }
       // else: opacity too near zero; omit rect
     }
