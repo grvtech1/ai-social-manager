@@ -171,6 +171,69 @@ test('count-up: count finishes by 1.1 s in a 3 s clip', () => {
   assert.equal(labelAt2_8, '40,000', `count must hold at target at t=2.8 s; got "${labelAt2_8}"`);
 });
 
+test('count-up: frames are byte-identical inside the static hold window (no stray animation)', () => {
+  // Static hold window for a 3 s clip: flashEnd ≈1.23 s → exitStart = 2.8 s.
+  // The pulse windows are at t=1.85–2.15 s (centered on t=2.0 s), so t=1.5 s and
+  // t=2.5 s are both outside the pulse window and must produce byte-identical output.
+  // A regression that left a lerp, blur, or stripe animation running after flash would
+  // produce different SVG at these two times and fail this check.
+  const params = { to: 40000 };
+  const svgA = countUp.frame(1.5, 3.0, params, STYLE);
+  const svgB = countUp.frame(2.5, 3.0, params, STYLE);
+  assert.equal(svgA, svgB,
+    'frames at t=1.5 s and t=2.5 s must be byte-identical — no animation active in static hold window');
+  // Bonus: label is correct at both times.
+  const extractLabel = (svg) => { const m = svg.match(/<text\b[^>]*>([^<]+)<\/text>/); return m ? m[1] : null; };
+  assert.equal(extractLabel(svgA), '40,000', 'hold label must be "40,000" at t=1.5 s');
+});
+
+test('count-up: exit frame has lower outer opacity than hold frame', () => {
+  // Quality-bar: exit must animate — outer group must fade and stripe must shrink.
+  const d = 3.0;
+  const params = { to: 40000 };
+  const EXIT_DUR_S = 0.2;
+  const exitStart = d - EXIT_DUR_S;
+  const holdT  = 1.5;
+  const exitT  = exitStart + EXIT_DUR_S / 2;  // mid-exit
+
+  const opacityOf = (svg) => {
+    const m = svg.match(/<g\b[^>]*opacity="([^"]+)"/);
+    return m ? parseFloat(m[1]) : 1;
+  };
+  const stripeWidthOf = (svg) => {
+    const m = svg.match(/<rect\b[^>]*\bheight="8"[^>]*>/);
+    if (!m) return null;
+    const wm = m[0].match(/\bwidth="([^"]+)"/);
+    return wm ? parseFloat(wm[1]) : null;
+  };
+
+  const svgHold = countUp.frame(holdT, d, params, STYLE);
+  const svgExit = countUp.frame(exitT, d, params, STYLE);
+
+  const opHold = opacityOf(svgHold);
+  const opExit = opacityOf(svgExit);
+  assert.ok(opExit < opHold,
+    `outer opacity must fade during exit (hold=${opHold}, mid-exit=${opExit})`);
+  assert.ok(opExit < 0.7,
+    `mid-exit opacity must be below 0.7; got ${opExit}`);
+
+  const swHold = stripeWidthOf(svgHold);
+  const swExit = stripeWidthOf(svgExit);
+  assert.ok(swHold !== null && swExit !== null, 'stripe rect not found');
+  assert.ok(swExit < swHold,
+    `stripe must shrink during exit: hold=${swHold}, mid-exit=${swExit}`);
+});
+
+test('count-up: spans() includes exit phase [start, d]', () => {
+  const d = 3.0;
+  const EXIT_DUR_S = 0.2;
+  const exitStart = d - EXIT_DUR_S;
+  const s = countUp.spans(d, { to: 40000 });
+  const coversExit = s.some(([a, b]) => a <= exitStart + 0.01 && b >= d - 0.05);
+  assert.ok(coversExit,
+    `spans() must include exit phase [≤${exitStart.toFixed(2)}, ≥${(d - 0.05).toFixed(2)}]; got: ${JSON.stringify(s)}`);
+});
+
 test('count-up: SVG does not draw shapes outside [0,0,W,H]', () => {
   const params = { to: 40000 };
   const { w: W, h: H } = countUp.size(params);

@@ -100,6 +100,9 @@ const BOUNCE_DUR   = 4 / 30;           // 0.133s
 const BOUNCE_SCALE = 0.08;             // +8% overshoot
 // Accent flash: number fill becomes accent for 6 frames at landing.
 const FLASH_DUR    = 6 / 30;           // 0.200s
+// Hold stripe pulse: a brief opacity dip centered at t=2 s, 4 s, 6 s … (absolute clip time).
+const PULSE_PERIOD = 2.0;              // seconds between pulse peaks
+const PULSE_HALF   = 0.15;            // ±0.15 s half-width around each 2-s mark
 
 // Width and height of the overlay card (1080×1920 canvas pixels).
 const W = 420;
@@ -234,6 +237,19 @@ export const move = {
 
     // ── Peak bounce + accent flash at count completion ────────────────────────
     const countEndT = countEndTime(d);
+
+    // ── Hold stripe pulse (absolute 2-s marks) ───────────────────────────────
+    // During hold only (after flash clears, before exit): stripe briefly dims at t=2 s,
+    // 4 s, 6 s … to signal the effect is still live. ±PULSE_HALF window around each mark.
+    const holdStart = countEndT + FLASH_DUR;
+    let stripeOpacity = 1.0;
+    if (t >= holdStart && t < exitStart) {
+      const tMod = t % PULSE_PERIOD;
+      const distFromPulse = Math.min(tMod, PULSE_PERIOD - tMod);
+      if (distFromPulse < PULSE_HALF) {
+        stripeOpacity = n2(0.35 + 0.65 * (distFromPulse / PULSE_HALF));
+      }
+    }
     const dt = t - countEndT;
     const inBounce = dt >= 0 && dt < BOUNCE_DUR;
     const inFlash  = dt >= 0 && dt < FLASH_DUR;
@@ -261,6 +277,19 @@ export const move = {
     const cx = W / 2;
     const cy = H / 2;
 
+    // ── Digit blur (feGaussianBlur during fast-count phase) ─────────────────────
+    // stdDeviation lerps 3.0 → 0 as the count accelerates then decelerates to land.
+    // Blur is only applied while t is strictly inside [COUNT_START_S, countEndT].
+    const countPhaseK = clamp((t - COUNT_START_S) / Math.max(countEndT - COUNT_START_S, 0.01));
+    const blurStd = (t >= COUNT_START_S && t < countEndT)
+      ? n2(lerp(3.0, 0, countPhaseK))
+      : 0;
+    const useBlur = blurStd > 0.05;
+    const blurFilterDef = useBlur
+      ? `<filter id="cu-blur" x="-15%" y="-20%" width="130%" height="140%"><feGaussianBlur in="SourceGraphic" stdDeviation="${blurStd}"/></filter>`
+      : '';
+    const numFilterAttr = useBlur ? ' filter="url(#cu-blur)"' : '';
+
     // Layer 3 (Main card): shadow filter (empty string for neo — it uses a hard offset rect).
     const filterDef = panelFilterDef(style, 'cu-sh');
     const { beforeClip, background } = panelElements(style, { x: 0, y: 0, w: W, h: H, r, seed: 0, filterId: 'cu-sh' });
@@ -270,9 +299,10 @@ export const move = {
 
     // Accent stripe: for neo, inset by outlineWidth (8px) so the black outline runs unbroken.
     // Width is animated: 0 → full during entrance, full → 0 during exit.
+    // Opacity: 1.0 normally; briefly dips during hold pulse windows.
     const stripeX = isNeo ? ow : 0;
     const stripeY = isNeo ? ow : 0;
-    const stripe = `<rect x="${n2(stripeX)}" y="${n2(stripeY)}" width="${n2(stripeW)}" height="8" rx="4" fill="${accent}"/>`;
+    const stripe = `<rect x="${n2(stripeX)}" y="${n2(stripeY)}" width="${n2(stripeW)}" height="8" rx="4" fill="${accent}" opacity="${stripeOpacity}"/>`;
 
     // Accent border ring (non-neo only — neo uses the 8px black outline from panelElements).
     const border = isNeo ? '' : `<rect x="0" y="0" width="${W}" height="${H}" rx="${r}" fill="none" stroke="${accent}" stroke-width="3"/>`;
@@ -282,7 +312,7 @@ export const move = {
     const numX = cx;
 
     // Number element: wrap in a bounce-scale group when active.
-    const textEl = `<text x="${n2(numX)}" y="${n2(numY)}" font-family="Inter" font-weight="800" font-size="${numSize}" fill="${numColor}" text-anchor="middle">${esc(label)}</text>`;
+    const textEl = `<text x="${n2(numX)}" y="${n2(numY)}" font-family="Inter" font-weight="800" font-size="${numSize}" fill="${numColor}"${numFilterAttr} text-anchor="middle">${esc(label)}</text>`;
     const numEl = inBounce
       ? `<g transform="translate(${n2(numX)},${n2(numY)}) scale(${numBounce}) translate(${n2(-numX)},${n2(-numY)})">${textEl}</g>`
       : textEl;
@@ -290,7 +320,7 @@ export const move = {
     // Structure: outer group (opacity + scale transform) → beforeClip (neo shadow rect) →
     // inner clip group (panel background + stripe + border + number).
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${svgW}" height="${svgH}">`
-      + `<defs>${clipDef}${filterDef}</defs>`
+      + `<defs>${clipDef}${filterDef}${blurFilterDef}</defs>`
       + `<g opacity="${finalOpacity}" transform="translate(${n2(cx)},${n2(cy + exitDeltaY)}) scale(${n2(sc)}) translate(${n2(-cx)},${n2(-cy)})">`
       + beforeClip
       + `<g clip-path="url(#cu-clip)">`
@@ -306,16 +336,29 @@ export const move = {
 
   /**
    * Local-time spans where the frame changes.
-   * Covers: entrance + stripe fill, count-up window, bounce + flash, exit stripe + card.
+   * Covers: entrance + stripe fill, count-up window, bounce + flash, exit stripe + card,
+   * and hold-pulse windows centered at absolute 2-s marks (t=2 s, 4 s, 6 s …).
    */
   spans(d, _params) {
     const countEndT = countEndTime(d);
     const exitStart = Math.max(d - EXIT_DUR, COUNT_START_S);
+    const holdStart = countEndT + FLASH_DUR;
+
+    // Hold-pulse spans: ±PULSE_HALF around each 2-s mark that falls within hold phase.
+    const pulseSpans = [];
+    const firstCenter = Math.ceil(holdStart / PULSE_PERIOD) * PULSE_PERIOD;
+    for (let pc = firstCenter; pc - PULSE_HALF < exitStart; pc += PULSE_PERIOD) {
+      const pStart = Math.max(pc - PULSE_HALF, holdStart);
+      const pEnd   = Math.min(pc + PULSE_HALF, exitStart);
+      if (pStart < pEnd) pulseSpans.push([pStart, pEnd]);
+    }
+
     return [
       [0, ENTRANCE_DUR],                          // card entrance (opacity, scale)
       [0, STRIPE_DUR],                            // accent stripe fill-in (overlaps entrance)
       [COUNT_START_S, countEndT + FLASH_DUR],     // count + bounce window + flash window
       [exitStart, d],                             // exit: card fade + stripe shrink
+      ...pulseSpans,                              // hold pulse windows at 2 s, 4 s, …
     ];
   },
 };

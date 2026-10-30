@@ -41,10 +41,13 @@ for (const mod of [progressChip, checklist, stepCard, countUp, workflowCard]) {
 }
 
 // Backward-compat alias for count-up: director suggestions written before v2 carry no
-// moveVersion, so getMove('count-up', item.moveVersion ?? 1) resolves to v1.
-// Register v2 under version 1 as well so those saved timelines still render correctly.
-if (!registry.list().some((m) => m.id === countUp.id && m.version === 1)) {
-  registry.register({ ...countUp, version: 1 });
+// moveVersion, so getMove('count-up', item.moveVersion ?? 1) resolves to the alias.
+// The alias is registered at version 1.9 (not 1) so its moveHash() output does NOT
+// collide with any pre-existing cache frames rendered by the original v1 code
+// (entrance scale 0.9, static stripe, no bounce, no flash).  Old timelines are
+// resolved to 1.9 in renderMoveOverlays below, forcing a fresh render of v2 frames.
+if (!registry.list().some((m) => m.id === countUp.id && m.version === 1.9)) {
+  registry.register({ ...countUp, version: 1.9 });
 }
 
 const MAX_OVERLAYS = 30;
@@ -202,7 +205,12 @@ export async function renderMoveOverlays(db, versionId, dir, shape, spoken, styl
       continue;
     }
     try {
-      const mod = getMove(item.move, item.moveVersion ?? 1);
+      // Resolve moveVersion=null (old timelines pre-v2) to 1.9 for count-up so
+      // the cache hash uses the sentinel version and never hits old v1 cache entries.
+      // All other moves fall back to version 1 as before.
+      const resolvedVersion = item.moveVersion
+        ?? (item.move === 'count-up' ? 1.9 : 1);
+      const mod = getMove(item.move, resolvedVersion);
       const params = { ...mod.defaults, ...item.params };
       const valid = mod.validate(params);
       if (!valid.ok) { dropped.push(`${item.uid}: ${valid.reason}`); continue; }
