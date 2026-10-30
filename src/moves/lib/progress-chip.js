@@ -1,21 +1,46 @@
-// Move: progress-chip — "2/5" style step counter with a fill bar.
-// Inspired by Vibha's "02/24" orange pill at top-left that creates the "23 more to see" open loop.
+// Move: progress-chip — "2/5" step counter with fill bar, slot-machine digits,
+// gold flash + particle burst on final step, and top-left scale exit.
+//
+// M06 upgrade (fx/progress-chip branch):
+//   B: bar fill uses easeOut cubic (no overshoot)
+//   C: slot-machine scroll — old number slides up (6f easeIn), new from below (6f settle)
+//   D: gold flash #F59E0B for 8f when current === total
+//   E: 5-particle SVG <circle> burst for 12f on final step
+//   F: exit — scale 0.8→0 + translateX −60px over 8f easeIn (not just fade)
+//
 // Browser + Node safe: no Date / Math.random / fetch / @keyframes / animation: / foreignObject.
-import { clamp, lerp, prog } from '../shared/ease.js';
-import { pop, DURATIONS, DEPTH } from '../shared/motion.js';
+// Pure: same (t, d, params, style) always produces the same SVG string.
+
+import { clamp, lerp, easeOut, easeIn } from '../shared/ease.js';
+import { pop, settle, DURATIONS, DEPTH } from '../shared/motion.js';
 import { panelPad, panelFilterDef, panelElements } from '../shared/panel.js';
 
 const n2 = (v) => Math.round(v * 100) / 100;
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-const ENTRANCE_DUR = DURATIONS.short; // 10f at 30fps (catalogue: short duration token)
-const EXIT_DUR = 0.2;
-const W = 280;
-const H = 88;
-// 14 px padding on each side for text; 16 px minimum margin from card edge.
-const TEXT_PAD = 14;
-const BAR_H = 8;
-const BAR_PAD = 12;
+// ── Timing constants (all in seconds at 30 fps) ────────────────────────────────
+const FPS          = 30;
+const ENTRANCE_DUR = DURATIONS.short;   // 10f = 0.333 s — spec: DURATIONS.short
+const SLOT_DUR     = 6  / FPS;          //  6f = 0.200 s — slot-machine scroll window
+const GOLD_DUR     = 8  / FPS;          //  8f = 0.267 s — gold-flash window (final step)
+const PARTICLE_DUR = 12 / FPS;          // 12f = 0.400 s — particle-burst lifetime
+const EXIT_DUR     = 8  / FPS;          //  8f = 0.267 s — exit window
+const EXIT_DX      = -60;               //       −60 px  — spec: translateX to top-left
+
+// ── Geometry constants ─────────────────────────────────────────────────────────
+const W         = 280;                   // spec: pill width 280 px
+const H         = 88;                    // spec: pill height 88 px
+const BAR_H     = 8;
+const BAR_PAD   = 12;
+const BAR_MAX_W = W - BAR_PAD * 2;      // 256 px
+
+// ── Color constants ────────────────────────────────────────────────────────────
+const GOLD_COLOUR = '#F59E0B';
+
+// ── Particle angles: 5 evenly-spaced radii (computed once at module load) ──────
+const _P_ANGLES = Object.freeze([0, 1, 2, 3, 4].map((i) => (2 * Math.PI * i) / 5));
+
+// ── Exported move ──────────────────────────────────────────────────────────────
 
 export const move = {
   id: 'progress-chip',
@@ -30,91 +55,167 @@ export const move = {
   validate(params) {
     const { current, total } = params ?? {};
     if (!Number.isInteger(current) || current < 1) return { ok: false, reason: 'current must be a positive integer' };
-    if (!Number.isInteger(total) || total < 1) return { ok: false, reason: 'total must be a positive integer' };
-    if (current > total) return { ok: false, reason: 'current must be ≤ total' };
+    if (!Number.isInteger(total)   || total   < 1) return { ok: false, reason: 'total must be a positive integer' };
+    if (current > total)                            return { ok: false, reason: 'current must be ≤ total' };
     return { ok: true };
   },
 
+  /** Width × height in canvas pixels.  Neo adds 18 px panelPad on both axes. */
   size(_params, tokens = null) {
     const pad = panelPad(tokens);
     return { w: W + pad, h: H + pad };
   },
 
+  /**
+   * Pure SVG string for local time t inside a clip of duration d.
+   * @param {number} t  Local time in seconds.
+   * @param {number} d  Clip duration in seconds.
+   * @param {object} params  { current, total, label }
+   * @param {object} style   Token set from styleTokens(cardStyle(id)).
+   */
   frame(t, d, params, style) {
     const { current, total, label = '' } = { ...move.defaults, ...params };
-    const accent = style.accent ?? '#3A5BFF';
-    const panel = style.panel ?? '#FFFFFF';
+    const accent  = style?.accent  ?? '#3A5BFF';
+    const isNeo   = style?.panelKind === 'outline-offset';
+    const isFinal = current === total;
 
-    // Entrance: pop easing (catalogue: Pop on entrance, Layer 4 Accent)
-    const entK = prog(t, 0, ENTRANCE_DUR);
-    const sc = lerp(0.4, 1, pop(entK));
-    const opacity = n2(clamp(entK * 3));
+    const cx = W / 2;   // 140
+    const cy = H / 2;   // 44
+    const r  = H / 2;   // 44 — full-pill radius
 
-    // Exit fade
+    // ── Entrance: scale 0.4 → pop overshoot → 1.0, opacity 0 → 1 ────────────
+    const entK       = clamp(t / ENTRANCE_DUR);
+    const scEntrance = lerp(0.4, 1, pop(entK));    // overshoots ~1.07 at mid-entrance
+    const entOpacity = clamp(entK * 3);             // fast fade-in over first third
+
+    // ── Exit: scale 0.8 → 0 + translateX 0 → −60 px, 8f easeIn ─────────────
     const exitStart = Math.max(d - EXIT_DUR, ENTRANCE_DUR);
-    const exitK = prog(t, exitStart, EXIT_DUR);
-    const finalOpacity = n2(opacity * (1 - exitK));
+    const exitK     = clamp((t - exitStart) / EXIT_DUR);
+    const exitEase  = exitK * exitK;                // quadratic easeIn → scale < 0.7 at mid-exit
+    const isInExit  = t >= exitStart;
 
-    const cx = W / 2;
-    const cy = H / 2;
-    const r = H / 2;
-    const isNeo = style?.panelKind === 'outline-offset';
+    let finalScale, finalOpacity, chipTX;
+    if (isInExit) {
+      finalScale   = n2(0.8 * (1 - exitEase));     // 0.8 → 0
+      finalOpacity = n2(1 - exitEase);              // 1 → 0
+      chipTX       = n2(cx + EXIT_DX * exitEase);  // cx → cx−60
+    } else {
+      finalScale   = n2(scEntrance);
+      finalOpacity = n2(entOpacity);
+      chipTX       = n2(cx);
+    }
 
-    // Fill bar: grows during entrance using pop easing.
-    const fraction = current / total;
-    const barY = H - BAR_PAD - BAR_H;
-    const barMaxW = W - BAR_PAD * 2;
-    const barFillW = n2(barMaxW * fraction * pop(entK));
+    // ── Bar fill: easeOut cubic — stays within [0, fraction×BAR_MAX_W] ───────
+    const fraction  = current / total;
+    const barY      = H - BAR_PAD - BAR_H;          // 68
+    const barFillK  = easeOut(entK);                 // ≤ 1.0 at all t → no overshoot
+    const barFillW  = n2(BAR_MAX_W * fraction * barFillK);
 
-    // Panel helpers: shadow filter (Layer 4 / accent geometry) + panel elements.
-    const pad = panelPad(style);
-    const svgW = W + pad;
-    const svgH = H + pad;
-    // Layer 4 (Accent): use DEPTH.accent.shadow geometry (dy=8, stdDeviation=12)
+    // ── Gold flash: final step, 8f starting when entrance ends ───────────────
+    const goldStart  = ENTRANCE_DUR;
+    const goldEnd    = ENTRANCE_DUR + GOLD_DUR;
+    const isFlashing = isFinal && t >= goldStart && t < goldEnd;
+
+    // ── Particle burst: final step, 12f from entrance end ────────────────────
+    const pStart  = ENTRANCE_DUR;
+    const pEnd    = ENTRANCE_DUR + PARTICLE_DUR;
+    const inBurst = isFinal && t >= pStart && t < pEnd;
+    const burstK  = inBurst ? clamp((t - pStart) / PARTICLE_DUR) : 0;
+
+    // ── Panel helpers ──────────────────────────────────────────────────────────
+    const pad       = panelPad(style);
+    const svgW      = W + pad;
+    const svgH      = H + pad;
     const filterDef = panelFilterDef(style, 'pc-sh', style?.accentShadow ?? DEPTH.accent.shadow);
-    const { beforeClip, background } = panelElements(style, { x: 0, y: 0, w: W, h: H, r, seed: current, filterId: 'pc-sh' });
-
-    // clipPath: constrains the pill background and bar to the pill's own rounded rect.
+    const { beforeClip, background } = panelElements(
+      style, { x: 0, y: 0, w: W, h: H, r, seed: current, filterId: 'pc-sh' },
+    );
     const clipDef = `<clipPath id="pc-clip"><rect x="0" y="0" width="${W}" height="${H}" rx="${r}"/></clipPath>`;
 
-    // Single-line display: "Step 2/5" (label + fraction) or just "2/5".
-    const numText = label ? `${label} ${current}/${total}` : `${current}/${total}`;
-    const numSize = 34;
+    // ── Chip face (inside clip group) ──────────────────────────────────────────
+    // Gold flash: swap the chip face to solid GOLD_COLOUR (neo retains its outline from beforeClip).
+    const chipBg = (isFlashing && isNeo)
+      ? `<rect x="0" y="0" width="${W}" height="${H}" rx="${r}" fill="${GOLD_COLOUR}" stroke="#111111" stroke-width="8"/>`
+      : (isFlashing)
+        ? `<rect x="0" y="0" width="${W}" height="${H}" rx="${r}" fill="${GOLD_COLOUR}"/>`
+        : (isNeo)
+          ? background
+          : `<rect x="0" y="0" width="${W}" height="${H}" rx="${r}" fill="${accent}"/>`;
 
-    // Text colour: black ink on neo paper, white on accent background.
-    const textFill = isNeo ? (style.ink ?? '#111111') : (style.panel ?? '#FFFFFF');
+    // ── Bar fill ───────────────────────────────────────────────────────────────
+    const barFill = isNeo ? accent : '#ffffff';
+    const barSvg  = barFillW > 0
+      ? `<rect x="${BAR_PAD}" y="${barY}" width="${barFillW}" height="${BAR_H}" rx="${n2(BAR_H / 2)}" fill="${barFill}"/>`
+      : '';
 
-    // Text vertical centre: midpoint of the 16 px top margin and the bar top edge.
-    const textCy = (16 + barY) / 2;
-    const numY = textCy + numSize * 0.36;
+    // ── Text colour and geometry ───────────────────────────────────────────────
+    const textFill = isNeo ? (style?.ink ?? '#111111') : (style?.panel ?? '#FFFFFF');
+    const numSize  = 34;                             // ≥ TYPE_SCALE.minimum (28 px)
+    const textCy   = (16 + barY) / 2;               // vertical centre above bar
+    const numY     = n2(textCy + numSize * 0.36);   // settled y ≈ 54 px
 
-    // For neo: pill face = seeded bright paper + 8px black outline (from panelElements).
-    //          Fill bar is accent-coloured. Text is ink (black on paper = readable).
-    // For blue/pink: pill face = solid accent colour. Fill bar and text overlay are white.
-    const chipBg = isNeo
-      ? background
-      : `<rect x="0" y="0" width="${W}" height="${H}" rx="${r}" fill="${accent}"/>`;
-    const barTrackFill = '#ffffff';
-    const barFill      = isNeo ? accent : '#ffffff';
+    // ── Slot-machine text scroll (6f) ─────────────────────────────────────────
+    // During [0, SLOT_DUR]: old number slides up (easeIn), new slides from below (settle).
+    // After SLOT_DUR: single text at settled numY.
+    const SLOT_OFF = 30;                             // px travel distance for scroll
+    const slotK    = clamp(t / SLOT_DUR);
+    const inSlot   = t < SLOT_DUR;
 
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${svgW}" height="${svgH}">`
+    let textSvg;
+    if (inSlot) {
+      const newY   = n2(numY + SLOT_OFF * (1 - settle(slotK)));  // slides in from below
+      const oldY   = n2(numY - SLOT_OFF * easeIn(slotK));        // slides up and out
+      const newTxt = label ? `${esc(label)} ${current}/${total}` : `${current}/${total}`;
+      const oldTxt = (current > 1)
+        ? (label ? `${esc(label)} ${current - 1}/${total}` : `${current - 1}/${total}`)
+        : null;
+      const oldOp  = n2(1 - slotK);
+
+      textSvg = oldTxt
+        ? `<text x="${cx}" y="${oldY}" font-family="Inter" font-weight="800" font-size="${numSize}" fill="${textFill}" text-anchor="middle" opacity="${oldOp}">${oldTxt}</text>`
+          + `<text x="${cx}" y="${newY}" font-family="Inter" font-weight="800" font-size="${numSize}" fill="${textFill}" text-anchor="middle">${newTxt}</text>`
+        : `<text x="${cx}" y="${newY}" font-family="Inter" font-weight="800" font-size="${numSize}" fill="${textFill}" text-anchor="middle">${newTxt}</text>`;
+    } else {
+      const numTxt = label ? `${esc(label)} ${current}/${total}` : `${current}/${total}`;
+      textSvg = `<text x="${cx}" y="${numY}" font-family="Inter" font-weight="800" font-size="${numSize}" fill="${textFill}" text-anchor="middle">${numTxt}</text>`;
+    }
+
+    // ── Particles: 5 SVG <circle> elements moving outward for 12f ────────────
+    let particlesSvg = '';
+    if (inBurst) {
+      for (let i = 0; i < 5; i++) {
+        const angle  = _P_ANGLES[i];
+        const dist   = burstK * 28;                        // moves outward up to 28 px
+        const px     = n2(cx + dist * Math.cos(angle));
+        const py     = n2(cy + dist * Math.sin(angle));
+        const pr     = n2(Math.max(0.5, 4 * (1 - burstK)));  // radius shrinks to 0
+        const popOp  = n2(1 - burstK);                    // opacity fades to 0
+        particlesSvg += `<circle cx="${px}" cy="${py}" r="${pr}" fill="${accent}" opacity="${popOp}"/>`;
+      }
+    }
+
+    // ── Outer group: centred scale + horizontal exit shift ───────────────────
+    const ty = n2(cy);
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${svgW}" height="${svgH}">`
       + `<defs>${clipDef}${filterDef}</defs>`
-      + `<g opacity="${finalOpacity}" transform="translate(${cx},${cy}) scale(${n2(sc)}) translate(${-cx},${-cy})">`
+      + `<g opacity="${finalOpacity}" transform="translate(${chipTX},${ty}) scale(${finalScale}) translate(${n2(-cx)},${n2(-cy)})">`
       + beforeClip
       + `<g clip-path="url(#pc-clip)">`
       + chipBg
-      // Fill bar track (white, 25 % opacity)
-      + `<rect x="${BAR_PAD}" y="${barY}" width="${barMaxW}" height="${BAR_H}" rx="${BAR_H / 2}" fill="${barTrackFill}" fill-opacity="0.25"/>`
-      // Fill bar fill
-      + (barFillW > 0 ? `<rect x="${BAR_PAD}" y="${barY}" width="${barFillW}" height="${BAR_H}" rx="${BAR_H / 2}" fill="${barFill}"/>` : '')
-      + `<text x="${cx}" y="${numY}" font-family="Inter" font-weight="800" font-size="${numSize}" fill="${textFill}" text-anchor="middle">${esc(numText)}</text>`
+      + barSvg
+      + textSvg
       + `</g>`
+      + particlesSvg
       + `</g>`
       + `</svg>`;
-    return svg;
   },
 
+  /**
+   * Span pairs for the render engine.
+   * Covers the full clip duration so entrance, flash, particles, and exit are all rendered.
+   * @param {number} d  Clip duration.
+   */
   spans(d, _params) {
-    return [[0, ENTRANCE_DUR]];
+    return [[0, d]];
   },
 };
