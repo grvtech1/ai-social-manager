@@ -750,3 +750,36 @@ test('M10 real path: approved chapter-dots timeline → renderMoveOverlays → o
     `overlay y (${cdOverlay.y}) must be above the face zone (${FACE_ZONES.face.y}) — never covers the face`,
   );
 });
+
+// ── M1: validate() must reject total > 20 (director cap = 20) ─────────────────
+test('M10 M1: validate rejects total=21 with a reason string', () => {
+  assert.ok(move, 'chapter-dots.js must export { move }');
+  const r = move.validate({ current: 1, total: 21 });
+  assert.strictEqual(r.ok, false, 'total=21 must be rejected (director cap is 20)');
+  assert.ok(typeof r.reason === 'string' && r.reason.length > 0,
+    'rejection must include a non-empty reason string');
+});
+
+test('M10 M1: validate rejects current=0', () => {
+  assert.ok(move, 'chapter-dots.js must export { move }');
+  const r = move.validate({ current: 0, total: 5 });
+  assert.strictEqual(r.ok, false, 'current=0 must be rejected (must be >= 1)');
+});
+
+test('M10 M1: validate rejects non-integer total (1.5)', () => {
+  assert.ok(move, 'chapter-dots.js must export { move }');
+  const r = move.validate({ current: 1, total: 1.5 });
+  assert.strictEqual(r.ok, false, 'non-integer total must be rejected');
+});
+
+test('M10 M1: validate rejects non-integer current (2.5)', () => {
+  assert.ok(move, 'chapter-dots.js must export { move }');
+  const r = move.validate({ current: 2.5, total: 5 });
+  assert.strictEqual(r.ok, false, 'non-integer current must be rejected');
+});
+
+test('M10 M1: validate accepts total=20 (boundary — exactly at cap)', () => {
+  assert.ok(move, 'chapter-dots.js must export { move }');
+  const r = move.validate({ current: 1, total: 20 });
+  assert.strictEqual(r.ok, true, 'total=20 must be accepted (20 is the cap, inclusive)');
+});
