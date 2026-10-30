@@ -258,6 +258,51 @@ test('director: instances are never anchored before their spoken word', () => {
   }
 });
 
+// ── chapter-dots detection ────────────────────────────────────────────────────
+test('director: "chapter 2 mein karo" → chapter-dots with current=2', () => {
+  // "chapter N" is the canonical trigger: the literal word "chapter" followed by a digit.
+  const transcript = words([
+    ['chapter', 0.0, 0.35],
+    ['2',       0.4, 0.6 ],
+    ['mein',    0.7, 0.9 ],
+    ['karo',    1.0, 1.2 ],
+  ]);
+  const result = proposeInstances([scene('chapter 2 mein karo', transcript)], transcript);
+  const cd = result.find((r) => r.move === 'chapter-dots');
+  assert.ok(cd, `director must propose chapter-dots for "chapter 2"; got [${result.map((r) => r.move).join(', ')}]`);
+  assert.strictEqual(cd.params.current, 2, `chapter-dots params.current must be 2; got ${cd.params.current}`);
+  assert.ok(cd.params.total >= 1, 'chapter-dots params.total must be >= 1');
+});
+
+test('director: "pehla chapter hai" → chapter-dots with current=1', () => {
+  // "ordinal + chapter" triggers chapter-dots (e.g., "pehla chapter", "doosra chapter").
+  const transcript = words([
+    ['pehla',   0.0, 0.35],
+    ['chapter', 0.4, 0.7 ],
+    ['hai',     0.8, 1.0 ],
+  ]);
+  const result = proposeInstances([scene('pehla chapter hai', transcript)], transcript);
+  const cd = result.find((r) => r.move === 'chapter-dots');
+  assert.ok(cd, `director must propose chapter-dots for "pehla chapter"; got [${result.map((r) => r.move).join(', ')}]`);
+  assert.strictEqual(cd.params.current, 1, `chapter-dots params.current must be 1; got ${cd.params.current}`);
+});
+
+test('director: two-scene "chapter 1" + "chapter 2" → chapter-dots with total filled to 2', () => {
+  // Pass 5 (fill totals) should set chapter-dots total to the max chapter seen.
+  const t1 = words([['chapter', 0.0, 0.3], ['1', 0.4, 0.6], ['mein', 0.7, 0.9]]);
+  const t2 = words([['chapter', 2.0, 2.3], ['2', 2.4, 2.6], ['mein', 2.7, 2.9]]).map((w) => ({ ...w, idx: w.idx + 3 }));
+  const transcript = [...t1, ...t2];
+  const scenes = [
+    scene('chapter 1 mein', t1),
+    scene('chapter 2 mein', t2),
+  ];
+  const result = proposeInstances(scenes, transcript);
+  const chips = result.filter((r) => r.move === 'chapter-dots');
+  assert.ok(chips.length >= 2, `must propose >= 2 chapter-dots; got ${chips.length}`);
+  const maxTotal = Math.max(...chips.map((c) => c.params.total));
+  assert.strictEqual(maxTotal, 2, `max chapter-dots total after pass-5 fill must be 2; got ${maxTotal}`);
+});
+
 // ── golden test ───────────────────────────────────────────────────────────────
 const __dir = path.dirname(fileURLToPath(import.meta.url));
 

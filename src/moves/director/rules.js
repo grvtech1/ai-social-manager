@@ -5,13 +5,14 @@
 //
 // Rules applied (in order):
 //   1. Number detection → count-up
-//   2. Step / ordinal detection → step-card + progress-chip (only when not part of checklist)
-//   3. Spoken list detection → checklist (3+ consecutive ordinals)
-//   4. Chain connectors (phir / then / uske baad) → workflow-card
-//   5. Drop: every count-up's params.to must equal a spoken number (±0) or is dropped with a note.
-//   6. Overlap: at most 2 overlays at any given time.
-//   7. Spacing: starts at least 0.35 s apart.
-//   8. Anchor: never before the spoken word.
+//   2. Chapter detection → chapter-dots ("chapter N", "ordinal + chapter")
+//   3. Step / ordinal detection → step-card + progress-chip (only when not part of checklist)
+//   4. Spoken list detection → checklist (3+ consecutive ordinals)
+//   5. Chain connectors (phir / then / uske baad) → workflow-card
+//   6. Drop: every count-up's params.to must equal a spoken number (±0) or is dropped with a note.
+//   7. Overlap: at most 2 overlays at any given time.
+//   8. Spacing: starts at least 0.35 s apart.
+//   9. Anchor: never before the spoken word.
 //
 // Pure module: no Date / Math.random / fetch / @keyframes / animation: / foreignObject.
 
@@ -119,6 +120,43 @@ function findOrdinal(words, startI) {
   return { step: ord, wordIdx: w.idx, phrase: t, usedWords: 1 };
 }
 
+/**
+ * Detect chapter phrases → chapter-dots.
+ * Triggers:
+ *   "chapter N"         — literal word "chapter" followed by an integer 1–20
+ *   "ordinal + chapter" — e.g. "pehla chapter", "doosra chapter"
+ * Returns { current, wordIdx, phrase, usedWords } or null.
+ * current/total are NEVER invented — only values spoken in the transcript are used.
+ */
+function findChapter(words, startI) {
+  const w = words[startI];
+  if (!w) return null;
+  const t = clean(w.text);
+
+  // Pattern 1: "chapter N" — literal "chapter" followed by a digit (1–20)
+  if (t === 'chapter') {
+    const nw = words[startI + 1];
+    if (nw) {
+      const n = parseInt(clean(nw.text), 10);
+      if (Number.isInteger(n) && n >= 1 && n <= 20) {
+        return { current: n, wordIdx: w.idx, phrase: `chapter ${n}`, usedWords: 2 };
+      }
+    }
+    return null; // "chapter" alone, no number follows — not a chapter trigger
+  }
+
+  // Pattern 2: "ordinal + chapter" — e.g. "pehla chapter", "doosra chapter"
+  const ord = ORDINAL_WORD[t];
+  if (ord !== undefined) {
+    const nw = words[startI + 1];
+    if (nw && clean(nw.text) === 'chapter') {
+      return { current: ord, wordIdx: w.idx, phrase: `${t} chapter`, usedWords: 2 };
+    }
+  }
+
+  return null;
+}
+
 // ── main proposal builder ─────────────────────────────────────────────────────
 
 /**
@@ -158,6 +196,22 @@ export function proposeInstances(scenes, transcript) {
           _spokenValue: numHit.value,
         });
         i += numHit.spanWords - 1;
+        continue;
+      }
+
+      // Chapter detection: "chapter N" or "ordinal + chapter" → chapter-dots.
+      // Runs before step/ordinal detection so "pehla chapter" → chapter-dots,
+      // not step-card. total starts equal to current; pass 5 fills in the max.
+      const chapterHit = findChapter(sw, i);
+      if (chapterHit) {
+        proposals.push({
+          move: 'chapter-dots',
+          anchor: { wordIdx: chapterHit.wordIdx, phrase: chapterHit.phrase },
+          params: { current: chapterHit.current, total: chapterHit.current },
+          duration: DEFAULT_DURATION,
+          _chapter: chapterHit.current,
+        });
+        i += chapterHit.usedWords - 1;
         continue;
       }
 
@@ -225,7 +279,7 @@ export function proposeInstances(scenes, transcript) {
     }
   }
 
-  // ── pass 5: fill totals for progress-chip / step-card ─────────────────────
+  // ── pass 5: fill totals for progress-chip / step-card / chapter-dots ────────
   const stepCards = proposals.filter((p) => p.move === 'step-card');
   if (stepCards.length > 1) {
     const maxStep = Math.max(...stepCards.map((p) => p.params.step));
@@ -233,6 +287,13 @@ export function proposeInstances(scenes, transcript) {
     for (const p of proposals.filter((q) => q.move === 'progress-chip')) {
       p.params = { ...p.params, total: maxStep };
     }
+  }
+
+  // Fill chapter-dots totals with the max chapter number seen in this script.
+  const chapterDots = proposals.filter((p) => p.move === 'chapter-dots');
+  if (chapterDots.length > 1) {
+    const maxChapter = Math.max(...chapterDots.map((p) => p.params.current));
+    for (const p of chapterDots) p.params = { ...p.params, total: maxChapter };
   }
 
   // ── pass 6: drop rule ─────────────────────────────────────────────────────
