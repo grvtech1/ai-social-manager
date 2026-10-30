@@ -1085,12 +1085,22 @@ CREATE TABLE move_timelines (
   status TEXT NOT NULL CHECK (status IN ('draft', 'approved', 'rejected')),
   director TEXT NOT NULL DEFAULT 'baseline',
   moves_json TEXT NOT NULL DEFAULT '[]',
-  checks_json TEXT NOT NULL DEFAULT '{}',
+  checks_json TEXT NOT NULL DEFAULT '[]',
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
 CREATE INDEX idx_move_timelines_version ON move_timelines(version_id, status, created_at);
 CREATE INDEX idx_move_timelines_content ON move_timelines(content_id, created_at);
+`,
+  },
+  {
+    version: 29,
+    name: 'moves: UNIQUE(content_id, version_id) on move_timelines',
+    sql: `
+-- L4: one timeline row per (content, version) — prevents duplicate rows from
+-- race conditions or retries. The save/approve handlers already do UPDATE-or-INSERT
+-- but a DB-level constraint is the correct safety net.
+CREATE UNIQUE INDEX idx_move_timelines_unique ON move_timelines(content_id, version_id);
 `,
   },
 ];

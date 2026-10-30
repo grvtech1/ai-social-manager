@@ -120,6 +120,9 @@ export const move = {
   id: 'checklist',
   version: 1,
   defaults: Object.freeze({ items: [] }),
+  paramsSchema: Object.freeze({
+    items: { type: 'text', label: 'Items (comma-separated)', default: '' },
+  }),
 
   validate(params) {
     const { items } = params ?? {};

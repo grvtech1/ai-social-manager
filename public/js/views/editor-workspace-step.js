@@ -408,19 +408,26 @@ async function coverStep(el, { d, jobs, refresh, current }) {
 // through the editor command / undo-redo layer.  The "dirty" indicator in the step header tracks
 // whether local edits differ from the last persisted timeline row.
 
-/** Build a params form from a move's defaults schema. */
-function paramsForm(moveId, defaults, current) {
-  if (!defaults || typeof defaults !== 'object') return '';
-  return Object.entries(defaults).map(([key, def]) => {
-    const val = current?.[key] ?? def.default;
-    if (def.type === 'select') {
-      const opts = (def.options ?? []).map((o) => html`<option value="${o}" ${val === o ? 'selected' : ''}>${o}</option>`);
-      return html`<label class="ew-move-param">${def.label ?? key}<select data-param-key="${key}" data-param-move="${moveId}">${opts}</select></label>`;
+/**
+ * Build a params form from a move's paramsSchema (descriptor format) or legacy flat defaults.
+ * Each descriptor key: { type: 'number'|'text'|'select', label, default, min?, max?, options? }
+ * Legacy flat defaults (scalar values) fall back to text inputs.
+ */
+function paramsForm(moveId, schema, current) {
+  if (!schema || typeof schema !== 'object') return '';
+  return Object.entries(schema).map(([key, def]) => {
+    // Support both descriptor format { type, label, default } and legacy scalar fallback.
+    const isDescriptor = def && typeof def === 'object' && 'type' in def;
+    const descriptor = isDescriptor ? def : { type: 'text', label: key, default: def };
+    const val = current?.[key] ?? descriptor.default;
+    if (descriptor.type === 'select') {
+      const opts = (descriptor.options ?? []).map((o) => html`<option value="${o}" ${val === o ? 'selected' : ''}>${o}</option>`);
+      return html`<label class="ew-move-param">${descriptor.label ?? key}<select data-param-key="${key}" data-param-move="${moveId}">${opts}</select></label>`;
     }
-    if (def.type === 'number') {
-      return html`<label class="ew-move-param">${def.label ?? key}<input type="number" min="${def.min ?? ''}" max="${def.max ?? ''}" value="${val}" data-param-key="${key}" data-param-move="${moveId}"></label>`;
+    if (descriptor.type === 'number') {
+      return html`<label class="ew-move-param">${descriptor.label ?? key}<input type="number" min="${descriptor.min ?? ''}" max="${descriptor.max ?? ''}" value="${val ?? ''}" data-param-key="${key}" data-param-move="${moveId}"></label>`;
     }
-    return html`<label class="ew-move-param">${def.label ?? key}<input type="text" value="${val}" data-param-key="${key}" data-param-move="${moveId}"></label>`;
+    return html`<label class="ew-move-param">${descriptor.label ?? key}<input type="text" value="${val ?? ''}" data-param-key="${key}" data-param-move="${moveId}"></label>`;
   }).join('');
 }
 
@@ -441,7 +448,7 @@ function movesListMarkup(moves, moduleCache) {
         <button class="btn small" type="button" data-nudge="1" data-uid="${m.uid}" title="Agla word">→</button>
         <button class="btn small ${kept ? 'primary' : ''}" type="button" data-toggle-keep data-uid="${m.uid}">${kept ? 'Rakho ✓' : 'Hata do'}</button>
       </div>
-      ${mod?.defaults ? html`<div class="ew-move-params">${raw(paramsForm(m.uid, mod.defaults, m.params))}</div>` : ''}
+      ${(mod?.paramsSchema ?? mod?.defaults) ? html`<div class="ew-move-params">${raw(paramsForm(m.uid, mod.paramsSchema ?? mod.defaults, m.params))}</div>` : ''}
     </div>`;
   }).join('');
 }

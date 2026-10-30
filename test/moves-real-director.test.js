@@ -66,8 +66,9 @@ function makeFixture(name) {
     role: ['hook', 'context', 'explanation', 'takeaway', 'cta'][i],
     narration, claimIds: [], delivery: undefined,
   }));
+  // M6: approve now requires face layout — use camera+face so the E2E approve step passes.
   const version = addVersion(db, item.id,
-    { ...source, scenes, claims: [], presenter: { mode: 'none', assetId: null, focusY: 0.4 } },
+    { ...source, scenes, claims: [], presenter: { mode: 'camera', assetId: null, focusY: 0.4, layout: 'face' } },
     { createdBy: 'test' },
   );
 

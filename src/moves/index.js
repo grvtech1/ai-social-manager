@@ -55,14 +55,17 @@ export function approvedTimelineKey(db, versionId) {
   let row;
   try {
     row = db.get(
-      "SELECT id, moves_json, director, updated_at FROM move_timelines WHERE version_id = ? AND status = 'approved' ORDER BY created_at DESC LIMIT 1",
+      "SELECT moves_json, director FROM move_timelines WHERE version_id = ? AND status = 'approved' ORDER BY created_at DESC LIMIT 1",
       versionId,
     );
   } catch {
     return null; // table not yet created
   }
   if (!row) return null;
-  return sha256(canonicalJson({ id: row.id, moves: row.moves_json, director: row.director, updatedAt: row.updated_at }));
+  // L5b: content-based fingerprint — only hash the actual moves and director, not id/timestamp.
+  // Identical content re-saved at different times produces the same key so renders are not
+  // invalidated unnecessarily when only the DB row metadata changes.
+  return sha256(canonicalJson({ moves: row.moves_json, director: row.director }));
 }
 
 /**

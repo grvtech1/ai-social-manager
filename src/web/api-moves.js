@@ -151,17 +151,45 @@ async function validateMoves(moves, version, resolveMove, db, contentId, version
   }
 }
 
-/** Return the current move_timelines row, or a synthetic empty default. */
+/**
+ * Return the current move_timelines row, or a synthetic empty default.
+ * L3: if the latest succeeded render for this version has moveWords stored, resolve
+ * each move's anchor to a real start/end time and attach them as resolvedStart/resolvedEnd.
+ * The UI preview uses these to show effects at the right moment on the timeline scrubber.
+ */
 function getTimeline(db, contentId, versionId) {
   const row = db.get('SELECT * FROM move_timelines WHERE content_id = ? AND version_id = ?', contentId, versionId);
+  const moves = row ? JSON.parse(row.moves_json ?? '[]') : [];
+  const checks = row ? JSON.parse(row.checks_json ?? '[]') : [];
+
+  // Attempt to resolve anchor times from the latest succeeded render.
+  let moveWordMap = null;
+  try {
+    const renderRow = db.get(
+      "SELECT timings_json FROM renders WHERE version_id = ? AND status = 'succeeded' ORDER BY created_at DESC LIMIT 1",
+      versionId,
+    );
+    const storedWords = renderRow ? JSON.parse(renderRow.timings_json || '{}').moveWords : null;
+    if (Array.isArray(storedWords) && storedWords.length > 0) {
+      moveWordMap = new Map(storedWords.map((w) => [w.idx, w]));
+    }
+  } catch { /* renders table may not exist in old DBs */ }
+
+  const resolvedMoves = moveWordMap
+    ? moves.map((m) => {
+        const wordIdx = m.anchor?.wordIdx;
+        if (typeof wordIdx !== 'number') return m;
+        const word = moveWordMap.get(wordIdx);
+        if (!word || !Number.isFinite(word.start)) return m;
+        const dur = Math.min(Math.max(m.duration ?? 2.5, 1), 10);
+        return { ...m, resolvedStart: word.start, resolvedEnd: word.start + dur };
+      })
+    : moves;
+
   if (!row) {
-    return { id: null, content_id: contentId, version_id: versionId, status: 'draft', director: null, moves: [], checks: [], created_at: null, updated_at: null };
+    return { id: null, content_id: contentId, version_id: versionId, status: 'draft', director: null, moves: resolvedMoves, checks, created_at: null, updated_at: null };
   }
-  return {
-    ...row,
-    moves: JSON.parse(row.moves_json ?? '[]'),
-    checks: JSON.parse(row.checks_json ?? '[]'),
-  };
+  return { ...row, moves: resolvedMoves, checks };
 }
 
 export function registerMoves(router, ctx = {}) {
@@ -275,19 +303,31 @@ export function registerMoves(router, ctx = {}) {
     const body = await readJson(req, 4096);
     const { versionId } = body ?? {};
     if (!versionId || typeof versionId !== 'string') throw invalid('versionId is required');
-    const version = db.get('SELECT id FROM content_versions WHERE id = ? AND content_id = ?', versionId, id);
+    const version = db.get('SELECT * FROM content_versions WHERE id = ? AND content_id = ?', versionId, id);
     if (!version) throw notFound('Version');
-    const now = nowIso();
-    const existing = db.get('SELECT id FROM move_timelines WHERE content_id = ? AND version_id = ?', id, versionId);
-    if (existing) {
-      db.run('UPDATE move_timelines SET status = ?, updated_at = ? WHERE content_id = ? AND version_id = ?', 'approved', now, id, versionId);
-    } else {
-      // Approve with an empty list — caller should save first, but allow empty approval.
-      db.run(
-        'INSERT INTO move_timelines (id, content_id, version_id, status, director, moves_json, checks_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        newId('mvt'), id, versionId, 'approved', 'baseline', '[]', '[]', now, now
+
+    // M6: moves only render in face layout — refuse approve for non-face presenter modes.
+    // split/none/photo layouts have no overlay chain that can carry move frames.
+    const pkg = JSON.parse(version.package_json ?? '{}');
+    const presenterMode = pkg.presenter?.mode ?? 'none';
+    const presenterLayout = pkg.presenter?.layout ?? 'face'; // default layout is face
+    const faceOk = (presenterMode === 'camera' || presenterMode === 'avatar') && presenterLayout === 'face';
+    if (!faceOk) {
+      throw invalid(
+        `Move effects require face layout. Current presenter: mode="${presenterMode}", layout="${presenterLayout}". ` +
+        'Change Presenter to face layout in Setup before approving effects.',
       );
     }
+
+    // L5: refuse to approve an empty timeline — caller must save at least one keep-move first.
+    const timeline = db.get('SELECT moves_json FROM move_timelines WHERE content_id = ? AND version_id = ?', id, versionId);
+    const savedMoves = timeline ? JSON.parse(timeline.moves_json || '[]') : [];
+    if (savedMoves.length === 0) {
+      throw invalid('Cannot approve an empty moves timeline — save at least one move first.');
+    }
+
+    const now = nowIso();
+    db.run('UPDATE move_timelines SET status = ?, updated_at = ? WHERE content_id = ? AND version_id = ?', 'approved', now, id, versionId);
     ok(res, getTimeline(db, id, versionId));
   });
 }

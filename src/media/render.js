@@ -953,6 +953,33 @@ export function chooseLayout(db, settings, pkg) {
 const CARD_VISUALS = new Set(['prompt', 'code', 'compare', 'media']);
 
 /**
+ * M7: Build the flat word list used by moves to resolve word-anchor timings.
+ * Exported so render.js calls it for ALL layout types (face, split, none) and so
+ * tests can verify the computation without a full render.
+ *
+ * `wordsOf(i)` returns the timed word array for scene i (may be null for scenes with no timing).
+ * The idx counter advances even for scenes with no timing, keeping it in sync with the sequential
+ * idx that buildMovesWordList (director side) uses when building the word list from narration text.
+ *
+ * @param {Array<{narration: string}>} scenes
+ * @param {(i: number) => Array|null} wordsOf
+ * @returns {{ words: Array } | null}
+ */
+export function buildMoveSpoken(scenes, wordsOf) {
+  let idx = 0;
+  const words = [];
+  for (let i = 0; i < scenes.length; i++) {
+    const ws = wordsOf(i);
+    if (ws) {
+      for (const w of ws) { words.push({ ...w, idx: idx++ }); }
+    } else {
+      idx += (scenes[i]?.narration ?? '').trim().split(/\s+/).filter(Boolean).length;
+    }
+  }
+  return words.length > 0 ? { words } : null;
+}
+
+/**
  * Auto punch-in (Setup → production.autoPunchIn, off at first): your face reframes at a sentence start inside
  * every still stretch over 4 s (static-stretch.js punchInTimes). It rides the punch-in zoom, so it needs that
  * on, and a photo presenter has no shots to reframe. Returns the times (seconds) to add to the punch boundaries.
@@ -1484,8 +1511,10 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     }
     // The polish is already in a depth clip: the presenter encodes then take it as it is.
     const encodeLook = depthRoom ? null : look?.filter ?? null;
-    // Hoisted so timings_json (below) can always reference them regardless of render path.
-    let moveSpoken = null;
+    // M7: build the flat word list for all layouts — moveSpoken feeds timings_json.moveWords
+    // (stored on every render) and renderMoveOverlays (run only for face layout below).
+    // wordsOf and pkg.scenes are available here regardless of layout type.
+    const moveSpoken = buildMoveSpoken(pkg.scenes, wordsOf);
     let moveQcWarning = null;
     if (face) {
       // Your clip full frame (face a little below centre), then the cards, pop-ups and hook line.
@@ -1574,23 +1603,8 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         if (p.beat.kind === 'check') stacks.set(p.scene, [...stack, p.beat.text]);
         popTimes.push(p.start);
       }
-      // moves hook — build the flat word list from the render's own timing so that
-      // resolveWordAnchors can map anchor.wordIdx back to a real video time.
-      // idx advances even for scenes with no word data so it stays in sync with the
-      // sequential idx that buildMovesWordList (director side) uses.
-      moveSpoken = (() => {
-        let idx = 0;
-        const words = [];
-        for (let i = 0; i < pkg.scenes.length; i++) {
-          const ws = wordsOf(i);
-          if (ws) {
-            for (const w of ws) { words.push({ ...w, idx: idx++ }); }
-          } else {
-            idx += (pkg.scenes[i]?.narration ?? '').trim().split(/\s+/).filter(Boolean).length;
-          }
-        }
-        return words.length > 0 ? { words } : null;
-      })();
+      // moves hook — resolveWordAnchors uses moveSpoken (built above, before this block)
+      // to map anchor.wordIdx back to a real video time.
       const _moveResult = await renderMoveOverlays(db, version.id, dir, shape, moveSpoken, cardStyleObj);
       const moveOvs = _moveResult.overlays;
       moveQcWarning = _moveResult.moveQcWarning;

@@ -19,6 +19,11 @@ export const move = {
   id: 'progress-chip',
   version: 1,
   defaults: Object.freeze({ current: 1, total: 1, label: '' }),
+  paramsSchema: Object.freeze({
+    current: { type: 'number', label: 'Current step', default: 1, min: 1 },
+    total:   { type: 'number', label: 'Total steps',  default: 1, min: 1 },
+    label:   { type: 'text',   label: 'Label text',   default: '' },
+  }),
 
   validate(params) {
     const { current, total } = params ?? {};

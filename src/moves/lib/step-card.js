@@ -22,6 +22,13 @@ export const move = {
   id: 'step-card',
   version: 1,
   defaults: Object.freeze({ step: 1, total: null, label: '' }),
+  // paramsSchema: descriptor format for the editor's params form.
+  // Each key has { type, label, default } so the UI can render the right input.
+  paramsSchema: Object.freeze({
+    step:  { type: 'number', label: 'Step number', default: 1, min: 1 },
+    total: { type: 'number', label: 'Total steps (blank = none)', default: null },
+    label: { type: 'text',   label: 'Label text', default: '' },
+  }),
 
   validate(params) {
     const { step, total = null, label = '' } = params ?? {};

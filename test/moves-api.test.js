@@ -46,7 +46,8 @@ function fixture() {
     ...source.scenes[0], id: `p${i + 1}`, role,
     narration: `Point ${i + 1}. The second part goes here.`, claimIds: [], delivery: undefined,
   }));
-  const version = addVersion(db, item.id, { ...source, scenes, claims: [], presenter: { mode: 'none', assetId: null, focusY: 0.4 } }, { createdBy: 'test' });
+  // M6: approve now requires face layout; use camera+face so all approve tests pass.
+  const version = addVersion(db, item.id, { ...source, scenes, claims: [], presenter: { mode: 'camera', assetId: null, focusY: 0.4, layout: 'face' } }, { createdBy: 'test' });
   return { db, item, version };
 }
 

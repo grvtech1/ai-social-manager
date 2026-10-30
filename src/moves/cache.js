@@ -25,11 +25,17 @@ export function moveCacheDir(hash) {
   return path.join(paths.data, 'cache', 'moves', hash);
 }
 
-/** True when a previous render has stored frames for this hash. */
+/**
+ * True when a previous render has stored frames for this hash AND meta.json is present.
+ * L1: require meta.json (written by storeFrames after all frames are copied) so a partial
+ * write (crash mid-way) is never treated as a valid cache entry.
+ */
 export function cacheHit(hash) {
   const dir = moveCacheDir(hash);
   try {
     if (!fs.statSync(dir).isDirectory()) return false;
+    // meta.json is written last by storeFrames — its presence proves the write completed.
+    if (!fs.existsSync(path.join(dir, 'meta.json'))) return false;
     return fs.readdirSync(dir).some((n) => n.endsWith('.png'));
   } catch {
     return false;
@@ -60,7 +66,8 @@ export function storeFrames(hash, renderDir, pattern) {
 /**
  * Hard-link all cached frames for `hash` into `renderDir`.
  * Uses fs.linkSync (hard link, not symlink) — Windows-safe when both paths are on the same NTFS volume.
- * Returns the number of files linked.
+ * L1: catches EXDEV (cross-device hard-link attempt) and falls back to fs.copyFileSync.
+ * Returns the number of files linked/copied.
  */
 export function hardLinkFrames(hash, renderDir, pattern) {
   const cacheDir = moveCacheDir(hash);
@@ -69,7 +76,17 @@ export function hardLinkFrames(hash, renderDir, pattern) {
   for (const name of names) {
     const src = path.join(cacheDir, name);
     const dest = path.join(renderDir, name);
-    if (!fs.existsSync(dest)) fs.linkSync(src, dest);
+    if (fs.existsSync(dest)) continue;
+    try {
+      fs.linkSync(src, dest);
+    } catch (err) {
+      if (err.code === 'EXDEV') {
+        // Cross-volume: hard links not allowed; copy instead.
+        fs.copyFileSync(src, dest);
+      } else {
+        throw err;
+      }
+    }
   }
   return names.length;
 }
@@ -97,7 +114,13 @@ function _evictOverBudget() {
   const entries = fs.readdirSync(base).map((name) => {
     const dir = path.join(base, name);
     try {
-      return { dir, mtime: fs.statSync(dir).mtimeMs };
+      // L1: use meta.json mtime as the canonical age signal — dir mtime is unreliable on
+      // Windows (NTFS does not update the directory mtime when files inside change).
+      const metaPath = path.join(dir, 'meta.json');
+      const mtime = fs.existsSync(metaPath)
+        ? fs.statSync(metaPath).mtimeMs
+        : fs.statSync(dir).mtimeMs;
+      return { dir, mtime };
     } catch { return null; }
   }).filter(Boolean).sort((a, b) => a.mtime - b.mtime); // oldest first
 

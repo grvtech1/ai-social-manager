@@ -133,6 +133,11 @@ export const move = {
   id: 'count-up',
   version: 1,
   defaults: DEFAULTS,
+  paramsSchema: Object.freeze({
+    from: { type: 'number', label: 'Start value', default: 0 },
+    to:   { type: 'number', label: 'End value',   default: 0 },
+    unit: { type: 'select', label: 'Unit', default: null, options: ['hazaar', 'lakh', 'crore', '₹', '%'] },
+  }),
 
   validate(params) {
     const { from = 0, to, unit = null } = params ?? {};

@@ -29,6 +29,9 @@ export const move = {
   id: 'workflow-card',
   version: 1,
   defaults: Object.freeze({ steps: [] }),
+  paramsSchema: Object.freeze({
+    steps: { type: 'text', label: 'Steps (comma-separated)', default: '' },
+  }),
 
   validate(params) {
     const { steps } = params ?? {};
