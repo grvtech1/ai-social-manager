@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { proposeInstances, checkDropRule } from '../src/moves/director/rules.js';
+import { proposeInstances, checkDropRule, _fillTotals } from '../src/moves/director/rules.js';
 
 // ── fixture helpers ────────────────────────────────────────────────────────────
 // Build a transcript word list from a simple array of [text, start, end].
@@ -334,4 +334,109 @@ test('director: golden run on plus-video script excerpt', () => {
     assert.ok(uniqueStarts[i] - uniqueStarts[i - 1] >= 0.35 - 0.001,
       `spacing violation at index ${i}: ${uniqueStarts[i - 1]} → ${uniqueStarts[i]}`);
   }
+});
+
+// ── M2: findChapter Pattern 1 — strict number check ──────────────────────────
+test('director M2: "chapter 1st place" must NOT propose chapter-dots', () => {
+  // parseInt("1st") = 1 (stops at 's') — the bug. After fix, parseHinglish("1st") = null.
+  const transcript = words([
+    ['chapter', 0.0, 0.35],
+    ['1st',     0.4, 0.6 ],
+    ['place',   0.7, 0.9 ],
+  ]);
+  const result = proposeInstances([scene('chapter 1st place', transcript)], transcript);
+  const cd = result.find((r) => r.move === 'chapter-dots');
+  assert.strictEqual(cd, undefined,
+    '"chapter 1st place" must NOT propose chapter-dots — "1st" is not a pure integer token');
+});
+
+test('director M2: "chapter 3" still proposes chapter-dots with current=3', () => {
+  const transcript = words([
+    ['chapter', 0.0, 0.35],
+    ['3',       0.4, 0.6 ],
+  ]);
+  const result = proposeInstances([scene('chapter 3', transcript)], transcript);
+  const cd = result.find((r) => r.move === 'chapter-dots');
+  assert.ok(cd, '"chapter 3" must propose chapter-dots');
+  assert.strictEqual(cd.params.current, 3, `current must be 3; got ${cd?.params?.current}`);
+});
+
+// ── M4: pass-5 is immutable — input proposal objects must not be mutated ──────
+test('director M4: _fillTotals does not mutate input proposal objects (step-card + progress-chip)', () => {
+  assert.strictEqual(typeof _fillTotals, 'function',
+    '_fillTotals must be exported from rules.js for mutation testing');
+  const input = [
+    Object.freeze({ move: 'step-card',     anchor: { wordIdx: 0, phrase: 'step 1' }, params: Object.freeze({ step: 1, total: null, label: '' }),     duration: 2.5 }),
+    Object.freeze({ move: 'progress-chip', anchor: { wordIdx: 0, phrase: 'step 1' }, params: Object.freeze({ current: 1, total: 1, label: 'Step' }), duration: 2.5 }),
+    Object.freeze({ move: 'step-card',     anchor: { wordIdx: 2, phrase: 'step 2' }, params: Object.freeze({ step: 2, total: null, label: '' }),     duration: 2.5 }),
+    Object.freeze({ move: 'progress-chip', anchor: { wordIdx: 2, phrase: 'step 2' }, params: Object.freeze({ current: 2, total: 2, label: 'Step' }), duration: 2.5 }),
+  ];
+  // _fillTotals with frozen objects must not throw TypeError on mutation attempt
+  const output = _fillTotals(input);
+  // Input params objects are unchanged
+  assert.deepStrictEqual(input[0].params, { step: 1, total: null, label: '' });
+  assert.deepStrictEqual(input[2].params, { step: 2, total: null, label: '' });
+  // Output has totals filled to maxStep=2
+  const sc1 = output.find((p) => p.move === 'step-card'     && p.params.step    === 1);
+  const pc1 = output.find((p) => p.move === 'progress-chip' && p.params.current === 1);
+  assert.strictEqual(sc1?.params.total, 2, 'step-card 1 total must be filled to 2');
+  assert.strictEqual(pc1?.params.total, 2, 'progress-chip 1 total must be filled to 2');
+});
+
+test('director M4: _fillTotals does not mutate chapter-dots input objects', () => {
+  assert.strictEqual(typeof _fillTotals, 'function', '_fillTotals must be exported');
+  const input = [
+    Object.freeze({ move: 'chapter-dots', anchor: { wordIdx: 0, phrase: 'chapter 1' }, params: Object.freeze({ current: 1, total: 1 }), duration: 2.5 }),
+    Object.freeze({ move: 'chapter-dots', anchor: { wordIdx: 2, phrase: 'chapter 3' }, params: Object.freeze({ current: 3, total: 3 }), duration: 2.5 }),
+  ];
+  const output = _fillTotals(input);
+  // Input params unchanged
+  assert.deepStrictEqual(input[0].params, { current: 1, total: 1 });
+  assert.deepStrictEqual(input[1].params, { current: 3, total: 3 });
+  // Output totals filled to max=3
+  assert.strictEqual(output[0].params.total, 3, 'chapter-dots total must be filled to 3');
+  assert.strictEqual(output[1].params.total, 3, 'chapter-dots total must be filled to 3');
+});
+
+// ── L1: ordinals 7–10 in Roman Hinglish and Devanagari ────────────────────────
+test('director L1: "saatva chapter" → chapter-dots current=7', () => {
+  const transcript = words([['saatva', 0.0, 0.4], ['chapter', 0.5, 0.8]]);
+  const result = proposeInstances([scene('saatva chapter', transcript)], transcript);
+  const cd = result.find((r) => r.move === 'chapter-dots');
+  assert.ok(cd, '"saatva chapter" must propose chapter-dots');
+  assert.strictEqual(cd.params.current, 7, `current must be 7; got ${cd?.params?.current}`);
+});
+
+test('director L1: "aathva chapter" → chapter-dots current=8', () => {
+  const transcript = words([['aathva', 0.0, 0.4], ['chapter', 0.5, 0.8]]);
+  const result = proposeInstances([scene('aathva chapter', transcript)], transcript);
+  const cd = result.find((r) => r.move === 'chapter-dots');
+  assert.ok(cd, '"aathva chapter" must propose chapter-dots');
+  assert.strictEqual(cd.params.current, 8, `current must be 8; got ${cd?.params?.current}`);
+});
+
+test('director L1: Devanagari "सातवाँ chapter" → chapter-dots current=7', () => {
+  const transcript = words([['सातवाँ', 0.0, 0.4], ['chapter', 0.5, 0.8]]);
+  const result = proposeInstances([scene('सातवाँ chapter', transcript)], transcript);
+  const cd = result.find((r) => r.move === 'chapter-dots');
+  assert.ok(cd, '"सातवाँ chapter" must propose chapter-dots');
+  assert.strictEqual(cd.params.current, 7, `current must be 7; got ${cd?.params?.current}`);
+});
+
+test('director L1: Devanagari "नौवाँ chapter" → chapter-dots current=9', () => {
+  const transcript = words([['नौवाँ', 0.0, 0.4], ['chapter', 0.5, 0.8]]);
+  const result = proposeInstances([scene('नौवाँ chapter', transcript)], transcript);
+  const cd = result.find((r) => r.move === 'chapter-dots');
+  assert.ok(cd, '"नौवाँ chapter" must propose chapter-dots');
+  assert.strictEqual(cd.params.current, 9, `current must be 9; got ${cd?.params?.current}`);
+});
+
+// ── L2: Devanagari digits in "chapter N" (chapter ७ → current=7) ─────────────
+test('director L2: "chapter ७" → chapter-dots current=7', () => {
+  // parseInt("७") = NaN; parseHinglish("७") uses devaToLatin and returns 7.
+  const transcript = words([['chapter', 0.0, 0.35], ['७', 0.4, 0.6]]);
+  const result = proposeInstances([scene('chapter ७', transcript)], transcript);
+  const cd = result.find((r) => r.move === 'chapter-dots');
+  assert.ok(cd, '"chapter ७" must propose chapter-dots (Devanagari digit 7)');
+  assert.strictEqual(cd.params.current, 7, `current must be 7 from Devanagari ७; got ${cd?.params?.current}`);
 });

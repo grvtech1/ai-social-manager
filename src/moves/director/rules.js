@@ -27,6 +27,19 @@ const ORDINAL_WORD = {
   chautha: 4, chauthaa: 4, fourth: 4,
   paanchva: 5, paanchwa: 5, fifth: 5,
   chhatha: 6, sixth: 6,
+  // L1: ordinals 7–10 (Roman Hinglish variants + Devanagari)
+  saatva: 7, saatvan: 7, satva: 7, satvan: 7, seventh: 7,
+  // Devanagari 7th: सातवाँ / सातवां
+  'सातवाँ': 7, 'सातवां': 7,
+  aathva: 8, aathvan: 8, athva: 8, athvan: 8, eighth: 8,
+  // Devanagari 8th: आठवाँ / आठवां
+  'आठवाँ': 8, 'आठवां': 8,
+  nauva: 9, nauvan: 9, navva: 9, ninth: 9,
+  // Devanagari 9th: नौवाँ / नौवां
+  'नौवाँ': 9, 'नौवां': 9,
+  dasva: 10, dasvan: 10, tenth: 10,
+  // Devanagari 10th: दसवाँ / दसवां
+  'दसवाँ': 10, 'दसवां': 10,
 };
 
 // ── chain connectors ───────────────────────────────────────────────────────────
@@ -133,16 +146,19 @@ function findChapter(words, startI) {
   if (!w) return null;
   const t = clean(w.text);
 
-  // Pattern 1: "chapter N" — literal "chapter" followed by a digit (1–20)
+  // Pattern 1: "chapter N" — literal "chapter" followed by a pure integer 1–20.
+  // Uses parseHinglish so Devanagari digits (e.g. "७") are handled (L2).
+  // Rejects ordinal suffixes like "1st" because parseHinglish("1st") → null (M2).
   if (t === 'chapter') {
     const nw = words[startI + 1];
     if (nw) {
-      const n = parseInt(clean(nw.text), 10);
-      if (Number.isInteger(n) && n >= 1 && n <= 20) {
+      const raw = parseHinglish(clean(nw.text));
+      if (raw !== null && Number.isInteger(raw) && raw >= 1 && raw <= 20) {
+        const n = raw;
         return { current: n, wordIdx: w.idx, phrase: `chapter ${n}`, usedWords: 2 };
       }
     }
-    return null; // "chapter" alone, no number follows — not a chapter trigger
+    return null; // "chapter" alone, or followed by a non-integer token — not a chapter trigger
   }
 
   // Pattern 2: "ordinal + chapter" — e.g. "pehla chapter", "doosra chapter"
@@ -165,9 +181,38 @@ function findChapter(words, startI) {
  * @param {Array<{text,start,end,idx}>} transcript
  * @returns {Array<{move,anchor,params,duration}>}
  */
+/**
+ * Pass-5 fill-totals: returns a NEW array with NEW proposal objects whose totals are
+ * filled from the maximum seen in this script. Does not mutate any input object.
+ * Exported for unit testing (mutation proof via Object.freeze in tests).
+ * @param {Array<{move,anchor,params,duration}>} proposals
+ * @returns {Array<{move,anchor,params,duration}>}
+ */
+export function _fillTotals(proposals) {
+  const stepCards = proposals.filter((p) => p.move === 'step-card');
+  const maxStep = stepCards.length > 1
+    ? Math.max(...stepCards.map((p) => p.params.step))
+    : null;
+
+  const chapterDots = proposals.filter((p) => p.move === 'chapter-dots');
+  const maxChapter = chapterDots.length > 1
+    ? Math.max(...chapterDots.map((p) => p.params.current))
+    : null;
+
+  return proposals.map((p) => {
+    if ((p.move === 'step-card' || p.move === 'progress-chip') && maxStep !== null) {
+      return { ...p, params: { ...p.params, total: maxStep } };
+    }
+    if (p.move === 'chapter-dots' && maxChapter !== null) {
+      return { ...p, params: { ...p.params, total: maxChapter } };
+    }
+    return p;
+  });
+}
+
 export function proposeInstances(scenes, transcript) {
   const wordMap = indexWords(transcript);
-  const proposals = [];
+  let proposals = [];
 
   // ── pass 1: detect ordinal groups for checklist (before step detection) ──────
   const ordinalGroups = collectOrdinalGroups(scenes);
@@ -280,21 +325,8 @@ export function proposeInstances(scenes, transcript) {
   }
 
   // ── pass 5: fill totals for progress-chip / step-card / chapter-dots ────────
-  const stepCards = proposals.filter((p) => p.move === 'step-card');
-  if (stepCards.length > 1) {
-    const maxStep = Math.max(...stepCards.map((p) => p.params.step));
-    for (const p of stepCards) p.params = { ...p.params, total: maxStep };
-    for (const p of proposals.filter((q) => q.move === 'progress-chip')) {
-      p.params = { ...p.params, total: maxStep };
-    }
-  }
-
-  // Fill chapter-dots totals with the max chapter number seen in this script.
-  const chapterDots = proposals.filter((p) => p.move === 'chapter-dots');
-  if (chapterDots.length > 1) {
-    const maxChapter = Math.max(...chapterDots.map((p) => p.params.current));
-    for (const p of chapterDots) p.params = { ...p.params, total: maxChapter };
-  }
+  // Uses _fillTotals (immutable map) — returns a new array with new objects.
+  proposals = _fillTotals(proposals);
 
   // ── pass 6: drop rule ─────────────────────────────────────────────────────
   const kept = proposals.filter((inst) => checkDropRule(inst, transcript).keep);
