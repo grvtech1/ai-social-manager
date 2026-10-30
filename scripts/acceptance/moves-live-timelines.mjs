@@ -50,7 +50,9 @@ const db = openDatabase(copyPath);
 let failures = 0;
 const fail = (msg) => { failures += 1; console.log(`  FAIL ${msg}`); };
 const resolveMod = (id, v) => {
-  try { return registry.get(id, v ?? 1); } catch { return registry.getLatest(id); }
+  try { return registry.get(id, v ?? 1); } catch {
+    try { return registry.getLatest(id); } catch { return null; } // null → counted failure below
+  }
 };
 
 const rows = db.all('SELECT id, version_id, status, moves_json FROM move_timelines ORDER BY created_at');
