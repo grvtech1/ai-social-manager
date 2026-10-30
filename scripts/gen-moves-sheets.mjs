@@ -10,6 +10,7 @@ import { move as stepCard } from '../src/moves/lib/step-card.js';
 import { move as countUp } from '../src/moves/lib/count-up.js';
 import { move as workflowCard } from '../src/moves/lib/workflow-card.js';
 import { move as chapterDots } from '../src/moves/lib/chapter-dots.js';
+import { move as typeReveal } from '../src/moves/lib/type-reveal.js';
 import { cardStyle } from '../src/media/card-style.js';
 import { styleTokens } from '../src/moves/shared/motion.js';
 import { fontPaths } from '../src/media/fonts.js';
@@ -63,6 +64,11 @@ const MOVE_SPECS = [
     move: chapterDots,
     normal: { current: 2, total: 5 },
     stress: { current: 5, total: 5 },
+  },
+  {
+    move: typeReveal,
+    normal: { word1: 'ONE', word2: 'FOLDER' },
+    stress: { word1: 'EVERY', word2: 'KIND' },
   },
 ];
 
