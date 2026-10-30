@@ -170,8 +170,12 @@ export const move = {
     const lineH = textSize * 1.25; // inter-line distance for 2-line items
 
     // Container panel background + accent stripe.
+    // For neo: inset by outlineWidth (8px) so the black outline runs unbroken around the perimeter.
+    const ow = style?.outlineWidth ?? 0;
     let out = background;
-    out += `<rect x="0" y="0" width="${W}" height="8" rx="4" fill="${accent}"/>`;
+    out += isNeo
+      ? `<rect x="${ow}" y="${ow}" width="${W - 2 * ow}" height="8" rx="4" fill="${accent}"/>`
+      : `<rect x="0" y="0" width="${W}" height="8" rx="4" fill="${accent}"/>`;
 
     const headerK = prog(t, 0, ENTRANCE_DUR);
     if (headerK > 0) {

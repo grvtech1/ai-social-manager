@@ -275,3 +275,26 @@ test('M7: suggest returns wordWarning when no render exists (synthetic word timi
     `M7: wordWarning must mention "render"; got: "${r.json.data.wordWarning}"`,
   );
 });
+
+// ── Issue 3: GET /api/content/:id/moves must include styleTokens ──────────────
+
+test('GET /api/content/:id/moves response includes styleTokens with panelKind', async (t) => {
+  const { db, item } = fixture();
+  const server = makeServer(db);
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  t.after(() => new Promise(r => { server.closeAllConnections(); server.close(r); }));
+
+  const id = encodeURIComponent(item.id);
+  const r = await request(server, 'GET', `/api/content/${id}/moves`);
+  assert.equal(r.status, 200, `expected 200, got ${r.status}`);
+  const d = r.json.data;
+  assert.ok(d.styleTokens && typeof d.styleTokens === 'object',
+    `response.data.styleTokens must be an object; got ${JSON.stringify(d.styleTokens)}`);
+  assert.ok(
+    ['soft', 'gradient', 'outline-offset'].includes(d.styleTokens.panelKind),
+    `styleTokens.panelKind must be soft|gradient|outline-offset; got "${d.styleTokens.panelKind}"`,
+  );
+  assert.ok(typeof d.styleTokens.accent === 'string' && d.styleTokens.accent.startsWith('#'),
+    `styleTokens.accent must be a hex colour; got "${d.styleTokens.accent}"`,
+  );
+});

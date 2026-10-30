@@ -20,7 +20,7 @@ const ROOT = path.resolve(here, '..');
 
 // ── imports ───────────────────────────────────────────────────────────────────
 
-const { styleTokens, DEPTH } = await import('../src/moves/shared/motion.js');
+const { styleTokens, DEPTH, DURATIONS, STAGGER } = await import('../src/moves/shared/motion.js');
 const { cardStyle }          = await import('../src/media/card-style.js');
 
 // Panel helper — not yet written; these imports will throw until panel.js exists.
@@ -398,4 +398,108 @@ test('preview.js — passes a token set (styleTokens / tokens) to mod.frame()', 
     src.includes('styleTokens') || src.includes('tokens'),
     'preview.js must reference styleTokens or tokens when calling mod.frame()',
   );
+});
+
+// ── Section 8: Issue 2 — neo outline must not be covered by accent stripe ──────
+// The accent stripe must be inset by outlineWidth (8px) so the black outline
+// runs unbroken around the full perimeter of the neo card.
+
+test('count-up neo — accent stripe is inset; does not start at y=0', () => {
+  // At mid-frame, count-up neo should NOT have a rect at y="0" with height="8" in accent colour.
+  // Instead the stripe should be inset so the 8px black outline is unbroken.
+  const f = settled(countUp, neoTokens, { from: 0, to: 100 });
+  // Find any rect with y="0" and height="8" — that would cover the top outline.
+  const coveringTop = /<rect[^>]+y="0"[^>]+height="8"[^>]*\/?>/g;
+  const coveringTop2 = /<rect[^>]+height="8"[^>]+y="0"[^>]*\/?>/g;
+  const hasTopCovering = coveringTop.test(f) || coveringTop2.test(f);
+  assert.ok(!hasTopCovering,
+    'count-up neo: accent stripe must NOT start at y="0" — it covers the black outline');
+});
+
+test('count-up neo — accent stripe is present and inset by outlineWidth', () => {
+  const f = settled(countUp, neoTokens, { from: 0, to: 100 });
+  // The inset stripe should have y="8" (outlineWidth) and x="8"
+  const insetStripe = /<rect[^>]+y="8"[^>]+height="8"[^>]*\/?>/g;
+  const insetStripe2 = /<rect[^>]+height="8"[^>]+y="8"[^>]*\/?>/g;
+  const hasInset = insetStripe.test(f) || insetStripe2.test(f);
+  assert.ok(hasInset,
+    'count-up neo: accent stripe must be inset to y="8" so the black outline is visible at the top');
+});
+
+test('checklist neo — accent stripe is inset; does not start at y=0', () => {
+  const f = settled(checklist, neoTokens, { items: ['A', 'B'], done: 1 });
+  const coveringTop = /<rect[^>]+y="0"[^>]+height="8"[^>]*\/?>/g;
+  const coveringTop2 = /<rect[^>]+height="8"[^>]+y="0"[^>]*\/?>/g;
+  const hasTopCovering = coveringTop.test(f) || coveringTop2.test(f);
+  assert.ok(!hasTopCovering,
+    'checklist neo: accent stripe must NOT start at y="0" — it covers the black outline');
+});
+
+// ── Section 9: Issue 1 — card entrance animation ───────────────────────────────
+// The card panel must animate IN (not appear instantly):
+//   - At t=0, the outer group is near-transparent (opacity ~0)
+//   - Scale starts at 0.9 (not 0.5), pops via Pop easing to 1.0
+//   - By t = DURATIONS.short + 2f the card is fully opaque
+//   - Exit: the outer group has a non-zero translateY (6px slide-down)
+
+// Helper: extract a numeric scale value from an SVG transform string.
+function extractScale(svg) {
+  // Matches scale(N) or scale(N, N)
+  const m = svg.match(/scale\(([0-9.]+)/);
+  return m ? parseFloat(m[1]) : null;
+}
+// Helper: extract opacity attribute of the outermost <g>.
+function extractOpacity(svg) {
+  // Matches the first <g opacity="N">
+  const m = svg.match(/<g\s[^>]*opacity="([0-9.]+)"/);
+  return m ? parseFloat(m[1]) : null;
+}
+// Helper: extract translateY from transform string.
+function extractTranslateY(svg) {
+  // The composite transform: translate(cx,cy) scale(S) translate(-cx,-cy) translateY(N)
+  // For exit slide: we look for a translateY amount embedded in the outer group transform.
+  // The exit adds a delta-Y to the translate. Extract the first translate(X,Y) argument.
+  const m = svg.match(/translate\([0-9.-]+,([0-9.-]+)\)/);
+  return m ? parseFloat(m[1]) : null;
+}
+
+test('count-up — at t=0 card is near-transparent (opacity ~0)', () => {
+  const f = countUp.frame(0, 2.0, { from: 0, to: 100 }, blueTokens);
+  const opacity = extractOpacity(f);
+  assert.ok(opacity !== null, 'outer <g> must have an opacity attribute');
+  assert.ok(opacity < 0.05,
+    `opacity at t=0 must be near 0; got ${opacity}`);
+});
+
+test('count-up — at t=0 card scale starts at 0.9 (not 0.5)', () => {
+  const f = countUp.frame(0, 2.0, { from: 0, to: 100 }, blueTokens);
+  const sc = extractScale(f);
+  assert.ok(sc !== null, 'outer <g> must have a scale transform');
+  assert.ok(sc >= 0.85 && sc <= 0.92,
+    `scale at t=0 must be ~0.9 (between 0.85 and 0.92); got ${sc}`);
+});
+
+test('count-up — fully opaque by t = DURATIONS.short + 2 frames', () => {
+  const arrivalT = DURATIONS.short + 2 / 30;
+  const f = countUp.frame(arrivalT, 2.0, { from: 0, to: 100 }, blueTokens);
+  const opacity = extractOpacity(f);
+  assert.ok(opacity !== null, 'outer <g> must have an opacity attribute');
+  assert.ok(opacity > 0.95,
+    `opacity at t=${arrivalT.toFixed(3)} must be ≥ 0.95; got ${opacity}`);
+});
+
+test('count-up exit — outer group Y translate is larger during exit than during hold', () => {
+  // During hold (mid-card): the outer group translate-Y equals the card centre (H/2 = 110).
+  // During exit: a slide-down adds delta-Y, so translate-Y grows beyond 110.
+  // We compare hold vs last 0.05 s of clip.
+  const d = 2.0;
+  const holdT = d * 0.5; // mid-hold
+  const exitT = d - 0.05;
+  const fHold = countUp.frame(holdT, d, { from: 0, to: 100 }, blueTokens);
+  const fExit = countUp.frame(exitT, d, { from: 0, to: 100 }, blueTokens);
+  const yHold = fHold.match(/<g\s[^>]*transform="translate\([0-9.-]+,([0-9.-]+)\)/)?.[1];
+  const yExit = fExit.match(/<g\s[^>]*transform="translate\([0-9.-]+,([0-9.-]+)\)/)?.[1];
+  assert.ok(yHold != null && yExit != null, 'outer <g> must have a translate transform in both frames');
+  assert.ok(parseFloat(yExit) > parseFloat(yHold) + 3,
+    `exit translateY (${yExit}) must be > holdY (${yHold}) + 3 for the 6px slide-down`);
 });

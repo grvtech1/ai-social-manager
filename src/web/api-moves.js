@@ -29,6 +29,8 @@ import { currentVersion } from '../content/store.js';
 import { buildMovesWordList } from '../moves/word-list.js';
 import { chooseLayout } from '../media/render.js';
 import { editorSourcePackage } from '../content/editor-source.js';
+import { cardStyleId, cardStyle } from '../media/card-style.js';
+import { styleTokens } from '../moves/shared/motion.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(here, '..', '..');
@@ -211,8 +213,10 @@ async function validateMoves(moves, version, resolveMove, db, contentId, version
  * L3: if the latest succeeded render for this version has moveWords stored, resolve
  * each move's anchor to a real start/end time and attach them as resolvedStart/resolvedEnd.
  * The UI preview uses these to show effects at the right moment on the timeline scrubber.
+ * Issue 3: also returns styleTokens derived from the content's card style so preview.js
+ * can use the same token set on the browser side.
  */
-function getTimeline(db, contentId, versionId) {
+function getTimeline(db, contentId, versionId, settings) {
   const row = db.get('SELECT * FROM move_timelines WHERE content_id = ? AND version_id = ?', contentId, versionId);
   const moves = row ? JSON.parse(row.moves_json ?? '[]') : [];
   const checks = row ? JSON.parse(row.checks_json ?? '[]') : [];
@@ -241,10 +245,19 @@ function getTimeline(db, contentId, versionId) {
       })
     : moves;
 
+  // Derive card-style tokens so the browser preview uses the same token set.
+  let tokens = null;
+  try {
+    const version = db.get('SELECT package_json FROM content_versions WHERE id = ?', versionId);
+    const pkg = version ? JSON.parse(version.package_json ?? '{}') : {};
+    const csId = cardStyleId(settings ?? {}, pkg);
+    tokens = styleTokens(cardStyle(csId));
+  } catch { /* graceful: old DBs without package_json; tokens stays null */ }
+
   if (!row) {
-    return { id: null, content_id: contentId, version_id: versionId, status: 'draft', director: null, moves: resolvedMoves, checks, created_at: null, updated_at: null };
+    return { id: null, content_id: contentId, version_id: versionId, status: 'draft', director: null, moves: resolvedMoves, checks, created_at: null, updated_at: null, styleTokens: tokens };
   }
-  return { ...row, moves: resolvedMoves, checks };
+  return { ...row, moves: resolvedMoves, checks, styleTokens: tokens };
 }
 
 export function registerMoves(router, ctx = {}) {
@@ -264,7 +277,8 @@ export function registerMoves(router, ctx = {}) {
     if (!item) throw notFound('Content item');
     const version = currentVersion(db, id);
     if (!version) throw notFound('Version');
-    ok(res, getTimeline(db, id, version.id));
+    const settings = getSettings ? getSettings() : {};
+    ok(res, getTimeline(db, id, version.id, settings));
   });
 
   // ── POST /api/content/:id/moves/suggest — laptop-only ──────────────────────

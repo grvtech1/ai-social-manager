@@ -169,15 +169,17 @@ export const move = {
     const { unit = null } = params ?? {};
     const resolved = { ...DEFAULTS, ...params };
 
-    // Entrance: pop easing (catalogue: easeBack on card → Pop, Layer 3 Main card)
+    // Entrance: scale 0.9 → pop overshoot → 1.0 + opacity 0→1 over DURATIONS.short.
     const entK = prog(t, 0, ENTRANCE_DUR);
-    const sc = lerp(0.5, 1, pop(entK));
-    const opacity = clamp(entK * 2); // fade in quickly
+    const sc = lerp(0.9, 1, pop(entK));   // starts at 0.9 (not 0.5)
+    const opacity = clamp(entK * 3);      // fade in over first third of entrance
 
-    // Exit fade
+    // Exit: fade + 6px slide-down over EXIT_DUR.
     const exitStart = Math.max(d - EXIT_DUR, ENTRANCE_DUR);
     const exitK = prog(t, exitStart, EXIT_DUR);
     const finalOpacity = n2(opacity * (1 - exitK));
+    // 6px slide-down (ease-in: accelerates out)
+    const exitDeltaY = n2(exitK * exitK * 6);
 
     const label = displayValue(t, d, resolved);
 
@@ -205,8 +207,12 @@ export const move = {
     // clipPath ensures the accent stripe and all content stay within the card's rounded corners.
     const clipDef = `<clipPath id="cu-clip"><rect x="0" y="0" width="${W}" height="${H}" rx="${r}"/></clipPath>`;
 
-    // Accent stripe and optional thin outline (skip thin outline for neo — 8px black one is already drawn).
-    const stripe = `<rect x="0" y="0" width="${W}" height="8" rx="4" fill="${accent}"/>`;
+    // Accent stripe: for neo, inset by outlineWidth (8px) so the black outline runs unbroken
+    // around the full perimeter. For blue/pink, the stripe sits flush at y=0.
+    const ow = style?.outlineWidth ?? 0;
+    const stripe = isNeo
+      ? `<rect x="${ow}" y="${ow}" width="${W - 2 * ow}" height="8" rx="4" fill="${accent}"/>`
+      : `<rect x="0" y="0" width="${W}" height="8" rx="4" fill="${accent}"/>`;
     const border = isNeo ? '' : `<rect x="0" y="0" width="${W}" height="${H}" rx="${r}" fill="none" stroke="${accent}" stroke-width="3"/>`;
 
     // Number text, vertically centred.
@@ -217,7 +223,7 @@ export const move = {
     // rect, drawn outside the clip) then inner clip group (panel + stripe + content).
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${svgW}" height="${svgH}">`
       + `<defs>${clipDef}${filterDef}</defs>`
-      + `<g opacity="${finalOpacity}" transform="translate(${cx},${cy}) scale(${n2(sc)}) translate(${-cx},${-cy})">`
+      + `<g opacity="${finalOpacity}" transform="translate(${n2(cx)},${n2(cy + exitDeltaY)}) scale(${n2(sc)}) translate(${n2(-cx)},${n2(-cy)})">`
       + beforeClip
       + `<g clip-path="url(#cu-clip)">`
       + background
