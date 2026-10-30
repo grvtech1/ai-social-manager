@@ -26,7 +26,7 @@ import { notFound, invalid } from '../core/errors.js';
 import { AppError } from '../core/errors.js';
 import { newId, nowIso } from '../core/util.js';
 import { currentVersion } from '../content/store.js';
-import { savedTranscript } from '../media/transcript.js';
+import { buildMovesWordList } from '../moves/word-list.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(here, '..', '..');
@@ -83,59 +83,17 @@ async function loadMove(id, resolveMove) {
 
 /**
  * Build scenes-with-words for the director.
- * Prefers real ASR timing from the latest narration asset; falls back to a synthetic
- * word list built from each scene's narration text (0.5 s per word, incremental).
- * The director uses word text for detection; start/end times are overridden at render
- * time by resolveWordAnchors when the real transcript is available.
+ * Delegates to buildMovesWordList so both the director and the render hook use the
+ * same word list with consistent idx values. Reads audio_narration first, then
+ * presenter_video (camera recording), then falls back to synthetic timing.
  *
  * @param {import('../db/database.js').Database} db
  * @param {string} contentId
  * @param {Array} pkgScenes
- * @returns {{ scenes: Array, transcript: Array }}
+ * @returns {{ scenes: Array, transcript: Array, synthetic: boolean }}
  */
 function buildDirectorInput(db, contentId, pkgScenes) {
-  // Try to load the saved transcript from the latest narration asset.
-  const asset = db.get(
-    "SELECT meta_json FROM assets WHERE content_id = ? AND kind = 'audio_narration' ORDER BY created_at DESC LIMIT 1",
-    contentId,
-  );
-  const saved = savedTranscript(asset);
-
-  if (saved?.words?.length) {
-    // Use ASR words — assign global idx, then split by scenes using narration length heuristic.
-    const flatWords = saved.words.map((w, i) => ({ ...w, idx: i }));
-    // Distribute words across scenes by proportion of narration length.
-    const sceneLengths = pkgScenes.map((s) => (s.narration ?? s.text ?? '').trim().split(/\s+/).filter(Boolean).length);
-    const totalWords = sceneLengths.reduce((a, b) => a + b, 0) || 1;
-    let cursor = 0;
-    const scenes = pkgScenes.map((s, i) => {
-      const proportion = sceneLengths[i] / totalWords;
-      const count = i === pkgScenes.length - 1
-        ? flatWords.length - cursor
-        : Math.round(proportion * flatWords.length);
-      const sw = flatWords.slice(cursor, cursor + count);
-      cursor += sw.length;
-      return { text: s.narration ?? s.text ?? '', words: sw };
-    });
-    return { scenes, transcript: flatWords };
-  }
-
-  // No saved transcript — build synthetic words from narration text.
-  let globalIdx = 0;
-  const transcript = [];
-  const scenes = pkgScenes.map((s) => {
-    const text = s.narration ?? s.text ?? '';
-    const tokens = text.trim().split(/\s+/).filter(Boolean);
-    const sw = tokens.map((token, k) => {
-      const start = globalIdx * 0.5;
-      const w = { text: token, start, end: start + 0.4, idx: globalIdx };
-      globalIdx += 1;
-      transcript.push(w);
-      return { ...w };
-    });
-    return { text, words: sw };
-  });
-  return { scenes, transcript };
+  return buildMovesWordList(db, contentId, pkgScenes);
 }
 
 /** Count all narration words across all scenes to bound anchor validation. */

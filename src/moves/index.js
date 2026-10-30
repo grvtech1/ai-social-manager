@@ -118,6 +118,20 @@ export async function renderMoveOverlays(db, versionId, dir, shape, spoken, styl
   try { moves = JSON.parse(row.moves_json || '[]'); } catch { return []; }
   if (!Array.isArray(moves) || moves.length === 0) return [];
 
+  // QC guard: word-anchored moves (anchor.wordIdx, no top-level start/end) need a spoken
+  // word timeline to resolve timing. Without it resolveWordAnchors returns moves unchanged,
+  // start/end stay undefined, d=NaN, frameCount=NaN, and the for-loop never runs → zero
+  // frames drawn, nothing shown. Throw early so the caller passes the caption word timeline.
+  const needsSpoken = moves.some(
+    (m) => typeof m.anchor?.wordIdx === 'number' && !Number.isFinite(m.start),
+  );
+  if (needsSpoken && !spoken?.words?.length) {
+    throw new Error(
+      'moves:no_spoken_words — word-anchored moves need a transcript; ' +
+      'pass the caption word timeline as the spoken argument to renderMoveOverlays',
+    );
+  }
+
   // Resolve word-anchor times
   const resolved = resolveWordAnchors(moves, spoken);
 

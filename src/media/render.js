@@ -1571,8 +1571,24 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         if (p.beat.kind === 'check') stacks.set(p.scene, [...stack, p.beat.text]);
         popTimes.push(p.start);
       }
-      // moves hook
-      const moveOvs = await renderMoveOverlays(db, version.id, dir, shape, null, cardStyleObj);
+      // moves hook — build the flat word list from the render's own timing so that
+      // resolveWordAnchors can map anchor.wordIdx back to a real video time.
+      // idx advances even for scenes with no word data so it stays in sync with the
+      // sequential idx that buildMovesWordList (director side) uses.
+      const moveSpoken = (() => {
+        let idx = 0;
+        const words = [];
+        for (let i = 0; i < pkg.scenes.length; i++) {
+          const ws = wordsOf(i);
+          if (ws) {
+            for (const w of ws) { words.push({ ...w, idx: idx++ }); }
+          } else {
+            idx += (pkg.scenes[i]?.narration ?? '').trim().split(/\s+/).filter(Boolean).length;
+          }
+        }
+        return words.length > 0 ? { words } : null;
+      })();
+      const moveOvs = await renderMoveOverlays(db, version.id, dir, shape, moveSpoken, cardStyleObj);
       for (const o of moveOvs) faceOverlays.push(o);
       // Split points: you on top and the demo below, played over your full-frame clip for their time.
       let splitFile = null;
