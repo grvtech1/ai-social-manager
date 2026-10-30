@@ -314,6 +314,7 @@ export function registerMoves(router, ctx = {}) {
         ...p,
         uid: newId('mv'),   // H2: assign stable uid so save validation passes
         status: 'keep',     // H2: default status so the render hook knows to draw it
+        moveVersion: mod ? mod.version : undefined,  // stamp current module version
       });
     }
     // Warn in the response when times are estimates (no render yet for this version).
@@ -348,7 +349,15 @@ export function registerMoves(router, ctx = {}) {
     const coercedMoves = await coerceMoves(keepMoves, resolveMove);
     // M3: strip server-computed timing fields the client may echo back — they are derived
     // from render word timings and must not be persisted (would cause fingerprint churn).
-    const cleanMoves = coercedMoves.map(({ start: _s, end: _e, resolvedStart: _rs, resolvedEnd: _re, ...rest }) => rest);
+    // RC1: strip styleTokens that the editor may echo back (tokens are timeline-level, not per-move).
+    // Also stamp moveVersion with the current registered version so the render always picks up the
+    // live module even when old timelines in the DB were saved before a version bump.
+    const stampedMoves = await Promise.all(coercedMoves.map(async (m) => {
+      const mod = await loadMove(m.move, resolveMove);
+      const { styleTokens: _st, ...rest } = m;
+      return mod ? { ...rest, moveVersion: mod.version } : rest;
+    }));
+    const cleanMoves = stampedMoves.map(({ start: _s, end: _e, resolvedStart: _rs, resolvedEnd: _re, ...rest }) => rest);
     // Parse package from the version row.
     const pkg = JSON.parse(version.package_json ?? '{}');
     const versionForValidation = { package: pkg };

@@ -85,7 +85,7 @@ async function drawSvg(ctx2d, svgString, { x, y, w, h, canvasW, canvasH }) {
  * Returns { refresh, cleanup }.  Call refresh() when params change without waiting for a new
  * animation frame; the next rAF tick will redraw.
  */
-export function mountPreviewOverlay(video, getMoves) {
+export function mountPreviewOverlay(video, getMoves, getTokens = null) {
   // Create canvas sized to match the video display box.
   const canvas = document.createElement('canvas');
   canvas.style.position = 'absolute';
@@ -189,9 +189,11 @@ export function mountPreviewOverlay(video, getMoves) {
 
         let svgStr;
         try {
-          // Use the full token set from the API when present (set by getTimeline); fall back to
-          // a minimal accent-only token for legacy callers that have not yet been updated.
-          const tokens = m.styleTokens ?? { accent: m.style?.accent ?? '#1C36D6' };
+          // RC2: use shared timeline tokens from getTokens (passed by effectsStep as a separate
+          // variable, not injected into each move). Fall back to m.styleTokens for legacy callers,
+          // then to a minimal accent-only token.
+          const sharedTokens = getTokens?.() ?? null;
+          const tokens = sharedTokens ?? m.styleTokens ?? { accent: m.style?.accent ?? '#1C36D6' };
           svgStr = mod.frame(localT, duration, m.params ?? {}, tokens);
         } catch {
           continue;

@@ -198,7 +198,17 @@ export async function renderMoveOverlays(db, versionId, dir, shape, spoken, styl
       continue;
     }
     try {
-      const mod = getMove(item.move, item.moveVersion ?? 1);
+      // RC1: resolve the move module with forward-compat fallback.
+      // Try the exact saved version first (correct for multi-version registries in the future).
+      // Fall back to the latest registered version of that id so timelines saved with moveVersion
+      // 1 (or no moveVersion) still render after a version bump, without requiring re-approval.
+      let mod;
+      const savedVer = item.moveVersion;
+      if (savedVer != null) {
+        try { mod = getMove(item.move, savedVer); } catch { /* version not registered; use latest */ }
+      }
+      if (!mod) mod = registry.getLatest(item.move);
+      if (!mod) throw new Error(`${item.move} not registered`);
       const params = { ...mod.defaults, ...item.params };
       const valid = mod.validate(params);
       if (!valid.ok) { dropped.push(`${item.uid}: ${valid.reason}`); continue; }

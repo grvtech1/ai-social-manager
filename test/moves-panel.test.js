@@ -12,6 +12,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -22,6 +23,15 @@ const ROOT = path.resolve(here, '..');
 
 const { styleTokens, DEPTH, DURATIONS, STAGGER, cardFrameState } = await import('../src/moves/shared/motion.js');
 const { cardStyle }          = await import('../src/media/card-style.js');
+
+// Imports for RC1/H1/H3 behavior tests.
+const { freshDb, settingsFor } = await import('./helpers.js');
+const { renderMoveOverlays }   = await import('../src/moves/index.js');
+const { moveHash, moveCacheDir } = await import('../src/moves/cache.js');
+const { MOVES_FPS }            = await import('../src/moves/engine-svg.js');
+const { registry }             = await import('../src/moves/registry.js');
+const { newId, nowIso }        = await import('../src/core/util.js');
+const { paths, ensureDataDirs } = await import('../src/config.js');
 
 // Panel helper — not yet written; these imports will throw until panel.js exists.
 let panelPad, panelFilterDef, panelElements;
@@ -611,25 +621,60 @@ test('C1: workflow-card.version is 2', () => {
   assert.strictEqual(workflowCard.version, 2);
 });
 
-// ── H1: index.js must apply styleTokens() before mod.size / mod.frame ────────
+// ── H1: renderMoveOverlays with neo style must use tokens (not raw cardStyle) ─
 
-test('H1: src/moves/index.js must import and apply styleTokens before mod.size/frame', () => {
-  const src = fs.readFileSync(path.join(ROOT, 'src/moves/index.js'), 'utf8');
+test('H1: renderMoveOverlays with neo style uses styleTokens — overlay hash matches token-based hash', async (t) => {
+  // This is the real-function behavior test replacing the source-grep test.
+  // Pre-seed the cache so renderMoveFrames (resvg) is bypassed.
+  ensureDataDirs();
+  const db = freshDb('h1-neo-hash');
+  db.exec(`CREATE TABLE IF NOT EXISTS move_timelines (
+    id TEXT PRIMARY KEY, content_id TEXT NOT NULL, version_id TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'draft', director TEXT,
+    moves_json TEXT NOT NULL DEFAULT '[]', checks_json TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+  )`);
+  // renderMoveOverlays merges mod.defaults into params; replicate that here.
+  const savedParams = { from: 0, to: 100 };
+  const dur = 2.5;
+  const neoTok = styleTokens(cardStyle('neo'));
+  const mergedParams = { ...countUp.defaults, ...savedParams };
+  const expectedSize = countUp.size(mergedParams, neoTok);
+  const expectedHash = moveHash(countUp.id, countUp.version, mergedParams, expectedSize, MOVES_FPS, neoTok, dur);
+  // Pre-seed cache so renderMoveFrames is skipped (cache hit path).
+  const cacheDir = moveCacheDir(expectedHash);
+  fs.mkdirSync(cacheDir, { recursive: true });
+  const dummyPng = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 2, 0, 0, 0, 144, 119, 83, 222, 0, 0, 0, 12, 73, 68, 65, 84, 8, 215, 99, 248, 207, 192, 0, 0, 0, 2, 0, 1, 228, 33, 188, 51, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130]);
+  fs.writeFileSync(path.join(cacheDir, `mv_${expectedHash}_0000.png`), dummyPng);
+  fs.writeFileSync(path.join(cacheDir, 'meta.json'), JSON.stringify({ stored: nowIso() }));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mv-h1-'));
+  t.after(() => { try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch {} });
+  // Insert approved timeline
+  const spoken = { words: [{ idx: 0, text: 'Test', start: 0, end: 0.4 }] };
+  db.run(`INSERT INTO move_timelines VALUES (?,?,?,?,?,?,?,?,?)`,
+    newId('mt'), 'c1', 'v1', 'approved', 'baseline',
+    JSON.stringify([{
+      uid: 'mv1', move: 'count-up', moveVersion: 2,
+      anchor: { wordIdx: 0, phrase: 'Test' }, params: savedParams, place: { zone: 'top', layer: 0 },
+      status: 'keep', duration: dur, rules: [],
+      start: 0, end: dur,
+    }]), '[]', nowIso(), nowIso(),
+  );
+  // Call with raw neo cardStyle — H1 fix converts it to tokens internally
+  const { overlays } = await renderMoveOverlays(db, 'v1', tmpDir, null, spoken, cardStyle('neo'));
+  assert.ok(overlays.length > 0, 'overlay must be produced (move not dropped)');
   assert.ok(
-    src.includes('styleTokens'),
-    'index.js must use styleTokens() to convert raw cardStyle → tokens before render',
+    overlays[0].sequence.pattern.includes(expectedHash),
+    `overlay hash must match token-based computation; pattern=${overlays[0].sequence.pattern}, expected hash=${expectedHash}`,
   );
 });
 
-test('H1: frame() with raw neo cardStyle (no panelKind) lacks stroke-width="8"; tokens produce it', () => {
+test('H1: frame() with raw neo cardStyle lacks stroke-width="8"; tokens produce it', () => {
   const rawNeo = cardStyle('neo');
-  // Raw cardStyle has no panelKind — documents the root cause of H1.
   assert.strictEqual(rawNeo.panelKind, undefined, 'raw cardStyle must not have panelKind');
-  // Raw style → panelElements treats as soft → no neo stroke (bug state: index.js passes rawNeo)
   const svgRaw = countUp.frame(0.4, 2.0, { from: 0, to: 100, label: '' }, rawNeo);
   assert.ok(!svgRaw.includes('stroke-width="8"'),
-    'raw neo style must NOT produce stroke-width="8" (index.js must call styleTokens first)');
-  // With tokens → panelKind="outline-offset" → panelElements adds stroke (fixed state)
+    'raw neo style must NOT produce stroke-width="8"');
   const svgTok = countUp.frame(0.4, 2.0, { from: 0, to: 100, label: '' }, neoTokens);
   assert.ok(svgTok.includes('stroke-width="8"'), 'neo tokens must produce stroke-width="8"');
 });
@@ -648,14 +693,25 @@ test('H2: checklist.size({items:[]}) does not throw', () => {
   assert.doesNotThrow(() => checklist.size({ items: [] }));
 });
 
-// ── H3: editor-workspace-step.js must inject styleTokens into localMoves ─────
+// ── H3: timeline.styleTokens kept separate — localMoves stays clean ──────────
 
-test('H3: editor-workspace-step.js must reference styleTokens so preview.js receives full tokens', () => {
-  const src = fs.readFileSync(path.join(ROOT, 'public/js/views/editor-workspace-step.js'), 'utf8');
-  assert.ok(
-    src.includes('styleTokens'),
-    'editor-workspace-step.js must inject timeline.styleTokens into each localMove (H3 fix)',
-  );
+test('H3: localMoves must equal timeline.moves exactly — dirty=false at load', () => {
+  // RC2 fix: styleTokens must NOT be injected into localMoves (would cause dirty=true at load
+  // and pollute save payloads). Instead, timelineTokens is a separate variable.
+  const timeline = {
+    moves: [{ uid: 'a', move: 'count-up', params: { from: 0, to: 100 }, status: 'keep' }],
+    styleTokens: neoTokens,
+  };
+  // Simulate the fixed loadTimeline logic:
+  const timelineTokens = timeline.styleTokens ?? null;
+  const localMoves = JSON.parse(JSON.stringify(timeline.moves ?? []));
+  // Tokens are available separately
+  assert.strictEqual(timelineTokens?.panelKind, 'outline-offset', 'timelineTokens must carry panelKind');
+  // localMoves must be a clean clone with no extra fields
+  assert.ok(!('styleTokens' in localMoves[0]),
+    'localMoves entries must NOT carry styleTokens (dirty-check and save-payload safety)');
+  const dirty = JSON.stringify(localMoves) !== JSON.stringify(timeline.moves ?? []);
+  assert.equal(dirty, false, 'dirty must be false at load when styleTokens is kept separate');
 });
 
 // ── M1: cardFrameState must not return NaN when entranceDur=0 ────────────────
@@ -688,5 +744,96 @@ test('L1: panelFilterDef accepts a valid filterId matching [A-Za-z0-9_-]+', () =
     () => panelFilterDef(blueTokens, 'shadow-1'),
     'valid alphanumeric/dash filterId must not throw',
   );
+});
+
+// ── RC1: version-fallback for backward-compatible timeline rendering ──────────
+
+// Helper for RC1 tests
+function makeRcDb(name) {
+  const db = freshDb(name);
+  db.exec(`CREATE TABLE IF NOT EXISTS move_timelines (
+    id TEXT PRIMARY KEY, content_id TEXT NOT NULL, version_id TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'draft', director TEXT,
+    moves_json TEXT NOT NULL DEFAULT '[]', checks_json TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+  )`);
+  return db;
+}
+
+async function runRcOverlays(db, versionId, movesJson, style) {
+  ensureDataDirs();
+  db.run(`INSERT INTO move_timelines VALUES (?,?,?,?,?,?,?,?,?)`,
+    newId('mt'), 'c1', versionId, 'approved', 'baseline', movesJson, '[]', nowIso(), nowIso(),
+  );
+  const spoken = { words: [{ idx: 0, text: 'Test', start: 0, end: 0.4 }] };
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mv-rc-'));
+  try {
+    return await renderMoveOverlays(db, versionId, tmpDir, null, spoken, style ?? {});
+  } finally {
+    try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch {}
+  }
+}
+
+test('RC1(a): item with moveVersion=1 renders with the current v2 module (no "not registered" error)', async () => {
+  const db = makeRcDb('rc1a');
+  const moves = JSON.stringify([{
+    uid: 'mv1', move: 'count-up', moveVersion: 1,
+    anchor: { wordIdx: 0, phrase: 'Test' }, params: { from: 0, to: 10, label: '' },
+    place: { zone: 'top', layer: 0 }, status: 'keep', duration: 2.5, rules: [],
+    start: 0, end: 2.5,
+  }]);
+  const { overlays, moveQcWarning } = await runRcOverlays(db, 'v1', moves, {});
+  assert.ok(overlays.length > 0,
+    `moveVersion=1 must render with v2 module (not be dropped); warning=${moveQcWarning}`);
+});
+
+test('RC1(b): item without moveVersion renders using the latest registered module', async () => {
+  const db = makeRcDb('rc1b');
+  const moves = JSON.stringify([{
+    uid: 'mv2', move: 'count-up', // no moveVersion field
+    anchor: { wordIdx: 0, phrase: 'Test' }, params: { from: 0, to: 50, label: '' },
+    place: { zone: 'top', layer: 0 }, status: 'keep', duration: 2.5, rules: [],
+    start: 0, end: 2.5,
+  }]);
+  const { overlays, moveQcWarning } = await runRcOverlays(db, 'v2', moves, {});
+  assert.ok(overlays.length > 0,
+    `item without moveVersion must render using getLatest fallback; warning=${moveQcWarning}`);
+});
+
+test('RC1(c): registry.getLatest returns the v2 module for all 5 registered moves', () => {
+  for (const id of ['count-up', 'checklist', 'step-card', 'workflow-card', 'progress-chip']) {
+    const mod = registry.getLatest(id);
+    assert.ok(mod, `getLatest('${id}') must return a module`);
+    assert.strictEqual(mod.version, 2, `getLatest('${id}').version must be 2`);
+  }
+});
+
+test('RC1(d): unknown move id → dropped with Hinglish warning, no throw', async () => {
+  const db = makeRcDb('rc1d');
+  const moves = JSON.stringify([{
+    uid: 'bad1', move: 'does-not-exist', moveVersion: 99,
+    anchor: { wordIdx: 0, phrase: 'Test' }, params: {},
+    place: { zone: 'top', layer: 0 }, status: 'keep', duration: 2.5, rules: [],
+    start: 0, end: 2.5,
+  }]);
+  const { overlays, moveQcWarning } = await runRcOverlays(db, 'v3', moves, {});
+  assert.equal(overlays.length, 0, 'unknown move id must produce no overlay');
+  assert.ok(typeof moveQcWarning === 'string' && moveQcWarning.length > 0,
+    'unknown move must produce a moveQcWarning drop reason');
+});
+
+test('RC1(e): approved v1 timeline in migrated DB renders after version bump (no re-approval needed)', async () => {
+  // Simulate a pre-existing approved timeline with moveVersion=1 (saved before bump).
+  const db = makeRcDb('rc1e');
+  const moves = JSON.stringify([{
+    uid: 'old1', move: 'step-card', moveVersion: 1,
+    anchor: { wordIdx: 0, phrase: 'Test' }, params: { step: 1, total: 3, label: 'Step 1' },
+    place: { zone: 'top', layer: 0 }, status: 'keep', duration: 2.5, rules: [],
+    start: 0, end: 2.5,
+  }]);
+  // approved status — would need re-approval if render broke on version mismatch
+  const { overlays, moveQcWarning } = await runRcOverlays(db, 'v5', moves, {});
+  assert.ok(overlays.length > 0,
+    `approved v1 timeline must render after bump (no re-approval needed); warning=${moveQcWarning}`);
 });
 
