@@ -6,7 +6,7 @@
 // Browser + Node safe: no Date / Math.random / fetch / @keyframes / animation: / foreignObject.
 // Spec: AI-PopUp-review/178-EFFECTS-CATALOGUE/CATALOGUE.md → M10 chapter-dots
 // Quality flaw F14 fix: original dots were 4–5 px (invisible in motion) → now 16 px minimum.
-import { lerp, prog } from '../shared/ease.js';
+import { lerp, prog, easeOut } from '../shared/ease.js';
 import { pop, settle, cardFrameState, DURATIONS } from '../shared/motion.js';
 import { panelPad, panelFilterDef, panelElements } from '../shared/panel.js';
 
@@ -132,7 +132,8 @@ export const move = {
     }
 
     // Completion firework: only on the final chapter dot (current === total).
-    // 4 small particles (r=2 px) shoot outward 30 px in cardinal directions, then fade.
+    // 4 particles (r=2 px) shoot outward at diagonal 45°/135°/225°/315° using easeOut, then fade.
+    // Diagonal directions ensure all 4 particles clear the pill bounding box (visible against white card).
     // Positions are deterministic — no Math.random.
     if (current === total) {
       const sparkStart = expandStart + ENTRANCE_DUR + SPARK_DELAY;
@@ -140,9 +141,15 @@ export const move = {
       if (sparkK > 0 && sparkK < 1) {
         const sparkOpacity = n2(1 - sparkK);
         const rawActiveCx  = firstDotCx + (current - 1) * (DOT_DIAMETER + DOT_GAP);
-        const outDist      = n2(30 * sparkK);
-        // Cardinal directions: up, right, down, left.
-        const dirs = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+        // easeOut: particles shoot out fast then decelerate — natural firework feel.
+        // 30 px max travel keeps all 4 particles within the clip rect (200×48).
+        const outDist      = n2(30 * easeOut(sparkK));
+        // Diagonal directions: NE, NW, SW, SE (each a 45° unit vector).
+        // Cardinal left/right sat at the pill's y-centre (y=24), making those particles
+        // invisible against the accent fill. Diagonal vectors move each particle in both
+        // X and Y, so all four clear the pill bounding box and show against the white card.
+        const SQ2  = Math.SQRT2 / 2; // ≈ 0.707
+        const dirs = [[SQ2, -SQ2], [-SQ2, -SQ2], [-SQ2, SQ2], [SQ2, SQ2]]; // NE NW SW SE
         for (const [dx, dy] of dirs) {
           const px = n2(rawActiveCx + dx * outDist);
           const py = n2(cy + dy * outDist);
