@@ -638,8 +638,8 @@ test('step-card — label text fills ≥ 55% of card inner width', () => {
 
 // ── C1: version checks (updated for batch-1 bumps) ───────────────────────────
 
-test('C1: progress-chip.version is 4', () => {
-  assert.strictEqual(progressChip.version, 4);
+test('C1: progress-chip.version is 5', () => {
+  assert.strictEqual(progressChip.version, 5);
 });
 
 test('C1: count-up.version is 3', () => {
@@ -838,10 +838,10 @@ test('RC1(b): item without moveVersion renders using the latest registered modul
 });
 
 test('RC1(c): registry.getLatest returns the highest registered version for all 5 moves', () => {
-  // count-up is version 3, progress-chip is version 4 (v4 burst fix) after batch-1; others remain version 2.
+  // count-up is version 3, progress-chip is version 5 (v5 exit-scale fix) after batch-1; others remain version 2.
   const expectedVersions = {
     'count-up':      3,
-    'progress-chip': 4,
+    'progress-chip': 5,
     'checklist':     2,
     'step-card':     2,
     'workflow-card':  2,
