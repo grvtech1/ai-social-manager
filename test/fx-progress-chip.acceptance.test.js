@@ -307,6 +307,27 @@ test('M06 E03: particle circles are gone after 12f burst (opacity→0 or element
     `${activeCircles.length} still visible`);
 });
 
+test('M06 E04: particle circles move outward from centre over burst window (not pinned at origin)', () => {
+  // At t=pStart: burstK=0, dist=0 → particles clustered at (cx,cy).
+  // At t=pStart+PARTICLE_DUR/2: burstK=0.5, dist=14 → particles spread outward.
+  // Verifies that the burst is spatially visible (not all at the chip centre).
+  const params = { current: 5, total: 5, label: 'Step' };
+  const FPS30 = 30;
+  const pStart = ENTRANCE_DUR;
+
+  // Collect particle cx values at mid-burst
+  const tMid = pStart + PARTICLE_DUR / 2;
+  const svgMid = progressChip.frame(tMid, CLIP_D, params, blueTokens);
+  const circlesMid = [...svgMid.matchAll(/<circle\b[^>]*cx="([0-9.]+)"[^>]*\/>/g)];
+  assert.ok(circlesMid.length >= 5,
+    `mid-burst must have >= 5 <circle> elements; got ${circlesMid.length}`);
+  const cxValues = circlesMid.map((m) => parseFloat(m[1]));
+  const cx = 140;  // chip horizontal centre = W/2 = 280/2
+  const anyMoved = cxValues.some((v) => Math.abs(v - cx) > 1);
+  assert.ok(anyMoved,
+    `particles must move outward from centre (cx=${cx}); got cx values: [${cxValues.join(', ')}]`);
+});
+
 // ── Section F: exit animation — top-left slide (RED) ─────────────────────────
 // Spec: "Exit: chip slides to top-left corner and vanishes (scale 0.8→0,
 //        translateX -60px, 8f easeIn)."
@@ -427,6 +448,30 @@ test('M06 G08: neo frame has black offset shadow rect and 8px outline', () => {
     'neo progress-chip must include black (#111111) offset shadow rect');
   assert.ok(svg.includes('stroke-width="8"') || svg.includes('stroke-width=\'8\''),
     'neo progress-chip must have 8px black outline');
+});
+
+test('M06 G09: neo hard-offset shadow stays dark (#111111) during gold flash — only chip face goes gold', () => {
+  // During N/N gold flash the chip face flashes #F59E0B but the beforeClip hard
+  // shadow rect (outside the clip group) must remain #111111.
+  // This prevents the shadow from being "washed" gold along with the face.
+  const params = { current: 5, total: 5, label: 'Step' };
+  const tFlashMid = ENTRANCE_DUR + GOLD_DUR / 2;
+  const svg = progressChip.frame(tFlashMid, CLIP_D, params, neoTokens);
+
+  // Chip face is gold (inside clip)
+  assert.ok(svg.includes('#F59E0B'),
+    `neo chip face must be gold (#F59E0B) at t=${tFlashMid.toFixed(3)}`);
+
+  // Shadow is dark — beforeClip rect appears with fill="#111111" BEFORE the clip group
+  // Structure: ... beforeClip ... <g clip-path ... > chipBg ...
+  // The shadow fill="#111111" must appear before clip-path in the SVG string.
+  const shadowPos = svg.indexOf('fill="#111111"');
+  const clipPos   = svg.indexOf('clip-path=');
+  assert.ok(shadowPos !== -1,
+    'neo must always have fill="#111111" shadow rect in SVG (stays dark during flash)');
+  assert.ok(shadowPos < clipPos,
+    `shadow (#111111) must appear BEFORE the clip group (shadow outside clip); ` +
+    `shadowPos=${shadowPos} clipPos=${clipPos}`);
 });
 
 // ── Section H: real user path ─────────────────────────────────────────────────
