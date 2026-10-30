@@ -249,6 +249,31 @@ test('progress-chip blue — frame contains blue shadow colour #1C36D6', () => {
   assert.ok(f.includes('#1C36D6'), 'blue progress-chip must reference blue shadow colour');
 });
 
+// M06 regression: neo shadow rect must be INSIDE the outer opacity group (review M06 MEDIUM fix).
+// Before the fix the hard-offset shadow rect was a sibling outside the outer <g opacity>,
+// so it remained visible (~25-40% apparent opacity) at t=0 even when the main group was near-zero.
+test('progress-chip neo — outer group opacity < 0.15 at t=0 (quality bar)', () => {
+  const svg = progressChip.frame(0, 3.0, { current: 2, total: 5, label: 'Step' }, neoTokens);
+  const m = svg.match(/<g\s[^>]*opacity="([0-9.]+)"/);
+  assert.ok(m !== null, 'outer <g> must carry an opacity attribute at t=0');
+  const op = parseFloat(m[1]);
+  assert.ok(op < 0.15,
+    `neo outer-group opacity at t=0 must be < 0.15 (got ${op}); chip must fade from near-zero on entrance`);
+});
+
+test('progress-chip neo — hard-offset shadow rect is inside the outer opacity group (M06 regression)', () => {
+  // Structural check: the shadow rect (fill="#111111") must appear AFTER the outer <g opacity=
+  // in the SVG string, meaning it is a child of the opacity-controlled group.
+  // If it were a sibling before that group it would remain fully visible at t=0.
+  const svg = progressChip.frame(0, 3.0, { current: 2, total: 5, label: 'Step' }, neoTokens);
+  const outerGIdx    = svg.indexOf('<g opacity=');
+  const shadowRectIdx = svg.indexOf('fill="#111111"');
+  assert.ok(outerGIdx !== -1, 'SVG must contain an outer <g opacity=...> element');
+  assert.ok(shadowRectIdx !== -1, 'neo SVG must contain the black shadow rect (fill="#111111")');
+  assert.ok(shadowRectIdx > outerGIdx,
+    'neo shadow rect must appear AFTER the outer <g opacity= tag — it must be inside the opacity group, not a sibling outside it');
+});
+
 // ── 3c: checklist ─────────────────────────────────────────────────────────────
 
 test('checklist neo — frame contains black offset shadow rect', () => {
