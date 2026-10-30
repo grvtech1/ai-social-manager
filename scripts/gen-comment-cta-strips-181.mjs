@@ -20,7 +20,7 @@ import { cardStyle }   from '../src/media/card-style.js';
 import { styleTokens } from '../src/moves/shared/motion.js';
 import { fontPaths }   from '../src/media/fonts.js';
 
-const OUT = 'C:/Users/Gaurav/Documents/AI-PopUp-review/181-FX-BATCH-2/comment-cta';
+const OUT = 'C:/Users/Gaurav/Documents/AI-PopUp-review/181-FX-BATCH-2/comment-cta/final';
 fs.mkdirSync(OUT, { recursive: true });
 
 const STYLES = [
@@ -30,16 +30,16 @@ const STYLES = [
 ];
 
 const FPS          = 30;
-const CLIP_D       = 4.0;     // long enough to include shimmer
-const ENTRANCE_DUR = 10 / FPS;   // 0.333 s
-const EXIT_DUR     = 8  / FPS;   // 0.267 s
-const SECONDARY_DELAY  = 0.15;
+const CLIP_D           = 5.0;     // long enough to include full shimmer sweep
+const ENTRANCE_DUR     = 10 / FPS;   // 0.333 s
+const EXIT_DUR         = 8  / FPS;   // 0.267 s
+const SECONDARY_DELAY  = 5 / FPS;    // STAGGER.section = 5/30 ≈ 0.167 s (fixed from 0.15)
 const SECONDARY_SETTLE = 12 / FPS;
-const SHIMMER_START    = 1.8;
+const SHIMMER_START    = 2.0;        // spec: starts at 2.0 s (fixed from 1.8)
 const NORMAL_PARAMS = { keyword: 'SKILLS' };
 const STRESS_PARAMS = { keyword: 'EKS', ctaLine: 'GitHub link niche hai' };
 
-const BG = '#2B2F45';
+const BG = '#7a7a7a';
 
 // ── Resvg helpers ─────────────────────────────────────────────────────────────
 const RESVG_OPTS = () => ({
@@ -138,7 +138,7 @@ for (const { id, tokens } of STYLES) {
     };
   });
   const strip = makeStrip(
-    `comment-cta M02 — secondary CTA line — ${id}  (12f settle, delay 0.15 s)`,
+    `comment-cta M02 v2 — secondary CTA line — ${id}  (12f settle, delay 5f/STAGGER.section ≈ 0.167s)`,
     [{ label: 'secondary', frames }],
   );
   save(`02-secondary-${id}.png`, strip);
@@ -150,7 +150,7 @@ console.log('03 shimmer strips...');
 for (const { id, tokens } of STYLES) {
   const sz = move.size(NORMAL_PARAMS, tokens);
   const frames = Array.from({ length: 8 }, (_, i) => {
-    const t = SHIMMER_START + i * (1.5 / 7);
+    const t = SHIMMER_START + i * (1.2 / 7);  // period 1.2 s (2.0→3.2 s)
     return {
       svg:     move.frame(t, CLIP_D, NORMAL_PARAMS, tokens),
       size:    sz,
@@ -158,7 +158,7 @@ for (const { id, tokens } of STYLES) {
     };
   });
   const strip = makeStrip(
-    `comment-cta M02 — shimmer sweep — ${id}  (period 1.5 s, starts 1.8 s)`,
+    `comment-cta M02 v2 — shimmer sweep — ${id}  (period 1.2 s, starts 2.0 s; userSpaceOnUse gradient)`,
     [{ label: 'shimmer', frames }],
   );
   save(`03-shimmer-${id}.png`, strip);
