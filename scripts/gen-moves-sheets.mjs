@@ -9,16 +9,18 @@ import { move as checklist } from '../src/moves/lib/checklist.js';
 import { move as stepCard } from '../src/moves/lib/step-card.js';
 import { move as countUp } from '../src/moves/lib/count-up.js';
 import { move as workflowCard } from '../src/moves/lib/workflow-card.js';
+import { move as chapterDots } from '../src/moves/lib/chapter-dots.js';
 import { cardStyle } from '../src/media/card-style.js';
+import { styleTokens } from '../src/moves/shared/motion.js';
 import { fontPaths } from '../src/media/fonts.js';
 
-const OUT = 'C:/Users/Gaurav/Documents/AI-PopUp-review/175-weekend-integration/moves-sheet';
+const OUT = 'C:/Users/Gaurav/Documents/AI-PopUp-review/178-EFFECTS-CATALOGUE/moves-v2';
 fs.mkdirSync(OUT, { recursive: true });
 
 const STYLES = [
-  { id: 'blue', style: cardStyle('blue') },
-  { id: 'pink', style: cardStyle('pink') },
-  { id: 'neo',  style: cardStyle('neo') },
+  { id: 'blue', tokens: styleTokens(cardStyle('blue')) },
+  { id: 'pink', tokens: styleTokens(cardStyle('pink')) },
+  { id: 'neo',  tokens: styleTokens(cardStyle('neo')) },
 ];
 const DURATION = 3.0;
 
@@ -57,6 +59,11 @@ const MOVE_SPECS = [
     normal: { steps: ['Idea', 'Script', 'Publish'] },
     stress: { steps: ['Research karo', 'Script likhna', 'Video record', 'Edit aur cut'] },
   },
+  {
+    move: chapterDots,
+    normal: { current: 2, total: 5 },
+    stress: { current: 5, total: 5 },
+  },
 ];
 
 // ── render helpers ────────────────────────────────────────────────────────────
@@ -67,11 +74,11 @@ const RESVG_OPTS = () => ({
 const svgToPng = (svg) => new Resvg(svg, RESVG_OPTS()).render().asPng();
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-function makeSheet(m, params, style, filename) {
+function makeSheet(m, params, tokens, filename) {
   const d = DURATION;
   const times = [0.0, d * 0.5, d * 0.95];
   const labels = [`t=0s`, `t=${(d * 0.5).toFixed(1)}s`, `t=${(d * 0.95).toFixed(2)}s`];
-  const size = m.size(params);
+  const size = m.size(params, tokens);
 
   const GAP = 20;
   const TOP_H = 44;
@@ -82,7 +89,7 @@ function makeSheet(m, params, style, filename) {
   const sheetW = frameW * 3 + GAP * 2 + PAD * 2;
   const sheetH = frameH + TOP_H + BOT_H + PAD * 2;
 
-  const pngs = times.map((t) => svgToPng(m.frame(t, d, params, style)));
+  const pngs = times.map((t) => svgToPng(m.frame(t, d, params, tokens)));
 
   let svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${sheetW}" height="${sheetH}">`;
   svg += `<rect width="${sheetW}" height="${sheetH}" fill="#DDE1EA" rx="14"/>`;
@@ -104,14 +111,59 @@ function makeSheet(m, params, style, filename) {
   console.log(`  ${filename}  ${sheet.length} bytes  (${frameW}×${frameH} per frame)`);
 }
 
+// ── entrance strip (12 frames, 0–0.6 s at 20 fps) ────────────────────────────
+// Two variants per move+style: navy (#1A1F36) and grey (#7a7a7a) backgrounds.
+// Grey allows inspection of neo's black outline and hard-offset shadow.
+function makeEntranceStrip(m, params, tokens, filename, bgColor = '#1A1F36') {
+  const FPS = 20;
+  const FRAMES = 12;
+  const d = 3.0; // total clip duration (entrance is first 0.6 s)
+  const times = Array.from({ length: FRAMES }, (_, i) => i / FPS);
+  const size = m.size(params, tokens);
+
+  const GAP = 6;
+  const TOP_H = 36;
+  const BOT_H = 20;
+  const PAD = 12;
+  const frameW = size.w;
+  const frameH = size.h;
+  const sheetW = frameW * FRAMES + GAP * (FRAMES - 1) + PAD * 2;
+  const sheetH = frameH + TOP_H + BOT_H + PAD * 2;
+  const labelColor = bgColor === '#1A1F36' ? '#DDE1EA' : '#111111';
+  const borderColor = bgColor === '#1A1F36' ? '#3A4060' : '#AAAAAA';
+
+  const pngs = times.map((t) => svgToPng(m.frame(t, d, params, tokens)));
+
+  let svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${sheetW}" height="${sheetH}">`;
+  svg += `<rect width="${sheetW}" height="${sheetH}" fill="${bgColor}" rx="12"/>`;
+  svg += `<text x="${sheetW / 2}" y="${PAD + 22}" font-family="Inter" font-weight="700" font-size="17" fill="${labelColor}" text-anchor="middle">${esc(m.id)} entrance — ${esc(filename.replace(`${m.id}-`, '').replace('-entrance.png', '').replace('-grey', ''))} (12f @ 20fps)</text>`;
+
+  pngs.forEach((png, i) => {
+    const x = PAD + i * (frameW + GAP);
+    const y = TOP_H + PAD;
+    const b64 = png.toString('base64');
+    // Draw background colour behind each frame so the card's transparency is visible.
+    svg += `<rect x="${x}" y="${y}" width="${frameW}" height="${frameH}" fill="${bgColor}"/>`;
+    svg += `<image href="data:image/png;base64,${b64}" x="${x}" y="${y}" width="${frameW}" height="${frameH}"/>`;
+    svg += `<rect x="${x}" y="${y}" width="${frameW}" height="${frameH}" fill="none" stroke="${borderColor}" stroke-width="1" rx="2"/>`;
+    svg += `<text x="${x + frameW / 2}" y="${y + frameH + 14}" font-family="Inter" font-weight="400" font-size="11" fill="${labelColor}" text-anchor="middle">f${i}</text>`;
+  });
+
+  svg += '</svg>';
+  const strip = svgToPng(svg);
+  const outPath = path.join(OUT, filename);
+  fs.writeFileSync(outPath, strip);
+  console.log(`  ${filename}  ${strip.length} bytes  (${sheetW}×${sheetH})`);
+}
+
 console.log('Generating contact sheets (normal + stress, 3 styles)...');
 let total = 0;
 for (const { move: m, normal, stress } of MOVE_SPECS) {
-  for (const { id: styleId, style } of STYLES) {
+  for (const { id: styleId, tokens } of STYLES) {
     for (const [label, params] of [['normal', normal], ['stress', stress]]) {
       const filename = `${m.id}-${styleId}-${label}.png`;
       try {
-        makeSheet(m, params, style, filename);
+        makeSheet(m, params, tokens, filename);
         total += 1;
       } catch (err) {
         console.error(`  ${filename}: FAILED: ${err.message}`);
@@ -120,4 +172,28 @@ for (const { move: m, normal, stress } of MOVE_SPECS) {
     }
   }
 }
-console.log(`Done. ${total} sheets → ${OUT}`);
+console.log(`Done. ${total} standard sheets.`);
+
+console.log('\nGenerating entrance strips (12f @ 20fps, normal params, 3 styles × 2 backgrounds)...');
+let strips = 0;
+for (const { move: m, normal } of MOVE_SPECS) {
+  for (const { id: styleId, tokens } of STYLES) {
+    // Navy strip (original)
+    const filenameNavy = `${m.id}-${styleId}-entrance.png`;
+    try {
+      makeEntranceStrip(m, normal, tokens, filenameNavy, '#1A1F36');
+      strips += 1;
+    } catch (err) {
+      console.error(`  ${filenameNavy}: FAILED: ${err.message}`);
+    }
+    // Grey strip — lets neo outline and shadow be inspected (black on grey is visible)
+    const filenameGrey = `${m.id}-${styleId}-entrance-grey.png`;
+    try {
+      makeEntranceStrip(m, normal, tokens, filenameGrey, '#7a7a7a');
+      strips += 1;
+    } catch (err) {
+      console.error(`  ${filenameGrey}: FAILED: ${err.message}`);
+    }
+  }
+}
+console.log(`Done. ${strips} entrance strips → ${OUT}`);

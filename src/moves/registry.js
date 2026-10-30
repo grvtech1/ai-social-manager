@@ -30,6 +30,23 @@ export const registry = {
     return [..._cache.values()];
   },
 
+  /**
+   * Get the highest-versioned registered module for `id`.
+   * Returns null when no module with that id is registered.
+   * Used as a fallback when a saved timeline references a now-bumped version.
+   * @param {string} id
+   * @returns {{ id: string, version: number } | null}
+   */
+  getLatest(id) {
+    let best = null;
+    for (const mod of _cache.values()) {
+      if (mod.id === id && (!best || mod.version > best.version)) {
+        best = mod;
+      }
+    }
+    return best;
+  },
+
   /** Clear all registrations (test isolation). */
   clear() {
     _cache.clear();

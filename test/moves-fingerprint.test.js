@@ -6,8 +6,57 @@ import assert from 'node:assert/strict';
 import { freshDb } from './helpers.js';
 import { nowIso, newId, sha256, canonicalJson } from '../src/core/util.js';
 import { approvedTimelineKey } from '../src/moves/index.js';
+import { registry } from '../src/moves/registry.js';
 import { renderSettings } from '../src/media/render.js';
 import { defaultSettings } from './helpers.js';
+
+// ── M-a: render reuse key must include resolved module versions ───────────────
+
+// Minimal mock move factory for registry injection.
+function mockMove(id, version) {
+  return { id, version, defaults: {}, paramsSchema: {}, validate: () => ({ ok: true }), size: () => ({ w: 100, h: 50 }), frame: () => '<svg/>', spans: () => [] };
+}
+
+function insertApproved(db, versionId, movesJson) {
+  db.run(
+    `INSERT INTO move_timelines (id, content_id, version_id, status, director, moves_json, checks_json, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    newId('mt'), 'c-ma', versionId, 'approved', 'baseline', movesJson, '{}', nowIso(), nowIso(),
+  );
+}
+
+test('M-a: approvedTimelineKey changes when live module version bumps (same moves_json)', () => {
+  // Simulate a pre-Phase-A.5 approved timeline: no moveVersion in moves_json (old saves
+  // never stamped it). The fingerprint key must use getLatest() — so adding v2 to the
+  // registry changes the resolved version and therefore the fingerprint.
+  const id = 'mv-bump-test2'; // unique id: not registered by any other test
+  registry.register(mockMove(id, 1)); // only v1 in registry at first → getLatest returns v1
+  const db = freshDb();
+  const movesJson = JSON.stringify([{
+    uid: 'u1', move: id, // no moveVersion field (pre-stamp timeline)
+    params: {}, place: { zone: 'top' }, status: 'keep',
+    anchor: { wordIdx: 0 }, start: 0, end: 2.5,
+  }]);
+  insertApproved(db, 'vBump1', movesJson);
+  const fp1 = approvedTimelineKey(db, 'vBump1'); // getLatest(id) → v1 → moduleVersions=[id@1]
+
+  // Register v2: getLatest now returns v2 (same moves_json, different live module).
+  registry.register(mockMove(id, 2));
+  const fp2 = approvedTimelineKey(db, 'vBump1'); // getLatest(id) → v2 → moduleVersions=[id@2]
+
+  assert.notEqual(fp1, fp2,
+    'fingerprint must change after a module version bump so reuseRender fetches the new video');
+});
+
+test('M-a: renders without a move timeline stay byte-identical when module version changes', () => {
+  registry.register(mockMove('mv-no-tl-test', 1));
+  const db = freshDb(); // no row in move_timelines
+  const key1 = approvedTimelineKey(db, 'vNoTl');
+  registry.register(mockMove('mv-no-tl-test', 2));
+  const key2 = approvedTimelineKey(db, 'vNoTl');
+  assert.equal(key1, null, 'no timeline → null (render is byte-identical)');
+  assert.equal(key2, null, 'still null after module bump (byte-identical render unaffected)');
+});
 
 test('approvedTimelineKey returns null when no timeline row exists', () => {
   const db = freshDb();

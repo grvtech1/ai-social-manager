@@ -2,14 +2,16 @@
 // Inspired by Vibha's workflow diagram "FROM IDEA TO PRODUCT VIDEO".
 // Browser + Node safe: no Date / Math.random / fetch / @keyframes / animation: / foreignObject.
 // 2–6 steps; steps appear left-to-right; arrows between them draw in after each step lands.
-import { clamp, lerp, prog, easeOut, easeBack } from '../shared/ease.js';
+import { clamp, lerp, prog, easeOut } from '../shared/ease.js';
+import { pop, settle, DURATIONS, DEPTH } from '../shared/motion.js';
+import { panelPad, panelFilterDef, panelElements } from '../shared/panel.js';
 
 const n2 = (v) => Math.round(v * 100) / 100;
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 const MIN_STEPS = 2;
 const MAX_STEPS = 6;
-const ENTRANCE_DUR = 0.3;
+const ENTRANCE_DUR = DURATIONS.short; // 10f at 30fps (catalogue: short token)
 const STAGGER = 0.4;
 const ARROW_LAG = 0.15;
 const EXIT_DUR = 0.2;
@@ -27,7 +29,7 @@ function boxW(n) {
 
 export const move = {
   id: 'workflow-card',
-  version: 1,
+  version: 2,
   defaults: Object.freeze({ steps: [] }),
   paramsSchema: Object.freeze({
     steps: { type: 'list', label: 'Steps (har line ek step)', default: [] },
@@ -41,8 +43,9 @@ export const move = {
     return { ok: true };
   },
 
-  size(params) {
-    return { w: W, h: H };
+  size(params, tokens = null) {
+    const pad = panelPad(tokens);
+    return { w: W + pad, h: H + pad };
   },
 
   frame(t, d, params, style) {
@@ -58,22 +61,28 @@ export const move = {
     const topY = (H - BOX_H) / 2;
     const textSize = Math.max(22, Math.min(36, Math.floor(bW * 0.34)));
 
-    // Exit
+    // Exit: fade + 6px slide-down (matches card-panel standard across all moves).
     const lastBoxAt = (n - 1) * STAGGER;
     const exitStart = Math.max(d - EXIT_DUR, lastBoxAt + ENTRANCE_DUR + 0.15);
     const exitK = prog(t, exitStart, EXIT_DUR);
     const containerOpacity = n2(1 - exitK);
+    const exitDeltaY = n2(exitK * exitK * 6);
 
-    const shadow = style.shadow;
-    const shadowFilter = shadow
-      ? `<filter id="wf-sh" x="-8%" y="-20%" width="116%" height="150%"><feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="${shadow.color}" flood-opacity="${shadow.opacity}"/></filter>`
-      : '';
-    const filterAttr = shadow ? ' filter="url(#wf-sh)"' : '';
+    // Panel helpers: card background (for all styles) + shadow filter.
+    const pad = panelPad(style);
+    const svgW = W + pad;
+    const svgH = H + pad;
+    const filterDef = panelFilterDef(style, 'wf-sh');
+    const { beforeClip, background } = panelElements(style, { x: 0, y: 0, w: W, h: H, r: 0, seed: 0, filterId: 'wf-sh' });
 
     // clipPath: clips all step boxes to the SVG canvas bounds so nothing overflows.
     const clipDef = `<clipPath id="wf-clip"><rect x="0" y="0" width="${W}" height="${H}" rx="0"/></clipPath>`;
 
-    let out = '';
+    // Card background: transparent for blue/pink (no separate card panel needed — boxes ARE the card)
+    // but for neo we add a seeded paper panel behind the boxes.
+    const cardBg = style?.panelKind === 'outline-offset' ? background : '';
+
+    let out = cardBg;
     steps.forEach((step, i) => {
       const boxAt = i * STAGGER;
       const k = prog(t, boxAt, ENTRANCE_DUR);
@@ -82,8 +91,9 @@ export const move = {
       const boxX = i * (bW + arrowW);
       const cx = boxX + bW / 2;
       const cy = topY + BOX_H / 2;
-      const sc = lerp(0.6, 1, easeBack(k));
-      const opacity = n2(easeOut(k));
+      // Catalogue: Pop per box (card/badge entrances)
+      const sc = lerp(0.6, 1, pop(k));
+      const opacity = n2(settle(k));
 
       // Gradient colour shifts from accent to accent2 across the steps
       const ratio = n === 1 ? 0 : i / (n - 1);
@@ -91,7 +101,7 @@ export const move = {
       const fill = i === 0 ? accent : (i === n - 1 ? accent2 : accent);
 
       out += `<g opacity="${opacity}" transform="translate(${cx},${cy}) scale(${n2(sc)}) translate(${-cx},${-cy})">`
-        + `<rect x="${boxX}" y="${topY}" width="${bW}" height="${BOX_H}" rx="${BOX_R}" fill="${fill}"${filterAttr}/>`
+        + `<rect x="${boxX}" y="${topY}" width="${bW}" height="${BOX_H}" rx="${BOX_R}" fill="${fill}"/>`
         + `<text x="${cx}" y="${cy + textSize * 0.38}" font-family="Inter" font-weight="700" font-size="${textSize}" fill="#ffffff" text-anchor="middle">${esc(step)}</text>`
         + `</g>`;
 
@@ -102,7 +112,8 @@ export const move = {
         if (ak > 0) {
           const ax = boxX + bW;
           const ay = topY + BOX_H / 2;
-          const arrowOpacity = n2(easeOut(ak));
+          // Catalogue: Settle on arrows (clean slide into position)
+          const arrowOpacity = n2(settle(ak));
           // Arrow: a right-pointing chevron
           const aLen = arrowW - 8;
           const aHead = 14;
@@ -114,9 +125,15 @@ export const move = {
       }
     });
 
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">`
-      + `<defs>${clipDef}${shadowFilter}</defs>`
-      + `<g opacity="${containerOpacity}" clip-path="url(#wf-clip)">${out}</g>`
+    // 6px slide-down on exit: add exitDeltaY to the outer-group translate-Y.
+    const cx = W / 2;
+    const cy = H / 2;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${svgW}" height="${svgH}">`
+      + `<defs>${clipDef}${filterDef}</defs>`
+      + `<g opacity="${containerOpacity}" transform="translate(${n2(cx)},${n2(cy + exitDeltaY)}) scale(1) translate(${n2(-cx)},${n2(-cy)})">`
+      + beforeClip
+      + `<g clip-path="url(#wf-clip)">${out}</g>`
+      + `</g>`
       + `</svg>`;
     return svg;
   },

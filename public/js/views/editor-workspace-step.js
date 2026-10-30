@@ -465,6 +465,7 @@ async function effectsStep(el, ctx) {
 
   let timeline = null;
   let localMoves = [];
+  let timelineTokens = null;  // RC2: tokens held separately so localMoves stays clean
   let busy = false;
   let errorMsg = '';
   let moduleCache = {};   // move.id → move module (for param defaults)
@@ -478,6 +479,9 @@ async function effectsStep(el, ctx) {
 
   async function loadTimeline() {
     timeline = await api('GET', ep(''));
+    // RC2: keep styleTokens out of localMoves (injecting them causes dirty=true at load and
+    // would persist them into save payloads). Store separately and pass to preview via getTokens.
+    timelineTokens = timeline.styleTokens ?? null;
     localMoves = JSON.parse(JSON.stringify(timeline.moves ?? []));
     // Pre-load modules for param forms — fire and forget, form shows even without defaults.
     for (const m of localMoves) {
@@ -513,7 +517,7 @@ async function effectsStep(el, ctx) {
     if (video && !previewCleanup) {
       try {
         const { mountPreviewOverlay } = await import('/js/moves/preview.js');
-        previewCleanup = mountPreviewOverlay(video, () => localMoves);
+        previewCleanup = mountPreviewOverlay(video, () => localMoves, () => timelineTokens);
       } catch { /* preview module not yet loaded */ }
     } else if (previewCleanup) {
       // Signal the overlay to refresh its move list within < 100 ms.
@@ -575,6 +579,7 @@ async function effectsStep(el, ctx) {
       try {
         const result = await api('POST', ep('save'), { versionId: ctx.d.version?.id, moves: localMoves });
         timeline = result;
+        timelineTokens = result.styleTokens ?? timelineTokens;
         localMoves = JSON.parse(JSON.stringify(result.moves ?? []));
         toast('Effects saved to draft. Apply karo render ke liye.');
       } catch (err) {

@@ -19,7 +19,7 @@ import { createRouter, ok as httpOk, fail as httpFail, send } from '../src/web/h
 import { registerMoves } from '../src/web/api-moves.js';
 import { renderMoveOverlays, approvedTimelineKey } from '../src/moves/index.js';
 import { renderMoveFrames, MOVES_FPS } from '../src/moves/engine-svg.js';
-import { getMove } from '../src/moves/registry.js';
+import { getMove, registry } from '../src/moves/registry.js';
 import { newId, nowIso } from '../src/core/util.js';
 
 // ── shared fixtures ───────────────────────────────────────────────────────────
@@ -225,14 +225,14 @@ test('M3: renderMoveFrames with d=20s writes ≤ (span_frames + 1) PNGs', async 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mv-hold-'));
   t.after(() => { try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch {} });
 
-  const mod = getMove('step-card', 1);
+  const mod = registry.getLatest('step-card');
   const params = { step: 1, total: 3, label: 'Test' };
   const d = 20; // 20 second duration → would be 600 frames if hold frames are written
   const spans = mod.spans(d, params); // typically [[0, entrance_dur]] = [[0, 0.35]]
   const spanFrames = spans.reduce((sum, [a, b]) => sum + Math.ceil((b - a) * MOVES_FPS), 0);
 
   const hash = `test-hold-${Date.now()}`;
-  const instance = { uid: 'mv-test', move: 'step-card', version: 1, hash, params, spans, start: 0, end: d };
+  const instance = { uid: 'mv-test', move: 'step-card', version: mod.version, hash, params, spans, start: 0, end: d };
 
   const { files } = await renderMoveFrames(instance, tmpDir, {});
   const maxAllowed = spanFrames + 1; // span frames + 1 hold frame

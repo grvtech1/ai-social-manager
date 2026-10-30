@@ -275,3 +275,66 @@ test('M7: suggest returns wordWarning when no render exists (synthetic word timi
     `M7: wordWarning must mention "render"; got: "${r.json.data.wordWarning}"`,
   );
 });
+
+// ── Issue 3: GET /api/content/:id/moves must include styleTokens ──────────────
+
+test('GET /api/content/:id/moves response includes styleTokens with panelKind', async (t) => {
+  const { db, item } = fixture();
+  const server = makeServer(db);
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  t.after(() => new Promise(r => { server.closeAllConnections(); server.close(r); }));
+
+  const id = encodeURIComponent(item.id);
+  const r = await request(server, 'GET', `/api/content/${id}/moves`);
+  assert.equal(r.status, 200, `expected 200, got ${r.status}`);
+  const d = r.json.data;
+  assert.ok(d.styleTokens && typeof d.styleTokens === 'object',
+    `response.data.styleTokens must be an object; got ${JSON.stringify(d.styleTokens)}`);
+  assert.ok(
+    ['soft', 'gradient', 'outline-offset'].includes(d.styleTokens.panelKind),
+    `styleTokens.panelKind must be soft|gradient|outline-offset; got "${d.styleTokens.panelKind}"`,
+  );
+  assert.ok(typeof d.styleTokens.accent === 'string' && d.styleTokens.accent.startsWith('#'),
+    `styleTokens.accent must be a hex colour; got "${d.styleTokens.accent}"`,
+  );
+});
+
+// ── L-a: save stamps current module version, overriding any client-sent value ──
+
+test('L-a: save stamps current module version, overriding wrong client-sent moveVersion', async (t) => {
+  // validMove() uses fixture-chip (version 1). Send moveVersion: 999 (wrong).
+  // The stamp step finds the module and must override moveVersion with mod.version.
+  const { db, item, version } = fixture();
+  const server = makeServer(db);
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  t.after(() => new Promise(r => { server.closeAllConnections(); server.close(r); }));
+
+  const id = encodeURIComponent(item.id);
+  const moves = [validMove({ moveVersion: 999 })];
+  const r = await request(server, 'POST', `/api/content/${id}/moves/save`, { versionId: version.id, moves });
+  assert.equal(r.status, 200, `expected 200, got ${r.status}: ${JSON.stringify(r.json)}`);
+  const saved = r.json.data.moves[0];
+  assert.ok(typeof saved.moveVersion === 'number' && saved.moveVersion !== 999,
+    `stamp must replace client moveVersion 999 with current module version; got moveVersion=${saved.moveVersion}`);
+});
+
+test('L-a: save strips moveVersion for unknown move id (defensive: no stale version persisted)', async (t) => {
+  // An unknown move id triggers 422 from validateMoves. Verify the error is "not registered",
+  // not a moveVersion mismatch — confirms unknown-move handling is clean.
+  const { db, item, version } = fixture();
+  const server = makeServer(db);
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  t.after(() => new Promise(r => { server.closeAllConnections(); server.close(r); }));
+
+  const id = encodeURIComponent(item.id);
+  const moves = [validMove({ move: 'ghost-move-la', moveVersion: 42 })];
+  const r = await request(server, 'POST', `/api/content/${id}/moves/save`, { versionId: version.id, moves });
+  // validateMoves rejects unknown moves with 422; the defensive moveVersion drop prevents stale data
+  // from being persisted even if validation were ever relaxed in the future.
+  assert.equal(r.status, 422, `expected 422 for unknown move id; got ${r.status}`);
+  assert.ok(
+    r.json.error.message.toLowerCase().includes('not registered') ||
+    r.json.error.message.toLowerCase().includes('unknown'),
+    `error must mention "not registered" or "unknown"; got: "${r.json.error.message}"`,
+  );
+});
