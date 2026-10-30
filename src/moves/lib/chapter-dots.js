@@ -8,7 +8,7 @@
 // Quality flaw F14 fix: original dots were 4–5 px (invisible in motion) → now 16 px minimum.
 import { lerp, prog } from '../shared/ease.js';
 import { pop, settle, cardFrameState, DURATIONS } from '../shared/motion.js';
-import { panelPad } from '../shared/panel.js';
+import { panelPad, panelFilterDef, panelElements } from '../shared/panel.js';
 
 const n2 = (v) => Math.round(v * 100) / 100;
 
@@ -151,9 +151,20 @@ export const move = {
       }
     }
 
+    // Panel helpers: card background (neo outline+shadow, blue/pink white+feDropShadow).
+    const filterId = 'cd-sh';
+    const filterDef = panelFilterDef(tokens, filterId);
+    const cardR = PILL_H / 2; // 8 px — pill corner radius matches the active dot
+    const { beforeClip, background } = panelElements(tokens, {
+      x: 0, y: 0, w: canvasW, h: CANVAS_H, r: cardR, seed: 0, filterId,
+    });
+    const clipDef = `<clipPath id="cd-clip"><rect x="0" y="0" width="${canvasW}" height="${CANVAS_H}" rx="${cardR}"/></clipPath>`;
+
     return `<svg xmlns="http://www.w3.org/2000/svg" width="${svgW}" height="${svgH}">`
+      + `<defs>${clipDef}${filterDef}</defs>`
       + `<g opacity="${opacity}" transform="translate(${n2(cx)},${n2(cy + exitDeltaY)}) scale(${n2(scale)}) translate(${n2(-cx)},${n2(-cy)})">`
-      + content
+      + beforeClip
+      + `<g clip-path="url(#cd-clip)">${background}${content}</g>`
       + `</g>`
       + `</svg>`;
   },

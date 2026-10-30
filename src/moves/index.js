@@ -200,7 +200,7 @@ export async function renderMoveOverlays(db, versionId, dir, shape, spoken, styl
       const params = { ...mod.defaults, ...item.params };
       const valid = mod.validate(params);
       if (!valid.ok) { dropped.push(`${item.uid}: ${valid.reason}`); continue; }
-      const size = mod.size(params);
+      const size = mod.size(params, style);
       // Per-cue face rect: uses silhouette samples for this move's time window when available.
       const itemFaceRect = faceRectForMove(shape, item.start, item.end);
       const box = pickZone({ moveSize: size, faceRect: itemFaceRect, preferredZone: item.place?.zone });
