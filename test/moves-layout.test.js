@@ -160,11 +160,15 @@ test('count-up: crore unit value fits', () => {
 });
 
 test('count-up: count finishes by 1.1 s in a 3 s clip', () => {
-  // At t=1.1 the displayed value must equal the final value (no more counting).
+  // v2: count completes by t=1.1 s. SVG is NOT byte-identical at 1.1 vs 2.8 because the
+  // 1-frame bounce + 6-frame accent-flash window overlaps t≈1.0–1.23 s.
+  // We verify the displayed label has reached the target (value is final).
   const params = { to: 40000 };
-  const atHold = countUp.frame(1.1, 3.0, params, STYLE);
-  const atEnd = countUp.frame(2.8, 3.0, params, STYLE);
-  assert.equal(atHold, atEnd, 'count must be complete by t=1.1 s (held thereafter)');
+  const extractLabel = (svg) => { const m = svg.match(/<text\b[^>]*>([^<]+)<\/text>/); return m ? m[1] : null; };
+  const labelAt1_1 = extractLabel(countUp.frame(1.1, 3.0, params, STYLE));
+  const labelAt2_8 = extractLabel(countUp.frame(2.8, 3.0, params, STYLE));
+  assert.equal(labelAt1_1, '40,000', `count must reach target by t=1.1 s; got "${labelAt1_1}"`);
+  assert.equal(labelAt2_8, '40,000', `count must hold at target at t=2.8 s; got "${labelAt2_8}"`);
 });
 
 test('count-up: SVG does not draw shapes outside [0,0,W,H]', () => {

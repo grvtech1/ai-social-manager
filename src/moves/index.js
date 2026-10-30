@@ -40,6 +40,13 @@ for (const mod of [progressChip, checklist, stepCard, countUp, workflowCard]) {
   }
 }
 
+// Backward-compat alias for count-up: director suggestions written before v2 carry no
+// moveVersion, so getMove('count-up', item.moveVersion ?? 1) resolves to v1.
+// Register v2 under version 1 as well so those saved timelines still render correctly.
+if (!registry.list().some((m) => m.id === countUp.id && m.version === 1)) {
+  registry.register({ ...countUp, version: 1 });
+}
+
 const MAX_OVERLAYS = 30;
 
 /**

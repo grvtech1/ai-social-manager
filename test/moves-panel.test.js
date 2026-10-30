@@ -472,12 +472,14 @@ test('count-up — at t=0 card is near-transparent (opacity ~0)', () => {
     `opacity at t=0 must be near 0; got ${opacity}`);
 });
 
-test('count-up — at t=0 card scale starts at 0.9 (not 0.5)', () => {
+// M05 v2: entrance scale starts at 0.5 (spec change from v1's 0.9).
+// Acceptance test 'M05 spec — entrance: outer scale at t=0 is 0.5 ± 0.1' is the canonical check.
+test('count-up — at t=0 card scale starts at 0.5 (v2 spec)', () => {
   const f = countUp.frame(0, 2.0, { from: 0, to: 100 }, blueTokens);
   const sc = extractScale(f);
   assert.ok(sc !== null, 'outer <g> must have a scale transform');
-  assert.ok(sc >= 0.85 && sc <= 0.92,
-    `scale at t=0 must be ~0.9 (between 0.85 and 0.92); got ${sc}`);
+  assert.ok(sc >= 0.4 && sc <= 0.6,
+    `scale at t=0 must be ≈0.5 (between 0.4 and 0.6); got ${sc}`);
 });
 
 test('count-up — fully opaque by t = DURATIONS.short + 2 frames', () => {

@@ -1,4 +1,7 @@
-// Move: count-up — a number counting to its final value with Indian grouping and an optional unit.
+// Move: count-up v2 — animated metric/number with Indian grouping and optional unit.
+// v2 upgrades: entrance scale starts at 0.5 (spec), accent stripe animates 0→full in 6f
+// (entrance) and full→0 in EXIT_DUR (exit), count starts at frame 8 not frame 10,
+// 1-frame 108% peak-bounce + 3-frame settle at landing, 6-frame accent-flash on number.
 // Browser + Node safe: no Date / Math.random / fetch / @keyframes / animation: / foreignObject.
 // Fonts: Inter (all weights), serif-400i (Instrument Serif Italic) — bundled in src/media/fonts.js.
 import { clamp, lerp, prog, easeOut } from '../shared/ease.js';
@@ -83,17 +86,34 @@ export function formatIndian(n, unit) {
 const n2 = (v) => Math.round(v * 100) / 100;
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-// ── defaults ─────────────────────────────────────────────────────────────────
-const DEFAULTS = Object.freeze({ from: 0, to: 0, unit: null });
+// ── Timing constants (M05 v2 spec) ───────────────────────────────────────────
+// Entrance: short duration token (10f at 30fps).
+const ENTRANCE_DUR = DURATIONS.short;   // 10/30 s = 0.333s
+// Accent stripe fills in over 6f simultaneously with entrance.
+const STRIPE_DUR   = 6 / 30;           // 0.200s
+// Count starts at frame 8 (earlier than entrance end).
+const COUNT_START_S = 8 / 30;          // 0.267s
+// Exit: last 0.2 s of clip duration (card fade + stripe shrink).
+const EXIT_DUR     = 0.2;
+// Peak bounce: 1 frame at 108%, settles over 4 frames total.
+const BOUNCE_DUR   = 4 / 30;           // 0.133s
+const BOUNCE_SCALE = 0.08;             // +8% overshoot
+// Accent flash: number fill becomes accent for 6 frames at landing.
+const FLASH_DUR    = 6 / 30;           // 0.200s
 
-// Entrance: short duration token (10f at 30fps); exit: last 0.2 s of duration.
-const ENTRANCE_DUR = DURATIONS.short;
-const EXIT_DUR = 0.2;
 // Width and height of the overlay card (1080×1920 canvas pixels).
 const W = 420;
 const H = 220;
 // Maximum text width with 16 px padding each side.
 const MAX_TEXT_W = W - 32;
+
+// ── defaults ─────────────────────────────────────────────────────────────────
+const DEFAULTS = Object.freeze({ from: 0, to: 0, unit: null });
+
+/** Returns the time when counting finishes (value reaches `to`). */
+function countEndTime(d) {
+  return COUNT_START_S + (d - COUNT_START_S - EXIT_DUR) * 0.3;
+}
 
 /** Compute the final displayed label string (widest it can ever get). */
 function finalLabelStr(params) {
@@ -118,9 +138,17 @@ function fittedSize(label, defaultSize) {
 /** Compute the displayed value string at local time t. */
 function displayValue(t, d, params) {
   const { from = 0, to, unit } = params;
-  // Count ends well before the exit: finishes at ~30 % of the clip's hold time.
-  const countEnd = ENTRANCE_DUR + (d - ENTRANCE_DUR - EXIT_DUR) * 0.3;
-  const k = easeOut(clamp((t - ENTRANCE_DUR) / Math.max(countEnd - ENTRANCE_DUR, 0.01)));
+  // Before COUNT_START_S (frame 8), show the "from" value.
+  if (t < COUNT_START_S) {
+    if (unit === 'hazaar') return formatIndian(from / 1_000, 'hazaar');
+    if (unit === 'lakh') return formatIndian(from / 100_000, 'lakh');
+    if (unit === 'crore') return formatIndian(from / 10_000_000, 'crore');
+    if (unit === '%') return formatIndian(from, '%');
+    if (unit === '₹') return formatIndian(from, '₹');
+    return formatIndian(from);
+  }
+  const countEnd = countEndTime(d);
+  const k = easeOut(clamp((t - COUNT_START_S) / Math.max(countEnd - COUNT_START_S, 0.01)));
   const raw = lerp(from, to, k);
 
   if (unit === 'hazaar') return formatIndian(raw / 1_000, 'hazaar');
@@ -133,7 +161,7 @@ function displayValue(t, d, params) {
 
 export const move = {
   id: 'count-up',
-  version: 1,
+  version: 2,
   defaults: DEFAULTS,
   paramsSchema: Object.freeze({
     from: { type: 'number', label: 'Start value', default: 0 },
@@ -161,27 +189,58 @@ export const move = {
 
   /**
    * Pure SVG frame at local time t (0..d).
-   * Entrance: scale from 0.5 with easeBack over ENTRANCE_DUR.
-   * Count: number ticks up during the hold, finishes at ~30 % through the clip.
-   * Exit: fade out over EXIT_DUR at the end.
+   *
+   * Entrance: outer group scale starts at 0.5, pops to 1.0 via Pop easing over ENTRANCE_DUR.
+   * Stripe:   accent stripe width 0→full in STRIPE_DUR (6f), holds, then full→0 during EXIT_DUR.
+   * Count:    number ticks up from COUNT_START_S (frame 8), finishes at ~30% of hold.
+   * Bounce:   at count completion, number element scales +8% for 1f then settles over 3f.
+   * Flash:    at count completion, number fill switches to accent for FLASH_DUR (6f).
+   * Exit:     outer group fades + 6px slide-down over EXIT_DUR at end.
    */
   frame(t, d, params, style) {
     const { unit = null } = params ?? {};
     const resolved = { ...DEFAULTS, ...params };
 
-    // Entrance: scale 0.9 → pop overshoot → 1.0 + opacity 0→1 over DURATIONS.short.
+    // ── Outer group entrance (scale 0.5 → pop → 1.0, opacity 0→1) ─────────────
     const entK = prog(t, 0, ENTRANCE_DUR);
-    const sc = lerp(0.9, 1, pop(entK));   // starts at 0.9 (not 0.5)
-    const opacity = clamp(entK * 3);      // fade in over first third of entrance
+    const sc = lerp(0.5, 1, pop(entK));         // spec: starts at 0.5, overshoots via pop
+    const opacity = clamp(entK * 3);             // fast fade-in over first third
 
-    // Exit: fade + 6px slide-down over EXIT_DUR.
+    // ── Outer group exit (fade + 6px slide-down) ──────────────────────────────
     const exitStart = Math.max(d - EXIT_DUR, ENTRANCE_DUR);
     const exitK = prog(t, exitStart, EXIT_DUR);
     const finalOpacity = n2(opacity * (1 - exitK));
-    // 6px slide-down (ease-in: accelerates out)
-    const exitDeltaY = n2(exitK * exitK * 6);
+    const exitDeltaY = n2(exitK * exitK * 6);    // ease-in 6px slide-down
 
+    // ── Accent stripe width animation ────────────────────────────────────────
+    // Blue/pink: full width = W; neo: inset by outlineWidth each side.
+    const ow = style?.outlineWidth ?? 0;
+    const isNeo = style?.panelKind === 'outline-offset';
+    const fullStripeW = isNeo ? W - 2 * ow : W;
+
+    let stripeW;
+    if (t < STRIPE_DUR) {
+      // Entrance: 0 → fullStripeW over 6f
+      stripeW = lerp(0, fullStripeW, prog(t, 0, STRIPE_DUR));
+    } else if (t >= exitStart) {
+      // Exit: fullStripeW → 0 over EXIT_DUR
+      stripeW = lerp(fullStripeW, 0, prog(t, exitStart, EXIT_DUR));
+    } else {
+      stripeW = fullStripeW;
+    }
+
+    // ── Count-up display value ────────────────────────────────────────────────
     const label = displayValue(t, d, resolved);
+
+    // ── Peak bounce + accent flash at count completion ────────────────────────
+    const countEndT = countEndTime(d);
+    const dt = t - countEndT;
+    const inBounce = dt >= 0 && dt < BOUNCE_DUR;
+    const inFlash  = dt >= 0 && dt < FLASH_DUR;
+
+    // Bounce scale applied to the number wrapper (outside the outer group scale).
+    const bounceFrac = inBounce ? BOUNCE_SCALE * (1 - easeOut(dt / BOUNCE_DUR)) : 0;
+    const numBounce = n2(1.0 + bounceFrac);
 
     // Auto-fit: find the largest font size where the final label fits in the card.
     const finLabel = finalLabelStr(resolved);
@@ -189,9 +248,11 @@ export const move = {
     const numSize = fittedSize(finLabel, defaultNumSize);
 
     const r = 36;
-    const ink = style.ink ?? '#0E1330';
-    const accent = style.accent ?? '#3A5BFF';
-    const isNeo = style?.panelKind === 'outline-offset';
+    const ink    = style?.ink    ?? '#0E1330';
+    const accent = style?.accent ?? '#3A5BFF';
+
+    // Number fill: accent during flash window, ink otherwise.
+    const numColor = inFlash ? accent : ink;
 
     // Panel helpers: derive SVG elements from the token set.
     const pad = panelPad(style);
@@ -207,20 +268,27 @@ export const move = {
     // clipPath ensures the accent stripe and all content stay within the card's rounded corners.
     const clipDef = `<clipPath id="cu-clip"><rect x="0" y="0" width="${W}" height="${H}" rx="${r}"/></clipPath>`;
 
-    // Accent stripe: for neo, inset by outlineWidth (8px) so the black outline runs unbroken
-    // around the full perimeter. For blue/pink, the stripe sits flush at y=0.
-    const ow = style?.outlineWidth ?? 0;
-    const stripe = isNeo
-      ? `<rect x="${ow}" y="${ow}" width="${W - 2 * ow}" height="8" rx="4" fill="${accent}"/>`
-      : `<rect x="0" y="0" width="${W}" height="8" rx="4" fill="${accent}"/>`;
+    // Accent stripe: for neo, inset by outlineWidth (8px) so the black outline runs unbroken.
+    // Width is animated: 0 → full during entrance, full → 0 during exit.
+    const stripeX = isNeo ? ow : 0;
+    const stripeY = isNeo ? ow : 0;
+    const stripe = `<rect x="${n2(stripeX)}" y="${n2(stripeY)}" width="${n2(stripeW)}" height="8" rx="4" fill="${accent}"/>`;
+
+    // Accent border ring (non-neo only — neo uses the 8px black outline from panelElements).
     const border = isNeo ? '' : `<rect x="0" y="0" width="${W}" height="${H}" rx="${r}" fill="none" stroke="${accent}" stroke-width="3"/>`;
 
     // Number text, vertically centred.
     const numY = cy + numSize * 0.36;
-    const numEl = `<text x="${cx}" y="${numY}" font-family="Inter" font-weight="800" font-size="${numSize}" fill="${ink}" text-anchor="middle">${esc(label)}</text>`;
+    const numX = cx;
 
-    // Structure: outer group (opacity + scale transform) contains beforeClip (neo offset shadow
-    // rect, drawn outside the clip) then inner clip group (panel + stripe + content).
+    // Number element: wrap in a bounce-scale group when active.
+    const textEl = `<text x="${n2(numX)}" y="${n2(numY)}" font-family="Inter" font-weight="800" font-size="${numSize}" fill="${numColor}" text-anchor="middle">${esc(label)}</text>`;
+    const numEl = inBounce
+      ? `<g transform="translate(${n2(numX)},${n2(numY)}) scale(${numBounce}) translate(${n2(-numX)},${n2(-numY)})">${textEl}</g>`
+      : textEl;
+
+    // Structure: outer group (opacity + scale transform) → beforeClip (neo shadow rect) →
+    // inner clip group (panel background + stripe + border + number).
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${svgW}" height="${svgH}">`
       + `<defs>${clipDef}${filterDef}</defs>`
       + `<g opacity="${finalOpacity}" transform="translate(${n2(cx)},${n2(cy + exitDeltaY)}) scale(${n2(sc)}) translate(${n2(-cx)},${n2(-cy)})">`
@@ -236,9 +304,18 @@ export const move = {
     return svg;
   },
 
-  /** Local-time spans where the frame changes (entrance + count animation). */
+  /**
+   * Local-time spans where the frame changes.
+   * Covers: entrance + stripe fill, count-up window, bounce + flash, exit stripe + card.
+   */
   spans(d, _params) {
-    const countEnd = ENTRANCE_DUR + (d - ENTRANCE_DUR - EXIT_DUR) * 0.3;
-    return [[0, countEnd]];
+    const countEndT = countEndTime(d);
+    const exitStart = Math.max(d - EXIT_DUR, COUNT_START_S);
+    return [
+      [0, ENTRANCE_DUR],                          // card entrance (opacity, scale)
+      [0, STRIPE_DUR],                            // accent stripe fill-in (overlaps entrance)
+      [COUNT_START_S, countEndT + FLASH_DUR],     // count + bounce window + flash window
+      [exitStart, d],                             // exit: card fade + stripe shrink
+    ];
   },
 };
