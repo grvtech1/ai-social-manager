@@ -11,6 +11,32 @@ import { bounceForRender, MAX_BOUNCE_S } from './bounce.js';
 import { styleOfSettings } from './card-style.js';
 
 const FPS = 30;
+
+/**
+ * Build the ffmpeg filter-complex source string for a sequence overlay input.
+ *
+ * M3 / golden: sequences WITHOUT a `frames` field (beats, pop-ups, motion cards) produce
+ * exactly the same string as the original formula — no tpad regression.
+ * Sequences WITH `frames` (move sequences) add tpad=stop_mode=clone so the shorter PNG set
+ * (span_frames + 1 hold) extends to the overlay's end time without writing hold-copy PNGs.
+ *
+ * Exported so the golden regression test can verify byte-identical output for existing overlays.
+ *
+ * @param {{ sequence: { frames?: number }, start: number, end: number }} o  overlay spec
+ * @param {number} inputIdx  ffmpeg input stream index for this overlay
+ * @param {number} fps       frames per second (normally 30)
+ * @returns {string}
+ */
+export function sequenceFilterStr(o, inputIdx, fps) {
+  const writtenDur = o.sequence.frames != null
+    ? o.sequence.frames / fps
+    : (o.end - o.start);
+  const holdSec = Math.max(0, (o.end - o.start) - writtenDur);
+  const tpadFilter = holdSec > 0.001
+    ? `tpad=stop_mode=clone:stop_duration=${holdSec.toFixed(3)},`
+    : '';
+  return `[${inputIdx}:v]format=rgba,${tpadFilter}setpts=N/${fps}/TB+${o.start.toFixed(3)}/TB`;
+}
 // Every intermediate encode (presenter, compose, scenes, studio) is encoded again later: crf 12, not 16 (Phase 3.3a,
 // VMAF against review 104's lossless base: with the medium crf 18 final it scores 85.4 vs 84.8; files a little larger,
 // deleted after the render; AI-PopUp-work/rechecks/encode-chain/).
@@ -408,7 +434,7 @@ export async function composeFace({ dir, presenterFile, overlays, total, matteFi
         ? `[${first + i}:v]${o.slow && o.slow !== 1 ? `setpts=${o.slow}*PTS,` : ''}${fitOverFill(1080, 1920, i)},setsar=1,fps=${FPS},scale=out_range=tv,format=yuva420p,trim=duration=${(o.end - o.start).toFixed(3)},setpts=PTS-STARTPTS+${o.start.toFixed(3)}/TB`
         : `[${first + i}:v]${o.slow && o.slow !== 1 ? `setpts=${o.slow}*PTS,` : ''}scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=${FPS},scale=out_range=tv,format=yuva420p,trim=duration=${(o.end - o.start).toFixed(3)},setpts=PTS-STARTPTS+${o.start.toFixed(3)}/TB`
       : o.sequence
-        ? `[${first + i}:v]format=rgba,setpts=N/${FPS}/TB+${o.start.toFixed(3)}/TB`
+        ? sequenceFilterStr(o, first + i, FPS)
         : `[${first + i}:v]format=rgba,loop=loop=${n - 1}:size=1:start=0,setpts=N/${FPS}/TB+${o.start.toFixed(3)}/TB`;
     parts.push(`${source}${fade}[o${i}]`);
     const y = o.slide ? `'${Math.round(o.y)}+1920*(1-${slideOf(o.start, o.end, ends[i])})'` : Math.round(o.y);

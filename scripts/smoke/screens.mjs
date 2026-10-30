@@ -107,7 +107,7 @@ try {
     ['home', '#/home'], ['overview', '#/overview'], ['studio', '#/studio'], ...(contentId ? [['studio-item', `#/studio/${contentId}`], ['studio-aiedit', `#/studio/${contentId}`, 'aiedit']] : []),
     ...(reviewId ? [['studio-review', `#/studio/${reviewId}`, 'qc']] : []),
     // the full-screen editor (28 Oct): every step, opened the way the video page's step chips open it (?step=)
-    ...(contentId ? ['cut', 'captions', 'hook', 'sounds', 'cover', 'export'].map((s) => [s === 'cut' ? 'editor' : `editor-${s}`, `#/editor/${contentId}?step=${s}`]) : []),
+    ...(contentId ? ['cut', 'captions', 'hook', 'sounds', 'cover', 'export', 'effects'].map((s) => [s === 'cut' ? 'editor' : `editor-${s}`, `#/editor/${contentId}?step=${s}`]) : []),
     ['posts', '#/posts'], ...(postId ? [['post-item', `#/posts/${postId}`]] : []), ['calendar', '#/calendar'], ['research', '#/research'], ['publishing', '#/publishing'], ['analytics', '#/analytics'],
     ['community', '#/community'], ['learning', '#/learning'], ['operations', '#/operations'], ['setup', '#/setup'], ['setup-production', '#/setup', 'production'],
     ['more-menu', '#/home', 'click:[data-view="more"]'],

@@ -20,7 +20,7 @@ const PAGE='<!doctype html><html><head><meta name="csrf-token" content="fixture"
 // mounts the workspace on the fixture detail; window.remount() destroys and mounts it again (step memory check)
 const FIXTURE="import {api,state} from '/js/lib.js';import {mountWorkspace} from '/js/views/editor-workspace.js';let ws=null;async function draw(){const f=await api('GET','/api/fixture');state.settings=f.settings;ws?.destroy();ws=await mountWorkspace(document.getElementById('view'),{id:f.detail.item.id,load:async()=>({d:(await api('GET','/api/fixture')).detail,jobs:[]})});window.editorReady=true;}window.remount=async()=>{window.editorReady=false;await draw();};draw().catch(e=>{window.editorError=e.message;});";
 
-test('full-screen editor: six steps, draft-only changes, step memory, Apply guard, phone layout',{skip:!locateBrowser(),timeout:120000},async(t)=>{
+test('full-screen editor: seven steps, draft-only changes, step memory, Apply guard, phone layout',{skip:!locateBrowser(),timeout:120000},async(t)=>{
   const db=freshDb('editor-workspace'),settings=settingsFor(db,{production:{voice:{provider:'sapi'}}});
   const item=createContentItem(db,{title:'Workspace fixture',series:'ai-in-30',pillar:'tutorial'});
   const source=packageFromIdea(getIdea('token-basics'),settings);
@@ -57,12 +57,12 @@ test('full-screen editor: six steps, draft-only changes, step memory, Apply guar
   await cdp.send('Page.navigate',{url:`http://127.0.0.1:${server.address().port}/`},sessionId);
   await wait('window.editorReady');
 
-  // 1. six steps; Cut is the Edit room with its own player, so the workspace preview column is hidden
-  assert.equal(await evalJs('document.querySelectorAll(".ew-steps [data-step]").length'),6);
+  // 1. seven steps (cut, captions, hook, sounds, cover, export, effects); Cut is the Edit room
+  assert.equal(await evalJs('document.querySelectorAll(".ew-steps [data-step]").length'),7);
   assert.equal(await evalJs('document.querySelector(".ew-steps .active").dataset.step'),'cut');
   await wait('document.querySelectorAll("[data-scene]").length===5');
   assert.equal(await evalJs('getComputedStyle(document.querySelector(".ew-preview")).display'),'none');
-  assert.match(await evalJs('document.querySelector(".ew-count").textContent'),/Step 1 of 6/);
+  assert.match(await evalJs('document.querySelector(".ew-count").textContent'),/Step 1 of 7/);
 
   // 2. Captions: a change goes to the draft only — no render job, no new version, Apply becomes possible
   await evalJs('document.querySelector("[data-ew-next]").click()');
@@ -100,6 +100,10 @@ test('full-screen editor: six steps, draft-only changes, step memory, Apply guar
   await wait('document.querySelector(".ew-panel").textContent.includes("Render the video first")');
   await evalJs('document.querySelector("#ew-tab-export").click()');
   await wait('document.querySelector(".ew-panel").textContent.includes("Approve the video")');
+  // Export is now step 6 of 7 — "Next" leads to Effects (step 7), so it is NOT hidden here.
+  // "Next" is hidden only on the last step (Effects).
+  await evalJs('document.querySelector("#ew-tab-effects").click()');
+  await wait('document.querySelector(".ew-steps .active").dataset.step==="effects"');
   assert.equal(await evalJs('document.querySelector("[data-ew-next]").hidden'),true);
 
   // 6. a scheduled video: banner, and the first Apply click only asks — no new version

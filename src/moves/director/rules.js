@@ -1,0 +1,476 @@
+// Baseline director (no AI): analyses script scenes + transcript words and proposes move instances.
+// Input:  scenes [{text, words:[{text,start,end,idx}]}]
+//         transcript [{text,start,end,idx}] — full flat list
+// Output: [{move, anchor:{wordIdx, phrase}, params, duration}]
+//
+// Rules applied (in order):
+//   1. Number detection → count-up
+//   2. Step / ordinal detection → step-card + progress-chip (only when not part of checklist)
+//   3. Spoken list detection → checklist (3+ consecutive ordinals)
+//   4. Chain connectors (phir / then / uske baad) → workflow-card
+//   5. Drop: every count-up's params.to must equal a spoken number (±0) or is dropped with a note.
+//   6. Overlap: at most 2 overlays at any given time.
+//   7. Spacing: starts at least 0.35 s apart.
+//   8. Anchor: never before the spoken word.
+//
+// Pure module: no Date / Math.random / fetch / @keyframes / animation: / foreignObject.
+
+import { parseHinglish } from '../lib/count-up.js';
+import { normaliseWord as sharedNormalise } from '../normalise.js';
+
+// ── Hinglish ordinals → step number ───────────────────────────────────────────
+const ORDINAL_WORD = {
+  pehla: 1, pehle: 1, pehli: 1, first: 1,
+  doosra: 2, doosri: 2, dusra: 2, dusri: 2, second: 2,
+  teesra: 3, teesri: 3, third: 3,
+  chautha: 4, chauthaa: 4, fourth: 4,
+  paanchva: 5, paanchwa: 5, fifth: 5,
+  chhatha: 6, sixth: 6,
+};
+
+// ── chain connectors ───────────────────────────────────────────────────────────
+const CHAIN_WORDS = new Set(['phir', 'then', 'baad', 'and']);
+
+// ── constants ─────────────────────────────────────────────────────────────────
+const MIN_SPACING = 0.35;
+const MAX_OVERLAP = 2;
+const DEFAULT_DURATION = 2.5;
+
+// ── utilities ─────────────────────────────────────────────────────────────────
+
+/**
+ * Lowercase, strip sentence punctuation but preserve decimal points and commas
+ * that are part of numbers (detected as digit-punctuation-digit sequences).
+ * M4: uses sharedNormalise as the base so danda/double-danda are always stripped.
+ */
+const clean = (s) => {
+  // Start with the shared normaliser (handles danda, ellipsis, case, leading/trailing punct)
+  const base = sharedNormalise(s);
+  return base
+    .replace(/[,.](?![0-9])/g, '')   // strip commas/dots NOT followed by a digit
+    .replace(/(?<![0-9])[,.]/g, ''); // strip commas/dots NOT preceded by a digit
+};
+
+/** Index words by their `idx` field for O(1) lookup. */
+function indexWords(transcript) {
+  const map = new Map();
+  for (const w of transcript) map.set(w.idx, w);
+  return map;
+}
+
+/**
+ * Scan consecutive words for a Hinglish number (1 or 2 words).
+ * Returns { value, wordIdx, phrase, spanWords } or null.
+ */
+function findNumber(words, startI) {
+  const w0 = words[startI];
+  if (!w0) return null;
+  const t0 = clean(w0.text);
+
+  // 2-word: "40 hazaar", "1.2 lakh", "dedh lakh", "dhai crore"
+  const w1 = words[startI + 1];
+  if (w1) {
+    const twoWord = `${t0} ${clean(w1.text)}`;
+    const v2 = parseHinglish(twoWord);
+    if (v2 !== null && isFinite(v2) && v2 > 0) {
+      return { value: v2, wordIdx: w0.idx, phrase: twoWord, spanWords: 2 };
+    }
+  }
+
+  // 1-word: plain digits, comma-separated, Devanagari
+  const v1 = parseHinglish(t0);
+  if (v1 !== null && isFinite(v1) && v1 > 0) {
+    return { value: v1, wordIdx: w0.idx, phrase: t0, spanWords: 1 };
+  }
+
+  return null;
+}
+
+/** Check if a word is a "step N" pattern (literal "step" keyword only). Returns {step} or null. */
+function findLiteralStep(words, startI) {
+  const w = words[startI];
+  if (!w) return null;
+  const t = clean(w.text);
+
+  if (t === 'step') {
+    const nw = words[startI + 1];
+    if (nw) {
+      const n = parseInt(clean(nw.text), 10);
+      if (Number.isInteger(n) && n >= 1 && n <= 20) {
+        return { step: n, wordIdx: w.idx, phrase: `step ${n}`, usedWords: 2 };
+      }
+    }
+  }
+  return null;
+}
+
+/** Check if a word is an ordinal. Returns {step, wordIdx, phrase, usedWords} or null. */
+function findOrdinal(words, startI) {
+  const w = words[startI];
+  if (!w) return null;
+  const t = clean(w.text);
+  const ord = ORDINAL_WORD[t];
+  if (ord === undefined) return null;
+
+  const nw = words[startI + 1];
+  if (nw && clean(nw.text) === 'step') {
+    return { step: ord, wordIdx: w.idx, phrase: `${t} step`, usedWords: 2 };
+  }
+  return { step: ord, wordIdx: w.idx, phrase: t, usedWords: 1 };
+}
+
+// ── main proposal builder ─────────────────────────────────────────────────────
+
+/**
+ * Propose move instances from scenes + transcript.
+ * @param {Array<{text:string,words:Array<{text,start,end,idx}>}>} scenes
+ * @param {Array<{text,start,end,idx}>} transcript
+ * @returns {Array<{move,anchor,params,duration}>}
+ */
+export function proposeInstances(scenes, transcript) {
+  const wordMap = indexWords(transcript);
+  const proposals = [];
+
+  // ── pass 1: detect ordinal groups for checklist (before step detection) ──────
+  const ordinalGroups = collectOrdinalGroups(scenes);
+  // Record which word indices are part of a 3+ ordinal sequence (checklist candidate)
+  // so we can skip step-card generation for those ordinals.
+  const checklistOrdinalIdxs = new Set();
+  for (const group of ordinalGroups) {
+    if (group.items.length >= 3) {
+      for (const idx of group.ordinalIdxs) checklistOrdinalIdxs.add(idx);
+    }
+  }
+
+  // ── pass 2: numbers and steps (scene-by-scene for context) ─────────────────
+  for (const scene of scenes) {
+    const sw = scene.words ?? [];
+
+    for (let i = 0; i < sw.length; i += 1) {
+      // Number detection
+      const numHit = findNumber(sw, i);
+      if (numHit) {
+        proposals.push({
+          move: 'count-up',
+          anchor: { wordIdx: numHit.wordIdx, phrase: numHit.phrase },
+          params: { to: numHit.value },
+          duration: DEFAULT_DURATION,
+          _spokenValue: numHit.value,
+        });
+        i += numHit.spanWords - 1;
+        continue;
+      }
+
+      // Literal step detection: "step 2", "step 1" etc.
+      const stepHit = findLiteralStep(sw, i);
+      if (stepHit) {
+        proposals.push({
+          move: 'step-card',
+          anchor: { wordIdx: stepHit.wordIdx, phrase: stepHit.phrase },
+          params: { step: stepHit.step, total: null, label: '' },
+          duration: DEFAULT_DURATION,
+        });
+        proposals.push({
+          move: 'progress-chip',
+          anchor: { wordIdx: stepHit.wordIdx, phrase: stepHit.phrase },
+          params: { current: stepHit.step, total: stepHit.step, label: 'Step' },
+          duration: DEFAULT_DURATION,
+        });
+        i += stepHit.usedWords - 1;
+        continue;
+      }
+
+      // Ordinal detection: "pehla", "doosra" etc. — only when not part of a checklist
+      const ordHit = findOrdinal(sw, i);
+      if (ordHit && !checklistOrdinalIdxs.has(ordHit.wordIdx)) {
+        proposals.push({
+          move: 'step-card',
+          anchor: { wordIdx: ordHit.wordIdx, phrase: ordHit.phrase },
+          params: { step: ordHit.step, total: null, label: '' },
+          duration: DEFAULT_DURATION,
+        });
+        proposals.push({
+          move: 'progress-chip',
+          anchor: { wordIdx: ordHit.wordIdx, phrase: ordHit.phrase },
+          params: { current: ordHit.step, total: ordHit.step, label: 'Step' },
+          duration: DEFAULT_DURATION,
+        });
+        i += ordHit.usedWords - 1;
+      }
+    }
+  }
+
+  // ── pass 3: checklist proposals ───────────────────────────────────────────
+  for (const group of ordinalGroups) {
+    if (group.items.length >= 2) {
+      proposals.push({
+        move: 'checklist',
+        anchor: { wordIdx: group.anchorIdx, phrase: group.phrase },
+        params: { items: group.items },
+        duration: Math.max(2.5, group.items.length * 0.9),
+      });
+    }
+  }
+
+  // ── pass 4: workflow-card (chain connectors) ──────────────────────────────
+  const chains = detectChains(transcript);
+  for (const chain of chains) {
+    if (chain.steps.length >= 2) {
+      proposals.push({
+        move: 'workflow-card',
+        anchor: { wordIdx: chain.anchorIdx, phrase: chain.phrase },
+        params: { steps: chain.steps },
+        duration: Math.max(2.5, chain.steps.length * 0.7),
+      });
+    }
+  }
+
+  // ── pass 5: fill totals for progress-chip / step-card ─────────────────────
+  const stepCards = proposals.filter((p) => p.move === 'step-card');
+  if (stepCards.length > 1) {
+    const maxStep = Math.max(...stepCards.map((p) => p.params.step));
+    for (const p of stepCards) p.params = { ...p.params, total: maxStep };
+    for (const p of proposals.filter((q) => q.move === 'progress-chip')) {
+      p.params = { ...p.params, total: maxStep };
+    }
+  }
+
+  // ── pass 6: drop rule ─────────────────────────────────────────────────────
+  const kept = proposals.filter((inst) => checkDropRule(inst, transcript).keep);
+
+  // ── pass 7: sort by anchor word start time ────────────────────────────────
+  kept.sort((a, b) => {
+    const ta = wordMap.get(a.anchor.wordIdx)?.start ?? 0;
+    const tb = wordMap.get(b.anchor.wordIdx)?.start ?? 0;
+    return ta - tb;
+  });
+
+  // ── pass 8: spacing rule — 0.35 s minimum between starts ──────────────────
+  const spaced = enforceSpacing(kept, wordMap, MIN_SPACING);
+
+  // ── pass 9: overlap rule — at most MAX_OVERLAP simultaneous ──────────────
+  return enforceOverlap(spaced, wordMap, MAX_OVERLAP, DEFAULT_DURATION);
+}
+
+// ── drop rule ─────────────────────────────────────────────────────────────────
+
+/**
+ * Check the drop rule for a single instance.
+ * For count-up: params.to must match _spokenValue or a nearby spoken number.
+ * For other moves: always keep.
+ */
+export function checkDropRule(inst, transcript) {
+  if (inst.move !== 'count-up') return { keep: true, note: null };
+
+  if (inst._spokenValue !== undefined) {
+    if (inst.params.to === inst._spokenValue) return { keep: true, note: null };
+    return {
+      keep: false,
+      note: `count-up dropped: params.to=${inst.params.to} does not match spoken value ${inst._spokenValue}`,
+    };
+  }
+
+  // External instance: scan ±3 words around anchor for the spoken number.
+  const anchorWord = transcript.find((w) => w.idx === inst.anchor.wordIdx);
+  if (!anchorWord) return { keep: false, note: 'count-up dropped: anchor word not found in transcript' };
+
+  const anchorI = transcript.indexOf(anchorWord);
+  const window = transcript.slice(Math.max(0, anchorI - 1), anchorI + 4);
+  for (let j = 0; j < window.length; j += 1) {
+    const single = parseHinglish(clean(window[j].text));
+    if (single !== null && Math.abs(single - inst.params.to) < 1) return { keep: true, note: null };
+    if (j + 1 < window.length) {
+      const pair = `${clean(window[j].text)} ${clean(window[j + 1].text)}`;
+      const v = parseHinglish(pair);
+      if (v !== null && Math.abs(v - inst.params.to) < 1) return { keep: true, note: null };
+    }
+  }
+
+  return {
+    keep: false,
+    note: `count-up dropped: params.to=${inst.params.to} not found near anchor idx=${inst.anchor.wordIdx}`,
+  };
+}
+
+// ── spacing enforcement ───────────────────────────────────────────────────────
+
+function enforceSpacing(sorted, wordMap, minGap) {
+  const out = [];
+  let lastStart = -Infinity;
+  let lastWordIdx = null;
+  for (const inst of sorted) {
+    const start = wordMap.get(inst.anchor.wordIdx)?.start ?? 0;
+    // Co-anchored moves (same word, different types) share a timing slot:
+    // they both pass if the first one passed, regardless of the gap.
+    const coAnchored = inst.anchor.wordIdx === lastWordIdx;
+    if (coAnchored || start - lastStart >= minGap - 0.001) {
+      out.push(inst);
+      if (!coAnchored) {
+        lastStart = start;
+        lastWordIdx = inst.anchor.wordIdx;
+      }
+    }
+  }
+  return out;
+}
+
+// ── overlap enforcement ───────────────────────────────────────────────────────
+
+function enforceOverlap(sorted, wordMap, maxOverlap, defaultDur) {
+  const out = [];
+  for (const inst of sorted) {
+    const start = wordMap.get(inst.anchor.wordIdx)?.start ?? 0;
+    const dur = inst.duration ?? defaultDur;
+    const end = start + dur;
+    // Count distinct timing anchors (wordIdx) currently overlapping — co-anchored
+    // moves (step-card + progress-chip at same word) count as one overlay slot.
+    const activeIdxs = new Set();
+    for (const prev of out) {
+      const ps = wordMap.get(prev.anchor.wordIdx)?.start ?? 0;
+      const pe = ps + (prev.duration ?? defaultDur);
+      if (start < pe && end > ps) activeIdxs.add(prev.anchor.wordIdx);
+    }
+    if (activeIdxs.size < maxOverlap) out.push(inst);
+  }
+  return out;
+}
+
+// ── helper: collect ordinal groups for checklist ─────────────────────────────
+
+function collectOrdinalGroups(scenes) {
+  const groups = [];
+
+  for (const scene of scenes) {
+    const sw = scene.words ?? [];
+    let currentGroup = null;
+
+    for (let i = 0; i < sw.length; i += 1) {
+      const t = clean(sw[i].text);
+      const ord = ORDINAL_WORD[t];
+      if (ord === undefined) continue;
+
+      // Collect item label: next 1-3 non-ordinal, non-stop content words
+      const stopWords = new Set(['step', 'hai', 'hain', 'tha', 'thi', 'the', 'aur', 'phir', 'then']);
+      const itemWords = [];
+      for (let j = i + 1; j < Math.min(i + 4, sw.length); j += 1) {
+        const tw = clean(sw[j].text);
+        if (stopWords.has(tw) || ORDINAL_WORD[tw] !== undefined) break;
+        itemWords.push(sw[j].text);
+      }
+      const itemLabel = itemWords.length > 0 ? itemWords.slice(0, 2).join(' ') : sw[i].text;
+
+      if (!currentGroup || ord !== currentGroup.lastOrd + 1) {
+        if (currentGroup && currentGroup.items.length >= 2) {
+          groups.push(currentGroup);
+        }
+        if (ord === 1) {
+          currentGroup = {
+            anchorIdx: sw[i].idx,
+            phrase: t,
+            items: [itemLabel],
+            ordinalIdxs: [sw[i].idx],
+            lastOrd: 1,
+          };
+        } else {
+          currentGroup = null;
+        }
+      } else {
+        currentGroup.items.push(itemLabel);
+        currentGroup.ordinalIdxs.push(sw[i].idx);
+        currentGroup.lastOrd = ord;
+      }
+    }
+
+    // End of scene: flush any group
+    if (currentGroup && currentGroup.items.length >= 2 && !groups.includes(currentGroup)) {
+      groups.push(currentGroup);
+    }
+  }
+
+  return groups;
+}
+
+// ── helper: detect chains for workflow-card ───────────────────────────────────
+
+function detectChains(transcript) {
+  const chains = [];
+  let currentChain = null;
+  let lastConnectorI = -1;
+
+  for (let i = 0; i < transcript.length; i += 1) {
+    const w = transcript[i];
+    const t = clean(w.text);
+
+    if (t === 'phir' || t === 'then') {
+      if (!currentChain) {
+        // Look back for the phrase before "phir" (the first step label)
+        const prevWords = transcript.slice(Math.max(0, i - 3), i);
+        const firstStep = prevWords
+          .filter((pw) => !CHAIN_WORDS.has(clean(pw.text)))
+          .slice(-2)
+          .map((pw) => pw.text)
+          .join(' ');
+        // Anchor at the first "phir" connector
+        currentChain = {
+          anchorIdx: w.idx,
+          phrase: `phir`,
+          steps: [firstStep || prevWords.map((pw) => pw.text).join(' ') || ''],
+        };
+        lastConnectorI = i;
+      } else {
+        lastConnectorI = i;
+      }
+
+      // Collect the step after "phir"
+      const afterWords = transcript.slice(i + 1, i + 4).filter((aw) => {
+        const at = clean(aw.text);
+        return !CHAIN_WORDS.has(at) && at !== 'bhi' && at !== 'se';
+      });
+      if (afterWords.length > 0) {
+        const stepLabel = afterWords.slice(0, 2).map((aw) => aw.text).join(' ');
+        if (!currentChain.steps.includes(stepLabel)) {
+          currentChain.steps.push(stepLabel);
+        }
+      }
+    } else if (t === 'uske' && transcript[i + 1] && clean(transcript[i + 1].text) === 'baad') {
+      if (!currentChain) {
+        const prevWords = transcript.slice(Math.max(0, i - 3), i);
+        const firstStep = prevWords
+          .filter((pw) => !CHAIN_WORDS.has(clean(pw.text)))
+          .slice(-2)
+          .map((pw) => pw.text)
+          .join(' ');
+        currentChain = {
+          anchorIdx: w.idx,
+          phrase: 'uske baad',
+          steps: [firstStep || ''],
+        };
+      }
+      lastConnectorI = i;
+
+      const afterI = i + 2;
+      const afterWords = transcript.slice(afterI, afterI + 3).filter((aw) => {
+        const at = clean(aw.text);
+        return !CHAIN_WORDS.has(at);
+      });
+      if (afterWords.length > 0) {
+        const stepLabel = afterWords.slice(0, 2).map((aw) => aw.text).join(' ');
+        if (!currentChain.steps.includes(stepLabel)) {
+          currentChain.steps.push(stepLabel);
+        }
+      }
+      i += 1;
+    } else if (currentChain && !CHAIN_WORDS.has(t) && t !== 'uske') {
+      // End the chain after 5+ non-connector words since the last connector
+      if (lastConnectorI >= 0 && i - lastConnectorI > 5) {
+        if (currentChain.steps.length >= 2) chains.push(currentChain);
+        currentChain = null;
+        lastConnectorI = -1;
+      }
+    }
+  }
+
+  if (currentChain && currentChain.steps.length >= 2) chains.push(currentChain);
+
+  return chains;
+}
