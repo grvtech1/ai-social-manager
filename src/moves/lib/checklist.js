@@ -122,7 +122,7 @@ function computeLayout(items) {
 
 export const move = {
   id: 'checklist',
-  version: 1,
+  version: 2,
   defaults: Object.freeze({ items: [] }),
   paramsSchema: Object.freeze({
     items: { type: 'list', label: 'Items (har line ek item)', default: [] },
@@ -139,7 +139,7 @@ export const move = {
   size(params, tokens = null) {
     const items = (params?.items ?? []).slice(0, MAX_ITEMS);
     const pad = panelPad(tokens);
-    if (items.length === 0) return { w: W + pad, h: PAD_V * 2 + HEADER_H + ROW_H_1L + pad };
+    if (items.length === 0) return { w: W + pad, h: PAD_V * 2 + HEADER_H + rowH1L(52) + pad };
     const { h } = computeLayout(items);
     return { w: W + pad, h: h + pad };
   },

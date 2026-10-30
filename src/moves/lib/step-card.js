@@ -43,7 +43,7 @@ function computeStepW(params) {
 
 export const move = {
   id: 'step-card',
-  version: 1,
+  version: 2,
   defaults: Object.freeze({ step: 1, total: null, label: '' }),
   // paramsSchema: descriptor format for the editor's params form.
   // Each key has { type, label, default } so the UI can render the right input.

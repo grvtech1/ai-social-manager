@@ -133,7 +133,7 @@ function displayValue(t, d, params) {
 
 export const move = {
   id: 'count-up',
-  version: 1,
+  version: 2,
   defaults: DEFAULTS,
   paramsSchema: Object.freeze({
     from: { type: 'number', label: 'Start value', default: 0 },

@@ -29,7 +29,7 @@ function boxW(n) {
 
 export const move = {
   id: 'workflow-card',
-  version: 1,
+  version: 2,
   defaults: Object.freeze({ steps: [] }),
   paramsSchema: Object.freeze({
     steps: { type: 'list', label: 'Steps (har line ek step)', default: [] },

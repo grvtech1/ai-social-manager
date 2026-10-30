@@ -13,6 +13,15 @@ const NEO_OFFSET_PX = 18;
 
 const n2 = (v) => Math.round(v * 100) / 100;
 
+// ── Helpers ───────────────────────────────────────────────────────────────────
+
+/** L1: Validate that filterId contains only [A-Za-z0-9_-] to prevent SVG id/url() injection. */
+function assertSafeFilterId(filterId) {
+  if (!/^[A-Za-z0-9_-]+$/.test(filterId)) {
+    throw new Error(`filterId must match [A-Za-z0-9_-]+; got: "${filterId}"`);
+  }
+}
+
 // ── Exports ───────────────────────────────────────────────────────────────────
 
 /**
@@ -42,6 +51,7 @@ export function panelPad(tokens) {
  * @returns {string}
  */
 export function panelFilterDef(tokens, filterId, shadowSpec = null) {
+  assertSafeFilterId(filterId);
   if (!tokens || tokens.panelKind === 'outline-offset') return '';
   const spec = shadowSpec ?? tokens.mainCardShadow;
   if (!spec) return '';
@@ -81,6 +91,7 @@ export function panelFilterDef(tokens, filterId, shadowSpec = null) {
  * @returns {{ beforeClip: string, background: string }}
  */
 export function panelElements(tokens, { x = 0, y = 0, w, h, r, seed = 0, filterId = 'psh' }) {
+  assertSafeFilterId(filterId);
   if (tokens?.panelKind === 'outline-offset') {
     // Neo-Pop: hard offset shadow (black rect behind) + seeded bright paper + black outline.
     const papers = tokens.papers ?? ['#FFFFFF'];

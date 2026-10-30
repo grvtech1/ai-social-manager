@@ -24,6 +24,7 @@ import { pickZone } from './layout.js';
 import { faceExtentForCue } from '../media/silhouette.js';
 import { sha256, canonicalJson } from '../core/util.js';
 import { normaliseWord } from './normalise.js';
+import { styleTokens } from './shared/motion.js';
 
 // ── Startup registration — register all 5 moves so getMove() works at render time.
 // These imports are inside src/moves/lib and src/moves/shared only (purity rule satisfied).
@@ -144,10 +145,12 @@ export function faceRectForMove(shape, start, end) {
  * @param {string} dir render directory
  * @param {{ headTop: number, neck: number, samples?: Array } | null} shape presenter silhouette (fraction of 1920)
  * @param {{ words?: Array<{idx,text,start,end}> } | null} spoken resolved transcript
- * @param {object} [style] card style tokens (from styleOfSettings)
+ * @param {object} [style] raw card style object (from styleOfSettings) — converted to tokens internally
  * @returns {Promise<{ overlays: Array, moveQcWarning: string | null }>}
  */
 export async function renderMoveOverlays(db, versionId, dir, shape, spoken, style = {}) {
+  // H1: convert raw cardStyle → fully-typed token set once; pass tokens everywhere below.
+  const tokens = styleTokens(style);
   // Guard: table may not exist in tests that skip migrations — treat as no row.
   let row;
   try {
@@ -199,7 +202,7 @@ export async function renderMoveOverlays(db, versionId, dir, shape, spoken, styl
       const params = { ...mod.defaults, ...item.params };
       const valid = mod.validate(params);
       if (!valid.ok) { dropped.push(`${item.uid}: ${valid.reason}`); continue; }
-      const size = mod.size(params);
+      const size = mod.size(params, tokens);
       // Per-cue face rect: uses silhouette samples for this move's time window when available.
       const itemFaceRect = faceRectForMove(shape, item.start, item.end);
       const box = pickZone({ moveSize: size, faceRect: itemFaceRect, preferredZone: item.place?.zone });
@@ -207,7 +210,7 @@ export async function renderMoveOverlays(db, versionId, dir, shape, spoken, styl
 
       // L4: include clamped duration in the hash — count-up spans vary with overlay length.
       const dur = Math.min(Math.max(item.end - item.start, 1), 10);
-      const hash = moveHash(mod.id, mod.version, params, size, MOVES_FPS, style, dur);
+      const hash = moveHash(mod.id, mod.version, params, size, MOVES_FPS, tokens, dur);
       const spans = mod.spans(item.end - item.start, params);
       instances.push({ uid: item.uid, move: mod.id, version: mod.version, hash, params, spans, start: item.start, end: item.end, box, layer: item.place?.layer ?? 'above' });
     } catch {
@@ -230,7 +233,7 @@ export async function renderMoveOverlays(db, versionId, dir, shape, spoken, styl
     // shorter sequence holds to overlay.end without writing 600 PNG hold frames.
     const frames = countMoveFrames(inst);
     if (!cacheHit(inst.hash)) {
-      const { files } = await renderMoveFrames(inst, dir, style);
+      const { files } = await renderMoveFrames(inst, dir, tokens);
       if (files.length > 0) storeFrames(inst.hash, dir, pattern);
     } else {
       hardLinkFrames(inst.hash, dir, pattern);

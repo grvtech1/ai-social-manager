@@ -20,7 +20,7 @@ const ROOT = path.resolve(here, '..');
 
 // ── imports ───────────────────────────────────────────────────────────────────
 
-const { styleTokens, DEPTH, DURATIONS, STAGGER } = await import('../src/moves/shared/motion.js');
+const { styleTokens, DEPTH, DURATIONS, STAGGER, cardFrameState } = await import('../src/moves/shared/motion.js');
 const { cardStyle }          = await import('../src/media/card-style.js');
 
 // Panel helper — not yet written; these imports will throw until panel.js exists.
@@ -585,5 +585,108 @@ test('step-card — label text fills ≥ 55% of card inner width', () => {
   const ratio = labelW / innerW;
   assert.ok(ratio >= 0.55,
     `label text (${labelW}px) must fill ≥ 55% of inner width (${innerW}px); ratio=${ratio.toFixed(2)}`);
+});
+
+// ── Section: Phase A.5 bug fixes (RED→GREEN TDD) ─────────────────────────────
+
+// ── C1: All 5 moves must have version 2 ──────────────────────────────────────
+
+test('C1: progress-chip.version is 2', () => {
+  assert.strictEqual(progressChip.version, 2);
+});
+
+test('C1: count-up.version is 2', () => {
+  assert.strictEqual(countUp.version, 2);
+});
+
+test('C1: checklist.version is 2', () => {
+  assert.strictEqual(checklist.version, 2);
+});
+
+test('C1: step-card.version is 2', () => {
+  assert.strictEqual(stepCard.version, 2);
+});
+
+test('C1: workflow-card.version is 2', () => {
+  assert.strictEqual(workflowCard.version, 2);
+});
+
+// ── H1: index.js must apply styleTokens() before mod.size / mod.frame ────────
+
+test('H1: src/moves/index.js must import and apply styleTokens before mod.size/frame', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'src/moves/index.js'), 'utf8');
+  assert.ok(
+    src.includes('styleTokens'),
+    'index.js must use styleTokens() to convert raw cardStyle → tokens before render',
+  );
+});
+
+test('H1: frame() with raw neo cardStyle (no panelKind) lacks stroke-width="8"; tokens produce it', () => {
+  const rawNeo = cardStyle('neo');
+  // Raw cardStyle has no panelKind — documents the root cause of H1.
+  assert.strictEqual(rawNeo.panelKind, undefined, 'raw cardStyle must not have panelKind');
+  // Raw style → panelElements treats as soft → no neo stroke (bug state: index.js passes rawNeo)
+  const svgRaw = countUp.frame(0.4, 2.0, { from: 0, to: 100, label: '' }, rawNeo);
+  assert.ok(!svgRaw.includes('stroke-width="8"'),
+    'raw neo style must NOT produce stroke-width="8" (index.js must call styleTokens first)');
+  // With tokens → panelKind="outline-offset" → panelElements adds stroke (fixed state)
+  const svgTok = countUp.frame(0.4, 2.0, { from: 0, to: 100, label: '' }, neoTokens);
+  assert.ok(svgTok.includes('stroke-width="8"'), 'neo tokens must produce stroke-width="8"');
+});
+
+// ── H2: checklist.size() must not throw for null/empty params ────────────────
+
+test('H2: checklist.size(null) does not throw (was ReferenceError: ROW_H_1L)', () => {
+  assert.doesNotThrow(() => checklist.size(null));
+});
+
+test('H2: checklist.size({}) does not throw', () => {
+  assert.doesNotThrow(() => checklist.size({}));
+});
+
+test('H2: checklist.size({items:[]}) does not throw', () => {
+  assert.doesNotThrow(() => checklist.size({ items: [] }));
+});
+
+// ── H3: editor-workspace-step.js must inject styleTokens into localMoves ─────
+
+test('H3: editor-workspace-step.js must reference styleTokens so preview.js receives full tokens', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'public/js/views/editor-workspace-step.js'), 'utf8');
+  assert.ok(
+    src.includes('styleTokens'),
+    'editor-workspace-step.js must inject timeline.styleTokens into each localMove (H3 fix)',
+  );
+});
+
+// ── M1: cardFrameState must not return NaN when entranceDur=0 ────────────────
+
+test('M1: cardFrameState(0, 2, 0, 0.2) returns finite values when entranceDur=0', () => {
+  const state = cardFrameState(0, 2, 0, 0.2);
+  assert.ok(Number.isFinite(state.opacity),    `opacity must be finite; got ${state.opacity}`);
+  assert.ok(Number.isFinite(state.scale),      `scale must be finite; got ${state.scale}`);
+  assert.ok(Number.isFinite(state.exitDeltaY), `exitDeltaY must be finite; got ${state.exitDeltaY}`);
+});
+
+test('M1: cardFrameState(0.5, 2, 0, 0.2) with entranceDur=0 returns opacity=1, scale=1', () => {
+  const state = cardFrameState(0.5, 2, 0, 0.2);
+  assert.strictEqual(state.opacity, 1, 'entranceDur=0 means card is fully visible at all times');
+  assert.strictEqual(state.scale, 1,   'entranceDur=0 means card is at full scale at all times');
+});
+
+// ── L1: panelFilterDef must reject filterId containing injection characters ───
+
+test('L1: panelFilterDef throws for filterId containing "<" (prevents SVG id injection)', () => {
+  assert.throws(
+    () => panelFilterDef(blueTokens, '<evil>'),
+    (err) => err instanceof Error,
+    'filterId with < must throw to prevent SVG injection (L1 fix)',
+  );
+});
+
+test('L1: panelFilterDef accepts a valid filterId matching [A-Za-z0-9_-]+', () => {
+  assert.doesNotThrow(
+    () => panelFilterDef(blueTokens, 'shadow-1'),
+    'valid alphanumeric/dash filterId must not throw',
+  );
 });
 

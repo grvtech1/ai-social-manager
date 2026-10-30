@@ -478,7 +478,11 @@ async function effectsStep(el, ctx) {
 
   async function loadTimeline() {
     timeline = await api('GET', ep(''));
-    localMoves = JSON.parse(JSON.stringify(timeline.moves ?? []));
+    // H3: inject timeline-level styleTokens into each move so preview.js receives full tokens.
+    const styleTokens = timeline.styleTokens ?? null;
+    localMoves = JSON.parse(JSON.stringify(timeline.moves ?? [])).map(
+      (m) => ({ ...m, styleTokens }),
+    );
     // Pre-load modules for param forms — fire and forget, form shows even without defaults.
     for (const m of localMoves) {
       if (!moduleCache[m.move]) {

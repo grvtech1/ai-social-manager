@@ -19,7 +19,7 @@ const BAR_PAD = 12;
 
 export const move = {
   id: 'progress-chip',
-  version: 1,
+  version: 2,
   defaults: Object.freeze({ current: 1, total: 1, label: '' }),
   paramsSchema: Object.freeze({
     current: { type: 'number', label: 'Current step', default: 1, min: 1 },

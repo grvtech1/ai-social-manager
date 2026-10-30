@@ -78,7 +78,7 @@ export function cubicBezier(x1, y1, x2, y2) {
 export const pop = cubicBezier(0.34, 1.56, 0.64, 1);
 
 /** Settle — cubic-bezier(0.16, 1.0, 0.3, 1).
- *  UI elements sliding into reading position. Clean, professional (~0.85 at t=0.5). */
+ *  UI elements sliding into reading position. Clean, professional (~0.97 at t=0.5). */
 export const settle = cubicBezier(0.16, 1.0, 0.3, 1);
 
 /** Snap — cubic-bezier(0.25, 0.46, 0.45, 0.94).
@@ -294,7 +294,8 @@ const _n2 = (v) => Math.round(v * 100) / 100;
  * @returns {{ opacity: number, scale: number, exitDeltaY: number }}
  */
 export function cardFrameState(t, d, entranceDur, exitDur) {
-  const entK         = clamp(t / entranceDur);
+  // M1: guard against entranceDur=0 — 0/0 is NaN; treat as instantly settled.
+  const entK         = entranceDur > 0 ? clamp(t / entranceDur) : 1;
   const sc           = lerp(0.9, 1, pop(entK));
   const panelOpacity = clamp(entK * 3);
   const exitStart    = Math.max(d - exitDur, entranceDur);
