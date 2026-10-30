@@ -44,8 +44,8 @@ MODEL_REPO = 'openbmb/VoxCPM2'
 MODEL_REV = '32279effe8c19989596f05d353d1447f51d9e915'
 
 # WEIGHTS_SHA256: the SHA256 of the primary .safetensors file.
-# Set to PENDING until Gaurav runs one Kaggle test and pins the real hash (plan 183 §5).
-WEIGHTS_SHA256 = 'VOXCPM2_WEIGHTS_SHA256_PENDING_FIRST_RUN_SEE_183_PLAN'
+# Pinned 31 Oct 2026: Hugging Face LFS sha256 of model.safetensors at rev 32279eff = local SHA256 of the same file.
+WEIGHTS_SHA256 = 'f7f964cfa9da23653baec6e6f7750719977ad944ed9f95fe52fe3a620506891d'
 
 # Per-unit gap (seconds) when building the narration — same as indicf5-kernel.py.
 GAP_IN_SCENE = 0.25
@@ -277,8 +277,8 @@ try:
     rep['weightsSha256'] = actual_sha256
     rep['weightsFile'] = sf_files[0]
     say(f'primary safetensors SHA256: {actual_sha256}')
-    # Guard: if the hash is pinned (not the placeholder), verify it matches.
-    if not WEIGHTS_SHA256.startswith('VOXCPM2_WEIGHTS_SHA256_PENDING') and actual_sha256 != WEIGHTS_SHA256:
+    # Guard: the downloaded weights must be the pinned file.
+    if actual_sha256 != WEIGHTS_SHA256:
         raise RuntimeError(f'weights hash mismatch: got {actual_sha256}, expected {WEIGHTS_SHA256}')
     rep['steps']['weights'] = round(time.time() - t0)
 

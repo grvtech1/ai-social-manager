@@ -277,13 +277,14 @@ test('voxcpm2-kernel.py: candidate manifest has engine=voxcpm2, rules=voxcpm2-ti
   );
 });
 
-test('voxcpm2-kernel.py: WEIGHTS_SHA256 placeholder is clearly named', () => {
+// Pinned 31 Oct 2026: Hugging Face's LFS sha256 for model.safetensors at rev 32279eff (4,580,080,592 bytes) and a
+// local SHA256 of the same file (downloaded by VoiceStudio) agree.
+const VOXCPM2_PINNED = 'f7f964cfa9da23653baec6e6f7750719977ad944ed9f95fe52fe3a620506891d';
+
+test('voxcpm2-kernel.py: WEIGHTS_SHA256 is pinned to the verified model.safetensors hash', () => {
   const src = fs.readFileSync(KERNEL_VX_PATH, 'utf8');
-  // Must have a clearly named placeholder (not an actual 64-char hex)
-  assert.ok(
-    src.includes('PENDING') || src.includes('PLACEHOLDER') || src.includes('TBD'),
-    'kernel must have a clearly named WEIGHTS_SHA256 placeholder (PENDING/PLACEHOLDER/TBD)',
-  );
+  assert.match(src, new RegExp(`WEIGHTS_SHA256 = '${VOXCPM2_PINNED}'`));
+  assert.ok(!src.includes('PENDING_FIRST_RUN'), 'no placeholder left in the kernel');
 });
 
 test('voxcpm2-kernel.py: dataset inputs are units.json, run_meta.json, ref.wav', () => {
@@ -438,11 +439,10 @@ test('dispatchVoiceRun: VoxCPM2 uses voxcpm2-kernel.py source (contains openbmb/
 
 // ─── Phase 4: validateCandidateManifest engine-aware ─────────────────────────
 
-test('validateCandidateManifest: refuses voxcpm2 manifest when WEIGHTS_SHA256 is the placeholder', async () => {
+test('validateCandidateManifest: VOXCPM2_WEIGHTS_SHA256 is pinned; a manifest with other weights is refused', async () => {
   const { validateCandidateManifest, INDICF5_WEIGHTS_SHA256, VOXCPM2_WEIGHTS_SHA256, unitTextFingerprint } = await import('../src/content/voice-candidates.js');
-  // The placeholder must be exported and be clearly non-real (not a 64-hex string)
-  assert.ok(typeof VOXCPM2_WEIGHTS_SHA256 === 'string', 'VOXCPM2_WEIGHTS_SHA256 must be exported');
-  assert.ok(!/^[a-f0-9]{64}$/.test(VOXCPM2_WEIGHTS_SHA256), 'VOXCPM2_WEIGHTS_SHA256 must be a placeholder (not a real hex hash)');
+  assert.equal(VOXCPM2_WEIGHTS_SHA256, VOXCPM2_PINNED);
+  const WRONG = 'b'.repeat(64);
 
   const units = [{ id: 'u01', sceneId: 's1', text: 'test', tokens: [{ dev: 'test', rom: 'test' }] }];
   const manifest = {
@@ -465,23 +465,12 @@ test('validateCandidateManifest: refuses voxcpm2 manifest when WEIGHTS_SHA256 is
         seconds: 0.5,
         words: [{ text: 'test', start: 0.0, end: 0.5 }],
         model: 'openbmb/VoxCPM2',
-        weightsSha256: VOXCPM2_WEIGHTS_SHA256,
+        weightsSha256: WRONG,
       }],
     }],
   };
   const run = { id: 'vr_vxtest01', units };
-  assert.throws(
-    () => validateCandidateManifest(manifest, run),
-    (err) => {
-      // Error must be in Hinglish or mention the hash/pending/pin
-      const msg = String(err.message ?? '');
-      assert.ok(
-        /hash|pin|pending|placeholder|VoxCPM2.*hash/i.test(msg),
-        `error message should mention hash/pin/pending; got: ${msg}`,
-      );
-      return true;
-    },
-  );
+  assert.throws(() => validateCandidateManifest(manifest, run));
 });
 
 test('validateCandidateManifest: old IndicF5 manifest (no engine field) still validates unchanged', async () => {
@@ -602,4 +591,36 @@ test('startFullAi: voxcpm2 needs kaggle token (in VOICE_ENGINES_NEEDING_KAGGLE)'
   } finally {
     db.close();
   }
+});
+
+test('validateCandidateManifest: accepts a VoxCPM2 manifest carrying the pinned weights', async () => {
+  const { validateCandidateManifest, VOXCPM2_WEIGHTS_SHA256, unitTextFingerprint } = await import('../src/content/voice-candidates.js');
+  const units = [{ id: 'u01', sceneId: 's1', text: 'test', tokens: [{ dev: 'test', rom: 'test' }] }];
+  const manifest = {
+    schemaVersion: 1,
+    runId: 'vr_vxok01',
+    engine: 'voxcpm2',
+    rules: 'voxcpm2-tightened-v1',
+    model: 'openbmb/VoxCPM2',
+    weightsSha256: VOXCPM2_WEIGHTS_SHA256,
+    units: [{
+      id: 'u01',
+      sceneId: 's1',
+      text: 'test',
+      textFingerprint: unitTextFingerprint({ id: 'u01', sceneId: 's1', text: 'test' }),
+      defaultSeed: 7,
+      candidates: [{
+        file: 'candidate_u01_vx1.wav',
+        engine: 'voxcpm2',
+        seed: 7,
+        sha256: 'a'.repeat(64),
+        bytes: 100,
+        seconds: 0.5,
+        words: [{ text: 'test', start: 0.0, end: 0.5 }],
+        model: 'openbmb/VoxCPM2',
+        weightsSha256: VOXCPM2_WEIGHTS_SHA256,
+      }],
+    }],
+  };
+  assert.doesNotThrow(() => validateCandidateManifest(manifest, { id: 'vr_vxok01', units }));
 });

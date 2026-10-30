@@ -28,9 +28,9 @@ const VOXCPM2_RULES = 'voxcpm2-tightened-v1';
 // Legacy alias: code that imports RULES still gets indicf5 behaviour.
 const RULES = INDICF5_RULES;
 export const INDICF5_WEIGHTS_SHA256 = 'ba7f3671180fb7784e24bd1dafc96e729a38ce02e7f6d3877cdef32525a1865c';
-// Placeholder until Gaurav runs the first Kaggle test and pins the real hash (plan 183 §5).
-// The app REFUSES VoxCPM2 manifests that carry this placeholder — clear Hinglish error shown.
-export const VOXCPM2_WEIGHTS_SHA256 = 'VOXCPM2_WEIGHTS_SHA256_PENDING_FIRST_RUN_SEE_183_PLAN';
+// openbmb/VoxCPM2 model.safetensors at rev 32279eff (4,580,080,592 bytes). Pinned 31 Oct 2026: Hugging Face's LFS
+// sha256 and a local SHA256 of the same downloaded file agree. Candidates with other weights are refused.
+export const VOXCPM2_WEIGHTS_SHA256 = 'f7f964cfa9da23653baec6e6f7750719977ad944ed9f95fe52fe3a620506891d';
 const HASH = /^[a-f0-9]{64}$/;
 const cleanText = value => String(value).normalize('NFC');
 export const voiceTextFingerprint = scenes => sha256(scenes.filter(s => s.narration).map(s => speechText(s.narration)).join('\n'));
@@ -98,13 +98,9 @@ export function validateCandidateManifest(value,run) {
   const manifestEngine = value?.engine ?? 'indicf5';
   const expectedRules = manifestEngine === 'voxcpm2' ? VOXCPM2_RULES : INDICF5_RULES;
   if (!value || value.schemaVersion!==1 || value.runId!==run.id || value.rules!==expectedRules || !Array.isArray(value.units) || !units.length || units.length>MAX_VOICE_UNITS || value.units.length!==units.length) throw invalid('The voice candidate manifest does not match this run');
-  // Phase 4: VoxCPM2 manifests are refused until Gaurav runs a first Kaggle test and pins the
-  // real weights SHA256. The placeholder value is clearly non-hex and blocks all imports.
-  if (manifestEngine === 'voxcpm2') {
-    const mHash = value.weightsSha256 ?? '';
-    if (!HASH.test(mHash)) {
-      throw invalid('VoxCPM2 cannot be used yet — the weights hash is not pinned. Run a test Kaggle job, copy weightsSha256 from report.json, and update VOXCPM2_WEIGHTS_SHA256 (plan 183 §5).');
-    }
+  // VoxCPM2 runs must report the pinned model weights; any other file (changed upstream, wrong revision) is refused.
+  if (manifestEngine === 'voxcpm2' && value.weightsSha256 !== VOXCPM2_WEIGHTS_SHA256) {
+    throw invalid('These VoxCPM2 voice takes were made with an unexpected model file, so they were not used. Run the voice again.');
   }
   const filenames=new Set(); let total=0;
   value.units.forEach((unit,index)=>{
