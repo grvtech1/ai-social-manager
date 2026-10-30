@@ -78,7 +78,7 @@ const STAMP_SCALE_IN   = 1.4;          // spec: starts at 1.4 (stamp over-scale)
 const STAMP_SCALE_MID  = 0.92;         // spec: undershoots to 0.92
 const STAMP_ROTATE_DEG = 6;            // spec: initial rotation +6°
 
-const SECONDARY_DELAY  = 0.15;         // spec: secondary line appears 0.15 s after text lands
+const SECONDARY_DELAY  = STAGGER.section; // spec: secondary line appears STAGGER.section (~5f) after text lands
 const SECONDARY_SETTLE = 12 / FPS;     // spec: secondary line slides up in 12f Settle
 
 const SHIMMER_T        = 2.0;          // spec: shimmer sweep starts at 2 s hold
@@ -89,9 +89,9 @@ const EXIT_DUR         = EXIT_F / FPS; // 0.267 s
 const KEYWORD_FONT     = 96;           // spec: keyword (inside quotes) at 96px
 const BODY_FONT        = 88;           // spec: surrounding "Comment '" at 88px
 
-// Y-position of the card's top edge in the 1080×1920 canvas (spec: y=1480).
-// FACE_ZONES.lower starts at y=1500; the card at y=1480 is in the lower-third region.
-const CARD_Y_SPEC      = 1480;
+// Y-position of the card's top edge in the 1080×1920 canvas.
+// Spec: card top must sit at FACE_ZONES.lower.y (1500) so it never overlaps the face zone.
+const CARD_Y_SPEC      = FACE_ZONES.lower.y;                      // 1500
 const FACE_ZONE_BOTTOM = FACE_ZONES.face.y + FACE_ZONES.face.h;  // 1500
 
 const CLIP_DUR_SHORT   = 3.5;          // standard test clip duration
@@ -583,14 +583,13 @@ test('M02 quality-bar — determinism: same params → byte-identical SVG across
 
 // ── Section 14: lower-third zone placement (quality bar #4) ──────────────────
 
-test('M02 spec — zone: CARD_Y_SPEC (1480) is at or below face zone bottom (1500) [RED on missing file]', () => {
+test('M02 spec — zone: CARD_Y_SPEC equals face zone bottom (1500) — card must not overlap face zone', () => {
   // Quality bar #4: "Stays inside its FACE_ZONES zone at 1080×1920; never covers the face zone."
-  // The spec places the card at y=1480, which is in the lower-third region.
-  // Verify CARD_Y_SPEC is consistent with the face zone boundary.
+  // Card top must be at FACE_ZONES.lower.y (1500) — fully inside lower-third, never inside face zone.
   assert.ok(
-    CARD_Y_SPEC >= FACE_ZONE_BOTTOM - 30,
-    `CARD_Y_SPEC=${CARD_Y_SPEC} should be near the lower-third zone start (${FACE_ZONE_BOTTOM}); ` +
-    'comment-cta must never overlap the face zone',
+    CARD_Y_SPEC >= FACE_ZONE_BOTTOM,
+    `CARD_Y_SPEC=${CARD_Y_SPEC} must be >= FACE_ZONE_BOTTOM (${FACE_ZONE_BOTTOM}); ` +
+    'card top must be at or below where the face zone ends',
   );
   assert.ok(
     CARD_Y_SPEC + CARD_H <= FACE_ZONES.lower.y + FACE_ZONES.lower.h,
@@ -963,5 +962,92 @@ test('M02 quality-bar — beats ref: exit is animated (refs had hard-cut out)', 
   assert.ok(
     op !== null && op < 0.8,
     `outer opacity must be < 0.8 at exit midpoint (exit is animating); got ${op} — refs had hard-cuts`,
+  );
+});
+
+// ── Section 18: shimmer spec fixes ───────────────────────────────────────────
+// RED until: SHIMMER_START fixed to 2.0 s, SHIMMER_PERIOD to 1.2 s,
+//            gradient uses gradientUnits="userSpaceOnUse" with frame-computed x1/x2.
+
+/** True when the SVG contains a shimmer rect (fill="url(#cta-shim)"). */
+function hasShimmerRect(svg) {
+  return /<rect[^>]*fill="url\(#cta-shim\)"/.test(svg);
+}
+
+/**
+ * Extract x1 of the shimmer gradient (linearGradient id="cta-shim").
+ * Returns the raw attribute string or null if not found.
+ */
+function shimmerGradX1(svg) {
+  const m = svg.match(/id="cta-shim"[^>]*\bx1="([^"]+)"/);
+  if (m) return m[1];
+  const m2 = svg.match(/\bx1="([^"]+)"[^>]*id="cta-shim"/);
+  return m2 ? m2[1] : null;
+}
+
+test('M02 spec — shimmer: band absent before t=2.0 s (SHIMMER_START must be 2.0, not 1.8)', () => {
+  // Spec: "At 2s hold, a subtle shimmer-sweep moves left→right."
+  // At t=1.9 s the shimmer must not yet be visible.
+  assert.ok(move, 'comment-cta.js must export { move }');
+  const svgBefore = move.frame(1.9, CLIP_DUR_LONG, { keyword: 'SKILLS' }, BLUE);
+  assert.ok(
+    !hasShimmerRect(svgBefore),
+    'shimmer rect must NOT appear at t=1.9 s (spec: shimmer starts at 2.0 s, not 1.8 s)',
+  );
+});
+
+test('M02 spec — shimmer: band x1 position differs across t=2.2, 2.6, 3.0 s (gradient moves)', () => {
+  // Spec: shimmer is a frame-computed SVG linearGradient band crossing the keyword left→right.
+  // The gradient must use gradientUnits="userSpaceOnUse" with frame-computed x1/x2 so the
+  // band's position actually changes across frames (objectBoundingBox locks it to the rect).
+  assert.ok(move, 'comment-cta.js must export { move }');
+  const x1a = shimmerGradX1(move.frame(2.2, CLIP_DUR_LONG, { keyword: 'SKILLS' }, BLUE));
+  const x1b = shimmerGradX1(move.frame(2.6, CLIP_DUR_LONG, { keyword: 'SKILLS' }, BLUE));
+  const x1c = shimmerGradX1(move.frame(3.0, CLIP_DUR_LONG, { keyword: 'SKILLS' }, BLUE));
+  assert.ok(x1a !== null, 'shimmer gradient must have x1 at t=2.2 s');
+  assert.ok(x1b !== null, 'shimmer gradient must have x1 at t=2.6 s');
+  assert.ok(x1c !== null, 'shimmer gradient must have x1 at t=3.0 s');
+  assert.notStrictEqual(x1a, x1b,
+    `shimmer x1 must differ at t=2.2 vs t=2.6 (band moves left→right); got x1a=${x1a}, x1b=${x1b}`);
+  assert.notStrictEqual(x1b, x1c,
+    `shimmer x1 must differ at t=2.6 vs t=3.0 (band moves left→right); got x1b=${x1b}, x1c=${x1c}`);
+});
+
+// ── Section 19: lower-third placement export ─────────────────────────────────
+// RED until: move exports placement.y = FACE_ZONES.lower.y.
+
+test('M02 spec — placement: move.placement.y sits at FACE_ZONES.lower.y (1500), not inside face zone', () => {
+  // Spec: "Place fully in the lower-third zone (top ≥ 1500) using FACE_ZONES."
+  // The move must export a placement property so the compositor knows where to overlay it.
+  assert.ok(move, 'comment-cta.js must export { move }');
+  assert.ok(
+    typeof move.placement === 'object' && move.placement !== null,
+    'move must export a placement object with a y property',
+  );
+  assert.ok(
+    move.placement.y >= FACE_ZONES.lower.y,
+    `move.placement.y (${move.placement?.y}) must be >= FACE_ZONES.lower.y (${FACE_ZONES.lower.y}); ` +
+    'card must sit fully in the lower-third zone, not inside the face zone',
+  );
+});
+
+// ── Section 20: secondary delay uses STAGGER.section ─────────────────────────
+// RED until: SECONDARY_DELAY in source changed from 0.15 to STAGGER.section (5/30 = 0.167 s).
+
+test('M02 spec — secondary: spans() secondary window starts at ENTRANCE_DUR + STAGGER.section', () => {
+  // Spec: secondary line starts ~5 frames (STAGGER.section = 5/30 ≈ 0.167 s) after text lands.
+  // spans() must reflect this timing: the secondary span must start exactly at
+  //   ENTRANCE_DUR + STAGGER.section = 0.333 + 0.167 = 0.500 s.
+  // A hardcoded 0.15 s delay (4.5f) produces 0.483 s — that differs by ~0.017 s (0.5 frame).
+  assert.ok(move, 'comment-cta.js must export { move }');
+  const secStartSpec = ENTRANCE_DUR + STAGGER.section; // exactly 0.5 s (10/30 + 5/30 = 15/30)
+  const s = move.spans(CLIP_DUR_SHORT, { keyword: 'SKILLS' });
+  // Use sub-frame epsilon: 0.15 delay gives 0.4833… which is ~0.017 s off — detectable at 1e-9.
+  const secSpan = s.find(([a]) => Math.abs(a - secStartSpec) < 1e-9);
+  assert.ok(
+    secSpan,
+    `spans() must include a secondary span starting at ENTRANCE_DUR + STAGGER.section = ` +
+    `${secStartSpec} s (exact); SECONDARY_DELAY must be STAGGER.section (5/30), not a magic 0.15; ` +
+    `got spans: ${JSON.stringify(s.map(([a, b]) => `[${a.toFixed(4)}, ${b.toFixed(4)}]`).join(', '))}`,
   );
 });

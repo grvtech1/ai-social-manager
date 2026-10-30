@@ -1,20 +1,20 @@
-// Move: comment-cta v1 — lower-third stamp card for "Comment 'KEYWORD'" calls-to-action.
+// Move: comment-cta v2 — lower-third stamp card for "Comment 'KEYWORD'" calls-to-action.
 //
 // Spec: M02 from CATALOGUE.md
 //   Card:     860 × 220 px (+ 18 px neo shadow pad on w + h)
-//   Position: y = 1480 (lower-third zone, below face zone)
+//   Position: y = FACE_ZONES.lower.y = 1500 (lower-third zone, fully below face zone)
 //
 // Entrance: stamp (10f, pop easing)
 //   scale 1.4 → ~0.92 → 1.0, rotate 6° → 0°, opacity clamp(entK × 3)
-// Secondary CTA line: slides up 0.15 s after entrance ends (12f settle)
-// Shimmer sweep: periodic left→right starting at 1.8 s, period 1.5 s
+// Secondary CTA line: slides up STAGGER.section (5/30 ≈ 0.167 s) after entrance ends (12f settle)
+// Shimmer sweep: frame-computed userSpaceOnUse linearGradient band starting at 2.0 s, period 1.2 s
 // Exit: stamp-down (8f), scale 1.0 → 0, opacity 1.0 → 0, linear
 //
 // Browser + Node safe: no Date / Math.random / fetch / @keyframes / animation: / foreignObject.
 // Pure: same inputs always produce the same outputs. Relative imports only.
 
 import { clamp, lerp, prog, easeIn } from '../shared/ease.js';
-import { pop, settle, DURATIONS } from '../shared/motion.js';
+import { pop, settle, DURATIONS, FACE_ZONES, STAGGER } from '../shared/motion.js';
 import { panelPad, panelFilterDef, panelElements } from '../shared/panel.js';
 
 // ── SVG utilities ─────────────────────────────────────────────────────────────
@@ -25,10 +25,10 @@ const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').
 const FPS              = 30;
 const ENTRANCE_DUR     = DURATIONS.short;     // 10/30 = 0.333 s
 const EXIT_DUR         = 8 / FPS;             // 8/30  = 0.267 s
-const SECONDARY_DELAY  = 0.15;                // s after entrance end
+const SECONDARY_DELAY  = STAGGER.section;     // 5/30 ≈ 0.167 s after entrance end
 const SECONDARY_SETTLE = 12 / FPS;            // 12/30 = 0.4 s (slide-up duration)
-const SHIMMER_START    = 1.8;                 // s — shimmer first fires here
-const SHIMMER_PERIOD   = 1.5;                 // s between sweeps
+const SHIMMER_START    = 2.0;                 // s — spec: shimmer starts at 2.0 s of hold
+const SHIMMER_PERIOD   = 1.2;                 // s — spec: sweep crosses in 1.2 s (2.0→3.2)
 
 const STAMP_SCALE_IN   = 1.4;
 const STAMP_ROTATE_DEG = 6;
@@ -53,9 +53,10 @@ const DEFAULT_CTA_LINE = 'Niche comment karo zaroor';
 const DEFAULTS = Object.freeze({ keyword: '', ctaLine: null });
 
 export const move = {
-  id:      'comment-cta',
-  version: 1,
-  defaults: DEFAULTS,
+  id:        'comment-cta',
+  version:   2,
+  placement: Object.freeze({ y: FACE_ZONES.lower.y }),  // 1500 — fully below face zone
+  defaults:  DEFAULTS,
   paramsSchema: Object.freeze({
     keyword: { type: 'text', label: 'Keyword',          default: '' },
     ctaLine: { type: 'text', label: 'CTA line (opt.)',  default: null },
@@ -138,13 +139,14 @@ export const move = {
 
     // ── shimmer sweep ─────────────────────────────────────────────────────
     // Periodic gradient rect sweeps left→right from SHIMMER_START.
+    const shimW = 120;
     let shimmerX = -200;
     if (t >= SHIMMER_START) {
       const shimPhase = ((t - SHIMMER_START) % SHIMMER_PERIOD) / SHIMMER_PERIOD;
       shimmerX = n2(shimPhase * (CARD_W + 160) - 80);
     }
     const shimmerRect = shimmerX > -110 && shimmerX < CARD_W + 90
-      ? `<rect x="${shimmerX}" y="10" width="120" height="${CARD_H - 20}" fill="url(#cta-shim)"/>`
+      ? `<rect x="${shimmerX}" y="10" width="${shimW}" height="${CARD_H - 20}" fill="url(#cta-shim)"/>`
       : '';
 
     // ── panel background ─────────────────────────────────────────────────
@@ -158,7 +160,10 @@ export const move = {
     const clipDef = `<clipPath id="cta-clip"><rect x="0" y="0" width="${CARD_W}" height="${CARD_H}" rx="${CORNER_R}"/></clipPath>`;
 
     // ── shimmer gradient def ─────────────────────────────────────────────
-    const shimGradDef = `<linearGradient id="cta-shim" x1="0" y1="0" x2="1" y2="0">`
+    // gradientUnits="userSpaceOnUse": x1/x2 are in SVG user space (not bounding-box fractions),
+    // so the gradient position shifts with shimmerX each frame — the band visually moves.
+    const shimGradDef = `<linearGradient id="cta-shim" gradientUnits="userSpaceOnUse" `
+      + `x1="${shimmerX}" y1="0" x2="${n2(shimmerX + shimW)}" y2="0">`
       + `<stop offset="0%" stop-color="white" stop-opacity="0"/>`
       + `<stop offset="50%" stop-color="white" stop-opacity="0.35"/>`
       + `<stop offset="100%" stop-color="white" stop-opacity="0"/>`
