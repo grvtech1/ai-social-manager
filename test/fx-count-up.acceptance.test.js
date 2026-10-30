@@ -907,3 +907,36 @@ test('M05 v3 fix: hold-pulse stripe opacity dips at t=2.0 s (pulse center) vs t=
     `stripe opacity at pulse center (t=2.0) must be ≤ 0.5; got ${op2_0}`,
   );
 });
+
+// ── Section 11: accent stripe height (regression guard) ──────────────────────
+
+/**
+ * Parse the height attribute of the accent stripe rect.
+ * The stripe is the only rect with rx="4" (card corners use a larger radius ≥ 16).
+ * This helper must NOT search by height="8" — that would make the test circular.
+ */
+function stripeHeightAttr(svg) {
+  const m = svg.match(/<rect\b[^/]*\brx="4"[^/]*/);
+  if (!m) return null;
+  const hm = m[0].match(/\bheight="([^"]+)"/);
+  return hm ? parseFloat(hm[1]) : null;
+}
+
+test('M05 spec — stripe height: accent stripe is >= 8 px tall for all styles (not a hairline)', () => {
+  // Spec: the blue accent stripe at the top of the card must be at least 8 px tall.
+  // "It was a thin line in review" — lock the minimum height as a regression guard.
+  // Checked at mid-entrance (t=0.2s) when the stripe is fully visible.
+  const d = CLIP_DUR;
+  for (let i = 0; i < ALL_STYLES.length; i++) {
+    const svg = countUp.frame(0.5, d, { to: 40000 }, ALL_STYLES[i]);
+    const h = stripeHeightAttr(svg);
+    assert.ok(
+      h !== null,
+      `${STYLE_IDS[i]}: accent stripe (rx="4") not found in SVG at t=0.5s`,
+    );
+    assert.ok(
+      h >= 8,
+      `${STYLE_IDS[i]}: accent stripe height must be >= 8px; got ${h}px (spec: solid accent band, not a hairline)`,
+    );
+  }
+});
