@@ -882,3 +882,123 @@ test('M08 smear (feGaussianBlur) absent at frame 1 (t=1/FPS) — smear is exactl
     'then the next frame renders sharply; spec: "gone by frame 2"',
   );
 });
+
+// ── Section 17: neo entrance — shadow inside opacity group (HIGH) ─────────────
+// RED until: panelBeforeClip (the #111111 shadow rect) is moved INSIDE the outer
+// <g opacity="..."> group so it fades with the card entrance instead of appearing
+// at full opacity while the card itself is invisible.
+
+test('M08 neo at t=0: shadow rect (fill="#111111") is inside the outer opacity group — no black flash', () => {
+  // HIGH: the neo offset shadow rect must be inside the shared entrance group.
+  // With the current code, panelBeforeClip is emitted BEFORE the <g opacity=...> tag,
+  // so at t=0 the full-black shadow rect is visible while the card opacity is ~0.
+  // This produces a visible black flash at cut-in.
+  assert.ok(move, 'type-reveal.js must export { move }');
+  const params = { ...move.defaults, ...SIMPLE_PARAMS };
+  const f = move.frame(0, CLIP_DUR, params, neoTokens);
+  const gIdx      = f.indexOf('<g opacity=');
+  const shadowIdx = f.indexOf('fill="#111111"');
+  assert.ok(gIdx >= 0, 'SVG must have outer <g opacity= group');
+  assert.ok(shadowIdx >= 0, 'neo SVG must have fill="#111111" shadow rect');
+  assert.ok(
+    shadowIdx > gIdx,
+    `fill="#111111" shadow rect must come AFTER <g opacity= (inside the group) to fade with the card; ` +
+    `got gIdx=${gIdx}, shadowIdx=${shadowIdx}. Currently shadow is outside the group → black flash.`,
+  );
+});
+
+test('M08 neo at t=0: outer group opacity < 0.15 (neo entrance same as other styles)', () => {
+  // The neo entrance must use the same shared cardFrameState opacity as blue/pink.
+  // At t=0 opacity must be < 0.15 regardless of style.
+  assert.ok(move, 'type-reveal.js must export { move }');
+  const params = { ...move.defaults, ...SIMPLE_PARAMS };
+  const f = move.frame(0, CLIP_DUR, params, neoTokens);
+  const op = outerOpacity(f);
+  assert.ok(op !== null, 'neo SVG must have outer <g opacity= group');
+  assert.ok(
+    op < 0.15,
+    `neo group opacity at t=0 must be < 0.15 (entrance fades in); got ${op}`,
+  );
+});
+
+// ── Section 18: word1 contrast on panel (MEDIUM) ──────────────────────────────
+// RED until: word1 uses tokens.ink (dark) on neo's yellow panel instead of white.
+// Blue/pink have no panel; neo's yellow paper (#FFE14D) needs dark word1 text.
+
+/** Relative luminance per WCAG 2.1 formula. */
+function hexLuminance(hex) {
+  const h = hex.replace('#', '');
+  const r = parseInt(h.slice(0, 2), 16) / 255;
+  const g = parseInt(h.slice(2, 4), 16) / 255;
+  const b = parseInt(h.slice(4, 6), 16) / 255;
+  const lin = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+}
+
+/** WCAG contrast ratio between two hex colours. */
+function contrastRatio(a, b) {
+  const l1 = hexLuminance(a), l2 = hexLuminance(b);
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+}
+
+/**
+ * Extract the fill attribute of a <text> element whose text content is exactly
+ * the given word (non-smear mid-hold frame: one element per word, no filter).
+ */
+function word1FillInSvg(svg, word) {
+  const re = new RegExp(`<text\\b([^>]*)>\\s*${word}\\s*<\\/text>`, 'g');
+  const matches = [...svg.matchAll(re)];
+  if (matches.length === 0) return null;
+  const fillM = matches[0][1].match(/\bfill="([^"]+)"/);
+  return fillM ? fillM[1] : null;
+}
+
+test('M08 neo word1 fill is NOT white (#FFFFFF) on yellow panel — dark ink required for contrast', () => {
+  // MEDIUM: neo papers[0] = #FFE14D (yellow). White (#FFFFFF) on yellow has contrast ≈ 1.15:1
+  // (well below WCAG minimum 3:1). word1 must use neoTokens.ink (#111111) instead.
+  // Use a non-smear mid-hold frame so word1 is a single <text> element.
+  assert.ok(move, 'type-reveal.js must export { move }');
+  const params = { ...move.defaults, ...SIMPLE_PARAMS };
+  const f = move.frame(W2_DONE_S + 0.1, CLIP_DUR, params, neoTokens);
+  const fill = word1FillInSvg(f, WORD1);
+  assert.ok(fill !== null,
+    `word1 text element (content="${WORD1}") must exist at mid-hold; ` +
+    `is the text element rendered with a fill attribute?`);
+  assert.notStrictEqual(
+    fill.toLowerCase(), '#ffffff',
+    `word1 fill on neo must NOT be #FFFFFF (white on yellow #FFE14D has contrast ≈ 1.15:1 < 3:1); ` +
+    `should be neoTokens.ink (${neoTokens.ink})`,
+  );
+});
+
+test('M08 neo word1 fill WCAG contrast >= 3:1 against neo paper #FFE14D (seed=0)', () => {
+  // MEDIUM: verify the dark fill actually meets the 3:1 threshold.
+  assert.ok(move, 'type-reveal.js must export { move }');
+  const params = { ...move.defaults, ...SIMPLE_PARAMS };
+  const f = move.frame(W2_DONE_S + 0.1, CLIP_DUR, params, neoTokens);
+  const fill = word1FillInSvg(f, WORD1);
+  assert.ok(fill !== null, `word1 text element must exist`);
+  const paper = '#FFE14D'; // neo papers[0], seed=0
+  const cr = contrastRatio(fill, paper);
+  assert.ok(
+    cr >= 3.0,
+    `word1 fill (${fill}) must have WCAG contrast >= 3:1 against neo paper ${paper}; got ${cr.toFixed(2)}:1. ` +
+    `neoTokens.ink (${neoTokens.ink}) gives ≈ 16.9:1.`,
+  );
+});
+
+test('M08 blue/pink word1 fill is #FFFFFF (white, composited over video — no panel)', () => {
+  // Blue and pink have no backing panel in type-reveal; white text composites over video.
+  // This test ensures the neo ink-fix does not accidentally change blue/pink word1.
+  assert.ok(move, 'type-reveal.js must export { move }');
+  const params = { ...move.defaults, ...SIMPLE_PARAMS };
+  for (const [id, tokens] of [['blue', blueTokens], ['pink', pinkTokens]]) {
+    const f = move.frame(W2_DONE_S + 0.1, CLIP_DUR, params, tokens);
+    const fill = word1FillInSvg(f, WORD1);
+    assert.ok(fill !== null, `${id}: word1 text element must exist at mid-hold`);
+    assert.strictEqual(
+      fill.toLowerCase(), '#ffffff',
+      `${id}: word1 must be white (#FFFFFF) — composited over video (no panel); got "${fill}"`,
+    );
+  }
+});

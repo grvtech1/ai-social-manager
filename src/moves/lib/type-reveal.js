@@ -1,4 +1,4 @@
-// Move: type-reveal v2 — letter-by-letter typewriter title (word1 white + word2 accent) with cursor.
+// Move: type-reveal v3 — letter-by-letter typewriter title (word1 white + word2 accent) with cursor.
 // Spec M08: 1080×300 full-canvas title strip, 144px Inter 800 for both words,
 //           3f/char word1 (white), 2f/char word2 (accent from tokens or accentColor param),
 //           blinking cursor 8×80px (3f on / 3f off from frame 0),
@@ -59,7 +59,7 @@ function typingTimings(word1, word2) {
 // ── Move export ───────────────────────────────────────────────────────────────
 export const move = {
   id:      'type-reveal',
-  version: 2,
+  version: 3,
   defaults: DEFAULTS,
   paramsSchema: Object.freeze({
     word1:       { type: 'text',  label: 'Word 1 (white keyword)',     default: 'ONE'    },
@@ -94,9 +94,13 @@ export const move = {
     const accentColor = params?.accentColor   ?? null;
     const accent      = accentColor ?? tokens?.accent ?? '#FF6B00';
     // Neo differentiator: cursor uses the accent colour so it is visually distinct
-    // from the white cursor in blue/pink styles. Neo has no backing panel so this is
-    // the one element that signals its card-style identity without adding a panel.
+    // from the white cursor in blue/pink styles.
     const cursorFill  = tokens?.panelKind === 'outline-offset' ? accent : '#FFFFFF';
+    // Neo word1 uses dark ink on the yellow panel (WCAG contrast fix).
+    // Blue/pink have no backing panel so word1 stays white (composited over video).
+    const word1Fill   = tokens?.panelKind === 'outline-offset'
+      ? (tokens.ink ?? '#111111')
+      : '#FFFFFF';
 
     // Outer group entrance / exit (opacity < 0.15 at t=0, settles by DURATIONS.short).
     const { opacity, scale, exitDeltaY } = cardFrameState(t, d, ENTRANCE_DUR, EXIT_DUR);
@@ -198,17 +202,17 @@ export const move = {
       const newC1  = word1[n1 - 1];
       const newCX1 = n2(startX + measure(prevW1, FONT_SIZE, 800));
       if (prevW1) {
-        textGroup += `<text x="${startX}" y="${TEXT_Y}" ${FA} fill="#FFFFFF">${esc(prevW1)}</text>`;
+        textGroup += `<text x="${startX}" y="${TEXT_Y}" ${FA} fill="${word1Fill}">${esc(prevW1)}</text>`;
       }
       // New word1 char: blurred for this one frame.
-      textGroup += `<text x="${newCX1}" y="${TEXT_Y}" ${FA} fill="#FFFFFF" filter="url(#tr-smear)">${esc(newC1)}</text>`;
+      textGroup += `<text x="${newCX1}" y="${TEXT_Y}" ${FA} fill="${word1Fill}" filter="url(#tr-smear)">${esc(newC1)}</text>`;
       // word2 has not started yet when smearing word1, but guard defensively.
       if (word2Text) {
         textGroup += `<text x="${word2StartX}" y="${TEXT_Y}" ${FA} fill="${accent}">${esc(word2Text)}</text>`;
       }
     } else if (isSmearWord2 && n2Chars > 0) {
       // Full word1: sharp (typing complete).
-      textGroup += `<text x="${startX}" y="${TEXT_Y}" ${FA} fill="#FFFFFF">${esc(word1Text)}</text>`;
+      textGroup += `<text x="${startX}" y="${TEXT_Y}" ${FA} fill="${word1Fill}">${esc(word1Text)}</text>`;
       // Previously revealed word2 chars (0 … n2Chars-2): sharp.
       const prevW2 = word2.slice(0, n2Chars - 1);
       const newC2  = word2[n2Chars - 1];
@@ -220,7 +224,7 @@ export const move = {
       textGroup += `<text x="${newCX2}" y="${TEXT_Y}" ${FA} fill="${accent}" filter="url(#tr-smear)">${esc(newC2)}</text>`;
     } else {
       // Non-smear frame: render each word as a single <text> element.
-      textGroup += `<text x="${startX}" y="${TEXT_Y}" ${FA} fill="#FFFFFF">${esc(word1Text)}</text>`;
+      textGroup += `<text x="${startX}" y="${TEXT_Y}" ${FA} fill="${word1Fill}">${esc(word1Text)}</text>`;
       if (word2Text) {
         textGroup += `<text x="${word2StartX}" y="${TEXT_Y}" ${FA} fill="${accent}">${esc(word2Text)}</text>`;
       }
@@ -250,10 +254,13 @@ export const move = {
     const cy = n2(CANVAS_H / 2);
     const cyShifted = n2(cy + exitDeltaY);
 
+    // panelBeforeClip (neo's hard-offset shadow rect) is placed INSIDE the opacity group
+    // so it fades with the card entrance instead of flashing black at full opacity while
+    // the card content is still invisible (t=0 opacity ≈ 0).
     return `<svg xmlns="http://www.w3.org/2000/svg" width="${svgW}" height="${svgH}">`
       + `<defs>${smearDef}</defs>`
-      + panelBeforeClip
       + `<g opacity="${opacity}" transform="translate(${cx},${cyShifted}) scale(${n2(scale)}) translate(${n2(-cx)},${n2(-cy)})">`
+      + panelBeforeClip
       + panelBackground
       + textGroup
       + cursorEl
