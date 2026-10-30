@@ -27,15 +27,14 @@ const EXIT_DUR        = 8 / FPS;       // 0.267 s
 const EXIT_SLIDE_Y    = 36;
 const EXIT_BUFFER_DEF = 6 / FPS;       // 0.200 s default exitBuffer
 
-// Content stagger — header overlaps entrance (f3→f9); body starts 2f after entrance.
-// Fix QB#2: per STAGGER.item rule header begins at f3 (not after entrance ends).
-// BODY_START_S = 14/FPS = ENTRANCE_S + BODY_STAGGER_S/2 so bK=0 at the test boundary.
-const HEADER_START_S  = 3 / FPS;                   // 0.100 s — f3, per STAGGER.item rule
-const HEADER_DUR_S    = 6 / FPS;                   // 0.200 s (6f Snap) — complete by f9
-const BODY_START_S    = 14 / FPS;                  // 0.467 s — 2f after 12f entrance ends
-const BODY_DUR_S      = 5 / FPS;                   // 0.167 s (5f Snap) — compressed to fill card
-const BODY_STAGGER_S  = 4 / FPS;                   // stagger between individual bullets
-const ICON_START_S    = BODY_START_S + 3 / FPS;    // 0.633 s
+// Content stagger — spec: "Card lands, THEN internal content staggers in."
+// header starts at ENTRANCE_DUR (12f), body 4f after header, icon 3f after body.
+const HEADER_START_S  = ENTRANCE_DUR;              // 12/30 = 0.400 s — after card settles
+const HEADER_DUR_S    = 6 / FPS;                   // 0.200 s (6f Snap)
+const BODY_STAGGER_S  = 4 / FPS;                   // 4f after header starts
+const BODY_START_S    = HEADER_START_S + BODY_STAGGER_S; // 16/30 = 0.533 s
+const BODY_DUR_S      = 9 / FPS;                   // 0.300 s (9f Snap) — spec
+const ICON_START_S    = BODY_START_S + 3 / FPS;    // 19/30 = 0.633 s
 const ICON_DUR_S      = 12 / FPS;                  // 0.400 s (12f Pop)
 
 // Layout constants
@@ -98,7 +97,7 @@ function computeCardH(params) {
 
 export const move = {
   id: 'info-card',
-  version: 1,
+  version: 2,
 
   defaults: Object.freeze({
     headline:   '',

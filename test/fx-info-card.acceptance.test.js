@@ -1045,3 +1045,59 @@ test('M04 beats ref: content stagger means card and text are NOT identical SVG (
     'SVG at card-settled must differ from SVG at body-stagger-done (stagger adds animation frames; ' +
     'reference had all content appear at once — this must be clearly better)');
 });
+
+// ── Section 17: spec-timing fixes ────────────────────────────────────────────
+// RED until source constants are restored to spec values:
+//   HEADER_START_S = ENTRANCE_DUR (12f, not 3f)
+//   BODY_START_S   = ENTRANCE_DUR + 4/30 (16f, not 14f)
+//   BODY_DUR_S     = 9/30 (9f Snap, not 5f)
+
+/** All visible text elements (opacity > 0.05) in an SVG. */
+function visibleTexts(svg) {
+  return [...svg.matchAll(/<text\b([^>]*)>/g)].filter(m => {
+    const op = m[1].match(/\bopacity="([0-9.]+)"/);
+    return !op || parseFloat(op[1]) > 0.05;
+  });
+}
+
+test('M04 spec — header timing: no text visible one frame before card settles (t = ENTRANCE_S - 1/FPS)', () => {
+  // Spec: "Card lands, THEN internal content staggers in: header (6f Snap)."
+  // Header must not start during the entrance. At t = ENTRANCE_S - 1/FPS (one frame before
+  // card fully settles), no text should yet be visible.
+  // FAILS when HEADER_START_S = 3/FPS (header fully done by 0.3 s — visible at 0.367 s).
+  assert.ok(move, 'info-card.js must export { move }');
+  const t = ENTRANCE_S - 1 / FPS;   // 11/30 ≈ 0.367 s
+  const f = move.frame(t, CLIP_DUR, P_BASIC, blueTokens);
+  const vt = visibleTexts(f);
+  assert.ok(
+    vt.length === 0,
+    `no text must be visible at t=${t.toFixed(4)} s (one frame before card settles); ` +
+    `spec: header starts only AFTER card lands (ENTRANCE_S = ${ENTRANCE_S.toFixed(3)} s); ` +
+    `found ${vt.length} visible text element(s)`,
+  );
+});
+
+test('M04 spec — body duration: body still animating at BODY_START_S + 5/FPS (5 of 9 frames done)', () => {
+  // Spec: body text uses 9f Snap. At 5 frames in, it must still be animating (opacity < 0.95).
+  // FAILS when BODY_DUR_S = 5/FPS: body is fully done before BODY_START_S + 5/FPS is reached
+  // (old source BODY_START_S = 14/30 = 0.467 s, so body is done at 0.634 s, well before 0.700 s).
+  assert.ok(move, 'info-card.js must export { move }');
+  const t = BODY_START_S + 5 / FPS;   // 5 frames into 9f Snap = t ≈ 0.700 s
+  const f = move.frame(t, CLIP_DUR, P_BASIC, blueTokens);
+  // Bullet text elements have explicit opacity from snap easing
+  const bulletTexts = [...f.matchAll(/<text\b([^>]*)>([^<]*)<\/text>/g)]
+    .filter(m => m[2].includes('AI coding'));
+  assert.ok(bulletTexts.length > 0,
+    `bullet text must be present in SVG at t=${t.toFixed(4)} s (body stagger in progress); ` +
+    `expected body to have started at BODY_START_S = ${BODY_START_S.toFixed(4)} s`);
+  const op = bulletTexts.map(m => {
+    const match = m[1].match(/\bopacity="([0-9.]+)"/);
+    return match ? parseFloat(match[1]) : 1.0;
+  });
+  const maxOp = Math.max(...op);
+  assert.ok(
+    maxOp < 0.95,
+    `body text opacity must be < 0.95 at t=${t.toFixed(4)} s (5 of 9 snap frames — not yet settled); ` +
+    `spec: BODY_DUR_S = 9/30 = ${BODY_DUR_S.toFixed(4)} s; got opacity=${maxOp.toFixed(4)}`,
+  );
+});
