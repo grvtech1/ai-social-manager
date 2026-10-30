@@ -517,13 +517,17 @@ test('M2 R3: disclosure text says AI animation and cloned voice, NOT "video clip
       assert.ok(!allText.includes('video clips are AI-generated'),
         `disclosure text must not say "video clips are AI-generated" (syntheticVideo text is wrong for HyperFrames); found in: ${allText.slice(0, 300)}`);
 
-      // Must describe AI animation and cloned voice (aiTwin text covers both)
-      const hasAiAnimation = /lip movements made by AI|AI twin|AI.{0,30}animation/i.test(allText);
-      const hasClonedVoice = /AI clone|cloned voice|clone of my own voice/i.test(allText);
+      // Must describe AI-animated avatar and synthetic voice (syntheticPresenter + syntheticVoice).
+      // aiTwin text ("my real face from an earlier recording") is wrong for Muse/P3 reels — the
+      // Muse rig is not the creator's own face, so aiTwin must NOT appear.
+      const hasAiAnimation = /AI.{0,30}animated|AI.{0,30}animation/i.test(allText);
+      const hasSyntheticVoice = /synthetic.*voice|text-to-speech/i.test(allText);
+      assert.ok(!allText.includes('AI twin'),
+        `disclosure text must NOT say "AI twin" for Muse reels; got: ${allText.slice(0, 300)}`);
       assert.ok(hasAiAnimation,
-        `disclosure text must mention AI animation (lip movements made by AI / AI twin); got: ${allText.slice(0, 300)}`);
-      assert.ok(hasClonedVoice,
-        `disclosure text must mention AI cloned voice; got: ${allText.slice(0, 300)}`);
+        `disclosure text must mention AI-animated avatar (syntheticPresenter text); got: ${allText.slice(0, 300)}`);
+      assert.ok(hasSyntheticVoice,
+        `disclosure text must mention synthetic/TTS voice (syntheticVoice text); got: ${allText.slice(0, 300)}`);
     } finally {
       if (dir) fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -622,4 +626,31 @@ test('F: reelsRenderJob allows a second job when first is already succeeded (not
       fs.rmSync(dir, { recursive: true, force: true });
     }
   }
+);
+
+// ---------------------------------------------------------------------------
+// Item 3 (M3 security): disclosureProfile from spec.json is IGNORED — must
+// come from the job payload only.  An attacker who writes a tampered spec with
+// all-false flags must NOT be able to suppress the AI disclosure.
+// ---------------------------------------------------------------------------
+
+test('M3 security: all-false disclosureProfile in spec.json does not suppress disclosure',
+  { skip: !ffmpegVersion() && 'FFmpeg not installed' },
+  async () => {
+    // runHappyPath passes spec.disclosureProfile = all-false but passes no disclosureProfile
+    // to the job itself.  After the fix, the job ignores spec.disclosureProfile and uses the
+    // hardened default (syntheticPresenter=true).
+    const { result, db } = await runHappyPath({
+      disclosureProfile: { syntheticPresenter: false, aiTwin: false, syntheticVoice: false, animated: false },
+    });
+    // The disclosed package is stored in content_versions (the renders table has no package_json column).
+    const renderRow = db.get('SELECT version_id FROM renders WHERE id = ?', result.renderId);
+    const version = db.get('SELECT package_json FROM content_versions WHERE id = ?', renderRow?.version_id);
+    const pkg = JSON.parse(version?.package_json ?? '{}');
+    assert.strictEqual(
+      pkg.platforms?.youtube?.containsSyntheticMedia,
+      true,
+      'containsSyntheticMedia must be true regardless of all-false flags in spec.json — disclosureProfile must come from job payload, not spec',
+    );
+  },
 );

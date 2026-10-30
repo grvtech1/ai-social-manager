@@ -5,7 +5,7 @@ description: Turn the creator's raw camera takes into a clean take with exact ca
 
 # Take clean-up: what he said, cut clean, captioned exactly
 
-The PC's Whisper (base) cannot follow Hinglish: it heard "aftn mlega", and the captions drifted by 30 s. Always use the large model on Kaggle (free T4, about 30 GPU h a week).
+The PC's Whisper (base) cannot follow Hinglish: it heard "aftn mlega", and the captions drifted by 30 s. Always use the large model on Kaggle (free T4, about 30 GPU h a week). P1 Hindi forced aligner (30 Oct) is now available during transcription to lock Hinglish timing to every word (setting: `production.captions.alignedTimes`, using `indicwav2vec-hindi-weights` from grvpal1 notebook).
 
 ## 0. Local look first, then the cloud first look (needs his go)
 - First do step 1 locally (ffprobe, contact sheet). Trim anything that should never leave the laptop (children, private screens) before any upload.

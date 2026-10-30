@@ -39,6 +39,7 @@ import { findRevisits } from '../research/revisit.js';
 import { regenerateScene } from '../scripting/variants.js';
 import { createMonthlyRecap } from '../research/recap.js';
 import { applyStockPicks, holdIfWaiting } from '../content/presenter-actions.js';
+import { presenterMode } from '../content/presenter.js';
 import { makeStoryboard } from '../content/storyboard-job.js';
 import { canScanFaces, joinPlannedTakes, planJoins, scanTakeFaces, sweepAsrLeftovers, transcribeTakes } from '../content/takes-job.js';
 import { afterPlan, afterPlanChain, afterTranscribe, afterTranscribeChain, asRecordedOnError, clearAiEditWaitingReport, fileRecordingAsTake, insertAiEditWaitingReport, renderAsRecorded, routesThroughAiEdit, SWITCHED_OFF } from '../content/recording-route.js';
@@ -59,6 +60,7 @@ import { fullAiNext } from '../content/full-ai.js';
 import { afterRenderFiled } from '../content/after-render.js';
 import { reelsRenderJob } from './reels-render.js';
 import { validateReelsPaths, reelsProjectsRoot } from '../web/reels-paths.js';
+import { animatedProjectsRoot } from '../web/api-animated.js';
 // Slice 5 (29 Oct 2026): voice audition picker — join selected candidate WAVs then preview.
 import { readCandidates, selectVoiceCandidates } from '../content/voice-candidates.js';
 
@@ -199,7 +201,7 @@ export async function maybeAutoApprove({ db, settings, contentId, log }) {
 }
 
 // quickTunnel: the temporary public link Instagram fetches carousel pictures and chosen covers through (src/publishing/quick-tunnel.js).
-export function createHandlers({ db, secrets, getSettings, quickTunnel = null,veoRuntime = null }) {
+export function createHandlers({ db, secrets, getSettings, quickTunnel = null, veoRuntime = null, _renderer = null }) {
   return {
     ...(veoRuntime?.handlers??{}),
     noop: (p) => p,
@@ -340,7 +342,16 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null,ve
         ctx.log(`script ready — waiting for ${wait} before rendering`);
         return { ...r, waitingFor: wait };
       }
-      if (chain) enqueue(db, { type: 'content.render', payload: { contentId, chain: true }, idempotencyKey: `render:${r.versionId}`, maxAttempts: 2 });
+      // Item 2(b): animated packages must not be auto-rendered via content.render —
+      // the animated render pipeline is triggered separately (Studio → Animated video).
+      if (chain) {
+        const scripted = currentVersion(db, contentId);
+        if (presenterMode(scripted?.package) === 'animated') {
+          ctx.log('Script tayar — Animated video banao se banao (Studio → Animated video)');
+        } else {
+          enqueue(db, { type: 'content.render', payload: { contentId, chain: true }, idempotencyKey: `render:${r.versionId}`, maxAttempts: 2 });
+        }
+      }
       return r;
     },
 
@@ -351,6 +362,14 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null,ve
     'editor.delivery': (payload) => renderEditorDelivery({db,...payload}),
     'content.render': async ({ contentId, force = false, chain = true, local = false }, ctx) => {
       const settings = getSettings();
+      // Item 2(a): animated packages use the animated render pipeline (Studio → Animated video).
+      // Skip silently so no Kaggle upload is triggered. The animated render job is enqueued
+      // separately by POST /api/content/:id/animated-render.
+      const currentPkg = currentVersion(db, contentId)?.package;
+      if (presenterMode(currentPkg) === 'animated') {
+        ctx.log('Animated presenter hai — animated render workflow se banao (Studio → Animated video)');
+        return { skipped: 'animated' };
+      }
       // Cloud rendering (Setup): the render joins the next Kaggle batch; QC starts when it comes back.
       // A metadata-only edit still reuses the last render here at once.
       if (!local && cloudConfigured(settings, secrets) && (force || !canReuseRender(db, settings, contentId))) {
@@ -374,11 +393,19 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null,ve
       specFile: payload.specFile,
       // M1: contentId comes from the POST body (stored in payload), never from the spec file.
       contentId: payload.contentId,
-      // M3/A: Re-validate paths + snapshot inside the job to close the TOCTOU window.
-      // The validator returns { projectDir, voiceFile, specFile } with resolved absolute paths.
-      _validatePaths: (d, v, s) => validateReelsPaths(d, v, s, reelsProjectsRoot()),
+      // M3 security: disclosureProfile from the job payload (server-side, trusted), never spec.json.
+      disclosureProfile: payload.disclosureProfile ?? null,
+      // H2: animated projects live in animatedProjectsRoot(), not reelsProjectsRoot().
+      // payload.root === 'animated' is set by enqueueAnimatedRender; all other reels.render
+      // jobs continue to use reelsProjectsRoot() (unchanged from before).
+      _validatePaths: (d, v, s) => validateReelsPaths(
+        d, v, s,
+        payload.root === 'animated' ? animatedProjectsRoot() : reelsProjectsRoot(),
+      ),
       // A: _snapshotProject defaults to the real snapshotProject in reels-render.js
       // F: Pass job id so the duplicate-running check can exclude self
+      // _renderer: injectable for tests — null means use the real runHyperFrames renderer
+      ...(_renderer !== null ? { renderer: _renderer } : {}),
       jobId: ctx.job.id,
       log: ctx.log,
       signal: ctx.signal,

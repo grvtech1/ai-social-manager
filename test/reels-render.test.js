@@ -423,3 +423,60 @@ test('reelsRenderJob: filing a new version of an existing content item transitio
     }
   }
 );
+
+// ---------------------------------------------------------------------------
+// Item 3: EPERM/EBUSY retry — antivirus/indexer on Windows gives EPERM;
+// the job must retry the rename a few times with backoff before falling back
+// to copy+verify+delete.
+// ---------------------------------------------------------------------------
+
+test('reelsRenderJob: EPERM on renameSync twice → retries then succeeds on 3rd attempt',
+  { skip: !ffmpegVersion() && 'FFmpeg not installed' },
+  async () => {
+    const { reelsRenderJob } = await import('../src/jobs/reels-render.js');
+    const db = freshDb();
+    const settings = settingsFor(db, { publishing: { platforms: ['youtube', 'instagram'] } });
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'asm-reels-eperm-'));
+    try {
+      const projectDir = path.join(dir, 'proj');
+      fs.mkdirSync(path.join(projectDir, 'assets'), { recursive: true });
+      const voiceWav = await monoWav(path.join(projectDir, 'assets'), 'vo.wav');
+      const spec = await minimalSpec(db, settings);
+      const specFile = path.join(dir, 'spec.json');
+      fs.writeFileSync(specFile, JSON.stringify(spec));
+
+      // Inject a renameSync that throws EPERM twice, then succeeds on the 3rd call.
+      // RED: current code throws EPERM immediately (only EXDEV is retried).
+      // GREEN: retry logic retries EPERM and the 3rd call succeeds.
+      let renameAttempts = 0;
+      const _renameSync = (src, dst) => {
+        renameAttempts += 1;
+        if (renameAttempts <= 2) {
+          const err = Object.assign(new Error('operation not permitted'), { code: 'EPERM' });
+          throw err;
+        }
+        fs.renameSync(src, dst);
+      };
+
+      const result = await runInJob(() =>
+        reelsRenderJob({
+          db, settings,
+          projectDir, voiceFile: voiceWav, specFile,
+          renderer: fakeRenderer,
+          log: () => {},
+          _renameSync,
+          _validatePaths: (d, v, s) => ({ projectDir: d, voiceFile: v, specFile: s }),
+          _snapshotProject: (src) => src,
+        })
+      );
+
+      assert.ok(renameAttempts >= 3, `_renameSync must be called at least 3 times; called ${renameAttempts}`);
+      const render = db.get('SELECT * FROM renders WHERE id = ?', result.renderId);
+      assert.ok(render, 'render row must exist after EPERM retry success');
+      assert.equal(render.status, 'succeeded', 'render must be succeeded after EPERM retries');
+      assert.ok(fs.existsSync(render.video_path), 'video file must exist after retry');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+);

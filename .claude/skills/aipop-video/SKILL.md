@@ -29,9 +29,10 @@ He judges by eye on his phone. Finish real videos; do not build features. Policy
 | 3b | Full-AI reel: voice takes on Kaggle, pick, build, stage, render | `aipop-reel` | Runs the Kaggle launch command; listens to the voice |
 | 4 | Screen recording or real web pages for demo points | `screen-demo-prep`, `page-bands.cjs` | Records the screen (camera route) |
 | 5 | B-roll, only where literal | `broll-shots` | Makes clips in Flow (optional) |
-| 6 | Edit in Studio → **Edit room** (drafts, undo/redo, autosave, split/reorder/remove, Apply → preview, restore; since 28 Oct) | the app | Edits by hand if he wants |
+| 6 | Edit in Studio → **Edit room** (#/editor/<id>; drafts, undo/redo, autosave, preview, word-level trim, caption/voice tweaks, draft recovery; 30 Oct) | the app | Edits by hand if he wants |
 | 7 | Render, then diagnostics and fixes of what is clearly broken | `video-review` (incl. the 1-min technical gate) | — |
 | 8 | Needs-review preview packet, his judgments in Studio, then export | the app's Studio → Approve | Watches with sound, ticks his checks, says yes |
+| 9 | Deploy to live (one-line command) | `.\scripts\deploy.ps1 -Branch <branch>` | — |
 
 ## Recording brief (camera route; send with the script, short Hinglish)
 - Phone camera app: portrait, 1080p, 30 fps (fixed frame rate if offered). Not Phone Link or a webcam (black bars, low resolution).

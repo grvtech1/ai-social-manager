@@ -57,6 +57,7 @@ import { registerShotProject } from './web/api-shot-project.js';
 import { registerEditorMotion } from './web/api-editor-motion.js';
 import { registerEditorDelivery } from './web/api-editor-delivery.js';
 import { registerFbVersion } from './web/api-fb-version.js';
+import { registerAnimatedRender } from './web/api-animated.js';
 import { createPhoneAccess, createPhoneHost, createServeControl, phoneCookie } from './web/phone.js';
 import { createTelegramService } from './notify/telegram.js';
 import { randomToken, nowIso } from './core/util.js';
@@ -174,6 +175,7 @@ async function main() {
   registerAutomation(router, ctx);
   registerIdeas(router, ctx);
   registerPresenter(router, ctx);
+  registerAnimatedRender(router, ctx);
   registerPhone(router, ctx);
   registerCovers(router, ctx);
   registerImagePosts(router, ctx);

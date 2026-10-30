@@ -191,6 +191,8 @@ const PHONE_BLOCKED = [
   [/^\/api\/learning\/(seed|rules\/[^/]+\/(confirm|undo))$/, 'write'],
   // L7: Reel render accesses local project/voice files and runs HyperFrames — laptop only.
   [/^\/api\/reels\/render$/, 'any'],
+  // Animated presenter build + HyperFrames render: reads local rig files, copies WAV, runs reels.render — laptop only.
+  [/^\/api\/content\/[^/]+\/animated-render$/, 'any'],
 ];
 
 // Jobs only the laptop may start again (POST /api/jobs/:id/retry): the same reasons as above.
