@@ -105,8 +105,11 @@ const MOVE_ID_RE = /^[a-z][a-z0-9-]*$/;
 
 /**
  * M2: coerce params based on the module's paramsSchema so the editor can send
- * - list fields as a comma-separated string  → split to trimmed, non-empty array
+ * - list fields as a newline-separated string  → split to trimmed, non-empty array
+ *   (ONE ITEM PER LINE; commas are never treated as separators so Indian numbers
+ *   like "Rs 40,000" stay intact)
  * - blank number fields as 0 (Number('') = 0) → replace with the schema default
+ *   (handles both min > 0 and default: null cases, e.g. step-card.total)
  *
  * Returns a new params object (immutable: never mutates the input).
  */
@@ -115,14 +118,16 @@ function coerceParams(params, schema) {
   const result = { ...params };
   for (const [key, desc] of Object.entries(schema)) {
     if (desc.type === 'list' && typeof result[key] === 'string') {
-      result[key] = result[key].split(',').map((s) => s.trim()).filter(Boolean);
-    } else if (
-      desc.type === 'number' &&
-      result[key] === 0 &&
-      desc.min != null && desc.min > 0
-    ) {
-      // blank number field: 0 is below min (means the user cleared the input)
-      result[key] = desc.default ?? null;
+      // Newlines only: a string with no newline becomes a single-item array.
+      result[key] = result[key].split('\n').map((s) => s.trim()).filter(Boolean);
+    } else if (desc.type === 'number' && result[key] === 0) {
+      // blank number field: 0 means the user cleared the input.
+      // Replace with schema default when: (a) 0 is below min, or (b) default is not 0/undefined.
+      const belowMin = desc.min != null && 0 < desc.min;
+      const defaultIsNotZero = desc.default !== undefined && desc.default !== 0;
+      if (belowMin || defaultIsNotZero) {
+        result[key] = desc.default !== undefined ? desc.default : null;
+      }
     }
   }
   return result;

@@ -61,7 +61,12 @@ window.pixelMatchSetup = async function () {
     uid: 'px-mv-1',
     move: 'pixel-match-move',
     moveVersion: 1,
-    anchor: { wordIdx: 0, phrase: '', startTime: 0, duration: 2 },
+    // L3: use top-level duration (what the render engine stores) not anchor.duration (legacy field).
+    // resolvedStart=0 so preview.js uses it directly; resolvedEnd=2 gives duration=2.
+    duration: 2,
+    resolvedStart: 0,
+    resolvedEnd: 2,
+    anchor: { wordIdx: 0, phrase: '' },
     params: {},
     place: { zone: 'top', layer: 0 },
     status: 'keep',

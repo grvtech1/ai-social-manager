@@ -121,7 +121,7 @@ export const move = {
   version: 1,
   defaults: Object.freeze({ items: [] }),
   paramsSchema: Object.freeze({
-    items: { type: 'list', label: 'Items (comma-separated)', default: [] },
+    items: { type: 'list', label: 'Items (har line ek item)', default: [] },
   }),
 
   validate(params) {

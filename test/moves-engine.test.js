@@ -8,7 +8,7 @@ import os from 'node:os';
 import { ensureDataDirs, paths } from '../src/config.js';
 import { move as fixtureMod } from './fixtures/moves/count-up-fixture.js';
 import { registry } from '../src/moves/registry.js';
-import { renderMoveFrames, MOVES_FPS } from '../src/moves/engine-svg.js';
+import { renderMoveFrames, countMoveFrames, MOVES_FPS } from '../src/moves/engine-svg.js';
 import { moveHash, cacheHit, storeFrames, hardLinkFrames, moveCacheDir } from '../src/moves/cache.js';
 
 registry.register(fixtureMod);
@@ -28,8 +28,11 @@ test('renderMoveFrames produces at least 1 PNG file per second of duration', { s
   const instance = { uid: 'u1', move: fixtureMod.id, version: fixtureMod.version, hash, params, spans, start: 0, end: d };
 
   const { files, framesDrawn } = await renderMoveFrames(instance, dir, {});
-  assert.ok(files.length >= MOVES_FPS * d, `Expected >= ${MOVES_FPS * d} frames, got ${files.length}`);
+  // New contract: file count == countMoveFrames(instance) (span frames + 1 hold).
+  const expected = countMoveFrames(instance);
+  assert.strictEqual(files.length, expected, `PNG count must equal countMoveFrames: expected ${expected}, got ${files.length}`);
   assert.ok(framesDrawn > 0, 'First render must draw at least 1 frame');
+  assert.ok(framesDrawn < files.length, 'Hold frame must be in addition to drawn frames');
   for (const f of files) assert.ok(fs.existsSync(f), `Frame file must exist: ${f}`);
 });
 
@@ -85,8 +88,15 @@ test('renderMoveFrames only draws frames inside spans (holds last frame outside)
   const instance = { uid: 'u1', move: fixtureMod.id, version: fixtureMod.version, hash, params, spans, start: 0, end: d };
 
   const { framesDrawn, files } = await renderMoveFrames(instance, dir, {});
+  // New contract:
+  // (a) PNG count equals countMoveFrames(instance) — span frames + 1 hold
+  const expected = countMoveFrames(instance);
+  assert.strictEqual(files.length, expected, `PNG count must equal countMoveFrames: expected ${expected}, got ${files.length}`);
+  // (b) Only span frames are drawn; no PNG written for times outside spans except the hold
   const spanFrames = Math.ceil(0.3 * MOVES_FPS);
   assert.ok(framesDrawn <= spanFrames + 1, `Should draw only span frames, drew ${framesDrawn} (span=${spanFrames})`);
-  // But total file count equals all frames for the duration
-  assert.ok(files.length >= MOVES_FPS * d, `All ${MOVES_FPS * d} frames must exist (held or drawn)`);
+  // (c) The last file is the hold frame (a copy of the last drawn frame)
+  assert.ok(fs.existsSync(files[files.length - 1]), 'Last file (hold frame) must exist');
+  // (d) framesDrawn < files.length (hold frame is extra)
+  assert.ok(framesDrawn < files.length, 'Hold frame must be separate from drawn frames');
 });

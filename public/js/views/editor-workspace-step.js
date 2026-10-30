@@ -410,7 +410,8 @@ async function coverStep(el, { d, jobs, refresh, current }) {
 
 /**
  * Build a params form from a move's paramsSchema (descriptor format) or legacy flat defaults.
- * Each descriptor key: { type: 'number'|'text'|'select', label, default, min?, max?, options? }
+ * Each descriptor key: { type: 'number'|'text'|'list'|'select', label, default, min?, max?, options? }
+ * List params use a textarea (one item per line) so commas in values (Indian numbers etc.) are preserved.
  * Legacy flat defaults (scalar values) fall back to text inputs.
  */
 function paramsForm(moveId, schema, current) {
@@ -426,6 +427,11 @@ function paramsForm(moveId, schema, current) {
     }
     if (descriptor.type === 'number') {
       return html`<label class="ew-move-param">${descriptor.label ?? key}<input type="number" min="${descriptor.min ?? ''}" max="${descriptor.max ?? ''}" value="${val ?? ''}" data-param-key="${key}" data-param-move="${moveId}"></label>`;
+    }
+    if (descriptor.type === 'list') {
+      // Har line ek item. Send the raw text; server splits on newlines only.
+      const textVal = Array.isArray(val) ? val.join('\n') : (val ?? '');
+      return html`<label class="ew-move-param">${descriptor.label ?? key}<textarea rows="3" placeholder="har line ek item" data-param-key="${key}" data-param-move="${moveId}" data-param-list="true">${textVal}</textarea></label>`;
     }
     return html`<label class="ew-move-param">${descriptor.label ?? key}<input type="text" value="${val ?? ''}" data-param-key="${key}" data-param-move="${moveId}"></label>`;
   }).join('');
@@ -539,13 +545,16 @@ async function effectsStep(el, ctx) {
       });
     });
 
-    // Param change (number / text / select): update localMoves, refresh the dirty indicator,
-    // and signal the preview overlay — all within < 100 ms.
+    // Param change (number / text / list textarea / select): update localMoves, refresh the dirty
+    // indicator, and signal the preview overlay — all within < 100 ms.
     root.querySelectorAll('[data-param-key]').forEach((inp) => {
       inp.addEventListener('input', () => {
         const uid = inp.dataset.paramMove;
         const key = inp.dataset.paramKey;
-        const rawVal = inp.type === 'number' ? Number(inp.value) : inp.value;
+        // list textarea: split on newlines client-side so preview.js receives an array
+        const rawVal = inp.dataset.paramList
+          ? inp.value.split('\n').map((s) => s.trim()).filter(Boolean)
+          : inp.type === 'number' ? Number(inp.value) : inp.value;
         localMoves = localMoves.map((m) => {
           if (m.uid !== uid) return m;
           return { ...m, params: { ...m.params, [key]: rawVal } };

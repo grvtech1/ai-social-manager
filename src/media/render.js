@@ -881,9 +881,13 @@ export function canReuseRender(db, settings, contentId) {
   try{pkg=editorSourcePackage(db,version);}catch{return false;}
   const styled=withCardStyle(settings,pkg);
   settings=withEditSettings({...styled,production:{...styled.production,voice:voiceFor(styled,pkg)}},pkg);
+  // NEW-M1: compute face/mixed the same way renderContent does, so layoutAwareApprovedKey
+  // returns null for non-face layouts — matching the fingerprint renderContent stores.
+  const layout = chooseLayout(db, settings, pkg);
+  const face = layout === 'face' || layout === 'mixed';
   const narrationAsset = db.get("SELECT * FROM assets WHERE content_id = ? AND kind = 'audio_narration' ORDER BY created_at DESC LIMIT 1", contentId);
   const screen = screenKey(screenAssets(pkg.scenes.map((s) => clipSourceFor(db, s).asset)), settings);
-  const fingerprint = sha256(canonicalJson(renderFingerprintInput(pkg, renderSettings(settings, narrationAsset, pkg, transcriptKey(db, pkg), screen, approvedTimelineKey(db, version.id)))));
+  const fingerprint = sha256(canonicalJson(renderFingerprintInput(pkg, renderSettings(settings, narrationAsset, pkg, transcriptKey(db, pkg), screen, layoutAwareApprovedKey(db, version.id, face)))));
   const prior = db.get("SELECT video_path FROM renders WHERE content_id = ? AND fingerprint = ? AND status = 'succeeded' ORDER BY created_at DESC LIMIT 1", contentId, fingerprint);
   return Boolean(prior?.video_path && fs.existsSync(prior.video_path));
 }

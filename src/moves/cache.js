@@ -14,10 +14,13 @@ const BUDGET_BYTES = 500e6;
 
 /**
  * The unique hash for a set of move render inputs.
- * When the move version or params change, the hash changes, invalidating the cache.
+ * When the move version, params, or duration changes, the hash changes, invalidating the cache.
+ * L4: duration is included because count-up spans depend on overlay length
+ * (mod.spans(duration, params) → different span frames for different durations).
+ * The duration argument is optional for backward compatibility with old call sites.
  */
-export function moveHash(moveId, version, params, size, fps, style) {
-  return sha256(canonicalJson({ moveId, version, params, size, fps, style })).slice(0, 40);
+export function moveHash(moveId, version, params, size, fps, style, duration) {
+  return sha256(canonicalJson({ moveId, version, params, size, fps, style, ...(duration != null ? { duration } : {}) })).slice(0, 40);
 }
 
 /** The canonical cache directory for a given hash. */

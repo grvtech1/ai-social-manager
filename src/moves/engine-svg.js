@@ -27,16 +27,22 @@ function inSpans(t, spans) {
 
 /**
  * Compute the number of frames renderMoveFrames will write for `instance`.
- * Deterministic: span frames + 1 hold frame (if the module has any spans).
- * Used by composeFace to add tpad on both cache-hit and cache-miss paths.
+ * Mirrors the exact loop in renderMoveFrames (span frames + 1 hold) so the count
+ * is byte-for-byte consistent — composeFace uses it to set `tpad` duration.
  */
 export function countMoveFrames(instance) {
   const mod = getMove(instance.move, instance.version);
   const d = instance.end - instance.start;
   const params = { ...mod.defaults, ...instance.params };
   const spans = instance.spans ?? mod.spans(d, params);
-  const spanFrames = spans.reduce((sum, [a, b]) => sum + Math.ceil((b - a) * MOVES_FPS), 0);
-  return spanFrames > 0 ? spanFrames + 1 : 1; // at least 1 frame
+  // Use the same iteration as renderMoveFrames: t = i / MOVES_FPS, check inSpans.
+  const frameCount = Math.max(1, Math.ceil(d * MOVES_FPS));
+  let spanFrames = 0;
+  for (let i = 0; i < frameCount; i++) {
+    const t = i / MOVES_FPS;
+    if (inSpans(t, spans)) spanFrames++;
+  }
+  return spanFrames > 0 ? spanFrames + 1 : 1; // at least 1 hold frame
 }
 
 /**

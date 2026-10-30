@@ -171,10 +171,19 @@ export function mountPreviewOverlay(video, getMoves) {
         const mod = await getMoveModule(m.move);
         if (!mod) continue;
         // Anchor word time: use resolvedStart (set by getTimeline after a render), falling back to
-        // anchor.startTime (field never stored — always undefined), then a rough estimate.
-        // L3: resolvedStart is the correct field; anchor.startTime was an old incorrect reference.
-        const anchorStart = m.resolvedStart ?? m.anchor?.startTime ?? (videoTime > 0 ? Math.max(0, videoTime - 0.5) : 0);
-        const duration = m.anchor?.duration ?? 2;
+        // a rough estimate based on video position.
+        // L3: resolvedStart is the correct field; anchor.startTime was never stored.
+        const anchorStart = m.resolvedStart ?? (videoTime > 0 ? Math.max(0, videoTime - 0.5) : 0);
+
+        // Duration: use resolvedEnd-resolvedStart (set by getTimeline using clamp(m.duration,1,10)).
+        // For a fresh suggestion not yet saved, compute from m.duration with the same clamp.
+        // Never use anchor.duration (a now-removed legacy field).
+        const ANCHOR_DEFAULT_DUR = 2.5;
+        const ANCHOR_MIN_DUR = 1;
+        const ANCHOR_MAX_DUR = 10;
+        const duration = m.resolvedEnd != null && m.resolvedStart != null
+          ? m.resolvedEnd - m.resolvedStart
+          : Math.min(Math.max(m.duration ?? ANCHOR_DEFAULT_DUR, ANCHOR_MIN_DUR), ANCHOR_MAX_DUR);
         const localT = videoTime - anchorStart;
         if (localT < 0 || localT > duration) continue;
 

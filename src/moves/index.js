@@ -205,7 +205,9 @@ export async function renderMoveOverlays(db, versionId, dir, shape, spoken, styl
       const box = pickZone({ moveSize: size, faceRect: itemFaceRect, preferredZone: item.place?.zone });
       if (!box) { dropped.push(`${item.uid}: no free zone`); continue; }
 
-      const hash = moveHash(mod.id, mod.version, params, size, MOVES_FPS, style);
+      // L4: include clamped duration in the hash — count-up spans vary with overlay length.
+      const dur = Math.min(Math.max(item.end - item.start, 1), 10);
+      const hash = moveHash(mod.id, mod.version, params, size, MOVES_FPS, style, dur);
       const spans = mod.spans(item.end - item.start, params);
       instances.push({ uid: item.uid, move: mod.id, version: mod.version, hash, params, spans, start: item.start, end: item.end, box, layer: item.place?.layer ?? 'above' });
     } catch {
