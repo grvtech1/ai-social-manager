@@ -105,6 +105,46 @@ function makeSheet(m, params, tokens, filename) {
   console.log(`  ${filename}  ${sheet.length} bytes  (${frameW}×${frameH} per frame)`);
 }
 
+// ── entrance strip (12 frames, 0–0.6 s at 20 fps) ────────────────────────────
+// Shows the card entrance animation (first 0.6 s at 20 fps = 12 frames).
+function makeEntranceStrip(m, params, tokens, filename) {
+  const FPS = 20;
+  const FRAMES = 12;
+  const d = 3.0; // total clip duration (entrance is first 0.6 s)
+  const times = Array.from({ length: FRAMES }, (_, i) => i / FPS);
+  const size = m.size(params, tokens);
+
+  const GAP = 6;
+  const TOP_H = 36;
+  const BOT_H = 20;
+  const PAD = 12;
+  const frameW = size.w;
+  const frameH = size.h;
+  const sheetW = frameW * FRAMES + GAP * (FRAMES - 1) + PAD * 2;
+  const sheetH = frameH + TOP_H + BOT_H + PAD * 2;
+
+  const pngs = times.map((t) => svgToPng(m.frame(t, d, params, tokens)));
+
+  let svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${sheetW}" height="${sheetH}">`;
+  svg += `<rect width="${sheetW}" height="${sheetH}" fill="#1A1F36" rx="12"/>`;
+  svg += `<text x="${sheetW / 2}" y="${PAD + 22}" font-family="Inter" font-weight="700" font-size="17" fill="#DDE1EA" text-anchor="middle">${esc(m.id)} entrance — ${esc(filename.replace(`${m.id}-`, '').replace('-entrance.png', ''))} (12f @ 20fps)</text>`;
+
+  pngs.forEach((png, i) => {
+    const x = PAD + i * (frameW + GAP);
+    const y = TOP_H + PAD;
+    const b64 = png.toString('base64');
+    svg += `<image href="data:image/png;base64,${b64}" x="${x}" y="${y}" width="${frameW}" height="${frameH}"/>`;
+    svg += `<rect x="${x}" y="${y}" width="${frameW}" height="${frameH}" fill="none" stroke="#3A4060" stroke-width="1" rx="2"/>`;
+    svg += `<text x="${x + frameW / 2}" y="${y + frameH + 14}" font-family="Inter" font-weight="400" font-size="11" fill="#9BA3B4" text-anchor="middle">f${i}</text>`;
+  });
+
+  svg += '</svg>';
+  const strip = svgToPng(svg);
+  const outPath = path.join(OUT, filename);
+  fs.writeFileSync(outPath, strip);
+  console.log(`  ${filename}  ${strip.length} bytes  (${sheetW}×${sheetH})`);
+}
+
 console.log('Generating contact sheets (normal + stress, 3 styles)...');
 let total = 0;
 for (const { move: m, normal, stress } of MOVE_SPECS) {
@@ -121,4 +161,20 @@ for (const { move: m, normal, stress } of MOVE_SPECS) {
     }
   }
 }
-console.log(`Done. ${total} sheets → ${OUT}`);
+console.log(`Done. ${total} standard sheets.`);
+
+console.log('\nGenerating entrance strips (12f @ 20fps, normal params, 3 styles)...');
+let strips = 0;
+for (const { move: m, normal } of MOVE_SPECS) {
+  for (const { id: styleId, tokens } of STYLES) {
+    const filename = `${m.id}-${styleId}-entrance.png`;
+    try {
+      makeEntranceStrip(m, normal, tokens, filename);
+      strips += 1;
+    } catch (err) {
+      console.error(`  ${filename}: FAILED: ${err.message}`);
+      console.error(err.stack);
+    }
+  }
+}
+console.log(`Done. ${strips} entrance strips → ${OUT}`);
