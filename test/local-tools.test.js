@@ -13,15 +13,17 @@ test('the Piper paths come only from data/local-tools.json', () => {
   fs.mkdirSync(paths.data, { recursive: true });
   try {
     fs.rmSync(file, { force: true });
-    assert.deepEqual(localTools(), { piperExe: '', piperModel: '', publicBaseUrl: '', pythonExe: '', cloudflaredExe: '' }, 'no file: not set up (a value stored in the settings earlier is not used)');
+    // 30 Oct 2026: the animated presenter's rig, Rhubarb and gsap paths are local-only too (programs and files the app runs).
+    const none = { piperExe: '', piperModel: '', publicBaseUrl: '', pythonExe: '', cloudflaredExe: '', animatedRigDir: '', animatedRhubarbPath: '', animatedGsapPath: '' };
+    assert.deepEqual(localTools(), none, 'no file: not set up (a value stored in the settings earlier is not used)');
     fs.writeFileSync(file, JSON.stringify({ piperExe: 'D:\\tools\\piper.exe', piperModel: 'D:\\tools\\hi.onnx' }));
-    assert.deepEqual(localTools(), { piperExe: 'D:\\tools\\piper.exe', piperModel: 'D:\\tools\\hi.onnx', publicBaseUrl: '', pythonExe: '', cloudflaredExe: '' });
+    assert.deepEqual(localTools(), { ...none, piperExe: 'D:\\tools\\piper.exe', piperModel: 'D:\\tools\\hi.onnx' });
     fs.writeFileSync(file, '{ not json');
-    assert.deepEqual(localTools(), { piperExe: '', piperModel: '', publicBaseUrl: '', pythonExe: '', cloudflaredExe: '' }, 'an unreadable file is ignored');
+    assert.deepEqual(localTools(), none, 'an unreadable file is ignored');
   } finally {
     fs.rmSync(file, { force: true });
   }
-  assert.deepEqual(LOCAL_ONLY_SETTINGS.map((k) => k.join('.')), ['production.voice.piperExe', 'production.voice.piperModel', 'publishing.instagram.publicBaseUrl', 'ai.local.baseUrl']);
+  assert.deepEqual(LOCAL_ONLY_SETTINGS.map((k) => k.join('.')), ['production.voice.piperExe', 'production.voice.piperModel', 'publishing.instagram.publicBaseUrl', 'ai.local.baseUrl', 'presenter.animated.rigDir', 'presenter.animated.rhubarbPath', 'presenter.animated.gsapPath']);
 });
 
 // ---- Fix 3: AI baseUrl allow-list (guards against SSRF via a stolen session) ----
