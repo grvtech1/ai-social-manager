@@ -23,6 +23,7 @@ import { composeMoveOverlays } from './compose.js';
 import { pickZone } from './layout.js';
 import { faceExtentForCue } from '../media/silhouette.js';
 import { sha256, canonicalJson } from '../core/util.js';
+import { normaliseWord } from './normalise.js';
 
 // ── Startup registration — register all 5 moves so getMove() works at render time.
 // These imports are inside src/moves/lib and src/moves/shared only (purity rule satisfied).
@@ -120,6 +121,10 @@ export async function renderMoveOverlays(db, versionId, dir, shape, spoken, styl
   try { moves = JSON.parse(row.moves_json || '[]'); } catch { return { overlays: [], moveQcWarning: null }; }
   if (!Array.isArray(moves) || moves.length === 0) return { overlays: [], moveQcWarning: null };
 
+  // H1: filter out explicitly dropped moves before any processing.
+  moves = moves.filter((m) => m.status !== 'drop');
+  if (moves.length === 0) return { overlays: [], moveQcWarning: null };
+
   // Soft-fail guard: word-anchored moves (anchor.wordIdx, no top-level start/end) need a spoken
   // word timeline to resolve timing. Without it resolveWordAnchors returns moves unchanged,
   // start/end stay undefined, d=NaN, frameCount=NaN — zero frames drawn, nothing shown.
@@ -141,6 +146,11 @@ export async function renderMoveOverlays(db, versionId, dir, shape, spoken, styl
   const instances = [];
   const dropped = [];
   for (const item of resolved.slice(0, MAX_OVERLAYS)) {
+    // H4: drop and warn on any non-finite start/end before compose.
+    if (!Number.isFinite(item.start) || !Number.isFinite(item.end)) {
+      dropped.push(`${item.uid ?? '?'}: non-finite start/end — anchor word not found in spoken list`);
+      continue;
+    }
     try {
       const mod = getMove(item.move, item.moveVersion ?? 1);
       const params = { ...mod.defaults, ...item.params };
@@ -195,14 +205,20 @@ export async function renderMoveOverlays(db, versionId, dir, shape, spoken, styl
 
 // ── internals ──────────────────────────────────────────────────────────────
 
-/** Normalise a single word for phrase matching: lower-case, strip trailing punctuation. */
-function normaliseWord(text) {
-  return (text ?? '').trim().toLowerCase().replace(/[.,!?;:'"()]+$/, '');
-}
+// H3: duration bounds for word-anchored moves.
+const ANCHOR_MIN_DURATION = 1.0;  // seconds
+const ANCHOR_MAX_DURATION = 10.0; // seconds
+const ANCHOR_DEFAULT_DURATION = 2.5; // matches director's DEFAULT_DURATION
 
 /**
  * Resolve word-anchor { wordIdx, phrase } to start/end seconds using spoken words.
  * Falls back to the times stored on each move item when no spoken list is available.
+ *
+ * H4: words are looked up by their idx field (Map), not by array position, so moves
+ * remain correct when some scene's words were skipped in the render's word-building loop.
+ *
+ * H3: end time is start + clamp(item.duration ?? ANCHOR_DEFAULT_DURATION, 1, 10).
+ * This prevents the zero-duration glitch where end ≈ start + 0.35 s (single anchor word).
  *
  * Issue 1(c): If the word at anchor.wordIdx no longer matches the phrase's first word
  * (because a word was trimmed between renders), we search within ±REANCHOR_RADIUS words.
@@ -216,7 +232,12 @@ function normaliseWord(text) {
 function resolveWordAnchors(moves, spoken, warnings = []) {
   if (!spoken?.words?.length) return moves;
 
-  const REANCHOR_RADIUS = 5; // search up to 5 words either side of old index
+  // H4: build an idx → word Map so lookups are by idx, not array position.
+  const wordMap = new Map(spoken.words.map((w) => [w.idx ?? w, w]));
+  // Secondary: sorted idx list for the radius search (REANCHOR).
+  const sortedIdxs = [...wordMap.keys()].sort((a, b) => a - b);
+
+  const REANCHOR_RADIUS = 5; // search up to 5 word-idx steps either side of old index
 
   const resolved = moves.map((item) => {
     const anchor = item.anchor;
@@ -226,17 +247,19 @@ function resolveWordAnchors(moves, spoken, warnings = []) {
 
     let wordIdx = anchor.wordIdx;
 
-    // (c) Validate phrase match at the stored index
+    // (c) Validate phrase match at the stored index — using Map lookup (H4).
     if (expectedFirstWord) {
-      const wordAtIdx = spoken.words[wordIdx];
+      const wordAtIdx = wordMap.get(wordIdx);
       if (wordAtIdx && normaliseWord(wordAtIdx.text) !== expectedFirstWord) {
-        // Mismatch — search nearby for the phrase's first word
-        const lo = Math.max(0, wordIdx - REANCHOR_RADIUS);
-        const hi = Math.min(spoken.words.length - 1, wordIdx + REANCHOR_RADIUS);
+        // Mismatch — search nearby idx values for the phrase's first word.
+        const lo = wordIdx - REANCHOR_RADIUS;
+        const hi = wordIdx + REANCHOR_RADIUS;
         let found = -1;
-        for (let i = lo; i <= hi; i++) {
-          if (normaliseWord(spoken.words[i].text) === expectedFirstWord) {
-            found = i;
+        for (const idx of sortedIdxs) {
+          if (idx < lo) continue;
+          if (idx > hi) break;
+          if (normaliseWord(wordMap.get(idx).text) === expectedFirstWord) {
+            found = idx;
             break;
           }
         }
@@ -252,13 +275,17 @@ function resolveWordAnchors(moves, spoken, warnings = []) {
       }
     }
 
-    const word = spoken.words[wordIdx];
-    if (!word) return item;
-    // Prefer aligned times (present after Whisper/Deepgram), else Whisper times
+    // H4: look up by idx, not array position.
+    const word = wordMap.get(wordIdx);
+    if (!word) return item; // wordIdx not in spoken — start/end remain undefined → dropped later by non-finite guard
+    // Prefer aligned times (present after Whisper/Deepgram), else ASR times.
     const start = word.alignedStart ?? word.start ?? item.start;
-    const endIdx = anchor.endWordIdx ?? wordIdx;
-    const endWord = spoken.words[endIdx];
-    const end = endWord ? (endWord.alignedEnd ?? endWord.end ?? item.end) : item.end;
+    // H3: use director's duration, not the anchor word's length.
+    const dur = Math.min(
+      Math.max(item.duration ?? ANCHOR_DEFAULT_DURATION, ANCHOR_MIN_DURATION),
+      ANCHOR_MAX_DURATION,
+    );
+    const end = start + dur;
     return { ...item, start, end };
   });
 

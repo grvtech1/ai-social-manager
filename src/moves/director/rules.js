@@ -16,6 +16,7 @@
 // Pure module: no Date / Math.random / fetch / @keyframes / animation: / foreignObject.
 
 import { parseHinglish } from '../lib/count-up.js';
+import { normaliseWord as sharedNormalise } from '../normalise.js';
 
 // ── Hinglish ordinals → step number ───────────────────────────────────────────
 const ORDINAL_WORD = {
@@ -40,13 +41,15 @@ const DEFAULT_DURATION = 2.5;
 /**
  * Lowercase, strip sentence punctuation but preserve decimal points and commas
  * that are part of numbers (detected as digit-punctuation-digit sequences).
+ * M4: uses sharedNormalise as the base so danda/double-danda are always stripped.
  */
-const clean = (s) => String(s ?? '')
-  .toLowerCase()
-  .replace(/[!?:;।]/g, '')   // strip sentence-ending punctuation
-  .replace(/[,.](?![0-9])/g, '')  // strip commas/dots NOT followed by a digit (e.g. end of sentence)
-  .replace(/(?<![0-9])[,.]/g, '') // strip commas/dots NOT preceded by a digit
-  .trim();
+const clean = (s) => {
+  // Start with the shared normaliser (handles danda, ellipsis, case, leading/trailing punct)
+  const base = sharedNormalise(s);
+  return base
+    .replace(/[,.](?![0-9])/g, '')   // strip commas/dots NOT followed by a digit
+    .replace(/(?<![0-9])[,.]/g, ''); // strip commas/dots NOT preceded by a digit
+};
 
 /** Index words by their `idx` field for O(1) lookup. */
 function indexWords(transcript) {

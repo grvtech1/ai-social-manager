@@ -443,6 +443,20 @@ export async function renderChecks(render, { settings }) {
   else if (voice && voice.origin === 'sapi') out.push(check('assets.voice', 'Rights', 'Voice licence', 'manual', 'Narration uses a built-in Windows voice. Review Microsoft\'s terms for commercial publishing, or upload your own narration.', 'Acknowledge to accept for this video.'));
   else if (voice && ['openai', 'elevenlabs', 'piper'].includes(voice.origin)) out.push(check('assets.voice', 'Rights', 'Voice licence and consent', 'manual', `${voice.name}: confirm the provider/model licence allows this use and, for any cloned voice, that consent is on file.`, 'Acknowledge after checking.'));
   else out.push(check('assets.voice', 'Rights', 'Voice', 'pass', voice ? voice.name : 'No narration voice recorded.'));
+
+  // M5: moves effects warnings — surface any re-anchor skips or missing-spoken issues.
+  const moveQcWarning = timings.moveQcWarning;
+  if (typeof moveQcWarning === 'string' && moveQcWarning.length > 0) {
+    out.push(check(
+      'moves.warnings',
+      'Effects',
+      'Move effects placed correctly',
+      'warn',
+      moveQcWarning,
+      'Effects editor mein anchor words check karo — kuch effects skip ho gaye hain. Dobara render karo ya anchor fix karo.',
+    ));
+  }
+
   return out;
 }
 

@@ -98,36 +98,56 @@ function buildDirectorInput(db, contentId, pkgScenes, versionId) {
   return buildMovesWordList(db, contentId, pkgScenes, { versionId });
 }
 
-/** Count all narration words across all scenes to bound anchor validation. */
-function totalWordCount(version) {
-  const pkg = version?.package;
-  if (!pkg?.scenes) return 0;
-  return pkg.scenes.reduce((sum, s) => {
-    if (!s.narration) return sum;
-    return sum + s.narration.trim().split(/\s+/).filter(Boolean).length;
-  }, 0);
-}
+// M1: move id format — only lowercase letters, digits, hyphens; must start with a letter.
+const MOVE_ID_RE = /^[a-z][a-z0-9-]*$/;
 
 /** Validate all moves: load each module, call validate(params), check anchor in range. */
-async function validateMoves(moves, version, resolveMove) {
-  const wordCount = totalWordCount(version);
+async function validateMoves(moves, version, resolveMove, db, contentId, versionId) {
+  // H4: validate wordIdx against the real word list (post-edit render or transcript).
+  // Falls back to narration-word count when no word list is available.
+  let wordCount = 0;
+  if (db && contentId && versionId) {
+    try {
+      const { transcript } = buildMovesWordList(db, contentId, moves.length > 0 ? (version?.package?.scenes ?? []) : [], { versionId });
+      wordCount = transcript.length;
+    } catch {
+      // narration fallback
+    }
+  }
+  if (wordCount === 0 && version?.package?.scenes) {
+    wordCount = version.package.scenes.reduce((sum, s) => {
+      if (!s.narration) return sum;
+      return sum + s.narration.trim().split(/\s+/).filter(Boolean).length;
+    }, 0);
+  }
+
   for (const m of moves) {
     if (typeof m.uid !== 'string' || !m.uid) throw invalid('Each move must have a uid');
     if (typeof m.move !== 'string' || !m.move) throw invalid('Each move must have a move id');
+    // M1: validate move id format before any path construction or dynamic import.
+    if (!MOVE_ID_RE.test(m.move)) {
+      throw invalid(`Move id "${m.move}" is invalid — use lowercase letters, digits, and hyphens only`);
+    }
     if (!m.anchor || typeof m.anchor.wordIdx !== 'number') throw invalid('Each move must have a numeric anchor.wordIdx');
     if (!Number.isInteger(m.anchor.wordIdx) || m.anchor.wordIdx < 0) throw invalid('anchor.wordIdx must be a non-negative integer');
     if (wordCount > 0 && m.anchor.wordIdx >= wordCount) {
-      throw invalid(`anchor.wordIdx ${m.anchor.wordIdx} is out of range (video has ~${wordCount} words)`);
+      throw invalid(`anchor.wordIdx ${m.anchor.wordIdx} is out of range (word list has ${wordCount} words)`);
     }
     const moveModule = await loadMove(m.move, resolveMove);
-    if (moveModule) {
-      try {
-        moveModule.validate(m.params ?? {});
-      } catch (err) {
-        throw invalid(`Move "${m.move}" params are invalid: ${err.message}`);
-      }
+    // M1: reject unknown move ids — don't silently skip validation.
+    if (!moveModule) {
+      throw invalid(`Move id "${m.move}" is not registered — unknown or not yet installed`);
     }
-    // If the module isn't installed yet (engine merge pending), skip param validation but allow save.
+    // M2: reject on validate !ok — handle both throw-style and {ok,reason} style.
+    try {
+      const result = moveModule.validate(m.params ?? {});
+      if (result && !result.ok) {
+        throw invalid(`Move "${m.move}" params are invalid: ${result.reason ?? 'validation failed'}`);
+      }
+    } catch (err) {
+      if (err.code === 'validation_failed') throw err; // re-throw our own AppError
+      throw invalid(`Move "${m.move}" params are invalid: ${err.message}`);
+    }
   }
 }
 
@@ -185,6 +205,7 @@ export function registerMoves(router, ctx = {}) {
     const { scenes, transcript, synthetic } = buildDirectorInput(db, id, pkgScenes, version.id);
     const proposals = proposeInstances(scenes, transcript);
     // Validate each proposal against its move module; drop invalid ones silently.
+    // H2: assign uid and status:'keep' so the client can POST suggestions back as-is.
     const suggestions = [];
     for (const p of proposals) {
       const mod = await loadMove(p.move, resolveMove);
@@ -192,7 +213,11 @@ export function registerMoves(router, ctx = {}) {
         const result = mod.validate(p.params ?? {});
         if (!result.ok) continue; // drop invalid proposal
       }
-      suggestions.push(p);
+      suggestions.push({
+        ...p,
+        uid: newId('mv'),   // H2: assign stable uid so save validation passes
+        status: 'keep',     // H2: default status so the render hook knows to draw it
+      });
     }
     // Warn in the response when times are estimates (no render yet for this version).
     const wordWarning = synthetic
@@ -213,22 +238,29 @@ export function registerMoves(router, ctx = {}) {
     if (!Array.isArray(moves)) throw invalid('moves must be an array');
     const version = db.get('SELECT * FROM content_versions WHERE id = ? AND content_id = ?', versionId, id);
     if (!version) throw notFound('Version');
-    const versionRow = currentVersion(db, id);
+    // H1: strip drop moves before persisting — only 'keep' moves are stored.
+    // The client sends the full list (keep + drop); we persist only keep.
+    const keepMoves = moves.filter((m) => m.status !== 'drop');
+    // M3: cap timeline at 30 moves (ffmpeg composeFace overlay limit).
+    const MAX_MOVES_PER_TIMELINE = 30;
+    if (keepMoves.length > MAX_MOVES_PER_TIMELINE) {
+      throw invalid(`Too many moves (${keepMoves.length}); maximum is ${MAX_MOVES_PER_TIMELINE} per timeline`);
+    }
     // Parse package from the version row.
     const pkg = JSON.parse(version.package_json ?? '{}');
     const versionForValidation = { package: pkg };
-    await validateMoves(moves, versionForValidation, resolveMove);
+    await validateMoves(keepMoves, versionForValidation, resolveMove, db, id, versionId);
     const now = nowIso();
     const existing = db.get('SELECT id FROM move_timelines WHERE content_id = ? AND version_id = ?', id, versionId);
     if (existing) {
       db.run(
         'UPDATE move_timelines SET moves_json = ?, status = ?, updated_at = ? WHERE content_id = ? AND version_id = ?',
-        JSON.stringify(moves), 'draft', now, id, versionId
+        JSON.stringify(keepMoves), 'draft', now, id, versionId
       );
     } else {
       db.run(
         'INSERT INTO move_timelines (id, content_id, version_id, status, director, moves_json, checks_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        newId('mvt'), id, versionId, 'draft', 'baseline', JSON.stringify(moves), '[]', now, now
+        newId('mvt'), id, versionId, 'draft', 'baseline', JSON.stringify(keepMoves), '[]', now, now
       );
     }
     ok(res, getTimeline(db, id, versionId));
