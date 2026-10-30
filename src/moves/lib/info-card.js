@@ -5,6 +5,7 @@
 import { clamp, lerp, prog } from '../shared/ease.js';
 import { settle, snap, pop } from '../shared/motion.js';
 import { panelPad, panelFilterDef, panelElements } from '../shared/panel.js';
+import { measure } from '../shared/metrics.js';
 
 const n2 = (v) => Math.round(v * 100) / 100;
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -48,16 +49,46 @@ const BULLET_LINE_H   = Math.round(BULLET_SIZE * 1.5);
 const BULLET_GAP      = 10;
 const ICON_SIZE       = 56;
 
+// Text layout: textX is where bullet text starts; max width to right margin
+const BULLET_TEXT_X    = PAD_H + 28;                          // 64 px
+const BULLET_TEXT_MAX_W = CARD_W - BULLET_TEXT_X - PAD_H;    // 900-64-36 = 800 px
+
+// ── Word-wrap helper ──────────────────────────────────────────────────────────
+// Breaks a bullet string into lines that fit within BULLET_TEXT_MAX_W at
+// BULLET_SIZE / weight-600. Uses metrics.measure() (no Date/random/fetch).
+
+function wrapBullet(text) {
+  const words = String(text ?? '').split(' ');
+  const lines = [];
+  let cur = '';
+  for (const word of words) {
+    const candidate = cur ? `${cur} ${word}` : word;
+    if (measure(candidate, BULLET_SIZE, 600) <= BULLET_TEXT_MAX_W) {
+      cur = candidate;
+    } else {
+      if (cur) lines.push(cur);
+      cur = word;
+    }
+  }
+  if (cur) lines.push(cur);
+  return lines.length ? lines : [''];
+}
+
 // ── Height computation ────────────────────────────────────────────────────────
+// Height is derived from actual wrapped line counts so size() stays accurate.
 
 function computeCardH(params) {
-  const bCount = Math.min(((params ?? {}).bullets ?? []).length, MAX_BULLETS);
+  const bList = ((params ?? {}).bullets ?? []).slice(0, MAX_BULLETS);
   const hasIcon = Boolean((params ?? {}).icon);
+  let bulletH = 0;
+  for (const b of bList) {
+    bulletH += wrapBullet(b).length * BULLET_LINE_H + BULLET_GAP;
+  }
   const h = PAD_V
     + STRIPE_H + 12
     + HEADLINE_LINE_H
     + 10
-    + bCount * (BULLET_LINE_H + BULLET_GAP)
+    + bulletH
     + (hasIcon ? ICON_SIZE + 12 : 0)
     + PAD_V;
   return Math.min(Math.round(h), MAX_H);
@@ -142,7 +173,11 @@ export const move = {
     const { beforeClip, background } = panelElements(tokens, {
       x: 0, y: 0, w: W, h: H, r: CARD_RX, seed: 0, filterId: 'ic-sh',
     });
-    const clipDef = `<clipPath id="ic-clip"><rect x="0" y="0" width="${W}" height="${H}" rx="${CARD_RX}"/></clipPath>`;
+    // Neo clip: expand by stroke-width/2 (4 px) on all sides so the full 8 px
+    // black outline is visible — without expansion the left/top halves are clipped
+    // by the viewBox boundary, producing an asymmetric border.
+    const clipPad = isNeo ? Math.ceil((tokens?.outlineWidth ?? 8) / 2) : 0;
+    const clipDef = `<clipPath id="ic-clip"><rect x="${-clipPad}" y="${-clipPad}" width="${W + 2 * clipPad}" height="${H + 2 * clipPad}" rx="${CARD_RX}"/></clipPath>`;
 
     // ── Build inner content ───────────────────────────────────────────────────
     let out = background;
@@ -169,28 +204,43 @@ export const move = {
     }
 
     // ── Bullets (body stagger) ────────────────────────────────────────────────
-    const bulletBaseY = headlineY + 10 + BULLET_SIZE * 0.15;
+    // Pre-wrap all bullets so computeCardH and frame() use the same line counts.
+    const wrappedBullets = bList.map(wrapBullet);
+    const bulletBaseY    = headlineY + 10 + BULLET_SIZE * 0.15;
+
+    // Running y offset — accumulates across bullets so wrapped multi-line bullets
+    // push subsequent bullets down by their actual rendered height.
+    let bulletY = bulletBaseY;
 
     bList.forEach((bullet, i) => {
+      const lines   = wrappedBullets[i];
       const bStart  = BODY_START_S + i * BODY_STAGGER_S;
       const bK      = prog(t, bStart, BODY_DUR_S);
-      if (bK <= 0) return; // not yet started — render nothing (no hidden text)
 
-      const bEased  = snap(bK);
-      // QB#2 neo fix: yellow paper (RGB 255,225,77) + near-black ink — contrast falls
-      // below 2:1 at < 0.25 opacity. Floor to 0.25 so text stays legible throughout.
-      const bOpRaw  = isNeo ? lerp(0.25, 1.0, bEased) : bEased;
-      const bOp     = n2(bOpRaw);
-      const bSlide  = n2((1 - bEased) * -20);
-      const bY      = bulletBaseY + i * (BULLET_LINE_H + BULLET_GAP) + BULLET_SIZE * 0.85;
-      const dotX    = PAD_H + 10;
-      const textX   = PAD_H + 28;
+      if (bK > 0) {
+        const bEased  = snap(bK);
+        // QB#2 neo fix: yellow paper + near-black ink — contrast below 2:1 at < 0.25
+        // opacity. Floor to 0.25 so text stays legible throughout the stagger-in.
+        const bOpRaw  = isNeo ? lerp(0.25, 1.0, bEased) : bEased;
+        const bOp     = n2(bOpRaw);
+        const bSlide  = n2((1 - bEased) * -20);
+        const dotX    = PAD_H + 10;
+        // Dot vertically centred on the first text baseline
+        const dotCy   = n2(bulletY + BULLET_SIZE * 0.55);
 
-      // opacity on <circle> and <text> (not <g>) so tests can check element-level opacity
-      out += `<g transform="translate(${bSlide},0)">`
-        + `<circle cx="${dotX}" cy="${n2(bY - BULLET_SIZE * 0.3)}" r="5" fill="${accent}" opacity="${bOp}"/>`
-        + `<text x="${textX}" y="${n2(bY)}" font-family="Inter" font-weight="600" font-size="${BULLET_SIZE}" fill="${inkSoft}" opacity="${bOp}">${esc(bullet)}</text>`
-        + `</g>`;
+        // opacity on <circle> and <text> (not <g>) so tests can check element-level opacity
+        out += `<g transform="translate(${bSlide},0)">`
+          + `<circle cx="${dotX}" cy="${dotCy}" r="5" fill="${accent}" opacity="${bOp}"/>`;
+
+        for (let li = 0; li < lines.length; li++) {
+          const lineY = n2(bulletY + li * BULLET_LINE_H + BULLET_SIZE * 0.85);
+          out += `<text x="${BULLET_TEXT_X}" y="${lineY}" font-family="Inter" font-weight="600" font-size="${BULLET_SIZE}" fill="${inkSoft}" opacity="${bOp}">${esc(lines[li])}</text>`;
+        }
+        out += `</g>`;
+      }
+
+      // Advance running y by this bullet's actual rendered height (wrapped lines + gap)
+      bulletY += lines.length * BULLET_LINE_H + BULLET_GAP;
     });
 
     // ── Icon (pop stagger) ────────────────────────────────────────────────────

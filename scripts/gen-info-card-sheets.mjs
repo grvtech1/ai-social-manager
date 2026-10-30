@@ -5,7 +5,7 @@ import path from 'node:path';
 import { Resvg } from '@resvg/resvg-js';
 import { move as infoCard } from '../src/moves/lib/info-card.js';
 import { cardStyle } from '../src/media/card-style.js';
-import { styleTokens } from '../src/moves/shared/motion.js';
+import { styleTokens, FACE_ZONES } from '../src/moves/shared/motion.js';
 import { fontPaths } from '../src/media/fonts.js';
 
 const OUT = 'C:/Users/Gaurav/Documents/AI-PopUp-review/181-FX-BATCH-2/info-card';
@@ -204,6 +204,71 @@ function makeSideBySide(m, params, tokens) {
   console.log(`  info-card-vs-reference.png  ${out.length} bytes  (${totalW}×${totalH})`);
 }
 
+// ── full-canvas placement panel (1080×1920 at 0.25×) ─────────────────────────
+// Shows the card composited at CARD_ZONE top (y=160) on a representative canvas,
+// with the FACE_ZONE boundary (y=700) annotated.  Confirms card bottom <= 700 px.
+function makeFullCanvasPanel(m, params, tokens, styleId) {
+  const CANVAS_W = 1080;
+  const CANVAS_H = 1920;
+  const SCALE    = 0.25;
+  const outW     = Math.round(CANVAS_W * SCALE);   // 270
+  const outH     = Math.round(CANVAS_H * SCALE);   // 480
+
+  const d    = 3.0;
+  const t    = 1.5;   // mid-hold — all content fully visible
+  const size = m.size(params, tokens);
+
+  // Centre card horizontally; place at CARD_ZONE top
+  const cardX      = Math.round((CANVAS_W - size.w) / 2);
+  const cardY      = FACE_ZONES.card.y;   // 160
+  const cardBottom = cardY + size.h;
+
+  // Render the card frame
+  const frameSvg = m.frame(t, d, params, tokens);
+  const framePng = svgToPng(frameSvg);
+  const b64      = framePng.toString('base64');
+
+  // Build 1080×1920 SVG with a viewBox so Resvg scales it to outW×outH
+  let svg = `<svg xmlns="http://www.w3.org/2000/svg" `
+    + `width="${outW}" height="${outH}" `
+    + `viewBox="0 0 ${CANVAS_W} ${CANVAS_H}">`;
+
+  // Dark presenter background
+  svg += `<rect width="${CANVAS_W}" height="${CANVAS_H}" fill="#181818"/>`;
+
+  // CARD ZONE band (green tint) — y=160 to y=700
+  svg += `<rect x="0" y="${FACE_ZONES.card.y}" width="${CANVAS_W}" height="${FACE_ZONES.card.h}" fill="#00FF44" fill-opacity="0.07"/>`;
+
+  // FACE ZONE band (red tint) — y=700 to y=1500
+  svg += `<rect x="0" y="${FACE_ZONES.face.y}" width="${CANVAS_W}" height="${FACE_ZONES.face.h}" fill="#FF2222" fill-opacity="0.10"/>`;
+
+  // Horizontal boundary lines
+  svg += `<line x1="0" y1="${FACE_ZONES.card.y}" x2="${CANVAS_W}" y2="${FACE_ZONES.card.y}" stroke="#00FF44" stroke-width="3"/>`;
+  svg += `<line x1="0" y1="${FACE_ZONES.face.y}" x2="${CANVAS_W}" y2="${FACE_ZONES.face.y}" stroke="#FF4444" stroke-width="4" stroke-dasharray="32,16"/>`;
+
+  // Zone labels
+  svg += `<text x="16" y="${FACE_ZONES.card.y - 8}" font-family="sans-serif" font-weight="700" font-size="28" fill="#00FF44">CARD ZONE y=${FACE_ZONES.card.y}</text>`;
+  svg += `<text x="16" y="${FACE_ZONES.face.y + 36}" font-family="sans-serif" font-weight="700" font-size="28" fill="#FF6666">FACE ZONE y=${FACE_ZONES.face.y} ← card must not cross</text>`;
+
+  // Composited card
+  svg += `<image href="data:image/png;base64,${b64}" x="${cardX}" y="${cardY}" width="${size.w}" height="${size.h}"/>`;
+
+  // Card bottom-edge indicator
+  const belowFace = cardBottom > FACE_ZONES.face.y;
+  const lineColor = belowFace ? '#FF2222' : '#FFFF00';
+  svg += `<line x1="${cardX}" y1="${cardBottom}" x2="${cardX + size.w}" y2="${cardBottom}" stroke="${lineColor}" stroke-width="3" stroke-dasharray="12,8"/>`;
+  svg += `<text x="${cardX + size.w + 12}" y="${cardBottom + 6}" font-family="sans-serif" font-weight="700" font-size="26" fill="${lineColor}">bottom=${cardBottom}px${belowFace ? ' ✗ OVER' : ' ✓ OK'}</text>`;
+
+  svg += '</svg>';
+
+  const sheetPng = svgToPng(svg);
+  const filename  = `info-card-canvas-${styleId}.png`;
+  const outPath   = path.join(OUT, filename);
+  fs.writeFileSync(outPath, sheetPng);
+  const status    = belowFace ? 'VIOLATION' : `card bottom=${cardBottom}px <= face.y=${FACE_ZONES.face.y} OK`;
+  console.log(`  ${filename}  ${sheetPng.length} bytes  (${status})`);
+}
+
 // ── run all ───────────────────────────────────────────────────────────────────
 console.log('Generating M04 info-card contact sheets (3 styles × normal+stress)...');
 let total = 0;
@@ -255,5 +320,16 @@ try {
   console.error(`  side-by-side: FAILED: ${err.message}`);
   console.error(err.stack);
 }
+
+console.log('Generating full-canvas placement panels (FACE_ZONE compliance check)...');
+for (const { id: styleId, tokens } of STYLES) {
+  try {
+    makeFullCanvasPanel(infoCard, normalParams, tokens, styleId);
+  } catch (err) {
+    console.error(`  canvas-${styleId}: FAILED: ${err.message}`);
+    console.error(err.stack);
+  }
+}
+console.log('Done.\n');
 
 console.log(`All output → ${OUT}`);
