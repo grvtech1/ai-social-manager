@@ -46,7 +46,7 @@ const KEYWORD_FONT    = 96;
 const BODY_FONT       = 88;
 const SECONDARY_FONT  = 34;  // spec: 32–34 px canvas; 28 px was too close to TYPE_SCALE minimum
 
-const DEFAULT_CTA_LINE = 'Niche comment karo zaroor';
+const DEFAULT_CTA_LINE = 'Niche comment karo zaroor'; // hinglish-ok: on-video CTA text (content, his Hinglish video)
 
 // ── Defaults + schema ─────────────────────────────────────────────────────────
 

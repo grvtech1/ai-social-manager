@@ -190,7 +190,7 @@ function findCommentCta(words, startI) {
   const t1 = clean(w1.text);
 
   // Pattern A: "comment karo KEYWORD"
-  if (t1 === 'karo') {
+  if (t1 === 'karo') { // hinglish-ok: the director parses his Hinglish narration
     const w2 = words[startI + 2];
     if (!w2) return null;
     return {
@@ -206,7 +206,7 @@ function findCommentCta(words, startI) {
     const w2 = words[startI + 2];
     const w3 = words[startI + 3];
     if (!w2 || !w3) return null;
-    if (clean(w3.text) !== 'likho') return null;
+    if (clean(w3.text) !== 'likho') return null; // hinglish-ok: the director parses his Hinglish narration
     return {
       keyword: w2.text,   // preserve original case
       wordIdx: w.idx,
@@ -395,7 +395,7 @@ export function proposeInstances(scenes, transcript) {
       if (clean(sw[i].text) !== 'ek') continue;
 
       // Look back 1–2 words for the tool name (not a number, not an ordinal, not a stop word)
-      const BACK_STOP = new Set(['hai', 'hain', 'tha', 'aur', 'phir', 'step', 'chapter', 'mein', 'ka', 'ki', 'ke', 'se', 'ko']);
+      const BACK_STOP = new Set(['hai', 'hain', 'tha', 'aur', 'phir', 'step', 'chapter', 'mein', 'ka', 'ki', 'ke', 'se', 'ko']); // hinglish-ok: the director parses his Hinglish narration
       const toolWords = [];
       for (let j = i - 1; j >= Math.max(0, i - 2); j -= 1) {
         const tw = clean(sw[j].text);
@@ -408,7 +408,7 @@ export function proposeInstances(scenes, transcript) {
       if (toolWords.length === 0) continue;
 
       // Look forward for description words until "hai" / "hain" / "tha" or end
-      const DESC_STOP = new Set(['hai', 'hain', 'tha', 'ho', 'the']);
+      const DESC_STOP = new Set(['hai', 'hain', 'tha', 'ho', 'the']); // hinglish-ok: the director parses his Hinglish narration
       const descWords = [];
       for (let j = i + 1; j < Math.min(i + 8, sw.length); j += 1) {
         const tw = clean(sw[j].text);
