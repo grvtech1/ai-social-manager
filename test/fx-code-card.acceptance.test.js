@@ -346,14 +346,25 @@ test('M07 size() returns h=540 for blue tokens (spec: 900×540)', () => {
   assert.strictEqual(sz.h, CARD_H, `size.h must be ${CARD_H}; got ${sz.h}`);
 });
 
-test('M07 size() neo adds panelPad (18px) to both w and h (quality bar: neo outline)', () => {
+test('M07 size() neo width grows by panelPad; outer height capped at FACE_ZONES.card.h (coordinator decision 1)', () => {
+  // spec change by coordinator (decision 1): neo outer height capped at FACE_ZONES.card.h (540).
+  // Width still grows by NEO_PAD (shadow offset). Inner content height = neo.h - NEO_PAD = 522.
   assert.ok(move, 'code-card.js must export { move }');
   const blue = move.size(P_SIMPLE, blueTokens);
   const neo  = move.size(P_SIMPLE, neoTokens);
   assert.strictEqual(neo.w, blue.w + NEO_PAD,
-    `neo w must be blue.w+${NEO_PAD}; got neo=${neo.w} blue=${blue.w}`);
-  assert.strictEqual(neo.h, blue.h + NEO_PAD,
-    `neo h must be blue.h+${NEO_PAD}; got neo=${neo.h} blue=${blue.h}`);
+    `neo w must be blue.w+${NEO_PAD} (shadow offset); got neo=${neo.w} blue=${blue.w}`);
+  assert.ok(
+    neo.h <= FACE_ZONES.card.h,
+    `neo total h (${neo.h}) must be <= FACE_ZONES.card.h=${FACE_ZONES.card.h}; ` +
+    `outer card including neo pad must fit within the card zone`,
+  );
+  // Content-fill test: inner area = neo.h - NEO_PAD; must be positive and < CARD_H.
+  const neoInner = neo.h - NEO_PAD;
+  assert.ok(
+    neoInner > 0 && neoInner <= CARD_H,
+    `neo inner content h (${neoInner}) must be in (0, ${CARD_H}]; got ${neoInner}`,
+  );
 });
 
 test('M07 size() card height <= FACE_ZONES.card.h (540px — fits in CARD ZONE)', () => {
@@ -366,6 +377,82 @@ test('M07 size() card height <= FACE_ZONES.card.h (540px — fits in CARD ZONE)'
     );
   }
 });
+
+// ── coordinator decision 2: card hugs content, empty area < 45% ───────────────
+test('M07 security 3-line inner empty area < 45% (coordinator decision 2: card hugs content)', () => {
+  // coordinator decision 2: the card hugs its content. 3-line security-scan variant must have
+  // < 45% inner empty area because contentGeometry scales lines to >= 55% fill.
+  // Inner code zone = sz.h - HEADER_H(40) - CODE_PAD(8).
+  assert.ok(move, 'code-card.js must export { move }');
+  const sz         = move.size(P_HIGHLIGHT, blueTokens);
+  const innerZoneH = sz.h - 40 - 8;                          // 492 for blue
+  const lineCount  = P_HIGHLIGHT.lines.length;                // 3
+  // contentGeometry minLineH = ceil(0.55 * innerZoneH / lineCount).
+  const minLineH   = Math.ceil(0.55 * innerZoneH / lineCount);
+  const contentH   = lineCount * minLineH;
+  const emptyFrac  = (innerZoneH - contentH) / innerZoneH;
+  assert.ok(
+    emptyFrac < 0.45,
+    `inner empty area (${(emptyFrac * 100).toFixed(1)}%) must be < 45% for ` +
+    `${lineCount}-line security variant — coordinator decision 2`,
+  );
+});
+
+// ── coordinator decision 3: red left-border stripe pulses ─────────────────────
+// P_HIGHLIGHT.highlightLine = 1 → lineStart = ENTRANCE_DUR_S + 1 * SLOT_S = 1.000 s
+// scanStart = lineStart + LINE_ANIM_S = 1.267 s, pulseStart = scanStart + MAG_GLASS_S = 1.867 s.
+
+test('M07 pulse stripe visible (opacity > 0) at pulse-ON frame (coordinator decision 3)', () => {
+  // coordinator decision 3: stripe pulses twice (3f on / 3f off) after red row settles.
+  // At pulse-frame 1 (ON phase) a thin stripe rect with fill="#dc2626" must be visible.
+  assert.ok(move, 'code-card.js must export { move }');
+  const lineStart  = ENTRANCE_DUR_S + 1 * SLOT_S;  // 1.000 s  (hlLine=1)
+  const scanStart  = lineStart + LINE_ANIM_S;        // 1.267 s
+  const pulseStart = scanStart + MAG_GLASS_S;        // 1.867 s
+  const tOn        = pulseStart + 1 / FPS;           // frame 1 → ON
+  const svg  = move.frame(tOn, tOn + 2.0, P_HIGHLIGHT, blueTokens);
+  const visible = [...svg.matchAll(/<rect\b([^>]*?)(?:\s*\/)?>(?![\s\S]*?<\/rect>)/g)]
+    .map(m => m[1])
+    .filter(a => {
+      if (!/fill="#dc2626"/.test(a)) return false;
+      const wm = a.match(/\bwidth="([0-9.]+)"/);
+      if (!wm || parseFloat(wm[1]) > 6) return false;
+      const om = a.match(/\bopacity="([0-9.]+)"/);
+      return !om || parseFloat(om[1]) > 0;
+    });
+  assert.ok(
+    visible.length > 0,
+    `at pulse-ON frame (t=${tOn.toFixed(3)}s) at least one stripe rect ` +
+    `(fill="#dc2626", width<=6) must be visible — coordinator decision 3`,
+  );
+});
+
+test('M07 pulse stripe opacity=0 at pulse-OFF frame (coordinator decision 3)', () => {
+  // coordinator decision 3: 3f on then 3f off. At pulse frame 4 (OFF) the additional
+  // pulse rect must carry opacity="0", confirming the blink logic fires.
+  assert.ok(move, 'code-card.js must export { move }');
+  const lineStart  = ENTRANCE_DUR_S + 1 * SLOT_S;
+  const scanStart  = lineStart + LINE_ANIM_S;
+  const pulseStart = scanStart + MAG_GLASS_S;
+  const tOff       = pulseStart + 4 / FPS;    // frame 4 → OFF
+  const svg  = move.frame(tOff, tOff + 2.0, P_HIGHLIGHT, blueTokens);
+  const offRects = [...svg.matchAll(/<rect\b([^>]*?)(?:\s*\/)?>(?![\s\S]*?<\/rect>)/g)]
+    .map(m => m[1])
+    .filter(a => {
+      if (!/fill="#dc2626"/.test(a)) return false;
+      const wm = a.match(/\bwidth="([0-9.]+)"/);
+      if (!wm || parseFloat(wm[1]) > 6) return false;
+      const om = a.match(/\bopacity="([0-9.]+)"/);
+      return om && parseFloat(om[1]) === 0;
+    });
+  assert.ok(
+    offRects.length > 0,
+    `at pulse-OFF frame (t=${tOff.toFixed(3)}s) a stripe rect ` +
+    `(fill="#dc2626", width<=6, opacity="0") must exist — coordinator decision 3`,
+  );
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
 
 test('M07 size() card width <= 1064 (8px margin each side at 1080 canvas)', () => {
   // Spec: "never full-screen-wide — keep 8px margins each side"

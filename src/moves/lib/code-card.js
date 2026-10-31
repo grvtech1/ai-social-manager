@@ -90,11 +90,13 @@ function wrapCodeLine(line, fontSize = CODE_FONT_SIZE, textW = CODE_TEXT_W) {
 
 // ── Content zone geometry ─────────────────────────────────────────────────────
 // Returns effective line height and font size so the content zone is always
-// >= 55% filled (visual density bar). size() remains fixed at CARD_H.
+// >= 55% filled (visual density bar). Accepts the actual inner card height so
+// neo (inner = 522 px) computes correctly after the FACE_ZONES cap.
 
-function contentGeometry(lineCount) {
+function contentGeometry(lineCount, cardH) {
+  const h     = cardH ?? CARD_H;
   const count = Math.max(1, Math.min(lineCount, MAX_LINES_VISIBLE));
-  const contentZoneH = CARD_H - HEADER_H - 8;  // 492 px
+  const contentZoneH = h - HEADER_H - 8;
   const minLineH = Math.ceil((0.55 * contentZoneH) / count);
   const maxLineH = Math.floor(contentZoneH / count);
   const effectiveLineH = Math.min(maxLineH, Math.max(CODE_LINE_H, minLineH));
@@ -144,8 +146,11 @@ export const move = {
   },
 
   size(params, tokens) {
-    const pad = panelPad(tokens);
-    return { w: CARD_W + pad, h: CARD_H + pad };
+    const pad  = panelPad(tokens);
+    // coordinator decision 1: neo outer (card + 18px pad) must fit in FACE_ZONES.card.h=540.
+    // Cap total height at CARD_H (540). Inner content height for neo = 540 - 18 = 522.
+    const svgH = Math.min(CARD_H + pad, CARD_H);
+    return { w: CARD_W + pad, h: svgH };
   },
 
   frame(t, d, params, tokens) {
@@ -159,9 +164,11 @@ export const move = {
     const accent = tokens?.accent ?? '#3A5BFF';
     const pad    = panelPad(tokens);
     const W      = CARD_W;
-    const H      = CARD_H;
     const svgW   = W + pad;
-    const svgH   = H + pad;
+    // coordinator decision 1: cap outer height at CARD_H (540) so neo fits in FACE_ZONES.card.h.
+    // Inner card height H = svgH - pad: for neo = 522, for blue/pink = 540.
+    const svgH   = Math.min(CARD_H + pad, CARD_H);
+    const H      = svgH - pad;
 
     // ── Entrance / exit (linear opacity so mid-entrance is between 0 and 1) ──
     const entK       = ENTRANCE_DUR > 0 ? clamp(t / ENTRANCE_DUR) : 1;
@@ -188,7 +195,8 @@ export const move = {
     });
 
     // ── Content geometry (density: >= 55% content zone) ───────────────────────
-    const { effectiveLineH, effectiveFontSize, effectiveCursorH } = contentGeometry(lines.length);
+    // Pass inner H so neo (H=522) correctly scales lines within its reduced content zone.
+    const { effectiveLineH, effectiveFontSize, effectiveCursorH } = contentGeometry(lines.length, H);
 
     // ── Build content ─────────────────────────────────────────────────────────
     let out = background;
