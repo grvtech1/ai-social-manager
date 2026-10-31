@@ -173,6 +173,51 @@ function findChapter(words, startI) {
   return null;
 }
 
+// ── comment-cta detection ─────────────────────────────────────────────────────
+
+/**
+ * Detect "comment karo KEYWORD" or "comment mein KEYWORD likho" patterns.
+ * Returns { keyword, wordIdx, phrase, spanWords } or null.
+ * keyword is taken from the original (unclean) word text to preserve case.
+ */
+function findCommentCta(words, startI) {
+  const w = words[startI];
+  if (!w) return null;
+  if (clean(w.text) !== 'comment') return null;
+
+  const w1 = words[startI + 1];
+  if (!w1) return null;
+  const t1 = clean(w1.text);
+
+  // Pattern A: "comment karo KEYWORD"
+  if (t1 === 'karo') {
+    const w2 = words[startI + 2];
+    if (!w2) return null;
+    return {
+      keyword: w2.text,   // preserve original case
+      wordIdx: w.idx,
+      phrase:  'comment',
+      spanWords: 3,
+    };
+  }
+
+  // Pattern B: "comment mein KEYWORD likho"
+  if (t1 === 'mein') {
+    const w2 = words[startI + 2];
+    const w3 = words[startI + 3];
+    if (!w2 || !w3) return null;
+    if (clean(w3.text) !== 'likho') return null;
+    return {
+      keyword: w2.text,   // preserve original case
+      wordIdx: w.idx,
+      phrase:  'comment',
+      spanWords: 4,
+    };
+  }
+
+  return null;
+}
+
 // ── main proposal builder ─────────────────────────────────────────────────────
 
 /**
@@ -222,6 +267,23 @@ export function proposeInstances(scenes, transcript) {
   for (const group of ordinalGroups) {
     if (group.items.length >= 3) {
       for (const idx of group.ordinalIdxs) checklistOrdinalIdxs.add(idx);
+    }
+  }
+
+  // ── pass 1b: comment-cta detection ──────────────────────────────────────────
+  for (const scene of scenes) {
+    const sw = scene.words ?? [];
+    for (let i = 0; i < sw.length; i += 1) {
+      const ctaHit = findCommentCta(sw, i);
+      if (ctaHit) {
+        proposals.push({
+          move: 'comment-cta',
+          anchor: { wordIdx: ctaHit.wordIdx, phrase: ctaHit.phrase },
+          params: { keyword: ctaHit.keyword },
+          duration: DEFAULT_DURATION,
+        });
+        i += ctaHit.spanWords - 1;
+      }
     }
   }
 
