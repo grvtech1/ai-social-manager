@@ -7,7 +7,6 @@
 // Browser + Node safe: no Date / Math.random / fetch / @keyframes / animation: / foreignObject.
 // Fonts: Inter 800 for function words (128px white), Inter 800 for accent words (160px orange).
 import { clamp, lerp } from '../shared/ease.js';
-import { settle } from '../shared/motion.js';
 
 // ── SVG helpers ───────────────────────────────────────────────────────────────
 const n2 = (v) => Math.round(v * 100) / 100;
@@ -31,10 +30,12 @@ const FUNC_SIZE     = 128;              // spec: function words at 128px
 // Direction cycle — spec: "cycle: from-bottom, from-right, scale-in, from-left, from-top"
 const DIRECTIONS = ['from-bottom', 'from-right', 'scale-in', 'from-left', 'from-top'];
 
-// Entrance translate offsets (px): word starts at this offset then settles to 0 over ENTRANCE_S.
-// Values chosen so the directional slide is visible within the 8f window at 30fps.
-const DIR_TX = { 'from-bottom': 0,  'from-right': 60,  'scale-in': 0, 'from-left': -60, 'from-top': 0  };
-const DIR_TY = { 'from-bottom': 40, 'from-right': 0,   'scale-in': 0, 'from-left': 0,   'from-top': -40 };
+// Entrance translate offsets (px): word starts here then moves linearly to 0 over ENTRANCE_S.
+// 120 px offset gives 45 px remaining at frame 5 (entK=0.625, opacity=0.625) — clearly visible
+// travel while the word is already more than half opaque.
+// coordinator issue A fix: increased from 60/40 px + switched from settle to linear easing.
+const DIR_TX = { 'from-bottom': 0,   'from-right': 120, 'scale-in': 0, 'from-left': -120, 'from-top': 0   };
+const DIR_TY = { 'from-bottom': 120, 'from-right': 0,   'scale-in': 0, 'from-left': 0,    'from-top': -120 };
 
 // Ticker constants
 const TICKER_Y     = 1680;
@@ -184,16 +185,19 @@ export const move = {
       // Hold or exit: word locked at its final position — no translate component.
       transform = 'translate(0,0)';
     } else if (dir === 'scale-in') {
-      // Scale from 0.6→1.0 anchored at the word's visual centre (540, WORD_Y)
-      const settled = settle(entK);
-      const sc = n2(lerp(0.6, 1.0, settled));
+      // Scale from 0.5→1.0 (linear) anchored at the word's visual centre (540, WORD_Y).
+      // At frame 5 (entK=0.625) sc=0.8125 — clearly below 1.0 while the word is visible.
+      // coordinator issue A fix: linear easing, wider range (was lerp(0.6,1.0,settle(entK))).
+      const sc = n2(lerp(0.5, 1.0, entK));
       transform = `translate(540,${WORD_Y}) scale(${sc}) translate(-540,-${WORD_Y})`;
     } else {
-      const settled  = settle(entK);
+      // Linear easing: at frame 5 (entK=0.625) 37.5% of the offset remains — clearly visible
+      // travel while the word is already 62.5% opaque.
+      // coordinator issue A fix: was lerp(startTx,0,settle(entK)) — settle was too fast.
       const startTx  = DIR_TX[dir];
       const startTy  = DIR_TY[dir];
-      const tx = n2(lerp(startTx, 0, settled));
-      const ty = n2(lerp(startTy, 0, settled));
+      const tx = n2(lerp(startTx, 0, entK));
+      const ty = n2(lerp(startTy, 0, entK));
       transform = `translate(${tx},${ty})`;
     }
 

@@ -1106,56 +1106,109 @@ test('M11 R2-03 flaw F07 beaten: accent word (160px) larger than function word (
     `spec: accent=160px, function=128px; reference flaw F07 had all words the same size`);
 });
 
-// ── Section 21: coordinator decision 5 — per-direction mid-entrance frames ───
-// Each of the 5 directions must produce the expected transform at entrance-start.
-// settle(0)=0 so at t=wt.start the offset is exactly the initial DIR_TX/DIR_TY value.
+// ── Section 21: coordinator decision 5 — visible travel mid-entrance (issue A fix) ──
+// Words must visibly travel while the viewer can see them (opacity >= 0.5).
+// Sample at frame 5 (t = wt.start + 5/FPS): entK=0.625, linear opacity=0.625.
+// With 120px initial offset and linear easing, 37.5% (45px) remains at frame 5 — clearly visible.
+// spec change by coordinator issue A: previous tests sampled at frame 0 (opacity=0, word invisible).
 
-test('M11 direction from-bottom (word 0): translateY > 0 at entrance start (word rises from below)', () => {
-  // coordinator decision 5: from-bottom → word starts below (positive translateY) and settles up.
+test('M11 from-bottom visible travel: word rises while visible (coordinator decision 5 / issue A fix)', () => {
+  // At frame 5 of the 8-frame entrance: opacity=0.625 >= 0.5 (visible) AND
+  // translateY is >= 40px above the hold position (word is still traveling upward).
   assert.ok(move, 'kinetic-word.js must export { move }');
-  const wt = P_FIVE.wordTimes[0];  // word 0 = from-bottom
-  const f  = move.frame(wt.start, CLIP_FIVE, P_FIVE, blueTokens);
-  const ty = outerTranslateY(f);
-  assert.ok(ty !== null, 'outer group must have a transform with translateY at entrance start');
-  assert.ok(ty > 0,
-    `from-bottom: translateY at entrance start must be > 0 (word enters from below); got ${ty}; ` +
-    `coordinator decision 5: per-direction mid-entrance frame`);
+  const wt    = P_FIVE.wordTimes[0];          // word 0 = from-bottom
+  const tMid  = wt.start + 5 / FPS;           // frame 5: entK=0.625
+  const tHold = wt.start + ENTRANCE_S + 0.05; // mid-hold: word fully settled at (0,0)
+  const fMid  = move.frame(tMid,  CLIP_FIVE, P_FIVE, blueTokens);
+  const fHold = move.frame(tHold, CLIP_FIVE, P_FIVE, blueTokens);
+  assert.ok(
+    outerOpacity(fMid) >= 0.5,
+    `from-bottom: opacity at frame 5 must be >= 0.5 (word visible to viewer); got ${outerOpacity(fMid)}`,
+  );
+  const tyMid  = outerTranslateY(fMid)  ?? 0;
+  const tyHold = outerTranslateY(fHold) ?? 0;
+  assert.ok(
+    tyMid - tyHold >= 40,
+    `from-bottom: translateY at frame 5 (${tyMid}) minus hold (${tyHold}) must be >= 40px; ` +
+    `coordinator decision 5: word must visibly travel from below WHILE visible to viewer`,
+  );
 });
 
-test('M11 direction from-right (word 1): translateX > 0 at entrance start (word slides from right)', () => {
-  // coordinator decision 5: from-right → word starts to the right (positive translateX) and settles left.
+test('M11 from-right visible travel: word slides left while visible (coordinator decision 5 / issue A fix)', () => {
   assert.ok(move, 'kinetic-word.js must export { move }');
-  const wt = P_FIVE.wordTimes[1];  // word 1 = from-right
-  const f  = move.frame(wt.start, CLIP_FIVE, P_FIVE, blueTokens);
-  const tx = outerTranslateX(f);
-  assert.ok(tx !== null, 'outer group must have a transform with translateX at entrance start');
-  assert.ok(tx > 0,
-    `from-right: translateX at entrance start must be > 0 (word enters from right); got ${tx}; ` +
-    `coordinator decision 5: per-direction mid-entrance frame`);
+  const wt    = P_FIVE.wordTimes[1];          // word 1 = from-right
+  const tMid  = wt.start + 5 / FPS;
+  const tHold = wt.start + ENTRANCE_S + 0.05;
+  const fMid  = move.frame(tMid,  CLIP_FIVE, P_FIVE, blueTokens);
+  const fHold = move.frame(tHold, CLIP_FIVE, P_FIVE, blueTokens);
+  assert.ok(
+    outerOpacity(fMid) >= 0.5,
+    `from-right: opacity at frame 5 must be >= 0.5 (word visible); got ${outerOpacity(fMid)}`,
+  );
+  const txMid  = outerTranslateX(fMid)  ?? 0;
+  const txHold = outerTranslateX(fHold) ?? 0;
+  assert.ok(
+    txMid - txHold >= 40,
+    `from-right: translateX at frame 5 (${txMid}) minus hold (${txHold}) must be >= 40px; ` +
+    `coordinator decision 5: word must visibly travel from the right while visible`,
+  );
 });
 
-test('M11 direction from-left (word 3): translateX < 0 at entrance start (word slides from left)', () => {
-  // coordinator decision 5: from-left → word starts to the left (negative translateX) and settles right.
+test('M11 scale-in visible travel: word grows while visible (coordinator decision 5 / issue A fix)', () => {
   assert.ok(move, 'kinetic-word.js must export { move }');
-  const wt = P_FIVE.wordTimes[3];  // word 3 = from-left
-  const f  = move.frame(wt.start, CLIP_FIVE, P_FIVE, blueTokens);
-  const tx = outerTranslateX(f);
-  assert.ok(tx !== null, 'outer group must have a transform with translateX at entrance start');
-  assert.ok(tx < 0,
-    `from-left: translateX at entrance start must be < 0 (word enters from left); got ${tx}; ` +
-    `coordinator decision 5: per-direction mid-entrance frame`);
+  const wt   = P_FIVE.wordTimes[2];  // word 2 = scale-in
+  const tMid = wt.start + 5 / FPS;
+  const fMid = move.frame(tMid, CLIP_FIVE, P_FIVE, blueTokens);
+  assert.ok(
+    outerOpacity(fMid) >= 0.5,
+    `scale-in: opacity at frame 5 must be >= 0.5 (word visible); got ${outerOpacity(fMid)}`,
+  );
+  const sc = outerScale(fMid);
+  assert.ok(
+    sc !== null && sc <= 0.85,
+    `scale-in: scale at frame 5 must be <= 0.85 (word visibly smaller than final size=1.0); ` +
+    `got ${sc}; coordinator decision 5: scale-in must travel while visible`,
+  );
 });
 
-test('M11 direction from-top (word 4): translateY < 0 at entrance start (word descends from above)', () => {
-  // coordinator decision 5: from-top → word starts above (negative translateY) and settles down.
+test('M11 from-left visible travel: word slides right while visible (coordinator decision 5 / issue A fix)', () => {
   assert.ok(move, 'kinetic-word.js must export { move }');
-  const wt = P_FIVE.wordTimes[4];  // word 4 = from-top
-  const f  = move.frame(wt.start, CLIP_FIVE, P_FIVE, blueTokens);
-  const ty = outerTranslateY(f);
-  assert.ok(ty !== null, 'outer group must have a transform with translateY at entrance start');
-  assert.ok(ty < 0,
-    `from-top: translateY at entrance start must be < 0 (word enters from above); got ${ty}; ` +
-    `coordinator decision 5: per-direction mid-entrance frame`);
+  const wt    = P_FIVE.wordTimes[3];          // word 3 = from-left
+  const tMid  = wt.start + 5 / FPS;
+  const tHold = wt.start + ENTRANCE_S + 0.05;
+  const fMid  = move.frame(tMid,  CLIP_FIVE, P_FIVE, blueTokens);
+  const fHold = move.frame(tHold, CLIP_FIVE, P_FIVE, blueTokens);
+  assert.ok(
+    outerOpacity(fMid) >= 0.5,
+    `from-left: opacity at frame 5 must be >= 0.5 (word visible); got ${outerOpacity(fMid)}`,
+  );
+  const txMid  = outerTranslateX(fMid)  ?? 0;
+  const txHold = outerTranslateX(fHold) ?? 0;
+  assert.ok(
+    txMid - txHold <= -40,
+    `from-left: translateX at frame 5 (${txMid}) minus hold (${txHold}) must be <= -40px; ` +
+    `coordinator decision 5: word must visibly travel from the left while visible`,
+  );
+});
+
+test('M11 from-top visible travel: word descends while visible (coordinator decision 5 / issue A fix)', () => {
+  assert.ok(move, 'kinetic-word.js must export { move }');
+  const wt    = P_FIVE.wordTimes[4];          // word 4 = from-top
+  const tMid  = wt.start + 5 / FPS;
+  const tHold = wt.start + ENTRANCE_S + 0.05;
+  const fMid  = move.frame(tMid,  CLIP_FIVE, P_FIVE, blueTokens);
+  const fHold = move.frame(tHold, CLIP_FIVE, P_FIVE, blueTokens);
+  assert.ok(
+    outerOpacity(fMid) >= 0.5,
+    `from-top: opacity at frame 5 must be >= 0.5 (word visible); got ${outerOpacity(fMid)}`,
+  );
+  const tyMid  = outerTranslateY(fMid)  ?? 0;
+  const tyHold = outerTranslateY(fHold) ?? 0;
+  assert.ok(
+    tyMid - tyHold <= -40,
+    `from-top: translateY at frame 5 (${tyMid}) minus hold (${tyHold}) must be <= -40px; ` +
+    `coordinator decision 5: word must visibly travel from above while visible`,
+  );
 });
 
 // ── Section 22: coordinator decision 6 — face layout validation ──────────────

@@ -175,13 +175,16 @@ function makeEntranceStrip(m, params, tokens, styleId) {
   console.log(`  ${filename}  ${strip.length} bytes`);
 }
 
-// ── 3. Direction-cycle comparison (5 words, each at mid-entrance) ─────────────
+// ── 3. Direction-cycle comparison (5 words, each at frame-5 entrance) ────────
+// Sample at frame 5 (t = wt.start + 5/30) — matches coordinator-approved visible-travel
+// test spec: entK=0.625, linear opacity=0.625 (word is clearly visible) and 37.5% of
+// initial 120px offset remains → all 4 translate directions show 45px travel, scale=0.8125.
 function makeDirectionCycle(m, tokens) {
   const CLIP_DUR = P_DIRECTIONS.wordTimes[P_DIRECTIONS.wordTimes.length - 1].start
     + P_DIRECTIONS.wordTimes[P_DIRECTIONS.wordTimes.length - 1].duration;
-  const ENTRANCE_S = 8 / 30;
-  // Sample each word at mid-entrance: wordStart + ENTRANCE_S * 0.5
-  const times = P_DIRECTIONS.wordTimes.map((wt) => wt.start + ENTRANCE_S * 0.5);
+  const FPS_30 = 30;
+  // Sample each word at frame 5: entK=5/8=0.625, opacity=0.625 ≥ 0.5 (visible)
+  const times = P_DIRECTIONS.wordTimes.map((wt) => wt.start + 5 / FPS_30);
   const labels = ['from-bottom', 'from-right', 'scale-in', 'from-left', 'from-top'];
   const size = m.size(P_DIRECTIONS, tokens);
 
@@ -200,7 +203,7 @@ function makeDirectionCycle(m, tokens) {
 
   let svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${sheetW}" height="${sheetH}">`;
   svg += `<rect width="${sheetW}" height="${sheetH}" fill="#DDE1EA" rx="12"/>`;
-  svg += `<text x="${sheetW / 2}" y="${PAD + 26}" font-family="Inter" font-weight="800" font-size="18" fill="#1A1F36" text-anchor="middle">kinetic-word — 5-direction cycle (mid-entrance)</text>`;
+  svg += `<text x="${sheetW / 2}" y="${PAD + 26}" font-family="Inter" font-weight="800" font-size="18" fill="#1A1F36" text-anchor="middle">kinetic-word — 5-direction cycle (frame 5 / entK=0.625 visible travel)</text>`;
 
   thumbs.forEach((png, i) => {
     const x = PAD + i * (THUMB_W + GAP);
