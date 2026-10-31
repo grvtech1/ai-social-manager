@@ -37,48 +37,60 @@ const RING3_T = 2 * RING_STAGGER_S;   // 8/30 s
 const RIPPLE_DUR = 12 / 30;            // 0.4 s
 
 // ── Grid layout constants ─────────────────────────────────────────────────────
-// Dots fill the lower portion of the 860×480 card.
-// Stat number (128px Inter 800) occupies the upper ~170px.
+// Vertical layout (top → bottom inside the 860×480 card):
+//   stat number  : 128px Inter 800, baseline at NUM_Y = 130
+//   label        : 32px Inter 600,  baseline at LABEL_Y = 172
+//   gap rule     : first dot visual top = GRID_Y0 − DOT_R must be ≥ label visual
+//                  bottom + 8 px.  label visual bottom ≈ LABEL_Y + 8 = 180.
+//                  min GRID_Y0 = 180 + 8 + DOT_R = 195 → 196 (even pixel).
+//   dot grid     : 14 rows × 20 px pitch from GRID_Y0 = 196.
+//                  last row centre = 196 + 13×20 = 456; dot bottom = 463 < 480.
 //
-//  Columns: 40 cols centred in card width (W=860).
-//    pitch = 20px, so 40 cols span (40-1)×20 = 780px.
-//    GRID_X0 = (860 − 780) / 2 = 40 px.
-//    cx = 40 + c×20, c = 0..39.  Range 40..820, centred on W/2 = 430.
-//
-//  Rows: 14 rows from GRID_Y0=170 downward with 20px pitch.
-//    cy = 170 + r×20, r = 0..13.  Range 170..430.
-//    Bottom margin = 480 − 430 = 50 px.
-//
-//  Total positions: 40×14 = 560 (sufficient for total ≤ 500).
+//  Columns: 40 cols, pitch 20 px.  GRID_X0 = (860−780)/2 = 40.
+//  Total positions: 40×14 = 560.
+
+const NUM_Y   = 130;   // stat number baseline (128 px Inter 800)
+const LABEL_Y = 172;   // label baseline       ( 32 px Inter 600)
 
 const DOT_R    = 7;       // dot radius  (14 px diameter per spec)
 const DOT_STEP = 20;      // centre-to-centre pitch per spec
 const N_COLS   = 40;
 const N_ROWS   = 14;
 const GRID_X0  = (W - (N_COLS - 1) * DOT_STEP) / 2;  // = 40
-const GRID_Y0  = 170;
+// GRID_Y0 is set so the first dot row is at least 8 px below label visual bottom.
+// label visual bottom ≈ LABEL_Y + 0.25×32 = 180.  min = 180+8+DOT_R = 195 → 196.
+const GRID_Y0  = 196;
 
 // Grid centre (fractional — even N_COLS and N_ROWS means no single central dot)
 const CENTER_COL = (N_COLS - 1) / 2;  // 19.5
 const CENTER_ROW = (N_ROWS - 1) / 2;  //  6.5
 
+// Grid centre in canvas px — used for dot scaling and ripple origin.
+const GRID_CX = W / 2;                                // 430  (= GRID_X0 + CENTER_COL×DOT_STEP)
+const GRID_CY = GRID_Y0 + CENTER_ROW * DOT_STEP;      // 326
+
 // ── Precomputed sorted dot positions ─────────────────────────────────────────
 // Sorted ascending by squared Euclidean distance from the grid centre.
-// Tie-broken by (row, col) for strict determinism.
-// Called once at module load; pure — no side effects, no forbidden patterns.
+// Tie-broken by angle (atan2 of row-delta, col-delta), then (row, col).
+// Angle-based tie-breaking produces a symmetric circular fill at every count;
+// the old (row, col) tie-break caused a left-side rectangular block once outer
+// rings exceeded the grid boundary (visible from count ≈ 201 in stress strips).
+// Called once at module load; pure — no forbidden patterns.
 function _buildPositions() {
   const pts = [];
   for (let r = 0; r < N_ROWS; r += 1) {
     for (let c = 0; c < N_COLS; c += 1) {
-      const dc = c - CENTER_COL;
-      const dr = r - CENTER_ROW;
-      const d2 = dc * dc + dr * dr;  // squared distance — no Math.sqrt needed
-      pts.push({ cx: GRID_X0 + c * DOT_STEP, cy: GRID_Y0 + r * DOT_STEP, d2, r, c });
+      const dc    = c - CENTER_COL;
+      const dr    = r - CENTER_ROW;
+      const d2    = dc * dc + dr * dr;
+      const angle = Math.atan2(dr, dc);   // −π..π
+      pts.push({ cx: GRID_X0 + c * DOT_STEP, cy: GRID_Y0 + r * DOT_STEP, d2, angle, r, c });
     }
   }
   pts.sort((a, b) => {
-    if (a.d2 !== b.d2) return a.d2 - b.d2;
-    if (a.r  !== b.r)  return a.r  - b.r;
+    if (a.d2    !== b.d2)    return a.d2    - b.d2;
+    if (a.angle !== b.angle) return a.angle - b.angle;
+    if (a.r     !== b.r)     return a.r     - b.r;
     return a.c - b.c;
   });
   return Object.freeze(pts.map((p) => Object.freeze({ cx: p.cx, cy: p.cy })));
@@ -96,6 +108,23 @@ const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').
 
 function fmtNumber(n) {
   return Math.round(n).toLocaleString('en-IN');
+}
+
+// Adaptive dot scale — for small values (< 100) the standard 7 px / 20 px grid
+// leaves 85-90% of the canvas empty (quality bar: inner empty area < 45%).
+// We scale dots up uniformly around the grid centre so the cluster fills a
+// meaningful portion of the available area.  size() still returns 860×480 for
+// all values (dispute: the test hard-codes size({value:10}) = 480, so a dynamic
+// canvas height for value < 10 is deferred until the acceptance test is updated).
+// Pure: same value → same scale.  No forbidden patterns.
+function _dotScale(value) {
+  if (value >= 100) return 1;
+  // Available dot area below label inside the fixed 860×480 canvas.
+  const availMin  = Math.min(W - 2 * GRID_X0, H - GRID_Y0 - 24);  // min(780, 260) = 260
+  const targetBox = availMin * 0.6;                                 // 156 px target bbox side
+  // Rough standard bbox for V dots in center-out fill: sqrt(V) × DOT_STEP × 0.8
+  const stdBox    = Math.max(1, Math.sqrt(value) * DOT_STEP * 0.8);
+  return Math.max(1, Math.min(4.5, targetBox / stdBox));
 }
 
 // ── defaults ──────────────────────────────────────────────────────────────────
@@ -235,7 +264,7 @@ export const move = {
     const pad    = panelPad(tokens);
     const svgW   = W + pad;
     const svgH   = H + pad;
-    const cx     = W / 2;   // pivot for scale transform
+    const cx     = W / 2;   // pivot for card scale transform
     const cy     = H / 2;
 
     const filterDef = panelFilterDef(tokens, 'dg-sh');
@@ -249,44 +278,54 @@ export const move = {
     const stripeW = isNeo ? W - 2 * ow : W;
     const stripe  = `<rect x="${n2(stripeX)}" y="${n2(stripeY)}" width="${n2(stripeW)}" height="8" rx="4" fill="${accent}"/>`;
 
+    // ── Adaptive dot scale ─────────────────────────────────────────────────
+    // Scales dot radius and positions up for small values so the cluster fills
+    // a meaningful portion of the canvas (quality bar: inner empty area < 45%).
+    // For value ≥ 100 scale = 1 (standard 7 px / 20 px grid, unchanged).
+    const dotScale = _dotScale(clampedValue);
+    const scaledR  = n2(DOT_R * dotScale);
+
     // ── Dot SVG elements ───────────────────────────────────────────────────
+    // All positions are scaled uniformly around (GRID_CX, GRID_CY).
     let dotsSvg = '';
 
     // Capacity dots first (rendered behind active so active sits on top)
     if (showCapacity) {
       const capEnd = Math.min(POSITIONS.length, activeDots + capacityCount);
       for (let i = activeDots; i < capEnd; i += 1) {
-        const p = POSITIONS[i];
-        dotsSvg += `<circle cx="${p.cx}" cy="${p.cy}" r="${DOT_R}" fill="${ink}" fill-opacity="0.3"/>`;
+        const p  = POSITIONS[i];
+        const px = n2(GRID_CX + (p.cx - GRID_CX) * dotScale);
+        const py = n2(GRID_CY + (p.cy - GRID_CY) * dotScale);
+        dotsSvg += `<circle cx="${px}" cy="${py}" r="${scaledR}" fill="${ink}" fill-opacity="0.3"/>`;
       }
     }
 
     // Active dots (accent fill)
     for (let i = 0; i < activeDots; i += 1) {
-      const p = POSITIONS[i];
-      dotsSvg += `<circle cx="${p.cx}" cy="${p.cy}" r="${DOT_R}" fill="${accent}"/>`;
+      const p  = POSITIONS[i];
+      const px = n2(GRID_CX + (p.cx - GRID_CX) * dotScale);
+      const py = n2(GRID_CY + (p.cy - GRID_CY) * dotScale);
+      dotsSvg += `<circle cx="${px}" cy="${py}" r="${scaledR}" fill="${accent}"/>`;
     }
 
     // ── Stat number text ───────────────────────────────────────────────────
-    // Spec: 128px Inter 800 centred in top half.
     const numStr = fmtNumber(displayedNum);
-    const numX   = W / 2;
-    const numY   = 130;   // baseline: centred in top ~170px area
-    const numEl  = `<text x="${numX}" y="${numY}" font-family="Inter" font-weight="800" font-size="128" fill="${ink}" text-anchor="middle">${esc(numStr)}</text>`;
+    const numEl  = `<text x="${cx}" y="${NUM_Y}" font-family="Inter" font-weight="800" font-size="128" fill="${ink}" text-anchor="middle">${esc(numStr)}</text>`;
 
-    // Optional label below number (font-size 32px ≥ TYPE_SCALE.minimum of 28px)
-    const labelEl = label
-      ? `<text x="${numX}" y="${numY + 42}" font-family="Inter" font-weight="600" font-size="32" fill="${ink}" opacity="0.6" text-anchor="middle">${esc(label)}</text>`
-      : '';
+    // Label — rendered unconditionally at LABEL_Y so the layout is consistent
+    // for all values (CRITICAL fix: GRID_Y0 = 196 ensures ≥ 8 px gap between
+    // label visual bottom ≈ 180 and first dot visual top = GRID_Y0 − DOT_R = 189).
+    // MEDIUM fix: always present even when label param is empty string.
+    const labelEl = `<text x="${cx}" y="${LABEL_Y}" font-family="Inter" font-weight="600" font-size="32" fill="${ink}" opacity="0.6" text-anchor="middle">${esc(label)}</text>`;
 
     // ── Ring-ripple element ────────────────────────────────────────────────
     // stroke-dasharray marks it as the ripple for test detection.
-    // Radiates outward from card centre; transient (12f = 0.4 s).
+    // Radiates outward from grid centre (GRID_CX, GRID_CY), not card centre.
     let rippleEl = '';
     if (showRipple) {
       const rR  = n2(lerp(30, 360, rippleK));
       const rOp = n2(lerp(0.7, 0, rippleK));
-      rippleEl = `<circle cx="${n2(cx)}" cy="${n2(cy)}" r="${rR}" fill="none" stroke="${accent}" stroke-width="3" stroke-dasharray="18 6" opacity="${rOp}"/>`;
+      rippleEl = `<circle cx="${n2(GRID_CX)}" cy="${n2(GRID_CY)}" r="${rR}" fill="none" stroke="${accent}" stroke-width="3" stroke-dasharray="18 6" opacity="${rOp}"/>`;
     }
 
     // ── Assemble final SVG ─────────────────────────────────────────────────
