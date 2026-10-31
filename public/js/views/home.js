@@ -277,7 +277,7 @@ export async function render(el) {
           }).join(''))}
         </div>
 
-        <!-- Aaj ka plan: the morning brief (src/planning/brief.js) -->
+        <!-- Today's plan: the morning brief (src/planning/brief.js) -->
         ${briefSection(brief)}
 
         <!-- Meri videos: posted or recorded, from the my-videos folder -->

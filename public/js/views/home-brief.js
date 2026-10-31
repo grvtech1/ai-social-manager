@@ -9,8 +9,8 @@ import { html } from '../lib.js';
 export function briefSection(brief) {
   if (!brief?.sections?.length) return '';
   return html`
-    <section class="home-brief" aria-label="Aaj ka plan">
-      <div class="home-vids-header"><h3 class="home-section-title">☀️ Aaj ka plan</h3></div>
+    <section class="home-brief" aria-label="Today's plan">
+      <div class="home-vids-header"><h3 class="home-section-title">☀️ Today's plan</h3></div>
       <div class="brief-grid">${brief.sections.map((s) => html`
         <div class="brief-part brief-${s.key}">
           <div class="brief-title">${s.icon} ${s.title}</div>

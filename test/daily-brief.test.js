@@ -146,7 +146,7 @@ test('09:00: the brief is kept as a report, and the phone message shows each par
     const row = db.get("SELECT data_json FROM reports WHERE kind = 'daily_brief'");
     const brief = JSON.parse(row.data_json);
     const text = alertText([{ kind: 'daily_brief', brief }]);
-    assert.match(text, /^☀️ <b>Aaj ka plan<\/b> \(2026-10-20\)/);
+    assert.match(text, /^☀️ <b>Today's plan<\/b> \(2026-10-20\)/);
     assert.match(text, /📊 <b>Yesterday's video<\/b>\n• "AI &lt;b&gt;bold&lt;\/b&gt; &amp; co": IG 40/);
   } finally {
     db.close();

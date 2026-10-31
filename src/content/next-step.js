@@ -32,7 +32,7 @@ export function nextStep({ item, render = null, qc = null, jobs = [], posts = []
     return { who: 'you', text: `${what} — use "Record voice / camera" button (or upload in "Layout & media").${length}`, action: 'record' };
   }
   if (working) {
-    if (ops?.paused?.worker || worker?.running === false) return { who: 'you', text: 'Job is queued but worker is paused/stopped. Resume in Operations.', action: 'operations' };
+    if (ops?.paused?.worker || worker?.running === false) return { who: 'you', text: 'A job is waiting, but the background worker is paused or stopped. Resume it in Settings → Operations.', action: 'operations' };
     if (worker?.current?.cancelling) return { who: 'you', text: 'Cleaning up a timed-out job. Open Operations — the next job is held.', action: 'operations' };
     const what = working.type === 'content.render' ? 'Video rendering' : working.type === 'content.qc' ? 'Running QC on the new render' : working.type === 'content.script' ? 'Script being generated' : 'Working on this video';
     return { who: 'app', text: `${what}${working.status === 'queued' ? ' (queued)' : ''}. App will update the page.` };

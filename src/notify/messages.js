@@ -68,7 +68,7 @@ export function alertText(events) {
     if (ev.kind === 'aiedit_waiting') lines.push(`🔴 AI Edit has stopped for <b>${e(ev.title)}</b>: ${Number(ev.missing) || 0} line(s) need your decision. <a href="http://localhost:${PORT}/#/studio/${e(ev.contentId ?? '')}">Studio → AI Edit kholein</a>`);
     // "Aaj ka plan" (src/planning/brief.js): one line per part, so a long one loses its last parts, not all of it.
     if (ev.kind === 'daily_brief' && ev.brief?.sections?.length) {
-      lines.push(`☀️ <b>Aaj ka plan</b> (${e(ev.brief.date ?? '')})`);
+      lines.push(`☀️ <b>Today's plan</b> (${e(ev.brief.date ?? '')})`);
       for (const s of ev.brief.sections) lines.push(`${e(s.icon ?? '')} <b>${e(s.title ?? '')}</b>\n${(s.lines ?? []).map((l) => `• ${e(clip(String(l), 220))}`).join('\n')}`);
     }
   }
