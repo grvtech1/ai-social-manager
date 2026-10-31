@@ -45,6 +45,12 @@ const ORDINAL_WORD = {
 // ── chain connectors ───────────────────────────────────────────────────────────
 const CHAIN_WORDS = new Set(['phir', 'then', 'baad', 'and']); // hinglish-ok: chain-connector detection tokens for transcript analysis
 
+// ── grid-context keywords (dot-grid trigger) ──────────────────────────────────
+// When a spoken number is immediately followed by one of these words, propose
+// dot-grid instead of count-up (e.g. "10 skills", "25 agents", "500 users").
+// hinglish-ok: narration trigger keywords — parse the speaker's Hinglish/English narration
+const GRID_CONTEXT = new Set(['skills', 'agents', 'tools', 'users', 'features']);
+
 // ── constants ─────────────────────────────────────────────────────────────────
 const MIN_SPACING = 0.35;
 const MAX_OVERLAP = 2;
@@ -295,13 +301,30 @@ export function proposeInstances(scenes, transcript) {
       // Number detection
       const numHit = findNumber(sw, i);
       if (numHit) {
-        proposals.push({
-          move: 'count-up',
-          anchor: { wordIdx: numHit.wordIdx, phrase: numHit.phrase },
-          params: { to: numHit.value },
-          duration: DEFAULT_DURATION,
-          _spokenValue: numHit.value,
-        });
+        // Dot-grid: number immediately followed by a grid-context keyword
+        // (e.g. "10 skills", "25 agents") → propose dot-grid instead of count-up.
+        const nextIdx = i + numHit.spanWords;
+        const nextW   = sw[nextIdx];
+        // Only trigger dot-grid when the value fits in the visible grid (≤500 dots).
+        // Larger numbers (e.g. "50 hazaar users") are better served by count-up.
+        const isDotGrid = nextW && GRID_CONTEXT.has(clean(nextW.text)) && numHit.value <= 500;
+        if (isDotGrid) {
+          proposals.push({
+            move:   'dot-grid',
+            anchor: { wordIdx: numHit.wordIdx, phrase: numHit.phrase },
+            params: { value: numHit.value },
+            duration: DEFAULT_DURATION,
+            _spokenValue: numHit.value,
+          });
+        } else {
+          proposals.push({
+            move:   'count-up',
+            anchor: { wordIdx: numHit.wordIdx, phrase: numHit.phrase },
+            params: { to: numHit.value },
+            duration: DEFAULT_DURATION,
+            _spokenValue: numHit.value,
+          });
+        }
         i += numHit.spanWords - 1;
         continue;
       }
