@@ -76,7 +76,7 @@ test('value check, use-case post: a real example and a fill-in prompt are critic
   const byId = Object.fromEntries(told.items.map((i) => [i.id, i]));
   assert.equal(byId.example.ok, false);
   assert.equal(byId.example.critical, true);
-  assert.match(byId.example.fix, /asli example/);
+  assert.match(byId.example.fix, /real example/);
   assert.equal(byId.prompt.ok, false, 'a prompt with nothing to fill in');
   assert.deepEqual(told.critical.map((c) => c.id).sort(), ['example', 'prompt']);
   assert.equal(byId.hook.ok, true);
@@ -125,7 +125,7 @@ test('value check: a slide too long to read and a missing teaser are named with 
   const r = valueCheck({ kind: 'work', template: 'chat', slides: [cover({ context: { type: 'chat', from: 'Boss', text: 'Kal tak?' } }), { type: 'point', heading: 'Lamba', body: long }, prompt, cta] });
   const byId = Object.fromEntries(r.items.map((i) => [i.id, i]));
   assert.equal(byId.readable.ok, false);
-  assert.match(byId.readable.fix, new RegExp(`${MAX_SLIDE_WORDS + 15 + 1} shabd`));
+  assert.match(byId.readable.fix, new RegExp(`${MAX_SLIDE_WORDS + 15 + 1} words`));
   assert.equal(byId.teasers.ok, false);
 });
 
