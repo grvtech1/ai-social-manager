@@ -133,8 +133,8 @@ assertions.push({
   got:   result2.detail.slice(0, 120),
 });
 assertions.push({
-  pass:  result2.detail.toLowerCase().includes('chala'),
-  label: "Run 2 detail contains 'chala' (laakar/चला mismatch detected)",
+  pass:  result2.detail.includes('चला'),
+  label: "Run 2 detail contains original script word 'चला' (laakar/चला mismatch detected)",
   got:   result2.detail.slice(0, 200),
 });
 assertions.push({

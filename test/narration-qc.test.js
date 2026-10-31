@@ -186,7 +186,7 @@ test('narrationMatchesScriptCheck: u14 wrong take — warns and detail contains 
   const result = narrationMatchesScriptCheck(makeDb(assetMeta), makeVersion('ast_narr_1'), makeRender());
   assert.equal(result.status, 'warn');
   assert.ok(result.detail.includes('u14'), `detail must mention u14: ${result.detail}`);
-  assert.ok(result.detail.toLowerCase().includes('chala'), `detail must contain 'chala': ${result.detail}`);
+  assert.ok(result.detail.includes('चला'), `detail must contain original script word 'चला': ${result.detail}`);
   assert.ok(result.detail.includes('SVC'), `detail must contain 'SVC': ${result.detail}`);
 });
 
@@ -425,6 +425,46 @@ test('narrationMatchesScriptCheck: pronunciation variant ज़्यादा�
   };
   const result = narrationMatchesScriptCheck(makeDb(assetMeta), makeVersion('ast_narr_1'), makeRender());
   assert.equal(result.status, 'pass', `pronunciation variant should pass: ${result.detail}`);
+});
+
+test('narrationMatchesScriptCheck: display shows original script and heard words, not romanised', () => {
+  // Script has 'लैपटॉप' (laptop), heard has 'डक्टो' (different word).
+  // The message must contain original Devanagari, NOT a romanised form like 'laipataopa'.
+  const assetMeta = {
+    voiceCandidates: {
+      units: [{
+        id: 'udisplay',
+        text: 'अपना लैपटॉप खोलो।',
+        defaultSeed: 1,
+        candidates: [{ id: 'cd', seed: 1, heard: 'अपना डक्टो खोलो।', asrScore: 0.5 }],
+      }],
+    },
+    voiceSelections: [{ unitId: 'udisplay', candidateId: 'cd' }],
+  };
+  const result = narrationMatchesScriptCheck(makeDb(assetMeta), makeVersion('ast_narr_1'), makeRender());
+  assert.equal(result.status, 'warn');
+  assert.ok(result.detail.includes('लैपटॉप'), `detail must contain original script word 'लैपटॉप': ${result.detail}`);
+  assert.ok(result.detail.includes('डक्टो'),  `detail must contain original heard word 'डक्टो': ${result.detail}`);
+  assert.ok(!result.detail.includes('laipata'), `detail must NOT contain romanised form 'laipata': ${result.detail}`);
+});
+
+test('narrationMatchesScriptCheck: display shows "not heard" when no substitute word was said', () => {
+  // Heard is shorter — last content word simply missing, no replacement spoken.
+  const assetMeta = {
+    voiceCandidates: {
+      units: [{
+        id: 'unothrd',
+        text: 'सिस्टम बंद करो।',
+        defaultSeed: 1,
+        candidates: [{ id: 'cnh', seed: 1, heard: 'सिस्टम', asrScore: 0.5 }],
+      }],
+    },
+    voiceSelections: [{ unitId: 'unothrd', candidateId: 'cnh' }],
+  };
+  const result = narrationMatchesScriptCheck(makeDb(assetMeta), makeVersion('ast_narr_1'), makeRender());
+  assert.equal(result.status, 'warn');
+  assert.ok(result.detail.includes('not heard'), `detail must say 'not heard': ${result.detail}`);
+  assert.ok(!result.detail.includes("heard '?'"), `detail must NOT contain '?': ${result.detail}`);
 });
 
 test('narrationMatchesScriptCheck: Devanagari/Latin script variant (ऑफ़िशियल/official) → pass', () => {

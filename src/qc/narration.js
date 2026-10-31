@@ -374,9 +374,11 @@ function checkUnit(scriptText, heardText) {
     const devConcat = seqToks.join('');
     if (normHeard.split(/\s+/).includes(devConcat)) continue;
     // Neither found — find the closest heard word that contains the abbreviation
-    const heardToks  = normHeard.split(/\s+/);
-    const closeWord  = heardToks.find(w => w.toUpperCase().includes(abbrev)) ?? '?';
-    failures.push(`expected '${abbrev}' — heard '${closeWord}'`);
+    const heardToks = normHeard.split(/\s+/);
+    const closeWord = heardToks.find(w => w.toUpperCase().includes(abbrev));
+    failures.push(closeWord
+      ? `expected '${abbrev}' — heard '${closeWord}'`
+      : `expected '${abbrev}' — not heard`);
   }
 
   // ── Pass 3: Word-level content alignment ─────────────────────────────────
@@ -404,18 +406,16 @@ function checkUnit(scriptText, heardText) {
   }
 
   for (const { dels, ins } of groupedFailures) {
-    // Build expected phrase: romanise the deleted script word + following script
-    // function word (one level of context, e.g. "chala ke" for "चला" + "के").
-    const expected = dels.map((w, di) => {
-      const roman_ = displayRoman(w);
-      // Find the original position of this deleted word in scriptToks to get context
+    // Show original words exactly as they appear in the script/heard text.
+    // Include the following function word as one level of context (e.g. "चला के").
+    const expected = dels.map(w => {
       const origIdx = scriptToks.indexOf(w);
       const nextTok = origIdx >= 0 ? (scriptToks[origIdx + 1] ?? '') : '';
-      const context = isFunctionWord(nextTok) && nextTok ? ' ' + displayRoman(nextTok) : '';
-      return roman_ + context;
+      const context = isFunctionWord(nextTok) && nextTok ? ' ' + nextTok : '';
+      return w + context;
     });
-    const heardPhrase = ins.map(w => displayRoman(w)).join(' ');
-    const heardPart   = heardPhrase ? ` — heard '${heardPhrase}'` : '';
+    const heardPhrase = ins.join(' ');
+    const heardPart   = heardPhrase ? ` — heard '${heardPhrase}'` : ' — not heard';
     failures.push(`expected '${expected.join(`', '`)}'${heardPart}`);
   }
 
