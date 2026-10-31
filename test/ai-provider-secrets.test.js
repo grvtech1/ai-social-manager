@@ -21,6 +21,6 @@ test('Secrets has an AgentRouter slot that warns it is a third-party relay for p
   assert.equal(def.internal, undefined);
   assert.match(def.label, /AgentRouter/);
   assert.match(def.hint, /third-party relay/i);
-  assert.match(def.hint, /data unke server se hoke jaata hai/);
+  assert.match(def.hint, /data goes through their server/);
   assert.match(def.hint, /public/i, 'the hint says it is used for public work only');
 });

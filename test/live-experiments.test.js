@@ -74,8 +74,8 @@ test('his face vs an AI voice is read from each video; a clear lead suggests its
     assert.equal(confirmRule(db, 'presenter.face_more', { by: 'owner' }).status, 'confirmed');
     db.run("UPDATE learned_rules SET status = 'candidate' WHERE key = 'presenter.face_more'");
     const words = liveSummary(db, db.get('SELECT * FROM experiments WHERE id = ?', exp.id), result);
-    assert.match(words.lines[0], /^Instagram: Aapka chehra 3 videos \(3 second mein swipe 50%\) · AI awaaz 3 videos \(3 second mein swipe 76%\)$/);
-    assert.match(words.verdict, /"Aapka chehra" behtar lag raha hai \(\d+% bharosa\)/);
+    assert.match(words.lines[0], /^Instagram: Your face 3 videos \(swipe in the first 3 s 50%\) · AI voice 3 videos \(swipe in the first 3 s 76%\)$/);
+    assert.match(words.verdict, /"Your face" looks better \(\d+% confidence\)/);
     assert.equal(words.next, null, 'read from the videos: nothing to hand out');
   } finally {
     db.close();
@@ -92,7 +92,7 @@ test('too few videos: it says so and suggests nothing', async () => {
     const result = analyzeExperiment(db, exp.id);
     assert.equal(result.platforms.instagram.verdict.label, 'insufficient');
     assert.equal(suggestFromResult(db, exp, result), null);
-    assert.match(liveSummary(db, exp, result).verdict, /Abhi kam data: har taraf kam se kam 3 videos/);
+    assert.match(liveSummary(db, exp, result).verdict, /Not enough data yet: at least 3 videos per side/);
   } finally {
     db.close();
   }
@@ -169,7 +169,7 @@ test('the scheduler makes the experiments on its first tick; the brief only read
     assert.equal(db.get('SELECT COUNT(*) n FROM experiments').n, 0);
     createScheduler({ db, getSettings: () => settings, log: { info() {}, warn() {}, error() {} } }).tick();
     assert.equal(db.get('SELECT COUNT(*) n FROM experiments').n, 3);
-    assert.equal(nextAssignedSide(db).label, 'Hook: aapka fayda');
+    assert.equal(nextAssignedSide(db).label, 'Hook: your gain');
   } finally {
     db.close();
   }

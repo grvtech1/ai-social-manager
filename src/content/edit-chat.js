@@ -56,8 +56,8 @@ export function parseRequest(text, pkg) {
   const found = [
     /\b(full\s*screen|pur[ae]\s*screen|poor[ae]\s*screen|full)\b/.test(t) ? { op: 'show', sceneId: id, show: 'full' } : null,
     /\b(half|aadh[ae]|split)\b/.test(t) ? { op: 'show', sceneId: id, show: 'half' } : null,
-    /\b(chehra|chehre|face|sirf\s+main|no\s+(b-?roll|clip|card))\b/.test(t) ? { op: 'face', sceneId: id } : null,
-    /\b(redo|dobara|phir\s+se|again|naya)\b/.test(t) ? { op: 'redo', sceneId: id } : null,
+    /\b(chehra|chehre|face|sirf\s+main|no\s+(b-?roll|clip|card))\b/.test(t) ? { op: 'face', sceneId: id } : null, // hinglish-ok: Hinglish "face only" command detection pattern
+    /\b(redo|dobara|phir\s+se|again|naya)\b/.test(t) ? { op: 'redo', sceneId: id } : null, // hinglish-ok: Hinglish "redo" command detection pattern
   ].filter(Boolean);
   return found.length === 1 ? found : null;
 }
@@ -179,7 +179,7 @@ export async function chatChange({ db, secrets, settings, contentId, text, jobId
   let reply = null;
   if (!ops) {
     const ai = await editAiSettings({ settings, secrets, ...(listModels ? { listModels } : {}) });
-    if (ai.none) throw invalid('Say it simply — e.g. "point 3 full screen", "point 2 sirf mera chehra", "point 4 dobara" — or set up the free Gemini key (Setup → Secrets) for other requests');
+    if (ai.none) throw invalid('Say it simply — e.g. "point 3 full screen", "point 2 face only", "point 4 redo" — or set up the free Gemini key (Setup → Secrets) for other requests');
     const { system, user } = chatPrompts(pkg, request);
     const res = await call({ db, secrets, settings: ai.settings, task: 'edit_chat', system, user, schema: opsSchema, schemaName: 'edit-chat.v1', jobId, contentId });
     ops = res.data.ops;

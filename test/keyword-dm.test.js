@@ -1934,7 +1934,7 @@ test('dmMessage: the follow ask adds a Follow button to his profile and its line
   const m = dmMessage('Ye raha link 👇\nhttps://chatgpt.com/?a=1', follow);
   assert.equal(m.message.attachment.payload.text, 'Ye raha link 👇\n\nAisi aur AI tricks ke liye follow kar lo 🙏');
   assert.deepEqual(m.message.attachment.payload.buttons.map((b) => [b.title, b.url]), [
-    ['Link kholo 🔗', 'https://chatgpt.com/?a=1'], ['Follow karo 🙏', 'https://www.instagram.com/aipop_up/'],
+    ['Link kholo 🔗', 'https://chatgpt.com/?a=1'], ['Follow 🙏', 'https://www.instagram.com/aipop_up/'],
   ]);
   const long = dmMessage(`${'x'.repeat(620)} https://a.com`, follow);
   assert.equal(long.message.attachment.payload.text, 'x'.repeat(620), 'no room for the line: the buttons stay');

@@ -24,7 +24,7 @@ export function isUncPath(p) {
  * @param {string} label    Human-readable label used in error messages (e.g. 'Rhubarb executable')
  * @returns {boolean}       true = valid, false = empty (feature off)
  */
-const PATH_HINT = 'data\\local-tools.json mein set karo';
+const PATH_HINT = 'set in data\\local-tools.json';
 
 export function validatePresenterFilePath(p, label) {
   if (p === '') return false;

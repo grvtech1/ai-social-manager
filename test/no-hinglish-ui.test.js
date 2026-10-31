@@ -120,7 +120,7 @@ test('No Hinglish user-facing strings in server code (src/)', () => {
   // romanisation tables, move director rules, learning examples). These are not
   // UI strings — they are intentional content-generation or analysis code.
   const SERVER_ALLOWLIST = new Set([
-    // AI prompt templates that write Hinglish scripts
+    // AI prompt templates that write Hinglish scripts — pure content-generation, nothing reaches the UI
     'src/ai/prompts.js',
     'src/scripting/template.js',
     'src/scripting/human-style.js',
@@ -130,75 +130,68 @@ test('No Hinglish user-facing strings in server code (src/)', () => {
     'src/scripting/compare-scene.js',
     'src/scripting/compare-script.js',
     'src/content/voice-tips.js',
-    // QC rules: contain Hinglish example text used to DETECT issues in scripts
+    // QC rules: Hinglish example text and detection patterns used to analyse scripts — no UI output text
     'src/qc/script-rules.js',
-    'src/qc/script-quality.js',
     'src/qc/human-writing.js',
-    'src/qc/hook.js',
     'src/qc/spoken.js',
-    'src/qc/title.js',
+    // src/qc/script-quality.js — cleaned; writer fix guidance (hai/karo/milega verb examples) carries // hinglish-ok
+    // src/qc/hook.js — cleaned; re-hook example phrases in fix guidance carry // hinglish-ok
+    // src/qc/title.js — cleaned; Hinglish stop-word list for topic extraction carries // hinglish-ok
     // src/qc/checks.js — cleaned; user-facing hints are now English; HARD_HYPE/SOFT_HYPE pattern lines carry // hinglish-ok
-    // Media analysis: Hinglish word-lists, romanisation, cue-word detection
+    // Media analysis: romanisation tables and beat-detection word lists — no UI text
     'src/media/romanise.js',
     // src/media/captions.js — cleaned; STALE_MSG and issues.push strings are now English
     'src/media/beats.js',
-    // Token / language analysis (Hinglish stop-word lists)
+    // Media takes: FILLERS word list detects filler/retry words in recordings — no UI text
+    'src/media/takes.js',
+    // src/media/covers.js — cleaned; Hinglish cover hook example in error hint carries // hinglish-ok
+    // src/media/edit-settings.js — cleaned; caption-overlap error is now English
+    // src/media/voice-engines.js — cleaned; engine labels are now English
+    // Token / language analysis: Hinglish stop-word arrays used for title/topic extraction — no UI text
     'src/edit/tokens.js',
-    // Learning content: example Hinglish lessons and decoder seed data
+    // Learning content: example Hinglish decoder lessons and seed data — no UI text
     'src/learning/decode.js',
     'src/learning/decoder-seed.js',
+    // src/learning/experiments-live.js — cleaned; VARIANT_LABELS, METRIC_LABELS, liveSummary verdict are now English; DB-key names carry // hinglish-ok
     // src/learning/registry.js — cleaned; all note entries are now English
-    'src/learning/experiments-live.js',
-    // Image post prompt templates that generate Hinglish slide text
+    // Image-post AI prompt templates that generate Hinglish slide text — pure content-generation
     'src/imageposts/templates/prompts.js',
     'src/imageposts/templates/samples.js',
     'src/imageposts/templates/quiz.js',
     'src/imageposts/templates/index.js',
+    // Image-post AI prompt helpers: slide-content generators and cover-prompt builders — pure content-generation
+    'src/imageposts/covers.js',
+    'src/imageposts/generate.js',
+    // Image-post analysis: hook-score patterns (scoreHook notes are English); visuals is icon-mapping only
+    'src/imageposts/hooks.js',
+    'src/imageposts/render.js',
+    'src/imageposts/visuals.js',
+    // src/imageposts/value-check.js — cleaned; post-check labels and fix texts are now English; YOU regex carries // hinglish-ok
+    // Community: comment classification patterns (SPAM/CORRECTION/HINGLISH_PRAISE regexes) — no UI output
+    'src/community/comments.js',
+    // src/community/keyword-dm.js — cleaned; FOLLOW_BUTTON_TITLE and default DM message are now English
+    // src/community/compare-comments.js — cleaned; conflict error and hint are now English
     // src/moves/director/rules.js — cleaned; transcript analysis tokens carry // hinglish-ok
     // src/moves/index.js — cleaned; moveQcWarning is now English; content tokens carry // hinglish-ok
     // src/moves/lib/chapter-dots.js — cleaned; validation reasons are now English
     // src/analytics/why-views.js — cleaned; all verdict texts are now English
     // src/notify/big-story.js — cleaned; Telegram push text is now English; internal log label carries // hinglish-ok
     // src/notify/telegram.js — cleaned; all send() messages are now English
-    // Community: DM keyword examples and comment comparison prompts
-    'src/community/keyword-dm.js',
-    'src/community/compare-comments.js',
-    // Planning brief: channel description examples
-    'src/planning/brief.js',
-    // Image/cover prompt generation
-    'src/imageposts/covers.js',
-    'src/imageposts/generate.js',
-    'src/imageposts/hooks.js',
-    'src/imageposts/render.js',
-    'src/imageposts/visuals.js',
-    'src/imageposts/value-check.js',
-    // Presenter/animated build (Hinglish pose labels)
-    'src/presenter/animated/build.js',
-    'src/presenter/path-validate.js',
-    // src/media/edit-settings.js — cleaned; caption-overlap error is now English
-    // src/media/voice-engines.js — cleaned; engine labels are now English
-    // Media helpers: script-content processing files with no user-facing strings
-    'src/media/takes.js',
-    'src/media/covers.js',
-    // DB migrations (historical Hinglish data comments)
-    'src/db/migrations.js',
-    // Shot sheet (generates Hinglish script preview content)
-    'src/content/shot-sheet.js',
-    // src/content/voice-candidates.js — cleaned; staleWarning field changed to English
-    // Edit chat/project (may include Hinglish placeholder/example text)
-    'src/content/edit-chat.js',
-    'src/content/edit-chat-takes.js',
-    // Delivery cues: STRESS_TIERS is a content-analysis structure for detecting stress patterns in scripts
+    // Delivery cues: STRESS_TIERS word arrays detect stress patterns in scripts — no UI text
     'src/content/delivery.js',
-    // Jobs: all user-facing strings must be English; use // hinglish-ok for any intentional content.
-    // Community comments (draft reply generation)
-    'src/community/comments.js',
-    // Research comparison (idea scoring examples)
-    'src/research/compare-ideas.js',
-    // Secrets core file (error message templates for config, not browser UI)
-    'src/core/secrets.js',
-    // Cloud voice runs (sets state_reason internally, migrated to messages.js)
-    'src/cloud/voice-runs.js',
+    // src/content/edit-chat.js — cleaned; Hinglish command examples in error message are now English
+    // src/content/edit-chat-takes.js — cleaned; ask/refuse command examples and regex detection patterns carry // hinglish-ok
+    // src/content/voice-candidates.js — cleaned; staleWarning field changed to English
+    // src/content/shot-sheet.js — generates Hinglish script-preview content for AI — pure content-generation
+    'src/content/shot-sheet.js',
+    // src/planning/brief.js — cleaned; all Home-brief section titles and lines are now English
+    // src/research/compare-ideas.js — cleaned; conflict error and hint are now English
+    // src/presenter/path-validate.js — cleaned; PATH_HINT in AppError messages is now English
+    // src/presenter/animated/build.js — cleaned; PATH_HINT in AppError messages is now English
+    // src/core/secrets.js — cleaned; Setup-page label and hint fields are now English
+    // src/cloud/voice-runs.js — cleaned; failRun reason text is now English
+    // DB migrations: schema-only DDL and seed rows, no Hinglish UI text
+    'src/db/migrations.js',
   ]);
 
   function collectSrcJs(dir, out = []) {
