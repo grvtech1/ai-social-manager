@@ -4,6 +4,7 @@
 import { api, html } from '../lib.js';
 import { icon } from '../icons.js';
 import { STEPS } from './editor-workspace-step.js';
+import { EDITOR_ENTRY } from '../strings.js';
 
 // A published or uploading video is never edited in place: the card stays, so he sees why, but nothing links.
 const LOCKED = new Set(['uploading', 'published']);
@@ -22,14 +23,14 @@ export function editorEntryCard(item) {
     <div class="ee-head">
       <span class="ee-icon">${icon(locked ? 'lock' : 'film')}</span>
       <div class="ee-intro">
-        <h3 id="ee-title">Editor</h3>
-        <p class="help">${locked ? (item.state === 'published' ? 'This video is published' : 'This video is being uploaded') + ' — editing is locked. To make changes, create a new editable video.' : 'All editing on one big screen, step by step. Changes save to draft; a new render only happens on Apply.'}</p>
+        <h3 id="ee-title">${EDITOR_ENTRY.heading}</h3>
+        <p class="help">${locked ? (item.state === 'published' ? EDITOR_ENTRY.lockedPublished : EDITOR_ENTRY.lockedUploading) : EDITOR_ENTRY.normalDesc}</p>
       </div>
       ${locked ? '' : html`<span class="ee-draft small" data-ee-draft aria-live="polite"></span>
-      <a class="btn primary ee-open" href="${editorHref(item.id)}">Editor kholo →</a>`}
+      <a class="btn primary ee-open" href="${editorHref(item.id)}">${EDITOR_ENTRY.openBtn}</a>`}
     </div>
     <ol class="ee-steps" aria-label="Editor steps">${STEPS.map(chip)}</ol>
-    ${GUARDED.has(item.state) ? html`<p class="help ee-guard">This video is ${item.state === 'scheduled' ? 'scheduled' : 'approved'}: applying the draft removes approval${item.state === 'scheduled' ? ' and schedule' : ''} (the editor will confirm twice).</p>` : ''}
+    ${GUARDED.has(item.state) ? html`<p class="help ee-guard">${item.state === 'scheduled' ? EDITOR_ENTRY.guardScheduled : EDITOR_ENTRY.guardApproved}</p>` : ''}
   </section>`;
 }
 
@@ -39,7 +40,7 @@ const DRAFT_TTL_MS = 30_000;
 const drafts = new Map();              // contentId → { at, dirty, pending }
 
 function paint(chip, dirty) {
-  chip.textContent = dirty ? 'Draft has changes — Apply to render' : '';
+  chip.textContent = dirty ? EDITOR_ENTRY.draftPending : '';
   chip.classList.toggle('pending', Boolean(dirty));
 }
 

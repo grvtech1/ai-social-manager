@@ -84,9 +84,24 @@ test('NEXT_BUTTON: specific English labels for key actions', () => {
 
 // ── A8.2: Studio tab names ─────────────────────────────────────────────────────
 
-test('studio tab names: Poori AI video → Full AI', () => {
-  assert.ok(!studioSrc.includes("'Poori AI video'"), "old tab name 'Poori AI video' still present");
-  assert.ok(studioSrc.includes("'Full AI'"),         "new tab name 'Full AI' not found");
+test('studio tab names: Full AI → AI voice video (via STUDIO.tabFullAi)', () => {
+  assert.ok(!studioSrc.includes("'Poori AI video'"),    "old tab name 'Poori AI video' still present");
+  assert.ok(!studioSrc.includes("'Full AI'"),           "literal 'Full AI' still in studio.js — use STUDIO.tabFullAi");
+  assert.ok(studioSrc.includes('STUDIO.tabFullAi'),     "studio.js should reference STUDIO.tabFullAi");
+  assert.ok(stringsSrc.includes("tabFullAi: 'AI voice video'"), "strings.js tabFullAi should be 'AI voice video'");
+});
+
+test('studio tab names: AI Edit → Record & prepare takes (via STUDIO.tabAiEdit)', () => {
+  assert.ok(!studioSrc.includes("'AI Edit'"),           "literal 'AI Edit' still in studio.js — use STUDIO.tabAiEdit");
+  assert.ok(studioSrc.includes('STUDIO.tabAiEdit'),     "studio.js should reference STUDIO.tabAiEdit");
+  assert.ok(stringsSrc.includes("tabAiEdit: 'Record & prepare takes'"), "strings.js tabAiEdit should be 'Record & prepare takes'");
+});
+
+test('studio tab overflow button: Aur ▼ → More ▾ (via STUDIO.moreTabsBtn)', () => {
+  assert.ok(!studioSrc.includes("'Aur ▼'"),        "old 'Aur ▼' literal still in studio.js");
+  assert.ok(!studioSrc.includes('Aur &#9660;'),         "old HTML entity Aur &#9660; still in studio.js");
+  assert.ok(studioSrc.includes('STUDIO.moreTabsBtn'),   "studio.js should use STUDIO.moreTabsBtn");
+  assert.ok(stringsSrc.includes("moreTabsBtn: 'More"),  "strings.js moreTabsBtn should start with 'More'");
 });
 
 test('studio tab names: Quality checks → Checks', () => {
@@ -224,4 +239,24 @@ test('app.js TITLES: analytics uses "Stats" to match the renamed top-bar link', 
 test('app.js TITLES: the renamed pages carry their new names in the browser tab too', () => {
   assert.ok(appSrc.includes("publishing: 'Connections'"), 'TITLES.publishing should be "Connections"');
   assert.ok(appSrc.includes("community: 'Comment DM rules'"), 'TITLES.community should be "Comment DM rules"');
+});
+
+// ── A8.10: C1 Part 2 — editor entry, topbar new-video, EDITOR_ENTRY strings ──
+
+test('studio-editor-entry: "Editor kholo →" replaced with EDITOR_ENTRY.openBtn', () => {
+  const src = fs.readFileSync(path.join(root, 'public/js/views/studio-editor-entry.js'), 'utf8');
+  assert.ok(!src.includes('Editor kholo'),   '"Editor kholo" Hinglish still in studio-editor-entry.js');
+  assert.ok(src.includes('EDITOR_ENTRY.openBtn'), 'studio-editor-entry.js should use EDITOR_ENTRY.openBtn');
+  assert.ok(stringsSrc.includes("openBtn: 'Open editor"), "strings.js EDITOR_ENTRY.openBtn should say 'Open editor'");
+});
+
+test('studio-editor-entry: "Editor" heading replaced with EDITOR_ENTRY.heading', () => {
+  const src = fs.readFileSync(path.join(root, 'public/js/views/studio-editor-entry.js'), 'utf8');
+  assert.ok(src.includes('EDITOR_ENTRY.heading'),  'studio-editor-entry.js should use EDITOR_ENTRY.heading');
+  assert.ok(stringsSrc.includes("heading: 'Edit video'"), "strings.js EDITOR_ENTRY.heading should be 'Edit video'");
+});
+
+test('index.html topbar: "+ New video" button always present', () => {
+  assert.ok(indexHtml.includes('+ New video'), 'topbar should have a "+ New video" button');
+  assert.ok(indexHtml.includes('topbar-new-video'), 'topbar new-video button should have topbar-new-video class');
 });

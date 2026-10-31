@@ -15,7 +15,7 @@ export function briefSection(brief) {
         <div class="brief-part brief-${s.key}">
           <div class="brief-title">${s.icon} ${s.title}</div>
           ${s.lines.map((l) => html`<p class="small">${l}</p>`)}
-          ${s.href ? html`<a class="small brief-link" href="${s.href}">Kholo &rarr;</a>` : ''}
+          ${s.href ? html`<a class="small brief-link" href="${s.href}">Open &rarr;</a>` : ''}
         </div>`)}
       </div>
     </section>`;

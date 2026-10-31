@@ -204,3 +204,32 @@ test('jobs = null treated as empty array', () => {
   const r = describeStatus(item({ state: 'approved' }), null, NOW);
   assert.equal(r.tone, 'good');
 });
+
+// ── C1 Part 2: confirm no raw keys leak through ───────────────────────────────
+
+const ALL_ITEM_STATES = ['idea', 'researched', 'scripted', 'rendered', 'review_required',
+  'approved', 'scheduled', 'uploading', 'published', 'rejected', 'failed', 'cancelled'];
+
+test('every STATE_LABEL key: line1 is non-empty and has no raw underscores', () => {
+  for (const state of ALL_ITEM_STATES) {
+    const r = describeStatus(item({ state }), [], NOW);
+    assert.ok(r.line1.length > 0, `state "${state}" returned empty line1`);
+    assert.doesNotMatch(r.line1, /_/, `state "${state}" line1 has raw underscores: "${r.line1}"`);
+  }
+});
+
+const ALL_JOB_TYPES = [
+  'content.script', 'content.render', 'content.qc', 'content.preview',
+  'content.storyboard', 'content.scene', 'content.edit_chat', 'content.fb_version',
+  'content.stock_autopick', 'voice.transliterate', 'voice.dispatch', 'voice.poll',
+  'voice.candidates.join', 'ideas.refill', 'ai.compare', 'takes.from_recording',
+  'takes.transcribe', 'takes.plan', 'takes.join', 'takes.face',
+];
+
+test('every JOB_RUNNING type: line1 is non-empty and has no raw underscores', () => {
+  for (const type of ALL_JOB_TYPES) {
+    const r = describeStatus(item(), [job({ type, status: 'running' })], NOW);
+    assert.ok(r.line1.length > 0, `job type "${type}" returned empty line1`);
+    assert.doesNotMatch(r.line1, /_/, `job type "${type}" line1 has raw underscores: "${r.line1}"`);
+  }
+});

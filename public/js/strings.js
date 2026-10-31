@@ -117,6 +117,10 @@ export const STUDIO = Object.freeze({
   dmRulesLinkTitle: 'All DM rules, keywords and toggles in Community',
   dmRulesLink: 'See all rules →',
   unfinishedGrammarHint: 'Hindi ends on the verb: finish each with …hai, …karo, …milega, or ask it as a question. Too long? Cut a point, not the grammar.',
+  tabAiEdit: 'Record & prepare takes',
+  tabFullAi: 'AI voice video',
+  moreTabsBtn: 'More ▾',
+  moreTabsBtnActive: (label) => `${label} ▾`,
 });
 
 // ---------------------------------------------------------------------------
@@ -299,4 +303,30 @@ export const TOAST = Object.freeze({
   mainAiSaved: 'Main AI saved',
   fallbackSaved: 'Fallback model saved',
   checked: 'Marked as checked',
+});
+
+// ---------------------------------------------------------------------------
+// Editor entry card strings  (studio-editor-entry.js)
+// ---------------------------------------------------------------------------
+export const EDITOR_ENTRY = Object.freeze({
+  heading: 'Edit video',
+  openBtn: 'Open editor →',
+  lockedPublished: 'This video is published — editing is locked. To make changes, create a new editable video.',
+  lockedUploading: 'This video is being uploaded — editing is locked. To make changes, create a new editable video.',
+  normalDesc: 'All editing on one big screen, step by step. Changes save to draft; a new render only happens on Apply.',
+  draftPending: 'Draft has changes — Apply to render',
+  guardScheduled: 'This video is scheduled: applying the draft removes approval and schedule (the editor will confirm twice).',
+  guardApproved: 'This video is approved: applying the draft removes approval (the editor will confirm twice).',
+});
+
+// ---------------------------------------------------------------------------
+// Capability guard text  (can-do.js / disabled-button UI)
+// ---------------------------------------------------------------------------
+export const CAN_DO = Object.freeze({
+  animatedRigNotSet: 'Animated rig not set up.',
+  animatedRigFix: 'Set up the presenter in Settings',
+  publishNeedsFb: 'Videos over 90 s need a Facebook version first.',
+  publishNeedsFbFix: 'Make Facebook version',
+  newVideoBtn: '+ New video',
+  newVideoHref: '#/research',
 });

@@ -330,7 +330,7 @@ const DAY_MS = 86400_000;
 // A link inside a DM that lands in "Message requests" is not clickable until the viewer accepts it (22 Oct), so the
 // DM's one link goes as a button under the text (Instagram's button template: text up to 640 characters).
 const DM_LINK = /https?:\/\/[^\s<>"]+/g;
-export const LINK_BUTTON_TITLE = 'Link kholo 🔗';
+export const LINK_BUTTON_TITLE = 'Open link 🔗';
 export const FOLLOW_BUTTON_TITLE = 'Follow karo 🙏'; // hinglish-ok: button inside the follower DM (content, not app UI)
 const BUTTON_TEXT_MAX = 640;
 const IG_HANDLE = /^[A-Za-z0-9._]{1,30}$/;

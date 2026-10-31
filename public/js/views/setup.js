@@ -490,13 +490,26 @@ export async function render(el, _rest, params = {}) {
     };
   }
 
-  const TAB_KEYS = new Set(['creator', 'production', 'ai', 'publishing', 'advanced', 'secrets', 'memory', 'phone']);
+  const TAB_KEYS = new Set(['creator', 'production', 'ai', 'publishing', 'advanced', 'secrets', 'memory', 'phone', 'calendar', 'connections', 'operations', 'comment-dm', 'theme']);
   const initTab = TAB_KEYS.has(params.tab) ? params.tab : 'creator';
-  tabs(el.querySelector('#s-tabs'), [['creator', 'Creator'], ['production', 'Production'], ['ai', 'AI'], ['publishing', 'Publishing'], ['advanced', 'Advanced'], ['secrets', 'Secrets'], ['memory', 'Brand memory'], ['phone', 'Phone (no cable)']], (k) => {
+  tabs(el.querySelector('#s-tabs'), [
+    ['creator', 'Creator'], ['production', 'Production'], ['ai', 'AI'], ['publishing', 'Publishing'],
+    ['advanced', 'Advanced'], ['secrets', 'Secrets'], ['memory', 'Brand memory'], ['phone', 'Phone (no cable)'],
+    ['calendar', 'Calendar'], ['connections', 'Connections'], ['operations', 'Operations'],
+    ['comment-dm', 'Comment DM'], ['theme', 'Theme'],
+  ], (k) => {
     let run;
     if (k === 'secrets') run = secretsView;
     else if (k === 'memory') run = memoryView;
     else if (k === 'phone') run = () => renderPhone(body);
+    else if (k === 'calendar')    run = async () => { const m = await import('./calendar.js');    const sub = document.createElement('div'); body.innerHTML = ''; body.appendChild(sub); m.render(sub, []); };
+    else if (k === 'connections') run = async () => { const m = await import('./publishing.js');  const sub = document.createElement('div'); body.innerHTML = ''; body.appendChild(sub); m.render(sub, []); };
+    else if (k === 'operations')  run = async () => { const m = await import('./operations.js'); const sub = document.createElement('div'); body.innerHTML = ''; body.appendChild(sub); m.render(sub, []); };
+    else if (k === 'comment-dm')  run = async () => { const m = await import('./community.js');  const sub = document.createElement('div'); body.innerHTML = ''; body.appendChild(sub); m.render(sub, []); };
+    else if (k === 'theme') run = () => {
+      mount(body, html`<div class="card"><h3>Theme</h3><div class="row"><button class="btn" data-theme="auto" type="button">Auto</button><button class="btn" data-theme="light" type="button">Light</button><button class="btn" data-theme="dark" type="button">Dark</button></div></div>`);
+      body.querySelectorAll('[data-theme]').forEach((b) => { b.onclick = () => window.dispatchEvent(new CustomEvent('app:theme', { detail: b.dataset.theme })); });
+    };
     else { const keys = GROUPS[k] || [k]; run = keys.length === 1 ? () => sectionView(keys[0]) : () => renderGroup(keys); }
     run().then(() => {
       if (params.section) {

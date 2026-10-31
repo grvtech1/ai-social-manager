@@ -33,6 +33,8 @@ const HINGLISH_WORDS = [
   'hoga', 'hogi', 'raha hai', 'rahi hai', 'chahiye',
   'kuch', 'thoda', 'badla', 'aayi', 'jaayega',
   'ghante', 'wapas', 'likho', 'batao', 'shabd',
+  // Added by C1 Part 2 (editor-entry open button)
+  'kholo',
 ];
 
 /**

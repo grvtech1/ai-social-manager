@@ -1,5 +1,6 @@
 import { api, act, html, raw, mount, remount, badge, fmtDate, ago, money, modal, toast, state, field, esc, keepTabInView, webUrl, edgeFade } from '../lib.js';
 import { NEXT_BUTTON, NEXT_WHO, STUDIO_FILTERS, STUDIO, EXPERIMENT_SIDES } from '../strings.js';
+import { canAnimatedPresenter, canPublish } from '../can-do.js';
 import { describeStatus } from '../status.js';
 import { icon } from '../icons.js';
 import { openEditor, openAssetUpload } from './studio-editor.js';
@@ -113,7 +114,7 @@ ${d.next ? html`<div class="next-step ${tone}"><div><span class="next-label">${l
               <button class="btn" data-act="upload">Add narration / media</button>
               ${pkg && !LOCKED_UI.has(item.state) ? html`<button class="btn" data-act="presenter">Layout &amp; media</button>` : ''}
               ${pkg ? html`<button class="btn" data-act="aiclips" title="Free AI B-roll for some points, made on your Kaggle account">AI clips (free)…</button>` : ''}
-              ${pkg?.presenter?.mode === 'animated' && animatedRigConfigured && !LOCKED_UI.has(item.state) ? html`<button class="btn" data-act="animated-render" title="${STUDIO.animatedVideoTooltip}">${STUDIO.animatedVideoBtn}</button>` : ''}
+              ${pkg?.presenter?.mode === 'animated' && !LOCKED_UI.has(item.state) ? (() => { const g = canAnimatedPresenter(item, { animatedRigConfigured }); return g.ok ? html`<button class="btn" data-act="animated-render" title="${STUDIO.animatedVideoTooltip}">${STUDIO.animatedVideoBtn}</button>` : html`<span class="can-do-wrap"><button class="btn" data-act="animated-render" aria-disabled="true" title="${STUDIO.animatedVideoTooltip}">${STUDIO.animatedVideoBtn}</button><span class="can-do-reason" role="note">${g.reason} <em>${g.fix}</em></span></span>`; })() : ''}
             </div>
           </div>
           <div class="production-group">
@@ -130,7 +131,7 @@ ${d.next ? html`<div class="next-step ${tone}"><div><span class="next-label">${l
             <span class="production-group-label">Status</span>
             <div class="row">
               ${approved && d.next?.action !== 'export' ? html`<button class="btn" data-act="export">Export package</button>` : ''}
-              ${approved && mode !== 'export_only' && d.next?.action !== 'publish' ? html`<button class="btn" data-act="publish">Publish…</button>` : ''}
+              ${approved && mode !== 'export_only' && d.next?.action !== 'publish' ? (() => { const g = canPublish(item); return g.ok ? html`<button class="btn" data-act="publish">Publish…</button>` : html`<span class="can-do-wrap"><button class="btn" data-act="publish" aria-disabled="true">Publish…</button><span class="can-do-reason" role="note">${g.reason} <em>${g.fix}</em></span></span>`; })() : ''}
               ${approved && d.next?.action !== 'manual' ? html`<button class="btn" data-act="manual">Record manual post</button>` : ''}
               <button class="btn" data-act="reschedule">Reschedule</button>
               ${['review_required', 'rendered', 'scripted', 'approved', 'scheduled'].includes(item.state) ? html`<button class="btn" data-act="reject">Reject</button>` : ''}
@@ -221,7 +222,10 @@ ${d.next ? html`<div class="next-step ${tone}"><div><span class="next-label">${l
       },
     };
     box.querySelectorAll('[data-act]').forEach((b) => {
-      b.onclick = () => actions[b.dataset.act](b);
+      b.onclick = () => {
+        if (b.getAttribute('aria-disabled') === 'true') return;
+        actions[b.dataset.act]?.(b);
+      };
     });
     box.querySelector('[data-next]')?.addEventListener('click', e => {
       const b = e.currentTarget;
@@ -423,7 +427,7 @@ function drawTabs(box, d, jobs, refresh, prefetchedTakes = null) {
   // (#/editor/<id>, the Editor card above); the page keeps making, checking and publishing.
   // C7: fullai moved to position 5 (after script) so the 4 phone-visible tabs are the everyday ones.
   const MAX_VISIBLE = 4;
-  const names = [['aiedit', 'AI Edit'], ['shots', 'Shots'], ['qc', 'Checks'], ['script', 'Script'], ['fullai', 'Full AI'], ['metadata', 'Platforms'], ['sources', 'Sources'], ['history', 'History'], ['dm-offer', 'DM setup']];
+  const names = [['aiedit', STUDIO.tabAiEdit], ['shots', 'Shots'], ['qc', 'Checks'], ['script', 'Script'], ['fullai', STUDIO.tabFullAi], ['metadata', 'Platforms'], ['sources', 'Sources'], ['history', 'History'], ['dm-offer', 'DM setup']];
   const visible = names.slice(0, MAX_VISIBLE);
   const overflow = names.slice(MAX_VISIBLE);
   // C1: render first 4 tabs + "Aur ▾" button for the overflow set.
@@ -431,8 +435,8 @@ function drawTabs(box, d, jobs, refresh, prefetchedTakes = null) {
   tabsEl.innerHTML =
     visible.map(([k, l]) => `<button type="button" role="tab" id="detail-tab-${k}" aria-controls="detail-body" data-tab="${k}">${esc(l)}</button>`).join('') +
     (overflow.length
-      ? `<button type="button" class="aur-btn" aria-haspopup="menu" aria-expanded="false" data-aur-btn>Aur &#9660;</button>` +
-        `<div class="aur-dropdown" hidden role="menu" aria-label="Aur tabs">` +
+      ? `<button type="button" class="aur-btn" aria-haspopup="menu" aria-expanded="false" data-aur-btn>${esc(STUDIO.moreTabsBtn)}</button>` +
+        `<div class="aur-dropdown" hidden role="menu" aria-label="More tabs">` +
           overflow.map(([k, l]) => `<button type="button" role="menuitem" data-tab="${k}" data-aur-tab>${esc(l)}</button>`).join('') +
         `</div>`
       : '');
@@ -456,10 +460,10 @@ function drawTabs(box, d, jobs, refresh, prefetchedTakes = null) {
     if (aurBtn) {
       const overflowEntry = overflow.find(([key]) => key === k);
       if (overflowEntry) {
-        aurBtn.textContent = `${overflowEntry[1]} ▼`;
+        aurBtn.textContent = STUDIO.moreTabsBtnActive(overflowEntry[1]);
         aurBtn.classList.add('active');
       } else {
-        aurBtn.textContent = 'Aur ▼';
+        aurBtn.textContent = STUDIO.moreTabsBtn;
         aurBtn.classList.remove('active');
       }
     }

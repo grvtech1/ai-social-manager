@@ -1142,3 +1142,10 @@ li.bad { color: var(--bad); }
 /* ---------- 29. Theme toggle button ---------- */
 /* Sits in .topbar-right as a .btn-icon override; the icon is text so it needs no colour fix. */
 #theme-toggle { font-size: 1.1rem; }
+
+/* ---------- 30. C1 Part 2: capability guard (disabled buttons) ---------- */
+.can-do-wrap { display: inline-flex; flex-direction: column; gap: 2px; align-items: flex-start; }
+.can-do-reason { font-size: 0.75rem; color: var(--text-muted, #888); }
+button[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; pointer-events: none; }
+/* topbar + New video button */
+.topbar-new-video { white-space: nowrap; }
