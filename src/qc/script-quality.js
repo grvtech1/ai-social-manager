@@ -47,7 +47,7 @@ export function checkScriptQuality(pkg, { hinglish = false } = {}) {
       warnings.push({
         line: sentence,
         phrase: sentence,
-        fix: `line ends without a verb — end on hai/karo/milega (${reason})`,
+        fix: `line ends without a verb — end on hai/karo/milega (${reason})`, // hinglish-ok: Hinglish verb examples for writer guidance in QC fix text
       });
     }
   }
@@ -58,7 +58,7 @@ export function checkScriptQuality(pkg, { hinglish = false } = {}) {
     warnings.push({
       line: `narration rhythm (spread ${r.cv.toFixed(2)})`,
       phrase: `Every sentence is ${r.min}–${r.max} words`,
-      fix: 'Mix lengths the way you talk: a short check-in ("Theek hai?"), a normal line, one longer explanation',
+      fix: 'Mix lengths the way you talk: a short check-in ("Theek hai?"), a normal line, one longer explanation', // hinglish-ok: Hinglish check-in example in QC fix text
     });
   }
 

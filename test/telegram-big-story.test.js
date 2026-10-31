@@ -25,13 +25,13 @@ const quietLog = () => {
   return { lines, warn: (msg, meta) => lines.push([msg, meta]), error: () => {}, info: () => {} };
 };
 
-test('the message: the title, why it is big (outlets, 48 h, the lane) in Hinglish, and the link to Ideas; HTML escaped', () => {
+test('the message: the title, why it is big (outlets, 48 h, the lane), and the link to Ideas; HTML escaped', () => {
   const text = bigStoryText({ title: 'Dots <beta> & "agents"', bigStory: { lane: 'personal AI agents', outlets: 4 } });
-  assert.match(text, /Badi khabar/);
+  assert.match(text, /Big story/);
   assert.match(text, /Dots &lt;beta&gt; &amp; "agents"/);
   assert.doesNotMatch(text, /<beta>/);
   assert.match(text, /4 trusted outlets/);
-  assert.match(text, /48 ghante/);
+  assert.match(text, /within 48 h/);
   assert.match(text, /personal AI agents/);
   assert.match(text, new RegExp(`<a href="http://localhost:${PORT}/#/research">`));
 });
@@ -83,7 +83,7 @@ function service(db, settings, calls, { fail = false } = {}) {
   const cursor = new Date(Date.now() - 120_000).toISOString();
   db.run("INSERT INTO settings (key, value_json, updated_at) VALUES ('telegram_state', ?, ?)", JSON.stringify({ cursor, pairedAt: cursor }), nowIso());
   return createTelegramService({ db, secrets: { has: () => false, get: async () => null }, getSettings: () => settings, log: quietLog(),
-    client: { call: async (method, params) => { if (fail && /Badi khabar/.test(params.text ?? '')) throw new Error('down'); calls.push({ method, params }); return {}; } }, alertEveryMs: 9_999_999 });
+    client: { call: async (method, params) => { if (fail && /Big story/.test(params.text ?? '')) throw new Error('down'); calls.push({ method, params }); return {}; } }, alertEveryMs: 9_999_999 });
 }
 
 test('the alert tick sends it to the paired chat while Telegram is on', async () => {
@@ -97,7 +97,7 @@ test('the alert tick sends it to the paired chat while Telegram is on', async ()
   await s.checkAlerts();
   await s.checkAlerts();
   s.stop();
-  const big = calls.filter((c) => c.method === 'sendMessage' && /Badi khabar/.test(c.params.text));
+  const big = calls.filter((c) => c.method === 'sendMessage' && /Big story/.test(c.params.text));
   assert.equal(big.length, 1);
   assert.equal(big[0].params.chat_id, '77777');
   assert.equal(big[0].params.parse_mode, 'HTML');
@@ -114,7 +114,7 @@ test('not paired, or Telegram off: nothing is sent and nothing is marked (it goe
     s.start({ poll: false });
     await s.checkAlerts();
     s.stop();
-    assert.equal(calls.filter((c) => /Badi khabar/.test(c.params?.text ?? '')).length, 0, JSON.stringify(telegram));
+    assert.equal(calls.filter((c) => /Big story/.test(c.params?.text ?? '')).length, 0, JSON.stringify(telegram));
     assert.equal(db.get("SELECT COUNT(*) AS n FROM health_alerts WHERE source = 'bigstory'").n, 0);
   }
 });

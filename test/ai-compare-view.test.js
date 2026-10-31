@@ -21,16 +21,16 @@ const blind = {
 
 test('blind results: letters only, the facts next to each (JSON, time, checks, fact pack), a pick button per usable result', () => {
   const out = String(runHtml(blind));
-  assert.match(out, /Naam chhupe hain/);
-  assert.match(out, /JSON: pehli baar sahi/);
+  assert.match(out, /Names are hidden/);
+  assert.match(out, /JSON: first parse OK/);
   assert.match(out, /Time: 12 s/);
   assert.match(out, /Checks: 2 findings/);
-  assert.match(out, /fact pack se bahar: 1/);
+  assert.match(out, /outside fact pack: 1/);
   assert.match(out, /Fail: busy \(HTTP 503\)/);
   assert.match(out, /data-pick="A"/);
   assert.doesNotMatch(out, /data-pick="B"/, 'a failed result cannot be picked');
   assert.match(out, /data-pick="none"/);
-  assert.match(out, /Koi achha nahi/);
+  assert.match(out, /None of these/);
   assert.doesNotMatch(out, /Gemini|OpenRouter/);
 });
 
@@ -49,14 +49,14 @@ test('after the pick: each result shows its AI and model, the pick is marked, no
   const out = String(runHtml(decided));
   assert.match(out, /= OpenRouter · <code>nvidia\/nemotron-3-ultra-550b-a55b:free<\/code>/);
   assert.match(out, /= Gemini · <code>gemini-3\.8-flash<\/code>/);
-  assert.match(out, /aapki pasand/);
+  assert.match(out, /your pick/);
   assert.doesNotMatch(out, /data-pick=/);
   assert.match(out, /data-again/);
 });
 
 test('a busy result says so and is not a failure', () => {
   const out = String(resultCardHtml({ label: 'B', outcome: 'busy', ms: 1, checks: [] }));
-  assert.match(out, /busy \/ abhi band/);
+  assert.match(out, /busy \/ unavailable/);
   assert.doesNotMatch(out, /Fail:/);
 });
 
@@ -84,7 +84,7 @@ test('the scoreboard: the recommendation and a row per AI', () => {
 
 test('a failed run offers a new compare', () => {
   const out = String(runHtml({ id: 'cmp_2', status: 'failed', error: 'Interrupted mid-run', entries: [] }));
-  assert.match(out, /Muqabla fail hua: Interrupted mid-run/);
+  assert.match(out, /Comparison failed: Interrupted mid-run/);
   assert.match(out, /data-again/);
 });
 
@@ -113,7 +113,7 @@ test('a scene compare: which scene and his instruction on top, each card the new
   assert.match(out, /PHP ne khud do chhed maane hain\./);
   assert.match(out, /Socho aapka college portal PHP pe hai\./);
   assert.match(out, /Do chhed<\/li>/);
-  assert.match(out, /JSON: repair ke baad sahi/);
+  assert.match(out, /JSON: repaired/);
   assert.match(out, /data-pick="A"/);
   assert.match(out, /data-pick="none"/);
   assert.doesNotMatch(out, /Gemini|OpenRouter|Teeno hooks/);
@@ -138,13 +138,13 @@ test('the plan shows its third-party line when there is one', () => {
 
 test('Studio and Community: "AI muqabla…" sits beside "Rewrite with AI…" and "Draft reply"; one instruction box for both scene windows', () => {
   const studio = readFileSync(new URL('../public/js/views/studio.js', import.meta.url), 'utf8');
-  assert.match(studio, /data-rewrite="\$\{s\.id\}" type="button">Rewrite with AI…<\/button><button class="btn sm ghost" data-compare-scene="\$\{s\.id\}" type="button"[^>]*>AI muqabla…<\/button>/);
+  assert.match(studio, /data-rewrite="\$\{s\.id\}" type="button">Rewrite with AI…<\/button><button class="btn sm ghost" data-compare-scene="\$\{s\.id\}" type="button"[^>]*>\$\{STUDIO\.sceneCompareBtn\}<\/button>/);
   assert.match(studio, /openAiCompare\(\{ task: 'scene'/);
   assert.match(studio, /sceneAskField\(\)/, 'the rewrite window uses the shared instruction box');
   const compare = readFileSync(new URL('../public/js/views/ai-compare.js', import.meta.url), 'utf8');
   assert.match(compare, /export function sceneAskField/);
   const community = readFileSync(new URL('../public/js/views/community.js', import.meta.url), 'utf8');
   // Right after "Draft reply" (hidden once the reply went out: a pick could not change it any more).
-  assert.match(community, /data-gen="\$\{c\.id\}">Draft reply<\/button>\$\{\['sending', 'sent'\]\.includes\(c\.status\) \? '' : html`<button class="btn sm" data-compare="\$\{c\.id\}"[^>]*>AI muqabla…<\/button>/);
+  assert.match(community, /data-gen="\$\{c\.id\}">Draft reply<\/button>\$\{\['sending', 'sent'\]\.includes\(c\.status\) \? '' : html`<button class="btn sm" data-compare="\$\{c\.id\}"[^>]*>AI compare…<\/button>/);
   assert.match(community, /openAiCompare\(\{ task: 'comments'/);
 });

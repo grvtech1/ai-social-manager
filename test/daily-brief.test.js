@@ -57,14 +57,14 @@ test('the brief: the last video and why, a trend first, the prayog side, stale n
     const part = (key) => b.sections.find((s) => s.key === key);
     assert.equal(b.date, '2026-10-20');
     assert.deepEqual(b.sections.map((s) => s.key), ['last', 'make', 'learn', 'waiting', 'when', 'comments']);
-    assert.equal(part('last').title, 'Kal ka video');
+    assert.equal(part('last').title, "Yesterday's video");
     assert.equal(part('last').lines[0], '"LTX-2.5: free AI video": IG 129');
-    assert.match(part('last').lines[1], /Opening ne log kho diye: 78% ne pehle 3 second mein swipe/);
+    assert.match(part('last').lines[1], /Opening lost people: 78% swiped in the first 3 s/);
     assert.equal(part('make').lines[0], 'iPhone 17 Pro price cut in India (Google India: 20K+ searches)', 'a trend comes first');
-    assert.equal(part('learn').lines[0], 'Agla naya script: Hook: aapka fayda (prayog "Hook: aapka fayda vs hairani").');
-    assert.match(part('waiting').lines[0], /^iPhone 18 Pro: 45 ghante wali battery \(3 din se approved: news purani ho rahi, aaj post karo ya chhod do\)$/);
-    assert.match(part('when').lines[0], /^Aaj 18:30 ke aas-paas/, 'the last post was a day ago');
-    assert.match(part('comments').lines[0], /Comments band hain: Setup \(⚙\) → Advanced → "Fetch comments twice a day" ON karo/);
+    assert.equal(part('learn').lines[0], 'Next new script: Hook: your gain (experiment "Hook: aapka fayda vs hairani").');
+    assert.match(part('waiting').lines[0], /^iPhone 18 Pro: 45 ghante wali battery \(approved 3 days ago: news is getting old/);
+    assert.match(part('when').lines[0], /^Today around 18:30/, 'the last post was a day ago');
+    assert.match(part('comments').lines[0], /Comments are off: Setup \(⚙\) → Advanced → turn on "Fetch comments twice a day"/);
   } finally {
     db.close();
   }
@@ -78,11 +78,11 @@ test('one a day, numbers missing and a rule waiting are said; nothing to say lea
     suggestFromExperiment(db, 'presenter.face_more', { why: 'test' });
     const b = dailyBrief(db, settings, { now: NOW });
     const part = (key) => b.sections.find((s) => s.key === key);
-    assert.equal(part('last').title, 'Aaj ka video');
-    assert.match(part('last').lines[1], /Abhi numbers nahi aaye/);
-    assert.match(part('when').lines[0], /^Pichhla video .* gaya: agla .* ke baad \(ek din mein ek\)\.$/);
-    assert.deepEqual(part('numbers').lines, ['1 post ke numbers nahi aaye: app khud dobara maang raha hai; Home par ⟳ se abhi maango.']);
-    assert.ok(part('learn').lines.includes('1 rule aapki haan ka wait kar raha hai: Results → Experiments.'));
+    assert.equal(part('last').title, "Today's video");
+    assert.match(part('last').lines[1], /Numbers not in yet/);
+    assert.match(part('when').lines[0], /^Last video went out .*: next after .* \(one a day\)\.$/);
+    assert.deepEqual(part('numbers').lines, ['1 post has no numbers yet: the app is already asking again; pull now on Home via ⟳.']);
+    assert.ok(part('learn').lines.includes('1 rule waiting for your go-ahead: Results → Experiments.'));
     assert.equal(part('comments'), undefined, 'comments on, none waiting: nothing to say');
     assert.equal(part('make'), undefined, 'no topics: nothing to say');
   } finally {
@@ -106,11 +106,11 @@ test('days by his calendar: a video at 23:45 is yesterday\'s at 09:30, and news 
     const howTo = createContentItem(db, { title: 'Custom Instructions set karo', series: 'ai-in-30', pillar: 'tutorial' });
     db.run("UPDATE content_items SET state = 'approved', updated_at = ? WHERE id = ?", '2026-10-08T09:00:00Z', howTo.id);
     const b = dailyBrief(db, settings, { now: NOW });
-    assert.equal(b.sections.find((s) => s.key === 'last').title, 'Kal ka video');
+    assert.equal(b.sections.find((s) => s.key === 'last').title, "Yesterday's video");
     const lines = b.sections.find((s) => s.key === 'waiting').lines;
-    assert.equal(lines[0], 'Custom Instructions set karo (12 din se approved)', 'a how-to does not go stale');
-    assert.match(lines.find((l) => l.startsWith('Ray-Ban')), /^Ray-Ban Meta Gen 3 \(2 din se approved: news purani ho rahi/);
-    assert.match(lines.find((l) => l.startsWith('Argon')), /^Argon ne sabko hara diya\? \(2 din se approved: news purani ho rahi/);
+    assert.equal(lines[0], 'Custom Instructions set karo (approved 12 days ago)', 'a how-to does not go stale');
+    assert.match(lines.find((l) => l.startsWith('Ray-Ban')), /^Ray-Ban Meta Gen 3 \(approved 2 days ago: news is getting old/);
+    assert.match(lines.find((l) => l.startsWith('Argon')), /^Argon ne sabko hara diya\? \(approved 2 days ago: news is getting old/);
   } finally {
     db.close();
   }
@@ -146,8 +146,8 @@ test('09:00: the brief is kept as a report, and the phone message shows each par
     const row = db.get("SELECT data_json FROM reports WHERE kind = 'daily_brief'");
     const brief = JSON.parse(row.data_json);
     const text = alertText([{ kind: 'daily_brief', brief }]);
-    assert.match(text, /^☀️ <b>Aaj ka plan<\/b> \(2026-10-20\)/);
-    assert.match(text, /📊 <b>Kal ka video<\/b>\n• "AI &lt;b&gt;bold&lt;\/b&gt; &amp; co": IG 40/);
+    assert.match(text, /^☀️ <b>Today's plan<\/b> \(2026-10-20\)/);
+    assert.match(text, /📊 <b>Yesterday's video<\/b>\n• "AI &lt;b&gt;bold&lt;\/b&gt; &amp; co": IG 40/);
   } finally {
     db.close();
   }

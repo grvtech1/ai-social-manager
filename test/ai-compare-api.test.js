@@ -47,7 +47,7 @@ async function startAndRun(ctx) {
   return r.out.body.data.runId;
 }
 
-test('plan: which AIs, how many calls, $0; a missing key is "key nahi hai"', async (t) => {
+test('plan: which AIs, how many calls, $0; a missing key shows "no key"', async (t) => {
   const { db, settings, item, routes } = setup(t);
   const r = fakeRes();
   await routes['GET:/api/ai/compare/plan']({}, r.res, {}, url(`/api/ai/compare/plan?task=script&contentId=${item.id}`));
@@ -62,7 +62,7 @@ test('plan: which AIs, how many calls, $0; a missing key is "key nahi hai"', asy
   const g = fakeRes();
   await geminiOnly['GET:/api/ai/compare/plan']({}, g.res, {}, url(`/api/ai/compare/plan?task=script&contentId=${item.id}`));
   assert.equal(g.out.body.data.canRun, false);
-  assert.equal(g.out.body.data.providers.find((p) => p.id === 'openrouter').why, 'key nahi hai');
+  assert.equal(g.out.body.data.providers.find((p) => p.id === 'openrouter').why, 'no key');
 });
 
 test('start → blind run → pick (a click: only the label is read) → revealed', async (t) => {

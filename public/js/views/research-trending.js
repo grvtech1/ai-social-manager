@@ -9,15 +9,15 @@ import { tierOfUrl } from '../picks.js';
 
 const fmt = (n) => (Number.isFinite(n) ? n.toLocaleString('en-IN') : '—');
 // A Google News link opens the story through a script page, so the app cannot read the article from it.
-const GNEWS_HINT = 'Google News ka link app nahi padh sakta. "Khabar ↗" se khabar kholo, browser ke address bar se asli link copy karke yahan daalo.';
+const GNEWS_HINT = 'Google News links cannot be read directly by the app. Open the story via "Story ↗", then copy the real URL from the browser address bar and paste it here.';
 
 /** Actions for an item: its topic → video or post; else a way to research it (`research`: "signal:index"). */
 function actions(item, { research = null, idea = null } = {}) {
   if (item.topicId) {
-    return html`<button class="btn sm primary" type="button" data-produce="${item.topicId}">Video banao →</button>
-      <button class="btn sm" type="button" data-post="${item.topicId}" title="AI &amp; Tech News post (Posts)">Post banao</button>`;
+    return html`<button class="btn sm primary" type="button" data-produce="${item.topicId}">Make video →</button>
+      <button class="btn sm" type="button" data-post="${item.topicId}" title="AI &amp; Tech News post (Posts)">Make post</button>`;
   }
-  if (research !== null) return html`<button class="btn sm" type="button" data-research="${research}" title="Iski khabar ko source ki tarah check karke topic banao">Research karo</button>`;
+  if (research !== null) return html`<button class="btn sm" type="button" data-research="${research}" title="Research this story as a source and turn it into a topic">Research</button>`;
   if (idea !== null) return html`<button class="btn sm" type="button" data-idea="${idea}">Is par idea</button>`;
   return '';
 }
@@ -26,8 +26,8 @@ const newsLink = (url) => (url ? html`<a class="btn sm ghost" href="${url}" targ
 const what = (scope) => (scope === 'ai' ? 'AI' : 'AI/tech');
 
 function googleCol(g, scope) {
-  if (!g.ok && g.error) return html`<p class="small muted">Google Trends nahi khula: ${g.error}</p>`;
-  if (!g.items.length) return html`<p class="small muted">Abhi Google India ke trends mein koi ${what(scope)} search nahi.</p>`;
+  if (!g.ok && g.error) return html`<p class="small muted">Google Trends could not load: ${g.error}</p>`;
+  if (!g.items.length) return html`<p class="small muted">No ${what(scope)} searches trending on Google India right now.</p>`;
   return html`${g.items.map((t, i) => html`<div class="trend-item">
     <div class="trend-top"><strong>${t.query}</strong>${t.trafficLabel ? html`<span class="badge warn">${t.trafficLabel} searches</span>` : ''}</div>
     <p class="small muted">${t.startedAt ? ago(t.startedAt) : ''}${t.news[0] ? ` · ${t.news[0].source}: ${t.news[0].title}` : ''}</p>
@@ -36,8 +36,8 @@ function googleCol(g, scope) {
 }
 
 function gnewsCol(n, scope) {
-  if (!n.ok && n.error) return html`<p class="small muted">Google News nahi khula: ${n.error}</p>`;
-  if (!n.items.length) return html`<p class="small muted">Abhi Google News India ki top tech khabron mein koi ${what(scope)} story nahi.</p>`;
+  if (!n.ok && n.error) return html`<p class="small muted">Google News could not load: ${n.error}</p>`;
+  if (!n.items.length) return html`<p class="small muted">No ${what(scope)} stories in Google News India top tech right now.</p>`;
   return html`${n.items.map((s, i) => html`<div class="trend-item">
     <div class="trend-top"><span class="trend-rank">#${s.rank}</span><strong>${s.title}</strong>${s.sites > 1 ? html`<span class="badge info" title="${(s.outlets ?? []).join(', ')}">${s.sites} sites</span>` : ''}</div>
     <p class="small muted">${s.publishedAt ? `${ago(s.publishedAt)} · ` : ''}${(s.outlets ?? []).length ? s.outlets.slice(0, 3).join(', ') : (s.source ?? '')}</p>
@@ -46,13 +46,13 @@ function gnewsCol(n, scope) {
 }
 
 function youtubeCol(y) {
-  if (y.skipped) return html`<p class="small muted">YouTube key nahi hai (Settings → Secrets): YouTube trends band hain.</p>`;
-  if (!y.ok && y.error) return html`<p class="small muted">YouTube se nahi mila: ${y.error}</p>`;
-  if (!y.items.length) return html`<p class="small muted">Abhi kuch nahi mila.</p>`;
+  if (y.skipped) return html`<p class="small muted">No YouTube key set (Settings → Secrets): YouTube trends are off.</p>`;
+  if (!y.ok && y.error) return html`<p class="small muted">YouTube could not load: ${y.error}</p>`;
+  if (!y.items.length) return html`<p class="small muted">Nothing found right now.</p>`;
   return html`${y.items.map((v, i) => html`<div class="trend-item">
     <div class="trend-top"><span class="trend-rank">#${v.rank}</span><strong>${v.title}</strong></div>
     <p class="small muted">${v.channel} · ${fmt(v.views)} views${v.perHour ? ` · ${fmt(v.perHour)}/ghanta` : ''}</p>
-    <div class="row">${actions(v, { idea: i })}<a class="btn sm ghost" href="${v.url}" target="_blank" rel="noopener noreferrer">Dekho ↗</a></div>
+    <div class="row">${actions(v, { idea: i })}<a class="btn sm ghost" href="${v.url}" target="_blank" rel="noopener noreferrer">Watch ↗</a></div>
   </div>`)}`;
 }
 
@@ -75,11 +75,11 @@ function researchPrefill(t, key) {
  */
 export async function mountTrending(el, hooks) {
   const t = await api('GET', '/api/research/trending');
-  const when = t.fetchedAt ? `Updated ${ago(t.fetchedAt)}` : 'Abhi tak check nahi hua: Refresh dabao';
+  const when = t.fetchedAt ? `Updated ${ago(t.fetchedAt)}` : 'Not checked yet — press Refresh';
   mount(el, html`
     <div class="trend-head">
-      <h2>Abhi trending 🔥</h2>
-      <div class="trend-meta"><span class="small muted">${when} · ${t.scope === 'ai' ? 'sirf AI' : 'AI + tech'}</span><button class="btn sm" type="button" data-trend-refresh>Refresh</button></div>
+      <h2>Trending now 🔥</h2>
+      <div class="trend-meta"><span class="small muted">${when} · ${t.scope === 'ai' ? 'AI only' : 'AI + tech'}</span><button class="btn sm" type="button" data-trend-refresh>Refresh</button></div>
     </div>
     <div class="trend-cols">
       <div class="trend-col"><h3>🔍 Google pe search · India</h3>${googleCol(t.google, t.scope)}</div>
@@ -109,7 +109,7 @@ export async function mountTrending(el, hooks) {
   el.querySelectorAll('[data-post]').forEach((b) => {
     b.onclick = () => act(b, async () => {
       await api('POST', '/api/image-posts', { kind: 'news', topicId: b.dataset.post });
-      toast('Post ban raha hai (ek minute): Posts mein dikhega');
+      toast('Creating post (takes a minute) — will appear in Posts');
       location.hash = '#/posts';
     });
   });

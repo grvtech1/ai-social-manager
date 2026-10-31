@@ -23,7 +23,8 @@ const PAGE='<!doctype html><html><head><meta name="csrf-token" content="fixture"
 // reads; window.openEditor(step) runs the real #/editor route render
 const FIXTURE="import {api,state,mount} from '/js/lib.js';import {editorEntryCard,wireEditorEntry} from '/js/views/studio-editor-entry.js';import {render} from '/js/views/editor.js';"
   +"window.editorCalls=0;const f0=window.fetch;window.fetch=(u,...a)=>{if(/\\/editor$/.test(String(u)))window.editorCalls++;return f0(u,...a);};"
-  +"window.card=async(s,fresh=true)=>{const f=await api('GET','/api/fixture');const item={...f.detail.item,state:s};const box=document.getElementById('view');mount(box,editorEntryCard(item));wireEditorEntry(box,item,()=>true,{fresh});};"
+  +"window.cardWith=async(s,urls)=>{const f=await api('GET','/api/fixture');mount(document.getElementById('view'),editorEntryCard({...f.detail.item,state:s},urls));};"
+  +"window.card=async(s,fresh=true)=>{const f=await api('GET','/api/fixture');const LOCKED=new Set(['uploading','published']);const urls=LOCKED.has(s)?{}:{video:'/v.mp4'};const item={...f.detail.item,state:s};const box=document.getElementById('view');mount(box,editorEntryCard(item,urls));wireEditorEntry(box,item,()=>true,{fresh});};"
   +"window.openEditor=async(step)=>{const f=await api('GET','/api/fixture');state.settings=f.settings;await render(document.getElementById('view'),[f.detail.item.id],{step});window.editorReady=true;};"
   +"window.fixtureReady=true;";
 
@@ -33,7 +34,10 @@ test('studio.js: the editing tabs moved to the editor and a stale remembered tab
   for(const gone of ['editroom','delivery','cover','hooks'])assert.doesNotMatch(names,new RegExp(`'${gone}'`),`${gone} tab should live in the editor now`);
   for(const kept of ['aiedit','fullai','qc','script','metadata','sources','history','dm-offer'])assert.match(names,new RegExp(`'${kept}'`));
   assert.match(src,/names\.some\(\(\[k\]\) => k === saved\)/,'a remembered tab that no longer exists must not be shown');
-  assert.match(src,/editorEntryCard\(item\)/);
+  assert.match(src,/editorEntryCard\(item, urls\)/,'studio passes the detail urls so the render guard sees urls.video');
+  // The raw content_items row has no render/urls (31 Oct review HIGH): the publish guard must get the detail's render + urls.
+  assert.match(src,/canPublish\(\{ render: r, urls \}\)/);
+  assert.doesNotMatch(src,/canPublish\(item\)|canEditVideo\(item\)|canPreviewPart\(item\)/);
 });
 
 test('Editor card: step links, draft chip, approved warning, published lock, ?step= opens the step',{skip:!locateBrowser(),timeout:90000},async(t)=>{
@@ -82,27 +86,37 @@ test('Editor card: step links, draft chip, approved warning, published lock, ?st
   assert.equal(await evalJs(`document.querySelector('.ee-open').getAttribute('href')`),`#/editor/${id}`);
   assert.equal(await evalJs(`document.querySelector('[data-ee-draft]').textContent`),'','no draft change yet, so no chip');
 
+  // 1b. no full render yet (the real detail payload has urls.video = null): Open editor is a disabled button with the
+  // reason and a [Render] fix, not a live link; the step chips are not links either.
+  await evalJs(`window.cardWith('scripted',{video:null})`);
+  assert.equal(await evalJs(`document.querySelector('.ee-open').tagName`),'BUTTON');
+  assert.equal(await evalJs(`document.querySelector('.ee-open').getAttribute('aria-disabled')`),'true');
+  assert.equal(await evalJs(`document.querySelector('.ee-open').hasAttribute('href')`),false);
+  assert.match(await evalJs(`document.querySelector('#ee-norender').textContent`),/Render the full video first/);
+  assert.equal(await evalJs(`document.querySelectorAll('#ee-norender [data-next="render"]').length`),1);
+  assert.equal(await evalJs(`document.querySelectorAll('.editor-entry a.ee-step').length`),0);
+
   // 2. a saved but un-applied draft shows on the card
   commandEditorDraft(db,item.id,getEditorDraft(db,item.id).rev,{type:'captions.set',style:'kinetic'});
   await evalJs(`window.card('rendered')`);
   await wait(`document.querySelector('[data-ee-draft]')?.classList.contains('pending')`);
-  assert.match(await evalJs(`document.querySelector('[data-ee-draft]').textContent`),/Apply baaki/);
+  assert.match(await evalJs(`document.querySelector('[data-ee-draft]').textContent`),/Apply to render/);
   // polling redraws (every 5 s while a job runs) reuse the last read: the chip stays, no new request
   const calls=await evalJs('window.editorCalls');
   await evalJs(`window.card('rendered',false)`);await evalJs(`window.card('rendered',false)`);
   assert.equal(await evalJs('window.editorCalls'),calls);
-  assert.match(await evalJs(`document.querySelector('[data-ee-draft]').textContent`),/Apply baaki/);
+  assert.match(await evalJs(`document.querySelector('[data-ee-draft]').textContent`),/Apply to render/);
 
   // 3. approved: still editable, with the approval warning
   await evalJs(`window.card('approved')`);
   assert.equal(await evalJs(`document.querySelectorAll('.editor-entry a.ee-step').length`),7);
-  assert.match(await evalJs(`document.querySelector('.ee-guard').textContent`),/approval hat jayega/);
+  assert.match(await evalJs(`document.querySelector('.ee-guard').textContent`),/removes approval/);
 
   // 4. published: the card says why, and nothing links into the editor
   await evalJs(`window.card('published')`);
   assert.equal(await evalJs(`document.querySelectorAll('.editor-entry a').length`),0);
   assert.equal(await evalJs(`document.querySelectorAll('.editor-entry [aria-disabled="true"]').length`),7);
-  assert.match(await evalJs(`document.querySelector('.editor-entry .help').textContent`),/publish ho chuki/);
+  assert.match(await evalJs(`document.querySelector('.editor-entry .help').textContent`),/This video is published/);
 
   // 5. the chip's ?step= opens that step in the real editor route
   await evalJs(`window.openEditor('cover')`);

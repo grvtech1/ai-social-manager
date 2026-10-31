@@ -38,7 +38,7 @@ function clusterBadge(t) {
   if (hnPoints >= 500) parts.push(`HN ${hnPoints.toLocaleString('en-IN')} pts`);
   if (/\b(ai|chatgpt|gemini|claude|llm|gpt|openai|anthropic|deepseek|model)\b/i.test(t.title ?? '')) parts.push('AI angle');
   const label = parts.join(' · ');
-  return label ? html`<span class="badge info cluster-badge" title="Badi khabar signal: ${label}">🔔 ${label}</span>` : html``;
+  return label ? html`<span class="badge info cluster-badge" title="Big news signal: ${label}">🔔 ${label}</span>` : html``;
 }
 
 /**
@@ -46,10 +46,10 @@ function clusterBadge(t) {
  * never free text, never passed to any AI. done() is called after dismiss completes.
  */
 function dismissWithReason(topicId, done) {
-  const close = modal('Kyun dismiss kar rahe ho?', html`
+  const close = modal('Why are you dismissing this?', html`
     <div class="dismiss-chips-grid">
       ${DISMISS_CHIPS.map((r) => html`<button class="btn sm dismiss-chip" type="button" data-reason="${r}">${r}</button>`)}
-      <button class="btn sm ghost" type="button" data-reason="">Reason nahi batana</button>
+      <button class="btn sm ghost" type="button" data-reason="">Skip reason</button>
     </div>`.toString(), {
     onMount: (m) => {
       m.querySelectorAll('[data-reason]').forEach((btn) => {
@@ -58,7 +58,7 @@ function dismissWithReason(topicId, done) {
           await api('POST', `/api/topics/${topicId}/dismiss`, reason ? { reason } : {});
           close();
           done();
-        }, 'Topic dismiss ho gaya');
+        }, 'Topic dismissed');
       });
     },
   });
@@ -82,26 +82,26 @@ export async function render(el) {
     <div class="view-head">
       <div>
         <h1>Ideas</h1>
-        <p class="muted ideas-health" id="ideas-health">Research chal raha hai…</p>
+        <p class="muted ideas-health" id="ideas-health">Research running…</p>
       </div>
       <div class="row">
-        <button class="btn primary" data-run>Research chalao</button>
-        <button class="btn" data-addurl>URL add karo</button>
-        <button class="btn" data-addtopic>Idea dalo</button>
+        <button class="btn primary" data-run>Run research</button>
+        <button class="btn" data-addurl>Add URL</button>
+        <button class="btn" data-addtopic>Add idea</button>
       </div>
     </div>
 
-    <section class="ideas-trending" id="trending"><p class="muted">Trends load ho rahe hain…</p></section>
+    <section class="ideas-trending" id="trending"><p class="muted">Loading trends…</p></section>
 
     <section class="ideas-picks-section">
-      <h2 class="ideas-picks-heading">Is hafte ke 5 picks</h2>
+      <h2 class="ideas-picks-heading">Top 5 picks this week</h2>
       <div class="ideas-picks-grid" id="picks-grid">
-        <p class="muted">Topics load ho rahe hain…</p>
+        <p class="muted">Loading topics…</p>
       </div>
     </section>
 
     <details class="ideas-all-details" id="all-details">
-      <summary id="all-summary" class="ideas-all-summary">Sab topics</summary>
+      <summary id="all-summary" class="ideas-all-summary">All topics</summary>
       <div id="topics-list"></div>
     </details>
 
@@ -109,11 +109,11 @@ export async function render(el) {
     <div id="r-body"></div>
 
     <details class="ideas-more-details" id="more-details">
-      <summary class="ideas-more-summary">Aur zyada (Competitor watch)</summary>
+      <summary class="ideas-more-summary">More (Competitor watch)</summary>
       <div id="r-more"></div>
     </details>`);
 
-  el.querySelector('[data-run]').onclick = (e) => act(e.target, () => api('POST', '/api/research/run'), 'Research queue mein hai. Ek minute mein Topics refresh karo.');
+  el.querySelector('[data-run]').onclick = (e) => act(e.target, () => api('POST', '/api/research/run'), 'Research queued. Refresh topics in a minute.');
   el.querySelector('[data-addurl]').onclick = () => addUrl(() => reloadTopics(el));
   el.querySelector('[data-addtopic]').onclick = () => addTopic(() => reloadTopics(el));
 
@@ -138,7 +138,7 @@ export async function render(el) {
           <td class="small">${e.availability ?? html`<span class="muted">availability not stated</span>`}<br>${e.pricing ?? html`<span class="muted">pricing not stated</span>`}<br>${e.regions ?? html`<span class="muted">regions not stated</span>`}${e.limitations ? html`<br>Limits: ${e.limitations}` : ''}</td>
           <td class="small">${e.open_questions.map((q) => html`<div>• ${q}</div>`)}</td>
           <td>${badge(e.status)}${e.check_note ? html`<div class="help">${e.check_note}</div>` : ''}<div class="row"><button class="btn sm ghost" data-flag="${e.id}">Flag…</button></div></td></tr>`)}
-      </tbody></table></div>` : html`<div class="empty">Abhi koi evidence nahi.</div>`);
+      </tbody></table></div>` : html`<div class="empty">No evidence yet.</div>`);
       body.querySelectorAll('[data-flag]').forEach((b) => {
         b.onclick = () => {
           const close = modal('Flag evidence', html`<p class="small">Disputed or retracted evidence holds any unpublished content that cites it.</p>${field({ label: 'Status', name: 'status', type: 'select', options: ['active', 'disputed', 'retracted', 'changed'] })}${field({ label: 'Note', name: 'note', type: 'textarea' })}<button class="btn primary" data-go type="button">Save</button>`.toString(), {
@@ -155,20 +155,20 @@ export async function render(el) {
     },
     async sources() {
       const src = await api('GET', '/api/sources');
-      mount(body, html`<p class="small muted">Configurable — kuch hard-code nahi hai. Anthropic, Meta AI aur Mistral ka koi RSS feed nahi: unke posts "URL add karo" se dalo.</p>
+      mount(body, html`<p class="small muted">Configurable — nothing is hard-coded. Anthropic, Meta AI and Mistral have no RSS feed: add their posts via "Add URL".</p>
         <table><thead><tr><th>On</th><th>Source</th><th>Trust</th><th>Last fetch</th><th></th></tr></thead><tbody>
-        ${src.map((s) => html`<tr><td><input type="checkbox" data-toggle="${s.id}" ${s.enabled ? 'checked' : ''} aria-label="Enabled"></td><td><strong>${s.name}</strong><div class="small muted">${s.url}</div></td><td>${s.trust_tier}${s.is_vendor ? ' · company' : ''}</td><td class="small">${s.last_fetched_at ? `${ago(s.last_fetched_at)} — ${s.last_status}` : 'kabhi nahi'}</td><td><button class="btn sm ghost" data-del="${s.id}">Remove</button></td></tr>`)}
+        ${src.map((s) => html`<tr><td><input type="checkbox" data-toggle="${s.id}" ${s.enabled ? 'checked' : ''} aria-label="Enabled"></td><td><strong>${s.name}</strong><div class="small muted">${s.url}</div></td><td>${s.trust_tier}${s.is_vendor ? ' · company' : ''}</td><td class="small">${s.last_fetched_at ? `${ago(s.last_fetched_at)} — ${s.last_status}` : 'never'}</td><td><button class="btn sm ghost" data-del="${s.id}">Remove</button></td></tr>`)}
         </tbody></table>
-        <div class="card"><h2>Feed add karo</h2><form id="src-form" class="grid g3">
+        <div class="card"><h2>Add feed</h2><form id="src-form" class="grid g3">
           ${field({ label: 'Name', name: 'name' })}${field({ label: 'Feed URL (RSS/Atom)', name: 'url', type: 'url' })}${field({ label: 'Publisher', name: 'publisher' })}
           ${field({ label: 'Kind', name: 'kind', type: 'select', options: ['rss', 'atom'] })}${field({ label: 'Trust tier', name: 'trust_tier', type: 'select', options: ['primary', 'reputable', 'community'] })}
           ${field({ label: 'Publisher is the company announcing (vendor)', name: 'is_vendor', type: 'checkbox' })}
-          <div><button class="btn primary" type="submit">Feed add karo</button></div></form></div>`);
+          <div><button class="btn primary" type="submit">Add feed</button></div></form></div>`);
       body.querySelectorAll('[data-toggle]').forEach((c) => {
         c.onchange = () => act(null, () => api('PUT', `/api/sources/${c.dataset.toggle}`, { enabled: c.checked }), c.checked ? 'Enabled' : 'Disabled');
       });
       body.querySelectorAll('[data-del]').forEach((b2) => {
-        b2.onclick = () => confirm('Is source ko remove karo?') && act(b2, async () => {
+        b2.onclick = () => confirm('Remove this source?') && act(b2, async () => {
           await api('DELETE', `/api/sources/${b2.dataset.del}`);
           await views.sources();
         });
@@ -178,7 +178,7 @@ export async function render(el) {
         act(e.submitter, async () => {
           await api('POST', '/api/sources', { ...readForm(e.target), topics: ['ai'], enabled: true });
           await views.sources();
-        }, 'Feed add ho gaya');
+        }, 'Feed added');
       };
     },
   };
@@ -197,16 +197,16 @@ async function loadHealth(healthEl) {
   try {
     const runs = await api('GET', '/api/research/runs');
     if (!runs.length) {
-      healthEl.textContent = 'Abhi tak koi research run nahi hua. Upar wala button dabao.';
+      healthEl.textContent = 'No research run yet. Click the button above.';
       return;
     }
     const last = runs[0];
     const newTopics = last.stats?.topicsCreated ?? 0;
     const stuck = runs.filter((r) => r.status === 'running').length;
     const stuckNote = stuck ? ` · ${stuck} run stuck` : '';
-    healthEl.textContent = `Pichhla research: ${ago(last.started_at)} · ${newTopics} naye topics${stuckNote}`;
+    healthEl.textContent = `Last research: ${ago(last.started_at)} · ${newTopics} new topics${stuckNote}`;
   } catch {
-    healthEl.textContent = 'Research status nahi mila.';
+    healthEl.textContent = 'Research status unavailable.';
   }
 }
 
@@ -223,7 +223,7 @@ async function reloadTopics(el) {
     return;
   }
 
-  summary.textContent = `Sab topics (${allTopics.length})`;
+  summary.textContent = `All topics (${allTopics.length})`;
 
   // The big-story lane first (a personal-AI-agent launch 3+ trusted outlets covered: shown whatever its rank), then
   // the week's picks without those stories.
@@ -231,7 +231,7 @@ async function reloadTopics(el) {
   const laneIds = new Set(lane.map((t) => t.id));
   const picks = pickWeeklyTopics(allTopics.filter((t) => !laneIds.has(t.id)), new Date());
   if (picks.length || lane.length) {
-    mount(grid, html`${lane.length ? html`<p class="ideas-lane-heading"><strong>🔔 Badi khabar</strong> <span class="muted small">rank kuch bhi ho, ye yahan dikhegi</span></p>` : ''}${lane.map((t) => renderPickCard(t))}${picks.map((t) => renderPickCard(t))}`);
+    mount(grid, html`${lane.length ? html`<p class="ideas-lane-heading"><strong>🔔 Big news</strong> <span class="muted small">shown regardless of rank</span></p>` : ''}${lane.map((t) => renderPickCard(t))}${picks.map((t) => renderPickCard(t))}`);
     grid.querySelectorAll('[data-produce]').forEach((b) => {
       b.onclick = () => act(b, async () => {
         const r = await api('POST', `/api/topics/${b.dataset.produce}/produce`);
@@ -253,20 +253,20 @@ async function reloadTopics(el) {
           const rows = factPackRows(pack);
           mount(body, html`<div>
             <p class="small"><strong>${rows.summary}</strong></p>
-            ${rows.disputes.map((d) => html`<p class="alert warn small">⚠ ${d.context}: ${d.values.join(' vs ')}. Script mein bolo: ${d.useInstead}</p>`)}
-            ${rows.confirmed.length ? html`<ol class="small ideas-factpack-facts">${rows.confirmed.map((f) => html`<li>"${f.quote}" <span class="muted">— ${f.card}${f.also ? ` (+ ${f.also}${f.match === 'similar words' ? ', milte-julte shabd' : ''})` : ''}</span>${f.disputed ? html` <span class="badge warn">number mat bolo: ${f.sayInstead}</span>` : ''}</li>`)}</ol>`
-              : html`<p class="muted small">Koi fact 2 independent sources se confirm nahi hua: script mein koi fact nahi jayega, sirf advice.</p>`}
+            ${rows.disputes.map((d) => html`<p class="alert warn small">⚠ ${d.context}: ${d.values.join(' vs ')}. Say in script: ${d.useInstead}</p>`)}
+            ${rows.confirmed.length ? html`<ol class="small ideas-factpack-facts">${rows.confirmed.map((f) => html`<li>"${f.quote}" <span class="muted">— ${f.card}${f.also ? ` (+ ${f.also}${f.match === 'similar words' ? ', similar words' : ''})` : ''}</span>${f.disputed ? html` <span class="badge warn">do not use this number: ${f.sayInstead}</span>` : ''}</li>`)}</ol>`
+              : html`<p class="muted small">No fact confirmed by 2 independent sources: no facts will go in the script, only advice.</p>`}
             ${rows.doNotUse.map((d) => html`<p class="small muted">🚫 ${d.url} — ${d.reason}</p>`)}
           </div>`);
         }).catch((err) => mount(body, html`<p class="alert danger small">${err.message}</p>`));
       });
     });
   } else {
-    mount(grid, html`<div class="empty">Is hafte koi naya topic nahi. Research chalao ya koi idea dalo.</div>`);
+    mount(grid, html`<div class="empty">No new topics this week. Run research or add an idea.</div>`);
   }
 
   // Render the full collapsed list.
-  mount(listEl, allTopics.length ? html`${allTopics.map((t) => renderTopicRow(t))}` : html`<div class="empty">Koi candidate topic nahi.</div>`);
+  mount(listEl, allTopics.length ? html`${allTopics.map((t) => renderTopicRow(t))}` : html`<div class="empty">No candidate topics.</div>`);
   listEl.querySelectorAll('[data-produce]').forEach((b) => {
     b.onclick = () => act(b, async () => {
       const r = await api('POST', `/api/topics/${b.dataset.produce}/produce`);
@@ -294,12 +294,12 @@ function renderPickCard(t) {
         ${srcs ? html`<p class="ideas-pick-sources">${srcs}</p>` : ''}
       </div>
       <details class="ideas-factpack-details">
-        <summary class="small ideas-factpack-summary">Fact pack: script se pehle dekho (sources check)</summary>
-        <div class="ideas-factpack-body" data-factpack-id="${t.id}"><p class="muted small">Load ho raha hai…</p></div>
+        <summary class="small ideas-factpack-summary">Fact pack: check before scripting (sources check)</summary>
+        <div class="ideas-factpack-body" data-factpack-id="${t.id}"><p class="muted small">Loading…</p></div>
       </details>
       <div class="ideas-pick-actions">
-        <button class="btn primary" type="button" data-produce="${t.id}">Video banao →</button>
-        <button class="btn ghost" type="button" data-dismiss="${t.id}">Hatao</button>
+        <button class="btn primary" type="button" data-produce="${t.id}">Make video →</button>
+        <button class="btn ghost" type="button" data-dismiss="${t.id}">Dismiss</button>
       </div>
     </div>`;
 }
@@ -312,23 +312,23 @@ function renderTopicRow(t) {
     <p class="small muted">${whyUp(t)}</p>
     ${t.idea ? html`<p class="small">${t.idea.question} → <em>${t.idea.takeaway}</em></p>` : ''}
     ${t.evidence.length ? html`<table><tbody>${t.evidence.map((e) => html`<tr><td class="nowrap small">${e.publisher}<div class="muted">${e.trust_tier}${e.is_vendor ? ' · company' : ''}</div></td><td><a href="${e.url}" target="_blank" rel="noopener noreferrer">${e.title}</a><div class="row small">${e.claims.slice(0, 2).map((c) => badge(CLAIM_TONE[c.type] ?? '', c.type.replace(/_/g, ' ')))} <span class="muted">confidence ${e.confidence} · ${e.published_at ? fmtDate(e.published_at) : 'undated'}</span> ${e.status !== 'active' ? badge(e.status) : ''}</div></td></tr>`)}</tbody></table>` : ''}
-    <details><summary class="small">Ye score kyun?</summary><table><tbody>${Object.entries(t.breakdown).map(([k, f]) => html`<tr><td class="small nowrap">${k.replace(/([A-Z])/g, ' $1').toLowerCase()}</td><td class="num small">${f.value.toFixed(2)} × ${f.weight}</td><td><div class="score-bar"><span data-w="${f.value * 100}"></span></div></td><td class="small">${f.reason}</td></tr>`)}</tbody></table></details>
+    <details><summary class="small">Why this score?</summary><table><tbody>${Object.entries(t.breakdown).map(([k, f]) => html`<tr><td class="small nowrap">${k.replace(/([A-Z])/g, ' $1').toLowerCase()}</td><td class="num small">${f.value.toFixed(2)} × ${f.weight}</td><td><div class="score-bar"><span data-w="${f.value * 100}"></span></div></td><td class="small">${f.reason}</td></tr>`)}</tbody></table></details>
   </div>`;
 }
 
 /**
- * "URL add karo"; `prefill` (a trend's news link, or a Google News story's outlet with a `hint` to paste the article's
+ * "Add URL"; `prefill` (a trend's news link, or a Google News story's outlet with a `hint` to paste the article's
  * own link) fills the form for him to check before it is added.
  */
 function addUrl(done, prefill = {}) {
-  const close = modal('Announcement URL add karo', html`<form id="ev-form">
+  const close = modal('Add announcement URL', html`<form id="ev-form">
     ${prefill.hint ? html`<p class="alert info small" data-hint>${prefill.hint}</p>` : ''}
     ${field({ label: 'URL', name: 'url', type: 'url', value: prefill.url ?? '' })}
     <div class="grid g2">${field({ label: 'Publisher', name: 'publisher', value: prefill.publisher ?? '' })}${field({ label: 'Trust tier', name: 'trust_tier', type: 'select', options: ['primary', 'reputable', 'community'], value: prefill.trust_tier ?? 'primary' })}</div>
-    ${field({ label: 'Is company ki khud ki announcement hai', name: 'is_vendor', type: 'checkbox', value: prefill.is_vendor ?? true })}
-    <p class="small muted">Agar site automated reading block kare, to ye khud bharo:</p>
+    ${field({ label: "This is the company's own announcement", name: 'is_vendor', type: 'checkbox', value: prefill.is_vendor ?? true })}
+    <p class="small muted">If the site blocks automated reading, fill these in manually:</p>
     ${field({ label: 'Title (optional)', name: 'title' })}${field({ label: 'Summary (optional)', name: 'summary', type: 'textarea' })}${field({ label: 'Published (optional, YYYY-MM-DD)', name: 'published_at' })}
-    <button class="btn primary" type="submit">Add karo</button></form>`.toString(), {
+    <button class="btn primary" type="submit">Add</button></form>`.toString(), {
     onMount: (m) => {
       // A trend's link: the tier follows the address in the URL box, until he picks a tier himself.
       if (prefill.tierFor) {
@@ -346,7 +346,7 @@ function addUrl(done, prefill = {}) {
           await api('POST', '/api/evidence', v);
           close();
           done();
-        }, 'Evidence capture ho gaya aur ek topic ban gaya');
+        }, 'Evidence captured and topic created');
       };
     },
   });
@@ -355,7 +355,7 @@ function addUrl(done, prefill = {}) {
 /** "Idea dalo"; `prefill` (a trending video's title, as inspiration) fills the form for him to edit. */
 function addTopic(done, prefill = {}) {
   const series = state.settings?.series ?? [];
-  const close = modal('Topic idea dalo', html`<form id="t-form">${field({ label: 'Topic (audience ka ek sawaal)', name: 'title', value: prefill.title ?? '' })}${field({ label: 'Series', name: 'series', type: 'select', options: series.map((s) => ({ value: s.id, label: s.name })) })}${field({ label: 'Audience problem', name: 'problem' })}${field({ label: 'Kind', name: 'kind', type: 'select', options: [{ value: 'evergreen', label: 'Evergreen' }, { value: 'time_sensitive', label: 'Time-sensitive' }], value: prefill.kind ?? 'evergreen' })}<button class="btn primary" type="submit">Add karo</button></form>`.toString(), {
+  const close = modal('Add topic idea', html`<form id="t-form">${field({ label: 'Topic (one audience question)', name: 'title', value: prefill.title ?? '' })}${field({ label: 'Series', name: 'series', type: 'select', options: series.map((s) => ({ value: s.id, label: s.name })) })}${field({ label: 'Audience problem', name: 'problem' })}${field({ label: 'Kind', name: 'kind', type: 'select', options: [{ value: 'evergreen', label: 'Evergreen' }, { value: 'time_sensitive', label: 'Time-sensitive' }], value: prefill.kind ?? 'evergreen' })}<button class="btn primary" type="submit">Add</button></form>`.toString(), {
     onMount: (m) => {
       m.querySelector('#t-form').onsubmit = (e) => {
         e.preventDefault();
@@ -363,7 +363,7 @@ function addTopic(done, prefill = {}) {
           await api('POST', '/api/topics', readForm(e.target));
           close();
           done();
-        }, 'Topic add ho gaya');
+        }, 'Topic added');
       };
     },
   });

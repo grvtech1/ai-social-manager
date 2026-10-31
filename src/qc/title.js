@@ -5,7 +5,7 @@ const VISIBLE = 40;
 // Words that name no topic, in English and Hinglish.
 const STOP = new Set(('a an and are as at be but by can do for from get got has have how i if in into is it its just more most my new not now of on or so than '
   + 'that the then this to too up use vs was what when which who why will with you your '
-  + 'aap aapka aapke aapki ab abhi apna apne aur bhi ek hai hain hi ho ka kab kaha kahan kaise kar karo ke ki ko kya kyon kyun log me mein na nahi '
+  + 'aap aapka aapke aapki ab abhi apna apne aur bhi ek hai hain hi ho ka kab kaha kahan kaise kar karo ke ki ko kya kyon kyun log me mein na nahi ' // hinglish-ok: Hinglish stop-word list for topic extraction
   + 'par pe sab se tak toh wo woh ya ye yeh').split(' '));
 const LABEL = 'YouTube title: the topic in its first 40 characters';
 

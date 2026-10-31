@@ -4,37 +4,37 @@
 // src/ai/provider-registry.js: the AIs by name, Gemini first, no hidden "auto".
 
 // AgentRouter stays off for the app (its Terms of Use, clause I.7, forbid content work; src/ai/provider-registry.js).
-export const AGENTROUTER_OFF = 'AgentRouter: sirf coding tools (Claude Code/Codex) ke liye — unki terms content banane ke liye mana karti hain, isliye app mein band';
+export const AGENTROUTER_OFF = 'AgentRouter: for coding tools only (Claude Code / Codex) — their Terms of Use forbid content work, so it is disabled in this app';
 
 const CHOICES = Object.freeze([
   { value: 'gemini', label: 'Gemini (free key) — default' },
-  { value: 'openrouter', label: 'OpenRouter (sirf free models, $0)' },
+  { value: 'openrouter', label: 'OpenRouter (free models only, $0)' },
 ]);
 
 /** Where each task's AI answer shows up in the app (checked against the call sites on 25 Oct). */
 export const TASK_WHERE = Object.freeze({
-  ideas: 'Kahan: Ideas → Idea inbox ke naye idea drafts (har Monday pool kam ho to apne aap, ya "Draft ideas now" se).',
-  extract: 'Kahan: script likhne se pehle har source page ka summary aur facts (Ideas → Evidence mein dikhte hain).',
-  script: 'Kahan: Studio mein video ka script: scenes, 3 hooks, title, description, caption (naya script, Regenerate → New script, Hinglish version).',
-  imagepost: 'Kahan: Posts tab mein image post (carousel) ke slides aur caption.',
-  scene: 'Kahan: Studio → Script tab mein kisi scene ka "Rewrite with AI…" (aapke kehne par ek scene dobara).',
-  comments: 'Kahan: Community mein comment ka "Draft reply".',
+  ideas: 'Where: Ideas → Idea inbox new idea drafts (auto on Monday when the pool is low, or via "Draft ideas now").',
+  extract: 'Where: summary and facts from each source page before script writing (shown in Ideas → Evidence).',
+  script: 'Where: Studio video script — scenes, 3 hooks, title, description, caption (new script, Regenerate → New script, Hinglish version).',
+  imagepost: 'Where: Posts tab image post (carousel) slides and caption.',
+  scene: 'Where: Studio → Script tab "Rewrite with AI…" for a scene (rewrites one scene on your instruction).',
+  comments: 'Where: Community "Draft reply" for a comment.',
 });
 
-const PICK_HELP = 'Yahi AI pehle; woh busy ho (503, timeout, limit) to free order ka agla AI likhta hai aur job mein likha aata hai kisne banaya.';
-const PRIVATE_HELP = 'Private kaam (aapka request / viewers ke comments).';
+const PICK_HELP = 'This AI runs first; if it is busy (503, timeout, limit) the next AI in the free order runs and the job records who produced it.';
+const PRIVATE_HELP = 'Private work (your request / viewers\' comments).';
 
 const task = (key, label, extra) => [`ai.taskProviders.${key}`, label, 'select', `${TASK_WHERE[key]} ${PICK_HELP}${extra ? ` ${extra}` : ''}`, CHOICES];
 
 export const AI_PROVIDER_FIELDS = Object.freeze([
-  ['ai.freeFallbacks', 'Free AI: Gemini / OpenRouter (free)', 'checkbox', 'Off = sirf main AI (neeche ke kaam bhi main AI se, aur AI muqabla band).'],
-  ['ai.fallbackChain', 'Free AI ka order (ek line mein ek: gemini, openrouter)', 'lines',
-    'Upar wala pehle. Koi kaam busy ho to isi order mein agla AI. github_models purana hai. agentrouter likhoge to hat jaayega (app mein band).'],
-  ['ai.fallbackModels.openrouter', 'OpenRouter model (sirf ":free" wale ids)', 'text', 'Jaise nvidia/nemotron-3-ultra-550b-a55b:free ya google/gemma-4-31b-it:free. Paid id save nahi hoga.'],
-  task('ideas', 'Idea drafts: kaunsa AI'),
-  task('extract', 'Source summary: kaunsa AI'),
-  task('script', 'Video script: kaunsa AI'),
-  task('imagepost', 'Image posts: kaunsa AI'),
-  task('scene', 'Scene rewrite: kaunsa AI', PRIVATE_HELP),
-  task('comments', 'Comment replies: kaunsa AI', PRIVATE_HELP),
+  ['ai.freeFallbacks', 'Free AI: Gemini / OpenRouter (free)', 'checkbox', 'Off = main AI only (tasks below also use main AI, and AI compare is disabled).'],
+  ['ai.fallbackChain', 'Free AI order (one per line: gemini, openrouter)', 'lines',
+    'Top entry runs first. If a task is busy, the next AI in this order runs. github_models is retired. Adding agentrouter will remove it (disabled in this app).'],
+  ['ai.fallbackModels.openrouter', 'OpenRouter model (":free" ids only)', 'text', 'e.g. nvidia/nemotron-3-ultra-550b-a55b:free or google/gemma-4-31b-it:free. A paid model id will not be saved.'],
+  task('ideas', 'Idea drafts: which AI'),
+  task('extract', 'Source summary: which AI'),
+  task('script', 'Video script: which AI'),
+  task('imagepost', 'Image posts: which AI'),
+  task('scene', 'Scene rewrite: which AI', PRIVATE_HELP),
+  task('comments', 'Comment replies: which AI', PRIVATE_HELP),
 ].map((f) => Object.freeze(f)));

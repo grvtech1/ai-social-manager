@@ -26,7 +26,7 @@ import { sha256, canonicalJson } from '../core/util.js';
 import { normaliseWord } from './normalise.js';
 import { styleTokens } from './shared/motion.js';
 
-// ── Startup registration — register all 5 moves so getMove() works at render time.
+// ── Startup registration — register all moves so getMove() works at render time.
 // These imports are inside src/moves/lib and src/moves/shared only (purity rule satisfied).
 // The registration runs once at module load; registry.clear() in tests resets state.
 import { move as progressChip } from './lib/progress-chip.js';
@@ -35,8 +35,11 @@ import { move as stepCard } from './lib/step-card.js';
 import { move as countUp } from './lib/count-up.js';
 import { move as workflowCard } from './lib/workflow-card.js';
 import { move as chapterDots } from './lib/chapter-dots.js';
+import { move as commentCta } from './lib/comment-cta.js';
+import { move as infoCard } from './lib/info-card.js';
+import { move as typeReveal } from './lib/type-reveal.js';
 
-for (const mod of [progressChip, checklist, stepCard, countUp, workflowCard, chapterDots]) {
+for (const mod of [progressChip, checklist, stepCard, countUp, workflowCard, chapterDots, commentCta, infoCard, typeReveal]) {
   if (!registry.list().some((m) => m.id === mod.id && m.version === mod.version)) {
     registry.register(mod);
   }
@@ -125,7 +128,7 @@ export function nonFaceMoveWarning(db, versionId) {
       "SELECT id FROM move_timelines WHERE version_id = ? AND status = 'approved' LIMIT 1",
       versionId,
     );
-    if (row) return 'Effects sirf face layout mein lagte hain — layout badla hai';
+    if (row) return 'Effects are only placed for face layout — the layout changed';
   } catch {
     // table not yet created — no warning
   }
@@ -204,7 +207,7 @@ export async function renderMoveOverlays(db, versionId, dir, shape, spoken, styl
   if (needsSpoken && !spoken?.words?.length) {
     return {
       overlays: [],
-      moveQcWarning: 'Effects lagaye nahi — words ka timeline nahi mila (render ke baad dubara try karo)',
+      moveQcWarning: 'Effects not applied — word timeline not found (re-render or fix anchors)',
     };
   }
 
@@ -251,10 +254,9 @@ export async function renderMoveOverlays(db, versionId, dir, shape, spoken, styl
     }
   }
   // M5: include every dropped reason in moveQcWarning so the QC layer (checks.js) surfaces it.
-  // Format: "Effect #N lagaya nahi — <reason>" (Hinglish, one per line in the warning string).
   const dropWarnings = dropped.map((reason, idx) => {
     const num = idx + 1;
-    return `Effect #${num} lagaya nahi — ${reason}`;
+    return `Effect #${num} not placed — ${reason}`;
   });
 
   // Render frames (or use cache) and build overlay list
@@ -357,7 +359,7 @@ function resolveWordAnchors(moves, spoken, warnings = []) {
         } else {
           // Phrase not found anywhere nearby — skip move with a Hinglish warning
           warnings.push(
-            `"${anchor.phrase}" nahi mila — effect skip kiya (purana wordIdx ${anchor.wordIdx}, transcript mein "${expectedFirstWord}" nahi mila)`,
+            `"${anchor.phrase}" not found — effect skipped (old wordIdx ${anchor.wordIdx}, "${expectedFirstWord}" not in transcript)`,
           );
           return null; // dropped from resolved list
         }

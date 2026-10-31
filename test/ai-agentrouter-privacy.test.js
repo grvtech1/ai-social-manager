@@ -28,7 +28,7 @@ test.beforeEach(() => resetAllCircuits());
 test('the registry keeps AgentRouter (old settings and the Secrets slot name it) but marks it off for the app', () => {
   const p = providerById('agentrouter');
   assert.equal(p.appUse, false);
-  assert.match(p.offReason, /sirf coding tools/);
+  assert.match(p.offReason, /coding tools only/);
   assert.equal(isAppLeg('agentrouter'), false);
   assert.equal(isAppLeg('gemini') && isAppLeg('openrouter'), true);
 });

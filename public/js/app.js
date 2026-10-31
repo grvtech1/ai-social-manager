@@ -126,6 +126,11 @@ async function route() {
     location.replace('#/analytics?tab=learning');
     return;
   }
+  // Routes moved into Settings tabs (item 5 — C1 Part 2).
+  if (name === 'calendar')   { location.replace('#/setup?tab=calendar');    return; }
+  if (name === 'publishing') { location.replace('#/setup?tab=connections'); return; }
+  if (name === 'community')  { location.replace('#/setup?tab=comment-dm');  return; }
+  if (name === 'operations') { location.replace('#/setup?tab=operations');  return; }
   const params = Object.fromEntries(new URLSearchParams(rawQs));
   const view = VIEWS.includes(name) ? name : 'home';
   setActiveNav(view);
@@ -258,6 +263,8 @@ document.addEventListener('click', (e) => {
   const now = document.documentElement.getAttribute('data-theme') ?? 'auto';
   applyTheme(THEMES[(THEMES.indexOf(THEMES.includes(now) ? now : 'auto') + 1) % THEMES.length]);
 });
+// Settings → Theme tab (views/setup.js) sends the chosen theme.
+window.addEventListener('app:theme', (e) => { if (THEMES.includes(e.detail)) applyTheme(e.detail); });
 showTheme(storedTheme());
 
 // ── Router and lifecycle ──────────────────────────────────────────────────────

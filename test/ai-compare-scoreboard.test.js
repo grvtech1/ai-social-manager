@@ -35,7 +35,7 @@ test('fewer than 3 compares: "abhi data kam hai"', () => {
   run(db, 'script', [entry('A', 'openrouter'), entry('B', 'gemini')], 'A');
   const t = scoreboard(db).tasks.find((x) => x.task === 'script');
   assert.equal(t.compares, 2);
-  assert.match(t.recommendation, /abhi data kam hai/);
+  assert.match(t.recommendation, /not enough data yet/);
 });
 
 test('wins, losses, "koi achha nahi", time, failures and findings per AI; the recommendation after 3 compares', () => {
@@ -58,8 +58,8 @@ test('wins, losses, "koi achha nahi", time, failures and findings per AI; the re
   assert.equal(ar.losses, 0, 'a failed answer is a failure, not a loss');
   const script = board.tasks.find((t) => t.task === 'script');
   assert.equal(script.compares, 3);
-  assert.equal(script.recommendation, 'Script ke liye abhi OpenRouter 2/3 jeeta.');
-  assert.match(board.tasks.find((t) => t.task === 'ideas').recommendation, /abhi data kam hai/);
+  assert.equal(script.recommendation, 'Script: OpenRouter leads 2/3 compares.');
+  assert.match(board.tasks.find((t) => t.task === 'ideas').recommendation, /not enough data yet/);
 });
 
 test('daily use counts too: a pick that was busy and fell back is a failure of that AI', () => {
@@ -77,5 +77,5 @@ test('daily use counts too: a pick that was busy and fell back is a failure of t
 test('every compare ending "koi achha nahi": the recommendation says no AI won yet', () => {
   const db = freshDb();
   for (let i = 0; i < 3; i += 1) run(db, 'script', [entry('A', 'gemini'), entry('B', 'openrouter')], null);
-  assert.match(scoreboard(db).tasks.find((t) => t.task === 'script').recommendation, /koi achha nahi/);
+  assert.match(scoreboard(db).tasks.find((t) => t.task === 'script').recommendation, /no AI has won yet/);
 });

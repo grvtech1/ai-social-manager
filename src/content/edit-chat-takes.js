@@ -18,15 +18,15 @@ const FASTER = /\b((speed|pace)\s*(up|badha\w*|increase|zyada\s*kar\w*)|faster|t
 const SLOWER = /\b((speed|pace)\s*(down|kam\s*kar\w*|ghata\w*)|slow\s*(down|kar\w*)|slower|dheem[aei]\s*(kar\w*|kijiye)|dheere\s*(kar\w*|bol\w*)|aaram\s*se)\b/;
 const TOO_FAST = /\b(too\s*fast|bahut\s*(tez|fast)|(tez|fast)\s*(lag\w*|hai|ho\s*gay\w*)|rushed|jaldi\s*jaldi)\b/;
 const TOO_SLOW = /\b(too\s*slow|bahut\s*(slow|dheem[aei])|(slow|dheem[aei])\s*(lag\w*|hai)|drag\w*)\b/;
-const PACE_UNSURE = /\b(speed|pace)\b.*\b(off|theek\s*nahi|sahi\s*nahi|kharab|ajeeb|weird)\b/;
+const PACE_UNSURE = /\b(speed|pace)\b.*\b(off|theek\s*nahi|sahi\s*nahi|kharab|ajeeb|weird)\b/; // hinglish-ok: Hinglish speed-quality detection pattern
 const PACE_VALUE = /\b(1(?:\.\d{1,2})?)\s*x\b/;
 const PAUSE = /\b(pause\w*|gap\w*|ruk\w*|saans)\b/;
 const PACE_WORD = /\b(tez|fast\w*|speed|pace|dheem[aei]|dheere|slow\w*|jaldi)\b/;
 // The pauses: asked longer / shorter, or told they are too short (so longer) / too long (so shorter).
 const PAUSE_LONGER = /\b((lamb[ae]|lambi|bad[ae]|longer)\s*(kar\w*|kijiye)|badha\w*|zyada\s*kar\w*|longer|more\s*pause\w*)\b/;
 const PAUSE_SHORTER = /\b((chhot[ae]|chot[ae]|shorter)\s*(kar\w*|kijiye)|kam\s*kar\w*|ghata\w*|shorter|less\s*pause\w*|tight\w*)\b/;
-const PAUSE_TOO_LONG = /\b((bahut|too)\s*(lamb\w*|long)|lamb[ae]\s*(hai|hain|lag\w*)|(zyada|bahut)\s*(hai|hain))\b/;
-const PAUSE_TOO_SHORT = /\b((bahut|too)\s*(chhot\w*|chot\w*|short)|(chhot[ae]|chot[ae])\s*(hai|hain|lag\w*)|kam\s*(hai|hain))\b/;
+const PAUSE_TOO_LONG = /\b((bahut|too)\s*(lamb\w*|long)|lamb[ae]\s*(hai|hain|lag\w*)|(zyada|bahut)\s*(hai|hain))\b/; // hinglish-ok: Hinglish "pauses too long" detection pattern
+const PAUSE_TOO_SHORT = /\b((bahut|too)\s*(chhot\w*|chot\w*|short)|(chhot[ae]|chot[ae])\s*(hai|hain|lag\w*)|kam\s*(hai|hain))\b/; // hinglish-ok: Hinglish "pauses too short" detection pattern
 // The way said bare, one verb for two clauses ("face pe lambe aur b-roll pe chhote karo"): read only when a clause
 // about pauses says no way of its own ("kam"/"zyada" are left out: "pause kam hai" is told, not asked).
 const LONGER_BARE = /\b(lamb[aei]|longer)\b/;
@@ -34,13 +34,13 @@ const SHORTER_BARE = /\b(chhot[aei]|chot[aei]|shorter)\b/;
 // Which pauses: over his face, or over B-roll (a half screen or a cutaway); neither or both named = all of them.
 const FACE_WORD = /\b(face|chehr\w*|camera)\b/;
 const BROLL_WORD = /\b(b[\s-]?roll\w*|broll\w*|cutaway\w*|half\s*screen|split)\b/;
-const LEAVE = /\b(chhod\s*d[oe]|chhodo|leave(\s*it)?\s*out|skip|hata\s*d[oe]|hatao|nikaa?l\s*d[oe]|nikaalo|remove|delete|drop|kaat\s*d[oe]|cut\s*kar\w*)\b/;
-const WAIT = /\b(wapas|vapas|back|record\s*kar\w*|wait|baad\s*mein|daal\s*d[oe]|daalo|rakh\s*d[oe]|rakho|restore|include)\b/;
+const LEAVE = /\b(chhod\s*d[oe]|chhodo|leave(\s*it)?\s*out|skip|hata\s*d[oe]|hatao|nikaa?l\s*d[oe]|nikaalo|remove|delete|drop|kaat\s*d[oe]|cut\s*kar\w*)\b/; // hinglish-ok: Hinglish "leave out" command detection pattern
+const WAIT = /\b(wapas|vapas|back|record\s*kar\w*|wait|baad\s*mein|daal\s*d[oe]|daalo|rakh\s*d[oe]|rakho|restore|include)\b/; // hinglish-ok: Hinglish "put back" command detection pattern
 // A line request names a line ("drop the B-roll on point 3" is the layout parser's).
 const LINE_WORD = /\b(line|lines|laain|sentence)\b/;
 // "Don't": nahi, mat, "na karo" (not the polite "karo na"), don't, not, no. A request with one is asked back: reading
 // "tez karo nahi" as "tez karo" would make the very change he said not to.
-const NEGATION = /\b(nahi|nahin|mat|don'?t|do\s+not|not|no|never)\b|\bna\s+(kar\w*|badha\w*|ghata\w*|chhod\w*|hata\w*)\b/;
+const NEGATION = /\b(nahi|nahin|mat|don'?t|do\s+not|not|no|never)\b|\bna\s+(kar\w*|badha\w*|ghata\w*|chhod\w*|hata\w*)\b/; // hinglish-ok: Hinglish negation command detection pattern
 const TRIM = /\b(trim|shuru\s*(se|ka)\s*kaat\w*|end\s*(se\s*)?kaat\w*)\b/;
 const POINT = /(?:\bpoint\s*#?\s*(\d{1,2})\b|\b(\d{1,2})\s*(?:st|nd|rd|th)?\s*point\b)/;
 // Which line of the point: "line 2", "2nd line", "doosri line", "aakhri line".
@@ -83,7 +83,7 @@ function pauseOps(asks, now) {
     if (!mine.length) continue;
     const longer = mine.some((a) => a.longer);
     const shorter = mine.some((a) => a.shorter);
-    if (longer === shorter) return { ask: `Lambe ya chhote${LAYOUT_WORDS[layout]}? Say "pause thode lambe karo" or "pause thode chhote karo"${layout === 'all' ? ' (or "face pe ..." / "b-roll pe ..." for one of them)' : ''}.` };
+    if (longer === shorter) return { ask: `Lambe ya chhote${LAYOUT_WORDS[layout]}? Say "pause thode lambe karo" or "pause thode chhote karo"${layout === 'all' ? ' (or "face pe ..." / "b-roll pe ..." for one of them)' : ''}.` }; // hinglish-ok: Hinglish command examples in ask guidance
     const was = layout === 'all' ? now.pauseScale : now.pauseScales?.[layout] ?? now.pauseScale;
     const pauseScale = clampPauses(was + (longer ? TAKE_PAUSES.step : -TAKE_PAUSES.step));
     if (pauseScale === was) return { refuse: `The pauses${LAYOUT_WORDS[layout]} are already as ${longer ? 'long' : 'short'} as they go (x${pauseScale}).` };
@@ -119,7 +119,7 @@ function lineRequest(t, quote, pkg, plan) {
   const point = POINT.exec(t);
   const leave = has(LEAVE, t);
   const wait = has(WAIT, t);
-  if (leave && wait) return { ask: 'Leave the line out, or put it back? Say "... hata do" or "... wapas daalo".' };
+  if (leave && wait) return { ask: 'Leave the line out, or put it back? Say "... hata do" or "... wapas daalo".' }; // hinglish-ok: Hinglish command examples in ask guidance
   if (plan.engine !== LINES_ENGINE) return { refuse: 'This video\'s takes are planned point by point: choose them again (AI Edit → Takes) to plan them line by line.' };
   const all = plan.lines ?? [];
   let n = point ? Number(point[1] ?? point[2]) : null;
@@ -143,7 +143,7 @@ function lineRequest(t, quote, pkg, plan) {
       if (!target) return { refuse: `Point ${n} has ${lines.length} line${lines.length > 1 ? 's' : ''}: say one of ${listOf(lines.map((_, i) => i + 1))}.` };
     }
   }
-  if (has(NEGATION, t)) return { ask: `Point ${n}${target ? `, line ${lines.indexOf(target) + 1}` : '\'s line'}: leave it out, or keep it? Say it without "nahi"/"mat": "point ${n} ki line ... hata do" or "... wapas daalo".` };
+  if (has(NEGATION, t)) return { ask: `Point ${n}${target ? `, line ${lines.indexOf(target) + 1}` : '\'s line'}: leave it out, or keep it? Say it without "nahi"/"mat": "point ${n} ki line ... hata do" or "... wapas daalo".` }; // hinglish-ok: Hinglish command examples in ask guidance
   const kept = lines.filter((l) => l.status === 'kept');
   const onlyLine = `That is the only line of point ${n} in your takes: to take the point out, remove it from the script (AI Edit → Storyboard).`;
   const numbered = (ls) => ls.map((l) => `${lines.indexOf(l) + 1}) "${l.text.slice(0, 70)}"`).join(' ');
@@ -173,7 +173,7 @@ function lineRequest(t, quote, pkg, plan) {
   if (target) return isLeftOut(target.decision) ? back([target]) : { refuse: `Point ${n}, line ${lines.indexOf(target) + 1} is not left out.` };
   const decided = lines.filter((l) => isLeftOut(l.decision));
   if (!decided.length) return { refuse: `No line of point ${n} is left out.` };
-  if (decided.length > 1 && !has(ALL_WORD, t)) return { ask: `Point ${n} has ${decided.length} lines left out: ${numbered(decided)} Which one? Say "point ${n} ki line ${lines.indexOf(decided[0]) + 1} wapas daalo", or "point ${n} ki saari lines wapas daalo".` };
+  if (decided.length > 1 && !has(ALL_WORD, t)) return { ask: `Point ${n} has ${decided.length} lines left out: ${numbered(decided)} Which one? Say "point ${n} ki line ${lines.indexOf(decided[0]) + 1} wapas daalo", or "point ${n} ki saari lines wapas daalo".` }; // hinglish-ok: Hinglish command examples in ask guidance
   return back(decided);
 }
 
@@ -206,16 +206,16 @@ export function parseTakesRequest(text, pkg, now) {
   const value = PACE_VALUE.exec(t);
   if (value || faster || slower || has(PACE_UNSURE, t) || (negated && has(PACE_WORD, t) && !has(PAUSE, t))) {
     if (!plan) return needsTakes();
-    if (negated && !value) return { ask: 'Tez ya dheema, or leave it as it is? Say it without "nahi"/"mat": "thoda tez karo" or "thoda dheema karo".' };
+    if (negated && !value) return { ask: 'Tez ya dheema, or leave it as it is? Say it without "nahi"/"mat": "thoda tez karo" or "thoda dheema karo".' }; // hinglish-ok: Hinglish command examples in ask guidance
     if (value) {
       const speed = round(Number(value[1]));
       if (speed < TAKE_PACE.min || speed > TAKE_PACE.max) return { refuse: `Your pace goes from ${TAKE_PACE.min}x (as recorded) to ${TAKE_PACE.max}x.` };
       out.push({ op: 'pace', speed });
     } else if (faster === slower) {
-      return { ask: 'Tez ya dheema? Say "thoda tez karo" (faster) or "thoda dheema karo" (slower).' };
+      return { ask: 'Tez ya dheema? Say "thoda tez karo" (faster) or "thoda dheema karo" (slower).' }; // hinglish-ok: Hinglish command examples in ask guidance
     } else {
       const speed = round(Math.min(TAKE_PACE.max, Math.max(TAKE_PACE.min, now.speed + (faster ? TAKE_PACE.step : -TAKE_PACE.step))));
-      if (speed === now.speed) return { refuse: faster ? `Already as fast as it goes (${TAKE_PACE.max}x).` : 'Already as recorded (1x): it does not go slower than that. For more room between sentences, say "pause thode lambe karo".' };
+      if (speed === now.speed) return { refuse: faster ? `Already as fast as it goes (${TAKE_PACE.max}x).` : 'Already as recorded (1x): it does not go slower than that. For more room between sentences, say "pause thode lambe karo".' }; // hinglish-ok: Hinglish command example in refuse guidance
       out.push({ op: 'pace', speed });
     }
   }
@@ -223,7 +223,7 @@ export function parseTakesRequest(text, pkg, now) {
   const asks = pauseAsks(clauses);
   if (asks.length || (negated && has(PAUSE, t))) {
     if (!plan) return needsTakes();
-    if (negated) return { ask: 'Lambe ya chhote? Say "pause thode lambe karo" or "pause thode chhote karo".' };
+    if (negated) return { ask: 'Lambe ya chhote? Say "pause thode lambe karo" or "pause thode chhote karo".' }; // hinglish-ok: Hinglish command examples in ask guidance
     const p = pauseOps(asks, now);
     if (!p.ops) return p;
     out.push(...p.ops);

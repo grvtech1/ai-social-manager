@@ -125,7 +125,7 @@ test('a busy pick falls back to the next leg in the order, says so in the job in
   const res = await call(db, settings, { task: 'ideas', privacyClass: 'public', jobId: job.id });
   assert.equal(res.provider, 'gemini', 'the answer says who really answered');
   assert.equal(res.picked, 'openrouter');
-  assert.match(res.note, /^OpenRouter busy tha \(503\), is baar Gemini se bana/);
+  assert.match(res.note, /^OpenRouter was busy \(503\), this time from Gemini/);
   const events = db.all('SELECT level, message FROM job_events WHERE job_id = ?', job.id).map((e) => e.message);
   assert.ok(events.includes(res.note), JSON.stringify(events));
   const row = db.get('SELECT task, picked, answered, outcome, reason FROM ai_task_calls ORDER BY id DESC LIMIT 1');
@@ -151,7 +151,7 @@ test('a pick whose circuit is open is skipped ("abhi band"), the next leg answer
   t.mock.method(globalThis, 'fetch', fetch);
   const res = await call(db, settings, { task: 'ideas', privacyClass: 'public' });
   assert.equal(res.provider, 'gemini');
-  assert.match(res.note, /^OpenRouter abhi band hai/);
+  assert.match(res.note, /^OpenRouter is temporarily unavailable/);
   assert.deepEqual(hosts(fetch), ['generativelanguage.googleapis.com']);
   assert.equal(db.get('SELECT outcome FROM ai_task_calls ORDER BY id DESC LIMIT 1').outcome, 'fell_back');
 });
@@ -172,7 +172,7 @@ test('a pick without its key is skipped (not a failure of that AI), and the note
   t.mock.method(globalThis, 'fetch', routedFetch([['generativelanguage.googleapis.com', ok()]]));
   const res = await structuredCall({ db, secrets: fakeSecrets(['gemini_api_key']), settings, task: 'ideas', system: 's', user: 'u', schema, schemaName: 'route.test.v1', privacyClass: 'public' });
   assert.equal(res.provider, 'gemini');
-  assert.match(res.note, /^OpenRouter ki key nahi hai/);
+  assert.match(res.note, /^OpenRouter has no key/);
   assert.equal(db.get('SELECT outcome FROM ai_task_calls ORDER BY id DESC LIMIT 1').outcome, 'skipped');
 });
 

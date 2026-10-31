@@ -23,19 +23,19 @@ export const MIN_CONTESTANTS = 2;
 export const LABELS = Object.freeze(['A', 'B', 'C']);
 
 const WHY = Object.freeze({
-  free_off: 'Free AI off hai (Setup → AI)',
-  off: 'app mein band',
-  not_for_task: 'is kaam ke liye nahi',
-  private: 'yeh kaam private hai: is AI ko nahi jaata',
-  billed: 'Gemini key billed hai (free tier off): muqable mein nahi',
-  paid: 'paid model: muqable mein nahi ($0 rule)',
-  no_key: 'key nahi hai',
-  busy: 'busy / abhi band (kuch baar fail hua, 15 min mein phir try hoga)',
-  quota: 'aaj ka free quota khatam',
+  free_off: 'Free AI is off (Setup → AI)',
+  off: 'disabled in this app',
+  not_for_task: 'not for this task',
+  private: 'this task is private: this AI cannot access it',
+  billed: 'Gemini key is billed (free tier off): not in compare',
+  paid: 'paid model: not in compare ($0 rule)',
+  no_key: 'no key',
+  busy: 'busy / unavailable (failed recently, retry in 15 min)',
+  quota: 'free daily quota used up',
 });
 
 function assertTask(task) {
-  if (!COMPARE_TASKS.includes(task)) throw invalid(`There is no AI muqabla for "${String(task).slice(0, 40)}"`);
+  if (!COMPARE_TASKS.includes(task)) throw invalid(`There is no AI compare for "${String(task).slice(0, 40)}"`);
 }
 
 /** The class a compare of `task` runs under: comments and scene rewrites are always private work. */
@@ -70,10 +70,10 @@ export function compareCandidates({ settings, secrets, task, privacyClass, now =
 
 // Before private work (a scene rewrite with his request, a viewer's comment) goes to OpenRouter: it is someone else's
 // service, so the plan says so in one line.
-const THIRD_PARTY = 'OpenRouter ke free models third-party service hain: yeh text unke server se hoke model tak jaata hai.';
+const THIRD_PARTY = 'OpenRouter free models are a third-party service: your text passes through their server to reach the model.';
 
 const tooFewText = (providers) =>
-  `Muqable ke liye kam se kam 2 free AI chahiye — ${providers.filter((p) => !p.eligible).map((p) => `${p.name}: ${p.why}`).join('; ')}`;
+  `At least 2 free AIs are needed for a compare — ${providers.filter((p) => !p.eligible).map((p) => `${p.name}: ${p.why}`).join('; ')}`;
 
 /**
  * What one compare would do, shown before it runs: the contestants, the number of AI calls (and how many come out of
@@ -87,9 +87,9 @@ export function comparePlan({ settings, secrets, task, privacyClass, extraCalls 
   const canRun = settings.ai.freeFallbacks && eligible.length >= MIN_CONTESTANTS;
   const why = !settings.ai.freeFallbacks ? WHY.free_off : canRun ? null : tooFewText(providers);
   const summary = [
-    `1 muqabla = ${eligible.length} AI calls (${eligible.map((p) => `${p.name} 1`).join(' · ') || 'koi nahi'}), sab free: $0.`,
-    geminiCalls ? `Gemini ke free daily quota se ${geminiCalls} call.` : '',
-    extraCalls ? `Script se pehle sources ka summary: +${extraCalls} call (Source summary wale AI se, jaise naye script mein).` : '',
+    `1 compare = ${eligible.length} AI calls (${eligible.map((p) => `${p.name} 1`).join(' · ') || 'none'}), all free: $0.`,
+    geminiCalls ? `${geminiCalls} call from Gemini's free daily quota.` : '',
+    extraCalls ? `Source summary before script: +${extraCalls} call (from the source summary AI, as in a new script).` : '',
   ].filter(Boolean).join(' ');
   const cls = classFor(task, privacyClass);
   const notice = cls === PRIVACY.PRIVATE && eligible.some((p) => p.id === 'openrouter') ? THIRD_PARTY : null;
@@ -108,21 +108,21 @@ export function shuffle(list) {
 
 /** A failed result's line, without the AI's name or host (the view is blind until he picks). */
 export function compareError(err) {
-  if (err?.code === 'ai_leg_busy') return 'busy / abhi band';
+  if (err?.code === 'ai_leg_busy') return 'busy / unavailable';
   const { kind, status } = errorKind(err);
   const http = Number(err?.status) ? ` (HTTP ${Number(err.status)})` : '';
   const text = {
-    busy: `busy (HTTP ${status})`, rate: `limit par${http}`, quota: 'aaj ka free quota khatam', timeout: 'time par jawab nahi aaya',
-    bad_json: 'JSON sahi nahi bana', key_rejected: 'key reject hui', paid: 'paid model: nahi bheja', unreachable: 'pahunch nahi paaye',
+    busy: `busy (HTTP ${status})`, rate: `rate limited${http}`, quota: 'free daily quota used up', timeout: 'no response in time',
+    bad_json: 'JSON parse failed', key_rejected: 'key rejected', paid: 'paid model: not sent', unreachable: 'unreachable',
   }[kind];
-  return text ?? `fail hua${http}`;
+  return text ?? `failed${http}`;
 }
 
 async function askOne(candidate, label, args, now) {
   const startedAt = now();
   const took = () => Math.max(1, Math.round(now() - startedAt));
   try {
-    const answer = await askOneLeg(candidate.id, { ...args, operation: `${args.task} (muqabla)` });
+    const answer = await askOneLeg(candidate.id, { ...args, operation: `${args.task} (compare)` });
     return { label, provider: candidate.id, model: answer.model ?? candidate.model, outcome: 'ok', jsonStatus: answer.jsonRepaired ? 'repaired' : 'clean', ms: took(), data: answer.data, error: null };
   } catch (err) {
     if (err?.code === 'egress_blocked') throw err; // a privacy refusal is never shown as a provider's failure

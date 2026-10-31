@@ -3,6 +3,7 @@
 // send the Edit room's own commands to the same draft: nothing renders until Apply.
 // Slice 8 (M2): a 7th step "Effects" (Hinglish: "Effects") manages move_timelines and shows the live preview overlay.
 import { api, html, raw, mount, remount, toast, state } from '../lib.js';
+import { STEP_DESCS } from '../strings.js';
 import { timelineOf } from '../editor-model.js';
 import { timelineTracks, wireTimelineTracks } from './studio-editroom-tracks.js';
 import { mountEditRoom } from './studio-editroom.js';
@@ -11,15 +12,17 @@ import { mountCovers } from './studio-covers.js';
 import { mountDelivery } from './studio-delivery.js';
 // Slice 3 (M2): on-canvas overlay for the full-screen editor preview.
 import { mountCanvasOverlay } from './editor-canvas-overlay.js';
+// Phase 5 (31 Oct 2026): engine chip labels for voice take audition panel.
+import { engineChipLabel } from '../voice-strings.js';
 
 export const STEPS = [
-  { key: 'cut', label: 'Cut', hint: 'Points, takes, order' },
-  { key: 'captions', label: 'Captions', hint: 'Style and size' },
-  { key: 'hook', label: 'Hook', hint: 'The first 3 seconds' },
-  { key: 'sounds', label: 'Sounds', hint: 'Music and effects' },
-  { key: 'cover', label: 'Cover', hint: 'Thumbnail' },
-  { key: 'export', label: 'Export', hint: 'Formats and files' },
-  { key: 'effects', label: 'Effects', hint: 'Move overlays' },
+  { key: 'cut',      label: 'Cut',      hint: STEP_DESCS.cut },
+  { key: 'captions', label: 'Captions', hint: STEP_DESCS.captions },
+  { key: 'hook',     label: 'Hook',     hint: STEP_DESCS.hook },
+  { key: 'sounds',   label: 'Sounds',   hint: STEP_DESCS.sounds },
+  { key: 'cover',    label: 'Cover',    hint: STEP_DESCS.cover },
+  { key: 'export',   label: 'Export',   hint: STEP_DESCS.export },
+  { key: 'effects',  label: 'Effects',  hint: STEP_DESCS.effects },
 ];
 
 // Caption layout = style (+ kinetic variant); highlight = how the spoken word stands out (src/media/captions.js).
@@ -132,7 +135,7 @@ async function captionsStep(el, ctx) {
       // overrides table shows the current draft state — a set override shows its edited time.
       const cues = draft.project.package.editSettings?.captions?.cues ?? cueData?.cues ?? [];
       const staleWarning = cueData?.source === 'stale-render'
-        ? html`<p class="help ew-cue-stale">Ye timings purane render se hain — naya render banao, phir edit karo.</p>`
+        ? html`<p class="help ew-cue-stale">These timings are from an older render — make a new render, then edit.</p>`
         : '';
       const cueSection = cues.length
         ? html`${staleWarning}<div class="ew-cue-list" aria-label="Caption cue timings">
@@ -140,22 +143,22 @@ async function captionsStep(el, ctx) {
               <div class="ew-cue-row" data-cue-idx="${i}">
                 <span class="ew-cue-num">${i + 1}</span>
                 <span class="ew-cue-times">
-                  <label>Shuru (s)
-                    <button class="ew-nudge" type="button" data-nudge="s-" data-idx="${i}" aria-label="Shuru −0.1s">−</button>
-                    <input class="ew-cue-t" type="number" step="0.1" min="0" max="36000" data-cue-s="${i}" aria-label="Shuru second">
-                    <button class="ew-nudge" type="button" data-nudge="s+" data-idx="${i}" aria-label="Shuru +0.1s">+</button>
+                  <label>Start (s)
+                    <button class="ew-nudge" type="button" data-nudge="s-" data-idx="${i}" aria-label="Start −0.1s">−</button>
+                    <input class="ew-cue-t" type="number" step="0.1" min="0" max="36000" data-cue-s="${i}" aria-label="Start second">
+                    <button class="ew-nudge" type="button" data-nudge="s+" data-idx="${i}" aria-label="Start +0.1s">+</button>
                   </label>
-                  <label>Khatam (s)
-                    <button class="ew-nudge" type="button" data-nudge="e-" data-idx="${i}" aria-label="Khatam −0.1s">−</button>
-                    <input class="ew-cue-t" type="number" step="0.1" min="0" max="36000" data-cue-e="${i}" aria-label="Khatam second">
-                    <button class="ew-nudge" type="button" data-nudge="e+" data-idx="${i}" aria-label="Khatam +0.1s">+</button>
+                  <label>End (s)
+                    <button class="ew-nudge" type="button" data-nudge="e-" data-idx="${i}" aria-label="End −0.1s">−</button>
+                    <input class="ew-cue-t" type="number" step="0.1" min="0" max="36000" data-cue-e="${i}" aria-label="End second">
+                    <button class="ew-nudge" type="button" data-nudge="e+" data-idx="${i}" aria-label="End +0.1s">+</button>
                   </label>
                 </span>
                 <input class="ew-cue-txt" type="text" maxlength="400" data-cue-t="${i}" aria-label="Caption text">
-                <button class="btn" type="button" data-cue-save="${i}">Lagao</button>
+                <button class="btn" type="button" data-cue-save="${i}">Apply</button>
               </div>`)}
           </div>`
-        : html`<p class="help ew-cue-empty">Caption timings milenge jab render hoga. Pehle render karo.</p>`;
+        : html`<p class="help ew-cue-empty">Caption timings will be available after rendering. Make a render first.</p>`;
 
       return html`
         <h3 class="ew-sub">Layout</h3>
@@ -240,10 +243,10 @@ function voiceAuditionPanel(vc, draft) {
     // making voice picks.  The picks are unresolvable until a new voice run is imported.
     if (vc?.stalePicks) {
       return html`<div class="alert warn ew-va-stale" role="alert" data-va-stale>
-        <strong>Voice takes purane ho gaye</strong> — script badli, naye takes banao.
+        <strong>Voice takes are outdated</strong> — the script changed, record new takes.
       </div>`;
     }
-    return vc ? html`<p class="help ew-va-empty">Is video ke liye koi awaaz candidate nahi mila. Ek nayi run ke baad yahan aayenge.</p>` : '';
+    return vc ? html`<p class="help ew-va-empty">No voice candidates found for this video. They will appear after a new run.</p>` : '';
   }
   const picks = draft.project.package.voice?.pickedSeeds ?? [];
   const pickedSeed = (unit) => picks.find((p) => p.unitId === unit.id)?.seed ?? null;
@@ -253,8 +256,8 @@ function voiceAuditionPanel(vc, draft) {
     return unit.selectedCandidateId;
   };
   return html`
-    <h3 class="ew-sub" id="ew-va-heading">Awaaz — ek take chuno</h3>
-    <p class="help">Har line ke liye audio suno, phir "Ye wala" dabao. Apply ke baad nayi narration join hogi.</p>
+    <h3 class="ew-sub" id="ew-va-heading">Voice — choose a take</h3>
+    <p class="help">Listen to each line, then click "Use this one". Narration joins after applying.</p>
     <div class="ew-va" aria-labelledby="ew-va-heading">${vc.units.map((unit) => {
       const active = effectiveId(unit);
       const ps = pickedSeed(unit);
@@ -264,14 +267,18 @@ function voiceAuditionPanel(vc, draft) {
           const on = c.id === active;
           const isSmartPick = unit.smartPickSeed != null && c.seed === unit.smartPickSeed;
           const isManualDifferent = isSmartPick && ps != null && ps !== unit.smartPickSeed;
+          // Phase 5 (31 Oct 2026): engine chip — shows which engine made this take.
+          // c.engine is set for 4b dual-engine merges; falls back to the run-level engine.
+          const chipLabel = engineChipLabel(c.engine ?? vc.runEngine ?? 'indicf5');
           return html`<div class="ew-va-cand${on ? ' on' : ''}" data-va-cand="${c.id}">
-            ${c.url ? html`<audio class="ew-va-audio" src="${c.url}" preload="none" controls aria-label="Take ${i + 1}"></audio>` : html`<span class="help">File nahi mili</span>`}
+            ${c.url ? html`<audio class="ew-va-audio" src="${c.url}" preload="none" controls aria-label="Take ${i + 1}"></audio>` : html`<span class="help">File not found</span>`}
             <div class="ew-va-actions">
               <button class="btn small${on ? ' primary' : ''}" type="button"
                 data-va-pick data-pick-unit="${unit.id}" data-pick-seed="${c.seed}"
                 aria-pressed="${on ? 'true' : 'false'}"
-                ${!c.url ? 'disabled' : ''}>${on ? 'Ye wala ✓' : 'Ye wala'}</button>
-              ${isSmartPick && !isManualDifferent ? html`<span class="ew-va-ai" title="P2 ki pasand bhi yahi hai">AI pasand</span>` : ''}
+                ${!c.url ? 'disabled' : ''}>${on ? 'Use this ✓' : 'Use this'}</button>
+              ${isSmartPick && !isManualDifferent ? html`<span class="ew-va-ai" title="P2's choice too">AI pick</span>` : ''}
+              <span class="voice-engine-chip">${chipLabel}</span>
             </div>
           </div>`;
         })}</div>
@@ -297,13 +304,13 @@ async function soundsStep(el, ctx) {
       // Fades: 0–5 s, step 0.5 s, clamped to duration/2 at render time (audioFades in edit-settings.js).
       return html`
         <label>Music<select data-music><option value="">No music</option>${media.filter((a) => a.kind === 'music' && !a.missing).map((a) => html`<option value="${a.id}" ${selected(a.id, music.assetId)}>${a.name}</option>`)}</select></label>
-        <label class="check"><input data-music-mute type="checkbox" ${music.mute ? 'checked' : ''}>Music band karo (awaaz aur effects waise hi rahenge)</label>
+        <label class="check"><input data-music-mute type="checkbox" ${music.mute ? 'checked' : ''}>Mute music (voice and effects stay unchanged)</label>
         <div class="ew-grid">
           <label>Music level (dB)<input data-music-level type="number" min="-60" max="0" value="${music.volumeDb ?? -24}"></label>
           <label>Fade in (s)<input data-music-in type="number" min="0" max="5" step="0.5" value="${music.fadeIn ?? 0}"></label>
           <label>Fade out (s)<input data-music-out type="number" min="0" max="5" step="0.5" value="${music.fadeOut ?? 0}"></label>
         </div>
-        <label class="check"><input data-sfx-mute type="checkbox" ${sfx.mute ? 'checked' : ''}>SFX band karo</label>
+        <label class="check"><input data-sfx-mute type="checkbox" ${sfx.mute ? 'checked' : ''}>Mute sound effects</label>
         <label class="check"><input data-sfx type="checkbox" ${sfx.enabled === true ? 'checked' : ''}>Sound effects on cuts</label>
         <label>Effects level (dB)<input data-sfx-level type="number" min="-60" max="0" value="${sfx.volumeDb ?? 0}"></label>
         <button class="btn" type="button" data-audio-save>Save sounds</button>
@@ -319,7 +326,7 @@ async function soundsStep(el, ctx) {
         await run(music);
         await run(sfx);
       });
-      // Slice 5: "Ye wala" buttons send voice.pick commands through the draft.
+      // Slice 5: "Use this" buttons send voice.pick commands through the draft.
       el.querySelectorAll('[data-va-pick]').forEach((btn) => {
         btn.addEventListener('click', () => {
           run({ type: 'voice.pick', unitId: btn.dataset.pickUnit, seed: Number(btn.dataset.pickSeed) });
@@ -403,7 +410,7 @@ async function coverStep(el, { d, jobs, refresh, current }) {
 }
 
 // ── Slice 8: Effects step ────────────────────────────────────────────────────
-// Hinglish labels: "AI se sujhao" = Suggest via AI, "Approve" = Approve.
+// Labels: "Suggest via AI" and "Approve".
 // Moves are stored in move_timelines (separate from the package draft), so this step does NOT go
 // through the editor command / undo-redo layer.  The "dirty" indicator in the step header tracks
 // whether local edits differ from the last persisted timeline row.
@@ -429,9 +436,9 @@ function paramsForm(moveId, schema, current) {
       return html`<label class="ew-move-param">${descriptor.label ?? key}<input type="number" min="${descriptor.min ?? ''}" max="${descriptor.max ?? ''}" value="${val ?? ''}" data-param-key="${key}" data-param-move="${moveId}"></label>`;
     }
     if (descriptor.type === 'list') {
-      // Har line ek item. Send the raw text; server splits on newlines only.
+      // One item per line. Send the raw text; server splits on newlines only.
       const textVal = Array.isArray(val) ? val.join('\n') : (val ?? '');
-      return html`<label class="ew-move-param">${descriptor.label ?? key}<textarea rows="3" placeholder="har line ek item" data-param-key="${key}" data-param-move="${moveId}" data-param-list="true">${textVal}</textarea></label>`;
+      return html`<label class="ew-move-param">${descriptor.label ?? key}<textarea rows="3" placeholder="one item per line" data-param-key="${key}" data-param-move="${moveId}" data-param-list="true">${textVal}</textarea></label>`;
     }
     return html`<label class="ew-move-param">${descriptor.label ?? key}<input type="text" value="${val ?? ''}" data-param-key="${key}" data-param-move="${moveId}"></label>`;
   }).join('');
@@ -440,7 +447,7 @@ function paramsForm(moveId, schema, current) {
 /** Render the list of moves with keep/drop toggle, anchor nudge, params form, and action buttons. */
 function movesListMarkup(moves, moduleCache) {
   if (!moves.length) {
-    return html`<p class="help ew-effects-empty">Abhi koi move nahi hai. "AI se sujhao" dabao ya khud add karo.</p>`;
+    return html`<p class="help ew-effects-empty">No moves yet. Click "Suggest via AI" or add one yourself.</p>`;
   }
   return moves.map((m, i) => {
     const mod = moduleCache?.[m.move];
@@ -450,9 +457,9 @@ function movesListMarkup(moves, moduleCache) {
         <span class="ew-move-name">${m.move}</span>
         <span class="ew-move-phrase">"${m.anchor?.phrase ?? ''}"</span>
         <span class="ew-move-word">word ${m.anchor?.wordIdx ?? 0}</span>
-        <button class="btn small" type="button" data-nudge="-1" data-uid="${m.uid}" title="Pichla word">←</button>
-        <button class="btn small" type="button" data-nudge="1" data-uid="${m.uid}" title="Agla word">→</button>
-        <button class="btn small ${kept ? 'primary' : ''}" type="button" data-toggle-keep data-uid="${m.uid}">${kept ? 'Rakho ✓' : 'Hata do'}</button>
+        <button class="btn small" type="button" data-nudge="-1" data-uid="${m.uid}" title="Previous word">←</button>
+        <button class="btn small" type="button" data-nudge="1" data-uid="${m.uid}" title="Next word">→</button>
+        <button class="btn small ${kept ? 'primary' : ''}" type="button" data-toggle-keep data-uid="${m.uid}">${kept ? 'Keep ✓' : 'Remove'}</button>
       </div>
       ${(mod?.paramsSchema ?? mod?.defaults) ? html`<div class="ew-move-params">${raw(paramsForm(m.uid, mod.paramsSchema ?? mod.defaults, m.params))}</div>` : ''}
     </div>`;
@@ -499,14 +506,14 @@ async function effectsStep(el, ctx) {
     const dirty = JSON.stringify(localMoves) !== JSON.stringify(timeline?.moves ?? []);
     remount(el, html`<div class="ew-step-card ew-effects">
       <h2>Effects<span class="ew-effects-dirty" ${dirty ? '' : 'hidden'}> · unsaved changes</span></h2>
-      <p class="help">Har move ek word se anchor hota hai. "Keep" = render mein aayega, "Drop" = chhod do.</p>
+      <p class="help">Each move anchors to a word. "Keep" = included in render, "Drop" = excluded.</p>
       ${errorMsg ? html`<div class="alert danger" role="alert">${errorMsg}</div>` : ''}
       <div class="ew-moves-list" ${busy ? 'aria-busy="true"' : ''}>
         ${raw(movesListMarkup(localMoves, moduleCache))}
       </div>
       <div class="ew-effects-actions">
-        <button class="btn" type="button" data-effects-suggest ${busy ? 'disabled' : ''}>AI se sujhao</button>
-        <button class="btn primary" type="button" data-effects-save ${busy || !dirty ? 'disabled' : ''}>Bachao</button>
+        <button class="btn" type="button" data-effects-suggest ${busy ? 'disabled' : ''}>Suggest via AI</button>
+        <button class="btn primary" type="button" data-effects-save ${busy || !dirty ? 'disabled' : ''}>Save</button>
         <button class="btn" type="button" data-effects-approve ${busy ? 'disabled' : ''}>Approve</button>
         <span class="ew-effects-status small muted">${timeline?.status === 'approved' ? 'Approved ✓' : timeline?.moves?.length ? 'Draft' : ''}</span>
       </div>
@@ -581,7 +588,7 @@ async function effectsStep(el, ctx) {
         timeline = result;
         timelineTokens = result.styleTokens ?? timelineTokens;
         localMoves = JSON.parse(JSON.stringify(result.moves ?? []));
-        toast('Effects saved to draft. Apply karo render ke liye.');
+        toast('Effects saved to draft. Apply to include them in the render.');
       } catch (err) {
         errorMsg = err.message;
       } finally {
@@ -600,9 +607,9 @@ async function effectsStep(el, ctx) {
         const result = await api('POST', ep('suggest'), { versionId: ctx.d.version?.id });
         if (result.suggestions?.length) {
           localMoves = result.suggestions;
-          toast('Suggestions aa gayi. Check karo aur "Bachao" dabao.');
+          toast('Suggestions ready. Review them and click "Save".');
         } else {
-          toast('Koi suggestion nahi mila is script ke liye.');
+          toast('No suggestions found for this script.');
         }
         // M7: wordWarning is set when times are synthetic (no render yet).
         // Show it so the user knows the positions are estimates.
@@ -613,7 +620,7 @@ async function effectsStep(el, ctx) {
       } catch (err) {
         // 501 = director not installed yet; show a friendly note, not an error.
         if (err.status === 501) {
-          errorMsg = 'Director module abhi install nahi hua (Slice 7 baad mein aayega).';
+          errorMsg = 'Director module is not installed yet (Slice 7 coming later).';
         } else {
           errorMsg = err.message;
         }
@@ -632,7 +639,7 @@ async function effectsStep(el, ctx) {
       try {
         const result = await api('POST', ep('approve'), { versionId: ctx.d.version?.id });
         timeline = result;
-        toast('Effects approved. Apply ke baad render mein aayenge.');
+        toast('Effects approved. They will appear in the render after applying.');
       } catch (err) {
         errorMsg = err.message;
       } finally {
@@ -646,7 +653,7 @@ async function effectsStep(el, ctx) {
     await loadTimeline();
     await paint();
   } catch (err) {
-    if (isAlive()) mount(el, html`<div class="alert danger">Effects load nahi hue: ${err.message}</div>`);
+    if (isAlive()) mount(el, html`<div class="alert danger">Effects could not load: ${err.message}</div>`);
   }
 
   return () => {

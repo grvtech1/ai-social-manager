@@ -74,7 +74,7 @@ export function getRun(db, runId) {
 /** What the page shows: blind (labels, checks, a preview) until the verdict; then each result's AI and model. */
 export function runView(db, runId) {
   const run = getRun(db, runId);
-  if (!run) throw notFound('AI muqabla');
+  if (!run) throw notFound('AI compare');
   const decided = run.status === 'decided';
   return {
     id: run.id, task: run.task, contentId: run.content_id, status: run.status, privacyClass: run.privacy_class, verdict: run.verdict,
@@ -90,13 +90,13 @@ export function runView(db, runId) {
 
 /** Throws unless `label` (null = "koi achha nahi") may be his verdict on this run now. */
 export function assertPickable(run, label) {
-  if (!run) throw notFound('AI muqabla');
-  if (run.status === 'decided') throw conflict('Is muqable ka faisla ho chuka hai', 'Naya muqabla chalao.');
-  if (run.status !== 'ready') throw conflict(run.status === 'failed' ? `Yeh muqabla fail hua: ${run.error ?? ''}` : 'Muqabla abhi chal raha hai: results aane do');
+  if (!run) throw notFound('AI compare');
+  if (run.status === 'decided') throw conflict('This compare has already been decided', 'Start a new compare.');
+  if (run.status !== 'ready') throw conflict(run.status === 'failed' ? `Comparison failed: ${run.error ?? ''}` : 'Compare still running: waiting for results');
   if (label === null) return null;
   const entry = run.entries.find((e) => e.label === label);
-  if (!entry) throw invalid(`Is muqable mein "${String(label).slice(0, 4)}" naam ka result nahi hai`);
-  if (entry.outcome !== 'ok') throw invalid(`${label} mein kuch nahi bana: koi aur chuno, ya "koi achha nahi"`);
+  if (!entry) throw invalid(`No result named "${String(label).slice(0, 4)}" in this compare`);
+  if (entry.outcome !== 'ok') throw invalid(`${label} produced no output: pick another, or "None of these"`);
   return entry;
 }
 
@@ -145,10 +145,10 @@ function providerRow(provider, entries, daily) {
 
 function recommendation(task, runs, providers) {
   const name = TASK_NAMES[task] ?? task;
-  if (runs < MIN_FOR_ADVICE) return `${name}: abhi data kam hai (${runs}/${MIN_FOR_ADVICE} muqable).`;
+  if (runs < MIN_FOR_ADVICE) return `${name}: not enough data yet (${runs}/${MIN_FOR_ADVICE} compares).`;
   const best = [...providers].sort((a, b) => b.wins - a.wins || (a.failRate ?? 1) - (b.failRate ?? 1) || (a.avgFindings ?? 99) - (b.avgFindings ?? 99))[0];
-  if (!best || best.wins === 0) return `${name}: abhi tak koi AI nahi jeeta (har baar "koi achha nahi" ya fail).`;
-  return `${name} ke liye abhi ${best.label} ${best.wins}/${best.compares} jeeta.`;
+  if (!best || best.wins === 0) return `${name}: no AI has won yet (all "None of these" or failed).`;
+  return `${name}: ${best.label} leads ${best.wins}/${best.compares} compares.`;
 }
 
 /**

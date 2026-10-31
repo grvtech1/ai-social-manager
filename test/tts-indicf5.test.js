@@ -122,7 +122,7 @@ test('synthesiseIndicF5: fingerprinted asset with different narration text → c
     }),
     (err) => {
       assert.equal(err.name, 'MissingRequirementError');
-      assert.match(err.message, /Script badal|dobara|awaaz/i);
+      assert.match(err.message, /Script has changed.*regenerate voice/i);
       return true;
     },
   );
@@ -435,7 +435,7 @@ test('synthesiseIndicF5: changed narration → MissingRequirementError with Hind
     (err) => {
       assert.equal(err.name, 'MissingRequirementError', `Expected MissingRequirementError, got: ${err.name}: ${err.message}`);
       // Must be a clear, Hindi-friendly message (not the generic "No IndicF5 narration" message)
-      assert.match(err.message, /Script badal|dobara|awaaz/i, `Expected Hindi hint in: ${err.message}`);
+      assert.match(err.message, /Script has changed.*regenerate voice/i, `Expected the regenerate hint in: ${err.message}`);
       return true;
     },
   );

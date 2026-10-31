@@ -208,7 +208,7 @@ export function saveDmOffer(db, settings, contentId, { link, message = null }, {
   // filled in as plain text (a $ in it is not a replacement pattern).
   const title = String(item.title ?? '').replace(/\s+/g, ' ').trim();
   const custom = message != null && String(message).trim() !== '' ? String(message) : null;
-  const builtMessage = (custom ?? kdm.defaultMessage ?? 'Ye raha "{title}" wala link\n{link}')
+  const builtMessage = (custom ?? kdm.defaultMessage ?? 'Ye raha "{title}" wala link\n{link}') // hinglish-ok: DM text sent to followers (content, not app UI)
     .replace(/\{title\}/g, () => title)
     .replace(/\{link\}/g, () => linkStr);
 
@@ -330,8 +330,8 @@ const DAY_MS = 86400_000;
 // A link inside a DM that lands in "Message requests" is not clickable until the viewer accepts it (22 Oct), so the
 // DM's one link goes as a button under the text (Instagram's button template: text up to 640 characters).
 const DM_LINK = /https?:\/\/[^\s<>"]+/g;
-export const LINK_BUTTON_TITLE = 'Link kholo 🔗';
-export const FOLLOW_BUTTON_TITLE = 'Follow karo 🙏';
+export const LINK_BUTTON_TITLE = 'Link kholo 🔗'; // hinglish-ok: button inside the follower DM (content, not app UI)
+export const FOLLOW_BUTTON_TITLE = 'Follow karo 🙏'; // hinglish-ok: button inside the follower DM (content, not app UI)
 const BUTTON_TEXT_MAX = 640;
 const IG_HANDLE = /^[A-Za-z0-9._]{1,30}$/;
 

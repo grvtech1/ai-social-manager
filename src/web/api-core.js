@@ -341,7 +341,7 @@ export function registerCore(router, ctx) {
           || Number(cluster.hnPoints ?? 0) >= 500;
       });
       for (const t of hiddenBig.slice(0, 3)) {
-        alerts.push({ level: 'warn', text: `Badi khabar Ideas mein nahi thi: "${t.title.slice(0, 60)}"`, action: 'research' });
+        alerts.push({ level: 'warn', text: `Big story not found in Ideas: "${t.title.slice(0, 60)}"`, action: 'research' });
       }
     } catch { /* best-effort — never crash the home endpoint */ }
     ok(res, {

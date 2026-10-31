@@ -7,7 +7,7 @@ import { resolvePrivacyClass } from '../ai/egress-guard.js';
 import { fetchPage } from './fetch.js';
 import { IDEA_DRAFTS_SCHEMA, IDEA_SCHEMA_NAME, ideaDraftInputs, ideaPrompts, saveVerifiedDraft, verifyDraft } from './idea-refill.js';
 
-const noEvidence = () => conflict('Abhi koi stored evidence nahi hai: pehle Research chalao (Ideas → Sources)', 'Idea drafts sirf research ke stored evidence se bante hain.');
+const noEvidence = () => conflict('No stored evidence yet: run Research first (Ideas → Sources)', 'Idea drafts are built from stored research evidence only.');
 
 function prompt(db, settings) {
   const inputs = ideaDraftInputs(db);

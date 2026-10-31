@@ -1,4 +1,5 @@
 // Shared UI helpers. Every interpolated value goes through esc() unless wrapped in raw().
+import { STATE_LABEL as _STATE_LABEL } from './strings.js';
 const CSRF = document.querySelector('meta[name="csrf-token"]')?.content ?? '';
 
 export class ApiError extends Error {
@@ -201,27 +202,8 @@ const STATE_TONE = {
   paused: 'warn', connected: 'good', disconnected: '', expired_token: 'bad', missed: 'warn', held_for_review: 'warn', needs_reconciliation: 'warn', uploaded_private: 'warn', uploaded_unlisted: 'info', processing_remote: 'warn', scheduled_remote: 'info', exported: 'info',
   trending: 'good', editorial_recommendation: '', audience_requested: 'info', active: 'good', changed: 'warn', retracted: 'bad', disputed: 'warn',
 };
-// Hinglish labels for video/post states (the rest show the raw name without underscores).
-const STATE_LABEL = {
-  idea: 'Idea',
-  researched: 'Research taiyaar',
-  scripted: 'Script taiyaar',
-  rendered: 'Edit ho gaya',
-  review_required: 'Review karo',
-  ready_for_review: 'Review ke liye taiyaar',
-  approved: 'Post karo',
-  scheduled: 'Scheduled',
-  uploading: 'Upload ho raha hai',
-  published: 'Published',
-  rejected: 'Reject ho gaya',
-  failed: 'Fail ho gaya',
-  cancelled: 'Cancel ho gaya',
-  queued: 'Queue mein hai',
-  running: 'Chal raha hai',
-  succeeded: 'Ho gaya',
-  paused: 'Ruka hua hai',
-  expired: 'Expired',
-};
+// Plain-English labels for video/post states — canonical source in public/js/strings.js.
+const STATE_LABEL = _STATE_LABEL;
 export const badge = (s, label = null) => html`<span class="badge ${STATE_TONE[s] ?? ''}">${label ?? STATE_LABEL[s] ?? String(s ?? '—').replace(/_/g, ' ')}</span>`;
 
 export function field({ label, name, value = '', type = 'text', help = '', options = null, attrs = '' }) {

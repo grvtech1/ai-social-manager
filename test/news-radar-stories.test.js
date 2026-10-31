@@ -114,7 +114,7 @@ test('the big-story lane: a personal-AI-agent launch covered by 3+ trusted outle
     const duet = lane.find((t) => t.demand.story.key === 'claude duet');
     assert.equal(duet.demand.bigStory.outlets, 3);
     assert.match(whyUp(duet, NOW.getTime()), /Claude Duet/);
-    assert.match(whyUp(duet, NOW.getTime()), /badi khabar/i);
+    assert.match(whyUp(duet, NOW.getTime()), /Big story/i);
 
     // Past its expiry, unseen: kept. Once he has seen it: expired as usual.
     const later = new Date('2026-11-05T00:00:00Z');

@@ -265,7 +265,7 @@ export function applyEditorCommand(project, input, context = {}) {
       // source:'not-rendered' when neither editSettings.captions.cues nor a render SRT is available.
       // The UI shows cue rows only after a render, so this state means the creator has not yet
       // rendered — they must render first to get real cue positions to edit.
-      if (context.captionSource === 'not-rendered') throw invalid('Pehle ek render banao, phir caption edit karo');
+      if (context.captionSource === 'not-rendered') throw invalid('Render the video first, then edit captions');
       // Early-rejection: neighbour overlap and out-of-video checks when cues are available.
       // context.cues comes from commandContext → editorCaptions; context.duration from latestRender.
       if (context?.cues?.length) {
@@ -275,15 +275,15 @@ export function applyEditorCommand(project, input, context = {}) {
         const prev = context.cues[i - 1];
         if (prev && startS < prev.end - 0.001) {
           const gap = (prev.end - startS).toFixed(1);
-          throw invalid(`Ye caption pichhle caption se takra raha hai (${gap} s overlap). Pehle wala caption ${prev.end.toFixed(2)} s par khatam hota hai — iski shuru ${prev.end.toFixed(2)} s ke baad rakho.`);
+          throw invalid(`This caption overlaps the previous one (${gap} s). Previous caption ends at ${prev.end.toFixed(2)} s — place this one after ${prev.end.toFixed(2)} s.`);
         }
         const nextCue = context.cues[i + 1];
         if (nextCue && endS > nextCue.start + 0.001) {
           const gap = (endS - nextCue.start).toFixed(1);
-          throw invalid(`Ye caption agle caption se takra raha hai (${gap} s overlap). Agla caption ${nextCue.start.toFixed(2)} s par shuru hota hai — iski khatam ${nextCue.start.toFixed(2)} s se pehle rakho.`);
+          throw invalid(`This caption overlaps the next one (${gap} s). Next caption starts at ${nextCue.start.toFixed(2)} s — place this one before ${nextCue.start.toFixed(2)} s.`);
         }
         if (context.duration != null && endS > context.duration + 0.001) {
-          throw invalid(`Ye caption video ki length se aage ja raha hai — video ${context.duration.toFixed(2)} s tak chalti hai, override ${endS.toFixed(2)} s par khatam hoti hai.`);
+          throw invalid(`This caption extends beyond the video — video is ${context.duration.toFixed(2)} s long, but the override ends at ${endS.toFixed(2)} s.`);
         }
       }
       pkg.editSettings ??= {};
@@ -370,7 +370,7 @@ export function applyEditorCommand(project, input, context = {}) {
         );
         if (droppedLines.length > 0 && !command.confirmDropLine) {
           const names = droppedLines.map(l => `"${l.text.slice(0, 40)}"`).join(', ');
-          throw invalid(`Yeh trim ek poori story line hata degi: ${names}. Aage badhna ho to confirmDropLine: true bhejo.`);
+          throw invalid(`This trim removes a complete story line: ${names}. Pass confirmDropLine: true to confirm.`);
         }
       }
       p.takeExcludes = [...(p.takeExcludes ?? []).filter(x => x.takeId !== trimTakeId), { takeId: trimTakeId, ranges: merged }];

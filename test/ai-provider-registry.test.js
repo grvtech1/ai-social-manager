@@ -51,7 +51,7 @@ test('AgentRouter: a third-party relay on agentrouter.org, public work only, Hin
   assert.equal(p.privacy, 'public_only');
   assert.equal(p.relay, true);
   assert.match(p.label, /third-party relay/i);
-  assert.match(p.labelHi, /data unke server se hoke jaata hai/);
+  assert.match(p.labelHi, /data goes through their server/);
   assert.equal(p.jsonMode, false, 'structured output support is not confirmed: prompt + repair only');
 });
 

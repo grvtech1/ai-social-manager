@@ -9,7 +9,7 @@ import { speechText } from './tts.js';
 export const VOICE_ENGINES = Object.freeze({
   elevenlabs: Object.freeze({
     id: 'elevenlabs',
-    label: 'ElevenLabs: aapki clone awaaz',
+    label: 'ElevenLabs: your cloned voice',
     ownVoice: true,
     costModel: 'per_character',
     creditsPerChar: 1,
@@ -17,10 +17,17 @@ export const VOICE_ENGINES = Object.freeze({
   }),
   indicf5: Object.freeze({
     id: 'indicf5',
-    label: 'IndicF5: aapki clone awaaz (free)',
+    label: 'IndicF5: your cloned voice (free)',
     ownVoice: true,
     costModel: 'free',
     timeEstimateMinutes: 25,
+  }),
+  voxcpm2: Object.freeze({
+    id: 'voxcpm2',
+    label: 'VoxCPM2: your cloned voice (free, runs on Kaggle)',
+    ownVoice: true,
+    costModel: 'free',
+    timeEstimateMinutes: 30,
   }),
   kokoro: Object.freeze({
     id: 'kokoro',
@@ -69,7 +76,7 @@ export function engineStatus(engineId, { settings, secrets, pkg = null } = {}) {
     if (!voice.elevenlabsVoiceId) {
       missing.push('ElevenLabs voice ID not set (Setup → Voice)');
     }
-  } else if (engineId === 'indicf5') {
+  } else if (engineId === 'indicf5' || engineId === 'voxcpm2') {
     if (!secrets.has('kaggle_api_token')) {
       missing.push('Kaggle API token not saved (Setup → Secrets)');
     }

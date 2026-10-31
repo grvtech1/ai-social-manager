@@ -269,7 +269,7 @@ export async function synthesiseScenes({ scenes, dir, settings, db, secrets, job
   // code path that somehow slips past assertNarrationTextUnchanged in editor-range-preview.js.
   if (isRange && CLOUD_TTS_PROVIDERS.has(voice.provider)) { // [slice1-range]
     throw conflict(
-      'Naya voice banane ke liye poora render chahiye — range preview mein paid/Kaggle TTS nahi chalta.',
+      'A full render is needed to generate new voice — range preview does not run paid/Kaggle TTS.',
       'Apply your draft first and run a full render, then use range preview.',
     ); // [slice1-range]
   }

@@ -1108,4 +1108,12 @@ DELETE FROM move_timelines WHERE id NOT IN (
 CREATE UNIQUE INDEX idx_move_timelines_unique ON move_timelines(content_id, version_id);
 `,
   },
+  {
+    // Recheck the number at merge if another branch added a migration meanwhile.
+    version: 30,
+    name: 'voice engine column: track which Kaggle engine produced each run',
+    sql: `
+ALTER TABLE voice_runs ADD COLUMN engine TEXT NOT NULL DEFAULT 'indicf5';
+`,
+  },
 ];

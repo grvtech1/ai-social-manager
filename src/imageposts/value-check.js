@@ -18,7 +18,7 @@ const CAN = Object.freeze({
   top3: { example: false, prompt: false },
 });
 export const MAX_SLIDE_WORDS = 45;
-const YOU = /\b(aap|aapke|aapko|aapka|aapki|aapne|you|your)\b/i;
+const YOU = /\b(aap|aapke|aapko|aapka|aapki|aapne|you|your)\b/i; // hinglish-ok: Hinglish second-person pronoun detection
 
 const wordsIn = (slide) => slideText(slide).join(' ').split(/\s+/).filter(Boolean).length;
 const textOf = (slide) => slideText(slide).join(' ');
@@ -38,33 +38,33 @@ export function valueCheck(spec) {
   const add = (id, ok, label, fix, critical = false) => items.push({ id, ok: Boolean(ok), label, fix: ok ? null : fix, critical });
 
   const hook = scoreHook(cover.hook ?? '', { kind, template });
-  add('hook', hook.score >= HOOK_PASS, 'Hook scroll rokta hai (number, "aap", sawaal ya asli fayda)',
-    hook.notes.length ? `Hook: ${hook.notes.join('; ')}. Editor mein dusra hook chuno ya number/"aap"/sawaal daalo.` : 'Hook mein number, "aap" ya ek sawaal daalo, ya editor mein dusra hook chuno.');
-  add('promise', Boolean(cover.sub || cover.options || cover.context), 'Cover batata hai post se kya milega', 'Cover ki chhoti line (sub) mein likho reader ko kya milega.');
+  add('hook', hook.score >= HOOK_PASS, 'Hook stops the scroll (number, "you", question or real benefit)',
+    hook.notes.length ? `Hook: ${hook.notes.join('; ')}. Pick another hook in the editor or add a number / "you" / a question.` : 'Add a number, "you" or a question to the hook, or pick another in the editor.');
+  add('promise', Boolean(cover.sub || cover.options || cover.context), 'Cover says what the post gives the reader', 'Write what the reader gets in the short cover line (sub).');
   if (kind === 'news') {
-    add('forYou', body.some((s) => s.type === 'lesson' || YOU.test(textOf(s))), 'News ka "aapke liye" matlab aur kya karein',
-      'Ek slide jodo: is news ka aam aadmi ke liye kya matlab hai, aur kya karein ya kis cheez se bachein.', true);
-    add('number', body.some((s) => s.type === 'stat' || ((s.sourceIds ?? []).length && /\d/.test(textOf(s)))), 'Ek pakka number, date ya price (source ke saath)',
-      'Sources se ek number, date ya price slide par dikhao, uske sourceIds ke saath.');
-    add('sources', (spec?.sources ?? []).length >= 2, 'Do ya zyada sources', 'Ho sake to ek aur bharosemand source jodo.');
+    add('forYou', body.some((s) => s.type === 'lesson' || YOU.test(textOf(s))), 'News: "what it means for you" and what to do',
+      'Add a slide: what this news means for the average person, and what to do or avoid.', true);
+    add('number', body.some((s) => s.type === 'stat' || ((s.sourceIds ?? []).length && /\d/.test(textOf(s)))), 'A solid number, date or price (with a source)',
+      'Show a number, date or price from your sources on a slide, with its sourceIds.');
+    add('sources', (spec?.sources ?? []).length >= 2, 'Two or more sources', 'Add one more reliable source if you can.');
   } else {
     if (can.example) {
-      add('example', body.some((s) => EXAMPLE_TYPES.has(s.type)), 'Asli example dikhaya (sirf bataya nahi)',
-        'Ek slide mein asli example dikhao: aaya hua message aur AI ka jawab, ya pehle vs AI ke saath (compare).', true);
+      add('example', body.some((s) => EXAMPLE_TYPES.has(s.type)), 'A real example shown (not just described)',
+        'Show a real example on a slide: an incoming message and the AI reply, or before vs with AI (compare).', true);
     }
     if (can.prompt) {
-      add('prompt', body.some((s) => s.type === 'prompt' && /\[[^\]]+\]/.test(s.prompt ?? '')), 'Copy-paste prompt, bharne wali jagah [brackets] mein',
-        'Ek prompt slide do jisme reader apni details [square brackets] wali jagah bhare.', true);
+      add('prompt', body.some((s) => s.type === 'prompt' && /\[[^\]]+\]/.test(s.prompt ?? '')), 'A copy-paste prompt with [bracket] placeholders',
+        'Add a prompt slide where the reader fills in their own details in [square brackets].', true);
     }
   }
   // A quiz's last slide gets "Comment mein likho: A ya B" from the app.
-  add('comments', template === 'quiz' || Boolean(cta && /\?|comment/i.test(`${cta.headline ?? ''} ${cta.sub ?? ''}`)), 'Aakhir mein comment ke liye sawaal',
-    'Aakhri slide par ek sawaal pucho jiska jawab log comment mein dein.');
+  add('comments', template === 'quiz' || Boolean(cta && /\?|comment/i.test(`${cta.headline ?? ''} ${cta.sub ?? ''}`)), 'A question at the end to invite comments',
+    'Ask a question on the last slide that people can answer in the comments.');
   const longest = Math.max(0, ...body.map(wordsIn));
-  add('readable', longest <= MAX_SLIDE_WORDS, `Har slide jaldi padhi jaaye (${MAX_SLIDE_WORDS} shabd tak)`,
-    `Sabse lambi slide mein ${longest} shabd hain: chhota karo ya do slides mein baanto.`);
+  add('readable', longest <= MAX_SLIDE_WORDS, `Every slide can be read quickly (up to ${MAX_SLIDE_WORDS} words)`,
+    `Longest slide has ${longest} words: shorten it or split across two slides.`);
   if (template !== 'classic') {
-    add('teasers', body.every((s) => s.type === 'shot' || s.teaser), 'Har slide agli slide ki taraf kheenchti hai (teaser)', 'Har beech wali slide par 2-4 shabd ka teaser do ("Sahi tareeka →").');
+    add('teasers', body.every((s) => s.type === 'shot' || s.teaser), 'Each slide pulls toward the next (teaser)', 'Add a 2–4 word teaser on each middle slide ("Right way →").');
   }
   return { passed: items.filter((i) => i.ok).length, total: items.length, items, critical: items.filter((i) => !i.ok && i.critical) };
 }

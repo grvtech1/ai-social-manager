@@ -34,9 +34,9 @@ export function unseenBigStories(db) {
 export function bigStoryText({ title, bigStory }) {
   const outlets = Number(bigStory?.outlets) || 0;
   return [
-    `🔔 <b>Badi khabar</b>: <b>${e(clip(String(title ?? ''), TITLE_MAX))}</b>`,
-    `Kyun badi: ${outlets} trusted outlets ne ${BIG_STORY_HOURS} ghante ke andar is par likha, aur yeh ${e(bigStory?.lane ?? '')} ka launch hai (Badi khabar lane).`,
-    `<a href="http://localhost:${PORT}/#/research">Ideas mein dekho</a>`,
+    `🔔 <b>Big story</b>: <b>${e(clip(String(title ?? ''), TITLE_MAX))}</b>`,
+    `Why it matters: ${outlets} trusted outlets covered it within ${BIG_STORY_HOURS} h — ${e(bigStory?.lane ?? '')} launch (big story lane).`,
+    `<a href="http://localhost:${PORT}/#/research">Open in Ideas</a>`,
   ].join('\n');
 }
 
@@ -54,7 +54,7 @@ export async function sendBigStoryAlerts(db, sendFn, { log } = {}) {
       sent += 1;
     } catch (err) {
       try { db.run("UPDATE health_alerts SET status = 'failed' WHERE id = ?", id); } catch { /* best effort: the claimed row already stops a resend */ }
-      log?.warn?.('badi khabar Telegram alert failed (not retried; the story is in Ideas)', { story: story.key, error: String(err?.message ?? err).slice(0, 200) });
+      log?.warn?.('badi khabar Telegram alert failed (not retried; the story is in Ideas)', { story: story.key, error: String(err?.message ?? err).slice(0, 200) }); // hinglish-ok: internal log label, not shown to user
     }
   }
   return { sent };

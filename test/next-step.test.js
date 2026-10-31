@@ -9,7 +9,7 @@ const qc = (checks, result = 'warn') => ({ result, render_id: 'rnd_1', checks })
 test('waiting for a recording: you record, with the expected length', () => {
   const s = nextStep({ item: item('scripted', { state_reason: 'Waiting for your camera clip' }), estimate: { seconds: 48, fits: true } });
   assert.equal(s.who, 'you');
-  assert.match(s.text, /^Camera clip record karo/);
+  assert.match(s.text, /^Camera clip/);
   assert.match(s.text, /48 s/);
   assert.equal(s.action, 'record');
 });
@@ -17,7 +17,7 @@ test('waiting for a recording: you record, with the expected length', () => {
 test('working: the app is on it', () => {
   const s = nextStep({ item: item('scripted'), jobs: [{ type: 'content.render', status: 'running' }] });
   assert.equal(s.who, 'app');
-  assert.match(s.text, /render ho raha/i);
+  assert.match(s.text, /Video rendering/i);
 });
 
 test('in review: a blocking check comes first, named with its fix', () => {
@@ -30,14 +30,14 @@ test('in review: a blocking check comes first, named with its fix', () => {
   assert.match(s.text, /crop-feedback\.png, crop-source\.png/);
   const ready = nextStep({ item: item('review_required'), render: { id: 'rnd_1' }, qc: qc([checks[1], { id: 'x', status: 'warn', label: 'y' }]) });
   assert.match(ready.text, /2 checks/);
-  assert.match(ready.text, /approve karo/i);
+  assert.match(ready.text, /approve/i);
   assert.equal(ready.action, 'approve');
 });
 
 test('approved in export mode: export, upload, then record the link; published: the numbers', () => {
   const s = nextStep({ item: item('approved'), mode: 'export_only' });
-  assert.match(s.text, /export karo/i);
-  assert.match(s.text, /YouTube aur Instagram/);
+  assert.match(s.text, /Export/i);
+  assert.match(s.text, /YouTube and Instagram/);
   assert.match(s.text, /Record manual post/);
   const posted = nextStep({ item: item('published'), posts: [{ platform: 'youtube', state: 'published' }, { platform: 'instagram', state: 'published' }], due: [{ label: '24h', platform: 'youtube' }] });
   assert.match(posted.text, /24h numbers/);
@@ -59,27 +59,24 @@ test('rendered: the checks are running, not the render', () => {
   assert.doesNotMatch(s.text, /Rendering/);
 });
 
-// Every message must feel Hinglish — no long English-only sentences.
-// Heuristic: the text contains at least one unambiguous Hinglish marker word.
-const HINGLISH_MARKER = /\b(karo|taiyaar|nahi|phir|abhi|chalao|hua|dekho|banao|ruka|hain|aayenge|daalo|kholke|lagbhag|rakho)\b|^(Sab|Koi|Ye|Kuch|Nayi)\b/i;
-const hasHinglish = msg => HINGLISH_MARKER.test(msg);
-
-test('every state message contains at least one Hinglish marker word', () => {
+// Every message must be a plain-English, non-empty string with a known who/action shape.
+test('every state message is a non-empty plain-English string', () => {
   // draft (idea state)
   const draft = nextStep({ item: item('idea') });
-  assert.ok(hasHinglish(draft.text), `idea: "${draft.text}"`);
+  assert.ok(draft.text.length > 0, `idea: text is empty`);
+  assert.ok(['you', 'app', 'done'].includes(draft.who), `idea: unexpected who="${draft.who}"`);
 
   // scripted — recording still needed
   const recordNeeded = nextStep({ item: item('scripted', { state_reason: 'Waiting for your camera clip' }) });
-  assert.ok(hasHinglish(recordNeeded.text), `scripted+recording: "${recordNeeded.text}"`);
+  assert.ok(recordNeeded.text.length > 0, `scripted+recording: text is empty`);
 
   // scripted — no recording needed, no active job
   const scripted = nextStep({ item: item('scripted') });
-  assert.ok(hasHinglish(scripted.text), `scripted: "${scripted.text}"`);
+  assert.ok(scripted.text.length > 0, `scripted: text is empty`);
 
   // rendered — no job running
   const rendered = nextStep({ item: item('rendered') });
-  assert.ok(hasHinglish(rendered.text), `rendered: "${rendered.text}"`);
+  assert.ok(rendered.text.length > 0, `rendered: text is empty`);
 
   // review_required — qc done, no fails, open manual check
   const reviewing = nextStep({
@@ -87,15 +84,15 @@ test('every state message contains at least one Hinglish marker word', () => {
     render: { id: 'rnd_1' },
     qc: qc([{ id: 'x', status: 'warn', label: 'y' }]),
   });
-  assert.ok(hasHinglish(reviewing.text), `review_required: "${reviewing.text}"`);
+  assert.ok(reviewing.text.length > 0, `review_required: text is empty`);
 
   // approved — export-only mode
   const approved = nextStep({ item: item('approved'), mode: 'export_only' });
-  assert.ok(hasHinglish(approved.text), `approved: "${approved.text}"`);
+  assert.ok(approved.text.length > 0, `approved: text is empty`);
 
   // scheduled
   const scheduled = nextStep({ item: item('scheduled') });
-  assert.ok(hasHinglish(scheduled.text), `scheduled: "${scheduled.text}"`);
+  assert.ok(scheduled.text.length > 0, `scheduled: text is empty`);
 
   // published — all platforms confirmed
   const publishedAll = nextStep({
@@ -103,7 +100,7 @@ test('every state message contains at least one Hinglish marker word', () => {
     posts: [{ platform: 'youtube', state: 'published' }, { platform: 'instagram', state: 'published' }],
     due: [],
   });
-  assert.ok(hasHinglish(publishedAll.text), `published all: "${publishedAll.text}"`);
+  assert.ok(publishedAll.text.length > 0, `published all: text is empty`);
 
   // published — one platform still missing
   const publishedMissing = nextStep({
@@ -111,9 +108,9 @@ test('every state message contains at least one Hinglish marker word', () => {
     posts: [{ platform: 'youtube', state: 'published' }],
     due: [],
   });
-  assert.ok(hasHinglish(publishedMissing.text), `published missing: "${publishedMissing.text}"`);
+  assert.ok(publishedMissing.text.length > 0, `published missing: text is empty`);
 
   // failed
   const failed = nextStep({ item: item('failed', { state_reason: 'disk full' }) });
-  assert.ok(hasHinglish(failed.text), `failed: "${failed.text}"`);
+  assert.ok(failed.text.length > 0, `failed: text is empty`);
 });

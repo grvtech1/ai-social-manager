@@ -201,7 +201,7 @@ export function sourcesLine(post) {
 
 /** The small line above the call to action: the sources, and "AI ki madad se banaya" unless he turned AI lines off. */
 export function footNote(post, settings) {
-  const ai = settings?.imagePosts?.aiNote === false ? null : 'AI ki madad se banaya';
+  const ai = settings?.imagePosts?.aiNote === false ? null : 'AI ki madad se banaya'; // hinglish-ok: the on-slide disclosure text (post content)
   return [sourcesLine(post), ai].filter(Boolean).join(' · ') || null;
 }
 

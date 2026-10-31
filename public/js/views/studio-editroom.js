@@ -130,8 +130,8 @@ export async function mountEditRoom(el, detail, refresh, stillShown = () => true
             const excl = pkg.takePlan?.takeExcludes?.find(x => x.takeId === trimTake.id)?.ranges ?? [];
             // Snap boundaries: scene window edges + existing exclude range edges (all in ms for nearestBoundary).
             const snapMs = [point.start * 1000, point.end * 1000, ...excl.flatMap(r => [r.from * 1000, r.to * 1000])];
-            return html`<details><summary>Kaato — word se trim karo</summary>
-              <p class="help">Is scene ke take ke words. Kisi word ko click karo trim karne ke liye. Undo se wapas laao.</p>
+            return html`<details><summary>Trim — cut at a word</summary>
+              <p class="help">Words from this scene's take. Click a word to trim at that point. Use Undo to bring it back.</p>
               ${sceneWords.length
                 ? sceneWords.map(w => {
                     const excluded = excl.some(r => w.start >= r.from - eps && w.end <= r.to + eps);
@@ -139,12 +139,12 @@ export async function mountEditRoom(el, detail, refresh, stillShown = () => true
                     return html`<div class="word-trim-item${excluded ? ' excluded' : ''}">
                       <span>${w.text}</span><span class="small muted"> ${w.start.toFixed(2)}–${w.end.toFixed(2)}s${snap ? ' ·' : ''}</span>
                       <div class="row">
-                        <button class="btn sm" data-trim-word-start="${w.index}" type="button" ${busy ? 'disabled' : ''}>Yahan se kaato (shuru)</button>
-                        <button class="btn sm" data-trim-word-end="${w.index}" type="button" ${busy ? 'disabled' : ''}>Yahan tak kaato (ant)</button>
+                        <button class="btn sm" data-trim-word-start="${w.index}" type="button" ${busy ? 'disabled' : ''}>Trim from here (start)</button>
+                        <button class="btn sm" data-trim-word-end="${w.index}" type="button" ${busy ? 'disabled' : ''}>Trim to here (end)</button>
                       </div>
                     </div>`;
                   })
-                : html`<p class="help">Is scene mein transcript words nahi mile.</p>`}
+                : html`<p class="help">No transcript words found for this scene.</p>`}
             </details>`;
           })()}
           ` : ''}

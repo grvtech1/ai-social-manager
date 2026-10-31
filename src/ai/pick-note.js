@@ -7,18 +7,18 @@ import { providerAllows } from './egress-guard.js';
 const SKIPPED_KINDS = new Set(['no_key', 'private', 'billed', 'off', 'paid']);
 
 const SAY = Object.freeze({
-  no_key: { reason: 'key nahi', say: (n) => `${n} ki key nahi hai` },
-  private: { reason: 'private', say: (n) => `${n} ko yeh private kaam nahi jaata` },
-  billed: { reason: 'billed key', say: (n) => `${n} ki key billed hai (free tier off)` },
-  off: { reason: 'off', say: (n) => `${n} is kaam ke liye band hai` },
-  paid: { reason: 'paid model', say: (n) => `${n} ka model paid hai, isliye nahi bheja` },
-  circuit: { reason: 'abhi band', say: (n) => `${n} abhi band hai (pichle minutes mein kai baar fail hua, 15 min baad phir try hoga)` },
-  quota: { reason: 'quota', say: (n) => `${n} ka aaj ka free quota khatam` },
-  timeout: { reason: 'timeout', say: (n) => `${n} ne time par jawab nahi diya` },
-  rate: { reason: 'limit (429)', say: (n) => `${n} limit par tha (429)` },
-  bad_json: { reason: 'bad json', say: (n) => `${n} ka jawab sahi JSON nahi tha` },
-  key_rejected: { reason: 'key rejected', say: (n) => `${n} ne key reject ki` },
-  unreachable: { reason: 'unreachable', say: (n) => `${n} tak pahunch nahi paaye` },
+  no_key: { reason: 'no key', say: (n) => `${n} has no key` },
+  private: { reason: 'private', say: (n) => `${n} cannot handle this private task` },
+  billed: { reason: 'billed key', say: (n) => `${n} key is billed (free tier off)` },
+  off: { reason: 'off', say: (n) => `${n} is off for this task` },
+  paid: { reason: 'paid model', say: (n) => `${n} has a paid model, so it was not sent` },
+  circuit: { reason: 'unavailable', say: (n) => `${n} is temporarily unavailable (failed recently, retry in 15 min)` },
+  quota: { reason: 'quota', say: (n) => `${n} free daily quota is used up` },
+  timeout: { reason: 'timeout', say: (n) => `${n} did not respond in time` },
+  rate: { reason: 'rate limit (429)', say: (n) => `${n} was rate limited (429)` },
+  bad_json: { reason: 'bad json', say: (n) => `${n} response was not valid JSON` },
+  key_rejected: { reason: 'key rejected', say: (n) => `${n} rejected the key` },
+  unreachable: { reason: 'unreachable', say: (n) => `${n} was unreachable` },
 });
 
 /** The kind of a leg's last error. */
@@ -44,8 +44,8 @@ export function unavailableKind(pick, { secrets, settings, privacyClass }) {
 }
 
 function phrase({ kind, status, code }) {
-  if (kind === 'busy') return { reason: `busy (${status})`, say: (n) => `${n} busy tha (${status})` };
-  return SAY[kind] ?? { reason: code ?? kind, say: (n) => `${n} fail hua (${code ?? kind})` };
+  if (kind === 'busy') return { reason: `busy (${status})`, say: (n) => `${n} was busy (${status})` };
+  return SAY[kind] ?? { reason: code ?? kind, say: (n) => `${n} failed (${code ?? kind})` };
 }
 
 /**
@@ -63,5 +63,5 @@ export function legOutcome({ pick, pickLeg, pickTry, answer, unavailable = 'off'
 /** His note when another AI answered for the pick; null when the pick answered itself or nobody did. */
 export function pickNote({ pick, answer, outcome }) {
   if (!answer || !outcome.say || answer.id === pick.id) return null;
-  return `${outcome.say(pick.name)}, is baar ${answer.name} se bana.`;
+  return `${outcome.say(pick.name)}, this time from ${answer.name}.`;
 }

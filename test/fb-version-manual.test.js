@@ -204,10 +204,10 @@ test('enqueueFbVersion: enqueues with manual:true and fb:<renderId>:manual key',
 
 // ── publisher: review gate ────────────────────────────────────────────────────
 
-test('publisherFbReviewHint is exported and contains Hinglish review instruction', () => {
+test('publisherFbReviewHint is exported and contains the review instruction', () => {
   assert.ok(typeof publisherFbReviewHint === 'string', 'publisherFbReviewHint must be exported as a string');
   assert.match(publisherFbReviewHint, /Facebook cut/i);
-  assert.match(publisherFbReviewHint, /Facebook cut theek hai/);
+  assert.match(publisherFbReviewHint, /Facebook cut looks good/i);
 });
 
 test('publisher: refuses FB post when fbVersion.needsReview && !fbVersion.reviewedAt', async () => {
@@ -220,7 +220,7 @@ test('publisher: refuses FB post when fbVersion.needsReview && !fbVersion.review
     () => publishFacebookGuard({ fb, fileExists: true }),
     (err) => {
       assert.equal(err.status, 412, 'must throw MissingRequirementError (412)');
-      assert.match(err.hint, /Facebook cut theek hai/);
+      assert.match(err.hint, /Facebook cut looks good/i);
       return true;
     },
   );

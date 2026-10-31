@@ -21,7 +21,7 @@ import { normaliseWord as sharedNormalise } from '../normalise.js';
 
 // ── Hinglish ordinals → step number ───────────────────────────────────────────
 const ORDINAL_WORD = {
-  pehla: 1, pehle: 1, pehli: 1, first: 1,
+  pehla: 1, pehle: 1, pehli: 1, first: 1, // hinglish-ok: Hinglish ordinal words for transcript step detection
   doosra: 2, doosri: 2, dusra: 2, dusri: 2, second: 2,
   teesra: 3, teesri: 3, third: 3,
   chautha: 4, chauthaa: 4, fourth: 4,
@@ -43,7 +43,7 @@ const ORDINAL_WORD = {
 };
 
 // ── chain connectors ───────────────────────────────────────────────────────────
-const CHAIN_WORDS = new Set(['phir', 'then', 'baad', 'and']);
+const CHAIN_WORDS = new Set(['phir', 'then', 'baad', 'and']); // hinglish-ok: chain-connector detection tokens for transcript analysis
 
 // ── constants ─────────────────────────────────────────────────────────────────
 const MIN_SPACING = 0.35;
@@ -173,6 +173,51 @@ function findChapter(words, startI) {
   return null;
 }
 
+// ── comment-cta detection ─────────────────────────────────────────────────────
+
+/**
+ * Detect "comment karo KEYWORD" or "comment mein KEYWORD likho" patterns.
+ * Returns { keyword, wordIdx, phrase, spanWords } or null.
+ * keyword is taken from the original (unclean) word text to preserve case.
+ */
+function findCommentCta(words, startI) {
+  const w = words[startI];
+  if (!w) return null;
+  if (clean(w.text) !== 'comment') return null;
+
+  const w1 = words[startI + 1];
+  if (!w1) return null;
+  const t1 = clean(w1.text);
+
+  // Pattern A: "comment karo KEYWORD"
+  if (t1 === 'karo') { // hinglish-ok: the director parses his Hinglish narration
+    const w2 = words[startI + 2];
+    if (!w2) return null;
+    return {
+      keyword: w2.text,   // preserve original case
+      wordIdx: w.idx,
+      phrase:  'comment',
+      spanWords: 3,
+    };
+  }
+
+  // Pattern B: "comment mein KEYWORD likho"
+  if (t1 === 'mein') {
+    const w2 = words[startI + 2];
+    const w3 = words[startI + 3];
+    if (!w2 || !w3) return null;
+    if (clean(w3.text) !== 'likho') return null; // hinglish-ok: the director parses his Hinglish narration
+    return {
+      keyword: w2.text,   // preserve original case
+      wordIdx: w.idx,
+      phrase:  'comment',
+      spanWords: 4,
+    };
+  }
+
+  return null;
+}
+
 // ── main proposal builder ─────────────────────────────────────────────────────
 
 /**
@@ -222,6 +267,23 @@ export function proposeInstances(scenes, transcript) {
   for (const group of ordinalGroups) {
     if (group.items.length >= 3) {
       for (const idx of group.ordinalIdxs) checklistOrdinalIdxs.add(idx);
+    }
+  }
+
+  // ── pass 1b: comment-cta detection ──────────────────────────────────────────
+  for (const scene of scenes) {
+    const sw = scene.words ?? [];
+    for (let i = 0; i < sw.length; i += 1) {
+      const ctaHit = findCommentCta(sw, i);
+      if (ctaHit) {
+        proposals.push({
+          move: 'comment-cta',
+          anchor: { wordIdx: ctaHit.wordIdx, phrase: ctaHit.phrase },
+          params: { keyword: ctaHit.keyword },
+          duration: DEFAULT_DURATION,
+        });
+        i += ctaHit.spanWords - 1;
+      }
     }
   }
 
@@ -320,6 +382,51 @@ export function proposeInstances(scenes, transcript) {
         anchor: { wordIdx: chain.anchorIdx, phrase: chain.phrase },
         params: { steps: chain.steps },
         duration: Math.max(2.5, chain.steps.length * 0.7),
+      });
+    }
+  }
+
+  // ── pass 4b: info-card (tool/feature + "ek" + description) ─────────────────
+  // Pattern: "[TOOL NAME (1–2 words)] ek [DESCRIPTION words] hai"
+  // Fires ONLY on the "ek" copula marker — never for plain numbers or ordinals.
+  for (const scene of scenes) {
+    const sw = scene.words ?? [];
+    for (let i = 0; i < sw.length; i += 1) {
+      if (clean(sw[i].text) !== 'ek') continue;
+
+      // Look back 1–2 words for the tool name (not a number, not an ordinal, not a stop word)
+      const BACK_STOP = new Set(['hai', 'hain', 'tha', 'aur', 'phir', 'step', 'chapter', 'mein', 'ka', 'ki', 'ke', 'se', 'ko']); // hinglish-ok: the director parses his Hinglish narration
+      const toolWords = [];
+      for (let j = i - 1; j >= Math.max(0, i - 2); j -= 1) {
+        const tw = clean(sw[j].text);
+        if (BACK_STOP.has(tw)) break;
+        const numVal = parseHinglish(tw);
+        if (numVal !== null && isFinite(numVal)) break; // preceded by a number → skip
+        if (ORDINAL_WORD[tw] !== undefined) break;      // preceded by ordinal → skip
+        toolWords.unshift(sw[j].text);
+      }
+      if (toolWords.length === 0) continue;
+
+      // Look forward for description words until "hai" / "hain" / "tha" or end
+      const DESC_STOP = new Set(['hai', 'hain', 'tha', 'ho', 'the']); // hinglish-ok: the director parses his Hinglish narration
+      const descWords = [];
+      for (let j = i + 1; j < Math.min(i + 8, sw.length); j += 1) {
+        const tw = clean(sw[j].text);
+        if (DESC_STOP.has(tw)) break;
+        descWords.push(sw[j].text);
+      }
+      if (descWords.length === 0) continue;
+
+      const headline   = toolWords.join(' ');
+      const bulletText = descWords.join(' ');
+      // Anchor at the first word of the tool name
+      const anchorIdx  = sw[i - toolWords.length] ? sw[i - toolWords.length].idx : sw[i].idx;
+
+      proposals.push({
+        move:   'info-card',
+        anchor: { wordIdx: anchorIdx, phrase: headline },
+        params: { headline, bullets: [bulletText] },
+        duration: DEFAULT_DURATION,
       });
     }
   }
@@ -443,7 +550,7 @@ function collectOrdinalGroups(scenes) {
       if (ord === undefined) continue;
 
       // Collect item label: next 1-3 non-ordinal, non-stop content words
-      const stopWords = new Set(['step', 'hai', 'hain', 'tha', 'thi', 'the', 'aur', 'phir', 'then']);
+      const stopWords = new Set(['step', 'hai', 'hain', 'tha', 'thi', 'the', 'aur', 'phir', 'then']); // hinglish-ok: Hinglish stop-words for ordinal item-label extraction
       const itemWords = [];
       for (let j = i + 1; j < Math.min(i + 4, sw.length); j += 1) {
         const tw = clean(sw[j].text);
@@ -494,7 +601,7 @@ function detectChains(transcript) {
     const w = transcript[i];
     const t = clean(w.text);
 
-    if (t === 'phir' || t === 'then') {
+    if (t === 'phir' || t === 'then') { // hinglish-ok: transcript analysis token
       if (!currentChain) {
         // Look back for the phrase before "phir" (the first step label)
         const prevWords = transcript.slice(Math.max(0, i - 3), i);
@@ -506,7 +613,7 @@ function detectChains(transcript) {
         // Anchor at the first "phir" connector
         currentChain = {
           anchorIdx: w.idx,
-          phrase: `phir`,
+          phrase: `phir`, // hinglish-ok: anchor phrase label for chain-connector move
           steps: [firstStep || prevWords.map((pw) => pw.text).join(' ') || ''],
         };
         lastConnectorI = i;
@@ -535,7 +642,7 @@ function detectChains(transcript) {
           .join(' ');
         currentChain = {
           anchorIdx: w.idx,
-          phrase: 'uske baad',
+          phrase: 'uske baad', // hinglish-ok: anchor phrase label for chain-connector move
           steps: [firstStep || ''],
         };
       }

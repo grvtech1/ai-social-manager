@@ -165,7 +165,7 @@ test('a valid post that misses its value goes back once with the fixes; a broken
   const { spec, generation } = await writeImagePostSpec({ db, secrets, settings, post, callAi, aiReady: true });
   assert.equal(calls.length, 2);
   assert.match(calls[1].user, /misses what makes it useful/);
-  assert.match(calls[1].user, /asli example/);
+  assert.match(calls[1].user, /real example/);
   assert.match(calls[1].user, /\[square brackets\]/);
   assert.equal(spec.slides[1].type, 'compare');
   assert.equal(generation.attempts, 2);

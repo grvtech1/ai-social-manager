@@ -5,11 +5,11 @@
 
 // Hinglish often leaves "tum" out and says it in the verb at the end of the clause: "intro dete
 // ho?", "kya karti ho?" (not a passive that goes on: "job create ho jata hai").
-export const ADDRESS = /\b(you|your|you'?re|you'?ll|you'?ve|aap|aapka|aapke|aapki|aapko|aapne|tum|tumhe|tumhara|tumhari|tumhare|tumko|tumne|tu|tera|teri|tere|tujhe|bhai|dosto|yaar|[a-z]+(?:te|ti) ho(?=\s*(?:[?.!,।]|$)))\b|(आप|तुम|तू|तेरा|तेरी|भाई|दोस्तों)/i;
+export const ADDRESS = /\b(you|your|you'?re|you'?ll|you'?ve|aap|aapka|aapke|aapki|aapko|aapne|tum|tumhe|tumhara|tumhari|tumhare|tumko|tumne|tu|tera|teri|tere|tujhe|bhai|dosto|yaar|[a-z]+(?:te|ti) ho(?=\s*(?:[?.!,।]|$)))\b|(आप|तुम|तू|तेरा|तेरी|भाई|दोस्तों)/i; // hinglish-ok: Hinglish second-person address detection pattern
 // Names that make a hook feel like a news bulletin when they come first.
 export const NAME_FIRST =/^(openai|google|meta|apple|microsoft|amazon|nvidia|anthropic|chatgpt|gemini|claude|grok|deepseek|perplexity|mistral|samsung|tesla|jio|reliance|elon|musk|sam altman|altman|zuckerberg|mark zuckerberg|sundar|pichai|satya|nadella|jensen|breaking|news|update|aaj ki news)\b/i;
 // An open loop: a promise the video keeps later on, or a curiosity gap ("dekho kya hua").
-export const LOOP =/\b(end mein|end tak|last mein|aakhir mein|aakhri|baad mein|bataunga|bataungi|batata hoon|dikhaunga|dikhaungi|dekh(o|iye|na) (kya|kaise|kyun)|(watch|see|look) what happen(s|ed)|at the end|by the end|stick around|stay till|stay for|the last (one|line|part|step|tip)|the third one|third one|teesra|teesri|number \d|\d (cheezein|cheezen|tareeke|steps|checks|things|ways|mistakes|galtiyan))\b/i;
+export const LOOP =/\b(end mein|end tak|last mein|aakhir mein|aakhri|baad mein|bataunga|bataungi|batata hoon|dikhaunga|dikhaungi|dekh(o|iye|na) (kya|kaise|kyun)|(watch|see|look) what happen(s|ed)|at the end|by the end|stick around|stay till|stay for|the last (one|line|part|step|tip)|the third one|third one|teesra|teesri|number \d|\d (cheezein|cheezen|tareeke|steps|checks|things|ways|mistakes|galtiyan))\b/i; // hinglish-ok: Hinglish open-loop phrase detection pattern
 // The on-screen hook line is read in one glance: 3–5 words (C5; his best reel, Argon, showed 4).
 // hook.title_words owns this limit (hook.formula no longer counts the line).
 export const HOOK_TITLE_MAX_WORDS = 5;
@@ -64,7 +64,7 @@ export function hookChecksFor(pkg, index) {
 // Validated by channel data (review-136): "Ye racing game, ye mandir…" held viewers at 54.5 %
 // skip — the best skip rate among real-reach items.  These openers do not need the ADDRESS
 // pattern ("aap/you") because showing a result IS talking to the viewer about what they gain.
-const SHOW_RESULT = /^(ye |yeh |in |ek |teen |teeno |is |dekho )/i;
+const SHOW_RESULT = /^(ye |yeh |in |ek |teen |teeno |is |dekho )/i; // hinglish-ok: Hinglish "show result" opener detection pattern
 
 // Advice or a warning first lost the most viewers (82 % skipped "Apna server aur wallet hack hone
 // se bachaao."): English imperatives at the start, Hinglish warning verbs anywhere in the first
@@ -85,7 +85,7 @@ const FIGURE_ON_SCREEN = /\d+(?:[.,]\d+)*|\b(?:ek|teen|chaar|char|paanch|panch|d
 
 // A re-hook: a line that opens the next part ("Ab asli kaam ki cheez dikhata hoon.", "Ruko.").
 // Not "Par twist ye hai…": writing.human flags that formula.
-const REHOOK = /\b(asli (?:kaam|kahani|baat|cheez|game|maza)|abhi baaki|ab (?:dekho|suno|asli)|ruko|(?:lekin|par) ek (?:problem|dikkat|baat|cheez)|but wait|here'?s the (?:catch|thing)|the (?:catch|best part))\b/i;
+const REHOOK = /\b(asli (?:kaam|kahani|baat|cheez|game|maza)|abhi baaki|ab (?:dekho|suno|asli)|ruko|(?:lekin|par) ek (?:problem|dikkat|baat|cheez)|but wait|here'?s the (?:catch|thing)|the (?:catch|best part))\b/i; // hinglish-ok: Hinglish re-hook phrase detection pattern
 
 // Four opener styles that kept viewers watching (his data, 17–21 Oct reels).
 const OPENER_FIX =
@@ -170,7 +170,7 @@ export function hookRehookCheck(pkg) {
   return {
     id: 'hook.rehook', group: 'Hook', label: 'Re-hook at 6–14 s', status: 'warn',
     detail: 'No open loop or question between 6 s and 14 s, where most of your viewers leave.',
-    fix: 'At about 8–12 s, add one line that opens the next part: a question ("Par ye free kaise?") or a promise ("Ab asli kaam ki cheez dikhata hoon.").',
+    fix: 'At about 8–12 s, add one line that opens the next part: a question ("Par ye free kaise?") or a promise ("Ab asli kaam ki cheez dikhata hoon.").', // hinglish-ok: Hinglish example rehook phrases in QC fix guidance
   };
 }
 

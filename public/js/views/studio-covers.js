@@ -2,6 +2,7 @@
 // and topic picture are designed), shown about the size people see them, and the one he chooses. Only a cover he
 // chooses is ever sent to YouTube or Instagram.
 import { api, act, html, mount, toast, field, fmtDate } from '../lib.js';
+import { canCoverFromFace } from '../can-do.js';
 
 const LOOKS = Object.freeze({ pro: 'Pro (clean, topic colour)', blast: 'Blast (rays, yellow word, red ring)', depth: 'Depth (big word behind you)' });
 const PROPS = Object.freeze([
@@ -48,14 +49,17 @@ export async function mountCovers(body, d, jobs, refresh, stillShown = () => tru
   const publishing = state === 'uploading';
   const approved = ['approved', 'scheduled'].includes(state);
   const reusable = Boolean(latest?.reusable);
+  const presenterMode = d.version?.package?.presenter?.mode;
+  const coverGuard = canCoverFromFace(presenterMode);
   mount(body, html`
+    ${!coverGuard.ok ? html`<div class="alert info small"><span>${coverGuard.reason} ${coverGuard.fix}.</span></div>` : ''}
     <p class="small">Covers are made from your original clip: your face stays the real pixels; the background, words and topic picture are designed. Pick the one <em>you</em> would click at this size. Only a cover you choose goes to YouTube or Instagram, and you approve it together with the video.</p>
     ${publishing ? html`<div class="alert info"><span>This video is being published right now: its cover stays as it is until the upload finishes.</span></div>` : ''}
     ${approved ? html`<div class="alert warn"><span>This video is approved. If you change its cover now, publishing waits until you approve again (no new render is needed).</span></div>` : ''}
     ${data.chosen ? html`<div class="alert good"><span>Chosen: <strong>${data.chosen.id}</strong> (${data.chosen.look}) · ${fmtDate(data.chosen.chosenAt)}. Export, Telegram and publishing use it.</span>${publishing ? '' : html`<button class="btn sm ghost" type="button" data-clear>Use the automatic cover</button>`}</div>` : ''}
-    ${!data.chosen && data.carriedFrom ? html`<div class="alert info"><span>Cover pichhle render se aaya${data.carriedFrom.versionNo != null ? ` (v${data.carriedFrom.versionNo})` : ''} — same choice carry forward hua. Badle chahein to naya cover banao.</span></div>` : ''}
+    ${!data.chosen && data.carriedFrom ? html`<div class="alert info"><span>Cover carried from the previous render${data.carriedFrom.versionNo != null ? ` (v${data.carriedFrom.versionNo})` : ''} — same choice applied. To change it, make a new cover.</span></div>` : ''}
     <form class="cover-form">
-      ${field({ label: 'Cover line', name: 'line', value: latest?.line ?? d.version.package.cover.text, help: 'Two to five words. Put *stars* around the one word to colour, e.g. ChatGPT *BHOOL* gaya?' })}
+      ${field({ label: 'Cover line', name: 'line', value: latest?.line ?? d.version.package.cover.text, help: 'Two to five words. Put *stars* around the one word to colour, e.g. ChatGPT *MISSED* it?' })}
       <div class="row">
         ${field({ label: 'Badge (optional)', name: 'badge', value: latest?.badge ?? '', help: 'Up to 14 letters, e.g. 1 FIX or 3 CHECKS' })}
         ${field({ label: 'Topic picture', name: 'prop', type: 'select', value: latest?.prop ?? '', options: PROPS })}

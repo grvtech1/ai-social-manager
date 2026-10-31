@@ -16,7 +16,7 @@ export const WHY = Object.freeze({
   minGroup: 3, // fewer videos of a kind than this: too early to compare kinds
 });
 
-export const SPEAKERS = Object.freeze({ face: 'Aapka chehra', voice: 'Aapki awaaz', ai: 'AI awaaz', avatar: 'AI avatar', unknown: 'Pata nahi' });
+export const SPEAKERS = Object.freeze({ face: 'Your face', voice: 'Your voice', ai: 'AI voice', avatar: 'AI avatar', unknown: 'Unknown' });
 
 const round = (x, d = 0) => Math.round(x * 10 ** d) / 10 ** d;
 const pctText = (share) => `${round(share * 100)}%`;
@@ -63,31 +63,31 @@ export function verdictOf(video, rules = WHY) {
   const most = Math.max(0, ...Object.values(video.platforms).map((p) => p.views ?? 0));
   if (skip === null && stayed === null && share === null) {
     return most
-      ? { key: 'early', text: 'Abhi sirf views aaye hain. Log ruke ya nahi (3-second swipe, kitna dekha) 24–72 ghante mein aata hai.' }
-      : { key: 'none', text: 'Abhi numbers nahi aaye.' };
+      ? { key: 'early', text: 'Only views so far. Watch time and skip rate (3-second hold, how much watched) arrive in 24–72 h.' }
+      : { key: 'none', text: 'Numbers not in yet.' };
   }
   const skipTriggered = skip !== null && skip >= rules.hookSkip;
   const stayedTriggered = stayed !== null && stayed <= rules.hookStayed;
   if (skipTriggered || stayedTriggered) {
     let what;
     if (skipTriggered && stayedTriggered) {
-      what = `${round(skip)}% ne pehle 3 second mein swipe kar diya aur sirf ${round(stayed)}% ruke`;
+      what = `${round(skip)}% swiped in the first 3 s and only ${round(stayed)}% stayed`;
     } else if (skipTriggered) {
-      what = `${round(skip)}% ne pehle 3 second mein swipe kar diya`;
+      what = `${round(skip)}% swiped in the first 3 s`;
     } else {
-      what = `sirf ${round(stayed)}% ruke`;
+      what = `only ${round(stayed)}% stayed`;
     }
-    return { key: 'opening', text: `Opening ne log kho diye: ${what}. Pehla frame aur pehli line sabse badi wajah hai.` };
+    return { key: 'opening', text: `Opening lost people: ${what}. First frame and first line are the biggest factor.` };
   }
   if (share !== null && share < rules.lowWatch) {
-    return { key: 'middle', text: `Log ruke, par jaldi chale gaye: average sirf ${pctText(share)} video dekha. Beech ka hissa dheema ya kam kaam ka laga.` };
+    return { key: 'middle', text: `People stayed but left early: average ${pctText(share)} watched. The middle felt slow or less useful.` };
   }
   if ((skip === null || skip <= rules.goodSkip) && share !== null && share >= rules.goodWatch) {
     return most > rules.testBatch
-      ? { key: 'good', text: `Log ruke aur dekha (${pctText(share)}), aur platform ne aage dikhaya (${most} views). Aisi opening aur topic aur banao.` }
-      : { key: 'held', text: `Log ruke aur dekha (${pctText(share)}), par abhi pehle ~${rules.testBatch} logon tak hi gaya. Share ya comment ka kaaran do, aur din do.` };
+      ? { key: 'good', text: `People stayed and watched (${pctText(share)}), and the platform pushed it further (${most} views). Make more with this opening and topic style.` }
+      : { key: 'held', text: `People stayed and watched (${pctText(share)}), but it only reached ~${rules.testBatch} people so far. Give people a reason to share or comment, and give it a couple more days.` };
   }
-  return { key: 'mixed', text: 'Theek-thaak. Opening aur tez karo: pehli line mein viewer ka fayda ya hairani.' };
+  return { key: 'mixed', text: 'Mixed results. Sharpen the opening: put the viewer\'s gain or a surprise in the first line.' };
 }
 
 /** The newest value of each metric of each post: Map(post id → { metric: value }), in one query. */

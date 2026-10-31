@@ -13,7 +13,7 @@ const GONE = new Set(['sending', 'sent']);
 function openComment(db, commentId) {
   if (!commentId) throw invalid('Kaunsa comment? (target)');
   const c = replyableComment(db, commentId);
-  if (GONE.has(c.status)) throw conflict('Is comment ka reply ja chuka hai', 'Muqabla sirf us comment par jiska reply abhi draft hai.');
+  if (GONE.has(c.status)) throw conflict('This comment\'s reply has already been sent', 'Compare only works on a comment whose reply is still a draft.');
   return c;
 }
 
@@ -35,7 +35,7 @@ export function commentCompareInputs({ db, settings, context }) {
 
 /** One AI's draft: the reply itself; a draft that says it needs his facts ("[check]") says so next to it. */
 export function commentCandidate({ data }) {
-  const checks = data.needsHumanFacts ? ['Reply mein [check] jaisi jagah hai: yeh facts aap khud bharo, phir Approve'] : [];
+  const checks = data.needsHumanFacts ? ['This reply has a [check] placeholder: fill in the facts yourself, then Approve'] : [];
   return {
     findings: checks.length, factProblems: null, checks,
     output: { preview: { reply: data.reply, needsHumanFacts: data.needsHumanFacts }, payload: { reply: data.reply } },

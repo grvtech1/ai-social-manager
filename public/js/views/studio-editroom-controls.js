@@ -8,8 +8,8 @@ function keyframeRow(k={at:0,x:0.5,y:0.5,scale:1,opacity:1,easing:'linear'}){ret
 export function mediaCard(a,media){
   const candidates=media.filter(b=>!b.missing&&b.id!==a.id&&b.kind===a.kind);
   const relinkUI=a.missing?candidates.length
-    ?html`<p class="help warn">File nahi mili — dobara jodo</p><label>Replacement file (same kind)<select data-relink-target="${a.id}"><option value="">— chunno —</option>${candidates.map(b=>html`<option value="${b.id}">${b.name}</option>`)}</select></label><button class="btn sm" type="button" data-relink="${a.id}">Relink</button>`
-    :html`<p class="help warn">File nahi mili — dobara jodo</p><span class="help">Pehle usi tarah ka file import karo (Media → Import), phir relink karo.</span>`
+    ?html`<p class="help warn">File not found — relink</p><label>Replacement file (same kind)<select data-relink-target="${a.id}"><option value="">— choose —</option>${candidates.map(b=>html`<option value="${b.id}">${b.name}</option>`)}</select></label><button class="btn sm" type="button" data-relink="${a.id}">Relink</button>`
+    :html`<p class="help warn">File not found — relink</p><span class="help">Import a file of the same kind first (Media → Import), then relink.</span>`
   :'';
   return html`<div class="edit-asset" data-search="${`${a.name} ${a.kind} ${a.license}`.toLowerCase()}"><strong>${a.name}</strong><span class="help">${a.kind} · ${a.license??'rights need checking'}${a.missing?' · missing file':''}</span>${a.url&&!a.missing?html`<a class="small" href="${a.url}" target="_blank" rel="noopener">Inspect original</a>`:''}${relinkUI}</div>`;
 }

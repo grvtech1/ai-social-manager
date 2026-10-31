@@ -81,7 +81,7 @@ test('F5: ElevenLabs voice + no narration asset → Hinglish refusal before any 
     await assert.rejects(
       () => renderEditorRangeDraft({ db, contentId: item.id, versionId: version.id, sceneFrom: 0, sceneTo: 1, secrets: null, settings }),
       (err) => {
-        assert.match(err.message, /Pehle ek baar poora render banao/, 'must include Hinglish message');
+        assert.match(err.message, /Run a full render first/, 'must include Hinglish message');
         return true;
       },
     );
@@ -103,7 +103,7 @@ test('F5: IndicF5 voice + no narration asset → Hinglish refusal with no Kaggle
   await assert.rejects(
     () => renderEditorRangeDraft({ db, contentId: item.id, versionId: version.id, sceneFrom: 0, sceneTo: 1, secrets: null, settings }),
     (err) => {
-      assert.match(err.message, /Pehle ek baar poora render banao/, 'must include Hinglish message');
+      assert.match(err.message, /Run a full render first/, 'must include Hinglish message');
       return true;
     },
   );
@@ -150,7 +150,7 @@ test('F6: returns note when timing=deepgram and no stored transcript', () => {
   const settings = { production: { timing: { method: 'deepgram' } } };
   const narrationAsset = null; // no stored transcript
   const note = computeCaptionTimingNote(settings, narrationAsset);
-  assert.equal(note, 'Captions ka time andaaza hai — final render mein exact hoga');
+  assert.equal(note, 'Caption timing is approximate — the full render will have exact timing');
 });
 
 test('F6: returns null when timing=deepgram but stored transcript exists', () => {
@@ -204,7 +204,7 @@ test('F6: range render result includes captionNote when deepgram timing and no s
     assert.equal(result.kind, 'draft-range-render');
     assert.equal(
       result.captionNote,
-      'Captions ka time andaaza hai — final render mein exact hoga',
+      'Caption timing is approximate — the full render will have exact timing',
       'captionNote must be present when deepgram timing is approximate',
     );
   });

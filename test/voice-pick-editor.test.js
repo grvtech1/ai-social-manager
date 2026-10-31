@@ -419,7 +419,7 @@ test('listVoiceCandidates includes stalePicks and staleWarning when picks exist 
     assert.equal(result.available, false, 'not available (fingerprint mismatch after script edit)');
     assert.equal(result.stalePicks, true, 'stalePicks flag set when picks exist but candidates are stale');
     assert.ok(typeof result.staleWarning === 'string', 'staleWarning is a string');
-    assert.ok(/purane ho gaye/i.test(result.staleWarning), 'Hinglish warning present in staleWarning');
+    assert.ok(/outdated|stale/i.test(result.staleWarning), 'staleWarning indicates outdated takes');
   } finally { f.db.close(); }
 });
 

@@ -1,4 +1,7 @@
 import { api, act, html, raw, mount, remount, badge, fmtDate, ago, money, modal, toast, state, field, esc, keepTabInView, webUrl, edgeFade } from '../lib.js';
+import { NEXT_BUTTON, NEXT_WHO, STUDIO_FILTERS, STUDIO, EXPERIMENT_SIDES, PATH_DESCS } from '../strings.js';
+import { canAnimatedPresenter, canPublish, canTrialReel } from '../can-do.js';
+import { describeStatus } from '../status.js';
 import { icon } from '../icons.js';
 import { openEditor, openAssetUpload } from './studio-editor.js';
 import { openPresenter, openRecorder } from './presenter.js';
@@ -17,13 +20,7 @@ import { mountShots } from './studio-shots.js';
 import { editorEntryCard, wireEditorEntry } from './studio-editor-entry.js';
 
 const LOCKED_UI = new Set(['approved', 'scheduled', 'uploading', 'published']);
-// The side of a prayog a script was given (src/learning/experiments-live.js), in his words.
-const EXPERIMENT_SIDES = Object.freeze({ fayda: 'hook "aapka fayda" (pehli line: viewer ko kya milega)', hairani: 'hook "hairani" (pehli line: sabse hairani wala sach)' });
-// The one button of the next step, by what the step needs (short Hinglish).
-const NEXT_BUTTON = Object.freeze({ record: 'Recording upload karo', approve: 'Dekho aur approve karo', fix: 'Zaroori fix dekho', export: 'Package export karo', publish: 'Publish karo', manual: 'Posted link daalo', numbers: 'Performance numbers daalo', regen: 'Dubara banao', qc: 'Quality check chalao', render: 'Preview banao', script: 'Script taiyaar karo', connections: 'Accounts connect karo', posts: 'Post dekho', operations: 'Worker check karo', setup: 'Publishing settings dekho', edit: 'Script update karo', aiedit_waiting: 'AI Edit ki lines par faisla karo' });
-// Who the next step waits for: the panel's colour and its label (anyone else: done).
-const NEXT_WHO = Object.freeze({ you: ['you', 'Agla kaam'], app: ['app', 'App par hai'] });
-const FILTERS = Object.freeze([['review_required', 'Ready for your review'], ['approved', 'Post karo'], ['scheduled', 'Scheduled'], ['published', 'Published'], ['failed', 'Failed'], ['rejected', 'Rejected'], ['cancelled', 'Cancelled']]);
+const FILTERS = STUDIO_FILTERS;
 
 export async function render(el, [selectedId]) {
   let filter = '';
@@ -104,28 +101,31 @@ export async function render(el, [selectedId]) {
         <h2 class="detail-h">${item.title}</h2>
         <div class="row small detail-meta">${badge(item.state)}${version ? html`<span class="badge">v${version.version_no} · ${version.created_by}</span>` : ''}${item.sample ? html`<span class="badge info">${item.sample_label ?? 'Sample content'}</span>` : ''}<span class="muted">cost so far ${money(d.costs)}</span>${item.scheduled_at ? html`<span class="muted">· planned ${fmtDate(item.scheduled_at)} (${state.tz})</span>` : ''}${pkg && !urls?.video && r?.status !== 'failed' ? html`<span class="muted">· not rendered yet</span>` : ''}</div>
 ${d.next ? html`<div class="next-step ${tone}"><div><span class="next-label">${label}</span><p>${d.next.text}</p></div>${d.next.action ? html`<button class="btn-cta" data-next="${d.next.action}" type="button">${NEXT_BUTTON[d.next.action] ?? 'Continue'}</button>` : ''}</div>` : item.state_reason ? html`<p class="muted small">${item.state_reason}</p>` : ''}
-        ${showQualityWarn ? html`<details class="quality-warn" data-open="quality"><summary class="quality-warn-summary">AI jaisa lag raha hai — record karne se pehle theek karo (${qualityReport.warnings.length})</summary><ul class="quality-warn-list">${qualityReport.warnings.map((w) => html`<li><span class="quality-warn-line">${w.line}</span><span class="quality-warn-arrow"> → </span><span class="quality-warn-fix">${w.fix}</span></li>`)}</ul></details>` : ''}
-        ${d.privacyPending?.length ? html`<div class="alert warn small"><div><strong>Privacy check</strong> Khud check karo: naam, chats ya notifications to nahi dikh rahe?${d.privacyPending.map((a) => html`<div class="screen-pending-item"><a href="${a.url}" target="_blank" rel="noopener">${a.name}</a><div data-sp="${a.id}"></div><button class="btn sm" data-priv="${a.id}" type="button">Maine dekh liya</button></div>`)}</div></div>` : ''}
+        ${showQualityWarn ? html`<details class="quality-warn" data-open="quality"><summary class="quality-warn-summary">${STUDIO.qualityWarningLabel(qualityReport.warnings.length)}</summary><ul class="quality-warn-list">${qualityReport.warnings.map((w) => html`<li><span class="quality-warn-line">${w.line}</span><span class="quality-warn-arrow"> → </span><span class="quality-warn-fix">${w.fix}</span></li>`)}</ul></details>` : ''}
+        ${d.privacyPending?.length ? html`<div class="alert warn small"><div><strong>${STUDIO.privacyCheckHeading}</strong> ${STUDIO.privacyCheckPrompt}${d.privacyPending.map((a) => html`<div class="screen-pending-item"><a href="${a.url}" target="_blank" rel="noopener">${a.name}</a><div data-sp="${a.id}"></div><button class="btn sm" data-priv="${a.id}" type="button">${STUDIO.privacyCheckedBtn}</button></div>`)}</div></div>` : ''}
         ${r?.status === 'failed' && !urls?.video ? html`<div class="alert danger"><span>Render failed: ${r.error}</span></div>` : ''}
-        ${busy ? html`<div class="alert info"><span class="row"><span class="spin" aria-hidden="true"></span><span>Working: ${jobs.filter((j) => ['queued', 'running'].includes(j.status)).map((j) => `${j.type} (${j.status}${j.last_event ? `: ${j.last_event}` : ''})`).join(' · ') || item.state}</span></span><span class="muted small">updates by itself</span></div>` : ''}
+        ${busy ? (() => { const ds = describeStatus(item, jobs, new Date()); return html`<div class="alert info"><span class="row"><span class="spin" aria-hidden="true"></span><span>${ds.line1}</span></span>${ds.line2 ? html`<span class="muted small">${ds.line2}</span>` : ''}</div>`; })() : ''}
         ${jobs.filter((j) => j.status === 'failed' || j.status === 'paused').slice(0, 2).map((j) => html`<div class="alert ${j.status === 'paused' ? 'warn' : 'danger'}"><span>${j.type} ${j.status}: ${j.last_error}</span><a class="btn sm" href="#/operations">Jobs</a></div>`)}
-        <details class="production-tools" data-open="tools"><summary>Aur options</summary>
+        <div class="production-top row">
+          ${pkg && !LOCKED_UI.has(item.state) ? html`<button class="btn" data-act="record">Record voice / camera</button>` : ''}
+          <button class="btn" data-act="upload">Add narration / media</button>
+          ${pkg && !['uploading', 'published'].includes(item.state) && d.next?.action !== 'edit' ? html`<button class="btn" data-act="edit">Edit script</button>` : ''}
+        </div>
+        <details class="production-tools" data-open="tools"><summary>${STUDIO.moreActionsLabel}</summary>
           <div class="production-group">
-            <span class="production-group-label">Video banao</span>
+            <span class="production-group-label">${STUDIO.productionSectionLabel}</span>
             <div class="row">
-              ${pkg && !LOCKED_UI.has(item.state) ? html`<button class="btn" data-act="record">Record voice / camera</button><button class="btn" data-act="prompter" title="One line at a time at the top of the screen, right under your camera">Teleprompter</button>` : ''}
-              <button class="btn" data-act="upload">Add narration / media</button>
+              ${pkg && !LOCKED_UI.has(item.state) ? html`<button class="btn" data-act="prompter" title="One line at a time at the top of the screen, right under your camera">Teleprompter</button>` : ''}
               ${pkg && !LOCKED_UI.has(item.state) ? html`<button class="btn" data-act="presenter">Layout &amp; media</button>` : ''}
               ${pkg ? html`<button class="btn" data-act="aiclips" title="Free AI B-roll for some points, made on your Kaggle account">AI clips (free)…</button>` : ''}
-              ${pkg?.presenter?.mode === 'animated' && animatedRigConfigured && !LOCKED_UI.has(item.state) ? html`<button class="btn" data-act="animated-render" title="Muse animated avatar render — lip-synced, rig se banata hai">Animated video banao</button>` : ''}
+              ${pkg?.presenter?.mode === 'animated' && !LOCKED_UI.has(item.state) ? (() => { const g = canAnimatedPresenter(item, { animatedRigConfigured }); return g.ok ? html`<button class="btn" data-act="animated-render" title="${STUDIO.animatedVideoTooltip}">${STUDIO.animatedVideoBtn}</button>` : html`<span class="can-do-wrap"><button class="btn" data-act="animated-render" aria-disabled="true" title="${STUDIO.animatedVideoTooltip}">${STUDIO.animatedVideoBtn}</button><span class="can-do-reason" role="note">${g.reason} <em>${g.fix}</em></span></span>`; })() : ''}
             </div>
           </div>
           <div class="production-group">
             <span class="production-group-label">Script</span>
             <div class="row">
-              ${pkg && !['uploading', 'published'].includes(item.state) && d.next?.action !== 'edit' ? html`<button class="btn" data-act="edit">Edit script</button>` : ''}
               ${pkg ? html`<button class="btn" data-act="regen">Regenerate…</button>` : ''}
-              ${!['uploading', 'published', 'cancelled'].includes(item.state) ? html`<button class="btn" data-act="compare" title="Ek hi script Gemini aur OpenRouter dono se, naam chhupa ke: jo behtar lage woh chuno">AI muqabla…</button>` : ''}
+              ${!['uploading', 'published', 'cancelled'].includes(item.state) ? html`<button class="btn" data-act="compare" title="${STUDIO.compareTooltip}">AI compare…</button>` : ''}
               <button class="btn" data-act="image">AI image…</button>
               ${pkg && (item.language ?? 'en') === 'en' ? html`<button class="btn" data-act="variant">Hinglish version</button>` : ''}
             </div>
@@ -134,7 +134,7 @@ ${d.next ? html`<div class="next-step ${tone}"><div><span class="next-label">${l
             <span class="production-group-label">Status</span>
             <div class="row">
               ${approved && d.next?.action !== 'export' ? html`<button class="btn" data-act="export">Export package</button>` : ''}
-              ${approved && mode !== 'export_only' && d.next?.action !== 'publish' ? html`<button class="btn" data-act="publish">Publish…</button>` : ''}
+              ${approved && mode !== 'export_only' && d.next?.action !== 'publish' ? (() => { const g = canPublish({ render: r, urls }); return g.ok ? html`<button class="btn" data-act="publish">Publish…</button>` : html`<span class="can-do-wrap"><button class="btn" data-act="publish" aria-disabled="true">Publish…</button><span class="can-do-reason" role="note">${g.reason} <em>${g.fix}</em></span></span>`; })() : ''}
               ${approved && d.next?.action !== 'manual' ? html`<button class="btn" data-act="manual">Record manual post</button>` : ''}
               <button class="btn" data-act="reschedule">Reschedule</button>
               ${['review_required', 'rendered', 'scripted', 'approved', 'scheduled'].includes(item.state) ? html`<button class="btn" data-act="reject">Reject</button>` : ''}
@@ -143,7 +143,7 @@ ${d.next ? html`<div class="next-step ${tone}"><div><span class="next-label">${l
           </div>
         </details>
       </div>
-      ${pkg ? editorEntryCard(item) : ''}
+      ${pkg ? editorEntryCard(item, urls) : ''}
       ${pkg ? html`
       <div class="review ${hasMedia ? '' : 'no-media'}">
         <div class="card review-main">
@@ -154,8 +154,8 @@ ${d.next ? html`<div class="next-step ${tone}"><div><span class="next-label">${l
           ${urls.video ? html`<div class="phone"><video controls playsinline preload="metadata" src="${urls.video}" ${urls.cover ? raw(`poster="${esc(urls.cover)}"`) : ''}>${urls.vtt ? html`<track kind="captions" src="${urls.vtt}" srclang="en" label="Captions">` : ''}</video></div>
             <p class="media-meta">${r.duration_s?.toFixed(1)} s · ${r.tts_provider} · rendered ${fmtDate(r.finished_at)}${r.reused_from ? ' (reused)' : ''}</p>
             <div class="media-links">${[[urls.video, 'MP4'], [urls.fb, 'Facebook version'], [urls.srt, 'SRT'], [urls.vtt, 'VTT'], [urls.cover, 'Cover']].filter(([url]) => url).map(([url, name]) => html`<a href="${url}" download>${name}</a>`)}</div>
-            ${urls.fb && urls.fbNeedsReview ? html`<div class="fb-review-row row"><a class="btn sm" href="${urls.fb}" target="_blank" rel="noopener" title="Facebook cut dekhne ke liye kholein">Facebook cut dekho</a><button class="btn sm" data-act="fbversionok" type="button" title="Cut theek hai — Facebook publish unlock ho jayega">Facebook cut theek hai</button></div>` : ''}
-            <div class="row">${r.duration_s > 90 && !urls.fb ? html`<button class="btn sm" data-act="fbversion" type="button" title="Facebook ke liye 90 s ka cut banao — render dobara nahi karna">Facebook version banao</button>` : ''}<button class="btn sm" data-act="feedback" type="button" title="Your words about this video, kept in the app for learning (never sent to any AI)">💬 Feedback</button></div>` : ''}
+            ${urls.fb && urls.fbNeedsReview ? html`<div class="fb-review-row row"><a class="btn sm" href="${urls.fb}" target="_blank" rel="noopener" title="${STUDIO.fbCutViewTooltip}">${STUDIO.fbCutViewBtn}</a><button class="btn sm" data-act="fbversionok" type="button" title="${STUDIO.fbCutOkTooltip}">${STUDIO.fbCutOkBtn}</button></div>` : ''}
+            <div class="row">${r.duration_s > 90 && !urls.fb ? html`<button class="btn sm" data-act="fbversion" type="button" title="${STUDIO.fbVersionTooltip}">${STUDIO.fbVersionBtn}</button>` : ''}<button class="btn sm" data-act="feedback" type="button" title="Your words about this video, kept in the app for learning (never sent to any AI)">💬 Feedback</button></div>` : ''}
           ${urls.scenes?.length ? html`<h3>Scenes</h3><div class="scene-strip">${urls.scenes.map((u, i) => html`<a href="${u}" target="_blank" rel="noopener"><img src="${u}" alt="Scene ${i + 1}" loading="lazy"></a>`)}</div>` : ''}
         </aside>` : ''}
       </div>` : html`<div class="empty">${busy ? 'The script is being drafted…' : 'No script yet. Use Prepare script to continue.'}</div>`}
@@ -174,11 +174,11 @@ ${d.next ? html`<div class="next-step ${tone}"><div><span class="next-label">${l
 
     const actions = {
       fbversion: (b) => act(b, () => api('POST', `/api/content/${item.id}/fb-version`).then(() => {
-        toast("Facebook version ban raha hai — thodi der mein QC mein dikhega", 'ok');
+        toast(STUDIO.fbVersionToast, 'ok');
         return refresh();
       })),
       fbversionok: (b) => act(b, () => api('POST', `/api/content/${item.id}/fb-version/ok`).then(() => {
-        toast("Facebook cut OK — ab Facebook par publish kar sakte ho", 'ok');
+        toast(STUDIO.fbCutOkToast, 'ok');
         return refresh();
       })),
       approve: () => openApprove(d),
@@ -225,9 +225,12 @@ ${d.next ? html`<div class="next-step ${tone}"><div><span class="next-label">${l
       },
     };
     box.querySelectorAll('[data-act]').forEach((b) => {
-      b.onclick = () => actions[b.dataset.act](b);
+      b.onclick = () => {
+        if (b.getAttribute('aria-disabled') === 'true') return;
+        actions[b.dataset.act]?.(b);
+      };
     });
-    box.querySelector('[data-next]')?.addEventListener('click', e => {
+    box.querySelectorAll('[data-next]').forEach((b) => b.addEventListener('click', e => {
       const b = e.currentTarget;
       const action = b.dataset.next;
       if (action === 'numbers') { location.hash = '#/analytics'; return; }
@@ -242,7 +245,7 @@ ${d.next ? html`<div class="next-step ${tone}"><div><span class="next-label">${l
       if (action === 'aiedit_waiting') { box.querySelector('#detail-tabs [data-tab="aiedit"]')?.click(); return; }
       if (action === 'approve' && !canApprove) { toast('Run the latest quality checks first.', 'bad'); return; }
       actions[action]?.(b);
-    });
+    }));
     // Privacy tick on the video itself; the checks then run again by themselves.
     box.querySelectorAll('[data-priv]').forEach((b) => {
       b.onclick = () => confirm('Confirm you looked at it and it shows no names, emails, tokens, browser tabs, notifications or other private information.') && act(b, async () => {
@@ -390,12 +393,12 @@ function drawTabs(box, d, jobs, refresh, prefetchedTakes = null) {
       <h3>Hook options</h3>
       <ol>${pkg.hooks.map((h, i) => html`<li>${i === pkg.recommendedHook ? html`<strong>${h.text}</strong> <span class="badge good">recommended</span>` : h.text} <span class="badge">${h.angle}</span><div class="help">${h.rationale}</div></li>`)}</ol>
       <p class="small">Why: ${pkg.hookRationale}</p>
-      ${pkg.experiment ? html`<p class="small"><span class="badge info">Prayog</span> Is video mein: ${EXPERIMENT_SIDES[pkg.experiment.variant] ?? `${pkg.experiment.variable} → ${pkg.experiment.variant}`}. Nateeja: Results → Experiments.</p>` : ''}
+      ${pkg.experiment ? html`<p class="small"><span class="badge info">Experiment</span> ${STUDIO.experimentLabel(EXPERIMENT_SIDES, pkg.experiment.variant)}</p>` : ''}
       <h3>Points</h3>
       ${d.estimate ? html`<p class="small"><span class="badge ${d.estimate.fits ? 'good' : 'warn'}">${d.estimate.words} words ≈ ${d.estimate.seconds} s</span> · ${d.estimate.wordsPerSecond} words/s (${d.estimate.basis ?? 'approximate drafting pace'}) · target ${d.estimate.min}–${d.estimate.max} s. This is an estimate; check it while rehearsing.${d.estimate.advice ? html` <strong>${d.estimate.advice}</strong>` : ''}</p>` : ''}
-      ${d.unfinished?.length ? html`<div class="alert warn small"><strong>${d.unfinished.length} line${d.unfinished.length > 1 ? 's' : ''} will sound unfinished when you say them.</strong> Hindi ends on the verb: finish each with …hai, …karo, …milega, or ask it as a question. Too long? Cut a point, not the grammar.<ul>${d.unfinished.slice(0, 6).map((l) => html`<li>Scene ${l.scene}: "${l.sentence}" ${l.reason}</li>`)}</ul></div>` : ''}
+      ${d.unfinished?.length ? html`<div class="alert warn small"><strong>${d.unfinished.length} line${d.unfinished.length > 1 ? 's' : ''} will sound unfinished when you say them.</strong> ${STUDIO.unfinishedGrammarHint}<ul>${d.unfinished.slice(0, 6).map((l) => html`<li>Scene ${l.scene}: "${l.sentence}" ${l.reason}</li>`)}</ul></div>` : ''}
       <div class="table-wrap"><table><thead><tr><th>#</th><th>Time</th><th>Role</th><th>Narration</th><th>On screen</th></tr></thead><tbody>
-      ${pkg.scenes.map((s, i) => html`<tr><td>${i + 1}</td><td class="nowrap small">${timings[i] ? `${timings[i].start.toFixed(1)}–${timings[i].end.toFixed(1)}s` : `~${Math.round(s.narration.split(/\s+/).length / (d.estimate?.wordsPerSecond ?? state.settings?.production.wordsPerSecond ?? 2.5))}s est.`}</td><td>${s.role}</td><td>${s.narration}${s.claimIds.length ? html`<div class="help">claims: ${s.claimIds.join(', ')}</div>` : ''}${!['hook', 'cta'].includes(s.role) && s.visual.type !== 'media' && !['uploading', 'published'].includes(d.item.state) ? html`<div><button class="btn sm ghost" data-rewrite="${s.id}" type="button">Rewrite with AI…</button><button class="btn sm ghost" data-compare-scene="${s.id}" type="button" title="Yahi baat Gemini aur OpenRouter dono se, naam chhupa ke: jo scene behtar lage woh chuno">AI muqabla…</button></div>` : ''}</td><td class="small"><span class="badge">${s.visual.type}</span> ${s.visual.headline ?? s.visual.heading ?? s.visual.value ?? s.visual.label ?? ''}</td></tr>`)}
+      ${pkg.scenes.map((s, i) => html`<tr><td>${i + 1}</td><td class="nowrap small">${timings[i] ? `${timings[i].start.toFixed(1)}–${timings[i].end.toFixed(1)}s` : `~${Math.round(s.narration.split(/\s+/).length / (d.estimate?.wordsPerSecond ?? state.settings?.production.wordsPerSecond ?? 2.5))}s est.`}</td><td>${s.role}</td><td>${s.narration}${s.claimIds.length ? html`<div class="help">claims: ${s.claimIds.join(', ')}</div>` : ''}${!['hook', 'cta'].includes(s.role) && s.visual.type !== 'media' && !['uploading', 'published'].includes(d.item.state) ? html`<div><button class="btn sm ghost" data-rewrite="${s.id}" type="button">Rewrite with AI…</button><button class="btn sm ghost" data-compare-scene="${s.id}" type="button" title="${STUDIO.sceneCompareTooltip}">${STUDIO.sceneCompareBtn}</button></div>` : ''}</td><td class="small"><span class="badge">${s.visual.type}</span> ${s.visual.headline ?? s.visual.heading ?? s.visual.value ?? s.visual.label ?? ''}</td></tr>`)}
       </tbody></table></div>
       ${pkg.demo.instructions.length ? html`<h3>Demonstration to record${pkg.demo.required ? ' (required)' : ''}</h3><ul>${pkg.demo.instructions.map((x) => html`<li>${x}</li>`)}</ul>` : ''}
       <p><strong>Cover:</strong> ${pkg.cover.text} · <strong>CTA:</strong> ${pkg.cta.text}</p>`,
@@ -427,16 +430,16 @@ function drawTabs(box, d, jobs, refresh, prefetchedTakes = null) {
   // (#/editor/<id>, the Editor card above); the page keeps making, checking and publishing.
   // C7: fullai moved to position 5 (after script) so the 4 phone-visible tabs are the everyday ones.
   const MAX_VISIBLE = 4;
-  const names = [['aiedit', 'AI Edit'], ['shots', 'Shots'], ['qc', 'Checks'], ['script', 'Script'], ['fullai', 'Full AI'], ['metadata', 'Platforms'], ['sources', 'Sources'], ['history', 'History'], ['dm-offer', 'DM setup']];
+  const names = [['aiedit', STUDIO.tabAiEdit], ['shots', 'Shots'], ['qc', 'Checks'], ['script', 'Script'], ['fullai', STUDIO.tabFullAi], ['metadata', 'Platforms'], ['sources', 'Sources'], ['history', 'History'], ['dm-offer', 'DM setup']];
   const visible = names.slice(0, MAX_VISIBLE);
   const overflow = names.slice(MAX_VISIBLE);
   // C1: render first 4 tabs + "Aur ▾" button for the overflow set.
   tabsEl.style.position = 'relative';
   tabsEl.innerHTML =
-    visible.map(([k, l]) => `<button type="button" role="tab" id="detail-tab-${k}" aria-controls="detail-body" data-tab="${k}">${esc(l)}</button>`).join('') +
+    visible.map(([k, l]) => `<button type="button" role="tab" id="detail-tab-${k}" aria-controls="detail-body" data-tab="${k}">${esc(l)}${PATH_DESCS[k] ? `<small class="tab-path-desc">${esc(PATH_DESCS[k])}</small>` : ''}</button>`).join('') +
     (overflow.length
-      ? `<button type="button" class="aur-btn" aria-haspopup="menu" aria-expanded="false" data-aur-btn>Aur &#9660;</button>` +
-        `<div class="aur-dropdown" hidden role="menu" aria-label="Aur tabs">` +
+      ? `<button type="button" class="aur-btn" aria-haspopup="menu" aria-expanded="false" data-aur-btn>${esc(STUDIO.moreTabsBtn)}</button>` +
+        `<div class="aur-dropdown" hidden role="menu" aria-label="More tabs">` +
           overflow.map(([k, l]) => `<button type="button" role="menuitem" data-tab="${k}" data-aur-tab>${esc(l)}</button>`).join('') +
         `</div>`
       : '');
@@ -460,10 +463,10 @@ function drawTabs(box, d, jobs, refresh, prefetchedTakes = null) {
     if (aurBtn) {
       const overflowEntry = overflow.find(([key]) => key === k);
       if (overflowEntry) {
-        aurBtn.textContent = `${overflowEntry[1]} ▼`;
+        aurBtn.textContent = STUDIO.moreTabsBtnActive(overflowEntry[1]);
         aurBtn.classList.add('active');
       } else {
-        aurBtn.textContent = 'Aur ▼';
+        aurBtn.textContent = STUDIO.moreTabsBtn;
         aurBtn.classList.remove('active');
       }
     }
@@ -729,9 +732,9 @@ function openPublish(item, refresh) {
       const trialSlot = body.querySelector('[data-trial-reel]');
       if (trialSlot) {
         api('GET', '/api/accounts').then((acc) => {
-          const ineligible = acc.instagram?.details?.trialReelIneligible;
+          const ineligible = !canTrialReel(acc.instagram).ok;
           mount(trialSlot, ineligible
-            ? html`${field({ label: 'Instagram: Reel type', name: 'igTrial', type: 'select', value: '', options: [{ value: '', label: 'Normal Reel (your followers and new people)' }], help: 'Trial Reel phir try karne ke liye Publishing page par jaake "Trial Reel phir se try karo" dabao.' })}`
+            ? html`${field({ label: 'Instagram: Reel type', name: 'igTrial', type: 'select', value: '', options: [{ value: '', label: 'Normal Reel (your followers and new people)' }], help: STUDIO.trialReelHelp })}`
             : html`${field({ label: 'Instagram: Reel or Trial Reel', name: 'igTrial', type: 'select', value: '', options: [
                 { value: '', label: 'Normal Reel (your followers and new people)' },
                 { value: 'SS_PERFORMANCE', label: 'Trial Reel: new people first, Instagram shows it to your followers if it does well' },
@@ -754,7 +757,7 @@ function openPublish(item, refresh) {
         const at = body.querySelector('[name=now]').checked || !date ? Date.now() : zonedMs(date, body.querySelector('[name=time]').value, state.tz);
         const near = Number.isFinite(at) ? nearbyVideos(posts, { contentId: item.id, at }) : [];
         mount(body.querySelector('[data-spacing]'), near.length
-          ? html`<p class="alert warn small">${SPACING_HOURS} ghante ke andar ek aur video: "${near[0].title}" (${near[0].published ? 'post hua' : 'jaayega'} ${fmtDate(near[0].at)}). Ek din mein ek video sabse achha chalta hai: ise thoda aage rakhein?</p>`
+          ? html`<p class="alert warn small">Within ${SPACING_HOURS} h: "${near[0].title}" (${near[0].published ? 'posted' : 'scheduled'} ${fmtDate(near[0].at)}). One video a day works best — move this one later?</p>`
           : '');
       };
       api('GET', '/api/posts').then((rows) => { posts = rows; nudge(); }).catch(() => {});
@@ -827,7 +830,7 @@ function dmOfferCard(item, dmOffer) {
       <form class="dm-offer-form" id="dm-offer-form" data-id="${item.id}">
         <label class="field"><span>Offer link (https://…)</span><input name="link" type="url" value="${offerLink}" placeholder="https://example.com/offer" required></label>
         <label class="field"><span>Custom message (leave empty to use the default template from Setup)</span><textarea name="message" rows="4" placeholder="Leave empty to use the default (Setup → Advanced → Comment → DM)"></textarea></label>
-        <div class="row"><button class="btn primary" type="submit" id="dm-offer-save">Save offer</button><a class="btn sm ghost" href="#/community" title="Community mein sab DM rules, keywords aur toggles dekho">Sab rules dekho →</a></div>
+        <div class="row"><button class="btn primary" type="submit" id="dm-offer-save">Save offer</button><a class="btn sm ghost" href="#/community" title="${STUDIO.dmRulesLinkTitle}">${STUDIO.dmRulesLink}</a></div>
       </form>
     </div>`;
 }
