@@ -66,3 +66,16 @@ test('range: refuses 409 when no full render exists', async () => {
   );
   assert.equal(db.get('SELECT COUNT(*) AS n FROM jobs').n, 0, 'no job inserted on refusal');
 });
+
+test('range: a succeeded render with no known length refuses 409, not a 500', async () => {
+  const { db, item, version, router } = fixture();
+  db.run("INSERT INTO renders (id, content_id, version_id, status, duration_s, created_at) VALUES (?, ?, ?, 'succeeded', NULL, ?)",
+    'rnd_nolen', item.id, version.id, new Date().toISOString());
+  const m = router.match('POST', `/api/content/${item.id}/editor/range`);
+  const req = mockReq({ versionId: version.id, from: 0, to: 5 });
+  await assert.rejects(
+    () => m.handler(req, {}, m.params),
+    (e) => e.status === 409 && /no known length/.test(e.message),
+  );
+  assert.equal(db.get('SELECT COUNT(*) AS n FROM jobs').n, 0, 'no job inserted on refusal');
+});

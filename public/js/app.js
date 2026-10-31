@@ -263,6 +263,8 @@ document.addEventListener('click', (e) => {
   const now = document.documentElement.getAttribute('data-theme') ?? 'auto';
   applyTheme(THEMES[(THEMES.indexOf(THEMES.includes(now) ? now : 'auto') + 1) % THEMES.length]);
 });
+// Settings → Theme tab (views/setup.js) sends the chosen theme.
+window.addEventListener('app:theme', (e) => { if (THEMES.includes(e.detail)) applyTheme(e.detail); });
 showTheme(storedTheme());
 
 // ── Router and lifecycle ──────────────────────────────────────────────────────
