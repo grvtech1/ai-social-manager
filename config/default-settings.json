@@ -64,7 +64,8 @@
       "elevenlabsModel": "eleven_multilingual_v2",
       "indicf5RefAssetId": null,
       "indicf5RefText": "",
-      "smartPick": false
+      "smartPick": false,
+      "smoothPauses": false
     },
     "captions": {
       "fontSize": 76,
