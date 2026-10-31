@@ -29,7 +29,7 @@ const CURSOR_CYCLES     = 2;
 const CURSOR_BLINK_F    = CURSOR_CYCLES * CURSOR_CYCLE_F;  // 12f
 const CURSOR_BLINK_S    = CURSOR_BLINK_F / FPS;            // 0.400 s
 const CURSOR_W          = 8;   // 4–14 px (cursor rect width)
-const CURSOR_H          = 32;  // >= 20 px (cursor rect height)
+const CURSOR_H          = 32;  // base cursor height (scaled with line height)
 
 // Slot: line slide-in + cursor blink
 const SLOT_F            = LINE_ANIM_F + CURSOR_BLINK_F;    // 20f
@@ -40,8 +40,13 @@ const HIGHLIGHT_RECT_F  = 12;
 const HIGHLIGHT_RECT_S  = HIGHLIGHT_RECT_F / FPS;  // 0.400 s
 const MAG_GLASS_F       = 18;
 const MAG_GLASS_S       = MAG_GLASS_F / FPS;       // 0.600 s
+// Pulse stripe: 2 cycles × 6f, fires after magnifying glass settles
+const PULSE_CYCLE_F     = 6;
+const PULSE_CYCLES_COUNT = 2;
+const PULSE_TOTAL_F     = PULSE_CYCLE_F * PULSE_CYCLES_COUNT;  // 12f
+const PULSE_TOTAL_S     = PULSE_TOTAL_F / FPS;                 // 0.400 s
 
-// Entrance / exit (manual — linear opacity ramp so mid-entrance is between 0 and 1)
+// Entrance / exit (linear opacity ramp so mid-entrance is between 0 and 1)
 const ENTRANCE_DUR      = 10 / FPS;   // 0.333 s = DURATIONS.short
 const EXIT_DUR          = 0.2;
 
@@ -49,11 +54,11 @@ const EXIT_DUR          = 0.2;
 const HEADER_H          = 40;
 const CODE_PAD_LEFT     = 16;
 const CODE_PAD_RIGHT    = 16;
-const CODE_FONT_SIZE    = 28;  // >= TYPE_SCALE.minimum (28)
-const CODE_LINE_H       = 40;
-
-// Max text width for wrapping; 0.6 advance ratio for monospace
+const CODE_FONT_SIZE    = 28;  // base font size >= TYPE_SCALE.minimum (28)
+const CODE_LINE_H       = 40;  // base line height
 const CODE_TEXT_W       = CARD_W - CODE_PAD_LEFT - CODE_PAD_RIGHT;  // 868 px
+
+// 0.6 advance ratio for monospace estimation
 const MONO_ADVANCE      = 0.6;
 
 // ── Monospace width measurement ───────────────────────────────────────────────
@@ -66,13 +71,13 @@ function measureMono(text, size) {
 // ── Token-boundary line wrap ──────────────────────────────────────────────────
 // Splits on whitespace so full identifiers/operators are never cut mid-token.
 
-function wrapCodeLine(line) {
+function wrapCodeLine(line, fontSize = CODE_FONT_SIZE, textW = CODE_TEXT_W) {
   const tokens = String(line).split(/(\s+)/);
   const subLines = [];
   let cur = '';
   for (const tok of tokens) {
     const candidate = cur + tok;
-    if (cur === '' || measureMono(candidate) <= CODE_TEXT_W) {
+    if (cur === '' || measureMono(candidate, fontSize) <= textW) {
       cur = candidate;
     } else {
       if (cur.trim()) subLines.push(cur);
@@ -81,6 +86,22 @@ function wrapCodeLine(line) {
   }
   if (cur) subLines.push(cur);
   return subLines.length ? subLines : [''];
+}
+
+// ── Content zone geometry ─────────────────────────────────────────────────────
+// Returns effective line height and font size so the content zone is always
+// >= 55% filled (visual density bar). size() remains fixed at CARD_H.
+
+function contentGeometry(lineCount) {
+  const count = Math.max(1, Math.min(lineCount, MAX_LINES_VISIBLE));
+  const contentZoneH = CARD_H - HEADER_H - 8;  // 492 px
+  const minLineH = Math.ceil((0.55 * contentZoneH) / count);
+  const maxLineH = Math.floor(contentZoneH / count);
+  const effectiveLineH = Math.min(maxLineH, Math.max(CODE_LINE_H, minLineH));
+  // Font size scales with line height; capped at 60 px; never below TYPE_SCALE.minimum
+  const effectiveFontSize = Math.max(CODE_FONT_SIZE, Math.min(Math.floor(effectiveLineH * 0.65), 60));
+  const effectiveCursorH  = Math.max(CURSOR_H, Math.floor(effectiveLineH * 0.75));
+  return { effectiveLineH, effectiveFontSize, effectiveCursorH };
 }
 
 // ── Move export ───────────────────────────────────────────────────────────────
@@ -95,8 +116,8 @@ export const move = {
   }),
 
   paramsSchema: Object.freeze({
-    lines:         { type: 'list',   label: 'Code lines',                         default: ['const x = 1;'] },
-    language:      { type: 'text',   label: 'Language',                            default: 'javascript' },
+    lines:         { type: 'list',   label: 'Code lines',                              default: ['const x = 1;'] },
+    language:      { type: 'text',   label: 'Language',                                default: 'javascript' },
     highlightLine: { type: 'number', label: 'Highlight line index (0-based, optional)', default: undefined },
   }),
 
@@ -157,6 +178,9 @@ export const move = {
       x: 0, y: 0, w: W, h: H, r: CARD_RX, seed: 0, filterId: 'cc-sh',
     });
 
+    // ── Content geometry (density: >= 55% content zone) ───────────────────────
+    const { effectiveLineH, effectiveFontSize, effectiveCursorH } = contentGeometry(lines.length);
+
     // ── Build content ─────────────────────────────────────────────────────────
     let out = background;
 
@@ -194,9 +218,10 @@ export const move = {
       if (t < lineStart) break;
       enteredIdxs.push(i);
     }
+    const enteredCount = enteredIdxs.length;
 
     // Visible window: last MAX_LINES_VISIBLE entered lines
-    const firstVisible = Math.max(0, enteredIdxs.length - MAX_LINES_VISIBLE);
+    const firstVisible = Math.max(0, enteredCount - MAX_LINES_VISIBLE);
 
     // Code body starts below header
     const codeBodyY = codeAreaY + HEADER_H + 8;
@@ -210,9 +235,8 @@ export const move = {
       const slideX    = n2(lerp(-20, 0, lineEased));
       const lineOp    = i < firstVisible ? FADE_OPACITY : 1.0;
 
-      // rowIdx can be negative (scrolled off but still in SVG for opacity check)
       const rowIdx = vi - firstVisible;
-      const lineY  = n2(codeBodyY + rowIdx * CODE_LINE_H + CODE_FONT_SIZE);
+      const lineY  = n2(codeBodyY + rowIdx * effectiveLineH + effectiveFontSize);
 
       // Security scan: highlight overlay + left-border stripe + magnifying glass
       if (hlLine === i && lineAnimK >= 1) {
@@ -220,32 +244,50 @@ export const move = {
         const rectK     = prog(t, scanStart, HIGHLIGHT_RECT_S);
         if (rectK > 0) {
           const rectEased = settle(rectK);
-          const rectY     = n2(lineY - CODE_FONT_SIZE + (CODE_LINE_H - CODE_LINE_H) / 2);
-          const rectH     = CODE_LINE_H;
+          const rectY     = n2(lineY - effectiveFontSize);
+          const rectH     = effectiveLineH;
+
           // Red semi-transparent overlay
           out += `<rect x="${CODE_PAD_LEFT}" y="${rectY}" width="${W - CODE_PAD_LEFT - CODE_PAD_RIGHT}" height="${rectH}" fill="rgba(220,38,38,0.2)" opacity="${n2(rectEased)}"/>`;
-          // Left-border stripe (width <= 16, height >= 20) — beats e14 "cheap full-bg"
+
+          // Static left-border stripe (width <= 16, height >= 20) — beats e14 "cheap full-bg"
           out += `<rect x="${CODE_PAD_LEFT}" y="${rectY}" width="6" height="${rectH}" fill="rgba(220,38,38,0.8)" opacity="${n2(rectEased)}"/>`;
+
+          // Pulsing left-border stripe: 2 × 6f cycles after magnifying glass settles
+          const pulseStart = scanStart + MAG_GLASS_S;
+          if (t >= pulseStart && t < pulseStart + PULSE_TOTAL_S) {
+            const phaseT       = t - pulseStart;
+            const frameInCycle = Math.floor((phaseT + 1e-9) * FPS) % PULSE_CYCLE_F;
+            const pulseOn      = frameInCycle < 3;
+            const pulseOp      = n2(pulseOn ? 1 : 0);
+            out += `<rect x="${CODE_PAD_LEFT}" y="${rectY}" width="4" height="${rectH}" fill="#dc2626" opacity="${pulseOp}"/>`;
+          }
         }
 
+        // Magnifying glass: travels from upper-right to flagged line (18f Settle path)
         const magK = prog(t, lineStart + LINE_ANIM_S, MAG_GLASS_S);
         if (magK > 0) {
-          const magEased = settle(magK);
-          const magX     = n2(W - CODE_PAD_RIGHT - 44);
-          const magY     = n2(lineY - CODE_FONT_SIZE / 2);
-          out += `<g id="magnify" opacity="${n2(magEased)}" transform="translate(${magX},${magY})">`
+          const magEased  = settle(magK);
+          const magEndX   = n2(W - CODE_PAD_RIGHT - 44);
+          const magEndY   = n2(lineY - effectiveFontSize / 2);
+          // Start position: upper-right, just below header
+          const magStartX = n2(W - CODE_PAD_RIGHT - 20);
+          const magStartY = n2(codeBodyY + effectiveLineH);
+          const magCurX   = n2(lerp(magStartX, magEndX, magEased));
+          const magCurY   = n2(lerp(magStartY, magEndY, magEased));
+          out += `<g id="magnify" opacity="${n2(magEased)}" transform="translate(${magCurX},${magCurY})">`
             + `<circle cx="0" cy="0" r="14" fill="none" stroke="#dc2626" stroke-width="3"/>`
             + `<line x1="10" y1="10" x2="22" y2="22" stroke="#dc2626" stroke-width="3" stroke-linecap="round"/>`
             + `</g>`;
         }
       }
 
-      // Code text (token-wrapped)
-      const subLines = wrapCodeLine(lines[i] ?? '');
+      // Code text (token-wrapped with effective font size)
+      const subLines = wrapCodeLine(lines[i] ?? '', effectiveFontSize, CODE_TEXT_W);
       for (let si = 0; si < subLines.length; si++) {
-        const subY = n2(lineY + si * CODE_LINE_H);
+        const subY = n2(lineY + si * effectiveLineH);
         out += `<text x="${n2(CODE_PAD_LEFT + slideX)}" y="${subY}" `
-          + `font-family="Roboto Mono, monospace" font-size="${CODE_FONT_SIZE}" `
+          + `font-family="Roboto Mono, monospace" font-size="${effectiveFontSize}" `
           + `fill="#d4d4d4" opacity="${lineOp}">${esc(subLines[si])}</text>`;
       }
 
@@ -260,11 +302,28 @@ export const move = {
           const cursorVisible = frameInCycle < CURSOR_ON_F;
           if (cursorVisible) {
             const subLine0 = subLines[0] ?? '';
-            const cursorX  = n2(CODE_PAD_LEFT + measureMono(subLine0, CODE_FONT_SIZE));
-            const cursorY  = n2(lineY - CODE_FONT_SIZE + (CODE_LINE_H - CURSOR_H) / 2);
-            out += `<rect x="${cursorX}" y="${cursorY}" width="${CURSOR_W}" height="${CURSOR_H}" fill="#d4d4d4"/>`;
+            const cursorX  = n2(CODE_PAD_LEFT + measureMono(subLine0, effectiveFontSize));
+            const cursorY  = n2(lineY - effectiveFontSize + (effectiveLineH - effectiveCursorH) / 2);
+            out += `<rect x="${cursorX}" y="${cursorY}" width="${CURSOR_W}" height="${effectiveCursorH}" fill="#d4d4d4"/>`;
           }
         }
+      }
+    }
+
+    // ── Pre-populate upcoming lines at FADE_OPACITY (visual density fill) ─────
+    // Shows lines not yet entered as ghost placeholders so the card is never empty.
+    const windowUsed    = enteredCount - firstVisible;
+    const upcomingStart = enteredCount;
+    for (let i = upcomingStart; i < lines.length; i++) {
+      const rowIdx = windowUsed + (i - upcomingStart);
+      if (rowIdx >= MAX_LINES_VISIBLE) break;
+      const lineY = n2(codeBodyY + rowIdx * effectiveLineH + effectiveFontSize);
+      const subLines = wrapCodeLine(lines[i] ?? '', effectiveFontSize, CODE_TEXT_W);
+      for (let si = 0; si < subLines.length; si++) {
+        const subY = n2(lineY + si * effectiveLineH);
+        out += `<text x="${n2(CODE_PAD_LEFT)}" y="${subY}" `
+          + `font-family="Roboto Mono, monospace" font-size="${effectiveFontSize}" `
+          + `fill="#d4d4d4" opacity="${FADE_OPACITY}">${esc(subLines[si])}</text>`;
       }
     }
 
@@ -286,7 +345,7 @@ export const move = {
     const lastLineEnd = ENTRANCE_DUR + Math.max(0, lineCount - 1) * SLOT_S + LINE_ANIM_S + CURSOR_BLINK_S;
     let scanEnd = 0;
     if (hlLine !== null && hlLine < lineCount) {
-      scanEnd = ENTRANCE_DUR + hlLine * SLOT_S + LINE_ANIM_S + MAG_GLASS_S;
+      scanEnd = ENTRANCE_DUR + hlLine * SLOT_S + LINE_ANIM_S + MAG_GLASS_S + PULSE_TOTAL_S;
     }
     const contentEnd = Math.max(lastLineEnd, scanEnd, ENTRANCE_DUR + EXIT_DUR);
     const end        = Math.min(contentEnd, d);
