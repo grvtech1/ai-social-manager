@@ -622,5 +622,6 @@ test('validateCandidateManifest: accepts a VoxCPM2 manifest carrying the pinned 
       }],
     }],
   };
-  assert.doesNotThrow(() => validateCandidateManifest(manifest, { id: 'vr_vxok01', units }));
+  // run.engine must match manifest engine (security fix 1d: run engine is now required to match).
+  assert.doesNotThrow(() => validateCandidateManifest(manifest, { id: 'vr_vxok01', engine: 'voxcpm2', units }));
 });

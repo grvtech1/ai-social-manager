@@ -94,8 +94,14 @@ const TAGGED_CANDIDATE_FILE = /^candidate_u\d{2,3}_[a-z]{2}[123]\.wav$/;
 
 export function validateCandidateManifest(value,run) {
   const units=run.units ?? parseJson(run.units_json,[]);
-  // Detect engine: default 'indicf5' for manifests without an engine field (backward compat).
+  // Detect engine: default 'indicf5' for manifests without an engine field (backward compat for stored sets).
   const manifestEngine = value?.engine ?? 'indicf5';
+  // (1a) Only known engines are accepted; unknown engine ids are refused immediately.
+  if (manifestEngine !== 'indicf5' && manifestEngine !== 'voxcpm2') throw invalid(`Voice manifest has unknown engine '${manifestEngine}'; expected indicf5 or voxcpm2`);
+  // (1d) Manifest engine must match the run engine.  Legacy stored sets without a run.engine field
+  //      default to 'indicf5', so old data does not break.
+  const runEngine = run.engine ?? 'indicf5';
+  if (manifestEngine !== runEngine) throw invalid(`Voice manifest engine '${manifestEngine}' does not match run engine '${runEngine}'`);
   const expectedRules = manifestEngine === 'voxcpm2' ? VOXCPM2_RULES : INDICF5_RULES;
   if (!value || value.schemaVersion!==1 || value.runId!==run.id || value.rules!==expectedRules || !Array.isArray(value.units) || !units.length || units.length>MAX_VOICE_UNITS || value.units.length!==units.length) throw invalid('The voice candidate manifest does not match this run');
   // VoxCPM2 runs must report the pinned model weights; any other file (changed upstream, wrong revision) is refused.
@@ -114,10 +120,14 @@ export function validateCandidateManifest(value,run) {
       const isTaggedFmt = TAGGED_CANDIDATE_FILE.test(candidate.file) && candidate.file.startsWith(`candidate_${expected.id}_`);
       if (!isOldFmt && !isTaggedFmt) throw invalid('A voice candidate has unsafe filenames, format, size or provenance');
       if (filenames.has(candidate.file) || !Number.isSafeInteger(candidate.seed) || candidate.seed<0 || candidate.seed>2147483647 || seeds.has(candidate.seed) || !HASH.test(candidate.sha256 ?? '') || !Number.isSafeInteger(candidate.bytes) || candidate.bytes<46 || candidate.bytes>MAX_CANDIDATE_BYTES || !Number.isFinite(candidate.seconds) || candidate.seconds<=0 || candidate.seconds>120 || !Array.isArray(candidate.words) || candidate.words.length>300) throw invalid('A voice candidate has unsafe filenames, format, size or provenance');
+      // (1b) Each candidate's declared engine (if present) must match the manifest engine.
+      //      A candidate claiming to be a different engine than the manifest is refused.
+      if (candidate.engine !== undefined && candidate.engine !== manifestEngine) throw invalid(`A voice candidate declares engine '${candidate.engine}' but the manifest engine is '${manifestEngine}'`);
       // Per-engine model and weights hash checks.
-      const candidateEngine = candidate.engine ?? manifestEngine;
-      if (candidateEngine === 'voxcpm2') {
-        if (candidate.model!=='openbmb/VoxCPM2' || !HASH.test(candidate.weightsSha256 ?? '')) throw invalid('A voice candidate has unsafe filenames, format, size or provenance');
+      // candidateEngine always equals manifestEngine here (ensured by the check above).
+      if (manifestEngine === 'voxcpm2') {
+        // (1c) VoxCPM2 candidate weightsSha256 must be the pinned constant, not just any 64-hex string.
+        if (candidate.model!=='openbmb/VoxCPM2' || candidate.weightsSha256!==VOXCPM2_WEIGHTS_SHA256) throw invalid('A voice candidate has unsafe filenames, format, size or provenance');
       } else {
         if (candidate.model!=='AI4Bharat/IndicF5' || candidate.weightsSha256!==INDICF5_WEIGHTS_SHA256) throw invalid('A voice candidate has unsafe filenames, format, size or provenance');
       }
@@ -142,12 +152,25 @@ export function validateCandidateManifest(value,run) {
 /** Called only for output-list entries of this run, before its private cloud files are deleted. */
 export async function importVoiceCandidates({db,run,files,kaggle,dir,inspect=probe,pausesDetect=candidatePauses}) {
   const manifests=files.filter(f=>f.name==='voice_candidates.json');
-  if(!manifests.length)return null; // Older completed runs cannot acquire candidates retroactively.
+  // (1e) VoxCPM2 runs must supply a voice_candidates.json manifest.
+  //      Without it we cannot verify which model weights produced the audio.
+  //      Returning null (accepting unchecked audio) is a security failure for VoxCPM2.
+  if(!manifests.length){
+    if((run.engine??'indicf5')==='voxcpm2')throw invalid('VoxCPM2 run did not produce a voice_candidates.json manifest — refusing unchecked audio import');
+    return null; // Older indicf5 completed runs cannot acquire candidates retroactively.
+  }
   if(manifests.length!==1)throw invalid('Duplicate voice candidate manifest');
   const manifestPath=path.join(dir,'voice_candidates.json');
   await kaggle.download(manifests[0].url,manifestPath,2*1024**2);
   if(fs.statSync(manifestPath).size>2*1024**2)throw invalid('The candidate manifest is too large');
   const manifest=validateCandidateManifest(parseJson(fs.readFileSync(manifestPath,'utf8'),null),run);
+  // (1f) Build per-candidate provenance fields from constants, not from the manifest.
+  //      The manifest was validated above; by rebuilding from constants we ensure that
+  //      even if a future change loosens validation, stored candidates never carry
+  //      attacker-controlled model/engine/hash strings.
+  const constEngine=run.engine??'indicf5';
+  const constModel=constEngine==='voxcpm2'?'openbmb/VoxCPM2':'AI4Bharat/IndicF5';
+  const constWeightsSha256=constEngine==='voxcpm2'?VOXCPM2_WEIGHTS_SHA256:INDICF5_WEIGHTS_SHA256;
   const stored=[],created=[];
   try {
     for(const unit of manifest.units){
@@ -156,7 +179,7 @@ export async function importVoiceCandidates({db,run,files,kaggle,dir,inspect=pro
         const listed=files.filter(f=>f.name===candidate.file);
         if(listed.length!==1)throw invalid(`The run did not preserve ${candidate.file}`);
         const existing=db.all("SELECT * FROM assets WHERE kind='voice_candidate' AND content_id=?",run.content_id).find(a=>{const meta=parseJson(a.meta_json,{});return meta.runId===run.id&&meta.unitId===unit.id&&meta.seed===candidate.seed&&a.sha256===candidate.sha256;});
-        if(existing && safeFile(existing.path) && await sha256File(existing.path)===candidate.sha256){candidates.push({...candidate,assetId:existing.id});continue;}
+        if(existing && safeFile(existing.path) && await sha256File(existing.path)===candidate.sha256){candidates.push({...candidate,engine:constEngine,model:constModel,weightsSha256:constWeightsSha256,assetId:existing.id});continue;}
         const assetId=newId('ast'),dest=path.join(paths.uploads,`${assetId}.wav`);
         fs.mkdirSync(paths.uploads,{recursive:true});created.push(dest);
         await kaggle.download(listed[0].url,dest,MAX_CANDIDATE_BYTES);
@@ -166,7 +189,7 @@ export async function importVoiceCandidates({db,run,files,kaggle,dir,inspect=pro
         if(Math.abs(wav.seconds-candidate.seconds)>1/RATE+0.001)throw invalid('Candidate duration does not match its manifest');
         const checked=await inspect(dest);
         if(!checked.streams?.some(s=>s.codec_type==='audio'&&s.codec_name==='pcm_s16le'&&Number(s.sample_rate)===RATE&&s.channels===1) || checked.streams.some(s=>s.codec_type==='video') || Math.abs(Number(checked.format?.duration)-wav.seconds)>0.01)throw invalid('The candidate media probe failed');
-        candidates.push({...candidate,assetId});
+        candidates.push({...candidate,engine:constEngine,model:constModel,weightsSha256:constWeightsSha256,assetId});
       }
       stored.push({...unit,candidates});
     }
@@ -231,7 +254,9 @@ function candidateSource(db,contentId,version) {
   const meta=parseJson(source.meta_json,{}),candidateSet=meta.voiceCandidates;
   const expected=segmentUnits(version.package.scenes);
   if(expected.length!==candidateSet.units.length || expected.some((u,i)=>unitTextFingerprint(u)!==candidateSet.units[i].textFingerprint))return {fingerprint,source:null};
-  validateCandidateManifest(candidateSet,{id:candidateSet.runId,units:expected});
+  // Pass the stored engine so the run-engine match check (1d) is satisfied when re-validating
+  // a stored candidateSet (the stored engine IS the run engine by construction).
+  validateCandidateManifest(candidateSet,{id:candidateSet.runId,engine:candidateSet.engine??'indicf5',units:expected});
   return {fingerprint,source,meta,candidateSet};
 }
 export function listVoiceCandidates(db,contentId) {

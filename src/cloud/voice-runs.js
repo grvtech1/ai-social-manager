@@ -242,7 +242,8 @@ async function failRun({ db, runId, reason, kaggle, log }) {
  * Returns `{ runId }`.
  */
 // Kaggle-based voice engines: the run stores the engine so dispatch can pick the right kernel.
-const KAGGLE_VOICE_ENGINES = new Set(['indicf5', 'voxcpm2']);
+// Exported for consumers that need to distinguish Kaggle-run engines from render-time engines.
+export const KAGGLE_VOICE_ENGINES = new Set(['indicf5', 'voxcpm2']);
 
 export function queueVoiceRun(db, settings, secrets, { contentId, versionId, refAssetId, engine: engineOverride = null }) {
   if (!slotFor(settings, secrets, 'voice')) {

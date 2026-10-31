@@ -22,7 +22,7 @@ export const ENGINE_CHIP_LABEL = Object.freeze({
  * Falls back to the raw engine id for any engine not in the table.
  */
 export function engineChipLabel(engine) {
-  return ENGINE_CHIP_LABEL[engine] ?? String(engine);
+  return ENGINE_CHIP_LABEL[engine] ?? 'Unknown';
 }
 
 /**
