@@ -22,10 +22,10 @@ export async function mountHookCheck(el, contentId) {
     mount(el, html`
       <details class="hookcheck-card ${allPass ? 'pass' : 'warn'}" ${allPass ? '' : 'open'}>
         <summary class="hookcheck-summary">
-          Hook check — record karne se pehle
+          Hook check — before recording
           ${allPass
-            ? html`<span class="badge good">sab theek</span>`
-            : html`<span class="badge warn">${verdicts.filter((v) => v.status === 'warn').length} dhyan do</span>`}
+            ? html`<span class="badge good">all clear</span>`
+            : html`<span class="badge warn">${verdicts.filter((v) => v.status === 'warn').length} to check</span>`}
         </summary>
         <ul class="hookcheck-list">
           ${verdicts.map((v) => html`
@@ -40,6 +40,6 @@ export async function mountHookCheck(el, contentId) {
     `);
   } catch {
     // Show a small muted hint — never block the Script tab.
-    mount(el, html`<p class="hookcheck-error muted small">Hook check abhi nahi chal paya — script save karke dobara kholo.</p>`);
+    mount(el, html`<p class="hookcheck-error muted small">Hook check could not run — save the script and reopen.</p>`);
   }
 }

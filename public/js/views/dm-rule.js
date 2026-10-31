@@ -30,7 +30,7 @@ export function dmCard(v, { noun = 'video' } = {}) {
       ${field({ label: 'Every comment gets the DM (no keyword needed)', name: 'everyComment', type: 'checkbox', value: r?.every_comment === 1, help: 'Comments with a link, your own comments and a second comment by the same person still get none.' })}
       ${field({ label: 'Keywords (comma-separated; not needed with "every comment")', name: 'keywords', value: keywords, attrs: 'placeholder="plus"' })}
       ${field({ label: 'DM message (sent exactly as written; link + short steps)', name: 'message', type: 'textarea', value: r?.message ?? '', attrs: 'rows="5" maxlength="900"' })}
-      ${field({ label: 'Public reply under the comment (optional)', name: 'publicReply', value: r?.public_reply ?? '', attrs: 'maxlength="300" placeholder="DM check karo ✅"' })}
+      ${field({ label: 'Public reply under the comment (optional)', name: 'publicReply', value: r?.public_reply ?? '', attrs: 'maxlength="300" placeholder="Check my DM ✅"' })}
       ${field({ label: `On: send this ${noun}’s DM for eligible comments`, name: 'enabled', type: 'checkbox', value: Boolean(r?.enabled) })}
       <div class="row"><button class="btn primary sm" type="submit">Save</button><button class="btn sm" type="button" data-dm-check="${v.id}">Check now (nothing is sent)</button></div>
     </form>

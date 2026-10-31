@@ -5,7 +5,7 @@ const stampIso = (s) => `${s.slice(0, 10)}T${s.slice(11, 13)}:${s.slice(14, 16)}
 const gb = (n) => (n / 1e9).toFixed(2);
 
 // Kaggle accounts (src/cloud/accounts.js): each saved token's account, the jobs it does, and this Kaggle week's GPU.
-const ROLE_LABEL = { render: 'Video render', transcribe: 'Takes transcription', clips: 'AI clips', voice: 'Awaaz (IndicF5)' };
+const ROLE_LABEL = { render: 'Video render', transcribe: 'Takes transcription', clips: 'AI clips', voice: 'Voice (IndicF5)' };
 const hours = (m) => (m / 60).toFixed(1);
 function kaggleCard(k) {
   const name = (a) => (a.configured ? a.owner ?? 'token saved: press Check' : 'no token');
@@ -70,8 +70,8 @@ export async function render(el) {
       mount(body, html`
         ${o.lastBackup && o.lastBackup.ok === false ? html`<div class="backup-failed-banner">
           <div>
-            <strong>Backup fail ho gaya</strong>
-            <p>${o.lastBackup.problem ?? 'Backup could not complete'} &mdash; <a href="#/operations">Operations</a> mein dekho.</p>
+            <strong>Backup failed</strong>
+            <p>${o.lastBackup.problem ?? 'Backup could not complete'} &mdash; <a href="#/operations">Check in Operations.</a></p>
           </div>
         </div>` : ''}
         <div class="grid g2">

@@ -3,7 +3,7 @@ import { barChart, lineChart } from '../charts.js';
 import { render as renderLearning } from './learning.js';
 
 const pct = (v) => (Number.isFinite(v) ? `${v.toFixed(1)}%` : '—');
-// "Views kyun?" cells: a number the platform did not give is a dash, never a guess.
+// "Why views?" cells: a number the platform did not give is a dash, never a guess.
 const pctOr = (v) => (Number.isFinite(v) ? `${Math.round(v)}%` : '—');
 const secondsOr = (v) => (Number.isFinite(v) ? `${v.toFixed(1)} s` : '—');
 const countOr = (v) => (Number.isFinite(v) ? num(v) : '—');
@@ -38,17 +38,17 @@ export async function render(el, rest = [], params = {}) {
         });
       }));
     },
-    // "Views kam kyun?" (src/analytics/why-views.js): each video's opening, watch and reach next to his own middle values.
+    // "Why views?" (src/analytics/why-views.js): each video's opening, watch and reach next to his own middle values.
     async why() {
       const w = await api('GET', '/api/analytics/why-views');
       if (!w.videos.length) {
-        mount(body, html`<div class="alert info"><span>Abhi app se koi video post nahi hua. Post hone ke baad yahan har video ka hisaab dikhega.</span></div>`);
+        mount(body, html`<div class="alert info"><span>No videos posted from the app yet. Each video's numbers will appear here after it is posted.</span></div>`);
         return;
       }
       mount(body, html`
-        <div class="card"><h2>Views kam kyun?</h2>
-          <p class="small muted">Har naya Short ya Reel pehle lagbhag ${w.rules.testBatch} logon ko dikhaya jaata hai. Agar log pehle 3 second mein swipe na karein aur kaafi dekhein, platform use aage dikhata hai. Neeche har video ka yahi hisaab hai, sirf platform ke diye numbers se.</p>
-          <div class="table-wrap"><table><thead><tr><th>Video</th><th>Kaun bola</th><th class="num">IG: 3 sec mein swipe</th><th class="num">IG: average dekha</th><th class="num">YT: ruke</th><th class="num">Views YT / IG / FB</th><th>Matlab</th></tr></thead><tbody>
+        <div class="card"><h2>Why did views drop?</h2>
+          <p class="small muted">Each new Short or Reel is shown to about ${w.rules.testBatch} people first. If they stay past 3 seconds and watch enough, the platform shows it to more people. Below is the breakdown for each video, using only the numbers the platform provided.</p>
+          <div class="table-wrap"><table><thead><tr><th>Video</th><th>Who speaks</th><th class="num">IG: 3-sec skip</th><th class="num">IG: avg watched</th><th class="num">YT: stayed</th><th class="num">Views YT / IG / FB</th><th>Signal</th></tr></thead><tbody>
             ${w.videos.map((v) => html`<tr>
               <td>${v.title}<div class="small muted">${v.publishedAt ? fmtDate(v.publishedAt, false) : ''}${v.durationS ? ` · ${Math.round(v.durationS)} s` : ''}</div></td>
               <td>${w.speakers[v.speaker] ?? v.speaker}</td>
@@ -59,18 +59,18 @@ export async function render(el, rest = [], params = {}) {
               <td class="small">${v.verdict.text}</td>
             </tr>`)}
           </tbody></table></div>
-          <p class="small muted">Aapka median: IG swipe ${pctOr(w.median.igSkip)} · IG average dekha ${secondsOr(w.median.igAvgS)} · YT views ${countOr(w.median.ytViews)} · IG views ${countOr(w.median.igViews)}</p>
+          <p class="small muted">Your median: IG skip ${pctOr(w.median.igSkip)} · IG avg watched ${secondsOr(w.median.igAvgS)} · YT views ${countOr(w.median.ytViews)} · IG views ${countOr(w.median.igViews)}</p>
         </div>
-        <div class="card"><h2>Kaun bola: chehra vs AI awaaz</h2>
-          <div class="table-wrap"><table><thead><tr><th>Kaun</th><th class="num">Videos</th><th class="num">IG swipe (median)</th><th class="num">IG average dekha</th><th class="num">YT views</th><th class="num">IG views</th></tr></thead><tbody>
-            ${w.bySpeaker.map((g) => html`<tr><td>${g.label}${g.early ? html` <span class="badge">abhi kam data</span>` : ''}</td><td class="num">${g.videos}</td><td class="num">${pctOr(g.igSkip)}</td><td class="num">${secondsOr(g.igAvgS)}</td><td class="num">${countOr(g.ytViews)}</td><td class="num">${countOr(g.igViews)}</td></tr>`)}
+        <div class="card"><h2>Who speaks: face vs AI voice</h2>
+          <div class="table-wrap"><table><thead><tr><th>Who</th><th class="num">Videos</th><th class="num">IG skip (median)</th><th class="num">IG avg watched</th><th class="num">YT views</th><th class="num">IG views</th></tr></thead><tbody>
+            ${w.bySpeaker.map((g) => html`<tr><td>${g.label}${g.early ? html` <span class="badge">early data</span>` : ''}</td><td class="num">${g.videos}</td><td class="num">${pctOr(g.igSkip)}</td><td class="num">${secondsOr(g.igAvgS)}</td><td class="num">${countOr(g.ytViews)}</td><td class="num">${countOr(g.igViews)}</td></tr>`)}
           </tbody></table></div>
-          <p class="small muted">${w.bySpeaker.some((g) => g.early) ? `Jis group mein ${w.rules.minGroup} se kam videos hain, uska median abhi sirf ishaara hai, faisla nahi. Dono tarah ke videos banate raho: numbers apne aap bataayenge.` : 'Kam swipe aur zyada dekha = behtar.'}</p>
+          <p class="small muted">${w.bySpeaker.some((g) => g.early) ? `Groups with fewer than ${w.rules.minGroup} videos show an early estimate, not a final result. Keep making both types: the numbers will tell.` : 'Lower skip rate and more watched = better.'}</p>
         </div>
-        <div class="card"><h2>Kya karein</h2><ul class="small">
-          <li><strong>Opening:</strong> pehle 1–2 second mein sabse dilchasp cheez: result, hairani, ya aapka chehra aur ek bada daava. Company ya model ke naam baad mein.</li>
-          <li><strong>Beech:</strong> har line kuch naya de. Jo line kuch nahi deti, AI Edit se hatao.</li>
-          <li><strong>Comments:</strong> comment ka keyword pehle 5 second mein screen pe, aur pehle ghante mein har comment ka jawab.</li>
+        <div class="card"><h2>What to do</h2><ul class="small">
+          <li><strong>Opening:</strong> Put the most interesting thing in the first 1–2 seconds: a result, a surprise, or your face with a bold claim. Brand or model names can come later.</li>
+          <li><strong>Middle:</strong> Every line should add something new. Lines that add nothing — cut them with AI Edit.</li>
+          <li><strong>Comments:</strong> Put the comment keyword on screen in the first 5 seconds, and reply to every comment in the first hour.</li>
         </ul></div>`);
     },
     async overview() {
@@ -78,7 +78,7 @@ export async function render(el, rest = [], params = {}) {
       summary = sum;
       const s = summary;
       if (!s.posts.length) {
-        mount(body, html`<div class="results-empty"><p class="results-empty-msg">Abhi tak app se koi video post nahi hua. Jo videos aapne seedha YouTube Studio ya Instagram par daali, unke numbers <strong>Published links</strong> tab mein hain.</p><div class="row"><button class="btn primary results-empty-cta" data-go-tab="links" type="button">Published links kholo →</button><a class="btn" href="#/studio">Videos page</a></div></div>`);
+        mount(body, html`<div class="results-empty"><p class="results-empty-msg">No videos posted from the app yet. Videos you posted directly to YouTube Studio or Instagram have their numbers in the <strong>Published links</strong> tab.</p><div class="row"><button class="btn primary results-empty-cta" data-go-tab="links" type="button">Open Published links →</button><a class="btn" href="#/studio">Videos page</a></div></div>`);
         body.querySelector('[data-go-tab]').onclick = () => el.querySelector('#a-tabs [data-tab="links"]')?.click();
         return;
       }
@@ -135,7 +135,7 @@ export async function render(el, rest = [], params = {}) {
           ${field({ label: 'Posted on (optional)', name: 'publishedAt', type: 'date' })}
           <div><button class="btn primary" type="submit">Track</button></div></form></div>
         ${list.length ? html`<div class="card"><div class="spread"><h2>Tracked posts (${list.length})</h2><button class="btn sm" data-refresh type="button">Refresh numbers</button></div>
-          ${src ? html`<p class="small">Apne aap aate hain: ${src.youtubeKey ? '✓' : '✗'} YouTube views/likes (Data API key) · ${src.youtubeConnected ? '✓' : '✗'} YouTube avg % viewed, shares (channel connected) · ${src.instagramConnected ? '✓' : '✗'} Instagram views, reach, skip rate, saves (Instagram connected) · ${src.facebookConnected ? '✓' : '✗'} Facebook Reel plays, reach, watch time (Page connected). ✗ wale Publishing → Accounts mein jodo, ya Numbers… mein type karo. "Stayed to watch" sirf Studio se type hota hai.</p>` : ''}
+          ${src ? html`<p class="small">Auto-collected: ${src.youtubeKey ? '✓' : '✗'} YouTube views/likes (Data API key) · ${src.youtubeConnected ? '✓' : '✗'} YouTube avg % viewed, shares (channel connected) · ${src.instagramConnected ? '✓' : '✗'} Instagram views, reach, skip rate, saves (Instagram connected) · ${src.facebookConnected ? '✓' : '✗'} Facebook Reel plays, reach, watch time (Page connected). Connect the ones with ✗ in Publishing → Accounts, or type them in Numbers…. "Stayed to watch" must be typed from Studio.</p>` : ''}
           <div class="table-wrap"><table><thead><tr><th>Post</th><th>Platform</th><th class="num">Views</th><th class="num">Stayed / skip</th><th class="num">Avg watched</th><th class="num">Likes</th><th class="num">Shares</th><th class="num">Follows / subs</th><th>Updated</th><th></th></tr></thead><tbody>
             ${list.map((l) => html`<tr><td><a href="${l.url}" target="_blank" rel="noopener noreferrer">${l.title ?? l.remoteId}</a><div class="help">${l.publishedAt ? fmtDate(l.publishedAt, false) : 'date unknown'}${l.durationSeconds ? ` · ${num(l.durationSeconds, 0)} s` : ''}${l.unavailable.length ? html` · <span class="badge warn" title="${l.unavailable.map((u) => u.reason).join(' · ')}">check link</span>` : ''}${l.videoFile ? html` · 🎬 ${l.videoFile}${mine && !files.includes(l.videoFile) ? html` <span class="badge warn">file not in folder</span>` : ''}` : ''}</div></td>
               <td>${l.platform}</td><td class="num">${num(l.latest.views?.value)}</td><td class="num">${stayedOrSkip(l)}</td><td class="num">${avgWatched(l)}</td>
@@ -159,17 +159,17 @@ export async function render(el, rest = [], params = {}) {
     async experiments() {
       const [list, live] = await Promise.all([api('GET', '/api/experiments'), api('GET', '/api/experiments/live').catch(() => [])]);
       mount(body, html`
-        ${live.length ? html`<div class="card"><h2>Prayog jo khud chal rahe hain</h2>
-          <p class="small muted">Har video se app seekhta hai. "Kaun bola" aur "topic" har video se khud padhe jaate hain; hook ka prayog har naye script ko ek taraf deta hai. Jo taraf saaf behtar nikle, uska rule aapki "haan" ke baad hi lagta hai.</p>
+        ${live.length ? html`<div class="card"><h2>Active experiments</h2>
+          <p class="small muted">The app learns from every video. "Who speaks" and "topic" are read from each video automatically; the hook experiment assigns each new script to one side. Once one side is clearly better, the rule is applied only after your yes.</p>
           ${live.map((x) => html`<div class="live-exp">
-            <div class="spread"><strong>${x.name}</strong><span class="badge">${x.source === 'detected' ? 'har video se khud' : 'har naye script mein'}</span></div>
+            <div class="spread"><strong>${x.name}</strong><span class="badge">${x.source === 'detected' ? 'auto-detected' : 'per new script'}</span></div>
             <p class="small">${x.hypothesis}</p>
-            ${x.lines.length ? html`<ul class="small">${x.lines.map((l) => html`<li>${l}</li>`)}</ul>` : html`<p class="small muted">Abhi kisi video ke is prayog wale numbers nahi aaye (us waqt ke, jo neeche likha hai).</p>`}
+            ${x.lines.length ? html`<ul class="small">${x.lines.map((l) => html`<li>${l}</li>`)}</ul>` : html`<p class="small muted">No numbers yet for any video in this experiment (for the time window shown below).</p>`}
             <p class="small"><strong>${x.verdict}</strong></p>
-            ${x.next ? html`<p class="small muted">Agla naya script: ${x.next}</p>` : ''}
-            ${x.rules.filter((r) => r.status === 'candidate').map((r) => html`<div class="alert good"><span>Rule banaun? <strong>${r.text}</strong></span><span class="row"><button class="btn sm primary" type="button" data-rule-yes="${r.key}">Haan</button><button class="btn sm" type="button" data-rule-no="${r.key}">Nahi</button></span></div>`)}
-            ${x.rules.filter((r) => r.status === 'confirmed').map((r) => html`<div class="alert info"><span>✓ Rule laga: ${r.text}</span><button class="btn sm ghost" type="button" data-rule-no="${r.key}">Hatao</button></div>`)}
-            ${x.rules.filter((r) => r.status === 'refuted').map((r) => html`<p class="small muted">Aapne "nahi" kaha tha: ${r.text} <button class="btn sm ghost" type="button" data-rule-yes="${r.key}">Ab laga do</button></p>`)}
+            ${x.next ? html`<p class="small muted">Next new script: ${x.next}</p>` : ''}
+            ${x.rules.filter((r) => r.status === 'candidate').map((r) => html`<div class="alert good"><span>Apply rule? <strong>${r.text}</strong></span><span class="row"><button class="btn sm primary" type="button" data-rule-yes="${r.key}">Yes</button><button class="btn sm" type="button" data-rule-no="${r.key}">No</button></span></div>`)}
+            ${x.rules.filter((r) => r.status === 'confirmed').map((r) => html`<div class="alert info"><span>✓ Rule active: ${r.text}</span><button class="btn sm ghost" type="button" data-rule-no="${r.key}">Remove</button></div>`)}
+            ${x.rules.filter((r) => r.status === 'refuted').map((r) => html`<p class="small muted">You declined: ${r.text} <button class="btn sm ghost" type="button" data-rule-yes="${r.key}">Apply now</button></p>`)}
           </div>`)}
         </div>` : ''}
         <p class="small muted">One variable at a time, hypothesis written before the posts go out, compared within one platform at the same post age. A "directional" result is a lead to re-test, never a permanent rule.</p>
@@ -188,18 +188,18 @@ export async function render(el, rest = [], params = {}) {
           await views.experiments();
         });
       });
-      // His answer to a rule a prayog suggests: haan confirms it (rules.js); nahi, or hatao, puts it aside.
+      // His answer to a rule an experiment suggests: yes confirms it (rules.js); no, or remove, puts it aside.
       body.querySelectorAll('[data-rule-yes]').forEach((b) => {
         b.onclick = () => act(b, async () => {
           await api('POST', `/api/learning/rules/${encodeURIComponent(b.dataset.ruleYes)}/confirm`);
           await views.experiments();
-        }, 'Rule lag gaya: agle scripts aur videos isse chalenge');
+        }, 'Rule applied: next scripts and videos will follow it');
       });
       body.querySelectorAll('[data-rule-no]').forEach((b) => {
         b.onclick = () => act(b, async () => {
           await api('POST', `/api/learning/rules/${encodeURIComponent(b.dataset.ruleNo)}/undo`);
           await views.experiments();
-        }, 'Theek hai: ye rule nahi lagega');
+        }, 'Noted: this rule will not be applied');
       });
       body.querySelector('#exp-form').onsubmit = (e) => {
         e.preventDefault();
@@ -238,7 +238,7 @@ export async function render(el, rest = [], params = {}) {
   };
   // Open on the check-ins when some are waiting: those numbers are what the learning runs on.
   const waiting = await api('GET', '/api/analytics/due').then((d) => d.length).catch(() => 0);
-  tabs(el.querySelector('#a-tabs'), [['due', waiting ? `Numbers due (${waiting})` : 'Numbers due'], ['why', 'Views kyun?'], ['overview', 'Dashboard'], ['links', 'Published links'], ['experiments', 'Experiments'], ['import', 'Import & definitions']], (k) => views[k]().catch((e) => mount(body, html`<div class="alert danger">${e.message}</div>`)), waiting ? 'due' : 'why');
+  tabs(el.querySelector('#a-tabs'), [['due', waiting ? `Numbers due (${waiting})` : 'Numbers due'], ['why', 'Why views?'], ['overview', 'Dashboard'], ['links', 'Published links'], ['experiments', 'Experiments'], ['import', 'Import & definitions']], (k) => views[k]().catch((e) => mount(body, html`<div class="alert danger">${e.message}</div>`)), waiting ? 'due' : 'why');
   // Outer Numbers / Learning toggle. params.tab=learning arrives from the #/learning redirect.
   const initialOuter = params?.tab === 'learning' ? 'learning' : 'numbers';
   tabs(el.querySelector('#a-outer-tabs'), [['numbers', 'Numbers'], ['learning', 'Learning']], async (k) => {

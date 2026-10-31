@@ -23,7 +23,7 @@ function stepBadge(status) {
 function engineCard(e, chosen, onChoose) {
   const checked = chosen === e.id;
   const id = `fullai-engine-${e.id}`;
-  const ownBadge = e.ownVoice ? html`<span class="badge good">aapki awaaz</span> ` : '';
+  const ownBadge = e.ownVoice ? html`<span class="badge good">your voice</span> ` : '';
   const costText = e.estimate.credits != null
     ? `~${e.estimate.credits} credits`
     : 'free';
@@ -73,7 +73,7 @@ export function mountFullAi(body, item, refresh, stillShown = () => true) {
     try {
       data = await api('GET', `/api/content/${id}/full-ai`);
     } catch (err) {
-      if (stillShown()) mount(body, html`<div class="alert danger"><span>Poori AI video data nahi aayi: ${err.message}</span></div>`);
+      if (stillShown()) mount(body, html`<div class="alert danger"><span>AI voice video data could not be loaded: ${err.message}</span></div>`);
       return;
     }
     if (!stillShown()) return;
@@ -89,22 +89,22 @@ export function mountFullAi(body, item, refresh, stillShown = () => true) {
 
     remount(body, html`
       <div class="fullai-panel">
-        <p class="fullai-lead">Poori AI video: script se seedha video — awaaz choose karo, AI clips optional, baaki sab automatic.</p>
+        <p class="fullai-lead">AI voice video: script to video end-to-end — choose a voice, AI clips are optional, everything else is automatic.</p>
 
-        ${humanOnly ? html`<div class="alert warn fullai-humanonly-warn" role="alert"><strong>Human-only mode ON hai:</strong> QC ek AI-awaaz video ko rok dega jab tak aap Setup → Publishing mein Human-only band nahi karte.</div>` : ''}
+        ${humanOnly ? html`<div class="alert warn fullai-humanonly-warn" role="alert"><strong>Human-only mode is on:</strong> QC will block an AI voice video until you turn off Human-only in Setup → Publishing.</div>` : ''}
 
         <section class="fullai-section" aria-labelledby="fullai-voice-heading">
-          <h3 id="fullai-voice-heading">Awaaz chuniye</h3>
-          <div class="fullai-engines" id="${formId}-engines" role="radiogroup" aria-label="Awaaz engine">
+          <h3 id="fullai-voice-heading">Choose voice</h3>
+          <div class="fullai-engines" id="${formId}-engines" role="radiogroup" aria-label="Voice engine">
             ${engines.map((e) => engineCard(e, defaultEngine))}
           </div>
           ${voiceRun ? html`
             <div class="fullai-voice-run">
-              <span>Awaaz run: <strong>${voiceRun.status}</strong></span>
+              <span>Voice run: <strong>${voiceRun.status}</strong></span>
               ${voiceRun.cancellable ? html`
                 <button class="btn sm danger" type="button" data-cancel-run="${voiceRun.id}">Stop</button>
               ` : ''}
-              ${voiceRun.cleanupPending?.length ? html`<span class="small muted"> · cleanup chal raha hai</span>` : ''}
+              ${voiceRun.cleanupPending?.length ? html`<span class="small muted"> · cleanup running</span>` : ''}
               ${voiceRun.error ? html`<span class="small danger fullai-run-error">${voiceRun.error}</span>` : ''}
             </div>` : ''}
           ${elevenlabsCredits ? html`<p class="small fullai-credits-row">ElevenLabs credits baaki: <strong>${elevenlabsCredits.left}</strong> / ${elevenlabsCredits.limit}${elevenlabsCredits.resetsAt ? ` · reset: ${new Date(elevenlabsCredits.resetsAt).toLocaleDateString('en-IN')}` : ''}</p>` : ''}
@@ -114,7 +114,7 @@ export function mountFullAi(body, item, refresh, stillShown = () => true) {
           <h3 id="fullai-clips-heading">AI clips (optional)</h3>
           <div class="fullai-clips-row" role="radiogroup" aria-label="AI clips engine">
             <label class="fullai-clips-option">
-              <input type="radio" name="fullai-clips" value="none" checked> Koi AI clips nahi
+              <input type="radio" name="fullai-clips" value="none" checked> No AI clips
             </label>
             ${aiClipEngines.map((e) => html`
               <label class="fullai-clips-option">
@@ -135,11 +135,11 @@ export function mountFullAi(body, item, refresh, stillShown = () => true) {
           <button class="btn primary fullai-start-btn" type="button" data-start
             ${running ? 'disabled' : ''}>
             ${running
-              ? html`<span class="spin" aria-hidden="true"></span> Chal raha hai…`
-              : started ? 'Dobara shuru karo' : 'Shuru karo'}
+              ? html`<span class="spin" aria-hidden="true"></span> Working…`
+              : started ? 'Restart' : 'Start'}
           </button>
           ${running ? html`<span class="small muted">Automatically updates every 15 s.</span>` : ''}
-          ${anyFailed ? html`<span class="badge danger small">Kuch fail hua — ek step check karo</span>` : ''}
+          ${anyFailed ? html`<span class="badge danger small">A step failed — check the steps above</span>` : ''}
         </div>
       </div>`);
 
@@ -149,7 +149,7 @@ export function mountFullAi(body, item, refresh, stillShown = () => true) {
       act(btn, async () => {
         const checkedEngine = body.querySelector('input[name="fullai-voice"]:checked');
         if (!checkedEngine) {
-          toast('Pehle awaaz chuniye', 'bad');
+          toast('Choose a voice first', 'bad');
           return;
         }
         const voiceEngine = checkedEngine.value;
@@ -159,7 +159,7 @@ export function mountFullAi(body, item, refresh, stillShown = () => true) {
           voice: { engine: voiceEngine },
           aiClips: { engine: aiClipsEngine },
         });
-        toast('Poori AI video shuru ho gaya!');
+        toast('AI voice video started!');
         render();
       });
     });
@@ -183,7 +183,7 @@ export function mountFullAi(body, item, refresh, stillShown = () => true) {
   }
 
   render().catch((err) => {
-    if (stillShown()) mount(body, html`<div class="alert danger"><span>Panel load nahi hua: ${err.message}</span></div>`);
+    if (stillShown()) mount(body, html`<div class="alert danger"><span>Panel could not load: ${err.message}</span></div>`);
   });
 
   // Cleanup: stop polling when the panel is replaced.

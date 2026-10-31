@@ -23,7 +23,7 @@ export function editorEntryCard(item) {
       <span class="ee-icon">${icon(locked ? 'lock' : 'film')}</span>
       <div class="ee-intro">
         <h3 id="ee-title">Editor</h3>
-        <p class="help">${locked ? 'Ye video ' + (item.state === 'published' ? 'publish ho chuki hai' : 'upload ho rahi hai') + ', isliye ab edit nahi hoti. Badlaav chahiye to nayi editable video banao.' : 'Sab editing ek badi screen par, step by step. Badlaav draft mein save hote hain; naya render sirf Apply par banta hai.'}</p>
+        <p class="help">${locked ? (item.state === 'published' ? 'This video is published' : 'This video is being uploaded') + ' — editing is locked. To make changes, create a new editable video.' : 'All editing on one big screen, step by step. Changes save to draft; a new render only happens on Apply.'}</p>
       </div>
       ${locked ? '' : html`<span class="ee-draft small" data-ee-draft aria-live="polite"></span>
       <a class="btn primary ee-open" href="${editorHref(item.id)}">Editor kholo →</a>`}
@@ -39,7 +39,7 @@ const DRAFT_TTL_MS = 30_000;
 const drafts = new Map();              // contentId → { at, dirty, pending }
 
 function paint(chip, dirty) {
-  chip.textContent = dirty ? 'Draft mein badlaav hain: Apply baaki' : '';
+  chip.textContent = dirty ? 'Draft has changes — Apply to render' : '';
   chip.classList.toggle('pending', Boolean(dirty));
 }
 

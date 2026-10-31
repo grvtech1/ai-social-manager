@@ -51,7 +51,7 @@ export async function render(el) {
           <div class="spread"><h2>Instagram Reels</h2>${badge(ig.status)}</div>
           ${ig.account_name ? html`<p>Account: <strong>@${ig.account_name}</strong> (${ig.details?.accountType ?? ''}) · token until ${fmtDate(ig.token_expires_at)}</p>` : ''}
           ${ig.last_error ? html`<div class="alert warn"><span>${ig.last_error}</span></div>` : ''}
-          ${ig.details?.trialReelIneligible ? html`<div class="alert info"><span>Trial Reel is off: Instagram ne pehle ek video ke liye refuse kiya tha. Jab lagta hai account eligible ho gaya, "Trial Reel phir se try karo" dabao.</span><button class="btn sm" data-reset-trial type="button">Trial Reel phir se try karo</button></div>` : ''}
+          ${ig.details?.trialReelIneligible ? html`<div class="alert info"><span>Trial Reel is off: Instagram previously refused one video. When the account looks eligible again, press "Try Trial Reel again".</span><button class="btn sm" data-reset-trial type="button">Try Trial Reel again</button></div>` : ''}
           <details class="reqs" ${ig.status === 'connected' ? '' : 'open'}><summary>Requirements</summary>
           <ul class="small">
             <li>Instagram <strong>Professional</strong> account (Business or Creator). No Facebook Page needed with Instagram Login.</li>

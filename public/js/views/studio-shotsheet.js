@@ -23,11 +23,11 @@ export async function openShotSheet(contentId) {
   try {
     ({ sheet } = await api('GET', `/api/content/${contentId}/shotsheet`));
   } catch {
-    toast('Shot sheet nahi khul paya — dobara koshish karo.');
+    toast('Shot sheet could not be opened — try again.');
     return;
   }
   if (!sheet) {
-    modal('Shot sheet', html`<p class="muted">Script taiyaar nahi hua abhi.</p>`);
+    modal('Shot sheet', html`<p class="muted">Script not ready yet.</p>`);
     return;
   }
 

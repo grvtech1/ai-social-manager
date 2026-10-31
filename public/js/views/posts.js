@@ -19,7 +19,7 @@ const safeUrl = (u) => (/^https:\/\/[^\s"'<>]+$/i.test(String(u ?? '')) ? u : nu
 const stateBadge = (s) => html`<span class="badge ${STATE[s]?.[1] ?? ''}">${STATE[s]?.[0] ?? s}</span>`;
 const kindBadge = (k) => html`<span class="badge">${KINDS[k]?.label ?? k}</span>`;
 // The look a post is made in (src/imageposts/templates); classic posts carry no badge.
-const TEMPLATE_NAMES = Object.freeze({ breaking: 'Breaking News', chat: 'Chat Screenshot', quiz: 'Guess Karo', mistake: 'Galti vs Sahi', top3: 'Top 3 Countdown', classic: 'Classic' });
+const TEMPLATE_NAMES = Object.freeze({ breaking: 'Breaking News', chat: 'Chat Screenshot', quiz: 'Guess', mistake: 'Galti vs Sahi', top3: 'Top 3 Countdown', classic: 'Classic' });
 const templateBadge = (t) => (t && t !== 'classic' ? html`<span class="badge info">${TEMPLATE_NAMES[t] ?? t}</span>` : '');
 const templated = (p) => Boolean(p.template && p.template !== 'classic');
 
@@ -204,7 +204,7 @@ function slideFields(s, i) {
     }
   }
   if (s.type === 'timeline') out.push(field({ label: 'Events (one per line: WHEN | text; start the turning point with !)', name: `${i}.eventLines`, type: 'textarea', value: eventLines(s.events) }));
-  if (s.type === 'lesson') out.push(field({ label: 'Items show as', name: `${i}.tone`, type: 'select', value: s.tone ?? 'dont', options: [{ value: 'dont', label: 'Mat karo (red cross)' }, { value: 'do', label: 'Karo (green tick)' }, { value: 'info', label: 'Jaankari (tick)' }] }));
+  if (s.type === 'lesson') out.push(field({ label: 'Items show as', name: `${i}.tone`, type: 'select', value: s.tone ?? 'dont', options: [{ value: 'dont', label: 'Don\'t do (red cross)' }, { value: 'do', label: 'Do (green tick)' }, { value: 'info', label: 'Jaankari (tick)' }] }));
   if (s.type === 'answer') out.push(field({ label: 'Right answer', name: `${i}.answer`, type: 'select', value: s.answer, options: ['A', 'B', 'C', 'D'] }));
   if (s.type === 'shot') out.push(field({ label: 'Remove this slide', name: `${i}.remove`, type: 'checkbox', value: false }));
   return out;
@@ -278,7 +278,7 @@ function valueCard(d) {
   const misses = v.items.filter((i) => !i.ok).length;
   return html`
     <details class="card value-card"${misses ? raw(' open') : ''}>
-      <summary><strong>Value check: ${v.passed}/${v.total}</strong> <span class="small muted">· kya ye post scroll rokegi aur kaam ki baat degi</span></summary>
+      <summary><strong>Value check: ${v.passed}/${v.total}</strong> <span class="small muted">· will this post stop the scroll and say something useful</span></summary>
       <ul class="value-list">${v.items.map((i) => html`
         <li class="${i.ok ? 'ok' : i.critical ? 'miss critical' : 'miss'}">
           <span class="value-mark" aria-hidden="true">${i.ok ? '✓' : '!'}</span>
@@ -298,7 +298,7 @@ function hooksCard(d) {
   return html`
     <div class="card hooks-card">
       <h3>Aur hooks <span class="small muted">· AI ke likhe dusre andaaz; dabao to cover isi se dobara banega</span></h3>
-      <p class="small">Abhi cover par: <strong class="hook-now">${hookHtml(d.spec.slides[0]?.hook)}</strong></p>
+      <p class="small">Current cover: <strong class="hook-now">${hookHtml(d.spec.slides[0]?.hook)}</strong></p>
       <ul class="hook-list">${options.map((h, i) => html`<li><span class="hook-text">${hookHtml(h)}</span><button class="btn sm" type="button" data-hook="${i}">Ye lagao</button></li>`)}</ul>
     </div>`;
 }
@@ -308,21 +308,21 @@ function photoCard(d) {
   const query = d.spec.photoQuery ?? (d.kind === 'news' ? d.title : '');
   return html`
     <details class="card photo-finder"${d.kind === 'news' && d.coverPhoto && !d.spec.slides[0]?.photo ? raw(' open') : ''}>
-      <summary><strong>Asli photo dhoondo</strong> <span class="small muted">· free licence wali photos (Wikimedia Commons), credit apne aap lagta hai</span></summary>
+      <summary><strong>Asli photo dhoondo</strong> <span class="small muted">· free-licence photos (Wikimedia Commons), credit apne aap lagta hai</span></summary>
       <form class="row photo-search">
-        ${field({ label: 'Photo mein kya dikhe? (English mein zyada milti hain)', name: 'q', value: query, help: 'Jaise "Tesla Roadster", "Sam Altman", "Gemini app"' })}
+        ${field({ label: 'Photo mein kya dikhe? (more available in English)', name: 'q', value: query, help: 'Jaise "Tesla Roadster", "Sam Altman", "Gemini app"' })}
         <button class="btn" type="submit">Dhoondo</button>
       </form>
       <div class="photo-results" aria-live="polite"></div>
-      <p class="small muted">Sirf CC0, public domain, CC BY aur CC BY-SA photos aati hain; photographer ka naam aur licence photo par likha jaata hai. Kisi aam insaan ki private photo mat lagao.</p>
+      <p class="small muted">Sirf CC0, public domain, CC BY and CC BY-SA photos are returned; photographer ka naam aur licence photo par likha jaata hai. Kisi aam insaan ki private photo mat lagao.</p>
     </details>`;
 }
 
 function photoResults(d, data) {
-  if (!data.results.length) return html`<div class="empty">Koi free photo nahi mili "${data.query}" ke liye. Dusre shabd try karo: product, company ya insaan ka naam (English mein).</div>`;
+  if (!data.results.length) return html`<div class="empty">No free photos found for "${data.query}". Try other words: a product, company or person name (English mein).</div>`;
   return html`<div class="photo-grid">${data.results.map((p, i) => html`
     <figure class="photo-cell">
-      ${p.thumb ? html`<img src="${p.thumb}" alt="${p.description || p.title}" loading="lazy">` : html`<div class="photo-missing small muted">Preview nahi aaya</div>`}
+      ${p.thumb ? html`<img src="${p.thumb}" alt="${p.description || p.title}" loading="lazy">` : html`<div class="photo-missing small muted">Preview not available</div>`}
       <figcaption class="small">
         <span class="photo-credit">${p.credit}</span>
         ${p.restrictions ? html`<span class="small muted">Dhyaan: ${p.restrictions}</span>` : ''}
@@ -505,7 +505,7 @@ async function drawDetail(el, id, refresh) {
     const box = el.querySelector('.photo-results');
     if (q.length < 2) return toast('Likho photo mein kya dikhe, jaise "Tesla Roadster"', 'bad');
     act(e.submitter, async () => {
-      mount(box, html`<div class="small muted">Wikimedia Commons mein dhoondh rahe hain…</div>`);
+      mount(box, html`<div class="small muted">Wikimedia Commons mein searching…</div>`);
       const data = await api('POST', `/api/image-posts/${id}/photos/search`, { q });
       mount(box, photoResults(d, data));
       box.querySelectorAll('[data-photo]').forEach((b) => b.addEventListener('click', (ev) => {
@@ -513,7 +513,7 @@ async function drawDetail(el, id, refresh) {
         if (!p) return;
         const cover = b.dataset.use === 'cover';
         act(ev.currentTarget, () => api('POST', `/api/image-posts/${id}/photos`, { title: p.title, use: cover ? 'cover' : 'slide', after: 0 }),
-          cover ? 'Photo cover par lag rahi hai: slides dobara ban rahi hain…' : 'Photo ki slide ban rahi hai…').then((r) => r && drawDetail(el, id, refresh));
+          cover ? 'Photo cover par lag rahi hai: slides rebuilding…' : 'Building photo slide…').then((r) => r && drawDetail(el, id, refresh));
       }));
       return data;
     });

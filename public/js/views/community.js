@@ -5,7 +5,7 @@ import { openAiCompare } from './ai-compare.js';
 const CAT_TONE = { question: 'info', correction: 'warn', spam: 'fail', sensitive: 'fail', praise: 'pass', other: '' };
 
 export async function render(el) {
-  mount(el, html`<div class="view-head"><div><h1>Community</h1><p class="muted">Comments aur DM rules dono yahan hain. Replies aapki approval ke baad jaate hain. Comment → DM: video ke DM setup tab mein link set karo, yahan keyword aur toggle manage karo. Spam aur sensitive comments flag ho jaate hain; questions topic ban sakte hain.</p></div>
+  mount(el, html`<div class="view-head"><div><h1>Community</h1><p class="muted">Comment and DM rules are both here. Replies go out after your approval. Comment → DM: set the link on the video's DM setup tab, manage keywords and the toggle here. Spam and sensitive comments are flagged; questions can become topics.</p></div>
     <div class="row"><button class="btn" data-fetch>Fetch comments now</button><button class="btn" data-import>Paste comments</button></div></div>
     <div class="tabs" id="c-tabs"></div><div id="c-body"></div>`);
   const body = el.querySelector('#c-body');
@@ -32,7 +32,7 @@ export async function render(el) {
         <p>${c.text}</p>
         ${['spam', 'sensitive'].includes(c.category) ? html`<p class="small muted">Flagged — review it yourself in the platform app (hide, report or ignore). No reply is drafted.</p>` : html`
           <textarea data-draft="${c.id}" rows="2" placeholder="Draft a reply…">${c.draft_reply ?? ''}</textarea>
-          <div class="row"><button class="btn sm" data-gen="${c.id}">Draft reply</button>${['sending', 'sent'].includes(c.status) ? '' : html`<button class="btn sm" data-compare="${c.id}" title="Reply Gemini aur OpenRouter dono se, naam chhupa ke: chuna hua sirf draft mein aata hai, bheja nahi jaata">AI muqabla…</button>`}<button class="btn sm" data-approve="${c.id}">Approve draft</button>${c.status === 'approved' ? html`<button class="btn sm primary" data-send="${c.id}" ${c.source === 'api' ? '' : 'disabled'} title="${c.source === 'api' ? 'Send through the API' : 'Imported comments must be answered in the app'}">Send</button>` : ''}${c.status === 'sent' ? html`<span class="badge good">sent</span>` : ''}</div>`}
+          <div class="row"><button class="btn sm" data-gen="${c.id}">Draft reply</button>${['sending', 'sent'].includes(c.status) ? '' : html`<button class="btn sm" data-compare="${c.id}" title="Draft a reply with both Gemini and OpenRouter, blind: only the one you pick goes into the draft above — nothing is sent">AI compare…</button>`}<button class="btn sm" data-approve="${c.id}">Approve draft</button>${c.status === 'approved' ? html`<button class="btn sm primary" data-send="${c.id}" ${c.source === 'api' ? '' : 'disabled'} title="${c.source === 'api' ? 'Send through the API' : 'Imported comments must be answered in the app'}">Send</button>` : ''}${c.status === 'sent' ? html`<span class="badge good">sent</span>` : ''}</div>`}
       </div>`)}` : html`<div class="empty">No comments yet.</div>`);
       const on = (attr, fn) => body.querySelectorAll(`[${attr}]`).forEach((b) => {
         b.onclick = () => act(b, () => fn(b.getAttribute(attr)).then(() => views.comments()));
