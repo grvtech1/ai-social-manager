@@ -81,9 +81,9 @@ export function whyChips(t, now = Date.now()) {
     chips.push({ hot: true, text: '🔥 Trending' });
   }
   const sites = new Set((t.evidence ?? []).map((e) => e.publisher)).size;
-  if (sites >= 2) chips.push({ text: `${sites} sites ne likha` });
+  if (sites >= 2) chips.push({ text: `Covered by ${sites} sources` });
   const a = t.breakdown?.audienceRelevance;
-  if (/India-relevant/.test(a?.reason ?? '')) chips.push({ text: 'India se juda' });
+  if (/India-relevant/.test(a?.reason ?? '')) chips.push({ text: 'India-relevant' });
   else if ((a?.value ?? 0) >= 0.7) chips.push({ text: 'Relevant to your viewers' });
   const p = t.breakdown?.practicalUsefulness?.value ?? 0;
   if (p >= 1) chips.push({ text: 'How-to' });
@@ -105,17 +105,17 @@ export function whyUp(t, now = Date.now()) {
     const events = Object.keys(story.events ?? {}).filter((e) => e !== 'update');
     parts.push(`${story.label}: ${story.articles} articles${events.length ? ` (${events.join(', ')})` : ''}`);
   }
-  if (t.demand?.bigStory) parts.push(`badi khabar: ${t.demand.bigStory.lane}, ${t.demand.bigStory.outlets} trusted outlets in 48 h`);
+  if (t.demand?.bigStory) parts.push(`Big story: ${t.demand.bigStory.lane} (${t.demand.bigStory.outlets} outlets)`);
   const cluster = t.demand?.cluster ?? {};
   const outlets = Array.isArray(cluster.publishers) ? cluster.publishers.length : new Set((t.evidence ?? []).map((e) => e.publisher)).size;
-  if (outlets >= 3) parts.push(`${outlets} alag outlets ne cover kiya (badi khabar)`);
-  else if (outlets === 2) parts.push('2 outlets ne likha');
+  if (outlets >= 3) parts.push(`Big story: ${outlets} outlets`);
+  else if (outlets === 2) parts.push('2 outlets');
   const hn = Number(cluster.hnPoints ?? 0);
-  if (hn >= 100) parts.push(`HN pe ${hn.toLocaleString('en-IN')} points`);
+  if (hn >= 100) parts.push(`HN: ${hn.toLocaleString('en-IN')} points`);
   const hot = whyChips(t, now).find((c) => c.hot);
   if (hot) parts.push(hot.text.replace(/^🔥\s*/, ''));
   const category = t.demand?.contentCategory ?? t.breakdown?.contentCategory?.value;
-  if (category === 'security_incident') parts.push('security alert: viewers ki sites aur accounts pe asar');
+  if (category === 'security_incident') parts.push('security alert: viewer sites and accounts affected');
   const newest = (t.evidence ?? []).map((e) => e.published_at).filter(Boolean).sort().at(-1);
   const hours = newest ? Math.round((now - Date.parse(newest)) / 3_600_000) : null;
   if (hours !== null && hours >= 0 && hours < 48) parts.push(hours <= 1 ? 'just published' : `${hours} hours old`);

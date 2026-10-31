@@ -86,23 +86,23 @@ test('Editor card: step links, draft chip, approved warning, published lock, ?st
   commandEditorDraft(db,item.id,getEditorDraft(db,item.id).rev,{type:'captions.set',style:'kinetic'});
   await evalJs(`window.card('rendered')`);
   await wait(`document.querySelector('[data-ee-draft]')?.classList.contains('pending')`);
-  assert.match(await evalJs(`document.querySelector('[data-ee-draft]').textContent`),/Apply baaki/);
+  assert.match(await evalJs(`document.querySelector('[data-ee-draft]').textContent`),/Apply to render/);
   // polling redraws (every 5 s while a job runs) reuse the last read: the chip stays, no new request
   const calls=await evalJs('window.editorCalls');
   await evalJs(`window.card('rendered',false)`);await evalJs(`window.card('rendered',false)`);
   assert.equal(await evalJs('window.editorCalls'),calls);
-  assert.match(await evalJs(`document.querySelector('[data-ee-draft]').textContent`),/Apply baaki/);
+  assert.match(await evalJs(`document.querySelector('[data-ee-draft]').textContent`),/Apply to render/);
 
   // 3. approved: still editable, with the approval warning
   await evalJs(`window.card('approved')`);
   assert.equal(await evalJs(`document.querySelectorAll('.editor-entry a.ee-step').length`),7);
-  assert.match(await evalJs(`document.querySelector('.ee-guard').textContent`),/approval hat jayega/);
+  assert.match(await evalJs(`document.querySelector('.ee-guard').textContent`),/removes approval/);
 
   // 4. published: the card says why, and nothing links into the editor
   await evalJs(`window.card('published')`);
   assert.equal(await evalJs(`document.querySelectorAll('.editor-entry a').length`),0);
   assert.equal(await evalJs(`document.querySelectorAll('.editor-entry [aria-disabled="true"]').length`),7);
-  assert.match(await evalJs(`document.querySelector('.editor-entry .help').textContent`),/publish ho chuki/);
+  assert.match(await evalJs(`document.querySelector('.editor-entry .help').textContent`),/This video is published/);
 
   // 5. the chip's ?step= opens that step in the real editor route
   await evalJs(`window.openEditor('cover')`);

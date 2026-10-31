@@ -158,14 +158,14 @@ test('html tag escapes once: &, <, " in a narration line appear correctly in ren
   assert.ok(!rendered.includes('&amp;quot;'), 'no double-encoding of "');
 });
 
-test('no silent failure: studio-hookcheck.js shows Hinglish error text in the catch block', () => {
-  // The exact Hinglish fallback message must appear in the source — it only
+test('no silent failure: studio-hookcheck.js shows English error text in the catch block', () => {
+  // The exact English fallback message must appear in the source — it only
   // belongs in the catch/error branch, not the success path.
   const src = fs.readFileSync(
     path.join(root, 'public/js/views/studio-hookcheck.js'), 'utf8',
   );
   assert.ok(
-    src.includes('abhi nahi chal paya'),
-    'studio-hookcheck.js must contain "abhi nahi chal paya" error text (shown when the fetch fails)',
+    src.includes('Hook check could not run'),
+    'studio-hookcheck.js must contain "Hook check could not run" error text (shown when the fetch fails)',
   );
 });

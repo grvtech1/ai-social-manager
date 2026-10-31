@@ -29,7 +29,7 @@ export function editorEntryCard(item) {
       <a class="btn primary ee-open" href="${editorHref(item.id)}">Editor kholo →</a>`}
     </div>
     <ol class="ee-steps" aria-label="Editor steps">${STEPS.map(chip)}</ol>
-    ${GUARDED.has(item.state) ? html`<p class="help ee-guard">Ye video ${item.state === 'scheduled' ? 'scheduled' : 'approved'} hai: draft apply karne par approval${item.state === 'scheduled' ? ' aur schedule' : ''} hat jayega (editor do baar poochhega).</p>` : ''}
+    ${GUARDED.has(item.state) ? html`<p class="help ee-guard">This video is ${item.state === 'scheduled' ? 'scheduled' : 'approved'}: applying the draft removes approval${item.state === 'scheduled' ? ' and schedule' : ''} (the editor will confirm twice).</p>` : ''}
   </section>`;
 }
 

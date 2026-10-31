@@ -75,7 +75,7 @@ export function resultCardHtml(e, { decided = false, picked = false, task = 'scr
     <div class="spread"><h3>${e.label}${decided && e.providerLabel ? html` <span class="compare-who">= ${e.providerLabel} · <code>${e.model ?? ''}</code></span>` : ''}</h3>${picked ? html`<span class="badge good">your pick</span>` : ''}</div>
     <ul class="compare-facts small">${factsHtml(e)}</ul>
     ${p ? html`${previewHtml(task, p)}
-      ${e.checks?.length ? html`<details><summary class="small">Checks ki list (${e.checks.length})</summary><ul class="small">${e.checks.map((c) => html`<li>${c}</li>`)}</ul></details>` : ''}
+      ${e.checks?.length ? html`<details><summary class="small">Check details (${e.checks.length})</summary><ul class="small">${e.checks.map((c) => html`<li>${c}</li>`)}</ul></details>` : ''}
       ${decided ? '' : html`<button class="btn primary" type="button" data-pick="${e.label}">${e.label} is best</button>`}` : ''}
   </div>`;
 }

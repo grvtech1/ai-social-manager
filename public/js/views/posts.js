@@ -297,7 +297,7 @@ function hooksCard(d) {
   if (!options.length || !['review', 'approved'].includes(d.state) || d.job) return '';
   return html`
     <div class="card hooks-card">
-      <h3>Aur hooks <span class="small muted">· AI ke likhe dusre andaaz; dabao to cover isi se dobara banega</span></h3>
+      <h3>More hooks <span class="small muted">· Other AI-written covers; click to regenerate</span></h3>
       <p class="small">Current cover: <strong class="hook-now">${hookHtml(d.spec.slides[0]?.hook)}</strong></p>
       <ul class="hook-list">${options.map((h, i) => html`<li><span class="hook-text">${hookHtml(h)}</span><button class="btn sm" type="button" data-hook="${i}">Ye lagao</button></li>`)}</ul>
     </div>`;
@@ -314,7 +314,7 @@ function photoCard(d) {
         <button class="btn" type="submit">Dhoondo</button>
       </form>
       <div class="photo-results" aria-live="polite"></div>
-      <p class="small muted">Sirf CC0, public domain, CC BY and CC BY-SA photos are returned; photographer ka naam aur licence photo par likha jaata hai. Kisi aam insaan ki private photo mat lagao.</p>
+      <p class="small muted">Only CC0, public domain, CC BY and CC BY-SA photos are returned; photographer name and licence are printed on the photo. Do not use a private person's photo.</p>
     </details>`;
 }
 

@@ -113,7 +113,7 @@ test('M2 Slice 6 browser: recovery banner + music mute in Sounds step', { skip: 
 
     // Banner text should mention recovery
     const bannerText = await evalJs(`document.querySelector('[data-ew-recovery]')?.textContent ?? ''`);
-    assert.ok(bannerText.includes('adhoora') || bannerText.includes('jaari'), `banner text should be Hinglish recovery message, got: "${bannerText}"`);
+    assert.ok(bannerText.includes('Incomplete edit found') || bannerText.includes('keep going'), `banner text should be English recovery message, got: "${bannerText}"`);
   }
 
   // ── Test 2: dirty draft < 10 min old → recovery banner stays hidden ──────────

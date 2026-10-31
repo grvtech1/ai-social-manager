@@ -77,7 +77,7 @@ const activeStep = new Map();          // contentId → last step, so coming bac
 // Applying a draft makes a new version, which revokes an approval and cancels a schedule: ask twice there.
 const GUARDED = new Set(['approved', 'scheduled']);
 // The server refuses to apply over these (edit-drafts.js assertEditableState): the editor opens to look, not to apply.
-const LOCKED = { published: 'publish ho chuki hai', uploading: 'uploading now', cancelled: 'cancel ho chuki hai' };
+const LOCKED = { published: 'published', uploading: 'uploading', cancelled: 'cancelled' };
 const endpoint = (id, action = '') => `/api/content/${encodeURIComponent(id)}/editor${action ? `/${action}` : ''}`;
 
 export async function render(el, [id], params = {}) {
@@ -116,8 +116,8 @@ export async function mountWorkspace(el, { id, load }) {
         <span class="ew-draft small" aria-live="polite"></span>
         <button class="btn primary" type="button" data-ew-apply disabled>Apply draft</button>
       </header>
-      ${GUARDED.has(item.state) ? html`<div class="alert warn ew-guard" role="note"><span><strong>Ye video ${item.state === 'scheduled' ? 'scheduled' : 'approved'} hai.</strong> Badlaav draft mein save honge. Apply karne se naya version banega aur approval${item.state === 'scheduled' ? ' aur schedule' : ''} hat jayega.</span></div>` : ''}
-      ${LOCKED[item.state] ? html`<div class="alert info ew-guard" role="note"><span><strong>Ye video ${LOCKED[item.state]}.</strong> View only: apply will not run and the live post will not change. To make changes, create a new editable video.</span></div>` : ''}
+      ${GUARDED.has(item.state) ? html`<div class="alert warn ew-guard" role="note"><span><strong>This video is ${item.state === 'scheduled' ? 'scheduled' : 'approved'}.</strong> Changes save to the draft. Applying creates a new version and removes approval${item.state === 'scheduled' ? ' and schedule' : ''}.</span></div>` : ''}
+      ${LOCKED[item.state] ? html`<div class="alert info ew-guard" role="note"><span><strong>This video is ${LOCKED[item.state]}.</strong> View only: apply will not run and the live post will not change. To make changes, create a new editable video.</span></div>` : ''}
       <div class="alert info ew-guard" role="note" data-ew-recovery hidden>
         <span>Incomplete edit found — continue from there?</span>
         <button class="btn sm" type="button" data-ew-recovery-keep>Yes, keep going</button>
@@ -197,7 +197,7 @@ export async function mountWorkspace(el, { id, load }) {
     const toOpts = raw(scenes.map((s, i) => `<option value="${i}"${i === scenes.length - 1 ? ' selected' : ''}>${esc(`Scene ${i + 1} · ${s.role ?? s.id}`)}</option>`).join(''));
     mount(box, html`
       ${urls?.video
-        ? html`<div class="phone"><video controls playsinline preload="metadata" src="${urls.video}" ${urls.cover ? raw(`poster="${esc(urls.cover)}"`) : ''}></video></div><p class="help">Last applied version. Draft apply karne ke baad changes dikhenге.</p>`
+        ? html`<div class="phone"><video controls playsinline preload="metadata" src="${urls.video}" ${urls.cover ? raw(`poster="${esc(urls.cover)}"`) : ''}></video></div><p class="help">Last applied version. Changes appear after applying the draft.</p>`
         : html`<div class="empty">No video yet. Apply a draft (or render from the video page) — it will appear here.</div>`}
       ${scenes.length >= 1 ? html`
         <div class="ew-range">

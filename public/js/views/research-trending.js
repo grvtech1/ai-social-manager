@@ -79,7 +79,7 @@ export async function mountTrending(el, hooks) {
   mount(el, html`
     <div class="trend-head">
       <h2>Trending now 🔥</h2>
-      <div class="trend-meta"><span class="small muted">${when} · ${t.scope === 'ai' ? 'sirf AI' : 'AI + tech'}</span><button class="btn sm" type="button" data-trend-refresh>Refresh</button></div>
+      <div class="trend-meta"><span class="small muted">${when} · ${t.scope === 'ai' ? 'AI only' : 'AI + tech'}</span><button class="btn sm" type="button" data-trend-refresh>Refresh</button></div>
     </div>
     <div class="trend-cols">
       <div class="trend-col"><h3>🔍 Google pe search · India</h3>${googleCol(t.google, t.scope)}</div>
