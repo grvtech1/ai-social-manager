@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { freshDb } from './helpers.js';
 import { newId, nowIso } from '../src/core/util.js';
-import { skel, skelRatio, narrationMatchesScriptCheck } from '../src/qc/narration.js';
+import { skel, skelRatio, narrationMatchesScriptCheck, normalizeNumbers } from '../src/qc/narration.js';
 
 // ── skel() ───────────────────────────────────────────────────────────────────
 
@@ -168,8 +168,8 @@ test('narrationMatchesScriptCheck: missing Latin key term → warn with unit id 
   assert.ok(result.detail.includes('heard'), `detail must say 'heard': ${result.detail}`);
 });
 
-test('narrationMatchesScriptCheck: skeleton mismatch on Devanagari-only unit → warn', () => {
-  // u14 scenario: pure Devanagari script, wrong take
+test('narrationMatchesScriptCheck: u14 wrong take — warns and detail contains chala ke and SVC', () => {
+  // u14 scenario: pure Devanagari script, wrong take (लाकर instead of चला, ASVC instead of SVC)
   const scriptText = 'तो अब आपको तीन काम करने हैं। पहला, एक कमांड चला के देखो कि एस वी सी टेलीमेट्री वाली की आपके सिस्टम में है या नहीं।';
   const wrongHeard = 'तो अब आपको तीन काम करने हैं पहला एक command लाकर देखो कि ASVC telemetry वाली की आपके system में है या नहीं';
   const assetMeta = {
@@ -186,6 +186,8 @@ test('narrationMatchesScriptCheck: skeleton mismatch on Devanagari-only unit →
   const result = narrationMatchesScriptCheck(makeDb(assetMeta), makeVersion('ast_narr_1'), makeRender());
   assert.equal(result.status, 'warn');
   assert.ok(result.detail.includes('u14'), `detail must mention u14: ${result.detail}`);
+  assert.ok(result.detail.toLowerCase().includes('chala'), `detail must contain 'chala': ${result.detail}`);
+  assert.ok(result.detail.includes('SVC'), `detail must contain 'SVC': ${result.detail}`);
 });
 
 test('narrationMatchesScriptCheck: correct take for u14 does NOT warn', () => {
@@ -329,4 +331,114 @@ test('narrationMatchesScriptCheck: real DB — missing key term triggers warn vi
   assert.equal(result.status, 'warn');
   assert.ok(result.detail.includes('u9'));
   assert.ok(result.detail.includes('React') || result.detail.includes('npm'));
+});
+
+// ── normalizeNumbers() ────────────────────────────────────────────────────────
+
+test('normalizeNumbers: standalone Hindi number words → digits', () => {
+  assert.equal(normalizeNumbers('उनतीस'), '29');
+  assert.equal(normalizeNumbers('तीन'), '3');
+  assert.equal(normalizeNumbers('दो'), '2');
+  assert.equal(normalizeNumbers('पाँच'), '5');
+});
+
+test('normalizeNumbers: compound पाँच हज़ार → 5000', () => {
+  const result = normalizeNumbers('ज़्यादा से ज़्यादा पाँच हज़ार लोग');
+  assert.ok(result.includes('5000'), `expected 5000 in: ${result}`);
+  assert.ok(!result.includes('हज़ार'), `hazar should be consumed in: ${result}`);
+});
+
+test('normalizeNumbers: version string — टू पॉइंट वन पॉइंट थ्री वन थ्री', () => {
+  const result = normalizeNumbers('वर्ज़न टू पॉइंट वन पॉइंट थ्री वन थ्री');
+  assert.ok(result.includes('2.1.313'), `expected 2.1.313 in: ${result}`);
+});
+
+test('normalizeNumbers: उनतीस अक्टूबर → 29 अक्टूबर (non-number words unaffected)', () => {
+  const result = normalizeNumbers('उनतीस अक्टूबर को कर्सर में');
+  assert.ok(result.includes('29'), `got: ${result}`);
+  assert.ok(result.includes('अक्टूबर'), `अक्टूबर must survive: ${result}`);
+});
+
+// ── Redesigned check: number normalisation + word alignment ───────────────────
+
+test('narrationMatchesScriptCheck: उनतीस in script / 29 in heard → pass (number normalisation)', () => {
+  const assetMeta = {
+    voiceCandidates: {
+      units: [{
+        id: 'u00',
+        text: 'कर्सर में उनतीस अक्टूबर को किसी की चाबी लगी।',
+        defaultSeed: 7,
+        candidates: [{ id: 'c1', seed: 7, heard: 'कर्सर में 29 अक्टूबर को किसी की चाबी लगी।', asrScore: 0.9 }],
+      }],
+    },
+    voiceSelections: [{ unitId: 'u00', candidateId: 'c1' }],
+  };
+  const result = narrationMatchesScriptCheck(makeDb(assetMeta), makeVersion('ast_narr_1'), makeRender());
+  assert.equal(result.status, 'pass', `number normalisation should silence this: ${result.detail}`);
+});
+
+test('narrationMatchesScriptCheck: Devanagari abbreviation एस वी सी matching Latin SVC → pass', () => {
+  const assetMeta = {
+    voiceCandidates: {
+      units: [{
+        id: 'ua',
+        text: 'एक कमांड चला के देखो कि एस वी सी टेलीमेट्री है।',
+        defaultSeed: 1,
+        candidates: [{ id: 'ca', seed: 1, heard: 'एक कमांड चला के देखो कि SVC टेलिमेट्री है।', asrScore: 0.93 }],
+      }],
+    },
+    voiceSelections: [{ unitId: 'ua', candidateId: 'ca' }],
+  };
+  const result = narrationMatchesScriptCheck(makeDb(assetMeta), makeVersion('ast_narr_1'), makeRender());
+  assert.equal(result.status, 'pass', `correct SVC should pass: ${result.detail}`);
+});
+
+test('narrationMatchesScriptCheck: ASVC must NOT count as SVC — warns with SVC in detail', () => {
+  const assetMeta = {
+    voiceCandidates: {
+      units: [{
+        id: 'ub',
+        text: 'एक कमांड चला के देखो कि एस वी सी टेलीमेट्री है।',
+        defaultSeed: 1,
+        candidates: [{ id: 'cb', seed: 1, heard: 'एक कमांड लाकर देखो कि ASVC टेलिमेट्री है।', asrScore: 0.67 }],
+      }],
+    },
+    voiceSelections: [{ unitId: 'ub', candidateId: 'cb' }],
+  };
+  const result = narrationMatchesScriptCheck(makeDb(assetMeta), makeVersion('ast_narr_1'), makeRender());
+  assert.equal(result.status, 'warn', `ASVC ≠ SVC must warn: ${result.detail}`);
+  assert.ok(result.detail.includes('ub'), `must mention unit ub: ${result.detail}`);
+  assert.ok(result.detail.includes('SVC'), `must mention SVC: ${result.detail}`);
+});
+
+test('narrationMatchesScriptCheck: pronunciation variant ज़्यादातर/जातर → pass (word-level ratio)', () => {
+  const assetMeta = {
+    voiceCandidates: {
+      units: [{
+        id: 'u11b',
+        text: 'अटैकर के कोड में गलती थी इसलिए ज़्यादातर विंडोज़ और मैक पे वो अंदर नहीं।',
+        defaultSeed: 11,
+        candidates: [{ id: 'c11b', seed: 11, heard: 'अटेकर के कोड में गलती थी इसलिए जातर विंडोस और मैक पे वो अंदर नहीं।', asrScore: 0.94 }],
+      }],
+    },
+    voiceSelections: [{ unitId: 'u11b', candidateId: 'c11b' }],
+  };
+  const result = narrationMatchesScriptCheck(makeDb(assetMeta), makeVersion('ast_narr_1'), makeRender());
+  assert.equal(result.status, 'pass', `pronunciation variant should pass: ${result.detail}`);
+});
+
+test('narrationMatchesScriptCheck: Devanagari/Latin script variant (ऑफ़िशियल/official) → pass', () => {
+  const assetMeta = {
+    voiceCandidates: {
+      units: [{
+        id: 'u15',
+        text: 'कर्सर की ऑफ़िशियल क्लीनअप स्क्रिप्ट चलाओ।',
+        defaultSeed: 3,
+        candidates: [{ id: 'c15', seed: 3, heard: 'कर्सर की official cleanup script चलाओ।', asrScore: 0.57 }],
+      }],
+    },
+    voiceSelections: [{ unitId: 'u15', candidateId: 'c15' }],
+  };
+  const result = narrationMatchesScriptCheck(makeDb(assetMeta), makeVersion('ast_narr_1'), makeRender());
+  assert.equal(result.status, 'pass', `Devanagari/Latin transliteration pair should pass: ${result.detail}`);
 });
