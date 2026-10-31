@@ -81,7 +81,8 @@ async function candidateFixture({ engine = 'indicf5' } = {}) {
   pkg.disclosures = { ...pkg.disclosures, syntheticVoice: true };
   const version = addVersion(db, item.id, pkg, { createdBy: 'test' });
   const runId = newId('vcr');
-  const run = { id: runId, content_id: item.id, version_id: version.id, units: segmentUnits(pkg.scenes) };
+  // engine must be set on the run object so validateCandidateManifest can check engine matches.
+  const run = { id: runId, content_id: item.id, version_id: version.id, engine, units: segmentUnits(pkg.scenes) };
 
   // Insert a real voice_runs record so listVoiceCandidates can look up the engine.
   const now = nowIso();
@@ -159,9 +160,11 @@ test('engineChipLabel: returns "IndicF5" for indicf5', async () => {
   assert.equal(engineChipLabel('indicf5'), 'IndicF5');
 });
 
-test('engineChipLabel: returns the raw engine id for unknown engines', async () => {
+test('engineChipLabel: returns "Unknown" for unrecognised engine ids (not the raw id)', async () => {
+  // Security fix: raw engine ids must not be shown to users or passed into DOM content.
   const { engineChipLabel } = await import('../public/js/voice-strings.js');
-  assert.equal(engineChipLabel('new-engine'), 'new-engine');
+  assert.equal(engineChipLabel('new-engine'), 'Unknown');
+  assert.equal(engineChipLabel(''), 'Unknown');
 });
 
 // ─── 4. voice-strings.js: friendlyRunError ───────────────────────────────────

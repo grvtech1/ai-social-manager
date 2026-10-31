@@ -14,7 +14,7 @@ import { addVersion, currentVersion, getItem, latestRender } from './store.js';
 import { editablePackage } from './presenter-actions.js';
 import { withDisclosures } from './presenter.js';
 import { engineStatus } from '../media/voice-engines.js';
-import { queueVoiceRun } from '../cloud/voice-runs.js';
+import { queueVoiceRun, KAGGLE_VOICE_ENGINES } from '../cloud/voice-runs.js';
 import { queueAiClips, aiClipChoices } from '../cloud/ai-clips.js';
 import { enqueue } from '../jobs/queue.js';
 import { AppError, invalid, notFound } from '../core/errors.js';
@@ -228,9 +228,10 @@ export function fullAiStatus(db, settings, contentId) {
   // from voice_runs directly (see voiceRunStatus below). No dead job query here.
 
   // Voice run status from voice_runs table.
+  // Track status for all Kaggle-based engines (indicf5 and voxcpm2), not just indicf5.
   let voiceRunStatus = null;
-  if (fa?.voiceEngine === 'indicf5') {
-    const run = db.get('SELECT status FROM voice_runs WHERE content_id = ? AND created_at >= ? ORDER BY created_at DESC, rowid DESC LIMIT 1', contentId, fa.startedAt);
+  if (KAGGLE_VOICE_ENGINES.has(fa?.voiceEngine)) {
+    const run = db.get('SELECT status, error FROM voice_runs WHERE content_id = ? AND created_at >= ? ORDER BY created_at DESC, rowid DESC LIMIT 1', contentId, fa.startedAt);
     voiceRunStatus = run?.status ?? null;
   }
 
@@ -252,7 +253,8 @@ export function fullAiStatus(db, settings, contentId) {
   let voiceError = null;
   if (!fa) {
     voiceStatus = 'pending';
-  } else if (fa.voiceEngine === 'indicf5') {
+  } else if (KAGGLE_VOICE_ENGINES.has(fa?.voiceEngine)) {
+    // IndicF5 and VoxCPM2 both run on Kaggle as a separate async job before render.
     if (voiceRunStatus === 'done') voiceStatus = 'done';
     else if (voiceRunStatus === 'failed') { voiceStatus = 'failed'; voiceError = item.state_reason ?? 'Voice failed'; }
     else if (voiceRunStatus === 'cancelled') voiceStatus = 'cancelled';
