@@ -289,6 +289,20 @@ export const move = {
     // All positions are scaled uniformly around (GRID_CX, GRID_CY).
     let dotsSvg = '';
 
+    // Visual capacity dots (coordinator decision 4): for very small values (value <= RING1_END)
+    // without a stated total, fill remaining grid positions with faint dots so the panel shows
+    // grid potential rather than a mostly-empty canvas.
+    // fill-opacity=0.08 is distinct from stated-total capacity (0.3); NEVER implies a denominator.
+    const showVisualCap = !hasCapacity && clampedValue <= RING1_END && t >= capacityStart;
+    if (showVisualCap) {
+      for (let i = activeDots; i < POSITIONS.length; i += 1) {
+        const p  = POSITIONS[i];
+        const px = n2(GRID_CX + (p.cx - GRID_CX) * dotScale);
+        const py = n2(GRID_CY + (p.cy - GRID_CY) * dotScale);
+        dotsSvg += `<circle cx="${px}" cy="${py}" r="${scaledR}" fill="${ink}" fill-opacity="0.08"/>`;
+      }
+    }
+
     // Capacity dots first (rendered behind active so active sits on top)
     if (showCapacity) {
       const capEnd = Math.min(POSITIONS.length, activeDots + capacityCount);

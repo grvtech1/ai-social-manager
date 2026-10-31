@@ -520,6 +520,41 @@ test('M09 spec dot colours: no capacity dots when total is not given (all active
   );
 });
 
+// ── coordinator decision 4: faint visual capacity dots for small values ────────
+test('M09 coordinator decision 4: value=4 → 4 active dots + faint visual capacity dots + no denominator text', () => {
+  // coordinator decision 4: small values without a spoken total (value <= RING1_END = 4)
+  // show faint visual capacity dots (fill-opacity="0.08") so the panel shows grid potential
+  // rather than an empty canvas. These dots NEVER imply a denominator (literal rule).
+  assert.ok(move, 'dot-grid.js must export { move }');
+  // t=1.5 s: past fill (0 s), past capacityStart (0.133 s), past ripple window (0.333–0.733 s),
+  // at hold — countEndT=(3.0-0.2)*0.3=0.84 s so displayedNum=4.
+  const svg = move.frame(1.5, 3.0, P_SMALL, blueTokens);
+
+  // 1. Exactly 4 active dots (accent fill, no fill-opacity attribute).
+  const circles = [...svg.matchAll(/<circle\b([^>]*)\/?>/g)].map(m => m[1]);
+  const activeDots = circles.filter(a =>
+    !/fill-opacity/.test(a) && !/stroke-dasharray/.test(a) && !/fill="none"/.test(a),
+  );
+  assert.strictEqual(activeDots.length, 4,
+    `value=4 must produce exactly 4 active (accent-fill, no fill-opacity) dots; got ${activeDots.length}`);
+
+  // 2. Faint visual capacity dots present (fill-opacity="0.08").
+  const hasFaintCap = circles.some(a => /fill-opacity="0\.08"/.test(a));
+  assert.ok(hasFaintCap,
+    'value=4 without a total must show faint visual capacity dots (fill-opacity="0.08"); ' +
+    'coordinator decision 4: grid potential visible for small values');
+
+  // 3. No denominator text (no "/" in any <text> — literal rule: show only the spoken number).
+  const textContents = [...svg.matchAll(/<text\b[^>]*>([^<]*)<\/text>/g)].map(m => m[1]);
+  for (const txt of textContents) {
+    assert.ok(
+      !txt.includes('/'),
+      `no denominator ("/") may appear in text elements when total is not given; ` +
+      `found "${txt}" — coordinator decision 4: literal rule, only the spoken number`,
+    );
+  }
+});
+
 test('M09 spec dot colours: capacity dots absent at frame 0 (not yet rendered) [RED]', () => {
   // Capacity dots appear as the grid fills; before any ring is shown they should not appear.
   // Actually the spec doesn't say this — the capacity dots can be rendered as placeholders.
