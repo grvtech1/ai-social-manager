@@ -13,6 +13,7 @@ import { move as chapterDots } from '../src/moves/lib/chapter-dots.js';
 import { move as commentCta } from '../src/moves/lib/comment-cta.js';
 import { move as infoCard } from '../src/moves/lib/info-card.js';
 import { move as typeReveal } from '../src/moves/lib/type-reveal.js';
+import { move as codeCard } from '../src/moves/lib/code-card.js';
 import { cardStyle } from '../src/media/card-style.js';
 import { styleTokens } from '../src/moves/shared/motion.js';
 import { fontPaths } from '../src/media/fonts.js';
@@ -88,6 +89,23 @@ const MOVE_SPECS = [
     move: typeReveal,
     normal: { word1: 'ONE', word2: 'FOLDER' },
     stress: { word1: 'EVERY', word2: 'KIND' },
+  },
+  {
+    move: codeCard,
+    normal: {
+      lines: ['const x = 1;', 'console.log(x);', 'return x;'],
+      language: 'javascript',
+    },
+    stress: {
+      lines: [
+        'import os',
+        'data = os.listdir(".")',
+        'for f in data:',
+        '    print(f)',
+      ],
+      language: 'python',
+      highlightLine: 1,
+    },
   },
 ];
 

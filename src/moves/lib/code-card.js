@@ -1,0 +1,295 @@
+// Move: code-card — animated code editor overlay with progressive line reveal.
+// M07 spec: 8f slide-in per line from x=-20; cursor 3f on/3f off 2 cycles;
+// optional security scan: red highlight rect + magnifying glass on flagged line.
+// Browser + Node safe: no Date / Math.random / fetch / @keyframes / animation: / foreignObject.
+import { clamp, lerp, prog } from '../shared/ease.js';
+import { settle, pop, TYPE_SCALE } from '../shared/motion.js';
+import { panelPad, panelFilterDef, panelElements } from '../shared/panel.js';
+
+const n2 = (v) => Math.round(v * 100) / 100;
+const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+// ── Spec constants (30 fps) ───────────────────────────────────────────────────
+const FPS               = 30;
+const CARD_W            = 900;
+const CARD_H            = 540;
+const CARD_RX           = 16;
+const BG_DARK           = '#1e1e1e';
+const MAX_LINES_VISIBLE = 8;
+const FADE_OPACITY      = 0.5;
+
+// Line animation: 8f slide-in from x=-20
+const LINE_ANIM_F       = 8;
+const LINE_ANIM_S       = LINE_ANIM_F / FPS;    // 0.267 s
+
+// Cursor: 3f on, 3f off, 2 cycles
+const CURSOR_ON_F       = 3;
+const CURSOR_CYCLE_F    = 6;                     // 3 on + 3 off
+const CURSOR_CYCLES     = 2;
+const CURSOR_BLINK_F    = CURSOR_CYCLES * CURSOR_CYCLE_F;  // 12f
+const CURSOR_BLINK_S    = CURSOR_BLINK_F / FPS;            // 0.400 s
+const CURSOR_W          = 8;   // 4–14 px (cursor rect width)
+const CURSOR_H          = 32;  // >= 20 px (cursor rect height)
+
+// Slot: line slide-in + cursor blink
+const SLOT_F            = LINE_ANIM_F + CURSOR_BLINK_F;    // 20f
+const SLOT_S            = SLOT_F / FPS;                    // 0.667 s
+
+// Security scan
+const HIGHLIGHT_RECT_F  = 12;
+const HIGHLIGHT_RECT_S  = HIGHLIGHT_RECT_F / FPS;  // 0.400 s
+const MAG_GLASS_F       = 18;
+const MAG_GLASS_S       = MAG_GLASS_F / FPS;       // 0.600 s
+
+// Entrance / exit (manual — linear opacity ramp so mid-entrance is between 0 and 1)
+const ENTRANCE_DUR      = 10 / FPS;   // 0.333 s = DURATIONS.short
+const EXIT_DUR          = 0.2;
+
+// Layout
+const HEADER_H          = 40;
+const CODE_PAD_LEFT     = 16;
+const CODE_PAD_RIGHT    = 16;
+const CODE_FONT_SIZE    = 28;  // >= TYPE_SCALE.minimum (28)
+const CODE_LINE_H       = 40;
+
+// Max text width for wrapping; 0.6 advance ratio for monospace
+const CODE_TEXT_W       = CARD_W - CODE_PAD_LEFT - CODE_PAD_RIGHT;  // 868 px
+const MONO_ADVANCE      = 0.6;
+
+// ── Monospace width measurement ───────────────────────────────────────────────
+
+function measureMono(text, size) {
+  const sz = size ?? CODE_FONT_SIZE;
+  return String(text).length * sz * MONO_ADVANCE;
+}
+
+// ── Token-boundary line wrap ──────────────────────────────────────────────────
+// Splits on whitespace so full identifiers/operators are never cut mid-token.
+
+function wrapCodeLine(line) {
+  const tokens = String(line).split(/(\s+)/);
+  const subLines = [];
+  let cur = '';
+  for (const tok of tokens) {
+    const candidate = cur + tok;
+    if (cur === '' || measureMono(candidate) <= CODE_TEXT_W) {
+      cur = candidate;
+    } else {
+      if (cur.trim()) subLines.push(cur);
+      cur = tok.trimStart();
+    }
+  }
+  if (cur) subLines.push(cur);
+  return subLines.length ? subLines : [''];
+}
+
+// ── Move export ───────────────────────────────────────────────────────────────
+
+export const move = {
+  id: 'code-card',
+  version: 1,
+
+  defaults: Object.freeze({
+    lines:    ['const x = 1;', 'console.log(x);'],
+    language: 'javascript',
+  }),
+
+  paramsSchema: Object.freeze({
+    lines:         { type: 'list',   label: 'Code lines',                         default: ['const x = 1;'] },
+    language:      { type: 'text',   label: 'Language',                            default: 'javascript' },
+    highlightLine: { type: 'number', label: 'Highlight line index (0-based, optional)', default: undefined },
+  }),
+
+  validate(params) {
+    const { lines, highlightLine } = params ?? {};
+    if (!Array.isArray(lines))        return { ok: false, reason: 'lines must be an array' };
+    if (lines.length === 0)           return { ok: false, reason: 'lines must not be empty' };
+    for (const l of lines) {
+      if (typeof l !== 'string')      return { ok: false, reason: 'each line must be a string' };
+    }
+    if (highlightLine !== undefined && highlightLine !== null) {
+      if (!Number.isInteger(highlightLine) || highlightLine < 0 || highlightLine >= lines.length) {
+        return { ok: false, reason: `highlightLine ${highlightLine} is out of range [0, ${lines.length - 1}]` };
+      }
+    }
+    return { ok: true };
+  },
+
+  size(params, tokens) {
+    const pad = panelPad(tokens);
+    return { w: CARD_W + pad, h: CARD_H + pad };
+  },
+
+  frame(t, d, params, tokens) {
+    const p          = { ...move.defaults, ...(params ?? {}) };
+    const lines      = Array.isArray(p.lines) ? p.lines : [];
+    const hlLine     = (typeof p.highlightLine === 'number' && Number.isInteger(p.highlightLine))
+      ? p.highlightLine : null;
+
+    const isNeo  = tokens?.panelKind === 'outline-offset';
+    const ow     = tokens?.outlineWidth ?? 0;
+    const accent = tokens?.accent ?? '#3A5BFF';
+    const pad    = panelPad(tokens);
+    const W      = CARD_W;
+    const H      = CARD_H;
+    const svgW   = W + pad;
+    const svgH   = H + pad;
+
+    // ── Entrance / exit (linear opacity so mid-entrance is between 0 and 1) ──
+    const entK       = ENTRANCE_DUR > 0 ? clamp(t / ENTRANCE_DUR) : 1;
+    const sc         = lerp(0.9, 1, pop(entK));
+    const entOpacity = entK;                       // linear: 0→1 over ENTRANCE_DUR
+    const exitStart  = Math.max(d - EXIT_DUR, ENTRANCE_DUR);
+    const exitK      = clamp((t - exitStart) / EXIT_DUR);
+    const exitDeltaY = n2(exitK * exitK * 6);
+    const opacity    = n2(entOpacity * (1 - exitK));
+
+    const cx  = W / 2;
+    const cy  = H / 2;
+    const tdx = n2(cx * (1 - sc));
+    const tdy = n2(cy * (1 - sc) + exitDeltaY);
+
+    // ── Panel ─────────────────────────────────────────────────────────────────
+    const filterDef = panelFilterDef(tokens, 'cc-sh');
+    const clipPad   = isNeo ? Math.ceil((tokens?.outlineWidth ?? 8) / 2) : 0;
+    const clipDef   = `<clipPath id="cc-clip"><rect x="${-clipPad}" y="${-clipPad}" width="${W + 2 * clipPad}" height="${H + 2 * clipPad}" rx="${CARD_RX}"/></clipPath>`;
+    const { beforeClip, background } = panelElements(tokens, {
+      x: 0, y: 0, w: W, h: H, r: CARD_RX, seed: 0, filterId: 'cc-sh',
+    });
+
+    // ── Build content ─────────────────────────────────────────────────────────
+    let out = background;
+
+    // Dark code area covers the whole card face
+    const codeAreaX = isNeo ? ow : 0;
+    const codeAreaY = isNeo ? ow : 0;
+    const codeAreaW = W - (isNeo ? 2 * ow : 0);
+    const codeAreaH = H - (isNeo ? 2 * ow : 0);
+    out += `<rect x="${codeAreaX}" y="${codeAreaY}" width="${codeAreaW}" height="${codeAreaH}" fill="${BG_DARK}"/>`;
+
+    // Header bar (window chrome)
+    out += `<rect x="${codeAreaX}" y="${codeAreaY}" width="${codeAreaW}" height="${HEADER_H}" fill="${accent}" fill-opacity="0.12"/>`;
+
+    // Window control dots
+    const dotY = n2(codeAreaY + HEADER_H / 2);
+    const DOT_COLORS = ['#ff5f57', '#febc2e', '#28c840'];
+    for (let di = 0; di < 3; di++) {
+      out += `<circle cx="${n2(codeAreaX + 16 + di * 20)}" cy="${dotY}" r="6" fill="${DOT_COLORS[di]}"/>`;
+    }
+
+    // File label in header
+    out += `<text x="${n2(codeAreaX + 80)}" y="${n2(codeAreaY + HEADER_H * 0.68)}" `
+      + `font-family="Roboto Mono, monospace" font-size="${CODE_FONT_SIZE}" `
+      + `fill="#cccccc" fill-opacity="0.7">${esc(p.language)}</text>`;
+
+    // Neo accent stripe inset by outlineWidth so black outline runs unbroken
+    if (isNeo) {
+      out += `<rect x="${ow}" y="${ow}" width="${W - 2 * ow}" height="8" fill="${accent}"/>`;
+    }
+
+    // ── Determine which lines have entered by time t ──────────────────────────
+    const enteredIdxs = [];
+    for (let i = 0; i < lines.length; i++) {
+      const lineStart = ENTRANCE_DUR + i * SLOT_S;
+      if (t < lineStart) break;
+      enteredIdxs.push(i);
+    }
+
+    // Visible window: last MAX_LINES_VISIBLE entered lines
+    const firstVisible = Math.max(0, enteredIdxs.length - MAX_LINES_VISIBLE);
+
+    // Code body starts below header
+    const codeBodyY = codeAreaY + HEADER_H + 8;
+
+    // ── Render entered lines ──────────────────────────────────────────────────
+    for (let vi = 0; vi < enteredIdxs.length; vi++) {
+      const i         = enteredIdxs[vi];
+      const lineStart = ENTRANCE_DUR + i * SLOT_S;
+      const lineAnimK = prog(t, lineStart, LINE_ANIM_S);
+      const lineEased = settle(lineAnimK);
+      const slideX    = n2(lerp(-20, 0, lineEased));
+      const lineOp    = i < firstVisible ? FADE_OPACITY : 1.0;
+
+      // rowIdx can be negative (scrolled off but still in SVG for opacity check)
+      const rowIdx = vi - firstVisible;
+      const lineY  = n2(codeBodyY + rowIdx * CODE_LINE_H + CODE_FONT_SIZE);
+
+      // Security scan: highlight overlay + left-border stripe + magnifying glass
+      if (hlLine === i && lineAnimK >= 1) {
+        const scanStart = lineStart + LINE_ANIM_S;
+        const rectK     = prog(t, scanStart, HIGHLIGHT_RECT_S);
+        if (rectK > 0) {
+          const rectEased = settle(rectK);
+          const rectY     = n2(lineY - CODE_FONT_SIZE + (CODE_LINE_H - CODE_LINE_H) / 2);
+          const rectH     = CODE_LINE_H;
+          // Red semi-transparent overlay
+          out += `<rect x="${CODE_PAD_LEFT}" y="${rectY}" width="${W - CODE_PAD_LEFT - CODE_PAD_RIGHT}" height="${rectH}" fill="rgba(220,38,38,0.2)" opacity="${n2(rectEased)}"/>`;
+          // Left-border stripe (width <= 16, height >= 20) — beats e14 "cheap full-bg"
+          out += `<rect x="${CODE_PAD_LEFT}" y="${rectY}" width="6" height="${rectH}" fill="rgba(220,38,38,0.8)" opacity="${n2(rectEased)}"/>`;
+        }
+
+        const magK = prog(t, lineStart + LINE_ANIM_S, MAG_GLASS_S);
+        if (magK > 0) {
+          const magEased = settle(magK);
+          const magX     = n2(W - CODE_PAD_RIGHT - 44);
+          const magY     = n2(lineY - CODE_FONT_SIZE / 2);
+          out += `<g id="magnify" opacity="${n2(magEased)}" transform="translate(${magX},${magY})">`
+            + `<circle cx="0" cy="0" r="14" fill="none" stroke="#dc2626" stroke-width="3"/>`
+            + `<line x1="10" y1="10" x2="22" y2="22" stroke="#dc2626" stroke-width="3" stroke-linecap="round"/>`
+            + `</g>`;
+        }
+      }
+
+      // Code text (token-wrapped)
+      const subLines = wrapCodeLine(lines[i] ?? '');
+      for (let si = 0; si < subLines.length; si++) {
+        const subY = n2(lineY + si * CODE_LINE_H);
+        out += `<text x="${n2(CODE_PAD_LEFT + slideX)}" y="${subY}" `
+          + `font-family="Roboto Mono, monospace" font-size="${CODE_FONT_SIZE}" `
+          + `fill="#d4d4d4" opacity="${lineOp}">${esc(subLines[si])}</text>`;
+      }
+
+      // Cursor after line finishes entering (most recent line only)
+      const isMostRecent = (vi === enteredIdxs.length - 1);
+      if (isMostRecent && lineAnimK >= 1) {
+        const blinkStart = lineStart + LINE_ANIM_S;
+        const blinkEnd   = blinkStart + CURSOR_BLINK_S;
+        if (t >= blinkStart && t <= blinkEnd) {
+          const phase         = t - blinkStart;
+          const frameInCycle  = Math.floor((phase + 1e-9) * FPS) % CURSOR_CYCLE_F;
+          const cursorVisible = frameInCycle < CURSOR_ON_F;
+          if (cursorVisible) {
+            const subLine0 = subLines[0] ?? '';
+            const cursorX  = n2(CODE_PAD_LEFT + measureMono(subLine0, CODE_FONT_SIZE));
+            const cursorY  = n2(lineY - CODE_FONT_SIZE + (CODE_LINE_H - CURSOR_H) / 2);
+            out += `<rect x="${cursorX}" y="${cursorY}" width="${CURSOR_W}" height="${CURSOR_H}" fill="#d4d4d4"/>`;
+          }
+        }
+      }
+    }
+
+    // ── Compose SVG ───────────────────────────────────────────────────────────
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${svgW}" height="${svgH}">`
+      + `<defs>${clipDef}${filterDef}</defs>`
+      + `<g opacity="${n2(opacity)}" transform="translate(${tdx},${tdy}) scale(${n2(sc)})">`
+      + beforeClip
+      + `<g clip-path="url(#cc-clip)">${out}</g>`
+      + `</g>`
+      + `</svg>`;
+  },
+
+  spans(d, params) {
+    const lines     = Array.isArray(params?.lines) ? params.lines : [];
+    const hlLine    = typeof params?.highlightLine === 'number' ? params.highlightLine : null;
+    const lineCount = lines.length;
+
+    const lastLineEnd = ENTRANCE_DUR + Math.max(0, lineCount - 1) * SLOT_S + LINE_ANIM_S + CURSOR_BLINK_S;
+    let scanEnd = 0;
+    if (hlLine !== null && hlLine < lineCount) {
+      scanEnd = ENTRANCE_DUR + hlLine * SLOT_S + LINE_ANIM_S + MAG_GLASS_S;
+    }
+    const contentEnd = Math.max(lastLineEnd, scanEnd, ENTRANCE_DUR + EXIT_DUR);
+    const end        = Math.min(contentEnd, d);
+    return [[0, Math.max(end, EXIT_DUR)]];
+  },
+};
