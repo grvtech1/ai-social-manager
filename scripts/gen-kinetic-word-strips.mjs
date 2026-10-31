@@ -70,6 +70,10 @@ try {
  * Build a PNG of the kinetic-word SVG composited over either:
  *   - a solid bgColor rect (when useVideoFrame=false)
  *   - the face frame image (when useVideoFrame=true)
+ *
+ * When useVideoFrame=true, the kinetic-word's own full-canvas background rect is stripped
+ * so the face frame (including the presenter / avatar at y≈1400) shows through.
+ * Only the word element(s) and the ticker chip are composited over the video.
  */
 function renderFrame(t, d, params, tokens, bgColor = '#7a7a7a', useVideoFrame = false) {
   const svg = move.frame(t, d, params, tokens);
@@ -77,9 +81,12 @@ function renderFrame(t, d, params, tokens, bgColor = '#7a7a7a', useVideoFrame = 
 
   // Build a composite SVG: bg + kinetic-word frame on top
   if (useVideoFrame && faceFrameB64) {
+    // Strip the full-canvas dark background rect from the kinetic-word SVG so the
+    // presenter video (face frame at y≈1400) shows through behind the word and ticker.
+    const svgOverlay = svg.replace(/<rect\s+width="1080"\s+height="1920"\s+fill="[^"]*"[^/]*\/>/g, '');
     const comp = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${w}" height="${h}">`
       + `<image href="data:image/jpeg;base64,${faceFrameB64}" x="0" y="0" width="${w}" height="${h}" preserveAspectRatio="xMidYMid slice"/>`
-      + svg.replace(/^<svg[^>]*>/, '').replace(/<\/svg>$/, '')
+      + svgOverlay.replace(/^<svg[^>]*>/, '').replace(/<\/svg>$/, '')
       + `</svg>`;
     return svgToPng(comp);
   }

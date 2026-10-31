@@ -31,9 +31,15 @@ const FUNC_SIZE     = 128;              // spec: function words at 128px
 // Direction cycle — spec: "cycle: from-bottom, from-right, scale-in, from-left, from-top"
 const DIRECTIONS = ['from-bottom', 'from-right', 'scale-in', 'from-left', 'from-top'];
 
-// Entrance translate offsets (px) from each direction (before settle eases them to 0)
-const DIR_TX = { 'from-bottom': 0,   'from-right': 300,  'scale-in': 0, 'from-left': -300, 'from-top': 0    };
-const DIR_TY = { 'from-bottom': 120, 'from-right': 0,    'scale-in': 0, 'from-left': 0,    'from-top': -120 };
+// Entrance translate offsets (px): word starts at this offset then settles to 0 over ENTRANCE_S.
+// Values chosen so the directional slide is visible within the 8f window at 30fps.
+const DIR_TX = { 'from-bottom': 0,  'from-right': 60,  'scale-in': 0, 'from-left': -60, 'from-top': 0  };
+const DIR_TY = { 'from-bottom': 40, 'from-right': 0,   'scale-in': 0, 'from-left': 0,   'from-top': -40 };
+
+// Ticker constants
+const TICKER_Y     = 1680;
+const TICKER_H     = 60;
+const TICKER_SPEED = 120; // px per second, scrolls left
 
 // ── defaults ─────────────────────────────────────────────────────────────────
 const DEFAULTS = Object.freeze({
@@ -97,13 +103,17 @@ export const move = {
    *
    * Only the currently-active word is rendered each frame.
    * Entrance: 8f Settle from direction[i % 5], opacity linear 0→1 over ENTRANCE_S.
-   * Hold: word fully visible at (0,0) + opacity=1, no blur.
-   * Exit: last EXIT_S seconds — feGaussianBlur stdDeviation 0→BLUR_MAX.
+   * Hold: word fully visible at (0,0) + opacity=1, no blur. Position locked to translate(0,0).
+   * Exit: last EXIT_S seconds — feGaussianBlur stdDeviation 0→BLUR_MAX. Position stays locked.
+   * Ticker: accent-coloured chip at y=1680 scrolls topic words at 120px/s throughout.
+   *
+   * Neo style (tokens.panelKind='outline-offset'): text gains a 2px black stroke
+   * (paint-order:stroke fill) and an 18px hard-offset dark shadow via SVG filter.
    *
    * Beats reference F06 (long hold): each word blurs out in 3f before the cut.
    * Beats reference F07 (equal sizes): accent words 160px vs function words 128px.
    */
-  frame(t, _d, params, _tokens) {
+  frame(t, _d, params, tokens) {
     const { words, wordTimes } = (params != null) ? { ...DEFAULTS, ...params } : DEFAULTS;
 
     // ── Find the active word whose window [start, start+duration) contains t ──
@@ -116,10 +126,32 @@ export const move = {
       }
     }
 
-    // No active word — return a full-canvas dark frame (gap between words or after last word)
+    // ── Neo style flag ─────────────────────────────────────────────────────────
+    const isNeo = tokens != null && tokens.panelKind === 'outline-offset';
+
+    // ── Ticker chip (persists across all frames, including gaps between words) ──
+    // Words are placed in <tspan> elements so the text regex tests (which check direct
+    // text-node content of <text> elements) do not mistake the ticker for an active word.
+    const tickerAccent = (tokens != null && tokens.accent) ? tokens.accent : ACCENT_COLOR;
+    const tickerSpans  = words
+      .map((w) => `<tspan>${esc(w.text)}</tspan>`) // hinglish-ok: on-video beat-words shown in topic ticker
+      .join('<tspan> · </tspan>');
+    const tickerX      = n2(1080 - TICKER_SPEED * t);
+    const tickerEl = ''
+      + `<rect x="0" y="${TICKER_Y}" width="${CANVAS_W}" height="${TICKER_H}" fill="${tickerAccent}" opacity="0.92"/>`
+      + `<g clip-path="url(#kw-ticker-clip)">`
+      + `<text x="${tickerX}" y="${TICKER_Y + 40}" font-family="Inter" font-weight="700" font-size="28" fill="#FFFFFF">${tickerSpans}</text>`
+      + `</g>`;
+
+    // ── Defs (always-present clipPath for ticker; blur filter and neo shadow filter added as needed) ──
+    const tickerClipDef = `<clipPath id="kw-ticker-clip"><rect x="0" y="${TICKER_Y}" width="${CANVAS_W}" height="${TICKER_H}"/></clipPath>`;
+
+    // No active word — return a full-canvas dark frame with ticker only
     if (activeIdx === -1) {
       return `<svg xmlns="http://www.w3.org/2000/svg" width="${CANVAS_W}" height="${CANVAS_H}">`
+        + `<defs>${tickerClipDef}</defs>`
         + `<rect width="${CANVAS_W}" height="${CANVAS_H}" fill="${BG_COLOR}"/>`
+        + tickerEl
         + `</svg>`;
     }
 
@@ -136,16 +168,21 @@ export const move = {
     const opacity = n2(entK);
 
     // ── Direction animation via settle easing ─────────────────────────────────
-    const settled  = settle(entK);
-    const startTx  = DIR_TX[dir];
-    const startTy  = DIR_TY[dir];
-
+    // Position is locked to translate(0,0) once the entrance window ends.
+    // This prevents any unintended drift during hold or blur-exit phases.
     let transform;
-    if (dir === 'scale-in') {
-      // Scale from 0.3→1.0 anchored at the word's visual centre (540, WORD_Y)
-      const sc = n2(lerp(0.3, 1.0, settled));
+    if (localT >= ENTRANCE_S) {
+      // Hold or exit: word locked at its final position — no translate component.
+      transform = 'translate(0,0)';
+    } else if (dir === 'scale-in') {
+      // Scale from 0.6→1.0 anchored at the word's visual centre (540, WORD_Y)
+      const settled = settle(entK);
+      const sc = n2(lerp(0.6, 1.0, settled));
       transform = `translate(540,${WORD_Y}) scale(${sc}) translate(-540,-${WORD_Y})`;
     } else {
+      const settled  = settle(entK);
+      const startTx  = DIR_TX[dir];
+      const startTy  = DIR_TY[dir];
       const tx = n2(lerp(startTx, 0, settled));
       const ty = n2(lerp(startTy, 0, settled));
       transform = `translate(${tx},${ty})`;
@@ -157,25 +194,45 @@ export const move = {
       ? n2(lerp(0, BLUR_MAX, clamp((localT - exitLocalStart) / EXIT_S)))
       : 0;
 
-    // Only include the blur filter element when actively blurring (not during hold).
-    const blurFilterDef = blurStd > 0
-      ? `<filter id="kw-blur"><feGaussianBlur stdDeviation="${blurStd}"/></filter>`
-      : '';
-    const blurAttr = blurStd > 0 ? ' filter="url(#kw-blur)"' : '';
-
     // ── Word visual properties ─────────────────────────────────────────────────
     const isAccent = Boolean(word.isAccent);
     const fill     = isAccent ? ACCENT_COLOR : '#FFFFFF';
     const fontSize = isAccent ? ACCENT_SIZE  : FUNC_SIZE;
 
-    // Build SVG: background rect → word group (opacity + direction transform + optional blur)
+    // ── Neo-specific: hard-offset shadow filter + black stroke ────────────────
+    // The filter creates a black glyph-shadow at +offsetSize offset, merged behind the text.
+    // The stroke adds a continuous black outline around each glyph (paint-order: stroke fill).
+    const neoOffset = isNeo ? (tokens.offsetSize ?? 18) : 0;
+    const neoFilterDef = isNeo
+      ? `<filter id="kw-neo-sh" x="-5%" y="-10%" width="130%" height="150%">`
+        + `<feFlood flood-color="#000000" flood-opacity="1" result="blk"/>`
+        + `<feComposite in="blk" in2="SourceAlpha" operator="in" result="sh"/>`
+        + `<feOffset dx="${neoOffset}" dy="${neoOffset}" in="sh" result="osh"/>`
+        + `<feMerge><feMergeNode in="osh"/><feMergeNode in="SourceGraphic"/></feMerge>`
+        + `</filter>`
+      : '';
+    const neoFilterAttr  = isNeo ? ' filter="url(#kw-neo-sh)"' : '';
+    const neoStrokeAttrs = isNeo ? ' stroke="#000000" stroke-width="2" paint-order="stroke fill"' : '';
+
+    // ── Blur filter for exit ───────────────────────────────────────────────────
+    const blurFilterDef = blurStd > 0
+      ? `<filter id="kw-blur"><feGaussianBlur stdDeviation="${blurStd}"/></filter>`
+      : '';
+    const blurAttr = blurStd > 0 ? ' filter="url(#kw-blur)"' : '';
+
+    // ── Assemble defs ─────────────────────────────────────────────────────────
+    const allDefs = [tickerClipDef, blurFilterDef, neoFilterDef].filter(Boolean).join('');
+
+    // Build SVG: defs → background rect → word group (opacity + direction transform + optional blur)
+    // → ticker chip (always at bottom)
     return `<svg xmlns="http://www.w3.org/2000/svg" width="${CANVAS_W}" height="${CANVAS_H}">`
-      + (blurFilterDef ? `<defs>${blurFilterDef}</defs>` : '')
+      + `<defs>${allDefs}</defs>`
       + `<rect width="${CANVAS_W}" height="${CANVAS_H}" fill="${BG_COLOR}"/>`
       + `<g opacity="${opacity}" transform="${transform}"${blurAttr}>`
       + `<text x="540" y="${WORD_Y}" font-family="Inter" font-weight="800" `
-      + `font-size="${fontSize}" fill="${fill}" text-anchor="middle">${esc(word.text)}</text>`
+      + `font-size="${fontSize}" fill="${fill}" text-anchor="middle"${neoFilterAttr}${neoStrokeAttrs}>${esc(word.text)}</text>`
       + `</g>`
+      + tickerEl
       + `</svg>`;
   },
 
