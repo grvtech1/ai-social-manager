@@ -36,9 +36,10 @@ const inspect = async _file => ({
   format: { duration: '0.3' },
 });
 
-// Build a manifest with candidates having distinct asrScore and sylPerS to test Viterbi.
-// seed 7  = asrScore 0.85, heard = 'diagnostic'
-// seed 21 = asrScore 0.90, heard = 'diagnostic'
+// Build a manifest with candidates having distinct heard text to test goodTakes skelMatch filter.
+// seed 7  = heard 'xyz xyz xyz' → low skelMatch vs any real text → excluded by filter
+// seed 21 = heard = actual unit.text → skelMatch ≈ 1.0 → passes filter
+// Both seeds have the same asrScore (0.90) so the difference is entirely in skelMatch.
 function manifestFor(run) {
   const outputs = {};
   const units = run.units.map(unit => ({
@@ -58,8 +59,10 @@ function manifestFor(run) {
         words: words.map((text, i) => ({ text, start: i * 0.3 / words.length, end: (i + 1) * 0.3 / words.length })),
         model: 'AI4Bharat/IndicF5',
         weightsSha256: INDICF5_WEIGHTS_SHA256,
-        asrScore: seed === 7 ? 0.85 : 0.90,
-        heard: 'diagnostic only',
+        asrScore: 0.90,
+        // seed 7: wrong words → consonant skeleton 'js' far from any real unit skeleton
+        // seed 21: heard = unit.text → skelMatch ≈ 1.0
+        heard: seed === 7 ? 'xyz xyz xyz' : unit.text,
         needsReview: true,
       };
     }),
@@ -120,9 +123,10 @@ test('importVoiceCandidates: smartPick=ON with statsDetect uses pickNarration (g
   const db = freshDb();
   settingsFor(db, { review: { humanOnly: false }, production: { voice: { smartPick: true } } });
 
-  // statsDetect: same sylPerS for both seeds → Viterbi falls back to ASR score filter.
-  // seed 7 (ASR 0.85) and seed 21 (ASR 0.90): threshold = 0.90 - 0.03 = 0.87.
-  // seed 7 (0.85 < 0.87) is excluded by nearBest filter → all units pick seed 21.
+  // statsDetect: same sylPerS (7.8) for both seeds, same asrScore (0.90).
+  // seed 7 heard 'xyz xyz xyz' → skelMatch ≈ 0 (consonant skeleton 'js' matches nothing).
+  // seed 21 heard = unit.text → skelMatch ≈ 1.0.
+  // goodTakes skelMatch filter: threshold = 1.0 - 0.03 = 0.97 → seed 7 excluded for all units.
   const statsDetect = async (_file, _text) => ({
     sylPerS: 7.8, count: 0, longest: 0, innerPauses: [],
   });

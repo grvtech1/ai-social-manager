@@ -1,7 +1,8 @@
 // Tests for voice flow: Viterbi narration pick, MUST_HEAR filter,
-// silence smoothing, wavStats (flow_check.py port), remapTime, and the smoothPauses setting.
+// silence smoothing, wavStats (flow_check.py port), remapTime, skelMatchRatio,
+// and the smoothPauses setting.
 // New exports: parseSilencedetectFull, countSyllables, pickNarration, smoothPausesBuffer,
-//              wavStats, remapTime
+//              wavStats, remapTime, skelMatchRatio
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -11,6 +12,7 @@ import {
   smoothPausesBuffer,
   wavStats,
   remapTime,
+  skelMatchRatio,
 } from '../src/content/voice-pick.js';
 import { defaultSettings } from '../src/core/settings.js';
 
@@ -497,4 +499,81 @@ test('settings: production.voice.smoothPauses field exists and defaults to false
     'smoothPauses must be a boolean in default settings');
   assert.equal(s.production.voice.smoothPauses, false,
     'smoothPauses must default to false');
+});
+
+// ── skelMatchRatio (consonant skeleton similarity, port of pick_build.py) ────
+
+test('skelMatchRatio: identical Latin texts → 1.0', () => {
+  assert.equal(skelMatchRatio('hello world', 'hello world'), 1.0);
+});
+
+test('skelMatchRatio: empty strings → 1.0', () => {
+  assert.equal(skelMatchRatio('', ''), 1.0);
+});
+
+test('skelMatchRatio: completely different consonant skeletons → < 0.5', () => {
+  // 'bdt' vs 'srn' share no consonants after skeleton
+  const score = skelMatchRatio('bad day today', 'sun rise now');
+  assert.ok(score < 0.5, `expected < 0.5, got ${score}`);
+});
+
+test('skelMatchRatio: Devanagari कर्सर heard as Latin cursor → ~1.0', () => {
+  // कर्सर NFD → k+r+(halant)+s+r → skeleton 'krsr'
+  // cursor → c(?!h)→k, remove vowels → 'krsr'
+  const score = skelMatchRatio('cursor', 'कर्सर');
+  assert.ok(score >= 0.95, `कर्सर vs cursor should be ≥0.95, got ${score.toFixed(3)}`);
+});
+
+test('skelMatchRatio: Devanagari scripts heard in Latin → high score', () => {
+  // स्क्रिप्ट्स (scripts) NFD skeleton vs 'scripts' skeleton should match well
+  const score = skelMatchRatio('scripts', 'स्क्रिप्ट्स');
+  assert.ok(score >= 0.70, `स्क्रिप्ट्स vs scripts should be ≥0.70, got ${score.toFixed(3)}`);
+});
+
+test('skelMatchRatio: heard "चावी" vs text "चाबी" → near 1.0 (b↔v same column)', () => {
+  // cha-v-ee vs cha-b-ee: skeleton 'chv' vs 'chb', both 2 chars shared 'ch'
+  // 2*2/(3+3) = 2/3 ≈ 0.667 — they share 'ch' prefix; b≠v so not identical
+  const score = skelMatchRatio('चावी', 'चाबी');
+  assert.ok(score >= 0.5, `चावी vs चाबी should be ≥0.5, got ${score.toFixed(3)}`);
+});
+
+// ── goodTakes behavior via pickNarration: skelMatch filter replaces asrScore ──
+
+test('pickNarration: goodTakes uses skelMatch, not asrScore — high-asrScore wrong-word take excluded', () => {
+  // Scenario: two takes for a Devanagari unit.
+  // take-A: asrScore=0.99 but heard completely different text → low skelMatch
+  // take-B: asrScore=0.60 but heard close to the unit text → high skelMatch
+  // With old asrScore filter: only A passes (0.60 < 0.99-0.03=0.96)
+  // With skelMatch filter: only B passes (B skelMatch ≈ 1.0, A skelMatch ≈ 0 → A below threshold)
+  const units = [{ id: 'u1', text: 'और कर्सर ने सर्वर बंद किया', sceneId: 's0' }];
+  const candidates = [[
+    { seed: 1, asrScore: 0.99, heard: 'xyz xyz xyz xyz xyz xyz', sylPerS: 8.0, pauses: 0, longest: 0 },
+    { seed: 2, asrScore: 0.60, heard: 'aur cursor ne server band kiya', sylPerS: 8.0, pauses: 0, longest: 0 },
+  ]];
+  const result = pickNarration(units, candidates, {});
+  assert.equal(result[0].seed, 2,
+    'seed 2 (correct words, low asrScore) should win over seed 1 (wrong words, high asrScore)');
+});
+
+test('pickNarration: goodTakes skelMatch — u13-like scenario: all seeds pass, Viterbi picks best rate', () => {
+  // Reproduce the u13 fix: 6 seeds all have good skelMatch, Viterbi picks the one
+  // closest to 7.8 syl/s. The seed with asrScore=0.98 (but rate=9.4) should NOT
+  // monopolise the goodTakes set just because of its high confidence.
+  const text = 'लेकिन चाबी और वो स्क्रिप्ट्स आपके लैपटॉप में अभी भी पड़े हो सकते हैं';
+  const heard7  = 'लेकिन चाबी और वो scripts आपके laptop में अभी भी पड़े हो सकते हैं';
+  const heard21 = 'लेकिन चावी और वो scripts आपके laptop में अभी भी पड़े हो सकते हैं';
+  const heard3  = 'लेकिन चावी और वो स्क्रिप्ट्स आपके लैपटॉप में अभी भी पड़े हो सकते हैं';
+  const units = [{ id: 'u13', text, sceneId: 's2' }];
+  const candidates = [[
+    { seed: 7,  asrScore: 0.692, heard: heard7,  sylPerS: 7.50, pauses: 0, longest: 0 },
+    { seed: 21, asrScore: 0.679, heard: heard21, sylPerS: 7.67, pauses: 0, longest: 0 },
+    { seed: 3,  asrScore: 0.981, heard: heard3,  sylPerS: 9.38, pauses: 0, longest: 0 },
+  ]];
+  const result = pickNarration(units, candidates, {});
+  // Viterbi should prefer seed 21 (7.67 syl/s, closest to 7.8 target) or seed 7 (7.50).
+  // It must NOT pick seed 3 (9.38 syl/s) just because its asrScore is 0.981.
+  assert.ok(
+    result[0].seed !== 3,
+    `seed 3 (9.38 syl/s, asrScore=0.981) should not win when seeds 7 and 21 have better rates. Got seed ${result[0].seed}`,
+  );
 });

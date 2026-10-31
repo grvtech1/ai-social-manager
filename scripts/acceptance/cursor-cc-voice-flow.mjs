@@ -108,7 +108,7 @@ const units = unitsJson.units;   // [{id, text}, ...]
 // ── import pure functions from voice-pick.js ──────────────────────────────
 
 const mod = (p) => import(pathToFileURL(path.join(ROOT, p)).href);
-const { countSyllables, wavStats, pickNarration, smoothPausesBuffer, remapTime } =
+const { countSyllables, wavStats, pickNarration, smoothPausesBuffer, remapTime, skelMatchRatio, keyTermsFor } =
   await mod('src/content/voice-pick.js');
 
 // ── run wavStats on every candidate WAV ──────────────────────────────────
@@ -205,9 +205,68 @@ const u14Pass = u14Pick.seed !== 21;
 lines.push(`u14 MUST_HEAR check: picked seed=${u14Pick.seed} (must not be 21) — ${u14Pass ? 'PASS' : 'FAIL'}`);
 lines.push('');
 
+// -- good-take diagnostic for differing units ---------------------------------
+
+lines.push('## 2. Good-take diagnostic (differing units: skelMatch per seed, step that drops/keeps)');
+lines.push('');
+lines.push('Per-unit good-take selection shows which step is the last filter and which seeds survive.');
+lines.push('Steps: (1) MUST_HEAR patterns  (2) keys_ok Latin key terms  (3) skelMatch ≥ best−0.03');
+lines.push('');
+lines.push('Unit  | Seed | asrScore | skelMatch | keys_ok | step3_ok | kept | our pick | v3 pick');
+lines.push('------|------|----------|-----------|---------|----------|------|----------|--------');
+
+for (let i = 0; i < units.length; i++) {
+  const unit    = units[i];
+  const ourSeed = picked[i].seed;
+  const v3Seed  = picksV3.picks[unit.id]?.seed;
+  if (ourSeed === v3Seed) continue;   // only show differing units
+
+  const cands   = candidatesByUnit[i];
+  const keys    = keyTermsFor(unit.text);
+  const mustPat = MUST_HEAR[unit.id] ?? null;
+
+  // Replicate goodTakes steps for diagnostics.
+  let step1cands = cands;
+  if (mustPat) {
+    const passing = cands.filter(c => mustPat.every(p => p.test(c.heard ?? '')));
+    if (passing.length > 0) step1cands = passing;
+  }
+  let step2cands = step1cands;
+  if (keys.length > 0) {
+    const keyed = step1cands.filter(c => keys.every(k => k.pattern.test(c.heard ?? '')));
+    if (keyed.length > 0) step2cands = keyed;
+  }
+  const withMatch = step2cands.map(c => ({
+    ...c, _m: Math.round(skelMatchRatio(c.heard ?? '', unit.text ?? '') * 1000) / 1000,
+  }));
+  const bestM = Math.max(...withMatch.map(c => c._m));
+  const step3Set = new Set(withMatch.filter(c => c._m >= bestM - 0.03).map(c => c.seed));
+
+  for (const c of cands) {
+    const keysOk = keys.length === 0 || keys.every(k => k.pattern.test(c.heard ?? ''));
+    const sm     = Math.round(skelMatchRatio(c.heard ?? '', unit.text ?? '') * 1000) / 1000;
+    const step3ok = step3Set.has(c.seed);
+    const kept   = step3Set.has(c.seed);
+    lines.push(
+      `${unit.id.padEnd(6)}` +
+      `| ${String(c.seed).padEnd(5)}` +
+      `| ${c.asrScore.toFixed(3).padStart(8)}  ` +
+      `| ${sm.toFixed(3).padStart(9)} ` +
+      `| ${String(keysOk).padEnd(8)}` +
+      `| ${String(step3ok).padEnd(9)}` +
+      `| ${kept ? 'YES' : 'no '}  ` +
+      `| ${c.seed === ourSeed ? '← ours' : '      '}` +
+      `${c.seed === v3Seed   ? '  ← v3' : ''}`
+    );
+  }
+  lines.push('');
+}
+lines.push('Note: units not shown here matched v3 seed exactly (good-take set not a factor).');
+lines.push('');
+
 // -- rate jumps ---------------------------------------------------------------
 
-lines.push('## 2. Rate jumps > 1 syl/s between adjacent units');
+lines.push('## 3. Rate jumps > 1 syl/s between adjacent units');
 lines.push('');
 
 let v3JumpCount  = 0;
@@ -239,7 +298,7 @@ lines.push('');
 
 // -- smooth pauses + assemble -------------------------------------------------
 
-lines.push('## 3. Silence smoothing and assembly');
+lines.push('## 4. Silence smoothing and assembly');
 lines.push('');
 
 const pcmParts = [Buffer.alloc(Math.round(LEAD_S * SAMPLE_RATE) * 2)];  // lead silence
@@ -298,7 +357,7 @@ lines.push('');
 
 // -- caption timing check (words after shortened pauses) ----------------------
 
-lines.push('## 4. Caption-timing check (5 words after each shortened pause)');
+lines.push('## 5. Caption-timing check (5 words after each shortened pause)');
 lines.push('');
 lines.push('Unit    | Word       | origS   | removeS  | newS    | shift');
 lines.push('--------|------------|---------|----------|---------|------');
@@ -373,7 +432,7 @@ const totalPcm   = Buffer.concat(pcmParts);
 const durationS  = totalPcm.length / (SAMPLE_RATE * 2);
 const loudnessDb = rmsDb(totalPcm);
 
-lines.push('## 5. Output WAV');
+lines.push('## 6. Output WAV');
 lines.push('');
 lines.push(`Duration:     ${durationS.toFixed(2)} s`);
 lines.push(`RMS loudness: ${loudnessDb.toFixed(1)} dBFS`);
@@ -391,7 +450,7 @@ lines.push('');
 
 // -- verdict ------------------------------------------------------------------
 
-lines.push('## Verdict');
+lines.push('## 7. Verdict');
 lines.push('');
 lines.push(u14Pass ? 'PASS' : 'FAIL');
 lines.push('');
