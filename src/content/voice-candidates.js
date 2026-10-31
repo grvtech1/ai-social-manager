@@ -23,8 +23,14 @@ const RATE = 48000;
 const GAP_SAME = 0.25;
 const GAP_CROSS = 0.45;
 const LEAD = 0.12;
-const RULES = 'indicf5-tightened-v1';
+const INDICF5_RULES = 'indicf5-tightened-v1';
+const VOXCPM2_RULES = 'voxcpm2-tightened-v1';
+// Legacy alias: code that imports RULES still gets indicf5 behaviour.
+const RULES = INDICF5_RULES;
 export const INDICF5_WEIGHTS_SHA256 = 'ba7f3671180fb7784e24bd1dafc96e729a38ce02e7f6d3877cdef32525a1865c';
+// openbmb/VoxCPM2 model.safetensors at rev 32279eff (4,580,080,592 bytes). Pinned 31 Oct 2026: Hugging Face's LFS
+// sha256 and a local SHA256 of the same downloaded file agree. Candidates with other weights are refused.
+export const VOXCPM2_WEIGHTS_SHA256 = 'f7f964cfa9da23653baec6e6f7750719977ad944ed9f95fe52fe3a620506891d';
 const HASH = /^[a-f0-9]{64}$/;
 const cleanText = value => String(value).normalize('NFC');
 export const voiceTextFingerprint = scenes => sha256(scenes.filter(s => s.narration).map(s => speechText(s.narration)).join('\n'));
@@ -80,16 +86,41 @@ export function verifyCandidateNarration(db,file,timeline,candidateSet) {
   return true;
 }
 
+// Filename patterns for candidate takes.
+// Old IndicF5: candidate_u01_1.wav (positional, [123]).
+// Engine-tagged (4b dual-engine): candidate_u01_vx1.wav (VoxCPM2), candidate_u01_if1.wav (IndicF5).
+const OLD_CANDIDATE_FILE = /^candidate_u\d{2,3}_[123]\.wav$/;
+const TAGGED_CANDIDATE_FILE = /^candidate_u\d{2,3}_[a-z]{2}[123]\.wav$/;
+
 export function validateCandidateManifest(value,run) {
   const units=run.units ?? parseJson(run.units_json,[]);
-  if (!value || value.schemaVersion!==1 || value.runId!==run.id || value.rules!==RULES || !Array.isArray(value.units) || !units.length || units.length>MAX_VOICE_UNITS || value.units.length!==units.length) throw invalid('The voice candidate manifest does not match this run');
+  // Detect engine: default 'indicf5' for manifests without an engine field (backward compat).
+  const manifestEngine = value?.engine ?? 'indicf5';
+  const expectedRules = manifestEngine === 'voxcpm2' ? VOXCPM2_RULES : INDICF5_RULES;
+  if (!value || value.schemaVersion!==1 || value.runId!==run.id || value.rules!==expectedRules || !Array.isArray(value.units) || !units.length || units.length>MAX_VOICE_UNITS || value.units.length!==units.length) throw invalid('The voice candidate manifest does not match this run');
+  // VoxCPM2 runs must report the pinned model weights; any other file (changed upstream, wrong revision) is refused.
+  if (manifestEngine === 'voxcpm2' && value.weightsSha256 !== VOXCPM2_WEIGHTS_SHA256) {
+    throw invalid('These VoxCPM2 voice takes were made with an unexpected model file, so they were not used. Run the voice again.');
+  }
   const filenames=new Set(); let total=0;
   value.units.forEach((unit,index)=>{
     const expected=units[index];
     if (!expected || unit.id!==expected.id || unit.sceneId!==expected.sceneId || unit.text!==expected.text || unit.textFingerprint!==unitTextFingerprint(expected) || !Array.isArray(unit.candidates) || unit.candidates.length<1 || unit.candidates.length>3) throw invalid('Voice candidate units must match the exact script in order');
     const seeds=new Set();
     unit.candidates.forEach((candidate,i)=>{
-      if (candidate.file!==`candidate_${expected.id}_${i+1}.wav` || !/^candidate_u\d{2,3}_[123]\.wav$/.test(candidate.file) || filenames.has(candidate.file) || !Number.isSafeInteger(candidate.seed) || candidate.seed<0 || candidate.seed>2147483647 || seeds.has(candidate.seed) || !HASH.test(candidate.sha256 ?? '') || !Number.isSafeInteger(candidate.bytes) || candidate.bytes<46 || candidate.bytes>MAX_CANDIDATE_BYTES || !Number.isFinite(candidate.seconds) || candidate.seconds<=0 || candidate.seconds>120 || candidate.model!=='AI4Bharat/IndicF5' || candidate.weightsSha256!==INDICF5_WEIGHTS_SHA256 || !Array.isArray(candidate.words) || candidate.words.length>300) throw invalid('A voice candidate has unsafe filenames, format, size or provenance');
+      // Accept old positional filenames (candidate_uXX_N.wav) or engine-tagged (candidate_uXX_pfN.wav).
+      // The file must belong to the correct unit.
+      const isOldFmt = candidate.file===`candidate_${expected.id}_${i+1}.wav` && OLD_CANDIDATE_FILE.test(candidate.file);
+      const isTaggedFmt = TAGGED_CANDIDATE_FILE.test(candidate.file) && candidate.file.startsWith(`candidate_${expected.id}_`);
+      if (!isOldFmt && !isTaggedFmt) throw invalid('A voice candidate has unsafe filenames, format, size or provenance');
+      if (filenames.has(candidate.file) || !Number.isSafeInteger(candidate.seed) || candidate.seed<0 || candidate.seed>2147483647 || seeds.has(candidate.seed) || !HASH.test(candidate.sha256 ?? '') || !Number.isSafeInteger(candidate.bytes) || candidate.bytes<46 || candidate.bytes>MAX_CANDIDATE_BYTES || !Number.isFinite(candidate.seconds) || candidate.seconds<=0 || candidate.seconds>120 || !Array.isArray(candidate.words) || candidate.words.length>300) throw invalid('A voice candidate has unsafe filenames, format, size or provenance');
+      // Per-engine model and weights hash checks.
+      const candidateEngine = candidate.engine ?? manifestEngine;
+      if (candidateEngine === 'voxcpm2') {
+        if (candidate.model!=='openbmb/VoxCPM2' || !HASH.test(candidate.weightsSha256 ?? '')) throw invalid('A voice candidate has unsafe filenames, format, size or provenance');
+      } else {
+        if (candidate.model!=='AI4Bharat/IndicF5' || candidate.weightsSha256!==INDICF5_WEIGHTS_SHA256) throw invalid('A voice candidate has unsafe filenames, format, size or provenance');
+      }
       let previous=0;
       const expectedWords=expected.tokens?.map(t=>t.rom) ?? expected.text.split(/\s+/);
       if(candidate.words.length!==expectedWords.length)throw invalid('A candidate is missing narration words');
@@ -175,7 +206,18 @@ export async function importVoiceCandidates({db,run,files,kaggle,dir,inspect=pro
         db.run("INSERT INTO assets (id,kind,path,original_name,sha256,origin,usage_rights,voice_consent,illustrative,privacy_checked,content_id,created_at,meta_json,platforms_allowed_json) VALUES (?,'voice_candidate',?,?,?,'generated','owned',1,0,1,?,?,?,'[\"youtube\",\"instagram\",\"facebook\"]')",candidate.id,path.join(paths.uploads,`${candidate.id}.wav`),candidate.file,candidate.sha256,run.content_id,nowIso(),JSON.stringify(meta));
       }
     });
-    return {schemaVersion:1,runId:run.id,rules:RULES,units:source};
+    // Phase 5 (31 Oct 2026): preserve the manifest's engine, rules, and top-level weights hash.
+    // Earlier code hard-coded RULES (= indicf5-tightened-v1), so re-validation of stored VoxCPM2
+    // candidateSets failed: the model check compared 'openbmb/VoxCPM2' against the IndicF5 rule.
+    // The manifest was validated above; what is stored still comes from this file's constants, never from the
+    // manifest, so a stored candidateSet can only ever name a known engine with its own rules and pinned weights.
+    const storedEngine=manifest.engine==='voxcpm2'?'voxcpm2':'indicf5';
+    return {
+      schemaVersion:1,runId:run.id,engine:storedEngine,
+      rules:storedEngine==='voxcpm2'?VOXCPM2_RULES:INDICF5_RULES,
+      ...(storedEngine==='voxcpm2'?{model:'openbmb/VoxCPM2',weightsSha256:VOXCPM2_WEIGHTS_SHA256}:{}),
+      units:source,
+    };
   }catch(error){for(const file of created)if(fs.existsSync(file))fs.rmSync(file,{force:true});throw error;}
 }
 
@@ -207,7 +249,12 @@ export function listVoiceCandidates(db,contentId) {
       ...(stalePicks?{stalePicks:true,staleWarning:'Voice takes purane ho gaye — script badli, naye takes banao'}:{})};
   }
   const selected=new Map((meta.voiceSelections??[]).map(s=>[s.unitId,s.candidateId]));
-  return {versionId:version.id,fingerprint,runId:candidateSet.runId,available:true,units:candidateSet.units.map(unit=>{
+  // Phase 5 (31 Oct 2026): expose the engine that produced this candidate set so the UI can
+  // show a chip per take.  Prefer voice_runs.engine (the authoritative source, migration 30);
+  // fall back to 'indicf5' for old runs that pre-date the column or were pruned.
+  const voiceRunRow=db.get('SELECT engine FROM voice_runs WHERE id=?',candidateSet.runId);
+  const runEngine=voiceRunRow?.engine??'indicf5';
+  return {versionId:version.id,fingerprint,runId:candidateSet.runId,runEngine,available:true,units:candidateSet.units.map(unit=>{
     // Slice 5: smart pick hint — best seed by ASR score + key-term coverage (no pause data stored).
     // Omitted when asrScore unavailable; shown in the UI only when it differs from the user's pick.
     let smartPickSeed=null;

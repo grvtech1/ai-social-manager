@@ -241,7 +241,10 @@ async function failRun({ db, runId, reason, kaggle, log }) {
  * Queue an IndicF5 voice run for a content version.
  * Returns `{ runId }`.
  */
-export function queueVoiceRun(db, settings, secrets, { contentId, versionId, refAssetId }) {
+// Kaggle-based voice engines: the run stores the engine so dispatch can pick the right kernel.
+const KAGGLE_VOICE_ENGINES = new Set(['indicf5', 'voxcpm2']);
+
+export function queueVoiceRun(db, settings, secrets, { contentId, versionId, refAssetId, engine: engineOverride = null }) {
   if (!slotFor(settings, secrets, 'voice')) {
     throw new AppError('kaggle_token_missing', 'No Kaggle token is saved for voice runs (Setup → Secrets)', { status: 412, hint: 'Save a Kaggle API token in Setup → Secrets.' });
   }
@@ -250,9 +253,12 @@ export function queueVoiceRun(db, settings, secrets, { contentId, versionId, ref
     if (busy) throw conflict('A voice run for this video is already active', 'Wait for it to finish, or cancel it first.');
     const id = newId('vr');
     const now = nowIso();
+    // engine: explicit override wins (from full-ai voiceEngine), else settings provider, else 'indicf5'
+    const rawProvider = engineOverride ?? settings.production?.voice?.provider ?? 'indicf5';
+    const engine = KAGGLE_VOICE_ENGINES.has(rawProvider) ? rawProvider : 'indicf5';
     db.run(
-      "INSERT INTO voice_runs (id, content_id, version_id, status, ref_asset_id, units_json, created_at, updated_at) VALUES (?, ?, ?, 'queued', ?, '[]', ?, ?)",
-      id, contentId, versionId, refAssetId ?? null, now, now,
+      "INSERT INTO voice_runs (id, content_id, version_id, status, ref_asset_id, units_json, engine, created_at, updated_at) VALUES (?, ?, ?, 'queued', ?, '[]', ?, ?, ?)",
+      id, contentId, versionId, refAssetId ?? null, engine, now, now,
     );
     enqueue(db, { type: 'voice.transliterate', payload: { runId: id }, idempotencyKey: `voice.transliterate:${id}`, maxAttempts: 1 });
     db.audit('owner', 'voice.queue', contentId, { runId: id, versionId });
@@ -306,7 +312,14 @@ export async function transliterateVoice({ db, secrets, settings, runId, log = (
 
 // ── Job: dispatchVoiceRun ────────────────────────────────────────────────────
 
-const kernelCode = () => fs.readFileSync(path.join(here, 'indicf5-kernel.py'), 'utf8');
+// VoxCPM2 runs longer (3 seeds × tightening × ASR) — allow 75 min.
+const VOXCPM2_MAX_MINUTES = 75;
+
+const indicf5KernelCode = () => fs.readFileSync(path.join(here, 'indicf5-kernel.py'), 'utf8');
+const voxcpm2KernelCode = () => fs.readFileSync(path.join(here, 'voxcpm2-kernel.py'), 'utf8');
+
+/** Select the right kernel source for the run's engine. */
+const kernelCode = (engine) => (engine === 'voxcpm2' ? voxcpm2KernelCode() : indicf5KernelCode());
 
 /**
  * voice.dispatch: upload the reference clip and units file as a private Kaggle dataset,
@@ -352,23 +365,27 @@ export async function dispatchVoiceRun({ db, secrets, settings, runId, log = () 
     const metaFile = path.join(dir, 'run_meta.json');
     fs.writeFileSync(metaFile, JSON.stringify({ runId: run.id, contentId: run.content_id, versionId: run.version_id, refText }, null, 1));
 
-    // Upload files and create dataset.
+    // Engine-specific upload: IndicF5 includes vocab.txt; VoxCPM2 does not.
+    const isVoxcpm2 = run.engine === 'voxcpm2';
     const [tokUnits, tokMeta, tokRef] = await Promise.all([
       kaggle.uploadFile(unitsFile, 'units.json'),
       kaggle.uploadFile(metaFile, 'run_meta.json'),
       kaggle.uploadFile(refAsset.path, 'ref.wav'),
     ]);
-
-    // Also include vocab.txt (the kernel verifies its SHA-1).
-    const vocabSrc = path.join(here, '..', 'voice', 'indicf5-vocab.txt');
-    const tokVocab = await kaggle.uploadFile(vocabSrc, 'vocab.txt');
+    const fileTokens = [tokUnits, tokMeta, tokRef];
+    if (!isVoxcpm2) {
+      // IndicF5 kernel verifies the vocab SHA-1 on startup.
+      const vocabSrc = path.join(here, '..', 'voice', 'indicf5-vocab.txt');
+      const tokVocab = await kaggle.uploadFile(vocabSrc, 'vocab.txt');
+      fileTokens.push(tokVocab);
+    }
 
     // Record dataset_ref before creating it.
     updateRun(db, runId, { dataset_ref: `${owner}/${slug}` });
     await kaggle.createDataset({
       owner, slug,
       title: `asm voice ${runId}`.slice(0, 50),
-      fileTokens: [tokUnits, tokMeta, tokRef, tokVocab],
+      fileTokens,
       description: VOICE_NOTE,
     });
 
@@ -382,24 +399,32 @@ export async function dispatchVoiceRun({ db, secrets, settings, runId, log = () 
       return { skipped: 'cancelled' };
     }
 
-    // Start the notebook.
+    // Start the notebook — engine-specific kernel, timeout, and env vars.
     const nb = notebookSlug(runId);
     updateRun(db, runId, { kernel_ref: `${owner}/${nb}` });
+    const timeoutSeconds = isVoxcpm2 ? VOXCPM2_MAX_MINUTES * 60 : VOICE_MAX_MINUTES * 60;
+    // IndicF5 env vars: SEEDS, NFE, SPEED, CFG. VoxCPM2: SEEDS, CFG only (no speed control).
+    const kernelEnvVars = isVoxcpm2
+      ? [
+          { key: 'SEEDS', value: '7,21,42' },
+          { key: 'CFG', value: '2.0' },
+        ]
+      : [
+          { key: 'SEEDS', value: '7,21,42' },
+          { key: 'NFE', value: '32' },
+          { key: 'SPEED', value: '1.0' },
+          { key: 'CFG', value: '2.0' },
+        ];
     let r;
     try {
       r = await kaggle.saveKernel({
         owner, slug: nb,
         title: `asm voice run ${slugPart(runId)}`,
-        code: kernelCode(),
+        code: kernelCode(run.engine),
         datasets: [`${owner}/${slug}`],
         machineShape: 'NvidiaTeslaT4',
-        timeoutSeconds: VOICE_MAX_MINUTES * 60,
-        kernelEnvVars: [
-          { key: 'SEEDS', value: '7,21,42' },
-          { key: 'NFE', value: '32' },
-          { key: 'SPEED', value: '1.0' },
-          { key: 'CFG', value: '2.0' },
-        ],
+        timeoutSeconds,
+        kernelEnvVars,
       });
     } catch (err) {
       if (GPU_BUSY.test(String(err?.message))) {

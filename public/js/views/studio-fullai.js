@@ -2,6 +2,8 @@
 // Mounted as a tab panel in Studio for scripted items alongside AI Edit.
 // CSP: no inline styles, no inline handlers. html`` escapes all data; raw() never wraps data.
 import { api, act, html, remount, mount, toast } from '../lib.js';
+// Phase 5 (31 Oct 2026): user-friendly voice run error messages.
+import { friendlyRunError } from '../voice-strings.js';
 
 const POLL_MS = 15000;
 
@@ -105,7 +107,7 @@ export function mountFullAi(body, item, refresh, stillShown = () => true) {
                 <button class="btn sm danger" type="button" data-cancel-run="${voiceRun.id}">Stop</button>
               ` : ''}
               ${voiceRun.cleanupPending?.length ? html`<span class="small muted"> · cleanup chal raha hai</span>` : ''}
-              ${voiceRun.error ? html`<span class="small danger fullai-run-error">${voiceRun.error}</span>` : ''}
+              ${voiceRun.error ? html`<span class="small danger fullai-run-error">${friendlyRunError(voiceRun.error)}</span>` : ''}
             </div>` : ''}
           ${elevenlabsCredits ? html`<p class="small fullai-credits-row">ElevenLabs credits baaki: <strong>${elevenlabsCredits.left}</strong> / ${elevenlabsCredits.limit}${elevenlabsCredits.resetsAt ? ` · reset: ${new Date(elevenlabsCredits.resetsAt).toLocaleDateString('en-IN')}` : ''}</p>` : ''}
         </section>

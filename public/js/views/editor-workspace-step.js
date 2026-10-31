@@ -11,6 +11,8 @@ import { mountCovers } from './studio-covers.js';
 import { mountDelivery } from './studio-delivery.js';
 // Slice 3 (M2): on-canvas overlay for the full-screen editor preview.
 import { mountCanvasOverlay } from './editor-canvas-overlay.js';
+// Phase 5 (31 Oct 2026): engine chip labels for voice take audition panel.
+import { engineChipLabel } from '../voice-strings.js';
 
 export const STEPS = [
   { key: 'cut', label: 'Cut', hint: 'Points, takes, order' },
@@ -264,6 +266,9 @@ function voiceAuditionPanel(vc, draft) {
           const on = c.id === active;
           const isSmartPick = unit.smartPickSeed != null && c.seed === unit.smartPickSeed;
           const isManualDifferent = isSmartPick && ps != null && ps !== unit.smartPickSeed;
+          // Phase 5 (31 Oct 2026): engine chip — shows which engine made this take.
+          // c.engine is set for 4b dual-engine merges; falls back to the run-level engine.
+          const chipLabel = engineChipLabel(c.engine ?? vc.runEngine ?? 'indicf5');
           return html`<div class="ew-va-cand${on ? ' on' : ''}" data-va-cand="${c.id}">
             ${c.url ? html`<audio class="ew-va-audio" src="${c.url}" preload="none" controls aria-label="Take ${i + 1}"></audio>` : html`<span class="help">File nahi mili</span>`}
             <div class="ew-va-actions">
@@ -272,6 +277,7 @@ function voiceAuditionPanel(vc, draft) {
                 aria-pressed="${on ? 'true' : 'false'}"
                 ${!c.url ? 'disabled' : ''}>${on ? 'Ye wala ✓' : 'Ye wala'}</button>
               ${isSmartPick && !isManualDifferent ? html`<span class="ew-va-ai" title="P2 ki pasand bhi yahi hai">AI pasand</span>` : ''}
+              <span class="voice-engine-chip">${chipLabel}</span>
             </div>
           </div>`;
         })}</div>
