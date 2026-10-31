@@ -57,6 +57,7 @@ const CODE_PAD_RIGHT    = 16;
 const CODE_FONT_SIZE    = 28;  // base font size >= TYPE_SCALE.minimum (28)
 const CODE_LINE_H       = 40;  // base line height
 const CODE_TEXT_W       = CARD_W - CODE_PAD_LEFT - CODE_PAD_RIGHT;  // 868 px
+const CODE_PAD          = 8;   // padding applied above and below the code body (each side)
 
 // 0.6 advance ratio for monospace estimation
 const MONO_ADVANCE      = 0.6;
@@ -146,11 +147,14 @@ export const move = {
   },
 
   size(params, tokens) {
-    const pad  = panelPad(tokens);
-    // coordinator decision 1: neo outer (card + 18px pad) must fit in FACE_ZONES.card.h=540.
-    // Cap total height at CARD_H (540). Inner content height for neo = 540 - 18 = 522.
-    const svgH = Math.min(CARD_H + pad, CARD_H);
-    return { w: CARD_W + pad, h: svgH };
+    const pad   = panelPad(tokens);
+    const lines = Array.isArray(params?.lines) ? params.lines : [];
+    const count = Math.max(1, Math.min(lines.length || 1, MAX_LINES_VISIBLE));
+    // coordinator decision 2 + issue B fix: card hugs content.
+    // innerH = titlebar + lines × lineHeight + 2 × padding, capped at CARD_H.
+    const innerH = Math.min(HEADER_H + count * CODE_LINE_H + 2 * CODE_PAD, CARD_H);
+    // coordinator decision 1: outer (innerH + neo pad) capped at CARD_H so neo fits in FACE_ZONES.
+    return { w: CARD_W + pad, h: Math.min(innerH + pad, CARD_H) };
   },
 
   frame(t, d, params, tokens) {
@@ -165,9 +169,12 @@ export const move = {
     const pad    = panelPad(tokens);
     const W      = CARD_W;
     const svgW   = W + pad;
-    // coordinator decision 1: cap outer height at CARD_H (540) so neo fits in FACE_ZONES.card.h.
-    // Inner card height H = svgH - pad: for neo = 522, for blue/pink = 540.
-    const svgH   = Math.min(CARD_H + pad, CARD_H);
+    // coordinator decision 2 + issue B fix: card hugs content (same formula as size()).
+    // innerH = titlebar + lines × lineHeight + 2 × padding, capped at CARD_H.
+    // coordinator decision 1: outer capped at CARD_H so neo fits in FACE_ZONES.card.h.
+    const _count = Math.max(1, Math.min(lines.length || 1, MAX_LINES_VISIBLE));
+    const _innerH = Math.min(HEADER_H + _count * CODE_LINE_H + 2 * CODE_PAD, CARD_H);
+    const svgH   = Math.min(_innerH + pad, CARD_H);
     const H      = svgH - pad;
 
     // ── Entrance / exit (linear opacity so mid-entrance is between 0 and 1) ──

@@ -340,10 +340,33 @@ test('M07 size() returns w=900 for blue tokens (spec: 900px wide)', () => {
   assert.strictEqual(sz.w, CARD_W, `size.w must be ${CARD_W}; got ${sz.w}`);
 });
 
-test('M07 size() returns h=540 for blue tokens (spec: 900×540)', () => {
+test('M07 size() returns content-hugging height for blue tokens (spec change by coordinator decision 2)', () => {
+  // coordinator decision 2 spec change: card height = titlebar + lines × lineHeight + 2 × padding,
+  // capped at CARD_H=540. P_SIMPLE (2 lines): innerH = 40 + 2*40 + 2*8 = 136 < 540.
+  // Also verify that a large-enough input (MAX_LINES_VISIBLE=8 lines) still fills up correctly.
   assert.ok(move, 'code-card.js must export { move }');
-  const sz = move.size(P_SIMPLE, blueTokens);
-  assert.strictEqual(sz.h, CARD_H, `size.h must be ${CARD_H}; got ${sz.h}`);
+  const HEADER_H_SPEC   = 40;   // spec: header bar height
+  const CODE_LINE_H_S   = 40;   // spec: base line height
+  const CODE_PAD_S      = 8;    // spec: padding each side (top + bottom)
+  // P_SIMPLE: 2 lines → expected innerH = 40 + 2*40 + 16 = 136
+  const expectedSmall = Math.min(HEADER_H_SPEC + P_SIMPLE.lines.length * CODE_LINE_H_S + 2 * CODE_PAD_S, CARD_H);
+  const szSmall = move.size(P_SIMPLE, blueTokens);
+  assert.ok(
+    szSmall.h <= expectedSmall + 2,
+    `P_SIMPLE (${P_SIMPLE.lines.length} lines): size.h (${szSmall.h}) must be <= formula (${expectedSmall}) + 2; ` +
+    `coordinator decision 2: card hugs content`,
+  );
+  assert.ok(szSmall.h < CARD_H,
+    `P_SIMPLE must produce a shorter card than CARD_H=${CARD_H}; got ${szSmall.h}`);
+  // P_EIGHT: 8 lines → expectedH = 40 + 8*40 + 16 = 376 < 540
+  const expectedLarge = Math.min(HEADER_H_SPEC + P_EIGHT.lines.length * CODE_LINE_H_S + 2 * CODE_PAD_S, CARD_H);
+  const szLarge = move.size(P_EIGHT, blueTokens);
+  assert.ok(
+    szLarge.h <= expectedLarge + 2,
+    `P_EIGHT (${P_EIGHT.lines.length} lines): size.h (${szLarge.h}) must be <= formula (${expectedLarge}) + 2`,
+  );
+  assert.ok(szLarge.h <= CARD_H,
+    `P_EIGHT must still fit within CARD_H=${CARD_H}; got ${szLarge.h}`);
 });
 
 test('M07 size() neo width grows by panelPad; outer height capped at FACE_ZONES.card.h (coordinator decision 1)', () => {
@@ -379,22 +402,38 @@ test('M07 size() card height <= FACE_ZONES.card.h (540px — fits in CARD ZONE)'
 });
 
 // ── coordinator decision 2: card hugs content, empty area < 45% ───────────────
-test('M07 security 3-line inner empty area < 45% (coordinator decision 2: card hugs content)', () => {
-  // coordinator decision 2: the card hugs its content. 3-line security-scan variant must have
-  // < 45% inner empty area because contentGeometry scales lines to >= 55% fill.
-  // Inner code zone = sz.h - HEADER_H(40) - CODE_PAD(8).
+test('M07 security 3-line rendered card height <= formula+2 and inner empty area < 45% (coordinator decision 2)', () => {
+  // coordinator decision 2 + issue B fix: measure the RENDERED svg.
+  // card rect height for 3-line input must be <= formula + 2px.
+  // Inner empty area measured from rendered height must be < 45%.
   assert.ok(move, 'code-card.js must export { move }');
-  const sz         = move.size(P_HIGHLIGHT, blueTokens);
-  const innerZoneH = sz.h - 40 - 8;                          // 492 for blue
-  const lineCount  = P_HIGHLIGHT.lines.length;                // 3
-  // contentGeometry minLineH = ceil(0.55 * innerZoneH / lineCount).
-  const minLineH   = Math.ceil(0.55 * innerZoneH / lineCount);
-  const contentH   = lineCount * minLineH;
-  const emptyFrac  = (innerZoneH - contentH) / innerZoneH;
+  const HEADER_H_SPEC  = 40;
+  const CODE_LINE_H_S  = 40;
+  const CODE_PAD_S     = 8;
+  const lineCount      = P_HIGHLIGHT.lines.length;   // 3
+  // Content-hugging formula: innerH = 40 + 3*40 + 2*8 = 176
+  const formulaH = Math.min(HEADER_H_SPEC + lineCount * CODE_LINE_H_S + 2 * CODE_PAD_S, CARD_H);
+  // Render a mid-hold frame and measure actual SVG height (= innerH for blue, pad=0)
+  const tMid = ENTRANCE_DUR_S + lineCount * SLOT_S + LINE_ANIM_S + 0.1;
+  const svg  = move.frame(tMid, tMid + 2.0, P_HIGHLIGHT, blueTokens);
+  const renderedH = svgHeight(svg);   // blue pad=0, so svgH == innerH
+  assert.ok(
+    renderedH !== null,
+    'rendered SVG must have a height attribute',
+  );
+  assert.ok(
+    renderedH <= formulaH + 2,
+    `rendered card height (${renderedH}) must be <= formula (${formulaH}) + 2px; ` +
+    `coordinator decision 2: card hugs content (3-line security variant)`,
+  );
+  // Inner content zone: H - HEADER_H(40) - top_pad(8); total lines = lineCount * CODE_LINE_H_S
+  const contentZoneH = renderedH - HEADER_H_SPEC - CODE_PAD_S;
+  const totalLinesH  = lineCount * CODE_LINE_H_S;
+  const emptyFrac    = (contentZoneH - totalLinesH) / contentZoneH;
   assert.ok(
     emptyFrac < 0.45,
-    `inner empty area (${(emptyFrac * 100).toFixed(1)}%) must be < 45% for ` +
-    `${lineCount}-line security variant — coordinator decision 2`,
+    `inner empty area from rendered card (${(emptyFrac * 100).toFixed(1)}%) must be < 45% — ` +
+    `coordinator decision 2: card height follows content, not fixed 540px`,
   );
 });
 
