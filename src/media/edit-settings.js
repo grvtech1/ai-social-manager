@@ -83,7 +83,7 @@ export function editedCaptionCues(cues, pkg, duration, issues = null) {
         return Math.abs(c.start - o.startMs / 1000) < 0.001 && Math.abs(c.end - o.endMs / 1000) < 0.001;
       });
       const displayNum = dropped ? dropped.cueIndex + 1 : idx + 1;
-      issues?.push({ text: `Caption edit #${displayNum} lagaya nahi — doosre caption se takraya`, severity: 'warn', reason: `post-application overlap at position ${idx}` });
+      issues?.push({ text: `Caption edit #${displayNum} not applied — it overlaps another caption at this position`, severity: 'warn', reason: `post-application overlap at position ${idx}` });
       const copy = [...final];
       copy[idx] = result[idx];
       final = copy;

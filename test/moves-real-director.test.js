@@ -323,10 +323,10 @@ test('H4 render: renderMoveOverlays produces moveQcWarning for out-of-range word
     typeof result.moveQcWarning === 'string' && result.moveQcWarning.length > 0,
     `H4: moveQcWarning must be set when a move is dropped for bad wordIdx; got: ${result.moveQcWarning}`,
   );
-  // The warning must include a Hinglish drop indicator
+  // The warning must include an English drop indicator
   assert.ok(
-    result.moveQcWarning.includes('lagaya nahi') || result.moveQcWarning.includes('nahi mila'),
-    `H4: warning must include Hinglish drop indicator; got: "${result.moveQcWarning}"`,
+    result.moveQcWarning.includes('not placed') || result.moveQcWarning.includes('not found') || result.moveQcWarning.includes('skipped'),
+    `H4: warning must include drop indicator; got: "${result.moveQcWarning}"`,
   );
 });
 

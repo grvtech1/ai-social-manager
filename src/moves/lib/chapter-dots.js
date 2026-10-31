@@ -63,16 +63,16 @@ export const move = {
   validate(params) {
     const { current, total } = params ?? {};
     if (!Number.isInteger(current) || current < 1) {
-      return { ok: false, reason: 'current chapter number ek ya zyada hona chahiye (positive integer >= 1)' };
+      return { ok: false, reason: 'current must be a positive integer (>= 1)' };
     }
     if (!Number.isInteger(total) || total < 1) {
-      return { ok: false, reason: 'total chapters ek ya zyada hona chahiye (positive integer >= 1)' };
+      return { ok: false, reason: 'total must be a positive integer (>= 1)' };
     }
     if (total > 20) {
-      return { ok: false, reason: 'total chapters 20 se zyada nahi ho sakta — director cap 20 hai (total must be <= 20)' };
+      return { ok: false, reason: 'total must be 20 or fewer (director cap)' };
     }
     if (current > total) {
-      return { ok: false, reason: 'current chapter number total se zyada nahi ho sakta (current must be <= total)' };
+      return { ok: false, reason: 'current must not exceed total' };
     }
     return { ok: true };
   },

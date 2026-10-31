@@ -59,7 +59,7 @@ test('the brief: the last video and why, a trend first, the prayog side, stale n
     assert.deepEqual(b.sections.map((s) => s.key), ['last', 'make', 'learn', 'waiting', 'when', 'comments']);
     assert.equal(part('last').title, 'Kal ka video');
     assert.equal(part('last').lines[0], '"LTX-2.5: free AI video": IG 129');
-    assert.match(part('last').lines[1], /Opening ne log kho diye: 78% ne pehle 3 second mein swipe/);
+    assert.match(part('last').lines[1], /Opening lost people: 78% swiped in the first 3 s/);
     assert.equal(part('make').lines[0], 'iPhone 17 Pro price cut in India (Google India: 20K+ searches)', 'a trend comes first');
     assert.equal(part('learn').lines[0], 'Agla naya script: Hook: aapka fayda (prayog "Hook: aapka fayda vs hairani").');
     assert.match(part('waiting').lines[0], /^iPhone 18 Pro: 45 ghante wali battery \(3 din se approved: news purani ho rahi, aaj post karo ya chhod do\)$/);
@@ -79,7 +79,7 @@ test('one a day, numbers missing and a rule waiting are said; nothing to say lea
     const b = dailyBrief(db, settings, { now: NOW });
     const part = (key) => b.sections.find((s) => s.key === key);
     assert.equal(part('last').title, 'Aaj ka video');
-    assert.match(part('last').lines[1], /Abhi numbers nahi aaye/);
+    assert.match(part('last').lines[1], /Numbers not in yet/);
     assert.match(part('when').lines[0], /^Pichhla video .* gaya: agla .* ke baad \(ek din mein ek\)\.$/);
     assert.deepEqual(part('numbers').lines, ['1 post ke numbers nahi aaye: app khud dobara maang raha hai; Home par ⟳ se abhi maango.']);
     assert.ok(part('learn').lines.includes('1 rule aapki haan ka wait kar raha hai: Results → Experiments.'));

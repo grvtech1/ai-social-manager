@@ -9,7 +9,7 @@ import { speechText } from './tts.js';
 export const VOICE_ENGINES = Object.freeze({
   elevenlabs: Object.freeze({
     id: 'elevenlabs',
-    label: 'ElevenLabs: aapki clone awaaz',
+    label: 'ElevenLabs: your cloned voice',
     ownVoice: true,
     costModel: 'per_character',
     creditsPerChar: 1,
@@ -17,7 +17,7 @@ export const VOICE_ENGINES = Object.freeze({
   }),
   indicf5: Object.freeze({
     id: 'indicf5',
-    label: 'IndicF5: aapki clone awaaz (free)',
+    label: 'IndicF5: your cloned voice (free)',
     ownVoice: true,
     costModel: 'free',
     timeEstimateMinutes: 25,

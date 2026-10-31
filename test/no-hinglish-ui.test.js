@@ -137,32 +137,29 @@ test('No Hinglish user-facing strings in server code (src/)', () => {
     'src/qc/hook.js',
     'src/qc/spoken.js',
     'src/qc/title.js',
-    'src/qc/checks.js',
+    // src/qc/checks.js — cleaned; user-facing hints are now English; HARD_HYPE/SOFT_HYPE pattern lines carry // hinglish-ok
     // Media analysis: Hinglish word-lists, romanisation, cue-word detection
     'src/media/romanise.js',
-    'src/media/captions.js',
+    // src/media/captions.js — cleaned; STALE_MSG and issues.push strings are now English
     'src/media/beats.js',
     // Token / language analysis (Hinglish stop-word lists)
     'src/edit/tokens.js',
     // Learning content: example Hinglish lessons and decoder seed data
     'src/learning/decode.js',
     'src/learning/decoder-seed.js',
-    'src/learning/registry.js',
+    // src/learning/registry.js — cleaned; all note entries are now English
     'src/learning/experiments-live.js',
     // Image post prompt templates that generate Hinglish slide text
     'src/imageposts/templates/prompts.js',
     'src/imageposts/templates/samples.js',
     'src/imageposts/templates/quiz.js',
     'src/imageposts/templates/index.js',
-    // Move / director rules: creative Hinglish-direction instructions for the render
-    'src/moves/director/rules.js',
-    'src/moves/index.js',
-    'src/moves/lib/chapter-dots.js',
-    // Analytics why-views: audience insight examples in Hinglish
-    'src/analytics/why-views.js',
-    // Notification content (big story/telegram push) intentionally in Hinglish
-    'src/notify/big-story.js',
-    'src/notify/telegram.js',
+    // src/moves/director/rules.js — cleaned; transcript analysis tokens carry // hinglish-ok
+    // src/moves/index.js — cleaned; moveQcWarning is now English; content tokens carry // hinglish-ok
+    // src/moves/lib/chapter-dots.js — cleaned; validation reasons are now English
+    // src/analytics/why-views.js — cleaned; all verdict texts are now English
+    // src/notify/big-story.js — cleaned; Telegram push text is now English; internal log label carries // hinglish-ok
+    // src/notify/telegram.js — cleaned; all send() messages are now English
     // Community: DM keyword examples and comment comparison prompts
     'src/community/keyword-dm.js',
     'src/community/compare-comments.js',
@@ -178,18 +175,16 @@ test('No Hinglish user-facing strings in server code (src/)', () => {
     // Presenter/animated build (Hinglish pose labels)
     'src/presenter/animated/build.js',
     'src/presenter/path-validate.js',
-    // Media render/edit helpers: vast majority is script-content processing; user-facing errors must
-    // be English — use // hinglish-ok for any intentional Hinglish line in the unscanned helpers.
-    'src/media/edit-settings.js',
+    // src/media/edit-settings.js — cleaned; caption-overlap error is now English
+    // src/media/voice-engines.js — cleaned; engine labels are now English
+    // Media helpers: script-content processing files with no user-facing strings
     'src/media/takes.js',
-    'src/media/voice-engines.js',
     'src/media/covers.js',
     // DB migrations (historical Hinglish data comments)
     'src/db/migrations.js',
     // Shot sheet (generates Hinglish script preview content)
     'src/content/shot-sheet.js',
-    // Voice candidates (reference Hinglish voice names)
-    'src/content/voice-candidates.js',
+    // src/content/voice-candidates.js — cleaned; staleWarning field changed to English
     // Edit chat/project (may include Hinglish placeholder/example text)
     'src/content/edit-chat.js',
     'src/content/edit-chat-takes.js',

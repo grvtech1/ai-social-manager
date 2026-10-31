@@ -30,7 +30,7 @@ test('a platform\'s numbers: Instagram watch time in ms read as seconds and as a
 test('what the numbers say: the opening, the middle, held but not shown further, shown further, or too early', () => {
   const v = (platforms) => verdictOf({ platforms });
   assert.equal(v({ instagram: { skip: 78, share: 0.09, views: 129 } }).key, 'opening', 'LTX-2.5: 78% swiped');
-  assert.match(v({ instagram: { skip: 78, share: 0.09, views: 129 } }).text, /78% ne pehle 3 second mein swipe/);
+  assert.match(v({ instagram: { skip: 78, share: 0.09, views: 129 } }).text, /78% swiped in the first 3 s/);
   assert.equal(v({ youtube: { stayed: 20, share: 0.11, views: 23 } }).key, 'opening', 'research paper: 20% stayed');
   assert.equal(v({ instagram: { skip: 55, share: 0.09, views: 129 } }).key, 'middle', 'Argon: they stayed, then left by second 8');
   assert.equal(v({ instagram: { skip: 40, share: 0.5, views: 150 } }).key, 'held');
@@ -107,8 +107,8 @@ test('every published video, newest first, with who spoke, its verdict, his midd
     assert.equal(w.median.ytViews, 135);
     const kinds = Object.fromEntries(w.bySpeaker.map((g) => [g.kind, g]));
     assert.deepEqual([kinds.ai.videos, kinds.ai.early, kinds.ai.igSkip], [2, true, 66.5]);
-    assert.deepEqual([kinds.face.videos, kinds.face.early, kinds.face.label], [1, true, 'Aapka chehra']);
-    assert.equal(w.speakers.ai, 'AI awaaz');
+    assert.deepEqual([kinds.face.videos, kinds.face.early, kinds.face.label], [1, true, 'Your face']);
+    assert.equal(w.speakers.ai, 'AI voice');
   } finally {
     db.close();
   }

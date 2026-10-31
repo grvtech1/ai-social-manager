@@ -267,9 +267,9 @@ test('M5: renderMoveOverlays includes Hinglish drop reason for invalid params in
   assert.equal(result.overlays.length, 0, 'invalid params → no overlay');
   assert.ok(typeof result.moveQcWarning === 'string' && result.moveQcWarning.length > 0,
     'invalid params drop reason must appear in moveQcWarning');
-  // Must include "lagaya nahi" or similar Hinglish indicator
+  // Must include an English drop indicator
   assert.ok(
-    result.moveQcWarning.includes('lagaya nahi') || result.moveQcWarning.includes('skip') || result.moveQcWarning.includes('drop'),
+    result.moveQcWarning.includes('not placed') || result.moveQcWarning.includes('not found') || result.moveQcWarning.includes('skip') || result.moveQcWarning.includes('drop'),
     `moveQcWarning must indicate a drop; got: "${result.moveQcWarning}"`,
   );
 });

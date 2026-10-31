@@ -304,7 +304,7 @@ export const normalizeAnchor = (text) =>
 export function applyCaptionOverride(cues, overrides, issues = null) {
   if (!overrides?.length) return cues;
 
-  const STALE_MSG = 'Caption edit purana ho gaya — script/awaaz badli, edit dobara karo';
+  const STALE_MSG = 'Caption edit is stale — the script or voice changed; redo the edit';
   // Map from resolved cue index → override entry
   const matched = new Map();
 
@@ -319,7 +319,7 @@ export function applyCaptionOverride(cues, overrides, issues = null) {
       }
       if (!candidates.length) {
         console.warn(`[QC] ${STALE_MSG} (anchor "${o.anchorText.slice(0, 30)}")`);
-        issues?.push({ text: `Caption edit #${o.cueIndex + 1} lagaya nahi — script/awaaz badli, edit dobara karo`, severity: 'warn', reason: `anchor "${o.anchorText.slice(0, 30)}" not found` });
+        issues?.push({ text: `Caption edit #${o.cueIndex + 1} not applied — script or voice changed; redo the edit`, severity: 'warn', reason: `anchor "${o.anchorText.slice(0, 30)}" not found` });
         continue;
       }
       candidates.sort((a, b) => a.dist - b.dist);
@@ -330,12 +330,12 @@ export function applyCaptionOverride(cues, overrides, issues = null) {
       const sourceCue = cues[o.cueIndex];
       if (!sourceCue) {
         console.warn(`[QC] ${STALE_MSG} (cueIndex ${o.cueIndex} out of range)`);
-        issues?.push({ text: `Caption edit #${o.cueIndex + 1} lagaya nahi — script/awaaz badli, edit dobara karo`, severity: 'warn', reason: `cueIndex ${o.cueIndex} out of range` });
+        issues?.push({ text: `Caption edit #${o.cueIndex + 1} not applied — script or voice changed; redo the edit`, severity: 'warn', reason: `cueIndex ${o.cueIndex} out of range` });
         continue;
       }
       if (normalizeAnchor(sourceCue.text) !== normalizeAnchor(o.text)) {
         console.warn(`[QC] ${STALE_MSG} (cueIndex ${o.cueIndex})`);
-        issues?.push({ text: `Caption edit #${o.cueIndex + 1} lagaya nahi — script/awaaz badli, edit dobara karo`, severity: 'warn', reason: `text at cueIndex ${o.cueIndex} changed` });
+        issues?.push({ text: `Caption edit #${o.cueIndex + 1} not applied — script or voice changed; redo the edit`, severity: 'warn', reason: `text at cueIndex ${o.cueIndex} changed` });
         continue;
       }
       matched.set(o.cueIndex, o);

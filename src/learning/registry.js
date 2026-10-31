@@ -46,11 +46,11 @@ export const RULES = Object.freeze({
   // What his experiments find (src/learning/experiments-live.js): the opening for the script writer, and lessons.
   'hook.benefit_first': { kind: 'prompt', stage: 'script', from: [], seed: false, text: 'Open with what the viewer gains or saves, in 8 words or fewer; names of companies or models come only after that.' },
   'hook.surprise_first': { kind: 'prompt', stage: 'script', from: [], seed: false, text: 'Open with the most surprising true fact of the story, in 8 words or fewer; names of companies or models come only after that.' },
-  // (Notes are only shown to him, so they are in his words' language; prompt rules stay English for the writer.)
-  'presenter.face_more': { kind: 'note', from: [], seed: false, text: 'Apne chehre wale videos zyada banao: aapke numbers mein aapka chehra pehle 3 second mein AI awaaz se zyada log rokta hai.' },
-  'presenter.ai_more': { kind: 'note', from: [], seed: false, text: 'Aapke numbers mein AI awaaz wale videos pehle 3 second mein chehre jitne ya zyada log rokte hain: inhe banate raho.' },
-  'topic.problem_fix': { kind: 'note', from: [], seed: false, text: '"Problem → fix" videos (jo problem log search karte hain, aur uska fix) news se zyada banao: aapke numbers mein ye zyada views laate hain.' },
-  'topic.news': { kind: 'note', from: [], seed: false, text: 'Aapke numbers mein news videos "problem → fix" se zyada views laate hain: news ko mix mein rakho.' },
+  // Notes shown in the Reports & learning panel; must be plain English.
+  'presenter.face_more': { kind: 'note', from: [], seed: false, text: 'Make more face-on-camera videos: in your numbers, your face in the first 3 s holds more people than AI voice alone.' },
+  'presenter.ai_more': { kind: 'note', from: [], seed: false, text: 'AI voice videos hold as many people in the first 3 s as face videos in your numbers — keep making them.' },
+  'topic.problem_fix': { kind: 'note', from: [], seed: false, text: '"Problem → fix" videos (the problem people search for, then the fix) outperform news in your numbers: make more of those.' },
+  'topic.news': { kind: 'note', from: [], seed: false, text: 'In your numbers, news videos outperform "problem → fix": keep news in the mix.' },
   'qc.mute.writing_spoken': { kind: 'qc_mute', from: [], seed: true, check: 'writing.spoken', text: 'On Hinglish scripts, the "every line ends on a verb" warning is noted, not asked.' },
   // Craft warnings his QC ticks may show he leaves as they are (src/learning/calibrate.js suggests them from the
   // videos he approved). Never a check of honesty, rights or privacy: those are always asked.

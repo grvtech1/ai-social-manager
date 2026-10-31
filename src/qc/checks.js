@@ -14,8 +14,8 @@ import { screenScanCheck } from './screen.js';
 const check = (id, group, label, status, detail, fix = null) => ({ id, group, label, status, detail, fix });
 
 // English, Roman Hinglish and Hindi (Devanagari has no \b word edges, so it is matched on its own).
-const HARD_HYPE = /\b(guaranteed|100% accurate|get rich|never fails|will replace (all|every)|100\s?%\s?(kaam|pakka|sahi|guarantee|garanti)|guarantee (hai|deta|milegi|milega)|pakk[ae] (paisa|paise|kamai|result)|kabhi fail nahi|raaton[- ]?raat (ameer|lakhpati|crorepati)|ghar baithe lakhon|sab(ki|ke) (naukri|naukriyan|jobs?) (khatam|chali jayegi|kha jayega))\b|(100\s?%\s?(काम|पक्का|सही)|गारंटी|रातों-?रात (अमीर|लखपति|करोड़पति)|घर बैठे लाखों)/i;
-const SOFT_HYPE = /\b(insane|crazy|game[- ]?changer|mind[- ]?blowing|you won'?t believe|secret (trick|hack)|nobody is talking about|breaking|bawaal|dhamaka|hila (dega|degi|ke rakh)|koi nahi (batata|batayega|bataega)|secret (jugaad|tareeka)|pagal kar (dega|degi)|dimaag hila)\b|(धमाका|बवाल|कोई नहीं बताएगा|दिमाग हिला)/i;
+const HARD_HYPE = /\b(guaranteed|100% accurate|get rich|never fails|will replace (all|every)|100\s?%\s?(kaam|pakka|sahi|guarantee|garanti)|guarantee (hai|deta|milegi|milega)|pakk[ae] (paisa|paise|kamai|result)|kabhi fail nahi|raaton[- ]?raat (ameer|lakhpati|crorepati)|ghar baithe lakhon|sab(ki|ke) (naukri|naukriyan|jobs?) (khatam|chali jayegi|kha jayega))\b|(100\s?%\s?(काम|पक्का|सही)|गारंटी|रातों-?रात (अमीर|लखपति|करोड़पति)|घर बैठे लाखों)/i; // hinglish-ok: Hinglish hype-detection pattern for script QC
+const SOFT_HYPE = /\b(insane|crazy|game[- ]?changer|mind[- ]?blowing|you won'?t believe|secret (trick|hack)|nobody is talking about|breaking|bawaal|dhamaka|hila (dega|degi|ke rakh)|koi nahi (batata|batayega|bataega)|secret (jugaad|tareeka)|pagal kar (dega|degi)|dimaag hila)\b|(धमाका|बवाल|कोई नहीं बताएगा|दिमाग हिला)/i; // hinglish-ok: Hinglish hype-detection pattern for script QC
 const FAKE_EXPERIENCE = /\b(I tested|I tried|we tested|in my test|my results|I found that|watch me|as you can see here|main?ne (khud )?(test|try|check) (kiya|kar ke dekha|karke dekha)|humne (khud )?(test|try|check) (kiya|kar ke dekha|karke dekha)|mere test mein|mere results?)\b|(मैंने (खुद )?(टेस्ट|ट्राई|चेक) (किया|करके देखा)|हमने (खुद )?(टेस्ट|ट्राई|चेक) (किया|करके देखा))/i;
 const ATTRIBUTION = /\b(says|said|according to|claims?|announced|reports?|describes?|argues?|calls? it|puts it|recommends?|defines?|draws)\b/i;
 const HEDGE = /\b(may|might|could|expected|plans?|aims?|says it will|predict)/i;
@@ -294,7 +294,7 @@ export function facebookVersionCheck({ settings, dur, fb, fileExists }) {
   if (!settings.publishing.platforms.includes('facebook') || !(dur > 90)) return null;
   const label = 'A Facebook version that fits a Reel';
   if (!(fb && fb.seconds <= 90 && fileExists)) {
-    return check('facebook.version', 'Platform', label, 'warn', `The video is ${dur.toFixed(0)} s; Facebook Reels take 90 s at most and no Facebook version was made.`, "Video ke panel mein 'Facebook version banao' dabao (dobara render ki zaroorat nahi), cut dekh kar 'Facebook cut theek hai' dabao; ya Facebook par manually post karo.");
+    return check('facebook.version', 'Platform', label, 'warn', `The video is ${dur.toFixed(0)} s; Facebook Reels take 90 s at most and no Facebook version was made.`, "On the video page click 'Create Facebook version' (no re-render needed), watch the cut, then click 'Facebook cut looks good'; or post the full video to Facebook manually.");
   }
   if (fb.dropped?.length) {
     const points = fb.droppedPoints ?? fb.dropped.map((sceneId) => ({ sceneId, point: null, seconds: null, words: '' }));
@@ -308,8 +308,8 @@ export function facebookVersionCheck({ settings, dur, fb, fileExists }) {
       return check('facebook.version', 'Platform', label, 'pass', `${fb.seconds} s for Facebook, every point in; reviewed and confirmed by creator.`);
     }
     return check('facebook.version', 'Platform', label, 'warn',
-      `Facebook cut ke scene joins captions se andaaze se bane hain — joins dekh lo (${fb.seconds} s, every point in).`,
-      'Facebook version chalao aur cuts theek lag rahe ho toh tick karo; warna video 90 s ya usse chhoti banao.');
+      `Facebook cut scene joins are estimated from captions — watch the joins (${fb.seconds} s, every point in).`,
+      'Watch the Facebook version; if the cuts look right tick this; otherwise shorten the video to 90 s or less.');
   }
   return check('facebook.version', 'Platform', label, 'pass', `${fb.seconds} s for Facebook, every point in; YouTube and Instagram get the whole video.`);
 }
@@ -453,7 +453,7 @@ export async function renderChecks(render, { settings }) {
       'Move effects placed correctly',
       'warn',
       moveQcWarning,
-      'Effects editor mein anchor words check karo — kuch effects skip ho gaye hain. Dobara render karo ya anchor fix karo.',
+      'Open the Effects editor and check anchor words — some effects were skipped. Re-render or fix the anchors.',
     ));
   }
 
