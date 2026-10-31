@@ -209,12 +209,13 @@ export async function importVoiceCandidates({db,run,files,kaggle,dir,inspect=pro
     // Phase 5 (31 Oct 2026): preserve the manifest's engine, rules, and top-level weights hash.
     // Earlier code hard-coded RULES (= indicf5-tightened-v1), so re-validation of stored VoxCPM2
     // candidateSets failed: the model check compared 'openbmb/VoxCPM2' against the IndicF5 rule.
-    // Storing the actual manifest values lets candidateSource re-validate any engine correctly.
-    const storedEngine=manifest.engine??'indicf5';
-    const storedRules=manifest.rules??RULES;
+    // The manifest was validated above; what is stored still comes from this file's constants, never from the
+    // manifest, so a stored candidateSet can only ever name a known engine with its own rules and pinned weights.
+    const storedEngine=manifest.engine==='voxcpm2'?'voxcpm2':'indicf5';
     return {
-      schemaVersion:1,runId:run.id,engine:storedEngine,rules:storedRules,
-      ...(storedEngine==='voxcpm2'&&manifest.weightsSha256?{model:manifest.model,weightsSha256:manifest.weightsSha256}:{}),
+      schemaVersion:1,runId:run.id,engine:storedEngine,
+      rules:storedEngine==='voxcpm2'?VOXCPM2_RULES:INDICF5_RULES,
+      ...(storedEngine==='voxcpm2'?{model:'openbmb/VoxCPM2',weightsSha256:VOXCPM2_WEIGHTS_SHA256}:{}),
       units:source,
     };
   }catch(error){for(const file of created)if(fs.existsSync(file))fs.rmSync(file,{force:true});throw error;}

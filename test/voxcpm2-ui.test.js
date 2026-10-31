@@ -314,3 +314,16 @@ test('editor-workspace-step.js: voice candidate row renders an engine chip', () 
     'editor-workspace-step.js must render an engine chip (class voice-engine-chip or engine-chip)',
   );
 });
+
+// ─── Stored candidate set: values come from the app's constants, not the manifest ─────────────
+test('importVoiceCandidates stores the engine, rules and pinned weights from constants', async () => {
+  const vox = (await candidateFixture({ engine: 'voxcpm2' })).candidateSet;
+  assert.equal(vox.engine, 'voxcpm2');
+  assert.equal(vox.rules, 'voxcpm2-tightened-v1');
+  assert.equal(vox.model, 'openbmb/VoxCPM2');
+  assert.equal(vox.weightsSha256, 'f7f964cfa9da23653baec6e6f7750719977ad944ed9f95fe52fe3a620506891d');
+  const indic = (await candidateFixture({ engine: 'indicf5' })).candidateSet;
+  assert.equal(indic.engine, 'indicf5');
+  assert.equal(indic.rules, 'indicf5-tightened-v1');
+  assert.equal('weightsSha256' in indic, false, 'IndicF5 sets keep the per-candidate pin only');
+});
