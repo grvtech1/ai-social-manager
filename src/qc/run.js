@@ -24,6 +24,7 @@ import { criticChecks } from '../critic/index.js';
 import { decisionsOf } from '../content/story-plan.js';
 import { applyMutes, mutedChecks } from '../learning/rules.js';
 import { recordDelivery, syncLedger } from '../learning/ledger.js';
+import { narrationMatchesScriptCheck } from './narration.js';
 
 /**
  * The render's file list with today's privacy ticks: the list was saved when the video was
@@ -157,6 +158,9 @@ export async function runQc({ db, settings, contentId, log = () => {}, recheck =
     checks.push({ id: 'disclosure.voice_match', group: 'Platform', label: 'Voice disclosure matches the narration', status: 'warn', detail: recorded ? 'Narration is your own recording, but the descriptions say the voice is synthetic.' : 'Narration is synthetic, but the package does not disclose it.', fix: 'Edit the script (disclosures) so descriptions match the actual narration.' });
   }
   checks.push(...humanChecks({ db, settings, pkg, render, recorded }));
+  // Narration heard vs script: compares each selected take's Whisper transcript
+  // with the unit's script text. Skipped silently for uploaded / imported voice.
+  checks.push(narrationMatchesScriptCheck(db, version, render));
   const cost = db.get('SELECT ROUND(COALESCE(SUM(COALESCE(actual_usd, estimated_usd)), 0), 4) AS usd FROM cost_ledger WHERE content_id = ?', contentId).usd;
   checks.push({ id: 'cost.summary', group: 'Cost', label: 'Production cost so far', status: 'pass', detail: `$${Number(cost).toFixed(4)} (AI + paid voice; local voice and templates are free)`, fix: null });
   // His confirmed rules (src/learning/rules.js): a warning he always ticks is shown as noted. Never a protected
