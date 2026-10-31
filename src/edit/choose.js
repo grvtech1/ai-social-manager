@@ -7,7 +7,7 @@ import { findTellings } from './align.js';
 import { tokenSim } from './tokens.js';
 
 // Fillers and restarts he says (Hinglish and English), as normalised tokens.
-export const FILLERS = new Set(['um', 'umm', 'uh', 'uhh', 'hmm', 'aa', 'aaa', 'ah', 'eh', 'matlab', 'basically', 'sorry', 'wait', 'dobara', 'retake', 'phirse', 'chalo', 'haan', 'acha', 'achha', 'ok', 'okay']);
+export const FILLERS = new Set(['um', 'umm', 'uh', 'uhh', 'hmm', 'aa', 'aaa', 'ah', 'eh', 'matlab', 'basically', 'sorry', 'wait', 'dobara', 'retake', 'phirse', 'chalo', 'haan', 'acha', 'achha', 'ok', 'okay']); // hinglish-ok: filler-word detection list for transcript analysis — these are words the speaker says, not UI strings
 
 const ELIGIBLE = 0.6; // a telling holding less of the line is not used
 const MERGE_GAP = 3.0; // s: two lines this close in one take, in order, stay one piece

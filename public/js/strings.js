@@ -1,0 +1,360 @@
+/**
+ * Centralized UI string constants — plain English only.
+ *
+ * Glossary (one name per concept, used everywhere):
+ *   Home          — the home / dashboard page
+ *   Videos        — the video list and detail page (previously "Studio")
+ *   Ideas         — research / topic-picking page
+ *   Posts         — image posts page
+ *   Stats         — analytics / results page (previously "Analytics")
+ *   Settings      — setup / configuration page
+ *   "Record & prepare takes"  — the AI Edit / storyboard area
+ *   "AI voice video"          — the Full AI / Poori AI video feature
+ *   "Edit video"              — the 7-step editor (Cut, Captions, Hook, Sound, Cover, Export, Effects)
+ *
+ * State badge vocabulary (shown on every video card and filter chip):
+ *   Idea saved | Research done | Script ready | Edit done | Review needed
+ *   Ready for review | Ready to post | Scheduled | Uploading | Published
+ *   Rejected | Failed | Cancelled | Queued | Running | Done | Paused
+ *
+ * All objects are frozen so accidental mutation throws in strict mode.
+ */
+
+// ---------------------------------------------------------------------------
+// State badge labels  (replaces the Hinglish STATE_LABEL in lib.js)
+// ---------------------------------------------------------------------------
+export const STATE_LABEL = Object.freeze({
+  idea: 'Idea saved',
+  researched: 'Research done',
+  scripted: 'Script ready',
+  rendered: 'Edit done',
+  review_required: 'Review needed',
+  ready_for_review: 'Ready for review',
+  approved: 'Ready to post',
+  scheduled: 'Scheduled',
+  uploading: 'Uploading',
+  published: 'Published',
+  rejected: 'Rejected',
+  failed: 'Failed',
+  cancelled: 'Cancelled',
+  queued: 'Queued',
+  running: 'Running',
+  succeeded: 'Done',
+  paused: 'Paused',
+  expired: 'Expired',
+});
+
+// ---------------------------------------------------------------------------
+// Next-step button labels  (replaces Hinglish NEXT_BUTTON in studio.js)
+// ---------------------------------------------------------------------------
+export const NEXT_BUTTON = Object.freeze({
+  record: 'Upload recording',
+  approve: 'Watch & approve',
+  fix: 'See required fixes',
+  export: 'Export package',
+  publish: 'Publish',
+  manual: 'Add post link',
+  numbers: 'Add performance numbers',
+  regen: 'Try again',
+  qc: 'Run quality check',
+  render: 'Render',
+  script: 'Write script',
+  connections: 'Connect accounts',
+  posts: 'See posts',
+  operations: 'Check worker',
+  setup: 'See publishing settings',
+  edit: 'Update script',
+  aiedit_waiting: 'Decide on AI Edit lines',
+});
+
+// ---------------------------------------------------------------------------
+// Next-step panel owner labels  (replaces Hinglish NEXT_WHO in studio.js)
+// ---------------------------------------------------------------------------
+export const NEXT_WHO = Object.freeze({
+  you: ['you', 'Your turn'],
+  app: ['app', 'App is working'],
+});
+
+// ---------------------------------------------------------------------------
+// Studio filter labels  (replaces Hinglish FILTERS in studio.js)
+// ---------------------------------------------------------------------------
+export const STUDIO_FILTERS = Object.freeze([
+  ['review_required', 'Ready for your review'],
+  ['approved', 'Ready to post'],
+  ['scheduled', 'Scheduled'],
+  ['published', 'Published'],
+  ['failed', 'Failed'],
+  ['rejected', 'Rejected'],
+  ['cancelled', 'Cancelled'],
+]);
+
+// ---------------------------------------------------------------------------
+// Studio production section labels
+// ---------------------------------------------------------------------------
+export const STUDIO = Object.freeze({
+  productionSectionLabel: 'Make video',
+  moreActionsLabel: 'More actions',
+  animatedVideoBtn: 'Make animated video',
+  animatedVideoTooltip: 'Animated avatar video — lip-synced, from the rig',
+  hinglishVersionBtn: 'Hinglish version',
+  compareTooltip: 'Same script from two AIs, names hidden — pick the better one',
+  privacyCheckHeading: 'Privacy check',
+  privacyCheckPrompt: 'Check yourself: no names, chats or notifications visible?',
+  privacyCheckedBtn: 'I checked',
+  fbCutViewBtn: 'Watch Facebook version',
+  fbCutViewTooltip: 'Watch the Facebook version',
+  fbCutOkBtn: 'Facebook version looks good',
+  fbCutOkTooltip: 'Version looks good — Facebook publish is unlocked',
+  fbVersionBtn: 'Make Facebook version',
+  fbVersionTooltip: 'Make a 90 s cut for Facebook — no re-render needed',
+  fbVersionToast: 'Facebook version queued — will appear in QC shortly',
+  fbCutOkToast: 'Facebook version approved — ready to publish on Facebook',
+  qualityWarningLabel: (count) => `Sounds AI-generated — fix before recording (${count})`,
+  experimentLabel: (sides, variant) => `This video: ${sides[variant] ?? variant}. Result: Stats → Experiments.`,
+  sceneCompareTooltip: 'Same scene from two AIs, names hidden — pick the better one',
+  sceneCompareBtn: 'AI compare…',
+  trialReelHelp: 'To retry a Trial Reel, go to Publishing and click "Retry Trial Reel".',
+  dmRulesLinkTitle: 'All DM rules, keywords and toggles in Community',
+  dmRulesLink: 'See all rules →',
+  unfinishedGrammarHint: 'Hindi ends on the verb: finish each with …hai, …karo, …milega, or ask it as a question. Too long? Cut a point, not the grammar.',
+  tabAiEdit: 'Record & prepare takes',
+  tabFullAi: 'AI voice video',
+  moreTabsBtn: 'More ▾',
+  moreTabsBtnActive: (label) => `${label} ▾`,
+});
+
+// ---------------------------------------------------------------------------
+// Home page strings
+// ---------------------------------------------------------------------------
+export const HOME = Object.freeze({
+  // Hero next-step panel
+  nextStepApproved_eyebrow: 'Next step',
+  nextStepApproved_btn: 'Post now',
+  nextStepApproved_headline: (title) => title ? `Post "${title}".` : 'Post the ready video.',
+  nextStepApproved_sub: 'All checks passed. Ready to publish.',
+
+  nextStepReview_eyebrow: 'Review needed',
+  nextStepReview_btn: 'Review',
+  nextStepReview_headline: (title, count) => title ? `Review "${title}".` : `Review ${count} video${count > 1 ? 's' : ''}.`,
+  nextStepReview_sub: 'Watch it and approve or send back.',
+
+  nextStepRendered_eyebrow: 'Preview ready',
+  nextStepRendered_headline: 'Video preview is ready.',
+  nextStepRendered_sub: 'Watch it and approve, or send back for changes.',
+  nextStepRendered_btn: 'Watch',
+
+  nextStepInProgress_eyebrow: 'In progress',
+  nextStepInProgress_btn: 'Open',
+  nextStepInProgress_sub: (state) => ({
+    scripted: 'Script ready — upload a recording or use AI voice.',
+    researched: 'Research done — write the script next.',
+    idea: 'Idea saved — do the research next.',
+  }[state] ?? 'Continue to the next step.'),
+
+  nextStepStart_eyebrow: 'Get started',
+  nextStepStart_headline: 'Make your first video.',
+  nextStepStart_sub: 'Browse Ideas, pick a topic, then write the script.',
+  nextStepStart_btn: 'Browse Ideas',
+  nextStepStart_href: '#/research',
+
+  // State badge in hero card
+  stateHint: (s) => ({
+    idea: 'Idea', researched: 'Research done', scripted: 'Script ready',
+    rendered: 'Edit done', review_required: 'Review needed',
+    approved: 'Ready to post', scheduled: 'Scheduled', published: 'Posted',
+    failed: 'Failed', cancelled: 'Cancelled',
+  }[s] ?? String(s).replace(/_/g, ' ')),
+
+  // Ready-to-record panel
+  recordPanelTitle: 'Ready to record',
+  recordPanelCount: (n) => `${n} video${n > 1 ? 's' : ''} waiting`,
+  recordPanelMore: (n) => `…and ${n} more`,
+  recordPanelSeeAll: 'see all',
+
+  // Running videos section
+  runningVideosHeading: 'Videos in progress',
+  seeAllVideos: 'See all',
+  noVideosRunning: 'No videos in progress.',
+  noVideosRunningLinks: (studioHref, ideasHref) =>
+    `No videos in progress. Open <a href="${studioHref}">Videos</a> or start from <a href="${ideasHref}">Ideas</a>.`,
+  firstVideoAlert_heading: 'Time to make your first video!',
+  firstVideoAlert_body: 'Go to Ideas, pick a topic, then write the script.',
+  firstVideoAlert_btn: 'Browse Ideas',
+
+  // Backup banner
+  backupFailed_heading: 'Backup failed',
+  backupFailed_link: 'Operations',
+});
+
+// ---------------------------------------------------------------------------
+// My-Videos section (Meri videos → "My videos")
+// ---------------------------------------------------------------------------
+export const MY_VIDEOS = Object.freeze({
+  sectionTitle: 'My videos',
+  numbersLink: 'Numbers',
+
+  // "When was this added" label
+  when_folder: (date) => `Added: ${date}`,
+  when_posted: (date) => `Posted: ${date}`,
+
+  // Retention verdict short labels (shown on card)
+  WHY_SHORT: Object.freeze({
+    opening: '⚠ Opening lost viewers',
+    middle: '⚠ Viewers left early',
+    held: '✓ Viewers stayed',
+    good: '✓ Good performance',
+    mixed: '• Mixed results',
+  }),
+
+  // Link chip labels
+  chipNoLink: 'No link added',
+  chipOpenOn: (platform) => `Open on ${platform}`,
+  chipMissingTitle: (platform) => `${platform}: numbers not received yet, click to request again`,
+  chipMissingNote: 'Numbers not received. Click ⟳ to request again.',
+
+  // Hint below the section
+  hint: (folder) =>
+    `Videos posted from the app appear here automatically. To add a video you posted yourself, put the MP4 in folder <code>${folder}</code> and link it in <a href="#/analytics">Stats → Published links</a>.`,
+
+  // Empty state
+  empty: 'No videos yet. Post from the app, or add your own MP4 to the folder shown above.',
+
+  // Player modal note — video not linked to a post
+  playerNotLinked: (name) =>
+    `This video is not linked to a post yet. If you posted it, add the link in Stats → Published links and choose "Video file" <strong>${name}</strong>.`,
+});
+
+// ---------------------------------------------------------------------------
+// Picks / Ideas chips
+// ---------------------------------------------------------------------------
+export const PICKS = Object.freeze({
+  relevantToViewers: 'Relevant to your viewers',
+  ageHours: (h) => h <= 1 ? 'Just published' : `${h} hours old`,
+  ageDays: (h) => `${Math.floor(h / 24)} days old`,
+  whyTrending: 'Why trending: ',
+  securityAlert: (platforms) => `Security alert: affects viewer sites and accounts on ${platforms}`,
+});
+
+// ---------------------------------------------------------------------------
+// Factpack view
+// ---------------------------------------------------------------------------
+export const FACTPACK = Object.freeze({
+  singleSourceNote: (source) => `${source} is the only source (won't go into the script)`,
+  summary_confirmed: (count) => `${count} fact(s) confirmed by 2+ independent sources`,
+  summary_sources: (count) => `${count} source(s) opened`,
+  summary_singleSource: (count) => `${count} fact(s) from one source only (won't go into the script)`,
+  summary_refused: (count) => `${count} link(s) refused`,
+});
+
+// ---------------------------------------------------------------------------
+// AI Chooser
+// ---------------------------------------------------------------------------
+export const AI_CHOOSER = Object.freeze({
+  noAiLabel: 'No AI (template)',
+  freeTierNote: 'free-tier key: $0 (if Google billing is on, uncheck "free tier" below and enter your rates)',
+  chooseMainAiHeading: 'Choose main AI',
+  mainAiDescription: 'Main AI for scripts, ideas and research. A local AI keeps your prompt on this PC and does not fall back to the cloud if it fails.',
+  keyNotSaved: 'not saved',
+  keyIsCurrent: 'current',
+  modelOptionMissing: ' — set but NOT in your key\'s model list',
+  listIsLive: 'Your key\'s live list',
+  listIsCached: 'App\'s own list',
+  listIsLiveLocal: 'Installed on this PC',
+  listUnavailableLocal: 'Local AI unavailable',
+  refreshList: '↻ Refresh list',
+  modelNotInList: (model) => `${model} is set but NOT in your key's model list`,
+  modelNotInListAction: 'Pick a model from the list and save.',
+  providerKeyMissing: 'API key not saved for this provider: add it in Settings → Secrets, then click "Refresh list".',
+  localAiNote: 'Local AI is used for scripts, ideas, research and AI Edit storyboard planning only — those prompts stay on this PC. AI for image posts, AI Edit model choice, and AI compare each have their own settings and are not affected by this. Small quantized models work better on a laptop. Downloads need separate approval. Disable Ollama cloud features for an entirely offline setup.',
+  openAiRatesNote: 'Enter your OpenAI rates in "Input/Output $ / million tokens" below (openai.com/api/pricing). Rates set to 0 prevent paid calls.',
+  fallbackBusy: (models) => `If busy or down, the app tries ${models.join(', ')} in order.`,
+  geminiKeySaved: 'Gemini API key not saved: add it in Settings → Secrets (aistudio.google.com — free).',
+  apiNoteHeading: 'Note',
+  apiNote: 'ChatGPT Plus/Pro, Google AI Pro and Claude Pro/Max subscriptions do not include API credit. API billing is separate (platform.openai.com, console.anthropic.com, Google AI Studio). The model list comes from your API key.',
+  templateDescription: 'No AI: scripts use the built-in idea bank. If a free Gemini fallback key is saved, it writes the script.',
+});
+
+// ---------------------------------------------------------------------------
+// Experiment sides (prayog)
+// ---------------------------------------------------------------------------
+export const EXPERIMENT_SIDES = Object.freeze({
+  fayda: 'hook "your benefit" (first line: what the viewer gets)',
+  hairani: 'hook "surprise" (first line: the most surprising fact)',
+});
+
+// ---------------------------------------------------------------------------
+// Common buttons / actions
+// ---------------------------------------------------------------------------
+export const COMMON = Object.freeze({
+  cancel: 'Cancel',
+  save: 'Save',
+  retry: 'Try again',
+  continue: 'Continue',
+  openOperations: 'Operations',
+  seeAll: 'See all',
+});
+
+// ---------------------------------------------------------------------------
+// Toast messages
+// ---------------------------------------------------------------------------
+export const TOAST = Object.freeze({
+  saved: 'Saved',
+  listUpdated: 'List updated',
+  mainAiSaved: 'Main AI saved',
+  fallbackSaved: 'Fallback model saved',
+  checked: 'Marked as checked',
+});
+
+// ---------------------------------------------------------------------------
+// Editor entry card strings  (studio-editor-entry.js)
+// ---------------------------------------------------------------------------
+export const EDITOR_ENTRY = Object.freeze({
+  heading: 'Edit video',
+  openBtn: 'Open editor →',
+  lockedPublished: 'This video is published — editing is locked. To make changes, create a new editable video.',
+  lockedUploading: 'This video is being uploaded — editing is locked. To make changes, create a new editable video.',
+  normalDesc: 'All editing on one big screen, step by step. Changes save to draft; a new render only happens on Apply.',
+  noRenderReason: 'Render the full video first.',
+  renderBtn: 'Render',
+  draftPending: 'Draft has changes — Apply to render',
+  guardScheduled: 'This video is scheduled: applying the draft removes approval and schedule (the editor will confirm twice).',
+  guardApproved: 'This video is approved: applying the draft removes approval (the editor will confirm twice).',
+});
+
+// ---------------------------------------------------------------------------
+// Capability guard text  (can-do.js / disabled-button UI)
+// ---------------------------------------------------------------------------
+export const CAN_DO = Object.freeze({
+  animatedRigNotSet: 'Animated rig not set up.',
+  animatedRigFix: 'Set up the presenter in Settings',
+  publishNeedsFb: 'Videos over 90 s need a Facebook version first.',
+  publishNeedsFbFix: 'Make Facebook version',
+  newVideoBtn: '+ New video',
+  newVideoHref: '#/research',
+  coverNoFace: 'Needs a clip of you.',
+  coverNoFaceFix: 'Use a text cover in the Cover step',
+  elevenLabsNotSet: 'ElevenLabs is not set up.',
+  elevenLabsNotSetFix: 'Add an ElevenLabs API key in Settings → Voice',
+});
+
+// ---------------------------------------------------------------------------
+// Editor step one-liners  (editor-workspace-step.js STEPS, visible in editor)
+// ---------------------------------------------------------------------------
+export const STEP_DESCS = Object.freeze({
+  cut: 'Points, takes, order',
+  captions: 'Style and size',
+  hook: 'The first 3 seconds',
+  sounds: 'Music and effects',
+  cover: 'Thumbnail',
+  export: 'Formats and files',
+  effects: 'Move overlays',
+});
+
+// ---------------------------------------------------------------------------
+// Video-path one-liners  (the 3 ways to make a video in studio)
+// ---------------------------------------------------------------------------
+export const PATH_DESCS = Object.freeze({
+  aiedit: 'Record your takes, pick the best, add AI edits',
+  fullai: 'AI voice reads the script — you control the style',
+  animated: 'Animated avatar lip-syncs to your script',
+});

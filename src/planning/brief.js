@@ -35,7 +35,7 @@ function lastVideo(db, now, tz) {
   const [v] = whyViews(db).videos;
   if (!v || now.getTime() - Date.parse(v.publishedAt) < 2 * HOUR) return null;
   const days = daysAgo(v.publishedAt, now, tz);
-  const when = days === 0 ? 'Aaj ka video' : days === 1 ? 'Kal ka video' : `Pichhla video (${days} din pehle)`;
+  const when = days === 0 ? "Today's video" : days === 1 ? "Yesterday's video" : `Last video (${days} day${days === 1 ? '' : 's'} ago)`;
   const views = ['youtube', 'instagram', 'facebook'].map((p) => (Number.isFinite(v.platforms[p]?.views) ? `${{ youtube: 'YT', instagram: 'IG', facebook: 'FB' }[p]} ${v.platforms[p].views}` : null)).filter(Boolean).join(' · ');
   return { key: 'last', icon: '📊', title: when, lines: [`"${v.title}"${views ? `: ${views}` : ''}`, v.verdict.text], href: '#/analytics' };
 }
@@ -50,7 +50,7 @@ function makeToday(db, now) {
   const pool = trending.length ? trending : evergreenFirst ? [...scored.filter((t) => t.kind === 'evergreen'), ...scored.filter((t) => t.kind !== 'evergreen')] : scored;
   const picks = pool.slice(0, 2);
   if (!picks.length) return null;
-  return { key: 'make', icon: '🎬', title: 'Aaj kya banayein', lines: picks.map((t) => `${t.title}${t.why ? ` (${t.why})` : ''}`), href: '#/research' };
+  return { key: 'make', icon: '🎬', title: 'What to make today', lines: picks.map((t) => `${t.title}${t.why ? ` (${t.why})` : ''}`), href: '#/research' };
 }
 
 /** The approved videos waiting to go out: news ages fast. */
@@ -60,12 +60,12 @@ function waiting(db, now, tz) {
   if (!rows.length) return null;
   const lines = rows.slice(0, 4).map((r) => {
     const days = daysAgo(r.updated_at, now, tz);
-    const age = days === 0 ? 'aaj approve hua' : `${days} din se approved`;
+    const age = days === 0 ? 'approved today' : `approved ${days} day${days === 1 ? '' : 's'} ago`;
     // News by its topic; a video made outside research (the reels engine) has none: its own pillar says news.
     const news = r.kind ? r.kind === 'time_sensitive' : r.pillar === 'news';
-    return `${r.title} (${age}${news && days >= STALE_NEWS_DAYS ? ': news purani ho rahi, aaj post karo ya chhod do' : ''})`;
+    return `${r.title} (${age}${news && days >= STALE_NEWS_DAYS ? ': news is getting old — post today or drop it' : ''})`;
   });
-  return { key: 'waiting', icon: '⏳', title: `Approved, post nahi hue (${rows.length})`, lines, href: '#/studio' };
+  return { key: 'waiting', icon: '⏳', title: `Approved, not posted yet (${rows.length})`, lines, href: '#/studio' };
 }
 
 /** When to post: one a day, at his usual time. */
@@ -75,9 +75,9 @@ function postWhen(db, settings, now) {
   const usual = settings.publishing.postTimes?.youtube ?? '18:30';
   if (last && now.getTime() - Date.parse(last) < SPACING_HOURS * HOUR) {
     const after = new Date(Date.parse(last) + SPACING_HOURS * HOUR).toISOString();
-    return { key: 'when', icon: '🕖', title: 'Kab post karein', lines: [`Pichhla video ${timeIn(last, tz)} gaya: agla ${timeIn(after, tz)} ke baad (ek din mein ek).`] };
+    return { key: 'when', icon: '🕖', title: 'When to post', lines: [`Last video went out ${timeIn(last, tz)}: next after ${timeIn(after, tz)} (one a day).`] };
   }
-  return { key: 'when', icon: '🕖', title: 'Kab post karein', lines: [`Aaj ${usual} ke aas-paas (aapka usual time), ek video.`] };
+  return { key: 'when', icon: '🕖', title: 'When to post', lines: [`Today around ${usual} (your usual time), one video.`] };
 }
 
 /** Posts of the last ten days with no number where one should be by now. */
@@ -87,24 +87,24 @@ function missingNumbers(db, now) {
   const none = { views: null, likes: null };
   const missing = posts.filter((p) => numbersMissing(p.published_at, none, now)
     && !db.get("SELECT 1 FROM metric_observations WHERE post_id = ? AND metric IN ('views', 'likes') LIMIT 1", p.id));
-  return missing.length ? { key: 'numbers', icon: '⚠', title: 'Numbers nahi aaye', lines: [`${missing.length} post ke numbers nahi aaye: app khud dobara maang raha hai; Home par ⟳ se abhi maango.`], href: '#/home' } : null;
+  return missing.length ? { key: 'numbers', icon: '⚠', title: 'Numbers not in yet', lines: [`${missing.length} post${missing.length === 1 ? '' : 's'} ha${missing.length === 1 ? 's' : 've'} no numbers yet: the app is already asking again; pull now on Home via ⟳.`], href: '#/home' } : null;
 }
 
 /** The prayog side of the next script, and rules waiting for his haan. */
 function learning(db) {
   const lines = [];
   const side = nextAssignedSide(db);
-  if (side) lines.push(`Agla naya script: ${side.label} (prayog "${side.name}").`);
+  if (side) lines.push(`Next new script: ${side.label} (experiment "${side.name}").`);
   const waitingRules = db.all("SELECT key FROM learned_rules WHERE status = 'candidate'").length;
-  if (waitingRules) lines.push(`${waitingRules} rule aapki haan ka wait kar ${waitingRules === 1 ? 'raha hai' : 'rahe hain'}: Results → Experiments.`);
-  return lines.length ? { key: 'learn', icon: '🧪', title: 'Seekhna', lines, href: '#/analytics' } : null;
+  if (waitingRules) lines.push(`${waitingRules} rule${waitingRules === 1 ? '' : 's'} waiting for your go-ahead: Results → Experiments.`);
+  return lines.length ? { key: 'learn', icon: '🧪', title: 'Learning', lines, href: '#/analytics' } : null;
 }
 
 /** Comments: off (his switch), or the ones not answered yet. */
 function comments(db, settings) {
-  if (!settings.community.fetchComments) return { key: 'comments', icon: '💬', title: 'Comments', lines: ['Comments band hain: Setup (⚙) → Advanced → "Fetch comments twice a day" ON karo (phir Instagram dobara connect). Pehle ghante ke jawab reach badhate hain.'], href: '#/setup' };
+  if (!settings.community.fetchComments) return { key: 'comments', icon: '💬', title: 'Comments', lines: ['Comments are off: Setup (⚙) → Advanced → turn on "Fetch comments twice a day" (then reconnect Instagram). Replying in the first hour boosts reach.'], href: '#/setup' };
   const open = db.get("SELECT COUNT(*) AS n FROM comments WHERE status = 'new'").n;
-  return open ? { key: 'comments', icon: '💬', title: 'Comments', lines: [`${open} comment ka jawab baaki: Community.`], href: '#/community' } : null;
+  return open ? { key: 'comments', icon: '💬', title: 'Comments', lines: [`${open} comment${open === 1 ? '' : 's'} awaiting a reply: Community.`], href: '#/community' } : null;
 }
 
 /**

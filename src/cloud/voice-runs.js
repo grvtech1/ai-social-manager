@@ -433,7 +433,7 @@ export async function dispatchVoiceRun({ db, secrets, settings, runId, log = () 
         const retries = (db.get('SELECT poll_errors FROM voice_runs WHERE id = ?', runId)?.poll_errors ?? 0) + 1;
         updateRun(db, runId, { poll_errors: retries });
         if (retries >= MAX_GPU_RETRIES) {
-          await failRun({ db, runId, reason: `GPU busy — koi Kaggle GPU free nahi mili ${MAX_GPU_RETRIES} tries ke baad (try again later)`, kaggle, log });
+          await failRun({ db, runId, reason: `GPU busy — no free Kaggle GPU found after ${MAX_GPU_RETRIES} tries (try again later)`, kaggle, log });
           return { status: 'failed', reason: 'GPU busy' };
         }
         const waitMin = GPU_RETRY_WAIT_MIN[retries - 1] ?? 30;

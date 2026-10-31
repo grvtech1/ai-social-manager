@@ -38,9 +38,9 @@ const SECTIONS = {
     ['production.cleanup.enabled', 'Clean up my recordings: background noise, rumble, harsh "s" sounds, even levels (classic audio processing, not AI)', 'checkbox'],
     ['production.tighten.enabled', 'Jump cuts: remove long pauses and ums from your recordings', 'checkbox'], ['production.tighten.maxPause', 'Longest pause kept (s)', 'number'],
     ['production.captions.highlightWord', 'Highlight each word as it is spoken', 'checkbox'], ['production.captions.popScale', 'Captions: the spoken word pops (grows slightly as it is said)', 'checkbox'], ['production.captions.keyTerms', 'Colour the key words (pop-up words and numbers)', 'checkbox'], ['production.captions.fontSize', 'Caption size (px at 1080 wide)', 'number'], ['production.captions.maxWordsPerChunk', 'Max words per caption', 'number'], ['production.captions.maxLines', 'Max caption lines', 'number'], ['production.captions.maxCharsPerLine', 'Max characters per caption line', 'number'],
-    ['production.captions.style', 'Caption style', 'select', 'chunk = classic multi-word captions (default, unchanged) · kinetic = ek-ek shabd wala style: har word apna pop-in animation ke saath aata hai, key word accent serif mein (adilet/vibha wala look)', ['chunk', 'kinetic']],
-    ['production.captions.kinetic.variant', 'Kinetic variant', 'select', 'phrase = active word + next word grey mein (adilet style, recommended) · word = sirf active word', ['phrase', 'word']],
-    ['production.captions.kinetic.accent', 'Kinetic accent colour', 'text', "cardStyle = card style ka accent colour automatically (Blue & White → blue, Pink Vivid → pink, Neo-Pop → blue) · ya khud hex likhein jaise #FF2E7E"],
+    ['production.captions.style', 'Caption style', 'select', 'chunk = classic multi-word captions (default, unchanged) · kinetic = word-by-word style: each word gets its own pop-in animation, key word in accent serif (adilet/vibha look)', ['chunk', 'kinetic']],
+    ['production.captions.kinetic.variant', 'Kinetic variant', 'select', 'phrase = active word + next word in grey (adilet style, recommended) · word = active word only', ['phrase', 'word']],
+    ['production.captions.kinetic.accent', 'Kinetic accent colour', 'text', "cardStyle = card style accent colour applied automatically (Blue & White → blue, Pink Vivid → pink, Neo-Pop → blue) · or enter a hex value such as #FF2E7E"],
     ['production.captions.kinetic.popMs', 'Kinetic pop duration (ms)', 'number', 'Time in milliseconds for the entrance scale-pop animation (default 120)'],
     ['production.captions.kinetic.serifScale', 'Kinetic serif scale', 'number', 'Key words pop to this size multiple (default 1.15). Instrument Serif looks smaller than Inter ExtraBold at the same font size — 1.15 visually matches them.'],
     ['production.safeArea.top', 'Safe area top (px)', 'number'], ['production.safeArea.bottom', 'Safe area bottom (px)', 'number', 'Keeps text above Instagram/YouTube buttons and captions.'], ['production.safeArea.left', 'Safe area left (px)', 'number'], ['production.safeArea.right', 'Safe area right (px)', 'number'],
@@ -83,7 +83,7 @@ const SECTIONS = {
     ['ai.local.maxOutputTokens', 'Local AI answer limit (tokens)', 'number'],
     ['ai.local.threads', 'Local AI CPU threads (1–4)', 'number'],
     ['ai.local.timeoutSeconds', 'Local AI time limit (seconds)', 'number'],
-    ['ai.gemini.freeTier', 'Gemini key free tier hai (Google billing off): $0 gina jayega', 'checkbox', 'Billing on kiya ho to tick hatao aur rates daalo: tab tak app Gemini (main AI) se call nahi karegi.'],
+    ['ai.gemini.freeTier', 'Gemini key on the free tier (Google billing off): $0 charged', 'checkbox', 'If billing is on, uncheck "free tier" and enter your rates: until then the app will not call Gemini (main AI).'],
     ['ai.gemini.inputPerMTok', 'Gemini (main AI, billing on): input $ / million tokens', 'number'], ['ai.gemini.outputPerMTok', 'Gemini (main AI, billing on): output $ / million tokens', 'number'],
     ['ai.cacheResponses', 'Cache identical AI requests', 'checkbox'],
     ...AI_PROVIDER_FIELDS,
@@ -97,7 +97,7 @@ const SECTIONS = {
     ['community.keywordDm.defaultMessage', 'Comment → DM: default DM message ({title} and {link} are replaced when you save an offer)', 'textarea', 'Use {title} for the video title and {link} for the offer link'],
     ['community.keywordDm.defaultEveryComment', 'Comment → DM: every comment triggers the DM (not just keyword comments) when using the offer card', 'checkbox'],
     ['community.keywordDm.captionCta', 'Comment → DM: line added to the Instagram caption when an offer is saved (empty = off)', 'text', 'Max 150 characters; appears just before the hashtag block'],
-    ['community.keywordDm.followAsk', 'Comment → DM: ask to follow — a "Follow karo 🙏" button to your profile under the link (asks, never requires: the link is always in the same DM)', 'checkbox'],
+    ['community.keywordDm.followAsk', 'Comment → DM: ask to follow — a "Follow 🙏" button to your profile under the link (asks, never requires: the link is always in the same DM)', 'checkbox'],
     ['community.keywordDm.followLine', 'Comment → DM: the follow line under the DM text', 'text', 'Max 150 characters; empty = only the button'],
     ['analytics.snapshotAgesHours', 'Snapshot ages in hours (one per line)', 'lines'], ['analytics.weeklyReportDay', 'Weekly report day', 'select', '', ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']], ['analytics.weeklyReportTime', 'Weekly report time', 'time'],
     ['analytics.minPostsForComparison', 'Minimum posts before comparing groups', 'number'],
@@ -136,7 +136,7 @@ const SECTIONS = {
     ['review.humanOnly', 'Human-only: block AI voices and AI avatars in published videos (your voice, your face, your words); AI B-roll such as Veo clips is allowed only when labelled', 'checkbox'],
     ['review.acceptStandardAiDisclosure', 'Standing decision: accept the standard AI-voice disclosure (no AI images, no sponsorship) without asking each time', 'checkbox'],
     ['review.acceptedVoices', 'Standing decision: voices you have accepted (one per line, exactly as shown in QC)', 'lines'],
-    ['notifications.notifyOnReview', 'Phone: send each video that is ready for review', 'checkbox'], ['notifications.notifyOnFailure', 'Phone: alert on failed jobs and publishing problems', 'checkbox'], ['notifications.notifyOnPublish', 'Phone: confirm each publish', 'checkbox'], ['notifications.dailyBrief', 'Phone: "Aaj ka plan" every morning at 9', 'checkbox'],
+    ['notifications.notifyOnReview', 'Phone: send each video that is ready for review', 'checkbox'], ['notifications.notifyOnFailure', 'Phone: alert on failed jobs and publishing problems', 'checkbox'], ['notifications.notifyOnPublish', 'Phone: confirm each publish', 'checkbox'], ['notifications.dailyBrief', 'Phone: the daily plan every morning at 9', 'checkbox'],
     ['export.weeklyBundle', 'Build a weekly bundle of approved videos for native scheduling', 'checkbox'], ['export.weeklyBundleDay', 'Weekly bundle day', 'select', '', ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']], ['export.weeklyBundleTime', 'Weekly bundle time', 'time'],
     ['export.carousel', 'Add an Instagram carousel (4:5 slides) to every export', 'checkbox'],
   ],
@@ -230,7 +230,7 @@ export async function render(el, _rest, params = {}) {
     <div class="view-head"><div><h1>Settings</h1><p class="muted">Every default is an editable assumption. Credentials are entered only here (encrypted with Windows DPAPI) — never paste them into chat.</p></div>
     ${!s.settings.onboarding.completed ? html`<button class="btn primary" data-done>Mark onboarding complete</button>` : html`<span class="badge good">Onboarding complete</span>`}</div>
     ${s.problems?.length ? html`<div class="alert warn"><div><strong>Some saved settings were no longer valid and use their defaults:</strong><ul class="small">${s.problems.map((p) => html`<li><code>${p.path || 'all settings'}</code> — ${p.message}${p.stored !== null && typeof p.stored !== 'object' ? ` (was: ${String(p.stored)})` : ''}</li>`)}</ul><p class="small">Check those values below; the next Save keeps everything else as it was.</p></div></div>` : ''}
-    ${s.aiPause ? html`<div class="alert info"><div><strong>Main AI (${s.aiPause.model}) abhi skip ho raha hai — scripts free fallback (Gemini) likh raha hai.</strong><p class="small">Wajah: ${s.aiPause.reason}. ${fmtDate(s.aiPause.until)} ke baad app khud dobara try karegi; Secrets mein nayi API key save karte hi turant.</p></div></div>` : ''}
+    ${s.aiPause ? html`<div class="alert info"><div><strong>Main AI (${s.aiPause.model}) is currently skipped — scripts are being written using the free fallback (Gemini).</strong><p class="small">Reason: ${s.aiPause.reason}. The app will retry automatically after ${fmtDate(s.aiPause.until)}; or immediately when a new API key is saved in Secrets.</p></div></div>` : ''}
     <div class="tabs" id="s-tabs"></div><div id="s-body"></div>`);
   const body = el.querySelector('#s-body');
   el.querySelector('[data-done]')?.addEventListener('click', (e) => act(e.target, async () => {
@@ -284,12 +284,12 @@ export async function render(el, _rest, params = {}) {
         <p class="small">${kokoro.modelReady ? 'Model installed.' : 'Model not downloaded yet (~325 MB): run scripts\\setup.ps1, or the first preview/render downloads it.'} Licence: Apache-2.0 — commercial use allowed. Disclose it as a synthetic voice (the scripts already do).</p>
         <div class="row">${field({ label: 'Voice', name: 'kv', type: 'select', value: fresh.production.voice.kokoroVoice, options: kokoro.voices.map((v) => ({ value: v.id, label: v.label })) })}${field({ label: 'Speed', name: 'ks', type: 'number', value: fresh.production.voice.kokoroSpeed, attrs: 'step="0.05" min="0.7" max="1.4"' })}<button class="btn" data-preview type="button">Preview</button></div>
         <audio id="kokoro-audio" controls hidden></audio></div>
-        <div class="card"><h3>IndicF5: aapki clone awaaz (free, Kaggle GPU)</h3>
+        <div class="card"><h3>IndicF5: your cloned voice (free, Kaggle GPU)</h3>
         <p class="small">Record an 8–12 s clip of you talking the way you do in your videos (lively, no music, no echo), upload it here with its exact transcript, then choose <strong>IndicF5</strong> as the voice. IndicF5 cuts a clip longer than 15 s, and the cut clip no longer matches its transcript, so the voice comes out garbled. The clip goes only to your own Kaggle dataset and never to any AI. Runs only on this laptop (not the phone). Needs a Kaggle account with GPU quota (~25 min per video).</p>
         ${refStatus}
         <label class="field"><span>Reference clip (.wav or .mp3, up to 30 MB)</span><input type="file" name="voiceRefFile" accept=".wav,.mp3"></label>
         <label class="field"><span>Transcript (what you say in the clip, max 500 characters)</span><textarea name="voiceRefTranscript" rows="3" maxlength="500" placeholder="Mera naam Gaurav hai aur aaj main aapko bataunga…">${voiceRef.transcript ?? ''}</textarea></label>
-        <label class="check field small"><input type="checkbox" name="voiceRefConsent"><span>Ye meri awaaz hai (this is my own voice).</span></label>
+        <label class="check field small"><input type="checkbox" name="voiceRefConsent"><span>This is my own voice.</span></label>
         <div class="row"><button class="btn primary" data-voice-ref type="button">Save reference clip</button>${voiceRef.ready ? html`<button class="btn danger" data-voice-ref-clear type="button">Clear</button>` : ''}</div>
         </div>
         <div class="card"><h3>Windows voices on this PC</h3>${voices.length ? html`<ul>${voices.map((v) => html`<li><code>${v.name}</code> (${v.culture})</li>`)}</ul>` : html`<p class="muted small">None found.</p>`}<p class="help">Add more under Windows Settings → Time &amp; language → Speech. For Hindi narration install a Hindi voice or upload your own recording.</p></div>`;
@@ -313,10 +313,10 @@ export async function render(el, _rest, params = {}) {
         <label class="check field small"><input type="checkbox" name="presenterConsent"><span>This is me.</span></label>
         <button class="btn primary" data-photo type="button">Save photo</button></div>
       <div class="card" id="animated-rig-card"><h3>Animated presenter rig</h3>
-        <p class="small">Muse animated avatar — rig directory aur Rhubarb lipsync binary. Ye paths <code>data\\local-tools.json</code> mein set karo (Settings se nahi hote). Baad mein Studio mein "Animated video banao" button aayega.</p>
+        <p class="small">Muse animated avatar — rig directory and Rhubarb lipsync binary. Set these paths in <code>data\\local-tools.json</code> (cannot be changed in Settings). Once set, the "Make animated video" button will appear in Studio.</p>
         <div class="field"><span class="field-label">Rig directory</span><p class="muted small" id="animated-rig-dir">${animatedStatus.rigDir ? animatedStatus.rigDir : 'Not configured — set animatedRigDir in data\\local-tools.json'}</p></div>
         <div class="field"><span class="field-label">Rhubarb path</span><p class="muted small" id="animated-rhubarb-path">${animatedStatus.rhubarbPath ? animatedStatus.rhubarbPath : 'Not configured (neutral mouth only) — set animatedRhubarbPath in data\\local-tools.json'}</p></div>
-        ${animatedStatus.configured ? html`<p class="small success-text">Rig configured. Studio mein type = animated set karo to "Animated video banao" button milega.</p>` : ''}</div>`;
+        ${animatedStatus.configured ? html`<p class="small success-text">Rig configured. Set type = animated in the video in Studio to get the "Make animated video" button.</p>` : ''}</div>`;
     }
     if (key === 'automation') {
       extra = await telegramCard();
@@ -332,9 +332,9 @@ export async function render(el, _rest, params = {}) {
       const has = (name) => Boolean(sList.find((s) => s.name === name)?.configured);
       // AgentRouter alone is not enough: it only takes public work, so private tasks would have no free AI.
       if (fresh.ai.freeFallbacks && !has('gemini_api_key') && !has('openrouter_api_key') && !has('github_models_token')) {
-        extra = html`<div class="card settings-warn"><p><strong>Free fallbacks is on but no key is stored.</strong> Secrets tab mein jao aur <strong>Gemini API key</strong> ya <strong>OpenRouter key</strong> daalo — tab hi free fallback kaam karega.</p></div>`;
+        extra = html`<div class="card settings-warn"><p><strong>Free fallbacks is on but no key is stored.</strong> Go to the Secrets tab and enter a <strong>Gemini API key</strong> or <strong>OpenRouter key</strong> — only then will the free fallback work.</p></div>`;
       }
-      // AgentRouter stays a muted line: off for the app (its terms forbid content work). Then the AI muqabla scoreboard.
+      // AgentRouter stays a muted line: off for the app (its terms forbid content work). Then the AI comparison scoreboard.
       const tools = await api('GET', '/api/production/tools').catch(() => null);
       extra = html`${extra}<div class="card"><h3>Free production tools on this PC</h3>
         <p class="small">Readiness only. This check does not install, download, generate or upload anything.</p>
@@ -490,13 +490,26 @@ export async function render(el, _rest, params = {}) {
     };
   }
 
-  const TAB_KEYS = new Set(['creator', 'production', 'ai', 'publishing', 'advanced', 'secrets', 'memory', 'phone']);
+  const TAB_KEYS = new Set(['creator', 'production', 'ai', 'publishing', 'advanced', 'secrets', 'memory', 'phone', 'calendar', 'connections', 'operations', 'comment-dm', 'theme']);
   const initTab = TAB_KEYS.has(params.tab) ? params.tab : 'creator';
-  tabs(el.querySelector('#s-tabs'), [['creator', 'Creator'], ['production', 'Production'], ['ai', 'AI'], ['publishing', 'Publishing'], ['advanced', 'Advanced'], ['secrets', 'Secrets'], ['memory', 'Brand memory'], ['phone', 'Phone (no cable)']], (k) => {
+  tabs(el.querySelector('#s-tabs'), [
+    ['creator', 'Creator'], ['production', 'Production'], ['ai', 'AI'], ['publishing', 'Publishing'],
+    ['advanced', 'Advanced'], ['secrets', 'Secrets'], ['memory', 'Brand memory'], ['phone', 'Phone (no cable)'],
+    ['calendar', 'Calendar'], ['connections', 'Connections'], ['operations', 'Operations'],
+    ['comment-dm', 'Comment DM'], ['theme', 'Theme'],
+  ], (k) => {
     let run;
     if (k === 'secrets') run = secretsView;
     else if (k === 'memory') run = memoryView;
     else if (k === 'phone') run = () => renderPhone(body);
+    else if (k === 'calendar')    run = async () => { const m = await import('./calendar.js');    const sub = document.createElement('div'); body.innerHTML = ''; body.appendChild(sub); m.render(sub, []); };
+    else if (k === 'connections') run = async () => { const m = await import('./publishing.js');  const sub = document.createElement('div'); body.innerHTML = ''; body.appendChild(sub); m.render(sub, []); };
+    else if (k === 'operations')  run = async () => { const m = await import('./operations.js'); const sub = document.createElement('div'); body.innerHTML = ''; body.appendChild(sub); m.render(sub, []); };
+    else if (k === 'comment-dm')  run = async () => { const m = await import('./community.js');  const sub = document.createElement('div'); body.innerHTML = ''; body.appendChild(sub); m.render(sub, []); };
+    else if (k === 'theme') run = () => {
+      mount(body, html`<div class="card"><h3>Theme</h3><div class="row"><button class="btn" data-theme="auto" type="button">Auto</button><button class="btn" data-theme="light" type="button">Light</button><button class="btn" data-theme="dark" type="button">Dark</button></div></div>`);
+      body.querySelectorAll('[data-theme]').forEach((b) => { b.onclick = () => window.dispatchEvent(new CustomEvent('app:theme', { detail: b.dataset.theme })); });
+    };
     else { const keys = GROUPS[k] || [k]; run = keys.length === 1 ? () => sectionView(keys[0]) : () => renderGroup(keys); }
     run().then(() => {
       if (params.section) {

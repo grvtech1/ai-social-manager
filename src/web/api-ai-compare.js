@@ -14,10 +14,10 @@ import { comparePlanFor, pickCompare, startCompare, START_TASKS } from '../jobs/
 import { ok, readJson } from './http.js';
 
 const laptopOnly = (req, what) => {
-  if (req.viaPhone) throw new AppError('laptop_only', `${what} laptop par karo (phone se sirf dekh sakte ho)`, { status: 403 });
+  if (req.viaPhone) throw new AppError('laptop_only', `${what} requires desktop (phone: view only)`, { status: 403 });
 };
 const taskOf = (value) => {
-  if (!START_TASKS.includes(value)) throw invalid(`AI muqabla sirf ${START_TASKS.join(', ')} ke liye hai`);
+  if (!START_TASKS.includes(value)) throw invalid(`AI compare is only available for ${START_TASKS.join(', ')}`);
   return value;
 };
 const idOf = (value) => (typeof value === 'string' && /^[\w-]{1,80}$/.test(value) ? value : null);
@@ -40,7 +40,7 @@ export function registerAiCompare(router, ctx) {
   });
 
   router.post('/api/ai/compare', async (req, res) => {
-    laptopOnly(req, 'AI muqabla');
+    laptopOnly(req, 'AI compare');
     const body = await readJson(req, 4096);
     const task = taskOf(body?.task);
     const started = startCompare({ db, secrets, settings: getSettings(), task, contentId: idOf(body?.contentId), target: idOf(body?.target), instructions: askOf(task, body?.instructions) });

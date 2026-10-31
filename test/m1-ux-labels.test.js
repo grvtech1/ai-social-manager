@@ -1,5 +1,5 @@
-// M1 Lane C — A8: Wave K Tier 1 Hinglish labels.
-// Static analysis: reads source files and asserts every label is Hinglish.
+// M1 Lane C — C1 Part 1: English labels (all Hinglish converted to English).
+// Static analysis: reads source files and asserts every label is plain English.
 // No server or DB needed.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,10 +8,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const studioSrc = fs.readFileSync(path.join(root, 'public/js/views/studio.js'), 'utf8');
-const libSrc    = fs.readFileSync(path.join(root, 'public/js/lib.js'), 'utf8');
-const indexHtml = fs.readFileSync(path.join(root, 'public/index.html'), 'utf8');
-const appSrc    = fs.readFileSync(path.join(root, 'public/js/app.js'), 'utf8');
+const studioSrc  = fs.readFileSync(path.join(root, 'public/js/views/studio.js'), 'utf8');
+const libSrc     = fs.readFileSync(path.join(root, 'public/js/lib.js'), 'utf8');
+const stringsSrc = fs.readFileSync(path.join(root, 'public/js/strings.js'), 'utf8');
+const indexHtml  = fs.readFileSync(path.join(root, 'public/index.html'), 'utf8');
+const appSrc     = fs.readFileSync(path.join(root, 'public/js/app.js'), 'utf8');
 
 // ── Helper: parse the first JS object literal after a given const name ─────────
 // Returns the raw JSON-like string between the outermost { }.
@@ -39,10 +40,10 @@ function parseStringPairs(literal) {
   return pairs;
 }
 
-// ── A8.1: NEXT_BUTTON — every action key has a Hinglish label ─────────────────
+// ── A8.1: NEXT_BUTTON — every action key has a plain English label ────────────
 
-const NEXT_BUTTON_LITERAL = extractConst(studioSrc, 'NEXT_BUTTON');
-assert.ok(NEXT_BUTTON_LITERAL, 'NEXT_BUTTON const not found in studio.js');
+const NEXT_BUTTON_LITERAL = extractConst(stringsSrc, 'NEXT_BUTTON');
+assert.ok(NEXT_BUTTON_LITERAL, 'NEXT_BUTTON const not found in strings.js');
 const NEXT_BUTTON = parseStringPairs(NEXT_BUTTON_LITERAL);
 
 // All keys that existed before the change must still be present
@@ -56,41 +57,51 @@ test('NEXT_BUTTON: all required keys are present', () => {
   }
 });
 
-// A Hinglish label contains at least one Hinglish/Devanagari word or ends with
-// a known Hinglish imperative suffix (karo, daalo, dekho, banao, chalao, etc.)
-const HINGLISH_RE = /[ऀ-ॿ]|karo|daalo|dekho|banao|chalao|taiyaar|faisla|upload|approve|publish|export/i;
-
-test('NEXT_BUTTON: every label is Hinglish (not plain English)', () => {
-  const englishOnly = /^[A-Z][a-z ]+$/;
+test('NEXT_BUTTON: every label is plain English (not Hinglish)', () => {
+  const HINGLISH_RE = /[ऀ-ॿ]|karo|daalo|dekho|banao|chalao|taiyaar|faisla/i;
+  const PLAIN_RE = /^[A-Za-z0-9 &\/.→]+$/;
   for (const [key, label] of Object.entries(NEXT_BUTTON)) {
-    const isHinglish = HINGLISH_RE.test(label);
-    const isPureEnglish = englishOnly.test(label) && !HINGLISH_RE.test(label);
     assert.ok(
-      isHinglish,
-      `NEXT_BUTTON['${key}'] = '${label}' looks like plain English — should be Hinglish`,
+      PLAIN_RE.test(label),
+      `NEXT_BUTTON['${key}'] = '${label}' contains non-English characters`,
     );
     assert.ok(
-      !isPureEnglish,
-      `NEXT_BUTTON['${key}'] = '${label}' is pure English prose — convert to Hinglish`,
+      !HINGLISH_RE.test(label),
+      `NEXT_BUTTON['${key}'] = '${label}' contains Hinglish — should be plain English`,
     );
   }
 });
 
-test('NEXT_BUTTON: specific Hinglish labels for key actions', () => {
-  assert.ok(NEXT_BUTTON.record?.includes('karo'),   `record label should end with karo`);
-  assert.ok(NEXT_BUTTON.approve?.includes('karo'),  `approve label should include karo`);
-  assert.ok(NEXT_BUTTON.script?.includes('karo'),   `script label should include karo`);
-  assert.ok(NEXT_BUTTON.aiedit_waiting?.includes('faisla'), `aiedit_waiting should mention faisla`);
-  assert.ok(NEXT_BUTTON.render?.includes('banao'),  `render label should include banao`);
-  assert.ok(NEXT_BUTTON.qc?.includes('chalao'),     `qc label should include chalao`);
-  assert.ok(NEXT_BUTTON.publish?.includes('karo'),  `publish label should include karo`);
+test('NEXT_BUTTON: specific English labels for key actions', () => {
+  assert.ok(NEXT_BUTTON.record?.includes('Upload'),      'record label should mention Upload');
+  assert.ok(NEXT_BUTTON.approve?.includes('approve') || NEXT_BUTTON.approve?.includes('Watch'), 'approve label present');
+  assert.ok(NEXT_BUTTON.script?.includes('script') || NEXT_BUTTON.script?.includes('Script'), 'script label present');
+  assert.ok(NEXT_BUTTON.aiedit_waiting, 'aiedit_waiting label present');
+  assert.ok(NEXT_BUTTON.render?.length > 0, 'render label is set');
+  assert.ok(NEXT_BUTTON.qc?.includes('quality') || NEXT_BUTTON.qc?.includes('check') || NEXT_BUTTON.qc?.includes('Check'), 'qc label mentions check');
+  assert.ok(NEXT_BUTTON.publish?.includes('Publish') || NEXT_BUTTON.publish?.includes('publish'), 'publish label present');
 });
 
 // ── A8.2: Studio tab names ─────────────────────────────────────────────────────
 
-test('studio tab names: Poori AI video → Full AI', () => {
-  assert.ok(!studioSrc.includes("'Poori AI video'"), "old tab name 'Poori AI video' still present");
-  assert.ok(studioSrc.includes("'Full AI'"),         "new tab name 'Full AI' not found");
+test('studio tab names: Full AI → AI voice video (via STUDIO.tabFullAi)', () => {
+  assert.ok(!studioSrc.includes("'Poori AI video'"),    "old tab name 'Poori AI video' still present");
+  assert.ok(!studioSrc.includes("'Full AI'"),           "literal 'Full AI' still in studio.js — use STUDIO.tabFullAi");
+  assert.ok(studioSrc.includes('STUDIO.tabFullAi'),     "studio.js should reference STUDIO.tabFullAi");
+  assert.ok(stringsSrc.includes("tabFullAi: 'AI voice video'"), "strings.js tabFullAi should be 'AI voice video'");
+});
+
+test('studio tab names: AI Edit → Record & prepare takes (via STUDIO.tabAiEdit)', () => {
+  assert.ok(!studioSrc.includes("'AI Edit'"),           "literal 'AI Edit' still in studio.js — use STUDIO.tabAiEdit");
+  assert.ok(studioSrc.includes('STUDIO.tabAiEdit'),     "studio.js should reference STUDIO.tabAiEdit");
+  assert.ok(stringsSrc.includes("tabAiEdit: 'Record & prepare takes'"), "strings.js tabAiEdit should be 'Record & prepare takes'");
+});
+
+test('studio tab overflow button: Aur ▼ → More ▾ (via STUDIO.moreTabsBtn)', () => {
+  assert.ok(!studioSrc.includes("'Aur ▼'"),        "old 'Aur ▼' literal still in studio.js");
+  assert.ok(!studioSrc.includes('Aur &#9660;'),         "old HTML entity Aur &#9660; still in studio.js");
+  assert.ok(studioSrc.includes('STUDIO.moreTabsBtn'),   "studio.js should use STUDIO.moreTabsBtn");
+  assert.ok(stringsSrc.includes("moreTabsBtn: 'More"),  "strings.js moreTabsBtn should start with 'More'");
 });
 
 test('studio tab names: Quality checks → Checks', () => {
@@ -113,49 +124,48 @@ test('studio tab names: Comment DM offer → DM setup', () => {
   assert.ok(studioSrc.includes("'DM setup'"),             "new tab name 'DM setup' not found");
 });
 
-// ── A8.3: "More tools" → "Aur options" ────────────────────────────────────────
+// ── A8.3: "More tools" → "More actions" ───────────────────────────────────────
 
-test('"More tools" summary label → "Aur options"', () => {
+test('"More tools" summary label → "More actions"', () => {
   assert.ok(!studioSrc.includes('>More tools<'), 'old label "More tools" still present in studio.js');
-  assert.ok(studioSrc.includes('>Aur options<'), 'new label "Aur options" not found in studio.js');
+  assert.ok(!studioSrc.includes('>Aur options<'), '"Aur options" Hinglish label should not be in studio.js');
+  assert.ok(studioSrc.includes('STUDIO.moreActionsLabel'), 'studio.js should use STUDIO.moreActionsLabel for this section');
+  assert.ok(stringsSrc.includes("moreActionsLabel: 'More actions'"), 'STUDIO.moreActionsLabel should be "More actions"');
 });
 
-// ── A8.4: "Your next step" → "Agla kaam" ──────────────────────────────────────
+// ── A8.4: "Your next step" / NEXT_WHO → plain English ─────────────────────────
 
-test('"Your next step" NEXT_WHO label → "Agla kaam"', () => {
-  assert.ok(!studioSrc.includes("'Your next step'"), 'old NEXT_WHO label still present');
-  assert.ok(studioSrc.includes("'Agla kaam'"),       'new NEXT_WHO label "Agla kaam" not found');
+test('"Your next step" NEXT_WHO labels are plain English', () => {
+  assert.ok(!studioSrc.includes("'Agla kaam'"), 'Hinglish label "Agla kaam" should not be in studio.js');
+  assert.ok(!studioSrc.includes("'Your next step'"), '"Your next step" literal should not be in studio.js (uses NEXT_WHO)');
+  assert.ok(stringsSrc.includes("'Your turn'"), 'NEXT_WHO.you label should be "Your turn"');
+  assert.ok(stringsSrc.includes("'App is working'"), 'NEXT_WHO.app label should be "App is working"');
 });
 
-// ── A8.5: Privacy check text → Hinglish ───────────────────────────────────────
+// ── A8.5: Privacy check text → plain English ──────────────────────────────────
 
-test('privacy check text: "Khud check karo" present', () => {
-  assert.ok(studioSrc.includes('Khud check karo'), '"Khud check karo" Hinglish text not found');
+test('privacy check text: plain English "Check yourself" prompt present', () => {
+  assert.ok(!studioSrc.includes('Khud check karo'), '"Khud check karo" Hinglish text should not be in studio.js');
+  assert.ok(studioSrc.includes('STUDIO.privacyCheckPrompt'), 'studio.js should use STUDIO.privacyCheckPrompt');
+  assert.ok(stringsSrc.includes("privacyCheckPrompt: 'Check yourself:"), 'STUDIO.privacyCheckPrompt should start with "Check yourself:"');
 });
 
-test('privacy check button: "Maine dekh liya" present', () => {
-  assert.ok(studioSrc.includes('Maine dekh liya'), '"Maine dekh liya" button text not found');
+test('privacy check button: plain English "I checked" button present', () => {
+  assert.ok(!studioSrc.includes('Maine dekh liya'), '"Maine dekh liya" Hinglish text should not be in studio.js');
+  assert.ok(studioSrc.includes('STUDIO.privacyCheckedBtn'), 'studio.js should use STUDIO.privacyCheckedBtn');
+  assert.ok(stringsSrc.includes("privacyCheckedBtn: 'I checked'"), 'STUDIO.privacyCheckedBtn should be "I checked"');
 });
 
-// ── A8.6: lib.js badge STATE_LABEL Hinglish ────────────────────────────────────
+// ── A8.6: strings.js badge STATE_LABEL English ────────────────────────────────
 
-// Extract the STATE_LABEL lines from lib.js
-const STATE_LABEL_MATCH = /const STATE_LABEL\s*=\s*\{([^}]+)\}/.exec(libSrc);
-assert.ok(STATE_LABEL_MATCH, 'STATE_LABEL not found in lib.js');
-const stateLabelBlock = STATE_LABEL_MATCH[1];
-
-function parseLabelBlock(block) {
-  const pairs = {};
-  const re = /(\w+)\s*:\s*'([^']*)'/g;
-  let m;
-  while ((m = re.exec(block)) !== null) pairs[m[1]] = m[2];
-  return pairs;
-}
-const STATE_LABEL = parseLabelBlock(stateLabelBlock);
+// Extract the STATE_LABEL object literal from strings.js
+const STATE_LABEL_MATCH = extractConst(stringsSrc, 'STATE_LABEL');
+assert.ok(STATE_LABEL_MATCH, 'STATE_LABEL not found in strings.js');
+const STATE_LABEL = parseStringPairs(STATE_LABEL_MATCH);
 
 const BADGE_STATES = ['scripted', 'rendered', 'review_required', 'approved', 'uploading', 'published'];
 
-test('badge STATE_LABEL: all key video states have a Hinglish label', () => {
+test('badge STATE_LABEL: all key video states have an English label', () => {
   for (const s of BADGE_STATES) {
     assert.ok(s in STATE_LABEL, `STATE_LABEL missing state: ${s}`);
     const label = STATE_LABEL[s];
@@ -163,11 +173,11 @@ test('badge STATE_LABEL: all key video states have a Hinglish label', () => {
   }
 });
 
-test('badge STATE_LABEL: specific Hinglish labels', () => {
-  assert.equal(STATE_LABEL.scripted,        'Script taiyaar',      'scripted label wrong');
-  assert.equal(STATE_LABEL.rendered,        'Edit ho gaya',        'rendered label wrong');
-  assert.equal(STATE_LABEL.review_required, 'Review karo',         'review_required label wrong');
-  assert.equal(STATE_LABEL.uploading,       'Upload ho raha hai',  'uploading label wrong');
+test('badge STATE_LABEL: specific English labels', () => {
+  assert.equal(STATE_LABEL.scripted,        'Script ready',   'scripted label wrong');
+  assert.equal(STATE_LABEL.rendered,        'Edit done',      'rendered label wrong');
+  assert.equal(STATE_LABEL.review_required, 'Review needed',  'review_required label wrong');
+  assert.equal(STATE_LABEL.uploading,       'Uploading',      'uploading label wrong');
 });
 
 // ── A8.7: index.html sidebar labels ───────────────────────────────────────────
@@ -229,4 +239,24 @@ test('app.js TITLES: analytics uses "Stats" to match the renamed top-bar link', 
 test('app.js TITLES: the renamed pages carry their new names in the browser tab too', () => {
   assert.ok(appSrc.includes("publishing: 'Connections'"), 'TITLES.publishing should be "Connections"');
   assert.ok(appSrc.includes("community: 'Comment DM rules'"), 'TITLES.community should be "Comment DM rules"');
+});
+
+// ── A8.10: C1 Part 2 — editor entry, topbar new-video, EDITOR_ENTRY strings ──
+
+test('studio-editor-entry: "Editor kholo →" replaced with EDITOR_ENTRY.openBtn', () => {
+  const src = fs.readFileSync(path.join(root, 'public/js/views/studio-editor-entry.js'), 'utf8');
+  assert.ok(!src.includes('Editor kholo'),   '"Editor kholo" Hinglish still in studio-editor-entry.js');
+  assert.ok(src.includes('EDITOR_ENTRY.openBtn'), 'studio-editor-entry.js should use EDITOR_ENTRY.openBtn');
+  assert.ok(stringsSrc.includes("openBtn: 'Open editor"), "strings.js EDITOR_ENTRY.openBtn should say 'Open editor'");
+});
+
+test('studio-editor-entry: "Editor" heading replaced with EDITOR_ENTRY.heading', () => {
+  const src = fs.readFileSync(path.join(root, 'public/js/views/studio-editor-entry.js'), 'utf8');
+  assert.ok(src.includes('EDITOR_ENTRY.heading'),  'studio-editor-entry.js should use EDITOR_ENTRY.heading');
+  assert.ok(stringsSrc.includes("heading: 'Edit video'"), "strings.js EDITOR_ENTRY.heading should be 'Edit video'");
+});
+
+test('index.html topbar: "+ New video" button always present', () => {
+  assert.ok(indexHtml.includes('+ New video'), 'topbar should have a "+ New video" button');
+  assert.ok(indexHtml.includes('topbar-new-video'), 'topbar new-video button should have topbar-new-video class');
 });

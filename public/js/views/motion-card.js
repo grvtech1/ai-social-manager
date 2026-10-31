@@ -20,9 +20,9 @@ function blank(type) {
   if (type === 'big') return { type, kicker: '', value: '', sub: '' };
   if (type === 'rules') return { type, title: 'Rules', items: [{ text: '' }, { text: '' }] };
   if (type === 'timeline') return { type, events: [{ date: '', what: '' }, { date: '', what: '' }] };
-  if (type === 'access') return { type, title: 'Hum AI ko kya-kya de dete hain', items: [{ label: 'Email', icon: 'mail' }, { label: 'Browser', icon: 'globe' }] };
+  if (type === 'access') return { type, title: 'What we send to the AI', items: [{ label: 'Email', icon: 'mail' }, { label: 'Browser', icon: 'globe' }] };
   if (type === 'quote') return { type, text: '' };
-  return { type: 'end', question: '', cta: 'Comment mein batao' };
+  return { type: 'end', question: '', cta: 'Comment mein batao' }; // hinglish-ok: default CTA text for a motion card — this is video content, not UI
 }
 
 /** A copy of `obj` with `value` at `path` ("items.1.text"); empty text removes the key. */
@@ -93,7 +93,7 @@ export function openMotionPicker(item, d, scene, done) {
               <label class="small">on ${wordSel(`items.${i}.word`, it.word)}</label>
               <label class="check small"><input type="checkbox" data-flag="items.${i}.missing" ${it.missing ? 'checked' : ''}><span>missing (it was not in the rules)</span></label>
               ${listButtons('items', LIMITS.rules[0], LIMITS.rules[1], i)}</div>
-              ${it.missing ? html`<div class="row small">tag ${textIn(`items.${i}.tag`, it.tag, 24, 'Likha hi nahi tha')} <label class="small">on ${wordSel(`items.${i}.tagWord`, it.tagWord, '— after its rule —')}</label></div>` : ''}</li>`)}</ol>
+              ${it.missing ? html`<div class="row small">tag ${textIn(`items.${i}.tag`, it.tag, 24, 'Never written')} <label class="small">on ${wordSel(`items.${i}.tagWord`, it.tagWord, '— after its rule —')}</label></div>` : ''}</li>`)}</ol>
             ${addButton('items', LIMITS.rules[1], 'Add a rule')}`;
         }
         if (t === 'timeline') {

@@ -135,7 +135,7 @@ export function deferForRetry(db, jobType, { retryCount, idempotencyBase, payloa
   if (retryCount >= MAX_RETRIES) {
     throw new AppError(
       'retry_exhausted',
-      `${jobType} 3 baar try karke bhi fail hua (503/timeout). Thodi der baad dobara chalega ya aap manually "Run now" kar sakte hain.`,
+      `${jobType} failed 3 times (503/timeout). It will retry automatically later, or you can run it manually with "Run now".`,
       { retryable: false }
     );
   }
@@ -220,7 +220,7 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
         return await refillIdeas({ db, secrets, settings: getSettings(), log: ctx.log, force, jobId: ctx.job.id });
       } catch (err) {
         if (err.code === 'ai_quota' && err.details?.retryAfter) {
-          if (retryCount >= 3) throw new AppError('ai_quota_exhausted', 'Ideas ke liye AI quota 3 din se busy hai. Setup → AI check karo ya provider mein credit daalo.', { retryable: false });
+          if (retryCount >= 3) throw new AppError('ai_quota_exhausted', 'Ideas AI quota has been exhausted for 3 days. Check Setup → AI or add credits to your provider.', { retryable: false });
           const retryAt = new Date(new Date(err.details.retryAfter).getTime() + 5 * 60_000).toISOString();
           const dayKey = err.details.retryAfter.slice(0, 10);
           // Keep `force` so a manual "Refill now" stays manual; distinct key prevents merging with auto-scheduled refills.
@@ -229,7 +229,7 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
           return { quotaDeferred: true, retryAfter: retryAt };
         }
         if (err.retryable || err.status === 503) {
-          ctx.log(`Ideas refill fail (${err.message?.slice(0, 80)}); dobara try hoga 10 min mein`);
+          ctx.log(`Ideas refill failed (${err.message?.slice(0, 80)}); will retry in 10 min`);
           return deferForRetry(db, 'ideas.refill', { retryCount, idempotencyBase: `ideas.refill:${ctx.job.id}`, payload: { force } });
         }
         throw err;
@@ -347,7 +347,7 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
       if (chain) {
         const scripted = currentVersion(db, contentId);
         if (presenterMode(scripted?.package) === 'animated') {
-          ctx.log('Script tayar — Animated video banao se banao (Studio → Animated video)');
+          ctx.log('Script ready — use Studio → Animated video to render (animated presenter detected)');
         } else {
           enqueue(db, { type: 'content.render', payload: { contentId, chain: true }, idempotencyKey: `render:${r.versionId}`, maxAttempts: 2 });
         }
@@ -367,7 +367,7 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
       // separately by POST /api/content/:id/animated-render.
       const currentPkg = currentVersion(db, contentId)?.package;
       if (presenterMode(currentPkg) === 'animated') {
-        ctx.log('Animated presenter hai — animated render workflow se banao (Studio → Animated video)');
+        ctx.log('Animated presenter — skipping standard render; use Studio → Animated video instead');
         return { skipped: 'animated' };
       }
       // Cloud rendering (Setup): the render joins the next Kaggle batch; QC starts when it comes back.

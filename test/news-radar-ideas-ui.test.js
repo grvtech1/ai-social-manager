@@ -10,7 +10,7 @@ import { ALL_EVIDENCE, PHP2SHELL_TOPIC, recordedFetch } from './php2shell-fixtur
 
 const NOW = Date.parse('2026-10-21T20:00:00Z');
 
-test('"Kyun upar hai": a big security story says how many outlets, HN points, the security angle and how fresh', () => {
+test('"Why trending": a big security story says how many outlets, HN points, the security angle and how fresh', () => {
   const t = {
     title: 'Widespread PHP Flaw May Cause Many Site Outages Today', score: 0.91, label: 'editorial_recommendation',
     demand: { cluster: { publishers: ['Krebs on Security', 'Wiz', 'PHP', 'The Star (Reuters)'], hnPoints: 1200 }, contentCategory: 'security_incident' },
@@ -18,21 +18,21 @@ test('"Kyun upar hai": a big security story says how many outlets, HN points, th
     evidence: [{ publisher: 'Krebs on Security', published_at: '2026-10-21T14:00:00Z' }, { publisher: 'Wiz', published_at: '2026-10-21T13:59:59Z' }],
   };
   const why = whyUp(t, NOW);
-  assert.match(why, /^Kyun upar hai: /);
-  assert.match(why, /4 alag outlets/);
-  assert.match(why, /HN pe 1,200 points/);
+  assert.match(why, /^Why trending: /);
+  assert.match(why, /Big story: 4 outlets/);
+  assert.match(why, /HN: 1,200 points/);
   assert.match(why, /security/i);
-  assert.match(why, /6 ghante purani/);
+  assert.match(why, /6 hours old/);
 });
 
-test('"Kyun upar hai": a quiet topic still gets its strongest reason from the score', () => {
+test('"Why trending": a quiet topic still gets its strongest reason from the score', () => {
   const t = {
     title: 'Gemini ka naya free feature', score: 0.62, label: 'editorial_recommendation', demand: {},
     breakdown: { audienceRelevance: { value: 0.9, weight: 0.25, reason: 'India-relevant: free for students' }, practicalUsefulness: { value: 0.4, weight: 0.2, reason: 'some steps' } },
     evidence: [{ publisher: 'Google', published_at: '2026-10-10T00:00:00Z' }],
   };
   const why = whyUp(t, NOW);
-  assert.match(why, /^Kyun upar hai: /);
+  assert.match(why, /^Why trending: /);
   assert.match(why, /India-relevant: free for students/);
 });
 
@@ -50,16 +50,16 @@ test('the fact pack panel lists the confirmed facts with source + date, the disp
   assert.equal(rows.doNotUse.length, 4);
   assert.ok(rows.doNotUse.every((d) => d.url && d.reason));
   assert.match(rows.summary, /confirmed/);
-  assert.match(rows.summary, /script mein nahi/);
+  assert.match(rows.summary, /won't go into the script/);
 });
 
-test('the pick card shows "Kyun upar hai" and the fact pack (with its facts) before "Video banao"', () => {
+test('the pick card shows "Why trending" and the fact pack (with its facts) before "Make video"', () => {
   const src = readFileSync(new URL('../public/js/views/research.js', import.meta.url), 'utf8');
   const card = src.slice(src.indexOf('function renderPickCard'), src.indexOf('function renderTopicRow'));
   const why = card.indexOf('whyUp(t)');
   const pack = card.indexOf('ideas-factpack-details');
-  const produce = card.indexOf('Video banao');
-  assert.ok(why > 0 && pack > why && produce > pack, `order: why ${why}, fact pack ${pack}, Video banao ${produce}`);
+  const produce = card.indexOf('Make video');
+  assert.ok(why > 0 && pack > why && produce > pack, `order: why ${why}, fact pack ${pack}, Make video ${produce}`);
   assert.match(src, /factPackRows\(pack\)/, 'the panel shows the facts themselves, not only counts');
   const row = src.slice(src.indexOf('function renderTopicRow'));
   assert.match(row, /whyUp\(t\)/, 'the full list says it too');

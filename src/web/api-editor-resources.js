@@ -1,6 +1,6 @@
 import {ok,readJson} from './http.js';
 import {editorMedia,listEditorPresets,saveEditorPreset,packageEditorProject} from '../content/editor-library.js';
-import {invalid} from '../core/errors.js';
+import {invalid,conflict} from '../core/errors.js';
 import {editorCaptions} from '../content/editor-preview.js';
 import {currentVersion,latestRender} from '../content/store.js';
 import {enqueue} from '../jobs/queue.js';
@@ -19,13 +19,16 @@ export function registerEditorResources(router,{db}) {
     const version=currentVersion(db,id);
     if(!version || version.id!==b.versionId || !Number.isFinite(b.from)||!Number.isFinite(b.to)||b.from<0||b.to<=b.from||b.to-b.from>30)throw invalid('Choose up to 30 seconds of the current full render');
     const render=latestRender(db,version.id);
-    if(!render||b.to>render.duration_s+0.001)throw invalid('Make the current full render before requesting a range sample');
+    if(!render||render.status!=='succeeded')throw conflict('Render the full video first.','Render');
+    if(b.to>render.duration_s+0.001)throw invalid(`Choose a range within the render duration (${render.duration_s.toFixed(1)} s)`);
     ok(res,{job:enqueue(db,{type:'editor.range',payload:{contentId:id,versionId:version.id,renderId:render.id,videoSha256:render.video_sha256,from:b.from,to:b.to},idempotencyKey:`editor-range:${render.id}:${render.video_sha256}:${sha256(JSON.stringify([b.from,b.to]))}`,maxAttempts:1})});
   });
   router.post('/api/content/:id/editor/range-draft', async (req, res, { id }) => {
     const b = await readJson(req, 4096);
     const version = currentVersion(db, id);
     if (!version || version.id !== b.versionId) throw invalid('Send the current versionId');
+    const render = latestRender(db, version.id);
+    if (!render || render.status !== 'succeeded') throw conflict('Render the full video first.', 'Render');
     const sceneCount = getEditorDraft(db, id).project.package.scenes.length;
     if (!Number.isInteger(b.sceneFrom) || !Number.isInteger(b.sceneTo) || b.sceneFrom < 0 || b.sceneTo < b.sceneFrom || b.sceneTo >= sceneCount) throw invalid(`Choose a scene range within 0–${sceneCount - 1}`);
     const idem = `range-draft:${version.id}:${b.sceneFrom}:${b.sceneTo}`;

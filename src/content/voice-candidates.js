@@ -246,7 +246,7 @@ export function listVoiceCandidates(db,contentId) {
     const stalePicks=(version.package.voice?.pickedSeeds?.length??0)>0;
     return {versionId:version.id,fingerprint,runId:null,available:false,units:[],
       reason:'No preserved candidates match this exact narration. Older runs contain only the joined voice.',
-      ...(stalePicks?{stalePicks:true,staleWarning:'Voice takes purane ho gaye — script badli, naye takes banao'}:{})};
+      ...(stalePicks?{stalePicks:true,staleWarning:'Voice takes are outdated — script changed, record new takes'}:{})};
   }
   const selected=new Map((meta.voiceSelections??[]).map(s=>[s.unitId,s.candidateId]));
   // Phase 5 (31 Oct 2026): expose the engine that produced this candidate set so the UI can

@@ -319,7 +319,7 @@ export function registerMoves(router, ctx = {}) {
     }
     // Warn in the response when times are estimates (no render yet for this version).
     const wordWarning = synthetic
-      ? 'Pehle ek render banao — times andaaze se hain'
+      ? 'Render first — times are estimates'
       : null;
     ok(res, { suggestions, timeline: getTimeline(db, id, version.id), ...(wordWarning ? { wordWarning } : {}) });
   });

@@ -252,12 +252,12 @@ export function createTelegramService({ db, secrets, getSettings, log, client = 
     const pendingFb = st.pendingFeedback && new Date(st.pendingFeedback.until).getTime() > Date.now() ? st.pendingFeedback : null;
     if (pendingFb && (!text.startsWith('/') || text === '/skip')) {
       writeState({ pendingFeedback: null });
-      if (text === '/skip' || !text) return send('Theek hai, kuch nahi rakha.');
+      if (text === '/skip' || !text) return send('OK, nothing saved.');
       const fb = addFeedback(db, { source: 'telegram', contentId: pendingFb.contentId, versionId: pendingFb.versionId, text: text.slice(0, 2000) });
       const understood = fb.tags.filter((t) => t.tag !== 'pace_unsure').map((t) => TAGS[t.tag]).filter(Boolean).join(', ');
       return send(fb.ask
-        ? `Rakh liya${understood ? ` (${tgEscape(understood)})` : ''}. Pura nahi samjha: dashboard par us video ke 💬 Feedback mein ek choice chun lo.`
-        : `Rakh liya${understood ? `: ${tgEscape(understood)}` : ''}. Rules: dashboard → Reports & learning → Rules.`);
+        ? `Saved${understood ? ` (${tgEscape(understood)})` : ''}. Could not fully interpret it: open 💬 Feedback on that video in the dashboard to pick a tag.`
+        : `Saved${understood ? `: ${tgEscape(understood)}` : ''}. Rules are in the dashboard → Reports & learning → Rules.`);
     }
     return handleCommand(text);
   }
@@ -292,8 +292,8 @@ export function createTelegramService({ db, secrets, getSettings, log, client = 
       // One question open at a time: this cancels a reject question still waiting for its reason, so his feedback can
       // never be taken as a reason to reject (security review, 18 Oct).
       writeState({ pendingFeedback: { contentId: row.content_id, versionId: row.version_id, until: new Date(Date.now() + REJECT_REASON_MS).toISOString() }, pendingReject: null });
-      await answer('Likho…');
-      return send(`“${tgEscape(watched.title)}” par kya laga? Apne shabdon mein likho (ye kisi AI ko nahi jaata), ya /skip.`, { reply_markup: { force_reply: true } });
+      await answer('Write your thoughts…');
+      return send(`What did you think of “${tgEscape(watched.title)}”? Write in your own words (this does not go to any AI), or /skip.`, { reply_markup: { force_reply: true } });
     }
     const item = getItem(db, row.content_id);
     if (item.current_version_id !== row.version_id) return answer('A newer version exists — use the latest message.');

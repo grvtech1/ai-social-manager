@@ -23,7 +23,7 @@ const PAGE='<!doctype html><html><head><meta name="csrf-token" content="fixture"
 // reads; window.openEditor(step) runs the real #/editor route render
 const FIXTURE="import {api,state,mount} from '/js/lib.js';import {editorEntryCard,wireEditorEntry} from '/js/views/studio-editor-entry.js';import {render} from '/js/views/editor.js';"
   +"window.editorCalls=0;const f0=window.fetch;window.fetch=(u,...a)=>{if(/\\/editor$/.test(String(u)))window.editorCalls++;return f0(u,...a);};"
-  +"window.card=async(s,fresh=true)=>{const f=await api('GET','/api/fixture');const item={...f.detail.item,state:s};const box=document.getElementById('view');mount(box,editorEntryCard(item));wireEditorEntry(box,item,()=>true,{fresh});};"
+  +"window.card=async(s,fresh=true)=>{const f=await api('GET','/api/fixture');const LOCKED=new Set(['uploading','published']);const extra=LOCKED.has(s)?{}:{urls:{video:'/v.mp4'}};const item={...f.detail.item,...extra,state:s};const box=document.getElementById('view');mount(box,editorEntryCard(item));wireEditorEntry(box,item,()=>true,{fresh});};"
   +"window.openEditor=async(step)=>{const f=await api('GET','/api/fixture');state.settings=f.settings;await render(document.getElementById('view'),[f.detail.item.id],{step});window.editorReady=true;};"
   +"window.fixtureReady=true;";
 
@@ -86,23 +86,23 @@ test('Editor card: step links, draft chip, approved warning, published lock, ?st
   commandEditorDraft(db,item.id,getEditorDraft(db,item.id).rev,{type:'captions.set',style:'kinetic'});
   await evalJs(`window.card('rendered')`);
   await wait(`document.querySelector('[data-ee-draft]')?.classList.contains('pending')`);
-  assert.match(await evalJs(`document.querySelector('[data-ee-draft]').textContent`),/Apply baaki/);
+  assert.match(await evalJs(`document.querySelector('[data-ee-draft]').textContent`),/Apply to render/);
   // polling redraws (every 5 s while a job runs) reuse the last read: the chip stays, no new request
   const calls=await evalJs('window.editorCalls');
   await evalJs(`window.card('rendered',false)`);await evalJs(`window.card('rendered',false)`);
   assert.equal(await evalJs('window.editorCalls'),calls);
-  assert.match(await evalJs(`document.querySelector('[data-ee-draft]').textContent`),/Apply baaki/);
+  assert.match(await evalJs(`document.querySelector('[data-ee-draft]').textContent`),/Apply to render/);
 
   // 3. approved: still editable, with the approval warning
   await evalJs(`window.card('approved')`);
   assert.equal(await evalJs(`document.querySelectorAll('.editor-entry a.ee-step').length`),7);
-  assert.match(await evalJs(`document.querySelector('.ee-guard').textContent`),/approval hat jayega/);
+  assert.match(await evalJs(`document.querySelector('.ee-guard').textContent`),/removes approval/);
 
   // 4. published: the card says why, and nothing links into the editor
   await evalJs(`window.card('published')`);
   assert.equal(await evalJs(`document.querySelectorAll('.editor-entry a').length`),0);
   assert.equal(await evalJs(`document.querySelectorAll('.editor-entry [aria-disabled="true"]').length`),7);
-  assert.match(await evalJs(`document.querySelector('.editor-entry .help').textContent`),/publish ho chuki/);
+  assert.match(await evalJs(`document.querySelector('.editor-entry .help').textContent`),/This video is published/);
 
   // 5. the chip's ?step= opens that step in the real editor route
   await evalJs(`window.openEditor('cover')`);

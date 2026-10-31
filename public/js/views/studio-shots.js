@@ -48,7 +48,7 @@ export async function mountShots(el, detail, refresh, current = () => true) {
     mount(el, html`<div class="stack">
       <div class="card stack">
         <h3>Shots → one video</h3>
-        <p class="small">Pehle actual narration chuno. Har point ko zaroorat ke mutabik shots mein split karo, phir real footage ya Flow clips lagao. Awaaz continuous rahegi.</p>
+        <p class="small">Choose a measured narration. Split each point into shots as needed, then add real footage or Flow clips. Voice stays continuous.</p>
         <p class="small muted">This first assembly uses whole-frame clips. Presenter split layouts stay in AI Edit. A 10-second point can use 6 + 4-second clips; no repeated filler or slowed voice.</p>
         ${stale ? html`<div class="alert warn">The script changed. This saved shot project needs restarting from its current measured narration.</div>` : ''}
         <label class="field"><span>Measured narration</span><select name="narration">

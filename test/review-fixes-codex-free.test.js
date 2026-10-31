@@ -181,12 +181,12 @@ test('LOCAL_ONLY_SETTINGS includes ai.local.baseUrl', () => {
 });
 
 // ── Finding #5 ────────────────────────────────────────────────────────────────
-// The Local AI chooser note must tell the creator plainly (in Hinglish) that
+// The Local AI chooser note must tell the creator plainly that
 // Local AI handles scripts/ideas/research/AI Edit storyboard only.
 // Image posts, AI Edit's own setting and AI muqabla keep their own choice.
 
-test('ai-chooser.js Local AI model box note clarifies its scope in Hinglish', () => {
-  const src = fs.readFileSync(path.join(ROOT, 'public/js/views/ai-chooser.js'), 'utf8');
+test('ai-chooser.js Local AI model box note clarifies its scope', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'public/js/strings.js'), 'utf8');
   // Must mention the covered tasks (scripts, ideas, research, storyboard)
   assert.match(src, /script|idea|research|storyboard/i, 'Local AI note must mention what it covers');
   // Must clarify that image posts and AI muqabla use their own choice

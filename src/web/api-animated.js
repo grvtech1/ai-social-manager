@@ -60,7 +60,7 @@ export function validateAnimatedSettings({ rigDir, rhubarbPath }) {
     if (!path.isAbsolute(rigDir)) {
       throw new AppError(
         'animated_presenter_config',
-        `rigDir must be an absolute path, got: ${path.basename(rigDir)} — data\\local-tools.json mein set karo`,
+        `rigDir must be an absolute path, got: ${path.basename(rigDir)} — set it in data\\local-tools.json`,
         { status: 412 },
       );
     }

@@ -34,7 +34,7 @@ const NOT_TEXT = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F￾￿]|[\uD800-\
 /** The request, checked: line (2–60 characters, "*word*" = accent), badge (≤ 14), prop, looks, frames (1–4). */
 export function coverRequest({ line, badge = '', prop = '', looks = COVER_LOOKS, frames = 3 } = {}) {
   const text = String(line ?? '').replace(/\s+/g, ' ').trim();
-  if (text.replace(/\*/g, '').length < 2 || text.length > 60 || !parseLine(text).length) throw bad('The cover line needs 2–60 characters', 'Mark the word to colour with *stars*, for example: ChatGPT *BHOOL* gaya?');
+  if (text.replace(/\*/g, '').length < 2 || text.length > 60 || !parseLine(text).length) throw bad('The cover line needs 2–60 characters', 'Mark the word to colour with *stars*, for example: ChatGPT *BHOOL* gaya?'); // hinglish-ok: Hinglish cover hook example in error message hint
   const tag = String(badge ?? '').trim();
   if (NOT_TEXT.test(text) || NOT_TEXT.test(tag)) throw bad('The cover line or badge has a character that is not text', 'Type the line again.');
   // "*baar baar*" would print its stars on the cover: the stars go around one word.

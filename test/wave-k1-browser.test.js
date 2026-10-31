@@ -45,7 +45,7 @@ function makeStudioFixture(itemId) {
 }
 
 test(
-  'Wave K-1 Aur dropdown: ≤4 tabs, open/close, overflow tab selection, Aur button reflects active tab',
+  'Wave K-1 More dropdown: ≤4 tabs, open/close, overflow tab selection, More button reflects active tab',
   { skip: !locateBrowser(), timeout: 90_000 },
   async (t) => {
     // ── Seed ──────────────────────────────────────────────────────────────────
@@ -156,11 +156,11 @@ test(
     const bodyHtml = await evalJs(`document.getElementById('detail-body')?.innerHTML?.length ?? 0`);
     assert.ok(bodyHtml > 0, `detail-body should have content after selecting tab "${firstOverflowKey}"`);
 
-    // 5. Switching back to a visible tab: Aur button resets to "Aur ▾".
+    // 5. Switching back to a visible tab: More button resets to "More ▾".
     await evalJs(`document.querySelector('#detail-tabs button[data-tab]').click()`);
     await new Promise((r) => setTimeout(r, 80));
     const aurTextReset = await evalJs(`document.querySelector('[data-aur-btn]').textContent`);
-    assert.ok(aurTextReset.includes('Aur'), `After switching to visible tab, Aur button text should reset; got "${aurTextReset}"`);
+    assert.ok(aurTextReset.includes('More'), `After switching to visible tab, More button text should reset; got "${aurTextReset}"`);
     assert.equal(await evalJs(`document.querySelector('[data-aur-btn]').classList.contains('active')`), false, 'Aur button should not be active after visible tab is selected');
 
     // ── Fix 2: Arrow-key navigation (ARIA menu-button pattern) ────────────────
@@ -219,8 +219,8 @@ test(
     await wait(`document.querySelector('.aur-dropdown').hidden`);
     const aurAfterEnter = await evalJs(`document.querySelector('[data-aur-btn]').textContent`);
     assert.ok(
-      !aurAfterEnter.startsWith('Aur ▼') || enterTargetKey === null,
-      `Enter should activate the focused item and update Aur button; got "${aurAfterEnter}"`,
+      !aurAfterEnter.startsWith('More ▾') || enterTargetKey === null,
+      `Enter should activate the focused item and update More button; got "${aurAfterEnter}"`,
     );
 
     // 13. Tab closes the dropdown without preventing default Tab behaviour.
@@ -229,7 +229,7 @@ test(
     // Tab keydown on a focused item inside the dropdown.
     await key('Tab');
     await wait(`document.querySelector('.aur-dropdown').hidden`);
-    assert.equal(await evalJs(`document.querySelector('.aur-dropdown').hidden`), true, 'Tab should close the Aur dropdown');
+    assert.equal(await evalJs(`document.querySelector('.aur-dropdown').hidden`), true, 'Tab should close the More dropdown');
 
     // ── Fix 3: AbortController spy — re-renders must not pile up listeners ────
     // Spy on AbortController.prototype.abort before triggering re-renders.

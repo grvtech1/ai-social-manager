@@ -7,6 +7,8 @@
 import { api, act, html, raw, mount, badge, ago, state, toast } from '../lib.js';
 import { myVideosSection, wireMyVideos } from './home-my-videos.js';
 import { briefSection } from './home-brief.js';
+import { HOME } from '../strings.js';
+import { describeStatus } from '../status.js';
 
 const STEPS = ['Script', 'Record', 'Edit', 'Review', 'Post'];
 
@@ -15,14 +17,7 @@ function shorten(title, max = 44) {
   return title.length > max ? title.slice(0, max - 1) + '…' : title;
 }
 
-function stateHint(s) {
-  return {
-    idea: 'Idea', researched: 'Research done', scripted: 'Script ready',
-    rendered: 'Edit done', review_required: 'Review karo',
-    approved: 'Post karo', scheduled: 'Scheduled', published: 'Posted',
-    failed: 'Failed', cancelled: 'Cancelled',
-  }[s] ?? String(s).replace(/_/g, ' ');
-}
+const stateHint = HOME.stateHint;
 
 function stateClass(s) {
   if (['review_required', 'rendered'].includes(s)) return 'hot';
@@ -30,7 +25,7 @@ function stateClass(s) {
   return '';
 }
 
-/** The most important next step for the Aaj ka kaam hero. */
+/** The most important next step for the Today's work hero panel. */
 function heroStep(o) {
   const c = o.counts ?? {};
   const q = o.reviewQueue ?? [];
@@ -38,23 +33,57 @@ function heroStep(o) {
 
   if ((c.approved ?? 0) > 0) {
     const it = q.find((x) => x.state === 'approved') ?? ip.find((x) => x.state === 'approved');
-    return { eyebrow: 'Agla kadam', headline: it ? shorten(it.title) + ' post karo.' : 'Ready video post karo.', sub: 'Sab checks pass. Post karna hai bas.', btn: 'Post karo', href: it ? `#/studio/${it.id}` : '#/studio', item: it };
+    return {
+      eyebrow: HOME.nextStepApproved_eyebrow,
+      headline: HOME.nextStepApproved_headline(it ? shorten(it.title) : null),
+      sub: HOME.nextStepApproved_sub,
+      btn: HOME.nextStepApproved_btn,
+      href: it ? `#/studio/${it.id}` : '#/studio',
+      item: it,
+    };
   }
   if ((c.review_required ?? 0) > 0) {
     const it = q[0];
-    return { eyebrow: 'Review zaruri', headline: it ? shorten(it.title) + ' review karo.' : `${c.review_required} video${c.review_required > 1 ? 's' : ''} review karo.`, sub: it?.state_reason ?? 'Check karo, approve karo.', btn: 'Review karo', href: it ? `#/studio/${it.id}` : '#/studio', item: it };
+    return {
+      eyebrow: HOME.nextStepReview_eyebrow,
+      headline: HOME.nextStepReview_headline(it ? shorten(it.title) : null, c.review_required),
+      sub: it?.state_reason ?? HOME.nextStepReview_sub,
+      btn: HOME.nextStepReview_btn,
+      href: it ? `#/studio/${it.id}` : '#/studio',
+      item: it,
+    };
   }
   if ((c.rendered ?? 0) > 0) {
     const it = ip.find((x) => x.state === 'rendered') ?? q.find((x) => x.state === 'rendered');
-    return { eyebrow: 'Render ready', headline: 'Video render ho gaya — dekhlo.', sub: 'QC aur approval karo.', btn: 'Dekho', href: it ? `#/studio/${it.id}` : '#/studio', item: it };
+    return {
+      eyebrow: HOME.nextStepRendered_eyebrow,
+      headline: HOME.nextStepRendered_headline,
+      sub: HOME.nextStepRendered_sub,
+      btn: HOME.nextStepRendered_btn,
+      href: it ? `#/studio/${it.id}` : '#/studio',
+      item: it,
+    };
   }
   const inProd = (c.scripted ?? 0) + (c.researched ?? 0) + (c.idea ?? 0);
   if (inProd > 0 && ip[0]) {
     const it = ip[0];
-    const verbs = { scripted: 'Script ready — record karo ya edit karo.', researched: 'Research done — script likhna hai.', idea: 'Idea hai — research karo.' };
-    return { eyebrow: 'Chal raha hai', headline: shorten(it.title), sub: verbs[it.state] ?? 'Next step pe jao.', btn: 'Kaam karo', href: `#/studio/${it.id}`, item: it };
+    return {
+      eyebrow: HOME.nextStepInProgress_eyebrow,
+      headline: shorten(it.title),
+      sub: HOME.nextStepInProgress_sub(it.state),
+      btn: HOME.nextStepInProgress_btn,
+      href: `#/studio/${it.id}`,
+      item: it,
+    };
   }
-  return { eyebrow: 'Shuru karo', headline: 'Pehla video banao.', sub: 'Research karo, topic chuno, video banao.', btn: 'Ideas dekho', href: '#/research', item: null };
+  return {
+    eyebrow: HOME.nextStepStart_eyebrow,
+    headline: HOME.nextStepStart_headline,
+    sub: HOME.nextStepStart_sub,
+    btn: HOME.nextStepStart_btn,
+    href: HOME.nextStepStart_href,
+    item: null,
+  };
 }
 
 /** Map a state → which track bucket (0-4). */
@@ -109,8 +138,8 @@ function readyToRecordPanel(readyToRecord) {
   const items = (r.items ?? []).slice(0, 5);
   return html`<div class="ready-panel">
     <div class="ready-panel-head">
-      <span class="ready-panel-title">&#127909; Record karna hai</span>
-      <span class="ready-panel-count">${r.count} video${r.count > 1 ? 's' : ''} wait kar rahe hain</span>
+      <span class="ready-panel-title">&#127909; ${HOME.recordPanelTitle}</span>
+      <span class="ready-panel-count">${HOME.recordPanelCount(r.count)}</span>
     </div>
     <ul class="ready-panel-list">${items.map((it) => html`
       <li class="ready-panel-item">
@@ -118,7 +147,7 @@ function readyToRecordPanel(readyToRecord) {
         <span class="ready-panel-item-reason">${it.state_reason}</span>
       </li>`)}
     </ul>
-    ${r.count > 5 ? html`<div class="small muted">…aur ${r.count - 5} (<a href="#/studio">sab dekho</a>)</div>` : ''}
+    ${r.count > 5 ? html`<div class="small muted">…${HOME.recordPanelMore(r.count - 5)} (<a href="#/studio">${HOME.recordPanelSeeAll}</a>)</div>` : ''}
   </div>`;
 }
 
@@ -127,8 +156,8 @@ function backupFailedBanner(lastBackup) {
   if (!lastBackup || lastBackup.ok !== false) return '';
   return html`<div class="backup-failed-banner">
     <div>
-      <strong>Backup fail ho gaya</strong>
-      <p>${lastBackup.problem ?? 'Backup could not complete'} &mdash; <a href="#/operations">Operations</a> mein dekho.</p>
+      <strong>${HOME.backupFailed_heading}</strong>
+      <p>${lastBackup.problem ?? 'Backup could not complete'} &mdash; <a href="#/operations">${HOME.backupFailed_link}</a>.</p>
     </div>
   </div>`;
 }
@@ -210,7 +239,7 @@ export async function render(el) {
             <div class="small muted">${ago(x.updated_at)}</div>
           </div>`)}
         </div>`
-      : html`<div class="empty">Koi video chal nahi raha. <a href="#/studio">Studio</a> mein jaao ya <a href="#/research">Ideas</a> se shuru karo.</div>`;
+      : html`<div class="empty">${raw(HOME.noVideosRunningLinks('#/studio', '#/research'))}</div>`;
 
     mount(el, html`
       <div class="home-wrap">
@@ -248,7 +277,7 @@ export async function render(el) {
           }).join(''))}
         </div>
 
-        <!-- Aaj ka plan: the morning brief (src/planning/brief.js) -->
+        <!-- Today's plan: the morning brief (src/planning/brief.js) -->
         ${briefSection(brief)}
 
         <!-- Meri videos: posted or recorded, from the my-videos folder -->
@@ -256,14 +285,14 @@ export async function render(el) {
 
         <!-- Running videos -->
         <div class="home-vids-header">
-          <h3 class="home-section-title">Chal rahe videos</h3>
-          <a href="#/studio" class="home-see-all">Sab dekho &rarr;</a>
+          <h3 class="home-section-title">${HOME.runningVideosHeading}</h3>
+          <a href="#/studio" class="home-see-all">${HOME.seeAllVideos} &rarr;</a>
         </div>
         ${cardHtml}
 
         ${!running.length ? html`<div class="alert info home-no-videos-alert">
-          <div><strong>Pehla video banane ka time!</strong><p class="muted-p">Research mein jaao, ek topic chuno, phir script banao.</p></div>
-          <a class="btn-cta" href="#/research">Ideas dekho &rarr;</a>
+          <div><strong>${HOME.firstVideoAlert_heading}</strong><p class="muted-p">${HOME.firstVideoAlert_body}</p></div>
+          <a class="btn-cta" href="#/research">${HOME.firstVideoAlert_btn} &rarr;</a>
         </div>` : ''}
 
         <!-- Quick links -->

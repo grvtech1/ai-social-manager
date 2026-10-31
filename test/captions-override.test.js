@@ -643,14 +643,14 @@ test('Gap 1: editedCaptionCues — stale anchor populates provided issues array 
   assert.equal(issues[0].severity, 'warn');
   assert.match(
     `${issues[0].text ?? ''} ${issues[0].reason ?? ''}`,
-    /lagaya nahi|purana|dobara/i,
-    'Hinglish skip message in issue text or reason',
+    /not applied|script or voice|redo/i,
+    'English skip message in issue text or reason',
   );
 });
 
 // ── Gap 2 (RED): caption.override must be refused when no render exists ─────────
 
-test('Gap 2: caption.override command — refused with Hinglish error when no render exists yet', () => {
+test('Gap 2: caption.override command — refused with error when no render exists yet', () => {
   // fixture() has no custom cues and no render → editorCaptions returns source:'not-rendered'
   const { db, item } = fixture();
   const d = getEditorDraft(db, item.id);
@@ -658,8 +658,8 @@ test('Gap 2: caption.override command — refused with Hinglish error when no re
     () => commandEditorDraft(db, item.id, d.rev, {
       type: 'caption.override', cueIndex: 0, startMs: 500, endMs: 2500, text: 'Some caption',
     }),
-    (err) => { assert.match(err.message, /pehle.*render|render.*banao/i); return true; },
-    'rejected with Hinglish error when captionSource is not-rendered',
+    (err) => { assert.match(err.message, /render.*first|render.*caption|caption.*render/i); return true; },
+    'rejected with error when captionSource is not-rendered',
   );
 });
 

@@ -23,14 +23,14 @@ const PICKS = Object.freeze(['A', 'B', 'C', 'none']);
 
 function adapterFor(task) {
   const adapter = ADAPTERS[task];
-  if (!adapter) throw invalid(`AI muqabla sirf ${START_TASKS.join(', ')} ke liye hai`);
+  if (!adapter) throw invalid(`AI compare is only available for ${START_TASKS.join(', ')}`);
   return adapter;
 }
 
 /** What a compare would do (contestants, calls, $0, can it run), from the prompt it would really send. */
 export function comparePlanFor({ db, secrets, settings, task, contentId = null, target = null }) {
   const adapter = adapterFor(task);
-  if (adapter.needsContent && !contentId) throw invalid('Kaunsa video? (contentId)');
+  if (adapter.needsContent && !contentId) throw invalid('Which video? (contentId required)');
   const pre = adapter.plan({ db, settings, contentId, target });
   return {
     ...comparePlan({ settings, secrets, task, privacyClass: pre.privacyClass, extraCalls: pre.extraCalls }),
@@ -44,7 +44,7 @@ export function comparePlanFor({ db, secrets, settings, task, contentId = null, 
  */
 export function startCompare({ db, secrets, settings, task, contentId = null, target = null, instructions = null }) {
   const plan = comparePlanFor({ db, secrets, settings, task, contentId, target });
-  if (!plan.canRun) throw conflict(plan.why, 'Setup → Secrets: Gemini aur OpenRouter dono ki free key chahiye; Setup → AI: Free AI on.');
+  if (!plan.canRun) throw conflict(plan.why, 'Setup → Secrets: add free keys for Gemini and OpenRouter; Setup → AI: turn Free AI on.');
   const adapter = adapterFor(task);
   const context = adapter.context ? adapter.context({ db, contentId: plan.contentId, target, instructions }) : {};
   return db.tx(() => {
@@ -62,7 +62,7 @@ async function checked(adapter, args, entry) {
     return { ...entry, ...(await adapter.candidate({ ...args, data: entry.data, provider: entry.provider, model: entry.model })) };
   } catch (err) {
     // The AI answered, but its answer cannot become a script / idea: a failed result, with why (no AI name in it).
-    return { ...entry, outcome: 'failed', findings: null, factProblems: null, checks: [], output: null, error: `jawab use nahi ho saka: ${String(err.message).slice(0, 160)}` };
+    return { ...entry, outcome: 'failed', findings: null, factProblems: null, checks: [], output: null, error: `response could not be used: ${String(err.message).slice(0, 160)}` };
   }
 }
 
@@ -72,7 +72,7 @@ async function checked(adapter, args, entry) {
  */
 export async function runCompareJob({ db, secrets, settings, runId, log = () => {}, jobId = null, now = Date.now, order, fetcher }) {
   const run = getRun(db, runId);
-  if (!run) throw invalid(`AI muqabla ${runId} not found`);
+  if (!run) throw invalid(`AI compare ${runId} not found`);
   if (run.status !== 'queued') return { runId, skipped: `this compare is already ${run.status}` };
   const adapter = adapterFor(run.task);
   markRunning(db, runId);
@@ -85,7 +85,7 @@ export async function runCompareJob({ db, secrets, settings, runId, log = () => 
     const args = { db, settings, inputs, ...(fetcher ? { fetcher } : {}) };
     const results = await Promise.all(entries.map((e) => checked(adapter, args, e)));
     saveRunResults(db, runId, results, { privacyClass, skipped });
-    log(`AI muqabla taiyaar: ${results.filter((r) => r.outcome === 'ok').length}/${results.length} results (bina naam ke: A/B)`);
+    log(`AI compare done: ${results.filter((r) => r.outcome === 'ok').length}/${results.length} results (blind: A/B)`);
     return { runId, results: results.length };
   } catch (err) {
     failRun(db, runId, err.message);
@@ -98,7 +98,7 @@ export async function runCompareJob({ db, secrets, settings, runId, log = () => 
  * changes). Only the label is read; the view then names each result's AI and model.
  */
 export function pickCompare({ db, settings, runId, label }) {
-  if (typeof label !== 'string' || !PICKS.includes(label)) throw invalid('Chuno: A, B, C ya "none" (koi achha nahi)');
+  if (typeof label !== 'string' || !PICKS.includes(label)) throw invalid('Pick must be A, B, C or "none" (none of these)');
   const pick = label === 'none' ? null : label;
   const run = getRun(db, runId);
   const entry = assertPickable(run, pick);

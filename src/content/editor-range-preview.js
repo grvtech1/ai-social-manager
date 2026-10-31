@@ -34,8 +34,8 @@ export function assertNarrationReusable(db, contentId, settings, pkg) {
   );
   if (!asset) {
     throw conflict(
-      'Pehle ek baar poora render banao, phir hissa preview hoga',
-      'Studio mein poori AI video ya poora render chalao taki narration asset ban sake.',
+      'Run a full render first, then preview a scene range',
+      'Run a full AI video or full render in Studio to create the narration asset.',
     );
   }
 }
@@ -63,7 +63,7 @@ export function assertNarrationTextUnchanged(versionPkg, draftPkg, settings, pkg
   // Refuse early with the same "run a full render first" message. // [slice1-range]
   if (provider === 'indicf5') {
     throw conflict(
-      'Pehle ek baar poora render banao, phir hissa preview hoga',
+      'Run a full render first, then preview a scene range',
       'IndicF5 voice fingerprint covers the whole video; a scene-range subset cannot match.',
     ); // [slice1-range]
   }
@@ -78,7 +78,7 @@ export function assertNarrationTextUnchanged(versionPkg, draftPkg, settings, pkg
     const dText = (dScenes[i]?.narration ?? '').trim();
     if (vText !== dText) {
       throw conflict(
-        'Awaaz ka text badla hai — naya voice banane ke liye poora render chahiye (paid/Kaggle). Preview purani awaaz par nahi ban sakta.',
+        'Script changed after voice was recorded — a full render is needed to regenerate (paid/Kaggle). Cannot preview against old voice.',
         'Apply the draft first and run a full render to regenerate the narration, then use range preview.',
       );
     }
@@ -95,7 +95,7 @@ export function computeCaptionTimingNote(settings, narrationAsset) {
   let meta = null;
   try { meta = narrationAsset?.meta_json ? JSON.parse(narrationAsset.meta_json) : null; } catch {}
   if (meta?.transcript) return null;
-  return 'Captions ka time andaaza hai — final render mein exact hoga';
+  return 'Caption timing is approximate — the full render will have exact timing';
 }
 
 /** Return the render's own folder path when it is ours, else null (guards against crafted DB rows). */

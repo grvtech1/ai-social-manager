@@ -193,10 +193,10 @@ test('why a pick: a live trend first, then sites, audience, how useful and how f
     evidence: [{ publisher: 'Mint', published_at: '2026-10-19T12:00:00Z' }, { publisher: 'The Indian Express', published_at: '2026-10-19T10:00:00Z' }],
     breakdown: { audienceRelevance: { value: 0.9, reason: 'mentions tools learners use; India-relevant topic (+)' }, practicalUsefulness: { value: 1 } },
   };
-  assert.deepEqual(whyChips(t, now).map((c) => c.text), ['🔥 Google India: 20K+ searches', '2 sites ne likha', 'India se juda', 'How-to']);
+  assert.deepEqual(whyChips(t, now).map((c) => c.text), ['🔥 Google India: 20K+ searches', 'Covered by 2 sources', 'India-relevant', 'How-to']);
   assert.equal(whyChips(t, now)[0].hot, true);
   const stale = { ...t, demand: { trend: { ...t.demand.trend, seenAt: '2026-10-17T10:00:00Z' } }, label: 'editorial_recommendation', breakdown: { audienceRelevance: { value: 0.75, reason: '' }, practicalUsefulness: { value: 0.75 } } };
-  assert.deepEqual(whyChips(stale, now).map((c) => c.text), ['2 sites ne likha', 'Aapke viewers ke kaam ka', 'Kaam ki cheez', '6 ghante purana']);
+  assert.deepEqual(whyChips(stale, now).map((c) => c.text), ['Covered by 2 sources', 'Relevant to your viewers', 'Useful', '6 hours old']);
   assert.deepEqual(whyChips({}, now), [], 'nothing known: no chips (the card says its takeaway instead)');
   const gnews = { demand: { trend: { source: 'gnews', rank: 3, sites: 2, seenAt: '2026-10-19T16:00:00Z' } } };
   assert.deepEqual(whyChips(gnews, now).map((c) => c.text), ['🔥 Google News India: top story #3']);

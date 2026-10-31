@@ -78,8 +78,8 @@ test('renderMoveOverlays: soft-fails with Hinglish warning when word-anchored mo
     assert.deepEqual(result.overlays, [], 'no overlays when spoken is null');
     assert.match(
       result.moveQcWarning ?? '',
-      /Effects lagaye nahi/,
-      'moveQcWarning must contain Hinglish "Effects lagaye nahi"',
+      /Effects not applied/,
+      'moveQcWarning must contain "Effects not applied"',
     );
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

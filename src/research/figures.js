@@ -15,7 +15,7 @@ const NUMBER = /(?:([₹$€£])\s?)?(?<![\w.])(\d[\d,]*(?:\.\d+)?)(?!\d)(?:\s?(
 const SIZE = { crore: 1e7, lakh: 1e5, million: 1e6, mn: 1e6, m: 1e6, billion: 1e9, bn: 1e9, b: 1e9, k: 1e3 };
 // The word after a figure that says what it counts, in English or Hinglish ("34 hours", "34 ghante", "48MP").
 const UNIT_WORDS = {
-  h: ['h', 'hr', 'hrs', 'hour', 'hours', 'ghanta', 'ghante', 'ghanton'],
+  h: ['h', 'hr', 'hrs', 'hour', 'hours', 'ghanta', 'ghante', 'ghanton'], // hinglish-ok: unit-word list for parsing Hinglish figure text in scripts/sources (not UI)
   min: ['min', 'mins', 'minute', 'minutes', 'minat'],
   s: ['sec', 'secs', 'second', 'seconds'],
   day: ['day', 'days', 'din'],

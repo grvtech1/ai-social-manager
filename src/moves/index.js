@@ -128,7 +128,7 @@ export function nonFaceMoveWarning(db, versionId) {
       "SELECT id FROM move_timelines WHERE version_id = ? AND status = 'approved' LIMIT 1",
       versionId,
     );
-    if (row) return 'Effects sirf face layout mein lagte hain — layout badla hai';
+    if (row) return 'Effects are only placed for face layout — the layout changed';
   } catch {
     // table not yet created — no warning
   }
@@ -207,7 +207,7 @@ export async function renderMoveOverlays(db, versionId, dir, shape, spoken, styl
   if (needsSpoken && !spoken?.words?.length) {
     return {
       overlays: [],
-      moveQcWarning: 'Effects lagaye nahi — words ka timeline nahi mila (render ke baad dubara try karo)',
+      moveQcWarning: 'Effects not applied — word timeline not found (re-render or fix anchors)',
     };
   }
 
@@ -254,10 +254,9 @@ export async function renderMoveOverlays(db, versionId, dir, shape, spoken, styl
     }
   }
   // M5: include every dropped reason in moveQcWarning so the QC layer (checks.js) surfaces it.
-  // Format: "Effect #N lagaya nahi — <reason>" (Hinglish, one per line in the warning string).
   const dropWarnings = dropped.map((reason, idx) => {
     const num = idx + 1;
-    return `Effect #${num} lagaya nahi — ${reason}`;
+    return `Effect #${num} not placed — ${reason}`;
   });
 
   // Render frames (or use cache) and build overlay list
@@ -360,7 +359,7 @@ function resolveWordAnchors(moves, spoken, warnings = []) {
         } else {
           // Phrase not found anywhere nearby — skip move with a Hinglish warning
           warnings.push(
-            `"${anchor.phrase}" nahi mila — effect skip kiya (purana wordIdx ${anchor.wordIdx}, transcript mein "${expectedFirstWord}" nahi mila)`,
+            `"${anchor.phrase}" not found — effect skipped (old wordIdx ${anchor.wordIdx}, "${expectedFirstWord}" not in transcript)`,
           );
           return null; // dropped from resolved list
         }

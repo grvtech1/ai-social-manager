@@ -16,20 +16,20 @@ import { anyConfirmed, suggestFromExperiment } from './rules.js';
 
 export const LIVE = Object.freeze({
   presenter: {
-    name: 'Chehra vs AI awaaz', source: 'detected', variants: ['chehra', 'ai_awaaz'], metric: 'skip_rate', atHours: 24, minPerArm: 3,
-    hypothesis: 'Aapka chehra pehle 3 second mein AI awaaz se zyada logon ko rokta hai (kam swipe).',
+    name: 'Chehra vs AI awaaz', source: 'detected', variants: ['chehra', 'ai_awaaz'], metric: 'skip_rate', atHours: 24, minPerArm: 3, // hinglish-ok: DB identifier key — changing orphans existing experiment rows
+    hypothesis: 'Your face holds more people in the first 3 s than AI voice alone (lower swipe rate).',
     detect: (p) => ({ face: 'chehra', ai: 'ai_awaaz' })[speakerOf({ presenter: { mode: p.presenterMode } }, { tts_provider: p.ttsProvider })] ?? null,
     rules: { chehra: 'presenter.face_more', ai_awaaz: 'presenter.ai_more' },
   },
   topic_type: {
     name: 'Problem → fix vs news', source: 'detected', variants: ['problem_fix', 'news'], metric: 'views', atHours: 72, minPerArm: 3,
-    hypothesis: '"Problem → fix" videos (jo log search karte hain) news se zyada views laate hain.',
+    hypothesis: '"Problem → fix" videos (what people search for) outperform news on views.',
     detect: (p) => ({ tutorial: 'problem_fix', news: 'news' })[p.pillar] ?? null,
     rules: { problem_fix: 'topic.problem_fix', news: 'topic.news' },
   },
   hook_style: {
-    name: 'Hook: aapka fayda vs hairani', source: 'assigned', variants: ['fayda', 'hairani'], metric: 'skip_rate', atHours: 24, minPerArm: 3,
-    hypothesis: 'Pehli line mein "aapko kya milega" ek hairani wale sach se kam swipe laata hai.',
+    name: 'Hook: aapka fayda vs hairani', source: 'assigned', variants: ['fayda', 'hairani'], metric: 'skip_rate', atHours: 24, minPerArm: 3, // hinglish-ok: DB identifier key — changing orphans existing experiment rows
+    hypothesis: 'Opening with what the viewer gains keeps more people than opening with a surprising fact.',
     instruction: {
       fayda: 'The first line says what the viewer gains or saves, in 8 words or fewer; names of companies or models come only after it.',
       hairani: 'The first line is the most surprising true fact of the story, in 8 words or fewer; names of companies or models come only after it.',
@@ -38,8 +38,8 @@ export const LIVE = Object.freeze({
   },
 });
 
-export const VARIANT_LABELS = Object.freeze({ chehra: 'Aapka chehra', ai_awaaz: 'AI awaaz', problem_fix: 'Problem → fix', news: 'News', fayda: 'Hook: aapka fayda', hairani: 'Hook: hairani' });
-const METRIC_LABELS = { skip_rate: '3 second mein swipe', views: 'views' };
+export const VARIANT_LABELS = Object.freeze({ chehra: 'Your face', ai_awaaz: 'AI voice', problem_fix: 'Problem → fix', news: 'News', fayda: 'Hook: your gain', hairani: 'Hook: surprise' });
+const METRIC_LABELS = { skip_rate: 'swipe in the first 3 s', views: 'views' };
 
 /** The live spec an experiment row runs on, or null (a calendar or hand-made experiment). */
 export const liveSpec = (exp) => (LIVE[exp?.variable]?.name === exp?.name ? LIVE[exp.variable] : null);
@@ -128,10 +128,10 @@ export function liveSummary(db, exp, result) {
   const best = Object.values(result?.platforms ?? {}).find((p) => leaderOf(p));
   const verdict = leaders.length === 1
     // Never "100%": a few videos are never certain.
-    ? `"${VARIANT_LABELS[leaders[0]] ?? leaders[0]}" behtar lag raha hai (${Math.min(99, Math.round(Math.max(best.pBetter, 1 - best.pBetter) * 100))}% bharosa). Ek ishaara hai: rule banane ke baad bhi aage dekhte rahenge.`
+    ? `"${VARIANT_LABELS[leaders[0]] ?? leaders[0]}" looks better (${Math.min(99, Math.round(Math.max(best.pBetter, 1 - best.pBetter) * 100))}% confidence). An early signal: we keep watching even after a rule is set.`
     : Object.values(result?.platforms ?? {}).some((p) => p.verdict?.label === 'no_clear_difference')
-      ? 'Abhi koi saaf farak nahi: aur videos ke baad dobara dekhenge.'
-      : `Abhi kam data: har taraf kam se kam ${exp.min_posts_per_arm} videos chahiye, ~${exp.compare_at_hours} ghante ke numbers ke saath.`;
+      ? 'No clear difference yet: check again after more videos.'
+      : `Not enough data yet: at least ${exp.min_posts_per_arm} videos per side needed, with ~${exp.compare_at_hours} h of numbers.`;
   const next = spec?.source === 'assigned' && ['planned', 'running'].includes(exp.status) && !anyConfirmed(db, Object.values(spec.rules))
     ? VARIANT_LABELS[fewest(spec.variants, assignedRows(db, exp.id))] ?? null
     : null;

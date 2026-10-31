@@ -36,10 +36,10 @@ test('the task choices are the real AIs by name (no "auto"): Gemini first, then 
   }
 });
 
-test('beside each task, one Hinglish line says where in the app it shows up', () => {
+test('beside each task, one English line says where in the app it shows up', () => {
   const where = { ideas: /Ideas → Idea inbox/, extract: /Ideas → Evidence/, script: /Studio/, imagepost: /Posts/, scene: /Rewrite with AI/, comments: /Community/ };
   for (const [task, re] of Object.entries(where)) {
-    assert.match(TASK_WHERE[task], /^Kahan: /, task);
+    assert.match(TASK_WHERE[task], /^Where: /, task);
     assert.match(TASK_WHERE[task], re, task);
     assert.ok(byPath[`ai.taskProviders.${task}`][3].startsWith(TASK_WHERE[task]), `${task}: the line is the field's first help line`);
   }
@@ -48,11 +48,11 @@ test('beside each task, one Hinglish line says where in the app it shows up', ()
 
 test('the help says a busy pick falls back and the job says who wrote it', () => {
   assert.match(byPath['ai.taskProviders.script'][3], /busy/);
-  assert.match(byPath['ai.taskProviders.script'][3], /kisne banaya/);
+  assert.match(byPath['ai.taskProviders.script'][3], /who produced it/);
 });
 
-test('AgentRouter is shown only as a muted "band" line, in his words', () => {
-  assert.equal(AGENTROUTER_OFF, 'AgentRouter: sirf coding tools (Claude Code/Codex) ke liye — unki terms content banane ke liye mana karti hain, isliye app mein band');
+test('AgentRouter is shown only as a muted "band" line, in English', () => {
+  assert.equal(AGENTROUTER_OFF, 'AgentRouter: for coding tools only (Claude Code / Codex) — their Terms of Use forbid content work, so it is disabled in this app');
   assert.equal(providerById('agentrouter').offReason, AGENTROUTER_OFF);
   assert.match(byPath['ai.fallbackModels.openrouter'][1], /:free/);
 });

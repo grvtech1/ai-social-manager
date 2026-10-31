@@ -215,7 +215,7 @@ test('voice audition panel: pick fires draft command, undo restores no-pick stat
     assert.equal(picksAfterUndo2.length, 0, 'second undo: all explicit picks cleared');
   });
 
-// Issue 3 (LOW): Sounds step shows the Hinglish stale-picks warning when the server returns
+// Issue 3 (LOW): Sounds step shows the stale-picks warning when the server returns
 // stalePicks:true (script was edited after voice picks were made).
 test('voice audition panel: stale warning shown when script changed after voice picks',
   { skip: !locateBrowser(), timeout: 120_000 },
@@ -303,7 +303,7 @@ test('voice audition panel: stale warning shown when script changed after voice 
     // The stale warning element must be visible; the pick panel must NOT appear
     await wait(`document.querySelector('[data-va-stale]') !== null`);
     const warningText = await evalJs(`document.querySelector('[data-va-stale]').textContent`);
-    assert.ok(/purane ho gaye/i.test(warningText), 'Hinglish stale warning visible in Sounds step');
+    assert.ok(/outdated/i.test(warningText), 'Stale warning visible in Sounds step');
     const pickBtns = await evalJs(`document.querySelectorAll('[data-va-pick]').length`);
     assert.equal(pickBtns, 0, 'no pick buttons when stale (would be for the wrong script)');
   });

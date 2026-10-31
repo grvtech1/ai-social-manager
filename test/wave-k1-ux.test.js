@@ -134,10 +134,10 @@ test('C7: first 4 tabs are aiedit, shots, qc, script (phone-visible set)', () =>
 
 // ── C8 Button grouping in Aur options ────────────────────────────────────────
 
-test('C8: studio.js Aur options section has "Video banao" group label', () => {
+test('C8: studio.js Aur options section has "Make video" group label (productionSectionLabel)', () => {
   assert.ok(
-    studioSrc.includes('Video banao'),
-    'studio.js Aur options missing "Video banao" group label',
+    studioSrc.includes('productionSectionLabel'),
+    'studio.js Aur options missing productionSectionLabel ("Make video") group label',
   );
 });
 
@@ -164,12 +164,13 @@ test('C8: setup.js has "Aur options" not "More tools"', () => {
   assert.ok(setupSrc.includes('Aur options'), 'setup.js missing "Aur options"');
 });
 
-// ── C9 Badge: approved → Post karo ────────────────────────────────────────────
+// ── C9 Badge: approved → Ready to post ────────────────────────────────────────
 
-test('C9: lib.js STATE_LABEL approved is "Post karo"', () => {
+test('C9: strings.js STATE_LABEL approved is "Ready to post"', () => {
+  const stringsSrc = fs.readFileSync(path.join(root, 'public/js/strings.js'), 'utf8');
   assert.ok(
-    /approved\s*:\s*'Post karo'/.test(libSrc),
-    'lib.js STATE_LABEL[approved] should be "Post karo"',
+    /approved\s*:\s*'Ready to post'/.test(stringsSrc),
+    'STATE_LABEL.approved should be "Ready to post"',
   );
   assert.ok(
     !/approved\s*:\s*'Approved'/.test(libSrc),
@@ -211,10 +212,10 @@ test('C10: index.html More menu no longer has a "learning" entry', () => {
 
 // ── C12 Community + DM link ────────────────────────────────────────────────────
 
-test('C12: studio.js DM setup tab has a Hinglish "Sab rules dekho" link to Community', () => {
+test('C12: studio.js DM setup tab has an English "See all rules →" link to Community (dmRulesLink)', () => {
   assert.ok(
-    studioSrc.includes('Sab rules dekho'),
-    'studio.js DM setup tab missing Hinglish link "Sab rules dekho"',
+    studioSrc.includes('dmRulesLink'),
+    'studio.js DM setup tab missing dmRulesLink ("See all rules →")',
   );
 });
 
@@ -285,15 +286,16 @@ test('FU1: show() adds active class to Aur button when overflow tab selected', (
 
 // ── Fix 1: FILTERS label for 'approved' must match the badge ─────────────────
 
-test('Fix1: FILTERS["approved"] label is "Post karo" (matches STATE_LABEL badge)', () => {
+test('Fix1: FILTERS["approved"] label is "Ready to post" (matches STATE_LABEL badge)', () => {
+  const stringsSrc = fs.readFileSync(path.join(root, 'public/js/strings.js'), 'utf8');
   // The dropdown option for filtering by approved must match what the badge shows.
   assert.ok(
-    studioSrc.includes("'approved', 'Post karo'"),
-    'FILTERS should have [\'approved\', \'Post karo\'] to match the STATE_LABEL badge',
+    stringsSrc.includes("'approved', 'Ready to post'"),
+    'STUDIO_FILTERS should have [\'approved\', \'Ready to post\'] to match the STATE_LABEL badge',
   );
   assert.ok(
-    !studioSrc.includes("'approved', 'Approved'"),
-    'FILTERS still has [\'approved\', \'Approved\'] — must change to "Post karo"',
+    !stringsSrc.includes("'approved', 'Post karo'"),
+    'STUDIO_FILTERS still has [\'approved\', \'Post karo\'] — must change to "Ready to post"',
   );
 });
 

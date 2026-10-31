@@ -4,6 +4,7 @@
 // (Checks, Script, Sources, Platforms, History, DM setup) stay on the video page. Only Apply queues a render.
 import { api, html, mount, raw, esc, toast, badge, edgeFade, keepTabInView } from '../lib.js';
 import { STEPS, mountStep } from './editor-workspace-step.js';
+import { canPreviewPart } from '../can-do.js';
 
 // ── Range preview helpers (F4: moved from studio-editor modal to the workspace) ──────────────
 
@@ -25,21 +26,21 @@ function pollRangeJob(box, jobId) {
     try {
       const j = await api('GET', `/api/jobs/${jobId}`).catch(() => null);
       if (cancelled) return;
-      if (!j) { rangeStatus(box, 'Preview tayaar hai — page reload karo.'); return; }
+      if (!j) { rangeStatus(box, 'Preview ready — reload the page.'); return; }
       if (j.status === 'succeeded' && j.result?.url) {
         const result = box.querySelector('[data-range-result]');
         if (result) mount(result, html`<video controls playsinline preload="metadata" src="${j.result.url}" class="range-preview-video" aria-label="Range preview (draft scenes)"></video>`);
-        rangeStatus(box, `Hissa tayaar: scenes ${(j.result.sceneFrom ?? 0) + 1}–${(j.result.sceneTo ?? 0) + 1} ✓`);
+        rangeStatus(box, `Section ready: scenes ${(j.result.sceneFrom ?? 0) + 1}–${(j.result.sceneTo ?? 0) + 1} ✓`);
         box.querySelector('[data-range-go]')?.removeAttribute('disabled');
         // terminal state — no further setTimeout
       } else if (['failed', 'cancelled'].includes(j.status)) {
-        rangeStatus(box, `Range preview fail hua: ${j.error ?? 'kuch problem aayi'}`, true);
+        rangeStatus(box, `Range preview failed: ${j.error ?? 'something went wrong'}`, true);
         box.querySelector('[data-range-go]')?.removeAttribute('disabled');
         // terminal state — no further setTimeout
       } else {
         timerId = setTimeout(attempt, 2000);
       }
-    } catch { if (!cancelled) rangeStatus(box, 'Preview status nahi mila — page reload karo.'); }
+    } catch { if (!cancelled) rangeStatus(box, 'Preview status not received — reload the page.'); }
   };
   timerId = setTimeout(attempt, 2000);
   return cancel;
@@ -54,19 +55,33 @@ function wireRangePreview(box, { id, versionId }) {
   const cancelAll = () => { activePollCancel?.(); activePollCancel = null; };
   const btn = box.querySelector('[data-range-go]');
   if (!btn) return cancelAll;
+  const renderBtn = box.querySelector('[data-range-render]');
+  if (renderBtn) {
+    renderBtn.addEventListener('click', async () => {
+      renderBtn.disabled = true;
+      try {
+        await api('POST', `/api/content/${encodeURIComponent(id)}/regenerate`, { stage: 'render' });
+        toast('Render started. Come back when it finishes.');
+      } catch (err) {
+        toast(`Render failed: ${err.message}`, 'bad');
+        renderBtn.disabled = false;
+      }
+    });
+  }
   btn.addEventListener('click', async () => {
+    if (btn.getAttribute('aria-disabled') === 'true') return;
     cancelAll(); // cancel any previous poll if user clicks the button again
     const from = Number(box.querySelector('[data-range-from]').value);
     const to = Number(box.querySelector('[data-range-to]').value);
-    if (to < from) { rangeStatus(box, '"Tak" scene "Se" se pehle nahi ho sakta', true); return; }
+    if (to < from) { rangeStatus(box, '"To" scene cannot come before "From"', true); return; }
     btn.disabled = true;
-    rangeStatus(box, 'Queue ho raha hai…');
+    rangeStatus(box, 'Queuing…');
     try {
       const r = await api('POST', `/api/content/${encodeURIComponent(id)}/editor/range-draft`, { versionId, sceneFrom: from, sceneTo: to });
-      rangeStatus(box, 'Render chal raha hai…');
+      rangeStatus(box, 'Render running…');
       if (r.job?.id) activePollCancel = pollRangeJob(box, r.job.id);
     } catch (err) {
-      rangeStatus(box, `Fail hua: ${err.message}${err.hint ? ` — ${err.hint}` : ''}`, true);
+      rangeStatus(box, `Failed: ${err.message}${err.hint ? ` — ${err.hint}` : ''}`, true);
       btn.disabled = false;
     }
   });
@@ -77,7 +92,7 @@ const activeStep = new Map();          // contentId → last step, so coming bac
 // Applying a draft makes a new version, which revokes an approval and cancels a schedule: ask twice there.
 const GUARDED = new Set(['approved', 'scheduled']);
 // The server refuses to apply over these (edit-drafts.js assertEditableState): the editor opens to look, not to apply.
-const LOCKED = { published: 'publish ho chuki hai', uploading: 'abhi upload ho rahi hai', cancelled: 'cancel ho chuki hai' };
+const LOCKED = { published: 'published', uploading: 'uploading', cancelled: 'cancelled' };
 const endpoint = (id, action = '') => `/api/content/${encodeURIComponent(id)}/editor${action ? `/${action}` : ''}`;
 
 export async function render(el, [id], params = {}) {
@@ -116,12 +131,12 @@ export async function mountWorkspace(el, { id, load }) {
         <span class="ew-draft small" aria-live="polite"></span>
         <button class="btn primary" type="button" data-ew-apply disabled>Apply draft</button>
       </header>
-      ${GUARDED.has(item.state) ? html`<div class="alert warn ew-guard" role="note"><span><strong>Ye video ${item.state === 'scheduled' ? 'scheduled' : 'approved'} hai.</strong> Badlaav draft mein save honge. Apply karne se naya version banega aur approval${item.state === 'scheduled' ? ' aur schedule' : ''} hat jayega.</span></div>` : ''}
-      ${LOCKED[item.state] ? html`<div class="alert info ew-guard" role="note"><span><strong>Ye video ${LOCKED[item.state]}.</strong> Isliye yahan sirf dekh sakte ho: apply nahi hoga aur live post nahi badlegi. Badlaav chahiye to nayi editable video banao.</span></div>` : ''}
+      ${GUARDED.has(item.state) ? html`<div class="alert warn ew-guard" role="note"><span><strong>This video is ${item.state === 'scheduled' ? 'scheduled' : 'approved'}.</strong> Changes save to the draft. Applying creates a new version and removes approval${item.state === 'scheduled' ? ' and schedule' : ''}.</span></div>` : ''}
+      ${LOCKED[item.state] ? html`<div class="alert info ew-guard" role="note"><span><strong>This video is ${LOCKED[item.state]}.</strong> View only: apply will not run and the live post will not change. To make changes, create a new editable video.</span></div>` : ''}
       <div class="alert info ew-guard" role="note" data-ew-recovery hidden>
-        <span>Pichhla adhoora edit mila — wahin se shuru karo?</span>
-        <button class="btn sm" type="button" data-ew-recovery-keep>Haan, jaari rakho</button>
-        <button class="btn sm" type="button" data-ew-recovery-discard>Purana hatao</button>
+        <span>Incomplete edit found — continue from there?</span>
+        <button class="btn sm" type="button" data-ew-recovery-keep>Yes, keep going</button>
+        <button class="btn sm" type="button" data-ew-recovery-discard>Discard old version</button>
       </div>
       <div class="ew-body">
         <nav class="ew-steps" role="tablist" aria-label="Editor steps" aria-orientation="vertical">
@@ -154,7 +169,7 @@ export async function mountWorkspace(el, { id, load }) {
       const btn = e.currentTarget;
       if (btn.dataset.confirm !== '1') {
         btn.dataset.confirm = '1';
-        btn.textContent = 'Pakka? Sab badlaav mit jayenge';
+        btn.textContent = 'Are you sure? All changes will be lost';
         btn.classList.add('danger');
         return;
       }
@@ -163,14 +178,14 @@ export async function mountWorkspace(el, { id, load }) {
       try {
         const draft = await api('GET', endpoint(id));
         await api('POST', endpoint(id, 'reset'), { rev: draft.rev });
-        toast('Draft reset ho gaya — ab base version se shuru karo.');
+        toast('Draft reset — starting from the base version.');
         el.querySelector('[data-ew-recovery]')?.setAttribute('hidden', '');
         draftState = null;
         await refresh();
       } catch (err) {
-        toast(`Reset nahi hua: ${err.message}`, 'bad');
+        toast(`Reset failed: ${err.message}`, 'bad');
         btn.disabled = false;
-        btn.textContent = 'Purana hatao';
+        btn.textContent = 'Discard old version';
         btn.classList.remove('danger');
       }
     });
@@ -197,19 +212,24 @@ export async function mountWorkspace(el, { id, load }) {
     const toOpts = raw(scenes.map((s, i) => `<option value="${i}"${i === scenes.length - 1 ? ' selected' : ''}>${esc(`Scene ${i + 1} · ${s.role ?? s.id}`)}</option>`).join(''));
     mount(box, html`
       ${urls?.video
-        ? html`<div class="phone"><video controls playsinline preload="metadata" src="${urls.video}" ${urls.cover ? raw(`poster="${esc(urls.cover)}"`) : ''}></video></div><p class="help">Last applied version. Draft apply karne ke baad changes dikhenге.</p>`
-        : html`<div class="empty">Abhi koi video nahi. Draft apply karo (ya video page pe render karo) — phir yahan dikhegi.</div>`}
-      ${scenes.length >= 1 ? html`
+        ? html`<div class="phone"><video controls playsinline preload="metadata" src="${urls.video}" ${urls.cover ? raw(`poster="${esc(urls.cover)}"`) : ''}></video></div><p class="help">Last applied version. Changes appear after applying the draft.</p>`
+        : html`<div class="empty">No video yet. Apply a draft (or render from the video page) — it will appear here.</div>`}
+      ${scenes.length >= 1 ? (() => {
+        const pg = canPreviewPart({ urls });
+        return html`
         <div class="ew-range">
-          <p class="small muted">Hissa preview karo (apply se pehle dekho)</p>
+          <p class="small muted">Preview a section (before applying)</p>
           <div class="ew-range-row">
-            <label class="field small"><span>Se</span><select data-range-from>${fromOpts}</select></label>
-            <label class="field small"><span>Tak</span><select data-range-to>${toOpts}</select></label>
+            <label class="field small"><span>From</span><select data-range-from>${fromOpts}</select></label>
+            <label class="field small"><span>To</span><select data-range-to>${toOpts}</select></label>
           </div>
-          <button class="btn small" type="button" data-range-go>Ye hissa preview karo</button>
+          ${pg.ok
+            ? html`<button class="btn small" type="button" data-range-go>Preview this section</button>`
+            : html`<span class="can-do-wrap"><button class="btn small" type="button" data-range-go aria-disabled="true">Preview this section</button><span class="can-do-reason" role="note">${pg.reason}</span><button class="btn sm" type="button" data-range-render>Render</button></span>`}
           <span class="ew-range-status small" data-range-status aria-live="polite"></span>
           <div data-range-result></div>
-        </div>` : ''}
+        </div>`;
+      })() : ''}
     `);
     cancelRangePoll?.(); // cancel any active poll before wiring the new preview pane
     cancelRangePoll = wireRangePreview(box, { id, versionId: version?.id });
@@ -226,7 +246,7 @@ export async function mountWorkspace(el, { id, load }) {
       b.tabIndex = on ? 0 : -1;
     });
     el.querySelector('.ew-panel').setAttribute('aria-labelledby', `ew-tab-${s.key}`);
-    el.querySelector('.ew-count').textContent = `Step ${i + 1} of ${STEPS.length} · ${s.label}`;
+    el.querySelector('.ew-count').textContent = `Step ${i + 1} of ${STEPS.length} · ${s.label} — ${s.hint}`;
     const prev = el.querySelector('[data-ew-prev]');
     const next = el.querySelector('[data-ew-next]');
     prev.hidden = i === 0;
@@ -244,9 +264,9 @@ export async function mountWorkspace(el, { id, load }) {
     const locked = Boolean(LOCKED[data.d.item.state]);
     // stale: the applied version changed under this draft; the server refuses it until the draft is reset (Cut step)
     const [text, tone] = !draftState || locked ? ['', '']
-      : draftState.stale ? ['Draft purana hai: Cut mein reset karo', 'warn']
-        : draftState.dirty ? ['Badlaav save hain: Apply baaki', 'pending']
-          : ['✓ Sab apply ho chuka', 'done'];
+      : draftState.stale ? ['Draft is stale: reset in Cut', 'warn']
+        : draftState.dirty ? ['Changes saved — Apply pending', 'pending']
+          : ['✓ Applied', 'done'];
     chip.textContent = text;
     chip.dataset.tone = tone;
     applyBtn.disabled = locked || !draftState?.dirty || Boolean(draftState?.stale);

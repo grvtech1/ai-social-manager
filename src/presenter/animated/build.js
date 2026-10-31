@@ -42,7 +42,7 @@ const SHAPE_INDEX = { X: 0, A: 1, B: 2, C: 3, D: 4, E: 5, F: 6, G: 7, H: 8 };
 // ---------------------------------------------------------------------------
 
 function assertRigConfig({ rigDir, gsapPath }) {
-  const PATH_HINT = 'data\\local-tools.json mein set karo';
+  const PATH_HINT = 'set in data\\local-tools.json';
   if (!rigDir) throw new AppError('animated_presenter_config', 'Animated presenter rig directory is not configured. Set presenter.animated.rigDir.', { status: 412 });
   if (isUncPath(rigDir)) throw new AppError('animated_presenter_config', 'Rig directory must not be a UNC path.', { status: 412 });
   if (!fs.existsSync(rigDir)) throw new AppError('animated_presenter_config', `Rig directory not found: ${path.basename(rigDir)} — ${PATH_HINT}`, { status: 412 });

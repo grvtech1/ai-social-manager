@@ -104,7 +104,7 @@ export function registerStoryboard(router, ctx) {
 
       // Phone: save the approval but do not dispatch AI clips — Kaggle GPU is laptop-only.
       if (req.viaPhone) {
-        return ok(res, { ...result, message: 'Storyboard approve ho gaya. Laptop par "Shuru karo" dabao.' });
+        return ok(res, { ...result, message: 'Storyboard approved. Click "Start" on desktop.' });
       }
 
       if (result.already) {

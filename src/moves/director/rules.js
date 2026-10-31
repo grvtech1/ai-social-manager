@@ -21,7 +21,7 @@ import { normaliseWord as sharedNormalise } from '../normalise.js';
 
 // ── Hinglish ordinals → step number ───────────────────────────────────────────
 const ORDINAL_WORD = {
-  pehla: 1, pehle: 1, pehli: 1, first: 1,
+  pehla: 1, pehle: 1, pehli: 1, first: 1, // hinglish-ok: Hinglish ordinal words for transcript step detection
   doosra: 2, doosri: 2, dusra: 2, dusri: 2, second: 2,
   teesra: 3, teesri: 3, third: 3,
   chautha: 4, chauthaa: 4, fourth: 4,
@@ -43,7 +43,7 @@ const ORDINAL_WORD = {
 };
 
 // ── chain connectors ───────────────────────────────────────────────────────────
-const CHAIN_WORDS = new Set(['phir', 'then', 'baad', 'and']);
+const CHAIN_WORDS = new Set(['phir', 'then', 'baad', 'and']); // hinglish-ok: chain-connector detection tokens for transcript analysis
 
 // ── constants ─────────────────────────────────────────────────────────────────
 const MIN_SPACING = 0.35;
@@ -550,7 +550,7 @@ function collectOrdinalGroups(scenes) {
       if (ord === undefined) continue;
 
       // Collect item label: next 1-3 non-ordinal, non-stop content words
-      const stopWords = new Set(['step', 'hai', 'hain', 'tha', 'thi', 'the', 'aur', 'phir', 'then']);
+      const stopWords = new Set(['step', 'hai', 'hain', 'tha', 'thi', 'the', 'aur', 'phir', 'then']); // hinglish-ok: Hinglish stop-words for ordinal item-label extraction
       const itemWords = [];
       for (let j = i + 1; j < Math.min(i + 4, sw.length); j += 1) {
         const tw = clean(sw[j].text);
@@ -601,7 +601,7 @@ function detectChains(transcript) {
     const w = transcript[i];
     const t = clean(w.text);
 
-    if (t === 'phir' || t === 'then') {
+    if (t === 'phir' || t === 'then') { // hinglish-ok: transcript analysis token
       if (!currentChain) {
         // Look back for the phrase before "phir" (the first step label)
         const prevWords = transcript.slice(Math.max(0, i - 3), i);
@@ -613,7 +613,7 @@ function detectChains(transcript) {
         // Anchor at the first "phir" connector
         currentChain = {
           anchorIdx: w.idx,
-          phrase: `phir`,
+          phrase: `phir`, // hinglish-ok: anchor phrase label for chain-connector move
           steps: [firstStep || prevWords.map((pw) => pw.text).join(' ') || ''],
         };
         lastConnectorI = i;
@@ -642,7 +642,7 @@ function detectChains(transcript) {
           .join(' ');
         currentChain = {
           anchorIdx: w.idx,
-          phrase: 'uske baad',
+          phrase: 'uske baad', // hinglish-ok: anchor phrase label for chain-connector move
           steps: [firstStep || ''],
         };
       }

@@ -38,7 +38,7 @@ export function engineChipLabel(engine) {
 export function friendlyRunError(message) {
   if (!message) return message;
   if (/unexpected model file/i.test(message)) {
-    return message + ' To fix this: go to Studio → AI video and run voice again.';
+    return message + ' To fix this: open the video, go to AI voice video and run the voice again.';
   }
   return message;
 }
