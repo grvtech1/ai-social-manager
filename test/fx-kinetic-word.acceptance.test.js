@@ -1105,3 +1105,107 @@ test('M11 R2-03 flaw F07 beaten: accent word (160px) larger than function word (
     `accent word font-size (${accentSize}px) must be > function word font-size (${funcSize}px); ` +
     `spec: accent=160px, function=128px; reference flaw F07 had all words the same size`);
 });
+
+// ── Section 21: coordinator decision 5 — per-direction mid-entrance frames ───
+// Each of the 5 directions must produce the expected transform at entrance-start.
+// settle(0)=0 so at t=wt.start the offset is exactly the initial DIR_TX/DIR_TY value.
+
+test('M11 direction from-bottom (word 0): translateY > 0 at entrance start (word rises from below)', () => {
+  // coordinator decision 5: from-bottom → word starts below (positive translateY) and settles up.
+  assert.ok(move, 'kinetic-word.js must export { move }');
+  const wt = P_FIVE.wordTimes[0];  // word 0 = from-bottom
+  const f  = move.frame(wt.start, CLIP_FIVE, P_FIVE, blueTokens);
+  const ty = outerTranslateY(f);
+  assert.ok(ty !== null, 'outer group must have a transform with translateY at entrance start');
+  assert.ok(ty > 0,
+    `from-bottom: translateY at entrance start must be > 0 (word enters from below); got ${ty}; ` +
+    `coordinator decision 5: per-direction mid-entrance frame`);
+});
+
+test('M11 direction from-right (word 1): translateX > 0 at entrance start (word slides from right)', () => {
+  // coordinator decision 5: from-right → word starts to the right (positive translateX) and settles left.
+  assert.ok(move, 'kinetic-word.js must export { move }');
+  const wt = P_FIVE.wordTimes[1];  // word 1 = from-right
+  const f  = move.frame(wt.start, CLIP_FIVE, P_FIVE, blueTokens);
+  const tx = outerTranslateX(f);
+  assert.ok(tx !== null, 'outer group must have a transform with translateX at entrance start');
+  assert.ok(tx > 0,
+    `from-right: translateX at entrance start must be > 0 (word enters from right); got ${tx}; ` +
+    `coordinator decision 5: per-direction mid-entrance frame`);
+});
+
+test('M11 direction from-left (word 3): translateX < 0 at entrance start (word slides from left)', () => {
+  // coordinator decision 5: from-left → word starts to the left (negative translateX) and settles right.
+  assert.ok(move, 'kinetic-word.js must export { move }');
+  const wt = P_FIVE.wordTimes[3];  // word 3 = from-left
+  const f  = move.frame(wt.start, CLIP_FIVE, P_FIVE, blueTokens);
+  const tx = outerTranslateX(f);
+  assert.ok(tx !== null, 'outer group must have a transform with translateX at entrance start');
+  assert.ok(tx < 0,
+    `from-left: translateX at entrance start must be < 0 (word enters from left); got ${tx}; ` +
+    `coordinator decision 5: per-direction mid-entrance frame`);
+});
+
+test('M11 direction from-top (word 4): translateY < 0 at entrance start (word descends from above)', () => {
+  // coordinator decision 5: from-top → word starts above (negative translateY) and settles down.
+  assert.ok(move, 'kinetic-word.js must export { move }');
+  const wt = P_FIVE.wordTimes[4];  // word 4 = from-top
+  const f  = move.frame(wt.start, CLIP_FIVE, P_FIVE, blueTokens);
+  const ty = outerTranslateY(f);
+  assert.ok(ty !== null, 'outer group must have a transform with translateY at entrance start');
+  assert.ok(ty < 0,
+    `from-top: translateY at entrance start must be < 0 (word enters from above); got ${ty}; ` +
+    `coordinator decision 5: per-direction mid-entrance frame`);
+});
+
+// ── Section 22: coordinator decision 6 — face layout validation ──────────────
+// kinetic-word fills the full screen with a dark background; face layouts are not supported.
+
+test('M11 validate with layout="face" returns {ok:false} with clear reason (coordinator decision 6)', () => {
+  // coordinator decision 6: full-screen dark background must not cover face layouts.
+  // validate() must reject layout="face" with a simple-English reason.
+  assert.ok(move, 'kinetic-word.js must export { move }');
+  const r = move.validate({ ...P_BASIC, layout: 'face' });
+  assert.strictEqual(r.ok, false,
+    'validate with layout="face" must fail — kinetic-word covers FACE_ZONES with dark background');
+  assert.ok(typeof r.reason === 'string' && r.reason.length > 0,
+    'rejection must include a non-empty reason string');
+  assert.ok(
+    /face|split|full/i.test(r.reason),
+    `reason must mention "face", "split", or "full" layout; got: "${r.reason}"`,
+  );
+});
+
+test('M11 validate with layout="split" returns {ok:true} (coordinator decision 6)', () => {
+  // coordinator decision 6: split layout is allowed.
+  assert.ok(move, 'kinetic-word.js must export { move }');
+  const r = move.validate({ ...P_BASIC, layout: 'split' });
+  assert.strictEqual(r.ok, true,
+    `validate with layout="split" must pass; got ${JSON.stringify(r)}`);
+});
+
+test('M11 validate with layout="full-ai" returns {ok:true} (coordinator decision 6)', () => {
+  // coordinator decision 6: full-AI layout is allowed.
+  assert.ok(move, 'kinetic-word.js must export { move }');
+  const r = move.validate({ ...P_BASIC, layout: 'full-ai' });
+  assert.strictEqual(r.ok, true,
+    `validate with layout="full-ai" must pass; got ${JSON.stringify(r)}`);
+});
+
+// ── Section 23: coordinator decision 7 — neo visually distinct from blue ─────
+// Neo adds a hard-offset shadow filter and black stroke; frames must differ.
+
+test('M11 neo frame differs from blue frame in accent pixels (coordinator decision 7)', () => {
+  // coordinator decision 7: neo must be visually distinct from blue.
+  // Neo text has hard-offset shadow (SVG filter) + black stroke; blue has neither.
+  assert.ok(move, 'kinetic-word.js must export { move }');
+  const t     = P_BASIC.wordTimes[0].start + ENTRANCE_S + 0.05;  // mid-hold
+  const fBlue = move.frame(t, CLIP_DUR, P_BASIC, blueTokens);
+  const fNeo  = move.frame(t, CLIP_DUR, P_BASIC, neoTokens);
+  assert.notStrictEqual(fBlue, fNeo,
+    'neo frame must differ from blue frame — neo has hard-offset shadow + stroke');
+  const hasNeoElements = fNeo.includes('stroke="#000000"') || fNeo.includes('filter="url(#kw-neo-sh)"');
+  assert.ok(hasNeoElements,
+    'neo frame must contain stroke="#000000" or filter="url(#kw-neo-sh)"; ' +
+    'coordinator decision 7: neo accent pixels differ from blue');
+});

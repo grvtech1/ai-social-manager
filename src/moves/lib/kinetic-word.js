@@ -64,7 +64,7 @@ export const move = {
 
   // ── validate ───────────────────────────────────────────────────────────────
   validate(params) {
-    const { words, wordTimes } = params ?? {};
+    const { words, wordTimes, layout } = params ?? {};
     if (!Array.isArray(words))
       return { ok: false, reason: 'words must be an array' };
     if (!Array.isArray(wordTimes))
@@ -84,6 +84,15 @@ export const move = {
         return { ok: false, reason: `wordTimes[${i}].start must be a non-negative finite number` };
       if (!wt || typeof wt.duration !== 'number' || !isFinite(wt.duration) || wt.duration <= 0)
         return { ok: false, reason: `wordTimes[${i}].duration must be a positive finite number` };
+    }
+    // coordinator decision 6: kinetic-word fills the full screen with a dark background and must
+    // not be placed in face layouts. Use split or full-AI layouts only.
+    if (layout === 'face') {
+      return {
+        ok: false,
+        reason: 'kinetic-word fills the full screen — use split or full-AI layout only; ' +
+                'face layouts are not supported because the dark background covers FACE_ZONES',
+      };
     }
     return { ok: true };
   },
