@@ -26,7 +26,7 @@ import { sha256, canonicalJson } from '../core/util.js';
 import { normaliseWord } from './normalise.js';
 import { styleTokens } from './shared/motion.js';
 
-// ── Startup registration — register all 5 moves so getMove() works at render time.
+// ── Startup registration — register all moves so getMove() works at render time.
 // These imports are inside src/moves/lib and src/moves/shared only (purity rule satisfied).
 // The registration runs once at module load; registry.clear() in tests resets state.
 import { move as progressChip } from './lib/progress-chip.js';
@@ -37,8 +37,9 @@ import { move as workflowCard } from './lib/workflow-card.js';
 import { move as chapterDots } from './lib/chapter-dots.js';
 import { move as commentCta } from './lib/comment-cta.js';
 import { move as infoCard } from './lib/info-card.js';
+import { move as typeReveal } from './lib/type-reveal.js';
 
-for (const mod of [progressChip, checklist, stepCard, countUp, workflowCard, chapterDots, commentCta, infoCard]) {
+for (const mod of [progressChip, checklist, stepCard, countUp, workflowCard, chapterDots, commentCta, infoCard, typeReveal]) {
   if (!registry.list().some((m) => m.id === mod.id && m.version === mod.version)) {
     registry.register(mod);
   }

@@ -12,6 +12,7 @@ import { move as workflowCard } from '../src/moves/lib/workflow-card.js';
 import { move as chapterDots } from '../src/moves/lib/chapter-dots.js';
 import { move as commentCta } from '../src/moves/lib/comment-cta.js';
 import { move as infoCard } from '../src/moves/lib/info-card.js';
+import { move as typeReveal } from '../src/moves/lib/type-reveal.js';
 import { cardStyle } from '../src/media/card-style.js';
 import { styleTokens } from '../src/moves/shared/motion.js';
 import { fontPaths } from '../src/media/fonts.js';
@@ -82,6 +83,11 @@ const MOVE_SPECS = [
         'Production mein pods aur services manage karta hai',
       ],
     },
+  },
+  {
+    move: typeReveal,
+    normal: { word1: 'ONE', word2: 'FOLDER' },
+    stress: { word1: 'EVERY', word2: 'KIND' },
   },
 ];
 
