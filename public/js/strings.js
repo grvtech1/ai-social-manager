@@ -314,6 +314,8 @@ export const EDITOR_ENTRY = Object.freeze({
   lockedPublished: 'This video is published — editing is locked. To make changes, create a new editable video.',
   lockedUploading: 'This video is being uploaded — editing is locked. To make changes, create a new editable video.',
   normalDesc: 'All editing on one big screen, step by step. Changes save to draft; a new render only happens on Apply.',
+  noRenderReason: 'Render the full video first.',
+  renderBtn: 'Make preview',
   draftPending: 'Draft has changes — Apply to render',
   guardScheduled: 'This video is scheduled: applying the draft removes approval and schedule (the editor will confirm twice).',
   guardApproved: 'This video is approved: applying the draft removes approval (the editor will confirm twice).',
@@ -329,4 +331,30 @@ export const CAN_DO = Object.freeze({
   publishNeedsFbFix: 'Make Facebook version',
   newVideoBtn: '+ New video',
   newVideoHref: '#/research',
+  coverNoFace: 'Needs a clip of you.',
+  coverNoFaceFix: 'Use a text cover in the Cover step',
+  elevenLabsNotSet: 'ElevenLabs is not set up.',
+  elevenLabsNotSetFix: 'Add an ElevenLabs API key in Settings → Voice',
+});
+
+// ---------------------------------------------------------------------------
+// Editor step one-liners  (editor-workspace-step.js STEPS, visible in editor)
+// ---------------------------------------------------------------------------
+export const STEP_DESCS = Object.freeze({
+  cut: 'Points, takes, order',
+  captions: 'Style and size',
+  hook: 'The first 3 seconds',
+  sounds: 'Music and effects',
+  cover: 'Thumbnail',
+  export: 'Formats and files',
+  effects: 'Move overlays',
+});
+
+// ---------------------------------------------------------------------------
+// Video-path one-liners  (the 3 ways to make a video in studio)
+// ---------------------------------------------------------------------------
+export const PATH_DESCS = Object.freeze({
+  aiedit: 'Record your takes, pick the best, add AI edits',
+  fullai: 'AI voice reads the script — you control the style',
+  animated: 'Animated avatar lip-syncs to your script',
 });

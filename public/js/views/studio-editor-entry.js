@@ -5,6 +5,7 @@ import { api, html } from '../lib.js';
 import { icon } from '../icons.js';
 import { STEPS } from './editor-workspace-step.js';
 import { EDITOR_ENTRY } from '../strings.js';
+import { canEditVideo } from '../can-do.js';
 
 // A published or uploading video is never edited in place: the card stays, so he sees why, but nothing links.
 const LOCKED = new Set(['uploading', 'published']);
@@ -13,12 +14,16 @@ const editorHref = (id, step) => `#/editor/${encodeURIComponent(id)}${step ? `?s
 
 export function editorEntryCard(item) {
   const locked = LOCKED.has(item.state);
+  const guard = !locked ? canEditVideo(item) : null;
+  const noRender = Boolean(guard && !guard.ok);
   const chip = (s, i) => {
     const inner = html`<span class="ee-num" aria-hidden="true">${i + 1}</span><span class="ee-text"><strong>${s.label}</strong><small>${s.hint}</small></span>`;
-    return locked
-      ? html`<li><span class="ee-step" aria-disabled="true">${inner}</span></li>`
-      : html`<li><a class="ee-step" href="${editorHref(item.id, s.key)}" data-ee-step="${s.key}">${inner}</a></li>`;
+    if (locked || noRender) return html`<li><span class="ee-step" aria-disabled="true">${inner}</span></li>`;
+    return html`<li><a class="ee-step" href="${editorHref(item.id, s.key)}" data-ee-step="${s.key}">${inner}</a></li>`;
   };
+  const openBtn = noRender
+    ? html`<span class="can-do-wrap"><a class="btn primary ee-open" aria-disabled="true" href="${editorHref(item.id)}">${EDITOR_ENTRY.openBtn}</a><span class="can-do-reason" role="note">${EDITOR_ENTRY.noRenderReason} <button class="btn sm" type="button" data-next="render">${EDITOR_ENTRY.renderBtn}</button></span></span>`
+    : html`<a class="btn primary ee-open" href="${editorHref(item.id)}">${EDITOR_ENTRY.openBtn}</a>`;
   return html`<section class="card editor-entry${locked ? ' locked' : ''}" aria-labelledby="ee-title">
     <div class="ee-head">
       <span class="ee-icon">${icon(locked ? 'lock' : 'film')}</span>
@@ -26,8 +31,7 @@ export function editorEntryCard(item) {
         <h3 id="ee-title">${EDITOR_ENTRY.heading}</h3>
         <p class="help">${locked ? (item.state === 'published' ? EDITOR_ENTRY.lockedPublished : EDITOR_ENTRY.lockedUploading) : EDITOR_ENTRY.normalDesc}</p>
       </div>
-      ${locked ? '' : html`<span class="ee-draft small" data-ee-draft aria-live="polite"></span>
-      <a class="btn primary ee-open" href="${editorHref(item.id)}">${EDITOR_ENTRY.openBtn}</a>`}
+      ${locked ? '' : html`<span class="ee-draft small" data-ee-draft aria-live="polite"></span>${openBtn}`}
     </div>
     <ol class="ee-steps" aria-label="Editor steps">${STEPS.map(chip)}</ol>
     ${GUARDED.has(item.state) ? html`<p class="help ee-guard">${item.state === 'scheduled' ? EDITOR_ENTRY.guardScheduled : EDITOR_ENTRY.guardApproved}</p>` : ''}

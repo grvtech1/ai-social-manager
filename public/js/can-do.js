@@ -19,12 +19,12 @@ export function canAnimatedPresenter(item, settings) {
 }
 
 export function canTrialReel(account) {
-  if (account?.trialReelIneligible) return { ok: false };
+  if (account?.details?.trialReelIneligible) return { ok: false };
   return { ok: true };
 }
 
-export function canCoverFromFace(item) {
-  if (item?.has_face_clip) return { ok: true };
+export function canCoverFromFace(presenterMode) {
+  if (presenterMode === 'camera' || presenterMode === 'avatar') return { ok: true };
   return { ok: false, reason: 'Needs a clip of you.', fix: 'Use a text cover in the Cover step' };
 }
 
@@ -37,7 +37,8 @@ export function canPublish(item) {
   return { ok: true };
 }
 
-export function canElevenLabs(settings) {
-  if (settings?.production?.voice?.elevenlabsModel) return { ok: true };
-  return { ok: false };
+export function canElevenLabs(engines) {
+  const e = Array.isArray(engines) ? engines.find((en) => en.id === 'elevenlabs') : null;
+  if (e?.ready) return { ok: true };
+  return { ok: false, reason: 'ElevenLabs is not set up.', fix: 'Add an ElevenLabs API key in Settings → Voice' };
 }

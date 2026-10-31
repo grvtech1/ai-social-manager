@@ -1,6 +1,6 @@
 import { api, act, html, raw, mount, remount, badge, fmtDate, ago, money, modal, toast, state, field, esc, keepTabInView, webUrl, edgeFade } from '../lib.js';
-import { NEXT_BUTTON, NEXT_WHO, STUDIO_FILTERS, STUDIO, EXPERIMENT_SIDES } from '../strings.js';
-import { canAnimatedPresenter, canPublish } from '../can-do.js';
+import { NEXT_BUTTON, NEXT_WHO, STUDIO_FILTERS, STUDIO, EXPERIMENT_SIDES, PATH_DESCS } from '../strings.js';
+import { canAnimatedPresenter, canPublish, canTrialReel } from '../can-do.js';
 import { describeStatus } from '../status.js';
 import { icon } from '../icons.js';
 import { openEditor, openAssetUpload } from './studio-editor.js';
@@ -106,12 +106,16 @@ ${d.next ? html`<div class="next-step ${tone}"><div><span class="next-label">${l
         ${r?.status === 'failed' && !urls?.video ? html`<div class="alert danger"><span>Render failed: ${r.error}</span></div>` : ''}
         ${busy ? (() => { const ds = describeStatus(item, jobs, new Date()); return html`<div class="alert info"><span class="row"><span class="spin" aria-hidden="true"></span><span>${ds.line1}</span></span>${ds.line2 ? html`<span class="muted small">${ds.line2}</span>` : ''}</div>`; })() : ''}
         ${jobs.filter((j) => j.status === 'failed' || j.status === 'paused').slice(0, 2).map((j) => html`<div class="alert ${j.status === 'paused' ? 'warn' : 'danger'}"><span>${j.type} ${j.status}: ${j.last_error}</span><a class="btn sm" href="#/operations">Jobs</a></div>`)}
+        <div class="production-top row">
+          ${pkg && !LOCKED_UI.has(item.state) ? html`<button class="btn" data-act="record">Record voice / camera</button>` : ''}
+          <button class="btn" data-act="upload">Add narration / media</button>
+          ${pkg && !['uploading', 'published'].includes(item.state) && d.next?.action !== 'edit' ? html`<button class="btn" data-act="edit">Edit script</button>` : ''}
+        </div>
         <details class="production-tools" data-open="tools"><summary>${STUDIO.moreActionsLabel}</summary>
           <div class="production-group">
             <span class="production-group-label">${STUDIO.productionSectionLabel}</span>
             <div class="row">
-              ${pkg && !LOCKED_UI.has(item.state) ? html`<button class="btn" data-act="record">Record voice / camera</button><button class="btn" data-act="prompter" title="One line at a time at the top of the screen, right under your camera">Teleprompter</button>` : ''}
-              <button class="btn" data-act="upload">Add narration / media</button>
+              ${pkg && !LOCKED_UI.has(item.state) ? html`<button class="btn" data-act="prompter" title="One line at a time at the top of the screen, right under your camera">Teleprompter</button>` : ''}
               ${pkg && !LOCKED_UI.has(item.state) ? html`<button class="btn" data-act="presenter">Layout &amp; media</button>` : ''}
               ${pkg ? html`<button class="btn" data-act="aiclips" title="Free AI B-roll for some points, made on your Kaggle account">AI clips (free)…</button>` : ''}
               ${pkg?.presenter?.mode === 'animated' && !LOCKED_UI.has(item.state) ? (() => { const g = canAnimatedPresenter(item, { animatedRigConfigured }); return g.ok ? html`<button class="btn" data-act="animated-render" title="${STUDIO.animatedVideoTooltip}">${STUDIO.animatedVideoBtn}</button>` : html`<span class="can-do-wrap"><button class="btn" data-act="animated-render" aria-disabled="true" title="${STUDIO.animatedVideoTooltip}">${STUDIO.animatedVideoBtn}</button><span class="can-do-reason" role="note">${g.reason} <em>${g.fix}</em></span></span>`; })() : ''}
@@ -120,7 +124,6 @@ ${d.next ? html`<div class="next-step ${tone}"><div><span class="next-label">${l
           <div class="production-group">
             <span class="production-group-label">Script</span>
             <div class="row">
-              ${pkg && !['uploading', 'published'].includes(item.state) && d.next?.action !== 'edit' ? html`<button class="btn" data-act="edit">Edit script</button>` : ''}
               ${pkg ? html`<button class="btn" data-act="regen">Regenerate…</button>` : ''}
               ${!['uploading', 'published', 'cancelled'].includes(item.state) ? html`<button class="btn" data-act="compare" title="${STUDIO.compareTooltip}">AI compare…</button>` : ''}
               <button class="btn" data-act="image">AI image…</button>
@@ -227,7 +230,7 @@ ${d.next ? html`<div class="next-step ${tone}"><div><span class="next-label">${l
         actions[b.dataset.act]?.(b);
       };
     });
-    box.querySelector('[data-next]')?.addEventListener('click', e => {
+    box.querySelectorAll('[data-next]').forEach((b) => b.addEventListener('click', e => {
       const b = e.currentTarget;
       const action = b.dataset.next;
       if (action === 'numbers') { location.hash = '#/analytics'; return; }
@@ -242,7 +245,7 @@ ${d.next ? html`<div class="next-step ${tone}"><div><span class="next-label">${l
       if (action === 'aiedit_waiting') { box.querySelector('#detail-tabs [data-tab="aiedit"]')?.click(); return; }
       if (action === 'approve' && !canApprove) { toast('Run the latest quality checks first.', 'bad'); return; }
       actions[action]?.(b);
-    });
+    }));
     // Privacy tick on the video itself; the checks then run again by themselves.
     box.querySelectorAll('[data-priv]').forEach((b) => {
       b.onclick = () => confirm('Confirm you looked at it and it shows no names, emails, tokens, browser tabs, notifications or other private information.') && act(b, async () => {
@@ -433,7 +436,7 @@ function drawTabs(box, d, jobs, refresh, prefetchedTakes = null) {
   // C1: render first 4 tabs + "Aur ▾" button for the overflow set.
   tabsEl.style.position = 'relative';
   tabsEl.innerHTML =
-    visible.map(([k, l]) => `<button type="button" role="tab" id="detail-tab-${k}" aria-controls="detail-body" data-tab="${k}">${esc(l)}</button>`).join('') +
+    visible.map(([k, l]) => `<button type="button" role="tab" id="detail-tab-${k}" aria-controls="detail-body" data-tab="${k}">${esc(l)}${PATH_DESCS[k] ? `<small class="tab-path-desc">${esc(PATH_DESCS[k])}</small>` : ''}</button>`).join('') +
     (overflow.length
       ? `<button type="button" class="aur-btn" aria-haspopup="menu" aria-expanded="false" data-aur-btn>${esc(STUDIO.moreTabsBtn)}</button>` +
         `<div class="aur-dropdown" hidden role="menu" aria-label="More tabs">` +
@@ -729,7 +732,7 @@ function openPublish(item, refresh) {
       const trialSlot = body.querySelector('[data-trial-reel]');
       if (trialSlot) {
         api('GET', '/api/accounts').then((acc) => {
-          const ineligible = acc.instagram?.details?.trialReelIneligible;
+          const ineligible = !canTrialReel(acc.instagram).ok;
           mount(trialSlot, ineligible
             ? html`${field({ label: 'Instagram: Reel type', name: 'igTrial', type: 'select', value: '', options: [{ value: '', label: 'Normal Reel (your followers and new people)' }], help: STUDIO.trialReelHelp })}`
             : html`${field({ label: 'Instagram: Reel or Trial Reel', name: 'igTrial', type: 'select', value: '', options: [

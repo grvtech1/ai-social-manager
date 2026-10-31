@@ -2,6 +2,7 @@
 // and topic picture are designed), shown about the size people see them, and the one he chooses. Only a cover he
 // chooses is ever sent to YouTube or Instagram.
 import { api, act, html, mount, toast, field, fmtDate } from '../lib.js';
+import { canCoverFromFace } from '../can-do.js';
 
 const LOOKS = Object.freeze({ pro: 'Pro (clean, topic colour)', blast: 'Blast (rays, yellow word, red ring)', depth: 'Depth (big word behind you)' });
 const PROPS = Object.freeze([
@@ -48,7 +49,10 @@ export async function mountCovers(body, d, jobs, refresh, stillShown = () => tru
   const publishing = state === 'uploading';
   const approved = ['approved', 'scheduled'].includes(state);
   const reusable = Boolean(latest?.reusable);
+  const presenterMode = d.version?.package?.presenter?.mode;
+  const coverGuard = canCoverFromFace(presenterMode);
   mount(body, html`
+    ${!coverGuard.ok ? html`<div class="alert info small"><span>${coverGuard.reason} ${coverGuard.fix}.</span></div>` : ''}
     <p class="small">Covers are made from your original clip: your face stays the real pixels; the background, words and topic picture are designed. Pick the one <em>you</em> would click at this size. Only a cover you choose goes to YouTube or Instagram, and you approve it together with the video.</p>
     ${publishing ? html`<div class="alert info"><span>This video is being published right now: its cover stays as it is until the upload finishes.</span></div>` : ''}
     ${approved ? html`<div class="alert warn"><span>This video is approved. If you change its cover now, publishing waits until you approve again (no new render is needed).</span></div>` : ''}

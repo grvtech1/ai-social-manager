@@ -2,6 +2,7 @@
 // Mounted as a tab panel in Studio for scripted items alongside AI Edit.
 // CSP: no inline styles, no inline handlers. html`` escapes all data; raw() never wraps data.
 import { api, act, html, remount, mount, toast } from '../lib.js';
+import { canElevenLabs } from '../can-do.js';
 
 const POLL_MS = 15000;
 
@@ -96,7 +97,7 @@ export function mountFullAi(body, item, refresh, stillShown = () => true) {
         <section class="fullai-section" aria-labelledby="fullai-voice-heading">
           <h3 id="fullai-voice-heading">Choose voice</h3>
           <div class="fullai-engines" id="${formId}-engines" role="radiogroup" aria-label="Voice engine">
-            ${engines.map((e) => engineCard(e, defaultEngine))}
+            ${engines.filter((e) => e.id !== 'elevenlabs' || canElevenLabs(engines).ok).map((e) => engineCard(e, defaultEngine))}
           </div>
           ${voiceRun ? html`
             <div class="fullai-voice-run">

@@ -75,29 +75,44 @@ test('canTrialReel: ok by default (no flag)', () => {
   assert.deepEqual(canTrialReel({}), { ok: true });
 });
 
-test('canTrialReel: not ok when trialReelIneligible is true', () => {
-  assert.equal(canTrialReel({ trialReelIneligible: true }).ok, false);
+test('canTrialReel: not ok when details.trialReelIneligible is true', () => {
+  assert.equal(canTrialReel({ details: { trialReelIneligible: true } }).ok, false);
 });
 
-test('canTrialReel: ok when trialReelIneligible is false', () => {
-  assert.equal(canTrialReel({ trialReelIneligible: false }).ok, true);
+test('canTrialReel: ok when details.trialReelIneligible is false', () => {
+  assert.equal(canTrialReel({ details: { trialReelIneligible: false } }).ok, true);
+});
+
+test('canTrialReel: ok when trialReelIneligible is at top level (old shape — ignored)', () => {
+  assert.equal(canTrialReel({ trialReelIneligible: true }).ok, true);
 });
 
 // ── canCoverFromFace ──────────────────────────────────────────────────────────
 
-test('canCoverFromFace: ok when has_face_clip is true', () => {
-  assert.deepEqual(canCoverFromFace({ has_face_clip: true }), { ok: true });
+test('canCoverFromFace: ok for camera presenter mode', () => {
+  assert.deepEqual(canCoverFromFace('camera'), { ok: true });
 });
 
-test('canCoverFromFace: not ok when has_face_clip is absent', () => {
-  const r = canCoverFromFace({});
+test('canCoverFromFace: ok for avatar presenter mode', () => {
+  assert.deepEqual(canCoverFromFace('avatar'), { ok: true });
+});
+
+test('canCoverFromFace: not ok for animated presenter mode', () => {
+  const r = canCoverFromFace('animated');
   assert.equal(r.ok, false);
   assert.ok(r.reason.length > 0, 'reason must be non-empty');
   assert.ok(r.fix.length > 0,    'fix must be non-empty');
 });
 
-test('canCoverFromFace: not ok when has_face_clip is false', () => {
-  assert.equal(canCoverFromFace({ has_face_clip: false }).ok, false);
+test('canCoverFromFace: not ok for none presenter mode', () => {
+  const r = canCoverFromFace('none');
+  assert.equal(r.ok, false);
+  assert.ok(r.reason.length > 0, 'reason must be non-empty');
+  assert.ok(r.fix.length > 0,    'fix must be non-empty');
+});
+
+test('canCoverFromFace: not ok when presenterMode is undefined', () => {
+  assert.equal(canCoverFromFace(undefined).ok, false);
 });
 
 // ── canPublish ────────────────────────────────────────────────────────────────
@@ -131,21 +146,27 @@ test('canPublish: ok when item is null', () => {
 
 // ── canElevenLabs ─────────────────────────────────────────────────────────────
 
-test('canElevenLabs: ok when model configured', () => {
-  assert.deepEqual(
-    canElevenLabs({ production: { voice: { elevenlabsModel: 'eleven_multilingual_v2' } } }),
-    { ok: true },
-  );
+test('canElevenLabs: ok when elevenlabs engine is ready', () => {
+  const engines = [{ id: 'indicf5', ready: true }, { id: 'elevenlabs', ready: true }];
+  assert.deepEqual(canElevenLabs(engines), { ok: true });
 });
 
-test('canElevenLabs: not ok when no model', () => {
-  assert.equal(canElevenLabs({ production: { voice: {} } }).ok, false);
+test('canElevenLabs: not ok when elevenlabs engine is not ready', () => {
+  const engines = [{ id: 'indicf5', ready: true }, { id: 'elevenlabs', ready: false }];
+  const r = canElevenLabs(engines);
+  assert.equal(r.ok, false);
+  assert.ok(r.reason.length > 0, 'reason must be non-empty');
+  assert.ok(r.fix.length > 0,    'fix must be non-empty');
 });
 
-test('canElevenLabs: not ok when settings is null', () => {
+test('canElevenLabs: not ok when elevenlabs is absent from engines list', () => {
+  assert.equal(canElevenLabs([{ id: 'indicf5', ready: true }]).ok, false);
+});
+
+test('canElevenLabs: not ok when engines is null', () => {
   assert.equal(canElevenLabs(null).ok, false);
 });
 
-test('canElevenLabs: not ok when settings is undefined', () => {
+test('canElevenLabs: not ok when engines is undefined', () => {
   assert.equal(canElevenLabs(undefined).ok, false);
 });

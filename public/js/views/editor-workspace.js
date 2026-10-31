@@ -4,6 +4,7 @@
 // (Checks, Script, Sources, Platforms, History, DM setup) stay on the video page. Only Apply queues a render.
 import { api, html, mount, raw, esc, toast, badge, edgeFade, keepTabInView } from '../lib.js';
 import { STEPS, mountStep } from './editor-workspace-step.js';
+import { canPreviewPart } from '../can-do.js';
 
 // ── Range preview helpers (F4: moved from studio-editor modal to the workspace) ──────────────
 
@@ -55,6 +56,7 @@ function wireRangePreview(box, { id, versionId }) {
   const btn = box.querySelector('[data-range-go]');
   if (!btn) return cancelAll;
   btn.addEventListener('click', async () => {
+    if (btn.getAttribute('aria-disabled') === 'true') return;
     cancelAll(); // cancel any previous poll if user clicks the button again
     const from = Number(box.querySelector('[data-range-from]').value);
     const to = Number(box.querySelector('[data-range-to]').value);
@@ -199,17 +201,22 @@ export async function mountWorkspace(el, { id, load }) {
       ${urls?.video
         ? html`<div class="phone"><video controls playsinline preload="metadata" src="${urls.video}" ${urls.cover ? raw(`poster="${esc(urls.cover)}"`) : ''}></video></div><p class="help">Last applied version. Changes appear after applying the draft.</p>`
         : html`<div class="empty">No video yet. Apply a draft (or render from the video page) — it will appear here.</div>`}
-      ${scenes.length >= 1 ? html`
+      ${scenes.length >= 1 ? (() => {
+        const pg = canPreviewPart({ urls });
+        return html`
         <div class="ew-range">
           <p class="small muted">Preview a section (before applying)</p>
           <div class="ew-range-row">
             <label class="field small"><span>Se</span><select data-range-from>${fromOpts}</select></label>
             <label class="field small"><span>Tak</span><select data-range-to>${toOpts}</select></label>
           </div>
-          <button class="btn small" type="button" data-range-go>Preview this section</button>
+          ${pg.ok
+            ? html`<button class="btn small" type="button" data-range-go>Preview this section</button>`
+            : html`<span class="can-do-wrap"><button class="btn small" type="button" data-range-go aria-disabled="true">Preview this section</button><span class="can-do-reason" role="note">${pg.reason}</span></span>`}
           <span class="ew-range-status small" data-range-status aria-live="polite"></span>
           <div data-range-result></div>
-        </div>` : ''}
+        </div>`;
+      })() : ''}
     `);
     cancelRangePoll?.(); // cancel any active poll before wiring the new preview pane
     cancelRangePoll = wireRangePreview(box, { id, versionId: version?.id });
@@ -226,7 +233,7 @@ export async function mountWorkspace(el, { id, load }) {
       b.tabIndex = on ? 0 : -1;
     });
     el.querySelector('.ew-panel').setAttribute('aria-labelledby', `ew-tab-${s.key}`);
-    el.querySelector('.ew-count').textContent = `Step ${i + 1} of ${STEPS.length} · ${s.label}`;
+    el.querySelector('.ew-count').textContent = `Step ${i + 1} of ${STEPS.length} · ${s.label} — ${s.hint}`;
     const prev = el.querySelector('[data-ew-prev]');
     const next = el.querySelector('[data-ew-next]');
     prev.hidden = i === 0;
