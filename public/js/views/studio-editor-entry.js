@@ -12,9 +12,11 @@ const LOCKED = new Set(['uploading', 'published']);
 const GUARDED = new Set(['approved', 'scheduled']);
 const editorHref = (id, step) => `#/editor/${encodeURIComponent(id)}${step ? `?step=${step}` : ''}`;
 
-export function editorEntryCard(item) {
+// urls = the detail payload's urls (urls.video is set only when a full render exists). The content_items row itself
+// has no urls, so callers must pass them; a missing urls means "no render yet".
+export function editorEntryCard(item, urls = {}) {
   const locked = LOCKED.has(item.state);
-  const guard = !locked ? canEditVideo(item) : null;
+  const guard = !locked ? canEditVideo({ urls }) : null;
   const noRender = Boolean(guard && !guard.ok);
   const chip = (s, i) => {
     const inner = html`<span class="ee-num" aria-hidden="true">${i + 1}</span><span class="ee-text"><strong>${s.label}</strong><small>${s.hint}</small></span>`;
@@ -22,7 +24,7 @@ export function editorEntryCard(item) {
     return html`<li><a class="ee-step" href="${editorHref(item.id, s.key)}" data-ee-step="${s.key}">${inner}</a></li>`;
   };
   const openBtn = noRender
-    ? html`<span class="can-do-wrap"><a class="btn primary ee-open" aria-disabled="true" href="${editorHref(item.id)}">${EDITOR_ENTRY.openBtn}</a><span class="can-do-reason" role="note">${EDITOR_ENTRY.noRenderReason} <button class="btn sm" type="button" data-next="render">${EDITOR_ENTRY.renderBtn}</button></span></span>`
+    ? html`<span class="can-do-wrap"><button class="btn primary ee-open" type="button" aria-disabled="true" aria-describedby="ee-norender">${EDITOR_ENTRY.openBtn}</button><span class="can-do-reason" id="ee-norender" role="note">${EDITOR_ENTRY.noRenderReason} <button class="btn sm" type="button" data-next="render">${EDITOR_ENTRY.renderBtn}</button></span></span>`
     : html`<a class="btn primary ee-open" href="${editorHref(item.id)}">${EDITOR_ENTRY.openBtn}</a>`;
   return html`<section class="card editor-entry${locked ? ' locked' : ''}" aria-labelledby="ee-title">
     <div class="ee-head">
