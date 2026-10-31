@@ -265,7 +265,7 @@ const BEAT_MAX_DURATION = 0.3; // seconds
 const BEAT_STOP_WORDS = new Set([
   'phir', 'then', 'baad', 'uske', // hinglish-ok: chain connectors (workflow-card)
   'step', 'chapter',               // literal step/chapter keywords
-  'karo', 'likho',                 // common Hinglish action verbs that appear in step sequences
+  'karo', 'likho', // hinglish-ok: Hinglish action verbs used as beat-run stop-word tokens for transcript analysis
 ]);
 
 /**

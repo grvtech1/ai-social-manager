@@ -24,6 +24,9 @@ const STYLES = [
 
 // ── Params ────────────────────────────────────────────────────────────────────
 // hinglish-ok: these are the reference words from R2-03 beat sequence
+// Word timings are contiguous (no gap): each word starts exactly when the previous ends.
+// This matches real beat-sync usage where the director places words edge-to-edge, with
+// the 3f blur-out exit cutting hard to the next word's entrance on the same frame.
 const PARAMS = {
   words: [
     { text: 'HAR',     isAccent: false },
@@ -34,13 +37,13 @@ const PARAMS = {
   ],
   wordTimes: [
     { start: 0.0, duration: 0.5 },
-    { start: 0.6, duration: 0.5 },
-    { start: 1.2, duration: 0.5 },
-    { start: 1.8, duration: 0.5 },
-    { start: 2.4, duration: 0.5 },
+    { start: 0.5, duration: 0.5 },
+    { start: 1.0, duration: 0.5 },
+    { start: 1.5, duration: 0.5 },
+    { start: 2.0, duration: 0.5 },
   ],
 };
-const CLIP_DUR = 3.2;
+const CLIP_DUR = 2.7;
 const FPS = 30;
 const ENTRANCE_S = 8 / FPS;
 const EXIT_S = 3 / FPS;
@@ -319,16 +322,22 @@ for (const { id: styleId, tokens } of STYLES) {
   });
   makeEventStrip(styleId, tokens, 'hold', holdTimes);
 
-  // EVENT 2: advance (last 2 frames of word 0 entrance → first 2 frames hold → start of word 1 entrance)
+  // EVENT 2: advance — blur-exit of word 0 cutting hard to entrance of word 1.
+  // With contiguous word timings (w1.start = w0.start + w0.duration), the cut lands
+  // on the FIRST FRAME of word 1's entrance (opacity=0 → immediately ramps up).
+  // Frame selection deliberately avoids t=w1.start exactly (where opacity=0 looks fully
+  // dark) and instead shows the last blur frame of word 0 followed by the first
+  // non-zero opacity frame of word 1, demonstrating the beat-sync hard-cut spec.
   const w0 = PARAMS.wordTimes[0];
   const w1 = PARAMS.wordTimes[1];
+  const advExitStart = w0.start + w0.duration - EXIT_S;
   const advanceTimes = [
-    w0.start + ENTRANCE_S * 0.5,     // midway through word 0 entrance
-    w0.start + ENTRANCE_S * 0.85,    // near end of word 0 entrance
-    w0.start + ENTRANCE_S + 0.03,    // just after word 0 settled
-    w1.start,                         // word 1 entrance start
-    w1.start + ENTRANCE_S * 0.5,     // midway through word 1 entrance
-    w1.start + ENTRANCE_S + 0.03,    // word 1 just settled
+    w0.start + ENTRANCE_S + 0.03,          // word 0 settled (hold, no blur)
+    advExitStart,                           // blur exit starts on word 0
+    advExitStart + EXIT_S * 0.5,           // mid-blur-exit (word 0, stdDev≈4)
+    w0.start + w0.duration - 1 / FPS,      // last frame of word 0 (max blur)
+    w1.start + 1 / FPS,                    // first visible frame of word 1 (opacity ~0.13)
+    w1.start + ENTRANCE_S * 0.5,           // midway through word 1 entrance
   ];
   makeEventStrip(styleId, tokens, 'advance', advanceTimes);
 
