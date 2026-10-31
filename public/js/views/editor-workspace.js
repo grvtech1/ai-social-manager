@@ -55,6 +55,19 @@ function wireRangePreview(box, { id, versionId }) {
   const cancelAll = () => { activePollCancel?.(); activePollCancel = null; };
   const btn = box.querySelector('[data-range-go]');
   if (!btn) return cancelAll;
+  const renderBtn = box.querySelector('[data-range-render]');
+  if (renderBtn) {
+    renderBtn.addEventListener('click', async () => {
+      renderBtn.disabled = true;
+      try {
+        await api('POST', `/api/content/${encodeURIComponent(id)}/regenerate`, { stage: 'render' });
+        toast('Render started. Come back when it finishes.');
+      } catch (err) {
+        toast(`Render failed: ${err.message}`, 'bad');
+        renderBtn.disabled = false;
+      }
+    });
+  }
   btn.addEventListener('click', async () => {
     if (btn.getAttribute('aria-disabled') === 'true') return;
     cancelAll(); // cancel any previous poll if user clicks the button again
@@ -68,7 +81,7 @@ function wireRangePreview(box, { id, versionId }) {
       rangeStatus(box, 'Render running…');
       if (r.job?.id) activePollCancel = pollRangeJob(box, r.job.id);
     } catch (err) {
-      rangeStatus(box, `Fail hua: ${err.message}${err.hint ? ` — ${err.hint}` : ''}`, true);
+      rangeStatus(box, `Failed: ${err.message}${err.hint ? ` — ${err.hint}` : ''}`, true);
       btn.disabled = false;
     }
   });
@@ -156,7 +169,7 @@ export async function mountWorkspace(el, { id, load }) {
       const btn = e.currentTarget;
       if (btn.dataset.confirm !== '1') {
         btn.dataset.confirm = '1';
-        btn.textContent = 'Pakka? Sab badlaav mit jayenge';
+        btn.textContent = 'Are you sure? All changes will be lost';
         btn.classList.add('danger');
         return;
       }
@@ -207,12 +220,12 @@ export async function mountWorkspace(el, { id, load }) {
         <div class="ew-range">
           <p class="small muted">Preview a section (before applying)</p>
           <div class="ew-range-row">
-            <label class="field small"><span>Se</span><select data-range-from>${fromOpts}</select></label>
-            <label class="field small"><span>Tak</span><select data-range-to>${toOpts}</select></label>
+            <label class="field small"><span>From</span><select data-range-from>${fromOpts}</select></label>
+            <label class="field small"><span>To</span><select data-range-to>${toOpts}</select></label>
           </div>
           ${pg.ok
             ? html`<button class="btn small" type="button" data-range-go>Preview this section</button>`
-            : html`<span class="can-do-wrap"><button class="btn small" type="button" data-range-go aria-disabled="true">Preview this section</button><span class="can-do-reason" role="note">${pg.reason}</span></span>`}
+            : html`<span class="can-do-wrap"><button class="btn small" type="button" data-range-go aria-disabled="true">Preview this section</button><span class="can-do-reason" role="note">${pg.reason}</span><button class="btn sm" type="button" data-range-render>Render</button></span>`}
           <span class="ew-range-status small" data-range-status aria-live="polite"></span>
           <div data-range-result></div>
         </div>`;
@@ -253,7 +266,7 @@ export async function mountWorkspace(el, { id, load }) {
     const [text, tone] = !draftState || locked ? ['', '']
       : draftState.stale ? ['Draft is stale: reset in Cut', 'warn']
         : draftState.dirty ? ['Changes saved — Apply pending', 'pending']
-          : ['✓ Sab apply ho chuka', 'done'];
+          : ['✓ Applied', 'done'];
     chip.textContent = text;
     chip.dataset.tone = tone;
     applyBtn.disabled = locked || !draftState?.dirty || Boolean(draftState?.stale);

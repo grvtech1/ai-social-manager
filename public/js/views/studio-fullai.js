@@ -108,7 +108,7 @@ export function mountFullAi(body, item, refresh, stillShown = () => true) {
               ${voiceRun.cleanupPending?.length ? html`<span class="small muted"> · cleanup running</span>` : ''}
               ${voiceRun.error ? html`<span class="small danger fullai-run-error">${voiceRun.error}</span>` : ''}
             </div>` : ''}
-          ${elevenlabsCredits ? html`<p class="small fullai-credits-row">ElevenLabs credits baaki: <strong>${elevenlabsCredits.left}</strong> / ${elevenlabsCredits.limit}${elevenlabsCredits.resetsAt ? ` · reset: ${new Date(elevenlabsCredits.resetsAt).toLocaleDateString('en-IN')}` : ''}</p>` : ''}
+          ${elevenlabsCredits ? html`<p class="small fullai-credits-row">ElevenLabs credits left: <strong>${elevenlabsCredits.left}</strong> / ${elevenlabsCredits.limit}${elevenlabsCredits.resetsAt ? ` · reset: ${new Date(elevenlabsCredits.resetsAt).toLocaleDateString('en-IN')}` : ''}</p>` : ''}
         </section>
 
         <section class="fullai-section" aria-labelledby="fullai-clips-heading">

@@ -5,12 +5,12 @@
 
 export function canEditVideo(item) {
   if (item?.urls?.video) return { ok: true };
-  return { ok: false, reason: 'Render the full video first.', fix: 'Make preview' };
+  return { ok: false, reason: 'Render the full video first.', fix: 'Render' };
 }
 
 export function canPreviewPart(item) {
   if (item?.urls?.video) return { ok: true };
-  return { ok: false, reason: 'No rendered video yet.', fix: 'Make preview' };
+  return { ok: false, reason: 'Render the full video first.', fix: 'Render' };
 }
 
 export function canAnimatedPresenter(item, settings) {

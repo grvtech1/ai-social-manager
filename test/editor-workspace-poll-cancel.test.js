@@ -60,6 +60,12 @@ test('editor workspace: polling must stop after workspace.destroy() — no /api/
     const pkg = packageFromIdea(idea, settings);
     assert.ok(pkg.scenes.length >= 2, 'test needs >= 2 scenes');
     addVersion(db, item.id, pkg, { createdBy: 'test' });
+    // Insert a fake succeeded render so canPreviewPart allows the range-go button click.
+    const version = currentVersion(db, item.id);
+    db.run(
+      'INSERT INTO renders (id, content_id, version_id, status, duration_s, video_sha256, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      'rnd_polltest01', item.id, version.id, 'succeeded', 45, 'abc111def222', new Date().toISOString(),
+    );
 
     const router = createRouter();
     registerEditor(router, { db, getSettings: () => settings });
@@ -69,7 +75,7 @@ test('editor workspace: polling must stop after workspace.destroy() — no /api/
       item: db.get('SELECT * FROM content_items WHERE id = ?', item.id),
       version: currentVersion(db, item.id),
       versions: db.all('SELECT * FROM content_versions WHERE content_id = ? ORDER BY version_no DESC', item.id),
-      render: null, urls: null, qc: null, approvals: [], posts: [], exports: [], transitions: [], costs: 0,
+      render: null, urls: { video: '/test-render.mp4' }, qc: null, approvals: [], posts: [], exports: [], transitions: [], costs: 0,
     });
     router.get('/api/fixture', (req, res) => ok(res, { detail: detail(), settings }));
     router.get('/api/content/:id', (req, res) => ok(res, detail()));

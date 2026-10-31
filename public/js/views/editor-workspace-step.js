@@ -3,6 +3,7 @@
 // send the Edit room's own commands to the same draft: nothing renders until Apply.
 // Slice 8 (M2): a 7th step "Effects" (Hinglish: "Effects") manages move_timelines and shows the live preview overlay.
 import { api, html, raw, mount, remount, toast, state } from '../lib.js';
+import { STEP_DESCS } from '../strings.js';
 import { timelineOf } from '../editor-model.js';
 import { timelineTracks, wireTimelineTracks } from './studio-editroom-tracks.js';
 import { mountEditRoom } from './studio-editroom.js';
@@ -13,13 +14,13 @@ import { mountDelivery } from './studio-delivery.js';
 import { mountCanvasOverlay } from './editor-canvas-overlay.js';
 
 export const STEPS = [
-  { key: 'cut', label: 'Cut', hint: 'Points, takes, order' },
-  { key: 'captions', label: 'Captions', hint: 'Style and size' },
-  { key: 'hook', label: 'Hook', hint: 'The first 3 seconds' },
-  { key: 'sounds', label: 'Sounds', hint: 'Music and effects' },
-  { key: 'cover', label: 'Cover', hint: 'Thumbnail' },
-  { key: 'export', label: 'Export', hint: 'Formats and files' },
-  { key: 'effects', label: 'Effects', hint: 'Move overlays' },
+  { key: 'cut',      label: 'Cut',      hint: STEP_DESCS.cut },
+  { key: 'captions', label: 'Captions', hint: STEP_DESCS.captions },
+  { key: 'hook',     label: 'Hook',     hint: STEP_DESCS.hook },
+  { key: 'sounds',   label: 'Sounds',   hint: STEP_DESCS.sounds },
+  { key: 'cover',    label: 'Cover',    hint: STEP_DESCS.cover },
+  { key: 'export',   label: 'Export',   hint: STEP_DESCS.export },
+  { key: 'effects',  label: 'Effects',  hint: STEP_DESCS.effects },
 ];
 
 // Caption layout = style (+ kinetic variant); highlight = how the spoken word stands out (src/media/captions.js).

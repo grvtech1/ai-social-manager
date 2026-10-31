@@ -19,7 +19,7 @@ export function registerEditorResources(router,{db}) {
     const version=currentVersion(db,id);
     if(!version || version.id!==b.versionId || !Number.isFinite(b.from)||!Number.isFinite(b.to)||b.from<0||b.to<=b.from||b.to-b.from>30)throw invalid('Choose up to 30 seconds of the current full render');
     const render=latestRender(db,version.id);
-    if(!render||render.status!=='succeeded')throw conflict('Render the full video first.','Make preview');
+    if(!render||render.status!=='succeeded')throw conflict('Render the full video first.','Render');
     if(b.to>render.duration_s+0.001)throw invalid(`Choose a range within the render duration (${render.duration_s.toFixed(1)} s)`);
     ok(res,{job:enqueue(db,{type:'editor.range',payload:{contentId:id,versionId:version.id,renderId:render.id,videoSha256:render.video_sha256,from:b.from,to:b.to},idempotencyKey:`editor-range:${render.id}:${render.video_sha256}:${sha256(JSON.stringify([b.from,b.to]))}`,maxAttempts:1})});
   });
@@ -28,7 +28,7 @@ export function registerEditorResources(router,{db}) {
     const version = currentVersion(db, id);
     if (!version || version.id !== b.versionId) throw invalid('Send the current versionId');
     const render = latestRender(db, version.id);
-    if (!render || render.status !== 'succeeded') throw conflict('Render the full video first.', 'Make preview');
+    if (!render || render.status !== 'succeeded') throw conflict('Render the full video first.', 'Render');
     const sceneCount = getEditorDraft(db, id).project.package.scenes.length;
     if (!Number.isInteger(b.sceneFrom) || !Number.isInteger(b.sceneTo) || b.sceneFrom < 0 || b.sceneTo < b.sceneFrom || b.sceneTo >= sceneCount) throw invalid(`Choose a scene range within 0–${sceneCount - 1}`);
     const idem = `range-draft:${version.id}:${b.sceneFrom}:${b.sceneTo}`;

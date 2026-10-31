@@ -50,7 +50,7 @@ test('range-draft: reason text matches can-do reason', async () => {
   const req = mockReq({ versionId: version.id, sceneFrom: 0, sceneTo: 0 });
   await assert.rejects(
     () => m.handler(req, {}, m.params),
-    (e) => e.status === 409 && /Make preview/.test(e.hint),
+    (e) => e.status === 409 && /^Render$/.test(e.hint),
   );
 });
 

@@ -63,6 +63,13 @@ test('editor workspace: range selector in preview pane, 0 jobs on select change,
     // ensure we have at least 3 scenes for a meaningful range selection
     assert.ok(pkg.scenes.length >= 3, 'test needs ≥3 scenes');
     addVersion(db, item.id, pkg, { createdBy: 'test' });
+    // Insert a fake succeeded render so: (a) canPreviewPart enables the button client-side,
+    // (b) the server's latestRender guard allows the range-draft enqueue.
+    const version = currentVersion(db, item.id);
+    db.run(
+      'INSERT INTO renders (id, content_id, version_id, status, duration_s, video_sha256, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      'rnd_rangetest01', item.id, version.id, 'succeeded', 60, 'abc000def111', new Date().toISOString(),
+    );
 
     const router = createRouter();
     registerEditor(router, { db, getSettings: () => settings });
@@ -72,7 +79,7 @@ test('editor workspace: range selector in preview pane, 0 jobs on select change,
       item: db.get('SELECT * FROM content_items WHERE id = ?', item.id),
       version: currentVersion(db, item.id),
       versions: db.all('SELECT * FROM content_versions WHERE content_id = ? ORDER BY version_no DESC', item.id),
-      render: null, urls: null, qc: null, approvals: [], posts: [], exports: [], transitions: [], costs: 0,
+      render: null, urls: { video: '/test-render.mp4' }, qc: null, approvals: [], posts: [], exports: [], transitions: [], costs: 0,
     });
     router.get('/api/fixture', (req, res) => ok(res, { detail: detail(), settings }));
     router.get('/api/content/:id', (req, res) => ok(res, detail()));

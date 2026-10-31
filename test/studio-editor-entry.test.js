@@ -23,7 +23,7 @@ const PAGE='<!doctype html><html><head><meta name="csrf-token" content="fixture"
 // reads; window.openEditor(step) runs the real #/editor route render
 const FIXTURE="import {api,state,mount} from '/js/lib.js';import {editorEntryCard,wireEditorEntry} from '/js/views/studio-editor-entry.js';import {render} from '/js/views/editor.js';"
   +"window.editorCalls=0;const f0=window.fetch;window.fetch=(u,...a)=>{if(/\\/editor$/.test(String(u)))window.editorCalls++;return f0(u,...a);};"
-  +"window.card=async(s,fresh=true)=>{const f=await api('GET','/api/fixture');const item={...f.detail.item,state:s};const box=document.getElementById('view');mount(box,editorEntryCard(item));wireEditorEntry(box,item,()=>true,{fresh});};"
+  +"window.card=async(s,fresh=true)=>{const f=await api('GET','/api/fixture');const LOCKED=new Set(['uploading','published']);const extra=LOCKED.has(s)?{}:{urls:{video:'/v.mp4'}};const item={...f.detail.item,...extra,state:s};const box=document.getElementById('view');mount(box,editorEntryCard(item));wireEditorEntry(box,item,()=>true,{fresh});};"
   +"window.openEditor=async(step)=>{const f=await api('GET','/api/fixture');state.settings=f.settings;await render(document.getElementById('view'),[f.detail.item.id],{step});window.editorReady=true;};"
   +"window.fixtureReady=true;";
 
