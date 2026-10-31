@@ -750,7 +750,7 @@ function openPublish(item, refresh) {
         const at = body.querySelector('[name=now]').checked || !date ? Date.now() : zonedMs(date, body.querySelector('[name=time]').value, state.tz);
         const near = Number.isFinite(at) ? nearbyVideos(posts, { contentId: item.id, at }) : [];
         mount(body.querySelector('[data-spacing]'), near.length
-          ? html`<p class="alert warn small">${SPACING_HOURS} ghante ke andar ek aur video: "${near[0].title}" (${near[0].published ? 'post hua' : 'jaayega'} ${fmtDate(near[0].at)}). Ek din mein ek video sabse achha chalta hai: ise thoda aage rakhein?</p>`
+          ? html`<p class="alert warn small">Within ${SPACING_HOURS} h: "${near[0].title}" (${near[0].published ? 'posted' : 'scheduled'} ${fmtDate(near[0].at)}). One video a day works best — move this one later?</p>`
           : '');
       };
       api('GET', '/api/posts').then((rows) => { posts = rows; nudge(); }).catch(() => {});

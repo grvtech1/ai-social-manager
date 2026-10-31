@@ -11,7 +11,7 @@ import { MissingRequirementError, IntegrationError } from '../core/errors.js';
 import {parseJson,sha256File} from '../core/util.js';
 import {ownedMediaFile} from '../content/editor-preview.js';
 
-const VOICE_LABEL = 'IndicF5 (aapki awaaz)';
+const VOICE_LABEL = 'IndicF5 (your voice)';
 
 /**
  * Compute a stable fingerprint for a set of narration scenes.
@@ -124,8 +124,8 @@ export async function synthesiseIndicF5({ scenes, dir, db, contentId, versionId:
   }
   if (status === 'changed') {
     throw new MissingRequirementError(
-      'Script badal gaya hai — Poori AI video se awaaz dobara banao',
-      'Studio → Poori AI video',
+      'Script has changed — regenerate voice via Full AI video',
+      'Studio → Full AI video',
     );
   }
   // status === 'found' or 'legacy' — asset is non-null

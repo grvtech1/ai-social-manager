@@ -109,7 +109,7 @@ export async function mountTrending(el, hooks) {
   el.querySelectorAll('[data-post]').forEach((b) => {
     b.onclick = () => act(b, async () => {
       await api('POST', '/api/image-posts', { kind: 'news', topicId: b.dataset.post });
-      toast('Post ban raha hai (ek minute): Posts mein dikhega');
+      toast('Creating post (takes a minute) — will appear in Posts');
       location.hash = '#/posts';
     });
   });

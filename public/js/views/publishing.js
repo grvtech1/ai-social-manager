@@ -104,7 +104,7 @@ export async function render(el) {
     el.querySelector('[data-reset-trial]')?.addEventListener('click', (e) => act(e.target, async () => {
       await api('POST', '/api/accounts/instagram/reset-trial-ineligible');
       await load();
-    }, 'Trial Reel reset — dobara try ho sakta hai'));
+    }, 'Trial Reel reset — ready to try again'));
     el.querySelector('[data-igtoken]')?.addEventListener('click', () => {
       const close = modal('Paste an Instagram access token', html`<p class="small">Meta App Dashboard → your app → Instagram → API setup with Instagram login → Generate access token for your account. The token is encrypted with Windows DPAPI on this PC; it is never displayed again or written to logs.</p>${field({ label: 'Long-lived access token', name: 'token', type: 'password', attrs: 'autocomplete="off"' })}<button class="btn primary" data-go type="button">Connect</button>`.toString(), {
         onMount: (m) => {

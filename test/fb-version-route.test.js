@@ -191,10 +191,9 @@ test('fb-version route: GET is not phone-blocked (future-proofing, phone can rea
 
 // ── publisher error message ───────────────────────────────────────────────────
 
-test('publisher: MissingRequirementError hint for missing FB version contains Hinglish button hint', async () => {
+test('publisher: MissingRequirementError hint for missing FB version contains the button hint', async () => {
   const { publisherFbHint } = await import('../src/publishing/publisher.js');
   assert.ok(typeof publisherFbHint === 'string', 'publisherFbHint must be exported as a string constant');
-  assert.match(publisherFbHint, /Facebook version abhi nahi bana/);
-  assert.match(publisherFbHint, /Facebook version banao/);
-  assert.match(publisherFbHint, /dobara render/i);
+  assert.match(publisherFbHint, /Facebook version not available/i);
+  assert.match(publisherFbHint, /Create Facebook version/i);
 });

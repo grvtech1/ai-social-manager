@@ -2,16 +2,16 @@
 // PC: the app sorts them itself, asks with chips when unsure, and a rule it suggests does nothing until he says yes.
 import { api, act, html, modal, mount, toast, fmtDate } from '../lib.js';
 
-const RATE = [['up', '👍', 'Achha'], ['meh', '😐', 'Theek-thaak'], ['down', '👎', 'Dislike']];
+const RATE = [['up', '👍', 'Good'], ['meh', '😐', 'Okay'], ['down', '👎', 'Dislike']];
 const EMOJI = Object.fromEntries(RATE.map(([k, e]) => [k, e]));
 
 /** The feedback dialog for one video. */
 export function openFeedback(item) {
   modal(`Feedback: ${item.title}`, html`
-    <p class="small muted">Jo laga woh apne shabdon mein likho. This does not go to any AI (stored in the app database and its backups). App khud samjhega, na samjhe to poochhega.</p>
+    <p class="small muted">Write your thoughts in your own words. This does not go to any AI (stored in the app database and its backups). The app reads it itself and may ask a follow-up.</p>
     <div class="seg" role="group" aria-label="Rating">${RATE.map(([k, e, label]) => html`<button type="button" data-rate="${k}" aria-pressed="false" title="${label}">${e} ${label}</button>`)}</div>
-    <label class="field"><span>Kya laga?</span><textarea data-fb-text maxlength="2000" rows="3" placeholder="Jaise: speed slightly off, or the tip form section is missing"></textarea></label>
-    <div class="row"><button class="btn primary" data-fb-send type="button">Bhejo</button></div>
+    <label class="field"><span>What did you think?</span><textarea data-fb-text maxlength="2000" rows="3" placeholder="e.g. speed slightly off, or the tip form section is missing"></textarea></label>
+    <div class="row"><button class="btn primary" data-fb-send type="button">Submit</button></div>
     <div data-fb-result></div>
     <h3>Earlier on this video</h3><div data-fb-list><p class="muted small">…</p></div>`.toString(), { wide: true, onMount: (root) => setup(root, item) });
 }
@@ -26,19 +26,19 @@ function setup(root, item) {
       root.querySelectorAll('[data-rate]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.rate === rating)));
     };
   });
-  const tagList = (tags) => (tags.length ? html`<p class="small">Samjha: ${tags.map((t) => html`<span class="badge info">${labels[t.tag] ?? t.tag}</span> `)}</p>` : '');
+  const tagList = (tags) => (tags.length ? html`<p class="small">Understood: ${tags.map((t) => html`<span class="badge info">${labels[t.tag] ?? t.tag}</span> `)}</p>` : '');
   const showResult = (r) => {
     const fb = r.feedback;
     mount($('[data-fb-result]'), html`<div class="card">
       ${tagList(fb.tags.filter((t) => t.tag !== 'pace_unsure'))}
       ${r.ask ? html`<p class="small"><strong>${r.ask.question}</strong></p><div class="row">${r.ask.chips.map((c) => html`<button class="btn sm" type="button" data-pick="${c.tag}">${c.label}</button>`)}</div>` : ''}
-      ${r.suggestions?.length ? html`<p class="small muted">Aage bhi aisa hi chahiye? Rule tabhi chalega jab aap haan bolo, aur kabhi bhi wapas le sakte ho.</p>${r.suggestions.map((s) => html`<div class="row small"><span>${s.text}</span><button class="btn sm" type="button" data-rule="${s.key}">Yes, keep this rule</button></div>`)}` : ''}
+      ${r.suggestions?.length ? html`<p class="small muted">Want this every time? The rule only runs when you say yes, and you can turn it off any time.</p>${r.suggestions.map((s) => html`<div class="row small"><span>${s.text}</span><button class="btn sm" type="button" data-rule="${s.key}">Yes, keep this rule</button></div>`)}` : ''}
     </div>`);
     $('[data-fb-result]').querySelectorAll('[data-pick]').forEach((b) => {
       b.onclick = () => act(b, async () => {
         showResult({ ...(await api('POST', `/api/feedback/${fb.id}/pick`, { tag: b.dataset.pick })), ask: null });
         await loadList();
-      }, 'Yaad rakh liya');
+      }, 'Noted');
     });
     $('[data-fb-result]').querySelectorAll('[data-rule]').forEach((b) => {
       // The button stays off once the rule is kept (act() turns its own button back on when it finishes).
@@ -47,7 +47,7 @@ function setup(root, item) {
         const kept = await act(null, async () => {
           await api('POST', `/api/learning/rules/${encodeURIComponent(b.dataset.rule)}/confirm`);
           return true;
-        }, 'Rule rakh liya: Reports & learning → Rules mein dikhega');
+        }, 'Rule saved — visible in Reports & learning → Rules');
         if (kept) b.textContent = 'Rule is active';
         else b.disabled = false;
       };
@@ -62,13 +62,13 @@ function setup(root, item) {
   $('[data-fb-send]').onclick = (e) => act(e.currentTarget, async () => {
     const text = $('[data-fb-text]').value.trim();
     if (!rating && !text) {
-      toast('Ek rating ya kuch shabd likho', 'bad');
+      toast('Add a rating or write a comment', 'bad');
       return;
     }
     const r = await api('POST', `/api/content/${item.id}/feedback`, { rating, text: text || null });
     showResult(r);
     $('[data-fb-text]').value = '';
     await loadList();
-  }, 'Feedback rakh liya');
+  }, 'Feedback saved');
   loadList().catch((err) => mount($('[data-fb-list]'), html`<p class="small text-bad">Could not load: ${err.message}</p>`));
 }

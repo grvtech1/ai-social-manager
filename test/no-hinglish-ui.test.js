@@ -1,7 +1,9 @@
 /**
  * No Hinglish in UI string literals.
- * Scans public/js/**\/*.js and public/index.html for common Hinglish words.
- * Every violation must be moved to public/js/strings.js (client) or src/core/messages.js (server).
+ * Scans public/js/**\/*.js, public/index.html, and src/**\/*.js for common Hinglish words.
+ * Every violation must be fixed inline as plain English.
+ * Lines that intentionally contain Hinglish (content-generation, AI prompts, analysis) must carry
+ * a trailing `// hinglish-ok: <reason>` marker; the guard skips them.
  * Run: node --disable-warning=ExperimentalWarning --import ./test/env.mjs --test test/no-hinglish-ui.test.js
  */
 import './helpers.js';
@@ -21,10 +23,16 @@ const HINGLISH_WORDS = [
   'sujhao', 'bachao', 'jaari', 'purana', 'hissa',
   'awaaz', 'muqabla', 'agla', 'kaam', 'wala', 'wali', 'wahi',
   'chal raha', 'ruka hua', 'ho gaya',
-  // Added by C1 widening
+  // Added by C1 first widening
   'ne likha', 'ki list', 'ke baad',
   'wale', 'aapki', 'apna', 'sirf',
   'jayega', 'honge', 'banega', 'chuki',
+  // Added by C1 second widening (feedback-box, studio, server jobs/media)
+  'yahan', 'kaato', 'ho raha', 'ho rahi', 'mili', 'jodo',
+  'dobara', 'achha', 'theek', 'chuno', 'lagao',
+  'hoga', 'hogi', 'raha hai', 'rahi hai', 'chahiye',
+  'kuch', 'thoda', 'badla', 'aayi', 'jaayega',
+  'ghante', 'wapas', 'likho', 'batao', 'shabd',
 ];
 
 /**
@@ -38,11 +46,16 @@ const ALLOWLIST = {
 };
 
 // Remove single-line (//) and block (/* */) comments so we don't flag developer notes.
+// Lines marked with `// hinglish-ok: <reason>` are intentional content strings — remove them too.
 function stripComments(src) {
   return src
     .replace(/\/\*[\s\S]*?\*\//g, '')
+    // Remove entire lines that are pure single-line comments
     .replace(/^\s*\/\/.*$/gm, '')
-    .replace(/\s+\/\/[^'"`\n]*$/gm, ''); // trailing comment on a code line
+    // Remove lines with a hinglish-ok marker (intentional Hinglish content/analysis lines)
+    .replace(/^.*\/\/\s*hinglish-ok\b.*$/gm, '')
+    // Remove trailing comments on code lines (but not hinglish-ok — already removed above)
+    .replace(/\s+\/\/[^'"`\n]*$/gm, '');
 }
 
 function collectJs(dir, out = []) {
@@ -93,15 +106,14 @@ test('No Hinglish UI strings outside strings.js / status.js', () => {
       .join('\n');
     assert.fail(
       `${violations.length} Hinglish UI string(s) found outside centralized modules.\n` +
-      `Move each to public/js/strings.js (UI) or src/core/messages.js (server).\n\n` +
+      `Replace each with plain English, or move shared constants to public/js/strings.js.\n\n` +
       msg,
     );
   }
 });
 
-test('No Hinglish user-facing strings in server code outside messages.js', () => {
+test('No Hinglish user-facing strings in server code (src/)', () => {
   const srcDir = path.join(ROOT, 'src');
-  const messagesJs = path.join(srcDir, 'core', 'messages.js');
 
   // Allowlist: files that may contain Hinglish because they GENERATE or ANALYSE
   // Hinglish content (AI prompts, script style guides, QC pattern matchers,
@@ -130,8 +142,6 @@ test('No Hinglish user-facing strings in server code outside messages.js', () =>
     'src/media/romanise.js',
     'src/media/captions.js',
     'src/media/beats.js',
-    'src/media/tts-indicf5.js',
-    'src/media/tts.js',
     // Token / language analysis (Hinglish stop-word lists)
     'src/edit/tokens.js',
     // Learning content: example Hinglish lessons and decoder seed data
@@ -168,8 +178,8 @@ test('No Hinglish user-facing strings in server code outside messages.js', () =>
     // Presenter/animated build (Hinglish pose labels)
     'src/presenter/animated/build.js',
     'src/presenter/path-validate.js',
-    // Media render/edit helpers that reference Hinglish script content
-    'src/media/render.js',
+    // Media render/edit helpers: vast majority is script-content processing; user-facing errors must
+    // be English — use // hinglish-ok for any intentional Hinglish line in the unscanned helpers.
     'src/media/edit-settings.js',
     'src/media/takes.js',
     'src/media/voice-engines.js',
@@ -185,9 +195,7 @@ test('No Hinglish user-facing strings in server code outside messages.js', () =>
     'src/content/edit-chat-takes.js',
     // Delivery cues: STRESS_TIERS is a content-analysis structure for detecting stress patterns in scripts
     'src/content/delivery.js',
-    // Jobs handlers (worker internal Hinglish status strings in job data, not UI)
-    'src/jobs/handlers.js',
-    'src/jobs/compare-job.js',
+    // Jobs: all user-facing strings must be English; use // hinglish-ok for any intentional content.
     // Community comments (draft reply generation)
     'src/community/comments.js',
     // Research comparison (idea scoring examples)
@@ -212,8 +220,6 @@ test('No Hinglish user-facing strings in server code outside messages.js', () =>
 
   for (const file of files) {
     const rel = path.relative(ROOT, file).replace(/\\/g, '/');
-    // Skip messages.js (this IS the centralized module) and allowlisted AI prompt files
-    if (file === messagesJs) continue;
     if (SERVER_ALLOWLIST.has(rel)) continue;
     // Only check files that actually exist
     if (!fs.existsSync(file)) continue;
@@ -239,8 +245,8 @@ test('No Hinglish user-facing strings in server code outside messages.js', () =>
       .map((v) => `  ${v.file}: "${v.word}" in: …${v.ctx}…`)
       .join('\n');
     assert.fail(
-      `${violations.length} Hinglish server string(s) found outside src/core/messages.js.\n` +
-      `Move each to src/core/messages.js as English, import at the call site.\n\n` +
+      `${violations.length} Hinglish server string(s) found.\n` +
+      `Replace each with plain English inline, or mark intentional content lines with // hinglish-ok: <reason>.\n\n` +
       msg,
     );
   }

@@ -33,7 +33,7 @@ function pollRangeJob(box, jobId) {
         box.querySelector('[data-range-go]')?.removeAttribute('disabled');
         // terminal state — no further setTimeout
       } else if (['failed', 'cancelled'].includes(j.status)) {
-        rangeStatus(box, `Range preview fail hua: ${j.error ?? 'kuch problem aayi'}`, true);
+        rangeStatus(box, `Range preview failed: ${j.error ?? 'something went wrong'}`, true);
         box.querySelector('[data-range-go]')?.removeAttribute('disabled');
         // terminal state — no further setTimeout
       } else {
@@ -60,7 +60,7 @@ function wireRangePreview(box, { id, versionId }) {
     const to = Number(box.querySelector('[data-range-to]').value);
     if (to < from) { rangeStatus(box, '"To" scene cannot come before "From"', true); return; }
     btn.disabled = true;
-    rangeStatus(box, 'Queue ho raha hai…');
+    rangeStatus(box, 'Queuing…');
     try {
       const r = await api('POST', `/api/content/${encodeURIComponent(id)}/editor/range-draft`, { versionId, sceneFrom: from, sceneTo: to });
       rangeStatus(box, 'Render running…');

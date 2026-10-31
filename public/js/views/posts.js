@@ -248,6 +248,7 @@ function readSlides(form, d) {
  */
 function shotForm(d) {
   const after = d.spec.slides.slice(0, -1).map((s, i) => ({ value: String(i), label: `After slide ${i + 1}${i === 0 ? ' (cover)' : ''}` }));
+  const headingHelp = 'E.g. "Mere account mein aisa dikh raha hai" or "KYA HUA"'; // hinglish-ok: example heading in user's own content style (screenshot slide)
   return html`
     <details class="card">
       <summary><strong>Add a real screenshot or photo</strong> <span class="small muted">· proof people trust: the real app screen, or a real news photo with its credit</span></summary>
@@ -257,7 +258,7 @@ function shotForm(d) {
           <label class="check"><input type="radio" name="pic" value="photo"> Real photo (news, product) with credit</label>
         </div>
         <label class="field"><span>Picture (PNG or JPG)</span><input type="file" name="file" accept="image/png,image/jpeg" required></label>
-        ${field({ label: 'Heading (optional)', name: 'heading', value: '', help: 'E.g. "Mere account mein aisa dikh raha hai" or "KYA HUA"' })}
+        ${field({ label: 'Heading (optional)', name: 'heading', value: '', help: headingHelp })}
         ${field({ label: 'Caption under it (optional)', name: 'caption', value: '', attrs: `maxlength="${templated(d) ? 200 : 120}"`, help: `At most ${templated(d) ? 200 : 120} characters; *star* a key word.` })}
         ${field({ label: 'Where', name: 'after', type: 'select', value: String(Math.min(1, after.length - 1)), options: after })}
         <div data-pic="screenshot">${field({ label: 'I checked: no email, phone number, name, chat or other personal detail shows in it', name: 'checked', type: 'checkbox', value: false })}</div>
@@ -299,7 +300,7 @@ function hooksCard(d) {
     <div class="card hooks-card">
       <h3>More hooks <span class="small muted">· Other AI-written covers; click to regenerate</span></h3>
       <p class="small">Current cover: <strong class="hook-now">${hookHtml(d.spec.slides[0]?.hook)}</strong></p>
-      <ul class="hook-list">${options.map((h, i) => html`<li><span class="hook-text">${hookHtml(h)}</span><button class="btn sm" type="button" data-hook="${i}">Ye lagao</button></li>`)}</ul>
+      <ul class="hook-list">${options.map((h, i) => html`<li><span class="hook-text">${hookHtml(h)}</span><button class="btn sm" type="button" data-hook="${i}">Use this</button></li>`)}</ul>
     </div>`;
 }
 
@@ -497,15 +498,15 @@ async function drawDetail(el, id, refresh) {
   el.querySelectorAll('[data-hook]').forEach((b) => b.addEventListener('click', (e) => {
     const hook = d.spec.hookOptions?.[Number(b.dataset.hook)];
     if (!hook) return;
-    act(e.currentTarget, () => api('POST', `/api/image-posts/${id}/hook`, { hook }), 'Hook badla: cover dobara ban raha hai…').then((r) => r && drawDetail(el, id, refresh));
+    act(e.currentTarget, () => api('POST', `/api/image-posts/${id}/hook`, { hook }), 'Hook updated — cover rebuilding…').then((r) => r && drawDetail(el, id, refresh));
   }));
   el.querySelector('.photo-search')?.addEventListener('submit', (e) => {
     e.preventDefault();
     const q = String(readForm(e.target).q ?? '').trim();
     const box = el.querySelector('.photo-results');
-    if (q.length < 2) return toast('Likho photo mein kya dikhe, jaise "Tesla Roadster"', 'bad');
+    if (q.length < 2) return toast('Enter what to show in the photo, e.g. "Tesla Roadster"', 'bad');
     act(e.submitter, async () => {
-      mount(box, html`<div class="small muted">Wikimedia Commons mein searching…</div>`);
+      mount(box, html`<div class="small muted">Searching Wikimedia Commons…</div>`);
       const data = await api('POST', `/api/image-posts/${id}/photos/search`, { q });
       mount(box, photoResults(d, data));
       box.querySelectorAll('[data-photo]').forEach((b) => b.addEventListener('click', (ev) => {
@@ -513,7 +514,7 @@ async function drawDetail(el, id, refresh) {
         if (!p) return;
         const cover = b.dataset.use === 'cover';
         act(ev.currentTarget, () => api('POST', `/api/image-posts/${id}/photos`, { title: p.title, use: cover ? 'cover' : 'slide', after: 0 }),
-          cover ? 'Photo cover par lag rahi hai: slides rebuilding…' : 'Building photo slide…').then((r) => r && drawDetail(el, id, refresh));
+          cover ? 'Adding to cover — slides rebuilding…' : 'Building photo slide…').then((r) => r && drawDetail(el, id, refresh));
       }));
       return data;
     });

@@ -139,8 +139,8 @@ export async function mountEditRoom(el, detail, refresh, stillShown = () => true
                     return html`<div class="word-trim-item${excluded ? ' excluded' : ''}">
                       <span>${w.text}</span><span class="small muted"> ${w.start.toFixed(2)}–${w.end.toFixed(2)}s${snap ? ' ·' : ''}</span>
                       <div class="row">
-                        <button class="btn sm" data-trim-word-start="${w.index}" type="button" ${busy ? 'disabled' : ''}>Yahan se kaato (shuru)</button>
-                        <button class="btn sm" data-trim-word-end="${w.index}" type="button" ${busy ? 'disabled' : ''}>Yahan tak kaato (ant)</button>
+                        <button class="btn sm" data-trim-word-start="${w.index}" type="button" ${busy ? 'disabled' : ''}>Trim from here (start)</button>
+                        <button class="btn sm" data-trim-word-end="${w.index}" type="button" ${busy ? 'disabled' : ''}>Trim to here (end)</button>
                       </div>
                     </div>`;
                   })

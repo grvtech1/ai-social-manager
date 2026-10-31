@@ -57,7 +57,7 @@ test('the same prompt goes once to each eligible AI; the result says valid JSON 
   // Free legs are $0 in the cost ledger, marked as a compare.
   const costs = db.all('SELECT provider, operation, actual_usd FROM cost_ledger');
   assert.equal(costs.length, 2);
-  assert.ok(costs.every((c) => c.actual_usd === 0 && c.operation === 'script (muqabla)'));
+  assert.ok(costs.every((c) => c.actual_usd === 0 && c.operation === 'script (compare)'));
 });
 
 test('one model per AI (exactly N calls), no fallback to another AI, and the cache is never used', async (t) => {
@@ -88,12 +88,12 @@ test('an AI whose circuit opened after the plan is shown as "busy" (no request),
   assert.deepEqual(skipped, []);
 });
 
-test('an AI whose circuit is open before the run is left out and listed as skipped ("busy / abhi band")', async (t) => {
+test('an AI whose circuit is open before the run is left out and listed as skipped ("busy / unavailable")', async (t) => {
   const db = freshDb();
   const settings = settingsFor(db, { ai: { cacheResponses: false } });
   for (let i = 0; i < 3; i += 1) recordFailure('openrouter');
   t.mock.method(globalThis, 'fetch', routes());
-  await assert.rejects(runCompareCalls(args(db, settings)), (err) => err.code === 'compare_too_few' && /busy \/ abhi band/.test(err.message));
+  await assert.rejects(runCompareCalls(args(db, settings)), (err) => err.code === 'compare_too_few' && /busy \/ unavailable/.test(err.message));
 });
 
 test('a valid answer that does not match the structure is a failed JSON result', async (t) => {
@@ -145,13 +145,13 @@ test('PRIVACY: feedback text is refused before any request', async (t) => {
   assert.equal(fetch.requests.length, 0);
 });
 
-test('only one AI has its key: the compare is refused before any request ("key nahi hai")', async (t) => {
+test('only one AI has its key: the compare is refused before any request ("no key")', async (t) => {
   const db = freshDb();
   const settings = settingsFor(db, { ai: { cacheResponses: false } });
   const fetch = routes();
   t.mock.method(globalThis, 'fetch', fetch);
   const secrets = fakeSecrets(['gemini_api_key', 'agentrouter_api_key']);
-  await assert.rejects(runCompareCalls(args(db, settings, { secrets })), (err) => err.code === 'compare_too_few' && /key nahi hai/.test(err.message));
+  await assert.rejects(runCompareCalls(args(db, settings, { secrets })), (err) => err.code === 'compare_too_few' && /no key/.test(err.message));
   assert.equal(fetch.requests.length, 0);
 });
 

@@ -22,7 +22,7 @@ function blank(type) {
   if (type === 'timeline') return { type, events: [{ date: '', what: '' }, { date: '', what: '' }] };
   if (type === 'access') return { type, title: 'What we send to the AI', items: [{ label: 'Email', icon: 'mail' }, { label: 'Browser', icon: 'globe' }] };
   if (type === 'quote') return { type, text: '' };
-  return { type: 'end', question: '', cta: 'Comment mein batao' };
+  return { type: 'end', question: '', cta: 'Comment mein batao' }; // hinglish-ok: default CTA text for a motion card — this is video content, not UI
 }
 
 /** A copy of `obj` with `value` at `path` ("items.1.text"); empty text removes the key. */
