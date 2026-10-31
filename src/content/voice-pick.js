@@ -5,6 +5,10 @@
 // 31 Oct 2026: pickNarration (Viterbi) and smoothPausesBuffer for the voice flow port.
 
 import { ffmpeg } from '../media/ffmpeg.js';
+import { skel as _heardSkel, skelMatchRatio } from '../voice/skeleton.js';
+
+// Re-export so existing callers (tests, qc/run.js) can import from voice-pick.js.
+export { skelMatchRatio };
 
 // Silencedetect params matching pick_build.mjs (breach v3, 25 Oct 2026):
 // -38 dB noise threshold, 0.22 s minimum silence duration.
@@ -292,138 +296,9 @@ function textCommaCount(text) {
   return (String(text ?? '').match(/[,?।!]/g) ?? []).length;
 }
 
-// ── Consonant-skeleton heard-match (port of pick_build.py skel + difflib) ─────
-
-// Devanagari consonant → ASCII phoneme (NFD base chars only; nukta handled below).
-const _DEVA_CONS = new Map([
-  ['क','k'],['ख','kh'],['ग','g'],['घ','gh'],['ङ','n'],
-  ['च','ch'],['छ','chh'],['ज','j'],['झ','jh'],['ञ','n'],
-  ['ट','t'],['ठ','th'],['ड','d'],['ढ','dh'],['ण','n'],
-  ['त','t'],['थ','th'],['द','d'],['ध','dh'],['न','n'],
-  ['प','p'],['फ','ph'],['ब','b'],['भ','bh'],['म','m'],
-  ['य','y'],['र','r'],['ल','l'],['व','v'],
-  ['श','sh'],['ष','sh'],['स','s'],['ह','h'],
-]);
-// Nukta-modified consonants (e.g. ज़ → z, फ़ → f).
-const _DEVA_NUKTA = new Map([
-  ['क','q'],['ख','kh'],['ग','g'],['ज','z'],['ड','r'],['ढ','rh'],['फ','f'],['य','y'],
-]);
-const _ANUSVARA = new Set(['ं', 'ँ']); // ं ँ
-const _HALANT   = '्';   // ्
-const _NUKTA    = '़';   // ़
-
-/**
- * Lightweight Devanagari → ASCII romanisation (matches pick_build.py roman()).
- * Non-Devanagari characters (including Latin, punctuation, digits) pass through.
- * @param {string} text
- * @returns {string}
- */
-function _devaRoman(text) {
-  const s = String(text ?? '').normalize('NFD');
-  let out = '';
-  let i = 0;
-  while (i < s.length) {
-    const ch = s[i];
-    const nx = s[i + 1] ?? '';
-    if (_DEVA_CONS.has(ch)) {
-      if (nx === _NUKTA && _DEVA_NUKTA.has(ch)) {
-        out += _DEVA_NUKTA.get(ch);
-        i += 2;
-      } else {
-        out += _DEVA_CONS.get(ch);
-        i++;
-      }
-    } else if (_ANUSVARA.has(ch)) {
-      out += 'n';
-      i++;
-    } else if (ch === _NUKTA || ch === _HALANT) {
-      i++;   // consume silently
-    } else {
-      out += ch;
-      i++;
-    }
-  }
-  return out;
-}
-
-/**
- * Consonant-only skeleton (matches pick_build.py skel()):
- * 1. Romanise Devanagari.
- * 2. Fold phonetic equivalents (ph→f, q→k, w→v, z→j, x→ks, tion→shn).
- * 3. Strip non-alpha, strip vowels+h+y, collapse runs.
- * @param {string} text
- * @returns {string}
- */
-function _heardSkel(text) {
-  let s = _devaRoman(text).toLowerCase();
-  s = s.replace(/tion/g, 'shn');
-  s = s.replace(/ph/g, 'f').replace(/x/g, 'ks')
-       .replace(/q/g,  'k').replace(/w/g, 'v').replace(/z/g, 'j');
-  s = s.replace(/c(?!h)/g, 'k');
-  s = s.replace(/[^a-z]/g, '');
-  s = s.replace(/[aeiouhy]/g, '');
-  return s.replace(/(.)\1+/g, '$1');
-}
-
-/**
- * Longest-common-substring within the slice [alo,ahi) × [blo,bhi).
- * Returns {i, j, k} where k is the match length (0 if none).
- * @internal
- */
-function _longestMatch(a, b, alo, ahi, blo, bhi) {
-  let besti = alo, bestj = blo, bestk = 0;
-  const j2len = new Map();
-  for (let i = alo; i < ahi; i++) {
-    const next = new Map();
-    for (let j = blo; j < bhi; j++) {
-      if (a[i] !== b[j]) continue;
-      const k = (j2len.get(j - 1) ?? 0) + 1;
-      next.set(j, k);
-      if (k > bestk) { besti = i - k + 1; bestj = j - k + 1; bestk = k; }
-    }
-    // replace j2len with next (immutable update pattern)
-    j2len.clear();
-    for (const [k, v] of next) j2len.set(k, v);
-  }
-  return { i: besti, j: bestj, k: bestk };
-}
-
-/**
- * All non-adjacent matching blocks (Ratcliff/Obershelp, matches Python difflib).
- * @internal
- * @returns {Array<[number,number,number]>}  [i, j, k] each
- */
-function _matchingBlocks(a, b, alo = 0, ahi = a.length, blo = 0, bhi = b.length) {
-  const { i, j, k } = _longestMatch(a, b, alo, ahi, blo, bhi);
-  if (k === 0) return [];
-  const blocks = [];
-  if (alo < i && blo < j)         blocks.push(..._matchingBlocks(a, b, alo, i, blo, j));
-  blocks.push([i, j, k]);
-  if (i + k < ahi && j + k < bhi) blocks.push(..._matchingBlocks(a, b, i + k, ahi, j + k, bhi));
-  return blocks;
-}
-
-/**
- * Consonant-skeleton similarity score between a heard transcript and a unit's
- * script text. Equivalent to:
- *   difflib.SequenceMatcher(None, skel(heard), skel(text)).ratio()
- *
- * Returns a value in [0, 1]; 1.0 = identical consonant skeletons.
- * Used by goodTakes to pick near-best takes (reference: pick_build.py good_takes()).
- *
- * @param {string} heard  – Whisper transcript of the take
- * @param {string} text   – the unit's script text (Devanagari or mixed)
- * @returns {number}
- */
-export function skelMatchRatio(heard, text) {
-  const a = _heardSkel(heard);
-  const b = _heardSkel(text);
-  if (a.length === 0 && b.length === 0) return 1.0;
-  const total = a.length + b.length;
-  if (total === 0) return 1.0;
-  const M = _matchingBlocks(a, b).reduce((s, [,, k]) => s + k, 0);
-  return (2 * M) / total;
-}
+// ── Consonant-skeleton heard-match ───────────────────────────────────────────
+// roman/skel/skelMatchRatio/normalizeNumbers now live in src/voice/skeleton.js.
+// skelMatchRatio is re-exported above; _heardSkel is aliased to skel for internal use.
 
 /**
  * Filter to "good takes" for one unit (reference: pick_build_v3.py good_takes()):
