@@ -4,6 +4,7 @@
 
 /** All available placement zones in the 1080×1920 output frame. */
 export const ZONES = Object.freeze([
+  { id: 'full',      x: 0,   y: 0,    w: 1080, h: 1920 }, // full-screen moves (kinetic-word, non-face layouts)
   { id: 'card',      x: 40,  y: 160,  w: 1000, h: 540  },
   { id: 'top',       x: 40,  y: 80,   w: 1000, h: 320  },
   { id: 'bottom',    x: 40,  y: 1550, w: 1000, h: 350  },
