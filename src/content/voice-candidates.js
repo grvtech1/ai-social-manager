@@ -206,7 +206,17 @@ export async function importVoiceCandidates({db,run,files,kaggle,dir,inspect=pro
         db.run("INSERT INTO assets (id,kind,path,original_name,sha256,origin,usage_rights,voice_consent,illustrative,privacy_checked,content_id,created_at,meta_json,platforms_allowed_json) VALUES (?,'voice_candidate',?,?,?,'generated','owned',1,0,1,?,?,?,'[\"youtube\",\"instagram\",\"facebook\"]')",candidate.id,path.join(paths.uploads,`${candidate.id}.wav`),candidate.file,candidate.sha256,run.content_id,nowIso(),JSON.stringify(meta));
       }
     });
-    return {schemaVersion:1,runId:run.id,rules:RULES,units:source};
+    // Phase 5 (31 Oct 2026): preserve the manifest's engine, rules, and top-level weights hash.
+    // Earlier code hard-coded RULES (= indicf5-tightened-v1), so re-validation of stored VoxCPM2
+    // candidateSets failed: the model check compared 'openbmb/VoxCPM2' against the IndicF5 rule.
+    // Storing the actual manifest values lets candidateSource re-validate any engine correctly.
+    const storedEngine=manifest.engine??'indicf5';
+    const storedRules=manifest.rules??RULES;
+    return {
+      schemaVersion:1,runId:run.id,engine:storedEngine,rules:storedRules,
+      ...(storedEngine==='voxcpm2'&&manifest.weightsSha256?{model:manifest.model,weightsSha256:manifest.weightsSha256}:{}),
+      units:source,
+    };
   }catch(error){for(const file of created)if(fs.existsSync(file))fs.rmSync(file,{force:true});throw error;}
 }
 
@@ -238,7 +248,12 @@ export function listVoiceCandidates(db,contentId) {
       ...(stalePicks?{stalePicks:true,staleWarning:'Voice takes purane ho gaye — script badli, naye takes banao'}:{})};
   }
   const selected=new Map((meta.voiceSelections??[]).map(s=>[s.unitId,s.candidateId]));
-  return {versionId:version.id,fingerprint,runId:candidateSet.runId,available:true,units:candidateSet.units.map(unit=>{
+  // Phase 5 (31 Oct 2026): expose the engine that produced this candidate set so the UI can
+  // show a chip per take.  Prefer voice_runs.engine (the authoritative source, migration 30);
+  // fall back to 'indicf5' for old runs that pre-date the column or were pruned.
+  const voiceRunRow=db.get('SELECT engine FROM voice_runs WHERE id=?',candidateSet.runId);
+  const runEngine=voiceRunRow?.engine??'indicf5';
+  return {versionId:version.id,fingerprint,runId:candidateSet.runId,runEngine,available:true,units:candidateSet.units.map(unit=>{
     // Slice 5: smart pick hint — best seed by ASR score + key-term coverage (no pause data stored).
     // Omitted when asrScore unavailable; shown in the UI only when it differs from the user's pick.
     let smartPickSeed=null;
