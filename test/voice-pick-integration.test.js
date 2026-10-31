@@ -76,20 +76,19 @@ async function fixture(db, smartPick, { manualSeeds = {} } = {}) {
     },
   };
 
-  // fullPausesDetect mock: candidates are iterated in manifest order (seed 7 then seed 21
-  // per unit). Even call index = seed 7 (count=5, excess for any text), odd = seed 21
-  // (count=0). Viterbi always picks seed 21 because ownCost(seed7) > ownCost(seed21)
-  // regardless of the text's comma count.
+  // statsDetect mock: candidates are iterated in manifest order (seed 7 then seed 21
+  // per unit). Even call index = seed 7 (sylPerS=11.0, 5 excess pauses → high ownCost),
+  // odd = seed 21 (sylPerS=7.8, 0 pauses → ownCost≈0). Viterbi always picks seed 21.
   let callIndex = 0;
-  const fullPausesDetect = async (_file) => {
+  const statsDetect = async (_file, _text) => {
     const isSeed7 = callIndex % 2 === 0;
     callIndex++;
     return isSeed7
-      ? { count: 5, longest: 0.65, totalPauseS: 0.5, pauses: [] }
-      : { count: 0, longest: 0,    totalPauseS: 0,   pauses: [] };
+      ? { sylPerS: 11.0, count: 5, longest: 0.65, innerPauses: [] }
+      : { sylPerS: 7.8,  count: 0, longest: 0,    innerPauses: [] };
   };
 
-  const candidateSet = await importVoiceCandidates({ db, run, files, kaggle, dir, inspect, fullPausesDetect });
+  const candidateSet = await importVoiceCandidates({ db, run, files, kaggle, dir, inspect, statsDetect });
   return { candidateSet, run };
 }
 

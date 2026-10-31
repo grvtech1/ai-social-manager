@@ -11,17 +11,17 @@
 // Exits 0 on pass, 1 on any failure.
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 // External paths (outside the repo — never read inside data/ or .env).
-const WAV_DIR     = 'C:\\Users\\Gaurav\\Documents\\AI-PopUp-work\\voice-data\\cursor-cc-run1';
-const UNITS_FILE  = 'C:\\Users\\Gaurav\\Documents\\AI-PopUp-work\\reels\\cursor-cc\\voice\\job-inputs\\units_v1.json';
-const ASR_FILE    = path.join(WAV_DIR, 'asr.json');
-const PICKS_V3_F  = 'C:\\Users\\Gaurav\\Documents\\AI-PopUp-work\\reels\\cursor-cc\\voice\\picks_v3.json';
-const OUT_DIR     = 'C:\\Users\\Gaurav\\Documents\\AI-PopUp-review\\190-PORT-VOICE-FLOW';
+const WAV_DIR      = 'C:\\Users\\Gaurav\\Documents\\AI-PopUp-work\\voice-data\\cursor-cc-run1';
+const UNITS_FILE   = 'C:\\Users\\Gaurav\\Documents\\AI-PopUp-work\\reels\\cursor-cc\\voice\\job-inputs\\units_v1.json';
+const ASR_FILE     = path.join(WAV_DIR, 'asr.json');
+const PICKS_V3_F   = 'C:\\Users\\Gaurav\\Documents\\AI-PopUp-work\\reels\\cursor-cc\\voice\\picks_v3.json';
+const TIMELINE_F   = 'C:\\Users\\Gaurav\\Documents\\AI-PopUp-work\\reels\\cursor-cc\\voice\\vo_timeline_v3.json';
+const OUT_DIR      = 'C:\\Users\\Gaurav\\Documents\\AI-PopUp-review\\190-PORT-VOICE-FLOW';
 
 // Chapter starts for this reel: units where a new scene begins.
 const CHAPTER_STARTS = new Set(['u02', 'u06', 'u11', 'u14', 'u18', 'u21']);
@@ -43,24 +43,6 @@ const GAP_CROSS_S   = 0.45;   // gap between units across a scene boundary
 function check(cond, label) {
   if (!cond) throw new Error(`FAIL: ${label}`);
   console.log(`  pass: ${label}`);
-}
-
-/** Run ffmpeg silencedetect on a WAV file; return the raw stderr string. */
-function silencedetectStderr(wavFile) {
-  const r = spawnSync('ffmpeg', [
-    '-i', wavFile,
-    '-af', 'silencedetect=noise=-38dB:d=0.22',
-    '-f', 'null', '-',
-  ], { encoding: 'utf8', timeout: 30_000 });
-  if (r.status !== 0 && !r.stderr) throw new Error(`ffmpeg failed on ${wavFile}: ${r.error}`);
-  return r.stderr ?? '';
-}
-
-/** Parse the Duration: h:m:s line from ffmpeg stderr. Returns 0 if absent. */
-function durationFromStderr(stderr) {
-  const m = /Duration:\s+(\d+):(\d+):([\d.]+)/.exec(stderr);
-  if (!m) return 0;
-  return Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]);
 }
 
 /**
@@ -104,21 +86,12 @@ function rmsDb(pcm) {
   return rms > 0 ? 20 * Math.log10(rms / 32768) : -Infinity;
 }
 
-// ── check ffmpeg is on PATH ────────────────────────────────────────────────
-
-{
-  const r = spawnSync('ffmpeg', ['-version'], { encoding: 'utf8' });
-  if (r.status !== 0) {
-    console.error('ffmpeg not found on PATH — install ffmpeg and try again.');
-    process.exit(1);
-  }
-}
-
 // ── load input data ───────────────────────────────────────────────────────
 
-const unitsJson = JSON.parse(fs.readFileSync(UNITS_FILE, 'utf8'));
-const asrData   = JSON.parse(fs.readFileSync(ASR_FILE, 'utf8'));
-const picksV3   = JSON.parse(fs.readFileSync(PICKS_V3_F, 'utf8'));
+const unitsJson  = JSON.parse(fs.readFileSync(UNITS_FILE, 'utf8'));
+const asrData    = JSON.parse(fs.readFileSync(ASR_FILE, 'utf8'));
+const picksV3    = JSON.parse(fs.readFileSync(PICKS_V3_F, 'utf8'));
+const timelineV3 = JSON.parse(fs.readFileSync(TIMELINE_F, 'utf8'));
 
 const units = unitsJson.units;   // [{id, text}, ...]
 
@@ -133,52 +106,42 @@ const units = unitsJson.units;   // [{id, text}, ...]
 }
 
 // ── import pure functions from voice-pick.js ──────────────────────────────
-// These are the same functions used by the app in production.
-// We avoid importing candidatePauses / candidateFullPauses (they need a job
-// context); we run ffmpeg directly with spawnSync instead.
 
 const mod = (p) => import(pathToFileURL(path.join(ROOT, p)).href);
-const { parseSilencedetectFull, countSyllables, pickNarration, smoothPausesBuffer } =
+const { countSyllables, wavStats, pickNarration, smoothPausesBuffer, remapTime } =
   await mod('src/content/voice-pick.js');
 
-// ── run silencedetect on every candidate WAV ─────────────────────────────
+// ── run wavStats on every candidate WAV ──────────────────────────────────
 
 const totalCandidates = units.reduce((n, u) => n + (asrData[u.id]?.takes?.length ?? 0), 0);
-console.log(`Running ffmpeg silencedetect on ${totalCandidates} WAV files (this takes ~1-2 min)...`);
+console.log(`Running wavStats on ${totalCandidates} WAV files (pure PCM, no ffmpeg)...`);
 
-// candidatesByUnit[i]: array of {seed, asrScore, heard, sylPerS, pauses, longest, fullPauses}
-// fullPauses is stored alongside but NOT passed to pickNarration (it only needs count/longest).
+// candidatesByUnit[i]: array of {seed, asrScore, heard, sylPerS, count, longest, innerPauses}
 const candidatesByUnit = [];
-// fullPausesByUnit[i][j]: full pause array for smoothPausesBuffer after picking
-const fullPausesByUnit = [];
 
 for (const unit of units) {
   const asrUnit = asrData[unit.id];
   if (!asrUnit) throw new Error(`asr.json missing unit ${unit.id}`);
-  const cands    = [];
-  const fpPerCand = [];
+  const cands = [];
   for (const take of asrUnit.takes) {
     const wavFile = path.join(WAV_DIR, `v_${unit.id}_s${take.seed}.wav`);
-    const stderr  = silencedetectStderr(wavFile);
-    const total   = durationFromStderr(stderr) || take.dur;
-    const full    = parseSilencedetectFull(stderr, total);
-    const syl     = countSyllables(unit.text);
-    const speech  = Math.max(take.dur - (full.totalPauseS ?? 0), 0.1);
+    const rawBuf  = fs.readFileSync(wavFile);
+    const pcm     = extractPcm(rawBuf);
+    const stats   = wavStats(pcm, SAMPLE_RATE, unit.text);
     cands.push({
-      seed:     take.seed,
-      asrScore: take.score,
-      heard:    take.heard,
-      sylPerS:  syl / speech,
-      pauses:   full.count,
-      longest:  full.longest,
+      seed:        take.seed,
+      asrScore:    take.score,
+      heard:       take.heard,
+      sylPerS:     stats.sylPerS,
+      pauses:      stats.count,
+      longest:     stats.longest,
+      innerPauses: stats.innerPauses,
     });
-    fpPerCand.push(full.pauses);
   }
   candidatesByUnit.push(cands);
-  fullPausesByUnit.push(fpPerCand);
 }
 
-console.log('silencedetect done. Running Viterbi...');
+console.log('wavStats done. Running Viterbi...');
 
 // ── run pickNarration ─────────────────────────────────────────────────────
 
@@ -214,12 +177,11 @@ for (let i = 0; i < units.length; i++) {
   const match   = ourSeed === v3Seed;
   if (match) matchCount++;
 
-  // Our rate: from the candidate we picked.
   const ourCand  = candidatesByUnit[i].find(c => c.seed === ourSeed);
   const ourRate  = ourCand?.sylPerS ?? 0;
   ourRates.push(ourRate);
 
-  const v3Rate   = v3Entry?.syl_per_s ?? 0;
+  const v3Rate = v3Entry?.syl_per_s ?? 0;
   v3Rates.push(v3Rate);
 
   lines.push(
@@ -256,11 +218,17 @@ for (let i = 1; i < units.length; i++) {
   const ourJump = Math.abs(ourRates[i] - ourRates[i - 1]);
   if (v3Jump > 1) {
     v3JumpCount++;
-    lines.push(`  ${units[i-1].id}→${units[i].id}: v3 jump=${v3Jump.toFixed(2)} syl/s (seeds ${picksV3.picks[units[i-1].id]?.seed}→${picksV3.picks[units[i].id]?.seed})`);
+    lines.push(
+      `  v3  ${units[i-1].id}→${units[i].id}: jump=${v3Jump.toFixed(2)} syl/s ` +
+      `(seeds ${picksV3.picks[units[i-1].id]?.seed}→${picksV3.picks[units[i].id]?.seed})`
+    );
   }
   if (ourJump > 1) {
     ourJumpCount++;
-    lines.push(`  ${units[i-1].id}→${units[i].id}: our jump=${ourJump.toFixed(2)} syl/s (seeds ${picked[i-1].seed}→${picked[i].seed})`);
+    lines.push(
+      `  ours ${units[i-1].id}→${units[i].id}: jump=${ourJump.toFixed(2)} syl/s ` +
+      `(seeds ${picked[i-1].seed}→${picked[i].seed})`
+    );
   }
 }
 if (v3JumpCount === 0 && ourJumpCount === 0) lines.push('  None.');
@@ -279,29 +247,39 @@ const pcmParts = [Buffer.alloc(Math.round(LEAD_S * SAMPLE_RATE) * 2)];  // lead 
 let shortenedUnits = 0;
 let totalSavedMs   = 0;
 
+// cutsPerUnit[i] = cuts[] for unit i (populated below)
+const cutsPerUnit    = [];
+const rawPcmPerUnit  = [];
+
 for (let i = 0; i < units.length; i++) {
-  const unit        = units[i];
-  const seed        = picked[i].seed;
-  const takeIdx     = asrData[unit.id].takes.findIndex(t => t.seed === seed);
-  const fp          = fullPausesByUnit[i][takeIdx] ?? [];
-  const commaCount  = (unit.text.match(/[,?।!]/g) ?? []).length;
+  const unit       = units[i];
+  const seed       = picked[i].seed;
+  const cand       = candidatesByUnit[i].find(c => c.seed === seed);
+  const commaCount = (unit.text.match(/[,?।!]/g) ?? []).length;
 
   const wavFile = path.join(WAV_DIR, `v_${unit.id}_s${seed}.wav`);
-  const rawPcm  = extractPcm(fs.readFileSync(wavFile));
+  const rawBuf  = fs.readFileSync(wavFile);
+  const rawPcm  = extractPcm(rawBuf);
 
-  const smoothed = smoothPausesBuffer(rawPcm, SAMPLE_RATE, commaCount, fp);
+  const { pcm: smoothedPcm, cuts } = smoothPausesBuffer(
+    rawPcm, SAMPLE_RATE, commaCount, cand?.innerPauses ?? []
+  );
 
-  if (smoothed !== rawPcm) {
+  cutsPerUnit.push(cuts);
+  rawPcmPerUnit.push(rawPcm);
+
+  if (cuts.length > 0) {
     shortenedUnits++;
-    const savedMs = Math.round((rawPcm.length - smoothed.length) / (SAMPLE_RATE * 2) * 1000);
+    const savedMs = Math.round((rawPcm.length - smoothedPcm.length) / (SAMPLE_RATE * 2) * 1000);
     totalSavedMs += savedMs;
+    const pauseDescs = cuts.map(c => `@${c.origS.toFixed(3)}s−${(c.removeS*1000).toFixed(0)}ms`).join(', ');
     lines.push(
-      `  ${unit.id} seed${seed}: ${fp.length} pause(s); saved ~${savedMs} ms ` +
-      `(${(rawPcm.length/2/SAMPLE_RATE).toFixed(3)}s → ${(smoothed.length/2/SAMPLE_RATE).toFixed(3)}s)`
+      `  ${unit.id} seed${seed}: ${cuts.length} cut(s) [${pauseDescs}]; saved ~${savedMs} ms ` +
+      `(${(rawPcm.length/2/SAMPLE_RATE).toFixed(3)}s → ${(smoothedPcm.length/2/SAMPLE_RATE).toFixed(3)}s)`
     );
   }
 
-  pcmParts.push(smoothed);
+  pcmParts.push(smoothedPcm);
 
   // Inter-unit gap.
   if (i < units.length - 1) {
@@ -318,13 +296,84 @@ lines.push('');
 lines.push(`Shortened: ${shortenedUnits} unit(s), ~${totalSavedMs} ms saved total`);
 lines.push('');
 
+// -- caption timing check (words after shortened pauses) ----------------------
+
+lines.push('## 4. Caption-timing check (5 words after each shortened pause)');
+lines.push('');
+lines.push('Unit    | Word       | origS   | removeS  | newS    | shift');
+lines.push('--------|------------|---------|----------|---------|------');
+
+let captionCheckCount = 0;
+
+for (let i = 0; i < units.length && captionCheckCount < 3; i++) {
+  const cuts = cutsPerUnit[i];
+  if (!cuts || cuts.length === 0) continue;
+
+  const unit   = units[i];
+  const seed   = picked[i].seed;
+  const firstCut = cuts[0];
+
+  // Get word timing from vo_timeline_v3. Word positions are absolute (timeline)
+  // so subtract the unit's absolute start to get unit-relative times — the
+  // same coordinate system as cuts.origS.
+  const tlUnit     = timelineV3.units[unit.id];
+  const unitOffset = tlUnit?.a ?? 0;
+  // unit-relative words: a_rel = a_abs - unitOffset
+  const words = (tlUnit?.words ?? []).map(w => ({
+    roman: w.roman,
+    a:     Number((w.a - unitOffset).toFixed(3)),
+  }));
+
+  // Find up to 5 words starting after the cut point (unit-relative).
+  const wordsAfter = words
+    .filter(w => w.a >= firstCut.origS)
+    .slice(0, 5);
+
+  if (wordsAfter.length === 0) {
+    // Synthetic proof: place 5 words at 0.05s intervals just after the cut.
+    for (let j = 0; j < 5; j++) {
+      const origS   = Number((firstCut.origS + 0.05 * (j + 1)).toFixed(3));
+      const newS    = Number(remapTime(origS, cuts).toFixed(3));
+      const shiftMs = Math.round((origS - newS) * 1000);
+      lines.push(
+        `${unit.id.padEnd(8)}| ${'(synth)'.padEnd(11)}` +
+        `| ${origS.toFixed(3).padStart(7)} ` +
+        `| ${(firstCut.removeS).toFixed(3).padStart(8)} ` +
+        `| ${newS.toFixed(3).padStart(7)} ` +
+        `| −${shiftMs}ms`
+      );
+    }
+  } else {
+    for (const w of wordsAfter) {
+      const origS   = w.a;
+      const newS    = Number(remapTime(origS, cuts).toFixed(3));
+      const shiftMs = Math.round((origS - newS) * 1000);
+      lines.push(
+        `${unit.id.padEnd(8)}| ${(w.roman ?? '?').slice(0,10).padEnd(11)}` +
+        `| ${origS.toFixed(3).padStart(7)} ` +
+        `| ${firstCut.removeS.toFixed(3).padStart(8)} ` +
+        `| ${newS.toFixed(3).padStart(7)} ` +
+        `| −${shiftMs}ms`
+      );
+    }
+  }
+
+  captionCheckCount++;
+  lines.push('');
+}
+
+if (captionCheckCount === 0) {
+  lines.push('  No pauses were shortened — caption timing check not applicable.');
+  lines.push('');
+}
+
 // -- output WAV ---------------------------------------------------------------
 
-const totalPcm  = Buffer.concat(pcmParts);
-const durationS = totalPcm.length / (SAMPLE_RATE * 2);
+const totalPcm   = Buffer.concat(pcmParts);
+const durationS  = totalPcm.length / (SAMPLE_RATE * 2);
 const loudnessDb = rmsDb(totalPcm);
 
-lines.push('## 4. Output WAV');
+lines.push('## 5. Output WAV');
 lines.push('');
 lines.push(`Duration:     ${durationS.toFixed(2)} s`);
 lines.push(`RMS loudness: ${loudnessDb.toFixed(1)} dBFS`);

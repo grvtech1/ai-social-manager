@@ -153,8 +153,12 @@ export function parseSilencedetectFull(stderr, totalSeconds) {
 
 /**
  * Count syllables in Hinglish text (Devanagari + Latin).
- * Formula mirrors pick_build.mjs: vowel matras + independent Devanagari vowels +
- * number of whitespace-separated tokens (each Latin/number token = ~1 syllable).
+ * Formula mirrors flow_check.py: vowel matras + independent Devanagari vowels +
+ * number of whitespace-separated words (each Latin/number word = ~1 syllable).
+ *
+ * Regex: [ा-ौ] = U+093E–U+094C (vowel marks/matras)
+ *        [अ-औ] = U+0905–U+0914 (independent vowels)
+ * Plus len(text.split()) = word count.
  *
  * @param {string} text
  * @returns {number}
@@ -164,9 +168,112 @@ export function countSyllables(text) {
   if (!str.trim()) return 0;
   // Devanagari vowel marks (matras) U+093E–U+094C and independent vowels U+0905–U+0914.
   const matras = (str.match(/[ा-ौअ-औ]/g) ?? []).length;
-  // Each whitespace-separated token contributes 1 (Latin words, numbers, mixed).
-  const tokens = str.trim().split(/\s+/).length;
-  return matras + tokens;
+  // Each whitespace-separated word contributes 1 (Latin words, numbers, mixed).
+  const words = str.trim().split(/\s+/).length;
+  return matras + words;
+}
+
+// ── wavStats ──────────────────────────────────────────────────────────────────
+
+/**
+ * Compute voiced-frame speech stats from raw PCM, matching flow_check.py stats().
+ *
+ * Algorithm:
+ *   - 10 ms frames; RMS dB per frame: 20·log10(rms + 1e-9)
+ *   - voiced = frame dB > max(all dB) − 35 dB  (threshold from flow_check.py)
+ *   - speech span = (last_voiced − first_voiced + 1) × 0.01 s  (lead/trail silence excluded)
+ *   - inner pauses = consecutive unvoiced runs ≥ 0.18 s within the speech span
+ *   - syl_per_s = syllables / max(speech_span − Σpause_durations, 0.1)
+ *
+ * Returns:
+ *   { speechS, count, longest, innerPauses: [{s, d}], sylPerS, level_db }
+ *   where s = absolute start time in file (seconds), d = duration (seconds).
+ *
+ * @param {Buffer} pcm        — raw Int16LE PCM buffer (no WAV header)
+ * @param {number} sampleRate — e.g. 48000
+ * @param {string} text       — unit narration text (for syllable count)
+ * @returns {{ speechS: number, count: number, longest: number,
+ *             innerPauses: Array<{s:number,d:number}>, sylPerS: number, level_db: number }}
+ */
+export function wavStats(pcm, sampleRate, text) {
+  const HOP  = Math.floor(sampleRate * 10 / 1000);  // 10 ms frames (480 samples @ 48 kHz)
+  const STEP = 10 / 1000;                            // seconds per frame
+  const nFrames = Math.floor(pcm.length / 2 / HOP);
+
+  if (nFrames === 0) {
+    return { speechS: 0, count: 0, longest: 0, innerPauses: [], sylPerS: 0, level_db: -Infinity };
+  }
+
+  // RMS dB for each frame (mirrors numpy: 20*log10(sqrt(mean(frame**2)) + 1e-9)).
+  const db = new Float64Array(nFrames);
+  for (let fi = 0; fi < nFrames; fi++) {
+    let sumSq = 0;
+    const base = fi * HOP;
+    for (let si = 0; si < HOP; si++) {
+      const s = pcm.readInt16LE((base + si) * 2) / 32768;
+      sumSq += s * s;
+    }
+    db[fi] = 20 * Math.log10(Math.sqrt(sumSq / HOP) + 1e-9);
+  }
+
+  // voiced = dB > max(dB) − 35.
+  let maxDb = -Infinity;
+  for (let i = 0; i < nFrames; i++) if (db[i] > maxDb) maxDb = db[i];
+  const thresh = maxDb - 35;
+  const voiced = new Uint8Array(nFrames);
+  for (let i = 0; i < nFrames; i++) voiced[i] = db[i] > thresh ? 1 : 0;
+
+  // First and last voiced frame (a, b).
+  let a = -1, b = -1;
+  for (let i = 0; i < nFrames; i++) {
+    if (voiced[i]) { if (a < 0) a = i; b = i; }
+  }
+  if (a < 0) {
+    return { speechS: 0, count: 0, longest: 0, innerPauses: [], sylPerS: 0, level_db: -Infinity };
+  }
+
+  // Inner pauses: consecutive unvoiced runs ≥ 0.18 s within speech span [a, b].
+  const innerPauses = [];
+  let run = 0, runStart = 0;
+  for (let i = a; i <= b; i++) {
+    if (!voiced[i]) {
+      if (run === 0) runStart = i;
+      run++;
+    } else {
+      if (run > 0) {
+        if (run * STEP >= 0.18) {
+          innerPauses.push({ s: runStart * STEP, d: Math.round(run * STEP * 100) / 100 });
+        }
+        run = 0;
+      }
+    }
+  }
+
+  const speechS     = (b - a + 1) * STEP;
+  const totalPauseS = innerPauses.reduce((t, p) => t + p.d, 0);
+  const netSpeech   = Math.max(speechS - totalPauseS, 0.1);
+  const syl         = countSyllables(text);
+  const sylPerS     = syl / netSpeech;
+  const count       = innerPauses.length;
+  const longest     = count > 0 ? Math.max(...innerPauses.map(p => p.d)) : 0;
+
+  // Median dB of voiced frames in speech span (mirrors np.median).
+  const voicedDb = [];
+  for (let i = a; i <= b; i++) if (voiced[i]) voicedDb.push(db[i]);
+  voicedDb.sort((x, y) => x - y);
+  const mid     = Math.floor(voicedDb.length / 2);
+  const level_db = voicedDb.length % 2 === 0
+    ? (voicedDb[mid - 1] + voicedDb[mid]) / 2
+    : voicedDb[mid];
+
+  return {
+    speechS:    Math.round(speechS * 100) / 100,
+    count,
+    longest,
+    innerPauses,
+    sylPerS,
+    level_db:   Math.round(level_db * 10) / 10,
+  };
 }
 
 // ── pickNarration (Viterbi) ───────────────────────────────────────────────────
@@ -376,16 +483,21 @@ function applyFadeIn(buf, fadeSamples) {
  *   - Apply 15 ms fades at each cut point.
  *
  * When the pauses list is empty or all pauses are within the limits, returns the
- * original buffer unchanged (no copy).
+ * original buffer unchanged with an empty cuts list.
  *
  * @param {Buffer} pcm          — raw Int16LE PCM (no WAV header)
  * @param {number} sampleRate   — e.g. 48000
  * @param {number} commaCount   — number of natural pauses in the text
- * @param {Array<{s:number, d:number}>} pauses — inner pauses from parseSilencedetectFull
- * @returns {Buffer}
+ * @param {Array<{s:number, d:number}>} pauses — inner pauses from wavStats or parseSilencedetectFull
+ * @returns {{ pcm: Buffer, cuts: Array<{origS: number, removeS: number}> }}
+ *   pcm: the modified (or original) PCM buffer.
+ *   cuts: sorted list of removed time segments; each entry describes one cut:
+ *     origS    — time in the ORIGINAL audio where the cut starts (seconds)
+ *     removeS  — duration removed at this cut (seconds)
+ *   Used by remapTime to convert original word times to post-smoothing word times.
  */
 export function smoothPausesBuffer(pcm, sampleRate, commaCount, pauses) {
-  if (!pauses || pauses.length === 0) return pcm;
+  if (!pauses || pauses.length === 0) return { pcm, cuts: [] };
 
   const fadeSamples = Math.round(FADE_S * sampleRate);
 
@@ -402,10 +514,11 @@ export function smoothPausesBuffer(pcm, sampleRate, commaCount, pauses) {
     const limit = keepSet.has(p.s) ? PAUSE_CAP : MID_PAUSE;
     if (p.d > limit) { anyShorter = true; break; }
   }
-  if (!anyShorter) return pcm;  // nothing to do — return original unchanged
+  if (!anyShorter) return { pcm, cuts: [] };  // nothing to do — return original unchanged
 
   const segments = [];
-  let cursor = 0;  // next sample index (not byte index) to write
+  const cuts = [];   // records: { origS, removeS } sorted by origS ascending
+  let cursor = 0;    // next sample index (not byte index) to write
 
   for (const p of inOrder) {
     const limit = keepSet.has(p.s) ? PAUSE_CAP : MID_PAUSE;
@@ -438,6 +551,13 @@ export function smoothPausesBuffer(pcm, sampleRate, commaCount, pauses) {
       segments.push(rightBuf);
     }
 
+    // Record the cut: origS = end of kept left half; removeS = gap between halves.
+    const origS   = leftEnd / sampleRate;
+    const removeS = (rightStart - leftEnd) / sampleRate;
+    if (removeS > 0) {
+      cuts.push({ origS, removeS });
+    }
+
     cursor = pauseEndSmp;
   }
 
@@ -446,7 +566,29 @@ export function smoothPausesBuffer(pcm, sampleRate, commaCount, pauses) {
     segments.push(pcm.subarray(cursor * 2));
   }
 
-  return Buffer.concat(segments);
+  return { pcm: Buffer.concat(segments), cuts };
+}
+
+// ── remapTime ─────────────────────────────────────────────────────────────────
+
+/**
+ * Remap an original audio timestamp through the cuts produced by smoothPausesBuffer.
+ *
+ * For each cut where cut.origS <= origT, subtract cut.removeS from the result.
+ * Cuts must be sorted ascending by origS (smoothPausesBuffer guarantees this).
+ *
+ * @param {number} origT  — time in the original audio (seconds)
+ * @param {Array<{origS: number, removeS: number}>} cuts — from smoothPausesBuffer
+ * @returns {number}  — time in the smoothed audio (seconds), clamped to >= 0
+ */
+export function remapTime(origT, cuts) {
+  if (!cuts || cuts.length === 0) return origT;
+  let removed = 0;
+  for (const c of cuts) {
+    if (c.origS <= origT) removed += c.removeS;
+    else break;
+  }
+  return Math.max(0, origT - removed);
 }
 
 /**

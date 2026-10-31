@@ -16,7 +16,7 @@ import { mediaUrl } from '../web/http.js';
 import { getSettings } from '../core/settings.js';
 import {
   pickTake, candidatePauses, candidateFullPauses, pausesLimiter,
-  pickNarration, countSyllables, smoothPausesBuffer,
+  pickNarration, countSyllables, smoothPausesBuffer, wavStats, remapTime,
 } from './voice-pick.js';
 
 export const MAX_VOICE_UNITS = 120;
@@ -153,7 +153,7 @@ export function validateCandidateManifest(value,run) {
 }
 
 /** Called only for output-list entries of this run, before its private cloud files are deleted. */
-export async function importVoiceCandidates({db,run,files,kaggle,dir,inspect=probe,pausesDetect=candidatePauses,fullPausesDetect=null}) {
+export async function importVoiceCandidates({db,run,files,kaggle,dir,inspect=probe,pausesDetect=candidatePauses,fullPausesDetect=null,statsDetect=null}) {
   // When fullPausesDetect is not provided: if a custom pausesDetect was supplied (a test
   // mock that only returns {count,longest}), wrap it to fit the extended format.  If the
   // default candidatePauses is in use, fall back to the real candidateFullPauses.
@@ -161,6 +161,11 @@ export async function importVoiceCandidates({db,run,files,kaggle,dir,inspect=pro
     (pausesDetect === candidatePauses
       ? candidateFullPauses
       : async (file) => { const r=await pausesDetect(file); return {count:r.count,longest:r.longest??0,totalPauseS:0,pauses:[]}; });
+  // statsDetect: (file, text) => {sylPerS, count, longest, innerPauses}
+  // Default: read PCM from file and call wavStats (exact flow_check.py port).
+  // Overrides fullPausesDetect when provided (test mock for smartPick unit tests).
+  const effectiveStatsDetect = statsDetect ??
+    (async (file, text) => { const buf=fs.readFileSync(file); const {pcm}=pcmWav(buf); return wavStats(pcm,RATE,text); });
   const manifests=files.filter(f=>f.name==='voice_candidates.json');
   // (1e) VoxCPM2 runs must supply a voice_candidates.json manifest.
   //      Without it we cannot verify which model weights produced the audio.
@@ -214,15 +219,15 @@ export async function importVoiceCandidates({db,run,files,kaggle,dir,inspect=pro
     // the transition cost for adjacent units.
     // Bug #6 fix: wrap fullPausesDetect in pausesLimiter (max 3 concurrent ffmpeg calls).
     if(getSettings(db).production.voice.smartPick){
-      // Collect full pause data + sylPerS for every candidate across all units.
+      // Collect speech stats + sylPerS for every candidate across all units.
+      // Uses wavStats (voiced-frame algorithm, exact flow_check.py port) via effectiveStatsDetect.
+      // This replaces the old ffmpeg silencedetect path and matches the Python reference exactly.
       const unitsCandidates=await Promise.all(stored.map(unit=>
         Promise.all(unit.candidates.map(c=>pausesLimiter(async()=>{
           const file=path.join(paths.uploads,`${c.assetId}.wav`);
-          const full=await effectiveFullPauses(file);
-          const syl=countSyllables(unit.text);
-          const speech=Math.max(c.seconds-(full.totalPauseS??0),0.1);
+          const stats=await effectiveStatsDetect(file,unit.text);
           return{seed:c.seed,asrScore:c.asrScore??0,heard:c.heard??'',
-                 pauses:full.count,longest:full.longest??0,sylPerS:syl/speech};
+                 pauses:stats.count,longest:stats.longest??0,sylPerS:stats.sylPerS};
         })))
       ));
       // Pass manual seeds so pickNarration keeps them and uses their rate in Viterbi.
@@ -331,7 +336,10 @@ export function readCandidates(db, contentId) {
 }
 
 /** PCM joins reuse the kernel's already tightened/normalised candidates. No synthesis occurs. */
-export async function selectVoiceCandidates({db,contentId,versionId,selections,smoothPausesDetect=candidateFullPauses}) {
+export async function selectVoiceCandidates({db,contentId,versionId,selections,smoothPausesDetect=null}) {
+  // smoothPausesDetect: (rawPcm, text) => {innerPauses: [{s, d}]}
+  // Default: wavStats on the raw PCM (pure JS, no ffmpeg, exact flow_check.py port).
+  const effectiveSmoothDetect=smoothPausesDetect??((rawPcm,text)=>wavStats(rawPcm,RATE,text));
   const version=currentVersion(db,contentId);
   if(!version || version.id!==versionId)throw conflict('The script changed; reopen its voice candidates');
   if(version.package.presenter?.mode && version.package.presenter.mode!=='none')throw conflict('The presenter recording supplies this video\'s voice', 'Use the faceless narration route before selecting synthesized narration.');
@@ -358,15 +366,17 @@ export async function selectVoiceCandidates({db,contentId,versionId,selections,s
   // 31 Oct 2026: silence smoothing — shorten mid-phrase stops and long natural pauses.
   // OFF (default): the existing path is byte-identical and render fingerprints unchanged.
   // ON: pre-process each candidate's PCM so the output WAV is shorter; word timestamps
-  // retain the original positions (known limitation: captions may drift by < 0.5 s per unit).
+  // are remapped through the cut map so captions stay in sync (issue 2 fix, 31 Oct 2026).
   const doSmooth=getSettings(db).production.voice.smoothPauses;
   if(doSmooth){
     for(const p of picked){
-      const pauseData=await smoothPausesDetect(p.asset.path);
-      const commaCount=(p.unit.text.match(/[,?।!]/g)??[]).length;
       const rawBuf=fs.readFileSync(p.asset.path);
       const rawPcm=pcmWav(rawBuf).pcm;
-      p.smoothedPcm=smoothPausesBuffer(rawPcm,RATE,commaCount,pauseData.pauses??[]);
+      const pauseData=await effectiveSmoothDetect(rawPcm,p.unit.text);
+      const commaCount=(p.unit.text.match(/[,?।!]/g)??[]).length;
+      const {pcm:smoothedPcm,cuts}=smoothPausesBuffer(rawPcm,RATE,commaCount,pauseData.innerPauses??[]);
+      p.smoothedPcm=smoothedPcm;
+      p.cuts=cuts;
     }
   }
   const assetId=newId('ast'),dest=path.join(paths.uploads,`${assetId}.wav`);
@@ -386,7 +396,7 @@ export async function selectVoiceCandidates({db,contentId,versionId,selections,s
       const unitSeconds=pcmToWrite.length/(RATE*2);
       fs.writeSync(fd,pcmToWrite);
       let scene=timeline.find(s=>s.id===p.unit.sceneId);if(!scene){scene={id:p.unit.sceneId,start:cursor,end:cursor+unitSeconds};timeline.push(scene);}else scene.end=cursor+unitSeconds;
-      words[p.unit.sceneId]??=[];words[p.unit.sceneId].push(...p.candidate.words.map(w=>({...w,start:Number((cursor+w.start).toFixed(3)),end:Number((cursor+w.end).toFixed(3))})));
+      words[p.unit.sceneId]??=[];words[p.unit.sceneId].push(...p.candidate.words.map(w=>({...w,start:Number((cursor+(p.cuts?remapTime(w.start,p.cuts):w.start)).toFixed(3)),end:Number((cursor+(p.cuts?remapTime(w.end,p.cuts):w.end)).toFixed(3))})));
       accepted.push({unitId:p.unit.id,candidateId:p.candidate.id,sourceSha256:p.candidate.sha256});cursor+=unitSeconds;
     }
     fs.closeSync(fd);fd=null;

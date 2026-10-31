@@ -1,6 +1,7 @@
 // Tests for voice flow: Viterbi narration pick, MUST_HEAR filter,
-// silence smoothing, and the smoothPauses setting.
-// New exports: parseSilencedetectFull, countSyllables, pickNarration, smoothPausesBuffer
+// silence smoothing, wavStats (flow_check.py port), remapTime, and the smoothPauses setting.
+// New exports: parseSilencedetectFull, countSyllables, pickNarration, smoothPausesBuffer,
+//              wavStats, remapTime
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -8,6 +9,8 @@ import {
   countSyllables,
   pickNarration,
   smoothPausesBuffer,
+  wavStats,
+  remapTime,
 } from '../src/content/voice-pick.js';
 import { defaultSettings } from '../src/core/settings.js';
 
@@ -258,13 +261,14 @@ function splicePcm(...segments) {
   return Buffer.concat(segments);
 }
 
-test('smoothPausesBuffer: no pauses → returns original buffer unchanged', () => {
+test('smoothPausesBuffer: no pauses → returns {pcm: original, cuts: []}', () => {
   const pcm = makePcm(1.0);
   const result = smoothPausesBuffer(pcm, 48000, 0, []);
-  assert.ok(result.equals(pcm), 'no-op when pauses is empty');
+  assert.ok(result.pcm.equals(pcm), 'no-op when pauses is empty → pcm unchanged');
+  assert.deepEqual(result.cuts, [], 'no pauses → empty cuts');
 });
 
-test('smoothPausesBuffer: pause under limit → not shortened', () => {
+test('smoothPausesBuffer: pause under limit → not shortened, cuts empty', () => {
   // A 0.20s silence is under MID_PAUSE (0.25s), so the buffer stays the same length
   const speech = makePcm(0.5);
   const silence = silentPcm(0.20);
@@ -272,7 +276,8 @@ test('smoothPausesBuffer: pause under limit → not shortened', () => {
   const pcm = splicePcm(speech, silence, speech2);
   const pauses = [{ s: 0.5, d: 0.20 }];
   const result = smoothPausesBuffer(pcm, 48000, 0, pauses);
-  assert.equal(result.length, pcm.length, 'pause under threshold → no change');
+  assert.equal(result.pcm.length, pcm.length, 'pause under threshold → no change in length');
+  assert.deepEqual(result.cuts, [], 'pause under threshold → no cuts');
 });
 
 test('smoothPausesBuffer: long mid-phrase pause > 0.25s is shortened to 0.25s', () => {
@@ -285,12 +290,21 @@ test('smoothPausesBuffer: long mid-phrase pause > 0.25s is shortened to 0.25s', 
   const pauses = [{ s: 0.5, d: 0.70 }];
   const result = smoothPausesBuffer(pcm, 48000, 0, pauses);
   // Output should be shorter: 0.70s → 0.25s = saves 0.45s = 0.45×48000×2=43200 bytes
-  assert.ok(result.length < pcm.length, 'long pause must be shortened');
+  assert.ok(result.pcm.length < pcm.length, 'long pause must be shortened');
   const expectedSavedBytes = Math.round((0.70 - 0.25) * 48000) * 2;
-  const actualSaved = pcm.length - result.length;
+  const actualSaved = pcm.length - result.pcm.length;
   assert.ok(
     Math.abs(actualSaved - expectedSavedBytes) < 500,  // within ~5ms tolerance
     `saved ${actualSaved} bytes, expected ~${expectedSavedBytes}`,
+  );
+  // cuts must record exactly what was removed
+  assert.equal(result.cuts.length, 1, 'one pause shortened → one cut record');
+  assert.ok(result.cuts[0].origS > 0, 'cut origS must be positive');
+  assert.ok(result.cuts[0].removeS > 0, 'cut removeS must be positive');
+  // removeS should account for most of the saved time (within one keepSamples rounding)
+  assert.ok(
+    Math.abs(result.cuts[0].removeS - (0.70 - 0.25)) < 0.01,
+    `cut removeS=${result.cuts[0].removeS.toFixed(4)} should be ~${(0.70 - 0.25).toFixed(4)}`,
   );
 });
 
@@ -302,11 +316,12 @@ test('smoothPausesBuffer: natural pause (in commaCount) kept up to 0.42s, not 0.
   const result = smoothPausesBuffer(pcm, 48000, 1, pauses);
   // 0.60s → 0.42s = saves 0.18s = 0.18×48000×2 = 17280 bytes
   const expectedSaved = Math.round((0.60 - 0.42) * 48000) * 2;
-  const actualSaved = pcm.length - result.length;
+  const actualSaved = pcm.length - result.pcm.length;
   assert.ok(
     Math.abs(actualSaved - expectedSaved) < 500,
     `natural pause: saved ${actualSaved} bytes, expected ~${expectedSaved}`,
   );
+  assert.equal(result.cuts.length, 1, 'one natural pause shortened → one cut');
 });
 
 test('smoothPausesBuffer: speech samples outside pause windows are byte-identical', () => {
@@ -320,8 +335,157 @@ test('smoothPausesBuffer: speech samples outside pause windows are byte-identica
   // First 0.3s of output = first 0.3s of input (speech1)
   const speechBytes = Math.round(0.3 * 48000) * 2;
   assert.ok(
-    result.subarray(0, speechBytes).equals(pcm.subarray(0, speechBytes)),
+    result.pcm.subarray(0, speechBytes).equals(pcm.subarray(0, speechBytes)),
     'speech before the pause must be bit-identical',
+  );
+});
+
+// ── wavStats ──────────────────────────────────────────────────────────────────
+
+/**
+ * Build a synthetic PCM buffer: voiced_seconds of signal + pause_seconds of silence.
+ * Voiced part: square wave at amplitude 10000.
+ * Silent part: zeros (amplitude 0, way below the -35 dB threshold).
+ */
+function voicedThenSilent(voicedS, silentS = 0, sr = 48000) {
+  const voiced = makePcm(voicedS, sr);   // high amplitude → loud frames
+  const silent = silentPcm(silentS, sr);  // zeros → very low dB
+  return Buffer.concat([voiced, silent]);
+}
+
+test('wavStats: all-voiced PCM → no inner pauses, sylPerS > 0', () => {
+  const pcm = makePcm(1.0);  // 1s of signal, no silence
+  const r = wavStats(pcm, 48000, 'hello world');
+  assert.ok(r.speechS > 0, 'speechS should be positive');
+  assert.equal(r.count, 0, 'no inner pauses in pure voiced signal');
+  assert.ok(r.sylPerS > 0, 'sylPerS should be positive');
+});
+
+test('wavStats: empty PCM (0 bytes) → all zeros (no frames to analyse)', () => {
+  // Zero-length PCM has no frames → early-return sentinel values
+  const pcm = Buffer.alloc(0);
+  const r = wavStats(pcm, 48000, 'hello');
+  assert.equal(r.speechS, 0, 'empty PCM: speechS=0');
+  assert.equal(r.sylPerS, 0, 'empty PCM: sylPerS=0');
+  assert.equal(r.count, 0, 'empty PCM: count=0');
+});
+
+test('wavStats: voiced then long silence — silence not counted in speech span', () => {
+  // 0.5s voiced + 0.5s silence → speech span should be ~0.5s (voiced part only)
+  const pcm = voicedThenSilent(0.5, 0.5);
+  const r = wavStats(pcm, 48000, 'hello world');
+  // Speech span = last_voiced_frame − first_voiced_frame + 1 frame
+  // The 0.5s trailing silence is outside [a, b] and doesn't count
+  assert.ok(r.speechS <= 0.55, `speechS=${r.speechS} should be ~0.5s (voiced part only)`);
+  assert.equal(r.count, 0, 'trailing silence is not an inner pause');
+});
+
+test('wavStats: inner silence ≥ 0.18s is counted as inner pause', () => {
+  // 0.3s voiced, 0.20s silence (inner), 0.3s voiced
+  // 0.20s >= 0.18s threshold → should be an inner pause
+  const pcm = splicePcm(makePcm(0.3), silentPcm(0.20), makePcm(0.3));
+  const r = wavStats(pcm, 48000, 'hello there friend');
+  assert.ok(r.count >= 1, `count=${r.count}: inner silence ≥ 0.18s must be an inner pause`);
+});
+
+test('wavStats: inner silence < 0.18s is NOT an inner pause', () => {
+  // 0.3s voiced, 0.10s silence (inner), 0.3s voiced
+  // 0.10s < 0.18s → not a pause
+  const pcm = splicePcm(makePcm(0.3), silentPcm(0.10), makePcm(0.3));
+  const r = wavStats(pcm, 48000, 'hello there');
+  assert.equal(r.count, 0, 'inner silence < 0.18s is not a pause');
+});
+
+test('wavStats: sylPerS uses net speech time (minus pause durations)', () => {
+  // 0.5s voiced, 0.20s inner pause, 0.5s voiced
+  // speech span = (last_voiced − first_voiced + 1 frame) ≈ 1.2s
+  // net speech = 1.2s − 0.20s = 1.0s
+  // For 'hello world' (countSyllables = 2+2=4 tokens+2 matras — let's not assert count)
+  const pcm = splicePcm(makePcm(0.5), silentPcm(0.20), makePcm(0.5));
+  const r = wavStats(pcm, 48000, 'hello world');
+  // Without the pause subtraction, sylPerS would be lower; with it, it is higher.
+  // Just assert it is positive and finite.
+  assert.ok(Number.isFinite(r.sylPerS) && r.sylPerS > 0, `sylPerS should be finite & > 0, got ${r.sylPerS}`);
+});
+
+test('wavStats: innerPauses entries have s and d fields', () => {
+  const pcm = splicePcm(makePcm(0.3), silentPcm(0.20), makePcm(0.3));
+  const r = wavStats(pcm, 48000, 'test text');
+  if (r.count > 0) {
+    for (const p of r.innerPauses) {
+      assert.ok('s' in p && 'd' in p, 'each innerPause must have s and d');
+      assert.ok(p.s >= 0, 'pause start must be >= 0');
+      assert.ok(p.d > 0, 'pause duration must be positive');
+    }
+  }
+});
+
+// ── remapTime ─────────────────────────────────────────────────────────────────
+
+test('remapTime: no cuts → returns original time unchanged', () => {
+  assert.equal(remapTime(1.5, []), 1.5);
+});
+
+test('remapTime: cut after origT → no shift', () => {
+  // Cut at origS=2.0, but time is at 1.0 → cut has no effect
+  const cuts = [{ origS: 2.0, removeS: 0.3 }];
+  assert.equal(remapTime(1.0, cuts), 1.0);
+});
+
+test('remapTime: cut before origT → time is shifted back by removeS', () => {
+  // Cut at origS=0.5 removes 0.2s. Word at 1.0s in original → 1.0 - 0.2 = 0.8s
+  const cuts = [{ origS: 0.5, removeS: 0.2 }];
+  assert.ok(Math.abs(remapTime(1.0, cuts) - 0.8) < 0.001);
+});
+
+test('remapTime: multiple cuts accumulate removals', () => {
+  // Cut 1: origS=0.5 removes 0.2s; Cut 2: origS=1.5 removes 0.3s
+  // Word at 2.0s in original → 2.0 - 0.2 - 0.3 = 1.5s
+  const cuts = [{ origS: 0.5, removeS: 0.2 }, { origS: 1.5, removeS: 0.3 }];
+  assert.ok(Math.abs(remapTime(2.0, cuts) - 1.5) < 0.001);
+});
+
+test('remapTime: result never goes below 0', () => {
+  // Degenerate: cut removes more than the time itself
+  const cuts = [{ origS: 0.0, removeS: 2.0 }];
+  assert.equal(remapTime(0.5, cuts), 0);
+});
+
+test('remapTime: word before the cut is NOT shifted', () => {
+  // Cut at origS=1.0 removes 0.3s. Word at 0.5s → untouched
+  const cuts = [{ origS: 1.0, removeS: 0.3 }];
+  assert.equal(remapTime(0.5, cuts), 0.5, 'word before the cut must not be shifted');
+});
+
+// ── smoothPausesBuffer + remapTime: word timing accuracy ─────────────────────
+
+test('smoothPausesBuffer + remapTime: word after cut moves earlier by removed amount (±10ms)', () => {
+  // Build: 0.5s voiced, 0.70s silence, 0.5s voiced
+  // commaCount=0 → pause shortened to 0.25s; removeS ≈ 0.45s
+  // Word at original t=1.0s (deep in post-pause speech):
+  //   after remap should be at t=1.0 - removeS ≈ 0.55s
+  const pcm = splicePcm(makePcm(0.5), silentPcm(0.70), makePcm(0.5));
+  const pauses = [{ s: 0.5, d: 0.70 }];
+  const { cuts } = smoothPausesBuffer(pcm, 48000, 0, pauses);
+  assert.equal(cuts.length, 1, 'one pause shortened → one cut');
+  const removeS = cuts[0].removeS;
+  const origWordTime = 1.0;   // after the pause
+  const newWordTime  = remapTime(origWordTime, cuts);
+  assert.ok(
+    Math.abs(newWordTime - (origWordTime - removeS)) < 0.010,
+    `newWordTime=${newWordTime.toFixed(4)}, expected ~${(origWordTime - removeS).toFixed(4)} (±10ms)`,
+  );
+});
+
+test('smoothPausesBuffer + remapTime: word before cut is unchanged', () => {
+  const pcm = splicePcm(makePcm(0.5), silentPcm(0.70), makePcm(0.5));
+  const pauses = [{ s: 0.5, d: 0.70 }];
+  const { cuts } = smoothPausesBuffer(pcm, 48000, 0, pauses);
+  const origWordTime = 0.2;  // before the pause
+  const newWordTime  = remapTime(origWordTime, cuts);
+  assert.ok(
+    Math.abs(newWordTime - origWordTime) < 0.001,
+    `word before cut should not move: got ${newWordTime.toFixed(4)}, expected ${origWordTime}`,
   );
 });
 

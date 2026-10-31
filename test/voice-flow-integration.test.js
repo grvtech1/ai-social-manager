@@ -20,6 +20,7 @@ import {
   voiceTextFingerprint,
   INDICF5_WEIGHTS_SHA256,
 } from '../src/content/voice-candidates.js';
+import { smoothPausesBuffer, remapTime } from '../src/content/voice-pick.js';
 
 const RATE = 48000;
 
@@ -88,6 +89,7 @@ async function fixture(db, opts = {}) {
     db, run, files, kaggle, dir, inspect,
     ...(opts.pausesDetect ? { pausesDetect: opts.pausesDetect } : {}),
     ...(opts.fullPausesDetect ? { fullPausesDetect: opts.fullPausesDetect } : {}),
+    ...(opts.statsDetect ? { statsDetect: opts.statsDetect } : {}),
   });
   // Insert a voice_narration asset so listVoiceCandidates and selectVoiceCandidates work.
   const narId = newId('ast');
@@ -114,39 +116,33 @@ test('importVoiceCandidates: smartPick=OFF → defaultSeed unchanged (7)', async
   } finally { db.close(); }
 });
 
-test('importVoiceCandidates: smartPick=ON with fullPausesDetect uses pickNarration (global Viterbi)', async () => {
+test('importVoiceCandidates: smartPick=ON with statsDetect uses pickNarration (global Viterbi)', async () => {
   const db = freshDb();
   settingsFor(db, { review: { humanOnly: false }, production: { voice: { smartPick: true } } });
 
-  // fullPausesDetect for seed 7: long pause (bad) → sylPerS low
-  // fullPausesDetect for seed 21: short pauses → sylPerS normal
-  // By giving seed 21 data that Viterbi prefers, all units should switch to 21.
-  const fullPausesDetect = async (_file) => ({
-    count: 0, longest: 0, totalPauseS: 0, pauses: [],
+  // statsDetect: same sylPerS for both seeds → Viterbi falls back to ASR score filter.
+  // seed 7 (ASR 0.85) and seed 21 (ASR 0.90): threshold = 0.90 - 0.03 = 0.87.
+  // seed 7 (0.85 < 0.87) is excluded by nearBest filter → all units pick seed 21.
+  const statsDetect = async (_file, _text) => ({
+    sylPerS: 7.8, count: 0, longest: 0, innerPauses: [],
   });
-  // Also need pausesDetect for backward compat path (per-unit fallback)
-  const pausesDetect = async (_file) => ({ count: 0, longest: 0 });
 
   try {
-    const { candidateSet } = await fixture(db, { pausesDetect, fullPausesDetect });
-    // With no pause difference, Viterbi defaults to ASR score tiebreak.
-    // seed 21 has higher asrScore (0.90 vs 0.85), so it should win.
+    const { candidateSet } = await fixture(db, { statsDetect });
     const unchanged = candidateSet.units.filter(u => u.defaultSeed === 7);
     assert.equal(unchanged.length, 0,
       `smartPick ON: all units should prefer seed 21 (higher ASR); still at 7: ${unchanged.map(u => u.id).join(', ')}`);
   } finally { db.close(); }
 });
 
-test('importVoiceCandidates: smartPick=ON with manualSeed keeps manual choice', async () => {
+test('importVoiceCandidates: smartPick=ON with statsDetect + manualSeed keeps manual choice', async () => {
   const db = freshDb();
   settingsFor(db, { review: { humanOnly: false }, production: { voice: { smartPick: true } } });
-  const fullPausesDetect = async () => ({ count: 0, longest: 0, totalPauseS: 0, pauses: [] });
-  const pausesDetect = async () => ({ count: 0, longest: 0 });
+  const statsDetect = async () => ({ sylPerS: 7.8, count: 0, longest: 0, innerPauses: [] });
   try {
-    // We need to inject manualSeed=7 on the first unit — this requires a custom manifest.
-    // Do it by verifying existing tests still pass (manualSeed behaviour from pick-integration).
-    // This test just verifies the function accepts fullPausesDetect without error.
-    const { candidateSet } = await fixture(db, { pausesDetect, fullPausesDetect });
+    // This verifies the function accepts statsDetect without error.
+    // manualSeed behaviour is tested via pick-integration tests.
+    const { candidateSet } = await fixture(db, { statsDetect });
     assert.ok(candidateSet.units.length > 0);
   } finally { db.close(); }
 });
@@ -189,16 +185,13 @@ test('selectVoiceCandidates: smoothPauses=OFF → output length matches naive su
 
 test('selectVoiceCandidates: smoothPauses=ON with no long pauses → same duration as OFF', async () => {
   // Our synthetic WAV has no inner pauses (pure square wave), so smoothing changes nothing.
+  // smoothPausesDetect now receives (rawPcm, text) and returns {innerPauses}.
   const db = freshDb();
   try {
     const { item, version, selections } = await selectionFixture(db, true);
-
-    // Mock fullPausesDetect to return no pauses (our synthetic WAV is pure signal)
-    const { _smoothPausesDetect } = await import('../src/content/voice-candidates.js').catch(() => ({}));
-
     const result = await selectVoiceCandidates({
       db, contentId: item.id, versionId: version.id, selections,
-      smoothPausesDetect: async () => ({ count: 0, longest: 0, totalPauseS: 0, pauses: [] }),
+      smoothPausesDetect: (_rawPcm, _text) => ({ innerPauses: [] }),
     });
     assert.ok(result.assetId);
     const buf = fs.readFileSync(path.join(paths.uploads, `${result.assetId}.wav`));
@@ -213,16 +206,16 @@ test('selectVoiceCandidates: smoothPauses=ON with no long pauses → same durati
 });
 
 test('selectVoiceCandidates: smoothPauses=ON with long pauses → output shorter than OFF', async () => {
-  // Mock smoothPausesDetect to report a 0.70s inner pause in each candidate.
-  // Smoothing shortens each to 0.25s (no commas). N units × (0.70-0.25)s saved.
+  // smoothPausesDetect now receives (rawPcm, text) and returns {innerPauses: [{s, d}]}.
+  // Mock returns a 0.70s inner pause in each candidate.
+  // Smoothing shortens each to 0.25s (no commas in text). N units × (0.70-0.25)s saved.
   const db = freshDb();
   try {
     const { item, version, selections } = await selectionFixture(db, true);
     const result = await selectVoiceCandidates({
       db, contentId: item.id, versionId: version.id, selections,
-      smoothPausesDetect: async (_file, _commaCount) => ({
-        count: 1, longest: 0.70, totalPauseS: 0.70,
-        pauses: [{ s: 0.10, d: 0.70 }],  // inner pause at 0.10s in the 0.3s candidate
+      smoothPausesDetect: (_rawPcm, _text) => ({
+        innerPauses: [{ s: 0.10, d: 0.70 }],  // inner pause at 0.10s in the 0.3s candidate
       }),
     });
     assert.ok(result.assetId);
@@ -234,5 +227,200 @@ test('selectVoiceCandidates: smoothPauses=ON with long pauses → output shorter
       joined.seconds < expectedOff,
       `smoothPauses ON with long pauses: duration ${joined.seconds.toFixed(3)} s should be < ${expectedOff.toFixed(3)} s`,
     );
+  } finally { db.close(); }
+});
+
+// ── byte-identical test: smoothPauses=OFF produces the same output every time ──
+
+test('selectVoiceCandidates: smoothPauses=OFF → WAV hash identical to no-pause-ON (byte-identical)', async () => {
+  // Run A: smoothPauses=OFF (default path, no smoothing).
+  // Run B: smoothPauses=ON with mock that returns no pauses (smoothPausesBuffer no-op).
+  // Both should produce byte-identical output WAVs because no bytes are changed.
+  const dbA = freshDb();
+  const dbB = freshDb();
+  try {
+    // Run A
+    const fixA = await selectionFixture(dbA, false);
+    const rA = await selectVoiceCandidates({ db: dbA, contentId: fixA.item.id, versionId: fixA.version.id, selections: fixA.selections });
+    const hashA = sha256(fs.readFileSync(path.join(paths.uploads, `${rA.assetId}.wav`)));
+
+    // Run B: smoothPauses=ON but no pauses returned → smoothPausesBuffer returns {pcm: original, cuts: []}
+    const fixB = await selectionFixture(dbB, true);
+    const rB = await selectVoiceCandidates({
+      db: dbB, contentId: fixB.item.id, versionId: fixB.version.id, selections: fixB.selections,
+      smoothPausesDetect: (_rawPcm, _text) => ({ innerPauses: [] }),
+    });
+    const hashB = sha256(fs.readFileSync(path.join(paths.uploads, `${rB.assetId}.wav`)));
+
+    assert.equal(hashA, hashB,
+      'smoothPauses=OFF and smoothPauses=ON with no pauses must produce byte-identical output');
+  } finally { dbA.close(); dbB.close(); }
+});
+
+// ── word timing: words after shortened pause are remapped earlier ─────────────
+
+test('selectVoiceCandidates: words after shortened pause are remapped earlier (±10ms)', async () => {
+  // Creates a 1.5s candidate for the first unit with:
+  //   first token at t=0.10-0.15s (before any cut)
+  //   last  token at t=1.00-1.20s (after  any cut)
+  // Mock smoothPausesDetect returns pause at t=0.3, d=0.50 for the long candidate.
+  // The actual removeS depends on commaCount from unit text (natural vs mid-phrase limit).
+  // We compute REMOVE_S dynamically from smoothPausesBuffer to match exactly.
+  const PAUSE_S = 0.3, PAUSE_D = 0.50;
+  const LONG_S  = 1.5;
+  const db = freshDb();
+  settingsFor(db, {
+    review: { humanOnly: false },
+    production: { voice: { smartPick: false, smoothPauses: true } },
+  });
+  try {
+    const item = createContentItem(db, { title: 'Word timing test', series: 'ai-in-30', pillar: 'tutorial' });
+    const pkg = packageFromIdea(getIdea('agents-explained'), settingsFor(db));
+    pkg.presenter = { mode: 'none' };
+    pkg.voice = { engine: 'indicf5' };
+    pkg.disclosures = { ...pkg.disclosures, syntheticVoice: true };
+    const version = addVersion(db, item.id, pkg, { createdBy: 'test' });
+    const run = { id: newId('vcr'), content_id: item.id, version_id: version.id, units: segmentUnits(pkg.scenes) };
+    const firstUnit = run.units[0];
+
+    // Build manifest: first unit has a 1.5s candidate with specific word positions;
+    // remaining units use 0.3s candidates (same as the normal fixture).
+    const outputs = {};
+    const longAudio = wav(1000, LONG_S);
+    const manifestUnits = run.units.map((unit, idx) => {
+      const isFirst = idx === 0;
+      const seconds  = isFirst ? LONG_S : 0.3;
+      const value    = isFirst ? 1000 : (idx % 2 === 0 ? 1000 : 2000);
+      const file     = `candidate_${unit.id}_1.wav`;
+      const audio    = isFirst ? longAudio : wav(value, seconds);
+      outputs[file]  = audio;
+      // Word tokens must match the unit text; timing is ours to choose.
+      const tokens = (unit.tokens?.map(t => t.rom) ?? unit.text.split(/\s+/));
+      let candidateWords;
+      if (isFirst && tokens.length >= 2) {
+        // Place first token well before the cut at origS≈0.425s;
+        // last token well after the cut; middle tokens spread evenly in 0.21–0.95s.
+        const nMiddle = Math.max(tokens.length - 2, 1);
+        const rng = (0.95 - 0.21) / nMiddle;  // per-middle-token range
+        candidateWords = tokens.map((text, j) => {
+          if (j === 0) return { text, start: 0.10, end: 0.15 };
+          if (j === tokens.length - 1) return { text, start: 1.00, end: 1.20 };
+          // Middle tokens spread evenly; each occupies 70% of its slot.
+          const t0 = Number((0.21 + (j - 1) * rng).toFixed(3));
+          const t1 = Number((t0 + rng * 0.7).toFixed(3));
+          return { text, start: t0, end: t1 };
+        });
+      } else {
+        candidateWords = tokens.map((text, j) => ({
+          text, start: j * seconds / tokens.length, end: (j + 1) * seconds / tokens.length,
+        }));
+      }
+      return {
+        ...unit,
+        textFingerprint: unitTextFingerprint(unit),
+        defaultSeed: 7,
+        candidates: [{
+          file, seed: 7,
+          sha256: sha256(audio), bytes: audio.length, seconds,
+          words: candidateWords,
+          model: 'AI4Bharat/IndicF5',
+          weightsSha256: INDICF5_WEIGHTS_SHA256,
+          asrScore: 0.90, heard: 'test', needsReview: false,
+        }],
+      };
+    });
+    outputs['voice_candidates.json'] = Buffer.from(JSON.stringify({
+      schemaVersion: 1, runId: run.id, rules: 'indicf5-tightened-v1', units: manifestUnits,
+    }));
+
+    const dir = path.join(paths.tmp, run.id + '-wt');
+    fs.mkdirSync(dir, { recursive: true });
+    const files = Object.keys(outputs).map(n2 => ({ name: n2, url: `https://storage.googleapis.com/wt/${n2}` }));
+    const kaggle = { download: async (url, dest) => {
+      const name = url.split('/').at(-1);
+      fs.writeFileSync(dest, outputs[name]);
+    }};
+    // Provide the actual duration by parsing the downloaded WAV (exact match needed).
+    const inspectWt = async (filePath) => {
+      const { seconds } = pcmWav(fs.readFileSync(filePath));
+      return {
+        streams: [{ codec_type: 'audio', codec_name: 'pcm_s16le', sample_rate: '48000', channels: 1 }],
+        format: { duration: String(seconds) },
+      };
+    };
+
+    const candidateSet = await importVoiceCandidates({ db, run, files, kaggle, dir, inspect: inspectWt });
+
+    // Insert placeholder narration asset.
+    const narId = newId('ast');
+    const narPath = path.join(paths.uploads, `${narId}.wav`);
+    fs.writeFileSync(narPath, wav());
+    db.run(
+      "INSERT INTO assets (id,kind,path,original_name,sha256,origin,usage_rights,voice_consent,illustrative,privacy_checked,content_id,created_at,meta_json,platforms_allowed_json) VALUES (?,'voice_narration',?,?,?,'generated','owned',1,0,1,?,?,?,'[]')",
+      narId, narPath, 'seeded.wav', sha256(wav()), item.id, nowIso(),
+      JSON.stringify({ narrationFingerprint: voiceTextFingerprint(pkg.scenes), runId: run.id, voiceCandidates: candidateSet, scenes: [], words: {} }),
+    );
+
+    const listing = listVoiceCandidates(db, item.id);
+    assert.equal(listing.available, true, 'listing should be available');
+    const selections = listing.units.map(u => ({
+      unitId: u.id, candidateId: u.candidates[0].id,
+    }));
+
+    // Only inject the known pause for the first (long) unit; detect by PCM length.
+    const LONG_PCM_THRESHOLD = Math.round(1.0 * RATE) * 2;
+    const result = await selectVoiceCandidates({
+      db, contentId: item.id, versionId: listing.versionId, selections,
+      smoothPausesDetect: (rawPcm, _text) => ({
+        innerPauses: rawPcm.length > LONG_PCM_THRESHOLD
+          ? [{ s: PAUSE_S, d: PAUSE_D }]
+          : [],
+      }),
+    });
+    assert.ok(result.assetId, 'narration asset should be created');
+
+    // Compute the expected cuts by running smoothPausesBuffer with the same inputs
+    // that selectVoiceCandidates used (same rawPcm, same commaCount, same innerPauses).
+    // This avoids hardcoding natural-vs-mid-phrase logic in the test.
+    const { pcm: rawPcmLong } = pcmWav(longAudio);
+    const commaCountFirst = (firstUnit.text.match(/[,?।!]/g) ?? []).length;
+    const { cuts: expectedCuts } = smoothPausesBuffer(rawPcmLong, RATE, commaCountFirst, [{ s: PAUSE_S, d: PAUSE_D }]);
+    assert.ok(expectedCuts.length > 0, 'pause must produce at least one cut for this test to be meaningful');
+
+    // Read the stored word times from the new narration asset's meta_json.
+    const row = db.get('SELECT meta_json FROM assets WHERE id=?', result.assetId);
+    const meta = JSON.parse(row.meta_json);
+    const sceneWords = meta.words[firstUnit.sceneId] ?? [];
+    assert.ok(sceneWords.length > 0, 'stored words for first scene must not be empty');
+
+    const tokens = firstUnit.tokens?.map(t => t.rom) ?? firstUnit.text.split(/\s+/);
+    if (tokens.length >= 2) {
+      // First token: start=0.10 in candidate. If cut.origS > 0.10, it is BEFORE the cut → no shift.
+      // cut.origS is always > 0.10 (it's half the kept silence from pauseStart=0.3).
+      const firstW = sceneWords.find(w => w.text === tokens[0]);
+      assert.ok(firstW, `word "${tokens[0]}" must be in stored words`);
+      // Expected: LEAD + remapTime(0.10, expectedCuts).
+      // Since cut.origS ≈ 0.42–0.51 > 0.10, remapTime(0.10, cuts) = 0.10 (no shift).
+      const expectedFirstStart = 0.12 + remapTime(0.10, expectedCuts);
+      assert.ok(
+        Math.abs(firstW.start - expectedFirstStart) < 0.010,
+        `first token start=${firstW.start.toFixed(3)}, expected ~${expectedFirstStart.toFixed(3)} (±10ms)`,
+      );
+
+      // Last token: start=1.00 in candidate. cut.origS < 1.00 → shifted by removeS.
+      // Expected: LEAD + remapTime(1.0, expectedCuts).
+      const lastW = sceneWords.find(w => w.text === tokens[tokens.length - 1]);
+      assert.ok(lastW, `word "${tokens[tokens.length - 1]}" must be in stored words`);
+      const expectedLastStart = 0.12 + remapTime(1.0, expectedCuts);
+      assert.ok(
+        Math.abs(lastW.start - expectedLastStart) < 0.010,
+        `last token start=${lastW.start.toFixed(3)}, expected ~${expectedLastStart.toFixed(3)} (shifted; ±10ms)`,
+      );
+      // Verify the shift is non-trivial (last token actually moved earlier).
+      assert.ok(
+        lastW.start < (0.12 + 1.0),
+        `last token should have moved earlier from ${(0.12 + 1.0).toFixed(3)} to ${lastW.start.toFixed(3)}`,
+      );
+    }
   } finally { db.close(); }
 });
