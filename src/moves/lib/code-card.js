@@ -111,7 +111,14 @@ export const move = {
   version: 1,
 
   defaults: Object.freeze({
-    lines:    ['const x = 1;', 'console.log(x);'],
+    lines: [
+      'const limit = params.limit ?? 10;',
+      'const rows  = store.getAll();',
+      'const active = rows.filter(r =>',
+      '  r.enabled === true',
+      ');',
+      'return active.slice(0, limit);',
+    ],
     language: 'javascript',
   }),
 
@@ -170,6 +177,8 @@ export const move = {
     const tdx = n2(cx * (1 - sc));
     const tdy = n2(cy * (1 - sc) + exitDeltaY);
 
+    const isPink = tokens?.panelKind === 'gradient';
+
     // ── Panel ─────────────────────────────────────────────────────────────────
     const filterDef = panelFilterDef(tokens, 'cc-sh');
     const clipPad   = isNeo ? Math.ceil((tokens?.outlineWidth ?? 8) / 2) : 0;
@@ -184,15 +193,24 @@ export const move = {
     // ── Build content ─────────────────────────────────────────────────────────
     let out = background;
 
-    // Dark code area covers the whole card face
+    // Dark code area covers the FULL card face so no paper colour bleeds through the outline.
+    // Content (header, code) is positioned at codeAreaX/Y which is inset by outlineWidth for neo.
+    out += `<rect x="0" y="0" width="${W}" height="${H}" fill="${BG_DARK}"/>`;
+
+    // codeAreaX/Y: inset by outlineWidth for neo so content sits inside the black outline.
     const codeAreaX = isNeo ? ow : 0;
     const codeAreaY = isNeo ? ow : 0;
     const codeAreaW = W - (isNeo ? 2 * ow : 0);
     const codeAreaH = H - (isNeo ? 2 * ow : 0);
-    out += `<rect x="${codeAreaX}" y="${codeAreaY}" width="${codeAreaW}" height="${codeAreaH}" fill="${BG_DARK}"/>`;
 
-    // Header bar (window chrome)
-    out += `<rect x="${codeAreaX}" y="${codeAreaY}" width="${codeAreaW}" height="${HEADER_H}" fill="${accent}" fill-opacity="0.12"/>`;
+    // Header bar (window chrome): pink uses higher accent opacity for visual distinction
+    const headerAccentOp = isPink ? 0.38 : 0.12;
+    out += `<rect x="${codeAreaX}" y="${codeAreaY}" width="${codeAreaW}" height="${HEADER_H}" fill="${accent}" fill-opacity="${headerAccentOp}"/>`;
+    // Pink: add a solid magenta stripe at the bottom of the header so it reads as a distinct
+    // style at a glance (blue header is subtle blue-tint; pink must show clear magenta accent).
+    if (isPink) {
+      out += `<rect x="${codeAreaX}" y="${n2(codeAreaY + HEADER_H - 4)}" width="${codeAreaW}" height="4" fill="${accent}"/>`;
+    }
 
     // Window control dots
     const dotY = n2(codeAreaY + HEADER_H / 2);
@@ -247,35 +265,42 @@ export const move = {
           const rectY     = n2(lineY - effectiveFontSize);
           const rectH     = effectiveLineH;
 
-          // Red semi-transparent overlay
-          out += `<rect x="${CODE_PAD_LEFT}" y="${rectY}" width="${W - CODE_PAD_LEFT - CODE_PAD_RIGHT}" height="${rectH}" fill="rgba(220,38,38,0.2)" opacity="${n2(rectEased)}"/>`;
+          // Red semi-transparent overlay: full width, lower opacity so left-border stripe reads
+          // as the primary accent (not the other way around).
+          out += `<rect x="0" y="${rectY}" width="${W}" height="${rectH}" fill="rgba(220,38,38,0.15)" opacity="${n2(rectEased)}"/>`;
 
-          // Static left-border stripe (width <= 16, height >= 20) — beats e14 "cheap full-bg"
-          out += `<rect x="${CODE_PAD_LEFT}" y="${rectY}" width="6" height="${rectH}" fill="rgba(220,38,38,0.8)" opacity="${n2(rectEased)}"/>`;
+          // Left-border stripe at x=0 (4 px, full line height): the spec primary accent element.
+          // Width <= 16, height >= 20 — satisfies the thin-stripe quality bar.
+          out += `<rect x="0" y="${rectY}" width="4" height="${rectH}" fill="#dc2626" opacity="${n2(rectEased)}"/>`;
 
-          // Pulsing left-border stripe: 2 × 6f cycles after magnifying glass settles
+          // Pulsing left-border stripe: 2 × 6f cycles after magnifying glass settles.
+          // Opacity sequence: 0→1→0→1→0 over 12f (two pulses).
           const pulseStart = scanStart + MAG_GLASS_S;
           if (t >= pulseStart && t < pulseStart + PULSE_TOTAL_S) {
             const phaseT       = t - pulseStart;
             const frameInCycle = Math.floor((phaseT + 1e-9) * FPS) % PULSE_CYCLE_F;
             const pulseOn      = frameInCycle < 3;
             const pulseOp      = n2(pulseOn ? 1 : 0);
-            out += `<rect x="${CODE_PAD_LEFT}" y="${rectY}" width="4" height="${rectH}" fill="#dc2626" opacity="${pulseOp}"/>`;
+            out += `<rect x="0" y="${rectY}" width="4" height="${rectH}" fill="#dc2626" opacity="${pulseOp}"/>`;
           }
         }
 
-        // Magnifying glass: travels from upper-right to flagged line (18f Settle path)
+        // Magnifying glass: travels from off-card upper-right to the flagged line (18f Settle).
+        // Starts at (+80, -60) relative to the rest position so the path is clearly visible.
         const magK = prog(t, lineStart + LINE_ANIM_S, MAG_GLASS_S);
         if (magK > 0) {
           const magEased  = settle(magK);
           const magEndX   = n2(W - CODE_PAD_RIGHT - 44);
           const magEndY   = n2(lineY - effectiveFontSize / 2);
-          // Start position: upper-right, just below header
-          const magStartX = n2(W - CODE_PAD_RIGHT - 20);
-          const magStartY = n2(codeBodyY + effectiveLineH);
+          // Start off-card upper-right: +80px in X, -60px in Y relative to rest position.
+          const magStartX = n2(magEndX + 80);
+          const magStartY = n2(magEndY - 60);
           const magCurX   = n2(lerp(magStartX, magEndX, magEased));
           const magCurY   = n2(lerp(magStartY, magEndY, magEased));
-          out += `<g id="magnify" opacity="${n2(magEased)}" transform="translate(${magCurX},${magCurY})">`
+          // Motion blur on first 6 frames of travel (makes path readable in stills).
+          const inMotion    = magK < 6 / MAG_GLASS_F;
+          const magBlurAttr = inMotion ? ` filter="url(#cc-mgblur)"` : '';
+          out += `<g id="magnify" opacity="${n2(magEased)}" transform="translate(${magCurX},${magCurY})"${magBlurAttr}>`
             + `<circle cx="0" cy="0" r="14" fill="none" stroke="#dc2626" stroke-width="3"/>`
             + `<line x1="10" y1="10" x2="22" y2="22" stroke="#dc2626" stroke-width="3" stroke-linecap="round"/>`
             + `</g>`;
@@ -327,9 +352,17 @@ export const move = {
       }
     }
 
+    // Neo: re-draw the 8 px black outline ON TOP of the dark code area so it reads as a solid
+    // border — the background rect's stroke is partially hidden by the dark fill above it.
+    if (isNeo) {
+      out += `<rect x="0" y="0" width="${W}" height="${H}" rx="${CARD_RX}" fill="none" stroke="#111111" stroke-width="8"/>`;
+    }
+
     // ── Compose SVG ───────────────────────────────────────────────────────────
+    // cc-mgblur: 1 px X / 3 px Y gaussian — directional blur on the glass during first 6f.
+    const motionBlurDef = `<filter id="cc-mgblur" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="1 3"/></filter>`;
     return `<svg xmlns="http://www.w3.org/2000/svg" width="${svgW}" height="${svgH}">`
-      + `<defs>${clipDef}${filterDef}</defs>`
+      + `<defs>${clipDef}${filterDef}${motionBlurDef}</defs>`
       + `<g opacity="${n2(opacity)}" transform="translate(${tdx},${tdy}) scale(${n2(sc)})">`
       + beforeClip
       + `<g clip-path="url(#cc-clip)">${out}</g>`

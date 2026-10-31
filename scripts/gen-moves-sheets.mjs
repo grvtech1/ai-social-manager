@@ -93,7 +93,14 @@ const MOVE_SPECS = [
   {
     move: codeCard,
     normal: {
-      lines: ['const x = 1;', 'console.log(x);', 'return x;'],
+      lines: [
+        'const limit = params.limit ?? 10;',
+        'const rows  = store.getAll();',
+        'const active = rows.filter(r =>',
+        '  r.enabled === true',
+        ');',
+        'return active.slice(0, limit);',
+      ],
       language: 'javascript',
     },
     stress: {
