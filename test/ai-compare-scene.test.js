@@ -171,7 +171,7 @@ test('the plan says it before running: calls, $0, Gemini quota, and that OpenRou
   assert.equal(plan.canRun, true);
   assert.match(plan.summary, /2 AI calls/);
   assert.match(plan.summary, /\$0/);
-  assert.match(plan.summary, /Gemini ke free daily quota se 1 call/);
+  assert.match(plan.summary, /1 call from Gemini's free daily quota/);
   assert.match(plan.notice, /OpenRouter/);
   assert.match(plan.notice, /third-party/);
 });

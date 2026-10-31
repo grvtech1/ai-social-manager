@@ -44,8 +44,8 @@ export function unavailableKind(pick, { secrets, settings, privacyClass }) {
 }
 
 function phrase({ kind, status, code }) {
-  if (kind === 'busy') return { reason: `busy (${status})`, say: (n) => `${n} busy tha (${status})` };
-  return SAY[kind] ?? { reason: code ?? kind, say: (n) => `${n} fail hua (${code ?? kind})` };
+  if (kind === 'busy') return { reason: `busy (${status})`, say: (n) => `${n} was busy (${status})` };
+  return SAY[kind] ?? { reason: code ?? kind, say: (n) => `${n} failed (${code ?? kind})` };
 }
 
 /**

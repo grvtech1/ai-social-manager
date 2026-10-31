@@ -91,7 +91,7 @@ function dailyForm(daily, creator, options) {
         ${field({ label: 'Drafts made every morning', name: 'perDay', type: 'select', value: String(daily.perDay), options: perDay, help: `Nothing is ever posted by itself. No new draft while ${daily.maxWaiting} already wait.` })}
         ${field({ label: 'Posts are written by', name: 'ai', type: 'select', value: daily.ai, options: ai, help: 'Daily drafts run only with a free AI.' })}
         ${field({ label: 'Template for new posts and daily drafts', name: 'template', type: 'select', value: options.template ?? 'auto', options: templates, help: 'A template that does not suit a draft (Breaking News is only for news) falls back to Auto.' })}
-        ${field({ label: 'Show "AI ki madad se banaya" (and "AI photo") on the slides', name: 'aiNote', type: 'checkbox', value: daily.aiNote })}
+        ${field({ label: 'Show "AI ki madad se banaya" (and "AI photo") on the slides', name: 'aiNote', type: 'checkbox', value: daily.aiNote })} // hinglish-ok: the on-slide disclosure text (post content)
         ${creator?.set ? html`
           <div class="row creator-row"><img class="creator-thumb" src="${creator.photo}" alt="Your photo for posts">
             ${field({ label: 'Show my photo big on covers (it is always small in the slide header)', name: 'onCover', type: 'checkbox', value: creator.onCover })}</div>` : html`

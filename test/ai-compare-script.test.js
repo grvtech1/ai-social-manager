@@ -104,7 +104,7 @@ test('a run that is not ready yet cannot be picked', () => {
 
 test('a compare that cannot run (fewer than 2 free AIs) is refused before a run or job is made', () => {
   const { db, settings, item } = setup();
-  assert.throws(() => startCompare({ db, secrets: fakeSecrets(['gemini_api_key']), settings, task: 'script', contentId: item.id }), (err) => err.status === 409 && /kam se kam 2/.test(err.message));
+  assert.throws(() => startCompare({ db, secrets: fakeSecrets(['gemini_api_key']), settings, task: 'script', contentId: item.id }), (err) => err.status === 409 && /At least 2 free AIs/.test(err.message));
   assert.equal(db.get('SELECT COUNT(*) AS n FROM ai_compare_runs').n, 0);
 });
 

@@ -115,7 +115,7 @@ export function compareError(err) {
     busy: `busy (HTTP ${status})`, rate: `rate limited${http}`, quota: 'free daily quota used up', timeout: 'no response in time',
     bad_json: 'JSON parse failed', key_rejected: 'key rejected', paid: 'paid model: not sent', unreachable: 'unreachable',
   }[kind];
-  return text ?? `fail hua${http}`;
+  return text ?? `failed${http}`;
 }
 
 async function askOne(candidate, label, args, now) {

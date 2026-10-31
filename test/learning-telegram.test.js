@@ -37,13 +37,13 @@ test('telegram feedback: 💬 asks, his next message is kept and sorted; /skip k
     await tg.handleUpdate(cb(fbBtn.callback_data, 999));
     assert.equal(feedbackFor(db, item.id).length, 0, 'a button from another chat does nothing');
     await tg.handleUpdate(cb(fbBtn.callback_data));
-    assert.match(bot.calls.filter((c) => c.method === 'sendMessage').at(-1).params.text, /kya laga/);
+    assert.match(bot.calls.filter((c) => c.method === 'sendMessage').at(-1).params.text, /What did you think of/);
     await tg.handleUpdate(msg('speed thodi off lagi aur ek line gayab hai'));
     const [fb] = feedbackFor(db, item.id);
     assert.equal(fb.source, 'telegram');
     assert.equal(fb.text, 'speed thodi off lagi aur ek line gayab hai');
     assert.deepEqual(fb.tags.map((t) => t.tag).sort(), ['pace_unsure', 'story']);
-    assert.match(bot.calls.filter((c) => c.method === 'sendMessage').at(-1).params.text, /choice chun lo/, 'unsure words: he is pointed to the chips');
+    assert.match(bot.calls.filter((c) => c.method === 'sendMessage').at(-1).params.text, /pick a tag/, 'unsure words: he is pointed to the chips');
     assert.equal(getItem(db, item.id).state, 'review_required', 'feedback never approves or rejects');
     await tg.handleUpdate(cb(fbBtn.callback_data));
     assert.ok(bot.calls.some((c) => c.method === 'answerCallbackQuery' && /already used/.test(c.params.text)), 'the button is single-use');
