@@ -22,6 +22,15 @@ const PARAMS_STRESS = { value: 235, total: 500, label: 'skills indexed' };
 const PARAMS_SMALL  = { value: 4 };
 const CLIP_DUR = 3.0;
 
+// Ripple timing constants (must match dot-grid.js).
+// For stress (value=235): fillComplete = 2*RING_STAGGER = 8/30 s,
+// rippleStart = fillComplete + ENTRANCE_DUR(10/30) = 18/30 = 0.600 s,
+// rippleEnd   = rippleStart + RIPPLE_DUR(12/30)   = 30/30 = 1.000 s.
+// The contact sheet at [0, 1.5, 2.85] skips the 0.6-1.0 s window entirely,
+// so the ripple was never visible in any provided strip (MEDIUM fix).
+// We add a dedicated completion frame at t=0.70 s (mid-ripple).
+const RIPPLE_SAMPLE_T = 0.70;
+
 const RESVG_OPTS = () => ({
   fitTo: { mode: 'original' },
   font: { fontFiles: fontPaths(), loadSystemFonts: false, defaultFontFamily: 'Inter' },
@@ -30,14 +39,23 @@ const svgToPng = (svg) => new Resvg(svg, RESVG_OPTS()).render().asPng();
 const n2 = (v) => Math.round(v * 100) / 100;
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-// ── 3-frame contact sheet ─────────────────────────────────────────────────────
+// ── Contact sheet (3 frames for normal/small; 4 frames for stress) ───────────
+// Stress gets an extra "completion" frame at RIPPLE_SAMPLE_T (mid-ripple window)
+// inserted between t=0 and t=1.5s so the ring-ripple pulse is captured.
+// This fixes the MEDIUM issue from review 192: the ripple (t=0.6-1.0s) was
+// invisible in the previous 3-panel [0, 1.5, 2.85] contact sheets.
 function makeSheet(params, tokens, styleId, suffix) {
   const d = CLIP_DUR;
-  const times = [0.0, d * 0.5, d * 0.95];
-  const labels = ['t=0s', `t=${n2(d * 0.5)}s`, `t=${n2(d * 0.95)}s`];
+  const isStress = params.value >= 100;
+  const times  = isStress
+    ? [0.0, RIPPLE_SAMPLE_T, d * 0.5, d * 0.95]
+    : [0.0, d * 0.5, d * 0.95];
+  const labels = isStress
+    ? ['t=0s', `t=${n2(RIPPLE_SAMPLE_T)}s (ripple)`, `t=${n2(d * 0.5)}s`, `t=${n2(d * 0.95)}s`]
+    : ['t=0s', `t=${n2(d * 0.5)}s`, `t=${n2(d * 0.95)}s`];
   const size = move.size(params, tokens);
   const GAP = 20; const TOP_H = 44; const BOT_H = 26; const PAD = 20;
-  const sheetW = size.w * 3 + GAP * 2 + PAD * 2;
+  const sheetW = size.w * times.length + GAP * (times.length - 1) + PAD * 2;
   const sheetH = size.h + TOP_H + BOT_H + PAD * 2;
   const pngs = times.map(t => svgToPng(move.frame(t, d, params, tokens)));
 
@@ -57,9 +75,15 @@ function makeSheet(params, tokens, styleId, suffix) {
   console.log(`  dot-grid-${styleId}-${suffix}.png`);
 }
 
-// ── 12-frame entrance strip ───────────────────────────────────────────────────
+// ── Entrance strip (12 frames for normal; 15 for stress to capture ripple) ───
+// Stress runs the strip to t=14/20=0.70s so frames 12-14 show the ring-ripple
+// pulse (fires at t=0.60s).  The original 12-frame strip ended at t=0.55s and
+// missed both the completion moment (count=235) and the ripple entirely.
 function makeEntrance(params, tokens, styleId, suffix, bgColor = '#1A1F36') {
-  const FPS = 20; const FRAMES = 12; const d = 3.0;
+  const FPS = 20;
+  const isStress = params.value >= 100;
+  const FRAMES = isStress ? 15 : 12;
+  const d = 3.0;
   const times = Array.from({ length: FRAMES }, (_, i) => i / FPS);
   const size = move.size(params, tokens);
   const GAP = 6; const TOP_H = 36; const BOT_H = 20; const PAD = 12;
@@ -71,7 +95,7 @@ function makeEntrance(params, tokens, styleId, suffix, bgColor = '#1A1F36') {
 
   let svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${sheetW}" height="${sheetH}">`;
   svg += `<rect width="${sheetW}" height="${sheetH}" fill="${bgColor}" rx="12"/>`;
-  svg += `<text x="${sheetW/2}" y="${PAD+22}" font-family="Inter" font-weight="700" font-size="17" fill="${labelColor}" text-anchor="middle">dot-grid entrance — ${esc(styleId)} (12f @ 20fps)</text>`;
+  svg += `<text x="${sheetW/2}" y="${PAD+22}" font-family="Inter" font-weight="700" font-size="17" fill="${labelColor}" text-anchor="middle">dot-grid entrance — ${esc(styleId)} (${FRAMES}f @ 20fps)</text>`;
   pngs.forEach((png, i) => {
     const x = PAD + i * (size.w + GAP);
     const y = TOP_H + PAD;
