@@ -92,7 +92,7 @@ test('F7: IndicF5 always refuses via assertNarrationTextUnchanged — fingerprin
   // Unchanged text — but IndicF5 fingerprint is over ALL scenes; range subset always mismatches
   assert.throws(
     () => assertNarrationTextUnchanged(version.package, pkg, settings, pkg, 0, 1),
-    (err) => { assert.match(err.message, /Pehle ek baar/); return true; },
+    (err) => { assert.match(err.message, /Run a full render first/); return true; },
   );
 });
 
@@ -103,7 +103,7 @@ test('F7: IndicF5 refuses via assertNarrationTextUnchanged even when text change
   const changedPkg = { ...pkg, scenes: pkg.scenes.map((s, i) => i === 0 ? { ...s, narration: 'Totally different narration' } : s) };
   assert.throws(
     () => assertNarrationTextUnchanged(version.package, changedPkg, settings, changedPkg, 0, 1),
-    (err) => { assert.match(err.message, /Pehle ek baar|Awaaz ka text/); return true; },
+    (err) => { assert.match(err.message, /Run a full render first|Script changed/); return true; },
   );
 });
 
@@ -115,7 +115,7 @@ test('F7: ElevenLabs + changed text → Hinglish "Awaaz ka text badla" refusal',
   const changedPkg = { ...pkg, scenes: pkg.scenes.map((s, i) => i === 0 ? { ...s, narration: 'Bilkul alag awaaz text' } : s) };
   assert.throws(
     () => assertNarrationTextUnchanged(version.package, changedPkg, settings, changedPkg, 0, 1),
-    (err) => { assert.match(err.message, /Awaaz ka text badla/); return true; },
+    (err) => { assert.match(err.message, /Script changed after voice was recorded/); return true; },
   );
 });
 
@@ -126,7 +126,7 @@ test('F7: OpenAI + changed text → Hinglish "Awaaz ka text badla" refusal', () 
   const changedPkg = { ...pkg, scenes: pkg.scenes.map((s, i) => i === 0 ? { ...s, narration: 'Different text for OpenAI test' } : s) };
   assert.throws(
     () => assertNarrationTextUnchanged(version.package, changedPkg, settings, changedPkg, 0, 1),
-    (err) => { assert.match(err.message, /Awaaz ka text badla/); return true; },
+    (err) => { assert.match(err.message, /Script changed after voice was recorded/); return true; },
   );
 });
 
@@ -230,7 +230,7 @@ test('F9: ElevenLabs + asset + changed draft text → refused "Awaaz ka text" + 
 
     await assert.rejects(
       () => renderEditorRangeDraft({ db, contentId: item.id, versionId: version.id, sceneFrom: 0, sceneTo: 1, secrets: null, settings }),
-      (err) => { assert.match(err.message, /Awaaz ka text badla/); return true; },
+      (err) => { assert.match(err.message, /Script changed after voice was recorded/); return true; },
     );
     assert.equal(elCalls, 0, 'ElevenLabs fetch must not be called when refusing');
   } finally {
@@ -247,7 +247,7 @@ test('F9: IndicF5 + voice_narration asset + unchanged text → refused before Ka
 
   await assert.rejects(
     () => renderEditorRangeDraft({ db, contentId: item.id, versionId: version.id, sceneFrom: 0, sceneTo: 1, secrets: null, settings }),
-    (err) => { assert.match(err.message, /Pehle ek baar/); return true; },
+    (err) => { assert.match(err.message, /Run a full render first/); return true; },
   );
   const kaggleJobs = db.get("SELECT COUNT(*) AS n FROM jobs WHERE type LIKE '%voice%'").n;
   assert.equal(kaggleJobs, 0, 'Kaggle/voice job must NOT be enqueued');
@@ -261,7 +261,7 @@ test('F9: IndicF5 + asset + changed text → refused + zero Kaggle jobs', async 
 
   await assert.rejects(
     () => renderEditorRangeDraft({ db, contentId: item.id, versionId: version.id, sceneFrom: 0, sceneTo: 1, secrets: null, settings }),
-    (err) => { assert.match(err.message, /Pehle ek baar|Awaaz ka text/); return true; },
+    (err) => { assert.match(err.message, /Run a full render first|Script changed/); return true; },
   );
   const kaggleJobs = db.get("SELECT COUNT(*) AS n FROM jobs WHERE type LIKE '%voice%'").n;
   assert.equal(kaggleJobs, 0, 'Kaggle/voice job must NOT be enqueued');
