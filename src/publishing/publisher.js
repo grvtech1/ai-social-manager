@@ -26,10 +26,10 @@ import { maybeAutoEnableRule } from '../community/keyword-dm.js';
 
 // Hint shown when a Facebook publish fails because the FB cut was never made (e.g. imported
 // renders that pre-date afterRenderFiled). Exported so tests can pin the exact text.
-export const publisherFbHint = "Facebook version abhi nahi bana — video page par 'Facebook version banao' dabao (imported video ko dobara render karne ki zaroorat nahi).";
+export const publisherFbHint = "Facebook version not available yet — on the video page click 'Create Facebook version' (imported video does not need re-rendering).";
 
 // Hint shown when the FB cut exists but is awaiting the creator's review (needsReview && !reviewedAt).
-export const publisherFbReviewHint = "Facebook cut dekh kar 'Facebook cut theek hai' dabao — tab Facebook par publish hoga.";
+export const publisherFbReviewHint = "Review the Facebook cut and click 'Facebook cut looks good' — then it will publish to Facebook.";
 
 /**
  * Guard called inside publishFacebook before the upload. Throws MissingRequirementError when the
@@ -39,7 +39,7 @@ export const publisherFbReviewHint = "Facebook cut dekh kar 'Facebook cut theek 
 export function publishFacebookGuard({ fb, fileExists }) {
   if (fb && fileExists && fb.needsReview && !fb.reviewedAt) {
     throw new MissingRequirementError(
-      'Facebook version bana hai lekin creator ne abhi confirm nahi kiya',
+      'Facebook version is ready but creator has not confirmed yet',
       publisherFbReviewHint,
     );
   }

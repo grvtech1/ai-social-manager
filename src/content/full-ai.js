@@ -33,7 +33,7 @@ const VOICE_ENGINES_NEEDING_KAGGLE = new Set(['indicf5']);
 export async function startFullAi(db, settings, secrets, contentId, { voiceEngine, aiClipsEngine }, { viaPhone = false } = {}) {
   // Phone guard: "Poori AI video" needs the laptop (browser captures, Kaggle GPU). Block all engines.
   if (viaPhone) {
-    throw new AppError('laptop_only', 'Poori AI video laptop se shuru karo — phone se nahi', { status: 403 });
+    throw new AppError('laptop_only', 'Start full AI video from desktop — not from phone', { status: 403 });
   }
 
   // editablePackage checks: item exists + state is not locked.
@@ -83,7 +83,7 @@ export async function startFullAi(db, settings, secrets, contentId, { voiceEngin
 
   const version = addVersion(db, contentId, nextPkg, {
     createdBy: 'fullai',
-    note: `Poori AI video started (${voiceEngine}${aiClipsEngine ? ` + ${aiClipsEngine}` : ''})`,
+    note: `Full AI video started (${voiceEngine}${aiClipsEngine ? ` + ${aiClipsEngine}` : ''})`,
     actor: 'system',
   });
 
@@ -309,7 +309,7 @@ export function fullAiStatus(db, settings, contentId) {
     started: Boolean(fa),
     steps: [
       { id: 'script', label: 'Script likhna', status: scriptDone ? 'done' : 'pending', error: null },
-      { id: 'voice', label: 'Awaaz banana', status: voiceStatus, error: voiceError },
+      { id: 'voice', label: 'Voice creation', status: voiceStatus, error: voiceError },
       { id: 'storyboard', label: 'Storyboard banana aur approve karna', status: storyboardStatus, error: storyboardError },
       { id: 'ai_clips', label: 'AI clips banana', status: aiClipsStatus, error: aiClipsError },
       { id: 'render', label: 'Render karna', status: renderStatus, error: renderError },

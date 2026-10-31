@@ -46,7 +46,7 @@ export function assertProviderAllowed(provider, privacyClass) {
   if (providerAllows(provider, privacyClass)) return;
   throw blocked(
     `${provider?.label ?? 'This provider'} only gets public work, and this AI call is ${privacyClass === PRIVACY.PUBLIC ? 'public' : 'private'}: it was not sent there`,
-    'AgentRouter: sirf public kaam (news/idea summary, hooks, title, description, public facts se script, B-roll words).',
+    'AgentRouter: public tasks only (news/idea summary, hooks, title, description, script from public facts, B-roll words).',
   );
 }
 

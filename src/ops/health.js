@@ -66,7 +66,7 @@ export function connectionHealth(db, secrets, settings, {
     if (acc.token_expires_at) {
       const ms = new Date(acc.token_expires_at).getTime();
       if (Number.isNaN(ms)) {
-        push({ source: platform, label, status: 'amber', detail: 'Token expiry padhi nahi ja saki' });
+        push({ source: platform, label, status: 'amber', detail: 'Token expiry could not be read' });
         continue;
       }
       const daysLeft = (ms - now) / 86_400_000;
@@ -142,7 +142,7 @@ export async function sendHealthAlerts(db, sources, sendFn) {
     if (db.get('SELECT id FROM health_alerts WHERE id = ?', id)) continue;
     const emoji = s.status === 'red' ? '🔴' : '🟡';
     const detail = s.detail ? tgEscape(String(s.detail).slice(0, DETAIL_MAX)) : s.status;
-    const linkPart = s.link ? ` <a href="http://localhost:${PORT}/${s.link}">Fix karo</a>` : '';
+    const linkPart = s.link ? ` <a href="http://localhost:${PORT}/${s.link}">Fix</a>` : '';
     try {
       await sendFn(`${emoji} <b>${tgEscape(s.label)}</b>: ${detail}.${linkPart}`);
       db.run(

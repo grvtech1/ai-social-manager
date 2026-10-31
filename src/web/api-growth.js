@@ -202,7 +202,7 @@ export function registerGrowth(router, ctx) {
         rules: ruleOf(db, now).map((r) => ({ ...r, label: VARIANT_LABELS[r.variant] ?? r.variant, text: ruleDef(r.key)?.text ?? '' })),
       };
     } catch (err) {
-      return { id: exp.id, name: exp.name, hypothesis: exp.hypothesis, status: exp.status, source: liveSpec(exp)?.source ?? null, lines: [], verdict: `Ye prayog abhi padha nahi ja saka: ${String(err.message).slice(0, 160)}`, next: null, rules: [] };
+      return { id: exp.id, name: exp.name, hypothesis: exp.hypothesis, status: exp.status, source: liveSpec(exp)?.source ?? null, lines: [], verdict: `Could not read this experiment: ${String(err.message).slice(0, 160)}`, next: null, rules: [] };
     }
   })));
   router.post('/api/experiments', async (req, res) => ok(res, createExperiment(db, await readJson(req)), 201));
