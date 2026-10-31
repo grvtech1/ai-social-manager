@@ -24,7 +24,7 @@ const HINGLISH_WORDS = [
   'awaaz', 'muqabla', 'agla', 'kaam', 'wala', 'wali', 'wahi',
   'chal raha', 'ruka hua', 'ho gaya',
   // Added by C1 first widening
-  'ne likha', 'ki list', 'ke baad', 'aaj ka',
+  'ne likha', 'ki list', 'ke baad', 'aaj ka', 'busy tha', 'fail hua', 'se bana',
   'wale', 'aapki', 'apna', 'sirf',
   'jayega', 'honge', 'banega', 'chuki',
   // Added by C1 second widening (feedback-box, studio, server jobs/media)

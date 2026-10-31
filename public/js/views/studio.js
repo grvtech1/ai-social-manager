@@ -134,7 +134,7 @@ ${d.next ? html`<div class="next-step ${tone}"><div><span class="next-label">${l
             <span class="production-group-label">Status</span>
             <div class="row">
               ${approved && d.next?.action !== 'export' ? html`<button class="btn" data-act="export">Export package</button>` : ''}
-              ${approved && mode !== 'export_only' && d.next?.action !== 'publish' ? (() => { const g = canPublish(item); return g.ok ? html`<button class="btn" data-act="publish">Publish…</button>` : html`<span class="can-do-wrap"><button class="btn" data-act="publish" aria-disabled="true">Publish…</button><span class="can-do-reason" role="note">${g.reason} <em>${g.fix}</em></span></span>`; })() : ''}
+              ${approved && mode !== 'export_only' && d.next?.action !== 'publish' ? (() => { const g = canPublish({ render: r, urls }); return g.ok ? html`<button class="btn" data-act="publish">Publish…</button>` : html`<span class="can-do-wrap"><button class="btn" data-act="publish" aria-disabled="true">Publish…</button><span class="can-do-reason" role="note">${g.reason} <em>${g.fix}</em></span></span>`; })() : ''}
               ${approved && d.next?.action !== 'manual' ? html`<button class="btn" data-act="manual">Record manual post</button>` : ''}
               <button class="btn" data-act="reschedule">Reschedule</button>
               ${['review_required', 'rendered', 'scripted', 'approved', 'scheduled'].includes(item.state) ? html`<button class="btn" data-act="reject">Reject</button>` : ''}
@@ -143,7 +143,7 @@ ${d.next ? html`<div class="next-step ${tone}"><div><span class="next-label">${l
           </div>
         </details>
       </div>
-      ${pkg ? editorEntryCard(item) : ''}
+      ${pkg ? editorEntryCard(item, urls) : ''}
       ${pkg ? html`
       <div class="review ${hasMedia ? '' : 'no-media'}">
         <div class="card review-main">
