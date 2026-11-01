@@ -5,6 +5,7 @@
 import { api, html, mount, raw, esc, toast, badge, edgeFade, keepTabInView } from '../lib.js';
 import { STEPS, mountStep } from './editor-workspace-step.js';
 import { canPreviewPart } from '../can-do.js';
+import { EDITOR_WS } from '../strings.js';
 
 // ── Range preview helpers (F4: moved from studio-editor modal to the workspace) ──────────────
 
@@ -103,8 +104,12 @@ export async function render(el, [id], params = {}) {
   // #/editor/<id>?step=captions opens that step (the video page's step chips link here)
   if (STEPS.some((s) => s.key === params.step)) activeStep.set(id, params.step);
   const load = async () => {
-    const [d, jobs] = await Promise.all([api('GET', `/api/content/${encodeURIComponent(id)}`), api('GET', `/api/content/${encodeURIComponent(id)}/jobs`)]);
-    return { d, jobs };
+    const [d, jobs, draft] = await Promise.all([
+      api('GET', `/api/content/${encodeURIComponent(id)}`),
+      api('GET', `/api/content/${encodeURIComponent(id)}/jobs`),
+      api('GET', endpoint(id)).catch(() => null),
+    ]);
+    return { d, jobs, draft };
   };
   return mountWorkspace(el, { id, load });
 }
@@ -122,14 +127,28 @@ export async function mountWorkspace(el, { id, load }) {
   const index = () => STEPS.findIndex((s) => s.key === step());
 
   function shell() {
-    const { item, version } = data.d;
+    const { item, version, urls } = data.d;
+    // C2 Slice 3: if no render yet, show a single block instead of the full editor UI
+    if (!urls?.video) {
+      mount(el, html`<div class="ew ew-no-render">
+        <header class="ew-top">
+          <a class="ew-back" href="#/studio/${item.id}" aria-label="Back to the video page">← Video</a>
+          <div class="ew-title"><strong>${item.title}</strong></div>
+        </header>
+        <div class="ew-no-render-block">
+          <p>Make the full video first.</p>
+          <a class="btn primary" href="#/studio/${item.id}">Go to video page</a>
+        </div>
+      </div>`);
+      return false;   // no-render block; callers must skip preview/chrome/showStep
+    }
     mount(el, html`<div class="ew" data-ew-step="${step()}">
       <header class="ew-top">
         <a class="ew-back" href="#/studio/${item.id}" aria-label="Back to the video page">← Video</a>
         <div class="ew-title"><strong>${item.title}</strong><span class="row small">${badge(item.state)}${version ? html`<span class="muted">v${version.version_no}</span>` : ''}</span></div>
         <span class="ew-count" aria-live="polite"></span>
         <span class="ew-draft small" aria-live="polite"></span>
-        <button class="btn primary" type="button" data-ew-apply disabled>Apply draft</button>
+        <button class="btn primary" type="button" data-ew-apply disabled>${EDITOR_WS.EDITOR_APPLY_BTN}</button>
       </header>
       ${GUARDED.has(item.state) ? html`<div class="alert warn ew-guard" role="note"><span><strong>This video is ${item.state === 'scheduled' ? 'scheduled' : 'approved'}.</strong> Changes save to the draft. Applying creates a new version and removes approval${item.state === 'scheduled' ? ' and schedule' : ''}.</span></div>` : ''}
       ${LOCKED[item.state] ? html`<div class="alert info ew-guard" role="note"><span><strong>This video is ${LOCKED[item.state]}.</strong> View only: apply will not run and the live post will not change. To make changes, create a new editable video.</span></div>` : ''}
@@ -190,6 +209,7 @@ export async function mountWorkspace(el, { id, load }) {
       }
     });
     edgeFade(tabs);                    // the phone's sideways step bar fades where more steps wait
+    return true;                       // full editor rendered; callers may proceed with preview/chrome/showStep
   }
 
   // Slice 6 (M2): show the crash-recovery banner once when the editor opens and finds a dirty draft
@@ -246,7 +266,17 @@ export async function mountWorkspace(el, { id, load }) {
       b.tabIndex = on ? 0 : -1;
     });
     el.querySelector('.ew-panel').setAttribute('aria-labelledby', `ew-tab-${s.key}`);
-    el.querySelector('.ew-count').textContent = `Step ${i + 1} of ${STEPS.length} · ${s.label} — ${s.hint}`;
+    // C2 Slice 3: "Step N of 7: Label" — no middle-dot meta string
+    el.querySelector('.ew-count').textContent = `Step ${i + 1} of ${STEPS.length}: ${s.label}`;
+    // Update done state on step buttons from draft history
+    const history = data.draft?.history ?? [];
+    el.querySelectorAll('.ew-steps [data-step]').forEach((b) => {
+      const sk = b.dataset.step;
+      const isDone = !data.draft?.stale && history.some((h) => h.applied && h.type.startsWith(sk + '.'));
+      b.classList.toggle('done', isDone && b.dataset.step !== s.key);
+      const numEl = b.querySelector('.ew-num');
+      if (numEl) numEl.textContent = isDone && b.dataset.step !== s.key ? '✓' : STEPS.findIndex((st) => st.key === sk) + 1;
+    });
     const prev = el.querySelector('[data-ew-prev]');
     const next = el.querySelector('[data-ew-next]');
     prev.hidden = i === 0;
@@ -264,8 +294,8 @@ export async function mountWorkspace(el, { id, load }) {
     const locked = Boolean(LOCKED[data.d.item.state]);
     // stale: the applied version changed under this draft; the server refuses it until the draft is reset (Cut step)
     const [text, tone] = !draftState || locked ? ['', '']
-      : draftState.stale ? ['Draft is stale: reset in Cut', 'warn']
-        : draftState.dirty ? ['Changes saved — Apply pending', 'pending']
+      : draftState.stale ? [EDITOR_WS.EDITOR_STALE, 'warn']
+        : draftState.dirty ? [EDITOR_WS.EDITOR_UNSAVED, 'pending']
           : ['✓ Applied', 'done'];
     chip.textContent = text;
     chip.dataset.tone = tone;
@@ -328,7 +358,7 @@ export async function mountWorkspace(el, { id, load }) {
         return;
       }
       toast(`${err.message}${err.hint ? ` ${err.hint}` : ''}`, 'bad');
-      btn.textContent = 'Apply draft';
+      btn.textContent = EDITOR_WS.EDITOR_APPLY_BTN;
       btn.classList.remove('danger');
       draftChip();
     }
@@ -340,13 +370,14 @@ export async function mountWorkspace(el, { id, load }) {
     if (disposed) return;
     cleanupStep?.();
     cleanupStep = null;
-    shell();                           // the state may have changed (approval revoked, new version): redraw the header too
+    // the state may have changed (approval revoked, new version): redraw the header too; bail if now no-render
+    if (!shell()) return;
     preview();
     chrome();
     await showStep();
   }
 
-  shell();
+  if (!shell()) return { destroy() {} };   // no-render guard; nothing to clean up
   preview();
   chrome();
   await showStep();
