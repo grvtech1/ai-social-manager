@@ -76,18 +76,19 @@ async function fixture(db, smartPick, { manualSeeds = {} } = {}) {
     },
   };
 
-  // Mock pausesDetect: seed 7 (candidate index 0) has 2 inner pauses (excess),
-  // seed 21 (candidate index 1) has 0. So pickTake should prefer seed 21.
-  // The file names differ by asset id; we match by call order per unit (2 candidates each).
+  // statsDetect mock: candidates are iterated in manifest order (seed 7 then seed 21
+  // per unit). Even call index = seed 7 (sylPerS=11.0, 5 excess pauses → high ownCost),
+  // odd = seed 21 (sylPerS=7.8, 0 pauses → ownCost≈0). Viterbi always picks seed 21.
   let callIndex = 0;
-  const pausesDetect = async (_file) => {
-    // Alternate: even call index = seed 7 (pauses=2), odd = seed 21 (pauses=0)
-    const pauses = callIndex % 2 === 0 ? { count: 2, longest: 0.45 } : { count: 0, longest: 0 };
+  const statsDetect = async (_file, _text) => {
+    const isSeed7 = callIndex % 2 === 0;
     callIndex++;
-    return pauses;
+    return isSeed7
+      ? { sylPerS: 11.0, count: 5, longest: 0.65, innerPauses: [] }
+      : { sylPerS: 7.8,  count: 0, longest: 0,    innerPauses: [] };
   };
 
-  const candidateSet = await importVoiceCandidates({ db, run, files, kaggle, dir, inspect, pausesDetect });
+  const candidateSet = await importVoiceCandidates({ db, run, files, kaggle, dir, inspect, statsDetect });
   return { candidateSet, run };
 }
 
@@ -105,14 +106,14 @@ test('importVoiceCandidates: smartPick OFF → defaultSeed unchanged from kernel
   }
 });
 
-test('importVoiceCandidates: smartPick ON → defaultSeed updated to pickTake result (seed 21)', async () => {
+test('importVoiceCandidates: smartPick ON → defaultSeed updated to Viterbi result (seed 21)', async () => {
   const db = freshDb();
   try {
     const { candidateSet } = await fixture(db, true);
-    // pickTake should pick seed 21 (seed 7 has 2 excess pauses; seed 21 has 0)
+    // Viterbi should pick seed 21 (seed 7 has 5 excess pauses; seed 21 has 0)
     const unchanged = candidateSet.units.filter(u => u.defaultSeed !== 21);
     assert.equal(unchanged.length, 0,
-      `smartPick ON: all units should switch to seed 21 (fewer pauses); unchanged: ${unchanged.map(u => `${u.id}→${u.defaultSeed}`).join(', ')}`);
+      `smartPick ON: all units should switch to seed 21 (fewer pauses via Viterbi); unchanged: ${unchanged.map(u => `${u.id}→${u.defaultSeed}`).join(', ')}`);
   } finally {
     db.close();
   }
@@ -138,12 +139,12 @@ test('importVoiceCandidates: smartPick ON + OFF produce identical manifests exce
 
 // ── Bug #1: manualSeed in manifest preserves kernel's choice when smartPick is ON ──
 // When a unit in the manifest has manualSeed set, importVoiceCandidates must NOT
-// override its defaultSeed with pickTake's algorithmic result — even when smartPick=ON.
+// override its defaultSeed with Viterbi's result — even when smartPick=ON.
 
 test('importVoiceCandidates: smartPick ON + unit with manualSeed keeps the manual seed (7)', async () => {
-  // We set manualSeed=7 on the FIRST unit in the manifest. The mock pausesDetect
-  // returns pauses=2 for seed 7 and pauses=0 for seed 21 — so the algorithm would
-  // normally pick seed 21. But because manualSeed=7 is set, pickTake must be skipped
+  // We set manualSeed=7 on the FIRST unit in the manifest. The mock fullPausesDetect
+  // returns 5 excess pauses for seed 7 and 0 for seed 21 — so Viterbi would normally
+  // pick seed 21. But because manualSeed=7 is set, pickNarration uses the manual seed
   // for that unit and defaultSeed must remain 7.
   const db = freshDb();
   try {

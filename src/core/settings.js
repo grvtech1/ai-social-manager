@@ -81,6 +81,10 @@ export const settingsSchema = z.object({
       // kernel's ASR score alone (src/content/voice-pick.js). OFF by default: when false
       // the stored candidateSet is byte-identical to today.
       smartPick: z.boolean(),
+      // 31 Oct 2026: at narration assembly, shorten mid-phrase stops > 0.25 s to 0.25 s
+      // and natural pauses (text commas/।) > 0.42 s to 0.42 s (silence only, 15 ms fades).
+      // OFF by default — existing renders are byte-identical when this is false.
+      smoothPauses: z.boolean(),
     }),
     captions: z.object({
       fontSize: z.number().int().min(40).max(110),

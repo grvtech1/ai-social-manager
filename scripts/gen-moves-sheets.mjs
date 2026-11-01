@@ -13,11 +13,15 @@ import { move as chapterDots } from '../src/moves/lib/chapter-dots.js';
 import { move as commentCta } from '../src/moves/lib/comment-cta.js';
 import { move as infoCard } from '../src/moves/lib/info-card.js';
 import { move as typeReveal } from '../src/moves/lib/type-reveal.js';
+import { move as codeCard } from '../src/moves/lib/code-card.js';
+import { move as dotGrid } from '../src/moves/lib/dot-grid.js';
+import { move as kineticWord } from '../src/moves/lib/kinetic-word.js';
 import { cardStyle } from '../src/media/card-style.js';
+import os from 'node:os';
 import { styleTokens } from '../src/moves/shared/motion.js';
 import { fontPaths } from '../src/media/fonts.js';
 
-const OUT = 'C:/Users/Gaurav/Documents/AI-PopUp-review/178-EFFECTS-CATALOGUE/moves-v2';
+const OUT = process.env.MOVES_REVIEW_DIR ?? path.join(os.tmpdir(), 'moves-review');
 fs.mkdirSync(OUT, { recursive: true });
 
 const STYLES = [
@@ -88,6 +92,56 @@ const MOVE_SPECS = [
     move: typeReveal,
     normal: { word1: 'ONE', word2: 'FOLDER' },
     stress: { word1: 'EVERY', word2: 'KIND' },
+  },
+  {
+    move: codeCard,
+    normal: {
+      lines: [
+        'const limit = params.limit ?? 10;',
+        'const rows  = store.getAll();',
+        'const active = rows.filter(r =>',
+        '  r.enabled === true',
+        ');',
+        'return active.slice(0, limit);',
+      ],
+      language: 'javascript',
+    },
+    stress: {
+      lines: [
+        'import os',
+        'data = os.listdir(".")',
+        'for f in data:',
+        '    print(f)',
+      ],
+      language: 'python',
+      highlightLine: 1,
+    },
+  },
+  {
+    move: dotGrid,
+    normal: { value: 10 },
+    stress: { value: 235, total: 500, label: 'tools indexed' },
+  },
+  {
+    move: kineticWord,
+    normal: {
+      words:     [{ text: 'HAR', isAccent: false }, { text: 'BEAT', isAccent: true }, { text: 'EK', isAccent: false }], // hinglish-ok: demo beat words for M11 review sheet
+      wordTimes: [{ start: 0.0, duration: 0.5 }, { start: 0.6, duration: 0.5 }, { start: 1.2, duration: 0.5 }],
+    },
+    stress: {
+      words:     [
+        { text: 'SIRF', isAccent: false }, // hinglish-ok: stress-test multi-word beat sequence
+        { text: '40',   isAccent: true  },
+        { text: 'HAZAAR', isAccent: false },
+        { text: 'RUPAY', isAccent: true  },
+      ],
+      wordTimes: [
+        { start: 0.0, duration: 0.3 },
+        { start: 0.4, duration: 0.3 },
+        { start: 0.8, duration: 0.3 },
+        { start: 1.2, duration: 0.3 },
+      ],
+    },
   },
 ];
 

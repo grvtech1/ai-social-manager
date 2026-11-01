@@ -38,8 +38,11 @@ import { move as chapterDots } from './lib/chapter-dots.js';
 import { move as commentCta } from './lib/comment-cta.js';
 import { move as infoCard } from './lib/info-card.js';
 import { move as typeReveal } from './lib/type-reveal.js';
+import { move as codeCard } from './lib/code-card.js';
+import { move as dotGrid } from './lib/dot-grid.js';
+import { move as kineticWord } from './lib/kinetic-word.js';
 
-for (const mod of [progressChip, checklist, stepCard, countUp, workflowCard, chapterDots, commentCta, infoCard, typeReveal]) {
+for (const mod of [progressChip, checklist, stepCard, countUp, workflowCard, chapterDots, commentCta, infoCard, typeReveal, codeCard, dotGrid, kineticWord]) {
   if (!registry.list().some((m) => m.id === mod.id && m.version === mod.version)) {
     registry.register(mod);
   }
@@ -236,7 +239,10 @@ export async function renderMoveOverlays(db, versionId, dir, shape, spoken, styl
       if (!mod) mod = registry.getLatest(item.move);
       if (!mod) throw new Error(`${item.move} not registered`);
       const params = { ...mod.defaults, ...item.params };
-      const valid = mod.validate(params);
+      // Fix 5: inject layout so kinetic-word's face guard fires at render time.
+      const layout = shape ? 'face' : 'split';
+      const paramsWithLayout = { ...params, layout };
+      const valid = mod.validate(paramsWithLayout);
       if (!valid.ok) { dropped.push(`${item.uid}: ${valid.reason}`); continue; }
       const size = mod.size(params, tokens);
       // Per-cue face rect: uses silhouette samples for this move's time window when available.

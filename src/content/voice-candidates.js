@@ -14,7 +14,10 @@ import { speechText } from '../media/tts.js';
 import { probe } from '../media/ffmpeg.js';
 import { mediaUrl } from '../web/http.js';
 import { getSettings } from '../core/settings.js';
-import { pickTake, candidatePauses, pausesLimiter } from './voice-pick.js';
+import {
+  pickTake, candidatePauses, candidateFullPauses, pausesLimiter,
+  pickNarration, countSyllables, smoothPausesBuffer, wavStats, remapTime,
+} from './voice-pick.js';
 
 export const MAX_VOICE_UNITS = 120;
 export const MAX_CANDIDATE_BYTES = 12 * 1024 ** 2;
@@ -119,7 +122,7 @@ export function validateCandidateManifest(value,run) {
       const isOldFmt = candidate.file===`candidate_${expected.id}_${i+1}.wav` && OLD_CANDIDATE_FILE.test(candidate.file);
       const isTaggedFmt = TAGGED_CANDIDATE_FILE.test(candidate.file) && candidate.file.startsWith(`candidate_${expected.id}_`);
       if (!isOldFmt && !isTaggedFmt) throw invalid('A voice candidate has unsafe filenames, format, size or provenance');
-      if (filenames.has(candidate.file) || !Number.isSafeInteger(candidate.seed) || candidate.seed<0 || candidate.seed>2147483647 || seeds.has(candidate.seed) || !HASH.test(candidate.sha256 ?? '') || !Number.isSafeInteger(candidate.bytes) || candidate.bytes<46 || candidate.bytes>MAX_CANDIDATE_BYTES || !Number.isFinite(candidate.seconds) || candidate.seconds<=0 || candidate.seconds>120 || !Array.isArray(candidate.words) || candidate.words.length>300) throw invalid('A voice candidate has unsafe filenames, format, size or provenance');
+      if (filenames.has(candidate.file) || !Number.isSafeInteger(candidate.seed) || candidate.seed<0 || candidate.seed>2147483647 || seeds.has(candidate.seed) || !HASH.test(candidate.sha256 ?? '') || !Number.isSafeInteger(candidate.bytes) || candidate.bytes<46 || candidate.bytes>MAX_CANDIDATE_BYTES || !Number.isFinite(candidate.seconds) || candidate.seconds<=0 || candidate.seconds>120 || !Array.isArray(candidate.words) || candidate.words.length>300 || !(candidate.heard===undefined||(typeof candidate.heard==='string'&&candidate.heard.length<=2000))) throw invalid('A voice candidate has unsafe filenames, format, size or provenance');
       // (1b) Each candidate's declared engine (if present) must match the manifest engine.
       //      A candidate claiming to be a different engine than the manifest is refused.
       if (candidate.engine !== undefined && candidate.engine !== manifestEngine) throw invalid(`A voice candidate declares engine '${candidate.engine}' but the manifest engine is '${manifestEngine}'`);
@@ -150,7 +153,19 @@ export function validateCandidateManifest(value,run) {
 }
 
 /** Called only for output-list entries of this run, before its private cloud files are deleted. */
-export async function importVoiceCandidates({db,run,files,kaggle,dir,inspect=probe,pausesDetect=candidatePauses}) {
+export async function importVoiceCandidates({db,run,files,kaggle,dir,inspect=probe,pausesDetect=candidatePauses,fullPausesDetect=null,statsDetect=null}) {
+  // When fullPausesDetect is not provided: if a custom pausesDetect was supplied (a test
+  // mock that only returns {count,longest}), wrap it to fit the extended format.  If the
+  // default candidatePauses is in use, fall back to the real candidateFullPauses.
+  const effectiveFullPauses = fullPausesDetect ??
+    (pausesDetect === candidatePauses
+      ? candidateFullPauses
+      : async (file) => { const r=await pausesDetect(file); return {count:r.count,longest:r.longest??0,totalPauseS:0,pauses:[]}; });
+  // statsDetect: (file, text) => {sylPerS, count, longest, innerPauses}
+  // Default: read PCM from file and call wavStats (exact flow_check.py port).
+  // Overrides fullPausesDetect when provided (test mock for smartPick unit tests).
+  const effectiveStatsDetect = statsDetect ??
+    (async (file, text) => { const buf=fs.readFileSync(file); const {pcm}=pcmWav(buf); return wavStats(pcm,RATE,text); });
   const manifests=files.filter(f=>f.name==='voice_candidates.json');
   // (1e) VoxCPM2 runs must supply a voice_candidates.json manifest.
   //      Without it we cannot verify which model weights produced the audio.
@@ -197,28 +212,32 @@ export async function importVoiceCandidates({db,run,files,kaggle,dir,inspect=pro
     // fluency (inner pauses from silencedetect) instead of the kernel's ASR score alone.
     // OFF (default) = stored data is byte-identical to what the kernel set.
     //
-    // Bug #1 fix: if the manifest marked a kernel-level manual choice (manualSeed ≠ null),
-    // skip pickTake entirely for that unit — never override a human decision.
-    // Bug #5 fix: if pickTake returns seed:null (manualSeed not found in candidates),
-    // keep the existing defaultSeed and log a warning.
-    // Bug #6 fix: wrap pausesDetect in pausesLimiter (max 3 concurrent ffmpeg calls).
+    // 31 Oct 2026: upgraded from per-unit pickTake to global pickNarration (Viterbi).
+    // Viterbi picks takes for the whole narration at once so speaking rate flows across
+    // units instead of jumping (pick_build_v3.py port).  Manual seeds (manualSeed ≠ null)
+    // are passed to pickNarration which preserves them while still using their rate in
+    // the transition cost for adjacent units.
+    // Bug #6 fix: wrap fullPausesDetect in pausesLimiter (max 3 concurrent ffmpeg calls).
     if(getSettings(db).production.voice.smartPick){
-      for(const unit of stored){
-        if(unit.manualSeed!=null)continue;  // kernel-level manual override — skip
-        const withPauses=await Promise.all(unit.candidates.map(c=>pausesLimiter(async()=>{
+      // Collect speech stats + sylPerS for every candidate across all units.
+      // Uses wavStats (voiced-frame algorithm, exact flow_check.py port) via effectiveStatsDetect.
+      // This replaces the old ffmpeg silencedetect path and matches the Python reference exactly.
+      const unitsCandidates=await Promise.all(stored.map(unit=>
+        Promise.all(unit.candidates.map(c=>pausesLimiter(async()=>{
           const file=path.join(paths.uploads,`${c.assetId}.wav`);
-          const{count,longest}=await pausesDetect(file);
-          return{seed:c.seed,asrScore:c.asrScore??0,heard:c.heard??'',pauses:count,longest};
-        })));
-        const{seed}=pickTake({id:unit.id,text:unit.text},withPauses);
-        if(seed===null){
-          // pickTake returned null: manualSeed was given but not in candidates.
-          // Keep existing defaultSeed; this should not happen in practice since
-          // validateCandidateManifest already enforces manualSeed ∈ candidates.
-          console.warn(`[voice-pick] unit ${unit.id}: pickTake returned null seed; keeping defaultSeed=${unit.defaultSeed}`);
-        } else {
-          unit.defaultSeed=seed;
-        }
+          const stats=await effectiveStatsDetect(file,unit.text);
+          return{seed:c.seed,asrScore:c.asrScore??0,heard:c.heard??'',
+                 pauses:stats.count,longest:stats.longest??0,sylPerS:stats.sylPerS};
+        })))
+      ));
+      // Pass manual seeds so pickNarration keeps them and uses their rate in Viterbi.
+      const manualSeeds={};
+      for(const unit of stored)if(unit.manualSeed!=null)manualSeeds[unit.id]=unit.manualSeed;
+      const narUnits=stored.map(u=>({id:u.id,text:u.text,sceneId:u.sceneId??null}));
+      const picks=pickNarration(narUnits,unitsCandidates,{manualSeeds});
+      for(let i=0;i<stored.length;i++){
+        const{seed}=picks[i];
+        if(seed!=null)stored[i].defaultSeed=seed;
       }
     }
     const source=stored.map(unit=>({...unit,candidates:unit.candidates.map(candidate=>({...candidate,id:candidate.assetId}))}));
@@ -317,7 +336,10 @@ export function readCandidates(db, contentId) {
 }
 
 /** PCM joins reuse the kernel's already tightened/normalised candidates. No synthesis occurs. */
-export async function selectVoiceCandidates({db,contentId,versionId,selections}) {
+export async function selectVoiceCandidates({db,contentId,versionId,selections,smoothPausesDetect=null}) {
+  // smoothPausesDetect: (rawPcm, text) => {innerPauses: [{s, d}]}
+  // Default: wavStats on the raw PCM (pure JS, no ffmpeg, exact flow_check.py port).
+  const effectiveSmoothDetect=smoothPausesDetect??((rawPcm,text)=>wavStats(rawPcm,RATE,text));
   const version=currentVersion(db,contentId);
   if(!version || version.id!==versionId)throw conflict('The script changed; reopen its voice candidates');
   if(version.package.presenter?.mode && version.package.presenter.mode!=='none')throw conflict('The presenter recording supplies this video\'s voice', 'Use the faceless narration route before selecting synthesized narration.');
@@ -341,20 +363,51 @@ export async function selectVoiceCandidates({db,contentId,versionId,selections})
     total+=gap+wav.seconds;if(total>600)throw invalid('The selected narration exceeds ten minutes');
     picked.push({unit,candidate,asset,seconds:wav.seconds,gap});
   }
+  // 31 Oct 2026: silence smoothing — shorten mid-phrase stops and long natural pauses.
+  // OFF (default): the existing path is byte-identical and render fingerprints unchanged.
+  // ON: pre-process each candidate's PCM so the output WAV is shorter; word timestamps
+  // are remapped through the cut map so captions stay in sync (issue 2 fix, 31 Oct 2026).
+  const doSmooth=getSettings(db).production.voice.smoothPauses;
+  // Fix 3 (Security L1): verify the candidate file hash BEFORE smoothing so the PCM we smooth
+  // is the same buffer that passed the sha256 check. No mutation of picked entries (Fix 4).
+  // Fix 4 (immutability): build pickedFinal as new objects instead of mutating p.
+  let pickedFinal=picked;
+  if(doSmooth){
+    pickedFinal=[];
+    for(const p of picked){
+      const rawBuf=fs.readFileSync(p.asset.path);
+      if(sha256(rawBuf)!==p.candidate.sha256)throw conflict('A candidate changed before smoothing; re-import verified output');
+      const rawPcm=pcmWav(rawBuf).pcm;
+      const pauseData=await effectiveSmoothDetect(rawPcm,p.unit.text);
+      const commaCount=(p.unit.text.match(/[,?।!]/g)??[]).length;
+      const {pcm:smoothedPcm,cuts}=smoothPausesBuffer(rawPcm,RATE,commaCount,pauseData.innerPauses??[]);
+      pickedFinal.push({...p,smoothedPcm,cuts});
+    }
+  }
   const assetId=newId('ast'),dest=path.join(paths.uploads,`${assetId}.wav`);
-  const bytes=Math.round(LEAD*RATE)*2+picked.reduce((n,p)=>n+Math.round(p.gap*RATE)*2+Math.round(p.seconds*RATE)*2,0);
+  const bytes=Math.round(LEAD*RATE)*2+pickedFinal.reduce((n,p)=>{
+    const size=p.smoothedPcm?p.smoothedPcm.length:Math.round(p.seconds*RATE)*2;
+    return n+Math.round(p.gap*RATE)*2+size;
+  },0);
   const timeline=[],words={},accepted=[];let cursor=LEAD;
   let fd;
   try {
     fd=fs.openSync(dest,'wx');fs.writeSync(fd,pcmWavHeader(bytes));fs.writeSync(fd,Buffer.alloc(Math.round(LEAD*RATE)*2));
-    for(const p of picked){
+    for(const p of pickedFinal){
       const buffer=fs.readFileSync(p.asset.path);
       if(sha256(buffer)!==p.candidate.sha256)throw conflict('A candidate changed during assembly');
       const wav=pcmWav(buffer);if(p.gap)fs.writeSync(fd,Buffer.alloc(Math.round(p.gap*RATE)*2));cursor+=p.gap;
-      fs.writeSync(fd,wav.pcm);
-      let scene=timeline.find(s=>s.id===p.unit.sceneId);if(!scene){scene={id:p.unit.sceneId,start:cursor,end:cursor+wav.seconds};timeline.push(scene);}else scene.end=cursor+wav.seconds;
-      words[p.unit.sceneId]??=[];words[p.unit.sceneId].push(...p.candidate.words.map(w=>({...w,start:Number((cursor+w.start).toFixed(3)),end:Number((cursor+w.end).toFixed(3))})));
-      accepted.push({unitId:p.unit.id,candidateId:p.candidate.id,sourceSha256:p.candidate.sha256});cursor+=wav.seconds;
+      const pcmToWrite=p.smoothedPcm??wav.pcm;
+      const unitSeconds=pcmToWrite.length/(RATE*2);
+      fs.writeSync(fd,pcmToWrite);
+      let scene=timeline.find(s=>s.id===p.unit.sceneId);if(!scene){scene={id:p.unit.sceneId,start:cursor,end:cursor+unitSeconds};timeline.push(scene);}else scene.end=cursor+unitSeconds;
+      // Fix 2: clamp word end >= start after remapping to prevent negative-duration words.
+      words[p.unit.sceneId]??=[];words[p.unit.sceneId].push(...p.candidate.words.map(w=>{
+        const ws=Number((cursor+(p.cuts?remapTime(w.start,p.cuts):w.start)).toFixed(3));
+        const we=Number((cursor+(p.cuts?remapTime(w.end,p.cuts):w.end)).toFixed(3));
+        return{...w,start:ws,end:Math.max(ws,we)};
+      }));
+      accepted.push({unitId:p.unit.id,candidateId:p.candidate.id,sourceSha256:p.candidate.sha256});cursor+=unitSeconds;
     }
     fs.closeSync(fd);fd=null;
     const digest=await sha256File(dest);

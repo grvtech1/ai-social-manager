@@ -45,6 +45,12 @@ const ORDINAL_WORD = {
 // ── chain connectors ───────────────────────────────────────────────────────────
 const CHAIN_WORDS = new Set(['phir', 'then', 'baad', 'and']); // hinglish-ok: chain-connector detection tokens for transcript analysis
 
+// ── grid-context keywords (dot-grid trigger) ──────────────────────────────────
+// When a spoken number is immediately followed by one of these words, propose
+// dot-grid instead of count-up (e.g. "10 skills", "25 agents", "500 users").
+// hinglish-ok: narration trigger keywords — parse the speaker's Hinglish/English narration
+const GRID_CONTEXT = new Set(['skills', 'agents', 'tools', 'users', 'features']);
+
 // ── constants ─────────────────────────────────────────────────────────────────
 const MIN_SPACING = 0.35;
 const MAX_OVERLAP = 2;
@@ -255,9 +261,81 @@ export function _fillTotals(proposals) {
   });
 }
 
+// ── Beat threshold for kinetic-word detection ────────────────────────────────
+// Words whose spoken duration is strictly less than this value are "beat words".
+const BEAT_MAX_DURATION = 0.3; // seconds
+
+// Words that carry semantic meaning handled by other director passes — these break a beat run.
+// Numbers are checked with parseHinglish. Ordinals via ORDINAL_WORD. These words here are
+// structural connectors and keywords that belong to other move triggers.
+const BEAT_STOP_WORDS = new Set([
+  'phir', 'then', 'baad', 'uske', // hinglish-ok: chain connectors (workflow-card)
+  'step', 'chapter',               // literal step/chapter keywords
+  'karo', 'likho', // hinglish-ok: Hinglish action verbs used as beat-run stop-word tokens for transcript analysis
+]);
+
+/**
+ * True when a word should break a kinetic-word beat run.
+ * Breaks on: numbers (parseHinglish non-null), ordinals, structural connectors,
+ * and step/chapter keywords — all of which are handled by other director passes.
+ */
+function _isBeatStopWord(w) {
+  const t = clean(w.text);
+  if (BEAT_STOP_WORDS.has(t)) return true;
+  if (ORDINAL_WORD[t] !== undefined) return true;
+  const parsed = parseHinglish(t);
+  if (parsed !== null && isFinite(parsed)) return true;
+  return false;
+}
+
 export function proposeInstances(scenes, transcript) {
   const wordMap = indexWords(transcript);
   let proposals = [];
+
+  // ── pass 0: kinetic-word — beat-synced short words (< 0.3 s each) ────────────
+  // Scans each scene for consecutive words where (word.end - word.start) < 0.3 s
+  // AND the word is not a number, ordinal, connector, or step keyword.
+  // A run of ≥ 2 such pure-content beat words becomes ONE kinetic-word instance.
+  // These are emphatic beat-synced single-word cuts, not regular conversational pacing.
+  for (const scene of scenes) {
+    const sw = scene.words ?? [];
+    let runWords = [];
+
+    const flushBeatRun = () => {
+      if (runWords.length >= 2) {
+        const firstWord   = runWords[0];
+        const lastWord    = runWords[runWords.length - 1];
+        const clipDur     = lastWord.end - firstWord.start;
+        const wordParams  = runWords.map((w) => ({ text: w.text, isAccent: false })); // hinglish-ok: beat-word text from transcript, not UI label
+        const timesParams = runWords.map((w) => ({
+          start:    w.start - firstWord.start,
+          duration: Math.max(w.end - w.start, 0.05), // guard against zero-length tokens
+        }));
+        proposals.push({
+          move:   'kinetic-word',
+          anchor: { wordIdx: firstWord.idx, phrase: firstWord.text },
+          params: { words: wordParams, wordTimes: timesParams },
+          duration: clipDur,
+        });
+      }
+      runWords = [];
+    };
+
+    for (let i = 0; i < sw.length; i++) {
+      const w = sw[i];
+      // Stop words break the beat run regardless of duration.
+      if (_isBeatStopWord(w)) { flushBeatRun(); continue; }
+      // Round to nearest millisecond to avoid floating-point edge cases (e.g. 1.9-1.6 = 0.2999…).
+      // The spec threshold is < 0.3 s; rounding at 1 ms preserves that boundary cleanly.
+      const wdur = Math.round((w.end - w.start) * 1000) / 1000;
+      if (wdur < BEAT_MAX_DURATION) {
+        runWords.push(w);
+      } else {
+        flushBeatRun();
+      }
+    }
+    flushBeatRun(); // flush any trailing run
+  }
 
   // ── pass 1: detect ordinal groups for checklist (before step detection) ──────
   const ordinalGroups = collectOrdinalGroups(scenes);
@@ -295,13 +373,30 @@ export function proposeInstances(scenes, transcript) {
       // Number detection
       const numHit = findNumber(sw, i);
       if (numHit) {
-        proposals.push({
-          move: 'count-up',
-          anchor: { wordIdx: numHit.wordIdx, phrase: numHit.phrase },
-          params: { to: numHit.value },
-          duration: DEFAULT_DURATION,
-          _spokenValue: numHit.value,
-        });
+        // Dot-grid: number immediately followed by a grid-context keyword
+        // (e.g. "10 skills", "25 agents") → propose dot-grid instead of count-up.
+        const nextIdx = i + numHit.spanWords;
+        const nextW   = sw[nextIdx];
+        // Only trigger dot-grid when the value fits in the visible grid (≤500 dots).
+        // Larger numbers (e.g. "50 hazaar users") are better served by count-up.
+        const isDotGrid = nextW && GRID_CONTEXT.has(clean(nextW.text)) && numHit.value <= 500;
+        if (isDotGrid) {
+          proposals.push({
+            move:   'dot-grid',
+            anchor: { wordIdx: numHit.wordIdx, phrase: numHit.phrase },
+            params: { value: numHit.value },
+            duration: DEFAULT_DURATION,
+            _spokenValue: numHit.value,
+          });
+        } else {
+          proposals.push({
+            move:   'count-up',
+            anchor: { wordIdx: numHit.wordIdx, phrase: numHit.phrase },
+            params: { to: numHit.value },
+            duration: DEFAULT_DURATION,
+            _spokenValue: numHit.value,
+          });
+        }
         i += numHit.spanWords - 1;
         continue;
       }
@@ -428,6 +523,23 @@ export function proposeInstances(scenes, transcript) {
         params: { headline, bullets: [bulletText] },
         duration: DEFAULT_DURATION,
       });
+    }
+  }
+
+  // ── pass 4c: code-card (trigger word "code" in scene) ───────────────────────
+  // Fires when a scene word normalises to "code". Does NOT fire for plain number
+  // narration (those scenes lack the word "code"). Duration >= 2.0 s.
+  for (const scene of scenes) {
+    const sw = scene.words ?? [];
+    for (let i = 0; i < sw.length; i += 1) {
+      if (clean(sw[i].text) !== 'code') continue;
+      proposals.push({
+        move: 'code-card',
+        anchor: { wordIdx: sw[i].idx, phrase: 'code' },
+        params: { lines: ['# code demo'], language: 'text' },
+        duration: Math.max(2.5, DEFAULT_DURATION),
+      });
+      break; // one code-card per scene
     }
   }
 
