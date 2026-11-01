@@ -1668,13 +1668,22 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       log(`${segments.length} scenes encoded (${total.toFixed(1)}s of video in ${Math.round((Date.now() - tScenes) / 1000)}s)`);
     }
 
+    // Face-first: reduce the effective bottom safe area so captions can sit below the
+    // presenter's neck rather than falling back to a cream header band. The split seam
+    // caption is derived from the seam position, not safeArea.bottom, so this override
+    // only affects full-frame face scenes. 200 px gives room for the lowest realistic
+    // neck position (≈ 0.75 × 1920 = 1440 px) with a 2-line caption (≈ 194 px).
+    const faceSafeBottom = face ? Math.min(settings.production.safeArea.bottom, 200) : settings.production.safeArea.bottom;
+    const faceSettings = faceSafeBottom < settings.production.safeArea.bottom
+      ? { ...settings, production: { ...settings.production, safeArea: { ...settings.production.safeArea, bottom: faceSafeBottom } } }
+      : settings;
     // Captions: one line on the seam for split screens; real word times for your recordings.
-    const capSettings = split ? { ...settings, production: { ...settings.production, captions: { ...settings.production.captions, maxLines: frame.captionMaxLines } } } : settings;
+    const capSettings = split ? { ...faceSettings, production: { ...faceSettings.production, captions: { ...faceSettings.production.captions, maxLines: frame.captionMaxLines } } } : faceSettings;
     const c = capSettings.production.captions;
     let captionClearance = face ? { status: shape ? 'measured' : 'unknown', ...(shape ? { faceTop: Math.round(shape.headTop * 1920), faceBottom: Math.round(shape.neck * 1920) } : {}) } : null;
     if (captionClearance?.status === 'unknown') log('captions: face clearance could not be measured; check every face-frame caption in the exact render', null, 'warn');
     // Face-first: captions sit low over your chest, like a full-screen video.
-    const capFrame = face ? layoutFrame(settings) : frame;
+    const capFrame = face ? layoutFrame(faceSettings) : frame;
     const fitsLine = lineFitter(capSettings, capFrame);
     // Your recordings: captions show what you actually said (spelled like the script where it
     // matches); otherwise the script, timed by measured word times or estimated.
