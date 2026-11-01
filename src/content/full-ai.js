@@ -14,7 +14,7 @@ import { addVersion, currentVersion, getItem, latestRender } from './store.js';
 import { editablePackage } from './presenter-actions.js';
 import { withDisclosures } from './presenter.js';
 import { engineStatus } from '../media/voice-engines.js';
-import { queueVoiceRun, KAGGLE_VOICE_ENGINES } from '../cloud/voice-runs.js';
+import { queueVoiceRun, KAGGLE_VOICE_ENGINES, latestVoiceRun, getVoiceRun } from '../cloud/voice-runs.js';
 import { queueAiClips, aiClipChoices } from '../cloud/ai-clips.js';
 import { enqueue } from '../jobs/queue.js';
 import { AppError, invalid, notFound } from '../core/errors.js';
@@ -116,8 +116,26 @@ export async function startFullAi(db, settings, secrets, contentId, { voiceEngin
  * Called by the fullai.next job handler when a pipeline step finishes.
  * Currently handles step='voice_done': enqueues the storyboard.
  */
-export async function fullAiNext({ db, secrets, settings, contentId, step, log = () => {} }) {
+export async function fullAiNext({ db, secrets, settings, contentId, step, runId = null, log = () => {} }) {
   if (step === 'voice_done') {
+    // Gate: check whether the voice run actually succeeded before proceeding.
+    // A failed Kaggle run (quota, GPU, transliteration) must stop the chain here
+    // so the user sees a clear message instead of a render-time surprise.
+    //
+    // Use runId when provided (new payloads from voice-runs.js importRun) so an
+    // interleaved retry run that failed does not stall the chain for an earlier
+    // succeeded run.  Fall back to version-scoped latest for old payloads.
+    const run = runId ? (getVoiceRun(db, runId) ?? latestVoiceRun(db, contentId)) : latestVoiceRun(db, contentId);
+    if (run?.status === 'failed') {
+      const reason = run.error ?? 'Voice run failed (no details)';
+      log(`fullai.next voice_done for ${contentId}: voice run FAILED — storyboard not queued`, null, 'warn');
+      db.run(
+        'UPDATE content_items SET state_reason = ? WHERE id = ?',
+        `The voice was not made: ${reason}. Retry the voice after fixing it.`,
+        contentId,
+      );
+      return { step, queued: null, error: reason };
+    }
     log(`fullai.next voice_done for ${contentId}: queuing storyboard`);
     const version = currentVersion(db, contentId);
     enqueue(db, {

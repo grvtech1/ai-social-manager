@@ -1070,6 +1070,52 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
   if (!version) throw conflict('There is no script to render yet', 'Generate or write the script first.');
   const sourcePackage = packageHint ?? editorSourcePackage(db, version); // [slice1-range] draft package for range renders
   const pkg = (() => { const base = preview ? previewPackage(sourcePackage) : sourcePackage; return isRange ? { ...base, scenes: base.scenes.slice(sceneRange.from, sceneRange.to + 1) } : base; })(); // [slice1-range] filter scenes; fingerprint unchanged for full renders (isRange=false)
+  // Pre-render fact-pack guard: block a full render when the script uses numbers or claims that
+  // are not in the confirmed fact pack. The QC check runs after render (too late to stop it);
+  // this guard runs before any media work so the render slot is never wasted on a bad script.
+  if (!isRange && pkg.factCheck?.ok === false) {
+    const detail = (pkg.factCheck.problems ?? []).slice(0, 3).join('; ');
+    throw conflict(
+      'Script fact-pack check failed — the narration uses numbers not in the confirmed fact pack. Fix the script before rendering.',
+      detail || 'See the Quality Check panel for details.',
+    );
+  }
+  // Voice-run failure guard: if the latest Kaggle voice run for this content item failed AND
+  // no usable narration asset (matching fingerprint) exists, block the render with a clear
+  // message.  The asset check is essential: if run 1 succeeded and stored a narration asset
+  // then run 2 (a retry) failed, the render should use run 1's asset, not be blocked.
+  if (!isRange) {
+    const voiceEngine = pkg.voice?.engine;
+    if (voiceEngine === 'indicf5' || voiceEngine === 'voxcpm2') {
+      const { latestVoiceRun } = await import('../cloud/voice-runs.js');
+      const failedRun = latestVoiceRun(db, contentId);
+      if (failedRun?.status === 'failed') {
+        // A pinned narrationAssetId means the render will use that exact asset → usable.
+        const hasPinnedAsset = Boolean(pkg.voice?.narrationAssetId);
+        let hasMatchingAsset = hasPinnedAsset;
+        if (!hasPinnedAsset) {
+          // Compute the fingerprint from the current scenes and check the assets table.
+          const { narrationFingerprint } = await import('./tts-indicf5.js');
+          const fp = narrationFingerprint(pkg.scenes ?? []);
+          const matchRow = db.get(
+            `SELECT id FROM assets
+             WHERE kind = 'voice_narration' AND content_id = ?
+               AND json_extract(meta_json, '$.narrationFingerprint') = ?
+             LIMIT 1`,
+            contentId, fp,
+          );
+          hasMatchingAsset = matchRow != null;
+        }
+        if (!hasMatchingAsset) {
+          const reason = failedRun.error ?? 'Voice run failed';
+          throw conflict(
+            `The voice was not made: ${reason}. Retry the voice after fixing it.`,
+            'Start "Poori AI video" in Studio to re-run the voice.',
+          );
+        }
+      }
+    }
+  }
   // The card style this video is drawn in (card-style.js: his choice for it, else by its topic), resolved once: every
   // card, slide and page clip reads it from these settings, and it is part of the render's fingerprint.
   const styled=withCardStyle(base,pkg);

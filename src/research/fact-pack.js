@@ -73,7 +73,32 @@ function pageProblem(ev, page, story) {
   }
   const all = `${page.title ?? ''} ${text}`;
   const ids = identifiersIn(all);
-  if ((story.terms.size || story.ids.size) && ![...story.ids].some((id) => ids.has(id)) && shareOf(story.terms, termsOf(all)) === 0) return 'The page does not mention this story';
+  // Distinctive-term check: extract uppercase (proper-noun / brand) words from the story title.
+  // Words that are mixed-case in a non-title-case headline are genuine proper nouns
+  // (e.g. "Sherpa", "Pocket" in "Sherpa and the future of AI-powered storytelling at Pocket FM").
+  // When a strict subset of story terms come from those uppercase words, the page must mention
+  // at least one of them — matching only generic words ("powered", "future") is not enough.
+  // Fallback: if ALL story terms are title-case (common for news-style headlines like
+  // "Widespread PHP Flaw May Cause Many Site Outages Today"), the proper set equals all terms
+  // and is not a strict subset, so we fall back to the count-based guard below.
+  const allPageTerms = termsOf(all);
+  if (story.terms.size || story.ids.size) {
+    if (![...story.ids].some((id) => ids.has(id))) {
+      // Extract uppercase-starting words (≥2 chars after lowercasing) from the story title.
+      const upperWords = (String(story.title ?? '').match(/\b[A-Z][A-Za-z][A-Za-z0-9]*\b/g) ?? []);
+      const fromUpper = new Set(upperWords.flatMap((w) => [...termsOf(w)]));
+      const proper = new Set([...story.terms].filter((t) => fromUpper.has(t)));
+      if (proper.size > 0 && proper.size < story.terms.size) {
+        // Story has a strict subset of distinctive proper-noun terms: require at least one.
+        if (![...proper].some((t) => allPageTerms.has(t))) return 'The page does not mention this story';
+      } else {
+        // All story terms are uppercase (title-case headline) or none are: use count-based guard.
+        const storyTermCount = [...story.terms].reduce((n, t) => n + (allPageTerms.has(t) ? 1 : 0), 0);
+        const minTerms = story.terms.size >= 3 && !story.ids.size ? 2 : 1;
+        if (storyTermCount < minTerms) return 'The page does not mention this story';
+      }
+    }
+  }
   return null;
 }
 
@@ -280,7 +305,7 @@ function asFact(c, i) {
  * word against its loaded page, and one that is not there is rejected with the reason.
  */
 export async function buildFactPack(topic, evidence, { fetchPage = realFetchPage, claims = [], now = new Date() } = {}) {
-  const story = { terms: termsOf(topic), ids: identifiersIn(topic) };
+  const story = { title: topic, terms: termsOf(topic), ids: identifiersIn(topic) };
   const seen = new Set();
   const wanted = [...evidence, ...claims.filter((c) => c.url).map((c) => ({ url: c.url, publisher: c.source ?? null, title: '' }))]
     .map((e) => ({ ...e, url: linkKey(e.url) }))
