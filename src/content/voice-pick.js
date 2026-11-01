@@ -401,8 +401,12 @@ export function pickNarration(units, candidatesByUnit, opts = {}) {
     if (manualSeed !== undefined && manualSeed !== null) {
       // Manual override bypasses Viterbi for this unit.
       const manual = raw.find(c => c.seed === manualSeed);
-      const seed = manual ? manualSeed : raw[0].seed;
-      return [{ ...( manual ?? raw[0] ), _manual: true, _needsReview: false }];
+      if (!manual) {
+        // The requested seed is no longer among candidates — return a sentinel so
+        // the caller can keep the existing default rather than silently switching.
+        return [{ seed: null, _manual: true, _needsReview: false, sylPerS: 0, pauses: 0, longest: 0 }];
+      }
+      return [{ ...manual, _manual: true, _needsReview: false }];
     }
     const { cands, needsReview } = goodTakes(unit, raw, mustHearMap);
     return cands.map(c => ({ ...c, _manual: false, _needsReview: needsReview }));
@@ -461,30 +465,38 @@ const MID_PAUSE = 0.25;  // max duration for mid-phrase stops (no comma in text)
 const FADE_S    = 0.015; // 15 ms fade at each cut point
 
 /**
- * Apply linear fade-out to the last fadeSamples Int16LE samples in buf (mutates a copy).
- * @param {Buffer} buf   — Int16LE PCM samples (mutable copy expected)
+ * Apply linear fade-out to the last fadeSamples Int16LE samples.
+ * Returns a NEW buffer — the input is never modified.
+ * @param {Buffer} buf   — Int16LE PCM samples (read-only)
  * @param {number} fadeSamples
+ * @returns {Buffer}
  */
-function applyFadeOut(buf, fadeSamples) {
-  const n = buf.length / 2;
+function fadeOut(buf, fadeSamples) {
+  const out = Buffer.from(buf);
+  const n = out.length / 2;
   const start = Math.max(0, n - fadeSamples);
   for (let i = start; i < n; i++) {
     const scale = (n - 1 - i) / fadeSamples;
-    buf.writeInt16LE(Math.round(buf.readInt16LE(i * 2) * scale), i * 2);
+    out.writeInt16LE(Math.round(out.readInt16LE(i * 2) * scale), i * 2);
   }
+  return out;
 }
 
 /**
- * Apply linear fade-in to the first fadeSamples Int16LE samples in buf (mutates a copy).
- * @param {Buffer} buf
+ * Apply linear fade-in to the first fadeSamples Int16LE samples.
+ * Returns a NEW buffer — the input is never modified.
+ * @param {Buffer} buf   — Int16LE PCM samples (read-only)
  * @param {number} fadeSamples
+ * @returns {Buffer}
  */
-function applyFadeIn(buf, fadeSamples) {
-  const actual = Math.min(fadeSamples, buf.length / 2);
+function fadeIn(buf, fadeSamples) {
+  const out = Buffer.from(buf);
+  const actual = Math.min(fadeSamples, out.length / 2);
   for (let i = 0; i < actual; i++) {
     const scale = i / fadeSamples;
-    buf.writeInt16LE(Math.round(buf.readInt16LE(i * 2) * scale), i * 2);
+    out.writeInt16LE(Math.round(out.readInt16LE(i * 2) * scale), i * 2);
   }
+  return out;
 }
 
 /**
@@ -549,19 +561,17 @@ export function smoothPausesBuffer(pcm, sampleRate, commaCount, pauses) {
 
     // Left half of the kept silence with fade-out at the cut.
     const leftEnd = pauseStartSmp + half;
-    const leftBuf = Buffer.from(pcm.subarray(pauseStartSmp * 2, leftEnd * 2));
-    if (leftBuf.length > 0) {
-      applyFadeOut(leftBuf, fadeSamples);
-      segments.push(leftBuf);
+    const leftRaw = pcm.subarray(pauseStartSmp * 2, leftEnd * 2);
+    if (leftRaw.length > 0) {
+      segments.push(fadeOut(leftRaw, fadeSamples));
     }
 
     // Right half with fade-in from the cut.
     const rightStart = pauseEndSmp - (keepSamples - half);
     const rightEnd   = pauseEndSmp;
     if (rightStart < rightEnd) {
-      const rightBuf = Buffer.from(pcm.subarray(rightStart * 2, rightEnd * 2));
-      applyFadeIn(rightBuf, fadeSamples);
-      segments.push(rightBuf);
+      const rightRaw = pcm.subarray(rightStart * 2, rightEnd * 2);
+      segments.push(fadeIn(rightRaw, fadeSamples));
     }
 
     // Record the cut: origS = end of kept left half; removeS = gap between halves.
@@ -598,8 +608,17 @@ export function remapTime(origT, cuts) {
   if (!cuts || cuts.length === 0) return origT;
   let removed = 0;
   for (const c of cuts) {
-    if (c.origS <= origT) removed += c.removeS;
-    else break;
+    if (origT <= c.origS) {
+      // t is at or before the start of this cut — stop; no more cuts apply.
+      break;
+    } else if (origT < c.origS + c.removeS) {
+      // t is inside the removed segment — clamp it to the cut boundary.
+      removed += origT - c.origS;
+      break;
+    } else {
+      // t is entirely past this cut — subtract the full removed duration.
+      removed += c.removeS;
+    }
   }
   return Math.max(0, origT - removed);
 }

@@ -104,7 +104,10 @@ const MAX_VALUE = POSITIONS.length;   // 560 — any value larger is rejected
 
 // ── Utility helpers ───────────────────────────────────────────────────────────
 const n2  = (v) => Math.round(v * 100) / 100;
-const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+// Strip XML-forbidden control chars before escaping HTML entities.
+const esc = (s) => String(s ?? '')
+  .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')
+  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 function fmtNumber(n) {
   return Math.round(n).toLocaleString('en-IN');
@@ -148,7 +151,7 @@ export const move = {
    * Rejects: zero/negative value, non-numeric value, value > total.
    */
   validate(params) {
-    const { value, total } = params ?? {};
+    const { value, total, label } = params ?? {};
     if (typeof value !== 'number' || !isFinite(value)) {
       return { ok: false, reason: 'value must be a finite number' };
     }
@@ -165,6 +168,9 @@ export const move = {
       if (value > total) {
         return { ok: false, reason: 'value must not exceed total' };
       }
+    }
+    if (typeof label === 'string' && label.length > 80) {
+      return { ok: false, reason: 'label must be 80 chars or fewer' };
     }
     return { ok: true };
   },

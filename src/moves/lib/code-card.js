@@ -7,7 +7,10 @@ import { settle, pop, TYPE_SCALE } from '../shared/motion.js';
 import { panelPad, panelFilterDef, panelElements } from '../shared/panel.js';
 
 const n2 = (v) => Math.round(v * 100) / 100;
-const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+// Strip XML-forbidden control chars before escaping HTML entities.
+const esc = (s) => String(s ?? '')
+  .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')
+  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 // ── Spec constants (30 fps) ───────────────────────────────────────────────────
 const FPS               = 30;
@@ -135,8 +138,10 @@ export const move = {
     const { lines, highlightLine } = params ?? {};
     if (!Array.isArray(lines))        return { ok: false, reason: 'lines must be an array' };
     if (lines.length === 0)           return { ok: false, reason: 'lines must not be empty' };
+    if (lines.length > 40)            return { ok: false, reason: 'code-card accepts at most 40 lines' };
     for (const l of lines) {
       if (typeof l !== 'string')      return { ok: false, reason: 'each line must be a string' };
+      if (l.length > 200)             return { ok: false, reason: 'each line must be 200 chars or fewer' };
     }
     if (highlightLine !== undefined && highlightLine !== null) {
       if (!Number.isInteger(highlightLine) || highlightLine < 0 || highlightLine >= lines.length) {
@@ -259,8 +264,8 @@ export const move = {
     // Code body starts below header
     const codeBodyY = codeAreaY + HEADER_H + 8;
 
-    // ── Render entered lines ──────────────────────────────────────────────────
-    for (let vi = 0; vi < enteredIdxs.length; vi++) {
+    // ── Render entered lines (skip scrolled-off: vi < firstVisible) ──────────
+    for (let vi = firstVisible; vi < enteredIdxs.length; vi++) {
       const i         = enteredIdxs[vi];
       const lineStart = ENTRANCE_DUR + i * SLOT_S;
       const lineAnimK = prog(t, lineStart, LINE_ANIM_S);

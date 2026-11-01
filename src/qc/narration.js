@@ -16,6 +16,20 @@ import { roman, skel, skelRatio, normalizeNumbers } from '../voice/skeleton.js';
 // Re-export for backward compatibility with tests that import from narration.js.
 export { roman, skel, skelRatio, normalizeNumbers };
 
+// Max heard chars passed into per-unit checks: 4× script length + 200, capped at 400 words.
+// Guards checkUnit and fuzzyDiff against DoS via a huge heard string (Security L3).
+const MAX_HEARD_CHARS_FACTOR = 4;
+const MAX_HEARD_WORDS        = 400;
+
+function capHeard(heardText, scriptText) {
+  const maxChars = MAX_HEARD_CHARS_FACTOR * String(scriptText ?? '').length + 200;
+  let s = String(heardText ?? '').slice(0, maxChars);
+  // Also cap at MAX_HEARD_WORDS words
+  const words = s.split(/\s+/);
+  if (words.length > MAX_HEARD_WORDS) s = words.slice(0, MAX_HEARD_WORDS).join(' ');
+  return s;
+}
+
 // ── Devanagari letter-name → Latin letter map ─────────────────────────────────
 // Detects sequences like "एस वी सी" and reconstructs "SVC".
 
@@ -69,14 +83,18 @@ function isFunctionWord(word) {
  * Fuzzy LCS diff on two content-word lists (by skeleton similarity).
  * Returns [{type:'M'|'D'|'I', sIdx?, hIdx?}].
  * M = matched, D = deleted from script (unmatched), I = inserted in heard.
+ * Precomputes skel() once per word to avoid repeated computation (Fix 1: DoS guard).
  */
 function fuzzyDiff(scriptWords, heardWords) {
   const m = scriptWords.length, n = heardWords.length;
+  // Precompute skel() once per word (fix: avoid O(m×n) skel() calls).
+  const skelS = scriptWords.map(w => skel(w));
+  const skelH = heardWords.map(w => skel(w));
   // dp[i][j] = LCS match count for scriptWords[0..i-1] vs heardWords[0..j-1]
   const dp = Array.from({ length: m + 1 }, () => new Int32Array(n + 1));
   for (let i = 1; i <= m; i++) {
     for (let j = 1; j <= n; j++) {
-      if (skelRatio(skel(scriptWords[i - 1]), skel(heardWords[j - 1])) >= WORD_MATCH) {
+      if (skelRatio(skelS[i - 1], skelH[j - 1]) >= WORD_MATCH) {
         dp[i][j] = dp[i - 1][j - 1] + 1;
       } else {
         dp[i][j] = Math.max(dp[i - 1][j], dp[i][j - 1]);
@@ -89,7 +107,7 @@ function fuzzyDiff(scriptWords, heardWords) {
   while (i > 0 || j > 0) {
     if (
       i > 0 && j > 0 &&
-      skelRatio(skel(scriptWords[i - 1]), skel(heardWords[j - 1])) >= WORD_MATCH &&
+      skelRatio(skelS[i - 1], skelH[j - 1]) >= WORD_MATCH &&
       dp[i][j] === dp[i - 1][j - 1] + 1
     ) {
       ops.unshift({ type: 'M', sIdx: i - 1, hIdx: j - 1 });
@@ -122,12 +140,15 @@ const mkCheck = (status, detail) => ({
  * Run the three-pass check for one unit: key terms, abbreviation sequences,
  * and word-level content alignment.
  *
+ * Exported for testing. Never returns 'fail'.
  * Returns an array of human-readable failure strings (empty = pass).
  */
-function checkUnit(scriptText, heardText) {
+export function checkUnit(scriptText, heardText) {
   const failures = [];
+  // Cap heard to prevent DoS on huge heard strings (Security L3, Fix 1).
+  const safeHeard = capHeard(heardText, scriptText);
   const normScript = normalizeNumbers(scriptText);
-  const normHeard  = normalizeNumbers(heardText);
+  const normHeard  = normalizeNumbers(safeHeard);
 
   // ── Pass 1: Latin key terms (exact whole-word) ────────────────────────────
   const keys = keyTermsFor(scriptText);
@@ -163,31 +184,47 @@ function checkUnit(scriptText, heardText) {
 
   const ops = fuzzyDiff(scriptContentWords, heardContentWords);
 
+  // Build mapping: contentWord index → position in scriptToks.
+  // Scans scriptToks in order so duplicate content words map to their actual positions
+  // (Fix 8: scriptToks.indexOf(w) always returns the FIRST occurrence — wrong for repeats).
+  const contentToScriptIdx = [];
+  {
+    let tPos = 0;
+    for (const w of scriptContentWords) {
+      while (tPos < scriptToks.length && scriptToks[tPos] !== w) tPos++;
+      contentToScriptIdx.push(tPos < scriptToks.length ? tPos : -1);
+      tPos++;
+    }
+  }
+
   // Find D (deleted script words) and their neighboring I (inserted heard words)
-  // by grouping consecutive D+I runs.
+  // by grouping consecutive D+I runs. Track contentIdx alongside the word string
+  // so we can look up the correct scriptToks position even for duplicate words.
   const groupedFailures = [];
   let k = 0;
   while (k < ops.length) {
     if (ops[k].type === 'D') {
-      const dels = [];
-      const ins  = [];
-      while (k < ops.length && ops[k].type === 'D') dels.push(scriptContentWords[ops[k++].sIdx]);
+      const delItems = [];
+      const ins      = [];
+      while (k < ops.length && ops[k].type === 'D') {
+        const si = ops[k++].sIdx;
+        delItems.push({ word: scriptContentWords[si], contentIdx: si });
+      }
       while (k < ops.length && ops[k].type === 'I') ins.push(heardContentWords[ops[k++].hIdx]);
-      // Only report if at least one deletion
-      if (dels.length > 0) groupedFailures.push({ dels, ins });
+      if (delItems.length > 0) groupedFailures.push({ delItems, ins });
     } else {
       k++;
     }
   }
 
-  for (const { dels, ins } of groupedFailures) {
+  for (const { delItems, ins } of groupedFailures) {
     // Show original words exactly as they appear in the script/heard text.
     // Include the following function word as one level of context (e.g. "चला के").
-    const expected = dels.map(w => {
-      const origIdx = scriptToks.indexOf(w);
+    const expected = delItems.map(({ word, contentIdx }) => {
+      const origIdx = contentToScriptIdx[contentIdx] ?? -1;
       const nextTok = origIdx >= 0 ? (scriptToks[origIdx + 1] ?? '') : '';
       const context = isFunctionWord(nextTok) && nextTok ? ' ' + nextTok : '';
-      return w + context;
+      return word + context;
     });
     const heardPhrase = ins.join(' ');
     const heardPart   = heardPhrase ? ` — heard '${heardPhrase}'` : ' — not heard';

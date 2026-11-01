@@ -239,7 +239,10 @@ export async function renderMoveOverlays(db, versionId, dir, shape, spoken, styl
       if (!mod) mod = registry.getLatest(item.move);
       if (!mod) throw new Error(`${item.move} not registered`);
       const params = { ...mod.defaults, ...item.params };
-      const valid = mod.validate(params);
+      // Fix 5: inject layout so kinetic-word's face guard fires at render time.
+      const layout = shape ? 'face' : 'split';
+      const paramsWithLayout = { ...params, layout };
+      const valid = mod.validate(paramsWithLayout);
       if (!valid.ok) { dropped.push(`${item.uid}: ${valid.reason}`); continue; }
       const size = mod.size(params, tokens);
       // Per-cue face rect: uses silhouette samples for this move's time window when available.
