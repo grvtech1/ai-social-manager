@@ -278,8 +278,18 @@ export async function synthesiseScenes({ scenes, dir, settings, db, secrets, job
   // the result so the render record and QC panel show the correct provider.
   if (voice.provider === 'indicf5' || voice.provider === 'voxcpm2') {
     const { synthesiseIndicF5 } = await import('./tts-indicf5.js');
-    const result = await synthesiseIndicF5({ scenes, dir, db, contentId, narrationAssetId: pkg?.voice?.narrationAssetId });
-    return voice.provider === 'voxcpm2' ? { ...result, provider: 'voxcpm2' } : result;
+    try {
+      const result = await synthesiseIndicF5({ scenes, dir, db, contentId, narrationAssetId: pkg?.voice?.narrationAssetId });
+      return voice.provider === 'voxcpm2' ? { ...result, provider: 'voxcpm2' } : result;
+    } catch (err) {
+      if (voice.provider === 'voxcpm2') {
+        // Replace internal "IndicF5" name with "VoxCPM2" so user-facing errors name the right engine.
+        const fixed = String(err.message ?? '').replace(/IndicF5/g, 'VoxCPM2');
+        const wrapped = Object.assign(Object.create(Object.getPrototypeOf(err)), err, { message: fixed });
+        throw wrapped;
+      }
+      throw err;
+    }
   }
   const jobs = scenes.map((s, i) => ({ sceneId: s.id, text: speechText(s.narration), raw: path.join(dir, `raw_${i}.${voice.provider === 'elevenlabs' ? 'mp3' : 'wav'}`), file: path.join(dir, `voice_${i}.wav`) }));
   let costUsd = 0;

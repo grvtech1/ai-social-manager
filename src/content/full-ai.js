@@ -14,7 +14,7 @@ import { addVersion, currentVersion, getItem, latestRender } from './store.js';
 import { editablePackage } from './presenter-actions.js';
 import { withDisclosures } from './presenter.js';
 import { engineStatus } from '../media/voice-engines.js';
-import { queueVoiceRun, KAGGLE_VOICE_ENGINES } from '../cloud/voice-runs.js';
+import { queueVoiceRun, KAGGLE_VOICE_ENGINES, latestVoiceRun } from '../cloud/voice-runs.js';
 import { queueAiClips, aiClipChoices } from '../cloud/ai-clips.js';
 import { enqueue } from '../jobs/queue.js';
 import { AppError, invalid, notFound } from '../core/errors.js';
@@ -118,6 +118,20 @@ export async function startFullAi(db, settings, secrets, contentId, { voiceEngin
  */
 export async function fullAiNext({ db, secrets, settings, contentId, step, log = () => {} }) {
   if (step === 'voice_done') {
+    // Gate: check whether the voice run actually succeeded before proceeding.
+    // A failed Kaggle run (quota, GPU, transliteration) must stop the chain here
+    // so the user sees a clear message instead of a render-time surprise.
+    const run = latestVoiceRun(db, contentId);
+    if (run?.status === 'failed') {
+      const reason = run.error ?? 'Voice run failed (no details)';
+      log(`fullai.next voice_done for ${contentId}: voice run FAILED — storyboard not queued`, null, 'warn');
+      db.run(
+        'UPDATE content_items SET state_reason = ? WHERE id = ?',
+        `The voice was not made: ${reason}. Retry the voice after fixing it.`,
+        contentId,
+      );
+      return { step, queued: null, error: reason };
+    }
     log(`fullai.next voice_done for ${contentId}: queuing storyboard`);
     const version = currentVersion(db, contentId);
     enqueue(db, {

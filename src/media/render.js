@@ -1080,6 +1080,24 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       detail || 'See the Quality Check panel for details.',
     );
   }
+  // Voice-run failure guard: if the latest Kaggle voice run for this content item failed, block
+  // the render immediately with a clear message. Without this guard the pipeline continues,
+  // tries to synthesise narration, and surfaces a confusing Kaggle/quota error instead of
+  // explaining that the voice step must be retried first.
+  if (!isRange) {
+    const voiceEngine = pkg.voice?.engine;
+    if (voiceEngine === 'indicf5' || voiceEngine === 'voxcpm2') {
+      const { latestVoiceRun } = await import('../cloud/voice-runs.js');
+      const failedRun = latestVoiceRun(db, contentId);
+      if (failedRun?.status === 'failed') {
+        const reason = failedRun.error ?? 'Voice run failed';
+        throw conflict(
+          `The voice was not made: ${reason}. Retry the voice after fixing it.`,
+          'Start "Poori AI video" in Studio to re-run the voice.',
+        );
+      }
+    }
+  }
   // The card style this video is drawn in (card-style.js: his choice for it, else by its topic), resolved once: every
   // card, slide and page clip reads it from these settings, and it is part of the render's fingerprint.
   const styled=withCardStyle(base,pkg);
