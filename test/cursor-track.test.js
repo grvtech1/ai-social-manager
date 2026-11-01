@@ -211,10 +211,12 @@ test(
   async () => {
     const { startCursorTrack, stopCursorTrack } = await import('../src/media/cursor-track.js');
     const { id } = startCursorTrack({ maxMs: 5000 });
-    // PowerShell.exe startup + Add-Type System.Windows.Forms takes ~1-1.5 s on this machine,
-    // so we wait 1800 ms rather than the 400 ms in the spec. The spec approximation was optimistic;
-    // the test still validates the contract (bounds > 0, ≥ 5 samples) — just with a longer settle time.
-    await new Promise((r) => setTimeout(r, 1800));
+    // PowerShell.exe startup + Add-Type System.Windows.Forms takes ~1-1.5 s normally,
+    // but can take 2.5-3 s on a loaded machine or cold JIT.  Wait 3500 ms to give the
+    // child process enough time to emit the initial "W H" bounds line before stopCursorTrack
+    // is called.  The contract (bounds > 0, ≥ 5 samples) is still validated — just with
+    // a longer settle window that avoids a timing-dependent false failure.
+    await new Promise((r) => setTimeout(r, 3500));
     const result = stopCursorTrack(id);
     assert.ok(result, 'stopCursorTrack returned null — was the process spawned?');
     assert.ok(result.bounds.w > 0, `bounds.w=${result.bounds.w}`);

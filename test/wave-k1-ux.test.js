@@ -123,29 +123,37 @@ test('C7: "fullai" is at index 4 (position 5) in the studio.js tab names', () =>
   assert.equal(keys[4], 'fullai', `fullai should be at index 4; actual order: ${keys.join(', ')}`);
 });
 
-test('C7: first 4 tabs are aiedit, shots, qc, script (phone-visible set)', () => {
+// C2 Slice 1 reorder: Script first, Takes (aiedit) second, Checks (qc) third, Platforms (metadata) fourth.
+// Plan section 1 "Screen 1" → Tab array: [script, Script], [aiedit, tabAiEdit], [qc, Checks], [metadata, Platforms].
+test('C7: first 4 tabs are script, aiedit, qc, metadata (C2 phone-visible set)', () => {
   const keys = studioTabKeys();
   assert.deepEqual(
     keys.slice(0, 4),
-    ['aiedit', 'shots', 'qc', 'script'],
+    ['script', 'aiedit', 'qc', 'metadata'],
     `First 4 tabs wrong; actual: ${keys.slice(0, 4).join(', ')}`,
   );
 });
 
 // ── C8 Button grouping in Aur options ────────────────────────────────────────
 
-test('C8: studio.js Aur options section has "Make video" group label (productionSectionLabel)', () => {
+// C2 Slice 1 replaced details.production-tools with a flat div.production-row; the old
+// "Make video" group label (productionSectionLabel) is no longer a summary element — instead
+// the tools are flat buttons in .production-row.  Plan section 1 "What moves/stays".
+test('C8: studio.js has a flat production-row (C2 replaced production-tools details block)', () => {
   assert.ok(
-    studioSrc.includes('productionSectionLabel'),
-    'studio.js Aur options missing productionSectionLabel ("Make video") group label',
+    studioSrc.includes('production-row'),
+    'studio.js missing .production-row — C2 flat tools row not found',
   );
 });
 
-test('C8: studio.js Aur options section has "Script" group label', () => {
-  // The Script group heading inside the details section
-  assert.ok(
-    /production-tools[\s\S]{0,2000}Script/.test(studioSrc),
-    'studio.js Aur options missing "Script" group label inside production-tools',
+// C2 Slice 1: Script is now the first visible tab (not inside a dropdown group).
+// Plan section 1 "Tab array": [script, Script] is at index 0.
+test('C8: studio.js Script tab is first (C2 moved Script out of overflow to tab 1)', () => {
+  const keys = studioTabKeys();
+  assert.equal(
+    keys[0],
+    'script',
+    `Script tab must be first (index 0) in C2; actual tab 0: "${keys[0]}"`,
   );
 });
 

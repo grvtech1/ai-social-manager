@@ -123,11 +123,14 @@ test('Effects step: 7th step present, move listed, param change marks dirty',
       },
     });
 
+    // C2 Slice 3: shell() blocks the editor when urls?.video is falsy.  Supply a truthy
+    // urls.video so the 7-step rail (including Effects) is rendered.
     const detail = () => ({
       item: db.get('SELECT * FROM content_items WHERE id=?', item.id),
       version: currentVersion(db, item.id),
       versions: db.all('SELECT * FROM content_versions WHERE content_id=? ORDER BY version_no DESC', item.id),
-      render: null, urls: null,
+      render: null,
+      urls: { video: '/fixture-stub.mp4', cover: null, srt: null, vtt: null, fb: null, fbNeedsReview: false, scenes: [] },
     });
     router.get('/api/fixture', (req, res) => ok(res, { detail: detail(), settings }));
     router.get('/api/content/:id', (req, res) => ok(res, detail()));
@@ -228,11 +231,14 @@ test('Effects step: overlay canvas has non-transparent pixels when a move is act
       },
     });
 
+    // C2 Slice 3: shell() blocks the editor when urls?.video is falsy.  Supply a truthy
+    // urls.video so the 7-step rail (including Effects) is rendered.
     const detail = () => ({
       item: db.get('SELECT * FROM content_items WHERE id=?', item.id),
       version: currentVersion(db, item.id),
       versions: db.all('SELECT * FROM content_versions WHERE content_id=? ORDER BY version_no DESC', item.id),
-      render: null, urls: null,
+      render: null,
+      urls: { video: '/fixture-stub.mp4', cover: null, srt: null, vtt: null, fb: null, fbNeedsReview: false, scenes: [] },
     });
     router.get('/api/fixture', (req, res) => ok(res, { detail: detail(), settings }));
     router.get('/api/content/:id', (req, res) => ok(res, detail()));

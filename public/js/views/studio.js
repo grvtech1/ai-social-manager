@@ -118,8 +118,8 @@ ${d.next ? html`<div class="next-step ${tone}"><div><span class="next-label">${l
             ${!LOCKED_UI.has(item.state) ? html`<button class="btn" type="button" data-act="record">Record voice / camera</button>` : ''}
             ${approved && d.next?.action !== 'export' ? html`<button class="btn" type="button" data-act="export">Export package</button>` : ''}
             <div class="tools-more-wrap">
-              <button class="btn" type="button" data-tools-more aria-haspopup="menu" aria-expanded="false" aria-label="${STUDIO.toolsMoreLabel}">${STUDIO.toolsMoreBtn}</button>
-              <div class="tools-more-dropdown" hidden role="menu" aria-label="${STUDIO.toolsMoreLabel}">
+              <button class="btn" type="button" data-tools-more aria-haspopup="menu" aria-expanded="false" aria-label="${STUDIO.moreActionsLabel}">${STUDIO.toolsMoreBtn}</button>
+              <div class="tools-more-dropdown" hidden role="menu" aria-label="${STUDIO.moreActionsLabel}">
                 <button type="button" role="menuitem" data-act="upload">Add narration / media</button>
                 ${!LOCKED_UI.has(item.state) ? html`<button type="button" role="menuitem" data-act="prompter">Teleprompter</button>` : ''}
                 ${!LOCKED_UI.has(item.state) ? html`<button type="button" role="menuitem" data-act="presenter">Layout &amp; media</button>` : ''}

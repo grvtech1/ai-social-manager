@@ -97,12 +97,14 @@ test('voice audition panel: pick fires draft command, undo restores no-pick stat
     registerEditor(router, { db, getSettings: () => settings });
     registerEditorResources(router, { db });
 
+    // C2 Slice 3: shell() returns false when urls?.video is falsy, blocking the editor.
+    // Provide a truthy urls.video so the Sounds step (voice audition panel) is reachable.
     const detail = () => ({
       item: db.get('SELECT * FROM content_items WHERE id=?', item.id),
       version: currentVersion(db, item.id),
       versions: db.all('SELECT * FROM content_versions WHERE content_id=? ORDER BY version_no DESC', item.id),
       render: null,
-      urls: null,
+      urls: { video: '/fixture-stub.mp4', cover: null, srt: null, vtt: null, fb: null, fbNeedsReview: false, scenes: [] },
     });
 
     router.get('/api/fixture', (req, res) => ok(res, { detail: detail(), settings }));
@@ -245,12 +247,13 @@ test('voice audition panel: stale warning shown when script changed after voice 
     registerEditor(router, { db, getSettings: () => settings });
     registerEditorResources(router, { db });
 
+    // C2 Slice 3: same shell() guard — urls.video must be truthy.
     const detail = () => ({
       item: db.get('SELECT * FROM content_items WHERE id=?', item.id),
       version: currentVersion(db, item.id),
       versions: db.all('SELECT * FROM content_versions WHERE content_id=? ORDER BY version_no DESC', item.id),
       render: null,
-      urls: null,
+      urls: { video: '/fixture-stub.mp4', cover: null, srt: null, vtt: null, fb: null, fbNeedsReview: false, scenes: [] },
     });
 
     router.get('/api/fixture', (req, res) => ok(res, { detail: detail(), settings }));
