@@ -14,6 +14,7 @@ import { move as commentCta } from '../src/moves/lib/comment-cta.js';
 import { move as infoCard } from '../src/moves/lib/info-card.js';
 import { move as typeReveal } from '../src/moves/lib/type-reveal.js';
 import { move as codeCard } from '../src/moves/lib/code-card.js';
+import { move as dotGrid } from '../src/moves/lib/dot-grid.js';
 import { cardStyle } from '../src/media/card-style.js';
 import { styleTokens } from '../src/moves/shared/motion.js';
 import { fontPaths } from '../src/media/fonts.js';
@@ -113,6 +114,11 @@ const MOVE_SPECS = [
       language: 'python',
       highlightLine: 1,
     },
+  },
+  {
+    move: dotGrid,
+    normal: { value: 10 },
+    stress: { value: 235, total: 500, label: 'tools indexed' },
   },
 ];
 
