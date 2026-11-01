@@ -82,9 +82,16 @@ a.ee-step:hover .ee-num { background: var(--accent); color: var(--accent-ink); b
 .ew-steps button:hover { border-color: var(--accent-line); }
 .ew-steps button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ew-steps button.active { background: var(--accent-bg); border-color: var(--accent); }
+/* C2 Slice 3: done = this step was saved at least once (check mark in the number badge) */
+.ew-steps button.done { background: var(--good-bg); border-color: var(--good-line); }
 .ew-num { flex: 0 0 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-weight: 700;
   background: var(--surface-2); border: 1px solid var(--border); }
 .ew-steps button.active .ew-num { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.ew-steps button.done .ew-num { background: var(--good-bg); color: var(--good); border-color: var(--good-line); }
+/* No-render block (no full video yet): a clean message instead of per-step errors */
+.ew-no-render-block { display: flex; flex-direction: column; align-items: center; justify-content: center;
+  min-height: 60vh; gap: 16px; text-align: center; padding: 32px; }
+.ew-no-render-block p { font-size: var(--text-lg); font-weight: 700; margin: 0; }
 .ew-step-text { display: flex; flex-direction: column; min-width: 0; }
 .ew-step-text small { color: var(--muted); }
 

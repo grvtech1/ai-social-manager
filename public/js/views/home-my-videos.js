@@ -40,8 +40,9 @@ export function myVideosSection(data) {
   if (!data) return '';
   const list = data.videos ?? [];
   const hint = html`<p class="small muted mv-hint">${MY_VIDEOS.hint(data.folder)}</p>`;
+  // C2 Slice 5: my-videos-published class hides this grid on phone (already on Videos page)
   const body = list.length
-    ? html`<div class="grid g4 vid-grid">${list.map((v) => html`
+    ? html`<div class="grid g4 my-videos-published vid-grid">${list.map((v) => html`
         <div class="vid-card">
           <button class="mv-open" type="button" data-play="${v.name}" aria-label="Play: ${v.title}">
             <div class="vc-img mv-img">

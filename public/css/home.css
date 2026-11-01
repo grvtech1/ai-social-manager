@@ -54,3 +54,36 @@
 .brief-last, .brief-make { border-color: var(--accent); }
 .brief-link { font-weight: 700; text-decoration: none; }
 @media (max-width: 560px) { .brief-grid { grid-template-columns: 1fr; } }
+
+/* C2 Slice 5: phone (<=720px) — Today plan collapses, published grid hidden, in-progress capped at 4 */
+
+/* Phone: brief collapses to a summary row; desktop shows all panels without the toggle */
+details.home-brief-phone > .brief-content { display: block; }   /* open by default on desktop */
+@media (max-width: 720px) {
+  /* The summary acts as the toggle on phone; on desktop it is hidden */
+  details.home-brief-phone > summary { display: list-item; font-weight: 700; cursor: pointer; padding: 8px 0; }
+  details.home-brief-phone:not([open]) > .brief-content { display: none; }
+}
+@media (min-width: 721px) {
+  /* Always show the content on desktop and hide the toggle chevron */
+  details.home-brief-phone > .brief-content { display: block !important; }
+  details.home-brief-phone > summary { display: none; }
+  /* Remove the native details marker on desktop */
+  details.home-brief-phone { display: block; }
+}
+
+/* Hide published (my-videos) grid on phone — available on Videos page */
+@media (max-width: 720px) {
+  .my-videos-published { display: none; }
+  .my-videos-published + .home-vids-header,
+  .my-videos-published + p { display: none; }
+}
+
+/* Cap in-progress grid at 4 items on phone */
+@media (max-width: 720px) {
+  .in-progress-grid > .vid-card:nth-child(n+5) { display: none; }
+  .see-all-videos-link { display: block; margin-top: 10px; font-weight: 700; }
+}
+@media (min-width: 721px) {
+  .see-all-videos-link { display: none; }
+}

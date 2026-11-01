@@ -82,7 +82,7 @@ test('word-trim Cut step: Yahan tak kaato sends trim.atWord, undo clears it, lin
     item: db.get('SELECT * FROM content_items WHERE id = ?', item.id),
     version: currentVersion(db, item.id),
     versions: db.all('SELECT * FROM content_versions WHERE content_id = ? ORDER BY version_no DESC', item.id),
-    render: null, urls: null,
+    render: null, urls: { video: '/v.mp4' },
   });
   router.get('/api/fixture', (req, res) => ok(res, { detail: detail(), settings }));
   router.get('/api/content/:id/preview', (req, res) => ok(res, { preview: null, job: null }));

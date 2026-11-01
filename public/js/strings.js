@@ -121,6 +121,11 @@ export const STUDIO = Object.freeze({
   tabFullAi: 'AI voice video',
   moreTabsBtn: 'More ▾',
   moreTabsBtnActive: (label) => `${label} ▾`,
+  // C2: production-row tool buttons (Slice 1)
+  editVideoBtn: 'Edit video',
+  aiVoiceBtn: 'AI voice video',
+  toolsMoreBtn: '…',
+  toolsMoreLabel: 'More actions',
 });
 
 // ---------------------------------------------------------------------------
@@ -283,6 +288,17 @@ export const EXPERIMENT_SIDES = Object.freeze({
 });
 
 // ---------------------------------------------------------------------------
+// Settings page — C2 Slice 6
+// ---------------------------------------------------------------------------
+export const SETTINGS = Object.freeze({
+  SETTINGS_ESSENTIAL_TAB: 'First-time setup',
+  SETTINGS_ADVANCED_TAB: 'Advanced',
+  SETTINGS_ESSENTIAL_SAVE: 'Save essentials',
+  essentialHeading: 'Get started',
+  voiceCardTitle: 'Voice and timing',
+});
+
+// ---------------------------------------------------------------------------
 // Common buttons / actions
 // ---------------------------------------------------------------------------
 export const COMMON = Object.freeze({
@@ -303,6 +319,17 @@ export const TOAST = Object.freeze({
   mainAiSaved: 'Main AI saved',
   fallbackSaved: 'Fallback model saved',
   checked: 'Marked as checked',
+});
+
+// ---------------------------------------------------------------------------
+// Editor workspace strings  (editor-workspace.js) — C2 Slice 3
+// ---------------------------------------------------------------------------
+export const EDITOR_WS = Object.freeze({
+  EDITOR_APPLY_BTN: 'Save changes',
+  EDITOR_STALE: 'Cut is out of sync — open Cut and save again',
+  EDITOR_UNSAVED: 'Unsaved edits — save to rebuild the video',
+  noRenderHeading: 'Make the full video first.',
+  noRenderBtn: 'Go to video page',
 });
 
 // ---------------------------------------------------------------------------
