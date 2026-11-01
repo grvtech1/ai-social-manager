@@ -38,11 +38,11 @@ export const settingsSchema = z.object({
     handles: z.object({ instagram: z.string().max(40), youtube: z.string().max(60) }),
     // Per-topic card style (scope.js contentCategory); Studio → AI Edit can override per video.
     cardStyles: z.object({
-      ai_tech_news: z.enum(['blue', 'pink', 'neo']),
-      tech_gadget: z.enum(['blue', 'pink', 'neo']),
-      ai_tool: z.enum(['blue', 'pink', 'neo']),
-      workaround: z.enum(['blue', 'pink', 'neo']),
-      other: z.enum(['blue', 'pink', 'neo']),
+      ai_tech_news: z.enum(['blue', 'pink', 'neo', 'dark']),
+      tech_gadget: z.enum(['blue', 'pink', 'neo', 'dark']),
+      ai_tool: z.enum(['blue', 'pink', 'neo', 'dark']),
+      workaround: z.enum(['blue', 'pink', 'neo', 'dark']),
+      other: z.enum(['blue', 'pink', 'neo', 'dark']),
     }).default({ ai_tech_news: 'blue', tech_gadget: 'blue', ai_tool: 'pink', workaround: 'neo', other: 'blue' }),
   }),
   audience: z.object({

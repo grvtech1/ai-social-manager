@@ -444,7 +444,7 @@ export const packageSchema = z.object({
     at: z.string().max(40),
   }),
   // Per-video card style override: 'auto' defers to Setup's topic-based map, else the explicit choice.
-  cardStyle: z.enum(['auto', 'blue', 'pink', 'neo']).optional(),
+  cardStyle: z.enum(['auto', 'blue', 'pink', 'neo', 'dark']).optional(),
   editNotes: z.array(z.object({code:z.enum(['split_sentence','reused_visual','split_source']),sceneId:text(12),message:text(300)}).strict()).max(50).optional(),
   // Per-project controls used by the editor. Settings outside this allowlist never enter a draft.
   editSettings: z.object({

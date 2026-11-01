@@ -8,7 +8,7 @@ import { scoreboardCard } from './ai-compare.js';
 
 const get = (obj, path) => path.split('.').reduce((o, k) => o?.[k], obj);
 
-const CARD_STYLES = [{ value: 'blue', label: 'Blue & White' }, { value: 'pink', label: 'Pink Vivid' }, { value: 'neo', label: 'Neo-Pop' }];
+const CARD_STYLES = [{ value: 'blue', label: 'Blue & White' }, { value: 'pink', label: 'Pink Vivid' }, { value: 'neo', label: 'Neo-Pop' }, { value: 'dark', label: 'Dark Tech' }];
 
 // [path, label, type, help, options]
 const SECTIONS = {
@@ -18,7 +18,7 @@ const SECTIONS = {
     ['brand.colors.background', 'Background colour', 'color', 'Image posts, the progress bar, the hook line and the pop-up words use these colours. Video cards use the card styles below.'], ['brand.colors.surface', 'Card colour', 'color'], ['brand.colors.primary', 'Primary colour', 'color'], ['brand.colors.accent', 'Accent colour', 'color'], ['brand.colors.text', 'Text colour', 'color'], ['brand.colors.muted', 'Muted text colour', 'color'],
     ['audience.segments', 'Audience segments (one per line)', 'lines'], ['audience.skillLevel', 'Skill level'], ['audience.geography', 'Geography'],
     ['audience.language', 'Content language', 'select', 'Template drafts are English; Hindi/Hinglish needs an AI provider or manual writing.', ['en', 'hi', 'hinglish']],
-    ['brand.cardStyles.ai_tech_news', 'Card style: AI & tech news', 'select', 'Blue & White = clean, blue band and white cards · Pink Vivid = bold pink gradient · Neo-Pop = bright paper, black-outline cards. Studio → AI Edit can pick another for one video.', CARD_STYLES],
+    ['brand.cardStyles.ai_tech_news', 'Card style: AI & tech news', 'select', 'Blue & White = clean, blue band and white cards · Pink Vivid = bold pink gradient · Neo-Pop = bright paper, black-outline cards · Dark Tech = dark band, electric-lime accent. Studio → AI Edit can pick another for one video.', CARD_STYLES],
     ['brand.cardStyles.tech_gadget', 'Card style: phones and gadgets', 'select', '', CARD_STYLES],
     ['brand.cardStyles.ai_tool', 'Card style: AI tools and how-to', 'select', '', CARD_STYLES],
     ['brand.cardStyles.workaround', 'Card style: tips and workarounds', 'select', '', CARD_STYLES],
@@ -41,7 +41,7 @@ const SECTIONS = {
     ['production.captions.highlightWord', 'Highlight each word as it is spoken', 'checkbox'], ['production.captions.popScale', 'Captions: the spoken word pops (grows slightly as it is said)', 'checkbox'], ['production.captions.keyTerms', 'Colour the key words (pop-up words and numbers)', 'checkbox'], ['production.captions.fontSize', 'Caption size (px at 1080 wide)', 'number'], ['production.captions.maxWordsPerChunk', 'Max words per caption', 'number'], ['production.captions.maxLines', 'Max caption lines', 'number'], ['production.captions.maxCharsPerLine', 'Max characters per caption line', 'number'],
     ['production.captions.style', 'Caption style', 'select', 'chunk = classic multi-word captions (default, unchanged) · kinetic = word-by-word style: each word gets its own pop-in animation, key word in accent serif (adilet/vibha look)', ['chunk', 'kinetic']],
     ['production.captions.kinetic.variant', 'Kinetic variant', 'select', 'phrase = active word + next word in grey (adilet style, recommended) · word = active word only', ['phrase', 'word']],
-    ['production.captions.kinetic.accent', 'Kinetic accent colour', 'text', "cardStyle = card style accent colour applied automatically (Blue & White → blue, Pink Vivid → pink, Neo-Pop → blue) · or enter a hex value such as #FF2E7E"],
+    ['production.captions.kinetic.accent', 'Kinetic accent colour', 'text', "cardStyle = card style accent colour applied automatically (Blue & White → blue, Pink Vivid → pink, Neo-Pop → blue, Dark Tech → lime) · or enter a hex value such as #FF2E7E"],
     ['production.captions.kinetic.popMs', 'Kinetic pop duration (ms)', 'number', 'Time in milliseconds for the entrance scale-pop animation (default 120)'],
     ['production.captions.kinetic.serifScale', 'Kinetic serif scale', 'number', 'Key words pop to this size multiple (default 1.15). Instrument Serif looks smaller than Inter ExtraBold at the same font size — 1.15 visually matches them.'],
     ['production.safeArea.top', 'Safe area top (px)', 'number'], ['production.safeArea.bottom', 'Safe area bottom (px)', 'number', 'Keeps text above Instagram/YouTube buttons and captions.'], ['production.safeArea.left', 'Safe area left (px)', 'number'], ['production.safeArea.right', 'Safe area right (px)', 'number'],
@@ -531,7 +531,7 @@ export async function render(el, _rest, params = {}) {
       ['brand.handles.instagram', 'Instagram handle'],
       ['brand.handles.youtube', 'YouTube handle'],
       ['production.voice.provider', 'Voice engine', 'select', 'kokoro = free · indicf5 = your cloned Hindi voice · voxcpm2 = your cloned voice', ['kokoro', 'sapi', 'piper', 'openai', 'elevenlabs', 'indicf5', 'voxcpm2', 'upload']],
-      ['brand.cardStyles.ai_tech_news', 'Default card style', 'select', '', [{ value: 'blue', label: 'Blue & White' }, { value: 'pink', label: 'Pink Vivid' }, { value: 'neo', label: 'Neo-Pop' }]],
+      ['brand.cardStyles.ai_tech_news', 'Default card style', 'select', '', [{ value: 'blue', label: 'Blue & White' }, { value: 'pink', label: 'Pink Vivid' }, { value: 'neo', label: 'Neo-Pop' }, { value: 'dark', label: 'Dark Tech' }]],
     ];
     mount(body, html`<form id="settings-form" class="card">
       <p class="small muted">${SETTINGS.essentialHeading}</p>

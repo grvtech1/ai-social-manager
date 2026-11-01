@@ -122,9 +122,9 @@ function lookHtml(sb, running) {
     <span class="small muted">light polish = your face a little brighter and warmer, sharper, less noise, the bright wall eased (review 104's look, measured on this clip; nothing generated) · + depth = also your own room softly out of focus behind you, a touch darker, like a camera focused on your face (a few minutes more the first time; the quick look shows the polish only)</span></div>`;
 }
 
-// Card style for this video: auto (Setup's topic map), Blue & White, Pink Vivid or Neo-Pop.
-const CARD_STYLES = [['auto', 'Auto'], ['blue', 'Blue & White'], ['pink', 'Pink Vivid'], ['neo', 'Neo-Pop']];
-const CARD_STYLE_SAID = { auto: 'Card style: auto (from Setup)', blue: 'Card style: Blue & White', pink: 'Card style: Pink Vivid', neo: 'Card style: Neo-Pop' };
+// Card style for this video: auto (Setup's topic map), Blue & White, Pink Vivid, Neo-Pop or Dark Tech.
+const CARD_STYLES = [['auto', 'Auto'], ['blue', 'Blue & White'], ['pink', 'Pink Vivid'], ['neo', 'Neo-Pop'], ['dark', 'Dark Tech']];
+const CARD_STYLE_SAID = { auto: 'Card style: auto (from Setup)', blue: 'Card style: Blue & White', pink: 'Card style: Pink Vivid', neo: 'Card style: Neo-Pop', dark: 'Card style: Dark Tech' };
 
 function cardStyleHtml(sb, running) {
   if (!sb.cardStyle) return '';

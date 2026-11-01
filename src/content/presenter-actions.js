@@ -156,8 +156,8 @@ export function setSplitOrder(db, settings, contentId, order) {
  * 'blue' / 'pink' / 'neo' pins a specific style. A new version, rendered again.
  */
 export function setCardStyle(db, settings, contentId, cardStyle) {
-  const VALID = ['auto', 'blue', 'pink', 'neo'];
-  if (!VALID.includes(cardStyle)) throw invalid('Choose auto, blue, pink or neo');
+  const VALID = ['auto', 'blue', 'pink', 'neo', 'dark'];
+  if (!VALID.includes(cardStyle)) throw invalid('Choose auto, blue, pink, neo or dark');
   const pkg = editablePackage(db, contentId);
   const now = pkg.cardStyle ?? 'auto';
   if (now === cardStyle) return { unchanged: true, cardStyle };

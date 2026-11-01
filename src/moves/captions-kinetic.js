@@ -102,7 +102,7 @@ export function resolveAccent(accent, settings, pkg = null) {
     if (accent !== 'cardStyle') return accent;
     // render.js calls withCardStyle() before building captions: prefer the resolved field
     const resolved = settings?.brand?.cardStyleResolved;
-    const id = (resolved && ['blue', 'pink', 'neo'].includes(resolved)) ? resolved : cardStyleId(settings, pkg);
+    const id = (resolved && ['blue', 'pink', 'neo', 'dark'].includes(resolved)) ? resolved : cardStyleId(settings, pkg);
     return cardStyle(id).accent;
   })();
   return lightenForContrast(raw);

@@ -1,12 +1,13 @@
-// Card styles (24 Oct, his pick after three rounds of mockups: AI-PopUp-review/138-CARD-STYLES-FINAL.png): the three
+// Card styles (24 Oct, his pick after three rounds of mockups: AI-PopUp-review/138-CARD-STYLES-FINAL.png): the four
 // looks every card is drawn in. Blue & White for news and gadgets, Pink Vivid for AI tools, Neo-Pop for tips and
-// workarounds; all light (he does not want dark backgrounds). Text on a card sits on a solid panel in dark ink, so it
-// reads on a phone; only a heading may sit on the backdrop, in the colour checked against it (test/card-style.test.js).
+// workarounds; Dark Tech (1 Nov 2026) for AI/tech videos with a dark band and electric-lime accent.
+// Text on a card sits on a solid panel in contrasting ink, so it reads on a phone; only a heading may sit on the
+// backdrop, in the colour checked against it (test/card-style.test.js).
 // Motion cards (motion-svg.js), scene slides (slides.js) and page clips draw through these kits, never their own colours.
 import { contentCategory } from '../research/scope.js';
 
-export const CARD_STYLE_IDS = Object.freeze(['blue', 'pink', 'neo']);
-export const CARD_STYLE_LABELS = Object.freeze({ blue: 'Blue & White', pink: 'Pink Vivid', neo: 'Neo-Pop' });
+export const CARD_STYLE_IDS = Object.freeze(['blue', 'pink', 'neo', 'dark']);
+export const CARD_STYLE_LABELS = Object.freeze({ blue: 'Blue & White', pink: 'Pink Vivid', neo: 'Neo-Pop', dark: 'Dark Tech' });
 // Which style a video's cards take by its topic's kind (scope.js contentCategory); Setup → Creator can change each.
 export const DEFAULT_CARD_STYLES = Object.freeze({ ai_tech_news: 'blue', tech_gadget: 'blue', ai_tool: 'pink', workaround: 'neo', other: 'blue' });
 
@@ -137,7 +138,57 @@ const neo = {
   shadow: null,
 };
 
-const STYLES = Object.freeze({ blue, pink, neo });
+// ── Dark Tech ─────────────────────────────────────────────────────────────────────────────────────────────
+// Dark band (#0B0D10), dark card (#14181D), electric-lime (#C8F04A) as the ONE accent. Chosen 1 Nov 2026
+// for AI/tech videos. All panels are dark; text is near-white. Captions inherit the lime accent.
+const DK_BG = '#0B0D10';     // band / outer background (very dark)
+const DK_CARD = '#14181D';   // card / panel fill
+const DK_STROKE = '#2A3038'; // card border, grid lines, dividers
+const DK_INK = '#F4F6F8';    // main text on card (near-white)
+const DK_SOFT = '#9AA3AE';   // muted / secondary text
+const DK_LIME = '#C8F04A';   // electric-lime accent (the ONE accent)
+const DK_LIME_INK = '#0B0D10'; // text sitting on the lime accent
+const DK_BADGE2 = '#24292F'; // second badge fill (dark neutral, not a second accent)
+
+const dark = {
+  id: 'dark',
+  label: CARD_STYLE_LABELS.dark,
+  paper: DK_CARD,
+  band: 0.35,
+  onBackdrop: DK_INK,
+  backdropText: DK_BG, // the band is the darkest surface a heading can land on
+  headingFilter: null,
+  ink: DK_INK,
+  inkSoft: DK_SOFT,
+  accent: DK_LIME,
+  accent2: DK_BADGE2, // a dark neutral — never shown as a second colour
+  highlight: DK_LIME,
+  danger: '#FC4444',
+  good: '#52D98B',
+  panel: DK_CARD,
+  badges: [{ fill: DK_LIME, ink: DK_LIME_INK }, { fill: DK_BADGE2, ink: DK_INK }],
+  tag: { fill: DK_LIME, ink: DK_LIME_INK, stroke: null },
+  divider: DK_LIME,
+  fadeFrom: DK_CARD, // slides fade between frames without a light blink
+  // Dark band at top + dark card area + subtle animated vertical grid + a soft lime glow.
+  backdrop(W, H, t = 0) {
+    const dot = Math.max(14, Math.round(28 * (W / 1080)));
+    const phase = n((t * 3) % dot);
+    const glowOp = n(0.06 + 0.02 * Math.sin(t * 0.17));
+    return `<defs><pattern id="cs-dkg" width="${dot}" height="${dot}" patternUnits="userSpaceOnUse" patternTransform="translate(${phase} 0)"><rect x="0" y="0" width="1" height="${dot}" fill="${DK_STROKE}" opacity="0.45"/></pattern></defs>`
+      + `<rect width="${W}" height="${H}" fill="${DK_CARD}"/>`
+      + `<rect width="${W}" height="${H}" fill="url(#cs-dkg)"/>`
+      + `<rect width="${W}" height="${n(H * 0.38)}" fill="${DK_BG}"/>`
+      + `<circle cx="${n(W * 0.82)}" cy="${n(H * 0.09)}" r="${n(W * 0.25)}" fill="${DK_LIME}" opacity="${glowOp}"/>`;
+  },
+  // Dark card with a hairline border and a black drop-shadow for depth.
+  panelSvg({ x, y, w, h, r = 40, u = 1, fill = this.panel }) {
+    return `<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}" rx="${n(r * u)}" fill="${fill}" stroke="${DK_STROKE}" stroke-width="${n(4 * u)}" filter="url(#cs-shadow)"/>`;
+  },
+  shadow: { color: '#000000', opacity: 0.35 },
+};
+
+const STYLES = Object.freeze({ blue, pink, neo, dark });
 
 /** The filters a style's foreground uses (panel shadow, a heading's soft shadow on the gradient). Ids start "cs-". */
 export function styleDefs(style) {

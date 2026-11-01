@@ -28,13 +28,13 @@ export const editorCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('pace.set'), speed: number.min(1).max(1.05) }).strict(),
   meaningful(z.object({ type: z.literal('pauses.set'), face: number.min(0.6).max(1.4).optional(), broll: number.min(0.6).max(1.4).optional() }).strict()),
   z.object({ type: z.literal('scene.layout'), sceneId: sid, layout: z.enum(['face', 'split', 'cutaway']) }).strict(),
-  z.object({ type: z.literal('style.set'), cardStyle: z.enum(['auto', 'blue', 'pink', 'neo']) }).strict(),
+  z.object({ type: z.literal('style.set'), cardStyle: z.enum(['auto', 'blue', 'pink', 'neo', 'dark']) }).strict(),
   meaningful(captions.extend({ type: z.literal('captions.set') }).strict()),
   z.object({type:z.literal('caption.position'),x:number.min(0).max(1),y:number.min(0).max(1),scale:number.min(0.5).max(1.5).optional()}).strict(),
   z.object({type:z.literal('motion.control'),sceneId:sid,x:number.min(0).max(1).optional(),y:number.min(0).max(1).optional(),scale:number.min(0.5).max(1.5).optional(),opacity:number.min(0.2).max(1).optional(),keyframes:settings.transforms.unwrap().element.shape.keyframes.optional()}).strict().refine(o=>Object.keys(o).length>2,'Name a card control to change'),
   meaningful(settings.music.unwrap().extend({ type: z.literal('music.set') }).strict()),
   meaningful(settings.sfx.unwrap().extend({ type: z.literal('sfx.set') }).strict()),
-  z.object({ type: z.literal('preset.apply'), editSettings: packageSchema.shape.editSettings.unwrap(), cardStyle: z.enum(['auto', 'blue', 'pink', 'neo']).optional() }).strict(),
+  z.object({ type: z.literal('preset.apply'), editSettings: packageSchema.shape.editSettings.unwrap(), cardStyle: z.enum(['auto', 'blue', 'pink', 'neo', 'dark']).optional() }).strict(),
   z.object({ type: z.literal('asset.relink'), assetId: sid, replacementAssetId: sid }).strict(),
   // Slice 4 (M2): per-cue time and text edit. Times in milliseconds (avoids float rounding in the UI).
   z.object({
