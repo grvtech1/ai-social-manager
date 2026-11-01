@@ -295,7 +295,6 @@ export const SETTINGS = Object.freeze({
   SETTINGS_ADVANCED_TAB: 'Advanced',
   SETTINGS_ESSENTIAL_SAVE: 'Save essentials',
   essentialHeading: 'Get started',
-  essentialDesc: 'Fill in the basics — you can change everything later in Advanced.',
   voiceCardTitle: 'Voice and timing',
 });
 

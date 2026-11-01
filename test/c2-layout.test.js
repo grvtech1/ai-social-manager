@@ -307,6 +307,77 @@ test('S6: settings.css has .settings-mode-tabs style', () => {
 });
 
 // ---------------------------------------------------------------------------
+// C2 Review findings (HIGH/MEDIUM/LOW)
+// ---------------------------------------------------------------------------
+
+test('Review HIGH S6: isOnboardingComplete must NOT check production.voice.provider (always kokoro)', () => {
+  const src = readSrc('js/views/setup.js');
+  // Extract the function body (single-line return, curly braces)
+  const fnBody = src.match(/function isOnboardingComplete\s*\([^)]*\)\s*\{[^}]+\}/)?.[0] ?? '';
+  assert.ok(fnBody, 'isOnboardingComplete function must exist in setup.js');
+  // production.voice.provider defaults to 'kokoro' — always truthy; must NOT appear in the check
+  assert.doesNotMatch(fnBody, /production/,
+    'isOnboardingComplete must not reference production fields (voice.provider is always set)');
+  // Must check at least one handle so a brand-new install (no handles) is not treated as complete
+  assert.match(fnBody, /handles/,
+    'isOnboardingComplete must check brand.handles (instagram or youtube)');
+  // Must use OR so either handle alone is enough
+  assert.match(fnBody, /\|\|/, 'must use || so either instagram or youtube is sufficient');
+});
+
+test('Review HIGH S6: isOnboardingComplete returns false when name+photo are set but handles are empty', () => {
+  // This scenario: user has uploaded a photo and has brand name (both truthy in the old check) but
+  // no social handles set. Old code: production.voice.provider=kokoro→true, photo→true = WRONG.
+  // Fixed code: (ig||yt) empty → false = CORRECT.
+  const src = readSrc('js/views/setup.js');
+  const fnBody = src.match(/function isOnboardingComplete\s*\([^)]*\)\s*\{([^}]+)\}/)?.[1] ?? '';
+  assert.ok(fnBody, 'isOnboardingComplete function body must exist');
+  // Evaluate the function to test actual behaviour
+  // eslint-disable-next-line no-new-func
+  const fn = new Function('s', fnBody);
+  const s = {
+    brand: { name: 'My Channel', handles: { instagram: '', youtube: '' } },
+    presenter: { photoAssetId: 'photo123' },
+    production: { voice: { provider: 'kokoro' } },
+  };
+  assert.strictEqual(fn(s), false,
+    'name + voice + photo but no handles must return false (handles are the real commitment)');
+  // Must return true when a handle is set
+  const s2 = { ...s, brand: { ...s.brand, handles: { instagram: '@mychannel', youtube: '' } } };
+  assert.strictEqual(fn(s2), true, 'name + instagram + photo must return true');
+});
+
+test('Review HIGH S6: mode detection defaults to "essential" for new users (no handles)', () => {
+  const src = readSrc('js/views/setup.js');
+  // Must use try/catch on localStorage (can throw in some contexts)
+  assert.match(src, /try\s*\{[^}]*localStorage/, 'localStorage access must be inside try/catch');
+  // Must fall back to "essential" when handles are empty (new user)
+  assert.match(src, /['"]\s*essential\s*['"][\s\S]{0,200}handle|handle[\s\S]{0,200}['"]\s*essential\s*['"]/,
+    'mode must default to "essential" when no instagram/youtube handle is set');
+});
+
+test('Review MEDIUM S1: tools-more dropdown: closing via button must also abort the outside-click listener', () => {
+  const src = readSrc('js/views/studio.js');
+  // When the dropdown is open and user clicks the button to close it,
+  // the AbortController for the outside-click listener must also be aborted.
+  // We check for abort() call in both the open and close paths of the toggle.
+  // The toggle sets hidden = open (close) or hidden = !open (open).
+  // A single abort on open isn't enough; there must be an abort when isOpen/open is truthy.
+  const dropdownBlock = src.match(/toolsMoreBtn\.onclick[\s\S]{0,800}/)?.[0] ?? '';
+  assert.match(dropdownBlock, /abort[\s\S]{0,50}abort/,
+    'toolsMoreBtn.onclick must call abort() in at least two places (open and close)');
+});
+
+test('Review LOW S6: SETTINGS.essentialDesc is either removed from strings.js or rendered in setup.js', () => {
+  const strSrc = readSrc('js/strings.js');
+  const setupSrc = readSrc('js/views/setup.js');
+  const inStrings = /essentialDesc/.test(strSrc);
+  const inSetup   = /essentialDesc|SETTINGS\.essentialDesc/.test(setupSrc);
+  assert.ok(!inStrings || inSetup,
+    'essentialDesc is defined in strings.js but never used in setup.js — render it or remove it');
+});
+
+// ---------------------------------------------------------------------------
 // Cross-slice: More Tab overflow label is "More" not "Aur"
 // ---------------------------------------------------------------------------
 

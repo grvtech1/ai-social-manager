@@ -160,7 +160,11 @@ const SECTIONS = {
 // Tab groups: each key maps to the SECTIONS keys it contains.
 /** Returns true once the minimum fields for a working channel are filled. */
 function isOnboardingComplete(s) {
-  return Boolean(s && s.brand && s.brand.name && s.production?.voice?.provider && s.presenter?.photoAssetId);
+  return Boolean(
+    s && s.brand && s.brand.name &&
+    (s.brand.handles?.instagram || s.brand.handles?.youtube) &&
+    s.presenter?.photoAssetId,
+  );
 }
 
 const GROUPS = {
@@ -221,7 +225,13 @@ function collect(form) {
 
 export async function render(el, _rest, params = {}) {
   const s = await api('GET', '/api/settings');
-  const mode = localStorage.getItem('settings-mode') || 'advanced';
+  let mode;
+  try { mode = localStorage.getItem('settings-mode'); } catch (_) { mode = null; }
+  if (!mode) {
+    // New users (no handles yet) start in essential mode; returning users stay in advanced.
+    const h = s.settings?.brand?.handles;
+    mode = (h?.instagram || h?.youtube) ? 'advanced' : 'essential';
+  }
   const onboardDone = s.settings.onboarding.completed || isOnboardingComplete(s.settings);
   mount(el, html`
     <!-- Settings sub-nav: quick links to related views + Emergency stop -->

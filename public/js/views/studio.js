@@ -237,17 +237,17 @@ ${d.next ? html`<div class="next-step ${tone}"><div><span class="next-label">${l
         const open = !toolsMoreDropdown.hidden;
         toolsMoreDropdown.hidden = open;
         toolsMoreBtn.setAttribute('aria-expanded', String(!open));
-        if (!open) {
-          toolsMoreController?.abort();
-          toolsMoreController = new AbortController();
-          document.addEventListener('click', (e) => {
-            if (!toolsMoreBtn.contains(e.target) && !toolsMoreDropdown.contains(e.target)) {
-              toolsMoreDropdown.hidden = true;
-              toolsMoreBtn.setAttribute('aria-expanded', 'false');
-              toolsMoreController?.abort();
-            }
-          }, { signal: toolsMoreController.signal, capture: true });
-        }
+        // closing via button: abort the outside-click listener so it doesn't leak
+        if (open) { toolsMoreController?.abort(); return; }
+        toolsMoreController?.abort();
+        toolsMoreController = new AbortController();
+        document.addEventListener('click', (e) => {
+          if (!toolsMoreBtn.contains(e.target) && !toolsMoreDropdown.contains(e.target)) {
+            toolsMoreDropdown.hidden = true;
+            toolsMoreBtn.setAttribute('aria-expanded', 'false');
+            toolsMoreController?.abort();
+          }
+        }, { signal: toolsMoreController.signal, capture: true });
       };
     }
     box.querySelectorAll('[data-next]').forEach((b) => b.addEventListener('click', e => {

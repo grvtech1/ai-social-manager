@@ -22,7 +22,7 @@ const SETTINGS_RESP = {
       speakingIndicator: false, jumpZoom: false, cameraLayout: 'face', splitOrder: 'clipTop',
       background: 'original', look: 'polish', animated: { rigDir: '', rhubarbPath: '' } },
     brand: { name: 'Test brand', positioning: '', promise: '', tone: '',
-      handles: { instagram: '', youtube: '' },
+      handles: { instagram: '@test', youtube: '' },
       colors: { background: '#ffffff', surface: '#f5f5f5', primary: '#0055cc',
         accent: '#cc5500', text: '#111111', muted: '#777777' },
       cardStyles: { ai_tech_news: 'blue', tech_gadget: 'blue', ai_tool: 'blue',
