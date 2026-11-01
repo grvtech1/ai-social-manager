@@ -18,7 +18,7 @@ const VOICE_LABEL = 'IndicF5 (your voice)';
  * Survives storyboard changes and version bumps as long as the TEXT is the same.
  * Matches the fingerprint stored by voice-runs.js importRun.
  */
-function narrationFingerprint(scenes) {
+export function narrationFingerprint(scenes) {
   return crypto.createHash('sha256')
     .update(scenes.filter((s) => s.narration).map((s) => speechText(s.narration)).join('\n'))
     .digest('hex');

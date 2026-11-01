@@ -386,6 +386,150 @@ test('Bug 2A — four real unrelated pages with "AI-powered" titles are all reje
   }
 });
 
+// ─── Review HIGH 1: fullAiNext must be scoped to the specific runId ─────────────
+//
+// Scenario: run 1 succeeds and enqueueing voice_done with its runId; before the job
+// is processed, run 2 (a retry) is submitted and fails.  Without scoping, fullAiNext
+// fetches the LATEST run (run 2, failed) and stalls the chain even though run 1 is done.
+//
+// Fix: voice-runs.js embeds the runId in the voice_done payload; fullAiNext reads that
+// run directly (falling back to version-scoped latest for old payloads without runId).
+
+test('Review HIGH 1 — fullAiNext scoped to runId proceeds despite a later failed run', async () => {
+  const db = freshDb('fullai-runid-scoped');
+  const settings = settingsFor(db);
+  const item = createContentItem(db, { title: 'Scoped run test', series: 'ai-in-30', pillar: 'tutorial' });
+  const basePkg = packageFromIdea(getIdea('agents-explained'), settings);
+  const { id: versionId } = addVersion(db, item.id, { ...basePkg, voice: { engine: 'voxcpm2' } }, { createdBy: 'test' });
+
+  // run 1: succeeded (this is the run voice_done was enqueued for).
+  const run1Id = newId('vr');
+  db.run(
+    `INSERT INTO voice_runs (id, content_id, version_id, status, created_at, updated_at)
+     VALUES (?, ?, ?, 'done', ?, ?)`,
+    run1Id, item.id, versionId, nowIso(), nowIso(),
+  );
+
+  // run 2: failed later (a retry that crashed — must NOT affect run 1's voice_done job).
+  const run2Id = newId('vr');
+  db.run(
+    `INSERT INTO voice_runs (id, content_id, version_id, status, error, created_at, updated_at)
+     VALUES (?, ?, ?, 'failed', 'Gemini quota exceeded', ?, ?)`,
+    run2Id, item.id, versionId, nowIso(), nowIso(),
+  );
+
+  const { fullAiNext } = await import('../src/content/full-ai.js');
+
+  // RED: without runId scoping, fullAiNext fetches latest run (run2, failed) → returns queued=null.
+  // GREEN: when runId=run1Id is passed, fullAiNext checks run 1 (done) → queues storyboard.
+  const result = await fullAiNext({
+    db, secrets: {}, settings, contentId: item.id, step: 'voice_done', runId: run1Id,
+  });
+
+  assert.equal(result.queued, 'content.storyboard',
+    `fullAiNext with runId of succeeded run must queue storyboard even when a later run failed; got queued="${result.queued}"`);
+});
+
+// ─── Review HIGH 2: render.js must not block when a usable narration asset exists ─
+//
+// Scenario: run 1 ok → voice_narration asset created with matching fingerprint.
+// Render attempt fails for an unrelated reason.  Run 2 is submitted as a retry → fails.
+// Without the asset check, the render guard sees run 2 as latest+failed and blocks
+// with "The voice was not made", even though run 1's narration is usable.
+//
+// Fix: before blocking, check whether a voice_narration asset with a matching
+// narration fingerprint (or a pinned narrationAssetId) already exists.
+
+test('Review HIGH 2 — renderContent not blocked when matching voice_narration asset exists', async () => {
+  const crypto = await import('node:crypto');
+  const { speechText } = await import('../src/media/tts.js');
+
+  const db = freshDb('render-voice-asset-exists');
+  const settings = settingsFor(db);
+  const item = createContentItem(db, { title: 'Narration asset guard test', series: 'ai-in-30', pillar: 'tutorial' });
+  const basePkg = packageFromIdea(getIdea('agents-explained'), settings);
+  const { id: versionId } = addVersion(db, item.id, { ...basePkg, voice: { engine: 'voxcpm2' } }, { createdBy: 'test' });
+  const pkg = { ...basePkg, voice: { engine: 'voxcpm2' } };
+
+  // Compute the narration fingerprint the same way synthesiseIndicF5 does.
+  const scenes = pkg.scenes ?? [];
+  const fp = crypto.default.createHash('sha256')
+    .update(scenes.filter((s) => s.narration).map((s) => speechText(s.narration)).join('\n'))
+    .digest('hex');
+
+  // Insert a voice_narration asset with the matching fingerprint (simulates run 1 success).
+  const assetId = newId('ast');
+  db.run(
+    `INSERT INTO assets
+       (id, kind, path, original_name, sha256, origin, license, attribution,
+        usage_rights, rights_note, platforms_allowed_json, voice_consent,
+        illustrative, privacy_checked, content_id, created_at, meta_json)
+     VALUES (?, 'voice_narration', 'fake/vo.wav', 'vo.wav', 'aabbcc', 'generated',
+             NULL, NULL, 'owned', NULL, '["youtube"]', 1, 0, 1, ?, ?, ?)`,
+    assetId, item.id, nowIso(),
+    JSON.stringify({ narrationFingerprint: fp }),
+  );
+
+  // run 1: done (created the asset above).
+  const run1Id = newId('vr');
+  db.run(
+    `INSERT INTO voice_runs (id, content_id, version_id, status, created_at, updated_at)
+     VALUES (?, ?, ?, 'done', ?, ?)`,
+    run1Id, item.id, versionId, nowIso(), nowIso(),
+  );
+  // run 2: failed (a later retry).
+  const run2Id = newId('vr');
+  db.run(
+    `INSERT INTO voice_runs (id, content_id, version_id, status, error, created_at, updated_at)
+     VALUES (?, ?, ?, 'failed', 'Gemini 503: quota', ?, ?)`,
+    run2Id, item.id, versionId, nowIso(), nowIso(),
+  );
+
+  const { renderContent } = await import('../src/media/render.js');
+
+  // RED: without the asset check, the guard sees run2 (failed) and throws "The voice was not made".
+  // GREEN: guard finds a matching narration asset → does not throw that message; it may fail later
+  //        for an unrelated reason (e.g. missing media files), but not the voice guard.
+  await assert.rejects(
+    renderContent({ db, secrets: {}, settings, contentId: item.id }),
+    (err) => {
+      assert.ok(
+        !err.message.includes('The voice was not made'),
+        `When a matching narration asset exists, render must NOT be blocked by the voice guard.\n` +
+        `Got: "${err.message}"`,
+      );
+      return true;
+    },
+  );
+});
+
+// ─── Review MEDIUM: voxcpm2 wrapped error must preserve err.stack ─────────────
+
+test('Review MEDIUM — voxcpm2 error preserves err.stack', async () => {
+  const db = freshDb('tts-voxcpm2-stack');
+  const settings = settingsFor(db);
+  const contentId = newId('cnt');
+  const pkg = { voice: { engine: 'voxcpm2' }, presenter: null };
+  const scenes = [{ id: 's1', narration: 'Test.', broll: null, claims: [], captions: null }];
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tts-stack-'));
+  try {
+    const { synthesiseScenes } = await import('../src/media/tts.js');
+    // RED: currently the wrapped error uses Object.assign which skips non-enumerable
+    //      properties like stack → err.stack is undefined on the rethrown error.
+    // GREEN: the wrapped error explicitly copies stack so it is always defined.
+    await assert.rejects(
+      synthesiseScenes({ scenes, dir, settings, db, secrets: {}, jobId: null, contentId, pkg }),
+      (err) => {
+        assert.ok(err.stack != null && err.stack.length > 0,
+          `Wrapped voxcpm2 error must have a stack trace; got: ${JSON.stringify(err.stack)}`);
+        return true;
+      },
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 // ─── Bug 2B: render must be blocked when pkg.factCheck.ok === false ────────────
 //
 // Current bug: factPackCheck runs only in QC (post-render). A script whose narration

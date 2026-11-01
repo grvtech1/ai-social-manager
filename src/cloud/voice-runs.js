@@ -538,7 +538,7 @@ async function importRun({ db, settings, run, kaggle, log }) {
     );
 
     // Enqueue fullai.next.
-    enqueue(db, { type: 'fullai.next', payload: { contentId: run.content_id, step: 'voice_done' }, idempotencyKey: `fullai.next:voice_done:${run.content_id}:${run.version_id}`, maxAttempts: 3 });
+    enqueue(db, { type: 'fullai.next', payload: { contentId: run.content_id, step: 'voice_done', runId: run.id }, idempotencyKey: `fullai.next:voice_done:${run.content_id}:${run.version_id}`, maxAttempts: 3 });
 
     // report.json is optional — it holds Kaggle stats; the narration is already safe.
     let report = {};  // eslint-disable-line no-unused-vars

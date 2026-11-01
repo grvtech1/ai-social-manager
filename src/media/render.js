@@ -1080,21 +1080,39 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
       detail || 'See the Quality Check panel for details.',
     );
   }
-  // Voice-run failure guard: if the latest Kaggle voice run for this content item failed, block
-  // the render immediately with a clear message. Without this guard the pipeline continues,
-  // tries to synthesise narration, and surfaces a confusing Kaggle/quota error instead of
-  // explaining that the voice step must be retried first.
+  // Voice-run failure guard: if the latest Kaggle voice run for this content item failed AND
+  // no usable narration asset (matching fingerprint) exists, block the render with a clear
+  // message.  The asset check is essential: if run 1 succeeded and stored a narration asset
+  // then run 2 (a retry) failed, the render should use run 1's asset, not be blocked.
   if (!isRange) {
     const voiceEngine = pkg.voice?.engine;
     if (voiceEngine === 'indicf5' || voiceEngine === 'voxcpm2') {
       const { latestVoiceRun } = await import('../cloud/voice-runs.js');
       const failedRun = latestVoiceRun(db, contentId);
       if (failedRun?.status === 'failed') {
-        const reason = failedRun.error ?? 'Voice run failed';
-        throw conflict(
-          `The voice was not made: ${reason}. Retry the voice after fixing it.`,
-          'Start "Poori AI video" in Studio to re-run the voice.',
-        );
+        // A pinned narrationAssetId means the render will use that exact asset → usable.
+        const hasPinnedAsset = Boolean(pkg.voice?.narrationAssetId);
+        let hasMatchingAsset = hasPinnedAsset;
+        if (!hasPinnedAsset) {
+          // Compute the fingerprint from the current scenes and check the assets table.
+          const { narrationFingerprint } = await import('./tts-indicf5.js');
+          const fp = narrationFingerprint(pkg.scenes ?? []);
+          const matchRow = db.get(
+            `SELECT id FROM assets
+             WHERE kind = 'voice_narration' AND content_id = ?
+               AND json_extract(meta_json, '$.narrationFingerprint') = ?
+             LIMIT 1`,
+            contentId, fp,
+          );
+          hasMatchingAsset = matchRow != null;
+        }
+        if (!hasMatchingAsset) {
+          const reason = failedRun.error ?? 'Voice run failed';
+          throw conflict(
+            `The voice was not made: ${reason}. Retry the voice after fixing it.`,
+            'Start "Poori AI video" in Studio to re-run the voice.',
+          );
+        }
       }
     }
   }

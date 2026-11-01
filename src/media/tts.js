@@ -286,6 +286,13 @@ export async function synthesiseScenes({ scenes, dir, settings, db, secrets, job
         // Replace internal "IndicF5" name with "VoxCPM2" so user-facing errors name the right engine.
         const fixed = String(err.message ?? '').replace(/IndicF5/g, 'VoxCPM2');
         const wrapped = Object.assign(Object.create(Object.getPrototypeOf(err)), err, { message: fixed });
+        // stack is non-enumerable so Object.assign does not copy it; define it explicitly.
+        if (err.stack != null) {
+          Object.defineProperty(wrapped, 'stack', {
+            configurable: true, writable: true,
+            value: String(err.stack).replace(/IndicF5/g, 'VoxCPM2'),
+          });
+        }
         throw wrapped;
       }
       throw err;
