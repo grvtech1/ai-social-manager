@@ -42,7 +42,9 @@ function answerFor(system) {
   };
 }
 
-async function waitFor(fn, ms = 90000) {
+// 90 000 ms was too tight on Windows: the 5-slide "mistake" template render (resvg + ffmpeg × 5)
+// can take 60–70 s. Using 180 000 ms gives a 2× safety margin without masking real hangs.
+async function waitFor(fn, ms = 180000) {
   const end = Date.now() + ms;
   for (;;) {
     try {

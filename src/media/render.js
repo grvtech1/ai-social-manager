@@ -1070,6 +1070,16 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
   if (!version) throw conflict('There is no script to render yet', 'Generate or write the script first.');
   const sourcePackage = packageHint ?? editorSourcePackage(db, version); // [slice1-range] draft package for range renders
   const pkg = (() => { const base = preview ? previewPackage(sourcePackage) : sourcePackage; return isRange ? { ...base, scenes: base.scenes.slice(sceneRange.from, sceneRange.to + 1) } : base; })(); // [slice1-range] filter scenes; fingerprint unchanged for full renders (isRange=false)
+  // Pre-render fact-pack guard: block a full render when the script uses numbers or claims that
+  // are not in the confirmed fact pack. The QC check runs after render (too late to stop it);
+  // this guard runs before any media work so the render slot is never wasted on a bad script.
+  if (!isRange && pkg.factCheck?.ok === false) {
+    const detail = (pkg.factCheck.problems ?? []).slice(0, 3).join('; ');
+    throw conflict(
+      'Script fact-pack check failed — the narration uses numbers not in the confirmed fact pack. Fix the script before rendering.',
+      detail || 'See the Quality Check panel for details.',
+    );
+  }
   // The card style this video is drawn in (card-style.js: his choice for it, else by its topic), resolved once: every
   // card, slide and page clip reads it from these settings, and it is part of the render's fingerprint.
   const styled=withCardStyle(base,pkg);

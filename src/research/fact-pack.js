@@ -73,7 +73,15 @@ function pageProblem(ev, page, story) {
   }
   const all = `${page.title ?? ''} ${text}`;
   const ids = identifiersIn(all);
-  if ((story.terms.size || story.ids.size) && ![...story.ids].some((id) => ids.has(id)) && shareOf(story.terms, termsOf(all)) === 0) return 'The page does not mention this story';
+  // Stories with no specific identifiers (no CVE/version numbers) need a stronger term check:
+  // require at least 2 story terms on the page instead of 1. A single coincidental match
+  // ("future", "powered") is not enough — generic AI-article words often appear in unrelated
+  // stories.  When the story has identifiers the existing id-check above already gates the most
+  // specific part; the term threshold stays at 1 so reference pages (e.g. a statistics page
+  // that names only the technology, not the incident) are not rejected.
+  const storyTermCount = [...story.terms].reduce((n, t) => n + (termsOf(all).has(t) ? 1 : 0), 0);
+  const minTerms = story.terms.size >= 3 && !story.ids.size ? 2 : 1;
+  if ((story.terms.size || story.ids.size) && ![...story.ids].some((id) => ids.has(id)) && storyTermCount < minTerms) return 'The page does not mention this story';
   return null;
 }
 

@@ -259,7 +259,7 @@ export async function paidTts({ provider, jobs, voice, db, secrets, settings, jo
  * For uploaded narration the caller splits one file by text proportion instead.
  */
 // [slice1-range] Cloud/paid providers that must NEVER re-synthesise narration for a range render.
-const CLOUD_TTS_PROVIDERS = new Set(['elevenlabs', 'openai', 'indicf5']); // [slice1-range]
+const CLOUD_TTS_PROVIDERS = new Set(['elevenlabs', 'openai', 'indicf5', 'voxcpm2']); // [slice1-range]
 
 export async function synthesiseScenes({ scenes, dir, settings, db, secrets, jobId, contentId, pkg = null, isRange = false }) {
   const voice = voiceFor(settings, pkg);
@@ -273,12 +273,13 @@ export async function synthesiseScenes({ scenes, dir, settings, db, secrets, job
       'Apply your draft first and run a full render, then use range preview.',
     ); // [slice1-range]
   }
-  // indicf5: delegate to the H2-owned tts-indicf5.js (dynamic import so the file need not exist
-  // at startup; the other agent creates it). Its result shape matches ours.
-  // The fingerprint is computed from scenes inside synthesiseIndicF5 — no version lookup needed.
-  if (voice.provider === 'indicf5') {
+  // indicf5 / voxcpm2: both use the same Kaggle voice-run path (voice_narration asset stored by
+  // voice-runs.js importRun). Delegate to tts-indicf5.js and preserve the real engine name in
+  // the result so the render record and QC panel show the correct provider.
+  if (voice.provider === 'indicf5' || voice.provider === 'voxcpm2') {
     const { synthesiseIndicF5 } = await import('./tts-indicf5.js');
-    return synthesiseIndicF5({ scenes, dir, db, contentId,narrationAssetId:pkg?.voice?.narrationAssetId });
+    const result = await synthesiseIndicF5({ scenes, dir, db, contentId, narrationAssetId: pkg?.voice?.narrationAssetId });
+    return voice.provider === 'voxcpm2' ? { ...result, provider: 'voxcpm2' } : result;
   }
   const jobs = scenes.map((s, i) => ({ sceneId: s.id, text: speechText(s.narration), raw: path.join(dir, `raw_${i}.${voice.provider === 'elevenlabs' ? 'mp3' : 'wav'}`), file: path.join(dir, `voice_${i}.wav`) }));
   let costUsd = 0;
@@ -291,7 +292,7 @@ export async function synthesiseScenes({ scenes, dir, settings, db, secrets, job
     costUsd = result.costUsd;
     ttsWords = result.words;
   }
-  else throw new MissingRequirementError('Uploaded narration is handled separately', null);
+  else throw new MissingRequirementError(`No handler for voice provider "${voice.provider}"`, null);
   for (const j of jobs) {
     if (!fs.existsSync(j.raw) || fs.statSync(j.raw).size < 1000) throw new IntegrationError(`The voice engine produced no audio for scene ${j.sceneId}`);
     await normaliseWav(j.raw, j.file);
