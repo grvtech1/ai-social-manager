@@ -122,7 +122,7 @@ export function validateCandidateManifest(value,run) {
       const isOldFmt = candidate.file===`candidate_${expected.id}_${i+1}.wav` && OLD_CANDIDATE_FILE.test(candidate.file);
       const isTaggedFmt = TAGGED_CANDIDATE_FILE.test(candidate.file) && candidate.file.startsWith(`candidate_${expected.id}_`);
       if (!isOldFmt && !isTaggedFmt) throw invalid('A voice candidate has unsafe filenames, format, size or provenance');
-      if (filenames.has(candidate.file) || !Number.isSafeInteger(candidate.seed) || candidate.seed<0 || candidate.seed>2147483647 || seeds.has(candidate.seed) || !HASH.test(candidate.sha256 ?? '') || !Number.isSafeInteger(candidate.bytes) || candidate.bytes<46 || candidate.bytes>MAX_CANDIDATE_BYTES || !Number.isFinite(candidate.seconds) || candidate.seconds<=0 || candidate.seconds>120 || !Array.isArray(candidate.words) || candidate.words.length>300) throw invalid('A voice candidate has unsafe filenames, format, size or provenance');
+      if (filenames.has(candidate.file) || !Number.isSafeInteger(candidate.seed) || candidate.seed<0 || candidate.seed>2147483647 || seeds.has(candidate.seed) || !HASH.test(candidate.sha256 ?? '') || !Number.isSafeInteger(candidate.bytes) || candidate.bytes<46 || candidate.bytes>MAX_CANDIDATE_BYTES || !Number.isFinite(candidate.seconds) || candidate.seconds<=0 || candidate.seconds>120 || !Array.isArray(candidate.words) || candidate.words.length>300 || !(candidate.heard===undefined||(typeof candidate.heard==='string'&&candidate.heard.length<=2000))) throw invalid('A voice candidate has unsafe filenames, format, size or provenance');
       // (1b) Each candidate's declared engine (if present) must match the manifest engine.
       //      A candidate claiming to be a different engine than the manifest is refused.
       if (candidate.engine !== undefined && candidate.engine !== manifestEngine) throw invalid(`A voice candidate declares engine '${candidate.engine}' but the manifest engine is '${manifestEngine}'`);
@@ -368,19 +368,24 @@ export async function selectVoiceCandidates({db,contentId,versionId,selections,s
   // ON: pre-process each candidate's PCM so the output WAV is shorter; word timestamps
   // are remapped through the cut map so captions stay in sync (issue 2 fix, 31 Oct 2026).
   const doSmooth=getSettings(db).production.voice.smoothPauses;
+  // Fix 3 (Security L1): verify the candidate file hash BEFORE smoothing so the PCM we smooth
+  // is the same buffer that passed the sha256 check. No mutation of picked entries (Fix 4).
+  // Fix 4 (immutability): build pickedFinal as new objects instead of mutating p.
+  let pickedFinal=picked;
   if(doSmooth){
+    pickedFinal=[];
     for(const p of picked){
       const rawBuf=fs.readFileSync(p.asset.path);
+      if(sha256(rawBuf)!==p.candidate.sha256)throw conflict('A candidate changed before smoothing; re-import verified output');
       const rawPcm=pcmWav(rawBuf).pcm;
       const pauseData=await effectiveSmoothDetect(rawPcm,p.unit.text);
       const commaCount=(p.unit.text.match(/[,?।!]/g)??[]).length;
       const {pcm:smoothedPcm,cuts}=smoothPausesBuffer(rawPcm,RATE,commaCount,pauseData.innerPauses??[]);
-      p.smoothedPcm=smoothedPcm;
-      p.cuts=cuts;
+      pickedFinal.push({...p,smoothedPcm,cuts});
     }
   }
   const assetId=newId('ast'),dest=path.join(paths.uploads,`${assetId}.wav`);
-  const bytes=Math.round(LEAD*RATE)*2+picked.reduce((n,p)=>{
+  const bytes=Math.round(LEAD*RATE)*2+pickedFinal.reduce((n,p)=>{
     const size=p.smoothedPcm?p.smoothedPcm.length:Math.round(p.seconds*RATE)*2;
     return n+Math.round(p.gap*RATE)*2+size;
   },0);
@@ -388,7 +393,7 @@ export async function selectVoiceCandidates({db,contentId,versionId,selections,s
   let fd;
   try {
     fd=fs.openSync(dest,'wx');fs.writeSync(fd,pcmWavHeader(bytes));fs.writeSync(fd,Buffer.alloc(Math.round(LEAD*RATE)*2));
-    for(const p of picked){
+    for(const p of pickedFinal){
       const buffer=fs.readFileSync(p.asset.path);
       if(sha256(buffer)!==p.candidate.sha256)throw conflict('A candidate changed during assembly');
       const wav=pcmWav(buffer);if(p.gap)fs.writeSync(fd,Buffer.alloc(Math.round(p.gap*RATE)*2));cursor+=p.gap;
@@ -396,7 +401,12 @@ export async function selectVoiceCandidates({db,contentId,versionId,selections,s
       const unitSeconds=pcmToWrite.length/(RATE*2);
       fs.writeSync(fd,pcmToWrite);
       let scene=timeline.find(s=>s.id===p.unit.sceneId);if(!scene){scene={id:p.unit.sceneId,start:cursor,end:cursor+unitSeconds};timeline.push(scene);}else scene.end=cursor+unitSeconds;
-      words[p.unit.sceneId]??=[];words[p.unit.sceneId].push(...p.candidate.words.map(w=>({...w,start:Number((cursor+(p.cuts?remapTime(w.start,p.cuts):w.start)).toFixed(3)),end:Number((cursor+(p.cuts?remapTime(w.end,p.cuts):w.end)).toFixed(3))})));
+      // Fix 2: clamp word end >= start after remapping to prevent negative-duration words.
+      words[p.unit.sceneId]??=[];words[p.unit.sceneId].push(...p.candidate.words.map(w=>{
+        const ws=Number((cursor+(p.cuts?remapTime(w.start,p.cuts):w.start)).toFixed(3));
+        const we=Number((cursor+(p.cuts?remapTime(w.end,p.cuts):w.end)).toFixed(3));
+        return{...w,start:ws,end:Math.max(ws,we)};
+      }));
       accepted.push({unitId:p.unit.id,candidateId:p.candidate.id,sourceSha256:p.candidate.sha256});cursor+=unitSeconds;
     }
     fs.closeSync(fd);fd=null;

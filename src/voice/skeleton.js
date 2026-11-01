@@ -260,6 +260,9 @@ function _matchingBlocks(a, b, alo = 0, ahi = a.length, blo = 0, bhi = b.length)
  * Number normalisation is applied to both sides first so a take that says
  * "तीन"/"do" and one heard as "3"/"2" score the same (u04 fix).
  *
+ * heard is capped at 4×text.length+200 chars before processing to guard against
+ * DoS from unbounded heard strings (Security L3, Fix 1).
+ *
  * Returns a value in [0, 1]; 1.0 = identical consonant skeletons.
  *
  * @param {string} heard  Whisper transcript of the take
@@ -267,8 +270,10 @@ function _matchingBlocks(a, b, alo = 0, ahi = a.length, blo = 0, bhi = b.length)
  * @returns {number}
  */
 export function skelMatchRatio(heard, text) {
-  const a = skel(normalizeNumbers(String(heard ?? '')));
-  const b = skel(normalizeNumbers(String(text  ?? '')));
+  const textStr  = String(text ?? '');
+  const maxChars = 4 * textStr.length + 200;
+  const a = skel(normalizeNumbers(String(heard ?? '').slice(0, maxChars)));
+  const b = skel(normalizeNumbers(textStr));
   if (a.length === 0 && b.length === 0) return 1.0;
   const total = a.length + b.length;
   if (total === 0) return 1.0;

@@ -17,10 +17,11 @@ import { move as codeCard } from '../src/moves/lib/code-card.js';
 import { move as dotGrid } from '../src/moves/lib/dot-grid.js';
 import { move as kineticWord } from '../src/moves/lib/kinetic-word.js';
 import { cardStyle } from '../src/media/card-style.js';
+import os from 'node:os';
 import { styleTokens } from '../src/moves/shared/motion.js';
 import { fontPaths } from '../src/media/fonts.js';
 
-const OUT = 'C:/Users/Gaurav/Documents/AI-PopUp-review/178-EFFECTS-CATALOGUE/moves-v2';
+const OUT = process.env.MOVES_REVIEW_DIR ?? path.join(os.tmpdir(), 'moves-review');
 fs.mkdirSync(OUT, { recursive: true });
 
 const STYLES = [

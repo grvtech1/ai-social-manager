@@ -10,7 +10,10 @@ import { clamp, lerp } from '../shared/ease.js';
 
 // ── SVG helpers ───────────────────────────────────────────────────────────────
 const n2 = (v) => Math.round(v * 100) / 100;
-const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+// Strip XML-forbidden control chars before escaping HTML entities.
+const esc = (s) => String(s ?? '')
+  .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')
+  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 // ── Spec constants (M11 Beat-it) ──────────────────────────────────────────────
 const CANVAS_W      = 1080;
@@ -59,8 +62,9 @@ export const move = {
   version: 1,
   defaults: DEFAULTS,
   paramsSchema: Object.freeze({
-    words:     { type: 'array', label: 'Words',        default: DEFAULTS.words     },
-    wordTimes: { type: 'array', label: 'Word Timings', default: DEFAULTS.wordTimes },
+    words:     { type: 'array', label: 'Words',                                         default: DEFAULTS.words     },
+    wordTimes: { type: 'array', label: 'Word Timings',                                  default: DEFAULTS.wordTimes },
+    layout:    { type: 'enum',  label: 'Layout (injected by renderer; not user-editable)', default: undefined },
   }),
 
   // ── validate ───────────────────────────────────────────────────────────────
@@ -72,12 +76,16 @@ export const move = {
       return { ok: false, reason: 'wordTimes must be an array' };
     if (words.length === 0)
       return { ok: false, reason: 'words must not be empty — pass at least one word' };
+    if (words.length > 30)
+      return { ok: false, reason: `kinetic-word accepts at most 30 words; got ${words.length}` };
     if (words.length !== wordTimes.length)
       return { ok: false, reason: `words.length (${words.length}) must equal wordTimes.length (${wordTimes.length})` };
     for (let i = 0; i < words.length; i++) {
       const w = words[i];
       if (!w || typeof w.text !== 'string' || w.text.length === 0)
         return { ok: false, reason: `words[${i}] must have a non-empty text string` };
+      if (w.text.length > 40)
+        return { ok: false, reason: `words[${i}].text must be 40 chars or fewer (got ${w.text.length})` };
     }
     for (let i = 0; i < wordTimes.length; i++) {
       const wt = wordTimes[i];

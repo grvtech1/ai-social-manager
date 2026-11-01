@@ -463,15 +463,23 @@ test('remapTime: word before the cut is NOT shifted', () => {
 
 test('smoothPausesBuffer + remapTime: word after cut moves earlier by removed amount (±10ms)', () => {
   // Build: 0.5s voiced, 0.70s silence, 0.5s voiced
-  // commaCount=0 → pause shortened to 0.25s; removeS ≈ 0.45s
-  // Word at original t=1.0s (deep in post-pause speech):
-  //   after remap should be at t=1.0 - removeS ≈ 0.55s
+  // commaCount=0 → silence shortened to MID_PAUSE (0.25s).
+  // smoothPausesBuffer keeps half on each side of the silence;
+  // origS = pauseStart + half ≈ 0.625s (end of kept left half).
+  // removeS ≈ 0.45s; cut removes audio from 0.625s to 1.075s.
+  // The post-pause voiced speech starts at 1.2s (0.5 + 0.70).
+  // A word at t=1.4s is clearly past the cut (1.4 > 0.625 + 0.45 = 1.075),
+  // so remapTime subtracts the full removeS: 1.4 − 0.45 ≈ 0.95s.
   const pcm = splicePcm(makePcm(0.5), silentPcm(0.70), makePcm(0.5));
   const pauses = [{ s: 0.5, d: 0.70 }];
   const { cuts } = smoothPausesBuffer(pcm, 48000, 0, pauses);
   assert.equal(cuts.length, 1, 'one pause shortened → one cut');
   const removeS = cuts[0].removeS;
-  const origWordTime = 1.0;   // after the pause
+  // Place the word AFTER the entire removed segment (origS + removeS).
+  // 1.4s is in the post-pause voiced speech (starts at 1.2s).
+  const origWordTime = cuts[0].origS + cuts[0].removeS + 0.3;
+  assert.ok(origWordTime > cuts[0].origS + cuts[0].removeS,
+    'sanity: origWordTime must be past the end of the cut');
   const newWordTime  = remapTime(origWordTime, cuts);
   assert.ok(
     Math.abs(newWordTime - (origWordTime - removeS)) < 0.010,
