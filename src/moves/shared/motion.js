@@ -483,6 +483,7 @@ export function styleTokens(cs) {
 
     // ── Colour palette ────────────────────────────────────────────────────────
     accent:    cs.accent,
+    kineticAccent: cs.kineticAccent, // only Dark Tech sets it; undefined keeps kinetic-word's orange
     accent2:   cs.accent2,
     ink:       cs.ink,
     inkSoft:   cs.inkSoft,

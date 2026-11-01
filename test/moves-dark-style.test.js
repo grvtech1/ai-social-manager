@@ -140,6 +140,17 @@ test('kinetic-word uses style accent for accent words (no second colour)', () =>
   assert.ok(!svg.includes('#FF6B2B'), 'hardcoded orange must not appear when tokens provided');
 });
 
+test('kinetic-word keeps the approved orange key words in the other styles', () => {
+  const params = {
+    words:     [{ text: '36,269', isAccent: true }],
+    wordTimes: [{ start: 0.0, duration: 1.0 }],
+  };
+  for (const id of ['blue', 'pink', 'neo']) {
+    const svg = kineticWord.frame(0.3, 2.0, params, styleTokens(cardStyle(id)));
+    assert.ok(svg.includes('#FF6B2B'), `${id}: key word must stay orange`);
+  }
+});
+
 test('kinetic-word background is dark (luma < 0.05)', () => {
   const params = {
     words:     [{ text: '36,269', isAccent: true }, { text: 'GPUs', isAccent: false }],

@@ -216,11 +216,10 @@ export const move = {
       : 0;
 
     // ── Word visual properties ─────────────────────────────────────────────────
-    // Accent word colour: use the card style's accent when tokens are provided so
-    // dark-tech gets electric-lime (not a second orange). Falls back to the spec
-    // orange when no style is passed (e.g. unit tests that call frame() directly).
+    // Accent word colour: a style that sets kineticAccent (Dark Tech: lime, so no second orange accent) uses it;
+    // Blue & White / Pink Vivid / Neo-Pop keep the approved orange.
     const isAccent = Boolean(word.isAccent);
-    const fill     = isAccent ? (tokens?.accent ?? ACCENT_COLOR) : '#FFFFFF';
+    const fill     = isAccent ? (tokens?.kineticAccent ?? ACCENT_COLOR) : '#FFFFFF';
     const fontSize = isAccent ? ACCENT_SIZE  : FUNC_SIZE;
 
     // ── Neo-specific: hard-offset shadow filter + black stroke ────────────────

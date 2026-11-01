@@ -161,6 +161,7 @@ const dark = {
   ink: DK_INK,
   inkSoft: DK_SOFT,
   accent: DK_LIME,
+  kineticAccent: DK_LIME, // kinetic-word key words; the other styles keep the approved orange
   accent2: DK_BADGE2, // a dark neutral — never shown as a second colour
   highlight: DK_LIME,
   danger: '#FC4444',
