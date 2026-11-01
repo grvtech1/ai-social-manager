@@ -41,7 +41,7 @@ test('three busy OpenRouter models: the leg stops at its 150 s cap, then Gemini 
   const openrouterCalls = fetch.requests.filter((r) => r.host === 'openrouter.ai');
   assert.equal(openrouterCalls.length, 2, 'model 1 used 100 s, model 2 got the last 50 s, model 3 was not asked');
   assert.ok(now() - start <= 200_000);
-  assert.match(res.note, /OpenRouter busy tha \(503\)/);
+  assert.match(res.note, /OpenRouter was busy \(503\)/);
 });
 
 test('a fast busy answer leaves time for the backup models (each model still tried)', async (t) => {
