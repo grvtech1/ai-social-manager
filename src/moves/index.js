@@ -38,8 +38,9 @@ import { move as chapterDots } from './lib/chapter-dots.js';
 import { move as commentCta } from './lib/comment-cta.js';
 import { move as infoCard } from './lib/info-card.js';
 import { move as typeReveal } from './lib/type-reveal.js';
+import { move as codeCard } from './lib/code-card.js';
 
-for (const mod of [progressChip, checklist, stepCard, countUp, workflowCard, chapterDots, commentCta, infoCard, typeReveal]) {
+for (const mod of [progressChip, checklist, stepCard, countUp, workflowCard, chapterDots, commentCta, infoCard, typeReveal, codeCard]) {
   if (!registry.list().some((m) => m.id === mod.id && m.version === mod.version)) {
     registry.register(mod);
   }

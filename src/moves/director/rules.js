@@ -431,6 +431,23 @@ export function proposeInstances(scenes, transcript) {
     }
   }
 
+  // ── pass 4c: code-card (trigger word "code" in scene) ───────────────────────
+  // Fires when a scene word normalises to "code". Does NOT fire for plain number
+  // narration (those scenes lack the word "code"). Duration >= 2.0 s.
+  for (const scene of scenes) {
+    const sw = scene.words ?? [];
+    for (let i = 0; i < sw.length; i += 1) {
+      if (clean(sw[i].text) !== 'code') continue;
+      proposals.push({
+        move: 'code-card',
+        anchor: { wordIdx: sw[i].idx, phrase: 'code' },
+        params: { lines: ['# code demo'], language: 'text' },
+        duration: Math.max(2.5, DEFAULT_DURATION),
+      });
+      break; // one code-card per scene
+    }
+  }
+
   // ── pass 5: fill totals for progress-chip / step-card / chapter-dots ────────
   // Uses _fillTotals (immutable map) — returns a new array with new objects.
   proposals = _fillTotals(proposals);
