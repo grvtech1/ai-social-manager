@@ -33,7 +33,9 @@ function makeServer(db, settings, item) {
     version: currentVersion(db, item.id),
     versions: db.all('SELECT * FROM content_versions WHERE content_id=? ORDER BY version_no DESC', item.id),
     render: null,
-    urls: null,
+    // C2 Slice 3: shell() returns false when urls?.video is falsy, blocking the editor.
+    // Provide a truthy urls.video so the Sounds step is reachable in the browser.
+    urls: { video: '/fixture-stub.mp4', cover: null, srt: null, vtt: null, fb: null, fbNeedsReview: false, scenes: [] },
   });
   router.get('/api/fixture', (req, res) => ok(res, { detail: detail(), settings }));
   router.get('/api/content/:id', (req, res) => ok(res, detail()));

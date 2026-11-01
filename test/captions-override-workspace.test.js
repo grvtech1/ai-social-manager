@@ -44,11 +44,15 @@ test('captions step: cue rows render, nudge ±0.1 s, Lagao saves caption.overrid
   const router = createRouter();
   registerEditor(router, {db, getSettings: () => settings});
   registerEditorResources(router, {db});
+  // C2 Slice 3: editor-workspace.js shell() returns false when urls?.video is falsy,
+  // showing "Make the full video first." instead of the step content.  The fixture must
+  // carry a truthy urls.video so the step rail and Captions step are reachable.
   const detail = () => ({
     item: db.get('SELECT * FROM content_items WHERE id=?', item.id),
     version: currentVersion(db, item.id),
     versions: db.all('SELECT * FROM content_versions WHERE content_id=? ORDER BY version_no DESC', item.id),
-    render: null, urls: null,
+    render: null,
+    urls: { video: '/fixture-stub.mp4', cover: null, srt: null, vtt: null, fb: null, fbNeedsReview: false, scenes: [] },
   });
   router.get('/api/fixture', (req, res) => ok(res, {detail: detail(), settings}));
   router.get('/api/content/:id/preview', (req, res) => ok(res, {preview: null, job: null}));

@@ -271,7 +271,9 @@ export const move = {
       const lineAnimK = prog(t, lineStart, LINE_ANIM_S);
       const lineEased = settle(lineAnimK);
       const slideX    = n2(lerp(-20, 0, lineEased));
-      const lineOp    = i < firstVisible ? FADE_OPACITY : 1.0;
+      // Oldest visible line fades to FADE_OPACITY once lines start scrolling off.
+      // Condition: this is the first visible slot AND at least one line has scrolled off.
+      const lineOp    = (vi === firstVisible && firstVisible > 0) ? FADE_OPACITY : 1.0;
 
       const rowIdx = vi - firstVisible;
       const lineY  = n2(codeBodyY + rowIdx * effectiveLineH + effectiveFontSize);

@@ -222,9 +222,9 @@ export async function render(el) {
     ];
     const nowIdx = buckets.reduceRight((f, v, i) => (f === -1 && v > 0 ? i : f), -1);
 
-    // Running video cards
+    // Running video cards — C2 Slice 5: in-progress-grid class for phone capping; see-all link after 4th item
     const cardHtml = running.length
-      ? html`<div class="grid g4 vid-grid">${running.slice(0, 8).map((x, i) => html`
+      ? html`<div class="grid g4 in-progress-grid vid-grid">${running.slice(0, 8).map((x, i) => html`
           <div class="vid-card">
             <div class="vc-img">
               <a href="#/studio/${x.id}" class="vc-img-link" tabindex="-1" aria-hidden="true">
@@ -238,7 +238,8 @@ export async function render(el) {
             <div class="vc-t"><a href="#/studio/${x.id}" class="vc-link">${x.title}</a></div>
             <div class="small muted">${ago(x.updated_at)}</div>
           </div>`)}
-        </div>`
+        </div>
+        <a class="see-all-videos-link" href="#/studio">See all videos &rarr;</a>`
       : html`<div class="empty">${raw(HOME.noVideosRunningLinks('#/studio', '#/research'))}</div>`;
 
     mount(el, html`

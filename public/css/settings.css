@@ -39,3 +39,14 @@ details.reqs[open] > summary { margin-bottom: 2px; }
 /* Settings sub-nav (moved from app.css) */
 .setup-subnav  { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 10px 0 18px; border-bottom: 2px solid var(--border); margin-bottom: var(--space-4); }
 .subnav-spacer { flex: 1; }
+
+/* C2 Slice 6: First-time setup / Advanced mode switcher */
+.settings-mode-tabs { gap: 8px; margin-bottom: var(--space-4); padding-bottom: var(--space-4); border-bottom: 1px solid var(--border); }
+.settings-mode-tabs .btn { min-width: 140px; }
+
+/* C2 Slice 6: Voice and timing collapsible (Production sub-tab) */
+.voice-card { margin-top: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.voice-card > summary { padding: 10px 14px; font-weight: 700; cursor: pointer; list-style: none; }
+.voice-card > summary::before { content: '▶ '; font-size: 0.7em; vertical-align: middle; }
+.voice-card[open] > summary::before { content: '▼ '; }
+.voice-card > .card { border-top: 1px solid var(--border); border-radius: 0; margin: 0; }

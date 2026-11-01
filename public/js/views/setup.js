@@ -1,4 +1,5 @@
 import { api, act, html, mount, field, tabs, readForm, badge, fmtDate, toast } from '../lib.js';
+import { SETTINGS } from '../strings.js';
 import { renderPhone } from './phone-setup.js';
 import { mountAiChooser } from './ai-chooser.js';
 import { parseAlwaysBlur } from './screen-panel-text.js';
@@ -157,6 +158,15 @@ const SECTIONS = {
 };
 
 // Tab groups: each key maps to the SECTIONS keys it contains.
+/** Returns true once the minimum fields for a working channel are filled. */
+function isOnboardingComplete(s) {
+  return Boolean(
+    s && s.brand && s.brand.name &&
+    (s.brand.handles?.instagram || s.brand.handles?.youtube) &&
+    s.presenter?.photoAssetId,
+  );
+}
+
 const GROUPS = {
   creator: ['brand', 'presenter'],
   production: ['production', 'screenTutorial'],
@@ -215,6 +225,14 @@ function collect(form) {
 
 export async function render(el, _rest, params = {}) {
   const s = await api('GET', '/api/settings');
+  let mode;
+  try { mode = localStorage.getItem('settings-mode'); } catch (_) { mode = null; }
+  if (!mode) {
+    // New users (no handles yet) start in essential mode; returning users stay in advanced.
+    const h = s.settings?.brand?.handles;
+    mode = (h?.instagram || h?.youtube) ? 'advanced' : 'essential';
+  }
+  const onboardDone = s.settings.onboarding.completed || isOnboardingComplete(s.settings);
   mount(el, html`
     <!-- Settings sub-nav: quick links to related views + Emergency stop -->
     <div class="setup-subnav">
@@ -228,16 +246,28 @@ export async function render(el, _rest, params = {}) {
       <button id="setup-estop" class="btn danger" type="button" title="Stops all publishing immediately">Emergency stop</button>
     </div>
     <div class="view-head"><div><h1>Settings</h1><p class="muted">Every default is an editable assumption. Credentials are entered only here (encrypted with Windows DPAPI) — never paste them into chat.</p></div>
-    ${!s.settings.onboarding.completed ? html`<button class="btn primary" data-done>Mark onboarding complete</button>` : html`<span class="badge good">Onboarding complete</span>`}</div>
+    ${!onboardDone ? html`<button class="btn primary" data-done>Mark onboarding complete</button>` : html`<span class="badge good">Onboarding complete</span>`}</div>
     ${s.problems?.length ? html`<div class="alert warn"><div><strong>Some saved settings were no longer valid and use their defaults:</strong><ul class="small">${s.problems.map((p) => html`<li><code>${p.path || 'all settings'}</code> — ${p.message}${p.stored !== null && typeof p.stored !== 'object' ? ` (was: ${String(p.stored)})` : ''}</li>`)}</ul><p class="small">Check those values below; the next Save keeps everything else as it was.</p></div></div>` : ''}
     ${s.aiPause ? html`<div class="alert info"><div><strong>Main AI (${s.aiPause.model}) is currently skipped — scripts are being written using the free fallback (Gemini).</strong><p class="small">Reason: ${s.aiPause.reason}. The app will retry automatically after ${fmtDate(s.aiPause.until)}; or immediately when a new API key is saved in Secrets.</p></div></div>` : ''}
-    <div class="tabs" id="s-tabs"></div><div id="s-body"></div>`);
+    <div class="settings-mode-tabs row">
+      <button class="btn${mode === 'essential' ? ' primary' : ''}" data-mode="essential" type="button">${SETTINGS.SETTINGS_ESSENTIAL_TAB}</button>
+      <button class="btn${mode === 'advanced' ? ' primary' : ''}" data-mode="advanced" type="button">${SETTINGS.SETTINGS_ADVANCED_TAB}</button>
+    </div>
+    <div class="tabs" id="s-tabs" ${mode === 'essential' ? 'hidden' : ''}></div><div id="s-body"></div>`);
   const body = el.querySelector('#s-body');
   el.querySelector('[data-done]')?.addEventListener('click', (e) => act(e.target, async () => {
     await api('PUT', '/api/settings', { onboarding: { completed: true } });
     window.dispatchEvent(new Event('app:settings-changed'));
     toast('Onboarding marked complete');
   }));
+
+  // Mode tabs: switch between First-time setup and Advanced
+  el.querySelectorAll('[data-mode]').forEach((b) => {
+    b.onclick = () => {
+      localStorage.setItem('settings-mode', b.dataset.mode);
+      render(el, _rest, params);
+    };
+  });
 
   // Emergency stop button in the sub-nav
   const setupEstop = el.querySelector('#setup-estop');
@@ -280,7 +310,9 @@ export async function render(el, _rest, params = {}) {
       const refStatus = voiceRef.ready
         ? html`<p class="small success">Clip set: <strong>${voiceRef.name}</strong> (uploaded ${fmtDate(voiceRef.createdAt)}). Transcript: "${voiceRef.transcript}"</p>`
         : html`<p class="small muted">No reference clip set yet. Upload one below.</p>`;
-      extra = html`<div class="card"><h3>Kokoro voices (free, runs on this PC)</h3>
+      extra = html`<details class="voice-card" open>
+        <summary>Voice and timing</summary>
+        <div class="card"><h3>Kokoro voices (free, runs on this PC)</h3>
         <p class="small">${kokoro.modelReady ? 'Model installed.' : 'Model not downloaded yet (~325 MB): run scripts\\setup.ps1, or the first preview/render downloads it.'} Licence: Apache-2.0 — commercial use allowed. Disclose it as a synthetic voice (the scripts already do).</p>
         <div class="row">${field({ label: 'Voice', name: 'kv', type: 'select', value: fresh.production.voice.kokoroVoice, options: kokoro.voices.map((v) => ({ value: v.id, label: v.label })) })}${field({ label: 'Speed', name: 'ks', type: 'number', value: fresh.production.voice.kokoroSpeed, attrs: 'step="0.05" min="0.7" max="1.4"' })}<button class="btn" data-preview type="button">Preview</button></div>
         <audio id="kokoro-audio" controls hidden></audio></div>
@@ -292,7 +324,8 @@ export async function render(el, _rest, params = {}) {
         <label class="check field small"><input type="checkbox" name="voiceRefConsent"><span>This is my own voice.</span></label>
         <div class="row"><button class="btn primary" data-voice-ref type="button">Save reference clip</button>${voiceRef.ready ? html`<button class="btn danger" data-voice-ref-clear type="button">Clear</button>` : ''}</div>
         </div>
-        <div class="card"><h3>Windows voices on this PC</h3>${voices.length ? html`<ul>${voices.map((v) => html`<li><code>${v.name}</code> (${v.culture})</li>`)}</ul>` : html`<p class="muted small">None found.</p>`}<p class="help">Add more under Windows Settings → Time &amp; language → Speech. For Hindi narration install a Hindi voice or upload your own recording.</p></div>`;
+        <div class="card"><h3>Windows voices on this PC</h3>${voices.length ? html`<ul>${voices.map((v) => html`<li><code>${v.name}</code> (${v.culture})</li>`)}</ul>` : html`<p class="muted small">None found.</p>`}<p class="help">Add more under Windows Settings → Time &amp; language → Speech. For Hindi narration install a Hindi voice or upload your own recording.</p></div>
+        </details>`;
     }
     if (key === 'screenTutorial') {
       const raw = (fresh.production?.screenTutorial?.alwaysBlur ?? []).join('\n');
@@ -490,33 +523,58 @@ export async function render(el, _rest, params = {}) {
     };
   }
 
-  const TAB_KEYS = new Set(['creator', 'production', 'ai', 'publishing', 'advanced', 'secrets', 'memory', 'phone', 'calendar', 'connections', 'operations', 'comment-dm', 'theme']);
-  const initTab = TAB_KEYS.has(params.tab) ? params.tab : 'creator';
-  tabs(el.querySelector('#s-tabs'), [
-    ['creator', 'Creator'], ['production', 'Production'], ['ai', 'AI'], ['publishing', 'Publishing'],
-    ['advanced', 'Advanced'], ['secrets', 'Secrets'], ['memory', 'Brand memory'], ['phone', 'Phone (no cable)'],
-    ['calendar', 'Calendar'], ['connections', 'Connections'], ['operations', 'Operations'],
-    ['comment-dm', 'Comment DM'], ['theme', 'Theme'],
-  ], (k) => {
-    let run;
-    if (k === 'secrets') run = secretsView;
-    else if (k === 'memory') run = memoryView;
-    else if (k === 'phone') run = () => renderPhone(body);
-    else if (k === 'calendar')    run = async () => { const m = await import('./calendar.js');    const sub = document.createElement('div'); body.innerHTML = ''; body.appendChild(sub); m.render(sub, []); };
-    else if (k === 'connections') run = async () => { const m = await import('./publishing.js');  const sub = document.createElement('div'); body.innerHTML = ''; body.appendChild(sub); m.render(sub, []); };
-    else if (k === 'operations')  run = async () => { const m = await import('./operations.js'); const sub = document.createElement('div'); body.innerHTML = ''; body.appendChild(sub); m.render(sub, []); };
-    else if (k === 'comment-dm')  run = async () => { const m = await import('./community.js');  const sub = document.createElement('div'); body.innerHTML = ''; body.appendChild(sub); m.render(sub, []); };
-    else if (k === 'theme') run = () => {
-      mount(body, html`<div class="card"><h3>Theme</h3><div class="row"><button class="btn" data-theme="auto" type="button">Auto</button><button class="btn" data-theme="light" type="button">Light</button><button class="btn" data-theme="dark" type="button">Dark</button></div></div>`);
-      body.querySelectorAll('[data-theme]').forEach((b) => { b.onclick = () => window.dispatchEvent(new CustomEvent('app:theme', { detail: b.dataset.theme })); });
+  if (mode === 'essential') {
+    // First-time setup: a single card with the key fields to get going
+    const fresh = s.settings;
+    const essentialFields = [
+      ['brand.name', 'Brand name'],
+      ['brand.handles.instagram', 'Instagram handle'],
+      ['brand.handles.youtube', 'YouTube handle'],
+      ['production.voice.provider', 'Voice engine', 'select', 'kokoro = free · indicf5 = your cloned Hindi voice · voxcpm2 = your cloned voice', ['kokoro', 'sapi', 'piper', 'openai', 'elevenlabs', 'indicf5', 'voxcpm2', 'upload']],
+      ['brand.cardStyles.ai_tech_news', 'Default card style', 'select', '', [{ value: 'blue', label: 'Blue & White' }, { value: 'pink', label: 'Pink Vivid' }, { value: 'neo', label: 'Neo-Pop' }]],
+    ];
+    mount(body, html`<form id="settings-form" class="card">
+      <p class="small muted">${SETTINGS.essentialHeading}</p>
+      <div class="grid g2">${controlsFor(fresh, essentialFields)}</div>
+      <button class="btn primary" type="submit">${SETTINGS.SETTINGS_ESSENTIAL_SAVE}</button>
+      <a class="btn" href="#/publishing">&rarr; Connect accounts</a>
+    </form>`);
+    body.querySelector('#settings-form').onsubmit = (e) => {
+      e.preventDefault();
+      act(e.submitter, async () => {
+        await api('PUT', '/api/settings', collect(e.target));
+        window.dispatchEvent(new Event('app:settings-changed'));
+      }, 'Settings saved');
     };
-    else { const keys = GROUPS[k] || [k]; run = keys.length === 1 ? () => sectionView(keys[0]) : () => renderGroup(keys); }
-    run().then(() => {
-      if (params.section) {
-        const sec = params.section.toLowerCase();
-        const target = [...body.querySelectorAll('label')].find((l) => l.textContent.trim().toLowerCase().startsWith(sec));
-        target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }
-    }).catch((e) => mount(body, html`<div class="alert danger">${e.message}</div>`));
-  }, initTab);
+  } else {
+    const TAB_KEYS = new Set(['creator', 'production', 'ai', 'publishing', 'advanced', 'secrets', 'memory', 'phone', 'calendar', 'connections', 'operations', 'comment-dm', 'theme']);
+    const initTab = TAB_KEYS.has(params.tab) ? params.tab : 'creator';
+    tabs(el.querySelector('#s-tabs'), [
+      ['creator', 'Creator'], ['production', 'Production'], ['ai', 'AI'], ['publishing', 'Publishing'],
+      ['advanced', 'Advanced'], ['secrets', 'Secrets'], ['memory', 'Brand memory'], ['phone', 'Phone (no cable)'],
+      ['calendar', 'Calendar'], ['connections', 'Connections'], ['operations', 'Operations'],
+      ['comment-dm', 'Comment DM'], ['theme', 'Theme'],
+    ], (k) => {
+      let run;
+      if (k === 'secrets') run = secretsView;
+      else if (k === 'memory') run = memoryView;
+      else if (k === 'phone') run = () => renderPhone(body);
+      else if (k === 'calendar')    run = async () => { const m = await import('./calendar.js');    const sub = document.createElement('div'); body.innerHTML = ''; body.appendChild(sub); m.render(sub, []); };
+      else if (k === 'connections') run = async () => { const m = await import('./publishing.js');  const sub = document.createElement('div'); body.innerHTML = ''; body.appendChild(sub); m.render(sub, []); };
+      else if (k === 'operations')  run = async () => { const m = await import('./operations.js'); const sub = document.createElement('div'); body.innerHTML = ''; body.appendChild(sub); m.render(sub, []); };
+      else if (k === 'comment-dm')  run = async () => { const m = await import('./community.js');  const sub = document.createElement('div'); body.innerHTML = ''; body.appendChild(sub); m.render(sub, []); };
+      else if (k === 'theme') run = () => {
+        mount(body, html`<div class="card"><h3>Theme</h3><div class="row"><button class="btn" data-theme="auto" type="button">Auto</button><button class="btn" data-theme="light" type="button">Light</button><button class="btn" data-theme="dark" type="button">Dark</button></div></div>`);
+        body.querySelectorAll('[data-theme]').forEach((b) => { b.onclick = () => window.dispatchEvent(new CustomEvent('app:theme', { detail: b.dataset.theme })); });
+      };
+      else { const keys = GROUPS[k] || [k]; run = keys.length === 1 ? () => sectionView(keys[0]) : () => renderGroup(keys); }
+      run().then(() => {
+        if (params.section) {
+          const sec = params.section.toLowerCase();
+          const target = [...body.querySelectorAll('label')].find((l) => l.textContent.trim().toLowerCase().startsWith(sec));
+          target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      }).catch((e) => mount(body, html`<div class="alert danger">${e.message}</div>`));
+    }, initTab);
+  }
 }

@@ -121,6 +121,11 @@ export const STUDIO = Object.freeze({
   tabFullAi: 'AI voice video',
   moreTabsBtn: 'More ▾',
   moreTabsBtnActive: (label) => `${label} ▾`,
+  // C2: production-row tool buttons (Slice 1)
+  editVideoBtn: 'Edit video',
+  aiVoiceBtn: 'AI voice video',
+  toolsMoreBtn: '…',
+  toolsMoreLabel: 'More actions',
 });
 
 // ---------------------------------------------------------------------------
@@ -213,15 +218,16 @@ export const MY_VIDEOS = Object.freeze({
   chipMissingNote: 'Numbers not received. Click ⟳ to request again.',
 
   // Hint below the section
-  hint: (folder) =>
-    `Videos posted from the app appear here automatically. To add a video you posted yourself, put the MP4 in folder <code>${folder}</code> and link it in <a href="#/analytics">Stats → Published links</a>.`,
+  // Plain text only: the view adds the <code> folder and the link (html`` escapes interpolated strings).
+  hintLead: 'Videos posted from the app appear here automatically. To add a video you posted yourself, put the MP4 in folder',
+  hintLinkLead: 'and link it in',
+  hintLinkLabel: 'Stats → Published links',
 
   // Empty state
   empty: 'No videos yet. Post from the app, or add your own MP4 to the folder shown above.',
 
   // Player modal note — video not linked to a post
-  playerNotLinked: (name) =>
-    `This video is not linked to a post yet. If you posted it, add the link in Stats → Published links and choose "Video file" <strong>${name}</strong>.`,
+  playerNotLinkedLead: 'This video is not linked to a post yet. If you posted it, add the link in Stats → Published links and choose "Video file"',
 });
 
 // ---------------------------------------------------------------------------
@@ -283,6 +289,17 @@ export const EXPERIMENT_SIDES = Object.freeze({
 });
 
 // ---------------------------------------------------------------------------
+// Settings page — C2 Slice 6
+// ---------------------------------------------------------------------------
+export const SETTINGS = Object.freeze({
+  SETTINGS_ESSENTIAL_TAB: 'First-time setup',
+  SETTINGS_ADVANCED_TAB: 'Advanced',
+  SETTINGS_ESSENTIAL_SAVE: 'Save essentials',
+  essentialHeading: 'Get started',
+  voiceCardTitle: 'Voice and timing',
+});
+
+// ---------------------------------------------------------------------------
 // Common buttons / actions
 // ---------------------------------------------------------------------------
 export const COMMON = Object.freeze({
@@ -303,6 +320,17 @@ export const TOAST = Object.freeze({
   mainAiSaved: 'Main AI saved',
   fallbackSaved: 'Fallback model saved',
   checked: 'Marked as checked',
+});
+
+// ---------------------------------------------------------------------------
+// Editor workspace strings  (editor-workspace.js) — C2 Slice 3
+// ---------------------------------------------------------------------------
+export const EDITOR_WS = Object.freeze({
+  EDITOR_APPLY_BTN: 'Save changes',
+  EDITOR_STALE: 'Cut is out of sync — open Cut and save again',
+  EDITOR_UNSAVED: 'Unsaved edits — save to rebuild the video',
+  noRenderHeading: 'Make the full video first.',
+  noRenderBtn: 'Go to video page',
 });
 
 // ---------------------------------------------------------------------------
