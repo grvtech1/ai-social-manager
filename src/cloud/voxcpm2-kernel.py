@@ -347,12 +347,12 @@ try:
     del model
     torch.cuda.empty_cache()
     from transformers import pipeline as hf_pipeline
-    # TODO (security): pin Whisper to a specific git revision here (add `revision="<git-sha>"`)
-    #   so that a surprise upstream weight update does not silently change ASR scoring.
-    #   See the VoxCPM2 security review notes (feat/voxcpm2-engine, 31 Oct 2026).
+    # Whisper pinned to one Hugging Face revision (1 Nov 2026) so an upstream change cannot silently change the
+    # heard text that picks the takes.
     asr = hf_pipeline(
         'automatic-speech-recognition',
         model='openai/whisper-large-v3',
+        revision='06f233fe06e710322aca913c1bc4249a0d71fce1',
         torch_dtype=torch.float16 if dev == 'cuda' else torch.float32,
         device=0 if dev == 'cuda' else -1,
     )
