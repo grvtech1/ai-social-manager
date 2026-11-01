@@ -76,12 +76,7 @@ export async function render(el, [selectedId]) {
     const showQualityWarn = atScriptOrRecordStage && qualityReport?.warnings?.length > 0;
     // A video waiting for your recording is not "working" — it needs you.
     const busy = jobs.some((j) => ['queued', 'running'].includes(j.status));
-    // Red checks he may override (d.qcOverridable) open the approve dialog, where each needs its reason; any other red
-    // check, or a report marked failed with no failing check in it, keeps it shut.
-    const qcFails = qc ? qc.checks.filter((c) => c.status === 'fail') : [];
-    const overridable = new Set(d.qcOverridable ?? []);
-    const canApprove = item.state === 'review_required' && qc && qc.render_id === r?.id
-      && (qc.result !== 'fail' || (qcFails.length > 0 && qcFails.every((c) => overridable.has(c.id))));
+    const canApprove = approveAllowed(d);
     const approved = ['approved', 'scheduled', 'published', 'failed'].includes(item.state) && item.approved_version_id && !d.reviewRequired;
     const mode = state.settings?.publishing.mode;
     const hasMedia = Boolean(urls?.video || urls?.scenes?.length);
@@ -365,6 +360,17 @@ const tabEpoch = new Map();
 // call so only ever one document-level handler is alive, even during fast auto-refresh cycles.
 let aurClickController = null;
 
+// Red checks he may override (d.qcOverridable) open the approve dialog, where each needs its reason; any other red
+// check, or a report marked failed with no failing check in it, keeps it shut. Shared by the page header and the
+// Checks tab's decision card (drawTabs has no access to render()'s locals).
+function approveAllowed(d) {
+  const { item, render: r, qc } = d;
+  if (item?.state !== 'review_required' || !qc || qc.render_id !== r?.id) return false;
+  const qcFails = qc.checks.filter((c) => c.status === 'fail');
+  const overridable = new Set(d.qcOverridable ?? []);
+  return qc.result !== 'fail' || (qcFails.length > 0 && qcFails.every((c) => overridable.has(c.id)));
+}
+
 function drawTabs(box, d, jobs, refresh, prefetchedTakes = null) {
   let preloadUsed = false; // the takes fetched with the page serve the first AI Edit paint only; later ones fetch fresh
   const body = box.querySelector('#detail-body');
@@ -413,8 +419,8 @@ function drawTabs(box, d, jobs, refresh, prefetchedTakes = null) {
         ${manualCount > 0 ? html`<p class="qc-summary-line">${manualCount} manual check${manualCount === 1 ? '' : 's'} need your acknowledgement.</p>` : ''}
         ${!failCount && !warnCount && !manualCount ? html`<p class="qc-summary-line text-good">Every check passed.</p>` : ''}
         <div class="row qc-action-row">
-          ${canApprove ? html`<button class="btn primary" type="button" data-next="approve">Approve and schedule</button>` : html`<button class="btn primary" type="button" data-next="approve" aria-disabled="true">Approve and schedule</button>`}
-          ${['review_required', 'rendered', 'scripted', 'approved', 'scheduled'].includes(item.state) ? html`<button class="btn" type="button" data-act="reject">Reject — revise</button>` : ''}
+          ${approveAllowed(d) ? html`<button class="btn primary" type="button" data-next="approve">Approve and schedule</button>` : html`<button class="btn primary" type="button" data-next="approve" aria-disabled="true">Approve and schedule</button>`}
+          ${['review_required', 'rendered', 'scripted', 'approved', 'scheduled'].includes(d.item.state) ? html`<button class="btn" type="button" data-act="reject">Reject — revise</button>` : ''}
         </div>
       </div>
       ${totalChecks > 0 ? html`<details class="qc-all-checks">
