@@ -13,6 +13,7 @@ const SHORT = { youtube: 'YT', instagram: 'IG', facebook: 'FB' };
 const views = (p) => (p.views === null || p.views === undefined ? '—' : num(p.views));
 // Only plain https links become clickable (a stored javascript: or file link would run or open on click).
 const safeUrl = (u) => (/^https:\/\/[^\s"'<>]+$/i.test(String(u ?? '')) ? u : null);
+export const notLinkedNote = (name) => html`<p class="small muted">${MY_VIDEOS.playerNotLinkedLead} <strong>${name}</strong>.</p>`;
 const when = (v) => (v.publishedAt
   ? MY_VIDEOS.when_posted(fmtDate(v.publishedAt, false))
   : MY_VIDEOS.when_folder(fmtDate(v.addedAt, false)));
@@ -39,7 +40,8 @@ function chips(v) {
 export function myVideosSection(data) {
   if (!data) return '';
   const list = data.videos ?? [];
-  const hint = html`<p class="small muted mv-hint">${MY_VIDEOS.hint(data.folder)}</p>`;
+  // (the hint's folder and link are built here, not in strings.js: html`` escapes interpolated strings)
+  const hint = html`<p class="small muted mv-hint">${MY_VIDEOS.hintLead} <code>${data.folder}</code> ${MY_VIDEOS.hintLinkLead} <a href="#/analytics">${MY_VIDEOS.hintLinkLabel}</a>.</p>`;
   // C2 Slice 5: my-videos-published class hides this grid on phone (already on Videos page)
   const body = list.length
     ? html`<div class="grid g4 my-videos-published vid-grid">${list.map((v) => html`
@@ -72,7 +74,7 @@ function player(v) {
       const text = `${PLATFORM[p.platform] ?? p.platform}: ${views(p)} views${p.likes !== null && p.likes !== undefined ? ` · ${num(p.likes)} likes` : ''}${p.stayed ? ` · ${p.stayed}` : ''}`;
       return safeUrl(p.url) ? html`<a class="btn sm" href="${p.url}" target="_blank" rel="noopener noreferrer">${text}</a>` : html`<span class="btn sm">${text}</span>`;
     })}</div>`
-    : html`<p class="small muted">${MY_VIDEOS.playerNotLinked(v.name)}</p>`;
+    : notLinkedNote(v.name);
   modal(v.title, html`
     <video class="mv-player" controls autoplay playsinline preload="metadata" src="${v.videoUrl}" ${v.coverUrl ? html`poster="${v.coverUrl}"` : ''}></video>
     ${links}

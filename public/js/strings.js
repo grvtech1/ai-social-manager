@@ -218,15 +218,16 @@ export const MY_VIDEOS = Object.freeze({
   chipMissingNote: 'Numbers not received. Click ⟳ to request again.',
 
   // Hint below the section
-  hint: (folder) =>
-    `Videos posted from the app appear here automatically. To add a video you posted yourself, put the MP4 in folder <code>${folder}</code> and link it in <a href="#/analytics">Stats → Published links</a>.`,
+  // Plain text only: the view adds the <code> folder and the link (html`` escapes interpolated strings).
+  hintLead: 'Videos posted from the app appear here automatically. To add a video you posted yourself, put the MP4 in folder',
+  hintLinkLead: 'and link it in',
+  hintLinkLabel: 'Stats → Published links',
 
   // Empty state
   empty: 'No videos yet. Post from the app, or add your own MP4 to the folder shown above.',
 
   // Player modal note — video not linked to a post
-  playerNotLinked: (name) =>
-    `This video is not linked to a post yet. If you posted it, add the link in Stats → Published links and choose "Video file" <strong>${name}</strong>.`,
+  playerNotLinkedLead: 'This video is not linked to a post yet. If you posted it, add the link in Stats → Published links and choose "Video file"',
 });
 
 // ---------------------------------------------------------------------------

@@ -72,9 +72,11 @@ details.home-brief-phone > .brief-content { display: block; }   /* open by defau
   details.home-brief-phone { display: block; }
 }
 
-/* Hide published (my-videos) grid on phone — available on Videos page */
+/* Hide published (my-videos) grid on phone — available on Videos page.
+   home.css is imported at the top of app.css, so the later .grid display rule in app.css beats a single-class
+   rule here; the two-class selector outranks it. */
 @media (max-width: 720px) {
-  .my-videos-published { display: none; }
+  .grid.my-videos-published { display: none; }
   .my-videos-published + .home-vids-header,
   .my-videos-published + p { display: none; }
 }
