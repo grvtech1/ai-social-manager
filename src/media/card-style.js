@@ -170,16 +170,16 @@ const dark = {
   tag: { fill: DK_LIME, ink: DK_LIME_INK, stroke: null },
   divider: DK_LIME,
   fadeFrom: DK_CARD, // slides fade between frames without a light blink
-  // Dark band at top + dark card area + subtle animated vertical grid + a soft lime glow.
+  // Dark band at top + dark card area + subtle animated vertical grid + a neutral ring decoration.
+  // The ring uses DK_STROKE only — lime stays for real accent elements (highlights, chips, bars).
   backdrop(W, H, t = 0) {
     const dot = Math.max(14, Math.round(28 * (W / 1080)));
     const phase = n((t * 3) % dot);
-    const glowOp = n(0.06 + 0.02 * Math.sin(t * 0.17));
     return `<defs><pattern id="cs-dkg" width="${dot}" height="${dot}" patternUnits="userSpaceOnUse" patternTransform="translate(${phase} 0)"><rect x="0" y="0" width="1" height="${dot}" fill="${DK_STROKE}" opacity="0.45"/></pattern></defs>`
       + `<rect width="${W}" height="${H}" fill="${DK_CARD}"/>`
       + `<rect width="${W}" height="${H}" fill="url(#cs-dkg)"/>`
       + `<rect width="${W}" height="${n(H * 0.38)}" fill="${DK_BG}"/>`
-      + `<circle cx="${n(W * 0.82)}" cy="${n(H * 0.09)}" r="${n(W * 0.25)}" fill="${DK_LIME}" opacity="${glowOp}"/>`;
+      + `<circle cx="${n(W * 0.82)}" cy="${n(H * 0.09)}" r="${n(W * 0.25)}" fill="none" stroke="${DK_STROKE}" stroke-width="1.5" opacity="0.6"/>`;
   },
   // Dark card with a hairline border and a black drop-shadow for depth.
   panelSvg({ x, y, w, h, r = 40, u = 1, fill = this.panel }) {
