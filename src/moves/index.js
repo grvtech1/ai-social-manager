@@ -40,8 +40,9 @@ import { move as infoCard } from './lib/info-card.js';
 import { move as typeReveal } from './lib/type-reveal.js';
 import { move as codeCard } from './lib/code-card.js';
 import { move as dotGrid } from './lib/dot-grid.js';
+import { move as kineticWord } from './lib/kinetic-word.js';
 
-for (const mod of [progressChip, checklist, stepCard, countUp, workflowCard, chapterDots, commentCta, infoCard, typeReveal, codeCard, dotGrid]) {
+for (const mod of [progressChip, checklist, stepCard, countUp, workflowCard, chapterDots, commentCta, infoCard, typeReveal, codeCard, dotGrid, kineticWord]) {
   if (!registry.list().some((m) => m.id === mod.id && m.version === mod.version)) {
     registry.register(mod);
   }

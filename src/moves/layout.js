@@ -9,6 +9,7 @@ export const ZONES = Object.freeze([
   { id: 'bottom',    x: 40,  y: 1550, w: 1000, h: 350  },
   { id: 'mid-right', x: 580, y: 720,  w: 460,  h: 400  },
   { id: 'mid-left',  x: 40,  y: 720,  w: 460,  h: 400  },
+  { id: 'full',      x: 0,   y: 0,    w: 1080, h: 1920 }, // full-screen moves (kinetic-word); always selected by id, never as fallback
 ]);
 
 /**

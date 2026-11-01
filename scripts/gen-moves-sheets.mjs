@@ -15,6 +15,7 @@ import { move as infoCard } from '../src/moves/lib/info-card.js';
 import { move as typeReveal } from '../src/moves/lib/type-reveal.js';
 import { move as codeCard } from '../src/moves/lib/code-card.js';
 import { move as dotGrid } from '../src/moves/lib/dot-grid.js';
+import { move as kineticWord } from '../src/moves/lib/kinetic-word.js';
 import { cardStyle } from '../src/media/card-style.js';
 import { styleTokens } from '../src/moves/shared/motion.js';
 import { fontPaths } from '../src/media/fonts.js';
@@ -119,6 +120,27 @@ const MOVE_SPECS = [
     move: dotGrid,
     normal: { value: 10 },
     stress: { value: 235, total: 500, label: 'tools indexed' },
+  },
+  {
+    move: kineticWord,
+    normal: {
+      words:     [{ text: 'HAR', isAccent: false }, { text: 'BEAT', isAccent: true }, { text: 'EK', isAccent: false }], // hinglish-ok: demo beat words for M11 review sheet
+      wordTimes: [{ start: 0.0, duration: 0.5 }, { start: 0.6, duration: 0.5 }, { start: 1.2, duration: 0.5 }],
+    },
+    stress: {
+      words:     [
+        { text: 'SIRF', isAccent: false }, // hinglish-ok: stress-test multi-word beat sequence
+        { text: '40',   isAccent: true  },
+        { text: 'HAZAAR', isAccent: false },
+        { text: 'RUPAY', isAccent: true  },
+      ],
+      wordTimes: [
+        { start: 0.0, duration: 0.3 },
+        { start: 0.4, duration: 0.3 },
+        { start: 0.8, duration: 0.3 },
+        { start: 1.2, duration: 0.3 },
+      ],
+    },
   },
 ];
 
