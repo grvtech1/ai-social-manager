@@ -1,6 +1,6 @@
 import { api, act, html, raw, mount, remount, badge, fmtDate, ago, money, modal, toast, state, field, esc, keepTabInView, webUrl, edgeFade } from '../lib.js';
 import { NEXT_BUTTON, NEXT_WHO, STUDIO_FILTERS, STUDIO, EXPERIMENT_SIDES, PATH_DESCS } from '../strings.js';
-import { canAnimatedPresenter, canPublish, canTrialReel } from '../can-do.js';
+import { canAnimatedPresenter, canEditVideo, canPublish, canTrialReel } from '../can-do.js';
 import { describeStatus } from '../status.js';
 import { icon } from '../icons.js';
 import { openEditor, openAssetUpload } from './studio-editor.js';
@@ -106,44 +106,38 @@ ${d.next ? html`<div class="next-step ${tone}"><div><span class="next-label">${l
         ${r?.status === 'failed' && !urls?.video ? html`<div class="alert danger"><span>Render failed: ${r.error}</span></div>` : ''}
         ${busy ? (() => { const ds = describeStatus(item, jobs, new Date()); return html`<div class="alert info"><span class="row"><span class="spin" aria-hidden="true"></span><span>${ds.line1}</span></span>${ds.line2 ? html`<span class="muted small">${ds.line2}</span>` : ''}</div>`; })() : ''}
         ${jobs.filter((j) => j.status === 'failed' || j.status === 'paused').slice(0, 2).map((j) => html`<div class="alert ${j.status === 'paused' ? 'warn' : 'danger'}"><span>${j.type} ${j.status}: ${j.last_error}</span><a class="btn sm" href="#/operations">Jobs</a></div>`)}
-        <div class="production-top row">
-          ${pkg && !LOCKED_UI.has(item.state) ? html`<button class="btn" data-act="record">Record voice / camera</button>` : ''}
-          <button class="btn" data-act="upload">Add narration / media</button>
-          ${pkg && !['uploading', 'published'].includes(item.state) && d.next?.action !== 'edit' ? html`<button class="btn" data-act="edit">Edit script</button>` : ''}
-        </div>
-        <details class="production-tools" data-open="tools"><summary>${STUDIO.moreActionsLabel}</summary>
-          <div class="production-group">
-            <span class="production-group-label">${STUDIO.productionSectionLabel}</span>
-            <div class="row">
-              ${pkg && !LOCKED_UI.has(item.state) ? html`<button class="btn" data-act="prompter" title="One line at a time at the top of the screen, right under your camera">Teleprompter</button>` : ''}
-              ${pkg && !LOCKED_UI.has(item.state) ? html`<button class="btn" data-act="presenter">Layout &amp; media</button>` : ''}
-              ${pkg ? html`<button class="btn" data-act="aiclips" title="Free AI B-roll for some points, made on your Kaggle account">AI clips (free)…</button>` : ''}
-              ${pkg?.presenter?.mode === 'animated' && !LOCKED_UI.has(item.state) ? (() => { const g = canAnimatedPresenter(item, { animatedRigConfigured }); return g.ok ? html`<button class="btn" data-act="animated-render" title="${STUDIO.animatedVideoTooltip}">${STUDIO.animatedVideoBtn}</button>` : html`<span class="can-do-wrap"><button class="btn" data-act="animated-render" aria-disabled="true" title="${STUDIO.animatedVideoTooltip}">${STUDIO.animatedVideoBtn}</button><span class="can-do-reason" role="note">${g.reason} <em>${g.fix}</em></span></span>`; })() : ''}
+        ${pkg ? (() => {
+          const editGuard = canEditVideo({ urls });
+          const edHref = `#/editor/${encodeURIComponent(item.id)}`;
+          const editBtn = editGuard.ok
+            ? html`<a class="btn" href="${edHref}">${STUDIO.editVideoBtn}</a>`
+            : html`<span class="can-do-wrap"><button class="btn" type="button" aria-disabled="true">${STUDIO.editVideoBtn}</button><span class="can-do-reason" role="note">${editGuard.reason} <button class="btn sm" type="button" data-next="render">${editGuard.fix}</button></span></span>`;
+          return html`<div class="production-row row">
+            ${editBtn}
+            ${!LOCKED_UI.has(item.state) ? html`<button class="btn" type="button" data-act="aivoice">${STUDIO.aiVoiceBtn}</button>` : ''}
+            ${!LOCKED_UI.has(item.state) ? html`<button class="btn" type="button" data-act="record">Record voice / camera</button>` : ''}
+            ${approved && d.next?.action !== 'export' ? html`<button class="btn" type="button" data-act="export">Export package</button>` : ''}
+            <div class="tools-more-wrap">
+              <button class="btn" type="button" data-tools-more aria-haspopup="menu" aria-expanded="false" aria-label="${STUDIO.toolsMoreLabel}">${STUDIO.toolsMoreBtn}</button>
+              <div class="tools-more-dropdown" hidden role="menu" aria-label="${STUDIO.toolsMoreLabel}">
+                <button type="button" role="menuitem" data-act="upload">Add narration / media</button>
+                ${!LOCKED_UI.has(item.state) ? html`<button type="button" role="menuitem" data-act="prompter">Teleprompter</button>` : ''}
+                ${!LOCKED_UI.has(item.state) ? html`<button type="button" role="menuitem" data-act="presenter">Layout &amp; media</button>` : ''}
+                <button type="button" role="menuitem" data-act="aiclips">AI clips (free)…</button>
+                ${pkg?.presenter?.mode === 'animated' && !LOCKED_UI.has(item.state) ? (() => { const g = canAnimatedPresenter(item, { animatedRigConfigured }); return g.ok ? html`<button type="button" role="menuitem" data-act="animated-render">${STUDIO.animatedVideoBtn}</button>` : html`<span class="can-do-wrap"><button type="button" role="menuitem" data-act="animated-render" aria-disabled="true">${STUDIO.animatedVideoBtn}</button><span class="can-do-reason" role="note">${g.reason}</span></span>`; })() : ''}
+                ${html`<button type="button" role="menuitem" data-act="regen">Regenerate…</button>`}
+                ${!['uploading', 'published', 'cancelled'].includes(item.state) ? html`<button type="button" role="menuitem" data-act="compare" title="${STUDIO.compareTooltip}">AI compare…</button>` : ''}
+                <button type="button" role="menuitem" data-act="image">AI image…</button>
+                ${(item.language ?? 'en') === 'en' ? html`<button type="button" role="menuitem" data-act="variant">Hinglish version</button>` : ''}
+                ${approved && mode !== 'export_only' && d.next?.action !== 'publish' ? (() => { const g = canPublish({ render: r, urls }); return g.ok ? html`<button type="button" role="menuitem" data-act="publish">Publish…</button>` : html`<span class="can-do-wrap"><button type="button" role="menuitem" data-act="publish" aria-disabled="true">Publish…</button><span class="can-do-reason" role="note">${g.reason}</span></span>`; })() : ''}
+                ${approved && d.next?.action !== 'manual' ? html`<button type="button" role="menuitem" data-act="manual">Record manual post</button>` : ''}
+                <button type="button" role="menuitem" data-act="reschedule">Reschedule</button>
+                ${['review_required', 'rendered', 'scripted', 'approved', 'scheduled'].includes(item.state) ? html`<button type="button" role="menuitem" data-act="reject">Reject</button>` : ''}
+                ${!['published', 'uploading', 'cancelled'].includes(item.state) ? html`<button type="button" role="menuitem" class="ghost" data-act="cancel">Cancel item</button>` : ''}
+              </div>
             </div>
-          </div>
-          <div class="production-group">
-            <span class="production-group-label">Script</span>
-            <div class="row">
-              ${pkg ? html`<button class="btn" data-act="regen">Regenerate…</button>` : ''}
-              ${!['uploading', 'published', 'cancelled'].includes(item.state) ? html`<button class="btn" data-act="compare" title="${STUDIO.compareTooltip}">AI compare…</button>` : ''}
-              <button class="btn" data-act="image">AI image…</button>
-              ${pkg && (item.language ?? 'en') === 'en' ? html`<button class="btn" data-act="variant">Hinglish version</button>` : ''}
-            </div>
-          </div>
-          <div class="production-group">
-            <span class="production-group-label">Status</span>
-            <div class="row">
-              ${approved && d.next?.action !== 'export' ? html`<button class="btn" data-act="export">Export package</button>` : ''}
-              ${approved && mode !== 'export_only' && d.next?.action !== 'publish' ? (() => { const g = canPublish({ render: r, urls }); return g.ok ? html`<button class="btn" data-act="publish">Publish…</button>` : html`<span class="can-do-wrap"><button class="btn" data-act="publish" aria-disabled="true">Publish…</button><span class="can-do-reason" role="note">${g.reason} <em>${g.fix}</em></span></span>`; })() : ''}
-              ${approved && d.next?.action !== 'manual' ? html`<button class="btn" data-act="manual">Record manual post</button>` : ''}
-              <button class="btn" data-act="reschedule">Reschedule</button>
-              ${['review_required', 'rendered', 'scripted', 'approved', 'scheduled'].includes(item.state) ? html`<button class="btn" data-act="reject">Reject</button>` : ''}
-              ${!['published', 'uploading', 'cancelled'].includes(item.state) ? html`<button class="btn ghost" data-act="cancel">Cancel item</button>` : ''}
-            </div>
-          </div>
-        </details>
-      </div>
-      ${pkg ? editorEntryCard(item, urls) : ''}
+          </div>`;
+        })() : ''}
       ${pkg ? html`
       <div class="review ${hasMedia ? '' : 'no-media'}">
         <div class="card review-main">
@@ -155,7 +149,7 @@ ${d.next ? html`<div class="next-step ${tone}"><div><span class="next-label">${l
             <p class="media-meta">${r.duration_s?.toFixed(1)} s · ${r.tts_provider} · rendered ${fmtDate(r.finished_at)}${r.reused_from ? ' (reused)' : ''}</p>
             <div class="media-links">${[[urls.video, 'MP4'], [urls.fb, 'Facebook version'], [urls.srt, 'SRT'], [urls.vtt, 'VTT'], [urls.cover, 'Cover']].filter(([url]) => url).map(([url, name]) => html`<a href="${url}" download>${name}</a>`)}</div>
             ${urls.fb && urls.fbNeedsReview ? html`<div class="fb-review-row row"><a class="btn sm" href="${urls.fb}" target="_blank" rel="noopener" title="${STUDIO.fbCutViewTooltip}">${STUDIO.fbCutViewBtn}</a><button class="btn sm" data-act="fbversionok" type="button" title="${STUDIO.fbCutOkTooltip}">${STUDIO.fbCutOkBtn}</button></div>` : ''}
-            <div class="row">${r.duration_s > 90 && !urls.fb ? html`<button class="btn sm" data-act="fbversion" type="button" title="${STUDIO.fbVersionTooltip}">${STUDIO.fbVersionBtn}</button>` : ''}<button class="btn sm" data-act="feedback" type="button" title="Your words about this video, kept in the app for learning (never sent to any AI)">💬 Feedback</button></div>` : ''}
+            <div class="row">${r.duration_s > 90 && !urls.fb ? html`<button class="btn sm" data-act="fbversion" type="button" title="${STUDIO.fbVersionTooltip}">${STUDIO.fbVersionBtn}</button>` : ''}<button class="btn sm" data-act="feedback" type="button" title="Your words about this video, kept in the app for learning (never sent to any AI)">Feedback</button></div>` : ''}
           ${urls.scenes?.length ? html`<h3>Scenes</h3><div class="scene-strip">${urls.scenes.map((u, i) => html`<a href="${u}" target="_blank" rel="noopener"><img src="${u}" alt="Scene ${i + 1}" loading="lazy"></a>`)}</div>` : ''}
         </aside>` : ''}
       </div>` : html`<div class="empty">${busy ? 'The script is being drafted…' : 'No script yet. Use Prepare script to continue.'}</div>`}
@@ -202,6 +196,10 @@ ${d.next ? html`<div class="next-step ${tone}"><div><span class="next-label">${l
         toast(`Animated render queued (job ${result.jobId})`, 'good');
         await refresh();
       }, 'Animated render queued'),
+      aivoice: () => {
+        box.querySelector('#detail-tabs [data-tab="fullai"]')?.click();
+        box.querySelector('#detail-body')?.scrollIntoView({ behavior: 'smooth' });
+      },
       record: () => openRecorder(item, pkg, refresh),
       prompter: () => openTeleprompter(pkg),
       image: () => openImageGen(item, refresh),
@@ -230,6 +228,28 @@ ${d.next ? html`<div class="next-step ${tone}"><div><span class="next-label">${l
         actions[b.dataset.act]?.(b);
       };
     });
+    // Tools-more (…) dropdown: toggle on button click, close on outside click
+    const toolsMoreBtn = box.querySelector('[data-tools-more]');
+    const toolsMoreDropdown = box.querySelector('.tools-more-dropdown');
+    if (toolsMoreBtn && toolsMoreDropdown) {
+      let toolsMoreController = null;
+      toolsMoreBtn.onclick = () => {
+        const open = !toolsMoreDropdown.hidden;
+        toolsMoreDropdown.hidden = open;
+        toolsMoreBtn.setAttribute('aria-expanded', String(!open));
+        if (!open) {
+          toolsMoreController?.abort();
+          toolsMoreController = new AbortController();
+          document.addEventListener('click', (e) => {
+            if (!toolsMoreBtn.contains(e.target) && !toolsMoreDropdown.contains(e.target)) {
+              toolsMoreDropdown.hidden = true;
+              toolsMoreBtn.setAttribute('aria-expanded', 'false');
+              toolsMoreController?.abort();
+            }
+          }, { signal: toolsMoreController.signal, capture: true });
+        }
+      };
+    }
     box.querySelectorAll('[data-next]').forEach((b) => b.addEventListener('click', e => {
       const b = e.currentTarget;
       const action = b.dataset.next;
@@ -318,7 +338,7 @@ ${d.next ? html`<div class="next-step ${tone}"><div><span class="next-label">${l
 
   // At most 900 px wide one thing at a time: the list, or the chosen video with a way back to it.
   mount(el, html`<div class="studio-page ${selectedId ? 'has-detail' : ''}">
-    <div class="view-head"><div><h1>Videos</h1><p class="muted">Script → render → QC → your approval → export or publish. Every approval is bound to one exact version.</p></div>
+    <div class="view-head"><div><h1>Videos</h1><p class="muted">Each approval locks to one version of the video.</p></div>
       <select id="state-filter" class="studio-filter" aria-label="Show videos that are"><option value="">All active</option>${FILTERS.map(([value, name]) => html`<option value="${value}">${name}</option>`)}</select></div>
     <div class="studio ${selectedId ? 'has-detail' : ''}"><nav class="list" id="content-list" aria-label="Your videos"></nav><div id="detail"></div></div>
   </div>`);
@@ -375,16 +395,33 @@ function drawTabs(box, d, jobs, refresh, prefetchedTakes = null) {
     </div>`;
   };
   const views = {
-    // What needs him first; the passed checks folded underneath (they were most of a very long list).
+    // C2 Slice 4: decision card first (always visible), all check items behind "See all checks"
     qc: () => {
       if (!d.qc) return html`<div class="empty">QC has not run on this version yet.</div>`;
       const needs = ['fail', 'warn', 'manual'].flatMap((s) => d.qc.checks.filter((c) => c.status === s));
       const passed = d.qc.checks.filter((c) => c.status === 'pass');
       const count = (s) => d.qc.checks.filter((c) => c.status === s).length;
+      const failCount = count('fail');
+      const warnCount = count('warn');
+      const manualCount = count('manual');
+      const totalChecks = d.qc.checks.length;
       return html`
-      <div class="spread qc-head"><div>QC ${badge(d.qc.result)} <span class="muted small">${fmtDate(d.qc.created_at)} · ${['fail', 'warn', 'manual'].filter(count).map((s) => `${count(s)} ${s}`).join(' · ') || 'nothing to look at'}</span></div><span class="small muted">overridable fail: publish anyway with a reason · warn/manual need acknowledgement</span></div>
-      ${needs.length ? needs.map((c) => c.status === 'fail' ? qcFailRow(c) : qcRow(c)) : html`<div class="alert good small"><span>Every check passed.</span></div>`}
-      ${passed.length ? html`<details class="qc-passed" data-open="qc-passed"><summary>${passed.length} passed check${passed.length === 1 ? '' : 's'}</summary>${passed.map(qcRow)}</details>` : ''}`;
+      <div class="qc-decision">
+        <div class="qc-head-row">${badge(d.qc.result)} <span class="muted small">${fmtDate(d.qc.created_at)}</span></div>
+        ${failCount > 0 ? html`<p class="qc-summary-line text-bad">${failCount} issue${failCount === 1 ? '' : 's'} needs fixing before you can approve.</p>` : ''}
+        ${warnCount > 0 ? html`<p class="qc-summary-line">${warnCount} warning${warnCount === 1 ? '' : 's'} — you can override each with a reason.</p>` : ''}
+        ${manualCount > 0 ? html`<p class="qc-summary-line">${manualCount} manual check${manualCount === 1 ? '' : 's'} need your acknowledgement.</p>` : ''}
+        ${!failCount && !warnCount && !manualCount ? html`<p class="qc-summary-line text-good">Every check passed.</p>` : ''}
+        <div class="row qc-action-row">
+          ${canApprove ? html`<button class="btn primary" type="button" data-next="approve">Approve and schedule</button>` : html`<button class="btn primary" type="button" data-next="approve" aria-disabled="true">Approve and schedule</button>`}
+          ${['review_required', 'rendered', 'scripted', 'approved', 'scheduled'].includes(item.state) ? html`<button class="btn" type="button" data-act="reject">Reject — revise</button>` : ''}
+        </div>
+      </div>
+      ${totalChecks > 0 ? html`<details class="qc-all-checks">
+        <summary>See all checks (${totalChecks} total)</summary>
+        ${needs.map((c) => c.status === 'fail' ? qcFailRow(c) : qcRow(c))}
+        ${passed.length ? html`<details class="qc-passed" data-open="qc-passed"><summary>${passed.length} passed check${passed.length === 1 ? '' : 's'}</summary>${passed.map(qcRow)}</details>` : ''}
+      </details>` : ''}`;
     },
     script: () => html`
       <div class="hookcheck-wrap"></div>
@@ -430,7 +467,8 @@ function drawTabs(box, d, jobs, refresh, prefetchedTakes = null) {
   // (#/editor/<id>, the Editor card above); the page keeps making, checking and publishing.
   // C7: fullai moved to position 5 (after script) so the 4 phone-visible tabs are the everyday ones.
   const MAX_VISIBLE = 4;
-  const names = [['aiedit', STUDIO.tabAiEdit], ['shots', 'Shots'], ['qc', 'Checks'], ['script', 'Script'], ['fullai', STUDIO.tabFullAi], ['metadata', 'Platforms'], ['sources', 'Sources'], ['history', 'History'], ['dm-offer', 'DM setup']];
+  // C2 Slice 1: Script first, Takes (aiedit) second, Checks third, Platforms fourth; overflow = fullai, Recordings (was Shots), Sources, History, DM setup
+  const names = [['script', 'Script'], ['aiedit', STUDIO.tabAiEdit], ['qc', 'Checks'], ['metadata', 'Platforms'], ['fullai', STUDIO.tabFullAi], ['shots', 'Recordings'], ['sources', 'Sources'], ['history', 'History'], ['dm-offer', 'DM setup']];
   const visible = names.slice(0, MAX_VISIBLE);
   const overflow = names.slice(MAX_VISIBLE);
   // C1: render first 4 tabs + "Aur ▾" button for the overflow set.
