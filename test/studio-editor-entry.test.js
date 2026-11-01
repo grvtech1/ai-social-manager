@@ -34,7 +34,8 @@ test('studio.js: the editing tabs moved to the editor and a stale remembered tab
   for(const gone of ['editroom','delivery','cover','hooks'])assert.doesNotMatch(names,new RegExp(`'${gone}'`),`${gone} tab should live in the editor now`);
   for(const kept of ['aiedit','fullai','qc','script','metadata','sources','history','dm-offer'])assert.match(names,new RegExp(`'${kept}'`));
   assert.match(src,/names\.some\(\(\[k\]\) => k === saved\)/,'a remembered tab that no longer exists must not be shown');
-  assert.match(src,/editorEntryCard\(item, urls\)/,'studio passes the detail urls so the render guard sees urls.video');
+  // C2 Slice 1: editor entry card moved off the video page; Edit video button in production-row carries the guard
+  assert.match(src,/canEditVideo\(\{ urls \}\)/,'production-row Edit video button must use canEditVideo({ urls }) guard');
   // The raw content_items row has no render/urls (31 Oct review HIGH): the publish guard must get the detail's render + urls.
   assert.match(src,/canPublish\(\{ render: r, urls \}\)/);
   assert.doesNotMatch(src,/canPublish\(item\)|canEditVideo\(item\)|canPreviewPart\(item\)/);
@@ -48,7 +49,9 @@ test('Editor card: step links, draft chip, approved warning, published lock, ?st
   addVersion(db,item.id,{...source,scenes,claims:[],presenter:{mode:'none',assetId:null,focusY:0.4}},{createdBy:'test'});
   const router=createRouter();
   registerEditor(router,{db,getSettings:()=>settings});registerEditorResources(router,{db});
-  const detail=()=>({item:db.get('SELECT * FROM content_items WHERE id=?',item.id),version:currentVersion(db,item.id),versions:db.all('SELECT * FROM content_versions WHERE content_id=? ORDER BY version_no DESC',item.id),render:null,urls:null});
+  // urls.video is non-null so the editor workspace can open (C2: shell() returns early for no-render).
+  // Card tests (window.card / window.cardWith) pass their own urls arg and are unaffected.
+  const detail=()=>({item:db.get('SELECT * FROM content_items WHERE id=?',item.id),version:currentVersion(db,item.id),versions:db.all('SELECT * FROM content_versions WHERE content_id=? ORDER BY version_no DESC',item.id),render:null,urls:{video:'/v.mp4'}});
   router.get('/api/fixture',(req,res)=>ok(res,{detail:detail(),settings}));
   router.get('/api/content/:id',(req,res)=>ok(res,detail()));
   router.get('/api/content/:id/jobs',(req,res)=>ok(res,[]));
