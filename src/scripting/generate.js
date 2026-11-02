@@ -15,7 +15,7 @@ import { nowIso, parseJson, truncate } from '../core/util.js';
 import { getLearningState } from '../analytics/learning-loop.js';
 import { HUMAN_STYLE_RULES } from './human-style.js';
 import { checkScriptQuality } from '../qc/script-quality.js';
-import { hookTemplateHint } from './hooks.js';
+import { HOOK_TEMPLATE_IDS, hookTemplateHint, pickPassingHook } from './hooks.js';
 import { assignExperiment } from '../learning/experiments-live.js';
 import { scriptPromptLines } from '../learning/rules.js';
 import { buildFactPack, linkKey, usableFacts } from '../research/fact-pack.js';
@@ -32,13 +32,17 @@ export const CRAFT_STRUCTURE_RULE =
   ' "Ye racing game…"), scene 2 must continue straight into the demo or result — not context.' +
   ' Context or background, when needed, moves to scene 3 or later.';
 
+// Exported for testing: the hook scene's on-screen line is read in one glance (hook.title_words wants 3–5 words).
+export const ON_SCREEN_RULE =
+  '- On-screen text must be readable on a phone: the hook scene headline and the cover text 3–5 words; other headlines up to 8 words, bullet items up to 6 words, 2–4 bullets.';
+
 const aiVisual = visualSchema.options.filter((o) => o.shape.type.value !== 'media');
 export const SCRIPT_SCHEMA_NAME = 'script.v1';
 export const aiScriptSchema = z.object({
   question: z.string().min(5).max(200),
   problem: z.string().min(5).max(200),
   takeaway: z.string().min(5).max(200),
-  hooks: z.array(z.object({ text: z.string().min(5).max(120), angle: z.enum(['question', 'outcome', 'myth', 'contrast', 'news', 'mistake']), rationale: z.string().min(5).max(200) })).length(3),
+  hooks: z.array(z.object({ text: z.string().min(5).max(120), angle: z.enum(['question', 'outcome', 'myth', 'contrast', 'news', 'mistake']), rationale: z.string().min(5).max(200), template: z.enum(HOOK_TEMPLATE_IDS).optional() })).length(3),
   recommendedHook: z.number().int().min(0).max(2),
   hookRationale: z.string().min(5).max(300),
   scenes: z
@@ -95,9 +99,9 @@ function aiPrompts({ settings, memory, series, topic, idea, sources, experiment,
     `- Scene 1 has role "hook" and its narration starts with the recommended hook text, then (optionally) one short open-loop sentence the ending pays off. The last scene has role "cta". Total narration ≈ ${words} words (${target}s at ${effectivePace} words/second).`,
     '- The hook text field is the spoken hook only — at most 8 words (about 3 seconds). The open-loop sentence ("end mein X bataunga") belongs in the narration, not the hook text field.',
     '- Explain jargon in a short phrase. No filler intros. No hype words (insane, crazy, game-changer, secret, guaranteed), no fake urgency, no hook the video does not pay off.',
-    '- On-screen text must be readable on a phone: headlines up to 8 words, bullet items up to 6 words, 2–4 bullets.',
+    ON_SCREEN_RULE,
     '- Terminal commands, error messages or code go in a "code" visual (one line each, up to 8; command lines start with "$ ", comments with "# "), never in bullets or a headline.',
-    '- Three hooks with different angles; recommend one and say why.',
+    '- Three hooks, each from a different template below (its id in "template"); recommend one and say why.',
     hookTemplateHint(),
     'PACKAGING',
     `- YouTube title ≤ 70 characters, descriptive and searchable. Description ≤ 900 characters. 5–10 tags. Instagram caption ≤ 600 characters, conversational, at most ${settings.publishing.instagram.maxHashtags} relevant hashtags.`,
@@ -279,7 +283,9 @@ export async function prepareAiDraft({ db, secrets, settings, ctx, jobId = null,
 /** The package an AI answer ({ data, provider, model }) makes from a prepared draft, before finishPackage. */
 export function packageFromAnswer(draft, settings, res) {
   const { item, topic, series, sources, joined, timeSensitive, language, pack } = draft;
-  const pkg = assembleAiPackage({ data: res.data, settings, topic: topic ?? { title: item.title, pillar: item.pillar ?? 'tutorial' }, series, sources, provider: res.provider, model: res.model, experiment: joined, timeSensitive, language });
+  // The AI's recommended hook warns in QC but a sibling passes: file the sibling (no extra AI call).
+  const { data } = pickPassingHook(res.data, { experiment: joined });
+  const pkg = assembleAiPackage({ data, settings, topic: topic ?? { title: item.title, pillar: item.pillar ?? 'tutorial' }, series, sources, provider: res.provider, model: res.model, experiment: joined, timeSensitive, language });
   return pack ? withFactPack(pkg, pack) : pkg;
 }
 

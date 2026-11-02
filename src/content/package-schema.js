@@ -383,7 +383,8 @@ export const packageSchema = z.object({
   }),
   language: z.enum(['en', 'hi', 'hinglish']),
   hooks: z
-    .array(z.object({ text: text(120), angle: z.enum(['question', 'outcome', 'myth', 'contrast', 'news', 'mistake']), rationale: text(200) }))
+    // template: the hook template the writer used (src/scripting/hooks.js), kept to compare results per template.
+    .array(z.object({ text: text(120), angle: z.enum(['question', 'outcome', 'myth', 'contrast', 'news', 'mistake']), rationale: text(200), template: z.string().regex(/^[a-z-]{2,30}$/).optional() }))
     .length(3),
   recommendedHook: z.number().int().min(0).max(2),
   hookRationale: text(300),

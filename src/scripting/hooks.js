@@ -1,49 +1,99 @@
-// Small hook-template library derived from competitor teardown (see knowledge/reference-analysis.md).
-// Used as writing hints in the AI system prompt only — never shown to the creator directly.
-// These patterns resonate with Indian audiences because they open with either a direct personal
-// stake ("aapka X risk mein") or a conversational question the audience already has in their head.
+// Hook templates for the AI script writer, and the step that files a hook the app's own QC passes.
+// Every template's example passes src/qc/hook.js and src/qc/human-writing.js (test/hook-writer.test.js), so the writer is
+// never shown an opener that QC then warns about. The rules below are the ones QC measures, from his 17–21 Oct reels
+// (review 136): show the result or talk to the viewer, no name first, no advice first, ≤ 8 spoken words, a loop by ~5 s,
+// a re-hook at 8–12 s, a 3–5 word on-screen line. Same templates as AI-PopUp-work/hooks/HOOK-SWIPE-FILE.md.
+import { truncate } from '../core/util.js';
+import { hookCheck, hookLengthCheck, hookOpenerStyleCheck } from '../qc/hook.js';
 
 /**
- * Hook-pattern templates. Each entry has:
- *   pattern  – the opening formula (shown to the AI writer as a structural hint)
- *   angle    – the hook angle it naturally creates
- *   example  – one concrete Hinglish or English example
+ * Hook templates. Each entry has:
+ *   id        – stored on the hook ("template") so results can later be compared per template
+ *   angle     – the hook angle it creates (the package's angle enum)
+ *   structure – the formula shown to the AI writer
+ *   example   – a filled example: spoken hook, loop line (by ~5 s), on-screen line, context, re-hook (8–12 s)
  */
 export const HOOK_TEMPLATES = [
-  {
-    pattern: 'Please don\'t …',
-    angle: 'mistake',
-    example: 'Please don\'t share this screenshot without blurring your name.',
-  },
-  {
-    pattern: 'Why …?',
-    angle: 'question',
-    example: 'Why does your phone slow down after every update?',
-  },
-  {
-    pattern: 'Aapka X risk mein hai …',
-    angle: 'outcome',
-    example: 'Aapka data risk mein hai — ye ek setting abhi off karo.',
-  },
-  {
-    pattern: 'Kya aapko pata hai …?',
-    angle: 'question',
-    example: 'Kya aapko pata hai ke AI ne aapka jawaab pehle se decide kar liya?',
-  },
-  {
-    pattern: 'Ye galti mat karna …',
-    angle: 'mistake',
-    example: 'Ye galti mat karna — ye setting by default on hai aur aapko pata bhi nahi.',
-  },
+  { id: 'result-first', angle: 'outcome', structure: 'Ye [RESULT] maine [TIME] mein banaya → "kaise, [N] steps mein dikhaunga"', example: { hook: 'Ye poori website maine 2 minute mein banayi.', loop: 'Kaise banayi, 3 steps mein dikhaunga.', onScreen: '2 minute, poori website', context: 'Koi coding nahi aati thi mujhe, bas ek prompt likha.', rehook: 'Ab asli kaam ki cheez dekho.' } }, // hinglish-ok: Hinglish hook template for the AI writer
+  { id: 'you-are-wrong', angle: 'mistake', structure: 'Aap [TOOL] galat use kar rahe ho → "[N] galtiyan, teesri sabse common hai"', example: { hook: 'Aap ChatGPT galat use kar rahe ho.', loop: 'Teen galtiyan, teesri sabse common hai.', onScreen: 'Aap bhi yahi galti?', context: 'Pehli galti, aap ek line ka sawaal poochte ho.', rehook: 'Lekin ek problem aur hai.' } }, // hinglish-ok: Hinglish hook template for the AI writer
+  { id: 'situation', angle: 'question', structure: '[THEIR SITUATION] karte ho? → "ek galti [RESULT] bigaadti hai, end mein fix dunga"', example: { hook: 'PDF deke AI se sawaal poochte ho?', loop: 'Ek galti jawab bigaadti hai, end mein fix dunga.', onScreen: 'AI ka PDF jawab galat?', context: 'AI poori file ek saath yaad nahi rakhta.', rehook: 'Ab dekho galti kahan hoti hai.' } }, // hinglish-ok: Hinglish hook template for the AI writer
+  { id: 'benefit', angle: 'outcome', structure: 'Ye ₹[PRICE] wala kaam ab free → "[N] tareeke dikhaunga"', example: { hook: 'Ye ₹1700 wala kaam ab free.', loop: 'Kaise, 2 tareeke dikhaunga, doosra zyada aasaan.', onScreen: '₹1700 ka kaam free', context: 'Pehla tareeka seedha browser mein chalta hai.', rehook: 'Par ek cheez dhyan se dekhna.' } }, // hinglish-ok: Hinglish hook template for the AI writer
+  { id: 'story', angle: 'news', structure: 'Ek [AI/PERSON] ne [SURPRISING ACTION] → "aapke saath bhi ho sakta hai, end mein bataunga"', example: { hook: 'Ek AI ne police ko jhoothi tip bheji.', loop: 'Aapke saath bhi ho sakta hai, end mein bataunga kaise.', onScreen: 'AI ki jhoothi tip', context: 'Police ne us tip pe ek ghar mein raid daali.', rehook: 'Lekin ek dikkat thi jo kisi ne nahi dekhi.' } }, // hinglish-ok: Hinglish hook template for the AI writer
+  { id: 'list', angle: 'outcome', structure: '[N] [tools/prompts] jo aapka [KAAM] [RESULT] → "teesra wala sabse kaam ka hai"', example: { hook: '3 AI tools jo aapka kaam aadha karein.', loop: 'Teesra wala sabse kaam ka hai.', onScreen: '3 tools, aadha kaam', context: 'Pehla tool aapki meeting ke notes khud likhta hai.', rehook: 'Ab teesra, ye asli kaam ki cheez hai.' } }, // hinglish-ok: Hinglish hook template for the AI writer
+  { id: 'hidden-feature', angle: 'myth', structure: 'Aapke [PHONE/APP] mein ek chhupa [FEATURE] hai → "kahan hai aur kaise chalega, dikhaunga"', example: { hook: 'Aapke phone mein ek chhupa AI button hai.', loop: 'Kahan hai aur kaise chalega, dikhaunga.', onScreen: 'Chhupa AI button', context: 'Zyada log ise kabhi khol ke nahi dekhte.', rehook: 'Ruko, asli maza ab aata hai.' } }, // hinglish-ok: Hinglish hook template for the AI writer
+  { id: 'tested', angle: 'contrast', structure: 'Aap [PAID THING] pe paisa de rahe ho? → "dono test kiye, result end mein"', example: { hook: 'Aap paid AI pe paisa de rahe ho?', loop: 'Maine dono test kiye, result end mein.', onScreen: 'Free vs Paid AI', context: 'Ek hi sawaal, dono ko, ek hi time pe.', rehook: 'Lekin ek baat chaunkane wali thi.' } }, // hinglish-ok: Hinglish hook template for the AI writer
+  { id: 'news-for-you', angle: 'news', structure: 'Aapka [APP] ab [NEW ABILITY] karega → "kaise on karna hai, end tak dikhaunga" (company and version after 3 s)', example: { hook: 'Aapka WhatsApp ab AI se reply karega.', loop: 'Kaise on karna hai, end tak dikhaunga.', onScreen: 'WhatsApp ka naya AI', context: 'Ye feature India mein abhi aa raha hai.', rehook: 'Par ek dikkat bhi hai.' } }, // hinglish-ok: Hinglish hook template for the AI writer
+  { id: 'comparison', angle: 'contrast', structure: '[N] AI ko ek hi kaam diya → "aur dekho kya hua [last wale] ke saath"', example: { hook: 'Teen AI ko ek hi kaam diya.', loop: 'Aur dekho kya hua teesre ke saath.', onScreen: 'Teen AI, ek kaam', context: 'Kaam simple tha, ek poster ka design.', rehook: 'Ab asli farak dekho.' } }, // hinglish-ok: Hinglish hook template for the AI writer
 ];
 
-/**
- * A short block of hook-pattern examples to include in the AI prompt.
- * The AI uses these as inspiration, not as forced templates.
- */
+export const HOOK_TEMPLATE_IDS = HOOK_TEMPLATES.map((t) => t.id);
+
+const HOOK_RULES = [
+  'HOOK RULES (the app checks every hook against these; a hook that breaks one warns in QC):',
+  '- The spoken hook is at most 8 words. It talks to the viewer (aap/tum, or a verb like "…karte ho?") or shows the result ("Ye…", "Ek…", "Teen…", "Dekho…").', // hinglish-ok: Hinglish opener words in the AI writer prompt
+  '- Never open with a company, product or person\'s name; say what it means for the viewer first, the name after.',
+  '- Never open with advice or a warning ("don\'t", "stop", "never", a "mat …" line, "…se bachao", "dhyan rakho").', // hinglish-ok: Hinglish warning words the writer must avoid
+  '- No tool version number (like "GPT-6" or "Gemini 3.8") in the first 4 words or on screen; at most 2 numbers in the first 10 seconds.',
+  '- Right after the hook, scene 1 states the payoff and opens a loop by about 5 seconds ("end mein …", "… dikhaunga", "teesra …").', // hinglish-ok: Hinglish open-loop phrases in the AI writer prompt
+  '- Between 8 and 12 seconds one line re-hooks: a question, or "Ab asli kaam ki cheez…", "Lekin ek problem…", "Ruko…".', // hinglish-ok: Hinglish re-hook phrases in the AI writer prompt
+  '- The hook scene\'s headline and the cover text are 3–5 words: no name first, no version number, at most 2 numbers.',
+].join('\n');
+
+/** The hook rules and templates for the AI script writer's system prompt. */
 export function hookTemplateHint() {
-  const lines = HOOK_TEMPLATES.map(
-    (t) => `- Pattern "${t.pattern}" (${t.angle} angle) — e.g. "${t.example}"`,
-  ).join('\n');
-  return `HOOK PATTERNS that work for Indian short-video audiences (use as inspiration, not as required templates):\n${lines}`;
+  const lines = HOOK_TEMPLATES.map((t) => `- ${t.id} (${t.angle}): ${t.structure} — e.g. "${t.example.hook} ${t.example.loop}" | on screen "${t.example.onScreen}"`).join('\n');
+  return `${HOOK_RULES}\nHOOK TEMPLATES (write each of the three hooks from a different template and put its id in "template"; adapt the words to the topic, keep the shape):\n${lines}`;
+}
+
+// The checks that depend on the hook itself (the on-screen line and the re-hook are the same for every hook option).
+const warnedChecks = (pkg) => [hookLengthCheck(pkg), hookCheck(pkg), hookOpenerStyleCheck(pkg)].filter((c) => c.status !== 'pass').map((c) => c.id);
+
+const SENTENCE_END = /[.?!।]$/;
+
+/** Scene 1 narration after the recommended hook, or null when the hook text stops mid-word there. */
+function afterHook(data) {
+  const narration = String(data.scenes[0].narration ?? '').trim();
+  const hook = data.hooks[data.recommendedHook].text.trim();
+  if (!narration.startsWith(hook)) return null;
+  const rest = narration.slice(hook.length);
+  return rest === '' || /^[\s.?!।]/.test(rest) ? rest : null;
+}
+
+/** The draft with hook `index` recommended and scene 1 opening with it (the rest of scene 1 kept as written). */
+function withHook(data, index, rest) {
+  const first = data.scenes[0];
+  const hook = data.hooks[index].text.trim();
+  // One sentence end between the new hook and the rest, whichever of the two had it.
+  const body = rest.replace(/^[\s.?!।]+/, '');
+  const narration = body ? `${SENTENCE_END.test(hook) ? hook : `${hook}.`} ${body}` : hook;
+  return { ...data, recommendedHook: index, scenes: [{ ...first, narration }, ...data.scenes.slice(1)] };
+}
+
+/**
+ * When the AI's recommended hook warns in the hook checks QC runs on scene 1, recommend a sibling hook that passes them
+ * instead, and open scene 1 with it. No extra AI call. Returns { data, swap } with swap = { from, to, warned } or null;
+ * the input is never mutated, and the same object comes back when nothing changes. Left alone when scene 1 does not
+ * start with the whole recommended hook (a switch could not keep hook.matches), when no sibling passes, during a
+ * hook-style experiment (a switch would change the arm), and during a hook-angle experiment when no sibling of the same
+ * angle passes. Same-angle siblings are tried first.
+ */
+export function pickPassingHook(data, { experiment = null } = {}) {
+  const current = data.hooks?.[data.recommendedHook];
+  if (!current || !data.scenes?.[0] || experiment?.variable === 'hook_style') return { data, swap: null };
+  const rest = afterHook(data);
+  if (rest === null) return { data, swap: null };
+  const warned = warnedChecks(data);
+  if (!warned.length) return { data, swap: null };
+  const sameAngle = (i) => data.hooks[i].angle === current.angle;
+  const candidates = data.hooks
+    .map((_, i) => i)
+    .filter((i) => i !== data.recommendedHook && (experiment?.variable !== 'hook_angle' || sameAngle(i)))
+    .sort((a, b) => Number(sameAngle(b)) - Number(sameAngle(a)));
+  for (const i of candidates) {
+    const candidate = withHook(data, i, rest);
+    if (warnedChecks(candidate).length) continue;
+    const note = `App picked hook ${i + 1}: in scene 1 it passes the QC hook checks (hook ${data.recommendedHook + 1} warned on ${warned.join(', ')}). ${data.hookRationale ?? ''}`;
+    return { data: { ...candidate, hookRationale: truncate(note.trim(), 300) }, swap: { from: data.recommendedHook, to: i, warned } };
+  }
+  return { data, swap: null };
 }
