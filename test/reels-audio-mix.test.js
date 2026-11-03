@@ -30,15 +30,18 @@ function runInJob(fn) {
 const tmp = (tag) => fs.mkdtempSync(path.join(os.tmpdir(), `asm-c3-${tag}-`));
 const rm = (d) => fs.rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 
-/** A project folder with placeholder files (content is irrelevant when ffmpeg is faked). */
+/** 64 bytes that start like a WAV (RIFF....WAVE): the mixer checks the header before ffmpeg ever sees a file. */
+const WAV_STUB = Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WAVE'), Buffer.alloc(52)]);
+
+/** A project folder with placeholder files (the audio is irrelevant when ffmpeg is faked). */
 function fakeProject({ sfx = true } = {}) {
   const dir = tmp('proj');
   fs.mkdirSync(path.join(dir, 'audio', 'sfx'), { recursive: true });
   fs.mkdirSync(path.join(dir, 'assets'), { recursive: true });
-  fs.writeFileSync(path.join(dir, 'assets', 'vo.wav'), Buffer.alloc(64));
-  fs.writeFileSync(path.join(dir, 'audio', 'music.wav'), Buffer.alloc(64));
-  fs.writeFileSync(path.join(dir, 'audio', 'sfx', 'hit.wav'), Buffer.alloc(64));
-  fs.writeFileSync(path.join(dir, 'audio', 'sfx', 'whoosh.wav'), Buffer.alloc(64));
+  fs.writeFileSync(path.join(dir, 'assets', 'vo.wav'), WAV_STUB);
+  fs.writeFileSync(path.join(dir, 'audio', 'music.wav'), WAV_STUB);
+  fs.writeFileSync(path.join(dir, 'audio', 'sfx', 'hit.wav'), WAV_STUB);
+  fs.writeFileSync(path.join(dir, 'audio', 'sfx', 'whoosh.wav'), WAV_STUB);
   if (sfx) {
     fs.writeFileSync(path.join(dir, 'audio', 'sfx_events.json'), JSON.stringify({
       version: 1,
@@ -890,8 +893,8 @@ test('mixReelAudio: a corrupt music.wav error keeps the reason and shows no path
   try {
     fs.mkdirSync(path.join(dir, 'audio', 'sfx'), { recursive: true });
     fs.mkdirSync(path.join(dir, 'assets'));
-    fs.writeFileSync(path.join(dir, 'assets', 'vo.wav'), Buffer.alloc(64));
-    fs.writeFileSync(path.join(dir, 'audio', 'my song.wav'), Buffer.alloc(64));
+    fs.writeFileSync(path.join(dir, 'assets', 'vo.wav'), WAV_STUB);
+    fs.writeFileSync(path.join(dir, 'audio', 'my song.wav'), WAV_STUB);
     const _ffmpeg = async (args) => {
       const music = args[args.indexOf('-i', args.indexOf('-i') + 1) + 1];
       throw Object.assign(new Error(`ffmpeg exited with code 1: ${music}: Invalid data found when processing input`), { code: 'media_failed' });
@@ -909,3 +912,131 @@ test('mixReelAudio: a corrupt music.wav error keeps the reason and shows no path
     );
   } finally { rm(dir); }
 });
+
+// ---- review fixes: security — ffmpeg picks a format by CONTENT, so a ".wav" can be a DASH playlist ------------------
+// A music/sample/voice file that is really a DASH (or HLS, or ffconcat) playlist would make ffmpeg open whatever
+// the playlist points to, outside the project. Two layers: a RIFF....WAVE header check before ffmpeg runs, and
+// "-protocol_whitelist file -f wav" before each WAV input of the mix command (the format is then NOT guessed).
+
+const WAV_INPUT_FLAGS = ['-protocol_whitelist', 'file', '-f', 'wav'];
+
+const dashMpd = (outsideFile) => `<?xml version="1.0"?>
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static" mediaPresentationDuration="PT5S" minBufferTime="PT1S" profiles="urn:mpeg:dash:profile:isoff-on-demand:2011">
+<Period><AdaptationSet mimeType="audio/mp4"><Representation id="a" bandwidth="64000" codecs="mp4a.40.2"><BaseURL>file:///${outsideFile.split(path.sep).join('/')}</BaseURL><SegmentBase indexRange="0-100"/></Representation></AdaptationSet></Period></MPD>`;
+
+test('mixReelAudio: each WAV input of the mix command is forced to the wav demuxer with only the file protocol', async () => {
+  const { mixReelAudio } = await import('../src/jobs/reels-audio-mix.js');
+  const dir = fakeProject();
+  try {
+    const f = fakeFfmpeg();
+    await mixReelAudio({ ...base(dir), _ffmpeg: f });
+    const args = f.calls[0].args;
+    const at = args.flatMap((a, i) => (a === '-i' ? [i] : []));
+    assert.equal(at.length, 4, 'voice, music, 2 SFX samples');
+    for (const i of at) assert.deepEqual(args.slice(i - 4, i), WAV_INPUT_FLAGS, `before input ${path.basename(args[i + 1])}`);
+    // the measure and apply passes read the mixer's own raw file: unchanged
+    for (const call of f.calls.slice(1)) assert.ok(!call.args.includes('-protocol_whitelist'));
+  } finally { rm(dir); }
+});
+
+const NOT_WAV = [
+  ['DASH playlist', () => Buffer.from(dashMpd(path.join(os.tmpdir(), 'asm-c3-outside', 'secret.m4a')))],
+  ['HLS playlist', () => Buffer.from('#EXTM3U\n#EXTINF:1,\nhttp://127.0.0.1:9/x.ts\n')],
+  ['ffconcat script', () => Buffer.from("ffconcat version 1.0\nfile 'secret.wav'\n")],
+  ['RIFF but not WAVE', () => Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('AVI '), Buffer.alloc(52)])],
+  ['WAVE without RIFF', () => Buffer.concat([Buffer.from('JUNK'), Buffer.alloc(4), Buffer.from('WAVE'), Buffer.alloc(52)])],
+  ['shorter than the header', () => Buffer.from('RIFF')],
+  ['all zeros', () => Buffer.alloc(64)],
+];
+
+for (const [name, content] of NOT_WAV) {
+  test(`mixReelAudio: a .wav that is really a ${name} is refused before ffmpeg runs (voice, music and SFX sample)`, async () => {
+    const { mixReelAudio } = await import('../src/jobs/reels-audio-mix.js');
+    for (const target of ['assets/vo.wav', 'audio/music.wav', 'audio/sfx/hit.wav']) {
+      const dir = fakeProject();
+      try {
+        fs.writeFileSync(path.join(dir, target), content());
+        const f = fakeFfmpeg();
+        await assert.rejects(
+          () => mixReelAudio({ ...base(dir), _ffmpeg: f }),
+          (e) => {
+            assert.equal(e.code, 'reels_audio_input', target);
+            assert.match(e.message, /is not a WAV file/, target);
+            assert.ok(!e.message.includes(dir) && !e.message.includes('secret'), `no path or content in: ${e.message}`);
+            return true;
+          },
+          target,
+        );
+        assert.equal(f.calls.length, 0, `ffmpeg must not run for ${target}`);
+      } finally { rm(dir); }
+    }
+  });
+}
+
+test('mixReelAudio: RIFF and RF64 WAV headers are accepted (long recordings are written as RF64)', async () => {
+  const { mixReelAudio } = await import('../src/jobs/reels-audio-mix.js');
+  const dir = fakeProject();
+  try {
+    fs.writeFileSync(path.join(dir, 'audio', 'music.wav'), Buffer.concat([Buffer.from('RF64'), Buffer.alloc(4), Buffer.from('WAVE'), Buffer.alloc(52)]));
+    const f = fakeFfmpeg();
+    await mixReelAudio({ ...base(dir), _ffmpeg: f });
+    assert.equal(f.calls.length, 3);
+  } finally { rm(dir); }
+});
+
+test('mixReelAudio (real ffmpeg): a DASH playlist named .wav is refused and nothing it points to is opened',
+  { skip: !HAVE_FFMPEG && 'FFmpeg not installed' },
+  async () => {
+    const { mixReelAudio } = await import('../src/jobs/reels-audio-mix.js');
+    const dir = tmp('dash');
+    const outside = tmp('dash-outside');
+    try {
+      fs.mkdirSync(path.join(dir, 'audio'));
+      const secret = path.join(outside, 'secret.m4a');
+      fs.writeFileSync(secret, Buffer.from('not really audio'));
+      fs.writeFileSync(path.join(dir, 'audio', 'music.wav'), dashMpd(secret));
+      const voice = path.join(dir, 'vo.wav');
+      await monoWav(voice, 2);
+      const seen = [];
+      const spy = async (args, opts) => { seen.push(args); return ffmpeg(args, opts); };
+      await assert.rejects(
+        () => runInJob(() => mixReelAudio({ projectDir: dir, voiceFile: voice, durationS: 2, outWav: path.join(dir, 'mix.wav'), audioMix: { music: 'audio/music.wav' }, _ffmpeg: spy })),
+        (e) => e.code === 'reels_audio_input' && /is not a WAV file/.test(e.message) && !e.message.includes(outside),
+      );
+      assert.equal(seen.length, 0, 'ffmpeg never started, so it cannot have opened the outside file');
+    } finally { rm(dir); rm(outside); }
+  });
+
+test('mixReelAudio (real ffmpeg): the flags in the mix command keep ffmpeg from following a DASH playlist hidden in a .wav',
+  { skip: !HAVE_FFMPEG && 'FFmpeg not installed' },
+  async () => {
+    const { mixReelAudio } = await import('../src/jobs/reels-audio-mix.js');
+    const { locateFfmpeg } = await import('../src/media/ffmpeg.js');
+    const { spawnSync } = await import('node:child_process');
+    const fx = await jobFixture();
+    const outside = tmp('dash-outside2');
+    try {
+      // 1. the flags the mixer really emits for a good music file
+      const seen = [];
+      const spy = async (args, opts) => { seen.push(args); return ffmpeg(args, opts); };
+      await runInJob(() => mixReelAudio({
+        projectDir: fx.projectDir, voiceFile: fx.voice, durationS: 3.5, outWav: path.join(fx.dir, 'mix.wav'),
+        audioMix: { music: 'audio/music.wav' }, _ffmpeg: spy,
+      }));
+      const mixArgs = seen[0];
+      const musicAt = mixArgs.findIndex((a, i) => a === '-i' && mixArgs[i + 1].endsWith('music.wav'));
+      const flags = mixArgs.slice(musicAt - 4, musicAt);
+      assert.deepEqual(flags, WAV_INPUT_FLAGS);
+      // 2. a playlist that points outside, opened with and without those flags
+      const secret = path.join(outside, 'secret.m4a');
+      fs.writeFileSync(secret, Buffer.from('not really audio'));
+      const playlist = path.join(outside, 'fake.wav');
+      fs.writeFileSync(playlist, dashMpd(secret));
+      const open = (pre) => spawnSync(locateFfmpeg().ffmpeg, ['-hide_banner', '-nostdin', ...pre, '-i', playlist, '-f', 'null', '-'], { encoding: 'utf8', timeout: 30_000 });
+      const control = open([]);
+      const guarded = open(flags);
+      assert.ok(String(control.stderr).includes('secret.m4a'), 'control: without the flags this ffmpeg DOES open the file the playlist points to');
+      assert.ok(!String(guarded.stderr).includes('secret.m4a'), `with the flags it must not: ${String(guarded.stderr).slice(-300)}`);
+      assert.notEqual(guarded.status, 0, 'the fake wav is rejected');
+    } finally { rm(fx.dir); rm(outside); }
+  });

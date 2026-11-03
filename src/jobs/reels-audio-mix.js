@@ -58,6 +58,10 @@ const SC_ATTACK_MS = 20;
 const SC_RELEASE_MS = 400;
 const MIN_THRESHOLD = 0.000976563;   // ffmpeg's sidechaincompress lower bound
 
+// Before every WAV input of the mix command: read the file as a plain wav from disk, never guess the format from its
+// content and never open another protocol (http, subfile, concat...) that a playlist hidden in a .wav could name.
+const WAV_INPUT_FLAGS = Object.freeze(['-protocol_whitelist', 'file', '-f', 'wav']);
+
 const inputError = (message) => new AppError('reels_audio_input', message, { status: 422, retryable: false });
 /**
  * `cause` is the ffmpeg error being wrapped: its retry flags travel on, because the job worker retries only a
@@ -90,6 +94,25 @@ function checkRelative(rel, label) {
   if (rel.split(/[\\/]+/).includes('..')) throw inputError(`${label} must stay inside the project`);
 }
 
+/**
+ * ffmpeg chooses a demuxer by CONTENT, so a file called .wav that is really a DASH/HLS/ffconcat playlist would make it
+ * open whatever the playlist names, outside the project. A real WAV starts with RIFF....WAVE (RF64 for long ones).
+ */
+function hasWaveHeader(file) {
+  let fd;
+  try {
+    fd = fs.openSync(file, 'r');
+    const head = Buffer.alloc(12);
+    if (fs.readSync(fd, head, 0, 12, 0) < 12) return false;
+    const magic = head.toString('latin1', 0, 4);
+    return (magic === 'RIFF' || magic === 'RF64') && head.toString('latin1', 8, 12) === 'WAVE';
+  } catch {
+    return false;
+  } finally {
+    if (fd !== undefined) { try { fs.closeSync(fd); } catch { /* best effort */ } }
+  }
+}
+
 function insideDir(file, dir) {
   const prefix = dir.endsWith(path.sep) ? dir : dir + path.sep;
   return file.startsWith(prefix);
@@ -99,7 +122,7 @@ function insideDir(file, dir) {
  * Resolve a file to its real path, require it to be a plain file inside the project, check extension and size.
  * Messages carry only the label — never a path.
  */
-function resolveFile(file, { realProject, ext, label, maxBytes, realpath }) {
+function resolveFile(file, { realProject, ext, label, maxBytes, realpath, wave = false }) {
   if (path.extname(file).toLowerCase() !== ext) throw inputError(`${label} must be a ${ext} file`);
   let real;
   let st;
@@ -113,6 +136,7 @@ function resolveFile(file, { realProject, ext, label, maxBytes, realpath }) {
   if (!st.isFile()) throw inputError(`${label} must be a plain file`);
   if (st.size > maxBytes) throw inputError(`${label} is too large (limit ${Math.round(maxBytes / 1048576)} MB)`);
   if (st.size === 0) throw inputError(`${label} is empty`);
+  if (wave && !hasWaveHeader(real)) throw inputError(`${label} is not a WAV file`);
   return real;
 }
 
@@ -153,7 +177,7 @@ function planMix({ audioMix, projectDir, voiceFile, durationS, limits, realpath 
   let realProject;
   try { realProject = fs.realpathSync.native(projectDir); } catch { throw inputError('The project folder was not found'); }
 
-  const wav = (label) => ({ realProject, ext: '.wav', label, maxBytes: limits.maxWavBytes, realpath });
+  const wav = (label) => ({ realProject, ext: '.wav', label, maxBytes: limits.maxWavBytes, realpath, wave: true });
   const voice = resolveFile(voiceFile, wav('voice file'));
   const musicFile = music == null ? null : resolveRelative(realProject, music, wav('audioMix.music'));
 
@@ -281,7 +305,7 @@ export async function mixReelAudio({
   try {
     // Pass 1: mix to 32-bit float (no clipping before the master).
     await run([
-      '-y', ...inputs.flatMap((f) => ['-i', f]),
+      '-y', ...inputs.flatMap((f) => [...WAV_INPUT_FLAGS, '-i', f]),
       '-filter_complex', buildGraph(plan, seconds),
       '-map', '[mixout]', '-ac', '2', '-ar', String(SAMPLE_RATE), '-c:a', 'pcm_f32le', rawWav,
     ], 5 * 60_000);
