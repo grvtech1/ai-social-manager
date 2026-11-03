@@ -743,3 +743,56 @@ test('real browser (control): the same WebSocket from a browser WITHOUT the extr
     assert.ok(listener.hits.n >= 1, 'without the flags the gate does not see WebSockets: this is the hole the flags close');
   } finally { await h.close(); await listener.close(); }
 });
+
+// ── review fix L6: ensureHtmlMoveFrames does not trust instance.hash ──────────────────────────────────────────────
+
+test('ensureHtmlMoveFrames: a hash that is not the one of this move, settings, style and length is refused (nothing starts, nothing is written)', async (t) => {
+  const dir = scratch(t);
+  const fake = fakeBrowser();
+  const good = instanceFor(move, 0.9, { ...PARAMS, to: 0.61 });
+  const wrongStyle = [{ ...good }, { accent: '#FF0000' }];
+  const cases = [
+    ['made-up hash', { ...good, hash: 'a'.repeat(40) }, {}],
+    ['other params', { ...good, params: { ...good.params, to: 0.62 } }, {}],
+    ['other length', { ...good, end: 1.2 }, {}],
+    ['other style', wrongStyle[0], wrongStyle[1]],
+  ];
+  for (const [name, inst, style] of cases) {
+    await assert.rejects(
+      ensureHtmlMoveFrames(inst, dir, style, { settings: ON, launch: fake.launch }),
+      (e) => e.code === 'validation_failed' && /hash/.test(e.message),
+      name,
+    );
+  }
+  assert.equal(fake.state.launches, 0);
+  assert.deepEqual(fs.readdirSync(dir), []);
+  assert.equal(cacheHit(good.hash), false);
+});
+
+test('ensureHtmlMoveFrames: an instance cannot borrow another effect\'s cached frames by claiming its hash', async (t) => {
+  const dirA = scratch(t);
+  const dirB = scratch(t);
+  const fake = fakeBrowser();
+  const a = instanceFor(move, 0.9, { ...PARAMS, to: 0.63 });
+  await ensureHtmlMoveFrames(a, dirA, {}, { settings: ON, launch: fake.launch });
+  assert.equal(cacheHit(a.hash), true);
+  const thief = { ...instanceFor(move, 0.9, { ...PARAMS, to: 0.99 }), hash: a.hash }; // other settings, A's hash
+  await assert.rejects(
+    ensureHtmlMoveFrames(thief, dirB, {}, { settings: ON, launch: fake.launch }),
+    (e) => e.code === 'validation_failed' && /hash/.test(e.message),
+  );
+  assert.deepEqual(fs.readdirSync(dirB), [], 'nothing from A\'s cache was linked into B');
+  assert.equal(fake.state.launches, 1);
+});
+
+test('ensureHtmlMoveFrames: the right hash still works with settings left to the move\'s defaults', async (t) => {
+  const dir = scratch(t);
+  const fake = fakeBrowser();
+  const params = { to: 0.64 }; // from / decimals / unit come from the defaults
+  const merged = { ...move.defaults, ...params };
+  const hash = htmlMoveHash(move, merged, move.size(merged), {}, 0.9);
+  const inst = { uid: 'u9', move: move.id, version: move.version, hash, params, spans: move.spans(0.9, merged), start: 0, end: 0.9 };
+  const r = await ensureHtmlMoveFrames(inst, dir, {}, { settings: ON, launch: fake.launch });
+  assert.equal(r.cached, false);
+  assert.ok(r.files.length > 1);
+});

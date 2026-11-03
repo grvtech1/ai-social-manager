@@ -189,7 +189,8 @@ export async function renderHtmlFrames(instance, dir, style, { launch, signal = 
 }
 
 /**
- * The entry a render hook calls: gated by moves.html3d, cache-aware.
+ * The entry a render hook calls: gated by moves.html3d, cache-aware. `instance.hash` must equal
+ * htmlMoveHash(mod, {...mod.defaults, ...instance.params}, mod.size(params, style), style, end - start); anything else is refused.
  * Cache hit: the frames are hard-linked into `dir`, no browser starts, framesDrawn is 0.
  * Miss: renderHtmlFrames, then the frames are stored in the cache (only after a complete render).
  * @param {{ settings?: object, launch?: Function, signal?: AbortSignal, timeoutMs?: number }} opts
@@ -199,7 +200,12 @@ export async function ensureHtmlMoveFrames(instance, dir, style, { settings, ...
   if (!html3dEnabled(settings)) {
     throw new AppError('html3d_off', '3D effects are off', { status: 409, hint: 'Turn on 3D effects in Settings to use them.' });
   }
-  prepare(instance, style);
+  const { mod, params, d, size } = prepare(instance, style);
+  // The hash names the cache folder and the files: it must be the hash of exactly this move, these settings (defaults
+  // filled in), this size and style and this length, or an instance could be served another effect's cached frames.
+  if (instance.hash !== htmlMoveHash(mod, params, size, style, d)) {
+    throw invalid('hash does not match this move, its settings, its style and its length');
+  }
   fs.mkdirSync(dir, { recursive: true });
   const pattern = `mv_${instance.hash}_%04d.png`;
   if (cacheHit(instance.hash)) {
