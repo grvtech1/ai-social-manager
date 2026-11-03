@@ -8,7 +8,7 @@
 
 .fullai-lead {
   margin-bottom: 1rem;
-  color: var(--text-secondary);
+  color: var(--text-2);
 }
 
 .fullai-humanonly-warn {
@@ -26,7 +26,7 @@
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: var(--text-secondary);
+  color: var(--text-2);
   margin: 0 0 0.75rem;
 }
 
@@ -76,7 +76,7 @@
 
 .fullai-engine-meta {
   font-size: var(--text-sm);
-  color: var(--text-secondary);
+  color: var(--text-2);
 }
 
 .fullai-missing {
@@ -84,7 +84,7 @@
   margin: 0.25rem 0 0;
   padding: 0 0 0 1rem;
   font-size: var(--text-sm);
-  color: var(--danger);
+  color: var(--bad);
   list-style: disc;
 }
 
@@ -104,14 +104,14 @@
 }
 
 .fullai-clips-note {
-  color: var(--text-secondary);
+  color: var(--text-2);
   display: block;
   margin-top: 0.15rem;
 }
 
 .fullai-credits-row {
   margin-top: 0.5rem;
-  color: var(--text-secondary);
+  color: var(--text-2);
 }
 
 /* ── Pipeline steps ───────────────────────────────────────────────── */
@@ -133,12 +133,12 @@
 }
 
 .fullai-step--failed {
-  color: var(--danger);
+  color: var(--bad);
 }
 
 .fullai-step-error {
   margin-left: 0.4rem;
-  color: var(--danger);
+  color: var(--bad);
 }
 
 /* ── Actions ──────────────────────────────────────────────────────── */
