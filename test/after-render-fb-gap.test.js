@@ -199,3 +199,32 @@ test('facebookVersionCheck: an estimated cut says the points were estimated from
   const done = facebookVersionCheck({ settings, dur: 120, fb: { ...fb, reviewedAt: '2026-11-03T00:00:00Z' }, fileExists: true });
   assert.equal(done.status, 'pass');
 });
+
+// 4 Nov 2026 (review M1): an estimated cut ALWAYS drops points on a long video, so the "leaves out N point(s)" branch
+// answers first. The estimate caveat and the instruction to watch the joins must be in that branch too.
+test('facebookVersionCheck: a REAL estimated cut (points dropped) still says the times are estimated and to watch it', () => {
+  const settings = { publishing: { platforms: ['facebook'] } };
+  const fb = {
+    seconds: 88, needsReview: true, timingSource: 'estimated',
+    dropped: ['s7', 's8'],
+    droppedPoints: [{ sceneId: 's7', point: 7, seconds: 20, words: 'the last two' }, { sceneId: 's8', point: 8, seconds: 25, words: 'and the call' }],
+  };
+  const c = facebookVersionCheck({ settings, dur: 135.7, fb, fileExists: true });
+  assert.equal(c.status, 'warn');
+  assert.match(c.detail, /leaves out 2 point/);
+  assert.match(c.detail, /estimated from the script/i);
+  assert.match(c.fix, /Facebook cut looks good/);
+  assert.match(c.fix, /watch/i);
+  // A cut from captions or a manual one is never worded as the script estimate.
+  const cap = facebookVersionCheck({ settings, dur: 135.7, fb: { ...fb, timingSource: undefined }, fileExists: true });
+  assert.match(cap.detail, /not confirmed yet/i);
+  assert.doesNotMatch(cap.detail, /from the script/i);
+  // Once he confirmed the joins, the caveat goes; the points that were left out still warn.
+  const done = facebookVersionCheck({ settings, dur: 135.7, fb: { ...fb, reviewedAt: '2026-11-04T00:00:00Z' }, fileExists: true });
+  assert.equal(done.status, 'warn');
+  assert.doesNotMatch(done.detail, /estimated/i);
+  // A measured cut (no review flag) keeps the old wording.
+  const measured = facebookVersionCheck({ settings, dur: 135.7, fb: { seconds: 88, dropped: ['s8'] }, fileExists: true });
+  assert.doesNotMatch(measured.detail, /estimated/i);
+  assert.match(measured.fix, /^Tick this if Facebook may go without those points/);
+});

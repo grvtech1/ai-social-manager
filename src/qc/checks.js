@@ -300,7 +300,13 @@ export function facebookVersionCheck({ settings, dur, fb, fileExists }) {
   if (fb.dropped?.length) {
     const points = fb.droppedPoints ?? fb.dropped.map((sceneId) => ({ sceneId, point: null, seconds: null, words: '' }));
     const list = points.map((d) => `${d.point ? `point ${d.point}` : d.sceneId}${d.words ? ` "${d.words}"` : ''}${Number.isFinite(d.seconds) ? ` (${d.seconds} s)` : ''}`).join('; ');
-    return check('facebook.version', 'Platform', label, 'warn', `Facebook Reels take 90 s at most, so the Facebook version (${fb.seconds} s) leaves out ${fb.dropped.length} point(s): ${list}. YouTube and Instagram get the whole video.`, 'Tick this if Facebook may go without those points. Otherwise make the video 90 s or shorter, or post the whole video on Facebook by hand.');
+    // An estimated or caption-derived cut that is not yet confirmed: say so here too (an estimated cut always drops points).
+    const unconfirmed = fb.needsReview && !fb.reviewedAt;
+    const caveat = !unconfirmed ? '' : fb.timingSource === 'estimated'
+      ? ' Its point times are estimated from the script (this video has no captions or scene timings), so the joins may fall in the wrong place.'
+      : ' Its joins (estimated from captions, or made on an already approved video) are not confirmed yet and may fall mid-shot.';
+    const fix = `${unconfirmed ? "Watch the Facebook version first, and click 'Facebook cut looks good' if the joins are right. Then tick this" : 'Tick this'} if Facebook may go without those points. Otherwise make the video 90 s or shorter, or post the whole video on Facebook by hand.`;
+    return check('facebook.version', 'Platform', label, 'warn', `Facebook Reels take 90 s at most, so the Facebook version (${fb.seconds} s) leaves out ${fb.dropped.length} point(s): ${list}. YouTube and Instagram get the whole video.${caveat}`, fix);
   }
   // 29 Oct 2026: cuts built from caption-derived scene boundaries (imported videos) may fall
   // mid-shot — the joins were not planned at real scene edges. He must watch before approving.
