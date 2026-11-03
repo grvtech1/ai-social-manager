@@ -480,7 +480,7 @@ function drawTabs(box, d, jobs, refresh, prefetchedTakes = null) {
   // C1: render first 4 tabs + "Aur ▾" button for the overflow set.
   tabsEl.style.position = 'relative';
   tabsEl.innerHTML =
-    visible.map(([k, l]) => `<button type="button" role="tab" id="detail-tab-${k}" aria-controls="detail-body" data-tab="${k}"${PATH_DESCS[k] ? ` title="${esc(PATH_DESCS[k])}"` : ''}>${esc(l)}${PATH_DESCS[k] ? `<small class="tab-path-desc">${esc(PATH_DESCS[k])}</small>` : ''}</button>`).join('') +
+    visible.map(([k, l]) => `<button type="button" role="tab" id="detail-tab-${k}" aria-controls="detail-body" data-tab="${k}"${PATH_DESCS[k] ? ` title="${esc(PATH_DESCS[k])}"` : ''}>${esc(l)}${PATH_DESCS[k] ? `<small class="tab-path-desc" aria-hidden="true">${esc(PATH_DESCS[k])}</small>` : ''}</button>`).join('') +
     (overflow.length
       ? `<button type="button" class="aur-btn" aria-haspopup="menu" aria-expanded="false" data-aur-btn>${esc(STUDIO.moreTabsBtn)}</button>` +
         `<div class="aur-dropdown" hidden role="menu" aria-label="More tabs">` +

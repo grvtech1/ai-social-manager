@@ -72,9 +72,9 @@
   border: 1px solid transparent;
 }
 .health-chip-ok {
-  background: var(--success-bg, color-mix(in srgb, var(--success, green) 12%, transparent));
-  border-color: var(--success, green);
-  color: var(--success, green);
+  background: var(--good-bg, color-mix(in srgb, var(--good, green) 12%, transparent));
+  border-color: var(--good, green);
+  color: var(--good, green);
 }
 .health-chip-warn {
   background: var(--warn-bg, color-mix(in srgb, var(--warn, orange) 12%, transparent));
@@ -82,15 +82,15 @@
   color: var(--warn, orange);
 }
 .health-chip-error {
-  background: var(--danger-bg, color-mix(in srgb, var(--danger, crimson) 12%, transparent));
-  border-color: var(--danger, crimson);
-  color: var(--danger, crimson);
+  background: var(--bad-bg, color-mix(in srgb, var(--bad, crimson) 12%, transparent));
+  border-color: var(--bad, crimson);
+  color: var(--bad, crimson);
 }
 
 /* ---------- Backup banner ---------- */
 .backup-failed-banner {
-  border-left: 4px solid var(--danger, crimson);
-  background: var(--danger-bg, color-mix(in srgb, var(--danger, crimson) 10%, transparent));
+  border-left: 4px solid var(--bad, crimson);
+  background: var(--bad-bg, color-mix(in srgb, var(--bad, crimson) 10%, transparent));
   border-radius: var(--radius);
   padding: var(--space-2) var(--space-3);
   margin-bottom: var(--space-4);

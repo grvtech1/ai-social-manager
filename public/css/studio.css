@@ -135,8 +135,9 @@
 .tools-more-dropdown button.ghost { color: var(--muted); }
 /* Legacy: kept for any remaining references (collapsed group detail) */
 .detail-head .production-tools { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--grid); }
-/* The one-line "what this path does" note is the tab's tooltip (title) and stays readable to screen readers;
-   inline in the tab it ran over the next tabs and the page below it. */
+/* The one-line "what this path does" note is the tab's tooltip (title), which a screen reader announces as the tab's
+   description. The small text itself is visually hidden AND aria-hidden (public/js/views/studio.js), so it is not read
+   a second time as part of the tab's name. Inline in the tab it ran over the next tabs and the page below it. */
 .tab-path-desc {
   position: absolute;
   width: 1px; height: 1px;
