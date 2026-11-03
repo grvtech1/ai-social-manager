@@ -308,7 +308,9 @@ export function facebookVersionCheck({ settings, dur, fb, fileExists }) {
       return check('facebook.version', 'Platform', label, 'pass', `${fb.seconds} s for Facebook, every point in; reviewed and confirmed by creator.`);
     }
     return check('facebook.version', 'Platform', label, 'warn',
-      `Facebook cut scene joins are estimated from captions — watch the joins (${fb.seconds} s, every point in).`,
+      fb.timingSource === 'estimated'
+        ? `Facebook cut point times are estimated from the script, each point by its share of the words (this video has no captions or scene timings) — watch the joins (${fb.seconds} s, every point in).`
+        : `Facebook cut scene joins are estimated from captions — watch the joins (${fb.seconds} s, every point in).`,
       'Watch the Facebook version; if the cuts look right tick this; otherwise shorten the video to 90 s or less.');
   }
   return check('facebook.version', 'Platform', label, 'pass', `${fb.seconds} s for Facebook, every point in; YouTube and Instagram get the whole video.`);
