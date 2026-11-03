@@ -16,7 +16,7 @@ import { cacheHit } from '../src/moves/cache.js';
 import { MOVES_FPS } from '../src/moves/engine-svg.js';
 import { locateBrowser } from '../src/media/cdp.js';
 import {
-  HTML_FPS, MAX_HTML_FRAMES, html3dEnabled, htmlMoveHash, htmlFramePlan, htmlFrameTimes, countHtmlFrames, renderHtmlFrames, ensureHtmlMoveFrames,
+  HTML_FPS, MAX_HTML_FRAMES, MAX_DURATION, html3dEnabled, htmlMoveHash, htmlFramePlan, htmlFrameTimes, countHtmlFrames, renderHtmlFrames, ensureHtmlMoveFrames,
 } from '../src/moves/engine-html.js';
 import { ORIGIN, resolveAsset, stageFingerprint, stageFingerprintOf, HTML_DIR } from '../src/moves/html/assets.js';
 import { installRequestGate, openHtmlBrowser } from '../src/moves/html/session.js';
@@ -355,14 +355,53 @@ test('renderHtmlFrames: refuses bad input before any browser starts', async (t) 
     [{ ...ok, params: { to: 1, unit: '₹' } }, /unit/],
     [{ ...ok, hash: '../../x' }, /hash/],
     [{ ...ok, hash: 'a'.repeat(41) }, /hash/],
-    [{ ...ok, start: 0, end: 30, spans: [[0, 30]] }, /frames/],
+    [{ ...ok, start: 0, end: 30.01, spans: [[0, 30.01]] }, /duration/],
   ];
   for (const [inst, re] of cases) {
     await assert.rejects(renderHtmlFrames(inst, dir, {}, { launch: fake.launch }), (e) => re.test(e.message), JSON.stringify(inst).slice(0, 80));
   }
   assert.equal(fake.state.launches, 0);
-  assert.equal(MAX_HTML_FRAMES, 900);
+  assert.equal(MAX_HTML_FRAMES, MAX_DURATION * HTML_FPS + 1, 'the cap is the longest clip plus its one hold frame');
   assert.deepEqual(fs.readdirSync(dir), []);
+});
+
+// Review fix M2: MAX_DURATION (30 s) passed the duration check but a clip between about 29.967 s and 30 s plans 901
+// files (900 pictures + the hold frame), which the old cap of 900 refused with "too many frames".
+const wholeClip = (d) => ({ ...instanceFor(move, d), spans: [[0, d]] });
+
+test('frame cap: no accepted duration plans more files than MAX_HTML_FRAMES (29.9 s .. 30 s in 1 ms steps)', () => {
+  for (let ms = 29_900; ms <= 30_000; ms += 1) {
+    const d = ms / 1000;
+    const files = countHtmlFrames(wholeClip(d));
+    assert.ok(files <= MAX_HTML_FRAMES, `${d} s plans ${files} files, cap ${MAX_HTML_FRAMES}`);
+  }
+});
+
+test('duration boundary: 29.96, 29.97 and 30 s get as far as the browser; 30.01 s is refused for its duration', async (t) => {
+  const dir = scratch(t);
+  for (const d of [29.96, 29.97, 30]) {
+    const fake = fakeBrowser({ launchFails: true });
+    await assert.rejects(
+      renderHtmlFrames(wholeClip(d), dir, {}, { launch: fake.launch }),
+      (e) => /no browser started/.test(e.message) && !/too many frames|duration/.test(e.message),
+      `${d} s`,
+    );
+    assert.equal(fake.state.launches, 1, `${d} s must reach the browser`);
+  }
+  const fake = fakeBrowser();
+  await assert.rejects(renderHtmlFrames(wholeClip(30.01), dir, {}, { launch: fake.launch }), (e) => /duration must be between/.test(e.message));
+  assert.equal(fake.state.launches, 0);
+  assert.deepEqual(fs.readdirSync(dir), []);
+});
+
+test('ensureHtmlMoveFrames: a 30 s clip passes the same checks as renderHtmlFrames (it is not refused for frames)', async (t) => {
+  const dir = scratch(t);
+  const fake = fakeBrowser({ launchFails: true });
+  await assert.rejects(
+    ensureHtmlMoveFrames(wholeClip(29.97), dir, {}, { settings: ON, launch: fake.launch }),
+    (e) => /no browser started/.test(e.message),
+  );
+  assert.equal(fake.state.launches, 1);
 });
 
 test('renderHtmlFrames: a page that errors mid-way rejects, closes the browser once, removes the half-written frames', async (t) => {

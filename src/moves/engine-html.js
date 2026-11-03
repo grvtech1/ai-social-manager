@@ -23,10 +23,14 @@ import { pngInfo } from './png-probe.js';
 
 /** Frames per second (must match the SVG engine and composeFace). */
 export const HTML_FPS = 30;
-/** Most pictures one instance may draw (30 s at 30 fps), hold frame included. */
-export const MAX_HTML_FRAMES = 900;
 export const MIN_DURATION = 0.3;
 export const MAX_DURATION = 30;
+/**
+ * Most files one instance may write: the longest clip (MAX_DURATION at 30 fps = 900 pictures) plus its ONE hold frame.
+ * Derived from MAX_DURATION so the two limits cannot disagree again (a clip of 29.97..30 s plans 901 files; a
+ * constant of 900 refused it as "too many frames" although its duration was allowed).
+ */
+export const MAX_HTML_FRAMES = MAX_DURATION * HTML_FPS + 1;
 /** Whole-render deadline (browser start included). */
 export const DEFAULT_TIMEOUT_MS = 180_000;
 
