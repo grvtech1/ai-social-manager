@@ -8,6 +8,10 @@
 //
 //   node scripts/acceptance/reels-audio-mix.mjs [--keep] [--duck=9] [--out=C:\tmp\c3-audio]
 //
+// The stems are the ones audio_reel.py wrote, and that script ALREADY ducks them under the speech (about 6.9 dB), so the
+// default is audioMix.alreadyDucked = true (no second duck from the app). --duck=N asks the app to duck the score N dB
+// itself on top of that (a double duck: for measuring only, not what a real job should send).
+//
 // Exit 0 when LUFS is -14 +/-0.5 and true peak <= -1 dBTP (on the mix WAV and on the finished AAC MP4), else 1.
 // Exit 2 when the source files are not there.
 import fs from 'node:fs';
@@ -19,7 +23,8 @@ const args = Object.fromEntries(process.argv.slice(2).map((a) => {
 }));
 const REEL = process.env.C3_REEL_DIR ?? 'C:\\Users\\Gaurav\\Documents\\AI-PopUp-work\\reels\\ai-bijli';
 const SCRATCH = path.resolve(args.out ?? 'C:\\tmp\\c3-audio');
-const DUCK_DB = args.duck === undefined ? 9 : Number(args.duck);
+const APP_DUCK_DB = args.duck === undefined ? null : Number(args.duck);
+const DUCK_OPTIONS = APP_DUCK_DB === null ? { alreadyDucked: true } : { alreadyDucked: false, duckDb: APP_DUCK_DB };
 const SOURCES = {
   voice: path.join(REEL, 'voice', 'vo', 'vo.wav'),
   music: path.join(REEL, 'audio', 'music.wav'),
@@ -63,7 +68,7 @@ try {
     JSON.stringify({ version: 1, events: [{ file: 'audio/sfx.wav', t: 0, db: 0 }] }));
 
   const durationS = await inJob(() => durationOf(path.join(project, 'audio', 'music.wav')));
-  console.log(`inputs: voice ${round(await inJob(() => durationOf(SOURCES.voice)))} s, score ${round(durationS)} s, duck ${DUCK_DB} dB`);
+  console.log(`inputs: voice ${round(await inJob(() => durationOf(SOURCES.voice)))} s, score ${round(durationS)} s, ${APP_DUCK_DB === null ? 'stems already ducked by audio_reel.py (no app duck)' : `app duck ${APP_DUCK_DB} dB on top`}`);
 
   // reference: the numpy mix the Python script made (not normalised) — for context only
   const refFile = path.join(REEL, 'audio', 'mix.wav');
@@ -79,7 +84,7 @@ try {
     voiceFile: path.join(project, 'voice', 'vo.wav'),
     durationS,
     outWav,
-    audioMix: { music: 'audio/music.wav', sfx: 'audio/sfx_events.json', duckDb: DUCK_DB },
+    audioMix: { music: 'audio/music.wav', sfx: 'audio/sfx_events.json', ...DUCK_OPTIONS },
     signal: ctrl.signal,
   }));
   const st = await inJob(() => audioStats(outWav));
@@ -110,7 +115,7 @@ try {
     };
     await inJob(() => mixReelAudio({
       projectDir: project, voiceFile: path.join(project, 'voice', 'vo.wav'), durationS,
-      outWav: path.join(SCRATCH, 'bijli-tail.wav'), audioMix: { music: 'audio/music.wav', duckDb: 9 },
+      outWav: path.join(SCRATCH, 'bijli-tail.wav'), audioMix: { music: 'audio/music.wav', alreadyDucked: false, duckDb: 9 },
       signal: ctrl.signal, _ffmpeg: keepRaw,
     }));
     const meanDb = async (file) => {

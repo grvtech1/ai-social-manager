@@ -10,6 +10,12 @@
 // His voice is never sped up, re-pitched or stretched: it only gets a pan (the same one finalizeHfAudio uses),
 // a resample to 48 kHz and padding with silence to the video length.
 //
+// DOUBLE DUCKING: audio_reel.py ALREADY ducks its music stem under the speech (about 6.9 dB, it multiplies the
+// score by 1 - 0.55 x the speech envelope) and its SFX stem by about 6 dB. A score that comes from that script must
+// therefore be sent with `alreadyDucked: true`: the app then applies NO sidechain duck (same as duckDb 0) and only
+// places, levels and masters the stems. Without the flag (default false) the app ducks the score itself, about
+// duckDb (default 9) under the voice, which is right for a plain, un-ducked music file.
+//
 // SFX events JSON (all paths are relative to the project folder):
 //   { "version": 1, "events": [ { "file": "audio/sfx/hit.wav", "t": 12.5, "db": -6 }, ... ] }
 //
@@ -127,8 +133,11 @@ function readEvents(jsonFile, { limits, label }) {
  */
 function planMix({ audioMix, projectDir, voiceFile, durationS, limits, realpath }) {
   if (!audioMix || typeof audioMix !== 'object' || Array.isArray(audioMix)) throw inputError('audioMix must be an object');
-  const { music, sfx, duckDb = DUCK_DB_DEFAULT, musicDb = 0, targetLufs = TARGET_LUFS_DEFAULT } = audioMix;
+  const {
+    music, sfx, duckDb = DUCK_DB_DEFAULT, musicDb = 0, targetLufs = TARGET_LUFS_DEFAULT, alreadyDucked = false,
+  } = audioMix;
   if (music == null && sfx == null) throw inputError('audioMix needs a music file, an sfx events file, or both');
+  if (typeof alreadyDucked !== 'boolean') throw inputError('audioMix.alreadyDucked must be true or false');
   if (!inRange(duckDb, DUCK_DB_RANGE)) throw inputError(`audioMix.duckDb must be between ${DUCK_DB_RANGE[0]} and ${DUCK_DB_RANGE[1]}`);
   if (!inRange(musicDb, MUSIC_DB_RANGE)) throw inputError(`audioMix.musicDb must be between ${MUSIC_DB_RANGE[0]} and ${MUSIC_DB_RANGE[1]}`);
   if (!inRange(targetLufs, TARGET_LUFS_RANGE)) throw inputError(`audioMix.targetLufs must be between ${TARGET_LUFS_RANGE[0]} and ${TARGET_LUFS_RANGE[1]}`);
@@ -158,7 +167,9 @@ function planMix({ audioMix, projectDir, voiceFile, durationS, limits, realpath 
     });
   }
   return Object.freeze({
-    voice, music: musicFile, sfx: Object.freeze(events), duckDb, musicDb, targetLufs,
+    voice, music: musicFile, sfx: Object.freeze(events), musicDb, targetLufs, alreadyDucked,
+    // The duck that is really applied: none when the score was already ducked under the speech outside the app.
+    duckDb: alreadyDucked ? 0 : duckDb,
   });
 }
 
@@ -219,8 +230,11 @@ function parseLoudnorm(stderr) {
  * @param {object} o
  * @param {string} o.projectDir   - Project (snapshot) folder; every input must live inside it.
  * @param {string} o.voiceFile    - Mono/stereo voice WAV inside projectDir.
- * @param {{music?: string, sfx?: string, duckDb?: number, musicDb?: number, targetLufs?: number}} o.audioMix
+ * @param {{music?: string, sfx?: string, duckDb?: number, musicDb?: number, targetLufs?: number, alreadyDucked?: boolean}} o.audioMix
  *   music/sfx are paths relative to projectDir. duckDb default 9; musicDb default 0 (dB on the score as given).
+ *   alreadyDucked (boolean, default false): true when the stems were already ducked under the speech outside the app
+ *   (audio_reel.py does, about 6.9 dB). The app then applies NO sidechain duck (equivalent to duckDb 0), whatever
+ *   duckDb says, so the score is not ducked twice. Anything but a boolean is refused.
  * @param {string} o.outWav       - Where the stereo 48 kHz 16-bit master is written.
  * @param {number} [o.durationS]  - Output length (the video's). Read from o.videoFile when absent.
  * @param {string} [o.videoFile]
@@ -289,5 +303,7 @@ export async function mixReelAudio({
 
 // Plan summary for logs (no paths).
 function planSummary(plan) {
-  return { duckDb: plan.duckDb, musicDb: plan.musicDb, music: plan.music !== null, sfx: plan.sfx.length };
+  return {
+    duckDb: plan.duckDb, alreadyDucked: plan.alreadyDucked, musicDb: plan.musicDb, music: plan.music !== null, sfx: plan.sfx.length,
+  };
 }

@@ -764,3 +764,75 @@ test('mixReelAudio (real ffmpeg): a voice SHORTER than the video does not hard-c
       assert.ok(Math.abs(tail - own) <= 3, `score tail ${tail} dB vs its own level ${own} dB (must be within 3 dB)`);
     } finally { rm(dir); }
   });
+
+// ---- review fixes: M1 the stems from audio_reel.py are already ducked ----------------------------------------------
+
+test('mixReelAudio: alreadyDucked true applies no sidechain duck, whatever duckDb says (graph check)', async () => {
+  const { mixReelAudio } = await import('../src/jobs/reels-audio-mix.js');
+  const dir = fakeProject();
+  try {
+    for (const duckDb of [undefined, 9, 15]) {
+      const f = fakeFfmpeg();
+      const res = await mixReelAudio({ ...base(dir), audioMix: { music: 'audio/music.wav', alreadyDucked: true, ...(duckDb === undefined ? {} : { duckDb }) }, _ffmpeg: f });
+      const g = mixGraph(f.calls);
+      assert.doesNotMatch(g, /sidechaincompress|vo_b|compand/, `duckDb=${duckDb}`);
+      assert.match(g, /\[mus\]/);
+      assert.equal(res.plan.alreadyDucked, true);
+      assert.equal(res.plan.duckDb, 0, 'the plan reports the duck that is really applied');
+    }
+  } finally { rm(dir); }
+});
+
+test('mixReelAudio: alreadyDucked absent or false keeps the app ducker (default unchanged)', async () => {
+  const { mixReelAudio } = await import('../src/jobs/reels-audio-mix.js');
+  const dir = fakeProject();
+  try {
+    for (const audioMix of [{ music: 'audio/music.wav' }, { music: 'audio/music.wav', alreadyDucked: false }]) {
+      const f = fakeFfmpeg();
+      const res = await mixReelAudio({ ...base(dir), audioMix, _ffmpeg: f });
+      assert.match(mixGraph(f.calls), /sidechaincompress=/);
+      assert.equal(res.plan.alreadyDucked, false);
+      assert.equal(res.plan.duckDb, 9);
+    }
+  } finally { rm(dir); }
+});
+
+test('mixReelAudio: alreadyDucked must be a boolean (strings, numbers, null are refused before ffmpeg runs)', async () => {
+  const { mixReelAudio } = await import('../src/jobs/reels-audio-mix.js');
+  const dir = fakeProject();
+  try {
+    for (const bad of ['true', 'yes', 1, 0, null, {}, []]) {
+      const f = fakeFfmpeg();
+      await assert.rejects(
+        () => mixReelAudio({ ...base(dir), audioMix: { music: 'audio/music.wav', alreadyDucked: bad }, _ffmpeg: f }),
+        (e) => e.code === 'reels_audio_input' && /alreadyDucked/.test(e.message),
+        `alreadyDucked=${JSON.stringify(bad)}`,
+      );
+      assert.equal(f.calls.length, 0);
+    }
+  } finally { rm(dir); }
+});
+
+test('mixReelAudio (real ffmpeg): alreadyDucked leaves the score level alone while the voice speaks (no second duck)',
+  { skip: !HAVE_FFMPEG && 'FFmpeg not installed' },
+  async () => {
+    const { mixReelAudio } = await import('../src/jobs/reels-audio-mix.js');
+    const dir = tmp('already');
+    try {
+      fs.mkdirSync(path.join(dir, 'audio'));
+      const music = path.join(dir, 'audio', 'music.wav');
+      const voice = path.join(dir, 'vo.wav');
+      await runInJob(() => ffmpeg(['-y', '-f', 'lavfi', '-i', 'sine=frequency=200:sample_rate=48000:d=8', '-ac', '2', '-c:a', 'pcm_s16le', music], { timeoutMs: 20_000 }));
+      await runInJob(() => ffmpeg(['-y', '-f', 'lavfi', '-i', 'sine=frequency=1000:sample_rate=48000:d=4,apad=whole_dur=8', '-ac', '1', '-c:a', 'pcm_s16le', voice], { timeoutMs: 20_000 }));
+      const depth = async (audioMix) => {
+        const raw = path.join(dir, `raw-${JSON.stringify(audioMix).length}.wav`);
+        await runInJob(() => mixReelAudio({ projectDir: dir, voiceFile: voice, durationS: 8, outWav: path.join(dir, 'mix.wav'), audioMix, _ffmpeg: keepRawMix(raw) }));
+        const band = 'bandpass=f=200:width_type=h:w=60';
+        return (await db_meanVolume(raw, `atrim=5.5:7.5,${band}`)) - (await db_meanVolume(raw, `atrim=1:3,${band}`));
+      };
+      const ducked = await depth({ music: 'audio/music.wav' });
+      const already = await depth({ music: 'audio/music.wav', alreadyDucked: true });
+      assert.ok(ducked > 7, `control: the app ducker still works (${ducked.toFixed(2)} dB)`);
+      assert.ok(Math.abs(already) < 0.5, `no second duck: speaking vs silent differ by ${already.toFixed(2)} dB`);
+    } finally { rm(dir); }
+  });

@@ -415,8 +415,10 @@ export async function reelsRenderJob({
   /**
    * C3 (3 Nov 2026): OPTIONAL original score + SFX under the narration. Default null = OFF, and the job then
    * behaves exactly as before. Shape: { music?: 'audio/music.wav', sfx?: 'audio/sfx_events.json',
-   * duckDb?: 9, musicDb?: 0, targetLufs?: -14 } — paths relative to the project folder (read from the
-   * snapshot). Validated in reels-audio-mix.js. Comes from the job payload only, never from spec.json.
+   * duckDb?: 9, musicDb?: 0, targetLufs?: -14, alreadyDucked?: false } — paths relative to the project folder
+   * (read from the snapshot). alreadyDucked: true = the stems (audio_reel.py) are already ducked under the speech,
+   * so the app applies no duck of its own. Validated in reels-audio-mix.js. Comes from the job payload only,
+   * never from spec.json.
    */
   audioMix = null,
   /** Injectable for tests: the mixer (default = mixReelAudio, loaded only when audioMix is set). */
