@@ -10,6 +10,7 @@ import { PRIVATE_DETAILS } from '../core/pii.js';
 import { FB_FILE } from '../media/fb-version.js';
 import { isFastStart, audioStats, silences } from '../media/ffmpeg.js';
 import { screenScanCheck } from './screen.js';
+import { instagramSafeCheck } from './ig-safe.js';
 
 const check = (id, group, label, status, detail, fix = null) => ({ id, group, label, status, detail, fix });
 
@@ -362,6 +363,10 @@ export async function renderChecks(render, { settings }) {
 
   const size = fs.statSync(render.video_path).size;
   out.push(size > 300 * 1024 * 1024 ? check('video.size', 'Video', 'File size', 'fail', `${(size / 1e6).toFixed(1)} MB exceeds Instagram's 300 MB API limit.`, 'Shorten the video.') : check('video.size', 'Video', 'File size', 'pass', `${(size / 1e6).toFixed(1)} MB.`));
+
+  // Instagram's published Reel rules (src/qc/ig-safe.js): a warning only, never a failure and never an approval.
+  const igSafe = instagramSafeCheck({ settings, probe, file: render.video_path, size });
+  if (igSafe) out.push(igSafe);
 
   const dur = Number(probe.format?.duration ?? render.duration_s);
   const p = settings.production;
