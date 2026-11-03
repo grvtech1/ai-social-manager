@@ -454,8 +454,13 @@ test('renders a mixed face-first video with cold open: timings.coldOpen records 
     assert.equal(t.retention.coldOpen, true);
     assert.equal(t.retention.autoPunchIns, 0, 'auto punch-in is off by default');
     // Turning auto punch-in on, or the cold open off in Setup, makes a new render (the old one is not reused).
-    const { canReuseRender } = await import('../src/media/render.js');
+    const { canReuseRender, renderFingerprints } = await import('../src/media/render.js');
     const withProduction = (extra) => ({ ...settings, production: { ...settings.production, ...extra } });
+    // This render has no cut-out here, so its face was not measured: a face-first render like that is made again, never reused
+    // (4 Nov 2026, review M3). To test what this test is about (a changed setting makes a new render), the render is filed as a
+    // measured one, the way a real cut-out would have left it.
+    assert.equal(canReuseRender(db, settings, item.id), t.captionClearance?.status === 'measured', 'a render with an unmeasured face is not reused');
+    db.run('UPDATE renders SET fingerprint = ?, timings_json = ? WHERE id = ?', renderFingerprints(db, settings, item.id).measured, JSON.stringify({ ...t, captionClearance: { ...t.captionClearance, status: 'measured' } }), r.id);
     assert.equal(canReuseRender(db, settings, item.id), true, 'same settings: the render is reused');
     assert.equal(canReuseRender(db, withProduction({ autoPunchIn: true }), item.id), false, 'auto punch-in on: render again');
     assert.equal(canReuseRender(db, withProduction({ coldOpen: 'off' }), item.id), false, 'cold open off in Setup: render again');
