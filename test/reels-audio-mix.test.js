@@ -836,3 +836,48 @@ test('mixReelAudio (real ffmpeg): alreadyDucked leaves the score level alone whi
       assert.ok(Math.abs(already) < 0.5, `no second duck: speaking vs silent differ by ${already.toFixed(2)} dB`);
     } finally { rm(dir); }
   });
+
+// ---- review fixes: L1 the retry flags of an ffmpeg failure survive the wrapper --------------------------------------
+
+test('mixReelAudio: an out-of-memory or timed-out ffmpeg stays retryable through the error wrapper; others stay final', async () => {
+  const { mixReelAudio } = await import('../src/jobs/reels-audio-mix.js');
+  const { AppError } = await import('../src/core/errors.js');
+  const dir = fakeProject();
+  try {
+    const oom = Object.assign(new AppError('media_failed', 'ffmpeg exited with code 1 (out of memory: close other apps): malloc failed', { retryable: true }), { outOfMemory: true });
+    const timeout = new AppError('media_timeout', 'ffmpeg timed out after 300s', { retryable: true });
+    const plain = new AppError('media_failed', 'ffmpeg exited with code 1: Invalid data found when processing input', { retryable: false });
+    const cases = [
+      ['out of memory', oom, { retryable: true, outOfMemory: true }],
+      ['timeout', timeout, { retryable: true, outOfMemory: undefined }],
+      ['plain failure', plain, { retryable: false, outOfMemory: undefined }],
+      ['non-AppError', new Error('boom'), { retryable: false, outOfMemory: undefined }],
+    ];
+    for (const [name, thrown, want] of cases) {
+      const _ffmpeg = async () => { throw thrown; };
+      await assert.rejects(
+        () => mixReelAudio({ ...base(dir), _ffmpeg }),
+        (e) => {
+          assert.equal(e.code, 'reels_audio_mix_failed', name);
+          assert.equal(e.retryable, want.retryable, `${name}: retryable`);
+          assert.equal(e.outOfMemory, want.outOfMemory, `${name}: outOfMemory marker`);
+          return true;
+        },
+        name,
+      );
+    }
+  } finally { rm(dir); }
+});
+
+test('mixReelAudio: a retryable wrapper error is what the job worker would retry (Boolean(err.retryable))', async () => {
+  const { mixReelAudio } = await import('../src/jobs/reels-audio-mix.js');
+  const { AppError } = await import('../src/core/errors.js');
+  const dir = fakeProject();
+  try {
+    const _ffmpeg = async () => { throw new AppError('media_timeout', 'ffmpeg timed out after 300s', { retryable: true }); };
+    const err = await mixReelAudio({ ...base(dir), _ffmpeg }).catch((e) => e);
+    assert.ok(err instanceof AppError);
+    assert.match(err.message, /timed out/);
+    assert.equal(Boolean(err.retryable), true);
+  } finally { rm(dir); }
+});

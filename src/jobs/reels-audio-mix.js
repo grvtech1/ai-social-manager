@@ -59,7 +59,15 @@ const SC_RELEASE_MS = 400;
 const MIN_THRESHOLD = 0.000976563;   // ffmpeg's sidechaincompress lower bound
 
 const inputError = (message) => new AppError('reels_audio_input', message, { status: 422, retryable: false });
-const mixError = (message) => new AppError('reels_audio_mix_failed', message, { retryable: false });
+/**
+ * `cause` is the ffmpeg error being wrapped: its retry flags travel on, because the job worker retries only a
+ * retryable error (ffmpeg marks out-of-memory and timeout as retryable; assemble/memory.js reads `outOfMemory`).
+ */
+const mixError = (message, cause = null) => {
+  const err = new AppError('reels_audio_mix_failed', message, { retryable: Boolean(cause?.retryable) });
+  if (cause?.outOfMemory) err.outOfMemory = true;
+  return err;
+};
 
 const fmt = (n) => String(Number(Number(n).toFixed(3)));
 const inRange = (n, [lo, hi]) => typeof n === 'number' && Number.isFinite(n) && n >= lo && n <= hi;
@@ -259,7 +267,7 @@ export async function mixReelAudio({
       return await _ffmpeg(args, { signal, timeoutMs });
     } catch (err) {
       if (signal?.aborted) throw signal.reason ?? err;
-      throw mixError(`Audio mix failed: ${stripAbsPaths(String(err?.message ?? err)).slice(0, 400)}`);
+      throw mixError(`Audio mix failed: ${stripAbsPaths(String(err?.message ?? err)).slice(0, 400)}`, err);
     }
   };
   const inputs = [plan.voice, ...(plan.music ? [plan.music] : []), ...plan.sfx.map((e) => e.file)];
