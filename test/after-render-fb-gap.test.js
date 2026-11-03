@@ -301,3 +301,18 @@ test('facebookVersionCheck: seconds of points left out by an ESTIMATED cut are s
   assert.match(measured.detail, /\(20 s\)/);
   assert.doesNotMatch(measured.detail, /about/);
 });
+
+test('fbVersionJob: a cut from derived (estimated or caption) point times is made with outsideSource; one from the render\'s own timings is not', async () => {
+  const db = freshDb();
+  const settings = settingsFor(db, PLATFORMS);
+  const filed = await fileFinished(db, settings, { seconds: 100 });
+  let seen = null;
+  const stub = async (opts) => { seen = opts; return { file: 'final_fb.mp4', seconds: 80, sceneIds: [], dropped: [], droppedPoints: [] }; };
+  await fbVersionJob({ db, settings, renderId: filed.renderId, _makeFbVersion: stub });
+  assert.equal(seen.outsideSource, true);
+
+  const own = await fileFinished(db, settings, { seconds: 100 });
+  db.run('UPDATE renders SET timings_json = ? WHERE id = ?', JSON.stringify({ scenes: own.pkg.scenes.map((s, i) => ({ sceneId: s.id, start: i * 10, end: (i + 1) * 10 })) }), own.renderId);
+  await fbVersionJob({ db, settings, renderId: own.renderId, _makeFbVersion: stub });
+  assert.ok(!seen.outsideSource);
+});

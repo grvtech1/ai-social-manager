@@ -89,3 +89,15 @@ test('durationCheck: his own target is named as his choice, apart from what the 
   assert.equal(durationCheck(181, p).status, 'fail');
 });
 import './helpers.js';
+
+// 4 Nov 2026, security review L2: the cut of a video that came from outside is joined with the local-MP4-only reading.
+test('makeFbVersion: outsideSource is passed on to the join; an in-app render keeps the plain join', async () => {
+  const seen = [];
+  const join = async (opts) => { seen.push(opts); return { file: '/definitely/not/there.mp4', seconds: 80 }; };
+  const render = { duration_s: 118, dir: '.', video_path: 'x.mp4' };
+  await makeFbVersion({ pkg: PKG, render, timings: { scenes: timings(LENGTHS) }, outsideSource: true, join });
+  await makeFbVersion({ pkg: PKG, render, timings: { scenes: timings(LENGTHS) }, join });
+  assert.equal(seen.length, 2);
+  assert.equal(seen[0].outsideSource, true);
+  assert.ok(!seen[1].outsideSource, 'an in-app render is joined exactly as before');
+});

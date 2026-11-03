@@ -210,3 +210,30 @@ test('joinTakes out of memory (19 Oct, his real 1080x1920 takes: a decoder could
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// ── 4 Nov 2026, security review L2: a finished video from OUTSIDE the app is read as a local MP4 only ─────────
+// (the same care as probeMp4: a manifest named .mp4 would make FFmpeg fetch the addresses inside it).
+
+const GOLDEN_FACTS = { 'a.mp4': { hdr: false, audio: true }, 'b.mov': { hdr: true, audio: true } };
+const GOLDEN_SEGS = [{ file: 'a.mp4', in: 1.5, out: 3 }, { file: 'b.mov', in: 0, out: 2 }];
+// Recorded from the code before this change: the arguments of every existing join must stay byte for byte the same.
+const GOLDEN_SHA256 = 'a151d525c22ffe97569f05900bcb6ee480d56f906dd7c3b6591f9c52864dd378';
+
+test('joinArgs golden: without outsideSource the arguments are byte-identical to before (sha-256 of the JSON)', async () => {
+  const { createHash } = await import('node:crypto');
+  const args = joinArgs(GOLDEN_SEGS, GOLDEN_FACTS, 'out.mp4', { preset: 'veryfast' });
+  assert.equal(createHash('sha256').update(JSON.stringify(args)).digest('hex'), GOLDEN_SHA256);
+  assert.deepEqual(joinArgs(GOLDEN_SEGS, GOLDEN_FACTS, 'out.mp4', { preset: 'veryfast', outsideSource: false }), args);
+});
+
+test('joinArgs with outsideSource: every input gets a local-file-only protocol list and is read as MP4, before its -i', () => {
+  const plain = joinArgs(GOLDEN_SEGS, GOLDEN_FACTS, 'out.mp4', { preset: 'veryfast' });
+  const args = joinArgs(GOLDEN_SEGS, GOLDEN_FACTS, 'out.mp4', { preset: 'veryfast', outsideSource: true });
+  assert.deepEqual(args.slice(0, 12), ['-threads', '2', '-ss', '1.500', '-t', '1.500', '-protocol_whitelist', 'file', '-f', 'mp4', '-i', 'a.mp4']);
+  const inputs = args.reduce((n, a, i) => (a === '-i' ? [...n, i] : n), []);
+  assert.equal(inputs.length, 2);
+  for (const i of inputs) assert.deepEqual(args.slice(i - 4, i), ['-protocol_whitelist', 'file', '-f', 'mp4']);
+  // Nothing else changed: take the four extra words out of each input and the lists are the same.
+  const stripped = args.filter((_, i) => !inputs.some((j) => i >= j - 4 && i < j));
+  assert.deepEqual(stripped, plain);
+});

@@ -94,7 +94,7 @@ export async function fbVersionJob({ db, settings, renderId, manual = false, log
 
   // The Facebook cut is a published master too: the same care as the video's own (production.finalQuality).
   const preset = settings.production.finalQuality === 'fast' ? settings.hardware.x264Preset : 'medium';
-  const made = await _makeFbVersion({ pkg: version.package, render, timings: effectiveTimings, preset });
+  const made = await _makeFbVersion({ pkg: version.package, render, timings: effectiveTimings, preset, outsideSource: derivedTimings });
   if (!made) return { skipped: 'the Facebook version could not be produced (render output missing)' };
 
   // Caption-derived scene boundaries are approximated (spoken words, not recorded scene edges) so
