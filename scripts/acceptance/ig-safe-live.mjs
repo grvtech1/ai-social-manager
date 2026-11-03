@@ -12,11 +12,10 @@
 //   node scripts/acceptance/ig-safe-live.mjs <refused.mp4> <accepted.mp4> [--published]
 // Exit: 0 when both files were checked, 1 when a file is missing or cannot be read.
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DatabaseSync } from 'node:sqlite';
-import { probe } from '../../src/media/ffmpeg.js';
+import { probeMp4 } from '../../src/media/ffmpeg.js';
+import { withReadOnlyCopy } from './db-copy.mjs';
 import { readMp4Layout, instagramSafeFacts, instagramSafeFindings, instagramSafeCheck } from '../../src/qc/ig-safe.js';
 
 const REVIEW = 'C:/Users/Gaurav/Documents/AI-PopUp-review';
@@ -29,7 +28,7 @@ const FILES = [
 const SETTINGS = { publishing: { platforms: ['instagram'] } };
 
 async function inspect(file) {
-  const p = await probe(file);
+  const p = await probeMp4(file); // read as MP4/MOV only, local file only: these are files from outside the app
   const size = fs.statSync(file).size;
   const layout = readMp4Layout(file);
   const facts = instagramSafeFacts({ probe: p, size, layout });
@@ -110,24 +109,27 @@ if (showPublished) {
     console.error('\nLive DB not found: set ASM_DATA_DIR or run from the app folder.');
     exit = 1;
   } else {
-    const copy = path.join(os.tmpdir(), `ig-safe-${Date.now()}.db`);
-    const live = new DatabaseSync(liveDb, { readOnly: true });
-    live.exec(`VACUUM INTO '${copy.replace(/'/g, "''")}'`);
-    live.close();
-    const db = new DatabaseSync(copy, { readOnly: true });
+    // The copy is made inside a folder of its own and removed in every case, also on Ctrl-C (review L1, 4 Nov 2026).
+    let cleanup = () => {};
+    const stop = () => { cleanup(); process.exit(130); };
+    process.on('SIGINT', stop);
     try {
-      const rows = db.prepare(`SELECT p.state, p.id AS post, r.video_path FROM posts p JOIN approvals a ON a.id = p.approval_id JOIN renders r ON r.id = a.render_id
-                               WHERE p.platform = 'instagram' AND p.state IN ('published', 'failed') ORDER BY p.created_at`).all();
-      console.log(`\n=== Instagram posts in the app (${rows.length}): the same facts, one line each`);
-      for (const row of rows) {
-        if (!row.video_path || !fs.existsSync(row.video_path)) { console.log(`  ${row.state.padEnd(9)} ${row.post.slice(-6)}  (file gone)`); continue; }
-        const r = await inspect(row.video_path);
-        const f = flat(r);
-        console.log(`  ${row.state.padEnd(9)} ${row.post.slice(-6)}  check ${r.check.status.padEnd(4)}  ${f['video codec / profile / level']}  ${f['video bitrate']}  ${f['file size']}  ${f['duration']}  B/keyint/open ${f['x264 B-frames / keyint / open GOP']}  edits [${r.layout.editLists.map((e) => e.mediaTimes.join(',')).join('][')}]`);
-      }
+      await withReadOnlyCopy(liveDb, async (db) => {
+        const rows = db.prepare(`SELECT p.state, p.id AS post, r.video_path FROM posts p JOIN approvals a ON a.id = p.approval_id JOIN renders r ON r.id = a.render_id
+                                 WHERE p.platform = 'instagram' AND p.state IN ('published', 'failed') ORDER BY p.created_at`).all();
+        console.log(`\n=== Instagram posts in the app (${rows.length}): the same facts, one line each`);
+        for (const row of rows) {
+          if (!row.video_path || !fs.existsSync(row.video_path)) { console.log(`  ${row.state.padEnd(9)} ${row.post.slice(-6)}  (file gone)`); continue; }
+          const r = await inspect(row.video_path);
+          const f = flat(r);
+          console.log(`  ${row.state.padEnd(9)} ${row.post.slice(-6)}  check ${r.check.status.padEnd(4)}  ${f['video codec / profile / level']}  ${f['video bitrate']}  ${f['file size']}  ${f['duration']}  B/keyint/open ${f['x264 B-frames / keyint / open GOP']}  edits [${r.layout.editLists.map((e) => e.mediaTimes.join(',')).join('][')}]`);
+        }
+      }, { onFolder: (fn) => { cleanup = fn; } });
+    } catch (err) {
+      console.error(`\nCould not read the published posts: ${err.message}`);
+      exit = 1;
     } finally {
-      db.close();
-      fs.rmSync(copy, { force: true });
+      process.off('SIGINT', stop);
     }
   }
 }
