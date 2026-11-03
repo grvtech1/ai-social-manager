@@ -881,3 +881,31 @@ test('mixReelAudio: a retryable wrapper error is what the job worker would retry
     assert.equal(Boolean(err.retryable), true);
   } finally { rm(dir); }
 });
+
+// ---- review fixes: L2 a corrupt input keeps its reason, loses its path ---------------------------------------------
+
+test('mixReelAudio: a corrupt music.wav error keeps the reason and shows no path (folder AND file name with spaces)', async () => {
+  const { mixReelAudio } = await import('../src/jobs/reels-audio-mix.js');
+  const dir = tmp('my project');
+  try {
+    fs.mkdirSync(path.join(dir, 'audio', 'sfx'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'assets'));
+    fs.writeFileSync(path.join(dir, 'assets', 'vo.wav'), Buffer.alloc(64));
+    fs.writeFileSync(path.join(dir, 'audio', 'my song.wav'), Buffer.alloc(64));
+    const _ffmpeg = async (args) => {
+      const music = args[args.indexOf('-i', args.indexOf('-i') + 1) + 1];
+      throw Object.assign(new Error(`ffmpeg exited with code 1: ${music}: Invalid data found when processing input`), { code: 'media_failed' });
+    };
+    await assert.rejects(
+      () => mixReelAudio({ ...base(dir), audioMix: { music: 'audio/my song.wav' }, _ffmpeg }),
+      (e) => {
+        assert.equal(e.code, 'reels_audio_mix_failed');
+        assert.match(e.message, /Invalid data found when processing input/, 'the reason must survive');
+        assert.ok(!e.message.includes(dir) && !e.message.includes('my project'), `folder leaked: ${e.message}`);
+        assert.ok(!/song\.wav|my song/.test(e.message), `file name leaked: ${e.message}`);
+        assert.doesNotMatch(e.message, /[A-Za-z]:[\\/]/);
+        return true;
+      },
+    );
+  } finally { rm(dir); }
+});

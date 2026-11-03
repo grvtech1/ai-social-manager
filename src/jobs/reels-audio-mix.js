@@ -262,15 +262,19 @@ export async function mixReelAudio({
   const plan = planMix({ audioMix, projectDir, voiceFile, durationS: seconds, limits, realpath: _realpath });
 
   const rawWav = path.join(path.dirname(outWav), `${path.basename(outWav, path.extname(outWav))}.raw.wav`);
+  const inputs = [plan.voice, ...(plan.music ? [plan.music] : []), ...plan.sfx.map((e) => e.file)];
+  // Files this mix knows by name are replaced literally first (longest first), so even a file name with a space
+  // vanishes whole; stripAbsPaths then catches any other absolute path. The reason after the path stays.
+  const knownPaths = [...new Set([...inputs, rawWav, outWav])].sort((a, b) => b.length - a.length);
+  const scrub = (text) => stripAbsPaths(knownPaths.reduce((t, p) => t.split(p).join('<path>'), text));
   const run = async (args, timeoutMs) => {
     try {
       return await _ffmpeg(args, { signal, timeoutMs });
     } catch (err) {
       if (signal?.aborted) throw signal.reason ?? err;
-      throw mixError(`Audio mix failed: ${stripAbsPaths(String(err?.message ?? err)).slice(0, 400)}`, err);
+      throw mixError(`Audio mix failed: ${scrub(String(err?.message ?? err)).slice(0, 400)}`, err);
     }
   };
-  const inputs = [plan.voice, ...(plan.music ? [plan.music] : []), ...plan.sfx.map((e) => e.file)];
   const target = plan.targetLufs;
   const base = `loudnorm=I=${fmt(target)}:TP=${TRUE_PEAK_DB}:LRA=${LRA}`;
 
