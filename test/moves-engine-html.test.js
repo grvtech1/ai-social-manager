@@ -796,3 +796,49 @@ test('ensureHtmlMoveFrames: the right hash still works with settings left to the
   assert.equal(r.cached, false);
   assert.ok(r.files.length > 1);
 });
+
+// ── review fix L7: the stage fingerprint covers the font and every vendored file, not only stage.html / stage.js ─────
+
+test('stageFingerprintOf: the bytes of each vendored file (the three.js module pair, add-ons, font) change the fingerprint', () => {
+  const same = { html: '<a>', js: 'one', three: '186' };
+  const files = { 'vendor/three/three.module.js': 'module', 'vendor/three/three.core.js': 'core', 'vendor/fonts/helvetiker_bold.typeface.json': '{}' };
+  const base = stageFingerprintOf({ ...same, files });
+  assert.match(base, /^[0-9a-f]{40}$/);
+  assert.equal(stageFingerprintOf({ ...same, files: { ...files } }), base, 'same bytes, same fingerprint');
+  assert.notEqual(stageFingerprintOf({ ...same }), base, 'having no vendored files is a different stage');
+  for (const rel of Object.keys(files)) {
+    assert.notEqual(stageFingerprintOf({ ...same, files: { ...files, [rel]: `${files[rel]} ` } }), base, `one changed byte in ${rel}`);
+  }
+  assert.notEqual(stageFingerprintOf({ ...same, files: { ...files, 'vendor/three/extra.js': 'x' } }), base, 'an added file');
+});
+
+test('computeStageFingerprint: swapping a vendored file (read through an injected reader) changes the hash; the real files are never touched', async () => {
+  const { computeStageFingerprint, FINGERPRINT_FILES } = await import('../src/moves/html/assets.js');
+  const real = (rel) => fs.readFileSync(path.join(HTML_DIR, rel));
+  const base = computeStageFingerprint(real);
+  assert.match(base, /^[0-9a-f]{40}$/);
+  assert.equal(computeStageFingerprint(real), base);
+  assert.equal(stageFingerprint(), base, 'the cached fingerprint is the computed one');
+  for (const rel of [
+    'vendor/three/three.module.js', 'vendor/three/three.core.js', 'vendor/fonts/helvetiker_bold.typeface.json',
+    'vendor/three/addons/environments/RoomEnvironment.js', 'vendor/three/addons/loaders/FontLoader.js', 'stage.js', 'stage.html',
+  ]) {
+    assert.ok(FINGERPRINT_FILES.includes(rel), `${rel} is in the fingerprint list`);
+    const swapped = (r) => (r === rel ? Buffer.concat([real(r), Buffer.from('\n')]) : real(r));
+    assert.notEqual(computeStageFingerprint(swapped), base, `one changed byte in ${rel}`);
+  }
+});
+
+test('the fingerprint list holds every file the request gate can serve, plus the font', async () => {
+  const { FINGERPRINT_FILES } = await import('../src/moves/html/assets.js');
+  const served = ['/stage.html', '/stage.js', '/vendor/three/three.module.js', '/vendor/three/three.core.js',
+    '/vendor/three/addons/environments/RoomEnvironment.js', '/vendor/three/addons/geometries/RoundedBoxGeometry.js',
+    '/vendor/three/addons/geometries/TextGeometry.js', '/vendor/three/addons/loaders/FontLoader.js'];
+  for (const p of served) {
+    const route = resolveAsset(`${ORIGIN}${p}`);
+    assert.ok(route, p);
+    assert.ok(FINGERPRINT_FILES.includes(path.relative(HTML_DIR, route.file).split(path.sep).join('/')), `${p} is fingerprinted`);
+  }
+  assert.ok(FINGERPRINT_FILES.includes('vendor/fonts/helvetiker_bold.typeface.json'));
+  assert.equal(FINGERPRINT_FILES.length, served.length + 1);
+});

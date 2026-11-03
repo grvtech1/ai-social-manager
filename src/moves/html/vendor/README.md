@@ -41,4 +41,7 @@ The Node side reads it and hands it to the page as data (the page never fetches 
 1. Get the new tarball (needs the owner's OK for the download), check its npm integrity.
 2. Copy the same files, update this table, and bump `STAGE_VERSION` (and `THREE_REVISION`) in
    `src/moves/html/assets.js` (cached frames are keyed on them, so every 3D move re-renders once).
+   The stage fingerprint (part of every 3D cache hash) also hashes the bytes of every file in this folder that the
+   page can load, the module pair and the font included, so swapping a file changes the hash even if the version
+   bump is forgotten. The bump stays the way to force a redraw when the pictures change without a file changing.
 3. Run `test/moves-engine-html.test.js` and `scripts/acceptance/html3d-spike.mjs`.

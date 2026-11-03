@@ -60,23 +60,40 @@ export function readAsset(route) {
   return body;
 }
 
+const FONT_REL = 'vendor/fonts/helvetiker_bold.typeface.json';
+
 let font = null;
 /** The 3D typeface as parsed JSON; handed to the page as data (the page never loads it). */
 export function fontJson() {
-  font ??= JSON.parse(fs.readFileSync(path.join(HTML_DIR, 'vendor', 'fonts', 'helvetiker_bold.typeface.json'), 'utf8'));
+  font ??= JSON.parse(fs.readFileSync(path.join(HTML_DIR, FONT_REL), 'utf8'));
   return font;
 }
 
-/** Fingerprint of everything that decides what the page draws; part of every 3D move's cache hash. */
-export function stageFingerprintOf({ html, js, three = THREE_REVISION, version = STAGE_VERSION }) {
-  return sha256(canonicalJson({ engine: 'html', version, three, html: sha256(html), js: sha256(js) })).slice(0, 40);
+/**
+ * Fingerprint of everything that decides what the page draws; part of every 3D move's cache hash.
+ * `files` maps a path (relative to this folder) to the bytes of a vendored file: the three.js module pair, its
+ * add-ons and the font. Each file is hashed, so swapping one changes the fingerprint (and every cached 3D frame
+ * is drawn again) even if STAGE_VERSION and THREE_REVISION were not bumped.
+ */
+export function stageFingerprintOf({ html, js, three = THREE_REVISION, version = STAGE_VERSION, files = {} }) {
+  const vendored = Object.fromEntries(Object.entries(files).map(([rel, bytes]) => [rel, sha256(bytes)]));
+  return sha256(canonicalJson({ engine: 'html', version, three, html: sha256(html), js: sha256(js), files: vendored })).slice(0, 40);
+}
+
+/** Every file that decides the picture: the page, its script, all the vendored files the gate serves, and the font. */
+export const FINGERPRINT_FILES = Object.freeze([...new Set([...ROUTES.values()].map((r) => r.rel)), FONT_REL]);
+
+const readHere = (rel) => fs.readFileSync(path.join(HTML_DIR, rel));
+
+/** The fingerprint of the files on disk. `read(rel)` is injectable so a test can swap a file without touching it. */
+export function computeStageFingerprint(read = readHere) {
+  const files = Object.fromEntries(FINGERPRINT_FILES.filter((rel) => rel !== 'stage.html' && rel !== 'stage.js').map((rel) => [rel, read(rel)]));
+  return stageFingerprintOf({ html: read('stage.html'), js: read('stage.js'), files });
 }
 
 let fingerprint = null;
+/** Computed once per process (about 2 MB of files are hashed). */
 export function stageFingerprint() {
-  fingerprint ??= stageFingerprintOf({
-    html: fs.readFileSync(path.join(HTML_DIR, 'stage.html'), 'utf8'),
-    js: fs.readFileSync(path.join(HTML_DIR, 'stage.js'), 'utf8'),
-  });
+  fingerprint ??= computeStageFingerprint();
   return fingerprint;
 }
