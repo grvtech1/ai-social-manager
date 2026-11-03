@@ -718,3 +718,49 @@ test('mixReelAudio (real ffmpeg): an SFX event lands at its time (+/- 20 ms)',
       assert.ok(during - after > 25, `beep gone by 2.4 s (during ${during}, after ${after})`);
     } finally { rm(dir); }
   });
+
+// ---- review fixes (3 Nov 2026): H1 tail of the score ---------------------------------------------------------
+
+/** Wraps the real ffmpeg and keeps a copy of the float pass-1 mix (the mixer deletes it when it is done). */
+function keepRawMix(keepAs) {
+  return async (args, opts) => {
+    const res = await ffmpeg(args, opts);
+    if (args.includes('-filter_complex')) fs.copyFileSync(args.at(-1), keepAs);
+    return res;
+  };
+}
+
+test('mixReelAudio: the ducker detector is padded to the video length like the voice (graph check)', async () => {
+  const { mixReelAudio } = await import('../src/jobs/reels-audio-mix.js');
+  const dir = fakeProject();
+  try {
+    const f = fakeFfmpeg();
+    await mixReelAudio({ ...base(dir), audioMix: { music: 'audio/music.wav' }, _ffmpeg: f });
+    const detector = mixGraph(f.calls).split(';').find((s) => s.startsWith('[vo_b]'));
+    assert.match(detector, /^\[vo_b\]apad=whole_dur=10,/, 'a sidechain that ends early stops sidechaincompress');
+  } finally { rm(dir); }
+});
+
+test('mixReelAudio (real ffmpeg): a voice SHORTER than the video does not hard-cut the score when it ends (ducking on)',
+  { skip: !HAVE_FFMPEG && 'FFmpeg not installed' },
+  async () => {
+    const { mixReelAudio } = await import('../src/jobs/reels-audio-mix.js');
+    const dir = tmp('tail');
+    try {
+      fs.mkdirSync(path.join(dir, 'audio'));
+      const music = path.join(dir, 'audio', 'music.wav');
+      const voice = path.join(dir, 'vo.wav');
+      // a steady 200 Hz score for 8 s; the "voice" speaks for 3 s and its WAV ENDS there (no padding in the file)
+      await runInJob(() => ffmpeg(['-y', '-f', 'lavfi', '-i', 'sine=frequency=200:sample_rate=48000:d=8', '-ac', '2', '-c:a', 'pcm_s16le', music], { timeoutMs: 20_000 }));
+      await runInJob(() => ffmpeg(['-y', '-f', 'lavfi', '-i', 'sine=frequency=1000:sample_rate=48000:d=3', '-ac', '1', '-c:a', 'pcm_s16le', voice], { timeoutMs: 20_000 }));
+      const raw = path.join(dir, 'kept-raw.wav');
+      await runInJob(() => mixReelAudio({
+        projectDir: dir, voiceFile: voice, durationS: 8, outWav: path.join(dir, 'mix.wav'),
+        audioMix: { music: 'audio/music.wav' }, _ffmpeg: keepRawMix(raw),
+      }));
+      // after the voice ended (3 s) + the release time: 3.6 s .. 7.8 s must be the score at its own level
+      const own = await db_meanVolume(music, 'atrim=3.6:7.8');
+      const tail = await db_meanVolume(raw, 'atrim=3.6:7.8');
+      assert.ok(Math.abs(tail - own) <= 3, `score tail ${tail} dB vs its own level ${own} dB (must be within 3 dB)`);
+    } finally { rm(dir); }
+  });

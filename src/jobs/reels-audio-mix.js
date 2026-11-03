@@ -177,7 +177,9 @@ function buildGraph(plan, durationS) {
   if (plan.music !== null) {
     chains.push(`[${next}:a]aresample=${SAMPLE_RATE},aformat=channel_layouts=stereo,volume=${fmt(plan.musicDb)}dB[mus]`);
     if (ducking) {
-      chains.push(`[vo_b]aformat=channel_layouts=mono,${SC_COMPAND}[sc]`);
+      // The detector is padded to the video length too: sidechaincompress ends when its sidechain input ends, so a
+      // voice shorter than the video would otherwise cut the score dead at the end of the voice.
+      chains.push(`[vo_b]apad=whole_dur=${d},aformat=channel_layouts=mono,${SC_COMPAND}[sc]`);
       chains.push(`[mus][sc]sidechaincompress=threshold=${duckThreshold(plan.duckDb).toFixed(6)}:ratio=${SC_RATIO}`
         + `:attack=${SC_ATTACK_MS}:release=${SC_RELEASE_MS}:makeup=1[musd]`);
       labels.push('[musd]');

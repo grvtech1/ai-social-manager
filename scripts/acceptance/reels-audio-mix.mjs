@@ -91,6 +91,40 @@ try {
   check('mix WAV stereo 48k', p.streams[0].channels === 2 && Number(p.streams[0].sample_rate) === 48000, `${p.streams[0].channels} ch @ ${p.streams[0].sample_rate} Hz`);
   check('mix WAV length', Math.abs(wavDur - durationS) < 0.05, `${round(wavDur, 3)} s (want ${round(durationS, 3)} s)`);
 
+  // H1: when the voice is shorter than the video the score must carry on after the voice ends (it was cut dead).
+  // Its own music-only mix with the app's ducker ON (the SFX bed of audio_reel.py has a 'ting' at the very end that
+  // would hide a missing score), compared before the master gain: the float mix's level in the tail must be within
+  // 3 dB of (or above) the score's own level there. The tail starts 0.25 s after the voice ends (ducker release).
+  const voiceS = await inJob(() => durationOf(SOURCES.voice));
+  const tailFrom = voiceS + 0.25;
+  const tailTo = durationS - 0.1;
+  if (tailTo - tailFrom < 0.5) {
+    console.log(`SKIP  score tail  voice ${round(voiceS, 2)} s reaches the end of the ${round(durationS, 2)} s video`);
+  } else {
+    // The mixer deletes its 32-bit float pass-1 file; keep a copy.
+    const keptRaw = path.join(SCRATCH, 'bijli-tail.kept-raw.wav');
+    const keepRaw = async (a, o) => {
+      const r = await ffmpeg(a, o);
+      if (a.includes('-filter_complex')) fs.copyFileSync(a.at(-1), keptRaw);
+      return r;
+    };
+    await inJob(() => mixReelAudio({
+      projectDir: project, voiceFile: path.join(project, 'voice', 'vo.wav'), durationS,
+      outWav: path.join(SCRATCH, 'bijli-tail.wav'), audioMix: { music: 'audio/music.wav', duckDb: 9 },
+      signal: ctrl.signal, _ffmpeg: keepRaw,
+    }));
+    const meanDb = async (file) => {
+      const { stderr } = await inJob(() => ffmpeg(['-i', file, '-af', `atrim=${tailFrom}:${tailTo},volumedetect`, '-f', 'null', '-'], { timeoutMs: 60_000 }));
+      const m = stderr.match(/mean_volume:\s*(-?[\d.]+|-inf) dB/);
+      // digital silence prints -inf, and a file that ends before the window prints nothing at all
+      return !m || m[1] === '-inf' ? -Infinity : Number(m[1]);
+    };
+    const own = await meanDb(path.join(project, 'audio', 'music.wav'));
+    const tail = await meanDb(keptRaw);
+    check('score tail after the voice ends', tail >= own - 3,
+      `${tail} dB in ${round(tailFrom, 2)}-${round(tailTo, 2)} s vs the score's own ${own} dB (want >= own - 3)`);
+  }
+
   // the whole job path: finalize the mix into an MP4 (AAC) with the app's own function
   const rawMp4 = path.join(SCRATCH, 'raw.mp4');
   await inJob(() => ffmpeg(['-y', '-f', 'lavfi', '-i', `color=c=black:s=320x568:r=24:d=${durationS}`,
@@ -111,7 +145,7 @@ try {
 } finally {
   // Remove only what this script created (never the scratch folder itself, which may hold other things).
   if (!args.keep) {
-    for (const name of ['bijli-project', 'data', 'bijli-mix.wav', 'bijli-mix.raw.wav', 'raw.mp4', 'bijli-final.mp4']) {
+    for (const name of ['bijli-project', 'data', 'bijli-mix.wav', 'bijli-mix.raw.wav', 'bijli-tail.wav', 'bijli-tail.raw.wav', 'bijli-tail.kept-raw.wav', 'raw.mp4', 'bijli-final.mp4']) {
       fs.rmSync(path.join(SCRATCH, name), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     }
   } else console.log(`kept scratch files in ${SCRATCH}`);
