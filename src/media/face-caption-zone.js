@@ -61,12 +61,17 @@ export function captionZoneViolations(placements, { safeBottom, headerIndexes = 
 }
 
 /**
- * The line for the render log when captionZoneViolations finds any (null when every caption is where it should be):
- * said once, with the count, never silently.
+ * What the render logs AND records (timings.captionClearance.zoneViolations, for QC and Studio) when
+ * captionZoneViolations finds any: { warning, violations }, null when every caption is where it should be.
+ * The warning is said once, with the count, never silently. By construction the caption builder keeps every box above
+ * the line, so this is a guard: it is expected to stay null.
  */
-export function captionZoneWarning(placements, { safeBottom, headerIndexes = [] }) {
-  const found = captionZoneViolations(placements, { safeBottom, headerIndexes });
-  if (!found.length) return null;
-  const kinds = [...new Set(found.map((v) => v.kind))].join(', ');
-  return `captions: ${found.length} cue(s) end below y = ${H - safeBottom} or cross your face (${kinds}); check them in the exact render`;
+export function captionZoneReport(placements, { safeBottom, headerIndexes = [] }) {
+  const violations = captionZoneViolations(placements, { safeBottom, headerIndexes });
+  if (!violations.length) return null;
+  const kinds = [...new Set(violations.map((v) => v.kind))].join(', ');
+  return { warning: `captions: ${violations.length} cue(s) end below y = ${H - safeBottom} or cross your face (${kinds}); check them in the exact render`, violations };
 }
+
+/** The log line of captionZoneReport (null when every caption is where it should be). */
+export const captionZoneWarning = (placements, where) => captionZoneReport(placements, where)?.warning ?? null;

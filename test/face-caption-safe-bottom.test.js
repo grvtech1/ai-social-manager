@@ -17,9 +17,13 @@ import { ffmpeg, ffmpegVersion } from '../src/media/ffmpeg.js';
 import { buildAss, CAPTION_OUTLINE, CAPTION_SHADOW } from '../src/media/captions.js';
 import { buildKineticAss } from '../src/moves/captions-kinetic.js';
 import { FACE_FULL_AT, H, layoutFrame, splitFrame } from '../src/media/slides.js';
-import { FACE_CAPTION_SAFE_BOTTOM, captionZoneViolations, captionZoneWarning, faceCaptionZone } from '../src/media/face-caption-zone.js';
-import { renderSettings } from '../src/media/render.js';
-import { sha256File } from '../src/core/util.js';
+import { FACE_CAPTION_SAFE_BOTTOM, captionZoneReport, captionZoneViolations, captionZoneWarning, faceCaptionZone } from '../src/media/face-caption-zone.js';
+import { canReuseRender, renderFingerprints, renderSettings } from '../src/media/render.js';
+import { canonicalJson, newId, nowIso, sha256File } from '../src/core/util.js';
+import { createContentItem, addVersion } from '../src/content/store.js';
+import { packageFromIdea } from '../src/scripting/template.js';
+import { getIdea } from '../src/research/ideas.js';
+import { applyPresenter } from '../src/content/presenter.js';
 import { defaultSettings, freshDb, settingsFor } from './helpers.js';
 
 const noFfmpeg = !ffmpegVersion() && 'FFmpeg not installed';
@@ -252,18 +256,132 @@ test('captionZoneWarning: silent when every caption is in place, else says how m
 
 const pkgWith = (layout) => ({ scenes: [], presenter: { mode: 'camera', assetId: 'ast_x', layout } });
 
-test('fingerprint: a face-first video records the cap; split videos and other zones keep their fingerprint', () => {
+// Recomputed on main (7ec64de) with renderSettings(defaultSettings(), null, <a camera presenter, face-first>): sha-256 of
+// canonicalJson of what goes into the fingerprint. Review M3/L3 (4 Nov 2026): a video whose face is not (yet) measured
+// must keep exactly this, so a deploy does not make it re-render for nothing.
+const MAIN_RENDER_SETTINGS_SHA = '0dc91ad3f2d540402428d759eaae10d5eb37b7ff3bf05ec01ff4c27628eb86a9';
+const settingsSha = (settings, pkg, measured) => sha(canonicalJson(renderSettings(settings, null, pkg, null, null, null, measured)));
+
+test('fingerprint: a face-first video whose face is not measured keeps the fingerprint input it had on main', () => {
+  assert.equal(settingsSha(defaultSettings(), pkgWith('face'), false), MAIN_RENDER_SETTINGS_SHA);
+  assert.equal(settingsSha(defaultSettings(), pkgWith('face'), undefined), MAIN_RENDER_SETTINGS_SHA, 'unmeasured is the default');
+  assert.ok(!('faceCaptionSafeBottom' in renderSettings(defaultSettings(), null, pkgWith('face'))));
+});
+
+test('fingerprint: a measured face-first video records the cap, so it differs; other videos never change', () => {
   const settings = defaultSettings();
-  assert.equal(renderSettings(settings, null, pkgWith('face')).faceCaptionSafeBottom, BOX_SAFE_BOTTOM);
-  assert.ok(!('faceCaptionSafeBottom' in renderSettings(settings, null, pkgWith('split'))), 'split: byte-identical to before');
-  assert.ok(!('faceCaptionSafeBottom' in renderSettings(settings, null)), 'no presenter: byte-identical to before');
+  assert.equal(renderSettings(settings, null, pkgWith('face'), null, null, null, true).faceCaptionSafeBottom, BOX_SAFE_BOTTOM);
+  assert.notEqual(settingsSha(settings, pkgWith('face'), true), settingsSha(settings, pkgWith('face'), false), 'measured (210) and unmeasured (470) never share a fingerprint');
+  assert.ok(!('faceCaptionSafeBottom' in renderSettings(settings, null, pkgWith('split'), null, null, null, true)), 'split: byte-identical to before');
+  assert.ok(!('faceCaptionSafeBottom' in renderSettings(settings, null, null, null, null, null, true)), 'no presenter: byte-identical to before');
   const slim = defaultSettings();
   slim.production.safeArea.bottom = 150;
-  assert.ok(!('faceCaptionSafeBottom' in renderSettings(slim, null, pkgWith('face'))), 'the cap changes nothing here');
-  const otherCap = renderSettings(settings, null, pkgWith('face'));
+  assert.ok(!('faceCaptionSafeBottom' in renderSettings(slim, null, pkgWith('face'), null, null, null, true)), 'the cap changes nothing here');
   const tall = defaultSettings();
   tall.production.safeArea.bottom = 600;
-  assert.equal(renderSettings(tall, null, pkgWith('face')).faceCaptionSafeBottom, otherCap.faceCaptionSafeBottom, 'the cap, not the setting it replaced');
+  assert.equal(renderSettings(tall, null, pkgWith('face'), null, null, null, true).faceCaptionSafeBottom, BOX_SAFE_BOTTOM, 'the cap, not the setting it replaced');
+});
+
+// ── reuse: a render made without the measured zone is not what is asked for ────────────────────────────────────────
+
+function faceContent(db, settings, layout = 'face') {
+  const item = createContentItem(db, { title: `Reuse ${layout}`, series: 'ai-in-30', pillar: 'tutorial' });
+  const assetId = newId('ast');
+  ensureDataDirs();
+  const clip = path.join(paths.uploads, `${assetId}.mp4`);
+  fs.writeFileSync(clip, 'not a real video');
+  db.run("INSERT INTO assets (id,kind,path,original_name,sha256,origin,usage_rights,voice_consent,privacy_checked,content_id,created_at) VALUES (?,'presenter_video',?,'camera.mp4','sha','user_upload','owned',1,1,?,?)", assetId, clip, item.id, nowIso());
+  const version = addVersion(db, item.id, applyPresenter(packageFromIdea(getIdea('token-basics'), settings), { mode: 'camera', assetId, layout, background: 'original', look: 'original', focusY: FACE_FULL_AT }), { createdBy: 'test' });
+  return { contentId: item.id, versionId: version.id, clip };
+}
+
+function priorRender(db, { contentId, versionId, clip, fingerprint, clearance }) {
+  const id = newId('rnd');
+  db.run(
+    `INSERT INTO renders (id, content_id, version_id, status, fingerprint, dir, video_path, video_sha256, duration_s, timings_json, tts_provider, created_at, finished_at)
+     VALUES (?, ?, ?, 'succeeded', ?, ?, ?, 'sha', 30, ?, 'upload', ?, ?)`,
+    id, contentId, versionId, fingerprint, path.dirname(clip), clip, JSON.stringify(clearance === undefined ? {} : { captionClearance: clearance }), nowIso(), nowIso(),
+  );
+  return id;
+}
+
+test('reuse: a face-first render made with the measured zone is reused; one made before the zone existed (470) or with no measurement is not', () => {
+  const db = freshDb();
+  try {
+    const settings = settingsFor(db, { production: { voice: { provider: 'upload' } } });
+    const c = faceContent(db, settings);
+    const fps = renderFingerprints(db, settings, c.contentId);
+    assert.notEqual(fps.measured, fps.plain, 'a face-first video has two fingerprints: with and without the measured zone');
+    assert.equal(canReuseRender(db, settings, c.contentId), false, 'nothing rendered yet');
+
+    // Rendered before the zone existed: the plain fingerprint, a measured face, captions at the old 470.
+    priorRender(db, { ...c, fingerprint: fps.plain, clearance: { status: 'measured', faceTop: 700, faceBottom: 1300 } });
+    assert.equal(canReuseRender(db, settings, c.contentId), false, 'a stale 470 render must not be reused');
+    // The face could not be measured: the plain fingerprint, status unknown.
+    priorRender(db, { ...c, fingerprint: fps.plain, clearance: { status: 'unknown', captionSafeBottom: 470 } });
+    assert.equal(canReuseRender(db, settings, c.contentId), false, 'an unmeasured face is tried again, not reused');
+    // Defensive: even under the measured fingerprint, an unknown status is never reused.
+    priorRender(db, { ...c, fingerprint: fps.measured, clearance: { status: 'unknown' } });
+    assert.equal(canReuseRender(db, settings, c.contentId), false);
+    // The measured zone was used.
+    priorRender(db, { ...c, fingerprint: fps.measured, clearance: { status: 'measured', captionSafeBottom: BOX_SAFE_BOTTOM } });
+    assert.equal(canReuseRender(db, settings, c.contentId), true);
+  } finally {
+    db.close();
+  }
+});
+
+test('reuse: a video that is not face-first is reused exactly as before (the plain fingerprint, no measurement needed)', () => {
+  const db = freshDb();
+  try {
+    const settings = settingsFor(db, { production: { voice: { provider: 'upload' } } });
+    const c = faceContent(db, settings, 'split');
+    const fps = renderFingerprints(db, settings, c.contentId);
+    assert.equal(fps.measured, fps.plain, 'no zone applies: one fingerprint, the one main had');
+    priorRender(db, { ...c, fingerprint: fps.plain, clearance: null });
+    assert.equal(canReuseRender(db, settings, c.contentId), true);
+  } finally {
+    db.close();
+  }
+});
+
+test('reuse: where the cap changes nothing (a small Setup value) a measured render is reused, an unmeasured one is not', () => {
+  const db = freshDb();
+  try {
+    const settings = settingsFor(db, { production: { voice: { provider: 'upload' }, safeArea: { bottom: 150 } } });
+    const c = faceContent(db, settings);
+    const fps = renderFingerprints(db, settings, c.contentId);
+    assert.equal(fps.measured, fps.plain);
+    priorRender(db, { ...c, fingerprint: fps.plain, clearance: { status: 'unknown' } });
+    assert.equal(canReuseRender(db, settings, c.contentId), false);
+    priorRender(db, { ...c, fingerprint: fps.plain, clearance: { status: 'measured', captionSafeBottom: 150 } });
+    assert.equal(canReuseRender(db, settings, c.contentId), true);
+  } finally {
+    db.close();
+  }
+});
+
+// ── what the render records for QC and Studio ──────────────────────────────────────────────────────────────────────
+
+test('captionZoneReport: null when every caption is in place; else the warning and the violations to record', () => {
+  const ok = [{ index: 0, bottom: 1500, height: 100, faceTop: 700, faceBottom: 1300 }];
+  assert.equal(captionZoneReport(ok, { safeBottom: BOX_SAFE_BOTTOM }), null);
+  const bad = [{ index: 3, bottom: 1800, height: 100, faceTop: 700, faceBottom: 1300 }];
+  const r = captionZoneReport(bad, { safeBottom: BOX_SAFE_BOTTOM });
+  assert.match(r.warning, /1 cue\(s\) end below y = 1710/);
+  assert.deepEqual(r.violations.map((v) => [v.index, v.kind]), [[3, 'below-safe-line']]);
+  assert.equal(r.warning, captionZoneWarning(bad, { safeBottom: BOX_SAFE_BOTTOM }), 'the same line as before');
+});
+
+test('Setup hint: the safe-area help shows the real value, not a number written into the text', async () => {
+  const { helpWithValue } = await import('../public/js/views/setup-help.js');
+  assert.equal(helpWithValue('leave this at {value}.', 470), 'leave this at 470.');
+  assert.equal(helpWithValue('leave this at {value}.', 380), 'leave this at 380.');
+  assert.equal(helpWithValue('no token here', 470), 'no token here');
+  assert.equal(helpWithValue(undefined, 470), '');
+  const setup = fs.readFileSync(path.join(import.meta.dirname, '..', 'public', 'js', 'views', 'setup.js'), 'utf8');
+  const line = setup.split('\n').find((l) => l.includes("'production.safeArea.bottom'"));
+  assert.ok(line.includes('{value}') && !/\b470\b/.test(line), 'the hint reads the setting');
 });
 
 // ── a real render: the wiring in renderContent ─────────────────────────────────────────────────────────────────────
@@ -314,9 +432,16 @@ test('a face-first render with a measured face: captions end between the neck an
   try {
     const settings = settingsFor(db, { production: { motion: 'none', voice: { provider: 'upload' } }, hardware: { x264Preset: 'ultrafast' }, review: { humanOnly: true } });
     assert.equal(settings.production.safeArea.bottom, 470);
-    const { timings, lines, ass } = await renderFaceFirst(db, settings, { script: PERSON, tone: 330 });
+    const { render, timings, lines, ass } = await renderFaceFirst(db, settings, { script: PERSON, tone: 330 });
     assert.equal(timings.captionClearance.status, 'measured', lines.join('\n'));
     assert.equal(timings.captionClearance.captionSafeBottom, BOX_SAFE_BOTTOM);
+    assert.equal(timings.captionClearance.setupSafeBottom, 470, 'the record says the captions may reach below the Setup safe area (470)');
+    assert.ok(!('zoneViolations' in timings.captionClearance), 'a guard that found nothing records nothing');
+    // The stored fingerprint is the one that includes the measured zone, and the next render request reuses this video.
+    const fps = renderFingerprints(db, settings, render.content_id);
+    assert.equal(render.fingerprint, fps.measured);
+    assert.notEqual(render.fingerprint, fps.plain);
+    assert.equal(canReuseRender(db, settings, render.content_id), true);
     const { faceTop, faceBottom } = timings.captionClearance;
     const ys = captionBottoms(ass);
     const where = `${JSON.stringify(timings.captionClearance)} caption bottoms ${[...new Set(ys)]}\n${lines.join('\n')}`;
@@ -337,9 +462,12 @@ test('a face-first render whose face cannot be measured: the default zone, a war
   const db = freshDb();
   try {
     const settings = settingsFor(db, { production: { motion: 'none', voice: { provider: 'upload' } }, hardware: { x264Preset: 'ultrafast' }, review: { humanOnly: true } });
-    const { timings, lines, ass } = await renderFaceFirst(db, settings, { script: BOX, tone: 440 });
+    const { render, timings, lines, ass } = await renderFaceFirst(db, settings, { script: BOX, tone: 440 });
     assert.equal(timings.captionClearance.status, 'unknown');
     assert.equal(timings.captionClearance.captionSafeBottom, 470);
+    assert.ok(!('setupSafeBottom' in timings.captionClearance), 'the default zone: nothing lower than Setup says');
+    assert.equal(render.fingerprint, renderFingerprints(db, settings, render.content_id).plain, 'unmeasured: the fingerprint main would give');
+    assert.equal(canReuseRender(db, settings, render.content_id), false, 'a render with no measured face is tried again, not reused');
     assert.equal(styleMarginV(ass), 470, 'the style is the default 470, not 200');
     assert.ok(captionBottoms(ass).length > 0 && captionBottoms(ass).every((y) => y === 1450), "every caption ends at y = 1920 - 470");
     assert.ok(lines.some((l) => /^warn: captions: face clearance could not be measured.*470/.test(l)), lines.join('\n'));

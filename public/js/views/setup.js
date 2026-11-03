@@ -5,6 +5,7 @@ import { mountAiChooser } from './ai-chooser.js';
 import { parseAlwaysBlur } from './screen-panel-text.js';
 import { AGENTROUTER_OFF, AI_PROVIDER_FIELDS } from './ai-provider-fields.js';
 import { scoreboardCard } from './ai-compare.js';
+import { helpWithValue } from './setup-help.js';
 
 const get = (obj, path) => path.split('.').reduce((o, k) => o?.[k], obj);
 
@@ -44,7 +45,7 @@ const SECTIONS = {
     ['production.captions.kinetic.accent', 'Kinetic accent colour', 'text', "cardStyle = card style accent colour applied automatically (Blue & White → blue, Pink Vivid → pink, Neo-Pop → blue) · or enter a hex value such as #FF2E7E"],
     ['production.captions.kinetic.popMs', 'Kinetic pop duration (ms)', 'number', 'Time in milliseconds for the entrance scale-pop animation (default 120)'],
     ['production.captions.kinetic.serifScale', 'Kinetic serif scale', 'number', 'Key words pop to this size multiple (default 1.15). Instrument Serif looks smaller than Inter ExtraBold at the same font size — 1.15 visually matches them.'],
-    ['production.safeArea.top', 'Safe area top (px)', 'number'], ['production.safeArea.bottom', 'Safe area bottom (px)', 'number', 'Keeps text above Instagram/YouTube buttons and captions. Captions of a face-first video (your face fills the frame) may end lower, once your face is measured; leave this at 470.'], ['production.safeArea.left', 'Safe area left (px)', 'number'], ['production.safeArea.right', 'Safe area right (px)', 'number'],
+    ['production.safeArea.top', 'Safe area top (px)', 'number'], ['production.safeArea.bottom', 'Safe area bottom (px)', 'number', 'Keeps text above Instagram/YouTube buttons and captions. Captions of a face-first video (your face fills the frame) may end lower, once your face is measured; leave this at {value} (that is where the platform shows its own buttons and names).'], ['production.safeArea.left', 'Safe area left (px)', 'number'], ['production.safeArea.right', 'Safe area right (px)', 'number'],
     ['production.motion', 'Motion', 'select', 'dynamic = points appear as they are spoken + slow zoom + hook punch-in (best retention, slower render) · subtle = fades only · none = static', ['dynamic', 'subtle', 'none']],
     ['production.coldOpen', 'Cold open: the first 1–3 seconds show a real clip from later in the video (face-first videos; never an AI clip)', 'select', 'auto = your screen recording, else a stock clip, while you say the hook line · off = only where you pick one for a video (Studio → Layout & media)', ['auto', 'off']],
     ['production.autoPunchIn', 'Auto punch-in: your face reframes at a sentence start inside still stretches over 4 s (needs the punch-in zoom on)', 'checkbox'],
@@ -203,8 +204,9 @@ function controlsFor(settings, fields) {
   return fields.map((f) => (f[2] !== 'color' ? controlFor(settings, f) : f === colours[0] ? colourGroup(settings, colours) : ''));
 }
 
-function controlFor(settings, [path, label, type = 'text', help = '', options = null]) {
+function controlFor(settings, [path, label, type = 'text', rawHelp = '', options = null]) {
   const v = get(settings, path);
+  const help = helpWithValue(rawHelp, v);
   if (type === 'lines') return field({ label, name: path, type: 'textarea', value: (v ?? []).join('\n'), help, attrs: `data-type="${path === 'analytics.snapshotAgesHours' ? 'lines-num' : 'lines'}" rows="3"` });
   if (type === 'number') return field({ label, name: path, type: 'number', value: v, help, attrs: 'step="any" data-type="number"' });
   if (type === 'checkbox') return field({ label, name: path, type: 'checkbox', value: v, help });
