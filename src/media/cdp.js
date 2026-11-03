@@ -118,9 +118,13 @@ export class CdpClient {
     return () => this.listeners.get(event)?.delete(fn);
   }
 
-  /** The next `event` (for `sessionId`, when given), or a timeout error. */
+  /**
+   * The next `event` (for `sessionId`, when given), or a timeout error. The promise has a `cancel()`: a caller that no
+   * longer cares (its navigation failed first) stops the listener and the timer, so nothing is left running.
+   */
   once(event, { sessionId = null, timeoutMs = this.timeoutMs } = {}) {
-    return new Promise((resolve, reject) => {
+    let cancel = () => {};
+    const promise = new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         off();
         reject(new AppError('cdp_timeout', `${event} did not happen in ${Math.round(timeoutMs / 1000)}s`, { status: 504 }));
@@ -131,7 +135,10 @@ export class CdpClient {
         off();
         resolve(params);
       });
+      cancel = () => { clearTimeout(timer); off(); };
     });
+    promise.cancel = () => cancel();
+    return promise;
   }
 
   close() {

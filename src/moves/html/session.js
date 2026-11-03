@@ -23,6 +23,8 @@ export const HTML_BROWSER_ARGS = Object.freeze([
   '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
 ]);
 
+/** How long the page may take to fire its load event. */
+export const PAGE_LOAD_TIMEOUT_MS = 30_000;
 const KEEP_BLOCKED = 50;
 const KEEP_URL = 200;
 
@@ -56,6 +58,9 @@ export function installRequestGate(cdp, sessionId, net) {
   });
 }
 
+/** A copy of the counters: what a caller does with it never reaches the live accumulator the gate writes to. */
+const snapshotNet = (net) => ({ ...net, blocked: [...net.blocked] });
+
 async function openTab(browser, { width, height }) {
   const { cdp } = browser;
   const net = { served: 0, blocked: [], blockedCount: 0 };
@@ -67,19 +72,20 @@ async function openTab(browser, { width, height }) {
     if (sid === sessionId) send('Page.handleJavaScriptDialog', { accept: false }).catch(() => {});
   });
   const stop = () => { off(); offDialog(); };
+  let loaded = null;
   try {
     await send('Fetch.enable', { patterns: [{ urlPattern: '*' }] });
     await send('Page.enable');
     await send('Runtime.enable');
     await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
     await send('Emulation.setDefaultBackgroundColorOverride', { color: { r: 0, g: 0, b: 0, a: 0 } });
-    const loaded = cdp.once('Page.loadEventFired', { sessionId, timeoutMs: 30_000 });
+    loaded = cdp.once('Page.loadEventFired', { sessionId, timeoutMs: PAGE_LOAD_TIMEOUT_MS });
     loaded.catch(() => {}); // when navigation throws first, the load timeout must not become an unhandled rejection
     const nav = await send('Page.navigate', { url: `${ORIGIN}/stage.html` });
     if (nav.errorText) throw new AppError('html_page_failed', `The 3D page did not load (${nav.errorText})`, { status: 502 });
     await loaded;
     const stage = (await send('Runtime.evaluate', { expression: 'window.__stage', returnByValue: false })).result;
-    if (!stage?.objectId) throw new AppError('html_page_failed', 'The 3D page did not start (its script did not load)', { status: 502, details: { blocked: net.blocked } });
+    if (!stage?.objectId) throw new AppError('html_page_failed', 'The 3D page did not start (its script did not load)', { status: 502, details: { blocked: [...net.blocked] } });
     const win = (await send('Runtime.evaluate', { expression: 'window', returnByValue: false })).result;
     // Fixed function text; the only varying part is the argument, passed as a JSON value.
     const call = async (objectId, declaration, arg) => {
@@ -93,7 +99,8 @@ async function openTab(browser, { width, height }) {
     const info = await call(stage.objectId, 'function(a){return this.init(a)}', { width, height, fontJson: fontJson() });
     return {
       info,
-      net,
+      /** The request counters as they are now (a copy; ask again for newer numbers). */
+      get net() { return snapshotNet(net); },
       /** Draw one scene description; resolves with the PNG bytes. */
       async render(desc) {
         const b64 = await call(stage.objectId, 'function(a){return this.frame(a)}', desc);
@@ -114,6 +121,7 @@ async function openTab(browser, { width, height }) {
       },
     };
   } catch (err) {
+    loaded?.cancel?.(); // navigation failed first: the 30 s load wait must not keep a timer alive
     stop();
     throw err;
   }

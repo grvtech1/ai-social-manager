@@ -20,7 +20,7 @@ import {
   HTML_FPS, MAX_HTML_FRAMES, MAX_DURATION, html3dEnabled, htmlMoveHash, htmlFramePlan, htmlFrameTimes, countHtmlFrames, renderHtmlFrames, ensureHtmlMoveFrames,
 } from '../src/moves/engine-html.js';
 import { ORIGIN, resolveAsset, stageFingerprint, stageFingerprintOf, HTML_DIR } from '../src/moves/html/assets.js';
-import { installRequestGate, openHtmlBrowser, HTML_BROWSER_ARGS } from '../src/moves/html/session.js';
+import { installRequestGate, openHtmlBrowser, HTML_BROWSER_ARGS, PAGE_LOAD_TIMEOUT_MS } from '../src/moves/html/session.js';
 import { normaliseSceneDesc } from '../src/moves/html/scene-desc.js';
 import { pngInfo, decodePngRgba, alphaAt } from '../src/moves/png-probe.js';
 
@@ -841,4 +841,88 @@ test('the fingerprint list holds every file the request gate can serve, plus the
   }
   assert.ok(FINGERPRINT_FILES.includes('vendor/fonts/helvetiker_bold.typeface.json'));
   assert.equal(FINGERPRINT_FILES.length, served.length + 1);
+});
+
+// ── review fixes L8 / L10: tab.net is a copy; a failed navigation clears the page-load timer ─────────────────────────
+
+test('tab.net is a snapshot: changing what you got back never changes the page\'s own counters', async () => {
+  const fake = fakeBrowser();
+  const h = await openHtmlBrowser({ launch: fake.launch, width: SIZE.w, height: SIZE.h });
+  try {
+    const tab = await h.openTab();
+    const first = tab.net;
+    first.blocked.push('mutated');
+    first.served = 99;
+    first.blockedCount = 7;
+    const second = tab.net;
+    assert.notEqual(second, first);
+    assert.notEqual(second.blocked, first.blocked);
+    assert.deepEqual(second, { served: 0, blocked: [], blockedCount: 0 });
+  } finally { await h.close(); }
+});
+
+test('renderHtmlFrames: the net summary it returns is a plain copy of the counters', async (t) => {
+  const dir = scratch(t);
+  const fake = fakeBrowser();
+  const { net } = await renderHtmlFrames(instanceFor(), dir, {}, { launch: fake.launch });
+  assert.deepEqual(net, { served: 0, blocked: [], blockedCount: 0 });
+  assert.equal(Object.getPrototypeOf(net), Object.prototype);
+  assert.ok(Array.isArray(net.blocked));
+});
+
+/** A browser whose page navigation fails; `once()` hands back a promise with a cancel() we can watch. */
+function navFailingBrowser(navigate) {
+  const state = { onceCalls: [], cancels: 0, closes: 0 };
+  const cdp = {
+    timeoutMs: 30_000,
+    on() { return () => {}; },
+    once(event, opts) {
+      state.onceCalls.push({ event, opts });
+      const p = new Promise(() => {}); // the load event never comes
+      p.cancel = () => { state.cancels += 1; };
+      return p;
+    },
+    async send(method) {
+      if (method === 'Target.createTarget') return { targetId: 'T1' };
+      if (method === 'Target.attachToTarget') return { sessionId: 'S1' };
+      if (method === 'Page.navigate') return navigate();
+      return {};
+    },
+  };
+  return { state, launch: async () => ({ cdp, bin: 'fake', async close() { state.closes += 1; } }) };
+}
+
+test('openTab: when Page.navigate throws, the 30 s page-load wait is cancelled (no timer left running)', async () => {
+  assert.equal(PAGE_LOAD_TIMEOUT_MS, 30_000);
+  const fake = navFailingBrowser(() => { throw new Error('navigation refused'); });
+  const h = await openHtmlBrowser({ launch: fake.launch, width: 100, height: 100 });
+  await assert.rejects(h.openTab(), /navigation refused/);
+  assert.equal(fake.state.cancels, 1);
+  assert.deepEqual(fake.state.onceCalls.map((c) => [c.event, c.opts.timeoutMs]), [['Page.loadEventFired', PAGE_LOAD_TIMEOUT_MS]]);
+  await h.close();
+});
+
+test('openTab: when the page reports a load error, the page-load wait is cancelled too', async () => {
+  const fake = navFailingBrowser(() => ({ errorText: 'net::ERR_BLOCKED_BY_CLIENT' }));
+  const h = await openHtmlBrowser({ launch: fake.launch, width: 100, height: 100 });
+  await assert.rejects(h.openTab(), (e) => e.code === 'html_page_failed' && /did not load/.test(e.message));
+  assert.equal(fake.state.cancels, 1);
+  await h.close();
+});
+
+test('CdpClient.once: cancel() removes the listener and the timer, so nothing rejects later', async () => {
+  const { CdpClient } = await import('../src/media/cdp.js');
+  const client = new CdpClient({ send() {}, close() {} }, { timeoutMs: 20 });
+  const outcome = [];
+  const waiting = client.once('Some.event', { timeoutMs: 40 });
+  waiting.then((v) => outcome.push(['resolved', v]), (e) => outcome.push(['rejected', e.code]));
+  assert.equal(typeof waiting.cancel, 'function');
+  assert.equal(client.listeners.get('Some.event').size, 1);
+  waiting.cancel();
+  assert.equal(client.listeners.get('Some.event').size, 0);
+  await pause(120);
+  assert.deepEqual(outcome, [], 'a cancelled wait never settles');
+  // the control: without cancel() the same wait times out
+  const timed = client.once('Other.event', { timeoutMs: 40 });
+  await assert.rejects(timed, (e) => e.code === 'cdp_timeout');
 });
