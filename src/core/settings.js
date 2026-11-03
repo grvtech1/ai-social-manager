@@ -466,6 +466,11 @@ export const settingsSchema = z.object({
     maxPerRun: z.number().int().min(1).max(12),
     maxMinutes: z.number().int().min(60).max(600),
   }),
+  // Move engines (src/moves/). html3d: lit 3D pictures (three.js) made in the app's own headless browser by
+  // src/moves/engine-html.js. OFF by default: while it is false nothing starts a browser and renders are byte-identical.
+  moves: z.object({
+    html3d: z.boolean().default(false),
+  }).default({ html3d: false }),
 });
 
 const DEFAULT_OPS = Object.freeze({

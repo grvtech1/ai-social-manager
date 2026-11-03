@@ -41,8 +41,9 @@ import { move as typeReveal } from './lib/type-reveal.js';
 import { move as codeCard } from './lib/code-card.js';
 import { move as dotGrid } from './lib/dot-grid.js';
 import { move as kineticWord } from './lib/kinetic-word.js';
+import { move as countUp3d } from './lib/count-up-3d.js';
 
-for (const mod of [progressChip, checklist, stepCard, countUp, workflowCard, chapterDots, commentCta, infoCard, typeReveal, codeCard, dotGrid, kineticWord]) {
+for (const mod of [progressChip, checklist, stepCard, countUp, workflowCard, chapterDots, commentCta, infoCard, typeReveal, codeCard, dotGrid, kineticWord, countUp3d]) {
   if (!registry.list().some((m) => m.id === mod.id && m.version === mod.version)) {
     registry.register(mod);
   }
@@ -238,6 +239,9 @@ export async function renderMoveOverlays(db, versionId, dir, shape, spoken, styl
       }
       if (!mod) mod = registry.getLatest(item.move);
       if (!mod) throw new Error(`${item.move} not registered`);
+      // 3D (HTML engine) moves are not part of renders yet (phase 2 adds the hook). Never hand one to the SVG
+      // engine below: drop it with a warning so the render still finishes.
+      if (mod.engine === 'html') { dropped.push(`${item.uid}: 3D effects are not part of video renders yet`); continue; }
       const params = { ...mod.defaults, ...item.params };
       // Fix 5: inject layout so kinetic-word's face guard fires at render time.
       const layout = shape ? 'face' : 'split';

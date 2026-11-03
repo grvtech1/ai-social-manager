@@ -459,5 +459,8 @@
     "landscapeSize": "1280x720",
     "maxPerRun": 8,
     "maxMinutes": 240
+  },
+  "moves": {
+    "html3d": false
   }
 }
