@@ -10,6 +10,19 @@ import { launchBrowser } from '../../media/cdp.js';
 import { AppError } from '../../core/errors.js';
 import { ORIGIN, resolveAsset, readAsset, fontJson } from './assets.js';
 
+/**
+ * Extra browser flags for THIS launch only. The request gate below answers what goes through DevTools' Fetch domain
+ * (pages, scripts, fetch, XHR); it never sees a WebSocket or a WebRTC connection, so a page could still talk to this PC
+ * (127.0.0.1) or the network. These two close that:
+ *   - no name lookup at all: every host maps to "not found". The page's own address (asm-moves.invalid) is answered by
+ *     the gate before any lookup, so it still loads; a WebSocket to a host name or an IP address cannot connect.
+ *   - WebRTC may not send UDP except through a proxy (there is none), so it cannot open a direct connection.
+ */
+export const HTML_BROWSER_ARGS = Object.freeze([
+  '--host-resolver-rules=MAP * ~NOTFOUND',
+  '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
+]);
+
 const KEEP_BLOCKED = 50;
 const KEEP_URL = 200;
 
@@ -87,6 +100,10 @@ async function openTab(browser, { width, height }) {
         if (typeof b64 !== 'string' || !b64) throw new AppError('html_bad_frame', 'The 3D page returned no picture', { status: 502 });
         return Buffer.from(b64, 'base64');
       },
+      /** Diagnostic: try to open a WebSocket to `url` from inside the page. 'BLOCKED' is the expected answer. */
+      probeSocket(url) {
+        return call(win.objectId, 'function(u){return new Promise(function(done){var ws;try{ws=new WebSocket(u)}catch(e){done("BLOCKED");return}var t=setTimeout(function(){try{ws.close()}catch(e){}done("BLOCKED")},2500);ws.onopen=function(){clearTimeout(t);try{ws.close()}catch(e){}done("OPEN")};ws.onerror=function(){clearTimeout(t);done("BLOCKED")}})}', String(url));
+      },
       /** Diagnostic: try to load `url` from inside the page. 'BLOCKED' is the expected answer for anything off the list. */
       probe(url) {
         return call(win.objectId, 'function(u){return fetch(u).then(function(){return "ALLOWED"},function(){return "BLOCKED"})}', String(url));
@@ -107,7 +124,7 @@ async function openTab(browser, { width, height }) {
  * @param {{ launch?: Function, width: number, height: number }} opts `launch` defaults to the app's launchBrowser
  */
 export async function openHtmlBrowser({ launch = launchBrowser, width, height }) {
-  const browser = await launch({ width, height });
+  const browser = await launch({ width, height, extraArgs: HTML_BROWSER_ARGS });
   let closed = false;
   return {
     browser,

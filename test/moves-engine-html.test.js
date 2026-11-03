@@ -7,6 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 import { deflateSync, crc32 } from 'node:zlib';
 import { ensureDataDirs, paths } from '../src/config.js';
@@ -14,12 +15,12 @@ import { registry } from '../src/moves/registry.js';
 import { move } from '../src/moves/lib/count-up-3d.js';
 import { cacheHit } from '../src/moves/cache.js';
 import { MOVES_FPS } from '../src/moves/engine-svg.js';
-import { locateBrowser } from '../src/media/cdp.js';
+import { locateBrowser, launchBrowser, browserLaunchArgs } from '../src/media/cdp.js';
 import {
   HTML_FPS, MAX_HTML_FRAMES, MAX_DURATION, html3dEnabled, htmlMoveHash, htmlFramePlan, htmlFrameTimes, countHtmlFrames, renderHtmlFrames, ensureHtmlMoveFrames,
 } from '../src/moves/engine-html.js';
 import { ORIGIN, resolveAsset, stageFingerprint, stageFingerprintOf, HTML_DIR } from '../src/moves/html/assets.js';
-import { installRequestGate, openHtmlBrowser } from '../src/moves/html/session.js';
+import { installRequestGate, openHtmlBrowser, HTML_BROWSER_ARGS } from '../src/moves/html/session.js';
 import { normaliseSceneDesc } from '../src/moves/html/scene-desc.js';
 import { pngInfo, decodePngRgba, alphaAt } from '../src/moves/png-probe.js';
 
@@ -675,4 +676,70 @@ test('real browser: abort in the middle closes the browser and removes the profi
   await assert.rejects(renderHtmlFrames({ ...inst, spans }, dir, {}, { signal: ctl.signal }), (e) => e.code === 'html_aborted');
   assert.equal(profiles(), before);
   assert.deepEqual(fs.readdirSync(dir), []);
+});
+
+// ── review fix L1 (security): the Fetch gate covers http/https/fetch, not WebSocket or WebRTC ───────────────────────
+
+const START_ARGS = (profile) => [
+  '--headless=new', '--remote-debugging-pipe', `--user-data-dir=${profile}`,
+  '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-sync', '--disable-background-networking',
+  '--disable-component-update', '--disable-default-apps', '--disable-features=Translate,MediaRouter,OptimizationHints,AutofillServerCommunication',
+];
+
+test('browserLaunchArgs: every existing launch keeps its exact command line; extra args go just before the start page', () => {
+  const plain = browserLaunchArgs({ profile: 'P', width: 900, height: 1000 });
+  assert.deepEqual(plain, [...START_ARGS('P'), '--mute-audio', '--hide-scrollbars', '--window-size=900,1000', 'about:blank']);
+  const proxied = browserLaunchArgs({ profile: 'P', width: 10, height: 20, proxyPort: 4321 });
+  assert.deepEqual(proxied, [
+    ...START_ARGS('P'), '--proxy-server=http://127.0.0.1:4321', '--proxy-bypass-list=<-loopback>',
+    '--force-webrtc-ip-handling-policy=disable_non_proxied_udp', '--mute-audio', '--hide-scrollbars', '--window-size=10,20', 'about:blank',
+  ]);
+  const extra = browserLaunchArgs({ profile: 'P', width: 10, height: 20, extraArgs: ['--one', '--two'] });
+  assert.deepEqual(extra, [...START_ARGS('P'), '--mute-audio', '--hide-scrollbars', '--window-size=10,20', '--one', '--two', 'about:blank']);
+});
+
+test('the 3D launch (and only it) switches name lookups off and bans non-proxied WebRTC UDP', async () => {
+  const want = ['--host-resolver-rules=MAP * ~NOTFOUND', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp'];
+  assert.deepEqual([...HTML_BROWSER_ARGS], want);
+  const seen = [];
+  const launch = async (o) => { seen.push(o); return { cdp: {}, async close() {} }; };
+  const h = await openHtmlBrowser({ launch, width: 11, height: 22 });
+  assert.deepEqual(seen[0], { width: 11, height: 22, extraArgs: want });
+  await h.close();
+  for (const flag of want) assert.ok(!browserLaunchArgs({ profile: 'P' }).includes(flag), `${flag} is not in the default command line`);
+});
+
+/** A local TCP listener that counts every connection made to it. */
+async function connectionCounter() {
+  const hits = { n: 0 };
+  const server = net.createServer((sock) => { hits.n += 1; sock.on('error', () => {}); sock.destroy(); });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return { hits, port: server.address().port, close: () => new Promise((resolve) => server.close(resolve)) };
+}
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+test('real browser: a page-side WebSocket to a local listener makes no connection, and the render still works', { skip: skipReal, timeout: 120_000 }, async () => {
+  const listener = await connectionCounter();
+  const h = await openHtmlBrowser({ width: SIZE.w, height: SIZE.h });
+  try {
+    const tab = await h.openTab();
+    assert.ok(tab.info.renderer, 'the page still loads with the extra flags (its own address is answered by the gate, never looked up)');
+    const png = await tab.render(descAt(0.5));
+    assert.deepEqual([pngInfo(png).w, pngInfo(png).h], [SIZE.w, SIZE.h]);
+    assert.equal(await tab.probeSocket(`ws://127.0.0.1:${listener.port}`), 'BLOCKED');
+    await pause(400);
+    assert.equal(listener.hits.n, 0, 'the listener saw no connection');
+    assert.equal(tab.net.blocked.length, 0, 'the page itself needed nothing outside the allow-list');
+  } finally { await h.close(); await listener.close(); }
+});
+
+test('real browser (control): the same WebSocket from a browser WITHOUT the extra flags does reach the listener', { skip: skipReal, timeout: 120_000 }, async () => {
+  const listener = await connectionCounter();
+  const h = await openHtmlBrowser({ launch: (o) => launchBrowser({ width: o.width, height: o.height }), width: SIZE.w, height: SIZE.h });
+  try {
+    const tab = await h.openTab();
+    await tab.probeSocket(`ws://127.0.0.1:${listener.port}`);
+    await pause(400);
+    assert.ok(listener.hits.n >= 1, 'without the flags the gate does not see WebSockets: this is the hole the flags close');
+  } finally { await h.close(); await listener.close(); }
 });

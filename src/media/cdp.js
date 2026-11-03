@@ -233,16 +233,24 @@ export async function launchBrowser({ bin = null, candidates = null, ...opts } =
   throw new AppError('browser_failed', `No browser started (${list.length} browser${list.length > 1 ? 's' : ''} tried: ${failures.join('; ')})`, { status: 502 });
 }
 
-async function launchOne(bin, { width = 900, height = 1000, proxyPort = null, startTimeoutMs = 20_000 } = {}) {
-  fs.mkdirSync(paths.tmp, { recursive: true });
-  const profile = fs.mkdtempSync(path.join(paths.tmp, PROFILE_PREFIX));
-  const args = [
+/**
+ * The browser's command line. `extraArgs` (none by default, so every existing launch is unchanged) are added just
+ * before the start page: one launch can lock the browser down further (the 3D moves do, src/moves/html/session.js).
+ */
+export function browserLaunchArgs({ profile, width = 900, height = 1000, proxyPort = null, extraArgs = [] }) {
+  return [
     '--headless=new', '--remote-debugging-pipe', `--user-data-dir=${profile}`,
     '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-sync', '--disable-background-networking',
     '--disable-component-update', '--disable-default-apps', '--disable-features=Translate,MediaRouter,OptimizationHints,AutofillServerCommunication',
     ...(proxyPort ? [`--proxy-server=http://127.0.0.1:${proxyPort}`, '--proxy-bypass-list=<-loopback>', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp'] : []),
-    '--mute-audio', '--hide-scrollbars', `--window-size=${width},${height}`, 'about:blank',
+    '--mute-audio', '--hide-scrollbars', `--window-size=${width},${height}`, ...extraArgs, 'about:blank',
   ];
+}
+
+async function launchOne(bin, { width = 900, height = 1000, proxyPort = null, startTimeoutMs = 20_000, extraArgs = [] } = {}) {
+  fs.mkdirSync(paths.tmp, { recursive: true });
+  const profile = fs.mkdtempSync(path.join(paths.tmp, PROFILE_PREFIX));
+  const args = browserLaunchArgs({ profile, width, height, proxyPort, extraArgs });
   const child = spawn(bin, args, { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'], windowsHide: true });
   let exited = false;
   child.on('exit', () => { exited = true; });
