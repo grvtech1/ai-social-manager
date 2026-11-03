@@ -168,7 +168,7 @@ export function instagramSafeFacts({ probe, size = null, layout = {} }) {
   const audioLen = finite(a?.duration);
   const videoLen = finite(v.duration);
   return {
-    container: String(format.format_name ?? ''),
+    container: format.format_name ? String(format.format_name) : null,
     video: {
       codec: v.codec_name ?? null, profile: v.profile ?? null, level: finite(v.level), pixFmt: v.pix_fmt ?? null, fieldOrder: v.field_order ?? null,
       width, height, displayWidth: turned ? height : width, displayHeight: turned ? width : height,
@@ -180,6 +180,7 @@ export function instagramSafeFacts({ probe, size = null, layout = {} }) {
     moovBeforeMdat: layout.moovBeforeMdat ?? null,
     editLists: layout.editLists ?? [],
     openGop: layout.openGop ?? null,
+    oddSize: width !== null && height !== null ? width % 2 !== 0 || height % 2 !== 0 : null, // a fact: 4:2:0 video needs even sizes, but Meta's page does not say so
     avDiffS: audioLen !== null && videoLen !== null ? Math.abs(audioLen - videoLen) : null,
   };
 }
@@ -193,7 +194,7 @@ export function instagramSafeFindings(facts) {
   const { video: v, audio: a } = facts;
   const out = [];
   const add = (rule, detail) => out.push({ rule, detail });
-  if (!/\b(mp4|mov)\b/.test(facts.container)) add('container', `The file type is "${facts.container || 'unknown'}"; Instagram takes MP4 or MOV.`);
+  if (facts.container && !/\b(mp4|mov)\b/.test(facts.container)) add('container', `The file type is "${facts.container}"; Instagram takes MP4 or MOV.`);
   if (facts.moovBeforeMdat === false) add('moov', 'The moov atom (the index of the file) is at the end, not the front; Instagram wants it at the front (fast start).');
   if (v.codec && !['h264', 'hevc'].includes(v.codec)) add('video-codec', `The video codec is ${v.codec}; Instagram takes H.264 or HEVC.`);
   if (v.pixFmt && !v.pixFmt.includes('420')) add('chroma', `The pixel format is ${v.pixFmt}; Instagram wants 4:2:0 chroma subsampling.`);
@@ -205,8 +206,6 @@ export function instagramSafeFindings(facts) {
     const ratio = v.displayWidth / v.displayHeight;
     if (ratio < IG_REEL_SPEC.aspect.min || ratio > IG_REEL_SPEC.aspect.max) add('aspect', `The shape is ${v.displayWidth}x${v.displayHeight}; Instagram takes an aspect ratio from ${IG_REEL_SPEC.aspect.min}:1 to ${IG_REEL_SPEC.aspect.max}:1.`);
   }
-  // Not an Instagram number: 4:2:0 halves the colour picture, so H.264 and HEVC need an even width and height.
-  if ((v.width !== null && v.width % 2 !== 0) || (v.height !== null && v.height % 2 !== 0)) add('even-size', `The picture is ${v.width}x${v.height}; 4:2:0 video needs an even width and height.`);
   if (v.bitrateBps !== null && v.bitrateBps > IG_REEL_SPEC.videoBitrateMaxBps) add('video-bitrate', `The video bitrate is ${mbps(v.bitrateBps)}; Instagram takes at most ${mbps(IG_REEL_SPEC.videoBitrateMaxBps)}.`);
   if (a?.present) {
     if (a.codec && a.codec !== 'aac') add('audio-codec', `The audio codec is ${a.codec}; Instagram takes AAC.`);
@@ -225,11 +224,13 @@ function factsLine(f) {
   const audio = f.audio.present ? `${(f.audio.codec ?? '?').toUpperCase()} ${f.audio.sampleRate ? `${f.audio.sampleRate / 1000} kHz` : ''} ${f.audio.channels === 1 ? 'mono' : f.audio.channels === 2 ? 'stereo' : `${f.audio.channels} ch`}`.replace(/\s+/g, ' ') : 'no audio track';
   const parts = [
     `${codecName(v.codec)}${v.profile ? ` ${v.profile}` : ''}${level} ${v.pixFmt ?? ''}`.replace(/\s+/g, ' ').trim(),
-    `${v.width}x${v.height}${v.fps ? ` ${Number(v.fps.toFixed(2))} fps` : ''}`,
+    `${v.width ?? '?'}x${v.height ?? '?'}${f.oddSize ? ' (odd size: 4:2:0 video needs even sizes; not an Instagram rule)' : ''}${v.fps ? ` ${Number(v.fps.toFixed(2))} fps` : ''}`,
     audio,
     `${f.durationS !== null ? `${f.durationS.toFixed(1)} s` : '? s'}${v.bitrateBps ? `, video ${mbps(v.bitrateBps)}` : ''}${f.sizeBytes ? `, ${(f.sizeBytes / MB).toFixed(1)} MB` : ''}`,
     f.moovBeforeMdat === true ? 'fast start' : f.moovBeforeMdat === false ? 'moov at the end' : 'moov position unknown',
-  ];
+    f.editLists.length ? `${f.editLists.length} edit list${f.editLists.length === 1 ? '' : 's'} (ffmpeg always writes one for AAC; a fact, not a problem)` : f.moovBeforeMdat !== null ? 'no edit list' : null,
+    f.avDiffS !== null ? `audio and video length differ by ${f.avDiffS.toFixed(2)} s` : null,
+  ].filter(Boolean);
   return parts.join('; ');
 }
 
@@ -248,6 +249,8 @@ export function instagramSafeCheck({ settings, probe, file = null, size = null, 
   }
   const facts = instagramSafeFacts({ probe, size: bytes, layout: layout ?? (file ? readMp4Layout(file) : {}) });
   const findings = instagramSafeFindings(facts);
+  // Nothing measured (an empty probe): unknowns are never findings, and nothing may be said to pass.
+  if (!findings.length && !probe?.streams?.length) return check('pass', 'Not checked: the file could not be measured (no probe data), so none of the Instagram Reel rules were looked at.');
   const line = factsLine(facts);
   if (!findings.length) return check('pass', `${line}. No rule on Meta's Reel specifications page is broken. Instagram can still refuse a file for reasons it does not publish.`);
   return check('warn', `${findings.map((f) => f.detail).join(' ')} (${line}).`, FIX);

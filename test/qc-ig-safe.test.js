@@ -86,9 +86,14 @@ test('aspect ratio: a normal Reel is far inside 0.01:1 to 10:1; a 1:100 sliver i
   assert.ok(rules(findingsOf({ video: { width: 10, height: 1900 } })).includes('aspect'));
 });
 
-test('odd width or height cannot be 4:2:0 (a codec rule, not an Instagram number)', () => {
-  assert.deepEqual(rules(findingsOf({ video: { width: 1081, height: 1920 } })), ['even-size']);
-  assert.deepEqual(rules(findingsOf({ video: { width: 1080, height: 1919 } })), ['even-size']);
+test('odd width or height is a fact, not a warning (the Meta page gives no such rule)', () => {
+  assert.deepEqual(findingsOf({ video: { width: 1081, height: 1920 } }), []);
+  assert.deepEqual(findingsOf({ video: { width: 1080, height: 1919 } }), []);
+  assert.equal(instagramSafeFacts({ probe: goodProbe({ video: { width: 1081, height: 1920 } }), size: 1, layout: LAYOUT_OK }).oddSize, true);
+  assert.equal(instagramSafeFacts({ probe: goodProbe(), size: 1, layout: LAYOUT_OK }).oddSize, false);
+  const c = instagramSafeCheck({ settings: { publishing: { platforms: ['instagram'] } }, probe: goodProbe({ video: { width: 1081, height: 1920 } }), size: 5e7, layout: LAYOUT_OK });
+  assert.equal(c.status, 'pass');
+  assert.match(c.detail, /odd/i, 'shown among the facts');
 });
 
 test('video bitrate: 25 Mbps at most', () => {
@@ -143,6 +148,36 @@ test('instagramSafeCheck: null when Instagram is not a platform; otherwise pass 
   assert.equal(warn.status, 'warn');
   assert.ok(warn.fix);
   assert.equal(summarise([warn]), 'warn', 'a warning from this check is a warning, never a failure');
+});
+
+// 4 Nov 2026 (review): unknowns are never findings. A render with an empty probe_json used to warn "file type is unknown".
+test('an empty probe (nothing measured) is not a finding and is said plainly as not checked', () => {
+  const settings = { publishing: { platforms: ['instagram'] } };
+  assert.deepEqual(instagramSafeFindings(instagramSafeFacts({ probe: {}, size: null, layout: {} })), []);
+  assert.deepEqual(instagramSafeFindings(instagramSafeFacts({ probe: null, size: null, layout: {} })), []);
+  const c = instagramSafeCheck({ settings, probe: {}, size: null, layout: {} });
+  assert.equal(c.status, 'pass');
+  assert.match(c.detail, /not checked|could not be measured/i);
+  assert.doesNotMatch(c.detail, /No rule on Meta/);
+  assert.doesNotMatch(c.detail, /null|undefined|NaN/);
+});
+
+test('an empty probe still warns about something that IS known (a file over 300 MB)', () => {
+  const c = instagramSafeCheck({ settings: { publishing: { platforms: ['instagram'] } }, probe: {}, size: 400_000_000, layout: {} });
+  assert.equal(c.status, 'warn');
+  assert.match(c.detail, /300 MB/);
+});
+
+test('the facts line shows edit lists and the audio/video length difference (facts, never a warning)', () => {
+  const settings = { publishing: { platforms: ['instagram'] } };
+  const layout = { ...LAYOUT_OK, editLists: [{ track: 0, mediaTimes: [1024] }, { track: 1, mediaTimes: [1024] }] };
+  const c = instagramSafeCheck({ settings, probe: goodProbe({ audio: { duration: '62.5' } }), size: 5e7, layout });
+  assert.equal(c.status, 'pass', 'neither fact warns');
+  assert.match(c.detail, /2 edit lists/);
+  assert.match(c.detail, /2\.50 s/);
+  assert.match(c.detail, /audio and video (length )?differ/i);
+  const none = instagramSafeCheck({ settings, probe: goodProbe(), size: 5e7, layout: LAYOUT_OK });
+  assert.match(none.detail, /no edit list/i);
 });
 
 // ── Real files (tiny synthetic clips, real ffmpeg) ─────────────────────────────────────────────

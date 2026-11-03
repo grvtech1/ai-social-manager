@@ -176,6 +176,8 @@ test('fbVersionJob: the video file is missing → honest skip, nothing estimated
   const out = await fbVersionJob({ db, settings, renderId: filed.renderId });
   assert.ok(out.skipped);
   assert.doesNotMatch(out.skipped, /fits a Facebook Reel/);
+  assert.match(out.skipped, /video file/i, 'it is the VIDEO that is missing, not a caption file');
+  assert.doesNotMatch(out.skipped, /no caption file/i);
 });
 
 test('fbVersionJob: captions in another language still end in the honest skip (not an estimate over a wrong file)', async () => {

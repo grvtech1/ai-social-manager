@@ -60,7 +60,7 @@ function timingsWithoutScenes({ render, timings, version }) {
   }
   // No usable captions: estimate from the script. It needs the video itself (nothing is cut from a missing file).
   if (!render.video_path || !fs.existsSync(render.video_path)) {
-    return { skipped: ownedCaptions ? 'no scene timings and caption file has no usable cues' : 'no scene timings and no caption file to derive them from' };
+    return { skipped: 'no scene timings, and the video file itself is missing, so nothing can be cut or estimated' };
   }
   // The shares only mean something when the script could be spoken in this video's length (fb-estimate.js).
   const rate = speechRateCheck(pkgScenes, render.duration_s);
