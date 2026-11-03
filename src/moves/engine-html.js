@@ -1,8 +1,13 @@
 // HTML move engine: renders a resolved move instance to a PNG sequence with three.js in the app's own headless
-// browser (src/moves/html/). Same contract as engine-svg.js: frame(t) is pure, only frames inside `instance.spans`
-// are drawn, ONE hold frame (a copy of the last picture) follows, files are `mv_<hash>_%04d.png`, and the hash
-// covers the move id + version, params, size, fps, style and the stage code (htmlMoveHash), so a version bump or a
-// stage change draws again and everything else is a cache hit with 0 frames drawn.
+// browser (src/moves/html/). frame(t) is pure, only frames inside `instance.spans` are DRAWN, files are
+// `mv_<hash>_%04d.png`, and the hash covers the move id + version, params, size, fps, style, length and the stage code
+// (htmlMoveHash), so a version bump or a stage change draws again and everything else is a cache hit with 0 frames drawn.
+//
+// How this differs from engine-svg.js (it is NOT the same file layout): engine-svg.js writes only the span frames and
+// ONE hold frame. This engine also writes a copy of the previous picture for every frame in a GAP between spans, so
+// file i always shows time i/30 and compose.js can play the files from the start at 30 fps. A count-up-3d of 5 s with
+// its default settings therefore writes 151 files (150 for the 5 s at 30 fps + the one hold frame), of which only 61 are
+// drawn; the other 90 are copies of a neighbouring picture (the cache stores and hard-links them like any other).
 //
 // Not wired into render.js: phase 1 makes the engine and the first 3D move callable and tested on their own.
 // Off by default: ensureHtmlMoveFrames() refuses to start a browser unless settings.moves.html3d is true.
