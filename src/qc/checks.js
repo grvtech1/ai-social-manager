@@ -299,7 +299,7 @@ export function facebookVersionCheck({ settings, dur, fb, fileExists }) {
   }
   if (fb.dropped?.length) {
     const points = fb.droppedPoints ?? fb.dropped.map((sceneId) => ({ sceneId, point: null, seconds: null, words: '' }));
-    const list = points.map((d) => `${d.point ? `point ${d.point}` : d.sceneId}${d.words ? ` "${d.words}"` : ''}${Number.isFinite(d.seconds) ? ` (${d.seconds} s)` : ''}`).join('; ');
+    const list = points.map((d) => `${d.point ? `point ${d.point}` : d.sceneId}${d.words ? ` "${d.words}"` : ''}${Number.isFinite(d.seconds) ? ` (${fb.timingSource === 'estimated' ? 'about ' : ''}${d.seconds} s)` : ''}`).join('; ');
     // An estimated or caption-derived cut that is not yet confirmed: say so here too (an estimated cut always drops points).
     const unconfirmed = fb.needsReview && !fb.reviewedAt;
     const caveat = !unconfirmed ? '' : fb.timingSource === 'estimated'

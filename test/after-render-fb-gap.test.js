@@ -19,7 +19,8 @@ import { packageFromIdea } from '../src/scripting/template.js';
 import { getIdea } from '../src/research/ideas.js';
 import { afterRenderFiled } from '../src/content/after-render.js';
 import { fbVersionJob } from '../src/content/fb-version-job.js';
-import { estimateSceneTimings } from '../src/content/fb-estimate.js';
+import { estimateSceneTimings, speechRateCheck, MIN_WORDS_PER_SECOND, MAX_WORDS_PER_SECOND } from '../src/content/fb-estimate.js';
+import { WORDS_PER_SECOND } from '../src/scripting/fb-cut.js';
 import { facebookVersionCheck } from '../src/qc/checks.js';
 import { runQc } from '../src/qc/run.js';
 import { REEL_MAX_SECONDS } from '../src/publishing/facebook.js';
@@ -227,4 +228,74 @@ test('facebookVersionCheck: a REAL estimated cut (points dropped) still says the
   const measured = facebookVersionCheck({ settings, dur: 135.7, fb: { seconds: 88, dropped: ['s8'] }, fileExists: true });
   assert.doesNotMatch(measured.detail, /estimated/i);
   assert.match(measured.fix, /^Tick this if Facebook may go without those points/);
+});
+
+// 4 Nov 2026 (review M2): the estimate trusts the package's words; if the script does not fit the video's length at a
+// speaking pace, the shares are fiction and the job must skip honestly instead of cutting at invented edges.
+test('speechRateCheck: the band is documented around the app speaking rate (1 to 4 words a second)', () => {
+  assert.ok(MIN_WORDS_PER_SECOND < WORDS_PER_SECOND && WORDS_PER_SECOND < MAX_WORDS_PER_SECOND);
+  assert.equal(MIN_WORDS_PER_SECOND, 1);
+  assert.equal(MAX_WORDS_PER_SECOND, 4);
+});
+
+test('speechRateCheck: a script that fits the video at a speaking pace is plausible', () => {
+  const r = speechRateCheck([scene('a', 150), scene('b', 200)], 135); // 350 words / 135 s = 2.6 words a second
+  assert.equal(r.ok, true);
+  assert.ok(Math.abs(r.wordsPerSecond - 350 / 135) < 1e-9);
+});
+
+test('speechRateCheck: far too many words for the video (over 4 a second) is not plausible, with a reason', () => {
+  const r = speechRateCheck([scene('a', 300), scene('b', 300)], 100); // 6 a second
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /too many words|too fast/i);
+  assert.match(r.reason, /6\.0/);
+});
+
+test('speechRateCheck: far too few words (under 1 a second) is not plausible, with a reason', () => {
+  const r = speechRateCheck([scene('a', 20), scene('b', 20)], 135);
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /too few words|too slow/i);
+});
+
+test('speechRateCheck: points with no words at all are not plausible (nothing to share the video by)', () => {
+  const r = speechRateCheck([scene('a', 0), scene('b', 0)], 100);
+  assert.equal(r.ok, false);
+  assert.equal(r.wordsPerSecond, 0);
+});
+
+test('speechRateCheck: the edges of the band are accepted; no scenes or no length is not plausible', () => {
+  assert.equal(speechRateCheck([scene('a', 100)], 100).ok, true);
+  assert.equal(speechRateCheck([scene('a', 400)], 100).ok, true);
+  assert.equal(speechRateCheck([], 100).ok, false);
+  assert.equal(speechRateCheck([scene('a', 100)], 0).ok, false);
+});
+
+test('estimateSceneTimings: does not change the scenes it is given', () => {
+  const scenes = Object.freeze([Object.freeze(scene('a', 10)), Object.freeze(scene('b', 20))]);
+  assert.doesNotThrow(() => estimateSceneTimings(scenes, 60));
+});
+
+test('fbVersionJob: a script that does not fit the video length (too few words) skips honestly, makes no cut', async () => {
+  const db = freshDb();
+  const settings = settingsFor(db, PLATFORMS);
+  const filed = await fileFinished(db, settings, { seconds: 100 });
+  // The fixture's script is far shorter than a 100 s video would be spoken in.
+  const short = { ...filed.pkg, scenes: filed.pkg.scenes.map((x) => ({ ...x, narration: 'one two' })) };
+  addVersion(db, filed.contentId, short, { createdBy: 'test' });
+  const verId = db.get('SELECT id FROM content_versions WHERE content_id = ? ORDER BY version_no DESC LIMIT 1', filed.contentId).id;
+  db.run('UPDATE renders SET version_id = ? WHERE id = ?', verId, filed.renderId);
+  let called = false;
+  const out = await fbVersionJob({ db, settings, renderId: filed.renderId, _makeFbVersion: async () => { called = true; return null; } });
+  assert.equal(called, false, 'no cut must be attempted over invented edges');
+  assert.match(out.skipped, /words a second|too few words/i);
+});
+
+test('facebookVersionCheck: seconds of points left out by an ESTIMATED cut are shown as "about"', () => {
+  const settings = { publishing: { platforms: ['facebook'] } };
+  const dp = [{ sceneId: 's7', point: 7, seconds: 20, words: 'x' }];
+  const est = facebookVersionCheck({ settings, dur: 135, fb: { seconds: 88, dropped: ['s7'], droppedPoints: dp, needsReview: true, timingSource: 'estimated' }, fileExists: true });
+  assert.match(est.detail, /\(about 20 s\)/);
+  const measured = facebookVersionCheck({ settings, dur: 135, fb: { seconds: 88, dropped: ['s7'], droppedPoints: dp }, fileExists: true });
+  assert.match(measured.detail, /\(20 s\)/);
+  assert.doesNotMatch(measured.detail, /about/);
 });

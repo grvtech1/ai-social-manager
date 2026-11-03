@@ -6,7 +6,7 @@ import { getVersion, activeApproval } from './store.js';
 import { parseCaptionFile, ownedMediaFile } from './editor-preview.js';
 import { makeFbVersion } from '../media/fb-version.js';
 import { alignScript } from '../media/align.js';
-import { estimateSceneTimings } from './fb-estimate.js';
+import { estimateSceneTimings, speechRateCheck } from './fb-estimate.js';
 import { REEL_MAX_SECONDS } from '../publishing/facebook.js';
 import { parseJson } from '../core/util.js';
 import { enqueue } from '../jobs/queue.js';
@@ -62,6 +62,9 @@ function timingsWithoutScenes({ render, timings, version }) {
   if (!render.video_path || !fs.existsSync(render.video_path)) {
     return { skipped: ownedCaptions ? 'no scene timings and caption file has no usable cues' : 'no scene timings and no caption file to derive them from' };
   }
+  // The shares only mean something when the script could be spoken in this video's length (fb-estimate.js).
+  const rate = speechRateCheck(pkgScenes, render.duration_s);
+  if (!rate.ok) return { skipped: `no scene timings and no captions, and the point times cannot be estimated: ${rate.reason}` };
   return { source: 'estimated', timings: { ...timings, scenes: estimateSceneTimings(pkgScenes, render.duration_s) } };
 }
 
