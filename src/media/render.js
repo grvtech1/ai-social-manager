@@ -11,6 +11,7 @@ import { renderFingerprintInput } from '../content/package-schema.js';
 import { coverFaceSvg, coverSplitSvg, coverSvg, FACE_FULL_AT, faceFrame, facePlacement, floatingCardSvg, hookBoxSvg, layoutFrame, sceneSvg, splitFrame, svgToPng, svgToPngAsync, VIDEO_CANVAS } from './slides.js';
 import { buildAss, CAPTION_LAYOUT_VERSION, captionKeyTerms, chunkNarration, cueFitter, expandWords, lineFitter, mergeShortCues, sentenceCues, spokenSentenceCues, timeChunks, toSrt, toVtt, wordTimedCues } from './captions.js';
 import { buildKineticAss, resolveAccent as resolveKineticAccent } from '../moves/captions-kinetic.js';
+import { captionZoneWarning, faceCaptionZone } from './face-caption-zone.js';
 import { composeFace, displaySize, encodeGapClip, encodePresenter, encodeStockClip, INTERMEDIATE_CRF, JUMP_ZOOM, labelTagPng, MIN_SHOT, presenterLook, presenterStill, splitLift, stackSplit, studioLift, aiFill } from './split.js';
 import { bounceForRender } from './bounce.js';
 import { LOOK_VERSION, lookOf } from './look.js';
@@ -84,6 +85,9 @@ const usesUpload = (settings, narrationAsset, pkg = null) => voiceFor(settings, 
 
 const CLIP_VOICE = new Set(['camera', 'avatar']);
 
+/** True when the presenter's clip is laid out face-first (its face fills the frame; points of moving footage may still split). */
+const wantsFaceLayout = (settings, pkg, mode = presenterMode(pkg)) => CLIP_VOICE.has(mode) && (pkg.presenter?.layout ?? settings.presenter.cameraLayout) === 'face';
+
 /** Share of letters that are Latin (0..1); 0 for no text. */
 export function latinShare(text) {
   const letters = String(text ?? '').match(/\p{L}/gu) ?? [];
@@ -115,6 +119,7 @@ export function renderSettings(settings, narrationAsset, pkg = null, transcript 
     ? { provider: 'presenter_clip' }
     : usesUpload(settings, narrationAsset, pkg) ? { provider: 'upload', sha256: narrationAsset?.sha256 ?? null } : voiceFor(settings, pkg);
   const recorded = voice.provider === 'upload' || voice.provider === 'presenter_clip';
+  const faceZone = wantsFaceLayout(settings, pkg, mode) ? faceCaptionZone(settings, { face: true, faceMeasured: true }) : null;
   return {
     voice,
     // Only present when they matter, so existing renders keep their fingerprints.
@@ -128,6 +133,9 @@ export function renderSettings(settings, narrationAsset, pkg = null, transcript 
       ...(p.coldOpen === 'off' ? { coldOpen: 'off' } : {}),
     } : {}),
     ...(CLIP_VOICE.has(mode) && pkg.presenter?.background === 'studio' ? { studioPipeline: STUDIO_PIPELINE_VERSION } : {}),
+    // A face-first video's captions may sit lower than Setup's bottom safe area (face-caption-zone.js): that is part of the
+    // picture. Only present then (and only when it changes anything), so every other render keeps its fingerprint.
+    ...(faceZone?.capped ? { faceCaptionSafeBottom: faceZone.safeBottom } : {}),
     // Only present when his look is on, so earlier renders keep their fingerprints (src/media/look.js, depth.js).
     ...(pkg && lookOf(pkg) !== 'original' ? { look: LOOK_VERSION } : {}),
     ...(pkg && lookOf(pkg) === 'depth' ? { depth: DEPTH_VERSION } : {}),
@@ -929,8 +937,7 @@ function clipSourceFor(db, scene) {
  * Your face always opens a face-first video. Photo presenters and split videos are split throughout.
  */
 export function sceneLayouts(db, settings, pkg) {
-  const mode = presenterMode(pkg);
-  const wantsFace = CLIP_VOICE.has(mode) && (pkg.presenter?.layout ?? settings.presenter.cameraLayout) === 'face';
+  const wantsFace = wantsFaceLayout(settings, pkg);
   const moving = (s) => {
     const src = clipSourceFor(db, s);
     return ['stock', 'recording', 'ai', 'page', 'motion'].includes(src.kind) || src.asset?.kind === 'screen_recording';
@@ -1669,12 +1676,16 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     }
 
     // Captions: one line on the seam for split screens; real word times for your recordings.
-    const capSettings = split ? { ...settings, production: { ...settings.production, captions: { ...settings.production.captions, maxLines: frame.captionMaxLines } } } : settings;
+    // Face-first with your face measured: captions may sit lower than Setup's bottom safe area (face-caption-zone.js),
+    // on a copy of the settings. Every other layout, and a face that could not be measured, keeps Setup's value.
+    const capZone = faceCaptionZone(settings, { face, faceMeasured: Boolean(shape) });
+    const zoneSettings = capZone.settings;
+    const capSettings = split ? { ...zoneSettings, production: { ...zoneSettings.production, captions: { ...zoneSettings.production.captions, maxLines: frame.captionMaxLines } } } : zoneSettings;
     const c = capSettings.production.captions;
-    let captionClearance = face ? { status: shape ? 'measured' : 'unknown', ...(shape ? { faceTop: Math.round(shape.headTop * 1920), faceBottom: Math.round(shape.neck * 1920) } : {}) } : null;
-    if (captionClearance?.status === 'unknown') log('captions: face clearance could not be measured; check every face-frame caption in the exact render', null, 'warn');
+    let captionClearance = face ? { status: shape ? 'measured' : 'unknown', captionSafeBottom: capZone.safeBottom, ...(shape ? { faceTop: Math.round(shape.headTop * 1920), faceBottom: Math.round(shape.neck * 1920) } : {}) } : null;
+    if (captionClearance?.status === 'unknown') log(`captions: face clearance could not be measured; captions keep the default ${capZone.safeBottom} px bottom safe area; check every face-frame caption in the exact render`, null, 'warn');
     // Face-first: captions sit low over your chest, like a full-screen video.
-    const capFrame = face ? layoutFrame(settings) : frame;
+    const capFrame = face ? layoutFrame(zoneSettings) : frame;
     const fitsLine = lineFitter(capSettings, capFrame);
     // Your recordings: captions show what you actually said (spelled like the script where it
     // matches); otherwise the script, timed by measured word times or estimated.
@@ -1756,6 +1767,11 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         captionClearance = { ...(captionClearance ?? { status: 'measured' }), overlapping };
         log(`captions: ${overlapping.length} cue(s) overlap the face band after per-cue placement; QC will require review`, null, 'warn');
       }
+    }
+    // Face-first guard: every caption ends above its zone's line and clear of your face, or the log says which do not.
+    if (face && shape) {
+      const stray = captionZoneWarning(assResult.placements ?? [], { safeBottom: capZone.safeBottom, headerIndexes: captionFallbacks.filter((f) => f.mode === 'header').map((f) => f.index) });
+      if (stray) log(stray, null, 'warn');
     }
     fs.writeFileSync(path.join(dir, 'captions.ass'), ass, 'utf8');
     // SRT/VTT: sentence-level cues on the same clock as the burned-in captions.
