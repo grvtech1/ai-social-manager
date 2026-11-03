@@ -1040,3 +1040,42 @@ test('mixReelAudio (real ffmpeg): the flags in the mix command keep ffmpeg from 
       assert.notEqual(guarded.status, 0, 'the fake wav is rejected');
     } finally { rm(fx.dir); rm(outside); }
   });
+
+// ---- review fixes: L4 one home for the shared constants -------------------------------------------------------------
+
+test('constants: the pan and the -14 LUFS default come from hf-loudness.js, the mixer uses the same ones', async () => {
+  const loud = await import('../src/media/hf-loudness.js');
+  const { mixReelAudio } = await import('../src/jobs/reels-audio-mix.js');
+  assert.equal(loud.PAN_FACTOR, '0.70795');
+  assert.equal(loud.DEFAULT_TARGET_LUFS, -14);
+  const dir = fakeProject();
+  try {
+    const f = fakeFfmpeg();
+    const res = await mixReelAudio({ ...base(dir), audioMix: { music: 'audio/music.wav' }, _ffmpeg: f });
+    const voiceChain = mixGraph(f.calls).split(';').find((s) => s.startsWith('[0:a]'));
+    assert.ok(voiceChain.includes(`pan=stereo|c0=${loud.PAN_FACTOR}*c0|c1=${loud.PAN_FACTOR}*c0`), voiceChain);
+    assert.equal(res.targetLufs, loud.DEFAULT_TARGET_LUFS);
+    assert.match(f.calls[1].args.join(' '), new RegExp(`loudnorm=I=${loud.DEFAULT_TARGET_LUFS}:`));
+    // finalizeHfAudio still pans with the very same factor (OFF path unchanged)
+    const seen = [];
+    await loud.finalizeHfAudio('r.mp4', 'v.wav', 'o.mp4', { _ffmpeg: async (a) => { seen.push(a); return {}; }, _audioStats: async () => ({ integratedLufs: -14 }) });
+    assert.ok(seen[0].join(' ').includes(`pan=stereo|c0=${loud.PAN_FACTOR}*c0|c1=${loud.PAN_FACTOR}*c0`));
+  } finally { rm(dir); }
+});
+
+test('mixReelAudio: all three ffmpeg passes get the same 5-minute time limit', async () => {
+  const { mixReelAudio } = await import('../src/jobs/reels-audio-mix.js');
+  const dir = fakeProject();
+  try {
+    const f = fakeFfmpeg();
+    await mixReelAudio({ ...base(dir), _ffmpeg: f });
+    assert.deepEqual(f.calls.map((c) => c.opts.timeoutMs), [300_000, 300_000, 300_000]);
+  } finally { rm(dir); }
+});
+
+test('stripAbsPaths: one implementation in src/core, re-exported by reels-render.js (same behaviour for every caller)', async () => {
+  const util = await import('../src/core/strip-paths.js');
+  const render = await import('../src/jobs/reels-render.js');
+  assert.equal(render.stripAbsPaths, util.stripAbsPaths);
+  assert.equal(util.stripAbsPaths('C:\\a\\b.wav: Invalid data'), '<path>: Invalid data');
+});

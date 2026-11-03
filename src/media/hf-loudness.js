@@ -9,11 +9,11 @@ import { audioStats as realAudioStats, ffmpeg as realFfmpeg } from './ffmpeg.js'
 import { AppError } from '../core/errors.js';
 
 // 10^(-3.01/20) ≈ 0.70795 — compensates for BS.1770 stereo channel sum.
-const PAN_FACTOR = '0.70795';
+export const PAN_FACTOR = '0.70795';
 const PAN_STEREO = `pan=stereo|c0=${PAN_FACTOR}*c0|c1=${PAN_FACTOR}*c0`;
 
 // -14 LUFS is the platform target; ±0.5 LU tolerance (finalize.mjs uses the same bound).
-const TARGET_LUFS = -14;
+export const DEFAULT_TARGET_LUFS = -14;
 const TOLERANCE_LU = 0.5;
 
 /**
@@ -31,7 +31,7 @@ const TOLERANCE_LU = 0.5;
  * @returns {Promise<{ lufs: number }>} Integrated LUFS of the finished file.
  */
 export async function finalizeHfAudio(rawMp4, voiceWav, outMp4, {
-  signal, premixed = false, targetLufs = TARGET_LUFS, _ffmpeg = realFfmpeg, _audioStats = realAudioStats,
+  signal, premixed = false, targetLufs = DEFAULT_TARGET_LUFS, _ffmpeg = realFfmpeg, _audioStats = realAudioStats,
 } = {}) {
   // Copy video from rawMp4, audio from voiceWav, pan -3.01 dB per channel, AAC 192 k.
   // apad/aresample: handle minor length differences between the two sources.

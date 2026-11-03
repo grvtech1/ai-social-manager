@@ -24,7 +24,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { AppError } from '../core/errors.js';
 import { durationOf, ffmpeg as realFfmpeg } from '../media/ffmpeg.js';
-import { stripAbsPaths } from './reels-render.js';
+import { PAN_FACTOR, DEFAULT_TARGET_LUFS } from '../media/hf-loudness.js';
+import { stripAbsPaths } from '../core/strip-paths.js';
 
 export const AUDIO_MIX_LIMITS = Object.freeze({
   maxWavBytes: 150 * 1024 * 1024,
@@ -34,7 +35,6 @@ export const AUDIO_MIX_LIMITS = Object.freeze({
   maxRelPathChars: 260,
 });
 
-const TARGET_LUFS_DEFAULT = -14;
 const TARGET_LUFS_RANGE = [-20, -10];
 // Ceiling for the master. -1.5 leaves room for the AAC encode that follows, which can add a few tenths of a dB;
 // the file the user gets is then measured by finalizeHfAudio and the acceptance script (<= -1 dBTP).
@@ -45,8 +45,9 @@ const DUCK_DB_RANGE = [0, 24];
 const MUSIC_DB_RANGE = [-30, 6];
 const SFX_DB_RANGE = [-40, 6];
 const SAMPLE_RATE = 48000;
-// Same pan as finalizeHfAudio: -3.01 dB per channel, mono voice into both channels.
-const PAN_FACTOR = '0.70795';
+// The pan is finalizeHfAudio's own (PAN_FACTOR, imported): -3.01 dB per channel, mono voice into both channels.
+// Each ffmpeg pass of the mix gets the same generous limit (a long reel on this laptop can take minutes).
+const FFMPEG_PASS_TIMEOUT_MS = 5 * 60_000;
 
 // Ducker. The voice is first levelled by a compander so the detector sees the same level whenever he speaks
 // (quiet or loud words alike) and the gain reduction is a steady ~duckDb, not a function of how loud a word is.
@@ -166,7 +167,7 @@ function readEvents(jsonFile, { limits, label }) {
 function planMix({ audioMix, projectDir, voiceFile, durationS, limits, realpath }) {
   if (!audioMix || typeof audioMix !== 'object' || Array.isArray(audioMix)) throw inputError('audioMix must be an object');
   const {
-    music, sfx, duckDb = DUCK_DB_DEFAULT, musicDb = 0, targetLufs = TARGET_LUFS_DEFAULT, alreadyDucked = false,
+    music, sfx, duckDb = DUCK_DB_DEFAULT, musicDb = 0, targetLufs = DEFAULT_TARGET_LUFS, alreadyDucked = false,
   } = audioMix;
   if (music == null && sfx == null) throw inputError('audioMix needs a music file, an sfx events file, or both');
   if (typeof alreadyDucked !== 'boolean') throw inputError('audioMix.alreadyDucked must be true or false');
@@ -308,11 +309,11 @@ export async function mixReelAudio({
       '-y', ...inputs.flatMap((f) => [...WAV_INPUT_FLAGS, '-i', f]),
       '-filter_complex', buildGraph(plan, seconds),
       '-map', '[mixout]', '-ac', '2', '-ar', String(SAMPLE_RATE), '-c:a', 'pcm_f32le', rawWav,
-    ], 5 * 60_000);
+    ], FFMPEG_PASS_TIMEOUT_MS);
     // Pass 2: measure.
     const { stderr } = await run([
       '-y', '-i', rawWav, '-af', `${base}:print_format=json`, '-f', 'null', '-',
-    ], 5 * 60_000);
+    ], FFMPEG_PASS_TIMEOUT_MS);
     const m = parseLoudnorm(String(stderr ?? ''));
     // Pass 3: apply the measured values linearly (no pumping). When the peak cannot take the gain the
     // linear mode cannot reach the target, so let loudnorm limit dynamically instead.
@@ -324,7 +325,7 @@ export async function mixReelAudio({
     await run([
       '-y', '-i', rawWav, '-af', `${base}${measuredArgs},aresample=${SAMPLE_RATE}`,
       '-ac', '2', '-ar', String(SAMPLE_RATE), '-c:a', 'pcm_s16le', outWav,
-    ], 5 * 60_000);
+    ], FFMPEG_PASS_TIMEOUT_MS);
     if (!fs.existsSync(outWav)) throw mixError('The audio mix wrote nothing');
   } catch (err) {
     try { fs.rmSync(outWav, { force: true }); } catch { /* best effort */ }

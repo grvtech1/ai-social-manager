@@ -14,7 +14,8 @@ import { canonicalJson, newId, nowIso, sha256, sha256File } from '../core/util.j
 import { AppError, MissingRequirementError, conflict } from '../core/errors.js';
 import { probe } from '../media/ffmpeg.js';
 import { ffmpeg } from '../media/ffmpeg.js';
-import { finalizeHfAudio } from '../media/hf-loudness.js';
+import { finalizeHfAudio, DEFAULT_TARGET_LUFS } from '../media/hf-loudness.js';
+import { stripAbsPaths } from '../core/strip-paths.js';
 import { createContentItem, addVersion, getItem } from '../content/store.js';
 import { transition } from '../content/states.js';
 import { afterRenderFiledSafe } from '../content/after-render.js';
@@ -63,21 +64,8 @@ function isRendererMissing(text) {
   return false;
 }
 
-/**
- * Strip Windows absolute paths from a string so they never appear in error messages.
- * Replaces drive-letter paths (C:\... or C:/...) and UNC paths (\\server\share\...) with <path>.
- * Only the path itself goes, never the reason after it ("C:\x\music.wav: Invalid data found" keeps its reason).
- * A path is: the drive, then folder names that end in a separator (these MAY contain spaces, so
- * C:\Users\Gaurav\Documents\Deops mentor\x is stripped whole — test E), then a last name that ends at the next
- * whitespace, colon, quote, backtick or parenthesis. A last file name that itself contains a space therefore
- * keeps its tail; callers that know the exact file replace it literally first.
- */
-const PATH_FOLDERS_AND_NAME = String.raw`(?:[^\\/\n"'\x60):]*[\\/])*[^\s\\/"'\x60):]*`;
-const DRIVE_PATH = new RegExp(String.raw`[A-Za-z]:[\\/]${PATH_FOLDERS_AND_NAME}`, 'g');
-const UNC_PATH = new RegExp(String.raw`\\\\${PATH_FOLDERS_AND_NAME}`, 'g');
-export function stripAbsPaths(text) {
-  return text.replace(DRIVE_PATH, '<path>').replace(UNC_PATH, '<path>');
-}
+// stripAbsPaths lives in src/core/strip-paths.js; re-exported so every existing import keeps working.
+export { stripAbsPaths };
 
 /**
  * Scan composition files for external URL references at fetch positions.
@@ -545,7 +533,7 @@ export async function reelsRenderJob({
       });
       signal?.throwIfAborted();
       finalizeSource = mixedWav;
-      finalizeOpts = { signal, premixed: true, targetLufs: mixed?.targetLufs ?? audioMix.targetLufs ?? -14 };
+      finalizeOpts = { signal, premixed: true, targetLufs: mixed?.targetLufs ?? audioMix.targetLufs ?? DEFAULT_TARGET_LUFS };
     } else {
       log('reels.render: finalizing loudness (HF mono → stereo -3.01 dB pan)');
     }
