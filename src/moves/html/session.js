@@ -61,6 +61,49 @@ export function installRequestGate(cdp, sessionId, net) {
 /** A copy of the counters: what a caller does with it never reaches the live accumulator the gate writes to. */
 const snapshotNet = (net) => ({ ...net, blocked: [...net.blocked] });
 
+// Fixed function text for the diagnostics; the only varying part is the argument, passed as a JSON value.
+const PROBE_FETCH = 'function(u){return fetch(u).then(function(){return "ALLOWED"},function(){return "BLOCKED"})}';
+const PROBE_SOCKET = 'function(u){return new Promise(function(done){var ws;try{ws=new WebSocket(u)}catch(e){done("BLOCKED");return}var t=setTimeout(function(){try{ws.close()}catch(e){}done("BLOCKED")},2500);ws.onopen=function(){clearTimeout(t);try{ws.close()}catch(e){}done("OPEN")};ws.onerror=function(){clearTimeout(t);done("BLOCKED")}})}';
+
+/** Call a function on a page object with ONE JSON value argument; an error in the page becomes a clear AppError. */
+function pageCaller(send) {
+  return async (objectId, declaration, arg) => {
+    const r = await send('Runtime.callFunctionOn', { objectId, functionDeclaration: declaration, arguments: [{ value: arg }], returnByValue: true, awaitPromise: true });
+    if (r.exceptionDetails) {
+      const why = r.exceptionDetails.exception?.description ?? r.exceptionDetails.text ?? 'unknown error';
+      throw new AppError('html_page_failed', `The 3D page failed: ${String(why).slice(0, 300)}`, { status: 502 });
+    }
+    return r.result?.value;
+  };
+}
+
+/** What a 3D tab needs before it opens its page: the request gate on, the picture size, a transparent background. */
+async function configureTab(send, { width, height }) {
+  await send('Fetch.enable', { patterns: [{ urlPattern: '*' }] });
+  await send('Page.enable');
+  await send('Runtime.enable');
+  await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+  await send('Emulation.setDefaultBackgroundColorOverride', { color: { r: 0, g: 0, b: 0, a: 0 } });
+}
+
+/** Open the stage page (answered by the gate) and wait for it to load; resolves with its `__stage` and `window` objects. */
+async function loadStage(cdp, send, sessionId, net) {
+  const loaded = cdp.once('Page.loadEventFired', { sessionId, timeoutMs: PAGE_LOAD_TIMEOUT_MS });
+  loaded.catch(() => {}); // when navigation throws first, the load timeout must not become an unhandled rejection
+  try {
+    const nav = await send('Page.navigate', { url: `${ORIGIN}/stage.html` });
+    if (nav.errorText) throw new AppError('html_page_failed', `The 3D page did not load (${nav.errorText})`, { status: 502 });
+    await loaded;
+    const stage = (await send('Runtime.evaluate', { expression: 'window.__stage', returnByValue: false })).result;
+    if (!stage?.objectId) throw new AppError('html_page_failed', 'The 3D page did not start (its script did not load)', { status: 502, details: { blocked: [...net.blocked] } });
+    const win = (await send('Runtime.evaluate', { expression: 'window', returnByValue: false })).result;
+    return { stage, win };
+  } catch (err) {
+    loaded.cancel?.(); // navigation failed first: the 30 s load wait must not keep a timer and a listener alive
+    throw err;
+  }
+}
+
 async function openTab(browser, { width, height }) {
   const { cdp } = browser;
   const net = { served: 0, blocked: [], blockedCount: 0 };
@@ -72,30 +115,10 @@ async function openTab(browser, { width, height }) {
     if (sid === sessionId) send('Page.handleJavaScriptDialog', { accept: false }).catch(() => {});
   });
   const stop = () => { off(); offDialog(); };
-  let loaded = null;
   try {
-    await send('Fetch.enable', { patterns: [{ urlPattern: '*' }] });
-    await send('Page.enable');
-    await send('Runtime.enable');
-    await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
-    await send('Emulation.setDefaultBackgroundColorOverride', { color: { r: 0, g: 0, b: 0, a: 0 } });
-    loaded = cdp.once('Page.loadEventFired', { sessionId, timeoutMs: PAGE_LOAD_TIMEOUT_MS });
-    loaded.catch(() => {}); // when navigation throws first, the load timeout must not become an unhandled rejection
-    const nav = await send('Page.navigate', { url: `${ORIGIN}/stage.html` });
-    if (nav.errorText) throw new AppError('html_page_failed', `The 3D page did not load (${nav.errorText})`, { status: 502 });
-    await loaded;
-    const stage = (await send('Runtime.evaluate', { expression: 'window.__stage', returnByValue: false })).result;
-    if (!stage?.objectId) throw new AppError('html_page_failed', 'The 3D page did not start (its script did not load)', { status: 502, details: { blocked: [...net.blocked] } });
-    const win = (await send('Runtime.evaluate', { expression: 'window', returnByValue: false })).result;
-    // Fixed function text; the only varying part is the argument, passed as a JSON value.
-    const call = async (objectId, declaration, arg) => {
-      const r = await send('Runtime.callFunctionOn', { objectId, functionDeclaration: declaration, arguments: [{ value: arg }], returnByValue: true, awaitPromise: true });
-      if (r.exceptionDetails) {
-        const why = r.exceptionDetails.exception?.description ?? r.exceptionDetails.text ?? 'unknown error';
-        throw new AppError('html_page_failed', `The 3D page failed: ${String(why).slice(0, 300)}`, { status: 502 });
-      }
-      return r.result?.value;
-    };
+    await configureTab(send, { width, height });
+    const { stage, win } = await loadStage(cdp, send, sessionId, net);
+    const call = pageCaller(send);
     const info = await call(stage.objectId, 'function(a){return this.init(a)}', { width, height, fontJson: fontJson() });
     return {
       info,
@@ -108,20 +131,15 @@ async function openTab(browser, { width, height }) {
         return Buffer.from(b64, 'base64');
       },
       /** Diagnostic: try to open a WebSocket to `url` from inside the page. 'BLOCKED' is the expected answer. */
-      probeSocket(url) {
-        return call(win.objectId, 'function(u){return new Promise(function(done){var ws;try{ws=new WebSocket(u)}catch(e){done("BLOCKED");return}var t=setTimeout(function(){try{ws.close()}catch(e){}done("BLOCKED")},2500);ws.onopen=function(){clearTimeout(t);try{ws.close()}catch(e){}done("OPEN")};ws.onerror=function(){clearTimeout(t);done("BLOCKED")}})}', String(url));
-      },
+      probeSocket: (url) => call(win.objectId, PROBE_SOCKET, String(url)),
       /** Diagnostic: try to load `url` from inside the page. 'BLOCKED' is the expected answer for anything off the list. */
-      probe(url) {
-        return call(win.objectId, 'function(u){return fetch(u).then(function(){return "ALLOWED"},function(){return "BLOCKED"})}', String(url));
-      },
+      probe: (url) => call(win.objectId, PROBE_FETCH, String(url)),
       async close() {
         stop();
         await cdp.send('Target.closeTarget', { targetId }).catch(() => {});
       },
     };
   } catch (err) {
-    loaded?.cancel?.(); // navigation failed first: the 30 s load wait must not keep a timer alive
     stop();
     throw err;
   }

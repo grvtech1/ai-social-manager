@@ -127,6 +127,33 @@ function makeGuard(signal, timeoutMs) {
 }
 
 /**
+ * Draw the planned frames through `tab` and write every file of the sequence into `dir` (the `files` array fills as
+ * they are written, so a failure can remove what was written). Frames in a gap carry the picture before the gap;
+ * one hold frame follows the last drawn one.
+ */
+async function drawSequence({ tab, mod, params, style, d, size, plan, hash, dir, guard, files }) {
+  const drawn = new Set(plan.drawn);
+  let last = null;
+  const put = async (png) => {
+    const file = path.join(dir, frameName(hash, files.length));
+    files.push(file);
+    await fs.promises.writeFile(file, png);
+  };
+  for (let i = 0; i <= plan.drawn.at(-1); i += 1) {
+    if (drawn.has(i)) {
+      guard.check();
+      assertJobActive();
+      const desc = normaliseSceneDesc(mod.frame(i / HTML_FPS, d, params, style));
+      last = await guard.race(tab.render(desc));
+      const info = pngInfo(last);
+      if (info.w !== size.w || info.h !== size.h) throw new AppError('html_bad_frame', `The 3D picture has the wrong size (${info.w}x${info.h}, expected ${size.w}x${size.h})`, { status: 502 });
+    }
+    await put(last); // a gap frame carries the picture before the gap
+  }
+  if (plan.length > files.length) await put(last); // the one hold frame
+}
+
+/**
  * Render a 3D move instance to a PNG sequence in `dir`.
  * @param {{uid, move, version, hash, params, spans, start, end}} instance resolved move instance
  * @param {string} dir render directory to write frames into
@@ -135,7 +162,7 @@ function makeGuard(signal, timeoutMs) {
  * @returns {Promise<{ files: string[], framesDrawn: number, net: object }>}
  */
 export async function renderHtmlFrames(instance, dir, style, { launch, signal = jobSignal(), timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
-  const { mod, params, d, plan, size } = prepare(instance, style);
+  const job = prepare(instance, style);
   fs.mkdirSync(dir, { recursive: true });
   const guard = makeGuard(signal, timeoutMs);
   const files = [];
@@ -144,30 +171,11 @@ export async function renderHtmlFrames(instance, dir, style, { launch, signal = 
   let failure = null;
   try {
     guard.check();
-    opening = openHtmlBrowser({ launch, width: size.w, height: size.h });
+    opening = openHtmlBrowser({ launch, width: job.size.w, height: job.size.h });
     session = await guard.race(opening);
     const tab = await guard.race(session.openTab());
-    const drawn = new Set(plan.drawn);
-    const lastDrawn = plan.drawn.at(-1);
-    let last = null;
-    const put = async (png) => {
-      const file = path.join(dir, frameName(instance.hash, files.length));
-      files.push(file);
-      await fs.promises.writeFile(file, png);
-    };
-    for (let i = 0; i <= lastDrawn; i += 1) {
-      if (drawn.has(i)) {
-        guard.check();
-        assertJobActive();
-        const desc = normaliseSceneDesc(mod.frame(i / HTML_FPS, d, params, style));
-        last = await guard.race(tab.render(desc));
-        const info = pngInfo(last);
-        if (info.w !== size.w || info.h !== size.h) throw new AppError('html_bad_frame', `The 3D picture has the wrong size (${info.w}x${info.h}, expected ${size.w}x${size.h})`, { status: 502 });
-      }
-      await put(last); // a gap frame carries the picture before the gap
-    }
-    if (plan.length > files.length) await put(last); // the one hold frame
-    return { files, framesDrawn: plan.drawn.length, net: tab.net };
+    await drawSequence({ ...job, tab, style, hash: instance.hash, dir, guard, files });
+    return { files, framesDrawn: job.plan.drawn.length, net: tab.net };
   } catch (err) {
     failure = err;
     for (const f of files) fs.rmSync(f, { force: true });
