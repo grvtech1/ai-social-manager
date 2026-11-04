@@ -365,6 +365,60 @@ export function proposeInstances(scenes, transcript) {
     }
   }
 
+  // ── pass 1c: apple-toggles ("[label] ON karo" × 2+) ─────────────────────────
+  // Spec: "Use: security tips ('2FA ON', 'Auto-update ON'), checklists, 'settings I changed'".
+  // A sequence of 2+ "[spoken label(s)] ON karo" patterns in the same scene triggers a
+  // settings-toggle card. Rows come from spoken labels; ticks come from ON word start times.
+  //
+  // hinglish-ok: "ON karo" detection — this Hinglish phrase is what triggers the director to
+  // propose a settings toggle card; we parse narration tokens, not write on-screen UI text.
+  const _AT_SWITCH_DUR = 0.2;  // 6 frames at 30 fps
+
+  for (const scene of scenes) {
+    const sw = scene.words ?? [];
+    const _atHits = [];   // { label, onStart, anchorWordIdx }
+
+    for (let i = 0; i < sw.length; i++) {
+      if (clean(sw[i].text) !== 'on') continue;
+      const nextW = sw[i + 1];
+      if (!nextW || clean(nextW.text) !== 'karo') continue; // hinglish-ok: Hinglish action word matched from narration
+
+      // Collect label: 1–2 words BEFORE "ON" (stop at "on" or "karo" from prior pattern)
+      const labelWords = [];
+      for (let j = i - 1; j >= Math.max(0, i - 2); j--) {
+        const tw = clean(sw[j].text);
+        if (tw === 'karo' || tw === 'on') break; // hinglish-ok: stop tokens in narration parsing
+        labelWords.unshift(sw[j].text);           // preserve original case
+      }
+
+      if (labelWords.length > 0) {
+        const label = labelWords.join(' ');
+        if (label.length >= 1 && label.length <= 28) {
+          const anchorWordIdx = sw[i - labelWords.length]?.idx ?? sw[i].idx;
+          _atHits.push({ label, onStart: sw[i].start, anchorWordIdx });
+        }
+      }
+      i += 1; // skip "karo"
+    }
+
+    if (_atHits.length >= 2) {
+      const anchorIdx   = _atHits[0].anchorWordIdx;
+      const anchorWord  = sw.find((w) => w.idx === anchorIdx);
+      const anchorStart = anchorWord?.start ?? _atHits[0].onStart;
+      const rows  = _atHits.map((h) => h.label);
+      const ticks = _atHits.map((h) => Math.max(0, h.onStart - anchorStart));
+      const lastOnStart = _atHits[_atHits.length - 1].onStart;
+      const dur   = Math.max(3.0, lastOnStart - anchorStart + _AT_SWITCH_DUR + 0.6);
+
+      proposals.push({
+        move:   'apple-toggles',
+        anchor: { wordIdx: anchorIdx, phrase: rows[0] },
+        params: { rows, ticks },
+        duration: dur,
+      });
+    }
+  }
+
   // ── pass 2: numbers and steps (scene-by-scene for context) ─────────────────
   for (const scene of scenes) {
     const sw = scene.words ?? [];
