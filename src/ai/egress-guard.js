@@ -21,11 +21,14 @@ const PRIVATE_TAG = /<untrusted_(comment|request|attempt|feedback|dm|message|rep
 // His own typed requests, which prompts carry as plain text.
 const OWNER_TEXT = /\b(EDITOR REQUEST|OWNER REQUEST)\b/;
 const FEEDBACK_TAG = /<untrusted_feedback[\s>]/i;
+// groq-cf leg: a topic made from a viewer's comment (src/community/comments.js topicFromComment, origin audience_question) carries that
+// comment in its title and problem, and src/scripting/generate.js wraps it as <untrusted_topic origin="audience_question">: private work.
+const AUDIENCE_TOPIC = /<untrusted_topic\b[^>]*\borigin="audience_question"/i;
 
 const blocked = (message, hint = null) => new AppError('egress_blocked', message, { status: 412, hint });
 
 function hasPrivateMarker(...texts) {
-  return texts.some((t) => typeof t === 'string' && (PRIVATE_TAG.test(t) || OWNER_TEXT.test(t)));
+  return texts.some((t) => typeof t === 'string' && (PRIVATE_TAG.test(t) || OWNER_TEXT.test(t) || AUDIENCE_TOPIC.test(t)));
 }
 
 /** 'public' or 'private' for one AI call. */
