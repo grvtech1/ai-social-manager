@@ -46,7 +46,8 @@ export function assertProviderAllowed(provider, privacyClass) {
   if (providerAllows(provider, privacyClass)) return;
   throw blocked(
     `${provider?.label ?? 'This provider'} only gets public work, and this AI call is ${privacyClass === PRIVACY.PUBLIC ? 'public' : 'private'}: it was not sent there`,
-    'AgentRouter: public tasks only (news/idea summary, hooks, title, description, script from public facts, B-roll words).',
+    // groq-cf leg: the hint names the provider that was refused (it said "AgentRouter" for every one)
+    `${provider?.name ?? 'This provider'}: public tasks only (news/idea summary, hooks, title, description, script from public facts, B-roll words).`,
   );
 }
 
@@ -67,7 +68,9 @@ export function assertProviderHost(provider, url) {
 }
 
 // AgentRouter's own announcements (agentrouter.org/api/status, 25 Oct) name a second domain with the same API.
-const PUBLIC_ONLY_HOSTS = Object.freeze([...PROVIDERS.filter((p) => p.privacy !== 'any').map((p) => p.host), 'ps.air-outer.com']);
+// groq-cf leg: only relays are listed. Groq and Cloudflare are public-only as free LEGS, but api.groq.com is already on the
+// dashboard's main-AI allow-list (src/core/local-tools.js): a main AI he set to Groq himself keeps working as before.
+const PUBLIC_ONLY_HOSTS = Object.freeze([...PROVIDERS.filter((p) => p.privacy !== 'any' && p.relay).map((p) => p.host), 'ps.air-outer.com']);
 
 /** The main AI gets every task, private ones too: it may never be a public-only relay. */
 export function assertMainAiHost(baseUrl) {

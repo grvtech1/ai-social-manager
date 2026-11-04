@@ -4,10 +4,11 @@ import { providerAllows } from './egress-guard.js';
 
 // A pick that could not be asked for a reason of the app's own (no key, private work, a billed key, a paid model id) is
 // 'skipped': not that AI's failure. Anything the provider did (busy, down, too slow, out of quota) is its failure.
-const SKIPPED_KINDS = new Set(['no_key', 'private', 'billed', 'off', 'paid']);
+const SKIPPED_KINDS = new Set(['no_key', 'no_account_id', 'private', 'billed', 'off', 'paid']);
 
 const SAY = Object.freeze({
   no_key: { reason: 'no key', say: (n) => `${n} has no key` },
+  no_account_id: { reason: 'no account ID', say: (n) => `${n} needs its account ID (Setup → Secrets)` }, // groq-cf leg
   private: { reason: 'private', say: (n) => `${n} cannot handle this private task` },
   billed: { reason: 'billed key', say: (n) => `${n} key is billed (free tier off)` },
   off: { reason: 'off', say: (n) => `${n} is off for this task` },
@@ -38,6 +39,7 @@ export function errorKind(err) {
 /** Why a pick was not in this call's leg list at all (its key, the privacy class, a billed Gemini key). */
 export function unavailableKind(pick, { secrets, settings, privacyClass }) {
   if (!secrets?.has?.(pick.secretName)) return 'no_key';
+  if (pick.accountIdSecret && !secrets.has(pick.accountIdSecret)) return 'no_account_id'; // groq-cf leg
   if (!providerAllows(pick, privacyClass)) return 'private';
   if (pick.id === 'gemini' && settings?.ai?.gemini?.freeTier === false) return 'billed';
   return 'off';

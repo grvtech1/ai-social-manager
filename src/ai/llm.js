@@ -9,7 +9,8 @@ import { AppError, MissingRequirementError } from '../core/errors.js';
 import { canonicalJson, nowIso, sha256 } from '../core/util.js';
 import { checkBaseUrlChange } from '../core/local-tools.js';
 import { recordProviderHealth } from './provider-health.js';
-import { DEFAULT_FALLBACK_CHAIN, PROVIDERS, assertFreeModel, isAppLeg, providerById, readTaskPick } from './provider-registry.js';
+import { DEFAULT_FALLBACK_CHAIN, PROVIDERS, assertFreeModel, isAppLeg, legHasSecrets, providerById, readTaskPick } from './provider-registry.js';
+import { legBaseUrl } from './leg-endpoint.js'; // groq-cf leg
 import { addEvent } from '../jobs/queue.js';
 import { legOutcome, pickNote, unavailableKind } from './pick-note.js';
 import { isProviderFault, recordFailure, recordSuccess, resetCircuit, shouldSkip } from './circuit-breaker.js';
@@ -114,7 +115,7 @@ function availableFallbacks(settings, secrets, { privacyClass = PRIVACY.PRIVATE,
     .filter(Boolean)
     .filter((p) => isAppLeg(p.id)) // AgentRouter: off for the app (its terms forbid content work)
     .filter((p) => !only || only.includes(p.id))
-    .filter((p) => secrets.has(p.secretName))
+    .filter((p) => legHasSecrets(p, secrets)) // groq-cf leg: Cloudflare needs its account ID too
     // A Gemini key with freeTier: false is a billed key — using it as a free fallback would
     // record ₹0 while charging real money. Leave it out; the main Gemini path handles billing.
     .filter((p) => p.id !== 'gemini' || settings.ai.gemini?.freeTier !== false)
@@ -129,7 +130,7 @@ function legsRefusedForPrivacy(settings, secrets, first) {
 
 /** A key was saved (secrets API): the free leg that uses it is asked again at once, even if its circuit was open. */
 export function forgetLegFailures(secretName) {
-  PROVIDERS.filter((p) => p.secretName === secretName).forEach((p) => resetCircuit(p.id));
+  PROVIDERS.filter((p) => p.secretName === secretName || p.accountIdSecret === secretName).forEach((p) => resetCircuit(p.id)); // groq-cf leg: the account ID counts too
 }
 
 /**
@@ -227,10 +228,13 @@ async function tryLeg(leg, call) {
       break;
     }
     try {
+      // groq-cf leg: the account ID (Cloudflare) is read and checked first; an odd one stops here, before the token is read.
+      const baseUrl = await legBaseUrl(leg, secrets);
+      assertProviderHost(leg, `${baseUrl.replace(/\/$/, '')}/chat/completions`);
       // Only this leg's own key is sent, and only to this leg's own host.
       const apiKey = await secrets.get(leg.secretName);
       // The budget left now (reading the key took a moment too).
-      const result = await openaiCompatibleStructured({ baseUrl: leg.baseUrl, apiKey, model, system, user, schema, timeoutMs: Math.max(1, legTimeLeft(leg, startedAt, clock())), jsonMode: leg.jsonMode });
+      const result = await openaiCompatibleStructured({ baseUrl, apiKey, model, system, user, schema, timeoutMs: Math.max(1, legTimeLeft(leg, startedAt, clock())), jsonMode: leg.jsonMode, maxTokens: leg.maxOutputTokens });
       recordSuccess(leg.id);
       noteHealth(leg.id);
       // Free legs are $0 (OpenRouter ":free" ids, AgentRouter's credits are not money), so assertBudget never blocks them.
@@ -271,6 +275,12 @@ function noLegError(settings, secrets, { first, privacyClass }) {
       `${off.map((p) => p.name).join(', ')} is off for the app (its terms forbid content work), and no other free AI key is stored`,
       'Setup → Secrets: add the free Gemini key (aistudio.google.com) or an OpenRouter key (free models only).'
     );
+  }
+  // groq-cf leg: a Cloudflare token without its account ID is not an AI yet.
+  const half = PROVIDERS.filter((p) => isAppLeg(p.id) && p.accountIdSecret && secrets?.has?.(p.secretName) && !secrets.has(p.accountIdSecret));
+  if (half.length) {
+    return new MissingRequirementError(`${half.map((p) => p.name).join(', ')} needs its account ID too, and no other free AI key is stored`,
+      'Setup → Secrets: paste the Cloudflare account ID next to the API token.');
   }
   return new MissingRequirementError(
     'No AI provider is configured',

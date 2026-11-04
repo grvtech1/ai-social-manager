@@ -9,13 +9,15 @@
 import { randomInt } from 'node:crypto';
 import { AppError, invalid } from '../core/errors.js';
 import { askOneLeg } from './llm.js';
-import { TASK_PICKS, isFreeModelId, providerById } from './provider-registry.js';
+import { TASK_PICKS, isFreeModelFor, legHasSecrets, providerById } from './provider-registry.js';
 import { PRIVACY, assertNoFeedbackText, providerAllows, resolvePrivacyClass } from './egress-guard.js';
 import { circuitStatus } from './circuit-breaker.js';
 import { getProviderHealth } from './provider-health.js';
 import { errorKind } from './pick-note.js';
 
-export const COMPARE_PROVIDERS = Object.freeze([...TASK_PICKS.public]);
+// Always listed (with "no key" when missing). The opt-in legs (Groq, Cloudflare; groq-cf leg) are listed only when their keys exist.
+export const COMPARE_PROVIDERS = Object.freeze(TASK_PICKS.public.filter((id) => !providerById(id)?.optIn));
+const OPT_IN_PROVIDERS = Object.freeze(TASK_PICKS.public.filter((id) => providerById(id)?.optIn));
 // The tasks the engine accepts (the Studio and Ideas start 'script' and 'ideas': src/jobs/compare-job.js).
 export const COMPARE_TASKS = Object.freeze(['script', 'ideas', 'extract', 'imagepost', 'scene', 'comments']);
 const PRIVATE_TASKS = new Set(['scene', 'comments']);
@@ -30,6 +32,7 @@ const WHY = Object.freeze({
   billed: 'Gemini key is billed (free tier off): not in compare',
   paid: 'paid model: not in compare ($0 rule)',
   no_key: 'no key',
+  no_account_id: 'account ID missing (Setup → Secrets)', // groq-cf leg
   busy: 'busy / unavailable (failed recently, retry in 15 min)',
   quota: 'free daily quota used up',
 });
@@ -47,8 +50,9 @@ function whyNot({ p, model, settings, secrets, allowed, privacyClass, now }) {
   if (!allowed.includes(p.id)) return 'not_for_task';
   if (!providerAllows(p, privacyClass)) return 'private';
   if (p.id === 'gemini' && settings.ai.gemini?.freeTier === false) return 'billed';
-  if (p.freeModelsOnly && !isFreeModelId(model)) return 'paid';
+  if (!isFreeModelFor(p, model)) return 'paid';
   if (!secrets?.has?.(p.secretName)) return 'no_key';
+  if (!legHasSecrets(p, secrets)) return 'no_account_id'; // groq-cf leg: Cloudflare token saved, account ID not
   if (circuitStatus(p.id, now) === 'open') return 'busy';
   const health = getProviderHealth(p.id);
   if (health?.status === 'quota' && health.until && Date.parse(health.until) > now) return 'quota';
@@ -60,7 +64,8 @@ export function compareCandidates({ settings, secrets, task, privacyClass, now =
   assertTask(task);
   const allowed = PRIVATE_TASKS.has(task) ? TASK_PICKS.private : TASK_PICKS.public;
   const cls = classFor(task, privacyClass);
-  return COMPARE_PROVIDERS.map((id) => {
+  const listed = [...COMPARE_PROVIDERS, ...OPT_IN_PROVIDERS.filter((id) => secrets?.has?.(providerById(id).secretName))]; // groq-cf leg
+  return listed.map((id) => {
     const p = providerById(id);
     const model = settings.ai.fallbackModels?.[p.modelKey] || p.defaultModel;
     const whyCode = whyNot({ p, model, settings, secrets, allowed, privacyClass: cls, now });

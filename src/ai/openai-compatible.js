@@ -3,6 +3,7 @@
 import { z } from 'zod';
 import { AppError, IntegrationError, MissingRequirementError } from '../core/errors.js';
 import { extractJsonObject } from './json-repair.js';
+import { legDailyQuota } from './leg-quota.js'; // groq-cf leg
 
 /** True when the whole answer is one JSON object as sent (no fence, prose or trailing comma to repair). */
 function isCleanJsonObject(text) {
@@ -100,13 +101,20 @@ function redactKey(text, apiKey) {
   return whole.replace(/[A-Za-z0-9_-]{8,}/g, (tok) => ((apiKey && apiKey.includes(tok)) || KEY_LIKE.test(tok) ? '[key]' : tok));
 }
 
+/** The error object of a refusal body: { error }, Google's [{ error }], or Cloudflare's { errors: [{ code, message }] } (groq-cf leg). */
+function errorOf(body) {
+  const first = Array.isArray(body) ? body[0] : body;
+  const found = first?.error ?? first?.errors?.[0];
+  return found && typeof found === 'object' ? found : {};
+}
+
 /** What a refusing provider said (OpenAI-style { error: { type, code, message } }), never echoing the key. */
 async function refusal(res, apiKey) {
   let error = {};
   try {
     const body = await res.json();
     // Google's OpenAI-compatible endpoint wraps errors in an array: [{ "error": { ... } }].
-    error = (Array.isArray(body) ? body[0] : body)?.error ?? {};
+    error = errorOf(body);
   } catch { /* not JSON */ }
   const said = redactKey(error.message ?? '', apiKey).slice(0, 300);
   return { type: String(error.type ?? ''), code: String(error.code ?? ''), said };
@@ -117,8 +125,7 @@ async function refusal(res, apiKey) {
 async function refusal429(res, apiKey) {
   let error = {};
   try {
-    const body = await res.json();
-    error = (Array.isArray(body) ? body[0] : body)?.error ?? {};
+    error = errorOf(await res.json());
   } catch { /* not JSON */ }
   const said = redactKey(error.message ?? '', apiKey).slice(0, 300);
   return {
@@ -154,8 +161,9 @@ async function throwTooMany(res, baseUrl, apiKey, parsed = null) {
 /**
  * jsonMode: send response_format {type: json_object}. Off for providers where not every model supports it (the
  * schema is in the prompt either way, and the answer goes through the JSON repair step).
+ * maxTokens: sent as max_tokens when set; left out otherwise (the provider's own limit).
  */
-export async function openaiCompatibleStructured({ baseUrl, apiKey, model, system, user, schema, timeoutMs = 180_000, jsonMode = true, _delayFn = null }) {
+export async function openaiCompatibleStructured({ baseUrl, apiKey, model, system, user, schema, timeoutMs = 180_000, jsonMode = true, maxTokens = null, _delayFn = null }) {
   if (!model) throw new MissingRequirementError('No model is set for the OpenAI-compatible provider', 'Set the model name in Setup → AI.');
   const jsonSchema = z.toJSONSchema(schema);
   const controller = new AbortController();
@@ -170,6 +178,7 @@ export async function openaiCompatibleStructured({ baseUrl, apiKey, model, syste
       { role: 'user', content: user },
     ],
     ...(jsonMode ? { response_format: { type: 'json_object' } } : {}),
+    ...(maxTokens ? { max_tokens: maxTokens } : {}), // groq-cf leg: Workers AI answers at most 256 tokens unless told more
   });
   const fetchHeaders = { 'Content-Type': 'application/json', ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}) };
   const delayFn = _delayFn ?? abortableDelay;
@@ -214,6 +223,8 @@ export async function openaiCompatibleStructured({ baseUrl, apiKey, model, syste
         });
       } else {
         // Non-Gemini 429 or unclassifiable: use the already-parsed body.
+        const spentDay = legDailyQuota(parsed, baseUrl, res.headers.get('retry-after')); // groq-cf leg: a spent free day is a quota
+        if (spentDay) throw spentDay;
         await throwTooMany(res, baseUrl, apiKey, parsed);
       }
     }
