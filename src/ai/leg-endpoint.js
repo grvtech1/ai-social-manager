@@ -25,6 +25,19 @@ export async function legBaseUrl(provider, secrets) {
   return provider.baseUrl.replace('{account_id}', id);
 }
 
+/**
+ * Whether saving `value` for the Secrets slot `name` changes what is stored. Compared in memory only: nothing about the old value is kept.
+ * A slot with nothing stored counts as changed; one that cannot be read counts as NOT changed (fail closed: no budget reset).
+ */
+export async function secretWillChange(secrets, name, value) {
+  if (!secrets.has(name)) return true;
+  try {
+    return (await secrets.get(name)) !== value;
+  } catch {
+    return false;
+  }
+}
+
 /** The account ID inside a finished base URL (to hide it in error text); null for a leg without one. */
 export function legAccountId(provider, baseUrl) {
   if (!provider.accountIdSecret) return null;

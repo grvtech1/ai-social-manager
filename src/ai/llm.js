@@ -11,7 +11,7 @@ import { checkBaseUrlChange } from '../core/local-tools.js';
 import { recordProviderHealth } from './provider-health.js';
 import { DEFAULT_FALLBACK_CHAIN, PROVIDERS, assertFreeModel, isAppLeg, legHasSecrets, providerById, readTaskPick } from './provider-registry.js';
 import { legAccountId, legBaseUrl } from './leg-endpoint.js'; // groq-cf leg
-import { legBudgetAddUsage, legBudgetClaim, legBudgetRelease, legBudgetReset, legBudgetSpend } from './leg-budget.js'; // groq-cf leg
+import { legBudgetClaim, legBudgetRelease, legBudgetReset, legBudgetSettle, legBudgetSpend, promptTokenEstimate } from './leg-budget.js'; // groq-cf leg
 import { addEvent } from '../jobs/queue.js';
 import { legOutcome, pickNote, unavailableKind } from './pick-note.js';
 import { isProviderFault, recordFailure, recordSuccess, resetCircuit, shouldSkip } from './circuit-breaker.js';
@@ -131,10 +131,12 @@ function legsRefusedForPrivacy(settings, secrets, first) {
 }
 
 /** A key was saved (secrets API): the free leg that uses it is asked again at once, even if its circuit was open. */
-export function forgetLegFailures(secretName, db = null) {
+export function forgetLegFailures(secretName, db = null, { changed = true } = {}) {
   PROVIDERS.filter((p) => p.secretName === secretName || p.accountIdSecret === secretName).forEach((p) => {
     resetCircuit(p.id); // groq-cf leg: the account ID counts too
-    if (db) legBudgetReset(db, p.id); // and a new key may be another account: the leg's daily counts and spent day start again
+    // A DIFFERENT value may be another account: the leg's daily counts and spent day start again. Saving the same value again changes nothing
+    // there, so it cannot be used to get round the app's own cap.
+    if (db && changed) legBudgetReset(db, p.id);
   });
 }
 
@@ -238,7 +240,12 @@ async function tryLeg(leg, call) {
     }
     // groq-cf leg: ONE synchronous step before any await: a leg the app has stopped for today (its own daily budget, or a day the provider said
     // was spent) sends nothing; otherwise this call is counted now, so calls started together cannot pass the cap together.
-    const { blocked } = legBudgetClaim(db, leg, clock());
+    const { blocked, refused, reserved } = legBudgetClaim(db, leg, model, promptTokenEstimate(system, user), clock());
+    if (refused) { // a model with no Neuron rate fails closed: not called
+      notes.push(`${leg.id}: ${refused.message}`);
+      lastErr = refused;
+      continue;
+    }
     if (blocked) {
       noteHealth(leg.id, blocked);
       failures.push(`${leg.id}: ${blocked.message}`);
@@ -255,7 +262,7 @@ async function tryLeg(leg, call) {
       attempts += 1;
       // The budget left now (reading the key took a moment too).
       const result = await openaiCompatibleStructured({ baseUrl, apiKey, model, system, user, schema, timeoutMs: Math.max(1, legTimeLeft(leg, startedAt, clock())), jsonMode: leg.jsonMode, maxTokens: leg.maxOutputTokensByModel?.[model] ?? leg.maxOutputTokens, legQuota: true, now: clock, redirect: leg.noRedirect ? 'error' : null, redact: leg.accountIdSecret ? [legAccountId(leg, baseUrl)] : [] });
-      legBudgetAddUsage(db, leg, model, result.usage, clock());
+      legBudgetSettle(db, leg, model, result.usage, reserved, clock()); // the reserved worst case becomes the real usage
       recordSuccess(leg.id);
       noteHealth(leg.id);
       // Free legs are $0 (OpenRouter ":free" ids, AgentRouter's credits are not money), so assertBudget never blocks them.
@@ -269,8 +276,10 @@ async function tryLeg(leg, call) {
       if (err.usage && (err.usage.inputTokens > 0 || err.usage.outputTokens > 0)) {
         recordCost(db, settings, { provider: leg.id, operation, model: err.responseModel ?? model, units: err.usage, estimatedUsd: 0, actualUsd: 0, jobId, contentId });
       }
-      if (!sent) legBudgetRelease(db, leg.id, clock()); // a setup error: nothing reached the network, so the claimed call is given back
-      if (err.usage) legBudgetAddUsage(db, leg, model, err.usage, clock());
+      // A setup error: nothing reached the network, so the claimed call is given back. After a sent request the reservation stays unless the
+      // error carries usage numbers (a timeout, a dropped connection, a 5xx or a 429 counts as the worst case).
+      if (!sent) legBudgetRelease(db, leg.id, reserved, clock());
+      else if (err.usage) legBudgetSettle(db, leg, model, err.usage, reserved, clock());
       if (err.code === 'ai_quota') { quotaHits += 1; quotaUntil = err.details?.retryAfter ?? quotaUntil; }
       fault = fault || isProviderFault(err);
       noteHealth(leg.id, err);
@@ -352,7 +361,11 @@ async function tryFreeFallbacks({ originalError, primaryPaused = false, first = 
     notes.push(...tried.notes);
     lastErr = tried.lastErr ?? lastErr;
     spentTimes.push(tried.quotaUntil ?? null);
-    if (tried.lastErr && tried.lastErr.code !== 'ai_quota') transientErr = tried.lastErr;
+    // A leg that was not spent (busy, failing, skipped by its circuit, refused with only notes, or spent on some models only) may answer in minutes.
+    if (!tried.quotaUntil) {
+      transientErr = tried.lastErr && tried.lastErr.code !== 'ai_quota' ? tried.lastErr
+        : new AppError('ai_unavailable', `${leg.name}: ${tried.notes.at(-1) ?? tried.failures.at(-1) ?? 'not available right now'}`, { status: 503, retryable: true, hint: 'Try again in a few minutes.' });
+    }
   }
   // The wall (the job waits for the reset) only when EVERY tried leg is spent: the earliest reset is when one can answer again.
   const spentUntil = spentTimes.length && spentTimes.every(Boolean) ? spentTimes.reduce((a, b) => (Date.parse(a) <= Date.parse(b) ? a : b)) : null;

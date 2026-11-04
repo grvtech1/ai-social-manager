@@ -20,7 +20,7 @@ import { FACEBOOK_PUBLISH_SCOPE } from '../publishing/facebook.js';
 import { SECRET_DEFS } from '../core/secrets.js';
 import { aiPrimaryPause, clearAiPrimaryPause, describeProvider, forgetLegFailures } from '../ai/llm.js';
 import { clearModelCache, listModels } from '../ai/models.js';
-import { cleanLegSecret } from '../ai/leg-endpoint.js'; // groq-cf leg
+import { cleanLegSecret, secretWillChange } from '../ai/leg-endpoint.js'; // groq-cf leg
 import { AppError, invalid, conflict } from '../core/errors.js';
 import { LAPTOP_ONLY_JOBS } from './phone.js';
 import { localDate, parseJson } from '../core/util.js';
@@ -121,10 +121,12 @@ export function registerCore(router, ctx) {
     // Connected-account tokens are written only by connecting the account, never typed in (or replaced) here.
     if (SECRET_DEFS[name]?.internal) throw invalid('This one is stored by connecting the account in Publishing, not typed here');
     const body = await readJson(req, 50_000);
-    await secrets.set(name, cleanLegSecret(name, body.value)); // groq-cf leg: the Cloudflare account ID is checked when saved
+    const value = cleanLegSecret(name, body.value); // groq-cf leg: the Cloudflare account ID is checked when saved
+    const changed = await secretWillChange(secrets, name, value); // and a leg's daily budget restarts only for a DIFFERENT value
+    await secrets.set(name, value);
     db.audit('owner', 'secret.set', name);
     forgetOwner(db, name); // a Kaggle token: its account is asked again
-    forgetLegFailures(name, db); // a free AI leg's key (Gemini, OpenRouter, Groq, Cloudflare): asked again at once, its daily budget starts again
+    forgetLegFailures(name, db, { changed }); // a free AI leg's key (Gemini, OpenRouter, Groq, Cloudflare): asked again at once; its budget restarts only if the value changed
     if (AI_KEYS.has(name)) {
       clearAiPrimaryPause(db); // a new key: ask the main AI again at once
       clearModelCache(); // and list what the new key can use
