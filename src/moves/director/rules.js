@@ -373,6 +373,11 @@ export function proposeInstances(scenes, transcript) {
   // hinglish-ok: "ON karo" detection — this Hinglish phrase is what triggers the director to
   // propose a settings toggle card; we parse narration tokens, not write on-screen UI text.
   const _AT_SWITCH_DUR = 0.2;  // 6 frames at 30 fps
+  const _AT_EXIT_DUR   = 0.2;  // spec: 0.2 s exit fade
+
+  // hinglish-ok: Hinglish connector/filler tokens that must be skipped when collecting
+  // the label words before "ON karo" — prevents "pehle 2FA", "notifications bhi", etc.
+  const _AT_FILLERS = new Set(['bhi', 'phir', 'aur', 'pehle', 'toh', 'sabse', 'ya', 'ab']);
 
   for (const scene of scenes) {
     const sw = scene.words ?? [];
@@ -383,18 +388,22 @@ export function proposeInstances(scenes, transcript) {
       const nextW = sw[i + 1];
       if (!nextW || clean(nextW.text) !== 'karo') continue; // hinglish-ok: Hinglish action word matched from narration
 
-      // Collect label: 1–2 words BEFORE "ON" (stop at "on" or "karo" from prior pattern)
+      // Collect label: 1–2 words BEFORE "ON" (stop at "on" or "karo" from prior pattern),
+      // skipping Hinglish filler/connector tokens so they never land on the card.
+      let anchorWordJ = i;      // actual word-array index of the first collected label word
       const labelWords = [];
       for (let j = i - 1; j >= Math.max(0, i - 2); j--) {
         const tw = clean(sw[j].text);
-        if (tw === 'karo' || tw === 'on') break; // hinglish-ok: stop tokens in narration parsing
-        labelWords.unshift(sw[j].text);           // preserve original case
+        if (tw === 'karo' || tw === 'on') break;        // hinglish-ok: stop tokens in narration parsing
+        if (_AT_FILLERS.has(tw)) continue;              // hinglish-ok: skip Hinglish connector/filler
+        labelWords.unshift(sw[j].text);                 // preserve original case
+        anchorWordJ = j;                                // track first (leftmost) label word
       }
 
       if (labelWords.length > 0) {
         const label = labelWords.join(' ');
         if (label.length >= 1 && label.length <= 28) {
-          const anchorWordIdx = sw[i - labelWords.length]?.idx ?? sw[i].idx;
+          const anchorWordIdx = sw[anchorWordJ]?.idx ?? sw[i].idx;
           _atHits.push({ label, onStart: sw[i].start, anchorWordIdx });
         }
       }
@@ -408,7 +417,8 @@ export function proposeInstances(scenes, transcript) {
       const rows  = _atHits.map((h) => h.label);
       const ticks = _atHits.map((h) => Math.max(0, h.onStart - anchorStart));
       const lastOnStart = _atHits[_atHits.length - 1].onStart;
-      const dur   = Math.max(3.0, lastOnStart - anchorStart + _AT_SWITCH_DUR + 0.6);
+      // + 0.5 hold + EXIT_DUR so the hold window is exactly 0.5 s before the exit starts.
+      const dur   = Math.max(3.0, lastOnStart - anchorStart + _AT_SWITCH_DUR + 0.5 + _AT_EXIT_DUR);
 
       proposals.push({
         move:   'apple-toggles',
