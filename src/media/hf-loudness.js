@@ -5,15 +5,15 @@
 // (0.70795 linear) so the stereo output measures the same LUFS as the mono source did.
 // Identical logic to AI-PopUp-work/reels/breach-v3/hf/finalize.mjs (28 Oct 2026).
 import path from 'node:path';
-import { audioStats, ffmpeg } from './ffmpeg.js';
+import { audioStats as realAudioStats, ffmpeg as realFfmpeg } from './ffmpeg.js';
 import { AppError } from '../core/errors.js';
 
 // 10^(-3.01/20) ≈ 0.70795 — compensates for BS.1770 stereo channel sum.
-const PAN_FACTOR = '0.70795';
+export const PAN_FACTOR = '0.70795';
 const PAN_STEREO = `pan=stereo|c0=${PAN_FACTOR}*c0|c1=${PAN_FACTOR}*c0`;
 
 // -14 LUFS is the platform target; ±0.5 LU tolerance (finalize.mjs uses the same bound).
-const TARGET_LUFS = -14;
+export const DEFAULT_TARGET_LUFS = -14;
 const TOLERANCE_LU = 0.5;
 
 /**
@@ -23,24 +23,32 @@ const TOLERANCE_LU = 0.5;
  * @param {string} rawMp4   - Path to the raw HF render MP4 (mono-in-both-channels audio).
  * @param {string} voiceWav - Path to the mono WAV voice file used for the render.
  * @param {string} outMp4   - Destination path for the finalized MP4.
- * @param {{ signal?: AbortSignal }} [opts]
+ * @param {{ signal?: AbortSignal, premixed?: boolean, targetLufs?: number, _ffmpeg?: Function, _audioStats?: Function }} [opts]
+ *   premixed: voiceWav is already a finished STEREO mix at the target loudness (C3 score + SFX mix),
+ *             so it is not panned from its left channel again. Default false = unchanged behaviour.
+ *   targetLufs: loudness the file must measure (default -14, tolerance +/-0.5 LU).
+ *   _ffmpeg / _audioStats: injectable for tests.
  * @returns {Promise<{ lufs: number }>} Integrated LUFS of the finished file.
  */
-export async function finalizeHfAudio(rawMp4, voiceWav, outMp4, { signal } = {}) {
+export async function finalizeHfAudio(rawMp4, voiceWav, outMp4, {
+  signal, premixed = false, targetLufs = DEFAULT_TARGET_LUFS, _ffmpeg = realFfmpeg, _audioStats = realAudioStats,
+} = {}) {
   // Copy video from rawMp4, audio from voiceWav, pan -3.01 dB per channel, AAC 192 k.
   // apad/aresample: handle minor length differences between the two sources.
-  await ffmpeg([
+  // premixed: the stereo mix is used as it is (no pan).
+  const channelPrefix = premixed ? '' : `${PAN_STEREO},`;
+  await _ffmpeg([
     '-y', '-i', rawMp4, '-i', voiceWav,
     '-map', '0:v:0', '-map', '1:a:0',
     '-c:v', 'copy',
-    '-af', `${PAN_STEREO},aresample=48000,apad`,
+    '-af', `${channelPrefix}aresample=48000,apad`,
     '-shortest',
     '-c:a', 'aac', '-b:a', '192k',
     '-movflags', '+faststart',
     outMp4,
   ], { signal, timeoutMs: 5 * 60_000 });
 
-  const { integratedLufs } = await audioStats(outMp4);
+  const { integratedLufs } = await _audioStats(outMp4);
   if (!Number.isFinite(integratedLufs)) {
     // Silent or unmeasurable audio: the voice file is likely empty or corrupt.
     throw new AppError(
@@ -49,11 +57,13 @@ export async function finalizeHfAudio(rawMp4, voiceWav, outMp4, { signal } = {})
       { retryable: false, hint: 'The voice WAV may be silent or too short for BS.1770 measurement.' }
     );
   }
-  if (Math.abs(integratedLufs - TARGET_LUFS) > TOLERANCE_LU) {
+  if (Math.abs(integratedLufs - targetLufs) > TOLERANCE_LU) {
     throw new AppError(
       'hf_loudness',
-      `${path.basename(outMp4)}: ${integratedLufs} LUFS — want ${TARGET_LUFS} ±${TOLERANCE_LU} LU`,
-      { retryable: false, hint: 'Re-master the voice WAV to -14 LUFS before rendering.' }
+      `${path.basename(outMp4)}: ${integratedLufs} LUFS — want ${targetLufs} ±${TOLERANCE_LU} LU`,
+      { retryable: false, hint: premixed
+        ? 'The score + SFX mix did not reach the loudness target — check the music/SFX files.'
+        : 'Re-master the voice WAV to -14 LUFS before rendering.' }
     );
   }
   return { lufs: integratedLufs };

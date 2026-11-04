@@ -395,6 +395,8 @@ export function createHandlers({ db, secrets, getSettings, quickTunnel = null, v
       contentId: payload.contentId,
       // M3 security: disclosureProfile from the job payload (server-side, trusted), never spec.json.
       disclosureProfile: payload.disclosureProfile ?? null,
+      // C3: optional score + SFX mix; absent = off (the job then runs exactly as before). Payload only, never spec.json.
+      audioMix: payload.audioMix ?? null,
       // H2: animated projects live in animatedProjectsRoot(), not reelsProjectsRoot().
       // payload.root === 'animated' is set by enqueueAnimatedRender; all other reels.render
       // jobs continue to use reelsProjectsRoot() (unchanged from before).

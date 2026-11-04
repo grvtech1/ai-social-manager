@@ -14,7 +14,8 @@ import { canonicalJson, newId, nowIso, sha256, sha256File } from '../core/util.j
 import { AppError, MissingRequirementError, conflict } from '../core/errors.js';
 import { probe } from '../media/ffmpeg.js';
 import { ffmpeg } from '../media/ffmpeg.js';
-import { finalizeHfAudio } from '../media/hf-loudness.js';
+import { finalizeHfAudio, DEFAULT_TARGET_LUFS } from '../media/hf-loudness.js';
+import { stripAbsPaths } from '../core/strip-paths.js';
 import { createContentItem, addVersion, getItem } from '../content/store.js';
 import { transition } from '../content/states.js';
 import { afterRenderFiledSafe } from '../content/after-render.js';
@@ -63,20 +64,8 @@ function isRendererMissing(text) {
   return false;
 }
 
-/**
- * Strip Windows and Unix absolute paths from a string so they never appear in error messages.
- * Replaces drive-letter paths (C:\... or C:/...) with <path>.
- * E: Regex stops at end-of-line or next quote/backtick, NOT at spaces, so paths with
- * spaces in directory names are fully stripped (e.g. C:\Users\Gaurav\Documents\Deops mentor\x).
- * Also strips UNC paths (\\server\share\...).
- */
-function stripAbsPaths(text) {
-  return text
-    // Drive-letter paths: stop at EOL or the next quote/backtick/paren (not at spaces)
-    .replace(/[A-Za-z]:[/\\][^\n"'`)]*/g, '<path>')
-    // UNC paths: \\server\share\...
-    .replace(/\\\\[^\n"'`)]*/g, '<path>');
-}
+// stripAbsPaths lives in src/core/strip-paths.js; re-exported so every existing import keeps working.
+export { stripAbsPaths };
 
 /**
  * Scan composition files for external URL references at fetch positions.
@@ -412,6 +401,19 @@ export async function reelsRenderJob({
   _snapshotProject = snapshotProject,
   /** F: Job's own DB id (excluded from duplicate-running check). */
   jobId = null,
+  /**
+   * C3 (3 Nov 2026): OPTIONAL original score + SFX under the narration. Default null = OFF, and the job then
+   * behaves exactly as before. Shape: { music?: 'audio/music.wav', sfx?: 'audio/sfx_events.json',
+   * duckDb?: 9, musicDb?: 0, targetLufs?: -14, alreadyDucked?: false } — paths relative to the project folder
+   * (read from the snapshot). alreadyDucked: true = the stems (audio_reel.py) are already ducked under the speech,
+   * so the app applies no duck of its own. Validated in reels-audio-mix.js. Comes from the job payload only,
+   * never from spec.json.
+   */
+  audioMix = null,
+  /** Injectable for tests: the mixer (default = mixReelAudio, loaded only when audioMix is set). */
+  _mixAudio = null,
+  /** Injectable for tests: the loudness finalizer (default = finalizeHfAudio). */
+  _finalize = finalizeHfAudio,
 } = {}) {
   signal?.throwIfAborted();
 
@@ -516,9 +518,28 @@ export async function reelsRenderJob({
   fs.mkdirSync(stagingDir, { recursive: true });
   const finalMp4 = path.join(stagingDir, 'final.mp4');
   try {
-    log('reels.render: finalizing loudness (HF mono → stereo -3.01 dB pan)');
     // A: Use snapVoice (the snapshot copy of the voice file) for loudness finalization.
-    const { lufs } = await finalizeHfAudio(rawRender, snapVoice, finalMp4, { signal });
+    let finalizeSource = snapVoice;
+    let finalizeOpts = { signal };
+    let mixedWav = null;
+    if (audioMix) {
+      // C3: score under the voice + SFX at their times, mastered to the target. Inputs are read from the
+      // snapshot (snapDir), so they were already checked for links/junctions by snapshotProject.
+      const mixAudio = _mixAudio ?? (await import('./reels-audio-mix.js')).mixReelAudio;
+      mixedWav = path.join(stagingDir, 'audio-mix.wav');
+      log('reels.render: mixing score + SFX under the narration');
+      const mixed = await mixAudio({
+        projectDir: snapDir, voiceFile: snapVoice, videoFile: rawRender, audioMix, outWav: mixedWav, signal,
+      });
+      signal?.throwIfAborted();
+      finalizeSource = mixedWav;
+      finalizeOpts = { signal, premixed: true, targetLufs: mixed?.targetLufs ?? audioMix.targetLufs ?? DEFAULT_TARGET_LUFS };
+    } else {
+      log('reels.render: finalizing loudness (HF mono → stereo -3.01 dB pan)');
+    }
+    const { lufs } = await _finalize(rawRender, finalizeSource, finalMp4, finalizeOpts);
+    // The mix WAV is a working file: it must not travel into the media folder with final.mp4.
+    if (mixedWav) { try { fs.rmSync(mixedWav, { force: true }); } catch { /* best effort */ } }
     log(`reels.render: finalized loudness = ${lufs} LUFS`);
     signal?.throwIfAborted();
 
