@@ -33,6 +33,7 @@ const WHY = Object.freeze({
   paid: 'paid model: not in compare ($0 rule)',
   no_key: 'no key',
   no_account_id: 'account ID missing (Setup → Secrets)', // groq-cf leg
+  over_limit: `only ${LABELS.length} AIs take part in one compare`,
   busy: 'busy / unavailable (failed recently, retry in 15 min)',
   quota: 'free daily quota used up',
 });
@@ -65,10 +66,14 @@ export function compareCandidates({ settings, secrets, task, privacyClass, now =
   const allowed = PRIVATE_TASKS.has(task) ? TASK_PICKS.private : TASK_PICKS.public;
   const cls = classFor(task, privacyClass);
   const listed = [...COMPARE_PROVIDERS, ...OPT_IN_PROVIDERS.filter((id) => secrets?.has?.(providerById(id).secretName))]; // groq-cf leg
+  let taking = 0;
   return listed.map((id) => {
     const p = providerById(id);
     const model = settings.ai.fallbackModels?.[p.modelKey] || p.defaultModel;
-    const whyCode = whyNot({ p, model, settings, secrets, allowed, privacyClass: cls, now });
+    // groq-cf leg: a compare shows at most LABELS.length results, so the first ones in the registry's order take part and the
+    // rest are left out here, in the open: the plan and the run then use the same lineup.
+    const whyCode = whyNot({ p, model, settings, secrets, allowed, privacyClass: cls, now }) ?? (taking >= LABELS.length ? 'over_limit' : null);
+    if (!whyCode) taking += 1;
     return Object.freeze({ id, name: p.name, model, eligible: !whyCode, whyCode, why: whyCode ? WHY[whyCode] : null });
   });
 }
@@ -114,6 +119,7 @@ export function shuffle(list) {
 /** A failed result's line, without the AI's name or host (the view is blind until he picks). */
 export function compareError(err) {
   if (err?.code === 'ai_leg_busy') return 'busy / unavailable';
+  if (err?.code === 'leg_setup_invalid') return 'account ID is not valid (Setup → Secrets)'; // groq-cf leg: only this AI fails
   const { kind, status } = errorKind(err);
   const http = Number(err?.status) ? ` (HTTP ${Number(err.status)})` : '';
   const text = {
@@ -150,7 +156,7 @@ export async function runCompareCalls({ db, secrets, settings, task, system, use
   const skipped = candidates.filter((c) => !c.eligible).map((c) => ({ name: c.name, why: c.why }));
   if (eligible.length < MIN_CONTESTANTS) throw new AppError('compare_too_few', tooFewText(candidates), { status: 409 });
   beforeCalls?.();
-  const lineup = order(eligible).slice(0, LABELS.length);
+  const lineup = order(eligible).slice(0, LABELS.length); // eligible is already at most LABELS.length (compareCandidates), as in the plan
   const args = { db, secrets, settings, task, system, user, schema, schemaName, jobId, contentId, privacyClass: cls, now };
   const entries = await Promise.all(lineup.map((c, i) => askOne(c, LABELS[i], args, now)));
   return { privacyClass: cls, entries, skipped };

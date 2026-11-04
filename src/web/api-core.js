@@ -20,6 +20,7 @@ import { FACEBOOK_PUBLISH_SCOPE } from '../publishing/facebook.js';
 import { SECRET_DEFS } from '../core/secrets.js';
 import { aiPrimaryPause, clearAiPrimaryPause, describeProvider, forgetLegFailures } from '../ai/llm.js';
 import { clearModelCache, listModels } from '../ai/models.js';
+import { cleanLegSecret } from '../ai/leg-endpoint.js'; // groq-cf leg
 import { AppError, invalid, conflict } from '../core/errors.js';
 import { LAPTOP_ONLY_JOBS } from './phone.js';
 import { localDate, parseJson } from '../core/util.js';
@@ -120,7 +121,7 @@ export function registerCore(router, ctx) {
     // Connected-account tokens are written only by connecting the account, never typed in (or replaced) here.
     if (SECRET_DEFS[name]?.internal) throw invalid('This one is stored by connecting the account in Publishing, not typed here');
     const body = await readJson(req, 50_000);
-    await secrets.set(name, body.value);
+    await secrets.set(name, cleanLegSecret(name, body.value)); // groq-cf leg: the Cloudflare account ID is checked when saved
     db.audit('owner', 'secret.set', name);
     forgetOwner(db, name); // a Kaggle token: its account is asked again
     forgetLegFailures(name); // a free AI leg's key (Gemini, OpenRouter, AgentRouter): asked again at once

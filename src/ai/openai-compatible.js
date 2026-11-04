@@ -98,7 +98,8 @@ const KEY_LIKE = /^(sk-|rk-|AIza|gh[pousr]_|github_pat_)/;
 /** The text with the key removed: whole, any 8+ character piece of it (a provider may echo part), or key-like tokens. */
 function redactKey(text, apiKey) {
   const whole = apiKey ? String(text ?? '').split(apiKey).join('[key]') : String(text ?? '');
-  return whole.replace(/[A-Za-z0-9_-]{8,}/g, (tok) => ((apiKey && apiKey.includes(tok)) || KEY_LIKE.test(tok) ? '[key]' : tok));
+  // groq-cf leg: a Cloudflare account ID (32 lowercase hex) is in the request path, which a provider error may echo
+  return whole.replace(/\b[a-f0-9]{32}\b/g, '[id]').replace(/[A-Za-z0-9_-]{8,}/g, (tok) => ((apiKey && apiKey.includes(tok)) || KEY_LIKE.test(tok) ? '[key]' : tok));
 }
 
 /** The error object of a refusal body: { error }, Google's [{ error }], or Cloudflare's { errors: [{ code, message }] } (groq-cf leg). */
@@ -162,8 +163,11 @@ async function throwTooMany(res, baseUrl, apiKey, parsed = null) {
  * jsonMode: send response_format {type: json_object}. Off for providers where not every model supports it (the
  * schema is in the prompt either way, and the answer goes through the JSON repair step).
  * maxTokens: sent as max_tokens when set; left out otherwise (the provider's own limit).
+ * legQuota: the caller is a free leg (src/ai/llm.js tryLeg): a spent Groq / Cloudflare day is an ai_quota with its reset time. A main AI
+ * that happens to be on Groq keeps the plain rate-limit error (a fallback trigger). `now` is the clock for that reset time.
+ * Requests never follow a redirect: a key must not be forwarded to another host.
  */
-export async function openaiCompatibleStructured({ baseUrl, apiKey, model, system, user, schema, timeoutMs = 180_000, jsonMode = true, maxTokens = null, _delayFn = null }) {
+export async function openaiCompatibleStructured({ baseUrl, apiKey, model, system, user, schema, timeoutMs = 180_000, jsonMode = true, maxTokens = null, legQuota = false, now = Date.now, _delayFn = null }) {
   if (!model) throw new MissingRequirementError('No model is set for the OpenAI-compatible provider', 'Set the model name in Setup → AI.');
   const jsonSchema = z.toJSONSchema(schema);
   const controller = new AbortController();
@@ -185,7 +189,7 @@ export async function openaiCompatibleStructured({ baseUrl, apiKey, model, syste
 
   let res;
   try {
-    res = await fetch(fetchUrl, { method: 'POST', signal: controller.signal, headers: fetchHeaders, body: fetchBody });
+    res = await fetch(fetchUrl, { method: 'POST', redirect: 'error', signal: controller.signal, headers: fetchHeaders, body: fetchBody });
   } catch (err) {
     clearTimeout(timer);
     throw new IntegrationError(`Could not reach ${new URL(baseUrl).host}: ${err?.name === 'AbortError' ? 'timeout' : redactKey(err?.message, apiKey)}`, { retryable: true });
@@ -202,7 +206,7 @@ export async function openaiCompatibleStructured({ baseUrl, apiKey, model, syste
         // Short per-minute delay: wait and retry once inline rather than failing the job.
         await delayFn(geminiAction.delayMs, controller.signal);
         try {
-          res = await fetch(fetchUrl, { method: 'POST', signal: controller.signal, headers: fetchHeaders, body: fetchBody });
+          res = await fetch(fetchUrl, { method: 'POST', redirect: 'error', signal: controller.signal, headers: fetchHeaders, body: fetchBody });
         } catch (err) {
           throw new IntegrationError(`Could not reach ${new URL(baseUrl).host}: ${err?.name === 'AbortError' ? 'timeout' : redactKey(err?.message, apiKey)}`, { retryable: true });
         }
@@ -223,7 +227,7 @@ export async function openaiCompatibleStructured({ baseUrl, apiKey, model, syste
         });
       } else {
         // Non-Gemini 429 or unclassifiable: use the already-parsed body.
-        const spentDay = legDailyQuota(parsed, baseUrl, res.headers.get('retry-after')); // groq-cf leg: a spent free day is a quota
+        const spentDay = legQuota ? legDailyQuota(parsed, baseUrl, res.headers.get('retry-after'), now()) : null; // groq-cf leg: a spent free day is a quota
         if (spentDay) throw spentDay;
         await throwTooMany(res, baseUrl, apiKey, parsed);
       }

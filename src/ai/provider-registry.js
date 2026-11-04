@@ -41,6 +41,7 @@ const freezeEntry = (p) => Object.freeze({
   ...p,
   backupModels: Object.freeze([...(p.backupModels ?? [])]),
   ...(p.allowedModels ? { allowedModels: Object.freeze([...p.allowedModels]) } : {}), // groq-cf leg
+  ...(p.maxOutputTokensByModel ? { maxOutputTokensByModel: Object.freeze({ ...p.maxOutputTokensByModel }) } : {}),
 });
 
 /**
@@ -51,7 +52,7 @@ const freezeEntry = (p) => Object.freeze({
  * why, in Hinglish, for Setup → AI).
  * groq-cf leg fields: allowedModels = the only model ids that may be sent (a free-plan list, like OpenRouter's ":free"; with
  * freeModelsOnly). optIn = used and listed in a compare only when its key is stored. accountIdSecret = a second Secrets slot
- * the base URL needs ({account_id}); the leg is usable only when both are stored. maxOutputTokens = sent as max_tokens.
+ * the base URL needs ({account_id}); the leg is usable only when both are stored. maxOutputTokens = sent as max_tokens (maxOutputTokensByModel lowers it for one model).
  */
 export const PROVIDERS = Object.freeze([
   {
@@ -128,6 +129,8 @@ export const PROVIDERS = Object.freeze([
     modelKey: 'cloudflare',
     jsonMode: false,
     maxOutputTokens: 8192,
+    // llama-3.3-70b has a 24,000-token context (its model page): a smaller output limit leaves room for the prompt.
+    maxOutputTokensByModel: { '@cf/meta/llama-3.3-70b-instruct-fp8-fast': 4096 },
     timeoutMs: 150_000,
     freeModelsOnly: true,
     privacy: 'public_only',
