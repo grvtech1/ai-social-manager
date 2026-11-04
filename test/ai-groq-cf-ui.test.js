@@ -16,7 +16,7 @@ import { fakeSecrets } from './ai-leg-helpers.js';
 // UI helpers only read the CSRF meta tag at import.
 const oldDocument = globalThis.document;
 globalThis.document = { querySelector: () => null };
-const { legRowsHtml } = await import('../public/js/views/ai-leg-status.js');
+const { legRowsHtml, freeKeyWarning, mainAiGroqNote } = await import('../public/js/views/ai-leg-status.js');
 if (oldDocument === undefined) delete globalThis.document;
 else globalThis.document = oldDocument;
 
@@ -109,10 +109,69 @@ test('a leg he put in the order shows its place; the model comes from his settin
 
 test('the AI tab draws the rows from the Secrets list it already loads, and the page text has no Hinglish', () => {
   const src = readFileSync(new URL('../public/js/views/setup.js', import.meta.url), 'utf8');
-  assert.match(src, /legRowsHtml\(\{ settings: fresh, has \}\)/);
+  assert.match(src, /legRowsHtml\(\{ settings: fresh, has, budgets: legBudgets \}\)/);
   const rows = readFileSync(new URL('../public/js/views/ai-leg-status.js', import.meta.url), 'utf8');
   assert.doesNotMatch(rows, /style="/, 'CSP: no inline style');
   assert.ok(PROVIDERS.some((p) => p.id === 'groq'));
+});
+
+test('the card tells the truth: a leg also runs when picked for a public task or included in AI compare, once its key is saved', () => {
+  const out = draw(defaultSettings());
+  assert.match(out, /pick them for a public task/);
+  assert.match(out, /AI compare/);
+  assert.doesNotMatch(out, /only after you add/);
+  assert.doesNotMatch(out, /never calls a leg/i);
+  for (const leg of AI_LEGS) assert.doesNotMatch(leg.note, /off until/i, leg.id);
+});
+
+test('the leg status shows "Daily limit reached" in simple English when the app has stopped a leg, and the use so far otherwise', () => {
+  const budgets = [
+    { id: 'groq', calls: 800, callCap: 800, tokens: 5, tokenCap: 160_000, spentUntil: null, limitReached: true, resetAt: '2026-11-05T00:00:00.000Z' },
+    { id: 'cloudflare', calls: 7, callCap: 100, tokens: 0, tokenCap: null, spentUntil: null, limitReached: false, resetAt: '2026-11-05T00:00:00.000Z' },
+  ];
+  const out = String(legRowsHtml({ settings: defaultSettings(), has: () => true, budgets }));
+  const groq = out.split('data-leg="groq"')[1].split('data-leg="cloudflare"')[0];
+  assert.match(groq, /Daily limit reached/);
+  assert.match(groq, /resets 00:00 UTC/);
+  const cf = out.split('data-leg="cloudflare"')[1];
+  assert.match(cf, /Today: 7 of 100 calls/);
+  assert.doesNotMatch(cf, /Daily limit reached/);
+  assert.doesNotMatch(draw(defaultSettings()), /Today:|Daily limit/, 'no numbers without the budget data');
+});
+
+test('the key warning: nothing stored, or only public-work keys stored, is said in plain words; any private-work key silences it', () => {
+  const only = (...names) => (n) => names.includes(n);
+  assert.equal(freeKeyWarning({ freeFallbacks: true, has: only() }), 'none');
+  assert.equal(freeKeyWarning({ freeFallbacks: true, has: only('cloudflare_api_token') }), 'none', 'a token without the account ID is not a key yet');
+  assert.equal(freeKeyWarning({ freeFallbacks: true, has: only('groq_api_key') }), 'public_only');
+  assert.equal(freeKeyWarning({ freeFallbacks: true, has: only('cloudflare_api_token', 'cloudflare_account_id') }), 'public_only');
+  for (const key of ['gemini_api_key', 'openrouter_api_key', 'github_models_token']) assert.equal(freeKeyWarning({ freeFallbacks: true, has: only(key, 'groq_api_key') }), null, key);
+  assert.equal(freeKeyWarning({ freeFallbacks: false, has: only() }), null);
+});
+
+test('a main AI set to api.groq.com gets a note: it can get private work; the Groq leg itself is public work only', () => {
+  const settings = (baseUrl, provider = 'openai_compatible') => ({ ai: { provider, openaiCompatible: { baseUrl } } });
+  const note = mainAiGroqNote(settings('https://api.groq.com/openai/v1'));
+  assert.match(note, /Groq as main AI can get private work/);
+  assert.match(note, /public work only/);
+  for (const other of [settings('https://api.openai.com/v1'), settings('https://api.groq.com.evil.example/v1'), settings('not a url'), settings('https://api.groq.com/openai/v1', 'gemini'), { ai: { provider: 'template' } }]) {
+    assert.equal(mainAiGroqNote(other), null, JSON.stringify(other));
+  }
+});
+
+test('Setup → AI draws the budget, the key warning and the Groq note; the stale "both Gemini and OpenRouter" texts are gone', () => {
+  const setup = readFileSync(new URL('../public/js/views/setup.js', import.meta.url), 'utf8');
+  assert.match(setup, /freeKeyWarning\(/);
+  assert.match(setup, /mainAiGroqNote\(/);
+  assert.match(setup, /\/api\/ai\/health/);
+  assert.doesNotMatch(setup, /!has\('gemini_api_key'\) && !has\('openrouter_api_key'\) && !has\('github_models_token'\)/, 'the old warning ignored Groq and Cloudflare');
+  const view = (f) => readFileSync(new URL(`../public/js/views/${f}`, import.meta.url), 'utf8');
+  assert.doesNotMatch(view('research-extra.js'), /both Gemini and OpenRouter/);
+  assert.match(view('community.js'), /Groq and Cloudflare are never used here/, 'comments are private work: only Gemini and OpenRouter');
+  assert.doesNotMatch(readFileSync(new URL('../src/jobs/compare-job.js', import.meta.url), 'utf8'), /add free keys for Gemini and OpenRouter;/);
+  const docs = readFileSync(new URL('../docs/CREDENTIALS.md', import.meta.url), 'utf8');
+  assert.doesNotMatch(docs, /never calls a leg that is not in the order/);
+  assert.match(docs, /pick them for a public task/i);
 });
 
 // ── AI compare (muqabla) ────────────────────────────────────────────────────
@@ -131,7 +190,7 @@ test('compare: Groq joins a public compare when its key exists, Cloudflare when 
   const names = ['gemini_api_key', 'openrouter_api_key', 'groq_api_key', 'cloudflare_api_token', 'cloudflare_account_id'];
   const list = compareCandidates({ settings, secrets: fakeSecrets(names), task: 'script', privacyClass: 'public' });
   assert.deepEqual(list.map((c) => c.id), ['gemini', 'openrouter', 'groq', 'cloudflare']);
-  assert.ok(list.every((c) => c.eligible));
+  assert.deepEqual(list.filter((c) => c.eligible).map((c) => c.id), ['gemini', 'openrouter', 'groq'], 'at most three take part; the fourth is left out in the open');
   assert.equal(list.find((c) => c.id === 'groq').model, 'openai/gpt-oss-120b');
   assert.equal(list.find((c) => c.id === 'cloudflare').model, '@cf/openai/gpt-oss-120b');
   const plan = comparePlan({ settings, secrets: fakeSecrets(names), task: 'script', privacyClass: 'public' });

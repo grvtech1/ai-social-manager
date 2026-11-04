@@ -87,7 +87,7 @@ test('a stored account ID with odd characters is refused before the token is rea
   const get = secrets.get;
   secrets.get = async (name) => (name === 'cloudflare_account_id' ? (secrets.read.push(name), '../../evil.example/x') : get(name));
   await assert.rejects(structuredCall(args(db, orderOnly(db, { fallbackChain: ['cloudflare'] }), secrets)), (err) => {
-    assert.equal(err.code, 'egress_blocked');
+    assert.equal(err.code, 'leg_setup_invalid');
     assert.match(err.message, /account ID/);
     return true;
   });

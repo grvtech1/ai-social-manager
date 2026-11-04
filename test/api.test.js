@@ -227,6 +227,18 @@ test('secrets are write-only through the API', async () => {
   assert.equal(fs.existsSync(path.join(dataDir, 'secrets', 'facebook_tokens.secret.json')), false);
 });
 
+test('the Cloudflare account ID is checked when saved, in simple English; a pasted space or newline is trimmed', async () => {
+  const bad = await put('/api/secrets/cloudflare_account_id', { value: '../../evil.example' });
+  assert.equal(bad.status, 422);
+  assert.match((await bad.json()).error.message, /32 characters/);
+  assert.equal(fs.existsSync(path.join(dataDir, 'secrets', 'cloudflare_account_id.secret.json')), false, 'nothing was stored');
+  const id = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
+  assert.equal((await put('/api/secrets/cloudflare_account_id', { value: ` ${id}\n` })).status, 200);
+  const list = await (await get('/api/secrets')).text();
+  assert.ok(JSON.parse(list).data.find((s) => s.name === 'cloudflare_account_id').configured);
+  assert.ok(!list.includes(id), 'the value is never listed');
+});
+
 test('calendar → produce queues the script/render/QC chain; missing credentials are explained', async () => {
   const gen = await (await post('/api/calendar/generate', { days: 7 })).json();
   assert.equal(gen.data.created, 7);

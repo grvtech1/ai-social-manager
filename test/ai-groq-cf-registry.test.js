@@ -149,7 +149,7 @@ test('Cloudflare URL: built from the account id; any id with characters outside 
   assert.equal(await legBaseUrl(cf, padded), url, 'a pasted newline or space is trimmed');
   for (const bad of ['../../evil', `${ACCOUNT}/x`, ACCOUNT.toUpperCase(), 'g'.repeat(32), 'a'.repeat(31), 'a'.repeat(33), 'evil.example#', `${ACCOUNT}?x=1`, '%2e%2e']) {
     await assert.rejects(legBaseUrl(cf, { has: () => true, get: async () => bad }), (err) => {
-      assert.equal(err.code, 'egress_blocked', JSON.stringify(bad));
+      assert.equal(err.code, 'leg_setup_invalid', JSON.stringify(bad));
       assert.match(err.message, /account ID/i);
       assert.ok(!err.message.includes(bad), 'the bad value is not echoed');
       return true;
