@@ -261,6 +261,18 @@ export function _fillTotals(proposals) {
   });
 }
 
+// ── Emphasis keyword detection (crayon-write trigger) ────────────────────────
+// A word is an "emphasis keyword" when it is 1-14 characters, all uppercase letters
+// (ASCII only), may contain hyphens, and is at least 2 characters long.
+// Examples: "PASSWORD", "AUTO-UPDATE", "AI" (but not plain conversational words like "AI").
+// We only trigger on ALL-CAPS words that are >= 2 chars and use only [A-Z0-9-].
+const EMPHASIS_RE = /^[A-Z][A-Z0-9-]{1,13}$/;
+
+/** True when a word text looks like a written emphasis keyword. */
+function isEmphasisKeyword(text) {
+  return EMPHASIS_RE.test(text);
+}
+
 // ── Beat threshold for kinetic-word detection ────────────────────────────────
 // Words whose spoken duration is strictly less than this value are "beat words".
 const BEAT_MAX_DURATION = 0.3; // seconds
@@ -335,6 +347,24 @@ export function proposeInstances(scenes, transcript) {
       }
     }
     flushBeatRun(); // flush any trailing run
+  }
+
+  // ── pass 0b: crayon-write — emphasis keyword detection ────────────────────────
+  // Fires on a single ALL-CAPS word (1-14 chars, [A-Z0-9-]) that appears in the
+  // transcript. The word is taken verbatim from the transcript (spec line 6:
+  // "the move never invents text"). Duration >= 2.0 s to show the full effect.
+  for (const scene of scenes) {
+    const sw = scene.words ?? [];
+    for (let i = 0; i < sw.length; i += 1) {
+      const w = sw[i];
+      if (!isEmphasisKeyword(w.text)) continue;
+      proposals.push({
+        move:   'crayon-write',
+        anchor: { wordIdx: w.idx, phrase: w.text },
+        params: { text: w.text },
+        duration: Math.max(2.0, DEFAULT_DURATION),
+      });
+    }
   }
 
   // ── pass 1: detect ordinal groups for checklist (before step detection) ──────
