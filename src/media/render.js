@@ -11,6 +11,7 @@ import { renderFingerprintInput } from '../content/package-schema.js';
 import { coverFaceSvg, coverSplitSvg, coverSvg, FACE_FULL_AT, faceFrame, facePlacement, floatingCardSvg, hookBoxSvg, layoutFrame, sceneSvg, splitFrame, svgToPng, svgToPngAsync, VIDEO_CANVAS } from './slides.js';
 import { buildAss, CAPTION_LAYOUT_VERSION, captionKeyTerms, chunkNarration, cueFitter, expandWords, lineFitter, mergeShortCues, sentenceCues, spokenSentenceCues, timeChunks, toSrt, toVtt, wordTimedCues } from './captions.js';
 import { buildKineticAss, resolveAccent as resolveKineticAccent } from '../moves/captions-kinetic.js';
+import { captionZoneReport, faceCaptionZone } from './face-caption-zone.js';
 import { composeFace, displaySize, encodeGapClip, encodePresenter, encodeStockClip, INTERMEDIATE_CRF, JUMP_ZOOM, labelTagPng, MIN_SHOT, presenterLook, presenterStill, splitLift, stackSplit, studioLift, aiFill } from './split.js';
 import { bounceForRender } from './bounce.js';
 import { LOOK_VERSION, lookOf } from './look.js';
@@ -84,6 +85,9 @@ const usesUpload = (settings, narrationAsset, pkg = null) => voiceFor(settings, 
 
 const CLIP_VOICE = new Set(['camera', 'avatar']);
 
+/** True when the presenter's clip is laid out face-first (its face fills the frame; points of moving footage may still split). */
+const wantsFaceLayout = (settings, pkg, mode = presenterMode(pkg)) => CLIP_VOICE.has(mode) && (pkg.presenter?.layout ?? settings.presenter.cameraLayout) === 'face';
+
 /** Share of letters that are Latin (0..1); 0 for no text. */
 export function latinShare(text) {
   const letters = String(text ?? '').match(/\p{L}/gu) ?? [];
@@ -108,13 +112,15 @@ export function transcriptKey(db, pkg, narrationAsset = null) {
 }
 
 // Exported for fingerprint unit tests; not part of the public render API.
-export function renderSettings(settings, narrationAsset, pkg = null, transcript = null, screen = null, moveTimeline = null) {
+export function renderSettings(settings, narrationAsset, pkg = null, transcript = null, screen = null, moveTimeline = null, faceMeasured = false) {
   const p = settings.production;
   const mode = pkg ? presenterMode(pkg) : 'none';
   const voice = CLIP_VOICE.has(mode)
     ? { provider: 'presenter_clip' }
     : usesUpload(settings, narrationAsset, pkg) ? { provider: 'upload', sha256: narrationAsset?.sha256 ?? null } : voiceFor(settings, pkg);
   const recorded = voice.provider === 'upload' || voice.provider === 'presenter_clip';
+  // faceMeasured: the face of this video was measured (known only once it has been rendered), so its captions use the capped zone.
+  const faceZone = wantsFaceLayout(settings, pkg, mode) ? faceCaptionZone(settings, { face: true, faceMeasured }) : null;
   return {
     voice,
     // Only present when they matter, so existing renders keep their fingerprints.
@@ -128,6 +134,10 @@ export function renderSettings(settings, narrationAsset, pkg = null, transcript 
       ...(p.coldOpen === 'off' ? { coldOpen: 'off' } : {}),
     } : {}),
     ...(CLIP_VOICE.has(mode) && pkg.presenter?.background === 'studio' ? { studioPipeline: STUDIO_PIPELINE_VERSION } : {}),
+    // A face-first video's captions may sit lower than Setup's bottom safe area (face-caption-zone.js): that is part of the
+    // picture. Only present once the face was measured (and only when it changes anything), so every other render, and a
+    // face-first video whose face is not measured, keeps the fingerprint it had before.
+    ...(faceZone?.capped ? { faceCaptionSafeBottom: faceZone.safeBottom } : {}),
     // Only present when his look is on, so earlier renders keep their fingerprints (src/media/look.js, depth.js).
     ...(pkg && lookOf(pkg) !== 'original' ? { look: LOOK_VERSION } : {}),
     ...(pkg && lookOf(pkg) === 'depth' ? { depth: DEPTH_VERSION } : {}),
@@ -857,8 +867,24 @@ async function finalMux({ dir, settings, total, musicAsset, frame = null, sfxTim
   return out;
 }
 
-function reuseRender(db, { contentId, versionId, fingerprint }) {
-  const prior = db.get("SELECT * FROM renders WHERE content_id = ? AND fingerprint = ? AND status = 'succeeded' ORDER BY created_at DESC LIMIT 1", contentId, fingerprint);
+/** The two fingerprints of a render's inputs: `plain` (the face not measured: what main always gave) and `measured` (the capped caption zone; the same as `plain` when no zone applies). */
+function fingerprintsOf(pkg, args) {
+  const of = (measured) => sha256(canonicalJson(renderFingerprintInput(pkg, renderSettings(...args, measured))));
+  return { plain: of(false), measured: of(true) };
+}
+
+/**
+ * The latest earlier render that can stand in for this one. A face-first video is only reused when its face was measured
+ * AND it was made with the measured caption zone: a render from before the zone (plain fingerprint, 470 captions) or one
+ * whose face could not be measured is made again, since a new render may now measure it.
+ */
+function findReusable(db, contentId, fps, face) {
+  const rows = db.all("SELECT * FROM renders WHERE content_id = ? AND fingerprint IN (?, ?) AND status = 'succeeded' ORDER BY created_at DESC", contentId, fps.plain, fps.measured);
+  return rows.find((r) => !face || (parseJson(r.timings_json, {}).captionClearance?.status !== 'unknown' && r.fingerprint === fps.measured)) ?? null;
+}
+
+function reuseRender(db, { contentId, versionId, fingerprints, face }) {
+  const prior = findReusable(db, contentId, fingerprints, face);
   if (!prior || !prior.video_path || !fs.existsSync(prior.video_path)) return null;
   const id = newId('rnd');
   db.run(
@@ -875,10 +901,22 @@ function reuseRender(db, { contentId, versionId, fingerprint }) {
  * inputs), so a render request can be answered at once on this PC instead of in the cloud.
  */
 export function canReuseRender(db, settings, contentId) {
+  const now = currentFingerprints(db, settings, contentId);
+  if (!now) return false;
+  const prior = findReusable(db, contentId, now.fps, now.face);
+  return Boolean(prior?.video_path && fs.existsSync(prior.video_path));
+}
+
+/** The two fingerprints (fingerprintsOf) the current version of a content item would render with; null when it has no version or no readable package. Exported for the tests. */
+export function renderFingerprints(db, settings, contentId) {
+  return currentFingerprints(db, settings, contentId)?.fps ?? null;
+}
+
+function currentFingerprints(db, settings, contentId) {
   const version = currentVersion(db, contentId);
-  if (!version) return false;
+  if (!version) return null;
   let pkg;
-  try{pkg=editorSourcePackage(db,version);}catch{return false;}
+  try{pkg=editorSourcePackage(db,version);}catch{return null;}
   const styled=withCardStyle(settings,pkg);
   settings=withEditSettings({...styled,production:{...styled.production,voice:voiceFor(styled,pkg)}},pkg);
   // NEW-M1: compute face/mixed the same way renderContent does, so layoutAwareApprovedKey
@@ -887,9 +925,7 @@ export function canReuseRender(db, settings, contentId) {
   const face = layout === 'face' || layout === 'mixed';
   const narrationAsset = db.get("SELECT * FROM assets WHERE content_id = ? AND kind = 'audio_narration' ORDER BY created_at DESC LIMIT 1", contentId);
   const screen = screenKey(screenAssets(pkg.scenes.map((s) => clipSourceFor(db, s).asset)), settings);
-  const fingerprint = sha256(canonicalJson(renderFingerprintInput(pkg, renderSettings(settings, narrationAsset, pkg, transcriptKey(db, pkg), screen, layoutAwareApprovedKey(db, version.id, face)))));
-  const prior = db.get("SELECT video_path FROM renders WHERE content_id = ? AND fingerprint = ? AND status = 'succeeded' ORDER BY created_at DESC LIMIT 1", contentId, fingerprint);
-  return Boolean(prior?.video_path && fs.existsSync(prior.video_path));
+  return { face, fps: fingerprintsOf(pkg, [settings, narrationAsset, pkg, transcriptKey(db, pkg), screen, layoutAwareApprovedKey(db, version.id, face)]) };
 }
 
 const PRESENTER_KINDS = { photo: 'presenter_photo', camera: 'presenter_video', avatar: 'avatar_video' };
@@ -929,8 +965,7 @@ function clipSourceFor(db, scene) {
  * Your face always opens a face-first video. Photo presenters and split videos are split throughout.
  */
 export function sceneLayouts(db, settings, pkg) {
-  const mode = presenterMode(pkg);
-  const wantsFace = CLIP_VOICE.has(mode) && (pkg.presenter?.layout ?? settings.presenter.cameraLayout) === 'face';
+  const wantsFace = wantsFaceLayout(settings, pkg);
   const moving = (s) => {
     const src = clipSourceFor(db, s);
     return ['stock', 'recording', 'ai', 'page', 'motion'].includes(src.kind) || src.asset?.kind === 'screen_recording';
@@ -1112,10 +1147,12 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
   // When layout switches to split/full after approval, the key becomes null (same as
   // "no approved timeline") so the render fingerprint changes and a fresh render is triggered,
   // which will show the Hinglish QC warning via nonFaceMoveWarning below.
-  const fingerprint = sha256(canonicalJson(renderFingerprintInput(pkg, renderSettings(settings, narrationAsset, pkg, transcriptKey(db, pkg, narrationAsset), screenKey(screenAssets(sceneAssets()), settings), layoutAwareApprovedKey(db, version.id, face)))));
+  // `fingerprint` is what main always gave (the face is not known yet); once it was measured the render is filed under `fingerprints.measured`.
+  const fingerprints = fingerprintsOf(pkg, [settings, narrationAsset, pkg, transcriptKey(db, pkg, narrationAsset), screenKey(screenAssets(sceneAssets()), settings), layoutAwareApprovedKey(db, version.id, face)]);
+  const fingerprint = fingerprints.plain;
 
   if (!force && !preview) {
-    const reused = reuseRender(db, { contentId, versionId: version.id, fingerprint });
+    const reused = reuseRender(db, { contentId, versionId: version.id, fingerprints, face });
     if (reused) {
       log('video, audio and captions unchanged since the last render — reusing it (metadata-only edit)');
       if (item.state !== 'rendered') transition(db, contentId, 'rendered', { reason: `Render reused for v${version.version_no}` });
@@ -1669,12 +1706,16 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     }
 
     // Captions: one line on the seam for split screens; real word times for your recordings.
-    const capSettings = split ? { ...settings, production: { ...settings.production, captions: { ...settings.production.captions, maxLines: frame.captionMaxLines } } } : settings;
+    // Face-first with your face measured: captions may sit lower than Setup's bottom safe area (face-caption-zone.js),
+    // on a copy of the settings. Every other layout, and a face that could not be measured, keeps Setup's value.
+    const capZone = faceCaptionZone(settings, { face, faceMeasured: Boolean(shape) });
+    const zoneSettings = capZone.settings;
+    const capSettings = split ? { ...zoneSettings, production: { ...zoneSettings.production, captions: { ...zoneSettings.production.captions, maxLines: frame.captionMaxLines } } } : zoneSettings;
     const c = capSettings.production.captions;
-    let captionClearance = face ? { status: shape ? 'measured' : 'unknown', ...(shape ? { faceTop: Math.round(shape.headTop * 1920), faceBottom: Math.round(shape.neck * 1920) } : {}) } : null;
-    if (captionClearance?.status === 'unknown') log('captions: face clearance could not be measured; check every face-frame caption in the exact render', null, 'warn');
+    let captionClearance = face ? { status: shape ? 'measured' : 'unknown', captionSafeBottom: capZone.safeBottom, ...(capZone.capped ? { setupSafeBottom: settings.production.safeArea.bottom } : {}), ...(shape ? { faceTop: Math.round(shape.headTop * 1920), faceBottom: Math.round(shape.neck * 1920) } : {}) } : null;
+    if (captionClearance?.status === 'unknown') log(`captions: face clearance could not be measured; captions keep the default ${capZone.safeBottom} px bottom safe area; check every face-frame caption in the exact render`, null, 'warn');
     // Face-first: captions sit low over your chest, like a full-screen video.
-    const capFrame = face ? layoutFrame(settings) : frame;
+    const capFrame = face ? layoutFrame(zoneSettings) : frame;
     const fitsLine = lineFitter(capSettings, capFrame);
     // Your recordings: captions show what you actually said (spelled like the script where it
     // matches); otherwise the script, timed by measured word times or estimated.
@@ -1757,6 +1798,14 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
         log(`captions: ${overlapping.length} cue(s) overlap the face band after per-cue placement; QC will require review`, null, 'warn');
       }
     }
+    // Face-first guard: every caption ends above its zone's line and clear of your face, or the log says which do not.
+    if (face && shape) {
+      const stray = captionZoneReport(assResult.placements ?? [], { safeBottom: capZone.safeBottom, headerIndexes: captionFallbacks.filter((f) => f.mode === 'header').map((f) => f.index) });
+      if (stray) {
+        captionClearance = { ...captionClearance, zoneViolations: stray.violations };
+        log(stray.warning, null, 'warn');
+      }
+    }
     fs.writeFileSync(path.join(dir, 'captions.ass'), ass, 'utf8');
     // SRT/VTT: sentence-level cues on the same clock as the burned-in captions.
     const exportCues = pkg.editSettings?.captions?.cues ? cues : spoken ? spokenSentenceCues(spoken) : timings.flatMap((sc, i) => (audio.timing?.scriptWords?.[i] ? spokenSentenceCues([audio.timing.scriptWords[i]]) : sentenceCues([sc])));
@@ -1815,7 +1864,8 @@ export async function renderContent({ db, secrets, settings: given, contentId, j
     ];
     const timingMethod = audio.mode !== 'upload' ? 'measured_per_scene_audio' : { whisper_aligned: 'measured_word_timestamps', markers: 'scene_markers' }[audio.timing?.method] ?? 'estimated_from_word_count';
     db.run(
-      `UPDATE renders SET status = ?, video_path = ?, video_sha256 = ?, cover_path = ?, srt_path = ?, vtt_path = ?, ass_path = ?, duration_s = ?, probe_json = ?, timings_json = ?, tts_provider = ?, assets_json = ?, cost_usd = ?, finished_at = ? WHERE id = ?`,
+      `UPDATE renders SET fingerprint = ?, status = ?, video_path = ?, video_sha256 = ?, cover_path = ?, srt_path = ?, vtt_path = ?, ass_path = ?, duration_s = ?, probe_json = ?, timings_json = ?, tts_provider = ?, assets_json = ?, cost_usd = ?, finished_at = ? WHERE id = ?`,
+      captionClearance?.status === 'measured' ? fingerprints.measured : fingerprint, // measured: filed under the fingerprint that includes the capped caption zone
       isRange ? 'range_preview' : preview ? 'preview' : 'succeeded', finalPath, videoSha, coverPath, path.join(dir, 'captions.srt'), path.join(dir, 'captions.vtt'), path.join(dir, 'captions.ass'), total, JSON.stringify(probeJson), // [slice1-range]
       JSON.stringify({
         scenes: timings, captionCues: cues.length, captionClearance, slideIssues, captionIssues, recordingNotes, timingMethod, sentenceTiming: audio.timing?.sentenceTiming ?? null,
