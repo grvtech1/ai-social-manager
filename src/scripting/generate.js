@@ -129,6 +129,8 @@ function aiPrompts({ settings, memory, series, topic, idea, sources, experiment,
   const user = [
     `SERIES: ${series?.name ?? topic.series} (${series?.format ?? 'explainer'}, ~${target}s)`,
     trustedTopic ? topicLines : untrusted('topic', { origin: topic.origin ?? 'unknown' }, topicLines),
+    // Accepted, not fixed (4 Nov): an idea drafted by an AI from audience questions (idea-refill.js, a private call) is AI-written text; when the owner approves it,
+    // it counts as the channel's own outline and goes into public script prompts. A paraphrase of a viewer's question can travel with it. PENDING: revisit if it matters.
     idea ? `EDITORIAL OUTLINE (written by the channel; reuse its sourced claims, improve the craft):\n${JSON.stringify({ question: idea.question, takeaway: idea.takeaway, hooks: idea.hooks, scenes: idea.scenes, claims: idea.claims }, null, 1)}` : '',
     experiment ? `EXPERIMENT for this video: vary "${experiment.variable}" → "${experiment.variant}".${experimentInstruction ? ` ${experimentInstruction}` : ''} Keep everything else typical.` : '',
     // Rules he confirmed from his own results (src/learning/rules.js): the registry's sentences, never his words.
