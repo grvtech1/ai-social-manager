@@ -33,7 +33,7 @@ export function comparePlanFor({ db, secrets, settings, task, contentId = null, 
   if (adapter.needsContent && !contentId) throw invalid('Which video? (contentId required)');
   const pre = adapter.plan({ db, settings, contentId, target });
   return {
-    ...comparePlan({ settings, secrets, task, privacyClass: pre.privacyClass, extraCalls: pre.extraCalls }),
+    ...comparePlan({ settings, secrets, task, privacyClass: pre.privacyClass, extraCalls: pre.extraCalls, db }),
     contentId: adapter.needsContent ? contentId : null, target: adapter.context ? target : null,
   };
 }
