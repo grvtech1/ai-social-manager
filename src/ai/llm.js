@@ -11,6 +11,7 @@ import { checkBaseUrlChange } from '../core/local-tools.js';
 import { recordProviderHealth } from './provider-health.js';
 import { DEFAULT_FALLBACK_CHAIN, PROVIDERS, assertFreeModel, isAppLeg, legHasSecrets, providerById, readTaskPick } from './provider-registry.js';
 import { legBaseUrl } from './leg-endpoint.js'; // groq-cf leg
+import { legBudgetAddTokens, legBudgetBlock, legBudgetReserve, legBudgetSpend } from './leg-budget.js'; // groq-cf leg
 import { addEvent } from '../jobs/queue.js';
 import { legOutcome, pickNote, unavailableKind } from './pick-note.js';
 import { isProviderFault, recordFailure, recordSuccess, resetCircuit, shouldSkip } from './circuit-breaker.js';
@@ -84,10 +85,11 @@ function noteHealth(provider, err = null) {
  * When every route is shut until a known time: the main AI has no credit (or its own day is spent) and the free
  * fallback's day is spent. The script job then waits for that reset (handlers.js deferForQuota) instead of failing.
  * A main AI that is only busy or rate-limited is not a wall: it may answer in minutes.
+ * groq-cf leg: `spentUntil` is set only when EVERY leg that was tried reported a spent day (tryFreeFallbacks): one busy, skipped
+ * or refused leg may answer in minutes, so a last leg's quota must not hide it.
  */
-function quotaWall(mainErr, lastErr) {
-  const until = lastErr?.code === 'ai_quota' ? lastErr.details?.retryAfter : null;
-  return until && ['ai_no_credit', 'ai_quota'].includes(mainErr?.code) ? until : null;
+function quotaWall(mainErr, spentUntil) {
+  return spentUntil && ['ai_no_credit', 'ai_quota'].includes(mainErr?.code) ? spentUntil : null;
 }
 
 function pausePrimary(db, { provider, model }, err) {
@@ -193,8 +195,9 @@ export function legTimeLeft(leg, startedAt, at) {
 
 /**
  * One free leg: its chosen model, then its backups (only for busy / limited / retired models), all within the leg's own
- * timeout. Returns { answer } or { failures, notes, lastErr, skipped }: failures are request errors, notes are calls the
- * app itself did not make (an open circuit, a paid model id, time used up); skipped = the circuit was open. A leg whose
+ * timeout. Returns { answer } or { failures, notes, lastErr, skipped, quotaUntil }: failures are request errors, notes are calls the
+ * app itself did not make (an open circuit, a paid model id, time used up); skipped = the circuit was open; quotaUntil = the leg's
+ * day is spent until then (every request said so, or the app's own daily budget stopped it). A leg whose
  * requests failed for a provider fault counts once in its circuit.
  */
 async function tryLeg(leg, call) {
@@ -210,6 +213,9 @@ async function tryLeg(leg, call) {
   const notes = [];
   let lastErr = null;
   let fault = false;
+  let attempts = 0; // requests really sent (groq-cf leg: a leg is spent for the day only when every one of them said so)
+  let quotaHits = 0;
+  let quotaUntil = null;
   for (const model of [...new Set([leg.model, ...leg.backupModels])]) {
     try {
       assertFreeModel(leg, model); // OpenRouter: a paid id is never sent ($0 rule)
@@ -227,14 +233,24 @@ async function tryLeg(leg, call) {
       notes.push(`${leg.id}: no time left for ${model} (the leg's ${Math.round(leg.timeoutMs / 1000)} s were used by its earlier models)`);
       break;
     }
+    // groq-cf leg: a leg the app has stopped for today (its own daily budget, or a day the provider said was spent) sends nothing.
+    const blocked = legBudgetBlock(db, leg, clock());
+    if (blocked) {
+      noteHealth(leg.id, blocked);
+      failures.push(`${leg.id}: ${blocked.message}`);
+      return { failures, notes, lastErr: blocked, skipped: false, quotaUntil: blocked.details.retryAfter };
+    }
     try {
       // groq-cf leg: the account ID (Cloudflare) is read and checked first; an odd one stops here, before the token is read.
       const baseUrl = await legBaseUrl(leg, secrets);
       assertProviderHost(leg, `${baseUrl.replace(/\/$/, '')}/chat/completions`);
       // Only this leg's own key is sent, and only to this leg's own host.
       const apiKey = await secrets.get(leg.secretName);
+      legBudgetReserve(db, leg.id, clock()); // groq-cf leg: this request counts against the leg's daily budget
+      attempts += 1;
       // The budget left now (reading the key took a moment too).
-      const result = await openaiCompatibleStructured({ baseUrl, apiKey, model, system, user, schema, timeoutMs: Math.max(1, legTimeLeft(leg, startedAt, clock())), jsonMode: leg.jsonMode, maxTokens: leg.maxOutputTokens });
+      const result = await openaiCompatibleStructured({ baseUrl, apiKey, model, system, user, schema, timeoutMs: Math.max(1, legTimeLeft(leg, startedAt, clock())), jsonMode: leg.jsonMode, maxTokens: leg.maxOutputTokensByModel?.[model] ?? leg.maxOutputTokens, legQuota: true, now: clock });
+      legBudgetAddTokens(db, leg.id, (result.usage?.inputTokens ?? 0) + (result.usage?.outputTokens ?? 0), clock());
       recordSuccess(leg.id);
       noteHealth(leg.id);
       // Free legs are $0 (OpenRouter ":free" ids, AgentRouter's credits are not money), so assertBudget never blocks them.
@@ -248,6 +264,8 @@ async function tryLeg(leg, call) {
       if (err.usage && (err.usage.inputTokens > 0 || err.usage.outputTokens > 0)) {
         recordCost(db, settings, { provider: leg.id, operation, model: err.responseModel ?? model, units: err.usage, estimatedUsd: 0, actualUsd: 0, jobId, contentId });
       }
+      if (err.usage) legBudgetAddTokens(db, leg.id, (err.usage.inputTokens ?? 0) + (err.usage.outputTokens ?? 0), clock());
+      if (err.code === 'ai_quota') { quotaHits += 1; quotaUntil = err.details?.retryAfter ?? quotaUntil; }
       fault = fault || isProviderFault(err);
       noteHealth(leg.id, err);
       lastErr = err;
@@ -257,7 +275,9 @@ async function tryLeg(leg, call) {
     }
   }
   if (fault) recordFailure(leg.id);
-  return { failures, notes, lastErr, skipped: false };
+  // groq-cf leg: every request of this leg said its day is spent: remember it (no more requests until the reset) and report the reset time.
+  const spentUntil = attempts > 0 && quotaHits === attempts ? (legBudgetSpend(db, leg.id, quotaUntil, clock()) ?? quotaUntil) : null;
+  return { failures, notes, lastErr, skipped: false, quotaUntil: spentUntil };
 }
 
 /** No leg may take this call: say why (a private call and only a public-only relay's key), or that none is set up. */
@@ -308,6 +328,7 @@ async function tryFreeFallbacks({ originalError, primaryPaused = false, first = 
   const notes = [];
   let pickTry = null;
   let pickMs = null;
+  const spentTimes = []; // groq-cf leg: each tried leg's "day spent until" (null = it failed for another reason, or was skipped)
   for (const leg of fallbacks) {
     const clock = call.now ?? Date.now;
     const startedAt = clock();
@@ -323,9 +344,12 @@ async function tryFreeFallbacks({ originalError, primaryPaused = false, first = 
     failures.push(...tried.failures);
     notes.push(...tried.notes);
     lastErr = tried.lastErr ?? lastErr;
+    spentTimes.push(tried.quotaUntil ?? null);
   }
+  // The wall (the job waits for the reset) only when EVERY tried leg is spent: the earliest reset is when one can answer again.
+  const spentUntil = spentTimes.length && spentTimes.every(Boolean) ? spentTimes.reduce((a, b) => (Date.parse(a) <= Date.parse(b) ? a : b)) : null;
   if (first) notePick(call, { first, pickLeg, pickTry, answer: null, ms: pickMs });
-  return throwAllFailed({ originalError, primaryPaused, lastErr, failures: [...notes, ...failures], appMadeNotes: notes.length > 0, picked: Boolean(first) });
+  return throwAllFailed({ originalError, primaryPaused, lastErr, spentUntil, failures: [...notes, ...failures], appMadeNotes: notes.length > 0, picked: Boolean(first) });
 }
 
 /**
@@ -346,10 +370,10 @@ function notePick(call, { first, pickLeg, pickTry, answer, ms }) {
   return note;
 }
 
-function throwAllFailed({ originalError, primaryPaused, lastErr, failures, appMadeNotes, picked = false }) {
+function throwAllFailed({ originalError, primaryPaused, lastErr, spentUntil = null, failures, appMadeNotes, picked = false }) {
   // The main AI was skipped (paused): what failed now is the fallback, so its code decides retries
   // and what the UI says (a busy Gemini is not "add credit").
-  const wall = quotaWall(originalError, lastErr);
+  const wall = quotaWall(originalError, spentUntil);
   if (primaryPaused && failures.length) {
     throw new AppError(lastErr?.code ?? 'ai_unavailable', `The free fallback failed — ${failures.join('; ')}. (Main AI skipped meanwhile: ${originalError.message})`,
       { status: lastErr?.status ?? 503, retryable: Boolean(lastErr?.retryable), details: wall ? { retryAfter: wall } : null, hint: 'Try again later if the model is busy, or pick another model in Setup → AI.' });
