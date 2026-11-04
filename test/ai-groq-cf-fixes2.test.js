@@ -119,16 +119,16 @@ test('Cloudflare Neurons rates are the pricing page\'s, per million tokens, inpu
   assert.equal(neuronsFor(providerById('groq'), 'openai/gpt-oss-120b', { inputTokens: 5, outputTokens: 5 }), 0, 'only Cloudflare is counted in Neurons');
 });
 
-test('Cloudflare stops at 8,000 Neurons a UTC day, counted from the usage the provider reports', async (t) => {
+test('Cloudflare stops before a call could pass 8,000 Neurons a UTC day, counted from the usage the provider reports', async (t) => {
   const db = freshDb();
-  seed(db, { cloudflare: { calls: 3, tokens: 0, neurons: 7_900, spentUntil: null } });
+  seed(db, { cloudflare: { calls: 3, tokens: 0, neurons: 7_300, spentUntil: null } });
   const fetch = routedFetch([['api.cloudflare.com', withUsage('@cf/openai/gpt-oss-120b', 2000, 4500)]]);
   t.mock.method(globalThis, 'fetch', fetch);
   const settings = orderOnly(db, { fallbackChain: ['cloudflare'] });
   const secrets = fakeSecrets(CF);
   await call(db, settings, secrets, DAY);
   const used = sumOf(db, 'cloudflare');
-  assert.ok(used.neurons > 8_200 && used.neurons < 8_300, String(used.neurons));
+  assert.ok(used.neurons > 7_600 && used.neurons < 7_750, String(used.neurons)); // 7,300 + the real 370, not the reserved worst case
   assert.equal(used.neuronCap, 8000);
   assert.equal(used.limitReached, true);
   await assert.rejects(call(db, settings, secrets, DAY), (err) => err.code === 'ai_quota' && /8,000 Neurons/.test(err.message) && err.details.retryAfter === MIDNIGHT);
@@ -171,7 +171,7 @@ test('saving a new key, token or account ID for a leg also clears that leg\'s bu
   }
   forgetLegFailures('gemini_api_key', db);
   assert.ok(sumOf(db, 'groq').limitReached || sumOf(db, 'cloudflare').limitReached, 'an unrelated key changes nothing');
-  assert.match(readFileSync(new URL('../src/web/api-core.js', import.meta.url), 'utf8'), /forgetLegFailures\(name, db\)/);
+  assert.match(readFileSync(new URL('../src/web/api-core.js', import.meta.url), 'utf8'), /forgetLegFailures\(name, db, \{ changed \}\)/);
 });
 
 test('a stored "spent until" far in the future is cut to the next UTC reset; an expired, negative or odd one cannot unlock or lock a leg wrongly', () => {
@@ -228,6 +228,7 @@ test('a call that never reached the network (a bad account ID) gives its reserve
   secrets.get = async (name) => (name === 'cloudflare_account_id' ? 'not-a-real-id' : get(name));
   await assert.rejects(call(db, orderOnly(db, { fallbackChain: ['cloudflare'] }), secrets, DAY), (err) => err.code === 'leg_setup_invalid');
   assert.equal(sumOf(db, 'cloudflare').calls, 10);
+  assert.equal(sumOf(db, 'cloudflare').neurons, 0, 'and its reserved Neurons');
 });
 
 // ── F. Compare and picks respect the budget ─────────────────────────────────
