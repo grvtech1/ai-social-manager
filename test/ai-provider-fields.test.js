@@ -31,7 +31,8 @@ test('the task choices are the real AIs by name (no "auto"): Gemini first, then 
     assert.equal(f[2], 'select');
     const allowed = ['scene', 'comments'].includes(task) ? TASK_PICKS.private : TASK_PICKS.public;
     assert.deepEqual([...values(f)], [...allowed], task);
-    assert.deepEqual([...values(f)], ['gemini', 'openrouter'], task);
+    // Public tasks may also pick the two public-only legs (groq-cf leg); the private ones keep Gemini and OpenRouter.
+    assert.deepEqual([...values(f)], ['scene', 'comments'].includes(task) ? ['gemini', 'openrouter'] : ['gemini', 'openrouter', 'groq', 'cloudflare'], task);
     assert.match(f[4][0].label, /default/);
   }
 });
