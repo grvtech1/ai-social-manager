@@ -21,11 +21,14 @@ const PRIVATE_TAG = /<untrusted_(comment|request|attempt|feedback|dm|message|rep
 // His own typed requests, which prompts carry as plain text.
 const OWNER_TEXT = /\b(EDITOR REQUEST|OWNER REQUEST)\b/;
 const FEEDBACK_TAG = /<untrusted_feedback[\s>]/i;
+// groq-cf leg: a topic made from a viewer's comment (src/community/comments.js topicFromComment, origin audience_question) carries that
+// comment in its title and problem, and src/scripting/generate.js wraps it as <untrusted_topic origin="audience_question">: private work.
+const AUDIENCE_TOPIC = /<untrusted_topic\b[^>]*\borigin="audience_question"/i;
 
 const blocked = (message, hint = null) => new AppError('egress_blocked', message, { status: 412, hint });
 
 function hasPrivateMarker(...texts) {
-  return texts.some((t) => typeof t === 'string' && (PRIVATE_TAG.test(t) || OWNER_TEXT.test(t)));
+  return texts.some((t) => typeof t === 'string' && (PRIVATE_TAG.test(t) || OWNER_TEXT.test(t) || AUDIENCE_TOPIC.test(t)));
 }
 
 /** 'public' or 'private' for one AI call. */
@@ -46,7 +49,8 @@ export function assertProviderAllowed(provider, privacyClass) {
   if (providerAllows(provider, privacyClass)) return;
   throw blocked(
     `${provider?.label ?? 'This provider'} only gets public work, and this AI call is ${privacyClass === PRIVACY.PUBLIC ? 'public' : 'private'}: it was not sent there`,
-    'AgentRouter: public tasks only (news/idea summary, hooks, title, description, script from public facts, B-roll words).',
+    // groq-cf leg: the hint names the provider that was refused (it said "AgentRouter" for every one)
+    `${provider?.name ?? 'This provider'}: public tasks only (news/idea summary, hooks, title, description, script from public facts, B-roll words).`,
   );
 }
 
@@ -67,7 +71,9 @@ export function assertProviderHost(provider, url) {
 }
 
 // AgentRouter's own announcements (agentrouter.org/api/status, 25 Oct) name a second domain with the same API.
-const PUBLIC_ONLY_HOSTS = Object.freeze([...PROVIDERS.filter((p) => p.privacy !== 'any').map((p) => p.host), 'ps.air-outer.com']);
+// groq-cf leg: only relays are listed. Groq and Cloudflare are public-only as free LEGS, but api.groq.com is already on the
+// dashboard's main-AI allow-list (src/core/local-tools.js): a main AI he set to Groq himself keeps working as before.
+const PUBLIC_ONLY_HOSTS = Object.freeze([...PROVIDERS.filter((p) => p.privacy !== 'any' && p.relay).map((p) => p.host), 'ps.air-outer.com']);
 
 /** The main AI gets every task, private ones too: it may never be a public-only relay. */
 export function assertMainAiHost(baseUrl) {

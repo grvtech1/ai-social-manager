@@ -5,6 +5,9 @@ export const KEYS = Object.freeze({
   gemini_api_key: 'AIzaGEMINI000000000000000000000',
   openrouter_api_key: 'sk-or-v1-openrouter00000000000000000000',
   agentrouter_api_key: 'sk-agentrouter0000000000000000000000',
+  groq_api_key: 'gsk_GROQtestkey0000000000000000000000000000',
+  cloudflare_api_token: 'cfT0kenTEST0000000000000000000000000000',
+  cloudflare_account_id: 'a1b2c3d4e5f60718293a4b5c6d7e8f90',
 });
 
 export const json = (status, body, headers = {}) =>

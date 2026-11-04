@@ -33,7 +33,7 @@ export function comparePlanFor({ db, secrets, settings, task, contentId = null, 
   if (adapter.needsContent && !contentId) throw invalid('Which video? (contentId required)');
   const pre = adapter.plan({ db, settings, contentId, target });
   return {
-    ...comparePlan({ settings, secrets, task, privacyClass: pre.privacyClass, extraCalls: pre.extraCalls }),
+    ...comparePlan({ settings, secrets, task, privacyClass: pre.privacyClass, extraCalls: pre.extraCalls, db }),
     contentId: adapter.needsContent ? contentId : null, target: adapter.context ? target : null,
   };
 }
@@ -44,7 +44,7 @@ export function comparePlanFor({ db, secrets, settings, task, contentId = null, 
  */
 export function startCompare({ db, secrets, settings, task, contentId = null, target = null, instructions = null }) {
   const plan = comparePlanFor({ db, secrets, settings, task, contentId, target });
-  if (!plan.canRun) throw conflict(plan.why, 'Setup → Secrets: add free keys for Gemini and OpenRouter; Setup → AI: turn Free AI on.');
+  if (!plan.canRun) throw conflict(plan.why, 'Setup → Secrets: add free keys for at least two of Gemini, OpenRouter, Groq and Cloudflare (Groq and Cloudflare take only public work); Setup → AI: turn Free AI on.');
   const adapter = adapterFor(task);
   const context = adapter.context ? adapter.context({ db, contentId: plan.contentId, target, instructions }) : {};
   return db.tx(() => {

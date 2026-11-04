@@ -146,7 +146,9 @@ export async function verifyDraft(draft, evidenceById, settings, { live = true, 
 export function ideaDraftInputs(db) {
   const evidence = db.all("SELECT * FROM evidence WHERE status = 'active' AND trust_tier IN ('primary', 'reputable') ORDER BY retrieved_at DESC LIMIT ?", EVIDENCE_FOR_PROMPT);
   const evidenceById = Object.fromEntries(evidence.map((e) => [e.id, e]));
-  const existingTitles = [...new Set([...loadIdeas().map((i) => i.title), ...db.all('SELECT title FROM topics ORDER BY created_at DESC LIMIT 200').map((t) => t.title), ...db.all("SELECT idea_json FROM idea_drafts WHERE status != 'rejected'").map((d) => JSON.parse(d.idea_json).title)])];
+  // groq-cf leg: the title of an audience_question topic is the raw viewer comment (topicFromComment), so it is never listed here: these prompts are
+  // public work unless a question comment is in them on purpose (a private marker, src/ai/egress-guard.js).
+  const existingTitles = [...new Set([...loadIdeas().map((i) => i.title), ...db.all("SELECT title FROM topics WHERE COALESCE(origin, '') != 'audience_question' ORDER BY created_at DESC LIMIT 200").map((t) => t.title), ...db.all("SELECT idea_json FROM idea_drafts WHERE status != 'rejected'").map((d) => JSON.parse(d.idea_json).title)])];
   const questions = db.all("SELECT platform, text FROM comments WHERE category = 'question' ORDER BY fetched_at DESC LIMIT 10");
   return { evidence, evidenceById, existingTitles, questions };
 }

@@ -17,10 +17,11 @@ const wordsPerSecondOf = (db, settings) => measuredPace(db)?.wordsPerSecond ?? s
 /** Before the plan: the class (a compare never carries his request: public facts only) and the source-summary calls. */
 export function scriptPlanInputs({ db, settings, contentId }) {
   const item = getItem(db, contentId);
-  const topic = item.topic_id ? db.get('SELECT evidence_ids_json FROM topics WHERE id = ?', item.topic_id) : null;
+  const topic = item.topic_id ? db.get('SELECT evidence_ids_json, origin FROM topics WHERE id = ?', item.topic_id) : null;
   // deepenEvidence asks the AI for a summary per source only when a main AI is set (as for a new script).
   const extraCalls = aiConfigured(settings) ? parseJson(topic?.evidence_ids_json, []).length : 0;
-  return { privacyClass: 'public', extraCalls };
+  // groq-cf leg: a topic made from a viewer's comment is private work (the real prompt gets the same class in src/ai/egress-guard.js).
+  return { privacyClass: topic?.origin === 'audience_question' ? 'private' : 'public', extraCalls };
 }
 
 /** The prompt every AI in the compare gets (one prompt for all). */

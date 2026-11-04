@@ -4,7 +4,7 @@ import { readJsonConfig } from '../config.js';
 import { TEMPLATE_IDS } from '../imageposts/templates/rules.js';
 import { nowIso } from './util.js';
 import { invalid } from './errors.js';
-import { PROVIDER_IDS, TASK_PICKS, isFreeModelId, readFallbackChain, readTaskPick } from '../ai/provider-registry.js';
+import { PROVIDER_IDS, TASK_PICKS, isFreeModelFor, isFreeModelId, providerById, readFallbackChain, readTaskPick } from '../ai/provider-registry.js'; // groq-cf leg: isFreeModelFor, providerById
 import { localAiOrigin } from '../ai/local.js';
 
 const hex = z.string().regex(/^#[0-9A-Fa-f]{6}$/, 'Use a #RRGGBB colour');
@@ -283,6 +283,9 @@ export const settingsSchema = z.object({
       // OpenRouter is free-only: a paid id is refused here and again before every call (provider-registry.js).
       openrouter: z.string().max(120).refine(isFreeModelId, 'OpenRouter: only free model ids ending in ":free" ($0)'),
       agentrouter: modelId,
+      // groq-cf leg: only ids on the leg's own free list (provider-registry.js allowedModels); also refused again before every call.
+      groq: z.string().max(120).refine((v) => isFreeModelFor(providerById('groq'), v), 'Groq: only model ids on the free list'),
+      cloudflare: z.string().max(120).refine((v) => isFreeModelFor(providerById('cloudflare'), v), 'Cloudflare: only model ids on the free list'),
     }),
     // The free legs after the main AI, in this order (src/ai/provider-registry.js ids). AgentRouter in it only
     // ever answers public work (src/ai/egress-guard.js).

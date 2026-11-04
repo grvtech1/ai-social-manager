@@ -3,6 +3,7 @@
 import { z } from 'zod';
 import { AppError, IntegrationError, MissingRequirementError } from '../core/errors.js';
 import { extractJsonObject } from './json-repair.js';
+import { legDailyQuota } from './leg-quota.js'; // groq-cf leg
 
 /** True when the whole answer is one JSON object as sent (no fence, prose or trailing comma to repair). */
 function isCleanJsonObject(text) {
@@ -94,10 +95,22 @@ function abortableDelay(ms, signal) {
 // Tokens that look like an API key (OpenAI/OpenRouter/relay "sk-…", Google "AIza…", GitHub tokens).
 const KEY_LIKE = /^(sk-|rk-|AIza|gh[pousr]_|github_pat_)/;
 
-/** The text with the key removed: whole, any 8+ character piece of it (a provider may echo part), or key-like tokens. */
-function redactKey(text, apiKey) {
-  const whole = apiKey ? String(text ?? '').split(apiKey).join('[key]') : String(text ?? '');
-  return whole.replace(/[A-Za-z0-9_-]{8,}/g, (tok) => ((apiKey && apiKey.includes(tok)) || KEY_LIKE.test(tok) ? '[key]' : tok));
+/**
+ * The text with the key removed: whole, any 8+ character piece of it (a provider may echo part), or key-like tokens. `hide` is the key,
+ * or { key, ids } (groq-cf leg): ids are values to hide whole as [id], e.g. the Cloudflare account ID that sits in the request path.
+ */
+function redactKey(text, hide) {
+  const { key, ids = [] } = typeof hide === 'string' || hide == null ? { key: hide } : hide;
+  let whole = key ? String(text ?? '').split(key).join('[key]') : String(text ?? '');
+  for (const id of ids) if (id) whole = whole.split(id).join('[id]');
+  return whole.replace(/[A-Za-z0-9_-]{8,}/g, (tok) => ((key && key.includes(tok)) || KEY_LIKE.test(tok) ? '[key]' : tok));
+}
+
+/** The error object of a refusal body: { error }, Google's [{ error }], or Cloudflare's { errors: [{ code, message }] } (groq-cf leg). */
+function errorOf(body) {
+  const first = Array.isArray(body) ? body[0] : body;
+  const found = first?.error ?? first?.errors?.[0];
+  return found && typeof found === 'object' ? found : {};
 }
 
 /** What a refusing provider said (OpenAI-style { error: { type, code, message } }), never echoing the key. */
@@ -106,7 +119,7 @@ async function refusal(res, apiKey) {
   try {
     const body = await res.json();
     // Google's OpenAI-compatible endpoint wraps errors in an array: [{ "error": { ... } }].
-    error = (Array.isArray(body) ? body[0] : body)?.error ?? {};
+    error = errorOf(body);
   } catch { /* not JSON */ }
   const said = redactKey(error.message ?? '', apiKey).slice(0, 300);
   return { type: String(error.type ?? ''), code: String(error.code ?? ''), said };
@@ -117,8 +130,7 @@ async function refusal(res, apiKey) {
 async function refusal429(res, apiKey) {
   let error = {};
   try {
-    const body = await res.json();
-    error = (Array.isArray(body) ? body[0] : body)?.error ?? {};
+    error = errorOf(await res.json());
   } catch { /* not JSON */ }
   const said = redactKey(error.message ?? '', apiKey).slice(0, 300);
   return {
@@ -136,7 +148,7 @@ async function refusal429(res, apiKey) {
  */
 async function throwTooMany(res, baseUrl, apiKey, parsed = null) {
   const host = new URL(baseUrl).host;
-  const { type, code, said } = parsed ?? (await refusal(res, apiKey));
+  const { type, code, said } = parsed ?? (await refusal(res, apiKey)); // apiKey: the key, or { key, ids } to hide
   if (code === 'insufficient_quota' || type === 'insufficient_quota') {
     throw new AppError('ai_no_credit', `The AI provider (${host}) has no credit left on this account (insufficient_quota)`, { status: 402, hint: FREE_HINT });
   }
@@ -154,8 +166,13 @@ async function throwTooMany(res, baseUrl, apiKey, parsed = null) {
 /**
  * jsonMode: send response_format {type: json_object}. Off for providers where not every model supports it (the
  * schema is in the prompt either way, and the answer goes through the JSON repair step).
+ * maxTokens: sent as max_tokens when set; left out otherwise (the provider's own limit).
+ * legQuota: the caller is a free leg (src/ai/llm.js tryLeg): a spent Groq / Cloudflare day is an ai_quota with its reset time. A main AI
+ * that happens to be on Groq keeps the plain rate-limit error (a fallback trigger). `now` is the clock for that reset time.
+ * redirect: 'error' makes a redirect stop the request (the Groq and Cloudflare legs: a key must not be forwarded to another host); null keeps
+ * fetch's default for every other provider. redact: values to hide whole in error text (the Cloudflare account ID).
  */
-export async function openaiCompatibleStructured({ baseUrl, apiKey, model, system, user, schema, timeoutMs = 180_000, jsonMode = true, _delayFn = null }) {
+export async function openaiCompatibleStructured({ baseUrl, apiKey, model, system, user, schema, timeoutMs = 180_000, jsonMode = true, maxTokens = null, legQuota = false, now = Date.now, redirect = null, redact = [], _delayFn = null }) {
   if (!model) throw new MissingRequirementError('No model is set for the OpenAI-compatible provider', 'Set the model name in Setup → AI.');
   const jsonSchema = z.toJSONSchema(schema);
   const controller = new AbortController();
@@ -170,36 +187,41 @@ export async function openaiCompatibleStructured({ baseUrl, apiKey, model, syste
       { role: 'user', content: user },
     ],
     ...(jsonMode ? { response_format: { type: 'json_object' } } : {}),
+    ...(maxTokens ? { max_tokens: maxTokens } : {}), // groq-cf leg: Workers AI answers at most 256 tokens unless told more
   });
   const fetchHeaders = { 'Content-Type': 'application/json', ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}) };
   const delayFn = _delayFn ?? abortableDelay;
+  const hide = { key: apiKey, ids: redact };
 
   let res;
   try {
-    res = await fetch(fetchUrl, { method: 'POST', signal: controller.signal, headers: fetchHeaders, body: fetchBody });
+    res = await fetch(fetchUrl, { method: 'POST', ...(redirect ? { redirect } : {}), signal: controller.signal, headers: fetchHeaders, body: fetchBody });
   } catch (err) {
     clearTimeout(timer);
-    throw new IntegrationError(`Could not reach ${new URL(baseUrl).host}: ${err?.name === 'AbortError' ? 'timeout' : redactKey(err?.message, apiKey)}`, { retryable: true });
+    if (redirect === 'error' && /redirect/i.test(`${err?.message ?? ''} ${err?.cause?.message ?? ''}`)) {
+      throw new IntegrationError(`The AI provider (${new URL(baseUrl).host}) answered with a redirect, so the request was stopped: the key is never sent to another address`, { retryable: false, hint: 'Nothing was sent anywhere else. Check that the provider address has not changed.' });
+    }
+    throw new IntegrationError(`Could not reach ${new URL(baseUrl).host}: ${err?.name === 'AbortError' ? 'timeout' : redactKey(err?.message, hide)}`, { retryable: true });
   }
   // Timer remains active — it will fire and abort any stalled body read below.
   try {
     if (res.status === 401 || res.status === 403) throw new MissingRequirementError('The provider rejected the API key', 'Update it in Setup → Secrets.');
     if (res.status === 429) {
       // Read the body once and use it for both Gemini classification and error throwing.
-      const parsed = await refusal429(res, apiKey);
+      const parsed = await refusal429(res, hide);
       const geminiAction = checkGemini429(parsed, baseUrl);
 
       if (geminiAction?.kind === 'per_minute') {
         // Short per-minute delay: wait and retry once inline rather than failing the job.
         await delayFn(geminiAction.delayMs, controller.signal);
         try {
-          res = await fetch(fetchUrl, { method: 'POST', signal: controller.signal, headers: fetchHeaders, body: fetchBody });
+          res = await fetch(fetchUrl, { method: 'POST', ...(redirect ? { redirect } : {}), signal: controller.signal, headers: fetchHeaders, body: fetchBody });
         } catch (err) {
-          throw new IntegrationError(`Could not reach ${new URL(baseUrl).host}: ${err?.name === 'AbortError' ? 'timeout' : redactKey(err?.message, apiKey)}`, { retryable: true });
+          throw new IntegrationError(`Could not reach ${new URL(baseUrl).host}: ${err?.name === 'AbortError' ? 'timeout' : redactKey(err?.message, hide)}`, { retryable: true });
         }
         if (res.status === 429) {
           // Still throttled after the inline retry: throw normally (job queue handles backoff).
-          await throwTooMany(res, baseUrl, apiKey);
+          await throwTooMany(res, baseUrl, hide);
         }
         if (res.status === 401 || res.status === 403) throw new MissingRequirementError('The provider rejected the API key', 'Update it in Setup → Secrets.');
         // Any other non-200 falls through to the checks below.
@@ -214,15 +236,17 @@ export async function openaiCompatibleStructured({ baseUrl, apiKey, model, syste
         });
       } else {
         // Non-Gemini 429 or unclassifiable: use the already-parsed body.
-        await throwTooMany(res, baseUrl, apiKey, parsed);
+        const spentDay = legQuota ? legDailyQuota(parsed, baseUrl, res.headers.get('retry-after'), now()) : null; // groq-cf leg: a spent free day is a quota
+        if (spentDay) throw spentDay;
+        await throwTooMany(res, baseUrl, hide, parsed);
       }
     }
     if (res.status >= 500) {
-      const { said } = await refusal(res, apiKey);
+      const { said } = await refusal(res, hide);
       throw new IntegrationError(`Provider returned HTTP ${res.status}${said ? `: ${said}` : ''}`, { retryable: true, status: res.status });
     }
     if (!res.ok) {
-      const { said } = await refusal(res, apiKey);
+      const { said } = await refusal(res, hide);
       throw new IntegrationError(`Provider returned HTTP ${res.status}${said ? `: ${said}` : ''}`, { status: res.status });
     }
     // Race the body read against the abort signal so a server that sends headers but never

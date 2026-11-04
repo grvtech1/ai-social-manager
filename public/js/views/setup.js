@@ -4,6 +4,7 @@ import { renderPhone } from './phone-setup.js';
 import { mountAiChooser } from './ai-chooser.js';
 import { parseAlwaysBlur } from './screen-panel-text.js';
 import { AGENTROUTER_OFF, AI_PROVIDER_FIELDS } from './ai-provider-fields.js';
+import { freeKeyWarning, legRowsHtml, mainAiGroqNote } from './ai-leg-status.js'; // groq-cf leg
 import { scoreboardCard } from './ai-compare.js';
 import { helpWithValue } from './setup-help.js';
 
@@ -365,13 +366,19 @@ export async function render(el, _rest, params = {}) {
     if (key === 'ai') {
       const sList = await api('GET', '/api/secrets').catch(() => []);
       const has = (name) => Boolean(sList.find((s) => s.name === name)?.configured);
-      // AgentRouter alone is not enough: it only takes public work, so private tasks would have no free AI.
-      if (fresh.ai.freeFallbacks && !has('gemini_api_key') && !has('openrouter_api_key') && !has('github_models_token')) {
-        extra = html`<div class="card settings-warn"><p><strong>Free fallbacks is on but no key is stored.</strong> Go to the Secrets tab and enter a <strong>Gemini API key</strong> or <strong>OpenRouter key</strong> — only then will the free fallback work.</p></div>`;
+      // A key for Groq or Cloudflare (or AgentRouter) alone is not enough: they only take public work, so private tasks would have no free AI.
+      const keyWarning = freeKeyWarning({ freeFallbacks: fresh.ai.freeFallbacks, has }); // groq-cf leg
+      if (keyWarning === 'none') {
+        extra = html`<div class="card settings-warn"><p><strong>Free fallbacks is on but no key is stored.</strong> Go to the Secrets tab and enter a <strong>Gemini API key</strong>, an <strong>OpenRouter key</strong>, a <strong>Groq key</strong> or a <strong>Cloudflare token with its account ID</strong> — only then will the free fallback work.</p></div>`;
+      } else if (keyWarning === 'public_only') {
+        extra = html`<div class="card settings-warn"><p><strong>Only Groq or Cloudflare keys are stored.</strong> They get public work only, so private work (comments, your requests, AI Edit) has no free AI. Add a <strong>Gemini</strong> or <strong>OpenRouter</strong> key for that.</p></div>`;
       }
+      const groqNote = mainAiGroqNote(fresh);
+      if (groqNote) extra = html`${extra}<div class="card settings-warn"><p>${groqNote}</p></div>`;
+      const legBudgets = (await api('GET', '/api/ai/health').catch(() => null))?.legs ?? []; // the app's own daily limit per Groq / Cloudflare
       // AgentRouter stays a muted line: off for the app (its terms forbid content work). Then the AI comparison scoreboard.
       const tools = await api('GET', '/api/production/tools').catch(() => null);
-      extra = html`${extra}<div class="card"><h3>Free production tools on this PC</h3>
+      extra = html`${extra}${legRowsHtml({ settings: fresh, has, budgets: legBudgets })}<div class="card"><h3>Free production tools on this PC</h3>
         <p class="small">Readiness only. This check does not install, download, generate or upload anything.</p>
         ${tools ? html`<p><strong>Local AI:</strong> ${tools.localAi.ready ? 'available' : 'setup needed'} — ${tools.localAi.note}</p><p><strong>Offline speech timing:</strong> ${tools.speech.ready ? 'available' : 'setup needed'} — ${tools.speech.note}</p><p><strong>FFmpeg:</strong> ${tools.ffmpeg.ready ? 'available' : 'setup needed'} — ${tools.ffmpeg.note}</p>` : html`<p class="muted">Readiness check unavailable.</p>`}
         <p class="help">Setup and model licences: docs/FREE-PRODUCTION.md in this project. AI Edit → Local AI uses the local model saved above; it does not change your publishing review settings.</p></div><p class="muted small compare-off">${AGENTROUTER_OFF}</p>${await scoreboardCard()}`;

@@ -297,7 +297,9 @@
       "gemini": "gemini-3.8-flash",
       "github": "openai/gpt-4.1-mini",
       "openrouter": "nvidia/nemotron-3-ultra-550b-a55b:free",
-      "agentrouter": "gpt-6.1-sol"
+      "agentrouter": "gpt-6.1-sol",
+      "groq": "openai/gpt-oss-120b",
+      "cloudflare": "@cf/openai/gpt-oss-120b"
     },
     "fallbackChain": [
       "gemini",

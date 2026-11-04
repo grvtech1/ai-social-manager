@@ -102,14 +102,14 @@ try {
   const port = 23000 + Math.floor(Math.random() * 400) * 2;
   const base = `http://127.0.0.1:${port}`;
   server = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', 'src/server.js'], { cwd: app, env: { ...process.env, ASM_PORT: String(port), ASM_SHARE_PORT: String(port + 1), ASM_DATA_DIR: dataDir, ASM_NO_WORKER: '1', ASM_DISABLE_WHISPER: '1', ASM_NO_MODEL_DOWNLOADS: '1' }, stdio: 'ignore' });
-  // [name, route, tab to open first (a [role=tablist] button), or 'click:<selector>' to press first]
+  // [name, route, tab to open first (a [role=tablist] button), or 'click:<selector>' to press first, selector to wait for (up to 8 s) before the picture]
   const ROUTES = [
     ['home', '#/home'], ['overview', '#/overview'], ['studio', '#/studio'], ...(contentId ? [['studio-item', `#/studio/${contentId}`], ['studio-aiedit', `#/studio/${contentId}`, 'aiedit']] : []),
     ...(reviewId ? [['studio-review', `#/studio/${reviewId}`, 'qc']] : []),
     // the full-screen editor (28 Oct): every step, opened the way the video page's step chips open it (?step=)
     ...(contentId ? ['cut', 'captions', 'hook', 'sounds', 'cover', 'export', 'effects'].map((s) => [s === 'cut' ? 'editor' : `editor-${s}`, `#/editor/${contentId}?step=${s}`]) : []),
     ['posts', '#/posts'], ...(postId ? [['post-item', `#/posts/${postId}`]] : []), ['calendar', '#/calendar'], ['research', '#/research'], ['publishing', '#/publishing'], ['analytics', '#/analytics'],
-    ['community', '#/community'], ['learning', '#/learning'], ['operations', '#/operations'], ['setup', '#/setup'], ['setup-production', '#/setup', 'production'],
+    ['community', '#/community'], ['learning', '#/learning'], ['operations', '#/operations'], ['setup', '#/setup'], ['setup-production', '#/setup', 'production'], ['setup-ai', '#/setup?tab=ai', null, '.ai-leg'],
     ['more-menu', '#/home', 'click:[data-view="more"]'],
   ];
   for (let i = 0; i < 80; i += 1) {
@@ -131,7 +131,7 @@ try {
   if (scheme) await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
   await send('Page.navigate', { url: `${base}/launch?k=${key}` });
   await sleep(1500);
-  for (const [name, hash, tab] of ROUTES.filter(([n]) => !only || only.includes(n))) {
+  for (const [name, hash, tab, waitFor] of ROUTES.filter(([n]) => !only || only.includes(n))) {
     for (const [w, h] of [[1440, 900], [390, 844]]) {
       await send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: w < 600 });
       await send('Page.navigate', { url: `${base}/?w=${w}${hash}` });
@@ -141,6 +141,16 @@ try {
         await send('Runtime.evaluate', { expression: `document.querySelector(${JSON.stringify(target)})?.click()` });
         await sleep(1800);
       }
+      // A view that fills in after its first paint (a Setup tab): wait until its own content exists, not for a fixed time.
+      if (waitFor) {
+        const deadline = Date.now() + 8000;
+        for (;;) {
+          const { result } = await send('Runtime.evaluate', { expression: `Boolean(document.querySelector(${JSON.stringify(waitFor)}))`, returnByValue: true });
+          if (result.value || Date.now() > deadline) break;
+          await sleep(250);
+        }
+        await sleep(400);
+      }
       // Lazy pictures below the first screen are loaded as scrolling would.
       await send('Runtime.evaluate', { expression: `document.querySelectorAll('img[loading=lazy]').forEach((i) => { i.loading = 'eager'; })` });
       await sleep(300);
@@ -148,7 +158,7 @@ try {
       // the screen's own width: a phone browser widens its layout to fit such a page, so innerWidth grows too.)
       const { result: wide } = await send('Runtime.evaluate', { expression: `(() => { const screen = ${w}; const width = Math.max(document.documentElement.scrollWidth, innerWidth); if (width <= screen + 1) return null; const out = [...document.querySelectorAll('body *')].filter((e) => e.getBoundingClientRect().width > screen + 1 && !e.closest('.tabs, .take-alts, .ig-track, .table-wrap')).slice(-3).map((e) => e.tagName.toLowerCase() + (e.className && typeof e.className === 'string' ? '.' + e.className.trim().split(/\\s+/).join('.') : '')); return { width, out }; })()`, returnByValue: true });
       if (wide.value) overflow.push({ route: name, screen: w, ...wide.value });
-      const { result } = await send('Runtime.evaluate', { expression: 'Math.min(6000, document.documentElement.scrollHeight)', returnByValue: true });
+      const { result } = await send('Runtime.evaluate', { expression: 'Math.min(9000, document.documentElement.scrollHeight)', returnByValue: true });
       await send('Emulation.setDeviceMetricsOverride', { width: w, height: Math.max(h, result.value), deviceScaleFactor: 1, mobile: w < 600 });
       await sleep(400);
       const shot = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true });

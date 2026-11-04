@@ -9,13 +9,16 @@
 import { randomInt } from 'node:crypto';
 import { AppError, invalid } from '../core/errors.js';
 import { askOneLeg } from './llm.js';
-import { TASK_PICKS, isFreeModelId, providerById } from './provider-registry.js';
+import { TASK_PICKS, isFreeModelFor, legHasSecrets, providerById } from './provider-registry.js';
 import { PRIVACY, assertNoFeedbackText, providerAllows, resolvePrivacyClass } from './egress-guard.js';
 import { circuitStatus } from './circuit-breaker.js';
 import { getProviderHealth } from './provider-health.js';
 import { errorKind } from './pick-note.js';
+import { legBudgetCheck } from './leg-budget.js'; // groq-cf leg
 
-export const COMPARE_PROVIDERS = Object.freeze([...TASK_PICKS.public]);
+// Always listed (with "no key" when missing). The opt-in legs (Groq, Cloudflare; groq-cf leg) are listed only when their keys exist.
+export const COMPARE_PROVIDERS = Object.freeze(TASK_PICKS.public.filter((id) => !providerById(id)?.optIn));
+const OPT_IN_PROVIDERS = Object.freeze(TASK_PICKS.public.filter((id) => providerById(id)?.optIn));
 // The tasks the engine accepts (the Studio and Ideas start 'script' and 'ideas': src/jobs/compare-job.js).
 export const COMPARE_TASKS = Object.freeze(['script', 'ideas', 'extract', 'imagepost', 'scene', 'comments']);
 const PRIVATE_TASKS = new Set(['scene', 'comments']);
@@ -30,6 +33,8 @@ const WHY = Object.freeze({
   billed: 'Gemini key is billed (free tier off): not in compare',
   paid: 'paid model: not in compare ($0 rule)',
   no_key: 'no key',
+  no_account_id: 'account ID missing (Setup → Secrets)', // groq-cf leg
+  over_limit: `only ${LABELS.length} AIs take part in one compare`,
   busy: 'busy / unavailable (failed recently, retry in 15 min)',
   quota: 'free daily quota used up',
 });
@@ -41,29 +46,36 @@ function assertTask(task) {
 /** The class a compare of `task` runs under: comments and scene rewrites are always private work. */
 const classFor = (task, privacyClass) => (privacyClass === PRIVACY.PUBLIC && !PRIVATE_TASKS.has(task) ? PRIVACY.PUBLIC : PRIVACY.PRIVATE);
 
-function whyNot({ p, model, settings, secrets, allowed, privacyClass, now }) {
+function whyNot({ p, model, settings, secrets, allowed, privacyClass, now, db }) {
   if (!settings.ai.freeFallbacks) return 'free_off';
   if (p.appUse === false) return 'off';
   if (!allowed.includes(p.id)) return 'not_for_task';
   if (!providerAllows(p, privacyClass)) return 'private';
   if (p.id === 'gemini' && settings.ai.gemini?.freeTier === false) return 'billed';
-  if (p.freeModelsOnly && !isFreeModelId(model)) return 'paid';
+  if (!isFreeModelFor(p, model)) return 'paid';
   if (!secrets?.has?.(p.secretName)) return 'no_key';
+  if (!legHasSecrets(p, secrets)) return 'no_account_id'; // groq-cf leg: Cloudflare token saved, account ID not
   if (circuitStatus(p.id, now) === 'open') return 'busy';
+  if (db && !legBudgetCheck(db, p.id, now).allowed) return 'quota'; // groq-cf leg: the app's own daily limit (kept in the database, so also after a restart)
   const health = getProviderHealth(p.id);
   if (health?.status === 'quota' && health.until && Date.parse(health.until) > now) return 'quota';
   return null;
 }
 
 /** Each free AI with its model and whether it may take part: { id, name, model, eligible, whyCode, why }. */
-export function compareCandidates({ settings, secrets, task, privacyClass, now = Date.now() }) {
+export function compareCandidates({ settings, secrets, task, privacyClass, now = Date.now(), db = null }) {
   assertTask(task);
   const allowed = PRIVATE_TASKS.has(task) ? TASK_PICKS.private : TASK_PICKS.public;
   const cls = classFor(task, privacyClass);
-  return COMPARE_PROVIDERS.map((id) => {
+  const listed = [...COMPARE_PROVIDERS, ...OPT_IN_PROVIDERS.filter((id) => secrets?.has?.(providerById(id).secretName))]; // groq-cf leg
+  let taking = 0;
+  return listed.map((id) => {
     const p = providerById(id);
     const model = settings.ai.fallbackModels?.[p.modelKey] || p.defaultModel;
-    const whyCode = whyNot({ p, model, settings, secrets, allowed, privacyClass: cls, now });
+    // groq-cf leg: a compare shows at most LABELS.length results, so the first ones in the registry's order take part and the
+    // rest are left out here, in the open: the plan and the run then use the same lineup.
+    const whyCode = whyNot({ p, model, settings, secrets, allowed, privacyClass: cls, now, db }) ?? (taking >= LABELS.length ? 'over_limit' : null);
+    if (!whyCode) taking += 1;
     return Object.freeze({ id, name: p.name, model, eligible: !whyCode, whyCode, why: whyCode ? WHY[whyCode] : null });
   });
 }
@@ -80,8 +92,8 @@ const tooFewText = (providers) =>
  * Gemini's free daily quota), $0, and whether it can run. extraCalls: calls the task makes once before the compare
  * (a script's source summaries). notice: the third-party line, for private work that would go to OpenRouter.
  */
-export function comparePlan({ settings, secrets, task, privacyClass, extraCalls = 0 }) {
-  const providers = compareCandidates({ settings, secrets, task, privacyClass });
+export function comparePlan({ settings, secrets, task, privacyClass, extraCalls = 0, db = null }) {
+  const providers = compareCandidates({ settings, secrets, task, privacyClass, db });
   const eligible = providers.filter((p) => p.eligible).slice(0, LABELS.length);
   const geminiCalls = eligible.filter((p) => p.id === 'gemini').length;
   const canRun = settings.ai.freeFallbacks && eligible.length >= MIN_CONTESTANTS;
@@ -109,6 +121,7 @@ export function shuffle(list) {
 /** A failed result's line, without the AI's name or host (the view is blind until he picks). */
 export function compareError(err) {
   if (err?.code === 'ai_leg_busy') return 'busy / unavailable';
+  if (err?.code === 'leg_setup_invalid') return 'account ID is not valid (Setup → Secrets)'; // groq-cf leg: only this AI fails
   const { kind, status } = errorKind(err);
   const http = Number(err?.status) ? ` (HTTP ${Number(err.status)})` : '';
   const text = {
@@ -140,12 +153,12 @@ async function askOne(candidate, label, args, now) {
 export async function runCompareCalls({ db, secrets, settings, task, system, user, schema, schemaName, privacyClass = null, jobId = null, contentId = null, now = Date.now, order = shuffle, beforeCalls = null }) {
   assertNoFeedbackText(system, user);
   const cls = resolvePrivacyClass({ task, privacyClass, system, user });
-  const candidates = compareCandidates({ settings, secrets, task, privacyClass: cls, now: now() });
+  const candidates = compareCandidates({ settings, secrets, task, privacyClass: cls, now: now(), db });
   const eligible = candidates.filter((c) => c.eligible);
   const skipped = candidates.filter((c) => !c.eligible).map((c) => ({ name: c.name, why: c.why }));
   if (eligible.length < MIN_CONTESTANTS) throw new AppError('compare_too_few', tooFewText(candidates), { status: 409 });
   beforeCalls?.();
-  const lineup = order(eligible).slice(0, LABELS.length);
+  const lineup = order(eligible).slice(0, LABELS.length); // eligible is already at most LABELS.length (compareCandidates), as in the plan
   const args = { db, secrets, settings, task, system, user, schema, schemaName, jobId, contentId, privacyClass: cls, now };
   const entries = await Promise.all(lineup.map((c, i) => askOne(c, LABELS[i], args, now)));
   return { privacyClass: cls, entries, skipped };
