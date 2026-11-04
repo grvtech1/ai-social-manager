@@ -25,9 +25,10 @@ Note: this PC has no discrete GPU, so only very small local models are practical
 
 ## Free AI legs: Groq and Cloudflare Workers AI (added 4 Nov 2026, off by default)
 
-Two more free AIs next to Gemini and OpenRouter. Nothing changes until you add them: the free order stays
-`gemini, openrouter`; to use them put `groq` and/or `cloudflare` in **Setup → AI → Free AI order**, or pick them for a
-public task there. Both get **public work only** (news and idea summaries, hooks, titles, scripts from public facts), never
+Two more free AIs next to Gemini and OpenRouter. With no key saved nothing changes: the free order stays
+`gemini, openrouter`. Once a key is saved, a leg is used in three ways only: you put `groq` and/or `cloudflare` in
+**Setup → AI → Free AI order**, you pick them for a public task there, or the leg takes part in **AI compare** (it is
+listed there as soon as its key is saved, public tasks only). Both get **public work only** (news and idea summaries, hooks, titles, scripts from public facts), never
 your requests, viewers' comments, face/voice data or account data (`src/ai/egress-guard.js`). Both cost $0 in the ledger.
 Setup → AI → *Free AI keys* shows each key's status, model and place in the order.
 
@@ -49,7 +50,11 @@ Setup → AI → *Free AI keys* shows each key's status, model and place in the 
   glm-5.3-flash and three deepseek-v4 ids); the app refuses those. The app sends `max_tokens` itself because the model pages show a default of 256.
 - **When a leg fails.** 429 per minute: the next model, then the next AI; a spent day is shown as "free daily quota used up" with the reset time;
   503 or timeout: the next model; 404: the next model; three faults in 5 minutes pause the leg for 15 minutes (same breaker as the others).
-- **Remove or switch off.** Take the id out of the free order (or remove the key in Setup → Secrets). The app never calls a leg that is not in the order.
+- **Daily budget, below the free allowance.** Even on a paid account the app stops a leg for the day at 800 calls or 160K tokens (Groq) or
+  100 calls (Cloudflare), counted per UTC day in the app's own settings table; a day the provider says is spent is remembered too, so nothing is
+  sent until the reset. Setup → AI shows "Daily limit reached" on that leg.
+- **Remove or switch off.** Take the id out of the free order, do not pick it for a task, and remove its key in Setup → Secrets (a saved key alone
+  already lets it take part in AI compare and be picked for a public task).
 
 ## YouTube (Google Cloud OAuth, Desktop app)
 

@@ -48,7 +48,7 @@ const task = (key, label, extra) => [`ai.taskProviders.${key}`, label, 'select',
 export const AI_PROVIDER_FIELDS = Object.freeze([
   ['ai.freeFallbacks', 'Free AI: Gemini / OpenRouter / Groq / Cloudflare (free)', 'checkbox', 'Off = main AI only (tasks below also use main AI, and AI compare is disabled).'],
   ['ai.fallbackChain', 'Free AI order (one per line: gemini, openrouter, groq, cloudflare)', 'lines',
-    'Top entry runs first. If a task is busy, the next AI in this order runs. Groq and Cloudflare are off until you add them here; they get public work only. github_models is retired. Adding agentrouter will remove it (disabled in this app).'],
+    'Top entry runs first. If a task is busy, the next AI in this order runs. Groq and Cloudflare get public work only; they run when you add them here, pick them for a public task below, or (with a saved key) take part in AI compare. github_models is retired. Adding agentrouter will remove it (disabled in this app).'],
   ['ai.fallbackModels.openrouter', 'OpenRouter model (":free" ids only)', 'text', 'e.g. nvidia/nemotron-3-ultra-550b-a55b:free or google/gemma-4-31b-it:free. A paid model id will not be saved.'],
   ['ai.fallbackModels.groq', 'Groq model (free list only)', 'text', 'Key from a Groq account on the Free plan, no card. Public work only. Allowed: openai/gpt-oss-120b, openai/gpt-oss-20b, qwen/qwen3.8-27b. Any other id will not be saved.'],
   ['ai.fallbackModels.cloudflare', 'Cloudflare model (free list only)', 'text', 'Public work only. Allowed: @cf/openai/gpt-oss-120b, @cf/openai/gpt-oss-20b, @cf/meta/llama-3.3-70b-instruct-fp8-fast. Any other id will not be saved.'],
