@@ -109,7 +109,7 @@ try {
     // the full-screen editor (28 Oct): every step, opened the way the video page's step chips open it (?step=)
     ...(contentId ? ['cut', 'captions', 'hook', 'sounds', 'cover', 'export', 'effects'].map((s) => [s === 'cut' ? 'editor' : `editor-${s}`, `#/editor/${contentId}?step=${s}`]) : []),
     ['posts', '#/posts'], ...(postId ? [['post-item', `#/posts/${postId}`]] : []), ['calendar', '#/calendar'], ['research', '#/research'], ['publishing', '#/publishing'], ['analytics', '#/analytics'],
-    ['community', '#/community'], ['learning', '#/learning'], ['operations', '#/operations'], ['setup', '#/setup'], ['setup-production', '#/setup', 'production'],
+    ['community', '#/community'], ['learning', '#/learning'], ['operations', '#/operations'], ['setup', '#/setup'], ['setup-production', '#/setup', 'production'], ['setup-ai', '#/setup', 'ai'],
     ['more-menu', '#/home', 'click:[data-view="more"]'],
   ];
   for (let i = 0; i < 80; i += 1) {

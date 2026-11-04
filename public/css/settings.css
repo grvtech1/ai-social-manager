@@ -34,6 +34,10 @@ details.reqs[open] > summary { margin-bottom: 2px; }
 .ai-save-row { margin: 12px 0 4px; }
 .ai-sub { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
 .ai-sub h4 { margin: 0 0 8px; }
+/* groq-cf leg: the "Free AI keys" rows in Setup → AI */
+.ai-leg-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
+.ai-leg { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+.ai-leg .help { flex-basis: 100%; margin: 0; }
 @media (max-width: 700px) { .ai-pick { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 /* Settings sub-nav (moved from app.css) */
