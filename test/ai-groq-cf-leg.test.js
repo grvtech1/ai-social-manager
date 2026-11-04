@@ -261,14 +261,15 @@ test('Cloudflare 429 "daily free allocation used up" (code 3036): one request, a
   assert.ok(reset.getTime() > Date.now() && reset.getTime() - Date.now() <= 24 * 3_600_000);
 });
 
-test('Cloudflare quota alone: the error code is ai_quota and its hint says 10,000 Neurons, 00:00 UTC and that nothing is billed', async (t) => {
+test('Cloudflare quota alone: the error code is ai_quota and its hint says 10,000 Neurons, 00:00 UTC and that a paid account can still be billed', async (t) => {
   const db = freshDb();
   t.mock.method(globalThis, 'fetch', routedFetch([['api.cloudflare.com', cfDayLimit]]));
   await assert.rejects(structuredCall(args(db, orderOnly(db, { fallbackChain: ['cloudflare'] }), fakeSecrets(['cloudflare_api_token', 'cloudflare_account_id']))), (err) => {
     assert.equal(err.code, 'ai_quota');
     assert.match(err.hint, /10,000 Neurons/);
     assert.match(err.hint, /00:00 UTC/);
-    assert.match(err.hint, /nothing is billed/i);
+    assert.match(err.hint, /paid account/i);
+    assert.match(err.hint, /without a card/i);
     return true;
   });
   assert.equal(circuitStatus('cloudflare'), 'closed');

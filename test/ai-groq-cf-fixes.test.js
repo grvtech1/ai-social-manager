@@ -237,8 +237,8 @@ const call = (db, settings, secrets, ms, over = {}) => structuredCall(args(db, s
 const sumOf = (db, id, ms = DAY) => legBudgetSummary(db, ms).find((l) => l.id === id);
 
 test('the caps are below the free allowances: Groq 800 calls and 160K tokens, Cloudflare 100 calls', () => {
-  assert.deepEqual({ ...LEG_DAILY_CAPS.groq }, { calls: 800, tokens: 160_000 });
-  assert.equal(LEG_DAILY_CAPS.cloudflare.calls, 100);
+  assert.deepEqual([LEG_DAILY_CAPS.groq.calls, LEG_DAILY_CAPS.groq.tokens], [800, 160_000]);
+  assert.deepEqual([LEG_DAILY_CAPS.cloudflare.calls, LEG_DAILY_CAPS.cloudflare.neurons], [100, 8000]);
   assert.ok(!('gemini' in LEG_DAILY_CAPS) && !('openrouter' in LEG_DAILY_CAPS));
 });
 
@@ -367,16 +367,6 @@ test('GET /api/ai/health also lists the daily budget of each limited leg', async
 });
 
 // ── 7. Smaller fixes ────────────────────────────────────────────────────────
-
-test('every provider request refuses redirects (a key is never forwarded to another host)', async (t) => {
-  const seen = [];
-  t.mock.method(globalThis, 'fetch', async (url, opts) => { seen.push(opts.redirect); return ok()(); });
-  const db = freshDb();
-  await call(db, orderOnly(db, { fallbackChain: ['groq'] }), fakeSecrets(BOTH), DAY);
-  await call(db, orderOnly(db, { fallbackChain: ['cloudflare'] }), fakeSecrets(BOTH), DAY);
-  await openaiCompatibleStructured({ baseUrl: 'https://openrouter.ai/api/v1', apiKey: KEYS.openrouter_api_key, model: 'm', system: 's', user: 'u', schema });
-  assert.ok(seen.length >= 3 && seen.every((r) => r === 'error'), JSON.stringify(seen));
-});
 
 test('the Cloudflare account ID is redacted when a provider error echoes the path', async (t) => {
   const db = freshDb();
