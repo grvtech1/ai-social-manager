@@ -124,7 +124,7 @@ export function registerCore(router, ctx) {
     await secrets.set(name, cleanLegSecret(name, body.value)); // groq-cf leg: the Cloudflare account ID is checked when saved
     db.audit('owner', 'secret.set', name);
     forgetOwner(db, name); // a Kaggle token: its account is asked again
-    forgetLegFailures(name); // a free AI leg's key (Gemini, OpenRouter, AgentRouter): asked again at once
+    forgetLegFailures(name, db); // a free AI leg's key (Gemini, OpenRouter, Groq, Cloudflare): asked again at once, its daily budget starts again
     if (AI_KEYS.has(name)) {
       clearAiPrimaryPause(db); // a new key: ask the main AI again at once
       clearModelCache(); // and list what the new key can use

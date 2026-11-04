@@ -25,6 +25,13 @@ export async function legBaseUrl(provider, secrets) {
   return provider.baseUrl.replace('{account_id}', id);
 }
 
+/** The account ID inside a finished base URL (to hide it in error text); null for a leg without one. */
+export function legAccountId(provider, baseUrl) {
+  if (!provider.accountIdSecret) return null;
+  const [before, after] = provider.baseUrl.split('{account_id}');
+  return baseUrl.startsWith(before) && baseUrl.endsWith(after) ? baseUrl.slice(before.length, baseUrl.length - after.length) : null;
+}
+
 /**
  * A value typed into Setup → Secrets, as it is stored: the Cloudflare account ID is checked here, with the same rule, so a
  * wrong paste is refused when saved (422, simple English) and a pasted space or newline is dropped. Other slots pass as typed.

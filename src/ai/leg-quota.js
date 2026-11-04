@@ -10,8 +10,11 @@ import { AppError } from '../core/errors.js';
 
 const DAY_SEC = 86_400;
 
-const CLOUDFLARE_HINT = 'Cloudflare free plan: 10,000 Neurons a day. It resets at 00:00 UTC (5:30 AM India time). Nothing is billed on the Workers Free plan; the next AI in your order answers meanwhile.';
-const GROQ_HINT = 'Groq free plan: about 1,000 requests and 200K tokens a day for each model. It resets by itself; the app tries the next Groq model or the next AI in your order meanwhile.';
+/** The warning every limit hint carries: the app's own cap is not a promise about the provider's billing. */
+export const PAID_ACCOUNT_NOTE = 'The app keeps use below the free allowance, but a paid account (Groq Developer plan with a card, Cloudflare Workers Paid) can still be billed by the provider, so use a Free-plan account without a card.';
+
+const CLOUDFLARE_HINT = `Cloudflare free plan: 10,000 Neurons a day. It resets at 00:00 UTC (5:30 AM India time). ${PAID_ACCOUNT_NOTE} The next AI in your order answers meanwhile.`;
+const GROQ_HINT = `Groq free plan: about 1,000 requests and 200K tokens a day for each model. It resets by itself; the app tries the next Groq model or the next AI in your order meanwhile. ${PAID_ACCOUNT_NOTE}`;
 
 /** The next 00:00 UTC after `now`, as an ISO string. */
 export function nextUtcMidnight(now = Date.now()) {
