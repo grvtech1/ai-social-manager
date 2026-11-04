@@ -58,11 +58,11 @@ export function droppedPoints(pkg, dropped, timings) {
 }
 
 /** Make the Facebook version of a render: { file, seconds, sceneIds, dropped, droppedPoints } or null when the video fits. */
-export async function makeFbVersion({ pkg, render, timings, preset = 'veryfast' }) {
+export async function makeFbVersion({ pkg, render, timings, preset = 'veryfast', outsideSource = false, join = joinTakes }) {
   const plan = fbParts(pkg, (timings.scenes ?? []).map((t) => ({ sceneId: t.sceneId, start: t.start, end: t.end })), render.duration_s);
   if (!plan) return null;
   const out = path.join(render.dir, FB_FILE);
-  const joined = await joinTakes({ segments: plan.parts.map((p) => ({ file: render.video_path, in: p.start, out: p.end })), out, preset });
+  const joined = await join({ segments: plan.parts.map((p) => ({ file: render.video_path, in: p.start, out: p.end })), out, preset, ...(outsideSource ? { outsideSource } : {}) });
   if (!fs.existsSync(joined.file)) return null;
   return { file: FB_FILE, seconds: joined.seconds, sceneIds: plan.sceneIds, dropped: plan.dropped, droppedPoints: droppedPoints(pkg, plan.dropped, timings) };
 }

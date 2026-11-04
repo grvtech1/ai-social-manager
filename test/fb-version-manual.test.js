@@ -13,6 +13,7 @@ import { fbVersionJob } from '../src/content/fb-version-job.js';
 import { facebookVersionCheck } from '../src/qc/checks.js';
 import { phoneBlocked } from '../src/web/phone.js';
 import { enqueueFbVersion, markFbVersionOk } from '../src/web/api-fb-version.js';
+import { complete, getJob } from '../src/jobs/queue.js';
 import { publisherFbReviewHint } from '../src/publishing/publisher.js';
 
 // ── helpers ──────────────────────────────────────────────────────────────────
@@ -200,6 +201,25 @@ test('enqueueFbVersion: enqueues with manual:true and fb:<renderId>:manual key',
   assert.equal(payload.manual, true);
   assert.equal(jobs[0].idempotency_key, `fb:${renderId}:manual`);
   assert.equal(result.renderId, renderId);
+});
+
+// 4 Nov 2026 (review H1): a finished job with the same key must not swallow the press of the button.
+test('enqueueFbVersion: an earlier manual job that finished as "skipped" does not block a new press', () => {
+  const db = freshDb();
+  settingsFor(db, { publishing: { platforms: ['youtube', 'instagram', 'facebook'] } });
+  const { contentId, versionId } = insertContent(db);
+  const { renderId } = insertSucceededRender(db, { contentId, versionId });
+
+  const first = enqueueFbVersion(db, contentId);
+  complete(db, first.jobId, { skipped: 'no scene timings and no caption file to derive them from' });
+
+  const second = enqueueFbVersion(db, contentId);
+  assert.notEqual(second.jobId, first.jobId, 'the second press must queue a new job, not return the old finished one');
+  assert.equal(getJob(db, second.jobId).status, 'queued');
+  assert.equal(getJob(db, second.jobId).idempotency_key, `fb:${renderId}:manual`);
+
+  const third = enqueueFbVersion(db, contentId);
+  assert.equal(third.jobId, second.jobId, 'a press while the job is still waiting must not queue a duplicate');
 });
 
 // ── publisher: review gate ────────────────────────────────────────────────────

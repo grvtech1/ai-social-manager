@@ -25,6 +25,7 @@ import { decisionsOf } from '../content/story-plan.js';
 import { applyMutes, mutedChecks } from '../learning/rules.js';
 import { recordDelivery, syncLedger } from '../learning/ledger.js';
 import { narrationMatchesScriptCheck } from './narration.js';
+import { afterRenderFiledSafe } from '../content/after-render.js';
 
 /**
  * The render's file list with today's privacy ticks: the list was saved when the video was
@@ -133,6 +134,9 @@ export async function runQc({ db, settings, contentId, log = () => {}, recheck =
   if (!version) throw conflict('Nothing to check: no script yet');
   const render = latestRender(db, version.id);
   if (!render) throw conflict('Nothing to check: this version has not been rendered', 'Render first.');
+  // Safety net for every way a finished video gets here (an older import tool, a new route): a render longer than
+  // a Facebook Reel with no cut queued gets it now. Idempotent (key fb:<renderId>); never stops QC.
+  await afterRenderFiledSafe(db, render.id, { settings, log });
   const pkg = version.package;
   const evidenceIds = pkg.sources.map((s) => s.evidenceId).filter(Boolean);
   if (recheck && evidenceIds.length) {

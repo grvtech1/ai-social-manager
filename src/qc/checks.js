@@ -10,6 +10,7 @@ import { PRIVATE_DETAILS } from '../core/pii.js';
 import { FB_FILE } from '../media/fb-version.js';
 import { isFastStart, audioStats, silences } from '../media/ffmpeg.js';
 import { screenScanCheck } from './screen.js';
+import { instagramSafeCheck } from './ig-safe.js';
 
 const check = (id, group, label, status, detail, fix = null) => ({ id, group, label, status, detail, fix });
 
@@ -298,8 +299,14 @@ export function facebookVersionCheck({ settings, dur, fb, fileExists }) {
   }
   if (fb.dropped?.length) {
     const points = fb.droppedPoints ?? fb.dropped.map((sceneId) => ({ sceneId, point: null, seconds: null, words: '' }));
-    const list = points.map((d) => `${d.point ? `point ${d.point}` : d.sceneId}${d.words ? ` "${d.words}"` : ''}${Number.isFinite(d.seconds) ? ` (${d.seconds} s)` : ''}`).join('; ');
-    return check('facebook.version', 'Platform', label, 'warn', `Facebook Reels take 90 s at most, so the Facebook version (${fb.seconds} s) leaves out ${fb.dropped.length} point(s): ${list}. YouTube and Instagram get the whole video.`, 'Tick this if Facebook may go without those points. Otherwise make the video 90 s or shorter, or post the whole video on Facebook by hand.');
+    const list = points.map((d) => `${d.point ? `point ${d.point}` : d.sceneId}${d.words ? ` "${d.words}"` : ''}${Number.isFinite(d.seconds) ? ` (${fb.timingSource === 'estimated' ? 'about ' : ''}${d.seconds} s)` : ''}`).join('; ');
+    // An estimated or caption-derived cut that is not yet confirmed: say so here too (an estimated cut always drops points).
+    const unconfirmed = fb.needsReview && !fb.reviewedAt;
+    const caveat = !unconfirmed ? '' : fb.timingSource === 'estimated'
+      ? ' Its point times are estimated from the script (this video has no captions or scene timings), so the joins may fall in the wrong place.'
+      : ' Its joins (estimated from captions, or made on an already approved video) are not confirmed yet and may fall mid-shot.';
+    const fix = `${unconfirmed ? "Watch the Facebook version first, and click 'Facebook cut looks good' if the joins are right. Then tick this" : 'Tick this'} if Facebook may go without those points. Otherwise make the video 90 s or shorter, or post the whole video on Facebook by hand.`;
+    return check('facebook.version', 'Platform', label, 'warn', `Facebook Reels take 90 s at most, so the Facebook version (${fb.seconds} s) leaves out ${fb.dropped.length} point(s): ${list}. YouTube and Instagram get the whole video.${caveat}`, fix);
   }
   // 29 Oct 2026: cuts built from caption-derived scene boundaries (imported videos) may fall
   // mid-shot — the joins were not planned at real scene edges. He must watch before approving.
@@ -308,7 +315,9 @@ export function facebookVersionCheck({ settings, dur, fb, fileExists }) {
       return check('facebook.version', 'Platform', label, 'pass', `${fb.seconds} s for Facebook, every point in; reviewed and confirmed by creator.`);
     }
     return check('facebook.version', 'Platform', label, 'warn',
-      `Facebook cut scene joins are estimated from captions — watch the joins (${fb.seconds} s, every point in).`,
+      fb.timingSource === 'estimated'
+        ? `Facebook cut point times are estimated from the script, each point by its share of the words (this video has no captions or scene timings) — watch the joins (${fb.seconds} s, every point in).`
+        : `Facebook cut scene joins are estimated from captions — watch the joins (${fb.seconds} s, every point in).`,
       'Watch the Facebook version; if the cuts look right tick this; otherwise shorten the video to 90 s or less.');
   }
   return check('facebook.version', 'Platform', label, 'pass', `${fb.seconds} s for Facebook, every point in; YouTube and Instagram get the whole video.`);
@@ -360,6 +369,10 @@ export async function renderChecks(render, { settings }) {
 
   const size = fs.statSync(render.video_path).size;
   out.push(size > 300 * 1024 * 1024 ? check('video.size', 'Video', 'File size', 'fail', `${(size / 1e6).toFixed(1)} MB exceeds Instagram's 300 MB API limit.`, 'Shorten the video.') : check('video.size', 'Video', 'File size', 'pass', `${(size / 1e6).toFixed(1)} MB.`));
+
+  // Instagram's published Reel rules (src/qc/ig-safe.js): a warning only, never a failure and never an approval.
+  const igSafe = instagramSafeCheck({ settings, probe, file: render.video_path, size });
+  if (igSafe) out.push(igSafe);
 
   const dur = Number(probe.format?.duration ?? render.duration_s);
   const p = settings.production;

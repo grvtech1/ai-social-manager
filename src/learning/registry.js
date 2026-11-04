@@ -73,7 +73,7 @@ export const RULES = Object.freeze({
 /** QC checks no rule may ever mute: privacy, honesty, rights, Human-only, and every critic measurement. */
 export const PROTECTED_CHECKS = Object.freeze(new Set([
   'privacy.media', 'disclosure.ai', 'disclosure.voice_match', 'human.only', 'assets.voice', 'presenter.review', 'creator.voice',
-  'facts.spoken', 'cta.spoken', 'facebook.version', 'video.duration', 'audio.loudness', 'audio.clipping', 'video.format',
+  'facts.spoken', 'cta.spoken', 'facebook.version', 'instagram.safe', 'video.duration', 'audio.loudness', 'audio.clipping', 'video.format',
   'critic.loudness', 'critic.word_ends', 'critic.transitions', 'critic.broll', 'critic.cover', 'critic.story',
 ]));
 

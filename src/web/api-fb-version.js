@@ -4,7 +4,7 @@
 //   so the publisher waits for /fb-version/ok before sending to Facebook.
 //   Laptop-only: phone.js PHONE_BLOCKED list blocks POST from phones.
 //   409 when the render already fits a Reel, the FB file already exists, or no succeeded render.
-//   Idempotent: key fb:<renderId>:manual never creates a second job.
+//   One job at a time: while one is waiting or running, another press returns it; after it finished, a press runs again.
 //
 // POST /api/content/:id/fb-version/ok
 //   Confirm the FB cut looks good. Sets reviewedAt + reviewedBy in timings_json, audits.
@@ -59,6 +59,7 @@ export function enqueueFbVersion(db, contentId) {
     payload: { renderId: render.id, manual: true },
     idempotencyKey: `fb:${render.id}:manual`,
     maxAttempts: 2,
+    allowRepeat: true, // an explicit press must run again after an earlier job that finished (even as "skipped")
   });
   return { queued: true, renderId: render.id, jobId: job.id };
 }
