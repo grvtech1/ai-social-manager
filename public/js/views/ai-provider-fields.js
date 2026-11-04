@@ -15,7 +15,7 @@ export const AI_LEGS = Object.freeze([
   { id: 'gemini', name: 'Gemini', secrets: ['gemini_api_key'], modelPath: 'ai.fallbackModels.gemini', publicOnly: false, note: 'Any work. The default.' },
   { id: 'openrouter', name: 'OpenRouter', secrets: ['openrouter_api_key'], modelPath: 'ai.fallbackModels.openrouter', publicOnly: false, note: 'Any work. Free models only ($0).' },
   { id: 'groq', name: 'Groq', secrets: ['groq_api_key'], modelPath: 'ai.fallbackModels.groq', publicOnly: true, note: 'Key from a Groq account on the Free plan, no card. 3 listed models only.' },
-  { id: 'cloudflare', name: 'Cloudflare', secrets: ['cloudflare_api_token', 'cloudflare_account_id'], modelPath: 'ai.fallbackModels.cloudflare', publicOnly: true, note: 'Free plan: 10,000 Neurons a day, nothing is billed. Needs the API token and the account ID.' },
+  { id: 'cloudflare', name: 'Cloudflare', secrets: ['cloudflare_api_token', 'cloudflare_account_id'], modelPath: 'ai.fallbackModels.cloudflare', publicOnly: true, note: 'Free plan: 10,000 Neurons a day; the app stops at 8,000. A paid account can still be billed, so use a Free-plan account without a card. Needs the API token and the account ID.' },
 ].map((leg) => Object.freeze({ ...leg, secrets: Object.freeze(leg.secrets) })));
 
 const BASE_CHOICES = Object.freeze([

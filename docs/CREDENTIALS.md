@@ -43,16 +43,20 @@ Setup → AI → *Free AI keys* shows each key's status, model and place in the 
   a-f and digits; anything else is refused before the token is read). Endpoint
   `https://api.cloudflare.com/client/v4/accounts/<account id>/ai/v1`
   (<https://developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility/>). The free allowance is 10,000 Neurons a day,
-  reset at 00:00 UTC (5:30 AM India time); past it the call fails and nothing is billed on the Workers Free plan
+  reset at 00:00 UTC (5:30 AM India time); on the Workers Free plan the call fails past it, but a **paid account (Workers Paid, $0.011 per 1,000
+  Neurons above the allowance) can still be billed by Cloudflare, so use a Free-plan account without a card**
   (<https://developers.cloudflare.com/workers-ai/platform/pricing/>, error 3036 in <https://developers.cloudflare.com/workers-ai/platform/errors/>).
   Allowed models: `@cf/openai/gpt-oss-120b` (default), `@cf/openai/gpt-oss-20b`, `@cf/meta/llama-3.3-70b-instruct-fp8-fast`.
   The pricing page names eight models that need a paid billing method (kimi-k2.6, kimi-k2.7-code, glm-5.2, glm-5.3,
   glm-5.3-flash and three deepseek-v4 ids); the app refuses those. The app sends `max_tokens` itself because the model pages show a default of 256.
 - **When a leg fails.** 429 per minute: the next model, then the next AI; a spent day is shown as "free daily quota used up" with the reset time;
   503 or timeout: the next model; 404: the next model; three faults in 5 minutes pause the leg for 15 minutes (same breaker as the others).
-- **Daily budget, below the free allowance.** Even on a paid account the app stops a leg for the day at 800 calls or 160K tokens (Groq) or
-  100 calls (Cloudflare), counted per UTC day in the app's own settings table; a day the provider says is spent is remembered too, so nothing is
-  sent until the reset. Setup → AI shows "Daily limit reached" on that leg.
+- **Daily budget, below the free allowance.** The app stops a leg for the day at 800 calls or 160K tokens (Groq) or 100 calls or 8,000 Neurons
+  (Cloudflare; Neuron rates per model from the pricing page: gpt-oss-120b 31,818 in / 68,182 out per million tokens, gpt-oss-20b 18,182 / 27,273,
+  llama-3.3-70b-instruct-fp8-fast 26,668 / 204,805), counted per UTC day in the app's own settings table. The Groq cap covers the whole leg
+  (below one model's own allowance), not each model. A day the provider says is spent is remembered too, so nothing is sent until the reset, and
+  saving a new key resets the count. Setup → AI shows "Daily limit reached" on that leg. **This keeps the app's use low; it does not make a
+  paid account free.** A Groq Developer plan with a card or Cloudflare Workers Paid can still be billed by the provider: use a Free-plan account without a card.
 - **Remove or switch off.** Take the id out of the free order, do not pick it for a task, and remove its key in Setup → Secrets (a saved key alone
   already lets it take part in AI compare and be picked for a public task).
 

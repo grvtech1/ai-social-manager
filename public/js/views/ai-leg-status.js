@@ -24,7 +24,8 @@ const utcTime = (iso) => `${new Date(iso).toISOString().slice(11, 16)} UTC`;
 function budgetHtml(budget) {
   if (!budget) return '';
   if (budget.limitReached) return html`<span class="badge warn">Daily limit reached (resets ${utcTime(budget.resetAt)})</span>`;
-  return html`<span class="small muted">Today: ${budget.calls} of ${budget.callCap} calls</span>`;
+  const neurons = budget.neuronCap ? `, ${Math.round(budget.neurons ?? 0)} of ${Number(budget.neuronCap).toLocaleString('en-US')} Neurons` : '';
+  return html`<span class="small muted">Today: ${budget.calls} of ${budget.callCap} calls${neurons}</span>`;
 }
 
 function rowHtml(leg, settings, has, budgets) {
