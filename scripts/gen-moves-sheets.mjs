@@ -16,6 +16,7 @@ import { move as typeReveal } from '../src/moves/lib/type-reveal.js';
 import { move as codeCard } from '../src/moves/lib/code-card.js';
 import { move as dotGrid } from '../src/moves/lib/dot-grid.js';
 import { move as kineticWord } from '../src/moves/lib/kinetic-word.js';
+import { move as tapeLabel } from '../src/moves/lib/tape-label.js';
 import { cardStyle } from '../src/media/card-style.js';
 import os from 'node:os';
 import { styleTokens } from '../src/moves/shared/motion.js';
@@ -142,6 +143,11 @@ const MOVE_SPECS = [
         { start: 1.2, duration: 0.3 },
       ],
     },
+  },
+  {
+    move: tapeLabel,
+    normal: { text: 'AI se ho raha hai' }, // hinglish-ok: on-video label text demo
+    stress: { text: 'Danfoss ke mutabik: v3.1', angle: -2.0 }, // hinglish-ok: on-video sourced claim demo
   },
 ];
 
