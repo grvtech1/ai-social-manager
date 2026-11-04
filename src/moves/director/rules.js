@@ -543,6 +543,39 @@ export function proposeInstances(scenes, transcript) {
     }
   }
 
+  // ── pass 4d: select-resize — number/multiplier hook with context word ────────
+  // Fires when a spoken word is a bare number (parseHinglish non-null) OR a
+  // multiplier like "2X" / "10x", AND is immediately followed by another word.
+  // text is taken from the original (un-cleaned) word to preserve what was spoken.
+  // Guard: skip numbers that immediately follow a structural keyword ("chapter",
+  // "step") — those phrases are owned by chapter-dots / step-card in pass 2 and
+  // proposing select-resize for the same number would add an independent anchor
+  // that fills the MAX_OVERLAP quota and drops the second structural move.
+  // hinglish-ok: on-video number hook from spoken narration
+  for (const scene of scenes) {
+    const sw = scene.words ?? [];
+    for (let i = 0; i < sw.length; i += 1) {
+      const w  = sw[i];
+      const t  = clean(w.text);
+      // Skip if this number follows a structural keyword.
+      if (i > 0) {
+        const prev = clean(sw[i - 1].text);
+        if (prev === 'chapter' || prev === 'step') continue;
+      }
+      const isNumeric    = parseHinglish(t) !== null;
+      const isMultiplier = /^\d+[xX]$/.test(t); // e.g. "2X", "10x"
+      if (!isNumeric && !isMultiplier) continue;
+      // Require a following context word so isolated trailing numbers are skipped.
+      if (!sw[i + 1]) continue;
+      proposals.push({
+        move:   'select-resize',
+        anchor: { wordIdx: w.idx, phrase: w.text },
+        params: { text: w.text }, // hinglish-ok: on-video number hook from transcript
+        duration: 2.0,
+      });
+    }
+  }
+
   // ── pass 5: fill totals for progress-chip / step-card / chapter-dots ────────
   // Uses _fillTotals (immutable map) — returns a new array with new objects.
   proposals = _fillTotals(proposals);
