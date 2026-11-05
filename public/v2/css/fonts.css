@@ -1,5 +1,5 @@
 /* R4-V2 F3: the five local faces (D5'). WOFF2 only, no network, font-display: swap. Inter 900 is declared once; the browser
-   fetches a face only when text on the page uses it. The page links a preload for the two critical faces (Inter 400 and 900). */
+   fetches a face only when text on the page uses it. The page <head> preloads Inter 400, 700 and 900 (added by the captain, not by this file). */
 @font-face { font-family: 'Inter'; font-weight: 400; font-style: normal; font-display: swap; src: url('../fonts/Inter-400.woff2') format('woff2'); }
 @font-face { font-family: 'Inter'; font-weight: 700; font-style: normal; font-display: swap; src: url('../fonts/Inter-700.woff2') format('woff2'); }
 @font-face { font-family: 'Inter'; font-weight: 900; font-style: normal; font-display: swap; src: url('../fonts/Inter-900.woff2') format('woff2'); }

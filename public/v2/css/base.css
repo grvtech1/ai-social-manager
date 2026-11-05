@@ -1,6 +1,9 @@
 /* R4-V2 F3 — base.css (layer base): the page itself and the parts the browser draws (focus ring, selection, caret, scrollbar, numbers).
    Semantic tokens only; no look name. Element rules stay minimal on purpose: old pages (data-kind="legacy") keep their v1 typography. */
 html {
+  /* v1 sets :root { font-size: 15px }. Every v2 rem and rem container query (768 / 640 px) is designed on 16 px, and 100% also follows the
+     browser's own text-size setting. Old pages inside the v2 frame therefore render their rem sizes 6.7 percent larger than in v1. */
+  font-size: 100%;
   font-family: var(--pp-font-ui);
   color: var(--pp-text);
   background: var(--pp-bg);
