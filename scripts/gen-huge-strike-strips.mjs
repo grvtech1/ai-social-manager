@@ -1,5 +1,5 @@
 // Per-event review strips for huge-strike (the contact sheet + 12-frame entrance strips come from gen-moves-sheets.mjs).
-// Output: HUGE_STRIKE_STRIPS_DIR (default C:/Users/Gaurav/Documents/AI-PopUp-review/fx-batch-nov05/huge-strike/) — never inside the repo.
+// Output dir: argv[2], else HUGE_STRIKE_STRIPS_DIR, else <os temp>/huge-strike-strips — never inside the repo.
 //
 // Strips produced (3 styles each unless noted):
 //   01-entrance-{blue,pink,neo}.png   — 12 frames at 20 fps covering reveal entrance (0–0.6 s)
@@ -11,9 +11,10 @@
 //   07-stress-{blue,pink,neo}.png      — stress: long word + replacement, 4 key moments
 //
 // Run from worktree root:
-//   node --disable-warning=ExperimentalWarning scripts/gen-huge-strike-strips.mjs
+//   node --disable-warning=ExperimentalWarning scripts/gen-huge-strike-strips.mjs [outDir]
 
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { Resvg } from '@resvg/resvg-js';
 import { move } from '../src/moves/lib/huge-strike.js';
@@ -21,8 +22,7 @@ import { cardStyle }   from '../src/media/card-style.js';
 import { styleTokens } from '../src/moves/shared/motion.js';
 import { fontPaths }   from '../src/media/fonts.js';
 
-const OUT = process.env.HUGE_STRIKE_STRIPS_DIR ?? 'C:/Users/Gaurav/Documents/AI-PopUp-review/fx-batch-nov05/huge-strike';
-fs.mkdirSync(OUT, { recursive: true });
+const OUT = process.argv[2] ?? process.env.HUGE_STRIKE_STRIPS_DIR ?? path.join(os.tmpdir(), 'huge-strike-strips');
 
 const STYLES = [
   { id: 'blue', tokens: styleTokens(cardStyle('blue')) },
@@ -105,6 +105,7 @@ function makeStrip(title, rows, bg = BG) {
 
 function save(filename, stripSvg) {
   const png = svgToPng(stripSvg);
+  fs.mkdirSync(OUT, { recursive: true });
   fs.writeFileSync(path.join(OUT, filename), png);
   console.log(`  ${filename}  ${(png.length / 1024).toFixed(1)} KB`);
 }
