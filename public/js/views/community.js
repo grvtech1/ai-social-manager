@@ -5,7 +5,7 @@ import { openAiCompare } from './ai-compare.js';
 const CAT_TONE = { question: 'info', correction: 'warn', spam: 'fail', sensitive: 'fail', praise: 'pass', other: '' };
 
 export async function render(el) {
-  mount(el, html`<div class="view-head"><div><h1>Community</h1><p class="muted">Comment and DM rules are both here. Replies go out after your approval. Comment → DM: set the link on the video's DM setup tab, manage keywords and the toggle here. Spam and sensitive comments are flagged; questions can become topics.</p></div>
+  mount(el, html`<div class="view-head"><div><h1>Inbox and DM rules</h1><p class="muted">Comment and DM rules are both here. Replies go out after your approval. Comment → DM: set the link on the video's DM setup tab, manage keywords and the toggle here. Spam and sensitive comments are flagged; questions can become topics.</p></div>
     <div class="row"><button class="btn" data-fetch>Fetch comments now</button><button class="btn" data-import>Paste comments</button></div></div>
     <div class="tabs" id="c-tabs"></div><div id="c-body"></div>`);
   const body = el.querySelector('#c-body');

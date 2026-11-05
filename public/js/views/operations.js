@@ -61,7 +61,7 @@ function backupSummary(r) {
 }
 
 export async function render(el) {
-  mount(el, html`<div class="view-head"><div><h1>Operations</h1><p class="muted">Local scheduling only works while this app runs and the PC is awake. Jobs are stored in SQLite and survive restarts; an interrupted publish is reconciled with the platform before any retry.</p></div></div><div class="tabs" id="o-tabs"></div><div id="o-body"></div>`);
+  mount(el, html`<div class="view-head"><div><h1>System</h1><p class="muted">Local scheduling only works while this app runs and the PC is awake. Jobs are stored in SQLite and survive restarts; an interrupted publish is reconciled with the platform before any retry.</p></div></div><div class="tabs" id="o-tabs"></div><div id="o-body"></div>`);
   const body = el.querySelector('#o-body');
   const views = {
     async controls() {

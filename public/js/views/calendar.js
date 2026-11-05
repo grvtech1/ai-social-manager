@@ -13,7 +13,7 @@ export async function render(el) {
     const mix = state.settings?.contentMix ?? {};
     mount(el, html`
       <div class="view-head">
-        <div><h1>30-day editorial calendar</h1><p class="muted">Mix hypothesis: ${mix.tutorial}% tutorials · ${mix.news}% verified news · ${mix.experiment}% experiments/comparisons (edit in Setup). One experiment variable per week. News is filled only 1–2 days ahead so it stays fresh.</p></div>
+        <div><h1>Calendar</h1><p class="muted">30-day plan. Mix hypothesis: ${mix.tutorial}% tutorials · ${mix.news}% verified news · ${mix.experiment}% experiments/comparisons (edit in Setup). One experiment variable per week. News is filled only 1–2 days ahead so it stays fresh.</p></div>
         <div class="row"><button class="btn" data-gen="fill">Fill empty days</button><button class="btn" data-gen="replan">Re-plan unstarted slots</button></div>
       </div>
       ${!slots.length ? html`<div class="empty">No calendar yet. <button class="btn primary" data-gen="fill">Generate 30 days</button></div>` : ''}

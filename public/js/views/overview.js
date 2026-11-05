@@ -7,7 +7,7 @@ const NEWS_ACTION = 'research';
 /** { problems, news } from an overview: problems with danger first, plus a paused worker (once). */
 export function splitAlerts(o) {
   const all = [...(o.alerts ?? [])];
-  if (o.worker && !o.worker.running && !all.some((a) => /^worker is paused/.test(a.text))) {
+  if (o.worker && !o.worker.running && !all.some((a) => /^Background work is paused/.test(a.text))) { // R4-W1 W1-D: the server's plain text for the paused worker
     all.push({ level: 'warn', text: 'Background work is paused.', action: 'operations' });
   }
   const rank = (a) => (a.level === 'danger' ? 0 : 1);
@@ -18,8 +18,7 @@ export function splitAlerts(o) {
 }
 
 function alertRows(list) {
-  // compare-providers = the existing plain, gapped list rule (no bullets); needs-list is the hook for its own CSS.
-  return html`<ul class="compare-providers needs-list">${list.map((a) => html`<li class="spread"><span><span class="badge ${a.level === 'danger' ? 'bad' : 'warn'}">${a.level === 'danger' ? 'Urgent' : 'Warning'}</span> ${a.text}</span><a class="btn sm" href="#/${a.action}" aria-label="Open: ${a.text}">Open</a></li>`)}</ul>`;
+  return html`<ul class="needs-list">${list.map((a) => html`<li class="spread"><span><span class="badge ${a.level === 'danger' ? 'bad' : 'warn'}">${a.level === 'danger' ? 'Urgent' : 'Warning'}</span> ${a.text}</span><a class="btn sm" href="#/${a.action}" aria-label="Open: ${a.text}">Open</a></li>`)}</ul>`;
 }
 
 /** R4-W1 (Q2b): ONE "Needs attention" card with a count; the news folds into a closed disclosure. */
@@ -41,7 +40,7 @@ export async function render(el) {
     const counts = o.counts;
     mount(el, html`
       <div class="view-head">
-        <div><h1>Overview</h1><p class="muted">${o.brand} · ${o.ai.provider === 'template' ? 'Free template drafting (no AI provider set)' : `AI: ${o.ai.provider} / ${o.ai.model}`} · voice: ${o.voice}</p></div>
+        <div><h1>Today details</h1><p class="muted">${o.brand} · ${o.ai.provider === 'template' ? 'Free template drafting (no AI provider set)' : `AI: ${o.ai.provider} / ${o.ai.model}`} · voice: ${o.voice}</p></div>
         <div class="row">
           <button class="btn" data-run="research">Run research now</button>
           <a class="btn" href="#/calendar">Calendar</a>

@@ -34,6 +34,46 @@ import { validateReelsPaths, reelsProjectsRoot } from './reels-paths.js';
 // The permission to post, per platform (the overview warns when it is held while publishing is off).
 const PUBLISH_SCOPE = Object.freeze({ youtube: YOUTUBE_SCOPES.upload, instagram: 'instagram_business_content_publish', facebook: FACEBOOK_PUBLISH_SCOPE });
 
+// R4-W1 (W1-D): plain names and sentences for the overview alerts.
+const PLATFORM_LABEL = Object.freeze({ youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook' });
+const PAUSED_TEXT = Object.freeze({
+  worker: 'Background work is paused. Resume it on the System page.',
+  scheduler: 'Daily automatic work (research, drafts, backups) is paused. Resume it on the System page.',
+  paidGeneration: 'Paid AI features are paused. Turn them on in System when you want them.',
+  publishing: 'Publishing is paused. Nothing goes live until you resume it on the System page.',
+});
+const POST_STATE_LABEL = Object.freeze({
+  needs_reconciliation: 'Posts that need a check',
+  missed: 'Posts that missed their time',
+  held_for_review: 'Posts held for your review',
+  failed: 'Posts that failed',
+  uploaded_private: 'Posts uploaded as private',
+  uploaded_unlisted: 'Posts uploaded as unlisted',
+  processing_remote: 'Posts still processing on the platform',
+});
+
+// A sign-in needs the owner only when its credential has a real end date (same facts as ops/health.js EXPIRY_PLATFORMS):
+// Instagram's 60-day token is renewed daily from 20 days before its end, so an end within 3 days means that renewal is
+// not working. YouTube's token_expires_at is the 1-hour access token (renewed on use) and Facebook page tokens never end.
+const SIGN_IN_END_PLATFORMS = new Set(['instagram']);
+const SIGN_IN_WARN_DAYS = 3;
+
+function dayLabel(ms, timeZone) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone, weekday: 'short', day: 'numeric', month: 'short' }).formatToParts(ms).map((x) => [x.type, x.value]));
+  return `${p.weekday} ${p.day} ${p.month}`;
+}
+
+/** An overview alert for a connected account whose sign-in ends soon or has ended, else null. Never carries a token or id. */
+export function signInEndingAlert(platform, account, now, timeZone) {
+  if (!SIGN_IN_END_PLATFORMS.has(platform) || account.status !== 'connected' || !account.token_expires_at) return null;
+  const endsAt = new Date(account.token_expires_at).getTime();
+  if (Number.isNaN(endsAt)) return null;
+  const label = PLATFORM_LABEL[platform];
+  if (endsAt <= now) return { level: 'danger', text: `${label} sign-in has ended. Reconnect now; it takes about 1 minute.`, action: 'publishing' };
+  if (endsAt - now > SIGN_IN_WARN_DAYS * 86_400_000) return null;
+  return { level: 'warn', text: `${label} sign-in ends ${dayLabel(endsAt, timeZone)}. Reconnect now; it takes about 1 minute.`, action: 'publishing' };
+}
+
 /**
  * Videos waiting for the owner to record: scripted state, state_reason starts "Waiting for".
  * Returns { count, items } where items is at most 5 entries, each with id, title, state_reason.
@@ -310,24 +350,27 @@ export function registerCore(router, ctx) {
     const today = localDate(new Date(), s.publishing.timezone);
     const alerts = [];
     if (ops.emergencyStop) alerts.push({ level: 'danger', text: 'Emergency stop is ON — nothing will be published.', action: 'operations' });
-    for (const [k, v] of Object.entries(ops.paused)) if (v) alerts.push({ level: 'warn', text: `${k} is paused.`, action: 'operations' });
-    if (!ffmpegVersion()) alerts.push({ level: 'danger', text: 'FFmpeg not found — rendering will fail. Run scripts\\setup.ps1.', action: 'operations' });
+    for (const [k, v] of Object.entries(ops.paused)) if (v) alerts.push({ level: 'warn', text: PAUSED_TEXT[k] ?? `${k} is paused.`, action: 'operations' });
+    if (!ffmpegVersion()) alerts.push({ level: 'danger', text: 'The video tools (FFmpeg) are missing, so videos cannot be made. Run scripts\\setup.ps1 to fix it.', action: 'operations' });
     for (const p of ['youtube', 'instagram', 'facebook']) {
       const a = getAccount(db, p);
-      if (a.status === 'expired' || a.status === 'error') alerts.push({ level: 'danger', text: `${p} connection ${a.status}: ${a.last_error ?? ''}`, action: 'publishing' });
+      if (a.status === 'expired') alerts.push({ level: 'danger', text: `${PLATFORM_LABEL[p]} sign-in has ended. Reconnect now; it takes about 1 minute.`, action: 'publishing' });
+      if (a.status === 'error') alerts.push({ level: 'danger', text: `${PLATFORM_LABEL[p]} has a connection problem. Reconnect it on the Accounts page.`, action: 'publishing' });
+      const ending = signInEndingAlert(p, a, Date.now(), s.publishing.timezone);
+      if (ending) alerts.push(ending);
       // Least privilege: connected while publishing was on, the account still holds the permission to post.
       if (s.publishing.mode === 'export_only' && a.status === 'connected' && a.scopes.includes(PUBLISH_SCOPE[p])) {
-        alerts.push({ level: 'warn', text: `${p} still has permission to post although publishing is "Export only": disconnect and connect it again to keep it read-only.`, action: 'publishing' });
+        alerts.push({ level: 'warn', text: `${PLATFORM_LABEL[p]} still has permission to post, but Publishing is set to "Export only". Disconnect it and connect again to keep it read-only.`, action: 'publishing' });
       }
     }
     const stuck = db.all("SELECT state, COUNT(*) AS n FROM posts WHERE state IN ('needs_reconciliation', 'missed', 'held_for_review', 'failed', 'uploaded_private', 'uploaded_unlisted', 'processing_remote') GROUP BY state");
-    for (const r of stuck) alerts.push({ level: r.state === 'failed' ? 'danger' : 'warn', text: `${r.n} post(s) ${r.state.replace(/_/g, ' ')}.`, action: 'publishing' });
+    for (const r of stuck) alerts.push({ level: r.state === 'failed' ? 'danger' : 'warn', text: `${POST_STATE_LABEL[r.state]}: ${r.n}.`, action: 'publishing' });
     const pausedJobs = db.get("SELECT COUNT(*) AS n FROM jobs WHERE status = 'paused'").n;
-    if (pausedJobs) alerts.push({ level: 'warn', text: `${pausedJobs} job(s) paused (budget limit, pause or emergency stop).`, action: 'operations' });
+    if (pausedJobs) alerts.push({ level: 'warn', text: `Background jobs on hold: ${pausedJobs}. Work is paused or a spending limit was reached.`, action: 'operations' });
     const failed = db.get("SELECT COUNT(*) AS n FROM jobs WHERE status = 'failed' AND updated_at >= ?", new Date(Date.now() - 86400_000).toISOString()).n;
-    if (failed) alerts.push({ level: 'warn', text: `${failed} job(s) failed in the last 24 h.`, action: 'operations' });
+    if (failed) alerts.push({ level: 'warn', text: `Background jobs that failed in the last 24 hours: ${failed}.`, action: 'operations' });
     const spend = spendSummary(db, s.publishing.timezone);
-    if (spend.today > s.budget.dailyUsd * 0.8) alerts.push({ level: 'warn', text: `Daily AI spend at $${spend.today.toFixed(2)} of $${s.budget.dailyUsd}.`, action: 'operations' });
+    if (spend.today > s.budget.dailyUsd * 0.8) alerts.push({ level: 'warn', text: `You have used $${spend.today.toFixed(2)} of your $${s.budget.dailyUsd} daily AI limit.`, action: 'operations' });
     // news-radar: alert when a "badi khabar" (3+ outlets or 500+ HN pts) is no longer in Ideas.
     // Covers stories that expired or were auto-dismissed in the last 7 days.
     // Telegram: the phone already got one message when the story entered the Ideas lane (src/notify/big-story.js).

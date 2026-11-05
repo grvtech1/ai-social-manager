@@ -24,7 +24,7 @@ export async function render(el) {
     const ig = acc.instagram;
     const fb = acc.facebook;
     mount(el, html`
-      <div class="view-head"><div><h1>Publishing</h1><p class="muted">Official APIs only. Mode: <strong>${acc.mode.replace(/_/g, ' ')}</strong> (change in Setup → Publishing). Exports are never reported as publications.</p></div></div>
+      <div class="view-head"><div><h1>Accounts</h1><p class="muted">Official APIs only. Mode: <strong>${acc.mode.replace(/_/g, ' ')}</strong> (change in Setup → Publishing). Exports are never reported as publications.</p></div></div>
       ${acc.mode === 'export_only' ? html`<div class="alert info"><span>Export-only mode: approved videos are packaged for manual upload. Connect accounts below and switch the mode when you are ready to publish from the app.</span><a class="btn sm" href="#/setup">Change mode</a></div>` : ''}
       <div class="card">
         <div class="spread"><h2>Weekly bundle — schedule the week natively</h2><span class="badge info">free · works with the PC off</span></div>

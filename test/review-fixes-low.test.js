@@ -163,7 +163,7 @@ test('the overview warns when an account can still post while publishing is "Exp
   saveAccount(db, 'youtube', { status: 'connected', scopes: [YOUTUBE_SCOPES.readonly, YOUTUBE_SCOPES.upload] });
   saveAccount(db, 'instagram', { status: 'connected', scopes: ['instagram_business_basic'] });
   const warned = overview(db).filter((a) => /still has permission to post/.test(a.text));
-  assert.deepEqual(warned.map((a) => a.text.split(' ')[0]), ['youtube']);
+  assert.deepEqual(warned.map((a) => a.text.split(' ')[0]), ['YouTube']); // R4-W1 W1-D: platform names are written properly
   updateSettings(db, { publishing: { mode: 'publish_approved' } });
   assert.equal(overview(db).filter((a) => /still has permission to post/.test(a.text)).length, 0, 'fine while publishing is on');
   db.close();

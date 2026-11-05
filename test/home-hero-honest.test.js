@@ -39,7 +39,7 @@ test('heroStep: no alerts and a running worker means no problems', () => {
 test('heroStep: a paused worker is a problem once, even when an alert already says so', () => {
   const paused = home.heroStep(overview({ worker: { running: false } }), READY);
   assert.deepEqual(paused.problems.map((p) => p.text), ['Background work is paused.']);
-  const twice = home.heroStep(overview({ worker: { running: false }, alerts: [{ level: 'warn', text: 'worker is paused.', action: 'operations' }] }), READY);
+  const twice = home.heroStep(overview({ worker: { running: false }, alerts: [{ level: 'warn', text: 'Background work is paused. Resume it on the System page.', action: 'operations' }] }), READY); // R4-W1 W1-D: the server's new plain text
   assert.equal(twice.problems.length, 1);
 });
 
