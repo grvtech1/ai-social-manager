@@ -67,7 +67,7 @@ const MARGIN         = 4;     // room for the neo 8 px outline
 const PAD_X          = 42;
 const PAD_Y          = 36;
 const REPL_GAP       = 44;    // caps baseline -> replacement slot (clears the neo glyph shadow + outline)
-const GROW_LEAD      = 0.1;   // s before the strike ends: the card starts growing to make room
+const GROW_DUR       = 0.3;   // s: the card grows to make room, starting when the strike ends
 const PILL_PAD_X     = 22;    // neo replacement chip padding
 const PANEL_R        = 28;
 const WORD_CENTRE_DY = 100;   // engine centres at 430; word centre must be 380 (spec line 1)
@@ -206,8 +206,8 @@ export const move = {
     const { opacity, scale, exitDeltaY } = cardFrameState(t, d, ENTRANCE_DUR, EXIT_DUR);
     const cx = n2(W / 2);
     const cy = n2(H / 2);
-    // The card hugs the word first; with a replacement it grows (down, and wider if needed) around the same centre just before the pop (no blank band).
-    const growK = repl ? settle(prog(t, strikeEnd - GROW_LEAD, REPL_DELAY + GROW_LEAD)) : 1;
+    // The card hugs the word first; with a replacement it grows (down, and wider if needed) around the same centre while the replacement pops in (no blank band).
+    const growK = repl ? float(prog(t, strikeEnd, GROW_DUR)) : 1;
     const cardH = n2(lerp(panelH0, panelH, growK));
     const cardW = n2(lerp(Math.min(panelW0, panelW), panelW, growK));
     const { beforeClip, background } = panelElements(tokens, {
