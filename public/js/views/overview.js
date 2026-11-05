@@ -1,5 +1,38 @@
 import { api, act, html, mount, badge, fmtDate, ago, money, state, toast } from '../lib.js';
 
+// R4-W1 (Q2b): problems and "big story" news are told apart here; Home (home.js) uses the same split.
+// Only the news alerts point at Ideas ('research'): every other alert is a problem.
+const NEWS_ACTION = 'research';
+
+/** { problems, news } from an overview: problems with danger first, plus a paused worker (once). */
+export function splitAlerts(o) {
+  const all = [...(o.alerts ?? [])];
+  if (o.worker && !o.worker.running && !all.some((a) => /^worker is paused/.test(a.text))) {
+    all.push({ level: 'warn', text: 'Background work is paused.', action: 'operations' });
+  }
+  const rank = (a) => (a.level === 'danger' ? 0 : 1);
+  return {
+    problems: all.filter((a) => a.action !== NEWS_ACTION).sort((a, b) => rank(a) - rank(b)),
+    news: all.filter((a) => a.action === NEWS_ACTION),
+  };
+}
+
+function alertRows(list) {
+  // compare-providers = the existing plain, gapped list rule (no bullets); needs-list is the hook for its own CSS.
+  return html`<ul class="compare-providers needs-list">${list.map((a) => html`<li class="spread"><span><span class="badge ${a.level === 'danger' ? 'bad' : 'warn'}">${a.level === 'danger' ? 'Urgent' : 'Warning'}</span> ${a.text}</span><a class="btn sm" href="#/${a.action}" aria-label="Open: ${a.text}">Open</a></li>`)}</ul>`;
+}
+
+/** R4-W1 (Q2b): ONE "Needs attention" card with a count; the news folds into a closed disclosure. */
+export function attentionCard(o) {
+  const { problems, news } = splitAlerts(o);
+  if (!problems.length && !news.length) return '';
+  return html`<section class="card needs-attention" aria-labelledby="needs-attention-h">
+    <h2 id="needs-attention-h">${problems.length ? html`Needs attention <span class="badge bad">${problems.length}</span>` : 'No problems found'}</h2>
+    ${problems.length ? alertRows(problems) : ''}
+    ${news.length ? html`<details><summary>Ideas news (${news.length})</summary>${alertRows(news)}</details>` : ''}
+  </section>`;
+}
+
 export async function render(el) {
   const load = async () => {
     const o = await api('GET', '/api/overview');
@@ -16,7 +49,8 @@ export async function render(el) {
         </div>
       </div>
       ${!o.onboardingCompleted ? html`<div class="card"><h2>Working assumptions (edit in Setup)</h2><ul>${o.assumptions.map((a) => html`<li>${a}</li>`)}</ul><div class="row"><a class="btn primary" href="#/setup">Review setup</a><span class="muted small">These defaults are labelled so you can change any of them.</span></div></div>` : ''}
-      ${o.alerts.map((a) => html`<div class="alert ${a.level}"><span>${a.text}</span><a class="btn sm" href="#/${a.action}">Open</a></div>`)}
+      <!-- R4-W1 (Q2b) -->
+      ${attentionCard(o)}
       <div class="grid g4">
         ${[['In review', counts.review_required ?? 0], ['Approved / scheduled', (counts.approved ?? 0) + (counts.scheduled ?? 0)], ['Published', counts.published ?? 0], ['In production', (counts.idea ?? 0) + (counts.researched ?? 0) + (counts.scripted ?? 0) + (counts.rendered ?? 0)]].map(([l, v]) => html`<div class="card stat"><div class="label">${l}</div><div class="value">${v}</div></div>`)}
       </div>
