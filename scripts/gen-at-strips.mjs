@@ -1,6 +1,7 @@
 // Targeted generator: apple-toggles contact sheets + entrance strips (grey + navy bg)
 // Run from worktree root: node --disable-warning=ExperimentalWarning <this file> <outDir>
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { Resvg } from '@resvg/resvg-js';
 import { move as appleToggles } from '../src/moves/lib/apple-toggles.js';
@@ -8,7 +9,7 @@ import { cardStyle } from '../src/media/card-style.js';
 import { styleTokens } from '../src/moves/shared/motion.js';
 import { fontPaths } from '../src/media/fonts.js';
 
-const OUT = process.argv[2] ?? path.join(process.cwd(), 'at-review');
+const OUT = process.argv[2] ?? path.join(os.tmpdir(), 'at-review');
 fs.mkdirSync(OUT, { recursive: true });
 
 const STYLES = [
