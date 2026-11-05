@@ -16,6 +16,7 @@ import { move as typeReveal } from '../src/moves/lib/type-reveal.js';
 import { move as codeCard } from '../src/moves/lib/code-card.js';
 import { move as dotGrid } from '../src/moves/lib/dot-grid.js';
 import { move as kineticWord } from '../src/moves/lib/kinetic-word.js';
+import { move as hugeStrike } from '../src/moves/lib/huge-strike.js';
 import { cardStyle } from '../src/media/card-style.js';
 import os from 'node:os';
 import { styleTokens } from '../src/moves/shared/motion.js';
@@ -142,6 +143,11 @@ const MOVE_SPECS = [
         { start: 1.2, duration: 0.3 },
       ],
     },
+  },
+  {
+    move: hugeStrike,
+    normal: { text: 'WRONG' },
+    stress: { text: 'VIRAL', replacement: 'ORGANIC', at: 0.5 }, // hinglish-ok: on-video myth-bust content
   },
 ];
 
