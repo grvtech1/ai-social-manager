@@ -98,3 +98,45 @@ test('director: long sourced line is cut on a word boundary, max 40 chars, lower
   assert.deepEqual(tl.place, { zone: 'lower', layer: 'above' });
   assert.equal(move.validate(tl.params).ok, true);
 });
+
+// ── torn ends ──────────────────────────────────────────────────────────────────
+const firstPath = (svg) => /<path d="([^"]+)" fill="#FFE14D"\/>/.exec(svg)[1];
+const coords = (d) => [...d.matchAll(/[ML] (-?[0-9.]+) (-?[0-9.]+)/g)].map((m) => ({ x: Number(m[1]), y: Number(m[2]) }));
+const svgSize = (svg) => ({
+  w: Number(/<svg[^>]*\bwidth="(\d+)"/.exec(svg)[1]),
+  h: Number(/<svg[^>]*\bheight="(\d+)"/.exec(svg)[1]),
+});
+
+test('torn ends: every tooth is 6-10 px deep and nothing sticks out of the strip body', () => {
+  const { w: bodyW, h: bodyH } = move.size(P, blue);
+  const pts = coords(firstPath(move.frame(0.8, D, P, blue)));
+  assert.ok(pts.every((p) => p.x >= 0 && p.x <= bodyW && p.y >= 0 && p.y <= bodyH),
+    'all outline points must stay inside the strip box (a tooth outside would be cut off)');
+  const leftTips = pts.filter((p) => p.x === 0);
+  const rightTips = pts.filter((p) => p.x === bodyW);
+  assert.ok(leftTips.length >= 6 && rightTips.length >= 6, 'both ends need a row of teeth');
+  const inner = (p) => (p.x < bodyW / 2 ? p.x : bodyW - p.x);
+  for (const p of pts.filter((q) => q.x !== 0 && q.x !== bodyW && (q.x < 12 || q.x > bodyW - 12))) {
+    const depth = inner(p);
+    assert.ok(depth >= 6 && depth <= 10, `tooth depth ${depth} must be 6-10 px`);
+  }
+});
+
+test('torn ends are visible: the body rect does not fill the gaps between the teeth', () => {
+  const svg = move.frame(0.8, D, P, blue);
+  const { w: bodyW } = move.size(P, blue);
+  const rectW = Math.max(...[...svg.matchAll(/<rect\b[^>]*\bwidth="([0-9.]+)"/g)].map((m) => Number(m[1])));
+  assert.ok(rectW <= bodyW - 20, `rect width ${rectW} must stay inside the valleys (<= ${bodyW - 20})`);
+});
+
+// ── neo outline stays inside its own box ───────────────────────────────────────
+test('neo: the 8 px outline and the hard shadow are not cut by the strip box', () => {
+  const svg = move.frame(0.8, D, P, neo);
+  const { w, h } = svgSize(svg);
+  const pts = coords(firstPath(svg));
+  assert.ok(Math.min(...pts.map((p) => p.x)) >= 4 && Math.min(...pts.map((p) => p.y)) >= 4,
+    'outline half-width (4 px) must fit above and left of the strip');
+  for (const m of svg.matchAll(/<rect x="([0-9.]+)" y="([0-9.]+)" width="([0-9.]+)" height="([0-9.]+)"[^>]*fill="#111111"/g)) {
+    assert.ok(Number(m[1]) + Number(m[3]) <= w && Number(m[2]) + Number(m[4]) <= h, 'shadow must end inside the box');
+  }
+});

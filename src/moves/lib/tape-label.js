@@ -45,7 +45,8 @@ const BREATHE_FREQ = 0.47;        // Hz, incommensurate with SWAY_FREQ
 const BREATHE_AMP  = 1.5;         // px, shadow dy variation
 
 // Serrated edge: 6-10 px deep, seeded zig-zag (spec line 1).
-const ZIG_DEPTH   = 8;            // px (within 6-10 spec range)
+const ZIG_MIN     = 6;            // px, shallowest tooth (spec 6-10)
+const ZIG_MAX     = 10;           // px, deepest tooth
 const ZIG_COUNT   = 7;            // teeth per end
 
 // Neo constants (from panel.js).
@@ -81,60 +82,40 @@ function swayPhase(text) {
 
 // ── Serrated-edge path builder (deterministic) ────────────────────────────────
 /**
- * Build the full tape-strip path with zig-zag ends.
- * @param {number} x  left edge of the strip body
- * @param {number} y  top edge of the strip body
- * @param {number} w  strip body width
- * @param {number} h  strip body height
- * @param {number} seed  integer seed for tooth positions
+ * Build the tape-strip outline with torn (zig-zag) left and right ends.
+ * Teeth point outwards: the tips sit on the strip box edge (x and x+w), the valleys
+ * are ZIG_MIN..ZIG_MAX px inside, so nothing is cut off by the box (spec line 1: 6-10 px deep).
+ * @param {number} x  left edge of the strip box
+ * @param {number} y  top edge of the strip box
+ * @param {number} w  strip box width
+ * @param {number} h  strip box height
+ * @param {number} seed  integer seed for the valley depths
  * @returns {string}  SVG path d= attribute
  */
 function serratedPath(x, y, w, h, seed) {
-  // Build tooth offsets for left and right ends, seeded deterministically.
-  // Each tooth offset is +/- ZIG_DEPTH with pseudo-random magnitude.
-  const toothOffsets = (s, count) => {
-    const offsets = [];
+  const depths = (s) => {
+    const out = [];
     let r = s;
-    for (let i = 0; i < count; i++) {
+    for (let i = 0; i <= ZIG_COUNT; i++) {
       r = (r * 1664525 + 1013904223) & 0xFFFFFFFF;
-      const frac = (r >>> 16) / 65535; // 0..1
-      offsets.push(ZIG_DEPTH * 0.5 + frac * ZIG_DEPTH * 0.5); // 4-8 px deep
+      out.push(ZIG_MIN + ((r >>> 16) / 65535) * (ZIG_MAX - ZIG_MIN)); // 6..10 px
     }
-    return offsets;
+    return out;
   };
+  const left  = depths(seed);
+  const right = depths(seed * 1664525 + 999);
+  const step  = h / ZIG_COUNT;
 
-  const leftTeeth  = toothOffsets(seed, ZIG_COUNT);
-  const rightTeeth = toothOffsets(seed * 1664525 + 999, ZIG_COUNT);
-
-  // Tooth Y positions: evenly spaced along the strip height.
-  const toothYStep = h / (ZIG_COUNT + 1);
-
-  // Build the path clockwise:
-  // Start: top-left, go right along top, down the right serrated end,
-  // back left along bottom, up the left serrated end, close.
-
-  const pts = [];
-  // Top-left corner
-  pts.push(`M ${n2(x)} ${n2(y)}`);
-  // Top edge to top-right
-  pts.push(`L ${n2(x + w)} ${n2(y)}`);
-  // Right serrated edge going DOWN (teeth point to the right)
+  // Clockwise: top edge, down the right end, bottom edge, up the left end.
+  const pts = [`M ${n2(x + left[0])} ${n2(y)}`, `L ${n2(x + w - right[0])} ${n2(y)}`];
   for (let i = 0; i < ZIG_COUNT; i++) {
-    const tyMid = y + (i + 1) * toothYStep;
-    // Tooth tip: extends right beyond the strip edge
-    pts.push(`L ${n2(x + w + rightTeeth[i])} ${n2(tyMid - toothYStep * 0.5)}`);
-    pts.push(`L ${n2(x + w)} ${n2(tyMid)}`);
+    pts.push(`L ${n2(x + w)} ${n2(y + (i + 0.5) * step)}`);
+    pts.push(`L ${n2(x + w - right[i + 1])} ${n2(y + (i + 1) * step)}`);
   }
-  // Bottom-right corner
-  pts.push(`L ${n2(x + w)} ${n2(y + h)}`);
-  // Bottom edge to bottom-left
-  pts.push(`L ${n2(x)} ${n2(y + h)}`);
-  // Left serrated edge going UP (teeth point to the left)
+  pts.push(`L ${n2(x + left[ZIG_COUNT])} ${n2(y + h)}`);
   for (let i = ZIG_COUNT - 1; i >= 0; i--) {
-    const tyMid = y + (i + 1) * toothYStep;
-    // Tooth tip: extends left beyond the strip edge
-    pts.push(`L ${n2(x - leftTeeth[i])} ${n2(tyMid)}`);
-    pts.push(`L ${n2(x)} ${n2(tyMid - toothYStep * 0.5)}`);
+    pts.push(`L ${n2(x)} ${n2(y + (i + 0.5) * step)}`);
+    pts.push(`L ${n2(x + left[i])} ${n2(y + i * step)}`);
   }
   pts.push('Z');
   return pts.join(' ');
@@ -250,12 +231,13 @@ export const move = {
     const cx = n2(svgW / 2);
     const cy = n2(svgH / 2);
 
-    // ── Tape strip geometry (body rect without neo pad) ─────────────────────
-    // Strip is centered in the SVG content area (excluding neo pad).
-    const stripX = 0;  // body starts at x=0 within content
-    const stripY = 0;
-    const stripCx = n2(bodyW / 2);
-    const stripCy = n2(stripH / 2);
+    // ── Tape strip geometry (body without neo pad) ──────────────────────────
+    // Neo: the strip starts half an outline width in, so the 8 px black outline is not cut by the box.
+    const inset = isNeo ? NEO_OUTLINE / 2 : 0;
+    const stripX = inset;
+    const stripY = inset;
+    const stripCx = n2(inset + bodyW / 2);
+    const stripCy = n2(inset + stripH / 2);
 
     // Seed for serrated edges (from text hash).
     const seed = hashStr(text);
@@ -291,22 +273,19 @@ export const move = {
     // Tape strip: a <rect> body (required for cardHeight/cardWidth helpers) wrapped with
     // a serratedPath overlay (torn edges), all in a group with opacity=TAPE_OPACITY.
     // For neo the black outline path goes inside the same group.
-    let tapeInner;
+    // The rect stops ZIG_MAX px short of each end so it never fills the gaps between the teeth.
+    let tapeInner = `<rect x="${n2(stripX + ZIG_MAX)}" y="${n2(stripY)}" width="${n2(bodyW - 2 * ZIG_MAX)}" height="${n2(stripH)}" rx="${CORNER_RADIUS}" fill="${TAPE_YELLOW}"/>`
+      + `<path d="${tapePath}" fill="${TAPE_YELLOW}"/>`;
     if (isNeo) {
-      tapeInner = `<rect x="${n2(stripX)}" y="${n2(stripY)}" width="${n2(bodyW)}" height="${n2(stripH)}" rx="${CORNER_RADIUS}" fill="${TAPE_YELLOW}"/>`
-        + `<path d="${tapePath}" fill="${TAPE_YELLOW}"/>`
-        + `<path d="${tapePath}" fill="none" stroke="${NEO_INK}" stroke-width="${NEO_OUTLINE}" stroke-linejoin="round"/>`;
-    } else {
-      tapeInner = `<rect x="${n2(stripX)}" y="${n2(stripY)}" width="${n2(bodyW)}" height="${n2(stripH)}" rx="${CORNER_RADIUS}" fill="${TAPE_YELLOW}"/>`
-        + `<path d="${tapePath}" fill="${TAPE_YELLOW}"/>`;
+      tapeInner += `<path d="${tapePath}" fill="none" stroke="${NEO_INK}" stroke-width="${NEO_OUTLINE}" stroke-linejoin="round"/>`;
     }
     const tapeGroup = `<g opacity="${TAPE_OPACITY}"${softShadow}>${tapeInner}</g>`;
 
-    // Strip group: all tape content, rotated by totalRot around strip centre.
+    // Strip group: all tape content.
     // Outer group: angle + sway about the strip centre. Inner group: the corner lift,
     // a small rotation about the RIGHT end so the left end rises 6 px then presses down.
     const liftAttr = cornerLiftDeg !== 0
-      ? ` transform="rotate(${cornerLiftDeg},${n2(bodyW)},${stripCy})"`
+      ? ` transform="rotate(${cornerLiftDeg},${n2(stripX + bodyW)},${stripCy})"`
       : '';
     const stripGroup = `<g transform="rotate(${baseRot},${stripCx},${stripCy})">`
       + `<g${liftAttr}>`
