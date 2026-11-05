@@ -8,11 +8,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { freshDb, settingsFor } from './helpers.js';
-import { newId } from '../src/core/util.js';
+import { newId, parseJson } from '../src/core/util.js';
 import { paths } from '../src/config.js';
 import { ffmpeg } from '../src/media/ffmpeg.js';
 import { packageFromIdea } from '../src/scripting/template.js';
-import { getIdea } from '../src/research/ideas.js';
+import { getIdea, loadIdeas } from '../src/research/ideas.js';
+import { createContentItem, addVersion } from '../src/content/store.js';
+import { runQc } from '../src/qc/run.js';
 import { contentChecks, renderChecks } from '../src/qc/checks.js';
 import { streamDurations } from '../src/qc/stream-durations.js';
 import { checkYouTubeChapters } from '../src/qc/chapters.js';
@@ -109,12 +111,41 @@ test('checkYouTubeChapters: timestamps must go up (a repeat or a step back fails
   assert.match(same.detail, /order|ascending/i);
 });
 
-test('checkYouTubeChapters: a chapter beyond the video fails, one exactly at the end passes', () => {
-  const beyond = checkYouTubeChapters(chaptersOf(['0:00 A', '0:30 B', '1:01 C']), 60);
+test('checkYouTubeChapters: a chapter more than 1 s beyond the video fails; exactly at the end, or 1 s over, passes', () => {
+  const beyond = checkYouTubeChapters(chaptersOf(['0:00 A', '0:30 B', '1:02 C']), 60);
   assert.equal(beyond.ok, false);
-  assert.match(beyond.detail, /1:01/);
+  assert.match(beyond.detail, /1:02/);
   assert.match(beyond.detail, /60/);
   assert.equal(checkYouTubeChapters(chaptersOf(['0:00 A', '0:30 B', '1:00 C']), 60).ok, true);
+  assert.equal(checkYouTubeChapters(chaptersOf(['0:00 A', '0:30 B', '1:01 C']), 60).ok, true, 'the last chapter may sit 1 s past the measured length');
+});
+
+test('checkYouTubeChapters: with no usable video length the "beyond the video" rule is skipped (no false message)', () => {
+  const lines = chaptersOf(['0:00 A', '0:30 B', '5:00 C']);
+  for (const length of [NaN, undefined, null, 0, -3]) {
+    assert.equal(checkYouTubeChapters(lines, length).ok, true, `length ${length}`);
+  }
+});
+
+test('checkYouTubeChapters: a stray time like "12:30 PM meeting" is not a chapter attempt', () => {
+  assert.deepEqual(checkYouTubeChapters('Join us\n12:30 PM meeting\nBye', 60), { found: false });
+  assert.deepEqual(checkYouTubeChapters('Two times\n12:30 PM meeting\n3:45 PM tea', 600), { found: false }, 'two stamps and no 0:00 is still not an attempt');
+});
+
+test('checkYouTubeChapters: a 0:00 line, or three stamp lines, is a chapter attempt and is judged', () => {
+  const lone = checkYouTubeChapters('0:00 Intro', 60);
+  assert.equal(lone.found, true);
+  assert.equal(lone.ok, false);
+  const three = checkYouTubeChapters(chaptersOf(['0:05 A', '0:20 B', '0:40 C']), 60);
+  assert.equal(three.found, true);
+  assert.equal(three.ok, false);
+});
+
+test('checkYouTubeChapters: the seconds field is 00-59 (0:75 is not a time)', () => {
+  const r = checkYouTubeChapters(chaptersOf(['0:00 A', '0:75 B', '0:90 C']), 600);
+  assert.equal(r.found, true);
+  assert.match(r.detail, /only 1 chapter/);
+  assert.equal(checkYouTubeChapters(chaptersOf(['0:00 A', '0:59 B', '1:30:00 C']), 6000).ok, true);
 });
 
 // ── Render checks (a real tiny clip; probe_json is written by hand so each case sets its own numbers) ──
@@ -183,42 +214,117 @@ test('renderChecks: youtube.chapters is a Platform warning with the fix, a pass 
   assert.equal(bad.group, 'Platform');
   assert.equal(bad.status, 'warn');
   assert.match(bad.detail, /0:09/);
+  assert.match(bad.detail, /non-Shorts/, 'says chapters only show on regular videos');
+  assert.match(bad.detail, /would not work as chapters/);
   assert.equal(bad.fix, 'Fix the timestamp lines in the YouTube description (YouTube only shows chapters when they start at 0:00, run in order, are at least 10 s apart and there are at least 3)');
 
-  const beyond = rowOf(await renderChecks(render, { settings, pkg: pkgWith(chaptersOf(['0:00 Intro', '0:30 Middle', '1:01 End'])) }), 'youtube.chapters');
-  assert.equal(beyond.status, 'warn', 'the 60 s render has no 1:01');
+  const beyond = rowOf(await renderChecks(render, { settings, pkg: pkgWith(chaptersOf(['0:00 Intro', '0:30 Middle', '1:02 End'])) }), 'youtube.chapters');
+  assert.equal(beyond.status, 'warn', 'the 60 s render has no 1:02');
 });
 
-// ── 2. Instagram caption hashtags ──────────────────────────────────────────────────────────────
+// ── 2. Instagram caption hashtags: a separate warning row; metadata.limits stays as it was ───────
 
-function metadataRow(captionTags, { listTags = [] } = {}) {
-  const settings = settingsFor(freshDb());
-  const max = settings.publishing.instagram.maxHashtags;
-  const pkg = structuredClone(packageFromIdea(getIdea('token-basics'), settings));
-  pkg.platforms.instagram.hashtags = listTags;
-  pkg.platforms.instagram.caption = `A short caption.${captionTags.map((t) => ` #${t}`).join('')}`;
-  return { max, row: contentChecks(pkg, { settings }).find((c) => c.id === 'metadata.limits') };
-}
 const tags = (n) => Array.from({ length: n }, (_, i) => `tag${i + 1}`);
 
-test('metadata.limits: hashtags typed into the Instagram caption count against the same limit', () => {
-  const { max } = metadataRow([]);
-  assert.equal(max, 5, 'the limit these cases assume is the default');
-  assert.equal(metadataRow(tags(5)).row.status, 'pass', 'exactly the limit passes');
-  const over = metadataRow(tags(6)).row;
-  assert.equal(over.status, 'fail');
-  assert.match(over.detail, /More than 5 hashtags/);
-  assert.match(over.detail, /caption/i);
+/** The package's checks. The caption ends with the hashtag list line, as src/scripting/platform.js writes it. */
+function metadataChecks({ listTags = [], bodyTags = [], bodyText = 'A short caption.', maxHashtags } = {}) {
+  const settings = settingsFor(freshDb(), maxHashtags ? { publishing: { instagram: { maxHashtags } } } : {});
+  const pkg = structuredClone(packageFromIdea(getIdea('token-basics'), settings));
+  const list = listTags.map((t) => `#${t}`);
+  pkg.platforms.instagram.hashtags = list;
+  pkg.platforms.instagram.caption = [[bodyText, ...bodyTags.map((t) => `#${t}`)].join(' '), ...(list.length ? [list.join(' ')] : [])].join('\n\n');
+  const checks = contentChecks(pkg, { settings });
+  return { limits: checks.find((c) => c.id === 'metadata.limits'), row: checks.find((c) => c.id === 'instagram.caption_hashtags') };
+}
+
+test('instagram.caption_hashtags: every idea-bank package (hashtag list repeated in its caption) has no such row and passes metadata.limits', () => {
+  const settings = settingsFor(freshDb());
+  for (const idea of loadIdeas()) {
+    const checks = contentChecks(packageFromIdea(idea, settings), { settings });
+    assert.equal(checks.find((c) => c.id === 'instagram.caption_hashtags'), undefined, idea.id);
+    assert.equal(checks.find((c) => c.id === 'metadata.limits').status, 'pass', idea.id);
+  }
 });
 
-test('metadata.limits: a caption without hashtags, and hindi hashtags, are counted correctly', () => {
-  assert.equal(metadataRow([]).row.status, 'pass');
-  assert.equal(metadataRow([...tags(5), 'हिंदी']).row.status, 'fail', 'a non-latin #tag is a hashtag too');
+test('instagram.caption_hashtags: the list repeated in the caption is not counted twice', () => {
+  const { row, limits } = metadataChecks({ listTags: tags(5) });
+  assert.equal(row, undefined);
+  assert.equal(limits.status, 'pass');
 });
 
-test('metadata.limits: the existing hashtags-list check is unchanged', () => {
-  assert.equal(metadataRow([], { listTags: tags(5) }).row.status, 'pass');
-  const over = metadataRow([], { listTags: tags(6) }).row;
-  assert.equal(over.status, 'fail');
-  assert.equal(over.detail, 'More than 5 hashtags');
+test('instagram.caption_hashtags: 5 list tags plus 2 more distinct tags in the text warns (a warning, never a fail)', () => {
+  const { row, limits } = metadataChecks({ listTags: tags(5), bodyTags: ['extra1', 'extra2'] });
+  assert.equal(row.status, 'warn');
+  assert.equal(row.group, 'Platform');
+  assert.match(row.detail, /7/);
+  assert.match(row.detail, /5/);
+  assert.ok(row.fix);
+  assert.equal(limits.status, 'pass', 'metadata.limits is exactly as before: it looks at the list only');
+});
+
+test('instagram.caption_hashtags: 5 distinct tags in the caption is within the limit, 6 warns', () => {
+  assert.equal(metadataChecks({ bodyTags: tags(5) }).row, undefined);
+  const over = metadataChecks({ bodyTags: tags(6) });
+  assert.equal(over.row.status, 'warn');
+  assert.equal(over.limits.status, 'pass', 'metadata.limits does not change with the caption');
+});
+
+test('instagram.caption_hashtags: the same tag again, in any letter case, counts once', () => {
+  assert.equal(metadataChecks({ bodyTags: ['ai', 'AI', 'Ai', 'ai', 'ai', 'ai', 'ai'] }).row, undefined);
+});
+
+test('instagram.caption_hashtags: #1 and "Tip #1" are numbers, not tags', () => {
+  assert.equal(metadataChecks({ bodyText: 'Tip #1: save this. Tip #2: share. #3 #4 #5 #6 #7', bodyTags: tags(5) }).row, undefined);
+});
+
+test('instagram.caption_hashtags: tags in other scripts count', () => {
+  assert.equal(metadataChecks({ bodyTags: [...tags(5), 'हिंदी'] }).row.status, 'warn');
+});
+
+test('instagram.caption_hashtags: it uses the maxHashtags setting (3), capped at 30', () => {
+  assert.equal(metadataChecks({ maxHashtags: 3, bodyTags: tags(3) }).row, undefined);
+  assert.equal(metadataChecks({ maxHashtags: 3, bodyTags: tags(4) }).row.status, 'warn');
+  assert.equal(metadataChecks({ maxHashtags: 50, bodyTags: tags(30) }).row, undefined);
+  assert.equal(metadataChecks({ maxHashtags: 50, bodyTags: tags(31) }).row.status, 'warn', 'never more than 30, whatever the setting');
+});
+
+// ── runQc: the package reaches the render checks (src/qc/run.js passes pkg) ───────────────────────
+
+async function fileWithDescription(db, settings, description) {
+  const idea = getIdea('token-basics');
+  const item = createContentItem(db, { title: idea.title, series: idea.series, pillar: idea.pillar, language: 'hinglish' });
+  const pkg = structuredClone(packageFromIdea(idea, settings));
+  pkg.platforms.youtube.description = `${pkg.platforms.youtube.description}\n${description}`;
+  const version = addVersion(db, item.id, pkg, { createdBy: 'import' });
+  const renderId = newId('rnd');
+  const dir = path.join(paths.media, item.id, renderId);
+  fs.mkdirSync(dir, { recursive: true });
+  const video = path.join(dir, 'final.mp4');
+  await ffmpeg([
+    '-f', 'lavfi', '-i', 'color=c=black:s=180x320:r=10', '-f', 'lavfi', '-i', 'sine=frequency=220:sample_rate=48000',
+    '-t', '4', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '40', '-pix_fmt', 'yuv420p',
+    '-c:a', 'aac', '-b:a', '32k', '-ar', '48000', '-movflags', '+faststart', video,
+  ], { timeoutMs: 120_000 });
+  db.run(
+    `INSERT INTO renders (id, content_id, version_id, status, dir, video_path, video_sha256, duration_s, tts_provider, timings_json, created_at, finished_at)
+     VALUES (?, ?, ?, 'succeeded', ?, ?, 'sha', 4, 'indicf5-clone', '{"scenes":[]}', datetime('now'), datetime('now'))`,
+    renderId, item.id, version.id, dir, video,
+  );
+  return item.id;
+}
+const reportRows = (db, contentId) => parseJson(db.get('SELECT checks_json FROM qc_reports WHERE content_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1', contentId).checks_json, []);
+
+test('runQc: bad chapters in the YouTube description reach the report as a youtube.chapters warning; none written, no row', async () => {
+  const db = freshDb();
+  const settings = settingsFor(db);
+  const bad = await fileWithDescription(db, settings, ['0:00 Intro', '0:04 Middle', '0:09 End'].join('\n'));
+  await runQc({ db, settings, contentId: bad, recheck: false });
+  const row = reportRows(db, bad).find((c) => c.id === 'youtube.chapters');
+  assert.ok(row, 'runQc must hand the package to renderChecks');
+  assert.equal(row.status, 'warn');
+  assert.match(row.detail, /0:04/);
+
+  const none = await fileWithDescription(db, settings, 'No timestamps here.');
+  await runQc({ db, settings, contentId: none, recheck: false });
+  assert.equal(reportRows(db, none).find((c) => c.id === 'youtube.chapters'), undefined);
 });
