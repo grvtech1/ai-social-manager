@@ -226,6 +226,16 @@ function collect(form) {
   return data;
 }
 
+// R4-W1: 6 tabs in the row, the other 7 under "More settings" (same 13 keys as TAB_KEYS in render)
+const SETTINGS_TABS = [
+  ['connections', 'Accounts'], ['creator', 'Brand and look'], ['production', 'Voice and video'],
+  ['ai', 'AI'], ['publishing', 'Publishing rules'], ['operations', 'System'],
+];
+const SETTINGS_MORE_TABS = [
+  ['advanced', 'Advanced'], ['secrets', 'Secrets'], ['memory', 'Brand memory'], ['phone', 'Phone access'],
+  ['calendar', 'Calendar'], ['comment-dm', 'Inbox and DM rules'], ['theme', 'Theme'],
+];
+
 export async function render(el, _rest, params = {}) {
   const s = await api('GET', '/api/settings');
   let mode;
@@ -237,14 +247,8 @@ export async function render(el, _rest, params = {}) {
   }
   const onboardDone = s.settings.onboarding.completed || isOnboardingComplete(s.settings);
   mount(el, html`
-    <!-- Settings sub-nav: quick links to related views + Emergency stop -->
+    <!-- Settings sub-nav: Emergency stop (R4-W1: the six link chips are gone; those pages are Settings tabs) -->
     <div class="setup-subnav">
-      <a class="btn" href="#/operations">Operations</a>
-      <a class="btn" href="#/publishing">Publishing</a>
-      <a class="btn" href="#/community">Community</a>
-      <a class="btn" href="#/calendar">Calendar</a>
-      <a class="btn" href="#/learning">Reports &amp; learning</a>
-      <a class="btn" href="#/setup/phone" id="settings-phone-link">Phone setup</a>
       <span class="subnav-spacer"></span>
       <button id="setup-estop" class="btn danger" type="button" title="Stops all publishing immediately">Emergency stop</button>
     </div>
@@ -256,7 +260,10 @@ export async function render(el, _rest, params = {}) {
       <button class="btn${mode === 'essential' ? ' primary' : ''}" data-mode="essential" type="button">${SETTINGS.SETTINGS_ESSENTIAL_TAB}</button>
       <button class="btn${mode === 'advanced' ? ' primary' : ''}" data-mode="advanced" type="button">${SETTINGS.SETTINGS_ADVANCED_TAB}</button>
     </div>
-    <div class="tabs" id="s-tabs" ${mode === 'essential' ? 'hidden' : ''}></div><div id="s-body"></div>`);
+    <div class="tabs" id="s-tabs" ${mode === 'essential' ? 'hidden' : ''}></div>
+    <details id="s-more" ${mode === 'essential' ? 'hidden' : ''}><summary class="btn">More settings ▾</summary>
+      <div class="row">${SETTINGS_MORE_TABS.map(([k, label]) => html`<button type="button" class="btn sm" data-more="${k}">${label}</button>`)}</div>
+    </details><div id="s-body"></div>`);
   const body = el.querySelector('#s-body');
   el.querySelector('[data-done]')?.addEventListener('click', (e) => act(e.target, async () => {
     await api('PUT', '/api/settings', { onboarding: { completed: true } });
@@ -558,12 +565,17 @@ export async function render(el, _rest, params = {}) {
   } else {
     const TAB_KEYS = new Set(['creator', 'production', 'ai', 'publishing', 'advanced', 'secrets', 'memory', 'phone', 'calendar', 'connections', 'operations', 'comment-dm', 'theme']);
     const initTab = TAB_KEYS.has(params.tab) ? params.tab : 'creator';
-    tabs(el.querySelector('#s-tabs'), [
-      ['creator', 'Creator'], ['production', 'Production'], ['ai', 'AI'], ['publishing', 'Publishing'],
-      ['advanced', 'Advanced'], ['secrets', 'Secrets'], ['memory', 'Brand memory'], ['phone', 'Phone (no cable)'],
-      ['calendar', 'Calendar'], ['connections', 'Connections'], ['operations', 'Operations'],
-      ['comment-dm', 'Comment DM'], ['theme', 'Theme'],
-    ], (k) => {
+    // R4-W1: the 7 less-used tabs sit in the "More settings" menu; picking one clears the row's highlight
+    const tabBar = el.querySelector('#s-tabs');
+    const moreBox = el.querySelector('#s-more');
+    const moreBtns = [...moreBox.querySelectorAll('[data-more]')];
+    const markMore = (k) => {
+      const cur = moreBtns.find((b) => b.dataset.more === k);
+      moreBtns.forEach((b) => { b.classList.toggle('primary', b === cur); if (b === cur) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current'); });
+      moreBox.querySelector('summary').classList.toggle('primary', Boolean(cur));
+      moreBox.querySelector('summary').textContent = cur ? `More settings: ${cur.textContent} ▾` : 'More settings ▾';
+    };
+    const onTab = (k) => {
       let run;
       if (k === 'secrets') run = secretsView;
       else if (k === 'memory') run = memoryView;
@@ -584,6 +596,15 @@ export async function render(el, _rest, params = {}) {
           target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
         }
       }).catch((e) => mount(body, html`<div class="alert danger">${e.message}</div>`));
-    }, initTab);
+    };
+    tabs(tabBar, SETTINGS_TABS, (k) => { markMore(k); onTab(k); }, initTab);
+    moreBtns.forEach((b) => {
+      b.onclick = () => {
+        tabBar.querySelectorAll('button').forEach((x) => { x.classList.remove('active'); x.setAttribute('aria-selected', 'false'); });
+        moreBox.open = false;
+        markMore(b.dataset.more);
+        onTab(b.dataset.more);
+      };
+    });
   }
 }

@@ -100,8 +100,9 @@
   list-style: none;
   user-select: none;
   border: none;
-  outline: none;
 }
+/* R4-W1: keyboard focus ring, drawn inside because the details box clips an outer outline */
+.ideas-all-summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 .ideas-all-summary::-webkit-details-marker { display: none; }
 

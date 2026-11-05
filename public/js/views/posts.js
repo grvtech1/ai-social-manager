@@ -23,13 +23,13 @@ const TEMPLATE_NAMES = Object.freeze({ breaking: 'Breaking News', chat: 'Chat Sc
 const templateBadge = (t) => (t && t !== 'classic' ? html`<span class="badge info">${TEMPLATE_NAMES[t] ?? t}</span>` : '');
 const templated = (p) => Boolean(p.template && p.template !== 'classic');
 
-/** The template cards of the New post form: Auto first, then each template with a picture of its cover. */
+/** The template cards of the New post form: Auto first, then each template with a picture of its cover. R4-W1: texts are simple English. */
 function templatePicker(options) {
   const chosen = options.template ?? 'auto';
   return html`
-    <fieldset class="tpl-picker"><legend>Template (post ka look)</legend>
+    <fieldset class="tpl-picker"><legend>Template (the look of the post)</legend>
       <label class="tpl-card"><input type="radio" name="template" value="auto" ${chosen === 'auto' ? 'checked' : ''}>
-        <span class="tpl-auto" aria-hidden="true">Auto</span><strong>Auto</strong><span class="help">Post ke hisaab se best template; har post alag look</span></label>
+        <span class="tpl-auto" aria-hidden="true">Auto</span><strong>Auto</strong><span class="help">The best template for each post, so every post looks different</span></label>
       ${(options.templates ?? []).map((t) => html`
         <label class="tpl-card" data-kinds="${t.kinds.join(' ')}"><input type="radio" name="template" value="${t.id}" ${chosen === t.id ? 'checked' : ''}>
           <img src="${t.preview}" alt="${t.name}: cover" loading="lazy" width="216" height="270"><strong>${t.name}</strong><span class="help">${t.help}</span></label>`)}
@@ -83,7 +83,7 @@ function newPostForm(options) {
 function dailyForm(daily, creator, options) {
   const perDay = [0, 1, 2, 3].map((n) => ({ value: String(n), label: n ? `${n} per day` : 'Off' }));
   const ai = [{ value: 'free', label: 'Free AI only (Gemini) · ₹0' }, { value: 'main', label: 'Main AI from Setup (may cost money)' }];
-  const templates = [{ value: 'auto', label: 'Auto (har post alag look)' }, ...(options.templates ?? []).map((t) => ({ value: t.id, label: t.name }))];
+  const templates = [{ value: 'auto', label: 'Auto (a different look for each post)' }, ...(options.templates ?? []).map((t) => ({ value: t.id, label: t.name }))];
   return html`
     <details class="card">
       <summary><strong>Post settings</strong> <span class="small muted">· daily drafts ${daily.perDay ? `${daily.perDay} per day` : 'off'} · written by ${daily.ai === 'main' ? 'the main AI' : 'the free AI'} · template ${TEMPLATE_NAMES[options.template] ?? 'Auto'} · your photo ${creator?.set ? (creator.onCover ? 'on covers' : 'in headers only') : 'not chosen'}</span></summary>
@@ -561,8 +561,9 @@ async function drawList(el) {
     showError(err);
     return;
   }
+  // R4-W1: the page is named "Image posts" (glossary), like its menu entry
   mount(el, html`
-    <div class="spread"><h1>Posts</h1></div>
+    <div class="spread"><h1>Image posts</h1></div>
     <p class="small muted">Image posts keep your feed alive between videos: AI and tech news people can trust, and AI tricks they save.</p>
     ${newPostForm(options)}
     ${dailyForm(options.daily, options.creator, options)}
