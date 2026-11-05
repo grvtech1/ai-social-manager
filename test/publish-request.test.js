@@ -6,7 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { buildPublishRequest, nextFreeSlot, slotText } from '../public/js/publish-spacing.js';
+import { buildPublishRequest, nextFreeSlot, slotText, staleSlotAction, slotPassedText } from '../public/js/publish-spacing.js';
 
 const TZ = 'Asia/Kolkata';
 const NOW = Date.UTC(2026, 10, 5, 12, 35); // Thu 5 Nov 2026, 18:05 in India
@@ -109,10 +109,71 @@ test('studio.js builds the request with buildPublishRequest and no longer decide
   assert.doesNotMatch(dialog, /Pick a time in the future/, 'the message lives in publish-spacing.js');
 });
 
-test('F2/F3: a passed or missing slot looks for a new one, then falls back to "Pick a time"; never a hidden message', () => {
-  const go = dialog.slice(dialog.indexOf('[data-go]\').onclick'));
-  assert.match(go, /field === 'slot'/, 'the click handles the slot problem itself');
-  assert.match(go, /syncSlot\(\)/, 'it looks for the next free slot again');
-  assert.match(go, /\[name=when\]\[value=pick\]/, 'and falls back to "Pick a time" so the message is in view');
-  assert.ok(go.indexOf('[name=when][value=pick]') < go.indexOf('refuse('), 'the pick fields are shown before the message');
+// --- F2 (changed on review): a stale slot is never published silently --------------------------------------------------
+const FRESH = { date: '2026-11-07', time: '18:30', ms: Date.UTC(2026, 10, 7, 13, 0), planned: false }; // the next slot, ahead
+const STALE = { date: '2026-11-05', time: '18:00', ms: Date.UTC(2026, 10, 5, 12, 30), planned: false }; // 5 minutes ago in India
+const EMPTY = { date: '', time: '', ms: NaN, planned: false };
+const act = (over) => staleSlotAction({ choice: 'slot', slot: SLOT, fresh: FRESH, tz: TZ, now: NOW, ...over });
+
+test('staleSlotAction: send only when the shown slot is still ahead (or the choice is not the slot)', () => {
+  assert.equal(act({}), 'send');
+  for (const choice of ['now', 'pick', undefined]) assert.equal(act({ choice, slot: STALE, fresh: null }), 'send', `${choice} is not about the slot`);
+});
+
+test('staleSlotAction: a passed slot with a fresh one ahead means refresh (tell him, send nothing), never send', () => {
+  assert.equal(act({ slot: STALE }), 'refresh');
+  assert.equal(act({ slot: SLOT, now: SLOT.ms + 1, fresh: FRESH }), 'refresh', 'the dialog stayed open past the slot');
+  assert.equal(act({ slot: SLOT, now: SLOT.ms, fresh: FRESH }), 'refresh', 'the minute itself has passed too');
+});
+
+test('staleSlotAction: a passed or missing slot with no fresh slot means pick, never send', () => {
+  for (const slot of [STALE, null, undefined, EMPTY]) {
+    for (const fresh of [null, undefined, EMPTY, STALE]) assert.equal(act({ slot, fresh }), 'pick', JSON.stringify([slot, fresh]));
+  }
+});
+
+test('staleSlotAction and buildPublishRequest agree: whenever the action is "send" for the slot, the request has a body', () => {
+  for (const now of [NOW, SLOT.ms - 1, SLOT.ms, SLOT.ms + 1]) {
+    for (const slot of [SLOT, STALE, EMPTY, null]) {
+      const action = staleSlotAction({ choice: 'slot', slot, fresh: FRESH, tz: TZ, now });
+      const r = buildPublishRequest({ ...base, choice: 'slot', slot, now });
+      assert.equal(action === 'send', Boolean(r.body), `${JSON.stringify(slot)} at ${now}`);
+    }
+  }
+});
+
+test('the message tells him what happened and what to do', () => {
+  const m = slotPassedText('tomorrow, 6:30 PM');
+  assert.match(m, /That time has passed/);
+  assert.match(m, /next free slot is tomorrow, 6:30 PM/);
+  assert.match(m, /Press the button again to confirm/);
+});
+
+// --- the dialog wiring (text check; the click itself is covered by test/publish-dialog-defaults-browser.test.js) -------
+const go = dialog.slice(dialog.indexOf("[data-go]').onclick"));
+const refresh = go.slice(go.indexOf("stale === 'refresh'"), go.indexOf("stale === 'pick'"));
+const has = (text, part) => text.includes(part);
+
+test('F2: on a stale slot the click refreshes the slot, shows a polite status, focuses the button and sends nothing', () => {
+  assert.ok(has(dialog, '<div data-slot-status role="status" aria-live="polite"></div>'), 'a polite status line next to the button');
+  assert.ok(has(go, 'staleSlotAction('));
+  assert.ok(refresh.length > 20, 'found the refresh branch');
+  assert.ok(has(refresh, 'syncSlot()'), 'the slot is looked up again');
+  assert.ok(has(refresh, 'sync()'), 'so the button label and the slot line show the new time');
+  assert.ok(has(refresh, '[data-slot-status]'));
+  assert.ok(has(refresh, 'slotPassedText('));
+  assert.ok(has(refresh, "q('[data-go]').focus()"), 'the focus moves to the primary button');
+  assert.ok(has(refresh, 'return'), 'the click ends here');
+  for (const sends of ['api(', 'act(', 'close(', 'buildPublishRequest(', 'refresh()']) assert.ok(!has(refresh, sends), `nothing is sent from the refresh branch: no ${sends}`);
+  assert.ok(go.indexOf("stale === 'refresh'") < go.indexOf("api('POST'"), 'the refresh check comes before the send');
+});
+
+test('F2/F3: with no fresh slot the click falls back to "Pick a time" before the error is shown', () => {
+  assert.ok(has(go, "stale === 'pick'"));
+  assert.ok(go.indexOf('[name=when][value=pick]') > -1 && go.indexOf('[name=when][value=pick]') < go.indexOf('refuse('), 'the pick fields are shown before the message');
+});
+
+test('the status line is cleared when anything in the dialog changes', () => {
+  const sync = dialog.slice(dialog.indexOf('const sync = () =>'), dialog.indexOf('const syncSlot'));
+  assert.ok(has(sync, '[data-slot-status]'));
 });
