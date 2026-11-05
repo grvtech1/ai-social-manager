@@ -10,8 +10,9 @@
 // Run from PowerShell (Edge's pipe closes when started from Git Bash):
 //   node scripts/smoke/screens.mjs <out folder> [--routes home,studio,...] [--dark | --light]
 // --dark / --light: the device asks for that scheme (prefers-color-scheme; else the PC's own), files end in -dark/-light.
-// --ui 2: send the ui=2 cookie so the throw-away server answers with the v2 shell (the app then runs the same routes inside it);
-//         files end in -ui2. Without it (or --ui 1) the v1 app is shot. // R4-V2 F2
+// --ui 2 (or --ui=2): send the ui=2 cookie so the throw-away server answers with the v2 shell (the app then runs the same routes inside it);
+//         files end in -ui2 (scripts/smoke/visual-diff.mjs pairs them with the v1 names). Without it (or --ui 1) the v1 app is shot.
+//         --check-args prints how the flags were read and stops. // R4-V2 F2
 // Writes <route>-1440.png and <route>-390.png into the out folder and prints what it made, and any
 // page wider than the screen (exit 1 then: a phone would scroll it sideways). It also prints every page's height and the
 // phone pages over 2,500 px (REPORT-ONLY: that list never changes the exit code).
@@ -26,13 +27,28 @@ const app = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..
 const out = path.resolve(process.argv[2] ?? path.join(os.tmpdir(), 'asm-screens'));
 const only = process.argv.includes('--routes') ? process.argv[process.argv.indexOf('--routes') + 1].split(',') : null;
 const scheme = ['dark', 'light'].find((x) => process.argv.includes(`--${x}`)) ?? null;
-// R4-V2 F2: --ui 2 = the v2 shell. Anything but 1 or 2 is a typo: stop before a server starts.
-const uiArg = process.argv.includes('--ui') ? process.argv[process.argv.indexOf('--ui') + 1] : null;
+// R4-V2 F2: --ui 2 or --ui=2 = the v2 shell, 1 = the v1 app. Any other value, a missing value, or a flag that only looks like --ui
+// (--UI, --ui-2) is a typo that would silently shoot v1 under the wrong names: stop before a server starts.
+const uiFlags = process.argv.slice(3).filter((a) => /^--ui/i.test(a));
+let uiArg = null;
+for (const a of uiFlags) {
+  if (a === '--ui') uiArg = process.argv[process.argv.indexOf(a) + 1] ?? '';
+  else if (a.startsWith('--ui=')) uiArg = a.slice(5);
+  else {
+    console.error(`unknown flag ${a}: did you mean --ui 2?`);
+    process.exit(2);
+  }
+}
 if (uiArg !== null && !['1', '2'].includes(uiArg)) {
-  console.error('--ui takes 1 or 2');
+  console.error(`--ui takes 1 or 2, not "${uiArg}"`);
   process.exit(2);
 }
 const ui = uiArg === '2' ? '2' : null;
+// --check-args: print what was understood and stop (no server, no browser): the flag parsing can be tested without a run.
+if (process.argv.includes('--check-args')) {
+  console.log(JSON.stringify({ out, ui: ui ?? '1', scheme, routes: only }));
+  process.exit(0);
+}
 const PHONE_HEIGHT_LIMIT = 2500; // R4-V2 F2: report-only phone page height (plan 5.4)
 // Run from a worktree (.worktrees/<name>) the code is the worktree's, the data the main folder's: ASM_LIVE_DATA_DIR.
 const live = process.env.ASM_LIVE_DATA_DIR ? path.resolve(process.env.ASM_LIVE_DATA_DIR) : path.join(app, 'data');

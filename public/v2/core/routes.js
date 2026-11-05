@@ -17,16 +17,21 @@ const TAB_SECTION = new Map([
   ['connections', 'accounts'], ['phone', 'accounts'],
   ['creator', 'brand'], ['memory', 'brand'], ['theme', 'brand'],
   ['production', 'voice'],
-  ['ai', 'ai'], ['secrets', 'ai'], ['advanced', 'ai'],
+  ['ai', 'ai'], ['secrets', 'ai'],
   ['publishing', 'rules'], ['comment-dm', 'rules'],
-  ['operations', 'system'],
+  ['operations', 'system'], ['advanced', 'system'], // R4-V2 F2: advanced = backup and Kaggle (src/ops/health.js links), a System thing
 ]);
 
-function settingsTarget(tab) {
+// R4-V2 F2: every query key but `tab` rides along (the server's own links add `section`, which setup.js scrolls to).
+const without = (params, key) => Object.fromEntries(Object.entries(params).filter(([k]) => k !== key));
+
+function settingsTarget(params) {
+  const tab = params.tab;
+  const others = without(params, 'tab');
   if (tab === 'calendar') return to('calendar');
   const section = TAB_SECTION.get(tab);
-  if (!section) return to('settings');
-  return to('settings', [section], SECTION_TAB.get(section) === tab ? {} : { tab });
+  if (!section) return to('settings', [], others);
+  return to('settings', [section], SECTION_TAB.get(section) === tab ? others : { ...others, tab });
 }
 
 // v1 hash name -> where it lives now (plan 2.4). A Map: a hash like '#/constructor' must not find an Object method.
@@ -42,7 +47,7 @@ const REDIRECTS = new Map([
   ['learning', () => to('stats', [], { tab: 'learning' })],
   ['publishing', () => to('settings', ['accounts'])],
   ['operations', () => to('settings', ['system'])],
-  ['setup', (p) => settingsTarget(p.params.tab)],
+  ['setup', (p) => settingsTarget(p.params)],
 ]);
 
 const named = (name) => (p) => p.name === name;
@@ -64,7 +69,6 @@ export const ROUTES = Object.freeze([
     key: 'videos', nav: 'videos', title: S.titles.videos, match: named('videos'), kind: 'legacy',
     legacy: (p) => {
       if (p.rest.length) return { view: 'studio', rest: p.rest.slice(0, 1), params: p.params };
-      if (p.params.view === 'schedule') return { view: 'setup', rest: [], params: { tab: 'calendar' } };
       return { view: 'studio', rest: [], params: {} };
     },
   },
@@ -83,7 +87,7 @@ export const ROUTES = Object.freeze([
     legacy: (p) => {
       const section = p.rest[0];
       const tab = TAB_SECTION.get(p.params.tab) === section ? p.params.tab : SECTION_TAB.get(section);
-      return { view: 'setup', rest: [], params: tab ? { tab } : {} };
+      return { view: 'setup', rest: [], params: { ...without(p.params, 'tab'), ...(tab ? { tab } : {}) } }; // R4-V2 F2: keep `section` and the like
     },
   },
 ]);

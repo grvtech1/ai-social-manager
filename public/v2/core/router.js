@@ -1,7 +1,11 @@
 // The v2 router and its legacy adapter (plan 2.5). Hash -> route row -> page.
 // A legacy row loads a v1 view exactly as public/js/app.js does (destroy the old page, show the page's shape while it
 // loads, import /js/views/<name>.js, render(viewEl, rest, params), drop a render that a newer navigation has replaced);
-// a v2 row loads its own module with the same contract: render(viewEl, rest, params) -> optional { destroy }.
+// a v2 row loads its own module: render(pageEl, rest, params) -> optional { destroy }. A v2 view is handed a container of its own,
+// detached while it renders, and the router attaches it only if its route is still current (R4-V2 F2): a slow v2 view cannot
+// paint over a newer page, and it must not look up its own nodes on the document before it returns. A legacy view paints into
+// #view itself (some check document.contains), so a legacy view that settles late can still overwrite a newer page: its result
+// is dropped and its destroy() runs, nothing more. That is fixed per view when it moves to v2.
 // The page and the browser come in through createRouter()'s arguments, so the logic runs under node --test (plan X13).
 import { makeRouteGuard } from '../../js/route-guard.js';
 import { resolveHash } from './routes.js';
@@ -57,6 +61,7 @@ export function createRouter({
   getHash = () => globalThis.location.hash,
   replaceHash = (hash) => globalThis.location.replace(hash),
   loadLegacy = importLegacy,
+  createPage = () => globalThis.document.createElement('div'),
   resolve = resolveHash,
   onRoute = () => {},
   focus = defaultFocus,
@@ -65,6 +70,7 @@ export function createRouter({
   const guard = makeRouteGuard();
   let current = null; // what the page on screen returned from render()
   let lastPath = null; // the page last drawn, without its query: focus moves only when this changes
+  let started = false; // a route has been accepted: from then on a plain fragment is not a navigation
 
   function showError(err) {
     const detail = String(err?.message ?? err).slice(0, 300);
@@ -73,13 +79,17 @@ export function createRouter({
   }
 
   async function route() {
-    const r = resolve(getHash());
-    if (r.type === 'ignore') return; // a fragment link: not a navigation
+    let r = resolve(getHash());
+    if (r.type === 'ignore') {
+      if (started) return; // a fragment link (the skip link, an anchor) after the first page: not a navigation
+      r = resolve(''); // R4-V2 F2: a first load on /#top would leave the page empty: start at Today
+    }
     const gen = guard.next(); // a redirect also ends any render still in flight
     if (r.type === 'redirect') {
       replaceHash(r.hash);
       return;
     }
+    started = true;
     onRoute(r);
     const leaving = current;
     current = null;
@@ -89,11 +99,14 @@ export function createRouter({
     try {
       const mod = r.kind === 'legacy' ? await loadLegacy(r.view) : await r.load();
       if (!guard.isCurrent(gen)) return;
-      const rendered = (await mod.render(viewEl, r.rest, r.params)) ?? null;
+      const page = r.kind === 'legacy' ? viewEl : createPage();
+      if (page !== viewEl) page.setAttribute('data-page', r.key);
+      const rendered = (await mod.render(page, r.rest, r.params)) ?? null;
       if (!guard.isCurrent(gen)) {
         destroyQuietly(rendered);
         return;
       }
+      if (page !== viewEl) viewEl.replaceChildren(page);
       current = rendered;
     } catch (err) {
       if (!guard.isCurrent(gen)) return;

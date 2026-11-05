@@ -111,6 +111,8 @@ const ROUTES = [
   ['#/community', '#/inbox', 'inbox', 'Inbox'],
   ['#/operations', '#/settings/system', 'settings', 'Settings'],
   ['#/setup', '#/settings', 'settings', 'Settings'],
+  ['#/setup?tab=production&section=voice', '#/settings/voice?section=voice', 'settings', 'Settings'], // the link src/ops/health.js builds
+  ['#/setup?tab=advanced', '#/settings/system?tab=advanced', 'settings', 'Settings'],
 ];
 
 test('each of the 12 v1 routes (and #/learning) renders inside the v2 shell', { skip, timeout: 300_000 }, async () => {
@@ -230,6 +232,13 @@ test('the tab bar, the gear and the system pill come from the table; on the phon
   assert.deepEqual(await page.evalJs(`[...document.querySelectorAll('[data-more-sheet] a')].map((a) => a.getAttribute('href'))`), ['#/calendar', '#/posts', '#/stats', '#/automations', '#/media', '#/settings']);
   await page.evalJs(`document.querySelector('[data-more-sheet] a[href="#/stats"]').click()`);
   await page.wait(`location.hash === '#/stats' && document.querySelector('[data-more-sheet]') === null`);
+});
+
+test('a first load on a plain fragment (/#top) starts at Today', { skip, timeout: 60_000 }, async () => {
+  const page = await boot();
+  await page.open('#top');
+  await page.wait(page.drawn);
+  assert.equal(await page.evalJs('location.hash'), '#/today');
 });
 
 test('/?ui=1 still gives the v1 app, with its own shell', { skip, timeout: 60_000 }, async () => {

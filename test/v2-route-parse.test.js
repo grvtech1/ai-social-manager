@@ -10,6 +10,7 @@ import path from 'node:path';
 import { parseHash, formatHash } from '../public/v2/core/route-parse.js';
 import { resolveHash, NAV, ROUTES } from '../public/v2/core/routes.js';
 import { createRouter } from '../public/v2/core/router.js';
+import { announce, focusHeading, restoreFocus } from '../public/v2/core/a11y.js';
 import { STRINGS as S } from '../public/v2/strings/en.js';
 
 const PUBLIC = path.join(import.meta.dirname, '..', 'public');
@@ -31,7 +32,7 @@ test('parseHash: an empty hash is the home route; a plain fragment (skip link, i
 test('formatHash: the inverse of parseHash for what the table produces', () => {
   assert.equal(formatHash({ name: 'today' }), '#/today');
   assert.equal(formatHash({ name: 'videos', rest: ['abc', 'edit'], params: { step: 'cut' } }), '#/videos/abc/edit?step=cut');
-  assert.equal(formatHash({ name: 'videos', rest: [], params: { view: 'schedule' } }), '#/videos?view=schedule');
+  assert.equal(formatHash({ name: 'videos', rest: [], params: { stage: 'ready' } }), '#/videos?stage=ready');
   assert.equal(formatHash({ name: 'videos', rest: [], params: {} }), '#/videos');
 });
 
@@ -70,7 +71,7 @@ const SETTINGS_TABS = {
   connections: '#/settings/accounts', phone: '#/settings/accounts?tab=phone',
   creator: '#/settings/brand', memory: '#/settings/brand?tab=memory', theme: '#/settings/brand?tab=theme',
   production: '#/settings/voice',
-  ai: '#/settings/ai', secrets: '#/settings/ai?tab=secrets', advanced: '#/settings/ai?tab=advanced',
+  ai: '#/settings/ai', secrets: '#/settings/ai?tab=secrets', advanced: '#/settings/system?tab=advanced', // advanced = backup and Kaggle (src/ops/health.js): System
   publishing: '#/settings/rules', 'comment-dm': '#/settings/rules?tab=comment-dm',
   operations: '#/settings/system',
   calendar: '#/calendar',
@@ -83,6 +84,23 @@ test('plan 2.4: #/setup?tab=<x> reaches one of the 6 sections for all 13 old tab
   assert.deepEqual(Object.keys(SETTINGS_TABS).sort(), [...keys].sort(), 'same 13 keys as the v1 Settings page');
   for (const [tab, to] of Object.entries(SETTINGS_TABS)) assert.deepEqual(resolveHash(`#/setup?tab=${tab}`), { type: 'redirect', hash: to }, tab);
   assert.deepEqual(resolveHash('#/setup?tab=nonsense'), { type: 'redirect', hash: '#/settings' });
+});
+
+test('R4-V2 F2 fix: the links the server builds (src/ops/health.js) keep every query key the legacy Settings page reads', () => {
+  assert.deepEqual(resolveHash('#/setup?tab=production&section=voice'), { type: 'redirect', hash: '#/settings/voice?section=voice' });
+  assert.deepEqual(resolveHash('#/setup?section=voice'), { type: 'redirect', hash: '#/settings?section=voice' });
+  const healthSrc = fs.readFileSync(path.join(PUBLIC, '..', 'src', 'ops', 'health.js'), 'utf8');
+  const links = [...healthSrc.matchAll(/'(#[/][^']+)'/g)].map((m) => m[1]);
+  assert.ok(links.length >= 8, 'found the SOURCE_LINK table');
+  for (const link of links) {
+    const want = parseHash(link);
+    let r = resolveHash(link);
+    if (r.type === 'redirect') r = resolveHash(r.hash);
+    assert.equal(r.type, 'route', link);
+    assert.equal(r.view, 'setup', `${link} still opens the legacy Settings page`);
+    if (want.params.tab) assert.equal(r.params.tab, want.params.tab, `${link}: the tab survives`);
+    for (const [k, v] of Object.entries(want.params)) assert.equal(r.params[k], v, `${link}: ${k} survives`);
+  }
 });
 
 test('every redirect target is final: resolving it again is a route, never another redirect', () => {
@@ -103,7 +121,7 @@ const LEGACY = [
   ['#/videos/abc', 'videos', 'videos', 'studio', ['abc'], {}],
   ['#/videos/abc?tab=checks', 'videos', 'videos', 'studio', ['abc'], { tab: 'checks' }],
   ['#/videos/abc/edit?step=cut', 'edit', 'videos', 'editor', ['abc'], { step: 'cut' }],
-  ['#/videos?view=schedule', 'videos', 'videos', 'setup', [], { tab: 'calendar' }],
+  ['#/videos?view=schedule', 'videos', 'videos', 'studio', [], {}], // R4-V2 F2 fix: nothing links here any more (Calendar has its own page), so the list just ignores it
   ['#/calendar', 'calendar', 'calendar', 'setup', [], { tab: 'calendar' }], // v6: a page of its own; shows the v1 calendar until it is built
   ['#/automations', 'automations', 'automations', 'setup', [], { tab: 'operations' }], // v6: the system pill opens it; v1's System tab stands in
   ['#/media', 'media', 'videos', 'studio', [], {}], // v6: Media library is a sub-tab of Videos; the Videos tab stays current
@@ -122,6 +140,8 @@ const LEGACY = [
   ['#/settings/system', 'settings', 'settings', 'setup', [], { tab: 'operations' }],
   ['#/settings/rules?tab=comment-dm', 'settings', 'settings', 'setup', [], { tab: 'comment-dm' }],
   ['#/settings/accounts?tab=comment-dm', 'settings', 'settings', 'setup', [], { tab: 'connections' }], // a tab of another section is not honoured
+  ['#/settings/system?tab=advanced', 'settings', 'settings', 'setup', [], { tab: 'advanced' }],
+  ['#/settings/voice?section=voice', 'settings', 'settings', 'setup', [], { section: 'voice', tab: 'production' }], // R4-V2 F2 fix: other query keys reach the legacy page
 ];
 
 test('each v2 route runs the legacy view the table names, with the arguments v1 gave it', () => {
@@ -247,15 +267,18 @@ function fakePage() {
     hasAttribute: (k) => attrs.has(k),
     getAttribute: (k) => attrs.get(k) ?? null,
     querySelector: () => null,
+    pageChild: null, // R4-V2 F2: what replaceChildren() attached (a v2-owned page container)
+    replaceChildren(page) { el.pageChild = page; el.innerHTML = ''; },
   };
   return el;
 }
 
 function harness({ views = {}, resolve } = {}) {
   const viewEl = fakePage();
-  const state = { hash: '', replaced: [], loaded: [], routes: [], scrolled: 0, focusCalls: [] };
+  const state = { hash: '', replaced: [], loaded: [], routes: [], scrolled: 0, focusCalls: [], pages: [] };
   const router = createRouter({
     viewEl,
+    createPage: () => { const page = fakePage(); state.pages.push(page); return page; },
     getHash: () => state.hash,
     replaceHash: (h) => { state.replaced.push(h); },
     loadLegacy: async (view) => { state.loaded.push(view); return views[view] ?? { render: () => null }; },
@@ -298,33 +321,88 @@ test('router: the previous view destroy() runs on leave, once, and a throwing de
   assert.equal(errors.length, 1, 'the failed cleanup is logged, not swallowed');
 });
 
-test('router: a slow route never draws over a newer one, and its destroy() runs if it rendered late', async () => {
+function slowThenFast() {
   const slow = deferred();
-  let lateDestroy = 0;
-  const { go, viewEl, state } = harness({
+  const seen = { lateDestroy: 0 };
+  const h = harness({
     views: {
-      studio: { render: async (el) => { await slow.promise; el.innerHTML = 'SLOW'; return { destroy: () => { lateDestroy += 1; } }; } },
+      studio: { render: async (el) => { await slow.promise; el.innerHTML = 'SLOW'; return { destroy: () => { seen.lateDestroy += 1; } }; } },
       research: { render: (el) => { el.innerHTML = 'FAST'; } },
     },
   });
+  return { slow, seen, ...h };
+}
+
+test('router: a render that settles after a newer navigation is dropped: never kept as the current page, its destroy() runs once', async () => {
+  const { go, state, seen, slow } = slowThenFast();
+  const first = go('#/videos');
+  await flush();
+  await go('#/ideas');
+  slow.resolve();
+  await first;
+  assert.equal(seen.lateDestroy, 1, 'the stale render is cleaned up');
+  assert.equal(state.routes.length, 2);
+  assert.deepEqual(state.focusCalls, [], 'the stale render moved no focus');
+  await go('#/stats');
+  assert.equal(seen.lateDestroy, 1, 'it was not kept as the page to close later');
+});
+
+test('router: KNOWN LIMIT, a legacy view that settles late still paints into #view itself', async () => {
+  // Legacy views paint into #view themselves (and some check document.contains(...)); fixed per view when P4+ move them to v2-owned containers.
+  const { go, viewEl, slow, seen } = slowThenFast();
   const first = go('#/videos');
   await flush();
   await go('#/ideas');
   assert.equal(viewEl.innerHTML, 'FAST');
   slow.resolve();
   await first;
-  assert.equal(lateDestroy, 1, 'the stale render is cleaned up');
-  assert.equal(state.routes.length, 2);
+  assert.equal(viewEl.innerHTML, 'SLOW', 'what the stale legacy view wrote stays; the router can only drop its result and close it');
+  assert.equal(seen.lateDestroy, 1);
 });
 
-test('router: a v1 hash redirects (hash replaced, nothing drawn); a plain fragment is ignored', async () => {
+test('router: a v2-owned view renders into its own container, attached only while its route is current', async () => {
+  const slow = deferred();
+  let lateDestroy = 0;
+  const rows = {
+    '#/videos': { type: 'route', key: 'videos', nav: 'videos', title: 'Videos', path: '#/videos', kind: 'v2', rest: [], params: {}, load: async () => ({ render: async (el) => { await slow.promise; el.innerHTML = 'SLOW'; return { destroy: () => { lateDestroy += 1; } }; } }) },
+    '#/ideas': { type: 'route', key: 'ideas', nav: 'ideas', title: 'Ideas', path: '#/ideas', kind: 'v2', rest: [], params: {}, load: async () => ({ render: (el) => { el.innerHTML = 'FAST'; } }) },
+  };
+  const { go, viewEl, state } = harness({ resolve: (h) => rows[h] });
+  const first = go('#/videos');
+  await flush();
+  assert.equal(state.pages.length, 1, 'the slow view was handed a container of its own');
+  assert.equal(viewEl.pageChild, null, 'and it is not on the screen while it renders');
+  await go('#/ideas');
+  assert.equal(viewEl.pageChild.innerHTML, 'FAST');
+  slow.resolve();
+  await first;
+  assert.equal(viewEl.pageChild.innerHTML, 'FAST', 'the stale v2 view painted into a container nobody sees');
+  assert.equal(state.pages[0].innerHTML, 'SLOW');
+  assert.notEqual(viewEl.pageChild, state.pages[0]);
+  assert.equal(lateDestroy, 1);
+});
+
+test('router: a v1 hash redirects (hash replaced, nothing drawn); once a page is drawn a plain fragment is ignored', async () => {
   const { go, state, viewEl } = harness();
   await go('#/studio/abc');
   assert.deepEqual(state.replaced, ['#/videos/abc']);
   assert.equal(viewEl.innerHTML, '');
+  await go('#/videos/abc');
+  assert.deepEqual(state.loaded, ['studio']);
   await go('#view');
   assert.deepEqual(state.replaced, ['#/videos/abc'], 'the skip link does not redirect');
-  assert.deepEqual(state.loaded, []);
+  assert.deepEqual(state.loaded, ['studio'], 'and draws nothing');
+});
+
+test('router: R4-V2 F2 fix, a first load on a plain fragment (/#top) starts at Today instead of staying empty', async () => {
+  const { go, state } = harness();
+  await go('#top');
+  assert.deepEqual(state.replaced, ['#/today'], 'nothing is drawn yet, so the fragment is a first load: go to Today');
+  await go('#/today'); // the hashchange that replace causes
+  assert.deepEqual(state.loaded, ['home']);
+  await go('#top');
+  assert.deepEqual(state.replaced, ['#/today'], 'a later fragment (the skip link, an anchor) is ignored');
+  assert.deepEqual(state.loaded, ['home']);
 });
 
 test('router: a view that throws shows what happened and what to do, with the message escaped', async () => {
@@ -345,15 +423,17 @@ test('router: a view name that is not a plain file name is refused before any im
   assert.match(viewEl.innerHTML, /not a plain view name/, 'the default loader checks the name; public/js/lib.js exists, so only the check can stop this one');
 });
 
-test('router: a v2 row (load) is drawn with the same render(viewEl, rest, params) and destroy contract', async () => {
+test('router: a v2 row (load) is drawn with render(pageEl, rest, params) and the same destroy contract', async () => {
   let destroyed = 0;
   const rows = {
     '#/today': { type: 'route', key: 'today', nav: 'today', title: 'Today', path: '#/today', kind: 'v2', rest: [], params: { a: '1' }, load: async () => ({ render: (el, rest, params) => { el.innerHTML = `V2 ${JSON.stringify(params)}`; return { destroy: () => { destroyed += 1; } }; } }) },
     '#/ideas': { type: 'route', key: 'ideas', nav: 'ideas', title: 'Ideas', path: '#/ideas', kind: 'v2', rest: [], params: {}, load: async () => ({ render: () => null }) },
   };
-  const { go, viewEl } = harness({ resolve: (h) => rows[h] });
+  const { go, viewEl, state } = harness({ resolve: (h) => rows[h] });
   await go('#/today');
-  assert.equal(viewEl.innerHTML, 'V2 {"a":"1"}');
+  assert.equal(viewEl.pageChild.innerHTML, 'V2 {"a":"1"}', 'the view drew into its own container, which is now the page');
+  assert.equal(viewEl.pageChild.getAttribute('data-page'), 'today');
+  assert.equal(state.pages.length, 1);
   await go('#/ideas');
   assert.equal(destroyed, 1);
 });
@@ -367,8 +447,106 @@ test('router: focus moves to the heading/view only after a navigation to a diffe
   assert.equal(viewEl.focused, 1);
   assert.deepEqual(state.focusCalls, ['legacy']);
   assert.equal(state.scrolled, 1);
-  await go('#/videos?view=schedule');
+  await go('#/videos?stage=ready');
   assert.equal(viewEl.focused, 1, 'same page, other query: focus stays');
   await go('#/videos/abc');
   assert.equal(viewEl.focused, 2);
+});
+
+// ── a11y.js and the router's own focus and error announcement (R4-V2 F2 fix) ──
+
+/** A page with just the live regions, by id. textContent writes are recorded so "cleared first" can be seen. */
+function fakeRegions(ids) {
+  const regions = {};
+  for (const id of ids) {
+    const writes = [];
+    regions[id] = { writes, get textContent() { return writes.at(-1) ?? ''; }, set textContent(v) { writes.push(v); } };
+  }
+  return { regions, doc: { getElementById: (id) => regions[id] ?? null } };
+}
+
+function fakeFocusable({ connected = true } = {}) {
+  const attrs = new Map();
+  return { isConnected: connected, calls: [], attrs, focus(opts) { this.calls.push(opts); }, setAttribute: (k, v) => attrs.set(k, String(v)), hasAttribute: (k) => attrs.has(k) };
+}
+
+test('announce: polite and assertive go to their own regions, the region is emptied first, no page or region is a quiet false', () => {
+  const { regions, doc } = fakeRegions(['announce-polite', 'alert-region']);
+  assert.equal(announce('polite', '3 videos need you', doc), true);
+  assert.deepEqual(regions['announce-polite'].writes, ['', '3 videos need you'], 'emptied, then written: a repeated sentence is read again');
+  assert.equal(announce('assertive', 'Upload failed', doc), true);
+  assert.deepEqual(regions['alert-region'].writes, ['', 'Upload failed']);
+  assert.equal(announce('polite', undefined, doc), true);
+  assert.equal(regions['announce-polite'].textContent, '', 'no text clears the region');
+  assert.equal(announce('loud', 'x', doc), false, 'an unknown kind');
+  assert.equal(announce('polite', 'x', { getElementById: () => null }), false, 'no such region');
+  assert.equal(announce('polite', 'x', undefined), false, 'no page at all (Node)');
+});
+
+test('focusHeading: the h1 gets tabindex -1 and focus without scrolling; no h1 means the view itself; no view means false', () => {
+  const h1 = fakeFocusable();
+  const root = { ...fakeFocusable(), querySelector: (sel) => (sel === 'h1' ? h1 : null) };
+  assert.equal(focusHeading(root), true);
+  assert.equal(h1.attrs.get('tabindex'), '-1');
+  assert.deepEqual(h1.calls, [{ preventScroll: true }]);
+  assert.equal(root.calls.length, 0);
+  h1.attrs.set('tabindex', '0');
+  focusHeading(root);
+  assert.equal(h1.attrs.get('tabindex'), '0', 'a tabindex the page chose is kept');
+  const bare = { ...fakeFocusable(), querySelector: () => null };
+  assert.equal(focusHeading(bare), true);
+  assert.deepEqual(bare.calls, [{ preventScroll: true }]);
+  assert.equal(focusHeading(null), false);
+});
+
+test('restoreFocus: back to the opener while it is still on the page, else to the heading', () => {
+  const h1 = fakeFocusable();
+  const root = { ...fakeFocusable(), querySelector: () => h1 };
+  const opener = fakeFocusable();
+  assert.equal(restoreFocus(opener, root), true);
+  assert.deepEqual(opener.calls, [{ preventScroll: true }]);
+  assert.equal(h1.calls.length, 0);
+  const gone = fakeFocusable({ connected: false });
+  assert.equal(restoreFocus(gone, root), true);
+  assert.equal(gone.calls.length, 0);
+  assert.deepEqual(h1.calls, [{ preventScroll: true }]);
+  assert.equal(restoreFocus(null, root), true);
+  assert.equal(h1.calls.length, 2);
+});
+
+test('router: the default focus puts a legacy page on the view and a v2 page on its heading, scrolling nowhere', async () => {
+  const h1 = fakeFocusable();
+  const viewEl = { ...fakePage(), focusArgs: [], querySelector: (sel) => (sel === 'h1' ? h1 : null) };
+  viewEl.focus = (opts) => { viewEl.focusArgs.push(opts); };
+  const v2 = { kind: 'v2', load: async () => ({ render: () => null }) };
+  const rows = {
+    '#/today': { type: 'route', key: 'today', nav: 'today', title: 'Today', path: '#/today', kind: 'legacy', view: 'home', rest: [], params: {} },
+    '#/videos': { type: 'route', key: 'videos', nav: 'videos', title: 'Videos', path: '#/videos', rest: [], params: {}, ...v2 },
+    '#/ideas': { type: 'route', key: 'ideas', nav: 'ideas', title: 'Ideas', path: '#/ideas', kind: 'legacy', view: 'research', rest: [], params: {} },
+  };
+  let hash = '#/today';
+  const router = createRouter({ viewEl, getHash: () => hash, replaceHash() {}, loadLegacy: async () => ({ render: () => null }), createPage: () => fakePage(), resolve: (h) => rows[h], scrollTop() {} });
+  await router.route();
+  hash = '#/videos';
+  await router.route();
+  assert.deepEqual(h1.calls, [{ preventScroll: true }], 'v2 page: the heading');
+  assert.equal(h1.attrs.get('tabindex'), '-1');
+  assert.equal(viewEl.focusArgs.length, 0);
+  hash = '#/ideas';
+  await router.route();
+  assert.deepEqual(viewEl.focusArgs, [{ preventScroll: true }], 'legacy page: the view itself');
+});
+
+test('router: a page that fails to load is announced to the assertive region as well as shown', async () => {
+  const { regions, doc } = fakeRegions(['announce-polite', 'alert-region']);
+  globalThis.document = doc; // announce() looks the regions up on the page
+  try {
+    const { go, viewEl } = harness({ views: { home: { render: () => { throw new Error('the API is down'); } } } });
+    await go('#/today');
+    assert.match(viewEl.innerHTML, /the API is down/);
+    assert.equal(regions['alert-region'].textContent, 'Could not load this page. the API is down');
+    assert.equal(regions['announce-polite'].writes.length, 0, 'nothing goes to the polite region');
+  } finally {
+    delete globalThis.document;
+  }
 });

@@ -95,6 +95,8 @@ export function compareImages(a, b) {
 }
 
 const pngs = (dir) => fs.readdirSync(dir).filter((f) => f.endsWith('.png')).sort();
+// R4-V2 F2: screens.mjs --ui 2 ends its names in -ui2 (so a v1 run and a v2 run can share a folder): both spellings are one picture.
+const pictureKey = (file) => file.replace(/-ui2[.]png$/, '.png');
 
 function main(argv) {
   const [dirA, dirB] = argv.filter((x, i) => !x.startsWith('--') && !['--height-pct', '--tiles-pct'].includes(argv[i - 1]));
@@ -115,21 +117,29 @@ function main(argv) {
     return 2;
   }
   const rows = [];
-  for (const name of a.filter((f) => b.includes(f))) {
+  const inB = new Map(b.map((f) => [pictureKey(f), f]));
+  const inA = new Map(a.map((f) => [pictureKey(f), f]));
+  for (const [name, fileA] of inA) {
+    if (!inB.has(name)) continue;
     try {
-      const r = compareImages(decodePng(fs.readFileSync(path.join(dirA, name))), decodePng(fs.readFileSync(path.join(dirB, name))));
+      const r = compareImages(decodePng(fs.readFileSync(path.join(dirA, fileA))), decodePng(fs.readFileSync(path.join(dirB, inB.get(name)))));
       rows.push({ name, ...r, flag: r.heightPct > heightLimit || r.tilesPct > tilesLimit });
     } catch (err) {
       rows.push({ name, error: err.message, flag: true });
     }
   }
-  const result = { baseline: dirA, new: dirB, limits: { heightPct: heightLimit, tilesPct: tilesLimit }, onlyInBaseline: a.filter((f) => !b.includes(f)), onlyInNew: b.filter((f) => !a.includes(f)), compared: rows };
+  const result = { baseline: dirA, new: dirB, limits: { heightPct: heightLimit, tilesPct: tilesLimit }, onlyInBaseline: a.filter((f) => !inB.has(pictureKey(f))), onlyInNew: b.filter((f) => !inA.has(pictureKey(f))), compared: rows };
   if (argv.includes('--json')) console.log(JSON.stringify(result, null, 1));
   else {
     for (const r of rows) console.log(r.error ? `${r.name.padEnd(34)} ERROR ${r.error}` : `${r.name.padEnd(34)} height ${String(r.heightA).padStart(5)} -> ${String(r.heightB).padStart(5)} (${r.heightPct.toFixed(1)}%)  tiles ${r.tilesChanged}/${r.tilesTotal} (${r.tilesPct.toFixed(1)}%)${r.flag ? '  FLAG: look at this one' : ''}`);
     if (result.onlyInBaseline.length) console.log(`only in baseline: ${result.onlyInBaseline.join(', ')}`);
     if (result.onlyInNew.length) console.log(`only in new: ${result.onlyInNew.join(', ')}`);
     console.log(`${rows.length} compared, ${rows.filter((r) => r.flag).length} flagged (height > ${heightLimit}% or tiles > ${tilesLimit}%)`);
+  }
+  // R4-V2 F2: comparing nothing is not a pass (two folders with no picture in common, or two empty ones)
+  if (!rows.length) {
+    console.error(`WARNING: no pictures in common between ${dirA} and ${dirB}: nothing was compared. Check the folders and the file names (screens.mjs --ui 2 adds -ui2, which is matched).`);
+    return 2;
   }
   return 0;
 }
