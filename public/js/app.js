@@ -22,7 +22,7 @@ const NAV_MAP = {
 };
 
 // The browser tab names the page, as the menu does.
-const TITLES = { home: 'Home', overview: 'Overview', studio: 'Videos', editor: 'Edit video', posts: 'Posts', calendar: 'Calendar', research: 'Ideas', publishing: 'Connections', analytics: 'Stats', community: 'Comment DM rules', learning: 'Stats', operations: 'Operations', setup: 'Settings' };
+const TITLES = { home: 'Today', overview: 'Today details', studio: 'Videos', editor: 'Edit video', posts: 'Image posts', calendar: 'Calendar', research: 'Ideas', publishing: 'Accounts', analytics: 'Stats', community: 'Inbox and DM rules', learning: 'Stats', operations: 'System', setup: 'Settings' }; // R4-W1: glossary names
 
 const viewEl = document.getElementById('view');
 let current = null;

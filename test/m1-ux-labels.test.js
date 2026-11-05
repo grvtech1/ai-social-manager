@@ -198,15 +198,15 @@ test('sidebar: "Research" → "Ideas"', () => {
 test('sidebar: "Publishing" → "Connections" (sidebar)', () => {
   // The legacy sidebar publishing link
   assert.ok(
-    /data-view="publishing"[^>]*>Connections</.test(indexHtml),
-    'sidebar publishing link should read "Connections"',
+    /data-view="publishing"[^>]*>Accounts</.test(indexHtml), // R4-W1: glossary name
+    'sidebar publishing link should read "Accounts"',
   );
 });
 
 test('sidebar: "Community" → "Comment DM rules" (sidebar)', () => {
   assert.ok(
-    /data-view="community"[^>]*>Comment DM rules</.test(indexHtml),
-    'sidebar community link should read "Comment DM rules"',
+    /data-view="community"[^>]*>Inbox and DM rules</.test(indexHtml), // R4-W1: glossary name
+    'sidebar community link should read "Inbox and DM rules"',
   );
 });
 
@@ -215,16 +215,16 @@ test('sidebar: "Community" → "Comment DM rules" (sidebar)', () => {
 test('More menu: "Publishing" → "Connections"', () => {
   // more-menu-item for publishing
   assert.ok(
-    /class="more-menu-item"[^>]*>[^<]*Connections/.test(indexHtml) ||
-    />[^<]*Connections[^<]*<\/a>/.test(indexHtml),
-    'More menu publishing link should read "Connections"',
+    /class="more-menu-item"[^>]*>[^<]*Accounts/.test(indexHtml) || // R4-W1: glossary name
+    />[^<]*Accounts[^<]*<\/a>/.test(indexHtml),
+    'More menu publishing link should read "Accounts"',
   );
 });
 
 test('More menu: "Community" → "Comment DM rules"', () => {
   assert.ok(
-    indexHtml.includes('>Comment DM rules<'),
-    'More menu community link should read "Comment DM rules"',
+    indexHtml.includes('>Inbox and DM rules<'), // R4-W1: glossary name
+    'More menu community link should read "Inbox and DM rules"',
   );
 });
 
@@ -237,8 +237,8 @@ test('app.js TITLES: analytics uses "Stats" to match the renamed top-bar link', 
 });
 
 test('app.js TITLES: the renamed pages carry their new names in the browser tab too', () => {
-  assert.ok(appSrc.includes("publishing: 'Connections'"), 'TITLES.publishing should be "Connections"');
-  assert.ok(appSrc.includes("community: 'Comment DM rules'"), 'TITLES.community should be "Comment DM rules"');
+  assert.ok(appSrc.includes("publishing: 'Accounts'"), 'TITLES.publishing should be "Accounts"'); // R4-W1: glossary name
+  assert.ok(appSrc.includes("community: 'Inbox and DM rules'"), 'TITLES.community should be "Inbox and DM rules"');
 });
 
 // ── A8.10: C1 Part 2 — editor entry, topbar new-video, EDITOR_ENTRY strings ──

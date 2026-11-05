@@ -18,11 +18,11 @@ function actions(item, { research = null, idea = null } = {}) {
       <button class="btn sm" type="button" data-post="${item.topicId}" title="AI &amp; Tech News post (Posts)">Make post</button>`;
   }
   if (research !== null) return html`<button class="btn sm" type="button" data-research="${research}" title="Research this story as a source and turn it into a topic">Research</button>`;
-  if (idea !== null) return html`<button class="btn sm" type="button" data-idea="${idea}">Is par idea</button>`;
+  if (idea !== null) return html`<button class="btn sm" type="button" data-idea="${idea}">Idea from this</button>`; // R4-W1: simple English
   return '';
 }
 
-const newsLink = (url) => (url ? html`<a class="btn sm ghost" href="${url}" target="_blank" rel="noopener noreferrer">Khabar ↗</a>` : '');
+const newsLink = (url) => (url ? html`<a class="btn sm ghost" href="${url}" target="_blank" rel="noopener noreferrer">Read the story ↗</a>` : ''); // R4-W1: simple English
 const what = (scope) => (scope === 'ai' ? 'AI' : 'AI/tech');
 
 function googleCol(g, scope) {

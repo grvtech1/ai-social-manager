@@ -442,6 +442,8 @@ pre { white-space: pre-wrap; background: var(--surface-2); padding: 10px; border
 .btn.block   { width: 100%; justify-content: center; }
 .btn:disabled { opacity: .45; cursor: not-allowed; }
 .btn.sm { padding: 5px 11px; font-size: var(--text-xs); min-height: 30px; }
+/* R4-W1: small buttons are 44 px high on the phone and on touch screens */
+@media (max-width: 720px), (pointer: coarse) { .btn.sm { min-height: 44px; } }
 .btn svg, .back-link svg { width: 16px; height: 16px; flex: none; }
 .btn.sm svg { width: 14px; height: 14px; }
 /* Big CTA — Design C style */
@@ -512,6 +514,16 @@ pre { white-space: pre-wrap; background: var(--surface-2); padding: 10px; border
 .card > :last-child { margin-bottom: 0; }
 /* A card inside a card is a flat panel, not a second floating sheet */
 .card .card { box-shadow: none; background: var(--surface-2); border-color: var(--grid); border-radius: var(--radius); }
+
+/* R4-W1: "Needs attention" (public/js/views/overview.js). A calm, flat card; each row = status badge on the left, the sentence, then Open. */
+.needs-attention { box-shadow: none; }
+.needs-attention h2 { display: flex; align-items: center; gap: var(--space-2); }
+.needs-attention details { margin-top: var(--space-3); }
+.needs-list { list-style: none; padding: 0; margin: var(--space-3) 0 0; display: grid; gap: var(--space-2); }
+.needs-list li { padding: var(--space-2) 0; border-top: 1px solid var(--border); }
+.needs-list li:first-child { border-top: 0; padding-top: 0; }
+.needs-list li > span { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; }
+.needs-list .badge { flex: none; }
 
 /* Thumbnail card (video list) */
 .vid-card .vc-img {
@@ -722,6 +734,8 @@ label.field.check > span .help { margin-top: 2px; }
 
 /* ---------- 13. Toasts & modal ---------- */
 .toasts { position: fixed; right: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 8px; z-index: 50; }
+/* R4-W1: the assertive alert region is read by screen readers and never drawn */
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .toast  { background: var(--text); color: var(--bg); padding: 12px 16px; border-radius: var(--radius-lg); max-width: 420px; box-shadow: var(--shadow-lg); font-size: var(--text-sm); font-weight: 600; }
 .toast.bad { background: var(--bad); color: var(--on-accent); }
 .modal-backdrop { position: fixed; inset: 0; background: var(--scrim); display: grid; place-items: center; z-index: 40; padding: 16px; }
@@ -918,14 +932,13 @@ li.bad { color: var(--bad); }
   align-items: center;
   justify-content: center;
   padding: 8px 4px 6px;
-  font-size: 10px;
+  font-size: 12px; /* R4-W1: was 10px; labels are sentence case, not uppercase */
   font-weight: 700;
   color: var(--muted);
   text-decoration: none;
   gap: 3px;
   border-top: 3px solid transparent;
   letter-spacing: .02em;
-  text-transform: uppercase;
 }
 .bottombar nav a.active { color: var(--text); border-top-color: var(--text); }
 .bottombar nav a.active-accent { color: var(--accent); border-top-color: var(--accent); }
@@ -1125,14 +1138,13 @@ li.bad { color: var(--bad); }
   align-items: center;
   justify-content: center;
   padding: 8px 4px 6px;
-  font-size: 10px;
+  font-size: 12px; /* R4-W1: was 10px; labels are sentence case, not uppercase */
   font-weight: 700;
   color: var(--muted);
   background: none;
   border: none;
   border-top: 3px solid transparent;
   letter-spacing: .02em;
-  text-transform: uppercase;
   gap: 3px;
   cursor: pointer;
   transition: color .15s, border-top-color .15s;
