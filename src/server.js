@@ -279,7 +279,7 @@ async function main() {
       if (route) return await route.handler(req, res, route.params, url);
       if (req.method === 'GET' && !url.pathname.startsWith('/api/')) {
         if (url.pathname === '/' || url.pathname === '/index.html') return send(res, 200, indexHtml, { 'Content-Type': 'text/html; charset=utf-8' });
-        return serveFile(req, res, path.join(paths.public, url.pathname), paths.public);
+        return serveFile(req, res, path.join(paths.public, url.pathname), paths.public, { compress: true, log }); // R4-V2 F1
       }
       send(res, 404, { ok: false, data: null, error: { code: 'not_found', message: 'Unknown endpoint' } });
     } catch (err) {

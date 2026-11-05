@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pipeline } from 'node:stream';
+import zlib from 'node:zlib'; // R4-V2 F1
 import { AppError, toErrorPayload } from '../core/errors.js';
 import { SESSION_COOKIE, isPublicPath, readCookie, safeEqual } from './session.js';
 import { PHONE_COOKIE, isPhonePublicPath, phoneBlocked } from './phone.js';
@@ -137,8 +138,98 @@ export function streamToFile(req, file, limit) {
   });
 }
 
-/** Serve a file with Range support (video seeking). `root` confines access. */
-export function serveFile(req, res, file, root) {
+// R4-V2 F1: gzip + weak ETag for the static code under public/. The caller opts in with { compress: true }; data/, media,
+// the HTML shell and API answers never do. Only these text types are touched: fonts, images, audio and video are not.
+const COMPRESSIBLE = new Set(['.js', '.mjs', '.css', '.svg', '.json', '.txt', '.map']);
+const GZIP_LEVEL = 6;
+
+/** Does this Accept-Encoding value allow gzip? Reads q-values; gzip;q=0 is no; a malformed q is no. */
+export function acceptsGzip(header) {
+  if (typeof header !== 'string') return false;
+  let wildcard = false;
+  for (const part of header.split(',')) {
+    const [name, ...params] = part.split(';').map((s) => s.trim().toLowerCase());
+    const qParam = params.find((p) => p.startsWith('q='));
+    const allowed = qParam === undefined ? true : /^q=(0(\.\d{0,3})?|1(\.0{0,3})?)$/.test(qParam) && Number(qParam.slice(2)) > 0;
+    if (name === 'gzip') return allowed; // an explicit entry beats the wildcard
+    if (name === '*') wildcard = allowed;
+  }
+  return wildcard;
+}
+
+/** Weak validator from size and mtime only (no path, no inode); the compressed variant has its own tag. */
+export const weakEtag = (stat, gzip = false) => `W/"${stat.size}-${stat.mtimeMs}${gzip ? '-gz' : ''}"`;
+
+/** 304 only for the exact tag or `*` in If-None-Match. */
+const etagMatches = (header, etag) => typeof header === 'string' && header.split(',').some((t) => t.trim() === '*' || t.trim() === etag);
+
+/**
+ * Compressed copies of files, kept in memory so each file is compressed once: one entry per real path, valid for the
+ * size and mtime it was made from, files up to maxFileBytes only, oldest entries dropped past maxTotalBytes.
+ */
+export function createGzipCache({ maxFileBytes = 1024 * 1024, maxTotalBytes = 16 * 1024 * 1024 } = {}) {
+  const entries = new Map(); // real path -> { size, mtimeMs, gz }
+  let bytes = 0;
+  const drop = (key) => {
+    bytes -= entries.get(key)?.gz.length ?? 0;
+    entries.delete(key);
+  };
+  return {
+    fits: (stat) => stat.size <= maxFileBytes,
+    /** The gzip of the file at `key`: the kept copy when size and mtime are unchanged, else `compress()`'s result. */
+    get(key, stat, compress) {
+      if (stat.size > maxFileBytes) return null;
+      const kept = entries.get(key);
+      if (kept && kept.size === stat.size && kept.mtimeMs === stat.mtimeMs) return kept.gz;
+      const gz = compress();
+      if (kept) drop(key);
+      if (gz.length > maxTotalBytes) return gz;
+      while (entries.size && bytes + gz.length > maxTotalBytes) drop(entries.keys().next().value);
+      entries.set(key, { size: stat.size, mtimeMs: stat.mtimeMs, gz });
+      bytes += gz.length;
+      return gz;
+    },
+    stats: () => ({ entries: entries.size, bytes }),
+  };
+}
+const gzipCache = createGzipCache();
+
+/**
+ * Answer a public/ text file that revalidates: 304 on a matching tag, else the gzip copy when the browser takes it.
+ * Returns true when it answered; otherwise the extra headers (ETag, Vary) for the ordinary plain 200.
+ */
+function revalidate(req, res, { real, stat, type, log, name }) {
+  const wantGzip = acceptsGzip(req.headers['accept-encoding']) && gzipCache.fits(stat);
+  const vary = { Vary: 'Accept-Encoding' };
+  const tag = weakEtag(stat, wantGzip);
+  if (etagMatches(req.headers['if-none-match'], tag)) {
+    res.writeHead(304, { ...SECURITY_HEADERS, 'Cache-Control': 'no-cache', ETag: tag, ...vary });
+    res.end();
+    return true;
+  }
+  if (wantGzip) {
+    let gz = null;
+    try {
+      gz = gzipCache.get(real, stat, () => zlib.gzipSync(fs.readFileSync(real), { level: GZIP_LEVEL }));
+    } catch (err) {
+      log?.warn('gzip failed; serving the file uncompressed', { file: name, error: err.message });
+    }
+    if (gz) {
+      res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': type, 'Cache-Control': 'no-cache', ETag: tag, ...vary, 'Content-Encoding': 'gzip', 'Content-Length': gz.length });
+      if (req.method === 'HEAD') res.end();
+      else res.end(gz);
+      return true;
+    }
+  }
+  return { ETag: weakEtag(stat), ...vary };
+}
+
+/**
+ * Serve a file with Range support (video seeking). `root` confines access.
+ * { compress: true } (public/ only): ETag + 304 and gzip for the text types above; never for a Range request.
+ * { log } receives a warning if compressing fails.
+ */
+export function serveFile(req, res, file, root, { compress = false, log = null } = {}) {
   const resolved = path.resolve(file);
   const base = path.resolve(root) + path.sep;
   // The real path too: a symlink or junction inside a served folder must not reach files outside it.
@@ -150,9 +241,17 @@ export function serveFile(req, res, file, root) {
     return;
   }
   const stat = fs.statSync(resolved);
-  const type = MIME[path.extname(resolved).toLowerCase()] ?? 'application/octet-stream';
+  const ext = path.extname(resolved).toLowerCase();
+  const type = MIME[ext] ?? 'application/octet-stream';
   const range = req.headers.range?.match(/^bytes=(\d*)-(\d*)$/);
-  const headers = { ...SECURITY_HEADERS, 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-cache' };
+  // R4-V2 F1: after the containment check above. Any Range header (even one this server cannot read) keeps today's answer.
+  let tagHeaders = {};
+  if (compress && COMPRESSIBLE.has(ext) && req.headers.range === undefined) {
+    const revalidated = revalidate(req, res, { real: real(resolved), stat, type, log, name: path.relative(root, resolved) });
+    if (revalidated === true) return;
+    tagHeaders = revalidated;
+  }
+  const headers = { ...SECURITY_HEADERS, 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-cache', ...tagHeaders };
   if (range) {
     const start = range[1] ? Number(range[1]) : stat.size - Number(range[2]);
     const end = range[1] && range[2] ? Math.min(Number(range[2]), stat.size - 1) : stat.size - 1;
