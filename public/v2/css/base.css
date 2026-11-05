@@ -1,0 +1,33 @@
+/* R4-V2 F3 — base.css (layer base): the page itself and the parts the browser draws (focus ring, selection, caret, scrollbar, numbers).
+   Semantic tokens only; no look name. Element rules stay minimal on purpose: old pages (data-kind="legacy") keep their v1 typography. */
+html {
+  font-family: var(--pp-font-ui);
+  color: var(--pp-text);
+  background: var(--pp-bg);
+  font-variant-numeric: tabular-nums;
+  caret-color: var(--pp-accent);
+  accent-color: var(--pp-accent);
+  scrollbar-color: var(--pp-border-strong) var(--pp-surface-sunken);
+}
+body {
+  min-height: 100vh;
+  margin: 0;
+  background: var(--pp-page-art), var(--pp-bg);
+  color: var(--pp-text);
+}
+::selection { background: var(--pp-accent-soft); color: var(--pp-accent-soft-text); }
+::placeholder { color: var(--pp-placeholder); opacity: 1; }
+
+/* One focus ring everywhere, drawn from the focus token (blue on light, yellow on the ink board). */
+:focus-visible { outline: var(--pp-focus-width) solid var(--pp-focus); outline-offset: var(--pp-focus-offset); }
+/* A route change moves focus to #view or the page h1 (X8): that is for screen readers, so it shows no ring. Roving-tabindex items and
+   everything else with tabindex="-1" keep theirs. */
+#view:focus, #view:focus-visible, h1[tabindex="-1"]:focus, h1[tabindex="-1"]:focus-visible, h2[tabindex="-1"]:focus, h2[tabindex="-1"]:focus-visible { outline: none; }
+@media (forced-colors: active) {
+  :focus-visible { outline-color: Highlight; }
+}
+
+/* Content drawn by v2 views (data-kind="v2"): body text and links. Old pages keep their own. */
+[data-kind="v2"] { font: 400 1rem/1.5rem var(--pp-font-ui); }
+[data-kind="v2"] a { color: var(--pp-accent); text-underline-offset: 3px; }
+[data-kind="v2"] a:hover { color: var(--pp-accent-hover); }

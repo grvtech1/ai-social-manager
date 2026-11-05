@@ -1,0 +1,291 @@
+{
+  "note": "Reel Pop colour pairs, checked in light and dark by test/v2-tokens-contrast.test.js against public/v2/css/tokens.css. min 4.5 = WCAG AA text, 3 = non-text (control edges, focus, chart marks). Source: the designer table R4-B-V6 token-contrast-reelpop.md (41 pairs x 2 themes).",
+  "look": "reelpop",
+  "pairs": [
+    {
+      "fg": "--pp-text",
+      "bg": "--pp-bg",
+      "min": 4.5,
+      "role": "text"
+    },
+    {
+      "fg": "--pp-text-2",
+      "bg": "--pp-bg",
+      "min": 4.5,
+      "role": "text"
+    },
+    {
+      "fg": "--pp-text-muted",
+      "bg": "--pp-bg",
+      "min": 4.5,
+      "role": "text"
+    },
+    {
+      "fg": "--pp-text-muted",
+      "bg": "--pp-surface",
+      "min": 4.5,
+      "role": "text"
+    },
+    {
+      "fg": "--pp-text-muted",
+      "bg": "--pp-surface-sunken",
+      "min": 4.5,
+      "role": "text"
+    },
+    {
+      "fg": "--pp-placeholder",
+      "bg": "--pp-surface",
+      "min": 4.5,
+      "role": "text"
+    },
+    {
+      "fg": "--pp-accent",
+      "bg": "--pp-bg",
+      "min": 4.5,
+      "role": "text"
+    },
+    {
+      "fg": "--pp-accent-soft-text",
+      "bg": "--pp-accent-soft",
+      "min": 4.5,
+      "role": "text"
+    },
+    {
+      "fg": "--pp-primary-text",
+      "bg": "--pp-primary-bg",
+      "min": 4.5,
+      "role": "text"
+    },
+    {
+      "fg": "--pp-on-highlight",
+      "bg": "--pp-highlight",
+      "min": 4.5,
+      "role": "text"
+    },
+    {
+      "fg": "--pp-danger",
+      "bg": "--pp-bg",
+      "min": 4.5,
+      "role": "text"
+    },
+    {
+      "fg": "--pp-danger",
+      "bg": "--pp-danger-bg",
+      "min": 4.5,
+      "role": "text"
+    },
+    {
+      "fg": "--pp-on-danger",
+      "bg": "--pp-danger",
+      "min": 4.5,
+      "role": "text"
+    },
+    {
+      "fg": "--pp-success",
+      "bg": "--pp-success-bg",
+      "min": 4.5,
+      "role": "text"
+    },
+    {
+      "fg": "--pp-warning",
+      "bg": "--pp-warning-bg",
+      "min": 4.5,
+      "role": "text"
+    },
+    {
+      "fg": "--pp-info",
+      "bg": "--pp-info-bg",
+      "min": 4.5,
+      "role": "text"
+    },
+    {
+      "fg": "--pp-band-text",
+      "bg": "--pp-band-bg",
+      "min": 4.5,
+      "role": "text"
+    },
+    {
+      "fg": "--pp-band-sub",
+      "bg": "--pp-band-bg",
+      "min": 4.5,
+      "role": "text"
+    },
+    {
+      "fg": "--pp-band-strong",
+      "bg": "--pp-band-bg",
+      "min": 4.5,
+      "role": "text"
+    },
+    {
+      "fg": "--pp-on-stage",
+      "bg": "--pp-stage-idea",
+      "min": 4.5,
+      "role": "text"
+    },
+    {
+      "fg": "--pp-on-stage",
+      "bg": "--pp-stage-write",
+      "min": 4.5,
+      "role": "text"
+    },
+    {
+      "fg": "--pp-on-stage",
+      "bg": "--pp-stage-make",
+      "min": 4.5,
+      "role": "text"
+    },
+    {
+      "fg": "--pp-on-stage",
+      "bg": "--pp-stage-review",
+      "min": 4.5,
+      "role": "text"
+    },
+    {
+      "fg": "--pp-on-stage-out",
+      "bg": "--pp-stage-out",
+      "min": 4.5,
+      "role": "text"
+    },
+    {
+      "fg": "--pp-on-stage",
+      "bg": "--pp-stage-fix",
+      "min": 4.5,
+      "role": "text"
+    },
+    {
+      "fg": "--pp-on-stage",
+      "bg": "--pp-stage-wait",
+      "min": 4.5,
+      "role": "text"
+    },
+    {
+      "fg": "--pp-border-strong",
+      "bg": "--pp-bg",
+      "min": 3,
+      "role": "ui"
+    },
+    {
+      "fg": "--pp-focus",
+      "bg": "--pp-bg",
+      "min": 3,
+      "role": "ui"
+    },
+    {
+      "fg": "--pp-ink-line",
+      "bg": "--pp-bg",
+      "min": 3,
+      "role": "ui"
+    },
+    {
+      "fg": "--pp-neo-shadow",
+      "bg": "--pp-bg",
+      "min": 3,
+      "role": "ui"
+    },
+    {
+      "fg": "--pp-band-edge",
+      "bg": "--pp-bg",
+      "min": 3,
+      "role": "ui"
+    },
+    {
+      "fg": "--pp-stage-idea-edge",
+      "bg": "--pp-bg",
+      "min": 3,
+      "role": "ui"
+    },
+    {
+      "fg": "--pp-stage-make-edge",
+      "bg": "--pp-bg",
+      "min": 3,
+      "role": "ui"
+    },
+    {
+      "fg": "--pp-stage-review-edge",
+      "bg": "--pp-bg",
+      "min": 3,
+      "role": "ui"
+    },
+    {
+      "fg": "--pp-chart-1",
+      "bg": "--pp-surface",
+      "min": 3,
+      "role": "ui"
+    },
+    {
+      "fg": "--pp-chart-2",
+      "bg": "--pp-surface",
+      "min": 3,
+      "role": "ui"
+    },
+    {
+      "fg": "--pp-chart-3",
+      "bg": "--pp-surface",
+      "min": 3,
+      "role": "ui"
+    },
+    {
+      "fg": "--ed-cap-ink",
+      "bg": "--ed-cap-bg",
+      "min": 4.5,
+      "role": "text"
+    },
+    {
+      "fg": "--ed-voice-ink",
+      "bg": "--ed-voice-bg",
+      "min": 4.5,
+      "role": "text"
+    },
+    {
+      "fg": "--ed-music-ink",
+      "bg": "--ed-music-bg",
+      "min": 4.5,
+      "role": "text"
+    },
+    {
+      "fg": "--ed-move-ink",
+      "bg": "--ed-move-bg",
+      "min": 4.5,
+      "role": "text"
+    }
+  ],
+  "bridgeNote": "Added by F3 (not in the designer table): pairs the bridge makes real on old pages and the v2 chrome (text on accent buttons, status text on the page).",
+  "bridgePairs": [
+    {
+      "fg": "--pp-on-accent",
+      "bg": "--pp-accent",
+      "min": 4.5,
+      "role": "text"
+    },
+    {
+      "fg": "--pp-text-2",
+      "bg": "--pp-surface-sunken",
+      "min": 4.5,
+      "role": "text"
+    },
+    {
+      "fg": "--pp-success",
+      "bg": "--pp-bg",
+      "min": 4.5,
+      "role": "text"
+    },
+    {
+      "fg": "--pp-warning",
+      "bg": "--pp-bg",
+      "min": 4.5,
+      "role": "text"
+    },
+    {
+      "fg": "--pp-info",
+      "bg": "--pp-bg",
+      "min": 4.5,
+      "role": "text"
+    },
+    {
+      "fg": "--pp-accent",
+      "bg": "--pp-surface-sunken",
+      "min": 4.5,
+      "role": "text"
+    }
+  ]
+}

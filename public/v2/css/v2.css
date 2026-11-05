@@ -1,0 +1,18 @@
+/* R4-V2 F3 — v2.css: the ONE stylesheet the v2 shell links (F2 only links it). After this merge only the merge captain edits it.
+   Layer order, lowest to highest: reset, tokens, legacy (the v1 sheets, so the 12 old pages still run in the new frame), bridge (old
+   v1 names -> v2 tokens), base, components (P3 sheets), layout, features (P4+ sheets), looks, utilities.
+   The P3/P4 packages add their sheets here as `@import url('./components/primitives.css') layer(components);` and so on.
+   The font faces sit outside the layers (an @font-face is global). The page preloads the two critical faces
+   (/v2/fonts/Inter-400.woff2 and /v2/fonts/Inter-900.woff2) from its <head>. */
+@layer reset, tokens, legacy, bridge, base, components, layout, features, looks, utilities;
+@import url('/css/app.css') layer(legacy);
+@import url('/css/editor.css') layer(legacy);
+@import url('/css/editor-workspace.css') layer(legacy);
+@import url('./fonts.css');
+@import url('./reset.css') layer(reset);
+@import url('./tokens.css') layer(tokens);
+@import url('./bridge.css') layer(bridge);
+@import url('./base.css') layer(base);
+@import url('./layout.css') layer(layout);
+@import url('./looks/reelpop.css') layer(looks);
+@import url('./utilities.css') layer(utilities);

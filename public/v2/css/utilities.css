@@ -1,0 +1,5 @@
+/* R4-V2 F3 — utilities.css (layer utilities, the highest). Small single-purpose helpers; markup uses them as classes. */
+.u-sr-only { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.u-stack { display: grid; gap: var(--pp-space-4); }
+.u-cluster { display: flex; flex-wrap: wrap; align-items: center; gap: var(--pp-space-2); }
+.u-truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
