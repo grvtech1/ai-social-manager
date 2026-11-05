@@ -298,6 +298,8 @@ function attributedLine(words, startI, maxLen) {
     if (next.length > maxLen) break;
     line = next;
   }
+  // A sentence-end mark at the cut looks wrong on a label; only that mark goes, the words stay verbatim.
+  line = line.replace(/[\s,;.]+$/, '');
   return line || null;
 }
 
