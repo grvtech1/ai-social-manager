@@ -19,6 +19,7 @@ import { move as kineticWord } from '../src/moves/lib/kinetic-word.js';
 import { move as appleToggles } from '../src/moves/lib/apple-toggles.js';
 import { move as tapeLabel } from '../src/moves/lib/tape-label.js';
 import { move as countdownFlip } from '../src/moves/lib/countdown-flip.js';
+import { move as hugeStrike } from '../src/moves/lib/huge-strike.js';
 import { cardStyle } from '../src/media/card-style.js';
 import os from 'node:os';
 import { styleTokens } from '../src/moves/shared/motion.js';
@@ -164,6 +165,11 @@ const MOVE_SPECS = [
     move: countdownFlip,
     normal: { from: 3 },
     stress: { from: 5, label: '5 steps' }, // hinglish-ok: on-video label for review sheet
+  },
+  {
+    move: hugeStrike,
+    normal: { text: 'WRONG' },
+    stress: { text: 'VIRAL', replacement: 'ORGANIC', at: 0.5 }, // hinglish-ok: on-video myth-bust content
   },
 ];
 
