@@ -35,6 +35,8 @@ const HINGLISH_WORDS = [
   'ghante', 'wapas', 'likho', 'batao', 'shabd',
   // Added by C1 Part 2 (editor-entry open button)
   'kholo',
+  // R4-W1 (Q6): the five phrases found in the image-post form and the trending view
+  'post ka look', 'ke hisaab', 'har post alag', 'is par idea', 'khabar ↗',
 ];
 
 /**
