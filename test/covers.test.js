@@ -14,6 +14,11 @@ import { COVER_LOOKS, chooseFrames, coverRequest, listCoverRuns, makeCovers, new
 import { chooseCover, chosenCover, clearCover, coverJob, coverRuns, uploadableCover } from '../src/media/cover-choice.js';
 import { svgToPng } from '../src/media/slides.js';
 
+// coverJob refuses a run when the disk has less than 1.5 GB free (cover-choice.js). These tests are about covers, not about the
+// machine's free space, so every call gets a roomy reading; the "full disk" test passes its own and wins (args are spread last).
+const ROOMY_DISK = () => ({ bavail: 1e9, bsize: 4096 });
+const job = (args) => coverJob({ statfs: ROOMY_DISK, ...args });
+
 fs.mkdirSync(paths.media, { recursive: true });
 fs.mkdirSync(paths.uploads, { recursive: true });
 
@@ -137,11 +142,11 @@ test('run folders are new every time and never reused', () => {
 test('the job makes covers for a render from its original clip; a failed run leaves no half-made folder', async () => {
   const db = freshDb();
   const { renderId } = await renderWithTake(db);
-  const done = await coverJob({ db, renderId, request: { line: 'ChatGPT *BHOOL* gaya?' }, run: fakeRunners({ frames: 1 }) });
+  const done = await job({ db, renderId, request: { line: 'ChatGPT *BHOOL* gaya?' }, run: fakeRunners({ frames: 1 }) });
   assert.equal(done.covers, 3);
   const runs = coverRuns(db, renderId).runs;
   assert.equal(runs.length, 1);
-  await assert.rejects(coverJob({ db, renderId, request: { line: 'ok line' }, run: fakeRunners({ failPicker: true }) }), /mediapipe/);
+  await assert.rejects(job({ db, renderId, request: { line: 'ok line' }, run: fakeRunners({ failPicker: true }) }), /mediapipe/);
   assert.equal(listCoverRuns(coverRuns(db, renderId).dir).length, 1, 'the failed run left nothing behind');
   assert.equal(fs.readdirSync(path.join(coverRuns(db, renderId).dir, 'covers')).length, 1);
   db.close();
@@ -153,17 +158,17 @@ test('a photo-only video or a missing clip cannot make covers', async () => {
   const v = db.get('SELECT version_id FROM renders WHERE id = ?', renderId).version_id;
   const pkg = JSON.parse(db.get('SELECT package_json FROM content_versions WHERE id = ?', v).package_json);
   db.run('UPDATE content_versions SET package_json = ? WHERE id = ?', JSON.stringify({ ...pkg, presenter: { ...pkg.presenter, mode: 'photo' } }), v);
-  await assert.rejects(coverJob({ db, renderId, request: { line: 'ok line' }, run: fakeRunners() }), /clip of you/);
+  await assert.rejects(job({ db, renderId, request: { line: 'ok line' }, run: fakeRunners() }), /clip of you/);
   db.run('UPDATE content_versions SET package_json = ? WHERE id = ?', JSON.stringify(pkg), v);
   db.run("UPDATE assets SET path = 'C:\\\\Windows\\\\win.ini' WHERE id = ?", pkg.presenter.assetId ?? JSON.parse(db.get('SELECT package_json FROM content_versions WHERE id = ?', v).package_json).presenter.assetId);
-  await assert.rejects(coverJob({ db, renderId, request: { line: 'ok line' }, run: fakeRunners() }), /missing/, 'a clip outside the data folder is never read');
+  await assert.rejects(job({ db, renderId, request: { line: 'ok line' }, run: fakeRunners() }), /missing/, 'a clip outside the data folder is never read');
   db.close();
 });
 
 test('he chooses a cover: it becomes the render cover; going back restores the automatic one', async () => {
   const db = freshDb();
   const { renderId } = await renderWithTake(db, { mode: 'avatar' });
-  const { run } = await coverJob({ db, renderId, request: { line: 'AI ko *CARD* doge?', prop: 'card' }, run: fakeRunners({ frames: 1 }) });
+  const { run } = await job({ db, renderId, request: { line: 'AI ko *CARD* doge?', prop: 'card' }, run: fakeRunners({ frames: 1 }) });
   assert.equal(listCoverRuns(coverRuns(db, renderId).dir)[0].avatar, true);
   const choice = chooseCover(db, renderId, { run, id: '1B' });
   assert.equal(choice.look, 'blast');
@@ -217,7 +222,7 @@ test('a stored clip path is never handed to a program as it is: URL-like, relati
   fs.writeFileSync(notes, 'not a video');
   for (const bad of [`http://127.0.0.1:9/../../${real}`, path.relative(process.cwd(), real), notes, path.join(paths.data, 'app.db')]) {
     db.run('UPDATE assets SET path = ? WHERE id = ?', bad, assetId);
-    await assert.rejects(coverJob({ db, renderId, request: { line: 'ok line' }, run: fakeRunners() }), /missing/, bad);
+    await assert.rejects(job({ db, renderId, request: { line: 'ok line' }, run: fakeRunners() }), /missing/, bad);
   }
   db.close();
 });
@@ -246,7 +251,7 @@ test('control characters never reach the drawing; covers.json is read as untrust
 test('a stored choice is rebuilt from its run and id, never trusted as a path', async () => {
   const db = freshDb();
   const { renderId } = await renderWithTake(db);
-  const { run } = await coverJob({ db, renderId, request: { line: 'ok line' }, run: fakeRunners({ frames: 1 }) });
+  const { run } = await job({ db, renderId, request: { line: 'ok line' }, run: fakeRunners({ frames: 1 }) });
   const render = () => db.get('SELECT * FROM renders WHERE id = ?', renderId);
   chooseCover(db, renderId, { run, id: '1A' });
   const stored = JSON.parse(render().cover_choice_json);
@@ -265,29 +270,29 @@ test('cover sets per video are capped (the chosen one is kept) and a full disk r
   const { renderId } = await renderWithTake(db);
   const runs = [];
   for (let i = 0; i < 12; i += 1) {
-    const r = await coverJob({ db, renderId, request: { line: `set ${i}`, looks: ['pro'] }, from: runs.length ? runs[0] : null, run: fakeRunners({ frames: 1 }) });
+    const r = await job({ db, renderId, request: { line: `set ${i}`, looks: ['pro'] }, from: runs.length ? runs[0] : null, run: fakeRunners({ frames: 1 }) });
     runs.push(r.run);
   }
   chooseCover(db, renderId, { run: runs[1], id: '1A' });
-  await coverJob({ db, renderId, request: { line: 'one more', looks: ['pro'] }, from: runs[0], run: fakeRunners({ frames: 1 }) });
+  await job({ db, renderId, request: { line: 'one more', looks: ['pro'] }, from: runs[0], run: fakeRunners({ frames: 1 }) });
   const left = listCoverRuns(coverRuns(db, renderId).dir).map((r) => r.run);
   assert.equal(left.length, 12);
   assert.ok(left.includes(runs[0]), 'frames other sets draw on are kept');
   assert.ok(left.includes(runs[1]), 'the chosen set is kept');
   assert.ok(!left.includes(runs[2]), 'the oldest set nobody needs went');
   const full = () => ({ bavail: 10, bsize: 4096 });
-  await assert.rejects(coverJob({ db, renderId, request: { line: 'ok line' }, run: fakeRunners(), statfs: full }), (err) => err.code === 'disk_low');
+  await assert.rejects(job({ db, renderId, request: { line: 'ok line' }, run: fakeRunners(), statfs: full }), (err) => err.code === 'disk_low');
   db.close();
 });
 
 test('a long chain of word changes never removes the set the next change draws on', async () => {
   const db = freshDb();
   const { renderId } = await renderWithTake(db);
-  const first = await coverJob({ db, renderId, request: { line: 'set 0', looks: ['pro'] }, run: fakeRunners({ frames: 1 }) });
+  const first = await job({ db, renderId, request: { line: 'set 0', looks: ['pro'] }, run: fakeRunners({ frames: 1 }) });
   chooseCover(db, renderId, { run: first.run, id: '1A' });
   let latest = first.run;
   for (let i = 1; i <= 13; i += 1) {
-    latest = (await coverJob({ db, renderId, request: { line: `set ${i}`, looks: ['pro'] }, from: latest, run: fakeRunners() })).run;
+    latest = (await job({ db, renderId, request: { line: `set ${i}`, looks: ['pro'] }, from: latest, run: fakeRunners() })).run;
   }
   const left = listCoverRuns(coverRuns(db, renderId).dir);
   assert.equal(left.length, 12, 'capped: the sets in between went');
@@ -299,9 +304,9 @@ test('a long chain of word changes never removes the set the next change draws o
 test('new words on the frames of an earlier set take no new frames or cut-outs', async () => {
   const db = freshDb();
   const { renderId } = await renderWithTake(db);
-  const first = await coverJob({ db, renderId, request: { line: 'ChatGPT *BHOOL* gaya?' }, run: fakeRunners({ frames: 2 }) });
+  const first = await job({ db, renderId, request: { line: 'ChatGPT *BHOOL* gaya?' }, run: fakeRunners({ frames: 2 }) });
   const counting = fakeRunners();
-  const again = await coverJob({ db, renderId, request: { line: 'AI *fix* karo', badge: 'NEW' }, from: first.run, run: counting });
+  const again = await job({ db, renderId, request: { line: 'AI *fix* karo', badge: 'NEW' }, from: first.run, run: counting });
   assert.equal(again.covers, 6);
   assert.deepEqual(counting.calls, { picker: 0, refiner: 0, matte: 0, exec: 0 }, 'no Python, no MODNet, no FFmpeg');
   const [latest] = listCoverRuns(coverRuns(db, renderId).dir);
@@ -309,14 +314,14 @@ test('new words on the frames of an earlier set take no new frames or cut-outs',
   assert.equal(latest.line, 'AI *fix* karo');
   const stillPath = path.join(coverRuns(db, renderId).dir, 'covers', latest.frames[0].still);
   assert.ok(fs.existsSync(stillPath), 'frames are referenced where they were made');
-  await assert.rejects(coverJob({ db, renderId, request: { line: 'ok line' }, from: '20991231T000000Z', run: fakeRunners() }), (err) => err.code === 'cover_frames_missing');
+  await assert.rejects(job({ db, renderId, request: { line: 'ok line' }, from: '20991231T000000Z', run: fakeRunners() }), (err) => err.code === 'cover_frames_missing');
   db.close();
 });
 
 test('only a real candidate of that render can be chosen (no paths, no other folders)', async () => {
   const db = freshDb();
   const { renderId } = await renderWithTake(db);
-  const { run } = await coverJob({ db, renderId, request: { line: 'ok line' }, run: fakeRunners({ frames: 1 }) });
+  const { run } = await job({ db, renderId, request: { line: 'ok line' }, run: fakeRunners({ frames: 1 }) });
   for (const bad of [{ run: '../..', id: '1A' }, { run, id: '../../x' }, { run, id: '9Z' }, { run: '20991231T000000Z', id: '1A' }, { run: `${run}/../${run}`, id: '1A' }]) {
     assert.throws(() => chooseCover(db, renderId, bad), (err) => [404, 422].includes(err.status), JSON.stringify(bad));
   }
