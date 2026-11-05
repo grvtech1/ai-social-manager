@@ -375,10 +375,19 @@ export function proposeInstances(scenes, transcript) {
   const _AT_SWITCH_DUR = 0.2;  // 6 frames at 30 fps
   const _AT_EXIT_DUR   = 0.2;  // spec: 0.2 s exit fade
   const _AT_MAX_ROWS   = 5;    // spec: 2-5 rows per card
+  const _AT_MAX_SPAN   = 8.5;  // s from the first label to the last ON: keeps a card under the 10 s render cap
+  const _AT_GAP_BEFORE_NEXT = 0.05; // s between one card's end and the next card's start
 
   // hinglish-ok: Hinglish connector/filler tokens that must be skipped when collecting
   // the label words before "ON karo" — prevents "pehle 2FA", "notifications bhi", etc.
-  const _AT_FILLERS = new Set(['bhi', 'phir', 'aur', 'pehle', 'toh', 'sabse', 'ya', 'ab']);
+  // Every ordinal the director knows (pehla, doosra, second, ...) and attribution words ("ke mutabik", "ne bataya")
+  // are skipped too.
+  const _AT_FILLERS = new Set([
+    'bhi', 'phir', 'aur', 'toh', 'sabse', 'ya', 'ab',
+    'ke', 'mutabik', 'ne', 'bataya',
+    ...Object.keys(ORDINAL_WORD),
+  ]);
+  const _AT_SENTENCE_END = /[.!?।]$/; // a word that ends a sentence belongs to the previous sentence
 
   for (const scene of scenes) {
     const sw = scene.words ?? [];
@@ -396,6 +405,7 @@ export function proposeInstances(scenes, transcript) {
       for (let j = i - 1; j >= Math.max(0, i - 2); j--) {
         const tw = clean(sw[j].text);
         if (tw === 'karo' || tw === 'on') break;        // hinglish-ok: stop tokens in narration parsing
+        if (_AT_SENTENCE_END.test(sw[j].text)) break;   // previous sentence: not part of this label
         if (_AT_FILLERS.has(tw)) continue;              // hinglish-ok: skip Hinglish connector/filler
         labelWords.unshift(sw[j].text);                 // preserve original case
         anchorWordJ = j;                                // track first (leftmost) label word
@@ -405,26 +415,33 @@ export function proposeInstances(scenes, transcript) {
         const label = labelWords.join(' ');
         if (label.length >= 1 && label.length <= 28) {
           const anchorWordIdx = sw[anchorWordJ]?.idx ?? sw[i].idx;
-          _atHits.push({ label, onStart: sw[i].start, anchorWordIdx });
+          _atHits.push({ label, onStart: sw[i].start, anchorWordIdx, anchorStart: sw[anchorWordJ]?.start ?? sw[i].start });
         }
       }
       i += 1; // skip "karo"
     }
 
-    // A card holds 2-5 rows: split longer runs (spoken order and text kept); a lone leftover is dropped.
+    // A card holds 2-5 rows and must fit the 10 s render cap: start a new card at 5 rows, or when the span from the
+    // first label to this ON would pass 8.5 s. Spoken order and text are kept; a lone leftover item is dropped.
     const _atGroups = [];
-    for (let g = 0; g < _atHits.length; g += _AT_MAX_ROWS) _atGroups.push(_atHits.slice(g, g + _AT_MAX_ROWS));
+    for (const hit of _atHits) {
+      const cur = _atGroups[_atGroups.length - 1];
+      if (cur && cur.length < _AT_MAX_ROWS && hit.onStart - cur[0].anchorStart <= _AT_MAX_SPAN) cur.push(hit);
+      else _atGroups.push([hit]);
+    }
+    const _atCards = _atGroups.filter((g) => g.length >= 2);
 
-    for (const grp of _atGroups) {
-      if (grp.length < 2) continue;
+    _atCards.forEach((grp, k) => {
       const anchorIdx   = grp[0].anchorWordIdx;
-      const anchorWord  = sw.find((w) => w.idx === anchorIdx);
-      const anchorStart = anchorWord?.start ?? grp[0].onStart;
+      const anchorStart = grp[0].anchorStart;
       const rows  = grp.map((h) => h.label);
       const ticks = grp.map((h) => Math.max(0, h.onStart - anchorStart));
       const lastOnStart = grp[grp.length - 1].onStart;
       // + 0.5 hold + EXIT_DUR so the hold window is exactly 0.5 s before the exit starts.
-      const dur   = Math.max(3.0, lastOnStart - anchorStart + _AT_SWITCH_DUR + 0.5 + _AT_EXIT_DUR);
+      let dur = Math.max(3.0, lastOnStart - anchorStart + _AT_SWITCH_DUR + 0.5 + _AT_EXIT_DUR);
+      // Two cards from one run share the card zone: end this one before the next one starts (shorter hold).
+      const next = _atCards[k + 1];
+      if (next) dur = Math.min(dur, next[0].anchorStart - anchorStart - _AT_GAP_BEFORE_NEXT);
 
       proposals.push({
         move:   'apple-toggles',
@@ -432,7 +449,7 @@ export function proposeInstances(scenes, transcript) {
         params: { rows, ticks },
         duration: dur,
       });
-    }
+    });
   }
 
   // ── pass 2: numbers and steps (scene-by-scene for context) ─────────────────
