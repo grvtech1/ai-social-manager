@@ -9,6 +9,7 @@ import { plainError, PLAIN_ERROR_CODES } from '../public/js/plain-errors.js';
 
 const CASES = [
   ['facebook_too_long', 'This video is 94 s, longer than a Facebook Reel (90 s), and its Facebook version is not made yet'],
+  ['facebook_not_confirmed', 'Facebook version is ready but creator has not confirmed yet'], // R4-W1 review fix (F5)
   ['approval_changed', 'The approval for this post was revoked or replaced'],
   ['held_after_approval', 'Held: the cover was changed after approval.'],
   ['held_after_approval', 'Held: the latest quality checks are missing, failed or need a new acknowledgement.'],
@@ -25,9 +26,9 @@ const CASES = [
   ['secret_store', 'The Windows secret store (DPAPI) could not process the value'],
 ];
 
-test('the list has exactly ten codes', () => {
-  assert.equal(PLAIN_ERROR_CODES.length, 10);
-  assert.equal(new Set(PLAIN_ERROR_CODES).size, 10);
+test('the list has exactly eleven codes (ten, plus the Facebook confirm step: R4-W1 review fix F5)', () => {
+  assert.equal(PLAIN_ERROR_CODES.length, 11);
+  assert.equal(new Set(PLAIN_ERROR_CODES).size, 11);
 });
 
 for (const [code, message] of CASES) {
@@ -99,4 +100,32 @@ test('publishing.js prints the plain error in the Posts table and keeps the orig
   assert.match(row, /plainError\(p\.last_error/, 'the Result cell asks for the plain version');
   assert.match(row, /Technical detail/, 'the original text stays one click away');
   assert.match(row, /R4-W1/, 'the edit is tagged for Codex');
+});
+
+// R4-W1 review fix (F5): "Make the 90 s version ... then press Retry" failed again with "creator has not confirmed yet"
+// (publishFacebookGuard in src/publishing/publisher.js), which printed raw. The first advice now names the confirm step,
+// and the confirm-step message has its own plain rule.
+test('facebook_too_long: the advice includes watching the version and pressing "Facebook version looks good" before Retry', () => {
+  const e = plainError(CASES[0][1], { contentId: 'c_1' });
+  assert.match(e.tryThis, /watch it/i);
+  assert.match(e.tryThis, /Facebook version looks good/);
+  assert.ok(e.tryThis.indexOf('Facebook version looks good') < e.tryThis.indexOf('Retry'), 'confirm first, Retry last');
+  assert.equal(e.tryThis.match(/Facebook version looks good/g).length, 1);
+});
+
+test('facebook_not_confirmed: the confirm-step message is explained and opens the video', () => {
+  const e = plainError('Facebook version is ready but creator has not confirmed yet', { contentId: 'c_7' });
+  assert.equal(e.code, 'facebook_not_confirmed');
+  assert.match(e.what, /not confirmed/i);
+  assert.match(e.tryThis, /Facebook version looks good/);
+  assert.match(e.tryThis, /Retry/);
+  assert.deepEqual(e.button, { label: 'Open the video', href: '#/studio/c_7' });
+  assert.equal(plainError('Facebook version is ready but creator has not confirmed yet', {}).button, null, 'no video id: no button');
+});
+
+test('the rule matches the text the server really throws, and the button label is the one in the app', () => {
+  const publisher = readFileSync(new URL('../src/publishing/publisher.js', import.meta.url), 'utf8');
+  assert.match(publisher, /'Facebook version is ready but creator has not confirmed yet'/, 'publishFacebookGuard still throws this text');
+  const strings = readFileSync(new URL('../public/js/strings.js', import.meta.url), 'utf8');
+  assert.match(strings, /fbCutOkBtn: 'Facebook version looks good'/, 'the confirm button still has this label');
 });

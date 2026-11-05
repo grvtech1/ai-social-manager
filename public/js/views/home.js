@@ -47,7 +47,8 @@ async function approvedVideo(o) {
     const checks = d?.qc?.checks;
     return {
       id: it.id, title: it.title, state: 'approved',
-      warnings: Array.isArray(checks) ? checks.filter((x) => x.status === 'warn').length : null,
+      // R4-W1 review fix (F1): a red check approved with a reason keeps status 'fail'; it is accepted too, so it counts. Manual checks are always acknowledged: left out.
+      warnings: Array.isArray(checks) ? checks.filter((x) => x.status === 'warn' || x.status === 'fail').length : null,
       cover: d?.urls?.cover ?? d?.urls?.scenes?.[0] ?? null,
     };
   } catch { return null; }

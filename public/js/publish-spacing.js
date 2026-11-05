@@ -67,7 +67,8 @@ const addDays = (date, n) => {
 /**
  * The time the Publish dialog offers first, never empty: his planned time when it is still ahead, otherwise the usual
  * `time` on the first day (today or later) that has no other video within `hours`. `posts` = GET /api/posts rows.
- * { date, time, ms, planned }.
+ * { date, time, ms, planned }. R4-W1 review fix (F3): when no day can be worked out (the usual time is empty or unreadable) it returns
+ * a safe empty slot { date: '', time: '', ms: NaN, planned: false }, never null: slotText() reads it as '' and buildPublishRequest() refuses it.
  */
 export function nextFreeSlot(posts, { contentId, now = Date.now(), time = '18:30', tz, plannedAt = null, hours = SPACING_HOURS }) {
   const planned = Date.parse(plannedAt ?? '');
@@ -80,7 +81,7 @@ export function nextFreeSlot(posts, { contentId, now = Date.now(), time = '18:30
     first ??= { date, time, ms, planned: false };
     if (nearbyVideos(posts, { contentId, at: ms, hours }).length === 0) return { date, time, ms, planned: false };
   }
-  return first; // every day was taken: the first day ahead (the dialog still shows its one-a-day nudge)
+  return first ?? { date: '', time: '', ms: NaN, planned: false }; // every day was taken: the first day ahead (the dialog still shows its one-a-day nudge)
 }
 
 /** 'today, 6:30 PM' · 'tomorrow, 9:05 AM' · 'Mon 9 Nov, 12:00 AM'; '' when there is no readable date and time. */
@@ -91,6 +92,26 @@ export function slotText({ date, time }, { now = Date.now(), tz }) {
   const today = localParts(now, tz).date;
   const day = date === today ? 'today' : date === addDays(today, 1) ? 'tomorrow' : `${WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]} ${d} ${MONTHS[m - 1]}`;
   return `${day}, ${h % 12 || 12}:${String(mi).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
+}
+
+/**
+ * R4-W1 review fix (F4): the request the Publish dialog sends, as { body } or { error, field }. Only the choice 'now' leaves out
+ * the date and time (src/web/api-growth.js reads "no date" as "publish now"); 'slot' sends the slot, anything else sends the picked
+ * day and time. field: 'pf' | 'date' | 'time' | 'slot' ('slot' = the offered slot has passed or none was found: the dialog looks again).
+ * slot and picked are { date, time }; tz = the time zone of that date and time; now = ms.
+ */
+export function buildPublishRequest({ choice, slot = null, picked = null, platforms = [], trial = null, tz, now = Date.now() }) {
+  if (!platforms.length) return { error: 'Pick at least one platform.', field: 'pf' };
+  const head = { platforms, ...(trial ? { instagramTrial: trial } : {}) };
+  if (choice === 'now') return { body: head };
+  const w = choice === 'slot' ? slot : picked;
+  const date = w?.date ?? '';
+  const time = w?.time ?? '';
+  const at = date && time ? zonedMs(date, time, tz) : NaN;
+  if (choice === 'slot') return at > now ? { body: { ...head, date, time } } : { error: 'That time has passed.', field: 'slot' };
+  if (!Number.isFinite(at)) return { error: 'Pick a day and time.', field: date && !time ? 'time' : 'date' };
+  if (at <= now) return { error: 'Pick a time in the future.', field: 'date' };
+  return { body: { ...head, date, time } };
 }
 
 /** The Publish dialog's button says what will happen: "Publish now to 2 platforms" · "Schedule for today, 6:30 PM". */

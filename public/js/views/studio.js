@@ -11,7 +11,7 @@ import { mountFullAi } from './studio-fullai.js';
 import { qcPlayerHtml, wireQcPlayer } from './studio-qc-player.js';
 import { openFeedback } from './feedback-box.js';
 import { openAiClips } from './ai-clips.js';
-import { nearbyVideos, SPACING_HOURS, zonedMs, publishButtonLabel, publishDoneText, nextFreeSlot, slotText, facebookBlock, approveReason, approveCardState } from '../publish-spacing.js'; // R4-W1
+import { nearbyVideos, SPACING_HOURS, zonedMs, publishButtonLabel, publishDoneText, nextFreeSlot, slotText, facebookBlock, approveReason, approveCardState, buildPublishRequest } from '../publish-spacing.js'; // R4-W1
 import { screenPanel } from './screen-panel.js';
 import { openAiCompare, sceneAskField } from './ai-compare.js';
 import { mountHookCheck } from './studio-hookcheck.js';
@@ -845,6 +845,7 @@ export function openPublish(item, refresh, media = {}) {
         slot = nextFreeSlot(posts, { contentId: item.id, time: state.settings?.publishing.postTimes.youtube ?? '18:30', tz: state.tz, plannedAt: item.scheduled_at });
         const text = slotText(slot, { tz: state.tz });
         q('[data-slot-text]').textContent = slot.planned ? `Your planned time: ${text}` : cap(text);
+        if (!slot.date && choice() === 'slot') q('[name=when][value=pick]').checked = true; // R4-W1 review fix (F3): no usable day was found: start from "Pick a time"
         if (!touched) { // "Pick a time" starts from the slot
           q('[name=date]').value = slot.date;
           q('[name=time]').value = slot.time;
@@ -871,20 +872,18 @@ export function openPublish(item, refresh, media = {}) {
       }, STUDIO.fbVersionToast));
       q('[data-go]').onclick = (e) => {
         const pf = pfChecked();
-        if (!pf.length) return refuse('pf', 'Pick at least one platform.', q('[name=pf]:not(:disabled)') ?? q('[name=when]:checked'));
-        const now = choice() === 'now';
-        const w = whenNow();
-        if (!now) {
-          const at = w?.date && w?.time ? zonedMs(w.date, w.time, state.tz) : NaN;
-          if (!Number.isFinite(at)) return refuse('when', 'Pick a day and time.', q(w?.date ? '[name=time]' : '[name=date]'));
-          if (at <= Date.now()) return refuse('when', 'Pick a time in the future.', q('[name=date]'));
-        }
+        const build = () => buildPublishRequest({ choice: choice(), slot, picked: picked(), platforms: pf, trial: pf.includes('instagram') ? q('[name=igTrial]')?.value || null : null, tz: state.tz });
+        let req = build();
+        // R4-W1 review fix (F2, F3): the slot passed while the dialog stayed open, or none could be found. Look for the next free slot again;
+        // if there is still none, switch to "Pick a time" so the message shows (the message sits in the Pick-a-time part, hidden otherwise).
+        if (req.field === 'slot') { syncSlot(); sync(); req = build(); }
+        if (req.field === 'slot') { q('[name=when][value=pick]').checked = true; sync(); req = build(); }
+        if (req.error) return refuse(req.field === 'pf' ? 'pf' : 'when', req.error, req.field === 'pf' ? (q('[name=pf]:not(:disabled)') ?? q('[name=when]:checked')) : q(req.field === 'time' ? '[name=time]' : '[name=date]'));
         return act(e.target, async () => {
-          const trial = pf.includes('instagram') ? q('[name=igTrial]')?.value || null : null;
-          await api('POST', `/api/content/${item.id}/publish`, { platforms: pf, ...(trial ? { instagramTrial: trial } : {}), ...(now ? {} : { date: w.date, time: w.time }) });
+          await api('POST', `/api/content/${item.id}/publish`, req.body);
           close();
           await refresh();
-        }, publishDoneText(now));
+        }, publishDoneText(choice() === 'now'));
       };
     },
   });
