@@ -517,8 +517,8 @@ export function proposeInstances(scenes, transcript) {
   // Every ordinal the director knows (pehla, doosra, second, ...) and attribution words ("ke mutabik", "ne bataya")
   // are skipped too.
   const _AT_FILLERS = new Set([
-    'bhi', 'phir', 'aur', 'toh', 'sabse', 'ya', 'ab',
-    'ke', 'mutabik', 'ne', 'bataya',
+    'bhi', 'phir', 'aur', 'toh', 'sabse', 'ya', 'ab', // hinglish-ok: filler words dropped from toggle labels parsed from his narration
+    'ke', 'mutabik', 'ne', 'bataya', // hinglish-ok: attribution words dropped from toggle labels parsed from his narration
     ...Object.keys(ORDINAL_WORD),
   ]);
   const _AT_SENTENCE_END = /[.!?।]$/; // a word that ends a sentence belongs to the previous sentence
@@ -552,7 +552,7 @@ export function proposeInstances(scenes, transcript) {
           _atHits.push({ label, onStart: sw[i].start, anchorWordIdx, anchorStart: sw[anchorWordJ]?.start ?? sw[i].start });
         }
       }
-      i += 1; // skip "karo"
+      i += 1; // hinglish-ok: skip the word after "ON" in his narration
     }
 
     // A card holds 2-5 rows and must fit the 10 s render cap: start a new card at 5 rows, or when the span from the
