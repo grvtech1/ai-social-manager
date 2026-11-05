@@ -24,7 +24,7 @@ const ATTRIBUTION = /\b(says|said|according to|claims?|announced|reports?|descri
 const HEDGE = /\b(may|might|could|expected|plans?|aims?|says it will|predict)/i;
 const NUMBER = /\b\d+([.,]\d+)?\s?(%|percent|x|times|million|billion|characters|tokens|hours|minutes|seconds|days|years|USD|\$|₹)?\b/i;
 const CAPTION_HASHTAG = /#[\p{L}\p{N}_]+/gu; // letters of any script (Hindi tags count), digits, underscore
-const CTA_PHRASES =/\b(follow|subscribe|save this|share this|comment below|link in bio)\b/i;
+const CTA_PHRASES = /\b(follow|subscribe|save this|share this|comment below|link in bio)\b/i;
 const SECRET_PATTERNS = [
   [/sk-(ant-)?[A-Za-z0-9_-]{16,}/, 'API key'],
   [/\bAKIA[0-9A-Z]{16}\b/, 'AWS key'],
