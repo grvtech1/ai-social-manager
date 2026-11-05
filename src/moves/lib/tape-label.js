@@ -11,7 +11,7 @@ import { measure } from '../shared/metrics.js';
 const TAPE_YELLOW   = '#FFE14D'; // spec line 1: rgb(255,225,77)
 const TAPE_OPACITY  = 0.96;      // spec line 1: slightly translucent
 const TEXT_INK      = '#17171B'; // spec line 1: dark ink rgb(23,23,27)
-const TEXT_WEIGHT   = 750;       // Inter 700-800 (we use 700; spec says 700-800)
+const TEXT_WEIGHT   = 700;       // Inter 700-800 (spec line 1); same value is measured and rendered
 const TEXT_SIZE_MIN = 36;        // spec line 1
 const TEXT_SIZE_MAX = 64;        // spec line 1
 const STRIP_H_MIN   = 90;        // spec line 1
@@ -26,8 +26,11 @@ const ENTRANCE_SCALE0 = 0.85;     // spec line 2
 const ENTRANCE_Y_OFF  = 30;       // spec line 2: starts 30 px higher
 
 // Corner lift: 2 frames after landing (spec line 2).
+// Spec: "one end rises 6 px then presses down".
+// Implementation: rotate the strip about its RIGHT end (x=bodyW, y=stripCy).
+// Angle is derived per-call: asin(6 / bodyW) so the left end rises exactly 6 px.
+// CORNER_LIFT_DUR drives the bell-curve timing; the angle is computed in frame().
 const CORNER_LIFT_DUR = 2 / 30;   // 0.067 s
-const CORNER_LIFT_DEG = 2.0;      // degrees of micro-bounce rotation
 
 // Exit: 0.2 s fade (spec line 4).
 const EXIT_DUR = 0.2;
@@ -224,18 +227,20 @@ export const move = {
     // ── Entrance Y offset: strip starts 30 px higher, slides down (spec line 2) ──
     const entranceYOffset = n2(lerp(-ENTRANCE_Y_OFF, 0, pop(entK)));
 
-    // ── Corner lift: 2-frame rotational micro-bounce after landing (spec line 2) ──
-    const cornerK   = clamp((t - ENTRANCE_DUR) / CORNER_LIFT_DUR);
-    const cornerLift = (t > ENTRANCE_DUR && t < ENTRANCE_DUR + CORNER_LIFT_DUR)
-      ? Math.sin(Math.PI * cornerK) * CORNER_LIFT_DEG
+    // ── Corner lift: 2-frame bell-curve after landing (spec line 2) ─────────
+    // Spec: "one end rises 6 px then presses down" — rotate about the RIGHT end.
+    // Angle: asin(6 / bodyW) so the left end rises exactly 6 px.
+    const cornerK    = clamp((t - ENTRANCE_DUR) / CORNER_LIFT_DUR);
+    const cornerLiftDeg = (t > ENTRANCE_DUR && t < ENTRANCE_DUR + CORNER_LIFT_DUR && bodyW > 0)
+      ? n3(Math.sin(Math.PI * cornerK) * (Math.asin(6 / Math.max(bodyW, 60)) * 180 / Math.PI))
       : 0;
 
     // ── Sway: slow seeded sin rotation, never frozen (spec line 4) ──────────
     const phase = swayPhase(text) * 2 * Math.PI;
     const swayRot = SWAY_AMP * Math.sin(2 * Math.PI * SWAY_FREQ * t + phase);
 
-    // Total rotation (angle + sway + corner lift).
-    const totalRot = n3(angle + swayRot + cornerLift);
+    // Base rotation for the whole strip (angle + sway only; corner lift is a nested group).
+    const baseRot = n3(angle + swayRot);
 
     // ── Shadow breathe: incommensurate freq for secondary motion source ──────
     const breathePhase = (hashStr(text) * 7 & 0xFFFF) / 0xFFFF * 2 * Math.PI;
@@ -280,7 +285,7 @@ export const move = {
 
     // Text element.
     const textEl = `<text x="${stripCx}" y="${textY}" `
-      + `font-family="Inter" font-weight="700" font-size="${textSize}" `
+      + `font-family="Inter" font-weight="${TEXT_WEIGHT}" font-size="${textSize}" `
       + `fill="${TEXT_INK}" text-anchor="middle">${esc(text)}</text>`;
 
     // Tape strip: a <rect> body (required for cardHeight/cardWidth helpers) wrapped with
@@ -298,9 +303,16 @@ export const move = {
     const tapeGroup = `<g opacity="${TAPE_OPACITY}"${softShadow}>${tapeInner}</g>`;
 
     // Strip group: all tape content, rotated by totalRot around strip centre.
-    const stripGroup = `<g transform="rotate(${totalRot},${stripCx},${stripCy})">`
+    // Outer group: angle + sway about the strip centre. Inner group: the corner lift,
+    // a small rotation about the RIGHT end so the left end rises 6 px then presses down.
+    const liftAttr = cornerLiftDeg !== 0
+      ? ` transform="rotate(${cornerLiftDeg},${n2(bodyW)},${stripCy})"`
+      : '';
+    const stripGroup = `<g transform="rotate(${baseRot},${stripCx},${stripCy})">`
+      + `<g${liftAttr}>`
       + tapeGroup
       + textEl
+      + `</g>`
       + `</g>`;
 
     // Outer animation group transform: scale pivot is (cx,cy).
