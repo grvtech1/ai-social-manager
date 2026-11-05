@@ -18,6 +18,7 @@
 
 import { parseHinglish } from '../lib/count-up.js';
 import { normaliseWord as sharedNormalise } from '../normalise.js';
+import { stripControl } from '../shared/text-safe.js';
 
 // ── Hinglish ordinals → step number ───────────────────────────────────────────
 const ORDINAL_WORD = {
@@ -188,7 +189,8 @@ function findChapter(words, startI) {
  *   - "[WORD] ne bataya"  — Hinglish: "X said/explained"
  *   - "according to"      — English
  *   - "source:"           — English attribution marker
- * Returns { wordIdx, phrase, spanWords } or null.
+ * Returns { wordIdx, phrase, spanWords, lead } or null. `lead` = how many words before the marker belong to the
+ * label (the source name and "ke" / "ne").
  * Does NOT fire for plain numbers or step/ordinal narration.
  * hinglish-ok: source-attribution detection tokens parsed from his Hinglish/English narration
  */
@@ -203,9 +205,9 @@ function findSourceAttribution(words, startI) {
     // Anchor on the word before "mutabik" if it is "ke", or on "mutabik" directly.
     const prev = words[startI - 1];
     if (prev && clean(prev.text) === 'ke') { // hinglish-ok: Hinglish preposition in source-attribution pattern
-      return { wordIdx: prev.idx, phrase: 'ke mutabik', spanWords: 2 }; // hinglish-ok: Hinglish source-attribution phrase
+      return { wordIdx: prev.idx, phrase: 'ke mutabik', spanWords: 2, lead: 2 }; // hinglish-ok: Hinglish source-attribution phrase
     }
-    return { wordIdx: w.idx, phrase: 'mutabik', spanWords: 1 }; // hinglish-ok: Hinglish source-attribution marker
+    return { wordIdx: w.idx, phrase: 'mutabik', spanWords: 1, lead: 1 }; // hinglish-ok: Hinglish source-attribution marker
   }
 
   // Pattern B: "ne bataya" (Hinglish: "said/explained") — ONLY fire when preceded by "ne".
@@ -213,7 +215,7 @@ function findSourceAttribution(words, startI) {
   if (t === 'bataya') { // hinglish-ok: Hinglish past-tense verb in source-attribution pattern
     const prev = words[startI - 1];
     if (prev && clean(prev.text) === 'ne') { // hinglish-ok: Hinglish ergative marker in source-attribution
-      return { wordIdx: prev.idx, phrase: 'ne bataya', spanWords: 2 }; // hinglish-ok: Hinglish source-attribution phrase
+      return { wordIdx: prev.idx, phrase: 'ne bataya', spanWords: 2, lead: 2 }; // hinglish-ok: Hinglish source-attribution phrase
     }
     return null; // bare "bataya" without "ne" is not a source marker — do not fire
   }
@@ -222,7 +224,7 @@ function findSourceAttribution(words, startI) {
   if (t === 'according') {
     const w1 = words[startI + 1];
     if (w1 && clean(w1.text) === 'to') {
-      return { wordIdx: w.idx, phrase: 'according to', spanWords: 2 };
+      return { wordIdx: w.idx, phrase: 'according to', spanWords: 2, lead: 0 };
     }
     return null; // "according" alone is not a trigger
   }
@@ -230,7 +232,7 @@ function findSourceAttribution(words, startI) {
   // Pattern D: "source:" with colon only — bare "source" is too common (e.g. "open source").
   // Require the colon so "open source hai" does not trigger.
   if (w.text.toLowerCase().startsWith('source:')) {
-    return { wordIdx: w.idx, phrase: 'source', spanWords: 1 };
+    return { wordIdx: w.idx, phrase: 'source', spanWords: 1, lead: 0 };
   }
 
   return null;
@@ -333,25 +335,22 @@ function findCommentCta(words, startI) {
   return null;
 }
 
-// ── word-boundary truncation (spec: never cut mid-word, never paraphrase) ────
+// ── attributed line for the tape-label (verbatim, whole words, never paraphrased) ──
 /**
- * Take up to `maxLen` characters from `text` without cutting a word mid-way.
- * Returns the longest prefix of whole words that fits in maxLen characters.
- * Falls back to the first word if even that exceeds maxLen (should not happen
- * in practice given the validate() 40-char limit on params.text).
+ * The label is the sourced line: the words from the source name (before "ke mutabik" / "ne bataya")
+ * on, as many whole words as fit in `maxLen` characters. Words are the narration words verbatim
+ * (control characters removed). Returns null when not even the first word fits.
  */
-function wordBoundaryTake(text, maxLen) {
-  if (!text || text.length === 0) return text;
-  if (text.length <= maxLen) return text;
-  const words = text.split(/\s+/);
-  let result = '';
-  for (const w of words) {
-    const candidate = result ? `${result} ${w}` : w;
-    if (candidate.length > maxLen) break;
-    result = candidate;
+function attributedLine(words, startI, maxLen) {
+  let line = '';
+  for (let i = Math.max(0, startI); i < words.length; i += 1) {
+    const word = stripControl(words[i].text).trim();
+    if (!word) continue;
+    const next = line ? `${line} ${word}` : word;
+    if (next.length > maxLen) break;
+    line = next;
   }
-  // If no whole word fits (single word > maxLen), return first word as-is — validate() will reject.
-  return result || words[0];
+  return line || null;
 }
 
 // ── main proposal builder ─────────────────────────────────────────────────────
@@ -797,11 +796,10 @@ export function proposeInstances(scenes, transcript) {
     for (let i = 0; i < sw.length; i += 1) {
       const hit = findSourceAttribution(sw, i);
       if (hit) {
-        // text is the spoken/attributed phrase taken from the transcript.
-        // Never slice mid-word: split on word boundaries and take as many words
-        // as fit in the 40-character limit (spec: text 1-40 chars, never paraphrase).
-        const rawText = scene.text ?? '';
-        const labelText = wordBoundaryTake(rawText.length > 0 ? rawText : hit.phrase, 40);
+        // text is the attributed line from the transcript words, starting at the source name
+        // (spec: 1-40 chars, spoken or sourced line, never invented, cut on a word boundary).
+        const labelText = attributedLine(sw, i - hit.lead, 40);
+        if (!labelText) continue; // first word alone is longer than 40 characters: no label
         proposals.push({
           move:   'tape-label',
           anchor: { wordIdx: hit.wordIdx, phrase: hit.phrase },

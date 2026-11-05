@@ -140,3 +140,76 @@ test('neo: the 8 px outline and the hard shadow are not cut by the strip box', (
     assert.ok(Number(m[1]) + Number(m[3]) <= w && Number(m[2]) + Number(m[4]) <= h, 'shadow must end inside the box');
   }
 });
+
+// ── plain-English save errors and control characters ───────────────────────────
+const { Resvg } = await import('@resvg/resvg-js');
+const { fontPaths } = await import('../src/media/fonts.js');
+const draw = (svg) => new Resvg(svg, {
+  fitTo: { mode: 'original' },
+  font: { fontFiles: fontPaths(), loadSystemFonts: false, defaultFontFamily: 'Inter' },
+}).render();
+const CONTROL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/;
+
+test('validate: control characters in the label text are rejected with a plain message', () => {
+  for (const code of [0x01, 0x08, 0x0b, 0x0c, 0x0e, 0x1f, 0x7f]) {
+    const r = move.validate({ text: `AI${String.fromCharCode(code)} hai` });
+    assert.equal(r.ok, false, `U+${code.toString(16)} must be rejected`);
+    assert.match(r.reason, /plain text|control/i);
+  }
+  assert.equal(move.validate({ text: 'AI se ho raha hai' }).ok, true); // hinglish-ok: on-video sample
+});
+
+test('validate: save errors are plain English, no internal "spec" wording', () => {
+  const bad = [
+    { text: 'x'.repeat(41) },
+    { text: 'W'.repeat(40) },
+    { text: '' },
+    { text: 'ok', angle: 9 },
+    { text: 'ok', angle: 'a' },
+    { text: 5 },
+  ];
+  for (const p of bad) {
+    const r = move.validate(p);
+    assert.equal(r.ok, false);
+    assert.ok(!/spec/i.test(r.reason), `reason must not say "spec": ${r.reason}`);
+  }
+});
+
+test('frame: control characters never reach the drawing, so a render cannot fail on them', () => {
+  const svg = move.frame(0.8, D, { text: `AI\u0001 se\u000b ho\u001f raha hai` }, blue); // hinglish-ok: on-video sample
+  assert.ok(!CONTROL.test(svg), 'no control character may be in the SVG');
+  assert.doesNotThrow(() => draw(svg));
+});
+
+// ── director: the label is the attributed line, wherever it sits in the scene ──
+test('director: attribution in the middle of a scene starts the label at the source name', () => {
+  const text = 'Security ke liye yeh tip hai. Google ke mutabik 2FA zaroor on karo'; // hinglish-ok: narration sample
+  const [tl] = proposeFor(text);
+  assert.ok(tl, 'must propose tape-label');
+  assert.equal(tl.params.text, 'Google ke mutabik 2FA zaroor on karo');
+});
+
+test('director: "ne bataya" in the middle of a scene starts at the source, not at the scene start', () => {
+  const text = 'Maine kal tumhe bataya tha ki Reuters ne bataya ki rate badhega'; // hinglish-ok: narration sample
+  const [tl] = proposeFor(text);
+  assert.ok(tl, 'must propose tape-label');
+  assert.ok(tl.params.text.startsWith('Reuters ne bataya'), `got "${tl.params.text}"`);
+  assert.ok(tl.params.text.length <= 40);
+  assert.ok(text.includes(tl.params.text), 'verbatim from the narration');
+});
+
+test('director: label cut on a word boundary when the line after the source is long', () => {
+  const text = 'Pehle suno Google ke mutabik 2FA on karne se account bahut safe rehta hai'; // hinglish-ok: narration sample
+  const [tl] = proposeFor(text);
+  assert.ok(tl.params.text.startsWith('Google ke mutabik'));
+  assert.ok(tl.params.text.length <= 40 && text.includes(tl.params.text));
+  const after = text[text.indexOf(tl.params.text) + tl.params.text.length];
+  assert.ok(after === undefined || after === ' ', 'cut falls on a word boundary');
+});
+
+test('director: control characters in narration words never end up in the label', () => {
+  const words = ['Reuters', 'ne', 'bataya', 'ki', 'ra\u0001te'].map((w, idx) => ({ text: w, start: idx * 0.4, end: idx * 0.4 + 0.3, idx }));
+  const [tl] = proposeInstances([{ text: 'x', words }], words).filter((p) => p.move === 'tape-label');
+  assert.ok(tl);
+  assert.ok(!CONTROL.test(tl.params.text));
+});
