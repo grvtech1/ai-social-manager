@@ -22,15 +22,16 @@ test('anything that is not exactly true counts as "not now" (an unticked box is 
   }
 });
 
-test('the Publish dialog uses the helpers: the tick changes the button and greys out date and time; the toast follows the tick', () => {
+// R4-W1: the "Publish now" tick became three choices (Next free slot, Now, Pick a time); publishButtonLabel wraps publishButtonText.
+test('the Publish dialog uses the helpers: the choice changes the button and shows day and time only for "Pick a time"; the toast follows the choice', () => {
   const src = readFileSync(new URL('../public/js/views/studio.js', import.meta.url), 'utf8');
   const start = src.indexOf("modal('Publish approved version'");
   const end = src.indexOf('function openManual', start);
   assert.ok(start > 0 && end > start, 'found the Publish dialog');
   const dialog = src.slice(start, end);
-  assert.match(src, /import \{[^}]*publishButtonText[^}]*publishDoneText[^}]*\} from '\.\.\/publish-spacing\.js'/, 'the helpers are imported');
-  assert.match(dialog, /publishButtonText\(/, 'the button text comes from the helper');
-  assert.match(dialog, /\.disabled\s*=/, 'date and time are disabled while "Publish now" is ticked');
+  assert.match(src, /import \{[^}]*publishButtonLabel[^}]*publishDoneText[^}]*\} from '\.\.\/publish-spacing\.js'/, 'the helpers are imported');
+  assert.match(dialog, /publishButtonLabel\(/, 'the button text comes from the helper');
+  assert.match(dialog, /\[data-pick\]'\)\.hidden\s*=/, 'day and time are hidden unless "Pick a time" is chosen');
   assert.match(dialog, /publishDoneText\(/, 'the toast text comes from the helper');
   assert.ok(!/'Publishing scheduled'/.test(dialog), 'the dialog no longer hard-codes the scheduled toast');
 });
