@@ -64,14 +64,15 @@ const CAP_HEIGHT     = 0.727; // Inter capital height / font size
 const ZONE_W         = 1000;  // card zone width (layout.js)
 const NEO_PAD        = 18;    // largest panelPad (neo hard shadow)
 const MARGIN         = 4;     // room for the neo 8 px outline
-const PAD_X          = 36;
-const PAD_Y          = 30;
-const REPL_GAP       = 24;    // caps baseline -> replacement slot
+const PAD_X          = 42;
+const PAD_Y          = 36;
+const REPL_GAP       = 44;    // caps baseline -> replacement slot (clears the neo glyph shadow + outline)
+const GROW_LEAD      = 0.1;   // s before the strike ends: the card starts growing to make room
 const PILL_PAD_X     = 22;    // neo replacement chip padding
 const PANEL_R        = 28;
 const WORD_CENTRE_DY = 100;   // engine centres at 430; word centre must be 380 (spec line 1)
 // Widest content (word or replacement) so the card + neo pad still fits the 1000 px zone.
-const MAX_CONTENT_W  = ZONE_W - NEO_PAD - 2 * MARGIN - 2 * PAD_X; // 902
+const MAX_CONTENT_W  = ZONE_W - NEO_PAD - 2 * MARGIN - 2 * PAD_X; // 890
 
 /** Font size that makes `upper` as large as fits MAX_CONTENT_W (130-300 px), or null if too wide. */
 function fitWordSize(upper) {
@@ -94,14 +95,16 @@ function layout(rawText, rawRepl) {
   const replW = repl ? measure(repl, replSize, 800) : 0;
 
   const contentW = Math.max(wordW, repl ? replW + 2 * PILL_PAD_X : 0);
-  const panelW = Math.ceil(contentW) + 2 * PAD_X;
-  const panelH = PAD_Y + capH + (repl ? REPL_GAP + slotH : 0) + PAD_Y;
+  const panelW = Math.ceil(contentW) + 2 * PAD_X; // final card width, with the replacement
+  const panelW0 = Math.ceil(wordW) + 2 * PAD_X;    // card hugging the word alone
+  const panelH0 = PAD_Y + capH + PAD_Y; // card hugging the word alone
+  const panelH = PAD_Y + capH + (repl ? REPL_GAP + slotH : 0) + PAD_Y; // final card, with the replacement
 
   const wordCy = MARGIN + PAD_Y + capH / 2;
   const w = panelW + 2 * MARGIN;
   const h = Math.max(panelH + 2 * MARGIN, Math.round(WORD_CENTRE_DY + 2 * wordCy));
 
-  return { upper, repl, fontSize, capH, wordW, replSize, slotH, replW, contentW, panelW, panelH, wordCy, w, h };
+  return { upper, repl, fontSize, capH, wordW, replSize, slotH, replW, contentW, panelW0, panelW, panelH0, panelH, wordCy, w, h };
 }
 
 /** Seeded phase (0..2pi) from the word, so the wobble differs per word but is never random. */
@@ -145,23 +148,25 @@ export const move = {
   validate(params) {
     const { text, at = AT_DEFAULT, replacement, strikeColor } = params ?? {};
 
-    if (typeof text !== 'string' || text.trim().length === 0) {
+    const cleanText = typeof text === 'string' ? stripControl(text).trim() : '';
+    if (cleanText.length === 0) {
       return { ok: false, reason: 'text must be a non-empty string' };
     }
-    if (text.trim().length > TEXT_MAX_CHARS) {
+    if (cleanText.length > TEXT_MAX_CHARS) {
       return { ok: false, reason: `text must be 1-${TEXT_MAX_CHARS} characters (max ${TEXT_MAX_CHARS})` };
     }
     if (typeof at !== 'number' || !Number.isFinite(at) || at < AT_MIN) {
       return { ok: false, reason: `at must be a number >= ${AT_MIN} s` };
     }
-    if (fitWordSize(text.trim().toUpperCase()) === null) {
+    if (fitWordSize(cleanText.toUpperCase()) === null) {
       return { ok: false, reason: `text is too wide to fit at the minimum size (${WORD_SIZE_MIN}px)` };
     }
     if (replacement !== undefined && replacement !== null) {
-      if (typeof replacement !== 'string' || replacement.trim().length === 0) {
+      const cleanRepl = typeof replacement === 'string' ? stripControl(replacement).trim() : '';
+      if (cleanRepl.length === 0) {
         return { ok: false, reason: 'replacement must be at least 1 character when provided' };
       }
-      if (replacement.trim().length > REPL_MAX_CHARS) {
+      if (cleanRepl.length > REPL_MAX_CHARS) {
         return { ok: false, reason: `replacement must be 1-${REPL_MAX_CHARS} characters (max ${REPL_MAX_CHARS})` };
       }
       const lay = layout(text, replacement);
@@ -184,7 +189,7 @@ export const move = {
   frame(t, d, params, tokens) {
     const p = { ...move.defaults, ...(params ?? {}) };
     const lay = layout(p.text, p.replacement);
-    const { upper, repl, fontSize, capH, wordW, replSize, slotH, replW, panelW, panelH, wordCy } = lay;
+    const { upper, repl, fontSize, capH, wordW, replSize, slotH, replW, panelW0, panelW, panelH0, panelH, wordCy } = lay;
     const pad = panelPad(tokens);
     const W = lay.w + pad;
     const H = lay.h + pad;
@@ -201,8 +206,12 @@ export const move = {
     const { opacity, scale, exitDeltaY } = cardFrameState(t, d, ENTRANCE_DUR, EXIT_DUR);
     const cx = n2(W / 2);
     const cy = n2(H / 2);
+    // The card hugs the word first; with a replacement it grows (down, and wider if needed) around the same centre just before the pop (no blank band).
+    const growK = repl ? settle(prog(t, strikeEnd - GROW_LEAD, REPL_DELAY + GROW_LEAD)) : 1;
+    const cardH = n2(lerp(panelH0, panelH, growK));
+    const cardW = n2(lerp(Math.min(panelW0, panelW), panelW, growK));
     const { beforeClip, background } = panelElements(tokens, {
-      x: MARGIN, y: MARGIN, w: panelW, h: panelH, r: PANEL_R, seed: 0, filterId: 'hs-sh',
+      x: n2(MARGIN + (panelW - cardW) / 2), y: MARGIN, w: cardW, h: cardH, r: PANEL_R, seed: 0, filterId: 'hs-sh',
     });
     const filterDef = panelFilterDef(tokens, 'hs-sh');
 
@@ -219,12 +228,14 @@ export const move = {
     const clipDef = `<clipPath id="hs-rv"><rect x="${n2(left - 24)}" y="0" width="${clipW}" height="${H}"/></clipPath>`;
 
     const wordAttrs = `text-anchor="middle" font-family="Inter" font-weight="800" font-size="${fontSize}"`;
-    const neoShadow = isNeo
-      ? `<text x="${n2(centreX + 8)}" y="${n2(baseline + 8)}" ${wordAttrs} fill="${NEO_INK}" opacity="${wordOpacity}">${esc(upper)}</text>`
-      : '';
-    const wordStroke = isNeo ? ` stroke="${NEO_INK}" stroke-width="8" stroke-linejoin="round" paint-order="stroke"` : '';
-    const wordEl = `<g clip-path="url(#hs-rv)">${neoShadow}`
-      + `<text x="${n2(centreX)}" y="${baseline}" ${wordAttrs} fill="${ink}"${wordStroke} opacity="${wordOpacity}">${esc(upper)}</text></g>`;
+    // Neo: black glyph with a continuous 8 px black outline and a hard offset shadow in the accent tone
+    // (a black shadow merged into the black glyph). Glyph + shadow dim as ONE group so the shadow
+    // never shows through the dimmed glyph.
+    const wordEl = isNeo
+      ? `<g clip-path="url(#hs-rv)" opacity="${wordOpacity}">`
+        + `<text x="${n2(centreX + 8)}" y="${n2(baseline + 8)}" ${wordAttrs} fill="${accent}" stroke="${accent}" stroke-width="8" stroke-linejoin="round" paint-order="stroke">${esc(upper)}</text>`
+        + `<text x="${n2(centreX)}" y="${baseline}" ${wordAttrs} fill="${ink}" stroke="${NEO_INK}" stroke-width="8" stroke-linejoin="round" paint-order="stroke">${esc(upper)}</text></g>`
+      : `<g clip-path="url(#hs-rv)"><text x="${n2(centreX)}" y="${baseline}" ${wordAttrs} fill="${ink}" opacity="${wordOpacity}">${esc(upper)}</text></g>`;
 
     // ── Strike: hand-drawn polyline, seeded wobble, shimmer while holding ────
     let strikeEl = '';
