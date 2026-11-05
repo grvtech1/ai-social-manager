@@ -69,6 +69,65 @@ test('AT-EX-101 hold: the ambient motion changes a visible number of pixels (not
   assert.ok(diff <= 20000, `breathe must stay subtle; changed ${diff} pixels`);
 });
 
+// ── The hold must be VISIBLY alive on a phone (not 1-2 grey levels inside a knob shadow) ────
+// Real hold = after the last switch has landed (1.13 + 0.2 s) until the exit starts (3.0 - 0.2 s).
+
+function diffStats(a, b) {
+  let changed = 0;
+  let big = 0;
+  for (let i = 0; i < a.length; i += 4) {
+    const m = Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2]));
+    if (m > 0) changed += 1;
+    if (m >= 12) big += 1;
+  }
+  return { changed, big };
+}
+const HOLD_PARAMS = { rows: ['2FA', 'Auto-update', 'VPN'], ticks: [0.45, 0.79, 1.13] };
+const HOLD_FIRST = 42;  // 1.4 s
+const HOLD_LAST = 84;   // 2.8 s
+
+for (const styleId of ['blue', 'pink', 'neo']) {
+  test(`AT-EX-103 hold (${styleId}): every 0.5 s window of the real hold shows >= 300 changed pixels, >= 20 of them by 12+ grey levels`, () => {
+    const tokens = styleTokens(cardStyle(styleId));
+    for (let f0 = HOLD_FIRST; f0 + 15 <= HOLD_LAST; f0 += 3) {
+      const base = pixels(move.frame(f0 / FPS, 3.0, HOLD_PARAMS, tokens));
+      let changed = 0;
+      let big = 0;
+      for (const k of [5, 10, 15]) {
+        const s = diffStats(base, pixels(move.frame((f0 + k) / FPS, 3.0, HOLD_PARAMS, tokens)));
+        changed = Math.max(changed, s.changed);
+        big = Math.max(big, s.big);
+      }
+      assert.ok(changed >= 300, `${styleId} ${(f0 / FPS).toFixed(2)}-${((f0 + 15) / FPS).toFixed(2)} s: only ${changed} pixels change`);
+      assert.ok(big >= 20, `${styleId} ${(f0 / FPS).toFixed(2)}-${((f0 + 15) / FPS).toFixed(2)} s: only ${big} pixels change by 12+ grey levels`);
+    }
+  });
+
+  test(`AT-EX-104 hold (${styleId}): never 3 identical frames in a row (no 0.1 s stall)`, () => {
+    const tokens = styleTokens(cardStyle(styleId));
+    let prev = null;
+    let run = 1;
+    for (let f = HOLD_FIRST; f <= HOLD_LAST; f++) {
+      const h = md5(pixels(move.frame(f / FPS, 3.0, HOLD_PARAMS, tokens)));
+      run = h === prev ? run + 1 : 1;
+      prev = h;
+      assert.ok(run < 3, `${styleId}: frames ${f - 2}..${f} (${((f - 2) / FPS).toFixed(2)}-${(f / FPS).toFixed(2)} s) are pixel-identical`);
+    }
+  });
+
+  test(`AT-EX-105 hold (${styleId}): the card float stays inside its own box (scale <= 1) and is 1-2 percent deep`, () => {
+    const tokens = styleTokens(cardStyle(styleId));
+    const scaleAt = (t) => parseFloat(move.frame(t, 3.0, HOLD_PARAMS, tokens).match(/transform="[^"]*\bscale\(([^),]+)/)[1]);
+    let lo = 1;
+    for (let f = 0; f <= 90; f++) {
+      const s = scaleAt(f / FPS);
+      assert.ok(s <= 1.0 + 1e-9, `frame ${f}: scale ${s} would push the card outside its box`);
+      if (f >= HOLD_FIRST && f <= HOLD_LAST) lo = Math.min(lo, s);
+    }
+    assert.ok(lo <= 0.99 && lo >= 0.975, `float depth in the hold must be 1-2 percent; lowest scale ${lo}`);
+  });
+}
+
 // ── One ring around the knob in every frame (no second, offset halo) ─────────────────────
 
 for (const styleId of ['blue', 'pink', 'neo']) {
