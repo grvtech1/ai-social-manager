@@ -93,15 +93,15 @@ test('tabs: ← → Home End move focus AND selection, and write ?tab=', () => {
 });
 
 test('tabs: arrows typed inside a panel (a text field) do not switch tabs; nor do Alt, Ctrl or Meta + arrow', () => {
-  const s = tabsPage();
+  const s = tabsPage({ url: 'checks' }); // not the first tab: a stray ArrowRight that wrapped to the start would show
   const input = s.doc.createElement('input');
-  s.panels()[0].append(input);
+  s.panels()[1].append(input);
   input.focus();
   press(s.doc, 'ArrowRight');
-  assert.deepEqual(selectedIds(s), ['details']);
-  s.tabs()[0].focus();
+  assert.deepEqual(selectedIds(s), ['checks']);
+  s.tabs()[1].focus();
   for (const mod of ['altKey', 'ctrlKey', 'metaKey']) press(s.doc, 'ArrowRight', { [mod]: true });
-  assert.deepEqual(selectedIds(s), ['details'], 'Alt+Left is the browser Back');
+  assert.deepEqual(selectedIds(s), ['checks'], 'Alt+Left is the browser Back, so modified arrows are left alone');
   assert.deepEqual(s.writes, []);
 });
 

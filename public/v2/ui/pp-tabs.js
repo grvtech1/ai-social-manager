@@ -99,9 +99,8 @@ export function createTabs({
   tabEls.forEach((tab, i) => tab.addEventListener('click', () => select(ids[i])));
   listEl.addEventListener('keydown', (ev) => {
     if (ev.altKey || ev.ctrlKey || ev.metaKey) return; // Alt+← is the browser's Back
-    const at = tabEls.indexOf(ev.target);
-    if (at === -1) return; // the key came from a control inside a panel, not from a tab
-    const to = nextTabIndex(ids.length, at, ev.key);
+    // this listener sits on the tablist only: panels are its siblings, so arrows typed in a field inside a panel never arrive here
+    const to = nextTabIndex(ids.length, tabEls.indexOf(ev.target), ev.key);
     if (to === null) return;
     ev.preventDefault();
     select(ids[to], { focus: true });
