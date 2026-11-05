@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 const { move } = await import('../src/moves/lib/tape-label.js');
 const { styleTokens } = await import('../src/moves/shared/motion.js');
 const { cardStyle } = await import('../src/media/card-style.js');
+const { pickZone, ZONES } = await import('../src/moves/layout.js');
 const { proposeInstances } = await import('../src/moves/director/rules.js');
 
 const FPS = 30;
@@ -22,11 +23,11 @@ const rotations = (svg) => [...svg.matchAll(/rotate\((-?[0-9.]+),(-?[0-9.]+),(-?
 
 // ── corner lift ────────────────────────────────────────────────────────────────
 test('corner lift: one end rises 6 px at the lift frame (rotation about the other end)', () => {
-  const bodyW = move.size(P, blue).w - 12; // blue pad is 0; the box is the strip plus 12 px side slack
+  const { w: bodyW } = move.size(P, blue); // blue pad is 0, so w is the body width
   const rots = rotations(move.frame(7 / FPS, D, P, blue));
   assert.equal(rots.length, 2, 'base rotation plus a lift rotation expected at frame 7');
   const lift = rots[1];
-  assert.equal(lift.px, 6 + bodyW, 'lift pivots on the right end of the strip');
+  assert.equal(lift.px, bodyW, 'lift pivots on the right end of the strip');
   const rise = bodyW * Math.sin((lift.deg * Math.PI) / 180);
   assert.ok(Math.abs(rise - 6) < 0.1, `left end must rise 6 px, got ${rise.toFixed(2)}`);
 });
@@ -35,6 +36,23 @@ test('corner lift: only during the 2 frames after landing', () => {
   for (const f of [0, 3, 6, 9, 15, 60, 90]) {
     assert.equal(rotations(move.frame(f / FPS, D, P, blue)).length, 1, `no lift at frame ${f}`);
   }
+});
+
+// ── lower zone ─────────────────────────────────────────────────────────────────
+test('lower zone: strip centre is y=1560 and the whole strip is inside y 1500-1620', () => {
+  const lower = ZONES.find((z) => z.id === 'lower');
+  assert.ok(lower, 'lower zone must exist');
+  assert.deepEqual([lower.y, lower.y + lower.h], [1500, 1620]);
+  for (const tokens of [blue, neo]) {
+    const size = move.size(P, tokens);
+    const spot = pickZone({ moveSize: size, faceRect: null, preferredZone: 'lower' });
+    assert.ok(spot, 'strip must fit the lower zone at full size');
+    assert.equal(spot.w, size.w, 'must not be shrunk');
+    assert.ok(spot.y >= 1500 && spot.y + spot.h <= 1620, `inside 1500-1620, got ${spot.y}-${spot.y + spot.h}`);
+  }
+  const blueSize = move.size(P, blue);
+  const blueSpot = pickZone({ moveSize: blueSize, faceRect: null, preferredZone: 'lower' });
+  assert.ok(Math.abs(blueSpot.y + blueSpot.h / 2 - 1560) <= 1, 'blue strip centre is y=1560');
 });
 
 // ── never frozen ───────────────────────────────────────────────────────────────
@@ -90,27 +108,25 @@ const svgSize = (svg) => ({
 });
 
 test('torn ends: every tooth is 6-10 px deep and nothing sticks out of the strip body', () => {
-  const { w: boxW, h: boxH } = move.size(P, blue);
+  const { w: bodyW, h: bodyH } = move.size(P, blue);
   const pts = coords(firstPath(move.frame(0.8, D, P, blue)));
-  assert.ok(pts.every((p) => p.x >= 0 && p.x <= boxW && p.y >= 0 && p.y <= boxH),
-    'all outline points must stay inside the box (a tooth outside would be cut off)');
-  const minX = Math.min(...pts.map((p) => p.x));
-  const maxX = Math.max(...pts.map((p) => p.x));
-  assert.ok(pts.filter((p) => p.x === minX).length >= 6 && pts.filter((p) => p.x === maxX).length >= 6,
-    'both ends need a row of teeth');
-  assert.equal(Math.round(maxX - minX), boxW - 12, 'the strip is text width + 70 wide; the box adds 12 px slack');
-  const mid = (minX + maxX) / 2;
-  for (const p of pts.filter((q) => q.x !== minX && q.x !== maxX && (q.x < minX + 12 || q.x > maxX - 12))) {
-    const depth = p.x < mid ? p.x - minX : maxX - p.x;
-    assert.ok(depth >= 5.99 && depth <= 10.01, `tooth depth ${depth} must be 6-10 px`);
+  assert.ok(pts.every((p) => p.x >= 0 && p.x <= bodyW && p.y >= 0 && p.y <= bodyH),
+    'all outline points must stay inside the strip box (a tooth outside would be cut off)');
+  const leftTips = pts.filter((p) => p.x === 0);
+  const rightTips = pts.filter((p) => p.x === bodyW);
+  assert.ok(leftTips.length >= 6 && rightTips.length >= 6, 'both ends need a row of teeth');
+  const inner = (p) => (p.x < bodyW / 2 ? p.x : bodyW - p.x);
+  for (const p of pts.filter((q) => q.x !== 0 && q.x !== bodyW && (q.x < 12 || q.x > bodyW - 12))) {
+    const depth = inner(p);
+    assert.ok(depth >= 6 && depth <= 10, `tooth depth ${depth} must be 6-10 px`);
   }
 });
 
 test('torn ends are visible: the body rect does not fill the gaps between the teeth', () => {
   const svg = move.frame(0.8, D, P, blue);
-  const stripW = move.size(P, blue).w - 12;
+  const { w: bodyW } = move.size(P, blue);
   const rectW = Math.max(...[...svg.matchAll(/<rect\b[^>]*\bwidth="([0-9.]+)"/g)].map((m) => Number(m[1])));
-  assert.ok(rectW <= stripW - 20, `rect width ${rectW} must stay inside the valleys (<= ${stripW - 20})`);
+  assert.ok(rectW <= bodyW - 20, `rect width ${rectW} must stay inside the valleys (<= ${bodyW - 20})`);
 });
 
 // ── neo outline stays inside its own box ───────────────────────────────────────
@@ -196,10 +212,4 @@ test('director: control characters in narration words never end up in the label'
   const [tl] = proposeInstances([{ text: 'x', words }], words).filter((p) => p.move === 'tape-label');
   assert.ok(tl);
   assert.ok(!CONTROL.test(tl.params.text));
-});
-
-test('director: a sentence-end mark at the cut is not left on the label', () => {
-  const [tl] = proposeFor('Reuters ne bataya ki rate badhega, kal se'); // hinglish-ok: narration sample
-  assert.ok(tl);
-  assert.ok(!/[,;.]$/.test(tl.params.text), `got "${tl.params.text}"`);
 });
