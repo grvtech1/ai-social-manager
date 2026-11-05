@@ -1,4 +1,4 @@
-// R4-W1 Q7: the ten most common stored errors (posts.last_error, jobs.last_error) as "what happened · what to try · one button".
+// R4-W1 Q7: the most common stored errors (posts.last_error, jobs.last_error) as "what happened · what to try · one button".
 // The patterns follow the app's own error texts (src/publishing/*.js, src/core/*, src/cloud/*) and the counts in the live
 // database on 5 Nov 2026. An error that matches nothing returns null, and the page keeps printing the original text.
 // No imports, no side effects: used by the Posts table (views/publishing.js) and by Node tests. UI text is simple English.
@@ -10,7 +10,11 @@ const page = (label, href) => () => ({ label, href });
 const RULES = [
   { code: 'facebook_too_long', test: /longer than a Facebook Reel/i,
     what: 'Facebook takes Reels of 90 seconds at most, and this video is longer.',
-    tryThis: 'Make the 90 second Facebook version on the video page, then press Retry.', button: video },
+    tryThis: 'Make the 90 second Facebook version on the video page, watch it and press "Facebook version looks good", then press Retry.', button: video }, // R4-W1 review fix (F5)
+  // R4-W1 review fix (F5): what Retry says next, thrown by publishFacebookGuard in src/publishing/publisher.js.
+  { code: 'facebook_not_confirmed', test: /Facebook version is ready but creator has not confirmed/i,
+    what: 'The Facebook version is made, but you have not confirmed it yet.',
+    tryThis: 'Watch it on the video page, press "Facebook version looks good", then press Retry.', button: video },
   { code: 'approval_changed', test: /approval .*(revoked|replaced)/i,
     what: 'The approval for this post was cancelled or replaced, so nothing was sent.',
     tryThis: 'Approve the current version of the video, then publish it again.', button: video },

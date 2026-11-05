@@ -69,9 +69,9 @@ test('HOME copy: "All checks passed" only when warnings are known to be 0; one w
 const KNOWN = new Set(['/api/overview', '/api/my-videos', '/api/brief', '/api/ai/health', '/api/ops', '/api/content?state=approved', '/api/content/c1']);
 const CHECKS = [...Array(9).fill({ status: 'warn' }), ...Array(5).fill({ status: 'manual' }), { status: 'pass' }];
 
-async function renderHome(o) {
+async function renderHome(o, checks = CHECKS) {
   const seen = [];
-  const routes = { '/api/overview': o, '/api/content?state=approved': [{ id: 'c1', title: 'Stop repeating' }], '/api/content/c1': { qc: { checks: CHECKS }, urls: { cover: '/media/c1.jpg' } } };
+  const routes = { '/api/overview': o, '/api/content?state=approved': [{ id: 'c1', title: 'Stop repeating' }], '/api/content/c1': { qc: { checks }, urls: { cover: '/media/c1.jpg' } } };
   globalThis.fetch = async (path) => {
     seen.push(path);
     const body = path in routes ? { ok: true, data: routes[path] } : { ok: false, error: { message: 'not stubbed' } };
@@ -105,4 +105,22 @@ test('Home: only endpoints that already exist are called', async () => {
   const { seen } = await renderHome(overview({ alerts: ALERTS }));
   const strange = seen.filter((p) => !KNOWN.has(p));
   assert.deepEqual(strange, [], 'no new server calls');
+});
+
+// R4-W1 review fix (F1): a red check that was approved with a reason (failsCanOverride) keeps status 'fail', so it must count
+// as accepted too; otherwise a video with 0 warnings and 1 overridden fail was shown as "All checks passed".
+test('Home: an overridden red check is counted as accepted, never "All checks passed"', async () => {
+  const { html } = await renderHome(overview(), [{ status: 'fail' }, { status: 'manual' }, { status: 'pass' }]);
+  assert.match(html, /Ready to publish · 1 warning accepted/);
+  assert.doesNotMatch(html, /All checks passed/);
+});
+
+test('Home: warnings and overridden fails add up; manual checks stay out', async () => {
+  const { html } = await renderHome(overview(), [{ status: 'warn' }, { status: 'warn' }, { status: 'fail' }, { status: 'manual' }, { status: 'pass' }]);
+  assert.match(html, /Ready to publish · 3 warnings accepted/);
+});
+
+test('Home: all checks green (only pass and manual) still says "All checks passed"', async () => {
+  const { html } = await renderHome(overview(), [{ status: 'pass' }, { status: 'manual' }]);
+  assert.match(html, /All checks passed\. Ready to publish\./);
 });
