@@ -1,6 +1,6 @@
 // apple-toggles review: one 12-frame strip per spec'd event (switch flip, a row that stays OFF, exit fade),
 // per card style, on grey #7a7a7a (30 fps frames). Output folder is the first argument (keep it OUTSIDE the repo).
-// Run from the worktree root: node --disable-warning=ExperimentalWarning scripts/gen-at-event-strips.mjs <outDir>
+// Run from the worktree root: node --disable-warning=ExperimentalWarning scripts/gen-at-event-strips.mjs <outDir> [flip,off-stays-off,exit]
 import fs from 'node:fs';
 import path from 'node:path';
 import { Resvg } from '@resvg/resvg-js';
@@ -33,9 +33,11 @@ const png = (svg) => new Resvg(svg, {
   font: { fontFiles: fontPaths(), loadSystemFonts: false, defaultFontFamily: 'Inter' },
 }).render().asPng();
 
+const ONLY = process.argv[3] ? process.argv[3].split(',') : null; // optional: only these events
+
 for (const styleId of STYLES) {
   const tokens = styleTokens(cardStyle(styleId));
-  for (const ev of EVENTS) {
+  for (const ev of EVENTS.filter((e) => !ONLY || ONLY.includes(e.id))) {
     const full = move.size(ev.params, tokens);
     const w = Math.round(full.w * SCALE), h = Math.round(full.h * SCALE);
     const GAP = 8, PAD = 12, TOP = 34, BOT = 20;
