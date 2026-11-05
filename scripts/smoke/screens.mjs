@@ -10,8 +10,11 @@
 // Run from PowerShell (Edge's pipe closes when started from Git Bash):
 //   node scripts/smoke/screens.mjs <out folder> [--routes home,studio,...] [--dark | --light]
 // --dark / --light: the device asks for that scheme (prefers-color-scheme; else the PC's own), files end in -dark/-light.
+// --ui 2: send the ui=2 cookie so the throw-away server answers with the v2 shell (the app then runs the same routes inside it);
+//         files end in -ui2. Without it (or --ui 1) the v1 app is shot. // R4-V2 F2
 // Writes <route>-1440.png and <route>-390.png into the out folder and prints what it made, and any
-// page wider than the screen (exit 1 then: a phone would scroll it sideways).
+// page wider than the screen (exit 1 then: a phone would scroll it sideways). It also prints every page's height and the
+// phone pages over 2,500 px (REPORT-ONLY: that list never changes the exit code).
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -23,6 +26,14 @@ const app = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..
 const out = path.resolve(process.argv[2] ?? path.join(os.tmpdir(), 'asm-screens'));
 const only = process.argv.includes('--routes') ? process.argv[process.argv.indexOf('--routes') + 1].split(',') : null;
 const scheme = ['dark', 'light'].find((x) => process.argv.includes(`--${x}`)) ?? null;
+// R4-V2 F2: --ui 2 = the v2 shell. Anything but 1 or 2 is a typo: stop before a server starts.
+const uiArg = process.argv.includes('--ui') ? process.argv[process.argv.indexOf('--ui') + 1] : null;
+if (uiArg !== null && !['1', '2'].includes(uiArg)) {
+  console.error('--ui takes 1 or 2');
+  process.exit(2);
+}
+const ui = uiArg === '2' ? '2' : null;
+const PHONE_HEIGHT_LIMIT = 2500; // R4-V2 F2: report-only phone page height (plan 5.4)
 // Run from a worktree (.worktrees/<name>) the code is the worktree's, the data the main folder's: ASM_LIVE_DATA_DIR.
 const live = process.env.ASM_LIVE_DATA_DIR ? path.resolve(process.env.ASM_LIVE_DATA_DIR) : path.join(app, 'data');
 const MAX_PICTURE = 8 * 1024 * 1024;
@@ -93,6 +104,8 @@ let server = null;
 let browser = null;
 const made = [];
 const overflow = [];
+const heights = []; // R4-V2 F2: { route, screen, height } for every page
+const tallOnPhone = []; // R4-V2 F2: report-only
 const errors = [];
 try {
   fs.mkdirSync(out, { recursive: true });
@@ -110,7 +123,7 @@ try {
     ...(contentId ? ['cut', 'captions', 'hook', 'sounds', 'cover', 'export', 'effects'].map((s) => [s === 'cut' ? 'editor' : `editor-${s}`, `#/editor/${contentId}?step=${s}`]) : []),
     ['posts', '#/posts'], ...(postId ? [['post-item', `#/posts/${postId}`]] : []), ['calendar', '#/calendar'], ['research', '#/research'], ['publishing', '#/publishing'], ['analytics', '#/analytics'],
     ['community', '#/community'], ['learning', '#/learning'], ['operations', '#/operations'], ['setup', '#/setup'], ['setup-production', '#/setup', 'production'], ['setup-ai', '#/setup?tab=ai', null, '.ai-leg'],
-    ['more-menu', '#/home', 'click:[data-view="more"]'],
+    ['more-menu', '#/home', ui ? 'click:[data-shell="more"]' : 'click:[data-view="more"]'], // R4-V2 F2: the v2 shell's More button
   ];
   for (let i = 0; i < 80; i += 1) {
     try { if ((await fetch(`${base}/api/health`)).ok) break; } catch { /* starting */ }
@@ -129,6 +142,11 @@ try {
   await send('Log.enable');
   await send('Page.enable');
   if (scheme) await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
+  if (ui) {
+    // R4-V2 F2: the same cookie /?ui=2 sets (src/web/ui-switch.js), put in the throw-away browser profile before the launch redirect
+    await send('Network.enable');
+    await send('Network.setCookie', { name: 'ui', value: ui, url: base, httpOnly: true, sameSite: 'Strict' });
+  }
   await send('Page.navigate', { url: `${base}/launch?k=${key}` });
   await sleep(1500);
   for (const [name, hash, tab, waitFor] of ROUTES.filter(([n]) => !only || only.includes(n))) {
@@ -158,19 +176,21 @@ try {
       // the screen's own width: a phone browser widens its layout to fit such a page, so innerWidth grows too.)
       const { result: wide } = await send('Runtime.evaluate', { expression: `(() => { const screen = ${w}; const width = Math.max(document.documentElement.scrollWidth, innerWidth); if (width <= screen + 1) return null; const out = [...document.querySelectorAll('body *')].filter((e) => e.getBoundingClientRect().width > screen + 1 && !e.closest('.tabs, .take-alts, .ig-track, .table-wrap')).slice(-3).map((e) => e.tagName.toLowerCase() + (e.className && typeof e.className === 'string' ? '.' + e.className.trim().split(/\\s+/).join('.') : '')); return { width, out }; })()`, returnByValue: true });
       if (wide.value) overflow.push({ route: name, screen: w, ...wide.value });
-      const { result } = await send('Runtime.evaluate', { expression: 'Math.min(9000, document.documentElement.scrollHeight)', returnByValue: true });
-      await send('Emulation.setDeviceMetricsOverride', { width: w, height: Math.max(h, result.value), deviceScaleFactor: 1, mobile: w < 600 });
+      const { result } = await send('Runtime.evaluate', { expression: 'document.documentElement.scrollHeight', returnByValue: true });
+      heights.push({ route: name, screen: w, height: result.value }); // R4-V2 F2: the real height; only the picture is capped at 9000
+      if (w === 390 && result.value > PHONE_HEIGHT_LIMIT) tallOnPhone.push({ route: name, height: result.value });
+      await send('Emulation.setDeviceMetricsOverride', { width: w, height: Math.max(h, Math.min(9000, result.value)), deviceScaleFactor: 1, mobile: w < 600 });
       await sleep(400);
       const shot = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true });
-      const file = path.join(out, `${name}-${w}${scheme ? `-${scheme}` : ''}.png`);
+      const file = path.join(out, `${name}-${w}${scheme ? `-${scheme}` : ''}${ui ? '-ui2' : ''}.png`);
       fs.writeFileSync(file, Buffer.from(shot.data, 'base64'));
       made.push(path.basename(file));
     }
   }
-  console.log(JSON.stringify({ out, made, overflow, errors: errors.slice(0, 30) }, null, 1));
-  if (overflow.length) process.exitCode = 1;
+  console.log(JSON.stringify({ out, ui: ui ?? '1', made, overflow, heights, phoneOver2500: tallOnPhone, errors: errors.slice(0, 30) }, null, 1));
+  if (overflow.length) process.exitCode = 1; // phoneOver2500 is report-only: it never sets the exit code
 } catch (err) {
-  console.log(JSON.stringify({ failed: String(err.message), out, made, overflow, errors: errors.slice(0, 30) }, null, 1));
+  console.log(JSON.stringify({ failed: String(err.message), out, ui: ui ?? '1', made, overflow, heights, phoneOver2500: tallOnPhone, errors: errors.slice(0, 30) }, null, 1));
   process.exitCode = 1;
 } finally {
   await browser?.close().catch(() => {});
