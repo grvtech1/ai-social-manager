@@ -26,6 +26,7 @@ import { applyMutes, mutedChecks } from '../learning/rules.js';
 import { recordDelivery, syncLedger } from '../learning/ledger.js';
 import { narrationMatchesScriptCheck } from './narration.js';
 import { afterRenderFiledSafe } from '../content/after-render.js';
+import { laneOf, mediaMetricChecks } from './media-metrics.js';
 
 /**
  * The render's file list with today's privacy ticks: the list was saved when the video was
@@ -162,6 +163,8 @@ export async function runQc({ db, settings, contentId, log = () => {}, recheck =
     checks.push({ id: 'disclosure.voice_match', group: 'Platform', label: 'Voice disclosure matches the narration', status: 'warn', detail: recorded ? 'Narration is your own recording, but the descriptions say the voice is synthetic.' : 'Narration is synthetic, but the package does not disclose it.', fix: 'Edit the script (disclosures) so descriptions match the actual narration.' });
   }
   checks.push(...humanChecks({ db, settings, pkg, render, recorded }));
+  // Motion, changes, black frames, peak and first change, judged by the lane of the video. Hints only: never a fail.
+  checks.push(...(await mediaMetricChecks({ render, lane: laneOf({ timings: parseJson(render.timings_json, {}), recorded }), log })));
   // Narration heard vs script: compares each selected take's Whisper transcript
   // with the unit's script text. Skipped silently for uploaded / imported voice.
   checks.push(narrationMatchesScriptCheck(db, version, render));
