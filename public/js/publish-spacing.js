@@ -4,6 +4,12 @@
 
 export const SPACING_HOURS = 20;
 
+/** The Publish dialog's button: with "Publish now" ticked the post goes out at once, so it must not read "Schedule". */
+export const publishButtonText = (publishNow) => (publishNow === true ? 'Publish now' : 'Schedule');
+
+/** The message after the button worked. */
+export const publishDoneText = (publishNow) => (publishNow === true ? 'Publishing started' : 'Publishing scheduled');
+
 /** The moment (ms) a wall-clock date ('YYYY-MM-DD') and time ('HH:MM') mean in time zone `tz`; NaN when unreadable. */
 export function zonedMs(date, time, tz) {
   const [y, m, d] = String(date ?? '').split('-').map(Number);

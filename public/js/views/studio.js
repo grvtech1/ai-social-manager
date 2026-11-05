@@ -11,7 +11,7 @@ import { mountFullAi } from './studio-fullai.js';
 import { qcPlayerHtml, wireQcPlayer } from './studio-qc-player.js';
 import { openFeedback } from './feedback-box.js';
 import { openAiClips } from './ai-clips.js';
-import { nearbyVideos, SPACING_HOURS, zonedMs } from '../publish-spacing.js';
+import { nearbyVideos, SPACING_HOURS, zonedMs, publishButtonText, publishDoneText } from '../publish-spacing.js';
 import { screenPanel } from './screen-panel.js';
 import { openAiCompare, sceneAskField } from './ai-compare.js';
 import { mountHookCheck } from './studio-hookcheck.js';
@@ -809,6 +809,15 @@ function openPublish(item, refresh) {
         x.addEventListener('input', nudge);
         x.addEventListener('change', nudge);
       }
+      // "Publish now" goes out at once: the button says so, and date and time are greyed out (they are ignored then).
+      const nowBox = body.querySelector('[name=now]');
+      const goButton = body.querySelector('[data-go]');
+      const syncNow = () => {
+        goButton.textContent = publishButtonText(nowBox.checked);
+        for (const x of body.querySelectorAll('[name=date], [name=time]')) x.disabled = nowBox.checked;
+      };
+      nowBox.addEventListener('change', syncNow);
+      syncNow();
       body.querySelector('[data-go]').onclick = (e) => act(e.target, async () => {
         const pf = [...body.querySelectorAll('[name=pf]:checked')].map((x) => x.value);
         const now = body.querySelector('[name=now]').checked;
@@ -816,7 +825,7 @@ function openPublish(item, refresh) {
         await api('POST', `/api/content/${item.id}/publish`, { platforms: pf, ...(trial ? { instagramTrial: trial } : {}), ...(now ? {} : { date: body.querySelector('[name=date]').value, time: body.querySelector('[name=time]').value }) });
         close();
         await refresh();
-      }, 'Publishing scheduled');
+      }, publishDoneText(body.querySelector('[name=now]').checked));
     },
   });
 }
