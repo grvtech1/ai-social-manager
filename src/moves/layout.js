@@ -7,7 +7,7 @@ export const ZONES = Object.freeze([
   { id: 'card',      x: 40,  y: 160,  w: 1000, h: 540  },
   { id: 'top',       x: 40,  y: 80,   w: 1000, h: 320  },
   { id: 'bottom',    x: 40,  y: 1550, w: 1000, h: 350  },
-  { id: 'lower',     x: 40,  y: 1500, w: 1000, h: 120  }, // lower zone — tape strips (spec: centre y=1560, strip inside y 1500-1620)
+  { id: 'lower',     x: 0,   y: 1480, w: 1080, h: 160  }, // lower zone — tape strips: boxes up to 160 px tall, centred on y=1560 (strip y 1500-1620)
   { id: 'mid-right', x: 580, y: 720,  w: 460,  h: 400  },
   { id: 'mid-left',  x: 40,  y: 720,  w: 460,  h: 400  },
   { id: 'full',      x: 0,   y: 0,    w: 1080, h: 1920 }, // full-screen moves (kinetic-word); always selected by id, never as fallback
