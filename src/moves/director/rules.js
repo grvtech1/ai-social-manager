@@ -179,6 +179,63 @@ function findChapter(words, startI) {
   return null;
 }
 
+// ── source-attribution detection (tape-label trigger) ────────────────────────
+
+/**
+ * Detect source-attribution patterns in the transcript for tape-label.
+ * Triggers on:
+ *   - "[WORD] ke mutabik" — Hinglish: "X according to"
+ *   - "[WORD] ne bataya"  — Hinglish: "X said/explained"
+ *   - "according to"      — English
+ *   - "source:"           — English attribution marker
+ * Returns { wordIdx, phrase, spanWords } or null.
+ * Does NOT fire for plain numbers or step/ordinal narration.
+ * hinglish-ok: source-attribution detection tokens parsed from his Hinglish/English narration
+ */
+function findSourceAttribution(words, startI) {
+  const w = words[startI];
+  if (!w) return null;
+  const t = clean(w.text);
+
+  // Pattern A: "ke mutabik" (Hinglish: "according to") — look for "mutabik" preceded by "ke"
+  // We detect "mutabik" itself and also look back for the source name.
+  if (t === 'mutabik') { // hinglish-ok: Hinglish source-attribution marker in transcript
+    // Anchor on the word before "mutabik" if it is "ke", or on "mutabik" directly.
+    const prev = words[startI - 1];
+    if (prev && clean(prev.text) === 'ke') { // hinglish-ok: Hinglish preposition in source-attribution pattern
+      return { wordIdx: prev.idx, phrase: 'ke mutabik', spanWords: 2 }; // hinglish-ok: Hinglish source-attribution phrase
+    }
+    return { wordIdx: w.idx, phrase: 'mutabik', spanWords: 1 }; // hinglish-ok: Hinglish source-attribution marker
+  }
+
+  // Pattern B: "ne bataya" (Hinglish: "said/explained") — ONLY fire when preceded by "ne".
+  // Bare "bataya" (plain past tense: "Maine kal tumhe bataya tha") is NOT a source attribution.
+  if (t === 'bataya') { // hinglish-ok: Hinglish past-tense verb in source-attribution pattern
+    const prev = words[startI - 1];
+    if (prev && clean(prev.text) === 'ne') { // hinglish-ok: Hinglish ergative marker in source-attribution
+      return { wordIdx: prev.idx, phrase: 'ne bataya', spanWords: 2 }; // hinglish-ok: Hinglish source-attribution phrase
+    }
+    return null; // bare "bataya" without "ne" is not a source marker — do not fire
+  }
+
+  // Pattern C: "according to" — English attribution marker.
+  if (t === 'according') {
+    const w1 = words[startI + 1];
+    if (w1 && clean(w1.text) === 'to') {
+      return { wordIdx: w.idx, phrase: 'according to', spanWords: 2 };
+    }
+    return null; // "according" alone is not a trigger
+  }
+
+  // Pattern D: "source:" with colon only — bare "source" is too common (e.g. "open source").
+  // Require the colon so "open source hai" does not trigger.
+  if (w.text.toLowerCase().startsWith('source:')) {
+    return { wordIdx: w.idx, phrase: 'source', spanWords: 1 };
+  }
+
+  return null;
+}
+
 // ── comment-cta detection ─────────────────────────────────────────────────────
 
 /**
@@ -222,6 +279,27 @@ function findCommentCta(words, startI) {
   }
 
   return null;
+}
+
+// ── word-boundary truncation (spec: never cut mid-word, never paraphrase) ────
+/**
+ * Take up to `maxLen` characters from `text` without cutting a word mid-way.
+ * Returns the longest prefix of whole words that fits in maxLen characters.
+ * Falls back to the first word if even that exceeds maxLen (should not happen
+ * in practice given the validate() 40-char limit on params.text).
+ */
+function wordBoundaryTake(text, maxLen) {
+  if (!text || text.length === 0) return text;
+  if (text.length <= maxLen) return text;
+  const words = text.split(/\s+/);
+  let result = '';
+  for (const w of words) {
+    const candidate = result ? `${result} ${w}` : w;
+    if (candidate.length > maxLen) break;
+    result = candidate;
+  }
+  // If no whole word fits (single word > maxLen), return first word as-is — validate() will reject.
+  return result || words[0];
 }
 
 // ── main proposal builder ─────────────────────────────────────────────────────
@@ -610,6 +688,36 @@ export function proposeInstances(scenes, transcript) {
         duration: Math.max(2.5, DEFAULT_DURATION),
       });
       break; // one code-card per scene
+    }
+  }
+
+  // ── pass 4d: tape-label (source-attribution detection) ──────────────────────
+  // Fires when the transcript contains a source-attribution marker:
+  //   - Hinglish: "X ke mutabik" (X according to), "X ne bataya" (X said)
+  //   - English:  "according to X:", "source: X", "X says:"
+  // text is taken verbatim from the spoken transcript (never invented).
+  // Duration >= 2.0 s to allow entrance + sway hold + exit.
+  // Does NOT fire for plain numbers or step narration (other passes handle those).
+  for (const scene of scenes) {
+    const sw = scene.words ?? [];
+    for (let i = 0; i < sw.length; i += 1) {
+      const hit = findSourceAttribution(sw, i);
+      if (hit) {
+        // text is the spoken/attributed phrase taken from the transcript.
+        // Never slice mid-word: split on word boundaries and take as many words
+        // as fit in the 40-character limit (spec: text 1-40 chars, never paraphrase).
+        const rawText = scene.text ?? '';
+        const labelText = wordBoundaryTake(rawText.length > 0 ? rawText : hit.phrase, 40);
+        proposals.push({
+          move:   'tape-label',
+          anchor: { wordIdx: hit.wordIdx, phrase: hit.phrase },
+          params: { text: labelText },
+          place:  { zone: 'lower', layer: 'above' },
+          duration: Math.max(2.5, DEFAULT_DURATION),
+        });
+        i += hit.spanWords - 1;
+        break; // one tape-label per scene
+      }
     }
   }
 
