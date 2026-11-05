@@ -208,16 +208,19 @@ function findCountdown(words, startI) {
   // If the next words are spoken as n-1, n-2, ... 1, the flips follow those words.
   // The clip starts at the "countdown" word, so times are relative to it.
   // A flip's new number starts to show 5 frames in, so the flip starts 5 frames before the word.
+  // Every spoken number of the count (even a partial one) belongs to the countdown: spanWords covers them so
+  // the caller can keep the number pass from proposing a count-up for the same digits.
   const flipTimes = [];
   let lastRel = null;
+  let matched = 0;
   for (let k = 1; k < n; k += 1) {
     const wk = words[startI + 1 + k];
-    if (!wk || clean(wk.text) !== String(n - k)) { flipTimes.length = 0; lastRel = null; break; }
-    const rel = wk.start - w.start;
-    flipTimes.push(Math.round((rel - COUNTDOWN_FLIP_LEAD) * 1000) / 1000);
-    lastRel = rel;
+    if (!wk || clean(wk.text) !== String(n - k)) break;
+    matched += 1;
+    flipTimes.push(Math.round((wk.start - w.start - COUNTDOWN_FLIP_LEAD) * 1000) / 1000);
+    lastRel = wk.start - w.start;
   }
-  const spoken = n > 1 && flipTimes.length === n - 1
+  const spoken = n > 1 && matched === n - 1
     && flipTimes[0] >= COUNTDOWN_MIN_FIRST_FLIP
     && flipTimes.every((ft, i) => i === 0 || ft - flipTimes[i - 1] >= COUNTDOWN_MIN_FLIP_GAP);
 
@@ -225,7 +228,7 @@ function findCountdown(words, startI) {
     from: n,
     wordIdx: w.idx,
     phrase: 'countdown',
-    spanWords: spoken ? n + 1 : 2,
+    spanWords: 2 + matched,
     flipTimes: spoken ? flipTimes : null,
     lastRel: spoken ? lastRel : null,
   };
@@ -421,11 +424,13 @@ export function proposeInstances(scenes, transcript) {
   // "countdown" followed immediately by an integer 1–9 → countdown-flip with from=N.
   // The number is taken from the spoken word; never invented.
   // Duration: at least 2.5 s to allow entrance + flips + hold + exit.
+  const countdownWords = new Set();   // word idx values used by a countdown; the number pass (pass 2) skips them
   for (const scene of scenes) {
     const sw = scene.words ?? [];
     for (let i = 0; i < sw.length; i += 1) {
       const cdHit = findCountdown(sw, i);
       if (cdHit) {
+        for (let k = 0; k < cdHit.spanWords; k += 1) countdownWords.add(sw[i + k].idx);
         // Spoken "countdown 3 2 1": flips follow the spoken words and the clip ends 1 s after the last one
         // (0.8 s hold + 0.2 s exit). Otherwise: even spacing inside a clip that scales with the count.
         const dur = cdHit.flipTimes
@@ -447,6 +452,7 @@ export function proposeInstances(scenes, transcript) {
     const sw = scene.words ?? [];
 
     for (let i = 0; i < sw.length; i += 1) {
+      if (countdownWords.has(sw[i].idx)) continue;   // counted by countdown-flip: no count-up for the same digit
       // Number detection
       const numHit = findNumber(sw, i);
       if (numHit) {
