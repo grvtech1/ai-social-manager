@@ -227,8 +227,10 @@ test('renderChecks: youtube.chapters is a Platform warning with the fix, a pass 
 const tags = (n) => Array.from({ length: n }, (_, i) => `tag${i + 1}`);
 
 /** The package's checks. The caption ends with the hashtag list line, as src/scripting/platform.js writes it. */
-function metadataChecks({ listTags = [], bodyTags = [], bodyText = 'A short caption.', maxHashtags } = {}) {
-  const settings = settingsFor(freshDb(), maxHashtags ? { publishing: { instagram: { maxHashtags } } } : {});
+function metadataChecks({ listTags = [], bodyTags = [], bodyText = 'A short caption.', maxHashtags, unvalidatedMax } = {}) {
+  const valid = settingsFor(freshDb(), maxHashtags ? { publishing: { instagram: { maxHashtags } } } : {});
+  // The settings schema stops at 30 itself; a larger number is put in by hand to prove the cap inside the check.
+  const settings = unvalidatedMax ? { ...valid, publishing: { ...valid.publishing, instagram: { ...valid.publishing.instagram, maxHashtags: unvalidatedMax } } } : valid;
   const pkg = structuredClone(packageFromIdea(getIdea('token-basics'), settings));
   const list = listTags.map((t) => `#${t}`);
   pkg.platforms.instagram.hashtags = list;
@@ -284,8 +286,10 @@ test('instagram.caption_hashtags: tags in other scripts count', () => {
 test('instagram.caption_hashtags: it uses the maxHashtags setting (3), capped at 30', () => {
   assert.equal(metadataChecks({ maxHashtags: 3, bodyTags: tags(3) }).row, undefined);
   assert.equal(metadataChecks({ maxHashtags: 3, bodyTags: tags(4) }).row.status, 'warn');
-  assert.equal(metadataChecks({ maxHashtags: 50, bodyTags: tags(30) }).row, undefined);
-  assert.equal(metadataChecks({ maxHashtags: 50, bodyTags: tags(31) }).row.status, 'warn', 'never more than 30, whatever the setting');
+  assert.equal(metadataChecks({ maxHashtags: 30, bodyTags: tags(30) }).row, undefined);
+  assert.equal(metadataChecks({ maxHashtags: 30, bodyTags: tags(31) }).row.status, 'warn');
+  assert.equal(metadataChecks({ unvalidatedMax: 50, bodyTags: tags(30) }).row, undefined);
+  assert.equal(metadataChecks({ unvalidatedMax: 50, bodyTags: tags(31) }).row.status, 'warn', 'never more than 30, whatever the setting');
 });
 
 // ── runQc: the package reaches the render checks (src/qc/run.js passes pkg) ───────────────────────

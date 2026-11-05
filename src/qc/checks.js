@@ -23,7 +23,10 @@ const FAKE_EXPERIENCE = /\b(I tested|I tried|we tested|in my test|my results|I f
 const ATTRIBUTION = /\b(says|said|according to|claims?|announced|reports?|describes?|argues?|calls? it|puts it|recommends?|defines?|draws)\b/i;
 const HEDGE = /\b(may|might|could|expected|plans?|aims?|says it will|predict)/i;
 const NUMBER = /\b\d+([.,]\d+)?\s?(%|percent|x|times|million|billion|characters|tokens|hours|minutes|seconds|days|years|USD|\$|₹)?\b/i;
-const CAPTION_HASHTAG = /#[\p{L}\p{N}_]+/gu; // letters of any script (Hindi tags count), digits, underscore
+const MAX_IG_HASHTAGS = 30; // Instagram's own cap, whatever the setting says
+const CAPTION_HASHTAG = /#([\p{L}\p{N}_]+)/gu; // letters of any script (Hindi tags count), digits, underscore
+/** The different #tags in a caption (case does not matter); a number such as "#1" is not a tag. */
+const distinctCaptionTags = (caption) => new Set([...caption.matchAll(CAPTION_HASHTAG)].map((m) => m[1].toLowerCase()).filter((t) => !/^\d+$/.test(t)));
 const CTA_PHRASES = /\b(follow|subscribe|save this|share this|comment below|link in bio)\b/i;
 const SECRET_PATTERNS = [
   [/sk-(ant-)?[A-Za-z0-9_-]{16,}/, 'API key'],
@@ -177,8 +180,12 @@ export function contentChecks(pkg, { settings, evidence = [], now = new Date() }
   if (yt.tags.join(',').length > 500) metaIssues.push('YouTube tags over 500 characters');
   if (ig.caption.length > 2200) metaIssues.push('Instagram caption over 2200 characters');
   if (ig.hashtags.length > Math.min(30, settings.publishing.instagram.maxHashtags)) metaIssues.push(`More than ${settings.publishing.instagram.maxHashtags} hashtags`);
-  if ((ig.caption.match(CAPTION_HASHTAG) ?? []).length > Math.min(30, settings.publishing.instagram.maxHashtags)) metaIssues.push(`More than ${settings.publishing.instagram.maxHashtags} hashtags in the Instagram caption`);
   out.push(metaIssues.length ? check('metadata.limits', 'Platform', 'Titles and captions within limits', 'fail', metaIssues.join('; '), 'Shorten the field.') : check('metadata.limits', 'Platform', 'Titles and captions within limits', 'pass', `YouTube title ${yt.title.length}/100, caption ${ig.caption.length}/2200, ${ig.hashtags.length} hashtags.`));
+
+  // The caption already ends with the hashtag list, so the distinct #tags of the whole text are counted (not list + text).
+  const captionTags = distinctCaptionTags(ig.caption);
+  const tagLimit = Math.min(MAX_IG_HASHTAGS, settings.publishing.instagram.maxHashtags);
+  if (captionTags.size > tagLimit) out.push(check('instagram.caption_hashtags', 'Platform', 'Instagram caption hashtags', 'warn', `The Instagram caption has ${captionTags.size} different #tags (limit ${tagLimit}).`, 'Take some #tags out of the caption text.'));
 
   const leaks = SECRET_PATTERNS.filter(([re]) => re.test(text)).map(([, name]) => name);
   out.push(leaks.length ? check('privacy.text', 'Privacy', 'No credentials or personal data in text', 'fail', `Looks like: ${leaks.join(', ')}.`, 'Remove it from script and metadata.') : check('privacy.text', 'Privacy', 'No credentials or personal data in text', 'pass', 'No keys, tokens, emails or phone numbers found.'));
@@ -404,7 +411,7 @@ export async function renderChecks(render, { settings, pkg = null }) {
 
   // Chapter timestamps in the YouTube description (none written: nothing to check, no row).
   const chapters = checkYouTubeChapters(pkg?.platforms?.youtube?.description, dur);
-  if (chapters.found) out.push(check('youtube.chapters', 'Platform', 'YouTube chapters', chapters.ok ? 'pass' : 'warn', chapters.ok ? chapters.detail : `Chapters will not show: ${chapters.detail}.`, chapters.ok ? null : 'Fix the timestamp lines in the YouTube description (YouTube only shows chapters when they start at 0:00, run in order, are at least 10 s apart and there are at least 3)'));
+  if (chapters.found) out.push(check('youtube.chapters', 'Platform', 'YouTube chapters', chapters.ok ? 'pass' : 'warn', chapters.ok ? chapters.detail : `Chapter timestamps: ${chapters.detail}. YouTube shows chapters only on regular (non-Shorts) videos, and these timestamps would not work as chapters.`, chapters.ok ? null : 'Fix the timestamp lines in the YouTube description (YouTube only shows chapters when they start at 0:00, run in order, are at least 10 s apart and there are at least 3)'));
 
   const capFail = (timings.captionIssues ?? []).filter((i) => i.severity !== 'warn');
   const capWarn = (timings.captionIssues ?? []).filter((i) => i.severity === 'warn');
