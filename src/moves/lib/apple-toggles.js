@@ -10,9 +10,11 @@ import { clamp, lerp } from '../shared/ease.js';
 import { pop, settle, DURATIONS } from '../shared/motion.js';
 import { panelPad, panelFilterDef, panelElements } from '../shared/panel.js';
 import { measure } from '../shared/metrics.js';
+import { stripControl } from '../shared/text-safe.js';
 
 const n2  = (v) => Math.round(v * 100) / 100;
-const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+// stripControl first: a control character makes resvg refuse the whole drawing (src/media/slides.js).
+const esc = (s) => stripControl(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 // ── Spec constants ─────────────────────────────────────────────────────────────
 const CANVAS_W   = 1080;
@@ -33,7 +35,13 @@ const TYPE_SCALE_MIN = 28;                                // matches motion.js T
 const LABEL_COL_W  = 560;                                 // px available for label text
 
 const FLOAT_PERIOD = 2.0;                                 // ambient shadow breathe period (s)
-const FLOAT_AMP    = 1.5;                                 // shadow stdDeviation amplitude
+// Knob shadow breathe. resvg blurs with whole-pixel boxes, so a changing blur size alone draws identical pixels;
+// the offset (1 px) and the strength are what move visibly.
+const SHADOW_SD    = 3;                                   // blur size (constant)
+const SHADOW_DY    = 2.5;                                 // mean vertical offset, px
+const SHADOW_DY_AMP = 1;                                  // +/- 1 px breathe (spec: 1 px shadow breathe)
+const SHADOW_OP    = 0.2;                                 // mean shadow strength
+const SHADOW_OP_AMP = 0.07;                               // +/- strength
 const KNOB_OVERSHOOT = 0.09;                              // bump height; with settle() the peak is ~1.03 of travel (limit 6 %)
 
 // onColor regex — must match to pass through to SVG attributes (prevents injection).
@@ -109,6 +117,8 @@ export const move = {
     for (const r of rows) {
       if (typeof r !== 'string' || r.length < 1)
         return { ok: false, reason: 'each row must be a non-empty string' };
+      if (stripControl(r) !== r)
+        return { ok: false, reason: `row has hidden or control characters (remove them): "${stripControl(r).slice(0, 20)}"` };
       if (r.length > 28)
         return { ok: false, reason: `row too long (max 28 chars): "${r.slice(0, 20)}"` };
       // Spec line 4: label must fit at minimum font size, else reject.
@@ -196,7 +206,8 @@ export const move = {
     // Modulate the knob drop-shadow stdDeviation rather than translating the card,
     // so the card stays inside its SVG viewport at all times (spec line 6 fix).
     const ambientK  = Math.sin(2 * Math.PI * t / FLOAT_PERIOD); // -1..+1
-    const shadowSd  = n2(3 + FLOAT_AMP * ambientK);             // range: 1.5 – 4.5
+    const shadowDy  = n2(SHADOW_DY + SHADOW_DY_AMP * ambientK); // 1.5 - 3.5 px
+    const shadowOp  = n2(SHADOW_OP + SHADOW_OP_AMP * ambientK); // 0.13 - 0.27
 
     // ── Panel setup ───────────────────────────────────────────────────────────
     const pad      = panelPad(tokens);
@@ -205,9 +216,9 @@ export const move = {
     const filterId = 'at-sh';
     const filterDef = panelFilterDef(tokens, filterId);
 
-    // Knob drop-shadow filter — stdDeviation breathes gently (ambient motion).
+    // Knob drop-shadow filter — offset and strength breathe gently (ambient motion).
     const knobFiltDef = `<filter id="at-kf" x="-100%" y="-100%" width="300%" height="300%">`
-      + `<feDropShadow dx="0" dy="2" stdDeviation="${shadowSd}" flood-color="#000000" flood-opacity="0.2"/>`
+      + `<feDropShadow dx="0" dy="${shadowDy}" stdDeviation="${SHADOW_SD}" flood-color="#000000" flood-opacity="${shadowOp}"/>`
       + `</filter>`;
 
     const { beforeClip, background } = panelElements(tokens, {
@@ -262,24 +273,8 @@ export const move = {
       const knobX = n2(swX + KNOB_X_OFF + (KNOB_X_ON - KNOB_X_OFF) * switchProg);
       const knobY = n2(rowCY);
       content += `<circle cx="${knobX}" cy="${knobY}" r="${KNOB_R}" fill="#ffffff" filter="url(#at-kf)"/>`;
-
-      // ── Tap ripple micro-interaction (reference quality bar: cursor micro-motion) ─
-      // Ring tracks the knob position (tapX = knobX) to prevent two separate circles from
-      // appearing in the same frame during the transition (Issue 8: double-render fix).
-      if (!offSet.has(i)) {
-        const tapWin   = 0.35;                          // total tap animation window (s)
-        const tapStart = tick - 0.08;
-        const tapEnd   = tick + tapWin;
-        if (t >= tapStart && t < tapEnd) {
-          const tapK  = (t - tapStart) / (tapWin + 0.08);
-          const tapR  = n2(KNOB_R + 20 * tapK);         // ring grows outward from knob edge
-          const tapOp = n2(0.6 * (1 - tapK));
-          const tapX  = knobX;                           // follow knob; prevents double-circle render
-          const tapY  = n2(rowCY);
-          content += `<circle cx="${tapX}" cy="${tapY}" r="${tapR}" fill="none" `
-            + `stroke="${accent}" stroke-width="3" opacity="${tapOp}"/>`;
-        }
-      }
+      // No tap-ring around the knob: a ring on top of the knob's own soft shadow read as a doubled,
+      // offset halo during the flip. The knob keeps exactly one ring (its shadow).
     }
 
     // ── Neo: explicit full-perimeter stroke OUTSIDE the clip group ───────────
@@ -310,41 +305,10 @@ export const move = {
   },
 
   // ── spans ────────────────────────────────────────────────────────────────────
-  spans(d, params) {
-    const rows  = params?.rows ?? move.defaults.rows;
-    const n     = rows.length;
-    const ticks = coerceNumberList((params ?? {}).ticks)
-      ?? rows.map((_, i) => 0.45 + 0.34 * i);
-    const spans = [];
-
-    // Entrance
-    spans.push([0, Math.min(ENTRANCE_DUR + 0.1, d)]);
-
-    // Per-switch transition windows (include tap ripple window)
-    for (let i = 0; i < n; i++) {
-      const t0 = ticks[i];
-      if (typeof t0 === 'number' && Number.isFinite(t0) && t0 < d) {
-        spans.push([Math.max(0, t0 - 0.1), Math.min(t0 + SWITCH_DUR + 0.4, d)]);
-      }
-    }
-
-    // Ambient shadow breathe windows (periodic through hold phase)
-    const lastTick = ticks[n - 1];
-    const tAllOn  = (typeof lastTick === 'number' && Number.isFinite(lastTick))
-      ? lastTick + SWITCH_DUR : ENTRANCE_DUR;
-    const tHoldEnd = Math.max(d - EXIT_DUR - 0.05, tAllOn + 0.1);
-    if (tHoldEnd > tAllOn) {
-      let st = tAllOn;
-      while (st < tHoldEnd) {
-        const se = Math.min(st + FLOAT_PERIOD / 2, tHoldEnd);
-        spans.push([st, se]);
-        st += FLOAT_PERIOD / 2;
-      }
-    }
-
-    // Exit
-    if (d > EXIT_DUR) spans.push([Math.max(0, d - EXIT_DUR - 0.05), d]);
-
-    return spans;
+  // The whole clip: the engine writes only the frames inside spans and plays them back one after another, so a
+  // gap between spans would take time out of the video (a switch with a late tick would flip too early).
+  // The shadow breathe also moves every frame, so there is no still part to skip.
+  spans(d) {
+    return [[0, d]];
   },
 };
