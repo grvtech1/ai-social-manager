@@ -16,6 +16,7 @@ import { move as typeReveal } from '../src/moves/lib/type-reveal.js';
 import { move as codeCard } from '../src/moves/lib/code-card.js';
 import { move as dotGrid } from '../src/moves/lib/dot-grid.js';
 import { move as kineticWord } from '../src/moves/lib/kinetic-word.js';
+import { move as countdownFlip } from '../src/moves/lib/countdown-flip.js';
 import { cardStyle } from '../src/media/card-style.js';
 import os from 'node:os';
 import { styleTokens } from '../src/moves/shared/motion.js';
@@ -142,6 +143,11 @@ const MOVE_SPECS = [
         { start: 1.2, duration: 0.3 },
       ],
     },
+  },
+  {
+    move: countdownFlip,
+    normal: { from: 3 },
+    stress: { from: 5, label: '5 steps' }, // hinglish-ok: on-video label for review sheet
   },
 ];
 
