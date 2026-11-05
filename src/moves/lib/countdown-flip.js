@@ -5,30 +5,41 @@
 // Deterministic: same params -> byte-identical frames.
 import { clamp, lerp, prog, easeIn, easeOut } from '../shared/ease.js';
 import { pop } from '../shared/motion.js';
-import { panelPad, panelElements } from '../shared/panel.js';
+import { panelPad, panelFilterDef, panelElements } from '../shared/panel.js';
+import { measure } from '../shared/metrics.js';
+import { stripControl } from '../shared/text-safe.js';
 
 const n2 = (v) => Math.round(v * 100) / 100;
 const n3 = (v) => Math.round(v * 1000) / 1000;
-const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+// Text for the drawing: control and hidden characters removed (resvg refuses the whole drawing on some), then escaped.
+const esc = (s) => stripControl(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 // ── Spec line 1: geometry (canvas 1080 wide) ──────────────────────────────────
-const CARD_W   = 324;                 // 30 % of 1080
-const CARD_H   = 410;                 // 38 % of 1080
-const CORNER_R = 32;                  // 10 % of the card width (32.4)
+// BOX is the cell the compositor places: 30 % x 38 % of the 1080 canvas = 324 x 410 (size() returns it).
+// The card is drawn INSET in that cell so the soft shadow has room and the pop overshoot (scale peaks at 1.03)
+// never pushes the card or its top stripe out of the cell. Bottom inset is larger: the shadow falls down.
+const BOX_W    = 324;
+const BOX_H    = 410;
+const INSET_X  = 14;
+const INSET_TOP = 10;
+const INSET_BOTTOM = 26;
+const CARD_W   = BOX_W - 2 * INSET_X;               // 296
+const CARD_H   = BOX_H - INSET_TOP - INSET_BOTTOM;  // 374
+const CORNER_R = Math.round(CARD_W * 0.1);          // 10 % of the card width
 const HINGE_Y  = CARD_H / 2;
 const HINGE_H  = 4;                   // 4 px dark line across the middle
-// Numeral height = 62 % of the card height (254 px). Inter ExtraBold digits are 0.7286 em tall
-// (measured with the bundled font), so 350 px gives 255 px.
-const FONT_SIZE   = 350;
+// Numeral height = 62 % of the drawn card height (232 px). Inter ExtraBold digits are 0.7286 em tall for "1" and
+// about 0.746 em for rounded digits (measured with the bundled font); 314 px gives 229 to 234 px.
+const FONT_SIZE   = 314;
 const DIGIT_BASE  = HINGE_Y + FONT_SIZE * 0.3643;   // baseline that centres the digit on the hinge
+const SOFT_SHADOW = Object.freeze({ dx: 0, dy: 10, stdDeviation: 9 });   // fits the 14 / 26 px insets
 
-// Optional label: a pill under the card.
+// Optional label: a pill under the card, measured with the font metrics so wide capitals fit.
 const LABEL_FONT  = 32;               // >= TYPE_SCALE minimum (28)
-const LABEL_GAP   = 12;
+const LABEL_GAP   = 12;               // below the cell, clear of the neo hard shadow (card bottom + 18 px)
 const LABEL_PILL_H = 52;
 const LABEL_H     = LABEL_GAP + LABEL_PILL_H;
 const LABEL_MAX   = 20;
-const LABEL_CHAR_W = 0.62;            // average Inter Bold glyph width, in em (estimate; no font access here)
 const LABEL_PAD_X = 22;
 
 // ── Timing (30 fps) ───────────────────────────────────────────────────────────
@@ -115,15 +126,15 @@ function settleOffset(t, flipTimes) {
 }
 
 // ── Layout helpers ────────────────────────────────────────────────────────────
-const hasLabelText = (label) => label !== null && label !== undefined && String(label).length > 0;
+const hasLabelText = (label) => label !== null && label !== undefined && stripControl(label).length > 0;
 
 function labelPillW(label) {
-  return Math.ceil(String(label).length * LABEL_FONT * LABEL_CHAR_W + 2 * LABEL_PAD_X);
+  return Math.ceil(measure(stripControl(label), LABEL_FONT, 700) + 2 * LABEL_PAD_X);
 }
 
-/** Inner content width: the card, or the label pill when that is wider. */
+/** Cell width: the 324 px box, or the label pill when that is wider. */
 function contentW(label) {
-  return hasLabelText(label) ? Math.max(CARD_W, labelPillW(label)) : CARD_W;
+  return hasLabelText(label) ? Math.max(BOX_W, labelPillW(label)) : BOX_W;
 }
 
 function flapTransform(k) {
@@ -149,6 +160,7 @@ export const move = {
     if (label !== null && label !== undefined) {
       if (typeof label !== 'string') return { ok: false, reason: 'label must be text or empty' };
       if (label.length > LABEL_MAX) return { ok: false, reason: `label must be at most ${LABEL_MAX} characters` };
+      if (stripControl(label) !== label) return { ok: false, reason: 'label cannot contain control or hidden characters' };
     }
     const times = readFlipTimes(flipTimes);
     if (times === undefined) return { ok: false, reason: 'flipTimes must be a list of seconds or empty' };
@@ -172,7 +184,7 @@ export const move = {
   size(params, tokens = null) {
     const label = params?.label;
     const pad = panelPad(tokens);
-    return { w: contentW(label) + pad, h: CARD_H + (hasLabelText(label) ? LABEL_H : 0) + pad };
+    return { w: contentW(label) + pad, h: BOX_H + (hasLabelText(label) ? LABEL_H : 0) + pad };
   },
 
   frame(t, d, params, style) {
@@ -201,13 +213,14 @@ export const move = {
     const pad = panelPad(style);
     const label_ = hasLabelText(label);
     const svgW = W + pad;
-    const svgH = CARD_H + (label_ ? LABEL_H : 0) + pad;
+    const svgH = BOX_H + (label_ ? LABEL_H : 0) + pad;
     const cardX = (W - CARD_W) / 2;
-    const pivotX = cardX + CARD_W / 2;
+    const pivotX = cardX + CARD_W / 2;       // the pop scales about the card centre
+    const pivotY = INSET_TOP + CARD_H / 2;
 
-    const { beforeClip } = panelElements(style, { x: cardX, y: 0, w: CARD_W, h: CARD_H, r: CORNER_R, seed: 0, filterId: 'cf-sh' });
+    const { beforeClip } = panelElements(style, { x: cardX, y: INSET_TOP, w: CARD_W, h: CARD_H, r: CORNER_R, seed: 0, filterId: 'cf-sh' });
 
-    const numeral = `<g transform="translate(0,${drift})"><text x="${n2(CARD_W / 2)}" y="${n2(DIGIT_BASE)}" font-family="Inter" font-weight="800" font-size="${FONT_SIZE}" fill="${pal.numeral}" text-anchor="middle">${num}</text></g>`;
+    const numeral = `<g transform="translate(0,${drift})"><text x="${n2(CARD_W / 2)}" y="${n2(DIGIT_BASE)}" font-family="Inter" font-weight="800" font-size="${FONT_SIZE}" fill="${pal.numeral}" text-anchor="middle">${Number(num)}</text></g>`;
     const face = `<rect x="0" y="0" width="${CARD_W}" height="${CARD_H}" fill="${pal.face}"/>`;
     const accentBar = pal.accent ? `<rect x="0" y="0" width="${CARD_W}" height="6" fill="${pal.accent}"/>` : '';
 
@@ -229,22 +242,27 @@ export const move = {
 
     // hinglish-ok: the label is on-video content chosen by the director or the editor, never UI text
     const labelEl = label_
-      ? `<rect x="${n2((W - labelPillW(label)) / 2)}" y="${CARD_H + LABEL_GAP}" width="${labelPillW(label)}" height="${LABEL_PILL_H}" rx="${LABEL_PILL_H / 2}" fill="${pal.labelFill}"${pal.neo ? ' stroke="#111111" stroke-width="4"' : ''}/>`
-        + `<text x="${n2(W / 2)}" y="${CARD_H + LABEL_GAP + 36}" font-family="Inter" font-weight="700" font-size="${LABEL_FONT}" fill="${pal.labelInk}" text-anchor="middle">${esc(label)}</text>`
+      ? `<rect x="${n2((W - labelPillW(label)) / 2)}" y="${BOX_H + LABEL_GAP}" width="${labelPillW(label)}" height="${LABEL_PILL_H}" rx="${LABEL_PILL_H / 2}" fill="${pal.labelFill}"${pal.neo ? ' stroke="#111111" stroke-width="4"' : ''}/>`
+        + `<text x="${n2(W / 2)}" y="${BOX_H + LABEL_GAP + 36}" font-family="Inter" font-weight="700" font-size="${LABEL_FONT}" fill="${pal.labelInk}" text-anchor="middle">${esc(label)}</text>`
       : '';
 
     const defs = `<defs>`
       + `<clipPath id="cf-card"><rect x="0" y="0" width="${CARD_W}" height="${CARD_H}" rx="${CORNER_R}"/></clipPath>`
       + `<clipPath id="cf-top"><rect x="0" y="0" width="${CARD_W}" height="${HINGE_Y}"/></clipPath>`
       + `<clipPath id="cf-bot"><rect x="0" y="${HINGE_Y}" width="${CARD_W}" height="${HINGE_Y}"/></clipPath>`
+      + panelFilterDef(style, 'cf-sh', SOFT_SHADOW)
       + `</defs>`;
 
-    const cy = CARD_H / 2;
+    // Blue and pink: a soft shadow under the card, cast by a card-shaped body drawn OUTSIDE the clip so it is not cut off.
+    const shadowBody = !pal.neo && style?.mainCardShadow
+      ? `<rect x="0" y="0" width="${CARD_W}" height="${CARD_H}" rx="${CORNER_R}" fill="${pal.face}" filter="url(#cf-sh)"/>`
+      : '';
     return `<svg xmlns="http://www.w3.org/2000/svg" width="${svgW}" height="${svgH}">`
       + defs
-      + `<g opacity="${opacity}" transform="translate(${n2(pivotX)},${n2(cy)}) scale(${scale}) translate(${n2(-pivotX)},${n2(-cy)})">`
+      + `<g opacity="${opacity}" transform="translate(${n2(pivotX)},${n2(pivotY)}) scale(${scale}) translate(${n2(-pivotX)},${n2(-pivotY)})">`
       + beforeClip
-      + `<g transform="translate(${n2(cardX)},0)">`
+      + `<g transform="translate(${n2(cardX)},${INSET_TOP})">`
+      + shadowBody
       + `<g clip-path="url(#cf-card)">${back}${topFlap}${botFlap}${hinge}</g>`
       + neoOutline
       + `</g>`
