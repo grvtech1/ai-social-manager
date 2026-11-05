@@ -11,7 +11,7 @@ import { mountFullAi } from './studio-fullai.js';
 import { qcPlayerHtml, wireQcPlayer } from './studio-qc-player.js';
 import { openFeedback } from './feedback-box.js';
 import { openAiClips } from './ai-clips.js';
-import { nearbyVideos, SPACING_HOURS, zonedMs, publishButtonLabel, publishDoneText, nextFreeSlot, slotText, facebookBlock, approveReason, approveCardState, buildPublishRequest } from '../publish-spacing.js'; // R4-W1
+import { nearbyVideos, SPACING_HOURS, zonedMs, publishButtonLabel, publishDoneText, nextFreeSlot, slotText, facebookBlock, approveReason, approveCardState, buildPublishRequest, staleSlotAction, slotPassedText } from '../publish-spacing.js'; // R4-W1
 import { screenPanel } from './screen-panel.js';
 import { openAiCompare, sceneAskField } from './ai-compare.js';
 import { mountHookCheck } from './studio-hookcheck.js';
@@ -790,7 +790,8 @@ export function openPublish(item, refresh, media = {}) {
       <div class="small text-bad" id="pub-when-err" data-err="when" role="alert"></div>
     </div>
     <div data-spacing></div>
-    <button class="btn primary" data-go type="button">Schedule</button>`.toString(), {
+    <button class="btn primary" data-go type="button">Schedule</button>
+    <div data-slot-status role="status" aria-live="polite"></div>`.toString(), {
     onMount: (body) => {
       // Trial Reel select: populated after we know whether the account is ineligible.
       const trialSlot = body.querySelector('[data-trial-reel]');
@@ -834,6 +835,7 @@ export function openPublish(item, refresh, media = {}) {
           : '');
       };
       const sync = () => {
+        mount(q('[data-slot-status]'), ''); // R4-W1 review change (F2): the "that time has passed" line goes when anything changes
         for (const e of body.querySelectorAll('[data-err]')) e.textContent = '';
         for (const x of body.querySelectorAll('[aria-invalid]')) x.removeAttribute('aria-invalid');
         q('[data-pick]').hidden = choice() !== 'pick';
@@ -841,8 +843,9 @@ export function openPublish(item, refresh, media = {}) {
         q('[data-go]').textContent = publishButtonLabel({ choice: choice(), platformCount: pfChecked().length, whenText: w ? slotText(w, { tz: state.tz }) : '' });
         nudge();
       };
+      const findSlot = (now = Date.now()) => nextFreeSlot(posts, { contentId: item.id, now, time: state.settings?.publishing.postTimes.youtube ?? '18:30', tz: state.tz, plannedAt: item.scheduled_at });
       const syncSlot = () => {
-        slot = nextFreeSlot(posts, { contentId: item.id, time: state.settings?.publishing.postTimes.youtube ?? '18:30', tz: state.tz, plannedAt: item.scheduled_at });
+        slot = findSlot();
         const text = slotText(slot, { tz: state.tz });
         q('[data-slot-text]').textContent = slot.planned ? `Your planned time: ${text}` : cap(text);
         if (!slot.date && choice() === 'slot') q('[name=when][value=pick]').checked = true; // R4-W1 review fix (F3): no usable day was found: start from "Pick a time"
@@ -871,13 +874,20 @@ export function openPublish(item, refresh, media = {}) {
         await refresh();
       }, STUDIO.fbVersionToast));
       q('[data-go]').onclick = (e) => {
+        const now = Date.now();
+        const stale = staleSlotAction({ choice: choice(), slot, fresh: findSlot(now), tz: state.tz, now });
+        // R4-W1 review change (F2): the slot he was shown has passed (the dialog stayed open). Never publish at a time he has not seen:
+        // show the new time on the button and the slot line, say so in a status line, put the focus on the button and send NOTHING.
+        if (stale === 'refresh') {
+          syncSlot();
+          sync();
+          mount(q('[data-slot-status]'), html`<p class="alert warn small">${slotPassedText(slotText(slot, { tz: state.tz }))}</p>`);
+          return q('[data-go]').focus();
+        }
+        // No fresh slot either (F2, F3): switch to "Pick a time" so the error below is in view (it sits in the Pick-a-time part, hidden otherwise).
+        if (stale === 'pick') { q('[name=when][value=pick]').checked = true; sync(); }
         const pf = pfChecked();
-        const build = () => buildPublishRequest({ choice: choice(), slot, picked: picked(), platforms: pf, trial: pf.includes('instagram') ? q('[name=igTrial]')?.value || null : null, tz: state.tz });
-        let req = build();
-        // R4-W1 review fix (F2, F3): the slot passed while the dialog stayed open, or none could be found. Look for the next free slot again;
-        // if there is still none, switch to "Pick a time" so the message shows (the message sits in the Pick-a-time part, hidden otherwise).
-        if (req.field === 'slot') { syncSlot(); sync(); req = build(); }
-        if (req.field === 'slot') { q('[name=when][value=pick]').checked = true; sync(); req = build(); }
+        const req = buildPublishRequest({ choice: choice(), slot, picked: picked(), platforms: pf, trial: pf.includes('instagram') ? q('[name=igTrial]')?.value || null : null, tz: state.tz, now });
         if (req.error) return refuse(req.field === 'pf' ? 'pf' : 'when', req.error, req.field === 'pf' ? (q('[name=pf]:not(:disabled)') ?? q('[name=when]:checked')) : q(req.field === 'time' ? '[name=time]' : '[name=date]'));
         return act(e.target, async () => {
           await api('POST', `/api/content/${item.id}/publish`, req.body);

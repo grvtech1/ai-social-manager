@@ -108,11 +108,29 @@ export function buildPublishRequest({ choice, slot = null, picked = null, platfo
   const date = w?.date ?? '';
   const time = w?.time ?? '';
   const at = date && time ? zonedMs(date, time, tz) : NaN;
-  if (choice === 'slot') return at > now ? { body: { ...head, date, time } } : { error: 'That time has passed.', field: 'slot' };
+  if (choice === 'slot') return slotAhead(slot, tz, now) ? { body: { ...head, date, time } } : { error: 'That time has passed.', field: 'slot' };
   if (!Number.isFinite(at)) return { error: 'Pick a day and time.', field: date && !time ? 'time' : 'date' };
   if (at <= now) return { error: 'Pick a time in the future.', field: 'date' };
   return { body: { ...head, date, time } };
 }
+
+/** True when the slot ({ date, time }) is readable and still ahead of `now` (ms). */
+const slotAhead = (slot, tz, now) => Boolean(slot?.date && slot?.time) && zonedMs(slot.date, slot.time, tz) > now;
+
+/**
+ * R4-W1 review change (F2): what the Publish button does on a click, before anything is sent.
+ * 'send'    = go on (the choice is not the slot, or the slot he was shown is still ahead);
+ * 'refresh' = the shown slot has passed but a fresh one is ahead (`fresh`): show the new time and send NOTHING, he presses again;
+ * 'pick'    = the shown slot has passed and there is no fresh one: switch to "Pick a time" and ask.
+ * It never says 'send' for a slot that buildPublishRequest() would refuse.
+ */
+export function staleSlotAction({ choice, slot = null, fresh = null, tz, now = Date.now() }) {
+  if (choice !== 'slot' || slotAhead(slot, tz, now)) return 'send';
+  return slotAhead(fresh, tz, now) ? 'refresh' : 'pick';
+}
+
+/** The status line after a click on a slot that has passed; `text` = slotText() of the new slot. */
+export const slotPassedText = (text) => `That time has passed. The next free slot is ${text}. Press the button again to confirm.`;
 
 /** The Publish dialog's button says what will happen: "Publish now to 2 platforms" · "Schedule for today, 6:30 PM". */
 export function publishButtonLabel({ choice, platformCount = 0, whenText = '' }) {
