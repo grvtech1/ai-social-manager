@@ -15,6 +15,10 @@ const files = (dir, ext = ['.js']) => (!fs.existsSync(dir) ? [] : fs.readdirSync
   return e.isDirectory() ? files(p, ext) : ext.some((x) => p.endsWith(x)) ? [p] : [];
 }));
 // Comments say "style=" when they explain this rule; data-*-style attributes are not styles.
+// R4-V2 F3: detectors, also run on fixture strings at the end so a weakened pattern fails the test. A body on a later line counts.
+const INLINE_SCRIPT = /<script(?![^>]*\bsrc\s*=)[^>]*>\s*[^<\s]/i;
+// ways v2 JS could put a stylesheet on the page (setting el.style.prop = … stays allowed, as in v1)
+const STYLE_BUILDERS = [/<style[\s>]/i, /createElement\(\s*['"`]style['"`]/, /\.insertRule\(/, /\.cssText\s*\+?=/, /adoptedStyleSheets/, /new\s+CSSStyleSheet\(/];
 const withoutComments = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\s\/\/ .*$/gm, '');
 
 test('no style="" attribute in front-end markup (the CSP would block it)', () => {
@@ -39,6 +43,26 @@ test('no <style> element inside a JS string in front-end code', () => {
   assert.deepEqual(hits.map((f) => path.relative(path.resolve('public'), f)), []);
 });
 
+// R4-V2 F3: public/v2 JS must not build a stylesheet either (createElement('style'), insertRule, cssText, adoptedStyleSheets).
+test('public/v2 JS builds no stylesheet (createElement style, insertRule, cssText, adoptedStyleSheets)', () => {
+  const dir = path.resolve('public/v2');
+  const hits = files(dir).filter((file) => STYLE_BUILDERS.some((re) => re.test(withoutComments(fs.readFileSync(file, 'utf8'))))).map((f) => path.relative(dir, f));
+  assert.deepEqual(hits, []);
+});
+
+test('the detectors catch their fixtures (a multi-line inline script, a built stylesheet) and spare el.style.prop =', () => {
+  assert.ok(INLINE_SCRIPT.test('<script>\n  alert(1)\n</script>'));
+  assert.ok(INLINE_SCRIPT.test('<script type="module">x()</script>'));
+  assert.ok(!INLINE_SCRIPT.test('<script src="/v2/app.js"></script>'));
+  assert.ok(!INLINE_SCRIPT.test('<script type="module" src="/v2/app.js">\n</script>'));
+  for (const bad of ["document.createElement('style')", 'sheet.insertRule(".a{}")', 'el.style.cssText = "a:b"', 'el.style.cssText += "a:b"', 'document.adoptedStyleSheets = [s]', 'new CSSStyleSheet()', 'h = `<style>a{}</style>`']) {
+    assert.ok(STYLE_BUILDERS.some((re) => re.test(bad)), bad);
+  }
+  for (const ok of ['el.style.left = "4px"', 'el.style.setProperty("--x", "1")', "document.createElement('div')"]) {
+    assert.ok(!STYLE_BUILDERS.some((re) => re.test(ok)), ok);
+  }
+});
+
 // R4-V2 F3: the v2 pages themselves (HTML) carry no style attribute, no <style>, no inline handler and no inline script.
 test('public/v2 HTML: no style=, no <style>, no inline on…= handler, no inline <script>', () => {
   const hits = [];
@@ -48,7 +72,7 @@ test('public/v2 HTML: no style=, no <style>, no inline on…= handler, no inline
     if (/\sstyle\s*=/i.test(html)) hits.push(`${rel}: style attribute`);
     if (/<style[\s>]/i.test(html)) hits.push(`${rel}: <style> element`);
     if (/\son[a-z]+\s*=/i.test(html)) hits.push(`${rel}: inline event handler`);
-    if (/<script(?![^>]*\bsrc\s*=)[^>]*>[^<\s]/i.test(html)) hits.push(`${rel}: inline <script>`);
+    if (INLINE_SCRIPT.test(html)) hits.push(`${rel}: inline <script>`);
   }
   assert.deepEqual(hits, []);
 });
