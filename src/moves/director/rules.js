@@ -543,6 +543,29 @@ export function proposeInstances(scenes, transcript) {
     }
   }
 
+  // ── pass 4d: huge-strike — "galat WORD" triggers a myth-bust huge strikethrough ─
+  // hinglish-ok: "galat" = wrong/incorrect — the director parses his Hinglish narration
+  for (const scene of scenes) {
+    const sw = scene.words ?? [];
+    for (let i = 0; i < sw.length; i += 1) {
+      if (clean(sw[i].text) !== 'galat') continue;
+      const w1 = sw[i + 1];
+      if (!w1) continue;
+      // "galat hai" / "galat nahi": the next word is a verb, not the thing being struck out
+      const HS_SKIP = new Set(['hai', 'hain', 'hota', 'hoti', 'ho', 'tha', 'thi', 'the', 'nahi', 'nahin', 'bilkul', 'to', 'toh', 'bhi', 'se', 'ka', 'ki', 'ke', 'ko', 'me', 'mein']); // hinglish-ok: the director parses his Hinglish narration
+      if (HS_SKIP.has(clean(w1.text))) continue;
+      const wordUpper = w1.text.toUpperCase().replace(/[^A-Z0-9]/g, '');
+      if (!wordUpper || wordUpper.length < 1 || wordUpper.length > 10) continue;
+      proposals.push({
+        move:   'huge-strike',
+        anchor: { wordIdx: sw[i].idx, phrase: 'galat' },
+        params: { text: wordUpper },
+        duration: DEFAULT_DURATION,
+      });
+      i += 1; // consumed "galat" + WORD
+    }
+  }
+
   // ── pass 5: fill totals for progress-chip / step-card / chapter-dots ────────
   // Uses _fillTotals (immutable map) — returns a new array with new objects.
   proposals = _fillTotals(proposals);

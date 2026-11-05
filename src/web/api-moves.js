@@ -122,6 +122,9 @@ function coerceParams(params, schema) {
     if (desc.type === 'list' && typeof result[key] === 'string') {
       // Newlines only: a string with no newline becomes a single-item array.
       result[key] = result[key].split('\n').map((s) => s.trim()).filter(Boolean);
+    } else if (desc.type === 'text' && desc.optional === true && typeof result[key] === 'string' && result[key].trim() === '') {
+      // optional text left blank in the editor: same as not set (huge-strike replacement / strikeColor)
+      delete result[key];
     } else if (desc.type === 'number' && result[key] === 0) {
       // blank number field: 0 means the user cleared the input.
       // Replace with schema default when: (a) 0 is below min, or (b) default is not 0/undefined.
