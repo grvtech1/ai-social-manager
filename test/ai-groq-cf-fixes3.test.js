@@ -75,7 +75,8 @@ test('a leg spent on some models only (the others busy) is not a spent day: retr
 
 // ── 2. Saving the same key again cannot reset the budget ────────────────────
 
-test('re-saving the same value keeps the leg\'s budget (the circuit is still asked again); a different value restarts it', () => {
+test('re-saving the same value keeps the leg\'s budget (the circuit is still asked again); a different value restarts it', (t) => {
+  t.mock.method(Date, 'now', () => DAY); // forgetLegFailures reads the real clock; the seeded budget is the 4 Nov day
   const db = freshDb();
   const spent = { calls: 800, tokens: 160_000, neurons: 7_900, spentUntil: MIDNIGHT };
   seed(db, { groq: spent, cloudflare: spent });

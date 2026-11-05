@@ -160,7 +160,8 @@ test('no copy promises that nothing can be charged: a paid account can still be 
 
 // ── D. Budget housekeeping ──────────────────────────────────────────────────
 
-test('saving a new key, token or account ID for a leg also clears that leg\'s budget (counts and spent day), no other leg', () => {
+test('saving a new key, token or account ID for a leg also clears that leg\'s budget (counts and spent day), no other leg', (t) => {
+  t.mock.method(Date, 'now', () => DAY); // forgetLegFailures reads the real clock; the seeded budget is the 4 Nov day
   const db = freshDb();
   const spent = { calls: 800, tokens: 160_000, neurons: 8_100, spentUntil: MIDNIGHT };
   for (const [slot, leg, other] of [['groq_api_key', 'groq', 'cloudflare'], ['cloudflare_api_token', 'cloudflare', 'groq'], ['cloudflare_account_id', 'cloudflare', 'groq']]) {
