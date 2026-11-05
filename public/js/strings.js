@@ -134,9 +134,11 @@ export const STUDIO = Object.freeze({
 export const HOME = Object.freeze({
   // Hero next-step panel
   nextStepApproved_eyebrow: 'Next step',
-  nextStepApproved_btn: 'Post now',
+  nextStepApproved_btn: 'Open to publish', // R4-W1 (Q2)
   nextStepApproved_headline: (title) => title ? `Post "${title}".` : 'Post the ready video.',
-  nextStepApproved_sub: 'All checks passed. Ready to publish.',
+  // R4-W1 (Q2): "All checks passed" only when the warnings are known to be 0; unknown says nothing about the checks.
+  nextStepApproved_sub: (warnings) => (warnings > 0 ? `Ready to publish · ${warnings} warning${warnings > 1 ? 's' : ''} accepted`
+    : warnings === 0 ? 'All checks passed. Ready to publish.' : 'Ready to publish.'),
 
   nextStepReview_eyebrow: 'Review needed',
   nextStepReview_btn: 'Review',

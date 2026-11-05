@@ -6,7 +6,7 @@ import { KAGGLE_SECRET_NAMES } from '../core/secrets.js';
 import { tgEscape } from '../notify/telegram-api.js';
 import { lastBackupOutcome } from './backup.js';
 
-const WARN_EXPIRY_DAYS = 7;
+export const WARN_EXPIRY_DAYS = 7; // R4-W1: also the window of the Overview "sign-in ends" alert (src/web/api-core.js)
 const DISK_AMBER_GB = 5;
 const DISK_RED_GB = 2;
 const BACKUP_AMBER_DAYS = 2;

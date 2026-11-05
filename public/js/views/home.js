@@ -9,6 +9,7 @@ import { myVideosSection, wireMyVideos } from './home-my-videos.js';
 import { briefSection } from './home-brief.js';
 import { HOME } from '../strings.js';
 import { describeStatus } from '../status.js';
+import { splitAlerts, attentionCard } from './overview.js'; // R4-W1 (Q1): the same problem list as Overview
 
 const STEPS = ['Script', 'Record', 'Edit', 'Review', 'Post'];
 
@@ -25,18 +26,46 @@ function stateClass(s) {
   return '';
 }
 
+/**
+ * R4-W1 (Q1): the hero step plus the problems that must show ABOVE it (failed uploads or jobs, a paused worker,
+ * an expired connection). `approved` = { id, title, state, warnings } of the ready video, see approvedVideo().
+ */
+export function heroStep(o, approved = null) {
+  return { ...nextStep(o, approved), problems: splitAlerts(o).problems };
+}
+
+/**
+ * R4-W1 (Q2): an approved video is in neither reviewQueue nor inProgress, so ask for it (both endpoints exist) to
+ * link it and count its QC warnings. Returns null when it cannot be found: the hero then says nothing about checks.
+ */
+async function approvedVideo(o) {
+  if (!(o.counts?.approved > 0)) return null;
+  try {
+    const [it] = await api('GET', '/api/content?state=approved');
+    if (!it) return null;
+    const d = await api('GET', `/api/content/${it.id}`).catch(() => null);
+    const checks = d?.qc?.checks;
+    return {
+      id: it.id, title: it.title, state: 'approved',
+      // R4-W1 review fix (F1): a red check approved with a reason keeps status 'fail'; it is accepted too, so it counts. Manual checks are always acknowledged: left out.
+      warnings: Array.isArray(checks) ? checks.filter((x) => x.status === 'warn' || x.status === 'fail').length : null,
+      cover: d?.urls?.cover ?? d?.urls?.scenes?.[0] ?? null,
+    };
+  } catch { return null; }
+}
+
 /** The most important next step for the Today's work hero panel. */
-function heroStep(o) {
+function nextStep(o, approved) {
   const c = o.counts ?? {};
   const q = o.reviewQueue ?? [];
   const ip = o.inProgress ?? [];
 
   if ((c.approved ?? 0) > 0) {
-    const it = q.find((x) => x.state === 'approved') ?? ip.find((x) => x.state === 'approved');
+    const it = approved ?? q.find((x) => x.state === 'approved') ?? ip.find((x) => x.state === 'approved');
     return {
       eyebrow: HOME.nextStepApproved_eyebrow,
       headline: HOME.nextStepApproved_headline(it ? shorten(it.title) : null),
-      sub: HOME.nextStepApproved_sub,
+      sub: HOME.nextStepApproved_sub(it?.warnings),
       btn: HOME.nextStepApproved_btn,
       href: it ? `#/studio/${it.id}` : '#/studio',
       item: it,
@@ -172,7 +201,8 @@ export async function render(el) {
       api('GET', '/api/ai/health').catch(() => null),
       api('GET', '/api/ops').catch(() => null),
     ]);
-    const ns = heroStep(o);
+    const ready = await approvedVideo(o); // R4-W1 (Q2)
+    const ns = heroStep(o, ready);
     const c = o.counts ?? {};
 
     // Running list (review queue + in-progress, deduped)
@@ -196,6 +226,7 @@ export async function render(el) {
         })
     );
 
+    if (ready?.cover) covers[ready.id] = ready.cover; // R4-W1 (Q2): the ready video is the hero, so it gets its cover
     const today = new Date().toLocaleDateString('en-IN', { timeZone: state.tz || 'Asia/Kolkata', weekday: 'long', day: 'numeric', month: 'long' });
 
     // Hero thumbnail — pre-compute so no IIFE in template
@@ -244,6 +275,9 @@ export async function render(el) {
 
     mount(el, html`
       <div class="home-wrap">
+
+        <!-- R4-W1 (Q1): problems first, above the hero -->
+        ${ns.problems.length ? attentionCard(o) : ''}
 
         <!-- Hero: headline + thumbnail (2-column on desktop) -->
         <div class="hero-row">
@@ -295,16 +329,7 @@ export async function render(el) {
           <div><strong>${HOME.firstVideoAlert_heading}</strong><p class="muted-p">${HOME.firstVideoAlert_body}</p></div>
           <a class="btn-cta" href="#/research">${HOME.firstVideoAlert_btn} &rarr;</a>
         </div>` : ''}
-
-        <!-- Quick links -->
-        <div class="home-quicklinks">
-          <a class="btn" href="#/studio">Videos</a>
-          <a class="btn" href="#/research">Ideas</a>
-          <a class="btn" href="#/analytics">Results &amp; Reports</a>
-          <a class="btn" href="#/calendar">Calendar</a>
-          <a class="btn" href="#/publishing">Publishing</a>
-          <a class="btn" href="#/operations">Operations</a>
-        </div>
+        <!-- R4-W1 (Q5a): the footer chips are removed -->
       </div>
     `);
     wireMyVideos(el, mine);

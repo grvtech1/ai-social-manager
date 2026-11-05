@@ -35,7 +35,6 @@
 .home-section-title { margin: 0; font-size: var(--text-2xl); font-weight: 900; letter-spacing: -.03em; }
 .home-see-all       { font-size: var(--text-sm); font-weight: 700; color: var(--muted); text-decoration: none; }
 .vc-placeholder     { height: 100%; display: grid; place-items: center; font-size: 2rem; color: var(--border); }
-.home-quicklinks    { display: flex; gap: 10px; flex-wrap: wrap; margin-top: var(--space-6); padding-top: var(--space-5); border-top: 2px solid var(--border); }
 @media (max-width: 900px) {
   .hero-row { display: block; }
 }

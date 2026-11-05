@@ -1,7 +1,7 @@
 import { api, act, html, mount, badge, fmtDate, tabs, field, readForm, markdown, raw, state } from '../lib.js';
 
 export async function render(el) {
-  mount(el, html`<div class="view-head"><div><h1>Reports &amp; learning</h1><p class="muted">Weekly reports state how strong the evidence is. Patterns are saved with their evidence, and one viral post is never treated as a rule.</p></div></div><div class="tabs" id="l-tabs"></div><div id="l-body"></div>`);
+  mount(el, html`<div class="view-head"><div><h2>Reports &amp; learning</h2><p class="muted">Weekly reports state how strong the evidence is. Patterns are saved with their evidence, and one viral post is never treated as a rule.</p></div></div><div class="tabs" id="l-tabs"></div><div id="l-body"></div>`);
   const body = el.querySelector('#l-body');
   const views = {
     async reports() {
