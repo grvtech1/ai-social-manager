@@ -9,7 +9,7 @@ import { workerHealth } from '../jobs/worker.js';
 import { cancelJob, jobEvents, getJob, listJobs, retryJob, enqueue, resumePaused } from '../jobs/queue.js';
 import { loadPricing, spendSummary } from '../core/costs.js';
 import { deleteBackup, lastBackupOutcome, listBackups, stageRestore, verifyBackup, validateCopyToDir } from '../ops/backup.js';
-import { connectionHealth } from '../ops/health.js';
+import { connectionHealth, WARN_EXPIRY_DAYS } from '../ops/health.js';
 import { jobPulse } from '../ops/pulse.js';
 import { stageVaultRestore, vaultStatus, verifyVaultSnapshot } from '../ops/vault.js';
 import { KOKORO_VOICES, kokoroModelReady, listSapiVoices, previewKokoro } from '../media/tts.js';
@@ -53,13 +53,14 @@ const POST_STATE_LABEL = Object.freeze({
 });
 
 // A sign-in needs the owner only when its credential has a real end date (same facts as ops/health.js EXPIRY_PLATFORMS):
-// Instagram's 60-day token is renewed daily from 20 days before its end, so an end within 3 days means that renewal is
-// not working. YouTube's token_expires_at is the 1-hour access token (renewed on use) and Facebook page tokens never end.
+// Instagram's 60-day token is renewed daily from 20 days before its end, so an end within WARN_EXPIRY_DAYS (7, the same
+// window the Telegram connection doctor uses) means that renewal is not working. YouTube's token_expires_at is the 1-hour
+// access token (renewed on use) and Facebook page tokens never end.
 const SIGN_IN_END_PLATFORMS = new Set(['instagram']);
-const SIGN_IN_WARN_DAYS = 3;
 
 function dayLabel(ms, timeZone) {
-  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone, weekday: 'short', day: 'numeric', month: 'short' }).formatToParts(ms).map((x) => [x.type, x.value]));
+  // en-US, not en-GB: the parts are put in "Sun 8 Nov" order by hand, and en-GB writes September as "Sept" (Node 24 ICU).
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short', day: 'numeric', month: 'short' }).formatToParts(ms).map((x) => [x.type, x.value]));
   return `${p.weekday} ${p.day} ${p.month}`;
 }
 
@@ -70,7 +71,7 @@ export function signInEndingAlert(platform, account, now, timeZone) {
   if (Number.isNaN(endsAt)) return null;
   const label = PLATFORM_LABEL[platform];
   if (endsAt <= now) return { level: 'danger', text: `${label} sign-in has ended. Reconnect now; it takes about 1 minute.`, action: 'publishing' };
-  if (endsAt - now > SIGN_IN_WARN_DAYS * 86_400_000) return null;
+  if (endsAt - now > WARN_EXPIRY_DAYS * 86_400_000) return null;
   return { level: 'warn', text: `${label} sign-in ends ${dayLabel(endsAt, timeZone)}. Reconnect now; it takes about 1 minute.`, action: 'publishing' };
 }
 

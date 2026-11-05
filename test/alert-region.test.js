@@ -69,11 +69,12 @@ test('when the error toast goes away, the alert region is emptied (only if it st
   assert.equal(region.textContent, 'Something newer', 'a newer message is not wiped by an older toast');
 });
 
-test('a page without #alert-region still shows the toast and does not throw', () => {
+test('a page without #alert-region still shows the toast, does not throw, and does NOT hide the toast (else the error is announced nowhere)', () => {
   reset();
   region = null;
   assert.doesNotThrow(() => toast('Could not save.', 'bad'));
   assert.equal(toastsBox.children.length, 1);
+  assert.equal(toastsBox.children[0].attrs['aria-hidden'], undefined, 'the polite #toasts region announces it instead');
 });
 
 test('index.html: one assertive #alert-region (visually hidden) beside the one polite #toasts', () => {

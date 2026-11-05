@@ -107,11 +107,11 @@ export function toast(message, kind = '') {
   const el = document.createElement('div');
   el.className = `toast ${kind}`;
   el.textContent = message;
-  // R4-W1: an error is announced once, assertively, in #alert-region; its visible toast is hidden from screen readers
-  // so the polite #toasts region does not read it again. Clearing first makes a repeated message announce again.
+  // R4-W1: an error is announced once, assertively, in #alert-region; its visible toast is then hidden from screen readers
+  // so the polite #toasts region does not read it again (without #alert-region the toast stays the announcement).
+  // Clearing first makes a repeated message announce again.
   const region = kind === 'bad' ? document.getElementById('alert-region') : null;
-  if (kind === 'bad') el.setAttribute('aria-hidden', 'true');
-  if (region) { region.textContent = ''; region.textContent = message; }
+  if (region) { el.setAttribute('aria-hidden', 'true'); region.textContent = ''; region.textContent = message; }
   document.getElementById('toasts').appendChild(el);
   setTimeout(() => {
     el.remove();

@@ -35,6 +35,13 @@ test('TITLES holds the glossary names', () => {
   assert.equal(TITLES.calendar, 'Calendar');
 });
 
+// learning.js is rendered inside the Stats page (analytics.js, Learning tab), so it must not add a second h1.
+test('learning.js: no h1 of its own (it lives inside Stats); its heading is an h2', () => {
+  const src = read('views', 'learning.js');
+  assert.deepEqual([...src.matchAll(/<h1[^>]*>/g)], []);
+  assert.match(src, /<h2>Reports &amp; learning<\/h2>/);
+});
+
 for (const [file, key] of Object.entries(VIEWS)) {
   test(`${file}: the page has one h1 and it reads "${TITLES[key]}"`, () => {
     const h1s = [...read('views', file).matchAll(/<h1[^>]*>([^<]*)<\/h1>/g)].map((m) => m[1].trim());

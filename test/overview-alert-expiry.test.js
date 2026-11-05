@@ -5,9 +5,13 @@
 //   - Facebook:  a page token that does not end; token_expires_at is null.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { freshDb, settingsFor } from './helpers.js';
 import { saveAccount } from '../src/publishing/oauth.js';
 import * as apiCore from '../src/web/api-core.js';
+import * as health from '../src/ops/health.js';
 
 const DAY = 86_400_000;
 const NOW = Date.parse('2026-11-05T06:00:00Z');
@@ -25,9 +29,42 @@ test('the day is told in the owner\'s time zone, not UTC', () => {
   assert.match(a.text, /^Instagram sign-in ends Sun 8 Nov\. /);
 });
 
-test('Instagram ending in 5 days: nothing yet (the daily job renews it from 20 days before the end)', () => {
-  assert.equal(ending('instagram', { status: 'connected', token_expires_at: at(NOW + 5 * DAY) }), null);
+test('Instagram ending in 5 days: a warn too (the window is the same 7 days the Telegram connection doctor uses)', () => {
+  const a = ending('instagram', { status: 'connected', token_expires_at: at(NOW + 5 * DAY) });
+  assert.equal(a?.level, 'warn');
+  assert.match(a.text, /^Instagram sign-in ends Tue 10 Nov\. /);
+});
+
+test('Instagram ending in 8 days or more: nothing yet (the daily job renews it from 20 days before the end)', () => {
+  assert.equal(ending('instagram', { status: 'connected', token_expires_at: at(NOW + 8 * DAY) }), null);
   assert.equal(ending('instagram', { status: 'connected', token_expires_at: at(NOW + 46 * DAY) }), null, 'the real account today: 46 days left');
+});
+
+// R4-W1 W1-D F2: ONE window. api-core uses the very constant health.js uses for its Telegram "token expires in Nd" warning.
+test('the window is health.js WARN_EXPIRY_DAYS (7), the same exported constant api-core uses', () => {
+  assert.equal(health.WARN_EXPIRY_DAYS, 7);
+  const src = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src', 'web', 'api-core.js'), 'utf8');
+  assert.match(src, /import \{[^}]*\bWARN_EXPIRY_DAYS\b[^}]*\} from '\.\.\/ops\/health\.js'/, 'imported, not copied');
+  assert.doesNotMatch(src, /(const|let) \w*WARN\w*DAYS\s*=\s*\d/, 'no second number');
+  const edge = (ms) => ending('instagram', { status: 'connected', token_expires_at: at(NOW + ms) });
+  assert.equal(edge(health.WARN_EXPIRY_DAYS * DAY)?.level, 'warn', 'follows the constant, not a copy');
+  assert.equal(edge(health.WARN_EXPIRY_DAYS * DAY + 1000), null);
+});
+
+// R4-W1 W1-D F3: the edges.
+test('boundaries: exactly 7 days left is a warn, exactly now is danger, one second past 7 days is nothing', () => {
+  const edge = (ms) => ending('instagram', { status: 'connected', token_expires_at: at(NOW + ms) });
+  assert.equal(edge(7 * DAY)?.level, 'warn');
+  assert.equal(edge(7 * DAY + 1000), null);
+  assert.equal(edge(1000)?.level, 'warn', 'one second left');
+  assert.equal(edge(0)?.level, 'danger', 'ends exactly now');
+  assert.equal(edge(-1000)?.level, 'danger');
+});
+
+// R4-W1 W1-D F1: Node's en-GB writes September as "Sept"; the label must say "Sep" like the other months say 3 letters.
+test('a September date reads "Sep" (fixed date, so this test never rots)', () => {
+  const a = apiCore.signInEndingAlert('instagram', { status: 'connected', token_expires_at: '2026-09-12T08:00:00Z' }, Date.parse('2026-09-10T00:00:00Z'), 'UTC');
+  assert.equal(a.text, 'Instagram sign-in ends Sat 12 Sep. Reconnect now; it takes about 1 minute.');
 });
 
 test('Instagram whose end date has passed while the status still says connected: danger', () => {
