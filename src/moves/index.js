@@ -43,11 +43,10 @@ import { move as dotGrid } from './lib/dot-grid.js';
 import { move as kineticWord } from './lib/kinetic-word.js';
 import { move as countUp3d } from './lib/count-up-3d.js';
 import { move as appleToggles } from './lib/apple-toggles.js';
-import { move as tapeLabel } from './lib/tape-label.js';
 import { move as countdownFlip } from './lib/countdown-flip.js';
 import { move as hugeStrike } from './lib/huge-strike.js';
 
-for (const mod of [progressChip, checklist, stepCard, countUp, workflowCard, chapterDots, commentCta, infoCard, typeReveal, codeCard, dotGrid, kineticWord, countUp3d, appleToggles, tapeLabel, countdownFlip, hugeStrike]) {
+for (const mod of [progressChip, checklist, stepCard, countUp, workflowCard, chapterDots, commentCta, infoCard, typeReveal, codeCard, dotGrid, kineticWord, countUp3d, appleToggles, countdownFlip, hugeStrike]) {
   if (!registry.list().some((m) => m.id === mod.id && m.version === mod.version)) {
     registry.register(mod);
   }
