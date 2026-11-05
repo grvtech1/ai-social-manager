@@ -176,7 +176,10 @@ export function schedulePublishing(db, settings, contentId, { platforms, at = nu
     }
     const early = platform === 'youtube' && settings.publishing.youtube.uploadEarlyWithPublishAt && when.getTime() > Date.now() + 15 * 60_000;
     const attempt = db.get('SELECT COUNT(*) AS n FROM publish_attempts WHERE post_id = ?', postId).n;
-    enqueue(db, { type: 'publish.post', payload: { postId }, runAfter: early ? nowIso() : when.toISOString(), maxAttempts: 4, priority: 10, idempotencyKey: `publish:${postId}:${attempt}` });
+    // allowRepeat: a post cancelled from the Posts list keeps a cancelled job under this same key; without it enqueue() hands
+    // that dead job back and queues nothing, so the post would read "Scheduled" and never run. A job still queued, running or
+    // paused is returned as before, so this can never queue a second one.
+    enqueue(db, { type: 'publish.post', payload: { postId }, runAfter: early ? nowIso() : when.toISOString(), maxAttempts: 4, priority: 10, idempotencyKey: `publish:${postId}:${attempt}`, allowRepeat: true });
     created.push(postId);
   }
   db.run('UPDATE content_items SET scheduled_at = ?, updated_at = ? WHERE id = ?', when.toISOString(), nowIso(), contentId);
