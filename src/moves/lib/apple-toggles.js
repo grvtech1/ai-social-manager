@@ -7,12 +7,13 @@
 // Pure: same inputs always produce the same outputs. Relative imports only.
 
 import { clamp, lerp } from '../shared/ease.js';
-import { pop, settle, DURATIONS } from '../shared/motion.js';
+import { pop, settle, float, DURATIONS } from '../shared/motion.js';
 import { panelPad, panelFilterDef, panelElements } from '../shared/panel.js';
 import { measure } from '../shared/metrics.js';
 import { stripControl } from '../shared/text-safe.js';
 
 const n2  = (v) => Math.round(v * 100) / 100;
+const n4  = (v) => Math.round(v * 10000) / 10000; // card scale needs finer steps than 0.01 (= 8 px)
 // stripControl first: a control character makes resvg refuse the whole drawing (src/media/slides.js).
 const esc = (s) => stripControl(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
@@ -34,14 +35,17 @@ const TYPE_SCALE_MIN = 28;                                // matches motion.js T
 // Available column = 596 - 36 = 560 px (spec line 4).
 const LABEL_COL_W  = 560;                                 // px available for label text
 
-const FLOAT_PERIOD = 2.0;                                 // ambient shadow breathe period (s)
+const FLOAT_PERIOD = 2.0;                                 // ambient breathe period (s)
+// Card float (spec quality extra: 2-3 % float with the `float` easing, here 1.5 %): the whole card eases down to
+// 98.5 % and back each period. Scale never goes above 1, so the card stays inside its own SVG box.
+const FLOAT_DEPTH  = 0.015;
 // Knob shadow breathe. resvg blurs with whole-pixel boxes, so a changing blur size alone draws identical pixels;
-// the offset (1 px) and the strength are what move visibly.
+// the offset and the strength are what move visibly.
 const SHADOW_SD    = 3;                                   // blur size (constant)
 const SHADOW_DY    = 2.5;                                 // mean vertical offset, px
-const SHADOW_DY_AMP = 1;                                  // +/- 1 px breathe (spec: 1 px shadow breathe)
+const SHADOW_DY_AMP = 1.75;                               // +/- px: big enough to see on a phone
 const SHADOW_OP    = 0.2;                                 // mean shadow strength
-const SHADOW_OP_AMP = 0.07;                               // +/- strength
+const SHADOW_OP_AMP = 0.1;                                // +/- strength
 const KNOB_OVERSHOOT = 0.09;                              // bump height; with settle() the peak is ~1.03 of travel (limit 6 %)
 
 // onColor regex — must match to pass through to SVG attributes (prevents injection).
@@ -201,13 +205,17 @@ export const move = {
     const opacity   = n2(panelOp * (1 - exitK));
     const exitDeltaY = n2(exitK * exitK * 6);       // 6 px slide-down on exit
 
-    // ── Ambient motion: shadow breathe (quality bar 7: never frozen) ──────────
-    // Math.sin is deterministic and NOT in the forbidden list.
-    // Modulate the knob drop-shadow stdDeviation rather than translating the card,
-    // so the card stays inside its SVG viewport at all times (spec line 6 fix).
-    const ambientK  = Math.sin(2 * Math.PI * t / FLOAT_PERIOD); // -1..+1
-    const shadowDy  = n2(SHADOW_DY + SHADOW_DY_AMP * ambientK); // 1.5 - 3.5 px
-    const shadowOp  = n2(SHADOW_OP + SHADOW_OP_AMP * ambientK); // 0.13 - 0.27
+    // ── Ambient motion (quality bar 7: never frozen), both start when the entrance ends ──
+    // 1) card float: scale eases 1 -> 0.985 -> 1 each period (float easing, extremes at phase 0 and 1/2).
+    // 2) knob shadow breathe: sin of the same phase, so it moves fastest exactly when the float is at its
+    //    extremes: the two never stand still together. Math.sin is deterministic (not a forbidden call).
+    const phase     = (t - ENTRANCE_DUR) / FLOAT_PERIOD;
+    const cyc       = Math.max(0, phase) % 1;
+    const floatK    = float(1 - Math.abs(2 * cyc - 1));          // 0 -> 1 -> 0
+    const breathe   = 1 - FLOAT_DEPTH * floatK;
+    const ambientK  = Math.sin(2 * Math.PI * phase);             // -1..+1
+    const shadowDy  = n2(SHADOW_DY + SHADOW_DY_AMP * ambientK); // 0.75 - 4.25 px
+    const shadowOp  = n2(SHADOW_OP + SHADOW_OP_AMP * ambientK); // 0.10 - 0.30
 
     // ── Panel setup ───────────────────────────────────────────────────────────
     const pad      = panelPad(tokens);
@@ -292,7 +300,7 @@ export const move = {
     // Ambient motion is the knob shadow breathe (not a translate), keeping the card in-bounds.
     const cx = n2(W / 2);
     const cy = n2(H / 2);
-    const transform = `translate(${cx},${n2(Number(cy) + exitDeltaY)}) scale(${n2(sc)}) translate(${n2(-Number(cx))},${n2(-Number(cy))})`;
+    const transform = `translate(${cx},${n2(Number(cy) + exitDeltaY)}) scale(${n4(sc * breathe)}) translate(${n2(-Number(cx))},${n2(-Number(cy))})`;
 
     return `<svg xmlns="http://www.w3.org/2000/svg" width="${svgW}" height="${svgH}">`
       + `<defs>${clipDef}${filterDef}${knobFiltDef}</defs>`
