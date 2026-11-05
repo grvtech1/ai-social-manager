@@ -464,5 +464,8 @@
   },
   "moves": {
     "html3d": false
+  },
+  "ui": {
+    "version": 1
   }
 }
