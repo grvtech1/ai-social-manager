@@ -1,5 +1,5 @@
 // Generate visual review strips for the tape-label move.
-// Output: C:/Users/Gaurav/Documents/AI-PopUp-review/VIBHA-FX-BATCH2-nov04/tape-label/
+// Output: C:/Users/Gaurav/Documents/AI-PopUp-review/fx-batch-nov05/tape-label/ (override with TAPE_LABEL_REVIEW_DIR)
 //
 // Produces per style (blue/pink/neo):
 //   <style>-contact-grey.png   — 3-frame contact sheet on mid-grey bg
@@ -26,7 +26,7 @@ import { cardStyle } from '../src/media/card-style.js';
 import { styleTokens } from '../src/moves/shared/motion.js';
 import { fontPaths } from '../src/media/fonts.js';
 
-const OUT_DIR = 'C:/Users/Gaurav/Documents/AI-PopUp-review/VIBHA-FX-BATCH2-nov04/tape-label';
+const OUT_DIR = process.env.TAPE_LABEL_REVIEW_DIR ?? 'C:/Users/Gaurav/Documents/AI-PopUp-review/fx-batch-nov05/tape-label';
 const FACE_FRAME = 'C:/Users/Gaurav/Documents/AI-PopUp-review/146-THUMB-A-70-websites-khatre-mein-cover-1080x1920.png';
 const REF_STRIP  = 'C:/Users/Gaurav/Documents/AI-PopUp-work/references/_analysis/inc-motion-rahux.png';
 
