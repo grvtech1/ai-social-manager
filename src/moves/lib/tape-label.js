@@ -43,7 +43,7 @@ const SWAY_FREQ = 0.3;            // Hz — period ~3.3 s, slow and seeded
 // Shadow breathe: subtle variation to ensure no 0.5 s frozen window.
 // A secondary sine at an incommensurate frequency shifts the thin shadow.
 const BREATHE_FREQ = 0.47;        // Hz, incommensurate with SWAY_FREQ
-const BREATHE_AMP  = 1.5;         // px, shadow dy variation
+const BREATHE_AMP  = 1;           // px, shadow dy variation (spec: 1-2 px breathe)
 
 // Serrated edge: 6-10 px deep, seeded zig-zag (spec line 1).
 const ZIG_MIN     = 6;            // px, shallowest tooth (spec 6-10)
@@ -52,13 +52,21 @@ const ZIG_COUNT   = 7;            // teeth per end
 
 // Neo constants (from panel.js).
 const NEO_OUTLINE = 8;
-const NEO_OFFSET  = 18;
 const NEO_INK     = '#111111';
 
-// Thin shadow spec (non-neo).
-const SHADOW_COLOR   = '#00000066'; // semi-transparent black
-const SHADOW_DX      = 2;
-const SHADOW_DY_BASE = 3;
+// Thin hard offset shadow under the strip (soft styles; spec line 3). A drawn copy of the strip, not a blur,
+// so its reach is exact and the box can never cut it.
+const SHADOW_FILL    = '#000000';
+const SHADOW_OPACITY = 0.28;
+const SHADOW_DX      = 1;
+const SHADOW_DY_BASE = 2;         // breathes 1..3 px
+const NEO_SHADOW_OFF = 14;        // neo hard shadow offset from the strip (the strip starts 4 px in for its outline)
+
+// The move's own SVG box is the strip box plus room to tilt, sway, lift and cast the shadow.
+// The painted strip is fitted INSIDE it with FIT_MARGIN px to spare on every side (see fitStrip).
+const BOX_H       = 120;          // px, blue/pink box height (the lower zone is 120 px: y 1500-1620)
+const BOX_SLACK_X = 12;           // px, extra box width so the tilted ends and the shadow are not cut
+const FIT_MARGIN  = 2;            // px, painted pixels stay this far from the box edge
 
 const n2  = (v) => Math.round(v * 100) / 100;
 const n3  = (v) => Math.round(v * 1000) / 1000;  // 3 decimal places for rotation
@@ -142,10 +150,87 @@ function computeStripDims(params) {
   const textW = measure(text, textSize, TEXT_WEIGHT);
   const bodyW = Math.round(Math.min(textW + STRIP_PAD_X, STRIP_MAX_W));
 
-  // Strip height: textSize * 1.6 clamped to [90, 120].
-  const stripH = Math.round(clamp(textSize * 1.6, STRIP_H_MIN, STRIP_H_MAX));
+  // Strip height: text height + 40 % padding, never below 90 px (spec line 1).
+  const stripH = Math.round(clamp(textSize * 1.4, STRIP_H_MIN, STRIP_H_MAX));
 
   return { textSize, bodyW, stripH };
+}
+
+// ── Fit: everything painted stays inside the move's own box ──────────────────
+const rad = (deg) => (deg * Math.PI) / 180;
+
+/** Rotate point p about pivot q by deg (SVG sense: positive is clockwise on screen). */
+function rotAbout(p, q, deg) {
+  const c = Math.cos(rad(deg));
+  const s = Math.sin(rad(deg));
+  const dx = p.x - q.x;
+  const dy = p.y - q.y;
+  return { x: q.x + dx * c - dy * s, y: q.y + dx * s + dy * c };
+}
+
+/** Corner-lift angle (deg): rotating about the right end lifts the left end by exactly 6 px. */
+const liftDeg = (stripW) => (Math.asin(6 / Math.max(stripW, 60)) * 180) / Math.PI;
+
+/**
+ * Box geometry for one label: box size, strip centre, and the tilt factor k (0..1).
+ * The strip body is kept at its spec size. If the tilted strip (angle +/- sway, with the corner lift, its
+ * shadow and the neo outline) would reach the box edge, the tilt and the sway are scaled down by k
+ * until it fits with FIT_MARGIN px to spare. Checked for the landed strip (scale 1.0, frame 6 on); the entrance
+ * overshoot is at most 1.01, so for 1-2 frames the very tips may brush the edge. Pure: depends only on the
+ * label, the tilt and the style.
+ */
+function fitStrip(params, tokens) {
+  const { textSize, bodyW, stripH } = computeStripDims(params);
+  const isNeo = tokens?.panelKind === 'outline-offset';
+  const pad = panelPad(tokens);
+  const boxW = bodyW + BOX_SLACK_X + pad;
+  const boxH = BOX_H + pad;
+  // Neo: the hard shadow reaches down-right, so the strip sits up-left of the box centre.
+  const shift = isNeo ? NEO_SHADOW_OFF / 2 : 0;
+  const cx = boxW / 2 - shift;
+  const cy = boxH / 2 - shift;
+
+  const o = isNeo ? NEO_OUTLINE / 2 : 0;                  // outline reaches 4 px outside the strip
+  const sx = isNeo ? NEO_SHADOW_OFF : SHADOW_DX;
+  const sy = isNeo ? NEO_SHADOW_OFF : SHADOW_DY_BASE + BREATHE_AMP;
+  const hw = bodyW / 2;
+  const hh = stripH / 2;
+  const corners = [];
+  for (const [ax, ay] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+    corners.push({ x: ax * (hw + o), y: ay * (hh + o) });            // strip (and neo outline)
+    corners.push({ x: ax * hw + sx, y: ay * hh + sy });              // shadow
+  }
+  const rightEnd = { x: hw, y: 0 };
+  const lift = liftDeg(bodyW);
+  const angle = typeof params?.angle === 'number' ? params.angle : move.defaults.angle;
+
+  const fits = (k) => {
+    const lo = (angle - SWAY_AMP) * k;
+    const hi = (angle + SWAY_AMP) * k;
+    for (const theta of [lo, (lo + hi) / 2, hi]) {
+      for (const lf of [0, lift]) {
+        for (const c of corners) {
+          const p = rotAbout(lf ? rotAbout(c, rightEnd, lf) : c, { x: 0, y: 0 }, theta);
+          const x = cx + p.x;
+          const y = cy + p.y;
+          if (x < FIT_MARGIN || x > boxW - FIT_MARGIN || y < FIT_MARGIN || y > boxH - FIT_MARGIN) return false;
+        }
+      }
+    }
+    return true;
+  };
+
+  let k = 1;
+  if (!fits(1)) {
+    let lo = 0;
+    let hi = 1;
+    for (let i = 0; i < 24; i++) {
+      const mid = (lo + hi) / 2;
+      if (fits(mid)) lo = mid; else hi = mid;
+    }
+    k = lo;
+  }
+  return { textSize, bodyW, stripH, boxW, boxH, cx, cy, k, lift };
 }
 
 // ── Move export ───────────────────────────────────────────────────────────────
@@ -180,19 +265,15 @@ export const move = {
 
   size(params, tokens = null) {
     const pad = panelPad(tokens);
-    const { bodyW, stripH } = computeStripDims(params);
-    return { w: bodyW + pad, h: stripH + pad };
+    const { bodyW } = computeStripDims(params);
+    return { w: bodyW + BOX_SLACK_X + pad, h: BOX_H + pad };
   },
 
   frame(t, d, params, tokens) {
     const { text: rawText, angle = -1.5 } = { ...move.defaults, ...params };
     const text = stripControl(rawText);
     const isNeo = tokens?.panelKind === 'outline-offset';
-    const pad   = panelPad(tokens);
-    const { textSize, bodyW, stripH } = computeStripDims(params);
-
-    const svgW = bodyW + pad;
-    const svgH = stripH + pad;
+    const { textSize, bodyW, stripH, boxW, boxH, cx: stripCx, cy: stripCy, k, lift } = fitStrip(params, tokens);
 
     // ── Entrance animation ───────────────────────────────────────────────────
     // Scale: 0.85 → 1.0 with pop easing (spec line 2).
@@ -212,105 +293,82 @@ export const move = {
     const entranceYOffset = n2(lerp(-ENTRANCE_Y_OFF, 0, pop(entK)));
 
     // ── Corner lift: 2-frame bell-curve after landing (spec line 2) ─────────
-    // Spec: "one end rises 6 px then presses down" — rotate about the RIGHT end.
-    // Angle: asin(6 / bodyW) so the left end rises exactly 6 px.
+    // Spec: "one end rises 6 px then presses down" — rotate about the RIGHT end by the angle
+    // that lifts the left end exactly 6 px.
     const cornerK    = clamp((t - ENTRANCE_DUR) / CORNER_LIFT_DUR);
-    const cornerLiftDeg = (t > ENTRANCE_DUR && t < ENTRANCE_DUR + CORNER_LIFT_DUR && bodyW > 0)
-      ? n3(Math.sin(Math.PI * cornerK) * (Math.asin(6 / Math.max(bodyW, 60)) * 180 / Math.PI))
+    const cornerLiftDeg = (t > ENTRANCE_DUR && t < ENTRANCE_DUR + CORNER_LIFT_DUR)
+      ? n3(Math.sin(Math.PI * cornerK) * lift)
       : 0;
 
     // ── Sway: slow seeded sin rotation, never frozen (spec line 4) ──────────
+    // Tilt and sway are scaled by the fit factor k so the tilted strip stays inside the box.
     const phase = swayPhase(text) * 2 * Math.PI;
     const swayRot = SWAY_AMP * Math.sin(2 * Math.PI * SWAY_FREQ * t + phase);
 
     // Base rotation for the whole strip (angle + sway only; corner lift is a nested group).
-    const baseRot = n3(angle + swayRot);
+    const baseRot = n3((angle + swayRot) * k);
 
     // ── Shadow breathe: incommensurate freq for secondary motion source ──────
     const breathePhase = (hashStr(text) * 7 & 0xFFFF) / 0xFFFF * 2 * Math.PI;
-    const breatheDy = n2(SHADOW_DY_BASE + BREATHE_AMP * Math.sin(2 * Math.PI * BREATHE_FREQ * t + breathePhase));
+    const breatheDy = SHADOW_DY_BASE + BREATHE_AMP * Math.sin(2 * Math.PI * BREATHE_FREQ * t + breathePhase);
 
-    // ── Layout: scale pivot at SVG centre ───────────────────────────────────
-    const cx = n2(svgW / 2);
-    const cy = n2(svgH / 2);
-
-    // ── Tape strip geometry (body without neo pad) ──────────────────────────
-    // Neo: the strip starts half an outline width in, so the 8 px black outline is not cut by the box.
-    const inset = isNeo ? NEO_OUTLINE / 2 : 0;
-    const stripX = inset;
-    const stripY = inset;
-    const stripCx = n2(inset + bodyW / 2);
-    const stripCy = n2(inset + stripH / 2);
+    // ── Strip geometry: body centred on (stripCx, stripCy) ──────────────────
+    const stripX = stripCx - bodyW / 2;
+    const stripY = stripCy - stripH / 2;
 
     // Seed for serrated edges (from text hash).
     const seed = hashStr(text);
     const tapePath = serratedPath(stripX, stripY, bodyW, stripH, seed);
 
-    // ── Build SVG content ────────────────────────────────────────────────────
-    let defs = '';
-    let neoShadow = '';
-    let softShadow = '';
-
-    if (isNeo) {
-      // Neo: hard-offset shadow rect (must be INSIDE outer opacity group).
-      neoShadow = `<rect x="${n2(NEO_OFFSET)}" y="${n2(NEO_OFFSET)}" `
-        + `width="${n2(bodyW)}" height="${n2(stripH)}" rx="${CORNER_RADIUS}" fill="${NEO_INK}"/>`;
-    } else {
-      // Soft/pink: feDropShadow filter with breathing dy.
-      const filterId = 'tl-sh';
-      defs = `<filter id="${filterId}" x="-15%" y="-40%" width="130%" height="180%">`
-        + `<feDropShadow dx="${SHADOW_DX}" dy="${breatheDy}" stdDeviation="2" `
-        + `flood-color="#000000" flood-opacity="0.35"/>`
-        + `</filter>`;
-      softShadow = ` filter="url(#${filterId})"`;
-    }
+    // ── Shadow under the strip (drawn first, rotates with the strip) ─────────
+    const shadow = isNeo
+      // Neo: hard-offset shadow rect (must be INSIDE the outer opacity group).
+      ? `<rect x="${n2(stripX + NEO_SHADOW_OFF)}" y="${n2(stripY + NEO_SHADOW_OFF)}" `
+        + `width="${n2(bodyW)}" height="${n2(stripH)}" rx="${CORNER_RADIUS}" fill="${NEO_INK}"/>`
+      // Soft/pink: thin hard offset copy of the strip, 1-3 px down (breathes).
+      : `<path d="${serratedPath(stripX + SHADOW_DX, stripY + breatheDy, bodyW, stripH, seed)}" `
+        + `fill="${SHADOW_FILL}" opacity="${SHADOW_OPACITY}"/>`;
 
     // Text baseline: visually centred in the strip.
-    const textY = n2(stripCy + textSize * 0.36);
-
-    // Text element.
-    const textEl = `<text x="${stripCx}" y="${textY}" `
+    const textEl = `<text x="${n2(stripCx)}" y="${n2(stripCy + textSize * 0.36)}" `
       + `font-family="Inter" font-weight="${TEXT_WEIGHT}" font-size="${textSize}" `
       + `fill="${TEXT_INK}" text-anchor="middle">${esc(text)}</text>`;
 
-    // Tape strip: a <rect> body (required for cardHeight/cardWidth helpers) wrapped with
-    // a serratedPath overlay (torn edges), all in a group with opacity=TAPE_OPACITY.
-    // For neo the black outline path goes inside the same group.
-    // The rect stops ZIG_MAX px short of each end so it never fills the gaps between the teeth.
+    // Tape strip: a <rect> body wrapped with a serratedPath overlay (torn edges), all in a group with
+    // opacity=TAPE_OPACITY. The rect stops ZIG_MAX px short of each end so it never fills the gaps between
+    // the teeth. For neo the black outline path goes inside the same group.
     let tapeInner = `<rect x="${n2(stripX + ZIG_MAX)}" y="${n2(stripY)}" width="${n2(bodyW - 2 * ZIG_MAX)}" height="${n2(stripH)}" rx="${CORNER_RADIUS}" fill="${TAPE_YELLOW}"/>`
       + `<path d="${tapePath}" fill="${TAPE_YELLOW}"/>`;
     if (isNeo) {
       tapeInner += `<path d="${tapePath}" fill="none" stroke="${NEO_INK}" stroke-width="${NEO_OUTLINE}" stroke-linejoin="round"/>`;
     }
-    const tapeGroup = `<g opacity="${TAPE_OPACITY}"${softShadow}>${tapeInner}</g>`;
+    const tapeGroup = `<g opacity="${TAPE_OPACITY}">${tapeInner}</g>`;
 
-    // Strip group: all tape content.
     // Outer group: angle + sway about the strip centre. Inner group: the corner lift,
     // a small rotation about the RIGHT end so the left end rises 6 px then presses down.
     const liftAttr = cornerLiftDeg !== 0
-      ? ` transform="rotate(${cornerLiftDeg},${n2(stripX + bodyW)},${stripCy})"`
+      ? ` transform="rotate(${cornerLiftDeg},${n2(stripX + bodyW)},${n2(stripCy)})"`
       : '';
-    const stripGroup = `<g transform="rotate(${baseRot},${stripCx},${stripCy})">`
+    const stripGroup = `<g transform="rotate(${baseRot},${n2(stripCx)},${n2(stripCy)})">`
       + `<g${liftAttr}>`
+      + shadow
       + tapeGroup
       + textEl
       + `</g>`
       + `</g>`;
 
-    // Outer animation group transform: scale pivot is (cx,cy).
+    // Outer animation group transform: scale pivot is the box centre.
     // The varying Y (entranceYOffset + exitDeltaY) is in the LAST translate so the
     // test helper (which uses a greedy regex extracting the last translate(X,Y)) sees it.
-    const outerTransform = `translate(${cx},${cy}) scale(${n2(sc)}) translate(${n2(-cx)},${n2(-cy + entranceYOffset + exitDeltaY)})`;
+    const bx = n2(boxW / 2);
+    const by = n2(boxH / 2);
+    const outerTransform = `translate(${bx},${by}) scale(${n2(sc)}) translate(${n2(-bx)},${n2(-by + entranceYOffset + exitDeltaY)})`;
 
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${svgW}" height="${svgH}">`
-      + (defs ? `<defs>${defs}</defs>` : '')
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${boxW}" height="${boxH}">`
       + `<g opacity="${outerOpacity}" transform="${outerTransform}">`
-      + neoShadow
       + stripGroup
       + `</g>`
       + `</svg>`;
-
-    return svg;
   },
 
   spans(d, _params) {
