@@ -6,6 +6,7 @@ import { clamp, lerp, prog, easeOut } from '../shared/ease.js';
 import { pop, DURATIONS } from '../shared/motion.js';
 import { panelPad } from '../shared/panel.js';
 import { measure } from '../shared/metrics.js';
+import { stripControl } from '../shared/text-safe.js';
 
 // ── Constants (spec lines 1-4) ──────────────────────────────────────────────────
 const TAPE_YELLOW   = '#FFE14D'; // spec line 1: rgb(255,225,77)
@@ -62,8 +63,8 @@ const SHADOW_DY_BASE = 3;
 const n2  = (v) => Math.round(v * 100) / 100;
 const n3  = (v) => Math.round(v * 1000) / 1000;  // 3 decimal places for rotation
 
-/** HTML-escape text content. */
-const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+/** Escape text for SVG. Control characters are removed first: one of them makes the renderer refuse the whole drawing. */
+const esc = (s) => stripControl(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 // ── Seeded pseudo-random (deterministic, no Math.random) ──────────────────────
 function hashStr(s) {
@@ -128,7 +129,7 @@ function serratedPath(x, y, w, h, seed) {
  * bodyW = stripW without neo pad (the actual tape strip body width).
  */
 function computeStripDims(params) {
-  const { text = '' } = params ?? {};
+  const text = stripControl(params?.text ?? '');
 
   // Auto-fit font size: start at max and shrink until text fits in strip max width.
   const maxBodyW = STRIP_MAX_W - STRIP_PAD_X;
@@ -161,17 +162,18 @@ export const move = {
 
   validate(params) {
     const { text, angle = -1.5 } = params ?? {};
-    if (typeof text !== 'string') return { ok: false, reason: 'text must be a string' };
-    if (text.length === 0) return { ok: false, reason: 'text must not be empty' };
-    if (text.length > 40) return { ok: false, reason: 'text must be 40 characters or fewer (spec: max 40)' };
+    if (typeof text !== 'string') return { ok: false, reason: 'The label text must be text.' };
+    if (text.length === 0) return { ok: false, reason: 'The label text cannot be empty.' };
+    if (stripControl(text) !== text) return { ok: false, reason: 'The label must be plain text on one line, with no control characters.' };
+    if (text.length > 40) return { ok: false, reason: 'The label text must be 40 characters or fewer.' };
     // Reject text that cannot fit at 36px (minimum size)
     const measuredW = measure(text, TEXT_SIZE_MIN, TEXT_WEIGHT);
     if (measuredW > STRIP_MAX_W - STRIP_PAD_X) {
-      return { ok: false, reason: `text is too long to fit at minimum size (${TEXT_SIZE_MIN}px); shorten the text` };
+      return { ok: false, reason: 'The label text is too wide to fit on the tape. Shorten it.' };
     }
     if (typeof angle !== 'undefined' && angle !== null) {
-      if (typeof angle !== 'number' || isNaN(angle)) return { ok: false, reason: 'angle must be a number' };
-      if (angle < -3 || angle > 3) return { ok: false, reason: 'angle must be between -3 and 3 degrees (spec)' };
+      if (typeof angle !== 'number' || isNaN(angle)) return { ok: false, reason: 'The tilt angle must be a number.' };
+      if (angle < -3 || angle > 3) return { ok: false, reason: 'The tilt angle must be between -3 and 3 degrees.' };
     }
     return { ok: true };
   },
@@ -183,7 +185,8 @@ export const move = {
   },
 
   frame(t, d, params, tokens) {
-    const { text, angle = -1.5 } = { ...move.defaults, ...params };
+    const { text: rawText, angle = -1.5 } = { ...move.defaults, ...params };
+    const text = stripControl(rawText);
     const isNeo = tokens?.panelKind === 'outline-offset';
     const pad   = panelPad(tokens);
     const { textSize, bodyW, stripH } = computeStripDims(params);
