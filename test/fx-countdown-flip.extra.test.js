@@ -4,13 +4,17 @@
 import './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
 import http from 'node:http';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { Resvg } from '@resvg/resvg-js';
 
 const { styleTokens } = await import('../src/moves/shared/motion.js');
 const { cardStyle } = await import('../src/media/card-style.js');
-const { fontPaths } = await import('../src/media/fonts.js');
+const { fontPaths, measure: fontMeasure } = await import('../src/media/fonts.js');
+const { renderMoveOverlays } = await import('../src/moves/index.js');
 const { proposeInstances } = await import('../src/moves/director/rules.js');
 const { move } = await import('../src/moves/lib/countdown-flip.js');
 const { createRouter, fail: httpFail, send } = await import('../src/web/http.js');
@@ -27,6 +31,13 @@ const PINK = styleTokens(cardStyle('pink'));
 const NEO = styleTokens(cardStyle('neo'));
 const STYLES = [['blue', BLUE], ['pink', PINK], ['neo', NEO]];
 const FPS = 30;
+// Layout: the card is drawn inset in the locked 324x410 box, so the soft shadow has room and the pop overshoot
+// (scale peaks at 1.029) stays inside the box.
+const INSET_X = 14;
+const INSET_TOP = 10;
+const INSET_BOTTOM = 26;
+const CARD_W = 324 - 2 * INSET_X;
+const CARD_H = 410 - INSET_TOP - INSET_BOTTOM;
 
 const render = (svg) => new Resvg(svg, {
   fitTo: { mode: 'original' },
@@ -125,15 +136,16 @@ test('CF spec — numeral is 62% of the card height and centred on the hinge (re
     }
   }
   const h = maxY - minY + 1;
-  assert.ok(Math.abs(h - 0.62 * 410) <= 8, `numeral height ${h}px, want about ${(0.62 * 410).toFixed(0)}px`);
-  assert.ok(Math.abs((minY + maxY) / 2 - 205) <= 4, `numeral centre ${(minY + maxY) / 2}px, want about 205px`);
+  // The card is drawn INSET in the 324x410 box (room for the soft shadow); 62% is of the drawn card height.
+  assert.ok(Math.abs(h - 0.62 * CARD_H) <= 6, `numeral height ${h}px, want about ${(0.62 * CARD_H).toFixed(0)}px (62% of ${CARD_H})`);
+  assert.ok(Math.abs((minY + maxY) / 2 - (INSET_TOP + CARD_H / 2)) <= 4, `numeral centre ${(minY + maxY) / 2}px, want about ${INSET_TOP + CARD_H / 2}px`);
 });
 
 test('CF spec — numeral contrast is at least 4.5:1 on all three styles', () => {
   for (const [id, tok] of STYLES) {
     const svg = move.frame(1.2, 8, { from: 3, flipTimes: [5, 6] }, tok);
     const text = svg.match(/<text\b[^>]*fill="(#[0-9A-Fa-f]{6})"[^>]*>3<\/text>/);
-    const face = svg.match(/<rect x="0" y="0" width="324" height="410" fill="(#[0-9A-Fa-f]{6})"\/>/);
+    const face = svg.match(new RegExp(`<rect x="0" y="0" width="${CARD_W}" height="${CARD_H}" fill="(#[0-9A-Fa-f]{6})"`));
     assert.ok(text && face, `${id}: numeral and face colours found`);
     assert.ok(contrast(text[1], face[1]) >= 4.5, `${id}: contrast ${contrast(text[1], face[1]).toFixed(2)}`);
   }
@@ -144,8 +156,126 @@ test('CF spec — hinge sits at the card middle and the card stays inside its bo
     const s = move.size({ from: 3 }, tok);
     const svg = move.frame(1.2, 8, { from: 3, flipTimes: [5, 6] }, tok);
     assert.ok(svg.includes(`width="${s.w}" height="${s.h}"`), `${id}: svg box equals size()`);
-    assert.ok(/<rect x="0" y="203" width="324" height="4" fill="#05060F"\/>/.test(svg), `${id}: 4 px hinge centred at y=205`);
+    const hinge = new RegExp(`<rect x="0" y="${CARD_H / 2 - 2}" width="${CARD_W}" height="4" fill="#05060F"/>`);
+    assert.ok(hinge.test(svg), `${id}: 4 px hinge across the middle of the ${CARD_W}x${CARD_H} card`);
   }
+});
+
+// ── visual review fixes: soft shadow, stripe kept inside during the pop, label gap ───────────────────────────
+const alphaAt = (img, x, y) => img.pixels[(y * img.width + x) * 4 + 3];
+const rgbAt = (img, x, y) => [0, 1, 2].map((c) => img.pixels[(y * img.width + x) * 4 + c]);
+const near = (a, b, tol = 40) => a.every((v, i) => Math.abs(v - b[i]) <= tol);
+const hexRgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+
+test('CF visual: blue and pink draw the card inset in the box with a soft shadow under it', () => {
+  for (const [id, tok] of [['blue', BLUE], ['pink', PINK]]) {
+    const img = render(move.frame(1.2, 8, { from: 3, flipTimes: [5, 6] }, tok));
+    assert.strictEqual(img.width, 324);
+    assert.strictEqual(img.height, 410);
+    const midY = INSET_TOP + Math.round(CARD_H / 2) + 30;
+    assert.ok(alphaAt(img, 2, midY) < 128, `${id}: the card edge is not flush with the box (alpha ${alphaAt(img, 2, midY)} at x=2)`);
+    assert.strictEqual(alphaAt(img, INSET_X + 20, midY), 255, `${id}: the card itself is solid`);
+    const below = INSET_TOP + CARD_H + 8;
+    const a = alphaAt(img, 162, below);
+    assert.ok(a >= 8 && a < 255, `${id}: soft shadow under the card (alpha ${a} 8 px below it)`);
+    assert.ok(alphaAt(img, 162, 408) < a, `${id}: the shadow fades out before the box edge`);
+  }
+});
+
+test('CF visual: the accent stripe stays inside the box through the pop overshoot (blue, pink)', () => {
+  for (const [id, tok, accent] of [['blue', BLUE, '#1C36D6'], ['pink', PINK, '#E0186C']]) {
+    const target = hexRgb(accent);
+    const stripePixels = (t) => {
+      const img = render(move.frame(t, 3.5, { from: 3, flipTimes: [1.5, 2.3] }, tok));
+      let n = 0;
+      for (let y = 0; y < 40; y += 1) {
+        for (let x = 0; x < img.width; x += 1) if (alphaAt(img, x, y) > 200 && near(rgbAt(img, x, y), target)) n += 1;
+      }
+      return n;
+    };
+    const settled = stripePixels(0.6);
+    assert.ok(settled > 800, `${id}: the stripe is drawn when settled (${settled} px)`);
+    for (let f = 4; f <= 9; f += 1) {
+      const n = stripePixels(f / 30);
+      assert.ok(n >= 0.85 * settled, `${id} frame ${f}: stripe ${n} px, settled ${settled} px (pushed out of the box?)`);
+    }
+  }
+});
+
+test('CF visual: nothing is cut at the box edge during the overshoot, in every style', () => {
+  for (const [id, tok] of STYLES) {
+    for (const f of [4, 5, 6]) {
+      const img = render(move.frame(f / 30, 3.5, { from: 3, flipTimes: [1.5, 2.3] }, tok));
+      let edge = 0;
+      for (let x = 0; x < img.width; x += 1) edge = Math.max(edge, alphaAt(img, x, 0));
+      for (let y = 0; y < img.height; y += 1) edge = Math.max(edge, alphaAt(img, 0, y));
+      assert.ok(edge <= 24, `${id} frame ${f}: card or outline reaches the top or left edge (alpha ${edge})`);
+    }
+  }
+});
+
+test('CF visual: the neo label pill keeps a gap below the hard shadow', () => {
+  const params = { from: 5, label: '5 steps', flipTimes: [1, 2, 3, 4] }; // hinglish-ok: on-video label sample
+  const svg = move.frame(1.2, 6, params, NEO);
+  const shadow = svg.match(/<rect x="[-0-9.]+" y="([-0-9.]+)" width="[0-9.]+" height="([0-9.]+)" rx="[0-9.]+" fill="#111111"\/>/);
+  const pill = svg.match(/<rect x="[-0-9.]+" y="([-0-9.]+)" width="\d+" height="52"/);
+  assert.ok(shadow && pill, 'shadow rect and label pill found');
+  const gap = Number(pill[1]) - (Number(shadow[1]) + Number(shadow[2]));
+  assert.ok(gap >= 8, `gap between the hard shadow and the pill is ${gap}px, want at least 8`);
+  const img = render(svg);
+  const row = Math.round(Number(shadow[1]) + Number(shadow[2]) + gap / 2);
+  let seen = 0;
+  for (let x = 0; x < img.width; x += 1) seen = Math.max(seen, alphaAt(img, x, row));
+  assert.strictEqual(seen, 0, `the row between the shadow and the pill is empty (alpha ${seen})`);
+});
+
+// ── label safety ──────────────────────────────────────────────────────────────
+const BAD_CHARS = ['\u0001', '\u0008', '\u000b', '\u000c', '\u000e', '\u001f', '\u007f', '​', '‮'];
+
+test('CF validate: a label with a control or hidden character is refused with a plain message', () => {
+  for (const ch of BAD_CHARS) {
+    const r = move.validate({ from: 3, label: `ab${ch}cd` });
+    assert.strictEqual(r.ok, false, `U+${ch.codePointAt(0).toString(16).padStart(4, '0')} must be refused`);
+    assert.match(r.reason, /label/i);
+    assert.match(r.reason, /control|hidden|special/i);
+  }
+  assert.ok(move.validate({ from: 3, label: 'Teen kaam' }).ok); // hinglish-ok: on-video label sample
+});
+
+test('CF frame: control characters in a label are stripped, so the drawing still renders', () => {
+  for (const ch of BAD_CHARS) {
+    const svg = move.frame(1.2, 8, { from: 3, label: `ab${ch}cd`, flipTimes: [5, 6] }, BLUE);
+    assert.ok(!svg.includes(ch), `U+${ch.codePointAt(0).toString(16).padStart(4, '0')} is not in the SVG`);
+    assert.ok(svg.includes('>abcd</text>'), 'the clean text is drawn');
+    assert.doesNotThrow(() => render(svg), 'resvg accepts the drawing');
+  }
+});
+
+test('CF frame: the drawn number never depends on validate (markup in "from" is not inserted)', () => {
+  const svg = move.frame(1.2, 8, { from: '3</text><g id="injected"/>' }, BLUE);
+  assert.ok(!svg.includes('injected'), 'no markup from params reaches the SVG');
+  assert.doesNotThrow(() => render(svg));
+});
+
+// ── review strips script: no hard-coded user path, no side effect on import ──────────────────────────────
+test('CF script: gen-cf-strips resolves its output folder from env or argv, defaults to the temp folder, and does nothing on import', async () => {
+  const tmp = os.tmpdir();
+  const probe = path.join(tmp, `cf-strips-import-probe-${process.pid}`);
+  const savedEnv = process.env.CF_STRIPS_DIR;
+  process.env.CF_STRIPS_DIR = probe;
+  let mod;
+  try { mod = await import('../scripts/gen-cf-strips.mjs'); } finally {
+    if (savedEnv === undefined) delete process.env.CF_STRIPS_DIR; else process.env.CF_STRIPS_DIR = savedEnv;
+  }
+  assert.ok(!fs.existsSync(probe), 'importing the script created no folder and wrote nothing');
+  assert.strictEqual(typeof mod.resolveOutDir, 'function');
+  const def = mod.resolveOutDir({}, []);
+  assert.ok(path.resolve(def).startsWith(path.resolve(tmp)), `default ${def} is under ${tmp}`);
+  assert.ok(!/Users[\\/]Gaurav/i.test(def), 'no personal path in the default');
+  assert.strictEqual(mod.resolveOutDir({ CF_STRIPS_DIR: path.join(tmp, 'cf-env') }, []), path.join(tmp, 'cf-env'));
+  assert.strictEqual(mod.resolveOutDir({ CF_STRIPS_DIR: path.join(tmp, 'cf-env') }, [path.join(tmp, 'cf-arg')]), path.join(tmp, 'cf-arg'));
+  const source = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'gen-cf-strips.mjs'), 'utf8');
+  assert.ok(!/Users[\\/]Gaurav/i.test(source), 'no personal path anywhere in the script');
 });
 
 // ── label ─────────────────────────────────────────────────────────────────────
@@ -259,4 +389,95 @@ test('CF editor path: suggest gives spoken flip times; the editor sends text lin
   const bad = { ...hit, params: { from: 3, flipTimes: '1.0' } };
   const refused = await call(srv, 'POST', `/api/content/${id}/moves/save`, { versionId: version.id, moves: [bad] });
   assert.notStrictEqual(refused.status, 200, 'wrong number of flip times is refused');
+});
+
+// ── director: the counted digits are not also proposed as a count-up (H2) ─────────────────────────────────
+const sentence = (text) => text.split(' ').map((tok, i) => mk(tok, 0.5 + i * 0.43, i));
+
+test('CF director: "Chalo countdown 3 2 1 shuru karte hain" proposes exactly one move', () => { // hinglish-ok: Hinglish narration sample
+  const words = sentence('Chalo countdown 3 2 1 shuru karte hain'); // hinglish-ok: Hinglish narration sample
+  const got = proposeInstances([{ id: 's1', words }], words);
+  assert.deepStrictEqual(got.map((p) => p.move), ['countdown-flip'], `got ${JSON.stringify(got.map((p) => [p.move, p.params]))}`);
+});
+
+test('CF director: "countdown 3 steps" proposes exactly one move (no count-up for the 3)', () => {
+  const words = sentence('Dekho countdown 3 steps mein ye karo'); // hinglish-ok: Hinglish narration sample
+  const got = proposeInstances([{ id: 's1', words }], words);
+  assert.deepStrictEqual(got.map((p) => p.move), ['countdown-flip'], `got ${JSON.stringify(got.map((p) => [p.move, p.params]))}`);
+});
+
+test('CF director: a partly spoken count ("countdown 3 2 go") does not leave a count-up for the 2', () => {
+  const words = sentence('Dekho countdown 3 2 go');
+  const got = proposeInstances([{ id: 's1', words }], words);
+  assert.deepStrictEqual(got.map((p) => p.move), ['countdown-flip'], `got ${JSON.stringify(got.map((p) => [p.move, p.params]))}`);
+});
+
+test('CF director: numbers outside a countdown still get their count-up', () => {
+  const words = sentence('Dekho countdown 3 2 1 shuru 500 log aaye'); // hinglish-ok: Hinglish narration sample
+  const got = proposeInstances([{ id: 's1', words }], words).map((p) => p.move);
+  assert.strictEqual(got.filter((m) => m === 'countdown-flip').length, 1);
+  assert.ok(got.some((m) => m === 'count-up' || m === 'dot-grid'), `a later number is still proposed: ${got.join(', ')}`);
+});
+
+// ── real path: suggest -> save -> approve -> render overlays (M5) ──────────────────────────────────────────
+test('CF real path: suggest, save, approve and render give one countdown-flip overlay with the right frame count', async (t) => {
+  const { db, item, version } = fixture('cf-extra-realpath', 'Dekho countdown 3 2 1 shuru'); // hinglish-ok: Hinglish narration sample
+  const srv = server(db);
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  t.after(() => new Promise((r) => { srv.closeAllConnections(); srv.close(r); }));
+  const id = encodeURIComponent(item.id);
+
+  const sug = await call(srv, 'POST', `/api/content/${id}/moves/suggest`, {});
+  assert.strictEqual(sug.status, 200);
+  const suggestions = sug.json?.data?.suggestions ?? [];
+  const cf = suggestions.filter((s) => s.move === 'countdown-flip');
+  assert.strictEqual(cf.length, 1, 'one countdown-flip suggestion');
+  assert.ok(!suggestions.some((s) => s.move === 'count-up'), `no stray count-up: ${suggestions.map((s) => s.move).join(', ')}`);
+
+  const save = await call(srv, 'POST', `/api/content/${id}/moves/save`, { versionId: version.id, moves: suggestions });
+  assert.strictEqual(save.status, 200, JSON.stringify(save.json?.error));
+  const approve = await call(srv, 'POST', `/api/content/${id}/moves/approve`, { versionId: version.id });
+  assert.strictEqual(approve.status, 200, JSON.stringify(approve.json?.error));
+
+  const row = db.get('SELECT moves_json FROM move_timelines WHERE content_id = ? AND version_id = ?', item.id, version.id);
+  const saved = JSON.parse(row.moves_json).filter((m) => m.move === 'countdown-flip');
+  assert.strictEqual(saved.length, 1);
+
+  const asset = db.get("SELECT meta_json FROM assets WHERE content_id = ? AND kind = 'presenter_video'", item.id);
+  const spoken = { words: JSON.parse(asset.meta_json).transcript.words.map((w, i) => ({ ...w, idx: i })) };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cf-rp2-'));
+  t.after(() => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* already gone */ } });
+  const result = await renderMoveOverlays(db, version.id, dir, null, spoken, {});
+
+  assert.strictEqual(result.overlays.length, 1, `exactly one overlay: ${JSON.stringify(result.overlays.map((o) => o.moveId))}`);
+  const ov = result.overlays[0];
+  assert.strictEqual(ov.moveId, saved[0].uid, 'the overlay is the saved countdown-flip move');
+  assert.ok(ov.sequence && typeof ov.sequence.pattern === 'string', 'the overlay carries an image sequence');
+  const dur = ov.end - ov.start;
+  assert.ok(dur >= 2.0, `clip lasts ${dur.toFixed(2)} s`);
+  assert.ok(Math.abs(ov.sequence.frames - dur * FPS) <= 2, `${ov.sequence.frames} frames for ${dur.toFixed(2)} s at ${FPS} fps`);
+  const files = fs.readdirSync(dir).filter((n) => /^mv_.*_\d{4}\.png$/.test(n)).sort();
+  assert.strictEqual(files.length, ov.sequence.frames, 'every frame of the sequence is on disk');
+  const first = fs.readFileSync(path.join(dir, files[0]));
+  const last = fs.readFileSync(path.join(dir, files[files.length - 1]));
+  assert.deepStrictEqual([first.readUInt32BE(16), first.readUInt32BE(20)], [324, 410], 'frames are 324x410');
+  assert.ok(!first.equals(last), 'the clip animates');
+});
+
+// ── label pill is measured with the font metrics, not guessed (wide capitals) ─────────────────────────────
+test('CF label: 20 wide capitals fit inside the pill and the SVG box', () => {
+  for (const label of ['W'.repeat(20), 'M'.repeat(20), 'WMWMWMWMWMWMWMWMWMWM']) {
+    const params = { from: 3, label, flipTimes: [5, 6] };
+    for (const [id, tok] of STYLES) {
+      const s = move.size(params, tok);
+      const svg = move.frame(1.2, 8, params, tok);
+      const pill = svg.match(/<rect x="([-0-9.]+)" y="[0-9.]+" width="(\d+)" height="52"/);
+      assert.ok(pill, `${id}: pill found`);
+      const textWidth = fontMeasure(label, 32, 700);
+      assert.ok(Number(pill[2]) >= textWidth + 24, `${id}: pill ${pill[2]}px for text ${textWidth.toFixed(0)}px`);
+      assert.ok(Number(pill[1]) >= 0 && Number(pill[1]) + Number(pill[2]) <= s.w, `${id}: pill inside the box (${s.w}px wide)`);
+      assert.ok(s.w <= 1080, `${id}: box fits the canvas`);
+      assert.strictEqual(render(svg).width, s.w);
+    }
+  }
 });
