@@ -1,0 +1,53 @@
+// R4-W1 Q7: the ten most common stored errors (posts.last_error, jobs.last_error) as "what happened · what to try · one button".
+// The patterns follow the app's own error texts (src/publishing/*.js, src/core/*, src/cloud/*) and the counts in the live
+// database on 5 Nov 2026. An error that matches nothing returns null, and the page keeps printing the original text.
+// No imports, no side effects: used by the Posts table (views/publishing.js) and by Node tests. UI text is simple English.
+
+const video = ({ contentId }) => (contentId ? { label: 'Open the video', href: `#/studio/${contentId}` } : null);
+const page = (label, href) => () => ({ label, href });
+
+// First match wins: a quota error also says "Provider returned HTTP 429", so the quota rule comes before the busy rule.
+const RULES = [
+  { code: 'facebook_too_long', test: /longer than a Facebook Reel/i,
+    what: 'Facebook takes Reels of 90 seconds at most, and this video is longer.',
+    tryThis: 'Make the 90 second Facebook version on the video page, then press Retry.', button: video },
+  { code: 'approval_changed', test: /approval .*(revoked|replaced)/i,
+    what: 'The approval for this post was cancelled or replaced, so nothing was sent.',
+    tryThis: 'Approve the current version of the video, then publish it again.', button: video },
+  { code: 'held_after_approval', test: /^Held:/i,
+    what: 'Publishing was paused because something changed after you approved.',
+    tryThis: 'Open the video, look at the Checks tab and approve it again.', button: video },
+  { code: 'missed_slot', test: /Missed its slot/i,
+    what: 'The PC was off, asleep or offline at the planned time.',
+    tryThis: 'Press Retry to publish it now.', button: null },
+  { code: 'network', test: /Network error calling|ENOTFOUND|ECONNRESET|ETIMEDOUT|EAI_AGAIN/i,
+    what: 'The PC could not reach the platform. The internet may be down.',
+    tryThis: 'Check the internet, then press Retry.', button: null },
+  { code: 'instagram_refused', test: /Instagram (container creation failed|could not process|did not take)/i,
+    what: 'Instagram did not accept the video.',
+    tryThis: 'Check it is a vertical video under 90 seconds and try again. If it keeps failing, upload it by hand from the export.', button: video },
+  { code: 'ai_quota', test: /insufficient_quota|no credit left|exceeded your current quota|\bAI quota\b/i,
+    what: 'The AI service has no credit or free quota left.',
+    tryThis: 'Add credit with the AI provider, or choose another AI in Settings.', button: page('Open AI settings', '#/setup?tab=ai') },
+  { code: 'ai_busy', test: /Provider returned HTTP \d+|high demand/i,
+    what: 'The AI service is busy or did not answer.',
+    tryThis: 'Wait a few minutes and try again.', button: null },
+  { code: 'disk_full', test: /disk is nearly full|ENOSPC|no space left/i,
+    what: 'The disk is almost full.',
+    tryThis: 'Free some space (old renders, Downloads), then press Retry.', button: page('Open Operations', '#/setup?tab=operations') },
+  { code: 'secret_store', test: /secret store|DPAPI/i,
+    what: 'Windows could not read a saved key or token.',
+    tryThis: 'Save the key again in Settings, under Secrets.', button: page('Open Secrets', '#/setup?tab=secrets') },
+];
+
+export const PLAIN_ERROR_CODES = Object.freeze(RULES.map((r) => r.code));
+
+/**
+ * { code, what, tryThis, button: { label, href } | null } for a stored error text, or null when we have no plain version.
+ * `contentId` lets the button open the video. A retry-able error has no button: the Retry button is already on the row.
+ */
+export function plainError(message, { contentId = null } = {}) {
+  const text = String(message ?? '');
+  const rule = text ? RULES.find((r) => r.test.test(text)) : null;
+  return rule ? { code: rule.code, what: rule.what, tryThis: rule.tryThis, button: rule.button ? rule.button({ contentId }) : null } : null;
+}
