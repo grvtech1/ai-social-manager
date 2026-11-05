@@ -39,10 +39,14 @@ const INSET_BOTTOM = 26;
 const CARD_W = 324 - 2 * INSET_X;
 const CARD_H = 410 - INSET_TOP - INSET_BOTTOM;
 
-const render = (svg) => new Resvg(svg, {
-  fitTo: { mode: 'original' },
-  font: { fontFiles: fontPaths(), loadSystemFonts: false, defaultFontFamily: 'Inter' },
-}).render();
+// `pixels` on a resvg result copies the whole buffer on every read, so read it once and keep it.
+const render = (svg) => {
+  const img = new Resvg(svg, {
+    fitTo: { mode: 'original' },
+    font: { fontFiles: fontPaths(), loadSystemFonts: false, defaultFontFamily: 'Inter' },
+  }).render();
+  return { width: img.width, height: img.height, pixels: img.pixels };
+};
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 const mk = (text, start, idx) => ({ text, start, end: start + 0.3, idx });
