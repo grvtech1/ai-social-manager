@@ -66,29 +66,22 @@ function contrast(a, b) {
 }
 
 // ── Test: no hardcoded hex outside :root ─────────────────────────────────────
-const CSS_FILES = [
-  'public/css/app.css',
-  'public/css/studio.css',
-  'public/css/home.css',
-  'public/css/ideas.css',
-  'public/css/my-videos.css',
-  'public/css/posts.css',
-  'public/css/videos.css',
-  'public/css/results.css',
-  'public/css/settings.css',
-];
+// R4-V2 F3: every sheet in public/css is scanned (it was 9 of 15). The two editor sheets predate the rule; their count may only
+// go down (a shrink-only allowlist: lower the number when you remove a literal, never raise it).
+const HEX_ALLOWLIST = { 'editor.css': 27, 'editor-workspace.css': 10 };
+const CSS_FILES = fs.readdirSync(path.join(root, 'public/css')).filter((f) => f.endsWith('.css')).sort().map((f) => `public/css/${f}`);
 
 test('no hex colour literals outside :root blocks in any stylesheet', () => {
+  assert.ok(CSS_FILES.length >= 15, `every public/css sheet is scanned (${CSS_FILES.length})`);
   for (const rel of CSS_FILES) {
     const file = path.join(root, rel);
-    if (!fs.existsSync(file)) continue;
     const css = fs.readFileSync(file, 'utf8');
     const outside = outsideRootContent(css);
     const matches = [...outside.matchAll(HEX_RE)];
-    assert.equal(
-      matches.length,
-      0,
-      `${rel} contains hardcoded hex colours outside :root: ${matches.map((m) => m[0]).join(', ')}`,
+    const allowed = HEX_ALLOWLIST[path.basename(rel)] ?? 0;
+    assert.ok(
+      matches.length <= allowed,
+      `${rel} contains ${matches.length} hardcoded hex colours outside :root (allowed ${allowed}): ${matches.map((m) => m[0]).join(', ')}`,
     );
   }
 });
