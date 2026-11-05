@@ -1,5 +1,6 @@
 /**
  * No Hinglish in UI string literals.
+ * (R4-V2 F2: also public/v2/**, no allowlist, and public/v2/index.html.)
  * Scans public/js/**\/*.js, public/index.html, and src/**\/*.js for common Hinglish words.
  * Every violation must be fixed inline as plain English.
  * Lines that intentionally contain Hinglish (content-generation, AI prompts, analysis) must carry
@@ -74,11 +75,17 @@ function collectJs(dir, out = []) {
 const ROOT = path.resolve('.');
 const publicJs = path.join(ROOT, 'public', 'js');
 const indexHtml = path.join(ROOT, 'public', 'index.html');
+// R4-V2 F2: the v2 app (shell, strings/en.js, every feature) is walked too, with no allowlist: its strings registry must stay plain English.
+const publicV2 = path.join(ROOT, 'public', 'v2');
+const v2IndexHtml = path.join(publicV2, 'index.html');
 
 test('No Hinglish UI strings outside strings.js / status.js', () => {
   const files = collectJs(publicJs);
   // Also check index.html
   if (fs.existsSync(indexHtml)) files.push(indexHtml);
+  // R4-V2 F2: and the v2 files
+  if (fs.existsSync(publicV2)) files.push(...collectJs(publicV2));
+  if (fs.existsSync(v2IndexHtml)) files.push(v2IndexHtml);
 
   const violations = [];
 
