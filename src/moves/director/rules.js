@@ -365,6 +365,76 @@ export function proposeInstances(scenes, transcript) {
     }
   }
 
+  // ── pass 1c: apple-toggles ("[label] ON karo" × 2+) ─────────────────────────
+  // Spec: "Use: security tips ('2FA ON', 'Auto-update ON'), checklists, 'settings I changed'".
+  // A sequence of 2+ "[spoken label(s)] ON karo" patterns in the same scene triggers a
+  // settings-toggle card. Rows come from spoken labels; ticks come from ON word start times.
+  //
+  // hinglish-ok: "ON karo" detection — this Hinglish phrase is what triggers the director to
+  // propose a settings toggle card; we parse narration tokens, not write on-screen UI text.
+  const _AT_SWITCH_DUR = 0.2;  // 6 frames at 30 fps
+  const _AT_EXIT_DUR   = 0.2;  // spec: 0.2 s exit fade
+  const _AT_MAX_ROWS   = 5;    // spec: 2-5 rows per card
+
+  // hinglish-ok: Hinglish connector/filler tokens that must be skipped when collecting
+  // the label words before "ON karo" — prevents "pehle 2FA", "notifications bhi", etc.
+  const _AT_FILLERS = new Set(['bhi', 'phir', 'aur', 'pehle', 'toh', 'sabse', 'ya', 'ab']);
+
+  for (const scene of scenes) {
+    const sw = scene.words ?? [];
+    const _atHits = [];   // { label, onStart, anchorWordIdx }
+
+    for (let i = 0; i < sw.length; i++) {
+      if (clean(sw[i].text) !== 'on') continue;
+      const nextW = sw[i + 1];
+      if (!nextW || clean(nextW.text) !== 'karo') continue; // hinglish-ok: Hinglish action word matched from narration
+
+      // Collect label: 1–2 words BEFORE "ON" (stop at "on" or "karo" from prior pattern),
+      // skipping Hinglish filler/connector tokens so they never land on the card.
+      let anchorWordJ = i;      // actual word-array index of the first collected label word
+      const labelWords = [];
+      for (let j = i - 1; j >= Math.max(0, i - 2); j--) {
+        const tw = clean(sw[j].text);
+        if (tw === 'karo' || tw === 'on') break;        // hinglish-ok: stop tokens in narration parsing
+        if (_AT_FILLERS.has(tw)) continue;              // hinglish-ok: skip Hinglish connector/filler
+        labelWords.unshift(sw[j].text);                 // preserve original case
+        anchorWordJ = j;                                // track first (leftmost) label word
+      }
+
+      if (labelWords.length > 0) {
+        const label = labelWords.join(' ');
+        if (label.length >= 1 && label.length <= 28) {
+          const anchorWordIdx = sw[anchorWordJ]?.idx ?? sw[i].idx;
+          _atHits.push({ label, onStart: sw[i].start, anchorWordIdx });
+        }
+      }
+      i += 1; // skip "karo"
+    }
+
+    // A card holds 2-5 rows: split longer runs (spoken order and text kept); a lone leftover is dropped.
+    const _atGroups = [];
+    for (let g = 0; g < _atHits.length; g += _AT_MAX_ROWS) _atGroups.push(_atHits.slice(g, g + _AT_MAX_ROWS));
+
+    for (const grp of _atGroups) {
+      if (grp.length < 2) continue;
+      const anchorIdx   = grp[0].anchorWordIdx;
+      const anchorWord  = sw.find((w) => w.idx === anchorIdx);
+      const anchorStart = anchorWord?.start ?? grp[0].onStart;
+      const rows  = grp.map((h) => h.label);
+      const ticks = grp.map((h) => Math.max(0, h.onStart - anchorStart));
+      const lastOnStart = grp[grp.length - 1].onStart;
+      // + 0.5 hold + EXIT_DUR so the hold window is exactly 0.5 s before the exit starts.
+      const dur   = Math.max(3.0, lastOnStart - anchorStart + _AT_SWITCH_DUR + 0.5 + _AT_EXIT_DUR);
+
+      proposals.push({
+        move:   'apple-toggles',
+        anchor: { wordIdx: anchorIdx, phrase: rows[0] },
+        params: { rows, ticks },
+        duration: dur,
+      });
+    }
+  }
+
   // ── pass 2: numbers and steps (scene-by-scene for context) ─────────────────
   for (const scene of scenes) {
     const sw = scene.words ?? [];
