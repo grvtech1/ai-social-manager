@@ -12,6 +12,7 @@ const MIME = {
   '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.ico': 'image/x-icon', '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm', '.webp': 'image/webp',
   '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.srt': 'text/plain; charset=utf-8', '.vtt': 'text/vtt; charset=utf-8', '.md': 'text/markdown; charset=utf-8', '.txt': 'text/plain; charset=utf-8',
   '.ttf': 'font/ttf', '.woff2': 'font/woff2',
+  '.mjs': 'text/javascript; charset=utf-8', '.map': 'application/json; charset=utf-8', // R4-V2 F1: with nosniff a module script served as octet-stream is refused
 };
 
 export const SECURITY_HEADERS = {
@@ -143,9 +144,11 @@ export function streamToFile(req, file, limit) {
 const COMPRESSIBLE = new Set(['.js', '.mjs', '.css', '.svg', '.json', '.txt', '.map']);
 const GZIP_LEVEL = 6;
 
-/** Does this Accept-Encoding value allow gzip? Reads q-values; gzip;q=0 is no; a malformed q is no. */
+const MAX_ACCEPT_ENCODING = 1024; // a real browser sends about 30 characters; a longer value is not worth parsing
+
+/** Does this Accept-Encoding value allow gzip? Reads q-values; gzip;q=0 is no; a malformed q is no; over 1024 characters is no. */
 export function acceptsGzip(header) {
-  if (typeof header !== 'string') return false;
+  if (typeof header !== 'string' || header.length > MAX_ACCEPT_ENCODING) return false;
   let wildcard = false;
   for (const part of header.split(',')) {
     const [name, ...params] = part.split(';').map((s) => s.trim().toLowerCase());

@@ -39,6 +39,8 @@ const files = {
   mp4: write(pub, 'media/clip.mp4', random(30000)),
   html: write(pub, 'other.html', '<p>hello hello hello</p>'.repeat(200)),
   big: write(pub, 'js/big.js', 'x'.repeat(1_100_000)),
+  mjs: write(pub, 'js/mod.mjs', 'export const mod = "module module module";\n'.repeat(100)),
+  map: write(pub, 'js/app.js.map', JSON.stringify({ version: 3, sources: Array.from({ length: 100 }, (_, i) => `src/file${i}.js`) })),
   dataMp4: write(data, 'render/final.mp4', random(20000)),
   dataJs: write(data, 'render/notes.js', jsText),
   dataJson: write(data, 'render/notes.json', JSON.stringify(Array.from({ length: 300 }, (_, i) => ({ i })))),
@@ -146,6 +148,44 @@ test('2b. a changed file gets a new ETag and new content (nothing stale is serve
   fs.rmSync(file);
 });
 
+test('2c. the same size with a newer mtime is a new file: new body, new ETag (the cache checks the mtime)', async () => {
+  const file = write(pub, 'js/same-size.js', 'let a = 1;\n'.repeat(200));
+  const t0 = fs.statSync(file).mtimeMs;
+  const first = await get('/js/same-size.js', { headers: GZIP });
+  assert.equal(zlib.gunzipSync(first.body).toString('utf8'), 'let a = 1;\n'.repeat(200));
+  write(pub, 'js/same-size.js', 'let b = 2;\n'.repeat(200)); // the same number of bytes
+  assert.equal(fs.statSync(file).size, Buffer.byteLength('let a = 1;\n'.repeat(200)));
+  const later = new Date(t0 + 5000);
+  fs.utimesSync(file, later, later);
+  const second = await get('/js/same-size.js', { headers: { ...GZIP, 'If-None-Match': first.headers.etag } });
+  assert.equal(second.status, 200, 'the old tag does not match');
+  assert.notEqual(second.headers.etag, first.headers.etag);
+  assert.equal(zlib.gunzipSync(second.body).toString('utf8'), 'let b = 2;\n'.repeat(200), 'the new content, not the kept old copy');
+  assert.equal((await get('/js/same-size.js')).body.toString('utf8'), 'let b = 2;\n'.repeat(200), 'the plain variant follows the file too');
+  fs.rmSync(file);
+});
+
+test('2d. two requests compress a file once (the second one is served from the kept copy)', async () => {
+  write(pub, 'js/once.js', 'const once = 1;\n'.repeat(300));
+  const original = zlib.gzipSync;
+  let calls = 0;
+  zlib.gzipSync = (...args) => { calls += 1; return original(...args); };
+  try {
+    const first = await get('/js/once.js', { headers: GZIP });
+    const second = await get('/js/once.js', { headers: GZIP });
+    assert.equal(first.status, 200);
+    assert.equal(second.status, 200);
+    assert.deepEqual(second.body, first.body);
+    assert.equal(calls, 1, 'gzipSync ran once for two requests');
+    const head = await get('/js/once.js', { method: 'HEAD', headers: GZIP });
+    assert.equal(head.headers['content-length'], String(first.body.length));
+    assert.equal(calls, 1, 'and a HEAD does not compress again either');
+  } finally {
+    zlib.gzipSync = original;
+  }
+  fs.rmSync(path.join(pub, 'js/once.js'));
+});
+
 test('3. Accept-Encoding gzip: Content-Encoding gzip, Vary, Content-Length = compressed length, no Accept-Ranges', async () => {
   for (const [p, file, text] of [['/js/app.js', files.js, jsText], ['/css/app.css', files.css, cssText]]) {
     const res = await get(p, { headers: GZIP });
@@ -202,6 +242,40 @@ test('4b. acceptsGzip parses q-values and never trusts a malformed one', () => {
   assert.equal(acceptsGzip('identity'), false);
   assert.equal(acceptsGzip(undefined), false);
   assert.equal(acceptsGzip(['gzip']), false);
+});
+
+test('4c. an Accept-Encoding header longer than 1024 characters counts as identity', async () => {
+  const pad = (n) => 'a,'.repeat(n / 2); // n/2 harmless codings; n is even
+  const exact = `${pad(1020)}gzip`;
+  assert.equal(exact.length, 1024);
+  assert.equal(acceptsGzip(exact), true, '1024 characters is still read');
+  assert.equal(acceptsGzip(`${pad(1030)}gzip`), false, 'longer than 1024: identity');
+  assert.equal(acceptsGzip(`gzip, ${'a,'.repeat(600)}`), false);
+  const res = await get('/js/app.js', { headers: { 'Accept-Encoding': `${pad(1500)}gzip` } });
+  assert.equal(res.status, 200);
+  assert.equal(res.headers['content-encoding'], undefined);
+  assert.equal(res.body.toString('utf8'), jsText);
+  assert.equal(res.headers.etag, tagOf(files.js), 'the plain tag');
+});
+
+test('4d. .mjs is a JavaScript module and .map is JSON, both with a charset; both revalidate, .mjs compresses', async () => {
+  const mod = await get('/js/mod.mjs', { headers: GZIP });
+  assert.equal(mod.status, 200);
+  assert.equal(mod.headers['content-type'], 'text/javascript; charset=utf-8');
+  assert.equal(mod.headers['content-encoding'], 'gzip');
+  assert.equal(zlib.gunzipSync(mod.body).toString('utf8'), 'export const mod = "module module module";\n'.repeat(100));
+  const map = await get('/js/app.js.map');
+  assert.equal(map.status, 200);
+  assert.equal(map.headers['content-type'], 'application/json; charset=utf-8');
+  assert.match(map.headers.etag, /^W\/"\d+-[\d.]+"$/);
+  assert.equal(map.headers['x-content-type-options'], 'nosniff');
+  // a data/ file of the same type gets the right type too, and keeps the plain answer
+  const dataModule = write(data, 'render/step.mjs', 'export const a = 1;\n');
+  const plain = await get('/files/render/step.mjs', { headers: GZIP });
+  assert.equal(plain.headers['content-type'], 'text/javascript; charset=utf-8');
+  assert.equal(plain.headers['content-encoding'], undefined);
+  assert.equal(plain.headers.etag, undefined);
+  fs.rmSync(dataModule);
 });
 
 test('5. a Range request is answered as it is today: 206 identity, never gzip, no ETag', async () => {
@@ -358,6 +432,22 @@ test('12. the gzip cache is bounded, keyed by size and mtime, and compresses onc
   const before = calls;
   cache.get('a', stat(50), make(120));
   assert.equal(calls, before + 1, 'a was evicted, so it is compressed again');
+
+  // a changed mtime (same size) or a changed size is a new file: the NEW result comes back and the compressor ran again
+  const fresh = createGzipCache({ maxFileBytes: 100, maxTotalBytes: 1000 });
+  calls = 0;
+  const m1 = fresh.get('m', stat(40, 1), make(21));
+  assert.equal(m1.length, 21);
+  assert.equal(calls, 1);
+  const m2 = fresh.get('m', stat(40, 2), make(22)); // same size, newer mtime
+  assert.equal(m2.length, 22, 'the new body, not the kept 21-byte one');
+  assert.equal(calls, 2, 'compressed again');
+  assert.equal(fresh.get('m', stat(40, 2), make(99)), m2, 'now it is kept again');
+  assert.equal(calls, 2);
+  const m3 = fresh.get('m', stat(41, 2), make(23)); // new size, same mtime
+  assert.equal(m3.length, 23);
+  assert.equal(calls, 3);
+  assert.deepEqual(fresh.stats(), { entries: 1, bytes: 23 }, 'one entry per file, the byte count follows');
 
   // a changed size or mtime replaces the entry; the byte count follows
   cache.get('c', stat(50, 2), make(30));

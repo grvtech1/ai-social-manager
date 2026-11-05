@@ -1,6 +1,8 @@
 // R4-V2 F1: which interface a browser gets. Two shells exist (1 = the classic pages, 2 = the new frame); a browser
 // chooses with /?ui=1|2, which sets the `ui` cookie, and the `ui.version` setting decides for a browser with no cookie.
-// Pure helpers: the only value that ever reaches a header or a file choice is 1 or 2.
+// Small helpers (node only, no package): the only value that ever reaches a header or a file choice is 1 or 2.
+import fs from 'node:fs';
+import path from 'node:path';
 import { readCookie } from './session.js';
 
 export const UI_COOKIE = 'ui';
@@ -23,7 +25,57 @@ export function uiCookie(value, { secure = false } = {}) {
   return `${UI_COOKIE}=${ui}; Path=/; Max-Age=${UI_COOKIE_MAX_AGE}; HttpOnly; SameSite=Strict${secure ? '; Secure' : ''}`;
 }
 
-/** The cookie wins, else the setting, else 1. A cookie or setting that is not 1 or 2 counts as absent. */
+/**
+ * The cookie wins, else the setting, else 1. A cookie or setting that is not 1 or 2 counts as absent.
+ * `setting` may be a function: it is called only when the cookie did not decide.
+ */
 export function pickShell({ cookie, setting } = {}) {
-  return parseUi(cookie) ?? parseUi(setting) ?? 1;
+  const chosen = parseUi(cookie);
+  if (chosen !== null) return chosen;
+  return parseUi(typeof setting === 'function' ? setting() : setting) ?? 1;
+}
+
+/** ui.version from the settings reader (`getSettings()`); if it cannot be read: undefined (so interface 1) and a warning. */
+export function uiSettingFrom(getSettings, log) {
+  try {
+    return getSettings().ui?.version;
+  } catch (err) {
+    log?.warn('ui.version could not be read; serving interface 1', { error: err.message });
+    return undefined;
+  }
+}
+
+/**
+ * May this request switch the interface? Yes when the browser says it came from a typed address or a bookmark
+ * (Sec-Fetch-Site: none) or from this same site (same-origin), or sends no such header (curl, older browsers).
+ * A link followed from another site ("cross-site", "same-site") is ignored, so no page can flip it by a link.
+ */
+export function switchAllowed(req) {
+  const site = req.headers['sec-fetch-site'];
+  return site === undefined || site === 'none' || site === 'same-origin';
+}
+
+const realPath = (p) => {
+  try {
+    return fs.realpathSync.native(path.resolve(p));
+  } catch {
+    return null;
+  }
+};
+const fold = (p) => (process.platform === 'win32' ? p.toLowerCase() : p);
+
+/**
+ * `isShell(file)`: does this path lead to the shell file (public/v2/index.html)? Decided by the real path, so every spelling
+ * the file system accepts (double or trailing slash, other case, 8.3 short names, ::$DATA and ::$INDEX_ALLOCATION streams, ..)
+ * is recognised. The shell's real path is found when first possible (the file may be laid after the app started); until
+ * then nothing matches.
+ */
+export function sameFileAs(shellFile) {
+  let shell = null;
+  return (file) => {
+    shell ??= realPath(shellFile);
+    if (shell === null) return false;
+    const real = realPath(file);
+    return real !== null && fold(real) === fold(shell);
+  };
 }
