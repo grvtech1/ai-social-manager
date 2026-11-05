@@ -179,6 +179,61 @@ function findChapter(words, startI) {
   return null;
 }
 
+// ── countdown detection ───────────────────────────────────────────────────────
+
+const COUNTDOWN_FLIP_LEAD = 5 / 30;       // flip start → new number starts to show (countdown-flip frame 5)
+const COUNTDOWN_MIN_FLIP_GAP = 0.3;       // a flip takes 9 frames; two flips cannot overlap
+const COUNTDOWN_MIN_FIRST_FLIP = 0.3;     // the first number needs its 9-frame entrance first
+
+/**
+ * Detect "countdown N" in the transcript.
+ * N must be a plain integer 1–9 spoken immediately after "countdown".
+ * Returns { from, wordIdx, phrase, spanWords } or null.
+ * "countdown" alone (no following digit) returns null.
+ * The from value is NEVER invented — it comes from the spoken word only.
+ */
+function findCountdown(words, startI) {
+  const w = words[startI];
+  if (!w) return null;
+  if (clean(w.text) !== 'countdown') return null;
+
+  const w1 = words[startI + 1];
+  if (!w1) return null;
+
+  const t1 = clean(w1.text);
+  // Must be a plain integer 1–9 — no Hinglish multipliers, no ordinals
+  const n = parseInt(t1, 10);
+  if (!Number.isInteger(n) || n < 1 || n > 9 || String(n) !== t1) return null;
+
+  // If the next words are spoken as n-1, n-2, ... 1, the flips follow those words.
+  // The clip starts at the "countdown" word, so times are relative to it.
+  // A flip's new number starts to show 5 frames in, so the flip starts 5 frames before the word.
+  // Every spoken number of the count (even a partial one) belongs to the countdown: spanWords covers them so
+  // the caller can keep the number pass from proposing a count-up for the same digits.
+  const flipTimes = [];
+  let lastRel = null;
+  let matched = 0;
+  for (let k = 1; k < n; k += 1) {
+    const wk = words[startI + 1 + k];
+    if (!wk || clean(wk.text) !== String(n - k)) break;
+    matched += 1;
+    flipTimes.push(Math.round((wk.start - w.start - COUNTDOWN_FLIP_LEAD) * 1000) / 1000);
+    lastRel = wk.start - w.start;
+  }
+  const spoken = n > 1 && matched === n - 1
+    && flipTimes[0] >= COUNTDOWN_MIN_FIRST_FLIP
+    && flipTimes.every((ft, i) => i === 0 || ft - flipTimes[i - 1] >= COUNTDOWN_MIN_FLIP_GAP);
+
+  return {
+    from: n,
+    wordIdx: w.idx,
+    phrase: 'countdown',
+    spanWords: 2 + matched,
+    flipTimes: spoken ? flipTimes : null,
+    lastRel: spoken ? lastRel : null,
+  };
+}
+
 // ── comment-cta detection ─────────────────────────────────────────────────────
 
 /**
@@ -365,11 +420,126 @@ export function proposeInstances(scenes, transcript) {
     }
   }
 
+  // ── pass 1c: apple-toggles ("[label] ON karo" × 2+) ─────────────────────────
+  // Spec: "Use: security tips ('2FA ON', 'Auto-update ON'), checklists, 'settings I changed'".
+  // A sequence of 2+ "[spoken label(s)] ON karo" patterns in the same scene triggers a
+  // settings-toggle card. Rows come from spoken labels; ticks come from ON word start times.
+  //
+  // hinglish-ok: "ON karo" detection — this Hinglish phrase is what triggers the director to
+  // propose a settings toggle card; we parse narration tokens, not write on-screen UI text.
+  const _AT_SWITCH_DUR = 0.2;  // 6 frames at 30 fps
+  const _AT_EXIT_DUR   = 0.2;  // spec: 0.2 s exit fade
+  const _AT_MAX_ROWS   = 5;    // spec: 2-5 rows per card
+  const _AT_MAX_SPAN   = 8.5;  // s from the first label to the last ON: keeps a card under the 10 s render cap
+  const _AT_GAP_BEFORE_NEXT = 0.05; // s between one card's end and the next card's start
+
+  // hinglish-ok: Hinglish connector/filler tokens that must be skipped when collecting
+  // the label words before "ON karo" — prevents "pehle 2FA", "notifications bhi", etc.
+  // Every ordinal the director knows (pehla, doosra, second, ...) and attribution words ("ke mutabik", "ne bataya")
+  // are skipped too.
+  const _AT_FILLERS = new Set([
+    'bhi', 'phir', 'aur', 'toh', 'sabse', 'ya', 'ab', // hinglish-ok: filler words dropped from toggle labels parsed from his narration
+    'ke', 'mutabik', 'ne', 'bataya', // hinglish-ok: attribution words dropped from toggle labels parsed from his narration
+    ...Object.keys(ORDINAL_WORD),
+  ]);
+  const _AT_SENTENCE_END = /[.!?।]$/; // a word that ends a sentence belongs to the previous sentence
+
+  for (const scene of scenes) {
+    const sw = scene.words ?? [];
+    const _atHits = [];   // { label, onStart, anchorWordIdx }
+
+    for (let i = 0; i < sw.length; i++) {
+      if (clean(sw[i].text) !== 'on') continue;
+      const nextW = sw[i + 1];
+      if (!nextW || clean(nextW.text) !== 'karo') continue; // hinglish-ok: Hinglish action word matched from narration
+
+      // Collect label: 1–2 words BEFORE "ON" (stop at "on" or "karo" from prior pattern),
+      // skipping Hinglish filler/connector tokens so they never land on the card.
+      let anchorWordJ = i;      // actual word-array index of the first collected label word
+      const labelWords = [];
+      for (let j = i - 1; j >= Math.max(0, i - 2); j--) {
+        const tw = clean(sw[j].text);
+        if (tw === 'karo' || tw === 'on') break;        // hinglish-ok: stop tokens in narration parsing
+        if (_AT_SENTENCE_END.test(sw[j].text)) break;   // previous sentence: not part of this label
+        if (_AT_FILLERS.has(tw)) continue;              // hinglish-ok: skip Hinglish connector/filler
+        labelWords.unshift(sw[j].text);                 // preserve original case
+        anchorWordJ = j;                                // track first (leftmost) label word
+      }
+
+      if (labelWords.length > 0) {
+        const label = labelWords.join(' ');
+        if (label.length >= 1 && label.length <= 28) {
+          const anchorWordIdx = sw[anchorWordJ]?.idx ?? sw[i].idx;
+          _atHits.push({ label, onStart: sw[i].start, anchorWordIdx, anchorStart: sw[anchorWordJ]?.start ?? sw[i].start });
+        }
+      }
+      i += 1; // hinglish-ok: skip the word after "ON" in his narration
+    }
+
+    // A card holds 2-5 rows and must fit the 10 s render cap: start a new card at 5 rows, or when the span from the
+    // first label to this ON would pass 8.5 s. Spoken order and text are kept; a lone leftover item is dropped.
+    const _atGroups = [];
+    for (const hit of _atHits) {
+      const cur = _atGroups[_atGroups.length - 1];
+      if (cur && cur.length < _AT_MAX_ROWS && hit.onStart - cur[0].anchorStart <= _AT_MAX_SPAN) cur.push(hit);
+      else _atGroups.push([hit]);
+    }
+    const _atCards = _atGroups.filter((g) => g.length >= 2);
+
+    _atCards.forEach((grp, k) => {
+      const anchorIdx   = grp[0].anchorWordIdx;
+      const anchorStart = grp[0].anchorStart;
+      const rows  = grp.map((h) => h.label);
+      const ticks = grp.map((h) => Math.max(0, h.onStart - anchorStart));
+      const lastOnStart = grp[grp.length - 1].onStart;
+      // + 0.5 hold + EXIT_DUR so the hold window is exactly 0.5 s before the exit starts.
+      let dur = Math.max(3.0, lastOnStart - anchorStart + _AT_SWITCH_DUR + 0.5 + _AT_EXIT_DUR);
+      // Two cards from one run share the card zone: end this one before the next one starts (shorter hold).
+      const next = _atCards[k + 1];
+      if (next) dur = Math.min(dur, next[0].anchorStart - anchorStart - _AT_GAP_BEFORE_NEXT);
+
+      proposals.push({
+        move:   'apple-toggles',
+        anchor: { wordIdx: anchorIdx, phrase: rows[0] },
+        params: { rows, ticks },
+        duration: dur,
+      });
+    });
+  }
+
+  // ── pass 1c: countdown-flip detection ("countdown N") ────────────────────────
+  // "countdown" followed immediately by an integer 1–9 → countdown-flip with from=N.
+  // The number is taken from the spoken word; never invented.
+  // Duration: at least 2.5 s to allow entrance + flips + hold + exit.
+  const countdownWords = new Set();   // word idx values used by a countdown; the number pass (pass 2) skips them
+  for (const scene of scenes) {
+    const sw = scene.words ?? [];
+    for (let i = 0; i < sw.length; i += 1) {
+      const cdHit = findCountdown(sw, i);
+      if (cdHit) {
+        for (let k = 0; k < cdHit.spanWords; k += 1) countdownWords.add(sw[i + k].idx);
+        // Spoken "countdown 3 2 1": flips follow the spoken words and the clip ends 1 s after the last one
+        // (0.8 s hold + 0.2 s exit). Otherwise: even spacing inside a clip that scales with the count.
+        const dur = cdHit.flipTimes
+          ? Math.max(2.5, cdHit.lastRel + 1.0)
+          : Math.max(2.5, cdHit.from * 0.8 + 1.5);
+        proposals.push({
+          move: 'countdown-flip',
+          anchor: { wordIdx: cdHit.wordIdx, phrase: cdHit.phrase },
+          params: cdHit.flipTimes ? { from: cdHit.from, flipTimes: cdHit.flipTimes } : { from: cdHit.from },
+          duration: dur,
+        });
+        i += cdHit.spanWords - 1;
+      }
+    }
+  }
+
   // ── pass 2: numbers and steps (scene-by-scene for context) ─────────────────
   for (const scene of scenes) {
     const sw = scene.words ?? [];
 
     for (let i = 0; i < sw.length; i += 1) {
+      if (countdownWords.has(sw[i].idx)) continue;   // counted by countdown-flip: no count-up for the same digit
       // Number detection
       const numHit = findNumber(sw, i);
       if (numHit) {
@@ -540,6 +710,29 @@ export function proposeInstances(scenes, transcript) {
         duration: Math.max(2.5, DEFAULT_DURATION),
       });
       break; // one code-card per scene
+    }
+  }
+
+  // ── pass 4d: huge-strike — "galat WORD" triggers a myth-bust huge strikethrough ─
+  // hinglish-ok: "galat" = wrong/incorrect — the director parses his Hinglish narration
+  for (const scene of scenes) {
+    const sw = scene.words ?? [];
+    for (let i = 0; i < sw.length; i += 1) {
+      if (clean(sw[i].text) !== 'galat') continue;
+      const w1 = sw[i + 1];
+      if (!w1) continue;
+      // "galat hai" / "galat nahi": the next word is a verb, not the thing being struck out
+      const HS_SKIP = new Set(['hai', 'hain', 'hota', 'hoti', 'ho', 'tha', 'thi', 'the', 'nahi', 'nahin', 'bilkul', 'to', 'toh', 'bhi', 'se', 'ka', 'ki', 'ke', 'ko', 'me', 'mein']); // hinglish-ok: the director parses his Hinglish narration
+      if (HS_SKIP.has(clean(w1.text))) continue;
+      const wordUpper = w1.text.toUpperCase().replace(/[^A-Z0-9]/g, '');
+      if (!wordUpper || wordUpper.length < 1 || wordUpper.length > 10) continue;
+      proposals.push({
+        move:   'huge-strike',
+        anchor: { wordIdx: sw[i].idx, phrase: 'galat' },
+        params: { text: wordUpper },
+        duration: DEFAULT_DURATION,
+      });
+      i += 1; // consumed "galat" + WORD
     }
   }
 

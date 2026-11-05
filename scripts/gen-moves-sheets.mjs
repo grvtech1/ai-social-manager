@@ -16,6 +16,9 @@ import { move as typeReveal } from '../src/moves/lib/type-reveal.js';
 import { move as codeCard } from '../src/moves/lib/code-card.js';
 import { move as dotGrid } from '../src/moves/lib/dot-grid.js';
 import { move as kineticWord } from '../src/moves/lib/kinetic-word.js';
+import { move as appleToggles } from '../src/moves/lib/apple-toggles.js';
+import { move as countdownFlip } from '../src/moves/lib/countdown-flip.js';
+import { move as hugeStrike } from '../src/moves/lib/huge-strike.js';
 import { cardStyle } from '../src/media/card-style.js';
 import os from 'node:os';
 import { styleTokens } from '../src/moves/shared/motion.js';
@@ -142,6 +145,25 @@ const MOVE_SPECS = [
         { start: 1.2, duration: 0.3 },
       ],
     },
+  },
+  {
+    move: appleToggles,
+    normal: { rows: ['2FA', 'Auto-update'], ticks: [0.45, 0.79] },
+    stress: {
+      rows:  ['Screen Lock', 'Auto-update', 'Location', 'Notifications', 'Bluetooth'],
+      ticks: [0.45, 0.79, 1.13, 1.47, 1.81],
+      off:   [2, 4],
+    },
+  },
+  {
+    move: countdownFlip,
+    normal: { from: 3 },
+    stress: { from: 5, label: '5 steps' }, // hinglish-ok: on-video label for review sheet
+  },
+  {
+    move: hugeStrike,
+    normal: { text: 'WRONG' },
+    stress: { text: 'VIRAL', replacement: 'ORGANIC', at: 0.5 }, // hinglish-ok: on-video myth-bust content
   },
 ];
 
