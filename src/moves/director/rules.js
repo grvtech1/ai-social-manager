@@ -208,13 +208,14 @@ function findSourceAttribution(words, startI) {
     return { wordIdx: w.idx, phrase: 'mutabik', spanWords: 1 }; // hinglish-ok: Hinglish source-attribution marker
   }
 
-  // Pattern B: "ne bataya" (Hinglish: "said/explained") — detect "bataya"
+  // Pattern B: "ne bataya" (Hinglish: "said/explained") — ONLY fire when preceded by "ne".
+  // Bare "bataya" (plain past tense: "Maine kal tumhe bataya tha") is NOT a source attribution.
   if (t === 'bataya') { // hinglish-ok: Hinglish past-tense verb in source-attribution pattern
     const prev = words[startI - 1];
     if (prev && clean(prev.text) === 'ne') { // hinglish-ok: Hinglish ergative marker in source-attribution
       return { wordIdx: prev.idx, phrase: 'ne bataya', spanWords: 2 }; // hinglish-ok: Hinglish source-attribution phrase
     }
-    return { wordIdx: w.idx, phrase: 'bataya', spanWords: 1 }; // hinglish-ok: Hinglish past-tense source marker
+    return null; // bare "bataya" without "ne" is not a source marker — do not fire
   }
 
   // Pattern C: "according to" — English attribution marker.
@@ -226,8 +227,9 @@ function findSourceAttribution(words, startI) {
     return null; // "according" alone is not a trigger
   }
 
-  // Pattern D: "source:" or word ending with ":" that looks like a label.
-  if (t === 'source' || w.text.toLowerCase().startsWith('source:')) {
+  // Pattern D: "source:" with colon only — bare "source" is too common (e.g. "open source").
+  // Require the colon so "open source hai" does not trigger.
+  if (w.text.toLowerCase().startsWith('source:')) {
     return { wordIdx: w.idx, phrase: 'source', spanWords: 1 };
   }
 
@@ -277,6 +279,27 @@ function findCommentCta(words, startI) {
   }
 
   return null;
+}
+
+// ── word-boundary truncation (spec: never cut mid-word, never paraphrase) ────
+/**
+ * Take up to `maxLen` characters from `text` without cutting a word mid-way.
+ * Returns the longest prefix of whole words that fits in maxLen characters.
+ * Falls back to the first word if even that exceeds maxLen (should not happen
+ * in practice given the validate() 40-char limit on params.text).
+ */
+function wordBoundaryTake(text, maxLen) {
+  if (!text || text.length === 0) return text;
+  if (text.length <= maxLen) return text;
+  const words = text.split(/\s+/);
+  let result = '';
+  for (const w of words) {
+    const candidate = result ? `${result} ${w}` : w;
+    if (candidate.length > maxLen) break;
+    result = candidate;
+  }
+  // If no whole word fits (single word > maxLen), return first word as-is — validate() will reject.
+  return result || words[0];
 }
 
 // ── main proposal builder ─────────────────────────────────────────────────────
@@ -610,13 +633,16 @@ export function proposeInstances(scenes, transcript) {
     for (let i = 0; i < sw.length; i += 1) {
       const hit = findSourceAttribution(sw, i);
       if (hit) {
-        // text is the full scene text (verbatim from transcript, never invented)
+        // text is the spoken/attributed phrase taken from the transcript.
+        // Never slice mid-word: split on word boundaries and take as many words
+        // as fit in the 40-character limit (spec: text 1-40 chars, never paraphrase).
         const rawText = scene.text ?? '';
-        const labelText = rawText.length > 0 ? rawText.slice(0, 40) : hit.phrase;
+        const labelText = wordBoundaryTake(rawText.length > 0 ? rawText : hit.phrase, 40);
         proposals.push({
           move:   'tape-label',
           anchor: { wordIdx: hit.wordIdx, phrase: hit.phrase },
           params: { text: labelText },
+          place:  { zone: 'lower', layer: 'above' },
           duration: Math.max(2.5, DEFAULT_DURATION),
         });
         i += hit.spanWords - 1;
