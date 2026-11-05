@@ -274,8 +274,7 @@ test('CF script: gen-cf-strips resolves its output folder from env or argv, defa
   assert.ok(!fs.existsSync(probe), 'importing the script created no folder and wrote nothing');
   assert.strictEqual(typeof mod.resolveOutDir, 'function');
   const def = mod.resolveOutDir({}, []);
-  assert.ok(path.resolve(def).startsWith(path.resolve(tmp)), `default ${def} is under ${tmp}`);
-  assert.ok(!/Users[\\/]Gaurav/i.test(def), 'no personal path in the default');
+  assert.strictEqual(path.resolve(def), path.resolve(path.join(tmp, 'countdown-flip-strips')), `default ${def} is in the temp folder`);
   assert.strictEqual(mod.resolveOutDir({ CF_STRIPS_DIR: path.join(tmp, 'cf-env') }, []), path.join(tmp, 'cf-env'));
   assert.strictEqual(mod.resolveOutDir({ CF_STRIPS_DIR: path.join(tmp, 'cf-env') }, [path.join(tmp, 'cf-arg')]), path.join(tmp, 'cf-arg'));
   const source = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'gen-cf-strips.mjs'), 'utf8');
@@ -453,14 +452,20 @@ test('CF real path: suggest, save, approve and render give one countdown-flip ov
   t.after(() => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* already gone */ } });
   const result = await renderMoveOverlays(db, version.id, dir, null, spoken, {});
 
-  assert.strictEqual(result.overlays.length, 1, `exactly one overlay: ${JSON.stringify(result.overlays.map((o) => o.moveId))}`);
-  const ov = result.overlays[0];
-  assert.strictEqual(ov.moveId, saved[0].uid, 'the overlay is the saved countdown-flip move');
+  // Other scenes of the fixture may bring their own moves; this test is about the countdown's overlay.
+  const all = JSON.parse(row.moves_json);
+  const nameOf = (o) => all.find((m) => m.uid === o.moveId)?.move;
+  const mine = result.overlays.filter((o) => o.moveId === saved[0].uid);
+  assert.strictEqual(mine.length, 1, `exactly one overlay for the countdown: ${JSON.stringify(result.overlays.map(nameOf))}`);
+  assert.ok(!result.overlays.some((o) => nameOf(o) === 'count-up'), 'no count-up overlay beside the countdown');
+  const ov = mine[0];
+  assert.strictEqual(nameOf(ov), 'countdown-flip', 'the overlay is the saved countdown-flip move');
   assert.ok(ov.sequence && typeof ov.sequence.pattern === 'string', 'the overlay carries an image sequence');
   const dur = ov.end - ov.start;
   assert.ok(dur >= 2.0, `clip lasts ${dur.toFixed(2)} s`);
   assert.ok(Math.abs(ov.sequence.frames - dur * FPS) <= 2, `${ov.sequence.frames} frames for ${dur.toFixed(2)} s at ${FPS} fps`);
-  const files = fs.readdirSync(dir).filter((n) => /^mv_.*_\d{4}\.png$/.test(n)).sort();
+  const prefix = ov.sequence.pattern.replace('%04d.png', '');
+  const files = fs.readdirSync(dir).filter((n) => n.startsWith(prefix) && /_\d{4}\.png$/.test(n)).sort();
   assert.strictEqual(files.length, ov.sequence.frames, 'every frame of the sequence is on disk');
   const first = fs.readFileSync(path.join(dir, files[0]));
   const last = fs.readFileSync(path.join(dir, files[files.length - 1]));
