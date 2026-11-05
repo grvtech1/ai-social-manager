@@ -34,6 +34,8 @@ test('the three v1 sheets that legacy routes need are imported into the legacy l
 
 test('every v2 sheet is imported once, into the layer of its job, and nothing imported is missing', () => {
   const LAYER = { 'reset.css': 'reset', 'tokens.css': 'tokens', 'bridge.css': 'bridge', 'base.css': 'base', 'layout.css': 'layout', 'utilities.css': 'utilities', 'looks/reelpop.css': 'looks' };
+  // the folder names the layer; a sheet in no known place has no expected layer (undefined), so the assertion below fails
+  const expectedLayer = (name) => LAYER[name] ?? { components: 'components', features: 'features', looks: 'looks' }[name.split('/')[0]];
   const local = imports.filter((i) => !i.url.startsWith('/'));
   const files = cssFiles().map((f) => f.file).filter((f) => f !== 'v2.css');
   const wanted = files.filter((f) => f !== 'fonts.css');
@@ -42,7 +44,7 @@ test('every v2 sheet is imported once, into the layer of its job, and nothing im
     const name = i.url.replace(/^\.\//, '');
     assert.ok(fs.existsSync(path.join(CSS_DIR, name)), `${name} exists`);
     if (name === 'fonts.css') assert.equal(i.layer, null, '@font-face rules sit outside the layers');
-    else assert.equal(i.layer, LAYER[name] ?? i.layer, `${name} sits in layer ${LAYER[name]}`);
+    else assert.equal(i.layer, expectedLayer(name), `${name} must be imported with layer(${expectedLayer(name)}); an unlayered or unknown import beats every layered rule`);
   }
   assert.ok(wanted.length >= 7);
 });

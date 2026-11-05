@@ -2,7 +2,7 @@
    Three parts: (1) primitives and content colours, (2) the Reel Pop semantic tokens, light and dark ("ink board"),
    (3) density, motion and phone sizes. Components read the --pp-* / --ed-* names only; they never read a primitive (--rp-*)
    and never name a look. A second look = one more semantic block with the SAME names + one look file under looks/.
-   Values: R4-B-V6 tokens-reelpop.css; contrast: test/fixtures/v2-contrast-pairs.json (41 pairs x light and dark). */
+   Values: R4-B-V6 tokens-reelpop.css; contrast: test/fixtures/v2-contrast-pairs.json (47 pairs: 41 designer + 6 added, x light and dark). */
 
 /* ---------- 1. Primitives (only this file reads them) ---------- */
 :root {
@@ -102,8 +102,9 @@
   --pp-ease-out: cubic-bezier(.2, .8, .2, 1); --pp-ease-pop: cubic-bezier(.34, 1.56, .64, 1); --pp-ease-settle: cubic-bezier(.16, 1, .3, 1);
   --pp-dur-micro: 167ms; --pp-dur-count: 300ms;
   /* layout */
-  --pp-content-max: 1240px; --pp-page-pad: 32px; --pp-tabbar-h: 64px;
-  --pp-topbar-h: 56px; --pp-bottomnav-h: 64px;
+  --pp-content-max: 1240px; --pp-page-pad: 32px; --pp-tabbar-h: 4rem;
+  --pp-topbar-h: 3.5rem; --pp-bottomnav-h: 4rem; /* rem, so the bars grow with text size (min-height in layout.css) */
+  --pp-leading-display: 1.2; /* line height of the big display titles: Devanagari matras need >= 1.2 */
   --pp-ctl-h: 44px; --pp-ctl-sm: 36px; --pp-row-gap: 14px; --pp-card-pad: 24px; --pp-section-gap: 28px;
 }
 

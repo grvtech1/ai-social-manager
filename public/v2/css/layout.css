@@ -7,7 +7,10 @@
 .skip { position: absolute; z-index: 100; left: var(--pp-space-3); top: calc(-1 * var(--pp-space-16)); padding: var(--pp-space-2-5) var(--pp-space-4); border-radius: var(--pp-radius-ctl); background: var(--pp-primary-bg); color: var(--pp-primary-text); font-weight: 700; text-decoration: none; }
 .skip:focus { top: var(--pp-space-3); }
 
-.app { display: block; min-height: 100vh; }
+/* `body > .app` on purpose: v1 also draws <div class="next-step app"> (the "App is working" banner), which a bare .app rule would break. */
+body > .app { display: block; min-height: 100vh; }
+/* The sticky tab bar (48rem and up) must not hide a focused item (WCAG 2.4.11); the phone block below swaps in the phone bars. */
+html { scroll-padding-top: calc(var(--pp-tabbar-h) + var(--pp-space-4)); }
 .workspace { min-width: 0; }
 /* #view is <main id="view" tabindex="-1">. It has no class, so v1's .view rules never apply; old pages and v2 pages get the same frame. */
 #view { width: 100%; max-width: calc(var(--pp-content-max) + 2 * var(--pp-page-pad)); margin: 0 auto; padding: var(--pp-space-6) var(--pp-page-pad) var(--pp-space-16); }
@@ -21,13 +24,13 @@
   .tabbar { display: none !important; }
   .topbar {
     position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: var(--pp-space-1);
-    height: var(--pp-topbar-h); margin: 0; padding: 0 var(--pp-space-2) 0 var(--pp-space-4);
+    height: auto; min-height: var(--pp-topbar-h); margin: 0; padding: 0 var(--pp-space-2) 0 var(--pp-space-4);
     background: var(--pp-bg); border: 0; border-bottom: var(--pp-stroke-quiet) solid var(--pp-border);
   }
   .topbar .brand { margin-right: auto; }
   .bottomnav {
     position: fixed; z-index: 20; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
-    height: calc(var(--pp-bottomnav-h) + env(safe-area-inset-bottom)); margin: 0; padding: 0 0 env(safe-area-inset-bottom);
+    height: auto; min-height: calc(var(--pp-bottomnav-h) + env(safe-area-inset-bottom)); margin: 0; padding: 0 0 env(safe-area-inset-bottom);
     background: var(--pp-bg); border: 0; border-top: var(--pp-stroke-quiet) solid var(--pp-border);
   }
   .bottomnav a, .bottomnav button {
@@ -73,5 +76,5 @@
 
 /* Print: v1's shot sheet prints with the app chrome hidden (studio.css, body:has(.shotsheet)); v2's chrome is named here too. */
 @media print {
-  body:has(.shotsheet) :is(.app, .tabbar, .topbar, .bottomnav, .skip, .toasts) { display: none !important; }
+  body:has(.shotsheet) > .app, body:has(.shotsheet) :is(.tabbar, .topbar, .bottomnav, .skip, .toasts) { display: none !important; }
 }

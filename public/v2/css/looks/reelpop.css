@@ -19,7 +19,7 @@
 :root[data-look="reelpop"] [data-screen="today"] { --pp-tag-rotate: var(--pp-tag-rotate-loud); }
 
 /* ===== 2. Shell: one top tab bar from 48rem up (the phone top bar and bottom bar are laid out in layout.css) ===== */
-:root[data-look="reelpop"] .tabbar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: var(--pp-space-4); height: var(--pp-tabbar-h); margin: 0; padding: 0 var(--pp-space-6); background: var(--pp-bg); border-bottom: var(--pp-stroke-ui) solid var(--pp-ink-line); }
+:root[data-look="reelpop"] .tabbar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: var(--pp-space-4); height: auto; min-height: var(--pp-tabbar-h); margin: 0; padding: 0 var(--pp-space-6); background: var(--pp-bg); border-bottom: var(--pp-stroke-ui) solid var(--pp-ink-line); }
 :root[data-look="reelpop"] .brand { display: inline-flex; align-items: baseline; gap: var(--pp-space-0-5); margin: 0; padding: var(--pp-space-2-5) 0; color: var(--pp-text); text-decoration: none; white-space: nowrap; font: 900 1.375rem/1 var(--pp-font-display); letter-spacing: -.03em; }
 :root[data-look="reelpop"] .brand:hover { color: var(--pp-text); }
 :root[data-look="reelpop"] .brand em { font-family: var(--pp-font-accent); font-weight: 400; font-style: italic; font-size: 1.6rem; color: var(--pp-text); letter-spacing: 0; }
@@ -43,7 +43,8 @@
 :root[data-look="reelpop"] .searchbtn { display: inline-flex; align-items: center; gap: var(--pp-space-2); min-height: var(--pp-target); margin: 0; padding: 0 var(--pp-space-2) 0 var(--pp-space-3-5); border: var(--pp-stroke-quiet) solid var(--pp-border-strong); border-radius: var(--pp-radius-round); background: var(--pp-surface); color: var(--pp-text-2); font-size: .875rem; cursor: pointer; }
 :root[data-look="reelpop"] .searchbtn .lbl { display: none; }
 :root[data-look="reelpop"] .searchbtn kbd { padding: var(--pp-space-0-5) var(--pp-space-1-5); border: var(--pp-stroke-quiet) solid var(--pp-border-strong); border-radius: var(--pp-space-1); background: var(--pp-surface-sunken); color: var(--pp-text-2); font: 400 .75rem/1rem var(--pp-font-mono); }
-:root[data-look="reelpop"] .gear[aria-current="page"] { background: var(--pp-highlight); color: var(--pp-on-highlight); }
+:root[data-look="reelpop"] .gear[aria-current="page"],
+:root[data-look="reelpop"] .gear[aria-current="page"]:hover { background: var(--pp-highlight); color: var(--pp-on-highlight); }
 /* the More sheet (a v1 modal around <nav class="sheet-body">) */
 :root[data-look="reelpop"] .sheet-body { display: grid; gap: var(--pp-space-5); align-content: start; padding: var(--pp-space-5) var(--pp-space-6); overflow-y: auto; }
 :root[data-look="reelpop"] .subnav { display: grid; gap: var(--pp-space-0-5); }
@@ -178,7 +179,7 @@
 /* The lead card (LOUD 3): thick outline + the one hard offset shadow; its poster tilts (LOUD 4) */
 :root[data-look="reelpop"] [data-kind="v2"] .next { border: var(--pp-stroke-loud) solid var(--pp-neo-edge); border-radius: var(--pp-radius-loud); box-shadow: var(--pp-shadow-hard); background: var(--pp-surface); }
 :root[data-look="reelpop"] [data-kind="v2"] .next.sk-wrap { box-shadow: none; border-width: var(--pp-stroke-quiet); border-color: var(--pp-border); }
-:root[data-look="reelpop"] .hero-title { font-size: 3.75rem; line-height: 3.875rem; letter-spacing: -.04em; }
+:root[data-look="reelpop"] .hero-title { font-size: 3.75rem; line-height: var(--pp-leading-display); letter-spacing: -.04em; }
 :root[data-look="reelpop"] .hero-poster { transform: rotate(var(--pp-poster-rotate)); }
 :root[data-look="reelpop"] .hero-poster .poster { box-shadow: none; border: 2px solid var(--pp-ink-line); }
 :root[data-look="reelpop"] .hero-poster .segs { transform: none; }
@@ -209,6 +210,20 @@
   :root[data-look="reelpop"] .frame { min-height: 3.5rem; padding: var(--pp-space-1-5) var(--pp-space-2); border-radius: var(--pp-space-2-5); }
   :root[data-look="reelpop"] .frame .pn { font-size: 1.375rem; line-height: 1.625rem; }
   :root[data-look="reelpop"] .frame .chip { top: var(--pp-space-1); right: var(--pp-space-1); }
-  :root[data-look="reelpop"] .hero-title { font-size: 2.25rem; line-height: 2.5rem; }
+  :root[data-look="reelpop"] .hero-title { font-size: 2.25rem; line-height: var(--pp-leading-display); }
   :root[data-look="reelpop"] [data-kind="v2"] .title { font-size: 2rem; line-height: 2.25rem; }
+}
+
+/* ===== 9. Forced colours (Windows high contrast): colour is dropped, so "you are here" gets a system-colour edge or underline ===== */
+@media (forced-colors: active) {
+  :root[data-look="reelpop"] .tabbar .nav a[aria-current="page"] { border-color: Highlight; text-decoration: underline; text-underline-offset: 4px; }
+  :root[data-look="reelpop"] .bottomnav [aria-current="page"] .pill { outline: 2px solid Highlight; }
+  :root[data-look="reelpop"] .gear[aria-current="page"] { border-color: Highlight; outline: 2px solid Highlight; }
+  :root[data-look="reelpop"] .vrow[aria-current="true"] { border-color: Highlight; border-width: 3px; }
+  :root[data-look="reelpop"] .opt:has(input:checked) { border-color: Highlight; border-width: 3px; }
+  :root[data-look="reelpop"] [data-kind="v2"] .seg label:has(input:checked) { outline: 2px solid Highlight; }
+  :root[data-look="reelpop"] .count.c-you { border: 2px solid Highlight; }
+  :root[data-look="reelpop"] .sys .dot { border: 2px solid CanvasText; }
+  :root[data-look="reelpop"] .sys[data-state="paused"] .dot { border-radius: 0; }
+  :root[data-look="reelpop"] .sys[data-state="stopped"] .dot { border-radius: 0; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
 }
