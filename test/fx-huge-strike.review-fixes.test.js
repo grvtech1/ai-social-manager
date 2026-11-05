@@ -64,14 +64,16 @@ for (const [name, tok] of Object.entries(TOKENS)) {
     }
   });
 
-  test(`1 ${name}: the card grows to hold the replacement by the time it pops, and never shrinks after`, () => {
+  test(`1 ${name}: the card grows with the replacement pop (full by strike end + 0.3 s) and never shrinks`, () => {
     const params = { text: 'DEFAULT', replacement: 'NAYA' };
     const replStart = 0.6 + 0.18 + 0.15;
     const before = panelRect(move.frame(0.5, D, params, tok)).h;
-    const atPop = panelRect(move.frame(replStart, D, params, tok)).h;
+    const atPop = panelRect(move.frame(0.6 + 0.18 + 0.3 + 0.02, D, params, tok)).h;
+    const midPop = panelRect(move.frame(replStart, D, params, tok)).h;
     const held = panelRect(move.frame(1.5, D, params, tok)).h;
-    assert.ok(atPop > before + 40, `card must have grown (${before} -> ${atPop}) when the replacement pops`);
-    assert.ok(Math.abs(held - atPop) <= 1, `card is full size at the pop (${atPop}) and stays (${held})`);
+    assert.ok(atPop > before + 40, `card must have grown (${before} -> ${atPop})`);
+    assert.ok(midPop > before + 5 && midPop < atPop - 5, `card is growing while the replacement starts to pop (${before} < ${midPop} < ${atPop})`);
+    assert.ok(Math.abs(held - atPop) <= 1, `card is full size (${atPop}) and stays (${held})`);
     let prev = 0;
     for (let f = 12; f < 60; f += 1) {
       const h = panelRect(move.frame(f / 30, D, params, tok)).h;
