@@ -11,6 +11,8 @@ import { FB_FILE } from '../media/fb-version.js';
 import { isFastStart, audioStats, silences } from '../media/ffmpeg.js';
 import { screenScanCheck } from './screen.js';
 import { instagramSafeCheck } from './ig-safe.js';
+import { streamDurations } from './stream-durations.js';
+import { checkYouTubeChapters } from './chapters.js';
 
 const check = (id, group, label, status, detail, fix = null) => ({ id, group, label, status, detail, fix });
 
@@ -21,7 +23,8 @@ const FAKE_EXPERIENCE = /\b(I tested|I tried|we tested|in my test|my results|I f
 const ATTRIBUTION = /\b(says|said|according to|claims?|announced|reports?|describes?|argues?|calls? it|puts it|recommends?|defines?|draws)\b/i;
 const HEDGE = /\b(may|might|could|expected|plans?|aims?|says it will|predict)/i;
 const NUMBER = /\b\d+([.,]\d+)?\s?(%|percent|x|times|million|billion|characters|tokens|hours|minutes|seconds|days|years|USD|\$|₹)?\b/i;
-const CTA_PHRASES = /\b(follow|subscribe|save this|share this|comment below|link in bio)\b/i;
+const CAPTION_HASHTAG = /#[\p{L}\p{N}_]+/gu; // letters of any script (Hindi tags count), digits, underscore
+const CTA_PHRASES =/\b(follow|subscribe|save this|share this|comment below|link in bio)\b/i;
 const SECRET_PATTERNS = [
   [/sk-(ant-)?[A-Za-z0-9_-]{16,}/, 'API key'],
   [/\bAKIA[0-9A-Z]{16}\b/, 'AWS key'],
@@ -174,6 +177,7 @@ export function contentChecks(pkg, { settings, evidence = [], now = new Date() }
   if (yt.tags.join(',').length > 500) metaIssues.push('YouTube tags over 500 characters');
   if (ig.caption.length > 2200) metaIssues.push('Instagram caption over 2200 characters');
   if (ig.hashtags.length > Math.min(30, settings.publishing.instagram.maxHashtags)) metaIssues.push(`More than ${settings.publishing.instagram.maxHashtags} hashtags`);
+  if ((ig.caption.match(CAPTION_HASHTAG) ?? []).length > Math.min(30, settings.publishing.instagram.maxHashtags)) metaIssues.push(`More than ${settings.publishing.instagram.maxHashtags} hashtags in the Instagram caption`);
   out.push(metaIssues.length ? check('metadata.limits', 'Platform', 'Titles and captions within limits', 'fail', metaIssues.join('; '), 'Shorten the field.') : check('metadata.limits', 'Platform', 'Titles and captions within limits', 'pass', `YouTube title ${yt.title.length}/100, caption ${ig.caption.length}/2200, ${ig.hashtags.length} hashtags.`));
 
   const leaks = SECRET_PATTERNS.filter(([re]) => re.test(text)).map(([, name]) => name);
@@ -349,7 +353,7 @@ const AI_EDIT_RESUME = Object.freeze({
   routing: 'To cut it line by line, open Studio → AI Edit: Transcribe, Choose the best takes, Join. Recordings go through AI Edit by themselves only while that switch, the cloud and the lines engine are on (Setup).',
 });
 
-export async function renderChecks(render, { settings }) {
+export async function renderChecks(render, { settings, pkg = null }) {
   const out = [];
   if (!render || !render.video_path || !fs.existsSync(render.video_path)) {
     return [check('video.present', 'Video', 'Rendered video exists', 'fail', 'No rendered video file.', 'Render the video.')];
@@ -365,6 +369,8 @@ export async function renderChecks(render, { settings }) {
   if (v.r_frame_rate !== '30/1') fmtIssues.push(`${v.r_frame_rate} fps`);
   if (a.codec_name !== 'aac' || Number(a.sample_rate) !== 48000) fmtIssues.push(`audio ${a.codec_name} ${a.sample_rate} Hz`);
   out.push(fmtIssues.length ? check('video.format', 'Video', 'Encoding (H.264 1080×1920 30fps, AAC 48kHz)', 'fail', fmtIssues.join(', '), 'Re-render.') : check('video.format', 'Video', 'Encoding (H.264 1080×1920 30fps, AAC 48kHz)', 'pass', `H.264 ${v.profile}, ${v.width}×${v.height}, yuv420p, 30 fps; AAC 48 kHz ${a.channels} ch.`));
+  const ends = streamDurations(probe);
+  if (ends) out.push(check('video.stream_durations', 'Video', 'Audio and video end together', ends.status, ends.detail, ends.fix));
   out.push(isFastStart(render.video_path) ? check('video.faststart', 'Video', 'Web-optimised MP4 (fast start)', 'pass', 'moov atom precedes media data.') : check('video.faststart', 'Video', 'Web-optimised MP4 (fast start)', 'fail', 'moov atom is at the end.', 'Re-render.'));
 
   const size = fs.statSync(render.video_path).size;
@@ -395,6 +401,10 @@ export async function renderChecks(render, { settings }) {
   // Facebook Reels take 90 s at most: a longer video goes to Facebook as its Facebook version.
   const fbCheck = facebookVersionCheck({ settings, dur, fb: timings.fbVersion ?? null, fileExists: Boolean(render.dir) && fs.existsSync(path.join(render.dir, FB_FILE)) });
   if (fbCheck) out.push(fbCheck);
+
+  // Chapter timestamps in the YouTube description (none written: nothing to check, no row).
+  const chapters = checkYouTubeChapters(pkg?.platforms?.youtube?.description, dur);
+  if (chapters.found) out.push(check('youtube.chapters', 'Platform', 'YouTube chapters', chapters.ok ? 'pass' : 'warn', chapters.ok ? chapters.detail : `Chapters will not show: ${chapters.detail}.`, chapters.ok ? null : 'Fix the timestamp lines in the YouTube description (YouTube only shows chapters when they start at 0:00, run in order, are at least 10 s apart and there are at least 3)'));
 
   const capFail = (timings.captionIssues ?? []).filter((i) => i.severity !== 'warn');
   const capWarn = (timings.captionIssues ?? []).filter((i) => i.severity === 'warn');
