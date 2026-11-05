@@ -236,6 +236,58 @@ function findSourceAttribution(words, startI) {
   return null;
 }
 
+// ── countdown detection ───────────────────────────────────────────────────────
+
+const COUNTDOWN_FLIP_LEAD = 5 / 30;       // flip start → new number starts to show (countdown-flip frame 5)
+const COUNTDOWN_MIN_FLIP_GAP = 0.3;       // a flip takes 9 frames; two flips cannot overlap
+const COUNTDOWN_MIN_FIRST_FLIP = 0.3;     // the first number needs its 9-frame entrance first
+
+/**
+ * Detect "countdown N" in the transcript.
+ * N must be a plain integer 1–9 spoken immediately after "countdown".
+ * Returns { from, wordIdx, phrase, spanWords } or null.
+ * "countdown" alone (no following digit) returns null.
+ * The from value is NEVER invented — it comes from the spoken word only.
+ */
+function findCountdown(words, startI) {
+  const w = words[startI];
+  if (!w) return null;
+  if (clean(w.text) !== 'countdown') return null;
+
+  const w1 = words[startI + 1];
+  if (!w1) return null;
+
+  const t1 = clean(w1.text);
+  // Must be a plain integer 1–9 — no Hinglish multipliers, no ordinals
+  const n = parseInt(t1, 10);
+  if (!Number.isInteger(n) || n < 1 || n > 9 || String(n) !== t1) return null;
+
+  // If the next words are spoken as n-1, n-2, ... 1, the flips follow those words.
+  // The clip starts at the "countdown" word, so times are relative to it.
+  // A flip's new number starts to show 5 frames in, so the flip starts 5 frames before the word.
+  const flipTimes = [];
+  let lastRel = null;
+  for (let k = 1; k < n; k += 1) {
+    const wk = words[startI + 1 + k];
+    if (!wk || clean(wk.text) !== String(n - k)) { flipTimes.length = 0; lastRel = null; break; }
+    const rel = wk.start - w.start;
+    flipTimes.push(Math.round((rel - COUNTDOWN_FLIP_LEAD) * 1000) / 1000);
+    lastRel = rel;
+  }
+  const spoken = n > 1 && flipTimes.length === n - 1
+    && flipTimes[0] >= COUNTDOWN_MIN_FIRST_FLIP
+    && flipTimes.every((ft, i) => i === 0 || ft - flipTimes[i - 1] >= COUNTDOWN_MIN_FLIP_GAP);
+
+  return {
+    from: n,
+    wordIdx: w.idx,
+    phrase: 'countdown',
+    spanWords: spoken ? n + 1 : 2,
+    flipTimes: spoken ? flipTimes : null,
+    lastRel: spoken ? lastRel : null,
+  };
+}
+
 // ── comment-cta detection ─────────────────────────────────────────────────────
 
 /**
@@ -510,6 +562,31 @@ export function proposeInstances(scenes, transcript) {
         params: { rows, ticks },
         duration: dur,
       });
+    }
+  }
+
+  // ── pass 1c: countdown-flip detection ("countdown N") ────────────────────────
+  // "countdown" followed immediately by an integer 1–9 → countdown-flip with from=N.
+  // The number is taken from the spoken word; never invented.
+  // Duration: at least 2.5 s to allow entrance + flips + hold + exit.
+  for (const scene of scenes) {
+    const sw = scene.words ?? [];
+    for (let i = 0; i < sw.length; i += 1) {
+      const cdHit = findCountdown(sw, i);
+      if (cdHit) {
+        // Spoken "countdown 3 2 1": flips follow the spoken words and the clip ends 1 s after the last one
+        // (0.8 s hold + 0.2 s exit). Otherwise: even spacing inside a clip that scales with the count.
+        const dur = cdHit.flipTimes
+          ? Math.max(2.5, cdHit.lastRel + 1.0)
+          : Math.max(2.5, cdHit.from * 0.8 + 1.5);
+        proposals.push({
+          move: 'countdown-flip',
+          anchor: { wordIdx: cdHit.wordIdx, phrase: cdHit.phrase },
+          params: cdHit.flipTimes ? { from: cdHit.from, flipTimes: cdHit.flipTimes } : { from: cdHit.from },
+          duration: dur,
+        });
+        i += cdHit.spanWords - 1;
+      }
     }
   }
 
