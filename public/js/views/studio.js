@@ -11,7 +11,7 @@ import { mountFullAi } from './studio-fullai.js';
 import { qcPlayerHtml, wireQcPlayer } from './studio-qc-player.js';
 import { openFeedback } from './feedback-box.js';
 import { openAiClips } from './ai-clips.js';
-import { nearbyVideos, SPACING_HOURS, zonedMs, publishButtonText, publishDoneText } from '../publish-spacing.js';
+import { nearbyVideos, SPACING_HOURS, zonedMs, publishButtonLabel, publishDoneText, nextFreeSlot, slotText, facebookBlock, approveReason, approveCardState, buildPublishRequest, staleSlotAction, slotPassedText } from '../publish-spacing.js'; // R4-W1
 import { screenPanel } from './screen-panel.js';
 import { openAiCompare, sceneAskField } from './ai-compare.js';
 import { mountHookCheck } from './studio-hookcheck.js';
@@ -181,7 +181,7 @@ ${d.next ? html`<div class="next-step ${tone}"><div><span class="next-label">${l
         const x = await api('POST', `/api/content/${item.id}/export`);
         modal('Export ready', html`<p>Everything you need for a manual upload is in:</p><pre>${x.dir}</pre><p class="small">Contents: video.mp4, cover.png, captions.srt/.vtt, youtube/, instagram/, script.md, sources.md, checklist.md and manifest.json (status: <strong>EXPORTED — NOT PUBLISHED</strong>).</p><p class="small">After you upload, use “Record manual post” so analytics can follow it.</p>`.toString());
       }),
-      publish: () => openPublish(item, refresh),
+      publish: () => openPublish(item, refresh, { durationS: r?.duration_s ?? null, fbReady: Boolean(urls?.fb), fbNeedsReview: Boolean(urls?.fbNeedsReview) }), // R4-W1 Q3
       manual: () => openManual(item, refresh),
       upload: () => openAssetUpload(item, refresh),
       presenter: () => openPresenter(item, refresh),
@@ -297,16 +297,17 @@ ${d.next ? html`<div class="next-step ${tone}"><div><span class="next-label">${l
       ${needs.length ? html`<p><strong>Acknowledge each item:</strong></p>${needs.map((c) => html`<label class="check field"><input type="checkbox" data-ack="${c.id}"><span><strong>${c.label}</strong> ${badge(c.status)}<div class="small">${c.detail}</div>${c.fix ? html`<div class="help">${c.fix}</div>` : ''}</span></label>${rememberable[c.id] ? html`<label class="check field small indent"><input type="checkbox" data-remember="${c.id}"><span>${rememberable[c.id]} <span class="muted">(change later in Setup → Publishing)</span></span></label>` : ''}`)}` : html`<div class="alert good">All checks passed or overridden.</div>`}
       ${field({ label: 'Note (optional)', name: 'note', type: 'textarea' })}
       ${field({ label: 'Minutes you spent on this video (optional)', name: 'minutes', type: 'number', help: 'Recording, reviewing, fixing. Used for the time-per-video and cost-per-result numbers in Analytics.' })}
-      <button class="btn primary" data-go type="button">Approve</button>`.toString(), {
+      <button class="btn primary" data-go type="button">Approve</button>
+      <p class="small muted" data-why role="status"></p>`.toString(), {
       onMount: (body) => {
         const go = body.querySelector('[data-go]');
         const boxes = [...body.querySelectorAll('[data-ack]')];
         const overrideInputs = [...body.querySelectorAll('[data-override-id]')];
         const sync = () => {
-          const allAcked = boxes.every((b) => b.checked);
-          const allReasoned = overrideInputs.every((inp) => inp.value.trim().length >= 3);
-          // failsMustFix are blocking: Approve stays disabled while any are present.
-          go.disabled = !allAcked || !allReasoned || failsMustFix.length > 0;
+          // R4-W1 Q4: failsMustFix are blocking; Approve stays disabled while anything is missing, and the line under it says what.
+          const why = approveReason({ mustFix: failsMustFix.length, needReason: overrideInputs.filter((inp) => inp.value.trim().length < 3).length, unticked: boxes.filter((b) => !b.checked).length });
+          go.disabled = Boolean(why);
+          body.querySelector('[data-why]').textContent = why;
         };
         boxes.forEach((b) => b.addEventListener('change', sync));
         overrideInputs.forEach((inp) => inp.addEventListener('input', sync));
@@ -419,7 +420,13 @@ function drawTabs(box, d, jobs, refresh, prefetchedTakes = null) {
         ${manualCount > 0 ? html`<p class="qc-summary-line">${manualCount} manual check${manualCount === 1 ? '' : 's'} need your acknowledgement.</p>` : ''}
         ${!failCount && !warnCount && !manualCount ? html`<p class="qc-summary-line text-good">Every check passed.</p>` : ''}
         <div class="row qc-action-row">
-          ${approveAllowed(d) ? html`<button class="btn primary" type="button" data-next="approve">Approve and schedule</button>` : html`<button class="btn primary" type="button" data-next="approve" aria-disabled="true">Approve and schedule</button>`}
+          ${(() => { // R4-W1 Q4: "Approve" (it schedules nothing), gone once approved, and a grey one says why
+            const a = approveCardState({ state: d.item.state, allowed: approveAllowed(d), mustFix: d.qc.checks.filter((c) => c.status === 'fail' && !(d.qcOverridable ?? []).includes(c.id)).length, qcFresh: d.qc.render_id === d.render?.id });
+            if (a.hidden) return '';
+            return a.reason
+              ? html`<span class="can-do-wrap"><button class="btn primary" type="button" data-next="approve" aria-disabled="true" aria-describedby="approve-why">Approve</button><span class="can-do-reason" id="approve-why" role="note">${a.reason}</span></span>`
+              : html`<button class="btn primary" type="button" data-next="approve">Approve</button>`;
+          })()}
           ${['review_required', 'rendered', 'scripted', 'approved', 'scheduled'].includes(d.item.state) ? html`<button class="btn" type="button" data-act="reject">Reject — revise</button>` : ''}
         </div>
       </div>
@@ -758,19 +765,33 @@ function publishTargets(item) {
   return targets.includes('instagram') && !targets.includes('facebook') ? [...targets, 'facebook'] : targets;
 }
 
-function openPublish(item, refresh) {
-  const cur = splitLocal(item.scheduled_at);
+// R4-W1 Q3: exported only so test/publish-dialog-defaults-browser.test.js can open it without the whole video page.
+// `media` = { durationS, fbReady, fbNeedsReview } of the rendered video (a Facebook video over 90 s is blocked in here).
+export function openPublish(item, refresh, media = {}) {
   const enabled = state.settings.publishing.platforms;
   const platforms = publishTargets(item).filter((p) => enabled.includes(p));
+  const fbBlock = facebookBlock(media);
+  const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
   const close = modal('Publish approved version', html`
-    <p class="small">Uses the official APIs with the connected accounts. Every safety gate (approval hash, emergency stop, freshness re-check) runs again at publish time. The computer must be on at the scheduled time.</p>
-    ${platforms.map((p) => html`<label class="check field"><input type="checkbox" name="pf" value="${p}" checked><span>${PLATFORM_LABEL[p] ?? p}</span></label>`)}
+    <details class="small"><summary>How publishing works</summary><p class="small">Uses the official APIs with the connected accounts. Before anything goes out the app checks again that your approval still holds, that the emergency stop is off and that the sources are still fresh. The computer must be on at the scheduled time.</p></details>
+    ${platforms.map((p) => (p === 'facebook' && fbBlock.blocked
+      ? html`<label class="check field"><input type="checkbox" name="pf" value="facebook" disabled aria-describedby="pub-fb-why"><span>${PLATFORM_LABEL.facebook}</span></label><div class="row small"><span class="can-do-reason" id="pub-fb-why" data-fb-why role="note">${fbBlock.reason}</span>${fbBlock.fix === 'make' ? html`<button class="btn sm" type="button" data-fb-fix>${STUDIO.fbVersionBtn}</button>` : ''}</div>`
+      : html`<label class="check field"><input type="checkbox" name="pf" value="${p}" checked><span>${PLATFORM_LABEL[p] ?? p}</span></label>`))}
+    <div class="small text-bad" data-err="pf" role="alert"></div>
     ${platforms.includes('instagram') ? html`<div data-trial-reel></div>` : ''}
     ${enabled.includes('facebook') ? '' : html`<p class="small muted">Facebook Page: turn it on in Setup → Publishing → Platforms to send this video there too.</p>`}
-    <label class="check field"><input type="checkbox" name="now"><span>Publish now (otherwise at the date/time below)</span></label>
-    <div class="grid g2">${field({ label: 'Date', name: 'date', type: 'date', value: cur.date })}${field({ label: `Time (${state.tz})`, name: 'time', type: 'time', value: cur.time })}</div>
+    <div role="radiogroup" aria-label="When to publish">
+      <label class="check field"><input type="radio" name="when" value="slot" checked><span>Next free slot<div class="help" data-slot-text></div></span></label>
+      <label class="check field"><input type="radio" name="when" value="now"><span>Now<div class="help">Uploads start at once.</div></span></label>
+      <label class="check field"><input type="radio" name="when" value="pick"><span>Pick a time</span></label>
+    </div>
+    <div data-pick hidden>
+      <div class="grid g2">${field({ label: 'Day', name: 'date', type: 'date', attrs: 'aria-describedby="pub-when-err"' })}${field({ label: `Time (${state.tz})`, name: 'time', type: 'time', attrs: 'aria-describedby="pub-when-err"' })}</div>
+      <div class="small text-bad" id="pub-when-err" data-err="when" role="alert"></div>
+    </div>
     <div data-spacing></div>
-    <button class="btn primary" data-go type="button">Schedule</button>`.toString(), {
+    <button class="btn primary" data-go type="button">Schedule</button>
+    <div data-slot-status role="status" aria-live="polite"></div>`.toString(), {
     onMount: (body) => {
       // Trial Reel select: populated after we know whether the account is ineligible.
       const trialSlot = body.querySelector('[data-trial-reel]');
@@ -793,39 +814,87 @@ function openPublish(item, refresh) {
           ], help: 'A Trial Reel tests a video with non-followers before your followers see it. If your account does not have Trial Reels yet, Instagram refuses it and the app says so.' })}`);
         });
       }
-      // One video a day: the other videos posted or going out close to the chosen time (a nudge; he decides).
+      // R4-W1 Q3: the choice (next free slot · now · pick a time) decides the time; the button names the result.
+      // Before, an empty date with the "Publish now" tick off sent no date, which the server reads as "now" (see test/publish-dialog-logic.test.js).
+      const q = (sel) => body.querySelector(sel);
+      const choice = () => q('[name=when]:checked').value;
+      const picked = () => ({ date: q('[name=date]').value, time: q('[name=time]').value });
+      const pfChecked = () => [...body.querySelectorAll('[name=pf]:checked')].map((x) => x.value);
       let posts = [];
+      let slot = null;
+      let touched = false; // he typed his own day or time: the slot is not written over it
+      const whenNow = () => (choice() === 'slot' ? slot : choice() === 'pick' ? picked() : null);
+      // One video a day: the other videos posted or going out close to the chosen time (a nudge; he decides).
       const nudge = () => {
-        // "Publish now", or no date picked yet: judged against now.
-        const date = body.querySelector('[name=date]').value;
-        const at = body.querySelector('[name=now]').checked || !date ? Date.now() : zonedMs(date, body.querySelector('[name=time]').value, state.tz);
+        // "Now", or no date picked yet: judged against now.
+        const w = whenNow();
+        const at = w?.date ? zonedMs(w.date, w.time, state.tz) : Date.now();
         const near = Number.isFinite(at) ? nearbyVideos(posts, { contentId: item.id, at }) : [];
-        mount(body.querySelector('[data-spacing]'), near.length
+        mount(q('[data-spacing]'), near.length
           ? html`<p class="alert warn small">Within ${SPACING_HOURS} h: "${near[0].title}" (${near[0].published ? 'posted' : 'scheduled'} ${fmtDate(near[0].at)}). One video a day works best — move this one later?</p>`
           : '');
       };
-      api('GET', '/api/posts').then((rows) => { posts = rows; nudge(); }).catch(() => {});
-      for (const x of body.querySelectorAll('[name=now], [name=date], [name=time]')) {
-        x.addEventListener('input', nudge);
-        x.addEventListener('change', nudge);
-      }
-      // "Publish now" goes out at once: the button says so, and date and time are greyed out (they are ignored then).
-      const nowBox = body.querySelector('[name=now]');
-      const goButton = body.querySelector('[data-go]');
-      const syncNow = () => {
-        goButton.textContent = publishButtonText(nowBox.checked);
-        for (const x of body.querySelectorAll('[name=date], [name=time]')) x.disabled = nowBox.checked;
+      const sync = () => {
+        mount(q('[data-slot-status]'), ''); // R4-W1 review change (F2): the "that time has passed" line goes when anything changes
+        for (const e of body.querySelectorAll('[data-err]')) e.textContent = '';
+        for (const x of body.querySelectorAll('[aria-invalid]')) x.removeAttribute('aria-invalid');
+        q('[data-pick]').hidden = choice() !== 'pick';
+        const w = whenNow();
+        q('[data-go]').textContent = publishButtonLabel({ choice: choice(), platformCount: pfChecked().length, whenText: w ? slotText(w, { tz: state.tz }) : '' });
+        nudge();
       };
-      nowBox.addEventListener('change', syncNow);
-      syncNow();
-      body.querySelector('[data-go]').onclick = (e) => act(e.target, async () => {
-        const pf = [...body.querySelectorAll('[name=pf]:checked')].map((x) => x.value);
-        const now = body.querySelector('[name=now]').checked;
-        const trial = pf.includes('instagram') ? body.querySelector('[name=igTrial]')?.value || null : null;
-        await api('POST', `/api/content/${item.id}/publish`, { platforms: pf, ...(trial ? { instagramTrial: trial } : {}), ...(now ? {} : { date: body.querySelector('[name=date]').value, time: body.querySelector('[name=time]').value }) });
+      const findSlot = (now = Date.now()) => nextFreeSlot(posts, { contentId: item.id, now, time: state.settings?.publishing.postTimes.youtube ?? '18:30', tz: state.tz, plannedAt: item.scheduled_at });
+      const syncSlot = () => {
+        slot = findSlot();
+        const text = slotText(slot, { tz: state.tz });
+        q('[data-slot-text]').textContent = slot.planned ? `Your planned time: ${text}` : cap(text);
+        if (!slot.date && choice() === 'slot') q('[name=when][value=pick]').checked = true; // R4-W1 review fix (F3): no usable day was found: start from "Pick a time"
+        if (!touched) { // "Pick a time" starts from the slot
+          q('[name=date]').value = slot.date;
+          q('[name=time]').value = slot.time;
+        }
+      };
+      api('GET', '/api/posts').then((rows) => { posts = rows; syncSlot(); sync(); }).catch(() => {});
+      for (const x of body.querySelectorAll('[name=date], [name=time]')) {
+        x.addEventListener('input', () => { touched = true; sync(); });
+        x.addEventListener('change', () => { touched = true; sync(); });
+      }
+      for (const x of body.querySelectorAll('[name=when], [name=pf]')) x.addEventListener('change', sync);
+      syncSlot();
+      sync();
+      // A message beside the field that needs fixing, announced (role="alert"), with the focus moved to that field.
+      const refuse = (key, message, target) => {
+        q(`[data-err="${key}"]`).textContent = message;
+        target.setAttribute('aria-invalid', 'true');
+        target.focus();
+      };
+      q('[data-fb-fix]')?.addEventListener('click', (e) => act(e.target, async () => {
+        await api('POST', `/api/content/${item.id}/fb-version`);
         close();
         await refresh();
-      }, publishDoneText(body.querySelector('[name=now]').checked));
+      }, STUDIO.fbVersionToast));
+      q('[data-go]').onclick = (e) => {
+        const now = Date.now();
+        const stale = staleSlotAction({ choice: choice(), slot, fresh: findSlot(now), tz: state.tz, now });
+        // R4-W1 review change (F2): the slot he was shown has passed (the dialog stayed open). Never publish at a time he has not seen:
+        // show the new time on the button and the slot line, say so in a status line, put the focus on the button and send NOTHING.
+        if (stale === 'refresh') {
+          syncSlot();
+          sync();
+          mount(q('[data-slot-status]'), html`<p class="alert warn small">${slotPassedText(slotText(slot, { tz: state.tz }))}</p>`);
+          return q('[data-go]').focus();
+        }
+        // No fresh slot either (F2, F3): switch to "Pick a time" so the error below is in view (it sits in the Pick-a-time part, hidden otherwise).
+        if (stale === 'pick') { q('[name=when][value=pick]').checked = true; sync(); }
+        const pf = pfChecked();
+        const req = buildPublishRequest({ choice: choice(), slot, picked: picked(), platforms: pf, trial: pf.includes('instagram') ? q('[name=igTrial]')?.value || null : null, tz: state.tz, now });
+        if (req.error) return refuse(req.field === 'pf' ? 'pf' : 'when', req.error, req.field === 'pf' ? (q('[name=pf]:not(:disabled)') ?? q('[name=when]:checked')) : q(req.field === 'time' ? '[name=time]' : '[name=date]'));
+        return act(e.target, async () => {
+          await api('POST', `/api/content/${item.id}/publish`, req.body);
+          close();
+          await refresh();
+        }, publishDoneText(choice() === 'now'));
+      };
     },
   });
 }

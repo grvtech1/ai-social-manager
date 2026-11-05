@@ -1,4 +1,5 @@
 import { api, act, html, mount, badge, fmtDate, modal, field, state } from '../lib.js';
+import { plainError } from '../plain-errors.js'; // R4-W1 Q7
 
 // An Instagram Trial Reel (Publish → Instagram: Trial Reel): who brings it to his followers.
 const TRIAL_LABEL = Object.freeze({ MANUAL: 'Trial Reel · you share it with followers', SS_PERFORMANCE: 'Trial Reel · Instagram shares it if it does well' });
@@ -23,7 +24,7 @@ export async function render(el) {
     const ig = acc.instagram;
     const fb = acc.facebook;
     mount(el, html`
-      <div class="view-head"><div><h1>Publishing</h1><p class="muted">Official APIs only. Mode: <strong>${acc.mode.replace(/_/g, ' ')}</strong> (change in Setup → Publishing). Exports are never reported as publications.</p></div></div>
+      <div class="view-head"><div><h1>Accounts</h1><p class="muted">Official APIs only. Mode: <strong>${acc.mode.replace(/_/g, ' ')}</strong> (change in Setup → Publishing). Exports are never reported as publications.</p></div></div>
       ${acc.mode === 'export_only' ? html`<div class="alert info"><span>Export-only mode: approved videos are packaged for manual upload. Connect accounts below and switch the mode when you are ready to publish from the app.</span><a class="btn sm" href="#/setup">Change mode</a></div>` : ''}
       <div class="card">
         <div class="spread"><h2>Weekly bundle — schedule the week natively</h2><span class="badge info">free · works with the PC off</span></div>
@@ -83,7 +84,12 @@ export async function render(el) {
         ${posts.length ? html`<div class="table-wrap"><table><thead><tr><th>Content</th><th>Platform</th><th>State</th><th>When</th><th>Result</th><th></th></tr></thead><tbody>
           ${posts.map((p) => html`<tr><td><a href="#/studio/${p.content_id}">${p.title}</a><div class="help">${p.mode}${p.mode === 'manual' ? ' — reported by you' : ''}</div></td><td>${p.platform}${TRIAL_LABEL[trialOf(p)] ? html`<div class="help">${TRIAL_LABEL[trialOf(p)]}</div>` : ''}</td><td>${badge(p.state)}</td>
             <td class="small nowrap">${p.published_at ? `published ${fmtDate(p.published_at)}` : `planned ${fmtDate(p.scheduled_at)}`}</td>
-            <td class="small">${p.remote_url ? html`<a href="${p.remote_url}" target="_blank" rel="noopener noreferrer">${p.remote_url}</a>` : ''}${p.cover ? html`<div class="help">${coverText(p)}</div>` : ''}${p.last_error ? html`<div>${p.last_error}</div>` : ''}${p.recovery_hint ? html`<div class="help">${p.recovery_hint}</div>` : ''}
+            <td class="small">${p.remote_url ? html`<a href="${p.remote_url}" target="_blank" rel="noopener noreferrer">${p.remote_url}</a>` : ''}${p.cover ? html`<div class="help">${coverText(p)}</div>` : ''}${(() => { // R4-W1 Q7: what happened · what to try · one button; the original text stays under "Technical detail"
+              const pe = p.last_error ? plainError(p.last_error, { contentId: p.content_id }) : null;
+              return pe
+                ? html`<div><strong>${pe.what}</strong></div><div class="help">${pe.tryThis}</div>${pe.button ? html`<a class="btn sm" href="${pe.button.href}">${pe.button.label}</a>` : ''}<details><summary class="help">Technical detail</summary><div class="help">${p.last_error}</div>${p.recovery_hint ? html`<div class="help">${p.recovery_hint}</div>` : ''}</details>`
+                : html`${p.last_error ? html`<div>${p.last_error}</div>` : ''}${p.recovery_hint ? html`<div class="help">${p.recovery_hint}</div>` : ''}`;
+            })()}
               ${p.attemptsLog.length ? html`<details><summary>${p.attemptsLog.length} attempt(s)</summary>${p.attemptsLog.map((a) => html`<div class="help">#${a.attempt_no} ${fmtDate(a.started_at)} → ${a.outcome ?? 'running'} ${a.error ?? ''}</div>`)}</details>` : ''}</td>
             <td class="nowrap">${['failed', 'missed'].includes(p.state) || p.needsManualCheck ? html`<button class="btn sm" data-retry="${p.id}">Retry</button>` : ''}${['scheduled', 'missed', 'failed', 'held_for_review'].includes(p.state) ? html`<button class="btn sm ghost" data-cancel="${p.id}">Cancel</button>` : ''}${(['needs_reconciliation', 'failed'].includes(p.state) || p.platform === 'youtube' && ['scheduled_remote', 'processing_remote', 'uploaded_private', 'uploaded_unlisted'].includes(p.state)) && p.mode !== 'manual' ? html`<button class="btn sm ghost" data-recon="${p.id}">Check platform</button>` : ''}${p.state === 'published' ? html`<button class="btn sm ghost" data-collect="${p.id}">Collect metrics</button>` : ''}${p.canApplyCover ? html`<button class="btn sm ghost" data-cover="${p.id}" title="Put the cover chosen in Studio on this posted video">Apply cover ${p.chosenCover.id}${p.cover === 'set' && p.coverId === p.chosenCover.id ? ' again' : ''}</button>` : ''}</td></tr>`)}
         </tbody></table></div>` : html`<div class="empty">No posts yet.</div>`}
