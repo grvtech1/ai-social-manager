@@ -21,6 +21,8 @@
 [data-kind="v2"] .pp-bridge .table-wrap > table { min-width: 36rem; }
 [data-kind="v2"] .pp-bridge .table-wrap :is(th, td) { min-width: 6rem; }
 [data-kind="v2"] .pp-bridge .table-wrap :is(th, td):first-child { min-width: 12rem; }
+/* the Posts table of the publishing page: its fifth column, Result, holds the link, the cover line and the plain error with what to try; at 6 rem it was one word per line and a row was 417 px tall */
+[data-kind="v2"] .pp-bridge--connections .table-wrap :is(th, td):nth-child(5) { min-width: 15rem; }
 [data-kind="v2"] .pp-bridge :is(p, li, h2, h3, summary) { overflow-wrap: anywhere; } /* (not the cells of a table: that would squeeze a column to one letter) */
 /* a row of tabs that scrolls sideways fades at its right end with a mask (app.css); studio.css paints a second, absolutely placed fade bar over it that sits on top of the open tab: off */
 [data-kind="v2"] .pp-bridge .tabs.has-more::after { display: none; }

@@ -305,6 +305,10 @@ test('phone 390: Accounts still reads (cards and checklist show) and the account
 const BRIDGE_ESCAPES = `(() => { const W = document.documentElement.clientWidth; const out = []; for (const e of document.querySelectorAll('#view .pp-bridge *')) { const r = e.getBoundingClientRect(); if (r.width === 0 || r.right <= W + 1) continue; let scroller = false; for (let p = e.parentElement; p && p.id !== 'view'; p = p.parentElement) { const o = getComputedStyle(p).overflowX; if ((o === 'auto' || o === 'scroll') && p.getBoundingClientRect().right <= W + 1) { scroller = true; break; } } if (!scroller) out.push(e.tagName.toLowerCase() + '.' + String(e.className).split(' ')[0] + ' right=' + Math.round(r.right)); } return JSON.stringify(out.slice(0, 8)); })()`;
 const BRIDGE_CUT = `JSON.stringify([...document.querySelectorAll('#view .pp-bridge h2, #view .pp-bridge h3, #view .pp-bridge summary')].filter((h) => h.scrollWidth > h.clientWidth + 1).map((h) => h.textContent.trim().slice(0, 50)))`;
 const BRIDGE_CELLS = `JSON.stringify([...document.querySelectorAll('#view .pp-bridge td')].map((td) => [Math.round(td.getBoundingClientRect().width), td.innerText.trim().length]))`;
+// The Result column of the Posts table holds the link, the cover line and the plain error with what to try: it must be wide enough to read (14 rem = 224 px), so a row is not a tall
+// column of one word per line (round 2 of the preview: the page was 15,788 px at 390 and 14,005 at 1440 with real data). `rows` = [result cell width, row height, page height].
+const BRIDGE_RESULT = `JSON.stringify({ page: document.documentElement.scrollHeight, rows: [...document.querySelectorAll('#view .pp-bridge tbody tr')].map((tr) => [Math.round(tr.children[4].getBoundingClientRect().width), Math.round(tr.getBoundingClientRect().height)]) })`;
+const RESULT_MIN = 224;
 async function openTools(width) {
   const { evalJs, open } = await boot();
   await open({ section: 'accounts', tab: 'tools', width });
@@ -322,6 +326,11 @@ test('phone 390, Accounts > More tools: nothing is cut off on the right, a headi
   assert.equal(text.includes('Users'), false, 'not even the user name');
   assert.match(text, /Not exported/, 'the problems of the bundle are still listed');
   assert.equal(await evalJs('document.documentElement.scrollWidth <= document.documentElement.clientWidth'), true, 'no sideways scroll of the page');
+  const res = JSON.parse(await evalJs(BRIDGE_RESULT));
+  for (const [w, h] of res.rows) {
+    assert.ok(w >= RESULT_MIN, `the Result column is ${w} px wide at 390 (at least ${RESULT_MIN}); the row is ${h} px tall`);
+    assert.ok(h <= 260, `a row of the Posts table is ${h} px tall (the Result column is ${w} px wide)`);
+  }
 });
 
 test('desktop 1440, Accounts > More tools: no folder of this PC is shown and the Posts table is not squeezed (cells at least 96 px, the title column at least 192 px)', { skip, timeout: 180_000 }, async () => {
@@ -334,6 +343,11 @@ test('desktop 1440, Accounts > More tools: no folder of this PC is shown and the
   for (const row of rows) {
     assert.ok(row[0] >= 192, `the title column is ${row[0]} px`);
     assert.ok(row.slice(1).every((w) => w >= 96), `every other cell is at least 96 px wide: ${row.join(', ')}`);
+  }
+  const res = JSON.parse(await evalJs(BRIDGE_RESULT));
+  for (const [w, h] of res.rows) {
+    assert.ok(w >= RESULT_MIN, `the Result column is ${w} px wide at 1440 (at least ${RESULT_MIN}); the row is ${h} px tall`);
+    assert.ok(h <= 220, `a row of the Posts table is ${h} px tall at 1440 (the Result column is ${w} px wide)`);
   }
   assert.match(await evalJs('document.querySelector("#view .pp-bridge p.small > .help")?.getBoundingClientRect().top - document.querySelector("#view .pp-bridge p.small > .help")?.previousSibling?.parentElement.getBoundingClientRect().top > 0 ? "below" : "same line"'), /below/, 'the "Not exported" line starts below the "Latest" line');
 });
