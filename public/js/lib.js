@@ -2,12 +2,18 @@
 import { STATE_LABEL as _STATE_LABEL } from './strings.js';
 const CSRF = document.querySelector('meta[name="csrf-token"]')?.content ?? '';
 
-// The server answers laptop_only with a different sentence for each route (a list of things a phone cannot do). Every panel, old and new, says this one.
+// The server answers laptop_only with its own sentence for each route (the reason differs: backups, hooks, settings). That sentence is kept as it is, and it is
+// text only: every place that shows an error message escapes it or sets textContent. This one sentence is only the fallback for an answer with no usable message.
 export const LAPTOP_ONLY_TEXT = 'This can only be done on the laptop. A phone can look but not change it.';
+
+const messageOf = (error, status) => {
+  if (error?.code === 'laptop_only') return typeof error.message === 'string' && error.message.trim() ? error.message : LAPTOP_ONLY_TEXT;
+  return error?.message ?? `HTTP ${status}`;
+};
 
 export class ApiError extends Error {
   constructor(error, status) {
-    super(error?.code === 'laptop_only' ? LAPTOP_ONLY_TEXT : (error?.message ?? `HTTP ${status}`));
+    super(messageOf(error, status));
     this.code = error?.code;
     this.hint = error?.hint;
     this.details = error?.details;

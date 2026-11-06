@@ -133,16 +133,35 @@ test('Kaggle batches: a batch error is plain with Technical details', () => {
 });
 
 // ---------- the laptop-only answer ----------
-test('the laptop-only answer reads the same plain sentence in every older panel (ApiError), whatever words the server used; other errors keep their words', () => {
+// (Changed 6 Nov, review L4: the first version of this test asserted that EVERY laptop_only message was replaced by the one sentence, which threw away the
+// server's specific reasons, for example the backups wording. The server's own sentence now wins; the one sentence is the fallback.)
+test('the laptop-only answer: the server\'s own sentence wins; the one plain sentence is only the fallback (nothing sent, blank, or not text); other errors and the hint are untouched', () => {
   const server = 'Do this on the laptop: a phone cannot change secrets, settings, accounts, Telegram, sources, backups or pairing';
   const e = new lib.ApiError({ code: 'laptop_only', message: server }, 403);
-  assert.equal(e.message, lib.LAPTOP_ONLY_TEXT);
+  assert.equal(e.message, server, 'the server\'s words win');
   assert.equal(e.code, 'laptop_only');
-  assert.equal(new lib.ApiError({ code: 'laptop_only', message: 'Backups and clean-ups are run and stopped on the laptop' }, 403).message, lib.LAPTOP_ONLY_TEXT);
+  assert.equal(e.status, 403);
+  assert.equal(new lib.ApiError({ code: 'laptop_only', message: 'Backups and clean-ups are run and stopped on the laptop' }, 403).message, 'Backups and clean-ups are run and stopped on the laptop', 'a specific reason is kept');
+  for (const message of [undefined, null, '', '   ', 5, {}, ['x']]) assert.equal(new lib.ApiError({ code: 'laptop_only', message }, 403).message, lib.LAPTOP_ONLY_TEXT, `fallback for ${JSON.stringify(message)}`);
+  assert.equal(new lib.ApiError({ code: 'laptop_only' }, 403).message, lib.LAPTOP_ONLY_TEXT, 'no message at all');
+  assert.equal(new lib.ApiError(undefined, 403).message, 'HTTP 403', 'no error body at all is as before');
+  assert.equal(new lib.ApiError({ code: 'laptop_only', message: 'x', hint: 'Ask at the laptop.' }, 403).hint, 'Ask at the laptop.', 'the hint is kept as it is');
   assert.equal(new lib.ApiError({ code: 'bad_request', message: 'Nope' }, 400).message, 'Nope');
-  assert.equal(/Telegram|sources|pairing|secrets|phone cannot/i.test(lib.LAPTOP_ONLY_TEXT), false, 'no list of things');
+  assert.equal(/Telegram|sources|pairing|secrets|phone cannot/i.test(lib.LAPTOP_ONLY_TEXT), false, 'the fallback is no list of things');
   assert.match(lib.LAPTOP_ONLY_TEXT, /laptop/);
   assert.equal(lib.LAPTOP_ONLY_TEXT, STRINGS.settingsA.readOnly.toast, 'the v2 words and the v1 words are one sentence');
+});
+
+test('the laptop-only message is text, never markup: a message with tags stays literal in the error, and the sink every older panel uses (showError -> toast) sets textContent', () => {
+  const e = new lib.ApiError({ code: 'laptop_only', message: 'Do <b>x</b> on the laptop' }, 403);
+  assert.equal(e.message, 'Do <b>x</b> on the laptop', 'the error keeps the characters as they came');
+  assert.equal(e instanceof Error, true);
+  const src = fs.readFileSync(new URL('../public/js/lib.js', import.meta.url), 'utf8');
+  const fn = (name) => { const at = src.indexOf(`export function ${name}(`); return src.slice(at, src.indexOf('\nexport ', at + 10)); };
+  assert.match(fn('toast'), /el\.textContent = message/);
+  assert.doesNotMatch(fn('toast'), /innerHTML|insertAdjacentHTML/);
+  assert.match(fn('showError'), /toast\(msg, 'bad'\)/);
+  assert.doesNotMatch(fn('showError'), /innerHTML|insertAdjacentHTML|raw\(/);
 });
 
 // ---------- phone: scroll the open section and tab into view, no focus stolen ----------
