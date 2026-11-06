@@ -438,3 +438,11 @@ test('strings: the bridges block is plain English (no Hinglish markers) and comp
   for (const a of ['inbox', 'ideas', 'posts']) assert.ok(T.titles[a] && T.back[a] && T.intro[a], a);
   assert.ok(T.titles.videos && T.back.video && T.intro.video && T.badVideo);
 });
+
+test('the studio bridge hides what the new Videos page owns, and the names it hides still exist in the v1 studio', () => {
+  const css = fs.readFileSync(path.join(HERE, '..', 'public', 'v2', 'css', 'features', 'bridges.css'), 'utf8');
+  for (const hidden of ['[class~="view-head"]', '[id="content-list"]', '[class~="back-link"]']) assert.ok(css.includes(`.pp-bridge--studio ${hidden}`), hidden);
+  assert.match(css, /\.pp-bridge--studio \[class~="studio"\] \{ grid-template-columns: minmax\(0, 1fr\); \}/);
+  const studio = fs.readFileSync(path.join(HERE, '..', 'public', 'js', 'views', 'studio.js'), 'utf8');
+  for (const needle of ['class="view-head"', 'id="content-list"', 'class="back-link"', 'class="studio ']) assert.ok(studio.includes(needle), needle);
+});
