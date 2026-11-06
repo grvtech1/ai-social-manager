@@ -375,3 +375,11 @@ test('a bad field inside a closed fold on a hidden tab: Save opens the fold, sho
   assert.equal(panel.hidden, false, 'the tab is shown');
   assert.equal(r.doc.activeElement, input);
 });
+
+test('the route asks the section menu to scroll the open section into view, once, after it is drawn (phone)', async () => {
+  const r = rig();
+  const asked = [];
+  r.deps.scrollNav = (nav, opts) => asked.push([nav.className, typeof opts.win]);
+  await R.render(r.pageEl, ['ai'], {}, r.deps);
+  assert.deepEqual(asked, [['pps-nav', 'object']]);
+});

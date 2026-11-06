@@ -29,6 +29,16 @@ const T = S.settingsB;
 const NAMES = S.command.settingsNames;
 const SETTINGS_KEY = 'settings-b:load';
 
+/**
+ * On a phone the section menu is a row that scrolls sideways: scroll the open section into view (centred) after the page is on screen, and take
+ * no focus. A wide screen shows the menu as a column: nothing to scroll. Returns whether it queued the scroll.
+ */
+export function scrollActiveIntoView(navEl, { win = globalThis, later = (fn) => win.setTimeout?.(fn, 0) } = {}) {
+  if (!win.matchMedia?.('(max-width: 63.99rem)')?.matches) return false;
+  later(() => navEl.querySelector('[aria-current="page"]')?.scrollIntoView?.({ block: 'nearest', inline: 'center' }));
+  return true;
+}
+
 /** The row as data (the captain's line above is the same row with the load path of routes.js). */
 export const ROUTE_ROW = Object.freeze({ key: 'settings', nav: 'settings', title: S.titles.settings, match: (p) => p.name === 'settings', kind: 'v2', load: () => import('./settings.route.js') });
 
@@ -100,6 +110,7 @@ export async function render(pageEl, rest, params, deps = {}) {
   pageEl.replaceChildren(header, layout);
   paint(header, pageHeader({ strip: S.nav.settings, title: NAMES[section], summaryHtml: own ? T.intro[section] : undefined }));
   paint(navEl, navHtml(section));
+  (deps.scrollNav ?? scrollActiveIntoView)(navEl, { win });
 
   let data;
   try {

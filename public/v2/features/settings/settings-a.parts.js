@@ -8,6 +8,7 @@ import { loading, error as errorBox } from '../../ui/state.js';
 import { createTabs } from '../../ui/pp-tabs.js';
 import { toast } from '../../ui/pp-toast-region.js';
 import { STRINGS } from '../../strings/en.js';
+import { plainServerText, plainInfo } from './settings-a.plain.js';
 
 const T = STRINGS.settingsA;
 const GLYPH = Object.freeze({ ok: 'check', warn: 'alert', bad: 'x', off: 'pause' });
@@ -28,6 +29,25 @@ export function fold({ id, title, state, sub, body, open = true }) {
 
 /** True on a screen at least 48rem wide (the phone breakpoint of the look). Groups are open there and folded on a phone. */
 export const isWide = () => globalThis.matchMedia?.('(min-width: 48rem)')?.matches ?? true;
+
+/** The raw text of a server message behind a CLOSED "Technical details" (escaped by the template; links and paths were replaced before). */
+export function technicalHtml(text) {
+  return text ? html`<details class="pp-set-details pp-set-tech"><summary>${T.plain.technical}</summary><p class="pp-set-meta">${text}</p></details>` : '';
+}
+
+/** One server message as plain words plus its Technical details. kind: 'error' (a failure) or 'info' (a description or a log line). Nothing gives ''. */
+export function explained(raw, kind = 'error') {
+  const r = kind === 'error' ? plainServerText(raw) : plainInfo(raw);
+  return r ? html`<span>${r.plain}</span>${technicalHtml(r.technical)}` : '';
+}
+
+/**
+ * A tab strip that hides tabs (a phone is narrow): after the page is on screen the open tab is scrolled into view, centred, without taking focus.
+ * `later` runs it after the page is attached (the router attaches a page after render() returns).
+ */
+export function scrollSelectedTab(host, { later = (fn) => globalThis.setTimeout(fn, 0) } = {}) {
+  later(() => host.querySelector('.pp-tabs__tab[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest', inline: 'center' }));
+}
 
 /** An icon and a word, always both: colour is never the only signal. tone: ok | warn | bad | off */
 export const chip = ({ tone, word }) => html`<span class="pp-set-chip" data-tone="${tone}">${icon(GLYPH[tone] ?? 'pause')}${word}</span>`;
@@ -141,9 +161,10 @@ export function lazyTabs({ host, label, tabs, selected, onShow = null }) {
   };
   const ensure = (id) => (loaded.has(id) ? Promise.resolve() : draw(id));
   const set = createTabs({
-    label, selected, tabs: tabs.map((t) => ({ id: t.id, label: t.label, panel: (el) => { panels.set(t.id, el); } })), onSelect: (id) => { ensure(id).then(() => onShow?.(id)); },
+    label, selected, tabs: tabs.map((t) => ({ id: t.id, label: t.label, panel: (el) => { panels.set(t.id, el); } })), onSelect: (id) => { scrollSelectedTab(host); ensure(id).then(() => onShow?.(id)); },
   });
   host.append(set.el);
+  scrollSelectedTab(host);
   const onRetry = (ev) => { if (ev.target?.closest?.('[data-action="tab-retry"]')) draw(set.selectedId()); };
   host.addEventListener('click', onRetry);
   ensure(set.selectedId());

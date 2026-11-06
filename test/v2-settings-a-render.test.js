@@ -258,7 +258,7 @@ test('System > Jobs, Health, Costs, Data: tables have captions and header cells,
   assert.match(j, /<caption class="u-sr-only">/);
   assert.equal(count(j, /<th scope="col">/g) >= 6, true);
   assert.match(j, /Showing 50 of 60/);
-  assert.equal(j.includes('x'.repeat(200)), false, 'a long error is cut');
+  assert.equal(j.includes('x'.repeat(301)), false, 'a long error is cut (the Technical details hold at most 300 characters)');
   assert.equal(count(j, /data-action="job-retry"/g) > 0, true);
   assert.equal(/publish\.post<\/code>[\s\S]{0,400}data-action="job-retry"/.test(j.split('<tr data-job="j2">')[0] ?? ''), false);
 

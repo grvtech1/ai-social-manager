@@ -267,7 +267,20 @@ export const settingsA = {
   },
   readOnly: {
     short: 'Do this on the laptop.',
+    toast: 'This can only be done on the laptop. A phone can look but not change it.',
     reason: 'You can look at these settings on this phone, but you can only change them on the laptop. Settings, keys, accounts and backups are changed there.',
+  },
+  plain: {
+    technical: 'Technical details',
+    limit: 'A service says it was used too much, or the free allowance is used up. Try again later.',
+    slow: 'A service took too long to answer. Try again.',
+    offline: 'The PC could not reach the internet or the service. Check the connection.',
+    auth: 'A service did not accept the sign-in or the key. Sign in again or check the key.',
+    busy: 'A service is busy or not working right now. Try again in a few minutes.',
+    memory: 'The PC ran out of memory for this job.',
+    permission: 'The app was not allowed to use a file or folder.',
+    interrupted: 'The app was closed or restarted while this was running.',
+    other: 'Something went wrong. The details are below.',
   },
   values: {
     needNumber: 'Enter a number.', range: 'Use a number from {min} to {max}.', atLeast: 'Use a number that is {min} or more.', atMost: 'Use a number that is {max} or less.',

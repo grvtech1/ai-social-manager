@@ -39,7 +39,7 @@ function iconNode(doc, name) {
 export function moreSheetNode(doc, { route = '', backup = '' } = {}) {
   const link = (n) => node(doc, 'a', { href: n.hash, 'aria-current': n.key === route ? 'page' : null }, iconNode(doc, n.icon), S.nav[n.key]);
   const theme = node(doc, 'button', { class: 'btn btn-quiet more-theme', type: 'button', 'data-shell': 'theme' });
-  const keys = node(doc, 'button', { class: 'btn btn-quiet', type: 'button', 'data-action': 'keys', 'aria-keyshortcuts': '?' }, S.shell.keysHelp);
+  const keys = node(doc, 'button', { class: 'btn btn-quiet pp-more-keys', type: 'button', 'data-action': 'keys', 'aria-keyshortcuts': '?' }, S.shell.keysHelp);
   const list = node(doc, 'div', { class: 'subnav' }, ...NAV.filter((n) => n.phone === 'more').map(link), theme, keys);
   const note = backup ? node(doc, 'p', { class: 'pp-more-note', 'data-backup': '' }, backup) : null;
   const statusEl = node(doc, 'p', { class: 'u-sr-only', role: 'status' });

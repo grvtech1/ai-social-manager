@@ -107,3 +107,12 @@
 [data-kind="v2"] .pp-set-choices .opt input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 [data-kind="v2"] .pp-set-choices .opt-title::before { content: ""; flex: none; box-sizing: border-box; width: 1.125rem; height: 1.125rem; border: var(--pp-focus-width) solid var(--pp-text-muted); border-radius: var(--pp-radius-round); background: var(--pp-surface); }
 [data-kind="v2"] .pp-set-choices .opt:has(input:checked) .opt-title::before { border-color: var(--pp-accent); background: var(--pp-accent); box-shadow: inset 0 0 0 var(--pp-space-0-5) var(--pp-surface); }
+
+/* ----- phone: the save bar sits above the bottom bar INCLUDING the home-bar inset (the bottom bar is 4rem plus the inset) ----- */
+@media (max-width: 47.99rem) {
+  [data-kind="v2"] .savebar { bottom: calc(var(--pp-bottomnav-h) + env(safe-area-inset-bottom) + var(--pp-space-3)); }
+}
+
+/* the raw text of a server message: small, quiet, closed until asked for */
+[data-kind="v2"] .pp-set-tech > summary { min-height: var(--pp-ctl-sm); font-size: .875rem; font-weight: 400; color: var(--pp-text-muted); }
+[data-kind="v2"] .pp-set-tech > .pp-set-meta { margin: 0; overflow-wrap: anywhere; }
