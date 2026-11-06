@@ -336,8 +336,8 @@ test('7. the HTML shell (through send()) has no ETag, no gzip and no-store', asy
   }
 });
 
-test('8. fonts, images, video and other types are never gzipped nor tagged', async () => {
-  for (const [p, file] of [['/fonts/Inter-400.woff2', files.woff2], ['/fonts/Inter.ttf', files.ttf], ['/img/icon.png', files.png], ['/media/clip.mp4', files.mp4], ['/other.html', files.html]]) {
+test('8. TrueType fonts, video and other types are never gzipped nor tagged', async () => {
+  for (const [p, file] of [['/fonts/Inter.ttf', files.ttf], ['/media/clip.mp4', files.mp4], ['/other.html', files.html]]) {
     const res = await get(p, { headers: { ...GZIP, 'If-None-Match': '*' } });
     assert.equal(res.status, 200, p);
     assert.equal(res.headers['content-encoding'], undefined, p);
@@ -347,6 +347,59 @@ test('8. fonts, images, video and other types are never gzipped nor tagged', asy
     assert.equal(res.headers['content-length'], String(fs.statSync(file).size), p);
     assert.deepEqual(res.body, fs.readFileSync(file), p);
   }
+});
+
+test('8a. already-compressed types (woff2, woff, png, jpg, jpeg, webp, ico) revalidate with a weak ETag and 304, never gzip', async () => {
+  const real = fs.readFileSync(new URL('../public/v2/fonts/Inter-400.woff2', import.meta.url)); // a real font of the app
+  const made = { 'fonts/real.woff2': real, 'fonts/a.woff': random(3000), 'img/b.jpg': random(3000), 'img/c.jpeg': random(3000), 'img/d.webp': random(3000), 'img/e.ico': random(3000) };
+  const list = [['/fonts/Inter-400.woff2', files.woff2], ['/img/icon.png', files.png]];
+  for (const [rel, bytes] of Object.entries(made)) {
+    write(pub, rel, bytes);
+    list.push([`/${rel}`, path.join(pub, rel)]);
+  }
+  for (const [p, file] of list) {
+    const st = fs.statSync(file);
+    const first = await get(p, { headers: GZIP });
+    assert.equal(first.status, 200, p);
+    assert.equal(first.headers.etag, `W/"${st.size}-${st.mtimeMs}"`, p);
+    assert.equal(first.headers['content-encoding'], undefined, `${p}: already compressed, never gzipped`);
+    assert.equal(first.headers.vary, undefined, `${p}: the answer does not depend on Accept-Encoding`);
+    assert.equal(first.headers['accept-ranges'], 'bytes', p);
+    assert.equal(first.headers['cache-control'], 'no-cache', p);
+    assert.equal(first.headers['content-length'], String(st.size), p);
+    assert.deepEqual(first.body, fs.readFileSync(file), p);
+    // the second request revalidates: 304, empty, security headers kept
+    for (const header of [first.headers.etag, '*']) {
+      const again = await get(p, { headers: { ...GZIP, 'If-None-Match': header } });
+      assert.equal(again.status, 304, `${p} ${header}`);
+      assert.equal(again.body.length, 0, p);
+      assert.equal(again.headers.etag, first.headers.etag, p);
+      assert.equal(again.headers['cache-control'], 'no-cache', p);
+      securityKept(again);
+    }
+    assert.equal((await get(p, { headers: { 'If-None-Match': `W/"1-1"` } })).status, 200, `${p}: a different tag is a full answer`);
+    // HEAD: headers only, and 304 too
+    const head = await get(p, { method: 'HEAD' });
+    assert.equal(head.body.length, 0, p);
+    assert.equal(head.headers.etag, first.headers.etag, p);
+    assert.equal(head.headers['content-length'], String(st.size), p);
+    assert.equal((await get(p, { method: 'HEAD', headers: { 'If-None-Match': first.headers.etag } })).status, 304, p);
+    // a Range request is today's answer: 206, no tag
+    const range = await get(p, { headers: { Range: 'bytes=0-9', 'If-None-Match': first.headers.etag } });
+    assert.equal(range.status, 206, p);
+    assert.equal(range.headers.etag, undefined, p);
+    assert.equal(range.body.length, 10, p);
+  }
+  // video stays untouched even though the same call serves it
+  const mp4 = await get('/media/clip.mp4', { headers: { ...GZIP, 'If-None-Match': '*' } });
+  assert.equal(mp4.status, 200);
+  assert.equal(mp4.headers.etag, undefined);
+  // a data/ file of a tagged type keeps today's plain answer
+  write(data, 'render/frame.png', png);
+  const dataPng = await get('/files/render/frame.png', { headers: { 'If-None-Match': '*' } });
+  assert.equal(dataPng.status, 200);
+  assert.equal(dataPng.headers.etag, undefined);
+  fs.rmSync(path.join(data, 'render/frame.png'));
 });
 
 test('8b. a file over 1 MB is not compressed (it keeps its tag)', async () => {
