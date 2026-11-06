@@ -53,6 +53,12 @@
   --radius-xl: var(--pp-radius-sheet);
 }
 
+/* v1 sticky panels offset themselves by --topbar-h (60px, studio.css, editor-workspace.css): point it at the v2 bar that is really above
+   them. Tab bar from 48rem, phone top bar below, no bar at all on the editor and recording routes (0rem, a unit so calc() stays valid). */
+:root[data-ds="2"] { --topbar-h: var(--pp-tabbar-h); }
+@media (max-width: 47.99rem) { :root[data-ds="2"] { --topbar-h: var(--pp-topbar-h); } }
+:root[data-ds="2"][data-route="edit"], :root[data-ds="2"][data-route="record"] { --topbar-h: 0rem; }
+
 /* Old inputs used --border (1.3:1) as their only edge: that fails WCAG 1.4.11 (non-text contrast). Give them the control edge. */
 :root[data-ds="2"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
 :root[data-ds="2"] select,

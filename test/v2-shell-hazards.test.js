@@ -175,3 +175,15 @@ test('A11Y: the system dot shows paused (square) and stopped (diamond) as shapes
   assert.ok(dot && has(dot, 'border-radius', /^50%$/), 'running stays round');
   assert.ok(rules.some((r) => r.at === '@media (forced-colors: active)' && r.sel.includes('.sys .dot')), 'the forced-colors cues stay');
 });
+
+// v1 sticky offsets read --topbar-h (60px): the bridge points it at the v2 bar that is really there
+test('L6: the bridge sets --topbar-h per width: tab bar from 48rem, phone top bar below, 0rem on the edit and record routes', () => {
+  const rules = parseRules(read('public/v2/css/bridge.css'));
+  const val = (at, sel) => {
+    return rules.filter((x) => x.at === at && selectors(x.sel).includes(sel)).flatMap((x) => declarations(x.body)).find((d) => d.prop === '--topbar-h')?.value;
+  };
+  assert.equal(val('', ':root[data-ds="2"]'), 'var(--pp-tabbar-h)');
+  assert.equal(val(PHONE, ':root[data-ds="2"]'), 'var(--pp-topbar-h)');
+  assert.equal(val('', ':root[data-ds="2"][data-route="edit"]'), '0rem');
+  assert.equal(val('', ':root[data-ds="2"][data-route="record"]'), '0rem');
+});

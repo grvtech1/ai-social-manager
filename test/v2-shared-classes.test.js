@@ -28,8 +28,10 @@ const SHARED = {
   toasts: { bare: true, why: '#toasts is the v2 shell container and `toasts` is the v1 helper hook; leaks are guarded by v2-shell-hazards' },
   topbar: { bare: true, why: 'the v2 phone bar; the v1 shell (and its .topbar) is not in the v2 frame; leaks are guarded by v2-shell-hazards' },
 };
-// ancestors that exist only in the v2 frame (or only inside v2 views)
-const V2_ONLY = ['[data-kind="v2"]', 'body > .app', '.tabbar', '.bottomnav', '.pagebar', '.sheet-body', '.band', '.sys', '.searchbtn'];
+// ancestors that exist only in the v2 frame (or only inside v2 views). `body > .app` is NOT one: old pages live inside that wrapper,
+// so `body > .app .card {}` would restyle them; only the wrapper rule itself (WRAPPER) is exempt.
+const WRAPPER = /^body(?::has\([^)]*\))?\s*>\s*\.app$/;
+const V2_ONLY = ['[data-kind="v2"]', '.tabbar', '.bottomnav', '.pagebar', '.sheet-body', '.band', '.sys', '.searchbtn'];
 
 const classesOf = (sel) => [...sel.replace(/\[[^\]]*\]/g, '').matchAll(/\.(-?[_a-zA-Z][\w-]*)/g)].map((m) => m[1]);
 const v1Classes = new Set(
@@ -49,6 +51,7 @@ test('every class name shared by v2 CSS and a v1 sheet is on the allowlist with 
 test('every v2 selector that names a shared class is scoped to the v2 frame, unless the allowlist says a bare rule is intended', () => {
   const loose = [];
   for (const p of v2Parts) {
+    if (WRAPPER.test(p.sel.replace(/\s*>\s*/g, ' > '))) continue;
     for (const c of p.classes.filter((x) => x in SHARED && !SHARED[x].bare)) {
       if (!V2_ONLY.some((a) => p.sel.replace(/\s*>\s*/g, ' > ').replace(/^body:has\([^)]*\) > /, 'body > ').includes(a))) loose.push(`${p.file}: ${p.sel}  (.${c}: ${SHARED[c].why})`);
     }
@@ -57,7 +60,7 @@ test('every v2 selector that names a shared class is scoped to the v2 frame, unl
 });
 
 test('the shell wrapper rule is `body > .app`, never a bare .app', () => {
-  const wrapper = /^body(?::has\([^)]*\))?\s*>\s*\.app$/;
+  const wrapper = WRAPPER;
   const bare = v2Parts.filter((p) => p.classes.includes('app') && !wrapper.test(p.sel));
   assert.deepEqual(bare.map((p) => `${p.file}: ${p.sel}`), []);
   assert.ok(v2Parts.some((p) => p.sel === 'body > .app'), 'the wrapper rule exists');
