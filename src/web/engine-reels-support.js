@@ -3,7 +3,9 @@
 //
 // Rules this file keeps:
 //  - A body is STRICT: unknown keys are refused. The disclosure flags (AI presenter, AI voice) are never taken from the browser.
-//  - Nothing that leaves the app holds a full path of this PC: names only, and stripAbsPaths on every text from the job log.
+//  - Job results, job events and error text hold names only (stripAbsPaths on every text from the job log). The projects list
+//    (listReelProjects) is the one exception: it returns the real local paths of the reel folders to the laptop browser, which sends
+//    them back. That is accepted because every route is laptop only and sits behind the session, CSRF and Origin checks.
 //  - A stored job result is data, not a promise: a link is built only when the stored values have the exact shape this app writes.
 import fs from 'node:fs';
 import path from 'node:path';
