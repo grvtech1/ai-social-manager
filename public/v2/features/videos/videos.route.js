@@ -181,6 +181,18 @@ function createPage(pageEl, addr) {
       btn.removeAttribute('aria-busy');
     }
   }
+  /** Change time: the dialog moves every scheduled post of this video; the page reads the video again after a change. */
+  async function reschedule() {
+    if (!v1.settings?.publishing) throw new Error(STRINGS.errors.settings);
+    const { detail: d } = st;
+    const at = data.scheduledMs(videos().find((v) => v.id === d.item.id));
+    const { openReschedule } = await import('./reschedule.dialog.js');
+    const sheet = openReschedule({
+      video: { id: d.item.id, title: d.item.title }, scheduledAt: d.item.scheduled_at ?? (at === null ? null : new Date(at).toISOString()),
+      tz: v1.settings.publishing.timezone, defaultTime: v1.settings.publishing.postTimes?.youtube ?? '18:30',
+    });
+    if (await sheet.closed) await data.reloadVideo(d.item.id);
+  }
   async function publish() {
     if (!v1.settings?.publishing) throw new Error(STRINGS.errors.settings); // the sheet needs the publishing settings the shell loads
     const { detail: d } = st;
@@ -206,6 +218,7 @@ function createPage(pageEl, addr) {
     'open-checks': () => st.ctl?.tabs.select('checks', { focus: true }),
     approve: (b) => busy(b, async () => { await data.approveVideo(st.detail, reasonsOf(st.detail.item.id)); await toast(T.approved.toast, { announce: T.approved.said }); }, T.errors.approve),
     publish: (b) => busy(b, publish, T.publish.failed),
+    reschedule: (b) => busy(b, reschedule, T.reschedule.openFailed),
     record: (b) => busy(b, record),
     'retry-post': (b) => busy(b, fix(() => data.retryPost(st.selected, st.model.status.primary.postId), T.done.retry)),
     'retry-render': (b) => busy(b, fix(() => data.regenerate(st.selected, 'render'), T.done.render)),

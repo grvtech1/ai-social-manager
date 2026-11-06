@@ -52,8 +52,9 @@ const detail = (id) => {
     qc: review ? { id: 'q1', render_id: 'r1', result: 'warn', checks } : null, urls: review ? { video: '/media/none.mp4' } : {}, next: { action: review ? 'approve' : 'none', text: 'Next.' }, qcOverridable: [], costs: 0.14, posts: [] };
 };
 const answer = (data) => new Response(JSON.stringify({ ok: true, data }), { headers: { 'content-type': 'application/json' } });
-window.fetch = async (url) => {
+window.fetch = async (url, opts = {}) => {
   const p = new URL(url, location.href).pathname;
+  if (opts.method && opts.method !== 'GET') { (window.__sent ??= []).push({ path: p, body: JSON.parse(opts.body ?? 'null') }); return answer({}); }
   if (p === '/api/overview') return answer({ alerts: [], worker: { running: true }, counts: {} });
   if (p === '/api/content') return answer(items);
   if (p === '/api/posts') return answer(posts);
@@ -67,6 +68,8 @@ location.hash = query.get('hash') || '#/videos';
 const { render } = await import('/v2/features/videos/videos.route.js');
 const { parseHash } = await import('/v2/core/route-parse.js');
 const { getAppData } = await import('/v2/core/store.js');
+const { state: shell } = await import('/v2/core/dom.js');
+shell.settings = { publishing: { timezone: 'Asia/Kolkata', postTimes: { youtube: '18:30' } } };
 const here = parseHash(location.hash);
 window.__page = render(document.getElementById('view'), here.rest, here.params);
 await getAppData().load();
@@ -278,4 +281,75 @@ test('Edit video links to the editor route; a video that has no rendered video s
   assert.equal(await evalJs('document.querySelector(".vd-edit a").getAttribute("href")'), '#/videos/c31/edit');
   await open({ hash: '#/videos/c23' });
   assert.equal(await evalJs('document.querySelector(".vd-edit")'), null);
+});
+
+// ---------- wave 4: Change time and the phone items of the Videos rows ----------
+const waitFor = async (evalJs, expression, tries = 40) => {
+  for (let i = 0; i < tries; i += 1) {
+    if (await evalJs(expression).catch(() => false)) return true;
+    await sleep(100);
+  }
+  return false;
+};
+const typeInto = (id, value) => 'document.getElementById("' + id + '").value = "' + value + '"; document.getElementById("' + id + '").dispatchEvent(new Event("input", { bubbles: true }))';
+const dialogPrimary = 'document.querySelector("dialog[open] [data-dialog-role=primary]")';
+
+test('Change time: a scheduled video has the button; the dialog starts at its day and time, refuses a time that has passed, sends a good one and gives the focus back', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  await open({ hash: '#/videos/c36' });
+  assert.equal(await evalJs('document.getElementById("vd-primary").textContent.trim()'), 'Change time');
+  await evalJs('document.getElementById("vd-primary").focus()');
+  await evalJs('document.getElementById("vd-primary").click()');
+  assert.equal(await waitFor(evalJs, 'Boolean(document.querySelector("dialog[open]"))'), true, 'the dialog opened');
+  assert.match(await evalJs('document.getElementById("resched-date").value'), /^\d{4}-\d{2}-\d{2}$/);
+  assert.match(await evalJs('document.getElementById("resched-time").value'), /^\d{2}:\d{2}$/);
+  const yesterday = await evalJs('new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date(Date.now() - 86400000))');
+  await evalJs(typeInto('resched-date', yesterday));
+  await evalJs(typeInto('resched-time', '10:00'));
+  await evalJs(dialogPrimary + '.click()');
+  assert.equal(await evalJs('document.getElementById("resched-err").textContent'), 'That time has passed. Pick a time in the future.');
+  assert.equal(await evalJs('document.activeElement.id'), 'resched-date', 'focus is on the field to fix');
+  assert.equal(await evalJs('(window.__sent ?? []).length'), 0, 'nothing was sent');
+  await evalJs(typeInto('resched-date', '2099-01-01'));
+  await evalJs(typeInto('resched-time', '10:00'));
+  await evalJs(dialogPrimary + '.click()');
+  assert.equal(await waitFor(evalJs, '!document.querySelector("dialog[open]")'), true, 'the dialog closed');
+  assert.deepEqual(await evalJs('window.__sent'), [{ path: '/api/content/c36/reschedule', body: { date: '2099-01-01', time: '10:00' } }]);
+  assert.equal(await waitFor(evalJs, 'document.activeElement.id === "vd-primary"'), true, 'focus is back on the Change time button');
+});
+
+test('phone 390: the search placeholder fits its field and the By stage / Schedule radios are 44 px targets', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  await open({ width: 390 });
+  const fit = await evalJs('(() => { const i = document.getElementById("vsearch"); const st = getComputedStyle(i); const c = document.createElement("canvas").getContext("2d"); c.font = st.font; return { text: c.measureText(i.placeholder).width, room: i.clientWidth - parseFloat(st.paddingLeft) - parseFloat(st.paddingRight) }; })()');
+  assert.ok(fit.text <= fit.room, 'the placeholder is ' + Math.round(fit.text) + ' px wide and the field has ' + Math.round(fit.room) + ' px');
+  const radios = await evalJs('[...document.querySelectorAll(".vtools .seg input")].map((r) => { const b = r.getBoundingClientRect(); return [Math.round(b.width), Math.round(b.height)]; })');
+  assert.equal(radios.length, 2);
+  for (const [w, h] of radios) assert.ok(w >= 44 && h >= 44, 'a view switch target is ' + w + ' x ' + h);
+});
+
+test('phone 390: a video with no video yet shows a cover strip of at most 100 px and its tabs start in the first screen and a half', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  await open({ hash: '#/videos/c23', width: 390 });
+  const strip = await evalJs('Math.round(document.querySelector(".vd-draft .stage").getBoundingClientRect().height)');
+  assert.ok(strip <= 100, 'the cover strip is ' + strip + ' px tall (it was 425)');
+  const tabsTop = await evalJs('Math.round(document.querySelector(".vd-tabs").getBoundingClientRect().top + window.scrollY)');
+  assert.ok(tabsTop <= 1000, 'the tabs start ' + tabsTop + ' px down (they were 1,170)');
+});
+
+test('phone 390: the main button is repeated in a bar above the bottom while the real one is scrolled away, and the bar follows the ticks', { skip }, async () => {
+  const { evalJs, open } = await boot();
+  await open({ hash: REVIEW + '?tab=checks', width: 390 });
+  assert.equal(await evalJs('document.querySelector(".vd-bar").hidden'), true, 'the real button is on the screen: no bar');
+  await evalJs('window.scrollTo(0, document.documentElement.scrollHeight)');
+  assert.equal(await waitFor(evalJs, 'document.querySelector(".vd-bar").hidden === false'), true, 'scrolled away: the bar shows');
+  const box = await evalJs('(() => { const r = document.querySelector(".vd-bar").getBoundingClientRect(); const b = document.querySelector(".vd-bar button").getBoundingClientRect(); return { gap: Math.round(window.innerHeight - r.bottom), button: Math.round(b.height), text: document.querySelector(".vd-bar button").textContent, off: document.querySelector(".vd-bar button").getAttribute("aria-disabled") }; })()');
+  assert.ok(Math.abs(box.gap - 64) <= 2, 'the bar sits on the bottom nav (4 rem), not under it: gap ' + box.gap);
+  assert.ok(box.button >= 44, 'the bar button is a 44 px target');
+  assert.equal(box.text, 'Approve');
+  assert.equal(box.off, 'true');
+  for (let i = 0; i < 6; i += 1) await evalJs('document.querySelectorAll("[data-manual]")[' + i + '].click()');
+  assert.equal(await waitFor(evalJs, 'document.querySelector(".vd-bar button").getAttribute("aria-disabled") === null'), true, 'all six ticked: the bar button is on');
+  await evalJs('document.querySelector(".vd-bar button").click()');
+  assert.equal(await waitFor(evalJs, '(window.__sent ?? []).some((x) => x.path === "/api/content/c31/approve")'), true, 'the bar button approves');
 });

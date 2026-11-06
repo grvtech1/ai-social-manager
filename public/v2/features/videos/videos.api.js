@@ -267,7 +267,7 @@ function stageStatus(stage, d, video, gate, { now, tz }) {
     editing: () => ({ line: T.status.editing, sub: T.status.editingSub, primary: null }),
     review: () => reviewStatus(d, gate),
     ready: () => ({ line: T.status.ready, sub: q ? fmt(T.status.readySub, { passed: q.passed.length, warns: q.warns.length }) : T.status.readySubNone, primary: { label: T.actions.publish, action: 'publish' } }),
-    scheduled: () => ({ line: fmt(T.status.scheduled, { when: at === null ? T.status.whenUnknown : whenText(at, now, tz) }), sub: fmt(T.status.scheduledSub, { platforms: platformsOf(video, (p) => OPEN_POST.has(p.state)) }), primary: null }),
+    scheduled: () => ({ line: fmt(T.status.scheduled, { when: at === null ? T.status.whenUnknown : whenText(at, now, tz) }), sub: fmt(T.status.scheduledSub, { platforms: platformsOf(video, (p) => OPEN_POST.has(p.state)) }), primary: { label: T.actions.changeTime, action: 'reschedule' } }),
     publishing: () => ({ line: T.status.publishing, sub: T.status.publishingSub, primary: null }),
     live: () => ({ line: fmt(T.status.live, { platforms: platformsOf(video, (p) => p.state === 'published') }), sub: due ? T.status.liveDue : T.status.liveDone, primary: due ? { label: T.actions.addNumbers, href: '#/stats' } : null }),
   };

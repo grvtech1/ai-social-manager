@@ -119,7 +119,7 @@ export const STRINGS = deepFreeze({
     title: 'Your videos', accent: 'videos', stripLoading: 'Videos',
     strip: { one: 'Videos · {n} video', other: 'Videos · {n} videos' },
     stripIdeas: { one: ', {n} more is an idea', other: ', {n} more are ideas' },
-    toolbar: { searchLabel: 'Search videos', searchPlaceholder: 'Search by title', viewLabel: 'View', byStage: 'By stage', schedule: 'Schedule' },
+    toolbar: { searchLabel: 'Search videos', searchPlaceholder: 'Search', viewLabel: 'View', byStage: 'By stage', schedule: 'Schedule' },
     found: { one: '{n} video found', other: '{n} videos found' },
     noMatch: 'No video matches "{q}".', clearSearch: 'Clear search',
     groups: { needs: 'Needs you', working: 'App is working', scheduled: 'Scheduled', live: 'Live, newest first', ideas: 'Ideas' },
@@ -163,7 +163,7 @@ export const STRINGS = deepFreeze({
     },
     actions: {
       approve: 'Approve', publish: 'Publish or schedule…', record: 'Record', retry: 'Try again', retryRender: 'Make it again', makeFb: 'Make the 90 second Facebook version',
-      checkAgain: 'Open the checks', addNumbers: 'Add numbers', openIdeas: 'Open Ideas',
+      checkAgain: 'Open the checks', addNumbers: 'Add numbers', openIdeas: 'Open Ideas', changeTime: 'Change time',
     },
     gate: {
       ready: 'Approve is ready.',
@@ -183,6 +183,14 @@ export const STRINGS = deepFreeze({
     details: { version: 'Version', madeWith: 'Made with', cost: 'Cost so far', platforms: 'Platforms' },
     player: { play: 'Play preview', pause: 'Pause preview', seek: 'Position in the video', of: 'of', chapters: 'Steps', warnings: 'Warnings in the video', accepted: 'accepted' },
     publish: { failed: 'Publishing could not start: {why}' },
+    // Change time (a scheduled video): the dialog of the video page. {when} is a day and time such as "tomorrow, 6:30 PM".
+    reschedule: {
+      title: 'Change time', openFailed: 'The time could not be changed: {why}', now: 'Now set for {when}.', day: 'Day', time: 'Time ({tz})', cancel: 'Cancel', button: 'Move to {when}', buttonNone: 'Move video',
+      keepOn: 'The computer must be on at the new time.', sending: 'Moving…', sendingStatus: 'Moving… Keep this window open until it is done.',
+      nudge: 'Within {hours} h: "{title}" ({kind} {when}). One video a day works best. Move this one later?', posted: 'posted', scheduled: 'scheduled',
+      postsFailed: 'Could not check your other videos, so the one-a-day check is off.', done: 'Moved to {when}.',
+      errors: { pick: 'Pick a day and time.', passed: 'That time has passed. Pick a time in the future.', failed: 'The time could not be changed.' },
+    },
   },
   // R4-V2 P6-B1: the Image posts pages (list and carousel editor). {n}, {total}, {name} are filled in by code.
   posts: {

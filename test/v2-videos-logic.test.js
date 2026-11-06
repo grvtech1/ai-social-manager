@@ -547,14 +547,14 @@ function paintParts(detail) {
   const status = make('div', { 'data-slot': 'status' });
   const fillStatus = (withButton) => {
     const box = make('div', { class: 'statusbox' });
-    if (withButton) box.append(make('button', { id: 'vd-primary', class: 'btn btn-neo', 'data-action': 'approve', 'aria-disabled': 'true' }));
+    if (withButton) { const b = make('button', { id: 'vd-primary', class: 'btn btn-neo', 'data-action': 'approve', 'aria-disabled': 'true' }); b.textContent = 'Approve'; box.append(b); }
     box.append(make('p', { class: 'status-line' }));
     status.replaceChildren(box);
   };
   fillStatus(true);
   Object.defineProperty(status, 'innerHTML', { configurable: true, get() { return this.html ?? ''; }, set(v) { this.html = String(v); fillStatus(this.html.includes('id="vd-primary"')); } });
   const boxes = ['m1', 'm2', 'm3', 'm4', 'm5', 'm6'].map((id) => { const b = make('input', { 'data-manual': id }); b.checked = false; return b; });
-  detail.replaceChildren(make('div', { 'data-slot': 'player' }), make('div', { 'data-slot': 'tabs' }), make('div', { 'data-slot': 'error' }), make('div', { 'data-slot': 'tracker' }), status, make('span', { id: 'manual-h' }), ...boxes);
+  detail.replaceChildren(make('div', { 'data-slot': 'player' }), make('div', { 'data-slot': 'tabs' }), make('div', { 'data-slot': 'error' }), make('div', { 'data-slot': 'tracker' }), status, make('div', { 'data-slot': 'bar', hidden: '' }), make('span', { id: 'manual-h' }), ...boxes);
 }
 
 const pages = [];
@@ -964,6 +964,168 @@ test('list view on his data: Live says 18 with 14 on the shelf and tells where t
   const ideas = listView.renderList({ ...base, stage: 'idea' });
   assert.equal(ideas.total, 9);
   assert.match(S(ideas.html), /<h2 class="vgroup-h mono"><span>Ideas<\/span><span>9<\/span><\/h2>/);
+});
+
+// ---------- wave 4: Change time on a scheduled video ----------
+test('statusModel: a scheduled video has one button, Change time, and still says when it goes out', () => {
+  const d = detailFixture({ item: { ...detailFixture().item, state: 'scheduled' }, qc: null });
+  const video = core.toVideo(d.item, { posts: [{ id: 'p1', content_id: 'c9', platform: 'youtube', state: 'scheduled', version_id: 'v1', scheduled_at: '2026-11-07T13:00:00Z', updated_at: daysAgo(1) }] });
+  const m = api.statusModel(d, video, { now: NOW, tz: TZ });
+  assert.equal(m.stage, 'scheduled');
+  assert.match(m.line, /^Scheduled for tomorrow, 6:30 PM\.$/);
+  assert.deepEqual({ label: m.primary.label, action: m.primary.action }, { label: 'Change time', action: 'reschedule' });
+});
+
+test('route: Change time with no settings loaded says so in plain words and sends nothing', async () => {
+  const p = openPage('#/videos/c36');
+  await ready(p);
+  p.primary.setAttribute('data-action', 'reschedule');
+  p.primary.removeAttribute('aria-disabled');
+  const asked = server.sent.length;
+  p.primary.click();
+  await until(() => p.slots[2].innerHTML !== '');
+  assert.match(p.slots[2].innerHTML, /The time could not be changed: Settings did not load\. Reload the page to try again\./);
+  assert.doesNotMatch(p.slots[2].innerHTML, /TypeError|Cannot read/);
+  assert.equal(server.sent.length, asked);
+  p.close();
+});
+
+test('route: Change time opens the dialog, sends the time as typed, closes, reloads, and the focus is back on the button', async (t) => {
+  const { state: v1 } = await import('../public/js/lib.js');
+  const before = v1.settings;
+  v1.settings = { publishing: { timezone: 'Asia/Kolkata', postTimes: { youtube: '18:30' } } };
+  t.after(() => { v1.settings = before; fdoc.querySelectorAll('dialog').forEach((x) => x.remove()); });
+  const p = openPage('#/videos/c36');
+  await ready(p);
+  p.primary.setAttribute('data-action', 'reschedule');
+  p.primary.removeAttribute('aria-disabled');
+  const opener = p.primary;
+  opener.focus();
+  opener.click();
+  await until(() => fdoc.querySelector('dialog[open]'));
+  const dialog = fdoc.querySelector('dialog[open]');
+  assert.ok(dialog, 'the dialog is open');
+  assert.equal(dialog.querySelector('h2').textContent, 'Change time');
+  const date = dialog.querySelector('#resched-date');
+  const time = dialog.querySelector('#resched-time');
+  date.value = '2099-01-01';
+  date.dispatchEvent(new FakeEvent('input'));
+  time.value = '10:00';
+  time.dispatchEvent(new FakeEvent('input'));
+  dialog.querySelector('[data-dialog-role="primary"]').click();
+  await until(() => !fdoc.querySelector('dialog[open]'));
+  const post = server.sent.filter((x) => x.path === '/api/content/c36/reschedule');
+  assert.equal(post.length, 1);
+  assert.deepEqual(post[0].body, { date: '2099-01-01', time: '10:00' });
+  await until(() => !opener.getAttribute('aria-busy'));
+  assert.equal(fdoc.activeElement, opener, 'focus is back on the Change time button');
+  p.close();
+});
+
+// ---------- wave 4: the phone items of the Videos rows (R4-PHONE-PASS-PLAN-nov06: V1, V4, D1, D2) ----------
+const VIDEOS_CSS = fs.readFileSync(path.join(ROOT, 'public', 'v2', 'css', 'features', 'videos.css'), 'utf8');
+/** The declarations of one rule of videos.css; at = the @container / @media prelude, '' for none. */
+const ruleOf = (at, sel) => Object.fromEntries(declarations(parseRules(VIDEOS_CSS).find((r) => r.at === at && r.sel === sel)?.body ?? '').map((d) => [d.prop, d.value]));
+const VD_NARROW = '@container vd (max-width: 39.99rem)';
+const VWRAP_NARROW = '@container vwrap (max-width: 47.99rem)';
+
+test('V1: the search placeholder fits the field that shares a row with By stage / Schedule (about 98 px of text at 390)', () => {
+  const placeholder = STRINGS.videos.toolbar.searchPlaceholder;
+  assert.ok(placeholder.length <= 8, '"' + placeholder + '" is cut at 390 px; keep it short, the label says Search videos');
+  assert.equal(STRINGS.videos.toolbar.searchLabel, 'Search videos', 'the accessible name is still the full one');
+});
+
+test('V4: the By stage / Schedule radios cover their label, so a tap anywhere on it lands (they measured 16 px)', () => {
+  const input = ruleOf('', '[data-kind="v2"] .vtools .seg input');
+  assert.deepEqual({ width: input.width, height: input.height }, { width: '100%', height: '100%' });
+});
+
+test('D1: a video with no video yet shows a small cover strip beside its note on a phone, not a 425 px poster', () => {
+  const d = detailFixture({ urls: {}, render: null });
+  const m = api.buildDetailModel(d, reviewVideo(d), { now: NOW, tz: TZ });
+  const text = S(detailView.detailHtml(m));
+  assert.match(text, /<div class="vd-draft"><div class="stage">.*<\/div><p class="vd-note">No video yet\./s);
+  const draft = ruleOf(VD_NARROW, '[data-kind="v2"] .vd-draft');
+  assert.equal(draft.display, 'flex');
+  assert.equal(draft['align-items'], 'center');
+  const stage = ruleOf(VD_NARROW, '[data-kind="v2"] .vd-draft .stage');
+  assert.equal(stage.width, '3.375rem', '54 px wide is 96 px tall at 9:16');
+  assert.equal(stage.margin, '0');
+  assert.doesNotMatch(S(detailView.detailHtml(api.buildDetailModel(detailFixture(), reviewVideo(), { now: NOW, tz: TZ }))), /vd-draft/, 'a video that has a video draws the player, not the strip');
+});
+
+function barRoot(model, detail, extra = {}) {
+  const root = fdoc.createElement('div');
+  fdoc.body.append(root);
+  paintParts(root);
+  const watchers = [];
+  const observe = (el, cb) => { const w = { el, cb, stopped: false }; watchers.push(w); return () => { w.stopped = true; }; };
+  const ctl = detailView.mountDetail(root, model, { detail, refresh() {}, onTick() {}, onReason() {}, observe, ...extra });
+  return { root, watchers, ctl, bar: root.querySelector('[data-slot="bar"]') };
+}
+
+test('D2: the main button is repeated in a bar at the bottom while the real one is off the screen, and follows its state', () => {
+  const d = detailFixture();
+  const m = api.buildDetailModel(d, reviewVideo(d), { now: NOW, tz: TZ });
+  const { root, watchers, bar, ctl } = barRoot(m, d);
+  assert.equal(bar.hidden, true);
+  assert.equal(bar.children.length, 0, 'while the real button is on the screen the bar holds nothing (one main button on the page)');
+  assert.equal(watchers.at(-1).el, root.querySelector('#vd-primary'), 'the real button is the one watched');
+
+  watchers.at(-1).cb(false); // scrolled away
+  assert.equal(bar.hidden, false);
+  const copy = bar.querySelector('button');
+  assert.equal(copy.textContent, 'Approve');
+  assert.equal(copy.getAttribute('data-action'), 'approve');
+  assert.match(copy.className, /btn btn-neo vd-bar__btn/);
+  assert.equal(copy.getAttribute('id'), null, 'no second id on the page');
+  assert.equal(copy.getAttribute('aria-disabled'), 'true', 'Approve is still off: the checks are not ticked');
+
+  root.querySelector('[data-manual]').checked = true;
+  root.querySelector('[data-manual]').dispatchEvent(new FakeEvent('change'));
+  const why = bar.querySelector('#vd-bar-why');
+  assert.equal(why.textContent, 'Tick 5 more checks to approve', 'the bar says why, as the real button does');
+  assert.equal(bar.querySelector('button').getAttribute('aria-describedby'), 'vd-bar-why');
+  for (const box of [...root.querySelectorAll('[data-manual]')]) { box.checked = true; box.dispatchEvent(new FakeEvent('change')); }
+  assert.equal(bar.querySelector('button').getAttribute('aria-disabled'), null, 'all ticked: the bar button is on');
+  assert.equal(bar.querySelector('#vd-bar-why'), null);
+
+  watchers.at(-1).cb(true); // back on the screen
+  assert.equal(bar.hidden, true);
+  assert.equal(bar.children.length, 0);
+  ctl.destroy();
+  assert.equal(watchers.at(-1).stopped, true, 'destroy stops watching');
+});
+
+test('D2: a redraw of the status box watches the new button, and focus on the bar button stays on the bar', () => {
+  const d = detailFixture();
+  const m = api.buildDetailModel(d, reviewVideo(d), { now: NOW, tz: TZ });
+  const { root, watchers, bar, ctl } = barRoot(m, d);
+  watchers.at(-1).cb(false);
+  const first = bar.querySelector('button');
+  first.focus();
+  assert.equal(fdoc.activeElement, first);
+  const approved = detailFixture({ item: { ...d.item, state: 'approved' } });
+  ctl.update(api.buildDetailModel(approved, core.toVideo(approved.item, {}), { now: NOW, tz: TZ }), approved);
+  assert.equal(watchers.at(-2).stopped, true, 'the old button is no longer watched');
+  assert.equal(watchers.at(-1).el, root.querySelector('#vd-primary'), 'the new one is');
+  watchers.at(-1).cb(false);
+  assert.equal(bar.querySelector('button').getAttribute('data-action'), 'approve', 'the fake status box keeps its button; the label comes from the real one');
+  const now = bar.querySelector('button');
+  assert.equal(fdoc.activeElement, now, 'the keyboard is still on the bar button');
+  assert.notEqual(now, first, 'it is the redrawn one');
+  ctl.destroy();
+});
+
+test('D2: the bar is a bottom bar on a phone only, above the bottom nav, with room left under the page and the toast lifted above it', () => {
+  const bar = ruleOf(VWRAP_NARROW, '[data-kind="v2"] .vd-bar');
+  assert.equal(bar.position, 'fixed');
+  assert.equal(bar.bottom, 'calc(var(--pp-bottomnav-h) + env(safe-area-inset-bottom))', 'it sits on the bottom nav, not under it');
+  assert.equal(bar.display, 'grid');
+  assert.equal(ruleOf('', '[data-kind="v2"] .vd-bar').display, 'none', 'outside a narrow list the bar does not exist');
+  assert.equal(ruleOf(VWRAP_NARROW, '[data-kind="v2"] .vd-bar__btn').width, '100%');
+  assert.match(ruleOf(VWRAP_NARROW, '[data-kind="v2"] .vdetail:has(.vd-bar:not([hidden]))')['padding-bottom'] ?? '', /--pp-space-12/, 'the last lines are not hidden under the bar');
+  assert.match(VIDEOS_CSS, /:root:has\(\.vd-bar:not\(\[hidden\]\)\) \.pp-toasts \{ inset-block-end:/, 'a toast shows above the bar');
 });
 
 // ---------- hygiene of the package ----------
