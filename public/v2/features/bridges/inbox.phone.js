@@ -2,13 +2,14 @@
 // 390 with 45 comments: every comment draws a draft box and five buttons. On a phone, and only there, this folds what is long, without taking anything away:
 //  - every comment's reply area (the draft box and its buttons) goes behind ONE summary ("Write or send a reply"), one open at a time; the nodes are moved,
 //    not copied, so the older page's own handlers (set on those nodes) keep working, and the open one stays open when the older page repaints;
-//  - a list of more than SHOW_FIRST cards shows the first ten, then "Show N more" (comments, corrections and the Comment to DM cards alike).
+//  - a list of more than SHOW_FIRST cards shows the first eight, then "Show N more" (comments, corrections and the Comment to DM cards alike). Eight, not ten:
+//    ten cards were 2,733 px at 390, over the 2,500 px budget of a page on a phone.
 // The older page repaints its body after every action, so the page is watched (startPhoneLayout) and folded again each time. The sizes of its tabs and
 // buttons (44 px) are CSS (css/features/bridges.css). No edit of the older view. Pure at import; the DOM comes in through the nodes it is given.
 import { STRINGS as S } from '../../strings/en.js';
 
 const T = S.inbox.phone;
-export const SHOW_FIRST = 10;
+export const SHOW_FIRST = 8;
 const PHONE = '(max-width: 47.99rem)'; // the one phone width of the v2 sheets
 const BODY = '#c-body'; // where the older page draws its list
 const fmt = (template, vars) => String(template).replace(/\{(\w+)\}/g, (whole, key) => (key in vars ? String(vars[key]) : whole));

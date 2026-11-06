@@ -317,17 +317,17 @@ test('phone 390: the page <= 2,500 px, 0 targets under 44 px, text >= 12 px, no 
   assert.equal(on.overflow, false);
 });
 
-test('the Inbox more-tools page on a phone: 44 px tabs and buttons, the first 10 comments then Show more, one reply area open at a time, <= 2,500 px; on a wide screen nothing is folded', { skip }, async () => {
+test('the Inbox more-tools page on a phone: 44 px tabs and buttons, the first 8 comments then Show more, one reply area open at a time, <= 2,500 px; on a wide screen nothing is folded', { skip }, async () => {
   const { evalJs, open } = await boot();
   await open({ width: 390, page: 'tools' });
   const small = await evalJs('JSON.stringify([...document.querySelectorAll("#view [role=tab], #view .btn, #view summary")].filter((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.height < 44; }).map((el) => (el.className || el.tagName) + ":" + Math.round(el.getBoundingClientRect().height)))');
   assert.equal(small, '[]', 'targets under 44 px: ' + small);
   const shown = 'document.querySelectorAll("#c-body > .card:not([data-pp-hidden])").length';
-  assert.equal(await evalJs(shown), 10, 'the first 10 comments');
+  assert.equal(await evalJs(shown), 8, 'the first 8 comments (10 made the page 2,733 px, over the 2,500 px budget)');
   const page = await evalJs('document.documentElement.scrollHeight');
   assert.ok(page <= 2500, 'the page is ' + page + ' px tall at 390 (limit 2,500; it was 17,604)');
   assert.equal(await evalJs('document.documentElement.scrollWidth <= document.documentElement.clientWidth'), true, 'no sideways overflow');
-  assert.equal(await evalJs('document.querySelector(".pp-bridge-more button").textContent'), 'Show 35 more');
+  assert.equal(await evalJs('document.querySelector(".pp-bridge-more button").textContent'), 'Show 37 more');
   await evalJs('document.querySelectorAll("#c-body details.pp-bridge-reply summary")[0].click()');
   await evalJs('document.querySelectorAll("#c-body details.pp-bridge-reply summary")[1].click()');
   await sleep(200);

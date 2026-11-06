@@ -1,6 +1,6 @@
 // R4-V2 wave 4, phone pass (R4-PHONE-PASS-PLAN-nov06.md: N2, N5, X1, X2) for the Inbox. Dependency-free (fake DOM, no browser).
 // - "More tools" (the older community page, 17,604 px at 390 with 45 comments): on a phone its tabs and buttons are 44 px, a long list shows the
-//   first 10 cards and then "Show N more", and each comment's reply area (draft box and its five buttons) is folded behind one summary, one open at a
+//   first 8 cards and then "Show N more" (8, not 10: 10 cards made the page 2,733 px at 390, over the 2,500 px budget), and each comment's reply area (draft box and its five buttons) is folded behind one summary, one open at a
 //   time, without removing a single function (every control is still in the page, and the older page's own handlers are untouched: nodes are moved, not copied);
 // - the key chips and the keyboard lines are hidden when the device has no hover (a phone);
 // - the reply box is scrolled above the on-screen keyboard (the route's focusin handler is tested in test/v2-triage-logic.test.js).
@@ -97,12 +97,14 @@ test('phone: a flagged comment (no reply area) is left alone', () => {
   assert.equal(cards(c.body)[1].querySelector('details'), null);
 });
 
-test('phone: 45 comments show the first 10, then "Show 35 more"; the button reveals them all, and they stay revealed after a repaint', () => {
+test('phone: 45 comments show the first 8, then "Show 37 more"; the button reveals them all, and they stay revealed after a repaint', () => {
+  assert.equal(P.SHOW_FIRST, 8);
   const c = community(45);
   P.enhancePage(c.page, phone);
-  assert.equal(hiddenCards(c.body).length, 35);
-  assert.equal(cards(c.body).slice(0, 10).some((x) => x.hasAttribute('data-pp-hidden')), false);
-  assert.equal(moreButton(c.body).textContent, 'Show 35 more');
+  assert.equal(hiddenCards(c.body).length, 37);
+  assert.equal(cards(c.body).slice(0, 8).some((x) => x.hasAttribute('data-pp-hidden')), false);
+  assert.equal(cards(c.body)[8].hasAttribute('data-pp-hidden'), true, 'the 9th card waits');
+  assert.equal(moreButton(c.body).textContent, 'Show 37 more');
   assert.equal(c.body.children.at(-1).className, 'pp-bridge-more', 'the button comes after the last card');
   moreButton(c.body).click();
   assert.equal(hiddenCards(c.body).length, 0);
@@ -118,19 +120,22 @@ test('phone: "Show more" moves focus to the first comment it revealed', () => {
   const c = community(14);
   P.enhancePage(c.page, phone);
   moreButton(c.body).click();
-  assert.equal(c.doc.activeElement, cards(c.body)[10].querySelector('summary'));
+  assert.equal(c.doc.activeElement, cards(c.body)[8].querySelector('summary'));
 });
 
 test('phone: the count on the button follows the list (a comment handled while it is closed)', () => {
   const c = community(14);
   P.enhancePage(c.page, phone);
-  assert.equal(moreButton(c.body).textContent, 'Show 4 more');
+  assert.equal(moreButton(c.body).textContent, 'Show 6 more');
   c.fill(Array.from({ length: 12 }, (_, i) => `c${i + 1}`));
   P.enhancePage(c.page, phone);
-  assert.equal(moreButton(c.body).textContent, 'Show 2 more');
+  assert.equal(moreButton(c.body).textContent, 'Show 4 more');
   c.fill(Array.from({ length: 10 }, (_, i) => `c${i + 1}`));
   P.enhancePage(c.page, phone);
-  assert.equal(moreButton(c.body), null, '10 or fewer: nothing is hidden');
+  assert.equal(moreButton(c.body).textContent, 'Show 2 more');
+  c.fill(Array.from({ length: 8 }, (_, i) => `c${i + 1}`));
+  P.enhancePage(c.page, phone);
+  assert.equal(moreButton(c.body), null, '8 or fewer: nothing is hidden');
 });
 
 test('phone: one reply area is open at a time, and the open one is reopened when the older page repaints', () => {

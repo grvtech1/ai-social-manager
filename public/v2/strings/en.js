@@ -336,7 +336,7 @@ export const STRINGS = deepFreeze({
     on: 'On {title}', // a no-break space: "On" never ends a line alone
     draftLabel: 'Draft reply',
     noDraft: 'There is no draft yet.',
-    phone: { reply: 'Write or send a reply', showMore: 'Show {n} more' }, // "More tools" on a phone: the fold over each comment's reply area, and the button after the first ten cards
+    phone: { reply: 'Write or send a reply', showMore: 'Show {n} more' }, // "More tools" on a phone: the fold over each comment's reply area, and the button after the first eight cards
     noDraftKey: ' Press Enter to write one.', // its own element: a touch screen hides it
     againNote: 'The last try did not post anything, so it is safe to send again.',
     checkNote: 'The last try to reply on {platform} may already have gone out before it failed. Open the comment on {platform} and check. If your reply is there, mark it as sent. If it is not there, send again and confirm.',
