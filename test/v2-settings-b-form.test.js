@@ -780,6 +780,33 @@ test('presenter photo: a failed upload says the photo was not saved; an upload t
   gone.stop();
 });
 
+test('presenter photo: a retry after "saved but not in use yet" reuses the photo that was uploaded (no second asset); a different file uploads again', async () => {
+  let puts = 0;
+  let posts = 0;
+  const p = await photoRig({ routes: { 'POST /api/assets': () => { posts += 1; return { id: `a${posts + 1}` }; }, 'PUT /api/settings': () => { puts += 1; if (puts === 1) throw new Error('Settings are invalid'); return {}; } } });
+  p.ready();
+  click(p.save);
+  await flush();
+  assert.equal(p.slot.querySelector('#pps-photo-err').textContent, 'The photo was saved but is not in use yet. Try again.');
+  click(p.save);
+  await flush();
+  assert.equal(posts, 1, 'the photo is not uploaded twice');
+  assert.deepEqual(p.r.calls.filter((c) => c.method === 'PUT').map((c) => c.body), [{ presenter: { photoAssetId: 'a2' } }, { presenter: { photoAssetId: 'a2' } }], 'the same asset is set the second time');
+  assert.deepEqual(p.r.said.at(-1), ['polite', 'Photo saved.']);
+  p.stop();
+  puts = 0; posts = 0;
+  const q = await photoRig({ routes: { 'POST /api/assets': () => { posts += 1; return { id: `b${posts}` }; }, 'PUT /api/settings': () => { puts += 1; if (puts === 1) throw new Error('x'); return {}; } } });
+  q.ready();
+  click(q.save);
+  await flush();
+  q.slot.querySelector('#pps-photo-file').files = [{ name: 'other.jpg', type: 'image/jpeg' }];
+  click(q.save);
+  await flush();
+  assert.equal(posts, 2, 'another file is another upload');
+  assert.deepEqual(q.r.calls.filter((c) => c.method === 'PUT').map((c) => c.body.presenter.photoAssetId), ['b1', 'b2']);
+  q.stop();
+});
+
 test('presenter photo: the error line is tied to the file box or the consent box it is about', async () => {
   const p = await photoRig();
   click(p.save);

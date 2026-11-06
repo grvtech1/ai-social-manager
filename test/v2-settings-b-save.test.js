@@ -112,14 +112,28 @@ test('a failed save keeps every change, says why, and nothing is lost', async ()
   assert.deepEqual(log.saved, []);
 });
 
-test('settings saved but memory failed: the settings change is done, the memory change stays', async () => {
-  const { ctl, store, log } = rig({ failOn: '/api/brand-memory' });
+test('settings saved but memory failed: the settings change is done, the memory change stays, and the message says which part failed', async () => {
+  const { ctl, store, log, said } = rig({ failOn: '/api/brand-memory' });
   store.apply('brand.name', 'N');
   store.apply('memory.notes', 'x');
   assert.equal(await ctl.save(), 'failed');
   assert.equal(store.count(), 1);
   assert.deepEqual(store.entries().has('memory.notes'), true);
-  assert.deepEqual(log.saved, []);
+  assert.deepEqual(log.saved, [1], 'the page is told one settings change was saved (the shell re-reads the settings)');
+  assert.equal(said.at(-1)[0], 'assertive');
+  assert.match(said.at(-1)[1], /^Your settings were saved, but your brand memory was not\./);
+  assert.match(said.at(-1)[1], /Brand name is too long\./);
+  assert.match(said.at(-1)[1], /Your brand memory changes are still here\.$/);
+  assert.ok(!/Settings were not saved/.test(said.at(-1)[1]));
+  assert.equal(log.shown.at(-1)[0], 'error');
+});
+
+test('only the brand memory changed and it failed: the message names the brand memory, not the settings', async () => {
+  const { ctl, store, said, log } = rig({ failOn: '/api/brand-memory' });
+  store.apply('memory.notes', 'x');
+  assert.equal(await ctl.save(), 'failed');
+  assert.match(said.at(-1)[1], /^Brand memory was not saved\. Brand name is too long\. Your changes are still here\.$/);
+  assert.deepEqual(log.saved, [], 'nothing was saved');
 });
 
 test('two saves at once are one (a double click or Ctrl+S held down)', async () => {
@@ -234,4 +248,63 @@ test('closing the tab with unsaved changes asks the browser to warn; with none i
   const dirty = { prevented: false, returnValue: undefined, preventDefault() { this.prevented = true; } };
   before(dirty);
   assert.ok(dirty.prevented);
+});
+
+// ---------- a change of the address without a click: G+letter, Ctrl+K "Go to", N, browser Back and Forward ----------
+const hashEvent = (from, to) => ({ oldURL: `http://127.0.0.1:8787/${from}`, newURL: `http://127.0.0.1:8787/${to}`, stopped: false, stopImmediatePropagation() { this.stopped = true; } });
+
+function hashRig({ answer = false } = {}) {
+  const store = L.createEditStore(BASE());
+  const { map, doc, win } = targets();
+  const went = [];
+  const restored = [];
+  const asked = [];
+  let release = null;
+  const ask = () => { asked.push(1); return release ? release.promise : Promise.resolve(answer); };
+  const off = Save.guardLeaving({ store, ask, go: (h) => went.push(h), restore: (h) => restored.push(h), doc, win, currentHash: () => '#/settings/voice' });
+  return { store, map, went, restored, asked, off, onHash: map.get('win:hashchange'), hold(p) { release = p; } };
+}
+
+test('with unsaved changes, a hash change that is not a click is held before the router sees it: the old address is put back and the question is asked', async () => {
+  const r = hashRig();
+  assert.ok(r.onHash, 'the guard listens for hashchange');
+  const clean = hashEvent('#/settings/voice', '#/videos');
+  r.onHash(clean);
+  assert.ok(!clean.stopped, 'nothing to lose: the router goes on');
+  r.store.apply('brand.name', 'N');
+  const ev = hashEvent('#/settings/voice?tab=captions', '#/inbox');
+  r.onHash(ev);
+  assert.ok(ev.stopped, 'the router and the other listeners never hear of it');
+  assert.deepEqual(r.restored, ['#/settings/voice?tab=captions'], 'the address that was open is put back, with its tab');
+  await new Promise((res) => setImmediate(res));
+  assert.equal(r.asked.length, 1);
+  assert.deepEqual(r.went, [], 'the answer was no: we stay');
+  assert.equal(r.store.count(), 1);
+});
+
+test('a yes drops the changes and goes to the address that was asked for; a second hash change while the question is open asks nothing more and is held too', async () => {
+  let resolve;
+  const r = hashRig();
+  r.hold({ promise: new Promise((res) => { resolve = res; }) });
+  r.store.apply('brand.name', 'N');
+  r.onHash(hashEvent('#/settings/voice', '#/videos'));
+  const second = hashEvent('#/settings/voice', '#/ideas');
+  r.onHash(second);
+  assert.ok(second.stopped);
+  assert.equal(r.asked.length, 1, 'one question at a time');
+  resolve(true);
+  await new Promise((res) => setImmediate(res));
+  await new Promise((res) => setImmediate(res));
+  assert.deepEqual(r.went, ['#/videos']);
+  assert.equal(r.store.count(), 0);
+  const after = hashEvent('#/settings/voice', '#/videos');
+  r.onHash(after);
+  assert.ok(!after.stopped, 'with nothing to lose the router goes on');
+});
+
+test('the guard removes the hashchange listener with the others', () => {
+  const r = hashRig();
+  assert.ok(r.map.has('win:hashchange'));
+  r.off();
+  assert.equal(r.map.size, 0);
 });

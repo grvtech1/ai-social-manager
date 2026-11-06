@@ -99,6 +99,52 @@ test('settings that cannot be read: an error with Try again, said out loud, and 
   assert.match($(r.pageEl, 'nav.pps-nav').markup, /Brand and look/);
 });
 
+test('Try again after a failed load draws the page, and leaving then removes every listener the retry added (the new leave guard too)', async () => {
+  const r = rig();
+  let failing = true;
+  const real = r.deps.api;
+  r.deps.api = async (method, path, body) => { if (failing && method === 'GET' && path === '/api/settings') throw new Error('offline'); return real(method, path, body); };
+  const first = await R.render(r.pageEl, ['voice'], {}, r.deps);
+  assert.equal(r.doc.listenerCount('click'), 0, 'a page that did not load has no leave guard yet');
+  failing = false;
+  const ev = new FakeEvent('click');
+  ev.target = { closest: (sel) => (sel.includes('retry') ? { dataset: { action: 'retry' } } : null) };
+  $(r.pageEl, '#pps-body').dispatchEvent(ev);
+  await tick(); await tick();
+  assert.equal(r.drawn.length, 1, 'the section is drawn by the retry');
+  assert.equal(r.doc.listenerCount('click'), 1, 'the retry has its own leave guard');
+  assert.equal(r.pageEl.listenerCount('keydown'), 1);
+  first.destroy();
+  assert.equal(r.doc.listenerCount('click'), 0, 'destroying the page destroys what the retry made');
+  assert.equal(r.pageEl.listenerCount('keydown'), 0);
+  assert.ok(r.drawn.some((d) => d.destroyed === 'voice'));
+});
+
+test('a retry that is still loading when the page is left is destroyed as soon as it finishes; two quick clicks make one retry', async () => {
+  const r = rig();
+  let failing = true;
+  let release;
+  const gate = new Promise((res) => { release = res; });
+  const real = r.deps.api;
+  let gets = 0;
+  r.deps.api = async (method, path, body) => {
+    if (method === 'GET' && path === '/api/settings') { gets += 1; if (failing) throw new Error('offline'); await gate; }
+    return real(method, path, body);
+  };
+  const first = await R.render(r.pageEl, ['voice'], {}, r.deps);
+  failing = false;
+  const body = $(r.pageEl, '#pps-body');
+  const click = () => { const ev = new FakeEvent('click'); ev.target = { closest: (sel) => (sel.includes('retry') ? { dataset: { action: 'retry' } } : null) }; body.dispatchEvent(ev); };
+  click(); click();
+  await tick();
+  first.destroy();
+  release();
+  await tick(); await tick();
+  assert.equal(gets, 2, 'one first load and one retry');
+  assert.equal(r.doc.listenerCount('click'), 0, 'the late retry cleaned up after itself');
+  assert.equal(r.pageEl.listenerCount('keydown'), 0);
+});
+
 test('a phone gets the same page, read-only: the note says why and the controller refuses to save', async () => {
   const r = rig({ hostname: 'laptop.tail1234.ts.net' });
   await R.render(r.pageEl, ['brand'], {}, r.deps);

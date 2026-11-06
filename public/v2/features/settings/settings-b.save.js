@@ -9,6 +9,7 @@ const B = STRINGS.settingsB.bar;
 const F = STRINGS.settingsB.f;
 const IN_APP = /^#\//;
 
+const hashOf = (url) => { const text = String(url ?? ''); const at = text.indexOf('#'); return at < 0 ? '' : text.slice(at); };
 const labelOf = (path) => F[path]?.label ?? path;
 const isSaveKey = (ev) => (ev.ctrlKey || ev.metaKey) && !ev.shiftKey && !ev.altKey && String(ev.key).toLowerCase() === 's';
 const whyOf = (err) => {
@@ -45,8 +46,10 @@ export function createSaveController({ store, api, say, paint, onSaved = () => {
     say('polite', B.saving);
     const { settings, memory } = buildPatch(store);
     let savedSettings = null;
+    let step = 'settings'; // which request is running, so a failure names the right part
     try {
       if (settings) savedSettings = await api('PUT', '/api/settings', settings);
+      step = 'memory';
       const savedMemory = memory ? await api('PUT', '/api/brand-memory', memory) : null;
       store.rebase({ settings: savedSettings ?? store.settings(), memory: savedMemory ?? store.memory() });
       const text = plural(count, B.saved);
@@ -56,9 +59,11 @@ export function createSaveController({ store, api, say, paint, onSaved = () => {
       return 'saved';
     } catch (err) {
       if (savedSettings) store.rebase({ settings: savedSettings, memory: store.memory() }); // what did go through is saved: only the rest is still a change
-      const text = fmt(B.saveFailed, { why: whyOf(err) }).replace(/\s{2,}/g, ' ');
+      const template = step === 'settings' ? B.saveFailed : savedSettings ? B.savedPartly : B.memoryFailed;
+      const text = fmt(template, { why: whyOf(err) }).replace(/\s{2,}/g, ' ');
       showStatus(text, 'error');
       say('assertive', text);
+      if (savedSettings) onSaved(count - store.count()); // the settings did change: the shell must hear it
       return 'failed';
     } finally {
       saving = false;
@@ -86,18 +91,33 @@ export function createSaveController({ store, api, say, paint, onSaved = () => {
  * Holds a click on a link to another page, and a closing tab, while the store has changes. `ask()` resolves true when he chose to leave;
  * the default answer of the question is to stay. Returns a function that removes both listeners.
  */
-export function guardLeaving({ store, ask, go, doc, win, currentHash }) {
+export function guardLeaving({ store, ask, go, doc, win, currentHash, restore = (hash) => win.history?.replaceState?.(null, '', hash || '#') }) {
+  let asking = false; // one question at a time
+  const question = (target) => {
+    if (asking) return;
+    asking = true;
+    ask().then((leave) => {
+      if (!leave) return;
+      store.discard(); // nothing left to lose, so the guard lets the next change of address through
+      go(target);
+    }).finally(() => { asking = false; });
+  };
   const onClick = (ev) => {
     if (store.count() === 0) return;
     const href = ev.target?.closest?.('a[href]')?.getAttribute('href');
     if (!href || !IN_APP.test(href) || href === currentHash()) return;
     ev.preventDefault();
     ev.stopPropagation();
-    ask().then((leave) => {
-      if (!leave) return;
-      store.discard();
-      go(href);
-    });
+    question(href);
+  };
+  // A change of address without a click (G and a letter, Ctrl+K "Go to", N, the browser's Back and Forward). The router listens for the same event
+  // and would close this page at once, so this listener runs first (capture: a capturing listener on the window goes before the router's), stops the
+  // event, and puts the old address back without a new event (replaceState). The page, and what he typed, stay.
+  const onHash = (ev) => {
+    if (store.count() === 0) return;
+    ev.stopImmediatePropagation?.();
+    restore(hashOf(ev.oldURL));
+    question(hashOf(ev.newURL) || currentHash());
   };
   const onUnload = (ev) => {
     if (store.count() === 0) return;
@@ -106,8 +126,10 @@ export function guardLeaving({ store, ask, go, doc, win, currentHash }) {
   };
   doc.addEventListener('click', onClick, true);
   win.addEventListener('beforeunload', onUnload);
+  win.addEventListener('hashchange', onHash, true);
   return () => {
     doc.removeEventListener('click', onClick, true);
     win.removeEventListener('beforeunload', onUnload);
+    win.removeEventListener('hashchange', onHash, true);
   };
 }

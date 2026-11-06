@@ -155,6 +155,25 @@ test('browser 1440: leaving with unsaved changes asks first; Esc stays and keeps
   await s.wait('document.querySelector("#view .savebar") === null');
 });
 
+test('browser 1440: a change of address without a click (as G+letter or Ctrl+K do) is held too: the page, the typed value and the old address stay, and the question opens', { skip }, async (t) => {
+  const s = await need(t);
+  if (!s) return;
+  await s.open('#/settings/brand?tab=creator');
+  await s.wait('document.getElementById("pps-brand-name") !== null');
+  await s.evalJs('const e = document.getElementById("pps-brand-name"); e.focus(); e.select()');
+  await s.type('Typed but not saved');
+  await s.wait('document.querySelector("#view .savebar") !== null');
+  await s.evalJs('location.hash = "#/videos"');
+  await s.wait('document.querySelector("dialog[open]") !== null');
+  assert.match(await s.evalJs('location.hash'), /settings\/brand/, 'the old address was put back');
+  assert.equal(await s.evalJs('document.getElementById("pps-brand-name").value'), 'Typed but not saved');
+  await s.press('Escape');
+  await s.wait('document.querySelector("dialog[open]") === null');
+  assert.equal(await s.evalJs('document.getElementById("pps-brand-name").value'), 'Typed but not saved');
+  await s.evalJs('document.querySelector("#view .savebar [data-action=discard]").click()');
+  await s.wait('document.querySelector("#view .savebar") === null');
+});
+
 test('browser 1440: a section that S1 has not delivered yet still opens (the earlier Settings page at the matching tab)', { skip }, async (t) => {
   const s = await need(t);
   if (!s) return;

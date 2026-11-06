@@ -101,6 +101,8 @@ export const STRINGS = deepFreeze({
       discarded: 'Changes discarded.', nothing: 'Nothing to save.', saving: 'Saving…', readonly: 'Settings can only be changed on the laptop.',
       unsaved: { one: '{n} unsaved change. Press Ctrl+S to save.', other: '{n} unsaved changes. Press Ctrl+S to save.' },
       saveFailed: 'Settings were not saved. {why} Your changes are still here.',
+      memoryFailed: 'Brand memory was not saved. {why} Your changes are still here.',
+      savedPartly: 'Your settings were saved, but your brand memory was not. {why} Your brand memory changes are still here.',
       fixFirst: { one: 'Fix {n} field first: {list}.', other: 'Fix {n} fields first: {list}.' },
       leaveTitle: 'Leave without saving?', leaveBody: 'You have unsaved changes on this page. If you leave now they are lost.', leaveConfirm: 'Leave and lose changes', leaveStay: 'Stay here',
       savedHeading: 'Saved',

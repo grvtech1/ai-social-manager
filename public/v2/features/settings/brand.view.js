@@ -43,6 +43,7 @@ export function presenterCards(panel, ctx) {
   let alive = true; // answers arrive later and the page may not be attached yet, so "connected" is not the test
   const $ = (id) => root.querySelector(`#${id}`);
   let busy = false;
+  let sent = null; // { key, id } of a photo that uploaded but could not be set yet
   const err = (text, controlId = null) => { showCardError(root, 'pps-photo-err', text, controlId); if (text) ctx.say('assertive', text); };
   const busyOn = (on) => { busy = on; setBusy(root, BUSY, on); };
 
@@ -66,11 +67,19 @@ export function presenterCards(panel, ctx) {
     err('');
     busyOn(true);
     let uploaded = false;
+    const key = `${file.name}|${file.size}|${file.lastModified}`;
     try {
-      const q = new URLSearchParams({ kind: 'presenter_photo', usage_rights: 'owned', voice_consent: '1', filename: file.name });
-      const asset = await ctx.api('POST', `/api/assets?${q}`, file, { raw: true, headers: { 'Content-Type': file.type || 'image/jpeg' } });
+      // A retry after "saved but not in use yet" uses the photo that is already uploaded, so no second asset is made.
+      let assetId = sent?.key === key ? sent.id : null;
+      if (!assetId) {
+        const q = new URLSearchParams({ kind: 'presenter_photo', usage_rights: 'owned', voice_consent: '1', filename: file.name });
+        const asset = await ctx.api('POST', `/api/assets?${q}`, file, { raw: true, headers: { 'Content-Type': file.type || 'image/jpeg' } });
+        assetId = asset.id;
+        sent = { key, id: assetId };
+      }
       uploaded = true;
-      await ctx.api('PUT', '/api/settings', { presenter: { photoAssetId: asset.id } });
+      await ctx.api('PUT', '/api/settings', { presenter: { photoAssetId: assetId } });
+      sent = null;
       ctx.say('polite', P.saved);
       await ctx.refresh();
       busyOn(false); // the card is drawn again below, so free it before

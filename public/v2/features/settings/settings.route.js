@@ -102,9 +102,26 @@ export async function render(pageEl, rest, params, deps = {}) {
     if (err?.name === 'AbortError') return { destroy() {} };
     paint(bodyEl, errorBox({ what: T.page.loadFailed, retryAction: 'retry' }));
     say('assertive', T.page.loadFailed);
-    const retry = (ev) => { if (ev.target.closest?.('[data-action="retry"]')) render(pageEl, rest, params, deps); };
+    // Try again draws the page again; what that returns (its leave guard, its listeners) is kept and destroyed with this page.
+    let retried = null;
+    let retrying = false;
+    let closed = false;
+    const retry = async (ev) => {
+      if (retrying || closed || !ev.target.closest?.('[data-action="retry"]')) return;
+      retrying = true;
+      try {
+        const next = await render(pageEl, rest, params, deps);
+        if (closed) next?.destroy?.(); else retried = next;
+      } finally { retrying = false; }
+    };
     bodyEl.addEventListener('click', retry);
-    return { destroy: () => bodyEl.removeEventListener('click', retry) };
+    return {
+      destroy() {
+        closed = true;
+        bodyEl.removeEventListener('click', retry);
+        retried?.destroy?.();
+      },
+    };
   }
 
   const edits = createEditStore({ settings: data.settings, memory: data.brandMemory });
