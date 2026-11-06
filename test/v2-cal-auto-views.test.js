@@ -56,6 +56,13 @@ test('calendar: no Schedule button and no primary when no video is ready', () =>
   assert.equal(count(none, /data-action="schedule"/g), 0);
 });
 
+test('calendar: plan buttons say Make video and Open video, and keep the full name for a screen reader', () => {
+  assert.match(calHtml, /data-action="make" data-slot="s1" aria-label="Make video: Plan &lt;i&gt;t&lt;\/i&gt;">Make video<\/button>/);
+  const withContent = String(calView.calendarHtml(cal.buildWeek({ videos, plan: [{ id: 's3', date: '2026-11-06', status: 'in_production', title: 'In prod', topic_id: 't', content_id: 'cv' }], now: NOW, tz: 'Asia/Kolkata', time: '18:30', weekStart: '2026-11-02' }), ui));
+  assert.match(withContent, /href="#\/videos\/cv" aria-label="Open video: In prod">Open video<\/a>/);
+  assert.doesNotMatch(calHtml, />Make the video<|>Open the video</);
+});
+
 test('calendar: a plan slot with a topic offers Make the video; one without a topic says why; a fix item shows its reason', () => {
   assert.match(calHtml, /data-action="make" data-slot="s1"/);
   assert.match(calHtml, /This slot has no topic yet\./);

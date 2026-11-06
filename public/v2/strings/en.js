@@ -644,7 +644,7 @@ export const STRINGS = deepFreeze({
     },
     day: { today: 'Today', label: '{weekday} {date}', nothing: 'Nothing on this day.' },
     item: {
-      slotFree: 'Free slot', slotReadyHead: 'Free slot.', slotReadyTail: 'is ready for it.', schedule: 'Schedule…', fix: 'Needs fix', plan: 'Plan', make: 'Make the video', open: 'Open the video',
+      slotFree: 'Free slot', slotReadyHead: 'Free slot.', slotReadyTail: 'is ready for it.', schedule: 'Schedule…', fix: 'Needs fix', plan: 'Plan', make: 'Make video', open: 'Open video', makeLabel: 'Make video: {title}', openLabel: 'Open video: {title}',
       needsTopic: 'This slot has no topic yet.', inProduction: 'In production',
     },
     platforms: { youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook' },

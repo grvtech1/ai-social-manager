@@ -24,8 +24,8 @@ function videoItem(item) {
 
 function planItem(item) {
   const act = item.contentId
-    ? html`<a class="btn btn-sm" href="#/videos/${encodeURIComponent(item.contentId)}">${T.item.open}</a>`
-    : item.canMake ? html`<button class="btn btn-sm" type="button" data-action="make" data-slot="${item.slotId}">${T.item.make}</button>` : html`<p class="cal-why">${item.reason}</p>`;
+    ? html`<a class="btn btn-sm" href="#/videos/${encodeURIComponent(item.contentId)}" aria-label="${fmt(T.item.openLabel, { title: item.title })}">${T.item.open}</a>`
+    : item.canMake ? html`<button class="btn btn-sm" type="button" data-action="make" data-slot="${item.slotId}" aria-label="${fmt(T.item.makeLabel, { title: item.title })}">${T.item.make}</button>` : html`<p class="cal-why">${item.reason}</p>`;
   return html`<li class="cal-item is-plan"><span class="cal-time mono">${T.item.plan}</span><p class="cal-plan-title">${item.title}</p>${item.status === 'in_production' ? html`<span class="cal-pf">${T.item.inProduction}</span>` : ''}${act}</li>`;
 }
 
