@@ -150,3 +150,47 @@ test('neither page uses an inline style, a handler attribute or a link that is n
     for (const m of h.matchAll(/href="([^"]+)"/g)) assert.match(m[1], /^#\/|^#i-|^#$/, `link ${m[1]}`);
   }
 });
+
+// ---------- on a phone: Release and Resume are laptop actions (the server refuses them there, 6 Nov 2026) ----------
+const { STRINGS } = await import('../public/v2/strings/en.js');
+const ONLY = 'Only on the laptop';
+const buttonTag = (html, action) => html.match(new RegExp(`<button[^>]*data-action="${action}"[^>]*>`))?.[0] ?? '';
+const switchTag = (html, id) => html.match(new RegExp(`<button[^>]*id="${id}"[^>]*>`))?.[0] ?? '';
+
+test('automations on a phone: Release and both Resume buttons are unavailable, each with "Only on the laptop" written beside it', () => {
+  const h = autoHtml(ops({ worker: true, scheduler: true }, true), { laptop: false });
+  for (const action of ['release', 'resume-worker', 'resume-scheduler']) {
+    const tag = buttonTag(h, action);
+    assert.match(tag, /aria-disabled="true"/, action);
+    const why = tag.match(/aria-describedby="([^"]+)"/)[1];
+    assert.match(h, new RegExp(`<span class="btn-why" id="${why}">${ONLY}</span>`), `${action}: a visible line, linked to the button`);
+  }
+  assert.equal(STRINGS.automations.onlyLaptop, ONLY);
+});
+
+test('automations on a phone: a pause switch that is off (a resume) is unavailable with the reason beside it; one that is on (a pause) stays live', () => {
+  const h = autoHtml(ops({ worker: true, publishing: true }), { laptop: false });
+  for (const key of ['worker', 'publishing']) {
+    const tag = switchTag(h, `au-ps-${key}`);
+    assert.match(tag, /aria-checked="false"/);
+    assert.match(tag, /aria-disabled="true"/, `${key} is paused: switching it on would resume it`);
+    const why = tag.match(/aria-describedby="([^"]+)"/)[1];
+    assert.match(h, new RegExp(`<span class="au-what" id="${why}">${ONLY}</span>`));
+  }
+  for (const key of ['scheduler', 'paidGeneration']) {
+    const tag = switchTag(h, `au-ps-${key}`);
+    assert.match(tag, /aria-checked="true"/);
+    assert.doesNotMatch(tag, /aria-disabled|aria-describedby/, `${key} is running: pausing it is allowed from a phone`);
+  }
+  const ids = [...h.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(ids.filter((id, i) => ids.indexOf(id) !== i), [], 'no id twice');
+});
+
+test('automations on the laptop (and with no setting): nothing says "Only on the laptop" and nothing about Release, Resume or the pauses is unavailable', () => {
+  for (const extra of [{ laptop: true }, {}]) {
+    const h = autoHtml(ops({ worker: true, scheduler: true }, true), extra);
+    assert.equal(h.includes(ONLY), false);
+    for (const action of ['release', 'resume-worker', 'resume-scheduler']) assert.doesNotMatch(buttonTag(h, action), /aria-disabled/);
+    for (const key of ['worker', 'scheduler', 'paidGeneration', 'publishing']) assert.doesNotMatch(switchTag(h, `au-ps-${key}`), /aria-disabled/);
+  }
+});
