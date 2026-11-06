@@ -4,11 +4,11 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const FILE_TIMEOUT_MS = 10 * 60 * 1000;
 const here = path.dirname(fileURLToPath(import.meta.url));
-const preload = path.join(here, 'preload.mjs');
+const preload = pathToFileURL(path.join(here, 'preload.mjs')).href;
 const heavy = process.env.ASM_HEAVY_TESTS === '1';
 const parts = process.argv.slice(2);
 
