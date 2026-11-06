@@ -146,8 +146,15 @@ test('the table has a caption, column headers, one row per video, and a reason i
   assert.doesNotMatch(t, /<td[^>]*><\/td>/, 'no blank cell');
 });
 
+test('on a phone every number carries a short name (a compact row: title, then Days · YT · IG · FB)', () => {
+  const t = statsTable(ROWS);
+  for (const label of ['Days', 'YT', 'IG', 'FB']) assert.ok(t.includes(`data-label="${label}"`), label);
+  assert.ok(t.includes('<td class="num" data-label="YT">1,200</td>'));
+  assert.ok(t.includes('<td class="num st-miss" data-label="IG">not posted</td>'));
+});
+
 test('a real zero is printed as 0 in the table', () => {
-  assert.match(statsTable(ROWS), /class="num">0</);
+  assert.match(statsTable(ROWS), /data-label="FB">0</);
 });
 
 // ---------- tokens: the chart marks are readable in light and dark ----------

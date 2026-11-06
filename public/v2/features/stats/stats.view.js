@@ -59,14 +59,38 @@ export function videosHtml(stats, mode = 'charts') {
   return html`<div class="st-controls">${segmented({ name: 'sview', label: T.show.label, options, value: mode })}</div><div class="st-stack" id="st-view">${viewHtml(stats, mode)}</div>`;
 }
 
-/** Draws the charts into the empty [data-chart] boxes of `root`, at each box's real width. A hidden box (width 0) is left for later. */
+/**
+ * Draws the charts into the [data-chart] boxes of `root`, at each box's real width. A box with no width yet (hidden, or the page is not attached
+ * to the document yet) is left for later and counted: the return value is how many still wait. A box already drawn at this width is left alone.
+ */
 export function drawCharts(root, stats) {
+  let waiting = 0;
   for (const box of root.querySelectorAll('[data-chart]')) {
     const width = Math.floor(box.clientWidth);
-    if (width <= 0) continue;
+    if (width <= 0) { waiting += 1; continue; }
     const w = Math.max(MIN_WIDTH, width);
-    box.innerHTML = box.getAttribute('data-chart') === 'bars' ? chartBars(stats.bars, { width: w }) : chartStrip(stats.strip, { width: w });
+    const kind = box.getAttribute('data-chart');
+    const mark = `${kind}:${w}`;
+    if (box.dataset.drawn === mark) continue;
+    box.dataset.drawn = mark;
+    box.innerHTML = kind === 'bars' ? chartBars(stats.bars, { width: w }) : chartStrip(stats.strip, { width: w });
   }
+  return waiting;
+}
+
+/**
+ * Calls redraw() whenever `host` changes size: that is also the moment a page that was drawn detached gets attached and has a width.
+ * ResizeObserver when the browser has it (one frame later, so drawing never resizes inside the observer), else the window resize event.
+ */
+export function watchCharts({ host, win, redraw }) {
+  if (typeof win.ResizeObserver === 'function') {
+    const later = typeof win.requestAnimationFrame === 'function' ? (fn) => win.requestAnimationFrame(fn) : (fn) => fn();
+    const observer = new win.ResizeObserver(() => later(redraw));
+    observer.observe(host);
+    return { stop: () => observer.disconnect() };
+  }
+  win.addEventListener?.('resize', redraw);
+  return { stop: () => win.removeEventListener?.('resize', redraw) };
 }
 
 export function loadFailedHtml(what) {

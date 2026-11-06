@@ -219,3 +219,62 @@ test('loadStats asks for the numbers and the due list once each, and a missing d
   assert.doesNotMatch(out.summary, /due/i, 'an unknown due count is not told');
   await assert.rejects(loadStats({ appData, ask: (k, f) => f(), api: async () => { throw new Error('offline'); }, now: NOW }), /offline/);
 });
+
+// ---------- fix round: the charts of a page that is attached AFTER it was drawn (a direct open of #/stats?tab=videos) ----------
+globalThis.document ??= { querySelector: () => null, addEventListener() {}, documentElement: { dataset: {} }, getElementById: () => null };
+globalThis.window ??= globalThis;
+globalThis.localStorage ??= { getItem: () => null, setItem() {} };
+const { drawCharts, watchCharts } = await import('../public/v2/features/stats/stats.view.js');
+const fakeBox = (kind, width) => ({ clientWidth: width, dataset: {}, innerHTML: '', getAttribute: () => kind });
+const fakeRoot = (...boxes) => ({ querySelectorAll: () => boxes });
+const SHOWN = { bars: [{ id: 'a', title: 'A', lang: '', values: { youtube: 5, instagram: 6 }, reasons: {} }], strip: [{ key: 'face', label: 'Your face', values: [1, 2], n: 2, median: 1.5, q1: null, q3: null }] };
+
+test('charts in a page that is not attached yet (width 0) wait, and draw once there is a width', () => {
+  const bars = fakeBox('bars', 0);
+  const strip = fakeBox('strip', 0);
+  const root = fakeRoot(bars, strip);
+  assert.equal(drawCharts(root, SHOWN), 2, 'two boxes are waiting for a width');
+  assert.equal(bars.innerHTML, '');
+  bars.clientWidth = 700; strip.clientWidth = 700;
+  assert.equal(drawCharts(root, SHOWN), 0, 'nothing waits any more');
+  assert.match(bars.innerHTML, /<svg[^>]*viewBox="0 -4 700 /);
+  assert.match(strip.innerHTML, /<svg/);
+});
+
+test('a chart is drawn again only when its width changed', () => {
+  const box = fakeBox('bars', 700);
+  const root = fakeRoot(box);
+  drawCharts(root, SHOWN);
+  box.innerHTML = 'MARK';
+  drawCharts(root, SHOWN);
+  assert.equal(box.innerHTML, 'MARK', 'same width: left alone');
+  box.clientWidth = 360;
+  drawCharts(root, SHOWN);
+  assert.match(box.innerHTML, /data-layout="narrow"/);
+});
+
+test('watchCharts redraws when the page gets its size (ResizeObserver), once per notice, and stops on request', () => {
+  let callback = null; let observed = null; let disconnected = false;
+  class FakeObserver { constructor(cb) { callback = cb; } observe(el) { observed = el; } disconnect() { disconnected = true; } }
+  const win = { ResizeObserver: FakeObserver, requestAnimationFrame: (fn) => fn() };
+  let drawn = 0;
+  const host = {};
+  const watch = watchCharts({ host, win, redraw: () => { drawn += 1; } });
+  assert.equal(observed, host);
+  callback(); callback();
+  assert.equal(drawn, 2);
+  watch.stop();
+  assert.equal(disconnected, true);
+});
+
+test('without ResizeObserver the window resize event is used, and removed on stop', () => {
+  const listeners = new Set();
+  const win = { addEventListener: (n, fn) => { if (n === 'resize') listeners.add(fn); }, removeEventListener: (n, fn) => listeners.delete(fn) };
+  let drawn = 0;
+  const watch = watchCharts({ host: {}, win, redraw: () => { drawn += 1; } });
+  assert.equal(listeners.size, 1);
+  [...listeners][0]();
+  assert.equal(drawn, 1);
+  watch.stop();
+  assert.equal(listeners.size, 0);
+});

@@ -112,13 +112,14 @@ export function chartStrip(groups, { width = 720, id = 'c-strip' } = {}) {
 }
 
 // ---------- the table view: every number, with its reason when it is missing ----------
-const cell = (c) => (c.value === null
-  ? `<td class="num st-miss">${esc(c.note || C.noNumber)}</td>`
-  : `<td class="num">${num(c.value)}</td>`);
+// data-label is the short name a phone row puts before the number (stats.css ::before); a desktop column has its header instead
+const cell = (c, label) => (c.value === null
+  ? `<td class="num st-miss" data-label="${esc(label)}">${esc(c.note || C.noNumber)}</td>`
+  : `<td class="num" data-label="${esc(label)}">${num(c.value)}</td>`);
 
 /** rows = [{ id, title, lang, who, days, cells: { youtube, instagram, facebook } }] where a cell is { value, note }. */
 export function statsTable(rows) {
   const head = [TBL.video, TBL.who, TBL.days, TBL.youtube, TBL.instagram, TBL.facebook].map((h) => `<th scope="col">${esc(h)}</th>`).join('');
-  const body = rows.map((r) => `<tr><th scope="row"${langOf(r.lang)}>${esc(r.title)}</th><td>${esc(r.who)}</td><td class="num">${r.days === null ? esc(STRINGS.stats.missing.unknown) : r.days}</td>${cell(r.cells.youtube)}${cell(r.cells.instagram)}${cell(r.cells.facebook)}</tr>`).join('');
+  const body = rows.map((r) => `<tr><th scope="row"${langOf(r.lang)}>${esc(r.title)}</th><td>${esc(r.who)}</td><td class="num" data-label="${esc(TBL.short.days)}">${r.days === null ? esc(STRINGS.stats.missing.unknown) : r.days}</td>${cell(r.cells.youtube, TBL.short.youtube)}${cell(r.cells.instagram, TBL.short.instagram)}${cell(r.cells.facebook, TBL.short.facebook)}</tr>`).join('');
   return `<div class="tblwrap" tabindex="0" role="region" aria-label="${esc(TBL.caption)}"><table class="tbl"><caption class="u-sr-only">${esc(TBL.caption)}</caption><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
 }

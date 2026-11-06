@@ -133,7 +133,7 @@ export const STRINGS = deepFreeze({
       stripHeading: 'Which kind of video works', stripNote: 'YouTube views, {n} videos. One dot per video. With fewer than 10 videos in a kind, treat its median as a rough guide.',
       stripTitle: 'YouTube views by kind of video', stripDesc: 'One dot per video. The dark tick is the median. The pale band is the middle half of the videos, shown when a kind has 4 or more. The table view lists every number.',
     },
-    table: { heading: 'All {n} published videos', caption: 'Every published video and its views so far', video: 'Video', who: 'Who speaks', days: 'Days', youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook' },
+    table: { short: { days: 'Days', youtube: 'YT', instagram: 'IG', facebook: 'FB' }, heading: 'All {n} published videos', caption: 'Every published video and its views so far', video: 'Video', who: 'Who speaks', days: 'Days', youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook' },
     missing: { failed: 'failed', notPosted: 'not posted', under24: 'under 24 h', notIn: 'not in yet', unknown: 'unknown' },
     more: { loading: 'Loading…', failed: 'This part did not load: {why}' },
   },

@@ -2,7 +2,7 @@
    tags and the empty state are drawn by the P3 sheets; this file arranges the page and paints the chart marks. Own class names are st-*;
    every rule sits under [data-kind="v2"] so no old page is touched.
    Chart colours come ONLY from the --pp-chart-* tokens (mark, soft, grid, ref), light and dark: the SVG text carries class names, never a colour.
-   Charts are drawn at the container's real width (viewBox = width), so 12 px text stays 12 px; the table scrolls sideways inside its own box on a phone. */
+   Charts are drawn at the container's real width (viewBox = width), so 12 px text stays 12 px; on a phone the table is a list of compact rows (the title, then Days, YT, IG and FB on one line, about 60 px each) so 30 videos stay under the page limit. */
 [data-kind="v2"] .st-stack { display: grid; gap: var(--pp-section-gap); min-width: 0; }
 [data-kind="v2"] .st-panel { display: grid; gap: var(--pp-section-gap); min-width: 0; padding-top: var(--pp-space-4); }
 [data-kind="v2"] .st-week { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); align-items: start; gap: var(--pp-section-gap); min-width: 0; }
@@ -39,7 +39,7 @@
 
 /* ---- the table view ---- */
 [data-kind="v2"] .st-table .tblwrap { overflow-x: auto; min-width: 0; }
-[data-kind="v2"] .st-table .tbl { width: 100%; min-width: 36rem; border-collapse: collapse; font-size: .9375rem; }
+[data-kind="v2"] .st-table .tbl { width: 100%; border-collapse: collapse; font-size: .9375rem; }
 [data-kind="v2"] .st-table .tbl th, [data-kind="v2"] .st-table .tbl td { padding: var(--pp-space-2-5) var(--pp-space-3); border-bottom: var(--pp-stroke-quiet) solid var(--pp-border); text-align: left; vertical-align: top; }
 [data-kind="v2"] .st-table .tbl thead th { color: var(--pp-text-muted); font-size: .875rem; font-weight: 700; }
 [data-kind="v2"] .st-table .tbl tbody th { font-weight: 700; overflow-wrap: anywhere; }
@@ -55,5 +55,12 @@
 
 @media (max-width: 47.99rem) {
   [data-kind="v2"] .st-card { padding: var(--pp-space-4); }
+  [data-kind="v2"] .st-table .tbl thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  [data-kind="v2"] .st-table .tbl, [data-kind="v2"] .st-table .tbl tbody { display: block; }
+  [data-kind="v2"] .st-table .tbl tr { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--pp-space-3); padding: var(--pp-space-2) 0; border-bottom: var(--pp-stroke-quiet) solid var(--pp-border); }
+  [data-kind="v2"] .st-table .tbl tbody th { flex: 0 0 100%; min-width: 0; padding: 0; border: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  [data-kind="v2"] .st-table .tbl td { display: inline; padding: 0; border: 0; color: var(--pp-text-2); font-size: .875rem; text-align: left; }
+  [data-kind="v2"] .st-table .tbl td:nth-child(2) { display: none; }
+  [data-kind="v2"] .st-table .tbl td[data-label]::before { content: attr(data-label) " "; color: var(--pp-text-muted); }
   [data-kind="v2"] .st-best { grid-template-columns: 5rem minmax(0, 1fr); }
 }

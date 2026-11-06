@@ -14,29 +14,27 @@ import { fmt } from '../../ui/button.js';
 import { STRINGS as S } from '../../strings/en.js';
 import { loadStats } from './stats.api.js';
 import { resolveTab } from './stats.model.js';
-import { headerHtml, weekHtml, videosHtml, viewHtml, drawCharts, loadFailedHtml, VIEW_MODES } from './stats.view.js';
+import { headerHtml, weekHtml, videosHtml, viewHtml, drawCharts, watchCharts, loadFailedHtml, VIEW_MODES } from './stats.view.js';
 
 const T = S.stats;
-const RESIZE_MS = 150;
 const LEGACY = Object.freeze({ learning: () => import('../../../js/views/learning.js'), more: () => import('../../../js/views/analytics.js') });
 
 /** The row as data (the captain's line above is the same row with the load path of routes.js). */
 export const ROUTE_ROW = Object.freeze({ key: 'stats', nav: 'stats', title: S.titles.stats, match: (p) => p.name === 'stats', kind: 'v2', load: () => import('./stats.route.js') });
 
-/** deps (tests): load, say(kind, text), legacy { learning, more }, win, timers. */
+/** deps (tests): load, say(kind, text), legacy { learning, more }, win. */
 export async function render(pageEl, rest, params, deps = {}) {
   const load = deps.load ?? loadStats;
   const say = deps.say ?? announce;
   const legacy = deps.legacy ?? LEGACY;
   const win = deps.win ?? globalThis;
-  const timers = deps.timers ?? globalThis;
   const doc = pageEl.ownerDocument;
 
   let alive = true;
   let stats = null;
   let tabs = null;
   let mode = VIEW_MODES[0];
-  let resizeTimer = null;
+  let watcher = null;
   const mounted = new Set();
 
   const panel = (id) => tabs?.el.querySelector(`.pp-tabs__panel[data-tab="${id}"]`) ?? null;
@@ -80,8 +78,12 @@ export async function render(pageEl, rest, params, deps = {}) {
         { id: 'more', label: T.tabs.more, panel: (el) => fill(el, '') },
       ],
     });
-    pageEl.querySelector('#st-host').append(tabs.el);
+    const host = pageEl.querySelector('#st-host');
+    host.append(tabs.el);
     shown(tabs.selectedId());
+    // the router attaches this page AFTER render() returns, so on a direct open the charts have no width yet: draw them when the host gets its size
+    watcher?.stop();
+    watcher = watchCharts({ host, win, redraw: () => { if (alive && stats && tabs?.selectedId() === 'videos' && mode === 'charts') drawCharts(panel('videos'), stats); } });
   }
 
   async function refresh() {
@@ -105,11 +107,6 @@ export async function render(pageEl, rest, params, deps = {}) {
     if (view) view.innerHTML = String(viewHtml(stats, mode));
     if (mode === 'charts') drawCharts(panel('videos'), stats);
   });
-  const onResize = () => {
-    timers.clearTimeout(resizeTimer);
-    resizeTimer = timers.setTimeout(() => { if (alive && stats && tabs?.selectedId() === 'videos' && mode === 'charts') drawCharts(panel('videos'), stats); }, RESIZE_MS);
-  };
-  win.addEventListener?.('resize', onResize);
   await refresh();
-  return { destroy: () => { alive = false; timers.clearTimeout(resizeTimer); win.removeEventListener?.('resize', onResize); } };
+  return { destroy: () => { alive = false; watcher?.stop(); } };
 }
