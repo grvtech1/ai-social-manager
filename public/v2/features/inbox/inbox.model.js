@@ -1,8 +1,10 @@
 // R4-V2 P6-B2: the Inbox as data. Pure at import (no DOM, no network, no timer): turns the rows of GET /api/comments (and the posts of GET /api/posts,
 // for "On <video>") into queue items for pp-triage, and says what Enter does on each card. Nothing here draws or calls the server.
-// Real row: { id, platform, post_id, remote_comment_id, author, text, published_at, fetched_at, category, status, draft_reply, source }
+// Real row: { id, platform, post_id, remote_comment_id, author, text, published_at, fetched_at, category, status, draft_reply, source, needsCheck }
 //   category: question | correction | spam | sensitive | praise | other        (src/community/comments.js classifyComment)
-//   status:   new | drafted | approved | sending | sent | ignored | flagged     (updateComment allows new, drafted, approved, ignored, flagged)
+//   status:   new | drafted | approved | sending | sent | ignored | flagged     (updateComment sets new, drafted, approved, ignored, flagged, and sent only as "mark as sent" from
+//             approved or sending; "sending" is set by the send itself, never by updateComment, and a sending reply accepts no other change)
+//   needsCheck: true when the app was interrupted sending the reply or its last try may be on the platform (listComments); the Inbox shows it in its check state
 //   source:   'api' (fetched; the app can reply) | 'manual_import' (pasted in; sendReply refuses it)
 import { STRINGS } from '../../strings/en.js';
 import { formatHash } from '../../core/route-parse.js';
@@ -24,8 +26,14 @@ export function categoryOf(c) {
 /** The app can send this reply itself only for a comment it fetched (sendReply refuses an imported one). */
 const sendable = (c) => c.source === 'api' && Boolean(c.remote_comment_id);
 
-/** A comment waits for him when it is new, drafted or flagged, or approved and sendable (a send that failed put it back). */
-export const isQueued = (c) => WAITING.has(c.status) || (c.status === 'approved' && sendable(c));
+/**
+ * The server's own flag (GET /api/comments, listComments): the app was interrupted while sending this reply, or its last try may already be on the platform.
+ * The reply waits for his check whatever its status says ("sending" included); only an approved or sending reply can carry it, so a stale flag never brings a sent one back.
+ */
+const needsCheck = (c) => c.needsCheck === true && (c.status === 'approved' || c.status === 'sending');
+
+/** A comment waits for him when it is new, drafted or flagged, or approved and sendable (a send that failed put it back), or the server says it needs a check. */
+export const isQueued = (c) => WAITING.has(c.status) || needsCheck(c) || (c.status === 'approved' && sendable(c));
 
 // ---------- language ----------
 // Hinglish = Hindi in Roman letters. STRONG words are enough in a very short comment; WEAK ones also look like English or names, so they only count in company.
@@ -93,6 +101,7 @@ export function toItem(c, { posts = [], now = Date.now() } = {}) {
     platform: c.platform, platformName: PLATFORMS[c.platform] ?? String(c.platform ?? ''),
     author, initials: initials(author), text, lang: commentLang(text),
     draft, draftLang: commentLang(draft), status: c.status, canSend: sendable(c),
+    ...(needsCheck(c) ? { sendState: 'check' } : {}), // the check card: Enter never sends it, he chooses (planOf)
     video: post ? Object.freeze({ id: post.content_id, title: String(post.title ?? '') }) : null, url: commentUrl(c, post),
     age: ageText(c.published_at ?? c.fetched_at, now),
   });

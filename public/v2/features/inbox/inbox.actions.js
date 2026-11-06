@@ -94,7 +94,8 @@ export function createInboxActions(d) {
     let job = null;
     try {
       await serial(async () => {
-        await d.api.approve(entry.item.id, entry.reply);
+        // A reply the server holds as "sending" (the app was interrupted) is already approved and accepts no change: the confirmed send itself puts it back.
+        if (entry.item.status !== 'sending') await d.api.approve(entry.item.id, entry.reply);
         approved = true;
         job = await d.api.send(entry.item.id, entry.confirm ? { confirmNotPosted: true } : undefined);
       });
