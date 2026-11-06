@@ -201,6 +201,46 @@ test('server: an unpaired phone only sees the pairing page; a code from the lapt
   assert.equal((await call({ path: '/api/overview', host: PHONE_HOST, headers: { Cookie: phoneCookie } })).status, 401, 'a removed phone is out at once');
 });
 
+test('server: a paired phone may stop and pause; releasing the stop and resuming a pause are refused (403) and only the laptop can do them', async () => {
+  const code = JSON.parse((await laptop('POST', '/api/phone/pairing', {})).text).data.code;
+  const paired = await call({ method: 'POST', path: '/pair', host: PHONE_HOST, headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: `https://${PHONE_HOST}` }, body: `code=${code}` });
+  assert.equal(paired.status, 303);
+  const cookie = String(paired.headers['set-cookie']).split(';')[0];
+  const page = await call({ path: '/', host: PHONE_HOST, headers: { Cookie: cookie } });
+  const phoneCsrf = page.text.match(/name="csrf-token" content="([^"]+)"/)[1];
+  const phoneOps = async (p, body) => {
+    const r = await call({ method: 'POST', path: p, host: PHONE_HOST, headers: { Cookie: cookie, 'X-CSRF-Token': phoneCsrf, Origin: `https://${PHONE_HOST}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    return { status: r.status, json: JSON.parse(r.text) };
+  };
+  const opsNow = async () => JSON.parse((await laptop('GET', '/api/ops')).text).data.ops;
+
+  assert.equal((await phoneOps('/api/ops/emergency-stop', { on: true })).status, 200, 'a phone can stop all publishing');
+  assert.equal((await opsNow()).emergencyStop, true);
+  const release = await phoneOps('/api/ops/emergency-stop', { on: false });
+  assert.equal(release.status, 403);
+  assert.equal(release.json.error.code, 'laptop_only');
+  assert.equal(release.json.error.message, 'Releasing the stop is only possible on the laptop.');
+  assert.equal((await phoneOps('/api/ops/emergency-stop', { on: 'false' })).status, 403, 'a string is not a stop');
+  assert.equal((await phoneOps('/api/ops/emergency-stop', {})).status, 403, 'an empty body is not a stop');
+  assert.equal((await opsNow()).emergencyStop, true, 'still stopped');
+
+  assert.equal((await phoneOps('/api/ops/pause', { component: 'scheduler', paused: true })).status, 200, 'a phone can pause a part');
+  assert.equal((await opsNow()).paused.scheduler, true);
+  const resume = await phoneOps('/api/ops/pause', { component: 'scheduler', paused: false });
+  assert.equal(resume.status, 403);
+  assert.equal(resume.json.error.message, 'Resuming is only possible on the laptop.');
+  assert.equal((await phoneOps('/api/ops/pause', { component: 'scheduler', paused: 0 })).status, 403);
+  assert.equal((await opsNow()).paused.scheduler, true, 'still paused');
+
+  assert.equal((await laptop('POST', '/api/ops/emergency-stop', { on: false })).status, 200, 'the laptop releases the stop');
+  assert.equal((await laptop('POST', '/api/ops/pause', { component: 'scheduler', paused: false })).status, 200, 'the laptop resumes');
+  const state = await opsNow();
+  assert.equal(state.emergencyStop, false);
+  assert.equal(state.paused.scheduler, false);
+  const id = JSON.parse((await laptop('GET', '/api/phone')).text).data.devices.at(-1).id;
+  assert.equal((await laptop('DELETE', `/api/phone/devices/${id}`)).status, 200);
+});
+
 test('server: any other name is refused, and pairing exists on the phone name only', async () => {
   assert.equal((await call({ path: '/api/health', host: 'other.tail0test.ts.net' })).status, 403);
   // Through the forwarding, a tailnet device could name 127.0.0.1 as Host: a forwarded request is never the laptop.
