@@ -1,0 +1,714 @@
+// R4-V2 P4-B2: the logic of the Videos pages (public/v2/features/videos/*). Dependency-free: node built-ins only.
+// The views draw through core/dom.js, which pulls in the v1 lib.js; lib.js reads `document` once when it loads, so the small fake DOM of
+// test/v2-fake-dom.mjs stands in for the page here (the same trick as test/v2-ui-primitives.test.js, with elements the widgets can build). The data core (shared/status-model.js) is the one source of every number:
+// these tests check that the page groups, filters and counts exactly what the core counts.
+// It imports the data core of P4-B3 (shared/status-model.js, core/query.js, core/store.js, core/jobs.js), so it runs once B3 is merged.
+// Run: node --disable-warning=ExperimentalWarning --import ./test/env.mjs --test --test-concurrency=1 test/v2-videos-logic.test.js
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createDocument, press, FakeElement, FakeEvent } from './v2-fake-dom.mjs';
+
+const fdoc = createDocument();
+globalThis.document = fdoc;
+globalThis.window = globalThis;
+globalThis.localStorage = { getItem: () => null, setItem() {} };
+
+const ROOT = path.resolve(import.meta.dirname, '..');
+const FEATURE = path.join(ROOT, 'public', 'v2', 'features', 'videos');
+const load = (name) => import(`../public/v2/features/videos/${name}.js`);
+const core = await import('../public/v2/shared/status-model.js');
+const { STRINGS } = await import('../public/v2/strings/en.js');
+const api = await load('videos.api');
+const listView = await load('list.view');
+const detailView = await load('detail.view');
+const scheduleView = await load('schedule.view');
+const S = (x) => String(x);
+
+// ---------- a fixture of the v5 shape: 66 videos, 12 of them need you ----------
+const NOW = Date.parse('2026-11-06T12:00:00Z');
+const TZ = 'Asia/Kolkata';
+const daysAgo = (n) => new Date(NOW - n * 86_400_000).toISOString();
+let seq = 0;
+const item = (state, extra = {}) => {
+  seq += 1;
+  return { id: `c${seq}`, title: `Video ${seq}`, state, updated_at: daysAgo(seq % 9), current_version_id: `v${seq}`, target_platforms_json: '["youtube","instagram"]', ...extra };
+};
+function v5Fixture() {
+  seq = 0;
+  const items = [];
+  const posts = [];
+  const jobs = [];
+  const add = (n, state, more = () => ({}), onAdd = () => {}) => {
+    for (let i = 0; i < n; i += 1) { const c = item(state, more(i)); items.push(c); onAdd(c, i); }
+  };
+  const job = (c, type, status = 'running') => jobs.push({ id: `j${jobs.length}`, type, status, payload: { contentId: c.id } });
+  add(20, 'idea');
+  add(2, 'scripted', () => ({}), (c) => job(c, 'content.script'));
+  add(5, 'scripted'); // record
+  add(3, 'scripted', () => ({}), (c) => job(c, 'content.render')); // editing
+  add(3, 'review_required');
+  add(2, 'approved');
+  add(3, 'scheduled', () => ({}), (c, i) => posts.push({ id: `p${posts.length}`, content_id: c.id, platform: 'youtube', state: 'scheduled', version_id: c.current_version_id, scheduled_at: new Date(NOW + (i + 1) * 86_400_000 + 3_600_000).toISOString(), updated_at: daysAgo(1) }));
+  add(28, 'published', () => ({}), (c, i) => {
+    posts.push({ id: `p${posts.length}`, content_id: c.id, platform: 'youtube', state: 'published', version_id: c.current_version_id, published_at: daysAgo(3 + i), updated_at: daysAgo(3 + i) });
+    if (i < 2) posts.push({ id: `p${posts.length}`, content_id: c.id, platform: 'instagram', state: 'failed', last_error: 'upload went wrong', version_id: c.current_version_id, updated_at: daysAgo(1) });
+  });
+  return { items, posts, jobs };
+}
+const fixtureVideos = () => { const f = v5Fixture(); return core.buildVideos({ items: f.items, posts: f.posts, jobs: f.jobs }); };
+
+// ---------- the address ----------
+test('parseAddress: id, a valid stage, the view and a valid tab; anything else is ignored', () => {
+  assert.deepEqual({ ...api.parseAddress([], {}) }, { id: null, stage: null, view: 'stage', tab: null });
+  assert.deepEqual({ ...api.parseAddress(['c7'], { tab: 'script', stage: 'review', view: 'schedule' }) }, { id: 'c7', stage: 'review', view: 'schedule', tab: 'script' });
+  assert.equal(api.parseAddress([], { stage: 'publishing' }).stage, null, 'publishing is not a strip frame');
+  assert.equal(api.parseAddress([], { stage: 'nope', view: 'x' }).stage, null);
+  assert.equal(api.parseAddress([], { view: 'x' }).view, 'stage');
+  assert.equal(api.parseAddress(['c1'], { tab: 'qc' }).tab, null, 'a v1 tab name is not a v2 tab');
+});
+
+// ---------- grouping: the page counts what the core counts ----------
+test('the fixture itself has the v5 shape: 66 videos, 12 need you', () => {
+  const videos = fixtureVideos();
+  assert.equal(videos.length, 66);
+  assert.equal(core.needsYou(videos).length, 12);
+  assert.deepEqual({ ...core.counts(videos) }, { idea: 20, writing: 2, record: 5, editing: 3, review: 3, ready: 2, scheduled: 3, live: 28 });
+});
+
+test('groupVideos: group counts equal counts() and needsYou(); every video is in exactly one place', () => {
+  const videos = fixtureVideos();
+  const counts = core.counts(videos);
+  const g = api.groupVideos(videos);
+  assert.deepEqual({ ...api.groupTotals(g) }, { needs: 12, working: 5, scheduled: 3, live: 26 });
+  assert.equal(g.needs.length, core.needsYou(videos).length, 'Needs you = needsYou()');
+  assert.equal(g.working.length, counts.writing + counts.editing);
+  assert.equal(g.scheduled.length, counts.scheduled);
+  assert.equal(g.live.length + 2, counts.live, 'two live videos have a failed upload: they sit in Needs you, not in Live');
+  const total = Object.values(api.groupTotals(g)).reduce((a, b) => a + b, 0) + counts.idea;
+  assert.equal(total, core.countsTotal(counts), 'the groups plus the ideas are the strip total');
+  const ids = Object.values(g).flatMap((list) => list.map((v) => v.id));
+  assert.equal(new Set(ids).size, ids.length, 'no video twice');
+  const snap = core.snapshot({ videos, overview: { alerts: [] } });
+  assert.equal(g.needs.length, snap.needsYou, 'the group number is the badge number');
+});
+
+test('groupVideos: Needs you is ordered Ready, Review, Fix, Record; Live is newest first', () => {
+  const g = api.groupVideos(fixtureVideos());
+  const stages = g.needs.map((v) => (core.overlay(v)?.kind === 'fix' ? 'fix' : core.stage(v)));
+  assert.deepEqual(stages, ['ready', 'ready', 'review', 'review', 'review', 'fix', 'fix', 'record', 'record', 'record', 'record', 'record']);
+  const live = g.live.map((v) => Date.parse(v.posts[0].publishedAt));
+  assert.deepEqual(live, [...live].sort((a, b) => b - a));
+});
+
+test('groupVideos with a stage filter: the list holds exactly counts()[stage] videos', () => {
+  const videos = fixtureVideos();
+  const counts = core.counts(videos);
+  for (const stage of ['writing', 'record', 'editing', 'review', 'ready', 'scheduled', 'live']) {
+    const total = Object.values(api.groupTotals(api.groupVideos(videos, { stage }))).reduce((a, b) => a + b, 0);
+    assert.equal(total, counts[stage], stage);
+  }
+  assert.equal(Object.values(api.groupTotals(api.groupVideos(videos, { stage: 'idea' }))).reduce((a, b) => a + b, 0), 0, 'ideas are listed in Ideas, not in the groups');
+});
+
+test('groupVideos with a search: title match, any case; the count comes from the same list', () => {
+  const videos = fixtureVideos();
+  const g = api.groupVideos(videos, { query: '  VIDEO 6' });
+  const expected = videos.filter((v) => v.title.toLowerCase().includes('video 6') && core.frameOf(v) !== 'idea');
+  assert.equal(Object.values(api.groupTotals(g)).reduce((a, b) => a + b, 0), expected.length);
+  assert.equal(api.groupVideos(videos, { query: 'zzz' }).needs.length, 0);
+  assert.equal(api.searchSummary(1), '1 video found');
+  assert.equal(api.searchSummary(8), '8 videos found');
+  assert.equal(api.searchSummary(0), '0 videos found');
+});
+
+// ---------- the shelves: Live shows 6 (3 on the phone) with "Show all N" ----------
+test('shelfPlan: Live shows 6, or 3 on the phone, and says how many are hidden; Show all lifts it; a search or stage filter never caps', () => {
+  const g = api.groupVideos(fixtureVideos());
+  const live = (plan) => plan.find((p) => p.key === 'live');
+  assert.equal(live(api.shelfPlan(g, { phone: false })).rows.length, 6);
+  assert.equal(live(api.shelfPlan(g, { phone: false })).hidden, 20);
+  assert.equal(live(api.shelfPlan(g, { phone: true })).rows.length, 3);
+  assert.equal(live(api.shelfPlan(g, { phone: true })).hidden, 23);
+  assert.equal(live(api.shelfPlan(g, { phone: true })).total, 26, 'the header number is the whole group');
+  assert.equal(live(api.shelfPlan(g, { phone: true, showAllLive: true })).rows.length, 26);
+  assert.equal(live(api.shelfPlan(g, { phone: true, filtered: true })).rows.length, 26);
+});
+
+test('shelfPlan: on the phone only 2 of the waiting recordings show, the rest hide behind "Show them"; no group is dropped', () => {
+  const g = api.groupVideos(fixtureVideos());
+  const needs = (plan) => plan.find((p) => p.key === 'needs');
+  assert.equal(needs(api.shelfPlan(g, { phone: false })).rows.length, 12);
+  assert.equal(needs(api.shelfPlan(g, { phone: true })).rows.length, 9);
+  assert.equal(needs(api.shelfPlan(g, { phone: true })).hidden, 3);
+  assert.equal(needs(api.shelfPlan(g, { phone: true })).hiddenKind, 'record');
+  assert.equal(needs(api.shelfPlan(g, { phone: true, showAllRecord: true })).rows.length, 12);
+  assert.deepEqual(api.shelfPlan(g, {}).map((p) => p.key), ['needs', 'working', 'scheduled', 'live']);
+  assert.deepEqual(api.shelfPlan(api.groupVideos([]), {}), [], 'an empty group is not drawn');
+});
+
+// ---------- J / K ----------
+test('moveSelection: J goes down, K goes up, both stop at the ends; with nothing selected both start at the first row', () => {
+  const ids = ['a', 'b', 'c'];
+  assert.equal(api.moveSelection(ids, 'a', 1), 'b');
+  assert.equal(api.moveSelection(ids, 'b', 1), 'c');
+  assert.equal(api.moveSelection(ids, 'c', 1), 'c');
+  assert.equal(api.moveSelection(ids, 'c', -1), 'b');
+  assert.equal(api.moveSelection(ids, 'a', -1), 'a');
+  assert.equal(api.moveSelection(ids, null, 1), 'a');
+  assert.equal(api.moveSelection(ids, null, -1), 'a');
+  assert.equal(api.moveSelection(ids, 'gone', 1), 'a');
+  assert.equal(api.moveSelection([], 'a', 1), null);
+});
+
+test('visibleIds: the rows on screen, in order, are what J and K walk (a hidden Live row is not walked)', () => {
+  const g = api.groupVideos(fixtureVideos());
+  const plan = api.shelfPlan(g, { phone: false });
+  const ids = api.visibleIds(plan);
+  assert.equal(ids.length, 12 + 5 + 3 + 6);
+  assert.deepEqual(ids.slice(0, 12), g.needs.map((v) => v.id));
+});
+
+// ---------- rows ----------
+test('agoText: today, yesterday, N days ago; an unreadable date says nothing', () => {
+  assert.equal(api.agoText(daysAgo(0), NOW), 'today');
+  assert.equal(api.agoText(daysAgo(1), NOW), 'yesterday');
+  assert.equal(api.agoText(daysAgo(4), NOW), '4 days ago');
+  assert.equal(api.agoText('', NOW), '');
+  assert.equal(api.agoText('nope', NOW), '');
+});
+
+test('rowMeta: a failed upload names the platform; live names its age; scheduled names the time', () => {
+  const videos = fixtureVideos();
+  const by = (pred) => videos.find(pred);
+  const failed = by((v) => core.overlay(v)?.kind === 'fix');
+  assert.deepEqual({ ...api.rowMeta(failed, { now: NOW, tz: TZ }) }, { stage: 'fix', text: 'Instagram upload failed' });
+  const live = by((v) => core.stage(v) === 'live' && !core.overlay(v));
+  assert.match(api.rowMeta(live, { now: NOW, tz: TZ }).text, /^Live (today|yesterday|\d+ days ago)$/);
+  assert.equal(api.rowMeta(live, { now: NOW, tz: TZ }).stage, 'live');
+  const scheduled = by((v) => core.stage(v) === 'scheduled');
+  assert.equal(api.rowMeta(scheduled, { now: NOW, tz: TZ }).stage, 'scheduled');
+  assert.match(api.rowMeta(scheduled, { now: NOW, tz: TZ }).text, /^tomorrow, \d{1,2}:\d{2} (AM|PM)$/);
+  const ready = by((v) => core.stage(v) === 'ready');
+  assert.match(api.rowMeta(ready, { now: NOW, tz: TZ }).text, /^Approved /);
+  assert.equal(api.rowMeta(by((v) => core.stage(v) === 'review'), { now: NOW, tz: TZ }).text.startsWith('Ready for review'), true);
+  assert.equal(api.rowMeta(by((v) => core.stage(v) === 'writing'), { now: NOW, tz: TZ }).text, 'Script is being written');
+});
+
+// ---------- schedule ----------
+test('scheduleSlots: the next 3 usual-time slots name the video in each, or are free; later videos follow', () => {
+  const mk = (id, iso) => core.toVideo({ id, title: `T ${id}`, state: 'scheduled', updated_at: iso, current_version_id: 'v' }, { posts: [{ id: `p${id}`, content_id: id, platform: 'youtube', state: 'scheduled', version_id: 'v', scheduled_at: iso, updated_at: iso }] });
+  const videos = [mk('a', '2026-11-07T13:00:00Z'), mk('b', '2026-11-12T13:00:00Z')];
+  const plan = api.scheduleSlots(videos, { now: NOW, tz: TZ, time: '18:30', count: 3 });
+  assert.equal(plan.slots.length, 3);
+  assert.deepEqual(plan.slots.map((s) => s.videoId), [null, 'a', null]);
+  assert.deepEqual(plan.slots.map((s) => s.label), ['today, 6:30 PM', 'tomorrow, 6:30 PM', 'Sun 8 Nov, 6:30 PM']);
+  assert.deepEqual(plan.later.map((v) => v.id), ['b']);
+  assert.deepEqual(api.scheduleSlots([], { now: NOW, tz: TZ, time: '18:30', count: 3 }).later, []);
+});
+
+// ---------- the video page: checks, the player and the approve gate ----------
+function detailFixture(over = {}) {
+  const check = (id, status, extra = {}) => ({ id, label: `Check ${id}`, group: 'g', status, detail: `detail ${id}`, ...extra });
+  const checks = [
+    ...['p1', 'p2', 'p3', 'p4', 'p5'].map((id) => check(id, 'pass')),
+    check('w1', 'warn', { label: 'Loudness', detail: 'Peak is high at 18.20 s and again at 22.70 s' }),
+    check('w2', 'warn', { label: 'Captions', detail: 'One caption is long' }),
+    ...['m1', 'm2', 'm3', 'm4', 'm5', 'm6'].map((id) => check(id, 'manual')),
+  ];
+  const scenes = ['hook', 'context', 'explanation', 'explanation', 'takeaway', 'cta'].map((role, i) => ({ id: `s${i}`, role, narration: `Line ${i + 1} of the script` }));
+  return {
+    item: { id: 'c9', title: 'Claude <b>memory</b>', state: 'review_required', current_version_id: 'v1', language: 'hinglish', target_platforms_json: '["youtube","instagram"]' },
+    version: { id: 'v1', version_no: 1, created_by: 'ai', package: { language: 'hinglish', scenes, generation: { method: 'ai', model: 'gemini' } } },
+    render: { id: 'r1', duration_s: 42, timings: { scenes: [0, 7, 12, 20, 30, 36].map((start, i) => ({ start, end: start + 5, words: [], i })) } },
+    qc: { id: 'q1', render_id: 'r1', result: 'warn', checks },
+    urls: { video: '/media/v.mp4', cover: '/media/c.png' },
+    next: { action: 'approve', who: 'you', text: 'Review and approve.' },
+    qcOverridable: [], costs: 0.14,
+    ...over,
+  };
+}
+const reviewVideo = (d = detailFixture()) => core.toVideo(d.item, { posts: [], jobs: [] });
+
+test('timeChips: every "12.34 s" in a check detail becomes a seek chip with an m:ss label', () => {
+  assert.deepEqual(api.timeChips('Peak is high at 18.20 s and again at 22.70 s').map((c) => ({ ...c })), [{ t: 18.2, label: '0:18' }, { t: 22.7, label: '0:22' }]);
+  assert.deepEqual(api.timeChips('at 75.00 s'), [{ t: 75, label: '1:15' }]);
+  assert.deepEqual(api.timeChips('nothing here'), []);
+  assert.deepEqual(api.timeChips(undefined), []);
+});
+
+test('qcView: passed, warnings, failures and manual checks are split; failures split again into must-fix and overridable', () => {
+  const d = detailFixture();
+  d.qc.checks.push({ id: 'f1', label: 'Rights', group: 'g', status: 'fail', detail: 'x' }, { id: 'f2', label: 'Hook', group: 'g', status: 'fail', detail: 'y' });
+  d.qcOverridable = ['f2'];
+  const q = api.qcView(d);
+  assert.equal(q.passed.length, 5);
+  assert.equal(q.warns.length, 2);
+  assert.equal(q.manual.length, 6);
+  assert.deepEqual(q.mustFix.map((c) => c.id), ['f1']);
+  assert.deepEqual(q.overridable.map((c) => c.id), ['f2']);
+  assert.equal(api.qcView({ ...d, qc: null }), null);
+});
+
+test('chaptersFrom: one step per scene at its start time, named by its role; a repeated role is numbered', () => {
+  const chapters = api.chaptersFrom(detailFixture());
+  assert.deepEqual(chapters.map((c) => c.at), [0, 7, 12, 20, 30, 36]);
+  assert.deepEqual(chapters.map((c) => c.label), ['Hook', 'Context', 'Explanation 1', 'Explanation 2', 'Takeaway', 'Call to action']);
+  assert.deepEqual(api.chaptersFrom(detailFixture({ render: { id: 'r1', duration_s: 42 } })), []);
+});
+
+test('approveGate: "Tick 6 checks" -> "Tick 1 more check" -> enabled; a failure or a missing reason comes first', () => {
+  const gate = (o) => api.approveGate({ manual: 6, ticked: 0, mustFix: 0, needReason: 0, ...o });
+  assert.deepEqual({ ...gate({}) }, { enabled: false, reason: 'Tick 6 checks to approve', left: 6 });
+  assert.equal(gate({ ticked: 2 }).reason, 'Tick 4 more checks to approve');
+  assert.equal(gate({ ticked: 5 }).reason, 'Tick 1 more check to approve');
+  assert.deepEqual({ ...gate({ ticked: 6 }) }, { enabled: true, reason: '', left: 0 });
+  assert.equal(gate({ ticked: 6, needReason: 1 }).reason, 'Write a reason for 1 check to approve');
+  assert.equal(gate({ ticked: 6, needReason: 2, mustFix: 1 }).reason, 'Fix 1 check to approve', 'a check that must be fixed comes before a missing reason');
+  assert.equal(gate({ manual: 0, ticked: 0 }).enabled, true, 'nothing to tick: nothing to wait for');
+  assert.equal(gate({ ticked: 9 }).left, 0, 'never negative');
+});
+
+test('canApprove: only a video in review whose checks ran on its latest render, with no check that must be fixed', () => {
+  assert.equal(api.canApprove(detailFixture()), true);
+  assert.equal(api.canApprove(detailFixture({ qc: null })), false);
+  assert.equal(api.canApprove(detailFixture({ item: { ...detailFixture().item, state: 'approved' } })), false);
+  const stale = detailFixture(); stale.qc = { ...stale.qc, render_id: 'old' };
+  assert.equal(api.canApprove(stale), false, 'the checks ran on an older render');
+  const bad = detailFixture(); bad.qc = { ...bad.qc, result: 'fail', checks: [...bad.qc.checks, { id: 'f1', label: 'Rights', status: 'fail', detail: '' }] };
+  assert.equal(api.canApprove(bad), false, 'a failure that cannot be overridden');
+  bad.qcOverridable = ['f1'];
+  assert.equal(api.canApprove(bad), true, 'a failure he may override with a reason');
+});
+
+test('approvePayload: the version, every warning and manual check acknowledged, and a reason for each overridden failure', () => {
+  const d = detailFixture();
+  d.qc.checks.push({ id: 'f2', label: 'Hook', group: 'g', status: 'fail', detail: 'y' });
+  d.qcOverridable = ['f2'];
+  const body = api.approvePayload(d, { f2: '  Tested well last week  ' });
+  assert.equal(body.versionId, 'v1');
+  assert.deepEqual([...body.acknowledged].sort(), ['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'w1', 'w2']);
+  assert.deepEqual(body.overrides, [{ id: 'f2', reason: 'Tested well last week' }]);
+});
+
+test('statusModel: one sentence and at most one button per stage; the Approve button carries the gate reason', () => {
+  const d = detailFixture();
+  const review = api.statusModel(d, reviewVideo(d), { now: NOW, tz: TZ, ticked: new Set() });
+  assert.equal(review.stage, 'review');
+  assert.equal(review.line, 'Your turn: watch it once with sound, then tick what you checked.');
+  assert.equal(review.sub, '5 checks passed · 2 warnings to accept · 6 to check yourself');
+  assert.equal(review.primary.action, 'approve');
+  assert.equal(review.primary.label, 'Approve');
+  assert.equal(review.primary.disabledReason, 'Tick 6 checks to approve');
+  const ticked = api.statusModel(d, reviewVideo(d), { now: NOW, tz: TZ, ticked: new Set(['m1', 'm2', 'm3', 'm4', 'm5', 'm6']) });
+  assert.equal(ticked.primary.disabledReason, undefined, 'all ticked: the button is enabled');
+
+  const approved = detailFixture({ item: { ...d.item, state: 'approved' } });
+  const ready = api.statusModel(approved, reviewVideo(approved), { now: NOW, tz: TZ });
+  assert.equal(ready.stage, 'ready');
+  assert.deepEqual({ label: ready.primary.label, action: ready.primary.action }, { label: 'Publish or schedule…', action: 'publish' });
+
+  const scripted = detailFixture({ item: { ...d.item, state: 'scripted' }, qc: null, render: null, urls: {} });
+  const record = api.statusModel(scripted, reviewVideo(scripted), { now: NOW, tz: TZ });
+  assert.equal(record.stage, 'record');
+  assert.equal(record.primary.action, 'record');
+
+  const writing = core.toVideo({ ...d.item, state: 'scripted' }, { jobs: [{ id: 'j', type: 'content.script', status: 'running', payload: { contentId: 'c9' } }] });
+  const model = api.statusModel(scripted, writing, { now: NOW, tz: TZ });
+  assert.equal(model.stage, 'writing');
+  assert.equal(model.primary, null, 'the app is working: nothing to press');
+  assert.equal(model.line, 'The app is writing the script.');
+});
+
+test('statusModel: a failed upload is "Needs a fix" with a Try again button for that post; a paused worker is said, not hidden', () => {
+  const d = detailFixture({ item: { ...detailFixture().item, state: 'published' }, qc: null });
+  const video = core.toVideo(d.item, { posts: [
+    { id: 'pa', content_id: 'c9', platform: 'youtube', state: 'published', version_id: 'v1', published_at: daysAgo(2), updated_at: daysAgo(2) },
+    { id: 'pb', content_id: 'c9', platform: 'instagram', state: 'failed', last_error: 'upload went wrong', version_id: 'v1', updated_at: daysAgo(1) },
+  ] });
+  const m = api.statusModel(d, video, { now: NOW, tz: TZ });
+  assert.equal(m.overlay, 'fix');
+  assert.match(m.line, /^Needs a fix: /);
+  assert.deepEqual({ label: m.primary.label, action: m.primary.action, postId: m.primary.postId }, { label: 'Try again', action: 'retry-post', postId: 'pb' });
+  const writing = core.toVideo({ ...d.item, state: 'scripted' }, { jobs: [{ id: 'j', type: 'content.script', status: 'queued', payload: { contentId: 'c9' } }] });
+  const paused = api.statusModel(d, writing, { now: NOW, tz: TZ, workerPaused: true });
+  assert.equal(paused.overlay, 'wait');
+  assert.equal(paused.sub, 'Waiting: background work is paused.');
+});
+
+test('buildDetailModel: the page head, the player, the tabs and the gate come out of one video page answer', () => {
+  const d = detailFixture();
+  const m = api.buildDetailModel(d, reviewVideo(d), { now: NOW, tz: TZ, ticked: new Set(['m1']) });
+  assert.equal(m.id, 'c9');
+  assert.equal(m.title, 'Claude <b>memory</b>', 'the model holds the raw text; the view escapes it');
+  assert.equal(m.lang, 'hi-Latn');
+  assert.equal(m.editHref, '#/videos/c9/edit');
+  assert.equal(m.defaultTab, 'checks');
+  assert.equal(m.player.src, '/media/v.mp4');
+  assert.equal(m.player.duration, 42);
+  assert.deepEqual(m.player.warnings.map((w) => [w.at, w.state]), [[18.2, 'open'], [22.7, 'open']]);
+  assert.equal(m.gate.reason, 'Tick 5 more checks to approve');
+  assert.equal(m.script.lines.length, 6);
+  assert.equal(m.script.lang, 'hi-Latn');
+  const none = api.buildDetailModel(detailFixture({ urls: {}, render: null }), reviewVideo(), { now: NOW, tz: TZ });
+  assert.equal(none.player, null, 'no rendered video: a poster, no player');
+  assert.equal(none.editHref, null, '"Edit video" is hidden until there is a video');
+  const scripted = detailFixture({ item: { ...d.item, state: 'scripted' } });
+  assert.equal(api.buildDetailModel(scripted, reviewVideo(scripted), { now: NOW, tz: TZ }).defaultTab, 'script');
+});
+
+// ---------- the views draw what the models say, escaped ----------
+test('list view: rows are links with data-jk, the selected one is aria-current, a Hinglish title carries lang, titles are escaped', () => {
+  const videos = fixtureVideos();
+  const evil = core.toVideo({ id: 'evil', title: '<img src=x onerror=alert(1)>', state: 'approved', updated_at: daysAgo(1), current_version_id: 'v' }, {});
+  const out = listView.renderList({ videos: [...videos, { ...evil, lang: 'hi-Latn' }], selectedId: 'evil', query: '', stage: null, phone: false, showAllLive: false, showAllRecord: false, now: NOW, tz: TZ });
+  const text = S(out.html);
+  assert.ok(!text.includes('<img'), 'no raw markup from a title');
+  assert.ok(text.includes('&lt;img'));
+  assert.match(text, /<a class="vrow" data-jk="evil" href="#\/videos\/evil" aria-current="true">/);
+  assert.match(text, /lang="hi-Latn"/);
+  assert.equal(out.total, 12 + 1 + 5 + 3 + 26, 'the page total counts the extra ready video');
+  assert.ok(out.ids.includes('evil'));
+  assert.match(text, /Show all 26/);
+  assert.match(text, /<h2 class="vgroup-h mono">/);
+});
+
+test('list view: a stage filter, an idea stage and an empty search each say what happened', () => {
+  const videos = fixtureVideos();
+  const base = { videos, selectedId: null, query: '', phone: false, showAllLive: false, showAllRecord: false, now: NOW, tz: TZ };
+  assert.match(S(listView.filterChipHtml({ stage: 'review', n: 3 })), /Showing Review · 3/);
+  assert.match(S(listView.filterChipHtml({ stage: 'review', n: 3 })), /href="#\/videos"/);
+  assert.equal(S(listView.filterChipHtml({ stage: null, n: 0 })), '');
+  assert.match(S(listView.renderList({ ...base, stage: 'idea' }).html), /20 ideas wait in Ideas, not here\./);
+  const none = listView.renderList({ ...base, query: 'zzz' });
+  assert.match(S(none.html), /No video matches &quot;zzz&quot;\./);
+  assert.equal(none.total, 0);
+  assert.match(S(listView.renderList({ ...base, videos: [] }).html), /Your first video starts here/);
+});
+
+test('detail view: one primary button, a visible gate reason, the Edit video link, the back link and escaped text', () => {
+  const d = detailFixture();
+  const m = api.buildDetailModel(d, reviewVideo(d), { now: NOW, tz: TZ, ticked: new Set() });
+  const text = S(detailView.detailHtml(m));
+  assert.ok(!text.includes('<b>memory'), 'the title is escaped');
+  assert.ok(text.includes('Claude &lt;b&gt;memory&lt;/b&gt;'));
+  assert.equal((text.match(/class="btn btn-neo/g) ?? []).length, 1, 'one primary button');
+  assert.match(text, /aria-disabled="true"/);
+  assert.match(text, /Tick 6 checks to approve/);
+  assert.match(text, /href="#\/videos\/c9\/edit"/);
+  assert.match(text, /class="btn btn-quiet back" href="#\/videos"/);
+  assert.match(text, /lang="hi-Latn"/);
+  assert.doesNotMatch(text, /\sstyle=/);
+});
+
+test('detail view: the checks panel lists the 6 manual checks as checkboxes and the warnings with a seek chip each', () => {
+  const d = detailFixture();
+  const m = api.buildDetailModel(d, reviewVideo(d), { now: NOW, tz: TZ, ticked: new Set(['m2']) });
+  const panel = S(detailView.checksPanelHtml(m));
+  assert.equal((panel.match(/type="checkbox"/g) ?? []).length, 6);
+  assert.equal((panel.match(/type="checkbox"[^>]* checked/g) ?? []).length, 1, 'a tick he made stays ticked');
+  assert.equal((panel.match(/data-seek="/g) ?? []).length, 2, 'the loudness warning names two moments');
+  assert.match(panel, /Play from 0:18/);
+  assert.match(panel, /5 checks passed/);
+  assert.match(panel, /2 warnings/);
+});
+
+test('schedule view: slots, a free slot and the later list', () => {
+  const plan = { slots: [{ label: 'today, 6:30 PM', videoId: null, title: '' }, { label: 'tomorrow, 6:30 PM', videoId: 'a', title: 'Alpha' }], later: [{ id: 'b', title: 'Beta', lang: '', label: 'Thu 12 Nov, 6:30 PM' }] };
+  const text = S(scheduleView.scheduleHtml(plan));
+  assert.match(text, /Next 3 slots/);
+  assert.match(text, /Free slot/);
+  assert.match(text, /href="#\/videos\/a"/);
+  assert.match(text, /Later/);
+  assert.match(S(scheduleView.scheduleHtml({ slots: [], later: [] })), /Nothing is scheduled yet/);
+});
+
+// ---------- added after the first GREEN: every stage draws, failures ask for a reason, the phone list hides recordings ----------
+test('detail view: every stage of a video draws one title, at most one primary button and the stage in the tracker', () => {
+  const base = detailFixture();
+  const cases = [
+    ['idea', { state: 'idea' }, {}], ['writing', { state: 'scripted' }, { jobs: [{ id: 'j', type: 'content.script', status: 'running', payload: { contentId: 'c9' } }] }],
+    ['record', { state: 'scripted' }, {}], ['editing', { state: 'scripted' }, { jobs: [{ id: 'j', type: 'content.render', status: 'running', payload: { contentId: 'c9' } }] }],
+    ['review', { state: 'review_required' }, {}], ['ready', { state: 'approved' }, {}],
+    ['scheduled', { state: 'scheduled' }, { posts: [{ id: 'p', content_id: 'c9', platform: 'youtube', state: 'scheduled', version_id: 'v1', scheduled_at: '2026-11-07T13:00:00Z', updated_at: daysAgo(1) }] }],
+    ['publishing', { state: 'uploading' }, {}],
+    ['live', { state: 'published' }, { posts: [{ id: 'p', content_id: 'c9', platform: 'youtube', state: 'published', version_id: 'v1', published_at: daysAgo(2), updated_at: daysAgo(2) }] }],
+  ];
+  for (const [stage, item, inputs] of cases) {
+    const d = detailFixture({ item: { ...base.item, ...item } });
+    const m = api.buildDetailModel(d, core.toVideo(d.item, inputs), { now: NOW, tz: TZ });
+    assert.equal(m.stage, stage);
+    const text = S(detailView.detailHtml(m));
+    assert.equal((text.match(/<h2 class="vd-title"/g) ?? []).length, 1, `${stage}: one title`);
+    assert.ok((text.match(/class="btn btn-neo/g) ?? []).length <= 1, `${stage}: at most one primary button`);
+    assert.match(text, new RegExp(`Stage \\d of 8 · `), `${stage}: the tracker says the stage in words`);
+    assert.ok(S(detailView.checksPanelHtml(m)).length > 0, `${stage}: the Checks tab draws`);
+  }
+});
+
+test('checks panel after approval says so, and keeps the passed checks and the accepted warnings', () => {
+  const d = detailFixture({ item: { ...detailFixture().item, state: 'approved' } });
+  const m = api.buildDetailModel(d, core.toVideo(d.item, {}), { now: NOW, tz: TZ });
+  const panel = S(detailView.checksPanelHtml(m));
+  assert.match(panel, /Approved, version 1/);
+  assert.match(panel, /Accepted when you approved\./);
+  assert.equal((panel.match(/type="checkbox"/g) ?? []).length, 0, 'nothing is left to tick');
+  assert.equal(S(detailView.checksPanelHtml(api.buildDetailModel(detailFixture({ qc: null }), reviewVideo(), { now: NOW, tz: TZ }))).includes('Nothing to check yet'), true);
+});
+
+test('checks panel: a failure that must be fixed says so; one he may override asks for a reason in a labelled field', () => {
+  const d = detailFixture();
+  d.qc.checks.push({ id: 'rights.x', label: 'Rights', group: 'g', status: 'fail', detail: 'x', fix: 'Replace the clip' }, { id: 'hook.y', label: 'Hook strength', group: 'g', status: 'fail', detail: 'y' });
+  d.qcOverridable = ['hook.y'];
+  const m = api.buildDetailModel(d, reviewVideo(d), { now: NOW, tz: TZ, reasons: { 'hook.y': 'Tested well' } });
+  const panel = S(detailView.checksPanelHtml(m));
+  assert.match(panel, /2 checks failed/);
+  assert.match(panel, /Replace the clip/);
+  assert.match(panel, /Must be fixed first\./);
+  assert.match(panel, /<textarea|<input class="input"[^>]*data-reason="hook\.y"/, 'the field carries the check id');
+  assert.match(panel, /value="Tested well"|>Tested well</, 'a reason he typed stays');
+  assert.equal(m.gate.reason, 'Fix 1 check to approve', 'the must-fix failure comes first');
+});
+
+test('list view on the phone: only 2 waiting recordings show, the rest are counted in a sentence with a Show them button', () => {
+  const out = listView.renderList({ videos: fixtureVideos(), selectedId: null, query: '', stage: null, phone: true, showAllLive: false, showAllRecord: false, now: NOW, tz: TZ });
+  const text = S(out.html);
+  assert.match(text, /3 more wait for your recording/);
+  assert.match(text, /Show them/);
+  assert.match(text, /23 more live videos/);
+  assert.equal(out.ids.length, 9 + 5 + 3 + 3);
+  const all = listView.renderList({ videos: fixtureVideos(), selectedId: null, query: '', stage: null, phone: true, showAllLive: true, showAllRecord: true, now: NOW, tz: TZ });
+  assert.doesNotMatch(S(all.html), /Show them|more live videos/);
+  assert.equal(all.ids.length, 12 + 5 + 3 + 26);
+});
+
+test('list view: a stage filter lists only that stage, with no caps; the schedule view draws the slot rows', () => {
+  const videos = fixtureVideos();
+  const live = listView.renderList({ videos, selectedId: null, query: '', stage: 'live', phone: true, showAllLive: false, showAllRecord: false, now: NOW, tz: TZ });
+  assert.equal(live.total, core.counts(videos).live);
+  assert.equal(live.ids.length, 28, 'no cap while a stage is chosen');
+  const none = listView.renderList({ videos: videos.filter((v) => core.frameOf(v) !== 'ready'), selectedId: null, query: '', stage: 'ready', phone: false, showAllLive: false, showAllRecord: false, now: NOW, tz: TZ });
+  assert.match(S(none.html), /No videos in Ready right now\./);
+  const plan = api.scheduleSlots(videos, { now: NOW, tz: TZ, time: '18:30', count: 3 });
+  assert.equal(plan.slots.filter((s) => s.videoId).length, 2, 'the fixture schedules a video at the usual time on two of the next three days');
+  assert.equal((S(scheduleView.scheduleHtml(plan)).match(/class="vrow"/g) ?? []).length, 3 + plan.later.length);
+});
+
+// ---------- the route against a recording DOM: the glue between the data core, the views and the keyboard ----------
+// The fake DOM keeps innerHTML as a string and has no HTML parser, so the page's own parts are prepared elements the route finds by
+// selector; what the test reads is the markup each part was given and what was sent to the server. (The browser test draws the real thing.)
+Object.defineProperty(FakeElement.prototype, 'innerHTML', { set(v) { this.html = String(v); }, get() { return this.html ?? ''; }, configurable: true });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const tick = () => sleep(120);
+const until = async (cond, tries = 60) => { for (let i = 0; i < tries && !(await cond()); i += 1) await sleep(50); }; // bounded: 3 s
+const ready = (p) => until(() => p.list() !== '' && p.detail().includes('vd-title'));
+let hashNow = '#/videos';
+globalThis.location = { get hash() { return hashNow; }, set hash(v) { hashNow = v; } };
+globalThis.history = { replaceState: (a, b, url) => { hashNow = url; } };
+globalThis.matchMedia = () => ({ matches: false });
+globalThis.getComputedStyle = () => ({ fontSize: '16px' });
+globalThis.dispatchEvent = () => true;
+globalThis.addEventListener = () => {};
+globalThis.removeEventListener = () => {};
+for (const id of ['announce-polite', 'alert-region']) { const el = fdoc.createElement('div'); el.id = id; fdoc.body.append(el); }
+
+const server = { fail: false, refuse: null, sent: [] };
+const fx = v5Fixture();
+const answer = (data) => ({ json: async () => ({ ok: true, data }), status: 200 });
+globalThis.fetch = async (url, opts = {}) => {
+  const p = String(url).split('?')[0];
+  if (opts.method && opts.method !== 'GET' && server.refuse) return { json: async () => ({ ok: false, error: server.refuse }), status: 409 };
+  if (opts.method && opts.method !== 'GET') { server.sent.push({ method: opts.method, path: p, body: JSON.parse(opts.body ?? 'null') }); return answer({}); }
+  if (server.fail && p === '/api/content') throw new Error('offline');
+  if (p === '/api/overview') return answer({ alerts: [], worker: { running: true }, counts: {} });
+  if (p === '/api/content') return answer(fx.items);
+  if (p === '/api/posts') return answer(fx.posts);
+  if (p.startsWith('/api/jobs')) return answer(fx.jobs);
+  const row = fx.items.find((c) => p === `/api/content/${c.id}`);
+  const review = row?.state === 'review_required';
+  const d = detailFixture({ item: { ...detailFixture().item, ...row, language: 'en' } });
+  return answer(review ? d : { ...d, qc: null, render: null, urls: {}, next: { action: 'none', text: 'Next.' } });
+};
+
+function openPage(hash = '#/videos') {
+  hashNow = hash;
+  const page = fdoc.createElement('div');
+  fdoc.body.append(page);
+  const part = (tag, attrs = {}) => { const el = fdoc.createElement(tag); Object.entries(attrs).forEach(([k, v]) => el.setAttribute(k, v)); page.append(el); return el; };
+  const spots = { '#vlist': part('div'), '#vfilter': part('div'), '.vids': part('div'), '.vwrap': part('div'), '.page-head .strip': part('p'), '#vsearch': part('input', { id: 'vsearch' }) };
+  spots['.vwrap'].clientWidth = 1200;
+  const detail = part('div');
+  spots['#vdetail'] = detail;
+  const slots = ['player', 'tabs', 'error'].map((n) => { const el = fdoc.createElement('div'); el.setAttribute('data-slot', n); detail.append(el); return el; });
+  const primary = fdoc.createElement('button');
+  Object.entries({ id: 'vd-primary', class: 'btn btn-neo', 'data-action': 'approve', 'aria-disabled': 'true' }).forEach(([k, v]) => primary.setAttribute(k, v));
+  detail.append(primary);
+  const head = fdoc.createElement('span'); head.id = 'manual-h'; detail.append(head);
+  const boxes = ['m1', 'm2', 'm3', 'm4', 'm5', 'm6'].map((id) => { const b = fdoc.createElement('input'); b.setAttribute('data-manual', id); b.checked = false; detail.append(b); return b; });
+  page.querySelector = (sel) => spots[sel] ?? null;
+  page.querySelectorAll = () => [];
+  const handle = routeMod.render(page, hash.replace(/^#\//, '').split('?')[0].split('/').slice(1), Object.fromEntries(new URLSearchParams(hash.split('?')[1] ?? '')));
+  return { page, spots, boxes, primary, slots, handle, close: () => { handle.destroy(); page.remove(); }, list: () => spots['#vlist'].innerHTML, detail: () => detail.innerHTML };
+}
+const routeMod = await load('videos.route');
+const rowsIn = (html) => (html.match(/class="vrow"/g) ?? []).length;
+const selectedId = (html) => (html.match(/data-jk="([^"]+)"[^>]*aria-current="true"/) ?? [])[1];
+const titleOf = (html) => (html.match(/vd-title"[^>]*>([^<]*)/) ?? [])[1];
+const said = (id) => fdoc.getElementById(id).textContent;
+
+test('route: when the videos cannot be loaded the list says so, offers Try again and tells the assertive region', async (t) => {
+  t.after(() => { server.fail = false; });
+  server.fail = true;
+  const p = openPage();
+  await until(() => p.list().includes('could not be loaded') && said('alert-region') !== '');
+  assert.match(p.list(), /Your videos could not be loaded\./);
+  assert.match(p.list(), /data-action="retry-load"/);
+  assert.match(said('alert-region'), /could not be loaded/);
+  p.close();
+  server.fail = false;
+});
+
+test('route: the list and the first video draw on a wide screen, with the numbers of the core', async () => {
+  const p = openPage();
+  await ready(p);
+  assert.equal(rowsIn(p.list()), 12 + 5 + 3 + 6);
+  assert.equal(p.spots['.page-head .strip'].textContent, 'Videos · 66 videos in total');
+  assert.equal(selectedId(p.list()), api.visibleIds(api.shelfPlan(api.groupVideos(fixtureVideos()), {}))[0], 'the first row is selected');
+  assert.match(p.detail(), /<h2 class="vd-title"/);
+  assert.equal(p.spots['.vids'].classList.contains('show-detail'), false, 'no id in the address: the phone shows the list');
+  p.close();
+});
+
+test('route: J and K move the selection and the address (replaceState), follow with the video, and stop at the ends', async () => {
+  const p = openPage();
+  await ready(p);
+  const ids = [...p.list().matchAll(/data-jk="([^"]+)"/g)].map((m) => m[1]);
+  const shows = (id) => until(() => selectedId(p.list()) === id && titleOf(p.detail()) === `Video ${id.slice(1)}`);
+  press(fdoc, 'j'); await shows(ids[1]);
+  assert.equal(hashNow, `#/videos/${ids[1]}`);
+  assert.equal(selectedId(p.list()), ids[1]);
+  assert.match(titleOf(p.detail()), new RegExp(`Video ${ids[1].slice(1)}$`));
+  press(fdoc, 'j'); await shows(ids[2]);
+  assert.equal(selectedId(p.list()), ids[2]);
+  press(fdoc, 'k'); press(fdoc, 'k'); press(fdoc, 'k'); await shows(ids[0]);
+  assert.equal(selectedId(p.list()), ids[0], 'K stops at the first row');
+  assert.equal(hashNow, `#/videos/${ids[0]}`);
+  p.close();
+  press(fdoc, 'j'); await tick();
+  assert.equal(hashNow, `#/videos/${ids[0]}`, 'after the page is closed J does nothing');
+});
+
+test('route: typing in the search filters the list and says how many were found', async () => {
+  const p = openPage();
+  await ready(p);
+  p.spots['#vsearch'].value = 'video 6';
+  p.spots['#vsearch'].dispatchEvent(new FakeEvent('input'));
+  await sleep(450);
+  const n = rowsIn(p.list());
+  assert.equal(n, fixtureVideos().filter((v) => v.title.toLowerCase().includes('video 6') && core.frameOf(v) !== 'idea').length);
+  assert.equal(said('announce-polite'), n === 1 ? '1 video found' : `${n} videos found`);
+  p.close();
+});
+
+test('route: the Schedule view replaces the groups and is kept in the address', async () => {
+  const p = openPage();
+  await ready(p);
+  const radio = fdoc.createElement('input');
+  radio.name = 'vview'; radio.value = 'schedule';
+  p.page.append(radio);
+  radio.dispatchEvent(new FakeEvent('change'));
+  await until(() => /Next 3 slots/.test(p.list()));
+  assert.match(p.list(), /Next 3 slots/);
+  assert.match(hashNow, /view=schedule/);
+  p.close();
+});
+
+test('route: a video in review - the gate follows the ticks, and Approve sends the version and every acknowledged check', async () => {
+  const p = openPage('#/videos/c31?tab=checks');
+  await ready(p);
+  assert.match(p.detail(), /<h2 class="vd-title"/);
+  assert.equal(p.slots[1].querySelectorAll('[role="tab"]').length, 4, 'pp-tabs drew the four tabs');
+  p.boxes.slice(0, 5).forEach((b) => { b.checked = true; b.dispatchEvent(new FakeEvent('change')); });
+  const why = () => fdoc.getElementById('vd-primary-why')?.textContent;
+  assert.equal(why(), 'Tick 1 more check to approve');
+  assert.equal(p.primary.getAttribute('aria-disabled'), 'true');
+  assert.equal(p.primary.getAttribute('aria-describedby'), 'vd-primary-why');
+  assert.equal(p.spots['#vdetail'].querySelector('#manual-h').textContent, '1 to check yourself');
+  p.boxes[5].checked = true; p.boxes[5].dispatchEvent(new FakeEvent('change'));
+  assert.equal(p.primary.getAttribute('aria-disabled'), null, 'all six ticked: enabled');
+  assert.equal(fdoc.getElementById('vd-primary-why').hidden, true);
+  p.primary.click();
+  await sleep(300);
+  const post = server.sent.find((s) => s.path === '/api/content/c31/approve');
+  assert.ok(post, 'Approve was sent');
+  assert.equal(post.body.versionId, 'v1');
+  assert.deepEqual([...post.body.acknowledged].sort(), ['m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'w1', 'w2']);
+  assert.equal(p.primary.getAttribute('aria-busy'), null, 'the button is free again');
+  p.close();
+});
+
+test('route: a refused Approve shows the reason above the player and in the assertive region, and the button is free again', async () => {
+  const p = openPage('#/videos/c32?tab=checks');
+  await ready(p);
+  p.boxes.forEach((b) => { b.checked = true; b.dispatchEvent(new FakeEvent('change')); });
+  server.refuse = { message: 'Quality checks ran again', hint: 'Review them.' };
+  p.primary.click();
+  await sleep(300);
+  assert.match(p.slots[2].innerHTML, /The video was not approved: Quality checks ran again Review them./);
+  assert.match(said('alert-region'), /not approved/);
+  assert.equal(p.primary.getAttribute('aria-busy'), null);
+  server.refuse = null;
+  p.close();
+});
+
+test('route: Try again on a failed upload sends the retry for that post only', async () => {
+  const p = openPage('#/videos/c39');
+  await ready(p);
+  const failed = fx.posts.find((x) => x.content_id === 'c39' && x.state === 'failed');
+  p.primary.setAttribute('data-action', 'retry-post');
+  p.primary.removeAttribute('aria-disabled'); // this fake DOM has no capture phase, so the disabled-button guard would run first
+  p.primary.click();
+  await sleep(300);
+  assert.equal(server.sent.filter((x) => x.path.endsWith('/retry')).map((x) => x.path).join(), `/api/posts/${failed.id}/retry`);
+  p.close();
+});
+
+// ---------- hygiene of the package ----------
+const OWN = ['videos.route.js', 'videos.api.js', 'list.view.js', 'detail.view.js', 'schedule.view.js'];
+const read = (f) => fs.readFileSync(path.join(FEATURE, f), 'utf8');
+const stripJs = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\s\/\/ .*$/gm, '');
+
+test('the package: files under 400 lines, no confirm(, no inline style, no variable named style, no hand-made tabs or menus, no look name', () => {
+  for (const f of OWN) {
+    const src = read(f);
+    const code = stripJs(src);
+    assert.ok(src.split('\n').length <= 400, `${f} is at most 400 lines`);
+    assert.doesNotMatch(code, /(?<![\w$])confirm\s*\(/, `${f}: confirm(`);
+    assert.doesNotMatch(code, /(?<![\w-])style=["'`$]/, `${f}: style attribute`);
+    assert.doesNotMatch(code, /setAttribute\(\s*['"]style['"]/, `${f}: setAttribute style`);
+    assert.doesNotMatch(code, /\b(?:const|let|var)\s+style\b/, `${f}: a variable named style`);
+    assert.doesNotMatch(code, /role['"]?\s*[:=]\s*\\?["']tab(?:list|panel)?\\?["']/, `${f}: hand-made tabs (pp-tabs is the one implementation)`);
+    assert.doesNotMatch(code, /aria-haspopup|role=["']menu/, `${f}: hand-made menu`);
+    assert.doesNotMatch(code, /data-look|reelpop/i, `${f}: names a look`);
+  }
+});
+
+test('videos.api.js draws nothing: no static import of core/dom.js, so its logic runs without a page', () => {
+  assert.doesNotMatch(stripJs(read('videos.api.js')), /^\s*import[^;]*core\/dom\.js/m);
+});
+
+test('the strings block `videos` is plain English and has the words the gate and the groups need', () => {
+  const v = STRINGS.videos;
+  assert.equal(v.groups.needs, 'Needs you');
+  assert.equal(v.groups.working, 'App is working');
+  assert.equal(v.gate.tickMore.one, 'Tick {n} more check to approve');
+  assert.ok(Object.isFrozen(v));
+  const words = JSON.stringify(v);
+  assert.doesNotMatch(words, /\b(?:karo|nahi|abhi|kholo|dekho|wala|kaam)\b/i);
+});
+
+test('the route module imports and exports render()', async () => {
+  const route = await load('videos.route');
+  assert.equal(typeof route.render, 'function');
+});
