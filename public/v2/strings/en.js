@@ -122,7 +122,7 @@ export const STRINGS = deepFreeze({
       pair: '{a}: median {am} YouTube views (n {an}). {b}: median {bm} (n {bn}).',
       hint: 'The middle halves of the two kinds overlap, or there are few videos, so this is a hint, not a rule. Try the leading kind again and check.',
       gap: 'The gap is bigger than the usual spread. Lean into the leading kind, and keep checking.',
-      from: 'From {n} videos. Small numbers swing a lot; one viral video can move a median.',
+      from: 'From {n} of {all} published videos.', leftOut: 'Kinds with fewer than {min} videos are left out.', swing: 'Small numbers swing a lot; one viral video can pull the typical number up.',
     },
     show: { label: 'Show as', charts: 'Charts', table: 'Table' },
     chart: {

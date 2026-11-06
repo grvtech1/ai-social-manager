@@ -56,14 +56,16 @@ function groupsOf(videos, speakers) {
     .sort((a, b) => (b.median ?? -1) - (a.median ?? -1) || b.n - a.n);
 }
 
-function lessonOf(groups, minKind) {
+function lessonOf(groups, minKind, published) {
   const ytN = groups.reduce((sum, g) => sum + g.n, 0);
   const ranked = groups.filter((g) => g.n >= minKind);
   if (ranked.length < 2) return { kind: 'none', text: fmt(T.lesson.none, { n: ytN }), n: ytN, groups: [] };
   const [a, b] = ranked;
   const firm = a.n >= FIRM_N && b.n >= FIRM_N && a.q1 !== null && b.q3 !== null && a.q1 > b.q3;
   const pair = fmt(T.lesson.pair, { a: a.label, am: num(a.median), an: a.n, b: b.label, bm: num(b.median), bn: b.n });
-  const text = `${pair} ${firm ? T.lesson.gap : T.lesson.hint} ${fmt(T.lesson.from, { n: a.n + b.n })}`;
+  const used = fmt(T.lesson.from, { n: a.n + b.n, all: published });
+  const leftOut = minKind > 1 ? ` ${fmt(T.lesson.leftOut, { min: minKind })}` : ''; // plural-safe: it is not said for a minimum of 1
+  const text = `${pair} ${firm ? T.lesson.gap : T.lesson.hint} ${used}${leftOut} ${T.lesson.swing}`;
   return { kind: firm ? 'gap' : 'hint', text, n: a.n + b.n, groups: [a, b] };
 }
 
@@ -89,8 +91,9 @@ function summaryOf(n, withNumbers, due) {
  * why = the why-views answer; opts = { now, failed: ['<contentId>:<platform>', ...] (uploads that failed), due: number|null (check-ins due) }.
  * Returns { status, n, withNumbers, summary, week: { count, best, none }, lesson, rows, bars, strip }.
  */
-export function buildStats(why, { now = Date.now(), failed = [], due = null } = {}) {
+export function buildStats(why, { now = Date.now(), failed = [], due = null, published = null } = {}) {
   const videos = (Array.isArray(why?.videos) ? why.videos : []).filter((v) => v && typeof v === 'object');
+  const all = Number.isInteger(published) ? published : videos.length; // "published" is the shared count (P4-B3 DEFINITIONS.live); this page's own list when it is not known
   const ctx = { now, failed: new Set(failed) };
   const newestFirst = videos.slice().sort((a, b) => (Date.parse(b.publishedAt) || 0) - (Date.parse(a.publishedAt) || 0));
   const withNumbers = videos.filter((v) => PLATFORMS.some((p) => viewsOf(v, p) !== null)).length;
@@ -114,9 +117,9 @@ export function buildStats(why, { now = Date.now(), failed = [], due = null } = 
     status: videos.length ? 'ready' : 'empty',
     n: videos.length,
     withNumbers,
-    summary: summaryOf(videos.length, withNumbers, due),
+    summary: summaryOf(all, withNumbers, due),
     week: { count: week.length, best, none: best ? null : T.week.none },
-    lesson: lessonOf(groups, minKind),
+    lesson: lessonOf(groups, minKind, all),
     rows,
     bars,
     strip: groups,

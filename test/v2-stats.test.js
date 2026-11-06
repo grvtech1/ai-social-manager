@@ -286,3 +286,35 @@ test('the old Check-ins page keeps no second heading and no second set of tabs (
   dropDuplicateHeading(host);
   assert.deepEqual(removed, ['a', 'b']);
 });
+
+// ---------- fix round: one count of "published" (P4-B3 DEFINITIONS.live), and a lesson that says what it left out ----------
+// his data: 18 live videos, with YouTube numbers: AI voice 11, your face 6, your voice 1
+const his = () => [...Array.from({ length: 11 }, (_, i) => vid(1 + i, 500 + i * 10, 100, 'ai')), ...Array.from({ length: 6 }, (_, i) => vid(2 + i, 800 + i * 10, 100, 'face')), vid(3, 26, 100, 'voice')];
+
+test('the lesson says how many of the published videos it used and that small kinds are left out', () => {
+  const s = buildStats(why(his()), { now: NOW, published: 18 });
+  assert.equal(s.lesson.kind === 'none', false);
+  assert.match(s.lesson.text, /From 17 of 18 published videos\./);
+  assert.match(s.lesson.text, /Kinds with fewer than 3 videos are left out\./);
+  assert.doesNotMatch(s.lesson.text, /From 17 videos/);
+});
+
+test('the shared published count is the denominator; without it Stats uses its own list', () => {
+  assert.match(buildStats(why(his()), { now: NOW, published: 18 }).summary, /^18 of 18 published videos have numbers\./);
+  assert.match(buildStats(why(his()), { now: NOW }).summary, /^18 of 18 published videos have numbers\./);
+  assert.match(buildStats(why(his().slice(1)), { now: NOW, published: 18 }).summary, /^17 of 18 published videos have numbers\./, 'a shorter Stats list is shown, not hidden');
+  assert.match(buildStats(why(his().slice(1)), { now: NOW, published: 18 }).lesson.text, /From 16 of 18 published videos\./);
+});
+
+test('the lesson sentence uses the server\'s minimum per kind, and says nothing about a minimum of 1', () => {
+  const s = buildStats({ ...why(his()), rules: { minGroup: 5 } }, { now: NOW, published: 18 });
+  assert.match(s.lesson.text, /fewer than 5 videos are left out/);
+  const one = buildStats({ ...why(his()), rules: { minGroup: 1 } }, { now: NOW, published: 18 });
+  assert.doesNotMatch(one.lesson.text, /left out/);
+});
+
+test('loadStats hands the shared live count to buildStats', async () => {
+  const appData = { load: async () => {}, store: { get: () => ({ snapshot: { videos: [], live: 18 } }) } };
+  const out = await loadStats({ appData, ask: (k, f) => f(), api: async (m, p) => (p.endsWith('/due') ? [] : why(his().slice(1))), now: NOW });
+  assert.match(out.summary, /^17 of 18 published videos have numbers\./);
+});

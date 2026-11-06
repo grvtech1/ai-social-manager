@@ -33,5 +33,6 @@ export async function loadStats(deps = {}) {
   const get = (key, path) => ask(key, () => api('GET', path), { ttl: TTL_MS });
   const [why, due] = await Promise.all([get('stats:why', WHY_PATH), soft(get('stats:due', DUE_PATH), null), soft(appData.load(), null)]);
   const videos = appData.store.get().snapshot?.videos ?? [];
-  return buildStats(why, { now, failed: failedUploads(videos), due: Array.isArray(due) ? due.length : null });
+  const published = appData.store.get().snapshot?.live ?? null; // the shared count of live videos: the same number Today and Videos show
+  return buildStats(why, { now, failed: failedUploads(videos), due: Array.isArray(due) ? due.length : null, published });
 }
