@@ -229,7 +229,8 @@ test('Now sends no date, keeps the sheet open with the live upload line and a Do
   assert.equal(h.sheet.dialog.isOpen(), true, 'it stays open to show the uploads');
   const live = h.q('pp-job-status');
   assert.equal(live.getAttribute('post-ids'), 'pa,pb');
-  assert.deepEqual(h.said, [['polite', 'Publishing started']]);
+  assert.equal(h.text('pub-live'), 'Publishing started', 'said through the one status inside the sheet (the page regions are inert under a modal)');
+  assert.deepEqual(h.said, []);
   assert.equal(h.primary().textContent, 'Done');
   assert.equal(h.cancel(), null, 'no Cancel once it is sent');
   h.primary().click();
@@ -647,4 +648,27 @@ test('browser: Esc, a click on the scrim and Cancel do nothing while the request
   await b.evalJs('window.__release()');
   assert.equal(await waitFor('window.__closedWith && window.__closedWith.mode === "scheduled"'), true, 'closed reports the result');
   assert.equal(await b.evalJs('document.querySelector("dialog.pp-dialog")'), null, 'and the sheet is gone');
+});
+
+test('browser: phone 390 (wave 4): every target in the sheet is 44 px, the Publish button is the wide one and in view, the 90 s button spans the card, the body has side padding', async (t) => {
+  const b = await boot(t);
+  if (!b) return;
+  await b.load({ width: 390, query: '&dur=136' }); // a video over the Facebook limit: the Make the 90 s version button is drawn
+  const r = JSON.parse(await b.evalJs(`JSON.stringify((() => {
+    const dlg = document.querySelector('dialog.pp-dialog');
+    const seen = (el) => el.getClientRects().length > 0;
+    const rect = (sel) => dlg.querySelector(sel).getBoundingClientRect();
+    const targets = [...dlg.querySelectorAll('button, a[href], select, textarea, input:not([type=hidden]):not([type=checkbox]):not([type=radio]), label.opt')].filter(seen);
+    const small = targets.map((el) => [el.tagName + '.' + el.className, Math.round(el.getBoundingClientRect().height)]).filter(([, h]) => h < 44);
+    return {
+      small, primary: rect('[data-dialog-role=primary]').width, cancel: rect('[data-dialog-role=cancel]').width, footBottom: rect('.pp-dialog__foot').bottom, vh: innerHeight,
+      make: rect('[data-action=make-fb]').width, card: rect('label.opt').width, padLeft: parseFloat(getComputedStyle(dlg.querySelector('.pp-dialog__body')).paddingInlineStart), over: document.documentElement.scrollWidth > innerWidth,
+    };
+  })())`));
+  assert.deepEqual(r.small, [], 'no target under 44 px');
+  assert.ok(r.primary > r.cancel * 1.5, `the Publish button (${r.primary} px) is much wider than Cancel (${r.cancel} px)`);
+  assert.ok(r.footBottom <= r.vh + 1, 'the footer with the Publish button is in view');
+  assert.ok(r.make >= r.card * 0.9, `the 90 s button (${r.make} px) spans the card (${r.card} px)`);
+  assert.ok(r.padLeft >= 16, 'side padding');
+  assert.equal(r.over, false);
 });

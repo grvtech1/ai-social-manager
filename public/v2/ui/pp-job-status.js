@@ -49,13 +49,22 @@ export function bindJobStatus(el, { subscribe, snapshot, announce: say, loadPost
   let off = null;
   let over = false;
   let loading = false;
+  // `silent`: the sheet around it speaks once for it. `status-id`: speak into that status inside a dialog (the page's polite region is
+  // inert while a modal is open); an id that is not on the page falls back to the page region.
+  const quiet = el.hasAttribute('silent');
+  const statusId = el.getAttribute('status-id');
+  const speak = (text) => {
+    if (quiet) return;
+    const target = statusId ? el.ownerDocument?.getElementById(statusId) : null;
+    if (target) target.textContent = text; else say('polite', text);
+  };
 
   const show = (text) => {
     if (!text || text === last) return;
     const changed = last !== '';
     last = text;
     el.textContent = text;
-    if (changed) say('polite', text);
+    if (changed) speak(text);
   };
   const destroy = () => {
     over = true;
