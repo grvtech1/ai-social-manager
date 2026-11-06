@@ -1,0 +1,109 @@
+/* R4-V2 P7-S1: Settings part 1 (Accounts, System, AI), layer features. Tokens only: no colour, no px spacing, no look name. The cards, buttons, fields,
+   switches, tabs, dialogs and the save bar are drawn by the P3 sheets; this file arranges them. Own class names are pp-set-*; every rule sits under
+   [data-kind="v2"] so no old page is touched. PC first: at 1440 px the account cards sit side by side and the cards of a tab share the row; under 48rem
+   everything is one column and every control is at least 44 px (the P3 buttons and fields already are). The S2 package adds its own file (settings-rules.css). */
+[data-kind="v2"] [data-screen^="settings-"] .pp-tabs__panel:not([hidden]) { display: grid; gap: var(--pp-section-gap); align-content: start; min-width: 0; padding-block-start: var(--pp-space-5); }
+[data-kind="v2"] [data-screen^="settings-"] [data-slot="banner"]:not(:empty) { margin-block-end: var(--pp-space-4); }
+
+/* ----- cards ----- */
+[data-kind="v2"] .pp-set-card { display: grid; gap: var(--pp-space-3); align-content: start; min-width: 0; padding: var(--pp-card-pad); border: var(--pp-stroke-quiet) solid var(--pp-border); border-radius: var(--pp-radius-card); background: var(--pp-surface); }
+[data-kind="v2"] .pp-set-card__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--pp-space-2) var(--pp-space-3); }
+[data-kind="v2"] .pp-set-card__title { margin: 0; font-size: 1.125rem; line-height: 1.5rem; font-weight: 700; }
+[data-kind="v2"] .pp-set-card__sub { margin: 0; color: var(--pp-text-2); overflow-wrap: anywhere; }
+[data-kind="v2"] .pp-set-h3 { margin: var(--pp-space-2) 0 0; font-size: 1rem; line-height: 1.5rem; font-weight: 700; }
+[data-kind="v2"] .pp-set-meta { display: block; margin: 0; color: var(--pp-text-muted); font-size: .875rem; line-height: 1.25rem; overflow-wrap: anywhere; }
+[data-kind="v2"] .pp-set-meta[data-tone="warn"] { color: var(--pp-warning); font-weight: 700; }
+[data-kind="v2"] .pp-set-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); align-items: start; gap: var(--pp-section-gap); min-width: 0; }
+[data-kind="v2"] .pp-set-formroot { display: grid; gap: var(--pp-section-gap); min-width: 0; }
+
+/* ----- status chip: icon and word ----- */
+[data-kind="v2"] .pp-set-chip { display: inline-flex; align-items: center; gap: var(--pp-space-1-5); width: fit-content; padding: var(--pp-space-0-5) var(--pp-space-2-5); border: var(--pp-stroke-quiet) solid currentcolor; border-radius: var(--pp-radius-tag); font-size: .875rem; font-weight: 700; line-height: 1.25rem; white-space: nowrap; }
+[data-kind="v2"] .pp-set-chip .i { width: 1rem; height: 1rem; }
+[data-kind="v2"] .pp-set-chip[data-tone="ok"] { color: var(--pp-success); }
+[data-kind="v2"] .pp-set-chip[data-tone="warn"] { color: var(--pp-warning); }
+[data-kind="v2"] .pp-set-chip[data-tone="bad"] { color: var(--pp-danger); }
+[data-kind="v2"] .pp-set-chip[data-tone="off"] { color: var(--pp-text-muted); }
+
+/* ----- notes (banner, warnings) ----- */
+[data-kind="v2"] .pp-set-note { display: flex; align-items: flex-start; gap: var(--pp-space-3); padding: var(--pp-space-3) var(--pp-space-4); border: var(--pp-stroke-quiet) solid var(--pp-border); border-inline-start: var(--pp-focus-width) solid var(--pp-info); border-radius: var(--pp-radius-ctl); background: var(--pp-info-bg); }
+[data-kind="v2"] .pp-set-note[data-tone="warn"] { border-inline-start-color: var(--pp-warning); background: var(--pp-warning-bg); }
+[data-kind="v2"] .pp-set-note[data-tone="bad"] { border-inline-start-color: var(--pp-danger); background: var(--pp-danger-bg); }
+[data-kind="v2"] .pp-set-note p { margin: 0; overflow-wrap: anywhere; }
+[data-kind="v2"] .pp-set-note .btn { flex: none; }
+
+/* ----- lists and rows ----- */
+[data-kind="v2"] .pp-set-steps, [data-kind="v2"] .pp-set-list, [data-kind="v2"] .pp-set-rows, [data-kind="v2"] .pp-set-keys { display: grid; gap: var(--pp-space-2-5); margin: 0; padding: 0; list-style: none; }
+[data-kind="v2"] .pp-set-steps > li, [data-kind="v2"] .pp-set-list > li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--pp-space-2) var(--pp-space-3); min-width: 0; }
+[data-kind="v2"] .pp-set-steps__label { flex: 1 1 12rem; min-width: 0; font-weight: 700; }
+[data-kind="v2"] .pp-set-list > li > span:not(.pp-set-chip) { flex: 1 1 14rem; min-width: 0; display: grid; gap: var(--pp-space-0-5); overflow-wrap: anywhere; }
+[data-kind="v2"] .pp-set-rows > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--pp-space-2) var(--pp-space-3); padding-block: var(--pp-space-2); border-block-end: var(--pp-stroke-quiet) solid var(--pp-border); }
+[data-kind="v2"] .pp-set-rows > li:last-child { border-block-end: 0; }
+[data-kind="v2"] .pp-set-rows > li > span:first-child { flex: 1 1 14rem; min-width: 0; display: grid; gap: var(--pp-space-0-5); overflow-wrap: anywhere; }
+[data-kind="v2"] .pp-set-actions { display: flex; flex-wrap: wrap; align-items: end; gap: var(--pp-space-2) var(--pp-space-3); min-width: 0; }
+[data-kind="v2"] .pp-set-details > summary { display: flex; align-items: center; min-height: var(--pp-target); cursor: pointer; font-weight: 700; }
+[data-kind="v2"] .pp-set-details > summary:focus-visible { outline: var(--pp-focus-width) solid var(--pp-focus); outline-offset: var(--pp-focus-offset); }
+[data-kind="v2"] .pp-set-details[open] > summary { margin-block-end: var(--pp-space-2); }
+
+/* ----- fields, choices, switches ----- */
+[data-kind="v2"] .pp-set-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: var(--pp-row-gap) var(--pp-space-5); align-items: start; min-width: 0; }
+[data-kind="v2"] .pp-set-switch { display: flex; align-items: center; justify-content: space-between; gap: var(--pp-space-4); min-height: var(--pp-target); min-width: 0; }
+[data-kind="v2"] .pp-set-switch__text { display: grid; gap: var(--pp-space-0-5); min-width: 0; }
+[data-kind="v2"] .pp-set-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: var(--pp-space-3); min-width: 0; margin: 0; padding: 0; border: 0; }
+[data-kind="v2"] .pp-set-key { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: var(--pp-space-3) var(--pp-space-5); align-items: start; padding-block: var(--pp-space-3); border-block-end: var(--pp-stroke-quiet) solid var(--pp-border); }
+[data-kind="v2"] .pp-set-key:last-child { border-block-end: 0; }
+[data-kind="v2"] .pp-set-key__name { display: grid; gap: var(--pp-space-1-5); justify-items: start; min-width: 0; }
+[data-kind="v2"] .pp-set-key__edit { display: flex; flex-wrap: wrap; align-items: end; gap: var(--pp-space-2) var(--pp-space-3); min-width: 0; }
+[data-kind="v2"] .pp-set-key__edit .field-box { flex: 1 1 14rem; }
+
+/* ----- tables ----- */
+[data-kind="v2"] .pp-set-tablewrap { min-width: 0; overflow-x: auto; }
+[data-kind="v2"] .pp-set-table { width: 100%; border-collapse: collapse; font-size: .9375rem; }
+[data-kind="v2"] .pp-set-table th { padding: var(--pp-space-2) var(--pp-space-3); text-align: start; font-weight: 700; color: var(--pp-text-2); border-block-end: var(--pp-stroke-ui) solid var(--pp-border-strong); white-space: nowrap; }
+[data-kind="v2"] .pp-set-table td { padding: var(--pp-space-2) var(--pp-space-3); vertical-align: top; border-block-end: var(--pp-stroke-quiet) solid var(--pp-border); overflow-wrap: anywhere; }
+[data-kind="v2"] .pp-set-table td .pp-set-meta { margin-block-start: var(--pp-space-0-5); }
+
+/* ----- costs, pairing code ----- */
+[data-kind="v2"] .pp-set-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: var(--pp-space-4); }
+[data-kind="v2"] .pp-set-stat { display: grid; gap: var(--pp-space-0-5); padding: var(--pp-space-3) var(--pp-space-4); border: var(--pp-stroke-quiet) solid var(--pp-border); border-radius: var(--pp-radius-ctl); background: var(--pp-surface-sunken); }
+[data-kind="v2"] .pp-set-stat p { margin: 0; }
+[data-kind="v2"] .pp-set-stat__label { color: var(--pp-text-2); }
+[data-kind="v2"] .pp-set-stat__value { font-family: var(--pp-font-mono); font-size: 1.5rem; line-height: 2rem; font-weight: 700; }
+[data-kind="v2"] .pp-set-code:not([hidden]) { display: grid; gap: var(--pp-space-2); padding: var(--pp-space-4); border: var(--pp-stroke-quiet) solid var(--pp-border); border-radius: var(--pp-radius-ctl); background: var(--pp-info-bg); }
+[data-kind="v2"] .pp-set-code p { margin: 0; overflow-wrap: anywhere; }
+[data-kind="v2"] .pp-set-code__big { font-family: var(--pp-font-mono); font-size: 2rem; line-height: 2.5rem; font-weight: 700; letter-spacing: .15em; }
+
+@media (max-width: 47.99rem) {
+  [data-kind="v2"] .pp-set-grid, [data-kind="v2"] .pp-set-fields, [data-kind="v2"] .pp-set-choices, [data-kind="v2"] .pp-set-stats { grid-template-columns: minmax(0, 1fr); }
+  [data-kind="v2"] .pp-set-key { grid-template-columns: minmax(0, 1fr); }
+  [data-kind="v2"] .pp-set-actions > .btn, [data-kind="v2"] .pp-set-key__edit > .btn { flex: 1 1 auto; }
+  [data-kind="v2"] .pp-set-code__big { font-size: 1.5rem; letter-spacing: .1em; }
+}
+
+/* an explanation that is hidden until a field is wrong (the .err rule of the fields would otherwise show it) */
+[data-kind="v2"] .pp-set-card .err[hidden] { display: none; }
+[data-kind="v2"] .pp-set-ctl { min-width: 0; }
+
+/* an error drawn where it happened (problem() in settings-a.parts.js): a key row is a two-column grid, the sentence takes the whole row */
+[data-kind="v2"] .pp-set-key > .pp-set-problem { grid-column: 1 / -1; margin: 0; }
+[data-kind="v2"] .pp-set-problem { margin: 0; }
+
+/* ----- a group a phone can fold (fold() in settings-a.parts.js): drawn like a card, the summary is a 44 px button ----- */
+[data-kind="v2"] .pp-set-fold { min-width: 0; border: var(--pp-stroke-quiet) solid var(--pp-border); border-radius: var(--pp-radius-card); background: var(--pp-surface); }
+[data-kind="v2"] .pp-set-fold__sum { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--pp-space-1) var(--pp-space-3); min-height: var(--pp-target); padding: var(--pp-space-2) var(--pp-card-pad); cursor: pointer; font-size: 1.125rem; line-height: 1.5rem; font-weight: 700; }
+[data-kind="v2"] .pp-set-fold__sum:focus-visible { outline: var(--pp-focus-width) solid var(--pp-focus); outline-offset: var(--pp-focus-offset); }
+[data-kind="v2"] .pp-set-fold__state { color: var(--pp-text-muted); font-size: .875rem; font-weight: 400; }
+[data-kind="v2"] .pp-set-fold__body { display: grid; gap: var(--pp-space-3); min-width: 0; padding: 0 var(--pp-card-pad) var(--pp-card-pad); }
+
+/* ----- a disclosure is never a bare heading: a marker shows it opens (the plain summary had none) ----- */
+[data-kind="v2"] .pp-set-details > summary, [data-kind="v2"] .pp-set-fold__sum { list-style: none; }
+[data-kind="v2"] .pp-set-details > summary::-webkit-details-marker, [data-kind="v2"] .pp-set-fold__sum::-webkit-details-marker { display: none; }
+[data-kind="v2"] .pp-set-details > summary::before, [data-kind="v2"] .pp-set-fold__sum::before { content: "\25B8"; flex: none; margin-inline-end: var(--pp-space-2); color: var(--pp-text-muted); }
+[data-kind="v2"] .pp-set-details[open] > summary::before, [data-kind="v2"] .pp-set-fold[open] > .pp-set-fold__sum::before { content: "\25BE"; }
+[data-kind="v2"] .pp-set-fold__sum { justify-content: flex-start; }
+[data-kind="v2"] .pp-set-fold__title { flex: 1 1 auto; }
+
+/* ----- the radio cards: the real radio covers the whole card, so the target is the card (44 px or more), not a 16 px dot; the dot is drawn ----- */
+[data-kind="v2"] .pp-set-choices .opt { position: relative; min-height: var(--pp-target); cursor: pointer; }
+[data-kind="v2"] .pp-set-choices .opt input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+[data-kind="v2"] .pp-set-choices .opt-title::before { content: ""; flex: none; box-sizing: border-box; width: 1.125rem; height: 1.125rem; border: var(--pp-focus-width) solid var(--pp-text-muted); border-radius: var(--pp-radius-round); background: var(--pp-surface); }
+[data-kind="v2"] .pp-set-choices .opt:has(input:checked) .opt-title::before { border-color: var(--pp-accent); background: var(--pp-accent); box-shadow: inset 0 0 0 var(--pp-space-0-5) var(--pp-surface); }

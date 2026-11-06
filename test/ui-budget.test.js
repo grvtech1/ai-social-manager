@@ -114,8 +114,10 @@ test('baseline: every static import of the v2 shell and of every route resolves 
   for (const hash of ['#/today', '#/videos', '#/videos/x/edit', '#/ideas', '#/inbox', '#/calendar', '#/posts', '#/stats', '#/automations', '#/media', '#/settings']) {
     const r = resolveHash(hash);
     assert.equal(r.type, 'route', hash);
-    const entry = r.kind === 'legacy' ? path.join(PUBLIC, 'js', 'views', `${r.view}.js`) : null;
-    if (!entry) continue; // a v2 route module: measured from its own row once it exists
+    // a legacy row names a v1 view; a v2 row loads its route file with a literal import('../features/<area>/<area>.route.js') (wave 2)
+    const lazy = r.kind === 'v2' ? /import\('\.\.\/(features\/[^']+)'\)/.exec(String(r.load))?.[1] : null;
+    const entry = r.kind === 'legacy' ? path.join(PUBLIC, 'js', 'views', `${r.view}.js`) : lazy ? path.join(PUBLIC, 'v2', lazy) : null;
+    assert.ok(entry, `${hash}: an entry module to measure`);
     byView.set(entry, [...(byView.get(entry) ?? []), { hash, key: r.key }]);
   }
   for (const [entry, routes] of byView) {

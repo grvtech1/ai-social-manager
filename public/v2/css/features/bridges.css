@@ -1,0 +1,21 @@
+/* R4-V2 P6-BRIDGES (layer features): the older pages mounted inside the new ones ("More tools"). Tokens only. Own class names are pp-bridge*;
+   every rule sits under [data-kind="v2"]. An older page repaints itself, so what it repeats from the new page (its own h1, its page head, the
+   account cards the new Settings draws) is hidden here by CSS, not by script. The older class names are matched with [class~="..."] on purpose:
+   they are not v2 class names and must not join the shared-class list. */
+[data-kind="v2"] .pp-bridge { min-width: 0; }
+[data-kind="v2"] .pp-bridge__note { margin: 0; color: var(--pp-text-muted); }
+[data-kind="v2"] .pp-bridge__state { padding-block: var(--pp-space-4); }
+[data-kind="v2"] .pp-bridge h1 { display: none; }
+[data-kind="v2"] .pp-bridge-top { display: grid; gap: var(--pp-space-2); margin-bottom: var(--pp-section-gap); }
+[data-kind="v2"] .pp-bridge-back { margin: 0; }
+[data-kind="v2"] .pp-bridge-host { min-width: 0; }
+[data-kind="v2"] .pp-bridge-section { display: grid; gap: var(--pp-space-3); margin-bottom: var(--pp-section-gap); min-width: 0; }
+[data-kind="v2"] .pp-bridge-section__title { margin: 0; font-size: 1.125rem; line-height: 1.5rem; font-weight: 700; }
+
+/* the older Inbox page: its first block is the title and the long description (the buttons beside it stay) */
+[data-kind="v2"] .pp-bridge--community [class~="view-head"] > div:first-child { display: none; }
+/* the older Ideas page: the Top 5 picks are the new Ideas queue */
+[data-kind="v2"] .pp-bridge--research [class~="ideas-picks-section"] { display: none; }
+/* the older Accounts page: its head and the three account cards are the new Settings > Accounts */
+[data-kind="v2"] .pp-bridge--connections [class~="view-head"],
+[data-kind="v2"] .pp-bridge--connections [class~="grid"][class~="g2"] { display: none; }

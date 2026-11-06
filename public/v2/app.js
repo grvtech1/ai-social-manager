@@ -4,6 +4,7 @@
 // documented exception to the immutability rule; it is deleted with v1 (P10).
 import { api, state, toast, raw, mount } from './core/dom.js';
 import { createRouter } from './core/router.js';
+import { createToastForwarder } from './core/toast-forward.js';
 import { NAV } from './core/routes.js';
 import { STRINGS as S } from './strings/en.js';
 import { railNav, fill } from './ui/shell/rail.js';
@@ -108,6 +109,9 @@ function setLegacyToasts(on) {
   else { el.removeAttribute('role'); el.removeAttribute('aria-live'); }
 }
 
+// A v1 view embedded in a v2 page still calls toast(); #toasts is not live there, so its success toasts are said through the polite region (core/toast-forward.js).
+const toastForward = createToastForwarder({ doc: document });
+
 function onRoute(r) {
   document.documentElement.dataset.route = r.key; // 'edit' hides the tab bar and the bottom bar (plan 2.2)
   document.title = `${r.title} · ${S.app.name}`;
@@ -115,6 +119,7 @@ function onRoute(r) {
   currentNav = r.nav;
   markNav(r.nav);
   setLegacyToasts(r.kind === 'legacy');
+  if (r.kind === 'v2') toastForward.start(); else toastForward.stop();
 }
 
 document.addEventListener('click', (e) => {
@@ -138,6 +143,11 @@ window.addEventListener('hashchange', () => router.route());
 window.addEventListener('app:settings-changed', () => loadSettings().catch(settingsFailed));
 window.addEventListener('app:estop-changed', (e) => applyOps(e.detail));
 window.addEventListener('app:theme', (e) => { if (THEMES.includes(e.detail)) applyTheme(e.detail); });
+
+// R4-V2 wave 2: the shared app data (R4-P4-DATA-CORE-API.md) fills the rail badges (Today, Videos, Inbox, Posts) on every page and follows the
+// jobs poller. It loads beside the settings and the first page, and on first use, so the boot closure stays small. A failure is logged and
+// leaves the badges empty; it never stops the page.
+import('./core/store.js').then(({ getAppData }) => getAppData().start()).catch((err) => console.error('The shell badges did not start', err));
 
 await loadSettings().catch(settingsFailed);
 await router.route();

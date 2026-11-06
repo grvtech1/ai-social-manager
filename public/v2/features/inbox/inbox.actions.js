@@ -1,0 +1,216 @@
+// R4-V2 P6-B2: what Enter, X, L and U do in the Inbox. Optimistic: the comment leaves the queue at once (44 -> 43) and a toast offers Undo.
+//  - SEND is public and cannot be called back, so it waits UNDO_MS before it reaches the server (approve, then send). U, or the toast's Undo,
+//    inside that time cancels it with no request at all. Leaving the page sends what is still waiting (flush); closing the tab cancels it,
+//    and the comment is simply still in the queue next time.
+//  - DROP (the server hears "ignored") and COPY (an imported comment: copy the reply, approve it) can be reversed, so they go out at once
+//    and Undo sends the old status back.
+//  - LATER only moves the comment to the back of the queue; nothing is sent.
+// Every request goes through ONE chain, so a drop and its undo reach the server in the order they were pressed. Only the newest action toast
+// lives (pp-toast-region), so a drop or copy loses its Undo when the next action starts; a pending send keeps its place in the stack and its
+// toast comes back when the newer one is undone; the page also lists every pending send with its own Undo (pendingList, undoSend), so no send loses
+// its Undo while it waits. POST /send only QUEUES a job: after it the job is watched (WATCH_TRIES looks, WATCH_MS apart) and a job that fails puts
+// the comment back with the server's reason. Pure of the page: the queue, server, toast, clock and screen-reader voice come in as deps.
+import { STRINGS } from '../../strings/en.js';
+import { current, take, untake, defer, patchItem } from '../../ui/pp-triage.js';
+import { planOf, commentLang } from './inbox.model.js';
+
+const T = STRINGS.inbox;
+export const UNDO_MS = 8000; // the same time a plain toast stays (pp-toast-region TOAST_MS)
+export const WATCH_TRIES = 10; // looks at the send job: 10 x 3 s = 30 s, then it is left to the server
+const WATCH_MS = 3000;
+
+const fmt = (template, vars = {}) => String(template).replace(/\{(\w+)\}/g, (whole, key) => (key in vars ? String(vars[key]) : whole));
+const why = (err) => String(err?.message ?? err ?? '').trim();
+
+/**
+ * deps: getQueue() / setQueue(next) (the page's immutable queue), api { draft(id) -> { reply }, approve(id, text), send(id), setStatus(id, status) },
+ * and api.job(id) -> { status, last_error }, toast(message, { announce, undo: { label, onUndo } }) -> { dismiss }, say(kind, text) (the page speaks it AND writes it),
+ * copy(text) -> Promise<boolean>, setTimer(fn, ms) -> id, clearTimer(id), wait(ms) -> Promise, onChange() (repaint, badge), alive() (false once the page is closed).
+ * Returns { keep({ text? }), drop(), later(), undo(), undoSend(id), flush(), pending(), pendingList() }; the key handler and the page call these.
+ */
+export function createInboxActions(d) {
+  let stack = []; // things U can undo, oldest first
+  let chain = Promise.resolve();
+  const drafting = new Set();
+
+  const serial = (fn) => { const run = chain.then(fn); chain = run.catch(() => {}); return run; };
+  const changed = () => { if (d.alive()) d.onChange(); }; // a page that is gone is not repainted
+  const remove = (entry) => { stack = stack.filter((e) => e !== entry); };
+  const names = (item) => ({ name: item.author, platform: item.platformName });
+
+  function toastFor(entry, message, said) {
+    entry.handle = d.toast(message, { announce: said, undo: { label: T.action.undo, onUndo: () => undoEntry(entry) } });
+  }
+
+  // The comment goes back in the queue and the reason is said, also when the page was left (the next visit loads it again from the server).
+  function restore(entry, fields, message) {
+    const back = untake(d.getQueue(), entry.record);
+    d.setQueue(Object.keys(fields).length ? patchItem(back, entry.item.id, fields) : back);
+    changed();
+    d.say('assertive', message);
+  }
+
+  // ---------- keep: write a draft / send / copy / drop, whichever the card's one primary button says ----------
+  async function writeDraft(item) {
+    if (drafting.has(item.id)) return;
+    drafting.add(item.id);
+    try {
+      const { reply } = await d.api.draft(item.id);
+      if (!d.alive()) return;
+      d.setQueue(patchItem(d.getQueue(), item.id, { draft: reply, draftLang: commentLang(reply), status: 'drafted' }));
+      changed();
+      d.say('polite', T.said.drafted);
+    } catch (err) {
+      d.say('assertive', fmt(T.said.draftFailed, { reason: why(err) }));
+    } finally {
+      drafting.delete(item.id);
+    }
+  }
+
+  function showSend(entry) {
+    toastFor(entry, fmt(T.said.sending, names(entry.item)), fmt(T.said.sendingSaid, names(entry.item)));
+  }
+
+  function queueSend(item, reply) {
+    const taken = take(d.getQueue(), item.id);
+    if (!taken) return;
+    d.setQueue(taken.queue);
+    const entry = { kind: 'send', item, reply, record: taken.record, state: 'pending', timer: null, handle: null };
+    entry.timer = d.setTimer(() => commit(entry), UNDO_MS);
+    stack = [...stack.filter((e) => e.kind === 'send'), entry];
+    showSend(entry);
+    changed();
+  }
+
+  async function commit(entry) {
+    if (entry.state !== 'pending') return;
+    entry.state = 'sent';
+    d.clearTimer(entry.timer);
+    remove(entry);
+    entry.handle?.dismiss(); // there is nothing left to undo
+    changed(); // its "Undo" row goes away
+    let approved = false;
+    let job = null;
+    try {
+      await serial(async () => {
+        await d.api.approve(entry.item.id, entry.reply);
+        approved = true;
+        job = await d.api.send(entry.item.id);
+      });
+      d.say('polite', fmt(T.said.sent, names(entry.item)));
+      watchJob(entry, job);
+    } catch (err) {
+      restore(entry, approved ? { draft: entry.reply, status: 'approved' } : {}, fmt(T.said.sendFailed, { name: entry.item.author, reason: why(err) }));
+    }
+  }
+
+  // The server only queued the send. It answers with the job: a job that already failed is an OLD one (same key, nothing new was started).
+  // Both cases end the same way: the comment is back, the reason is said, and because the server will not run a second send for it, the primary is Copy reply.
+  function notSent(entry, job) {
+    const text = why(job?.last_error);
+    const reason = text ? `${text.replace(/[.!?]+$/, '')}.` : '';
+    const message = fmt(T.said.notSent, { name: entry.item.author, platform: entry.item.platformName, reason }).replace(/\s{2,}/g, ' ');
+    restore(entry, { draft: entry.reply, status: 'approved', canSend: false, notSent: true }, message);
+  }
+
+  async function watchJob(entry, job) {
+    if (!job) return;
+    if (job.status === 'failed' || job.status === 'cancelled') { notSent(entry, job); return; }
+    for (let i = 0; i < WATCH_TRIES; i += 1) {
+      await d.wait(WATCH_MS);
+      let state = null;
+      try { state = await d.api.job(job.id); } catch { continue; } // not knowing is not a failure: look again
+      if (state?.status === 'succeeded') return;
+      if (state?.status === 'failed' || state?.status === 'cancelled') { notSent(entry, state); return; }
+      if (state?.status === 'paused') { d.say('polite', fmt(T.said.waiting, names(entry.item))); return; } // it goes out when he releases it
+    }
+  }
+
+  async function copyOut(item, reply) {
+    if (!(await d.copy(reply))) { d.say('assertive', T.said.copyFailed); return; }
+    reversible(item, reply, 'copy');
+  }
+
+  /** Drop and copy: the comment leaves now, the server hears it now (not waited for: the next key must not stall), Undo sends the old status back. */
+  function reversible(item, reply, kind) {
+    const taken = take(d.getQueue(), item.id);
+    if (!taken) return;
+    d.setQueue(taken.queue);
+    const entry = { kind, item, record: taken.record, prev: item.status, state: 'done', handle: null };
+    stack = [...stack.filter((e) => e.kind === 'send'), entry];
+    const copied = kind === 'copy';
+    toastFor(entry, copied ? fmt(T.said.copied, names(item)) : T.said.dropped, copied ? T.said.copiedSaid : T.said.droppedSaid);
+    changed();
+    serial(() => (copied ? d.api.approve(item.id, reply) : d.api.setStatus(item.id, 'ignored'))).catch((err) => {
+      if (!stack.includes(entry)) return; // already undone: nothing to put back
+      remove(entry);
+      entry.handle?.dismiss();
+      restore(entry, {}, fmt(T.said.dropFailed, { reason: why(err) }));
+    });
+  }
+
+  async function keep({ text } = {}) {
+    const item = current(d.getQueue());
+    if (!item) return;
+    const editing = text !== undefined; // the reply box is open: its text is the reply, even when there was no draft
+    const plan = editing && item.cat !== 'flagged' ? (item.canSend ? 'send' : 'copy') : planOf(item);
+    if (plan === 'draft') return writeDraft(item);
+    if (plan === 'drop') return drop();
+    const reply = String(editing ? text : item.draft).trim();
+    if (!reply) { d.say('assertive', T.said.writeFirst); return; }
+    if (plan === 'send') return queueSend(item, reply);
+    return copyOut(item, reply);
+  }
+
+  function drop() {
+    const item = current(d.getQueue());
+    if (item) reversible(item, '', 'drop');
+  }
+
+  function later() {
+    const item = current(d.getQueue());
+    if (!item) return;
+    d.setQueue(defer(d.getQueue(), item.id));
+    changed();
+    d.say('polite', T.said.later);
+  }
+
+  // ---------- undo ----------
+  function undoEntry(entry) {
+    if (!stack.includes(entry)) return; // too late, or already undone
+    const wasNewest = stack.at(-1) === entry;
+    remove(entry);
+    entry.handle?.dismiss();
+    if (entry.kind === 'send') {
+      entry.state = 'cancelled';
+      d.clearTimer(entry.timer);
+    }
+    d.setQueue(untake(d.getQueue(), entry.record));
+    changed();
+    d.say('polite', T.said.undone);
+    if (entry.kind === 'send') {
+      const older = stack.at(-1);
+      if (wasNewest && older?.kind === 'send') showSend(older); // the toast is always the newest thing U would undo
+      return;
+    }
+    serial(() => d.api.setStatus(entry.item.id, entry.prev)).catch((err) => {
+      const again = take(d.getQueue(), entry.item.id); // the server still has it dropped: do not pretend otherwise
+      if (again) d.setQueue(again.queue);
+      changed();
+      d.say('assertive', fmt(T.said.undoFailed, { reason: why(err) }));
+    });
+  }
+
+  function undo() {
+    const top = stack.at(-1);
+    if (!top) { d.say('polite', T.said.nothingToUndo); return; }
+    undoEntry(top);
+  }
+
+  const sends = () => stack.filter((e) => e.kind === 'send' && e.state === 'pending');
+
+  const pendingList = () => sends().map((e) => ({ id: e.item.id, ...names(e.item) }));
+  const undoSend = (id) => { const entry = sends().find((e) => e.item.id === id); if (entry) undoEntry(entry); };
+
+  return Object.freeze({ keep, drop, later, undo, undoSend, flush: () => Promise.all(sends().map(commit)), pending: () => sends().length, pendingList });
+}

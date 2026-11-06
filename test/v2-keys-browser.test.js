@@ -40,9 +40,12 @@ test('"/" opens the command bar and "?" opens the keys sheet with every row', { 
   await page.wait(cmdOpen);
   await page.press('Escape');
   await page.wait(`!${cmdOpen}`);
+  // the closed sheet takes its node away (and gives the focus back) on its close event, which headless Chrome can deliver a moment after [open] goes: until then the
+  // focus is still in its input and "?" would be typed there, so wait for the node to be gone, as a person waits for the sheet to leave
+  await page.wait('!document.querySelector("dialog.pp-cmd")');
   await page.press('?', { shift: true });
   await page.wait(keysOpen);
-  assert.equal(await page.evalJs('document.querySelectorAll("dialog.pp-keys tbody tr").length'), 10, 'only the keys that do something today');
+  assert.equal(await page.evalJs('document.querySelectorAll("dialog.pp-keys tbody tr").length'), 19, 'only the keys that do something today: wave 2 binds the 10 global rows, J / K, the 5 triage keys, the tabs row and Esc');
   assert.equal(await page.evalJs('document.querySelector("dialog.pp-keys").getAttribute("aria-labelledby")'), 'pp-keys-title');
   await page.press('Escape');
   await page.wait(`!${keysOpen}`);

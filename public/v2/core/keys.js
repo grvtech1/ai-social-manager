@@ -14,15 +14,18 @@ export const KEYS = Object.freeze([
   row('goIdeas', 'global', [['G', 'D']], true),
   row('goInbox', 'global', [['G', 'I']], true),
   row('goStats', 'global', [['G', 'S']], true),
+  row('goCalendar', 'global', [['G', 'C']], true),
+  row('goAutomations', 'global', [['G', 'A']], true),
   row('newVideo', 'global', [['N']]),
   row('keys', 'global', [['?']]),
-  row('next', 'lists', [['J']], false, false),
-  row('previous', 'lists', [['K']], false, false),
-  row('keep', 'triage', [['Enter']], false, false),
-  row('later', 'triage', [['L']], false, false),
-  row('drop', 'triage', [['X']], false, false),
-  row('edit', 'triage', [['E']], false, false),
-  row('undo', 'triage', [['U']], false, false),
+  // Wave 2: the pages that own these keys are in. J / K: Videos, Inbox, Ideas queue, Image posts. Enter, L, X, E, U: Inbox and the Ideas queue.
+  row('next', 'lists', [['J']]),
+  row('previous', 'lists', [['K']]),
+  row('keep', 'triage', [['Enter']]),
+  row('later', 'triage', [['L']]),
+  row('drop', 'triage', [['X']]),
+  row('edit', 'triage', [['E']]),
+  row('undo', 'triage', [['U']]),
   row('tabs', 'tabs', [['←'], ['→'], ['Home'], ['End']]),
   row('close', 'dialog', [['Esc']]),
 ]);
@@ -31,7 +34,7 @@ export const KEYS = Object.freeze([
 export const BOUND_KEYS = Object.freeze(KEYS.filter((r) => r.bound));
 
 // G then a letter: the letter -> the nav key (its page is '#/<nav key>').
-const GO = Object.freeze({ t: 'today', v: 'videos', d: 'ideas', i: 'inbox', s: 'stats' });
+const GO = Object.freeze({ t: 'today', v: 'videos', d: 'ideas', i: 'inbox', s: 'stats', c: 'calendar', a: 'automations' });
 const SEQUENCE_MS = 1500;
 const NO_KEYS_ROUTES = new Set(['edit', 'record']); // the editor and recording mode own the keyboard
 
