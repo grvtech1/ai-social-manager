@@ -1,7 +1,9 @@
 // R4-V2 P6.5: the recording-mode route, #/record/<id>. render(pageEl, rest, params, deps?) -> { destroy }. The router hands a v2 page a DETACHED
 // container (R4-V2 F2): everything is looked up on pageEl; the key listener sits on the document and is removed by destroy().
 // It shows the script one line at a time: Space = next line, Left arrow = previous line, Esc = back to the video page; at the end the one
-// primary button is "Add the takes". The screen is kept awake while the lines are shown (a phone would dim mid-take). It does not record
+// primary button is "Add the takes". The screen is kept awake while the lines are shown (a phone would dim mid-take): the wake lock is asked for
+// when the lines appear, asked again on the next key press or tap if it was refused (a user gesture), and again when the tab is visible after being
+// hidden (the browser lets go of it then); a small note says "Screen stays on" or "Screen may turn off". It does not record
 // by itself: the takes are recorded on the phone and added to the video.
 //
 // The ONE row the merge captain adds to ROUTES in public/v2/core/routes.js (the address #/record/<id> has no row today and falls back to Today):
