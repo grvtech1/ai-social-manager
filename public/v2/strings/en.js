@@ -495,6 +495,8 @@ export const STRINGS = deepFreeze({
       paused: { worker: 'background work is paused', scheduler: 'daily routines are paused', both: 'background work and daily routines are paused' },
     },
     caption: 'Routines, when they run, and their last result',
+    groups: { ideas: 'Ideas and drafts', community: 'Comments and DMs', numbers: 'Numbers and reports', keeping: 'Sign-ins, backup and publishing' },
+    group: { count: { one: '{n} routine', other: '{n} routines' }, failed: '{n} failed', off: '{n} off' },
     columns: { routine: 'Routine', when: 'When', last: 'Last run', next: 'Next', on: 'On', action: 'Action' },
     days: { Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday', Sun: 'Sunday' },
     when: { daily: 'Every day, {time}', dailyTwo: 'Every day, {a} and {b}', weekly: '{day}s, {time}', every: 'Every {n} min', atSlot: 'At each scheduled time' },

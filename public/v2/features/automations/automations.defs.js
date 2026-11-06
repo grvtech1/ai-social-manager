@@ -32,3 +32,11 @@ export const DEFS = Object.freeze([
   // Publishing is not started by the scheduler: a post's own job runs at its time. Its only switch is the publishing pause.
   { id: 'publish', types: ['publish.post', 'publish.reconcile'], run: null, scheduler: false, schedule: () => ({ kind: 'slot' }), control: { source: 'pause', component: 'publishing' } },
 ]);
+
+/** The 4 groups a phone folds the routines into (a PC shows them open). Every routine is in exactly one. */
+export const GROUPS = Object.freeze([
+  { id: 'ideas', ids: Object.freeze(['research', 'scripts', 'imageposts', 'brief']) },
+  { id: 'community', ids: Object.freeze(['comments', 'dm']) },
+  { id: 'numbers', ids: Object.freeze(['numbers', 'experiments', 'report', 'bundle']) },
+  { id: 'keeping', ids: Object.freeze(['accounts', 'backup', 'publish']) },
+]);

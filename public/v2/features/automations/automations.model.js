@@ -6,7 +6,7 @@ import { slotText } from '../../../js/publish-spacing.js';
 import { plainError } from '../../../js/plain-errors.js';
 import { STRINGS } from '../../strings/en.js';
 import { localParts, addDays, weekdayOf, timeText, DEFAULT_TZ } from '../calendar/calendar.model.js';
-import { DEFS, RUNNABLE } from './automations.defs.js';
+import { DEFS, GROUPS, RUNNABLE } from './automations.defs.js';
 
 export { RUNNABLE };
 const T = STRINGS.automations;
@@ -119,7 +119,11 @@ export function buildAutomations({ settings, ops, jobs = [], videos = [], now = 
   const paused = ['worker', 'scheduler'].filter((k) => ops.paused[k]);
   const summary = { on: routines.filter((r) => r.control.on).length, total: routines.length, failed: routines.filter((r) => r.control.on && r.last.result === 'fail').length, paused };
   const pauses = PAUSE_ORDER.map((component) => ({ component, on: !ops.paused[component] }));
-  return deepFreeze({ routines, summary, pauses, stopped: Boolean(ops.emergencyStop) });
+  const groups = GROUPS.map((g) => {
+    const mine = routines.filter((r) => g.ids.includes(r.id));
+    return { id: g.id, ids: [...g.ids], summary: { total: mine.length, failed: mine.filter((r) => r.control.on && r.last.result === 'fail').length, off: mine.filter((r) => !r.control.on).length } };
+  });
+  return deepFreeze({ routines, groups, summary, pauses, stopped: Boolean(ops.emergencyStop) });
 }
 
 /** "12 of 13 routines on · 2 failed on their last run · background work is paused" */
@@ -128,6 +132,13 @@ export function summaryText(summary) {
   const both = summary.paused.includes('worker') && summary.paused.includes('scheduler');
   const state = both ? S.paused.both : summary.paused.length ? S.paused[summary.paused[0]] : S.running;
   return [fmt(S.counts, summary), summary.failed ? fmt(S.failed, { n: summary.failed }) : '', state].filter(Boolean).join(' · ');
+}
+
+/** "4 routines · 2 failed · 1 off": what a folded group says about itself. */
+export function groupText(summary) {
+  const G = T.group;
+  const n = summary.total;
+  return [fmt(G.count[n === 1 ? 'one' : 'other'], { n }), summary.failed ? fmt(G.failed, { n: summary.failed }) : '', summary.off ? fmt(G.off, { n: summary.off }) : ''].filter(Boolean).join(' · ');
 }
 
 /** What a switch sends when he turns it to `wantOn`: { kind: 'settings', patch } | { kind: 'pause', component, paused } | null (no switch). */

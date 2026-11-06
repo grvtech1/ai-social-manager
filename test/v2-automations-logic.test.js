@@ -266,3 +266,33 @@ test('the calls use the v1 endpoints: settings patch, pause, emergency stop, run
   ]);
   await assert.rejects(() => api.applyToggle(send, null), TypeError);
 });
+
+// ---------- wave 4: groups (a phone folds the 13 routines into 4) ----------
+test('the routines come in 4 groups in this order; each group lists its routines and counts what needs a look', () => {
+  const r = build({ jobs: [job('research.run', { status: 'failed', last_error: 'x' })], settings: settings({ export: { weeklyBundle: false, weeklyBundleDay: 'Sun', weeklyBundleTime: '22:00' } }) });
+  assert.deepEqual(r.groups.map((g) => [g.id, g.ids]), [
+    ['ideas', ['research', 'scripts', 'imageposts', 'brief']],
+    ['community', ['comments', 'dm']],
+    ['numbers', ['numbers', 'experiments', 'report', 'bundle']],
+    ['keeping', ['accounts', 'backup', 'publish']],
+  ]);
+  assert.deepEqual(r.groups.map((g) => g.summary), [{ total: 4, failed: 1, off: 0 }, { total: 2, failed: 0, off: 0 }, { total: 4, failed: 0, off: 1 }, { total: 3, failed: 0, off: 0 }]);
+  assert.deepEqual(r.groups.flatMap((g) => g.ids).sort(), [...M.ROUTINE_IDS].sort(), 'every routine is in exactly one group');
+});
+
+test('a group says how many routines it holds, how many failed on their last run and how many are off', () => {
+  assert.equal(M.groupText({ total: 4, failed: 0, off: 0 }), '4 routines');
+  assert.equal(M.groupText({ total: 4, failed: 1, off: 0 }), '4 routines · 1 failed');
+  assert.equal(M.groupText({ total: 4, failed: 2, off: 1 }), '4 routines · 2 failed · 1 off');
+  assert.equal(M.groupText({ total: 1, failed: 0, off: 1 }), '1 routine · 1 off');
+});
+
+test('a routine that is off does not count as failed in its group', () => {
+  const r = build({ jobs: [job('community.fetch', { status: 'failed', last_error: 'y' })], settings: settings({ community: { fetchComments: false, keywordDm: { enabled: true, pollMinutes: 5 } } }) });
+  assert.deepEqual(r.groups[1].summary, { total: 2, failed: 0, off: 1 });
+});
+
+test('group names are in strings/en.js', () => {
+  for (const id of ['ideas', 'community', 'numbers', 'keeping']) assert.ok(STRINGS.automations.groups[id], `automations.groups.${id}`);
+  assert.ok(STRINGS.automations.group.count.one && STRINGS.automations.group.count.other && STRINGS.automations.group.failed && STRINGS.automations.group.off);
+});
