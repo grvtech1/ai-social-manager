@@ -19,7 +19,7 @@ import { html } from '../../core/dom.js';
 import { field } from '../../ui/field.js';
 import { STRINGS as S } from '../../strings/en.js';
 import {
-  LIMITS, buildList, buildDetail, parseFilter, moveSelection, postsNeedYou, applyDrafts, removeSlide, addTag, removeTag, captionCounts, loadList, loadDetail, send, whyText,
+  LIMITS, unsavedChanges, buildList, buildDetail, parseFilter, moveSelection, postsNeedYou, applyDrafts, removeSlide, addTag, removeTag, captionCounts, loadList, loadDetail, send, whyText,
 } from './posts.api.js';
 import { listHtml, errorHtml as listError, askDialog, makeFormHtml } from './list.view.js';
 import { detailHtml, errorHtml as detailError } from './detail.view.js';
@@ -85,7 +85,8 @@ function bindClicks(pageEl, actions, onError) {
 
 function onJobs(ctx, refresh) {
   return ctx.jobs.subscribe((ev) => {
-    if (ev.type === 'change' && [...(ev.started ?? []), ...(ev.finished ?? [])].some(jobIsPost)) refresh();
+    if (ev.type === 'change' && [...(ev.started ?? []), ...(ev.finished ?? [])].some(jobIsPost)) return refresh();
+    return undefined;
   });
 }
 
@@ -119,7 +120,8 @@ async function listPage(ctx, pageEl, params) {
         if (alive) { paint(); try { badge(); } catch { /* the shell badge is optional */ } schedule(); }
       } catch (err) {
         if (!alive || err?.name === 'AbortError') return;
-        if (!data.rows.length) { pageEl.innerHTML = String(listError(T.list.loadFailed)); }
+        error = T.list.loadFailed;
+        if (data.rows.length) paint(); else pageEl.innerHTML = String(listError(T.list.loadFailed));
         ctx.say('assertive', T.list.loadFailed);
       }
     })().finally(() => { inflight = null; });
@@ -199,10 +201,11 @@ async function detailPage(ctx, pageEl, id) {
     inflight ??= (async () => {
       try {
         await load();
+        if (ui.error === T.detail.loadFailed) patch({ error: null });
         if (alive) { paint(focusPrimary ? '.statusbox .btn-neo' : '.pp-pdetail h1'); schedule(); }
       } catch (err) {
         if (!alive || err?.name === 'AbortError') return;
-        if (!model) pageEl.innerHTML = String(detailError(T.detail.loadFailed));
+        if (model) { patch({ error: T.detail.loadFailed }); paint(); } else pageEl.innerHTML = String(detailError(T.detail.loadFailed));
         ctx.say('assertive', T.detail.loadFailed);
       }
     })().finally(() => { inflight = null; });
@@ -216,6 +219,19 @@ async function detailPage(ctx, pageEl, id) {
     after?.();
     ctx.note(said);
     await reload(opts);
+  };
+  /**
+   * Approve and publish act on what the SERVER holds. With text typed but not saved the screen would show new words while the old ones are approved
+   * and posted, so these actions refuse (the buttons are also switched off with the reason on the page) until he saves.
+   */
+  const saved = (run) => async (el) => {
+    if (unsavedChanges(model, ui).count) {
+      patch({ error: T.actions.unsaved });
+      paint('#pp-perr');
+      ctx.say('assertive', T.actions.unsaved);
+      return;
+    }
+    await run(el);
   };
   const select = (i, { focusThumb = false } = {}) => {
     const at = Math.min(Math.max(0, i), model.slides.length - 1);
@@ -237,9 +253,9 @@ async function detailPage(ctx, pageEl, id) {
     pslide: (el) => select(Number(el.getAttribute('data-i'))),
     pprev: () => select(ui.selected - 1),
     pnext: () => select(ui.selected + 1),
-    approve: write('approve', undefined, T.actions.approved, { focusPrimary: true }),
-    publish: write('publish', undefined, T.actions.publishStarted, { focusPrimary: true }),
-    'publish-facebook': write('publishFacebook', undefined, T.actions.facebookStarted),
+    approve: saved(write('approve', undefined, T.actions.approved, { focusPrimary: true })),
+    publish: saved(write('publish', undefined, T.actions.publishStarted, { focusPrimary: true })),
+    'publish-facebook': saved(write('publishFacebook', undefined, T.actions.facebookStarted)),
     rewrite: () => fresh({}),
     'look-apply': async () => {
       const template = pageEl.querySelector('input[name="ptpl"]:checked')?.value ?? 'auto';
@@ -253,7 +269,7 @@ async function detailPage(ctx, pageEl, id) {
       await write('reject', { reason: reason || null }, T.actions.rejected)();
     },
     'slide-save': async () => {
-      if (!Object.keys(ui.drafts).length) { ctx.say('polite', T.slide.noChange); return; }
+      if (!Object.keys(ui.drafts).length) { ctx.note(T.slide.noChange); return; }
       await write('slides', { slides: applyDrafts(slidesNow(), ui.drafts) }, T.slide.saved, { after: () => patch({ drafts: {} }) })();
     },
     'slide-remove': async () => {
@@ -268,7 +284,8 @@ async function detailPage(ctx, pageEl, id) {
     },
     copy: async () => {
       const text = [captionNow(), tagsNow().join(' ')].filter(Boolean).join('\n\n');
-      if (await ctx.copy(text)) ctx.note(T.caption.copied); else ctx.say('assertive', T.caption.copyFailed);
+      if (await ctx.copy(text)) ctx.note(T.caption.copied);
+      else { patch({ error: T.caption.copyFailed }); paint('#pp-perr'); ctx.say('assertive', T.caption.copyFailed); }
     },
     'tag-add': () => {
       const input = pageEl.querySelector('#pp-tag');

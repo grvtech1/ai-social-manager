@@ -14,6 +14,7 @@ const LIST = new Intl.ListFormat('en', { style: 'long', type: 'conjunction' });
 
 export const LIMITS = Object.freeze({
   slidesMin: 4, slidesMax: 9, hashtagsMax: 5, captionMax: 2100, captionWithTagsMax: 2200, instagramPicturesMin: 2, instagramPicturesMax: 10,
+  listCap: 60, // GET /api/image-posts returns at most this many (api-imageposts.js: limit 60)
 });
 
 // ---------- endpoints (verb + path, one table) ----------
@@ -86,7 +87,7 @@ export function buildList(rows, { filter = 'all' } = {}) {
   for (const r of all) { const g = groupOf(r.state); if (g) counts[g] += 1; }
   const f = parseFilter(filter);
   const shown = f === 'all' ? all : all.filter((r) => groupOf(r.state) === f);
-  return Object.freeze({ filter: f, total: all.length, counts: Object.freeze(counts), needsYou: counts.review, cards: Object.freeze(shown.map(cardOf)), empty: all.length === 0 });
+  return Object.freeze({ filter: f, total: all.length, capped: all.length >= LIMITS.listCap, counts: Object.freeze(counts), needsYou: counts.review, cards: Object.freeze(shown.map(cardOf)), empty: all.length === 0 });
 }
 
 /** J / K: the next selection in a list of `count` posts. -1 = nothing selected yet. It stops at both ends. */
@@ -170,6 +171,17 @@ export function addTag(tags, input) {
 }
 
 export const removeTag = (tags, tag) => tags.filter((t) => t !== tag);
+
+/**
+ * What he typed and has not saved: { slides: how many slides have changed text, caption: caption or hashtags changed, count }. Typing the saved text
+ * back is not a change. While count > 0 the page does not approve or publish (the server would act on the OLD text).
+ */
+export function unsavedChanges(m, ui = {}) {
+  const slides = Object.entries(ui.drafts ?? {}).filter(([i, values]) => Object.entries(values).some(([key, v]) => v !== m.slides[Number(i)]?.values?.[key])).length;
+  const c = ui.caption;
+  const caption = Boolean(c) && (c.text !== m.caption.text || c.tags.join(' ') !== m.caption.tags.join(' '));
+  return { slides, caption, count: slides + (caption ? 1 : 0) };
+}
 
 /** An approved post goes back to Your turn when anything on it is edited (store.js updateCaption / updateSpec). */
 export const afterEdit = (state) => (state === 'approved' ? 'review' : state);

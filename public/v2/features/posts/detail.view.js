@@ -9,7 +9,7 @@ import { field } from '../../ui/field.js';
 import { optionCard } from '../../ui/option-card.js';
 import { STRINGS } from '../../strings/en.js';
 import { postTag } from './list.view.js';
-import { LIMITS, canAddSlide, langOf } from './posts.api.js';
+import { LIMITS, canAddSlide, langOf, unsavedChanges } from './posts.api.js';
 
 const T = STRINGS.posts;
 const PLATFORMS = Object.freeze([['instagram', 'Instagram'], ['facebook', 'Facebook'], ['youtube', 'YouTube']]);
@@ -23,7 +23,7 @@ const section = (ui, id, summary, body) => html`<details class="pp-psec" id="pp-
 // ---------- status box ----------
 function statusBox(m, ui) {
   const s = m.status;
-  const primary = s.primary ? button({ variant: 'neo', size: 'lg', label: s.primary.label, action: s.primary.action, busy: s.primary.busy }) : '';
+  const primary = s.primary ? button({ variant: 'neo', size: 'lg', label: s.primary.label, action: s.primary.action, busy: s.primary.busy, disabledReason: unsavedChanges(m, ui).count ? T.actions.unsaved : null }) : '';
   return html`<div class="statusbox" data-tone="${s.tone}"><div>${postTag(s.tag, m.state)}<p class="status-line">${s.line}</p>${s.sub ? html`<p class="status-sub">${s.sub}</p>` : ''}${s.error ? html`<p class="status-sub pp-warn">${s.error}</p>` : ''}</div>${primary}</div>${ui.error ? html`<div class="errbox pp-perr" id="pp-perr">${icon('alert')}<p class="errbox-what">${ui.error}</p></div>` : ''}`;
 }
 
@@ -74,9 +74,9 @@ function chips(tags, ui, editable) {
 function captionForm(m, ui) {
   const c = ui.caption ?? { text: m.caption.text, tags: m.caption.tags };
   const k = m.caption.counts;
-  const sources = m.evidence.length ? html`<h3 class="h3">${T.check.sources}</h3><ul class="small pp-sources">${m.evidence.map((e) => html`<li>${e.url ? html`<a href="${e.url}" target="_blank" rel="noopener noreferrer">${e.title}</a>` : e.title} · ${e.publisher}</li>`)}</ul>` : '';
+  const sources = m.evidence.length ? html`<h2 class="h3">${T.check.sources}</h2><ul class="small pp-sources">${m.evidence.map((e) => html`<li>${e.url ? html`<a href="${e.url}" target="_blank" rel="noopener noreferrer">${e.title}</a>` : e.title} · ${e.publisher}</li>`)}</ul>` : '';
   const copy = button({ size: 'sm', variant: 'quiet', label: T.caption.copy, icon: 'copy', action: 'copy' });
-  if (!m.editable) return html`<section class="pp-pform"><h3 class="h3">${T.caption.title}</h3><p class="pp-capro">${c.text}</p><p class="small">${c.tags.join(' ')}</p><div class="pp-prow">${copy}</div>${sources}</section>`;
+  if (!m.editable) return html`<section class="pp-pform"><h2 class="h3">${T.caption.title}</h2><p class="pp-capro">${c.text}</p><p class="small">${c.tags.join(' ')}</p><div class="pp-prow">${copy}</div>${sources}</section>`;
   const hint = html`${fmtHtml(T.caption.counter, { n: html`<span data-n="cap">${k.chars}</span>`, max: LIMITS.captionMax.toLocaleString('en-US') })} · ${fmtHtml(T.caption.withTags, { n: html`<span data-n="ig">${k.withTags}</span>`, max: LIMITS.captionWithTagsMax.toLocaleString('en-US') })} · ${T.caption.noLinks}`;
   const over = k.overInstagram ? html`<p class="err">${icon('alert')}<span>${fmt(T.caption.overInstagram, { max: LIMITS.captionWithTagsMax.toLocaleString('en-US') })}</span></p>` : '';
   const addRow = c.tags.length < LIMITS.hashtagsMax
@@ -102,13 +102,13 @@ function markForm(platform, name) {
   return html`<div class="pp-markbox"><p class="small">${T.where.markTitle}</p>${field({ id: `pm-url-${platform}`, label: T.where.markUrl, type: 'url', attrs: { 'data-mark-url': platform } })}<button class="btn btn-sm" type="button" data-action="mark-posted" data-platform="${platform}">${fmt(T.where.mark, { name })}</button></div>`;
 }
 
-function destination(m, platform, name) {
+function destination(m, platform, name, ui) {
   const w = m.where[platform];
   const missing = (w.missing ?? []).length ? html`<details class="small"><summary>${T.where.missingTitle}</summary><ul>${w.missing.map((x) => html`<li>${x}</li>`)}</ul></details>` : '';
   let body;
   if (w.posted) body = html`<p class="small">${fmt(T.where.postedAt, { name })}${w.url ? html` · <a href="${w.url}" target="_blank" rel="noopener noreferrer">${T.where.openPost}</a>` : ''}</p>`;
   else if (platform === 'facebook' && m.state === 'approved' && w.ready) {
-    body = html`${w.halfSent ? html`<p class="small pp-warn">${T.where.facebookAgain}</p>` : ''}<div class="pp-prow">${button({ size: 'sm', label: w.page ? fmt(T.where.publishFacebookPage, { page: w.page }) : T.where.publishFacebook, action: 'publish-facebook', busy: m.busy })}</div>`;
+    body = html`${w.halfSent ? html`<p class="small pp-warn">${T.where.facebookAgain}</p>` : ''}<div class="pp-prow">${button({ size: 'sm', label: w.page ? fmt(T.where.publishFacebookPage, { page: w.page }) : T.where.publishFacebook, action: "publish-facebook", busy: m.busy, disabledReason: unsavedChanges(m, ui).count ? T.actions.unsaved : null })}</div>`;
   } else if (platform === 'youtube') body = html`<p class="small">${T.where.youtubeHow}</p>`;
   else body = missing;
   return html`<li class="pp-pdest"><p class="pp-pdest-name"><strong>${name}</strong> <span class="small">${destLine(m, platform)}</span></p>${body}${!w.posted && MARKABLE.has(m.state) ? markForm(platform, name) : ''}</li>`;
@@ -120,7 +120,7 @@ function destLine(m, platform) {
 }
 
 function where(m, ui) {
-  const list = PLATFORMS.map(([p, name]) => destination(m, p, name));
+  const list = PLATFORMS.map(([p, name]) => destination(m, p, name, ui));
   const reject = m.editable ? html`<div class="pp-prow">${button({ size: 'sm', variant: 'quiet', label: T.actions.reject, action: 'reject', disabledReason: m.busy ? T.actions.busy : null })}</div>` : '';
   return section(ui, 'where', T.where.title, html`<ul class="pp-pwhere">${list}</ul><p class="small pp-muted">${icon('clock')} ${T.where.schedule}</p>${reject}`);
 }

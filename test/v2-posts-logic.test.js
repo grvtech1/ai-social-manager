@@ -484,7 +484,7 @@ test('controller: typed slide text is sent as the whole slide list with only tha
   await render(page, ['p9'], {}, deps);
   await click({ 'data-action': 'slide-save' });
   assert.equal(log.sent.length, 0, 'nothing typed: nothing sent');
-  assert.equal(log.said.at(-1)[1], S.posts.slide.noChange);
+  assert.equal(log.toasts.at(-1), S.posts.slide.noChange, 'said as a visible toast, which also announces it');
   type('hook', 'A new *hook* here');
   await click({ 'data-action': 'slide-save' });
   const [name, id, body] = log.sent[0];

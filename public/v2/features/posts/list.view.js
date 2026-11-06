@@ -10,7 +10,7 @@ import { optionCard } from '../../ui/option-card.js';
 import { field } from '../../ui/field.js';
 import { createDialog, dialogButton } from '../../ui/pp-dialog.js';
 import { STRINGS } from '../../strings/en.js';
-import { FILTERS } from './posts.api.js';
+import { FILTERS, LIMITS } from './posts.api.js';
 
 const T = STRINGS.posts;
 const TAG = Object.freeze({
@@ -39,13 +39,13 @@ function card(c) {
 }
 
 function filterBar(model) {
-  const items = FILTERS.map((f) => html`<label><input type="radio" name="pfilter" value="${f}"${attr('checked', f === model.filter ? true : null)}><span>${T.filters[f]} <span class="num">${model.counts[f]}</span></span></label>`);
+  const items = FILTERS.map((f) => html`<label><input type="radio" name="pfilter" value="${f}"${attr('checked', f === model.filter ? true : null)}><span>${T.filters[f]} <span class="num">${model.counts[f]}${model.capped ? "+" : ""}</span></span></label>`);
   return html`<fieldset class="seg pp-pfilter"><legend class="u-sr-only">${T.filters.label}</legend>${items}</fieldset>`;
 }
 
 function summary(model) {
   const needs = model.needsYou ? plural(model.needsYou, T.summary.needs) : T.summary.none;
-  return html`<strong>${needs}</strong> · ${plural(model.total, T.summary.total)}`;
+  return html`<strong>${needs}</strong> · ${model.capped ? fmt(T.summary.totalCapped, { n: LIMITS.listCap }) : plural(model.total, T.summary.total)}`;
 }
 
 function emptyState() {
@@ -59,7 +59,7 @@ export function listHtml(model, ui = {}) {
   const grid = model.cards.length
     ? html`<ul class="pp-pgrid" aria-label="${T.list.label}">${model.cards.map(card)}</ul>`
     : html`<p class="pp-muted">${T.list.noneShown}</p>`;
-  return html`${head}<div class="pp-posts"><div class="pp-pbar">${filterBar(model)}${button({ variant: 'neo', label: T.make.button, icon: 'plus', action: 'make' })}</div><p class="small pp-muted pp-keyhint">${T.list.keysHint}</p>${grid}</div>`;
+  return html`${head}<div class="pp-posts"><div class="pp-pbar">${filterBar(model)}${button({ variant: 'neo', label: T.make.button, icon: 'plus', action: 'make' })}</div>${model.capped ? html`<p class="small pp-muted">${T.summary.capNote}</p>` : ""}<p class="small pp-muted pp-keyhint">${T.list.keysHint}</p>${grid}</div>`;
 }
 
 export function errorHtml(what) {

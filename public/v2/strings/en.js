@@ -98,7 +98,7 @@ export const STRINGS = deepFreeze({
     templateNotFor: 'Not for {kind}',
     states: { making: 'Being made', review: 'Your turn', approved: 'Ready', publishing: 'Publishing', published: 'Published', failed: 'Needs fix', rejected: 'Rejected' },
     filters: { label: 'Show', all: 'All', review: 'Your turn', approved: 'Ready', published: 'Published', failed: 'Needs fix' },
-    summary: { needs: { one: '{n} post needs you', other: '{n} posts need you' }, total: { one: '{n} post in total', other: '{n} posts in total' }, none: 'Nothing needs you right now' },
+    summary: { needs: { one: '{n} post needs you', other: '{n} posts need you' }, total: { one: '{n} post in total', other: '{n} posts in total' }, none: 'Nothing needs you right now', totalCapped: '{n} or more posts in total', capNote: 'Only the newest 60 posts are shown, so the numbers can be higher.' },
     list: {
       label: 'Image posts', shown: { one: '{n} post shown', other: '{n} posts shown' }, noneShown: 'No posts in this view', slides: { one: '{n} slide', other: '{n} slides' },
       aboutMinute: 'About a minute', postedOn: 'Posted on {names}', notPosted: 'Not posted yet', open: 'Open', loadFailed: 'Image posts did not load. Check that the app is running, then try again.', retry: 'Try again',
@@ -169,7 +169,7 @@ export const STRINGS = deepFreeze({
     actions: {
       reject: 'Reject', rejectTitle: 'Reject this post?', rejectBody: 'It will not be posted. You can make a new one.', rejectReason: 'Why? (optional, helps the next one)', rejected: 'Post rejected.',
       rewrite: 'Ask the app to rewrite', approved: 'Approved. It is locked and ready to publish.', publishStarted: 'Publishing to Instagram. This page refreshes by itself.', facebookStarted: 'Publishing to Facebook. This page refreshes by itself.',
-      failed: 'That did not work: {why}', busy: 'Wait for the app to finish this post.', unknown: 'Something went wrong. Try again.',
+      failed: 'That did not work: {why}', unsaved: 'You have unsaved changes. Save them first with the Save buttons in the forms.', busy: 'Wait for the app to finish this post.', unknown: 'Something went wrong. Try again.',
     },
     sources: 'Sources',
   },
