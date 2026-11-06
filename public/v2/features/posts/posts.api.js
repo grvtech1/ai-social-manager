@@ -25,6 +25,8 @@ export const ENDPOINTS = Object.freeze({
   create: ['POST', () => '/api/image-posts'],
   get: ['GET', (id) => `/api/image-posts/${id}`],
   hook: ['POST', (id) => `/api/image-posts/${id}/hook`],
+  moveSlide: ['POST', (id) => `/api/image-posts/${id}/slides/move`],
+  duplicateSlide: ['POST', (id) => `/api/image-posts/${id}/slides/duplicate`],
   slides: ['PUT', (id) => `/api/image-posts/${id}/slides`],
   caption: ['PUT', (id) => `/api/image-posts/${id}/caption`],
   rewrite: ['POST', (id) => `/api/image-posts/${id}/rewrite`],
@@ -157,15 +159,44 @@ export function editSlide(slides, index, values) {
 /** Every slide with the unsaved text he typed ({ <index>: { <key>: text } }) applied. The input is not changed. */
 export const applyDrafts = (slides, drafts = {}) => Object.entries(drafts).reduce((acc, [i, values]) => editSlide(acc, Number(i), values), slides);
 
-/** Per slide: { index, locked, canRemove, reason }. The cover stays first, the call to action last, only his own photo or screenshot slides go, never below 4. */
-export function slideRules(slides) {
+// The looks that need their slides in a fixed order or number (spec.js templateIssues, in his words): the quiz answer is second, the three rank slides
+// count down right after the cover, a Mistake post has one wrong then one right example. The server refuses with the same sentences (edits.js).
+const PINNED = Object.freeze({ quiz: ['answer'], top3: ['rank'], mistake: ['example'] });
+const swapBlocked = (template, a, b) => (template === 'quiz' && (a.type === 'answer' || b.type === 'answer'))
+  || (template === 'top3' && (a.type === 'rank' || b.type === 'rank'))
+  || (template === 'mistake' && a.type === 'example' && b.type === 'example');
+const yes = Object.freeze({ ok: true, reason: null });
+const no = (reason) => Object.freeze({ ok: false, reason });
+
+/** Move the slide at `i` one place (step -1 up, +1 down): { ok, reason }. Moving is swapping with the neighbour. */
+function moveRule(slides, i, step, template) {
+  const last = slides.length - 1;
+  if (i === 0 || i === last) return no(T.slide.locked);
+  const j = i + step;
+  if (j <= 0) return no(T.slide.firstStays);
+  if (j >= last) return no(T.slide.lastStays);
+  return swapBlocked(template, slides[i], slides[j]) ? no(T.slide.pins.move[template]) : yes;
+}
+
+function copyRule(slides, i, template) {
+  if (i === 0 || i === slides.length - 1) return no(T.slide.copyEnds);
+  if (PINNED[template]?.includes(slides[i].type)) return no(T.slide.pins.copy[template]);
+  return slides.length >= LIMITS.slidesMax ? no(fmt(T.slide.atMax, { max: LIMITS.slidesMax })) : yes;
+}
+
+/**
+ * Per slide: { index, locked, canRemove, reason, up, down, copy }. The cover stays first, the call to action last, only his own photo or screenshot
+ * slides go (never below 4); up, down and copy are { ok, reason } for Move slide up / down and Duplicate (4 to 9 slides, the look's order).
+ */
+export function slideRules(slides, template = null) {
   const last = slides.length - 1;
   return slides.map((s, index) => {
     const locked = (index === 0 && s.type === 'cover') || (index === last && s.type === 'cta');
-    if (locked) return Object.freeze({ index, locked, canRemove: false, reason: T.slide.locked });
-    if (s.type !== 'shot') return Object.freeze({ index, locked, canRemove: false, reason: T.slide.onlyPhoto });
-    if (slides.length <= LIMITS.slidesMin) return Object.freeze({ index, locked, canRemove: false, reason: fmt(T.slide.atMin, { min: LIMITS.slidesMin }) });
-    return Object.freeze({ index, locked, canRemove: true, reason: null });
+    const moves = { up: moveRule(slides, index, -1, template), down: moveRule(slides, index, 1, template), copy: copyRule(slides, index, template) };
+    if (locked) return Object.freeze({ index, locked, canRemove: false, reason: T.slide.locked, ...moves });
+    if (s.type !== 'shot') return Object.freeze({ index, locked, canRemove: false, reason: T.slide.onlyPhoto, ...moves });
+    if (slides.length <= LIMITS.slidesMin) return Object.freeze({ index, locked, canRemove: false, reason: fmt(T.slide.atMin, { min: LIMITS.slidesMin }), ...moves });
+    return Object.freeze({ index, locked, canRemove: true, reason: null, ...moves });
   });
 }
 
@@ -236,13 +267,13 @@ const valuesOf = (slide) => Object.fromEntries(slideFields(slide).map((f) => [f.
 function slidesOf(d) {
   const specSlides = Array.isArray(d.spec?.slides) ? d.spec.slides : [];
   const files = Array.isArray(d.slideFiles) ? d.slideFiles : [];
-  const rules = slideRules(specSlides);
+  const rules = slideRules(specSlides, d.template);
   return specSlides.map((s, i) => {
     const lines = (Array.isArray(d.slideText?.[i]) ? d.slideText[i] : []).map(plain).filter(Boolean);
     const image = [files[i]?.jpg, files[i]?.png].find(ownFile) ?? null;
     return Object.freeze({
       index: i, n: i + 1, type: s.type, isCover: i === 0 && s.type === 'cover', isLast: i === specSlides.length - 1, image, lines,
-      label: fmt(T.detail.slideLabel, { i: i + 1, n: specSlides.length, text: clip(lines.slice(0, 2).join('. '), 160) }), canRemove: rules[i].canRemove, locked: rules[i].locked, reason: rules[i].reason, fields: slideFields(s), values: valuesOf(s),
+      label: fmt(T.detail.slideLabel, { i: i + 1, n: specSlides.length, text: clip(lines.slice(0, 2).join('. '), 160) }), canRemove: rules[i].canRemove, locked: rules[i].locked, reason: rules[i].reason, moves: { up: rules[i].up, down: rules[i].down, copy: rules[i].copy }, fields: slideFields(s), values: valuesOf(s),
     });
   });
 }

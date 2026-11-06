@@ -14,7 +14,7 @@ import { absInMedia, approveImagePost, getImagePost, listImagePosts, markPosted,
 import { facebookReadiness, instagramReadiness } from '../imageposts/jobs.js';
 import { getAccount } from '../publishing/oauth.js';
 import { valueCheck } from '../imageposts/value-check.js';
-import { addPhoto, checkAddPhoto, swapHook } from '../imageposts/edits.js';
+import { addPhoto, checkAddPhoto, duplicateSlide, moveSlide, swapHook } from '../imageposts/edits.js';
 import { addCommonsPhoto, removePhotoAsset, searchCommonsPhotos, withLocalThumbs } from '../imageposts/photos.js';
 import { TEMPLATE_RULES } from '../imageposts/templates/rules.js';
 
@@ -38,6 +38,8 @@ const shotBody = z.object({
   after: z.number().int().min(0).max(20),
 }).strict();
 const postedBody = z.object({ platform: z.enum(['youtube', 'instagram', 'facebook']), url: z.string().trim().max(500).nullish() }).strict();
+const moveBody = z.object({ index: z.number().int().min(0).max(20), to: z.number().int().min(0).max(20) }).strict();
+const duplicateBody = z.object({ index: z.number().int().min(0).max(20) }).strict();
 const hookBody = z.object({ hook: z.string().trim().min(3).max(80) }).strict();
 const photoSearchBody = z.object({ q: z.string().trim().min(2).max(100) }).strict();
 const photoBody = z.object({
@@ -161,6 +163,22 @@ export function registerImagePosts(router, ctx) {
     const body = parse(hookBody, await readJson(req, 2_000));
     if (activeJob(db, id)) throw conflict('This post is still being made', 'Wait for it to finish.');
     const { post, job } = swapHook(db, id, body.hook);
+    ok(res, { post: summary(post), job }, 202);
+  });
+
+  // Move one slide, or copy one (wave 4). The server works on the slides it holds now, never on a copy from the browser, so a stale page cannot
+  // overwrite a newer edit. Same rules as every slide edit (edits.js): back to review, drawn again, 4 to 9 slides, cover first, call to action last.
+  router.post('/api/image-posts/:id/slides/move', async (req, res, { id }) => {
+    const body = parse(moveBody, await readJson(req, 1_000));
+    if (activeJob(db, id)) throw conflict('This post is still being made', 'Wait for it to finish.');
+    const { post, job } = moveSlide(db, id, body);
+    ok(res, { post: summary(post), job }, 202);
+  });
+
+  router.post('/api/image-posts/:id/slides/duplicate', async (req, res, { id }) => {
+    const body = parse(duplicateBody, await readJson(req, 1_000));
+    if (activeJob(db, id)) throw conflict('This post is still being made', 'Wait for it to finish.');
+    const { post, job } = duplicateSlide(db, id, body);
     ok(res, { post: summary(post), job }, 202);
   });
 

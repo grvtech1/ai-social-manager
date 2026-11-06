@@ -54,6 +54,7 @@ const deps = {
   send: async (name, id, body) => {
     window.__sent.push({ name, id, body });
     if (name === 'approve') post = { ...post, state: 'approved' };
+    if (name === 'moveSlide' || name === 'duplicateSlide') post = { ...post, state: 'generating', job: { id: 'j1', type: 'imagepost.make', status: 'running' } };
     return { ok: true };
   },
   say(kind, text) { document.getElementById(kind === 'assertive' ? 'alert-region' : 'announce-polite').textContent = text; },
@@ -258,4 +259,60 @@ test('post at 390: the page is <= 2,900 px, Look / Checks / Where start closed, 
   assert.equal(await evalJs('document.documentElement.scrollWidth <= document.documentElement.clientWidth'), true, 'no sideways overflow');
   assert.deepEqual(JSON.parse(await evalJs(SMALL_TARGETS)), [], 'no target under 44 px');
   assert.equal(await evalJs(PRIMARIES), 1, 'one primary');
+});
+
+// ---------- wave 4: move and duplicate a slide, the phone pass ----------
+test('post at 1440: Move slide 3 up asks for 2 to 1, shows the result, selects slide 2 and puts focus on the moved slide', { skip, timeout: 120_000 }, async () => {
+  const { evalJs, open } = await boot();
+  await open({ page: 'post', width: 1440 });
+  await evalJs('document.querySelector(".pp-pthumb[data-i=\\"2\\"]").click()');
+  await sleep(150);
+  assert.equal(await evalJs('document.querySelector("[data-action=slide-up]").textContent.trim()'), 'Move slide 3 up');
+  assert.equal(await evalJs('document.querySelector("[data-action=slide-up]").tabIndex'), 0, 'reachable with the keyboard');
+  assert.equal(await evalJs('document.querySelector("[data-action=slide-copy]").textContent.trim()'), 'Duplicate slide 3');
+  await evalJs('document.querySelector("[data-action=slide-up]").focus(); document.querySelector("[data-action=slide-up]").click()');
+  await sleep(400);
+  const sent = JSON.parse(await evalJs('JSON.stringify(window.__sent)'));
+  assert.deepEqual([sent.at(-1).name, sent.at(-1).body], ['moveSlide', { index: 2, to: 1 }]);
+  assert.match(await evalJs('document.querySelector(".pp-result").textContent'), /Slide 3 moved up\. It is now slide 2 of 7\./);
+  assert.equal(await evalJs('document.querySelector(".pp-pthumb[aria-current=true]").getAttribute("data-i")'), '1');
+  assert.equal(await evalJs('document.activeElement.classList.contains("pp-pthumb") && document.activeElement.getAttribute("data-i")'), '1', 'focus follows the moved slide');
+  assert.equal(await evalJs('document.querySelectorAll("#view .btn-neo, #view .btn-primary").length'), 0, 'the post is being redrawn: no primary until it is back');
+});
+
+test('post at 1440: the cover has all three slide actions off, with one visible reason', { skip, timeout: 120_000 }, async () => {
+  const { evalJs, open } = await boot();
+  await open({ page: 'post', width: 1440 });
+  assert.equal(await evalJs('["slide-up","slide-down","slide-copy"].every((a) => document.querySelector("[data-action=" + a + "]").getAttribute("aria-disabled") === "true")'), true);
+  assert.match(await evalJs('document.getElementById("pp-ptool-why").textContent'), /The cover stays first and the last slide stays last\./);
+});
+
+test('post at 390: the slide actions are 44 px, the one primary is fixed in the thumb zone and steps aside while typing', { skip, timeout: 120_000 }, async () => {
+  const { evalJs, open } = await boot();
+  await open({ page: 'post', width: 390 });
+  assert.equal(await evalJs('[...document.querySelectorAll(".pp-ptools .btn")].filter((b) => b.getBoundingClientRect().height < 43.5).length'), 0, 'slide actions are 44 px');
+  const box = JSON.parse(await evalJs('JSON.stringify((() => { const r = document.querySelector(".statusbox .btn-neo").getBoundingClientRect(); return { top: r.top, bottom: r.bottom, h: r.height, fixed: getComputedStyle(document.querySelector(".statusbox .btn-neo")).position }; })())'));
+  assert.equal(box.fixed, 'fixed');
+  assert.ok(box.bottom <= 844 && box.top > 844 * 0.6, `Approve is in the lower part of the screen (${box.top}-${box.bottom} of 844)`);
+  assert.ok(box.h >= 43.5, 'and 44 px tall');
+  await evalJs('window.scrollTo(0, document.documentElement.scrollHeight)');
+  await sleep(150);
+  assert.equal(await evalJs('Math.round(document.querySelector(".statusbox .btn-neo").getBoundingClientRect().bottom) <= 844'), true, 'still on screen at the end of the page');
+  assert.equal(await evalJs('(() => { const last = [...document.querySelectorAll("#view *")].filter((e) => e.getBoundingClientRect().height > 0).map((e) => e.getBoundingClientRect().bottom).reduce((a, b) => Math.max(a, b), 0); return last <= document.documentElement.scrollHeight; })()'), true);
+  await evalJs('document.querySelector("#pp-cap").focus()');
+  await sleep(150);
+  assert.equal(await evalJs('getComputedStyle(document.querySelector(".statusbox .btn-neo")).position'), 'static', 'it steps aside while the caption is typed in');
+  const page = await evalJs('document.documentElement.scrollHeight');
+  assert.ok(page <= LIMIT.postPhone, `the post page is ${page} px tall at 390 with the slide actions (limit ${LIMIT.postPhone})`);
+});
+
+test('list at 390: one column of compact rows, the first rows end within the first screen and a half', { skip, timeout: 120_000 }, async () => {
+  const { evalJs, open } = await boot();
+  await open({ page: 'list', width: 390 });
+  const lefts = JSON.parse(await evalJs('JSON.stringify([...document.querySelectorAll(".pp-pcard")].map((c) => Math.round(c.getBoundingClientRect().left)))'));
+  assert.equal(new Set(lefts).size, 1, 'one column');
+  const first = await evalJs('Math.round(document.querySelector(".pp-pcard").getBoundingClientRect().height)');
+  assert.ok(first <= 190, `a row is ${first} px tall (compact)`);
+  const page = await evalJs('document.documentElement.scrollHeight');
+  assert.ok(page <= LIMIT.listPhone, `the list is ${page} px tall (limit ${LIMIT.listPhone})`);
 });

@@ -1,0 +1,181 @@
+// Move and duplicate a slide on an image post (wave 4, parity row 1). Both go through updateSpec like every other slide edit: an approved post goes back
+// to his review (it is drawn again by a queued job), a live or busy post cannot change, the 4 to 9 slide rule and the template rules hold, the cover stays first
+// and the call to action stays last, and every refusal is a plain sentence (never "slides.2: ..."). The routes take strict zod bodies. No network.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Readable } from 'node:stream';
+import { freshDb, settingsFor } from './helpers.js';
+import { createImagePost, getImagePost, markPosted } from '../src/imageposts/store.js';
+import { moveSlide, duplicateSlide } from '../src/imageposts/edits.js';
+import { TEMPLATE_SAMPLES, CLASSIC_SAMPLE } from '../src/imageposts/templates/samples.js';
+import { registerImagePosts } from '../src/web/api-imageposts.js';
+
+const point = (n) => ({ type: 'point', heading: `Point ${n}`, body: `Body of point ${n}.`, sourceIds: [], icon: null, teaser: null });
+const classic = (middle = 4) => ({ ...CLASSIC_SAMPLE, slides: [CLASSIC_SAMPLE.slides[0], ...Array.from({ length: middle }, (_, i) => point(i + 1)), CLASSIC_SAMPLE.slides.at(-1)] });
+const titles = (post) => post.spec.slides.map((s) => s.heading ?? s.type);
+
+function setup() {
+  const db = freshDb();
+  const settings = settingsFor(db);
+  const routes = new Map();
+  const router = Object.fromEntries(['get', 'post', 'put', 'patch', 'del'].map((m) => [m, (p, h) => routes.set(`${m.toUpperCase()} ${p}`, h)]));
+  registerImagePosts(router, { db, getSettings: () => settings, quickTunnel: null });
+  const call = async (key, params = {}, body = null) => {
+    const req = Object.assign(Readable.from(body ? [Buffer.from(JSON.stringify(body))] : []), { headers: {} });
+    const res = { writeHead(status) { this.status = status; }, end(text) { this.body = JSON.parse(text); }, setHeader() {} };
+    await routes.get(key)(req, res, params, new URL('http://127.0.0.1/x'));
+    return res;
+  };
+  const post = (spec, state = 'review') => {
+    const p = createImagePost(db, { kind: spec.kind, title: spec.title, origin: 'manual', template: spec.template });
+    db.run('UPDATE image_posts SET spec_json = ?, state = ? WHERE id = ?', JSON.stringify(spec), state, p.id);
+    return p.id;
+  };
+  const jobs = (id) => db.all("SELECT payload_json FROM jobs WHERE type = 'imagepost.make' AND status = 'queued' AND json_extract(payload_json, '$.postId') = ?", id);
+  return { db, call, post, jobs };
+}
+
+test('moving a slide changes the order, sends an approved post back to review and queues one redraw', () => {
+  const { db, post, jobs } = setup();
+  const id = post(classic(), 'approved');
+  const before = titles(getImagePost(db, id));
+  assert.deepEqual(before, ['cover', 'Point 1', 'Point 2', 'Point 3', 'Point 4', 'cta']);
+  const { post: after, job } = moveSlide(db, id, { index: 3, to: 2 });
+  assert.deepEqual(titles(after), ['cover', 'Point 1', 'Point 3', 'Point 2', 'Point 4', 'cta']);
+  assert.equal(after.state, 'generating', 'an approved post needs his eyes again');
+  assert.equal(after.approvedHash, null);
+  assert.ok(job.id);
+  assert.equal(jobs(id).length, 1);
+  assert.throws(() => moveSlide(db, id, { index: 2, to: 1 }), /still being made/, 'one change at a time');
+  db.close();
+});
+
+test('a slide can jump more than one place; the other slides keep their order', () => {
+  const { db, post } = setup();
+  const id = post(classic(5));
+  const { post: after } = moveSlide(db, id, { index: 1, to: 4 });
+  assert.deepEqual(titles(after), ['cover', 'Point 2', 'Point 3', 'Point 4', 'Point 1', 'Point 5', 'cta']);
+  db.close();
+});
+
+test('the cover stays first and the call to action stays last: neither moves and nothing moves onto their place', () => {
+  const { db, post } = setup();
+  const id = post(classic());
+  for (const args of [{ index: 0, to: 2 }, { index: 5, to: 2 }, { index: 2, to: 0 }, { index: 2, to: 5 }]) {
+    assert.throws(() => moveSlide(db, id, args), (err) => /cover stays first and the last slide stays last/.test(err.message), JSON.stringify(args));
+  }
+  assert.deepEqual(titles(getImagePost(db, id)), ['cover', 'Point 1', 'Point 2', 'Point 3', 'Point 4', 'cta'], 'nothing changed');
+  db.close();
+});
+
+test('a move that goes nowhere or to a slide that does not exist is refused in plain words', () => {
+  const { db, post } = setup();
+  const id = post(classic());
+  assert.throws(() => moveSlide(db, id, { index: 2, to: 2 }), /already there/);
+  assert.throws(() => moveSlide(db, id, { index: 9, to: 2 }), /no slide 10/i);
+  assert.throws(() => moveSlide(db, id, { index: 2, to: -1 }), /no slide 0/i);
+  assert.throws(() => moveSlide(db, id, { index: 1.5, to: 2 }), /whole/i);
+  db.close();
+});
+
+test('a template that needs an order keeps it: the quiz answer stays second, the rank slides count down, the wrong example stays first', () => {
+  const { db, post } = setup();
+  const top3 = post(TEMPLATE_SAMPLES.top3);
+  assert.throws(() => moveSlide(db, top3, { index: 4, to: 3 }), /Top 3.*rank slides stay in order/);
+  assert.throws(() => moveSlide(db, top3, { index: 2, to: 1 }), /Top 3.*rank slides stay in order/);
+  const quiz = post(TEMPLATE_SAMPLES.quiz);
+  assert.throws(() => moveSlide(db, quiz, { index: 2, to: 1 }), /Quiz.*answer slide stays second/);
+  const mistake = post(TEMPLATE_SAMPLES.mistake);
+  assert.throws(() => moveSlide(db, mistake, { index: 2, to: 1 }), /Mistake vs right.*wrong example/);
+  assert.equal(moveSlide(db, mistake, { index: 3, to: 2 }).post.spec.slides[2].type, 'prompt', 'the prompt can move up');
+  for (const id of [top3, quiz]) assert.equal(getImagePost(db, id).state, 'review', 'a refused move changes nothing');
+  db.close();
+});
+
+test('duplicating puts a copy right after the slide, up to 9 slides, never the cover or the call to action', () => {
+  const { db, post, jobs } = setup();
+  const id = post(classic(), 'approved');
+  const { post: after, job } = duplicateSlide(db, id, { index: 2 });
+  assert.deepEqual(titles(after), ['cover', 'Point 1', 'Point 2', 'Point 2', 'Point 3', 'Point 4', 'cta']);
+  assert.notEqual(after.spec.slides[2], after.spec.slides[3]);
+  assert.equal(after.state, 'generating');
+  assert.equal(after.approvedHash, null);
+  assert.ok(job.id);
+  assert.equal(jobs(id).length, 1);
+  const full = post(classic(7));
+  assert.equal(getImagePost(db, full).spec.slides.length, 9);
+  assert.throws(() => duplicateSlide(db, full, { index: 2 }), /at most 9 slides/);
+  const small = post(classic());
+  for (const index of [0, 5]) assert.throws(() => duplicateSlide(db, small, { index }), /cover and the last slide cannot be copied/);
+  assert.throws(() => duplicateSlide(db, small, { index: 8 }), /no slide 9/i);
+  db.close();
+});
+
+test('a slide the look needs exactly one of cannot be copied, and the refusal says so', () => {
+  const { db, post } = setup();
+  assert.throws(() => duplicateSlide(db, post(TEMPLATE_SAMPLES.quiz), { index: 1 }), /Quiz.*one answer slide/);
+  assert.throws(() => duplicateSlide(db, post(TEMPLATE_SAMPLES.top3), { index: 2 }), /Top 3.*rank slides/);
+  assert.throws(() => duplicateSlide(db, post(TEMPLATE_SAMPLES.mistake), { index: 1 }), /Mistake vs right.*one wrong and one right/);
+  assert.equal(duplicateSlide(db, post(TEMPLATE_SAMPLES.mistake), { index: 3 }).post.spec.slides.length, 6, 'the prompt can be copied');
+  db.close();
+});
+
+test('a post that is published, being published, still being made, set aside or without slides cannot change', () => {
+  const { db, post } = setup();
+  for (const [state, words] of [['published', /already published/], ['publishing', /being published/], ['generating', /still being made/], ['rejected', /set aside/], ['failed', /did not finish/]]) {
+    const id = post(classic(), state);
+    assert.throws(() => moveSlide(db, id, { index: 2, to: 1 }), words, state);
+    assert.throws(() => duplicateSlide(db, id, { index: 2 }), words, state);
+  }
+  const empty = createImagePost(db, { kind: 'work', title: 'x', origin: 'manual', template: 'classic' });
+  assert.throws(() => moveSlide(db, empty.id, { index: 1, to: 2 }), /no slides yet/);
+  const live = post(classic(), 'approved');
+  markPosted(db, live, { platform: 'instagram', url: null });
+  assert.throws(() => duplicateSlide(db, live, { index: 2 }), /already published/);
+  db.close();
+});
+
+test('no refusal shows a schema path such as "slides.2:"', () => {
+  const { db, post } = setup();
+  const errors = [];
+  const tryIt = (fn) => { try { fn(); } catch (err) { errors.push(err.message); } };
+  const id = post(TEMPLATE_SAMPLES.top3);
+  tryIt(() => moveSlide(db, id, { index: 4, to: 3 }));
+  tryIt(() => moveSlide(db, id, { index: 0, to: 2 }));
+  tryIt(() => duplicateSlide(db, id, { index: 2 }));
+  tryIt(() => duplicateSlide(db, id, { index: 40 }));
+  assert.equal(errors.length, 4);
+  for (const message of errors) assert.doesNotMatch(message, /slides\.\d|top3:|\bcta\b|undefined/, message);
+  db.close();
+});
+
+test('routes: POST .../slides/move and .../slides/duplicate answer 202 with the post and the redraw job, and take strict bodies', async () => {
+  const { db, call, post } = setup();
+  const id = post(classic(), 'approved');
+  const moved = await call('POST /api/image-posts/:id/slides/move', { id }, { index: 3, to: 2 });
+  assert.equal(moved.status, 202);
+  assert.equal(moved.body.data.post.state, 'generating');
+  assert.ok(moved.body.data.job.id);
+  const other = post(classic());
+  const dup = await call('POST /api/image-posts/:id/slides/duplicate', { id: other }, { index: 2 });
+  assert.equal(dup.status, 202);
+  assert.equal(dup.body.data.post.slides, 0, 'the old pictures are gone until the redraw');
+  assert.equal(getImagePost(db, other).spec.slides.length, 7);
+  const third = post(classic());
+  await assert.rejects(call('POST /api/image-posts/:id/slides/move', { id: third }, { index: 2, to: 1, extra: true }), /extra|Unrecognized/i);
+  await assert.rejects(call('POST /api/image-posts/:id/slides/move', { id: third }, { index: '2', to: 1 }), /index/);
+  await assert.rejects(call('POST /api/image-posts/:id/slides/move', { id: third }, { index: 2 }), /to/);
+  await assert.rejects(call('POST /api/image-posts/:id/slides/duplicate', { id: third }, { index: 2, to: 3 }), /Unrecognized|to/i);
+  await assert.rejects(call('POST /api/image-posts/:id/slides/duplicate', { id: third }, { index: 99999 }), /index/);
+  await assert.rejects(call('POST /api/image-posts/:id/slides/move', { id: 'nope' }, { index: 2, to: 1 }), /not found/i);
+  assert.deepEqual(titles(getImagePost(db, third)), ['cover', 'Point 1', 'Point 2', 'Point 3', 'Point 4', 'cta'], 'a bad body changes nothing');
+  db.close();
+});
+
+test('routes: a post with a live job cannot change, and the refusal tells him to wait', async () => {
+  const { db, call, post } = setup();
+  const id = post(classic());
+  await call('POST /api/image-posts/:id/slides/move', { id }, { index: 3, to: 2 });
+  await assert.rejects(call('POST /api/image-posts/:id/slides/duplicate', { id }, { index: 2 }), /still being made/);
+  db.close();
+});
