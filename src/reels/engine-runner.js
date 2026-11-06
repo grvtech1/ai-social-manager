@@ -6,14 +6,16 @@
 //  - Every number and path put in the argument list is checked first; options the code does not know are refused, so
 //    "--allow-outside-paths", "--no-lint" or a gate switched off can never be passed.
 //  - Time is bounded: a timeout is REQUIRED. When it runs out, the job is cancelled, or the child prints more than the output
-//    limit, the whole process tree is killed (taskkill /T /F by its full path) and we wait (bounded) for it to be gone before
-//    we answer, so the caller can remove the folders the child was using.
+//    limit, the whole process tree is killed (taskkill /T /F by its full path). We answer only after BOTH the kill command has
+//    exited and the child has closed, each bounded by killGraceMs (10 s); a kill command that fails or hangs makes us kill the
+//    child directly. So when the promise settles the tree is gone, and the caller can remove the folders the child was using;
+//    only a child that cannot be killed at all is given up on after the bound (and then the caller still goes on).
 //  - The ONLY output trusted is the last non-empty line `RESULT {json}`, and only when it passes the zod schema
 //    (engine-progress.js) AND agrees with how the process ended: its `exit` equals the exit code, ok <=> code ok <=> exit 0, the
 //    tool and the reel id are the ones we asked for. Anything else is engine_no_result or engine_bad_result.
-//  - A failure code is mapped by THIS FILE's table: our own plain-English words, our own retry decision (only a busy lock, low
-//    disk and a locked file retry, each after a wait of at least 2 minutes so the queue never loops). The child's `retryable`
-//    flag and its words are not used, except a short, path-free, control-free detail on a few codes.
+//  - A failure code is mapped by THIS FILE's table: our own plain-English words, our own retry decision (only a busy lock and a
+//    locked file retry, each after a wait of at least 2 minutes so the queue never loops; low disk does NOT retry). The child's
+//    `retryable` flag and its words are not used, except a short, path-free, control-free detail on a few codes.
 //  - We never delete a render lock. The engine clears the lock of a dead owner itself (lib/queue.mjs), so a killed child does not
 //    block the next run.
 import fs from 'node:fs';
@@ -27,7 +29,7 @@ import { isReelId } from './engine-disk.js';
 import { cleanText, createLineSplitter, createProgressTracker, parseResultLine } from './engine-progress.js';
 
 export const ENGINE_DIR = path.resolve(fileURLToPath(new URL('./engine/', import.meta.url)));
-export const ENGINE_TOOLS = Object.freeze({ render: 'render.mjs', make: 'make.mjs' });
+export const ENGINE_TOOLS = Object.freeze({ render: 'render.mjs' }); // make.mjs is not allowed until something uses it
 export const RUNNER_LIMITS = Object.freeze({
   maxOutputBytes: 16 * 1024 * 1024, // stdout + stderr together (a real render prints well under 1 MB); more means a runaway or hostile child
   killGraceMs: 10_000, // after the kill, how long we wait for the process to be reaped
@@ -90,7 +92,7 @@ function describe(r) {
     case 'disk_low': {
       const drive = word(r.drive, /^[A-Za-z]:[\\/]?$/) ?? 'the drive';
       const have = Number.isFinite(r.freeMB) && Number.isFinite(r.minMB) ? ` (${num(r.freeMB)} MB free, needs ${num(r.minMB)} MB)` : '';
-      return { code: 'engine_low_disk', status: 507, wait: 600, message: `Not enough free space on ${drive}${have}. The app will try again later.`, hint: 'Free some disk space.' };
+      return { code: 'engine_low_disk', status: 507, message: `Not enough free space on ${drive}${have}. Free some space, then render again.`, hint: 'Free some disk space.' }; // not retried (plan section 2): it would fail again until a person frees space
     }
     case 'file_locked':
       return { code: 'engine_file_locked', status: 503, wait: 120, message: 'A file was in use by another program (often a virus scanner). The app will try again in about 2 minutes.' };
@@ -138,7 +140,7 @@ function describe(r) {
   }
 }
 
-/** The AppError for a failure RESULT (already checked by the schema). Only busy, low disk and a locked file are retryable. */
+/** The AppError for a failure RESULT (already checked by the schema). Only a busy lock and a locked file are retryable. */
 export function mapEngineFailure(r) {
   const d = describe(r);
   return new AppError(d.code, d.message, {
@@ -172,23 +174,52 @@ export function verifyVideoOutput(result, expectedFile, { lstat = fs.lstatSync }
 
 // ---- the process ----
 
-function killTree(child, _spawn) {
-  if (!child.pid) return;
-  if (process.platform === 'win32') {
+const stillRunning = (child) => child.exitCode === null && child.signalCode === null;
+
+/**
+ * Kill the child and everything it started. Resolves when the kill is DONE, and never later than `graceMs` (a kill command that
+ * hangs must not hold the job). On Windows that is taskkill /T /F by its full path, done when taskkill has exited. When taskkill
+ * cannot start, exits with an error (a non-zero code) or runs out of time, the child is killed directly, if it is still running.
+ * Other systems have no process tree to ask for: only the child is killed there.
+ */
+function killTree(child, _spawn, graceMs) {
+  return new Promise((resolve) => {
+    const direct = () => {
+      if (!stillRunning(child)) return;
+      try {
+        child.kill('SIGKILL');
+      } catch { /* already gone */ }
+    };
+    if (!child.pid) return resolve();
+    if (process.platform !== 'win32') {
+      direct();
+      return resolve();
+    }
+    let killer = null; // the kill command
+    let timer = null;
+    let done = false;
+    const end = (kill) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      if (kill) direct();
+      resolve();
+    };
+    timer = setTimeout(() => {
+      try {
+        killer?.kill();
+      } catch { /* already gone */ }
+      end(true);
+    }, graceMs);
     try {
       const exe = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe');
-      const k = _spawn(exe, ['/T', '/F', '/PID', String(child.pid)], { windowsHide: true, stdio: 'ignore' });
-      k.on('error', () => {
-        try {
-          child.kill('SIGKILL');
-        } catch { /* already gone */ }
-      });
-      return;
-    } catch { /* fall back to the plain kill */ }
-  }
-  try {
-    child.kill('SIGKILL');
-  } catch { /* already gone */ }
+      killer = _spawn(exe, ['/T', '/F', '/PID', String(child.pid)], { windowsHide: true, stdio: 'ignore' });
+      killer.once('error', () => end(true));
+      killer.once('exit', (code) => end(code !== 0));
+    } catch {
+      end(true);
+    }
+  });
 }
 
 const spawnFailed = (err) => new AppError('engine_spawn_failed', 'The reel engine could not be started.', { status: 500, retryable: false, hint: 'Check that Node.js and the engine folder are complete.', details: { errno: String(err?.code ?? 'error').slice(0, 20) } });
@@ -218,7 +249,8 @@ function interpret({ last, exitInfo, tool, reelId, progress, stderr }) {
 /**
  * Run one engine tool to its end. Resolves { result, exitCode, progress, tail } for an ok RESULT; rejects with an AppError for
  * everything else, or with signal.reason when the signal aborts. `timeoutMs` is required (1 ms to 6 h). `log(message, data, level)`
- * receives the progress events. Nothing is left running when the promise settles (the child tree is killed first).
+ * receives the progress events. After a stop (timeout, abort, too much output) the promise settles once the kill command has exited
+ * and the child has closed, at most 2 x killGraceMs later; until then the child tree may still be dying.
  */
 export function runEngine({ tool = 'render', specFile, reelId, options, config, timeoutMs, signal, log = () => {}, engineDir = ENGINE_DIR, baseEnv = process.env, limits = {}, _spawn = spawn } = {}) {
   return new Promise((resolve, reject) => {
@@ -262,6 +294,14 @@ export function runEngine({ tool = 'render', specFile, reelId, options, config, 
     };
 
     const onAbort = () => stop('abort');
+    // After a stop the run ends only when BOTH the kill command has finished (killTree, bounded) and the child has closed (or its
+    // pipes were given up on, or the hard limit in stop() ran out). `closed` is set once the end of the child is known.
+    let killPending = false;
+    let closed = false;
+    function settle() {
+      closed = true;
+      if (!killPending) finish();
+    }
     function finish() {
       if (state.settled) return;
       state.settled = true;
@@ -284,8 +324,12 @@ export function runEngine({ tool = 'render', specFile, reelId, options, config, 
     function stop(reason) {
       if (state.stop || state.settled) return;
       state.stop = reason;
-      killTree(child, _spawn);
-      killTimer = setTimeout(finish, L.killGraceMs); // a child that will not die must not hold the job for ever
+      killPending = true;
+      killTree(child, _spawn, L.killGraceMs).then(() => {
+        killPending = false;
+        if (closed) finish();
+      });
+      killTimer = setTimeout(finish, L.killGraceMs * 2); // the kill command (one grace time at most), then the child's close (one more): nothing holds the job for ever
     }
 
     const onData = (decoder, sink) => (chunk) => {
@@ -304,11 +348,11 @@ export function runEngine({ tool = 'render', specFile, reelId, options, config, 
     });
     child.once('exit', (code, sig) => {
       state.exitInfo = { code, signal: sig };
-      if (!state.settled) exitTimer = setTimeout(finish, L.exitGraceMs);
+      if (!state.settled) exitTimer = setTimeout(settle, L.exitGraceMs);
     });
     child.once('close', (code, sig) => {
       state.exitInfo = { code, signal: sig };
-      finish();
+      settle();
     });
     signal?.addEventListener('abort', onAbort, { once: true });
     timeoutTimer = setTimeout(() => stop('timeout'), timeoutMs);

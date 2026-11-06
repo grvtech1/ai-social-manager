@@ -12,6 +12,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { EventEmitter } from 'node:events';
 import { spawn } from 'node:child_process';
 import { freshDb } from './helpers.js';
 import { claimNext, enqueue, fail, getJob } from '../src/jobs/queue.js';
@@ -124,11 +125,10 @@ test('args: preview, prune, a warn gate and the dry run', () => {
   assert.deepEqual(buildEngineArgs({ ...base, options: { dryRun: true, preview: true } }).slice(-2), ['--dry-run', '--preview']);
 });
 
-test('args: the make tool takes the same options except --out', () => {
-  assert.equal(ENGINE_TOOLS.render, 'render.mjs');
-  assert.equal(ENGINE_TOOLS.make, 'make.mjs');
-  assert.ok(buildEngineArgs({ ...base, tool: 'make', options: { dryRun: true } }).includes('--dry-run'));
-  assert.throws(() => buildEngineArgs({ ...base, tool: 'make', options: { out: path.resolve('C:\\x.mp4') } }), (e) => e.code === 'validation_failed');
+test('args: render is the only tool the app can start (make is not on the list until something uses it)', () => {
+  assert.deepEqual({ ...ENGINE_TOOLS }, { render: 'render.mjs' });
+  assert.ok(Object.isFrozen(ENGINE_TOOLS));
+  assert.throws(() => buildEngineArgs({ ...base, tool: 'make', options: { dryRun: true } }), (e) => e instanceof AppError && e.code === 'validation_failed');
 });
 
 test('args: every bad input is refused before anything is started', () => {
@@ -279,10 +279,12 @@ test('ok: stderr noise does not matter; a warning list is passed on', async (t) 
   assert.equal(out.result.warnings[0].code, 'gpu_unverified');
 });
 
-test('ok: the make tool runs make.mjs', async (t) => {
+test('ok: the render tool runs render.mjs; make is refused before anything starts', async (t) => {
   const r = rig(t);
-  await r.run({ lines: [result({ ...OK, tool: 'make' })] }, { tool: 'make', options: { dryRun: true } });
-  assert.equal(path.basename(r.calls()[0].script), 'make.mjs');
+  await r.run({ lines: [result(OK)] });
+  assert.equal(path.basename(r.calls()[0].script), 'render.mjs');
+  await rejects(r.run({ lines: [result({ ...OK, tool: 'make' })] }, { tool: 'make', options: { dryRun: true } }), 'validation_failed');
+  assert.equal(r.calls().length, 1, 'make was not started');
 });
 
 // ---- RESULT that cannot be trusted ----
@@ -350,7 +352,7 @@ test('RESULT: a child that says retryable:true for a code that is not retryable 
 const TABLE = [
   // [code, exit, extra, app code, retryable, retryAfterSec, a word the message must contain]
   ['engine_busy', 75, { reason: 'lock-held', position: 2, queueLength: 3 }, 'engine_busy', true, 300, /another reel render/i],
-  ['disk_low', 3, { drive: 'C:\\', freeMB: 500.4, minMB: 600 }, 'engine_low_disk', true, 600, /Not enough free space on C:\\ \(500 MB free, needs 600 MB\)/],
+  ['disk_low', 3, { drive: 'C:\\', freeMB: 500.4, minMB: 600 }, 'engine_low_disk', false, null, /Not enough free space on C:\\ \(500 MB free, needs 600 MB\)/],
   ['file_locked', 1, {}, 'engine_file_locked', true, 120, /in use by another program/i],
   ['usage', 1, {}, 'engine_spec_invalid', false, null, /refused/i],
   ['spec_invalid', 1, {}, 'engine_spec_invalid', false, null, /refused/i],
@@ -384,10 +386,14 @@ test('mapping: every engine code gives the right app code, retry decision, wait 
   }
 });
 
-test('mapping: only busy, low disk and locked files are retried, and each waits at least a minute (never a tight loop)', () => {
+test('mapping: only a busy lock and a locked file are retried, each waits at least 2 minutes (never a tight loop); low disk is NOT retried (plan section 2)', () => {
   const retried = TABLE.filter((r) => r[4]).map((r) => r[0]);
-  assert.deepEqual(retried, ['engine_busy', 'disk_low', 'file_locked']);
+  assert.deepEqual(retried, ['engine_busy', 'file_locked']);
   for (const [code, , , , retryable, wait] of TABLE) if (retryable) assert.ok(wait >= 120, code);
+  const disk = mapEngineFailure({ v: 1, tool: 'render', ok: false, code: 'disk_low', exit: 3, retryable: true, message: 'm', drive: 'C:\\', freeMB: 400, minMB: 600 });
+  assert.equal(disk.retryable, false, 'the child says retryable:true, the app decides');
+  assert.equal(disk.details.retryAfterSec, undefined);
+  assert.doesNotMatch(disk.message, /try again (later|in)/i, 'the words must not promise a retry that does not happen');
 });
 
 test('mapping: the detail of a render or internal error is short, free of paths and control characters', () => {
@@ -412,11 +418,11 @@ test('mapping: a result without the numbers still gives a clean message (no NaN,
   }
 });
 
-test('end to end: a failure RESULT through a real child gives the mapped error (disk_low exit 3)', async (t) => {
+test('end to end: a failure RESULT through a real child gives the mapped error (disk_low exit 3, not retried)', async (t) => {
   const r = rig(t);
   const err = await rejects(r.run({ lines: [result(FAILED('disk_low', 3, { retryable: true, drive: 'C:\\', freeMB: 400, minMB: 600 }))], exit: 3 }), 'engine_low_disk');
-  assert.equal(err.retryable, true);
-  assert.equal(err.details.retryAfterSec, 600);
+  assert.equal(err.retryable, false);
+  assert.equal(err.details.retryAfterSec, undefined);
 });
 
 // ---- time, cancel, flood, cleanup ----
@@ -464,6 +470,92 @@ test('cancel: an abort while it runs kills the tree and rejects with the signal 
     assert.deepEqual(kill[1].slice(0, 3), ['/T', '/F', '/PID']);
     assert.equal(kill[1][3], String(r.calls()[0].pid));
   }
+});
+
+// ---- the kill is waited for (M3) ----
+
+// A stand-in for taskkill: it runs the real one at once (the tree dies), but the runner is told that it ended only after delayMs.
+function slowReport(delayMs, kills, started) {
+  return (exe, args, opts) => {
+    if (!/taskkill/i.test(exe)) return track(started, spawn(exe, args, opts));
+    const real = spawn(exe, args, opts);
+    const fake = new EventEmitter();
+    const mark = { startedAt: Date.now(), reportedAt: null };
+    kills.push(mark);
+    real.once('exit', (code, sig) => setTimeout(() => {
+      mark.reportedAt = Date.now();
+      fake.emit('exit', code, sig);
+    }, delayMs));
+    real.once('error', (e) => fake.emit('error', e));
+    return fake;
+  };
+}
+
+// A stand-in for taskkill that is some other program (it kills nothing). The kill command it started is kept so the test can stop it.
+function otherProgram(argv, started) {
+  return (exe, args, opts) => {
+    if (!/taskkill/i.test(exe)) return track(started, spawn(exe, args, opts));
+    return track(started, spawn(process.execPath, argv, { windowsHide: true, stdio: 'ignore' }));
+  };
+}
+
+// Every process a test started is stopped when it ends, even when an assertion failed first. Registered BEFORE rig(t): the hooks run
+// in the order they were registered, and the rig's removes the folder (and calls.jsonl) of an engine that may still be running.
+const track = (started, child) => {
+  started.push(child);
+  return child;
+};
+const cleanUp = (t, started) => t.after(() => {
+  for (const k of started) {
+    try {
+      k.kill('SIGKILL');
+    } catch { /* gone */ }
+  }
+});
+
+test('cancel: the run ends only after the kill command has reported, and the whole tree is gone at that moment (no waiting loop in the test)', { skip: !win && 'taskkill is Windows only' }, async (t) => {
+  const started = [];
+  cleanUp(t, started);
+  const r = rig(t);
+  const ctrl = new AbortController();
+  const kills = [];
+  const p = r.run({ hang: true, grandchild: true, lines: ['x'] }, { signal: ctrl.signal, _spawn: slowReport(1200, kills, started) });
+  await sleep(1200);
+  ctrl.abort(new Error('stop'));
+  await assert.rejects(p, /stop/);
+  assert.equal(kills.length, 1, 'taskkill was used once');
+  assert.notEqual(kills[0].reportedAt, null, 'the run waited for the kill command to report before it ended');
+  assert.equal(alive(r.calls()[0].pid), false, 'the engine process is gone when the run ends');
+  assert.equal(alive(r.grandchild()), false, 'the process the engine started is gone when the run ends');
+});
+
+test('cancel: a kill command that fails (non-zero exit) while the child lives makes the runner kill the child itself, and it is gone when the run ends', { skip: !win && 'taskkill is Windows only' }, async (t) => {
+  const started = [];
+  cleanUp(t, started);
+  const r = rig(t);
+  const ctrl = new AbortController();
+  const p = r.run({ hang: true }, { signal: ctrl.signal, limits: { killGraceMs: 3000 }, _spawn: otherProgram(['-e', 'process.exit(1)'], started) });
+  await sleep(1000);
+  const abortedAt = Date.now();
+  ctrl.abort(new Error('stop'));
+  await assert.rejects(p, /stop/);
+  assert.equal(alive(r.calls()[0].pid), false, 'the engine process is gone when the run ends');
+  assert.ok(Date.now() - abortedAt < 2500, `it did not sit out the grace time (${Date.now() - abortedAt} ms)`);
+});
+
+test('cancel: a kill command that never ends does not hold the run for ever: after the grace time the child is killed directly', { skip: !win && 'taskkill is Windows only' }, async (t) => {
+  const started = [];
+  cleanUp(t, started);
+  const r = rig(t);
+  const ctrl = new AbortController();
+  const p = r.run({ hang: true }, { signal: ctrl.signal, limits: { killGraceMs: 1000 }, _spawn: otherProgram(['-e', 'setTimeout(() => {}, 60000)'], started) });
+  await sleep(1000);
+  const abortedAt = Date.now();
+  ctrl.abort(new Error('stop'));
+  await assert.rejects(p, /stop/);
+  const took = Date.now() - abortedAt;
+  assert.ok(took >= 900 && took < 5000, `bounded by the grace time (${took} ms)`);
+  assert.equal(alive(r.calls()[0].pid), false, 'the engine process is gone when the run ends');
 });
 
 test('spawn: a start that throws at once (not an error event) is also engine_spawn_failed', async (t) => {
