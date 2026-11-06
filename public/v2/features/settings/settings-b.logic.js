@@ -149,6 +149,6 @@ const UPLOAD_ERRORS = Object.freeze([
 export const uploadErrorKey = (message) => UPLOAD_ERRORS.find(([, re]) => re.test(String(message ?? '')))?.[0] ?? 'other';
 
 // ---------- the phone ----------
-const LAPTOP_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
-/** The server refuses settings writes from the phone address; the page asks the same question first and shows a read-only page. */
-export const isLaptopHost = (hostname) => LAPTOP_HOSTS.has(String(hostname ?? '').toLowerCase());
+// The server refuses settings writes from the phone address; the page asks the same question first and shows a read-only page.
+// The question is shared with Today (it shows Release unavailable on the phone), so it lives in shared/laptop-host.js.
+export { isLaptopHost } from '../../shared/laptop-host.js';

@@ -87,6 +87,7 @@ export const STRINGS = deepFreeze({
   // R4-V2 P4-B1: the Today page (public/v2/features/today). {placeholders} are filled in by code; the video title is passed as data, never glued in.
   today: {
     title: 'Today',
+    onlyLaptop: 'Only on the laptop', // the reason Release and Resume are unavailable on a phone (a stop and a pause are allowed there)
     hero: {
       stopped: { marker: 'Publishing stopped', title: 'Release publishing first.', accent: 'publishing', context: 'Nothing goes out until you release it. Scheduled videos keep their time.', button: 'Release publishing' },
       account: { marker: 'Your turn', title: 'Connect an account first.', accent: 'account', context: '{video} is ready, but no account is connected for {platforms}.', button: 'Connect an account' },

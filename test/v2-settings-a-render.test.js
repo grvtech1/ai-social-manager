@@ -229,7 +229,7 @@ test('lockControls (a phone): every switch is locked except the ones a phone may
   parts.lockControls(root);
   assert.equal(shut.disabled, true);
   assert.equal(shut.getAttribute('aria-disabled'), 'true');
-  assert.equal(open.disabled, false);
+  assert.notEqual(open.disabled, true);
   assert.equal(open.getAttribute('aria-disabled'), null);
 });
 

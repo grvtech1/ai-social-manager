@@ -105,10 +105,17 @@ export function bindActions(root, actions, onError) {
   return () => root.removeEventListener('click', onClick);
 }
 
-/** Makes every field, switch and button of a panel unavailable (a phone). Buttons keep their own visible reason. */
+/**
+ * Makes every field, switch and button of a panel unavailable (a phone). Buttons keep their own visible reason. A switch inside an element
+ * marked data-phone-ok is left alone: the phone may still use it (a pause switch that is off; a pause is safe from anywhere).
+ */
 export function lockControls(root) {
   root.querySelectorAll('input, select, textarea').forEach((el) => { el.disabled = true; });
-  root.querySelectorAll('button.switch').forEach((el) => { el.setAttribute('aria-disabled', 'true'); el.disabled = true; });
+  root.querySelectorAll('button.switch').forEach((el) => {
+    if (el.closest('[data-phone-ok]')) return;
+    el.setAttribute('aria-disabled', 'true');
+    el.disabled = true;
+  });
 }
 
 /**

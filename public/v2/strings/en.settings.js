@@ -456,6 +456,7 @@ export const settingsA = {
   system: {
     title: 'System', summary: 'Stop publishing, pause background work, and keep backups. The app only runs scheduled work while this PC is on and awake.', tabsLabel: 'System sections',
     tabs: { safety: 'Safety and backups', jobs: 'Jobs', health: 'Health', costs: 'Costs and Kaggle', data: 'Data and logs', advanced: 'Backup and Kaggle settings', research: 'Research and reports' },
+    onlyLaptop: 'Only on the laptop', // the reason Release and a switch that resumes are unavailable on a phone (a stop and a pause are allowed there)
     estop: {
       title: 'Emergency stop', on: 'Stopped', off: 'Not stopped', onText: 'Publishing is stopped. Nothing goes out, and uploads in progress are paused.', offText: 'Stops all publishing at once. Uploads in progress pause and carry on from where they stopped when you release it.',
       stopButton: 'Stop all publishing', releaseButton: 'Release the stop', cancel: 'Cancel',

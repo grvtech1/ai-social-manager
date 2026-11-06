@@ -124,6 +124,7 @@ export function bindToday(root, actions, onError) {
     const el = ev.target?.closest?.('[data-action]');
     const name = el?.getAttribute('data-action');
     if (!el || !actions[name]) return;
+    if (el.getAttribute('aria-disabled') === 'true') { ev.preventDefault(); return; } // an unavailable button (it names its reason) does nothing
     const link = el.tagName === 'A' && el.getAttribute('href');
     if (link && name !== 'ackpub') return; // a real link: the browser goes there
     if (!link) ev.preventDefault(); // ackpub on a link: the action runs and the browser still goes to the next video

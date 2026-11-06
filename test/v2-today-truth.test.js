@@ -608,7 +608,7 @@ test('route on a phone: pressing the unavailable Release asks nothing and sends 
   const page = stubPage();
   await render(page, [], {}, { ...h.deps, hostname: PHONE_HOST });
   const el = { tagName: 'BUTTON', getAttribute: (k) => (k === 'data-action' ? 'release' : k === 'aria-disabled' ? 'true' : null), setAttribute() {}, removeAttribute() {} };
-  const ev = { target: { closest: () => el }, preventDefault() {} };
+  const ev = { target: { closest: (sel) => (sel === '[data-action]' || sel.includes('"release"') ? el : null) }, preventDefault() {} };
   await Promise.all(page.listeners.map((fn) => fn(ev)));
   assert.deepEqual(h.log.api, [], 'no request');
   assert.equal(h.log.confirms.length, 0, 'no question');
