@@ -83,9 +83,10 @@ function open(over = {}) {
   const { doc } = page;
   const sent = [];
   const toasts = [];
+  const said = []; // what the sheet announces: [kind, text]. The region itself is written a moment later (core/a11y.js), so tests read this list.
   let t = NOW;
   const deps = {
-    doc, now: () => t,
+    doc, now: () => t, ...(over.realAnnounce ? {} : { announce: (kind, text) => said.push([kind, text]) }),
     send: async (id, body) => { sent.push({ id, body }); if (over.sendError) throw over.sendError; return { postIds: ['pa', 'pb'] }; },
     loadPosts: over.loadPosts ?? (async () => over.posts ?? []),
     toast: (m) => toasts.push(m),
@@ -95,7 +96,7 @@ function open(over = {}) {
   const box = (key) => doc.getElementById(`pub-pf-${key}`);
   const radio = (v) => doc.getElementById(`pub-when-${v}`);
   const h = {
-    ...page, sheet, sent, toasts, q, box, radio,
+    ...page, sheet, sent, toasts, said, q, box, radio,
     setNow: (ms) => { t = ms; },
     primary: () => q('[data-dialog-role="primary"]'),
     cancel: () => q('[data-dialog-role="cancel"]'),
@@ -159,13 +160,22 @@ test('no platform ticked: nothing is sent, the reason is shown and said (asserti
   assert.equal(h.sent.length, 0);
   assert.equal(h.text('pub-pf-err'), 'Pick at least one platform.');
   assert.equal(h.doc.getElementById('pub-pf-err').hidden, false);
-  assert.equal(h.alert.textContent, 'Pick at least one platform.', 'the assertive region says it');
+  assert.deepEqual(h.said, [['assertive', 'Pick at least one platform.']], 'it is said through the assertive region');
   assert.equal(h.doc.activeElement, h.box('youtube'));
   assert.equal(h.box('youtube').getAttribute('aria-invalid'), 'true');
   assert.match(h.box('youtube').getAttribute('aria-describedby'), /pub-pf-err/);
   h.tickBox('youtube', true);
   assert.equal(h.doc.getElementById('pub-pf-err').hidden, true, 'the message goes when he fixes it');
   assert.equal(h.box('youtube').getAttribute('aria-invalid'), null);
+});
+
+test('without an announce dep the sheet reaches the real assertive region (it is written a moment after it is emptied)', async () => {
+  const h = open({ realAnnounce: true });
+  await tick();
+  for (const k of ['youtube', 'instagram', 'facebook']) h.tickBox(k, false);
+  h.primary().click();
+  await new Promise((r) => setTimeout(r, 120)); // core/a11y.js writes the text after 50 ms; bounded wait
+  assert.equal(h.alert.textContent, 'Pick at least one platform.');
 });
 
 test('a past date: nothing is sent and focus goes to pub-date', async () => {
@@ -180,7 +190,7 @@ test('a past date: nothing is sent and focus goes to pub-date', async () => {
   assert.equal(h.text('pub-when-err'), 'Pick a time in the future.');
   assert.equal(h.doc.activeElement, h.doc.getElementById('pub-date'));
   assert.equal(h.doc.getElementById('pub-date').getAttribute('aria-invalid'), 'true');
-  assert.equal(h.alert.textContent, 'Pick a time in the future.');
+  assert.deepEqual(h.said, [['assertive', 'Pick a time in the future.']]);
 });
 
 test('a day without a time: focus goes to pub-time', async () => {
@@ -216,7 +226,7 @@ test('Now sends no date, keeps the sheet open with the live upload line and a Do
   assert.equal(h.sheet.dialog.isOpen(), true, 'it stays open to show the uploads');
   const live = h.q('pp-job-status');
   assert.equal(live.getAttribute('post-ids'), 'pa,pb');
-  assert.equal(h.polite.textContent, 'Publishing started');
+  assert.deepEqual(h.said, [['polite', 'Publishing started']]);
   assert.equal(h.primary().textContent, 'Done');
   assert.equal(h.cancel(), null, 'no Cancel once it is sent');
   h.primary().click();
@@ -240,7 +250,8 @@ test('a send that fails keeps the sheet open, says what to do in plain words, an
   await tick();
   assert.equal(h.sheet.dialog.isOpen(), true);
   assert.match(h.text('pub-send-err'), /The PC could not reach the platform\. The internet may be down\./);
-  assert.match(h.alert.textContent, /could not reach the platform/);
+  assert.equal(h.said.at(-1)[0], 'assertive');
+  assert.match(h.said.at(-1)[1], /could not reach the platform/);
   assert.equal(h.primary().getAttribute('aria-busy'), null);
   h.primary().click();
   await tick();
@@ -431,7 +442,12 @@ test('browser: Facebook over 90 s is disabled with its reason on screen; no plat
   assert.match(await b.evalJs('document.getElementById(document.getElementById("pub-pf-facebook").getAttribute("aria-describedby")).textContent'), /90 s at most/);
   await b.evalJs('for (const k of ["youtube","instagram"]) { const e = document.getElementById("pub-pf-" + k); e.click(); } document.querySelector("[data-dialog-role=primary]").click()');
   assert.equal(await b.evalJs('document.activeElement.id'), 'pub-pf-youtube');
-  assert.equal(await b.evalJs('document.getElementById("alert-region").textContent'), 'Pick at least one platform.');
+  let said = '';
+  for (let i = 0; i < 20 && !said; i += 1) { // the region is written about 50 ms after it is emptied (core/a11y.js): bounded wait, at most 1 s
+    said = await b.evalJs('document.getElementById("alert-region").textContent');
+    if (!said) await new Promise((r) => setTimeout(r, 50));
+  }
+  assert.equal(said, 'Pick at least one platform.');
   await b.evalJs('document.getElementById("pub-pf-youtube").click(); document.getElementById("pub-when-pick").click()');
   await b.evalJs('const d = document.getElementById("pub-date"); d.value = "2026-11-05"; d.dispatchEvent(new Event("input", { bubbles: true })); document.querySelector("[data-dialog-role=primary]").click()');
   assert.equal(await b.evalJs('document.activeElement.id'), 'pub-date');
