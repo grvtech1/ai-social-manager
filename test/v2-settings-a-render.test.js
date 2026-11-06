@@ -559,6 +559,18 @@ test('"What this needs" is never a bare heading: it says how many things are mis
   assert.match(fb, /1 thing is missing/);
 });
 
+test('"What this needs" on a phone is closed by default (short page), keeps its "N things are missing" summary, and a tap opens it; wide screens still open it', () => {
+  const needs = (out) => (out.match(/<details class="pp-set-details"[^>]*><summary>What this needs[\s\S]*?<\/summary>/g) ?? []);
+  const phoneOut = str(accounts.accountsHtml({ accounts: ACCOUNTS, settings: SETTINGS, phone: null }, { open: false }));
+  assert.equal(needs(phoneOut).length, 3);
+  assert.equal(needs(phoneOut).filter((b) => / open/.test(b.split('>')[0])).length, 0, 'closed on a phone');
+  assert.equal(needs(phoneOut).filter((b) => /1 thing is missing/.test(b)).length, 2, 'the summary still says what is missing');
+  const wide = str(accounts.accountsHtml({ accounts: ACCOUNTS, settings: SETTINGS, phone: null }, { open: true }));
+  assert.equal(needs(wide).filter((b) => / open/.test(b.split('>')[0])).length, 2, 'open on a wide screen where something is missing');
+  const src = fs.readFileSync(new URL('../public/v2/features/settings/accounts.view.js', import.meta.url), 'utf8');
+  assert.match(src, /open: isWide\(\)/, 'the view decides by the screen width when it draws');
+});
+
 test('Main AI: the server\'s own note (old names, paths) is not printed; our words say where the list comes from', async () => {
   const slot = { addEventListener() {}, querySelector: () => null, set innerHTML(v) { this.markup = v; }, get innerHTML() { return this.markup; } };
   const deps = { loadModels: async () => ({ models: [{ id: 'gemini-3.8-flash', price: null }], source: 'cached', note: 'No API key saved for this provider yet (Setup → Secrets): this is the app\'s own list', keySet: false }), saveSettings: async () => {}, done() {}, problem() {} };

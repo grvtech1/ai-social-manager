@@ -10,7 +10,7 @@ import { PLATFORMS, accountCard, setupChecklist, isLaptopOnly } from './accounts
 import { loadAccounts, loadPhone, loadTelegram, startConnect, disconnect, resetTrial } from './accounts.api.js';
 import { openTokenDialog } from './accounts.token.js';
 import { phoneHtml, telegramHtml, phoneOnPhoneHtml, phoneActions } from './accounts.phone.js';
-import { card, chip, lockControls, bindActions, lazyTabs, done, problem, errorText, focusAfter, uid } from './settings-a.parts.js';
+import { card, chip, lockControls, bindActions, lazyTabs, done, problem, errorText, focusAfter, uid, isWide } from './settings-a.parts.js';
 
 const T = STRINGS.settingsA;
 const A = T.accounts;
@@ -28,25 +28,26 @@ function checklistHtml(list) {
   return card({ id: 'setup', title: A.setup.title, sub: list.next ? html`${A.setup.count.replace('{done}', list.done).replace('{total}', list.total)}` : A.setup.allDone, body: html`<ol class="pp-set-steps">${rows}</ol>` });
 }
 
-function needsHtml(c) {
+/** `open`: the screen is wide (isWide()). On a phone the disclosure stays closed, so the page stays short; its summary still says what is missing. */
+function needsHtml(c, open) {
   const notes = A.notes[c.platform] ?? [];
   const missing = c.needs.filter((n) => !n.ok).length;
   const state = missing ? plural(missing, A.needsMissing) : A.needsNone; // never a bare heading: the summary says what is inside
-  return html`<details class="pp-set-details"${attr('open', missing ? true : null)}><summary>${A.needsTitle} <span class="pp-set-meta">${state}</span></summary><ul class="pp-set-list">${c.needs.map((n) => html`<li>${chip({ tone: n.ok ? 'ok' : 'warn', word: n.ok ? A.needs.have : A.needs.missing })}<span>${n.text}</span></li>`)}${notes.map((n) => html`<li><span>${n}</span></li>`)}</ul></details>`;
+  return html`<details class="pp-set-details"${attr('open', missing && open ? true : null)}><summary>${A.needsTitle} <span class="pp-set-meta">${state}</span></summary><ul class="pp-set-list">${c.needs.map((n) => html`<li>${chip({ tone: n.ok ? 'ok' : 'warn', word: n.ok ? A.needs.have : A.needs.missing })}<span>${n.text}</span></li>`)}${notes.map((n) => html`<li><span>${n}</span></li>`)}</ul></details>`;
 }
 
-function cardHtml(c) {
+function cardHtml(c, open) {
   const err = c.error
     ? html`<div class="pp-set-note" data-tone="warn"><div><p><strong>${c.error.what}</strong></p>${c.error.tryThis ? html`<p>${c.error.tryThis}</p>` : ''}<details class="pp-set-details"><summary>${A.technical}</summary><p class="pp-set-meta">${c.error.technical}</p></details></div></div>`
     : '';
   const acts = c.actions.map((a) => button({ label: a.label, variant: a.variant, id: uid(`acct-${c.platform}`, a.action), action: `acct-${a.action}`, disabledReason: a.disabledReason }));
   const who = c.link ? html`${c.line} <a href="${c.link}" target="_blank" rel="noopener noreferrer">${A.openPage}</a>` : c.line;
-  const body = html`<p class="pp-set-card__sub">${who}</p>${c.expiry ? html`<p class="pp-set-meta" data-tone="${c.expiry.soon || c.expiry.expired ? 'warn' : 'ok'}">${c.expiry.text}</p>` : ''}${err}${needsHtml(c)}<div class="pp-set-actions" data-platform="${c.platform}">${acts}</div>`;
+  const body = html`<p class="pp-set-card__sub">${who}</p>${c.expiry ? html`<p class="pp-set-meta" data-tone="${c.expiry.soon || c.expiry.expired ? 'warn' : 'ok'}">${c.expiry.text}</p>` : ''}${err}${needsHtml(c, open)}<div class="pp-set-actions" data-platform="${c.platform}">${acts}</div>`;
   return html`<div id="acct-${c.platform}">${card({ id: `acct-${c.platform}-c`, title: c.name, head: chip({ tone: TONE[c.status], word: c.statusWord }), body })}</div>`;
 }
 
-export function accountsHtml({ accounts, settings, phone }, opts) {
-  const cards = PLATFORMS.map((p) => cardHtml(accountCard(p, accounts?.[p], opts)));
+export function accountsHtml({ accounts, settings, phone }, opts = {}) {
+  const cards = PLATFORMS.map((p) => cardHtml(accountCard(p, accounts?.[p], opts), opts.open ?? true));
   const mode = accounts?.mode ? html`<p class="pp-set-meta">${A.mode.replace('{mode}', A.modes[accounts.mode] ?? accounts.mode)} <a href="#/settings/rules">${A.changeMode}</a></p>` : '';
   return html`${checklistHtml(setupChecklist({ settings, accounts, phone }))}<div class="pp-set-grid">${cards}</div>${mode}`;
 }
@@ -64,7 +65,7 @@ export async function render(pageEl, rest, params = {}, ctx = {}, deps = {}) {
   pageEl.append(host);
 
   async function drawAccounts(panel) {
-    panel.innerHTML = String(accountsHtml(await loadAccounts(deps), opts));
+    panel.innerHTML = String(accountsHtml(await loadAccounts(deps), { ...opts, open: isWide() }));
     if (readOnly) lockControls(panel);
   }
 
