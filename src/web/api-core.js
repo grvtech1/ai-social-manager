@@ -22,7 +22,7 @@ import { aiPrimaryPause, clearAiPrimaryPause, describeProvider, forgetLegFailure
 import { clearModelCache, listModels } from '../ai/models.js';
 import { cleanLegSecret, secretWillChange } from '../ai/leg-endpoint.js'; // groq-cf leg
 import { AppError, invalid, conflict } from '../core/errors.js';
-import { LAPTOP_ONLY_JOBS } from './phone.js';
+import { LAPTOP_ONLY_JOBS, phoneOpsRefusal } from './phone.js';
 import { localDate, parseJson } from '../core/util.js';
 import { redact } from '../core/logger.js';
 import { checkKaggle, cloudConfigured, listBatches } from '../cloud/batches.js';
@@ -277,15 +277,24 @@ export function registerCore(router, ctx) {
     const lastBackup = lastBackupOutcome(db);
     ok(res, { ops: getOps(db), worker: { ...worker, health: workerHealth({ ...worker, running: worker.running && !getOps(db).paused.worker }) }, lastSchedulerTick: hb?.last_tick_at ?? null, backups: listBackups(), vault: { ...vault, lastError }, lastBackup, sleepGaps: db.all("SELECT at, details_json FROM audit_log WHERE action = 'sleep_gap' ORDER BY id DESC LIMIT 10").map((r) => ({ at: r.at, ...parseJson(r.details_json, {}) })) });
   });
+  // From the phone only a stop and a pause go through; releasing and resuming are laptop actions (phoneOpsRefusal reads the body strictly).
+  const phoneOnlyStops = (req, pathname, body) => {
+    const refusal = req.viaPhone ? phoneOpsRefusal(pathname, body) : null;
+    if (refusal) throw new AppError('laptop_only', refusal, { status: 403 });
+  };
   router.post('/api/ops/emergency-stop', async (req, res) => {
-    const { on } = await readJson(req);
+    const body = await readJson(req);
+    phoneOnlyStops(req, '/api/ops/emergency-stop', body);
+    const { on } = body;
     const ops = updateOps(db, { emergencyStop: Boolean(on) });
     ctx.log.warn(`emergency stop ${on ? 'ON' : 'off'}`);
     if (!on) resumePaused(db, ['publish.post']);
     ok(res, ops);
   });
   router.post('/api/ops/pause', async (req, res) => {
-    const { component, paused } = await readJson(req);
+    const body = await readJson(req);
+    phoneOnlyStops(req, '/api/ops/pause', body);
+    const { component, paused } = body;
     if (!['worker', 'scheduler', 'paidGeneration', 'publishing'].includes(component)) throw invalid('Unknown component');
     ok(res, updateOps(db, { paused: { [component]: Boolean(paused) } }));
   });
