@@ -326,6 +326,13 @@ test('phone 390: the search placeholder fits its field and the By stage / Schedu
   const radios = await evalJs('[...document.querySelectorAll(".vtools .seg input")].map((r) => { const b = r.getBoundingClientRect(); return [Math.round(b.width), Math.round(b.height)]; })');
   assert.equal(radios.length, 2);
   for (const [w, h] of radios) assert.ok(w >= 44 && h >= 44, 'a view switch target is ' + w + ' x ' + h);
+  // Real-data preview of wave 4: the view switch measured 36 px tall on a phone. It measures 44 px here, also with the compact density (the 36 px is the look's --pp-ctl-sm token
+  // when nothing raises it on a phone), so the switch now asks for the touch target itself (videos.css, phone block) and no longer depends on that token.
+  await evalJs('document.documentElement.dataset.density = "compact"');
+  const labels = await evalJs('[...document.querySelectorAll(".vtools .seg label")].map((l) => Math.round(l.getBoundingClientRect().height))');
+  assert.equal(labels.length, 2);
+  for (const h of labels) assert.ok(h >= 44, `a view switch label is ${h} px tall with the compact density`);
+  assert.match(fs.readFileSync(path.join(root, 'public/v2/css/features/videos.css'), 'utf8'), /@media \(max-width: 47\.99rem\) \{[^@]*\.vtools \.seg label \{ min-height: var\(--pp-target\); \}/, 'the rule that does not lean on --pp-ctl-sm');
 });
 
 test('phone 390: a video with no video yet shows a cover strip of at most 100 px and its tabs start in the first screen and a half', { skip }, async () => {

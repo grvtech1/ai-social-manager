@@ -260,6 +260,8 @@ test('Videos > More tools on a phone: the open tab is never under the right-edge
   await page.wait('Boolean(document.querySelector("#detail-tabs button"))');
   const count = await page.evalJs('document.querySelectorAll("#detail-tabs button").length');
   assert.ok(count >= 4, `the studio has its tabs (${count})`);
+  const shortest = await page.evalJs('Math.min(...[...document.querySelectorAll("#detail-tabs button")].map((b) => Math.round(b.getBoundingClientRect().height)).filter((h) => h > 0))');
+  assert.ok(shortest >= 44, `every tab of an older page in the bridge is a 44 px target on a phone (the shortest is ${shortest} px)`);
   assert.equal(await page.evalJs('getComputedStyle(document.querySelector("#detail-tabs"), "::after").display'), 'none', 'the second fade (a bar painted over the row) is off');
   const clear = [];
   for (let i = 0; i < count; i += 1) {

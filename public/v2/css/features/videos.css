@@ -135,6 +135,8 @@
 .pp-resched__btn.pp-dialog__btn[aria-busy="true"] { cursor: progress; }
 
 @media (max-width: 47.99rem) {
+  /* the view switch asks for the touch target itself: its height must not depend on the look's control-size token (36 px when a look or a density does not raise it) */
+  [data-kind="v2"] .vtools .seg label { min-height: var(--pp-target); }
   .pp-resched__pick { grid-template-columns: minmax(0, 1fr); }
   :root:has(.vd-bar:not([hidden])) .pp-toasts { inset-block-end: calc(var(--pp-bottomnav-h) + var(--pp-space-16) + var(--pp-space-8)); }
 }
