@@ -462,9 +462,18 @@ export const STRINGS = deepFreeze({
     day: { today: 'Today', label: '{weekday} {date}', nothing: 'Nothing on this day.' },
     item: {
       slotFree: 'Free slot', slotReadyHead: 'Free slot.', slotReadyTail: 'is ready for it.', schedule: 'Schedule…', fix: 'Needs fix', plan: 'Plan', make: 'Make video', open: 'Open video', makeLabel: 'Make video: {title}', openLabel: 'Open video: {title}',
-      needsTopic: 'This slot has no topic yet.', inProduction: 'In production',
+      needsTopic: 'This slot has no topic yet.', inProduction: 'In production', pickTopic: 'Pick topic', changeTopic: 'Change topic', edit: 'Edit', pickLabel: 'Pick topic: {title}', changeLabel: 'Change topic: {title}', editLabel: 'Edit slot: {title}',
     },
     platforms: { youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook' },
+    more: { open: { one: 'Show the rest of the week ({n} day)', other: 'Show the rest of the week ({n} days)' }, shut: 'Show fewer days' },
+    sheets: {
+      pick: { title: 'Pick a topic for this slot', hint: 'The best ideas come first. The slot takes the title of the topic you pick.', label: 'Topic', none: 'There are no topic ideas to pick yet. Find ideas first.', submit: 'Use this topic', cancel: 'Cancel', close: 'Close', failed: 'The topic could not be set: {why}', loadFailed: 'The topics did not load: {why}', done: 'The slot has a topic now.' },
+      edit: {
+        title: 'Edit slot for {date}', fields: { title: 'Title', hook: 'Hook', date: 'Day', status: 'Status', notes: 'Notes' },
+        statuses: { planned: 'Planned', in_production: 'In production', done: 'Done', skipped: 'Skipped' },
+        errors: { title: 'Write a title.', date: 'Pick a real day.', status: 'Pick a status.' }, submit: 'Save', cancel: 'Cancel', close: 'Close', failed: 'The slot could not be saved: {why}', done: 'The slot is saved.',
+      },
+    },
     note: 'Image posts cannot be scheduled yet. They go out when you press Publish.',
     plan: {
       heading: '30-day plan', body: 'Put a topic on every empty day of the next 30 days, then make a video from a slot.', fill: 'Fill empty days', replan: 'Re-plan unstarted slots',

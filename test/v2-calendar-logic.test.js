@@ -7,6 +7,7 @@ import { toVideo } from '../public/v2/shared/status-model.js';
 import { STRINGS } from '../public/v2/strings/en.js';
 import * as M from '../public/v2/features/calendar/calendar.model.js';
 import * as api from '../public/v2/features/calendar/calendar.api.js';
+import * as S from '../public/v2/features/calendar/calendar.slot.js';
 
 const TZ = 'Asia/Kolkata';
 // Thu 5 Nov 2026, 5:30 PM India time: today's 6:30 PM slot is still ahead.
@@ -296,4 +297,79 @@ test('the Schedule sheet input is made from one video, its checks, the accounts,
   const bare = api.publishInput(ready('r'), {});
   assert.equal(bare.video.durationS, null);
   assert.equal(bare.video.fbReady, false);
+});
+
+// ---------- wave 4: a phone shows 3 days first ----------
+test('a phone shows 3 days first: from today (never fewer than 3), or from Monday in another week; the rest are "later"', () => {
+  const later = (w) => w.days.map((d) => d.later);
+  const thu = week();
+  assert.deepEqual(later(thu), [true, true, true, false, false, false, true]);
+  assert.equal(thu.laterCount, 4);
+  assert.deepEqual(later(week({ weekStart: '2026-11-09' })), [false, false, false, true, true, true, true], 'next week starts at Monday');
+  const sun = M.buildWeek({ videos: [], now: Date.parse('2026-11-08T12:00:00.000Z'), tz: TZ, time: '18:30', weekStart: '2026-11-02' });
+  assert.deepEqual(later(sun), [true, true, true, true, false, false, false], 'on Sunday it still shows 3 days (Fri, Sat, Sun)');
+  const past = M.buildWeek({ videos: [], now: Date.parse('2026-11-20T12:00:00.000Z'), tz: TZ, time: '18:30', weekStart: '2026-11-02' });
+  assert.deepEqual(later(past), [false, false, false, true, true, true, true]);
+  assert.equal(past.laterCount, 4);
+});
+
+test('a plan item carries what the Edit and Pick topic sheets need', () => {
+  const w = week({ plan: [plan({ id: 'pz', date: '2026-11-06', title: 'T1', hook: 'A hook', notes: 'A note', status: 'in_production', topic_id: 'tp' })] });
+  const item = day(w, '2026-11-06').items.find((i) => i.kind === 'plan');
+  assert.deepEqual({ slotId: item.slotId, title: item.title, hook: item.hook, notes: item.notes, date: item.date, status: item.status, topicId: item.topicId }, { slotId: 'pz', title: 'T1', hook: 'A hook', notes: 'A note', date: '2026-11-06', status: 'in_production', topicId: 'tp' });
+  const bare = day(week({ plan: [plan({ id: 'pq', date: '2026-11-06' })] }), '2026-11-06').items.find((i) => i.kind === 'plan');
+  assert.equal(bare.hook, '');
+  assert.equal(bare.notes, '');
+});
+
+// ---------- wave 4: Pick topic and Edit slot ----------
+test('the Edit sheet starts from the slot: a missing hook or note is empty text', () => {
+  assert.deepEqual(S.slotForm({ title: 'T', hook: null, notes: undefined, date: '2026-11-06', status: 'planned' }), { title: 'T', hook: '', notes: '', date: '2026-11-06', status: 'planned' });
+});
+
+test('the Edit sheet checks title, date and status before anything is sent', () => {
+  const ok = { title: 'A title', hook: '', notes: '', date: '2026-11-06', status: 'planned' };
+  assert.deepEqual(S.slotProblems(ok), {});
+  assert.deepEqual(S.slotProblems({ ...ok, title: '   ' }), { title: 'empty' });
+  assert.deepEqual(S.slotProblems({ ...ok, date: '' }), { date: 'bad' });
+  assert.deepEqual(S.slotProblems({ ...ok, date: '2026-02-30' }), { date: 'bad' }, 'a day that does not exist');
+  assert.deepEqual(S.slotProblems({ ...ok, date: '6 Nov' }), { date: 'bad' });
+  assert.deepEqual(S.slotProblems({ ...ok, status: 'done?' }), { status: 'bad' });
+  assert.deepEqual(S.slotProblems({ ...ok, title: '', date: 'x' }), { title: 'empty', date: 'bad' });
+  assert.deepEqual(S.STATUSES, ['planned', 'in_production', 'done', 'skipped']);
+});
+
+test('the Edit sheet sends the five fields v1 sent, trimmed', () => {
+  assert.deepEqual(S.slotPatch({ title: '  T  ', hook: ' H ', notes: ' N\n', date: '2026-11-06', status: 'done' }), { title: 'T', hook: 'H', notes: 'N', date: '2026-11-06', status: 'done' });
+});
+
+test('topic choices keep the server order, name the pillar, and mark Hinglish titles', () => {
+  const rows = [{ id: 't1', title: 'Gemini mein Gmail search: purana email', pillar: 'tutorial', score: 0.9 }, { id: 't2', title: 'ChatGPT can now read your screen', pillar: 'news', score: 0.5 }, { id: 't3', title: 'No pillar here', score: 0.1 }];
+  assert.deepEqual(S.topicOptions(rows), [
+    { value: 't1', label: 'Gemini mein Gmail search: purana email · tutorial', lang: 'hi-Latn' },
+    { value: 't2', label: 'ChatGPT can now read your screen · news', lang: '' },
+    { value: 't3', label: 'No pillar here', lang: '' },
+  ]);
+  assert.deepEqual(S.topicOptions([]), []);
+  assert.deepEqual(S.topicOptions(null), []);
+  assert.equal(S.topicOptions([{ id: 'x', title: 'a'.repeat(120), pillar: 'p' }])[0].label.length <= 90, true, 'long titles are cut');
+});
+
+test('Pick topic and Edit slot use the v1 endpoints; the topics are the candidates', async () => {
+  const calls = [];
+  const send = async (m, p, b) => { calls.push([m, p, b]); return [{ id: 't1' }]; };
+  const topics = await api.loadTopics(send);
+  await api.pickTopic(send, 's 1', 't1');
+  await api.saveSlot(send, 's 1', { title: 'T', hook: '', notes: '', date: '2026-11-06', status: 'planned' });
+  assert.equal(topics.length, 1);
+  assert.deepEqual(calls, [['GET', '/api/topics?status=candidate', undefined], ['PUT', '/api/calendar/s%201', { topic_id: 't1' }], ['PUT', '/api/calendar/s%201', { title: 'T', hook: '', notes: '', date: '2026-11-06', status: 'planned' }]]);
+});
+
+const STATUSES_SHOWN = ['planned', 'in_production', 'done', 'skipped'];
+test('the sheets have their words in strings/en.js block `calendar`', () => {
+  const T = STRINGS.calendar;
+  for (const key of ['pick', 'edit']) assert.ok(T.sheets[key], `calendar.sheets.${key}`);
+  for (const key of ['pickTopic', 'changeTopic', 'edit', 'pickLabel', 'changeLabel', 'editLabel']) assert.ok(T.item[key], `calendar.item.${key}`);
+  assert.ok(T.more.open.one && T.more.open.other && T.more.shut, 'calendar.more');
+  for (const s of STATUSES_SHOWN) assert.ok(T.sheets.edit.statuses[s], `status ${s}`);
 });

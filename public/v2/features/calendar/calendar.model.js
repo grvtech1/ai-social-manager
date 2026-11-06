@@ -8,6 +8,7 @@ import { STRINGS } from '../../strings/en.js';
 
 const T = STRINGS.calendar;
 const DAYS = 7;
+const PHONE_DAYS = 3; // a phone shows this many days first; the rest of the week is one tap away
 export const DEFAULT_TZ = 'Asia/Kolkata';
 export const DEFAULT_TIME = '18:30';
 const WEEKDAYS = Object.freeze(['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']);
@@ -89,7 +90,7 @@ function videoItems(videos, tz) {
 function planItems(plan, shownVideoIds) {
   return plan.filter((s) => PLAN_OPEN.has(s.status) && !(s.content_id && shownVideoIds.has(s.content_id))).map((s) => {
     const canMake = Boolean(s.topic_id) && !s.content_id;
-    return { kind: 'plan', date: s.date, slotId: s.id, title: s.title ?? '', status: s.status, contentId: s.content_id ?? null, canMake, reason: s.content_id || s.topic_id ? '' : T.item.needsTopic };
+    return { kind: 'plan', date: s.date, slotId: s.id, title: s.title ?? '', hook: s.hook ?? '', notes: s.notes ?? '', topicId: s.topic_id ?? null, status: s.status, contentId: s.content_id ?? null, canMake, reason: s.content_id || s.topic_id ? '' : T.item.needsTopic };
   });
 }
 
@@ -107,6 +108,8 @@ export function buildWeek({ videos = [], plan = [], now = Date.now(), tz = DEFAU
   const firstFree = ready ? nextFreeSlot(rows, { contentId: ready.id, now, time, tz }).date : null;
   const shown = new Set(placed.map((i) => i.videoId));
   const planned = planItems(plan, shown);
+  const todayAt = Math.round((utcDay(today) - utcDay(start)) / 86_400_000);
+  const firstShown = todayAt >= 0 && todayAt < DAYS ? Math.min(todayAt, DAYS - PHONE_DAYS) : 0;
   const days = Array.from({ length: DAYS }, (_, i) => {
     const date = addDays(start, i);
     const items = [
@@ -118,11 +121,11 @@ export function buildWeek({ videos = [], plan = [], now = Date.now(), tz = DEFAU
     }
     const order = { fix: 0, live: 1, scheduled: 1, plan: 2, slot: 3 };
     const sorted = items.sort((a, b) => order[a.kind] - order[b.kind] || (a.at ?? 0) - (b.at ?? 0));
-    return Object.freeze({ date, weekday: weekdayOf(date), label: dayLabel(date), isToday: date === today, isPast: date < today, items: Object.freeze(sorted.map((x) => Object.freeze(x))) });
+    return Object.freeze({ date, weekday: weekdayOf(date), label: dayLabel(date), isToday: date === today, isPast: date < today, later: i < firstShown || i >= firstShown + PHONE_DAYS, items: Object.freeze(sorted.map((x) => Object.freeze(x))) });
   });
   const all = days.flatMap((d) => d.items);
   const summary = Object.freeze({ scheduled: all.filter((i) => i.kind === 'scheduled').length, live: all.filter((i) => i.kind === 'live').length, free: all.filter((i) => i.kind === 'slot').length });
-  return Object.freeze({ weekStart: start, weekEnd: addDays(start, DAYS - 1), rangeText: rangeText(start), days: Object.freeze(days), summary });
+  return Object.freeze({ weekStart: start, weekEnd: addDays(start, DAYS - 1), rangeText: rangeText(start), days: Object.freeze(days), laterCount: days.filter((d) => d.later).length, summary });
 }
 
 /** "1 video scheduled · 1 video went out · 3 free slots at 6:30 PM. One a day works best." */
