@@ -3,6 +3,7 @@
 // changing one row from legacy to v2; rolling it back is changing it back. Adding a page is adding a row (and a NAV item).
 import { parseHash, formatHash } from './route-parse.js';
 import { STRINGS as S } from '../strings/en.js';
+import { BRIDGE_ROWS } from '../features/bridges/bridges.rows.js';
 
 const to = (name, rest = [], params = {}) => ({ name, rest, params });
 
@@ -59,36 +60,30 @@ const named = (name) => (p) => p.name === name;
  * exports render(viewEl, rest, params) and may return { destroy }.
  */
 export const ROUTES = Object.freeze([
-  { key: 'today', nav: 'today', title: S.titles.today, match: named('today'), kind: 'legacy', legacy: () => ({ view: 'home', rest: [], params: {} }) },
+  ...BRIDGE_ROWS,
+  // Wave 2 (6 Nov): Today, Videos, Ideas, Inbox, Stats, Image posts and Settings are v2 pages. Each row loads its route file on first use.
+  { key: 'today', nav: 'today', title: S.titles.today, match: named('today'), kind: 'v2', load: () => import('../features/today/today.route.js') },
   {
     key: 'edit', nav: 'videos', title: S.titles.edit, kind: 'legacy',
     match: (p) => p.name === 'videos' && p.rest.length > 0 && p.rest[1] === 'edit',
     legacy: (p) => ({ view: 'editor', rest: p.rest.slice(0, 1), params: p.params }),
   },
-  {
-    key: 'videos', nav: 'videos', title: S.titles.videos, match: named('videos'), kind: 'legacy',
-    legacy: (p) => {
-      if (p.rest.length) return { view: 'studio', rest: p.rest.slice(0, 1), params: p.params };
-      return { view: 'studio', rest: [], params: {} };
-    },
-  },
-  { key: 'ideas', nav: 'ideas', title: S.titles.ideas, match: named('ideas'), kind: 'legacy', legacy: () => ({ view: 'research', rest: [], params: {} }) },
-  { key: 'inbox', nav: 'inbox', title: S.titles.inbox, match: named('inbox'), kind: 'legacy', legacy: () => ({ view: 'setup', rest: [], params: { tab: 'comment-dm' } }) },
-  { key: 'stats', nav: 'stats', title: S.titles.stats, match: named('stats'), kind: 'legacy', legacy: (p) => ({ view: 'analytics', rest: [], params: p.params }) },
+  { key: 'videos', nav: 'videos', title: S.titles.videos, match: named('videos'), kind: 'v2', load: () => import('../features/videos/videos.route.js') },
+  { key: 'record', nav: 'videos', title: S.record.title, match: (p) => p.name === 'record' && p.rest.length === 1, kind: 'v2', load: () => import('../features/record/record.route.js') },
+  { key: 'ideas', nav: 'ideas', title: S.titles.ideas, match: named('ideas'), kind: 'v2', load: () => import('../features/ideas/ideas.route.js') },
+  { key: 'inbox', nav: 'inbox', title: S.titles.inbox, match: named('inbox'), kind: 'v2', load: () => import('../features/inbox/inbox.route.js') },
+  { key: 'stats', nav: 'stats', title: S.titles.stats, match: named('stats'), kind: 'v2', load: () => import('../features/stats/stats.route.js') },
   // v6 (5 Nov): Calendar, Automations and Media are pages of their own. Until they are built they show the closest v1 page.
-  { key: 'calendar', nav: 'calendar', title: S.titles.calendar, match: named('calendar'), kind: 'legacy', legacy: () => ({ view: 'setup', rest: [], params: { tab: 'calendar' } }) },
-  { key: 'automations', nav: 'automations', title: S.titles.automations, match: named('automations'), kind: 'legacy', legacy: () => ({ view: 'setup', rest: [], params: { tab: 'operations' } }) },
+  { key: 'calendar', nav: 'calendar', title: S.titles.calendar, match: named('calendar'), kind: 'v2', load: () => import('../features/calendar/calendar.route.js') },
+  { key: 'automations', nav: 'automations', title: S.titles.automations, match: named('automations'), kind: 'v2', load: () => import('../features/automations/automations.route.js') },
   // Media library is a sub-tab inside Videos (read-only, later): the Videos tab stays current; the Videos page stands in.
   { key: 'media', nav: 'videos', title: S.titles.media, match: named('media'), kind: 'legacy', legacy: () => ({ view: 'studio', rest: [], params: {} }) },
-  { key: 'posts', nav: 'posts', title: S.titles.posts, match: named('posts'), kind: 'legacy', legacy: (p) => ({ view: 'posts', rest: p.rest, params: p.params }) },
+  { key: 'posts', nav: 'posts', title: S.titles.posts, match: named('posts'), kind: 'v2', load: () => import('../features/posts/posts.route.js') },
+  // An unknown section goes to #/settings. The route file reads the section (rest[0]) and ?tab= itself; a section it does not draw yet shows the v1 page at that tab.
   {
-    key: 'settings', nav: 'settings', title: S.titles.settings, match: named('settings'), kind: 'legacy',
+    key: 'settings', nav: 'settings', title: S.titles.settings, match: named('settings'), kind: 'v2',
     redirect: (p) => (p.rest.length && !SECTION_TAB.has(p.rest[0]) ? to('settings') : null),
-    legacy: (p) => {
-      const section = p.rest[0];
-      const tab = TAB_SECTION.get(p.params.tab) === section ? p.params.tab : SECTION_TAB.get(section);
-      return { view: 'setup', rest: [], params: { ...without(p.params, 'tab'), ...(tab ? { tab } : {}) } }; // R4-V2 F2: keep `section` and the like
-    },
+    load: () => import('../features/settings/settings.route.js'),
   },
 ]);
 

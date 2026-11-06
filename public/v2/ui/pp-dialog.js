@@ -123,6 +123,10 @@ export function createDialog({
   el.addEventListener('keydown', onKeydown);
   // The browser's own close request (Esc when nothing handled it, the Android back gesture): go through close() so focus returns.
   el.addEventListener('cancel', (ev) => { ev.preventDefault(); close(); });
+  // The browser can close the <dialog> itself without a cancel anyone could stop (a second Android back gesture makes `cancel` non-cancelable).
+  // Then close() still has to run, or `state` stays 'open', `closed` never settles and the open-dialog registry keeps this dialog. After a
+  // close() of our own this event finds state 'closed' and does nothing. (R4-V2 P4-B3 N1.)
+  el.addEventListener('close', () => { if (state === 'open') close(); });
   x?.addEventListener('click', () => close());
 
   function focusInitial() {
