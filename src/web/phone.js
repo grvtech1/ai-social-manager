@@ -210,6 +210,27 @@ export function phoneOpsRefusal(pathname, body) {
   return null;
 }
 
+/**
+ * The audit rows for refused phone attempts (phone.refused). The ops routes are exempt from the rate limit (a stop must always work), so a paired phone that
+ * keeps pressing "release" would add a row for every press. At most one row is written per (route, reason) per window; the refusals in between are counted
+ * and written with the NEXT row as details { repeats: N }. Only the audit write is thinned: the request is refused exactly as before and nothing else is held
+ * back. The memory is bounded (maxKeys, the oldest key goes first) and a clock that steps back does not mute it. Repeats not yet written are lost with a restart.
+ */
+export function createRefusalAudit(db, { now = Date.now, windowMs = 60_000, maxKeys = 50 } = {}) {
+  const seen = new Map(); // `${route}\n${reason}` -> { at, repeats }
+  return (route, reason) => {
+    const key = `${route}\n${reason}`;
+    const t = now();
+    const entry = seen.get(key);
+    const age = entry ? t - entry.at : -1;
+    if (entry && age >= 0 && age < windowMs) { entry.repeats += 1; return; }
+    seen.delete(key);
+    while (seen.size >= maxKeys) seen.delete(seen.keys().next().value);
+    seen.set(key, { at: t, repeats: 0 });
+    db.audit('phone', 'phone.refused', route, entry?.repeats ? { repeats: entry.repeats } : null);
+  };
+}
+
 // Jobs only the laptop may start again (POST /api/jobs/:id/retry): the same reasons as above.
 // voice.* are here because retrying them from the phone would attempt to upload the creator's
 // reference clip (which lives on the laptop's disk only) or run the IndicF5 kernel against it.

@@ -22,7 +22,7 @@ import { aiPrimaryPause, clearAiPrimaryPause, describeProvider, forgetLegFailure
 import { clearModelCache, listModels } from '../ai/models.js';
 import { cleanLegSecret, secretWillChange } from '../ai/leg-endpoint.js'; // groq-cf leg
 import { AppError, invalid, conflict } from '../core/errors.js';
-import { LAPTOP_ONLY_JOBS, phoneOpsRefusal } from './phone.js';
+import { LAPTOP_ONLY_JOBS, createRefusalAudit, phoneOpsRefusal } from './phone.js';
 import { localDate, parseJson } from '../core/util.js';
 import { redact } from '../core/logger.js';
 import { checkKaggle, cloudConfigured, listBatches } from '../cloud/batches.js';
@@ -278,11 +278,12 @@ export function registerCore(router, ctx) {
     ok(res, { ops: getOps(db), worker: { ...worker, health: workerHealth({ ...worker, running: worker.running && !getOps(db).paused.worker }) }, lastSchedulerTick: hb?.last_tick_at ?? null, backups: listBackups(), vault: { ...vault, lastError }, lastBackup, sleepGaps: db.all("SELECT at, details_json FROM audit_log WHERE action = 'sleep_gap' ORDER BY id DESC LIMIT 10").map((r) => ({ at: r.at, ...parseJson(r.details_json, {}) })) });
   });
   // From the phone only a stop and a pause go through; releasing and resuming are laptop actions (phoneOpsRefusal reads the body strictly).
-  // A refused attempt is written to the audit log (the route only, never the body).
+  // A refused attempt is written to the audit log (the route only, never the body), at most one row per route and reason per minute, repeats counted.
+  const refusalAudit = createRefusalAudit(db, { now: ctx.now });
   const phoneOnlyStops = (req, pathname, body) => {
     const refusal = req.viaPhone ? phoneOpsRefusal(pathname, body) : null;
     if (!refusal) return;
-    db.audit('phone', 'phone.refused', pathname, null);
+    refusalAudit(pathname, refusal);
     throw new AppError('laptop_only', refusal, { status: 403 });
   };
   const actorOf = (req) => (req.viaPhone ? 'phone' : 'laptop'); // who changed it, for the audit log

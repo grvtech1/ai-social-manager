@@ -20,8 +20,9 @@ const COMPONENTS = ['worker', 'scheduler', 'paidGeneration', 'publishing'];
 function rig() {
   const db = freshDb();
   const routes = {};
+  const clock = { t: Date.parse('2026-11-06T12:00:00.000Z') }; // the refusal log's clock: a test moves it instead of waiting
   const router = new Proxy({}, { get: (_, method) => (p, handler) => { routes[`${String(method)} ${p}`] = handler; } });
-  registerCore(router, { db, secrets: null, getSettings: () => settingsFor(db), worker: { status: () => ({}) }, log: quiet });
+  registerCore(router, { db, secrets: null, getSettings: () => settingsFor(db), worker: { status: () => ({}) }, log: quiet, now: () => clock.t });
   const call = async (route, raw, { viaPhone }) => {
     const text = typeof raw === 'string' ? raw : JSON.stringify(raw);
     const req = Object.assign(Readable.from([Buffer.from(text)]), { viaPhone });
@@ -36,6 +37,7 @@ function rig() {
   };
   return {
     db,
+    clock,
     stop: (body, viaPhone) => call('post /api/ops/emergency-stop', body, { viaPhone }),
     pause: (body, viaPhone) => call('post /api/ops/pause', body, { viaPhone }),
   };
@@ -104,7 +106,8 @@ test('phone: releasing the stop is refused (403, plain words) and changes nothin
   assert.equal(getJob(db, jobId).status, 'paused', 'the parked publish stays parked');
   assert.equal(auditOf(db, 'ops.update').length, changesBefore, 'nothing was recorded as changed');
   const rows = auditOf(db, 'phone.refused');
-  assert.equal(rows.length, refused, 'every refused attempt is on record');
+  assert.equal(rows.length, 1, 'one row for the same refusal inside the window (the rest are counted, see the repeat tests)');
+  assert.ok(refused > 1);
   for (const row of rows) assert.deepEqual([row.actor, row.target, row.details_json], ['phone', '/api/ops/emergency-stop', null], 'the route is recorded, the body is not');
 });
 
@@ -121,8 +124,64 @@ test('phone: pausing a part is allowed, resuming it is refused in every body sha
   }
   assert.deepEqual(getOps(db).paused, { worker: true, scheduler: true, paidGeneration: true, publishing: true }, 'all four are still paused');
   const rows = auditOf(db, 'phone.refused');
-  assert.equal(rows.length, 12);
+  assert.equal(rows.length, 1, 'twelve refusals of the same kind inside the window: one row');
   for (const row of rows) assert.deepEqual([row.actor, row.target, row.details_json], ['phone', '/api/ops/pause', null]);
+});
+
+// ---------- the audit log is not flooded by a phone that keeps pressing "release" ----------
+
+test('50 refused releases from the phone write one audit row; the allowed stop passes every time; the next row after the window counts the repeats', async () => {
+  const { db, clock, stop } = rig();
+  for (let i = 0; i < 50; i += 1) {
+    const r = await stop({ on: false }, true);
+    assert.ok(laptopOnly(RELEASE_TEXT)(r.error), `press ${i}: the refusal is exactly as before`);
+    clock.t += 100; // a few seconds in all, inside the window
+    const allowed = await stop({ on: true }, true);
+    assert.equal(allowed.data.emergencyStop, true, `press ${i}: a stop from the phone always works`);
+  }
+  assert.equal(getOps(db).emergencyStop, true);
+  assert.deepEqual(auditOf(db, 'phone.refused').map((r) => r.details_json), [null], '50 refusals, one row');
+  assert.equal(auditOf(db, 'ops.update').filter((r) => r.actor === 'phone').length, 50, 'no stop was held back or dropped; its own audit rows are untouched');
+
+  clock.t += 61_000; // the window has passed
+  assert.ok(laptopOnly(RELEASE_TEXT)((await stop({ on: false }, true)).error));
+  const rows = auditOf(db, 'phone.refused');
+  assert.equal(rows.length, 2);
+  assert.deepEqual(rows.map((r) => [r.actor, r.target]), [['phone', '/api/ops/emergency-stop'], ['phone', '/api/ops/emergency-stop']], 'actor labels are unchanged');
+  assert.deepEqual(rows.map((r) => (r.details_json ? JSON.parse(r.details_json) : null)), [null, { repeats: 49 }], 'the 49 refusals in between are counted, not hidden');
+  assert.ok(laptopOnly(RELEASE_TEXT)((await stop({ on: false }, true)).error));
+  assert.equal(auditOf(db, 'phone.refused').length, 2, 'and the new window starts clean');
+});
+
+test('a different route or a different reason is its own row inside the same window', async () => {
+  const { db, stop, pause } = rig();
+  await stop({ on: false }, true);
+  await pause({ component: 'worker', paused: false }, true);
+  await stop({ on: false }, true);
+  await pause({ component: 'publishing', paused: false }, true);
+  assert.deepEqual(auditOf(db, 'phone.refused').map((r) => r.target), ['/api/ops/emergency-stop', '/api/ops/pause']);
+});
+
+test('the laptop is never a refusal, so it never writes a row', async () => {
+  const { db, stop } = rig();
+  await stop({ on: false }, false);
+  await stop({ on: true }, false);
+  assert.equal(auditOf(db, 'phone.refused').length, 0);
+});
+
+test('createRefusalAudit: the memory is bounded (the oldest (route, reason) is forgotten first) and a clock that goes back does not mute it', () => {
+  const db = freshDb();
+  const clock = { t: 10_000 };
+  const log = phone.createRefusalAudit(db, { now: () => clock.t, windowMs: 60_000, maxKeys: 2 });
+  log('/a', 'r'); log('/b', 'r'); log('/c', 'r'); // /a is forgotten here
+  assert.equal(auditOf(db, 'phone.refused').length, 3);
+  log('/c', 'r'); // still remembered: inside the window
+  assert.equal(auditOf(db, 'phone.refused').length, 3);
+  log('/a', 'r'); // forgotten: written again
+  assert.equal(auditOf(db, 'phone.refused').length, 4);
+  clock.t = 1_000; // the system clock stepped back
+  log('/c', 'r');
+  assert.equal(auditOf(db, 'phone.refused').length, 5, 'a step back in time is not "inside the window"');
 });
 
 test('the audit log says who changed the stop and the pauses: the phone or the laptop (not "user")', async () => {
