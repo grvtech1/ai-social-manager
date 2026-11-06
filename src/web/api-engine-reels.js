@@ -21,7 +21,7 @@ import path from 'node:path';
 import { AppError, conflict, invalid, notFound } from '../core/errors.js';
 import { nowIso, parseJson } from '../core/util.js';
 import { resolveEngineConfig } from '../reels/engine-config.js';
-import { PREVIEW_PARTS, prepare, stableReelId } from '../jobs/engine-reels.js';
+import { FILING_EVENT, PREVIEW_PARTS, prepare, stableReelId } from '../jobs/engine-reels.js';
 import { estimateEngineReel } from '../jobs/engine-reels-estimate.js';
 import { addEvent, cancelJob, enqueue } from '../jobs/queue.js';
 import { NOT_IMPORTABLE } from '../jobs/reels-render.js';
@@ -163,6 +163,10 @@ export function registerEngineReels(router, ctx, opts = {}) {
     const out = db.tx(() => {
       const row = engineJob(id);
       if (row.status === 'running') {
+        // Once the finished video is being filed, a stop could leave a filed render without its quality check: say no (this attempt's events only).
+        if (db.get('SELECT 1 AS filing FROM job_events WHERE job_id = ? AND message = ? AND at >= ? LIMIT 1', id, FILING_EVENT, row.started_at ?? '')) {
+          throw conflict('The finished video is being filed now, so it can no longer be stopped. It will be ready in a moment.', 'Wait for the job to finish.');
+        }
         if (ctx.worker?.requestCancel(id)) {
           addEvent(db, id, 'info', 'cancelled by user (the render is being stopped)');
           return { stopping: true };

@@ -17,7 +17,7 @@ import { freshDb, settingsFor } from './helpers.js';
 import { enqueue } from '../src/jobs/queue.js';
 import { AppError } from '../src/core/errors.js';
 import { isReelId } from '../src/reels/engine-disk.js';
-import { ENGINE_TIMEOUTS, LOCK_GRACE_MS, SNAPSHOT_FOLDER, engineReelsJob, stableReelId } from '../src/jobs/engine-reels.js';
+import { ENGINE_TIMEOUTS, FILING_EVENT, LOCK_GRACE_MS, SNAPSHOT_FOLDER, engineReelsJob, stableReelId } from '../src/jobs/engine-reels.js';
 import { createHandlers } from '../src/jobs/handlers.js';
 import { maxRunFor } from '../src/jobs/worker.js';
 import { LAPTOP_ONLY_JOBS, phoneBlocked } from '../src/web/phone.js';
@@ -285,6 +285,25 @@ test('full: goes through the existing filing path with the sanitized snapshot, t
   assert.equal(render.timeoutMs, ENGINE_TIMEOUTS.full + 5 * 60_000 + LOCK_GRACE_MS);
   assert.deepEqual({ ...out }, { mode: 'full', contentId: 'cnt_1', versionId: 'ver_1', renderId: 'rnd_1', reelId: w.reelId, windows: { total: 3, cached: 1, rendered: 2 }, minutes: 1.5, gpu: 'd3d11' });
   assert.deepEqual(w.leftovers(), []);
+});
+
+test('full: a job event says when the filing starts (after the render, before the importer returns), so the Stop button can be refused from then on; a preview never says it (round 2 L6)', async (t) => {
+  const w = world(t);
+  let atRendered = null;
+  w.behave.import = async (opts) => {
+    const snapDir = opts._snapshotProject(opts.projectDir, 'ignored');
+    const before = w.logs.map((l) => l.m);
+    const { outFile } = await opts.renderer(snapDir, { signal: opts.signal, log: opts.log });
+    atRendered = { before, after: w.logs.map((l) => l.m), ran: w.runs.filter((r) => !r.options.dryRun).length, outFile };
+    return { contentId: 'cnt_1', versionId: 'ver_1', renderId: 'rnd_1' };
+  };
+  await w.full();
+  assert.ok(!atRendered.before.includes(FILING_EVENT), 'not said before the render');
+  assert.ok(atRendered.after.includes(FILING_EVENT), 'said as soon as the render is done');
+  assert.equal(atRendered.ran, 1);
+  const p = world(t);
+  await p.job();
+  assert.ok(!p.logs.some((l) => l.m === FILING_EVENT));
 });
 
 test('full: no content id and no profile in the payload are passed as nothing (the importer then uses its safe default)', async (t) => {

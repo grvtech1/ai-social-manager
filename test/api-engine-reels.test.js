@@ -20,6 +20,7 @@ import { addEvent, enqueue, fail as failJob } from '../src/jobs/queue.js';
 import { mapEngineFailure } from '../src/reels/engine-runner.js';
 import { mediaUrl } from '../src/web/http.js';
 import { KNOWN_ENGINE_CODES, friendlyEngineError } from '../src/web/engine-reels-support.js';
+import { FILING_EVENT } from '../src/jobs/engine-reels.js';
 import { fakeRenderAndQc } from './helpers.js';
 import { addVersion } from '../src/content/store.js';
 import { packageFromIdea } from '../src/scripting/template.js';
@@ -305,6 +306,20 @@ test('the guard sees one reel through every spelling of its paths, but not anoth
   assert.equal(alt.status, 202, 'another spec of the same folder has its own cache and its own job');
   const other = world(t, { project: 'second' });
   assert.equal((await press(other, 'preview')).status, 202);
+});
+
+test('Stop is refused once the finished video is being filed (round 2 L6): a half-filed render without its quality check would be left', async (t) => {
+  const w = world(t);
+  const job = (await press(w, 'render')).json.data.job;
+  w.db.run("UPDATE jobs SET status = 'running', lease_owner = 'w', attempts = 1, started_at = ? WHERE id = ?", new Date(Date.now() - 60_000).toISOString(), job.id);
+  addEvent(w.db, job.id, 'info', FILING_EVENT);
+  const refused = await w.call('POST', `${API}/jobs/${job.id}/cancel`, {});
+  assert.equal(refused.status, 409, JSON.stringify(refused.json));
+  assert.match(err(refused).message, /being filed/i);
+  assert.equal(w.db.get('SELECT status FROM jobs WHERE id = ?', job.id).status, 'running', 'the job goes on');
+  // the same words from an EARLIER attempt (the job was retried) do not count
+  w.db.run('UPDATE jobs SET started_at = ? WHERE id = ?', new Date(Date.now() + 60_000).toISOString(), job.id);
+  assert.equal((await w.call('POST', `${API}/jobs/${job.id}/cancel`, {})).status, 200);
 });
 
 test('at most 3 engine jobs wait or run at the same time; the 4th press is refused with a plain message, and a finished job frees a place (round 2 L8)', async (t) => {

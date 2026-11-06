@@ -47,6 +47,9 @@ export const SNAPSHOT_FOLDER = '_snap';
 export const ENGINE_TIMEOUTS = Object.freeze({ dryRun: 60_000, preview: 30 * 60_000, full: 70 * 60_000 });
 export const LOCK_GRACE_MS = 60_000; // after the lock wait, the engine needs a moment to say "busy" before the run's time limit
 const WORKER_MARGIN_MS = 3 * 60_000; // the engine run ends this long before the worker's own limit (that one ends the job as job_timeout, not retried)
+// The job event that says the finished video is being filed. From here Stop is refused (the cancel route looks for this exact text): a
+// cancel in the middle of the filing could leave a filed render without its quality check queued.
+export const FILING_EVENT = 'Filing the finished video. From here the job can no longer be stopped.';
 const RETRY_LATER_SEC = 300;
 const MB = 1024 * 1024;
 export const SWEEP_AGE_MS = Object.freeze({ job: 10 * 60_000, startup: 2 * 3_600_000 }); // a snapshot folder this old is not in use (an estimate takes a minute)
@@ -199,6 +202,7 @@ async function renderFull(job, snap, ctx) {
     _validatePaths: () => validated, _snapshotProject: () => snap.dir,
     renderer: async () => {
       rendered = (await renderReel(job, snap, outFile, ctx)).result;
+      ctx.log(FILING_EVENT, null, 'info'); // the filing steps start now: the cancel route refuses from here
       return { outFile };
     },
   });
