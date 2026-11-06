@@ -1,0 +1,93 @@
+/* R4-V2 P4-B2 — features/videos.css (layer features): the Videos list, the video page and the Schedule view. Tokens only (no colour literal,
+   no px in a spacing property); every rule is scoped to a v2 view because v1 sheets stay loaded until P10. Colour, edge and type of the loud
+   parts come from the look (a higher layer). State lives in attributes (aria-current, aria-selected, open, checked), never in classes.
+   LAYER NOTE: the features layer beats layout.css whatever the specificity, so the base rules below would undo layout.css's narrow
+   container rules (vwrap, vd). Both container rules are therefore written again here, after the base rules they must override. */
+
+/* ===== The page: list on the left, the chosen video on the right ===== */
+[data-kind="v2"] .vids { display: grid; grid-template-columns: 23.25rem minmax(0, 1fr); gap: var(--pp-space-8); align-items: start; }
+[data-kind="v2"] .vpane { min-width: 0; }
+[data-kind="v2"] .vdetail { display: grid; gap: var(--pp-space-5); min-width: 0; }
+[data-kind="v2"] .vd-back { display: none; margin: 0; }
+
+/* ===== List: search, view switch, filter chip, groups, rows ===== */
+[data-kind="v2"] .vtools { display: flex; flex-wrap: wrap; gap: var(--pp-space-3); margin-bottom: var(--pp-space-5); }
+[data-kind="v2"] .searchfield { position: relative; flex: 1 1 12.5rem; }
+[data-kind="v2"] .searchfield > .i { position: absolute; left: var(--pp-space-3); top: 50%; transform: translateY(-50%); color: var(--pp-text-muted); pointer-events: none; }
+[data-kind="v2"] .searchfield .input { padding-left: var(--pp-space-10); }
+[data-kind="v2"] .filterchip { display: flex; align-items: center; justify-content: space-between; gap: var(--pp-space-2); margin: 0 0 var(--pp-space-4); padding: var(--pp-space-1) var(--pp-space-1) var(--pp-space-1) var(--pp-space-3); border-radius: var(--pp-radius-ctl); background: var(--pp-accent-soft); color: var(--pp-accent-soft-text); font-size: .875rem; line-height: 1.25rem; font-weight: 700; }
+[data-kind="v2"] .vgroup + .vgroup { margin-top: var(--pp-space-6); }
+[data-kind="v2"] .vgroup-h { display: flex; align-items: center; justify-content: space-between; margin: 0 0 var(--pp-space-2); color: var(--pp-text-muted); }
+[data-kind="v2"] .dotk { display: inline-block; width: .5rem; height: .5rem; margin-right: var(--pp-space-2); border-radius: var(--pp-radius-round); background: var(--pp-highlight); box-shadow: 0 0 0 1px var(--pp-on-highlight); }
+[data-kind="v2"] .vlist { display: grid; gap: var(--pp-space-1-5); }
+[data-kind="v2"] .vrow .row-t { font-size: .9375rem; line-height: 1.375rem; }
+[data-kind="v2"] .row-ico { display: grid; place-items: center; width: 2.5rem; color: var(--pp-text-muted); }
+[data-kind="v2"] .more-row { display: flex; align-items: center; justify-content: space-between; gap: var(--pp-space-2); margin: 0; padding: var(--pp-space-1-5) var(--pp-space-3); color: var(--pp-text-muted); font-size: .875rem; line-height: 1.25rem; }
+[data-kind="v2"] .vnote { margin: 0 0 var(--pp-space-4); color: var(--pp-text-2); }
+
+/* ===== One video: head, player | status box | tabs ===== */
+[data-kind="v2"] .vd-head { display: grid; gap: var(--pp-space-2); }
+[data-kind="v2"] .vd-eyebrow { margin: 0; color: var(--pp-text-muted); }
+[data-kind="v2"] .vd-title { margin: 0; font-size: 1.75rem; line-height: 2.25rem; letter-spacing: -.02em; overflow-wrap: anywhere; }
+[data-kind="v2"] .vd-edit { display: flex; flex-wrap: wrap; align-items: center; gap: var(--pp-space-3); margin: 0; }
+[data-kind="v2"] .vd-hint { color: var(--pp-text-muted); font-size: .875rem; line-height: 1.25rem; }
+[data-kind="v2"] .vd-note { margin: 0; color: var(--pp-text-2); }
+[data-kind="v2"] .vd-grid { display: grid; grid-template-columns: 17.5rem minmax(0, 1fr); grid-template-areas: "player status" "player tabs"; grid-template-rows: auto 1fr; gap: var(--pp-space-6) var(--pp-space-8); align-items: start; }
+[data-kind="v2"] .vd-grid > .vd-player { grid-area: player; display: grid; gap: var(--pp-space-3); min-width: 0; }
+[data-kind="v2"] .vd-grid > .statusbox { grid-area: status; grid-template-columns: minmax(0, 1fr); }
+[data-kind="v2"] .vd-grid > .vd-tabs { grid-area: tabs; min-width: 0; }
+[data-kind="v2"] .stage { position: relative; }
+[data-kind="v2"] .stage .poster { width: 100%; }
+[data-kind="v2"] .stage .pp-player__video { aspect-ratio: 9 / 16; }
+[data-kind="v2"] .vd-tabs .pp-tabs__panel { padding-top: var(--pp-space-4); }
+
+/* ===== Checks tab ===== */
+[data-kind="v2"] .checkgroup { min-width: 0; margin: 0 0 var(--pp-space-3); padding: 0; border: var(--pp-stroke-quiet) solid var(--pp-border); border-radius: var(--pp-radius-card); background: var(--pp-surface); overflow: hidden; }
+[data-kind="v2"] .checkgroup > summary,
+[data-kind="v2"] .checkgroup > .cg-h { display: flex; align-items: center; gap: var(--pp-space-2-5); min-height: 3.25rem; margin: 0; padding: 0 var(--pp-space-4); font-weight: 700; cursor: pointer; list-style: none; }
+[data-kind="v2"] .checkgroup > .cg-h { cursor: default; }
+[data-kind="v2"] .checkgroup > summary::-webkit-details-marker { display: none; }
+[data-kind="v2"] .checkgroup .chev { margin-left: auto; color: var(--pp-text-muted); transition: transform var(--pp-dur-fast) var(--pp-ease-out); }
+[data-kind="v2"] .checkgroup[open] .chev { transform: rotate(var(--pp-chev-rotate-open)); }
+[data-kind="v2"] .cg-good { color: var(--pp-success); }
+[data-kind="v2"] .cg-warn { color: var(--pp-warning); }
+[data-kind="v2"] .cg-bad { color: var(--pp-danger); }
+[data-kind="v2"] .cg-you { color: var(--pp-accent); }
+[data-kind="v2"] .cg-list { display: grid; gap: var(--pp-space-1); margin: 0; padding: 0 var(--pp-space-4) var(--pp-space-3) var(--pp-space-8); color: var(--pp-text-2); font-size: .875rem; line-height: 1.25rem; }
+[data-kind="v2"] .cg-body { margin: 0; padding: 0 var(--pp-space-4) var(--pp-space-3-5); color: var(--pp-text-2); font-size: .875rem; line-height: 1.25rem; }
+[data-kind="v2"] .checkgroup .field-box { padding: 0 var(--pp-space-4) var(--pp-space-3); }
+[data-kind="v2"] .warnlist { display: grid; margin: 0; padding: 0; list-style: none; border-top: var(--pp-stroke-quiet) solid var(--pp-border); }
+[data-kind="v2"] .warnlist li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--pp-space-3); align-items: center; padding: var(--pp-space-2) var(--pp-space-4); border-top: var(--pp-stroke-quiet) solid var(--pp-border); }
+[data-kind="v2"] .warnlist li:first-child { border-top: 0; }
+[data-kind="v2"] .warnlist li:has(.warn-at:empty) { grid-template-columns: minmax(0, 1fr); }
+[data-kind="v2"] .warn-at { display: flex; flex-wrap: wrap; gap: var(--pp-space-1); }
+[data-kind="v2"] .warn-at:empty { display: none; }
+[data-kind="v2"] .tcbtn { min-width: 3.5rem; min-height: var(--pp-target); padding: 0 var(--pp-space-2); border: var(--pp-stroke-quiet) solid var(--pp-warning); border-radius: var(--pp-radius-tag); background: var(--pp-warning-bg); color: var(--pp-warning); font-family: var(--pp-font-mono); font-size: .75rem; cursor: pointer; }
+[data-kind="v2"] .tcbtn:hover { background: var(--pp-surface); }
+[data-kind="v2"] .checklist { display: grid; border-top: var(--pp-stroke-quiet) solid var(--pp-border); }
+[data-kind="v2"] .checklist label { display: flex; align-items: center; gap: var(--pp-space-3); min-height: 3rem; padding: var(--pp-space-1-5) var(--pp-space-4); border-top: var(--pp-stroke-quiet) solid var(--pp-border); cursor: pointer; }
+[data-kind="v2"] .checklist label:first-child { border-top: 0; }
+[data-kind="v2"] .checklist label:has(input:checked) span { color: var(--pp-text-muted); text-decoration: line-through; text-decoration-color: var(--pp-border-strong); }
+[data-kind="v2"] .checklist input { flex: none; margin: 0; }
+
+/* ===== Script and Details tabs ===== */
+[data-kind="v2"] .script-lines { display: grid; gap: var(--pp-space-2-5); margin: 0 0 var(--pp-space-3); padding: 0; list-style: none; counter-reset: ln; }
+[data-kind="v2"] .script-lines li { display: grid; grid-template-columns: 2rem minmax(0, 1fr); gap: var(--pp-space-2); counter-increment: ln; }
+[data-kind="v2"] .script-lines li::before { content: counter(ln, decimal-leading-zero); padding-top: var(--pp-space-0-5); color: var(--pp-text-muted); font-family: var(--pp-font-mono); font-size: .75rem; }
+[data-kind="v2"] .kv { display: grid; gap: var(--pp-space-2); margin: 0; }
+[data-kind="v2"] .kv > div { display: grid; grid-template-columns: 8rem minmax(0, 1fr); gap: var(--pp-space-3); }
+[data-kind="v2"] .kv dt { color: var(--pp-text-muted); }
+[data-kind="v2"] .kv dd { margin: 0; overflow-wrap: anywhere; }
+
+/* ===== Narrow: the same two container rules as layout.css (see the layer note above) ===== */
+@container vwrap (max-width: 47.99rem) {
+  [data-kind="v2"] .vids { grid-template-columns: minmax(0, 1fr); }
+  [data-kind="v2"] .vids .vdetail { display: none; }
+  [data-kind="v2"] .vids.show-detail .vpane { display: none; }
+  [data-kind="v2"] .vids.show-detail .vdetail { display: grid; }
+  [data-kind="v2"] .vd-back { display: block; }
+}
+@container vd (max-width: 39.99rem) {
+  [data-kind="v2"] .vd-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "status" "player" "tabs"; grid-template-rows: auto; }
+  [data-kind="v2"] .stage { width: min(15rem, 100%); margin: 0 auto; }
+}
