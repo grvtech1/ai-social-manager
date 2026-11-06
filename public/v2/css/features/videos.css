@@ -32,7 +32,8 @@
 [data-kind="v2"] .vd-head { display: grid; gap: var(--pp-space-2); }
 [data-kind="v2"] .vd-eyebrow { margin: 0; color: var(--pp-text-muted); }
 [data-kind="v2"] .vd-title { margin: 0; font-size: 1.75rem; line-height: 2.25rem; letter-spacing: -.02em; overflow-wrap: anywhere; }
-[data-kind="v2"] .vd-edit { display: flex; flex-wrap: wrap; align-items: center; gap: var(--pp-space-3); margin: 0; }
+[data-kind="v2"] .vd-edit,
+[data-kind="v2"] .vd-more { display: flex; flex-wrap: wrap; align-items: center; gap: var(--pp-space-3); margin: 0; }
 [data-kind="v2"] .vd-hint { color: var(--pp-text-muted); font-size: .875rem; line-height: 1.25rem; }
 [data-kind="v2"] .vd-note { margin: 0; color: var(--pp-text-2); }
 [data-kind="v2"] .vd-grid { display: grid; grid-template-columns: 17.5rem minmax(0, 1fr); grid-template-areas: "player status" "player tabs"; grid-template-rows: auto 1fr; gap: var(--pp-space-6) var(--pp-space-8); align-items: start; }

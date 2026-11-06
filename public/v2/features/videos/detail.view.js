@@ -24,7 +24,7 @@ function editLink(m) {
 
 /** A quiet link to the older tools of this video (reject with a reason, regenerate, cancel, ...): the "More tools" page. */
 function moreToolsLink(m) {
-  return m.id ? html`<p class="vd-edit"><a class="btn btn-quiet" href="#/videos/${encodeURIComponent(m.id)}/tools">${T.detail.moreTools}</a><span class="vd-hint">${T.detail.moreHint}</span></p>` : '';
+  return m.id ? html`<p class="vd-more"><a class="btn btn-quiet" href="#/videos/${encodeURIComponent(m.id)}/tools">${T.detail.moreTools}</a><span class="vd-hint">${T.detail.moreHint}</span></p>` : '';
 }
 
 /** The status box: one tag, one sentence, one button. */
