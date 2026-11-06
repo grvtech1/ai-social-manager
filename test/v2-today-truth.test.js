@@ -552,3 +552,73 @@ test('tiles: 8 across only on a wide window; 4 below 1024 px; 3 on a phone (so "
   assert.match(at('max-width: 63.99rem'), /\.film-frames \{ grid-template-columns: repeat\(4, minmax\(0, 1fr\)\) !important; \}/);
   assert.match(at('max-width: 47.99rem'), /\.film-frames \{ grid-template-columns: repeat\(3, minmax\(0, 1fr\)\) !important; \}/);
 });
+
+// ---------- on a phone: a stop and a pause are fine; Release and Resume are laptop actions (the server refuses them, 6 Nov 2026) ----------
+const STOPPED_ALERT = { level: 'danger', text: 'Emergency stop is ON — nothing will be published.', action: 'operations' };
+const PHONE_HOST = 'laptop.tail1234.ts.net';
+const buildPhone = (x) => buildToday(x, { now: NOW, tz: 'Asia/Kolkata', laptop: false });
+const buttonsFor = (markup, action) => String(markup).match(new RegExp(`<button[^>]*data-action="${action}"[^>]*>`, 'g')) ?? [];
+
+test('phone: the Release in the lead card is unavailable with "Only on the laptop"; the laptop keeps it live', () => {
+  const x = inputs({ items: [item('approved')], alerts: [STOPPED_ALERT] });
+  const phone = buildPhone(x);
+  assert.equal(phone.hero.kind, 'stopped');
+  assert.equal(phone.hero.primary.action, 'release');
+  assert.equal(phone.hero.primary.disabledReason, 'Only on the laptop');
+  assert.equal(S.today.onlyLaptop, 'Only on the laptop');
+  assert.equal(build(x).hero.primary.disabledReason, undefined, 'the laptop is unchanged');
+  assert.equal(buildToday(x, { now: NOW, tz: 'Asia/Kolkata' }).hero.primary.disabledReason, undefined, 'no setting means the laptop');
+});
+
+test('phone: Release and Resume in the problems list are unavailable too, each with its own id; every other problem is untouched', () => {
+  const x = inputs({ items: [...many(2, 'published'), item('approved')], posts: [], alerts: [STOPPED_ALERT, PAUSED_ALERT, FAIL_ALERT] });
+  const laptop = build(x).problems;
+  const phone = buildPhone(x).problems;
+  assert.equal(phone.length, laptop.length);
+  const locked = phone.filter((r) => r.button?.disabledReason);
+  assert.deepEqual(locked.map((r) => r.button.action).sort(), ['release', 'resume']);
+  for (const r of locked) assert.equal(r.button.disabledReason, 'Only on the laptop');
+  assert.equal(new Set(locked.map((r) => r.button.id)).size, 2, 'the reasons do not share an id with the lead card');
+  phone.forEach((r, i) => { if (!locked.includes(r)) assert.deepEqual(r, laptop[i]); });
+});
+
+test('phone: markup has an unavailable Release with the reason written beside it; no id is used twice; the laptop has none of it', () => {
+  const x = inputs({ items: [item('approved')], alerts: [STOPPED_ALERT, PAUSED_ALERT] });
+  const phone = String(todayHtml(buildPhone(x)));
+  const releases = buttonsFor(phone, 'release');
+  assert.equal(releases.length, 2, 'the lead card and the problems list');
+  for (const b of [...releases, ...buttonsFor(phone, 'resume')]) assert.match(b, /aria-disabled="true"/);
+  assert.equal((phone.match(/<span class="btn-why" id="[^"]+">Only on the laptop<\/span>/g) ?? []).length, 3, 'Release twice and Resume once, each written out');
+  const ids = [...phone.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(ids.filter((id, i) => ids.indexOf(id) !== i), [], 'no duplicate ids');
+  const laptop = String(todayHtml(build(x)));
+  assert.equal(laptop.includes('Only on the laptop'), false);
+  for (const b of [...buttonsFor(laptop, 'release'), ...buttonsFor(laptop, 'resume')]) assert.doesNotMatch(b, /aria-disabled/);
+});
+
+test('route: on the phone address Release and Resume are shown unavailable; on the laptop addresses (and with no address, as in a test) they are live', async () => {
+  const stopped = inputs({ items: [item('approved')], alerts: [STOPPED_ALERT] });
+  const on = async (hostname) => { const h = harness(stopped); const page = stubPage(); await render(page, [], {}, { ...h.deps, ...(hostname === undefined ? {} : { hostname }) }); return page.html; };
+  assert.ok((await on(PHONE_HOST)).includes('Only on the laptop'));
+  for (const host of ['127.0.0.1', 'localhost', '[::1]', undefined]) assert.equal((await on(host)).includes('Only on the laptop'), false, String(host));
+});
+
+test('route on a phone: pressing the unavailable Release asks nothing and sends nothing', async () => {
+  const h = harness(inputs({ items: [item('approved')], alerts: [STOPPED_ALERT] }));
+  const page = stubPage();
+  await render(page, [], {}, { ...h.deps, hostname: PHONE_HOST });
+  const el = { tagName: 'BUTTON', getAttribute: (k) => (k === 'data-action' ? 'release' : k === 'aria-disabled' ? 'true' : null), setAttribute() {}, removeAttribute() {} };
+  const ev = { target: { closest: () => el }, preventDefault() {} };
+  await Promise.all(page.listeners.map((fn) => fn(ev)));
+  assert.deepEqual(h.log.api, [], 'no request');
+  assert.equal(h.log.confirms.length, 0, 'no question');
+  assert.equal(h.log.events.length, 0);
+});
+
+test('isLaptopHost lives in shared/ (Today and Settings ask the same question); an unknown host is the phone', async () => {
+  const shared = await import('../public/v2/shared/laptop-host.js');
+  for (const h of ['127.0.0.1', 'localhost', '[::1]', '::1']) assert.equal(shared.isLaptopHost(h), true, h);
+  for (const h of [PHONE_HOST, '192.168.1.5', '', undefined, null, 'localhost.evil.com']) assert.equal(shared.isLaptopHost(h), false, String(h));
+  const settings = await import('../public/v2/features/settings/settings-b.logic.js');
+  assert.equal(settings.isLaptopHost, shared.isLaptopHost, 'one function, not two copies');
+});
