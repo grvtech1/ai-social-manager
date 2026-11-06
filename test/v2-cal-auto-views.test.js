@@ -96,8 +96,9 @@ test('automations: background work paused shows one primary Resume, grey Run now
   assert.ok(greys.length >= 5);
   const ids = idsOf(h);
   for (const g of greys) assert.ok(ids.has(g[1]));
-  assert.equal(count(h, /id="au-run-why"/g), 1);
-  assert.match(h, /Background work is paused\. Resume it first\./);
+  assert.equal(count(h, /class="au-why" id="au-run-why-/g), greys.length, 'each grey button has its own reason element, visible next to it');
+  assert.equal(count(h, />Background work is paused\. Resume it first\.</g), greys.length);
+  assert.doesNotMatch(h, /u-sr-only" id="au-run-why/, 'the reason is not hidden');
 });
 
 test('automations: both background work and daily routines paused give two Resume buttons and only the first is primary', () => {
@@ -112,6 +113,8 @@ test('automations: the emergency stop swaps Stop for Release; Stop is the danger
   assert.equal(stopped.includes('data-action="stop"'), false);
   assert.match(stopped, /data-action="release"/);
   assert.match(stopped, /Emergency stop is on\./);
+  assert.match(stopped, /<p class="au-keys">[^<]*<\/p><\/div>/, 'the keys hint stands alone in its bar');
+  assert.match(stopped, /<div class="au-stopped"[^>]*><p class="au-stopnote">Emergency stop is on\.[^<]*<\/p>.*data-action="release"/, 'the stop sentence and Release are their own block');
 });
 
 test('automations: a routine with no switch says "Always on" and why, in words a screen reader gets', () => {

@@ -11,7 +11,6 @@ import { summaryText } from './automations.model.js';
 
 const T = STRINGS.automations;
 const RESULT = Object.freeze({ done: ['t-live', 'check', 'live', T.result.done], fail: ['t-fix', 'x', 'fix', T.result.fail], wait: ['t-wait', 'pause', 'wait', T.result.wait] });
-export const WHY_ID = 'au-run-why';
 
 export const headerHtml = (model) => pageHeader({ strip: T.strip, title: T.title, summaryHtml: model ? summaryText(model.summary) : '' });
 
@@ -30,7 +29,7 @@ function runCell(r) {
   if (run.kind === 'link') return html`<a class="btn btn-sm" href="${run.href}">${T.run.link}</a>`;
   if (run.kind !== 'button') return '';
   const off = !run.allowed;
-  return html`<button class="btn btn-sm" type="button" id="au-run-${r.id}" data-action="run"${attr('aria-disabled', off ? 'true' : null)}${attr('aria-describedby', off ? WHY_ID : null)} aria-label="${T.run.now}: ${r.name}">${T.run.now}</button>`;
+  return html`<button class="btn btn-sm" type="button" id="au-run-${r.id}" data-action="run"${attr('aria-disabled', off ? 'true' : null)}${attr('aria-describedby', off ? `au-run-why-${r.id}` : null)} aria-label="${T.run.now}: ${r.name}">${T.run.now}</button>${off ? html`<span class="au-why" id="au-run-why-${r.id}">${run.reason}</span>` : ''}`;
 }
 
 function nextCell(r) {
@@ -50,7 +49,7 @@ function bannerHtml(model) {
   const paused = model.summary.paused;
   if (!paused.length) return html``;
   const buttons = paused.map((component, i) => button({ label: component === 'worker' ? T.banner.resumeWorker : T.banner.resumeScheduler, variant: i === 0 ? 'primary' : 'secondary', action: `resume-${component}` }));
-  return html`<div class="au-banner" role="group" aria-labelledby="au-pt">${icon('pause')}<div><p class="au-bt" id="au-pt">${T.banner.title}</p><p class="au-bb">${T.banner.body}</p></div><div class="au-ba">${buttons}</div></div><span class="u-sr-only" id="${WHY_ID}">${T.run.pausedWhy}</span>`;
+  return html`<div class="au-banner" role="group" aria-labelledby="au-pt">${icon('pause')}<div><p class="au-bt" id="au-pt">${T.banner.title}</p><p class="au-bb">${T.banner.body}</p></div><div class="au-ba">${buttons}</div></div>`;
 }
 
 function pausesHtml(model) {
@@ -60,10 +59,8 @@ function pausesHtml(model) {
 }
 
 function barHtml(model) {
-  const stop = model.stopped
-    ? html`<p class="au-stopnote">${T.stop.stoppedNote}</p>${button({ label: T.stop.release, action: 'release' })}`
-    : button({ label: T.stop.button, variant: 'danger', action: 'stop' });
-  return html`<div class="au-bar"><p class="au-keys">${T.keys.hint}</p><div class="au-stop">${stop}</div></div>`;
+  if (model.stopped) return html`<div class="au-bar"><p class="au-keys">${T.keys.hint}</p></div><div class="au-stopped" role="group" aria-label="${T.stop.release}"><p class="au-stopnote">${T.stop.stoppedNote}</p>${button({ label: T.stop.release, action: 'release' })}</div>`;
+  return html`<div class="au-bar"><p class="au-keys">${T.keys.hint}</p><div class="au-stop">${button({ label: T.stop.button, variant: 'danger', action: 'stop' })}</div></div>`;
 }
 
 /** The whole page. model = buildAutomations(). */

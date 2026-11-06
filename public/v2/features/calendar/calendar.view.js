@@ -46,7 +46,7 @@ function dayHtml(day, focusDate) {
 export const headerHtml = (week, ui) => pageHeader({ strip: fmt(T.strip, { zone: zoneName(ui.tz) }), title: T.title, summaryHtml: week ? summaryText(week.summary, ui.time) : '' });
 
 function barHtml(week, ui) {
-  return html`<div class="cal-bar"><div class="cal-nav" role="group" aria-label="${T.nav.label}">${button({ variant: 'icon', icon: 'chev-l', action: 'prev', ariaLabel: T.nav.prev })}<span class="cal-range mono" id="cal-range">${week.rangeText}</span>${button({ variant: 'icon', icon: 'chev-r', action: 'next', ariaLabel: T.nav.next })}${ui.isThisWeek ? '' : button({ label: T.nav.thisWeek, variant: 'quiet', action: 'thisweek' })}</div><p class="cal-keys">${T.keys.hint}</p></div>`;
+  return html`<div class="cal-bar"><div class="cal-nav" role="group" aria-label="${T.nav.label}">${button({ variant: 'icon', icon: 'chev-l', action: 'prev', ariaLabel: T.nav.prev })}<span class="cal-range" id="cal-range">${week.rangeText}</span>${button({ variant: 'icon', icon: 'chev-r', action: 'next', ariaLabel: T.nav.next })}${ui.isThisWeek ? '' : button({ label: T.nav.thisWeek, variant: 'quiet', action: 'thisweek' })}</div><p class="cal-keys">${T.keys.hint}</p></div>`;
 }
 
 function planHtml(ui) {
