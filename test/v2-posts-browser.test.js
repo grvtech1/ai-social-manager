@@ -74,7 +74,7 @@ function startFixtureServer() {
     const url = new URL(req.url, 'http://x');
     const gen = generated[url.pathname];
     if (gen) { res.writeHead(200, { 'content-type': gen[0] }); res.end(gen[1]); return; }
-    if (url.pathname.startsWith('/files/')) { res.writeHead(200, { 'content-type': 'image/png' }); res.end(PIXEL); return; }
+    if (url.pathname.startsWith('/files/') && !url.pathname.startsWith('/files/missing/')) { res.writeHead(200, { 'content-type': 'image/png' }); res.end(PIXEL); return; }
     const file = path.join(PUBLIC, path.normalize(decodeURIComponent(url.pathname)));
     if (!file.startsWith(PUBLIC + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) { res.writeHead(404); res.end('not found'); return; }
     res.writeHead(200, { 'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream' });
@@ -121,7 +121,7 @@ test.after(async () => { if (booting) await (await booting).close(); });
 
 const q = (sel) => JSON.stringify(sel);
 const PRIMARIES = 'document.querySelectorAll("#view .btn-neo, #view .btn-primary").length';
-const SMALL_TARGETS = `JSON.stringify([...document.querySelectorAll("#view button, #view summary, #view a.btn, #view .seg label, #view .opt")].filter((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && (r.height < ${LIMIT.target} - 0.5 || r.width < ${LIMIT.target} - 0.5); }).map((el) => (el.getAttribute("data-action") || el.className || el.tagName).toString().slice(0, 40)))`;
+const SMALL_TARGETS = `JSON.stringify([...document.querySelectorAll("#view button, #view summary, #view a.btn, #view a.pp-link, #view .seg label, #view .opt")].filter((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && (r.height < ${LIMIT.target} - 0.5 || r.width < ${LIMIT.target} - 0.5); }).map((el) => (el.getAttribute("data-action") || el.className || el.tagName).toString().slice(0, 40)))`;
 
 test('list at 1440: one primary, the filter numbers equal the cards, every picture has alt and the page has one h1', { skip, timeout: 120_000 }, async () => {
   const { evalJs, open } = await boot();
@@ -162,6 +162,21 @@ test('list at 390: the page is <= 2,000 px, no sideways overflow, no target unde
   assert.ok(page <= LIMIT.listPhone, `the list is ${page} px tall at 390 (limit ${LIMIT.listPhone}, v5 1,993)`);
   assert.equal(await evalJs('document.documentElement.scrollWidth <= document.documentElement.clientWidth'), true, 'no sideways overflow');
   assert.deepEqual(JSON.parse(await evalJs(SMALL_TARGETS)), [], 'no target under 44 px');
+  assert.equal(await evalJs('document.querySelectorAll(".pp-pcard").length'), 6, 'a phone starts with 6 posts');
+  assert.match(await evalJs('document.querySelector("[data-action=show-more]").textContent'), /Show 2 more/);
+  await evalJs('document.querySelector("[data-action=show-more]").click()');
+  await sleep(200);
+  assert.equal(await evalJs('document.querySelectorAll(".pp-pcard").length'), 8);
+  assert.equal(await evalJs('document.querySelector("[data-action=show-more]")'), null, 'nothing left to show');
+});
+
+test('a picture that does not load leaves a neutral box, not the broken-image icon', { skip, timeout: 120_000 }, async () => {
+  const { evalJs, open } = await boot();
+  await open({ page: 'list', width: 1440 });
+  await evalJs('(() => { const img = document.querySelector(".pp-stack img"); img.src = "/files/missing/none.png"; })()');
+  await sleep(500);
+  assert.equal(await evalJs('document.querySelectorAll(".pp-stack[data-missing]").length >= 1'), true);
+  assert.equal(await evalJs('[...document.querySelectorAll("#view img")].filter((i) => i.complete && i.naturalWidth === 0).length'), 0, 'no broken picture is left');
 });
 
 test('post at 1440: one primary (Approve), three columns, the big slide is 4:5 with a text label, the cover is locked first', { skip, timeout: 120_000 }, async () => {

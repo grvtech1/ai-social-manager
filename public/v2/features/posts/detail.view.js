@@ -8,7 +8,7 @@ import { button, icon, fmt, fmtHtml, plural, attr, safeLang } from '../../ui/but
 import { field } from '../../ui/field.js';
 import { optionCard } from '../../ui/option-card.js';
 import { STRINGS } from '../../strings/en.js';
-import { postTag } from './list.view.js';
+import { postTag, technicalHtml } from './list.view.js';
 import { LIMITS, canAddSlide, langOf, unsavedChanges } from './posts.api.js';
 
 const T = STRINGS.posts;
@@ -24,15 +24,19 @@ const section = (ui, id, summary, body) => html`<details class="pp-psec" id="pp-
 function statusBox(m, ui) {
   const s = m.status;
   const primary = s.primary ? button({ variant: 'neo', size: 'lg', label: s.primary.label, action: s.primary.action, busy: s.primary.busy, disabledReason: unsavedChanges(m, ui).count ? T.actions.unsaved : null }) : '';
-  return html`<div class="statusbox" data-tone="${s.tone}"><div>${postTag(s.tag, m.state)}<p class="status-line">${s.line}</p>${s.sub ? html`<p class="status-sub">${s.sub}</p>` : ''}${s.error ? html`<p class="status-sub pp-warn">${s.error}</p>` : ''}</div>${primary}</div>${ui.error ? html`<div class="errbox pp-perr" id="pp-perr">${icon('alert')}<p class="errbox-what">${ui.error}</p></div>` : ''}`;
+  return html`<div class="statusbox" data-tone="${s.tone}"><div>${postTag(s.tag, m.state)}<p class="status-line">${s.line}</p>${s.sub ? html`<p class="status-sub">${s.sub}</p>` : ''}${s.error ? html`<p class="status-sub pp-warn">${s.error}</p>` : ''}${s.technical ? technicalHtml(s.technical) : ''}</div>${primary}</div>${ui.error ? html`<div class="errbox pp-perr" id="pp-perr">${icon('alert')}<p class="errbox-what">${ui.error}</p></div>` : ''}`;
 }
 
 // ---------- slide strip, big slide, tools ----------
 function strip(m, sel) {
   const items = m.slides.map((s) => html`<li><button class="pp-pthumb" type="button" data-action="pslide" data-i="${s.index}"${attr('aria-current', s.index === sel ? 'true' : null)} aria-label="${s.label}">${s.image ? html`<img src="${s.image}" alt="" loading="lazy" decoding="async" width="216" height="270">` : html`<span class="pp-pnoimg"></span>`}<span class="pp-pn mono" aria-hidden="true">${s.n}</span></button></li>`);
+  return html`<div class="pp-pleft"><ol class="pp-pstrip" aria-label="${T.detail.stripLabel}">${items}</ol></div>`;
+}
+
+function limits(m) {
   const add = canAddSlide(m.slides);
-  const limit = fmt(T.slide.limits, { n: m.limits.count, max: m.limits.max, min: m.limits.min });
-  return html`<div class="pp-pleft"><ol class="pp-pstrip" aria-label="${T.detail.stripLabel}">${items}</ol><p class="small pp-muted">${limit}${add.ok ? '' : html` ${add.reason}`}</p></div>`;
+  const line = fmt(T.slide.limits, { n: m.limits.count, max: m.limits.max, min: m.limits.min });
+  return html`<p class="small pp-muted pp-plimits">${line}${add.ok ? '' : html` ${add.reason}`}</p>`;
 }
 
 function tools(m, s) {
@@ -47,7 +51,7 @@ function stage(m, s) {
   const next = s.index === m.slides.length - 1;
   const picture = s.image ? html`<img src="${s.image}" alt="" decoding="async" width="1080" height="1350">` : html`<p class="small pp-muted">${T.detail.noImage}</p>`;
   const nav = html`<div class="pp-pnav"><button class="btn btn-icon" type="button" data-action="pprev" aria-label="${T.detail.prev}"${attr('aria-disabled', prev ? 'true' : null)}>${icon('chev-l')}</button><span class="mono" id="pp-pos">${fmt(T.detail.position, { i: s.n, n: m.slides.length })}</span><button class="btn btn-icon" type="button" data-action="pnext" aria-label="${T.detail.next}"${attr('aria-disabled', next ? 'true' : null)}>${icon('chev-r')}</button></div>`;
-  const dl = s.image ? html` · <a href="${s.image}" download="slide-${String(s.n).padStart(2, '0')}.jpg">${fmt(T.where.download, { n: s.n })}</a>` : '';
+  const dl = s.image ? html` · <a class="pp-link" href="${s.image}" download="slide-${String(s.n).padStart(2, '0')}.jpg">${fmt(T.where.download, { n: s.n })}</a>` : '';
   return html`<figure class="pp-pstage"><div class="pp-pbig" id="pp-big" role="img" aria-label="${s.label}">${picture}</div>${nav}<figcaption class="small pp-muted">${T.detail.drawnNote}${dl}</figcaption>${tools(m, s)}</figure>`;
 }
 
@@ -74,7 +78,7 @@ function chips(tags, ui, editable) {
 function captionForm(m, ui) {
   const c = ui.caption ?? { text: m.caption.text, tags: m.caption.tags };
   const k = m.caption.counts;
-  const sources = m.evidence.length ? html`<h2 class="h3">${T.check.sources}</h2><ul class="small pp-sources">${m.evidence.map((e) => html`<li>${e.url ? html`<a href="${e.url}" target="_blank" rel="noopener noreferrer">${e.title}</a>` : e.title} · ${e.publisher}</li>`)}</ul>` : '';
+  const sources = m.evidence.length ? html`<h2 class="h3">${T.check.sources}</h2><ul class="small pp-sources">${m.evidence.map((e) => html`<li>${e.url ? html`<a class="pp-link" href="${e.url}" target="_blank" rel="noopener noreferrer">${e.title}</a>` : e.title} · ${e.publisher}</li>`)}</ul>` : '';
   const copy = button({ size: 'sm', variant: 'quiet', label: T.caption.copy, icon: 'copy', action: 'copy' });
   if (!m.editable) return html`<section class="pp-pform"><h2 class="h3">${T.caption.title}</h2><p class="pp-capro">${c.text}</p><p class="small">${c.tags.join(' ')}</p><div class="pp-prow">${copy}</div>${sources}</section>`;
   const hint = html`${fmtHtml(T.caption.counter, { n: html`<span data-n="cap">${k.chars}</span>`, max: LIMITS.captionMax.toLocaleString('en-US') })} · ${fmtHtml(T.caption.withTags, { n: html`<span data-n="ig">${k.withTags}</span>`, max: LIMITS.captionWithTagsMax.toLocaleString('en-US') })} · ${T.caption.noLinks}`;
@@ -106,7 +110,7 @@ function destination(m, platform, name, ui) {
   const w = m.where[platform];
   const missing = (w.missing ?? []).length ? html`<details class="small pp-missing"><summary>${T.where.missingTitle}</summary><ul>${w.missing.map((x) => html`<li>${x}</li>`)}</ul></details>` : '';
   let body;
-  if (w.posted) body = html`<p class="small">${fmt(T.where.postedAt, { name })}${w.url ? html` · <a href="${w.url}" target="_blank" rel="noopener noreferrer">${T.where.openPost}</a>` : ''}</p>`;
+  if (w.posted) body = html`<p class="small">${fmt(T.where.postedAt, { name })}${w.url ? html` · <a class="pp-link" href="${w.url}" target="_blank" rel="noopener noreferrer">${T.where.openPost}</a>` : ''}</p>`;
   else if (platform === 'facebook' && m.state === 'approved' && w.ready) {
     body = html`${w.halfSent ? html`<p class="small pp-warn">${T.where.facebookAgain}</p>` : ''}<div class="pp-prow">${button({ size: 'sm', label: w.page ? fmt(T.where.publishFacebookPage, { page: w.page }) : T.where.publishFacebook, action: "publish-facebook", busy: m.busy, disabledReason: unsavedChanges(m, ui).count ? T.actions.unsaved : null })}</div>`;
   } else if (platform === 'youtube') body = html`<p class="small">${T.where.youtubeHow}</p>`;
@@ -139,7 +143,7 @@ export function detailHtml(m, ui = {}) {
     : fmt(T.detail.eyebrow, { kind: m.kindLabel, template: m.templateName });
   const head = html`<a class="btn btn-quiet pp-back" href="#/posts">${icon('chev-l')}${T.back}</a><header class="page-head"><p class="strip mono">${eyebrow}</p><h1 class="title" tabindex="-1"${attr('lang', safeLang(m.lang))}>${m.title}</h1></header>${statusBox(m, ui)}`;
   if (!s) return html`<div class="pp-pdetail">${head}${making(m)}</div>`;
-  return html`<div class="pp-pdetail">${head}<div class="pp-pgrid3">${strip(m, sel)}${stage(m, s)}<div class="pp-ppanel">${slideForm(m, s, ui)}${m.caption.text ? captionForm(m, ui) : ''}${valueChecks(m, ui)}${look(m, ui)}${where(m, ui)}</div></div></div>`;
+  return html`<div class="pp-pdetail">${head}${limits(m)}<div class="pp-pgrid3">${strip(m, sel)}${stage(m, s)}<div class="pp-ppanel">${slideForm(m, s, ui)}${m.caption.text ? captionForm(m, ui) : ''}${valueChecks(m, ui)}${look(m, ui)}${where(m, ui)}</div></div></div>`;
 }
 
 export function errorHtml(what) {

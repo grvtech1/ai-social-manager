@@ -14,6 +14,7 @@ const LIST = new Intl.ListFormat('en', { style: 'long', type: 'conjunction' });
 
 export const LIMITS = Object.freeze({
   slidesMin: 4, slidesMax: 9, hashtagsMax: 5, captionMax: 2100, captionWithTagsMax: 2200, instagramPicturesMin: 2, instagramPicturesMax: 10,
+  technicalMax: 300, // characters of raw error text kept behind Technical details
   listCap: 60, // GET /api/image-posts returns at most this many (api-imageposts.js: limit 60)
 });
 
@@ -74,20 +75,45 @@ function cardOf(r) {
   return Object.freeze({
     id: String(r.id), href: `#/posts/${encodeURIComponent(r.id)}`, title: String(r.title ?? ''), lang: langOf(r.title), kind: r.kind, template: r.template ?? 'classic',
     state: r.state, key: stateKey(r.state), slideCount: Number(r.slides) || 0, images: (Array.isArray(r.slideImages) ? r.slideImages : []).filter(ownFile).slice(0, 2),
-    postedOn: postedOn(r), error: r.lastError ? String(r.lastError) : null,
+    postedOn: postedOn(r), reason: r.state === 'failed' ? plainReason(r.lastError) : null,
   });
+}
+
+const URL_RE = /https?:\/\/\S+/gi;
+const READABLE = /^.{1,100}$/;
+const TECHNICAL = /HTTP|Error:|[A-Z_]{4,}|\d{3}\b|https?:/;
+
+/**
+ * A raw error (a provider's own words) as { plain, technical }: ONE plain sentence for the known causes (limit or quota, busy, too slow), a short
+ * readable message as it is, a generic sentence otherwise. technical = the raw text with every link taken out, cut at a word (null when the plain
+ * sentence IS the text). null for an empty error.
+ */
+export function plainReason(raw) {
+  const text = String(raw ?? '').replace(URL_RE, '[link]').replace(/\s+/g, ' ').trim();
+  if (!text) return null;
+  const R = T.reasons;
+  const known = /\b429\b|quota|rate.?limit|too many requests/i.test(text) ? R.limit
+    : /time[ds]?[ -]?out|ETIMEDOUT|took too long/i.test(text) ? R.slow
+      : /\b5\d\d\b|unavailable|overloaded|high demand|bad gateway/i.test(text) ? R.busy : null;
+  if (!known && READABLE.test(text) && !TECHNICAL.test(text)) return { plain: text, technical: null };
+  let technical = text;
+  if (text.length > LIMITS.technicalMax) {
+    const cut = text.slice(0, LIMITS.technicalMax);
+    technical = `${cut.slice(0, cut.lastIndexOf(' ')).trimEnd()}…`;
+  }
+  return { plain: known ?? R.other, technical };
 }
 
 export const postsNeedYou = (rows) => (Array.isArray(rows) ? rows.filter((r) => r.state === 'review').length : 0);
 
 /** The list page model. Every number comes from the rows: a filter count is the length of the list it shows. */
-export function buildList(rows, { filter = 'all' } = {}) {
+export function buildList(rows, { filter = 'all', limit = Infinity } = {}) {
   const all = Array.isArray(rows) ? rows : [];
   const counts = { all: all.length, review: 0, approved: 0, published: 0, failed: 0 };
   for (const r of all) { const g = groupOf(r.state); if (g) counts[g] += 1; }
   const f = parseFilter(filter);
   const shown = f === 'all' ? all : all.filter((r) => groupOf(r.state) === f);
-  return Object.freeze({ filter: f, total: all.length, capped: all.length >= LIMITS.listCap, counts: Object.freeze(counts), needsYou: counts.review, cards: Object.freeze(shown.map(cardOf)), empty: all.length === 0 });
+  return Object.freeze({ filter: f, total: all.length, capped: all.length >= LIMITS.listCap, counts: Object.freeze(counts), needsYou: counts.review, cards: Object.freeze(shown.slice(0, limit).map(cardOf)), hidden: Math.max(0, shown.length - limit), empty: all.length === 0 });
 }
 
 /** J / K: the next selection in a list of `count` posts. -1 = nothing selected yet. It stops at both ends. */
@@ -238,12 +264,13 @@ const NAME = Object.freeze({ instagram: 'Instagram', facebook: 'Facebook', youtu
 /** What the status box says and which ONE button it has. key picks the words in strings.posts.status. */
 function statusOf(d, where) {
   const job = d.job ?? null;
-  const why = clip(String(d.lastError ?? '').trim(), 200);
+  const reason = plainReason(d.lastError);
   const pick = (key, extra = {}) => {
     const s = T.status[key];
-    return Object.freeze({ key, tag: stateKey(d.state), tone: 'accent', line: s.line, sub: s.sub, primary: null, error: null, ...extra });
+    const out = { key, tag: stateKey(d.state), tone: 'accent', line: s.line, sub: s.sub, primary: null, error: null, ...extra };
+    return Object.freeze({ ...out, technical: out.error || key === 'failed' ? reason?.technical ?? null : null }); // raw text only behind Technical details
   };
-  const error = why ? fmt(T.status.lastError, { why }) : null;
+  const error = reason ? fmt(T.status.lastError, { why: reason.plain }) : null;
   switch (d.state) {
     case 'generating': return job ? pick('making', { tone: 'app' }) : pick('interrupted', { tone: 'fix', primary: { label: T.status.interrupted.button, action: 'rewrite' } });
     case 'review': return pick('review', { tone: 'wait', primary: { label: T.status.review.button, action: 'approve', busy: Boolean(job) }, error });
@@ -256,7 +283,7 @@ function statusOf(d, where) {
       const names = ['instagram', 'facebook', 'youtube'].filter((k) => where[k].posted).map((k) => NAME[k]);
       return pick('published', { tone: 'done', line: names.length ? fmt(T.status.published.line, { names: LIST.format(names) }) : T.status.publishedNone });
     }
-    case 'failed': return pick('failed', { tone: 'fix', line: fmt(T.status.failed.line, { why: why || T.status.failedUnknown }), primary: { label: T.status.failed.button, action: 'rewrite' } });
+    case 'failed': return pick('failed', { tone: 'fix', line: fmt(T.status.failed.line, { why: reason?.plain ?? T.reasons.other }), primary: { label: T.status.failed.button, action: 'rewrite' } });
     case 'rejected': return pick('rejected', { tone: 'fix' });
     default: return pick('review', { line: String(d.state ?? ''), sub: '' });
   }

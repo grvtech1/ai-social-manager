@@ -32,10 +32,15 @@ function stack(card) {
   return html`<span class="pp-stack" aria-hidden="true">${back ? html`<img class="pp-slide pp-peek" src="${back}" alt="" loading="lazy" decoding="async" width="432" height="540">` : ''}<img class="pp-slide pp-front" src="${front}" alt="" loading="lazy" decoding="async" width="432" height="540">${card.slideCount ? html`<span class="pp-count mono">${plural(card.slideCount, T.list.slides)}</span>` : ''}</span>`;
 }
 
+/** The raw error text behind a plain sentence: a details, escaped by the html door, never open by default. */
+export function technicalHtml(text) {
+  return html`<details class="small pp-tech"><summary>${T.reasons.technical}</summary><p class="pp-techtext">${text}</p></details>`;
+}
+
 function card(c) {
   const meta = [T.kinds[c.kind] ?? c.kind, STRINGS.posts.templates[c.template]?.name ?? c.template, c.slideCount ? '' : T.list.aboutMinute].filter(Boolean).join(' · ');
   const posted = c.postedOn.length ? fmt(T.list.postedOn, { names: LIST.format(c.postedOn.map((p) => PLATFORM[p])) }) : T.list.notPosted;
-  return html`<li class="pp-pcard" data-state="${c.key}"><a class="pp-pcard-link" href="${c.href}">${stack(c)}<span class="pp-pcard-top">${postTag(c.key, c.state)}</span><span class="pp-pcard-title"${attr('lang', safeLang(c.lang))}>${c.title}</span><span class="pp-pcard-meta small">${meta}</span></a><p class="pp-pcard-posted small">${c.error && c.key === 'failed' ? c.error : posted}</p></li>`;
+  return html`<li class="pp-pcard" data-state="${c.key}"><a class="pp-pcard-link" href="${c.href}">${stack(c)}<span class="pp-pcard-top">${postTag(c.key, c.state)}</span><span class="pp-pcard-title"${attr('lang', safeLang(c.lang))}>${c.title}</span><span class="pp-pcard-meta small">${meta}</span></a><p class="pp-pcard-posted small">${c.reason ? c.reason.plain : posted}</p>${c.reason?.technical ? technicalHtml(c.reason.technical) : ''}</li>`;
 }
 
 function filterBar(model) {
@@ -59,7 +64,7 @@ export function listHtml(model, ui = {}) {
   const grid = model.cards.length
     ? html`<ul class="pp-pgrid" aria-label="${T.list.label}">${model.cards.map(card)}</ul>`
     : html`<p class="pp-muted">${T.list.noneShown}</p>`;
-  return html`${head}<div class="pp-posts"><div class="pp-pbar">${filterBar(model)}${button({ variant: 'neo', label: T.make.button, icon: 'plus', action: 'make' })}</div>${model.capped ? html`<p class="small pp-muted">${T.summary.capNote}</p>` : ""}<p class="small pp-muted pp-keyhint">${T.list.keysHint}</p>${grid}</div>`;
+  return html`${head}<div class="pp-posts"><div class="pp-pbar">${filterBar(model)}${button({ variant: 'neo', label: T.make.button, icon: 'plus', action: 'make' })}</div>${model.capped ? html`<p class="small pp-muted">${T.summary.capNote}</p>` : ""}<p class="small pp-muted pp-keyhint">${T.list.keysHint}</p>${grid}${model.hidden ? html`<p class="pp-more">${button({ label: fmt(T.list.showMore, { n: model.hidden }), action: 'show-more' })}</p>` : ''}</div>`;
 }
 
 export function errorHtml(what) {

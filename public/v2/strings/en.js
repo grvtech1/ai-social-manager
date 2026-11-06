@@ -102,7 +102,7 @@ export const STRINGS = deepFreeze({
     list: {
       label: 'Image posts', shown: { one: '{n} post shown', other: '{n} posts shown' }, noneShown: 'No posts in this view', slides: { one: '{n} slide', other: '{n} slides' },
       aboutMinute: 'About a minute', postedOn: 'Posted on {names}', notPosted: 'Not posted yet', open: 'Open', loadFailed: 'Image posts did not load. Check that the app is running, then try again.', retry: 'Try again',
-      keysHint: 'Press J or K to move between posts, Enter to open one.',
+      showMore: 'Show {n} more', moreShown: { one: '{n} more post shown', other: '{n} more posts shown' }, keysHint: 'Press J or K to move between posts, Enter to open one.',
     },
     empty: {
       title: 'No image posts yet', body: 'Pick a kind: AI and tech news, an AI trick or an office hack. The app writes the slides and the caption in about a minute. Nothing is posted until you approve it.',
@@ -129,10 +129,11 @@ export const STRINGS = deepFreeze({
       publishing: { line: 'Publishing now.', sub: 'The app is sending the pictures. This page refreshes by itself.' },
       publishingStopped: { line: 'Publishing stopped halfway.', sub: 'Check Instagram first. If the post is there, mark it posted. If not, press Publish again: it carries on and never posts twice.', button: 'Publish to Instagram' },
       published: { line: 'Published on {names}.', sub: 'Comments arrive in Inbox.' },
-      failed: { line: 'Needs a fix: {why}', sub: 'Nothing was posted.', button: 'Try again' },
+      failed: { line: 'Needs a fix. {why}', sub: 'Nothing was posted.', button: 'Try again' },
       rejected: { line: 'Rejected. It will not be posted.', sub: 'Ask the app to make a new one, or leave it.' },
-      lastError: 'The last attempt said: {why}', publishedNone: 'Published.', failedUnknown: 'something went wrong',
+      lastError: 'The last attempt said: {why}', publishedNone: 'Published.',
     },
+    reasons: { limit: 'The AI service has reached its limit. Try again later.', busy: 'The AI service was busy. Try again.', slow: 'The AI service took too long. Try again.', other: 'The app could not finish this post. Try again.', technical: 'Technical details' },
     pictures: { one: '{n} picture', other: '{n} pictures' },
     slide: {
       textTitle: 'Slide {i} text', cover: 'cover', last: 'last slide', save: 'Save and draw again', saving: 'Saving…', saved: 'Saved. The app is drawing the slides again.', noFields: 'This slide has no text you can edit here.',

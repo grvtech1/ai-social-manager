@@ -27,6 +27,7 @@ import { detailHtml, errorHtml as detailError } from './detail.view.js';
 const T = S.posts;
 const POLL_MS = 6_000;
 const PHONE = '(max-width: 47.99rem)';
+const PHONE_PAGE = 6; // posts shown at first on a phone, and added by each Show more
 const jobIsPost = (j) => String(j?.type ?? '').startsWith('imagepost.');
 
 /** The row as data (the captain's line above is the same row with the load path of routes.js). */
@@ -67,6 +68,26 @@ function draw(pageEl, markup, fallback = null) {
   target?.focus({ preventScroll: true });
 }
 
+/**
+ * A picture that does not load (a file the app no longer has) must not show the browser's broken-image icon. The CSP forbids an onerror attribute, so
+ * one capture listener (error events do not bubble) takes the picture out and marks its box; the big slide says so in words.
+ */
+function hideBrokenPictures(pageEl) {
+  pageEl.addEventListener('error', (ev) => {
+    const img = ev.target;
+    if (img?.tagName !== 'IMG') return;
+    const box = img.closest?.('.pp-stack, .pp-pthumb, .pp-pbig');
+    img.remove();
+    box?.setAttribute('data-missing', '');
+    if (box?.classList?.contains('pp-pbig')) {
+      const note = pageEl.ownerDocument.createElement('p');
+      note.className = 'small pp-muted';
+      note.textContent = T.detail.noImage;
+      box.append(note);
+    }
+  }, true);
+}
+
 /** One action at a time: a second press while one runs is ignored. A failing action is handed to `onError`. */
 function bindClicks(pageEl, actions, onError) {
   let busy = false;
@@ -99,9 +120,10 @@ async function listPage(ctx, pageEl, params) {
   let timer = null;
   let inflight = null;
   let model = buildList([], { filter });
+  let shown = ctx.phone() ? PHONE_PAGE : Infinity;
 
   const paint = () => {
-    model = buildList(data.rows, { filter });
+    model = buildList(data.rows, { filter, limit: shown });
     draw(pageEl, listHtml(model, { error }), '.pp-pbar .btn, .pp-pempty .btn');
   };
   const badge = () => {
@@ -145,10 +167,19 @@ async function listPage(ctx, pageEl, params) {
     }
   }
 
-  bindClicks(pageEl, { make, retry: refresh }, (err) => { error = whyText(err); paint(); ctx.say('assertive', error); });
+  /** Show more: 6 more posts; focus goes to the first new one, and the count is said. */
+  const showMore = () => {
+    const before = model.cards.length;
+    shown = before + PHONE_PAGE;
+    paint();
+    pageEl.querySelectorAll('.pp-pcard-link')[before]?.focus({ preventScroll: false });
+    ctx.say('polite', plural(Math.min(PHONE_PAGE, model.total - before), T.list.moreShown));
+  };
+  bindClicks(pageEl, { make, retry: refresh, 'show-more': showMore }, (err) => { error = whyText(err); paint(); ctx.say('assertive', error); });
   pageEl.addEventListener('change', (ev) => {
     if (ev.target?.name !== 'pfilter') return;
     filter = parseFilter(ev.target.value);
+    shown = ctx.phone() ? PHONE_PAGE : Infinity;
     ctx.replaceUrl(filter === 'all' ? '#/posts' : `#/posts?state=${filter}`);
     paint();
     ctx.say('polite', model.cards.length ? plural(model.cards.length, T.list.shown) : T.list.noneShown);
@@ -167,6 +198,7 @@ async function listPage(ctx, pageEl, params) {
   };
   ctx.doc.addEventListener('keydown', onKey);
 
+  hideBrokenPictures(pageEl);
   pageEl.setAttribute('data-screen', 'posts');
   const off = onJobs(ctx, refresh);
   await refresh();
@@ -344,6 +376,7 @@ async function detailPage(ctx, pageEl, id) {
     if (d?.matches?.('details.pp-psec') && d.id.startsWith('pp-sec-')) patch({ sections: { ...ui.sections, [d.id.slice('pp-sec-'.length)]: d.open } });
   }, true);
 
+  hideBrokenPictures(pageEl);
   pageEl.setAttribute('data-screen', 'post');
   const off = onJobs(ctx, () => reload());
   await reload();

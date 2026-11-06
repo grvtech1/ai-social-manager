@@ -219,7 +219,7 @@ test('every state says what is happening, and a button only where there is somet
   assert.equal(by('generating').primary.action, 'rewrite', 'interrupted: Try again');
   assert.match(by('generating').line, /interrupted/i);
   assert.equal(by('failed', { lastError: 'Model timed out' }).primary.action, 'rewrite');
-  assert.match(by('failed', { lastError: 'Model timed out' }).line, /Model timed out/);
+  assert.match(by('failed', { lastError: 'Model timed out' }).line, /took too long/);
   assert.equal(by('rejected').primary, null);
   const noIg = by('approved', { instagram: { ready: false, missing: ['Connect Instagram'], mode: 'live', via: null } });
   assert.equal(noIg.primary, null, 'no Publish button when the app cannot publish');
