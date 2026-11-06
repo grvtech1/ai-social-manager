@@ -196,6 +196,25 @@ test('list at 390 with the pictures missing: the slide count stays inside its bo
   }
 });
 
+// Round 2 of the preview: the chip no longer spilled, but "8 SLIDES" broke inside the word ("8 / SLID / ES") in the 60 px thumbnail. A word of the chip is never broken, for 1 to 9 slides.
+const CHIP_WORDS = `JSON.stringify([1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => { const chip = document.querySelector('.pp-count'); chip.textContent = n === 1 ? '1 slide' : n + ' slides'; const node = chip.firstChild; const parts = []; let at = 0; for (const w of node.data.split(' ')) { const r = document.createRange(); r.setStart(node, at); r.setEnd(node, at + w.length); parts.push([w, r.getClientRects().length]); at += w.length + 1; } const s = chip.closest('.pp-stack').getBoundingClientRect(); const k = chip.getBoundingClientRect(); return { n, broken: parts.filter(([, c]) => c > 1).map(([w]) => w), inside: k.left >= s.left - 0.5 && k.right <= s.right + 0.5, w: Math.round(k.width), sw: Math.round(s.width), size: getComputedStyle(chip).fontSize }; }))`;
+for (const [width, missing] of [[390, true], [390, false], [1440, false]]) {
+  test(`list at ${width}${missing ? ' with the pictures missing' : ''}: the slide count chip never breaks inside a word (1 to 9 slides) and stays inside its box`, { skip, timeout: 120_000 }, async () => {
+    const { evalJs, open } = await boot();
+    await open({ page: 'list', width });
+    if (missing) {
+      await evalJs('document.querySelectorAll(".pp-stack img").forEach((img) => { img.src = "/files/missing/none.png"; })');
+      await sleep(700);
+    }
+    const rows = JSON.parse(await evalJs(CHIP_WORDS));
+    assert.equal(rows.length, 9);
+    for (const o of rows) {
+      assert.deepEqual(o.broken, [], `${o.n}: a word is broken across lines (font ${o.size}, chip ${o.w} px in a ${o.sw} px box)`);
+      assert.equal(o.inside, true, `${o.n}: the chip (${o.w} px) is inside its ${o.sw} px box`);
+    }
+  });
+}
+
 test('post at 1440: one primary (Approve), three columns, the big slide is 4:5 with a text label, the cover is locked first', { skip, timeout: 120_000 }, async () => {
   const { evalJs, open } = await boot();
   await open({ page: 'post', width: 1440 });

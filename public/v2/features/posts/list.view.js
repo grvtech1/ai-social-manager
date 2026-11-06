@@ -29,7 +29,7 @@ export function postTag(key, word = '') {
 function stack(card) {
   if (!card.images.length) return html`<span class="pp-stack pp-stack-ghost" aria-hidden="true"><span class="pp-slide pp-g2"></span><span class="pp-slide pp-g1"></span></span>`;
   const [front, back] = card.images;
-  return html`<span class="pp-stack" aria-hidden="true">${back ? html`<img class="pp-slide pp-peek" src="${back}" alt="" loading="lazy" decoding="async" width="432" height="540">` : ''}<img class="pp-slide pp-front" src="${front}" alt="" loading="lazy" decoding="async" width="432" height="540">${card.slideCount ? html`<span class="pp-count mono">${plural(card.slideCount, T.list.slides)}</span>` : ''}</span>`;
+  return html`<span class="pp-stack" aria-hidden="true">${back ? html`<img class="pp-slide pp-peek" src="${back}" alt="" loading="lazy" decoding="async" width="432" height="540">` : ''}<img class="pp-slide pp-front" src="${front}" alt="" loading="lazy" decoding="async" width="432" height="540">${card.slideCount ? html`<span class="pp-count">${plural(card.slideCount, T.list.slides)}</span>` : ''}</span>`;
 }
 
 /** The raw error text behind a plain sentence: a details, escaped by the html door, never open by default. */
