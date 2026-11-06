@@ -11,6 +11,7 @@ import { announce as announceDefault } from '../core/a11y.js';
 import { query } from '../core/query.js';
 import { lazyApi, getJobs } from '../core/jobs.js';
 import { buildTrial, buildCut, publishWait, CUT_TEXT } from './publish-extras.js';
+import { isLaptopHost } from './laptop-host.js';
 import { SPACING_HOURS, zonedMs, nextFreeSlot, slotText, slotPassedText, nearbyVideos, buildPublishRequest, staleSlotAction, facebookBlock, publishButtonLabel, publishDoneText } from '../../js/publish-spacing.js';
 import { plainError } from '../../js/plain-errors.js';
 
@@ -131,13 +132,16 @@ const defaults = (deps) => {
     subscribeJobs: (fn) => getJobs().subscribe(fn),
     pollNow: () => getJobs().tickNow(),
     viewport: globalThis.visualViewport ?? null, // the keyboard shows as a smaller visual viewport
+    hostname: globalThis.location?.hostname, // which address this page was opened on: only the laptop's own can make the Facebook cut
     ...deps, doc,
   };
 };
 
-export function openPublish({ video, accounts = null, settings, posts = null }, deps = {}) {
+/** `laptop` (optional): the page's own answer to "is this the laptop?"; without it the host decides (an unknown host is a test page: the laptop). */
+export function openPublish({ video, accounts = null, settings, posts = null, laptop }, deps = {}) {
   const d = defaults(deps);
   const { doc } = d;
+  const onLaptop = laptop ?? (d.hostname === undefined || isLaptopHost(d.hostname));
   const tz = settings.publishing.timezone;
   const choices = platformChoices({ video, enabled: settings.publishing.platforms ?? [], accounts });
   const st = { posts: posts ?? [], slot: null, touched: false, sending: false, done: false, result: null, choices, media: { durationS: video.durationS, fbReady: video.fbReady, fbNeedsReview: video.fbNeedsReview } };
@@ -152,7 +156,7 @@ export function openPublish({ video, accounts = null, settings, posts = null }, 
   const dom = { h, optionNode };
   const trial = choices.some((c) => c.key === 'instagram') ? buildTrial(doc, dom, { accounts }) : null;
   const cut = choices.some((c) => c.key === 'facebook') ? buildCut(doc, dom, {
-    videoId: video.id, makeCut: d.makeCut, subscribeJobs: d.subscribeJobs, lookupJob: d.lookupJob, pollNow: d.pollNow, announce: d.announce,
+    videoId: video.id, makeCut: d.makeCut, subscribeJobs: d.subscribeJobs, lookupJob: d.lookupJob, pollNow: d.pollNow, announce: d.announce, laptop: onLaptop,
     onState: () => paintLabels(), onDone: () => reloadMedia(),
   }) : null;
   const form = choices.length ? buildForm(doc, { video, choices, tz, extras: { trial: trial?.node, cut: cut?.node } }) : null;

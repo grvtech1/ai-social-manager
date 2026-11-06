@@ -30,6 +30,7 @@
 .pp-publish__cutbtn { justify-self: start; }
 .pp-publish__cutlive { font-weight: 700; }
 .pp-publish__cutlive:empty { display: none; }
+.pp-publish__why { font-size: .875rem; line-height: 1.25rem; color: var(--pp-text-muted); } /* "Only on the laptop": the visible reason of the off button */
 .pp-publish__link { display: inline-flex; align-items: center; min-block-size: var(--pp-target); color: var(--pp-text); font-weight: 700; text-decoration: underline; }
 /* The sheet body keeps the notch and the home bar off the text, and room below a field so the footer never covers the one being typed in. */
 .pp-dialog__body.pp-publish__body {

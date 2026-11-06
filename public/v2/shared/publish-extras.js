@@ -51,6 +51,7 @@ export const CUT_TEXT = Object.freeze({
   hint: 'Facebook takes Reels of 90 seconds at most. The cut is made from this video; no new render is needed.',
   failed: 'The 90 s version could not be made. Try again.', mediaFailed: 'Could not check the Facebook version. Close this window and open it again.',
   waiting: 'Waiting for the 90 s Facebook version…', nothingYet: 'Nothing can be published yet. See the reasons above.',
+  laptopOnly: 'Only on the laptop',
 });
 
 /** The Publish button is off while every card is off: it says why, or that the Facebook cut is being made. */
@@ -68,11 +69,15 @@ const TERMINAL_BAD = new Set(['failed', 'cancelled']);
  * is found by one lookup on the first tick that does not list it. A server refusal (409: the facts were old) also looks at the video again.
  */
 export function buildCut(doc, { h }, deps) {
-  const { videoId, makeCut, subscribeJobs, lookupJob, pollNow, announce, onState, onDone } = deps;
+  const { videoId, makeCut, subscribeJobs, lookupJob, pollNow, announce, onState, onDone, laptop = true } = deps;
   const button = h(doc, 'button', { type: 'button', class: 'pp-dialog__btn pp-publish__btn pp-publish__cutbtn', 'data-variant': 'quiet', 'data-action': 'make-fb' }, CUT_TEXT.button);
   const live = h(doc, 'div', { class: 'pp-publish__cutlive', id: 'pub-cut-live' });
   const err = h(doc, 'p', { class: 'pp-publish__err', id: 'pub-cut-err', hidden: true });
-  const node = h(doc, 'div', { class: 'pp-publish__cut', id: 'pub-cut', hidden: true }, button, live, err, h(doc, 'p', { class: 'pp-publish__hint', id: 'pub-cut-hint' }, CUT_TEXT.hint));
+  // The server only lets the laptop make the cut (a phone gets 403 laptop_only). On a phone the button is off up front, with the reason in
+  // visible words linked to it; the server's refusal in press() stays as the fallback.
+  const why = laptop ? null : h(doc, 'span', { class: 'pp-publish__why', id: 'pub-cut-why' }, CUT_TEXT.laptopOnly);
+  if (!laptop) { button.setAttribute('aria-disabled', 'true'); button.setAttribute('aria-describedby', 'pub-cut-why'); }
+  const node = h(doc, 'div', { class: 'pp-publish__cut', id: 'pub-cut', hidden: true }, button, ...(why ? [why] : []), live, err, h(doc, 'p', { class: 'pp-publish__hint', id: 'pub-cut-hint' }, CUT_TEXT.hint));
   let running = false;
   let jobId = null;
   let off = null;
@@ -82,7 +87,7 @@ export function buildCut(doc, { h }, deps) {
   const rest = () => {
     running = false;
     button.removeAttribute('aria-busy');
-    button.removeAttribute('aria-disabled');
+    if (laptop) button.removeAttribute('aria-disabled');
     button.textContent = CUT_TEXT.button;
     onState();
   };
@@ -107,7 +112,7 @@ export function buildCut(doc, { h }, deps) {
   };
 
   async function press() {
-    if (running) return;
+    if (running || !laptop) return;
     running = true;
     err.hidden = true;
     err.textContent = '';
