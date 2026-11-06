@@ -8,6 +8,7 @@ import { getAppData } from '../../core/store.js';
 import { appCountsDetail } from '../../shared/status-model.js';
 import { toItems } from './inbox.model.js';
 
+export const COMMENTS_CAP = 200; // GET /api/comments returns at most 200 rows (src/web/api-growth.js), sent ones included
 const POSTS_TTL_MS = 2_000; // the same key and time the shared app data uses: one request
 const enc = encodeURIComponent;
 
@@ -25,7 +26,7 @@ export async function loadInbox({ ask = query, api = lazyApi, now = Date.now } =
     ask('inbox:comments', () => api('GET', '/api/comments'), { ttl: 0 }),
     soft(ask('app:posts', () => api('GET', '/api/posts'), { ttl: POSTS_TTL_MS }), []),
   ]);
-  return { rows, posts, items: toItems(rows, { posts, now: now() }) };
+  return { rows, posts, items: toItems(rows, { posts, now: now() }), capped: rows.length >= COMMENTS_CAP };
 }
 
 /** The reply endpoints. Each returns the server's data; a refusal throws an Error whose message is plain English (the server wrote it). */
@@ -33,7 +34,10 @@ export function commentsApi(api = lazyApi) {
   return Object.freeze({
     draft: (id) => api('POST', `/api/comments/${enc(id)}/draft`), // -> { reply, method }
     approve: (id, text) => api('PUT', `/api/comments/${enc(id)}`, { status: 'approved', draft_reply: text }),
-    send: (id) => api('POST', `/api/comments/${enc(id)}/send`), // queues the job; only an approved comment from the API is accepted
+    // queues the job (only an approved comment from the API is accepted) and answers with it. The key is reply:<id> and a finished job with that key is returned
+    // again, so a second send after a failure starts nothing: the answer is the OLD failed job (retryJob refuses community.send_reply as well).
+    send: (id) => api('POST', `/api/comments/${enc(id)}/send`),
+    job: async (id) => (await api('GET', `/api/jobs/${enc(id)}`)).job, // { id, status: queued|running|paused|succeeded|failed|cancelled, last_error }
     setStatus: (id, status) => api('PUT', `/api/comments/${enc(id)}`, { status }),
     fetchNow: () => api('POST', '/api/comments/fetch'), // queues a community.fetch job
   });

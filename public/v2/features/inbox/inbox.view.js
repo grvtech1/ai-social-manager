@@ -39,7 +39,8 @@ function draftBlock(item, ui) {
   return html`<div class="inb-draft"><p class="inb-draft-h">${T.draftLabel}</p><p class="inb-draft-text"${attr('lang', safeLang(item.draftLang))}>${item.draft}</p></div>`;
 }
 
-const notes = (item, plan, ui) => html`${plan === 'copy' ? html`<p class="inb-note">${fmt(T.copyNote, { platform: item.platformName })}</p>` : ''}${plan === 'send' && ui.stopped ? html`<p class="inb-note">${T.stoppedNote}</p>` : ''}`;
+const copyNote = (item) => html`<p class="inb-note">${fmt(item.notSent ? T.notSentNote : T.copyNote, { platform: item.platformName })}</p>`;
+const notes = (item, plan, ui) => html`${plan === 'copy' ? copyNote(item) : ''}${plan === 'send' && ui.stopped ? html`<p class="inb-note">${T.stoppedNote}</p>` : ''}`;
 
 function focusCard(item, ui) {
   const base = planOf(item);
@@ -66,22 +67,32 @@ function triage(queue, ui) {
   });
 }
 
+// ---------- what the page says, in words you can see ----------
+// A sentence the page speaks (an error, a result) is also written here: a sighted user must not miss that a reply failed. It is plain text, not a
+// live region (the page has the two of the shell); Dismiss clears it, and so does the next thing he does. Every send waiting out its Undo time
+// has a row with its own Undo button, whatever toast is on screen.
+function statusArea(notice, pending) {
+  const note = notice ? html`<div class="inb-notice-row"><p class="inb-notice" data-tone="${notice.tone}">${notice.text}</p>${button({ label: T.action.dismiss, action: 'dismiss', size: 'sm', variant: 'quiet' })}</div>` : '';
+  const rows = pending.map((p) => html`<li class="inb-pending-row"><span>${fmt(T.said.sending, p)}</span>${button({ label: T.action.undo, action: `undo-send:${p.id}`, ariaLabel: fmt(T.undoFor, p), size: 'sm' })}</li>`);
+  return note || rows.length ? html`<div class="inb-status">${note}${rows.length ? html`<ul class="inb-pending">${rows}</ul>` : ''}</div>` : '';
+}
+
 // ---------- the page ----------
-/** inboxHtml({ queue, stopped?, editing?, editText?, drafting? (the id being drafted), enter? (play the 200 ms enter) }) */
-export function inboxHtml({ queue, stopped = false, editing = false, editText = null, drafting = null, enter = false }) {
+/** inboxHtml({ queue, stopped?, editing?, editText?, drafting? (the id being drafted), enter? (play the 200 ms enter), notice? ({ tone, text }), pending? ([{ id, name, platform }]), fetching?, capped? (the server cap was hit) }) */
+export function inboxHtml({ queue, stopped = false, editing = false, editText = null, drafting = null, enter = false, notice = null, pending = [], fetching = false, capped = false }) {
   const c = counts(queue);
-  const day = daySummary(c);
+  const day = daySummary(c, { capped });
   const summary = day.empty ? day.text : html`<strong>${day.strong}</strong>${day.rest} ${day.tail}`;
   const ui = { stopped, editing, editText, drafting, enter };
-  const fetch = button({ label: T.fetch, action: 'fetch', size: 'sm', variant: 'quiet' });
+  const fetch = button({ label: T.fetch, action: 'fetch', size: 'sm', variant: 'quiet', busy: fetching, busyLabel: T.action.fetching });
   let body;
   let filter = '';
   if (!queue.items.length) body = empty({ title: T.wrap.title, body: T.wrap.body, action: { label: T.wrap.today, href: '#/today' } });
   else {
-    filter = categoryFilter({ name: 'cat', label: T.catLegend, options: filterOptions(c, queue.cat), value: queue.cat });
+    filter = categoryFilter({ name: 'cat', label: T.catLegend, options: filterOptions(c, queue.cat, { capped }), value: queue.cat });
     body = current(queue) ? triage(queue, ui) : html`<div class="inb-none"><p>${T.catEmpty}</p>${button({ label: fmt(T.showAll, { n: c.all }), action: 'catall', size: 'sm' })}</div>`;
   }
-  return html`${pageHeader({ strip: T.strip, title: T.title, summaryHtml: summary })}<div class="inb-stack"><div class="inb-bar">${filter}${fetch}</div>${body}</div>`;
+  return html`${pageHeader({ strip: T.strip, title: T.title, summaryHtml: summary })}<div class="inb-stack">${statusArea(notice, pending)}<div class="inb-bar">${filter}${fetch}</div>${body}</div>`;
 }
 
 /** The page when the comments could not be read: one sentence and one Try again button. */

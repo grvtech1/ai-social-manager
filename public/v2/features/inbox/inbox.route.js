@@ -27,6 +27,7 @@ const FETCH_WAIT_MS = 4000; // after "Check for new comments": look again after 
 const FOCUS = Object.freeze({ primary: '.pp-tf-act .btn-primary', row: '[data-pick][aria-current="true"]', edit: '#draft-in', editButton: '[data-action="edit"]', heading: 'h1' });
 const why = (err) => String(err?.message ?? err ?? '').trim();
 const lazySettings = async () => (await import('../../core/dom.js')).state.settings ?? null;
+let leftover = null; // an error said after the page was left (a send that failed): the next visit writes it on the page, once
 
 /** The row as data (the captain's line above is the same row with the load path of routes.js). */
 export const ROUTE_ROW = Object.freeze({ key: 'inbox', nav: 'inbox', title: STRINGS.titles.inbox, match: (p) => p.name === 'inbox', kind: 'v2', load: () => import('./inbox.route.js') });
@@ -50,6 +51,10 @@ export async function render(pageEl, rest, params, deps = {}) {
   let shownId = null;
   let nextFocus = null;
   const seen = new Set(); // every comment id this page has loaded: a refetch adds only the ones never seen
+  let notice = leftover ? Object.freeze({ tone: 'error', text: leftover }) : null; // the sentence on the page: { tone: 'error' | 'info', text }
+  leftover = null;
+  let fetching = false; // a check for new comments is running
+  let capped = false; // the server returned its limit of 200 rows, so the numbers are a floor
 
   // ---------- drawing ----------
   function describeFocus() {
@@ -63,7 +68,7 @@ export async function render(pageEl, rest, params, deps = {}) {
 
   function paint(focus = 'same') {
     const sel = focus === 'same' ? describeFocus() : FOCUS[focus];
-    pageEl.innerHTML = String(inboxHtml({ queue, stopped: Boolean(appData.store.get().snapshot?.stopped), ...ui }));
+    pageEl.innerHTML = String(inboxHtml({ queue, stopped: Boolean(appData.store.get().snapshot?.stopped), notice, pending: actions.pendingList(), fetching, capped, ...ui }));
     ui = Object.freeze({ ...ui, enter: false });
     if (sel) pageEl.querySelector(sel)?.focus({ preventScroll: focus === 'primary' });
   }
@@ -81,8 +86,16 @@ export async function render(pageEl, rest, params, deps = {}) {
   }
 
   // ---------- doing ----------
+  // Everything the page says it also writes on the page (an error stays until he dismisses it or does the next thing). A page that is gone keeps an error for the next visit.
+  function report(kind, text) {
+    say(kind, text);
+    if (!alive) { if (kind === 'assertive') leftover = text; return; }
+    notice = Object.freeze({ tone: kind === 'assertive' ? 'error' : 'info', text });
+    paint('same');
+  }
+
   const actions = createInboxActions({
-    getQueue: () => queue, setQueue: (next) => { queue = next; }, api: server, toast: deps.toast ?? toast, say,
+    getQueue: () => queue, setQueue: (next) => { queue = next; }, api: server, toast: deps.toast ?? toast, say: report, wait,
     copy: deps.copy ?? (async (text) => { try { await win.navigator.clipboard.writeText(text); return true; } catch { return false; } }),
     setTimer: deps.setTimer ?? ((fn, ms) => setTimeout(fn, ms)), clearTimer: deps.clearTimer ?? ((id) => clearTimeout(id)), onChange, alive: () => alive,
   });
@@ -139,10 +152,12 @@ export async function render(pageEl, rest, params, deps = {}) {
     drop: () => withLeave('left', () => actions.drop()), later: () => withLeave('right', () => actions.later()),
     next: () => look((q) => step(q, 1), 'row'), prev: () => look((q) => step(q, -1), 'row'),
     catall: () => look((q) => setCat(q, 'all'), 'primary'),
+    dismiss: () => { notice = null; paint('same'); },
   };
 
   function intent(name, arg) {
     if (!alive || leaving) return;
+    if (name !== 'dismiss') notice = null; // the next thing he does ends the last sentence
     if (name === 'pick') look((q) => select(q, arg), 'primary');
     else DO[name]?.();
   }
@@ -150,33 +165,49 @@ export async function render(pageEl, rest, params, deps = {}) {
   // ---------- checking for new comments ----------
   async function reloadNew() {
     try {
-      const fresh = (await loadData()).items.filter((it) => !seen.has(it.id));
+      const data = await loadData();
+      capped = Boolean(data.capped);
+      const fresh = data.items.filter((it) => !seen.has(it.id));
       fresh.forEach((it) => seen.add(it.id));
       if (!fresh.length || !alive) return 0;
       queue = mergeIn(queue, fresh);
       onChange();
       return fresh.length;
-    } catch { return 0; }
+    } catch { return null; } // null = could not read them (0 = read them, none new)
   }
 
-  async function fetchNow() {
-    const settings = deps.settings === undefined ? await lazySettings().catch(() => null) : deps.settings;
-    if (settings?.community?.fetchComments === false) { say('polite', T.fetchOff); return; }
-    try { await server.fetchNow(); } catch (err) { say('assertive', fmt(T.fetchFailed, { reason: why(err) })); return; }
-    say('polite', T.fetching);
+  async function lookForNew() {
+    try { await server.fetchNow(); } catch (err) { report('assertive', fmt(T.fetchFailed, { reason: why(err) })); return; }
+    report('polite', T.fetching);
     for (const ms of [FETCH_WAIT_MS, FETCH_WAIT_MS * 2]) { // bounded: two looks, then stop
       await wait(ms);
       if (!alive) return;
       const added = await reloadNew();
-      if (added) { say('polite', plural(added, T.fetched)); return; }
+      if (added === null) { report('assertive', T.fetchReloadFailed); return; }
+      if (added) { report('polite', plural(added, T.fetched)); return; }
     }
-    say('polite', T.fetchedNone);
+    report('polite', T.fetchedNone);
+  }
+
+  async function fetchNow() {
+    if (fetching) return; // one check at a time: every click would queue another job
+    fetching = true;
+    paint('same');
+    try {
+      const settings = deps.settings === undefined ? await lazySettings().catch(() => null) : deps.settings;
+      if (settings?.community?.fetchComments === false) report('polite', T.fetchOff);
+      else await lookForNew();
+    } finally {
+      fetching = false;
+      if (alive) paint('same');
+    }
   }
 
   // ---------- start ----------
   async function begin() {
     try {
-      const { items } = await loadData();
+      const { items, capped: hit } = await loadData();
+      capped = Boolean(hit);
       items.forEach((it) => seen.add(it.id));
       queue = makeQueue(items, { cat: view.cat, cur: view.id });
       shownId = current(queue)?.id ?? null;
@@ -190,18 +221,21 @@ export async function render(pageEl, rest, params, deps = {}) {
   }
 
   pageEl.setAttribute('data-screen', 'inbox');
-  const CLICK = { keep, edit, drop: DO.drop, later: DO.later, catall: DO.catall, fetch: fetchNow, retry: begin };
+  const CLICK = { keep, edit, drop: DO.drop, later: DO.later, catall: DO.catall, fetch: fetchNow, retry: begin, dismiss: DO.dismiss, 'undo-send': (id) => actions.undoSend(id) };
   pageEl.addEventListener('click', (e) => {
     const b = e.target?.closest?.('[data-action]');
-    const run = b && b.tagName !== 'A' ? CLICK[b.dataset.action] : null;
+    const [name, arg] = b && b.tagName !== 'A' ? String(b.dataset.action).split(':') : [];
+    const run = name ? CLICK[name] : null;
     if (!run || leaving) return;
     e.preventDefault();
-    run();
+    if (name !== 'dismiss' && name !== 'fetch') notice = null;
+    run(arg);
   });
   pageEl.addEventListener('input', (e) => { if (e.target?.id === 'draft-in') ui = Object.freeze({ ...ui, editText: e.target.value }); });
   bindFieldCounters(pageEl, say);
   const keys = bindTriage(pageEl, { doc, intent });
   const offFilter = bindCategoryFilter(pageEl, (value) => {
+    notice = null;
     look((q) => setCat(q, value), 'same');
     say('polite', plural(visible(queue).length, T.catSaid));
   });

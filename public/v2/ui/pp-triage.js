@@ -115,7 +115,7 @@ const LETTER = new Map([['l', 'later'], ['x', 'drop'], ['e', 'edit'], ['u', 'und
  * What a key press means in the queue: 'keep' | 'later' | 'drop' | 'edit' | 'undo' | 'next' | 'prev' | 'cancelEdit' | null.
  * ev: { key, ctrlKey, metaKey, altKey, shiftKey, repeat, isComposing, defaultPrevented }.
  * ctx: { typing (a field has focus), editing (the draft editor has focus), overlay (a dialog is open), singleKeys (the WCAG 2.1.4 switch),
- *   onControl (a button, link or field has focus), onRow (that control is a queue row) }.
+ *   onControl (a button, link or field has focus), onRow (that control is a queue row), arrowWidget (a radio group, select or slider has focus) }.
  */
 export function keyIntent(ev, ctx) {
   if (ev.isComposing || ev.altKey || ev.defaultPrevented) return null;
@@ -124,7 +124,10 @@ export function keyIntent(ev, ctx) {
     if (ev.key === 'Enter' && mod) return 'keep';
     return ev.key === 'Escape' && !mod ? 'cancelEdit' : null;
   }
-  if (ctx.typing || ctx.overlay || mod || ev.shiftKey || !ctx.singleKeys) return null;
+  if (ctx.typing || ctx.overlay || mod || ev.shiftKey) return null;
+  // the arrows are not character keys (WCAG 2.1.4): they work with the letter shortcuts off, so every comment stays reachable; a widget that uses them keeps them
+  if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') return ctx.arrowWidget ? null : (ev.key === 'ArrowDown' ? 'next' : 'prev');
+  if (!ctx.singleKeys) return null;
   const key = String(ev.key ?? '').toLowerCase();
   if (key === 'j') return 'next';
   if (key === 'k') return 'prev';
@@ -153,6 +156,7 @@ export function triageFrame({ kind, done = 0, left = 0, progressText, queueLabel
 const OVERLAY = 'dialog[open], [role="dialog"][aria-modal="true"], .prompter, [data-keys="off"]'; // the same list core/keys.js stops for
 const CONTROL = 'button, a[href], summary, select, input, textarea, [role="button"]';
 const NOT_A_SWIPE = 'button, a, textarea, input';
+const ARROW_WIDGET = 'input, select, [role="radiogroup"], [role="listbox"], [role="slider"], [role="tablist"]'; // these use the arrows themselves
 const NO_TEXT = new Set(['radio', 'checkbox']); // a focused filter radio takes arrow keys, not letters: J / K must still move the queue
 const typingIn = (t) => isTyping(t) && !(t.tagName === 'INPUT' && NO_TEXT.has(t.type));
 
@@ -168,6 +172,7 @@ export function bindTriage(root, { doc = root.ownerDocument, intent }) {
     const ctx = {
       typing: typingIn(t), editing: Boolean(t?.closest?.('[data-draft-editor]')), overlay: Boolean(doc.querySelector(OVERLAY)),
       singleKeys: doc.documentElement?.dataset?.singleKeys !== 'off', onControl: Boolean(t?.closest?.(CONTROL)), onRow: Boolean(t?.closest?.('[data-pick]')),
+      arrowWidget: Boolean(t?.closest?.(ARROW_WIDGET)),
     };
     const what = keyIntent(e, ctx);
     if (!what) return;

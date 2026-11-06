@@ -27,7 +27,7 @@ const POLL_TRIES = 20; // 20 x 50 ms = 1 s
 const FIXTURE_HTML = '<!doctype html><html lang="en" data-look="reelpop" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/v2/css/fixture.css"></head><body><main id="view" data-kind="v2" tabindex="-1"></main><div id="announce-polite" class="u-sr-only"></div><div id="alert-region" class="u-sr-only"></div><script type="module" src="/fixture.js"></script></body></html>';
 
 // 44 comments: 22 questions (2 of them Hinglish), 14 praise, 6 corrections, 1 spam, 1 other. Drafts for all but the spam.
-// The send window is cut to 400 ms here (the logic test pins 8 s) so a test can see the server hear the reply.
+// The send window is cut to 400 ms here (window.__undoMs; the logic test pins 8 s) so a test can see the server hear the reply.
 const FIXTURE_JS = `
 import { render } from '/v2/features/inbox/inbox.route.js';
 window.__calls = [];
@@ -44,7 +44,8 @@ const posts = [{ id: 'post_1', content_id: 'vid_1', title: 'Google TV in one min
 const server = {
   draft: async (id) => { window.__calls.push(['draft', id]); return { reply: 'A fresh draft' }; },
   approve: async (id, text) => { window.__calls.push(['approve', id, text]); },
-  send: async (id) => { window.__calls.push(['send', id]); },
+  send: async (id) => { window.__calls.push(['send', id]); return { id: 'job_' + id, status: 'queued' }; },
+  job: async () => ({ status: 'succeeded' }),
   setStatus: async (id, status) => { window.__calls.push(['status', id, status]); },
   fetchNow: async () => { window.__calls.push(['fetch']); },
 };
@@ -54,7 +55,7 @@ const page = document.createElement('div');
 await render(page, [], {}, {
   load: async () => ({ rows, posts, items: toItems(rows, { posts, now: Date.now() }) }),
   server, settings: { community: { fetchComments: true } }, appData: { store: { get: () => ({ snapshot: null }) } },
-  setTimer: (fn, ms) => setTimeout(fn, Math.min(ms, 400)),
+  setTimer: (fn, ms) => setTimeout(fn, Math.min(ms, window.__undoMs ?? 400)),
 });
 document.getElementById('view').replaceChildren(page);
 window.__ready = true;
@@ -182,6 +183,34 @@ test('X drops (44 -> 43, the server hears "ignored"), the Undo toast brings it b
   await press('l');
   assert.equal(await evalJs(left), 44, 'later changes no number');
   assert.equal(await evalJs(currentId), 'cmt_2');
+});
+
+test('a sentence the page says is written on the page too: a blank reply shows a visible line, and Dismiss clears it', { skip }, async () => {
+  const { evalJs, open, press } = await boot();
+  await open({ width: 1440 });
+  await press('e');
+  await evalJs('(() => { const t = document.getElementById("draft-in"); t.value = ""; t.dispatchEvent(new Event("input", { bubbles: true })); document.querySelector("[data-action=keep]").click(); })()');
+  await sleep(300);
+  assert.equal(await evalJs('document.querySelector(".inb-notice")?.textContent'), 'Write a reply first.');
+  assert.equal(await evalJs('document.querySelector(".inb-notice").dataset.tone'), 'error');
+  assert.equal(await evalJs(left), 44, 'nothing left the queue');
+  await evalJs('document.querySelector("[data-action=dismiss]").click()');
+  assert.equal(await evalJs('document.querySelector(".inb-notice")'), null);
+});
+
+test('every send waiting out its Undo time has its own Undo button on the page, even after the next action replaced the toast', { skip }, async () => {
+  const { evalJs, open, press } = await boot();
+  await open({ width: 1440 });
+  await evalJs('window.__undoMs = 3000'); // a longer window, so the second key press cannot race the send
+  await press('Enter'); // cmt_1 is waiting
+  await press('x'); // cmt_2 is dropped: its toast replaces the first one
+  assert.equal(await evalJs('document.querySelectorAll("[data-action^=undo-send]").length'), 1);
+  await evalJs('document.querySelector("[data-action=\'undo-send:cmt_1\']").click()');
+  await sleep(150);
+  assert.equal(await evalJs('document.querySelectorAll("[data-action^=undo-send]").length'), 0);
+  assert.equal(await evalJs(left), 43, 'cmt_1 is back; cmt_2 stays dropped');
+  await sleep(600);
+  assert.equal(await evalJs('JSON.stringify(window.__calls.map((c) => c[0] + c[1]))'), '["statuscmt_2"]', 'only the drop reached the server');
 });
 
 test('J and K move the selection and the address; a click on a row picks it; the counts stay true', { skip }, async () => {

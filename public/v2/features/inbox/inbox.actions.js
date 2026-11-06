@@ -7,22 +7,26 @@
 //  - LATER only moves the comment to the back of the queue; nothing is sent.
 // Every request goes through ONE chain, so a drop and its undo reach the server in the order they were pressed. Only the newest action toast
 // lives (pp-toast-region), so a drop or copy loses its Undo when the next action starts; a pending send keeps its place in the stack and its
-// toast comes back when the newer one is undone. Pure of the page: the queue, server, toast, clock and screen-reader voice come in as deps.
+// toast comes back when the newer one is undone; the page also lists every pending send with its own Undo (pendingList, undoSend), so no send loses
+// its Undo while it waits. POST /send only QUEUES a job: after it the job is watched (WATCH_TRIES looks, WATCH_MS apart) and a job that fails puts
+// the comment back with the server's reason. Pure of the page: the queue, server, toast, clock and screen-reader voice come in as deps.
 import { STRINGS } from '../../strings/en.js';
 import { current, take, untake, defer, patchItem } from '../../ui/pp-triage.js';
 import { planOf, commentLang } from './inbox.model.js';
 
 const T = STRINGS.inbox;
 export const UNDO_MS = 8000; // the same time a plain toast stays (pp-toast-region TOAST_MS)
+export const WATCH_TRIES = 10; // looks at the send job: 10 x 3 s = 30 s, then it is left to the server
+const WATCH_MS = 3000;
 
 const fmt = (template, vars = {}) => String(template).replace(/\{(\w+)\}/g, (whole, key) => (key in vars ? String(vars[key]) : whole));
 const why = (err) => String(err?.message ?? err ?? '').trim();
 
 /**
  * deps: getQueue() / setQueue(next) (the page's immutable queue), api { draft(id) -> { reply }, approve(id, text), send(id), setStatus(id, status) },
- * toast(message, { announce, undo: { label, onUndo } }) -> { dismiss }, say(kind, text), copy(text) -> Promise<boolean>,
- * setTimer(fn, ms) -> id, clearTimer(id), onChange() (repaint, badge), alive() (false once the page is closed).
- * Returns { keep({ text? }), drop(), later(), undo(), flush(), pending() }; the key handler calls these.
+ * and api.job(id) -> { status, last_error }, toast(message, { announce, undo: { label, onUndo } }) -> { dismiss }, say(kind, text) (the page speaks it AND writes it),
+ * copy(text) -> Promise<boolean>, setTimer(fn, ms) -> id, clearTimer(id), wait(ms) -> Promise, onChange() (repaint, badge), alive() (false once the page is closed).
+ * Returns { keep({ text? }), drop(), later(), undo(), undoSend(id), flush(), pending(), pendingList() }; the key handler and the page call these.
  */
 export function createInboxActions(d) {
   let stack = []; // things U can undo, oldest first
@@ -30,7 +34,7 @@ export function createInboxActions(d) {
   const drafting = new Set();
 
   const serial = (fn) => { const run = chain.then(fn); chain = run.catch(() => {}); return run; };
-  const changed = () => d.onChange();
+  const changed = () => { if (d.alive()) d.onChange(); }; // a page that is gone is not repainted
   const remove = (entry) => { stack = stack.filter((e) => e !== entry); };
   const names = (item) => ({ name: item.author, platform: item.platformName });
 
@@ -38,12 +42,11 @@ export function createInboxActions(d) {
     entry.handle = d.toast(message, { announce: said, undo: { label: T.action.undo, onUndo: () => undoEntry(entry) } });
   }
 
+  // The comment goes back in the queue and the reason is said, also when the page was left (the next visit loads it again from the server).
   function restore(entry, fields, message) {
-    if (d.alive()) {
-      const back = untake(d.getQueue(), entry.record);
-      d.setQueue(Object.keys(fields).length ? patchItem(back, entry.item.id, fields) : back);
-      changed();
-    }
+    const back = untake(d.getQueue(), entry.record);
+    d.setQueue(Object.keys(fields).length ? patchItem(back, entry.item.id, fields) : back);
+    changed();
     d.say('assertive', message);
   }
 
@@ -85,16 +88,41 @@ export function createInboxActions(d) {
     d.clearTimer(entry.timer);
     remove(entry);
     entry.handle?.dismiss(); // there is nothing left to undo
+    changed(); // its "Undo" row goes away
     let approved = false;
+    let job = null;
     try {
       await serial(async () => {
         await d.api.approve(entry.item.id, entry.reply);
         approved = true;
-        await d.api.send(entry.item.id);
+        job = await d.api.send(entry.item.id);
       });
       d.say('polite', fmt(T.said.sent, names(entry.item)));
+      watchJob(entry, job);
     } catch (err) {
       restore(entry, approved ? { draft: entry.reply, status: 'approved' } : {}, fmt(T.said.sendFailed, { name: entry.item.author, reason: why(err) }));
+    }
+  }
+
+  // The server only queued the send. It answers with the job: a job that already failed is an OLD one (same key, nothing new was started).
+  // Both cases end the same way: the comment is back, the reason is said, and because the server will not run a second send for it, the primary is Copy reply.
+  function notSent(entry, job) {
+    const text = why(job?.last_error);
+    const reason = text ? `${text.replace(/[.!?]+$/, '')}.` : '';
+    const message = fmt(T.said.notSent, { name: entry.item.author, platform: entry.item.platformName, reason }).replace(/\s{2,}/g, ' ');
+    restore(entry, { draft: entry.reply, status: 'approved', canSend: false, notSent: true }, message);
+  }
+
+  async function watchJob(entry, job) {
+    if (!job) return;
+    if (job.status === 'failed' || job.status === 'cancelled') { notSent(entry, job); return; }
+    for (let i = 0; i < WATCH_TRIES; i += 1) {
+      await d.wait(WATCH_MS);
+      let state = null;
+      try { state = await d.api.job(job.id); } catch { continue; } // not knowing is not a failure: look again
+      if (state?.status === 'succeeded') return;
+      if (state?.status === 'failed' || state?.status === 'cancelled') { notSent(entry, state); return; }
+      if (state?.status === 'paused') { d.say('polite', fmt(T.said.waiting, names(entry.item))); return; } // it goes out when he releases it
     }
   }
 
@@ -150,6 +178,7 @@ export function createInboxActions(d) {
   // ---------- undo ----------
   function undoEntry(entry) {
     if (!stack.includes(entry)) return; // too late, or already undone
+    const wasNewest = stack.at(-1) === entry;
     remove(entry);
     entry.handle?.dismiss();
     if (entry.kind === 'send') {
@@ -161,7 +190,7 @@ export function createInboxActions(d) {
     d.say('polite', T.said.undone);
     if (entry.kind === 'send') {
       const older = stack.at(-1);
-      if (older?.kind === 'send') showSend(older); // the visible Undo is always the newest thing U would undo
+      if (wasNewest && older?.kind === 'send') showSend(older); // the toast is always the newest thing U would undo
       return;
     }
     serial(() => d.api.setStatus(entry.item.id, entry.prev)).catch((err) => {
@@ -180,5 +209,8 @@ export function createInboxActions(d) {
 
   const sends = () => stack.filter((e) => e.kind === 'send' && e.state === 'pending');
 
-  return Object.freeze({ keep, drop, later, undo, flush: () => Promise.all(sends().map(commit)), pending: () => sends().length });
+  const pendingList = () => sends().map((e) => ({ id: e.item.id, ...names(e.item) }));
+  const undoSend = (id) => { const entry = sends().find((e) => e.item.id === id); if (entry) undoEntry(entry); };
+
+  return Object.freeze({ keep, drop, later, undo, undoSend, flush: () => Promise.all(sends().map(commit)), pending: () => sends().length, pendingList });
 }

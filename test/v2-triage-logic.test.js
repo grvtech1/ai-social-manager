@@ -232,6 +232,25 @@ test('keyIntent: a held key does not repeat Enter, L, X, E or U; J and K may rep
   assert.equal(T.keyIntent(press('j', { repeat: true }), free), 'next');
 });
 
+test('keyIntent: the arrow keys move the queue with single-key shortcuts on or off (WCAG 2.1.4 is about character keys)', () => {
+  assert.equal(T.keyIntent(press('ArrowDown'), free), 'next');
+  assert.equal(T.keyIntent(press('ArrowUp'), free), 'prev');
+  const off = { ...free, singleKeys: false };
+  assert.equal(T.keyIntent(press('ArrowDown'), off), 'next', 'the other comments stay reachable');
+  assert.equal(T.keyIntent(press('ArrowUp', { repeat: true }), off), 'prev', 'a held arrow keeps moving');
+  assert.equal(T.keyIntent(press('j'), off), null, 'letters are still off');
+  assert.equal(T.keyIntent(press('ArrowDown'), { ...off, onControl: true, onRow: true }), 'next', 'on a queue row too');
+});
+
+test('keyIntent: an arrow is left alone while typing, in a dialog, with a modifier, in the draft editor, and on a widget that uses the arrows itself', () => {
+  assert.equal(T.keyIntent(press('ArrowDown'), { ...free, typing: true }), null);
+  assert.equal(T.keyIntent(press('ArrowDown'), { ...free, overlay: true }), null);
+  assert.equal(T.keyIntent(press('ArrowDown', { ctrlKey: true }), free), null);
+  assert.equal(T.keyIntent(press('ArrowDown', { shiftKey: true }), free), null);
+  assert.equal(T.keyIntent(press('ArrowDown'), { ...free, arrowWidget: true }), null, 'a radio group, a select, a slider');
+  assert.equal(T.keyIntent(press('ArrowDown'), { ...free, typing: true, editing: true }), null);
+});
+
 test('keyIntent: in the draft editor Ctrl+Enter sends, Esc leaves the editor, everything else is typing', () => {
   const ed = { ...free, typing: true, editing: true };
   assert.equal(T.keyIntent(press('Enter', { ctrlKey: true }), ed), 'keep');
@@ -375,6 +394,18 @@ test('daySummary and filterOptions come from the same counts: the groups add up 
   assert.equal(o[1].label, 'Questions');
 });
 
+test('daySummary and filterOptions say "or more" when the server cap of 200 comments was hit (the numbers are a floor)', () => {
+  const c = { all: 44, byCat: { question: 40, praise: 4 } };
+  const s = M.daySummary(c, { capped: true });
+  assert.equal(s.strong, '44 or more comments');
+  assert.match(s.text, /^44 or more comments are waiting: 40 questions, 4 praise\./);
+  assert.equal(M.filterOptions(c, 'all', { capped: true })[0].n, '44+');
+  assert.equal(M.filterOptions(c, 'all', { capped: true })[1].n, 40, 'a group keeps its plain number');
+  assert.equal(M.daySummary(c).strong, '44 comments', 'not capped: as before');
+  assert.equal(M.filterOptions(c, 'all')[0].n, 44);
+  assert.equal(M.daySummary({ all: 0, byCat: {} }, { capped: true }).empty, true, 'nothing waiting is still nothing');
+});
+
 test('daySummary: one comment is singular; none says so; filterOptions keeps the open group even at zero', () => {
   assert.match(M.daySummary({ all: 1, byCat: { question: 1 } }).text, /^1 comment is waiting: 1 question\./);
   const none = M.daySummary({ all: 0, byCat: {} });
@@ -387,15 +418,16 @@ test('daySummary: one comment is singular; none says so; filterOptions keeps the
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
 /** n drafted API comments (Enter sends); `extra(i)` changes a row. Everything the actions touch is faked and recorded. */
-function harness({ n = 44, extra = () => ({}), failOn = {}, alive = true, gate = null } = {}) {
+function harness({ n = 44, extra = () => ({}), failOn = {}, alive = true, gate = null, jobs = [{ status: 'succeeded' }], sendJob = { id: 'job_1', status: 'queued' } } = {}) {
   const rows = Array.from({ length: n }, (_, i) => row(i + 1, { status: 'drafted', draft_reply: `Draft ${i + 1}`, ...extra(i + 1) }));
-  const h = { queue: T.makeQueue(M.toItems(rows, { posts: POSTS, now: NOW })), calls: [], toasts: [], said: [], timers: new Map(), copied: [], queueSets: 0, changes: 0 };
+  const h = { queue: T.makeQueue(M.toItems(rows, { posts: POSTS, now: NOW })), calls: [], toasts: [], said: [], timers: new Map(), copied: [], queueSets: 0, changes: 0, polls: [] };
   let seq = 0;
   const fail = (what) => { if (failOn[what]) throw new Error(failOn[what]); };
   const api = {
     draft: async (id) => { h.calls.push(['draft', id]); fail('draft'); return { reply: 'Thanks for asking!' }; },
     approve: async (id, text) => { h.calls.push(['approve', id, text]); fail('approve'); },
-    send: async (id) => { h.calls.push(['send', id]); fail('send'); },
+    send: async (id) => { h.calls.push(['send', id]); fail('send'); return sendJob; },
+    job: async (id) => { h.polls.push(id); if (failOn.job) throw new Error(failOn.job); return jobs[Math.min(h.polls.length - 1, jobs.length - 1)]; },
     setStatus: async (id, status) => { h.calls.push(['status', id, status]); if (gate && h.calls.filter((c) => c[0] === 'status').length === 1) await gate.promise; if (failOn.undoStatus && h.calls.filter((c) => c[0] === 'status').length >= 2) throw new Error(failOn.undoStatus); fail('status'); },
   };
   const deps = {
@@ -412,7 +444,7 @@ function harness({ n = 44, extra = () => ({}), failOn = {}, alive = true, gate =
     setTimer: (fn, ms) => { seq += 1; h.timers.set(seq, { fn, ms }); return seq; },
     clearTimer: (id) => h.timers.delete(id),
     onChange: () => { h.changes += 1; },
-    alive: () => alive,
+    alive: () => alive, wait: async () => {},
   };
   h.actions = A.createInboxActions(deps);
   h.fire = async () => { for (const [id, t] of [...h.timers]) { h.timers.delete(id); t.fn(); } await tick(); await tick(); };
@@ -497,13 +529,109 @@ test('an approve that fails puts the comment back as it was', async () => {
   assert.deepEqual(h.calls, [['approve', 'cmt_1', 'Draft 1']], 'send is not tried after a failed approve');
 });
 
-test('a failure after the page was left changes no queue (nobody is looking) but is still said', async () => {
+test('a failure after the page was left still puts the comment back and says why (nobody is repainted)', async () => {
   const h = harness({ failOn: { send: 'x' }, alive: false });
   await h.actions.keep();
-  const before = h.queueSets;
+  const changes = h.changes;
   await h.fire();
-  assert.equal(h.queueSets, before);
+  assert.equal(h.count(), 44, 'the queue has the comment again');
+  assert.equal(h.changes, changes, 'no repaint for a page that is gone');
   assert.equal(h.said.at(-1)[0], 'assertive');
+  assert.match(h.said.at(-1)[1], /Could not send the reply to Ravi Kumar\. It is back in your queue\. x/);
+});
+
+test('the send is only queued by the server: the job is watched, and a job that fails brings the comment back with the reason', async () => {
+  const h = harness({ jobs: [{ status: 'running' }, { status: 'failed', last_error: 'YouTube account does not have permission to reply to comments' }] });
+  await h.actions.keep();
+  await h.fire();
+  assert.deepEqual(h.polls, ['job_1', 'job_1'], 'looked twice, then saw the end');
+  assert.equal(h.count(), 44, 'the comment is back');
+  const back = T.current(h.queue);
+  assert.equal(back.status, 'approved');
+  assert.equal(back.canSend, false, 'the server will not run a second send for it: the primary is Copy reply');
+  assert.equal(M.planOf(back), 'copy');
+  const [kind, text] = h.said.at(-1);
+  assert.equal(kind, 'assertive');
+  assert.match(text, /^The reply to Ravi Kumar was not sent\. YouTube account does not have permission to reply to comments/);
+  assert.match(text, /cannot try again/);
+});
+
+test('a job that succeeds ends the watch quietly after one look', async () => {
+  const h = harness({ jobs: [{ status: 'succeeded' }] });
+  await h.actions.keep();
+  await h.fire();
+  assert.deepEqual(h.polls, ['job_1']);
+  assert.equal(h.count(), 43);
+  assert.deepEqual(h.saidText('assertive'), []);
+});
+
+test('a paused job (publishing is stopped) is not a failure: the reply waits on the server, so the comment stays out and the app says it waits', async () => {
+  const h = harness({ jobs: [{ status: 'paused', last_error: 'Emergency stop is ON' }] });
+  await h.actions.keep();
+  await h.fire();
+  assert.equal(h.count(), 43);
+  assert.match(h.saidText('polite').at(-1), /^The reply to Ravi Kumar is waiting\. Publishing is stopped or paused\./);
+});
+
+test('when the server answers a send with an OLD failed job (same idempotency key) there is no new send: it is reported at once', async () => {
+  const h = harness({ sendJob: { id: 'job_old', status: 'failed', last_error: 'Old failure' } });
+  await h.actions.keep();
+  await h.fire();
+  assert.deepEqual(h.polls, [], 'nothing to watch');
+  assert.equal(h.count(), 44);
+  assert.equal(T.current(h.queue).canSend, false);
+  assert.match(h.said.at(-1)[1], /^The reply to Ravi Kumar was not sent\. Old failure/);
+});
+
+test('the watch is bounded: a job that never ends, or a lookup that keeps failing, stops after WATCH_TRIES looks and says nothing', async () => {
+  const stuck = harness({ jobs: [{ status: 'running' }] });
+  await stuck.actions.keep();
+  await stuck.fire();
+  assert.equal(stuck.polls.length, A.WATCH_TRIES);
+  assert.deepEqual(stuck.saidText('assertive'), []);
+  const down = harness({ failOn: { job: 'offline' } });
+  await down.actions.keep();
+  await down.fire();
+  assert.equal(down.polls.length, A.WATCH_TRIES);
+  assert.equal(down.count(), 43, 'not knowing is not a failure');
+});
+
+test('every pending send keeps its own Undo: pendingList names them and undoSend cancels exactly one, whatever toast is on screen', async () => {
+  const h = harness();
+  await h.actions.keep();
+  await h.actions.drop();
+  await tick();
+  assert.deepEqual(h.actions.pendingList(), [{ id: 'cmt_1', name: 'Ravi Kumar', platform: 'YouTube' }], 'the drop toast replaced the send toast, the send is still pending');
+  assert.equal(h.count(), 42);
+  h.actions.undoSend('cmt_1');
+  assert.equal(h.count(), 43, 'the send is back, the drop stays dropped');
+  assert.deepEqual(h.actions.pendingList(), []);
+  await h.fire();
+  assert.deepEqual(h.calls, [['status', 'cmt_2', 'ignored']], 'the cancelled send never goes out');
+});
+
+test('undoSend of an older send leaves the newest send and its toast alone; an id that is not pending does nothing', async () => {
+  const h = harness();
+  await h.actions.keep();
+  await h.actions.keep();
+  const toasts = h.toasts.length;
+  h.actions.undoSend('cmt_1');
+  assert.equal(h.toasts.length, toasts, 'no toast is raised again: the newest send already has one');
+  assert.deepEqual(h.actions.pendingList().map((p) => p.id), ['cmt_2']);
+  assert.equal(h.count(), 43);
+  h.actions.undoSend('nope');
+  assert.equal(h.count(), 43);
+  await h.fire();
+  assert.deepEqual(h.calls, [['approve', 'cmt_2', 'Draft 2'], ['send', 'cmt_2']]);
+});
+
+test('pendingList is empty once a send has gone out', async () => {
+  const h = harness();
+  await h.actions.keep();
+  assert.equal(h.actions.pendingList().length, 1);
+  await h.fire();
+  assert.deepEqual(h.actions.pendingList(), []);
+  assert.ok(h.changes >= 2, 'the page was told, so the row goes away');
 });
 
 test('Enter on a comment with no draft writes one: nothing leaves the queue and no toast appears', async () => {
@@ -858,6 +986,48 @@ test('inbox page: the load error has one retry button and no triage', () => {
   assert.equal(count(out, /<h1\b/g), 1);
 });
 
+test('inbox page: a sentence the page says is also on the page (an error or a note), with Dismiss; still one primary; text is escaped', () => {
+  const q = queueOf(drafted(3));
+  const err = String(V.inboxHtml({ queue: q, notice: { tone: 'error', text: 'Could not send the reply to Ravi Kumar. It is back in your queue. Offline' } }));
+  assert.match(err, /<p class="inb-notice" data-tone="error">Could not send the reply to Ravi Kumar\. It is back in your queue\. Offline/);
+  assert.match(err, /data-action="dismiss"[^>]*>Dismiss</);
+  assert.equal(count(err, /btn-primary/g), 1);
+  assert.match(String(V.inboxHtml({ queue: q, notice: { tone: 'info', text: 'Moved to the back of the queue.' } })), /data-tone="info">Moved to the back of the queue\./);
+  assert.doesNotMatch(String(V.inboxHtml({ queue: q })), /inb-notice|inb-pending/);
+  const evil = String(V.inboxHtml({ queue: q, notice: { tone: 'error', text: EVIL } }));
+  assert.doesNotMatch(evil, /<img/);
+  assert.match(evil, /&lt;img/);
+  const empty = String(V.inboxHtml({ queue: T.makeQueue([]), notice: { tone: 'error', text: 'Could not send the reply to Ravi Kumar. It is back in your queue.' } }));
+  assert.match(empty, /inb-notice/, 'the message shows even when the queue is empty');
+});
+
+test('inbox page: every send that is waiting out its Undo time has its own Undo button, named for its comment', () => {
+  const pending = [{ id: 'cmt_1', name: 'Ravi Kumar', platform: 'YouTube' }, { id: 'cmt_2', name: EVIL, platform: 'Instagram' }];
+  const out = String(V.inboxHtml({ queue: queueOf(drafted(3)), pending }));
+  assert.match(out, /Sending your reply to Ravi Kumar\./);
+  assert.match(out, /data-action="undo-send:cmt_1"[^>]*aria-label="Undo the reply to Ravi Kumar"[^>]*>Undo</);
+  assert.equal(count(out, /data-action="undo-send:/g), 2);
+  assert.doesNotMatch(out, /<img/);
+  assert.equal(count(out, /btn-primary/g), 1);
+});
+
+test('inbox page: the Check button is busy while a check runs; a capped list says "or more"', () => {
+  const busy = String(V.inboxHtml({ queue: queueOf(drafted(3)), fetching: true }));
+  assert.match(busy, /data-action="fetch"[^>]*aria-busy="true"[^>]*>Checking…/);
+  assert.doesNotMatch(String(V.inboxHtml({ queue: queueOf(drafted(3)) })), /Checking…/);
+  const capped = String(V.inboxHtml({ queue: queueOf(drafted(44)), capped: true }));
+  assert.match(capped, /<strong>44 or more comments<\/strong> are waiting/);
+  assert.match(capped, /All <span class="pp-cat-n">44\+<\/span>/);
+});
+
+test('inbox page: a reply the server could not send, and will not try again, shows Copy reply and says why', () => {
+  const q = T.patchItem(queueOf(drafted(2)), 'cmt_1', { canSend: false, notSent: true });
+  const out = String(V.inboxHtml({ queue: q }));
+  assert.match(out, />Copy reply</);
+  assert.match(out, /The app could not send this reply and cannot try again\. Copy it and post it in YouTube\./);
+  assert.doesNotMatch(out, /pasted in/);
+});
+
 // bindTriage: the keyboard and the swipe, with a hand-made page (it only needs addEventListener, querySelector and the dataset)
 function triageRig({ singleKeys = 'on', overlay = false } = {}) {
   const docL = new Map();
@@ -905,6 +1075,21 @@ test('bindTriage: a focused filter radio is not typing: J / K still move; a text
   const text = r.key('j', r.el('INPUT', { type: 'text' }));
   assert.equal(text.prevented, false);
   assert.deepEqual(r.intents, ['next', 'prev']);
+});
+
+test('bindTriage: the arrows move the queue from the page, a queue row or a button; a filter radio keeps its own arrows; a text box too', () => {
+  const r = triageRig({ singleKeys: 'off' });
+  const down = r.key('ArrowDown', r.el('BODY'));
+  assert.equal(down.prevented, true);
+  r.key('ArrowUp', r.el('BUTTON', { matches: ['button', 'data-pick'] }));
+  r.key('ArrowDown', r.el('BUTTON', { matches: ['button'] }));
+  assert.deepEqual(r.intents, ['next', 'prev', 'next']);
+  const radio = r.key('ArrowDown', r.el('INPUT', { type: 'radio', matches: ['input'] }));
+  assert.equal(radio.prevented, false, 'the browser moves the radio');
+  const select = r.key('ArrowUp', r.el('SELECT', { matches: ['select'] }));
+  assert.equal(select.prevented, false);
+  r.key('ArrowDown', r.el('INPUT', { type: 'text' }));
+  assert.deepEqual(r.intents, ['next', 'prev', 'next']);
 });
 
 test('bindTriage: in the reply box Ctrl+Enter sends and Esc leaves it; a dialog or "single keys off" silences the queue', () => {
@@ -965,6 +1150,21 @@ test('api: loadInbox reads the comments and the posts, names the video, and keep
   await assert.rejects(P.loadInbox({ ask, api: async (m, p) => { if (p === '/api/posts') throw abort; return drafted(1); } }), /gone/, 'a route change still ends the load');
 });
 
+test('api: loadInbox says when the server cap was hit (200 rows is all it ever returns)', async () => {
+  const ask = (key, fetcher) => fetcher();
+  const rows = (n) => Array.from({ length: n }, (_, i) => row(i + 1));
+  assert.equal(P.COMMENTS_CAP, 200);
+  assert.equal((await P.loadInbox({ ask, api: async (m, p) => (p === '/api/comments' ? rows(200) : []), now: () => NOW })).capped, true);
+  assert.equal((await P.loadInbox({ ask, api: async (m, p) => (p === '/api/comments' ? rows(199) : []), now: () => NOW })).capped, false);
+});
+
+test('api: job() reads one job (the send is only queued by the server, so the page watches it)', async () => {
+  const sent = [];
+  const c = P.commentsApi(async (...args) => { sent.push(args); return { job: { id: 'job_9', status: 'failed', last_error: 'No permission' } }; });
+  assert.deepEqual(await c.job('job_9'), { id: 'job_9', status: 'failed', last_error: 'No permission' });
+  assert.deepEqual(sent, [['GET', '/api/jobs/job_9']]);
+});
+
 test('api: commentsApi calls the same endpoints the v1 community view calls', async () => {
   const sent = [];
   const c = P.commentsApi(async (...args) => { sent.push(args); return {}; });
@@ -992,7 +1192,7 @@ test('api: publishInboxCount sends the Inbox number with the other badge numbers
   assert.deepEqual(seen, [{ inbox: 7 }, { problems: 2, videos: 5, inbox: 7 }]);
 });
 
-async function routeRig({ n = 44, params = {}, extra = () => ({}), loads = null, failLoad = false, settings = { community: { fetchComments: true } } } = {}) {
+async function routeRig({ n = 44, params = {}, extra = () => ({}), loads = null, failLoad = false, failLoadAt = null, capped = false, failServer = {}, fetchGate = null, jobs = [{ status: 'succeeded' }], settings = { community: { fetchComments: true } } } = {}) {
   const lists = new Map(); // listeners by element name and type: an array each (the route and bindTriage both listen for click)
   const addTo = (name) => (type, fn) => lists.set(`${name}:${type}`, [...(lists.get(`${name}:${type}`) ?? []), fn]);
   const removeFrom = (name) => (type, fn) => lists.set(`${name}:${type}`, (lists.get(`${name}:${type}`) ?? []).filter((f) => f !== fn));
@@ -1001,15 +1201,16 @@ async function routeRig({ n = 44, params = {}, extra = () => ({}), loads = null,
   const win = { location: { hash: '#/inbox' }, navigator: { clipboard: { writeText: async () => {} } }, addEventListener: addTo('win'), removeEventListener: removeFrom('win'), dispatchEvent: (e) => { events.push(e); return true; } };
   const doc = { defaultView: win, documentElement: { dataset: {} }, activeElement: null, addEventListener: addTo('doc'), removeEventListener: removeFrom('doc'), querySelector: () => null };
   const page = { ownerDocument: doc, innerHTML: '', attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, contains: () => false, querySelector: () => null, addEventListener: addTo('page'), removeEventListener: removeFrom('page') };
-  const rig = { page, win, events, calls: [], said: [], toasts: [], urls: [], timers: new Map(), loadCount: 0, fire, lists };
+  const rig = { page, doc, win, events, calls: [], said: [], toasts: [], urls: [], timers: new Map(), loadCount: 0, polls: 0, fire, lists };
   let seq = 0;
   const first = drafted(n, extra);
   rig.server = {
-    draft: async (id) => { rig.calls.push(['draft', id]); return { reply: 'Drafted by the app' }; },
+    draft: async (id) => { rig.calls.push(['draft', id]); if (failServer.draft) throw new Error(failServer.draft); return { reply: 'Drafted by the app' }; },
     approve: async (id, text) => { rig.calls.push(['approve', id, text]); },
-    send: async (id) => { rig.calls.push(['send', id]); },
+    send: async (id) => { rig.calls.push(['send', id]); if (failServer.send) throw new Error(failServer.send); return { id: 'job_1', status: 'queued' }; },
+    job: async () => jobs[Math.min(rig.polls++, jobs.length - 1)],
     setStatus: async (id, status) => { rig.calls.push(['status', id, status]); },
-    fetchNow: async () => { rig.calls.push(['fetch']); },
+    fetchNow: async () => { rig.calls.push(['fetch']); if (fetchGate) await fetchGate.promise; if (failServer.fetch) throw new Error(failServer.fetch); },
   };
   const deps = {
     say: (kind, text) => rig.said.push([kind, text]), reduced: () => true, settings, wait: async () => {},
@@ -1018,9 +1219,9 @@ async function routeRig({ n = 44, params = {}, extra = () => ({}), loads = null,
     setTimer: (fn, ms) => { seq += 1; rig.timers.set(seq, { fn, ms }); return seq; }, clearTimer: (id) => rig.timers.delete(id),
     load: async () => {
       rig.loadCount += 1;
-      if (failLoad === true || (typeof failLoad === 'number' && rig.loadCount <= failLoad)) throw new Error('offline');
+      if (failLoad === true || (typeof failLoad === 'number' && rig.loadCount <= failLoad) || rig.loadCount === failLoadAt) throw new Error('offline');
       const rows = loads ? loads(rig.loadCount, first) : first;
-      return { rows, posts: POSTS, items: M.toItems(rows, { posts: POSTS, now: NOW }) };
+      return { rows, posts: POSTS, items: M.toItems(rows, { posts: POSTS, now: NOW }), capped };
     },
   };
   rig.handle = await R.render(page, [], params, deps);
@@ -1206,4 +1407,127 @@ test('route: leaving the page sends what is still waiting and takes its listener
   const after = r.events.length;
   r.key('Enter');
   assert.equal(r.events.length, after, 'a closed page does nothing');
+});
+
+// ---------- part 6: what a sighted user sees (fix round H4 M2 M3 L3 L6) ----------
+const noticeOf = (r) => /<p class="inb-notice" data-tone="(\w+)">([^<]*)/.exec(r.page.innerHTML)?.slice(1) ?? null;
+
+test('route: a blank reply, a failed draft and a refused fetch are written on the page, not only spoken', async () => {
+  const r = await routeRig({ n: 3, failServer: { draft: 'The draft service is down' }, extra: (i) => (i === 3 ? { status: 'new', draft_reply: null } : {}) });
+  r.click('edit');
+  r.fire('page', 'input', { target: { id: 'draft-in', value: ' ', dataset: {} } });
+  r.click('keep');
+  await tick();
+  assert.deepEqual(noticeOf(r), ['error', 'Write a reply first.']);
+  r.key('j');
+  r.key('j');
+  assert.equal(noticeOf(r), null, 'the next thing he does clears it');
+  r.key('Enter');
+  await tick();
+  await tick();
+  assert.deepEqual(noticeOf(r), ['error', 'Could not write a draft. The draft service is down']);
+  const f = await routeRig({ n: 2, failServer: { fetch: 'Offline' } });
+  f.click('fetch');
+  await tick();
+  assert.deepEqual(noticeOf(f), ['error', 'Could not start the check. Offline']);
+});
+
+test('route: result sentences are visible too (a polite sentence is a note), and Dismiss clears the line', async () => {
+  const r = await routeRig({ n: 3 });
+  r.click('later');
+  await tick();
+  assert.deepEqual(noticeOf(r), ['info', 'Moved to the back of the queue.']);
+  r.click('dismiss');
+  assert.equal(noticeOf(r), null);
+  assert.equal(r.said.at(-1)[1], 'Moved to the back of the queue.', 'it was spoken as well');
+});
+
+test('route: a failed send comes back with the message on the page; the next visit still shows what the last visit could not', async () => {
+  const gone = await routeRig({ n: 3, failServer: { send: 'Publishing is paused' } });
+  gone.key('Enter');
+  await tick();
+  gone.handle.destroy(); // he left inside the undo time: the reply is sent now, and it fails
+  await tick();
+  await tick();
+  assert.equal(gone.badge(), 2, 'a page that is gone is not repainted');
+  const again = await routeRig({ n: 3 });
+  assert.deepEqual(noticeOf(again), ['error', 'Could not send the reply to Ravi Kumar. It is back in your queue. Publishing is paused']);
+  const third = await routeRig({ n: 3 });
+  assert.equal(noticeOf(third), null, 'shown once');
+});
+
+test('route: every send waiting out its Undo time has its own Undo button on the page; it cancels that send only', async () => {
+  const r = await routeRig({ n: 5 });
+  r.key('Enter');
+  r.key('x');
+  await tick();
+  assert.match(r.page.innerHTML, /data-action="undo-send:cmt_1"/, 'the send is still pending after the drop replaced its toast');
+  r.click('undo-send:cmt_1');
+  await tick();
+  assert.doesNotMatch(r.page.innerHTML, /undo-send:/);
+  assert.equal(r.badge(), 4, 'cmt_1 is back, cmt_2 stays dropped');
+  await r.fireAll();
+  assert.deepEqual(r.calls, [['status', 'cmt_2', 'ignored']]);
+});
+
+test('route: the pending row goes away when the send has gone out, and a failed job puts the comment back with a visible line', async () => {
+  const r = await routeRig({ n: 3, jobs: [{ status: 'failed', last_error: 'No permission to reply' }] });
+  r.key('Enter');
+  await tick();
+  assert.match(r.page.innerHTML, /undo-send:cmt_1/);
+  await r.fireAll();
+  assert.doesNotMatch(r.page.innerHTML, /undo-send:/);
+  assert.equal(r.badge(), 3, 'the comment is back');
+  const [tone, text] = noticeOf(r);
+  assert.equal(tone, 'error');
+  assert.match(text, /^The reply to Ravi Kumar was not sent\. No permission to reply/);
+  assert.match(r.page.innerHTML, />Copy reply</, 'it cannot be sent again, so the primary copies');
+});
+
+test('route: while a check runs the Check button is busy and a second click does not queue another job', async () => {
+  let open;
+  const fetchGate = { promise: new Promise((resolve) => { open = resolve; }) };
+  const r = await routeRig({ n: 3, fetchGate });
+  r.click('fetch');
+  await tick();
+  assert.match(r.page.innerHTML, /data-action="fetch"[^>]*aria-busy="true"/);
+  r.click('fetch');
+  r.click('fetch');
+  await tick();
+  assert.deepEqual(r.calls, [['fetch']], 'one job');
+  open();
+  await tick();
+  await tick();
+  await tick();
+  assert.doesNotMatch(r.page.innerHTML, /data-action="fetch"[^>]*aria-busy="true"/, 'free again');
+  r.click('fetch');
+  await tick();
+  assert.equal(r.calls.filter((c) => c[0] === 'fetch').length, 2, 'a later check is allowed');
+});
+
+test('route: when the look for new comments cannot read them it says so, not "No new comments."', async () => {
+  const r = await routeRig({ n: 3, failLoadAt: 2 });
+  r.click('fetch');
+  await tick();
+  await tick();
+  await tick();
+  assert.deepEqual(noticeOf(r), ['error', 'Could not look for new comments. Try again in a minute.']);
+  assert.ok(!r.said.some((s) => s[1] === 'No new comments.'));
+});
+
+test('route: when the server cap of 200 comments is hit the page says "or more"', async () => {
+  const r = await routeRig({ n: 44, capped: true });
+  assert.match(r.page.innerHTML, /<strong>44 or more comments<\/strong>/);
+  assert.match(r.page.innerHTML, /All <span class="pp-cat-n">44\+<\/span>/);
+});
+
+test('route: the arrow keys move the queue even with single-key shortcuts off', async () => {
+  const r = await routeRig({ n: 5 });
+  r.doc.documentElement.dataset.singleKeys = 'off';
+  r.key('ArrowDown');
+  assert.match(r.page.innerHTML, /data-pick="cmt_2" tabindex="0" aria-current="true"/);
+  r.key('ArrowUp');
+  assert.match(r.page.innerHTML, /data-pick="cmt_1" tabindex="0" aria-current="true"/);
+  r.key('j');
+  assert.match(r.page.innerHTML, /data-pick="cmt_1" tabindex="0" aria-current="true"/, 'letters are off');
 });

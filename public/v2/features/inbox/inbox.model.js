@@ -102,17 +102,17 @@ export function parseView(params = {}) {
 /** The address for a view: the default group and no selection add nothing. */
 export const hashFor = ({ cat = 'all', id = null } = {}) => formatHash({ name: 'inbox', params: { ...(cat !== 'all' ? { cat } : {}), ...(id ? { id } : {}) } });
 
-/** The day line from counts() of the queue: { empty, strong, rest, text, tail }. The groups in it add up to the total. */
-export function daySummary(counts) {
+/** The day line from counts() of the queue: { empty, strong, rest, text, tail }. The groups in it add up to the total. `capped`: the server cap was hit, so the total is a floor. */
+export function daySummary(counts, { capped = false } = {}) {
   if (!counts.all) return Object.freeze({ empty: true, strong: '', rest: '', text: T.summary.none, tail: '' });
   const groups = CATS.filter((k) => counts.byCat[k]).map((k) => plural(counts.byCat[k], T.summary.groups[k])).join(', ');
-  const strong = plural(counts.all, T.summary.strong);
+  const strong = plural(counts.all, capped ? T.summary.strongCapped : T.summary.strong);
   const rest = plural(counts.all, T.summary.rest, { groups });
   return Object.freeze({ empty: false, strong, rest, text: `${strong}${rest}`, tail: T.summary.tail });
 }
 
-/** The filter: All first, then each group that has comments (and the open group even at zero). Every n comes from counts(). */
-export function filterOptions(counts, active = 'all') {
+/** The filter: All first, then each group that has comments (and the open group even at zero). Every n comes from counts(); All reads "44+" when the cap was hit. */
+export function filterOptions(counts, active = 'all', { capped = false } = {}) {
   const shown = CATS.filter((k) => counts.byCat[k] || k === active);
-  return [{ value: 'all', label: T.cats.all, n: counts.all }, ...shown.map((k) => ({ value: k, label: T.cats[k], n: counts.byCat[k] ?? 0 }))];
+  return [{ value: 'all', label: T.cats.all, n: capped ? `${counts.all}+` : counts.all }, ...shown.map((k) => ({ value: k, label: T.cats[k], n: counts.byCat[k] ?? 0 }))];
 }

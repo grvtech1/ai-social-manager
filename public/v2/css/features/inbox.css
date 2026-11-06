@@ -5,6 +5,13 @@
    the progress bar and the empty state are drawn by the P3 sheets. Phone: one column, the card first, nothing hidden. */
 [data-kind="v2"] .inb-stack { display: grid; gap: var(--pp-section-gap); min-width: 0; }
 [data-kind="v2"] .inb-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--pp-space-3); min-width: 0; }
+/* what the page says in words you can see: the last sentence (an error has a red edge AND its words), and one row with an Undo for every send still waiting */
+[data-kind="v2"] .inb-status { display: grid; gap: var(--pp-space-2); min-width: 0; }
+[data-kind="v2"] .inb-notice-row { display: flex; align-items: center; justify-content: space-between; gap: var(--pp-space-3); padding: var(--pp-space-2) var(--pp-space-3) var(--pp-space-2) var(--pp-space-4); border-radius: var(--pp-radius-ctl); background: var(--pp-info-bg); }
+[data-kind="v2"] .inb-notice-row:has(.inb-notice[data-tone="error"]) { border-inline-start: var(--pp-stroke-loud) solid var(--pp-danger); background: var(--pp-danger-bg); }
+[data-kind="v2"] .inb-notice { margin: 0; min-width: 0; color: var(--pp-text); font-size: .875rem; line-height: 1.25rem; overflow-wrap: anywhere; }
+[data-kind="v2"] .inb-pending { display: grid; gap: var(--pp-space-1); margin: 0; padding: 0; list-style: none; }
+[data-kind="v2"] .inb-pending-row { display: flex; align-items: center; justify-content: space-between; gap: var(--pp-space-3); padding: var(--pp-space-1) var(--pp-space-3) var(--pp-space-1) var(--pp-space-4); border: var(--pp-stroke-quiet) solid var(--pp-border); border-radius: var(--pp-radius-ctl); background: var(--pp-surface-sunken); font-size: .875rem; line-height: 1.25rem; overflow-wrap: anywhere; }
 [data-kind="v2"] .inb-none { display: grid; justify-items: start; gap: var(--pp-space-3); padding: var(--pp-card-pad); border: var(--pp-stroke-quiet) solid var(--pp-border); border-radius: var(--pp-radius-card); background: var(--pp-surface); }
 [data-kind="v2"] .inb-none p { margin: 0; }
 
