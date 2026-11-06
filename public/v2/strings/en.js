@@ -254,6 +254,7 @@ export const STRINGS = deepFreeze({
       remove: 'Remove this slide', removed: 'Slide removed. The app is drawing the slides again.',
       up: 'Move slide {n} up', down: 'Move slide {n} down', copy: 'Duplicate slide {n}', firstStays: 'The cover stays first.', lastStays: 'The last slide stays last.', copyEnds: 'The cover and the last slide cannot be copied.',
       movedUp: 'Slide {from} moved up. It is now slide {to} of {n}.', movedDown: 'Slide {from} moved down. It is now slide {to} of {n}.', copied: 'Slide {from} copied. The copy is slide {to} of {n}.',
+      undo: 'Undo', undone: 'The copy of slide {from} was removed.', undoWaiting: 'The pictures are being drawn. The copy is removed as soon as they are ready.',
       pins: {
         move: { quiz: 'In a Quiz post the answer slide stays second.', top3: 'In a Top 3 post the rank slides stay in order, right after the cover.', mistake: 'In a Mistake vs right post the wrong example stays before the right one.' },
         copy: { quiz: 'A Quiz post has exactly one answer slide, so it cannot be copied.', top3: 'A Top 3 post has exactly three rank slides, so a rank slide cannot be copied.', mistake: 'A Mistake vs right post has one wrong and one right example, so they cannot be copied.' },

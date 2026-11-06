@@ -14,7 +14,7 @@ import { absInMedia, approveImagePost, getImagePost, listImagePosts, markPosted,
 import { facebookReadiness, instagramReadiness } from '../imageposts/jobs.js';
 import { getAccount } from '../publishing/oauth.js';
 import { valueCheck } from '../imageposts/value-check.js';
-import { addPhoto, checkAddPhoto, duplicateSlide, moveSlide, swapHook } from '../imageposts/edits.js';
+import { addPhoto, checkAddPhoto, duplicateSlide, moveSlide, removeCopy, swapHook } from '../imageposts/edits.js';
 import { addCommonsPhoto, removePhotoAsset, searchCommonsPhotos, withLocalThumbs } from '../imageposts/photos.js';
 import { TEMPLATE_RULES } from '../imageposts/templates/rules.js';
 
@@ -40,6 +40,7 @@ const shotBody = z.object({
 const postedBody = z.object({ platform: z.enum(['youtube', 'instagram', 'facebook']), url: z.string().trim().max(500).nullish() }).strict();
 const moveBody = z.object({ index: z.number().int().min(0).max(20), to: z.number().int().min(0).max(20) }).strict();
 const duplicateBody = z.object({ index: z.number().int().min(0).max(20) }).strict();
+const removeCopyBody = z.object({ index: z.number().int().min(1).max(20) }).strict();
 const hookBody = z.object({ hook: z.string().trim().min(3).max(80) }).strict();
 const photoSearchBody = z.object({ q: z.string().trim().min(2).max(100) }).strict();
 const photoBody = z.object({
@@ -179,6 +180,14 @@ export function registerImagePosts(router, ctx) {
     const body = parse(duplicateBody, await readJson(req, 1_000));
     if (activeJob(db, id)) throw conflict('This post is still being made', 'Wait for it to finish.');
     const { post, job } = duplicateSlide(db, id, body);
+    ok(res, { post: summary(post), job }, 202);
+  });
+
+  // Take a copy back (the Undo of the copy above): only a slide with an identical twin next to it goes (edits.js removeCopy).
+  router.post('/api/image-posts/:id/slides/remove-copy', async (req, res, { id }) => {
+    const body = parse(removeCopyBody, await readJson(req, 1_000));
+    if (activeJob(db, id)) throw conflict('This post is still being made', 'Wait for it to finish.');
+    const { post, job } = removeCopy(db, id, body);
     ok(res, { post: summary(post), job }, 202);
   });
 

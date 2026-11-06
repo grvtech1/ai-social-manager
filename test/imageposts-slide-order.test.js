@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 import { freshDb, settingsFor } from './helpers.js';
 import { createImagePost, getImagePost, markPosted } from '../src/imageposts/store.js';
-import { moveSlide, duplicateSlide } from '../src/imageposts/edits.js';
+import { moveSlide, duplicateSlide, removeCopy } from '../src/imageposts/edits.js';
 import { TEMPLATE_SAMPLES, CLASSIC_SAMPLE } from '../src/imageposts/templates/samples.js';
 import { registerImagePosts } from '../src/web/api-imageposts.js';
 
@@ -177,5 +177,95 @@ test('routes: a post with a live job cannot change, and the refusal tells him to
   const id = post(classic());
   await call('POST /api/image-posts/:id/slides/move', { id }, { index: 3, to: 2 });
   await assert.rejects(call('POST /api/image-posts/:id/slides/duplicate', { id }, { index: 2 }), /still being made/);
+  db.close();
+});
+
+// ---------- taking a copy back (wave 4 review): Undo of "Duplicate slide N" ----------
+// Remove only ever worked for his own photos, so a duplicated text slide stayed for good. The server takes a copy back only when the slide still has an
+// identical twin right next to it: the copy that was just made, or any unchanged duplicate. An original slide, or a copy he has since edited, stays.
+const settled = (db, id, state = 'review') => { // the redraw after a change has finished: one change at a time
+  db.run("UPDATE jobs SET status = 'succeeded' WHERE type = 'imagepost.make' AND json_extract(payload_json, '$.postId') = ?", id);
+  db.run('UPDATE image_posts SET state = ? WHERE id = ?', state, id);
+};
+
+test('removeCopy: the copy of a text slide that was just made can be taken back; the post is the same as before, back in review, with an audit row and one redraw', () => {
+  const { db, post, jobs } = setup();
+  const id = post(classic(), 'approved');
+  const before = titles(getImagePost(db, id));
+  duplicateSlide(db, id, { index: 2 });
+  settled(db, id, 'approved');
+  const { post: after, job } = removeCopy(db, id, { index: 3 });
+  assert.deepEqual(titles(after), before, 'exactly the slides he had');
+  assert.equal(after.state, 'generating', 'it is drawn again, like every slide edit');
+  assert.ok(job.id);
+  assert.equal(jobs(id).filter((j) => JSON.parse(j.payload_json).postId === id).length >= 1, true);
+  const row = db.get("SELECT actor, action, target, details_json FROM audit_log WHERE action = 'imagepost.uncopy'");
+  assert.deepEqual([row.actor, row.target, JSON.parse(row.details_json)], ['owner', id, { index: 3 }]);
+  db.close();
+});
+
+test('removeCopy: the original slide cannot be removed (it has no twin), nor can the cover or the last slide, nor a copy he has edited since', () => {
+  const { db, post } = setup();
+  const id = post(classic());
+  for (const index of [1, 2, 3, 4]) assert.throws(() => removeCopy(db, id, { index }), /Only an unchanged copy/i, `slide ${index + 1}`);
+  for (const index of [0, 5]) assert.throws(() => removeCopy(db, id, { index }), /cover and the last slide cannot be removed/);
+  assert.throws(() => removeCopy(db, id, { index: 9 }), /no slide 10/i);
+  assert.throws(() => removeCopy(db, id, { index: 1.5 }), /whole/i);
+  duplicateSlide(db, id, { index: 2 });
+  settled(db, id);
+  const edited = getImagePost(db, id).spec;
+  const slides = edited.slides.map((s, i) => (i === 3 ? { ...s, heading: 'Edited after the copy' } : s));
+  db.run('UPDATE image_posts SET spec_json = ? WHERE id = ?', JSON.stringify({ ...edited, slides }), id);
+  assert.throws(() => removeCopy(db, id, { index: 3 }), /Only an unchanged copy/i, 'the copy was edited: it stays');
+  assert.throws(() => removeCopy(db, id, { index: 2 }), /Only an unchanged copy/i, 'and its original has no twin any more');
+  assert.equal(getImagePost(db, id).spec.slides.length, 7, 'nothing was removed');
+  assert.equal(db.get("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'imagepost.uncopy'").n, 0, 'a refusal leaves no audit row');
+  db.close();
+});
+
+test('removeCopy: a post that is published, being published, still being made, set aside or without slides refuses, as every slide edit does', () => {
+  const { db, post } = setup();
+  for (const [state, words] of [['published', /already published/], ['publishing', /being published/], ['generating', /still being made/], ['rejected', /set aside/], ['failed', /did not finish/]]) {
+    const spec = classic();
+    spec.slides = [spec.slides[0], spec.slides[1], structuredClone(spec.slides[1]), ...spec.slides.slice(2)];
+    const id = post(spec, state);
+    assert.throws(() => removeCopy(db, id, { index: 2 }), words, state);
+  }
+  const live = post(classic(), 'approved');
+  markPosted(db, live, { platform: 'instagram', url: null });
+  assert.throws(() => removeCopy(db, live, { index: 2 }), /already published/);
+  const empty = createImagePost(db, { kind: 'work', title: 'x', origin: 'manual', template: 'classic' });
+  assert.throws(() => removeCopy(db, empty.id, { index: 2 }), /no slides yet/);
+  db.close();
+});
+
+test('removeCopy never goes under 4 slides and keeps the look\'s rules (a refusal is a plain sentence)', () => {
+  const { db, post } = setup();
+  const spec = classic(2); // cover, point 1, point 2, cta
+  spec.slides = [spec.slides[0], spec.slides[1], structuredClone(spec.slides[1]), spec.slides[3]]; // 4 slides: the twin is real, but 3 would be too few
+  const id = post(spec);
+  assert.throws(() => removeCopy(db, id, { index: 2 }), (err) => !/slides\.\d/.test(err.message) && err.message.length > 10);
+  assert.equal(getImagePost(db, id).spec.slides.length, 4);
+  db.close();
+});
+
+test('routes: POST .../slides/remove-copy answers 202 with the post and the redraw job, takes a strict body, and refuses a slide with no twin', async () => {
+  const { db, call, post } = setup();
+  const id = post(classic());
+  const dup = await call('POST /api/image-posts/:id/slides/duplicate', { id }, { index: 2 });
+  assert.equal(dup.status, 202);
+  await assert.rejects(call('POST /api/image-posts/:id/slides/remove-copy', { id }, { index: 3 }), /still being made/, 'one change at a time: wait for the redraw');
+  settled(db, id);
+  const back = await call('POST /api/image-posts/:id/slides/remove-copy', { id }, { index: 3 });
+  assert.equal(back.status, 202);
+  assert.equal(back.body.data.post.state, 'generating');
+  assert.ok(back.body.data.job.id);
+  assert.deepEqual(titles(getImagePost(db, id)), ['cover', 'Point 1', 'Point 2', 'Point 3', 'Point 4', 'cta']);
+  settled(db, id);
+  await assert.rejects(call('POST /api/image-posts/:id/slides/remove-copy', { id }, { index: 2 }), /Only an unchanged copy/i);
+  await assert.rejects(call('POST /api/image-posts/:id/slides/remove-copy', { id }, { index: 2, extra: true }), /Unrecognized|extra/i);
+  await assert.rejects(call('POST /api/image-posts/:id/slides/remove-copy', { id }, { index: '2' }), /index/);
+  await assert.rejects(call('POST /api/image-posts/:id/slides/remove-copy', { id }, { index: 0 }), /index/, 'the cover is not even a valid number');
+  await assert.rejects(call('POST /api/image-posts/:id/slides/remove-copy', { id: 'nope' }, { index: 2 }), /not found/i);
   db.close();
 });

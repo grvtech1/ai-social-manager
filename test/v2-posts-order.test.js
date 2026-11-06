@@ -162,12 +162,12 @@ function stubPage(focused) {
 }
 
 function deps(over = {}) {
-  const log = { sent: [], said: [], toasts: [], focused: [] };
+  const log = { sent: [], said: [], toasts: [], toastOpts: [], focused: [] };
   let slides = CLASSIC;
   const d = {
     loadDetail: async () => ({ post: JSON.parse(JSON.stringify(detail('generating', slides, 'classic', { job: { id: 'j', type: 'imagepost.make', status: 'running' } }))), options: null }),
     send: async (name, id, body) => { log.sent.push([name, id, body]); return { post: { id } }; },
-    say: (kind, t) => log.said.push([kind, t]), toast: (t) => log.toasts.push(t), go() {}, jobs: { subscribe: () => () => {} }, timers: { setTimeout: () => 0, clearTimeout() {} },
+    say: (kind, t) => log.said.push([kind, t]), toast: (t, o) => { log.toasts.push(t); log.toastOpts.push(o); }, go() {}, jobs: { subscribe: () => () => {} }, timers: { setTimeout: () => 0, clearTimeout() {} },
     phone: () => false, appData: { store: { get: () => ({ snapshot: null }) } }, ...over,
   };
   return { d, log, setSlides: (s) => { slides = s; } };
@@ -231,6 +231,63 @@ test('controller: a button that cannot work does nothing even if the click arriv
   await render(page, ['p9'], {}, d);
   await click({ 'data-action': 'slide-up', 'aria-disabled': 'true' });
   assert.equal(log.sent.length, 0);
+});
+
+// ---------- Undo of a copy (wave 4 review): Duplicate slide N must be reversible ----------
+test('controller: Duplicate slide 3 raises a toast with Undo; Undo takes exactly that copy back (slide 4), selects slide 3 again and says so', async () => {
+  const { page, click, log } = await opened();
+  await click({ 'data-action': 'slide-copy' });
+  const opts = log.toastOpts.at(-1);
+  assert.equal(opts.undo.label, 'Undo');
+  assert.equal(opts.announce, 'Slide 3 copied. The copy is slide 4 of 7.', 'the words are announced');
+  await opts.undo.onUndo();
+  assert.deepEqual(log.sent.at(-1), ['removeCopy', 'p9', { index: 3 }], 'the copy that was just made (0-based 3), nothing else');
+  assert.match(page.innerHTML, /The copy of slide 3 was removed\./);
+  assert.match(page.innerHTML, /data-i="2"[^>]*aria-current="true"/, 'the original is the selected slide again');
+  assert.ok(log.toasts.includes('The copy of slide 3 was removed.'));
+});
+
+test('controller: only a copy gets an Undo: moving a slide raises no Undo', async () => {
+  const { click, log } = await opened();
+  await click({ 'data-action': 'slide-up' });
+  assert.equal(log.toastOpts.at(-1)?.undo, undefined);
+});
+
+test('controller: Undo with unsaved text sends nothing and says to save first', async () => {
+  const { page, click, type, log } = await opened();
+  await click({ 'data-action': 'slide-copy' });
+  const { undo } = log.toastOpts.at(-1);
+  type('heading', 'A better headline');
+  await undo.onUndo();
+  assert.equal(log.sent.filter(([name]) => name === 'removeCopy').length, 0);
+  assert.ok(page.innerHTML.includes(T.actions.unsaved));
+});
+
+test('controller: Undo pressed while the pictures are still being drawn waits for them (one change at a time), then takes the copy back', async () => {
+  let state = 'review';
+  const running = { id: 'j', type: 'imagepost.make', status: 'running' };
+  const { page, click, log } = await opened({ loadDetail: async () => ({ post: detail(state, CLASSIC, 'classic', state === 'generating' ? { job: running } : {}), options: null }) });
+  state = 'generating'; // the redraw after the copy
+  await click({ 'data-action': 'slide-copy' });
+  const { undo } = log.toastOpts.at(-1);
+  await undo.onUndo();
+  assert.equal(log.sent.filter(([name]) => name === 'removeCopy').length, 0, 'not yet: the server would say it is still being made');
+  assert.equal(log.said.at(-1)[0], 'polite');
+  assert.match(log.said.at(-1)[1], /being drawn/);
+  state = 'review'; // the redraw finished; the page reads the post again
+  await click({ 'data-action': 'retry' });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(log.sent.filter(([name]) => name === 'removeCopy'), [['removeCopy', 'p9', { index: 3 }]], 'now it goes, once');
+  assert.match(page.innerHTML, /The copy of slide 3 was removed\./);
+});
+
+test('controller: if the server refuses the Undo (the copy was changed) the refusal is visible text and nothing else changes', async () => {
+  const refuse = 'Only an unchanged copy of a slide can be taken back. This slide has no copy next to it, or it was changed after it was copied.';
+  const { page, click, log } = await opened({ send: async (name, id, body) => { if (name === 'removeCopy') throw Object.assign(new Error(refuse), { hint: null }); return { post: { id } }; } });
+  await click({ 'data-action': 'slide-copy' });
+  await log.toastOpts.at(-1).undo.onUndo();
+  assert.ok(page.innerHTML.includes(refuse));
+  assert.equal(log.said.at(-1)[0], 'assertive');
 });
 
 // ---------- css, strings, files ----------

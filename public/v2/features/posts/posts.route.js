@@ -129,8 +129,10 @@ async function detailPage(ctx, pageEl, id) {
   let model = null;
   let timer = null;
   let inflight = null;
+  let pendingUndo = null; // an Undo of a copy pressed while the pictures are still being drawn: it runs when they are done
   let ui = Object.freeze({ selected: 0, drafts: {}, caption: null, sections: {}, tagError: null, error: null });
   const patch = (next) => { ui = Object.freeze({ ...ui, ...next }); };
+  const drawing = () => model.state === 'generating' && model.busy;
   const slidesNow = () => post.spec?.slides ?? [];
   const tagsNow = () => ui.caption?.tags ?? model.caption.tags;
   const captionNow = () => ui.caption?.text ?? model.caption.text;
@@ -157,16 +159,22 @@ async function detailPage(ctx, pageEl, id) {
         if (model) { patch({ error: T.detail.loadFailed }); paint(); } else pageEl.innerHTML = String(detailError(T.detail.loadFailed));
         ctx.say('assertive', T.detail.loadFailed);
       }
-    })().finally(() => { inflight = null; });
+    })().finally(() => { inflight = null; runPendingUndo(); });
     return inflight;
   }
+  function runPendingUndo() {
+    if (!pendingUndo || !alive || drawing()) return;
+    const run = pendingUndo;
+    pendingUndo = null;
+    run();
+  }
   const fail = (err) => { patch({ error: fmt(T.actions.failed, { why: whyText(err) }) }); paint('#pp-perr'); ctx.say('assertive', ui.error); };
-  /** A write: clear the old error, send, tell him, read the post again. */
-  const write = (name, body, said, { after, ...opts } = {}) => async () => {
+  /** A write: clear the old error, send, tell him, read the post again. `undo` (a copy only) puts an Undo on the toast. */
+  const write = (name, body, said, { after, undo, ...opts } = {}) => async () => {
     patch({ error: null, result: null });
     await ctx.send(name, id, body);
     after?.();
-    ctx.note(said);
+    ctx.note(said, undo ? { announce: said, undo: { label: T.slide.undo, onUndo: undo } } : undefined);
     await reload(opts);
   };
   /**
@@ -205,7 +213,25 @@ async function detailPage(ctx, pageEl, id) {
     const total = model.slides.length + (copy ? 1 : 0);
     const said = fmt(copy ? T.slide.copied : step < 0 ? T.slide.movedUp : T.slide.movedDown, { from: from + 1, to: to + 1, n: total });
     const body = copy ? { index: from } : { index: from, to };
-    await write(command, body, said, { focus: THUMB, after: () => patch({ selected: to, drafts: {}, result: said }) })();
+    await write(command, body, said, { focus: THUMB, after: () => patch({ selected: to, drafts: {}, result: said }), undo: copy ? () => undoCopy(from, to) : null })();
+  }
+
+  /**
+   * The Undo of a copy: the server takes back exactly that copy (slide `to`) and only while it is still an unchanged twin of its original. The server changes one thing
+   * at a time, so while the pictures of the copy are being drawn the Undo waits for them (the page already reads the post again every few seconds). Unsaved text is
+   * saved first, as for every slide command: the slide numbers change.
+   */
+  function undoCopy(from, to) {
+    const run = saved(async () => {
+      patch({ error: null, result: null });
+      try { await ctx.send('removeCopy', id, { index: to }); } catch (err) { fail(err); return; }
+      const said = fmt(T.slide.undone, { from: from + 1 });
+      patch({ selected: from, drafts: {}, result: said });
+      ctx.note(said);
+      await reload({ focus: THUMB });
+    });
+    if (drawing()) { pendingUndo = run; ctx.say('polite', T.slide.undoWaiting); return undefined; }
+    return run();
   }
 
   const actions = {

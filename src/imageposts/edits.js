@@ -1,6 +1,7 @@
 // Edits he makes on the post page that change the slides, after which they are drawn again (no AI): another of the
 // AI's hooks on the cover, or a real photo on the cover (looks whose cover shows one) or as a slide of its own.
 // Each goes through updateSpec, so a post already approved goes back to his review and a live one cannot change.
+import { isDeepStrictEqual } from 'node:util';
 import { conflict, invalid } from '../core/errors.js';
 import { enqueue } from '../jobs/queue.js';
 import { MAX_SLIDES, validateImagePost } from './spec.js';
@@ -133,5 +134,20 @@ export function duplicateSlide(db, id, { index }) {
   if (slides.length >= MAX_SLIDES) throw invalid(`A post has at most ${MAX_SLIDES} slides.`);
   const next = [...slides.slice(0, index + 1), structuredClone(slides[index]), ...slides.slice(index + 1)];
   return apply(db, id, post, next, COPY_NOTE, 'imagepost.duplicate', { index });
+}
+
+/**
+ * Takes a copy back (the Undo of "Duplicate slide N"). Only his own photos could be removed on the page, so a copied text slide would stay for good. This removes the
+ * slide at `index` only when it still has an identical twin right next to it: the copy just made, or any unchanged duplicate. An original slide, a copy he has edited
+ * since, the cover and the last slide stay. Like every slide edit it works on the slides the server holds now, goes back to his review and is drawn again.
+ */
+export function removeCopy(db, id, { index }) {
+  const post = specOf(db, id);
+  const { slides } = post.spec;
+  slideNumber(slides, index, 'index');
+  if (isEnd(slides, index)) throw invalid('The cover and the last slide cannot be removed.');
+  const twin = [slides[index - 1], slides[index + 1]].some((s) => s !== undefined && isDeepStrictEqual(s, slides[index]));
+  if (!twin) throw invalid('Only an unchanged copy of a slide can be taken back. This slide has no copy next to it, or it was changed after it was copied.');
+  return apply(db, id, post, slides.filter((_, i) => i !== index), {}, 'imagepost.uncopy', { index });
 }
 

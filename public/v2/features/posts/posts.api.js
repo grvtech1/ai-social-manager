@@ -27,6 +27,7 @@ export const ENDPOINTS = Object.freeze({
   hook: ['POST', (id) => `/api/image-posts/${id}/hook`],
   moveSlide: ['POST', (id) => `/api/image-posts/${id}/slides/move`],
   duplicateSlide: ['POST', (id) => `/api/image-posts/${id}/slides/duplicate`],
+  removeCopy: ['POST', (id) => `/api/image-posts/${id}/slides/remove-copy`], // the Undo of a copy: the server removes it only if it still has an identical twin
   slides: ['PUT', (id) => `/api/image-posts/${id}/slides`],
   caption: ['PUT', (id) => `/api/image-posts/${id}/caption`],
   rewrite: ['POST', (id) => `/api/image-posts/${id}/rewrite`],
