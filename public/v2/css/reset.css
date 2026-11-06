@@ -1,0 +1,12 @@
+/* R4-V2 F3 — reset.css (layer reset, the lowest). Three global rules the rest of the cascade must never undo. */
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+
+/* [hidden] always hides. It is important and sits in the lowest layer, so no later display rule (in any layer) can show it again. */
+[hidden] { display: none !important; }
+
+/* Reduced motion: the system setting, or data-motion="reduce" on <html>. Nothing animates or transitions. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}
+:root[data-motion="reduce"] *, :root[data-motion="reduce"] *::before, :root[data-motion="reduce"] *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }

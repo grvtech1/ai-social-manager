@@ -1,0 +1,65 @@
+/* R4-V2 F3 — bridge.css (layer bridge): the old v1 names point at the v2 tokens, so every old page that runs inside the v2 shell
+   (data-ds="2") is repainted in the Reel Pop colours, light and dark, without touching the v1 sheets. It sets ONLY old names and
+   reads ONLY --pp-* tokens (test/v2-css-literals.test.js). Remove a line once no v1 sheet reads that name. Size, space and
+   --radius-pill stay v1's: the old pages keep their layout. */
+:root[data-ds="2"] {
+  --bg: var(--pp-bg);
+  --bg-2: var(--pp-surface-sunken);
+  --surface: var(--pp-surface);
+  --surface-2: var(--pp-surface-sunken);
+  --border: var(--pp-border);
+  --border-hover: var(--pp-border-strong);
+  --grid: var(--pp-border);
+  --text: var(--pp-text);
+  --text-2: var(--pp-text-2);
+  --muted: var(--pp-text-muted);
+  --accent: var(--pp-accent);
+  --accent-2: var(--pp-accent-soft);
+  --accent-bg: var(--pp-accent-soft);
+  --accent-line: var(--pp-border-strong);
+  --accent-ink: var(--pp-on-accent);
+  --accent-hover: var(--pp-accent-hover);
+  --on-accent: var(--pp-on-accent);
+  --series: var(--pp-info);
+  --good: var(--pp-success);
+  --good-bg: var(--pp-success-bg);
+  --good-line: var(--pp-success);
+  --step-complete: var(--pp-success);
+  --warn: var(--pp-warning);
+  --warn-bg: var(--pp-warning-bg);
+  --warn-line: var(--pp-warning);
+  --bad: var(--pp-danger);
+  --bad-bg: var(--pp-danger-bg);
+  --bad-line: var(--pp-danger);
+  --bad-hover: var(--pp-danger-hover);
+  --info: var(--pp-info);
+  --info-bg: var(--pp-info-bg);
+  --info-bg-on: var(--pp-info-bg);
+  --info-border: var(--pp-info);
+  --info-line: var(--pp-info);
+  --placeholder: var(--pp-placeholder);
+  --scrim: var(--pp-scrim);
+  --shadow: var(--pp-shadow-1);
+  --shadow-lg: var(--pp-shadow-2);
+  --topbar-bg: var(--pp-bg);
+  --btn-dark-hover: var(--pp-primary-bg-hover);
+  --focus-ring-color: var(--pp-accent-soft);
+  --highlight-bg: var(--pp-highlight);
+  --highlight-text: var(--pp-on-highlight);
+  --font-body: var(--pp-font-ui);
+  --radius-sm: var(--pp-radius-tag);
+  --radius: var(--pp-radius-ctl);
+  --radius-lg: var(--pp-radius-card);
+  --radius-xl: var(--pp-radius-sheet);
+}
+
+/* v1 sticky panels offset themselves by --topbar-h (60px, studio.css, editor-workspace.css): point it at the v2 bar that is really above
+   them. Tab bar from 48rem, phone top bar below, no bar at all on the editor and recording routes (0rem, a unit so calc() stays valid). */
+:root[data-ds="2"] { --topbar-h: var(--pp-tabbar-h); }
+@media (max-width: 47.99rem) { :root[data-ds="2"] { --topbar-h: var(--pp-topbar-h); } }
+:root[data-ds="2"][data-route="edit"], :root[data-ds="2"][data-route="record"] { --topbar-h: 0rem; }
+
+/* Old inputs used --border (1.3:1) as their only edge: that fails WCAG 1.4.11 (non-text contrast). Give them the control edge. */
+:root[data-ds="2"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+:root[data-ds="2"] select,
+:root[data-ds="2"] textarea { border-color: var(--pp-border-strong); }

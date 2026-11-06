@@ -1,0 +1,53 @@
+/* R4-V2 P3-B3 — components/shell.css (layer components): the parts the shell adds to F2's markup. Tokens only.
+   The tab bar, the top bar and the bottom bar are laid out by layout.css and looks/reelpop.css (they own display at every width);
+   this file styles only new names: the two sheets (command bar, keys table) and the note in the More sheet.
+   Every class here starts with pp- so it can never meet a v1 name. A [hidden] element stays hidden (reset.css, important). */
+
+/* ===== a modal sheet: native <dialog> (the browser traps Tab and keeps the page behind it inert) ===== */
+.pp-sheet { box-sizing: border-box; width: min(40rem, calc(100vw - 2 * var(--pp-space-4))); max-width: none; max-height: min(36rem, calc(100dvh - 2 * var(--pp-space-8))); padding: 0; overflow: hidden; border: var(--pp-stroke-ui) solid var(--pp-ink-line); border-radius: var(--pp-radius-sheet); background: var(--pp-surface); color: var(--pp-text); box-shadow: var(--pp-shadow-2); }
+.pp-sheet::backdrop { background: var(--pp-scrim); }
+.pp-sheet[open] { display: grid; }
+.pp-sheet-box { display: grid; gap: var(--pp-space-3); min-height: 0; max-height: inherit; padding: var(--pp-space-5); grid-template-rows: auto; }
+.pp-sheet-head { display: flex; align-items: center; justify-content: space-between; gap: var(--pp-space-3); }
+.pp-sheet-head h2 { margin: 0; font: 900 1.375rem/1.75rem var(--pp-font-display); letter-spacing: -.02em; }
+/* a sheet is not a place to type from, so the page's own text colour is repeated here rather than inherited from the UA's dialog default */
+.pp-sheet :is(h2, p, td, th, caption) { color: inherit; }
+
+/* ===== command bar: the input, the listbox, the notes ===== */
+.pp-cmd { margin: 10vh auto auto; }
+.pp-cmd .pp-sheet-box { grid-template-rows: auto minmax(0, 1fr) auto auto; }
+.pp-cmd-bar { display: flex; align-items: center; gap: var(--pp-space-2); }
+.pp-cmd-input { box-sizing: border-box; flex: 1; min-width: 0; min-height: var(--pp-ctl-h); margin: 0; padding: 0 var(--pp-space-3); border: var(--pp-stroke-quiet) solid var(--pp-border-strong); border-radius: var(--pp-radius-ctl); background: var(--pp-surface); color: var(--pp-text); font: 400 1rem/1.5rem var(--pp-font-ui); }
+.pp-cmd-input:focus-visible { outline: var(--pp-focus-width) solid var(--pp-focus); outline-offset: var(--pp-focus-offset); }
+.pp-cmd-list { min-height: 0; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.pp-cmd-group { padding: var(--pp-space-3) var(--pp-space-3) var(--pp-space-1); color: var(--pp-text-muted); font: 700 .75rem/1rem var(--pp-font-mono); letter-spacing: .08em; text-transform: uppercase; }
+.pp-cmd-opt { display: flex; align-items: center; min-height: var(--pp-target); margin: 0; padding: 0 var(--pp-space-3); border: var(--pp-stroke-ui) solid transparent; border-radius: var(--pp-radius-ctl); color: var(--pp-text); cursor: pointer; }
+.pp-cmd-opt:hover { background: var(--pp-surface-sunken); }
+/* the active option has a border as well as a fill, so it still shows when the system forces its own colours */
+.pp-cmd-opt[aria-selected="true"] { border-color: var(--pp-ink-line); background: var(--pp-surface-selected); font-weight: 700; }
+.pp-cmd-empty { padding: var(--pp-space-3); color: var(--pp-text-2); }
+.pp-cmd-note, .pp-cmd-hint { margin: 0; color: var(--pp-text-2); font-size: .875rem; line-height: 1.25rem; }
+.pp-cmd-note:empty { display: none; }
+
+/* ===== keys sheet ===== */
+.pp-keys .pp-sheet-box { grid-template-rows: auto auto auto minmax(0, 1fr); }
+.pp-keys-switch { display: flex; align-items: center; gap: var(--pp-space-3); min-height: var(--pp-target); font-weight: 700; cursor: pointer; }
+.pp-keys-switch input { flex: none; width: 1.25rem; height: 1.25rem; margin: 0; accent-color: var(--pp-accent); }
+.pp-keys-hint { margin: 0; color: var(--pp-text-2); font-size: .875rem; line-height: 1.25rem; }
+/* the table scrolls, so the box takes focus: a keyboard user can scroll it, and sees where focus is */
+.pp-keys-scroll { min-height: 0; overflow-y: auto; }
+.pp-keys-scroll:focus-visible { outline: var(--pp-focus-width) solid var(--pp-focus); outline-offset: calc(-1 * var(--pp-focus-width)); }
+.pp-keys-table { width: 100%; border-collapse: collapse; font-size: .875rem; line-height: 1.25rem; }
+.pp-keys-table :is(th, td) { padding: var(--pp-space-2) var(--pp-space-3); border-bottom: var(--pp-stroke-quiet) solid var(--pp-border); text-align: left; vertical-align: top; }
+.pp-keys-table th { color: var(--pp-text-2); font-weight: 700; }
+.pp-keys-table kbd { display: inline-block; padding: var(--pp-space-0-5) var(--pp-space-1-5); border: var(--pp-stroke-quiet) solid var(--pp-border-strong); border-radius: var(--pp-radius-tag); background: var(--pp-surface-sunken); color: var(--pp-text); font: 400 .75rem/1rem var(--pp-font-mono); }
+
+/* ===== More sheet note (the backup line) ===== */
+.pp-more-note { margin: 0; padding: 0 var(--pp-space-3); color: var(--pp-text-2); font-size: .875rem; line-height: 1.25rem; }
+
+/* ===== phone: the sheets use the full width ===== */
+@media (max-width: 47.99rem) {
+  .pp-sheet { width: 100%; max-width: 100%; }
+  .pp-cmd { margin: 0 auto auto; border-radius: 0 0 var(--pp-radius-sheet) var(--pp-radius-sheet); }
+  .pp-keys { margin: auto 0 0; border-radius: var(--pp-radius-sheet) var(--pp-radius-sheet) 0 0; }
+}

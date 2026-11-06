@@ -1,0 +1,209 @@
+/* R4-V2 F3 — tokens.css: the ONLY place a colour literal may appear (test/v2-css-literals.test.js).
+   Three parts: (1) primitives and content colours, (2) the Reel Pop semantic tokens, light and dark ("ink board"),
+   (3) density, motion and phone sizes. Components read the --pp-* / --ed-* names only; they never read a primitive (--rp-*)
+   and never name a look. A second look = one more semantic block with the SAME names + one look file under looks/.
+   Values: R4-B-V6 tokens-reelpop.css; contrast: test/fixtures/v2-contrast-pairs.json (47 pairs: 41 designer + 6 added, x light and dark). */
+
+/* ---------- 1. Primitives (only this file reads them) ---------- */
+:root {
+  --rp-ink: #111111; --rp-ink-2: #2B2B2B; --rp-ink-muted: #565656; --rp-ink-disabled: #6E6E6E; --rp-ink-ph: #636360;
+  --rp-white: #FFFFFF; --rp-off: #F5F4EF; --rp-off-2: #ECEBE4; --rp-line: #DEDED6; --rp-line-ctl: #75756E;
+  --rp-yellow: #FFE14D; --rp-yellow-hover: #FFD21A; --rp-yellow-pale: #FFF3B0;
+  --rp-pink-paper: #FFC9E1; --rp-blue-paper: #C7DBFF; --rp-mint: #B8F5D2; --rp-lilac: #E2D6FF; --rp-red-paper: #FFD6D6; --rp-amber-paper: #FFE9A8;
+  --rp-blue: #1C36D6; --rp-blue-deep: #14289E; --rp-blue-2: #3A5BFF; --rp-blue-soft: #E6EEFF;
+  --rp-pink: #FF2E7E; --rp-pink-ink: #B0124F;
+  --rp-red: #C81E1E; --rp-red-deep: #9E1616; --rp-red-soft: #FFE4E4;
+  --rp-green-ink: #0F6A33; --rp-green-soft: #DDF7E8; --rp-amber-ink: #7A4F00; --rp-amber-soft: #FFF1B8;
+  /* ink board (dark) */
+  --rp-board: #141416; --rp-board-2: #1C1C1F; --rp-board-3: #232327; --rp-board-sunk: #0F0F11; --rp-board-line: #34343A; --rp-board-ctl: #8E8D88;
+  --rp-cream: #F4F3EE; --rp-cream-2: #D6D5CF; --rp-cream-muted: #A6A59F; --rp-cream-dis: #7C7B76; --rp-cream-ph: #96958F;
+  --rp-night-blue: #22283D; --rp-night-yellow: #3A3415; --rp-night-pink: #3D1C2C; --rp-night-blue-2: #1C2747; --rp-night-mint: #173628; --rp-night-lilac: #2A1F4A; --rp-night-red: #3A1616; --rp-night-amber: #2E2710;
+  --rp-sky: #9DB0FF; --rp-sky-2: #C3CFFF; --rp-sky-3: #C7D3FF; --rp-shadow-blue: #5B7BFF;
+  --rp-rose: #FF8FC0; --rp-rose-2: #FFB3D1; --rp-mint-2: #7CF0B5; --rp-mint-3: #9BF0C0; --rp-lilac-2: #D7C8FF; --rp-lilac-3: #B9A2FF;
+  --rp-red-2: #FF8A8A; --rp-red-3: #FFB0B0; --rp-green-2: #6EE7A0; --rp-amber-2: #FFD23F; --rp-yellow-night: #FFEA80;
+  /* content palette: MUST match src/media/card-style.js and the 6 image-post templates; chrome never uses these */
+  --cs-white: #FFFFFF; --cs-black: #000000; --cs-ink: #111111; --cs-ink-14: #14151C; --cs-navy-ink: #0E1330; --cs-warm-ink: #1B1B1B;
+  --cs-blue: #1C36D6; --cs-blue-2: #3A5BFF; --cs-blue-3: #3D5AFE; --cs-blue-paper: #F3F5FF; --cs-blue-dot: #C7D0FF; --cs-blue-tile: #C7DBFF; --cs-blue-hl: #9AB4FF;
+  --cs-pink: #FF2E7E; --cs-pink-2: #FF4FA3; --cs-pink-3: #FF4F95; --cs-pink-deep: #E0186C; --cs-pink-paper: #FFE3EE; --cs-pink-dot: #FFC9E1; --cs-pink-ink: #2A0E3A; --cs-pink-hl: #FF8FC0;
+  --cs-yellow: #FFE14D; --cs-yellow-mark: #FFD23F; --cs-mint: #B8F5D2; --cs-navy: #0C1029; --cs-navy-2: #1C2350;
+  --tpl-red: #E11D2E; --tpl-red-2: #C4161C; --tpl-red-3: #B42318; --tpl-stamp-red: #D92D20; --tpl-stamp-green: #0E7A3E;
+  --tpl-wa-bg: #ECE5DD; --tpl-wa-green: #0B6E62; --tpl-wa-green-2: #075E54; --tpl-wa-me: #D9FDD3;
+  --tpl-cream: #FFF7E8; --tpl-brown: #3A2A1A; --tpl-pink-acc: #C2185B;
+  /* translucent content and overlay colours */
+  --ov-scrim-72: rgba(0, 0, 0, .72); --ov-ink-55: rgba(20, 21, 28, .55); --ov-ink-82: rgba(14, 19, 48, .82); --ov-dot-18: rgba(17, 17, 17, .18);
+  --ov-ink-20: rgba(17, 17, 17, .2); --ov-ink-14: rgba(14, 19, 48, .14); --ov-ink-16: rgba(20, 21, 28, .16); --ov-ink-10: rgba(14, 19, 48, .1);
+  --ov-ink-08: rgba(14, 19, 48, .08); --ov-ink-28: rgba(14, 19, 48, .28); --ov-ink-0: rgba(14, 19, 48, .0); --ov-ink-08b: rgba(20, 21, 28, .08); --ov-ink-14b: rgba(20, 21, 28, .14);
+  --ov-backdrop-dark: rgba(4, 6, 18, .72); --ov-shadow-2: rgba(17, 17, 17, .18); --ov-shadow-2-dark: rgba(0, 0, 0, .6);
+}
+
+/* ---------- 2. Semantic tokens: Reel Pop, light ---------- */
+:root[data-look="reelpop"] {
+  color-scheme: light;
+  --pp-bg: var(--rp-white); --pp-surface: var(--rp-white); --pp-surface-sunken: var(--rp-off); --pp-surface-raised: var(--rp-white);
+  --pp-surface-selected: var(--rp-blue-soft); --pp-rail: var(--rp-white);
+  --pp-text: var(--rp-ink); --pp-text-2: var(--rp-ink-2); --pp-text-muted: var(--rp-ink-muted); --pp-text-disabled: var(--rp-ink-disabled); --pp-placeholder: var(--rp-ink-ph);
+  --pp-border: var(--rp-line); --pp-border-strong: var(--rp-line-ctl); --pp-ink-line: var(--rp-ink);
+  --pp-accent: var(--rp-blue); --pp-accent-hover: var(--rp-blue-deep); --pp-accent-soft: var(--rp-blue-soft); --pp-accent-soft-text: var(--rp-blue-deep);
+  --pp-on-accent: var(--rp-white);
+  --pp-highlight: var(--rp-yellow); --pp-on-highlight: var(--rp-ink);
+  --pp-primary-bg: var(--rp-yellow); --pp-primary-bg-hover: var(--rp-yellow-hover); --pp-primary-text: var(--rp-ink); --pp-primary-edge: var(--rp-ink);
+  --pp-neo-bg: var(--rp-yellow); --pp-neo-bg-hover: var(--rp-yellow-hover); --pp-neo-text: var(--rp-ink); --pp-neo-edge: var(--rp-ink); --pp-neo-shadow: var(--rp-ink);
+  --pp-success: var(--rp-green-ink); --pp-success-bg: var(--rp-green-soft);
+  --pp-warning: var(--rp-amber-ink); --pp-warning-bg: var(--rp-amber-soft);
+  --pp-danger: var(--rp-red); --pp-danger-bg: var(--rp-red-soft); --pp-danger-hover: var(--rp-red-deep); --pp-on-danger: var(--rp-white);
+  --pp-info: var(--rp-blue); --pp-info-bg: var(--rp-blue-soft);
+  --pp-focus: var(--rp-blue);
+  --pp-skeleton-hi: var(--rp-off-2);
+  --pp-card-edge: 0 0 0 0 transparent;
+  --pp-shadow-1: 0 0 0 0 transparent;
+  --pp-shadow-2: 0 16px 40px var(--ov-shadow-2);
+  --pp-scrim: var(--ov-ink-55);
+  --pp-poster-dim: none; --pp-page-art: none;
+  /* the band, stage papers, stickers */
+  --pp-band-bg: var(--rp-yellow); --pp-band-text: var(--rp-ink); --pp-band-edge: var(--rp-ink); --pp-band-sub: var(--rp-ink-2); --pp-band-strong: var(--rp-ink);
+  --pp-stage-idea: var(--rp-yellow-pale); --pp-stage-write: var(--rp-pink-paper); --pp-stage-make: var(--rp-blue-paper);
+  --pp-stage-review: var(--rp-mint); --pp-stage-out: var(--rp-ink); --pp-stage-fix: var(--rp-red-paper); --pp-stage-wait: var(--rp-amber-paper);
+  --pp-on-stage: var(--rp-ink); --pp-on-stage-out: var(--rp-white); --pp-stage-edge: var(--rp-ink);
+  --pp-stage-idea-edge: var(--rp-ink); --pp-stage-write-edge: var(--rp-ink); --pp-stage-make-edge: var(--rp-ink); --pp-stage-review-edge: var(--rp-ink); --pp-stage-out-edge: var(--rp-ink);
+  --pp-sticker-edge: var(--rp-ink);
+  --pp-cat-news: var(--rp-blue-2); --pp-cat-tool: var(--rp-pink); --pp-cat-tip: var(--rp-yellow); --pp-cat-edge: var(--rp-ink);
+  /* component tokens: the quiet scopes in looks/reelpop.css re-point these; the YOU chip and the band's red text differ in dark */
+  --pp-btn-edge: var(--pp-ink-line); --pp-btn-edge-w: var(--pp-stroke-ui); --pp-tag-edge-w: var(--pp-stroke-ui);
+  --pp-you-chip-bg: var(--pp-text); --pp-you-chip-text: var(--pp-highlight); --pp-band-bad: var(--pp-danger-hover);
+  /* charts: the R5 validated 3-colour set (max 3 series) */
+  --pp-chart-1: #1C36D6; --pp-chart-2: #E0186C; --pp-chart-3: #A57A0A; --pp-chart-other: var(--rp-ink-muted);
+  --pp-chart-mark: var(--pp-chart-1); --pp-chart-soft: var(--rp-blue-soft); --pp-chart-grid: var(--rp-line); --pp-chart-ref: var(--rp-ink);
+  /* film (the small tracker on the video page) */
+  --pp-film: var(--rp-ink); --pp-film-hole: var(--rp-white); --pp-film-frame: var(--rp-white); --pp-film-code: var(--rp-ink-muted);
+  /* editor tracks (name + icon always; yellow never a track) */
+  --ed-lane: var(--rp-off); --ed-stage: var(--rp-off-2);
+  --ed-cap-bg: var(--rp-blue-paper); --ed-cap-ink: var(--rp-blue-deep); --ed-cap-edge: var(--rp-blue);
+  --ed-voice-bg: var(--rp-mint); --ed-voice-ink: var(--rp-green-ink);
+  --ed-music-bg: var(--rp-lilac); --ed-music-ink: #4A1FA0;
+  --ed-move-bg: var(--rp-pink-paper); --ed-move-ink: #8E0F44;
+  --ed-scene-edge: var(--rp-ink); --ed-ph: var(--rp-ink); --ed-sel: var(--rp-ink);
+  /* type */
+  --pp-font-ui: 'Inter', 'Segoe UI', 'Noto Sans Devanagari', 'Nirmala UI', system-ui, sans-serif;
+  --pp-font-display: 'Inter', 'Segoe UI Black', 'Arial Black', system-ui, sans-serif;
+  --pp-font-accent: 'Instrument Serif', Georgia, 'Times New Roman', serif;
+  --pp-font-mono: 'Roboto Mono', Consolas, 'Cascadia Mono', monospace;
+  --pp-display-weight: 900; --pp-display-tracking: -0.03em;
+  /* space (4 px grid, plus the half steps the look uses), radius, strokes, shadows (the hard shadow is rationed: test/v2-shadow-budget.test.js) */
+  --pp-space-0-5: 2px; --pp-space-1: 4px; --pp-space-1-5: 6px; --pp-space-2: 8px; --pp-space-2-5: 10px; --pp-space-3: 12px; --pp-space-3-5: 14px;
+  --pp-space-4: 16px; --pp-space-4-5: 18px; --pp-space-5: 20px; --pp-space-6: 24px; --pp-space-7: 28px; --pp-space-8: 32px; --pp-space-10: 40px; --pp-space-12: 48px; --pp-space-16: 64px;
+  --pp-radius-tag: 8px; --pp-radius-ctl: 12px; --pp-radius-card: 16px; --pp-radius-loud: 22px; --pp-radius-sheet: 22px; --pp-radius-round: 999px;
+  --pp-stroke-quiet: 1px; --pp-stroke-ui: 1.5px; --pp-stroke-loud: 2.5px;
+  --pp-focus-width: 2px; --pp-focus-offset: 2px; --pp-target: 44px;
+  --pp-shadow-hard: 6px 6px 0 var(--pp-neo-shadow);
+  --pp-shadow-press: 3px 3px 0 var(--pp-neo-shadow); --pp-shadow-press-down: 1px 1px 0 var(--pp-neo-shadow);
+  --pp-tag-rotate: 0deg; --pp-tag-rotate-loud: -2deg; --pp-poster-rotate: 3deg;
+  --pp-chev-rotate-open: 90deg; /* R4-V2 captain: a disclosure chevron turning when open is a direction cue, not a tilt */
+  /* motion: "pop" (presses and stickers only), everything <= 300 ms */
+  --pp-dur-instant: 60ms; --pp-dur-fast: 140ms; --pp-dur-base: 200ms; --pp-dur-slow: 300ms;
+  --pp-ease-out: cubic-bezier(.2, .8, .2, 1); --pp-ease-pop: cubic-bezier(.34, 1.56, .64, 1); --pp-ease-settle: cubic-bezier(.16, 1, .3, 1);
+  --pp-dur-micro: 167ms; --pp-dur-count: 300ms;
+  /* layout */
+  --pp-content-max: 1240px; --pp-page-pad: 32px; --pp-tabbar-h: 4rem;
+  --pp-topbar-h: 3.5rem; --pp-bottomnav-h: 4rem; /* rem, so the bars grow with text size (min-height in layout.css) */
+  --pp-leading-display: 1.2; /* line height of the big display titles: Devanagari matras need >= 1.2 */
+  --pp-ctl-h: 44px; --pp-ctl-sm: 36px; --pp-row-gap: 14px; --pp-card-pad: 24px; --pp-section-gap: 28px;
+}
+
+/* ---------- Dark: the "ink board". Designed, not inverted: night papers (tinted fills + stage-colour edges), an outlined band,
+   blue offset shadows (an ink shadow is invisible on a dark board), a yellow focus ring. Posters stay light. ---------- */
+:root[data-look="reelpop"][data-theme="dark"] {
+  color-scheme: dark;
+  --pp-bg: var(--rp-board); --pp-surface: var(--rp-board-2); --pp-surface-sunken: var(--rp-board-sunk); --pp-surface-raised: var(--rp-board-3);
+  --pp-surface-selected: var(--rp-night-blue); --pp-rail: var(--rp-board);
+  --pp-text: var(--rp-cream); --pp-text-2: var(--rp-cream-2); --pp-text-muted: var(--rp-cream-muted); --pp-text-disabled: var(--rp-cream-dis); --pp-placeholder: var(--rp-cream-ph);
+  --pp-border: var(--rp-board-line); --pp-border-strong: var(--rp-board-ctl); --pp-ink-line: var(--rp-cream);
+  --pp-accent: var(--rp-sky); --pp-accent-hover: var(--rp-sky-2); --pp-accent-soft: var(--rp-night-blue-2); --pp-accent-soft-text: var(--rp-sky-3);
+  --pp-on-accent: var(--rp-ink);
+  --pp-highlight: var(--rp-yellow); --pp-on-highlight: var(--rp-ink);
+  --pp-primary-bg: var(--rp-yellow); --pp-primary-bg-hover: var(--rp-yellow-night); --pp-primary-text: var(--rp-ink); --pp-primary-edge: var(--rp-yellow);
+  --pp-neo-bg: var(--rp-yellow); --pp-neo-bg-hover: var(--rp-yellow-night); --pp-neo-text: var(--rp-ink); --pp-neo-edge: var(--rp-cream); --pp-neo-shadow: var(--rp-shadow-blue);
+  --pp-success: var(--rp-green-2); --pp-success-bg: var(--rp-night-mint);
+  --pp-warning: var(--rp-amber-2); --pp-warning-bg: var(--rp-night-amber);
+  --pp-danger: var(--rp-red-2); --pp-danger-bg: var(--rp-night-red); --pp-danger-hover: var(--rp-red-3); --pp-on-danger: var(--rp-ink);
+  --pp-info: var(--rp-sky); --pp-info-bg: var(--rp-night-blue-2);
+  --pp-focus: var(--rp-yellow);
+  --pp-skeleton-hi: var(--rp-board-3);
+  --pp-shadow-2: 0 16px 40px var(--ov-shadow-2-dark);
+  --pp-scrim: var(--ov-backdrop-dark);
+  --pp-poster-dim: brightness(.92);
+  --pp-band-bg: var(--rp-board-2); --pp-band-text: var(--rp-yellow); --pp-band-edge: var(--rp-yellow); --pp-band-sub: var(--rp-cream-2); --pp-band-strong: var(--rp-cream);
+  --pp-stage-idea: var(--rp-night-yellow); --pp-stage-write: var(--rp-night-pink); --pp-stage-make: var(--rp-night-blue-2);
+  --pp-stage-review: var(--rp-night-mint); --pp-stage-out: var(--rp-cream); --pp-stage-fix: var(--rp-night-red); --pp-stage-wait: var(--rp-night-amber);
+  --pp-on-stage: var(--rp-cream); --pp-on-stage-out: var(--rp-ink); --pp-stage-edge: var(--rp-board-ctl);
+  --pp-stage-idea-edge: var(--rp-yellow); --pp-stage-write-edge: var(--rp-rose); --pp-stage-make-edge: var(--rp-sky); --pp-stage-review-edge: var(--rp-mint-2); --pp-stage-out-edge: var(--rp-cream);
+  --pp-sticker-edge: var(--rp-board-ctl);
+  --pp-cat-news: var(--rp-sky); --pp-cat-tool: var(--rp-rose); --pp-cat-tip: var(--rp-yellow); --pp-cat-edge: var(--rp-board-2);
+  --pp-you-chip-bg: var(--pp-highlight); --pp-you-chip-text: var(--pp-on-highlight); --pp-band-bad: var(--pp-danger);
+  --pp-chart-1: #5B7BFF; --pp-chart-2: #F0478A; --pp-chart-3: #B88A12; --pp-chart-other: var(--rp-cream-muted);
+  --pp-chart-mark: var(--pp-chart-1); --pp-chart-soft: var(--rp-night-blue-2); --pp-chart-grid: var(--rp-board-line); --pp-chart-ref: var(--rp-cream);
+  --pp-film: var(--rp-board-sunk); --pp-film-hole: var(--rp-board-line); --pp-film-frame: var(--rp-board-3); --pp-film-code: var(--rp-cream-muted);
+  --ed-lane: var(--rp-board-sunk); --ed-stage: var(--rp-board-sunk);
+  --ed-cap-bg: var(--rp-night-blue-2); --ed-cap-ink: var(--rp-sky-3); --ed-cap-edge: var(--rp-sky);
+  --ed-voice-bg: var(--rp-night-mint); --ed-voice-ink: var(--rp-mint-3);
+  --ed-music-bg: var(--rp-night-lilac); --ed-music-ink: var(--rp-lilac-2);
+  --ed-move-bg: var(--rp-night-pink); --ed-move-ink: var(--rp-rose-2);
+  --ed-scene-edge: var(--rp-cream); --ed-ph: var(--rp-yellow); --ed-sel: var(--rp-cream);
+}
+
+/* Auto theme: no data-theme means "follow the device" (theme-boot.js only writes light or dark). The block below is the dark
+   block above, repeated for that case; test/v2-tokens-contrast.test.js fails if the two ever differ. */
+@media (prefers-color-scheme: dark) {
+  :root[data-look="reelpop"]:not([data-theme="light"]) {
+    color-scheme: dark;
+    --pp-bg: var(--rp-board); --pp-surface: var(--rp-board-2); --pp-surface-sunken: var(--rp-board-sunk); --pp-surface-raised: var(--rp-board-3);
+    --pp-surface-selected: var(--rp-night-blue); --pp-rail: var(--rp-board);
+    --pp-text: var(--rp-cream); --pp-text-2: var(--rp-cream-2); --pp-text-muted: var(--rp-cream-muted); --pp-text-disabled: var(--rp-cream-dis); --pp-placeholder: var(--rp-cream-ph);
+    --pp-border: var(--rp-board-line); --pp-border-strong: var(--rp-board-ctl); --pp-ink-line: var(--rp-cream);
+    --pp-accent: var(--rp-sky); --pp-accent-hover: var(--rp-sky-2); --pp-accent-soft: var(--rp-night-blue-2); --pp-accent-soft-text: var(--rp-sky-3);
+    --pp-on-accent: var(--rp-ink);
+    --pp-highlight: var(--rp-yellow); --pp-on-highlight: var(--rp-ink);
+    --pp-primary-bg: var(--rp-yellow); --pp-primary-bg-hover: var(--rp-yellow-night); --pp-primary-text: var(--rp-ink); --pp-primary-edge: var(--rp-yellow);
+    --pp-neo-bg: var(--rp-yellow); --pp-neo-bg-hover: var(--rp-yellow-night); --pp-neo-text: var(--rp-ink); --pp-neo-edge: var(--rp-cream); --pp-neo-shadow: var(--rp-shadow-blue);
+    --pp-success: var(--rp-green-2); --pp-success-bg: var(--rp-night-mint);
+    --pp-warning: var(--rp-amber-2); --pp-warning-bg: var(--rp-night-amber);
+    --pp-danger: var(--rp-red-2); --pp-danger-bg: var(--rp-night-red); --pp-danger-hover: var(--rp-red-3); --pp-on-danger: var(--rp-ink);
+    --pp-info: var(--rp-sky); --pp-info-bg: var(--rp-night-blue-2);
+    --pp-focus: var(--rp-yellow);
+    --pp-skeleton-hi: var(--rp-board-3);
+    --pp-shadow-2: 0 16px 40px var(--ov-shadow-2-dark);
+    --pp-scrim: var(--ov-backdrop-dark);
+    --pp-poster-dim: brightness(.92);
+    --pp-band-bg: var(--rp-board-2); --pp-band-text: var(--rp-yellow); --pp-band-edge: var(--rp-yellow); --pp-band-sub: var(--rp-cream-2); --pp-band-strong: var(--rp-cream);
+    --pp-stage-idea: var(--rp-night-yellow); --pp-stage-write: var(--rp-night-pink); --pp-stage-make: var(--rp-night-blue-2);
+    --pp-stage-review: var(--rp-night-mint); --pp-stage-out: var(--rp-cream); --pp-stage-fix: var(--rp-night-red); --pp-stage-wait: var(--rp-night-amber);
+    --pp-on-stage: var(--rp-cream); --pp-on-stage-out: var(--rp-ink); --pp-stage-edge: var(--rp-board-ctl);
+    --pp-stage-idea-edge: var(--rp-yellow); --pp-stage-write-edge: var(--rp-rose); --pp-stage-make-edge: var(--rp-sky); --pp-stage-review-edge: var(--rp-mint-2); --pp-stage-out-edge: var(--rp-cream);
+    --pp-sticker-edge: var(--rp-board-ctl);
+    --pp-cat-news: var(--rp-sky); --pp-cat-tool: var(--rp-rose); --pp-cat-tip: var(--rp-yellow); --pp-cat-edge: var(--rp-board-2);
+    --pp-you-chip-bg: var(--pp-highlight); --pp-you-chip-text: var(--pp-on-highlight); --pp-band-bad: var(--pp-danger);
+    --pp-chart-1: #5B7BFF; --pp-chart-2: #F0478A; --pp-chart-3: #B88A12; --pp-chart-other: var(--rp-cream-muted);
+    --pp-chart-mark: var(--pp-chart-1); --pp-chart-soft: var(--rp-night-blue-2); --pp-chart-grid: var(--rp-board-line); --pp-chart-ref: var(--rp-cream);
+    --pp-film: var(--rp-board-sunk); --pp-film-hole: var(--rp-board-line); --pp-film-frame: var(--rp-board-3); --pp-film-code: var(--rp-cream-muted);
+    --ed-lane: var(--rp-board-sunk); --ed-stage: var(--rp-board-sunk);
+    --ed-cap-bg: var(--rp-night-blue-2); --ed-cap-ink: var(--rp-sky-3); --ed-cap-edge: var(--rp-sky);
+    --ed-voice-bg: var(--rp-night-mint); --ed-voice-ink: var(--rp-mint-3);
+    --ed-music-bg: var(--rp-night-lilac); --ed-music-ink: var(--rp-lilac-2);
+    --ed-move-bg: var(--rp-night-pink); --ed-move-ink: var(--rp-rose-2);
+    --ed-scene-edge: var(--rp-cream); --ed-ph: var(--rp-yellow); --ed-sel: var(--rp-cream);
+  }
+}
+
+/* ---------- 3. Density, phone sizes, reduced motion ---------- */
+/* Compact = the quiet desktop density for lists and tables; tilts go flat there. Touch and phone never go below 44 px. */
+:root[data-look="reelpop"][data-density="compact"] { --pp-ctl-h: 36px; --pp-ctl-sm: 32px; --pp-row-gap: 8px; --pp-card-pad: 16px; --pp-section-gap: 20px; --pp-tag-rotate-loud: 0deg; --pp-poster-rotate: 0deg; }
+@media (pointer: coarse), (max-width: 47.99rem) {
+  :root[data-look="reelpop"], :root[data-look="reelpop"][data-density="compact"] { --pp-ctl-h: 44px; --pp-ctl-sm: 44px; --pp-row-gap: 12px; }
+}
+@media (max-width: 63.99rem) { :root[data-look="reelpop"] { --pp-page-pad: 24px; } }
+@media (max-width: 47.99rem) { :root[data-look="reelpop"] { --pp-page-pad: 16px; --pp-card-pad: 16px; --pp-section-gap: 20px; --pp-radius-loud: 18px; } }
+
+/* Reduced motion: the system setting, or data-motion="reduce" on <html>. Durations are 0 and the tilts go flat. */
+@media (prefers-reduced-motion: reduce) {
+  :root[data-look="reelpop"] { --pp-dur-instant: 0ms; --pp-dur-fast: 0ms; --pp-dur-base: 0ms; --pp-dur-slow: 0ms; --pp-dur-micro: 0ms; --pp-dur-count: 0ms; --pp-tag-rotate-loud: 0deg; --pp-poster-rotate: 0deg; }
+}
+:root[data-look="reelpop"][data-motion="reduce"] { --pp-dur-instant: 0ms; --pp-dur-fast: 0ms; --pp-dur-base: 0ms; --pp-dur-slow: 0ms; --pp-dur-micro: 0ms; --pp-dur-count: 0ms; --pp-tag-rotate-loud: 0deg; --pp-poster-rotate: 0deg; }
