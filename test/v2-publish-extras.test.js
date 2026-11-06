@@ -187,7 +187,9 @@ test('pressing it makes the cut: the button is busy, the job line is inside the 
   const live = h.q('#pub-cut pp-job-status');
   assert.equal(live.getAttribute('job-id'), 'jfb', 'the line follows the job the server returned (its payload has a renderId, not a contentId)');
   assert.equal(h.sheet.dialog.el.contains(live), true);
-  assert.deepEqual(h.said.at(-1), ['polite', 'Making the 90 s Facebook version.']);
+  assert.equal(h.text('pub-live'), 'Making the 90 s Facebook version.', 'said through the one status inside the sheet');
+  assert.deepEqual(h.said, [], 'not through the page regions: they are inert while a modal is open');
+  assert.equal(live.hasAttribute('silent'), true, 'the job line itself stays silent: the sheet speaks once for it');
   assert.equal(h.box('facebook').disabled, true);
   h.makeBtn().click();
   await tick();
@@ -261,7 +263,8 @@ test('a failed job puts the button back with a visible message; so does a refusa
   assert.equal(a.makeBtn().textContent, 'Make the 90 s version');
   assert.equal(a.text('pub-cut-err'), 'The 90 s version could not be made. Try again.');
   assert.equal(a.doc.getElementById('pub-cut-err').hidden, false);
-  assert.deepEqual(a.said.at(-1), ['assertive', 'The 90 s version could not be made. Try again.']);
+  assert.equal(a.text('pub-live'), 'The 90 s version could not be made. Try again.', 'said inside the sheet');
+  assert.deepEqual(a.said, []);
 
   const laptop = Object.assign(new Error('Do this on the laptop.'), { code: 'laptop_only', status: 403 });
   const b = open({ video: LONG, cutError: laptop });
@@ -292,6 +295,87 @@ test('closing the sheet stops listening to the job; a publish to the other platf
   assert.deepEqual(result, { mode: 'scheduled', postIds: ['pa'] });
   assert.equal(h.jobs.count(), 0);
   assert.equal(h.viewport.fns.size, 0);
+});
+
+// ---------- ONE status inside the modal: the page's polite region is inert while a dialog is open, so the sheet speaks for itself ----------
+/** Records every write to the sheet's status, so "said once per change" can be seen. */
+function watchStatus(h) {
+  const el = h.doc.getElementById('pub-live');
+  const writes = [];
+  let value = el.textContent;
+  Object.defineProperty(el, 'textContent', { get: () => value, set: (v) => { writes.push(v); value = v; } });
+  return writes;
+}
+
+test('the sheet has exactly ONE live element of its own: a role=status inside the dialog, empty at first, gone with the sheet', async () => {
+  const h = open({ video: LONG });
+  await tick();
+  const mine = h.sheet.dialog.el.querySelectorAll('[role="status"], [role="alert"], [role="log"], [aria-live]');
+  assert.equal(mine.length, 1);
+  assert.equal(mine[0].id, 'pub-live');
+  assert.equal(mine[0].getAttribute('role'), 'status');
+  assert.equal(mine[0].textContent, '');
+  assert.equal(h.doc.querySelectorAll('[aria-live]').length, 2, 'the page still has its own two regions, untouched');
+  h.cancel().click();
+  assert.equal(h.doc.querySelectorAll('[role="status"]').length, 0, 'it is removed with the sheet');
+});
+
+test('each state of the 90 s cut is spoken once, in order: making, then (needs review | ready | failed); nothing goes to the page regions', async () => {
+  const review = open({ video: LONG });
+  await tick();
+  const w1 = watchStatus(review);
+  review.makeBtn().click();
+  await tick();
+  review.jobs.emit({ type: 'tick', jobs: [{ id: 'jfb', type: 'content.fb_version', status: 'running', contentId: null, error: '' }], active: 1 });
+  review.jobs.emit({ type: 'tick', jobs: [{ id: 'jfb', type: 'content.fb_version', status: 'running', contentId: null, error: '' }], active: 1 });
+  await tick();
+  review.jobs.emit({ type: 'change', started: [], finished: [{ id: 'jfb', status: 'succeeded' }] });
+  await tick();
+  assert.deepEqual(w1, ['Making the 90 s Facebook version.', 'The 90 s Facebook version is made but not confirmed yet. Watch it next to the video and press "Facebook version looks good" first.'], 'two ticks of a running job say nothing more');
+  assert.deepEqual(review.said, []);
+
+  const ready = open({ video: LONG, media: { durationS: 136, fbReady: true, fbNeedsReview: false } });
+  await tick();
+  const w2 = watchStatus(ready);
+  ready.makeBtn().click();
+  await tick();
+  ready.jobs.emit({ type: 'change', started: [], finished: [{ id: 'jfb', status: 'succeeded' }] });
+  await tick();
+  assert.deepEqual(w2, ['Making the 90 s Facebook version.', 'The 90 s Facebook version is ready. Facebook is on.']);
+
+  const failed = open({ video: LONG });
+  await tick();
+  const w3 = watchStatus(failed);
+  failed.makeBtn().click();
+  await tick();
+  failed.jobs.emit({ type: 'change', started: [], finished: [{ id: 'jfb', status: 'failed', error: 'ffmpeg exited 1' }] });
+  await tick();
+  failed.makeBtn().click();
+  await tick();
+  assert.deepEqual(w3, ['Making the 90 s Facebook version.', 'The 90 s version could not be made. Try again.', 'Making the 90 s Facebook version.'], 'a second try says "making" again, because the last thing said was the failure');
+});
+
+test('a refusal from the server is spoken inside the sheet too, once', async () => {
+  const h = open({ video: LONG, cutError: Object.assign(new Error('Do this on the laptop.'), { code: 'laptop_only', status: 403 }), hostname: 'localhost' });
+  await tick();
+  const writes = watchStatus(h);
+  h.makeBtn().click();
+  await tick();
+  assert.deepEqual(writes, ['Do this on the laptop.']);
+  assert.deepEqual(h.said, []);
+});
+
+test('the upload lines after Now speak through the same status, and the status survives the swap to the progress view', async () => {
+  const h = open();
+  await tick();
+  h.choose('now');
+  h.primary().click();
+  await tick();
+  assert.equal(h.text('pub-live'), 'Publishing started');
+  assert.equal(h.sheet.dialog.el.contains(h.doc.getElementById('pub-live')), true);
+  assert.equal(h.q('pp-job-status').getAttribute('status-id'), 'pub-live');
+  assert.equal(h.doc.querySelectorAll('[role="status"]').length, 1, 'still one');
+  assert.deepEqual(h.said, []);
 });
 
 // ---------- the host flag: on a phone the 90 s button is off up front (the server would refuse it after the press) ----------

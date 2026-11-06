@@ -310,6 +310,41 @@ function bound(attrs, extra = {}) {
 }
 const activeJob = (id, type, status, contentId = 'v1') => ({ id, type, status, contentId, error: '' });
 
+test('pp-job-status silent: the words are written, nothing is announced (the caller speaks once for it)', async () => {
+  const b = bound({ 'job-id': 'j1', silent: '' });
+  b.send({ type: 'tick', jobs: [activeJob('j1', 'content.render', 'running')], active: 1 });
+  b.send({ type: 'change', started: [], finished: [{ id: 'j1', type: 'content.render', contentId: 'v1', status: 'succeeded', error: '' }] });
+  await flush();
+  assert.equal(b.el.textContent, 'Done.');
+  assert.deepEqual(b.said, []);
+});
+
+test('pp-job-status status-id: a change is spoken into that element (a status inside a dialog), not the page region; an id that is not there falls back to the page', async () => {
+  const doc = createDocument();
+  const target = doc.createElement('p');
+  target.id = 'pub-live';
+  doc.body.append(target);
+  const el = doc.createElement('pp-job-status');
+  el.setAttribute('job-id', 'j1');
+  el.setAttribute('status-id', 'pub-live');
+  doc.body.append(el);
+  const said = [];
+  let handler = null;
+  bindJobStatus(el, { subscribe: (fn) => { handler = fn; return () => {}; }, announce: (kind, text) => said.push([kind, text]), loadPosts: async () => [] });
+  handler({ type: 'tick', jobs: [activeJob('j1', 'content.render', 'running')], active: 1 });
+  await flush();
+  assert.equal(target.textContent, '', 'the first line is not spoken');
+  handler({ type: 'change', started: [], finished: [{ id: 'j1', type: 'content.render', contentId: 'v1', status: 'succeeded', error: '' }] });
+  await flush();
+  assert.equal(target.textContent, 'Done.');
+  assert.deepEqual(said, [], 'nothing went to the page region');
+  const lone = bound({ 'job-id': 'j2', 'status-id': 'nowhere' });
+  lone.send({ type: 'tick', jobs: [activeJob('j2', 'content.render', 'running')], active: 1 });
+  lone.send({ type: 'change', started: [], finished: [{ id: 'j2', type: 'content.render', contentId: 'v1', status: 'succeeded', error: '' }] });
+  await flush();
+  assert.deepEqual(lone.said, [['polite', 'Done.']]);
+});
+
 test('pp-job-status job-id: shows the job in words, announces only a change, says done at the end', async () => {
   const b = bound({ 'job-id': 'j1' });
   b.send({ type: 'tick', jobs: [activeJob('j1', 'content.render', 'running')], active: 1 });

@@ -229,7 +229,8 @@ test('Now sends no date, keeps the sheet open with the live upload line and a Do
   assert.equal(h.sheet.dialog.isOpen(), true, 'it stays open to show the uploads');
   const live = h.q('pp-job-status');
   assert.equal(live.getAttribute('post-ids'), 'pa,pb');
-  assert.deepEqual(h.said, [['polite', 'Publishing started']]);
+  assert.equal(h.text('pub-live'), 'Publishing started', 'said through the one status inside the sheet (the page regions are inert under a modal)');
+  assert.deepEqual(h.said, []);
   assert.equal(h.primary().textContent, 'Done');
   assert.equal(h.cancel(), null, 'no Cancel once it is sent');
   h.primary().click();
