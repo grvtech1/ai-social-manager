@@ -112,6 +112,31 @@ test('the scratch folder: local-tools.json when it exists, else data/tmp/reel-en
   assert.equal(over.outDir, 'F:\\x\\_out', 'the output folder follows the scratch folder that won');
 });
 
+test('a scratch folder named in local-tools.json that is not there (drive not plugged in) falls back openly: the reason is in the result', win, () => {
+  const derived = path.join(paths.tmp, 'reel-engine');
+  const tools = { reelEngineScratchDir: 'D:\\reel-scratch' };
+  const cfg = resolveEngineConfig({ settings: ENGINE_REELS_DEFAULTS, tools, env: {}, isDir: noDir });
+  assert.equal(cfg.scratchDir, derived);
+  assert.equal(cfg.sources.scratchDir, 'default');
+  const why = cfg.reasons.scratchDir;
+  assert.equal(typeof why, 'string');
+  assert.ok(why.includes('D:\\reel-scratch'), why);
+  assert.match(why, /not found/i);
+  assert.ok(why.includes(derived), 'it says which folder is used instead');
+  assert.ok(why.includes(`on ${path.parse(derived).root.replace(/[\\/]+$/, '')}`), 'and on which drive');
+  assert.match(why, /local-tools\.json/);
+  assert.ok(Object.isFrozen(cfg.reasons));
+  assert.ok(!why.includes('undefined'));
+});
+
+test('no reason is given when nothing fell back: the folder is there, or none was named, or the environment or an override names it', win, () => {
+  const quiet = (input) => resolveEngineConfig({ settings: ENGINE_REELS_DEFAULTS, env: {}, isDir: noDir, ...input });
+  assert.deepEqual(quiet({ tools: {} }).reasons, {});
+  assert.deepEqual(quiet({ tools: { reelEngineScratchDir: 'D:\\reel-scratch' }, isDir: asDir('D:\\reel-scratch') }).reasons, {});
+  assert.deepEqual(quiet({ tools: { reelEngineScratchDir: 'D:\\reel-scratch' }, env: { REEL_SCRATCH: 'E:\\s' } }).reasons, {});
+  assert.deepEqual(quiet({ tools: { reelEngineScratchDir: 'D:\\reel-scratch' }, overrides: { scratchDir: 'F:\\s' } }).reasons, {});
+});
+
 test('the engine output folder: follows the scratch folder, REEL_OUT_DIR beats it, an override beats both, and it is checked like any path', win, () => {
   const base = { settings: ENGINE_REELS_DEFAULTS, tools: {}, isDir: noDir };
   const env = resolveEngineConfig({ ...base, env: { REEL_OUT_DIR: 'E:\\engine-out' } });

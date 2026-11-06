@@ -146,8 +146,11 @@ function pickPath(name, { env, tools, overrides, isDir, soFar }) {
   if (!f.fixed && nonEmpty(env?.[f.env])) return { value: checkedPath(name, env[f.env], 'environment'), source: 'environment' };
   if (f.tool && nonEmpty(tools?.[f.tool])) {
     const value = checkedPath(name, tools[f.tool], 'local-tools');
-    // A scratch folder that is not there (a drive that is not plugged in) is not used: the derived folder is.
+    // A scratch folder that is not there (a drive that is not plugged in) is not used: the derived folder is, and the result says so.
     if (name !== 'scratchDir' || isDir(value)) return { value, source: 'local-tools' };
+    const instead = derivedPath(name, soFar);
+    const drive = path.parse(instead).root.replace(/[\\/]+$/, '');
+    return { value: instead, source: 'default', reason: `${f.label} ${value} (${whereText('local-tools')}) was not found, so ${instead} on ${drive} is used instead. Check that the drive is plugged in.` };
   }
   return { value: derivedPath(name, soFar), source: 'default' };
 }
@@ -155,24 +158,27 @@ function pickPath(name, { env, tools, overrides, isDir, soFar }) {
 /**
  * The reel engine configuration for one job, as a new frozen object (the inputs are never changed).
  * `settings` is the engineReels block of the app settings; `tools` is localTools(); `env` is process.env.
- * `sources` says where each value came from: override, environment, settings, local-tools or default.
+ * `sources` says where each value came from: override, environment, settings, local-tools or default. `reasons` has a plain
+ * sentence for every value that fell back to its default although something else was named (today: a scratch folder that is not there).
  */
 export function resolveEngineConfig({ settings, tools = localTools(), env = process.env, overrides = {}, isDir = isDirectory } = {}) {
   const enabled = settings?.enabled ?? ENGINE_REELS_DEFAULTS.enabled;
   if (typeof enabled !== 'boolean') throw configError('Reel engine on/off (in Settings, Reel engine) must be yes or no.');
   const config = { enabled };
   const sources = { enabled: settings?.enabled === undefined ? 'default' : 'settings' };
+  const reasons = {}; // a value that fell back to its default, and why (shown in the job's events); nothing is changed silently
   for (const name of Object.keys(NUMBER_FIELDS)) {
     const { value, source } = pickNumber(name, { settings, env, overrides });
     config[name] = value;
     sources[name] = source;
   }
   for (const name of Object.keys(PATH_FIELDS)) {
-    const { value, source } = pickPath(name, { env, tools, overrides, isDir, soFar: config });
+    const { value, source, reason } = pickPath(name, { env, tools, overrides, isDir, soFar: config });
     config[name] = value;
     sources[name] = source;
+    if (reason) reasons[name] = reason;
   }
-  return Object.freeze({ ...config, sources: Object.freeze(sources) });
+  return Object.freeze({ ...config, sources: Object.freeze(sources), reasons: Object.freeze(reasons) });
 }
 
 // ---- the child process environment ----

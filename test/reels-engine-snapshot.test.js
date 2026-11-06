@@ -400,6 +400,60 @@ test('a swap noticed at the last look, after a retry, is still refused', (t) => 
   assert.equal(fs.existsSync(r.dest), false);
 });
 
+// A folder on the way to a file is swapped for a junction AFTER the first walk of the path (between the link check and the open).
+// The path is walked again after the last lstat, and its real path must still be inside the reel: if not, engine_snapshot_unsafe,
+// never retried. The swap is injected: it happens at the first lstat after the file was read (its handle is closed by then).
+function swapAfterRead({ r, junctionTo, hideJunction }) {
+  const lib = path.join(r.dir, 'scenes', 'lib');
+  const target = path.resolve(lib, 'h.js');
+  const real = fs.lstatSync;
+  const state = { read: false, swapped: false, waits: 0, first: null };
+  const swap = () => {
+    fs.renameSync(lib, `${lib}-real`);
+    fs.symlinkSync(junctionTo, lib, 'junction');
+    state.swapped = true;
+  };
+  const _afterRead = ({ rel }) => { if (rel === 'scenes/lib/h.js') state.read = true; };
+  const _lstat = (p) => {
+    if (state.read && !state.swapped) swap();
+    const st = real(p);
+    if (path.resolve(p) === target && !state.swapped) state.first = state.first ?? st;
+    if (!state.swapped || !hideJunction) return st;
+    // the lstat lies: the folder looks like a plain folder and the file looks like the one that was read, so only the real-path check can see it
+    if (path.resolve(p) === lib) return real(`${lib}-real`);
+    return path.resolve(p) === target ? state.first : st;
+  };
+  return { lib, state, _afterRead, _lstat, _sleep: () => { state.waits += 1; } };
+}
+
+test('a parent folder swapped for a junction after the first walk is refused when the path is walked again (unsafe, not retried)', (t) => {
+  const r = reel(t);
+  const inside = swapAfterRead({ r, junctionTo: path.join(r.dir, 'scenes', 'lib-real') });
+  try {
+    assert.throws(() => run(r, inside), refusal('engine_snapshot_unsafe', /scenes\/lib\/h\.js.*(link|junction)/i));
+    assert.equal(inside.state.swapped, true, 'the injected swap really happened');
+    assert.equal(inside.state.waits, 0, 'never retried');
+    assert.equal(fs.existsSync(r.dest), false);
+  } finally {
+    if (inside.state.swapped) fs.unlinkSync(inside.lib);
+  }
+});
+
+test('the real path of the file must still be inside the reel: a swap the lstat cannot see is caught by the real-path check', (t) => {
+  const r = reel(t);
+  const outside = tmpDir(t);
+  write(outside, { 'h.js': 'export const stolen = 1;\n' });
+  const swapped = swapAfterRead({ r, junctionTo: outside, hideJunction: true });
+  try {
+    assert.throws(() => run(r, swapped), refusal('engine_snapshot_unsafe', /scenes\/lib\/h\.js.*outside the reel folder/i));
+    assert.equal(swapped.state.swapped, true);
+    assert.equal(swapped.state.waits, 0, 'never retried');
+    assert.equal(fs.existsSync(r.dest), false);
+  } finally {
+    if (swapped.state.swapped) fs.unlinkSync(swapped.lib);
+  }
+});
+
 // ---- reading scripts ----
 
 const FORMS = `import a from './f1.js';

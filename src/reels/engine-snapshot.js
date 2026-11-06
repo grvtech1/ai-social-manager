@@ -313,6 +313,10 @@ function copyClosure({ realRoot, dest, loaded, maxBytes, maxFiles, _lstat, _slee
     if (total + bytes.length > maxBytes) throw problem('engine_snapshot_too_large', `The reel files are bigger than the limit (${size(total + bytes.length)} so far, limit ${size(maxBytes)}).`, 'Remove files the reel does not use.');
     const st2 = _lstat(abs);
     if (st2.isSymbolicLink() || !st2.isFile() || st2.ino !== st1.ino || st2.dev !== st1.dev || st2.nlink !== st1.nlink) throw changed(from); // identity only: size and time were checked on the handle
+    // A folder on the way may have been swapped for a junction between the first walk and the open (lstat and open both follow
+    // one): walk the path again, links and real path inside the reel, now that the file has been read. Never retried.
+    const again = pathChainProblem(realRoot, from, _lstat);
+    if (again) throw unsafe(`${from} ${again} (it changed while it was being copied)`);
     const out = path.join(dest, ...to.split('/'));
     fs.mkdirSync(path.dirname(out), { recursive: true });
     writeNew(out, bytes, to);
