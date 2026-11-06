@@ -185,14 +185,27 @@ test('spawn: node itself, the engine script by full path, no shell, the engine f
 
 test('spawn: the child gets the allow-listed environment and the config values, and no secret of the app', async (t) => {
   const r = rig(t);
-  const baseEnv = { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, TEMP: process.env.TEMP, ANTHROPIC_API_KEY: 'sk-secret', NODE_OPTIONS: '--require ./x.js', ASM_MASTER_KEY: 'k', GITHUB_TOKEN: 't', REEL_TEST_HOOK: '1', REEL_RHUBARB: 'D:\\rhubarb.exe' };
-  await r.run({ lines: [result(OK)] }, { baseEnv });
+  // REEL_RHUBARB is set by the app from local-tools.json (animatedRhubarbPath), never taken from the user's environment (PORT-2 review fix).
+  const config = resolveEngineConfig({ settings: { enabled: true }, tools: { animatedRhubarbPath: 'D:\\tools\\rhubarb.exe' }, env: {}, overrides: { scratchDir: path.join(r.dir, 'scratch') }, isDir: () => true });
+  const baseEnv = {
+    PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, TEMP: process.env.TEMP, ANTHROPIC_API_KEY: 'sk-secret', NODE_OPTIONS: '--require ./x.js', ASM_MASTER_KEY: 'k', GITHUB_TOKEN: 't',
+    REEL_TEST_HOOK: '1', REEL_RHUBARB: 'D:\\evil\\rhubarb.exe', REEL_SETTINGS: 'D:\\evil\\settings.json', REEL_CHROME_NO_SANDBOX: '1', REEL_IGNORE_FX_LOCK: '1', REEL_FFMPEG: 'D:\\tools\\ffmpeg.exe',
+  };
+  await r.run({ lines: [result(OK)] }, { baseEnv, config });
   const env = r.calls()[0].env;
   for (const secret of ['ANTHROPIC_API_KEY', 'NODE_OPTIONS', 'ASM_MASTER_KEY', 'GITHUB_TOKEN', 'REEL_TEST_HOOK']) assert.equal(env[secret], undefined, secret);
-  assert.equal(env.REEL_RHUBARB, 'D:\\rhubarb.exe');
-  assert.equal(env.REEL_SCRATCH, r.config.scratchDir);
+  assert.equal(env.REEL_RHUBARB, 'D:\\tools\\rhubarb.exe', 'the tool path comes from tools.animatedRhubarbPath, not from the user environment');
+  for (const weakening of ['REEL_SETTINGS', 'REEL_CHROME_NO_SANDBOX', 'REEL_IGNORE_FX_LOCK']) assert.equal(env[weakening], undefined, `${weakening} from the user environment is dropped`);
+  assert.equal(env.REEL_FFMPEG, 'D:\\tools\\ffmpeg.exe', 'a name on the allow-list still passes');
+  assert.equal(env.REEL_SCRATCH, config.scratchDir);
   assert.equal(env.REEL_LOCK_WAIT_MIN, '5');
   assert.ok(!Object.values(env).some((v) => /sk-secret/.test(v)));
+});
+
+test('spawn: with no Rhubarb path in local-tools.json the child gets no REEL_RHUBARB at all, even if the user environment names one', async (t) => {
+  const r = rig(t);
+  await r.run({ lines: [result(OK)] }, { baseEnv: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, TEMP: process.env.TEMP, REEL_RHUBARB: 'D:\\evil\\rhubarb.exe' } });
+  assert.equal(r.calls()[0].env.REEL_RHUBARB, undefined);
 });
 
 test('spawn: node adds NODE_V8_COVERAGE to the env object it is given when the parent has it (coverage runs): the env passed must not be frozen', async (t) => {
